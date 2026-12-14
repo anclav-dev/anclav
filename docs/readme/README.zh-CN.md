@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <sub><a href="../../README.md">English</a> · <a href="README.ru.md">Русский</a> · **中文** · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a></sub>
+  <sub><a href="../../README.md">English</a> · <a href="README.ru.md">Русский</a> · <b>中文</b> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a></sub>
 </p>
 
 <h2 align="center">为 Mac 上的 AI 代理打造的私密 Linux microVM。</h2>
@@ -24,7 +24,7 @@
 <p align="center">
   <picture>
     <source srcset="../../.github/assets/hero-workspace.webp" type="image/webp">
-    <img src="../../.github/assets/hero-workspace.png" alt="anclav 桌面应用：Debian 13 隔离工作区中打开 auth.rs 与分屏终端运行 Claude Code 和 cargo test" width="960" />
+    <img src="../../.github/assets/hero-workspace.png" alt="anclav 桌面应用总览界面，展示 Agents、Privacy 和 Labs 文件夹中的 5 台独立 Debian 13 微虚拟机、独立出口 IP 与实时 CPU/RAM 指标" width="960" />
   </picture>
 </p>
 
@@ -42,7 +42,7 @@
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/zh/architecture/"><picture><source srcset="../../.github/assets/features/microvms.webp" type="image/webp"><img src="../../.github/assets/features/microvms.png" alt="anclav 总览展示 4 个运行中的 Debian 13 microVM、0.03% 空闲 CPU、1.18 GB RAM 与 0.48 秒启动" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/zh/architecture/"><picture><source srcset="../../.github/assets/features/microvms.webp" type="image/webp"><img src="../../.github/assets/features/microvms.png" alt="anclav 动画演示：按 Agents 筛选、打开 claude-api 并查看 4 核、4 GB RAM 与 AES-256 磁盘加密的 System 抽屉" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -56,7 +56,7 @@
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/zh/networking/"><picture><source srcset="../../.github/assets/features/network.webp" type="image/webp"><img src="../../.github/assets/features/network.png" alt="anclav 网络出口面板展示隧道中断时仅暂停 claude-api 且 0 B 经过宿主机" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/zh/networking/"><picture><source srcset="../../.github/assets/features/network.webp" type="image/webp"><img src="../../.github/assets/features/network.png" alt="anclav 网络动画演示：验证 WireGuard DE 出口锁、隧道断开时 fail-closed 停流且 0 B 回退宿主机并恢复连接" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -70,7 +70,7 @@
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/zh/ssh-and-editors/"><picture><source srcset="../../.github/assets/features/editors.webp" type="image/webp"><img src="../../.github/assets/features/editors.png" alt="anclav virtio-vsock 桥接将 Cursor、Zed 与 OpenCode 直连到隔离的 Debian 13 microVM" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/zh/ssh-and-editors/"><picture><source srcset="../../.github/assets/features/editors.webp" type="image/webp"><img src="../../.github/assets/features/editors.png" alt="anclav 控制中心动画演示：打开编辑器列表，支持 Cursor、Zed、VS Code、Windsurf、Antigravity、Claude Desktop、OpenCode、Codex、T3 Code、Orca、herdr 和 cmux" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -84,7 +84,7 @@ API 密钥保留在 Keychain、1Password 或 Bitwarden，仅在启动时注入�
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/zh/ai-agents/"><picture><source srcset="../../.github/assets/features/sync.webp" type="image/webp"><img src="../../.github/assets/features/sync.png" alt="anclav BLAKE3 双向同步将 .git/hooks/post-checkout 与 .mcp.json 放入审核队列" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/zh/ai-agents/"><picture><source srcset="../../.github/assets/features/sync.webp" type="image/webp"><img src="../../.github/assets/features/sync.png" alt="anclav 项目同步动画演示：展开 web-console 并审查被拦截的 .git/hooks/post-checkout 差异" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -98,7 +98,7 @@ API 密钥保留在 Keychain、1Password 或 Bitwarden，仅在启动时注入�
 
 </td>
 <td width="50%">
-  <a href="https://anclav.sh/zh/privacy/"><picture><source srcset="../../.github/assets/features/browser.webp" type="image/webp"><img src="../../.github/assets/features/browser.png" alt="anclav 内置 Camoufox 浏览器与 Device Identity 面板展示 Neoverse-N1 与零宿主泄露" width="100%" /></picture></a>
+  <a href="https://anclav.sh/zh/privacy/"><picture><source srcset="../../.github/assets/features/browser.webp" type="image/webp"><img src="../../.github/assets/features/browser.png" alt="anclav 隔离浏览器 Camoufox 动画演示：打开宿主机 Vault 并复制实时 2FA TOTP 验证码" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -112,7 +112,7 @@ API 密钥保留在 Keychain、1Password 或 Bitwarden，仅在启动时注入�
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/zh/cli-reference/"><picture><source srcset="../../.github/assets/features/cli.webp" type="image/webp"><img src="../../.github/assets/features/cli.png" alt="macOS 终端展示 anclav 欢迎横幅与 5 条真实 CLI 生命周期命令" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/zh/cli-reference/"><picture><source srcset="../../.github/assets/features/cli.webp" type="image/webp"><img src="../../.github/assets/features/cli.png" alt="anclav Host Build Bridge 动画演示：复制 host-build cargo test 并批准 web-console 在离线 Seatbelt 中构建" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -126,7 +126,7 @@ API 密钥保留在 Keychain、1Password 或 Bitwarden，仅在启动时注入�
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/zh/remote-servers/"><picture><source srcset="../../.github/assets/features/remote-kvm.webp" type="image/webp"><img src="../../.github/assets/features/remote-kvm.png" alt="anclav Remote KVM 服务器面板管理 eu-arm-01 与 ch-arm-02 节点" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/zh/remote-servers/"><picture><source srcset="../../.github/assets/features/remote-kvm.webp" type="image/webp"><img src="../../.github/assets/features/remote-kvm.png" alt="anclav 远程 KVM 服务器动画演示：展开运行 Linux 6.15.2-arm64 与 gocryptfs 的 ch-arm-02 并执行健康检查" width="100%" /></picture></a>
 </td>
 </tr>
 </table>
@@ -187,10 +187,10 @@ API 密钥保留在 Keychain、1Password 或 Bitwarden，仅在启动时注入�
 
 ```bash
 # Desktop app + CLI
-brew install --cask anclav --no-quarantine
+brew install --cask anclav-dev/tap/anclav --no-quarantine
 
 # CLI only
-brew install anclav
+brew install anclav-dev/tap/anclav
 ```
 
 ```bash

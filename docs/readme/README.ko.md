@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <sub><a href="../../README.md">English</a> · <a href="README.ru.md">Русский</a> · <a href="README.zh-CN.md">中文</a> · <a href="README.ja.md">日本語</a> · **한국어** · <a href="README.es.md">Español</a></sub>
+  <sub><a href="../../README.md">English</a> · <a href="README.ru.md">Русский</a> · <a href="README.zh-CN.md">中文</a> · <a href="README.ja.md">日本語</a> · <b>한국어</b> · <a href="README.es.md">Español</a></sub>
 </p>
 
 <h2 align="center">Mac의 AI 에이전트를 위한 프라이빗 Linux microVM.</h2>
@@ -24,7 +24,7 @@
 <p align="center">
   <picture>
     <source srcset="../../.github/assets/hero-workspace.webp" type="image/webp">
-    <img src="../../.github/assets/hero-workspace.png" alt="auth.rs 코드와 Claude Code 및 cargo test가 실행 중인 Split Terminal을 보여주는 anclav 데스크톱 앱" width="960" />
+    <img src="../../.github/assets/hero-workspace.png" alt="Agents, Privacy, Labs 폴더의 격리된 Debian 13 마이크로VM 5대와 프로필별 출구 IP, 실시간 CPU/RAM 지표를 보여 주는 anclav Overview 화면" width="960" />
   </picture>
 </p>
 
@@ -42,7 +42,7 @@
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/ko/architecture/"><picture><source srcset="../../.github/assets/features/microvms.webp" type="image/webp"><img src="../../.github/assets/features/microvms.png" alt="4개의 활성 Debian 13 microVM, 0.03% 유휴 CPU, 1.18 GB RAM, 0.48초 부팅을 보여주는 anclav 개요" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ko/architecture/"><picture><source srcset="../../.github/assets/features/microvms.webp" type="image/webp"><img src="../../.github/assets/features/microvms.png" alt="Agents 필터에서 claude-api를 열고 4코어, 4GB RAM, AES-256 디스크 암호화가 적용된 System 드로어를 확인하는 anclav 애니메이션 데모" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -56,7 +56,7 @@ VM마다 독립된 유저스페이스 smoltcp 스택을 제공합니다. WireGua
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/ko/networking/"><picture><source srcset="../../.github/assets/features/network.webp" type="image/webp"><img src="../../.github/assets/features/network.png" alt="터널 차단 시 claude-api만 0 B 호스트 폴백으로 정지하고 다른 프로필은 유지되는 네트워크 패널" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ko/networking/"><picture><source srcset="../../.github/assets/features/network.webp" type="image/webp"><img src="../../.github/assets/features/network.png" alt="WireGuard DE 출구 잠금을 검증하고 터널 중단 시 호스트 우회 0 B로 fail-closed 정지 후 복구하는 anclav 네트워크 데모" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -70,7 +70,7 @@ Cursor, Zed, VS Code, Windsurf, Antigravity에서 원클릭 SSH로 열고, Claud
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/ko/ssh-and-editors/"><picture><source srcset="../../.github/assets/features/editors.webp" type="image/webp"><img src="../../.github/assets/features/editors.png" alt="Cursor, Zed, OpenCode를 격리된 Debian 13 microVM에 연결하는 virtio-vsock 브리지" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ko/ssh-and-editors/"><picture><source srcset="../../.github/assets/features/editors.webp" type="image/webp"><img src="../../.github/assets/features/editors.png" alt="Cursor, Zed, VS Code, Windsurf, Antigravity, Claude Desktop, OpenCode, Codex, T3 Code, Orca, herdr, cmux를 여는 anclav 에디터 선택 메뉴 데모" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -84,7 +84,7 @@ API 키는 Keychain, 1Password, Bitwarden에 보관되며 실행 시 게스트 R
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/ko/ai-agents/"><picture><source srcset="../../.github/assets/features/sync.webp" type="image/webp"><img src="../../.github/assets/features/sync.png" alt=".git/hooks/post-checkout과 .mcp.json을 검토 대기열에 보류하는 BLAKE3 동기화 패널" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ko/ai-agents/"><picture><source srcset="../../.github/assets/features/sync.webp" type="image/webp"><img src="../../.github/assets/features/sync.png" alt="web-console을 펼쳐 보류된 .git/hooks/post-checkout의 BLAKE3 리뷰 diff를 확인하는 anclav 데모" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -98,7 +98,7 @@ API 키는 Keychain, 1Password, Bitwarden에 보관되며 실행 시 게스트 R
 
 </td>
 <td width="50%">
-  <a href="https://anclav.sh/ko/privacy/"><picture><source srcset="../../.github/assets/features/browser.webp" type="image/webp"><img src="../../.github/assets/features/browser.png" alt="내장 Camoufox와 Device Identity 패널(Neoverse-N1 MIDR_EL1, macOS 폰트 ISO, 유출 0)" width="100%" /></picture></a>
+  <a href="https://anclav.sh/ko/privacy/"><picture><source srcset="../../.github/assets/features/browser.webp" type="image/webp"><img src="../../.github/assets/features/browser.png" alt="격리된 Camoufox 브라우저와 호스트 전용 Vault 팝오버에서 실시간 2FA TOTP 코드를 복사하는 anclav 데모" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -112,7 +112,7 @@ API 키는 Keychain, 1Password, Bitwarden에 보관되며 실행 시 게스트 R
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/ko/cli-reference/"><picture><source srcset="../../.github/assets/features/cli.webp" type="image/webp"><img src="../../.github/assets/features/cli.png" alt="anclav 모놀리스 배너와 5개 CLI 명령을 보여주는 macOS 터미널" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ko/cli-reference/"><picture><source srcset="../../.github/assets/features/cli.webp" type="image/webp"><img src="../../.github/assets/features/cli.png" alt="host-build cargo test를 복사하고 오프라인 Seatbelt 빌드를 위해 web-console을 승인하는 anclav Host Build Bridge 데모" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -126,7 +126,7 @@ Linux KVM(커널 >= 6.15) 서버로 프로필을 옮겨 AES-256 암호화 스토
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/ko/remote-servers/"><picture><source srcset="../../.github/assets/features/remote-kvm.webp" type="image/webp"><img src="../../.github/assets/features/remote-kvm.png" alt="eu-arm-01 및 ch-arm-02를 관리하는 Remote KVM 서버 패널" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ko/remote-servers/"><picture><source srcset="../../.github/assets/features/remote-kvm.webp" type="image/webp"><img src="../../.github/assets/features/remote-kvm.png" alt="Linux 6.15.2-arm64 및 gocryptfs가 실행 중인 ch-arm-02를 펼쳐 상태를 확인하는 anclav Remote KVM 데모" width="100%" /></picture></a>
 </td>
 </tr>
 </table>
@@ -187,10 +187,10 @@ Linux KVM(커널 >= 6.15) 서버로 프로필을 옮겨 AES-256 암호화 스토
 
 ```bash
 # Desktop app + CLI
-brew install --cask anclav --no-quarantine
+brew install --cask anclav-dev/tap/anclav --no-quarantine
 
 # CLI only
-brew install anclav
+brew install anclav-dev/tap/anclav
 ```
 
 ```bash

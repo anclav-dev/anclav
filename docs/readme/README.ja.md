@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <sub><a href="../../README.md">English</a> · <a href="README.ru.md">Русский</a> · <a href="README.zh-CN.md">中文</a> · **日本語** · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a></sub>
+  <sub><a href="../../README.md">English</a> · <a href="README.ru.md">Русский</a> · <a href="README.zh-CN.md">中文</a> · <b>日本語</b> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a></sub>
 </p>
 
 <h2 align="center">Mac 上の AI エージェント向けプライベート Linux microVM。</h2>
@@ -24,7 +24,7 @@
 <p align="center">
   <picture>
     <source srcset="../../.github/assets/hero-workspace.webp" type="image/webp">
-    <img src="../../.github/assets/hero-workspace.png" alt="anclav デスクトップアプリ：auth.rs と Split Terminal で Claude Code と cargo test を実行中の Debian 13 ワークスペース" width="960" />
+    <img src="../../.github/assets/hero-workspace.png" alt="Agents・Privacy・Labs フォルダに整理された 5 台の Debian 13 マイクロ VM とプロファイル別出口 IP・リアルタイム CPU/RAM 指標を表示する anclav の Overview 画面" width="960" />
   </picture>
 </p>
 
@@ -42,7 +42,7 @@
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/ja/architecture/"><picture><source srcset="../../.github/assets/features/microvms.webp" type="image/webp"><img src="../../.github/assets/features/microvms.png" alt="4 台の Debian 13 microVM、アイドル CPU 0.03%、RAM 1.18 GB、0.48 秒起動を示す anclav Overview" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ja/architecture/"><picture><source srcset="../../.github/assets/features/microvms.webp" type="image/webp"><img src="../../.github/assets/features/microvms.png" alt="Agents フィルタから claude-api を開き、4 コア・4 GB RAM・AES-256 ディスク暗号化の System ドロワーを確認する anclav アニメーションデモ" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -56,7 +56,7 @@ VM ごとに独立したユーザー空間 smoltcp スタックを割り当て�
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/ja/networking/"><picture><source srcset="../../.github/assets/features/network.webp" type="image/webp"><img src="../../.github/assets/features/network.png" alt="出口切断時に claude-api のみ 0 B ホストフォールバックで停止し他プロファイルが継続する anclav Network パネル" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ja/networking/"><picture><source srcset="../../.github/assets/features/network.webp" type="image/webp"><img src="../../.github/assets/features/network.png" alt="WireGuard DE 出口ロックを検証し、トンネル切断時に 0 B ホストフォールバックで fail-closed 停止してから復旧する anclav ネットワークデモ" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -70,7 +70,7 @@ Cursor、Zed、VS Code、Windsurf、Antigravity から 1 クリック SSH 接続
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/ja/ssh-and-editors/"><picture><source srcset="../../.github/assets/features/editors.webp" type="image/webp"><img src="../../.github/assets/features/editors.png" alt="Cursor、Zed、OpenCode を隔離 Debian 13 microVM に接続する virtio-vsock ブリッジ" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ja/ssh-and-editors/"><picture><source srcset="../../.github/assets/features/editors.webp" type="image/webp"><img src="../../.github/assets/features/editors.png" alt="Cursor・Zed・VS Code・Windsurf・Antigravity・Claude Desktop・OpenCode・Codex・T3 Code・Orca・herdr・cmux を切り替える anclav エディタピッカーデモ" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -84,7 +84,7 @@ API キーは Keychain、1Password、Bitwarden に保持され、ゲスト VM �
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/ja/ai-agents/"><picture><source srcset="../../.github/assets/features/sync.webp" type="image/webp"><img src="../../.github/assets/features/sync.png" alt=".git/hooks/post-checkout と .mcp.json をホスト書き込み前に保留する BLAKE3 同期キュー" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ja/ai-agents/"><picture><source srcset="../../.github/assets/features/sync.webp" type="image/webp"><img src="../../.github/assets/features/sync.png" alt="web-console を展開し、保留された .git/hooks/post-checkout の BLAKE3 レビュー差分を確認する anclav デモ" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -98,7 +98,7 @@ API キーは Keychain、1Password、Bitwarden に保持され、ゲスト VM �
 
 </td>
 <td width="50%">
-  <a href="https://anclav.sh/ja/privacy/"><picture><source srcset="../../.github/assets/features/browser.webp" type="image/webp"><img src="../../.github/assets/features/browser.png" alt="Camoufox と Device Identity パネル（Neoverse-N1 MIDR_EL1、macOS フォント ISO、リーク 0）" width="100%" /></picture></a>
+  <a href="https://anclav.sh/ja/privacy/"><picture><source srcset="../../.github/assets/features/browser.webp" type="image/webp"><img src="../../.github/assets/features/browser.png" alt="Camoufox 隔離ブラウザとホスト専用 Vault ポップオーバーから 2FA TOTP コードをコピーする anclav デモ" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -112,7 +112,7 @@ API キーは Keychain、1Password、Bitwarden に保持され、ゲスト VM �
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/ja/cli-reference/"><picture><source srcset="../../.github/assets/features/cli.webp" type="image/webp"><img src="../../.github/assets/features/cli.png" alt="anclav のモノリスロゴと 5 つの CLI コマンドを表示する macOS ターミナル" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ja/cli-reference/"><picture><source srcset="../../.github/assets/features/cli.webp" type="image/webp"><img src="../../.github/assets/features/cli.png" alt="host-build cargo test をコピーし、オフライン Seatbelt 用に web-console を承認する anclav Host Build Bridge デモ" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -126,7 +126,7 @@ Linux KVM（カーネル >= 6.15）サーバー上で AES-256 暗号化ディス
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/ja/remote-servers/"><picture><source srcset="../../.github/assets/features/remote-kvm.webp" type="image/webp"><img src="../../.github/assets/features/remote-kvm.png" alt="eu-arm-01 と ch-arm-02 を管理する Remote KVM サーバーパネル" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ja/remote-servers/"><picture><source srcset="../../.github/assets/features/remote-kvm.webp" type="image/webp"><img src="../../.github/assets/features/remote-kvm.png" alt="Linux 6.15.2-arm64 と gocryptfs で動作する ch-arm-02 を展開しヘルスチェックを実行する anclav Remote KVM デモ" width="100%" /></picture></a>
 </td>
 </tr>
 </table>
@@ -187,10 +187,10 @@ Linux KVM（カーネル >= 6.15）サーバー上で AES-256 暗号化ディス
 
 ```bash
 # Desktop app + CLI
-brew install --cask anclav --no-quarantine
+brew install --cask anclav-dev/tap/anclav --no-quarantine
 
 # CLI only
-brew install anclav
+brew install anclav-dev/tap/anclav
 ```
 
 ```bash

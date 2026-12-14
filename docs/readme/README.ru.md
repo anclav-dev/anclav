@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <sub><a href="../../README.md">English</a> · **Русский** · <a href="README.zh-CN.md">中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a></sub>
+  <sub><a href="../../README.md">English</a> · <b>Русский</b> · <a href="README.zh-CN.md">中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a></sub>
 </p>
 
 <h2 align="center">Приватные Linux microVM для ИИ-агентов на Mac.</h2>
@@ -24,7 +24,7 @@
 <p align="center">
   <picture>
     <source srcset="../../.github/assets/hero-workspace.webp" type="image/webp">
-    <img src="../../.github/assets/hero-workspace.png" alt="Десктопное приложение anclav: изолированное рабочее пространство Debian 13 с кодом auth.rs и Split Terminal с Claude Code и cargo test" width="960" />
+    <img src="../../.github/assets/hero-workspace.png" alt="Экран Overview десктопного приложения anclav: 5 изолированных Debian 13 microVM по папкам Agents, Privacy и Labs с отдельными выходными IP и живыми метриками CPU/RAM" width="960" />
   </picture>
 </p>
 
@@ -42,7 +42,7 @@
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/ru/architecture/"><picture><source srcset="../../.github/assets/features/microvms.webp" type="image/webp"><img src="../../.github/assets/features/microvms.png" alt="Обзор anclav: 4 активные Debian 13 microVM, 0.03% idle CPU, 1.18 GB RAM и запуск за 0.48 с" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ru/architecture/"><picture><source srcset="../../.github/assets/features/microvms.webp" type="image/webp"><img src="../../.github/assets/features/microvms.png" alt="Анимация anclav: фильтрация папки Agents, открытие claude-api и шторка System с 4 ядрами, 4 GB RAM и шифрованием диска AES-256" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -56,7 +56,7 @@
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/ru/networking/"><picture><source srcset="../../.github/assets/features/network.webp" type="image/webp"><img src="../../.github/assets/features/network.png" alt="Таблица выходов anclav: при обрыве туннеля останавливается только claude-api с 0 B через хост, остальные профили работают" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ru/networking/"><picture><source srcset="../../.github/assets/features/network.webp" type="image/webp"><img src="../../.github/assets/features/network.png" alt="Анимация сети anclav: проверка WireGuard DE, остановка fail-closed при обрыве туннеля с 0 B через хост и восстановление" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -70,7 +70,7 @@
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/ru/ssh-and-editors/"><picture><source srcset="../../.github/assets/features/editors.webp" type="image/webp"><img src="../../.github/assets/features/editors.png" alt="Мост virtio-vsock, связывающий Cursor, Zed и OpenCode напрямую с изолированными Debian 13 microVM" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ru/ssh-and-editors/"><picture><source srcset="../../.github/assets/features/editors.webp" type="image/webp"><img src="../../.github/assets/features/editors.png" alt="Анимация anclav Control Hub: выбор редактора или менеджера (Cursor, Zed, VS Code, Windsurf, Antigravity, Claude Desktop, OpenCode, Codex, T3 Code, Orca, herdr, cmux)" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -84,7 +84,7 @@ API-ключи хранятся в Keychain, 1Password или Bitwarden и за�
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/ru/ai-agents/"><picture><source srcset="../../.github/assets/features/sync.webp" type="image/webp"><img src="../../.github/assets/features/sync.png" alt="Двусторонняя синхронизация BLAKE3, удерживающая .git/hooks/post-checkout и .mcp.json до одобрения на хосте" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ru/ai-agents/"><picture><source srcset="../../.github/assets/features/sync.webp" type="image/webp"><img src="../../.github/assets/features/sync.png" alt="Анимация синхронизации BLAKE3: раскрытие web-console и просмотр диффа задержанного файла .git/hooks/post-checkout" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -98,7 +98,7 @@ API-ключи хранятся в Keychain, 1Password или Bitwarden и за�
 
 </td>
 <td width="50%">
-  <a href="https://anclav.sh/ru/privacy/"><picture><source srcset="../../.github/assets/features/browser.webp" type="image/webp"><img src="../../.github/assets/features/browser.png" alt="Встроенный Camoufox рядом с панелью Device Identity: Neoverse-N1 MIDR_EL1, ISO шрифтов macOS и 0 утечек хоста" width="100%" /></picture></a>
+  <a href="https://anclav.sh/ru/privacy/"><picture><source srcset="../../.github/assets/features/browser.webp" type="image/webp"><img src="../../.github/assets/features/browser.png" alt="Анимация изолированного браузера Camoufox в anclav и копирование живого 2FA TOTP-кода из локального Vault" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -112,7 +112,7 @@ API-ключи хранятся в Keychain, 1Password или Bitwarden и за�
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/ru/cli-reference/"><picture><source srcset="../../.github/assets/features/cli.webp" type="image/webp"><img src="../../.github/assets/features/cli.png" alt="Терминал macOS с фирменным приветствием anclav и 5 реальными командами CLI" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ru/cli-reference/"><picture><source srcset="../../.github/assets/features/cli.webp" type="image/webp"><img src="../../.github/assets/features/cli.png" alt="Анимация Host Build Bridge в anclav: копирование host-build cargo test и одобрение web-console для офлайн-сборки в Seatbelt" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -126,7 +126,7 @@ API-ключи хранятся в Keychain, 1Password или Bitwarden и за�
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/ru/remote-servers/"><picture><source srcset="../../.github/assets/features/remote-kvm.webp" type="image/webp"><img src="../../.github/assets/features/remote-kvm.png" alt="Панель Remote KVM серверов anclav: узлы eu-arm-01 и ch-arm-02 на Linux 6.15.2-arm64" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ru/remote-servers/"><picture><source srcset="../../.github/assets/features/remote-kvm.webp" type="image/webp"><img src="../../.github/assets/features/remote-kvm.png" alt="Анимация Remote KVM Servers в anclav: раскрытие сервера ch-arm-02 на Linux 6.15.2-arm64 с gocryptfs и проверка готовности" width="100%" /></picture></a>
 </td>
 </tr>
 </table>
@@ -187,10 +187,10 @@ macOS 15+ (Apple Silicon) уже сейчас · Linux x86_64 и arm64 (`.deb`, 
 
 ```bash
 # Desktop app + CLI
-brew install --cask anclav --no-quarantine
+brew install --cask anclav-dev/tap/anclav --no-quarantine
 
 # CLI only
-brew install anclav
+brew install anclav-dev/tap/anclav
 ```
 
 ```bash
