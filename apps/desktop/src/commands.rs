@@ -6,10 +6,11 @@ use crate::{
     browser_settings, browser_transfer, browser_update, browser_window, bundle, clipboard, diagnostics,
     dir_picker, endpoints, entry, events, exits, external_apps, files, files_transfer, folders,
     harness_cache, harness_updates, harnesses, host_build, host_import, idle_settings, image_download,
-    journal, local_image, machines, mcp_clients, old_images, overview, panic_lock, ports, privacy, processes,
-    profile_create, profile_vault, profiles, project_review, projects, proxies, reach, ready, secret_store,
-    servers, servers_autostart, servers_wg, settings, snapshots, start_resources, templates, terminal,
-    terminal_script, terminal_settings, terminal_window, transfer, tray, ui_settings, usage, wireguard_paste,
+    ip_quality, journal, local_image, machines, mcp_clients, old_images, overview, panic_lock, ports,
+    privacy, processes, profile_create, profile_vault, profiles, project_review, projects, proxies, reach,
+    ready, secret_store, servers, servers_autostart, servers_wg, settings, snapshots, start_resources,
+    templates, terminal, terminal_script, terminal_settings, terminal_window, transfer, tray, ui_settings,
+    usage, wireguard_paste,
 };
 
 #[expect(clippy::too_many_lines, reason = "the list of every command, one per line")]
@@ -107,6 +108,10 @@ pub(crate) fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + '
         wireguard_paste::set_profile_entry_wireguard_text,
         reach::exit_reach,
         ready::profile_ready_check,
+        ip_quality::check_profile_ip_quality,
+        ip_quality::check_saved_proxy_ip_quality,
+        ip_quality::ip_quality_keys_status,
+        ip_quality::set_ip_quality_key,
         exits::parse_proxy_line,
         profiles::choose_wireguard,
         wireguard_paste::parse_wireguard_text,

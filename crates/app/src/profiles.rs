@@ -285,12 +285,13 @@ impl<'a, S: ProfileStore, H: HostInfo, V: SecretVault> ProfileService<'a, S, H, 
         }
         let used: Vec<VaultId> = self.list()?.into_iter().filter_map(|p| p.vault_id).collect();
         let default_entry_key = VaultId::default_entry();
+        let ip_reputation_key = VaultId::ip_reputation();
         let orphans: Vec<VaultId> = self
             .vault
             .keys()
             .step("list the kept secrets")?
             .into_iter()
-            .filter(|k| !used.contains(k) && *k != default_entry_key)
+            .filter(|k| !used.contains(k) && *k != default_entry_key && *k != ip_reputation_key)
             .collect();
         if remove {
             for key in &orphans {

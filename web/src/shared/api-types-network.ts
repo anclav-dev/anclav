@@ -82,11 +82,80 @@ export type ExitReach = {
   error?: CoreErrorData
 }
 
+export type IpQualityVerdict = 'cleanIsp' | 'datacenter' | 'highRisk'
+
+export type IpQualityNetworkType = 'isp' | 'datacenter' | 'mobile' | 'tor' | 'unknown'
+
+export type IpQualityProviderId =
+  | 'ipapiIs' | 'proxycheck' | 'ipinfo' | 'ipwhoIs' | 'ipqs' | 'ipdata' | 'abuseipdb'
+
+export type IpQualityByokProvider = 'ipqs' | 'ipdata' | 'abuseipdb'
+
+export type IpQualityProviderStatus = 'ok' | 'rateLimited' | 'timedOut' | 'invalidKey' | 'error'
+
+export type IpQualityFlags = {
+  datacenter: boolean
+  vpn: boolean
+  proxy: boolean
+  tor: boolean
+  abuser: boolean
+  mobile: boolean
+}
+
+export type IpQualityGeoConsistency = {
+  countries: string[]
+  timezones: string[]
+  countryMismatch: boolean
+  timezoneMismatch: boolean
+}
+
+export type IpQualityProviderObservation = {
+  provider: IpQualityProviderId
+  status: IpQualityProviderStatus
+  ip?: string
+  country?: string
+  timezone?: string
+  asn?: string
+  org?: string
+  networkType?: IpQualityNetworkType
+  riskScore?: number
+  flags: IpQualityFlags
+  error?: string
+}
+
+export type IpQualityReport = {
+  ip: string
+  verdict: IpQualityVerdict
+  networkType: IpQualityNetworkType
+  riskScore: number
+  country?: string
+  timezone?: string
+  asn?: string
+  org?: string
+  flags: IpQualityFlags
+  consistency: IpQualityGeoConsistency
+  providers: IpQualityProviderObservation[]
+}
+
+export type IpQualityKeysStatus = {
+  ipqs: boolean
+  ipdata: boolean
+  abuseipdb: boolean
+}
+
 export type ReachApi = {
   /** The last check, kept in memory (`again`: a new one, waited for); `null` before the first. */
   exitReach(id: string, again: boolean): Promise<ExitReach | null>
   /** A check began or ended (after a save, a start, an install). */
   onExitReach(listener: (change: { id: string; reach: ExitReach }) => void): () => void
+  /** On-demand IP reputation check through the profile's exit (fail-closed, no VM needed). */
+  checkProfileIpQuality(id: string): Promise<IpQualityReport>
+  /** On-demand IP reputation check through a saved proxy from the library. */
+  checkSavedProxyIpQuality(proxyId: string): Promise<IpQualityReport>
+  /** Boolean presence status of optional BYOK API keys in `vault.enc` (never raw values). */
+  ipQualityKeysStatus(): Promise<IpQualityKeysStatus>
+  /** Saves or clears one BYOK IP reputation API key in encrypted `vault.enc`. */
+  setIpQualityKey(provider: IpQualityByokProvider, key: string | null): Promise<IpQualityKeysStatus>
 }
 
 /** Entry hop kind hiding this computer's IP from the exit proxy provider (ADR 0029). */

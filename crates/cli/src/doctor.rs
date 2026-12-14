@@ -3,7 +3,7 @@
 //! extension, `~/.ssh/config` integration), git version/hooks checks, orphan
 //! secret cleanup (`--yes`), and copied data directory re-scoping (`--new-scope`).
 
-use anclav_app::{MachineRuntime, SecretStore, StoreState};
+use anclav_app::{MachineRuntime, SecretStore, SecretVault, StoreState};
 use anclav_domain::VaultId;
 use anclav_ssh::{HostEntries, IncludeLine};
 use anclav_store_fs::Store;
@@ -56,6 +56,9 @@ pub fn run(ctx: &mut Ctx, args: &DoctorArgs) -> Result<bool> {
             .has_secrets()
         {
             keys.push(VaultId::default_entry());
+        }
+        if SecretVault::get(&*ctx.vault, &VaultId::ip_reputation()).is_ok_and(|s| !s.is_empty()) {
+            keys.push(VaultId::ip_reputation());
         }
         ctx.new_scope(&keys)?;
         Some(profile_count)

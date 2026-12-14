@@ -5,8 +5,13 @@
 //! exit's secrets come in memory from the caller and go nowhere else.
 
 mod batch;
+pub mod reputation;
 
 pub use batch::{MAX_PARALLEL, PROXY_CHECK_TIMEOUT, check_proxies};
+pub use reputation::{
+    GeoConsistency, IpQualityError, IpQualityFlags, IpQualityReport, IpQualityVerdict, NetworkType,
+    ProviderId, ProviderObservation, ProviderStatus, ReputationApiKeys, check_ip_quality,
+};
 
 use std::net::Ipv4Addr;
 
@@ -46,7 +51,7 @@ impl ExitReachability for ThroughExit {
 }
 
 /// Converts an app `BootEntry` into the network's fail-closed `Entry` (ADR 0029).
-fn net_entry(entry: &BootEntry) -> Result<anclav_net::Entry, AdapterError> {
+pub(crate) fn net_entry(entry: &BootEntry) -> Result<anclav_net::Entry, AdapterError> {
     Ok(match entry {
         BootEntry::Direct => anclav_net::Entry::Direct,
         BootEntry::Http(p) => anclav_net::Entry::http(net_proxy(p)?),
@@ -63,7 +68,7 @@ fn net_entry(entry: &BootEntry) -> Result<anclav_net::Entry, AdapterError> {
     })
 }
 
-fn net_wireguard(w: &WireGuard) -> Result<anclav_net::WgConfig, AdapterError> {
+pub(crate) fn net_wireguard(w: &WireGuard) -> Result<anclav_net::WgConfig, AdapterError> {
     let keys = anclav_net::WgKeys {
         private_key: w.private_key.bytes(),
         peer_public_key: w.peer_public_key.bytes(),
@@ -93,7 +98,7 @@ pub(crate) fn net_exit(exit: &Exit) -> Result<anclav_net::Exit, AdapterError> {
     })
 }
 
-fn net_proxy(p: &Proxy) -> Result<anclav_net::Proxy, AdapterError> {
+pub(crate) fn net_proxy(p: &Proxy) -> Result<anclav_net::Proxy, AdapterError> {
     let auth = p.auth().map(|Credentials { user, password }| anclav_net::Auth {
         user: user.clone(),
         password: password.clone(),

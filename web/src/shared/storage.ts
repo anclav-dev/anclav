@@ -70,6 +70,8 @@ export const STORAGE_KEYS = {
   hubLayout: local('anclav.hub.layout'),
   /** App version dismissed from the sidebar update pill (`shared/app-update-store.ts`). */
   dismissedUpdateVersion: local('anclav.update.dismissed'),
+  /** Skip the third-party reputation notice before on-demand IP quality checks (`1`). */
+  ipQualityConsent: local('anclav.ipQuality.skipNotice'),
 
   // The preview's stand-in for the core's settings (`api-preview.ts`): it
   // outlives the reload a language change makes.

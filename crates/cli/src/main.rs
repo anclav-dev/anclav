@@ -160,8 +160,8 @@ pub(crate) enum Cmd {
     /// The machine's files as its user: list, copy in and out, change.
     #[command(subcommand)]
     Files(files::FilesCmd),
-    /// Show what the machine can learn about its device and flag any host value.
-    Probe { id: String },
+    /// Show what the machine can learn about its device (or check exit IP reputation with --reputation).
+    Probe(probe::ProbeArgs),
     /// Host folders kept in sync with the machine's ~/work.
     #[command(subcommand)]
     Project(project::ProjectCmd),
@@ -352,7 +352,7 @@ fn try_main() -> Result<ExitCode> {
             ctx.refresh_ssh_config_if_enabled();
         }
         Cmd::InspectBundle(args) => bundle::inspect(&ctx, &args)?,
-        Cmd::Probe { id: i } => probe::run(&ctx, &ctx.profile_service().get(&id(&i)?)?)?,
+        Cmd::Probe(args) => probe::dispatch(&ctx, &args)?,
         Cmd::Bench { id: i, cold, warm } => {
             bench::run(&ctx, &ctx.profile_service().get(&id(&i)?)?, cold, warm)?;
         }

@@ -55,6 +55,7 @@ mod host_build;
 mod host_import;
 mod idle_settings;
 mod image_download;
+mod ip_quality;
 mod journal;
 mod local_image;
 mod machines;

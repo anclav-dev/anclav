@@ -13,6 +13,7 @@ import { previewHarnessesApi } from './api-preview-harnesses'
 import { isHostBuildEnabled, previewHostBuildApi, previewHostBuildMode } from './api-preview-host-build'
 import { previewEventsApi } from './api-preview-events'
 import { previewImageApi } from './api-preview-image'
+import { previewIpQualityApi } from './api-preview-ip-quality'
 import { previewMetaApi, previewNotesOf } from './api-preview-meta'
 import { previewJournalApi } from './api-preview-journal'
 import { previewProxiesApi } from './api-preview-proxies'
@@ -365,6 +366,7 @@ export const previewApi: CoreApi = {
     })),
   }),
   onExitReach: () => () => {},
+  ...previewIpQualityApi(value => later(value), id => EXITS[id]?.kind ?? 'none'),
   runCheck: () => later({ ok: true, checks: 20, at: Date.now() / 1000, findings: [] }),
   profileReadyCheck(id) {
     const at = Math.floor(Date.now() / 1000)

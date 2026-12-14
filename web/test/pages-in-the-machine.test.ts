@@ -59,6 +59,7 @@ describe('pages stay in the machine', () => {
       'features/transfer/SessionTransferPage.tsx',
       'shared/api-types-browser.ts',
       'shared/browser-pages.ts',
+      'shared/ip-quality/IpQualityModal.tsx',
     ])
     const store = readFileSync(join(SRC, 'shared/profiles-store.ts'), 'utf8')
     assert.doesNotMatch(store, /browser/i, 'the list a machine changes opens nothing')

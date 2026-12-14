@@ -4,12 +4,13 @@
    profiles when requested), and bulk import. */
 import { useEffect, useState } from 'react'
 import {
-  EllipsisIcon, GlobeIcon, KeyRoundIcon, ListPlusIcon, NetworkIcon, PencilIcon,
-  RefreshCwIcon, ServerIcon, TagIcon, Trash2Icon, UserRoundIcon,
+  EllipsisIcon, GlobeIcon, ListPlusIcon, NetworkIcon, PencilIcon,
+  RadarIcon, RefreshCwIcon, Trash2Icon,
 } from 'lucide-react'
 
-import { api, CoreError, type ProxyKind, type ProxyNames, type SavedProxyView } from '~/shared/api'
+import { api, CoreError, type SavedProxyView } from '~/shared/api'
 import { t, tn } from '~/shared/i18n'
+import { IpQualityModal } from '~/shared/ip-quality/IpQualityModal'
 import { useLoad } from '~/shared/lib/use-load'
 import { whyWords } from '~/shared/network-words'
 import { countryFlag, countryName } from '~/shared/profile-words'
@@ -19,27 +20,16 @@ import { ConfirmDialog } from '~/shared/ui/confirm-dialog'
 import { type DotTone } from '~/shared/ui/dot'
 import { showError } from '~/shared/ui/error-toast'
 import { FoldRow } from '~/shared/ui/fold-row'
-import { Input } from '~/shared/ui/input'
 import { SearchInput } from '~/shared/ui/input-group'
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from '~/shared/ui/menu'
 import { OptionSelect, type SelectOption } from '~/shared/ui/option-select'
-import { PasswordInput } from '~/shared/ui/password-input'
-import { SettingsGroup } from '~/shared/ui/settings/settings-group'
-import { SettingsFooter, SettingsNote, SettingsRow, SettingsSection } from '~/shared/ui/settings/settings-layout'
+import { SettingsNote, SettingsSection } from '~/shared/ui/settings/settings-layout'
 import { RowsSkeleton } from '~/shared/ui/skeleton'
 import { Spinner } from '~/shared/ui/spinner'
 import { showToast } from '~/shared/ui/toast'
 import { VisibleText } from '~/shared/ui/visible-text'
 
-const KINDS: SelectOption<ProxyKind>[] = [
-  { value: 'socks5', label: 'SOCKS5' },
-  { value: 'http', label: 'HTTP' },
-]
-
-const NAMES: SelectOption<ProxyNames>[] = [
-  { value: 'proxy', label: t('By the proxy') },
-  { value: 'host', label: t('Through this computer') },
-]
+import { ProxyEditForm } from './ProxyEditForm'
 
 function proxyTone(p: SavedProxyView): DotTone {
   if (!p.lastCheck) return 'off'
@@ -93,69 +83,13 @@ function matchesLibraryFilter(p: SavedProxyView, needle: string, status: ProxySt
     || p.kind.toLowerCase().includes(needle)
 }
 
-function ProxyEditForm({ proxy, onSaved }: { proxy: SavedProxyView; onSaved: (next: SavedProxyView) => void }) {
-  const [name, setName] = useState(proxy.name ?? '')
-  const [kind, setKind] = useState<ProxyKind>(proxy.kind)
-  const [endpoint, setEndpoint] = useState(proxy.endpoint)
-  const [user, setUser] = useState(proxy.user ?? '')
-  const [password, setPassword] = useState('')
-  const [names, setNames] = useState<ProxyNames>(proxy.names)
-  const [askHost, setAskHost] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const keepsPassword = proxy.hasPassword && user === (proxy.user ?? '')
-
-  const save = () => {
-    setBusy(true)
-    api.saveProxy({ id: proxy.id, name, kind, endpoint, user, password: password || undefined, names })
-      .then(updated => { setPassword(''); showToast(t('Proxy saved'), 'success'); onSaved(updated) }, showError)
-      .finally(() => setBusy(false))
-  }
-
-  return (
-    <SettingsGroup variant="fold">
-      <SettingsRow title={t('Name')} icon={<TagIcon />}
-        control={<Input aria-label={t('Name')} value={name} placeholder={t('Optional label')} className="w-64"
-          onChange={e => setName(e.currentTarget.value)} />} />
-      <SettingsRow title={t('Type')} icon={<GlobeIcon />}
-        control={<OptionSelect label={t('Type')} value={kind} options={KINDS} className="w-48" onChange={setKind} />} />
-      <SettingsRow title={t('Address')} icon={<ServerIcon />}
-        control={<Input font="mono" aria-label={t('Address')} value={endpoint} placeholder="host:port" className="w-64"
-          onChange={e => setEndpoint(e.currentTarget.value)} />} />
-      <SettingsRow title={t('User')} icon={<UserRoundIcon />}
-        control={<Input aria-label={t('User')} value={user} placeholder={t('none')} className="w-64"
-          onChange={e => setUser(e.currentTarget.value)} />} />
-      <SettingsRow title={t('Password')} icon={<KeyRoundIcon />}
-        description={keepsPassword && password === '' ? t('Saved in the secret store') : undefined}
-        control={<PasswordInput aria-label={t('Password')} value={password}
-          placeholder={keepsPassword ? '••••••••' : t('none')} className="w-64" autoComplete="off"
-          showLabel={t('Show the password')} hideLabel={t('Hide the password')}
-          onChange={e => setPassword(e.currentTarget.value)} />} />
-      {kind === 'socks5' ? (
-        <SettingsRow title={t('Site names')} icon={<NetworkIcon />}
-          control={<OptionSelect label={t('Site names')} value={names} options={NAMES} className="w-48"
-            onChange={v => (v === 'host' ? setAskHost(true) : setNames(v))} />} />
-      ) : null}
-      <SettingsFooter>
-        <Button size="xs" variant="outline" className="ms-auto" disabled={busy || !endpoint.trim()} onClick={save}>
-          {busy ? <Spinner /> : null}
-          {t('Save')}
-        </Button>
-      </SettingsFooter>
-      <ConfirmDialog open={askHost} destructive title={t('Look the site names up on this computer?')}
-        cancel={t('Keep it through the proxy')} action={t('Switch anyway')}
-        onClose={() => setAskHost(false)} onConfirm={() => setNames('host')}>
-        {t("This computer's DNS and your internet provider will see every site name the machine visits. This can reveal the profile.")}
-      </ConfirmDialog>
-    </SettingsGroup>
-  )
-}
-
-function ProxyLibraryRow({ proxy, checking, open, onOpenChange, onCheck, onSaved, onDelete }: {
+function ProxyLibraryRow({ proxy, checking, open, onOpenChange, onCheck, onQuality, onSaved, onDelete }: {
   proxy: SavedProxyView
   checking: boolean
   open: boolean
   onOpenChange: (open: boolean) => void
   onCheck: () => void
+  onQuality: () => void
   onSaved: (next: SavedProxyView) => void
   onDelete: () => void
 }) {
@@ -178,6 +112,7 @@ function ProxyLibraryRow({ proxy, checking, open, onOpenChange, onCheck, onSaved
             <MenuPopup align="end">
               <MenuItem onClick={() => onOpenChange(!open)}><PencilIcon />{t('Edit')}</MenuItem>
               <MenuItem onClick={onCheck}><RefreshCwIcon />{t('Check')}</MenuItem>
+              <MenuItem onClick={onQuality}><RadarIcon />{t('Check IP quality')}</MenuItem>
               <MenuItem variant="destructive" onClick={onDelete}><Trash2Icon />{t('Delete')}</MenuItem>
             </MenuPopup>
           </Menu>
@@ -276,6 +211,60 @@ function ProxyDeleteDialog({ deleting, onClose, onConfirm }: {
   )
 }
 
+function ProxyLibraryDialogs({
+  importing, onImportingChange, onImported, deleting, onCloseDelete, onConfirmDelete, qualityProxy, onCloseQuality,
+}: {
+  importing: boolean
+  onImportingChange: (open: boolean) => void
+  onImported: (added: SavedProxyView[]) => void
+  deleting: SavedProxyView | null
+  onCloseDelete: () => void
+  onConfirmDelete: () => void
+  qualityProxy: SavedProxyView | null
+  onCloseQuality: () => void
+}) {
+  return (
+    <>
+      <BulkImportDialog open={importing} onOpenChange={onImportingChange} onImported={onImported} />
+      <ProxyDeleteDialog deleting={deleting} onClose={onCloseDelete} onConfirm={onConfirmDelete} />
+      {qualityProxy ? (
+        <IpQualityModal
+          open
+          target={{ kind: 'savedProxy', proxyId: qualityProxy.id, label: qualityProxy.name ?? qualityProxy.endpoint }}
+          onClose={onCloseQuality}
+        />
+      ) : null}
+    </>
+  )
+}
+
+function ProxyLibraryBody({
+  list, filtered, checkingIds, openId, onOpenId, onCheck, onQuality, onSaved, onDelete,
+}: {
+  list: SavedProxyView[]
+  filtered: SavedProxyView[]
+  checkingIds: Set<string>
+  openId: string | null
+  onOpenId: (id: string | null) => void
+  onCheck: (id: string) => void
+  onQuality: (proxy: SavedProxyView) => void
+  onSaved: (next: SavedProxyView) => void
+  onDelete: (proxy: SavedProxyView) => void
+}) {
+  if (list.length === 0) {
+    return <SettingsNote>{t('No saved proxies yet. Paste a proxy on any profile’s Network tab or import a list here.')}</SettingsNote>
+  }
+  if (filtered.length === 0) {
+    return <SettingsNote><span className="text-xs text-muted-foreground">{t('No matching saved proxies')}</span></SettingsNote>
+  }
+  return filtered.map(proxy => (
+    <ProxyLibraryRow key={proxy.id} proxy={proxy} checking={checkingIds.has(proxy.id)}
+      open={openId === proxy.id} onOpenChange={on => onOpenId(on ? proxy.id : null)}
+      onCheck={() => onCheck(proxy.id)} onQuality={() => onQuality(proxy)}
+      onSaved={onSaved} onDelete={() => onDelete(proxy)} />
+  ))
+}
+
 export function ProxyLibrarySection() {
   const { state, reload } = useLoad(() => api.listProxies(), 'proxies')
   const [changed, setChanged] = useState<SavedProxyView[] | null>(null)
@@ -283,6 +272,7 @@ export function ProxyLibrarySection() {
   const [checkingIds, setCheckingIds] = useState<Set<string>>(() => new Set())
   const [importing, setImporting] = useState(false)
   const [deleting, setDeleting] = useState<SavedProxyView | null>(null)
+  const [qualityProxy, setQualityProxy] = useState<SavedProxyView | null>(null)
   const [removingFailed, setRemovingFailed] = useState(false)
   const [query, setQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState<ProxyStatusFilter>('all')
@@ -370,26 +360,27 @@ export function ProxyLibrarySection() {
         <ProxyLibraryFilterBar query={query} statusFilter={statusFilter}
           onQuery={setQuery} onStatus={setStatusFilter} />
       ) : null}
-      {list.length === 0 ? (
-        <SettingsNote>
-          {t('No saved proxies yet. Paste a proxy on any profile’s Network tab or import a list here.')}
-        </SettingsNote>
-      ) : filtered.length === 0 ? (
-        <SettingsNote>
-          <span className="text-xs text-muted-foreground">{t('No matching saved proxies')}</span>
-        </SettingsNote>
-      ) : (
-        filtered.map(proxy => (
-          <ProxyLibraryRow key={proxy.id} proxy={proxy} checking={checkingIds.has(proxy.id)}
-            open={openId === proxy.id} onOpenChange={on => setOpenId(on ? proxy.id : null)}
-            onCheck={() => checkIds([proxy.id])}
-            onSaved={next => setChanged(list.map(p => (p.id === next.id ? next : p)))}
-            onDelete={() => setDeleting(proxy)} />
-        ))
-      )}
-      <BulkImportDialog open={importing} onOpenChange={setImporting}
-        onImported={added => { if (added.length > 0) setChanged([...list, ...added]) }} />
-      <ProxyDeleteDialog deleting={deleting} onClose={() => setDeleting(null)} onConfirm={confirmDelete} />
+      <ProxyLibraryBody
+        list={list}
+        filtered={filtered}
+        checkingIds={checkingIds}
+        openId={openId}
+        onOpenId={setOpenId}
+        onCheck={id => checkIds([id])}
+        onQuality={setQualityProxy}
+        onSaved={next => setChanged(list.map(p => (p.id === next.id ? next : p)))}
+        onDelete={setDeleting}
+      />
+      <ProxyLibraryDialogs
+        importing={importing}
+        onImportingChange={setImporting}
+        onImported={added => { if (added.length > 0) setChanged([...list, ...added]) }}
+        deleting={deleting}
+        onCloseDelete={() => setDeleting(null)}
+        onConfirmDelete={confirmDelete}
+        qualityProxy={qualityProxy}
+        onCloseQuality={() => setQualityProxy(null)}
+      />
     </SettingsSection>
   )
 }

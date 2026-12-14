@@ -107,11 +107,14 @@ pub fn secrets_to_move(
     keys.sort();
     keys.dedup();
     let default_entry = VaultId::default_entry();
+    let ip_reputation = VaultId::ip_reputation();
     let mut items: Vec<MoveItem> = keys
         .into_iter()
         .map(|key| MoveItem {
             name: if key == default_entry {
                 Some("Default entry hop".to_owned())
+            } else if key == ip_reputation {
+                Some("IP quality API keys".to_owned())
             } else {
                 known
                     .iter()

@@ -20,6 +20,7 @@ import { ConnectionLogSection } from './ConnectionLog'
 import { ConnectionsFullView } from './ConnectionsFullView'
 import { EntryHopSection } from './EntryHopSection'
 import { ExitSection } from './ExitSection'
+import { IpQualityRow } from './IpQualityRow'
 import { ReadyCheckRow } from './ReadyCheckRow'
 
 type NetworkSubview = null | 'agent-access' | 'connections'
@@ -79,6 +80,7 @@ export function NetworkSection({ profile, agentsEnabled, onChange, onRestart }: 
       </Spotlight>
       <SettingsSection>
         <ReadyCheckRow profile={profile} running={profile.state === 'running'} />
+        <IpQualityRow profile={profile} />
       </SettingsSection>
       {showAdvancedRouting ? (
         <Collapsible open={advancedOpen} onOpenChange={setAdvancedOpen}>

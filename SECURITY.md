@@ -1,18 +1,27 @@
 # Security Policy
 
+## Supported Versions
+
+Only the latest release on macOS Apple Silicon (`arm64`) is supported with security fixes.
+
 ## Reporting a Vulnerability
 
-If you discover a security vulnerability in `anclav` (CLI, microVM engine, or desktop app, including VM isolation bypasses, network exit leaks, vsock/RAM credential handling issues, or host privilege escalation), please **do not** open a public GitHub issue.
+Please **do not** open a public GitHub issue for security vulnerabilities.
 
-Instead, report it privately using **GitHub Security Advisories** on this repository (`Security` -> `Advisories` -> `Report a vulnerability`).
+Instead, report vulnerabilities privately via GitHub Security Advisories on
+[anclav-dev/anclav](https://github.com/anclav-dev/anclav/security/advisories/new).
 
-Please include:
+Include as much detail as possible to help reproduce and verify the issue:
 
-- A clear description of the issue and affected component
+- Affected version (`anclav --version`) and macOS version
 - Steps to reproduce or a minimal proof of concept
-- Affected version and host operating system
-- Any suggested mitigation if known
+- Potential security impact (e.g., host-guest isolation boundary, proxy/exit fail-closed bypass, secret store exposure, sandbox escape)
 
-## Security Model Reference
+## Scope Highlights
 
-For details on microVM isolation, fail-closed networking, RAM-only credential loading, and trust boundaries, see **[docs.anclav.sh/security-model](https://docs.anclav.sh/security-model)**.
+Security-sensitive boundaries in `anclav` include:
+
+- **VM isolation & network fail-closed boundary:** guest VMs run over `libkrun` / Hypervisor.framework with an isolated user-space network stack (`crates/net`); profiles with an exit configured must not fall back to the host network when the exit is down.
+- **Secret storage:** local secrets are encrypted with `XChaCha20-Poly1305` (`vault.enc`) under a single macOS Keychain master key (`anclav.vault`), or delegated to 1Password / Bitwarden.
+- **Host build bridge (`anclav host-build`):** host-side builds run inside a macOS Seatbelt sandbox with path and environment redaction.
+- **Release verification:** every GitHub Release ships `SHA256SUMS.txt`; always verify checksums before removing macOS quarantine attributes.

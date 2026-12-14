@@ -60,7 +60,7 @@ impl WgClient {
         Ok(Self::from_config(config))
     }
 
-    pub(super) fn from_config(cfg: WgConfig) -> Self {
+    pub(crate) fn from_config(cfg: WgConfig) -> Self {
         Self {
             cfg,
             tx: Mutex::new(None),

@@ -7,7 +7,8 @@ import { api, CoreError, type AppUpdateCheck, type AppUpdateProgress } from './a
 import { STORAGE_KEYS, readStored, removeStored, writeStored } from './storage'
 
 const INITIAL_DELAY_MS = 5_000
-const POLL_INTERVAL_MS = 12 * 60 * 60 * 1000
+const POLL_INTERVAL_MS = 4 * 60 * 60 * 1000
+const FOCUS_MIN_INTERVAL_MS = 60 * 60 * 1000
 
 export type AppUpdateState = {
   check: AppUpdateCheck | null
@@ -33,7 +34,9 @@ function initialState(): AppUpdateState {
 
 let state: AppUpdateState = initialState()
 let monitorStarted = false
+let lastCheckAtMs = 0
 let stopEvent: (() => void) | null = null
+let stopFocus: (() => void) | null = null
 let startTimer: ReturnType<typeof setTimeout> | null = null
 let pollTimer: ReturnType<typeof setInterval> | null = null
 
@@ -74,6 +77,7 @@ export async function checkAppUpdate(options?: {
   if (state.checking) return state.check
   const silent = options?.silent ?? false
   const checkFn = options?.checkFn ?? api.checkAppUpdate
+  lastCheckAtMs = Date.now()
   emit({ ...state, checking: true, error: silent ? state.error : null })
   try {
     const result = await checkFn()
@@ -160,6 +164,18 @@ export function startAppUpdateMonitor(): void {
   if (isRealDesktop()) {
     startTimer = setTimeout(() => { void checkAppUpdate({ silent: true }) }, INITIAL_DELAY_MS)
     pollTimer = setInterval(() => { void checkAppUpdate({ silent: true }) }, POLL_INTERVAL_MS)
+    const onWake = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+      if (Date.now() - lastCheckAtMs >= FOCUS_MIN_INTERVAL_MS) {
+        void checkAppUpdate({ silent: true })
+      }
+    }
+    window.addEventListener('focus', onWake)
+    document.addEventListener('visibilitychange', onWake)
+    stopFocus = () => {
+      window.removeEventListener('focus', onWake)
+      document.removeEventListener('visibilitychange', onWake)
+    }
   } else if (isPreviewUpdateDemo()) {
     void checkAppUpdate({ silent: true })
   }
@@ -169,6 +185,9 @@ export function startAppUpdateMonitor(): void {
 export function resetAppUpdateStoreForTest(override?: Partial<AppUpdateState>): void {
   stopEvent?.()
   stopEvent = null
+  stopFocus?.()
+  stopFocus = null
+  lastCheckAtMs = 0
   if (startTimer !== null) { clearTimeout(startTimer); startTimer = null }
   if (pollTimer !== null) { clearInterval(pollTimer); pollTimer = null }
   monitorStarted = false

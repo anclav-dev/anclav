@@ -79,6 +79,11 @@ impl VaultId {
         Self("00000000000000000000000000000001".to_owned())
     }
 
+    /// Reserved vault id for optional BYOK IP quality/reputation provider API keys.
+    pub fn ip_reputation() -> Self {
+        Self("00000000000000000000000000000002".to_owned())
+    }
+
     pub fn generate(rng: &mut impl Rng) -> Self {
         Self(random_hex(rng, 32))
     }

@@ -27,6 +27,7 @@ mod log;
 mod pin;
 mod policy;
 mod reach;
+pub mod reputation;
 mod resolver;
 mod sniff;
 mod stack;

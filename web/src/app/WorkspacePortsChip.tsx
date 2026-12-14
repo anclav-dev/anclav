@@ -78,10 +78,26 @@ export function WorkspacePortsChip({ profileId }: { profileId: string }) {
 
   return (
     <Popover>
-      <PopoverTrigger render={<Button size="xs" variant="outline" aria-label={t('Forwarded ports')} />}>
+      <PopoverTrigger
+        render={
+          <Button
+            size="xs"
+            variant="outline"
+            aria-label={t('Forwarded ports')}
+            className="shrink-0 @max-[560px]/topbar:hidden"
+          />
+        }
+      >
         <Dot tone="ok" aria-hidden />
         <GlobeIcon aria-hidden />
-        <span className={ports.length === 1 ? 'font-mono tabular-nums' : 'tabular-nums'}>{label}</span>
+        {ports.length === 1 ? (
+          <span className="font-mono tabular-nums">{label}</span>
+        ) : (
+          <>
+            <span className="tabular-nums @max-[680px]/topbar:hidden">{label}</span>
+            <span className="hidden tabular-nums @max-[680px]/topbar:inline">{ports.length}</span>
+          </>
+        )}
       </PopoverTrigger>
       <PopoverPopup align="end" width="md" padding="none">
         <div className="flex flex-col">

@@ -49,6 +49,7 @@ mod providers;
 mod proxies;
 mod reach;
 mod ready;
+mod reputation;
 mod review;
 mod secret_move;
 mod secret_store;
@@ -138,6 +139,11 @@ pub use proxies::{BulkImportItem, BulkImportReport, ProxyLibraryService, SavePro
 pub use reach::ReachService;
 pub use ready::{
     IsolationCheck, NetworkCheck, ProfileReadyReport, ReadyService, ReadyStatus, compute_status,
+};
+pub use reputation::{
+    IpReputationKeys, IpReputationKeysStatus, IpReputationProvider, load_reputation_keys,
+    reputation_keys_status, resolve_profile_ip_quality_route, resolve_saved_proxy_ip_quality_route,
+    set_reputation_key,
 };
 pub use review::{FileReview, ReviewService};
 pub use secret_move::{MoveItem, MoveKey, MoveStep, Moved, move_secrets, secrets_to_move};

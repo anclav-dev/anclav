@@ -1,248 +1,119 @@
-<h1 align="center">
-  <a href="https://anclav.sh"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/logo-dark.svg"><img src=".github/assets/logo-light.svg" alt="anclav" width="52" valign="middle" /></picture></a>&nbsp; anclav
-</h1>
+# anclav
 
-<p align="center">
-  <a href="https://github.com/anclav-dev/anclav"><img src="https://img.shields.io/github/stars/anclav-dev/anclav?style=flat&amp;label=%E2%98%85&amp;color=dd6300" alt="GitHub stars" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-dd6300?style=flat" alt="License: AGPL-3.0" /></a>
-  <img src="https://img.shields.io/badge/macOS%2015%2B%20Apple%20Silicon%20%C2%B7%20Linux%20soon-222226?style=flat" alt="macOS 15+ Apple Silicon · Linux soon" />
-  <img src="https://img.shields.io/badge/telemetry-0%20bytes-16a34a?style=flat" alt="Zero telemetry" />
-</p>
+A private environment for AI coding agents: each profile is a light Linux VM (or
+remote Linux server) with a stable device identity and its own network exit,
+reachable over SSH by any editor or agent UI (Cursor, Zed, OpenCode, Claude
+Desktop, VS Code, or a terminal), plus an isolated browser with the same
+fingerprint for signing in.
 
-<p align="center">
-  <sub><b>English</b> · <a href="docs/readme/README.ru.md">Русский</a> · <a href="docs/readme/README.zh-CN.md">中文</a> · <a href="docs/readme/README.ja.md">日本語</a> · <a href="docs/readme/README.ko.md">한국어</a> · <a href="docs/readme/README.es.md">Español</a></sub>
-</p>
+## Status & features
 
-<h2 align="center">Private Linux microVMs for AI agents on Mac.</h2>
+Works on macOS / Apple silicon from the CLI and the desktop app (`apps/desktop`,
+UI in `web/`):
 
-<p align="center">
-  Open source. Run Claude Code, Codex, Cursor, OpenCode, or a private isolated browser inside ~0.5 s Debian 13 microVMs with a fail-closed network per profile, RAM-only API keys, and zero access to your host Mac.
-</p>
+- **Isolated machines & remote servers:** light Linux VMs (libkrun) and remote
+  Linux servers managed through the same profiles, with signed guest image
+  downloads or local builds (`image/builder/run-builder.sh`).
+- **Network exits & verification:** system, HTTP/SOCKS5 proxy, WireGuard, or
+  chained entry hops (`Entry -> Exit`); reusable proxy library with bulk import;
+  exit IP/country pinning and multi-provider exit verification; no-telemetry
+  presets per AI coding tool and custom blocked hosts; live connection log and
+  request journal.
+- **Browser:** Camoufox inside the machine with a coherent device fingerprint,
+  managed browser extensions, and an update checker
+  (`image/builder/run-builder.sh browser` builds its layer).
+- **Workflow & tools:** two-way project sync, machine file browser with optional
+  upload metadata stripping, live process list, harnesses/providers/custom models
+  configuration, sandboxed macOS `anclav host-build`, integrated terminal, menu
+  bar tray, and 6 desktop UI locales (`en`, `ru`, `zh`, `ja`, `ko`, `es`).
+- **Secrets:** stored in the local encrypted secret vault (`vault.enc`,
+  XChaCha20-Poly1305) unlocked by a single macOS Keychain master key
+  (`anclav.vault`), or directly in 1Password / Bitwarden.
 
-<h3 align="center"><a href="https://anclav.sh/download/"><ins>Download anclav</ins></a> &nbsp;·&nbsp; <a href="https://anclav.sh/privacy/"><ins>Private Browser</ins></a> &nbsp;·&nbsp; <a href="https://docs.anclav.sh/"><ins>Docs →</ins></a></h3>
+## Try it
 
-<p align="center">
-  <picture>
-    <source srcset=".github/assets/hero-profile.webp" type="image/webp">
-    <img src=".github/assets/hero-profile.png" alt="anclav desktop app Profile (Control Hub) on claude-api showing WireGuard DE fail-closed exit, Isolation checks, synced projects, Host build bridge, and connected modules" width="960" />
-  </picture>
-</p>
+```sh
+scripts/setup.sh                      # git hook, guest target, patched libkrun
+scripts/dev-cert.sh                   # optional: local signing cert to avoid repeated Keychain prompts
+image/builder/run-builder.sh build    # guest image into build/image
+cargo xtask build                     # anclav + signed anclav-vmm in target/release
 
-## Features
-
-<table>
-<tr>
-<td width="50%" valign="middle">
-
-### ~0.5 s Debian 13 microVMs
-
-Each profile boots its own real Linux 6.12 kernel on Apple Hypervisor.framework with ~79 MiB APFS copy-on-write deltas, 0.03% idle CPU, and live 16 KiB RAM reclaim across Apple Silicon M1 to M4.
-
-[Architecture](https://docs.anclav.sh/architecture/) · [Benchmarks →](https://anclav.sh/comparisons/)
-
-</td>
-<td width="50%">
-  <a href="https://docs.anclav.sh/architecture/"><picture><source srcset=".github/assets/features/microvms.webp" type="image/webp"><img src=".github/assets/features/microvms.png" alt="Animated anclav demo filtering Agents, opening claude-api, and inspecting the System drawer with 4 cores, 4 GB RAM, and AES-256 disk encryption" width="100%" /></picture></a>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="middle">
-
-### Fail-closed network per profile
-
-Every VM gets its own userspace smoltcp network stack: WireGuard, SOCKS5, HTTP, Tor chains, or completely offline (`--exit none`). Private LAN and IPv6 are blocked, and if a tunnel drops, traffic halts with 0 B routed through your Mac.
-
-[Networking](https://docs.anclav.sh/network-exits/) · [Security Model →](https://docs.anclav.sh/security-model/)
-
-</td>
-<td width="50%">
-  <a href="https://docs.anclav.sh/network-exits/"><picture><source srcset=".github/assets/features/network.webp" type="image/webp"><img src=".github/assets/features/network.png" alt="Animated anclav Network demo verifying WireGuard DE exit lock, halting fail-closed on tunnel drop with 0 B host fallback, and restoring cleanly" width="100%" /></picture></a>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="middle">
-
-### Keep your editor over vsock:22
-
-Open any isolated project in 1 click from Cursor, Zed, VS Code, Windsurf, Antigravity, or connect AI managers like Claude Desktop, Codex, OpenCode, T3 Code, and cmux over local virtio-vsock with zero open TCP ports.
-
-[Editors & SSH →](https://docs.anclav.sh/ssh-and-workspaces/)
-
-</td>
-<td width="50%">
-  <a href="https://docs.anclav.sh/ssh-and-workspaces/"><picture><source srcset=".github/assets/features/editors.webp" type="image/webp"><img src=".github/assets/features/editors.png" alt="Animated anclav Control Hub demo opening the editor picker with Cursor, Zed, VS Code, Windsurf, Antigravity, Claude Desktop, OpenCode, Codex, T3 Code, Orca, herdr, and cmux" width="100%" /></picture></a>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="middle">
-
-### RAM-only secrets & Safe 2-way sync
-
-API keys stay in macOS Keychain, 1Password, or Bitwarden and enter guest session RAM only (0 B written to guest disk). Fast BLAKE3 two-way project sync holds risky autorun files like `.git/hooks` and `.mcp.json` for explicit review.
-
-[Secret Stores](https://docs.anclav.sh/secrets-and-proxy/) · [Request Journal →](https://docs.anclav.sh/ssh-and-workspaces/)
-
-</td>
-<td width="50%">
-  <a href="https://docs.anclav.sh/ssh-and-workspaces/"><picture><source srcset=".github/assets/features/sync.webp" type="image/webp"><img src=".github/assets/features/sync.png" alt="Animated anclav Projects demo expanding web-console and opening the BLAKE3 review diff for held .git/hooks/post-checkout" width="100%" /></picture></a>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="middle">
-
-### Built-in Isolated Browser & Device Identity
-
-Complete OAuth logins or run standalone private browsing inside built-in Camoufox routed through the same profile exit, paired with clean per-VM hardware identity (`MIDR_EL1`, OS font ISO, timezone/locale) and a local XChaCha20 Vault + TOTP.
-
-[Private Browser](https://anclav.sh/privacy/) · [Docs →](https://docs.anclav.sh/device-persona-and-browser/)
-
-</td>
-<td width="50%">
-  <a href="https://anclav.sh/privacy/"><picture><source srcset=".github/assets/features/browser.webp" type="image/webp"><img src=".github/assets/features/browser.png" alt="Animated anclav Isolated Browser demo running Camoufox and copying a live 2FA TOTP code from the host-only Vault popover" width="100%" /></picture></a>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="middle">
-
-### Offline host-build & anclav CLI
-
-Everything in the desktop app works from one scriptable Rust CLI. Need Xcode or native macOS builds? `host-build` runs synced projects inside an offline macOS Seatbelt sandbox over `vsock:7003` after explicit host approval.
-
-[CLI Reference](https://docs.anclav.sh/cli-reference/) · [Host Build →](https://docs.anclav.sh/ssh-and-workspaces/)
-
-</td>
-<td width="50%">
-  <a href="https://docs.anclav.sh/cli-reference/"><picture><source srcset=".github/assets/features/cli.webp" type="image/webp"><img src=".github/assets/features/cli.png" alt="Animated anclav Host Build Bridge demo copying host-build cargo test and approving web-console for offline Seatbelt builds" width="100%" /></picture></a>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="middle">
-
-### Remote 24/7 KVM Servers (Beta)
-
-Move profiles to your own Linux KVM servers (kernel >= 6.15) with AES-256 encrypted storage at rest and 24/7 systemd auto-start, managed from the same desktop app and CLI.
-
-[Remote Servers →](https://docs.anclav.sh/remote-servers/)
-
-</td>
-<td width="50%">
-  <a href="https://docs.anclav.sh/remote-servers/"><picture><source srcset=".github/assets/features/remote-kvm.webp" type="image/webp"><img src=".github/assets/features/remote-kvm.png" alt="Animated anclav Remote KVM Servers demo expanding ch-arm-02 running Linux 6.15.2-arm64 with gocryptfs and checking server health" width="100%" /></picture></a>
-</td>
-</tr>
-</table>
-
-**Also in the box:**
-
-- **[Three Built-in Presets](https://anclav.sh/privacy/)**: switch between `AI Agent`, `Private Browser`, and `Clean Linux` (zero AI tools, zero browser, optional offline mode).
-- **[Session Transfer v2](https://docs.anclav.sh/device-persona-and-browser/)**: move browser sessions and cookies cleanly between profiles without touching host browser profiles.
-- **[Encrypted `.anclav` Bundles](https://docs.anclav.sh/cli-reference/)**: export and restore full profiles as streaming Argon2id + XChaCha20-Poly1305 archives.
-- **[Isolation Probe (`anclav probe`)](https://docs.anclav.sh/security-model/)**: 20 automated checks verifying exit pin, DNS, IPv6, LAN blocking, and zero host leakage.
-- **[Host MCP Bridge (`anclav mcp`)](https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)**: compact stdio MCP server on the host with zero secret access and no destructive delete tools.
-- **[Zero Telemetry & Zero Root](https://anclav.sh/privacy-policy/)**: the desktop app and CLI send zero telemetry, require no account, and run without `sudo`.
-
----
-
-## Works with your editors & agents
-
-7 IDEs with 1-click SSH folder opening, 8 AI managers with guided SSH setup, and any CLI agent inside Debian 13.
-
-<p>
-  <strong>1-click SSH IDEs:</strong><br />
-  <a href="https://antigravity.google"><kbd><img src=".github/assets/icons/antigravity.png" alt="Antigravity" width="16" valign="middle" /> Antigravity</kbd></a> &nbsp;
-  <a href="https://cursor.com"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/icons/cursor-dark.svg"><img src=".github/assets/icons/cursor-light.svg" alt="Cursor" width="16" valign="middle" /></picture> Cursor</kbd></a> &nbsp;
-  <a href="https://windsurf.com"><kbd><img src=".github/assets/icons/windsurf.svg" alt="Windsurf" width="16" valign="middle" /> Windsurf</kbd></a> &nbsp;
-  <a href="https://kiro.dev"><kbd><img src=".github/assets/icons/kiro.svg" alt="Kiro" width="16" valign="middle" /> Kiro</kbd></a> &nbsp;
-  <a href="https://code.visualstudio.com"><kbd><img src=".github/assets/icons/vscode.svg" alt="VS Code" width="16" valign="middle" /> VS Code</kbd></a> &nbsp;
-  <a href="https://vscodium.com"><kbd><img src=".github/assets/icons/vscodium.svg" alt="VSCodium" width="16" valign="middle" /> VSCodium</kbd></a> &nbsp;
-  <a href="https://zed.dev"><kbd><img src=".github/assets/icons/zed.svg" alt="Zed" width="16" valign="middle" /> Zed</kbd></a> &nbsp;
-</p>
-
-<p>
-  <strong>AI Managers (guided SSH):</strong><br />
-  <a href="https://claude.ai/download"><kbd><img src=".github/assets/icons/claude.svg" alt="Claude Desktop" width="16" valign="middle" /> Claude Desktop</kbd></a> &nbsp;
-  <a href="https://openai.com/codex"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/icons/openai-dark.svg"><img src=".github/assets/icons/openai-light.svg" alt="Codex" width="16" valign="middle" /></picture> Codex</kbd></a> &nbsp;
-  <a href="https://opencode.ai"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/icons/opencode-dark.svg"><img src=".github/assets/icons/opencode-light.svg" alt="OpenCode" width="16" valign="middle" /></picture> OpenCode</kbd></a> &nbsp;
-  <a href="https://t3.codes"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/icons/t3code-dark.svg"><img src=".github/assets/icons/t3code-light.svg" alt="T3 Code" width="16" valign="middle" /></picture> T3 Code</kbd></a> &nbsp;
-  <a href="https://orca.dev"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/icons/orca-dark.svg"><img src=".github/assets/icons/orca-light.svg" alt="Orca" width="16" valign="middle" /></picture> Orca</kbd></a> &nbsp;
-  <a href="https://herdr.dev"><kbd><img src=".github/assets/icons/herdr.png" alt="herdr" width="16" valign="middle" /> herdr</kbd></a> &nbsp;
-  <a href="https://cmux.dev"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/icons/cmux-dark.svg"><img src=".github/assets/icons/cmux-light.svg" alt="cmux" width="16" valign="middle" /></picture> cmux</kbd></a> &nbsp;
-  <a href="https://superset.sh"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/icons/superset-dark.svg"><img src=".github/assets/icons/superset-light.svg" alt="Superset" width="16" valign="middle" /></picture> Superset</kbd></a> &nbsp;
-</p>
-
-<p>
-  <strong>CLI Agents inside the VM:</strong><br />
-  <a href="https://docs.anthropic.com/en/docs/claude-code"><kbd><img src=".github/assets/icons/claude.svg" alt="Claude Code" width="16" valign="middle" /> Claude Code</kbd></a> &nbsp;
-  <a href="https://www.kimi.com/code"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/icons/kimi-dark.svg"><img src=".github/assets/icons/kimi-light.svg" alt="Kimi" width="16" valign="middle" /></picture> Kimi</kbd></a> &nbsp;
-  <a href="https://github.com/features/copilot"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/icons/copilot-dark.svg"><img src=".github/assets/icons/copilot-light.svg" alt="GitHub Copilot" width="16" valign="middle" /></picture> GitHub Copilot</kbd></a> &nbsp;
-  <kbd>+ any SSH / CLI agent</kbd>
-</p>
-
----
-
-## Install
-
-macOS 15+ (Apple Silicon) today · Linux x86_64 & arm64 (`.deb`, `.rpm`, `AUR`, `AppImage` via KVM) coming next.
-
-- **[Download from anclav.sh/download](https://anclav.sh/download/)** or install via Homebrew:
-
-```bash
-# One-line installer (Desktop app + CLI, verifies SHA-256)
-curl -fsSL https://anclav.sh/install.sh | sh
-
-# Homebrew (Homebrew 7+, Desktop app + CLI)
-brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install --cask anclav && xattr -dr com.apple.quarantine /Applications/anclav.app
-
-# CLI only (without desktop app)
-brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install anclav-dev/tap/anclav
-
-# Upgrade later via Homebrew
-brew upgrade --cask anclav && xattr -dr com.apple.quarantine /Applications/anclav.app
+E=target/release/anclav
+$E image-import build/image
+$E new "Client A" --exit system       # draws a fake device; without --exit nothing leaves
+$E start client-a                     # first start applies it (~1-4 s), then boots (~0.5 s)
+$E ssh client-a                       # shell inside; nothing of the host's env is sent
+$E set client-a --exit socks5://user@host:1080   # asks for the password; or http://..., system, none
+$E set client-a --proxy -             # paste a seller's line at the prompt (socks5://user:pass@host:1080, host:port:user:pass, …)
+$E set client-a --exit wireguard:client-a.conf   # a wg-quick file; list shows the tunnel's state
+$E set client-a --preset codex=off --block metrics.example.com   # telemetry presets: all on by default
+$E browser client-a --url https://claude.ai/login   # the profile's browser, in its machine
+$E native-host install                # register the browser session-transfer extension host
+$E project add client-a ~/code/app    # two-way sync with ~/work/app while it runs
+$E project list client-a              # synced / syncing N / conflicts K / held back N
+$E host-build run client-a app cargo -- ...   # sandboxed macOS host build for a synced project
+$E proxy-lib add - --name eu-1        # save a proxy to the shared library (`proxy-lib bind <profile> <id>`)
+$E entry set-default tor              # fail-closed entry hop before proxy exits (tor, proxy, wireguard:, ssh:)
+$E folder add Work                    # group profiles into folders (`folder assign <profile> <id>`)
+$E server add Prod 203.0.113.10 --user anclav         # remote Linux KVM server (`server check`, `install`, `new --server`)
+$E doctor                             # remove Keychain items that belong to no profile
+$E uninstall                          # list all anclav wrote on this computer, remove it once you type «remove»
+$E probe client-a                     # what the guest sees; flags any host value
+$E bench client-a                     # cold starts and warm commands
 ```
 
-```bash
-# Quick start
-anclav new work --encrypted
-anclav set work --exit wireguard:work.conf --exit-pin country
-anclav start work && anclav probe work
-anclav ssh work
+The desktop app (`apps/desktop`, UI in `web/`) runs on the same core:
+
+```sh
+cd web && npm ci
+npm run tauri dev                     # uses target/release/anclav{,-vmm} from `cargo xtask build`
+npm run tauri build -- --debug        # anclav.app with anclav, a signed anclav-vmm and libkrun inside
 ```
 
-### Or let your agent configure anclav via MCP
+Run `scripts/dev-cert.sh` once to install a local self-signed Code Signing
+certificate (`Anclav Local Dev`) in your login Keychain. `cargo xtask build`
+picks it up automatically (and local Tauri builds can use
+`APPLE_SIGNING_IDENTITY="Anclav Local Dev"`), giving dev builds a stable signing
+identity and eliminating repeated macOS Keychain prompts across rebuilds.
 
-Connect the opt-in host-side `anclav mcp` server in 1 click for Cursor or Claude Desktop (`Settings -> Integrations & Labs`), or add it to any MCP client and tell your agent which profiles, exits, and modules you need:
+## Data, secrets, and uninstall
 
-```json
-{
-  "mcpServers": {
-    "anclav": {
-      "command": "anclav",
-      "args": ["mcp"]
-    }
-  }
-}
-```
+Data lives in `ANCLAV_HOME` (default `~/Library/Application Support/Anclav`); the
+app honours it too.
+Each running machine logs its connections to `run/<short>/net.log` there.
+Secrets (proxy passwords, WireGuard keys, server credentials, and provider keys)
+are stored in the local encrypted vault (`vault.enc`, XChaCha20-Poly1305) unlocked
+by one macOS Keychain master key (`anclav.vault`), or directly in 1Password /
+Bitwarden.
 
-Exposes 6 non-destructive host tools (`profiles`, `network`, `modules`, `folders`, `servers`, `system`) over host stdio only: no delete actions and zero access to Vault secrets or browser cookies.
+`anclav uninstall` lists everything anclav wrote on this computer and removes it
+after you type «remove» (`--yes` skips the question): running machines are stopped
+first, then the data directory's own entries go (a file of yours there stays), this
+data directory's Keychain items (services `anclav.vault`, `anclav.exit`,
+`anclav.server`, and `anclav.proxy`), the app's places in `~/Library` (WebKit,
+Caches, HTTPStorages, Preferences, Saved Application State under
+`app.anclav.desktop`; only for the default data directory), and the `Include` line
+in `~/.ssh/config`. Items in 1Password or Bitwarden are listed and removed only
+with `--with-store-items`; what profiles keep on your servers stays.
+A copied (or restored) data directory shares its secret items with the original: they
+are kept until `anclav doctor --new-scope` gives the copy its own. A folder in
+`ANCLAV_HOME` that also holds things not anclav's is refused unless
+`--shared-folder` says to remove only anclav's entries (a folder such as `images/`
+counts as anclav's only when all in it is).
+The app itself stays: drag anclav.app to the Trash.
 
----
+## Map
 
-## Roadmap
-
-- [x] **macOS 15+ (Apple Silicon)**: Desktop app + Rust CLI, ~0.5 s Debian 13 microVMs, smoltcp fail-closed networking, Camoufox + Vault, BLAKE3 sync, `host-build`, `anclav mcp`
-- [x] **Remote Linux KVM Servers (Beta)**: 24/7 remote profiles on Linux KVM >= 6.15 with encrypted disks
-- [ ] **Linux Desktop & CLI (Next)**: Native KVM support for `x86_64` & `arm64` packaged as `.deb`, `.rpm`, `AUR`, and `AppImage`
-
----
-
-## Community & Links
-
-- **Discussions:** Ask questions and share setups in [GitHub Discussions](https://github.com/anclav-dev/anclav/discussions).
-- **Issues & Security:** Report bugs in [Issues](https://github.com/anclav-dev/anclav/issues) or disclose vulnerabilities privately via [SECURITY.md](SECURITY.md).
-- **Documentation:** Full architecture, threat model, and CLI guides at [docs.anclav.sh](https://docs.anclav.sh/).
-- **Comparisons:** Honest trade-offs vs Docker, OrbStack, cloud sandboxes, and browser tools at [anclav.sh/comparisons](https://anclav.sh/comparisons/).
-
----
+- `crates/` — the Rust workspace (domain, application services, VMM supervisor, network stack, guest agent, secret stores, CLI)
+- `apps/` — the Tauri desktop shell (`apps/desktop`)
+- `web/` — the desktop app UI (React, TypeScript, Tailwind)
+- `extensions/` — browser session-transfer extension (`extensions/session-transfer`)
+- `xtask/` — build, check, signing, size-budget, and VM test tasks
+- `scripts/` — setup, local dev cert (`dev-cert.sh`), release & extension packaging (`release-artifacts.sh`, `package-extension.sh`)
+- `image/` — guest image build (Debian 13, mmdebstrap, isolated browser layer)
+- `third_party/libkrun/` — pinned libkrun with our patches
+- `packaging/` — Homebrew Cask & Formula templates
 
 ## License
 
-anclav is open source under [AGPL-3.0-only](LICENSE). Commercial licensing for organizations with requirements outside AGPL-3.0 is available in [LICENSE-COMMERCIAL.md](LICENSE-COMMERCIAL.md) and at [anclav.sh/pricing](https://anclav.sh/pricing/).
+Licensed under the [GNU Affero General Public License v3.0](LICENSE) (`AGPL-3.0-only`).
