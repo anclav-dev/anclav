@@ -137,7 +137,7 @@ Linux KVM（カーネル >= 6.15）サーバー上で AES-256 暗号化ディス
 - **[Session Transfer v2](https://docs.anclav.sh/ja/device-persona-and-browser/)**: ホストのブラウザに触れず、プロファイル間で Cookie やセッションを安全に移行。
 - **[暗号化 `.anclav` バンドル](https://docs.anclav.sh/ja/cli-reference/)**: Argon2id + XChaCha20-Poly1305 によるストリーミング暗号化バックアップと復元。
 - **[隔離チェック (`anclav probe`)](https://docs.anclav.sh/ja/security-model/)**: 出口ピン、DNS、IPv6、LAN 遮断、ホスト非露出を 20 項目で自動検証。
-- **[ホスト MCP ブリッジ (`anclav mcp`)](https://docs.anclav.sh/ja/ssh-and-workspaces/)**: シークレット非公開・破壊的削除なしのコンパクトなホスト側 stdio MCP サーバー。
+- **[ホスト MCP ブリッジ (`anclav mcp`)](https://docs.anclav.sh/ja/ssh-and-workspaces/)** & **[エージェント向け手順 (`/agent.md`)](https://anclav.sh/agent.md)**: シークレット非公開・削除操作なしのホスト側 stdio MCP サーバーと、Codex / Antigravity / Cursor / Claude から 1 プロンプトで導入・検証できるセットアップ手順。
 - **[ゼロテレメトリ & root 不要](https://anclav.sh/ja/privacy-policy/)**: アプリ・CLI ともテレメトリ送信ゼロ、アカウント不要、`sudo` 不要。
 
 ---

@@ -137,7 +137,7 @@ Move profiles to your own Linux KVM servers (kernel >= 6.15) with AES-256 encryp
 - **[Session Transfer v2](https://docs.anclav.sh/device-persona-and-browser/)**: move browser sessions and cookies cleanly between profiles without touching host browser profiles.
 - **[Encrypted `.anclav` Bundles](https://docs.anclav.sh/cli-reference/)**: export and restore full profiles as streaming Argon2id + XChaCha20-Poly1305 archives.
 - **[Isolation Probe (`anclav probe`)](https://docs.anclav.sh/security-model/)**: 20 automated checks verifying exit pin, DNS, IPv6, LAN blocking, and zero host leakage.
-- **[Host MCP Bridge (`anclav mcp`)](https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)**: compact stdio MCP server on the host with zero secret access and no destructive delete tools.
+- **[Host MCP Bridge (`anclav mcp`)](https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)** & **[Agent Setup Guide (`/agent.md`)](https://anclav.sh/agent.md)**: compact host stdio MCP server (no secret access, no delete tools) plus a machine-readable 1-prompt install and verification playbook for Codex, Antigravity, Cursor, and Claude.
 - **[Zero Telemetry & Zero Root](https://anclav.sh/privacy-policy/)**: the desktop app and CLI send zero telemetry, require no account, and run without `sudo`.
 
 ---
