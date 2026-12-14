@@ -186,11 +186,17 @@ Linux KVM(커널 >= 6.15) 서버로 프로필을 옮겨 AES-256 암호화 스토
 - **[anclav.sh/ko/download에서 다운로드](https://anclav.sh/ko/download/)** 또는 Homebrew로 설치:
 
 ```bash
-# Desktop app + CLI
-brew install --cask anclav-dev/tap/anclav --no-quarantine
+# 한 줄 설치 스크립트 (데스크톱 앱 + CLI, SHA-256 검증)
+curl -fsSL https://anclav.sh/install.sh | sh
 
-# CLI only
-brew install anclav-dev/tap/anclav
+# Homebrew (Homebrew 7+ 지원, 데스크톱 앱 + CLI)
+brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install --cask anclav && xattr -dr com.apple.quarantine /Applications/anclav.app
+
+# CLI만 설치 (데스크톱 앱 제외)
+brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install anclav-dev/tap/anclav
+
+# 이후 Homebrew로 업그레이드
+brew upgrade --cask anclav && xattr -dr com.apple.quarantine /Applications/anclav.app
 ```
 
 ```bash

@@ -186,11 +186,17 @@ API 密钥保留在 Keychain、1Password 或 Bitwarden，仅在启动时注入�
 - **[前往 anclav.sh/zh/download 下载](https://anclav.sh/zh/download/)** 或通过 Homebrew 安装：
 
 ```bash
-# Desktop app + CLI
-brew install --cask anclav-dev/tap/anclav --no-quarantine
+# 一键安装脚本（桌面应用 + CLI，自动校验 SHA-256）
+curl -fsSL https://anclav.sh/install.sh | sh
 
-# CLI only
-brew install anclav-dev/tap/anclav
+# Homebrew（适配 Homebrew 7+，桌面应用 + CLI）
+brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install --cask anclav && xattr -dr com.apple.quarantine /Applications/anclav.app
+
+# 仅安装 CLI（不含桌面应用）
+brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install anclav-dev/tap/anclav
+
+# 后续通过 Homebrew 升级
+brew upgrade --cask anclav && xattr -dr com.apple.quarantine /Applications/anclav.app
 ```
 
 ```bash

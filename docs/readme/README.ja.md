@@ -186,11 +186,17 @@ Linux KVM（カーネル >= 6.15）サーバー上で AES-256 暗号化ディス
 - **[anclav.sh/ja/download からダウンロード](https://anclav.sh/ja/download/)** または Homebrew でインストール:
 
 ```bash
-# Desktop app + CLI
-brew install --cask anclav-dev/tap/anclav --no-quarantine
+# ワンラインインストーラー（デスクトップ + CLI、SHA-256 検証付き）
+curl -fsSL https://anclav.sh/install.sh | sh
 
-# CLI only
-brew install anclav-dev/tap/anclav
+# Homebrew（Homebrew 7+ 対応、デスクトップ + CLI）
+brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install --cask anclav && xattr -dr com.apple.quarantine /Applications/anclav.app
+
+# CLI のみ（デスクトップアプリなし）
+brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install anclav-dev/tap/anclav
+
+# 後日 Homebrew でアップグレード
+brew upgrade --cask anclav && xattr -dr com.apple.quarantine /Applications/anclav.app
 ```
 
 ```bash

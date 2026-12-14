@@ -186,11 +186,17 @@ macOS 15+ (Apple Silicon) hoy · Linux x86_64 y arm64 (`.deb`, `.rpm`, `AUR`, `A
 - **[Descargar desde anclav.sh/es/download](https://anclav.sh/es/download/)** o instalar con Homebrew:
 
 ```bash
-# Desktop app + CLI
-brew install --cask anclav-dev/tap/anclav --no-quarantine
+# Instalador en una línea (app de escritorio + CLI, verifica SHA-256)
+curl -fsSL https://anclav.sh/install.sh | sh
 
-# CLI only
-brew install anclav-dev/tap/anclav
+# Homebrew (Homebrew 7+, app de escritorio + CLI)
+brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install --cask anclav && xattr -dr com.apple.quarantine /Applications/anclav.app
+
+# Solo CLI (sin app de escritorio)
+brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install anclav-dev/tap/anclav
+
+# Actualizar más adelante vía Homebrew
+brew upgrade --cask anclav && xattr -dr com.apple.quarantine /Applications/anclav.app
 ```
 
 ```bash

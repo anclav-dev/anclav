@@ -186,11 +186,17 @@ macOS 15+ (Apple Silicon) уже сейчас · Linux x86_64 и arm64 (`.deb`, 
 - **[Скачать на anclav.sh/ru/download](https://anclav.sh/ru/download/)** или установить через Homebrew:
 
 ```bash
-# Desktop app + CLI
-brew install --cask anclav-dev/tap/anclav --no-quarantine
+# Установка в одну строку (десктоп + CLI, проверка SHA-256)
+curl -fsSL https://anclav.sh/install.sh | sh
 
-# CLI only
-brew install anclav-dev/tap/anclav
+# Homebrew (с учётом Homebrew 7+, десктоп + CLI)
+brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install --cask anclav && xattr -dr com.apple.quarantine /Applications/anclav.app
+
+# Только CLI (без десктопного приложения)
+brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install anclav-dev/tap/anclav
+
+# Обновление позже через Homebrew
+brew upgrade --cask anclav && xattr -dr com.apple.quarantine /Applications/anclav.app
 ```
 
 ```bash
