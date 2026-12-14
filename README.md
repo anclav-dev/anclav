@@ -52,11 +52,11 @@ Each profile boots its own real Linux 6.12 kernel on Apple Hypervisor.framework 
 
 Every VM gets its own userspace smoltcp network stack: WireGuard, SOCKS5, HTTP, Tor chains, or completely offline (`--exit none`). Private LAN and IPv6 are blocked, and if a tunnel drops, traffic halts with 0 B routed through your Mac.
 
-[Networking](https://docs.anclav.sh/networking/) · [Security Model →](https://docs.anclav.sh/security-model/)
+[Networking](https://docs.anclav.sh/network-exits/) · [Security Model →](https://docs.anclav.sh/security-model/)
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/networking/"><picture><source srcset=".github/assets/features/network.webp" type="image/webp"><img src=".github/assets/features/network.png" alt="Animated anclav Network demo verifying WireGuard DE exit lock, halting fail-closed on tunnel drop with 0 B host fallback, and restoring cleanly" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/network-exits/"><picture><source srcset=".github/assets/features/network.webp" type="image/webp"><img src=".github/assets/features/network.png" alt="Animated anclav Network demo verifying WireGuard DE exit lock, halting fail-closed on tunnel drop with 0 B host fallback, and restoring cleanly" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -66,11 +66,11 @@ Every VM gets its own userspace smoltcp network stack: WireGuard, SOCKS5, HTTP, 
 
 Open any isolated project in 1 click from Cursor, Zed, VS Code, Windsurf, Antigravity, or connect AI managers like Claude Desktop, Codex, OpenCode, T3 Code, and cmux over local virtio-vsock with zero open TCP ports.
 
-[Editors & SSH →](https://docs.anclav.sh/ssh-and-editors/)
+[Editors & SSH →](https://docs.anclav.sh/ssh-and-workspaces/)
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/ssh-and-editors/"><picture><source srcset=".github/assets/features/editors.webp" type="image/webp"><img src=".github/assets/features/editors.png" alt="Animated anclav Control Hub demo opening the editor picker with Cursor, Zed, VS Code, Windsurf, Antigravity, Claude Desktop, OpenCode, Codex, T3 Code, Orca, herdr, and cmux" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ssh-and-workspaces/"><picture><source srcset=".github/assets/features/editors.webp" type="image/webp"><img src=".github/assets/features/editors.png" alt="Animated anclav Control Hub demo opening the editor picker with Cursor, Zed, VS Code, Windsurf, Antigravity, Claude Desktop, OpenCode, Codex, T3 Code, Orca, herdr, and cmux" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -80,11 +80,11 @@ Open any isolated project in 1 click from Cursor, Zed, VS Code, Windsurf, Antigr
 
 API keys stay in macOS Keychain, 1Password, or Bitwarden and enter guest session RAM only (0 B written to guest disk). Fast BLAKE3 two-way project sync holds risky autorun files like `.git/hooks` and `.mcp.json` for explicit review.
 
-[Secret Stores](https://docs.anclav.sh/secret-stores/) · [Request Journal →](https://docs.anclav.sh/ai-agents/)
+[Secret Stores](https://docs.anclav.sh/secrets-and-proxy/) · [Request Journal →](https://docs.anclav.sh/ssh-and-workspaces/)
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/ai-agents/"><picture><source srcset=".github/assets/features/sync.webp" type="image/webp"><img src=".github/assets/features/sync.png" alt="Animated anclav Projects demo expanding web-console and opening the BLAKE3 review diff for held .git/hooks/post-checkout" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ssh-and-workspaces/"><picture><source srcset=".github/assets/features/sync.webp" type="image/webp"><img src=".github/assets/features/sync.png" alt="Animated anclav Projects demo expanding web-console and opening the BLAKE3 review diff for held .git/hooks/post-checkout" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -94,7 +94,7 @@ API keys stay in macOS Keychain, 1Password, or Bitwarden and enter guest session
 
 Complete OAuth logins or run standalone private browsing inside built-in Camoufox routed through the same profile exit, paired with clean per-VM hardware identity (`MIDR_EL1`, OS font ISO, timezone/locale) and a local XChaCha20 Vault + TOTP.
 
-[Private Browser](https://anclav.sh/privacy/) · [Docs →](https://docs.anclav.sh/isolated-browser/)
+[Private Browser](https://anclav.sh/privacy/) · [Docs →](https://docs.anclav.sh/device-persona-and-browser/)
 
 </td>
 <td width="50%">
@@ -108,7 +108,7 @@ Complete OAuth logins or run standalone private browsing inside built-in Camoufo
 
 Everything in the desktop app works from one scriptable Rust CLI. Need Xcode or native macOS builds? `host-build` runs synced projects inside an offline macOS Seatbelt sandbox over `vsock:7003` after explicit host approval.
 
-[CLI Reference](https://docs.anclav.sh/cli-reference/) · [Host Build →](https://docs.anclav.sh/host-build/)
+[CLI Reference](https://docs.anclav.sh/cli-reference/) · [Host Build →](https://docs.anclav.sh/ssh-and-workspaces/)
 
 </td>
 <td width="50%">
@@ -134,10 +134,10 @@ Move profiles to your own Linux KVM servers (kernel >= 6.15) with AES-256 encryp
 **Also in the box:**
 
 - **[Three Built-in Presets](https://anclav.sh/privacy/)**: switch between `AI Agent`, `Private Browser`, and `Clean Linux` (zero AI tools, zero browser, optional offline mode).
-- **[Session Transfer v2](https://docs.anclav.sh/isolated-browser/)**: move browser sessions and cookies cleanly between profiles without touching host browser profiles.
+- **[Session Transfer v2](https://docs.anclav.sh/device-persona-and-browser/)**: move browser sessions and cookies cleanly between profiles without touching host browser profiles.
 - **[Encrypted `.anclav` Bundles](https://docs.anclav.sh/cli-reference/)**: export and restore full profiles as streaming Argon2id + XChaCha20-Poly1305 archives.
 - **[Isolation Probe (`anclav probe`)](https://docs.anclav.sh/security-model/)**: 20 automated checks verifying exit pin, DNS, IPv6, LAN blocking, and zero host leakage.
-- **[Host MCP Bridge (`anclav mcp`)](https://docs.anclav.sh/mcp-server/)**: compact stdio MCP server on the host with zero secret access and no destructive delete tools.
+- **[Host MCP Bridge (`anclav mcp`)](https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)**: compact stdio MCP server on the host with zero secret access and no destructive delete tools.
 - **[Zero Telemetry & Zero Root](https://anclav.sh/privacy-policy/)**: the desktop app and CLI send zero telemetry, require no account, and run without `sudo`.
 
 ---
