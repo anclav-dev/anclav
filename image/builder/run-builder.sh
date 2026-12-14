@@ -116,7 +116,7 @@ if [ "$MODE" = remote ]; then
   SCRATCH=(--device "virtio-fs,sharedDir=$ROOT,mountTag=repo")
 fi
 rm -f "$RUN/ssh.sock" "$RUN/krunkit.pid"
-arch -arm64 krunkit --cpus 4 --memory 4096 \
+arch -arm64 krunkit --cpus "${ANCLAV_BUILDER_CPUS:-4}" --memory "${ANCLAV_BUILDER_MEMORY:-4096}" \
   --device virtio-blk,path="$B/root.qcow2",format=qcow2 \
   --device virtio-blk,path="$B/seed.iso",format=raw \
   ${ROOTFS[@]+"${ROOTFS[@]}"} \

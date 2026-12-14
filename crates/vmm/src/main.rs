@@ -11,7 +11,12 @@ mod cpu;
 #[cfg(debug_assertions)]
 mod debug_console;
 mod guest;
+#[cfg(target_os = "macos")]
 mod host_build;
+#[cfg(not(target_os = "macos"))]
+#[path = "host_build_stub.rs"]
+mod host_build;
+#[cfg(target_os = "macos")]
 mod host_build_io;
 mod idle;
 mod journal;
@@ -240,21 +245,21 @@ fn spawn_control_threads(
     control_listener: UnixListener,
     machine: control::Machine,
     idle: Arc<idle::Idle>,
-    shutdown: Arc<File>,
+    shutdown: Option<Arc<File>>,
     host_build_listener: Option<(UnixListener, anclav_vmm_protocol::HostBuildSpec)>,
     host_build_projects: Option<host_build::ProjectAllowlist>,
 ) -> Result<()> {
     let sync_projects = Arc::clone(&machine.projects);
     let unused = control::Unused {
         machine: machine.clone(),
-        shutdown: Arc::clone(&shutdown),
+        shutdown: shutdown.as_ref().map(Arc::clone),
     };
     std::thread::Builder::new()
         .name("idle".into())
         .spawn(move || idle.run(&unused))?;
     std::thread::Builder::new()
         .name("control".into())
-        .spawn(move || control::serve(&control_listener, &machine, &shutdown))?;
+        .spawn(move || control::serve(&control_listener, &machine, shutdown.as_ref()))?;
     if let (Some((hb_listener, hb_spec)), Some(allowlist)) = (host_build_listener, host_build_projects) {
         std::thread::Builder::new()
             .name("host-build".into())
@@ -306,7 +311,7 @@ fn configure(
     #[cfg(not(debug_assertions))]
     setup_console(&krun, run_dir)?;
     krun.return_free_memory()?;
-    let shutdown = Arc::new(File::from(krun.shutdown_fd()?));
+    let shutdown = krun.shutdown_fd()?.map(|fd| Arc::new(File::from(fd)));
 
     let control_listener = bind_fresh(&run_dir.join(CONTROL_SOCKET))?;
     let link = Arc::new(guest::AgentLink::new(secrets.sessions, spec.endpoints.clone()));

@@ -34,7 +34,7 @@ fn status_and_stop_without_an_agent_use_the_power_key() {
     let key = File::create(&key_path).unwrap();
     let (host, client) = UnixStream::pair().unwrap();
     std::thread::scope(|s| {
-        s.spawn(|| handle(&host, &machine, &key));
+        s.spawn(|| handle(&host, &machine, Some(&key)));
         let mut r = BufReader::new(client.try_clone().unwrap());
         let mut w = &client;
         send(&mut w, &ControlRequest::Status).unwrap();

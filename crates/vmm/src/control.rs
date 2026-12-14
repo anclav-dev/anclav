@@ -55,7 +55,7 @@ pub struct Machine {
 #[derive(Debug)]
 pub struct Unused {
     pub machine: Machine,
-    pub shutdown: Arc<File>,
+    pub shutdown: Option<Arc<File>>,
 }
 
 impl OnIdle for Unused {
@@ -67,19 +67,19 @@ impl OnIdle for Unused {
     }
 
     fn stop(&self) {
-        if let Err(e) = stop_machine(&self.machine, &self.shutdown, true) {
+        if let Err(e) = stop_machine(&self.machine, self.shutdown.as_deref(), true) {
             eprintln!("anclav-vmm: stop an unused machine: {e}");
         }
     }
 }
 
-pub fn serve(listener: &UnixListener, machine: &Machine, shutdown: &Arc<File>) {
+pub fn serve(listener: &UnixListener, machine: &Machine, shutdown: Option<&Arc<File>>) {
     for conn in listener.incoming().flatten() {
         let machine = machine.clone();
-        let shutdown = Arc::clone(shutdown);
+        let shutdown = shutdown.map(Arc::clone);
         let _ = std::thread::Builder::new()
             .name("control-conn".into())
-            .spawn(move || handle(&conn, &machine, &shutdown));
+            .spawn(move || handle(&conn, &machine, shutdown.as_deref()));
     }
 }
 
@@ -157,7 +157,7 @@ fn unanswered(e: Unanswered) -> ControlResponse {
 /// The orderly stop: the projects' last sync, the connection log and the
 /// machine's days written out, then the guest powers off. `idle`: the idle timer stopped it, and its status
 /// says so after it ended.
-fn stop_machine(machine: &Machine, shutdown: &File, idle: bool) -> std::io::Result<()> {
+fn stop_machine(machine: &Machine, shutdown: Option<&File>, idle: bool) -> std::io::Result<()> {
     machine.ports.close_all();
     machine.projects.finish(LAST_SYNC);
     crate::network::flush_log();
@@ -191,11 +191,17 @@ fn models(machine: &Machine, ask: ModelsAsk) -> ControlResponse {
 }
 
 /// Asks the agent first; libkrun's power key is the fallback for a guest without one.
-fn stop(link: &AgentLink, mut shutdown: &File) -> std::io::Result<()> {
+fn stop(link: &AgentLink, shutdown: Option<&File>) -> std::io::Result<()> {
     if link.power_off() {
         return Ok(());
     }
-    shutdown.write_all(&1u64.to_ne_bytes())
+    if let Some(mut fd) = shutdown {
+        return fd.write_all(&1u64.to_ne_bytes());
+    }
+    Err(std::io::Error::new(
+        std::io::ErrorKind::NotConnected,
+        "guest agent is not connected and host lacks shutdown eventfd",
+    ))
 }
 
 /// Starts, shows a page in, or stops the browser; what it says from now on
@@ -282,7 +288,7 @@ fn new_tor_circuit(machine: &Machine) -> ControlResponse {
     }
 }
 
-fn handle(conn: &UnixStream, machine: &Machine, shutdown: &File) {
+fn handle(conn: &UnixStream, machine: &Machine, shutdown: Option<&File>) {
     let (board, link) = (&machine.board, &machine.link);
     let Ok(read_half) = conn.try_clone() else { return };
     let mut reader = BufReader::new(read_half);

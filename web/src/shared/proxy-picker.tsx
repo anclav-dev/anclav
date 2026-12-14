@@ -180,7 +180,10 @@ export function ProxyQuickBar({ proxies, activeId, disabled, onPickSaved, onPast
       onPasteBulk(text)
       return
     }
-    if (lines.length === 1) handleSingle(lines[0])
+    if (lines.length === 1) {
+      setQuery(lines[0])
+      handleSingle(lines[0])
+    }
   }
 
   return (
@@ -200,9 +203,12 @@ export function ProxyQuickBar({ proxies, activeId, disabled, onPickSaved, onPast
                 onChange={e => { setQuery(e.currentTarget.value); setHighlight(0); setOpen(true) }}
                 onPaste={e => {
                   const text = e.clipboardData.getData('text')
-                  if (!text.trim()) return
-                  e.preventDefault()
-                  handlePaste(text)
+                  const lines = activeLines(text)
+                  if (lines.length === 0) return
+                  if (lines.length >= 2 || looksLikeProxyLine(lines[0])) {
+                    e.preventDefault()
+                    handlePaste(text)
+                  }
                 }}
                 onKeyDown={e => {
                   if (e.key === 'Escape' || e.key === 'Tab') { setOpen(false); return }
@@ -224,7 +230,8 @@ export function ProxyQuickBar({ proxies, activeId, disabled, onPickSaved, onPast
                   }
                 }} />
             </FieldFeedback>
-            <PopoverPopup anchor={anchorRef} align="end" padding="none" className="w-80">
+            <PopoverPopup anchor={anchorRef} align="end" padding="none" className="w-80"
+              initialFocus={false} finalFocus={false}>
               <ProxyQuickList filtered={filtered} totalCount={proxies.length} activeId={activeId}
                 activeIdx={activeIdx} onHover={setHighlight} onPick={pickSaved}
                 onOpenImport={() => { setOpen(false); onOpenImport() }} />

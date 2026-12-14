@@ -5,7 +5,9 @@
 #![allow(unsafe_code)]
 
 use std::ffi::{CString, c_char};
-use std::os::fd::{FromRawFd, IntoRawFd, OwnedFd};
+#[cfg(target_os = "macos")]
+use std::os::fd::FromRawFd;
+use std::os::fd::{IntoRawFd, OwnedFd};
 use std::path::Path;
 
 use anclav_vmm_protocol::KRUN_LOG_ENV;
@@ -39,6 +41,7 @@ mod sys {
             flags: u32,
         ) -> i32;
         pub fn krun_set_console_output(ctx: u32, path: *const c_char) -> i32;
+        #[cfg(target_os = "macos")]
         pub fn krun_get_shutdown_eventfd(ctx: u32) -> i32;
         pub fn krun_set_balloon_free_page_reporting_mode(ctx: u32, mode: u32) -> i32;
         pub fn krun_start_enter(ctx: u32) -> i32;
@@ -189,12 +192,21 @@ impl Krun {
     }
 
     /// Writing a non-zero u64 to the returned fd asks the guest to power off.
-    pub fn shutdown_fd(&self) -> Result<OwnedFd> {
-        // SAFETY: plain integer argument; returns a new fd owned by the caller.
-        let fd = unsafe { sys::krun_get_shutdown_eventfd(self.ctx) };
-        check("get_shutdown_eventfd", fd)?;
-        // SAFETY: libkrun hands us a fresh descriptor that nothing else closes.
-        Ok(unsafe { OwnedFd::from_raw_fd(fd) })
+    /// Only provided by libkrun on macOS/aarch64; Linux KVM guests stop via the
+    /// guest agent (`GuestRequest::PowerOff`).
+    pub fn shutdown_fd(&self) -> Result<Option<OwnedFd>> {
+        #[cfg(target_os = "macos")]
+        {
+            // SAFETY: plain integer argument; returns a new fd owned by the caller.
+            let fd = unsafe { sys::krun_get_shutdown_eventfd(self.ctx) };
+            check("get_shutdown_eventfd", fd)?;
+            // SAFETY: libkrun hands us a fresh descriptor that nothing else closes.
+            Ok(Some(unsafe { OwnedFd::from_raw_fd(fd) }))
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            Ok(None)
+        }
     }
 
     /// Memory the guest frees goes back to the host, which keeps warm VMs cheap.

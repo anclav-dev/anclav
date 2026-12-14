@@ -28,8 +28,8 @@ cask "anclav" do
 
   caveats <<~EOS
     anclav is currently distributed without an Apple Developer ID signature or notarization.
-    Install from the tap:
-      brew tap anclav-dev/tap && brew install --cask anclav
+    Install from the tap (Homebrew 7+ requires trusting third-party taps once):
+      brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install --cask anclav
 
     After verifying the SHA-256 checksum against SHA256SUMS.txt on the GitHub Release page,
     remove the quarantine attribute before opening the app:

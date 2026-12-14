@@ -14,7 +14,6 @@ path = "src/main.rs"
 
 [dependencies]
 anclav-domain.workspace = true
-anclav-host-build.workspace = true
 anclav-net.workspace = true
 anclav-sync.workspace = true
 anclav-vmm-protocol.workspace = true
@@ -27,6 +26,9 @@ libc.workspace = true
 rustix = { workspace = true, features = ["event", "process"] }
 serde.workspace = true
 serde_json.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+anclav-host-build.workspace = true
 
 [dev-dependencies]
 flate2 = "1.1.11"
