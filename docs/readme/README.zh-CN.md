@@ -23,8 +23,8 @@
 
 <p align="center">
   <picture>
-    <source srcset="../../.github/assets/hero-workspace.webp" type="image/webp">
-    <img src="../../.github/assets/hero-workspace.png" alt="anclav 桌面应用总览界面，展示 Agents、Privacy 和 Labs 文件夹中的 5 台独立 Debian 13 微虚拟机、独立出口 IP 与实时 CPU/RAM 指标" width="960" />
+    <source srcset="../../.github/assets/hero-profile.webp" type="image/webp">
+    <img src="../../.github/assets/hero-profile.png" alt="anclav 桌面端 claude-api 配置文件（Control Hub）界面：展示 WireGuard DE 故障关闭出口、隔离状态、同步项目、Host build 桥接与已启用模块" width="960" />
   </picture>
 </p>
 

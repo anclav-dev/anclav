@@ -23,8 +23,8 @@
 
 <p align="center">
   <picture>
-    <source srcset="../../.github/assets/hero-workspace.webp" type="image/webp">
-    <img src="../../.github/assets/hero-workspace.png" alt="Agents, Privacy, Labs 폴더의 격리된 Debian 13 마이크로VM 5대와 프로필별 출구 IP, 실시간 CPU/RAM 지표를 보여 주는 anclav Overview 화면" width="960" />
+    <source srcset="../../.github/assets/hero-profile.webp" type="image/webp">
+    <img src="../../.github/assets/hero-profile.png" alt="claude-api 프로필(Control Hub)의 anclav 데스크톱 화면: WireGuard DE fail-closed 출구, 격리 점검, 동기화 프로젝트, Host build, 연결된 모듈 표시" width="960" />
   </picture>
 </p>
 

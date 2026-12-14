@@ -23,8 +23,8 @@
 
 <p align="center">
   <picture>
-    <source srcset=".github/assets/hero-workspace.webp" type="image/webp">
-    <img src=".github/assets/hero-workspace.png" alt="anclav desktop app Overview showing 5 isolated Debian 13 microVMs across Agents, Privacy, and Labs folders with per-profile exit IPs and live CPU/RAM metrics" width="960" />
+    <source srcset=".github/assets/hero-profile.webp" type="image/webp">
+    <img src=".github/assets/hero-profile.png" alt="anclav desktop app Profile (Control Hub) on claude-api showing WireGuard DE fail-closed exit, Isolation checks, synced projects, Host build bridge, and connected modules" width="960" />
   </picture>
 </p>
 

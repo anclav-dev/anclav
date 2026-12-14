@@ -23,8 +23,8 @@
 
 <p align="center">
   <picture>
-    <source srcset="../../.github/assets/hero-workspace.webp" type="image/webp">
-    <img src="../../.github/assets/hero-workspace.png" alt="Экран Overview десктопного приложения anclav: 5 изолированных Debian 13 microVM по папкам Agents, Privacy и Labs с отдельными выходными IP и живыми метриками CPU/RAM" width="960" />
+    <source srcset="../../.github/assets/hero-profile.webp" type="image/webp">
+    <img src="../../.github/assets/hero-profile.png" alt="Интерфейс профиля (Control Hub) anclav для claude-api: fail-closed выход WireGuard DE, проверки изоляции, синхронизированные проекты, Host build и подключённые модули" width="960" />
   </picture>
 </p>
 

@@ -23,8 +23,8 @@
 
 <p align="center">
   <picture>
-    <source srcset="../../.github/assets/hero-workspace.webp" type="image/webp">
-    <img src="../../.github/assets/hero-workspace.png" alt="Agents・Privacy・Labs フォルダに整理された 5 台の Debian 13 マイクロ VM とプロファイル別出口 IP・リアルタイム CPU/RAM 指標を表示する anclav の Overview 画面" width="960" />
+    <source srcset="../../.github/assets/hero-profile.webp" type="image/webp">
+    <img src="../../.github/assets/hero-profile.png" alt="claude-api プロファイル（Control Hub）の anclav デスクトップ画面：WireGuard DE fail-closed 出口、隔離チェック、同期プロジェクト、Host build、接続モジュールを表示" width="960" />
   </picture>
 </p>
 

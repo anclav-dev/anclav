@@ -23,8 +23,8 @@
 
 <p align="center">
   <picture>
-    <source srcset="../../.github/assets/hero-workspace.webp" type="image/webp">
-    <img src="../../.github/assets/hero-workspace.png" alt="Vista Overview de la app de escritorio anclav con 5 microVMs Debian 13 aisladas en carpetas Agents, Privacy y Labs, IPs de salida propias y métricas de CPU/RAM en vivo" width="960" />
+    <source srcset="../../.github/assets/hero-profile.webp" type="image/webp">
+    <img src="../../.github/assets/hero-profile.png" alt="Perfil (Control Hub) de anclav en claude-api mostrando salida fail-closed WireGuard DE, estado de aislamiento, proyectos sincronizados, puente Host build y módulos conectados" width="960" />
   </picture>
 </p>
 
