@@ -56,7 +56,7 @@ libc.workspace = true
 # an AppKit local event monitor (`src/macos_swipe.rs`). Versions match Tauri.
 block2 = "=0.6.2"
 objc2 = "=0.6.5"
-objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSArray", "NSData", "NSGeometry", "NSString"] }
+objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSArray", "NSData", "NSGeometry", "NSString", "NSURL"] }
 objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "block2", "NSApplication", "NSButton", "NSControl", "NSEvent", "NSFont", "NSFontManager", "NSPasteboard", "NSPasteboardItem", "NSResponder", "NSView", "NSWindow"] }
 
 [dev-dependencies]

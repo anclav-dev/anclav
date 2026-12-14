@@ -290,6 +290,7 @@ const coreApi: CoreApi = {
   filesDownload: (id, path, folder, title, transfer, onProgress) =>
     call('files_download', { id, path, folder, title, transfer, events: progress(onProgress) }),
   filesPickUploads: title => call('files_pick_uploads', { title }),
+  filesPasteClipboard: () => call('files_paste_clipboard'),
   filesUpload: (id, folder, token, overwrite, transfer, onProgress) =>
     call('files_upload', { id, folder, token, overwrite, transfer, events: progress(onProgress) }),
   filesCancel: transfer => call('files_cancel', { transfer }),
@@ -349,5 +350,8 @@ const SAMPLES = import.meta.env.DEV || import.meta.env.VITE_PREVIEW === '1'
 const USE_CORE = !SAMPLES || (isTauri() && import.meta.env.VITE_PREVIEW !== '1')
 /** A review build in the app still sizes its own menu bar window via the core. */
 const OWN_WINDOW: Partial<CoreApi> = isTauri() ? { trayFit: coreApi.trayFit } : {}
+
+/** True when running inside the real Tauri desktop app (not browser preview). */
+export const isDesktopCore = USE_CORE
 
 export const api: CoreApi = USE_CORE ? coreApi : { ...(await import('./api-preview')).previewApi, ...OWN_WINDOW }

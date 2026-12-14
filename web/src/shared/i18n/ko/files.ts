@@ -16,6 +16,7 @@ export const koFiles: Record<string, string> = {
   'Download to this computer…': '이 컴퓨터로 다운로드…',
   'Upload into the machine': '머신으로 업로드',
   'Upload into the machine…': '머신으로 업로드…',
+  'No files or image in the clipboard': '클립보드에 파일이나 이미지가 없습니다',
   'File': '파일',
   'Other': '기타',
   'Link to a folder': '폴더 링크',

@@ -202,21 +202,9 @@ export function contrastForeground(accentHex: string): string {
   return contrastRatio(accentHex, WHITE) >= contrastRatio(accentHex, BLACK) ? WHITE : BLACK
 }
 
-function derivedSurfaceFromBg(bgHex: string): string {
-  const lift = relativeLuminance(bgHex) < LIGHT_LUMINANCE_THRESHOLD ? WHITE : BLACK
-  return mixHex(bgHex, lift, 0.96)
-}
-
-/** Effective resolved hex for a colour role (falls back to anclav defaults,
- *  or derives `surface` from custom `background` when `surface` is unset). */
+/** Effective resolved hex for a colour role (falls back to anclav defaults). */
 export function effectiveColor(colors: AppearanceColors, role: ColorRole): string {
-  const direct = normalizeHex(colors[role])
-  if (direct) return direct
-  if (role === 'surface') {
-    const customBg = cleanRoleColor(colors.background, 'background')
-    if (customBg) return derivedSurfaceFromBg(customBg)
-  }
-  return ROLE_DEFAULTS[role]
+  return normalizeHex(colors[role]) ?? ROLE_DEFAULTS[role]
 }
 
 /** Clean a single role's colour: empty when invalid or equal to anclav default. */
@@ -226,13 +214,9 @@ export function cleanRoleColor(raw: unknown, role: ColorRole): string {
   return !norm || norm === ROLE_DEFAULTS[role] ? '' : norm
 }
 
-/** Clean `surface`: keep `DEFAULT_SURFACE` when `background` is customized so
- *  the user can pair a custom canvas with the default charcoal sidebar. */
-export function cleanSurfaceColor(raw: unknown, hasCustomBackground: boolean): string {
-  if (typeof raw !== 'string') return ''
-  const norm = normalizeHex(raw)
-  if (!norm) return ''
-  return !hasCustomBackground && norm === DEFAULT_SURFACE ? '' : norm
+/** Clean `surface`: independent of `background`, empty when invalid or default. */
+export function cleanSurfaceColor(raw: unknown, _hasCustomBackground = false): string {
+  return cleanRoleColor(raw, 'surface')
 }
 
 export function hasCustomColors(colors: AppearanceColors): boolean {
@@ -304,17 +288,21 @@ function mixWithMinContrast(fg: string, base: string, start: number, against: st
 export function derivedColorVars(colors: AppearanceColors, moreContrast: boolean): Record<string, string> {
   const vars = emptyVars()
   const customBg = cleanRoleColor(colors.background, 'background')
-  const customSurface = cleanSurfaceColor(colors.surface, Boolean(customBg))
+  const customSurface = cleanRoleColor(colors.surface, 'surface')
   const customFg = cleanRoleColor(colors.foreground, 'foreground')
   const customAccent = cleanRoleColor(colors.accent, 'accent')
   if (!customBg && !customSurface && !customFg && !customAccent && !moreContrast) return vars
 
   const bg = customBg || DEFAULT_BACKGROUND
-  const surface = customSurface || (customBg ? derivedSurfaceFromBg(bg) : DEFAULT_SURFACE)
+  const surface = customSurface || DEFAULT_SURFACE
   const fg = customFg || DEFAULT_FOREGROUND
   const refTone = customBg ? bg : surface
 
-  if (customBg || customSurface || moreContrast) {
+  if (customBg) {
+    vars['--background'] = bg
+    vars['--app-chrome-background'] = bg
+  }
+  if (customSurface || moreContrast) {
     const lift = relativeLuminance(surface) < LIGHT_LUMINANCE_THRESHOLD ? WHITE : BLACK
     const raised = mixHex(surface, lift, 0.96)
     const elevated = mixHex(surface, lift, 0.92)
@@ -322,11 +310,7 @@ export function derivedColorVars(colors: AppearanceColors, moreContrast: boolean
     const border = mixHex(surface, lift, moreContrast ? 0.78 : 0.89)
     const strong = mixHex(surface, lift, moreContrast ? 0.70 : 0.82)
 
-    if (customBg) {
-      vars['--background'] = bg
-      vars['--app-chrome-background'] = bg
-    }
-    if (customBg || customSurface) {
+    if (customSurface) {
       vars['--card'] = surface
       vars['--sidebar'] = surface
       vars['--popover'] = raised

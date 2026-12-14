@@ -6,9 +6,10 @@
    or is dropped. */
 import { useCallback, useSyncExternalStore } from 'react'
 
-import { api, type FileEntry, type PickedFile } from '~/shared/api'
+import { api, type ClipboardFallbackFile, type FileEntry, type PickedFile } from '~/shared/api'
 import { t } from '~/shared/i18n'
 import { showError } from '~/shared/ui/error-toast'
+import { showToast } from '~/shared/ui/toast'
 
 import { join, names } from './paths'
 
@@ -102,16 +103,31 @@ export function useTransfers(profileId: string, onChanged: (folder: string) => v
     onChanged(folder)
   }, [profileId, onChanged])
 
+  const enqueue = useCallback((folder: string, present: FileEntry[], files: PickedFile[]) => {
+    if (files.length === 0) return
+    const taken = new Set(present.map(e => e.name))
+    const clashes = files.map(f => f.name).filter(n => taken.has(n))
+    if (clashes.length > 0) patchProfile(profileId, s => ({ ...s, pending: { folder, files, clashes } }))
+    else void send(folder, files, new Set())
+  }, [profileId, send])
+
   /** Picks files on this computer for `folder`, whose entries are `present`. */
   const upload = useCallback((folder: string, present: FileEntry[]) => {
     api.filesPickUploads(t('Upload into the machine')).then(files => {
-      if (files.length === 0) return
-      const taken = new Set(present.map(e => e.name))
-      const clashes = files.map(f => f.name).filter(n => taken.has(n))
-      if (clashes.length > 0) patchProfile(profileId, s => ({ ...s, pending: { folder, files, clashes } }))
-      else void send(folder, files, new Set())
+      enqueue(folder, present, files)
     }, showError)
-  }, [profileId, send])
+  }, [enqueue])
+
+  /** Pastes host clipboard files or a raw clipboard image into `folder`. */
+  const paste = useCallback((folder: string, present: FileEntry[], fallback?: ClipboardFallbackFile[]) => {
+    api.filesPasteClipboard(fallback).then(files => {
+      if (files.length === 0) {
+        showToast(t('No files or image in the clipboard'), 'info')
+        return
+      }
+      enqueue(folder, present, files)
+    }, showError)
+  }, [enqueue])
 
   /** Replaces what is there, or uploads nothing of the pick. */
   const answer = useCallback((replace: boolean) => {
@@ -123,5 +139,5 @@ export function useTransfers(profileId: string, onChanged: (folder: string) => v
 
   const cancel = useCallback((id: string) => { api.filesCancel(id).catch(showError) }, [])
 
-  return { list, pending, download, upload, answer, cancel }
+  return { list, pending, download, upload, paste, answer, cancel }
 }

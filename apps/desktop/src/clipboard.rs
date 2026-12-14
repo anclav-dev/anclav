@@ -180,7 +180,7 @@ fn should_clear(
 /// Dispatches an `AppKit` closure onto the macOS main thread synchronously with a
 /// bounded timeout, never touching `CLIPBOARD_STATE` inside `f`.
 #[cfg(target_os = "macos")]
-fn run_on_main_sync<R: Send + 'static>(
+pub(crate) fn run_on_main_sync<R: Send + 'static>(
     app: &AppHandle,
     f: impl FnOnce(objc2::MainThreadMarker) -> R + Send + 'static,
 ) -> Option<R> {

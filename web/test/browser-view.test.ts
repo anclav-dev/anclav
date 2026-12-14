@@ -18,14 +18,16 @@ describe('the browser window’s live responsive viewport', () => {
     assert.deepEqual(clampViewport([1134.7, 899.4], [1920, 1080]), { width: 1134, height: 899 })
   })
 
-  it('clamps strictly to <= avail when the window exceeds a smaller claimed monitor', () => {
-    // 1366x768 Linux persona stretched in a large 2200x1200 host window.
-    assert.deepEqual(clampViewport([2200, 1200], [1366, 768]), { width: 1366, height: 768 })
-    // Windows 1366x768 (availHeight = 720): clamps each axis independently.
-    assert.deepEqual(clampViewport([1600, 680], [1366, 720]), { width: 1366, height: 680 })
-    assert.deepEqual(clampViewport([1100, 900], [1366, 720]), { width: 1100, height: 720 })
-    // macOS 1440x900 (availHeight = 824): never exceeds avail.
-    assert.deepEqual(clampViewport([1800, 1000], [1440, 824]), { width: 1440, height: 824 })
+  it('fits stage aspect ratio inside <= avail with zero black bars when exceeding a smaller claimed monitor', () => {
+    // 1366x768 Linux persona in a large 2200x1200 host window: preserves 2200:1200 aspect <= 1366x768.
+    assert.deepEqual(clampViewport([2200, 1200], [1366, 768]), { width: 1366, height: 745 })
+    // Tall 1280x860 MacBook stage inside 1366x768 persona: scales uniformly so scaleViewport fills 100% with zero top/bottom bars!
+    assert.deepEqual(clampViewport([1280, 860], [1366, 768]), { width: 1143, height: 768 })
+    // Windows 1366x768 (availHeight = 720): fits aspect ratio inside 1366x720.
+    assert.deepEqual(clampViewport([1600, 680], [1366, 720]), { width: 1366, height: 581 })
+    assert.deepEqual(clampViewport([1100, 900], [1366, 720]), { width: 880, height: 720 })
+    // macOS 1440x900 (availHeight = 824): preserves 1800:1000 aspect <= 1440x824.
+    assert.deepEqual(clampViewport([1800, 1000], [1440, 824]), { width: 1440, height: 800 })
   })
 
   it('handles missing or non-positive stage dimensions gracefully', () => {
@@ -110,23 +112,23 @@ describe('the browser window’s live responsive viewport', () => {
     assert.deepEqual(small?.hostStyle, { width: 1100, height: 700 })
 
     // 2. User maximizes window to 1728x1050 (stage > avail), while Xvnc fb is still 1100x700.
-    //    Container clamps to 1366x768 with resizeSession = true so Xvnc resizes to <= avail first!
+    //    Container fits aspect ratio inside 1366x768 (1264x768) with resizeSession = true so Xvnc resizes first!
     const growing = planViewport([1728, 1050], avail, [1100, 700])
     assert.deepEqual(growing, {
-      target: { width: 1366, height: 768 },
+      target: { width: 1264, height: 768 },
       exceedsAvail: true,
       needsScaling: true,
       scaleToStage: false,
-      hostStyle: { width: 1366, height: 768 },
+      hostStyle: { width: 1264, height: 768 },
       resizeSession: true,
       scaleViewport: false,
     })
 
-    // 3. Xvnc finishes resizing to 1366x768 -> fb matches clamped target!
+    // 3. Xvnc finishes resizing to 1264x768 (or ±1px alignment) -> fb matches target!
     //    Freeze resizeSession = false, expand container to 100%, enable scaleViewport = true.
-    const scaled = planViewport([1728, 1050], avail, [1366, 768])
+    const scaled = planViewport([1728, 1050], avail, [1264, 768])
     assert.deepEqual(scaled, {
-      target: { width: 1366, height: 768 },
+      target: { width: 1264, height: 768 },
       exceedsAvail: true,
       needsScaling: true,
       scaleToStage: true,
@@ -136,22 +138,22 @@ describe('the browser window’s live responsive viewport', () => {
     })
 
     // 4. User shrinks height below avail while width still exceeds avail (1600x680):
-    //    Target becomes 1366x680; while fb is still 1366x768, live-resize Xvnc to 1366x680 first.
-    const partialResizing = planViewport([1600, 680], avail, [1366, 768])
+    //    Target becomes aspect-fitted 1366x581; while fb is still 1264x768, live-resize Xvnc first.
+    const partialResizing = planViewport([1600, 680], avail, [1264, 768])
     assert.equal(partialResizing?.scaleToStage, false)
     assert.equal(partialResizing?.resizeSession, true)
     assert.equal(partialResizing?.scaleViewport, false)
-    assert.deepEqual(partialResizing?.hostStyle, { width: 1366, height: 680 })
+    assert.deepEqual(partialResizing?.hostStyle, { width: 1366, height: 581 })
 
-    // 5. Once Xvnc reaches 1366x680, scale to fill the 1600x680 stage.
-    const partialScaled = planViewport([1600, 680], avail, [1366, 680])
+    // 5. Once Xvnc reaches 1366x581 (or even-aligned 1366x580), scale to fill the 1600x680 stage.
+    const partialScaled = planViewport([1600, 680], avail, [1366, 580])
     assert.equal(partialScaled?.scaleToStage, true)
     assert.equal(partialScaled?.resizeSession, false)
     assert.equal(partialScaled?.scaleViewport, true)
     assert.deepEqual(partialScaled?.hostStyle, { width: '100%', height: '100%' })
 
     // 6. User shrinks window back below avail (1024x640): reverts cleanly to 1:1 live resize!
-    const reverted = planViewport([1024, 640], avail, [1366, 680])
+    const reverted = planViewport([1024, 640], avail, [1366, 580])
     assert.deepEqual(reverted, {
       target: { width: 1024, height: 640 },
       exceedsAvail: false,

@@ -16,6 +16,7 @@ export const zhFiles: Record<string, string> = {
   'Download to this computer…': '下载到此电脑…',
   'Upload into the machine': '上传到虚拟机',
   'Upload into the machine…': '上传到虚拟机…',
+  'No files or image in the clipboard': '剪贴板中没有文件或图片',
   'File': '文件',
   'Other': '其他',
   'Link to a folder': '文件夹符号链接',

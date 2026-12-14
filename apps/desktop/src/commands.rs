@@ -194,6 +194,7 @@ pub(crate) fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + '
         files::files_delete,
         files_transfer::files_download,
         files_transfer::files_pick_uploads,
+        files_transfer::files_paste_clipboard,
         files_transfer::files_upload,
         files_transfer::files_cancel,
         processes::processes_watch,

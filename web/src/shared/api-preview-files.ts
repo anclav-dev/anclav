@@ -1,7 +1,7 @@
 /* The browser preview's machine files: a small home with odd names and a
    few formats to colour, kept in memory, so the tab and its states can be
    reviewed. */
-import type { FileEntry, FileListing, FilePreview, FileRoot, FilesApi } from './api-types'
+import type { ClipboardFallbackFile, FileEntry, FileListing, FilePreview, FileRoot, FilesApi } from './api-types'
 import { CoreError } from './core-errors'
 
 const HOME = '/home/dev'
@@ -91,8 +91,21 @@ async function steps(size: number, onProgress: (e: { done: number; total: number
   return true
 }
 
+function previewPastedName(): string {
+  const now = new Date()
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `pasted-${now.getUTCFullYear()}${p(now.getUTCMonth() + 1)}${p(now.getUTCDate())}-${p(now.getUTCHours())}${p(now.getUTCMinutes())}${p(now.getUTCSeconds())}.png`
+}
+
 export function previewFilesApi(later: <T>(value: T) => Promise<T>): FilesApi {
   const wait = (ms: number) => new Promise<void>(resolve => { setTimeout(resolve, ms) })
+  let tokenSeq = 1
+  const staged = new Map<string, { name: string; size: number }>()
+  const stage = (items: ClipboardFallbackFile[]) => items.map(item => {
+    const token = `p${tokenSeq++}`
+    staged.set(token, item)
+    return { token, name: item.name, size: item.size }
+  })
   return {
     filesHome: () => later(HOME),
     filesList: (_id, path, root) => later(null).then(() => listing(path, root)),
@@ -110,8 +123,23 @@ export function previewFilesApi(later: <T>(value: T) => Promise<T>): FilesApi {
       tree.set(at, (tree.get(at) ?? []).filter(e => `${at}/${e.name}`.replace('//', '/') !== path))
     }),
     filesDownload: (_id, _path, _folder, _title, _transfer, onProgress) => steps(4_000_000, onProgress, wait),
-    filesPickUploads: () => later([{ token: 't1', name: 'notes.md', size: 2048 }, { token: 't2', name: 'new.txt', size: 900_000 }]),
-    filesUpload: (_id, _folder, _token, _overwrite, _transfer, onProgress) => steps(900_000, onProgress, wait),
+    filesPickUploads: () => later(stage([{ name: 'notes.md', size: 2048 }, { name: 'new.txt', size: 900_000 }])),
+    filesPasteClipboard: fallback => later(
+      stage(fallback && fallback.length > 0 ? fallback : [{ name: previewPastedName(), size: 42_180 }]),
+    ),
+    filesUpload: async (_id, at, token, overwrite, _transfer, onProgress) => {
+      const item = staged.get(token)
+      staged.delete(token)
+      const ok = await steps(item?.size ?? 900_000, onProgress, wait)
+      if (ok && item) {
+        const list = tree.get(at) ?? []
+        const filtered = overwrite ? list.filter(e => e.name !== item.name) : list
+        if (overwrite || !list.some(e => e.name === item.name)) {
+          tree.set(at, [...filtered, file(item.name, item.size)])
+        }
+      }
+      return ok
+    },
     filesCancel: () => later(undefined),
   }
 }

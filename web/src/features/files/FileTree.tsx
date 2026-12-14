@@ -29,13 +29,14 @@ import type { useTree } from './useTree'
 export type TreeActions = {
   download: (folder: string, e: FileEntry) => void
   upload: (folder: string) => void
+  paste: (folder: string) => void
   rename: (path: string, to: string) => void
   make: (folder: string, name: string) => void
   remove: (path: string, e: FileEntry) => void
 }
 
 export function FileTree({ homePath, root, tree, showHidden, picked, revealSeq = 0, filterRef, onPick, onOpen, actions, onUpload,
-  onShowHidden }: {
+  onPaste, onShowHidden }: {
   homePath: string
   root: string
   tree: ReturnType<typeof useTree>
@@ -52,6 +53,8 @@ export function FileTree({ homePath, root, tree, showHidden, picked, revealSeq =
   actions: TreeActions
   /** Upload into the folder picked (or the picked file's). */
   onUpload: () => void
+  /** Paste host clipboard files/image into the folder picked (or home). */
+  onPaste: () => void
   onShowHidden: (on: boolean) => void
 }) {
   const [typed, setTyped] = useState('')
@@ -81,7 +84,7 @@ export function FileTree({ homePath, root, tree, showHidden, picked, revealSeq =
   useContextItems(box, e => {
     const path = (e.target as Element).closest<HTMLElement>('[data-tree-path]')?.dataset.treePath
     const row = rows.find(r => r.path === path)
-    if (!row) return treeMenu(root, root, null, homePath, { onOpen, actions, onNewFolder: startMaking, onRename: setEditing, onReload: tree.reload })
+    if (!row) return treeMenu(root, homePath, null, homePath, { onOpen, actions, onNewFolder: startMaking, onRename: setEditing, onReload: tree.reload })
     onPick(row.path)
     const folder = isFolder(row.entry) ? row.path : parent(row.path) ?? root
     return treeMenu(root, folder, row, homePath, { onOpen, actions, onNewFolder: startMaking, onRename: setEditing, onReload: tree.reload })
@@ -111,6 +114,7 @@ export function FileTree({ homePath, root, tree, showHidden, picked, revealSeq =
       <Head filterRef={filterRef} typed={typed} onTyped={setTyped} onUpload={onUpload} onCollapse={() => { tree.foldAll(); setTyped('') }}
         menu={(
           <>
+            <MenuItem onClick={onPaste}>{t('Paste')}</MenuItem>
             <MenuItem onClick={tree.reload}>{t('Reload the files')}</MenuItem>
             <MenuSeparator />
             <MenuCheckboxItem checked={showHidden} onCheckedChange={v => onShowHidden(Boolean(v))}>{t('Hidden files')}</MenuCheckboxItem>
@@ -163,6 +167,7 @@ function treeMenu(root: string, folder: string, row: Row | null, homePath: strin
     ...(row && entry && entry.kind !== 'other'
       ? [{ label: t('Download to this computer…'), run: () => handlers.actions.download(parent(row.path) ?? root, entry) }] : []),
     { label: t('Upload into the machine…'), run: () => handlers.actions.upload(folder) },
+    { label: t('Paste'), run: () => handlers.actions.paste(folder) },
     { label: t('New folder'), run: () => handlers.onNewFolder(folder) },
     ...(canMutate && row && entry ? ['sep' as const,
       { label: t('Rename'), run: () => handlers.onRename(row.path) },

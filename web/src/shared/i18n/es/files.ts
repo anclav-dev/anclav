@@ -16,6 +16,7 @@ export const esFiles: Record<string, string> = {
   'Download to this computer…': 'Descargar a este equipo…',
   'Upload into the machine': 'Subir a la máquina',
   'Upload into the machine…': 'Subir a la máquina…',
+  'No files or image in the clipboard': 'No hay archivos ni imágenes en el portapapeles',
   'File': 'Archivo',
   'Other': 'Otro',
   'Link to a folder': 'Enlace a una carpeta',

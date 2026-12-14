@@ -29,9 +29,12 @@ export type ViewportPlan = {
 }
 
 /** Exact integer dimensions for the noVNC host container inside `stage`:
- *  100% edge-to-edge whenever `MIN_BROWSER <= stage <= avail`, scaled up with
- *  matching aspect ratio (capped `<= avail`) when narrower than `MIN_BROWSER`,
- *  and clamped per axis to `avail` when exceeding a smaller spoofed monitor. */
+ *  - `MIN_BROWSER <= stage <= avail`: crisp 1:1 edge-to-edge native pixels.
+ *  - `stage > avail` on either axis: uniformly scales `[sw, sh]` down to fit
+ *    inside `avail` while preserving the exact aspect ratio of `stage` so
+ *    `scaleViewport` fills 100% edge-to-edge with zero letterboxing bars.
+ *  - Narrow/short `stage < MIN_BROWSER`: scales up with matching aspect ratio
+ *    (capped `<= avail`) so Firefox keeps a plausible desktop viewport. */
 export function clampViewport(
   stage: [number, number] | null,
   avail: [number, number] | null,
@@ -44,6 +47,13 @@ export function clampViewport(
   const rawAh = avail ? Math.floor(avail[1]) : 0
   const aw = rawAw > 0 && rawAh > 0 ? rawAw : Number.POSITIVE_INFINITY
   const ah = rawAw > 0 && rawAh > 0 ? rawAh : Number.POSITIVE_INFINITY
+  if (sw > aw || sh > ah) {
+    const k = Math.min(aw / sw, ah / sh)
+    return {
+      width: Math.min(aw, Math.max(1, Math.round(sw * k))),
+      height: Math.min(ah, Math.max(1, Math.round(sh * k))),
+    }
+  }
   const minW = Math.min(MIN_BROWSER_WIDTH, aw)
   const minH = Math.min(MIN_BROWSER_HEIGHT, ah)
   if (sw < minW || sh < minH) {
@@ -53,7 +63,7 @@ export function clampViewport(
       height: Math.min(ah, Math.round(sh * k)),
     }
   }
-  return { width: Math.min(sw, aw), height: Math.min(sh, ah) }
+  return { width: sw, height: sh }
 }
 
 /** Computes the exact container sizing and noVNC resize/scale mode for the
@@ -61,8 +71,8 @@ export function clampViewport(
  *  - `MIN_BROWSER <= stage <= avail`: crisp 1:1 native pixels (`scaleViewport = false`, `resizeSession = true`).
  *  - `needsScaling` (`stage > avail` or narrow `stage < MIN_BROWSER`) while `fb !== target`:
  *    size container to `target` (`<= avail`) with `resizeSession = true` so `Xvnc` resizes cleanly first.
- *  - `needsScaling` once `fb === target`: freeze `resizeSession = false`, expand container
- *    to `100% × 100%`, and enable `scaleViewport = true` for smooth aspect-fit fill. */
+ *  - `needsScaling` once `fb` reaches `target` (±2 px for Xvnc alignment): freeze `resizeSession = false`,
+ *    expand container to `100% × 100%`, and enable `scaleViewport = true` for edge-to-edge fill. */
 export function planViewport(
   stage: [number, number] | null,
   avail: [number, number] | null,
@@ -74,7 +84,9 @@ export function planViewport(
   const sh = Math.floor(stage[1])
   const exceedsAvail = target.width < sw || target.height < sh
   const needsScaling = target.width !== sw || target.height !== sh
-  const fbMatchesTarget = fb !== null && fb[0] === target.width && fb[1] === target.height
+  const fbMatchesTarget = fb !== null
+    && Math.abs(fb[0] - target.width) <= 2
+    && Math.abs(fb[1] - target.height) <= 2
   const scaleToStage = needsScaling && fbMatchesTarget
   if (scaleToStage) {
     return {

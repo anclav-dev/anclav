@@ -138,8 +138,8 @@ describe('appearance state and CSS variable derivation', () => {
     assert.ok(custom.vars['--font-sans'].includes('ui-rounded'))
   })
 
-  it('supports independent surface customization and backward-compatible bg-only records', () => {
-    // Surface-only override leaves outer canvas on t3.css default (#0f0f0f).
+  it('keeps background and sidebar/panels customization completely independent', () => {
+    // Surface-only override leaves outer canvas on t3.css default.
     const surfaceOnly = appearanceVars({
       ...DEFAULT_APPEARANCE,
       colors: { background: '', surface: '#1e2030', foreground: '', accent: '' },
@@ -152,26 +152,29 @@ describe('appearance state and CSS variable derivation', () => {
     assert.ok(surfaceOnly.vars['--field'] && surfaceOnly.vars['--field'] !== surfaceOnly.vars['--popover'])
     assert.ok(surfaceOnly.vars['--border'] && surfaceOnly.vars['--hairline'] === surfaceOnly.vars['--border'])
 
-    // Legacy bg-only saved record (no `surface` key) derives surface from background.
-    const legacy = readAppearance(JSON.stringify({
-      colors: { background: '#0b0f17', foreground: '#e6edf3', accent: '#38bdf8' },
+    // Background-only override changes ONLY outer canvas, leaving sidebar & panels untouched.
+    const bgOnly = readAppearance(JSON.stringify({
+      colors: { background: '#a32c2c', foreground: '#e6edf3', accent: '#38bdf8' },
     }))
-    assert.equal(legacy.colors.surface, '')
-    const legacyVars = appearanceVars(legacy, false)
-    assert.equal(legacyVars.vars['--background'], '#0b0f17')
-    assert.ok(legacyVars.vars['--card'] && legacyVars.vars['--card'] !== '#0b0f17')
-    assert.equal(legacyVars.vars['--sidebar'], legacyVars.vars['--card'])
-    assert.equal(effectiveColor(legacy.colors, 'surface'), legacyVars.vars['--card'])
+    assert.equal(bgOnly.colors.surface, '')
+    const bgOnlyVars = appearanceVars(bgOnly, false)
+    assert.equal(bgOnlyVars.vars['--background'], '#a32c2c')
+    assert.equal(bgOnlyVars.vars['--app-chrome-background'], '#a32c2c')
+    assert.equal(bgOnlyVars.vars['--card'], '')
+    assert.equal(bgOnlyVars.vars['--sidebar'], '')
+    assert.equal(bgOnlyVars.vars['--popover'], '')
+    assert.equal(bgOnlyVars.vars['--border'], '')
+    assert.equal(effectiveColor(bgOnly.colors, 'surface'), DEFAULT_SURFACE)
 
-    // Custom background paired with explicit default charcoal surface keeps both independent.
+    // Custom background paired with explicit default charcoal surface normalizes surface to default.
     const paired = readAppearance(JSON.stringify({
       colors: { background: '#000000', surface: DEFAULT_SURFACE, foreground: '', accent: '' },
     }))
-    assert.equal(paired.colors.surface, DEFAULT_SURFACE)
+    assert.equal(paired.colors.surface, '')
     const pairedVars = appearanceVars(paired, false)
     assert.equal(pairedVars.vars['--background'], '#000000')
-    assert.equal(pairedVars.vars['--card'], DEFAULT_SURFACE)
-    assert.equal(pairedVars.vars['--sidebar'], DEFAULT_SURFACE)
+    assert.equal(pairedVars.vars['--card'], '')
+    assert.equal(pairedVars.vars['--sidebar'], '')
   })
 
   it('applies vars and data-motion to :root and wires toastTimeout to popups preference', () => {
@@ -254,7 +257,7 @@ describe('appearance state and CSS variable derivation', () => {
     const cases = [
       ...COLOR_PRESETS.map(p => ({ label: p.id, colors: p.colors })),
       { label: 'oled-black', colors: { background: '#000000', surface: '', foreground: '', accent: '' } },
-      { label: 'light', colors: { background: '#f5f5f5', surface: '', foreground: '#171717', accent: '' } },
+      { label: 'light', colors: { background: '#f5f5f5', surface: '#ebebeb', foreground: '#171717', accent: '' } },
     ]
     for (const c of cases) {
       const { vars } = appearanceVars({ ...DEFAULT_APPEARANCE, colors: c.colors }, false)
@@ -271,7 +274,7 @@ describe('appearance state and CSS variable derivation', () => {
     const cases = [
       ...COLOR_PRESETS.map(p => ({ label: p.id, colors: p.colors })),
       { label: 'oled-black', colors: { background: '#000000', surface: '', foreground: '', accent: '' } },
-      { label: 'light', colors: { background: '#f5f5f5', surface: '', foreground: '#171717', accent: '' } },
+      { label: 'light', colors: { background: '#f5f5f5', surface: '#ebebeb', foreground: '#171717', accent: '' } },
     ]
     for (const c of cases) {
       const normal = appearanceVars({ ...DEFAULT_APPEARANCE, colors: c.colors, contrast: 'default' }, false)

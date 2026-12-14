@@ -16,6 +16,7 @@ export const jaFiles: Record<string, string> = {
   'Download to this computer…': 'このコンピュータへダウンロード…',
   'Upload into the machine': 'マシンへアップロード',
   'Upload into the machine…': 'マシンへアップロード…',
+  'No files or image in the clipboard': 'クリップボードにファイルまたは画像がありません',
   'File': 'ファイル',
   'Other': 'その他',
   'Link to a folder': 'フォルダへのリンク',

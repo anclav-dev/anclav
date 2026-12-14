@@ -7,13 +7,14 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { FolderIcon } from 'lucide-react'
 
-import { api, type FileEntry, type FileRoot } from '~/shared/api'
+import { api, isDesktopCore, type ClipboardFallbackFile, type FileEntry, type FileRoot } from '~/shared/api'
 import { t } from '~/shared/i18n'
 import { useLoad } from '~/shared/lib/use-load'
 import { Button, InlineButton } from '~/shared/ui/button'
 import { showError } from '~/shared/ui/error-toast'
 import { RowsSkeleton } from '~/shared/ui/skeleton'
 
+import { canHandleFilesPaste, extractBrowserClipboardFiles, isPasteShortcut } from './clipboard-paste'
 import { Confirmations } from './Confirmations'
 import { explorerMemory, keepExplorerMemory } from './explorer-memory'
 import { FileTree, type TreeActions } from './FileTree'
@@ -100,9 +101,14 @@ function Workspace({
   const filterRef = useRef<HTMLInputElement | null>(null)
   const tree = useTree(profileId, root, rootKind, sameRoot ? kept.folders.filter(f => within(root, f)) : [])
   const loadFolder = tree.load
+  const unfoldFolder = tree.unfold
+  const unfoldPath = tree.unfoldAll
   const reloadFolder = useCallback((folder: string) => {
-    if (within(root, folder)) loadFolder(folder)
-  }, [root, loadFolder])
+    if (!within(root, folder)) return
+    unfoldPath(foldersTo(root, folder))
+    if (folder !== root) unfoldFolder(folder, true)
+    loadFolder(folder)
+  }, [root, loadFolder, unfoldFolder, unfoldPath])
   const transfers = useTransfers(profileId, reloadFolder)
 
   if (reveal && within(root, reveal.path) && reveal.seq !== revealSeq) {
@@ -137,16 +143,22 @@ function Workspace({
   }
   const target = () => {
     const entry = picked ? entryOf(picked) : null
-    return picked && entry ? (isFolder(entry) ? picked : parent(picked) ?? root) : root
+    return picked && entry ? (isFolder(entry) ? picked : parent(picked) ?? homePath) : homePath
   }
+  const withFolderEntries = (folder: string, run: (entries: FileEntry[]) => void) => {
+    const got = tree.read.get(folder)
+    if (got && 'entries' in got) run(got.entries)
+    else api.filesList(profileId, folder, rootKind).then(l => run(l.entries), showError)
+  }
+  const pasteInto = (folder: string, fallback?: ClipboardFallbackFile[]) => {
+    withFolderEntries(folder, entries => transfers.paste(folder, entries, fallback))
+  }
+  useFilesPasteShortcut(fallback => pasteInto(target(), fallback))
   const done = (work: Promise<void>, then: () => void) => { work.then(then, showError) }
   const actions: TreeActions = {
     download: transfers.download,
-    upload: folder => {
-      const got = tree.read.get(folder)
-      if (got && 'entries' in got) transfers.upload(folder, got.entries)
-      else api.filesList(profileId, folder, rootKind).then(l => transfers.upload(folder, l.entries), showError)
-    },
+    upload: folder => withFolderEntries(folder, entries => transfers.upload(folder, entries)),
+    paste: folder => pasteInto(folder),
     rename: (path, to) => done(api.filesRename(profileId, path, to, rootKind), () => {
       const now = join(parent(path) ?? ROOT, to)
       tree.load(parent(path) ?? ROOT)
@@ -176,10 +188,42 @@ function Workspace({
         revealSeq={revealSeq} filterRef={filterRef}
         onPick={setPicked} onOpen={onOpenFile} actions={actions}
         onUpload={() => actions.upload(target())}
+        onPaste={() => actions.paste(target())}
         onShowHidden={setShowHidden} />
       <TransferRows transfers={transfers.list} onCancel={transfers.cancel} />
       <Confirmations removing={removing?.entry ?? null} pending={transfers.pending?.clashes ?? null}
         onRemoveClose={() => setRemoving(null)} onRemove={remove} onReplace={transfers.answer} />
     </div>
   )
+}
+
+/** Listens for ⌘V / paste events while the Files workspace is mounted and running,
+ *  ignoring inputs, terminals, embedded browsers, file previews, and dialogs. */
+function useFilesPasteShortcut(onPaste: (fallback?: ClipboardFallbackFile[]) => void) {
+  const trigger = useEffectEvent(onPaste)
+  useEffect(() => {
+    let lastKeyAt = 0
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!isDesktopCore || !isPasteShortcut(e) || !canHandleFilesPaste(e.target)) return
+      e.preventDefault()
+      lastKeyAt = performance.now()
+      trigger()
+    }
+    const onPasteEvent = (e: ClipboardEvent) => {
+      if (!canHandleFilesPaste(e.target)) return
+      if (isDesktopCore && performance.now() - lastKeyAt < 250) {
+        e.preventDefault()
+        return
+      }
+      e.preventDefault()
+      const fallback = isDesktopCore ? undefined : extractBrowserClipboardFiles(e.clipboardData)
+      trigger(fallback)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    window.addEventListener('paste', onPasteEvent)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('paste', onPasteEvent)
+    }
+  }, [])
 }

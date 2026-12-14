@@ -26,6 +26,7 @@ mod browser_update;
 mod browser_window;
 mod bundle;
 mod clipboard;
+mod clipboard_files;
 mod commands;
 #[cfg(test)]
 mod commands_tests;

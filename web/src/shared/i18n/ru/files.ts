@@ -16,6 +16,7 @@ export const ruFiles: Record<string, string> = {
   'Download to this computer…': 'Скачать на компьютер…',
   'Upload into the machine': 'Загрузить в машину',
   'Upload into the machine…': 'Загрузить в машину…',
+  'No files or image in the clipboard': 'В буфере обмена нет файлов или изображения',
   'File': 'Файл',
   'Other': 'Другое',
   'Link to a folder': 'Ссылка на папку',

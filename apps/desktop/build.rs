@@ -187,6 +187,7 @@ const COMMANDS: &[&str] = &[
     "files_delete",
     "files_download",
     "files_pick_uploads",
+    "files_paste_clipboard",
     "files_upload",
     "files_cancel",
     "processes_watch",

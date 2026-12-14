@@ -31,6 +31,9 @@ export type FilePreview =
 /** A file of this computer picked to upload, by token. */
 export type PickedFile = { token: string; name: string; size: number }
 
+/** Fallback file metadata from a browser `paste` event (non-Tauri preview only). */
+export type ClipboardFallbackFile = { name: string; size: number }
+
 export type TransferEvent = { done: number; total: number | null }
 
 export type FilesApi = {
@@ -44,6 +47,7 @@ export type FilesApi = {
   filesDownload(id: string, path: string, folder: boolean, title: string, transfer: string,
     onProgress: (e: TransferEvent) => void): Promise<boolean>
   filesPickUploads(title: string): Promise<PickedFile[]>
+  filesPasteClipboard(fallback?: ClipboardFallbackFile[]): Promise<PickedFile[]>
   filesUpload(id: string, folder: string, token: string, overwrite: boolean, transfer: string,
     onProgress: (e: TransferEvent) => void): Promise<boolean>
   filesCancel(transfer: string): Promise<void>
