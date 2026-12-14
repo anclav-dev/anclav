@@ -201,6 +201,23 @@ anclav start work && anclav probe work
 anclav ssh work
 ```
 
+### Или пусть агент сам настроит anclav через MCP
+
+Подключите локальный сервер `anclav mcp` в 1 клик для Cursor или Claude Desktop (`Settings -> Integrations & Labs`), либо добавьте его в любой MCP-клиент и опишите агенту нужные профили, прокси и модули:
+
+```json
+{
+  "mcpServers": {
+    "anclav": {
+      "command": "anclav",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+Сервер открывает 6 безопасных host-инструментов (`profiles`, `network`, `modules`, `folders`, `servers`, `system`) только по host stdio: без удаления и без доступа к секретам Vault или кукам.
+
 ---
 
 ## Дорожная карта

@@ -201,6 +201,23 @@ anclav start work && anclav probe work
 anclav ssh work
 ```
 
+### 或者让你的智能体通过 MCP 自动配置 anclav
+
+在 Cursor 或 Claude Desktop 中一键开启宿主机 `anclav mcp`（`Settings -> Integrations & Labs`），或将配置添加到任意 MCP 客户端，直接用自然语言让智能体创建配置、出口代理与模块：
+
+```json
+{
+  "mcpServers": {
+    "anclav": {
+      "command": "anclav",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+仅通过宿主机 stdio 暴露 6 个非破坏性工具（`profiles`、`network`、`modules`、`folders`、`servers`、`system`）：无删除操作，零访问 Vault 密钥或浏览器 Cookie。
+
 ---
 
 ## 路线图

@@ -201,6 +201,23 @@ anclav start work && anclav probe work
 anclav ssh work
 ```
 
+### または MCP 経由でエージェントに anclav を設定させる
+
+Cursor や Claude Desktop からホスト専用 `anclav mcp` を 1 クリック接続（`Settings -> Integrations & Labs`）するか、任意の MCP クライアントに追加するだけで、チャットからプロファイル・プロキシ・モジュールを構成できます。
+
+```json
+{
+  "mcpServers": {
+    "anclav": {
+      "command": "anclav",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+ホスト stdio のみで 6 つの非破壊ツール（`profiles`, `network`, `modules`, `folders`, `servers`, `system`）を公開し、削除操作や Vault シークレット・Cookie へのアクセスは一切ありません。
+
 ---
 
 ## ロードマップ

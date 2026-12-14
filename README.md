@@ -201,6 +201,23 @@ anclav start work && anclav probe work
 anclav ssh work
 ```
 
+### Or let your agent configure anclav via MCP
+
+Connect the opt-in host-side `anclav mcp` server in 1 click for Cursor or Claude Desktop (`Settings -> Integrations & Labs`), or add it to any MCP client and tell your agent which profiles, exits, and modules you need:
+
+```json
+{
+  "mcpServers": {
+    "anclav": {
+      "command": "anclav",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+Exposes 6 non-destructive host tools (`profiles`, `network`, `modules`, `folders`, `servers`, `system`) over host stdio only: no delete actions and zero access to Vault secrets or browser cookies.
+
 ---
 
 ## Roadmap
