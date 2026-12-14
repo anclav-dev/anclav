@@ -12,6 +12,8 @@ export type Key = { keysym: number; down: boolean; code?: string }
 /** What of a key event counts here. */
 export type KeyIn = { key: string; code: string; meta: boolean; alt: boolean; ctrl: boolean; shift: boolean }
 
+import { desktopPlatform } from '~/shared/lib/platform'
+
 export type KeyOut = {
   /** Sent to the machine, in order. */
   keys: Key[]
@@ -86,9 +88,11 @@ export class KeyTranslator {
   /** ⌘ is down: the machine holds Control for it. */
   private command = false
   private readonly embedded: boolean
+  private readonly isLinux: boolean
 
-  constructor(embedded = false) {
+  constructor(embedded = false, isLinux = desktopPlatform() === 'linux') {
     this.embedded = embedded
+    this.isLinux = isLinux
   }
 
   down(e: KeyIn): KeyOut {
@@ -104,6 +108,7 @@ export class KeyTranslator {
       case 'Dead': return { ...none(), pass: true }
     }
     if (e.meta) return this.commanded(e)
+    if (this.isLinux && e.ctrl && !e.alt) return this.controlledLinux(e)
     if (e.alt && e.code === 'Tab') {
       const shiftHeld = this.held.has('ShiftLeft') || this.held.has('ShiftRight')
       const tab = e.shift && !shiftHeld ? holding(XK.ShiftL, 'ShiftLeft', tap(XK.Tab, 'Tab')) : tap(XK.Tab, 'Tab')
@@ -133,10 +138,28 @@ export class KeyTranslator {
     return [...keys, ...this.releaseCommand()]
   }
 
-  /** The keys for Ctrl+V while ⌘ may have been let go meanwhile. */
+  /** The keys for Ctrl+V while ⌘/Ctrl may have been let go meanwhile. */
   pasteKeys(): Key[] {
     const v = tap(keysymOf('v') ?? 0, 'KeyV')
-    return this.command ? v : holding(XK.ControlL, 'ControlLeft', v)
+    const ctrlDown = this.command || this.held.has('ControlLeft') || this.held.has('ControlRight')
+    return ctrlDown ? v : holding(XK.ControlL, 'ControlLeft', v)
+  }
+
+  /** Linux Ctrl+<key>: intercepts clipboard sync (Ctrl+C/X/V), preserves embedded
+   *  app shell shortcuts, and uses physical `code` so non-Latin layouts work. */
+  private controlledLinux(e: KeyIn): KeyOut {
+    if (this.embedded && !e.shift && EMBEDDED_APP.has(e.code)) {
+      return { ...none(), pass: true }
+    }
+    if (!e.shift) {
+      if (e.code === 'KeyV') return sent([], { paste: true })
+      if (e.code === 'KeyC' || e.code === 'KeyX') {
+        const ks = placed(e.code) ?? keysymOf(e.key)
+        return ks === null ? none() : { ...this.press(e.code, ks), copy: true }
+      }
+    }
+    const keysym = placed(e.code) ?? NAMED[e.key] ?? keysymOf(e.key)
+    return keysym === null ? none() : this.press(e.code, keysym)
   }
 
   private press(code: string, keysym: number): KeyOut {

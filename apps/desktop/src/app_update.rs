@@ -107,7 +107,9 @@ fn fetch_manifest_with_builtin_key() -> Result<Option<AppUpdateManifest>, Releas
 fn check_for_current(current: &str) -> CommandResult<AppUpdateView> {
     if let Ok(Some(manifest)) = fetch_manifest_with_builtin_key() {
         let update_available = is_newer_version(current, &manifest.version).unwrap_or(false);
-        let can_install = update_available && current_installable_app_bundle().is_some();
+        let download_bytes = manifest.current_platform_asset().map(|a| a.bytes);
+        let can_install =
+            update_available && download_bytes.is_some() && current_installable_app_bundle().is_some();
         return Ok(AppUpdateView {
             current_version: current.to_owned(),
             latest_version: manifest.version,
@@ -115,7 +117,7 @@ fn check_for_current(current: &str) -> CommandResult<AppUpdateView> {
             release_url: manifest.release_url,
             published_at: manifest.published_at,
             can_install,
-            download_bytes: Some(manifest.macos_arm64.bytes),
+            download_bytes,
             notes: manifest.notes,
         });
     }
@@ -169,10 +171,11 @@ pub async fn download_app_update(app: AppHandle) -> CommandResult<()> {
         if !is_newer_version(current, &manifest.version).unwrap_or(false) {
             return Ok(());
         }
-        let Some(cancel) = shared
-            .app_updates
-            .begin(manifest.version.clone(), manifest.macos_arm64.bytes)
-        else {
+        let asset = manifest
+            .current_platform_asset()
+            .cloned()
+            .ok_or_else(|| map_app_update_error(AppUpdateError::NotPublished))?;
+        let Some(cancel) = shared.app_updates.begin(manifest.version.clone(), asset.bytes) else {
             return Ok(());
         };
         let initial = shared.app_updates.progress();
@@ -184,12 +187,12 @@ pub async fn download_app_update(app: AppHandle) -> CommandResult<()> {
         std::thread::spawn(move || {
             let shared = worker_app.state::<Shared>();
             let version = manifest.version.clone();
-            let archive_path = cache_root.join(&manifest.macos_arm64.file);
+            let archive_path = cache_root.join(&asset.file);
             let stage_dir = cache_root.join("staged").join(&version);
             let mut last_emit = Instant::now();
 
             let dl = download_verified_app_archive(
-                &manifest.macos_arm64,
+                &asset,
                 &archive_path,
                 &mut |done, total| {
                     if last_emit.elapsed() >= PROGRESS_EVERY || done >= total {

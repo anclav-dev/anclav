@@ -194,6 +194,10 @@ impl Krun {
     /// Writing a non-zero u64 to the returned fd asks the guest to power off.
     /// Only provided by libkrun on macOS/aarch64; Linux KVM guests stop via the
     /// guest agent (`GuestRequest::PowerOff`).
+    #[cfg_attr(
+        not(target_os = "macos"),
+        allow(clippy::unused_self, clippy::unnecessary_wraps)
+    )]
     pub fn shutdown_fd(&self) -> Result<Option<OwnedFd>> {
         #[cfg(target_os = "macos")]
         {

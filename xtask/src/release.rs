@@ -23,6 +23,7 @@ use serde_json::Value;
 
 /// The Keychain item holding the signing key's secret.
 const KEYCHAIN_SERVICE: &str = "anclav.release";
+#[cfg(target_os = "macos")]
 const KEYCHAIN_ACCOUNT: &str = "signing-key";
 const PUBLISHED: &str = "crates/release/published.json";
 /// Packed: mostly empty space (the disk) or plain code (the kernel); the

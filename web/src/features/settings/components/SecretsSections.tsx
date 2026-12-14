@@ -7,6 +7,7 @@ import { CheckIcon, KeyRoundIcon, ShieldCheckIcon } from 'lucide-react'
 
 import { api, type SecretStoreView, type StoreKind } from '~/shared/api'
 import { t } from '~/shared/i18n'
+import { desktopPlatform } from '~/shared/lib/platform'
 import { storeName } from '~/shared/secret-store-words'
 import { askUnlock } from '~/shared/secret-unlock'
 import { useLoad } from '~/shared/lib/use-load'
@@ -112,7 +113,9 @@ export function SecretsSettings() {
           <SettingsRow
             title={t('Recovery key')}
             icon={<ShieldCheckIcon />}
-            description={t('Back up or restore the master key for the Secret Store in macOS Keychain.')}
+            description={desktopPlatform() === 'linux'
+              ? t('Back up or restore the master key for the local Secret Store.')
+              : t('Back up or restore the master key for the Secret Store in macOS Keychain.')}
             control={(
               <>
                 <Button size="xs" variant="outline" onClick={() => setShowingKey(true)}>

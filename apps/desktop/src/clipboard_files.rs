@@ -31,6 +31,7 @@ const MAX_CLIPBOARD_IMAGE_BYTES: usize = 64 * 1024 * 1024;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ImageFormat {
     Png,
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     Tiff,
     Jpeg,
 }
@@ -45,6 +46,10 @@ pub enum ClipboardPayload {
     Empty,
 }
 
+#[cfg(not(target_os = "macos"))]
+#[path = "clipboard_files_linux.rs"]
+mod linux;
+
 /// Reads copied file URLs (preferred so Finder icon TIFFs are never pasted)
 /// or raw image bytes from the host clipboard.
 pub fn read_files_or_image(app: &AppHandle) -> ClipboardPayload {
@@ -55,7 +60,7 @@ pub fn read_files_or_image(app: &AppHandle) -> ClipboardPayload {
     #[cfg(not(target_os = "macos"))]
     {
         let _ = app;
-        ClipboardPayload::Empty
+        linux::read_linux()
     }
 }
 

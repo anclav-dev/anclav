@@ -25,6 +25,7 @@ use crate::scope::{random_scope, scope_of, set_scope};
 use crate::settings::FsSettings;
 use crate::staged_transfers_crypto::StagedTransferKey;
 use crate::store_settings::SecretStoreSettings;
+#[cfg(target_os = "macos")]
 use crate::vault::KeychainVault;
 
 #[path = "vault_staged_key.rs"]
@@ -282,16 +283,32 @@ impl Vault {
 
     /// Secrets an earlier version kept in the Keychain under the profile's id alone.
     pub fn unscoped(&self, profile_id: &str) -> Result<ProfileSecrets, AdapterError> {
-        match &self.opener.files {
-            Some(_) => Ok(ProfileSecrets::default()),
-            None => KeychainVault::new(self.scope.clone()).unscoped(profile_id),
+        #[cfg(target_os = "macos")]
+        {
+            match &self.opener.files {
+                Some(_) => Ok(ProfileSecrets::default()),
+                None => KeychainVault::new(self.scope.clone()).unscoped(profile_id),
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = profile_id;
+            Ok(ProfileSecrets::default())
         }
     }
 
     pub fn forget_unscoped(&self, profile_id: &str) -> Result<(), AdapterError> {
-        match &self.opener.files {
-            Some(_) => Ok(()),
-            None => KeychainVault::new(self.scope.clone()).forget_unscoped(profile_id),
+        #[cfg(target_os = "macos")]
+        {
+            match &self.opener.files {
+                Some(_) => Ok(()),
+                None => KeychainVault::new(self.scope.clone()).forget_unscoped(profile_id),
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = profile_id;
+            Ok(())
         }
     }
 

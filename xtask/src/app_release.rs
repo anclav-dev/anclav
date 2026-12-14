@@ -38,15 +38,14 @@ pub fn sign_app_update(root: &Path, args: &[String]) -> Result<()> {
         bail!("{PUBLISHED} names another public key than this signing key's");
     }
 
-    let file = archive_path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .context("archive filename must be valid UTF-8")?
-        .to_owned();
-    let bytes = fs::metadata(&archive_path)
-        .with_context(|| format!("stat {}", archive_path.display()))?
-        .len();
-    let sha256 = sha256_of_file(&archive_path)?;
+    let linux_x86_64 = flag(rest, "--linux-x86_64")?
+        .map(|p| asset_for_file(version, Path::new(p)))
+        .transpose()?;
+    let linux_arm64 = flag(rest, "--linux-arm64")?
+        .map(|p| asset_for_file(version, Path::new(p)))
+        .transpose()?;
+    let macos_arm64 = asset_for_file(version, &archive_path)?;
+    let bytes = macos_arm64.bytes;
 
     let manifest = AppUpdateManifest {
         format: FORMAT,
@@ -54,12 +53,9 @@ pub fn sign_app_update(root: &Path, args: &[String]) -> Result<()> {
         published_at: None,
         notes,
         release_url: format!("https://github.com/anclav-dev/anclav/releases/tag/v{version}"),
-        macos_arm64: AppUpdateAsset {
-            url: format!("{APP_UPDATE_DOWNLOAD_PREFIX}v{version}/{file}"),
-            file,
-            bytes,
-            sha256,
-        },
+        macos_arm64,
+        linux_x86_64,
+        linux_arm64,
     };
     let manifest_bytes = manifest.to_bytes()?;
     let signature = key.sign(&manifest_bytes);
@@ -74,6 +70,24 @@ pub fn sign_app_update(root: &Path, args: &[String]) -> Result<()> {
         out_path.display()
     );
     Ok(())
+}
+
+fn asset_for_file(version: &str, path: &Path) -> Result<AppUpdateAsset> {
+    let file = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .context("asset filename must be valid UTF-8")?
+        .to_owned();
+    let bytes = fs::metadata(path)
+        .with_context(|| format!("stat {}", path.display()))?
+        .len();
+    let sha256 = sha256_of_file(path)?;
+    Ok(AppUpdateAsset {
+        url: format!("{APP_UPDATE_DOWNLOAD_PREFIX}v{version}/{file}"),
+        file,
+        bytes,
+        sha256,
+    })
 }
 
 fn truncate_notes(raw: &str) -> String {

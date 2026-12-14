@@ -18,12 +18,10 @@ use anclav_app::{AdapterError, ProxyVault, SecretVault, ServerVault};
 use anclav_domain::{ProfileSecrets, ProxyId, ProxySecrets, ServerId, ServerSecrets, VaultId};
 
 use crate::json;
-#[cfg(target_os = "macos")]
-use crate::vault_crypto::KeychainMasterKey;
 pub(crate) use crate::vault_crypto::MasterKeyProvider;
 use crate::vault_crypto::{
     MasterKey, VaultBlob, VaultError, decrypt_blob, encrypt_blob, generate_master_key, master_account,
-    write_vault_atomic,
+    platform_backends, write_vault_atomic,
 };
 use crate::vault_migrate::{self, LegacySource};
 
@@ -73,16 +71,10 @@ impl fmt::Debug for LocalVault {
 }
 
 impl LocalVault {
-    /// Production macOS Keychain-backed local vault for `home` and `scope`.
-    #[cfg(target_os = "macos")]
+    /// Production OS-keyring-backed local vault (`Keychain` on macOS, `Secret Service`/keyfile on Linux).
     pub fn keychain(home: PathBuf, scope: String, shared_scope: bool) -> Self {
-        Self::with_backends(
-            home,
-            scope,
-            shared_scope,
-            Arc::new(KeychainMasterKey),
-            Arc::new(vault_migrate::KeychainLegacySource),
-        )
+        let (keys, legacy) = platform_backends();
+        Self::with_backends(home, scope, shared_scope, keys, legacy)
     }
 
     pub(crate) fn with_backends(

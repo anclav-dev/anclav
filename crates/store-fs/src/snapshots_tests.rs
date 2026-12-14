@@ -304,3 +304,27 @@ fn purge_stale_temp_dirs_removes_creating_and_deleting_and_refuses_symlinks() {
     assert!(snapshots.purge_stale_temp_dirs(&id).is_err());
     assert!(outside.join("keep").exists());
 }
+
+#[test]
+fn cow_clone_file_preserves_sparse_holes() {
+    use std::io::Write;
+    use std::os::unix::fs::MetadataExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("sparse.raw");
+    let dst = dir.path().join("cloned.raw");
+    let mut f = fs::File::create(&src).unwrap();
+    f.write_all(b"header-bytes").unwrap();
+    f.set_len(64 * 1024 * 1024).unwrap();
+    f.sync_all().unwrap();
+    drop(f);
+
+    cow_clone_file(&src, &dst).unwrap();
+    let meta = fs::metadata(&dst).unwrap();
+    assert_eq!(meta.len(), 64 * 1024 * 1024);
+    assert!(
+        meta.blocks() * 512 < 8 * 1024 * 1024,
+        "sparse clone unexpectedly allocated {} bytes",
+        meta.blocks() * 512
+    );
+}

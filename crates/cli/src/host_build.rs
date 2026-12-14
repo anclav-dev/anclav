@@ -9,7 +9,9 @@ use anclav_app::{
     RuntimeStatus, is_valid_trust_digest,
 };
 use anclav_domain::{EventKind, HostBuildMode, MachineEvent, Profile, ProfileId, ProjectError};
-#[cfg(test)]
+#[cfg(all(test, target_os = "macos"))]
+use anclav_host_build::LocalSandboxedMac;
+#[cfg(all(test, target_os = "macos"))]
 use anclav_host_build::LocalSandboxedMacConfig;
 use anclav_host_build::env::HostEnv;
 #[cfg(test)]
@@ -17,7 +19,7 @@ use anclav_host_build::env::ensure_private_scratch_root;
 #[cfg(test)]
 use anclav_host_build::runner::DEFAULT_TOOL_SEARCH_PATH;
 #[cfg(test)]
-use anclav_host_build::{LocalFullMac, LocalFullMacConfig, LocalSandboxedMac};
+use anclav_host_build::{LocalFullMac, LocalFullMacConfig};
 use anclav_host_build::{TrustDecision, evaluate_directory};
 use anclav_store_fs::{HOST_BUILD_TRUST_FILE, Layout};
 use anyhow::{Result, anyhow};

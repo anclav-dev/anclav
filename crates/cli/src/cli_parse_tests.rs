@@ -1,5 +1,7 @@
 use std::path::Path;
 
+use anclav_app::LocalCrypt;
+
 use super::*;
 
 #[test]
@@ -318,8 +320,8 @@ fn new_creates_profile_in_folder_and_encrypted_on_server_end_to_end() {
     assert_eq!(created[0].folder, Some(folder.id.clone()));
     assert!(created[0].agents_enabled);
 
-    // Encrypted local profile succeeds on macOS (creating vault.sparsebundle + disk_key)
-    // and fails closed with LocalUnsupported on non-macOS.
+    // Encrypted local profile succeeds when local encryption is available
+    // (macOS hdiutil or Linux gocryptfs + /dev/fuse) and fails closed otherwise.
     let local_enc = new_cmd::run(
         &ctx,
         &new_cmd::NewArgs {
@@ -332,7 +334,7 @@ fn new_creates_profile_in_folder_and_encrypted_on_server_end_to_end() {
             exit: exit_arg::ExitArgs::default(),
         },
     );
-    if cfg!(target_os = "macos") {
+    if ctx.local_crypt.available().is_ok() {
         local_enc.unwrap();
         let all = ctx.profile_service().list().unwrap();
         let enc = all.iter().find(|p| p.name == "LocalEnc").unwrap();

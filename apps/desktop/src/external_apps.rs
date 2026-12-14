@@ -242,11 +242,22 @@ fn build_remote_uri(
     }
 }
 
+fn find_installed_target(spec: &ExternalAppSpec, roots: &cli::CliSearchRoots) -> Option<PathBuf> {
+    #[cfg(target_os = "macos")]
+    {
+        find_bundle_in(&roots.app_roots, spec.bundles)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        find_bundle_in(&roots.app_roots, spec.bundles).or_else(|| cli::find_linux_app_bin(spec.id, roots))
+    }
+}
+
 fn list_in(roots: &cli::CliSearchRoots) -> Vec<ExternalAppView> {
     CATALOG
         .iter()
         .map(|spec| {
-            let bundle = find_bundle_in(&roots.app_roots, spec.bundles);
+            let bundle = find_installed_target(spec, roots);
             let cli_available = cli::find_cli(spec.id, roots).is_some();
             let icon_data_url = bundle
                 .as_deref()
@@ -290,7 +301,7 @@ fn connect(
     let resolved_guest_path = resolve_guest_path(guest_path, &active_user)?;
 
     let roots = cli::CliSearchRoots::host(application_roots());
-    let bundle = find_bundle_in(&roots.app_roots, spec.bundles);
+    let bundle = find_installed_target(spec, &roots);
     let cli_bin = cli::find_cli(spec.id, &roots);
     let cli_available = cli_bin.is_some();
     if spec.direct_remote && bundle.is_none() {

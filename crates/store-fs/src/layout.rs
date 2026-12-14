@@ -50,6 +50,12 @@ impl Layout {
         if cfg!(target_os = "macos") {
             Self::new(user_home.join("Library/Application Support/Anclav"))
         } else {
+            if let Some(xdg) = std::env::var_os("XDG_DATA_HOME")
+                .map(PathBuf::from)
+                .filter(|p| p.is_absolute())
+            {
+                return Self::new(xdg.join("anclav"));
+            }
             Self::new(user_home.join(".local/share/anclav"))
         }
     }

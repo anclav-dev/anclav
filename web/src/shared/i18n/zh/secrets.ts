@@ -95,4 +95,12 @@ export const zhSecrets: Record<string, string> = {
   'Paste your saved recovery key to unlock the Secret Store in macOS Keychain on this computer.': '粘贴您保存的恢复密钥，以在此电脑的 macOS Keychain 中解锁密钥库。',
   'Verified against the Secret Store before macOS Keychain is updated.': '在更新 macOS Keychain 之前将与密钥库进行校验。',
   'This recovery key does not match this data directory’s Secret Store.': '此恢复密钥与此数据目录的密钥库不匹配。',
+  'Secret Service': 'Secret Service',
+  'Recovery keys are only available when using the local Secret Store.': '恢复密钥仅在使用本地密钥库时可用。',
+  'Your Secret Store is encrypted locally with one master key in Secret Service — switch to 1Password or Bitwarden anytime in Settings.': '您的密钥库通过 Secret Service 中的单个主密钥进行本地加密——您可以随时在设置中切换到 1Password 或 Bitwarden。',
+  'anclav stores a single master key in your system Secret Service (or a private local keyfile on headless sessions). All proxy passwords, server keys, and API keys are encrypted locally with it.': 'anclav 将单个主密钥保存在系统的 Secret Service 中（在无桌面会话中则保存在私有的本地密钥文件中）。所有代理密码、服务器密钥和 API 密钥均使用它进行本地加密。',
+  'Back up or restore the master key for the local Secret Store.': '备份或恢复本地密钥库的主密钥。',
+  'Recovery key verified and saved to the local Secret Store': '恢复密钥已验证并保存到本地密钥库',
+  'Paste your saved recovery key to unlock the local Secret Store on this computer.': '粘贴您保存的恢复密钥，以在此电脑上解锁本地密钥库。',
+  'Verified against the Secret Store before updating the saved master key.': '在更新已保存的主密钥之前将与密钥库进行校验。',
 }

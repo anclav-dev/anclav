@@ -15,9 +15,7 @@ use zeroize::Zeroizing;
 
 use crate::json;
 use crate::local_vault::LocalVault;
-#[cfg(target_os = "macos")]
 use crate::opened_store::Store;
-#[cfg(target_os = "macos")]
 use crate::vault_choice::Vault;
 use crate::vault_crypto::{MASTER_KEY_LEN, MasterKey, VaultError, decrypt_blob, master_account};
 
@@ -192,7 +190,6 @@ impl LocalVault {
     }
 }
 
-#[cfg(target_os = "macos")]
 impl Vault {
     /// Exports the active `LocalVault` master key as a verifiable recovery key.
     pub fn export_recovery_key(&self) -> PortResult<Zeroizing<String>> {

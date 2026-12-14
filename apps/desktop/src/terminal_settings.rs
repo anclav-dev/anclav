@@ -70,7 +70,23 @@ fn monospaced() -> Vec<String> {
 
 #[cfg(not(target_os = "macos"))]
 fn monospaced() -> Vec<String> {
-    Vec::new()
+    let Ok(out) = std::process::Command::new("fc-list")
+        .args([":spacing=100", "family"])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+    else {
+        return Vec::new();
+    };
+    if !out.status.success() {
+        return Vec::new();
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    let families = text
+        .lines()
+        .flat_map(|line| line.split(','))
+        .map(|s| s.trim().to_owned());
+    tidy(families)
 }
 
 /// Each family once, sorted; the system's hidden ones (a leading dot) left out.

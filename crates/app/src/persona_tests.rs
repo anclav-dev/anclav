@@ -73,9 +73,17 @@ fn boot_plan_uses_neutral_cpu_when_persona_is_off_and_custom_when_on() {
         "ssh-ed25519 A".into(),
         "uuid",
     );
-    let neutral = CpuModel::get(CpuModelId::NeoverseN1);
-    assert_eq!(plan_off.midr, Some(neutral.midr()));
-    assert_eq!(plan_off.id_caps, Some(neutral.caps.as_array()));
+    #[cfg(target_os = "macos")]
+    {
+        let neutral = CpuModel::get(CpuModelId::NeoverseN1);
+        assert_eq!(plan_off.midr, Some(neutral.midr()));
+        assert_eq!(plan_off.id_caps, Some(neutral.caps.as_array()));
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        assert_eq!(plan_off.midr, None);
+        assert_eq!(plan_off.id_caps, None);
+    }
 
     let on = svc.set_persona_enabled(&off.id, true).unwrap();
     let plan_on = BootPlan::new(

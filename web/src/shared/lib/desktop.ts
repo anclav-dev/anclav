@@ -6,12 +6,9 @@
 import { isTauri } from '@tauri-apps/api/core'
 
 import { api } from '~/shared/api'
+import { desktopPlatform } from './platform'
 
-export type DesktopPlatform = 'mac' | 'linux'
-
-export function desktopPlatform(userAgent: string = navigator.userAgent): DesktopPlatform {
-  return /\bLinux\b|\bX11\b/.test(userAgent) && !/Android|Macintosh|Mac OS/.test(userAgent) ? 'linux' : 'mac'
-}
+export { desktopPlatform, type DesktopPlatform } from './platform'
 
 /** ⌘R / ⇧⌘R (Ctrl+R outside a Mac): reload, as in a browser; the window has
  *  no menu item for it. The physical key, whatever letter the layout puts on it. */

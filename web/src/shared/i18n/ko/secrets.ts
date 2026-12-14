@@ -95,4 +95,12 @@ export const koSecrets: Record<string, string> = {
   'Paste your saved recovery key to unlock the Secret Store in macOS Keychain on this computer.': '저장된 복구 키를 붙여 넣어 이 컴퓨터의 macOS Keychain에서 시크릿 저장소를 잠금 해제하세요.',
   'Verified against the Secret Store before macOS Keychain is updated.': 'macOS Keychain을 업데이트하기 전에 시크릿 저장소와 대조하여 검증합니다.',
   'This recovery key does not match this data directory’s Secret Store.': '이 복구 키는 이 데이터 디렉터리의 시크릿 저장소와 일치하지 않습니다.',
+  'Secret Service': 'Secret Service',
+  'Recovery keys are only available when using the local Secret Store.': '복구 키는 로컬 시크릿 저장소를 사용할 때만 이용할 수 있습니다.',
+  'Your Secret Store is encrypted locally with one master key in Secret Service — switch to 1Password or Bitwarden anytime in Settings.': '시크릿 저장소는 Secret Service의 단일 마스터 키로 로컬 암호화되며, 설정에서 언제든지 1Password 또는 Bitwarden으로 전환할 수 있습니다.',
+  'anclav stores a single master key in your system Secret Service (or a private local keyfile on headless sessions). All proxy passwords, server keys, and API keys are encrypted locally with it.': 'anclav는 시스템 Secret Service(또는 헤드리스 세션에서는 비공개 로컬 키 파일)에 단일 마스터 키를 저장합니다. 모든 프록시 비밀번호, 서버 키 및 API 키가 이 키로 로컬 암호화됩니다.',
+  'Back up or restore the master key for the local Secret Store.': '로컬 시크릿 저장소의 마스터 키를 백업하거나 복원합니다.',
+  'Recovery key verified and saved to the local Secret Store': '복구 키가 확인되어 로컬 시크릿 저장소에 저장되었습니다',
+  'Paste your saved recovery key to unlock the local Secret Store on this computer.': '저장된 복구 키를 붙여 넣어 이 컴퓨터의 로컬 시크릿 저장소를 잠금 해제하세요.',
+  'Verified against the Secret Store before updating the saved master key.': '저장된 마스터 키를 업데이트하기 전에 시크릿 저장소와 대조하여 검증합니다.',
 }

@@ -60,6 +60,7 @@ fn read_zeroizing() -> CommandResult<Zeroizing<String>> {
     let tries: &[(&str, &[&str])] = &[
         ("wl-paste", &["--no-newline"]),
         ("xclip", &["-selection", "clipboard", "-o"]),
+        ("xsel", &["--clipboard", "--output"]),
     ];
     for (cmd, args) in tries {
         let mut command = Command::new(cmd);
@@ -272,10 +273,18 @@ fn write_raw_cmd(text: &str) -> CommandResult<()> {
     #[cfg(target_os = "macos")]
     let tries: &[(&str, &[&str])] = &[("/usr/bin/pbcopy", &[])];
     #[cfg(not(target_os = "macos"))]
-    let tries: &[(&str, &[&str])] = &[("wl-copy", &[]), ("xclip", &["-selection", "clipboard"])];
+    let tries: &[(&str, &[&str])] = &[
+        ("wl-copy", &[]),
+        ("xclip", &["-selection", "clipboard", "-i"]),
+        ("xsel", &["--clipboard", "--input"]),
+    ];
     for (cmd, args) in tries {
         let mut command = Command::new(cmd);
-        command.args(*args).stdin(Stdio::piped());
+        command
+            .args(*args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
         #[cfg(target_os = "macos")]
         command.env("LC_CTYPE", "UTF-8");
         let Ok(mut child) = command.spawn() else {

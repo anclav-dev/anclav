@@ -210,6 +210,7 @@ fn validate_host_port(host_port: &str) -> Result<(), ProxyConfigError> {
 ///
 /// Only top-level dictionary entries are inspected; nested blocks such as
 /// `ExceptionsList : <array> { ... }` are skipped.
+#[cfg(any(target_os = "macos", test))]
 pub(crate) fn parse_scutil_proxy(output: &str) -> Option<String> {
     #[derive(Default)]
     struct ScutilEntry<'a> {
@@ -268,6 +269,7 @@ pub(crate) fn parse_scutil_proxy(output: &str) -> Option<String> {
     None
 }
 
+#[cfg(any(target_os = "macos", test))]
 fn valid_scutil_host(raw: &str) -> Option<&str> {
     let trimmed = raw.trim();
     if trimmed.is_empty()
@@ -280,10 +282,12 @@ fn valid_scutil_host(raw: &str) -> Option<&str> {
     Some(trimmed)
 }
 
+#[cfg(any(target_os = "macos", test))]
 fn parse_nonzero_port(raw: &str) -> Option<u16> {
     raw.trim().parse::<u16>().ok().filter(|&p| p > 0)
 }
 
+#[cfg(any(target_os = "macos", test))]
 fn format_proxy_endpoint(scheme: &str, host: &str, port: u16) -> String {
     if host.contains(':') && !host.starts_with('[') {
         format!("{scheme}://[{host}]:{port}")

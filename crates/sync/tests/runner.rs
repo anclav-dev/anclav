@@ -53,7 +53,10 @@ fn project(root: &Path, host: &Path, guest: &Path) -> Project {
         markers: vec![],
         state_file: root.join("state.json"),
         binding: "b".into(),
-        limits: Limits::default(),
+        limits: Limits {
+            min_free: 0,
+            ..Limits::default()
+        },
         keep_git_identity: false,
     }
 }

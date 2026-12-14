@@ -95,4 +95,12 @@ export const jaSecrets: Record<string, string> = {
   'Paste your saved recovery key to unlock the Secret Store in macOS Keychain on this computer.': '保存済みのリカバリーキーを貼り付けて、このコンピュータの macOS Keychain でシークレットストアのロックを解除します。',
   'Verified against the Secret Store before macOS Keychain is updated.': 'macOS Keychain を更新する前にシークレットストアと照合されます。',
   'This recovery key does not match this data directory’s Secret Store.': 'このリカバリーキーはこのデータディレクトリのシークレットストアと一致しません。',
+  'Secret Service': 'Secret Service',
+  'Recovery keys are only available when using the local Secret Store.': 'リカバリーキーはローカルのシークレットストア使用時のみ利用できます。',
+  'Your Secret Store is encrypted locally with one master key in Secret Service — switch to 1Password or Bitwarden anytime in Settings.': 'シークレットストアは Secret Service の単一のマスターキーでローカル暗号化されます。設定からいつでも 1Password や Bitwarden に切り替えられます。',
+  'anclav stores a single master key in your system Secret Service (or a private local keyfile on headless sessions). All proxy passwords, server keys, and API keys are encrypted locally with it.': 'anclav は単一のマスターキーをシステムの Secret Service（ヘッドレス環境では非公開のローカルキーファイル）に保存します。プロキシパスワード、サーバー鍵、API キーはすべてこれでローカル暗号化されます。',
+  'Back up or restore the master key for the local Secret Store.': 'ローカルシークレットストアのマスターキーをバックアップまたは復元します。',
+  'Recovery key verified and saved to the local Secret Store': 'リカバリーキーを検証し、ローカルシークレットストアに保存しました',
+  'Paste your saved recovery key to unlock the local Secret Store on this computer.': '保存済みのリカバリーキーを貼り付けて、このコンピュータのローカルシークレットストアのロックを解除します。',
+  'Verified against the Secret Store before updating the saved master key.': '保存済みマスターキーを更新する前にシークレットストアと照合されます。',
 }

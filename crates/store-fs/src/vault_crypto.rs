@@ -178,8 +178,7 @@ pub(crate) trait MasterKeyProvider: fmt::Debug + Send + Sync {
     fn delete(&self, account: &str) -> Result<(), anclav_app::AdapterError>;
 }
 
-#[cfg(target_os = "macos")]
-fn decode_master_key(bytes: &[u8]) -> Result<MasterKey, anclav_app::AdapterError> {
+pub(crate) fn decode_master_key(bytes: &[u8]) -> Result<MasterKey, anclav_app::AdapterError> {
     if bytes.len() != MASTER_KEY_LEN {
         return Err(Box::new(VaultError::InvalidMasterKey));
     }
@@ -219,6 +218,28 @@ impl MasterKeyProvider for KeychainMasterKey {
     fn delete(&self, account: &str) -> Result<(), anclav_app::AdapterError> {
         crate::vault::keychain::forget_item(crate::local_vault::VAULT_KEY_SERVICE, account)
     }
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn platform_backends() -> (
+    std::sync::Arc<dyn MasterKeyProvider>,
+    std::sync::Arc<dyn crate::vault_migrate::LegacySource>,
+) {
+    (
+        std::sync::Arc::new(KeychainMasterKey),
+        std::sync::Arc::new(crate::vault_migrate::KeychainLegacySource),
+    )
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn platform_backends() -> (
+    std::sync::Arc<dyn MasterKeyProvider>,
+    std::sync::Arc<dyn crate::vault_migrate::LegacySource>,
+) {
+    (
+        std::sync::Arc::new(crate::linux_keyring::LinuxMasterKey::default()),
+        std::sync::Arc::new(crate::linux_keyring::NoopLegacySource),
+    )
 }
 
 fn unique_temp(path: &Path) -> PathBuf {

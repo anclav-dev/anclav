@@ -25,7 +25,7 @@ pub enum DiskKeyError {
 /// Why an encrypted profile container cannot be created or accessed.
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum EncryptionError {
-    #[error("local encrypted containers require macOS hdiutil")]
+    #[error("local encrypted containers require macOS hdiutil or Linux gocryptfs")]
     LocalUnsupported,
     #[error("server {0:?} does not have gocryptfs and /dev/fuse")]
     ServerNoGocryptfs(String),

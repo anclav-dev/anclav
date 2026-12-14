@@ -80,10 +80,21 @@ pub fn guarded<'a>(
         .background_color(BACKGROUND)
         .on_navigation(own_page)
         .on_new_window(|_, _| NewWindowResponse::Deny);
-    match web_store(&app.state::<crate::Shared>().core.layout) {
+    #[cfg(target_os = "macos")]
+    let builder = match web_store(&app.state::<crate::Shared>().core.layout) {
         Some(store) => builder.data_store_identifier(store),
         None => builder,
-    }
+    };
+    #[cfg(not(target_os = "macos"))]
+    let builder = {
+        let layout = &app.state::<crate::Shared>().core.layout;
+        if layout.is_platform_default() {
+            builder
+        } else {
+            builder.data_directory(layout.home().join("web-data"))
+        }
+    };
+    builder
 }
 
 /// The page's web data (its storage: the sidebar's state and width) for a data
@@ -91,6 +102,7 @@ pub fn guarded<'a>(
 /// for any other, so a test copy shares nothing with the person's app. Named by
 /// the directory's path (FNV-1a, two 64-bit halves). macOS 14 and later; macOS
 /// 13 keeps one place for all.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn web_store(layout: &Layout) -> Option<[u8; 16]> {
     if layout.is_platform_default() {
         return None;
@@ -111,9 +123,12 @@ fn web_store(layout: &Layout) -> Option<[u8; 16]> {
     Some(id)
 }
 
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 const FNV_PRIME: u64 = 0x0100_0000_01b3;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
 /// Another start for the second half, so the two halves differ.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 const FNV_OFFSET_SECOND: u64 = 0x8422_2325_cbf2_9ce4;
 
 /// Only the app's own page loads in the window: a link the page follows or opens

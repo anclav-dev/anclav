@@ -113,7 +113,7 @@ describe('Vault recovery key backup and restore', () => {
 
     await act(async () => { fireEvent.change(field, { target: { value: 'ANCL-GOOD-KEY' } }) })
     await userClick(screen.getByRole('button', { name: 'Restore key' }))
-    assert.ok(await screen.findByText('Recovery key verified and saved to macOS Keychain'))
+    assert.ok(await screen.findByText(/Recovery key verified and saved to (macOS Keychain|the local Secret Store)/))
     assert.deepEqual(submitted, ['BAD-KEY', 'ANCL-GOOD-KEY'])
   })
 

@@ -33,9 +33,13 @@ impl Computer {
     }
 
     fn data_dir(&self) -> PathBuf {
-        self.data
-            .clone()
-            .unwrap_or_else(|| self.home.join("Library/Application Support/Anclav"))
+        self.data.clone().unwrap_or_else(|| {
+            if cfg!(target_os = "macos") {
+                self.home.join("Library/Application Support/Anclav")
+            } else {
+                self.home.join(".local/share/anclav")
+            }
+        })
     }
 
     fn run(&self, args: &[&str], input: &str) -> Output {
@@ -44,6 +48,7 @@ impl Computer {
             .env("HOME", &self.home)
             .env("ANCLAV_VAULT", "file")
             .env_remove("ANCLAV_HOME")
+            .env_remove("XDG_DATA_HOME")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());

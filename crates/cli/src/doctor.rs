@@ -230,7 +230,7 @@ pub(crate) fn probe_secret_store(
     match ctx.vault.current() {
         Ok(store) => {
             let backend = match &*store {
-                Store::Keychain(_) => "macOS Keychain (vault.enc)",
+                Store::Keychain(_) => anclav_store_fs::local_vault_backend_label(),
                 Store::Files(_) => "file vault (test)",
                 Store::OnePassword(_) => "1Password",
                 Store::Bitwarden(_) => "Bitwarden",

@@ -11,12 +11,20 @@ use anyhow::{Context, Result};
 use crate::krun::Krun;
 
 pub fn apply_overrides(krun: &Krun, spec: &VmSpec) -> Result<()> {
-    apply_overrides_with(
-        spec,
-        cfg!(target_os = "macos"),
-        |m| krun.cpu_midr(m),
-        |c| krun.cpu_id_caps(c),
-    )
+    #[cfg(not(target_arch = "aarch64"))]
+    {
+        let _ = (krun, spec);
+        Ok(())
+    }
+    #[cfg(target_arch = "aarch64")]
+    {
+        apply_overrides_with(
+            spec,
+            cfg!(target_os = "macos"),
+            |m| krun.cpu_midr(m),
+            |c| krun.cpu_id_caps(c),
+        )
+    }
 }
 
 fn apply_overrides_with(

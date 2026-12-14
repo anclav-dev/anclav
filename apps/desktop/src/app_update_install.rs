@@ -130,21 +130,39 @@ impl AppUpdates {
     }
 }
 
-/// Locates the running `.app` bundle when running inside a writable macOS
-/// application bundle (e.g. `/Applications/anclav.app`). Returns `None` for
-/// read-only DMG mounts or `cargo run` dev binaries so they never self-corrupt.
+/// Locates the running `.app` bundle on macOS (or writable `$APPIMAGE` on Linux).
+/// Returns `None` for read-only mounts, `.deb` system packages, or `cargo run`
+/// dev binaries so they never self-corrupt.
 pub fn current_installable_app_bundle() -> Option<PathBuf> {
     #[cfg(target_os = "macos")]
     {
         let exe = std::env::current_exe().ok()?;
         installable_app_bundle_for(&exe)
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
+    {
+        let raw = std::env::var_os("APPIMAGE")?;
+        installable_appimage_for(Path::new(&raw))
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {
         None
     }
 }
 
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) fn installable_appimage_for(path: &Path) -> Option<PathBuf> {
+    if !path.is_absolute() || !path.is_file() {
+        return None;
+    }
+    let parent = path.parent()?;
+    if !dir_is_writable(parent) {
+        return None;
+    }
+    Some(path.to_path_buf())
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) fn installable_app_bundle_for(exe: &Path) -> Option<PathBuf> {
     let macos_dir = exe.parent()?;
     if macos_dir.file_name().and_then(|n| n.to_str()) != Some("MacOS") {
@@ -165,6 +183,7 @@ pub(crate) fn installable_app_bundle_for(exe: &Path) -> Option<PathBuf> {
     Some(app_bundle.to_path_buf())
 }
 
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn dir_is_writable(dir: &Path) -> bool {
     let probe = dir.join(format!(".anclav-write-probe-{}", std::process::id()));
     match fs::OpenOptions::new().write(true).create_new(true).open(&probe) {
@@ -179,6 +198,30 @@ fn dir_is_writable(dir: &Path) -> bool {
 /// Extracts a verified `.app.tar.gz` into `stage_dir` and validates the
 /// resulting `anclav.app` binaries, code signature, and VMM hypervisor
 /// entitlement before allowing installation.
+#[cfg(not(target_os = "macos"))]
+pub fn stage_and_verify_app_bundle(archive: &Path, stage_dir: &Path) -> CommandResult<PathBuf> {
+    use std::io::Read as _;
+    use std::os::unix::fs::PermissionsExt;
+
+    let _ = fs::remove_dir_all(stage_dir);
+    fs::create_dir_all(stage_dir)?;
+    let mut header = [0u8; 4];
+    let ok = fs::File::open(archive)
+        .and_then(|mut f| f.read_exact(&mut header))
+        .is_ok()
+        && &header == b"\x7fELF";
+    if !ok {
+        return Err(CommandError::new(Code::AppUpdate)
+            .with("why", "malformed")
+            .detail("staged AppImage is not a valid ELF executable"));
+    }
+    let staged = stage_dir.join("anclav.AppImage");
+    fs::copy(archive, &staged)?;
+    fs::set_permissions(&staged, fs::Permissions::from_mode(0o755))?;
+    Ok(staged)
+}
+
+#[cfg(target_os = "macos")]
 pub fn stage_and_verify_app_bundle(archive: &Path, stage_dir: &Path) -> CommandResult<PathBuf> {
     let _ = fs::remove_dir_all(stage_dir);
     fs::create_dir_all(stage_dir)?;
@@ -294,10 +337,43 @@ pub fn spawn_replace_and_relaunch(current_app: &Path, staged_app: &Path) -> Comm
     Ok(())
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
+pub fn spawn_replace_and_relaunch(current_app: &Path, staged_app: &Path) -> CommandResult<()> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let parent = current_app.parent().ok_or_else(|| {
+        CommandError::new(Code::AppUpdate)
+            .with("why", "malformed")
+            .detail("current AppImage has no parent directory")
+    })?;
+    let sibling = parent.join(format!(".anclav-update-{}.AppImage", std::process::id()));
+    let _ = fs::remove_file(&sibling);
+    fs::copy(staged_app, &sibling)?;
+    fs::set_permissions(&sibling, fs::Permissions::from_mode(0o755))?;
+    let script = concat!(
+        "pid=\"$1\"; target=\"$2\"; next=\"$3\"; prev=\"${target}.prev\"; ",
+        "i=0; while kill -0 \"$pid\" 2>/dev/null && [ \"$i\" -lt 150 ]; do sleep 0.1; i=$((i+1)); done; ",
+        "rm -f \"$prev\"; ",
+        "if mv \"$target\" \"$prev\" && mv \"$next\" \"$target\"; then ",
+        "  rm -f \"$prev\"; \"$target\" </dev/null >/dev/null 2>&1 & ",
+        "else [ -e \"$prev\" ] && mv \"$prev\" \"$target\" 2>/dev/null || true; rm -f \"$next\"; fi"
+    );
+    Command::new("/bin/sh")
+        .args(["-c", script, "--"])
+        .arg(std::process::id().to_string())
+        .arg(current_app)
+        .arg(&sibling)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    Ok(())
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 pub fn spawn_replace_and_relaunch(_current_app: &Path, _staged_app: &Path) -> CommandResult<()> {
     Err(CommandError::failed(
-        "in-app update installation is only supported on macOS",
+        "in-app update installation is not supported on this platform",
     ))
 }
 

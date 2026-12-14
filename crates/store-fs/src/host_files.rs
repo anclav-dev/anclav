@@ -117,6 +117,7 @@ fn mark_downloaded(file: &File) -> std::io::Result<()> {
 }
 
 #[cfg(not(target_os = "macos"))]
+#[allow(clippy::unnecessary_wraps, reason = "matches macOS signature")]
 fn mark_downloaded(_: &File) -> std::io::Result<()> {
     Ok(())
 }

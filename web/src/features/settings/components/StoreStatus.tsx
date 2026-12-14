@@ -2,6 +2,7 @@
    macOS Keychain's single master key, or a manager's CLI install / sign-in. */
 import type { StoreRow } from '~/shared/api'
 import { t } from '~/shared/i18n'
+import { desktopPlatform } from '~/shared/lib/platform'
 import { installCommand, signInHint } from '~/shared/secret-store-words'
 import { CommandBlock } from '~/shared/ui/code'
 
@@ -10,7 +11,9 @@ export function StoreHint({ row }: { row: StoreRow }) {
   if (row.kind === 'keychain') {
     return (
       <span className="text-xs text-muted-foreground">
-        {t("macOS asks once for your password or Touch ID for a single master key in Keychain. All proxy passwords, server keys, and API keys are encrypted locally with it — you won't be asked again.")}
+        {desktopPlatform() === 'linux'
+          ? t('anclav stores a single master key in your system Secret Service (or a private local keyfile on headless sessions). All proxy passwords, server keys, and API keys are encrypted locally with it.')
+          : t("macOS asks once for your password or Touch ID for a single master key in Keychain. All proxy passwords, server keys, and API keys are encrypted locally with it — you won't be asked again.")}
       </span>
     )
   }

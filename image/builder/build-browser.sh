@@ -9,10 +9,25 @@
 # Usage: build-browser.sh <base image device> <scratch device> <src-dir> <out-dir> <proxy-url>
 set -euo pipefail
 BASE_DEV=$1 SCRATCH_DEV=$2 SRC=$3 OUT=$4 PROXY=$5
-# Pinned: Camoufox for Linux arm64, and its digest as GitHub lists it.
+ARCH="${ARCH:-$(dpkg --print-architecture)}"
+# Pinned: Camoufox for Linux (arm64 / x86_64), and its digest as GitHub lists it.
 CAMOUFOX_TAG=v159.0-beta.43
-CAMOUFOX_ZIP=camoufox-159.0-beta.43-lin.arm64.zip
-CAMOUFOX_SHA256=4b57cba5ae88388c2440200daf2257be240cf1eac2c2b3adff1e2ecda1900c16
+case "$ARCH" in
+  arm64)
+    CAMOUFOX_ZIP=camoufox-159.0-beta.43-lin.arm64.zip
+    CAMOUFOX_SHA256=4b57cba5ae88388c2440200daf2257be240cf1eac2c2b3adff1e2ecda1900c16
+    LDSO=/usr/lib/ld-linux-aarch64.so.1
+    ;;
+  amd64)
+    CAMOUFOX_ZIP=camoufox-159.0-beta.43-lin.x86_64.zip
+    CAMOUFOX_SHA256="${CAMOUFOX_AMD64_SHA256:-}"
+    LDSO=/lib64/ld-linux-x86-64.so.2
+    ;;
+  *)
+    echo "build-browser.sh: unsupported ARCH=$ARCH (expected arm64 or amd64)" >&2
+    exit 1
+    ;;
+esac
 # Where it lives in the guest; a plain name.
 BROWSER_DIR=opt/browser
 # The runtime: the display server, a minimal EWMH window manager (`openbox`,
@@ -79,7 +94,7 @@ for g in "${OTHER_OS_FONTS[@]}"; do rm -rf "$W/root/$BROWSER_DIR/fonts/$g"; done
 # owning a library something in the layer loads, until nothing it loads comes
 # from below. Setting a base file's own times on it copies it up into the layer.
 export LC_ALL=C
-LDSO=/usr/lib/ld-linux-aarch64.so.1
+# LDSO is selected by ARCH above (aarch64 vs x86_64).
 # The ELF files under $1 not listed in $2, as paths in the guest, sorted.
 new_elves() {
   local f m

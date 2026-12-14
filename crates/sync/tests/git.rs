@@ -11,6 +11,7 @@ use anclav_sync::Engine;
 mod common;
 use common::{Pair, read, write};
 
+#[cfg(target_os = "macos")]
 fn quarantined(path: &std::path::Path) -> bool {
     let out = std::process::Command::new("xattr").arg(path).output().unwrap();
     String::from_utf8_lossy(&out.stdout).contains("com.apple.quarantine")
@@ -179,8 +180,13 @@ fn everything_from_the_guest_is_marked_as_downloaded() {
     write(&p.guest().join("notes.txt"), "plain");
     std::os::unix::fs::symlink("notes.txt", p.guest().join("link")).unwrap();
     Pair::settle(&mut engine, &mut conn);
+    #[cfg(target_os = "macos")]
     for path in ["Tool.app", "Tool.app/Contents/Info.plist", "notes.txt"] {
         assert!(quarantined(&p.host.join(path)), "{path}");
+    }
+    #[cfg(not(target_os = "macos"))]
+    for path in ["Tool.app", "Tool.app/Contents/Info.plist", "notes.txt"] {
+        assert!(p.host.join(path).exists(), "{path}");
     }
 }
 

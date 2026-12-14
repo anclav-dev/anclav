@@ -37,6 +37,7 @@ const EXCLUDED_VALUE: &[u8] = b"bplist00\x5f\x10\x11com.apple.backupd\x08\
 
 /// Marks `path` as kept out of backups. Best effort: a failure is reported to the
 /// caller to show, never fatal.
+#[cfg_attr(not(target_os = "macos"), allow(clippy::unnecessary_wraps))]
 pub fn exclude(path: &Path) -> std::io::Result<()> {
     #[cfg(target_os = "macos")]
     rustix::fs::setxattr(

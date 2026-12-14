@@ -98,9 +98,8 @@ fn remove_container_removes_bundle_ignores_missing_and_rejects_symlink() {
     assert!(decoy.join("keep").exists());
 }
 
-#[cfg(target_os = "macos")]
 #[test]
-fn hdiutil_roundtrip_create_mount_write_detach_wrong_key_remount_and_cleanup() {
+fn local_crypt_roundtrip_create_mount_write_detach_wrong_key_remount_and_cleanup() {
     struct DetachGuard<'a> {
         crypt: &'a HdiutilLocalCrypt,
         id: &'a ProfileId,
@@ -115,6 +114,10 @@ fn hdiutil_roundtrip_create_mount_write_detach_wrong_key_remount_and_cleanup() {
     let layout = Layout::new(dir.path());
     let id = ProfileId::try_from("crypt-real").unwrap();
     let crypt = HdiutilLocalCrypt::new(layout.clone());
+    if !cfg!(target_os = "macos") && crypt.available().is_err() {
+        // Skip only on Linux environments without gocryptfs / /dev/fuse installed.
+        return;
+    }
     let _guard = DetachGuard {
         crypt: &crypt,
         id: &id,

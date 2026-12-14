@@ -23,7 +23,7 @@ use crate::browser_fit_proto::{
     ATOM_CLIENT_LIST, ATOM_MAX_HORZ, ATOM_MAX_VERT, ATOM_SUPPORTING_WM_CHECK, ATOM_WINDOW_TYPE,
     ATOM_WINDOW_TYPE_NORMAL, ATOM_WM_STATE, ATOM_WM_TRANSIENT_FOR, Atoms, Event, MASK_PROPERTY_CHANGE,
     MASK_STRUCTURE_NOTIFY, X11_DISPLAY_SOCKET, decode_event, encode_maximize_client_message,
-    is_normal_window, needs_maximize,
+    encode_unmaximize_client_message, is_normal_window, needs_maximize,
 };
 
 /// Neutral subcommand argument handled by `guest-agent` as the profile user.
@@ -188,6 +188,12 @@ impl FitEnforcer {
                         self.root_size = (width, height);
                         self.budgets.clear();
                         self.inspect_all_clients(now)?;
+                        // Re-check once after RandR settles in case Openbox
+                        // updates its screen area asynchronously.
+                        let settle = now + Duration::from_millis(150);
+                        for &win in &self.clients {
+                            self.rechecks.entry(win).or_insert(settle);
+                        }
                     }
                 } else if !override_redirect && self.clients.contains(&window) {
                     self.inspect_window(window, now)?;
@@ -282,10 +288,11 @@ impl FitEnforcer {
             self.rechecks.remove(&window);
             return Ok(());
         }
-        self.request_maximize(window, now)
+        let already_maximized = state.contains(&self.atoms.max_horz) && state.contains(&self.atoms.max_vert);
+        self.request_maximize(window, already_maximized, now)
     }
 
-    fn request_maximize(&mut self, window: u32, now: Instant) -> Result<()> {
+    fn request_maximize(&mut self, window: u32, already_maximized: bool, now: Instant) -> Result<()> {
         if let Some(budget) = self.budgets.get(&window).copied() {
             if budget.consecutive >= MAX_CONSECUTIVE_ATTEMPTS {
                 return Ok(());
@@ -295,6 +302,19 @@ impl FitEnforcer {
                 self.rechecks.insert(window, ready_at);
                 return Ok(());
             }
+        }
+        // Openbox ignores `_NET_WM_STATE_ADD` on windows already marked maximized
+        // even when Xvnc resized the root screen underneath; cycling REMOVE -> ADD
+        // forces Openbox to recompute the window geometry to the new root size.
+        if already_maximized {
+            let unmax = encode_unmaximize_client_message(
+                self.root,
+                window,
+                self.atoms.wm_state,
+                self.atoms.max_horz,
+                self.atoms.max_vert,
+            );
+            self.conn.send_request(&unmax)?;
         }
         let msg = encode_maximize_client_message(
             self.root,

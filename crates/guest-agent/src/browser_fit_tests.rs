@@ -9,11 +9,12 @@ use crate::browser_fit_proto::{
     ATOM_WINDOW_TYPE_NORMAL, ATOM_WM_STATE, ATOM_WM_TRANSIENT_FOR, CW_EVENT_MASK, EVENT_CLIENT_MESSAGE,
     EVENT_CONFIGURE_NOTIFY, EVENT_PROPERTY_NOTIFY, EWMH_SOURCE_PAGER, Geometry, MASK_PROPERTY_CHANGE,
     MASK_STRUCTURE_NOTIFY, MASK_SUBSTRUCTURE_NOTIFY, MASK_SUBSTRUCTURE_REDIRECT, NET_WM_STATE_ADD,
-    OP_CHANGE_WINDOW_ATTRIBUTES, OP_GET_GEOMETRY, OP_GET_PROPERTY, OP_INTERN_ATOM, OP_QUERY_TREE,
-    OP_SEND_EVENT, PACKET_REPLY, SetupInfo, decode_event, decode_geometry_reply, decode_intern_atom_reply,
-    decode_query_tree_parent, decode_setup_body, decode_u32_property_reply, encode_get_geometry,
-    encode_get_property, encode_intern_atom, encode_maximize_client_message, encode_query_tree,
-    encode_select_events, encode_setup_request, is_normal_window, needs_maximize,
+    NET_WM_STATE_REMOVE, OP_CHANGE_WINDOW_ATTRIBUTES, OP_GET_GEOMETRY, OP_GET_PROPERTY, OP_INTERN_ATOM,
+    OP_QUERY_TREE, OP_SEND_EVENT, PACKET_REPLY, SetupInfo, decode_event, decode_geometry_reply,
+    decode_intern_atom_reply, decode_query_tree_parent, decode_setup_body, decode_u32_property_reply,
+    encode_get_geometry, encode_get_property, encode_intern_atom, encode_maximize_client_message,
+    encode_query_tree, encode_select_events, encode_setup_request, encode_unmaximize_client_message,
+    is_normal_window, needs_maximize,
 };
 
 #[test]
@@ -113,6 +114,10 @@ fn maximize_client_message_encodes_exact_ewmh_pager_payload() {
     assert_eq!(u32_le(&msg[32..36]), 305);
     assert_eq!(u32_le(&msg[36..40]), EWMH_SOURCE_PAGER);
     assert_eq!(u32_le(&msg[40..44]), 0);
+
+    let unmax = encode_unmaximize_client_message(0x100, 0x2000, 303, 304, 305);
+    assert_eq!(u32_le(&unmax[24..28]), NET_WM_STATE_REMOVE);
+    assert_eq!((&unmax[..24], &unmax[28..]), (&msg[..24], &msg[28..]));
 }
 
 #[test]
@@ -177,10 +182,11 @@ const MOCK_ATOM_DIALOG: u32 = 307;
 
 struct MockServerState {
     atom_ids: BTreeMap<&'static str, u32>,
+    root_size: (u16, u16),
     normal_maximized: bool,
     normal_size: (u16, u16),
     sent_restore_event: bool,
-    maximize_targets: Vec<u32>,
+    sent_actions: Vec<(u32, u32)>,
 }
 
 fn handle_mock_x11_request(
@@ -203,7 +209,7 @@ fn handle_mock_x11_request(
             let (width, height) = match drawable {
                 MOCK_NORMAL_WIN => state.normal_size,
                 MOCK_DIALOG_WIN => (400, 300),
-                _ => (1600, 950),
+                _ => state.root_size,
             };
             server
                 .write_all(&build_geometry_reply(seq, MOCK_ROOT, 0, 0, width, height))
@@ -234,29 +240,25 @@ fn handle_mock_x11_request(
                 ev[4..8].copy_from_slice(&MOCK_NORMAL_WIN.to_le_bytes());
                 ev[8..12].copy_from_slice(&302u32.to_le_bytes());
                 server.write_all(&ev).unwrap();
-                let mut cfg = [0u8; 32];
-                cfg[0] = EVENT_CONFIGURE_NOTIFY;
-                cfg[4..8].copy_from_slice(&MOCK_NORMAL_WIN.to_le_bytes());
-                cfg[8..12].copy_from_slice(&MOCK_NORMAL_WIN.to_le_bytes());
-                cfg[20..22].copy_from_slice(&1050u16.to_le_bytes());
-                cfg[22..24].copy_from_slice(&650u16.to_le_bytes());
-                server.write_all(&cfg).unwrap();
+                server
+                    .write_all(&build_configure_event(MOCK_NORMAL_WIN, 1050, 650))
+                    .unwrap();
             }
         }
         OP_SEND_EVENT => {
             assert_eq!(u32_le(&rest[0..4]), MOCK_ROOT);
             assert_eq!((rest[8], rest[9]), (EVENT_CLIENT_MESSAGE, 32));
             let target = u32_le(&rest[12..16]);
+            let action = u32_le(&rest[20..24]);
             assert_eq!(
                 (
-                    u32_le(&rest[20..24]),
                     u32_le(&rest[24..28]),
                     u32_le(&rest[28..32]),
                     u32_le(&rest[32..36])
                 ),
-                (1, 303, 304, 2)
+                (303, 304, 2)
             );
-            state.maximize_targets.push(target);
+            state.sent_actions.push((target, action));
         }
         other => assert_eq!(other, OP_SEND_EVENT, "unexpected opcode"),
     }
@@ -290,28 +292,59 @@ fn mock_x11_sessionstore_restore_triggers_maximize_only_for_normal_window() {
         ]
         .into_iter()
         .collect(),
+        root_size: (1600, 950),
         normal_maximized: true,
         normal_size: (1600, 950),
         sent_restore_event: false,
-        maximize_targets: Vec::new(),
+        sent_actions: Vec::new(),
     };
     let mut seq: u16 = 0;
     server_sock
         .set_read_timeout(Some(Duration::from_secs(3)))
         .unwrap();
-    while state.maximize_targets.is_empty() {
-        let mut req_head = [0u8; 4];
-        server_sock.read_exact(&mut req_head).unwrap();
-        seq = seq.wrapping_add(1);
-        let words = usize::from(u16::from_le_bytes([req_head[2], req_head[3]]));
-        let mut rest = vec![0u8; words * 4 - 4];
-        server_sock.read_exact(&mut rest).unwrap();
-        handle_mock_x11_request(&mut server_sock, seq, req_head[0], &rest, &mut state);
-    }
+    pump_until_actions(&mut server_sock, &mut seq, &mut state, 1);
+    assert_eq!(state.sent_actions, vec![(MOCK_NORMAL_WIN, NET_WM_STATE_ADD)]);
 
-    assert_eq!(state.maximize_targets, vec![MOCK_NORMAL_WIN]);
+    // Simulate Xvnc shrinking root to 1024x755 while the client is still marked maximized at 1600x950.
+    state.root_size = (1024, 755);
+    state.normal_maximized = true;
+    state.normal_size = (1600, 950);
+    state.sent_actions.clear();
+    server_sock
+        .write_all(&build_configure_event(MOCK_ROOT, 1024, 755))
+        .unwrap();
+    pump_until_actions(&mut server_sock, &mut seq, &mut state, 2);
+    assert_eq!(
+        state.sent_actions,
+        vec![
+            (MOCK_NORMAL_WIN, NET_WM_STATE_REMOVE),
+            (MOCK_NORMAL_WIN, NET_WM_STATE_ADD)
+        ]
+    );
     drop(server_sock);
     watcher.join().unwrap().expect("clean EOF exit");
+}
+
+fn pump_until_actions(server: &mut UnixStream, seq: &mut u16, state: &mut MockServerState, want: usize) {
+    while state.sent_actions.len() < want {
+        let mut req_head = [0u8; 4];
+        server.read_exact(&mut req_head).unwrap();
+        *seq = seq.wrapping_add(1);
+        let words = usize::from(u16::from_le_bytes([req_head[2], req_head[3]]));
+        let mut rest = vec![0u8; words * 4 - 4];
+        server.read_exact(&mut rest).unwrap();
+        handle_mock_x11_request(server, *seq, req_head[0], &rest, state);
+    }
+}
+
+fn build_configure_event(win: u32, width: u16, height: u16) -> [u8; 32] {
+    let mut ev = [0u8; 32];
+    ev[0] = EVENT_CONFIGURE_NOTIFY;
+    ev[4..8].copy_from_slice(&win.to_le_bytes());
+    ev[8..12].copy_from_slice(&win.to_le_bytes());
+    ev[20..22].copy_from_slice(&width.to_le_bytes());
+    ev[22..24].copy_from_slice(&height.to_le_bytes());
+    ev
 }
 
 #[test]

@@ -61,9 +61,26 @@ pub struct AppUpdateManifest {
     pub notes: Option<String>,
     pub release_url: String,
     pub macos_arm64: AppUpdateAsset,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub linux_x86_64: Option<AppUpdateAsset>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub linux_arm64: Option<AppUpdateAsset>,
 }
 
 impl AppUpdateManifest {
+    /// Returns the signed asset for the current OS and architecture, if published.
+    #[must_use]
+    pub fn current_platform_asset(&self) -> Option<&AppUpdateAsset> {
+        if cfg!(target_os = "macos") {
+            Some(&self.macos_arm64)
+        } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+            self.linux_x86_64.as_ref()
+        } else if cfg!(all(target_os = "linux", target_arch = "aarch64")) {
+            self.linux_arm64.as_ref()
+        } else {
+            None
+        }
+    }
     pub fn to_bytes(&self) -> Result<Vec<u8>, ReleaseError> {
         let mut out = serde_json::to_vec_pretty(self)
             .map_err(|e| ReleaseError::Malformed(format!("encode app-update manifest: {e}")))?;
@@ -94,12 +111,16 @@ impl AppUpdateManifest {
         let _ = parse_semver(&self.version).map_err(|_| ReleaseError::Malformed("version".into()))?;
         let _ = validate_release_url(&self.release_url)
             .map_err(|_| ReleaseError::Malformed("releaseUrl".into()))?;
-        if let Some(notes) = &self.notes
-            && notes.len() > MAX_NOTES_BYTES
-        {
+        if self.notes.as_ref().is_some_and(|n| n.len() > MAX_NOTES_BYTES) {
             return Err(ReleaseError::Malformed("notes too long".into()));
         }
         validate_asset(&self.macos_arm64, allow_loopback_asset)?;
+        if let Some(a) = &self.linux_x86_64 {
+            validate_asset(a, allow_loopback_asset)?;
+        }
+        if let Some(a) = &self.linux_arm64 {
+            validate_asset(a, allow_loopback_asset)?;
+        }
         Ok(())
     }
 }
@@ -124,12 +145,8 @@ fn parse_clean_uri(raw: &str) -> Result<ureq::http::Uri, ReleaseError> {
 
 fn validate_asset(asset: &AppUpdateAsset, allow_loopback: bool) -> Result<(), ReleaseError> {
     let f = &asset.file;
-    if f.is_empty()
-        || f.len() > 128
-        || !f.ends_with(".app.tar.gz")
-        || f.contains(['/', '\\'])
-        || f.contains("..")
-    {
+    let ok_ext = f.ends_with(".app.tar.gz") || f.ends_with(".AppImage") || f.ends_with(".tar.gz");
+    if f.is_empty() || f.len() > 128 || !ok_ext || f.contains(['/', '\\']) || f.contains("..") {
         return Err(ReleaseError::Malformed("asset file".into()));
     }
     if asset.bytes == 0 || asset.bytes > MAX_APP_ARCHIVE_BYTES {

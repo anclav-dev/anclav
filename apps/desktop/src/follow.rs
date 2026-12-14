@@ -5,7 +5,9 @@
 //! profile is read again, from its files. Old connection logs are dropped
 //! hourly.
 
-use std::time::{Duration, Instant};
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::time::{Duration, Instant, SystemTime};
 
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
@@ -81,7 +83,6 @@ fn profile_targets(core: &crate::core::Core, id: &str) -> Option<Targets> {
     })
 }
 
-#[cfg(target_os = "macos")]
 fn profile_ids(core: &crate::core::Core) -> Vec<String> {
     std::fs::read_dir(core.layout.profiles())
         .into_iter()
@@ -116,7 +117,7 @@ pub fn start(app: AppHandle) {
 struct Follower {
     watch: Watch,
     /// What each profile has watched.
-    profiles: std::collections::BTreeMap<String, Targets>,
+    profiles: BTreeMap<String, Targets>,
     connections: Throttle,
     machines: Throttle,
 }
@@ -126,7 +127,7 @@ impl Follower {
     fn new(watch: Watch) -> Self {
         Self {
             watch,
-            profiles: std::collections::BTreeMap::new(),
+            profiles: BTreeMap::new(),
             connections: Throttle::new(CONNECTIONS_EVERY),
             machines: Throttle::new(MACHINES_EVERY),
         }
@@ -240,15 +241,74 @@ impl Follower {
     }
 }
 
-/// The fallback: asks every machine on a timer (the connection list does not
-/// follow then).
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct LogStamp {
+    path: PathBuf,
+    len: u64,
+    modified: Option<SystemTime>,
+}
+
+fn snapshot_connection_logs(core: &crate::core::Core) -> BTreeMap<String, Vec<LogStamp>> {
+    let mut out = BTreeMap::new();
+    for id in profile_ids(core) {
+        let Ok(pid) = anclav_domain::ProfileId::try_from(id.as_str()) else {
+            continue;
+        };
+        let mut stamps: Vec<LogStamp> = core
+            .runtime
+            .local()
+            .watch_points(&pid)
+            .logs
+            .into_iter()
+            .filter_map(|path| {
+                let meta = std::fs::metadata(&path).ok()?;
+                Some(LogStamp {
+                    path,
+                    len: meta.len(),
+                    modified: meta.modified().ok(),
+                })
+            })
+            .collect();
+        stamps.sort_by(|a, b| a.path.cmp(&b.path));
+        if !stamps.is_empty() {
+            out.insert(id, stamps);
+        }
+    }
+    out
+}
+
+fn diff_connection_logs(
+    prev: &mut BTreeMap<String, Vec<LogStamp>>,
+    current: BTreeMap<String, Vec<LogStamp>>,
+) -> Vec<String> {
+    let mut changed = Vec::new();
+    for (id, stamps) in &current {
+        if prev.get(id) != Some(stamps) {
+            changed.push(id.clone());
+        }
+    }
+    *prev = current;
+    changed
+}
+
+/// The fallback without kqueue (Linux): polls machines, pending transfers,
+/// remote servers, and connection log changes on a steady interval.
 fn poll(app: &AppHandle) {
     let shared = app.state::<Shared>();
     let mut pruned = Instant::now();
     let mut server_polled = Instant::now();
+    let mut seen_logs = snapshot_connection_logs(&shared.core);
     loop {
         shared.machines.publish(app, &shared.core, &Scope::All);
         shared.pending_transfers.sync_from_disk(app, &shared.core, true);
+        for id in diff_connection_logs(&mut seen_logs, snapshot_connection_logs(&shared.core)) {
+            let _ = tauri::Emitter::emit_to(
+                app,
+                crate::window::MAIN,
+                CONNECTIONS_EVENT,
+                ConnectionsChanged { id },
+            );
+        }
         if server_polled.elapsed() >= SERVER_POLL_EVERY {
             crate::servers_autostart::poll_server_profiles(app, &shared);
             server_polled = Instant::now();
@@ -258,5 +318,37 @@ fn poll(app: &AppHandle) {
             pruned = Instant::now();
         }
         std::thread::sleep(POLL_EVERY);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn diff_connection_logs_emits_only_when_log_grows_or_appears() {
+        let mut prev = BTreeMap::new();
+        let t1 = SystemTime::UNIX_EPOCH + Duration::from_secs(10);
+        let t2 = SystemTime::UNIX_EPOCH + Duration::from_secs(20);
+        let first = BTreeMap::from([(
+            "alpha".to_owned(),
+            vec![LogStamp {
+                path: PathBuf::from("/run/alpha/net.log"),
+                len: 100,
+                modified: Some(t1),
+            }],
+        )]);
+        assert_eq!(diff_connection_logs(&mut prev, first.clone()), vec!["alpha"]);
+        assert!(diff_connection_logs(&mut prev, first).is_empty());
+
+        let grown = BTreeMap::from([(
+            "alpha".to_owned(),
+            vec![LogStamp {
+                path: PathBuf::from("/run/alpha/net.log"),
+                len: 240,
+                modified: Some(t2),
+            }],
+        )]);
+        assert_eq!(diff_connection_logs(&mut prev, grown), vec!["alpha"]);
     }
 }

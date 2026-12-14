@@ -17,6 +17,8 @@ fn sample_manifest(url: &str, payload: &[u8]) -> AppUpdateManifest {
             bytes: payload.len() as u64,
             sha256: sha256_hex(payload),
         },
+        linux_x86_64: None,
+        linux_arm64: None,
     }
 }
 

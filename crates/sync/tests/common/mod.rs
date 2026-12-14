@@ -34,7 +34,10 @@ impl Pair {
             markers: vec![dirs.path().join("host").to_string_lossy().into_owned()],
             state_file: dirs.path().join("state.json"),
             binding: "b1".into(),
-            limits: Limits::default(),
+            limits: Limits {
+                min_free: 0,
+                ..Limits::default()
+            },
             keep_git_identity: false,
         };
         Self {

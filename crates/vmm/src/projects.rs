@@ -36,6 +36,7 @@ struct SyncCycle {
 }
 
 impl SyncCycle {
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     fn generation(&self) -> u64 {
         self.state
             .lock()
@@ -56,6 +57,7 @@ impl SyncCycle {
         self.cv.notify_all();
     }
 
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     fn wait_past(&self, before: u64, timeout: Duration) -> bool {
         let deadline = Instant::now() + timeout;
         let mut st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
@@ -81,6 +83,7 @@ impl SyncCycle {
 struct RunningProject {
     spec: ProjectSpec,
     wake: Sender<Wake>,
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     cycle: Arc<SyncCycle>,
 }
 
@@ -233,6 +236,7 @@ impl Projects {
     }
 
     /// Triggers a full guest sync cycle for `project` and waits up to `timeout` for it to settle.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn flush(&self, project: &str, timeout: Duration) -> bool {
         let Some((wake, cycle)) = ({
             let running = self.running.lock().unwrap_or_else(PoisonError::into_inner);

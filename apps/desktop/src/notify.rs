@@ -220,7 +220,31 @@ fn dispatch_os_notification(title: String, body: String) {
     });
 }
 
-#[cfg(any(not(target_os = "macos"), test))]
+#[cfg(all(target_os = "linux", not(test)))]
+fn dispatch_os_notification(title: String, body: String) {
+    use std::path::Path;
+    use std::process::{Command, Stdio};
+
+    if crate::window::test_copy() {
+        return;
+    }
+    let Some(bin) = ["/usr/bin/notify-send", "/usr/local/bin/notify-send"]
+        .into_iter()
+        .find(|p| Path::new(p).is_file())
+    else {
+        return;
+    };
+    let _ = std::thread::Builder::new().name("notify".into()).spawn(move || {
+        let _ = Command::new(bin)
+            .args(["--app-name=anclav", "--", &title, &body])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    });
+}
+
+#[cfg(any(all(not(target_os = "macos"), not(target_os = "linux")), test))]
 fn dispatch_os_notification(_title: String, _body: String) {}
 
 #[cfg(test)]

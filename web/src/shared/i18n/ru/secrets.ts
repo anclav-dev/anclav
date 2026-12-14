@@ -95,4 +95,12 @@ export const ruSecrets: Record<string, string> = {
   'Paste your saved recovery key to unlock the Secret Store in macOS Keychain on this computer.': 'Вставьте сохранённый ключ восстановления, чтобы разблокировать хранилище секретов в macOS Keychain на этом компьютере.',
   'Verified against the Secret Store before macOS Keychain is updated.': 'Проверяется по хранилищу секретов перед обновлением macOS Keychain.',
   'This recovery key does not match this data directory’s Secret Store.': 'Этот ключ восстановления не подходит к хранилищу секретов в этой папке данных.',
+  'Secret Service': 'Secret Service',
+  'Recovery keys are only available when using the local Secret Store.': 'Ключи восстановления доступны только для локального хранилища секретов.',
+  'Your Secret Store is encrypted locally with one master key in Secret Service — switch to 1Password or Bitwarden anytime in Settings.': 'Ваше хранилище секретов шифруется локально одним мастер-ключом в Secret Service — перейти на 1Password или Bitwarden можно в любой момент в Настройках.',
+  'anclav stores a single master key in your system Secret Service (or a private local keyfile on headless sessions). All proxy passwords, server keys, and API keys are encrypted locally with it.': 'anclav хранит один мастер-ключ в системном Secret Service (или в приватном локальном файле ключа в консольных сессиях). Все пароли прокси, ключи серверов и API-ключи шифруются им локально.',
+  'Back up or restore the master key for the local Secret Store.': 'Создайте резервную копию или восстановите мастер-ключ локального хранилища секретов.',
+  'Recovery key verified and saved to the local Secret Store': 'Ключ восстановления проверен и сохранён в локальном хранилище секретов',
+  'Paste your saved recovery key to unlock the local Secret Store on this computer.': 'Вставьте сохранённый ключ восстановления, чтобы разблокировать локальное хранилище секретов на этом компьютере.',
+  'Verified against the Secret Store before updating the saved master key.': 'Проверяется по хранилищу секретов перед обновлением сохранённого мастер-ключа.',
 }

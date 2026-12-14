@@ -95,4 +95,12 @@ export const esSecrets: Record<string, string> = {
   'Paste your saved recovery key to unlock the Secret Store in macOS Keychain on this computer.': 'Pega tu clave de recuperación guardada para desbloquear el Almacén de secretos en macOS Keychain en este equipo.',
   'Verified against the Secret Store before macOS Keychain is updated.': 'Se verifica contra el Almacén de secretos antes de actualizar macOS Keychain.',
   'This recovery key does not match this data directory’s Secret Store.': 'Esta clave de recuperación no coincide con el Almacén de secretos de este directorio de datos.',
+  'Secret Service': 'Secret Service',
+  'Recovery keys are only available when using the local Secret Store.': 'Las claves de recuperación solo están disponibles con el Almacén de secretos local.',
+  'Your Secret Store is encrypted locally with one master key in Secret Service — switch to 1Password or Bitwarden anytime in Settings.': 'Tu Almacén de secretos se cifra localmente con una sola clave maestra en Secret Service; puedes cambiar a 1Password o Bitwarden en cualquier momento en Configuración.',
+  'anclav stores a single master key in your system Secret Service (or a private local keyfile on headless sessions). All proxy passwords, server keys, and API keys are encrypted locally with it.': 'anclav guarda una sola clave maestra en el Secret Service del sistema (o en un archivo de clave local privado en sesiones sin entorno gráfico). Todas las contraseñas de proxy, claves de servidor y claves de API se cifran localmente con ella.',
+  'Back up or restore the master key for the local Secret Store.': 'Haz copia de seguridad o restaura la clave maestra del Almacén de secretos local.',
+  'Recovery key verified and saved to the local Secret Store': 'Clave de recuperación verificada y guardada en el Almacén de secretos local',
+  'Paste your saved recovery key to unlock the local Secret Store on this computer.': 'Pega tu clave de recuperación guardada para desbloquear el Almacén de secretos local en este equipo.',
+  'Verified against the Secret Store before updating the saved master key.': 'Se verifica contra el Almacén de secretos antes de actualizar la clave maestra guardada.',
 }

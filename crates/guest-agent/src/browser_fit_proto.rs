@@ -31,6 +31,7 @@ pub const MASK_SUBSTRUCTURE_NOTIFY: u32 = 1 << 19;
 pub const MASK_SUBSTRUCTURE_REDIRECT: u32 = 1 << 20;
 pub const MASK_PROPERTY_CHANGE: u32 = 1 << 22;
 
+pub const NET_WM_STATE_REMOVE: u32 = 0;
 pub const NET_WM_STATE_ADD: u32 = 1;
 pub const EWMH_SOURCE_PAGER: u32 = 2;
 
@@ -215,13 +216,11 @@ pub fn decode_query_tree_parent(reply: &[u8]) -> Option<(u32, u32)> {
     Some((read_u32(reply, 8)?, read_u32(reply, 12)?))
 }
 
-/// Encodes a `SendEvent` (opcode 25) carrying an EWMH `_NET_WM_STATE`
-/// `ClientMessage` asking the WM (source = pager) to add `MAXIMIZED_HORZ`
-/// and `MAXIMIZED_VERT`.
-pub fn encode_maximize_client_message(
+fn encode_wm_state_client_message(
     root: u32,
     window: u32,
     wm_state: u32,
+    action: u32,
     max_horz: u32,
     max_vert: u32,
 ) -> [u8; 44] {
@@ -234,11 +233,37 @@ pub fn encode_maximize_client_message(
     buf[13] = 32;
     put_u32(&mut buf, 16, window);
     put_u32(&mut buf, 20, wm_state);
-    put_u32(&mut buf, 24, NET_WM_STATE_ADD);
+    put_u32(&mut buf, 24, action);
     put_u32(&mut buf, 28, max_horz);
     put_u32(&mut buf, 32, max_vert);
     put_u32(&mut buf, 36, EWMH_SOURCE_PAGER);
     buf
+}
+
+/// Encodes a `SendEvent` (opcode 25) carrying an EWMH `_NET_WM_STATE`
+/// `ClientMessage` asking the WM (source = pager) to remove `MAXIMIZED_HORZ`
+/// and `MAXIMIZED_VERT` before re-maximizing after a desktop resize.
+pub fn encode_unmaximize_client_message(
+    root: u32,
+    window: u32,
+    wm_state: u32,
+    max_horz: u32,
+    max_vert: u32,
+) -> [u8; 44] {
+    encode_wm_state_client_message(root, window, wm_state, NET_WM_STATE_REMOVE, max_horz, max_vert)
+}
+
+/// Encodes a `SendEvent` (opcode 25) carrying an EWMH `_NET_WM_STATE`
+/// `ClientMessage` asking the WM (source = pager) to add `MAXIMIZED_HORZ`
+/// and `MAXIMIZED_VERT`.
+pub fn encode_maximize_client_message(
+    root: u32,
+    window: u32,
+    wm_state: u32,
+    max_horz: u32,
+    max_vert: u32,
+) -> [u8; 44] {
+    encode_wm_state_client_message(root, window, wm_state, NET_WM_STATE_ADD, max_horz, max_vert)
 }
 
 pub fn decode_event(packet: &[u8; 32]) -> Event {

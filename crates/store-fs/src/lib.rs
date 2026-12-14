@@ -37,25 +37,24 @@ mod host_provider_discover;
 mod images;
 mod iso;
 mod json;
-#[cfg(target_os = "macos")]
 mod kept_items;
 mod keys;
 mod layout;
-#[cfg(target_os = "macos")]
 mod legacy;
+#[cfg(not(target_os = "macos"))]
+pub mod linux_keyring;
 mod local_crypt;
+#[cfg(not(target_os = "macos"))]
+mod local_crypt_linux;
 mod local_vault;
 #[cfg(test)]
-#[cfg(target_os = "macos")]
 mod manager_fakes;
 mod manager_items;
 mod manager_program;
 #[cfg(test)]
-#[cfg(target_os = "macos")]
 mod manager_tests;
 pub mod native_host;
 mod onepassword;
-#[cfg(target_os = "macos")]
 mod opened_store;
 mod profile_file;
 mod profiles;
@@ -73,10 +72,8 @@ mod store_settings;
 mod templates;
 mod terminal_settings;
 mod vault;
-#[cfg(target_os = "macos")]
 mod vault_choice;
 #[cfg(test)]
-#[cfg(target_os = "macos")]
 mod vault_choice_tests;
 mod vault_crypto;
 mod vault_migrate;
@@ -103,16 +100,13 @@ pub use host_provider_discover::{
 };
 pub use images::{FsImages, ImageInfo, ImageManifest, LocalImageInspect};
 pub use json::write_text as write_private_text;
-#[cfg(target_os = "macos")]
 pub use kept_items::KeychainItem;
 pub use keys::FsKeys;
 pub use layout::{Layout, ProjectFolderError};
-#[cfg(target_os = "macos")]
 pub use legacy::{SecretsMoved, prepare_secrets, secrets_were_on_disk};
 pub use local_crypt::HdiutilLocalCrypt;
 pub use local_vault::{LocalVault, VAULT_FILE, VAULT_KEY_SERVICE};
 pub use manager_program::ProgramDirs;
-#[cfg(target_os = "macos")]
 pub use opened_store::Store;
 pub use profiles::FsProfiles;
 pub use proxies::{FsProxyStore, PROXY_SERVICE};
@@ -132,6 +126,18 @@ pub use terminal_settings::{Bell, CursorStyle, OpenTerminalIn, RightClick, Termi
 #[cfg(target_os = "macos")]
 pub use vault::KeychainVault;
 pub use vault::{FileVault, KEYCHAIN_SERVICE, KeychainInteractionNotAllowed, disable_keychain_interaction};
-#[cfg(target_os = "macos")]
 pub use vault_choice::Vault;
 pub use vault_recovery::{RecoveryKeyError, decode_recovery_key, encode_recovery_key_bytes};
+
+/// Human-readable label of the local OS-backed secret store (`vault.enc`).
+#[must_use]
+pub fn local_vault_backend_label() -> &'static str {
+    #[cfg(target_os = "macos")]
+    {
+        "macOS Keychain (vault.enc)"
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        linux_keyring::backend_label()
+    }
+}

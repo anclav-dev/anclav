@@ -85,6 +85,8 @@ pub fn quit(socket: &Path) -> Result<()> {
     s.write_all(&[1])?;
     let mut init = [0u8; 4];
     s.read_exact(&mut init)?;
+    let mut init_tail = [0u8; 20];
+    s.read_exact(&mut init_tail)?;
     let (width, height) = (
         u16::from_be_bytes([init[0], init[1]]),
         u16::from_be_bytes([init[2], init[3]]),
@@ -93,6 +95,7 @@ pub fn quit(socket: &Path) -> Result<()> {
     for (keysym, down) in [(CONTROL_L, true), (Q, true), (Q, false), (CONTROL_L, false)] {
         s.write_all(&key(keysym, down))?;
     }
+    let _ = s.shutdown(std::net::Shutdown::Write);
     Ok(())
 }
 

@@ -14,6 +14,9 @@ mod logs;
 mod old_specs;
 #[cfg(target_os = "macos")]
 mod proc_usage;
+#[cfg(not(target_os = "macos"))]
+#[path = "proc_usage_linux.rs"]
+mod proc_usage;
 mod processes;
 mod sync_files;
 mod tail;
@@ -51,7 +54,6 @@ use anclav_vmm_protocol::{
 pub use host::{HostLimits, HostMarkers, host_markers, host_user};
 pub use logs::RunLogs;
 pub use old_specs::remove_secret_specs;
-#[cfg(target_os = "macos")]
 pub use proc_usage::{ProcessUsage, of as process_usage};
 pub use watch::MachineWatch;
 

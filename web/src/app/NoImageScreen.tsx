@@ -8,6 +8,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { useImageDownload, type ImageDownloadState } from '~/features/image'
 import { api, CoreError, errorMessage, type ImageDownload, type LocalImage } from '~/shared/api'
+import { desktopPlatform } from '~/shared/lib/platform'
 import { t } from '~/shared/i18n'
 import { useProfiles } from '~/shared/profiles-store'
 import { Button } from '~/shared/ui/button'
@@ -174,7 +175,9 @@ function SetupGuaranteeFooter() {
       <div className="flex items-start gap-2">
         <KeyRoundIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
         <span>
-          {t('Your Secret Store is encrypted locally with one master key in macOS Keychain — switch to 1Password or Bitwarden anytime in Settings.')}
+          {desktopPlatform() === 'linux'
+            ? t('Your Secret Store is encrypted locally with one master key in Secret Service — switch to 1Password or Bitwarden anytime in Settings.')
+            : t('Your Secret Store is encrypted locally with one master key in macOS Keychain — switch to 1Password or Bitwarden anytime in Settings.')}
         </span>
       </div>
       <div className="flex items-start gap-2">

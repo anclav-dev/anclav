@@ -42,6 +42,10 @@ rfd = { version = "=0.17.2", default-features = false }
 # person does (`src/terminate.rs`).
 tokio = { version = "1", features = ["signal"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# Native file dialogs on Linux via GTK3 (already linked by Tauri/WebKitGTK).
+rfd = { version = "=0.17.2", default-features = false, features = ["gtk3"] }
+
 [target.'cfg(target_os = "macos")'.dependencies]
 # Hearing of changes in the data directory and of machines' processes ending,
 # instead of asking on a timer.

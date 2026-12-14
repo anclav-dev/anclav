@@ -184,7 +184,7 @@ fn create_profile_supports_local_encryption_on_macos_and_refuses_otherwise() {
             vault_enabled: false,
         },
     );
-    if cfg!(target_os = "macos") {
+    if anclav_app::LocalCrypt::available(&*core.local_crypt).is_ok() {
         let created = res.unwrap();
         assert!(created.encrypted);
         assert_eq!(created.location, Location::Local);

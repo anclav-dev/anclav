@@ -108,7 +108,10 @@ fn recover_vault(ctx: &Ctx) -> Result<()> {
     ctx.vault
         .restore_from_recovery_key(input.as_str())
         .map_err(anyhow::Error::from_boxed)?;
-    println!("Recovery key verified and saved to macOS Keychain.");
+    println!(
+        "Recovery key verified and saved to {}.",
+        anclav_store_fs::local_vault_backend_label()
+    );
     Ok(())
 }
 

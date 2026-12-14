@@ -12,12 +12,26 @@ DEV=$1 SRC=$2 OUT=$3 PROXY=$4
 SUITE=trixie
 MIRROR=http://deb.debian.org/debian
 TARGET=/mnt/image-root
+ARCH="${ARCH:-$(dpkg --print-architecture)}"
 . "$SRC/builder/base-ids.sh"
-ROOT_TYPE_ARM64=B921B045-1DF0-41C3-AF44-4C6F280D3FAE
+case "$ARCH" in
+  arm64)
+    ROOT_TYPE=B921B045-1DF0-41C3-AF44-4C6F280D3FAE
+    KERNEL_PKG=linux-image-cloud-arm64
+    ;;
+  amd64)
+    ROOT_TYPE=4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709
+    KERNEL_PKG=linux-image-cloud-amd64
+    ;;
+  *)
+    echo "build-rootfs.sh: unsupported ARCH=$ARCH (expected arm64 or amd64)" >&2
+    exit 1
+    ;;
+esac
 
 PACKAGES=(
   systemd systemd-sysv udev dbus libpam-systemd kmod
-  linux-image-cloud-arm64 initramfs-tools lz4
+  "$KERNEL_PKG" initramfs-tools lz4
   openssh-server sudo locales tzdata ca-certificates netbase
   iproute2 iputils-ping procps psmisc less nano file bash-completion
   curl wget git python3 xz-utils zstd unzip fdisk e2fsprogs tmux
@@ -30,7 +44,7 @@ command -v mmdebstrap >/dev/null || { apt-get update -q; apt-get install -y -q m
 
 sfdisk -q "$DEV" <<SFDISK
 label: gpt
-start=2048, type=$ROOT_TYPE_ARM64, uuid=$PART_UUID, name=root
+start=2048, type=$ROOT_TYPE, uuid=$PART_UUID, name=root
 SFDISK
 partx -u "$DEV" || true
 PART=${DEV}1

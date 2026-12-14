@@ -3,18 +3,26 @@
 #![allow(clippy::unwrap_used, clippy::panic, reason = "a test fails by panicking")]
 
 use std::fs;
-use std::net::{TcpListener, UdpSocket};
-use std::os::unix::fs::{PermissionsExt, symlink};
-use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::time::Duration;
+use std::os::unix::fs::symlink;
+use std::path::PathBuf;
 
 use anclav_host_build::{
-    BuildRequest, BuildRunner, BuildTool, HostBuildError, LocalSandboxedMac, LocalSandboxedMacConfig,
-    LogRedactor, RedactConfig, SeatbeltConfig, TrustDecision, create_snapshot, evaluate_directory,
-    generate_profile,
+    HostBuildError, LogRedactor, RedactConfig, TrustDecision, create_snapshot, evaluate_directory,
 };
 use tempfile::TempDir;
+
+#[cfg(target_os = "macos")]
+use {
+    anclav_host_build::{
+        BuildRequest, BuildRunner, BuildTool, LocalSandboxedMac, LocalSandboxedMacConfig, SeatbeltConfig,
+        generate_profile,
+    },
+    std::net::{TcpListener, UdpSocket},
+    std::os::unix::fs::PermissionsExt,
+    std::path::Path,
+    std::process::Command,
+    std::time::Duration,
+};
 
 #[cfg(target_os = "macos")]
 fn write_test_profile(
@@ -365,27 +373,23 @@ fn local_sandboxed_mac_runs_scrubbed_redacted_and_enforces_policy() {
     let mut cfg = LocalSandboxedMacConfig::new(
         scratch,
         canonical_home,
-        "secretowner".to_owned(),
-        "Owner-MacBook.local".to_owned(),
+        "secretowner".into(),
+        "Owner-MacBook.local".into(),
     );
     cfg.extra_readonly_roots = vec![canonical_tool_bin.clone()];
     cfg.tool_search_path = format!("{}:/usr/bin:/bin", canonical_tool_bin.display());
-
     let runner = LocalSandboxedMac::new(cfg);
-
     // 1. Without approval baseline, `Cargo.toml` triggers `PolicyDenied`.
     let unapproved_req = BuildRequest::new("demo-mac", &project, BuildTool::Cargo, vec!["check".into()]);
     assert!(matches!(
         runner.run(&unapproved_req),
         Err(HostBuildError::PolicyDenied { .. })
     ));
-
     // 2. Approve baseline and run: succeeds inside Seatbelt, blocks ~/.ssh, scrubs logs.
     let (snap, _) = evaluate_directory(&project, None).unwrap();
     let mut approved_req = BuildRequest::new("demo-mac", &project, BuildTool::Cargo, vec!["check".into()]);
     approved_req.approved_baseline = Some(snap.into_baseline());
     approved_req.timeout = Duration::from_secs(15);
-
     let outcome = runner.run(&approved_req).unwrap();
     assert_eq!(outcome.exit_code, 0, "stderr: {}", outcome.redacted_stderr);
     assert!(!outcome.timed_out);

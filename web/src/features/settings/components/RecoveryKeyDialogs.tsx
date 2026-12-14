@@ -6,6 +6,7 @@ import { CheckIcon, CopyIcon, EyeIcon, EyeOffIcon } from 'lucide-react'
 
 import { api, errorMessage } from '~/shared/api'
 import { t } from '~/shared/i18n'
+import { desktopPlatform } from '~/shared/lib/platform'
 import { Button } from '~/shared/ui/button'
 import {
   Dialog, DialogClose, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle,
@@ -194,7 +195,12 @@ export function RestoreRecoveryKeyDialog({ open, onClose, onRestored }: {
     api.restoreVaultRecoveryKey(trimmed).then(() => {
       setInput('')
       setError(null)
-      showToast(t('Recovery key verified and saved to macOS Keychain'), 'success')
+      showToast(
+        desktopPlatform() === 'linux'
+          ? t('Recovery key verified and saved to the local Secret Store')
+          : t('Recovery key verified and saved to macOS Keychain'),
+        'success',
+      )
       onRestored()
     }, (e: unknown) => setError(errorMessage(e))).finally(() => setSaving(false))
   }
@@ -205,13 +211,17 @@ export function RestoreRecoveryKeyDialog({ open, onClose, onRestored }: {
         <DialogHeader>
           <DialogTitle>{t('Restore from recovery key')}</DialogTitle>
           <DialogDescription>
-            {t('Paste your saved recovery key to unlock the Secret Store in macOS Keychain on this computer.')}
+            {desktopPlatform() === 'linux'
+              ? t('Paste your saved recovery key to unlock the local Secret Store on this computer.')
+              : t('Paste your saved recovery key to unlock the Secret Store in macOS Keychain on this computer.')}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
           <SettingsField
             label={t('Recovery key')}
-            hint={t('Verified against the Secret Store before macOS Keychain is updated.')}
+            hint={desktopPlatform() === 'linux'
+              ? t('Verified against the Secret Store before updating the saved master key.')
+              : t('Verified against the Secret Store before macOS Keychain is updated.')}
           >
             <Textarea
               rows={2}

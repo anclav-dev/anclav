@@ -238,7 +238,6 @@ fn hmac_sha256(key: &[u8], msg: &[u8]) -> [u8; KEY_LEN] {
 }
 
 /// Loads or creates the 32-byte key file used only by test-build `FileVault` instances.
-#[cfg(target_os = "macos")]
 pub(crate) fn load_or_create_file_master_key(
     dir: &std::path::Path,
 ) -> std::io::Result<Zeroizing<[u8; KEY_LEN]>> {
@@ -298,7 +297,6 @@ pub(crate) fn load_or_create_file_master_key(
     }
 }
 
-#[cfg(target_os = "macos")]
 fn read_key_file(path: &std::path::Path) -> std::io::Result<Option<Zeroizing<[u8; KEY_LEN]>>> {
     use std::fs::File;
     use std::io::{self, Read};

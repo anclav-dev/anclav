@@ -1,16 +1,22 @@
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
 
-use anclav_app::{HostBuildTrustStore, ProfileService, ProjectOptions};
-use anclav_domain::{FolderGuard, ProfileId};
-use anclav_runtime_krun::HostLimits;
-use anclav_store_fs::{FileVault, FsHostBuildTrustStore, FsProfiles};
+use anclav_app::ProjectOptions;
+use anclav_domain::FolderGuard;
 use clap::Parser;
 use rand::SeedableRng;
 use rand::rngs::StdRng;
 
 use super::*;
+
+#[cfg(target_os = "macos")]
+use {
+    anclav_app::{HostBuildTrustStore, ProfileService},
+    anclav_domain::ProfileId,
+    anclav_runtime_krun::HostLimits,
+    anclav_store_fs::{FileVault, FsHostBuildTrustStore, FsProfiles},
+    std::path::{Path, PathBuf},
+};
 
 #[derive(Parser)]
 struct TestCli {
@@ -18,6 +24,7 @@ struct TestCli {
     cmd: HostBuildCmd,
 }
 
+#[cfg(target_os = "macos")]
 struct SandboxFixture {
     _dir: tempfile::TempDir,
     project: PathBuf,
@@ -27,6 +34,7 @@ struct SandboxFixture {
     adapter: LocalSandboxedMacAdapter,
 }
 
+#[cfg(target_os = "macos")]
 fn setup_sandbox_fixture() -> SandboxFixture {
     let dir = tempfile::tempdir().unwrap();
     let data = dir.path().join("data");
@@ -103,6 +111,7 @@ fn setup_sandbox_fixture() -> SandboxFixture {
     }
 }
 
+#[cfg(target_os = "macos")]
 fn expect_needs_approval(outcome: HostBuildOutcome) -> (Vec<String>, String) {
     match outcome {
         HostBuildOutcome::NeedsApproval {
@@ -236,6 +245,7 @@ fn scratch_root_enforces_private_mode_and_rejects_symlinks() {
     assert!(ensure_private_scratch_root(&file).is_err());
 }
 
+#[cfg(target_os = "macos")]
 #[test]
 fn local_adapter_enforces_script_gated_and_runs_sandboxed_after_approval() {
     let fx = setup_sandbox_fixture();
@@ -385,10 +395,7 @@ fn cli_run_selects_runner_by_mode_and_refuses_off() {
         .unwrap();
     assert!(matches!(
         outcome,
-        HostBuildOutcome::Completed {
-            exit_code: 0,
-            ref redacted_stdout,
-            ..
-        } if redacted_stdout.contains("OPEN_FULL_OK")
+        HostBuildOutcome::Completed { exit_code: 0, ref redacted_stdout, .. }
+            if redacted_stdout.contains("OPEN_FULL_OK")
     ));
 }

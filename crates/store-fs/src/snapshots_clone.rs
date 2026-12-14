@@ -5,7 +5,7 @@ use std::fs::{self, DirBuilder, OpenOptions};
 use std::io;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 use std::process::{Command, Stdio};
 
 use anclav_app::AdapterError;
@@ -15,9 +15,55 @@ use crate::json::{self, PRIVATE_DIR, PRIVATE_FILE};
 
 pub(crate) type Result<T> = std::result::Result<T, AdapterError>;
 
-/// Absolute path to macOS `cp` (never resolved via `PATH`).
+/// Trusted absolute `cp` path (never resolved via `PATH`).
 #[cfg(target_os = "macos")]
-const CP_BIN: &str = "/bin/cp";
+#[allow(clippy::unnecessary_wraps, reason = "matches Linux signature")]
+fn cp_bin() -> Option<&'static Path> {
+    Some(Path::new("/bin/cp"))
+}
+
+#[cfg(target_os = "linux")]
+fn cp_bin() -> Option<&'static Path> {
+    ["/usr/bin/cp", "/bin/cp"]
+        .into_iter()
+        .map(Path::new)
+        .find(|p| p.is_file())
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn try_reflink_cp(src: &Path, dst: &Path, recursive: bool) -> bool {
+    let Some(cp) = cp_bin() else {
+        return false;
+    };
+    #[cfg(target_os = "macos")]
+    let args: &[&str] = if recursive {
+        &["-cPR", "--"]
+    } else {
+        &["-cP", "--"]
+    };
+    #[cfg(target_os = "linux")]
+    let args: &[&str] = if recursive {
+        &[
+            "--reflink=auto",
+            "--sparse=always",
+            "--no-dereference",
+            "-R",
+            "--",
+        ]
+    } else {
+        &["--reflink=auto", "--sparse=always", "--no-dereference", "--"]
+    };
+    Command::new(cp)
+        .env_clear()
+        .args(args)
+        .arg(src)
+        .arg(dst)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
+}
 /// Maximum recursion depth when validating/copying a sparsebundle directory tree.
 const MAX_BUNDLE_DEPTH: usize = 6;
 
@@ -120,8 +166,10 @@ pub(crate) fn sync_path(path: &Path) -> io::Result<()> {
     f.sync_all()
 }
 
-/// Clones a regular disk file with APFS copy-on-write (`/bin/cp -cP`) on macOS, falling back
-/// cleanly to `io::copy` on non-APFS volumes, then sets `0o600` and syncs.
+/// Clones a regular disk file with copy-on-write reflinks / sparse preservation
+/// (`/bin/cp -cP` on macOS APFS, `cp --reflink=auto --sparse=always` on Linux
+/// so Btrfs/XFS gets instant reflinks and ext4 preserves sparse holes), falling
+/// back to `O_NOFOLLOW` `io::copy`, then sets `0o600` and syncs.
 pub(crate) fn cow_clone_file(src: &Path, dst: &Path) -> Result<()> {
     reject_symlink(src)?;
     ensure_absent(dst)?;
@@ -129,18 +177,9 @@ pub(crate) fn cow_clone_file(src: &Path, dst: &Path) -> Result<()> {
     if src_meta.file_type().is_symlink() || !src_meta.is_file() {
         return Err(format!("snapshot source {} is not a regular file", src.display()).into());
     }
-    #[cfg(target_os = "macos")]
-    let cloned = Command::new(CP_BIN)
-        .env_clear()
-        .args(["-cP", "--"])
-        .arg(src)
-        .arg(dst)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|s| s.success());
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    let cloned = try_reflink_cp(src, dst, false);
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     let cloned = false;
 
     if !cloned {
@@ -204,25 +243,17 @@ fn copy_dir_nofollow(src: &Path, dst: &Path, depth: usize) -> Result<()> {
     Ok(())
 }
 
-/// Clones an encrypted sparsebundle directory with APFS copy-on-write (`/bin/cp -cPR`) on macOS,
-/// falling back cleanly on non-APFS volumes, and tightens permissions.
+/// Clones an encrypted container directory with copy-on-write reflinks / sparse preservation
+/// (`/bin/cp -cPR` on macOS APFS, `cp --reflink=auto --sparse=always -R` on Linux),
+/// falling back cleanly, and tightens permissions.
 pub(crate) fn cow_clone_bundle(src: &Path, dst: &Path) -> Result<()> {
     reject_symlink(src)?;
     ensure_absent(dst)?;
     verify_clean_bundle_tree(src, 0)?;
 
-    #[cfg(target_os = "macos")]
-    let cloned = Command::new(CP_BIN)
-        .env_clear()
-        .args(["-cPR", "--"])
-        .arg(src)
-        .arg(dst)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|s| s.success());
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    let cloned = try_reflink_cp(src, dst, true);
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     let cloned = false;
 
     if !cloned {

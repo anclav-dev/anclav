@@ -120,7 +120,7 @@ describe('first-run setup screen', () => {
     assert.ok(screen.getByRole('heading', { name: 'Set up anclav' }))
     assert.ok(screen.getByText('VM runtime'))
     assert.ok(screen.getByText('SSH hosts'))
-    assert.ok(screen.getByText(/macOS Keychain/))
+    assert.ok(screen.getByText(/macOS Keychain|Secret Service/))
     assert.ok(screen.getByText("No administrator password required · This computer's network settings are never modified."))
     assert.equal(screen.queryByText(/vault\.enc/), null)
     assert.equal(screen.queryByText(/Ed25519/), null)

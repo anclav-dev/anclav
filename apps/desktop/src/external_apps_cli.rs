@@ -16,6 +16,7 @@ use super::validate_ssh_alias;
 
 #[cfg(target_os = "macos")]
 const OPEN_BIN: &str = "/usr/bin/open";
+#[cfg(target_os = "macos")]
 const HOMEBREW_BIN: &str = "/opt/homebrew/bin";
 const USR_LOCAL_BIN: &str = "/usr/local/bin";
 const EXEC_BITS: u32 = 0o111;
@@ -36,12 +37,54 @@ pub(super) struct CliSearchRoots {
 
 impl CliSearchRoots {
     pub(super) fn host(app_roots: Vec<PathBuf>) -> Self {
+        #[cfg(target_os = "macos")]
+        let system_bins = vec![PathBuf::from(HOMEBREW_BIN), PathBuf::from(USR_LOCAL_BIN)];
+        #[cfg(not(target_os = "macos"))]
+        let system_bins = vec![
+            PathBuf::from(USR_LOCAL_BIN),
+            PathBuf::from("/usr/bin"),
+            PathBuf::from("/snap/bin"),
+        ];
         Self {
             app_roots,
-            system_bins: vec![PathBuf::from(HOMEBREW_BIN), PathBuf::from(USR_LOCAL_BIN)],
+            system_bins,
             home: std::env::var_os("HOME").map(PathBuf::from),
         }
     }
+}
+
+/// Finds a Linux desktop editor/app binary in fixed safe directories.
+#[cfg(not(target_os = "macos"))]
+pub(super) fn find_linux_app_bin(app_id: &str, roots: &CliSearchRoots) -> Option<PathBuf> {
+    let names: &[&str] = match app_id {
+        "antigravity" => &["antigravity"],
+        "cursor" => &["cursor"],
+        "windsurf" => &["windsurf"],
+        "kiro" => &["kiro"],
+        "vscode" => &["code"],
+        "vscodium" => &["codium", "vscodium"],
+        "zed" => &["zed", "zeditor"],
+        "opencode" => &["opencode"],
+        "claude" => &["claude-desktop"],
+        _ => return None,
+    };
+    for name in names {
+        for dir in &roots.system_bins {
+            let cand = dir.join(name);
+            if is_executable_file(&cand) {
+                return Some(cand);
+            }
+        }
+        if let Some(home) = &roots.home {
+            for rel in [".local/bin", ".cargo/bin"] {
+                let cand = home.join(rel).join(name);
+                if is_executable_file(&cand) {
+                    return Some(cand);
+                }
+            }
+        }
+    }
+    None
 }
 
 fn is_executable_file(path: &Path) -> bool {
@@ -247,8 +290,25 @@ pub(super) fn open_uri(bundle: &Path, uri: &str, title: &str) -> CommandResult<(
 }
 
 #[cfg(not(target_os = "macos"))]
-pub(super) fn open_uri(_bundle: &Path, _uri: &str, title: &str) -> CommandResult<()> {
-    Err(launch_failed(title))
+pub(super) fn open_uri(bin: &Path, uri: &str, title: &str) -> CommandResult<()> {
+    let mut cmd = Command::new(bin);
+    if uri.contains("://vscode-remote/") {
+        cmd.arg("--folder-uri").arg(uri);
+    } else {
+        cmd.arg(uri);
+    }
+    let mut child = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|_| launch_failed(title))?;
+    let _ = std::thread::Builder::new()
+        .name("ext-app-reap".into())
+        .spawn(move || {
+            let _ = child.wait();
+        });
+    Ok(())
 }
 
 #[cfg(target_os = "macos")]
@@ -261,6 +321,17 @@ pub(super) fn open_bundle(bundle: &Path, title: &str) -> CommandResult<()> {
 }
 
 #[cfg(not(target_os = "macos"))]
-pub(super) fn open_bundle(_bundle: &Path, title: &str) -> CommandResult<()> {
-    Err(launch_failed(title))
+pub(super) fn open_bundle(bin: &Path, title: &str) -> CommandResult<()> {
+    let mut child = Command::new(bin)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|_| launch_failed(title))?;
+    let _ = std::thread::Builder::new()
+        .name("ext-app-reap".into())
+        .spawn(move || {
+            let _ = child.wait();
+        });
+    Ok(())
 }

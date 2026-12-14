@@ -224,4 +224,38 @@ describe('the machine’s copy', () => {
       api.browserCopy = was
     }
   })
+
+  it('linux Ctrl+C/X/V syncs clipboard across Latin and Cyrillic layouts and keeps embedded shell shortcuts', () => {
+    const t = new KeyTranslator(true, true)
+    const ev = (key: string, code: string, extra: Partial<KeyIn> = {}): KeyIn => ({
+      key, code, meta: false, alt: false, ctrl: true, shift: false, ...extra,
+    })
+
+    // Hold Left Ctrl
+    t.down(ev('Control', 'ControlLeft'))
+
+    // Ctrl+V (even on Cyrillic layout where key is 'м') triggers host->guest paste.
+    const paste = t.down(ev('м', 'KeyV'))
+    assert.equal(paste.paste, true)
+    assert.equal(paste.pass, false)
+    assert.deepEqual(paste.keys, [])
+    // While Ctrl is still held, pasteKeys() sends only V down/up.
+    assert.deepEqual(t.pasteKeys(), [
+      { keysym: 0x76, down: true, code: 'KeyV' },
+      { keysym: 0x76, down: false, code: 'KeyV' },
+    ])
+
+    // Ctrl+C on Cyrillic layout ('с') arms CopyGate and sends Latin 'c' keysym.
+    const copy = t.down(ev('с', 'KeyC'))
+    assert.equal(copy.copy, true)
+    assert.deepEqual(copy.keys, [{ keysym: 0x63, down: true, code: 'KeyC' }])
+
+    // Embedded shell shortcuts (Ctrl+K, Ctrl+,) pass through to the host window.
+    assert.equal(t.down(ev('k', 'KeyK')).pass, true)
+    assert.equal(t.down(ev(',', 'Comma')).pass, true)
+
+    // Releasing Ctrl means pasteKeys() wraps V with ControlL press/release.
+    t.up(ev('Control', 'ControlLeft', { ctrl: false }))
+    assert.equal(t.pasteKeys().length, 4)
+  })
 })

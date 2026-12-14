@@ -116,6 +116,7 @@ pub(crate) const fn transfer_readiness(cap: BrowserCap, status: &RuntimeStatus) 
 }
 
 /// Finds the enclosing `.app` bundle when `exe` lives at `.../anclav.app/Contents/MacOS/anclav`.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) fn enclosing_app_bundle(exe: &Path) -> Option<PathBuf> {
     let macos = exe.parent()?;
     if macos.file_name().and_then(|n| n.to_str()) != Some("MacOS") {

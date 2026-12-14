@@ -88,8 +88,8 @@ describe('the browser window’s live responsive viewport', () => {
       scaleViewport: false,
     })
 
-    // Once Xvnc reaches 1024x896: freeze resizeSession and enable scaleViewport to fit 800x700!
-    const fitted = planViewport([800, 700], [1920, 1080], [1024, 896])
+    // Once Xvnc reaches 1024x896 (or within ±8px Xvnc alignment): freeze resizeSession and scale to fit!
+    const fitted = planViewport([800, 700], [1920, 1080], [1024, 892])
     assert.deepEqual(fitted, {
       target: { width: 1024, height: 896 },
       exceedsAvail: false,

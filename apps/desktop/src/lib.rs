@@ -229,13 +229,15 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 pub fn run() -> tauri::Result<()> {
     let core = Core::from_env()?;
     let builder = tauri::Builder::default()
-        .activate_ignoring_other_apps(!window::test_copy())
         .manage(Shared::new(core))
         .setup(setup)
         .on_window_event(window::on_window_event)
         .invoke_handler(commands::handler());
     #[cfg(target_os = "macos")]
-    let builder = builder.menu(menu::build).on_menu_event(menu::on_menu_event);
+    let builder = builder
+        .activate_ignoring_other_apps(!window::test_copy())
+        .menu(menu::build)
+        .on_menu_event(menu::on_menu_event);
     let app = builder.build(tauri::generate_context!())?;
     app.run(|app, event| match event {
         // Quitting (not `exit`, which the closing browsers end with) waits for

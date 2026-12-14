@@ -71,7 +71,7 @@ export function clampViewport(
  *  - `MIN_BROWSER <= stage <= avail`: crisp 1:1 native pixels (`scaleViewport = false`, `resizeSession = true`).
  *  - `needsScaling` (`stage > avail` or narrow `stage < MIN_BROWSER`) while `fb !== target`:
  *    size container to `target` (`<= avail`) with `resizeSession = true` so `Xvnc` resizes cleanly first.
- *  - `needsScaling` once `fb` reaches `target` (±2 px for Xvnc alignment): freeze `resizeSession = false`,
+ *  - `needsScaling` once `fb` reaches `target` (±8 px for Xvnc alignment): freeze `resizeSession = false`,
  *    expand container to `100% × 100%`, and enable `scaleViewport = true` for edge-to-edge fill. */
 export function planViewport(
   stage: [number, number] | null,
@@ -85,8 +85,8 @@ export function planViewport(
   const exceedsAvail = target.width < sw || target.height < sh
   const needsScaling = target.width !== sw || target.height !== sh
   const fbMatchesTarget = fb !== null
-    && Math.abs(fb[0] - target.width) <= 2
-    && Math.abs(fb[1] - target.height) <= 2
+    && Math.abs(fb[0] - target.width) <= 8
+    && Math.abs(fb[1] - target.height) <= 8
   const scaleToStage = needsScaling && fbMatchesTarget
   if (scaleToStage) {
     return {

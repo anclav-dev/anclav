@@ -11,9 +11,7 @@ use anclav_domain::ProfileId;
 use anclav_vmm_protocol::DEBUG_CONSOLE_ENV;
 use anclav_vmm_protocol::{KRUN_LOG_ENV, LOCK_FILE, PID_FILE, STATUS_FILE, VmStatus, lock, read_json};
 
-use crate::{ExitHook, KrunRuntime, Result};
-#[cfg(target_os = "macos")]
-use crate::{ProcessUsage, process_usage};
+use crate::{ExitHook, KrunRuntime, ProcessUsage, Result, process_usage};
 
 /// OpenSSH `ControlMaster` mux socket created by `anclav-ssh` inside a run dir.
 const SSH_MUX_SOCKET: &str = "mux";
@@ -85,7 +83,6 @@ impl KrunRuntime {
 
     /// What the running machine's VMM uses of this computer now, with its pid;
     /// none while the machine is stopped.
-    #[cfg(target_os = "macos")]
     pub fn usage(&self, id: &ProfileId) -> Result<Option<(u32, ProcessUsage)>> {
         if !self.alive(id)? {
             return Ok(None);

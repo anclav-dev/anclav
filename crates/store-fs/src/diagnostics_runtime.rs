@@ -87,19 +87,39 @@ pub(super) fn check_hypervisor(vmm_path: &Path) -> DoctorCheck {
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let kvm = Path::new("/dev/kvm").exists();
-        let summary = if kvm {
-            "anclav-vmm present and /dev/kvm available"
-        } else {
-            "anclav-vmm present but /dev/kvm is missing"
-        };
-        mk(
-            ID,
-            LABEL,
-            if kvm { CheckStatus::Ok } else { CheckStatus::Fail },
-            summary.into(),
-            None,
-        )
+        let kvm_path = Path::new("/dev/kvm");
+        if !kvm_path.exists() {
+            return mk(
+                ID,
+                LABEL,
+                CheckStatus::Fail,
+                "anclav-vmm present but /dev/kvm is missing (enable KVM / virtualization in BIOS)".into(),
+                None,
+            );
+        }
+        match std::fs::OpenOptions::new().read(true).write(true).open(kvm_path) {
+            Ok(_) => mk(
+                ID,
+                LABEL,
+                CheckStatus::Ok,
+                "anclav-vmm present and /dev/kvm is accessible".into(),
+                None,
+            ),
+            Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => mk(
+                ID,
+                LABEL,
+                CheckStatus::Fail,
+                "anclav-vmm present but /dev/kvm permission denied".into(),
+                Some("run `sudo usermod -aG kvm $USER` and log out/in to grant KVM access".into()),
+            ),
+            Err(err) => mk(
+                ID,
+                LABEL,
+                CheckStatus::Fail,
+                format!("anclav-vmm present but /dev/kvm could not be opened: {err}"),
+                None,
+            ),
+        }
     }
 }
 
@@ -180,10 +200,12 @@ fn has_hypervisor_entitlement(vmm_path: &Path) -> Result<bool, String> {
     Ok(entitlement_enabled(&combined, HYPERVISOR_ENTITLEMENT))
 }
 
+#[cfg(any(target_os = "macos", test))]
 pub(super) fn entitlement_enabled(output: &str, key: &str) -> bool {
     xml_entitlement_enabled(output, key) || der_entitlement_enabled(output, key)
 }
 
+#[cfg(any(target_os = "macos", test))]
 fn xml_entitlement_enabled(output: &str, key: &str) -> bool {
     let needle = format!("<key>{key}</key>");
     let mut rest = output;
@@ -199,6 +221,7 @@ fn xml_entitlement_enabled(output: &str, key: &str) -> bool {
 
 /// Parses macOS DER-decoded `codesign -d --entitlements -` text output:
 /// `[Key] <key>` followed by `[Value]` and `[Bool] true`.
+#[cfg(any(target_os = "macos", test))]
 fn der_entitlement_enabled(output: &str, key: &str) -> bool {
     #[derive(Clone, Copy)]
     enum State {
@@ -282,6 +305,9 @@ fn find_libkrun(vmm_path: &Path) -> Option<PathBuf> {
     }
     #[cfg(not(target_os = "macos"))]
     {
+        dirs.push(PathBuf::from("/usr/lib/aarch64-linux-gnu"));
+        dirs.push(PathBuf::from("/usr/lib/x86_64-linux-gnu"));
+        dirs.push(PathBuf::from("/usr/lib64"));
         dirs.push(PathBuf::from("/usr/lib"));
         dirs.push(PathBuf::from("/usr/local/lib"));
     }

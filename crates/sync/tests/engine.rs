@@ -229,12 +229,17 @@ fn files_over_the_limit_stay_and_executables_from_the_guest_are_marked() {
     // (Names that differ by case cannot both exist in this test's guest folder,
     // which is on the Mac too: `classify` tests those.)
     assert_eq!(engine.status().too_large, 1, "{}", engine.status());
-    // An executable from the guest is marked as downloaded.
-    let out = std::process::Command::new("xattr")
-        .arg(p.host.join("run.sh"))
-        .output()
-        .unwrap();
-    assert!(String::from_utf8_lossy(&out.stdout).contains("com.apple.quarantine"));
+    // An executable from the guest is marked as downloaded on macOS.
+    #[cfg(target_os = "macos")]
+    {
+        let out = std::process::Command::new("xattr")
+            .arg(p.host.join("run.sh"))
+            .output()
+            .unwrap();
+        assert!(String::from_utf8_lossy(&out.stdout).contains("com.apple.quarantine"));
+    }
+    #[cfg(not(target_os = "macos"))]
+    assert!(p.host.join("run.sh").is_file());
 }
 
 #[test]

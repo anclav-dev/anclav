@@ -324,8 +324,17 @@ fn rejects_oversized_request_headers() {
     let _ = client.write_all(huge.as_bytes());
     let _ = client.shutdown(Shutdown::Write);
 
-    let mut resp = String::new();
-    client.read_to_string(&mut resp).unwrap();
+    let mut buf = Vec::new();
+    let mut chunk = [0u8; 1024];
+    loop {
+        match client.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => buf.extend_from_slice(&chunk[..n]),
+            Err(e) if e.kind() == std::io::ErrorKind::ConnectionReset => break,
+            Err(e) => assert_eq!(e.kind(), std::io::ErrorKind::ConnectionReset, "{e}"),
+        }
+    }
+    let resp = String::from_utf8_lossy(&buf);
     assert!(resp.starts_with("HTTP/1.1 431 "), "expected 431, got: {resp}");
 }
 

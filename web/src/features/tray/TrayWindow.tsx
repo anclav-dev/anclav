@@ -1,10 +1,10 @@
-/* The menu bar window (`tray.html`, apps/desktop/src/tray.rs): Anclav's
+/* The menu bar window (`tray.html`, apps/desktop/src/tray.rs): anclav's
    total now, then each running machine on one line — its state as a dot,
-   its name, its CPU and memory as small live bars with the numbers beside
-   them, «Stop» — then the other profiles quieter with «Start», then «Open
-   Anclav» and «Quit Anclav». A row opens its profile in the app. The
-   numbers are the app's meter, read each second only while this window is
-   open (it exists only then). The window takes the page's height. */
+   its name, its CPU and memory numbers, «Stop» — then the other profiles
+   quieter with «Start», then «Open anclav» and «Quit». A row opens its
+   profile in the app. The numbers are the app's meter, read each second
+   only while this window is open (it exists only then). The window takes
+   the page's height. */
 import { useEffect, useRef, useState } from 'react'
 import { ExternalLinkIcon, LockIcon, LogOutIcon, PlayIcon, PowerIcon, SettingsIcon, SquareIcon } from 'lucide-react'
 
@@ -17,38 +17,30 @@ import { panicLockSummary } from '~/shared/secret-store-words'
 import { Button, IconButton } from '~/shared/ui/button'
 import { Dot } from '~/shared/ui/dot'
 import { ListRowButton, OpenRow } from '~/shared/ui/list-row'
-import { LiveBars } from '~/shared/ui/live-bars'
 import { RowsSkeleton, Skeleton } from '~/shared/ui/skeleton'
 import { showError } from '~/shared/ui/error-toast'
 import { showToast } from '~/shared/ui/toast'
 import { VisibleText } from '~/shared/ui/visible-text'
 
-import { HISTORY, type Loads, type TrayRow, addReading, trayModel } from './tray-model'
+import { type TrayRow, trayModel } from './tray-model'
 
 const EVERY_MS = 1000
-/** The machines' columns: name, CPU bars, CPU, memory bars, memory, «Stop». */
-const GRID = 'grid grid-cols-[minmax(0,1fr)_3rem_2.5rem_3rem_3.5rem_1.25rem] items-center gap-x-2'
+/** The machines' columns: name, CPU, memory, «Stop». */
+const GRID = 'grid grid-cols-[minmax(0,1fr)_3rem_4rem_1.25rem] items-center gap-x-2'
 
-/** The meter each second while the window is shown, and each machine's
- *  load since the window opened. */
-function useLoad(profiles: ProfileSummary[]): { usage: Usage | null; loads: Loads } {
-  const [read, setRead] = useState<{ usage: Usage | null; loads: Loads }>({ usage: null, loads: {} })
-  const latest = useRef(profiles)
-  useEffect(() => { latest.current = profiles })
+/** The meter each second while the window is shown. */
+function useTrayUsage(): Usage | null {
+  const [usage, setUsage] = useState<Usage | null>(null)
   useEffect(() => {
     let live = true
     let asking = false
-    let seq = 0
     let timer: ReturnType<typeof setTimeout> | null = null
     const once = () => {
       timer = null
       if (asking || document.hidden) return
       asking = true
-      api.usage().then(usage => {
-        if (!live) return
-        seq += 1
-        const at = seq
-        setRead(prev => ({ usage, loads: addReading(prev.loads, trayModel(latest.current, usage), at) }))
+      api.usage().then(next => {
+        if (live) setUsage(next)
       }, () => undefined).finally(() => {
         asking = false
         if (live && !document.hidden && timer === null) timer = setTimeout(once, EVERY_MS)
@@ -72,7 +64,7 @@ function useLoad(profiles: ProfileSummary[]): { usage: Usage | null; loads: Load
       document.removeEventListener('visibilitychange', onVisibility)
     }
   }, [])
-  return read
+  return usage
 }
 
 /** The window follows the page's height, including the popup surface's vertical borders. */
@@ -101,7 +93,7 @@ function cpuWord(use: Use | null): string {
 export function TrayWindow() {
   const { state, reload } = useProfiles()
   const profiles = state.status === 'ready' ? state.profiles : []
-  const { usage, loads } = useLoad(profiles)
+  const usage = useTrayUsage()
   const model = trayModel(profiles, usage)
   const [stoppingAll, setStoppingAll] = useState(false)
   const [lockingAll, setLockingAll] = useState(false)
@@ -140,12 +132,12 @@ export function TrayWindow() {
         {model.up.length > 0 ? (
           <div className="flex flex-col">
             <div aria-hidden className={cn(GRID, 'h-6 px-2 text-2xs text-muted-foreground')}>
-              <span>{t('Running now')}</span>
-              <span className="col-span-2 text-end">{t('CPU')}</span>
-              <span className="col-span-2 text-end">{t('Memory')}</span>
+              <span className="truncate">{t('Running now')}</span>
+              <span className="text-end">{t('CPU')}</span>
+              <span className="text-end">{t('Memory')}</span>
               <span />
             </div>
-            {model.up.map(r => <Machine key={r.id} row={r} profile={profiles.find(p => p.id === r.id)} loads={loads} />)}
+            {model.up.map(r => <Machine key={r.id} row={r} profile={profiles.find(p => p.id === r.id)} />)}
           </div>
         ) : state.status === 'ready' ? (
           <div className="flex h-7 items-center px-2 text-xs text-muted-foreground">
@@ -202,8 +194,7 @@ function Separator() {
   return <div role="separator" className="mx-2 my-1 h-px bg-border" />
 }
 
-function Machine({ row: r, profile, loads }: { row: TrayRow; profile: ProfileSummary | undefined; loads: Loads }) {
-  const load = loads[r.id]
+function Machine({ row: r, profile }: { row: TrayRow; profile: ProfileSummary | undefined }) {
   return (
     <OpenRow rounded size="dense" label={t('Open {name}', { name: r.name })} onOpen={() => { void api.trayOpenProfile(r.id) }}>
       <div className={cn(GRID, 'h-6 text-xs tabular-nums')}>
@@ -211,11 +202,7 @@ function Machine({ row: r, profile, loads }: { row: TrayRow; profile: ProfileSum
           <Dot tone={stateTone(r.state, profile?.exitDown, profile?.imageOlder)} />
           <span className="truncate font-medium"><VisibleText text={r.name} /></span>
         </span>
-        <LiveBars size="sm" bars={load?.cpu ?? []} slots={HISTORY} className="w-12"
-          label={t('{name}: processor over the last seconds', { name: r.name })} />
         <span className="text-end text-muted-foreground">{cpuWord(r.use)}</span>
-        <LiveBars size="sm" bars={load?.memory ?? []} slots={HISTORY} className="w-12"
-          label={t('{name}: memory over the last seconds', { name: r.name })} />
         <span className="text-end text-muted-foreground">{r.use ? bytesWord(r.use.memory) : '—'}</span>
         <IconButton size="icon-micro" label={t('Stop')} disabled={r.state !== 'running'}
           onClick={() => { api.stopMachine(r.id).catch(showError) }}>

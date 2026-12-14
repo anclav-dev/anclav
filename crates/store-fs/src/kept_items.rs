@@ -44,6 +44,28 @@ const SERVER_FILE_PREFIX: &str = "server-";
 const PROXY_FILE_PREFIX: &str = "proxy-";
 const FILE_SUFFIX: &str = ".json";
 
+fn platform_accounts(service: &str) -> PortResult<Vec<String>> {
+    #[cfg(target_os = "macos")]
+    {
+        crate::vault::keychain::accounts(service)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        crate::linux_keyring::accounts(service)
+    }
+}
+
+fn platform_forget(service: &str, account: &str) -> PortResult<()> {
+    #[cfg(target_os = "macos")]
+    {
+        crate::vault::keychain::forget_item(service, account)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        crate::linux_keyring::forget_item(service, account)
+    }
+}
+
 impl Vault {
     /// This data directory's items in the Keychain, whatever store is chosen
     /// now: its master key (`anclav.vault`), any legacy per-profile or
@@ -56,12 +78,12 @@ impl Vault {
         let scope = format!("{}.", self.scope());
         let master = master_account(self.scope());
         let mut items = Vec::new();
-        for account in crate::vault::keychain::accounts(VAULT_KEY_SERVICE)? {
+        for account in platform_accounts(VAULT_KEY_SERVICE)? {
             if account == master {
                 items.push(item(VAULT_KEY_SERVICE, account, Of::Master));
             }
         }
-        for account in crate::vault::keychain::accounts(KEYCHAIN_SERVICE)? {
+        for account in platform_accounts(KEYCHAIN_SERVICE)? {
             let of = match account.strip_prefix(&scope) {
                 Some(id) => VaultId::try_from(id.to_owned()).ok().map(Of::Profile),
                 None => profiles
@@ -73,7 +95,7 @@ impl Vault {
                 items.push(item(KEYCHAIN_SERVICE, account, of));
             }
         }
-        for account in crate::vault::keychain::accounts(SERVER_SERVICE)? {
+        for account in platform_accounts(SERVER_SERVICE)? {
             let id = account
                 .strip_prefix(&scope)
                 .and_then(|id| ServerId::try_from(id.to_owned()).ok());
@@ -81,7 +103,7 @@ impl Vault {
                 items.push(item(SERVER_SERVICE, account, Of::Server(id)));
             }
         }
-        for account in crate::vault::keychain::accounts(PROXY_SERVICE)? {
+        for account in platform_accounts(PROXY_SERVICE)? {
             let id = account
                 .strip_prefix(&scope)
                 .and_then(|id| ProxyId::try_from(id.to_owned()).ok());
@@ -105,7 +127,7 @@ impl Vault {
         }
         match &item.of {
             Of::Master | Of::Profile(_) | Of::Server(_) | Of::Proxy(_) => {
-                crate::vault::keychain::forget_item(item.service, &item.account)
+                platform_forget(item.service, &item.account)
             }
             Of::Unscoped(profile) => self.forget_unscoped(profile),
         }
