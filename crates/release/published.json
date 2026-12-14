@@ -1,7 +1,7 @@
 {
   "pin": {
-    "image": "debian-13-20261214t013436z",
-    "sha256": "37ce4daf4492d0c6b4c4f8ee5823f50c75f3e9e497d64c549511d85b7aa96249"
+    "image": "debian-13-20261214t104626z",
+    "sha256": "cd8a7404046fe380871e692be97a52b34dcfccc9652dff65ea2f784d959c70b5"
   },
   "public_key": "ine+6V7tmHbvIfWOust6YRGxv8jlWilr6LlVvyA4olc=",
   "url": "https://github.com/anclav-dev/anclav-images/releases/download"

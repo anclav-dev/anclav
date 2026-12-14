@@ -18,15 +18,16 @@ BROWSER_DIR=opt/browser
 # The runtime: the display server, a minimal EWMH window manager (`openbox`,
 # giving Xvnc `_NET_ACTIVE_WINDOW` for cross-origin iframe focus without
 # forcing window geometry), GTK 3 and what Camoufox loads, Mesa for
-# software WebGL, and a session bus (Firefox hands a page to a running instance
-# over it), and sqlite3, which reads and changes its databases (cookies,
-# history) while it is closed (ADR 0013). No recommends: nothing the browser
-# does not load.
+# software WebGL, `libavcodec61` for on-demand H.264/MP4/AAC `<video>` decoding
+# (dlopened by Firefox only when a video plays), a session bus (Firefox hands a
+# page to a running instance over it), and sqlite3, which reads and changes its
+# databases (cookies, history) while it is closed (ADR 0013). No recommends:
+# nothing the browser does not load.
 PACKAGES=(
   tigervnc-standalone-server
   openbox
   libgtk-3-0t64 libdbus-glib-1-2 libasound2t64 libx11-xcb1 libxtst6
-  fontconfig libgl1 libegl1 libgl1-mesa-dri
+  fontconfig libgl1 libegl1 libgl1-mesa-dri libavcodec61
   dbus-bin dbus-session-bus-common
   sqlite3
 )
