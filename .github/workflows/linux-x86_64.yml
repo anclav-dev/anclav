@@ -52,6 +52,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           key: linux-x86_64
+          cache-on-failure: true
 
       - name: Build web frontend
         run: |
@@ -78,7 +79,8 @@ jobs:
 
       - name: Verify embedded UI asset gate
         run: |
-          MAIN_JS=$(ls web/dist/assets/index-*.js | head -1 | xargs basename)
+          MAIN_JS="$(python3 -c 'import re; m=re.search(r"/assets/[A-Za-z0-9_.-]+\.js", open("web/dist/index.html").read()); print(m.group(0) if m else "")')"
+          test -n "$MAIN_JS"
           grep -qaF "$MAIN_JS" target/release/anclav-desktop
           echo "Embedded UI asset gate OK: $MAIN_JS"
 

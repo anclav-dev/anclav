@@ -20,8 +20,11 @@ IMG_ARCH="${ARCH:-$(dpkg --print-architecture)}"
 if [ "$IMG_ARCH" = "amd64" ]; then
   KERNEL_FORMAT="elf"
   # Extract uncompressed ELF vmlinux from Debian's x86_64 bzImage for libkrun.
+  # Use streaming decompressors / non-strict exit codes because bzImage has
+  # trailing bytes after the compressed payload (same approach as Linux's
+  # scripts/extract-vmlinux).
   python3 - "$ROOT/boot/vmlinuz-$KVER" "$OUT/vmlinuz" <<'PY'
-import gzip, lzma, subprocess, sys
+import lzma, subprocess, sys, zlib
 src, dst = sys.argv[1], sys.argv[2]
 data = open(src, "rb").read()
 if data[:4] == b"\x7fELF":
@@ -35,16 +38,16 @@ def try_extract(magic, fn):
             return None
         try:
             out = fn(data[idx:])
-            if out[:4] == b"\x7fELF":
+            if len(out) > 1_000_000 and out[:4] == b"\x7fELF":
                 return out
         except Exception:
             pass
         pos = idx + 1
 for magic, fn in [
-    (b"\x1f\x8b\x08", gzip.decompress),
-    (b"\xfd7zXZ\x00", lzma.decompress),
-    (b"\x28\xb5\x2f\xfd", lambda b: subprocess.run(["zstd", "-d", "-c"], input=b, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True).stdout),
-    (b"\x02\x21\x4c\x18", lambda b: subprocess.run(["lz4", "-d", "-c"], input=b, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True).stdout),
+    (b"\x1f\x8b\x08", lambda b: zlib.decompressobj(16 + zlib.MAX_WBITS).decompress(b)),
+    (b"\xfd7zXZ\x00", lambda b: lzma.LZMADecompressor().decompress(b)),
+    (b"\x28\xb5\x2f\xfd", lambda b: subprocess.run(["zstd", "-d", "-c"], input=b, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=False).stdout),
+    (b"\x02\x21\x4c\x18", lambda b: subprocess.run(["lz4", "-d", "-c"], input=b, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=False).stdout),
 ]:
     out = try_extract(magic, fn)
     if out:
