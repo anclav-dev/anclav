@@ -48,7 +48,7 @@ export function DomainChecklist({
           </InlineButton>
         </div>
       </div>
-      <div className="max-h-48 divide-y divide-border/60 overflow-y-auto rounded-md border border-border bg-card">
+      <div className="max-h-48 overflow-y-auto rounded-xl stage-panel stage-panel-divided">
         {domains.map(entry => {
           const checked = !deselected.has(entry.domain)
           return (

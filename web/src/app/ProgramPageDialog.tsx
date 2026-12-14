@@ -271,7 +271,7 @@ function CapabilityNotice({ cap, url, callbackPort, onCopyCommand }: {
 
 function HeadlessHints({ commands, onCopy }: { commands: readonly string[]; onCopy: (command: string) => void }) {
   return (
-    <div className="flex flex-col gap-1 rounded-md border border-border bg-card px-2.5 py-2">
+    <div className="flex flex-col gap-1 rounded-xl stage-panel px-2.5 py-2">
       <span className="text-2xs text-muted-foreground">{t('SSH-safe headless sign-in')}</span>
       {commands.map(cmd => (
         <div key={cmd} className="flex items-center justify-between gap-2">

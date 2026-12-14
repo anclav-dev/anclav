@@ -134,7 +134,7 @@ describe('Wave 3B: Overview, ProfileHeader, Modules 2x2 & Spotlight', () => {
 
     const { container } = renderUi(h(OverviewPage, { onOpen: noop, onNew: noop, onSwitcher: noop }))
     const root = container.firstElementChild as HTMLElement
-    assert.ok(root.className.includes('my-auto'), 'OverviewPage gently centers vertically with my-auto')
+    assert.ok(!root.className.includes('my-auto'), 'OverviewPage stays top-aligned so switching folder tabs never jumps vertically')
     assert.ok(!root.className.includes('pt-4'), 'OverviewPage must not add double top padding')
 
     await waitFor(() => assert.ok(screen.getByText('CPU')))
@@ -144,7 +144,7 @@ describe('Wave 3B: Overview, ProfileHeader, Modules 2x2 & Spotlight', () => {
     assert.ok(statStrip.textContent?.includes('RAM'))
     assert.ok(statStrip.textContent?.includes('Disk'))
     assert.ok(statStrip.textContent?.includes('1 running'))
-    assert.ok(statStrip.querySelector('.hairline'), 'Stat cards use unified hairline surface')
+    assert.ok(statStrip.querySelector('.stage-panel'), 'Stat cards use unified stage-panel surface')
 
     const newBtn = screen.getByRole('button', { name: 'New profile' })
     assert.ok(newBtn.className.includes('bg-primary'), '+ New profile uses primary accent variant')

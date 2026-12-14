@@ -1,9 +1,9 @@
 /* A block card on the page and its header.
 
-   The surface matches `SettingsGroup`: radius 8, the card fill, a 0.5 px ring,
-   no shadow (docs/DESIGN.md). The heading is `text-sm font-medium` and stands
-   inside the card: an overline, the heading, a strip of facts and actions on
-   the right. */
+   The surface matches `SettingsGroup`: radius 12 (`rounded-2xl`), transparent
+   canvas with a quiet 1 px `stage-panel` outline, no shadow (docs/DESIGN.md).
+   The heading is `text-sm font-medium` and stands inside the card: an overline,
+   the heading, a strip of facts and actions on the right. */
 import type { ComponentProps, ReactNode } from 'react'
 
 import { cn } from '~/shared/lib/cn'
@@ -14,7 +14,7 @@ export function Panel({ className, flush = false, ...props }: ComponentProps<'se
   return (
     <section
       data-slot="panel"
-      className={cn('min-w-0 rounded-lg bg-card text-foreground hairline', flush ? 'overflow-hidden' : 'p-4', className)}
+      className={cn('min-w-0 rounded-2xl stage-panel text-foreground', flush ? 'overflow-hidden' : 'p-4', className)}
       {...props}
     />
   )

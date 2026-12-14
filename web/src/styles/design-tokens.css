@@ -32,13 +32,13 @@
   --popup-shadow: 0 18px 44px -18px rgb(0 0 0 / 80%);
   /* Subtle crisp elevation for switch thumbs and active segmented toggles. */
   --control-shadow: 0 1px 2px color-mix(in oklab, var(--background) 64%, transparent);
-  /* Dialog elevation: crisp 1 px `--hairline-strong` ring and a quiet drop. */
+  /* Dialog elevation: crisp 1 px `--hairline-strong` ring (`rgba(186, 186, 186, 0.1)`) and soft deep lift. */
   --dialog-shadow:
     0 0 0 1px var(--hairline-strong),
-    0 18px 44px -18px rgb(0 0 0 / 80%);
-  /* Structural 1 px Carbon hairline border (#1e1e1e) and strong control hairline (#2a2a2a). */
+    0 24px 64px -16px rgb(0 0 0 / 80%);
+  /* Structural 1 px Carbon hairline border (#1e1e1e) and quiet translucent ring. */
   --hairline: #1e1e1e;
-  --hairline-strong: #2a2a2a;
+  --hairline-strong: rgba(186, 186, 186, 0.1);
 
   /* Categorical tags: a fill used at low opacity and a foreground for letters
      on it. Calm hues only — no accent, amber or red, which mean «action»,
@@ -121,6 +121,38 @@
 }
 
 /* The height cap (or fixed height, with `fixedHeight`) of a dialog, from the scale above. */
+/* Calm `.stage-panel` surface: pure transparent canvas with a quiet 1 px outline
+   (`rgba(186, 186, 186, 0.1)`) and softer inner dividers (`rgba(186, 186, 186, 0.07)`). */
+@utility stage-panel {
+  border: 1px solid rgba(186, 186, 186, 0.1);
+}
+
+@utility stage-panel-divided {
+  & > :not(:first-child) {
+    border-top: 1px solid rgba(186, 186, 186, 0.07);
+  }
+}
+
+@utility stage-panel-split {
+  & > :not(:first-child) {
+    border-top: 1px solid rgba(186, 186, 186, 0.07);
+  }
+  @media (width >= 40rem) {
+    & > :not(:first-child) {
+      border-top: 0;
+      border-inline-start: 1px solid rgba(186, 186, 186, 0.07);
+    }
+  }
+}
+
+@utility stage-panel-border-b {
+  border-bottom: 1px solid rgba(186, 186, 186, 0.07);
+}
+
+@utility stage-panel-border-t {
+  border-top: 1px solid rgba(186, 186, 186, 0.07);
+}
+
 @utility dialog-h-* {
   --dialog-height: --value(--dialog-h-*);
 }

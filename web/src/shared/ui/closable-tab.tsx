@@ -27,7 +27,7 @@ const BOX: Record<ClosableTabLook, { base: string; active: string; idle: string 
   editor: {
     base: 'max-w-52 gap-1 border-e border-border/60 ps-3 pe-1',
     active: 'bg-background text-foreground',
-    idle: 'bg-muted/32 text-muted-foreground any-hover:hover:text-foreground',
+    idle: 'bg-muted/40 text-muted-foreground any-hover:hover:text-foreground',
   },
 }
 const LABEL: Record<ClosableTabLook, (active: boolean) => string> = {

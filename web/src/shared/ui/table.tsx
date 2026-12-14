@@ -15,7 +15,7 @@ function Table({ className, ...props }: React.ComponentProps<"table">) {
 }
 
 function TableHeader({ className, ...props }: React.ComponentProps<"thead">) {
-  return <thead data-slot="table-header" className={cn("[&_tr]:border-b [&_tr]:border-border/60", className)} {...props} />;
+  return <thead data-slot="table-header" className={cn("[&_tr]:stage-panel-border-b", className)} {...props} />;
 }
 
 function TableBody({ className, ...props }: React.ComponentProps<"tbody">) {
@@ -33,7 +33,7 @@ function TableRow({ className, ...props }: React.ComponentProps<"tr">) {
     <tr
       data-slot="table-row"
       className={cn(
-        "border-b border-border/60 transition-colors duration-press ease-out not-data-[state=selected]:any-hover:bg-accent/60 has-aria-expanded:bg-accent/60 data-[state=selected]:bg-accent",
+        "stage-panel-border-b transition-colors duration-press ease-out not-data-[state=selected]:any-hover:bg-accent/60 has-aria-expanded:bg-accent/60 data-[state=selected]:bg-accent",
         className,
       )}
       {...props}

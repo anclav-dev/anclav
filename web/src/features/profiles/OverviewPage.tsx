@@ -76,7 +76,7 @@ export function OverviewPage({ onOpen, onNew, onSwitcher, onSetupImage, imageRev
   })
 
   return (
-    <div className="my-auto flex flex-col gap-6">
+    <div className="flex flex-col gap-6">
       {missingImage ? (
         <Panel flush>
           <div role="status" className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-xs">

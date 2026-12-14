@@ -19,7 +19,7 @@ permissions:
 jobs:
   linux-x86_64:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 55
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -29,6 +29,7 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q \
             build-essential pkg-config clang llvm libclang-dev patchelf \
+            bc bison flex libelf-dev \
             libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
             librsvg2-dev libssl-dev musl-tools \
             squashfs-tools mmdebstrap debian-archive-keyring fdisk e2fsprogs \
@@ -53,6 +54,13 @@ jobs:
         with:
           key: linux-x86_64
           cache-on-failure: true
+
+      - name: Cache amd64 microVM kernel
+        if: ${{ inputs.build_image }}
+        uses: actions/cache@v4
+        with:
+          path: build/kernel-amd64-cache
+          key: kernel-amd64-${{ hashFiles('image/builder/build-kernel-amd64.sh') }}
 
       - name: Build web frontend
         run: |
@@ -115,19 +123,20 @@ jobs:
         run: |
           RUSTFLAGS="--remap-path-prefix=$PWD=/src --remap-path-prefix=$HOME=/home --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo --remap-path-prefix=${RUSTUP_HOME:-$HOME/.rustup}=/rustup" \
             cargo build --release --locked -p anclav-guest-agent --target x86_64-unknown-linux-musl
-          mkdir -p build/image-amd64
+          mkdir -p build/image-amd64 build/kernel-amd64-cache
           cp target/x86_64-unknown-linux-musl/release/guest-agent build/image-amd64/guest-agent.bin
           truncate -s 4G build/image-amd64/rootfs.raw
           truncate -s 8G build/scratch.raw
           LOOP_ROOT=$(sudo losetup -fP --show build/image-amd64/rootfs.raw)
           LOOP_SCRATCH=$(sudo losetup -fP --show build/scratch.raw)
           trap 'sudo losetup -d "$LOOP_ROOT" "$LOOP_SCRATCH" 2>/dev/null || true; rm -f build/scratch.raw' EXIT
-          sudo ARCH=amd64 bash image/builder/build-rootfs.sh "$LOOP_ROOT" "$PWD/image" "$PWD/build/image-amd64" ""
+          sudo ARCH=amd64 KERNEL_CACHE_DIR="$PWD/build/kernel-amd64-cache" \
+            bash image/builder/build-rootfs.sh "$LOOP_ROOT" "$PWD/image" "$PWD/build/image-amd64" ""
           sudo ARCH=amd64 bash image/builder/build-browser.sh "$LOOP_ROOT" "$LOOP_SCRATCH" "$PWD/image" "$PWD/build/image-amd64" ""
           sudo losetup -d "$LOOP_ROOT" "$LOOP_SCRATCH"
           trap - EXIT
           rm -f build/scratch.raw build/image-amd64/camoufox-*.zip build/image-amd64/guest-agent.bin
-          sudo chown -R "$(id -u):$(id -g)" build/image-amd64
+          sudo chown -R "$(id -u):$(id -g)" build/image-amd64 build/kernel-amd64-cache
           file build/image-amd64/vmlinuz
           cat build/image-amd64/manifest.json
           ls -lh build/image-amd64
@@ -140,6 +149,15 @@ jobs:
           export ANCLAV_HOME="$PWD/build/kvm-smoke-data"
           rm -rf "$ANCLAV_HOME"
           export PATH="$PWD/build/linux-bin:$PATH"
+          dump_diag() {
+            echo "=== KVM SMOKE DIAGNOSTICS ==="
+            find "$ANCLAV_HOME" -maxdepth 4 -ls 2>/dev/null || true
+            for f in $(find "$ANCLAV_HOME" -name 'status.json' -o -name 'console.log' -o -name '*.log' 2>/dev/null); do
+              echo "--- $f ---"
+              tail -n 100 "$f" 2>/dev/null || true
+            done
+          }
+          trap dump_diag ERR
           anclav doctor || true
           anclav image-import "$PWD/build/image-amd64"
           anclav new x86smoke --exit direct
@@ -161,6 +179,7 @@ jobs:
           anclav start x86enc
           anclav ssh x86enc -- 'echo encrypted-ok'
           anclav stop x86enc
+          trap - ERR
           rm -rf "$ANCLAV_HOME"
 
       - name: Pack and upload Debian 13 amd64 guest image

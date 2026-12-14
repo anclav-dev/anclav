@@ -36,7 +36,7 @@ function FormatOptionList({ format, onPick }: {
     <div
       role="radiogroup"
       aria-label={t('Format')}
-      className="divide-y divide-border/60 overflow-hidden rounded-md border border-border/60 bg-card"
+      className="overflow-hidden rounded-xl stage-panel stage-panel-divided"
     >
       {PROXY_EXPORT_OPTIONS.map(opt => {
         const selected = format === opt.id

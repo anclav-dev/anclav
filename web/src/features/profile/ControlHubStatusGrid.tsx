@@ -53,7 +53,7 @@ function StatusCell({
       flush
       data-status-block={block}
       onClick={onClick}
-      className="group h-auto flex-col items-start justify-start gap-1 bg-card px-4 py-3 text-left transition-[background-color,scale,transform] duration-press ease-out active:scale-[0.99] motion-reduce:transition-none motion-reduce:transform-none motion-reduce:active:scale-100"
+      className="group h-auto flex-col items-start justify-start gap-1 px-4 py-3 text-left transition-[background-color,scale,transform] duration-press ease-out active:scale-[0.99] motion-reduce:transition-none motion-reduce:transform-none motion-reduce:active:scale-100"
     >
       <span className="flex w-full items-center gap-1.5 text-2xs font-medium text-muted-foreground">
         {dot !== undefined ? <Dot tone={dot} className="shrink-0" /> : null}
@@ -191,7 +191,7 @@ export function ControlHubStatusGrid({
     <section
       data-control-hub-status
       aria-label={t('Status')}
-      className="grid grid-cols-1 gap-px overflow-hidden rounded-lg border border-border/60 bg-border/60 sm:grid-cols-2"
+      className="grid grid-cols-1 overflow-hidden rounded-2xl stage-panel stage-panel-split sm:grid-cols-2"
     >
       <StatusCell
         block="network"

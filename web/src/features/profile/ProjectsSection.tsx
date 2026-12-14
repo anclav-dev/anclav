@@ -98,6 +98,7 @@ export function ProjectsSection({
             <ListRowButton
               flush
               aria-expanded={onOpenHostBuild ? undefined : hostBuildOpen}
+              className="first:rounded-t-2xl last:rounded-b-2xl"
               leading={<HammerIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />}
               label={t('Host build bridge')}
               trailing={(

@@ -92,7 +92,7 @@ export function BrowserChangelogDialogView({
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
-          <div className="rounded-md border border-border/60 bg-card p-3 font-sans text-xs whitespace-pre-wrap wrap-anywhere text-foreground">
+          <div className="rounded-xl stage-panel p-3 font-sans text-xs whitespace-pre-wrap wrap-anywhere text-foreground">
             {release.releaseNotes
               ? <ReleaseNotesLines text={release.releaseNotes} />
               : t('No release notes provided.')}

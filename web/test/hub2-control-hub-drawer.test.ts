@@ -11,7 +11,7 @@
      - Escape closes only when visible, not in `[hidden]`, and no nested popup is open
      - Spotlight jumps highlight cleanly inside `ProfileSettingsView`
      - ProfileView deep-links (`ports`, `host-build`, `projects`, legacy redirects)
-   - OverviewPage vertical centering (my-auto) & non-overlapping overlay-top-right ShortcutHint. */
+   - OverviewPage top-aligned stability & non-overlapping overlay-top-right ShortcutHint. */
 import { strict as assert } from 'node:assert'
 import { existsSync, readFileSync } from 'node:fs'
 import { afterEach, describe, it } from 'node:test'
@@ -250,8 +250,8 @@ describe('Unified Profile Settings: Slide-Over Drawer -> Full Screen top tabs, E
     assert.ok(heading.className.includes('uppercase') && heading.className.includes('text-2xs') && heading.className.includes('text-muted-foreground'))
     assert.equal(heading.querySelector('[data-test-heading-icon]'), null, 'SettingsSection omits icons from group headings')
     const group = flatSec.container.querySelector('[data-slot="settings-group"]') as HTMLElement
-    assert.ok(group.className.includes('divide-y') && group.className.includes('divide-border/60'))
-    assert.ok(group.className.includes('rounded-xl') && group.className.includes('border-border/60'))
+    assert.ok(group.className.includes('rounded-2xl') && group.className.includes('stage-panel'))
+    assert.ok(group.className.includes('stage-panel-divided'))
     assert.equal(group.className.includes('bg-card'), false, 'no bg-card fill on grouped SettingsGroup')
     assert.equal(group.className.includes('bg-muted'), false, 'no bg-muted fill on grouped SettingsGroup')
     flatSec.unmount()
@@ -545,7 +545,7 @@ describe('Unified Profile Settings: Slide-Over Drawer -> Full Screen top tabs, E
     await waitFor(() => assert.deepEqual(redirects, [{ view: 'overview', replace: true }]))
     hbRedirectPage.unmount()
 
-    // OverviewPage uses my-auto & non-overlapping overlay-top-right ShortcutHint.
+    // OverviewPage stays top-aligned (no my-auto vertical jump on folder switch) & keeps non-overlapping overlay-top-right ShortcutHint.
     api.listProfiles = async () => [profile]
     api.listFolders = async () => []
     api.overview = async () => ({ profiles: [], disk: { profiles: 0, images: 0 } })
@@ -565,6 +565,6 @@ describe('Unified Profile Settings: Slide-Over Drawer -> Full Screen top tabs, E
     const hint = switcherBtn.querySelector('[data-slot="shortcut-hint"]')
     assert.equal(hint?.getAttribute('data-placement'), 'overlay-top-right')
     const pageViewSrc = readFileSync(new URL('../src/app/PageView.tsx', import.meta.url), 'utf8')
-    assert.match(pageViewSrc, /min-h-full/, 'PageView keeps min-h-full so Overview my-auto centers gently')
+    assert.match(pageViewSrc, /min-h-full/, 'PageView keeps min-h-full for full-height page column')
   })
 })

@@ -15,6 +15,7 @@ import { requestSpotlight } from '~/shared/lib/spotlight'
 import { isPersonaEnabled, isVaultEnabled } from '~/shared/profile-modes'
 import { Button } from '~/shared/ui/button'
 import { RestartIcon } from '~/shared/ui/restart-icon'
+import { SettingsSection } from '~/shared/ui/settings/settings-layout'
 import { Tooltip, TooltipPopup, TooltipTrigger } from '~/shared/ui/tooltip'
 import { VisibleText } from '~/shared/ui/visible-text'
 
@@ -44,10 +45,8 @@ function BrowserSectionHeader({ statusText, personaText }: {
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
       <CompassIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-      <h2 className="text-sm font-medium text-foreground">{t('Isolated Browser')}</h2>
-      <span aria-hidden className="text-xs text-muted-foreground/60">·</span>
       <span data-browser-summary className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
-        <span className="shrink-0">{statusText}</span>
+        <span className="shrink-0 font-medium text-foreground">{statusText}</span>
         {personaText ? (
           <>
             <span aria-hidden className="shrink-0">·</span>
@@ -162,51 +161,55 @@ export function ControlHubBrowserSection({
   }
 
   return (
-    <section
-      data-control-hub-browser
-      aria-label={t('Isolated Browser')}
-      className="flex flex-col gap-2.5 border-y border-border/60 py-3"
-    >
-      <BrowserSectionHeader statusText={statusText} personaText={personaText} />
+    <>
+      <SettingsSection
+        data-control-hub-browser
+        aria-label={t('Isolated Browser')}
+        title={t('Isolated Browser')}
+      >
+        <div className="flex flex-col gap-3 px-4 py-3.5">
+          <BrowserSectionHeader statusText={statusText} personaText={personaText} />
 
-      <div className="flex flex-wrap items-center gap-1.5">
-        <BrowserPrimaryAction
-          needsInstall={needsInstall}
-          needsRestart={needsRestart}
-          running={running}
-          disabled={!running || transitioning || profile.browserCap === 'onServer'}
-          startHint={!running && profile.browserCap !== 'onServer'}
-          onInstall={() => onOpen('browser')}
-          onRestart={onRestart}
-          onOpenBrowser={openBrowser}
-        />
+          <div className="flex flex-wrap items-center gap-1.5">
+            <BrowserPrimaryAction
+              needsInstall={needsInstall}
+              needsRestart={needsRestart}
+              running={running}
+              disabled={!running || transitioning || profile.browserCap === 'onServer'}
+              startHint={!running && profile.browserCap !== 'onServer'}
+              onInstall={() => onOpen('browser')}
+              onRestart={onRestart}
+              onOpenBrowser={openBrowser}
+            />
 
-        {vaultEnabled ? (
-          <Button size="compact" variant="ghost-muted" onClick={() => onOpen('vault')}>
-            <KeyRoundIcon aria-hidden />
-            <span>{t('Vault')}</span>
-          </Button>
-        ) : null}
+            {vaultEnabled ? (
+              <Button size="compact" variant="ghost-muted" onClick={() => onOpen('vault')}>
+                <KeyRoundIcon aria-hidden />
+                <span>{t('Vault')}</span>
+              </Button>
+            ) : null}
 
-        {canTransfer ? (
-          <Button size="compact" variant="ghost-muted" onClick={() => setTransferOpen(true)}>
-            <ArrowRightLeftIcon aria-hidden />
-            <span>{t('Session transfer')}</span>
-          </Button>
-        ) : null}
+            {canTransfer ? (
+              <Button size="compact" variant="ghost-muted" onClick={() => setTransferOpen(true)}>
+                <ArrowRightLeftIcon aria-hidden />
+                <span>{t('Session transfer')}</span>
+              </Button>
+            ) : null}
 
-        {personaEnabled ? (
-          <Button size="compact" variant="ghost-muted" onClick={() => onOpen('device')}>
-            <CpuIcon aria-hidden />
-            <span>{t('Identity')}</span>
-          </Button>
-        ) : null}
+            {personaEnabled ? (
+              <Button size="compact" variant="ghost-muted" onClick={() => onOpen('device')}>
+                <CpuIcon aria-hidden />
+                <span>{t('Identity')}</span>
+              </Button>
+            ) : null}
 
-        <Button size="compact" variant="ghost-muted" onClick={() => onOpen('browser')}>
-          <SettingsIcon aria-hidden />
-          <span>{t('Settings')}</span>
-        </Button>
-      </div>
+            <Button size="compact" variant="ghost-muted" onClick={() => onOpen('browser')}>
+              <SettingsIcon aria-hidden />
+              <span>{t('Settings')}</span>
+            </Button>
+          </div>
+        </div>
+      </SettingsSection>
 
       {canTransfer ? (
         <TransferAccountDialog
@@ -217,6 +220,6 @@ export function ControlHubBrowserSection({
           onOpenExtensionSettings={handleExtensionSettings}
         />
       ) : null}
-    </section>
+    </>
   )
 }

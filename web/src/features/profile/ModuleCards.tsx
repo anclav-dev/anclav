@@ -46,7 +46,7 @@ function ModuleCard({
   onConfigure: () => void
 }) {
   return (
-    <Panel role="article" aria-label={title} className="flex flex-col justify-between gap-3 rounded-md bg-transparent p-3.5 sm:p-3.5">
+    <Panel role="article" aria-label={title} className="flex flex-col justify-between gap-3 rounded-xl p-3.5 sm:p-3.5">
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 items-start gap-2.5">
           {icon}
@@ -63,7 +63,7 @@ function ModuleCard({
         />
       </div>
 
-      <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-2.5">
+      <div className="flex items-center justify-between gap-2 stage-panel-border-t pt-2.5">
         <div className="flex min-w-0 items-center gap-2">
           <Badge variant={statusVariant} size="sm">{statusLabel}</Badge>
           {hint ? <span className="truncate text-2xs text-muted-foreground">{hint}</span> : null}

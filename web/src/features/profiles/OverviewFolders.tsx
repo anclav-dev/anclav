@@ -197,7 +197,7 @@ export function TagFilterBar({ tags, activeTag, onSelect }: {
 }) {
   if (tags.length === 0) return null
   return (
-    <div role="region" aria-label={t('Filter by tag')} className="flex flex-wrap items-center gap-1 border-b border-border/60 px-4 py-1.5">
+    <div role="region" aria-label={t('Filter by tag')} className="flex flex-wrap items-center gap-1 stage-panel-border-b px-4 py-1.5">
       <TagIcon aria-hidden className="me-0.5 size-3 shrink-0 text-muted-foreground" />
       {tags.map(tag => {
         const selected = activeTag === tag

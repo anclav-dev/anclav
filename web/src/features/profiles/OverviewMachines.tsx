@@ -189,7 +189,7 @@ export function MachinesSection({
           folders={folders} pinned={pinned} onSelectAll={selection.selectAll} onClear={selection.clear}
           onCreateFolder={ids => { openCreateFolder(ids); selection.clear() }}
         />
-        <div ref={listRef} className="divide-y divide-border/60">
+        <div ref={listRef} className="stage-panel-divided">
           <MachineListBody
             ordered={ordered}
             totalProfiles={profiles?.length ?? 0}
@@ -230,7 +230,7 @@ function MachinesHeader({
   onImport?: () => void
 }) {
   return (
-    <div className="flex h-10 items-center justify-between gap-3 border-b border-border/60 px-4">
+    <div className="flex h-10 items-center justify-between gap-3 stage-panel-border-b px-4">
       {groupBy === 'folders' ? (
         <FolderTabsBar
           profiles={ordered} folders={folders} activeTab={activeTab}
@@ -302,7 +302,7 @@ function MachineListBody({ ordered, totalProfiles, activeTag, onClearTag, groupe
 
 function MachineGroupBlock({ group, renderRow }: { group: ProfileGroup; renderRow: (p: ProfileSummary) => ReactNode }) {
   return (
-    <div className="divide-y divide-border/60">
+    <div className="stage-panel-divided">
       <div className="flex h-8 items-center gap-2 bg-secondary px-4 text-xs font-medium text-muted-foreground">
         {group.kind === 'status' ? <Dot tone={group.statusKind === 'running' ? 'ok' : 'off'} /> : null}
         {group.kind === 'location' ? (

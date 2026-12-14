@@ -70,13 +70,13 @@ export function ProcessesSection({ profile }: { profile: ProfileDetail }) {
           actions={<SearchInput size="sm" className="w-56" value={query} placeholder={t('Search processes')}
             aria-label={t('Search processes')} onChange={e => setQuery(e.target.value)} />} />
         {error ? (
-          <div className="flex min-h-11 items-center gap-2 border-t border-border/60 px-4 text-xs text-muted-foreground">
+          <div className="flex min-h-11 items-center gap-2 stage-panel-border-t px-4 text-xs text-muted-foreground">
             {errorMessage(error)}
           </div>
         ) : !rows ? (
-          <div className="border-t border-border/60 px-4 py-2"><RowsSkeleton rows={SKELETON_ROWS} label={t('Loading processes')} /></div>
+          <div className="stage-panel-border-t px-4 py-2"><RowsSkeleton rows={SKELETON_ROWS} label={t('Loading processes')} /></div>
         ) : rows.length === 0 ? (
-          <div className="flex min-h-11 items-center border-t border-border/60 px-4 text-xs text-muted-foreground">
+          <div className="flex min-h-11 items-center stage-panel-border-t px-4 text-xs text-muted-foreground">
             <VisibleText text={t('No process matches «{q}»', { q: query.trim() })} />
           </div>
         ) : (

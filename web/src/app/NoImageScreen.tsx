@@ -137,7 +137,7 @@ export function NoImageScreen({ onDone, onLater, initialSshConfig, hasProfiles, 
         </header>
 
         <Panel flush className="mt-6">
-          <div className="divide-y divide-border/60">
+          <div className="stage-panel-divided">
             <GuestImageRow state={d} ready={isReady} ended={ended} importError={importError} localImage={localImage} />
             <SshHostsRow
               enabled={ssh.enabled}

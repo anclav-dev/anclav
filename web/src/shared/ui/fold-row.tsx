@@ -32,7 +32,7 @@ export function FoldRow({ icon, tone, title, badge, summary, meta, actions, open
 }) {
   const ariaLabel = label ?? (typeof title === 'string' ? title : undefined)
   return (
-    <Collapsible open={open} onOpenChange={onOpenChange} className="overflow-clip first:rounded-t-xl last:rounded-b-xl">
+    <Collapsible open={open} onOpenChange={onOpenChange} className="overflow-clip first:rounded-t-2xl last:rounded-b-2xl">
       <SettingsRow
         title={title}
         inheritance={badge}

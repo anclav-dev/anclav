@@ -126,7 +126,7 @@ export function ImportHostConfigsDialog({ profileId, open, onClose, onImported }
               {t('No custom provider configs found on this computer.')}
             </p>
           ) : items ? (
-            <div className="divide-y divide-border/60 rounded-md border border-border bg-card">
+            <div className="overflow-hidden rounded-xl stage-panel stage-panel-divided">
               {items.map(item => (
                 <DiscoveredConfigRow key={item.id} item={item} checked={!deselected.has(item.id)}
                   disabled={importing} onCheckedChange={c => toggle(item.id, c)} />

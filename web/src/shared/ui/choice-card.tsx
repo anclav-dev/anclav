@@ -18,8 +18,8 @@ const SIZE: Record<ChoiceCardSize, string> = {
   compact: 'gap-1 rounded-md px-2.5 py-2 text-xs',
 }
 const CHOSEN: Record<ChoiceCardTone, string> = {
-  primary: 'border-foreground/32',
-  destructive: 'border-destructive/60 bg-destructive/8',
+  primary: 'border border-foreground/32',
+  destructive: 'border border-destructive/60 bg-destructive/8',
 }
 
 export function ChoiceCard({ chosen = false, tone = 'primary', size = 'default', title, description, children, className = '',
@@ -33,11 +33,11 @@ export function ChoiceCard({ chosen = false, tone = 'primary', size = 'default',
   description?: ReactNode
 }) {
   const look = cn(
-    'flex min-w-0 cursor-pointer flex-col items-start border text-start transition-colors duration-hover ease-out',
+    'flex min-w-0 cursor-pointer flex-col items-start text-start transition-colors duration-hover ease-out',
     'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
     'disabled:cursor-not-allowed disabled:opacity-64',
     SIZE[size],
-    chosen ? CHOSEN[tone] : 'border-border/60 any-hover:enabled:hover:bg-accent/60',
+    chosen ? CHOSEN[tone] : 'stage-panel any-hover:enabled:hover:bg-accent/60',
     className,
   )
   return (

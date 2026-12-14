@@ -15,6 +15,7 @@ import { profileModulesOf } from '~/shared/profile-modes'
 import { useProfileSummary } from '~/shared/profiles-store'
 import { Button, InlineButton } from '~/shared/ui/button'
 import { ListRowButton } from '~/shared/ui/list-row'
+import { SettingsSection } from '~/shared/ui/settings/settings-layout'
 import { Spinner } from '~/shared/ui/spinner'
 import { VisibleText } from '~/shared/ui/visible-text'
 
@@ -47,7 +48,7 @@ function ModuleRow({
           className="size-3.5 text-muted-foreground transition-transform duration-hover ease-out group-hover:translate-x-0.5 motion-reduce:transition-none motion-reduce:transform-none"
         />
       )}
-      className="group px-2 transition-[background-color,scale,transform] duration-press ease-out active:scale-[0.99] motion-reduce:transition-none motion-reduce:transform-none motion-reduce:active:scale-100"
+      className="group px-4 first:rounded-t-2xl last:rounded-b-2xl transition-[background-color,scale,transform] duration-press ease-out active:scale-[0.99] motion-reduce:transition-none motion-reduce:transform-none motion-reduce:active:scale-100"
       onClick={onClick}
     />
   )
@@ -148,17 +149,18 @@ export function ControlHubModules({
   ].filter(Boolean).join(' · ')
 
   return (
-    <section data-control-hub-modules className="flex flex-col gap-2">
-      <div className="flex items-center justify-between gap-3">
-        <h2 className="text-sm font-medium text-foreground">{t('Connected modules')}</h2>
-        <Button size="xs" variant="ghost-muted" onClick={() => onOpen('modules')}>
+    <SettingsSection
+      data-control-hub-modules
+      title={t('Connected modules')}
+      headerAction={(
+        <Button size="xs" variant="outline" onClick={() => onOpen('modules')}>
           <PlusIcon aria-hidden />
           <span>{t('Manage modules')}</span>
         </Button>
-      </div>
-
+      )}
+    >
       {hasAnyOptionalModule ? (
-        <div className="divide-y divide-border/60 border-y border-border/60">
+        <>
           {modules.agentsEnabled ? (
             <AgentsModuleRow id={profile.id} onOpen={() => onOpen('providers')} />
           ) : null}
@@ -183,15 +185,15 @@ export function ControlHubModules({
               onClick={() => onOpen('device')}
             />
           ) : null}
-        </div>
+        </>
       ) : (
-        <p className="text-xs text-muted-foreground">
+        <p className="px-4 py-3 text-xs text-muted-foreground">
           {t('Optional modules like AI Agents, Isolated Browser, Vault, and Device Identity are off.')}{' '}
           <InlineButton tone="muted" onClick={() => onOpen('modules')}>
             {t('Manage modules')}
           </InlineButton>
         </p>
       )}
-    </section>
+    </SettingsSection>
   )
 }

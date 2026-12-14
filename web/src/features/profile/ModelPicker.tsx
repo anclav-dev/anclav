@@ -76,7 +76,7 @@ export function ModelPicker({ models, onChange, fetch, disabled = false }: {
       </div>
       {failure ? <FailureNote error={failure} /> : null}
       {offered ? (
-        <div className="flex flex-col gap-1.5 rounded-md border border-border/60 bg-card p-2">
+        <div className="flex flex-col gap-1.5 rounded-xl stage-panel p-2">
           <Input size="sm" spellCheck={false} placeholder={t('Filter')} aria-label={t('Filter the models')} value={filter}
             onChange={e => setFilter(e.currentTarget.value)} />
           {shown.length === 0 ? (

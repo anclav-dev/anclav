@@ -21,9 +21,9 @@ export type ColorPreset = {
 }
 
 /** anclav Carbon dark default reference hex values (`styles/t3.css`). */
-export const DEFAULT_BACKGROUND = '#0d0d0d'
-export const DEFAULT_SURFACE = '#171717'
-export const DEFAULT_FIELD = '#222222'
+export const DEFAULT_BACKGROUND = '#080808'
+export const DEFAULT_SURFACE = '#111111'
+export const DEFAULT_FIELD = '#161616'
 export const DEFAULT_FOREGROUND = '#ededed'
 /** sRGB equivalent of `oklch(0.57 0.175 45)` (`--brand-accent`, WCAG AA 4.79:1 with `#ffffff`). */
 export const DEFAULT_ACCENT = '#c64a00'
@@ -47,8 +47,8 @@ export const PICKER_THUMB_SHADOW = '0 0 0 1px rgba(0, 0, 0, 0.72), 0 1px 3px rgb
 
 /** Curated quick swatches tailored to each colour role. */
 export const ROLE_SWATCHES: Record<ColorRole, readonly string[]> = {
-  background: ['#0d0d0d', '#000000', '#0b0f17', '#0d1117', '#121316', '#0e0b16', '#07110d', '#141210'],
-  surface: ['#171717', '#111111', '#121824', '#161b22', '#1a1c21', '#171324', '#0e1d17', '#1e1b18'],
+  background: ['#080808', '#000000', '#0b0f17', '#0d1117', '#121316', '#0e0b16', '#07110d', '#141210'],
+  surface: ['#111111', '#171717', '#121824', '#161b22', '#1a1c21', '#171324', '#0e1d17', '#1e1b18'],
   foreground: ['#ededed', '#ffffff', '#e4e4e7', '#d4d4d8', '#f4f1ea', '#e2e8f0', '#dbeafe', '#d1fae5'],
   accent: ['#c64a00', '#10b981', '#06b6d4', '#6366f1', '#8b5cf6', '#f43f5e', '#f59e0b', '#a1a1aa'],
 }

@@ -81,6 +81,10 @@ mmdebstrap --variant=minbase --components=main \
   --customize-hook="chroot \"\$1\" /bin/bash -s < $SRC/builder/customize.sh" \
   "$SUITE" "$TARGET" "$MIRROR"
 
+if [ "$ARCH" = "amd64" ]; then
+  bash "$SRC/builder/build-kernel-amd64.sh" "$TARGET" "$SRC" "${KERNEL_CACHE_DIR:-}"
+fi
+
 mkdir -p "$OUT"
 bash "$SRC/builder/build-system.sh" "$TARGET" "$SRC" "$OUT" "$PROXY"
 du -sh "$TARGET" | tee "$OUT/used-size.txt"

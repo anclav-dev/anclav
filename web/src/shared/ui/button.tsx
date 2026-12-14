@@ -58,7 +58,7 @@ const buttonVariants = cva(
         outline:
           "[--control-icon-color:var(--muted-foreground)] border-input text-foreground [:hover,[data-pressed]]:border-foreground/32 [:hover,[data-pressed]]:bg-accent",
         secondary:
-          "border-transparent bg-secondary text-secondary-foreground [:active,[data-pressed]]:bg-secondary/80 [:hover,[data-pressed]]:bg-accent",
+          "border-transparent bg-secondary text-secondary-foreground [:active,[data-pressed]]:bg-accent [:hover,[data-pressed]]:bg-accent",
         // Compact card-surface button/chip (e.g. Overview «Continue» strip):
         // #0a0a0a fill, 1 px #1f1f1f hairline, crisp hover.
         surface:

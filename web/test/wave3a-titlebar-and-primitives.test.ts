@@ -308,7 +308,7 @@ describe('Wave 3A: Core primitives & WCAG AA brand contrast', () => {
     const t3 = read('../src/styles/t3.css')
     assert.match(t3, /--brand-accent:\s*oklch\(0\.57 0\.175 45\);/)
     assert.match(t3, /--brand-accent-foreground:\s*#ffffff;/)
-    assert.match(t3, /--sidebar:\s*#171717;/)
+    assert.match(t3, /--sidebar:\s*#111111;/)
     assert.match(t3, /--sidebar-row-hover:\s*rgb\(255 255 255 \/ 5%\);/)
     assert.match(t3, /--sidebar-row-selected:\s*rgb\(255 255 255 \/ 9%\);/)
     assert.match(t3, /--app-sidebar-width:\s*236px;/)

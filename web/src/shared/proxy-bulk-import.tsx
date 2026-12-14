@@ -43,7 +43,7 @@ function BulkEntryRow({ entry, check, checking }: {
   const flag = countryFlag(check?.country)
   const reason = check && !check.ok && check.why ? whyWords(check.why) : ''
   return (
-    <div className="flex min-h-8 items-center gap-2 border-b border-border/60 px-3 py-1.5 text-xs last:border-b-0">
+    <div className="flex min-h-8 items-center gap-2 px-3 py-1.5 text-xs">
       <span className="flex w-4 shrink-0 items-center justify-center">
         {checking && !check ? <Spinner className="size-3" /> : <Dot tone={checkTone(check)} />}
       </span>
@@ -105,7 +105,7 @@ function BulkImportResults({ parsed, checks, checking }: {
     <div className="flex flex-col gap-2">
       <BulkSummary parsed={parsed} checks={checks} checking={checking} />
       {parsed.entries.length > 0 ? (
-        <div className="max-h-56 overflow-y-auto rounded-md border border-border/60 bg-card">
+        <div className="max-h-56 overflow-y-auto rounded-xl stage-panel stage-panel-divided">
           {parsed.entries.map(entry => (
             <BulkEntryRow key={entry.key} entry={entry} check={checks[entry.key]} checking={checking} />
           ))}

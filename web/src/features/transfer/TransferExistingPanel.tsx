@@ -180,7 +180,7 @@ function ComparisonTable({ transfer, profile }: {
     <div className="overflow-x-auto">
       <table className="w-full border-collapse text-left text-xs">
         <thead>
-          <tr className="divide-x divide-border/60 border-b border-border/60 bg-muted/32 text-2xs text-muted-foreground">
+          <tr className="divide-x divide-border/60 border-b border-border/60 bg-muted/40 text-2xs text-muted-foreground">
             <th className="px-4 py-2.5 font-medium">{t('Property')}</th>
             <th className="px-4 py-2.5 font-medium">{t('Source browser')}</th>
             <th className="px-4 py-2.5 font-medium">{t('Selected profile')}</th>

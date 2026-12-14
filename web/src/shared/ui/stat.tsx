@@ -1,6 +1,6 @@
 /* Numbers at a glance (the Overview and Processes): `StatStrip` + `Stat`
-   (equal #0a0a0a KPI cards with 1 px #1f1f1f hairline border, top label +
-   14 px icon, 24 px medium tabular figure, 11 px concise facts); `StatCard`
+   (equal transparent `stage-panel` KPI cards with quiet 1 px outline, top label
+   + 14 px icon, 24 px medium tabular figure, 11 px concise facts); `StatCard`
    (one number told more fully with a chart); `DayBars` (small bar chart of a
    few days in inline SVG, one series, the last day in the accent, nothing to
    hover; docs/DESIGN.md §14). */
@@ -43,7 +43,7 @@ export function Stat({ icon, label, value, note, visual }: {
   visual?: ReactNode
 }) {
   return (
-    <div className="flex min-w-0 flex-col gap-1.5 rounded-lg bg-card px-4 py-3 hairline">
+    <div className="flex min-w-0 flex-col gap-1.5 rounded-2xl stage-panel px-4 py-3">
       <span className="flex items-center justify-between gap-2 text-xs text-muted-foreground [&>svg]:size-3.5 [&>svg]:shrink-0">
         <span className="truncate">{label}</span>
         {icon}

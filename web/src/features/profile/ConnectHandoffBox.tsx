@@ -121,7 +121,7 @@ function CopyRow({ label, value, copyLabel, toast, onCopy }: {
   onCopy: (value: string, toast: string) => void
 }) {
   return (
-    <div className="flex items-center justify-between gap-2 rounded-sm border border-border/60 bg-card px-2.5 py-1.5">
+    <div className="flex items-center justify-between gap-2 rounded-md stage-panel px-2.5 py-1.5">
       <span className="shrink-0 text-xs text-muted-foreground">{label}</span>
       <span className="min-w-0 flex-1 truncate text-right font-mono text-xs text-foreground select-text">
         <VisibleText text={value} />

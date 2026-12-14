@@ -201,12 +201,12 @@ function Files({ title, note, files, count, more, action }: {
   const chunks: string[][] = []
   for (let i = 0; i < files.length; i += CHUNK) chunks.push(files.slice(i, i + CHUNK))
   return (
-    <div className="flex flex-col gap-1.5 rounded-md border border-border/60 bg-card px-3 py-2">
+    <div className="flex flex-col gap-1.5 rounded-xl stage-panel px-3 py-2">
       <div className="flex flex-col gap-0.5">
         <span className="font-medium text-foreground">{title}</span>
         <span className="text-2xs text-muted-foreground">{note}</span>
       </div>
-      <div className="divide-y divide-border/60">
+      <div className="stage-panel-divided">
         {chunks.map((chunk, i) => {
           const rows = chunk.map(file => (
             <div key={file} className="flex h-7 min-w-0 items-center gap-2">
@@ -216,7 +216,7 @@ function Files({ title, note, files, count, more, action }: {
             </div>
           ))
           // The first chunk is where the fold opens: shown at once.
-          return i === 0 ? <div key={i} className="divide-y divide-border/60">{rows}</div> : <NearView key={i} estimate={chunk.length * ROW_PX}>{rows}</NearView>
+          return i === 0 ? <div key={i} className="stage-panel-divided">{rows}</div> : <NearView key={i} estimate={chunk.length * ROW_PX}>{rows}</NearView>
         })}
       </div>
       {count > files.length ? (

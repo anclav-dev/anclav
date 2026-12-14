@@ -99,7 +99,7 @@ export function CodeThemePreview({ theme }: { theme: CodeThemeId }) {
         fontSize: 'var(--code-font-size, var(--text-xs))',
       }}
     >
-      <div className="flex items-center justify-between border-b border-border/60 bg-muted/32 px-2.5 py-1 text-2xs">
+      <div className="flex items-center justify-between border-b border-border/60 bg-muted/40 px-2.5 py-1 text-2xs">
         <span style={{ color: c.comment }}>route.ts</span>
         <span className="inline-flex items-center gap-1.5 tabular-nums">
           <span style={{ color: c.addedFg }}>+1</span>

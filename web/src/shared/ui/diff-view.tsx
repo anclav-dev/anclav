@@ -210,7 +210,7 @@ function DiffHeader({
   const fileName = path.split('/').at(-1) ?? path
   const statusLabel = parsed.isNew ? t('New') : parsed.isDeleted ? t('Deleted') : null
   return (
-    <div className="flex flex-wrap items-center gap-2 border-b border-border/60 bg-muted/32 px-3 py-1.5 text-xs">
+    <div className="flex flex-wrap items-center gap-2 border-b border-border/60 bg-muted/40 px-3 py-1.5 text-xs">
       <FileGlyph name={fileName} />
       <span className="min-w-0 truncate font-mono text-foreground">
         <VisibleText text={path} />
