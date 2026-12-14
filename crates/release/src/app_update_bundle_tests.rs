@@ -1,0 +1,112 @@
+use std::sync::atomic::AtomicBool;
+
+use super::*;
+use crate::manifest::{SigningKey, sha256_hex};
+use crate::test_server::TestServer;
+
+fn sample_manifest(url: &str, payload: &[u8]) -> AppUpdateManifest {
+    AppUpdateManifest {
+        format: FORMAT,
+        version: "0.1.1".into(),
+        published_at: Some("2026-12-14T12:00:00Z".into()),
+        notes: Some("In-app updates and performance polish.".into()),
+        release_url: "https://github.com/anclav-dev/anclav/releases/tag/v0.1.1".into(),
+        macos_arm64: AppUpdateAsset {
+            file: "anclav-0.1.1-macos-arm64.app.tar.gz".into(),
+            url: url.into(),
+            bytes: payload.len() as u64,
+            sha256: sha256_hex(payload),
+        },
+    }
+}
+
+#[test]
+fn signed_manifest_verifies_and_rejects_tampering_or_wrong_key() {
+    let (key, _) = SigningKey::generate().unwrap();
+    let (other, _) = SigningKey::generate().unwrap();
+    let payload = b"fake-app-archive-bytes";
+    let manifest = sample_manifest(
+        "https://github.com/anclav-dev/anclav/releases/download/v0.1.1/anclav-0.1.1-macos-arm64.app.tar.gz",
+        payload,
+    );
+    let bytes = manifest.to_bytes().unwrap();
+    let sig = key.sign(&bytes);
+
+    let verified = AppUpdateManifest::parse_and_verify(&key.public_key(), &bytes, &sig, false).unwrap();
+    assert_eq!(verified, manifest);
+
+    assert!(matches!(
+        AppUpdateManifest::parse_and_verify(&other.public_key(), &bytes, &sig, false),
+        Err(ReleaseError::BadSignature)
+    ));
+    let mut tampered = bytes.clone();
+    tampered[0] ^= 0x01;
+    assert!(matches!(
+        AppUpdateManifest::parse_and_verify(&key.public_key(), &tampered, &sig, false),
+        Err(ReleaseError::BadSignature)
+    ));
+}
+
+#[test]
+fn rejects_non_allowlisted_asset_urls_and_bad_filenames() {
+    let (key, _) = SigningKey::generate().unwrap();
+    let payload = b"abc";
+    for bad_url in [
+        "https://evil.example/anclav-0.1.1-macos-arm64.app.tar.gz",
+        "http://github.com/anclav-dev/anclav/releases/download/v0.1.1/a.app.tar.gz",
+        "https://github.com/other/repo/releases/download/v0.1.1/a.app.tar.gz",
+    ] {
+        let m = sample_manifest(bad_url, payload);
+        let bytes = m.to_bytes().unwrap();
+        let sig = key.sign(&bytes);
+        assert!(matches!(
+            AppUpdateManifest::parse_and_verify(&key.public_key(), &bytes, &sig, false),
+            Err(ReleaseError::Malformed(_))
+        ));
+    }
+}
+
+#[test]
+fn fetches_signed_manifest_and_downloads_verified_archive_with_progress() {
+    let (key, _) = SigningKey::generate().unwrap();
+    let payload = vec![0x5a_u8; 64 * 1024];
+    let archive_path = "anclav-0.1.1-macos-arm64.app.tar.gz";
+
+    let server_for_asset = TestServer::start(&[(archive_path, payload.as_slice())]);
+    let asset_url = format!("{}/{archive_path}", server_for_asset.base);
+    let manifest = sample_manifest(&asset_url, &payload);
+    let manifest_bytes = manifest.to_bytes().unwrap();
+    let sig = key.sign(&manifest_bytes);
+
+    let meta_server = TestServer::start(&[
+        (APP_UPDATE_MANIFEST_FILE, manifest_bytes.as_slice()),
+        (APP_UPDATE_SIGNATURE_FILE, sig.as_bytes()),
+    ]);
+    let fetched = fetch_signed_app_manifest_inner(&meta_server.base, &key.public_key(), true).unwrap();
+    assert_eq!(fetched, manifest);
+
+    let dir = tempfile::tempdir().unwrap();
+    let dest = dir.path().join(archive_path);
+    let mut seen = Vec::new();
+    let cancel = AtomicBool::new(false);
+    download_verified_app_archive_inner(
+        &fetched.macos_arm64,
+        &dest,
+        &mut |done, total| seen.push((done, total)),
+        &cancel,
+        true,
+    )
+    .unwrap();
+    assert_eq!(fs::read(&dest).unwrap(), payload);
+    assert_eq!(seen.last(), Some(&(payload.len() as u64, payload.len() as u64)));
+
+    // Corrupt hash is refused and leaves no output file behind.
+    let mut bad_asset = fetched.macos_arm64.clone();
+    bad_asset.sha256 = "0".repeat(64);
+    let dest_bad = dir.path().join("bad.app.tar.gz");
+    assert!(matches!(
+        download_verified_app_archive_inner(&bad_asset, &dest_bad, &mut |_, _| {}, &cancel, true),
+        Err(ReleaseError::Damaged(_))
+    ));
+    assert!(!dest_bad.exists());
+}

@@ -1,11 +1,13 @@
 /* Settings → General → About: opt-in app update check UI states and URL allowlist. */
 import { strict as assert } from 'node:assert'
-import { describe, it } from 'node:test'
+import { afterEach, describe, it } from 'node:test'
 
 import { h, renderUi, screen, userClick, waitFor } from './render.ts'
+import { SidebarUpdateButton } from '../src/app/SidebarUpdateButton.tsx'
 import { VersionRow } from '../src/features/settings/components/AppSections.tsx'
 import { isSafeAppReleaseUrl } from '../src/features/settings/components/app-update.ts'
 import { CoreError, type AppUpdateCheck } from '../src/shared/api.ts'
+import { resetAppUpdateStoreForTest } from '../src/shared/app-update-store.ts'
 
 const UP_TO_DATE: AppUpdateCheck = {
   currentVersion: '0.1.0',
@@ -23,6 +25,7 @@ const UPDATE_AVAILABLE: AppUpdateCheck = {
 }
 
 describe('VersionRow app update check', () => {
+  afterEach(() => resetAppUpdateStoreForTest())
   it('stays strictly opt-in on mount and shows up-to-date status after clicking Check for updates', async () => {
     let calls = 0
     renderUi(h(VersionRow, {
@@ -99,6 +102,93 @@ describe('VersionRow app update check', () => {
       const alert = screen.getByRole('alert')
       assert.match(alert.textContent ?? '', /Could not reach GitHub Releases/)
     })
+  })
+
+  it('shows Download update for installable releases and Restart to update when ready', async () => {
+    resetAppUpdateStoreForTest({
+      check: { ...UPDATE_AVAILABLE, canInstall: true, downloadBytes: 39_000_000 },
+      progress: { state: 'idle' },
+    })
+    const view = renderUi(h(VersionRow, { version: '0.1.0' }))
+    assert.ok(screen.getByRole('button', { name: 'Download update' }))
+    view.unmount()
+
+    resetAppUpdateStoreForTest({
+      check: { ...UPDATE_AVAILABLE, canInstall: true },
+      progress: { state: 'ready', version: '0.2.0' },
+    })
+    renderUi(h(VersionRow, { version: '0.1.0' }))
+    assert.ok(screen.getByRole('button', { name: 'Restart to update' }))
+    assert.ok(screen.getByText(/Update ready \(v0\.2\.0\)/))
+  })
+})
+
+describe('SidebarUpdateButton states', () => {
+  afterEach(() => resetAppUpdateStoreForTest())
+
+  it('stays hidden when idle or dismissed, and shows popover details when available', async () => {
+    resetAppUpdateStoreForTest({ check: UP_TO_DATE, progress: { state: 'idle' } })
+    const empty = renderUi(h(SidebarUpdateButton))
+    assert.equal(empty.container.textContent, '')
+    empty.unmount()
+
+    resetAppUpdateStoreForTest({
+      check: {
+        ...UPDATE_AVAILABLE,
+        canInstall: true,
+        downloadBytes: 38_000_000,
+        notes: 'Faster scrolling and signed updates.',
+      },
+      progress: { state: 'idle' },
+    })
+    renderUi(h(SidebarUpdateButton))
+    const trigger = screen.getByRole('button', { name: /Update available/ })
+    assert.ok(trigger)
+    await userClick(trigger)
+    await waitFor(() => assert.ok(screen.getByText('Faster scrolling and signed updates.')))
+    assert.ok(screen.getByRole('button', { name: 'Download update' }))
+    await userClick(screen.getByRole('button', { name: 'Later' }))
+    await waitFor(() => assert.equal(screen.queryByRole('button', { name: /Update available/ }), null))
+  })
+
+  it('renders downloading progress, verifying, ready restart CTA, and failed retry cleanly', () => {
+    resetAppUpdateStoreForTest({
+      check: { ...UPDATE_AVAILABLE, canInstall: true },
+      progress: { state: 'downloading', version: '0.2.0', done: 20_000_000, total: 40_000_000 },
+    })
+    const dl = renderUi(h(SidebarUpdateButton))
+    const bar = screen.getByRole('progressbar')
+    assert.equal(bar.getAttribute('aria-valuenow'), '50')
+    assert.ok(screen.getByRole('button', { name: 'Cancel download' }))
+    dl.unmount()
+
+    resetAppUpdateStoreForTest({
+      check: { ...UPDATE_AVAILABLE, canInstall: true },
+      progress: { state: 'verifying', version: '0.2.0' },
+    })
+    const ver = renderUi(h(SidebarUpdateButton))
+    assert.ok(screen.getByText('Verifying update…'))
+    ver.unmount()
+
+    resetAppUpdateStoreForTest({
+      check: { ...UPDATE_AVAILABLE, canInstall: true },
+      progress: { state: 'ready', version: '0.2.0' },
+    })
+    const ready = renderUi(h(SidebarUpdateButton))
+    assert.ok(screen.getByRole('button', { name: /Restart to update/ }))
+    ready.unmount()
+
+    resetAppUpdateStoreForTest({
+      check: { ...UPDATE_AVAILABLE, canInstall: true },
+      progress: {
+        state: 'failed',
+        version: '0.2.0',
+        error: { kind: 'failed', code: 'appUpdate', params: { why: 'unreachable' } },
+      },
+    })
+    renderUi(h(SidebarUpdateButton))
+    assert.ok(screen.getByText('Update failed'))
+    assert.ok(screen.getByRole('button', { name: 'Retry' }))
   })
 })
 

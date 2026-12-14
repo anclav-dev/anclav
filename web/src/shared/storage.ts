@@ -68,6 +68,8 @@ export const STORAGE_KEYS = {
   lastExternalEditor: local('anclav.external.lastEditor'),
   /** Per-profile Control Hub block visibility overrides (`shared/hub-layout-store.ts`). */
   hubLayout: local('anclav.hub.layout'),
+  /** App version dismissed from the sidebar update pill (`shared/app-update-store.ts`). */
+  dismissedUpdateVersion: local('anclav.update.dismissed'),
 
   // The preview's stand-in for the core's settings (`api-preview.ts`): it
   // outlives the reload a language change makes.

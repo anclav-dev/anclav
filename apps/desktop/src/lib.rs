@@ -12,6 +12,7 @@ mod activity;
 mod agent_ssh;
 mod app_log;
 mod app_update;
+mod app_update_install;
 mod bridge;
 mod browser;
 mod browser_addons;
@@ -163,6 +164,8 @@ pub struct Shared {
     pending_transfers: transfer::PendingTransfers,
     /// Native open/save paths chosen for encrypted `.anclav` profile bundles.
     bundle_paths: bundle::BundlePaths,
+    /// In-app desktop update download and staged bundle verification state.
+    app_updates: app_update_install::AppUpdates,
 }
 
 impl Shared {
@@ -190,6 +193,7 @@ impl Shared {
             pending_server_wg: servers_wg::PendingServerWg::default(),
             pending_transfers: transfer::PendingTransfers::default(),
             bundle_paths: bundle::BundlePaths::default(),
+            app_updates: app_update_install::AppUpdates::default(),
         }
     }
 }

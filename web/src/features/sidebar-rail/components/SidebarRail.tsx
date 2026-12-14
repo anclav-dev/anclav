@@ -32,12 +32,14 @@ function RailButton({ item }: { item: RailItem }) {
   )
 }
 
-export function SidebarRail({ home, items, list, search, transfer, account, onUnfold }: {
+export function SidebarRail({ home, items, list, update, search, transfer, account, onUnfold }: {
   /** The wordmark button (home). */
   home: ReactNode
   items: RailItem[]
   /** The panel's profiles list: its icon unfolds the panel where the list lives. */
   list: { label: string; icon: ReactNode }
+  /** Optional app update indicator sitting above quick search. */
+  update?: ReactNode
   /** Quick search / switcher icon sitting directly above the account menu. */
   search?: RailItem
   /** Optional incoming session-transfer icon sitting right above Settings. */
@@ -55,6 +57,7 @@ export function SidebarRail({ home, items, list, search, transfer, account, onUn
       <span aria-hidden className="my-1.5 h-px w-6 bg-border" />
       <RailButton item={{ label: list.label, icon: list.icon, onClick: onUnfold }} />
       <div className="mt-auto flex flex-col items-center gap-1.5">
+        {update}
         {search ? <RailButton item={search} /> : null}
         {transfer ? <RailButton item={transfer} /> : null}
         {account}

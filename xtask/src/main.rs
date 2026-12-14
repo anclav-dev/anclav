@@ -27,6 +27,7 @@
 //! - `builder-proxy --socket <path> [--pidfile <path>]` minimal host HTTP/CONNECT
 //!   proxy over a Unix socket for the image builder VM (`builder_proxy.rs`)
 
+mod app_release;
 mod build;
 mod builder_proxy;
 mod bundle;
@@ -68,12 +69,12 @@ fn main() -> Result<()> {
         }
         "guest-agent" => guest_agent(&root)?,
         "remote-part" => remote_part::build(&root)?,
-        "release-key" | "release" => {
+        "release-key" | "release" | "sign-app-update" => {
             let args: Vec<String> = std::env::args().skip(2).collect();
-            if cmd == "release" {
-                release::make(&root, &args)?;
-            } else {
-                release::key(&root, &args)?;
+            match cmd.as_str() {
+                "release" => release::make(&root, &args)?,
+                "sign-app-update" => app_release::sign_app_update(&root, &args)?,
+                _ => release::key(&root, &args)?,
             }
             Vec::new()
         }

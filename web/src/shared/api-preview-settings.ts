@@ -1,7 +1,7 @@
 /* App settings, terminal settings, usage and entry-route state for the browser
    preview (`api-preview.ts`). Never used by the app with its core. */
 import type {
-  AppSettings, CoreApi, DoctorReportView, EntryOverrideView, EntryRouteView, ExternalAppView, McpClientView,
+  AppSettings, AppUpdateProgress, CoreApi, DoctorReportView, EntryOverrideView, EntryRouteView, ExternalAppView, McpClientView,
   ProfileSummary, TerminalSettings, UiSettings,
 } from './api-types'
 import { previewOverview } from './api-preview-overview'
@@ -26,6 +26,18 @@ function readUi(): UiSettings {
 }
 
 const uiSizeListeners = new Set<(uiSize: number) => void>()
+const appUpdateListeners = new Set<(p: AppUpdateProgress) => void>()
+let appUpdateProgress: AppUpdateProgress = { state: 'idle' }
+let previewUpdateTimer: ReturnType<typeof setInterval> | null = null
+
+function emitPreviewAppUpdate(next: AppUpdateProgress) {
+  appUpdateProgress = next
+  for (const l of appUpdateListeners) l(next)
+}
+
+function hasPreviewUpdateFlag(): boolean {
+  return typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('preview-update') === '1'
+}
 
 const DEFAULT_ENTRY: EntryRouteView = { kind: 'off', hasPassword: false }
 const DEFAULT_OVERRIDE: EntryOverrideView = { mode: 'inherit', effective: DEFAULT_ENTRY }
@@ -121,7 +133,8 @@ type SettingsPreviewKeys =
   | 'importImage'
   | 'importImageFrom' | 'removeOldImages' | 'setIdle' | 'setUpdateHarnesses' | 'setMenuBarIcon'
   | 'setRemoveOldImages' | 'harnessCacheStatus' | 'clearHarnessCache' | 'copyDiagnostics'
-  | 'checkAppUpdate' | 'openAppReleaseUrl' | 'listExternalApps' | 'connectExternalApp'
+  | 'checkAppUpdate' | 'appUpdateStatus' | 'downloadAppUpdate' | 'cancelAppUpdate'
+  | 'installAppUpdate' | 'onAppUpdate' | 'openAppReleaseUrl' | 'listExternalApps' | 'connectExternalApp'
   | 'getDefaultEntry' | 'setDefaultEntry' | 'chooseDefaultEntryWireguard' | 'setDefaultEntryWireguardText'
   | 'getProfileEntry' | 'setProfileEntry' | 'chooseProfileEntryWireguard' | 'setProfileEntryWireguardText'
 
@@ -145,6 +158,66 @@ function previewEntryApi(later: <T>(value: T) => Promise<T>) {
     setProfileEntryWireguardText: () => {
       const custom: EntryRouteView = { kind: 'wireguard', endpoint: '198.51.100.10:51820', address: '10.66.66.2/32', hasPassword: false }
       return later({ mode: 'custom' as const, custom, effective: custom })
+    },
+  }
+}
+
+function previewAppUpdateApi(later: <T>(value: T) => Promise<T>) {
+  return {
+    checkAppUpdate: () => {
+      if (hasPreviewUpdateFlag()) {
+        return later({
+          currentVersion: settings.about.version,
+          latestVersion: '0.1.1',
+          updateAvailable: true,
+          releaseUrl: 'https://github.com/anclav-dev/anclav/releases/tag/v0.1.1',
+          publishedAt: '2026-12-15T10:00:00Z',
+          canInstall: true,
+          downloadBytes: 39_400_000,
+          notes: 'Signed 1-click in-app updates, faster browser scrolling, and lower idle memory usage.',
+        })
+      }
+      return later({
+        currentVersion: settings.about.version,
+        latestVersion: settings.about.version,
+        updateAvailable: false,
+        releaseUrl: `https://github.com/anclav-dev/anclav/releases/tag/v${settings.about.version}`,
+        canInstall: false,
+      })
+    },
+    appUpdateStatus: () => later(appUpdateProgress),
+    downloadAppUpdate: () => {
+      if (previewUpdateTimer !== null) clearInterval(previewUpdateTimer)
+      const total = 39_400_000
+      let step = 0
+      emitPreviewAppUpdate({ state: 'downloading', version: '0.1.1', done: 0, total })
+      previewUpdateTimer = setInterval(() => {
+        step += 1
+        if (step <= 4) {
+          emitPreviewAppUpdate({ state: 'downloading', version: '0.1.1', done: Math.round((total * step) / 4), total })
+        } else if (step === 5) {
+          emitPreviewAppUpdate({ state: 'verifying', version: '0.1.1' })
+        } else {
+          if (previewUpdateTimer !== null) clearInterval(previewUpdateTimer)
+          previewUpdateTimer = null
+          emitPreviewAppUpdate({ state: 'ready', version: '0.1.1' })
+        }
+      }, 260)
+      return later(undefined)
+    },
+    cancelAppUpdate: () => {
+      if (previewUpdateTimer !== null) clearInterval(previewUpdateTimer)
+      previewUpdateTimer = null
+      emitPreviewAppUpdate({ state: 'cancelled' })
+      return later(undefined)
+    },
+    installAppUpdate: () => {
+      emitPreviewAppUpdate({ state: 'idle' })
+      return later(undefined)
+    },
+    onAppUpdate(listener: (p: AppUpdateProgress) => void) {
+      appUpdateListeners.add(listener)
+      return () => { appUpdateListeners.delete(listener) }
     },
   }
 }
@@ -244,12 +317,7 @@ export function previewSettingsApi(
     setUpdateHarnesses: on => later({ ...settings, updateHarnesses: on }),
     setMenuBarIcon: on => later({ ...settings, menuBarIcon: on }),
     copyDiagnostics: () => later('=== anclav diagnostic report ===\nversion: 0.1.0 (preview)\n'),
-    checkAppUpdate: () => later({
-      currentVersion: settings.about.version,
-      latestVersion: settings.about.version,
-      updateAvailable: false,
-      releaseUrl: `https://github.com/anclav-dev/anclav/releases/tag/v${settings.about.version}`,
-    }),
+    ...previewAppUpdateApi(later),
     openAppReleaseUrl: nothing,
     setRemoveOldImages: on => later({ ...settings, oldImages: { ...settings.oldImages, removeOnImport: on } }),
     harnessCacheStatus: () => later(settings.harnessCache ?? { count: 0, totalBytes: 0, entries: [] }),

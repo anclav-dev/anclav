@@ -14,6 +14,7 @@ import { UnlockStoreDialog } from '~/features/settings'
 import { onShowTerminalTab } from '~/features/terminal'
 import { refreshPendingTransfers, usePendingTransfers } from '~/features/transfer'
 import { api } from '~/shared/api'
+import { startAppUpdateMonitor } from '~/shared/app-update-store'
 import { cn } from '~/shared/lib/cn'
 import { watchSidebarWidth } from '~/shared/lib/panel-size'
 import { useShortcutHints } from '~/shared/lib/shortcut-hints'
@@ -105,6 +106,7 @@ function ProfileFollower({ openProfile, openSettings, openTransfer }: {
     openTransfer(id)
   }), [openTransfer])
   useEffect(() => {
+    startAppUpdateMonitor()
     if (window.location.hash) return
     void refreshPendingTransfers().then(items => {
       const newest = items[0]

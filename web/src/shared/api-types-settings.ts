@@ -3,6 +3,7 @@
 import type { Lang } from './i18n'
 import type { ImageInfo } from './api-types-image'
 import type { Overview } from './api-types-overview'
+import type { CoreErrorData } from './core-error-types'
 
 export type Use = { memory: number; cpu?: number; up?: number }
 
@@ -66,7 +67,22 @@ export type AppUpdateCheck = {
   updateAvailable: boolean
   releaseUrl: string
   publishedAt?: string
+  /** True when a signed `.app.tar.gz` update can be installed in place. */
+  canInstall?: boolean
+  /** Signed `.app.tar.gz` archive size in bytes, when available. */
+  downloadBytes?: number
+  /** Concise release notes from the signed manifest, when available. */
+  notes?: string
 }
+
+/** Live state of an in-app desktop update download / installation. */
+export type AppUpdateProgress =
+  | { state: 'idle' }
+  | { state: 'downloading'; version: string; done: number; total: number }
+  | { state: 'verifying'; version: string }
+  | { state: 'ready'; version: string }
+  | { state: 'failed'; version: string; error: CoreErrorData }
+  | { state: 'cancelled' }
 
 /** The app's own settings (Settings). */
 export type AppSettings = {
@@ -201,8 +217,18 @@ export type AppSettingsApi = {
   setMenuBarIcon(on: boolean): Promise<AppSettings>
   /** Generates a sanitized diagnostic report, copies it to the clipboard, and returns it. */
   copyDiagnostics(): Promise<string>
-  /** Opt-in, read-only check against GitHub Releases for a newer desktop app version. */
+  /** Checks GitHub Releases (signed `app-update.json` when available) for a newer desktop app version. */
   checkAppUpdate(): Promise<AppUpdateCheck>
+  /** Current in-app update download/install state. */
+  appUpdateStatus(): Promise<AppUpdateProgress>
+  /** Downloads, verifies, and stages the latest signed desktop update in the background. */
+  downloadAppUpdate(): Promise<void>
+  /** Cancels an active in-app desktop update download. */
+  cancelAppUpdate(): Promise<void>
+  /** Atomically swaps the verified staged `.app` bundle and relaunches without stopping VMs. */
+  installAppUpdate(): Promise<void>
+  /** Live updates for in-app desktop update progress (`app-update` event). */
+  onAppUpdate(listener: (progress: AppUpdateProgress) => void): () => void
   /** Opens an allowlist-validated GitHub Release URL in the host browser. */
   openAppReleaseUrl(url: string): Promise<void>
   /** Lists allowlisted external editors and AI managers and whether each is installed. */

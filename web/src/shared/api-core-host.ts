@@ -12,7 +12,8 @@ type HostApiKeys =
   | 'setMcpEnabled' | 'listMcpClients' | 'installMcpClient' | 'uninstallMcpClient' | 'runDoctor'
   | 'importImage' | 'importImageFrom' | 'removeOldImages' | 'setRemoveOldImages'
   | 'harnessCacheStatus' | 'clearHarnessCache' | 'setIdle' | 'setUpdateHarnesses'
-  | 'copyDiagnostics' | 'checkAppUpdate' | 'openAppReleaseUrl' | 'clipboardText'
+  | 'copyDiagnostics' | 'checkAppUpdate' | 'appUpdateStatus' | 'downloadAppUpdate'
+  | 'cancelAppUpdate' | 'installAppUpdate' | 'onAppUpdate' | 'openAppReleaseUrl' | 'clipboardText'
   | 'secretStore' | 'unlockSecretStore' | 'secretsToMove' | 'moveSecrets'
   | 'exportVaultRecoveryKey' | 'copyVaultRecoveryKey' | 'restoreVaultRecoveryKey' | 'panicLockAll'
   | 'onSecretsMove' | 'onProfiles' | 'onFolders' | 'onMachineError' | 'onProjects' | 'onPorts'
@@ -50,6 +51,11 @@ export function coreHostApi(call: CallFn, subscribe: SubscribeFn): Pick<CoreApi,
     setUpdateHarnesses: on => call('set_update_harnesses', { on }),
     copyDiagnostics: () => call('copy_diagnostics'),
     checkAppUpdate: () => call('check_app_update'),
+    appUpdateStatus: () => call('app_update_status'),
+    downloadAppUpdate: () => call('download_app_update'),
+    cancelAppUpdate: () => call('cancel_app_update'),
+    installAppUpdate: () => call('install_app_update'),
+    onAppUpdate: listener => subscribe('app-update', listener),
     openAppReleaseUrl: url => call('open_app_release_url', { url }),
     clipboardText: () => call('clipboard_text'),
     secretStore: () => call('secret_store'),

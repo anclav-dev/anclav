@@ -32,6 +32,7 @@ import { WordmarkButton } from '~/shared/ui/wordmark'
 import { AccountMenu } from './AccountMenu'
 import { PanelEdge } from './PanelEdge'
 import { SidebarToggle } from './SidebarToggle'
+import { SidebarUpdateButton, SidebarUpdateRailButton } from './SidebarUpdateButton'
 import type { Tab, TabItem } from './tabs'
 
 export function AppSidebar({ tab, selectedTab, mainTabs, bottomTabs, list, onPick, onStep, onHome,
@@ -224,6 +225,7 @@ function SidebarFooter({
 }) {
   return (
     <div className="mt-2 flex flex-col gap-0.5 border-t border-sidebar-border pt-2">
+      <SidebarUpdateButton />
       {onSwitcher ? (
         <SidebarMenuButton className="relative" onClick={onSwitcher}>
           <SearchIcon aria-hidden />
@@ -320,6 +322,7 @@ function FoldedSidebar({ mainTabs, bottomTabs, selectedTab, onPick, onHome, onSw
       className="min-w-0 bg-sidebar text-sidebar-foreground">
       <SidebarRail home={<WordmarkButton markOnly label={t('anclav — overview')} onClick={onHome} />} items={items}
         list={{ label: t('Profiles'), icon: <BoxesIcon aria-hidden /> }}
+        update={<SidebarUpdateRailButton onUnfold={onUnfold} />}
         search={searchItem}
         transfer={transferItem}
         onUnfold={onUnfold}

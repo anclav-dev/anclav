@@ -262,6 +262,10 @@ const COMMANDS: &[&str] = &[
     "run_doctor",
     "copy_diagnostics",
     "check_app_update",
+    "app_update_status",
+    "download_app_update",
+    "cancel_app_update",
+    "install_app_update",
     "open_app_release_url",
     "log_error",
 ];

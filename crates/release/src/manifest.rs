@@ -173,7 +173,7 @@ fn plain_name(name: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
 }
 
-fn is_sha256(hex: &str) -> bool {
+pub(crate) fn is_sha256(hex: &str) -> bool {
     hex.len() == 64
         && hex
             .bytes()
@@ -200,15 +200,20 @@ impl PublicKey {
         STANDARD.encode(self.0)
     }
 
-    /// The manifest in `bytes`, if `signature` (as published) is this key's
-    /// over exactly them.
-    pub fn verify(&self, bytes: &[u8], signature: &str) -> Result<Release, ReleaseError> {
+    /// Verifies that `signature` (base64 Ed25519) is this key's over `bytes`.
+    pub fn verify_bytes(&self, bytes: &[u8], signature: &str) -> Result<(), ReleaseError> {
         let sig = STANDARD
             .decode(signature.trim())
             .map_err(|_| ReleaseError::BadSignature)?;
         UnparsedPublicKey::new(&ED25519, self.0)
             .verify(bytes, &sig)
-            .map_err(|_| ReleaseError::BadSignature)?;
+            .map_err(|_| ReleaseError::BadSignature)
+    }
+
+    /// The manifest in `bytes`, if `signature` (as published) is this key's
+    /// over exactly them.
+    pub fn verify(&self, bytes: &[u8], signature: &str) -> Result<Release, ReleaseError> {
+        self.verify_bytes(bytes, signature)?;
         Release::parse(bytes)
     }
 }

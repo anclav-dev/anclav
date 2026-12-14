@@ -4,11 +4,12 @@
    what this build is. */
 import { useState } from 'react'
 import {
-  ActivityIcon, AppWindowIcon, CheckIcon, CopyIcon, ExternalLinkIcon, HashIcon, HeartPulseIcon, InfoIcon, LanguagesIcon,
-  PanelTopIcon, StethoscopeIcon,
+  ActivityIcon, AppWindowIcon, CheckIcon, CopyIcon, DownloadIcon, ExternalLinkIcon, HashIcon, HeartPulseIcon, InfoIcon, LanguagesIcon,
+  PanelTopIcon, RotateCwIcon, StethoscopeIcon,
 } from 'lucide-react'
 
-import { api, errorMessage, type AppSettings, type AppUpdateCheck } from '~/shared/api'
+import { api, errorMessage, type AppSettings, type AppUpdateCheck, type AppUpdateProgress } from '~/shared/api'
+import { appUpdateProgressError, useAppUpdate } from '~/shared/app-update-store'
 import { clearLastEditor, rememberLastEditor, useExternalAppsCatalog } from '~/shared/external-apps-store'
 import { LANGS, lang, setLang, t, type Lang } from '~/shared/i18n'
 import type { SpotlightTarget } from '~/shared/lib/spotlight'
@@ -131,34 +132,72 @@ export function AboutSettings({
   )
 }
 
-/** Opt-in version update check against GitHub Releases (never called on startup). */
-export function VersionRow({
-  version,
-  checkUpdate = api.checkAppUpdate,
+function updatePercent(done: number, total: number): number {
+  if (total <= 0) return 0
+  return Math.max(0, Math.min(100, Math.round((done / total) * 100)))
+}
+
+function versionUpdateStatus({
+  progress,
+  result,
+  failure,
   openRelease,
+  onCancel,
 }: {
-  version: string
-  checkUpdate?: () => Promise<AppUpdateCheck>
+  progress: AppUpdateProgress
+  result: AppUpdateCheck | null
+  failure: unknown
   openRelease?: (url: string) => Promise<void>
+  onCancel: () => void
 }) {
-  const [checking, setChecking] = useState(false)
-  const [result, setResult] = useState<AppUpdateCheck | null>(null)
-  const [failure, setFailure] = useState<unknown>(null)
-
-  const check = () => {
-    if (checking) return
-    setChecking(true)
-    setFailure(null)
-    checkUpdate()
-      .then(res => { setResult(res) }, err => { setResult(null); setFailure(err) })
-      .finally(() => setChecking(false))
+  if (progress.state === 'downloading') {
+    const pct = updatePercent(progress.done, progress.total)
+    return (
+      <div className="flex flex-col gap-1.5 pt-1">
+        <div className="flex items-center justify-between gap-2 text-xs">
+          <span>{t('Downloading v{version}', { version: progress.version })} · {pct}%</span>
+          <InlineButton onClick={onCancel}>{t('Cancel')}</InlineButton>
+        </div>
+        <div
+          role="progressbar"
+          aria-label={t('Downloading v{version}', { version: progress.version })}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={pct}
+          className="h-1 w-full max-w-64 overflow-hidden rounded-xs bg-border"
+        >
+          <div
+            className="h-full bg-foreground transition-[width] duration-150 ease-out motion-reduce:transition-none"
+            style={{ width: `${pct}%` }}
+          />
+        </div>
+      </div>
+    )
   }
-
-  const status = failure !== null ? (
-    <span role="alert" className="text-destructive-foreground">
-      {errorMessage(failure)}
-    </span>
-  ) : result === null ? undefined : result.updateAvailable ? (
+  if (progress.state === 'verifying') {
+    return (
+      <span className="inline-flex items-center gap-1.5">
+        <Spinner size="xs" />
+        <span>{t('Verifying update…')}</span>
+      </span>
+    )
+  }
+  if (progress.state === 'ready') {
+    return (
+      <span className="inline-flex flex-wrap items-center gap-2">
+        <span>{t('Update ready (v{version})', { version: progress.version })}</span>
+        <span className="text-muted-foreground">· {t('Running machines stay running.')}</span>
+      </span>
+    )
+  }
+  if (failure !== null) {
+    return <span role="alert" className="text-destructive-foreground">{errorMessage(failure)}</span>
+  }
+  if (result === null) return undefined
+  if (!result.updateAvailable) {
+    return <span>{t('Up to date (v{version})', { version: result.currentVersion })}</span>
+  }
+  return (
     <span className="inline-flex flex-wrap items-center gap-2">
       <span>{t('Update available: v{version}', { version: result.latestVersion })}</span>
       {isSafeAppReleaseUrl(result.releaseUrl) ? (
@@ -176,23 +215,70 @@ export function VersionRow({
         </InlineButton>
       ) : null}
     </span>
-  ) : (
-    <span>{t('Up to date (v{version})', { version: result.currentVersion })}</span>
   )
+}
+
+/** Manual or background-synced desktop app update row in Settings → About. */
+export function VersionRow({
+  version,
+  checkUpdate,
+  openRelease,
+}: {
+  version: string
+  checkUpdate?: () => Promise<AppUpdateCheck>
+  openRelease?: (url: string) => Promise<void>
+}) {
+  const store = useAppUpdate()
+  const [localChecking, setLocalChecking] = useState(false)
+  const [localResult, setLocalResult] = useState<AppUpdateCheck | null>(null)
+  const [localFailure, setLocalFailure] = useState<unknown>(null)
+
+  const isolated = checkUpdate !== undefined
+  const checking = isolated ? localChecking : store.checking
+  const result = isolated ? localResult : store.check
+  const progress = store.progress
+  const failure = isolated
+    ? (localFailure ?? appUpdateProgressError(progress))
+    : (appUpdateProgressError(progress) ?? store.error)
+
+  const check = () => {
+    if (checking) return
+    if (!isolated) { void store.checkNow(); return }
+    setLocalChecking(true)
+    setLocalFailure(null)
+    checkUpdate()
+      .then(res => { setLocalResult(res) }, err => { setLocalResult(null); setLocalFailure(err) })
+      .finally(() => setLocalChecking(false))
+  }
+
+  const busy = checking || progress.state === 'downloading' || progress.state === 'verifying'
+  const canDownload = Boolean(result?.updateAvailable && result.canInstall && progress.state !== 'ready')
 
   return (
     <SettingsRow
       title={t('Version')}
       icon={<InfoIcon />}
-      status={status}
+      status={versionUpdateStatus({ progress, result, failure, openRelease, onCancel: () => { void store.cancel() } })}
       control={(
-        <>
+        <div className="flex flex-wrap items-center gap-2">
           <Mono>{version}</Mono>
-          <Button size="xs" variant="ghost" disabled={checking} onClick={check}>
-            {checking ? <Spinner /> : null}
-            {t('Check for updates')}
-          </Button>
-        </>
+          {progress.state === 'ready' ? (
+            <Button size="xs" disabled={store.installing} onClick={() => { void store.install() }}>
+              {store.installing ? <Spinner size="xs" /> : <RotateCwIcon aria-hidden />}
+              {t('Restart to update')}
+            </Button>
+          ) : canDownload ? (
+            <Button size="xs" disabled={busy} onClick={() => { void store.download() }}>
+              <DownloadIcon aria-hidden />
+              {t('Download update')}
+            </Button>
+          ) : (
+            <Button size="xs" variant="ghost" disabled={busy} onClick={check}>
+              {checking ? <Spinner /> : null}
+              {t('Check for updates')}
+            </Button>
+          )}
+        </div>
       )}
     />
   )

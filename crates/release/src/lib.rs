@@ -18,6 +18,7 @@
 
 mod amo;
 mod app_update;
+mod app_update_bundle;
 mod camoufox;
 mod camoufox_download;
 mod download;
@@ -35,6 +36,11 @@ pub use amo::AmoFetcher;
 pub use app_update::{
     APP_RELEASES_API_URL, APP_RELEASES_HTML_PREFIX, AppUpdateError, AppUpdateInfo, check_app_update,
     validate_release_url,
+};
+pub use app_update_bundle::{
+    APP_UPDATE_DOWNLOAD_PREFIX, APP_UPDATE_LATEST_BASE, APP_UPDATE_MANIFEST_FILE, APP_UPDATE_SIGNATURE_FILE,
+    AppUpdateAsset, AppUpdateManifest, MAX_APP_ARCHIVE_BYTES, download_verified_app_archive,
+    fetch_signed_app_manifest, validate_asset_url,
 };
 pub use camoufox::{
     CAMOUFOX_RELEASES_URL, CamoufoxRelease, CamoufoxReleaseCheck, PINNED_CAMOUFOX_TAG, is_newer_tag,

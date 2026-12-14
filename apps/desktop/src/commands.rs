@@ -273,6 +273,10 @@ pub(crate) fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + '
         diagnostics::run_doctor,
         diagnostics::copy_diagnostics,
         app_update::check_app_update,
+        app_update::app_update_status,
+        app_update::download_app_update,
+        app_update::cancel_app_update,
+        app_update::install_app_update,
         app_update::open_app_release_url,
         app_log::log_error,
     ]
