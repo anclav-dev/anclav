@@ -1,0 +1,116 @@
+/* Unified native macOS titlebar (Tauri `TitleBarStyle::Overlay`):
+   the app frame spans `h-dvh` starting at `y = 0` with no separate top strip.
+   In macOS desktop mode (`html[data-desktop="mac"]`, set by `markDesktop()` in
+   `shared/lib/desktop.ts`), the traffic lights sit in the top-left corner of
+   the 44 px header row (`apps/desktop/src/window.rs` places them at 16, 22),
+   and top headers carry `data-tauri-drag-region`. Full screen clears the
+   traffic-light inset automatically (`data-fullscreen`). Outside layers so
+   desktop insets cleanly override Tailwind spacing utilities. */
+
+:root {
+  --desktop-traffic-lights-inset: 0px;
+  --desktop-rescue-inset: 3rem;
+}
+
+html[data-desktop="mac"] {
+  --desktop-traffic-lights-inset: 84px;
+  --desktop-rescue-inset: 122px;
+}
+
+html[data-desktop="mac"][data-fullscreen] {
+  --desktop-traffic-lights-inset: 0px;
+  --desktop-rescue-inset: 3rem;
+}
+
+/* Desktop sidebar & icon rail macOS traffic-light clearance (`min-width: 901px`
+   so the narrow slide-over drawer is never indented 84 px below the lights). */
+@media (min-width: 901px) {
+  /* Fullscreen / non-macOS sidebar titlebar: align the 14 px SidebarToggle glyph
+     (5 px inside its 24 px button) flush with the sidebar row icons below it,
+     matching the exact x-coordinate of `[data-desktop-collapsed-toggle]`. */
+  [data-desktop-titlebar] {
+    gap: 6px;
+    padding-inline-start: calc(var(--sidebar-row-content-inset) - 5px);
+    padding-inline-end: 2px;
+  }
+
+  /* Windowed macOS sidebar header: clear the traffic lights on the left; button
+     starts at `--desktop-traffic-lights-inset` (same x as collapsed toggle). */
+  html[data-desktop="mac"]:not([data-fullscreen]) [data-desktop-titlebar] {
+    padding-inline-start: calc(var(--desktop-traffic-lights-inset) - var(--sidebar-content-inset));
+  }
+
+  [data-desktop-titlebar] [data-desktop-titlebar-brand] {
+    gap: 8px;
+  }
+
+  [data-desktop-titlebar] [data-wordmark] {
+    gap: 6px;
+  }
+
+  [data-desktop-titlebar] [data-desktop-titlebar-actions] {
+    gap: 2px;
+  }
+
+  /* Keep both expanded titlebar buttons and the collapsed rescue toggle
+     px-identical (24×24 button, 14×14 icon) so collapsing/expanding never
+     shifts or resizes the sidebar toggle by even 1 px. */
+  [data-desktop-titlebar] [data-slot="button"],
+  [data-desktop-collapsed-toggle] [data-slot="button"] {
+    width: 24px;
+    height: 24px;
+  }
+
+  [data-desktop-titlebar] [data-slot="button"] svg,
+  [data-desktop-collapsed-toggle] [data-slot="button"] svg {
+    width: 14px;
+    height: 14px;
+  }
+
+  /* Icon rail in Settings on mid-size macOS windows: widen the rail column to
+     84 px (16 + 52 + 16 symmetric clearance around the traffic lights) and
+     start icons below the 44 px header row so all three window buttons sit
+     cleanly inside the `#111111` rail with no vertical seam slicing them. */
+  html[data-desktop="mac"]:not([data-fullscreen]) [data-app-frame]:has([data-sidebar-look="rail"]) {
+    grid-template-columns: 84px minmax(0, 1fr);
+  }
+
+  html[data-desktop="mac"]:not([data-fullscreen]) [data-sidebar-rail] {
+    width: 84px;
+    padding-top: var(--workspace-topbar-height);
+  }
+
+  /* Settings side nav top drag zone: shown only when the main sidebar is
+     collapsed on desktop, hosting the rescue toggle + traffic lights pinned at
+     y = 0 above the scrollable section list. */
+  [data-app-frame][data-sidebar-collapsed] [data-settings-nav-drag] {
+    display: block;
+  }
+}
+
+/* Narrow-window top bar: clear the macOS traffic lights on the left. */
+html[data-desktop="mac"]:not([data-fullscreen]) [data-desktop-narrow-bar] {
+  padding-inline-start: var(--desktop-traffic-lights-inset);
+}
+
+/* Collapsed sidebar rescue toggle: exact same x-coordinate as the expanded
+   SidebarToggle in both fullscreen/non-macOS and windowed macOS modes. */
+[data-desktop-collapsed-toggle] {
+  left: calc(var(--sidebar-content-inset) + var(--sidebar-row-content-inset) - 5px);
+}
+
+html[data-desktop="mac"]:not([data-fullscreen]) [data-desktop-collapsed-toggle] {
+  left: var(--desktop-traffic-lights-inset);
+}
+
+/* Top bars / tab rows when the sidebar is collapsed: leave room for the rescue
+   toggle (plus macOS traffic lights when not fullscreen). */
+[data-rescue-inset] {
+  padding-inline-start: var(--desktop-rescue-inset);
+}
+
+@media (max-width: 900px) {
+  [data-rescue-inset] {
+    padding-inline-start: 0.75rem;
+  }
+}

@@ -1,0 +1,190 @@
+//! Project architecture rules: crate dependency directions, `unsafe` locations,
+//! and source file line budgets (docs/ARCHITECTURE.md, docs/ENGINEERING.md).
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use anyhow::{Context, Result};
+use serde_json::Value;
+
+/// Which of our crates each crate may depend on. Composition roots may use any.
+const ALLOWED: &[(&str, &[&str])] = &[
+    ("anclav-domain", &[]),
+    ("anclav-guest-protocol", &["anclav-domain"]),
+    ("anclav-vmm-protocol", &["anclav-guest-protocol", "anclav-domain"]),
+    ("anclav-app", &["anclav-domain"]),
+    // A running VMM through its run folder, here or forwarded from a server.
+    (
+        "anclav-vmm-client",
+        &[
+            "anclav-app",
+            "anclav-domain",
+            "anclav-vmm-protocol",
+            "anclav-guest-protocol",
+        ],
+    ),
+    (
+        "anclav-runtime-krun",
+        &[
+            "anclav-app",
+            "anclav-domain",
+            "anclav-vmm-protocol",
+            "anclav-guest-protocol",
+            "anclav-vmm-client",
+        ],
+    ),
+    ("anclav-store-fs", &["anclav-app", "anclav-domain"]),
+    // The servers over ssh; a route uses the exits' proxy clients.
+    (
+        "anclav-remote",
+        &[
+            "anclav-app",
+            "anclav-domain",
+            "anclav-net",
+            "anclav-sync",
+            "anclav-vmm-protocol",
+            "anclav-vmm-client",
+        ],
+    ),
+    ("anclav-ssh", &["anclav-app", "anclav-domain"]),
+    // The helper in a server's remote part: runs there, knows nothing of ours.
+    ("anclav-remote-helper", &[]),
+    // Whether an exit lets the agents through, asked with the exits' clients.
+    ("anclav-reach", &["anclav-app", "anclav-domain", "anclav-net"]),
+    (
+        "anclav-vmm",
+        &[
+            "anclav-vmm-protocol",
+            "anclav-guest-protocol",
+            "anclav-domain",
+            "anclav-net",
+            "anclav-sync",
+            "anclav-host-build",
+        ],
+    ),
+    // The host side of the guest's network; knows nothing of profiles or VMs.
+    ("anclav-net", &[]),
+    // The image's releases: their manifest, signature and download (ADR 0027).
+    ("anclav-release", &["anclav-app", "anclav-domain"]),
+    // Project sync, both sides; knows nothing of profiles or VMs.
+    ("anclav-sync", &[]),
+    // Sandboxed macOS host build bridge engine (ADR 0030); knows nothing of profiles or VMs.
+    ("anclav-host-build", &[]),
+    (
+        "anclav-guest-agent",
+        &["anclav-guest-protocol", "anclav-domain", "anclav-sync"],
+    ),
+];
+const COMPOSITION_ROOTS: &[&str] = &["anclav-cli", "anclav-desktop", "xtask"];
+/// The only files allowed to contain `unsafe` (ADR 0014).
+const UNSAFE_ALLOWED: &[&str] = &[
+    "crates/vmm/src/krun.rs",
+    "crates/runtime-krun/src/proc_usage.rs",
+    "apps/desktop/src/macos_swipe.rs",
+];
+const MAX_LINES: usize = 400;
+const SOURCE_DIRS: &[&str] = &["crates", "xtask", "apps"];
+
+pub(crate) fn check_deps(root: &Path) -> Result<Vec<String>> {
+    let out = Command::new("cargo")
+        .args(["metadata", "--format-version", "1", "--no-deps"])
+        .current_dir(root)
+        .output()?;
+    let meta: Value = serde_json::from_slice(&out.stdout).context("cargo metadata")?;
+    let allowed: BTreeMap<&str, &[&str]> = ALLOWED.iter().copied().collect();
+    let ours: Vec<String> = meta["packages"]
+        .as_array()
+        .context("packages")?
+        .iter()
+        .filter_map(|p| p["name"].as_str().map(str::to_owned))
+        .collect();
+    let mut problems = Vec::new();
+    for pkg in meta["packages"].as_array().context("packages")? {
+        let name = pkg["name"].as_str().unwrap_or_default();
+        if COMPOSITION_ROOTS.contains(&name) {
+            continue;
+        }
+        let Some(rule) = allowed.get(name) else {
+            problems.push(format!(
+                "{name}: not listed in xtask ALLOWED (add it with its layer)"
+            ));
+            continue;
+        };
+        for dep in pkg["dependencies"].as_array().into_iter().flatten() {
+            let dep_name = dep["name"].as_str().unwrap_or_default();
+            // A crate may use itself with test features in its own tests.
+            if dep_name == name {
+                continue;
+            }
+            if ours.iter().any(|o| o == dep_name) && !rule.contains(&dep_name) {
+                problems.push(format!("{name} must not depend on {dep_name}"));
+            }
+        }
+    }
+    Ok(problems)
+}
+
+fn rust_files(root: &Path) -> Vec<PathBuf> {
+    fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+        let Ok(entries) = fs::read_dir(dir) else { return };
+        for e in entries.flatten() {
+            let p = e.path();
+            let name = e.file_name();
+            if p.is_dir() {
+                if name != "target" && name != "gen" && name != "node_modules" {
+                    walk(&p, out);
+                }
+            } else if p.extension().is_some_and(|x| x == "rs") {
+                out.push(p);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for d in SOURCE_DIRS {
+        walk(&root.join(d), &mut out);
+    }
+    out.sort();
+    out
+}
+
+fn relative(root: &Path, p: &Path) -> String {
+    p.strip_prefix(root).unwrap_or(p).to_string_lossy().into_owned()
+}
+
+pub(crate) fn check_unsafe(root: &Path) -> Result<Vec<String>> {
+    let mut problems = Vec::new();
+    for f in rust_files(root) {
+        let rel = relative(root, &f);
+        if UNSAFE_ALLOWED.contains(&rel.as_str()) || rel.starts_with("xtask/") {
+            continue;
+        }
+        let text = fs::read_to_string(&f)?;
+        for (i, line) in text.lines().enumerate() {
+            let code = line.split("//").next().unwrap_or_default();
+            if code.contains("unsafe ") || code.contains("unsafe_code") {
+                problems.push(format!(
+                    "{rel}:{}: unsafe outside {}",
+                    i + 1,
+                    UNSAFE_ALLOWED.join(", ")
+                ));
+            }
+        }
+    }
+    Ok(problems)
+}
+
+pub(crate) fn check_size(root: &Path) -> Result<Vec<String>> {
+    let mut problems = Vec::new();
+    for f in rust_files(root) {
+        let lines = fs::read_to_string(&f)?.lines().count();
+        if lines > MAX_LINES {
+            problems.push(format!(
+                "{}: {lines} lines (budget {MAX_LINES})",
+                relative(root, &f)
+            ));
+        }
+    }
+    Ok(problems)
+}

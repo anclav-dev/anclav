@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>anclav</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <header class="header">
+        <span class="wordmark" translate="no">
+          <svg width="20" height="20" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+            <path d="M4 3H28V29H4ZM10 9V23H22V9Z" fill="currentColor" fill-rule="evenodd" />
+            <rect x="22" y="13" width="6" height="6" fill="#dd6300" />
+          </svg>
+          <span class="wordmark-text">anclav</span>
+        </span>
+        <div class="header-actions">
+          <span id="conn-status" class="conn-status is-loading" role="status" aria-live="polite">
+            <span id="conn-dot" class="status-dot" aria-hidden="true"></span>
+            <span id="conn-label" data-i18n="statusConnecting">Connecting...</span>
+          </span>
+          <button
+            id="refresh-btn"
+            type="button"
+            class="icon-btn"
+            data-i18n-title="refreshTooltip"
+            data-i18n-aria-label="refreshButton"
+            title="Refresh profiles and domains"
+            aria-label="Refresh"
+          >
+            <svg
+              class="refresh-icon"
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.75"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" />
+              <path d="M21 3v5h-5" />
+              <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" />
+              <path d="M8 16H3v5" />
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <section id="reload-banner" class="reload-banner hidden" role="alert">
+        <div class="reload-banner-top">
+          <svg
+            class="warn-icon"
+            width="15"
+            height="15"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.75"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" />
+            <line x1="12" y1="9" x2="12" y2="13" />
+            <line x1="12" y1="17" x2="12.01" y2="17" />
+          </svg>
+          <div class="reload-banner-copy">
+            <div class="reload-banner-title" data-i18n="staleWorkerTitle">Extension updated on disk</div>
+            <div class="reload-banner-desc" data-i18n="staleWorkerBody">
+              Reload once so the background worker picks up the new version.
+            </div>
+          </div>
+        </div>
+        <button id="reload-ext-btn" type="button" class="reload-btn">
+          <svg
+            width="13"
+            height="13"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.75"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" />
+            <path d="M21 3v5h-5" />
+            <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" />
+            <path d="M8 16H3v5" />
+          </svg>
+          <span data-i18n="reloadExtensionButton">Reload extension</span>
+        </button>
+      </section>
+
+      <section class="card domains-card">
+        <div class="card-head">
+          <div class="card-title-group">
+            <svg
+              class="muted-icon"
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.75"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="10" />
+              <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
+              <path d="M2 12h20" />
+            </svg>
+            <span class="card-title" data-i18n="domainsHeading">Active site</span>
+            <span id="domain-count" class="count-pill">0</span>
+          </div>
+          <button id="toggle-domains-btn" type="button" class="text-btn hidden" data-i18n="clearSelection">
+            Clear
+          </button>
+        </div>
+        <div
+          id="domain-list"
+          class="domain-list"
+          role="group"
+          data-i18n-aria-label="domainsGroupAria"
+          aria-label="Domains"
+        ></div>
+        <p id="domain-empty" class="empty-note hidden" data-i18n="domainsEmpty">
+          Open an http or https page to transfer its session.
+        </p>
+      </section>
+
+      <section class="hints-strip" data-i18n-aria-label="browserHintsHeading" aria-label="Detected browser hints">
+        <div id="hints-summary" class="hints-grid" aria-live="polite"></div>
+      </section>
+
+      <div
+        class="segmented"
+        role="tablist"
+        data-i18n-aria-label="transferModeAria"
+        aria-label="Transfer mode"
+      >
+        <button
+          id="tab-review"
+          type="button"
+          role="tab"
+          class="seg-btn is-active"
+          aria-selected="true"
+          aria-controls="panel-review"
+        >
+          <svg
+            width="13"
+            height="13"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.75"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <line x1="21" y1="4" x2="14" y2="4" />
+            <line x1="10" y1="4" x2="3" y2="4" />
+            <line x1="21" y1="12" x2="12" y2="12" />
+            <line x1="8" y1="12" x2="3" y2="12" />
+            <line x1="21" y1="20" x2="16" y2="20" />
+            <line x1="12" y1="20" x2="3" y2="20" />
+            <line x1="14" y1="2" x2="14" y2="6" />
+            <line x1="8" y1="10" x2="8" y2="14" />
+            <line x1="16" y1="18" x2="16" y2="22" />
+          </svg>
+          <span data-i18n="modeReviewTab">Review in anclav</span>
+        </button>
+        <button
+          id="tab-quick"
+          type="button"
+          role="tab"
+          class="seg-btn"
+          aria-selected="false"
+          aria-controls="panel-quick"
+        >
+          <svg
+            width="13"
+            height="13"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.75"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z" />
+          </svg>
+          <span data-i18n="modeQuickTab">Quick import</span>
+        </button>
+      </div>
+
+      <section id="panel-review" class="mode-panel" role="tabpanel" aria-labelledby="tab-review">
+        <p class="mode-desc" data-i18n="reviewModeDesc">
+          Compare browser fingerprint and choose or create a matched profile in anclav.
+        </p>
+        <button id="review-btn" type="button" class="primary-btn" disabled>
+          <svg
+            width="15"
+            height="15"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.75"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M7 7h10v10" />
+            <path d="M7 17 17 7" />
+          </svg>
+          <span id="review-btn-label" data-i18n="reviewCompareButton">Review &amp; compare in anclav</span>
+        </button>
+      </section>
+
+      <section id="panel-quick" class="mode-panel hidden" role="tabpanel" aria-labelledby="tab-quick">
+        <div class="card profile-card">
+          <div class="card-head">
+            <div class="card-title-group">
+              <svg
+                class="muted-icon"
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.75"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z" />
+                <path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65" />
+                <path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65" />
+              </svg>
+              <span class="card-title" data-i18n="targetProfileLabel">Target profile</span>
+            </div>
+            <span id="profile-ready-meta" class="meta-text"></span>
+          </div>
+          <div
+            id="profile-list"
+            class="profile-list"
+            role="radiogroup"
+            data-i18n-aria-label="targetProfileLabel"
+            aria-label="Target profile"
+          ></div>
+        </div>
+
+        <label class="switch-row" for="align-fingerprint">
+          <span class="switch-label-group">
+            <svg
+              class="muted-icon"
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.75"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <line x1="21" y1="4" x2="14" y2="4" />
+              <line x1="10" y1="4" x2="3" y2="4" />
+              <line x1="21" y1="12" x2="12" y2="12" />
+              <line x1="8" y1="12" x2="3" y2="12" />
+              <line x1="21" y1="20" x2="16" y2="20" />
+              <line x1="12" y1="20" x2="3" y2="20" />
+              <line x1="14" y1="2" x2="14" y2="6" />
+              <line x1="8" y1="10" x2="8" y2="14" />
+              <line x1="16" y1="18" x2="16" y2="22" />
+            </svg>
+            <span class="switch-text" data-i18n="alignFingerprintLabel">Align language, timezone and screen</span>
+          </span>
+          <span class="switch-control">
+            <input id="align-fingerprint" class="sr-only" type="checkbox" role="switch" checked />
+            <span class="switch-track" aria-hidden="true">
+              <span class="switch-thumb"></span>
+            </span>
+          </span>
+        </label>
+
+        <div id="quick-hint" class="inline-hint hidden" role="status" aria-live="polite">
+          <svg
+            width="13"
+            height="13"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.75"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <circle cx="12" cy="12" r="10" />
+            <path d="M12 16v-4" />
+            <path d="M12 8h.01" />
+          </svg>
+          <span id="quick-hint-text"></span>
+        </div>
+
+        <button id="transfer-btn" type="button" class="primary-btn" disabled>
+          <svg
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.75"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z" />
+          </svg>
+          <span id="transfer-btn-label" data-i18n="quickImportNowGeneric">Import cookies now</span>
+        </button>
+      </section>
+
+      <div id="status-box" class="status-box hidden" role="status" aria-live="polite"></div>
+
+      <p class="honest-note" data-i18n="honestNote">
+        The profile uses its own exit IP and Firefox engine; some sites may still ask to sign in again.
+      </p>
+    </main>
+
+    <script src="helpers.js"></script>
+    <script src="popup-icons.js"></script>
+    <script src="popup-ui.js"></script>
+    <script src="popup.js"></script>
+  </body>
+</html>

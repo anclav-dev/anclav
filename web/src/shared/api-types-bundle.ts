@@ -1,0 +1,57 @@
+/* Encrypted single-file profile bundle (`.anclav`) IPC shapes; part of `api-types.ts`. */
+
+export type BundleResources = { cores: number; memoryMib: number; diskMib: number }
+
+export type BundlePathChoice = {
+  token: string
+  fileName: string
+}
+
+export type BundleExportInfo = {
+  isLocal: boolean
+  encrypted: boolean
+  diskExists: boolean
+  diskAllocatedBytes: number
+  diskLogicalBytes: number
+  hasSecrets: boolean
+  suggestedFileName: string
+}
+
+export type BundleManifest = {
+  formatVersion: number
+  exportedAtUnix: number
+  appVersion: string
+  profileName: string
+  resources: BundleResources
+  exitKind: string
+  exitEndpoint?: string
+  modules: string[]
+  includesSecrets: boolean
+  secretCount: number
+  includesDisk: boolean
+  diskLogicalBytes: number
+  diskAllocatedBytes: number
+}
+
+export type BundleExportResult = {
+  manifest: BundleManifest
+  outputBytes: number
+  fileName: string
+  revealToken: string
+}
+
+export type BundleApi<Summary> = {
+  profileBundleInfo(id: string): Promise<BundleExportInfo>
+  chooseExportBundlePath(id: string): Promise<BundlePathChoice | null>
+  chooseImportBundlePath(): Promise<BundlePathChoice | null>
+  exportProfileBundle(
+    id: string,
+    pathToken: string,
+    passphrase: string,
+    includeSecrets: boolean,
+    includeDisk: boolean,
+  ): Promise<BundleExportResult>
+  revealBundleFile(token: string): Promise<void>
+  inspectProfileBundle(pathToken: string, passphrase: string): Promise<BundleManifest>
+  importProfileBundle(pathToken: string, passphrase: string, name?: string | null): Promise<Summary>
+}

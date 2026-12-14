@@ -1,0 +1,163 @@
+//! The stored profile as the use cases read and change it: loaded, changed under
+//! its lock, and its secrets from the vault.
+
+use anclav_domain::{
+    Exit, ExitSecrets, Profile, ProfileId, ProfileSecrets, ProxySecrets, PublicExit, VaultId,
+};
+
+use crate::error::{AppError, StepExt};
+use crate::ports::{ProfileLock, ProfileStore, ProxyStore, ProxyVault, SecretVault};
+
+/// Profile `id` with its lock held (see `docs/ARCHITECTURE.md`, «A profile's
+/// lock»): what is done through it, and until it is dropped, no other thread or
+/// process does to the profile.
+pub(crate) struct Locked<'a, S> {
+    store: &'a S,
+    id: &'a ProfileId,
+    _lock: ProfileLock,
+}
+
+impl<'a, S: ProfileStore> Locked<'a, S> {
+    /// Waits for, then holds, the profile's lock.
+    pub(crate) fn take(store: &'a S, id: &'a ProfileId) -> Result<Self, AppError> {
+        let lock = store.lock(id).step("lock the profile")?;
+        Ok(Self {
+            store,
+            id,
+            _lock: lock,
+        })
+    }
+
+    /// The stored profile, as no one changes it while this is held.
+    pub(crate) fn load(&self) -> Result<Profile, AppError> {
+        load(self.store, self.id)
+    }
+
+    /// Loads the profile, lets `change` edit it and saves it when it changed,
+    /// all or nothing.
+    pub(crate) fn update<T>(
+        &self,
+        change: impl FnOnce(&mut Profile) -> Result<T, AppError>,
+    ) -> Result<(Profile, T), AppError> {
+        let mut profile = self.load()?;
+        let before = profile.clone();
+        let out = change(&mut profile)?;
+        if profile != before {
+            self.store.save(&profile).step("save profile")?;
+        }
+        Ok((profile, out))
+    }
+}
+
+/// Changes the stored profile `id` under its lock ([`Locked::update`]). Two
+/// changes of one profile (threads of the app, or the app and the command line)
+/// take turns, so neither writes over the other. A change that needs the machine
+/// for long (an install) asks the machine first and comes here with the result.
+pub(crate) fn update<T>(
+    store: &impl ProfileStore,
+    id: &ProfileId,
+    change: impl FnOnce(&mut Profile) -> Result<T, AppError>,
+) -> Result<(Profile, T), AppError> {
+    Locked::take(store, id)?.update(change)
+}
+
+/// The stored profile `id`.
+pub(crate) fn load(store: &impl ProfileStore, id: &ProfileId) -> Result<Profile, AppError> {
+    store
+        .load(id)
+        .step("load profile")?
+        .ok_or_else(|| AppError::NotFound(id.clone()))
+}
+
+/// The profile's vault key; a profile from before vault ids gets one (saved by the
+/// caller, after the secrets).
+pub(crate) fn vault_key(profile: &mut Profile) -> VaultId {
+    profile
+        .vault_id
+        .get_or_insert_with(|| VaultId::generate(&mut rand::rng()))
+        .clone()
+}
+
+/// What the vault keeps for the profile; nothing is read when it keeps nothing.
+pub(crate) fn kept(vault: &impl SecretVault, profile: &Profile) -> Result<ProfileSecrets, AppError> {
+    match &profile.vault_id {
+        Some(key)
+            if profile.exit.has_secrets()
+                || profile.entry.has_secrets()
+                || !profile.providers.is_empty()
+                || !profile.endpoint_keys.is_empty()
+                || !profile.variables.is_empty() =>
+        {
+            vault.get(key).step("read the profile's secrets")
+        }
+        // Not moved to the vault yet (an older profile): missing, as `join` says.
+        _ => Ok(ProfileSecrets::default()),
+    }
+}
+
+/// The profile's exit joined with its secrets.
+pub(crate) fn whole_exit(profile: &Profile, secrets: ExitSecrets) -> Result<Exit, AppError> {
+    profile
+        .exit
+        .clone()
+        .join(secrets)
+        .map_err(|source| AppError::Exit {
+            id: profile.id.clone(),
+            source,
+        })
+}
+
+/// Resolves a profile's exit into a concrete [`Exit`], reusing already-loaded
+/// `exit_secrets` for inline exits and looking up `PublicExit::Saved` in
+/// `proxies` + `vault`.
+pub(crate) fn resolve_exit_with<V: ProxyVault>(
+    profile: &Profile,
+    exit_secrets: ExitSecrets,
+    vault: &V,
+    proxies: &impl ProxyStore,
+) -> Result<Exit, AppError> {
+    if let PublicExit::Saved { id } = &profile.exit {
+        let saved = proxies
+            .load(id)
+            .step("load saved proxy")?
+            .ok_or_else(|| AppError::ProxyNotFound(id.clone()))?;
+        let secrets = if saved.proxy.user.is_some() {
+            ProxyVault::get(vault, id).step("read the proxy's password")?
+        } else {
+            ProxySecrets::default()
+        };
+        return saved.join(secrets.password).map_err(|source| AppError::Exit {
+            id: profile.id.clone(),
+            source,
+        });
+    }
+    whole_exit(profile, exit_secrets)
+}
+
+/// Resolves a profile's exit into a concrete [`Exit`], reading the profile's
+/// inline secrets from `vault` when needed.
+pub(crate) fn resolve_exit<V: SecretVault + ProxyVault>(
+    profile: &Profile,
+    vault: &V,
+    proxies: &impl ProxyStore,
+) -> Result<Exit, AppError> {
+    if matches!(profile.exit, PublicExit::Saved { .. }) {
+        return resolve_exit_with(profile, ExitSecrets::default(), vault, proxies);
+    }
+    whole_exit(profile, kept(vault, profile)?.exit)
+}
+
+/// Resolves `PublicExit::Saved` to its concrete `PublicExit::Http`/`Socks5`
+/// for comparing against what a running machine booted with.
+pub(crate) fn resolve_public_exit(
+    exit: &PublicExit,
+    proxies: &impl ProxyStore,
+) -> Result<PublicExit, AppError> {
+    if let PublicExit::Saved { id } = exit {
+        return Ok(proxies
+            .load(id)
+            .step("load saved proxy")?
+            .map_or_else(|| exit.clone(), |saved| saved.public_exit()));
+    }
+    Ok(exit.clone())
+}

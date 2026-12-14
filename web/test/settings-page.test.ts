@@ -1,0 +1,186 @@
+/* SettingsPage → General error handling & Keyboard shortcut icon map coverage. */
+import { strict as assert } from 'node:assert'
+import { afterEach, describe, it } from 'node:test'
+
+import { h, renderUi, screen, userClick, waitFor } from './render.ts'
+import { SshSettings } from '../src/features/settings/components/ProfileSections.tsx'
+import { SettingsPage } from '../src/features/settings/components/SettingsPage.tsx'
+import { KeyboardSettings } from '../src/features/settings/components/SystemSections.tsx'
+import { searchSections, SETTINGS_GROUPS } from '../src/features/settings/model.ts'
+import { api, type AppSettings, type ServerView } from '../src/shared/api.ts'
+import { KEY_ACTIONS } from '../src/shared/lib/keybindings.ts'
+import { clearSpotlight, requestSpotlight } from '../src/shared/lib/spotlight.ts'
+import { removeStored, STORAGE_KEYS } from '../src/shared/storage.ts'
+
+const saved = {
+  appSettings: api.appSettings,
+  listServers: api.listServers,
+  discoverSshServers: api.discoverSshServers,
+  nativeHostStatus: api.nativeHostStatus,
+  listProxies: api.listProxies,
+  getDefaultEntry: api.getDefaultEntry,
+  secretStore: api.secretStore,
+}
+
+afterEach(() => {
+  Object.assign(api, saved)
+  clearSpotlight()
+  removeStored(STORAGE_KEYS.labsRemoteServers)
+  window.location.hash = ''
+})
+
+function sampleSettings(): AppSettings {
+  return {
+    menuBarIcon: true,
+    idle: { minutes: 30, memoryMib: 0 },
+    updateHarnesses: false,
+    image: { version: '1.0.0', built: '2026-12-01', sizeMib: 512, kernel: '6.12' },
+    oldImages: [],
+    ssh: { managed: false, path: '~/.ssh/config' },
+    privacy: { keepDays: 7, fileMib: 8, usedMib: 0, stripUploadMetadata: false },
+    about: { version: '0.1.0', build: 'test' },
+  }
+}
+
+describe('SettingsPage General error state', () => {
+  it('keeps Language usable and replaces the MenuBar skeleton with an inline Retry when appSettings fails', async () => {
+    window.location.hash = '#settings/general'
+    let attempt = 0
+    api.appSettings = async () => {
+      attempt += 1
+      if (attempt === 1) throw new Error('settings store locked')
+      return sampleSettings()
+    }
+
+    const { container } = renderUi(h(SettingsPage))
+
+    await waitFor(() => assert.ok(screen.getByRole('alert')))
+    assert.ok(screen.getByText(/settings store locked/))
+    assert.ok(screen.getByRole('combobox', { name: 'Language' }))
+    assert.equal(container.querySelector('[data-slot="skeleton"]'), null, 'must not remain stuck on a skeleton')
+
+    await userClick(screen.getByRole('button', { name: 'Retry' }))
+    const toggle = await screen.findByRole('switch', { name: 'Show the icon in the menu bar' })
+    assert.ok(toggle)
+  })
+})
+
+describe('KeyboardSettings shortcut icons', () => {
+  it('renders a dedicated icon for every current keybinding action without falling back to KeyboardIcon', () => {
+    const { container } = renderUi(h(KeyboardSettings))
+    const rows = container.querySelectorAll('[data-slot="settings-row"]')
+    assert.equal(rows.length, KEY_ACTIONS.length)
+    assert.equal(container.querySelector('.lucide-keyboard'), null, 'no action should fall back to KeyboardIcon')
+  })
+})
+
+describe('Integrations search & SshSettings', () => {
+  it('matches external agent manager keywords in Integrations search', () => {
+    for (const q of ['orca', 't3', 'opencode', 'herdr', 'claude desktop']) {
+      const hits = searchSections(q).map(s => s.id)
+      assert.ok(hits.includes('integrations'), `expected "${q}" to find integrations, got ${hits.join(', ')}`)
+    }
+  })
+
+  it('shows Wake-on-SSH description and App Translocation warning when translocated', () => {
+    renderUi(h(SshSettings, {
+      value: {
+        writeConfig: false,
+        configPath: '~/.ssh/config',
+        includeLine: 'Include ~/.anclav/ssh_config',
+        appTranslocated: true,
+      },
+      onChange: () => {},
+    }))
+    assert.ok(screen.getByText(/anclav-<id> SSH hosts/))
+    assert.ok(screen.getByText(/App Translocation/))
+  })
+})
+
+describe('Settings 6-section compression & Labs/Advanced flows', () => {
+  it('renders 6 sections in 2 balanced groups and opens #settings/terminal on the Terminal tab with Advanced collapsed', async () => {
+    assert.equal(SETTINGS_GROUPS.length, 2)
+    assert.deepEqual(SETTINGS_GROUPS.map(g => g.items.length), [3, 3])
+
+    window.location.hash = '#settings/terminal'
+    api.appSettings = async () => sampleSettings()
+    const { container } = renderUi(h(SettingsPage))
+
+    assert.equal(container.querySelectorAll('[data-settings-section]').length, 6)
+    const terminalTab = screen.getByRole('tab', { name: 'Terminal' })
+    assert.equal(terminalTab.getAttribute('aria-selected'), 'true')
+    assert.equal(window.location.hash, '#settings/appearance')
+
+    const advBtn = await screen.findByRole('button', { name: /Advanced/ })
+    assert.equal(advBtn.getAttribute('aria-expanded'), 'false')
+    await userClick(advBtn)
+    assert.equal(advBtn.getAttribute('aria-expanded'), 'true')
+    assert.ok(screen.getByText('Scrollback'))
+  })
+
+  it('tucks EntryDefaultSection under Advanced routing on #settings/network and auto-expands on #settings/entry', async () => {
+    api.appSettings = async () => sampleSettings()
+    api.listProxies = async () => []
+    api.getDefaultEntry = async () => ({ kind: 'off', hasPassword: false })
+    api.secretStore = async () => ({ chosen: { kind: 'keychain' }, stores: [{ kind: 'keychain', version: null, state: 'ready' }] })
+
+    window.location.hash = '#settings/network'
+    const first = renderUi(h(SettingsPage))
+    assert.ok(await screen.findByRole('heading', { name: 'Secret Store' }))
+    assert.equal(screen.queryByRole('heading', { name: 'Entry hop' }), null)
+    await userClick(screen.getByRole('button', { name: 'Advanced routing' }))
+    assert.ok(await screen.findByRole('heading', { name: 'Entry hop' }))
+    first.unmount()
+
+    window.location.hash = '#settings/entry'
+    renderUi(h(SettingsPage))
+    assert.ok(await screen.findByRole('heading', { name: 'Entry hop' }))
+  })
+
+  it('shows Preview on Browser extension, defaults Remote Servers off when empty, auto-enables with existing servers, and auto-expands on spotlight', async () => {
+    api.appSettings = async () => sampleSettings()
+    api.discoverSshServers = async () => []
+    api.nativeHostStatus = async () => ({
+      cliReady: true,
+      wrapperInstalled: false,
+      extensionAvailable: true,
+      extensionDisplayPath: '/app/extension',
+      defaultFirefoxId: 'transfer@anclav.dev',
+      browsers: [],
+    })
+
+    // Empty servers -> Remote Servers starts off; toggling persists and reveals ServerSettings.
+    api.listServers = async () => []
+    window.location.hash = '#settings/integrations'
+    const empty = renderUi(h(SettingsPage))
+    assert.ok(await screen.findByText('Preview'))
+    const labSwitch = screen.getByRole('switch', { name: 'Remote Servers' })
+    assert.equal(labSwitch.getAttribute('aria-checked'), 'false')
+    assert.equal(screen.queryByRole('heading', { name: 'Servers' }), null)
+    await userClick(labSwitch)
+    assert.ok(await screen.findByRole('heading', { name: 'Servers' }))
+    empty.unmount()
+
+    // Existing servers with no stored override -> auto-enables so setups never disappear.
+    removeStored(STORAGE_KEYS.labsRemoteServers)
+    api.listServers = async () => [{
+      id: 'srv-1', name: 'Box 1', host: '10.0.0.1', port: 22, user: 'anclav',
+      isRoot: false, usable: true, autoStart: false, profiles: [],
+      route: { kind: 'system' }, health: { state: 'unchecked', problems: [] },
+    } as unknown as ServerView]
+    const existing = renderUi(h(SettingsPage))
+    assert.ok(await screen.findByRole('heading', { name: 'Servers' }))
+    existing.unmount()
+
+    // Explicitly disabled + settings:servers spotlight -> auto-expands and spotlights ServerSettings.
+    api.listServers = async () => []
+    window.location.hash = '#settings/servers'
+    requestSpotlight('settings:servers')
+    const spotlit = renderUi(h(SettingsPage))
+    await waitFor(() => {
+      const el = spotlit.container.querySelector('[data-spotlight-target="settings:servers"]')
+      assert.ok(el)
+      assert.equal(el.getAttribute('data-spotlight'), 'active')
+    })
+  })
+})

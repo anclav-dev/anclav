@@ -1,0 +1,218 @@
+{
+  "extName": {
+    "message": "anclav 会话传输"
+  },
+  "extDescription": {
+    "message": "通过此计算机上的本地 Native Messaging 将当前标签页的已登录会话传输到 anclav 配置。"
+  },
+  "actionTitle": {
+    "message": "传输到 anclav"
+  },
+  "statusConnecting": {
+    "message": "连接中..."
+  },
+  "statusConnected": {
+    "message": "已连接"
+  },
+  "statusHelperNeeded": {
+    "message": "需要本地助手"
+  },
+  "statusReloadNeeded": {
+    "message": "需要重新加载"
+  },
+  "refreshButton": {
+    "message": "刷新"
+  },
+  "refreshTooltip": {
+    "message": "刷新配置和域名"
+  },
+  "staleWorkerTitle": {
+    "message": "扩展已在磁盘上更新"
+  },
+  "staleWorkerBody": {
+    "message": "重新加载一次以同步后台工作进程到新版本。"
+  },
+  "reloadExtensionButton": {
+    "message": "重新加载扩展"
+  },
+  "reloadExtensionFallback": {
+    "message": "打开 chrome://extensions 并在 anclav 卡片上点击重新加载。"
+  },
+  "domainsHeading": {
+    "message": "当前站点"
+  },
+  "domainsGroupAria": {
+    "message": "域名"
+  },
+  "domainsEmpty": {
+    "message": "请打开 http 或 https 页面以传输其会话。"
+  },
+  "clearSelection": {
+    "message": "清空"
+  },
+  "selectAllDomains": {
+    "message": "全选"
+  },
+  "browserHintsHeading": {
+    "message": "检测到的浏览器参数"
+  },
+  "transferModeAria": {
+    "message": "传输模式"
+  },
+  "modeReviewTab": {
+    "message": "在 anclav 中查看"
+  },
+  "modeQuickTab": {
+    "message": "快速导入"
+  },
+  "reviewModeDesc": {
+    "message": "对比浏览器指纹，并选择或创建匹配的 anclav 配置。"
+  },
+  "reviewCompareButton": {
+    "message": "在 anclav 中查看并对比"
+  },
+  "openingReviewButton": {
+    "message": "正在打开 anclav..."
+  },
+  "targetProfileLabel": {
+    "message": "目标配置"
+  },
+  "profilesReadyCount": {
+    "message": "$COUNT$ 个就绪",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "2"
+      }
+    }
+  },
+  "alignFingerprintLabel": {
+    "message": "对齐语言、时区和屏幕参数"
+  },
+  "quickImportOneCookie": {
+    "message": "立即导入 1 个 Cookie"
+  },
+  "quickImportManyCookies": {
+    "message": "立即导入 $COUNT$ 个 Cookie",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "14"
+      }
+    }
+  },
+  "quickImportNowGeneric": {
+    "message": "立即导入 Cookie"
+  },
+  "transferringButton": {
+    "message": "正在导入..."
+  },
+  "noProfilesQuickHint": {
+    "message": "请先在 anclav 中创建配置，或切换到在 anclav 中查看。"
+  },
+  "honestNote": {
+    "message": "该配置使用独立的出口 IP 和 Firefox 内核；部分网站仍可能要求重新登录。"
+  },
+  "stagedOneCookie": {
+    "message": "已在 anclav 中打开：1 个 Cookie 等待确认。"
+  },
+  "stagedManyCookies": {
+    "message": "已在 anclav 中打开：$COUNT$ 个 Cookie 等待确认。",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "14"
+      }
+    }
+  },
+  "nativeHostUnavailableOption": {
+    "message": "anclav 本地助手不可用"
+  },
+  "nativeHostUnreachableTitle": {
+    "message": "无法连接此计算机上的 anclav 本地助手。"
+  },
+  "nativeHostInstallHint": {
+    "message": "请运行 anclav native-host install 或在 anclav 设置中注册本地助手。"
+  },
+  "noProfilesFound": {
+    "message": "未找到配置"
+  },
+  "profileStateNoBrowser": {
+    "message": "无浏览器"
+  },
+  "profileStateRunning": {
+    "message": "运行中"
+  },
+  "profileStateStopped": {
+    "message": "已停止"
+  },
+  "enableBrowserHint": {
+    "message": "传输会话前请先在此配置中启用浏览器。"
+  },
+  "startProfileHint": {
+    "message": "传输会话前请先启动此配置。"
+  },
+  "cookieCountOneAria": {
+    "message": "1 个 Cookie"
+  },
+  "cookieCountAria": {
+    "message": "$COUNT$ 个 Cookie",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "14"
+      }
+    }
+  },
+  "alignedFieldsPrefix": {
+    "message": "已对齐：$FIELDS$",
+    "placeholders": {
+      "fields": {
+        "content": "$1",
+        "example": "language, timezone, screen"
+      }
+    }
+  },
+  "transferredOneCookie": {
+    "message": "已向 anclav 导入 1 个 Cookie。"
+  },
+  "transferredManyCookies": {
+    "message": "已向 anclav 导入 $COUNT$ 个 Cookie。",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "14"
+      }
+    }
+  },
+  "transferFailed": {
+    "message": "传输失败。"
+  },
+  "errLoadProfiles": {
+    "message": "无法从 anclav 加载配置。"
+  },
+  "errSelectDomain": {
+    "message": "请至少选择一个要传输的域名。"
+  },
+  "errDomainNotInChain": {
+    "message": "请求的域名不在当前标签页的登录链路中。"
+  },
+  "errPayloadTooLarge": {
+    "message": "传输数据超出 1 MiB 本地消息上限。"
+  },
+  "warnTrimmedOneCookie": {
+    "message": "已裁剪 1 个 Cookie 以符合 1 MiB 本地消息上限。"
+  },
+  "warnTrimmedManyCookies": {
+    "message": "已裁剪 $COUNT$ 个 Cookie 以符合 1 MiB 本地消息上限。",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "errUnknownAction": {
+    "message": "未知操作。"
+  }
+}

@@ -1,0 +1,18 @@
+[package]
+name = "anclav-reach"
+description = "Whether a profile's exit lets its agents through: each needed host asked of the exit from this computer, handshake only (ADR 0022)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anclav-app.workspace = true
+anclav-domain.workspace = true
+# The exits' own clients, so a host is asked exactly as the machine's connections are.
+anclav-net.workspace = true
+tokio = { version = "1", features = ["rt", "net", "sync", "time"] }
+
+[lints]
+workspace = true

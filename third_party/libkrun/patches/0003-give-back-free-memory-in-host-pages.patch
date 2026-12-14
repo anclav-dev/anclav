@@ -1,0 +1,314 @@
+diff --git a/src/devices/src/virtio/balloon/macos.rs b/src/devices/src/virtio/balloon/macos.rs
+index 262755c..fdfe4ef 100644
+--- a/src/devices/src/virtio/balloon/macos.rs
++++ b/src/devices/src/virtio/balloon/macos.rs
+@@ -5,7 +5,7 @@ use std::thread;
+ use crossbeam_channel::{unbounded, Receiver, Sender};
+ use utils::epoll::{EpollEvent, EventSet};
+ use utils::pollable_channel::{pollable_channel, PollableChannelReciever, PollableChannelSender};
+-use utils::worker_message::{WorkerMessage, RECLAIM_BLOCK_SIZE};
++use utils::worker_message::{reclaim_page_size, WorkerMessage};
+ use vm_memory::{GuestAddress, GuestMemoryMmap};
+ 
+ use super::defs::QUEUE_SIZE;
+@@ -68,8 +68,11 @@ impl FreePageReclaim {
+         ranges: Vec<FreeRange>,
+     ) -> bool {
+         self.release_with(mem, head, ranges, |range| {
+-            // SAFETY: the range is guest memory, whose contents the guest has given up.
+-            unsafe { libc::madvise(range.host_addr.cast(), range.len, libc::MADV_FREE) };
++            let Some((addr, len)) = whole_host_pages(range.host_addr as usize, range.len) else {
++                return;
++            };
++            // SAFETY: the pages are guest memory, whose contents the guest has given up.
++            unsafe { libc::madvise(addr as *mut libc::c_void, len, libc::MADV_FREE) };
+         })
+     }
+ 
+@@ -165,12 +168,23 @@ fn reclaim(
+     }
+ }
+ 
+-/// Smaller or unaligned reports are only madvise()d, so that the guest can't make the VMM split
+-/// the stage-2 mapping of its RAM into small pieces, and because the VMM only replaces whole
+-/// blocks. Linux reports 2 MiB blocks by default.
++/// Ranges of whole host pages are given back by the VMM. Linux reports 2 MiB blocks by default;
++/// a guest that lowers `page_reporting_order` to the host's page size has its scattered free
++/// memory given back too. Smaller or unaligned ranges are only madvise()d.
+ fn reclaimable(addr: GuestAddress, len: usize) -> bool {
+     let len = len as u64;
+-    len != 0 && addr.0.is_multiple_of(RECLAIM_BLOCK_SIZE) && len.is_multiple_of(RECLAIM_BLOCK_SIZE)
++    let page = reclaim_page_size();
++    len != 0 && addr.0.is_multiple_of(page) && len.is_multiple_of(page)
++}
++
++/// The whole host pages within `len` bytes at host address `addr`, if there are any. A guest
++/// whose pages are smaller than the host's reports ranges that share a host page with memory it
++/// still uses, and madvise() would round such a range out to whole pages.
++fn whole_host_pages(addr: usize, len: usize) -> Option<(usize, usize)> {
++    let page = reclaim_page_size() as usize;
++    let start = addr.next_multiple_of(page);
++    let end = (addr + len) / page * page;
++    (start < end).then(|| (start, end - start))
+ }
+ 
+ impl Balloon {
+@@ -296,12 +310,28 @@ mod tests {
+ 
+     #[test]
+     fn test_reclaimable() {
++        let page = reclaim_page_size() as usize;
+         assert!(reclaimable(GuestAddress(0x8000_0000), 2 << 20));
+         assert!(reclaimable(GuestAddress(0x8020_0000), 4 << 20));
++        assert!(reclaimable(GuestAddress(0x8000_0000), page));
++        assert!(reclaimable(GuestAddress(0x8010_0000), 3 << 20));
+         assert!(!reclaimable(GuestAddress(0x8000_0000), 0));
+-        assert!(!reclaimable(GuestAddress(0x8000_0000), 1 << 20));
+-        assert!(!reclaimable(GuestAddress(0x8000_0000), 3 << 20));
+-        assert!(!reclaimable(GuestAddress(0x8010_0000), 2 << 20));
++        assert!(!reclaimable(GuestAddress(0x8000_0000), 0x1000));
++        assert!(!reclaimable(GuestAddress(0x8000_1000), page));
++    }
++
++    #[test]
++    fn test_only_whole_host_pages_are_madvised() {
++        let page = reclaim_page_size() as usize;
++        let base = 0x1_0000_0000;
++        assert_eq!(whole_host_pages(base, page), Some((base, page)));
++        assert_eq!(whole_host_pages(base + 0x1000, page), None);
++        assert_eq!(
++            whole_host_pages(base + 0x1000, 3 * page),
++            Some((base + page, page * 2))
++        );
++        assert_eq!(whole_host_pages(base, page - 0x1000), None);
++        assert_eq!(whole_host_pages(base, 0), None);
+     }
+ 
+     #[test]
+@@ -419,7 +449,7 @@ mod tests {
+     fn test_small_reports_released_right_away() {
+         let mem = guest_memory();
+         let mut dev = TestDevice::new(&mem, Some(FreePageReportingMode::Replace));
+-        dev.report(&[(0x40_0000, 1 << 20), (0x80_1000, 2 << 20)]);
++        dev.report(&[(0x40_0000, 0x1000), (0x80_1000, 2 << 20)]);
+         assert!(dev.balloon.process_frq());
+         assert_eq!(dev.used(), 1);
+         assert!(dev.worker.try_recv().is_err());
+diff --git a/src/utils/src/worker_message.rs b/src/utils/src/worker_message.rs
+index 6cf574f..5f73f77 100644
+--- a/src/utils/src/worker_message.rs
++++ b/src/utils/src/worker_message.rs
+@@ -1,8 +1,18 @@
+-/// The granularity of [`WorkerMessage::ReclaimMemory`] in guest physical addresses: the VMM
+-/// replaces whole blocks only, and the balloon only asks for ranges of whole blocks.
++/// The blocks that guest RAM is mapped in, see `map_guest_ram_in_blocks()`: the VMM replaces
++/// whole blocks of a [`WorkerMessage::ReclaimMemory`] range, and gives the pages of the rest back
++/// on their own.
+ #[cfg(target_os = "macos")]
+ pub const RECLAIM_BLOCK_SIZE: u64 = 2 << 20;
+ 
++/// The granularity of [`WorkerMessage::ReclaimMemory`]: the host's page size (16 KiB on Apple
++/// silicon). A guest with smaller pages reports ranges that may share a host page with memory
++/// it still uses; only the whole host pages within such a range can be given back.
++#[cfg(target_os = "macos")]
++pub fn reclaim_page_size() -> u64 {
++    // SAFETY: sysconf() only reads a system constant.
++    unsafe { libc::sysconf(libc::_SC_PAGESIZE) as u64 }
++}
++
+ #[derive(Debug)]
+ pub struct MemoryProperties {
+     pub gpa: u64,
+@@ -23,9 +33,9 @@ pub enum WorkerMessage {
+     GpuAddMapping(crossbeam_channel::Sender<bool>, u64, u64, u64),
+     #[cfg(target_os = "macos")]
+     GpuRemoveMapping(crossbeam_channel::Sender<bool>, u64, u64),
+-    /// Gives the host pages backing a range of guest RAM back to the system; the range reads
+-    /// as zeroes afterwards. Replies whether they were given back. The range is made of whole
+-    /// blocks of [`RECLAIM_BLOCK_SIZE`], or the VMM leaves it as it is.
++    /// Gives the host pages backing a range of guest RAM back to the system; what the range
++    /// reads afterwards is undefined. Replies whether they were given back. The range is made
++    /// of whole pages of [`reclaim_page_size()`], or the VMM leaves it as it is.
+     #[cfg(target_os = "macos")]
+     ReclaimMemory(crossbeam_channel::Sender<bool>, u64, u64),
+     ConvertMemory(crossbeam_channel::Sender<bool>, MemoryProperties),
+diff --git a/src/vmm/src/macos/vm_map.rs b/src/vmm/src/macos/vm_map.rs
+index c0245ab..9510be3 100644
+--- a/src/vmm/src/macos/vm_map.rs
++++ b/src/vmm/src/macos/vm_map.rs
+@@ -13,6 +13,8 @@ pub struct Entry {
+     pub resident: u32,
+     /// The pages of the entry's VM object that are resident, wherever they are in it.
+     pub object_resident: u32,
++    /// The pages of the entry's range that are marked as reusable.
++    pub reusable: u32,
+ }
+ 
+ /// `vm_region_submap_info_data_64_t` from <mach/vm_region.h>, which packs it to 4 bytes.
+@@ -122,5 +124,6 @@ pub fn entry(addr: u64) -> Entry {
+         offset: info.offset,
+         resident: info.pages_resident,
+         object_resident: top.private_pages_resident.max(top.shared_pages_resident),
++        reusable: info.pages_reusable,
+     }
+ }
+diff --git a/src/vmm/src/macos/vstate.rs b/src/vmm/src/macos/vstate.rs
+index f32080b..037fbb0 100644
+--- a/src/vmm/src/macos/vstate.rs
++++ b/src/vmm/src/macos/vstate.rs
+@@ -23,7 +23,7 @@ use crossbeam_channel::{unbounded, Receiver, RecvTimeoutError, Sender};
+ use devices::legacy::VcpuList;
+ use hvf::{HvfVcpu, HvfVm, VcpuExit, Vcpus};
+ use utils::eventfd::EventFd;
+-use utils::worker_message::RECLAIM_BLOCK_SIZE;
++use utils::worker_message::{reclaim_page_size, RECLAIM_BLOCK_SIZE};
+ use vm_memory::{
+     Address, GuestAddress, GuestMemory, GuestMemoryError, GuestMemoryMmap, GuestMemoryRegion,
+ };
+@@ -221,28 +221,29 @@ impl Vm {
+         }
+     }
+ 
+-    /// Replaces the host pages backing a range of guest RAM with fresh anonymous memory, which
+-    /// gives them back to the system and leaves the range reading as zeroes. madvise() can't do
+-    /// this: it doesn't release the pages that the guest has written to.
++    /// Gives the host pages backing a range of guest RAM back to the system. XNU doesn't release
++    /// pages that the guest has touched while the hypervisor maps them (madvise() leaves them as
++    /// they are), so the range is unmapped from the guest meanwhile.
+     ///
+-    /// The range is replaced one block of `RECLAIM_BLOCK_SIZE` at a time, and has to be made of
+-    /// whole blocks: replacing part of a larger VM object leaves the pages of that part in
+-    /// memory, owned by no process. The hypervisor still unmaps and maps the range as a whole.
++    /// Whole blocks of `RECLAIM_BLOCK_SIZE` are replaced with fresh anonymous memory, which frees
++    /// their VM objects with all of their pages and leaves them reading as zeroes. The rest, parts
++    /// of blocks, are made reusable (`MADV_FREE_REUSABLE`): they leave the process's footprint at
++    /// once, and read as anything afterwards. Replacing them instead would leave their pages in
++    /// memory, owned by no process, as long as the rest of their block's VM object lives.
+     ///
+-    /// Returns whether the pages were replaced. If they weren't, the range is mapped as before.
+-    /// An error means that it couldn't be mapped into the guest again.
++    /// The range has to be made of whole host pages, so that no page of it holds guest memory
++    /// outside of it. Returns whether all of its pages were given back; the ones that weren't
++    /// keep their contents. An error means that the range couldn't be mapped into the guest again.
+     pub fn reclaim_memory(
+         &self,
+         guest_mem: &GuestMemoryMmap,
+         guest_addr: u64,
+         len: u64,
+     ) -> Result<bool> {
+-        if len == 0
+-            || !guest_addr.is_multiple_of(RECLAIM_BLOCK_SIZE)
+-            || !len.is_multiple_of(RECLAIM_BLOCK_SIZE)
+-        {
++        let page = reclaim_page_size();
++        if len == 0 || !guest_addr.is_multiple_of(page) || !len.is_multiple_of(page) {
+             warn!(
+-                "Not reclaiming memory that isn't made of whole blocks: guest_addr={guest_addr:x}, len={len}"
++                "Not reclaiming memory that isn't made of whole pages: guest_addr={guest_addr:x}, len={len}"
+             );
+             return Ok(false);
+         }
+@@ -260,15 +261,42 @@ impl Vm {
+             return Ok(false);
+         }
+ 
+-        // SAFETY: the range is within one region of guest memory, so only guest memory is
+-        // replaced, and it stays mapped for the VMM's accesses.
+-        let reclaimed = match unsafe { map_fresh_blocks(host_addr, guest_addr, len) } {
+-            Ok(()) => true,
+-            Err(e) => {
++        let end = guest_addr + len;
++        let blocks = guest_addr.next_multiple_of(RECLAIM_BLOCK_SIZE).min(end)
++            ..(end / RECLAIM_BLOCK_SIZE * RECLAIM_BLOCK_SIZE).max(guest_addr);
++        let mut reclaimed = true;
++        for part in [guest_addr..blocks.start, blocks.end.max(blocks.start)..end] {
++            if part.is_empty() {
++                continue;
++            }
++            // SAFETY: the part is within the range, whose contents the guest has given up.
++            let ret = unsafe {
++                libc::madvise(
++                    host_addr.add((part.start - guest_addr) as usize).cast(),
++                    (part.end - part.start) as usize,
++                    libc::MADV_FREE_REUSABLE,
++                )
++            };
++            if ret != 0 {
++                error!("Error freeing guest memory: {}", io::Error::last_os_error());
++                reclaimed = false;
++            }
++        }
++        if !blocks.is_empty() {
++            // SAFETY: the blocks are within one region of guest memory, so only guest memory is
++            // replaced, and it stays mapped for the VMM's accesses.
++            let replaced = unsafe {
++                map_fresh_blocks(
++                    host_addr.add((blocks.start - guest_addr) as usize),
++                    blocks.start,
++                    blocks.end - blocks.start,
++                )
++            };
++            if let Err(e) = replaced {
+                 error!("Error replacing guest memory: {e}");
+-                false
++                reclaimed = false;
+             }
+-        };
++        }
+ 
+         self.hvf_vm
+             .map_memory(host_addr as u64, guest_addr, len)
+@@ -1012,7 +1040,31 @@ mod tests {
+     }
+ 
+     #[test]
+-    fn test_reclaim_memory_refuses_what_is_not_whole_blocks() {
++    fn test_reclaim_memory_gives_back_parts_of_blocks_and_keeps_their_neighbours() {
++        let mut vm = test_vm();
++        let (gm, ram) = ram_memory(DRAM_MEM_START_EFI + (3 << 30), 16 * MIB);
++        map_guest_ram_in_blocks(&gm, ram.clone()).unwrap();
++        vm.memory_init(&gm).unwrap();
++        touch(&gm, ram.clone(), 1);
++        // The last two pages of a block, a whole block, and the first three of the next.
++        let run = ram.start + 4 * MIB - 2 * page_size()..ram.start + 6 * MIB + 3 * page_size();
++
++        assert!(vm
++            .reclaim_memory(&gm, run.start, run.end - run.start)
++            .unwrap());
++
++        assert_blocks_are_empty(&gm, ram.start + 4 * MIB..ram.start + 6 * MIB);
++        assert_eq!(vm_map::entry(host_addr(&gm, ram.start + 2 * MIB)).reusable, 2);
++        assert_eq!(vm_map::entry(host_addr(&gm, ram.start + 6 * MIB)).reusable, 3);
++        assert!(reads(&gm, ram.start..run.start, 1));
++        assert!(reads(&gm, run.end..ram.end, 1));
++        vm.hvf_vm
++            .unmap_memory(ram.start, ram.end - ram.start)
++            .unwrap();
++    }
++
++    #[test]
++    fn test_reclaim_memory_refuses_what_is_not_whole_pages() {
+         let mut vm = test_vm();
+         let (gm, ram) = ram_memory(DRAM_MEM_START_EFI + (2 << 30), 16 * MIB);
+         map_guest_ram_in_blocks(&gm, ram.clone()).unwrap();
+@@ -1029,15 +1081,13 @@ mod tests {
+         };
+         let before = objects();
+ 
+-        // Nothing, less than a block, a part of a block, a block that starts in the middle of
+-        // one, and a run that ends in the middle of one.
++        // Nothing, less than a page, a page that starts in the middle of one, and a run that
++        // ends in the middle of one.
+         for (addr, len) in [
+             (ram.start + 2 * MIB, 0),
+-            (ram.start + 2 * MIB, MIB),
+-            (ram.start + 2 * MIB, RECLAIM_BLOCK_SIZE - page_size()),
+-            (ram.start + 3 * MIB, RECLAIM_BLOCK_SIZE),
+-            (ram.start + 2 * MIB, 3 * MIB),
+-            (ram.start + 2 * MIB, 6 * MIB + page_size()),
++            (ram.start + 2 * MIB, page_size() / 4),
++            (ram.start + 2 * MIB + page_size() / 4, page_size()),
++            (ram.start + 2 * MIB, 6 * MIB + page_size() / 4),
+         ] {
+             assert!(
+                 !vm.reclaim_memory(&gm, addr, len).unwrap(),

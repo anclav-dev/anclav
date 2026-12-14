@@ -1,0 +1,301 @@
+//! Shared proxy library commands: list, save/edit, delete (with safe detach),
+//! bind to a profile, bulk parse/check/import, and streamed reachability checks.
+
+use std::collections::{HashMap, HashSet};
+
+use anclav_app::{BulkImportItem, ProxyBatchCheck, SaveProxyInput};
+use anclav_domain::{
+    Credentials, Exit, Proxy, ProxyId, ProxyKey, ProxyKind, ProxyLine, ProxyNames, PublicExit,
+};
+use anclav_reach::ThroughExit;
+use rand::rng;
+use tauri::{AppHandle, Emitter};
+
+use crate::error::{CommandError, CommandResult};
+use crate::off_main;
+use crate::profile_rows::Scope;
+use crate::profiles::{changed, detail};
+use crate::proxy_views::{
+    BulkEntryView, BulkImportResultView, BulkInvalidView, BulkParseView, ProxyCheckEvent, ProxyCheckInput,
+    ProxyCheckView, SaveProxyCommandInput, SavedProxyView, entry_key, kind_str, parse_endpoint, parse_kind,
+    parse_proxy_id, saved_view,
+};
+use crate::views::{self, ProfileDetail};
+
+/// Tauri event streamed as each proxy finishes its check.
+const PROXY_CHECK_EVENT: &str = "proxy-check";
+
+#[tauri::command]
+pub async fn list_proxies(app: AppHandle) -> CommandResult<Vec<SavedProxyView>> {
+    off_main::run(app, |_, shared| {
+        let proxies = shared.core.proxy_library().list()?;
+        let profiles = shared.core.profile_service().list()?;
+        Ok(proxies.iter().map(|p| saved_view(p, &profiles)).collect())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn save_proxy(app: AppHandle, input: SaveProxyCommandInput) -> CommandResult<SavedProxyView> {
+    off_main::run(app, move |app, shared| {
+        shared.core.prepare_secrets();
+        let kind = parse_kind(&input.kind)?;
+        let (host, port) = parse_endpoint(&input.endpoint)?;
+        let names = match input.names.as_deref() {
+            Some("host") => ProxyNames::Host,
+            _ => ProxyNames::Proxy,
+        };
+        let req = SaveProxyInput {
+            name: input.name,
+            kind,
+            host,
+            port,
+            user: input.user,
+            password: input.password,
+            names,
+            last_check: None,
+        };
+        let lib = shared.core.proxy_library();
+        let saved = match input.id {
+            Some(id) => lib.update(&parse_proxy_id(&id)?, req)?,
+            None => lib.save_or_find(req, &mut rng())?.0,
+        };
+        let profiles = shared.core.profile_service().list()?;
+        let affected_profiles: Vec<_> = profiles
+            .iter()
+            .filter(|p| matches!(&p.exit, PublicExit::Saved { id } if id == &saved.id))
+            .collect();
+        if !affected_profiles.is_empty() {
+            let affected: Vec<String> = affected_profiles.iter().map(|p| p.id.to_string()).collect();
+            shared.machines.publish(app, &shared.core, &Scope::Only(affected));
+            for profile in affected_profiles {
+                crate::reach::refresh(app, &profile.id);
+            }
+        }
+        Ok(saved_view(&saved, &profiles))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn delete_proxy(app: AppHandle, id: String, detach: bool) -> CommandResult<()> {
+    off_main::run(app, move |app, shared| {
+        shared.core.prepare_secrets();
+        let id = parse_proxy_id(&id)?;
+        let lib = shared.core.proxy_library();
+        let affected: Vec<String> = lib
+            .referencing_profiles(&id)?
+            .into_iter()
+            .map(|p| p.id.to_string())
+            .collect();
+        lib.delete(&id, detach)?;
+        if !affected.is_empty() {
+            shared.machines.publish(app, &shared.core, &Scope::Only(affected));
+        }
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn bind_saved_proxy(
+    app: AppHandle,
+    profile_id: String,
+    proxy_id: String,
+) -> CommandResult<ProfileDetail> {
+    off_main::run(app, move |app, shared| {
+        shared.core.prepare_secrets();
+        let profile_id = views::profile_id(&profile_id)?;
+        let proxy_id = parse_proxy_id(&proxy_id)?;
+        let profile =
+            shared
+                .core
+                .profile_service()
+                .set_saved_exit(&profile_id, &proxy_id, &shared.core.proxies)?;
+        changed(app, shared, &profile.id);
+        crate::events::exit_changed(app, &shared.core, &profile);
+        crate::reach::refresh(app, &profile.id);
+        detail(shared, &profile)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn check_proxies(app: AppHandle, ids: Vec<String>) -> CommandResult<Vec<SavedProxyView>> {
+    off_main::run(app, move |app, shared| {
+        shared.core.prepare_secrets();
+        let parsed: Vec<ProxyId> = ids.iter().map(|s| parse_proxy_id(s)).collect::<Result<_, _>>()?;
+        let updated = shared
+            .core
+            .proxy_library()
+            .check_saved(&parsed, &ThroughExit, &mut |id, check| {
+                let _ = app.emit_to(
+                    crate::window::MAIN,
+                    PROXY_CHECK_EVENT,
+                    ProxyCheckEvent {
+                        id: id.to_string(),
+                        check: ProxyCheckView::from(&check),
+                    },
+                );
+            })?;
+        let profiles = shared.core.profile_service().list()?;
+        Ok(updated.iter().map(|p| saved_view(p, &profiles)).collect())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn parse_proxy_list(
+    app: AppHandle,
+    text: String,
+    default_kind: String,
+) -> CommandResult<BulkParseView> {
+    off_main::run(app, move |_, shared| {
+        let kind = parse_kind(&default_kind)?;
+        let parsed = ProxyLine::parse_many(&text, kind);
+        let existing: HashSet<ProxyKey> = shared
+            .core
+            .proxy_library()
+            .list()?
+            .into_iter()
+            .map(|p| p.key())
+            .collect();
+        let mut existing_duplicates = 0usize;
+        let entries = parsed
+            .entries
+            .into_iter()
+            .map(|e| {
+                let already_saved = existing.contains(&e.key());
+                if already_saved {
+                    existing_duplicates += 1;
+                }
+                let endpoint = e.parsed.endpoint();
+                BulkEntryView {
+                    key: entry_key(e.kind, &e.parsed.host, e.parsed.port, e.parsed.user.as_deref()),
+                    line_number: e.line_number,
+                    kind: kind_str(e.kind),
+                    endpoint,
+                    user: e.parsed.user,
+                    has_password: e.parsed.password.is_some(),
+                    already_saved,
+                }
+            })
+            .collect();
+        let invalid = parsed
+            .invalid
+            .into_iter()
+            .map(|inv| BulkInvalidView {
+                line_number: inv.line_number,
+                error: CommandError::from(inv.error),
+            })
+            .collect();
+        Ok(BulkParseView {
+            entries,
+            duplicates: parsed.duplicates,
+            existing_duplicates,
+            invalid,
+            truncated: parsed.truncated,
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn check_proxy_list(
+    app: AppHandle,
+    text: String,
+    default_kind: String,
+) -> CommandResult<Vec<ProxyCheckEvent>> {
+    off_main::run(app, move |app, _| {
+        let kind = parse_kind(&default_kind)?;
+        let parsed = ProxyLine::parse_many(&text, kind);
+        let mut targets = Vec::with_capacity(parsed.entries.len());
+        for entry in parsed.entries {
+            let key = entry_key(
+                entry.kind,
+                &entry.parsed.host,
+                entry.parsed.port,
+                entry.parsed.user.as_deref(),
+            );
+            let auth = match (entry.parsed.user, entry.parsed.password) {
+                (Some(user), Some(password)) => Some(Credentials { user, password }),
+                _ => None,
+            };
+            if let Ok(proxy) = Proxy::new(&entry.parsed.host, entry.parsed.port, auth) {
+                let exit = match entry.kind {
+                    ProxyKind::Http => Exit::Http(proxy),
+                    ProxyKind::Socks5 => Exit::Socks5(proxy),
+                };
+                targets.push((key, exit));
+            }
+        }
+        let results = ThroughExit
+            .check_many(&targets, &mut |id, check| {
+                let _ = app.emit_to(
+                    crate::window::MAIN,
+                    PROXY_CHECK_EVENT,
+                    ProxyCheckEvent {
+                        id,
+                        check: ProxyCheckView::from(&check),
+                    },
+                );
+            })
+            .map_err(CommandError::failed)?;
+        Ok(results
+            .into_iter()
+            .map(|(id, check)| ProxyCheckEvent {
+                id,
+                check: ProxyCheckView::from(&check),
+            })
+            .collect())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn import_proxy_list(
+    app: AppHandle,
+    text: String,
+    default_kind: String,
+    only_keys: Option<Vec<String>>,
+    checks: Option<HashMap<String, ProxyCheckInput>>,
+) -> CommandResult<BulkImportResultView> {
+    off_main::run(app, move |_, shared| {
+        shared.core.prepare_secrets();
+        let kind = parse_kind(&default_kind)?;
+        let parsed = ProxyLine::parse_many(&text, kind);
+        let filter: Option<HashSet<String>> = only_keys.map(|v| v.into_iter().collect());
+        let mut checks = checks.unwrap_or_default();
+        let mut items = Vec::new();
+        for entry in parsed.entries {
+            let key = entry_key(
+                entry.kind,
+                &entry.parsed.host,
+                entry.parsed.port,
+                entry.parsed.user.as_deref(),
+            );
+            if filter.as_ref().is_some_and(|set| !set.contains(&key)) {
+                continue;
+            }
+            if entry.parsed.user.is_some() && entry.parsed.password.is_none() {
+                continue;
+            }
+            items.push(BulkImportItem {
+                name: None,
+                kind: entry.kind,
+                host: entry.parsed.host,
+                port: entry.parsed.port,
+                user: entry.parsed.user,
+                password: entry.parsed.password,
+                last_check: checks.remove(&key).map(ProxyCheckInput::into_domain),
+            });
+        }
+        let report = shared.core.proxy_library().bulk_import(items, &mut rng())?;
+        let profiles = shared.core.profile_service().list()?;
+        Ok(BulkImportResultView {
+            added: report.added.iter().map(|p| saved_view(p, &profiles)).collect(),
+            skipped_duplicates: report.skipped_duplicates,
+        })
+    })
+    .await
+}

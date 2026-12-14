@@ -1,0 +1,382 @@
+//! Harnesses in a profile's machine (ADR 0011): what the catalog offers and what is
+//! installed; installing, updating and removing them while the machine runs. The
+//! machine downloads through its own exit, checks each download against the
+//! catalog's digest and keeps the files on the profile's disk.
+
+use anclav_domain::{
+    Credential, EndpointError, EndpointKind, EndpointName, EnvVar, Harness, HarnessCacheKey, PermissionMode,
+    Profile, ProfileId, Provider, PublicExit, endpoint_named, harness_removal, install_plan_for_version,
+    install_plan_with_permission,
+};
+
+use crate::boot::environment;
+use crate::error::{AppError, StepExt};
+use crate::harness_cache::{download_verified, stream_to_guest};
+use crate::harness_permissions::record_applied_permission;
+use crate::ports::{
+    CachedArtifact, HarnessCache, HarnessDownloader, ImageCatalog, MachineRuntime, ProfileStore,
+    RuntimeStatus,
+};
+use crate::stored::{load, update};
+
+#[derive(Debug)]
+pub struct HarnessService<'a, S, I, R> {
+    pub store: &'a S,
+    /// The machine's image decides part of every session's variables.
+    pub images: &'a I,
+    pub runtime: &'a R,
+    /// Optional host-side SHA-256-verified harness binary cache.
+    pub cache: Option<&'a dyn HarnessCache>,
+    /// Optional host-side HTTPS downloader that populates `cache`.
+    pub downloader: Option<&'a dyn HarnessDownloader>,
+}
+
+/// A harness as a profile sees it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HarnessView {
+    pub harness: Harness,
+    /// The version the catalog installs.
+    pub version: &'static str,
+    /// The version in the machine, when installed.
+    pub installed: Option<String>,
+    /// The providers whose keys it reads.
+    pub providers: &'static [Provider],
+    /// Keys, or a sign-in to its own account.
+    pub credential: Credential,
+    /// Default permission mode inside the isolated VM.
+    pub permission_mode: PermissionMode,
+    /// Whether this harness's current catalog version is already in the host cache.
+    pub cached: bool,
+}
+
+impl HarnessView {
+    /// Installed, at another version than the catalog's.
+    pub fn outdated(&self) -> bool {
+        self.installed.as_deref().is_some_and(|v| v != self.version)
+    }
+}
+
+/// What an install left in the machine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Installed {
+    pub version: &'static str,
+    /// Bytes its folder takes.
+    pub bytes: u64,
+    /// True when the artifact was served from the local host cache without downloading.
+    pub from_cache: bool,
+}
+
+impl<S: ProfileStore, I: ImageCatalog, R: MachineRuntime> HarnessService<'_, S, I, R> {
+    /// Every harness Anclav installs, with what the profile has.
+    pub fn list(&self, id: &ProfileId) -> Result<Vec<HarnessView>, AppError> {
+        let profile = load(self.store, id)?;
+        let perms = self
+            .store
+            .harness_permissions(id)
+            .step("load harness permissions")?;
+        Ok(Harness::ALL
+            .into_iter()
+            .map(|h| {
+                let p = h.package();
+                HarnessView {
+                    harness: h,
+                    version: p.version,
+                    installed: profile.harnesses.get(&h).cloned(),
+                    providers: p.providers,
+                    credential: h.credential(&profile.signs_in),
+                    permission_mode: perms.get(h),
+                    cached: self.is_cached(h).unwrap_or(false),
+                }
+            })
+            .collect())
+    }
+
+    /// Whether `harness`'s catalog version is currently present in the host cache.
+    pub fn is_cached(&self, harness: Harness) -> Result<bool, AppError> {
+        let Some(cache) = self.cache else {
+            return Ok(false);
+        };
+        let key = HarnessCacheKey::for_catalog(harness)?;
+        cache
+            .is_cached(&key, &harness.catalog_digest())
+            .step("check harness cache")
+    }
+
+    /// Whether `harness` can be installed right now: either already cached on
+    /// the host (works even for offline `exit = none` profiles) or the machine
+    /// has a reachable exit.
+    pub fn can_install(&self, id: &ProfileId, harness: Harness) -> Result<(), AppError> {
+        if self.is_cached(harness)? {
+            return Ok(());
+        }
+        self.online(id)
+    }
+
+    /// Installs `harness` at the catalog's version in the running machine (an
+    /// installed one is updated to it). Serves directly from the SHA-256-verified
+    /// host cache when present (even for offline `exit = none` profiles); on a
+    /// cache miss, downloads once on the host, caches atomically, and installs
+    /// from cache.
+    pub fn install(&self, id: &ProfileId, harness: Harness) -> Result<Installed, AppError> {
+        let package = harness.package();
+        require_running(self.runtime, id)?;
+        let key = HarnessCacheKey::for_catalog(harness)?;
+        let expected = harness.catalog_digest();
+        let mut planned = load(self.store, id)?;
+        planned.harnesses.insert(harness, package.version.to_owned());
+
+        // Fast path: verified host cache hit works even when `exit = none`.
+        if let Some(cache) = self.cache
+            && let Some(artifact) = cache.open_verified(&key, &expected).step("read cached harness")?
+        {
+            let bytes = self.install_from_artifact(id, &planned, harness, artifact)?;
+            return self.record_installed(id, harness, package.version, bytes, true);
+        }
+
+        self.online(id)?;
+        let status = self.runtime.status(id).step("read the machine's status")?;
+        // Only download directly on the host when the profile is local AND uses the
+        // host's system exit; proxy, WireGuard, and remote-server profiles must never
+        // make direct host-IP connections on cache miss.
+        let allow_host_download = planned.location.is_local() && self.exit(id, status)? == PublicExit::System;
+        let bytes =
+            if allow_host_download && let (Some(cache), Some(downloader)) = (self.cache, self.downloader) {
+                let artifact = download_verified(cache, downloader, harness, &key)?;
+                self.install_from_artifact(id, &planned, harness, artifact)?
+            } else {
+                self.apply(id, &planned, harness)?
+            };
+        self.record_installed(id, harness, package.version, bytes, false)
+    }
+
+    fn record_installed(
+        &self,
+        id: &ProfileId,
+        harness: Harness,
+        version: &'static str,
+        bytes: u64,
+        from_cache: bool,
+    ) -> Result<Installed, AppError> {
+        let mode = self
+            .store
+            .harness_permissions(id)
+            .step("load harness permissions")?
+            .get(harness);
+        update(self.store, id, |profile| {
+            profile.harnesses.insert(harness, version.to_owned());
+            Ok(())
+        })?;
+        record_applied_permission(self.store, id, harness, mode)?;
+        Ok(Installed {
+            version,
+            bytes,
+            from_cache,
+        })
+    }
+
+    fn install_from_artifact(
+        &self,
+        id: &ProfileId,
+        profile: &Profile,
+        harness: Harness,
+        artifact: CachedArtifact,
+    ) -> Result<u64, AppError> {
+        let mode = self
+            .store
+            .harness_permissions(id)
+            .step("load harness permissions")?
+            .get(harness);
+        let mut plan = install_plan_with_permission(
+            harness,
+            harness.credential(&profile.signs_in),
+            profile.via(harness),
+            mode,
+        )?;
+        let install = plan.pop().ok_or_else(|| AppError::Adapter {
+            step: "build harness install plan",
+            source: "empty install plan".into(),
+        })?;
+        let env = self.environment(id, profile)?;
+        stream_to_guest(self.runtime, id, install, env, artifact)
+    }
+
+    /// Keys or a sign-in for `harness`; an installed one is relinked at once (the
+    /// machine must run then).
+    pub fn set_credential(
+        &self,
+        id: &ProfileId,
+        harness: Harness,
+        credential: Credential,
+    ) -> Result<(), AppError> {
+        let choose = |profile: &mut Profile| {
+            match credential {
+                Credential::SignIn => profile.signs_in.insert(harness),
+                Credential::Key => profile.signs_in.remove(&harness),
+            };
+        };
+        let mut planned = load(self.store, id)?;
+        choose(&mut planned);
+        if harness.credential(&planned.signs_in) != credential {
+            return Err(AppError::OnlySignIn(harness.title()));
+        }
+        if planned.harnesses.contains_key(&harness) {
+            self.relink(id, &planned, harness)?;
+        }
+        update(self.store, id, |profile| {
+            choose(profile);
+            Ok(())
+        })
+        .map(|_| ())
+    }
+
+    /// What Claude Code uses: Anthropic (`None`) or an Anthropic-compatible
+    /// endpoint of the profile (ADR 0016). An installed one is relinked at once
+    /// (the machine must run then).
+    pub fn set_claude_code_endpoint(
+        &self,
+        id: &ProfileId,
+        via: Option<EndpointName>,
+    ) -> Result<(), AppError> {
+        let mut planned = load(self.store, id)?;
+        if let Some(name) = &via
+            && endpoint_named(&planned.endpoints, name)?.kind != EndpointKind::Anthropic
+        {
+            return Err(EndpointError::NotAnthropic(name.to_string()).into());
+        }
+        planned.claude_code_endpoint.clone_from(&via);
+        let claude = Harness::ClaudeCode;
+        if planned.harnesses.contains_key(&claude) {
+            self.relink(id, &planned, claude)?;
+        }
+        update(self.store, id, |profile| {
+            // Removed meanwhile: it uses Anthropic.
+            profile.claude_code_endpoint = via.filter(|n| profile.endpoints.iter().any(|e| &e.name == n));
+            Ok(())
+        })
+        .map(|_| ())
+    }
+
+    /// Relinks an installed `harness` at its installed version in the running machine.
+    pub(crate) fn relink(&self, id: &ProfileId, profile: &Profile, harness: Harness) -> Result<(), AppError> {
+        require_running(self.runtime, id)?;
+        let mode = self
+            .store
+            .harness_permissions(id)
+            .step("load harness permissions")?
+            .get(harness);
+        let installed = profile.harnesses.get(&harness).map(String::as_str);
+        self.apply_for_version(id, profile, harness, installed, mode)
+            .map(|_| ())
+    }
+
+    /// Installs `harness` at the catalog version as `profile` has it.
+    fn apply(&self, id: &ProfileId, profile: &Profile, harness: Harness) -> Result<u64, AppError> {
+        let mode = self
+            .store
+            .harness_permissions(id)
+            .step("load harness permissions")?
+            .get(harness);
+        self.apply_for_version(id, profile, harness, None, mode)
+    }
+
+    pub(crate) fn apply_for_version(
+        &self,
+        id: &ProfileId,
+        profile: &Profile,
+        harness: Harness,
+        installed_version: Option<&str>,
+        mode: PermissionMode,
+    ) -> Result<u64, AppError> {
+        let plan = install_plan_for_version(
+            harness,
+            installed_version,
+            harness.credential(&profile.signs_in),
+            profile.via(harness),
+            mode,
+        )?;
+        self.runtime
+            .install(id, &plan, &self.environment(id, profile)?)
+            .step("install in the machine")
+    }
+
+    /// Updates an installed harness to the catalog's version; `None` when it is
+    /// there already.
+    pub fn update(&self, id: &ProfileId, harness: Harness) -> Result<Option<Installed>, AppError> {
+        let profile = load(self.store, id)?;
+        match profile.harnesses.get(&harness) {
+            None => Err(AppError::NotInstalled(harness.title(), id.clone())),
+            Some(v) if v == harness.package().version => Ok(None),
+            Some(_) => self.install(id, harness).map(Some),
+        }
+    }
+
+    /// Removes `harness` from the running machine.
+    pub fn remove(&self, id: &ProfileId, harness: Harness) -> Result<(), AppError> {
+        let mut planned = load(self.store, id)?;
+        if !planned.harnesses.contains_key(&harness) {
+            return Err(AppError::NotInstalled(harness.title(), id.clone()));
+        }
+        require_running(self.runtime, id)?;
+        planned.harnesses.remove(&harness);
+        let ids = harness_removal(harness)?;
+        self.runtime
+            .uninstall(id, &ids, &self.environment(id, &planned)?)
+            .step("remove from the machine")?;
+        update(self.store, id, |profile| {
+            profile.harnesses.remove(&harness);
+            Ok(())
+        })
+        .map(|_| ())
+    }
+
+    /// Every session's variables of the machine, as `profile` has it.
+    fn environment(&self, id: &ProfileId, profile: &Profile) -> Result<Vec<EnvVar>, AppError> {
+        let state = self.store.state(id).step("load machine state")?;
+        let image = state.image.ok_or_else(|| AppError::NotRunning(id.clone()))?;
+        let image = self.images.get(&image).step("find the machine's image")?;
+        Ok(environment(profile, &image))
+    }
+
+    /// Whether a download can leave the machine: it has an exit (the one it
+    /// booted with while it runs, else the profile's) and that exit connects.
+    /// Checked before an install, which would otherwise fail deep in a download.
+    /// A machine that says its exit is down is asked to check it again first:
+    /// what it said may be old.
+    pub fn online(&self, id: &ProfileId) -> Result<(), AppError> {
+        let mut status = self.runtime.status(id).step("read the machine's status")?;
+        if status.exit_down().is_some() {
+            status = self.runtime.check_exit(id).step("check the machine's exit")?;
+        }
+        if let Some(why) = status.exit_down() {
+            return Err(AppError::ExitDown(id.clone(), why.to_owned()));
+        }
+        if self.exit(id, status)? == PublicExit::None {
+            return Err(AppError::NoExit(id.clone()));
+        }
+        Ok(())
+    }
+
+    /// The machine's exit: the one it booted with while it runs, else the
+    /// profile's.
+    pub(crate) fn exit(&self, id: &ProfileId, status: RuntimeStatus) -> Result<PublicExit, AppError> {
+        match status {
+            RuntimeStatus::Running {
+                exit: Some(booted), ..
+            } => Ok(booted),
+            _ => Ok(load(self.store, id)?.exit),
+        }
+    }
+}
+
+/// The machine runs, on a VMM as new as the app.
+pub(crate) fn require_running(runtime: &impl MachineRuntime, id: &ProfileId) -> Result<(), AppError> {
+    match runtime.status(id).step("read the machine's status")? {
+        RuntimeStatus::Running { outdated: true, .. } => Err(AppError::MachineOutdated(id.clone())),
+        RuntimeStatus::Running { .. } => Ok(()),
+        RuntimeStatus::Stopped { .. } => Err(AppError::NotRunning(id.clone())),
+    }
+}
+
+#[cfg(test)]
+#[path = "harnesses_tests.rs"]
+pub(crate) mod tests;

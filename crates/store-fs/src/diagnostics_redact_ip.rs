@@ -1,0 +1,334 @@
+//! Public IPv4/IPv6, home-path username, and URL credential redaction helpers.
+//!
+//! Redacts non-RFC1918, non-loopback, non-link-local IPv4 addresses and
+//! non-local IPv6 addresses to `<ip>` while preserving version numbers such as
+//! `6.15.0`, `2.12.5`, or `v1.2.3.4`.
+
+use std::net::{Ipv4Addr, Ipv6Addr};
+use std::str::FromStr;
+
+const REDACTED: &str = "<redacted>";
+const REDACTED_IP: &str = "<ip>";
+const REDACTED_USER: &str = "<user>";
+
+/// Replaces `/Users/<name>` and `/home/<name>` (ASCII-case-insensitive, e.g.
+/// APFS `/users/alice` or `/USERS/alice`) with `<prefix><user>`.
+pub(super) fn redact_home_paths(line: &str) -> String {
+    let mut cur = line.to_owned();
+    for prefix in ["/users/", "/home/"] {
+        cur = replace_path_segment_ci(&cur, prefix, REDACTED_USER);
+    }
+    cur
+}
+
+fn replace_path_segment_ci(input: &str, prefix_lower: &str, replacement: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut rest = input;
+    let plen = prefix_lower.len();
+    while let Some(idx) = find_ascii_ci(rest, prefix_lower) {
+        out.push_str(&rest[..idx + plen]);
+        let after = &rest[idx + plen..];
+        let seg_end = after
+            .find(|c: char| {
+                c.is_whitespace() || matches!(c, '/' | '\\' | '"' | '\'' | ':' | ',' | ';' | ')' | ']' | '}')
+            })
+            .unwrap_or(after.len());
+        let seg = &after[..seg_end];
+        if seg.is_empty() || seg == replacement {
+            out.push_str(seg);
+        } else {
+            out.push_str(replacement);
+        }
+        rest = &after[seg_end..];
+    }
+    out.push_str(rest);
+    out
+}
+
+fn find_ascii_ci(haystack: &str, needle_lower: &str) -> Option<usize> {
+    let hb = haystack.as_bytes();
+    let nb = needle_lower.as_bytes();
+    if nb.is_empty() || hb.len() < nb.len() {
+        return None;
+    }
+    (0..=hb.len() - nb.len()).find(|&i| {
+        haystack.is_char_boundary(i)
+            && hb[i..i + nb.len()]
+                .iter()
+                .zip(nb)
+                .all(|(a, b)| a.to_ascii_lowercase() == *b)
+    })
+}
+
+pub(super) fn redact_url_creds(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut rest = line;
+    while let Some(idx) = rest.find("://") {
+        let after_scheme = idx + 3;
+        out.push_str(&rest[..after_scheme]);
+        let tail = &rest[after_scheme..];
+        let auth_end = tail
+            .find(|c: char| c.is_whitespace() || matches!(c, '/' | '?' | '#' | '"' | '\'' | ')' | ']' | ','))
+            .unwrap_or(tail.len());
+        let authority = &tail[..auth_end];
+        if let Some(at) = authority.rfind('@') {
+            out.push_str(REDACTED);
+            out.push_str(&authority[at..]);
+        } else {
+            out.push_str(authority);
+        }
+        rest = &tail[auth_end..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Redacts bare proxy credentials (`user:pass@host:port` or `host:port:user:pass`).
+pub(super) fn redact_bare_proxy_word(word: &str) -> Option<String> {
+    if word.contains("://") || word.contains("::") || word.starts_with('[') {
+        return None;
+    }
+    if let Some(at) = word.rfind('@')
+        && word[..at].contains(':')
+        && !word[..at].starts_with(REDACTED)
+    {
+        return Some(format!("{REDACTED}{}", &word[at..]));
+    }
+    let parts: Vec<&str> = word.split(':').collect();
+    let port = parts.get(1)?;
+    let host_looks_valid = parts[0].contains('.') || parts[0].eq_ignore_ascii_case("localhost");
+    (parts.len() == 4
+        && host_looks_valid
+        && port.parse::<u16>().is_ok()
+        && !parts[2].is_empty()
+        && !parts[3].is_empty())
+    .then(|| format!("{}:{port}:{REDACTED}", parts[0]))
+}
+
+/// Replaces non-RFC1918, non-loopback, non-link-local IPv4 addresses with `<ip>`.
+/// Preserves 3-part version numbers (`6.15.0`, `2.12.5`), `v1.2.3.4`, and `1.2.3.4.5`,
+/// while redacting sentence-final `203.0.113.45.` to `<ip>.`.
+pub(super) fn redact_public_ipv4(line: &str) -> String {
+    let bytes = line.as_bytes();
+    let mut out = String::with_capacity(line.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i].is_ascii_digit()
+            && prev_allows_ip(line, i)
+            && let Some((end, ip)) = parse_ipv4_at(line, i)
+            && next_allows_ip(line, end)
+        {
+            if is_public_ipv4(ip) {
+                out.push_str(REDACTED_IP);
+            } else {
+                out.push_str(&line[i..end]);
+            }
+            i = end;
+            continue;
+        }
+        let ch = line[i..].chars().next().unwrap_or(' ');
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
+/// Replaces public IPv6 addresses with `<ip>`, preserving loopback (`::1`),
+/// unspecified (`::`), ULA (`fc00::/7`), and link-local (`fe80::/10`).
+/// Strips trailing `.` or a single trailing `:` so `2001:4860::8888: err`
+/// redacts cleanly to `<ip>: err`.
+pub(super) fn redact_public_ipv6(line: &str) -> String {
+    let bytes = line.as_bytes();
+    let mut out = String::with_capacity(line.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if (b.is_ascii_hexdigit() || b == b':') && prev_allows_ip(line, i) {
+            let mut end = i;
+            while end < bytes.len()
+                && (bytes[end].is_ascii_hexdigit() || bytes[end] == b':' || bytes[end] == b'.')
+            {
+                end += 1;
+            }
+            let trimmed_end = trim_ipv6_trailing(line, i, end);
+            let cand = &line[i..trimmed_end];
+            if next_allows_ip(line, trimmed_end)
+                && let Some((v6, ip_len)) = parse_ipv6_cand(cand)
+            {
+                if is_public_ipv6(v6) {
+                    out.push_str(REDACTED_IP);
+                } else {
+                    out.push_str(&cand[..ip_len]);
+                }
+                i += ip_len;
+                continue;
+            }
+        }
+        let ch = line[i..].chars().next().unwrap_or(' ');
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
+fn parse_ipv6_cand(cand: &str) -> Option<(Ipv6Addr, usize)> {
+    let colons = cand.bytes().filter(|&c| c == b':').count();
+    if colons < 2 {
+        return None;
+    }
+    if let Ok(v6) = Ipv6Addr::from_str(cand) {
+        return Some((v6, cand.len()));
+    }
+    if colons >= 8
+        && let Some((addr, port)) = cand.rsplit_once(':')
+        && port.parse::<u16>().is_ok()
+        && let Ok(v6) = Ipv6Addr::from_str(addr)
+    {
+        return Some((v6, addr.len()));
+    }
+    None
+}
+
+fn trim_ipv6_trailing(line: &str, start: usize, mut end: usize) -> usize {
+    while end > start {
+        let s = &line[start..end];
+        if s.ends_with('.') || (s.ends_with(':') && !s.ends_with("::")) {
+            end -= 1;
+        } else {
+            break;
+        }
+    }
+    end
+}
+
+fn prev_allows_ip(s: &str, idx: usize) -> bool {
+    if idx == 0 {
+        return true;
+    }
+    let Some(prev) = s[..idx].chars().next_back() else {
+        return true;
+    };
+    !prev.is_ascii_alphanumeric() && prev != '.'
+}
+
+fn next_allows_ip(s: &str, end: usize) -> bool {
+    let Some(next) = s[end..].chars().next() else {
+        return true;
+    };
+    if next == '.' {
+        return !s[end + 1..]
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_alphanumeric());
+    }
+    !next.is_ascii_alphanumeric()
+}
+
+fn parse_ipv4_at(s: &str, start: usize) -> Option<(usize, Ipv4Addr)> {
+    let bytes = s.as_bytes();
+    let mut pos = start;
+    let mut octets = [0u8; 4];
+    for (idx, slot) in octets.iter_mut().enumerate() {
+        let d_start = pos;
+        while pos < bytes.len() && bytes[pos].is_ascii_digit() && pos - d_start < 3 {
+            pos += 1;
+        }
+        if pos == d_start {
+            return None;
+        }
+        *slot = s[d_start..pos].parse::<u8>().ok()?;
+        if idx < 3 {
+            if pos >= bytes.len() || bytes[pos] != b'.' {
+                return None;
+            }
+            pos += 1;
+        }
+    }
+    Some((pos, Ipv4Addr::from(octets)))
+}
+
+const fn is_public_ipv4(ip: Ipv4Addr) -> bool {
+    let [a, b, _, _] = ip.octets();
+    let is_private = a == 10
+        || (a == 172 && matches!(b, 16..=31))
+        || (a == 192 && b == 168)
+        || a == 127
+        || (a == 169 && b == 254)
+        || ip.is_unspecified();
+    !is_private
+}
+
+const fn is_public_ipv6(ip: Ipv6Addr) -> bool {
+    if ip.is_loopback() || ip.is_unspecified() {
+        return false;
+    }
+    let segs = ip.segments();
+    // Unique local (`fc00::/7`) and link-local (`fe80::/10`).
+    if (segs[0] & 0xfe00) == 0xfc00 || (segs[0] & 0xffc0) == 0xfe80 {
+        return false;
+    }
+    if let Some(v4) = ip.to_ipv4_mapped() {
+        return is_public_ipv4(v4);
+    }
+    true
+}
+
+/// Boundary scan catching standalone `prefixes` tokens inside any wrapper
+/// syntax (`OPENAI=sk-...`, `{"k":"sk-ant-..."}`, `?k=AIza...`, `/sk-...`).
+pub(super) fn redact_prefixed_tokens(line: &str, prefixes: &[&str], min_len: usize) -> String {
+    let bytes = line.as_bytes();
+    let mut out = String::with_capacity(line.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let boundary = i == 0
+            || line[..i]
+                .chars()
+                .next_back()
+                .is_some_and(|c| !c.is_ascii_alphanumeric() && c != '_' && c != '-');
+        if boundary && let Some(end) = match_prefixed_token(line, i, prefixes, min_len) {
+            out.push_str(REDACTED);
+            i = end;
+            continue;
+        }
+        let ch = line[i..].chars().next().unwrap_or(' ');
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
+/// Returns true if `token` matches a known secret/API key prefix, an AWS
+/// `AKIA`/`ASIA` key ID, or a standalone JWT (`eyJ...` with `.` separator).
+pub(super) fn is_prefixed_secret(token: &str, prefixes: &[&str], min_len: usize) -> bool {
+    if token.len() < min_len {
+        return false;
+    }
+    let lower = token.to_ascii_lowercase();
+    if lower.starts_with("eyj") {
+        let mut parts = token.split('.');
+        return parts.next().is_some_and(|p| p.len() >= 8) && parts.next().is_some_and(|p| !p.is_empty());
+    }
+    if lower.starts_with("akia") || lower.starts_with("asia") {
+        let all_alnum = token.bytes().all(|b| b.is_ascii_alphanumeric());
+        let looks_aws = token.starts_with("AKIA")
+            || token.starts_with("ASIA")
+            || token.bytes().any(|b| b.is_ascii_digit());
+        return all_alnum && looks_aws;
+    }
+    prefixes.iter().any(|p| lower.starts_with(p))
+}
+
+fn match_prefixed_token(line: &str, start: usize, prefixes: &[&str], min_len: usize) -> Option<usize> {
+    let bytes = line.as_bytes();
+    let mut end = start;
+    while end < bytes.len()
+        && (bytes[end].is_ascii_alphanumeric() || matches!(bytes[end], b'_' | b'-' | b'.'))
+    {
+        end += 1;
+    }
+    while end > start && bytes[end - 1] == b'.' {
+        end -= 1;
+    }
+    let token = &line[start..end];
+    is_prefixed_secret(token, prefixes, min_len).then_some(end)
+}

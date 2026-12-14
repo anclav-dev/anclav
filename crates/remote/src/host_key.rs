@@ -1,0 +1,56 @@
+//! The host key pinned in a server's own `known_hosts` (ADR 0019), shown as
+//! OpenSSH shows it, so the person can compare it with what the server says.
+
+use std::path::Path;
+
+use anclav_app::HostKey;
+use base64::Engine;
+use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD};
+
+/// The first key in `known_hosts` (`<host> <kind> <base64>` per line); `None`
+/// before the first connection pinned one.
+pub fn pinned(known_hosts: &Path) -> std::io::Result<Option<HostKey>> {
+    let text = match std::fs::read_to_string(known_hosts) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    Ok(text.lines().find_map(of_line))
+}
+
+fn of_line(line: &str) -> Option<HostKey> {
+    let line = line.trim_start();
+    if line.is_empty() || line.starts_with('#') {
+        return None;
+    }
+    let mut words = line.split_whitespace();
+    let (_host, kind, blob) = (words.next()?, words.next()?, words.next()?);
+    let blob = STANDARD.decode(blob).ok()?;
+    let digest = ring::digest::digest(&ring::digest::SHA256, &blob);
+    Some(HostKey {
+        kind: kind.to_owned(),
+        fingerprint: format!("SHA256:{}", STANDARD_NO_PAD.encode(digest.as_ref())),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pinned_key_reads_as_openssh_prints_it() {
+        // `ssh-keygen -lf` on this line prints this fingerprint.
+        let line = "[127.0.0.1]:2222 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl";
+        let key = of_line(line).unwrap();
+        assert_eq!(key.kind, "ssh-ed25519");
+        assert!(key.fingerprint.starts_with("SHA256:"));
+        assert_eq!(key.fingerprint.len(), "SHA256:".len() + 43);
+        assert!(of_line("# comment").is_none());
+        assert!(
+            of_line("# [127.0.0.1]:2222 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl").is_none(),
+            "commented host keys must be skipped"
+        );
+        let dir = tempfile::tempdir().unwrap();
+        assert!(pinned(&dir.path().join("none")).unwrap().is_none());
+    }
+}

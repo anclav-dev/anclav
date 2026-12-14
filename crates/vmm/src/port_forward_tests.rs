@@ -1,0 +1,223 @@
+use std::io::{Read, Write};
+use std::net::{Ipv4Addr, Shutdown, TcpListener, TcpStream};
+use std::os::unix::net::UnixListener;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use anclav_domain::{GuestPort, PINNED_PORTS_MAX, PortStatus};
+use anclav_guest_protocol::{read_target_port, write_connect_ack};
+use anclav_vmm_protocol::{VmStatus, read_json};
+
+use crate::port_forward::PortManager;
+use crate::status::StatusBoard;
+
+#[test]
+fn open_binds_loopback_falls_back_when_busy_and_closes_when_guest_stops() {
+    let dir = tempfile::tempdir().unwrap();
+    let status_file = dir.path().join("status.json");
+    let board = Arc::new(StatusBoard::new(status_file.clone()));
+    let mgr = PortManager::new(dir.path().join("ports.sock"), Arc::clone(&board), &[]);
+
+    // Grab an ephemeral port and keep it busy so PortManager must fall back to 127.0.0.1:0.
+    let busy = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let busy_port = busy.local_addr().unwrap().port();
+
+    mgr.update_detected(vec![GuestPort::new(busy_port, "node").unwrap()]);
+    assert_eq!(
+        board.get().ports,
+        vec![PortStatus {
+            guest_port: busy_port,
+            process: "node".into(),
+            host_port: None,
+            pinned: false,
+            listening: true,
+        }]
+    );
+
+    let host_port = mgr.open(busy_port).unwrap();
+    assert_ne!(host_port, busy_port, "must fall back to a free ephemeral port");
+    assert_eq!(board.get().ports[0].host_port, Some(host_port));
+    // Re-opening is idempotent and returns the same bound host port.
+    assert_eq!(mgr.open(busy_port).unwrap(), host_port);
+
+    // Status mirrored to disk includes the live forwarded port.
+    let on_disk: VmStatus = read_json(&status_file).unwrap();
+    assert_eq!(on_disk.ports[0].host_port, Some(host_port));
+    assert!(on_disk.ports[0].listening);
+
+    // When the guest server stops listening, the host forward closes and frees its port.
+    mgr.update_detected(vec![]);
+    assert!(board.get().ports.is_empty());
+    assert!(
+        TcpListener::bind((Ipv4Addr::LOCALHOST, host_port)).is_ok(),
+        "host port should be released once guest stops listening"
+    );
+}
+
+#[test]
+fn pinned_ports_auto_forward_on_detect_and_live_pin_update() {
+    let dir = tempfile::tempdir().unwrap();
+    let board = Arc::new(StatusBoard::new(dir.path().join("status.json")));
+    let p1 = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let p2 = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+
+    let mgr = PortManager::new(dir.path().join("ports.sock"), Arc::clone(&board), &[p1]);
+    mgr.update_detected(vec![
+        GuestPort::new(p1, "vite").unwrap(),
+        GuestPort::new(p2, "python3").unwrap(),
+    ]);
+
+    let status = board.get().ports;
+    let first = status.iter().find(|s| s.guest_port == p1).unwrap();
+    let second = status.iter().find(|s| s.guest_port == p2).unwrap();
+    assert!(first.pinned);
+    assert!(first.listening);
+    assert!(first.host_port.is_some(), "pinned port must auto-forward");
+    assert!(!second.pinned);
+    assert!(second.listening);
+    assert!(second.host_port.is_none(), "unpinned port stays unforwarded");
+
+    // Live pin update auto-forwards already-detected p2 immediately.
+    mgr.set_pinned(vec![p1, p2]);
+    let after = board.get().ports;
+    let second_after = after.iter().find(|s| s.guest_port == p2).unwrap();
+    assert!(second_after.pinned);
+    assert!(second_after.host_port.is_some());
+
+    mgr.close_all();
+    assert!(board.get().ports.is_empty());
+}
+
+#[test]
+fn full_tcp_splice_round_trip_over_unix_ports_socket() {
+    let dir = tempfile::tempdir().unwrap();
+    let ports_sock = dir.path().join("ports.sock");
+    let unix_listener = UnixListener::bind(&ports_sock).unwrap();
+
+    let board = Arc::new(StatusBoard::new(dir.path().join("status.json")));
+    let mgr = PortManager::new(ports_sock, Arc::clone(&board), &[]);
+    let guest_port = 5173;
+    mgr.update_detected(vec![GuestPort::new(guest_port, "vite").unwrap()]);
+    let host_port = mgr.open(guest_port).unwrap();
+
+    let guest_thread = std::thread::spawn(move || {
+        let (mut stream, _) = unix_listener.accept().unwrap();
+        let asked = read_target_port(&mut stream).unwrap();
+        assert_eq!(asked, guest_port);
+        write_connect_ack(&mut stream, true).unwrap();
+        let mut req = Vec::new();
+        stream.read_to_end(&mut req).unwrap();
+        assert_eq!(req, b"ping-from-host");
+        stream.write_all(b"pong-from-guest").unwrap();
+        let _ = stream.shutdown(Shutdown::Write);
+    });
+
+    let mut client = TcpStream::connect((Ipv4Addr::LOCALHOST, host_port)).unwrap();
+    client.write_all(b"ping-from-host").unwrap();
+    client.shutdown(Shutdown::Write).unwrap();
+    let mut reply = Vec::new();
+    client.read_to_end(&mut reply).unwrap();
+    assert_eq!(reply, b"pong-from-guest");
+
+    guest_thread.join().unwrap();
+    mgr.close(guest_port);
+    assert_eq!(board.get().ports[0].host_port, None);
+}
+
+#[test]
+fn closing_forward_terminates_active_keepalive_splice_and_frees_slot() {
+    let dir = tempfile::tempdir().unwrap();
+    let ports_sock = dir.path().join("ports.sock");
+    let unix_listener = UnixListener::bind(&ports_sock).unwrap();
+
+    let board = Arc::new(StatusBoard::new(dir.path().join("status.json")));
+    let mgr = PortManager::new(ports_sock, Arc::clone(&board), &[]);
+    let guest_port = 4173;
+    mgr.update_detected(vec![GuestPort::new(guest_port, "node").unwrap()]);
+    let host_port = mgr.open(guest_port).unwrap();
+
+    // Guest side keeps the stream open (simulating an idle WebSocket / HTTP keep-alive)
+    // and waits for EOF once the host closes the forward.
+    let guest_thread = std::thread::spawn(move || {
+        let (mut stream, _) = unix_listener.accept().unwrap();
+        assert_eq!(read_target_port(&mut stream).unwrap(), guest_port);
+        write_connect_ack(&mut stream, true).unwrap();
+        let mut hello = [0u8; 4];
+        stream.read_exact(&mut hello).unwrap();
+        assert_eq!(&hello, b"ping");
+        stream.write_all(b"pong").unwrap();
+        stream.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+        let mut drain = [0u8; 16];
+        let n = stream.read(&mut drain).unwrap_or(0);
+        assert_eq!(n, 0, "guest side should see EOF immediately on PortClose");
+    });
+
+    let mut client = TcpStream::connect((Ipv4Addr::LOCALHOST, host_port)).unwrap();
+    client.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+    client.write_all(b"ping").unwrap();
+    let mut pong = [0u8; 4];
+    client.read_exact(&mut pong).unwrap();
+    assert_eq!(&pong, b"pong");
+    assert_eq!(mgr.active_conns_count(), 1);
+
+    // Closing the forward while the keep-alive stream is idle must terminate it promptly.
+    mgr.close(guest_port);
+
+    let mut eof_buf = [0u8; 16];
+    let n = client.read(&mut eof_buf).unwrap_or(0);
+    assert_eq!(n, 0, "host client should see EOF immediately on PortClose");
+    guest_thread.join().unwrap();
+
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while mgr.active_conns_count() > 0 && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(
+        mgr.active_conns_count(),
+        0,
+        "active connection slot must be released after close"
+    );
+}
+
+#[test]
+fn reserved_and_unlisted_ports_are_rejected_and_pinned_is_capped() {
+    let dir = tempfile::tempdir().unwrap();
+    let board = Arc::new(StatusBoard::new(dir.path().join("status.json")));
+    let many: Vec<u16> = (4000..4000 + u16::try_from(PINNED_PORTS_MAX + 10).unwrap()).collect();
+    let mgr = PortManager::new(dir.path().join("ports.sock"), Arc::clone(&board), &many);
+
+    // Reserved ports reported by a compromised/buggy guest are dropped.
+    mgr.update_detected(vec![
+        GuestPort {
+            port: 22,
+            process: "sshd".into(),
+        },
+        GuestPort {
+            port: 2222,
+            process: "sshd".into(),
+        },
+        GuestPort {
+            port: 5900,
+            process: "Xvnc".into(),
+        },
+        GuestPort::new(4000 + u16::try_from(PINNED_PORTS_MAX + 5).unwrap(), "extra").unwrap(),
+    ]);
+    let status = board.get().ports;
+    assert_eq!(status.len(), 1);
+    assert!(
+        !status[0].pinned,
+        "ports beyond PINNED_PORTS_MAX cap must not be pinned"
+    );
+
+    for bad in [0u16, 22, 2222, 5900, 5910, 3000] {
+        assert!(mgr.open(bad).is_err(), "port {bad} must fail to open");
+    }
+}

@@ -1,0 +1,64 @@
+#!/bin/sh
+# Lays the system layer into the machine before its own system starts (ADR 0012):
+# the machine's second disk, read-only, holds the guest agent, its units and the
+# kernel's modules. The units go to /run (runtime units), the modules over the
+# disk's; nothing is written to the disk. Runs in the image's initrd, which every
+# machine boots; the image builder removes this file from the disk afterwards.
+# Only klibc's tools are here: no cp, no busybox.
+PREREQ=""
+prereqs() { echo "$PREREQ"; }
+case "$1" in
+prereqs) prereqs; exit 0 ;;
+esac
+
+LAYER=/run/guest-agent/system
+DISK=/dev/vdb
+UNITS=/run/systemd/system
+
+modprobe -q squashfs
+modprobe -q overlay
+mkdir -p "$LAYER"
+if ! mount -t squashfs -o ro "$DISK" "$LAYER"; then
+	echo "system-layer: $DISK cannot be mounted" >&2
+	exit 0
+fi
+mkdir -p "$UNITS/multi-user.target.wants" "$UNITS/sockets.target.wants"
+for unit in "$LAYER"/units/*; do
+	cat "$unit" >"$UNITS/${unit##*/}"
+done
+ln -s ../guest-agent.service "$UNITS/multi-user.target.wants/guest-agent.service"
+ln -s ../sshd-local.socket "$UNITS/sockets.target.wants/sshd-local.socket"
+ln -s ../sshd-vsock.socket "$UNITS/sockets.target.wants/sshd-vsock.socket"
+# A disk made before the layer keeps its own units, which win over these, until
+# the agent removes them on its first run: until then they behave as the layer's
+# (its agent; ssh through the agent's relay, not sshd on vsock nor systemd's
+# relay).
+OWN="${rootmnt}/etc/systemd/system"
+if [ -e "$OWN/guest-agent.service" ]; then
+	mkdir -p "$UNITS/guest-agent.service.d"
+	cat >"$UNITS/guest-agent.service.d/layer.conf" <<-EOF
+	[Service]
+	ExecStart=
+	ExecStart=$LAYER/guest-agent
+	EOF
+fi
+if [ -e "$OWN/sshd-vsock.socket" ]; then
+	mkdir -p "$UNITS/sshd-vsock.socket.d" "$UNITS/sshd-vsock@.service.d"
+	cat >"$UNITS/sshd-vsock.socket.d/layer.conf" <<-EOF
+	[Socket]
+	Accept=yes
+	EOF
+	cat >"$UNITS/sshd-vsock@.service.d/layer.conf" <<-EOF
+	[Unit]
+	Requires=sshd-local.socket
+	After=sshd-local.socket
+	[Service]
+	ExecStart=
+	ExecStart=-$LAYER/guest-agent ssh-relay
+	RuntimeDirectory=
+	StandardError=journal
+	DynamicUser=yes
+	EOF
+fi
+# The kernel is the image's: its modules come with it, over whatever the disk has.
+mount -t overlay -o "ro,lowerdir=$LAYER/modules:${rootmnt}/usr/lib/modules" overlay "${rootmnt}/usr/lib/modules"

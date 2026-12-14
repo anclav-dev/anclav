@@ -1,0 +1,319 @@
+/* Reusable noVNC browser viewer shared by both standalone `BrowserWindow` and
+   embedded `WorkArea` `BrowserPane` (ADR 0009, 0010, 0013). Connects over the
+   desktop's `view.sock` bridge, dynamically resizes the guest `Xvnc` desktop
+   edge-to-edge at 1:1 native pixels (clamped `<= avail`), and isolates
+   keyboard capture to canvas focus. */
+import { useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
+import RFB from '@novnc/novnc'
+
+import { api, CoreError, errorDetail, errorMessage, type BrowserWindowState, type CoreErrorData } from '~/shared/api'
+import { t } from '~/shared/i18n'
+import { InlineButton } from '~/shared/ui/button'
+import { Skeleton } from '~/shared/ui/skeleton'
+
+import { PASTE_KEYS, SWITCH_WINDOW_KEYS } from './keys'
+import { keysFor } from './view-keys'
+import { applyViewportMode, planViewport, type ViewportPlan } from './view-crop'
+import { ViewChannel } from './view-channel'
+
+type Phase = { kind: 'starting' } | { kind: 'live' } | { kind: 'closed' } | { kind: 'failed'; error: unknown }
+
+/** How long the surface waits for the screen after the machine took its
+ *  request: the machine ends a start that takes no pages after 40 s and says
+ *  so; this covers the start before that and a machine that says nothing. */
+export const SCREEN_WITHIN_MS = 60_000
+
+/** Last navigation request sequence already sent per profile, so switching away
+ *  from an embedded browser tab and returning never re-opens an old URL. */
+const consumedSeq = new Map<string, number>()
+
+export type BrowserSurfaceHandle = {
+  /** Sends Alt+Tab to the guest window manager to cycle normal / Private windows. */
+  switchWindow: () => void
+  /** Pushes `text` to the guest X11 clipboard and sends Ctrl+V into the focused field. */
+  pasteText: (text: string) => void
+}
+
+export type BrowserSurfaceProps = {
+  /** Explicit profile id when embedded in `main`; omitted in standalone `browser-*` windows. */
+  profileId?: string
+  /** Optional URL to open for the current navigation request (`requestSeq`). */
+  url?: string
+  /** Monotonic sequence for explicit URL navigation requests in embedded tabs. */
+  requestSeq?: number
+  /** Embedded inside `WorkArea`: keeps main-window shortcuts and avoids stealing focus on mount. */
+  embedded?: boolean
+  /** Override screen deadline (for tests). */
+  screenWithin?: number
+  /** Called on profile browser state updates (name, run, failure). */
+  onState?: (state: BrowserWindowState) => void
+  /** Imperative handle for toolbar actions like cycling guest browser windows. */
+  surfaceRef?: React.RefObject<BrowserSurfaceHandle | null>
+}
+
+export function BrowserSurface({
+  profileId,
+  url,
+  requestSeq,
+  embedded = false,
+  screenWithin = SCREEN_WITHIN_MS,
+  onState,
+  surfaceRef,
+}: BrowserSurfaceProps) {
+  const stageRef = useRef<HTMLDivElement | null>(null)
+  const screen = useRef<HTMLDivElement | null>(null)
+  const rfb = useRef<RFB | null>(null)
+  const [phase, setPhase] = useState<Phase>({ kind: 'starting' })
+  const [failure, setFailure] = useState<CoreErrorData | null>(null)
+  const [asked, setAsked] = useState(false)
+  const [run, setRun] = useState<number | null>(null)
+  const [ended, setEnded] = useState<number | null>(null)
+  const [avail, setAvail] = useState<[number, number] | null>(null)
+  const [fbSize, setFbSize] = useState<[number, number] | null>(null)
+  const stageSize = useStageSize(stageRef)
+
+  const openBrowser = (targetUrl?: string) => {
+    api.browserOpen(profileId, targetUrl).then(
+      view => {
+        setAvail([view.avail[0], view.avail[1]])
+        setAsked(true)
+      },
+      (e: unknown) => setPhase({ kind: 'failed', error: e }),
+    )
+  }
+  const again = () => {
+    setPhase({ kind: 'starting' })
+    setFailure(null)
+    setAsked(false)
+    openBrowser()
+  }
+
+  const showing = asked && run !== null && run !== ended ? run : null
+  useVncConnection(screen, rfb, showing, profileId, embedded, setEnded, setPhase, setFbSize)
+  useImperativeHandle(surfaceRef, () => ({
+    switchWindow: () => {
+      const view = rfb.current
+      if (!view) return
+      for (const k of SWITCH_WINDOW_KEYS) view.sendKey(k.keysym, '', k.down)
+      view.focus()
+    },
+    pasteText: (text: string) => {
+      const view = rfb.current
+      if (!view) return
+      view.focus()
+      view.clipboardPasteFrom(text)
+      for (const k of PASTE_KEYS) view.sendKey(k.keysym, '', k.down)
+    },
+  }))
+
+  const shown: Phase = phase.kind === 'live' && showing === null ? { kind: 'closed' }
+    : phase.kind === 'starting' && asked && failure ? { kind: 'failed', error: new CoreError(failure) }
+      : phase
+  useDeadline(shown.kind === 'starting' && asked, screenWithin, error => setPhase({ kind: 'failed', error }))
+
+  const onPage = useEffectEvent(() => (shown.kind === 'live' ? openBrowser() : again()))
+  const onMountOpen = useEffectEvent(() => openBrowser(takePendingUrl(profileId, url, requestSeq)))
+  const onNavigateOpen = useEffectEvent((targetUrl: string) => openBrowser(targetUrl))
+  const reportState = useEffectEvent((s: BrowserWindowState) => {
+    if (profileId && s.id && s.id !== profileId) return
+    onState?.(s)
+    setRun(s.run)
+    setFailure(s.failed)
+  })
+
+  useEffect(() => {
+    const stopState = api.onBrowserState(reportState)
+    const stopPage = profileId ? () => {} : api.onBrowserPage(() => onPage())
+    api.browserState(profileId).then(reportState, () => {})
+    onMountOpen()
+    return () => {
+      stopState()
+      stopPage()
+    }
+  }, [profileId])
+
+  useEffect(() => {
+    if (!profileId || !url || !requestSeq) return
+    const nextUrl = takePendingUrl(profileId, url, requestSeq)
+    if (nextUrl) onNavigateOpen(nextUrl)
+  }, [profileId, url, requestSeq])
+
+  const plan = planViewport(stageSize, avail, fbSize)
+  useViewportSync(rfb, plan, stageSize, phase.kind)
+  const hostStyle = plan
+    ? plan.hostStyle
+    : avail
+      ? { width: '100%', height: '100%', maxWidth: avail[0], maxHeight: avail[1] }
+      : { width: '100%', height: '100%' }
+  return (
+    <div ref={stageRef} data-browser-surface
+      className="relative flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-hidden bg-background"
+      onPointerDown={() => { rfb.current?.focus() }}>
+      {/* Horizontal wheel stays native to noVNC (`rfb.js`) so wide tables/canvases
+          inside guest pages never get hijacked; `⌘[`/`⌘]` handles guest history navigation. */}
+      <div ref={screen} className="relative shrink-0 overflow-hidden [&>div]:overflow-hidden!" style={hostStyle} />
+      {shown.kind === 'starting' ? (
+        <div className="absolute inset-0 flex flex-col gap-2 p-4" aria-busy="true" aria-label={t('Starting the browser')}>
+          <Skeleton className="h-6 w-full" />
+          <Skeleton className="w-full flex-1" />
+        </div>
+      ) : null}
+      {shown.kind === 'closed' ? (
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-sm">
+          <span className="text-foreground">{t('The browser was closed')}</span>
+          <InlineButton tone="muted" onClick={again}>{t('Open again')}</InlineButton>
+        </div>
+      ) : null}
+      {shown.kind === 'failed' ? <Failed error={shown.error} retry={again} /> : null}
+    </div>
+  )
+}
+
+function takePendingUrl(profileId: string | undefined, url: string | undefined, seq: number | undefined): string | undefined {
+  if (!profileId || !url || !seq) return undefined
+  if (consumedSeq.get(profileId) === seq) return undefined
+  consumedSeq.set(profileId, seq)
+  return url
+}
+
+/** Tracks the stage box dimensions as integer pixels so live VNC resizing stays
+ *  crisp edge-to-edge at any pane width, split ratio, or standalone window size. */
+function useStageSize(ref: React.RefObject<HTMLDivElement | null>): [number, number] | null {
+  const [size, setSize] = useState<[number, number] | null>(null)
+  useEffect(() => {
+    const el = ref.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const update = () => {
+      const rect = el.getBoundingClientRect()
+      const w = Math.floor(rect.width)
+      const h = Math.floor(rect.height)
+      if (w <= 0 || h <= 0) return
+      setSize(prev => (prev && prev[0] === w && prev[1] === h ? prev : [w, h]))
+    }
+    update()
+    const obs = new ResizeObserver(update)
+    obs.observe(el)
+    return () => obs.disconnect()
+  }, [ref])
+  return size
+}
+
+/** Synchronizes noVNC's `resizeSession` / `scaleViewport` flags synchronously
+ *  after DOM layout so `Xvnc` never receives a `SetDesktopSize` above `avail`. */
+function useViewportSync(
+  rfb: React.RefObject<RFB | null>,
+  plan: ViewportPlan | null,
+  stageSize: [number, number] | null,
+  phaseKind: Phase['kind'],
+) {
+  const stageW = stageSize?.[0]
+  const stageH = stageSize?.[1]
+  const targetW = plan?.target.width
+  const targetH = plan?.target.height
+  const scaleToStage = plan?.scaleToStage
+  useLayoutEffect(() => {
+    if (!rfb.current || phaseKind !== 'live') return
+    if (!stageW || !stageH || !targetW || !targetH || scaleToStage === undefined) return
+    applyViewportMode(rfb.current, scaleToStage)
+  }, [rfb, phaseKind, stageW, stageH, targetW, targetH, scaleToStage])
+}
+
+/** Opens and tears down the noVNC RFB connection for one live browser `run`. */
+function useVncConnection(
+  screen: React.RefObject<HTMLDivElement | null>,
+  rfb: React.RefObject<RFB | null>,
+  showing: number | null,
+  profileId: string | undefined,
+  embedded: boolean,
+  setEnded: (run: number) => void,
+  setPhase: (phase: Phase) => void,
+  setFbSize: React.Dispatch<React.SetStateAction<[number, number] | null>>,
+) {
+  useEffect(() => {
+    if (showing === null) return
+    let gone = false
+    let stopKeys = () => {}
+    let stopFb = () => {}
+    ViewChannel.open(() => {
+      if (gone) return
+      setEnded(showing)
+      setPhase({ kind: 'closed' })
+    }, profileId)
+      .then(channel => {
+        if (gone || !screen.current) {
+          channel.close()
+          return
+        }
+        const view = new RFB(screen.current, channel)
+        view.scaleViewport = false
+        view.resizeSession = true
+        view.focusOnClick = true
+        view.background = 'transparent'
+        const canvas = screen.current.querySelector('canvas')
+        const syncFb = () => {
+          if (gone || !canvas) return
+          const w = canvas.width
+          const h = canvas.height
+          if (w > 0 && h > 0) setFbSize(prev => (prev && prev[0] === w && prev[1] === h ? prev : [w, h]))
+        }
+        if (canvas && typeof MutationObserver !== 'undefined') {
+          const obs = new MutationObserver(syncFb)
+          obs.observe(canvas, { attributes: true, attributeFilter: ['width', 'height'] })
+          stopFb = () => obs.disconnect()
+        }
+        stopKeys = keysFor(view, screen.current, { embedded })
+        view.addEventListener('connect', () => {
+          if (gone) return
+          syncFb()
+          setPhase({ kind: 'live' })
+        })
+        syncFb()
+        if (!embedded) view.focus()
+        rfb.current = view
+      })
+      .catch((e: unknown) => { if (!gone) setPhase({ kind: 'failed', error: e }) })
+    return () => {
+      gone = true
+      stopFb()
+      stopKeys()
+      rfb.current?.disconnect()
+      rfb.current = null
+      setFbSize(null)
+    }
+  }, [showing, profileId, embedded, screen, rfb, setEnded, setPhase, setFbSize])
+}
+
+/** Calls `late` with the typed failure once the view has waited `ms` for its
+ *  screen without a break. */
+function useDeadline(waiting: boolean, ms: number, late: (error: CoreError) => void) {
+  const fire = useEffectEvent(late)
+  useEffect(() => {
+    if (!waiting) return
+    const timer = setTimeout(() => fire(new CoreError({
+      kind: 'failed',
+      code: 'browserLate',
+      params: { detail: `no screen within ${Math.round(ms / 1000)} s of asking` },
+    })), ms)
+    return () => clearTimeout(timer)
+  }, [waiting, ms])
+}
+
+/** Why the browser is not on screen, in the person's words; «Retry», and the
+ *  machine's own words to copy when there are any. */
+function Failed({ error, retry }: { error: unknown; retry: () => void }) {
+  const detail = errorDetail(error)
+  return (
+    <div role="alert" className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-4 text-center text-sm">
+      <span className="text-foreground">{t("The browser didn't start")}</span>
+      <span className="text-xs text-muted-foreground">{errorMessage(error)}</span>
+      <div className="flex gap-2">
+        <InlineButton tone="muted" onClick={retry}>{t('Retry')}</InlineButton>
+        {detail === null ? null : (
+          <InlineButton tone="muted" onClick={() => { void navigator.clipboard.writeText(detail) }}>
+            {t('Copy details')}
+          </InlineButton>
+        )}
+      </div>
+    </div>
+  )
+}

@@ -1,0 +1,264 @@
+/* App settings, terminal settings, usage and entry-route state for the browser
+   preview (`api-preview.ts`). Never used by the app with its core. */
+import type {
+  AppSettings, CoreApi, DoctorReportView, EntryOverrideView, EntryRouteView, ExternalAppView, McpClientView,
+  ProfileSummary, TerminalSettings, UiSettings,
+} from './api-types'
+import { previewOverview } from './api-preview-overview'
+import { CoreError } from './core-errors'
+import { STORAGE_KEYS, readStored, writeStoredJson } from './storage'
+
+import { DEFAULT_UI_SIZE, normalizeUiSize } from './appearance'
+
+/** The page's settings, kept for the tab: a language change reloads the page. */
+function readUi(): UiSettings {
+  try {
+    const parsed = JSON.parse(readStored(STORAGE_KEYS.previewUi) ?? '') as Partial<UiSettings>
+    return {
+      language: parsed.language ?? null,
+      keybindings: parsed.keybindings ?? {},
+      uiSize: normalizeUiSize(parsed.uiSize),
+    }
+  } catch {
+    // Nothing kept yet.
+    return { language: null, keybindings: {}, uiSize: DEFAULT_UI_SIZE }
+  }
+}
+
+const uiSizeListeners = new Set<(uiSize: number) => void>()
+
+const DEFAULT_ENTRY: EntryRouteView = { kind: 'off', hasPassword: false }
+const DEFAULT_OVERRIDE: EntryOverrideView = { mode: 'inherit', effective: DEFAULT_ENTRY }
+
+const PREVIEW_EXTERNAL_APPS: ExternalAppView[] = [
+  { id: 't3code', title: 'T3 Code', kind: 'manager', installed: true, directRemote: false },
+  { id: 'orca', title: 'Orca', kind: 'manager', installed: true, directRemote: false },
+  { id: 'herdr', title: 'herdr', kind: 'manager', installed: true, directRemote: false, cliAvailable: true },
+  { id: 'opencode', title: 'OpenCode', kind: 'manager', installed: false, directRemote: false },
+  { id: 'claude', title: 'Claude Desktop', kind: 'manager', installed: true, directRemote: false },
+  { id: 'codex', title: 'Codex', kind: 'manager', installed: false, directRemote: false },
+  { id: 'cmux', title: 'cmux', kind: 'manager', installed: false, directRemote: false, cliAvailable: false },
+  { id: 'superset', title: 'Superset', kind: 'manager', installed: false, directRemote: false },
+  { id: 'antigravity', title: 'Antigravity', kind: 'editor', installed: false, directRemote: true },
+  { id: 'cursor', title: 'Cursor', kind: 'editor', installed: true, directRemote: true },
+  { id: 'windsurf', title: 'Windsurf', kind: 'editor', installed: false, directRemote: true },
+  { id: 'kiro', title: 'Kiro', kind: 'editor', installed: false, directRemote: true },
+  { id: 'vscode', title: 'VS Code', kind: 'editor', installed: true, directRemote: true },
+  { id: 'vscodium', title: 'VSCodium', kind: 'editor', installed: false, directRemote: true },
+  { id: 'zed', title: 'Zed', kind: 'editor', installed: false, directRemote: true },
+]
+
+const settings: AppSettings = {
+  image: {
+    id: 'debian-13-20261202t094119z',
+    kernel: 'Linux 6.12.48+deb13-cloud-arm64',
+    built: '2026-12-02T09:41:19Z',
+    sizeMib: 2048,
+    outdated: false,
+    browserVersion: 'v159.0-beta.43',
+    hasBrowser: true,
+  },
+  oldImages: { count: 2, bytes: 3_200_000_000, removeOnImport: true },
+  harnessCache: {
+    count: 2,
+    totalBytes: 184_000_000,
+    entries: [
+      { id: 'claude-code', title: 'Claude Code', arch: 'linux-arm64', version: '2.1.337', size: 126_000_000 },
+      { id: 'codex', title: 'Codex CLI', arch: 'linux-arm64', version: '0.174.0', size: 58_000_000 },
+    ],
+  },
+  updateHarnesses: true,
+  menuBarIcon: true,
+  idle: { stop: true, stopMinutes: 30, giveBackMemory: true },
+  ssh: { writeConfig: false, configPath: '~/.ssh/config', includeLine: 'Include "~/Library/Application Support/Anclav/ssh_config"' },
+  mcpEnabled: false,
+  mcpCliPath: '/Applications/anclav.app/Contents/MacOS/anclav',
+  privacy: { keepDays: 7, usedMib: 3.2, fileMib: 5, stripUploadMetadata: false },
+  about: { version: '0.1.0', build: 'preview' },
+}
+
+/** The terminal's settings as the core's defaults have them, changed in memory. */
+let terminal: TerminalSettings = {
+  fontFamily: null, fontSize: 12, lineHeight: 120, letterSpacing: 0, fontWeight: 400, boldWeight: 700,
+  cursorStyle: 'block', cursorBlink: true, theme: 'anclav', scrollback: 5000, copyOnSelect: false,
+  optionAsMeta: false, rightClick: 'menu', bell: 'none', confirmClose: true, openIn: 'page', greeting: true,
+}
+const terminalListeners = new Set<(s: TerminalSettings) => void>()
+
+export function isSshConfigEnabled(): boolean {
+  return settings.ssh.writeConfig
+}
+
+let mcpClients: McpClientView[] = [
+  { id: 'claude_desktop', title: 'Claude Desktop', detected: true, installed: false, configPath: '~/Library/Application Support/Claude/claude_desktop_config.json' },
+  { id: 'cursor', title: 'Cursor', detected: true, installed: true, configPath: '~/.cursor/mcp.json' },
+  { id: 'opencode', title: 'OpenCode', detected: false, installed: false, configPath: '~/.config/opencode/opencode.json' },
+  { id: 'claude_code', title: 'Claude Code', detected: true, installed: false, configPath: '~/.claude.json' },
+]
+
+function previewDoctorReport(): DoctorReportView {
+  return {
+    ok: true,
+    checks: [
+      { id: 'runtime', title: 'Runtime (libkrun)', status: 'ok', summary: 'libkrun ready', detail: 'libkrun ready' },
+      { id: 'guest_image', title: 'Guest image', status: 'ok', summary: 'debian-13 installed', detail: 'debian-13 installed' },
+      { id: 'ssh_config', title: 'SSH config integration', status: settings.ssh.writeConfig ? 'ok' : 'warn', summary: settings.ssh.writeConfig ? 'Include installed' : 'Include not enabled', detail: settings.ssh.writeConfig ? 'Include installed' : 'Include not enabled', fixAction: settings.ssh.writeConfig ? undefined : 'enable_ssh' },
+      { id: 'secret_store', title: 'Secret store', status: 'ok', summary: 'macOS Keychain ready', detail: 'macOS Keychain ready' },
+      { id: 'disk_space', title: 'Cache & disk space', status: 'ok', summary: '42 GB free', detail: '42 GB free' },
+    ],
+  }
+}
+
+type SettingsPreviewKeys =
+  | 'sshCommand' | 'openInTerminal' | 'openTerminal' | 'terminalType' | 'terminalGreeting'
+  | 'terminalWindowShow' | 'terminalWindowClose' | 'terminalProfile' | 'terminalSettings'
+  | 'setTerminalSettings' | 'terminalFonts' | 'onTerminalSettings' | 'onTerminalMoved'
+  | 'onTerminalEnded' | 'onClosePane' | 'onSwipePhase'
+  | 'appSettings' | 'usage' | 'diskUse' | 'overview' | 'uiSettings' | 'setLanguage' | 'setKeybindings'
+  | 'setUiSize' | 'onUiSize'
+  | 'setLogDays' | 'clearLogs' | 'setStripUploadMetadata' | 'setSshConfig' | 'setMcpEnabled'
+  | 'listMcpClients' | 'installMcpClient' | 'uninstallMcpClient' | 'runDoctor'
+  | 'importImage'
+  | 'importImageFrom' | 'removeOldImages' | 'setIdle' | 'setUpdateHarnesses' | 'setMenuBarIcon'
+  | 'setRemoveOldImages' | 'harnessCacheStatus' | 'clearHarnessCache' | 'copyDiagnostics'
+  | 'checkAppUpdate' | 'openAppReleaseUrl' | 'listExternalApps' | 'connectExternalApp'
+  | 'getDefaultEntry' | 'setDefaultEntry' | 'chooseDefaultEntryWireguard' | 'setDefaultEntryWireguardText'
+  | 'getProfileEntry' | 'setProfileEntry' | 'chooseProfileEntryWireguard' | 'setProfileEntryWireguardText'
+
+function previewEntryApi(later: <T>(value: T) => Promise<T>) {
+  return {
+    getDefaultEntry: () => later(DEFAULT_ENTRY),
+    setDefaultEntry: (entry: Parameters<CoreApi['setDefaultEntry']>[0]) => later({
+      kind: entry.kind, endpoint: entry.endpoint, user: entry.user, hasPassword: Boolean(entry.password),
+      port: entry.port, serverId: entry.serverId,
+    }),
+    chooseDefaultEntryWireguard: () => later(null),
+    setDefaultEntryWireguardText: () => later({ kind: 'wireguard' as const, endpoint: '198.51.100.10:51820', address: '10.66.66.2/32', hasPassword: false }),
+    getProfileEntry: () => later(DEFAULT_OVERRIDE),
+    setProfileEntry: (_id: string, entry: Parameters<CoreApi['setProfileEntry']>[1]) => {
+      const custom: EntryRouteView | undefined = entry.custom
+        ? { kind: entry.custom.kind, endpoint: entry.custom.endpoint, user: entry.custom.user, hasPassword: Boolean(entry.custom.password), port: entry.custom.port, serverId: entry.custom.serverId }
+        : undefined
+      return later({ mode: entry.mode, custom, effective: custom ?? DEFAULT_ENTRY })
+    },
+    chooseProfileEntryWireguard: () => later(null),
+    setProfileEntryWireguardText: () => {
+      const custom: EntryRouteView = { kind: 'wireguard', endpoint: '198.51.100.10:51820', address: '10.66.66.2/32', hasPassword: false }
+      return later({ mode: 'custom' as const, custom, effective: custom })
+    },
+  }
+}
+
+export function previewSettingsApi(
+  later: <T>(value: T) => Promise<T>,
+  listed: () => ProfileSummary[],
+  stateOf: (id: string) => ProfileSummary['state'],
+): Pick<CoreApi, SettingsPreviewKeys> {
+  const nothing = () => later(undefined)
+  return {
+    sshCommand: id => later(`TERM=xterm-256color ssh -F /dev/null … ${id}`),
+    openInTerminal: nothing,
+    listExternalApps: () => later(PREVIEW_EXTERNAL_APPS),
+    connectExternalApp: (profileId, appId, guestPath) => {
+      settings.ssh.writeConfig = true
+      const directRemote = PREVIEW_EXTERNAL_APPS.some(a => a.id === appId && a.directRemote)
+      return later({
+        sshAlias: `anclav-${profileId}`,
+        guestPath: guestPath || '/home/dev',
+        sshEnabled: true,
+        launched: true,
+        directRemote,
+      })
+    },
+    openTerminal: () => Promise.reject(new CoreError({ kind: 'notRunning', code: 'notRunning' })),
+    terminalType: nothing,
+    terminalGreeting: nothing,
+    terminalWindowShow: nothing,
+    terminalWindowClose: nothing,
+    terminalProfile: () => later({ id: 'work', name: 'Work' }),
+    terminalSettings: () => later(terminal),
+    setTerminalSettings(next) {
+      terminal = next
+      for (const l of terminalListeners) l(next)
+      return later(next)
+    },
+    terminalFonts: () => later(['Andale Mono', 'Courier New', 'Menlo', 'Monaco', 'PT Mono']),
+    onTerminalSettings(listener) {
+      terminalListeners.add(listener)
+      return () => { terminalListeners.delete(listener) }
+    },
+    onTerminalMoved: () => () => {},
+    onTerminalEnded: () => () => {},
+    onClosePane: () => () => {},
+    onSwipePhase: () => () => {},
+    appSettings: () => later(settings),
+    usage: () => later({
+      machines: Object.fromEntries(listed().filter(p => p.state === 'running').map(p => [p.id, { memory: 444_000_000, cpu: 0.1, up: 7_500 }])),
+      app: { memory: 23_000_000, cpu: 0 },
+      total: { memory: 467_000_000, cpu: 0.1 },
+    }),
+    diskUse: () => later(1_240_000_000),
+    overview: from => later(previewOverview(from, id => stateOf(id) === 'running')),
+    uiSettings: () => later(readUi()),
+    setLanguage: language => later(void writeStoredJson(STORAGE_KEYS.previewUi, { ...readUi(), language })),
+    setKeybindings: keybindings => later(void writeStoredJson(STORAGE_KEYS.previewUi, { ...readUi(), keybindings })),
+    setUiSize(uiSize) {
+      const next = normalizeUiSize(uiSize)
+      writeStoredJson(STORAGE_KEYS.previewUi, { ...readUi(), uiSize: next })
+      for (const l of uiSizeListeners) l(next)
+      return later(next)
+    },
+    onUiSize(listener) {
+      uiSizeListeners.add(listener)
+      return () => { uiSizeListeners.delete(listener) }
+    },
+    setLogDays: () => later(settings),
+    clearLogs: () => later(settings),
+    setStripUploadMetadata(on) {
+      settings.privacy.stripUploadMetadata = on
+      return later({ ...settings, privacy: { ...settings.privacy, stripUploadMetadata: on } })
+    },
+    setSshConfig(on) {
+      settings.ssh.writeConfig = on
+      return later({ ...settings, ssh: { ...settings.ssh, writeConfig: on } })
+    },
+    setMcpEnabled(on) {
+      settings.mcpEnabled = on
+      return later({ ...settings, mcpEnabled: on })
+    },
+    listMcpClients: () => later(mcpClients.map(c => ({ ...c }))),
+    installMcpClient: clientId => {
+      mcpClients = mcpClients.map(c => (c.id === clientId ? { ...c, installed: true, detected: true } : c))
+      settings.mcpEnabled = true
+      return later(mcpClients.map(c => ({ ...c })))
+    },
+    uninstallMcpClient: clientId => {
+      mcpClients = mcpClients.map(c => (c.id === clientId ? { ...c, installed: false } : c))
+      return later(mcpClients.map(c => ({ ...c })))
+    },
+    runDoctor: () => later(previewDoctorReport()),
+    importImage: () => later(null),
+    importImageFrom: () => later(settings),
+    removeOldImages: () => later({ bytes: settings.oldImages.bytes, settings: { ...settings, oldImages: { ...settings.oldImages, count: 0, bytes: 0 } } }),
+    setIdle: value => later({ ...settings, idle: value }),
+    setUpdateHarnesses: on => later({ ...settings, updateHarnesses: on }),
+    setMenuBarIcon: on => later({ ...settings, menuBarIcon: on }),
+    copyDiagnostics: () => later('=== anclav diagnostic report ===\nversion: 0.1.0 (preview)\n'),
+    checkAppUpdate: () => later({
+      currentVersion: settings.about.version,
+      latestVersion: settings.about.version,
+      updateAvailable: false,
+      releaseUrl: `https://github.com/anclav-dev/anclav/releases/tag/v${settings.about.version}`,
+    }),
+    openAppReleaseUrl: nothing,
+    setRemoveOldImages: on => later({ ...settings, oldImages: { ...settings.oldImages, removeOnImport: on } }),
+    harnessCacheStatus: () => later(settings.harnessCache ?? { count: 0, totalBytes: 0, entries: [] }),
+    clearHarnessCache: () => {
+      const prev = settings.harnessCache ?? { count: 0, totalBytes: 0, entries: [] }
+      const empty = { count: 0, totalBytes: 0, entries: [] }
+      settings.harnessCache = empty
+      return later({ count: prev.count, bytes: prev.totalBytes, settings: { ...settings, harnessCache: empty } })
+    },
+    ...previewEntryApi(later),
+  }
+}

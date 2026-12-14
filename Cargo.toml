@@ -1,0 +1,92 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "apps/desktop", "xtask"]
+default-members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.91"
+license = "AGPL-3.0-only"
+publish = false
+
+[workspace.dependencies]
+anclav-domain = { path = "crates/domain" }
+anclav-app = { path = "crates/app" }
+anclav-vmm-protocol = { path = "crates/vmm-protocol" }
+anclav-guest-protocol = { path = "crates/guest-protocol" }
+anclav-runtime-krun = { path = "crates/runtime-krun" }
+anclav-vmm-client = { path = "crates/vmm-client" }
+anclav-store-fs = { path = "crates/store-fs" }
+anclav-net = { path = "crates/net" }
+anclav-ssh = { path = "crates/ssh" }
+anclav-remote = { path = "crates/remote" }
+anclav-sync = { path = "crates/sync" }
+anclav-host-build = { path = "crates/host-build" }
+anclav-reach = { path = "crates/reach" }
+anclav-release = { path = "crates/release" }
+
+anyhow = "1"
+# Pure-Rust Argon2id KDF for password-encrypted `.anclav` profile bundles.
+argon2 = { version = "0.5", default-features = false, features = ["alloc"] }
+# Pure-Rust AEAD (XChaCha20-Poly1305) for the local secret vault (`vault.enc`).
+chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc"] }
+clap = { version = "4", features = ["derive"] }
+# The Public Suffix List, compiled in (pinned: a new list ships almost daily).
+psl = "=2.1.262"
+rand = "0.9"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+libc = "0.2"
+# Safe system calls (no core dumps: setrlimit) without our own `unsafe`.
+rustix = { version = "1.1", features = ["process"] }
+tempfile = "3"
+
+[workspace.lints.rust]
+# `anclav_test_build`: set only by `cargo xtask vm-test` (the test-hooks feature
+# refuses to compile without it).
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(anclav_test_build)"] }
+unsafe_code = "deny"
+missing_debug_implementations = "warn"
+unused_qualifications = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+expect_used = "warn"
+panic = "warn"
+dbg_macro = "deny"
+todo = "deny"
+print_stdout = "warn"
+module_name_repetitions = "allow"
+missing_errors_doc = "allow"
+must_use_candidate = "allow"
+
+# What ships (the app, the VMM, the command line): one unit, whole-program
+# inlining, no symbols. Smaller and faster binaries for slower release builds.
+# `panic` stays "unwind": the VMM keeps a machine running when one project's
+# sync thread panics (catch_unwind), and a panic on one of the app's threads
+# must not end the app.
+[profile.release]
+lto = "fat"
+codegen-units = 1
+strip = "symbols"
+
+# Development builds: line tables are enough for backtraces, and dependencies need
+# none; both make building and linking much faster.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+# The VM tests run optimised code (the machines must keep their timing) but do not
+# need release's whole-program optimisation, which made every test build slow.
+[profile.vmtest]
+inherits = "release"
+lto = false
+codegen-units = 16

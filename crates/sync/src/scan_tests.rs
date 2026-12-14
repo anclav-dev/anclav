@@ -1,0 +1,120 @@
+use super::*;
+use std::os::unix::fs::{PermissionsExt, symlink};
+
+fn keys(s: &Scanner) -> Vec<&str> {
+    s.tree().keys().map(String::as_str).collect()
+}
+
+#[test]
+fn a_tree_is_read_with_kinds_bits_and_ignores() {
+    let d = tempfile::tempdir().unwrap();
+    let r = d.path();
+    fs::create_dir_all(r.join("src/deep")).unwrap();
+    fs::create_dir_all(r.join("node_modules/x")).unwrap();
+    fs::write(r.join("src/deep/a.rs"), b"fn main() {}").unwrap();
+    fs::write(r.join("run.sh"), b"#!/bin/sh").unwrap();
+    fs::set_permissions(r.join("run.sh"), fs::Permissions::from_mode(0o755)).unwrap();
+    fs::write(r.join(".DS_Store"), b"x").unwrap();
+    symlink("src/deep/a.rs", r.join("link")).unwrap();
+    let mut s = Scanner::new(r.to_owned(), Ignore::with(&[]), Rules::default());
+    s.scan();
+    assert_eq!(keys(&s), ["link", "run.sh", "src", "src/deep", "src/deep/a.rs"]);
+    assert!(matches!(s.tree()["run.sh"], Entry::File { exec: true, .. }));
+    assert_eq!(
+        s.tree()["link"],
+        Entry::Symlink {
+            target: "src/deep/a.rs".into()
+        }
+    );
+    assert_eq!(
+        s.tree()["src/deep/a.rs"].hash().unwrap().0,
+        *blake3::hash(b"fn main() {}").as_bytes()
+    );
+}
+
+#[test]
+fn unchanged_files_are_not_read_again() {
+    let d = tempfile::tempdir().unwrap();
+    fs::write(d.path().join("a"), b"one").unwrap();
+    let mut s = Scanner::new(d.path().to_owned(), Ignore::default(), Rules::default());
+    s.scan();
+    let first = s.tree()["a"].clone();
+    // Poison the cache: a rescan that trusted it would report this hash.
+    s.cache.get_mut("a").unwrap().hash = Hash([9; 32]);
+    s.scan();
+    assert_eq!(s.tree()["a"].hash(), Some(Hash([9; 32])), "the cache was trusted");
+    assert!(s.scan().is_empty(), "nothing changed since");
+    fs::write(d.path().join("a"), b"two!").unwrap();
+    assert_eq!(s.scan().into_iter().collect::<Vec<_>>(), ["a"]);
+    assert_ne!(s.tree()["a"], first);
+}
+
+#[test]
+fn a_rescan_reads_only_what_it_is_told_and_reports_what_changed() {
+    let d = tempfile::tempdir().unwrap();
+    let r = d.path();
+    fs::create_dir_all(r.join("a/b")).unwrap();
+    fs::write(r.join("a/b/f"), "1").unwrap();
+    fs::write(r.join("top"), "1").unwrap();
+    let mut s = Scanner::new(r.to_owned(), Ignore::default(), Rules::default());
+    s.scan();
+    // Changed on disk but not named: not seen by a rescan of something else.
+    fs::write(r.join("top"), "22").unwrap();
+    fs::create_dir_all(r.join("new/deep")).unwrap();
+    fs::write(r.join("new/deep/g"), "g").unwrap();
+    fs::remove_dir_all(r.join("a")).unwrap();
+    let changed = s.rescan(&["new/deep/g".into(), "a".into(), "a/b/f".into()]);
+    let changed: Vec<&str> = changed.iter().map(String::as_str).collect();
+    assert_eq!(changed, ["a", "a/b", "a/b/f", "new", "new/deep", "new/deep/g"]);
+    assert_eq!(keys(&s), ["new", "new/deep", "new/deep/g", "top"]);
+    assert_eq!(s.tree()["top"].hash().unwrap().0, *blake3::hash(b"1").as_bytes());
+    assert_eq!(s.rescan(&["top".into()]).len(), 1);
+}
+
+#[test]
+fn host_paths_are_rewritten_in_git_files_and_held_back_elsewhere() {
+    let d = tempfile::tempdir().unwrap();
+    let r = d.path();
+    fs::create_dir_all(r.join(".git")).unwrap();
+    fs::write(r.join(".git/config"), "[core]\n\tworktree = /Users/me/proj\n").unwrap();
+    // A marker split across two reads is still found.
+    let mut big = vec![b'x'; CHUNK - 3];
+    big.extend_from_slice(b"/Users/me/notes");
+    fs::write(r.join("log.txt"), &big).unwrap();
+    fs::write(r.join("ok.txt"), "nothing here").unwrap();
+    // A git path file too large to rewrite in memory is held, not read.
+    fs::create_dir_all(r.join("sub/.git")).unwrap();
+    fs::write(r.join("sub/.git/config"), vec![b'#'; 2 * 1024 * 1024]).unwrap();
+    let rules = Rules {
+        rewrite: Some(("/Users/me/proj".into(), "/home/dev/work/proj".into())),
+        markers: vec!["/Users/me".into()],
+        keep_git_identity: false,
+    };
+    let mut s = Scanner::new(r.to_owned(), Ignore::default(), rules);
+    s.scan();
+    let held: Vec<&str> = s.held().iter().map(String::as_str).collect();
+    assert_eq!(held, ["log.txt", "sub/.git/config"]);
+    let want = blake3::hash(b"[core]\n\tworktree = /home/dev/work/proj\n");
+    assert_eq!(s.tree()[".git/config"].hash().unwrap().0, *want.as_bytes());
+    assert!(s.tree().contains_key("ok.txt"));
+    assert!(is_git_path_file("sub/.git") && is_git_path_file(".git/worktrees/w/gitdir"));
+    assert!(is_git_path_file(".git/config.worktree") && is_git_path_file(".git/modules/m/config.worktree"));
+    assert!(!is_git_path_file("src/config"));
+    assert!(!is_git_path_file(".git/objects/config"));
+    assert!(!is_git_path_file(".git/objects/ab/gitdir"));
+    assert!(!is_git_path_file(".git/logs/gitdir"));
+    assert!(!is_git_path_file(".git/refs/heads/config"));
+}
+
+#[test]
+fn rescan_does_not_traverse_through_symlink_ancestors() {
+    let d = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    fs::write(outside.path().join("secret.txt"), "host-secret").unwrap();
+    symlink(outside.path(), d.path().join("escape")).unwrap();
+    let mut s = Scanner::new(d.path().to_owned(), Ignore::default(), Rules::default());
+    s.scan();
+    s.rescan(&["escape/secret.txt".into()]);
+    assert!(!s.tree().contains_key("escape/secret.txt"));
+    assert!(!matches!(s.tree().get("escape"), Some(Entry::Dir)));
+}

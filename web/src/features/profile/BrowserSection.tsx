@@ -1,0 +1,290 @@
+/* The profile's «Browser» (ADR 0013): unified top actions over three tabs —
+   General & Data, Fingerprint, and Add-ons. When Device Identity (`personaEnabled`)
+   is off (e.g. default AI Agent preset), General & Data and Add-ons lead while
+   Fingerprint stays secondary (tucked last and collapsed until opened). */
+import { useState } from 'react'
+import { ChevronRightIcon, HistoryIcon, HouseIcon, PlayIcon } from 'lucide-react'
+
+import {
+  api, errorMessage, type BrowserChange, type BrowserSettingsView, type FontSystem, type ProfileDetail,
+} from '~/shared/api'
+import { t } from '~/shared/i18n'
+import { useLoad } from '~/shared/lib/use-load'
+import { isPersonaEnabled } from '~/shared/profile-modes'
+import { InlineButton } from '~/shared/ui/button'
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '~/shared/ui/collapsible'
+import { showError } from '~/shared/ui/error-toast'
+import { SettingsRow, SettingsSection } from '~/shared/ui/settings/settings-layout'
+import { RowsSkeleton } from '~/shared/ui/skeleton'
+import { Spinner } from '~/shared/ui/spinner'
+import { Switch } from '~/shared/ui/switch'
+import { Tabs, TabsCount, TabsList, TabsPanel, TabsTab } from '~/shared/ui/tabs'
+import { showToast } from '~/shared/ui/toast'
+
+import { BrowserAddonsSection } from './BrowserAddonsSection'
+import { BrowserHeaderActions, SavedField } from './BrowserControls'
+import { BrowserDataSection } from './BrowserDataSection'
+import {
+  BrowserFingerprintTab, type BrowserRowKey, type BrowserRowsCtx,
+} from './BrowserFingerprintTab'
+import { BrowserNotInstalled, BrowserTabMenu } from './BrowserInstall'
+
+type BrowserTab = 'general' | 'fingerprint' | 'addons'
+
+/** The machine's languages as a browser names them (de_DE.UTF-8 → de-DE). */
+function languageTags(locales: string[]): string[] {
+  return locales.filter(l => l.includes('_')).map(l => l.split('.')[0].replace('_', '-'))
+}
+
+/** The tab: the browser's settings and data once it is installed (`BrowserInstall`). */
+export function BrowserSection({
+  profile,
+  onChange,
+  hideRemoveMenu = false,
+  onOpenTransfer,
+  onOpenExtensionSettings,
+}: {
+  profile: ProfileDetail
+  onChange: (p: ProfileDetail) => void
+  /** Suppress the legacy «⋯ → Remove browser…» menu when a parent Switch owns removal. */
+  hideRemoveMenu?: boolean
+  onOpenTransfer?: (transferId: string, profileId?: string | null) => void
+  onOpenExtensionSettings?: () => void
+}) {
+  if (!profile.components.includes('browser')) return <BrowserNotInstalled profile={profile} onChange={onChange} />
+  return (
+    <BrowserSettings
+      profile={profile}
+      onChange={onChange}
+      hideRemoveMenu={hideRemoveMenu}
+      onOpenTransfer={onOpenTransfer}
+      onOpenExtensionSettings={onOpenExtensionSettings}
+    />
+  )
+}
+
+function BrowserSettings({
+  profile,
+  onChange,
+  hideRemoveMenu,
+  onOpenTransfer,
+  onOpenExtensionSettings,
+}: {
+  profile: ProfileDetail
+  onChange: (p: ProfileDetail) => void
+  hideRemoveMenu: boolean
+  onOpenTransfer?: (transferId: string, profileId?: string | null) => void
+  onOpenExtensionSettings?: () => void
+}) {
+  const key = `browser-${profile.id}-${profile.state}`
+  const { state } = useLoad(() => api.browserSettings(profile.id), key)
+  const choices = useLoad(() => api.deviceChoices(), 'device-choices')
+  const [tab, setTab] = useState<BrowserTab>('general')
+  const [saved, setSaved] = useState<{ key: string; view: BrowserSettingsView } | null>(null)
+  const [refused, setRefused] = useState<{ row: BrowserRowKey; text: string } | null>(null)
+  const [restartingBrowser, setRestartingBrowser] = useState(false)
+  const shown = saved?.key === key ? saved.view : state.status === 'ready' ? state.value : null
+  const setView = (view: BrowserSettingsView) => {
+    setSaved({ key, view })
+    setRefused(null)
+  }
+  if (!shown) {
+    return state.status === 'error'
+      ? <p className="text-sm text-destructive-foreground">{state.message}</p>
+      : <RowsSkeleton rows={8} />
+  }
+  const takeFonts = (system: FontSystem, opts?: { auto?: boolean }) => {
+    api.takeBrowserFonts(profile.id, system, t('Folder of Windows fonts')).then(taken => {
+      if (!taken) return
+      setView(taken.view)
+      if (taken.noneFound) {
+        if (!opts?.auto) setRefused({ row: 'os', text: t('No fonts of this system there') })
+      } else {
+        setRefused(null)
+        if (opts?.auto) showToast(t('macOS fonts copied from this computer'), 'success')
+      }
+    }, (e: unknown) => {
+      if (opts?.auto) showError(e)
+      else setRefused({ row: 'os', text: errorMessage(e) })
+    })
+  }
+  const save = (change: BrowserChange) => {
+    api.changeBrowser(profile.id, change).then(v => {
+      setView(v)
+      setRefused(null)
+      if (
+        change.setting === 'os'
+        && change.value !== 'auto'
+        && change.value.custom === 'macos'
+        && !v.fonts?.taken
+      ) {
+        takeFonts('macos', { auto: true })
+      }
+    }, (e: unknown) => setRefused({ row: change.setting, text: errorMessage(e) }))
+  }
+  const restartBrowser = () => {
+    if (restartingBrowser) return
+    setRestartingBrowser(true)
+    api.browserClose(profile.id)
+      .then(() => api.browserOpen(profile.id))
+      .then(() => {
+        void api.browserSettings(profile.id).then(setView, () => {})
+      }, (e: unknown) => showError(e))
+      .finally(() => setRestartingBrowser(false))
+  }
+  const rows: BrowserRowsCtx = { view: shown, save, refused }
+  const zones = choices.state.status === 'ready' ? choices.state.value : null
+  const personaOn = isPersonaEnabled(profile)
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <BrowserHeaderActions
+          profile={profile}
+          onView={setView}
+          onOpenTransfer={onOpenTransfer}
+          onOpenExtensionSettings={onOpenExtensionSettings}
+          showFingerprintActions={personaOn}
+        />
+        {hideRemoveMenu ? null : <BrowserTabMenu profile={profile} onChange={onChange} />}
+      </div>
+
+      {shown.stale ? (
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-warning-foreground">
+          <span>{t('Changed since the browser started: close it and open it again.')}</span>
+          <InlineButton disabled={restartingBrowser} onClick={restartBrowser} className="gap-1">
+            {restartingBrowser ? <Spinner size="xs" /> : null}
+            {t('Restart browser')}
+          </InlineButton>
+        </div>
+      ) : null}
+
+      <BrowserSettingsTabs
+        profile={profile}
+        tab={tab}
+        onTabChange={setTab}
+        personaOn={personaOn}
+        rows={rows}
+        zones={zones?.zones ?? null}
+        tags={zones ? languageTags(zones.locales) : null}
+        onView={setView}
+        takeFonts={takeFonts}
+      />
+    </div>
+  )
+}
+
+function BrowserSettingsTabs({
+  profile, tab, onTabChange, personaOn, rows, zones, tags, onView, takeFonts,
+}: {
+  profile: ProfileDetail
+  tab: BrowserTab
+  onTabChange: (tab: BrowserTab) => void
+  personaOn: boolean
+  rows: BrowserRowsCtx
+  zones: string[] | null
+  tags: string[] | null
+  onView: (view: BrowserSettingsView) => void
+  takeFonts: (system: FontSystem) => void
+}) {
+  const shown = rows.view
+  const addonCount = shown.settings.addons.length
+  return (
+    <Tabs value={tab} onValueChange={onTabChange}>
+      <TabsList aria-label={t('Browser settings')}>
+        <TabsTab value="general">{t('General & Data')}</TabsTab>
+        {personaOn ? <TabsTab value="fingerprint">{t('Fingerprint')}</TabsTab> : null}
+        <TabsTab value="addons">
+          {t('Add-ons')}
+          {addonCount > 0 ? <TabsCount>{addonCount}</TabsCount> : null}
+        </TabsTab>
+        {!personaOn ? <TabsTab value="fingerprint">{t('Fingerprint')}</TabsTab> : null}
+      </TabsList>
+
+      <TabsPanel value="general">
+        <div className="flex flex-col gap-8 pt-5">
+          <SessionRows rows={rows} />
+          <BrowserDataSection
+            id={profile.id}
+            running={shown.machineRunning}
+            browserRunning={shown.browserRunning}
+            onView={onView}
+          />
+        </div>
+      </TabsPanel>
+
+      <TabsPanel value="fingerprint">
+        {personaOn ? (
+          <BrowserFingerprintTab rows={rows} zones={zones} tags={tags} takeFonts={takeFonts} />
+        ) : (
+          <SecondaryFingerprintPanel
+            profile={profile}
+            rows={rows}
+            zones={zones}
+            tags={tags}
+            onView={onView}
+            takeFonts={takeFonts}
+          />
+        )}
+      </TabsPanel>
+
+      <TabsPanel value="addons">
+        <div className="flex flex-col gap-8 pt-5">
+          <BrowserAddonsSection id={profile.id} view={shown} save={rows.save} onView={onView} />
+        </div>
+      </TabsPanel>
+    </Tabs>
+  )
+}
+
+function SecondaryFingerprintPanel({
+  profile, rows, zones, tags, onView, takeFonts,
+}: {
+  profile: ProfileDetail
+  rows: BrowserRowsCtx
+  zones: string[] | null
+  tags: string[] | null
+  onView: (view: BrowserSettingsView) => void
+  takeFonts: (system: FontSystem) => void
+}) {
+  return (
+    <div className="flex flex-col gap-4 pt-5">
+      <Collapsible>
+        <CollapsibleTrigger className="group/fold flex items-center gap-1.5 rounded-md text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+          <ChevronRightIcon aria-hidden
+            className="size-3.5 shrink-0 transition-transform duration-hover motion-reduce:transition-none group-data-panel-open/fold:rotate-90" />
+          <span>{t('Fingerprint')}</span>
+        </CollapsibleTrigger>
+        <CollapsiblePanel>
+          <div className="flex flex-col gap-4 pt-3">
+            <BrowserHeaderActions
+              profile={profile}
+              onView={onView}
+              showTransferAction={false}
+              showFingerprintActions
+            />
+            <BrowserFingerprintTab rows={rows} zones={zones} tags={tags} takeFonts={takeFonts} />
+          </div>
+        </CollapsiblePanel>
+      </Collapsible>
+    </div>
+  )
+}
+
+function SessionRows({ rows }: { rows: BrowserRowsCtx }) {
+  const { settings: s } = rows.view
+  const startPagesError = rows.refused?.row === 'startPages'
+    ? <span role="alert" className="text-destructive-foreground">{rows.refused.text}</span>
+    : undefined
+  return (
+    <SettingsSection title={t('Session')} icon={<PlayIcon aria-hidden />}>
+      <SettingsRow title={t('Restore the last session')} icon={<HistoryIcon />}
+        control={<Switch aria-label={t('Restore the last session')} checked={s.restore_session}
+          onCheckedChange={v => rows.save({ setting: 'restoreSession', value: v })} />} />
+      <SettingsRow title={t('Start pages')} icon={<HouseIcon />} status={startPagesError}
+        control={<SavedField label={t('Start pages')} className="w-64" placeholder="https://…"
+          value={s.start_pages.join(' ')}
+          onSave={text => rows.save({ setting: 'startPages', value: text.split(/[\s,]+/).filter(Boolean) })} />} />
+    </SettingsSection>
+  )
+}

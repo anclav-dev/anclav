@@ -1,0 +1,36 @@
+[package]
+name = "anclav-vmm"
+description = "One microVM per process: configures libkrun from a spec and serves its control socket."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+build = "build.rs"
+
+[[bin]]
+name = "anclav-vmm"
+path = "src/main.rs"
+
+[dependencies]
+anclav-domain.workspace = true
+anclav-host-build.workspace = true
+anclav-net.workspace = true
+anclav-sync.workspace = true
+anclav-vmm-protocol.workspace = true
+anclav-guest-protocol.workspace = true
+anyhow.workspace = true
+# The host's local day, for the machine's days (ADR 0020): its zone from the
+# system's database, nothing bundled.
+jiff = { version = "=1.1.0", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
+libc.workspace = true
+rustix = { workspace = true, features = ["event", "process"] }
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+flate2 = "1.1.11"
+tempfile.workspace = true
+
+[lints]
+workspace = true

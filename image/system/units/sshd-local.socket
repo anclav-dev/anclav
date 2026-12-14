@@ -1,0 +1,16 @@
+[Unit]
+Description=OpenSSH Server Socket (loopback)
+Documentation=man:sshd(8)
+Before=sockets.target
+
+[Socket]
+# Reached only through the relay from vsock port 22 (sshd-vsock@.service): a session
+# sees a local client, as behind a cloud's session tunnel, not sshd's
+# «UNKNOWN 65535» for a peer without an IP address.
+ListenStream=127.0.0.1:22
+Accept=yes
+PollLimitIntervalSec=30s
+PollLimitBurst=50
+
+[Install]
+WantedBy=sockets.target

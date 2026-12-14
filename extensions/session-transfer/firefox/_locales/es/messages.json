@@ -1,0 +1,218 @@
+{
+  "extName": {
+    "message": "transferencia de sesión de anclav"
+  },
+  "extDescription": {
+    "message": "Transfiere la sesión iniciada de la pestaña activa a un perfil de anclav mediante Native Messaging local en este equipo."
+  },
+  "actionTitle": {
+    "message": "Transferir a anclav"
+  },
+  "statusConnecting": {
+    "message": "Conectando..."
+  },
+  "statusConnected": {
+    "message": "Conectado"
+  },
+  "statusHelperNeeded": {
+    "message": "Asistente requerido"
+  },
+  "statusReloadNeeded": {
+    "message": "Recarga necesaria"
+  },
+  "refreshButton": {
+    "message": "Actualizar"
+  },
+  "refreshTooltip": {
+    "message": "Actualizar perfiles y dominios"
+  },
+  "staleWorkerTitle": {
+    "message": "Extensión actualizada en disco"
+  },
+  "staleWorkerBody": {
+    "message": "Recarga la extensión una vez para sincronizar su proceso en segundo plano."
+  },
+  "reloadExtensionButton": {
+    "message": "Recargar extensión"
+  },
+  "reloadExtensionFallback": {
+    "message": "Abre chrome://extensions y haz clic en Recargar en la tarjeta de anclav."
+  },
+  "domainsHeading": {
+    "message": "Sitio activo"
+  },
+  "domainsGroupAria": {
+    "message": "Dominios"
+  },
+  "domainsEmpty": {
+    "message": "Abre una página http o https para transferir su sesión."
+  },
+  "clearSelection": {
+    "message": "Limpiar"
+  },
+  "selectAllDomains": {
+    "message": "Seleccionar todo"
+  },
+  "browserHintsHeading": {
+    "message": "Datos detectados del navegador"
+  },
+  "transferModeAria": {
+    "message": "Modo de transferencia"
+  },
+  "modeReviewTab": {
+    "message": "Revisar en anclav"
+  },
+  "modeQuickTab": {
+    "message": "Importación rápida"
+  },
+  "reviewModeDesc": {
+    "message": "Compara la huella del navegador y elige o crea un perfil equivalente en anclav."
+  },
+  "reviewCompareButton": {
+    "message": "Revisar y comparar en anclav"
+  },
+  "openingReviewButton": {
+    "message": "Abriendo anclav..."
+  },
+  "targetProfileLabel": {
+    "message": "Perfil de destino"
+  },
+  "profilesReadyCount": {
+    "message": "$COUNT$ listos",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "2"
+      }
+    }
+  },
+  "alignFingerprintLabel": {
+    "message": "Alinear idioma, zona horaria y pantalla"
+  },
+  "quickImportOneCookie": {
+    "message": "Importar 1 cookie ahora"
+  },
+  "quickImportManyCookies": {
+    "message": "Importar $COUNT$ cookies ahora",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "14"
+      }
+    }
+  },
+  "quickImportNowGeneric": {
+    "message": "Importar cookies ahora"
+  },
+  "transferringButton": {
+    "message": "Importando..."
+  },
+  "noProfilesQuickHint": {
+    "message": "Crea primero un perfil en anclav o cambia a Revisar en anclav."
+  },
+  "honestNote": {
+    "message": "El perfil usa su propia IP de salida y el motor de Firefox; algunos sitios pueden pedirte iniciar sesión de nuevo."
+  },
+  "stagedOneCookie": {
+    "message": "Abierto en anclav: 1 cookie listo para revisar."
+  },
+  "stagedManyCookies": {
+    "message": "Abierto en anclav: $COUNT$ cookies listos para revisar.",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "14"
+      }
+    }
+  },
+  "nativeHostUnavailableOption": {
+    "message": "Asistente local de anclav no disponible"
+  },
+  "nativeHostUnreachableTitle": {
+    "message": "No se pudo conectar con el asistente local de anclav en este equipo."
+  },
+  "nativeHostInstallHint": {
+    "message": "Ejecuta anclav native-host install o abre los ajustes de anclav para registrar el asistente local."
+  },
+  "noProfilesFound": {
+    "message": "No se encontraron perfiles"
+  },
+  "profileStateNoBrowser": {
+    "message": "Sin navegador"
+  },
+  "profileStateRunning": {
+    "message": "Activo"
+  },
+  "profileStateStopped": {
+    "message": "Detenido"
+  },
+  "enableBrowserHint": {
+    "message": "Activa el navegador en este perfil antes de transferir una sesión."
+  },
+  "startProfileHint": {
+    "message": "Inicia este perfil antes de transferir una sesión."
+  },
+  "cookieCountOneAria": {
+    "message": "1 cookie"
+  },
+  "cookieCountAria": {
+    "message": "$COUNT$ cookies",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "14"
+      }
+    }
+  },
+  "alignedFieldsPrefix": {
+    "message": "Alineado: $FIELDS$",
+    "placeholders": {
+      "fields": {
+        "content": "$1",
+        "example": "language, timezone, screen"
+      }
+    }
+  },
+  "transferredOneCookie": {
+    "message": "Se importó 1 cookie en anclav."
+  },
+  "transferredManyCookies": {
+    "message": "Se importaron $COUNT$ cookies en anclav.",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "14"
+      }
+    }
+  },
+  "transferFailed": {
+    "message": "Error en la transferencia."
+  },
+  "errLoadProfiles": {
+    "message": "No se pudieron cargar los perfiles desde anclav."
+  },
+  "errSelectDomain": {
+    "message": "Selecciona al menos un dominio para transferir."
+  },
+  "errDomainNotInChain": {
+    "message": "El dominio solicitado no forma parte de la cadena de inicio de sesión de la pestaña activa."
+  },
+  "errPayloadTooLarge": {
+    "message": "Los datos de transferencia superan el límite local de 1 MiB."
+  },
+  "warnTrimmedOneCookie": {
+    "message": "Se omitió 1 cookie para no superar el límite local de 1 MiB."
+  },
+  "warnTrimmedManyCookies": {
+    "message": "Se omitieron $COUNT$ cookies para no superar el límite local de 1 MiB.",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "errUnknownAction": {
+    "message": "Acción desconocida."
+  }
+}

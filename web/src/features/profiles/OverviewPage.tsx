@@ -1,0 +1,187 @@
+/* Home: every profile at a glance (docs/DESIGN.md §14). Four equal KPI cards
+   (Profiles, CPU, RAM, Disk), a one-line «Continue» strip for the last three
+   profiles in use with ⌘K switcher on the right, and a unified Machines card
+   with folder tabs and quick actions. With no profiles yet the strip stays
+   hidden and the Machines card offers a clean zero-state. */
+import { useEffect, useState } from 'react'
+import {
+  BoxesIcon, CpuIcon, HardDriveDownloadIcon, HardDriveIcon, MemoryStickIcon, SearchIcon,
+} from 'lucide-react'
+
+import { ImportProfileDialog } from '~/features/bundle'
+import { api, type Overview, type ProfileSummary } from '~/shared/api'
+import { num, t, tn } from '~/shared/i18n'
+import { useFolders } from '~/shared/folders-store'
+import { requestSpotlight } from '~/shared/lib/spotlight'
+import { useUsage, useUsageHistory } from '~/shared/lib/use-usage'
+import { useProfileOrgPrefs } from '~/shared/profile-org'
+import { bytesWord, stateTone } from '~/shared/profile-words'
+import { Button, InlineButton } from '~/shared/ui/button'
+import { Dot } from '~/shared/ui/dot'
+import { Panel } from '~/shared/ui/panel'
+import { ProfileGlyph } from '~/shared/ui/profile-glyph'
+import { ShortcutHint } from '~/shared/ui/shortcut-hint'
+import { ProportionBar, Sparkline, StatusSegments } from '~/shared/ui/sparkline'
+import { Stat, StatStrip } from '~/shared/ui/stat'
+import { VisibleText } from '~/shared/ui/visible-text'
+
+import { MachinesSection } from './OverviewMachines'
+import { type Open, byRecentUse } from './overview-stats'
+import { useExitAddresses } from './useExitAddress'
+import { useOverview } from './useOverview'
+import { useProfiles } from './useProfiles'
+
+/** Last used profiles shown in the one-line «Continue» strip. */
+const CONTINUE_MAX = 3
+
+/** Checks whether no guest image is installed yet once profiles are ready,
+ *  refreshed whenever `imageRev` bumps (matches `ImageGate` startup guard). */
+function useMissingImage(ready: boolean, imageRev: number): boolean {
+  const [missing, setMissing] = useState(false)
+  useEffect(() => {
+    if (!ready) return
+    let active = true
+    api.appSettings().then(
+      s => { if (active) setMissing(s.image === null) },
+      () => {},
+    )
+    return () => { active = false }
+  }, [ready, imageRev])
+  return missing
+}
+
+export function OverviewPage({ onOpen, onNew, onSwitcher, onSetupImage, imageRev = 0 }: {
+  onOpen: Open
+  onNew: () => void
+  onSwitcher: () => void
+  onSetupImage?: () => void
+  imageRev?: number
+}) {
+  const { state, reload } = useProfiles()
+  const { state: foldersState, folders, reload: reloadFolders } = useFolders()
+  const overview = useOverview()
+  const { groupBy, sortBy } = useProfileOrgPrefs()
+  const [importing, setImporting] = useState(false)
+  const missingImage = useMissingImage(state.status === 'ready', imageRev)
+  const profiles = state.status === 'ready' ? state.profiles : null
+  const running = profiles?.filter(p => p.state === 'running').map(p => p.id) ?? []
+  const addresses = useExitAddresses(running)
+  const data = overview.state.status === 'ready' ? overview.state.value : null
+  const error = state.status === 'error' ? { message: state.message, retry: reload }
+    : foldersState.status === 'error' ? { message: foldersState.message, retry: reloadFolders }
+      : overview.state.status === 'error' ? { message: overview.state.message, retry: overview.reload } : null
+  const openSetup = onSetupImage ?? (() => {
+    requestSpotlight('settings:guest-image')
+    window.location.hash = '#settings/machines'
+  })
+
+  return (
+    <div className="my-auto flex flex-col gap-6">
+      {missingImage ? (
+        <Panel flush>
+          <div role="status" className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-xs">
+            <div className="flex min-w-0 items-center gap-2">
+              <HardDriveDownloadIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+              <span className="text-foreground">{t('No VM runtime installed yet. Finish setup before starting a machine.')}</span>
+            </div>
+            <Button size="xs" variant="default" onClick={openSetup}>
+              {t('Finish setup')}
+            </Button>
+          </div>
+        </Panel>
+      ) : null}
+      {error ? (
+        <Panel className="flex items-center gap-3 text-xs">
+          <span className="text-muted-foreground">{error.message}</span>
+          <InlineButton tone="muted" onClick={error.retry}>{t('Retry')}</InlineButton>
+        </Panel>
+      ) : null}
+      <KpiStrip profiles={profiles} disk={data?.disk ?? null} />
+      {profiles && profiles.length > 0 ? (
+        <ContinueStrip profiles={profiles} overview={data} onOpen={onOpen} onSwitcher={onSwitcher} />
+      ) : null}
+      <MachinesSection profiles={profiles} folders={folders} overview={data} addresses={addresses}
+        now={overview.now} groupBy={groupBy} sort={sortBy} onOpen={onOpen} onNew={onNew} onImport={() => setImporting(true)} />
+      <ImportProfileDialog open={importing} onOpenChange={setImporting} onImported={id => onOpen(id, 'overview')} />
+    </div>
+  )
+}
+
+/** Four equal KPI cards: Profiles, CPU, RAM, and Disk. */
+function KpiStrip({ profiles, disk }: {
+  profiles: ProfileSummary[] | null
+  disk: { profiles: number; images: number } | null
+}) {
+  const usage = useUsage()
+  const history = useUsageHistory()
+  const machines = usage ? Object.values(usage.machines) : []
+  const memory = machines.reduce((n, m) => n + m.memory, 0)
+  const cpu = machines.reduce((n, m) => n + (m.cpu ?? 0), 0)
+  const running = profiles?.filter(p => p.state === 'running').length ?? 0
+  const cpuNote = profiles === null
+    ? undefined
+    : running === 0
+      ? t('None running')
+      : tn(running, { one: '{n} running', other: '{n} running' })
+  const ramNote = profiles === null
+    ? undefined
+    : running === 0
+      ? t('None running')
+      : t('Machines')
+  return (
+    <StatStrip cols={4}>
+      <Stat icon={<BoxesIcon aria-hidden />} label={t('Profiles')}
+        value={profiles ? num(profiles.length, 0) : null}
+        note={profiles ? (
+          <span className="inline-flex min-w-0 items-center gap-1.5">
+            <Dot tone={running > 0 ? 'ok' : 'off'} />
+            <span className="truncate">{tn(running, { one: '{n} active', other: '{n} active' })}</span>
+          </span>
+        ) : undefined}
+        visual={<StatusSegments active={running} total={profiles?.length ?? 0} />} />
+      <Stat icon={<CpuIcon aria-hidden />} label={t('CPU')}
+        value={usage ? (running === 0 ? '0 %' : `${num(cpu, 1)} %`) : null}
+        note={cpuNote}
+        visual={<Sparkline values={history.map(h => h.machineCpu)} tone="accent" />} />
+      <Stat icon={<MemoryStickIcon aria-hidden />} label={t('RAM')}
+        value={usage ? bytesWord(memory) : null}
+        note={ramNote}
+        visual={<Sparkline values={history.map(h => h.machineMem)} tone="ok" />} />
+      <Stat icon={<HardDriveIcon aria-hidden />} label={t('Disk')}
+        value={disk ? bytesWord(disk.profiles + disk.images) : null}
+        note={disk ? [t('profiles {size}', { size: bytesWord(disk.profiles) }), t('images {size}', { size: bytesWord(disk.images) })] : undefined}
+        visual={<ProportionBar primary={disk?.profiles ?? 0} secondary={disk?.images ?? 0} />} />
+    </StatStrip>
+  )
+}
+
+/** One-line strip of the last three used profiles + profile switcher on the right. */
+function ContinueStrip({ profiles, overview, onOpen, onSwitcher }: {
+  profiles: ProfileSummary[]
+  overview: Overview | null
+  onOpen: Open
+  onSwitcher: () => void
+}) {
+  const recent = (overview ? byRecentUse(profiles, overview) : profiles).slice(0, CONTINUE_MAX)
+  return (
+    <section aria-label={t('Continue')} className="flex flex-wrap items-center gap-2">
+      <span className="text-xs text-muted-foreground">{t('Continue')}</span>
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+        {recent.map(p => (
+          <Button key={p.id} variant="surface" size="compact" onClick={() => onOpen(p.id)}>
+            <span className="relative flex shrink-0">
+              <ProfileGlyph icon={p.icon} color={p.color} className="size-3.5" />
+              <Dot tone={stateTone(p.state, p.exitDown, p.imageOlder)} className="absolute -right-0.5 -bottom-0.5" />
+            </span>
+            <span className="max-w-44 truncate"><VisibleText text={p.name} /></span>
+          </Button>
+        ))}
+      </div>
+      <Button variant="surface" size="compact" onClick={onSwitcher} aria-label={t('Go to a profile')}>
+        <SearchIcon aria-hidden />
+        <span>{t('Go to a profile')}</span>
+        <ShortcutHint action="switcher.open" placement="overlay-top-right" />
+      </Button>
+    </section>
+  )
+}

@@ -1,0 +1,375 @@
+//! Service constructors and machine lifecycle helpers wired onto [`Ctx`].
+
+use std::sync::Arc;
+
+use anclav_app::{
+    AppError, BrowserService, EncryptProfileOutcome, EndpointService, FolderService, HarnessCacheService,
+    HarnessService, ImageService, JournalService, MachineService, PanicLockOutcome, ProfileBundleService,
+    ProfileService, ProfileStore, ProviderService, ProxyLibraryService, ReachService, ReviewService,
+    ServerAutoStartStore, ServersService, SnapshotService, StartOutcome, TemplateService, panic_lock_local,
+};
+use anclav_domain::{ExitReach, Location, Profile, ProfileId};
+use anclav_reach::ThroughExit;
+use anclav_release::HttpHarnessDownloader;
+use anclav_remote::{SshEntryTunnel, SshRemote};
+use anclav_runtime_krun::HostLimits;
+use anclav_ssh::Login;
+use anclav_store_fs::{
+    FsBundles, FsFolderStore, FsHarnessCache, FsImages, FsKeys, FsProfiles, FsProxyStore, FsServers,
+    FsSnapshots, FsTemplateStore, HdiutilLocalCrypt, SystemDiff, Vault,
+};
+use anyhow::Result;
+
+use super::{Ctx, Disks, Runtime};
+
+impl Ctx {
+    pub fn profile_service(&self) -> ProfileService<'_, FsProfiles, HostLimits, Vault> {
+        ProfileService::new(&self.profiles, &self.host, &self.vault)
+    }
+
+    pub fn snapshots(&self) -> SnapshotService<'_, FsProfiles, Runtime, HdiutilLocalCrypt, FsSnapshots> {
+        SnapshotService {
+            profiles: &self.profiles,
+            runtime: &self.runtime,
+            crypt: self.local_crypt.as_ref(),
+            snapshots: &self.snapshots,
+        }
+    }
+
+    pub fn bundles(
+        &self,
+    ) -> ProfileBundleService<'_, FsProfiles, HostLimits, Vault, Runtime, FsProxyStore, FsBundles> {
+        ProfileBundleService {
+            profiles: &self.profiles,
+            host: &self.host,
+            vault: &self.vault,
+            runtime: &self.runtime,
+            proxies: &self.proxies,
+            bundles: &self.bundles,
+        }
+    }
+
+    pub fn servers_service(&self) -> ServersService<'_, FsProfiles, FsServers, SshRemote, Vault> {
+        ServersService {
+            profiles: &self.profiles,
+            servers: &self.servers,
+            remote: &self.remote,
+            vault: &self.vault,
+        }
+    }
+
+    pub fn proxy_library(&self) -> ProxyLibraryService<'_, FsProxyStore, FsProfiles, Vault> {
+        ProxyLibraryService {
+            proxies: &self.proxies,
+            profiles: &self.profiles,
+            vault: &self.vault,
+        }
+    }
+
+    pub fn folder_service(&self) -> FolderService<'_, FsFolderStore, FsProfiles> {
+        FolderService::new(&self.folders, &self.profiles)
+    }
+
+    pub fn templates(&self) -> TemplateService<'_, FsTemplateStore> {
+        TemplateService::new(&self.templates)
+    }
+
+    pub fn browser(&self) -> BrowserService<'_, FsProfiles, Runtime, FsImages> {
+        BrowserService::new(&self.profiles, &self.runtime, &self.images)
+    }
+
+    /// Browser service with vault secrets prepared when `profile` runs on a server.
+    pub fn browser_for(&self, profile: &Profile) -> BrowserService<'_, FsProfiles, Runtime, FsImages> {
+        if !profile.location.is_local() {
+            self.prepare_secrets();
+        }
+        self.browser()
+    }
+
+    pub fn reach(&self) -> ReachService<'_, FsProfiles, Vault, ThroughExit, FsProxyStore> {
+        ReachService {
+            store: &self.profiles,
+            vault: &self.vault,
+            exits: &ThroughExit,
+            proxies: &self.proxies,
+        }
+    }
+
+    /// Checks exit reachability through the profile's effective fail-closed entry hop (ADR 0029).
+    pub fn check_reach(&self, id: &ProfileId) -> Result<ExitReach, AppError> {
+        let profile = self.profile_service().get(id)?;
+        let default_entry = self.settings.load().unwrap_or_default().default_entry;
+        let ssh_sock = self.layout.run(id).join(anclav_vmm_protocol::ENTRY_SSH_SOCKET);
+        if profile.location.is_local() {
+            self.prepare_secrets();
+        }
+        self.reach().check_with_entry(id, &default_entry, Some(&ssh_sock))
+    }
+
+    pub fn machines(
+        &self,
+    ) -> MachineService<'_, FsProfiles, FsImages, Disks, FsKeys, Runtime, Vault, FsProxyStore> {
+        MachineService {
+            store: &self.profiles,
+            images: &self.images,
+            disks: &self.disks,
+            keys: &self.keys,
+            runtime: &self.runtime,
+            vault: &self.vault,
+            proxies: &self.proxies,
+            crypt: self.local_crypt.as_ref(),
+            idle: self.settings.load().unwrap_or_default().idle.policy(),
+        }
+    }
+
+    pub fn image_service(&self) -> ImageService<'_, FsImages, FsProfiles, Runtime> {
+        ImageService {
+            images: &self.images,
+            store: &self.profiles,
+            runtime: &self.runtime,
+        }
+    }
+
+    pub fn harnesses(&self) -> HarnessService<'_, FsProfiles, FsImages, Runtime> {
+        HarnessService {
+            store: &self.profiles,
+            images: &self.images,
+            runtime: &self.runtime,
+            cache: Some(&self.harness_cache),
+            downloader: Some(&self.harness_downloader),
+        }
+    }
+
+    pub fn harness_cache_service(&self) -> HarnessCacheService<'_, FsHarnessCache, HttpHarnessDownloader> {
+        HarnessCacheService {
+            cache: &self.harness_cache,
+            downloader: &self.harness_downloader,
+        }
+    }
+
+    pub fn journal(&self) -> JournalService<'_, FsProfiles, Runtime> {
+        JournalService {
+            store: &self.profiles,
+            journal: &self.runtime,
+        }
+    }
+
+    pub fn review(&self) -> ReviewService<'_, FsProfiles, Runtime, SystemDiff> {
+        ReviewService {
+            store: &self.profiles,
+            runtime: &self.runtime,
+            diff: &SystemDiff,
+        }
+    }
+
+    pub fn endpoints(&self) -> EndpointService<'_, FsProfiles, FsImages, Runtime, Vault> {
+        EndpointService {
+            store: &self.profiles,
+            images: &self.images,
+            runtime: &self.runtime,
+            vault: &self.vault,
+        }
+    }
+
+    pub fn providers(&self) -> ProviderService<'_, FsProfiles, Runtime, Vault> {
+        ProviderService {
+            store: &self.profiles,
+            runtime: &self.runtime,
+            vault: &self.vault,
+        }
+    }
+
+    /// SSH entry tunnel launcher for profiles whose effective entry is an SSH server (ADR 0029).
+    pub fn entry_tunnel(&self) -> SshEntryTunnel<FsServers, Arc<Vault>> {
+        let layout = self.layout.clone();
+        SshEntryTunnel::new(
+            Arc::clone(&self.remote),
+            self.servers.clone(),
+            Arc::clone(&self.vault),
+            move |id| layout.run(id),
+        )
+    }
+
+    /// Records a server profile's desired running state in `server_autostart`
+    /// after a successful start or stop (matches desktop `servers_autostart.rs`).
+    pub(crate) fn sync_server_autostart(&self, id: &ProfileId, running: bool) {
+        if let Ok(Some(profile)) = self.profiles.load(id)
+            && let Location::Server(sid) = &profile.location
+        {
+            if running {
+                let _ = self.server_autostart.mark_running(sid, id);
+            } else {
+                let _ = self.server_autostart.mark_stopped(sid, id);
+            }
+        }
+    }
+
+    /// Starts a machine; its exit's secrets are made ready first when needed.
+    pub fn start(&self, id: &ProfileId) -> Result<StartOutcome> {
+        let default_entry = self.settings.load().unwrap_or_default().default_entry;
+        let needs_secrets = self.profiles.load(id).ok().flatten().is_none_or(|p| {
+            p.vault_id.is_some()
+                || p.encrypted
+                || !p.location.is_local()
+                || !matches!(p.exit, anclav_domain::PublicExit::None)
+                || !matches!(p.entry, anclav_domain::EntryOverride::Inherit)
+                || !matches!(default_entry, anclav_domain::EntryRoute::Off)
+        });
+        if needs_secrets {
+            self.prepare_secrets();
+        }
+        let layout = self.layout.clone();
+        let provider = move |profile: &Profile| crate::host_build::plan_for_profile(&layout, profile);
+        let tunnel = self.entry_tunnel();
+        let outcome = self
+            .machines()
+            .start_with_host_build(id, &default_entry, &tunnel, Some(&provider))?;
+        self.sync_server_autostart(id, true);
+        Ok(outcome)
+    }
+
+    /// Non-interactive variant of [`Self::start`] for `anclav proxy` and MCP:
+    /// fails cleanly instead of prompting on `stdin` when secrets are locked.
+    pub fn start_noninteractive(&self, id: &ProfileId) -> Result<StartOutcome> {
+        self.prepare_secrets_noninteractive()?;
+        self.start(id)
+    }
+
+    /// Stops a machine; prepares secrets first only when the profile runs on a server
+    /// so local stops never trigger a password-manager prompt.
+    pub fn stop(&self, id: &ProfileId) -> Result<()> {
+        if let Ok(Some(profile)) = self.profiles.load(id)
+            && matches!(profile.location, Location::Server(_))
+        {
+            self.prepare_secrets();
+        }
+        self.machines().stop(id)?;
+        self.sync_server_autostart(id, false);
+        Ok(())
+    }
+
+    /// Rotates a running Tor profile's exit circuit live without restarting the VM.
+    pub fn new_circuit(&self, id: &ProfileId) -> Result<()> {
+        let profile = self.profile_service().get(id)?;
+        if matches!(profile.location, Location::Server(_)) {
+            self.prepare_secrets();
+        }
+        Ok(self.machines().new_tor_circuit(&profile.id)?)
+    }
+
+    /// Emergency panic lock: clears cached vault keys immediately, stops all
+    /// running local machines, and detaches all mounted local encrypted containers.
+    pub fn panic_lock_all(&self) -> Result<PanicLockOutcome> {
+        self.vault.clear_memory_caches();
+        let outcome = panic_lock_local(&self.profiles, self.runtime.local(), self.local_crypt.as_ref())?;
+        Ok(outcome)
+    }
+
+    /// Encrypts an existing stopped local profile's disk in place with AES-256.
+    pub fn encrypt_profile(&self, id: &ProfileId) -> Result<EncryptProfileOutcome> {
+        self.prepare_secrets();
+        Ok(self.profile_service().encrypt_local_profile(
+            id,
+            &self.runtime,
+            &self.disks,
+            self.local_crypt.as_ref(),
+            &self.snapshots,
+        )?)
+    }
+
+    /// Clones a stopped local profile (APFS `CoW` or fresh encrypted container) with a fresh identity.
+    pub fn clone_profile(&self, src_id: &ProfileId, name: Option<&str>) -> Result<Profile> {
+        if let Ok(Some(profile)) = self.profiles.load(src_id)
+            && profile.encrypted
+        {
+            self.prepare_secrets();
+        }
+        Ok(self.profile_service().clone_local_profile(
+            src_id,
+            name,
+            &self.runtime,
+            &self.disks,
+            self.local_crypt.as_ref(),
+        )?)
+    }
+
+    /// Deletes a profile, detaching any local encrypted container first.
+    /// Skips secret-vault preparation when the profile is local, unencrypted,
+    /// and has no `vault_id` (such as offline disposable VMs).
+    pub fn delete_profile(&self, id: &ProfileId, force: bool) -> Result<()> {
+        let needs_secrets = self
+            .profiles
+            .load(id)
+            .ok()
+            .flatten()
+            .is_none_or(|p| p.vault_id.is_some() || p.encrypted || !p.location.is_local());
+        if needs_secrets {
+            self.prepare_secrets();
+        }
+        Ok(self.profile_service().delete_with_crypt(
+            id,
+            &self.runtime,
+            &self.disks,
+            &self.keys,
+            self.local_crypt.as_ref(),
+            force,
+        )?)
+    }
+
+    pub fn login(&self, profile: &Profile) -> Result<Login> {
+        if matches!(profile.location, Location::Server(_)) {
+            self.prepare_secrets();
+            // Ensure the server master and forwarded `ssh.sock` are active before ssh starts.
+            let _ = self.runtime.status_for(profile);
+        }
+        self.ssh
+            .login(profile, &self.runtime, &self.keys)
+            .map_err(anyhow::Error::from_boxed)
+    }
+
+    /// Rewrites Anclav's managed `ssh_config` entries file when the user has enabled
+    /// SSH config integration in Settings. Best-effort; never touches `~/.ssh/config`.
+    pub fn refresh_ssh_config_if_enabled(&self) {
+        if !self.settings.load().is_ok_and(|s| s.ssh_config) {
+            return;
+        }
+        let Ok(profiles) = self.profile_service().list() else {
+            return;
+        };
+        let mut logins = Vec::new();
+        for profile in &profiles {
+            if let Ok(entry) = self.ssh.login(profile, &self.runtime, &self.keys) {
+                logins.push((profile.id.clone(), entry));
+            }
+        }
+        let entries = anclav_ssh::HostEntries {
+            path: self.layout.ssh_entries(),
+        };
+        if let Err(err) = entries.write(&logins) {
+            eprintln!("anclav: ssh config entries not refreshed: {err}");
+        }
+    }
+
+    /// Stops (if running) and deletes any expired disposable profiles left by
+    /// crashed or `kill -9`'d `anclav run` sessions. Never touches host project dirs.
+    pub fn prune_expired_ephemeral(&self) -> Result<anclav_app::PruneEphemeralReport> {
+        let report = self.profile_service().prune_expired_ephemeral_now(
+            &self.runtime,
+            &self.disks,
+            &self.keys,
+            self.local_crypt.as_ref(),
+        )?;
+        for pid in &report.pruned {
+            let _ = self.server_autostart.forget_profile(pid);
+            let _ = crate::host_build::revoke_profile(self, pid);
+        }
+        if !report.pruned.is_empty() {
+            self.refresh_ssh_config_if_enabled();
+        }
+        Ok(report)
+    }
+}
+
+#[cfg(test)]
+#[path = "ctx_services_tests.rs"]
+mod tests;

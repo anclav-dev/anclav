@@ -1,0 +1,74 @@
+//! What the host keeps between cycles and runs, per project: the base (the tree both
+//! sides had after the last cycle) and the host's hash cache. A restart reconciles
+//! against the base, so nothing is copied again that both sides already have.
+
+use std::collections::HashMap;
+use std::fs::{self, OpenOptions};
+use std::io::{self, BufWriter, Write};
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+
+use crate::scan::Cached;
+use crate::tree::Tree;
+
+const PRIVATE_FILE: u32 = 0o600;
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub struct State {
+    /// The binding this state belongs to: a project removed and added again starts
+    /// from nothing, not from an old base.
+    pub binding: String,
+    pub base: Tree,
+    pub host_cache: HashMap<String, Cached>,
+    /// Whether the last sync before the machine stopped finished (`None`: still
+    /// running, or never stopped through a stop that syncs).
+    #[serde(default)]
+    pub last_sync_complete: Option<bool>,
+}
+
+impl State {
+    /// The saved state of `binding`, or an empty one (first run, other binding, or
+    /// an unreadable file: a base that is missing only costs conflict checks).
+    pub fn load(path: &Path, binding: &str) -> Self {
+        let saved = fs::read(path)
+            .ok()
+            .and_then(|b| serde_json::from_slice::<Self>(&b).ok())
+            .filter(|s| s.binding == binding);
+        saved.unwrap_or_else(|| Self {
+            binding: binding.to_owned(),
+            ..Self::default()
+        })
+    }
+
+    /// Writes the state with `cache` as the host's cache (the scanner's own, not a
+    /// copy), streamed to the file: a large project's state is megabytes.
+    pub fn save_with(&self, cache: &HashMap<String, Cached>, path: &Path) -> io::Result<()> {
+        #[derive(Serialize)]
+        struct Saved<'a> {
+            binding: &'a str,
+            base: &'a Tree,
+            host_cache: &'a HashMap<String, Cached>,
+            last_sync_complete: Option<bool>,
+        }
+        let tmp = path.with_extension("tmp");
+        let f = OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(PRIVATE_FILE)
+            .open(&tmp)?;
+        let mut w = BufWriter::new(f);
+        let saved = Saved {
+            binding: &self.binding,
+            base: &self.base,
+            host_cache: cache,
+            last_sync_complete: self.last_sync_complete,
+        };
+        serde_json::to_writer(&mut w, &saved)?;
+        w.flush()?;
+        drop(w);
+        fs::rename(tmp, path)
+    }
+}

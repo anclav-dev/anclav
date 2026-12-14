@@ -1,0 +1,41 @@
+[package]
+name = "anclav-guest-agent"
+description = "Agent inside the guest: applies the profile's device and reports readiness over vsock."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "guest-agent"
+path = "src/main.rs"
+
+[dependencies]
+anclav-domain.workspace = true
+anclav-guest-protocol.workspace = true
+anclav-sync.workspace = true
+anyhow.workspace = true
+# The harnesses' own files read for the fields wanted only (ADR 0010).
+serde.workspace = true
+serde_json.workspace = true
+# Pipes waited on, files renamed without replacing (ADR 0017).
+rustix = { workspace = true, features = ["event", "fs"] }
+# Pure-Rust deflate and CRC-32 for streaming extraction of browser override archives.
+crc32fast = "=1.5.6"
+flate2 = { version = "=1.1.11", default-features = false, features = ["rust_backend"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+vsock = "0.5"
+# A session's end heard on its pidfd; its pid from the socket it asked on.
+rustix = { workspace = true, features = ["event", "net", "param", "process"] }
+# Checking downloads against their vendors' digests.
+sha2 = "=0.10.9"
+# The sync's hashing in portable Rust: the guest is cross-built without a C toolchain.
+blake3 = { version = "=1.8.7", default-features = false, features = ["pure"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

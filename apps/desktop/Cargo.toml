@@ -1,0 +1,74 @@
+[package]
+name = "anclav-desktop"
+description = "Desktop app (Tauri): the window over the UI in web/ and its commands."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Tauri versions are pinned exactly: the CLI in web/package.json
+# (@tauri-apps/cli 2.12.x) and @tauri-apps/api 2.12.x must match them.
+[build-dependencies]
+tauri-build = { version = "=2.7.4", features = [] }
+anyhow.workspace = true
+
+[dependencies]
+anclav-vmm-protocol.workspace = true
+anclav-app.workspace = true
+anclav-domain.workspace = true
+anclav-host-build.workspace = true
+anclav-runtime-krun.workspace = true
+anclav-ssh.workspace = true
+anclav-remote.workspace = true
+anclav-reach.workspace = true
+anclav-store-fs.workspace = true
+anclav-release.workspace = true
+# The menu bar icon (`src/tray.rs`).
+tauri = { version = "=2.12.5", features = ["tray-icon"] }
+serde.workspace = true
+serde_json.workspace = true
+# A master password typed into the page is wiped once used.
+zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
+rand.workspace = true
+# The terminal's output reaches the page as text.
+base64 = "=0.22.1"
+# The embedded terminal: a pseudo-terminal for ssh into the machine.
+portable-pty = "=0.9.0"
+# Native open panels (a WireGuard file, an image folder), as the dialog plugin
+# does it, without the plugin's file-system scope.
+rfd = { version = "=0.17.2", default-features = false }
+# SIGTERM heard on Tauri's own runtime, so a logout or `kill` quits as the
+# person does (`src/terminate.rs`).
+tokio = { version = "1", features = ["signal"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# Hearing of changes in the data directory and of machines' processes ending,
+# instead of asking on a timer.
+kqueue = "=1.2.1"
+# The open-files limit, raised for the watches.
+rustix.workspace = true
+# `O_EVTONLY`: watched folders and logs are opened for events only.
+libc.workspace = true
+# A browser window keeps its screen's shape (`src/browser_window.rs`); in
+# development and test builds the test copy's window joins every space and
+# says its number (`src/test_hooks.rs`); trackpad swipe phases are observed via
+# an AppKit local event monitor (`src/macos_swipe.rs`). Versions match Tauri.
+block2 = "=0.6.2"
+objc2 = "=0.6.5"
+objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSArray", "NSData", "NSGeometry", "NSString"] }
+objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "block2", "NSApplication", "NSButton", "NSControl", "NSEvent", "NSFont", "NSFontManager", "NSPasteboard", "NSPasteboardItem", "NSResponder", "NSView", "NSWindow"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+# Reading a watched descriptor's flags back.
+rustix = { workspace = true, features = ["fs"] }
+
+[features]
+# See anclav-cli's: test builds only.
+test-hooks = ["anclav-store-fs/test-hooks"]
+
+[lints]
+workspace = true

@@ -1,0 +1,137 @@
+//! Local storage under one data directory (`ANCLAV_HOME`):
+//!
+//! ```text
+//! images/<id>/      rootfs.raw vmlinuz initrd.img manifest.json   (+ images/current)
+//! profiles/<id>/    profile.json state.json disk.raw id_ed25519[.pub]
+//! run/<short>/      run directory of a running machine
+//! settings.json     the person's settings
+//! ```
+//!
+//! The profiles' secrets are not here: they are in the chosen secret store ([`Vault`]:
+//! the Keychain, 1Password or Bitwarden).
+//! `images/`, `run/` and the disks are kept out of backups ([`exclude_from_backups`]).
+
+// A build for people must never honour the test-only switches.
+#[cfg(all(feature = "test-hooks", not(anclav_test_build)))]
+compile_error!("the test-hooks feature is for `cargo xtask vm-test` only");
+
+mod backup;
+mod bitwarden;
+pub mod browser_override;
+mod bundle;
+mod bundle_crypto;
+mod bundle_stream;
+pub mod diagnostics;
+mod diff;
+mod disks;
+mod disks_clone;
+mod disks_migrate;
+mod events;
+mod folders;
+mod font_disks;
+mod footprint;
+mod harness_cache;
+mod host_build_trust;
+mod host_files;
+mod host_provider_discover;
+mod images;
+mod iso;
+mod json;
+#[cfg(target_os = "macos")]
+mod kept_items;
+mod keys;
+mod layout;
+#[cfg(target_os = "macos")]
+mod legacy;
+mod local_crypt;
+mod local_vault;
+#[cfg(test)]
+#[cfg(target_os = "macos")]
+mod manager_fakes;
+mod manager_items;
+mod manager_program;
+#[cfg(test)]
+#[cfg(target_os = "macos")]
+mod manager_tests;
+pub mod native_host;
+mod onepassword;
+#[cfg(target_os = "macos")]
+mod opened_store;
+mod profile_file;
+mod profiles;
+mod proxies;
+mod rootfs;
+mod scope;
+mod server_autostart;
+mod servers;
+mod settings;
+mod snapshots;
+mod ssh_discover;
+mod staged_transfers;
+mod staged_transfers_crypto;
+mod store_settings;
+mod templates;
+mod terminal_settings;
+mod vault;
+#[cfg(target_os = "macos")]
+mod vault_choice;
+#[cfg(test)]
+#[cfg(target_os = "macos")]
+mod vault_choice_tests;
+mod vault_crypto;
+mod vault_migrate;
+mod vault_recovery;
+
+pub use backup::exclude_data as exclude_from_backups;
+pub use browser_override::{
+    BrowserOverrideState, OVERRIDE_ISO_FILE, OVERRIDE_VOLUME_ID, disk_path as browser_override_disk,
+    install_from_zip as install_browser_override, installed as installed_browser_override,
+    remove as remove_browser_override, staging_zip_path as browser_override_staging_zip,
+};
+pub use bundle::FsBundles;
+pub use diff::SystemDiff;
+pub use disks::FsDisks;
+pub use events::FsEvents;
+pub use folders::{FOLDERS_FILE, FsFolderStore};
+pub use font_disks::MAC_FONT_FOLDERS;
+pub use footprint::{Footprint, FootprintError, NotOurs, remove_entry, remove_if_empty};
+pub use harness_cache::{FsHarnessCache, HarnessCacheFsError};
+pub use host_build_trust::{FsHostBuildTrustStore, HOST_BUILD_TRUST_FILE, HOST_BUILD_TRUST_LOCK_FILE};
+pub use host_files::FsHostFiles;
+pub use host_provider_discover::{
+    FsHostProviderDiscoverer, MAX_HOST_CONFIG_BYTES, discover_host_provider_configs,
+};
+pub use images::{FsImages, ImageInfo, ImageManifest, LocalImageInspect};
+pub use json::write_text as write_private_text;
+#[cfg(target_os = "macos")]
+pub use kept_items::KeychainItem;
+pub use keys::FsKeys;
+pub use layout::{Layout, ProjectFolderError};
+#[cfg(target_os = "macos")]
+pub use legacy::{SecretsMoved, prepare_secrets, secrets_were_on_disk};
+pub use local_crypt::HdiutilLocalCrypt;
+pub use local_vault::{LocalVault, VAULT_FILE, VAULT_KEY_SERVICE};
+pub use manager_program::ProgramDirs;
+#[cfg(target_os = "macos")]
+pub use opened_store::Store;
+pub use profiles::FsProfiles;
+pub use proxies::{FsProxyStore, PROXY_SERVICE};
+pub use server_autostart::{FsServerAutoStartStore, SERVER_AUTOSTART_FILE, SERVER_AUTOSTART_LOCK_FILE};
+pub use servers::{FsServers, SERVER_SERVICE};
+pub use settings::{
+    DEFAULT_UI_SIZE, FsSettings, IdleSettings, ImageSource, Language, ParseLanguageError, Settings,
+    UI_SIZE_MAX, UI_SIZE_MIN, WindowSize, normalize_ui_size,
+};
+pub use snapshots::FsSnapshots;
+pub use ssh_discover::{FsSshConfigDiscoverer, MAX_CONFIG_FILE_BYTES, MAX_CONFIG_FILES, discover_ssh_hosts};
+pub use staged_transfers::{FsStagedTransferStore, MAX_STAGED_FILE_BYTES, StagedTransferStoreError};
+pub use staged_transfers_crypto::{STAGED_TRANSFER_MAGIC, StagedTransferKey, StagedTransferKeyProvider};
+pub use store_settings::{DEFAULT_PLACE, PlaceError, SecretStoreSettings};
+pub use templates::{FsTemplateStore, TEMPLATES_FILE};
+pub use terminal_settings::{Bell, CursorStyle, OpenTerminalIn, RightClick, TerminalSettings, TerminalTheme};
+#[cfg(target_os = "macos")]
+pub use vault::KeychainVault;
+pub use vault::{FileVault, KEYCHAIN_SERVICE, KeychainInteractionNotAllowed, disable_keychain_interaction};
+#[cfg(target_os = "macos")]
+pub use vault_choice::Vault;
+pub use vault_recovery::{RecoveryKeyError, decode_recovery_key, encode_recovery_key_bytes};

@@ -1,0 +1,215 @@
+/* The rows of «Providers» (ADR 0011, ADR 0007): one per coding tool Anclav
+   installs, with its status dot, its one summary line and its one action. */
+import type {
+  EndpointRow, HarnessAccount, HarnessRow, InstallProgress, PresetView, ProviderRow,
+} from '~/shared/api'
+import { CoreError } from '~/shared/core-errors'
+import { t, tn } from '~/shared/i18n'
+import type { DotTone } from '~/shared/ui/dot'
+
+import { accountLine, signInState } from './account-words'
+
+export type HarnessExtras = {
+  endpoints?: readonly EndpointRow[]
+  variables?: readonly string[]
+  claudeCode?: string | null
+}
+
+export type ToolRow = {
+  id: string
+  title: string
+  harness: HarnessRow
+  preset?: PresetView
+  extras?: HarnessExtras
+}
+export type ToolBadge = { label: string; variant: 'success' | 'warning' | 'quiet' }
+
+const CREDENTIAL_VAR_SUFFIXES = [
+  '_API_KEY',
+  '_API_TOKEN',
+  '_ACCESS_TOKEN',
+  '_AUTH_TOKEN',
+  '_TOKEN',
+  '_SECRET_KEY',
+  '_KEY',
+] as const
+
+/** Maps each HarnessRow instance to its parent HarnessesView extras so callers
+ *  passing only `(harness, providers, accounts)` see imported endpoints/vars. */
+const rowExtras = new WeakMap<HarnessRow, HarnessExtras>()
+
+function isProviderKeyVar(name: string): boolean {
+  return CREDENTIAL_VAR_SUFFIXES.some(suffix => name.endsWith(suffix))
+}
+
+function extraKeyLabels(h: HarnessRow, extras?: HarnessExtras): string[] {
+  const resolved = extras ?? rowExtras.get(h)
+  if (!resolved) return []
+  if (h.id === 'opencode') {
+    const out: string[] = []
+    for (const ep of resolved.endpoints ?? []) {
+      out.push(ep.name)
+    }
+    for (const v of resolved.variables ?? []) {
+      if (isProviderKeyVar(v)) out.push(v)
+    }
+    return out
+  }
+  if (h.id === 'claude-code' && resolved.claudeCode) {
+    return [resolved.claudeCode]
+  }
+  return []
+}
+
+function configuredKeyLabels(h: HarnessRow, providers: ProviderRow[], extras?: HarnessExtras): string[] {
+  const builtin = keysOf(h, providers).filter(p => p.hasKey).map(p => p.title)
+  return [...builtin, ...extraKeyLabels(h, extras)]
+}
+
+export function toolRows(
+  harnesses: HarnessRow[],
+  presets: PresetView[],
+  extras?: HarnessExtras,
+): ToolRow[] {
+  return harnesses.map(h => {
+    if (extras) rowExtras.set(h, extras)
+    return {
+      id: h.id,
+      title: h.title,
+      harness: h,
+      preset: presets.find(p => p.id === h.id),
+      extras,
+    }
+  })
+}
+
+/** The providers whose keys the harness reads, with whether each is kept. */
+export function keysOf(h: HarnessRow, providers: ProviderRow[]): ProviderRow[] {
+  return providers.filter(p => h.providers.includes(p.id))
+}
+
+/** Installed and working, behind the catalog or needing auth/key, or not here. */
+export function toolTone(
+  { harness: h, extras: rowExtra }: ToolRow,
+  providers: ProviderRow[],
+  accounts: readonly HarnessAccount[] | null = null,
+  extras?: HarnessExtras,
+): DotTone {
+  if (!h.installed) return 'off'
+  const effectiveExtras = extras ?? rowExtra
+  if (
+    h.outdated
+    || h.updateFailed
+    || (h.signsIn
+      ? signInState(h, accounts) === 'needed'
+      : configuredKeyLabels(h, providers, effectiveExtras).length === 0)
+  ) {
+    return 'attention'
+  }
+  return 'ok'
+}
+
+/** «Not installed»; «Installed · 2.1.337 · Anthropic key»; behind the catalog: «Installed ·
+ *  0.170.2, 0.174.0 available · Signs in to its account». */
+export function toolSummary(
+  { harness: h, extras: rowExtra }: ToolRow,
+  providers: ProviderRow[],
+  extras?: HarnessExtras,
+): string {
+  if (!h.installed) return t('Not installed')
+  if (h.updateFailed) return t('Could not update: {reason}', { reason: new CoreError(h.updateFailed).message })
+  return `${t('Installed')} · ${versionLine(h)} · ${access(h, providers, extras ?? rowExtra)}`
+}
+
+/** The action the row offers now: an install, again an automatic update that
+ *  failed, or an update the person makes. */
+export function toolAction(h: HarnessRow): string | null {
+  if (!h.installed) return t('Install')
+  if (h.updateFailed) return t('Retry')
+  return h.outdated ? t('Update') : null
+}
+
+/** What is installed, against what Anclav installs. */
+export function versionLine(h: HarnessRow): string {
+  if (!h.installed) return t('Installs {version}', { version: h.version })
+  if (h.outdated) return t('{installed}, {version} available', { installed: h.installed, version: h.version })
+  return h.installed
+}
+
+function access(h: HarnessRow, providers: ProviderRow[], extras?: HarnessExtras): string {
+  if (h.signsIn) return t('Signs in to its account')
+  const kept = configuredKeyLabels(h, providers, extras)
+  if (kept.length === 0) return t('No key')
+  if (kept.length === 1) return t('{provider} key', { provider: kept[0] })
+  return tn(kept.length, { one: '{n} key', other: '{n} keys' })
+}
+
+/** Right-aligned status pill for a harness row: scannable state at a glance. */
+export function toolStatusBadge(
+  h: HarnessRow,
+  providers: ProviderRow[],
+  accounts: readonly HarnessAccount[] | null,
+  extras?: HarnessExtras,
+): ToolBadge {
+  if (!h.installed) return { label: t('Not installed'), variant: 'quiet' }
+  if (h.outdated || h.updateFailed) return { label: t('Update available'), variant: 'warning' }
+  if (h.signsIn) {
+    const state = signInState(h, accounts)
+    if (state !== null && state !== 'needed') return { label: t('Signed in'), variant: 'success' }
+    if (state === 'needed') return { label: t('Needs a sign-in'), variant: 'warning' }
+    return { label: t('Installed'), variant: 'quiet' }
+  }
+  const kept = configuredKeyLabels(h, providers, extras)
+  if (kept.length === 0) return { label: t('No key'), variant: 'warning' }
+  if (kept.length === 1) return { label: t('API key set'), variant: 'success' }
+  return { label: tn(kept.length, { one: '{n} key', other: '{n} keys' }), variant: 'success' }
+}
+
+/** Concise one-line subtitle under the harness name without repeating version or badge. */
+export function toolSubtitle(
+  { harness: h, extras: rowExtra }: ToolRow,
+  providers: ProviderRow[],
+  accounts: readonly HarnessAccount[] | null,
+  extras?: HarnessExtras,
+): string | null {
+  if (!h.installed) {
+    return h.cached
+      ? t('Installs {version} · Cached locally', { version: h.version })
+      : t('Installs {version}', { version: h.version })
+  }
+  if (h.updateFailed) return t('Could not update: {reason}', { reason: new CoreError(h.updateFailed).message })
+  if (h.outdated) {
+    return h.cached
+      ? t('{version} available · Cached locally', { version: h.version })
+      : t('{version} available', { version: h.version })
+  }
+  if (h.signsIn) {
+    const state = signInState(h, accounts)
+    if (state !== null && state !== 'needed') {
+      return state.signedIn.who || state.signedIn.plan ? accountLine(state.signedIn) : null
+    }
+    return t('Signs in to its account')
+  }
+  const kept = configuredKeyLabels(h, providers, extras ?? rowExtra)
+  return kept.length > 0 ? kept.join(' · ') : null
+}
+
+/** An install's progress as its row shows it: how far (null: no known end)
+ *  and what it does now. */
+export function installLine(p: InstallProgress): { value: number | null; text: string } {
+  const mb = (bytes: number) => Math.round(bytes / 1_000_000)
+  switch (p.step) {
+    case 'downloading':
+      return p.total
+        ? { value: p.done / p.total, text: t('Downloading · {done} of {total} MB', { done: mb(p.done), total: mb(p.total) }) }
+        : { value: null, text: t('Downloading · {done} MB', { done: mb(p.done) }) }
+    case 'from_cache':
+      return {
+        value: p.total ? p.done / p.total : null,
+        text: t('Installing from local cache · {done} of {total} MB', { done: mb(p.done), total: mb(p.total) }),
+      }
+    case 'verifying': return { value: null, text: t('Checking the download') }
+    case 'unpacking': return { value: null, text: t('Unpacking') }
+    case 'linking': return { value: null, text: t('Linking its commands') }
+  }
+}

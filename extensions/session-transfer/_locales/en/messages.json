@@ -1,0 +1,218 @@
+{
+  "extName": {
+    "message": "anclav session transfer"
+  },
+  "extDescription": {
+    "message": "Transfer the active tab's signed-in session into an anclav profile over local native messaging on this computer."
+  },
+  "actionTitle": {
+    "message": "Transfer to anclav"
+  },
+  "statusConnecting": {
+    "message": "Connecting..."
+  },
+  "statusConnected": {
+    "message": "Connected"
+  },
+  "statusHelperNeeded": {
+    "message": "Helper needed"
+  },
+  "statusReloadNeeded": {
+    "message": "Reload needed"
+  },
+  "refreshButton": {
+    "message": "Refresh"
+  },
+  "refreshTooltip": {
+    "message": "Refresh profiles and domains"
+  },
+  "staleWorkerTitle": {
+    "message": "Extension updated on disk"
+  },
+  "staleWorkerBody": {
+    "message": "Reload once so the background worker picks up the new version."
+  },
+  "reloadExtensionButton": {
+    "message": "Reload extension"
+  },
+  "reloadExtensionFallback": {
+    "message": "Open chrome://extensions and click Reload on the anclav card."
+  },
+  "domainsHeading": {
+    "message": "Active site"
+  },
+  "domainsGroupAria": {
+    "message": "Domains"
+  },
+  "domainsEmpty": {
+    "message": "Open an http or https page to transfer its session."
+  },
+  "clearSelection": {
+    "message": "Clear"
+  },
+  "selectAllDomains": {
+    "message": "Select all"
+  },
+  "browserHintsHeading": {
+    "message": "Detected browser hints"
+  },
+  "transferModeAria": {
+    "message": "Transfer mode"
+  },
+  "modeReviewTab": {
+    "message": "Review in anclav"
+  },
+  "modeQuickTab": {
+    "message": "Quick import"
+  },
+  "reviewModeDesc": {
+    "message": "Compare browser fingerprint and choose or create a matched profile in anclav."
+  },
+  "reviewCompareButton": {
+    "message": "Review & compare in anclav"
+  },
+  "openingReviewButton": {
+    "message": "Opening anclav..."
+  },
+  "targetProfileLabel": {
+    "message": "Target profile"
+  },
+  "profilesReadyCount": {
+    "message": "$COUNT$ ready",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "2"
+      }
+    }
+  },
+  "alignFingerprintLabel": {
+    "message": "Align language, timezone and screen"
+  },
+  "quickImportOneCookie": {
+    "message": "Import 1 cookie now"
+  },
+  "quickImportManyCookies": {
+    "message": "Import $COUNT$ cookies now",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "14"
+      }
+    }
+  },
+  "quickImportNowGeneric": {
+    "message": "Import cookies now"
+  },
+  "transferringButton": {
+    "message": "Importing..."
+  },
+  "noProfilesQuickHint": {
+    "message": "Create a profile in anclav first, or switch to Review in anclav."
+  },
+  "honestNote": {
+    "message": "The profile uses its own exit IP and Firefox engine; some sites may still ask to sign in again."
+  },
+  "stagedOneCookie": {
+    "message": "Opened in anclav: 1 cookie ready to review."
+  },
+  "stagedManyCookies": {
+    "message": "Opened in anclav: $COUNT$ cookies ready to review.",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "14"
+      }
+    }
+  },
+  "nativeHostUnavailableOption": {
+    "message": "anclav native host unavailable"
+  },
+  "nativeHostUnreachableTitle": {
+    "message": "Could not reach anclav native host on this computer."
+  },
+  "nativeHostInstallHint": {
+    "message": "Run anclav native-host install or open anclav Settings to register the local helper."
+  },
+  "noProfilesFound": {
+    "message": "No profiles found"
+  },
+  "profileStateNoBrowser": {
+    "message": "No browser"
+  },
+  "profileStateRunning": {
+    "message": "Running"
+  },
+  "profileStateStopped": {
+    "message": "Stopped"
+  },
+  "enableBrowserHint": {
+    "message": "Enable the browser on this profile before transferring a session."
+  },
+  "startProfileHint": {
+    "message": "Start this profile before transferring a session."
+  },
+  "cookieCountOneAria": {
+    "message": "1 cookie"
+  },
+  "cookieCountAria": {
+    "message": "$COUNT$ cookies",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "14"
+      }
+    }
+  },
+  "alignedFieldsPrefix": {
+    "message": "Aligned: $FIELDS$",
+    "placeholders": {
+      "fields": {
+        "content": "$1",
+        "example": "language, timezone, screen"
+      }
+    }
+  },
+  "transferredOneCookie": {
+    "message": "Imported 1 cookie into anclav."
+  },
+  "transferredManyCookies": {
+    "message": "Imported $COUNT$ cookies into anclav.",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "14"
+      }
+    }
+  },
+  "transferFailed": {
+    "message": "Transfer failed."
+  },
+  "errLoadProfiles": {
+    "message": "Could not load profiles from anclav."
+  },
+  "errSelectDomain": {
+    "message": "Select at least one domain to transfer."
+  },
+  "errDomainNotInChain": {
+    "message": "Requested domain is not part of the active tab's sign-in chain."
+  },
+  "errPayloadTooLarge": {
+    "message": "Transfer payload exceeds the 1 MiB local messaging limit."
+  },
+  "warnTrimmedOneCookie": {
+    "message": "Trimmed 1 cookie to stay within the 1 MiB local messaging limit."
+  },
+  "warnTrimmedManyCookies": {
+    "message": "Trimmed $COUNT$ cookies to stay within the 1 MiB local messaging limit.",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "errUnknownAction": {
+    "message": "Unknown action."
+  }
+}

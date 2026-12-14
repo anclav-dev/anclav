@@ -1,0 +1,54 @@
+[package]
+name = "anclav-cli"
+description = "Developer command line: profiles, machines, probes and benchmarks."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "anclav"
+path = "src/main.rs"
+
+[dependencies]
+anclav-vmm-protocol.workspace = true
+anclav-app.workspace = true
+anclav-domain.workspace = true
+anclav-runtime-krun.workspace = true
+anclav-remote.workspace = true
+anclav-ssh.workspace = true
+anclav-store-fs.workspace = true
+anclav-reach.workspace = true
+anclav-release.workspace = true
+# Offline sandboxed macOS host build bridge engine (ADR 0030).
+anclav-host-build.workspace = true
+# What the Mac's own git runs on the projects (doctor).
+anclav-sync.workspace = true
+anyhow.workspace = true
+clap.workspace = true
+libc.workspace = true
+rand.workspace = true
+rustix.workspace = true
+# Signal handling and TTL watchdog for `anclav run` without `unsafe`.
+tokio = { version = "1", features = ["rt", "signal", "time", "sync"] }
+# Reads a proxy password without echo.
+rpassword = "=7.5.5"
+# A typed master password is wiped once used.
+zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
+serde_json.workspace = true
+
+[dev-dependencies]
+# The VM test's WireGuard server.
+anclav-net = { workspace = true, features = ["test-peer"] }
+# Releases served on loopback for the image download's test.
+anclav-release = { workspace = true, features = ["test-server"] }
+tempfile.workspace = true
+
+[features]
+# Release builds for the VM tests (cargo xtask vm-test): honour ANCLAV_VAULT=file
+# and ANCLAV_VMM. Never in a build for people.
+test-hooks = ["anclav-store-fs/test-hooks"]
+
+[lints]
+workspace = true

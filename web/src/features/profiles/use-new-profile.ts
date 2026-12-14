@@ -1,0 +1,321 @@
+/* Data fetching, form state, template/profile actions, and submission for
+   «New profile» (`NewProfileDialog.tsx`). */
+import { useEffect, useRef, useState } from 'react'
+
+import {
+  api, errorMessage, type BrowserOs, type CpuModelOption, type DrawnDevice,
+  type PickedWireGuardView, type ProfileSummary, type ProfileTemplateView, type Resources,
+  type SavedProxyView, type ServerView, type Sizes,
+} from '~/shared/api'
+import { t } from '~/shared/i18n'
+import { refreshProfiles } from '~/shared/profiles-store'
+import { showError } from '~/shared/ui/error-toast'
+
+import { generateProfileName } from './name-generator'
+import {
+  draftFromProfile, draftFromTemplate, exitToTemplate, QUICK_PRESETS, type ExitChoice,
+  type NewProfileDraft, type Place, type QuickPresetId,
+} from './new-profile-model'
+import {
+  isNetworkSubmitError, launchCreatedProfile, NetworkStepError, postCreateView, submitNewProfile,
+  type CreatedProfileMeta,
+} from './new-profile-submit'
+
+export type NewProfileImageState = 'missing' | 'outdated' | 'noBrowser' | 'ready'
+
+export function useNewProfileSources(open: boolean, onDrawError: (message: string) => void) {
+  const [drawn, setDrawn] = useState<DrawnDevice | null>(null)
+  const [servers, setServers] = useState<ServerView[]>([])
+  const [server, setServer] = useState('')
+  const [proxies, setProxies] = useState<SavedProxyView[]>([])
+  const [templates, setTemplates] = useState<ProfileTemplateView[]>([])
+  const [cpuModels, setCpuModels] = useState<CpuModelOption[]>([])
+  const [imageState, setImageState] = useState<NewProfileImageState | null>(null)
+
+  useEffect(() => {
+    if (!open) return
+    let current = true
+    api.drawDevice().then(d => { if (current) setDrawn(d) }, (e: unknown) => { if (current) onDrawError(errorMessage(e)) })
+    api.listServers().then(all => {
+      if (!current) return
+      const usable = all.filter(x => x.usable)
+      setServers(usable)
+      setServer(usable[0]?.id ?? '')
+    }, () => { /* this computer stays */ })
+    api.listProxies().then(all => { if (current) setProxies(all) }, () => {})
+    api.listTemplates().then(all => { if (current) setTemplates(all) }, () => {})
+    api.cpuModels().then(all => { if (current) setCpuModels(all) }, () => {})
+    api.appSettings().then(
+      s => {
+        if (!current) return
+        if (!s.image) setImageState('missing')
+        else if (s.image.outdated) setImageState('outdated')
+        else if (!s.image.hasBrowser) setImageState('noBrowser')
+        else setImageState('ready')
+      },
+      () => { if (current) setImageState('noBrowser') },
+    )
+    return () => { current = false }
+  }, [open, onDrawError])
+
+  const draw = () => {
+    setDrawn(null)
+    api.drawDevice().then(setDrawn, (e: unknown) => onDrawError(errorMessage(e)))
+  }
+
+  return {
+    drawn, setDrawn, draw, servers, server, setServer, proxies, setProxies,
+    templates, setTemplates, cpuModels, imageState, setImageState,
+  }
+}
+
+const DEFAULT_DRAFT: NewProfileDraft = {
+  place: 'here',
+  server: '',
+  encryptDisk: false,
+  exitChoice: 'none',
+  resources: null,
+  agentsEnabled: true,
+  browserEnabled: true,
+  browserOs: 'linux',
+  browserMatchDevice: false,
+  personaEnabled: false,
+  vaultEnabled: false,
+  cpuKey: null,
+}
+
+export function useNewProfileForm(
+  open: boolean,
+  existingProfiles: readonly ProfileSummary[],
+  src: ReturnType<typeof useNewProfileSources>,
+  setError: (message: string) => void,
+) {
+  const [name, setName] = useState('')
+  const [suggestedName, setSuggestedName] = useState(() => generateProfileName(existingProfiles.map(p => p.name)))
+  const [creatingMode, setCreatingMode] = useState<'start' | 'stopped' | null>(null)
+  const creatingRef = useRef(false)
+  const creating = creatingMode !== null
+  const [place, setPlace] = useState<Place>('here')
+  const [folder, setFolder] = useState('')
+  const [exitChoice, setExitChoice] = useState<ExitChoice>('none')
+  const [proxyLine, setProxyLine] = useState('')
+  const [proxyError, setProxyError] = useState('')
+  const [pickedWg, setPickedWg] = useState<PickedWireGuardView | null>(null)
+  const [customResources, setCustomResources] = useState<Resources | null>(null)
+  const [hardwareOpen, setHardwareOpen] = useState(false)
+  const [modulesOpen, setModulesOpen] = useState(false)
+  const [agentsEnabled, setAgentsEnabled] = useState(true)
+  const [browserEnabled, setBrowserEnabled] = useState(true)
+  const [browserOs, setBrowserOs] = useState<BrowserOs>('linux')
+  const [browserMatchDevice, setBrowserMatchDevice] = useState(false)
+  const [personaEnabled, setPersonaEnabled] = useState(false)
+  const [vaultEnabled, setVaultEnabled] = useState(false)
+  const [cpuKey, setCpuKey] = useState<string | null>(null)
+  const [encryptDisk, setEncryptDisk] = useState(false)
+  const [activePreset, setActivePreset] = useState<QuickPresetId | null>('ai-agent')
+  const [activeTemplateId, setActiveTemplateId] = useState<string | null>(null)
+  const [copyingProfile, setCopyingProfile] = useState(false)
+  const [openSeq, setOpenSeq] = useState(0)
+
+  const applyDraft = (draft: NewProfileDraft, presetId: QuickPresetId | null, tplId: string | null) => {
+    setPlace(draft.place)
+    if (draft.place === 'server' && draft.server) src.setServer(draft.server)
+    setEncryptDisk(draft.encryptDisk)
+    setExitChoice(draft.exitChoice)
+    setProxyLine('')
+    setProxyError('')
+    setPickedWg(null)
+    setCustomResources(draft.resources)
+    setAgentsEnabled(draft.agentsEnabled)
+    setBrowserEnabled(src.imageState !== null && src.imageState !== 'ready' ? false : draft.browserEnabled)
+    setBrowserOs(draft.browserMatchDevice ? 'linux' : draft.browserOs)
+    setBrowserMatchDevice(draft.browserMatchDevice)
+    setPersonaEnabled(draft.personaEnabled)
+    setVaultEnabled(draft.vaultEnabled)
+    setCpuKey(draft.cpuKey)
+    setActivePreset(presetId)
+    setActiveTemplateId(tplId)
+  }
+
+  const [wasOpen, setWasOpen] = useState(open)
+  if (open !== wasOpen) {
+    setWasOpen(open)
+    setOpenSeq(n => n + 1)
+    if (open) {
+      setName('')
+      setSuggestedName(generateProfileName(existingProfiles.map(p => p.name)))
+      setError('')
+      src.setDrawn(null)
+      src.setImageState(null)
+      setFolder('')
+      setHardwareOpen(false)
+      setModulesOpen(false)
+      applyDraft(DEFAULT_DRAFT, 'ai-agent', null)
+      setBrowserEnabled(true)
+    } else {
+      // Clear plaintext proxy credentials & pending WG state immediately on close
+      // because the dialog stays mounted via `useLazyMount`.
+      setProxyLine('')
+      setProxyError('')
+      setPickedWg(null)
+    }
+  }
+
+  const [prevImageState, setPrevImageState] = useState<NewProfileImageState | null>(src.imageState)
+  if (src.imageState !== prevImageState) {
+    setPrevImageState(src.imageState)
+    if (src.imageState !== null && src.imageState !== 'ready') {
+      setBrowserEnabled(false)
+      setActivePreset(curr => (curr === 'private-browser' ? null : curr))
+    }
+  }
+
+  const hasGocryptfs = (id: string) => src.servers.find(s => s.id === id)?.health.facts?.gocryptfs === true
+  const changePlace = (next: Place) => {
+    setPlace(next)
+    setActiveTemplateId(null)
+    if (next === 'server' && !hasGocryptfs(src.server)) setEncryptDisk(false)
+  }
+  const changeServer = (nextId: string) => {
+    src.setServer(nextId)
+    setActiveTemplateId(null)
+    if (!hasGocryptfs(nextId)) setEncryptDisk(false)
+  }
+
+  return {
+    name, setName, suggestedName, creating, creatingMode, creatingRef, setCreatingMode, place, changePlace, changeServer,
+    folder, setFolder, exitChoice, setExitChoice, proxyLine, setProxyLine, proxyError, setProxyError,
+    pickedWg, setPickedWg, customResources, setCustomResources,
+    hardwareOpen, setHardwareOpen, modulesOpen, setModulesOpen, agentsEnabled, setAgentsEnabled,
+    browserEnabled, setBrowserEnabled, browserOs, setBrowserOs,
+    browserMatchDevice, setBrowserMatchDevice, personaEnabled, setPersonaEnabled,
+    vaultEnabled, setVaultEnabled,
+    cpuKey, setCpuKey, encryptDisk, setEncryptDisk, activePreset, setActivePreset,
+    activeTemplateId, setActiveTemplateId, copyingProfile, setCopyingProfile, openSeq, applyDraft,
+  }
+}
+
+type NewProfileActionsOpts = {
+  src: ReturnType<typeof useNewProfileSources>
+  form: ReturnType<typeof useNewProfileForm>
+  sizes: Sizes | null
+  resources: Resources | null
+  encrypted: boolean
+  canInstallBrowser: boolean
+  setError: (message: string) => void
+  onOpenChange: (open: boolean) => void
+  onCreated: (id: string, opts?: CreatedProfileMeta) => void
+}
+
+async function runCreateProfile(opts: NewProfileActionsOpts, browserPending: boolean, start: boolean) {
+  const { src, form, resources, encrypted, canInstallBrowser, setError, onOpenChange, onCreated } = opts
+  const networkMissing = (form.exitChoice === 'new-proxy' && !form.proxyLine.trim())
+    || (form.exitChoice === 'wireguard' && !form.pickedWg)
+  if (!src.drawn || !resources || browserPending || networkMissing || (form.place === 'server' && !src.server) || form.creating || form.creatingRef.current) return
+  form.creatingRef.current = true
+  form.setCreatingMode(start ? 'start' : 'stopped')
+  setError('')
+  form.setProxyError('')
+  try {
+    const created = await submitNewProfile({
+      name: form.name.trim() || form.suggestedName,
+      drawn: src.drawn, resources, exitChoice: form.exitChoice,
+      proxyLine: form.proxyLine, pickedWg: form.pickedWg,
+      place: form.place, server: src.server, folder: form.folder, encrypted,
+      installBrowser: canInstallBrowser && form.browserEnabled,
+      browserOs: form.browserOs, browserMatchDevice: form.browserMatchDevice,
+      personaEnabled: form.personaEnabled, agentsEnabled: form.agentsEnabled,
+      vaultEnabled: form.vaultEnabled, cpuKey: form.cpuKey,
+    })
+    refreshProfiles()
+    const canStart = form.place === 'server' || (src.imageState !== 'missing' && src.imageState !== 'outdated')
+    const shouldStart = start && canStart
+    const view = postCreateView(created, shouldStart)
+    onOpenChange(false)
+    onCreated(created.id, { start: shouldStart, view, profile: created })
+    if (shouldStart) launchCreatedProfile(created)
+  } catch (e: unknown) {
+    const msg = e instanceof NetworkStepError ? e.message : errorMessage(e)
+    if (isNetworkSubmitError(e)) form.setProxyError(msg)
+    else setError(msg)
+  } finally {
+    form.creatingRef.current = false
+    form.setCreatingMode(null)
+  }
+}
+
+export function useNewProfileActions(opts: NewProfileActionsOpts) {
+  const { src, form, sizes, resources, encrypted, canInstallBrowser } = opts
+  const browserPending = form.browserEnabled && src.imageState === null
+
+  const selectPreset = (id: QuickPresetId) => {
+    const preset = QUICK_PRESETS.find(p => p.id === id)
+    const browserBlocked = src.imageState !== null && src.imageState !== 'ready'
+    if (!preset || (id === 'private-browser' && browserBlocked)) return
+    const browserAllowed = !browserBlocked
+    form.setCustomResources(null)
+    form.setAgentsEnabled(preset.agentsEnabled)
+    form.setBrowserEnabled(browserAllowed ? preset.browserEnabled : false)
+    form.setBrowserOs(preset.browserMatchDevice ? 'linux' : preset.browserOs)
+    form.setBrowserMatchDevice(preset.browserMatchDevice)
+    form.setPersonaEnabled(preset.personaEnabled)
+    form.setVaultEnabled(preset.vaultEnabled)
+    form.setActivePreset(id)
+    form.setActiveTemplateId(null)
+  }
+
+  const selectTemplate = (tpl: ProfileTemplateView) => {
+    if (!sizes) return
+    form.applyDraft(draftFromTemplate(tpl, src.servers, src.proxies, sizes), null, tpl.id)
+  }
+
+  const deleteTemplate = (id: string) => {
+    api.deleteTemplate(id).then(() => {
+      src.setTemplates(prev => prev.filter(x => x.id !== id))
+      if (form.activeTemplateId === id) form.setActiveTemplateId(null)
+    }, (e: unknown) => showError(e))
+  }
+
+  const saveTemplate = async (templateName: string): Promise<string | null> => {
+    if (!resources || browserPending) return t('Still loading device defaults.')
+    try {
+      const exit = exitToTemplate(form.exitChoice)
+      const browserOn = canInstallBrowser && form.browserEnabled
+      const saved = await api.saveTemplate({
+        name: templateName,
+        serverId: form.place === 'server' ? src.server || null : null,
+        encrypted, exitKind: exit.exitKind, savedProxyId: exit.savedProxyId, resources,
+        browserEnabled: browserOn, browserOs: browserOn && !form.browserMatchDevice ? form.browserOs : null,
+        browserMatchDevice: browserOn && form.browserMatchDevice,
+        personaEnabled: form.personaEnabled, agentsEnabled: form.agentsEnabled, vaultEnabled: form.vaultEnabled,
+      })
+      src.setTemplates(prev => [...prev, saved])
+      form.setActiveTemplateId(saved.id)
+      form.setActivePreset(null)
+      return null
+    } catch (e: unknown) {
+      return errorMessage(e)
+    }
+  }
+
+  const copyFromProfile = async (profileId: string) => {
+    if (!sizes) return
+    form.setCopyingProfile(true)
+    try {
+      const detail = await api.getProfile(profileId)
+      const browser = detail.components.includes('browser')
+        ? await api.browserSettings(profileId).catch(() => null)
+        : null
+      form.applyDraft(draftFromProfile(detail, browser, src.servers, src.proxies, sizes), null, null)
+    } catch (e: unknown) {
+      showError(e)
+    } finally {
+      form.setCopyingProfile(false)
+    }
+  }
+
+  return {
+    selectPreset, selectTemplate, deleteTemplate, saveTemplate, copyFromProfile,
+    create: (start = true) => runCreateProfile(opts, browserPending, start),
+  }
+}

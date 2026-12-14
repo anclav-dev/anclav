@@ -1,0 +1,8 @@
+virtio_mmio
+virtio_blk
+virtio_console
+ext4
+vmw_vsock_virtio_transport
+# The system layer (ADR 0012), mounted before the root system starts.
+squashfs
+overlay

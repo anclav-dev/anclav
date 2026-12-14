@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" fill="none">
+  <!-- Full-bleed opaque #000000 app icon so macOS applies its native squircle
+       mask directly with zero white plate border. Tall Monolith proportions
+       match AnclavLogo.astro (viewBox 0 0 32 32) centered at ~60% of canvas. -->
+  <rect width="1024" height="1024" fill="#000000"/>
+  <g transform="translate(128 128) scale(24)">
+    <path d="M4 3H28V29H4ZM10 9V23H22V9Z" fill="#ededed" fill-rule="evenodd"/>
+    <rect x="22" y="13" width="6" height="6" fill="#dd6300"/>
+  </g>
+</svg>

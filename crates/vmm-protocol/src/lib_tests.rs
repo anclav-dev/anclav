@@ -1,0 +1,141 @@
+use super::*;
+
+#[test]
+fn control_messages_use_tagged_json() {
+    assert_eq!(CONTROL_VERSION, 15);
+    let json = serde_json::to_string(&ControlRequest::WaitSettled { timeout_ms: 5 }).unwrap();
+    assert_eq!(json, r#"{"type":"wait_settled","timeout_ms":5}"#);
+    let addon_req = ControlRequest::BrowserAddon {
+        ask: anclav_domain::AddonAsk::Remove {
+            id: anclav_domain::AddonId::try_from("dark-reader").unwrap(),
+        },
+    };
+    let encoded = serde_json::to_string(&addon_req).unwrap();
+    assert_eq!(
+        serde_json::from_str::<ControlRequest>(&encoded).unwrap(),
+        addon_req
+    );
+    let addon_resp = ControlResponse::BrowserAddon {
+        result: Ok(anclav_domain::AddonAnswer::Done),
+    };
+    let encoded_resp = serde_json::to_string(&addon_resp).unwrap();
+    assert_eq!(
+        serde_json::from_str::<ControlResponse>(&encoded_resp).unwrap(),
+        addon_resp
+    );
+    for req in [
+        ControlRequest::PortOpen { guest_port: 5173 },
+        ControlRequest::PortClose { guest_port: 5173 },
+        ControlRequest::PinnedPorts {
+            ports: vec![3000, 5173],
+        },
+        ControlRequest::NewTorCircuit,
+    ] {
+        let json = serde_json::to_string(&req).unwrap();
+        assert_eq!(serde_json::from_str::<ControlRequest>(&json).unwrap(), req);
+    }
+    let opened = ControlResponse::PortOpened {
+        guest_port: 5173,
+        host_port: 5173,
+    };
+    let opened_json = serde_json::to_string(&opened).unwrap();
+    assert_eq!(
+        serde_json::from_str::<ControlResponse>(&opened_json).unwrap(),
+        opened
+    );
+    let stage_req = ControlRequest::HarnessStage {
+        ask: anclav_domain::HarnessStageAsk::Cancel { transfer: 2 },
+    };
+    let stage_json = serde_json::to_string(&stage_req).unwrap();
+    assert_eq!(
+        serde_json::from_str::<ControlRequest>(&stage_json).unwrap(),
+        stage_req
+    );
+    let stage_resp = ControlResponse::HarnessStage {
+        answer: anclav_domain::HarnessStageAnswer::Ack,
+    };
+    let stage_resp_json = serde_json::to_string(&stage_resp).unwrap();
+    assert_eq!(
+        serde_json::from_str::<ControlResponse>(&stage_resp_json).unwrap(),
+        stage_resp
+    );
+    let ok_json = serde_json::to_string(&ControlResponse::Ok).unwrap();
+    assert_eq!(ok_json, r#"{"type":"ok"}"#);
+    assert_eq!(
+        serde_json::from_str::<ControlResponse>(&ok_json).unwrap(),
+        ControlResponse::Ok
+    );
+}
+
+#[test]
+fn secrets_read_the_old_form_and_never_quote_a_bad_one() {
+    let old = VmSecrets::parse(br#"{"proxy_password":"pw"}"#).unwrap();
+    assert_eq!(old.exit.proxy_password.as_deref(), Some("pw"));
+    assert!(old.sessions.is_empty());
+    let bad = br#"{"proxy_password": 1, "wg_private_key": "hunter2-not-a-key"}"#;
+    let err = VmSecrets::parse(bad).unwrap_err();
+    assert!(!err.contains("hunter2"));
+    assert_eq!(VmSecrets::parse(b"").unwrap(), VmSecrets::default());
+    assert_eq!(format!("{old:?}"), "VmSecrets(***)");
+}
+
+#[test]
+fn vm_spec_midr_and_id_caps_are_optional_in_serde() {
+    use anclav_domain::{Hostname, Locale, MachineId, Timezone, UserName, Uuid};
+    let base = VmSpec {
+        name: "remote-box".into(),
+        cpus: 2,
+        memory_mib: 1024,
+        kernel: KernelSpec {
+            path: PathBuf::from("/vmlinuz"),
+            format: KernelFormat::Raw,
+            initrd: None,
+            cmdline: String::new(),
+        },
+        disks: Vec::new(),
+        mac: [0x02, 0, 0, 0, 0, 1],
+        midr: None,
+        id_caps: None,
+        boot: BootMode::Run,
+        device: GuestDevice {
+            revision: 1,
+            hostname: Hostname::try_from("dev-1").unwrap(),
+            user: UserName::try_from("dev").unwrap(),
+            authorized_keys: Vec::new(),
+            machine_id: MachineId::try_from("0123456789abcdef0123456789abcdef".to_owned()).unwrap(),
+            fs_uuid: Uuid::try_from("01234567-89ab-4def-8123-456789abcdef".to_owned()).unwrap(),
+            part_uuid: Uuid::try_from("11234567-89ab-4def-8123-456789abcdef".to_owned()).unwrap(),
+            timezone: Timezone::try_from("UTC").unwrap(),
+            locale: Locale::try_from("en_US.UTF-8").unwrap(),
+        },
+        network: NetworkSpec {
+            exit: PublicExit::None,
+            entry: NetworkEntrySpec::Direct,
+            exit_pin: ExitPin::Off,
+            addressing: GuestAddressing::QEMU_USER,
+            log_keep_days: 7,
+            blocked: Vec::new(),
+        },
+        projects: Vec::new(),
+        host_markers: Vec::new(),
+        environment: Vec::new(),
+        endpoints: Vec::new(),
+        idle: IdlePolicy::default(),
+        journal: JournalSpec::default(),
+        host_build: None,
+        pinned_ports: Vec::new(),
+    };
+    let json = serde_json::to_string(&base).unwrap();
+    assert!(!json.contains("\"midr\""), "{json}");
+    assert!(!json.contains("\"id_caps\""), "{json}");
+    let decoded: VmSpec = serde_json::from_str(&json).unwrap();
+    assert_eq!(decoded, base);
+
+    let with_cpu = VmSpec {
+        midr: Some(0x413f_d0c1),
+        id_caps: Some([1, 2, 3, 4, 5, 6]),
+        ..base
+    };
+    let encoded = serde_json::to_string(&with_cpu).unwrap();
+    assert_eq!(serde_json::from_str::<VmSpec>(&encoded).unwrap(), with_cpu);
+}

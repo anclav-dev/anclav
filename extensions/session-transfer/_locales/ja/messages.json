@@ -1,0 +1,218 @@
+{
+  "extName": {
+    "message": "anclav セッション転送"
+  },
+  "extDescription": {
+    "message": "このコンピューターのローカル Native Messaging 経由で、アクティブなタブのログイン済みセッションを anclav プロファイルへ転送します。"
+  },
+  "actionTitle": {
+    "message": "anclav に転送"
+  },
+  "statusConnecting": {
+    "message": "接続中..."
+  },
+  "statusConnected": {
+    "message": "接続済み"
+  },
+  "statusHelperNeeded": {
+    "message": "ヘルパーが必要"
+  },
+  "statusReloadNeeded": {
+    "message": "再読み込みが必要"
+  },
+  "refreshButton": {
+    "message": "更新"
+  },
+  "refreshTooltip": {
+    "message": "プロファイルとドメインを更新"
+  },
+  "staleWorkerTitle": {
+    "message": "拡張機能が更新されました"
+  },
+  "staleWorkerBody": {
+    "message": "バックグラウンド処理に新しいバージョンを反映するため、一度再読み込みしてください。"
+  },
+  "reloadExtensionButton": {
+    "message": "拡張機能を再読み込み"
+  },
+  "reloadExtensionFallback": {
+    "message": "chrome://extensions を開き、anclav カードの再読み込みをクリックしてください。"
+  },
+  "domainsHeading": {
+    "message": "現在のサイト"
+  },
+  "domainsGroupAria": {
+    "message": "ドメイン"
+  },
+  "domainsEmpty": {
+    "message": "セッションを転送するには http または https ページを開いてください。"
+  },
+  "clearSelection": {
+    "message": "解除"
+  },
+  "selectAllDomains": {
+    "message": "すべて選択"
+  },
+  "browserHintsHeading": {
+    "message": "検出されたブラウザ情報"
+  },
+  "transferModeAria": {
+    "message": "転送モード"
+  },
+  "modeReviewTab": {
+    "message": "anclav で確認"
+  },
+  "modeQuickTab": {
+    "message": "クイックインポート"
+  },
+  "reviewModeDesc": {
+    "message": "ブラウザのフィンガープリントを比較し、anclav で一致するプロファイルを選択または作成します。"
+  },
+  "reviewCompareButton": {
+    "message": "anclav で確認して比較"
+  },
+  "openingReviewButton": {
+    "message": "anclav を開いています..."
+  },
+  "targetProfileLabel": {
+    "message": "転送先プロファイル"
+  },
+  "profilesReadyCount": {
+    "message": "$COUNT$ 件準備完了",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "2"
+      }
+    }
+  },
+  "alignFingerprintLabel": {
+    "message": "言語・タイムゾーン・画面サイズを合わせる"
+  },
+  "quickImportOneCookie": {
+    "message": "Cookie 1 件を今すぐインポート"
+  },
+  "quickImportManyCookies": {
+    "message": "Cookie $COUNT$ 件を今すぐインポート",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "14"
+      }
+    }
+  },
+  "quickImportNowGeneric": {
+    "message": "Cookie を今すぐインポート"
+  },
+  "transferringButton": {
+    "message": "インポート中..."
+  },
+  "noProfilesQuickHint": {
+    "message": "先に anclav でプロファイルを作成するか、anclav で確認へ切り替えてください。"
+  },
+  "honestNote": {
+    "message": "プロファイルは独自の出口 IP と Firefox エンジンを使うため、一部のサイトでは再ログインを求められることがあります。"
+  },
+  "stagedOneCookie": {
+    "message": "anclav を開きました: Cookie 1 件を確認できます。"
+  },
+  "stagedManyCookies": {
+    "message": "anclav を開きました: Cookie $COUNT$ 件を確認できます。",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "14"
+      }
+    }
+  },
+  "nativeHostUnavailableOption": {
+    "message": "anclav ネイティブホストを利用できません"
+  },
+  "nativeHostUnreachableTitle": {
+    "message": "このコンピューターの anclav ネイティブホストに接続できませんでした。"
+  },
+  "nativeHostInstallHint": {
+    "message": "anclav native-host install を実行するか、anclav の設定からローカルヘルパーを登録してください。"
+  },
+  "noProfilesFound": {
+    "message": "プロファイルが見つかりません"
+  },
+  "profileStateNoBrowser": {
+    "message": "ブラウザ未導入"
+  },
+  "profileStateRunning": {
+    "message": "実行中"
+  },
+  "profileStateStopped": {
+    "message": "停止中"
+  },
+  "enableBrowserHint": {
+    "message": "セッションを転送する前に、このプロファイルでブラウザを有効にしてください。"
+  },
+  "startProfileHint": {
+    "message": "セッションを転送する前に、このプロファイルを起動してください。"
+  },
+  "cookieCountOneAria": {
+    "message": "Cookie 1 件"
+  },
+  "cookieCountAria": {
+    "message": "Cookie $COUNT$ 件",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "14"
+      }
+    }
+  },
+  "alignedFieldsPrefix": {
+    "message": "調整済み: $FIELDS$",
+    "placeholders": {
+      "fields": {
+        "content": "$1",
+        "example": "language, timezone, screen"
+      }
+    }
+  },
+  "transferredOneCookie": {
+    "message": "Cookie 1 件を anclav にインポートしました。"
+  },
+  "transferredManyCookies": {
+    "message": "Cookie $COUNT$ 件を anclav にインポートしました。",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "14"
+      }
+    }
+  },
+  "transferFailed": {
+    "message": "転送に失敗しました。"
+  },
+  "errLoadProfiles": {
+    "message": "anclav からプロファイルを読み込めませんでした。"
+  },
+  "errSelectDomain": {
+    "message": "転送するドメインを 1 つ以上選択してください。"
+  },
+  "errDomainNotInChain": {
+    "message": "指定されたドメインはアクティブなタブのサインイン連鎖に含まれていません。"
+  },
+  "errPayloadTooLarge": {
+    "message": "転送データがローカル通信の上限（1 MiB）を超えています。"
+  },
+  "warnTrimmedOneCookie": {
+    "message": "1 MiB のローカル通信上限に収めるため Cookie 1 件を除外しました。"
+  },
+  "warnTrimmedManyCookies": {
+    "message": "1 MiB のローカル通信上限に収めるため Cookie $COUNT$ 件を除外しました。",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "errUnknownAction": {
+    "message": "不明な操作です。"
+  }
+}

@@ -1,0 +1,6 @@
+[toolchain]
+# 1.90.0 miscompiled smoltcp: optimised builds sent a refused SYN's reset out as a
+# malformed ARP frame (an `EthernetPacket::Ip` read as `::Arp`); 1.91.1 does not.
+channel = "1.91.1"
+components = ["rustfmt", "clippy"]
+targets = ["aarch64-apple-darwin", "aarch64-unknown-linux-musl"]

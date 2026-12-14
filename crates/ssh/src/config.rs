@@ -1,0 +1,284 @@
+//! ssh `Host` entries for agent apps: one file of entries in the data directory,
+//! rewritten when profiles change, and one `Include` line for it at the top of the
+//! person's ssh config, added only when they ask and removed the same way.
+
+use std::fs;
+use std::io::{self, Write};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use anclav_domain::ProfileId;
+
+use crate::Result;
+use crate::login::{Login, config_path};
+
+/// Marks our line, so removing it never touches the person's own.
+const MARKER: &str = "# anclav: profiles as ssh hosts (Settings → Integrations)";
+const PREVIOUS_MARKERS: &[&str] = &[
+    "# Anclav: profiles as ssh hosts (Settings → Integrations)",
+    "# Anclav: profiles as ssh hosts (Settings → SSH for agent apps)",
+];
+const LEGACY_MARKER_PREFIXES: &[&str] = &[
+    "# Anclav: profiles as ssh hosts",
+    "# Enclave: profiles as ssh hosts",
+];
+const LEGACY_INCLUDE_SUFFIXES: &[&str] = &["/Enclave/ssh_config"];
+const ENTRIES_HEADER: &str = "# Written by anclav and rewritten when profiles change; edits here are lost.\n";
+const PRIVATE_DIR: u32 = 0o700;
+const PRIVATE_FILE: u32 = 0o600;
+static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+/// The SSH `Host` alias for a profile (`anclav-<id>`): single source of truth
+/// shared between the generated `ssh_config` and the desktop UI.
+pub fn ssh_alias(id: &ProfileId) -> String {
+    format!("anclav-{id}")
+}
+
+/// The file of `Host` entries.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HostEntries {
+    pub path: PathBuf,
+}
+
+impl HostEntries {
+    /// The name agent apps reach a profile by (`ssh anclav-<id>`): prefixed, so it
+    /// never shadows a host of the person's own.
+    pub fn alias(id: &ProfileId) -> String {
+        ssh_alias(id)
+    }
+
+    pub fn render(logins: &[(ProfileId, Login)]) -> Result<String> {
+        let mut out = ENTRIES_HEADER.to_owned();
+        for (id, login) in logins {
+            out.push('\n');
+            out.push_str(&login.host_block(&Self::alias(id))?);
+        }
+        Ok(out)
+    }
+
+    /// Writes the entries; the same entries are not written again (the data
+    /// directory is watched: a write is a change). Refuses symlinks at the
+    /// Anclav-owned entries path (unlike `~/.ssh/config`, which a user may
+    /// symlink from a dotfiles repo).
+    pub fn write(&self, logins: &[(ProfileId, Login)]) -> Result<()> {
+        if let Ok(meta) = fs::symlink_metadata(&self.path)
+            && meta.file_type().is_symlink()
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                format!("refusing to write symlink {}", self.path.display()),
+            )
+            .into());
+        }
+        let text = Self::render(logins)?;
+        if fs::read_to_string(&self.path).is_ok_and(|now| now == text) {
+            return Ok(());
+        }
+        write_private(&self.path, &text)
+    }
+
+    pub fn remove(&self) -> io::Result<()> {
+        match fs::remove_file(&self.path) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// The person's ssh config and the line that includes our entries.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IncludeLine {
+    /// Usually `~/.ssh/config`.
+    pub config: PathBuf,
+    line: String,
+}
+
+impl IncludeLine {
+    /// The person's ssh config, `~/.ssh/config`.
+    pub fn user_config() -> PathBuf {
+        let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+        home.join(".ssh/config")
+    }
+
+    pub fn new(config: PathBuf, entries: &HostEntries) -> Result<Self> {
+        Ok(Self {
+            config,
+            line: format!("Include {}", config_path(&entries.path)?),
+        })
+    }
+
+    /// The line as it goes into the config.
+    pub fn line(&self) -> &str {
+        &self.line
+    }
+
+    /// At the top: ssh takes the first value it finds for an option, and an
+    /// `Include` below a `Host` line would belong to that host only. Strips
+    /// any legacy `# Enclave:` include blocks first.
+    pub fn added_to(&self, config: &str) -> String {
+        let mut upgraded = config.to_owned();
+        for prev in PREVIOUS_MARKERS {
+            upgraded = upgraded.replace(prev, MARKER);
+        }
+        let cleaned = strip_matching(&upgraded, |l| is_legacy_marker(l) || is_legacy_include(l));
+        if self.is_in(&cleaned) {
+            return cleaned;
+        }
+        format!("{MARKER}\n{}\n\n{cleaned}", self.line)
+    }
+
+    pub fn removed_from(&self, config: &str) -> String {
+        strip_matching(config, |l| {
+            let trimmed = l.trim_end();
+            trimmed == MARKER
+                || PREVIOUS_MARKERS.contains(&trimmed)
+                || trimmed == self.line
+                || is_legacy_marker(l)
+                || is_legacy_include(l)
+        })
+    }
+
+    pub fn is_in(&self, config: &str) -> bool {
+        config.lines().any(|l| l.trim_end() == self.line)
+    }
+
+    /// Adds the line (and cleans up legacy Enclave includes); the
+    /// config keeps everything else and its permissions.
+    pub fn install(&self) -> Result<()> {
+        let text = read_or_empty(&self.config)?;
+        let desired = self.added_to(&text);
+        if desired != text {
+            write_private(&self.config, &desired)?;
+        }
+        Ok(())
+    }
+
+    /// Takes our line (and any legacy Enclave includes) out again.
+    pub fn uninstall(&self) -> Result<()> {
+        let text = read_or_empty(&self.config)?;
+        let desired = self.removed_from(&text);
+        if desired != text {
+            write_private(&self.config, &desired)?;
+        }
+        Ok(())
+    }
+
+    pub fn installed(&self) -> Result<bool> {
+        Ok(self.is_in(&read_or_empty(&self.config)?))
+    }
+}
+
+fn is_legacy_marker(line: &str) -> bool {
+    let trimmed = line.trim_end();
+    LEGACY_MARKER_PREFIXES
+        .iter()
+        .any(|prefix| trimmed.starts_with(prefix))
+}
+
+fn is_legacy_include(line: &str) -> bool {
+    let trimmed = line.trim();
+    let Some(rest) = trimmed
+        .get(..7)
+        .filter(|kw| kw.eq_ignore_ascii_case("include"))
+        .and_then(|_| trimmed.get(7..))
+        .filter(|r| r.starts_with([' ', '\t']))
+    else {
+        return false;
+    };
+    let path = rest.trim().trim_matches('"').trim_matches('\'');
+    LEGACY_INCLUDE_SUFFIXES
+        .iter()
+        .any(|suffix| path.ends_with(suffix))
+}
+
+fn strip_matching(config: &str, mut matches: impl FnMut(&str) -> bool) -> String {
+    let mut kept = Vec::new();
+    let mut just_removed = false;
+    for line in config.split_inclusive('\n') {
+        if matches(line) {
+            just_removed = true;
+        } else if just_removed && (line == "\n" || line == "\r\n") {
+            just_removed = false;
+        } else {
+            just_removed = false;
+            kept.push(line);
+        }
+    }
+    kept.concat()
+}
+
+fn read_or_empty(path: &Path) -> io::Result<String> {
+    match fs::read_to_string(path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(String::new()),
+        other => other,
+    }
+}
+
+/// Ensures `dir` exists as a regular directory (never a symlink) with `0o700`.
+fn ensure_private_dir(dir: &Path) -> io::Result<()> {
+    match fs::symlink_metadata(dir) {
+        Ok(meta) if !meta.file_type().is_dir() => {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                format!("{} is not a regular directory", dir.display()),
+            ));
+        }
+        Ok(meta) => {
+            if meta.permissions().mode() & 0o777 != PRIVATE_DIR {
+                fs::set_permissions(dir, fs::Permissions::from_mode(PRIVATE_DIR))?;
+            }
+            return Ok(());
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
+    }
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(PRIVATE_DIR)
+        .create(dir)?;
+    let meta = fs::symlink_metadata(dir)?;
+    if !meta.file_type().is_dir() {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!("{} is not a regular directory", dir.display()),
+        ));
+    }
+    if meta.permissions().mode() & 0o777 != PRIVATE_DIR {
+        fs::set_permissions(dir, fs::Permissions::from_mode(PRIVATE_DIR))?;
+    }
+    Ok(())
+}
+
+/// Replaces the file whole (a temporary file, then a rename), readable by the
+/// person only, as ssh wants its config.
+fn write_private(path: &Path, text: &str) -> Result<()> {
+    if let Some(dir) = path.parent()
+        && !dir.as_os_str().is_empty()
+    {
+        ensure_private_dir(dir)?;
+    }
+    let seq = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(format!(".anclav-tmp.{}.{seq}", std::process::id()));
+    let tmp = PathBuf::from(tmp);
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(PRIVATE_FILE)
+        .open(&tmp)?;
+    if let Err(e) = file.write_all(text.as_bytes()) {
+        let _ = fs::remove_file(&tmp);
+        return Err(e.into());
+    }
+    drop(file);
+    if let Err(e) = fs::rename(&tmp, path) {
+        let _ = fs::remove_file(&tmp);
+        return Err(e.into());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[path = "config_tests.rs"]
+mod tests;

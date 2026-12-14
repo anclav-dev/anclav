@@ -1,0 +1,9 @@
+/* The official anclav wordmark: flat lowercase «anclav» in Geist SemiBold
+   (-0.04em, primary ink #ededed), paired with the Tall Monolith SVG mark.
+   Zero gradient, zero display font. */
+.wordmark {
+  font-family: var(--font-sans);
+  font-weight: 600;
+  letter-spacing: -0.04em;
+  color: var(--foreground);
+}

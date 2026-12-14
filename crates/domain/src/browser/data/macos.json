@@ -1,0 +1,2617 @@
+{
+ "bar": 76,
+ "colorDepth": 30,
+ "fonts": {
+  "carried": [],
+  "essential": [
+   "Academy Engraved LET",
+   "Al Bayan",
+   "Al Nile",
+   "Al Tarikh",
+   "American Typewriter",
+   "American Typewriter Semibold",
+   "Andale Mono",
+   "Apple Braille",
+   "Apple Chancery",
+   "Apple Color Emoji",
+   "Apple SD Gothic Neo",
+   "Apple SD Gothic Neo ExtraBold",
+   "Apple Symbols",
+   "AppleGothic",
+   "AppleMyungjo",
+   "Arial",
+   "Arial Black",
+   "Arial Hebrew",
+   "Arial Hebrew Scholar",
+   "Arial Narrow",
+   "Arial Rounded MT Bold",
+   "Arial Unicode MS",
+   "Athelas",
+   "Avenir",
+   "Avenir Black",
+   "Avenir Black Oblique",
+   "Avenir Book",
+   "Avenir Heavy",
+   "Avenir Light",
+   "Avenir Medium",
+   "Avenir Next",
+   "Avenir Next Demi Bold",
+   "Avenir Next Heavy",
+   "Avenir Next Medium",
+   "Avenir Next Ultra Light",
+   "Ayuthaya",
+   "Baghdad",
+   "Bangla MN",
+   "Bangla Sangam MN",
+   "Baskerville",
+   "Beirut",
+   "Big Caslon",
+   "Bodoni 72",
+   "Bodoni 72 Oldstyle",
+   "Bodoni 72 Smallcaps",
+   "Bodoni Ornaments",
+   "Bradley Hand",
+   "Brush Script MT",
+   "Chalkboard",
+   "Chalkboard SE",
+   "Chalkduster",
+   "Charter",
+   "Charter Black",
+   "Cochin",
+   "Comic Sans MS",
+   "Copperplate",
+   "Corsiva Hebrew",
+   "Courier",
+   "Courier New",
+   "DIN Alternate",
+   "DIN Condensed",
+   "Damascus",
+   "DecoType Naskh",
+   "Devanagari MT",
+   "Devanagari Sangam MN",
+   "Didot",
+   "Diwan Kufi",
+   "Diwan Thuluth",
+   "Euphemia UCAS",
+   "Farah",
+   "Farisi",
+   "Futura",
+   "Futura Bold",
+   "GB18030 Bitmap",
+   "Galvji",
+   "Geeza Pro",
+   "Geneva",
+   "Georgia",
+   "Gill Sans",
+   "Grantha Sangam MN",
+   "Gujarati MT",
+   "Gujarati Sangam MN",
+   "Gurmukhi MN",
+   "Gurmukhi MT",
+   "Gurmukhi Sangam MN",
+   "Heiti SC",
+   "Heiti TC",
+   "Helvetica",
+   "Helvetica Neue",
+   "Hiragino Kaku Gothic Pro",
+   "Hiragino Kaku Gothic Std",
+   "Hiragino Kaku Gothic StdN",
+   "Hiragino Maru Gothic Pro",
+   "Hiragino Maru Gothic ProN",
+   "Hiragino Maru Gothic ProN W4",
+   "Hiragino Mincho Pro",
+   "Hiragino Mincho ProN",
+   "Hiragino Mincho ProN W3",
+   "Hiragino Mincho ProN W6",
+   "Hiragino Sans",
+   "Hiragino Sans GB",
+   "Hiragino Sans GB W3",
+   "Hiragino Sans GB W6",
+   "Hiragino Sans W0",
+   "Hiragino Sans W1",
+   "Hiragino Sans W2",
+   "Hiragino Sans W3",
+   "Hiragino Sans W4",
+   "Hiragino Sans W5",
+   "Hiragino Sans W6",
+   "Hiragino Sans W7",
+   "Hiragino Sans W8",
+   "Hiragino Sans W9",
+   "Hoefler Text",
+   "Hoefler Text Ornaments",
+   "ITF Devanagari",
+   "ITF Devanagari Marathi",
+   "Impact",
+   "InaiMathi",
+   "InaiMathi Bold",
+   "Iowan Old Style",
+   "Kailasa",
+   "Kannada MN",
+   "Kannada Sangam MN",
+   "Khmer MN",
+   "Khmer Sangam MN",
+   "Kohinoor Bangla",
+   "Kohinoor Devanagari",
+   "Kohinoor Devanagari Medium",
+   "Kohinoor Gujarati",
+   "Kohinoor Telugu",
+   "Kokonor",
+   "Krungthep",
+   "KufiStandardGK",
+   "Lao MN",
+   "Lao Sangam MN",
+   "Lucida Grande",
+   "Luminari",
+   "Malayalam MN",
+   "Malayalam Sangam MN",
+   "Marker Felt",
+   "Menlo",
+   "Microsoft Sans Serif",
+   "Mishafi",
+   "Mishafi Gold",
+   "Monaco",
+   "Mshtakan",
+   "MuktaMahee Bold",
+   "MuktaMahee ExtraBold",
+   "MuktaMahee ExtraLight",
+   "MuktaMahee Light",
+   "MuktaMahee Medium",
+   "MuktaMahee Regular",
+   "MuktaMahee SemiBold",
+   "Muna",
+   "Myanmar MN",
+   "Myanmar Sangam MN",
+   "Nadeem",
+   "New Peninim MT",
+   "Noteworthy",
+   "Noto Nastaliq Urdu",
+   "Noto Sans Adlam",
+   "Noto Sans Armenian",
+   "Noto Sans Armenian Blk",
+   "Noto Sans Armenian ExtBd",
+   "Noto Sans Armenian ExtLt",
+   "Noto Sans Armenian Light",
+   "Noto Sans Armenian Med",
+   "Noto Sans Armenian SemBd",
+   "Noto Sans Armenian Thin",
+   "Noto Sans Avestan",
+   "Noto Sans Bamum",
+   "Noto Sans Bassa Vah",
+   "Noto Sans Batak",
+   "Noto Sans Bhaiksuki",
+   "Noto Sans Buginese",
+   "Noto Sans Buhid",
+   "Noto Sans Carian",
+   "Noto Sans CaucAlban",
+   "Noto Sans Chakma",
+   "Noto Sans Cham",
+   "Noto Sans Coptic",
+   "Noto Sans Cuneiform",
+   "Noto Sans Cypriot",
+   "Noto Sans Duployan",
+   "Noto Sans EgyptHiero",
+   "Noto Sans Elbasan",
+   "Noto Sans Glagolitic",
+   "Noto Sans Gothic",
+   "Noto Sans Gunjala Gondi",
+   "Noto Sans HanifiRohg",
+   "Noto Sans Hanunoo",
+   "Noto Sans Hatran",
+   "Noto Sans ImpAramaic",
+   "Noto Sans InsPahlavi",
+   "Noto Sans InsParthi",
+   "Noto Sans Javanese",
+   "Noto Sans Kaithi",
+   "Noto Sans Kannada",
+   "Noto Sans Kannada Black",
+   "Noto Sans Kannada ExtraBold",
+   "Noto Sans Kannada ExtraLight",
+   "Noto Sans Kannada Light",
+   "Noto Sans Kannada Medium",
+   "Noto Sans Kannada SemiBold",
+   "Noto Sans Kannada Thin",
+   "Noto Sans Kayah Li",
+   "Noto Sans Kharoshthi",
+   "Noto Sans Khojki",
+   "Noto Sans Khudawadi",
+   "Noto Sans Lepcha",
+   "Noto Sans Limbu",
+   "Noto Sans Linear A",
+   "Noto Sans Linear B",
+   "Noto Sans Lisu",
+   "Noto Sans Lycian",
+   "Noto Sans Lydian",
+   "Noto Sans Mahajani",
+   "Noto Sans Mandaic",
+   "Noto Sans Manichaean",
+   "Noto Sans Marchen",
+   "Noto Sans Masaram Gondi",
+   "Noto Sans Mende Kikakui",
+   "Noto Sans Meroitic",
+   "Noto Sans Miao",
+   "Noto Sans Modi",
+   "Noto Sans Mongolian",
+   "Noto Sans Mro",
+   "Noto Sans Multani",
+   "Noto Sans Myanmar",
+   "Noto Sans Myanmar Blk",
+   "Noto Sans Myanmar ExtBd",
+   "Noto Sans Myanmar ExtLt",
+   "Noto Sans Myanmar Light",
+   "Noto Sans Myanmar Med",
+   "Noto Sans Myanmar SemBd",
+   "Noto Sans Myanmar Thin",
+   "Noto Sans NKo",
+   "Noto Sans Nabataean",
+   "Noto Sans Newa",
+   "Noto Sans Ol Chiki",
+   "Noto Sans Old Italic",
+   "Noto Sans Old Permic",
+   "Noto Sans Old Turkic",
+   "Noto Sans OldHung",
+   "Noto Sans OldNorArab",
+   "Noto Sans OldSouArab",
+   "Noto Sans Oriya",
+   "Noto Sans Osage",
+   "Noto Sans Osmanya",
+   "Noto Sans Pahawh Hmong",
+   "Noto Sans Palmyrene",
+   "Noto Sans PhagsPa",
+   "Noto Sans Phoenician",
+   "Noto Sans PsaPahlavi",
+   "Noto Sans Rejang",
+   "Noto Sans Samaritan",
+   "Noto Sans Saurashtra",
+   "Noto Sans Sharada",
+   "Noto Sans Siddham",
+   "Noto Sans SoraSomp",
+   "Noto Sans Sundanese",
+   "Noto Sans Syloti Nagri",
+   "Noto Sans Syriac",
+   "Noto Sans Tagalog",
+   "Noto Sans Tagbanwa",
+   "Noto Sans Tai Le",
+   "Noto Sans Tai Tham",
+   "Noto Sans Tai Viet",
+   "Noto Sans Takri",
+   "Noto Sans Thaana",
+   "Noto Sans Tifinagh",
+   "Noto Sans Tirhuta",
+   "Noto Sans Ugaritic",
+   "Noto Sans Vai",
+   "Noto Sans Wancho",
+   "Noto Sans Yi",
+   "Noto Sans Zawgyi",
+   "Noto Sans Zawgyi Blk",
+   "Noto Sans Zawgyi ExtBd",
+   "Noto Sans Zawgyi ExtLt",
+   "Noto Sans Zawgyi Light",
+   "Noto Sans Zawgyi Med",
+   "Noto Sans Zawgyi SemBd",
+   "Noto Sans Zawgyi Thin",
+   "Noto Serif Ahom",
+   "Noto Serif Balinese",
+   "Noto Serif Hmong Nyiakeng",
+   "Noto Serif Myanmar",
+   "Noto Serif Myanmar Blk",
+   "Noto Serif Myanmar ExtBd",
+   "Noto Serif Myanmar ExtLt",
+   "Noto Serif Myanmar Light",
+   "Noto Serif Myanmar Med",
+   "Noto Serif Myanmar SemBd",
+   "Noto Serif Myanmar Thin",
+   "Noto Serif Yezidi",
+   "Optima",
+   "Oriya MN",
+   "Oriya Sangam MN",
+   "PT Mono",
+   "PT Sans",
+   "PT Sans Caption",
+   "PT Sans Narrow",
+   "PT Serif",
+   "PT Serif Caption",
+   "Palatino",
+   "Papyrus",
+   "Party LET",
+   "Phosphate",
+   "PingFang HK",
+   "PingFang SC",
+   "PingFang TC",
+   "Plantagenet Cherokee",
+   "Raanana",
+   "Rockwell",
+   "STIX Two Math",
+   "STIX Two Math Regular",
+   "STIX Two Text",
+   "STIX Two Text Regular",
+   "STIXGeneral",
+   "STIXIntegralsD",
+   "STIXIntegralsSm",
+   "STIXIntegralsUp",
+   "STIXIntegralsUpD",
+   "STIXIntegralsUpSm",
+   "STIXNonUnicode",
+   "STIXSizeFiveSym",
+   "STIXSizeFourSym",
+   "STIXSizeOneSym",
+   "STIXSizeThreeSym",
+   "STIXSizeTwoSym",
+   "STIXVariants",
+   "STSong",
+   "Sana",
+   "Sathu",
+   "Savoye LET",
+   "Shree Devanagari 714",
+   "SignPainter-HouseScript",
+   "Silom",
+   "Sinhala MN",
+   "Sinhala Sangam MN",
+   "Skia",
+   "Snell Roundhand",
+   "Songti SC",
+   "Songti TC",
+   "Sukhumvit Set",
+   "Superclarendon",
+   "Symbol",
+   "System Font",
+   "Tahoma",
+   "Tamil MN",
+   "Tamil Sangam MN",
+   "Telugu MN",
+   "Telugu Sangam MN",
+   "Thonburi",
+   "Times",
+   "Times New Roman",
+   "Trattatello",
+   "Trebuchet MS",
+   "Verdana",
+   "Waseem",
+   "Webdings",
+   "Wingdings",
+   "Wingdings 2",
+   "Wingdings 3",
+   "Zapf Dingbats",
+   "Zapfino"
+  ],
+  "groups": [
+   {
+    "fonts": [
+     "Avenir Next Condensed",
+     "Avenir Next Condensed Demi Bold",
+     "Avenir Next Condensed Heavy",
+     "Avenir Next Condensed Medium",
+     "Avenir Next Condensed Ultra Light",
+     "Herculanum",
+     "Hiragino Kaku Gothic Pro W3",
+     "Hiragino Kaku Gothic Pro W6",
+     "Hiragino Kaku Gothic ProN",
+     "Hiragino Kaku Gothic ProN W3",
+     "Hiragino Kaku Gothic ProN W6",
+     "Hiragino Kaku Gothic Std W8",
+     "Hiragino Kaku Gothic StdN W8",
+     "Hiragino Maru Gothic Pro W4",
+     "Hiragino Mincho Pro W3",
+     "Hiragino Mincho Pro W6",
+     "Iowan Old Style Black",
+     "Marion",
+     "Seravek",
+     "Seravek ExtraLight",
+     "Seravek Light",
+     "Seravek Medium"
+    ],
+    "id": "apple-optional",
+    "kind": "bundle",
+    "prob": 0.818
+   },
+   {
+    "fonts": [
+     "Meslo LG S",
+     "Meslo LG M",
+     "Meslo LG L"
+    ],
+    "id": "meslo",
+    "kind": "bundle",
+    "prob": 0.04
+   },
+   {
+    "fonts": [
+     "Fira Code",
+     "Fira Mono",
+     "JetBrains Mono",
+     "Source Code Pro",
+     "Inconsolata",
+     "Hack",
+     "IBM Plex Mono",
+     "Roboto Mono",
+     "Anonymous Pro",
+     "Iosevka",
+     "Space Mono",
+     "Victor Mono",
+     "PT Mono",
+     "Overpass Mono"
+    ],
+    "id": "dev",
+    "kind": "alacarte",
+    "prob": 0.07,
+    "sizes": [
+     {
+      "n": 1,
+      "w": 0.321608
+     },
+     {
+      "n": 2,
+      "w": 0.241206
+     },
+     {
+      "n": 3,
+      "w": 0.170854
+     },
+     {
+      "n": 4,
+      "w": 0.110553
+     },
+     {
+      "n": 5,
+      "w": 0.070352
+     },
+     {
+      "n": 6,
+      "w": 0.045226
+     },
+     {
+      "n": 7,
+      "w": 0.025126
+     },
+     {
+      "n": 8,
+      "w": 0.015075
+     }
+    ]
+   },
+   {
+    "fonts": [
+     "Roboto",
+     "Open Sans",
+     "Lato",
+     "Montserrat",
+     "Poppins",
+     "Oswald",
+     "Raleway",
+     "Nunito",
+     "Nunito Sans",
+     "Inter",
+     "Roboto Condensed",
+     "Roboto Slab",
+     "Merriweather",
+     "Work Sans",
+     "Rubik",
+     "Mukta",
+     "PT Sans",
+     "PT Serif",
+     "Fira Sans",
+     "Josefin Sans",
+     "Bebas Neue",
+     "Barlow",
+     "Karla",
+     "DM Sans",
+     "Manrope",
+     "Quicksand",
+     "Playfair Display",
+     "Titillium Web",
+     "Cabin",
+     "Heebo",
+     "Source Sans 3",
+     "Source Serif 4"
+    ],
+    "id": "web",
+    "kind": "alacarte",
+    "prob": 0.27,
+    "sizes": [
+     {
+      "n": 1,
+      "w": 0.321608
+     },
+     {
+      "n": 2,
+      "w": 0.241206
+     },
+     {
+      "n": 3,
+      "w": 0.170854
+     },
+     {
+      "n": 4,
+      "w": 0.110553
+     },
+     {
+      "n": 5,
+      "w": 0.070352
+     },
+     {
+      "n": 6,
+      "w": 0.045226
+     },
+     {
+      "n": 7,
+      "w": 0.025126
+     },
+     {
+      "n": 8,
+      "w": 0.015075
+     }
+    ]
+   }
+  ],
+  "markers": [
+   "Helvetica Neue"
+  ],
+  "shown": [
+   "Academy Engraved LET",
+   "Al Bayan",
+   "Al Nile",
+   "Al Tarikh",
+   "American Typewriter",
+   "American Typewriter Semibold",
+   "Andale Mono",
+   "Anonymous Pro",
+   "Apple Braille",
+   "Apple Chancery",
+   "Apple Color Emoji",
+   "Apple SD Gothic Neo",
+   "Apple SD Gothic Neo ExtraBold",
+   "Apple SD 산돌고딕 Neo",
+   "Apple Symbols",
+   "AppleGothic",
+   "AppleMyungjo",
+   "Arial",
+   "Arial Black",
+   "Arial Hebrew",
+   "Arial Hebrew Scholar",
+   "Arial Narrow",
+   "Arial Rounded MT Bold",
+   "Arial Unicode MS",
+   "Athelas",
+   "Avenir",
+   "Avenir Black",
+   "Avenir Black Oblique",
+   "Avenir Book",
+   "Avenir Heavy",
+   "Avenir Light",
+   "Avenir Medium",
+   "Avenir Next",
+   "Avenir Next Condensed",
+   "Avenir Next Condensed Demi Bold",
+   "Avenir Next Condensed Heavy",
+   "Avenir Next Condensed Medium",
+   "Avenir Next Condensed Ultra Light",
+   "Avenir Next Demi Bold",
+   "Avenir Next Heavy",
+   "Avenir Next Medium",
+   "Avenir Next Ultra Light",
+   "Ayuthaya",
+   "Baghdad",
+   "Bangla MN",
+   "Bangla Sangam MN",
+   "Barlow",
+   "Baskerville",
+   "Bebas Neue",
+   "Beirut",
+   "Big Caslon",
+   "Bodoni 72",
+   "Bodoni 72 Oldstyle",
+   "Bodoni 72 Smallcaps",
+   "Bodoni Ornaments",
+   "Bradley Hand",
+   "Brush Script MT",
+   "Cabin",
+   "Chalkboard",
+   "Chalkboard SE",
+   "Chalkduster",
+   "Charter",
+   "Charter Black",
+   "Cochin",
+   "Comic Sans MS",
+   "Copperplate",
+   "Corsiva Hebrew",
+   "Courier",
+   "Courier New",
+   "Czcionka systemowa",
+   "DIN Alternate",
+   "DIN Condensed",
+   "DM Sans",
+   "Damascus",
+   "DecoType Naskh",
+   "Devanagari MT",
+   "Devanagari Sangam MN",
+   "Didot",
+   "Diwan Kufi",
+   "Diwan Thuluth",
+   "Euphemia UCAS",
+   "Farah",
+   "Farisi",
+   "Fira Code",
+   "Fira Mono",
+   "Fira Sans",
+   "Font Sistem",
+   "Font de sistem",
+   "Font di sistema",
+   "Font sustava",
+   "Fonte do Sistema",
+   "Futura",
+   "Futura Bold",
+   "GB18030 Bitmap",
+   "Galvji",
+   "Geeza Pro",
+   "Geneva",
+   "Georgia",
+   "Gill Sans",
+   "Grantha Sangam MN",
+   "Gujarati MT",
+   "Gujarati Sangam MN",
+   "Gurmukhi MN",
+   "Gurmukhi MT",
+   "Gurmukhi Sangam MN",
+   "Hack",
+   "Heebo",
+   "Heiti SC",
+   "Heiti TC",
+   "Heiti-간체",
+   "Heiti-번체",
+   "Helvetica",
+   "Helvetica Neue",
+   "Herculanum",
+   "Hiragino Kaku Gothic Pro",
+   "Hiragino Kaku Gothic Pro W3",
+   "Hiragino Kaku Gothic Pro W6",
+   "Hiragino Kaku Gothic ProN",
+   "Hiragino Kaku Gothic ProN W3",
+   "Hiragino Kaku Gothic ProN W6",
+   "Hiragino Kaku Gothic Std",
+   "Hiragino Kaku Gothic Std W8",
+   "Hiragino Kaku Gothic StdN",
+   "Hiragino Kaku Gothic StdN W8",
+   "Hiragino Maru Gothic Pro",
+   "Hiragino Maru Gothic Pro W4",
+   "Hiragino Maru Gothic ProN",
+   "Hiragino Maru Gothic ProN W4",
+   "Hiragino Mincho Pro",
+   "Hiragino Mincho Pro W3",
+   "Hiragino Mincho Pro W6",
+   "Hiragino Mincho ProN",
+   "Hiragino Mincho ProN W3",
+   "Hiragino Mincho ProN W6",
+   "Hiragino Sans",
+   "Hiragino Sans GB",
+   "Hiragino Sans GB W3",
+   "Hiragino Sans GB W6",
+   "Hiragino Sans W0",
+   "Hiragino Sans W1",
+   "Hiragino Sans W2",
+   "Hiragino Sans W3",
+   "Hiragino Sans W4",
+   "Hiragino Sans W5",
+   "Hiragino Sans W6",
+   "Hiragino Sans W7",
+   "Hiragino Sans W8",
+   "Hiragino Sans W9",
+   "Hoefler Text",
+   "Hoefler Text Ornaments",
+   "IBM Plex Mono",
+   "ITF Devanagari",
+   "ITF Devanagari Marathi",
+   "Impact",
+   "InaiMathi",
+   "InaiMathi Bold",
+   "Inconsolata",
+   "Inter",
+   "Iosevka",
+   "Iowan Old Style",
+   "Iowan Old Style Black",
+   "JetBrains Mono",
+   "Josefin Sans",
+   "Järjestelmäfontti",
+   "Kailasa",
+   "Kannada MN",
+   "Kannada Sangam MN",
+   "Karla",
+   "Kefa",
+   "Khmer MN",
+   "Khmer Sangam MN",
+   "Kohinoor Bangla",
+   "Kohinoor Devanagari",
+   "Kohinoor Devanagari Medium",
+   "Kohinoor Gujarati",
+   "Kohinoor Telugu",
+   "Kokonor",
+   "Krungthep",
+   "KufiStandardGK",
+   "Lao MN",
+   "Lao Sangam MN",
+   "Lato",
+   "Lucida Grande",
+   "Luminari",
+   "Malayalam MN",
+   "Malayalam Sangam MN",
+   "Manrope",
+   "Marion",
+   "Marker Felt",
+   "Menlo",
+   "Merriweather",
+   "Meslo LG L",
+   "Meslo LG M",
+   "Meslo LG S",
+   "Microsoft Sans Serif",
+   "Mishafi",
+   "Mishafi Gold",
+   "Monaco",
+   "Montserrat",
+   "Mshtakan",
+   "Mukta",
+   "Mukta Mahee",
+   "MuktaMahee Bold",
+   "MuktaMahee ExtraBold",
+   "MuktaMahee ExtraLight",
+   "MuktaMahee Light",
+   "MuktaMahee Medium",
+   "MuktaMahee Regular",
+   "MuktaMahee SemiBold",
+   "Muna",
+   "Myanmar MN",
+   "Myanmar Sangam MN",
+   "Nadeem",
+   "New Peninim MT",
+   "Noteworthy",
+   "Noto Nastaliq Urdu",
+   "Noto Sans Adlam",
+   "Noto Sans Armenian",
+   "Noto Sans Armenian Blk",
+   "Noto Sans Armenian ExtBd",
+   "Noto Sans Armenian ExtLt",
+   "Noto Sans Armenian Light",
+   "Noto Sans Armenian Med",
+   "Noto Sans Armenian SemBd",
+   "Noto Sans Armenian Thin",
+   "Noto Sans Avestan",
+   "Noto Sans Bamum",
+   "Noto Sans Bassa Vah",
+   "Noto Sans Batak",
+   "Noto Sans Bhaiksuki",
+   "Noto Sans Brahmi",
+   "Noto Sans Buginese",
+   "Noto Sans Buhid",
+   "Noto Sans CanAborig",
+   "Noto Sans Canadian Aboriginal",
+   "Noto Sans Canadian Aboriginal Regular",
+   "Noto Sans Carian",
+   "Noto Sans CaucAlban",
+   "Noto Sans Caucasian Albanian",
+   "Noto Sans Chakma",
+   "Noto Sans Cham",
+   "Noto Sans Coptic",
+   "Noto Sans Cuneiform",
+   "Noto Sans Cypriot",
+   "Noto Sans Duployan",
+   "Noto Sans EgyptHiero",
+   "Noto Sans Egyptian Hieroglyphs",
+   "Noto Sans Elbasan",
+   "Noto Sans Glagolitic",
+   "Noto Sans Gothic",
+   "Noto Sans Gunjala Gondi",
+   "Noto Sans Hanifi Rohingya",
+   "Noto Sans HanifiRohg",
+   "Noto Sans Hanunoo",
+   "Noto Sans Hatran",
+   "Noto Sans ImpAramaic",
+   "Noto Sans Imperial Aramaic",
+   "Noto Sans InsPahlavi",
+   "Noto Sans InsParthi",
+   "Noto Sans Inscriptional Pahlavi",
+   "Noto Sans Inscriptional Parthian",
+   "Noto Sans Javanese",
+   "Noto Sans Kaithi",
+   "Noto Sans Kannada",
+   "Noto Sans Kannada Black",
+   "Noto Sans Kannada ExtraBold",
+   "Noto Sans Kannada ExtraLight",
+   "Noto Sans Kannada Light",
+   "Noto Sans Kannada Medium",
+   "Noto Sans Kannada SemiBold",
+   "Noto Sans Kannada Thin",
+   "Noto Sans Kayah Li",
+   "Noto Sans Kharoshthi",
+   "Noto Sans Khojki",
+   "Noto Sans Khudawadi",
+   "Noto Sans Lepcha",
+   "Noto Sans Limbu",
+   "Noto Sans Linear A",
+   "Noto Sans Linear B",
+   "Noto Sans Lisu",
+   "Noto Sans Lycian",
+   "Noto Sans Lydian",
+   "Noto Sans Mahajani",
+   "Noto Sans Mandaic",
+   "Noto Sans Manichaean",
+   "Noto Sans Marchen",
+   "Noto Sans Masaram Gondi",
+   "Noto Sans Meetei Mayek",
+   "Noto Sans Mende Kikakui",
+   "Noto Sans Meroitic",
+   "Noto Sans Miao",
+   "Noto Sans Modi",
+   "Noto Sans Mongolian",
+   "Noto Sans Mro",
+   "Noto Sans Multani",
+   "Noto Sans Myanmar",
+   "Noto Sans Myanmar Blk",
+   "Noto Sans Myanmar ExtBd",
+   "Noto Sans Myanmar ExtLt",
+   "Noto Sans Myanmar Light",
+   "Noto Sans Myanmar Med",
+   "Noto Sans Myanmar SemBd",
+   "Noto Sans Myanmar Thin",
+   "Noto Sans NKo",
+   "Noto Sans Nabataean",
+   "Noto Sans New Tai Lue",
+   "Noto Sans Newa",
+   "Noto Sans Ol Chiki",
+   "Noto Sans Old Hungarian",
+   "Noto Sans Old Italic",
+   "Noto Sans Old North Arabian",
+   "Noto Sans Old Permic",
+   "Noto Sans Old Persian",
+   "Noto Sans Old South Arabian",
+   "Noto Sans Old Turkic",
+   "Noto Sans OldHung",
+   "Noto Sans OldNorArab",
+   "Noto Sans OldSouArab",
+   "Noto Sans Oriya",
+   "Noto Sans Osage",
+   "Noto Sans Osmanya",
+   "Noto Sans Pahawh Hmong",
+   "Noto Sans Palmyrene",
+   "Noto Sans Pau Cin Hau",
+   "Noto Sans PhagsPa",
+   "Noto Sans Phoenician",
+   "Noto Sans PsaPahlavi",
+   "Noto Sans Psalter Pahlavi",
+   "Noto Sans Rejang",
+   "Noto Sans Samaritan",
+   "Noto Sans Saurashtra",
+   "Noto Sans Sharada",
+   "Noto Sans Siddham",
+   "Noto Sans Sora Sompeng",
+   "Noto Sans SoraSomp",
+   "Noto Sans Sundanese",
+   "Noto Sans Syloti Nagri",
+   "Noto Sans Syriac",
+   "Noto Sans Tagalog",
+   "Noto Sans Tagbanwa",
+   "Noto Sans Tai Le",
+   "Noto Sans Tai Tham",
+   "Noto Sans Tai Viet",
+   "Noto Sans Takri",
+   "Noto Sans Thaana",
+   "Noto Sans Tifinagh",
+   "Noto Sans Tirhuta",
+   "Noto Sans Ugaritic",
+   "Noto Sans Vai",
+   "Noto Sans Wancho",
+   "Noto Sans Warang Citi",
+   "Noto Sans Yi",
+   "Noto Sans Zawgyi",
+   "Noto Sans Zawgyi Blk",
+   "Noto Sans Zawgyi ExtBd",
+   "Noto Sans Zawgyi ExtLt",
+   "Noto Sans Zawgyi Light",
+   "Noto Sans Zawgyi Med",
+   "Noto Sans Zawgyi SemBd",
+   "Noto Sans Zawgyi Thin",
+   "Noto Serif Ahom",
+   "Noto Serif Balinese",
+   "Noto Serif Hmong Nyiakeng",
+   "Noto Serif Myanmar",
+   "Noto Serif Myanmar Blk",
+   "Noto Serif Myanmar ExtBd",
+   "Noto Serif Myanmar ExtLt",
+   "Noto Serif Myanmar Light",
+   "Noto Serif Myanmar Med",
+   "Noto Serif Myanmar SemBd",
+   "Noto Serif Myanmar Thin",
+   "Noto Serif Yezidi",
+   "Nunito",
+   "Nunito Sans",
+   "Open Sans",
+   "Optima",
+   "Oriya MN",
+   "Oriya Sangam MN",
+   "Oswald",
+   "Overpass Mono",
+   "PT Mono",
+   "PT Sans",
+   "PT Sans Caption",
+   "PT Sans Narrow",
+   "PT Serif",
+   "PT Serif Caption",
+   "Palatino",
+   "Papyrus",
+   "Party LET",
+   "Phosphate",
+   "Phông chữ Hệ thống",
+   "PingFang HK",
+   "PingFang SC",
+   "PingFang TC",
+   "Plantagenet Cherokee",
+   "Playfair Display",
+   "Police système",
+   "Poppins",
+   "Quicksand",
+   "Raanana",
+   "Raleway",
+   "Rendszerbetűtípus",
+   "Roboto",
+   "Roboto Condensed",
+   "Roboto Mono",
+   "Roboto Slab",
+   "Rockwell",
+   "Rubik",
+   "STIX Two Math",
+   "STIX Two Math Regular",
+   "STIX Two Text",
+   "STIX Two Text Regular",
+   "STIXGeneral",
+   "STIXIntegralsD",
+   "STIXIntegralsSm",
+   "STIXIntegralsUp",
+   "STIXIntegralsUpD",
+   "STIXIntegralsUpSm",
+   "STIXNonUnicode",
+   "STIXSizeFiveSym",
+   "STIXSizeFourSym",
+   "STIXSizeOneSym",
+   "STIXSizeThreeSym",
+   "STIXSizeTwoSym",
+   "STIXVariants",
+   "STSong",
+   "Sana",
+   "Sathu",
+   "Savoye LET",
+   "Seravek",
+   "Seravek ExtraLight",
+   "Seravek Light",
+   "Seravek Medium",
+   "Shree Devanagari 714",
+   "SignPainter",
+   "SignPainter-HouseScript",
+   "Silom",
+   "Sinhala MN",
+   "Sinhala Sangam MN",
+   "Sistem Fontu",
+   "Skia",
+   "Snell Roundhand",
+   "Songti SC",
+   "Songti TC",
+   "Source Code Pro",
+   "Source Sans 3",
+   "Source Serif 4",
+   "Space Mono",
+   "Sukhumvit Set",
+   "Superclarendon",
+   "Symbol",
+   "Systeemlettertype",
+   "System Font",
+   "Systemschrift",
+   "Systemskrift",
+   "Systemtypsnitt",
+   "Systémové písmo",
+   "Tahoma",
+   "Tamil MN",
+   "Tamil Sangam MN",
+   "Telugu MN",
+   "Telugu Sangam MN",
+   "Thonburi",
+   "Times",
+   "Times New Roman",
+   "Tipo de letra del sistema",
+   "Tipo de letra do sistema",
+   "Tipus de lletra del sistema",
+   "Titillium Web",
+   "Trattatello",
+   "Trebuchet MS",
+   "Verdana",
+   "Victor Mono",
+   "Waseem",
+   "Webdings",
+   "Wingdings",
+   "Wingdings 2",
+   "Wingdings 3",
+   "Work Sans",
+   "Zapf Dingbats",
+   "Zapfino",
+   "Γραμματοσειρά συστήματος",
+   "Системний шрифт",
+   "Системный шрифт",
+   "גופן מערכת",
+   "البيان",
+   "التاريخ",
+   "النيل",
+   "بغداد",
+   "بيروت",
+   "جيزة",
+   "خط النظام",
+   "دمشق",
+   "ديوان ثلث",
+   "ديوان كوفي",
+   "صنعاء",
+   "فارسي",
+   "فرح",
+   "كوفي",
+   "منى",
+   "مِصحفي",
+   "مِصحفي ذهبي",
+   "نديم",
+   "نسخ",
+   "وسيم",
+   "कोहिनूर देवनागरी",
+   "แบบอักษรระบบ",
+   "システムフォント",
+   "ヒラギノ丸ゴ Pro",
+   "ヒラギノ丸ゴ Pro W4",
+   "ヒラギノ丸ゴ ProN",
+   "ヒラギノ丸ゴ ProN W4",
+   "ヒラギノ明朝 Pro",
+   "ヒラギノ明朝 Pro W3",
+   "ヒラギノ明朝 Pro W6",
+   "ヒラギノ明朝 ProN",
+   "ヒラギノ明朝 ProN W3",
+   "ヒラギノ明朝 ProN W6",
+   "ヒラギノ角ゴ Pro",
+   "ヒラギノ角ゴ Pro W3",
+   "ヒラギノ角ゴ Pro W6",
+   "ヒラギノ角ゴ ProN",
+   "ヒラギノ角ゴ ProN W3",
+   "ヒラギノ角ゴ ProN W6",
+   "ヒラギノ角ゴ Std",
+   "ヒラギノ角ゴ Std W8",
+   "ヒラギノ角ゴ StdN",
+   "ヒラギノ角ゴ StdN W8",
+   "ヒラギノ角ゴ 簡体中文",
+   "ヒラギノ角ゴ 簡体中文 W3",
+   "ヒラギノ角ゴ 簡体中文 W6",
+   "ヒラギノ角ゴシック",
+   "ヒラギノ角ゴシック W0",
+   "ヒラギノ角ゴシック W1",
+   "ヒラギノ角ゴシック W2",
+   "ヒラギノ角ゴシック W3",
+   "ヒラギノ角ゴシック W4",
+   "ヒラギノ角ゴシック W5",
+   "ヒラギノ角ゴシック W6",
+   "ヒラギノ角ゴシック W7",
+   "ヒラギノ角ゴシック W8",
+   "ヒラギノ角ゴシック W9",
+   "冬青黑体简体中文",
+   "冬青黑体简体中文 W3",
+   "冬青黑体简体中文 W6",
+   "冬青黑體簡體中文",
+   "冬青黑體簡體中文 W3",
+   "冬青黑體簡體中文 W6",
+   "宋体-简",
+   "宋体-繁",
+   "宋體-簡",
+   "宋體-繁",
+   "系統字體",
+   "系统字体",
+   "苹方-港",
+   "苹方-简",
+   "苹方-繁",
+   "蘋方-港",
+   "蘋方-簡",
+   "蘋方-繁",
+   "黑体-简",
+   "黑体-繁",
+   "黑體-簡",
+   "黑體-繁",
+   "黒体-簡",
+   "黒体-繁",
+   "시스템 서체"
+  ]
+ },
+ "media": {
+  "cameras": [
+   {
+    "cam": "FaceTime HD Camera",
+    "w": 42
+   },
+   {
+    "cam": "FaceTime HD Camera",
+    "w": 30
+   },
+   {
+    "cam": "FaceTime HD Camera",
+    "w": 10
+   },
+   {
+    "cam": "FaceTime HD Camera (Built-in)",
+    "w": 4
+   }
+  ],
+  "cards": [
+   {
+    "mics": [
+     "MacBook Pro Microphone"
+    ],
+    "outs": [
+     "MacBook Pro Speakers"
+    ],
+    "w": 42
+   },
+   {
+    "mics": [
+     "MacBook Air Microphone"
+    ],
+    "outs": [
+     "MacBook Air Speakers"
+    ],
+    "w": 30
+   },
+   {
+    "mics": [
+     "iMac Microphone"
+    ],
+    "outs": [
+     "iMac Speakers"
+    ],
+    "w": 10
+   },
+   {
+    "mics": [
+     "MacBook Pro Microphone"
+    ],
+    "outs": [
+     "MacBook Pro Speakers"
+    ],
+    "w": 4
+   }
+  ],
+  "headsets": [
+   {
+    "mics": [
+     "AirPods Pro"
+    ],
+    "outs": [
+     "AirPods Pro"
+    ],
+    "w": 10
+   },
+   {
+    "mics": [
+     "AirPods"
+    ],
+    "outs": [
+     "AirPods"
+    ],
+    "w": 8
+   },
+   {
+    "mics": [
+     "AirPods Max"
+    ],
+    "outs": [
+     "AirPods Max"
+    ],
+    "w": 5
+   },
+   {
+    "mics": [
+     "WH-1000XM4"
+    ],
+    "outs": [
+     "WH-1000XM4"
+    ],
+    "w": 4
+   },
+   {
+    "mics": [
+     "External Microphone"
+    ],
+    "outs": [
+     "External Headphones"
+    ],
+    "w": 4
+   },
+   {
+    "mics": [
+     "Jabra Evolve2 65"
+    ],
+    "outs": [
+     "Jabra Evolve2 65"
+    ],
+    "w": 3
+   },
+   {
+    "mics": [
+     "Yeti Stereo Microphone"
+    ],
+    "outs": [
+     "Yeti Stereo Microphone"
+    ],
+    "w": 3
+   }
+  ]
+ },
+ "screens": [
+  [
+   1280,
+   800,
+   2
+  ],
+  [
+   1440,
+   900,
+   2
+  ],
+  [
+   1920,
+   1080,
+   1
+  ],
+  [
+   2048,
+   1152,
+   2
+  ],
+  [
+   1280,
+   720,
+   2
+  ],
+  [
+   1280,
+   832,
+   2
+  ],
+  [
+   1470,
+   956,
+   2
+  ],
+  [
+   1512,
+   982,
+   2
+  ],
+  [
+   1680,
+   1050,
+   2
+  ],
+  [
+   1710,
+   1107,
+   2
+  ],
+  [
+   1710,
+   1112,
+   2
+  ],
+  [
+   1728,
+   1117,
+   2
+  ],
+  [
+   2056,
+   1329,
+   2
+  ]
+ ],
+ "source": "camoufox v159.0-beta.43, python/src/camoufox/fonts.json, essential-fonts.json, font-groups.json, media-devices.json, voice-manifests.json, voice-uris.json, launcher-constants.json, fingerprint-presets-v150.json",
+ "ua": {
+  "appVersion": "5.0 (Macintosh)",
+  "oscpu": "Intel Mac OS X 10.15",
+  "platform": "MacIntel",
+  "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:159.0) Gecko/20100101 Firefox/159.0"
+ },
+ "voices": {
+  "fallback": "*",
+  "packs": {
+   "*": [
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "en-US",
+     "name": "Albert",
+     "voiceUri": "urn:moz-tts:osx:com.apple.speech.synthesis.voice.Albert"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "it-IT",
+     "name": "Alice",
+     "voiceUri": "urn:moz-tts:osx:com.apple.voice.compact.it-IT.Alice"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "kn-IN",
+     "name": "Soumya",
+     "voiceUri": "urn:moz-tts:osx:com.apple.voice.compact.kn-IN.Alpana"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "sv-SE",
+     "name": "Alva",
+     "voiceUri": "urn:moz-tts:osx:com.apple.voice.compact.sv-SE.Alva"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "en-IN",
+     "name": "Aman",
+     "voiceUri": "urn:moz-tts:osx:com.apple.voice.Aman"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "fr-CA",
+     "name": "Amélie",
+     "voiceUri": "urn:moz-tts:osx:com.apple.voice.compact.fr-CA.Amelie"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "ms-MY",
+     "name": "Amira",
+     "voiceUri": "urn:moz-tts:osx:com.apple.voice.compact.ms-MY.Amira"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "de-DE",
+     "name": "Anna",
+     "voiceUri": "urn:moz-tts:osx:com.apple.voice.compact.de-DE.Anna"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "kk-KZ",
+     "name": "Aru",
+     "voiceUri": "urn:moz-tts:osx:com.apple.voice.Aru"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "en-US",
+     "name": "Bad News",
+     "voiceUri": "urn:moz-tts:osx:com.apple.speech.synthesis.voice.BadNews"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "en-US",
+     "name": "Bahh",
+     "voiceUri": "urn:moz-tts:osx:com.apple.speech.synthesis.voice.Bahh"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "en-US",
+     "name": "Bells",
+     "voiceUri": "urn:moz-tts:osx:com.apple.speech.synthesis.voice.Bells"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "en-US",
+     "name": "Boing",
+     "voiceUri": "urn:moz-tts:osx:com.apple.speech.synthesis.voice.Boing"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "en-US",
+     "name": "Bubbles",
+     "voiceUri": "urn:moz-tts:osx:com.apple.speech.synthesis.voice.Bubbles"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "he-IL",
+     "name": "Carmit",
+     "voiceUri": "urn:moz-tts:osx:com.apple.voice.compact.he-IL.Carmit"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "en-US",
+     "name": "Cellos",
+     "voiceUri": "urn:moz-tts:osx:com.apple.speech.synthesis.voice.Cellos"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "id-ID",
+     "name": "Damayanti",
+     "voiceUri": "urn:moz-tts:osx:com.apple.voice.compact.id-ID.Damayanti"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "en-GB",
+     "name": "Daniel",
+     "voiceUri": "urn:moz-tts:osx:com.apple.voice.compact.en-GB.Daniel"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "bg-BG",
+     "name": "Daria",
+     "voiceUri": "urn:moz-tts:osx:com.apple.voice.compact.bg-BG.Daria"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "en-US",
+     "name": "Wobble",
+     "voiceUri": "urn:moz-tts:osx:com.apple.speech.synthesis.voice.Deranged"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "de-DE",
+     "name": "Eddy (German (Germany))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.de-DE.Eddy"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "en-GB",
+     "name": "Eddy (English (UK))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.en-GB.Eddy"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "en-US",
+     "name": "Eddy (English (US))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.en-US.Eddy"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "es-ES",
+     "name": "Eddy (Spanish (Spain))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.es-ES.Eddy"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "es-MX",
+     "name": "Eddy (Spanish (Mexico))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.es-MX.Eddy"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "fi-FI",
+     "name": "Eddy (Finnish (Finland))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.fi-FI.Eddy"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "fr-CA",
+     "name": "Eddy (French (Canada))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.fr-CA.Eddy"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "fr-FR",
+     "name": "Eddy (French (France))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.fr-FR.Eddy"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "it-IT",
+     "name": "Eddy (Italian (Italy))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.it-IT.Eddy"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "ja-JP",
+     "name": "Eddy (Japanese (Japan))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.ja-JP.Eddy"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "ko-KR",
+     "name": "Eddy (Korean (South Korea))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.ko-KR.Eddy"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "pt-BR",
+     "name": "Eddy (Portuguese (Brazil))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.pt-BR.Eddy"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "zh-CN",
+     "name": "Eddy (Chinese (China mainland))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.zh-CN.Eddy"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "zh-TW",
+     "name": "Eddy (Chinese (Taiwan))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.zh-TW.Eddy"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "nl-BE",
+     "name": "Ellen",
+     "voiceUri": "urn:moz-tts:osx:com.apple.voice.compact.nl-BE.Ellen"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "de-DE",
+     "name": "Flo (German (Germany))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.de-DE.Flo"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "en-GB",
+     "name": "Flo (English (UK))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.en-GB.Flo"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "en-US",
+     "name": "Flo (English (US))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.en-US.Flo"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "es-ES",
+     "name": "Flo (Spanish (Spain))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.es-ES.Flo"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "es-MX",
+     "name": "Flo (Spanish (Mexico))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.es-MX.Flo"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "fi-FI",
+     "name": "Flo (Finnish (Finland))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.fi-FI.Flo"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "fr-CA",
+     "name": "Flo (French (Canada))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.fr-CA.Flo"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "fr-FR",
+     "name": "Flo (French (France))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.fr-FR.Flo"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "it-IT",
+     "name": "Flo (Italian (Italy))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.it-IT.Flo"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "ja-JP",
+     "name": "Flo (Japanese (Japan))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.ja-JP.Flo"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "ko-KR",
+     "name": "Flo (Korean (South Korea))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.ko-KR.Flo"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "pt-BR",
+     "name": "Flo (Portuguese (Brazil))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.pt-BR.Flo"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "zh-CN",
+     "name": "Flo (Chinese (China mainland))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.zh-CN.Flo"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "zh-TW",
+     "name": "Flo (Chinese (Taiwan))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.zh-TW.Flo"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "en-US",
+     "name": "Fred",
+     "voiceUri": "urn:moz-tts:osx:com.apple.speech.synthesis.voice.Fred"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "te-IN",
+     "name": "Geeta",
+     "voiceUri": "urn:moz-tts:osx:com.apple.voice.compact.te-IN.Geeta"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "en-US",
+     "name": "Good News",
+     "voiceUri": "urn:moz-tts:osx:com.apple.speech.synthesis.voice.GoodNews"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "de-DE",
+     "name": "Grandma (German (Germany))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.de-DE.Grandma"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "en-GB",
+     "name": "Grandma (English (UK))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.en-GB.Grandma"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "en-US",
+     "name": "Grandma (English (US))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.en-US.Grandma"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "es-ES",
+     "name": "Grandma (Spanish (Spain))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.es-ES.Grandma"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "es-MX",
+     "name": "Grandma (Spanish (Mexico))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.es-MX.Grandma"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "fi-FI",
+     "name": "Grandma (Finnish (Finland))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.fi-FI.Grandma"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "fr-CA",
+     "name": "Grandma (French (Canada))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.fr-CA.Grandma"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "fr-FR",
+     "name": "Grandma (French (France))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.fr-FR.Grandma"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "it-IT",
+     "name": "Grandma (Italian (Italy))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.it-IT.Grandma"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "ja-JP",
+     "name": "Grandma (Japanese (Japan))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.ja-JP.Grandma"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "ko-KR",
+     "name": "Grandma (Korean (South Korea))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.ko-KR.Grandma"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "pt-BR",
+     "name": "Grandma (Portuguese (Brazil))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.pt-BR.Grandma"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "zh-CN",
+     "name": "Grandma (Chinese (China mainland))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.zh-CN.Grandma"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "zh-TW",
+     "name": "Grandma (Chinese (Taiwan))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.zh-TW.Grandma"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "de-DE",
+     "name": "Grandpa (German (Germany))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.de-DE.Grandpa"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "en-GB",
+     "name": "Grandpa (English (UK))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.en-GB.Grandpa"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "en-US",
+     "name": "Grandpa (English (US))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.en-US.Grandpa"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "es-ES",
+     "name": "Grandpa (Spanish (Spain))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.es-ES.Grandpa"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "es-MX",
+     "name": "Grandpa (Spanish (Mexico))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.es-MX.Grandpa"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "fi-FI",
+     "name": "Grandpa (Finnish (Finland))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.fi-FI.Grandpa"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "fr-CA",
+     "name": "Grandpa (French (Canada))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.fr-CA.Grandpa"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "fr-FR",
+     "name": "Grandpa (French (France))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.fr-FR.Grandpa"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "it-IT",
+     "name": "Grandpa (Italian (Italy))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.it-IT.Grandpa"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "ja-JP",
+     "name": "Grandpa (Japanese (Japan))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.ja-JP.Grandpa"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "ko-KR",
+     "name": "Grandpa (Korean (South Korea))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.ko-KR.Grandpa"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "pt-BR",
+     "name": "Grandpa (Portuguese (Brazil))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.pt-BR.Grandpa"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "zh-CN",
+     "name": "Grandpa (Chinese (China mainland))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.zh-CN.Grandpa"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "zh-TW",
+     "name": "Grandpa (Chinese (Taiwan))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.zh-TW.Grandpa"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "en-US",
+     "name": "Jester",
+     "voiceUri": "urn:moz-tts:osx:com.apple.speech.synthesis.voice.Hysterical"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "ro-RO",
+     "name": "Ioana",
+     "voiceUri": "urn:moz-tts:osx:com.apple.voice.compact.ro-RO.Ioana"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "fr-FR",
+     "name": "Jacques",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.fr-FR.Jacques"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "pt-PT",
+     "name": "Joana",
+     "voiceUri": "urn:moz-tts:osx:com.apple.voice.compact.pt-PT.Joana"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "en-US",
+     "name": "Junior",
+     "voiceUri": "urn:moz-tts:osx:com.apple.speech.synthesis.voice.Junior"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "th-TH",
+     "name": "Kanya",
+     "voiceUri": "urn:moz-tts:osx:com.apple.voice.compact.th-TH.Kanya"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "en-AU",
+     "name": "Karen",
+     "voiceUri": "urn:moz-tts:osx:com.apple.voice.compact.en-AU.Karen"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "en-US",
+     "name": "Kathy",
+     "voiceUri": "urn:moz-tts:osx:com.apple.speech.synthesis.voice.Kathy"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "ja-JP",
+     "name": "Kyoko",
+     "voiceUri": "urn:moz-tts:osx:com.apple.voice.compact.ja-JP.Kyoko"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "hr-HR",
+     "name": "Lana",
+     "voiceUri": "urn:moz-tts:osx:com.apple.voice.compact.hr-HR.Lana"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "sk-SK",
+     "name": "Laura",
+     "voiceUri": "urn:moz-tts:osx:com.apple.voice.compact.sk-SK.Laura"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "hi-IN",
+     "name": "Lekha",
+     "voiceUri": "urn:moz-tts:osx:com.apple.voice.compact.hi-IN.Lekha"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "uk-UA",
+     "name": "Lesya",
+     "voiceUri": "urn:moz-tts:osx:com.apple.voice.compact.uk-UA.Lesya"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "vi-VN",
+     "name": "Linh",
+     "voiceUri": "urn:moz-tts:osx:com.apple.voice.compact.vi-VN.Linh"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "pt-BR",
+     "name": "Luciana",
+     "voiceUri": "urn:moz-tts:osx:com.apple.voice.compact.pt-BR.Luciana"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "ar-001",
+     "name": "Majed",
+     "voiceUri": "urn:moz-tts:osx:com.apple.voice.compact.ar-001.Maged"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "hu-HU",
+     "name": "Tünde",
+     "voiceUri": "urn:moz-tts:osx:com.apple.voice.compact.hu-HU.Mariska"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "zh-TW",
+     "name": "Meijia",
+     "voiceUri": "urn:moz-tts:osx:com.apple.voice.compact.zh-TW.Meijia"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "el-GR",
+     "name": "Melina",
+     "voiceUri": "urn:moz-tts:osx:com.apple.voice.compact.el-GR.Melina"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "ru-RU",
+     "name": "Milena",
+     "voiceUri": "urn:moz-tts:osx:com.apple.voice.compact.ru-RU.Milena"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "en-IE",
+     "name": "Moira",
+     "voiceUri": "urn:moz-tts:osx:com.apple.voice.compact.en-IE.Moira"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "es-ES",
+     "name": "Mónica",
+     "voiceUri": "urn:moz-tts:osx:com.apple.voice.compact.es-ES.Monica"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "ca-ES",
+     "name": "Montse",
+     "voiceUri": "urn:moz-tts:osx:com.apple.voice.compact.ca-ES.Montserrat"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "nb-NO",
+     "name": "Nora",
+     "voiceUri": "urn:moz-tts:osx:com.apple.voice.compact.nb-NO.Nora"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "lt-LT",
+     "name": "Ona",
+     "voiceUri": "urn:moz-tts:osx:com.apple.voice.Ona"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "en-US",
+     "name": "Organ",
+     "voiceUri": "urn:moz-tts:osx:com.apple.speech.synthesis.voice.Organ"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "es-MX",
+     "name": "Paulina",
+     "voiceUri": "urn:moz-tts:osx:com.apple.voice.compact.es-MX.Paulina"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "bn-IN",
+     "name": "Piya",
+     "voiceUri": "urn:moz-tts:osx:com.apple.voice.compact.bn-IN.Paya"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "en-US",
+     "name": "Superstar",
+     "voiceUri": "urn:moz-tts:osx:com.apple.speech.synthesis.voice.Princess"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "en-US",
+     "name": "Ralph",
+     "voiceUri": "urn:moz-tts:osx:com.apple.speech.synthesis.voice.Ralph"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "de-DE",
+     "name": "Reed (German (Germany))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.de-DE.Reed"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "en-GB",
+     "name": "Reed (English (UK))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.en-GB.Reed"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "en-US",
+     "name": "Reed (English (US))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.en-US.Reed"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "es-ES",
+     "name": "Reed (Spanish (Spain))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.es-ES.Reed"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "es-MX",
+     "name": "Reed (Spanish (Mexico))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.es-MX.Reed"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "fi-FI",
+     "name": "Reed (Finnish (Finland))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.fi-FI.Reed"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "fr-CA",
+     "name": "Reed (French (Canada))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.fr-CA.Reed"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "it-IT",
+     "name": "Reed (Italian (Italy))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.it-IT.Reed"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "ja-JP",
+     "name": "Reed (Japanese (Japan))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.ja-JP.Reed"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "ko-KR",
+     "name": "Reed (Korean (South Korea))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.ko-KR.Reed"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "pt-BR",
+     "name": "Reed (Portuguese (Brazil))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.pt-BR.Reed"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "zh-CN",
+     "name": "Reed (Chinese (China mainland))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.zh-CN.Reed"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "zh-TW",
+     "name": "Reed (Chinese (Taiwan))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.zh-TW.Reed"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "en-IN",
+     "name": "Rishi",
+     "voiceUri": "urn:moz-tts:osx:com.apple.voice.compact.en-IN.Rishi"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "de-DE",
+     "name": "Rocko (German (Germany))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.de-DE.Rocko"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "en-GB",
+     "name": "Rocko (English (UK))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.en-GB.Rocko"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "en-US",
+     "name": "Rocko (English (US))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.en-US.Rocko"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "es-ES",
+     "name": "Rocko (Spanish (Spain))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.es-ES.Rocko"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "es-MX",
+     "name": "Rocko (Spanish (Mexico))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.es-MX.Rocko"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "fi-FI",
+     "name": "Rocko (Finnish (Finland))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.fi-FI.Rocko"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "fr-CA",
+     "name": "Rocko (French (Canada))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.fr-CA.Rocko"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "fr-FR",
+     "name": "Rocko (French (France))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.fr-FR.Rocko"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "it-IT",
+     "name": "Rocko (Italian (Italy))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.it-IT.Rocko"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "ja-JP",
+     "name": "Rocko (Japanese (Japan))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.ja-JP.Rocko"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "ko-KR",
+     "name": "Rocko (Korean (South Korea))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.ko-KR.Rocko"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "pt-BR",
+     "name": "Rocko (Portuguese (Brazil))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.pt-BR.Rocko"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "zh-CN",
+     "name": "Rocko (Chinese (China mainland))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.zh-CN.Rocko"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "zh-TW",
+     "name": "Rocko (Chinese (Taiwan))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.zh-TW.Rocko"
+    },
+    {
+     "isDefault": true,
+     "isLocalService": true,
+     "lang": "en-US",
+     "name": "Samantha",
+     "voiceUri": "urn:moz-tts:osx:com.apple.voice.compact.en-US.Samantha"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "de-DE",
+     "name": "Sandy (German (Germany))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.de-DE.Sandy"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "en-GB",
+     "name": "Sandy (English (UK))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.en-GB.Sandy"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "en-US",
+     "name": "Sandy (English (US))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.en-US.Sandy"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "es-ES",
+     "name": "Sandy (Spanish (Spain))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.es-ES.Sandy"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "es-MX",
+     "name": "Sandy (Spanish (Mexico))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.es-MX.Sandy"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "fi-FI",
+     "name": "Sandy (Finnish (Finland))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.fi-FI.Sandy"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "fr-CA",
+     "name": "Sandy (French (Canada))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.fr-CA.Sandy"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "fr-FR",
+     "name": "Sandy (French (France))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.fr-FR.Sandy"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "it-IT",
+     "name": "Sandy (Italian (Italy))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.it-IT.Sandy"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "ja-JP",
+     "name": "Sandy (Japanese (Japan))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.ja-JP.Sandy"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "ko-KR",
+     "name": "Sandy (Korean (South Korea))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.ko-KR.Sandy"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "pt-BR",
+     "name": "Sandy (Portuguese (Brazil))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.pt-BR.Sandy"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "zh-CN",
+     "name": "Sandy (Chinese (China mainland))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.zh-CN.Sandy"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "zh-TW",
+     "name": "Sandy (Chinese (Taiwan))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.zh-TW.Sandy"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "da-DK",
+     "name": "Sara",
+     "voiceUri": "urn:moz-tts:osx:com.apple.voice.compact.da-DK.Sara"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "fi-FI",
+     "name": "Satu",
+     "voiceUri": "urn:moz-tts:osx:com.apple.voice.compact.fi-FI.Satu"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "de-DE",
+     "name": "Shelley (German (Germany))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.de-DE.Shelley"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "en-GB",
+     "name": "Shelley (English (UK))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.en-GB.Shelley"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "en-US",
+     "name": "Shelley (English (US))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.en-US.Shelley"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "es-ES",
+     "name": "Shelley (Spanish (Spain))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.es-ES.Shelley"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "es-MX",
+     "name": "Shelley (Spanish (Mexico))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.es-MX.Shelley"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "fi-FI",
+     "name": "Shelley (Finnish (Finland))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.fi-FI.Shelley"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "fr-CA",
+     "name": "Shelley (French (Canada))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.fr-CA.Shelley"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "fr-FR",
+     "name": "Shelley (French (France))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.fr-FR.Shelley"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "it-IT",
+     "name": "Shelley (Italian (Italy))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.it-IT.Shelley"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "ja-JP",
+     "name": "Shelley (Japanese (Japan))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.ja-JP.Shelley"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "ko-KR",
+     "name": "Shelley (Korean (South Korea))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.ko-KR.Shelley"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "pt-BR",
+     "name": "Shelley (Portuguese (Brazil))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.pt-BR.Shelley"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "zh-CN",
+     "name": "Shelley (Chinese (China mainland))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.zh-CN.Shelley"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "zh-TW",
+     "name": "Shelley (Chinese (Taiwan))",
+     "voiceUri": "urn:moz-tts:osx:com.apple.eloquence.zh-TW.Shelley"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "zh-HK",
+     "name": "Sinji",
+     "voiceUri": "urn:moz-tts:osx:com.apple.voice.compact.zh-HK.Sinji"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "en-IN",
+     "name": "Tara",
+     "voiceUri": "urn:moz-tts:osx:com.apple.voice.Tara"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "en-ZA",
+     "name": "Tessa",
+     "voiceUri": "urn:moz-tts:osx:com.apple.voice.compact.en-ZA.Tessa"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "fr-FR",
+     "name": "Thomas",
+     "voiceUri": "urn:moz-tts:osx:com.apple.voice.compact.fr-FR.Thomas"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "sl-SI",
+     "name": "Tina",
+     "voiceUri": "urn:moz-tts:osx:com.apple.voice.compact.sl-SI.Tina"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "zh-CN",
+     "name": "Tingting",
+     "voiceUri": "urn:moz-tts:osx:com.apple.voice.compact.zh-CN.Tingting"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "en-US",
+     "name": "Trinoids",
+     "voiceUri": "urn:moz-tts:osx:com.apple.speech.synthesis.voice.Trinoids"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "ta-IN",
+     "name": "Vani",
+     "voiceUri": "urn:moz-tts:osx:com.apple.voice.compact.ta-IN.Vani"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "en-US",
+     "name": "Whisper",
+     "voiceUri": "urn:moz-tts:osx:com.apple.speech.synthesis.voice.Whisper"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "nl-NL",
+     "name": "Xander",
+     "voiceUri": "urn:moz-tts:osx:com.apple.voice.compact.nl-NL.Xander"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "tr-TR",
+     "name": "Yelda",
+     "voiceUri": "urn:moz-tts:osx:com.apple.voice.compact.tr-TR.Yelda"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "ko-KR",
+     "name": "Yuna",
+     "voiceUri": "urn:moz-tts:osx:com.apple.voice.compact.ko-KR.Yuna"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "en-US",
+     "name": "Zarvox",
+     "voiceUri": "urn:moz-tts:osx:com.apple.speech.synthesis.voice.Zarvox"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "pl-PL",
+     "name": "Zosia",
+     "voiceUri": "urn:moz-tts:osx:com.apple.voice.compact.pl-PL.Zosia"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "cs-CZ",
+     "name": "Zuzana",
+     "voiceUri": "urn:moz-tts:osx:com.apple.voice.compact.cs-CZ.Zuzana"
+    }
+   ]
+  }
+ },
+ "webgl": [
+  [
+   "Apple",
+   "Apple M1, or similar",
+   37
+  ]
+ ]
+}

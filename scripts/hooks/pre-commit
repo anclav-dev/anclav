@@ -1,0 +1,9 @@
+#!/bin/bash
+# Installed by scripts/setup.sh. Keep pre-commit instant (<1 s, zero compilation):
+# heavy checks (clippy, tests, xtask check, check-desktop, web check) run explicitly
+# once at the end of a task and once on merge via `scripts/heavy`.
+set -e
+cd "$(git rev-parse --show-toplevel)"
+if git diff --cached --name-only | grep -q '\.rs$'; then
+  cargo fmt --check
+fi

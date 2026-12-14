@@ -1,0 +1,222 @@
+/* A file of the machine, read only (veil's file view): a head with its name,
+   size and format, «Copy», wrapping and — for Markdown — «Text | View»; its
+   text with line numbers and colours by format, a part at a time with «Show
+   more» (hidden characters shown by their codes); or an image from memory.
+   Anything else says what it is and offers the download. Everything in it is
+   data: colours and the Markdown page are built as text, an SVG is text. */
+import { Suspense, lazy, useMemo, useState } from 'react'
+import { CopyIcon, WrapTextIcon } from 'lucide-react'
+
+import { api, type FilePreview as Preview } from '~/shared/api'
+import { t } from '~/shared/i18n'
+import { codeLanguage, type CodeLanguage } from '~/shared/lib/code-language'
+import { visibleText } from '~/shared/lib/hidden-chars'
+import { useHighlight } from '~/shared/lib/use-highlight'
+import { useLoad } from '~/shared/lib/use-load'
+import { formatBytes } from '~/shared/profile-words'
+import { Button, InlineButton } from '~/shared/ui/button'
+import { CodeLines } from '~/shared/ui/code-lines'
+import { clipboard } from '~/shared/ui/context-menu'
+import { showError } from '~/shared/ui/error-toast'
+import { FileGlyph } from '~/shared/ui/file-glyph'
+import { Skeleton } from '~/shared/ui/skeleton'
+import { Spinner } from '~/shared/ui/spinner'
+import { showToast } from '~/shared/ui/toast'
+import { Toggle } from '~/shared/ui/toggle'
+import { Toggle as Segment, ToggleGroup } from '~/shared/ui/toggle-group'
+import { Tooltip, TooltipPopup, TooltipTrigger } from '~/shared/ui/tooltip'
+import { VisibleText } from '~/shared/ui/visible-text'
+
+import { names } from './paths'
+import { useWrapLines } from './view-prefs'
+
+/** How far «Show more» goes: the core stops there too. */
+const PREVIEW_MAX = 16 * 1024 * 1024
+/** Past this a Markdown file is only text: a page of megabytes would hold
+ *  the window. */
+const PAGE_MAX = 512 * 1024
+/** Images the core reads by their first bytes; anything else is not drawn. */
+const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
+
+// The Markdown page loads the first time one is shown.
+const MarkdownView = lazy(() => import('~/shared/ui/markdown-view').then(m => ({ default: m.MarkdownView })))
+
+/** The preview where the list was: ⌫ goes back to the folder, ⌘↓ downloads,
+ *  as in the list. */
+export function PreviewPane({ profileId, path, onUp, onDownload }: {
+  profileId: string
+  path: string
+  onUp: () => void
+  onDownload: () => void
+}) {
+  return (
+    <div role="region" aria-label={t('File')} tabIndex={0}
+      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-sm @container focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+      onKeyDown={e => {
+        if (e.key === 'Backspace') onUp()
+        else if (e.key === 'ArrowDown' && e.metaKey) onDownload()
+        else return
+        e.preventDefault()
+      }}>
+      <FilePreview profileId={profileId} path={path} onDownload={onDownload} />
+    </div>
+  )
+}
+
+function FilePreview({ profileId, path, onDownload }: {
+  profileId: string
+  path: string
+  onDownload: () => void
+}) {
+  const { state, reload } = useLoad(() => api.filesPreview(profileId, path, 0), `${profileId}:${path}`)
+  if (state.status === 'loading') return <Loading />
+  if (state.status === 'error') {
+    return (
+      <div className="flex flex-wrap items-center gap-3 p-4 text-xs">
+        <span className="text-muted-foreground">{state.message}</span>
+        <InlineButton tone="muted" onClick={reload}>{t('Retry')}</InlineButton>
+      </div>
+    )
+  }
+  const p = state.value
+  if (p.kind === 'text') return <TextView key={path} profileId={profileId} path={path} first={p} />
+  if (p.kind === 'image' && IMAGE_TYPES.has(p.mime)) {
+    return (
+      <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto p-4">
+        <img src={`data:${p.mime};base64,${p.data}`} alt="" className="max-h-full max-w-full object-contain" />
+      </div>
+    )
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-3 p-4 text-xs text-muted-foreground">
+      <span>
+        {p.kind === 'tooLarge'
+          ? t('An image of {size} is too large to show.', { size: formatBytes(p.size) })
+          : t('Nothing to show: not text or an image ({size}).', { size: formatBytes(p.size) })}
+      </span>
+      <Button size="xs" variant="outline" onClick={onDownload}>{t('Download to this computer…')}</Button>
+    </div>
+  )
+}
+
+function Loading() {
+  return (
+    <div className="flex flex-col gap-2 p-4" aria-busy="true" aria-label={t('Loading the file')}>
+      <Skeleton className="h-4 w-2/3" />
+      <Skeleton className="h-4 w-1/2" />
+      <Skeleton className="h-4 w-3/5" />
+    </div>
+  )
+}
+
+function TextView({ profileId, path, first }: {
+  profileId: string
+  path: string
+  first: Extract<Preview, { kind: 'text' }>
+}) {
+  const name = names(path).at(-1) ?? path
+  const [text, setText] = useState(first.text)
+  const [next, setNext] = useState(first.next)
+  const [loading, setLoading] = useState(false)
+  const [wrap, setWrap] = useWrapLines()
+  const language = useMemo(() => codeLanguage(name, first.text.split('\n', 1)[0] ?? ''), [name, first.text])
+  const canPage = language?.id === 'markdown' && text.length <= PAGE_MAX
+  const [page, setPage] = useState(true)
+  const asPage = canPage && page
+  const painted = useHighlight(text, asPage ? null : language?.id ?? null)
+  // Lines, not one text: a line break is the text's own, never a hidden mark.
+  const lines = useMemo(() => text.split('\n'), [text])
+  const more = next < first.size && next < PREVIEW_MAX
+  const showMore = () => {
+    setLoading(true)
+    api.filesPreview(profileId, path, next).then(p => {
+      if (p.kind === 'text') {
+        setText(x => x + p.text)
+        setNext(p.next)
+      } else {
+        setNext(first.size)
+      }
+    }, showError).finally(() => setLoading(false))
+  }
+  const copy = () => {
+    clipboard.write(text).then(
+      () => showToast(more ? t('Copied the part shown: {shown}', { shown: formatBytes(next) }) : t('Copied')),
+      showError,
+    )
+  }
+  return (
+    <>
+      <TextHead path={path} name={name} size={first.size} language={language} onCopy={copy}
+        page={canPage ? asPage : null} onPage={setPage} wrap={asPage ? null : wrap} onWrap={setWrap} />
+      <div className="min-h-0 flex-1 overflow-auto">
+        {asPage ? <Suspense fallback={<Loading />}><MarkdownView source={text} /></Suspense> : <CodeLines lines={lines} painted={painted} wrap={wrap} />}
+        {more ? (
+          <div className="flex items-center gap-2 px-4 pb-3 text-xs text-muted-foreground">
+            <span>{t('Shown {shown} of {size}', { shown: formatBytes(next), size: formatBytes(first.size) })}</span>
+            <InlineButton tone="quiet" disabled={loading} onClick={showMore}>{t('Show more')}</InlineButton>
+            {loading ? <Spinner className="size-3.5" /> : null}
+          </div>
+        ) : null}
+      </div>
+    </>
+  )
+}
+
+/** The file's head: what it is, and how it is shown. `page`/`wrap` — `null`
+ *  where the choice does not apply. */
+function TextHead({ path, name, size, language, onCopy, page, onPage, wrap, onWrap }: {
+  path: string
+  name: string
+  size: number
+  language: CodeLanguage | null
+  onCopy: () => void
+  page: boolean | null
+  onPage: (page: boolean) => void
+  wrap: boolean | null
+  onWrap: (wrap: boolean) => void
+}) {
+  const wrapLabel = t('Wrap lines')
+  const copyLabel = t('Copy', undefined, 'ru2')
+  const dir = path.length > name.length ? path.slice(0, path.length - name.length) : ''
+  return (
+    <div className="flex h-9 min-w-0 shrink-0 items-center gap-2 overflow-hidden border-b border-border/60 px-3 text-xs">
+      <FileGlyph name={name} />
+      <span className="hidden min-w-0 truncate @[380px]:inline" title={visibleText(path)}>
+        {dir ? <span className="font-mono text-muted-foreground"><VisibleText text={dir} /></span> : null}
+        <span className="font-medium text-foreground"><VisibleText text={name} /></span>
+      </span>
+      <span className="min-w-0 truncate text-muted-foreground tabular-nums">
+        {formatBytes(size)} · {language?.label ?? t('Plain text')}
+      </span>
+      <div className="ms-auto flex shrink-0 items-center gap-1">
+        {page !== null ? (
+          <ToggleGroup aria-label={t('Show as')} value={[page ? 'page' : 'text']}
+            onValueChange={v => { if (v[0]) onPage(v[0] === 'page') }}>
+            <Segment value="text">{t('Text')}</Segment>
+            <Segment value="page">{t('View')}</Segment>
+          </ToggleGroup>
+        ) : null}
+        {wrap !== null ? (
+          <Tooltip>
+            <TooltipTrigger
+              render={<Toggle size="xs" variant="ghost" pressed={wrap} onPressedChange={onWrap} aria-label={wrapLabel} />}
+            >
+              <WrapTextIcon aria-hidden />
+              <span className="hidden @[320px]:inline">{wrapLabel}</span>
+            </TooltipTrigger>
+            <TooltipPopup side="top">{wrapLabel}</TooltipPopup>
+          </Tooltip>
+        ) : null}
+        <Tooltip>
+          <TooltipTrigger
+            render={<Button size="xs" variant="ghost" onClick={onCopy} aria-label={copyLabel} />}
+          >
+            <CopyIcon aria-hidden />
+            <span className="hidden @[320px]:inline">{copyLabel}</span>
+          </TooltipTrigger>
+          <TooltipPopup side="top">{copyLabel}</TooltipPopup>
+        </Tooltip>
+      </div>
+    </div>
+  )
+}

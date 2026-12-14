@@ -1,0 +1,18 @@
+/* A failed command as a pop-up message: the sentence for the person and, when
+   nobody can act on it (`internal`, `failed`: the words are calm, the cause is
+   not in them), «Copy details» with the cause. The cause is in the app's log
+   too (`app.log` in the data folder, written by `shared/api.ts`). */
+import { errorDetail, errorMessage } from '~/shared/api'
+import { t } from '~/shared/i18n'
+import { storeAction } from '~/shared/secret-unlock'
+
+import { showToast } from './toast'
+
+/** `retry`: runs what failed again (offered for a secret store's failure). */
+export function showError(error: unknown, retry?: () => void) {
+  const detail = errorDetail(error)
+  const copy = storeAction(error, retry) ?? (detail === null
+    ? undefined
+    : { label: t('Copy details'), onClick: () => { void navigator.clipboard.writeText(detail) } })
+  showToast(errorMessage(error), 'error', copy)
+}

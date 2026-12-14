@@ -1,0 +1,90 @@
+/* Encrypted `.anclav` profile export & import dialogs rendered over the preview core. */
+import { strict as assert } from 'node:assert'
+import { describe, it } from 'node:test'
+
+import { fireEvent, h, renderUi, screen, userClick, waitFor } from './render.ts'
+import { api } from '../src/shared/api.ts'
+import { bundleErrorWords } from '../src/shared/bundle-words.ts'
+import { ExportProfileDialog, ImportProfileDialog } from '../src/features/bundle/index.ts'
+
+describe('profile bundle dialogs', () => {
+  it('explains why disk export is disabled while running and validates passphrase length', async () => {
+    const running = await api.getProfile('client-a')
+    renderUi(h(ExportProfileDialog, { open: true, profile: running, onOpenChange: () => {} }))
+
+    await waitFor(() => assert.ok(screen.getByText('Stop the machine first to include its disk safely.')))
+    const exportBtn = screen.getByRole('button', { name: 'Choose location & export' }) as HTMLButtonElement
+    assert.equal(exportBtn.disabled, true)
+
+    const inputs = document.querySelectorAll<HTMLInputElement>('input[type="password"]')
+    assert.equal(inputs.length, 2)
+    fireEvent.change(inputs[0], { target: { value: 'short' } })
+    assert.ok(screen.getByText('Passphrase must be at least 8 characters.'))
+    assert.equal(exportBtn.disabled, true)
+
+    fireEvent.change(inputs[0], { target: { value: 'strong-passphrase' } })
+    fireEvent.change(inputs[1], { target: { value: 'different-pass' } })
+    assert.ok(screen.getByText('Passphrases do not match.'))
+    assert.equal(exportBtn.disabled, true)
+
+    fireEvent.change(inputs[1], { target: { value: 'strong-passphrase' } })
+    assert.equal(exportBtn.disabled, false)
+  })
+
+  it('unlocks a bundle, previews its manifest, and imports a new profile', async () => {
+    let importedId: string | null = null
+    renderUi(h(ImportProfileDialog, {
+      open: true,
+      onOpenChange: () => {},
+      onImported: id => { importedId = id },
+    }))
+
+    await userClick(screen.getByRole('button', { name: 'Choose file…' }))
+    await waitFor(() => assert.ok(screen.getByText('client-a.anclav')))
+
+    const passInput = document.querySelector<HTMLInputElement>('input[type="password"]')
+    assert.ok(passInput)
+    fireEvent.change(passInput, { target: { value: 'strong-passphrase' } })
+
+    await userClick(screen.getByRole('button', { name: 'Unlock package' }))
+    await waitFor(() => assert.ok(screen.getByText('Review the unlocked package before creating a new profile.')))
+    assert.ok(screen.getByText('de-fra.proxy.example:1080'))
+    assert.ok(screen.getByText('Included (2 items)'))
+
+    await userClick(screen.getByRole('button', { name: 'Import profile' }))
+    await waitFor(() => assert.ok(importedId !== null))
+  })
+
+  it('clears passphrase when picking a new file in import dialog', async () => {
+    renderUi(h(ImportProfileDialog, {
+      open: true,
+      onOpenChange: () => {},
+      onImported: () => {},
+    }))
+
+    await userClick(screen.getByRole('button', { name: 'Choose file…' }))
+    await waitFor(() => assert.ok(screen.getByText('client-a.anclav')))
+    const passInput = document.querySelector<HTMLInputElement>('input[type="password"]')
+    assert.ok(passInput)
+    fireEvent.change(passInput, { target: { value: 'sensitive-secret' } })
+    assert.equal(passInput.value, 'sensitive-secret')
+
+    await userClick(screen.getByRole('button', { name: 'Change…' }))
+    await waitFor(() => assert.equal(passInput.value, ''))
+  })
+
+  it('words every structured bundle error reason', () => {
+    assert.equal(
+      bundleErrorWords('passphraseTooShort', { min: '8' }),
+      'Passphrase must be at least 8 characters.',
+    )
+    assert.equal(
+      bundleErrorWords('invalidPassphraseOrCorrupt', {}),
+      'Wrong passphrase or damaged profile package.',
+    )
+    assert.equal(
+      bundleErrorWords('serverDiskUnsupported', {}),
+      'Machine disk export is only available for profiles on this computer.',
+    )
+  })
+})

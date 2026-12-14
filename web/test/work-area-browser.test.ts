@@ -1,0 +1,272 @@
+/* Full 100% `BrowserWorkspace` + 1-click pop-out / dock handoffs,
+   keyboard focus isolation, and responsive aspect-fit scaling. */
+import { strict as assert } from 'node:assert'
+import { afterEach, beforeEach, describe, it } from 'node:test'
+
+import { act, h, renderUi, screen, userClick, waitFor } from './render.ts'
+import { BrowserWorkspace } from '../src/app/BrowserWorkspace.tsx'
+import { useBrowserPages } from '../src/app/browser-pages.ts'
+import { useAppKeys } from '../src/app/useAppKeys.ts'
+import {
+  closeBrowser, dropProfile, useWorkspace, workspaceNow, workspaces,
+} from '../src/app/workspace-mode-store.ts'
+import { BrowserWindow } from '../src/features/browser/BrowserWindow.tsx'
+import { KeyTranslator, XK } from '../src/features/browser/keys.ts'
+import { clampViewport } from '../src/features/browser/view-crop.ts'
+import { keysFor } from '../src/features/browser/view-keys.ts'
+import { api, type CoreApi } from '../src/shared/api.ts'
+import { showInBrowserWindow, showInProfileBrowser } from '../src/shared/browser-pages.ts'
+import { isMacPlatform } from '../src/shared/lib/keybindings.ts'
+import { STORAGE_KEYS, readStored } from '../src/shared/storage.ts'
+
+type Stubbed = Pick<
+  CoreApi,
+  'browserOpen' | 'browserClose' | 'browserDock' | 'browserShow' | 'browserState'
+  | 'onBrowserState' | 'onBrowserPage' | 'onBrowserPoppedOut' | 'onBrowserDock'
+>
+
+function EmbeddedHost({ profile, onOpenProfile }: { profile: string; onOpenProfile: (id: string) => void }) {
+  useBrowserPages(onOpenProfile)
+  const ws = useWorkspace(profile)
+  return ws.surface === 'browser' ? h(BrowserWorkspace, { profile, browser: ws.browser }) : null
+}
+
+describe('BrowserWorkspace and pop-out/dock handoffs', () => {
+  let was: Stubbed
+  let openedIds: Array<{ id?: string; url?: string }>
+  let closedIds: string[]
+  let shownWindows: Array<{ id: string; url?: string }>
+  let dockedCount: number
+  let firePoppedOut: (payload: { id: string }) => void
+  let fireDock: (payload: { id: string }) => void
+
+  beforeEach(() => {
+    was = {
+      browserOpen: api.browserOpen,
+      browserClose: api.browserClose,
+      browserDock: api.browserDock,
+      browserShow: api.browserShow,
+      browserState: api.browserState,
+      onBrowserState: api.onBrowserState,
+      onBrowserPage: api.onBrowserPage,
+      onBrowserPoppedOut: api.onBrowserPoppedOut,
+      onBrowserDock: api.onBrowserDock,
+    }
+    openedIds = []
+    closedIds = []
+    shownWindows = []
+    dockedCount = 0
+    firePoppedOut = () => {}
+    fireDock = () => {}
+    api.browserOpen = async (id, url) => {
+      openedIds.push({ id, url })
+      return { screen: [1920, 1080], avail: [1920, 1080], window: [0, 0, 1280, 800] }
+    }
+    api.browserClose = async id => { closedIds.push(id) }
+    api.browserDock = async () => { dockedCount += 1 }
+    api.browserShow = async (id, url) => { shownWindows.push({ id, url }) }
+    api.browserState = async id => ({ id: id ?? 'client-a', name: 'Client A', run: null, failed: null })
+    api.onBrowserState = () => () => {}
+    api.onBrowserPage = () => () => {}
+    api.onBrowserPoppedOut = listener => { firePoppedOut = listener; return () => {} }
+    api.onBrowserDock = listener => { fireDock = listener; return () => {} }
+  })
+
+  afterEach(() => {
+    Object.assign(api, was)
+    dropProfile('client-a')
+  })
+
+  it('opens BrowserWorkspace and pops out to a standalone window without closing the guest browser', async () => {
+    const navigated: string[] = []
+    renderUi(h(EmbeddedHost, { profile: 'client-a', onOpenProfile: id => navigated.push(id) }))
+
+    await act(async () => { showInProfileBrowser('client-a', 'https://example.com') })
+    await waitFor(() => assert.ok(document.querySelector('[data-browser-workspace]')))
+    await waitFor(() => assert.equal(openedIds.length, 1))
+    assert.deepEqual(openedIds[0], { id: 'client-a', url: 'https://example.com' })
+    assert.deepEqual(navigated, ['client-a'])
+
+    await userClick(await screen.findByRole('button', { name: 'Open in a separate window' }))
+    await waitFor(() => assert.equal(workspaceNow('client-a').surface, 'hub'))
+    assert.deepEqual(shownWindows, [{ id: 'client-a', url: undefined }])
+    assert.deepEqual(closedIds, [], 'pop-out must keep the guest browser alive')
+  })
+
+  it('keeps guest browser running when toggling back to hub and closes it only on explicit Close browser', async () => {
+    renderUi(h(EmbeddedHost, { profile: 'client-a', onOpenProfile: () => {} }))
+    await act(async () => { workspaces.openBrowser('client-a') })
+    await waitFor(() => assert.ok(document.querySelector('[data-browser-workspace]')))
+
+    // Switching back to hub leaves the guest browser alive.
+    await act(async () => { workspaces.showHub('client-a') })
+    assert.equal(workspaceNow('client-a').surface, 'hub')
+    assert.deepEqual(closedIds, [], 'returning to Control Hub keeps guest browser running')
+
+    // Re-enter and click Close browser explicitly.
+    await act(async () => { workspaces.openBrowser('client-a') })
+    await waitFor(() => assert.ok(screen.getByRole('button', { name: 'Close browser' })))
+    await userClick(screen.getByRole('button', { name: 'Close browser' }))
+    assert.equal(workspaceNow('client-a').surface, 'hub')
+    assert.deepEqual(closedIds, ['client-a'])
+  })
+
+  it('handles browser:popped-out and browser:dock desktop handoff events seamlessly', async () => {
+    const navigated: string[] = []
+    renderUi(h(EmbeddedHost, { profile: 'client-a', onOpenProfile: id => navigated.push(id) }))
+
+    await act(async () => { fireDock({ id: 'client-a' }) })
+    await waitFor(() => assert.ok(document.querySelector('[data-browser-workspace]')))
+    assert.deepEqual(navigated, ['client-a'])
+
+    await act(async () => { firePoppedOut({ id: 'client-a' }) })
+    await waitFor(() => assert.equal(workspaceNow('client-a').surface, 'hub'))
+    assert.deepEqual(closedIds, [], 'popped-out event detaches without killing the browser')
+
+    await act(async () => { showInBrowserWindow('client-a', 'https://example.org') })
+    assert.deepEqual(shownWindows, [{ id: 'client-a', url: 'https://example.org' }])
+  })
+
+  it('offers 1-click Dock in right panel in standalone BrowserWindow', async () => {
+    renderUi(h(BrowserWindow, { screenWithin: 60_000 }))
+    await userClick(screen.getByRole('button', { name: 'Dock in right panel' }))
+    assert.equal(dockedCount, 1)
+  })
+
+  it('delivers a new URL when reopening BrowserWorkspace after closing it', async () => {
+    renderUi(h(EmbeddedHost, { profile: 'client-a', onOpenProfile: () => {} }))
+
+    await act(async () => { showInProfileBrowser('client-a', 'https://example.com/first') })
+    await waitFor(() => assert.equal(openedIds.length, 1))
+    assert.deepEqual(openedIds[0], { id: 'client-a', url: 'https://example.com/first' })
+
+    await act(async () => { closeBrowser('client-a') })
+    assert.equal(workspaceNow('client-a').surface, 'hub')
+
+    await act(async () => { showInProfileBrowser('client-a', 'https://example.com/second') })
+    await waitFor(() => assert.equal(openedIds.length, 2))
+    assert.deepEqual(openedIds[1], { id: 'client-a', url: 'https://example.com/second' })
+  })
+
+  it('never writes transient browser state or URLs to localStorage', async () => {
+    renderUi(h(EmbeddedHost, { profile: 'client-a', onOpenProfile: () => {} }))
+
+    await act(async () => { workspaces.newTerminal('client-a') })
+    await act(async () => { showInProfileBrowser('client-a', 'https://oauth.example/callback?code=top-secret-42') })
+    await waitFor(() => assert.ok(document.querySelector('[data-browser-workspace]')))
+
+    const raw = readStored(STORAGE_KEYS.workAreas) ?? ''
+    assert.equal(raw.includes('top-secret-42'), false, 'OAuth URL must never be written to localStorage')
+    assert.equal(raw.includes('browser'), false, 'transient browser state must never be persisted to localStorage')
+    assert.equal(raw.includes('terminalTabs'), true, 'terminal tab slots stay persisted')
+  })
+})
+
+function AppKeysHarness({ profile, events }: { profile: string; events: string[] }) {
+  useAppKeys({
+    profile,
+    onToggleSidebar: () => events.push('sidebar.toggle'),
+    onSettings: () => events.push('settings.open'),
+    onProfile: id => events.push(`profile:${id}`),
+    onNewProfile: () => events.push('profile.new'),
+    onSwitcher: () => events.push('switcher.open'),
+  })
+  return null
+}
+
+describe('embedded browser focus isolation and aspect-fit scaling', () => {
+  it('intercepts app navigation chords before noVNC canvas and stops pass-through keys from reaching canvas', async () => {
+    dropProfile('client-a')
+    await act(async () => {
+      workspaces.newTerminal('client-a')
+      workspaces.openBrowser('client-a')
+    })
+    const appEvents: string[] = []
+    renderUi(h(AppKeysHarness, { profile: 'client-a', events: appEvents }))
+
+    const vncSent: Array<{ keysym: number; down: boolean }> = []
+    const canvasReceived: string[] = []
+    class FakeView extends EventTarget {
+      sendKey(keysym: number, _code: string, down: boolean) { vncSent.push({ keysym, down }) }
+    }
+    const surface = document.body.appendChild(document.createElement('div'))
+    surface.setAttribute('data-browser-surface', '')
+    const screenEl = surface.appendChild(document.createElement('div'))
+    const canvas = screenEl.appendChild(document.createElement('canvas'))
+    canvas.addEventListener('keydown', e => {
+      e.preventDefault()
+      e.stopPropagation()
+      canvasReceived.push(e.code)
+      vncSent.push({ keysym: 0xdead, down: true })
+    })
+    const stop = keysFor(new FakeView() as unknown as Parameters<typeof keysFor>[0], screenEl, { embedded: true })
+    const mac = isMacPlatform()
+    const mod = mac ? { metaKey: true, ctrlKey: false } : { metaKey: false, ctrlKey: true }
+    try {
+      for (const [code, key] of [['KeyK', 'k'], ['KeyB', 'b'], ['Backslash', '\\'], ['Comma', ',']]) {
+        await act(async () => {
+          canvas.dispatchEvent(new KeyboardEvent('keydown', { key, code, ...mod, bubbles: true, cancelable: true }))
+        })
+      }
+      assert.deepEqual(appEvents, ['switcher.open', 'sidebar.toggle', 'settings.open'])
+      assert.equal(workspaceNow('client-a').terminal.splitSlot, 2, '⌘\\ split the bottom terminal')
+      assert.deepEqual(canvasReceived, [], 'noVNC canvas never receives app navigation chords')
+      assert.deepEqual(vncSent, [], 'no keys leaked to guest VNC')
+
+      canvas.dispatchEvent(new KeyboardEvent('keydown', { key: 'Meta', code: 'MetaLeft', metaKey: true, bubbles: true }))
+      assert.deepEqual(vncSent, [{ keysym: XK.ControlL, down: true }])
+      canvas.dispatchEvent(new KeyboardEvent('keydown', { key: 'h', code: 'KeyH', metaKey: true, bubbles: true, cancelable: true }))
+      assert.deepEqual(canvasReceived, [], 'noVNC canvas never receives pass-through window chord')
+      assert.deepEqual(vncSent.at(-1), { keysym: XK.ControlL, down: false }, 'held Ctrl released on pass-through')
+    } finally {
+      stop()
+      surface.remove()
+      dropProfile('client-a')
+    }
+  })
+
+  it('passes main-window shortcuts through in embedded mode while keeping browser shortcuts', () => {
+    const embedded = new KeyTranslator(true)
+    const key = (code: string, k: string, meta = true) =>
+      ({ key: k, code, meta, alt: false, ctrl: false, shift: false })
+    for (const [code, k] of [['KeyK', 'k'], ['KeyB', 'b'], ['Backslash', '\\'], ['Comma', ','], ['KeyW', 'w']]) {
+      assert.equal(embedded.down(key(code, k)).pass, true, `embedded passes ⌘${k} to main window`)
+    }
+    assert.equal(embedded.down(key('KeyC', 'c')).copy, true, '⌘C still copies in embedded browser')
+    assert.equal(embedded.down(key('KeyV', 'v')).paste, true, '⌘V still pastes in embedded browser')
+    assert.equal(embedded.down(key('KeyT', 't')).pass, false, '⌘T stays in embedded browser when focused')
+  })
+
+  it('releases held keys on focusout and ignores keystrokes outside the browser screen', () => {
+    const sent: Array<{ keysym: number; down: boolean }> = []
+    class FakeView extends EventTarget {
+      sendKey(keysym: number, _code: string, down: boolean) { sent.push({ keysym, down }) }
+    }
+    const screenEl = document.body.appendChild(document.createElement('div'))
+    const canvas = screenEl.appendChild(document.createElement('canvas'))
+    const outside = document.body.appendChild(document.createElement('input'))
+    const stop = keysFor(new FakeView() as unknown as Parameters<typeof keysFor>[0], screenEl, { embedded: true })
+    try {
+      canvas.dispatchEvent(new KeyboardEvent('keydown', { key: 'Meta', code: 'MetaLeft', metaKey: true, bubbles: true }))
+      assert.deepEqual(sent, [{ keysym: XK.ControlL, down: true }])
+
+      screenEl.dispatchEvent(new FocusEvent('focusout', { relatedTarget: outside, bubbles: true }))
+      assert.deepEqual(sent.at(-1), { keysym: XK.ControlL, down: false })
+
+      const count = sent.length
+      outside.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', code: 'KeyA', bubbles: true }))
+      assert.equal(sent.length, count)
+    } finally {
+      stop()
+      screenEl.remove()
+      outside.remove()
+    }
+  })
+
+  it('fills narrow and wide panes edge-to-edge while keeping chrome above minimum width and <= avail', () => {
+    assert.deepEqual(clampViewport([680, 800], [1920, 1080]), { width: 680, height: 800 })
+    assert.deepEqual(clampViewport([600, 800], [1920, 1080]), { width: 640, height: 853 })
+    assert.deepEqual(clampViewport([1600, 500], [1366, 768]), { width: 1366, height: 500 })
+    assert.equal(clampViewport([0, 500], [1920, 1080]), null)
+  })
+})

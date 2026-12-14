@@ -1,0 +1,12 @@
+[Unit]
+Description=OpenSSH relay from vsock to loopback
+Requires=sshd-local.socket
+After=sshd-local.socket
+
+[Service]
+# The agent's relay (ssh_relay.rs): one per connection, sending on loopback
+# without delay.
+ExecStart=-/run/guest-agent/system/guest-agent ssh-relay
+StandardInput=socket
+StandardError=journal
+DynamicUser=yes

@@ -1,0 +1,122 @@
+//! `anclav-remote`: the helper in a server's remote part (ADR 0019). The app
+//! runs it over ssh from the version's own folder:
+//!
+//! - `install --data <folder>`: puts the version this binary came with in
+//!   place (the machines' unit, lingering, `current`, old versions no machine
+//!   runs removed);
+//! - `uninstall --data <folder>`: takes the remote part off, the profiles'
+//!   folders kept;
+//! - `version`: the version this binary came with;
+//! - `start|stop|status|forget <profile> --data <folder>`: a profile's machine
+//!   (its spec and secrets on stdin for a start, see `machine`);
+//! - `disk <profile> <image> <size MiB> --data <folder>`: its disk, made from
+//!   the image's root once and grown.
+
+mod crypt;
+mod machine;
+mod place;
+mod rootfs;
+mod system;
+mod unit;
+
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result, bail};
+
+use crate::place::{Layout, VERSION_FILE};
+
+const USAGE: &str = "usage: anclav-remote install|uninstall --data <folder> | version \
+                     | start|stop|status|forget|init-crypt|unlock|lock <profile> --data <folder> \
+                     | disk <profile> <image> <size MiB> --data <folder>";
+
+/// The data folder: absolute, as the app sends it.
+fn data_arg(args: &[String]) -> Result<PathBuf> {
+    match args {
+        [flag, folder] if flag == "--data" && folder.starts_with('/') => Ok(PathBuf::from(folder)),
+        _ => bail!("{USAGE}"),
+    }
+}
+
+/// The user's unit folder (`$XDG_CONFIG_HOME/systemd/user`).
+fn units() -> Result<PathBuf> {
+    let config = match std::env::var_os("XDG_CONFIG_HOME") {
+        Some(dir) if Path::new(&dir).is_absolute() => PathBuf::from(dir),
+        _ => PathBuf::from(std::env::var_os("HOME").context("no HOME")?).join(".config"),
+    };
+    Ok(config.join("systemd/user"))
+}
+
+/// The folder this binary is in: its version's.
+fn own_version() -> Result<PathBuf> {
+    let exe = std::env::current_exe().context("find this program")?;
+    exe.parent()
+        .map(Path::to_path_buf)
+        .context("this program has no folder")
+}
+
+fn main() -> Result<()> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let Some((command, rest)) = args.split_first() else {
+        bail!("{USAGE}");
+    };
+    let sys = system::Linux;
+    let mut out = std::io::stdout().lock();
+    match command.as_str() {
+        "version" => {
+            let named = std::fs::read_to_string(own_version()?.join(VERSION_FILE))?;
+            writeln!(out, "{}", named.trim_end())?;
+        }
+        "install" => {
+            let layout = Layout {
+                data: data_arg(rest)?,
+                units: units()?,
+            };
+            let placed = place::install(&layout, &own_version()?, &sys)?;
+            writeln!(out, "installed={}", placed.version)?;
+            writeln!(out, "linger_turned_on={}", placed.linger_turned_on)?;
+            writeln!(out, "removed={}", placed.removed.join(","))?;
+        }
+        "uninstall" => {
+            let layout = Layout {
+                data: data_arg(rest)?,
+                units: units()?,
+            };
+            place::uninstall(&layout, &sys)?;
+            writeln!(out, "uninstalled")?;
+        }
+        "start" | "stop" | "status" | "forget" | "disk" | "init-crypt" | "unlock" | "lock" => {
+            machine_command(command, rest, &mut out)?;
+        }
+        _ => bail!("{USAGE}"),
+    }
+    Ok(())
+}
+
+/// A profile's machine: `<profile> [args…] --data <folder>`.
+fn machine_command(command: &str, rest: &[String], out: &mut impl Write) -> Result<()> {
+    let [id, args @ .., flag, folder] = rest else {
+        bail!("{USAGE}");
+    };
+    let id = machine::profile_id(id)?;
+    let places = machine::Places {
+        data: data_arg(&[flag.clone(), folder.clone()])?,
+        runs: system::runtime_dir()?.join("anclav/run"),
+    };
+    let sys = system::Linux;
+    match (command, args) {
+        ("start", []) => machine::start(&places, id, &sys, &sys, &mut std::io::stdin().lock())?,
+        ("stop", []) => machine::stop(&places, id, &sys, &sys)?,
+        ("status", []) => {}
+        ("forget", []) => machine::forget(&places, id, &sys, &sys)?,
+        ("disk", [image, size]) => {
+            let size = size.parse().context("a size in MiB")?;
+            machine::disk(&places, id, image, size, &sys)?;
+        }
+        ("init-crypt", []) => crypt::init_crypt(&places, id, &sys, &sys, &mut std::io::stdin().lock())?,
+        ("unlock", []) => crypt::unlock(&places, id, &sys, &sys, &mut std::io::stdin().lock())?,
+        ("lock", []) => crypt::lock(&places, id, &sys, &sys)?,
+        _ => bail!("{USAGE}"),
+    }
+    machine::report(&places, id, &sys, &sys, out)
+}

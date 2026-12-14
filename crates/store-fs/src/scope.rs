@@ -1,0 +1,167 @@
+//! A data directory's own part of its Keychain items' names (`vault-scope`), with
+//! the identity of the directory it was made in (`vault-scope.origin`: inode and
+//! path). A copied or restored data directory has another inode: it still shares the
+//! items with the original, and is told so.
+
+use std::fs::{self, OpenOptions};
+use std::io::{self, Write};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::path::{Path, PathBuf};
+
+use rand::Rng;
+
+use crate::json;
+
+const SCOPE_FILE: &str = "vault-scope";
+const ORIGIN_FILE: &str = "vault-scope.origin";
+const SCOPE_LEN: usize = 16;
+const PRIVATE_FILE: u32 = 0o600;
+
+/// The scope, and where it was made when that was another directory.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Scope {
+    pub id: String,
+    pub copied_from: Option<PathBuf>,
+}
+
+pub fn random_scope() -> String {
+    (0..SCOPE_LEN)
+        .map(|_| char::from(b"0123456789abcdef"[rand::rng().random_range(0..16)]))
+        .collect()
+}
+
+fn valid(s: &str) -> bool {
+    s.len() == SCOPE_LEN && s.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// Writes `content` to `path` only if it does not exist yet; `false` if it did. The
+/// content is written to a file of its own first and linked into place whole, so
+/// another process never reads it half-written.
+fn create_new(path: &Path, content: &str) -> io::Result<bool> {
+    let tmp = path.with_extension(format!("{}.tmp", random_scope()));
+    let mut f = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(PRIVATE_FILE)
+        .open(&tmp)?;
+    let written = f.write_all(content.as_bytes()).and_then(|()| f.sync_all());
+    drop(f);
+    let linked = written.and_then(|()| fs::hard_link(&tmp, path));
+    let _ = fs::remove_file(&tmp);
+    match linked {
+        Ok(()) => Ok(true),
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+fn identity(home: &Path) -> io::Result<String> {
+    let real = home.canonicalize()?;
+    Ok(format!("{}\n{}", fs::metadata(&real)?.ino(), real.display()))
+}
+
+/// The data directory's scope, made on first use (two processes starting at once
+/// agree: the file is created only once, then read).
+pub fn scope_of(home: &Path) -> io::Result<Scope> {
+    json::private_dir(home)?;
+    let path = home.join(SCOPE_FILE);
+    let id = match fs::read_to_string(&path) {
+        Ok(s) if valid(s.trim()) => s.trim().to_owned(),
+        Ok(_) => return Err(io::Error::other(format!("{} is not a scope", path.display()))),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            create_new(&path, &random_scope())?;
+            let s = fs::read_to_string(&path)?;
+            if !valid(s.trim()) {
+                return Err(io::Error::other(format!("{} is not a scope", path.display())));
+            }
+            s.trim().to_owned()
+        }
+        Err(e) => return Err(e),
+    };
+    let here = identity(home)?;
+    let origin = home.join(ORIGIN_FILE);
+    if create_new(&origin, &here)? {
+        return Ok(Scope {
+            id,
+            copied_from: None,
+        });
+    }
+    let recorded = fs::read_to_string(&origin)?;
+    let (inode, at) = recorded.split_once('\n').unwrap_or((recorded.as_str(), ""));
+    if here.split_once('\n').is_some_and(|(i, _)| i == inode) {
+        if !here.ends_with(at) {
+            // The same directory, moved or renamed: it keeps its items.
+            json::write_text(&origin, &here)?;
+        }
+        return Ok(Scope {
+            id,
+            copied_from: None,
+        });
+    }
+    Ok(Scope {
+        id,
+        copied_from: Some(PathBuf::from(at)),
+    })
+}
+
+/// Makes `id` the data directory's scope (after a copy, a new one), made here.
+pub fn set_scope(home: &Path, id: &str) -> io::Result<()> {
+    json::write_text(&home.join(SCOPE_FILE), id)?;
+    json::write_text(&home.join(ORIGIN_FILE), &identity(home)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_scope_is_made_once_and_a_copy_of_the_directory_is_noticed() {
+        let d = tempfile::tempdir().unwrap();
+        let home = d.path().join("data");
+        let first = scope_of(&home).unwrap();
+        assert_eq!(first.copied_from, None);
+        assert_eq!(scope_of(&home).unwrap(), first);
+        // A copy: the same files in another directory (another inode).
+        let copy = d.path().join("copy");
+        fs::create_dir_all(&copy).unwrap();
+        for f in [SCOPE_FILE, ORIGIN_FILE] {
+            fs::copy(home.join(f), copy.join(f)).unwrap();
+        }
+        let copied = scope_of(&copy).unwrap();
+        assert_eq!(copied.id, first.id);
+        assert_eq!(copied.copied_from, Some(home.canonicalize().unwrap()));
+        let own = random_scope();
+        set_scope(&copy, &own).unwrap();
+        assert_ne!(own, first.id);
+        assert_eq!(
+            scope_of(&copy).unwrap(),
+            Scope {
+                id: own,
+                copied_from: None
+            }
+        );
+        // Moved (renamed): the same inode, still its own.
+        let moved = d.path().join("moved");
+        fs::rename(&home, &moved).unwrap();
+        assert_eq!(scope_of(&moved).unwrap().copied_from, None);
+    }
+
+    #[test]
+    fn processes_starting_at_once_agree_and_never_read_half_a_file() {
+        for _ in 0..20 {
+            let d = tempfile::tempdir().unwrap();
+            let home = d.path().join("data");
+            let scopes: Vec<Scope> = std::thread::scope(|s| {
+                let runs: Vec<_> = (0..8).map(|_| s.spawn(|| scope_of(&home).unwrap())).collect();
+                runs.into_iter().map(|r| r.join().unwrap()).collect()
+            });
+            assert!(scopes.iter().all(|s| *s == scopes[0]), "{scopes:?}");
+            let left: Vec<_> = fs::read_dir(&home)
+                .unwrap()
+                .flatten()
+                .map(|e| e.file_name())
+                .collect();
+            assert_eq!(left.len(), 2, "no temporary files left: {left:?}");
+        }
+    }
+}

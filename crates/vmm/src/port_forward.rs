@@ -1,0 +1,289 @@
+//! Host-side one-way port bridge manager (ADR 0023).
+//!
+//! Binds strictly to `127.0.0.1` (never `0.0.0.0`) and opens one stream over
+//! `ports.sock` (`vsock:7004`) per accepted host TCP connection. Pinned ports
+//! auto-forward whenever the guest reports them listening, and forwards close
+//! automatically (terminating active streams) when the guest server stops or
+//! the VM shuts down.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::Write;
+use std::net::{Ipv4Addr, Shutdown, TcpListener};
+use std::os::unix::net::UnixStream;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread::JoinHandle;
+
+use anclav_domain::{
+    GUEST_PORTS_MAX, GuestPort, PINNED_PORTS_MAX, PortStatus, is_reserved_port, sanitize_process_name,
+    validate_port,
+};
+
+use crate::port_forward_io::{LiveConns, accept_loop};
+use crate::status::StatusBoard;
+
+#[derive(Debug)]
+struct ActiveForward {
+    host_port: u16,
+    stop: Arc<AtomicBool>,
+    wake_tx: UnixStream,
+    live_conns: Arc<LiveConns>,
+    handle: Option<JoinHandle<()>>,
+}
+
+impl Drop for ActiveForward {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Release);
+        let _ = self.wake_tx.write_all(&[1]);
+        let _ = self.wake_tx.shutdown(Shutdown::Both);
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+        // Terminate any active keep-alive / WebSocket splices after accept stops.
+        self.live_conns.shutdown_all();
+    }
+}
+
+#[derive(Debug, Default)]
+struct PortState {
+    detected: Vec<GuestPort>,
+    pinned: BTreeSet<u16>,
+    forwards: BTreeMap<u16, ActiveForward>,
+}
+
+impl PortState {
+    fn snapshot(&self) -> Vec<PortStatus> {
+        self.detected
+            .iter()
+            .map(|p| PortStatus {
+                guest_port: p.port,
+                process: p.process.clone(),
+                host_port: self.forwards.get(&p.port).map(|f| f.host_port),
+                pinned: self.pinned.contains(&p.port),
+                listening: true,
+            })
+            .collect()
+    }
+}
+
+/// Manages host loopback listeners for one running VM.
+/// Lock order is strictly acyclic: `PortManager::state` → `StatusBoard::state`.
+#[derive(Debug)]
+pub struct PortManager {
+    ports_socket: PathBuf,
+    board: Arc<StatusBoard>,
+    state: Mutex<PortState>,
+    active_conns: Arc<AtomicUsize>,
+}
+
+impl PortManager {
+    pub fn new(ports_socket: PathBuf, board: Arc<StatusBoard>, pinned_ports: &[u16]) -> Arc<Self> {
+        let pinned = sanitize_pinned(pinned_ports.iter().copied());
+        Arc::new(Self {
+            ports_socket,
+            board,
+            state: Mutex::new(PortState {
+                detected: Vec::new(),
+                pinned,
+                forwards: BTreeMap::new(),
+            }),
+            active_conns: Arc::new(AtomicUsize::new(0)),
+        })
+    }
+
+    /// Replaces the guest's detected listening ports, closing forwards for ports
+    /// that stopped listening and auto-opening forwards for newly detected pinned ports.
+    pub fn update_detected(&self, ports: Vec<GuestPort>) {
+        let normalized = normalize_detected(ports);
+        let live_set: BTreeSet<u16> = normalized.iter().map(|p| p.port).collect();
+        let closed = {
+            let mut st = self.lock();
+            st.detected = normalized;
+            let gone: Vec<u16> = st
+                .forwards
+                .keys()
+                .copied()
+                .filter(|p| !live_set.contains(p))
+                .collect();
+            let mut closed = Vec::with_capacity(gone.len());
+            for port in gone {
+                if let Some(fwd) = st.forwards.remove(&port) {
+                    closed.push(fwd);
+                }
+            }
+            self.open_pinned_forwards(&mut st);
+            self.board.set_ports(st.snapshot());
+            closed
+        };
+        drop(closed);
+    }
+
+    /// Opens (or returns the already-open) host `127.0.0.1` forward for `guest_port`.
+    pub fn open(&self, guest_port: u16) -> Result<u16, String> {
+        validate_port(guest_port).map_err(|e| e.to_string())?;
+        let mut st = self.lock();
+        if let Some(existing) = st.forwards.get(&guest_port) {
+            return Ok(existing.host_port);
+        }
+        if !st.detected.iter().any(|p| p.port == guest_port) {
+            return Err(format!("port {guest_port} is not listening in the machine"));
+        }
+        let fwd = self.spawn_forward(guest_port)?;
+        let host_port = fwd.host_port;
+        st.forwards.insert(guest_port, fwd);
+        self.board.set_ports(st.snapshot());
+        Ok(host_port)
+    }
+
+    /// Closes an active host forward for `guest_port`, if any, terminating live splices.
+    pub fn close(&self, guest_port: u16) {
+        let removed = {
+            let mut st = self.lock();
+            let removed = st.forwards.remove(&guest_port);
+            self.board.set_ports(st.snapshot());
+            removed
+        };
+        drop(removed);
+    }
+
+    /// Replaces the pinned ports set live, auto-forwarding any currently listening pinned port.
+    pub fn set_pinned(&self, ports: Vec<u16>) {
+        let mut st = self.lock();
+        st.pinned = sanitize_pinned(ports);
+        self.open_pinned_forwards(&mut st);
+        self.board.set_ports(st.snapshot());
+    }
+
+    fn open_pinned_forwards(&self, st: &mut PortState) {
+        let to_open: Vec<u16> = st
+            .detected
+            .iter()
+            .map(|p| p.port)
+            .filter(|p| st.pinned.contains(p) && !st.forwards.contains_key(p))
+            .collect();
+        for port in to_open {
+            match self.spawn_forward(port) {
+                Ok(fwd) => {
+                    st.forwards.insert(port, fwd);
+                }
+                Err(e) => {
+                    eprintln!("anclav-vmm: auto-forward pinned port {port} failed: {e}");
+                }
+            }
+        }
+    }
+
+    /// Closes every active host listener, terminates live splices, and clears reported ports.
+    pub fn close_all(&self) {
+        let closed: Vec<ActiveForward> = {
+            let mut st = self.lock();
+            st.detected.clear();
+            let closed = std::mem::take(&mut st.forwards).into_values().collect();
+            self.board.set_ports(Vec::new());
+            closed
+        };
+        drop(closed);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn active_conns_count(&self) -> usize {
+        self.active_conns.load(Ordering::Acquire)
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, PortState> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn spawn_forward(&self, guest_port: u16) -> Result<ActiveForward, String> {
+        // Strictly 127.0.0.1 only: never expose guest servers on LAN interfaces.
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, guest_port))
+            .or_else(|_| TcpListener::bind((Ipv4Addr::LOCALHOST, 0)))
+            .map_err(|e| format!("bind 127.0.0.1 for port {guest_port}: {e}"))?;
+        listener
+            .set_nonblocking(true)
+            .map_err(|e| format!("configure port {guest_port} listener: {e}"))?;
+        let host_port = listener
+            .local_addr()
+            .map_err(|e| format!("read bound port: {e}"))?
+            .port();
+        let (wake_rx, wake_tx) =
+            UnixStream::pair().map_err(|e| format!("create wake channel for port {guest_port}: {e}"))?;
+        wake_rx
+            .set_nonblocking(true)
+            .map_err(|e| format!("configure wake channel for port {guest_port}: {e}"))?;
+        let stop = Arc::new(AtomicBool::new(false));
+        let thread_stop = Arc::clone(&stop);
+        let live_conns = Arc::new(LiveConns::default());
+        let thread_live = Arc::clone(&live_conns);
+        let socket = self.ports_socket.clone();
+        let active = Arc::clone(&self.active_conns);
+        let handle = std::thread::Builder::new()
+            .name(format!("port-fwd-{guest_port}"))
+            .spawn(move || {
+                accept_loop(
+                    &listener,
+                    &wake_rx,
+                    &thread_stop,
+                    &socket,
+                    guest_port,
+                    &active,
+                    &thread_live,
+                );
+            })
+            .map_err(|e| format!("spawn port forwarder: {e}"))?;
+        Ok(ActiveForward {
+            host_port,
+            stop,
+            wake_tx,
+            live_conns,
+            handle: Some(handle),
+        })
+    }
+}
+
+impl Drop for PortManager {
+    fn drop(&mut self) {
+        self.close_all();
+    }
+}
+
+fn sanitize_pinned(ports: impl IntoIterator<Item = u16>) -> BTreeSet<u16> {
+    let mut set = BTreeSet::new();
+    for port in ports {
+        if !is_reserved_port(port) {
+            set.insert(port);
+            if set.len() >= PINNED_PORTS_MAX {
+                break;
+            }
+        }
+    }
+    set
+}
+
+fn normalize_detected(ports: Vec<GuestPort>) -> Vec<GuestPort> {
+    let mut by_port: BTreeMap<u16, String> = BTreeMap::new();
+    for entry in ports {
+        if is_reserved_port(entry.port) {
+            continue;
+        }
+        let proc_name = sanitize_process_name(&entry.process);
+        by_port
+            .entry(entry.port)
+            .and_modify(|existing| {
+                if existing.is_empty() && !proc_name.is_empty() {
+                    existing.clone_from(&proc_name);
+                }
+            })
+            .or_insert(proc_name);
+    }
+    by_port
+        .into_iter()
+        .take(GUEST_PORTS_MAX)
+        .map(|(port, process)| GuestPort { port, process })
+        .collect()
+}
+
+#[cfg(test)]
+#[path = "port_forward_tests.rs"]
+mod tests;

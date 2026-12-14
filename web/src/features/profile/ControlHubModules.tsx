@@ -1,0 +1,197 @@
+/* Section 3 of the Control Hub: «Connected modules» — crisp 1-line hairline-divided
+   rows strictly for active optional modules (AI Agents, Isolated Browser, Vault,
+   Device Identity) plus «+ Manage modules». Ports live in the top VM status strip
+   with zero duplication. */
+import { useEffect, useState, type ReactNode } from 'react'
+import {
+  BotIcon, ChevronRightIcon, CompassIcon, CpuIcon, KeyRoundIcon, PlusIcon,
+} from 'lucide-react'
+
+import { api, type HarnessesView, type ProfileDetail, type VaultEntrySummary } from '~/shared/api'
+import { t, tn } from '~/shared/i18n'
+import { useLoad } from '~/shared/lib/use-load'
+import { subscribeHarnesses, usePendingHarness } from '~/shared/machine-work'
+import { profileModulesOf } from '~/shared/profile-modes'
+import { useProfileSummary } from '~/shared/profiles-store'
+import { Button, InlineButton } from '~/shared/ui/button'
+import { ListRowButton } from '~/shared/ui/list-row'
+import { Spinner } from '~/shared/ui/spinner'
+import { VisibleText } from '~/shared/ui/visible-text'
+
+import type { ProfileView } from './profile-view'
+
+function ModuleRow({
+  moduleKey,
+  icon,
+  label,
+  summary,
+  onClick,
+}: {
+  moduleKey: string
+  icon: ReactNode
+  label: string
+  summary: ReactNode
+  onClick: () => void
+}) {
+  return (
+    <ListRowButton
+      flush
+      size="picker"
+      data-module-row={moduleKey}
+      leading={icon}
+      label={label}
+      note={summary}
+      trailing={(
+        <ChevronRightIcon
+          aria-hidden
+          className="size-3.5 text-muted-foreground transition-transform duration-hover ease-out group-hover:translate-x-0.5 motion-reduce:transition-none motion-reduce:transform-none"
+        />
+      )}
+      className="group px-2 transition-[background-color,scale,transform] duration-press ease-out active:scale-[0.99] motion-reduce:transition-none motion-reduce:transform-none motion-reduce:active:scale-100"
+      onClick={onClick}
+    />
+  )
+}
+
+function AgentsModuleRow({ id, onOpen }: { id: string; onOpen: () => void }) {
+  const harnesses = useLoad(() => api.harnesses(id), id)
+  const [live, setLive] = useState<{ id: string; view: HarnessesView } | null>(null)
+  useEffect(() => subscribeHarnesses(id, view => setLive({ id, view })), [id])
+  const pendingHarness = usePendingHarness(id)
+  const profileSummary = useProfileSummary(id)
+
+  const view = live?.id === id ? live.view : harnesses.state.status === 'ready' ? harnesses.state.value : null
+  const installed = view ? view.harnesses.filter(h => h.installed !== null) : null
+  const activeInstallId = pendingHarness ?? profileSummary?.install?.package ?? null
+  const activeTitle = activeInstallId
+    ? (view?.harnesses.find(h => h.id === activeInstallId)?.title ?? activeInstallId)
+    : null
+
+  const summary = activeTitle ? (
+    <span className="inline-flex items-center gap-1.5">
+      <Spinner size="xs" />
+      <span>{t('Installing {harnesses}…', { harnesses: activeTitle })}</span>
+    </span>
+  ) : installed === null ? null : installed.length === 0 ? (
+    t('None installed')
+  ) : (
+    `${tn(installed.length, { one: 'Installed {n}', other: 'Installed {n}' })} · ${installed.slice(0, 3).map(h => h.title).join(', ')}`
+  )
+
+  return (
+    <ModuleRow
+      moduleKey="providers"
+      icon={<BotIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />}
+      label={t('AI Agents')}
+      summary={summary}
+      onClick={onOpen}
+    />
+  )
+}
+
+function browserSummary(profile: ProfileDetail, running: boolean): string {
+  if (profile.browserCap === 'noLayer') return t('Needs Browser component')
+  if (profile.browserCap === 'onServer') return t('Unavailable on server')
+  if (profile.browserCap === 'needsRestart') return t('Restart to enable')
+  if (running && profile.browserWaiting) return t('Page waiting')
+  return running ? t('Ready') : t('Ready on start')
+}
+
+function VaultModuleRow({ id, onOpen }: { id: string; onOpen: () => void }) {
+  const [loaded, setLoaded] = useState<{ id: string; entries: VaultEntrySummary[] } | null>(null)
+  useEffect(() => {
+    let live = true
+    api.listVaultEntries(id).then(
+      entries => { if (live) setLoaded({ id, entries }) },
+      () => { if (live) setLoaded({ id, entries: [] }) },
+    )
+    return () => { live = false }
+  }, [id])
+
+  const entries = loaded?.id === id ? loaded.entries : null
+  const totpCount = entries ? entries.filter(e => e.hasTotp).length : 0
+  const summary = entries === null
+    ? t('Enabled')
+    : entries.length === 0
+      ? t('No saved items')
+      : totpCount > 0
+        ? `${tn(entries.length, { one: '{n} item', other: '{n} items' })} · ${tn(totpCount, { one: '{n} 2FA', other: '{n} 2FA' })}`
+        : tn(entries.length, { one: '{n} item', other: '{n} items' })
+
+  return (
+    <ModuleRow
+      moduleKey="vault"
+      icon={<KeyRoundIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />}
+      label={t('Vault')}
+      summary={summary}
+      onClick={onOpen}
+    />
+  )
+}
+
+export function ControlHubModules({
+  profile,
+  running,
+  onOpen,
+}: {
+  profile: ProfileDetail
+  running: boolean
+  onOpen: (view: ProfileView) => void
+}) {
+  const modules = profileModulesOf(profile)
+  const showBrowserRow = modules.browserEnabled
+  const hasAnyOptionalModule = modules.agentsEnabled || showBrowserRow || Boolean(modules.vaultEnabled) || modules.personaEnabled
+  const deviceSummary = [
+    profile.device.hostname,
+    profile.device.locale.replace(/\.UTF-8$/i, '').replace('_', '-'),
+    profile.device.timezone,
+  ].filter(Boolean).join(' · ')
+
+  return (
+    <section data-control-hub-modules className="flex flex-col gap-2">
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-sm font-medium text-foreground">{t('Connected modules')}</h2>
+        <Button size="xs" variant="ghost-muted" onClick={() => onOpen('modules')}>
+          <PlusIcon aria-hidden />
+          <span>{t('Manage modules')}</span>
+        </Button>
+      </div>
+
+      {hasAnyOptionalModule ? (
+        <div className="divide-y divide-border/60 border-y border-border/60">
+          {modules.agentsEnabled ? (
+            <AgentsModuleRow id={profile.id} onOpen={() => onOpen('providers')} />
+          ) : null}
+          {showBrowserRow ? (
+            <ModuleRow
+              moduleKey="browser"
+              icon={<CompassIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />}
+              label={t('Isolated Browser')}
+              summary={browserSummary(profile, running)}
+              onClick={() => onOpen('browser')}
+            />
+          ) : null}
+          {modules.vaultEnabled ? (
+            <VaultModuleRow id={profile.id} onOpen={() => onOpen('vault')} />
+          ) : null}
+          {modules.personaEnabled ? (
+            <ModuleRow
+              moduleKey="device"
+              icon={<CpuIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />}
+              label={t('Device Identity')}
+              summary={<VisibleText text={deviceSummary} />}
+              onClick={() => onOpen('device')}
+            />
+          ) : null}
+        </div>
+      ) : (
+        <p className="text-xs text-muted-foreground">
+          {t('Optional modules like AI Agents, Isolated Browser, Vault, and Device Identity are off.')}{' '}
+          <InlineButton tone="muted" onClick={() => onOpen('modules')}>
+            {t('Manage modules')}
+          </InlineButton>
+        </p>
+      )}
+    </section>
+  )
+}

@@ -1,0 +1,98 @@
+/* Korean for the secret stores (ADR 0021): Settings → Secrets, the move, the
+   unlock dialog and their failures. */
+export const koSecrets: Record<string, string> = {
+  'Keychain': '키체인',
+  'Loading the secret stores': '시크릿 저장소 불러오는 중',
+  'Check': '확인',
+  'Unlock': '잠금 해제',
+  'Built into this computer. The default.': '이 컴퓨터에 내장되어 있습니다. 기본값.',
+  "macOS asks once for your password or Touch ID for a single master key in Keychain. All proxy passwords, server keys, and API keys are encrypted locally with it — you won't be asked again.":
+    'macOS가 키체인의 단일 마스터 키 접근을 위해 비밀번호 또는 Touch ID를 한 번 요청합니다. 모든 프록시 비밀번호, 서버 키, API 키가 이 키로 로컬 암호화되며 다시 묻지 않습니다.',
+  'Through its command line; the 1Password app asks you.': '명령줄을 통해 연동되며 1Password 앱에서 승인을 요청합니다.',
+  'Through its command line; unlocked once per run.': '명령줄을 통해 연동되며 실행당 한 번 잠금을 해제합니다.',
+  'Ready': '준비됨',
+  'Locked': '잠김',
+  'Not signed in': '로그인되지 않음',
+  'Command line not installed': '명령줄 도구가 설치되지 않음',
+  'Install it in Terminal, then press «Check»:': '터미널에서 설치한 뒤 “확인”을 누르세요:',
+  'In the 1Password app turn on Settings → Developer → «Integrate with 1Password CLI».':
+    '1Password 앱에서 설정 → 개발자 → “1Password CLI와 통합”을 켜세요.',
+  'Sign in once in Terminal: bw login': '터미널에서 한 번 로그인하세요: bw login',
+  'Move secrets to {store}?': '시크릿을 {store}(으)로 이동할까요?',
+  'Every profile’s and server’s secrets are copied to {store} and checked; then {store} is used and the copies in {from} are removed. If anything fails, nothing changes.':
+    '모든 프로필과 서버의 시크릿을 {store}(으)로 복사해 검증한 뒤 {store}을(를) 사용하고 {from}의 사본을 삭제합니다. 실패 시 아무것도 변경되지 않습니다.',
+  'Vault': '볼트',
+  'Made on first use if there is none of this name.': '이 이름의 볼트가 없으면 처음 사용할 때 자동 생성됩니다.',
+  'Organisation collection (optional)': '조직 컬렉션 (선택)',
+  'A collection id, in place of the folder.': '폴더 대신 사용할 컬렉션 ID입니다.',
+  'No profile or server keeps secrets yet: only the store changes.':
+    '아직 시크릿을 저장한 프로필이나 서버가 없어 저장소 설정만 변경됩니다.',
+  'Profiles and servers': '프로필 및 서버',
+  'Server {name}': '서버 {name}',
+  'Without a profile': '프로필 없음',
+  'Waiting': '대기 중',
+  'Moving…': '이동 중…',
+  'Moved': '이동됨',
+  'Put back': '되돌림',
+  'Nothing was moved': '이동된 항목 없음',
+  'Move secrets': '시크릿 이동',
+  '{n} item of secrets moved to {store}|{n} items of secrets moved to {store}':
+    '시크릿 항목 {n}개가 {store}(으)로 이동되었습니다',
+  '{store} kept {n} old copies: remove them there by hand.': '{store}에 이전 사본 {n}개가 남아 있습니다. 직접 삭제하세요.',
+  'Unlock Bitwarden': 'Bitwarden 잠금 해제',
+  'The master password unlocks it for this run of anclav; it is not kept.':
+    '마스터 비밀번호는 이번 anclav 실행 동안만 잠금을 해제하며 저장되지 않습니다.',
+  'Master password': '마스터 비밀번호',
+  '{store} is unlocked': '{store} 잠금 해제됨',
+  '{store} is locked: unlock it, then try again.': '{store}이(가) 잠겨 있습니다. 잠금을 해제한 뒤 다시 시도하세요.',
+  'The master password of {store} is not right.': '{store}의 마스터 비밀번호가 올바르지 않습니다.',
+  '{store} is not signed in.': '{store}에 로그인되어 있지 않습니다.',
+  'The command line of {store} is not installed. Install it in Terminal: {command}':
+    '{store} 명령줄 도구가 설치되지 않았습니다. 터미널에서 설치하세요: {command}',
+  'The command line of {store} is not installed.': '{store} 명령줄 도구가 설치되지 않았습니다.',
+  '{store} did not answer in time: confirm in its app, then try again.':
+    '{store}이(가) 제시간에 응답하지 않았습니다. 해당 앱에서 승인한 뒤 다시 시도하세요.',
+  '{store} could not keep or read the secrets.': '{store}에서 시크릿을 저장하거나 읽지 못했습니다.',
+  'A collection id is letters, digits and dashes.': '컬렉션 ID는 영문자, 숫자, 하이픈만 사용할 수 있습니다.',
+  'A vault or folder needs a name of up to 100 characters, not starting with «-».':
+    '볼트 또는 폴더 이름은 “-”로 시작하지 않는 최대 100자여야 합니다.',
+  'The secrets are kept there already, under another name.': '시크릿이 다른 이름으로 이미 해당 위치에 보관되어 있습니다.',
+  '{n} secret items could not be written again and are lost.': '시크릿 항목 {n}개를 다시 기록하지 못해 유실되었습니다.',
+  'The two stores are one place under two names: nothing was removed.':
+    '두 저장소가 이름만 다른 동일한 위치이므로 아무것도 삭제하지 않았습니다.',
+  '{n} copies stayed in {store}: remove them there by hand.': '{store}에 사본 {n}개가 남아 있습니다. 직접 삭제하세요.',
+  'Recovery key': '복구 키',
+  'Show recovery key…': '복구 키 보기…',
+  'Restore from recovery key…': '복구 키로 복원…',
+  'Reveal': '표시',
+  'Hide': '숨기기',
+  'Copy': '복사',
+  'Restore from recovery key': '복구 키로 복원',
+  'Restore key': '키 복원',
+  'Recovery key verified and saved to macOS Keychain': '복구 키를 확인하고 macOS 키체인에 저장했습니다',
+  'Enter a valid recovery key in ANCL-XXXXX-… format.': 'ANCL-XXXXX-… 형식의 올바른 복구 키를 입력하세요.',
+  'The recovery key has a typo (checksum mismatch). Check every character and try again.':
+    '복구 키에 오타가 있습니다(체크섬 불일치). 모든 문자를 확인한 뒤 다시 시도하세요.',
+  'Recovery keys are only available when using macOS Keychain.':
+    '복구 키는 macOS 키체인을 사용할 때만 이용할 수 있습니다.',
+  'Lock all machines': '모든 머신 잠그기',
+  'Immediately stops all running local machines, closes their windows, locks every encrypted disk, and clears cached vault keys from memory.':
+    '실행 중인 모든 로컬 머신을 즉시 중지하고 창을 닫으며, 암호화된 디스크를 모두 잠그고 메모리의 볼트 키 캐시를 지웁니다.',
+  'Lock all': '모두 잠그기',
+  'Locking all…': '모두 잠그는 중…',
+  'Lock all machines?': '모든 머신을 잠글까요?',
+  'Stops all running local machines, closes their windows, locks encrypted disks, and clears cached vault keys.':
+    '실행 중인 모든 로컬 머신을 중지하고 창을 닫으며, 암호화된 디스크를 잠그고 캐시된 볼트 키를 지웁니다.',
+  'Panic lock': '긴급 잠금',
+  '{n} machine|{n} machines': '머신 {n}대',
+  '{n} encrypted disk|{n} encrypted disks': '암호화 디스크 {n}개',
+  'Stopped {machines} · Locked {disks}': '{machines} 중지 · {disks} 잠금',
+  '{summary} · {failed}: {detail}': '{summary} · {failed}: {detail}',
+  'Your Secret Store is encrypted locally with one master key in macOS Keychain — switch to 1Password or Bitwarden anytime in Settings.': '시크릿 저장소는 macOS Keychain의 단일 마스터 키로 로컬 암호화되며, 설정에서 언제든지 1Password 또는 Bitwarden으로 전환할 수 있습니다.',
+  'Secret Store': '시크릿 저장소',
+  'Back up or restore the master key for the Secret Store in macOS Keychain.': 'macOS Keychain에서 시크릿 저장소의 마스터 키를 백업하거나 복원합니다.',
+  'Store this key offline. Anyone with it and your Secret Store file can read your saved secrets.': '이 키를 오프라인에 보관하세요. 이 키와 시크릿 저장소 파일이 있으면 저장된 시크릿을 읽을 수 있습니다.',
+  'Paste your saved recovery key to unlock the Secret Store in macOS Keychain on this computer.': '저장된 복구 키를 붙여 넣어 이 컴퓨터의 macOS Keychain에서 시크릿 저장소를 잠금 해제하세요.',
+  'Verified against the Secret Store before macOS Keychain is updated.': 'macOS Keychain을 업데이트하기 전에 시크릿 저장소와 대조하여 검증합니다.',
+  'This recovery key does not match this data directory’s Secret Store.': '이 복구 키는 이 데이터 디렉터리의 시크릿 저장소와 일치하지 않습니다.',
+}

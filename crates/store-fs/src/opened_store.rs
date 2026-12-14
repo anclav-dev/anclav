@@ -1,0 +1,161 @@
+//! A secret store opened (ADR 0021): the Keychain (or, in tests, files), 1Password
+//! or Bitwarden, as one type the vault keeps in use.
+
+use std::path::PathBuf;
+
+use anclav_app::{
+    AdapterError, ProxyVault, SecretStore, SecretVault, ServerVault, StoreKind, StoreState, StoreStatus,
+};
+use anclav_domain::{ProfileSecrets, ProxyId, ProxySecrets, ServerId, ServerSecrets, VaultId};
+
+use crate::bitwarden::{Bitwarden, BwPlace, BwSession};
+use crate::local_vault::LocalVault;
+use crate::manager_program::ProgramDirs;
+use crate::onepassword::OnePassword;
+use crate::store_settings::SecretStoreSettings;
+use crate::vault::FileVault;
+
+type PortResult<T> = Result<T, AdapterError>;
+
+/// One opened store.
+#[derive(Debug)]
+pub enum Store {
+    Keychain(LocalVault),
+    /// Stands in for the Keychain in tests.
+    Files(FileVault),
+    OnePassword(OnePassword),
+    Bitwarden(Bitwarden),
+}
+
+impl Store {
+    /// Wipes any in-process cached master key or Bitwarden session when cleared.
+    pub(crate) fn clear_cache(&self) {
+        match self {
+            Self::Keychain(v) => v.clear_cache(),
+            Self::Bitwarden(v) => v.clear_cache(),
+            Self::Files(_) | Self::OnePassword(_) => {}
+        }
+    }
+}
+
+macro_rules! each {
+    ($store:expr, $v:ident => $e:expr) => {
+        match $store {
+            Store::Keychain($v) => $e,
+            Store::Files($v) => $e,
+            Store::OnePassword($v) => $e,
+            Store::Bitwarden($v) => $e,
+        }
+    };
+}
+
+impl SecretVault for Store {
+    fn get(&self, key: &VaultId) -> PortResult<ProfileSecrets> {
+        each!(self, v => SecretVault::get(v, key))
+    }
+    fn set(&self, key: &VaultId, secrets: &ProfileSecrets) -> PortResult<()> {
+        each!(self, v => SecretVault::set(v, key, secrets))
+    }
+    fn keys(&self) -> PortResult<Vec<VaultId>> {
+        each!(self, v => v.keys())
+    }
+}
+
+impl ServerVault for Store {
+    fn get(&self, id: &ServerId) -> PortResult<ServerSecrets> {
+        each!(self, v => ServerVault::get(v, id))
+    }
+    fn set(&self, id: &ServerId, secrets: &ServerSecrets) -> PortResult<()> {
+        each!(self, v => ServerVault::set(v, id, secrets))
+    }
+}
+
+impl ProxyVault for Store {
+    fn get(&self, id: &ProxyId) -> PortResult<ProxySecrets> {
+        each!(self, v => ProxyVault::get(v, id))
+    }
+    fn set(&self, id: &ProxyId, secrets: &ProxySecrets) -> PortResult<()> {
+        each!(self, v => ProxyVault::set(v, id, secrets))
+    }
+}
+
+impl SecretStore for Store {
+    fn kind(&self) -> StoreKind {
+        match self {
+            Self::Keychain(_) | Self::Files(_) => StoreKind::Keychain,
+            Self::OnePassword(v) => v.kind(),
+            Self::Bitwarden(v) => v.kind(),
+        }
+    }
+    fn status(&self) -> StoreStatus {
+        match self {
+            Self::Keychain(_) | Self::Files(_) => StoreStatus {
+                kind: StoreKind::Keychain,
+                version: None,
+                state: StoreState::Ready,
+            },
+            Self::OnePassword(v) => v.status(),
+            Self::Bitwarden(v) => v.status(),
+        }
+    }
+    fn unlock(&self, password: Option<&str>) -> PortResult<()> {
+        match self {
+            Self::Keychain(_) | Self::Files(_) => Ok(()),
+            Self::OnePassword(v) => v.unlock(password),
+            Self::Bitwarden(v) => v.unlock(password),
+        }
+    }
+    fn place(&self) -> PortResult<String> {
+        match self {
+            Self::Keychain(v) => Ok(format!("keychain:{}", v.scope())),
+            Self::Files(v) => Ok(format!("files:{}", v.dir().display())),
+            Self::OnePassword(v) => v.place(),
+            Self::Bitwarden(v) => v.place(),
+        }
+    }
+    fn finish_move_out(&self) -> PortResult<()> {
+        match self {
+            Self::Keychain(v) => v.finish_move_out(),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// What opens a store: the data directory (`vault.enc`), where files stand in
+/// for the Keychain (test builds), where the managers' programs are, and this
+/// run's Bitwarden session.
+#[derive(Debug)]
+pub struct Opener {
+    pub home: PathBuf,
+    pub shared_scope: bool,
+    pub files: Option<PathBuf>,
+    pub dirs: ProgramDirs,
+    pub session: BwSession,
+}
+
+impl Opener {
+    pub fn open(&self, scope: &str, chosen: &SecretStoreSettings) -> Store {
+        let scope = scope.to_owned();
+        match chosen.kind {
+            StoreKind::Keychain => match &self.files {
+                Some(dir) => Store::Files(FileVault::new(dir)),
+                None => Store::Keychain(LocalVault::keychain(self.home.clone(), scope, self.shared_scope)),
+            },
+            StoreKind::OnePassword => Store::OnePassword(OnePassword::new(
+                scope,
+                chosen.onepassword_vault.clone(),
+                chosen.onepassword_account.clone(),
+                self.dirs.clone(),
+            )),
+            StoreKind::Bitwarden => Store::Bitwarden(Bitwarden::new(
+                scope,
+                chosen.bitwarden_collection.clone().map_or_else(
+                    || BwPlace::Folder(chosen.bitwarden_folder.clone()),
+                    BwPlace::Collection,
+                ),
+                self.session.clone(),
+                self.dirs.clone(),
+            )),
+        }
+    }
+}

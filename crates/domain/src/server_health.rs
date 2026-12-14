@@ -1,0 +1,299 @@
+//! What a server's check found, and whether machines can run there (ADR 0019).
+//!
+//! The check is a short POSIX script ([`probe`]) run with `sh -s` (the login
+//! shell may be anything); it prints `key=value` lines that [`ServerFacts::parse`]
+//! reads. A missing line reads as «not found», so an odd server is refused,
+//! never taken for a good one.
+
+use serde::{Deserialize, Serialize};
+
+use crate::server::Arch;
+use crate::server_part::{PartVersion, RemoteFolder, folder_line};
+
+/// The check's script after the line that sets `D`, the app's data folder there.
+pub const PROBE: &str = r#"
+echo "os=$(uname -s)"
+echo "machine=$(uname -m)"
+echo "kernel=$(uname -r)"
+if [ ! -e /dev/kvm ]; then echo kvm=missing
+elif [ -r /dev/kvm ] && [ -w /dev/kvm ]; then echo kvm=usable
+else echo kvm=denied; fi
+W="$D"; while [ ! -d "$W" ]; do W=$(dirname "$W"); done
+echo "free_kib=$(df -Pk "$W" 2>/dev/null | awk 'NR==2 {print $4}')"
+if command -v systemctl >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1
+then echo systemd_user=yes; else echo systemd_user=no; fi
+if command -v gocryptfs >/dev/null 2>&1 && [ -r /dev/fuse ] && [ -w /dev/fuse ] && (command -v fusermount3 >/dev/null 2>&1 || command -v fusermount >/dev/null 2>&1); then echo gocryptfs=yes; else echo gocryptfs=no; fi
+echo "linger=$(loginctl show-user "$(id -u)" -p Linger --value 2>/dev/null)"
+if [ -r /proc/swaps ] && [ "$(wc -l < /proc/swaps)" -gt 1 ]; then echo swap=on; else echo swap=off; fi
+[ -r "$D/current/VERSION" ] && echo "part=$(head -c 64 "$D/current/VERSION")"
+printf 'boot_id=%s\n' "$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || true)"
+exit 0
+"#;
+
+/// The check for a server whose app folder is `folder` (none: the default).
+pub fn probe(folder: Option<&RemoteFolder>) -> String {
+    format!("{}{PROBE}", folder_line(folder))
+}
+
+/// Minimum Linux kernel `(major, minor)` on `arm64` supporting KVM `MIDR_EL1` spoofing.
+pub const CPU_SPOOF_MIN_KERNEL: (u32, u32) = (6, 15);
+/// The least free space a server needs for the image and a first profile.
+pub const FREE_MIN_GIB: u64 = 10;
+const KIB: u64 = 1024;
+const GIB: u64 = 1024 * 1024 * 1024;
+/// Longest accepted kernel boot id (`/proc/sys/kernel/random/boot_id`).
+const BOOT_ID_MAX: usize = 64;
+
+/// Parses `(major, minor)` from a Linux `uname -r` release string
+/// (e.g. `"6.12.117+deb13-cloud-arm64"` -> `Some((6, 12))`).
+pub fn parse_kernel_version(raw: &str) -> Option<(u32, u32)> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed
+            .bytes()
+            .any(|b| b.is_ascii_control() || b.is_ascii_whitespace())
+    {
+        return None;
+    }
+    let (major_str, rest) = trimmed.split_once('.')?;
+    if major_str.is_empty() || !major_str.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let minor_len = rest.bytes().take_while(u8::is_ascii_digit).count();
+    if minor_len == 0 {
+        return None;
+    }
+    let minor_str = &rest[..minor_len];
+    if let Some(next) = rest.as_bytes().get(minor_len)
+        && !matches!(next, b'.' | b'-' | b'+')
+    {
+        return None;
+    }
+    let major = major_str.parse::<u32>().ok()?;
+    let minor = minor_str.parse::<u32>().ok()?;
+    Some((major, minor))
+}
+
+/// Validates a server kernel `boot_id`: 1–64 ASCII alphanumeric or `-` characters,
+/// not starting with `-` (covers standard Linux UUIDs and rejects control/shell bytes).
+pub fn parse_boot_id(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    let valid = !trimmed.is_empty()
+        && trimmed.len() <= BOOT_ID_MAX
+        && !trimmed.starts_with('-')
+        && trimmed.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
+    valid.then(|| trimmed.to_owned())
+}
+
+/// Whether the server's user may run virtual machines.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Kvm {
+    Usable,
+    /// `/dev/kvm` is there, but this user may not open it (not in the `kvm` group).
+    Denied,
+    /// No `/dev/kvm`: a VPS without nested virtualization, or KVM not loaded.
+    Missing,
+}
+
+/// What the check read on the server.
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each is one yes or no the check read on its own"
+)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ServerFacts {
+    /// `uname -s`: `Linux` for a server machines can run on.
+    pub os: String,
+    /// `uname -m`.
+    pub machine: String,
+    /// `uname -r`.
+    pub kernel: String,
+    pub kvm: Kvm,
+    /// Free space in the user's home; `None` when `df` said nothing.
+    pub free_bytes: Option<u64>,
+    /// The user's systemd manager answers (machines run as its services).
+    pub systemd_user: bool,
+    /// `gocryptfs` and `/dev/fuse`, needed by encrypted profiles only.
+    pub gocryptfs: bool,
+    /// The user's services outlive their sessions (`loginctl enable-linger`):
+    /// without it machines would stop when the app's connection ends.
+    #[serde(default)]
+    pub linger: bool,
+    /// Swap is on: the VMM's memory, with the secrets, may be written to disk.
+    #[serde(default)]
+    pub swap: bool,
+    /// The remote part's version in place there; `None` before an install.
+    #[serde(default)]
+    pub part: Option<PartVersion>,
+    /// The server kernel's current boot id (`/proc/sys/kernel/random/boot_id`);
+    /// changes on every reboot (ADR 0019, Phase 6).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub boot_id: Option<String>,
+}
+
+/// Why machines cannot run on a server; each is said with its fix in words.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", tag = "kind")]
+pub enum ServerProblem {
+    NotLinux,
+    /// A CPU family other than `x86_64` and `arm64`.
+    Arch,
+    NoKvm,
+    KvmDenied,
+    NoSystemdUser,
+    LowDisk {
+        free_gib: u64,
+    },
+    /// Services stop with the session; the install turns lingering on when
+    /// the server lets the user do it.
+    NoLinger,
+}
+
+impl ServerProblem {
+    /// Installing the remote part fixes it (or says what the person must do).
+    pub fn install_fixes(self) -> bool {
+        matches!(self, Self::NoLinger)
+    }
+}
+
+/// Which part of the way to a server failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ServerHop {
+    /// The proxy (cannot be reached, or refused the login).
+    Route,
+    /// The server itself (behind the route, if there is one).
+    Server,
+}
+
+/// A server's state as its last check left it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", tag = "state")]
+pub enum ServerHealth {
+    #[default]
+    Unchecked,
+    /// The app did not get in; `reason`: ssh's (or the route's) words.
+    Unreachable {
+        hop: ServerHop,
+        reason: String,
+    },
+    Checked {
+        facts: ServerFacts,
+    },
+}
+
+impl ServerHealth {
+    /// Machines can run there: checked, and nothing missing.
+    pub fn usable(&self) -> bool {
+        matches!(self, Self::Checked { facts } if facts.problems().is_empty())
+    }
+
+    /// Raw kernel release string (`uname -r`) from the last check, if present.
+    pub fn kernel_version(&self) -> Option<String> {
+        match self {
+            Self::Checked { facts } => facts.kernel_version(),
+            Self::Unchecked | Self::Unreachable { .. } => None,
+        }
+    }
+
+    /// Whether the checked server supports hardware ARM64 KVM `MIDR_EL1` CPU-ID spoofing
+    /// (Linux kernel `>= 6.15` on `arm64` with usable `/dev/kvm`).
+    pub fn supports_cpu_spoof(&self) -> bool {
+        matches!(self, Self::Checked { facts } if facts.supports_cpu_spoof())
+    }
+}
+
+impl ServerFacts {
+    /// Reads [`PROBE`]'s output; lines it does not know are skipped.
+    pub fn parse(output: &str) -> Self {
+        let get = |key: &str| {
+            output
+                .lines()
+                .filter_map(|l| l.split_once('='))
+                .find(|(k, _)| *k == key)
+                .map(|(_, v)| v.trim().to_owned())
+                .unwrap_or_default()
+        };
+        Self {
+            os: get("os"),
+            machine: get("machine"),
+            kernel: get("kernel"),
+            kvm: match get("kvm").as_str() {
+                "usable" => Kvm::Usable,
+                "denied" => Kvm::Denied,
+                _ => Kvm::Missing,
+            },
+            free_bytes: get("free_kib").parse::<u64>().ok().map(|k| k.saturating_mul(KIB)),
+            systemd_user: get("systemd_user") == "yes",
+            gocryptfs: get("gocryptfs") == "yes",
+            linger: get("linger") == "yes",
+            swap: get("swap") == "on",
+            part: PartVersion::try_from(get("part")).ok(),
+            boot_id: parse_boot_id(&get("boot_id")),
+        }
+    }
+
+    pub fn arch(&self) -> Option<Arch> {
+        Arch::from_uname(&self.machine)
+    }
+
+    /// Trimmed kernel release string (`uname -r`), or `None` when absent.
+    pub fn kernel_version(&self) -> Option<String> {
+        let trimmed = self.kernel.trim();
+        (!trimmed.is_empty()).then(|| trimmed.to_owned())
+    }
+
+    /// Parsed `(major, minor)` Linux kernel version from [`Self::kernel`].
+    pub fn parsed_kernel_version(&self) -> Option<(u32, u32)> {
+        parse_kernel_version(&self.kernel)
+    }
+
+    /// Whether this server supports ARM64 KVM `MIDR_EL1` spoofing (`Linux >= 6.15` on `arm64`).
+    /// Standard LTS kernels (6.1 / 6.6 / 6.12) remain usable for neutral KVM isolation.
+    pub fn supports_cpu_spoof(&self) -> bool {
+        self.os == "Linux"
+            && self.kvm == Kvm::Usable
+            && self.arch() == Some(Arch::Arm64)
+            && self
+                .parsed_kernel_version()
+                .is_some_and(|ver| ver >= CPU_SPOOF_MIN_KERNEL)
+    }
+
+    /// What keeps machines from running there; empty: they can.
+    pub fn problems(&self) -> Vec<ServerProblem> {
+        let mut found = Vec::new();
+        if self.os != "Linux" {
+            found.push(ServerProblem::NotLinux);
+        }
+        if self.arch().is_none() {
+            found.push(ServerProblem::Arch);
+        }
+        match self.kvm {
+            Kvm::Usable => {}
+            Kvm::Denied => found.push(ServerProblem::KvmDenied),
+            Kvm::Missing => found.push(ServerProblem::NoKvm),
+        }
+        if !self.systemd_user {
+            found.push(ServerProblem::NoSystemdUser);
+        }
+        let free = self.free_bytes.unwrap_or(0);
+        if free < FREE_MIN_GIB * GIB {
+            found.push(ServerProblem::LowDisk { free_gib: free / GIB });
+        }
+        if !self.linger {
+            found.push(ServerProblem::NoLinger);
+        }
+        found
+    }
+
+    /// The remote part may be installed: nothing missing but what the install
+    /// fixes itself.
+    pub fn installable(&self) -> bool {
+        self.problems().into_iter().all(ServerProblem::install_fixes)
+    }
+}
+
+#[cfg(test)]
+#[path = "server_health_tests.rs"]
+mod tests;

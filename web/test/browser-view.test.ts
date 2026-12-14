@@ -1,0 +1,186 @@
+/* The browser viewport fills 100% of its pane/window edge-to-edge at crisp 1:1
+   native pixels when `stage <= avail`, and strictly clamps `Xvnc <= avail` while
+   smoothly aspect-fit scaling once `fb` reaches the clamped target when `stage > avail`. */
+import { strict as assert } from 'node:assert'
+import { describe, it } from 'node:test'
+
+import {
+  applyViewportMode, clampViewport, MIN_BROWSER_HEIGHT, MIN_BROWSER_WIDTH, planViewport,
+} from '../src/features/browser/view-crop.ts'
+
+describe('the browser window’s live responsive viewport', () => {
+  it('fills 100% edge-to-edge in tall narrow split panes and maximized panes when <= avail', () => {
+    // Tall right split pane inside a 1920x1080 persona: zero black bars.
+    assert.deepEqual(clampViewport([680, 920], [1920, 1080]), { width: 680, height: 920 })
+    // Maximized pane inside a 2560x1440 persona: exact 1:1 fill.
+    assert.deepEqual(clampViewport([1728, 1040], [2560, 1440]), { width: 1728, height: 1040 })
+    // Floors fractional CSS pixels to exact integers so noVNC SetDesktopSize never loops.
+    assert.deepEqual(clampViewport([734.7, 899.4], [1920, 1080]), { width: 734, height: 899 })
+  })
+
+  it('clamps strictly to <= avail when the window exceeds a smaller claimed monitor', () => {
+    // 1366x768 Linux persona stretched in a large 2200x1200 host window.
+    assert.deepEqual(clampViewport([2200, 1200], [1366, 768]), { width: 1366, height: 768 })
+    // Windows 1366x768 (availHeight = 720): clamps each axis independently.
+    assert.deepEqual(clampViewport([1600, 600], [1366, 720]), { width: 1366, height: 600 })
+    assert.deepEqual(clampViewport([900, 900], [1366, 720]), { width: 900, height: 720 })
+    // macOS 1440x900 (availHeight = 824): never exceeds avail.
+    assert.deepEqual(clampViewport([1800, 1000], [1440, 824]), { width: 1440, height: 824 })
+  })
+
+  it('handles missing or non-positive stage dimensions gracefully', () => {
+    assert.equal(clampViewport(null, [1920, 1080]), null)
+    assert.equal(clampViewport([0, 800], [1920, 1080]), null)
+    assert.equal(clampViewport([800, 0], [1920, 1080]), null)
+    assert.deepEqual(clampViewport([800.9, 600.2], null), { width: 800, height: 600 })
+    assert.equal(planViewport(null, [1920, 1080], null), null)
+  })
+
+  it('keeps crisp 1:1 live resize when stage <= avail regardless of fb size', () => {
+    const plan = planViewport([1200, 800], [1920, 1080], [1200, 800])
+    assert.deepEqual(plan, {
+      target: { width: 1200, height: 800 },
+      exceedsAvail: false,
+      needsScaling: false,
+      scaleToStage: false,
+      hostStyle: { width: 1200, height: 800 },
+      resizeSession: true,
+      scaleViewport: false,
+    })
+
+    // Exact equality stage === avail stays 1:1 crisp without CSS scaling.
+    const exact = planViewport([1366, 768], [1366, 768], [1366, 768])
+    assert.equal(exact?.exceedsAvail, false)
+    assert.equal(exact?.needsScaling, false)
+    assert.equal(exact?.scaleToStage, false)
+    assert.equal(exact?.scaleViewport, false)
+    assert.equal(exact?.resizeSession, true)
+    assert.deepEqual(exact?.hostStyle, { width: 1366, height: 768 })
+  })
+
+  it('preserves aspect ratio above MIN_BROWSER dimensions in narrow panes and scales cleanly', () => {
+    assert.equal(MIN_BROWSER_WIDTH, 640)
+    assert.equal(MIN_BROWSER_HEIGHT, 420)
+    // Narrow 460x700 pane: virtual desktop scales to 640x974 (matching aspect ratio, <= 1920x1080).
+    assert.deepEqual(clampViewport([460, 700], [1920, 1080]), { width: 640, height: 974 })
+    // Very tall narrow 460x920 pane: height capped at avail 1080 while width stays 640.
+    assert.deepEqual(clampViewport([460, 920], [1920, 1080]), { width: 640, height: 1080 })
+    // Short wide pane below MIN_BROWSER_HEIGHT: scales up while staying <= avail.
+    assert.deepEqual(clampViewport([800, 300], [1366, 768]), { width: 1120, height: 420 })
+    // At exact minimum bounds: crisp 1:1 without scaling.
+    const atMin = planViewport([640, 420], [1920, 1080], [640, 420])
+    assert.equal(atMin?.needsScaling, false)
+    assert.equal(atMin?.scaleToStage, false)
+    assert.equal(atMin?.scaleViewport, false)
+    assert.equal(atMin?.resizeSession, true)
+
+    // Narrow 460x700 pane while fb is still old 800x700: asks Xvnc to resize to 640x974 first.
+    const resizing = planViewport([460, 700], [1920, 1080], [800, 700])
+    assert.deepEqual(resizing, {
+      target: { width: 640, height: 974 },
+      exceedsAvail: false,
+      needsScaling: true,
+      scaleToStage: false,
+      hostStyle: { width: 640, height: 974 },
+      resizeSession: true,
+      scaleViewport: false,
+    })
+
+    // Once Xvnc reaches 640x974: freeze resizeSession and enable scaleViewport to fit 460x700!
+    const fitted = planViewport([460, 700], [1920, 1080], [640, 974])
+    assert.deepEqual(fitted, {
+      target: { width: 640, height: 974 },
+      exceedsAvail: false,
+      needsScaling: true,
+      scaleToStage: true,
+      hostStyle: { width: '100%', height: '100%' },
+      resizeSession: false,
+      scaleViewport: true,
+    })
+  })
+
+  it('clamps Xvnc <= avail first, then switches to scaleViewport fill once fb matches, and cleanly reverts below avail', () => {
+    const avail: [number, number] = [1366, 768]
+
+    // 1. Start in a small split pane (stage <= avail): crisp 1:1 live resize.
+    const small = planViewport([900, 700], avail, [900, 700])
+    assert.equal(small?.scaleToStage, false)
+    assert.equal(small?.scaleViewport, false)
+    assert.equal(small?.resizeSession, true)
+    assert.deepEqual(small?.hostStyle, { width: 900, height: 700 })
+
+    // 2. User maximizes window to 1728x1050 (stage > avail), while Xvnc fb is still 900x700.
+    //    Container clamps to 1366x768 with resizeSession = true so Xvnc resizes to <= avail first!
+    const growing = planViewport([1728, 1050], avail, [900, 700])
+    assert.deepEqual(growing, {
+      target: { width: 1366, height: 768 },
+      exceedsAvail: true,
+      needsScaling: true,
+      scaleToStage: false,
+      hostStyle: { width: 1366, height: 768 },
+      resizeSession: true,
+      scaleViewport: false,
+    })
+
+    // 3. Xvnc finishes resizing to 1366x768 -> fb matches clamped target!
+    //    Freeze resizeSession = false, expand container to 100%, enable scaleViewport = true.
+    const scaled = planViewport([1728, 1050], avail, [1366, 768])
+    assert.deepEqual(scaled, {
+      target: { width: 1366, height: 768 },
+      exceedsAvail: true,
+      needsScaling: true,
+      scaleToStage: true,
+      hostStyle: { width: '100%', height: '100%' },
+      resizeSession: false,
+      scaleViewport: true,
+    })
+
+    // 4. User shrinks height below avail while width still exceeds avail (1600x600):
+    //    Target becomes 1366x600; while fb is still 1366x768, live-resize Xvnc to 1366x600 first.
+    const partialResizing = planViewport([1600, 600], avail, [1366, 768])
+    assert.equal(partialResizing?.scaleToStage, false)
+    assert.equal(partialResizing?.resizeSession, true)
+    assert.equal(partialResizing?.scaleViewport, false)
+    assert.deepEqual(partialResizing?.hostStyle, { width: 1366, height: 600 })
+
+    // 5. Once Xvnc reaches 1366x600, scale to fill the 1600x600 stage.
+    const partialScaled = planViewport([1600, 600], avail, [1366, 600])
+    assert.equal(partialScaled?.scaleToStage, true)
+    assert.equal(partialScaled?.resizeSession, false)
+    assert.equal(partialScaled?.scaleViewport, true)
+    assert.deepEqual(partialScaled?.hostStyle, { width: '100%', height: '100%' })
+
+    // 6. User shrinks window back below avail (1024x640): reverts cleanly to 1:1 live resize!
+    const reverted = planViewport([1024, 640], avail, [1366, 600])
+    assert.deepEqual(reverted, {
+      target: { width: 1024, height: 640 },
+      exceedsAvail: false,
+      needsScaling: false,
+      scaleToStage: false,
+      hostStyle: { width: 1024, height: 640 },
+      resizeSession: true,
+      scaleViewport: false,
+    })
+  })
+
+  it('applies RFB flags in safe order so Xvnc never receives SetDesktopSize > avail', () => {
+    const ops: string[] = []
+    let resizeSession = true
+    let scaleViewport = false
+    const mockRfb = {
+      get resizeSession() { return resizeSession },
+      set resizeSession(v: boolean) { resizeSession = v; ops.push(`resizeSession=${v}`) },
+      get scaleViewport() { return scaleViewport },
+      set scaleViewport(v: boolean) { scaleViewport = v; ops.push(`scaleViewport=${v}`) },
+    }
+
+    // Switching to scaled fill must disable resizeSession BEFORE enabling scaleViewport.
+    applyViewportMode(mockRfb, true)
+    assert.deepEqual(ops, ['resizeSession=false', 'scaleViewport=true'])
+
+    // Reverting to 1:1 live resize must disable scaleViewport BEFORE enabling resizeSession.
+    ops.length = 0
+    applyViewportMode(mockRfb, false)
+    assert.deepEqual(ops, ['scaleViewport=false', 'resizeSession=true'])
+  })
+})

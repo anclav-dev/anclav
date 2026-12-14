@@ -1,0 +1,218 @@
+{
+  "extName": {
+    "message": "перенос сессии anclav"
+  },
+  "extDescription": {
+    "message": "Переносит активную сессию текущей вкладки в профиль anclav через локальный Native Messaging на этом компьютере."
+  },
+  "actionTitle": {
+    "message": "Перенести в anclav"
+  },
+  "statusConnecting": {
+    "message": "Подключение..."
+  },
+  "statusConnected": {
+    "message": "Подключено"
+  },
+  "statusHelperNeeded": {
+    "message": "Нужен помощник"
+  },
+  "statusReloadNeeded": {
+    "message": "Нужна перезагрузка"
+  },
+  "refreshButton": {
+    "message": "Обновить"
+  },
+  "refreshTooltip": {
+    "message": "Обновить профили и домены"
+  },
+  "staleWorkerTitle": {
+    "message": "Расширение обновилось на диске"
+  },
+  "staleWorkerBody": {
+    "message": "Перезагрузите расширение один раз, чтобы фоновый процесс обновился."
+  },
+  "reloadExtensionButton": {
+    "message": "Перезагрузить расширение"
+  },
+  "reloadExtensionFallback": {
+    "message": "Откройте chrome://extensions и нажмите Обновить на карточке anclav."
+  },
+  "domainsHeading": {
+    "message": "Активный сайт"
+  },
+  "domainsGroupAria": {
+    "message": "Домены"
+  },
+  "domainsEmpty": {
+    "message": "Откройте страницу http или https, чтобы перенести её сессию."
+  },
+  "clearSelection": {
+    "message": "Снять все"
+  },
+  "selectAllDomains": {
+    "message": "Выбрать все"
+  },
+  "browserHintsHeading": {
+    "message": "Параметры этого браузера"
+  },
+  "transferModeAria": {
+    "message": "Режим переноса"
+  },
+  "modeReviewTab": {
+    "message": "Проверить в anclav"
+  },
+  "modeQuickTab": {
+    "message": "Быстрый импорт"
+  },
+  "reviewModeDesc": {
+    "message": "Сравните отпечаток браузера и выберите или создайте подходящий профиль в anclav."
+  },
+  "reviewCompareButton": {
+    "message": "Проверить и сравнить в anclav"
+  },
+  "openingReviewButton": {
+    "message": "Открытие anclav..."
+  },
+  "targetProfileLabel": {
+    "message": "Целевой профиль"
+  },
+  "profilesReadyCount": {
+    "message": "Готово: $COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "2"
+      }
+    }
+  },
+  "alignFingerprintLabel": {
+    "message": "Выровнять язык, часовой пояс и экран"
+  },
+  "quickImportOneCookie": {
+    "message": "Импортировать 1 cookie"
+  },
+  "quickImportManyCookies": {
+    "message": "Импортировать cookie ($COUNT$)",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "14"
+      }
+    }
+  },
+  "quickImportNowGeneric": {
+    "message": "Импортировать cookie"
+  },
+  "transferringButton": {
+    "message": "Импорт..."
+  },
+  "noProfilesQuickHint": {
+    "message": "Сначала создайте профиль в anclav или переключитесь на Проверить в anclav."
+  },
+  "honestNote": {
+    "message": "Профиль использует собственный выходной IP и движок Firefox; некоторые сайты могут снова запросить вход."
+  },
+  "stagedOneCookie": {
+    "message": "Открыто в anclav: 1 cookie готов к проверке."
+  },
+  "stagedManyCookies": {
+    "message": "Открыто в anclav: к проверке готово cookie ($COUNT$).",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "14"
+      }
+    }
+  },
+  "nativeHostUnavailableOption": {
+    "message": "Локальный помощник anclav недоступен"
+  },
+  "nativeHostUnreachableTitle": {
+    "message": "Не удалось связаться с помощником anclav на этом компьютере."
+  },
+  "nativeHostInstallHint": {
+    "message": "Выполните anclav native-host install или откройте настройки anclav, чтобы зарегистрировать локальный помощник."
+  },
+  "noProfilesFound": {
+    "message": "Профили не найдены"
+  },
+  "profileStateNoBrowser": {
+    "message": "Нет браузера"
+  },
+  "profileStateRunning": {
+    "message": "Работает"
+  },
+  "profileStateStopped": {
+    "message": "Остановлен"
+  },
+  "enableBrowserHint": {
+    "message": "Сначала включите браузер для этого профиля."
+  },
+  "startProfileHint": {
+    "message": "Запустите этот профиль перед переносом сессии."
+  },
+  "cookieCountOneAria": {
+    "message": "1 cookie"
+  },
+  "cookieCountAria": {
+    "message": "Cookie: $COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "14"
+      }
+    }
+  },
+  "alignedFieldsPrefix": {
+    "message": "Выровнено: $FIELDS$",
+    "placeholders": {
+      "fields": {
+        "content": "$1",
+        "example": "language, timezone, screen"
+      }
+    }
+  },
+  "transferredOneCookie": {
+    "message": "В anclav импортирован 1 cookie."
+  },
+  "transferredManyCookies": {
+    "message": "В anclav импортировано cookie: $COUNT$.",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "14"
+      }
+    }
+  },
+  "transferFailed": {
+    "message": "Не удалось перенести сессию."
+  },
+  "errLoadProfiles": {
+    "message": "Не удалось загрузить профили из anclav."
+  },
+  "errSelectDomain": {
+    "message": "Выберите хотя бы один домен для переноса."
+  },
+  "errDomainNotInChain": {
+    "message": "Запрошенный домен не входит в цепочку входа активной вкладки."
+  },
+  "errPayloadTooLarge": {
+    "message": "Размер данных переноса превышает локальный лимит 1 МиБ."
+  },
+  "warnTrimmedOneCookie": {
+    "message": "Пропущен 1 cookie, чтобы уложиться в локальный лимит 1 МиБ."
+  },
+  "warnTrimmedManyCookies": {
+    "message": "Пропущено cookie ($COUNT$), чтобы уложиться в локальный лимит 1 МиБ.",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "errUnknownAction": {
+    "message": "Неизвестное действие."
+  }
+}

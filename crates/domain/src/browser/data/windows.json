@@ -1,0 +1,1595 @@
+{
+ "bar": 48,
+ "colorDepth": 24,
+ "fonts": {
+  "carried": [
+   "Twemoji Mozilla"
+  ],
+  "essential": [
+   "Arial",
+   "Arial Black",
+   "Bahnschrift",
+   "Calibri",
+   "Calibri Light",
+   "Cambria",
+   "Cambria Math",
+   "Candara",
+   "Candara Light",
+   "Comic Sans MS",
+   "Consolas",
+   "Constantia",
+   "Corbel",
+   "Corbel Light",
+   "Courier",
+   "Courier New",
+   "Ebrima",
+   "Franklin Gothic Medium",
+   "Gabriola",
+   "Gadugi",
+   "Georgia",
+   "Helvetica",
+   "Impact",
+   "Ink Free",
+   "Javanese Text",
+   "Leelawadee UI",
+   "Leelawadee UI Semilight",
+   "Lucida Console",
+   "Lucida Sans Unicode",
+   "MS Gothic",
+   "MS PGothic",
+   "MS Sans Serif",
+   "MS Serif",
+   "MS UI Gothic",
+   "MV Boli",
+   "Malgun Gothic",
+   "Malgun Gothic Semilight",
+   "Marlett",
+   "Microsoft Himalaya",
+   "Microsoft JhengHei",
+   "Microsoft JhengHei Light",
+   "Microsoft JhengHei UI",
+   "Microsoft JhengHei UI Light",
+   "Microsoft New Tai Lue",
+   "Microsoft PhagsPa",
+   "Microsoft Sans Serif",
+   "Microsoft Tai Le",
+   "Microsoft YaHei",
+   "Microsoft YaHei Light",
+   "Microsoft YaHei UI",
+   "Microsoft YaHei UI Light",
+   "Microsoft Yi Baiti",
+   "MingLiU-ExtB",
+   "MingLiU_HKSCS-ExtB",
+   "MingLiU_MSCS-ExtB",
+   "Mongolian Baiti",
+   "Myanmar Text",
+   "NSimSun",
+   "Nirmala Text",
+   "Nirmala Text Semilight",
+   "Nirmala UI",
+   "Nirmala UI Semilight",
+   "PMingLiU-ExtB",
+   "Palatino Linotype",
+   "Roman",
+   "Sans Serif Collection",
+   "Segoe Fluent Icons",
+   "Segoe MDL2 Assets",
+   "Segoe Print",
+   "Segoe Script",
+   "Segoe UI",
+   "Segoe UI Black",
+   "Segoe UI Emoji",
+   "Segoe UI Historic",
+   "Segoe UI Light",
+   "Segoe UI Semibold",
+   "Segoe UI Semilight",
+   "Segoe UI Symbol",
+   "Segoe UI Variable",
+   "Segoe UI Variable Display",
+   "Segoe UI Variable Small",
+   "Segoe UI Variable Text",
+   "SimSun",
+   "SimSun-ExtB",
+   "Sitka Banner",
+   "Sitka Display",
+   "Sitka Heading",
+   "Sitka Small",
+   "Sitka Subheading",
+   "Sitka Text",
+   "Small Fonts",
+   "Sylfaen",
+   "Symbol",
+   "Tahoma",
+   "Times",
+   "Times New Roman",
+   "Trebuchet MS",
+   "Twemoji Mozilla",
+   "Verdana",
+   "Webdings",
+   "Wingdings",
+   "Yu Gothic",
+   "Yu Gothic Light",
+   "Yu Gothic Medium",
+   "Yu Gothic UI",
+   "Yu Gothic UI Light",
+   "Yu Gothic UI Semibold",
+   "Yu Gothic UI Semilight",
+   "宋体",
+   "微軟正黑體",
+   "微軟正黑體 Light",
+   "微软雅黑",
+   "微软雅黑 Light",
+   "新宋体",
+   "新細明體-ExtB",
+   "游ゴシック",
+   "游ゴシック Light",
+   "游ゴシック Medium",
+   "細明體-ExtB",
+   "細明體_HKSCS-ExtB",
+   "細明體_MSCS-ExtB",
+   "맑은 고딕",
+   "맑은 고딕 Semilight",
+   "ＭＳ ゴシック",
+   "ＭＳ Ｐゴシック"
+  ],
+  "groups": [
+   {
+    "fonts": [
+     "Bodoni MT Condensed",
+     "Stencil",
+     "Perpetua Titling MT",
+     "Haettenschweiler",
+     "Matura MT Script Capitals",
+     "Elephant",
+     "Gill Sans MT Ext Condensed Bold",
+     "Palace Script MT",
+     "Modern No. 20",
+     "Perpetua",
+     "Wide Latin",
+     "Kunstler Script",
+     "Rockwell Extra Bold",
+     "Bell MT",
+     "Harrington",
+     "Vivaldi",
+     "Gill Sans Ultra Bold",
+     "Bookshelf Symbol 7",
+     "Rage Italic",
+     "Agency FB",
+     "Eras Bold ITC",
+     "Old English Text MT",
+     "Broadway",
+     "Copperplate Gothic Light",
+     "Snap ITC",
+     "Forte",
+     "Gigi",
+     "Rockwell Condensed",
+     "Colonna MT",
+     "Bauhaus 93",
+     "Poor Richard",
+     "Gill Sans MT",
+     "Centaur",
+     "MS Reference Specialty",
+     "Imprint MT Shadow",
+     "Copperplate Gothic Bold",
+     "Playbill",
+     "Harlow Solid Italic",
+     "Footlight MT Light",
+     "Viner Hand ITC",
+     "Bradley Hand ITC",
+     "Calisto MT",
+     "Eras Light ITC",
+     "Parchment",
+     "Bodoni MT Black",
+     "Engravers MT",
+     "Mistral",
+     "Goudy Stout",
+     "Pristina",
+     "Brush Script MT",
+     "High Tower Text",
+     "Niagara Solid",
+     "Ravie",
+     "Gill Sans MT Condensed",
+     "Informal Roman",
+     "Algerian",
+     "Maiandra GD",
+     "Tw Cen MT Condensed",
+     "Edwardian Script ITC",
+     "Britannic Bold",
+     "OCR A Extended",
+     "Bodoni MT Poster Compressed",
+     "Tempus Sans ITC",
+     "Eras Demi ITC",
+     "Jokerman",
+     "Niagara Engraved",
+     "Magneto",
+     "French Script MT",
+     "Tw Cen MT",
+     "Berlin Sans FB Demi",
+     "Tw Cen MT Condensed Extra Bold",
+     "Castellar",
+     "Script MT Bold",
+     "Freestyle Script",
+     "Blackadder ITC",
+     "Gloucester MT Extra Condensed",
+     "Bernard MT Condensed",
+     "Curlz MT",
+     "Felix Titling",
+     "Baskerville Old Face",
+     "Vladimir Script",
+     "Rockwell",
+     "Onyx",
+     "Kristen ITC",
+     "Bodoni MT",
+     "Cooper Black",
+     "Eras Medium ITC",
+     "Californian FB",
+     "Goudy Old Style",
+     "Gill Sans Ultra Bold Condensed",
+     "Papyrus",
+     "Chiller",
+     "Showcard Gothic",
+     "Juice ITC",
+     "Berlin Sans FB",
+     "MT Extra",
+     "Book Antiqua",
+     "Bookman Old Style",
+     "Century",
+     "Century Gothic",
+     "Century Schoolbook",
+     "Dubai",
+     "Franklin Gothic Book",
+     "Franklin Gothic Demi",
+     "Franklin Gothic Demi Cond",
+     "Franklin Gothic Heavy",
+     "Garamond",
+     "Lucida Bright",
+     "Lucida Calligraphy",
+     "Lucida Fax",
+     "Lucida Handwriting",
+     "Lucida Sans Typewriter",
+     "Monotype Corsiva",
+     "MS Outlook",
+     "MS Reference Sans Serif"
+    ],
+    "id": "office",
+    "kind": "bundle",
+    "prob": 0.602
+   },
+   {
+    "fonts": [
+     "Arial Nova",
+     "Georgia Pro",
+     "Gill Sans Nova",
+     "Neue Haas Grotesk Text Pro",
+     "Rockwell Nova",
+     "Verdana Pro"
+    ],
+    "id": "pan-euro",
+    "kind": "bundle",
+    "prob": 0.028
+   },
+   {
+    "fonts": [
+     "Caladea",
+     "Carlito",
+     "Liberation Sans",
+     "Liberation Serif",
+     "Liberation Mono",
+     "Liberation Sans Narrow",
+     "DejaVu Sans",
+     "DejaVu Serif",
+     "DejaVu Sans Mono",
+     "DejaVu Sans Condensed",
+     "DejaVu Serif Condensed",
+     "DejaVu Sans Light",
+     "DejaVu Math TeX Gyre",
+     "Source Sans 3",
+     "Source Serif 4",
+     "Source Code Pro",
+     "Noto Sans",
+     "Noto Serif",
+     "Noto Mono",
+     "Noto Sans Arabic",
+     "Noto Naskh Arabic",
+     "Noto Kufi Arabic",
+     "Noto Sans Hebrew",
+     "Noto Serif Hebrew",
+     "Noto Sans Armenian",
+     "Noto Serif Armenian",
+     "Noto Sans Georgian",
+     "Noto Serif Georgian",
+     "Noto Sans Lao",
+     "Noto Serif Lao",
+     "Noto Sans Lisu",
+     "Gentium Basic",
+     "Gentium Book Basic",
+     "Amiri",
+     "Amiri Quran",
+     "Scheherazade",
+     "Reem Kufi",
+     "David Libre",
+     "Alef",
+     "OpenSymbol",
+     "Rubik"
+    ],
+    "id": "libreoffice",
+    "kind": "bundle",
+    "prob": 0.066
+   },
+   {
+    "fonts": [
+     "Cascadia Code",
+     "Cascadia Mono"
+    ],
+    "id": "cascadia",
+    "kind": "bundle",
+    "prob": 0.1
+   },
+   {
+    "fonts": [
+     "Meslo LG S",
+     "Meslo LG M",
+     "Meslo LG L"
+    ],
+    "id": "meslo",
+    "kind": "bundle",
+    "prob": 0.04
+   },
+   {
+    "fonts": [
+     "Fira Code",
+     "Fira Mono",
+     "JetBrains Mono",
+     "Source Code Pro",
+     "Inconsolata",
+     "Hack",
+     "IBM Plex Mono",
+     "Roboto Mono",
+     "Anonymous Pro",
+     "Iosevka",
+     "Space Mono",
+     "Victor Mono",
+     "PT Mono",
+     "Overpass Mono"
+    ],
+    "id": "dev",
+    "kind": "alacarte",
+    "prob": 0.038,
+    "sizes": [
+     {
+      "n": 1,
+      "w": 0.321608
+     },
+     {
+      "n": 2,
+      "w": 0.241206
+     },
+     {
+      "n": 3,
+      "w": 0.170854
+     },
+     {
+      "n": 4,
+      "w": 0.110553
+     },
+     {
+      "n": 5,
+      "w": 0.070352
+     },
+     {
+      "n": 6,
+      "w": 0.045226
+     },
+     {
+      "n": 7,
+      "w": 0.025126
+     },
+     {
+      "n": 8,
+      "w": 0.015075
+     }
+    ]
+   },
+   {
+    "fonts": [
+     "Roboto",
+     "Open Sans",
+     "Lato",
+     "Montserrat",
+     "Poppins",
+     "Oswald",
+     "Raleway",
+     "Nunito",
+     "Nunito Sans",
+     "Inter",
+     "Roboto Condensed",
+     "Roboto Slab",
+     "Merriweather",
+     "Work Sans",
+     "Rubik",
+     "Mukta",
+     "PT Sans",
+     "PT Serif",
+     "Fira Sans",
+     "Josefin Sans",
+     "Bebas Neue",
+     "Barlow",
+     "Karla",
+     "DM Sans",
+     "Manrope",
+     "Quicksand",
+     "Playfair Display",
+     "Titillium Web",
+     "Cabin",
+     "Heebo",
+     "Source Sans 3",
+     "Source Serif 4"
+    ],
+    "id": "web",
+    "kind": "alacarte",
+    "prob": 0.088,
+    "sizes": [
+     {
+      "n": 1,
+      "w": 0.321608
+     },
+     {
+      "n": 2,
+      "w": 0.241206
+     },
+     {
+      "n": 3,
+      "w": 0.170854
+     },
+     {
+      "n": 4,
+      "w": 0.110553
+     },
+     {
+      "n": 5,
+      "w": 0.070352
+     },
+     {
+      "n": 6,
+      "w": 0.045226
+     },
+     {
+      "n": 7,
+      "w": 0.025126
+     },
+     {
+      "n": 8,
+      "w": 0.015075
+     }
+    ]
+   },
+   {
+    "fonts": [
+     "HoloLens MDL2 Assets"
+    ],
+    "id": "hololens",
+    "kind": "bundle",
+    "prob": 0.592
+   }
+  ],
+  "markers": [
+   "Segoe UI",
+   "Tahoma",
+   "Cambria Math",
+   "Nirmala UI"
+  ],
+  "shown": [
+   "Agency FB",
+   "Alef",
+   "Algerian",
+   "Amiri",
+   "Amiri Quran",
+   "Anonymous Pro",
+   "Arial",
+   "Arial Black",
+   "Arial Nova",
+   "Bahnschrift",
+   "Barlow",
+   "Baskerville Old Face",
+   "Bauhaus 93",
+   "Bebas Neue",
+   "Bell MT",
+   "Berlin Sans FB",
+   "Berlin Sans FB Demi",
+   "Bernard MT Condensed",
+   "Blackadder ITC",
+   "Bodoni MT",
+   "Bodoni MT Black",
+   "Bodoni MT Condensed",
+   "Bodoni MT Poster Compressed",
+   "Book Antiqua",
+   "Bookman Old Style",
+   "Bookshelf Symbol 7",
+   "Bradley Hand ITC",
+   "Britannic Bold",
+   "Broadway",
+   "Brush Script MT",
+   "Cabin",
+   "Caladea",
+   "Calibri",
+   "Calibri Light",
+   "Californian FB",
+   "Calisto MT",
+   "Cambria",
+   "Cambria Math",
+   "Candara",
+   "Candara Light",
+   "Carlito",
+   "Cascadia Code",
+   "Cascadia Mono",
+   "Castellar",
+   "Centaur",
+   "Century",
+   "Century Gothic",
+   "Century Schoolbook",
+   "Chiller",
+   "Colonna MT",
+   "Comic Sans MS",
+   "Consolas",
+   "Constantia",
+   "Cooper Black",
+   "Copperplate Gothic Bold",
+   "Copperplate Gothic Light",
+   "Corbel",
+   "Corbel Light",
+   "Courier",
+   "Courier New",
+   "Curlz MT",
+   "DM Sans",
+   "David Libre",
+   "DejaVu Math TeX Gyre",
+   "DejaVu Sans",
+   "DejaVu Sans Condensed",
+   "DejaVu Sans Light",
+   "DejaVu Sans Mono",
+   "DejaVu Serif",
+   "DejaVu Serif Condensed",
+   "Dubai",
+   "Ebrima",
+   "Edwardian Script ITC",
+   "Elephant",
+   "Engravers MT",
+   "Eras Bold ITC",
+   "Eras Demi ITC",
+   "Eras Light ITC",
+   "Eras Medium ITC",
+   "Felix Titling",
+   "Fira Code",
+   "Fira Mono",
+   "Fira Sans",
+   "Footlight MT Light",
+   "Forte",
+   "Franklin Gothic Book",
+   "Franklin Gothic Demi",
+   "Franklin Gothic Demi Cond",
+   "Franklin Gothic Heavy",
+   "Franklin Gothic Medium",
+   "Freestyle Script",
+   "French Script MT",
+   "Gabriola",
+   "Gadugi",
+   "Garamond",
+   "Gentium Basic",
+   "Gentium Book Basic",
+   "Georgia",
+   "Georgia Pro",
+   "Gigi",
+   "Gill Sans MT",
+   "Gill Sans MT Condensed",
+   "Gill Sans MT Ext Condensed Bold",
+   "Gill Sans Nova",
+   "Gill Sans Ultra Bold",
+   "Gill Sans Ultra Bold Condensed",
+   "Gloucester MT Extra Condensed",
+   "Goudy Old Style",
+   "Goudy Stout",
+   "Hack",
+   "Haettenschweiler",
+   "Harlow Solid Italic",
+   "Harrington",
+   "Heebo",
+   "Helvetica",
+   "High Tower Text",
+   "HoloLens MDL2 Assets",
+   "IBM Plex Mono",
+   "Impact",
+   "Imprint MT Shadow",
+   "Inconsolata",
+   "Informal Roman",
+   "Ink Free",
+   "Inter",
+   "Iosevka",
+   "Javanese Text",
+   "JetBrains Mono",
+   "Jokerman",
+   "Josefin Sans",
+   "Juice ITC",
+   "Karla",
+   "Kristen ITC",
+   "Kunstler Script",
+   "Lato",
+   "Leelawadee UI",
+   "Leelawadee UI Semilight",
+   "Liberation Mono",
+   "Liberation Sans",
+   "Liberation Sans Narrow",
+   "Liberation Serif",
+   "Lucida Bright",
+   "Lucida Calligraphy",
+   "Lucida Console",
+   "Lucida Fax",
+   "Lucida Handwriting",
+   "Lucida Sans Typewriter",
+   "Lucida Sans Unicode",
+   "MS Gothic",
+   "MS Outlook",
+   "MS PGothic",
+   "MS Reference Sans Serif",
+   "MS Reference Specialty",
+   "MS Sans Serif",
+   "MS Serif",
+   "MS UI Gothic",
+   "MT Extra",
+   "MV Boli",
+   "Magneto",
+   "Maiandra GD",
+   "Malgun Gothic",
+   "Malgun Gothic Semilight",
+   "Manrope",
+   "Marlett",
+   "Matura MT Script Capitals",
+   "Merriweather",
+   "Meslo LG L",
+   "Meslo LG M",
+   "Meslo LG S",
+   "Microsoft Himalaya",
+   "Microsoft JhengHei",
+   "Microsoft JhengHei Light",
+   "Microsoft JhengHei UI",
+   "Microsoft JhengHei UI Light",
+   "Microsoft New Tai Lue",
+   "Microsoft PhagsPa",
+   "Microsoft Sans Serif",
+   "Microsoft Tai Le",
+   "Microsoft YaHei",
+   "Microsoft YaHei Light",
+   "Microsoft YaHei UI",
+   "Microsoft YaHei UI Light",
+   "Microsoft Yi Baiti",
+   "MingLiU-ExtB",
+   "MingLiU_HKSCS-ExtB",
+   "MingLiU_MSCS-ExtB",
+   "Mistral",
+   "Modern No. 20",
+   "Mongolian Baiti",
+   "Monotype Corsiva",
+   "Montserrat",
+   "Mukta",
+   "Myanmar Text",
+   "NSimSun",
+   "Neue Haas Grotesk Text Pro",
+   "Niagara Engraved",
+   "Niagara Solid",
+   "Nirmala Text",
+   "Nirmala Text Semilight",
+   "Nirmala UI",
+   "Nirmala UI Semilight",
+   "Noto Kufi Arabic",
+   "Noto Mono",
+   "Noto Naskh Arabic",
+   "Noto Sans",
+   "Noto Sans Arabic",
+   "Noto Sans Armenian",
+   "Noto Sans Georgian",
+   "Noto Sans Hebrew",
+   "Noto Sans Lao",
+   "Noto Sans Lisu",
+   "Noto Serif",
+   "Noto Serif Armenian",
+   "Noto Serif Georgian",
+   "Noto Serif Hebrew",
+   "Noto Serif Lao",
+   "Nunito",
+   "Nunito Sans",
+   "OCR A Extended",
+   "Old English Text MT",
+   "Onyx",
+   "Open Sans",
+   "OpenSymbol",
+   "Oswald",
+   "Overpass Mono",
+   "PMingLiU-ExtB",
+   "PT Mono",
+   "PT Sans",
+   "PT Serif",
+   "Palace Script MT",
+   "Palatino Linotype",
+   "Papyrus",
+   "Parchment",
+   "Perpetua",
+   "Perpetua Titling MT",
+   "Playbill",
+   "Playfair Display",
+   "Poor Richard",
+   "Poppins",
+   "Pristina",
+   "Quicksand",
+   "Rage Italic",
+   "Raleway",
+   "Ravie",
+   "Reem Kufi",
+   "Roboto",
+   "Roboto Condensed",
+   "Roboto Mono",
+   "Roboto Slab",
+   "Rockwell",
+   "Rockwell Condensed",
+   "Rockwell Extra Bold",
+   "Rockwell Nova",
+   "Roman",
+   "Rubik",
+   "Sans Serif Collection",
+   "Scheherazade",
+   "Script MT Bold",
+   "Segoe Fluent Icons",
+   "Segoe MDL2 Assets",
+   "Segoe Print",
+   "Segoe Script",
+   "Segoe UI",
+   "Segoe UI Black",
+   "Segoe UI Emoji",
+   "Segoe UI Historic",
+   "Segoe UI Light",
+   "Segoe UI Semibold",
+   "Segoe UI Semilight",
+   "Segoe UI Symbol",
+   "Segoe UI Variable",
+   "Segoe UI Variable Display",
+   "Segoe UI Variable Small",
+   "Segoe UI Variable Text",
+   "Showcard Gothic",
+   "SimSun",
+   "SimSun-ExtB",
+   "Sitka Banner",
+   "Sitka Display",
+   "Sitka Heading",
+   "Sitka Small",
+   "Sitka Subheading",
+   "Sitka Text",
+   "Small Fonts",
+   "Snap ITC",
+   "Source Code Pro",
+   "Source Sans 3",
+   "Source Serif 4",
+   "Space Mono",
+   "Stencil",
+   "Sylfaen",
+   "Symbol",
+   "Tahoma",
+   "Tempus Sans ITC",
+   "Times",
+   "Times New Roman",
+   "Titillium Web",
+   "Trebuchet MS",
+   "Tw Cen MT",
+   "Tw Cen MT Condensed",
+   "Tw Cen MT Condensed Extra Bold",
+   "Twemoji Mozilla",
+   "Verdana",
+   "Verdana Pro",
+   "Victor Mono",
+   "Viner Hand ITC",
+   "Vivaldi",
+   "Vladimir Script",
+   "Webdings",
+   "Wide Latin",
+   "Wingdings",
+   "Work Sans",
+   "Yu Gothic",
+   "Yu Gothic Light",
+   "Yu Gothic Medium",
+   "Yu Gothic UI",
+   "Yu Gothic UI Light",
+   "Yu Gothic UI Semibold",
+   "Yu Gothic UI Semilight",
+   "宋体",
+   "微軟正黑體",
+   "微軟正黑體 Light",
+   "微软雅黑",
+   "微软雅黑 Light",
+   "新宋体",
+   "新細明體-ExtB",
+   "游ゴシック",
+   "游ゴシック Light",
+   "游ゴシック Medium",
+   "細明體-ExtB",
+   "細明體_HKSCS-ExtB",
+   "細明體_MSCS-ExtB",
+   "맑은 고딕",
+   "맑은 고딕 Semilight",
+   "ＭＳ ゴシック",
+   "ＭＳ Ｐゴシック"
+  ]
+ },
+ "media": {
+  "cameras": [
+   {
+    "cam": "Integrated Camera",
+    "w": 22
+   },
+   {
+    "cam": "Integrated Webcam",
+    "w": 16
+   },
+   {
+    "cam": "HP TrueVision HD Camera",
+    "w": 9
+   },
+   {
+    "cam": "HP Wide Vision HD Camera",
+    "w": 7
+   },
+   {
+    "cam": "HD Webcam",
+    "w": 6
+   },
+   {
+    "cam": "USB2.0 HD UVC WebCam",
+    "w": 5
+   },
+   {
+    "cam": "Chicony USB2.0 Camera",
+    "w": 5
+   },
+   {
+    "cam": "Lenovo EasyCamera",
+    "w": 4
+   },
+   {
+    "cam": "FHD Webcam",
+    "w": 4
+   },
+   {
+    "cam": "Integrated IR Camera",
+    "w": 4
+   }
+  ],
+  "cards": [
+   {
+    "mics": [
+     "Microphone Array (Realtek(R) Audio)"
+    ],
+    "outs": [
+     "Speakers (Realtek(R) Audio)"
+    ],
+    "w": 30
+   },
+   {
+    "mics": [
+     "Microphone (Realtek(R) Audio)"
+    ],
+    "outs": [
+     "Speakers (Realtek(R) Audio)"
+    ],
+    "w": 18
+   },
+   {
+    "mics": [
+     "Microphone Array (Intel® Smart Sound Technology for Digital Microphones)"
+    ],
+    "outs": [
+     "Speaker (Realtek(R) Audio)"
+    ],
+    "w": 14
+   },
+   {
+    "mics": [
+     "Microphone (Realtek High Definition Audio)"
+    ],
+    "outs": [
+     "Speakers (Realtek High Definition Audio)"
+    ],
+    "w": 12
+   },
+   {
+    "mics": [
+     "Microphone (High Definition Audio Device)"
+    ],
+    "outs": [
+     "Speakers (High Definition Audio Device)"
+    ],
+    "w": 6
+   },
+   {
+    "mics": [
+     "Microphone (2- High Definition Audio Device)"
+    ],
+    "outs": [
+     "Speakers (2- High Definition Audio Device)"
+    ],
+    "w": 5
+   },
+   {
+    "mics": [
+     "Microphone Array (AMD Audio Device)"
+    ],
+    "outs": [
+     "Speakers (Realtek(R) Audio)"
+    ],
+    "w": 5
+   },
+   {
+    "mics": [
+     "Microphone (Conexant ISST Audio)"
+    ],
+    "outs": [
+     "Speakers (Conexant ISST Audio)"
+    ],
+    "w": 4
+   },
+   {
+    "mics": [
+     "Microphone (Synaptics Audio)"
+    ],
+    "outs": [
+     "Speakers (Synaptics Audio)"
+    ],
+    "w": 3
+   },
+   {
+    "mics": [
+     "Microphone (Realtek USB Audio)"
+    ],
+    "outs": [
+     "Speakers (Realtek USB Audio)"
+    ],
+    "w": 3
+   }
+  ],
+  "headsets": [
+   {
+    "mics": [
+     "Headset Microphone (Realtek(R) Audio)"
+    ],
+    "outs": [
+     "Headphones (Realtek(R) Audio)"
+    ],
+    "w": 6
+   },
+   {
+    "mics": [
+     "Microphone (USB Audio Device)"
+    ],
+    "outs": [
+     "Speakers (USB Audio Device)"
+    ],
+    "w": 5
+   },
+   {
+    "mics": [
+     "Microphone (HyperX Cloud II Wireless)"
+    ],
+    "outs": [
+     "Speakers (HyperX Cloud II Wireless)"
+    ],
+    "w": 4
+   },
+   {
+    "mics": [
+     "Microphone (Logitech G PRO X Gaming Headset)"
+    ],
+    "outs": [
+     "Speakers (Logitech G PRO X Gaming Headset)"
+    ],
+    "w": 4
+   },
+   {
+    "mics": [
+     "Headset (WH-1000XM4 Hands-Free AG Audio)"
+    ],
+    "outs": [
+     "Headphones (WH-1000XM4 Stereo)"
+    ],
+    "w": 4
+   },
+   {
+    "mics": [
+     "Headset (AirPods Pro Hands-Free AG Audio)"
+    ],
+    "outs": [
+     "Headphones (AirPods Pro Stereo)"
+    ],
+    "w": 3
+   },
+   {
+    "mics": [
+     "Microphone (Jabra Evolve2 65)"
+    ],
+    "outs": [
+     "Speakers (Jabra Evolve2 65)"
+    ],
+    "w": 3
+   },
+   {
+    "mics": [
+     "Microphone (Yeti Stereo Microphone)"
+    ],
+    "outs": [
+     "Speakers (Yeti Stereo Microphone)"
+    ],
+    "w": 3
+   },
+   {
+    "mics": [
+     "Microphone (SteelSeries Arctis 7)"
+    ],
+    "outs": [
+     "Speakers (SteelSeries Arctis 7)"
+    ],
+    "w": 2
+   }
+  ]
+ },
+ "screens": [
+  [
+   1920,
+   1080,
+   1
+  ],
+  [
+   1536,
+   864,
+   1.25
+  ],
+  [
+   1366,
+   768,
+   1
+  ],
+  [
+   1280,
+   720,
+   1.5
+  ],
+  [
+   1440,
+   900,
+   2
+  ],
+  [
+   1707,
+   1067,
+   1.5
+  ],
+  [
+   1920,
+   1200,
+   1
+  ],
+  [
+   1280,
+   800,
+   1.5
+  ],
+  [
+   1536,
+   960,
+   1.25
+  ],
+  [
+   1707,
+   960,
+   1.5
+  ],
+  [
+   2048,
+   1152,
+   1.25
+  ],
+  [
+   2560,
+   1440,
+   1
+  ],
+  [
+   1680,
+   1050,
+   1
+  ],
+  [
+   1280,
+   1024,
+   1
+  ],
+  [
+   1360,
+   768,
+   1
+  ],
+  [
+   1504,
+   1003,
+   1.5
+  ],
+  [
+   1600,
+   900,
+   1
+  ],
+  [
+   1600,
+   1000,
+   2
+  ],
+  [
+   2293,
+   960,
+   1.5
+  ],
+  [
+   2560,
+   1080,
+   1
+  ]
+ ],
+ "source": "camoufox v159.0-beta.43, python/src/camoufox/fonts.json, essential-fonts.json, font-groups.json, media-devices.json, voice-manifests.json, voice-uris.json, launcher-constants.json, fingerprint-presets-v150.json",
+ "ua": {
+  "appVersion": "5.0 (Windows)",
+  "oscpu": "Windows NT 10.0; Win64; x64",
+  "platform": "Win32",
+  "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:159.0) Gecko/20100101 Firefox/159.0"
+ },
+ "voices": {
+  "fallback": "en-US",
+  "packs": {
+   "ar-SA": [
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "ar-SA",
+     "name": "Microsoft Naayf - Arabic (Saudi)",
+     "voiceUri": "urn:moz-tts:sapi:Microsoft Naayf - Arabic (Saudi)?ar-SA"
+    }
+   ],
+   "cs-CZ": [
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "cs-CZ",
+     "name": "Microsoft Jakub - Czech (Czech Republic)",
+     "voiceUri": "urn:moz-tts:sapi:Microsoft Jakub - Czech (Czech Republic)?cs-CZ"
+    }
+   ],
+   "de-DE": [
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "de-DE",
+     "name": "Microsoft Hedda - German (Germany)",
+     "voiceUri": "urn:moz-tts:sapi:Microsoft Hedda - German (Germany)?de-DE"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "de-DE",
+     "name": "Microsoft Katja - German (Germany)",
+     "voiceUri": "urn:moz-tts:sapi:Microsoft Katja - German (Germany)?de-DE"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "de-DE",
+     "name": "Microsoft Stefan - German (Germany)",
+     "voiceUri": "urn:moz-tts:sapi:Microsoft Stefan - German (Germany)?de-DE"
+    }
+   ],
+   "el-GR": [
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "el-GR",
+     "name": "Microsoft Stefanos - Greek (Greece)",
+     "voiceUri": "urn:moz-tts:sapi:Microsoft Stefanos - Greek (Greece)?el-GR"
+    }
+   ],
+   "en-AU": [
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "en-AU",
+     "name": "Microsoft Catherine - English (Australia)",
+     "voiceUri": "urn:moz-tts:sapi:Microsoft Catherine - English (Australia)?en-AU"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "en-AU",
+     "name": "Microsoft James - English (Australia)",
+     "voiceUri": "urn:moz-tts:sapi:Microsoft James - English (Australia)?en-AU"
+    }
+   ],
+   "en-CA": [
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "en-CA",
+     "name": "Microsoft Linda - English (Canada)",
+     "voiceUri": "urn:moz-tts:sapi:Microsoft Linda - English (Canada)?en-CA"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "en-CA",
+     "name": "Microsoft Richard - English (Canada)",
+     "voiceUri": "urn:moz-tts:sapi:Microsoft Richard - English (Canada)?en-CA"
+    }
+   ],
+   "en-GB": [
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "en-GB",
+     "name": "Microsoft George - English (United Kingdom)",
+     "voiceUri": "urn:moz-tts:sapi:Microsoft George - English (United Kingdom)?en-GB"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "en-GB",
+     "name": "Microsoft Hazel - English (United Kingdom)",
+     "voiceUri": "urn:moz-tts:sapi:Microsoft Hazel - English (United Kingdom)?en-GB"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "en-GB",
+     "name": "Microsoft Susan - English (United Kingdom)",
+     "voiceUri": "urn:moz-tts:sapi:Microsoft Susan - English (United Kingdom)?en-GB"
+    }
+   ],
+   "en-IE": [
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "en-IE",
+     "name": "Microsoft Sean - English (Ireland)",
+     "voiceUri": "urn:moz-tts:sapi:Microsoft Sean - English (Ireland)?en-IE"
+    }
+   ],
+   "en-IN": [
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "en-IN",
+     "name": "Microsoft Heera - English (India)",
+     "voiceUri": "urn:moz-tts:sapi:Microsoft Heera - English (India)?en-IN"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "en-IN",
+     "name": "Microsoft Ravi - English (India)",
+     "voiceUri": "urn:moz-tts:sapi:Microsoft Ravi - English (India)?en-IN"
+    }
+   ],
+   "en-US": [
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "en-US",
+     "name": "Microsoft David - English (United States)",
+     "voiceUri": "urn:moz-tts:sapi:Microsoft David - English (United States)?en-US"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "en-US",
+     "name": "Microsoft Mark - English (United States)",
+     "voiceUri": "urn:moz-tts:sapi:Microsoft Mark - English (United States)?en-US"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "en-US",
+     "name": "Microsoft Zira - English (United States)",
+     "voiceUri": "urn:moz-tts:sapi:Microsoft Zira - English (United States)?en-US"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "en-US",
+     "name": "Microsoft David Desktop - English (United States)",
+     "voiceUri": "urn:moz-tts:sapi:Microsoft David Desktop - English (United States)?en-US"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "en-US",
+     "name": "Microsoft Zira Desktop - English (United States)",
+     "voiceUri": "urn:moz-tts:sapi:Microsoft Zira Desktop - English (United States)?en-US"
+    }
+   ],
+   "es-ES": [
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "es-ES",
+     "name": "Microsoft Helena - Spanish (Spain)",
+     "voiceUri": "urn:moz-tts:sapi:Microsoft Helena - Spanish (Spain)?es-ES"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "es-ES",
+     "name": "Microsoft Laura - Spanish (Spain)",
+     "voiceUri": "urn:moz-tts:sapi:Microsoft Laura - Spanish (Spain)?es-ES"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "es-ES",
+     "name": "Microsoft Pablo - Spanish (Spain)",
+     "voiceUri": "urn:moz-tts:sapi:Microsoft Pablo - Spanish (Spain)?es-ES"
+    }
+   ],
+   "es-MX": [
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "es-MX",
+     "name": "Microsoft Raul - Spanish (Mexico)",
+     "voiceUri": "urn:moz-tts:sapi:Microsoft Raul - Spanish (Mexico)?es-MX"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "es-MX",
+     "name": "Microsoft Sabina - Spanish (Mexico)",
+     "voiceUri": "urn:moz-tts:sapi:Microsoft Sabina - Spanish (Mexico)?es-MX"
+    }
+   ],
+   "fr-FR": [
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "fr-FR",
+     "name": "Microsoft Hortense - French (France)",
+     "voiceUri": "urn:moz-tts:sapi:Microsoft Hortense - French (France)?fr-FR"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "fr-FR",
+     "name": "Microsoft Julie - French (France)",
+     "voiceUri": "urn:moz-tts:sapi:Microsoft Julie - French (France)?fr-FR"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "fr-FR",
+     "name": "Microsoft Paul - French (France)",
+     "voiceUri": "urn:moz-tts:sapi:Microsoft Paul - French (France)?fr-FR"
+    }
+   ],
+   "he-IL": [
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "he-IL",
+     "name": "Microsoft Asaf - Hebrew (Israel)",
+     "voiceUri": "urn:moz-tts:sapi:Microsoft Asaf - Hebrew (Israel)?he-IL"
+    }
+   ],
+   "it-IT": [
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "it-IT",
+     "name": "Microsoft Cosimo - Italian (Italy)",
+     "voiceUri": "urn:moz-tts:sapi:Microsoft Cosimo - Italian (Italy)?it-IT"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "it-IT",
+     "name": "Microsoft Elsa - Italian (Italy)",
+     "voiceUri": "urn:moz-tts:sapi:Microsoft Elsa - Italian (Italy)?it-IT"
+    }
+   ],
+   "ja-JP": [
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "ja-JP",
+     "name": "Microsoft Ayumi - Japanese (Japan)",
+     "voiceUri": "urn:moz-tts:sapi:Microsoft Ayumi - Japanese (Japan)?ja-JP"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "ja-JP",
+     "name": "Microsoft Haruka - Japanese (Japan)",
+     "voiceUri": "urn:moz-tts:sapi:Microsoft Haruka - Japanese (Japan)?ja-JP"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "ja-JP",
+     "name": "Microsoft Ichiro - Japanese (Japan)",
+     "voiceUri": "urn:moz-tts:sapi:Microsoft Ichiro - Japanese (Japan)?ja-JP"
+    }
+   ],
+   "ko-KR": [
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "ko-KR",
+     "name": "Microsoft Heami - Korean (Korea)",
+     "voiceUri": "urn:moz-tts:sapi:Microsoft Heami - Korean (Korea)?ko-KR"
+    }
+   ],
+   "nl-NL": [
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "nl-NL",
+     "name": "Microsoft Frank - Dutch (Netherlands)",
+     "voiceUri": "urn:moz-tts:sapi:Microsoft Frank - Dutch (Netherlands)?nl-NL"
+    }
+   ],
+   "pl-PL": [
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "pl-PL",
+     "name": "Microsoft Adam - Polish (Poland)",
+     "voiceUri": "urn:moz-tts:sapi:Microsoft Adam - Polish (Poland)?pl-PL"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "pl-PL",
+     "name": "Microsoft Paulina - Polish (Poland)",
+     "voiceUri": "urn:moz-tts:sapi:Microsoft Paulina - Polish (Poland)?pl-PL"
+    }
+   ],
+   "pt-BR": [
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "pt-BR",
+     "name": "Microsoft Daniel - Portuguese (Brazil)",
+     "voiceUri": "urn:moz-tts:sapi:Microsoft Daniel - Portuguese (Brazil)?pt-BR"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "pt-BR",
+     "name": "Microsoft Maria - Portuguese (Brazil)",
+     "voiceUri": "urn:moz-tts:sapi:Microsoft Maria - Portuguese (Brazil)?pt-BR"
+    }
+   ],
+   "pt-PT": [
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "pt-PT",
+     "name": "Microsoft Helia - Portuguese (Portugal)",
+     "voiceUri": "urn:moz-tts:sapi:Microsoft Helia - Portuguese (Portugal)?pt-PT"
+    }
+   ],
+   "tr-TR": [
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "tr-TR",
+     "name": "Microsoft Tolga - Turkish (Turkey)",
+     "voiceUri": "urn:moz-tts:sapi:Microsoft Tolga - Turkish (Turkey)?tr-TR"
+    }
+   ],
+   "zh-CN": [
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "zh-CN",
+     "name": "Microsoft Huihui - Chinese (Simplified, PRC)",
+     "voiceUri": "urn:moz-tts:sapi:Microsoft Huihui - Chinese (Simplified, PRC)?zh-CN"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "zh-CN",
+     "name": "Microsoft Kangkang - Chinese (Simplified, PRC)",
+     "voiceUri": "urn:moz-tts:sapi:Microsoft Kangkang - Chinese (Simplified, PRC)?zh-CN"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "zh-CN",
+     "name": "Microsoft Yaoyao - Chinese (Simplified, PRC)",
+     "voiceUri": "urn:moz-tts:sapi:Microsoft Yaoyao - Chinese (Simplified, PRC)?zh-CN"
+    }
+   ],
+   "zh-TW": [
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "zh-TW",
+     "name": "Microsoft Hanhan - Chinese (Traditional, Taiwan)",
+     "voiceUri": "urn:moz-tts:sapi:Microsoft Hanhan - Chinese (Traditional, Taiwan)?zh-TW"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "zh-TW",
+     "name": "Microsoft Yating - Chinese (Traditional, Taiwan)",
+     "voiceUri": "urn:moz-tts:sapi:Microsoft Yating - Chinese (Traditional, Taiwan)?zh-TW"
+    },
+    {
+     "isDefault": false,
+     "isLocalService": true,
+     "lang": "zh-TW",
+     "name": "Microsoft Zhiwei - Chinese (Traditional, Taiwan)",
+     "voiceUri": "urn:moz-tts:sapi:Microsoft Zhiwei - Chinese (Traditional, Taiwan)?zh-TW"
+    }
+   ]
+  }
+ },
+ "webgl": [
+  [
+   "Google Inc. (Intel)",
+   "ANGLE (Intel, Intel(R) HD Graphics Direct3D11 vs_5_0 ps_5_0), or similar",
+   43
+  ],
+  [
+   "Google Inc. (Intel)",
+   "ANGLE (Intel, Intel(R) HD Graphics 400 Direct3D11 vs_5_0 ps_5_0), or similar",
+   34
+  ],
+  [
+   "Google Inc. (NVIDIA)",
+   "ANGLE (NVIDIA, NVIDIA GeForce GTX 980 Direct3D11 vs_5_0 ps_5_0), or similar",
+   30
+  ],
+  [
+   "Google Inc. (AMD)",
+   "ANGLE (AMD, Radeon R9 200 Series Direct3D11 vs_5_0 ps_5_0), or similar",
+   23
+  ],
+  [
+   "Google Inc. (AMD)",
+   "ANGLE (AMD, Radeon HD 3200 Graphics Direct3D11 vs_5_0 ps_5_0), or similar",
+   18
+  ],
+  [
+   "Google Inc. (Intel)",
+   "ANGLE (Intel, Intel(R) Arc(TM) A750 Graphics Direct3D11 vs_5_0 ps_5_0), or similar",
+   9
+  ],
+  [
+   "Google Inc. (Microsoft)",
+   "ANGLE (Microsoft, Microsoft Basic Render Driver Direct3D11 vs_5_0 ps_5_0), or similar",
+   5
+  ],
+  [
+   "Google Inc. (NVIDIA)",
+   "ANGLE (NVIDIA, NVIDIA GeForce GTX 480 Direct3D11 vs_5_0 ps_5_0), or similar",
+   4
+  ],
+  [
+   "Google Inc. (AMD)",
+   "ANGLE (AMD, Radeon HD 5850 Direct3D11 vs_5_0 ps_5_0), or similar",
+   1
+  ],
+  [
+   "Google Inc. (NVIDIA)",
+   "ANGLE (NVIDIA, NVIDIA GeForce 8800 GTX Direct3D11 vs_5_0 ps_5_0), or similar",
+   1
+  ]
+ ]
+}

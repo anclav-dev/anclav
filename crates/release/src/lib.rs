@@ -1,0 +1,57 @@
+//! The guest image's releases (ADR 0027): a manifest of the image's files with
+//! their sizes and SHA-256, signed with Ed25519 over its exact bytes; the
+//! public key (and the release this build was made with) built in; and
+//! fetching a release's files from the address the app is given, resumed
+//! across tries and checked before anything is imported.
+//!
+//! Published at an address (`base`):
+//!
+//! ```text
+//! base/latest                     the newest release's image id, one line
+//! base/<image>/release.json       the manifest (`Release`)
+//! base/<image>/release.json.sig   its signature, base64, one line
+//! base/<image>/<file>             each artifact (`Artifact::file`)
+//! ```
+//!
+//! `latest` is only a pointer: whatever it names must still carry a good
+//! signature, fit this app and be newer than the image the app has.
+
+mod amo;
+mod app_update;
+mod camoufox;
+mod camoufox_download;
+mod download;
+mod error;
+mod fetch;
+mod harness;
+mod manifest;
+mod proxy;
+mod semver;
+mod source;
+mod trust;
+mod unpack;
+
+pub use amo::AmoFetcher;
+pub use app_update::{
+    APP_RELEASES_API_URL, APP_RELEASES_HTML_PREFIX, AppUpdateError, AppUpdateInfo, check_app_update,
+    validate_release_url,
+};
+pub use camoufox::{
+    CAMOUFOX_RELEASES_URL, CamoufoxRelease, CamoufoxReleaseCheck, PINNED_CAMOUFOX_TAG, is_newer_tag,
+};
+pub use camoufox_download::{CamoufoxDownloader, DownloadedCamoufox, MAX_CAMOUFOX_ZIP_BYTES};
+pub use error::ReleaseError;
+pub use fetch::Releases;
+pub use harness::HttpHarnessDownloader;
+pub use manifest::{
+    Artifact, FORMAT, Packing, PublicKey, RELEASE_FILE, Release, SIGNATURE_FILE, SigningKey, Unpacked,
+    sha256_hex, sha256_of_file,
+};
+pub use proxy::{HOST_PROXY_ENV, ProxyConfigError, parse_proxy_url};
+pub use semver::{PreId, SemVer, is_newer_version, parse_semver};
+pub use source::ReleaseSource;
+pub use trust::{BUILT_IN, BuiltIn, Pin, Trust};
+
+/// A loopback HTTP server for tests here and in the composition roots.
+#[cfg(any(test, feature = "test-server"))]
+pub mod test_server;

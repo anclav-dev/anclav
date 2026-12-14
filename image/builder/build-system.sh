@@ -1,0 +1,76 @@
+#!/bin/bash
+# Finishes an image from its mounted root (ADR 0012): copies the kernel and the
+# initrd out, makes the system layer (system.img: the guest agent, its units and
+# the kernel's modules, one compressed read-only file every machine boots with)
+# and writes the manifest. Runs as root in the builder, from build-rootfs.sh and
+# update-image.sh.
+# Usage: build-system.sh <mounted root> <src-dir> <out-dir> <proxy-url>
+set -euo pipefail
+ROOT=$1 SRC=$2 OUT=$3 PROXY=$4
+. "$SRC/builder/base-ids.sh"
+
+if ! command -v mksquashfs >/dev/null; then
+  export DEBIAN_FRONTEND=noninteractive
+  http_proxy=$PROXY https_proxy=$PROXY apt-get update -q >/dev/null
+  http_proxy=$PROXY https_proxy=$PROXY apt-get install -y -q squashfs-tools >/dev/null
+fi
+
+KVER=$(ls "$ROOT/usr/lib/modules" | sort -V | tail -1)
+cp "$ROOT/boot/vmlinuz-$KVER" "$OUT/vmlinuz"
+cp "$ROOT/boot/initrd.img-$KVER" "$OUT/initrd.img"
+
+STAGE=$(mktemp -d)
+trap 'rm -rf "$STAGE"' EXIT
+# The layer's root: the user's sessions run the agent from it (the session shell).
+chmod 755 "$STAGE"
+install -m 755 "$OUT/guest-agent.bin" "$STAGE/guest-agent"
+mkdir "$STAGE/units" "$STAGE/modules"
+install -m 644 "$SRC"/system/units/* "$STAGE/units/"
+cp -a "$ROOT/usr/lib/modules/$KVER" "$STAGE/modules/"
+# Fixed times and owners: two builds of the same files are the same layer, and
+# nothing of the builder is in it.
+rm -f "$OUT/system.img"
+mksquashfs "$STAGE" "$OUT/system.img" -comp zstd -Xcompression-level 19 \
+  -all-root -all-time 0 -mkfs-time 0 -noappend -quiet
+PROTOCOL=$("$OUT/guest-agent.bin" --protocol)
+
+# The time zones a machine can take: the database's names (tzdata.zi) this image
+# has a file for, without Factory (a placeholder, not a place). Debian ships the
+# old aliases (US/Pacific…) apart, in tzdata-legacy, which the image does not
+# have. run-builder.sh makes this the list the app accepts and offers
+# (crates/domain/src/timezones.txt). Checked in the image's root, as the agent
+# does (links resolve there).
+chroot "$ROOT" /bin/sh -c 'cd /usr/share/zoneinfo &&
+  awk '\''$1 == "Z" { print $2 } $1 == "L" { print $3 }'\'' tzdata.zi |
+  while read -r zone; do if [ -f "$zone" ] && [ "$zone" != Factory ]; then echo "$zone"; fi; done' |
+  LC_ALL=C sort -u > "$OUT/timezones.txt"
+
+# Where those zones are (ADR 0013): the database's country and principal place of
+# each zone (zone.tab: code, ISO 6709 coordinates, name), so the browser's
+# language, time zone and position can be checked against each other.
+awk -F'\t' '!/^#/ { print $3, $1, $2 }' "$ROOT/usr/share/zoneinfo/zone.tab" |
+  while read -r zone country place; do
+    if grep -qxF "$zone" "$OUT/timezones.txt"; then echo "$zone $country $place"; fi
+  done | LC_ALL=C sort -u > "$OUT/zone-places.txt"
+
+# The languages a machine can take: the image's UTF-8 locales the agent can
+# generate (/usr/share/i18n/SUPPORTED) in the form a device names them, and
+# C.UTF-8. run-builder.sh makes this crates/domain/src/locales.txt.
+{ echo C.UTF-8; awk '$2 == "UTF-8" { print $1 }' "$ROOT/usr/share/i18n/SUPPORTED" |
+  grep -E '^[a-z]{2,3}_[A-Z]{2}\.UTF-8$'; } | LC_ALL=C sort -u > "$OUT/locales.txt"
+
+cat > "$OUT/manifest.json" <<JSON
+{
+  "os": "Debian GNU/Linux 13 (trixie)",
+  "kernel_release": "$KVER",
+  "kernel_format": "raw",
+  "root_partition": 1,
+  "base_fs_uuid": "$FS_UUID",
+  "base_part_uuid": "$PART_UUID",
+  "built_at": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
+  "packages": $(chroot "$ROOT" dpkg-query -W -f '${Package}\n' | wc -l),
+  "guest_protocol": $PROTOCOL
+}
+JSON
+du -sm "$STAGE" | awk '{print "system layer unpacked MB", $1}'
+du -m "$OUT/system.img" | awk '{print "system layer file MB", $1}'

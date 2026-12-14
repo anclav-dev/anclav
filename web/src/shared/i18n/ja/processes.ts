@@ -1,0 +1,53 @@
+/* Japanese: a profile's «Processes», the menu bar window and its setting. */
+export const jaProcesses: Record<string, string> = {
+  'Processes': 'プロセス',
+  'Processor': 'プロセッサ',
+  '{n} %': '{n} %',
+  'of {n} core|of {n} cores': '/ {n} コア',
+  'of {total}': '/ {total}',
+  'Processor over the last minute': '直近 1 分間のプロセッサ使用率',
+  'Memory over the last minute': '直近 1 分間のメモリ使用量',
+  'Search processes': 'プロセスを検索',
+  'Loading processes': 'プロセスを読み込み中',
+  'No process matches «{q}»': '「{q}」に一致するプロセスはありません',
+  'End «{name}»?': '「{name}」を終了しますか？',
+  'End process': 'プロセスを終了',
+  'End at once': '今すぐ強制終了',
+  'The process is asked to end and can save its work first.': 'プロセスへ終了を要求するため、先に作業を保存できます。',
+  'Wait': '待機',
+  '«{name}» is still running': '「{name}」はまだ実行中です',
+  'It did not end when asked. Ended at once, it loses what it has not saved.':
+    '終了要求に応答しませんでした。強制終了すると未保存のデータは失われます。',
+  'This process keeps the machine running and cannot be ended.':
+    'このプロセスはマシンの稼働を維持しているため終了できません。',
+  'The process could not be ended.': 'プロセスを終了できませんでした。',
+  '{n} process|{n} processes': '{n} 件のプロセス',
+  'busiest {name} {cpu}': '最高負荷 {name} {cpu}',
+  '{n} in use': '{n} 使用中',
+  'most {name} {memory}': '最大 {name} {memory}',
+  '{shown} of {total}': '{shown} / {total}',
+  'The machine is stopped: nothing runs in it.': 'マシンは停止しているため、実行中のプロセスはありません。',
+  'Time': '時間',
+  'PID': 'PID',
+  'Actions': '操作',
+  'Keeps the machine running': 'マシンの稼働を維持',
+  '{n} s': '{n} 秒',
+  '{h} h {mm}': '{h} 時間 {mm}',
+  // The menu bar window.
+  'CPU {cpu} · {memory}': 'CPU {cpu} · {memory}',
+  'Running now': '稼働中',
+  'No machine is running': '稼働中のマシンはありません',
+  'Open anclav': 'anclav を開く',
+  'Quit': '終了',
+  'Quit & stop machines': 'マシンを停止して終了',
+  'Stopping machines…': 'マシンを停止中…',
+  'Open {name}': '{name} を開く',
+  '{name}: processor over the last seconds': '{name}：直近数秒間のプロセッサ使用率',
+  '{name}: memory over the last seconds': '{name}：直近数秒間のメモリ使用量',
+  // Settings → General.
+  'Show the icon in the menu bar': 'メニューバーにアイコンを表示',
+  'A click on it shows the running machines with their load, and starts or stops them.':
+    'クリックすると稼働中マシンの負荷を表示し、起動・停止を操作できます。',
+  // The charts' scale.
+  'up to {value}': '最大 {value}',
+}

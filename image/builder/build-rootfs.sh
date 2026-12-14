@@ -1,0 +1,60 @@
+#!/bin/bash
+# Builds the guest base image onto an empty block device. Runs as root inside a
+# Debian 13 arm64 builder VM that reaches the mirror through an HTTP proxy.
+#
+# Usage: build-rootfs.sh <device> <src-dir> <out-dir> <proxy-url>
+#   device   empty disk that becomes the image (GPT, one root partition)
+#   src-dir  this repository's image/ directory (overlay files, system layer)
+#   out-dir  where the kernel, initrd, system layer and manifest are written
+#            (it holds the agent binary, guest-agent.bin)
+set -euo pipefail
+DEV=$1 SRC=$2 OUT=$3 PROXY=$4
+SUITE=trixie
+MIRROR=http://deb.debian.org/debian
+TARGET=/mnt/image-root
+. "$SRC/builder/base-ids.sh"
+ROOT_TYPE_ARM64=B921B045-1DF0-41C3-AF44-4C6F280D3FAE
+
+PACKAGES=(
+  systemd systemd-sysv udev dbus libpam-systemd kmod
+  linux-image-cloud-arm64 initramfs-tools lz4
+  openssh-server sudo locales tzdata ca-certificates netbase
+  iproute2 iputils-ping procps psmisc less nano file bash-completion
+  curl wget git python3 xz-utils zstd unzip fdisk e2fsprogs tmux
+  # Node (the harness catalog's runtime, ADR 0011) links it on arm64.
+  libatomic1
+)
+
+export http_proxy=$PROXY https_proxy=$PROXY DEBIAN_FRONTEND=noninteractive
+command -v mmdebstrap >/dev/null || { apt-get update -q; apt-get install -y -q mmdebstrap; }
+
+sfdisk -q "$DEV" <<SFDISK
+label: gpt
+start=2048, type=$ROOT_TYPE_ARM64, uuid=$PART_UUID, name=root
+SFDISK
+partx -u "$DEV" || true
+PART=${DEV}1
+# metadata_csum_seed lets the guest change the filesystem UUID while mounted.
+mkfs.ext4 -q -F -L root -U "$FS_UUID" -O metadata_csum_seed "$PART"
+mkdir -p "$TARGET"
+mount "$PART" "$TARGET"
+trap 'umount -R "$TARGET" 2>/dev/null || true' EXIT
+
+mmdebstrap --variant=minbase --components=main \
+  --include="$(IFS=,; echo "${PACKAGES[*]}")" \
+  --aptopt="Acquire::http::Proxy \"$PROXY\"" \
+  --aptopt="Acquire::https::Proxy \"$PROXY\"" \
+  --setup-hook="mkdir -p \"\$1/etc/initramfs-tools/conf.d\"" \
+  --setup-hook="cp -r --preserve=mode $SRC/rootfs/etc/initramfs-tools/. \"\$1/etc/initramfs-tools/\"" \
+  --customize-hook="cp -r --preserve=mode,timestamps $SRC/rootfs/. \"\$1/\"" \
+  --customize-hook="chroot \"\$1\" /bin/bash -s < $SRC/builder/customize.sh" \
+  "$SUITE" "$TARGET" "$MIRROR"
+
+mkdir -p "$OUT"
+bash "$SRC/builder/build-system.sh" "$TARGET" "$SRC" "$OUT" "$PROXY"
+du -sh "$TARGET" | tee "$OUT/used-size.txt"
+fstrim "$TARGET" || true
+umount "$TARGET"
+trap - EXIT
+e2fsck -fy "$PART" >/dev/null || true
+echo IMAGE-DONE

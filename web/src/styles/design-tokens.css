@@ -1,0 +1,211 @@
+/* The app's own design tokens (docs/DESIGN.md): layers, motion, the popup and
+   dialog shadows, the hairline ring, categorical tags and dialog sizes. Each
+   value is a custom property on the root, reached from markup through a named
+   utility:
+
+     z-raised … z-gate                 layers (§10)
+     duration-press … -surface         motion (§11)
+     shadow-popup, shadow-dialog       what floats (§12)
+     hairline, hairline-strong         a 1 px ring in place of a border
+     bg-tag-N, text-tag-N-foreground   categorical colours (§6)
+     max-w-dialog-*, dialog-h-*        dialog sizes (§9)
+
+   New names here are registered with tailwind-merge in `shared/lib/cn.ts`, so
+   `cn()` resolves conflicts between them and the built-in scales. */
+
+:root {
+  --z-raised: 10;
+  --z-sticky: 20;
+  --z-sidebar: 40;
+  --z-sheet: 46;
+  --z-dialog: 50;
+  --z-toast: 100;
+  --z-popup: 130;
+  --z-tooltip: 140;
+  --z-gate: 200;
+
+  --duration-press: 90ms;
+  --duration-hover: 140ms;
+  --duration-popup: 160ms;
+  --duration-surface: 220ms;
+
+  --popup-shadow: 0 18px 44px -18px rgb(0 0 0 / 80%);
+  /* Subtle crisp elevation for switch thumbs and active segmented toggles. */
+  --control-shadow: 0 1px 2px color-mix(in oklab, var(--background) 64%, transparent);
+  /* Dialog elevation: crisp 1 px `--hairline-strong` ring and a quiet drop. */
+  --dialog-shadow:
+    0 0 0 1px var(--hairline-strong),
+    0 18px 44px -18px rgb(0 0 0 / 80%);
+  /* Structural 1 px Carbon hairline border (#1e1e1e) and strong control hairline (#2a2a2a). */
+  --hairline: #1e1e1e;
+  --hairline-strong: #2a2a2a;
+
+  /* Categorical tags: a fill used at low opacity and a foreground for letters
+     on it. Calm hues only — no accent, amber or red, which mean «action»,
+     «warning» and «error». */
+  --tag-1: oklch(74.6% 0.16 232.661);
+  --tag-1-foreground: oklch(82.8% 0.111 230.318);
+  --tag-2: oklch(77.7% 0.152 181.912);
+  --tag-2-foreground: oklch(85.5% 0.138 181.071);
+  --tag-3: oklch(76.5% 0.177 163.223);
+  --tag-3-foreground: oklch(84.5% 0.143 164.978);
+  --tag-4: oklch(78.9% 0.154 211.53);
+  --tag-4-foreground: oklch(86.5% 0.127 207.078);
+  --tag-5: oklch(70.7% 0.165 254.624);
+  --tag-5-foreground: oklch(80.9% 0.105 251.813);
+  --tag-6: oklch(67.3% 0.182 276.935);
+  --tag-6-foreground: oklch(78.5% 0.115 274.713);
+  --tag-7: oklch(70.2% 0.183 293.541);
+  --tag-7-foreground: oklch(81.1% 0.111 293.571);
+  --tag-8: oklch(70.4% 0.04 256.788);
+  --tag-8-foreground: oklch(86.9% 0.022 252.894);
+
+  /* Dialog widths: sm for confirmations and short forms, md for forms, lg for
+     lists and editors, xl for wide content. */
+  --dialog-w-sm: 32rem;
+  --dialog-w-md: 36rem;
+  --dialog-w-lg: 48rem;
+  --dialog-w-xl: 64rem;
+}
+
+/* Dialog heights are theme values so `dialog-h-*` can look them up. */
+@theme {
+  --dialog-h-xs: 16rem;
+  --dialog-h-sm: 32rem;
+  --dialog-h-md: 36rem;
+  --dialog-h-lg: 40rem;
+  --dialog-h-xl: 44rem;
+}
+
+@theme inline {
+  --z-index-raised: var(--z-raised);
+  --z-index-sticky: var(--z-sticky);
+  --z-index-sidebar: var(--z-sidebar);
+  --z-index-sheet: var(--z-sheet);
+  --z-index-dialog: var(--z-dialog);
+  --z-index-toast: var(--z-toast);
+  --z-index-popup: var(--z-popup);
+  --z-index-tooltip: var(--z-tooltip);
+  --z-index-gate: var(--z-gate);
+
+  --transition-duration-press: var(--duration-press);
+  --transition-duration-hover: var(--duration-hover);
+  --transition-duration-popup: var(--duration-popup);
+  --transition-duration-surface: var(--duration-surface);
+
+  --shadow-popup: var(--popup-shadow);
+  --shadow-dialog: var(--dialog-shadow);
+  --shadow-control: var(--control-shadow);
+
+  --color-tag-1: var(--tag-1);
+  --color-tag-1-foreground: var(--tag-1-foreground);
+  --color-tag-2: var(--tag-2);
+  --color-tag-2-foreground: var(--tag-2-foreground);
+  --color-tag-3: var(--tag-3);
+  --color-tag-3-foreground: var(--tag-3-foreground);
+  --color-tag-4: var(--tag-4);
+  --color-tag-4-foreground: var(--tag-4-foreground);
+  --color-tag-5: var(--tag-5);
+  --color-tag-5-foreground: var(--tag-5-foreground);
+  --color-tag-6: var(--tag-6);
+  --color-tag-6-foreground: var(--tag-6-foreground);
+  --color-tag-7: var(--tag-7);
+  --color-tag-7-foreground: var(--tag-7-foreground);
+  --color-tag-8: var(--tag-8);
+  --color-tag-8-foreground: var(--tag-8-foreground);
+
+  --container-dialog-sm: var(--dialog-w-sm);
+  --container-dialog-md: var(--dialog-w-md);
+  --container-dialog-lg: var(--dialog-w-lg);
+  --container-dialog-xl: var(--dialog-w-xl);
+}
+
+/* The height cap (or fixed height, with `fixedHeight`) of a dialog, from the scale above. */
+@utility dialog-h-* {
+  --dialog-height: --value(--dialog-h-*);
+}
+
+@utility hairline {
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+
+@utility hairline-strong {
+  box-shadow: inset 0 0 0 1px var(--hairline-strong);
+}
+
+/* Hold-Meta shortcut hints (`shared/ui/shortcut-hint.tsx`): opacity + scale
+   driven by `:root[data-shortcut-hints="on"]` (set by `shared/lib/shortcut-hints.ts`)
+   so showing/hiding runs on the compositor with zero React re-renders. Uses the
+   standalone `scale` property so placement `translate` utilities stay intact. */
+[data-slot="shortcut-hint"] {
+  opacity: 0;
+  scale: 0.95;
+  transition:
+    opacity var(--duration-hover) var(--ease-out),
+    scale var(--duration-hover) var(--ease-out);
+}
+
+:root[data-shortcut-hints="on"] [data-slot="shortcut-hint"] {
+  opacity: 1;
+  scale: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-slot="shortcut-hint"] {
+    scale: 1;
+    transition: none;
+  }
+}
+
+/* Tab-only calm static neutral focus ring (`shared/lib/tab-focus.ts`):
+   suppressed on click and programmatic open (`--ring: transparent` and zero
+   ring offset), revealed cleanly on `:root[data-tab-focus="on"]` with no
+   pulsing animation. */
+:root:not([data-tab-focus="on"]) :focus-visible {
+  --tw-ring-offset-shadow: 0 0 #0000;
+}
+
+:root[data-tab-focus="on"] {
+  --ring: var(--ring-tab);
+}
+
+/* Jump & Spotlight (`shared/lib/spotlight.ts`, `shared/ui/spotlight.tsx`):
+   subtle neutral gray wash + 1 px inset ring on the scrolled-to target,
+   composited via `::after` opacity so opaque cards (`bg-card`) and row
+   dividers stay crisp with zero layout shift. Never accent/orange. */
+@keyframes spotlight-pulse {
+  0% {
+    opacity: 0;
+  }
+  16% {
+    opacity: 0.85;
+  }
+  42% {
+    opacity: 0.72;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+[data-spotlight="active"][data-spotlight-variant="row"]::after,
+[data-spotlight="active"][data-spotlight-variant="card"] > section:first-of-type > [data-slot="settings-group"]::after,
+[data-spotlight="active"][data-spotlight-variant="card"]:not(:has(> section > [data-slot="settings-group"]))::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-md);
+  pointer-events: none;
+  background-color: color-mix(in oklab, var(--foreground) 8%, transparent);
+  box-shadow: inset 0 0 0 1px var(--ring-tab);
+  animation: spotlight-pulse 1500ms var(--ease-out) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-spotlight="active"][data-spotlight-variant="row"]::after,
+  [data-spotlight="active"][data-spotlight-variant="card"] > section:first-of-type > [data-slot="settings-group"]::after,
+  [data-spotlight="active"][data-spotlight-variant="card"]:not(:has(> section > [data-slot="settings-group"]))::after {
+    animation: none;
+    opacity: 0.72;
+  }
+}

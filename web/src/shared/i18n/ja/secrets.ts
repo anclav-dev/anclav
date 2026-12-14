@@ -1,0 +1,98 @@
+/* Japanese for the secret stores (ADR 0021): Settings → Secrets, the move, the
+   unlock dialog and their failures. */
+export const jaSecrets: Record<string, string> = {
+  'Keychain': 'キーチェーン',
+  'Loading the secret stores': 'シークレットストアを読み込み中',
+  'Check': '確認',
+  'Unlock': 'ロック解除',
+  'Built into this computer. The default.': 'このコンピュータに組み込まれています（デフォルト）。',
+  "macOS asks once for your password or Touch ID for a single master key in Keychain. All proxy passwords, server keys, and API keys are encrypted locally with it — you won't be asked again.":
+    'macOS がキーチェーン内の単一のマスターキーへのアクセスについて、パスワードまたは Touch ID を一度だけ確認します。すべてのプロキシパスワード、サーバー鍵、API キーはその鍵でローカル暗号化され、再度の確認は求められません。',
+  'Through its command line; the 1Password app asks you.': 'コマンドライン経由で連携し、1Password アプリで確認を求めます。',
+  'Through its command line; unlocked once per run.': 'コマンドライン経由で連携し、起動ごとに一度ロック解除します。',
+  'Ready': '準備完了',
+  'Locked': 'ロック中',
+  'Not signed in': '未サインイン',
+  'Command line not installed': 'コマンドラインツール未インストール',
+  'Install it in Terminal, then press «Check»:': 'ターミナルでインストールしてから「確認」を押してください：',
+  'In the 1Password app turn on Settings → Developer → «Integrate with 1Password CLI».':
+    '1Password アプリで 設定 → 開発者 →「1Password CLI と統合する」を有効にしてください。',
+  'Sign in once in Terminal: bw login': 'ターミナルで一度サインインしてください：bw login',
+  'Move secrets to {store}?': 'シークレットを {store} へ移動しますか？',
+  'Every profile’s and server’s secrets are copied to {store} and checked; then {store} is used and the copies in {from} are removed. If anything fails, nothing changes.':
+    'すべてのプロファイルとサーバーのシークレットを {store} にコピーして検証した後、{store} へ切り替え、{from} 内のコピーを削除します。途中で失敗した場合、何も変更されません。',
+  'Vault': '保管庫',
+  'Made on first use if there is none of this name.': 'この名前の保管庫がない場合、初回使用時に自動作成されます。',
+  'Organisation collection (optional)': '組織コレクション（任意）',
+  'A collection id, in place of the folder.': 'フォルダの代わりに使用するコレクション ID。',
+  'No profile or server keeps secrets yet: only the store changes.':
+    'まだシークレットを保持しているプロファイルやサーバーがないため、保存先のみが変更されます。',
+  'Profiles and servers': 'プロファイルとサーバー',
+  'Server {name}': 'サーバー {name}',
+  'Without a profile': 'プロファイルなし',
+  'Waiting': '待機中',
+  'Moving…': '移動中…',
+  'Moved': '移動済み',
+  'Put back': '復元済み',
+  'Nothing was moved': '何も移動されませんでした',
+  'Move secrets': 'シークレットを移動',
+  '{n} item of secrets moved to {store}|{n} items of secrets moved to {store}':
+    '{n} 件のシークレット項目を {store} へ移動しました',
+  '{store} kept {n} old copies: remove them there by hand.': '{store} に古いコピーが {n} 件残っています。手動で削除してください。',
+  'Unlock Bitwarden': 'Bitwarden のロック解除',
+  'The master password unlocks it for this run of anclav; it is not kept.':
+    'マスターパスワードは今回の anclav 実行中のみロック解除に使われ、保存されません。',
+  'Master password': 'マスターパスワード',
+  '{store} is unlocked': '{store} のロックを解除しました',
+  '{store} is locked: unlock it, then try again.': '{store} はロックされています。ロック解除してから再試行してください。',
+  'The master password of {store} is not right.': '{store} のマスターパスワードが正しくありません。',
+  '{store} is not signed in.': '{store} にサインインしていません。',
+  'The command line of {store} is not installed. Install it in Terminal: {command}':
+    '{store} のコマンドラインツールがインストールされていません。ターミナルでインストールしてください：{command}',
+  'The command line of {store} is not installed.': '{store} のコマンドラインツールがインストールされていません。',
+  '{store} did not answer in time: confirm in its app, then try again.':
+    '{store} が時間内に応答しませんでした。アプリ側で確認してから再試行してください。',
+  '{store} could not keep or read the secrets.': '{store} でシークレットを保存または読み取りできませんでした。',
+  'A collection id is letters, digits and dashes.': 'コレクション ID には英数字とハイフンを使用してください。',
+  'A vault or folder needs a name of up to 100 characters, not starting with «-».':
+    '保管庫またはフォルダ名は先頭が「-」でない最大 100 文字にしてください。',
+  'The secrets are kept there already, under another name.': 'シークレットはすでに別名でそこに保存されています。',
+  '{n} secret items could not be written again and are lost.': '{n} 件のシークレット項目を書き戻せず失われました。',
+  'The two stores are one place under two names: nothing was removed.':
+    '2 つのストアは別名で同じ保存先を指しているため、何も削除されませんでした。',
+  '{n} copies stayed in {store}: remove them there by hand.': '{store} に {n} 件のコピーが残りました。手動で削除してください。',
+  'Recovery key': 'リカバリーキー',
+  'Show recovery key…': 'リカバリーキーを表示…',
+  'Restore from recovery key…': 'リカバリーキーから復元…',
+  'Reveal': '表示',
+  'Hide': '隠す',
+  'Copy': 'コピー',
+  'Restore from recovery key': 'リカバリーキーから復元',
+  'Restore key': 'キーを復元',
+  'Recovery key verified and saved to macOS Keychain': 'リカバリーキーを検証し、macOS キーチェーンに保存しました',
+  'Enter a valid recovery key in ANCL-XXXXX-… format.': 'ANCL-XXXXX-… 形式の有効なリカバリーキーを入力してください。',
+  'The recovery key has a typo (checksum mismatch). Check every character and try again.':
+    'リカバリーキーに入力ミスがあります（チェックサム不一致）。すべての文字を確認して再試行してください。',
+  'Recovery keys are only available when using macOS Keychain.':
+    'リカバリーキーは macOS キーチェーン使用時のみ利用できます。',
+  'Lock all machines': 'すべてのマシンをロック',
+  'Immediately stops all running local machines, closes their windows, locks every encrypted disk, and clears cached vault keys from memory.':
+    '実行中のローカルマシンをすべて即座に停止し、ウィンドウを閉じ、暗号化ディスクをすべてロックしてメモリ上のキャッシュ済みキーを消去します。',
+  'Lock all': 'すべてロック',
+  'Locking all…': 'すべてロック中…',
+  'Lock all machines?': 'すべてのマシンをロックしますか？',
+  'Stops all running local machines, closes their windows, locks encrypted disks, and clears cached vault keys.':
+    '実行中のローカルマシンをすべて停止し、ウィンドウを閉じ、暗号化ディスクをロックしてキャッシュ済みキーを消去します。',
+  'Panic lock': '緊急ロック',
+  '{n} machine|{n} machines': '{n} 台のマシン',
+  '{n} encrypted disk|{n} encrypted disks': '{n} 個の暗号化ディスク',
+  'Stopped {machines} · Locked {disks}': '{machines} を停止 · {disks} をロック',
+  '{summary} · {failed}: {detail}': '{summary} · {failed}: {detail}',
+  'Your Secret Store is encrypted locally with one master key in macOS Keychain — switch to 1Password or Bitwarden anytime in Settings.': 'シークレットストアは macOS Keychain の単一のマスターキーでローカル暗号化されます。設定からいつでも 1Password や Bitwarden に切り替えられます。',
+  'Secret Store': 'シークレットストア',
+  'Back up or restore the master key for the Secret Store in macOS Keychain.': 'macOS Keychain 内のシークレットストア用マスターキーをバックアップまたは復元します。',
+  'Store this key offline. Anyone with it and your Secret Store file can read your saved secrets.': 'このキーはオフラインで保管してください。このキーとシークレットストアのファイルがあれば保存済みのシークレットを読み取れます。',
+  'Paste your saved recovery key to unlock the Secret Store in macOS Keychain on this computer.': '保存済みのリカバリーキーを貼り付けて、このコンピュータの macOS Keychain でシークレットストアのロックを解除します。',
+  'Verified against the Secret Store before macOS Keychain is updated.': 'macOS Keychain を更新する前にシークレットストアと照合されます。',
+  'This recovery key does not match this data directory’s Secret Store.': 'このリカバリーキーはこのデータディレクトリのシークレットストアと一致しません。',
+}

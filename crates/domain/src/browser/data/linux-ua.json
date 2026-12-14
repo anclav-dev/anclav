@@ -1,0 +1,9 @@
+{
+ "source": "camoufox v159.0-beta.43: the user agent it gives Linux on every CPU",
+ "ua": {
+  "appVersion": "5.0 (X11)",
+  "oscpu": "Linux x86_64",
+  "platform": "Linux x86_64",
+  "userAgent": "Mozilla/5.0 (X11; Linux x86_64; rv:159.0) Gecko/20100101 Firefox/159.0"
+ }
+}

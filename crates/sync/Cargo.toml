@@ -1,0 +1,30 @@
+[package]
+name = "anclav-sync"
+description = "Two-way project sync between a host folder and the guest: trees, scanning with a hash cache, the three-way merge, the wire format, the guest's server and the host's engine."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The guest agent turns on its `pure` feature (no C) for the guest's build.
+blake3 = { version = "=1.8.7", default-features = false, features = ["std"] }
+# FSEvents on the host, inotify in the guest.
+notify = { version = "=8.2.0", default-features = false, features = ["macos_fsevent"] }
+libc.workspace = true
+# statvfs (free space) and the quarantine attribute, without our own `unsafe`.
+rustix = { workspace = true, features = ["fs"] }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+# Names that differ only by case or Unicode form are one name on the Mac: full case
+# folding (Unicode 16) between canonical decompositions, as APFS compares them.
+caseless = "=0.2.2"
+unicode-normalization = "=0.1.25"
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

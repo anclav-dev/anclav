@@ -1,0 +1,20 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "terminal",
+  "description": "A profile's terminal window: its own profile's shell (each command acts on the window's own profile only), the terminal's settings, the clipboard for «Paste» in its menu, its links in the profile's own browser, the interface language, and the events of the settings and the shell.",
+  "windows": ["terminal-*"],
+  "permissions": [
+    "allow-terminal-profile",
+    "allow-terminal-open",
+    "allow-terminal-write",
+    "allow-terminal-drawn",
+    "allow-terminal-resize",
+    "allow-terminal-close",
+    "allow-terminal-settings",
+    "allow-browser-show",
+    "allow-clipboard-text",
+    "allow-ui-settings",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten"
+  ]
+}

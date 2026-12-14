@@ -1,0 +1,89 @@
+/* Wire shapes for the shared proxy library (`apps/desktop/src/proxies.rs`,
+   `proxy_views.rs`; `rename_all = "camelCase"`). Passwords are never returned
+   from the core. */
+import type { CoreErrorData } from './core-error-types'
+import type { ProxyNames } from './api-types-network'
+
+export type ProxyKind = 'http' | 'socks5'
+
+export type ProxyCheckView = {
+  ip?: string
+  country?: string
+  rttMs: number
+  ok: boolean
+  why?: string
+  /** Seconds since the Unix epoch. */
+  checkedAt: number
+}
+
+export type SavedProxyView = {
+  id: string
+  name?: string
+  kind: ProxyKind
+  endpoint: string
+  user?: string
+  hasPassword: boolean
+  names: ProxyNames
+  lastCheck?: ProxyCheckView
+  profileCount: number
+  profiles: string[]
+}
+
+export type SaveProxyInput = {
+  id?: string
+  name?: string
+  kind: ProxyKind
+  endpoint: string
+  user?: string
+  password?: string
+  names?: ProxyNames
+}
+
+export type BulkEntryView = {
+  key: string
+  lineNumber: number
+  kind: ProxyKind
+  endpoint: string
+  user?: string
+  hasPassword: boolean
+  alreadySaved: boolean
+}
+
+export type BulkInvalidView = {
+  lineNumber: number
+  error: CoreErrorData
+}
+
+export type BulkParseView = {
+  entries: BulkEntryView[]
+  duplicates: number
+  existingDuplicates: number
+  invalid: BulkInvalidView[]
+  truncated: number
+}
+
+export type BulkImportResultView = {
+  added: SavedProxyView[]
+  skippedDuplicates: number
+}
+
+export type ProxyCheckEvent = {
+  id: string
+  check: ProxyCheckView
+}
+
+export type ProxiesApi = {
+  listProxies(): Promise<SavedProxyView[]>
+  saveProxy(input: SaveProxyInput): Promise<SavedProxyView>
+  deleteProxy(id: string, detach: boolean): Promise<void>
+  checkProxies(ids: string[]): Promise<SavedProxyView[]>
+  parseProxyList(text: string, defaultKind: ProxyKind): Promise<BulkParseView>
+  checkProxyList(text: string, defaultKind: ProxyKind): Promise<ProxyCheckEvent[]>
+  importProxyList(
+    text: string,
+    defaultKind: ProxyKind,
+    onlyKeys?: string[],
+    checks?: Record<string, ProxyCheckView>,
+  ): Promise<BulkImportResultView>
+  onProxyCheck(listener: (event: ProxyCheckEvent) => void): () => void
+}

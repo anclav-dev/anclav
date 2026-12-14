@@ -1,0 +1,26 @@
+//! Where a running machine is on the internet: its exit's public address and
+//! that address's country, as its network last asked them (ADR 0004). Kept in
+//! the machine's memory only, never on disk.
+
+use std::net::IpAddr;
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ExitAddress {
+    /// `country`: ISO 3166 alpha-2, when the service knows it.
+    Found {
+        ip: IpAddr,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        country: Option<String>,
+    },
+    /// Not found; `why`: a code the app words (`anclav_net::Why::code`);
+    /// `detail`: what happened, in the log's English (the proxy's or the
+    /// service's own answer), for the person to copy.
+    Unknown {
+        why: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        detail: Option<String>,
+    },
+}

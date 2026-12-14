@@ -1,0 +1,172 @@
+/* Servers listening inside a local machine, bridged one-way to 127.0.0.1
+   on this computer (ADR 0023). Visible only on local profiles when at least
+   one port is listening or pinned; updates live via `api.onPorts`. */
+import { useEffect, useState } from 'react'
+import { ExternalLinkIcon, GlobeIcon, PinIcon, XIcon } from 'lucide-react'
+
+import { api, type PortView, type ProfileDetail } from '~/shared/api'
+import { t } from '~/shared/i18n'
+import { Badge } from '~/shared/ui/badge'
+import { Button, IconButton } from '~/shared/ui/button'
+import { clipboard } from '~/shared/ui/context-menu'
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '~/shared/ui/empty'
+import { showError } from '~/shared/ui/error-toast'
+import { Panel } from '~/shared/ui/panel'
+import { SettingsNote, SettingsRow, SettingsSection } from '~/shared/ui/settings/settings-layout'
+import { Spinner } from '~/shared/ui/spinner'
+import { showToast } from '~/shared/ui/toast'
+import { VisibleText } from '~/shared/ui/visible-text'
+
+export function PortsSection({ profile, running, showEmpty = false, hideTitle = false }: {
+  profile: ProfileDetail
+  running: boolean
+  /** Show an empty state card instead of `null` when opened in the dedicated Ports drawer. */
+  showEmpty?: boolean
+  /** Omit the outer heading when rendered inside the Ports drawer. */
+  hideTitle?: boolean
+}) {
+  const [live, setLive] = useState<{ id: string; ports: PortView[] } | null>(null)
+  const [busyPort, setBusyPort] = useState<number | null>(null)
+
+  useEffect(() => {
+    return api.onPorts(change => {
+      if (change.id === profile.id) setLive({ id: profile.id, ports: change.ports })
+    })
+  }, [profile.id])
+
+  const ports = live?.id === profile.id ? live.ports : (profile.ports ?? [])
+  const setPorts = (next: PortView[]) => setLive({ id: profile.id, ports: next })
+
+  if (profile.location !== 'local') return null
+  if (ports.length === 0) {
+    if (!showEmpty) return null
+    return (
+      <Panel flush>
+        <Empty size="compact">
+          <EmptyHeader>
+            <EmptyMedia variant="icon"><GlobeIcon /></EmptyMedia>
+            <EmptyTitle>{t('No servers listening')}</EmptyTitle>
+            <EmptyDescription>
+              {t('Start a web server inside the machine and it appears here as a one-way 127.0.0.1 bridge.')}
+            </EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      </Panel>
+    )
+  }
+
+  return (
+    <SettingsSection title={hideTitle ? undefined : t('Servers in machine')} icon={hideTitle ? undefined : <GlobeIcon aria-hidden />}>
+      {ports.map(row => (
+        <PortRow
+          key={row.guestPort}
+          profileId={profile.id}
+          row={row}
+          running={running}
+          busy={busyPort === row.guestPort}
+          onBusy={setBusyPort}
+          onPorts={setPorts}
+        />
+      ))}
+      <SettingsNote>
+        <p className="text-xs text-muted-foreground">
+          {t('One-way bridge (this computer → machine on 127.0.0.1 only). The machine still cannot reach this computer or its network.')}
+        </p>
+      </SettingsNote>
+    </SettingsSection>
+  )
+}
+
+function PortRow({ profileId, row, running, busy, onBusy, onPorts }: {
+  profileId: string
+  row: PortView
+  running: boolean
+  busy: boolean
+  onBusy: (port: number | null) => void
+  onPorts: (ports: PortView[]) => void
+}) {
+  const listening = running && row.listening
+  const address = running && row.hostPort !== undefined ? `127.0.0.1:${row.hostPort}` : null
+
+  const openPort = () => {
+    onBusy(row.guestPort)
+    api.openForwardedPort(profileId, row.guestPort)
+      .catch((e: unknown) => showError(e))
+      .finally(() => onBusy(null))
+  }
+
+  const togglePin = () => {
+    onBusy(row.guestPort)
+    api.setPortPinned(profileId, row.guestPort, !row.pinned)
+      .then(next => onPorts(next), (e: unknown) => showError(e))
+      .finally(() => onBusy(null))
+  }
+
+  const closePort = () => {
+    onBusy(row.guestPort)
+    api.portClose(profileId, row.guestPort)
+      .catch((e: unknown) => showError(e))
+      .finally(() => onBusy(null))
+  }
+
+  const copyAddress = () => {
+    if (!address) return
+    const url = `http://${address}`
+    void clipboard.write(url).then(
+      () => showToast(t('Copied {address}', { address })),
+      (e: unknown) => showError(e),
+    )
+  }
+
+  return (
+    <SettingsRow
+      title={
+        <span className="inline-flex flex-wrap items-center gap-2">
+          <span className="font-mono tabular-nums">:{row.guestPort}</span>
+          {row.process ? (
+            <span className="font-normal text-muted-foreground">
+              <VisibleText text={row.process} />
+            </span>
+          ) : !listening ? (
+            <span className="font-normal text-muted-foreground">{t('Not listening')}</span>
+          ) : null}
+          {address ? (
+            <>
+              <Button
+                variant="outline"
+                size="micro"
+                onClick={copyAddress}
+                aria-label={t('Copy {address}', { address })}
+              >
+                <span className="font-mono tabular-nums">{address}</span>
+              </Button>
+              <Badge variant="success" size="sm">{t('Active')}</Badge>
+            </>
+          ) : null}
+        </span>
+      }
+      control={
+        <>
+          <Button size="xs" variant="outline" disabled={!listening || busy} onClick={openPort}>
+            {busy ? <Spinner /> : <ExternalLinkIcon aria-hidden />}
+            {t('Open')}
+          </Button>
+          <IconButton
+            label={row.pinned ? t('Unpin') : t('Pin')}
+            variant={row.pinned ? 'secondary' : 'ghost'}
+            aria-pressed={row.pinned}
+            disabled={busy}
+            onClick={togglePin}
+          >
+            <PinIcon aria-hidden />
+          </IconButton>
+          {address && !row.pinned ? (
+            <IconButton label={t('Close')} disabled={busy} onClick={closePort}>
+              <XIcon aria-hidden />
+            </IconButton>
+          ) : null}
+        </>
+      }
+    />
+  )
+}

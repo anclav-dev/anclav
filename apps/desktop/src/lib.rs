@@ -1,0 +1,252 @@
+//! Anclav's desktop app: the main window over the UI in `web/`, a window per
+//! profile's browser and, when the person moves it there, per profile's terminal. A composition root
+//! (docs/ARCHITECTURE.md), as the command line is: its commands are thin calls into
+//! the same use cases and adapters, grouped by area.
+#![allow(
+    clippy::needless_pass_by_value,
+    reason = "Tauri hands commands their arguments as owned values"
+)]
+
+mod accounts;
+mod activity;
+mod agent_ssh;
+mod app_log;
+mod app_update;
+mod bridge;
+mod browser;
+mod browser_addons;
+mod browser_attention;
+mod browser_cookies;
+mod browser_logins;
+mod browser_settings;
+mod browser_shape;
+mod browser_transfer;
+mod browser_update;
+mod browser_window;
+mod bundle;
+mod clipboard;
+mod commands;
+#[cfg(test)]
+mod commands_tests;
+mod core;
+mod device_views;
+mod diagnostics;
+mod dialogs;
+mod dir_picker;
+#[cfg(test)]
+mod display_tests;
+mod endpoints;
+mod entry;
+mod error;
+mod error_codes;
+mod events;
+mod exits;
+mod external_app_icons;
+mod external_apps;
+mod files;
+mod files_transfer;
+mod folders;
+mod follow;
+mod harness_cache;
+mod harness_updates;
+mod harnesses;
+mod host_build;
+mod host_import;
+mod idle_settings;
+mod image_download;
+mod journal;
+mod local_image;
+mod machines;
+mod macos_swipe;
+mod mcp_clients;
+#[cfg(target_os = "macos")]
+mod menu;
+mod notify;
+mod off_main;
+mod old_images;
+mod overview;
+mod panic_lock;
+mod ports;
+mod privacy;
+mod processes;
+mod profile_create;
+mod profile_rows;
+mod profile_vault;
+mod profiles;
+mod project_review;
+mod project_views;
+mod projects;
+mod proxies;
+mod proxy_views;
+mod reach;
+mod ready;
+mod remote_sync;
+mod secret_store;
+mod servers;
+mod servers_autostart;
+mod servers_wg;
+mod settings;
+mod snapshots;
+mod start_resources;
+mod templates;
+mod terminal;
+mod terminal_greeting;
+mod terminal_screen;
+mod terminal_script;
+mod terminal_settings;
+mod terminal_window;
+mod terminate;
+#[cfg(any(debug_assertions, feature = "test-hooks"))]
+mod test_hooks;
+#[cfg(target_os = "macos")]
+mod throttle;
+mod transfer;
+mod transfer_views;
+mod tray;
+mod tray_icon;
+mod tray_window;
+mod ui_settings;
+mod usage;
+mod views;
+#[cfg(target_os = "macos")]
+mod watch;
+#[cfg(target_os = "macos")]
+mod watched;
+mod window;
+mod wireguard_paste;
+
+use tauri::{Manager, RunEvent};
+
+use crate::bridge::Bridges;
+use crate::core::Core;
+use crate::error::Code;
+use crate::machines::Machines;
+use crate::projects::Chosen;
+
+/// What every command shares.
+#[derive(Debug)]
+pub struct Shared {
+    core: Core,
+    machines: Machines,
+    terminals: Bridges,
+    /// The profiles' shells: where each is shown, and its output's recent past.
+    screens: terminal_screen::Screens,
+    terminal_windows: terminal_window::TerminalWindows,
+    /// Screens of the profiles' browsers shown in their windows.
+    views: Bridges,
+    browsers: browser_window::BrowserWindows,
+    /// Folders picked for new projects, until they are added.
+    chosen: Chosen,
+    usage: usage::UsageMeter,
+    /// Transfers of the machines' files under way, and files picked to upload.
+    transfers: files_transfer::Transfers,
+    /// Whether each profile's exit lets its agents through, as last checked.
+    reaches: reach::Reaches,
+    /// What the last automatic harness updates could not do.
+    harness_updates: harness_updates::UpdateFailures,
+    /// The machines' processes watched by the page.
+    processes: processes::Watches,
+    /// The guest image's download (ADR 0027).
+    image_downloads: image_download::ImageDownloads,
+    /// Upstream Camoufox browser update download state.
+    browser_updates: browser_update::BrowserUpdates,
+    /// The menu bar window.
+    tray: tray::TrayState,
+    /// Inspected browser extension packages waiting for install confirmation.
+    pending_addons: browser_addons::PendingAddons,
+    /// Previewed cookie imports and prepared live cookie exports kept in host memory.
+    pending_cookies: browser_cookies::PendingCookies,
+    /// Per-server reboot auto-start deduplication state (ADR 0019, Phase 6).
+    server_autostarts: servers_autostart::ServerAutoStarts,
+    pending_server_wg: servers_wg::PendingServerWg,
+    /// Staged browser session transfers arriving from `anclav native-host`.
+    pending_transfers: transfer::PendingTransfers,
+    /// Native open/save paths chosen for encrypted `.anclav` profile bundles.
+    bundle_paths: bundle::BundlePaths,
+}
+
+impl Shared {
+    fn new(core: Core) -> Self {
+        Self {
+            core,
+            machines: Machines::default(),
+            terminals: Bridges::new(Code::TerminalEnded),
+            screens: terminal_screen::Screens::default(),
+            terminal_windows: terminal_window::TerminalWindows::default(),
+            views: Bridges::new(Code::ViewClosed),
+            browsers: browser_window::BrowserWindows::default(),
+            chosen: Chosen::default(),
+            usage: usage::UsageMeter::default(),
+            transfers: files_transfer::Transfers::default(),
+            reaches: reach::Reaches::default(),
+            harness_updates: harness_updates::UpdateFailures::default(),
+            processes: processes::Watches::default(),
+            tray: tray::TrayState::default(),
+            image_downloads: image_download::ImageDownloads::default(),
+            browser_updates: browser_update::BrowserUpdates::default(),
+            pending_addons: browser_addons::PendingAddons::default(),
+            pending_cookies: browser_cookies::PendingCookies::default(),
+            server_autostarts: servers_autostart::ServerAutoStarts::default(),
+            pending_server_wg: servers_wg::PendingServerWg::default(),
+            pending_transfers: transfer::PendingTransfers::default(),
+            bundle_paths: bundle::BundlePaths::default(),
+        }
+    }
+}
+
+/// The window, and what runs beside it from the start: following the machines,
+/// removing old images, quitting on a signal.
+fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    window::build_main(app.handle())?;
+    macos_swipe::install(app.handle());
+    #[cfg(any(debug_assertions, feature = "test-hooks"))]
+    test_hooks::setup(app.handle());
+    follow::start(app.handle().clone());
+    remote_sync::start(app.handle().clone());
+    old_images::tidy_soon(app.handle().clone());
+    agent_ssh::refresh_soon(app.handle().clone());
+    settings::prune_logs_soon(app.handle().clone());
+    terminate::quit_on_terminate(app.handle());
+    let menu_bar_icon = app
+        .state::<Shared>()
+        .core
+        .settings()
+        .is_ok_and(|s| s.menu_bar_icon);
+    if let Err(e) = tray::apply(app.handle(), menu_bar_icon) {
+        eprintln!("anclav: the menu bar icon: {e}");
+    }
+    Ok(())
+}
+
+/// Opens the main window and serves the UI's commands until it closes. Machines
+/// keep running when the app quits; its terminals end.
+pub fn run() -> tauri::Result<()> {
+    let core = Core::from_env()?;
+    let builder = tauri::Builder::default()
+        .activate_ignoring_other_apps(!window::test_copy())
+        .manage(Shared::new(core))
+        .setup(setup)
+        .on_window_event(window::on_window_event)
+        .invoke_handler(commands::handler());
+    #[cfg(target_os = "macos")]
+    let builder = builder.menu(menu::build).on_menu_event(menu::on_menu_event);
+    let app = builder.build(tauri::generate_context!())?;
+    app.run(|app, event| match event {
+        // Quitting (not `exit`, which the closing browsers end with) waits for
+        // them off the window's thread.
+        RunEvent::ExitRequested { code: None, api, .. } if browser_window::hold_exit(app) => {
+            api.prevent_exit();
+        }
+        RunEvent::Exit => {
+            macos_swipe::uninstall();
+            let shared = app.state::<Shared>();
+            shared.core.runtime.server().stop_all_sync();
+            shared
+                .core
+                .detach_idle_local_containers(|id| shared.machines.doing(id.as_str()).is_some());
+            shared.terminals.close_all();
+        }
+        _ => {}
+    });
+    Ok(())
+}

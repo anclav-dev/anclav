@@ -1,0 +1,98 @@
+/* Russian for the secret stores (ADR 0021): Settings → Secrets, the move, the
+   unlock dialog and their failures. */
+export const ruSecrets: Record<string, string> = {
+  'Keychain': 'Связка ключей',
+  'Loading the secret stores': 'Загрузка хранилищ секретов',
+  'Check': 'Проверить',
+  'Unlock': 'Разблокировать',
+  'Built into this computer. The default.': 'Встроена в систему. По умолчанию.',
+  "macOS asks once for your password or Touch ID for a single master key in Keychain. All proxy passwords, server keys, and API keys are encrypted locally with it — you won't be asked again.":
+    'macOS один раз попросит пароль или Touch ID, чтобы дать anclav доступ к одному мастер-ключу в Связке ключей. Все пароли прокси, ключи серверов и API-ключи шифруются им локально — больше запросов не будет.',
+  'Through its command line; the 1Password app asks you.': 'Через его командную строку; подтверждение — в приложении 1Password.',
+  'Through its command line; unlocked once per run.': 'Через его командную строку; разблокируется один раз за запуск.',
+  'Ready': 'Готово',
+  'Locked': 'Заблокировано',
+  'Not signed in': 'Вход не выполнен',
+  'Command line not installed': 'Командная строка не установлена',
+  'Install it in Terminal, then press «Check»:': 'Установите её в Терминале, затем нажмите «Проверить»:',
+  'In the 1Password app turn on Settings → Developer → «Integrate with 1Password CLI».':
+    'В приложении 1Password включите Настройки → Разработчик → «Интеграция с 1Password CLI».',
+  'Sign in once in Terminal: bw login': 'Войдите один раз в Терминале: bw login',
+  'Move secrets to {store}?': 'Перенести секреты в {store}?',
+  'Every profile’s and server’s secrets are copied to {store} and checked; then {store} is used and the copies in {from} are removed. If anything fails, nothing changes.':
+    'Секреты всех профилей и серверов копируются в {store} и проверяются; затем используется {store}, а копии в «{from}» удаляются. Если что-то не получится, ничего не изменится.',
+  'Vault': 'Сейф',
+  'Made on first use if there is none of this name.': 'Создаётся при первом использовании, если с таким именем нет.',
+  'Organisation collection (optional)': 'Коллекция организации (необязательно)',
+  'A collection id, in place of the folder.': 'Идентификатор коллекции — вместо папки.',
+  'No profile or server keeps secrets yet: only the store changes.':
+    'Пока ни у профилей, ни у серверов нет секретов: сменится только хранилище.',
+  'Profiles and servers': 'Профили и серверы',
+  'Server {name}': 'Сервер {name}',
+  'Without a profile': 'Без профиля',
+  'Waiting': 'Ожидает',
+  'Moving…': 'Переносится…',
+  'Moved': 'Перенесено',
+  'Put back': 'Возвращено',
+  'Nothing was moved': 'Ничего не перенесено',
+  'Move secrets': 'Перенести секреты',
+  '{n} item of secrets moved to {store}|{n} items of secrets moved to {store}':
+    '{n} запись с секретами перенесена в {store}|{n} записи с секретами перенесены в {store}|{n} записей с секретами перенесены в {store}',
+  '{store} kept {n} old copies: remove them there by hand.': 'В «{store}» остались старые копии ({n}): удалите их там вручную.',
+  'Unlock Bitwarden': 'Разблокировать Bitwarden',
+  'The master password unlocks it for this run of anclav; it is not kept.':
+    'Мастер-пароль разблокирует его до закрытия anclav; сам пароль не сохраняется.',
+  'Master password': 'Мастер-пароль',
+  '{store} is unlocked': '{store}: разблокировано',
+  '{store} is locked: unlock it, then try again.': '{store}: хранилище заблокировано — разблокируйте его и повторите.',
+  'The master password of {store} is not right.': 'Неверный мастер-пароль {store}.',
+  '{store} is not signed in.': '{store}: вход не выполнен.',
+  'The command line of {store} is not installed. Install it in Terminal: {command}':
+    'Командная строка {store} не установлена. Установите её в Терминале: {command}',
+  'The command line of {store} is not installed.': 'Командная строка {store} не установлена.',
+  '{store} did not answer in time: confirm in its app, then try again.':
+    '{store} не ответил вовремя: подтвердите в его приложении и повторите.',
+  '{store} could not keep or read the secrets.': '{store}: не удалось сохранить или прочитать секреты.',
+  'A collection id is letters, digits and dashes.': 'Идентификатор коллекции — это буквы, цифры и дефисы.',
+  'A vault or folder needs a name of up to 100 characters, not starting with «-».':
+    'Сейфу или папке нужно имя длиной до 100 символов, не начинающееся с «-».',
+  'The secrets are kept there already, under another name.': 'Секреты уже хранятся там, только под другим именем.',
+  '{n} secret items could not be written again and are lost.': 'Записей с секретами не удалось вернуть: {n}; они потеряны.',
+  'The two stores are one place under two names: nothing was removed.':
+    'Оба хранилища — одно и то же место под разными именами: ничего не удалено.',
+  '{n} copies stayed in {store}: remove them there by hand.': 'Копии ({n}) остались в {store}: удалите их там вручную.',
+  'Recovery key': 'Ключ восстановления',
+  'Show recovery key…': 'Показать ключ восстановления…',
+  'Restore from recovery key…': 'Восстановить по ключу…',
+  'Reveal': 'Показать',
+  'Hide': 'Скрыть',
+  'Copy': 'Копировать',
+  'Restore from recovery key': 'Восстановить по ключу восстановления',
+  'Restore key': 'Восстановить ключ',
+  'Recovery key verified and saved to macOS Keychain': 'Ключ восстановления проверен и сохранён в Связке ключей macOS',
+  'Enter a valid recovery key in ANCL-XXXXX-… format.': 'Введите корректный ключ восстановления в формате ANCL-XXXXX-…',
+  'The recovery key has a typo (checksum mismatch). Check every character and try again.':
+    'В ключе восстановления есть опечатка (не совпала контрольная сумма). Проверьте каждый символ и повторите.',
+  'Recovery keys are only available when using macOS Keychain.':
+    'Ключи восстановления доступны только при использовании Связки ключей macOS.',
+  'Lock all machines': 'Заблокировать все машины',
+  'Immediately stops all running local machines, closes their windows, locks every encrypted disk, and clears cached vault keys from memory.':
+    'Немедленно останавливает все запущенные локальные машины, закрывает их окна, блокирует зашифрованные диски и очищает кэш ключей хранилища в памяти.',
+  'Lock all': 'Заблокировать все',
+  'Locking all…': 'Блокировка…',
+  'Lock all machines?': 'Заблокировать все машины?',
+  'Stops all running local machines, closes their windows, locks encrypted disks, and clears cached vault keys.':
+    'Останавливает все запущенные локальные машины, закрывает их окна, блокирует зашифрованные диски и очищает кэш ключей.',
+  'Panic lock': 'Экстренная блокировка',
+  '{n} machine|{n} machines': '{n} машина|{n} машины|{n} машин',
+  '{n} encrypted disk|{n} encrypted disks': '{n} зашифрованный диск|{n} зашифрованных диска|{n} зашифрованных дисков',
+  'Stopped {machines} · Locked {disks}': 'Остановлено: {machines} · Заблокировано: {disks}',
+  '{summary} · {failed}: {detail}': '{summary} · {failed}: {detail}',
+  'Your Secret Store is encrypted locally with one master key in macOS Keychain — switch to 1Password or Bitwarden anytime in Settings.': 'Ваше хранилище секретов шифруется локально одним мастер-ключом в macOS Keychain — перейти на 1Password или Bitwarden можно в любой момент в Настройках.',
+  'Secret Store': 'Хранилище секретов',
+  'Back up or restore the master key for the Secret Store in macOS Keychain.': 'Создайте резервную копию или восстановите мастер-ключ хранилища секретов в macOS Keychain.',
+  'Store this key offline. Anyone with it and your Secret Store file can read your saved secrets.': 'Храните этот ключ офлайн. Любой, у кого есть этот ключ и файл хранилища секретов, сможет прочитать ваши секреты.',
+  'Paste your saved recovery key to unlock the Secret Store in macOS Keychain on this computer.': 'Вставьте сохранённый ключ восстановления, чтобы разблокировать хранилище секретов в macOS Keychain на этом компьютере.',
+  'Verified against the Secret Store before macOS Keychain is updated.': 'Проверяется по хранилищу секретов перед обновлением macOS Keychain.',
+  'This recovery key does not match this data directory’s Secret Store.': 'Этот ключ восстановления не подходит к хранилищу секретов в этой папке данных.',
+}

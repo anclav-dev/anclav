@@ -1,0 +1,314 @@
+//! What one boot of a machine needs: the plan the runtime turns into a VM.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::time::Duration;
+
+use anclav_domain::{
+    BROWSER_OPENER, BlockedBy, BlockedHost, CpuChoice, CpuModelId, DiskSerial, Endpoint, EndpointKind,
+    EnvVar, Exit, ExitPin, GuestAddressing, HostBuildMode, Hostname, JournalSettings, Locale, MacAddr,
+    MachineId, Profile, Project, SecretVar, Timezone, UserName, Uuid, harness_environment,
+};
+
+use crate::entry::BootEntry;
+use crate::ports::BaseImage;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BootMode {
+    /// Apply the device inside the guest, then power off.
+    Provision,
+    Run,
+}
+
+/// The parts of the device the guest applies itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GuestSettings {
+    pub revision: u32,
+    pub hostname: Hostname,
+    pub user: UserName,
+    pub authorized_keys: Vec<String>,
+    pub machine_id: MachineId,
+    pub fs_uuid: Uuid,
+    pub part_uuid: Uuid,
+    pub timezone: Timezone,
+    pub locale: Locale,
+    /// Set in every login and ssh session (the profile's presets, the installed
+    /// harnesses' updaters off), on every boot.
+    pub environment: Vec<EnvVar>,
+    /// The providers' keys, for the sessions of a running machine only; never
+    /// written anywhere (ADR 0011).
+    pub secrets: Vec<SecretVar>,
+    /// The person's own model endpoints, for the harnesses' files (ADR 0016).
+    pub endpoints: Vec<Endpoint>,
+}
+
+/// The machine's network: the exit on the host side, the addresses on the guest side.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NetworkPlan {
+    pub exit: Exit,
+    /// Optional fail-closed first hop before `exit` (ADR 0029); `Direct` by default.
+    pub entry: BootEntry,
+    /// Optional fail-closed lock on the observed exit IP or country.
+    pub exit_pin: ExitPin,
+    pub addressing: GuestAddressing,
+    /// Days the connection log keeps its lines; a setting for the app to offer.
+    pub log_keep_days: u32,
+    /// Names refused before any exit (the profile's presets and its own list).
+    pub blocked: Vec<(BlockedHost, BlockedBy)>,
+}
+
+/// A project to keep in sync while the machine runs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectPlan {
+    pub project: Project,
+    /// Its folder in the guest (`~/work/<name>` of the profile's user).
+    pub guest_path: String,
+}
+
+impl ProjectPlan {
+    /// The profile's projects in the home of `user`: the profile's own on a boot,
+    /// the one it booted with for a running machine.
+    pub fn of(profile: &Profile, user: &UserName) -> Vec<Self> {
+        let user = user.as_str();
+        profile
+            .projects
+            .iter()
+            .map(|p| Self {
+                guest_path: p.guest_path(user),
+                project: p.clone(),
+            })
+            .collect()
+    }
+}
+
+/// What a running machine does when nothing in it is used (no ssh session, no
+/// browser, no install, no sync moving files) for a while; none: never.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct IdlePolicy {
+    /// It gives the host back what memory it can.
+    pub give_back_after: Option<Duration>,
+    /// It stops, the orderly way.
+    pub stop_after: Option<Duration>,
+}
+
+/// Opt-in configuration for the sandboxed macOS host build bridge (`vsock:7003`, ADR 0030).
+/// OFF by default (`BootPlan::host_build == None`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HostBuildPlan {
+    pub enabled: bool,
+    pub mode: HostBuildMode,
+    pub profile_id: String,
+    pub projects: BTreeMap<String, PathBuf>,
+    pub trust_store_path: PathBuf,
+    pub anclav_home: PathBuf,
+    pub scratch_root: PathBuf,
+    pub host_home: PathBuf,
+    pub host_username: String,
+    pub host_hostname: String,
+    pub extra_readonly_roots: Vec<PathBuf>,
+    pub developer_dir: Option<PathBuf>,
+    pub cargo_home_readonly: Option<PathBuf>,
+    pub rustup_home_readonly: Option<PathBuf>,
+    pub tool_search_path: Option<String>,
+}
+
+/// How long the connection log keeps lines unless the person chooses otherwise.
+pub const DEFAULT_LOG_KEEP_DAYS: u32 = 7;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BootPlan {
+    pub mode: BootMode,
+    pub name: String,
+    pub cpus: u8,
+    pub memory_mib: u32,
+    pub kernel: PathBuf,
+    pub initrd: PathBuf,
+    pub cmdline: String,
+    pub disk: PathBuf,
+    pub disk_serial: DiskSerial,
+    pub mac: MacAddr,
+    pub midr: Option<u64>,
+    pub id_caps: Option<[u64; 6]>,
+    pub guest: GuestSettings,
+    pub network: NetworkPlan,
+    pub projects: Vec<ProjectPlan>,
+    /// What anclav runs in the machine (ADR 0012), attached read-only.
+    pub system_layer: PathBuf,
+    /// The browser's shared layer, attached read-only when the profile has the
+    /// browser on (ADR 0018) and the image carries it.
+    pub browser_layer: Option<PathBuf>,
+    /// The person's fonts of the system the browser claims (ADR 0013),
+    /// attached read-only after the layer when they were taken; a run boot's.
+    pub browser_fonts: Option<PathBuf>,
+    /// Optional locally downloaded Camoufox override disk (`camoufox-override.iso`),
+    /// attached read-only on run boots when `browser_layer` is present.
+    pub browser_override: Option<PathBuf>,
+    pub idle: IdlePolicy,
+    /// The agents' request journal (ADR 0025): a run boot's only.
+    pub journal: JournalSettings,
+    /// Opt-in sandboxed macOS host build bridge (`vsock:7003`, ADR 0030): OFF by default.
+    pub host_build: Option<HostBuildPlan>,
+    /// Guest TCP ports pinned to auto-forward to `127.0.0.1` whenever they listen (ADR 0023).
+    pub pinned_ports: Vec<u16>,
+}
+
+/// The command line an ordinary Debian install boots with. `root_fs_uuid` is read from
+/// the disk itself before every boot (`MachineDisks::root_fs_uuid`), so it is right
+/// even when a provisioning boot was cut short after renaming the filesystem.
+pub fn kernel_cmdline(kernel_release: &str, root_fs_uuid: &str) -> String {
+    format!("BOOT_IMAGE=/boot/vmlinuz-{kernel_release} root=UUID={root_fs_uuid} ro console=hvc0 quiet")
+}
+
+impl BootPlan {
+    /// The plan with the providers' keys for the guest's sessions.
+    #[must_use]
+    pub fn with_secrets(mut self, secrets: Vec<SecretVar>) -> Self {
+        self.guest.secrets = secrets;
+        self
+    }
+
+    /// Enables the opt-in sandboxed host build bridge for a run boot (ADR 0030).
+    #[must_use]
+    pub fn with_host_build(mut self, host_build: HostBuildPlan) -> Self {
+        self.host_build = (self.mode == BootMode::Run).then_some(host_build);
+        self
+    }
+
+    /// `exit` is the profile's exit joined with its secrets; `image` is one that
+    /// [`BaseImage::fits`] (an image without a system layer gets an empty path).
+    pub fn new(
+        mode: BootMode,
+        profile: &Profile,
+        exit: Exit,
+        image: &BaseImage,
+        disk: PathBuf,
+        public_key: String,
+        root_fs_uuid: &str,
+    ) -> Self {
+        let d = &profile.device;
+        let (midr, id_caps) = cpu_override_for(profile);
+        Self {
+            mode,
+            name: profile.id.to_string(),
+            cpus: profile.resources.cores,
+            memory_mib: profile.resources.memory_mib,
+            kernel: image.kernel.clone(),
+            initrd: image.initrd.clone(),
+            cmdline: kernel_cmdline(&image.kernel_release, root_fs_uuid),
+            disk,
+            disk_serial: d.disk_serial.clone(),
+            mac: d.mac,
+            midr,
+            id_caps,
+            guest: GuestSettings {
+                revision: profile.device_revision,
+                hostname: d.hostname.clone(),
+                user: d.user.clone(),
+                authorized_keys: vec![public_key],
+                machine_id: d.machine_id.clone(),
+                fs_uuid: d.fs_uuid.clone(),
+                part_uuid: d.part_uuid.clone(),
+                timezone: d.timezone.clone(),
+                locale: d.locale.clone(),
+                environment: environment(profile, image),
+                secrets: Vec::new(),
+                endpoints: profile.endpoints.clone(),
+            },
+            network: NetworkPlan {
+                addressing: GuestAddressing::QEMU_USER.with_mtu(exit.guest_mtu()),
+                exit,
+                entry: BootEntry::Direct,
+                exit_pin: if mode == BootMode::Run {
+                    profile.exit_pin.clone()
+                } else {
+                    ExitPin::Off
+                },
+                log_keep_days: DEFAULT_LOG_KEEP_DAYS,
+                blocked: profile.presets.blocked_for(profile.agents_enabled),
+            },
+            projects: ProjectPlan::of(profile, &profile.device.user),
+            system_layer: image.system_layer.clone().unwrap_or_default(),
+            browser_layer: browser_layer(profile, image),
+            browser_fonts: None,
+            browser_override: None,
+            idle: IdlePolicy::default(),
+            journal: if mode == BootMode::Run {
+                profile.journal
+            } else {
+                JournalSettings {
+                    on: false,
+                    keep: false,
+                }
+            },
+            host_build: None,
+            pinned_ports: if mode == BootMode::Run {
+                profile.pinned_ports.clone()
+            } else {
+                Vec::new()
+            },
+        }
+    }
+}
+
+/// Determines the `MIDR_EL1` and feature ID register caps to pass to the VMM.
+///
+/// - On local Apple Silicon (macOS), always returns `Some(...)` (falling back to the neutral
+///   Neoverse-N1 cloud CPU when `persona_enabled == false`) so the host's Apple Silicon never leaks.
+/// - On remote Linux KVM servers (or non-macOS hosts) with `persona_enabled == false`, returns
+///   `(None, None)` so Linux `< 6.15` LTS kernels and `x86_64` servers boot cleanly.
+fn cpu_override_for(profile: &Profile) -> (Option<u64>, Option<[u64; 6]>) {
+    if profile.persona_enabled {
+        let cpu = profile.device.cpu;
+        return (Some(cpu.midr()), Some(cpu.features_model().caps.as_array()));
+    }
+    if profile.location.is_local() && cfg!(target_os = "macos") {
+        let neutral = CpuChoice::Model(CpuModelId::NeoverseN1);
+        return (
+            Some(neutral.midr()),
+            Some(neutral.features_model().caps.as_array()),
+        );
+    }
+    (None, None)
+}
+
+/// The browser's layer the machine gets: the image's, when the profile has the
+/// browser on.
+fn browser_layer(profile: &Profile, image: &BaseImage) -> Option<PathBuf> {
+    image.browser_layer.clone().filter(|_| profile.has_browser())
+}
+
+/// Every session's variables: the presets', `BROWSER` (always set so tools hand
+/// sign-in URLs to `guest-agent` even without the browser layer), and the
+/// installed harnesses' (their updaters off).
+pub(crate) fn environment(profile: &Profile, _image: &BaseImage) -> Vec<EnvVar> {
+    let mut vars = profile.presets.environment_for(profile.agents_enabled);
+    if let Ok(opener) = EnvVar::new("BROWSER", BROWSER_OPENER) {
+        vars.push(opener);
+    }
+    if let Some(gemini) = profile.endpoints.iter().find(|e| e.kind == EndpointKind::Gemini)
+        && let Ok(var) = EnvVar::new("GOOGLE_GEMINI_BASE_URL", &gemini.guest_url())
+    {
+        vars.push(var);
+    }
+    vars.extend(harness_environment(profile.harnesses.keys().copied()));
+    vars.sort();
+    vars.dedup();
+    vars
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cmdline_looks_like_a_debian_install() {
+        assert_eq!(
+            kernel_cmdline(
+                "6.12.117+deb13-cloud-arm64",
+                "5b1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f"
+            ),
+            "BOOT_IMAGE=/boot/vmlinuz-6.12.117+deb13-cloud-arm64 \
+             root=UUID=5b1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f ro console=hvc0 quiet"
+        );
+    }
+}

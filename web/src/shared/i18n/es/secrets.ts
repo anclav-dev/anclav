@@ -1,0 +1,98 @@
+/* Spanish for the secret stores (ADR 0021): Settings → Secrets, the move, the
+   unlock dialog and their failures. */
+export const esSecrets: Record<string, string> = {
+  'Keychain': 'Llavero',
+  'Loading the secret stores': 'Cargando almacenes de secretos',
+  'Check': 'Comprobar',
+  'Unlock': 'Desbloquear',
+  'Built into this computer. The default.': 'Integrado en este equipo. Opción predeterminada.',
+  "macOS asks once for your password or Touch ID for a single master key in Keychain. All proxy passwords, server keys, and API keys are encrypted locally with it — you won't be asked again.":
+    'macOS pedirá una sola vez tu contraseña o Touch ID para una única clave maestra en el Llavero. Todas las contraseñas de proxy, claves de servidor y claves de API se cifran localmente con ella — no volverá a preguntarte.',
+  'Through its command line; the 1Password app asks you.': 'Mediante su CLI; la aplicación 1Password pide confirmación.',
+  'Through its command line; unlocked once per run.': 'Mediante su CLI; se desbloquea una vez por sesión.',
+  'Ready': 'Listo',
+  'Locked': 'Bloqueado',
+  'Not signed in': 'Sesión no iniciada',
+  'Command line not installed': 'CLI no instalada',
+  'Install it in Terminal, then press «Check»:': 'Instálala en Terminal y luego pulsa «Comprobar»:',
+  'In the 1Password app turn on Settings → Developer → «Integrate with 1Password CLI».':
+    'En la aplicación 1Password activa Ajustes → Desarrollador → «Integrar con 1Password CLI».',
+  'Sign in once in Terminal: bw login': 'Inicia sesión una vez en Terminal: bw login',
+  'Move secrets to {store}?': '¿Mover los secretos a {store}?',
+  'Every profile’s and server’s secrets are copied to {store} and checked; then {store} is used and the copies in {from} are removed. If anything fails, nothing changes.':
+    'Los secretos de todos los perfiles y servidores se copian a {store} y se verifican; después se usa {store} y se eliminan las copias en {from}. Si algo falla, no cambia nada.',
+  'Vault': 'Bóveda',
+  'Made on first use if there is none of this name.': 'Se crea en el primer uso si no existe ninguna con este nombre.',
+  'Organisation collection (optional)': 'Colección de organización (opcional)',
+  'A collection id, in place of the folder.': 'Un ID de colección, en lugar de la carpeta.',
+  'No profile or server keeps secrets yet: only the store changes.':
+    'Ningún perfil ni servidor guarda secretos aún: solo cambiará el almacén.',
+  'Profiles and servers': 'Perfiles y servidores',
+  'Server {name}': 'Servidor {name}',
+  'Without a profile': 'Sin perfil',
+  'Waiting': 'Esperando',
+  'Moving…': 'Moviendo…',
+  'Moved': 'Movido',
+  'Put back': 'Restaurado',
+  'Nothing was moved': 'No se movió nada',
+  'Move secrets': 'Mover secretos',
+  '{n} item of secrets moved to {store}|{n} items of secrets moved to {store}':
+    '{n} elemento de secretos movido a {store}|{n} elementos de secretos movidos a {store}',
+  '{store} kept {n} old copies: remove them there by hand.': '{store} conservó {n} copias antiguas: elimínalas allí manualmente.',
+  'Unlock Bitwarden': 'Desbloquear Bitwarden',
+  'The master password unlocks it for this run of anclav; it is not kept.':
+    'La contraseña maestra lo desbloquea para esta sesión de anclav; no se guarda.',
+  'Master password': 'Contraseña maestra',
+  '{store} is unlocked': '{store} está desbloqueado',
+  '{store} is locked: unlock it, then try again.': '{store} está bloqueado: desbloquéalo e inténtalo de nuevo.',
+  'The master password of {store} is not right.': 'La contraseña maestra de {store} no es correcta.',
+  '{store} is not signed in.': 'No hay sesión iniciada en {store}.',
+  'The command line of {store} is not installed. Install it in Terminal: {command}':
+    'La CLI de {store} no está instalada. Instálala en Terminal: {command}',
+  'The command line of {store} is not installed.': 'La CLI de {store} no está instalada.',
+  '{store} did not answer in time: confirm in its app, then try again.':
+    '{store} no respondió a tiempo: confirma en su aplicación e inténtalo de nuevo.',
+  '{store} could not keep or read the secrets.': '{store} no pudo guardar ni leer los secretos.',
+  'A collection id is letters, digits and dashes.': 'Un ID de colección contiene letras, dígitos y guiones.',
+  'A vault or folder needs a name of up to 100 characters, not starting with «-».':
+    'Una bóveda o carpeta necesita un nombre de hasta 100 caracteres, sin empezar por «-».',
+  'The secrets are kept there already, under another name.': 'Los secretos ya se guardan allí, con otro nombre.',
+  '{n} secret items could not be written again and are lost.': 'No se pudieron volver a escribir {n} elementos de secretos y se han perdido.',
+  'The two stores are one place under two names: nothing was removed.':
+    'Ambos almacenes son el mismo lugar con dos nombres distintos: no se eliminó nada.',
+  '{n} copies stayed in {store}: remove them there by hand.': 'Quedaron {n} copias en {store}: elimínalas allí manualmente.',
+  'Recovery key': 'Clave de recuperación',
+  'Show recovery key…': 'Mostrar clave de recuperación…',
+  'Restore from recovery key…': 'Restaurar con clave de recuperación…',
+  'Reveal': 'Mostrar',
+  'Hide': 'Ocultar',
+  'Copy': 'Copiar',
+  'Restore from recovery key': 'Restaurar desde clave de recuperación',
+  'Restore key': 'Restaurar clave',
+  'Recovery key verified and saved to macOS Keychain': 'Clave de recuperación verificada y guardada en el Llavero de macOS',
+  'Enter a valid recovery key in ANCL-XXXXX-… format.': 'Introduce una clave de recuperación válida con formato ANCL-XXXXX-…',
+  'The recovery key has a typo (checksum mismatch). Check every character and try again.':
+    'La clave de recuperación tiene un error tipográfico (suma de comprobación incorrecta). Revisa cada carácter e inténtalo de nuevo.',
+  'Recovery keys are only available when using macOS Keychain.':
+    'Las claves de recuperación solo están disponibles al usar el Llavero de macOS.',
+  'Lock all machines': 'Bloquear todas las máquinas',
+  'Immediately stops all running local machines, closes their windows, locks every encrypted disk, and clears cached vault keys from memory.':
+    'Detiene de inmediato todas las máquinas locales en ejecución, cierra sus ventanas, bloquea todos los discos cifrados y borra las claves en caché de la memoria.',
+  'Lock all': 'Bloquear todo',
+  'Locking all…': 'Bloqueando todo…',
+  'Lock all machines?': '¿Bloquear todas las máquinas?',
+  'Stops all running local machines, closes their windows, locks encrypted disks, and clears cached vault keys.':
+    'Detiene todas las máquinas locales en ejecución, cierra sus ventanas, bloquea los discos cifrados y borra las claves en caché.',
+  'Panic lock': 'Bloqueo de emergencia',
+  '{n} machine|{n} machines': '{n} máquina|{n} máquinas',
+  '{n} encrypted disk|{n} encrypted disks': '{n} disco cifrado|{n} discos cifrados',
+  'Stopped {machines} · Locked {disks}': 'Detenidas: {machines} · Bloqueados: {disks}',
+  '{summary} · {failed}: {detail}': '{summary} · {failed}: {detail}',
+  'Your Secret Store is encrypted locally with one master key in macOS Keychain — switch to 1Password or Bitwarden anytime in Settings.': 'Tu Almacén de secretos se cifra localmente con una sola clave maestra en macOS Keychain; puedes cambiar a 1Password o Bitwarden en cualquier momento en Configuración.',
+  'Secret Store': 'Almacén de secretos',
+  'Back up or restore the master key for the Secret Store in macOS Keychain.': 'Haz copia de seguridad o restaura la clave maestra del Almacén de secretos en macOS Keychain.',
+  'Store this key offline. Anyone with it and your Secret Store file can read your saved secrets.': 'Guarda esta clave sin conexión. Cualquiera con esta clave y tu archivo del Almacén de secretos podrá leer tus secretos guardados.',
+  'Paste your saved recovery key to unlock the Secret Store in macOS Keychain on this computer.': 'Pega tu clave de recuperación guardada para desbloquear el Almacén de secretos en macOS Keychain en este equipo.',
+  'Verified against the Secret Store before macOS Keychain is updated.': 'Se verifica contra el Almacén de secretos antes de actualizar macOS Keychain.',
+  'This recovery key does not match this data directory’s Secret Store.': 'Esta clave de recuperación no coincide con el Almacén de secretos de este directorio de datos.',
+}

@@ -1,0 +1,225 @@
+<h1 align="center">
+  <a href="https://anclav.sh"><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/logo-dark.svg"><img src="../../.github/assets/logo-light.svg" alt="anclav" width="52" valign="middle" /></picture></a>&nbsp; anclav
+</h1>
+
+<p align="center">
+  <a href="https://github.com/anclav-dev/anclav"><img src="https://img.shields.io/github/stars/anclav-dev/anclav?style=flat&amp;label=%E2%98%85&amp;color=dd6300" alt="GitHub stars" /></a>
+  <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-dd6300?style=flat" alt="License: AGPL-3.0" /></a>
+  <img src="https://img.shields.io/badge/macOS%2015%2B%20Apple%20Silicon%20%C2%B7%20Linux%20soon-222226?style=flat" alt="macOS 15+ Apple Silicon · Linux soon" />
+  <img src="https://img.shields.io/badge/telemetry-0%20bytes-16a34a?style=flat" alt="Zero telemetry" />
+</p>
+
+<p align="center">
+  <sub><a href="../../README.md">English</a> · <a href="README.ru.md">Русский</a> · **中文** · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a></sub>
+</p>
+
+<h2 align="center">为 Mac 上的 AI 代理打造的私密 Linux microVM。</h2>
+
+<p align="center">
+  开源。在 ~0.5 秒启动的 Debian 13 microVM 中运行 Claude Code、Codex、Cursor、OpenCode 或隔离浏览器：每个配置独立 fail-closed 网络、API 密钥仅驻留 RAM、对宿主机 Mac 零访问。
+</p>
+
+<h3 align="center"><a href="https://anclav.sh/download/"><ins>下载 anclav</ins></a> &nbsp;·&nbsp; <a href="https://anclav.sh/privacy/"><ins>隔离浏览器</ins></a> &nbsp;·&nbsp; <a href="https://docs.anclav.sh/"><ins>文档 →</ins></a></h3>
+
+<p align="center">
+  <picture>
+    <source srcset="../../.github/assets/hero-workspace.webp" type="image/webp">
+    <img src="../../.github/assets/hero-workspace.png" alt="anclav 桌面应用：Debian 13 隔离工作区中打开 auth.rs 与分屏终端运行 Claude Code 和 cargo test" width="960" />
+  </picture>
+</p>
+
+## 核心特性
+
+<table>
+<tr>
+<td width="50%" valign="middle">
+
+### ~0.5 秒启动 Debian 13 microVM
+
+每个配置在 Apple Hypervisor.framework 上运行独立 Linux 6.12 内核：~79 MiB APFS 写时复制增量、0.03% 空闲 CPU，以及覆盖 M1 至 M4 的实时 16 KiB 内存回收。
+
+[架构](https://docs.anclav.sh/zh/architecture/) · [对比 →](https://anclav.sh/zh/comparisons/)
+
+</td>
+<td width="50%">
+  <a href="https://docs.anclav.sh/zh/architecture/"><picture><source srcset="../../.github/assets/features/microvms.webp" type="image/webp"><img src="../../.github/assets/features/microvms.png" alt="anclav 总览展示 4 个运行中的 Debian 13 microVM、0.03% 空闲 CPU、1.18 GB RAM 与 0.48 秒启动" width="100%" /></picture></a>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### 每个配置独立 Fail-Closed 网络
+
+独立用户态 smoltcp 网络栈：支持 WireGuard、SOCKS5、HTTP、Tor 链或完全离线（`--exit none`）。默认阻断局域网与 IPv6；隧道中断即暂停流量，0 B 回退到宿主机。
+
+[网络架构](https://docs.anclav.sh/zh/networking/) · [安全模型 →](https://docs.anclav.sh/zh/security-model/)
+
+</td>
+<td width="50%">
+  <a href="https://docs.anclav.sh/zh/networking/"><picture><source srcset="../../.github/assets/features/network.webp" type="image/webp"><img src="../../.github/assets/features/network.png" alt="anclav 网络出口面板展示隧道中断时仅暂停 claude-api 且 0 B 经过宿主机" width="100%" /></picture></a>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### 通过 vsock:22 继续使用你的编辑器
+
+支持 Cursor、Zed、VS Code、Windsurf、Antigravity 一键 SSH 打开项目，并引导连接 Claude Desktop、Codex、OpenCode、T3 Code 与 cmux，全程走本地 virtio-vsock，零开放 TCP 端口。
+
+[编辑器与 SSH →](https://docs.anclav.sh/zh/ssh-and-editors/)
+
+</td>
+<td width="50%">
+  <a href="https://docs.anclav.sh/zh/ssh-and-editors/"><picture><source srcset="../../.github/assets/features/editors.webp" type="image/webp"><img src="../../.github/assets/features/editors.png" alt="anclav virtio-vsock 桥接将 Cursor、Zed 与 OpenCode 直连到隔离的 Debian 13 microVM" width="100%" /></picture></a>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### 纯 RAM 密钥与安全双向同步
+
+API 密钥保留在 Keychain、1Password 或 Bitwarden，仅在启动时注入访客会话内存（磁盘 0 B 写入）。BLAKE3 双向同步自动拦截 `.git/hooks` 和 `.mcp.json` 等待人工审核。
+
+[密钥库](https://docs.anclav.sh/zh/secret-stores/) · [请求日志 →](https://docs.anclav.sh/zh/ai-agents/)
+
+</td>
+<td width="50%">
+  <a href="https://docs.anclav.sh/zh/ai-agents/"><picture><source srcset="../../.github/assets/features/sync.webp" type="image/webp"><img src="../../.github/assets/features/sync.png" alt="anclav BLAKE3 双向同步将 .git/hooks/post-checkout 与 .mcp.json 放入审核队列" width="100%" /></picture></a>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### 内置隔离浏览器与设备身份
+
+在同一配置网络出口下运行内置 Camoufox 完成 OAuth 登录或独立私密浏览，配备按虚拟机独立的硬件身份（`MIDR_EL1`、系统字体 ISO、时区/语言）与本地 XChaCha20 Vault + TOTP。
+
+[隔离浏览器](https://anclav.sh/zh/privacy/) · [文档 →](https://docs.anclav.sh/zh/isolated-browser/)
+
+</td>
+<td width="50%">
+  <a href="https://anclav.sh/zh/privacy/"><picture><source srcset="../../.github/assets/features/browser.webp" type="image/webp"><img src="../../.github/assets/features/browser.png" alt="anclav 内置 Camoufox 浏览器与 Device Identity 面板展示 Neoverse-N1 与零宿主泄露" width="100%" /></picture></a>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### 离线 host-build 与 anclav CLI
+
+桌面端全部能力均可通过单一 Rust CLI 编排。需要 Xcode 或原生 macOS 构建时，`host-build` 在宿主机确认后于离线 Seatbelt 沙箱中通过 `vsock:7003` 执行构建。
+
+[CLI 参考](https://docs.anclav.sh/zh/cli-reference/) · [Host Build →](https://docs.anclav.sh/zh/host-build/)
+
+</td>
+<td width="50%">
+  <a href="https://docs.anclav.sh/zh/cli-reference/"><picture><source srcset="../../.github/assets/features/cli.webp" type="image/webp"><img src="../../.github/assets/features/cli.png" alt="macOS 终端展示 anclav 欢迎横幅与 5 条真实 CLI 生命周期命令" width="100%" /></picture></a>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### 远程 24/7 KVM 服务器 (Beta)
+
+将配置迁移至自有 Linux KVM 服务器（内核 >= 6.15），支持静态 AES-256 加密与 24/7 systemd 自启动，由同一应用与 CLI 统一管理。
+
+[远程服务器 →](https://docs.anclav.sh/zh/remote-servers/)
+
+</td>
+<td width="50%">
+  <a href="https://docs.anclav.sh/zh/remote-servers/"><picture><source srcset="../../.github/assets/features/remote-kvm.webp" type="image/webp"><img src="../../.github/assets/features/remote-kvm.png" alt="anclav Remote KVM 服务器面板管理 eu-arm-01 与 ch-arm-02 节点" width="100%" /></picture></a>
+</td>
+</tr>
+</table>
+
+**同时内置：**
+
+- **[三种预设模式](https://anclav.sh/zh/privacy/)**：在 `AI Agent`、`Private Browser` 与 `Clean Linux`（零 AI 工具、零浏览器、支持离线）间自由切换。
+- **[Session Transfer v2](https://docs.anclav.sh/zh/isolated-browser/)**：在配置之间干净迁移浏览器会话与 Cookie，不触碰宿主机浏览器。
+- **[加密 `.anclav` 归档](https://docs.anclav.sh/zh/cli-reference/)**：基于 Argon2id + XChaCha20-Poly1305 的流式完整配置导出与恢复。
+- **[隔离自检 (`anclav probe`)](https://docs.anclav.sh/zh/security-model/)**：20 项自动化检查，验证出口锁定、DNS、IPv6、局域网阻断与零宿主泄露。
+- **[宿主机 MCP 桥接 (`anclav mcp`)](https://docs.anclav.sh/zh/mcp-server/)**：运行于宿主机的精简 stdio MCP 服务，无密钥读取且无破坏性删除工具。
+- **[零遥测、免 Root](https://anclav.sh/zh/privacy-policy/)**：应用与 CLI 零遥测、无需账号、无需 `sudo`。
+
+---
+
+## 无缝配合你的编辑器与 AI 代理
+
+7 款支持一键 SSH 打开目录的 IDE、8 款引导式 SSH 配置的 AI 管理器，以及 Debian 13 内任意 CLI 代理。
+
+<p>
+  <strong>一键 SSH IDE:</strong><br />
+  <a href="https://antigravity.google"><kbd><img src="../../.github/assets/icons/antigravity.png" alt="Antigravity" width="16" valign="middle" /> Antigravity</kbd></a> &nbsp;
+  <a href="https://cursor.com"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/icons/cursor-dark.svg"><img src="../../.github/assets/icons/cursor-light.svg" alt="Cursor" width="16" valign="middle" /></picture> Cursor</kbd></a> &nbsp;
+  <a href="https://windsurf.com"><kbd><img src="../../.github/assets/icons/windsurf.svg" alt="Windsurf" width="16" valign="middle" /> Windsurf</kbd></a> &nbsp;
+  <a href="https://kiro.dev"><kbd><img src="../../.github/assets/icons/kiro.svg" alt="Kiro" width="16" valign="middle" /> Kiro</kbd></a> &nbsp;
+  <a href="https://code.visualstudio.com"><kbd><img src="../../.github/assets/icons/vscode.svg" alt="VS Code" width="16" valign="middle" /> VS Code</kbd></a> &nbsp;
+  <a href="https://vscodium.com"><kbd><img src="../../.github/assets/icons/vscodium.svg" alt="VSCodium" width="16" valign="middle" /> VSCodium</kbd></a> &nbsp;
+  <a href="https://zed.dev"><kbd><img src="../../.github/assets/icons/zed.svg" alt="Zed" width="16" valign="middle" /> Zed</kbd></a> &nbsp;
+</p>
+
+<p>
+  <strong>AI 管理器（引导 SSH）:</strong><br />
+  <a href="https://claude.ai/download"><kbd><img src="../../.github/assets/icons/claude.svg" alt="Claude Desktop" width="16" valign="middle" /> Claude Desktop</kbd></a> &nbsp;
+  <a href="https://openai.com/codex"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/icons/openai-dark.svg"><img src="../../.github/assets/icons/openai-light.svg" alt="Codex" width="16" valign="middle" /></picture> Codex</kbd></a> &nbsp;
+  <a href="https://opencode.ai"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/icons/opencode-dark.svg"><img src="../../.github/assets/icons/opencode-light.svg" alt="OpenCode" width="16" valign="middle" /></picture> OpenCode</kbd></a> &nbsp;
+  <a href="https://t3.codes"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/icons/t3code-dark.svg"><img src="../../.github/assets/icons/t3code-light.svg" alt="T3 Code" width="16" valign="middle" /></picture> T3 Code</kbd></a> &nbsp;
+  <a href="https://orca.dev"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/icons/orca-dark.svg"><img src="../../.github/assets/icons/orca-light.svg" alt="Orca" width="16" valign="middle" /></picture> Orca</kbd></a> &nbsp;
+  <a href="https://herdr.dev"><kbd><img src="../../.github/assets/icons/herdr.png" alt="herdr" width="16" valign="middle" /> herdr</kbd></a> &nbsp;
+  <a href="https://cmux.dev"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/icons/cmux-dark.svg"><img src="../../.github/assets/icons/cmux-light.svg" alt="cmux" width="16" valign="middle" /></picture> cmux</kbd></a> &nbsp;
+  <a href="https://superset.sh"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/icons/superset-dark.svg"><img src="../../.github/assets/icons/superset-light.svg" alt="Superset" width="16" valign="middle" /></picture> Superset</kbd></a> &nbsp;
+</p>
+
+<p>
+  <strong>虚拟机内 CLI 代理:</strong><br />
+  <a href="https://docs.anthropic.com/en/docs/claude-code"><kbd><img src="../../.github/assets/icons/claude.svg" alt="Claude Code" width="16" valign="middle" /> Claude Code</kbd></a> &nbsp;
+  <a href="https://www.kimi.com/code"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/icons/kimi-dark.svg"><img src="../../.github/assets/icons/kimi-light.svg" alt="Kimi" width="16" valign="middle" /></picture> Kimi</kbd></a> &nbsp;
+  <a href="https://github.com/features/copilot"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/icons/copilot-dark.svg"><img src="../../.github/assets/icons/copilot-light.svg" alt="GitHub Copilot" width="16" valign="middle" /></picture> GitHub Copilot</kbd></a> &nbsp;
+  <kbd>+ 任意 SSH / CLI 代理</kbd>
+</p>
+
+---
+
+## 安装
+
+现已支持 macOS 15+ (Apple Silicon) · Linux x86_64 与 arm64（`.deb`、`.rpm`、`AUR`、`AppImage`，基于 KVM）即将推出。
+
+- **[前往 anclav.sh/zh/download 下载](https://anclav.sh/zh/download/)** 或通过 Homebrew 安装：
+
+```bash
+# Desktop app + CLI
+brew install --cask anclav --no-quarantine
+
+# CLI only
+brew install anclav
+```
+
+```bash
+# Quick start
+anclav new work --encrypted
+anclav set work --exit wireguard:work.conf --exit-pin country
+anclav start work && anclav probe work
+anclav ssh work
+```
+
+---
+
+## 路线图
+
+- [x] **macOS 15+ (Apple Silicon)**：桌面应用 + Rust CLI、~0.5 秒 Debian 13 microVM、smoltcp fail-closed 网络、Camoufox + Vault、BLAKE3 同步、`host-build`、`anclav mcp`
+- [x] **远程 Linux KVM 服务器 (Beta)**：基于 Linux KVM >= 6.15 的 24/7 加密远程运行
+- [ ] **Linux 桌面端与 CLI（下一阶段）**：支持 `x86_64` 与 `arm64` 原生 KVM，提供 `.deb`、`.rpm`、`AUR` 与 `AppImage`
+
+---
+
+## 社区与链接
+
+- **讨论区：** 在 [GitHub Discussions](https://github.com/anclav-dev/anclav/discussions) 交流配置与经验。
+- **问题与安全：** 通过 [Issues](https://github.com/anclav-dev/anclav/issues) 反馈问题，或参阅 [SECURITY.md](../../SECURITY.md) 私密报告漏洞。
+- **文档中心：** 完整架构、威胁模型与 CLI 手册请见 [docs.anclav.sh/zh](https://docs.anclav.sh/zh/)。
+- **方案对比：** 与 Docker、OrbStack、云沙箱及浏览器方案的客观对比见 [anclav.sh/zh/comparisons](https://anclav.sh/zh/comparisons/)。
+
+---
+
+## 许可证
+
+anclav 基于 [AGPL-3.0-only](../../LICENSE) 开源。如需 AGPL-3.0 之外的商业授权，请参阅 [LICENSE-COMMERCIAL.md](../../LICENSE-COMMERCIAL.md) 或访问 [anclav.sh/zh/pricing](https://anclav.sh/zh/pricing/)。

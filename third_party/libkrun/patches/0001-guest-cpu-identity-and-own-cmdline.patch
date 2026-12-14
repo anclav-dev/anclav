@@ -1,0 +1,180 @@
+diff --git a/include/libkrun.h b/include/libkrun.h
+index e6d44ba..3d99a87 100644
+--- a/include/libkrun.h
++++ b/include/libkrun.h
+@@ -866,6 +866,26 @@ int32_t krun_set_exec(uint32_t ctx_id,
+  */
+ int32_t krun_set_firmware(uint32_t ctx_id, const char *firmware_path);
+ 
++/**
++ * Sets the MIDR_EL1 value (CPU implementer, part, variant, revision) that the
++ * guest's vCPUs report instead of the host's. macOS/aarch64 only.
++ *
++ * Returns:
++ *  Zero on success or a negative error number on failure.
++ */
++int32_t krun_set_cpu_midr(uint32_t ctx_id, uint64_t midr);
++
++/**
++ * Caps the guest's feature ID registers so it presents the feature set of another
++ * CPU model. "caps" holds 6 values for ID_AA64ISAR0, ISAR1, PFR0, PFR1, MMFR1 and
++ * MMFR2 (EL1); each 4-bit field the guest sees is min(host field, cap field).
++ * Use 0xf in a field to keep the host's value. macOS/aarch64 only.
++ *
++ * Returns:
++ *  Zero on success or a negative error number on failure.
++ */
++int32_t krun_set_cpu_id_caps(uint32_t ctx_id, const uint64_t *caps, size_t count);
++
+ #define KRUN_KERNEL_FORMAT_RAW 0
+ #define KRUN_KERNEL_FORMAT_ELF 1
+ #define KRUN_KERNEL_FORMAT_PE_GZ 2
+diff --git a/src/hvf/src/lib.rs b/src/hvf/src/lib.rs
+index 2c6d5d0..8e7217e 100644
+--- a/src/hvf/src/lib.rs
++++ b/src/hvf/src/lib.rs
+@@ -102,6 +102,36 @@ const EC_SYSTEMREGISTERTRAP: u64 = 0x18;
+ const EC_DATAABORT: u64 = 0x24;
+ const EC_AA64_BKPT: u64 = 0x3c;
+ 
++/// MIDR_EL1 that every vCPU reports to the guest, when set. One VM runs per
++/// process (krun_start_enter takes it over), so a process-wide value is enough.
++pub static GUEST_MIDR: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
++
++/// Upper bounds for the guest's feature ID registers, in the order of
++/// [`GUEST_ID_CAP_REGS`]. Each 4-bit field the guest sees is the smaller of the
++/// host's value and the cap; a host field of 0xf (not implemented, for the signed
++/// fields) is kept. Lets the guest present the feature set of another CPU model.
++pub static GUEST_ID_CAPS: std::sync::OnceLock<[u64; 6]> = std::sync::OnceLock::new();
++
++pub const GUEST_ID_CAP_REGS: [hv_sys_reg_t; 6] = [
++    hv_sys_reg_t_HV_SYS_REG_ID_AA64ISAR0_EL1,
++    hv_sys_reg_t_HV_SYS_REG_ID_AA64ISAR1_EL1,
++    hv_sys_reg_t_HV_SYS_REG_ID_AA64PFR0_EL1,
++    hv_sys_reg_t_HV_SYS_REG_ID_AA64PFR1_EL1,
++    hv_sys_reg_t_HV_SYS_REG_ID_AA64MMFR1_EL1,
++    hv_sys_reg_t_HV_SYS_REG_ID_AA64MMFR2_EL1,
++];
++
++/// Field-wise minimum of an ID register value and a cap (see [`GUEST_ID_CAPS`]).
++pub fn cap_id_fields(host: u64, cap: u64) -> u64 {
++    (0..16).fold(0u64, |acc, i| {
++        let shift = i * 4;
++        let h = (host >> shift) & 0xf;
++        let c = (cap >> shift) & 0xf;
++        let v = if h == 0xf { h } else { h.min(c) };
++        acc | (v << shift)
++    })
++}
++
+ #[derive(Debug)]
+ pub enum Error {
+     EnableEL2,
+@@ -408,6 +438,28 @@ impl HvfVcpu<'_> {
+             return Err(Error::VcpuCreate);
+         }
+ 
++        if let Some(midr) = GUEST_MIDR.get() {
++            let ret =
++                unsafe { hv_vcpu_set_sys_reg(vcpuid, hv_sys_reg_t_HV_SYS_REG_MIDR_EL1, *midr) };
++            if ret != HV_SUCCESS {
++                return Err(Error::VcpuCreate);
++            }
++        }
++
++        if let Some(caps) = GUEST_ID_CAPS.get() {
++            for (reg, cap) in GUEST_ID_CAP_REGS.iter().zip(caps) {
++                let mut val: u64 = 0;
++                let ret = unsafe { hv_vcpu_get_sys_reg(vcpuid, *reg, &mut val as *mut _) };
++                if ret != HV_SUCCESS {
++                    return Err(Error::VcpuCreate);
++                }
++                let ret = unsafe { hv_vcpu_set_sys_reg(vcpuid, *reg, cap_id_fields(val, *cap)) };
++                if ret != HV_SUCCESS {
++                    return Err(Error::VcpuCreate);
++                }
++            }
++        }
++
+         let vcpu_exit: &hv_vcpu_exit_t = unsafe { vcpu_exit_ptr.as_mut().unwrap() };
+ 
+         Ok(Self {
+diff --git a/src/libkrun/src/lib.rs b/src/libkrun/src/lib.rs
+index cd98467..a2af0a3 100644
+--- a/src/libkrun/src/lib.rs
++++ b/src/libkrun/src/lib.rs
+@@ -1960,6 +1960,40 @@ pub unsafe extern "C" fn krun_set_nested_virt(ctx_id: u32, enabled: bool) -> i32
+     }
+ }
+ 
++/// Sets the MIDR_EL1 value the guest's vCPUs report instead of the host's.
++#[cfg(all(target_arch = "aarch64", target_os = "macos"))]
++#[no_mangle]
++pub extern "C" fn krun_set_cpu_midr(ctx_id: u32, midr: u64) -> i32 {
++    if !CTX_MAP.lock().unwrap().contains_key(&ctx_id) {
++        return -libc::ENOENT;
++    }
++    match hvf::GUEST_MIDR.set(midr) {
++        Ok(()) => KRUN_SUCCESS,
++        Err(_) if hvf::GUEST_MIDR.get() == Some(&midr) => KRUN_SUCCESS,
++        Err(_) => -libc::EALREADY,
++    }
++}
++
++/// Caps the guest's feature ID registers (ISAR0, ISAR1, PFR0, PFR1, MMFR1, MMFR2).
++#[cfg(all(target_arch = "aarch64", target_os = "macos"))]
++#[allow(clippy::missing_safety_doc)]
++#[no_mangle]
++pub unsafe extern "C" fn krun_set_cpu_id_caps(ctx_id: u32, caps: *const u64, count: usize) -> i32 {
++    if caps.is_null() || count != hvf::GUEST_ID_CAP_REGS.len() {
++        return -libc::EINVAL;
++    }
++    if !CTX_MAP.lock().unwrap().contains_key(&ctx_id) {
++        return -libc::ENOENT;
++    }
++    let mut values = [0u64; 6];
++    values.copy_from_slice(std::slice::from_raw_parts(caps, count));
++    match hvf::GUEST_ID_CAPS.set(values) {
++        Ok(()) => KRUN_SUCCESS,
++        Err(_) if hvf::GUEST_ID_CAPS.get() == Some(&values) => KRUN_SUCCESS,
++        Err(_) => -libc::EALREADY,
++    }
++}
++
+ #[allow(clippy::missing_safety_doc)]
+ #[no_mangle]
+ pub unsafe extern "C" fn krun_set_reset_exit_code(ctx_id: u32, code: u8) -> i32 {
+diff --git a/src/vmm/src/builder.rs b/src/vmm/src/builder.rs
+index 0281dd0..f0c5edd 100644
+--- a/src/vmm/src/builder.rs
++++ b/src/vmm/src/builder.rs
+@@ -605,8 +605,13 @@ pub fn build_microvm(
+         kernel_cmdline.insert_str(DEFAULT_KERNEL_CMDLINE).unwrap();
+     }
+ 
++    let own_cmdline = vm_resources
++        .external_kernel()
++        .is_some_and(|k| k.cmdline.is_some());
+     if let Some(cmdline) = &vm_resources.kernel_cmdline.krun_env {
+-        kernel_cmdline.insert_str(cmdline.as_str()).unwrap();
++        if !own_cmdline {
++            kernel_cmdline.insert_str(cmdline.as_str()).unwrap();
++        }
+     }
+ 
+     if let Some(kernel_console) = &vm_resources.kernel_console {
+@@ -1106,8 +1111,13 @@ pub fn build_microvm(
+         attach_snd_device(&mut vmm, intc.clone())?;
+     }
+ 
++    let own_cmdline = vm_resources
++        .external_kernel()
++        .is_some_and(|k| k.cmdline.is_some());
+     if let Some(s) = &vm_resources.kernel_cmdline.epilog {
+-        vmm.kernel_cmdline.insert_str(s).unwrap();
++        if !own_cmdline {
++            vmm.kernel_cmdline.insert_str(s).unwrap();
++        }
+     };
+ 
+     // Write the kernel command line to guest memory. This is x86_64 specific, since on

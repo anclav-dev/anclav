@@ -1,0 +1,43 @@
+[package]
+name = "anclav-store-fs"
+description = "Profiles, images, disks and SSH keys on the local file system."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anclav-app.workspace = true
+anclav-domain.workspace = true
+argon2.workspace = true
+chacha20poly1305.workspace = true
+flate2 = { version = "=1.1.11", default-features = false, features = ["rust_backend"] }
+libc.workspace = true
+rand.workspace = true
+sha2 = "=0.10.9"
+# The person's home from the user database (not `$HOME`), for the project folder rule.
+nix = { version = "0.31", default-features = false, features = ["user"] }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+# Items reach Bitwarden's `bw` as base64 of their JSON, on its stdin.
+base64 = { version = "=0.22.1", default-features = false, features = ["alloc"] }
+# What a password manager's program prints (secrets) is wiped when dropped.
+zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
+# Safe O_NOFOLLOW file opens and macOS backup exclusion extended attributes.
+rustix = { workspace = true, features = ["fs"] }
+
+[features]
+# Test builds of a release (cargo xtask vm-test): honour ANCLAV_VAULT=file.
+test-hooks = []
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# The Keychain, for the exits' secrets.
+security-framework = { version = "=3.7.0", default-features = false }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

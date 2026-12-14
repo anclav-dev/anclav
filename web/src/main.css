@@ -1,0 +1,91 @@
+/* The style entry. One way of styling: Tailwind utilities over the tokens in
+   `styles/t3.css` (the look) and `styles/design-tokens.css` (layers,
+   motion, shadows, dialog sizes). The rest is classes in the markup. */
+@layer theme, base, components, utilities;
+@import "tailwindcss";
+@import "./styles/fonts.css";
+@import "./styles/t3.css";
+@import "./styles/design-tokens.css";
+@import "./styles/appearance.css";
+/* The flat «anclav▪» wordmark. */
+@import "./styles/wordmark.css";
+/* The desktop app window: room for the macOS window buttons. */
+@import "./styles/desktop.css";
+
+/* A narrow window (veil's `narrow`): the sidebar becomes a menu behind a
+   button in a strip at the top. The threshold is the frame grid's
+   (`app/App.tsx`, `narrow:grid-cols-1`); the frame and the panel switch at the
+   same width (`features/sidebar-rail` `NARROW_MAX_WIDTH`). */
+@custom-variant narrow (@media (max-width: 900px));
+
+/* A one-line cut with «…» is cut, not scrollable: with `overflow: hidden` the
+   browser scrolls it sideways when a selection is dragged past its edge. */
+@layer utilities {
+  .truncate {
+    overflow: clip;
+  }
+  :where(.truncate) {
+    min-width: 0;
+  }
+}
+
+@layer base {
+  /* The app is exactly the window: the columns scroll, the page does not. */
+  html,
+  body,
+  #root {
+    height: 100%;
+    overflow: hidden;
+  }
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+  /* While the sidebar's edge is dragged: no text selection and the resize
+     cursor across the page (`app/PanelEdge.tsx`). */
+  body.is-resizing {
+    cursor: col-resize;
+    user-select: none;
+  }
+  body.is-resizing-row {
+    cursor: row-resize;
+    user-select: none;
+  }
+  body.is-resizing [data-browser-surface],
+  body.is-resizing iframe,
+  body.is-resizing-row [data-browser-surface],
+  body.is-resizing-row iframe {
+    pointer-events: none;
+  }
+  /* While a tab of the work area is dragged (`app/WorkArea.tsx`). */
+  body.is-dragging {
+    cursor: grabbing;
+    user-select: none;
+  }
+  /* Text without a size of its own is the chrome's 13 px. */
+  body {
+    @apply text-sm;
+  }
+  /* Less motion is the person's system setting. A moment, not zero: Base UI
+     waits for a transition's end to remove a closed popup. */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 1ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 1ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+/* No bounce at the edges. Outside layers so nothing overrides it. */
+html,
+body {
+  overscroll-behavior: none;
+}
+textarea,
+input {
+  overscroll-behavior: auto;
+}

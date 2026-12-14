@@ -1,0 +1,320 @@
+/* Instant APFS Copy-on-Write disk snapshots and 1-click rollback for local
+   profiles. Shown directly below Resources inside a single SettingsSection
+   card (zero nested borders). Engages `beginWork` during create and restore
+   so power actions wait cleanly. */
+import { useEffect, useRef, useState } from 'react'
+import { CameraIcon, HistoryIcon, Trash2Icon } from 'lucide-react'
+
+import { api, type ProfileDetail, type SnapshotView } from '~/shared/api'
+import { t } from '~/shared/i18n'
+import { beginWork } from '~/shared/machine-work'
+import { agoWords, formatBytes } from '~/shared/profile-words'
+import { refreshProfiles } from '~/shared/profiles-store'
+import { startMachineWithCheck } from '~/shared/start-resources'
+import { stopMachineAndWait } from '~/shared/stop-and-wait'
+import { Button, IconButton } from '~/shared/ui/button'
+import { ConfirmDialog } from '~/shared/ui/confirm-dialog'
+import { showError } from '~/shared/ui/error-toast'
+import { Input } from '~/shared/ui/input'
+import { SettingsNote, SettingsRow, SettingsSection } from '~/shared/ui/settings/settings-layout'
+import { RowsSkeleton } from '~/shared/ui/skeleton'
+import { Spinner } from '~/shared/ui/spinner'
+import { showToast } from '~/shared/ui/toast'
+import { VisibleText } from '~/shared/ui/visible-text'
+
+const SNAPSHOT_NAME_MAX = 80
+const SKELETON_ROWS = 2
+
+function NewSnapshotRow({ running, transitioning, busy, label, onLabelChange, onTake }: {
+  running: boolean
+  transitioning: boolean
+  busy: string | null
+  label: string
+  onLabelChange: (next: string) => void
+  onTake: () => void
+}) {
+  const creating = busy === 'create'
+  const disabled = transitioning || busy !== null
+  return (
+    <SettingsRow
+      title={t('New snapshot')}
+      icon={<CameraIcon />}
+      description={transitioning
+        ? t('Wait for the machine to finish changing state.')
+        : running
+          ? t('Stops the machine briefly, takes an instant copy-on-write backup, and starts it again.')
+          : t('Instant copy-on-write backup of this profile’s disk.')}
+      control={(
+        <div className="flex items-center gap-2">
+          <Input
+            aria-label={t('Snapshot label')}
+            placeholder={t('Optional label')}
+            maxLength={SNAPSHOT_NAME_MAX}
+            value={label}
+            disabled={disabled}
+            className="w-48"
+            onChange={e => onLabelChange(e.currentTarget.value)}
+            onKeyDown={e => { if (e.key === 'Enter' && !disabled) onTake() }}
+          />
+          <Button size="sm" disabled={disabled} onClick={onTake}>
+            {creating ? <Spinner /> : null}
+            {creating ? t('Taking…') : running ? t('Stop & take snapshot') : t('Take snapshot')}
+          </Button>
+        </div>
+      )}
+    />
+  )
+}
+
+function SnapshotRow({ snap, running, transitioning, mismatch, busy, restoringThis, onRestore, onDelete }: {
+  snap: SnapshotView
+  running: boolean
+  transitioning: boolean
+  mismatch: boolean
+  busy: boolean
+  restoringThis: boolean
+  onRestore: () => void
+  onDelete: () => void
+}) {
+  const facts = `${agoWords(snap.createdAtSecs)} · ${formatBytes(snap.sizeBytes)}`
+  return (
+    <div className="flex items-center justify-between gap-3 px-3 py-2.5 sm:px-4">
+      <div className="min-w-0 flex-1 space-y-0.5">
+        <div className="truncate text-sm font-medium text-foreground">
+          <VisibleText text={snap.name} />
+        </div>
+        <div className="text-xs text-muted-foreground tabular-nums">{facts}</div>
+        {mismatch ? (
+          <div className="text-xs text-muted-foreground">
+            {t('Encryption setting changed since this snapshot.')}
+          </div>
+        ) : null}
+      </div>
+      <div className="flex shrink-0 items-center gap-1.5">
+        <Button size="xs" variant="outline" disabled={transitioning || mismatch || busy} onClick={onRestore}>
+          {restoringThis ? <Spinner /> : null}
+          {restoringThis ? t('Restoring…') : running ? t('Stop & restore') : t('Restore')}
+        </Button>
+        <IconButton
+          label={t('Delete snapshot')}
+          variant="ghost-destructive"
+          disabled={busy}
+          onClick={onDelete}
+        >
+          <Trash2Icon aria-hidden />
+        </IconButton>
+      </div>
+    </div>
+  )
+}
+
+function SnapshotDialogs({ restoring, running, deleting, onCloseRestore, onConfirmRestore, onCloseDelete, onConfirmDelete }: {
+  restoring: SnapshotView | null
+  running: boolean
+  deleting: SnapshotView | null
+  onCloseRestore: () => void
+  onConfirmRestore: (snap: SnapshotView) => void
+  onCloseDelete: () => void
+  onConfirmDelete: (snap: SnapshotView) => void
+}) {
+  return (
+    <>
+      <ConfirmDialog
+        open={restoring !== null}
+        title={t('Restore snapshot?')}
+        action={running ? t('Stop & restore') : t('Restore')}
+        onClose={onCloseRestore}
+        onConfirm={() => { if (restoring) onConfirmRestore(restoring) }}
+      >
+        {restoring ? (
+          <VisibleText
+            text={running
+              ? t('Stop the machine and restore snapshot {name}? Current disk changes since then will be replaced.', {
+                name: restoring.name,
+              })
+              : t('Restore snapshot {name}? Current disk changes since then will be replaced.', {
+                name: restoring.name,
+              })}
+          />
+        ) : null}
+      </ConfirmDialog>
+      <ConfirmDialog
+        open={deleting !== null}
+        title={t('Delete snapshot?')}
+        action={t('Delete')}
+        destructive
+        onClose={onCloseDelete}
+        onConfirm={() => { if (deleting) onConfirmDelete(deleting) }}
+      >
+        {deleting ? (
+          <VisibleText
+            text={t('Delete snapshot «{name}»? This cannot be undone.', { name: deleting.name })}
+          />
+        ) : null}
+      </ConfirmDialog>
+    </>
+  )
+}
+
+function useSnapshotActions(
+  profile: ProfileDetail,
+  running: boolean,
+  transitioning: boolean,
+  onChange: (p: ProfileDetail) => void,
+) {
+  const [loaded, setLoaded] = useState<{ id: string; items: SnapshotView[] } | null>(null)
+  const [label, setLabel] = useState('')
+  const [busy, setBusy] = useState<string | null>(null)
+  const aliveRef = useRef(true)
+
+  useEffect(() => {
+    aliveRef.current = true
+    const id = profile.id
+    api.listSnapshots(id).then(
+      items => { if (aliveRef.current) setLoaded({ id, items }) },
+      error => {
+        if (aliveRef.current) {
+          setLoaded({ id, items: [] })
+          showError(error)
+        }
+      },
+    )
+    return () => { aliveRef.current = false }
+  }, [profile.id, profile.encrypted])
+
+  const syncAfterMutation = (id: string) => {
+    refreshProfiles()
+    api.getProfile(id).then(
+      updated => { if (aliveRef.current) onChange(updated) },
+      () => { /* optional profile detail refresh */ },
+    )
+  }
+
+  const take = async () => {
+    if (transitioning || busy !== null) return
+    const id = profile.id
+    const wasRunning = running
+    setBusy('create')
+    const endWork = beginWork(id)
+    try {
+      if (wasRunning) await stopMachineAndWait(id)
+      const trimmed = label.trim()
+      const created = await api.createSnapshot(id, trimmed ? trimmed : null)
+      if (aliveRef.current) {
+        setLabel('')
+        setLoaded(prev => (prev?.id === id ? { id, items: [created, ...prev.items] } : prev))
+        showToast(t('Snapshot created'), 'success')
+      }
+      if (wasRunning) {
+        try {
+          await startMachineWithCheck(id)
+        } catch (restartError: unknown) {
+          if (aliveRef.current) showError(restartError)
+        }
+      }
+      syncAfterMutation(id)
+    } catch (error: unknown) {
+      if (aliveRef.current) showError(error)
+    } finally {
+      endWork()
+      if (aliveRef.current) setBusy(null)
+    }
+  }
+
+  const restore = async (snap: SnapshotView) => {
+    if (transitioning || busy !== null || snap.encrypted !== profile.encrypted) return
+    const id = profile.id
+    const wasRunning = running
+    setBusy(snap.id)
+    const endWork = beginWork(id)
+    try {
+      if (wasRunning) await stopMachineAndWait(id)
+      await api.restoreSnapshot(id, snap.id)
+      syncAfterMutation(id)
+      if (aliveRef.current) showToast(t('Snapshot restored'), 'success')
+    } catch (error: unknown) {
+      if (aliveRef.current) showError(error)
+    } finally {
+      endWork()
+      if (aliveRef.current) setBusy(null)
+    }
+  }
+
+  const remove = async (snap: SnapshotView) => {
+    if (busy !== null) return
+    const id = profile.id
+    setBusy(`delete:${snap.id}`)
+    try {
+      await api.deleteSnapshot(id, snap.id)
+      syncAfterMutation(id)
+      if (!aliveRef.current) return
+      setLoaded(prev => (prev?.id === id ? { id, items: prev.items.filter(s => s.id !== snap.id) } : prev))
+      showToast(t('Snapshot deleted'), 'success')
+    } catch (error: unknown) {
+      if (aliveRef.current) showError(error)
+    } finally {
+      if (aliveRef.current) setBusy(null)
+    }
+  }
+
+  const snapshots = loaded?.id === profile.id ? loaded.items : null
+  return { snapshots, label, setLabel, busy, take, restore, remove }
+}
+
+export function SnapshotsSection({ profile, onChange }: {
+  profile: ProfileDetail
+  onChange: (p: ProfileDetail) => void
+}) {
+  const [restoring, setRestoring] = useState<SnapshotView | null>(null)
+  const [deleting, setDeleting] = useState<SnapshotView | null>(null)
+  const running = profile.state === 'running'
+  const transitioning = profile.state === 'starting' || profile.state === 'stopping'
+  const { snapshots, label, setLabel, busy, take, restore, remove } = useSnapshotActions(
+    profile, running, transitioning, onChange,
+  )
+
+  return (
+    <SettingsSection title={t('Snapshots')} icon={<HistoryIcon aria-hidden />}>
+      <NewSnapshotRow
+        running={running}
+        transitioning={transitioning}
+        busy={busy}
+        label={label}
+        onLabelChange={setLabel}
+        onTake={() => void take()}
+      />
+      {snapshots === null ? (
+        <RowsSkeleton rows={SKELETON_ROWS} label={t('Loading snapshots')} />
+      ) : snapshots.length === 0 ? (
+        <SettingsNote>
+          <p className="text-xs text-muted-foreground">
+            {t('No snapshots yet. Take a snapshot before risky changes to roll back in one click.')}
+          </p>
+        </SettingsNote>
+      ) : (
+        snapshots.map(snap => (
+          <SnapshotRow
+            key={snap.id}
+            snap={snap}
+            running={running}
+            transitioning={transitioning}
+            mismatch={snap.encrypted !== profile.encrypted}
+            busy={busy !== null}
+            restoringThis={busy === snap.id}
+            onRestore={() => setRestoring(snap)}
+            onDelete={() => setDeleting(snap)}
+          />
+        ))
+      )}
+      <SnapshotDialogs
+        restoring={restoring}
+        running={running}
+        deleting={deleting}
+        onCloseRestore={() => setRestoring(null)}
+        onConfirmRestore={snap => void restore(snap)}
+        onCloseDelete={() => setDeleting(null)}
+        onConfirmDelete={snap => void remove(snap)}
+      />
+    </SettingsSection>
+  )
+}

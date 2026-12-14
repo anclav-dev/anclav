@@ -1,0 +1,179 @@
+diff --git a/include/libkrun.h b/include/libkrun.h
+index 3d99a87..0f44a25 100644
+--- a/include/libkrun.h
++++ b/include/libkrun.h
+@@ -868,7 +868,8 @@ int32_t krun_set_firmware(uint32_t ctx_id, const char *firmware_path);
+ 
+ /**
+  * Sets the MIDR_EL1 value (CPU implementer, part, variant, revision) that the
+- * guest's vCPUs report instead of the host's. macOS/aarch64 only.
++ * guest's vCPUs report instead of the host's. aarch64 (macOS, and Linux
++ * from 6.15, whose KVM lets userspace write MIDR_EL1).
+  *
+  * Returns:
+  *  Zero on success or a negative error number on failure.
+@@ -879,7 +880,7 @@ int32_t krun_set_cpu_midr(uint32_t ctx_id, uint64_t midr);
+  * Caps the guest's feature ID registers so it presents the feature set of another
+  * CPU model. "caps" holds 6 values for ID_AA64ISAR0, ISAR1, PFR0, PFR1, MMFR1 and
+  * MMFR2 (EL1); each 4-bit field the guest sees is min(host field, cap field).
+- * Use 0xf in a field to keep the host's value. macOS/aarch64 only.
++ * Use 0xf in a field to keep the host's value. aarch64 (macOS and Linux).
+  *
+  * Returns:
+  *  Zero on success or a negative error number on failure.
+diff --git a/src/arch/src/aarch64/linux/regs.rs b/src/arch/src/aarch64/linux/regs.rs
+index 4838251..55df8ec 100644
+--- a/src/arch/src/aarch64/linux/regs.rs
++++ b/src/arch/src/aarch64/linux/regs.rs
+@@ -27,6 +27,10 @@ pub enum Error {
+     GetSysRegister(kvm_ioctls::Error),
+     /// The value returned for the MPIDR register is bigger than 64 bits.
+     MpidrTooBig(TryFromIntError),
++    /// Failed to set a system register (the guest's CPU identity); KVM lets
++    /// userspace write MIDR_EL1 from Linux 6.15 and the ID registers' safe
++    /// fields from 6.7.
++    SetSysRegister(kvm_ioctls::Error),
+ }
+ type Result<T> = result::Result<T, Error>;
+ 
+@@ -99,6 +103,68 @@ macro_rules! arm64_sys_reg {
+ // Constant imported from the Linux kernel:
+ // https://elixir.bootlin.com/linux/v4.20.17/source/arch/arm64/include/asm/sysreg.h#L135
+ arm64_sys_reg!(MPIDR_EL1, 3, 0, 0, 0, 5);
++arm64_sys_reg!(MIDR_EL1, 3, 0, 0, 0, 0);
++arm64_sys_reg!(ID_AA64PFR0_EL1, 3, 0, 0, 4, 0);
++arm64_sys_reg!(ID_AA64PFR1_EL1, 3, 0, 0, 4, 1);
++arm64_sys_reg!(ID_AA64ISAR0_EL1, 3, 0, 0, 6, 0);
++arm64_sys_reg!(ID_AA64ISAR1_EL1, 3, 0, 0, 6, 1);
++arm64_sys_reg!(ID_AA64MMFR1_EL1, 3, 0, 0, 7, 1);
++arm64_sys_reg!(ID_AA64MMFR2_EL1, 3, 0, 0, 7, 2);
++
++/// MIDR_EL1 that every vCPU reports to the guest, when set. One VM runs per
++/// process (krun_start_enter takes it over), so a process-wide value is enough.
++pub static GUEST_MIDR: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
++
++/// Upper bounds for the guest's feature ID registers, in the order of
++/// [`GUEST_ID_CAP_REGS`] (the order krun_set_cpu_id_caps takes them in).
++pub static GUEST_ID_CAPS: std::sync::OnceLock<[u64; 6]> = std::sync::OnceLock::new();
++
++const GUEST_ID_CAP_REGS: [u64; 6] = [
++    ID_AA64ISAR0_EL1,
++    ID_AA64ISAR1_EL1,
++    ID_AA64PFR0_EL1,
++    ID_AA64PFR1_EL1,
++    ID_AA64MMFR1_EL1,
++    ID_AA64MMFR2_EL1,
++];
++
++/// The number of values krun_set_cpu_id_caps takes.
++pub const GUEST_ID_CAP_COUNT: usize = GUEST_ID_CAP_REGS.len();
++
++/// Field-wise minimum of an ID register value and a cap; a host field of 0xf
++/// (not implemented, for the signed fields) is kept.
++pub fn cap_id_fields(host: u64, cap: u64) -> u64 {
++    (0..16).fold(0u64, |acc, i| {
++        let shift = i * 4;
++        let h = (host >> shift) & 0xf;
++        let c = (cap >> shift) & 0xf;
++        let v = if h == 0xf { h } else { h.min(c) };
++        acc | (v << shift)
++    })
++}
++
++/// Makes the vCPU report the CPU identity set with krun_set_cpu_midr and
++/// krun_set_cpu_id_caps, if any. Called after KVM_ARM_VCPU_INIT (which resets
++/// the registers) and before the vCPU first runs (KVM refuses ID register
++/// writes after that). A kernel that refuses a write fails the VM: the guest
++/// must never see the host's CPU instead of the one asked for.
++pub fn set_cpu_identity(vcpu: &VcpuFd) -> Result<()> {
++    if let Some(midr) = GUEST_MIDR.get() {
++        vcpu.set_one_reg(MIDR_EL1, &midr.to_le_bytes())
++            .map_err(Error::SetSysRegister)?;
++    }
++    if let Some(caps) = GUEST_ID_CAPS.get() {
++        for (reg, cap) in GUEST_ID_CAP_REGS.iter().zip(caps) {
++            let mut data = [0u8; 8];
++            vcpu.get_one_reg(*reg, &mut data)
++                .map_err(Error::GetSysRegister)?;
++            let capped = cap_id_fields(u64::from_le_bytes(data), *cap);
++            vcpu.set_one_reg(*reg, &capped.to_le_bytes())
++                .map_err(Error::SetSysRegister)?;
++        }
++    }
++    Ok(())
++}
+ 
+ /// Configure core registers for a given CPU.
+ ///
+diff --git a/src/libkrun/src/lib.rs b/src/libkrun/src/lib.rs
+index a2af0a3..a0fc6cd 100644
+--- a/src/libkrun/src/lib.rs
++++ b/src/libkrun/src/lib.rs
+@@ -1994,6 +1994,40 @@ pub unsafe extern "C" fn krun_set_cpu_id_caps(ctx_id: u32, caps: *const u64, cou
+     }
+ }
+ 
++/// Sets the MIDR_EL1 value the guest's vCPUs report instead of the host's (KVM).
++#[cfg(all(target_arch = "aarch64", target_os = "linux"))]
++#[no_mangle]
++pub extern "C" fn krun_set_cpu_midr(ctx_id: u32, midr: u64) -> i32 {
++    if !CTX_MAP.lock().unwrap().contains_key(&ctx_id) {
++        return -libc::ENOENT;
++    }
++    match vmm::GUEST_MIDR.set(midr) {
++        Ok(()) => KRUN_SUCCESS,
++        Err(_) if vmm::GUEST_MIDR.get() == Some(&midr) => KRUN_SUCCESS,
++        Err(_) => -libc::EALREADY,
++    }
++}
++
++/// Caps the guest's feature ID registers (ISAR0, ISAR1, PFR0, PFR1, MMFR1, MMFR2; KVM).
++#[cfg(all(target_arch = "aarch64", target_os = "linux"))]
++#[allow(clippy::missing_safety_doc)]
++#[no_mangle]
++pub unsafe extern "C" fn krun_set_cpu_id_caps(ctx_id: u32, caps: *const u64, count: usize) -> i32 {
++    if caps.is_null() || count != vmm::GUEST_ID_CAP_COUNT {
++        return -libc::EINVAL;
++    }
++    if !CTX_MAP.lock().unwrap().contains_key(&ctx_id) {
++        return -libc::ENOENT;
++    }
++    let mut values = [0u64; 6];
++    values.copy_from_slice(std::slice::from_raw_parts(caps, count));
++    match vmm::GUEST_ID_CAPS.set(values) {
++        Ok(()) => KRUN_SUCCESS,
++        Err(_) if vmm::GUEST_ID_CAPS.get() == Some(&values) => KRUN_SUCCESS,
++        Err(_) => -libc::EALREADY,
++    }
++}
++
+ #[allow(clippy::missing_safety_doc)]
+ #[no_mangle]
+ pub unsafe extern "C" fn krun_set_reset_exit_code(ctx_id: u32, code: u8) -> i32 {
+diff --git a/src/vmm/src/lib.rs b/src/vmm/src/lib.rs
+index c73b9e2..8bdbbc6 100644
+--- a/src/vmm/src/lib.rs
++++ b/src/vmm/src/lib.rs
+@@ -36,6 +36,10 @@ pub mod worker;
+ #[cfg(target_os = "macos")]
+ use macos::vstate;
+ 
++/// The guest's CPU identity on KVM (krun_set_cpu_midr, krun_set_cpu_id_caps).
++#[cfg(all(target_os = "linux", target_arch = "aarch64"))]
++pub use arch::aarch64::regs::{GUEST_ID_CAPS, GUEST_ID_CAP_COUNT, GUEST_MIDR};
++
+ use std::fmt::{Display, Formatter};
+ use std::io;
+ use std::os::unix::io::AsRawFd;
+diff --git a/src/vmm/src/linux/vstate.rs b/src/vmm/src/linux/vstate.rs
+index dd10ac3..ee6a00b 100644
+--- a/src/vmm/src/linux/vstate.rs
++++ b/src/vmm/src/linux/vstate.rs
+@@ -1269,6 +1269,7 @@ impl Vcpu {
+ 
+         arch::aarch64::regs::setup_regs(&self.fd, self.id, kernel_load_addr.raw_value(), mem_info)
+             .map_err(Error::REGSConfiguration)?;
++        arch::aarch64::regs::set_cpu_identity(&self.fd).map_err(Error::REGSConfiguration)?;
+ 
+         self.mpidr = arch::aarch64::regs::read_mpidr(&self.fd).map_err(Error::REGSConfiguration)?;
+ 

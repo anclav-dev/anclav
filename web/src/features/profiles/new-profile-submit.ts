@@ -1,0 +1,148 @@
+/* Sequential profile creation & post-create wiring for «New profile». */
+import {
+  api, CoreError, errorMessage, type BrowserOs, type DrawnDevice, type PickedWireGuardView,
+  type ProfileSummary, type Resources,
+} from '~/shared/api'
+import { showInProfileBrowser } from '~/shared/browser-pages'
+import { isAgentsEnabled, isBrowserOnlyProfile } from '~/shared/profile-modes'
+import { startMachineWithCheck } from '~/shared/start-resources'
+import { showError } from '~/shared/ui/error-toast'
+
+import type { ExitChoice, Place } from './new-profile-model'
+
+export type CreatedProfileView = 'overview' | 'providers'
+
+export type CreatedProfileMeta = {
+  start: boolean
+  view: CreatedProfileView
+  profile: ProfileSummary
+}
+
+/** Destination profile view after creating a profile with or without auto-start. */
+export function postCreateView(created: ProfileSummary, start: boolean): CreatedProfileView {
+  if (!start || isBrowserOnlyProfile(created)) return 'overview'
+  return isAgentsEnabled(created) ? 'providers' : 'overview'
+}
+
+/** Starts a newly created profile according to its preset: Private Browser
+ *  opens the isolated browser directly (`browser_open` ensures the VM runs),
+ *  while AI Agent and Clean Linux start the machine non-blocking. */
+export function launchCreatedProfile(created: ProfileSummary): void {
+  if (isBrowserOnlyProfile(created)) {
+    showInProfileBrowser(created.id)
+    return
+  }
+  void startMachineWithCheck(created.id).catch(showError)
+}
+
+/** Wraps errors from inline proxy parsing/saving so they route to the network field. */
+export class NetworkStepError extends Error {
+  readonly original: unknown
+  constructor(original: unknown) {
+    super(errorMessage(original))
+    this.original = original
+  }
+}
+
+export function isNetworkSubmitError(err: unknown): boolean {
+  if (err instanceof NetworkStepError) return true
+  return err instanceof CoreError && err.code === 'wireGuard'
+}
+
+export async function submitNewProfile(opts: {
+  name: string
+  drawn: DrawnDevice
+  resources: Resources
+  exitChoice: ExitChoice
+  proxyLine: string
+  pickedWg: PickedWireGuardView | null
+  place: Place
+  server: string
+  folder: string
+  encrypted: boolean
+  installBrowser: boolean
+  browserOs: BrowserOs
+  browserMatchDevice: boolean
+  personaEnabled: boolean
+  agentsEnabled: boolean
+  vaultEnabled: boolean
+  cpuKey: string | null
+}): Promise<ProfileSummary> {
+  // Parse & save an inline pasted proxy BEFORE creating the profile so an
+  // invalid proxy line fails cleanly without creating an empty profile.
+  let savedProxyId: string | null = opts.exitChoice.startsWith('proxy:')
+    ? opts.exitChoice.slice('proxy:'.length)
+    : null
+  let newlySavedProxyId: string | null = null
+  if (opts.exitChoice === 'new-proxy') {
+    try {
+      const parts = await api.parseProxyLine(opts.proxyLine.trim())
+      const saved = await api.saveProxy({
+        kind: parts.kind ?? 'socks5',
+        endpoint: parts.endpoint,
+        user: parts.user,
+        password: parts.password,
+        names: 'proxy',
+      })
+      savedProxyId = saved.id
+      newlySavedProxyId = saved.id
+    } catch (e: unknown) {
+      throw new NetworkStepError(e)
+    }
+  }
+  const wgToken = opts.exitChoice === 'wireguard' ? (opts.pickedWg?.token ?? null) : null
+  let created: ProfileSummary
+  try {
+    created = await api.createProfile(
+      opts.name,
+      opts.drawn.device,
+      opts.resources,
+      opts.exitChoice === 'system' ? 'system' : opts.exitChoice === 'tor' ? 'tor' : 'none',
+      opts.place === 'server' ? opts.server : null,
+      opts.folder || null,
+      opts.encrypted,
+      opts.personaEnabled,
+      opts.agentsEnabled,
+      wgToken,
+      opts.vaultEnabled,
+    )
+  } catch (e: unknown) {
+    if (newlySavedProxyId) await api.deleteProxy(newlySavedProxyId, true).catch(() => {})
+    throw e
+  }
+  if (savedProxyId) {
+    try {
+      await api.bindSavedProxy(created.id, savedProxyId)
+    } catch (e: unknown) {
+      showError(e)
+    }
+  }
+  if (opts.personaEnabled && opts.cpuKey && opts.cpuKey !== opts.drawn.view.cpu) {
+    try {
+      await api.updateDevice(created.id, { cpu: opts.cpuKey })
+    } catch (e: unknown) {
+      showError(e)
+    }
+  }
+  let browserCap = created.browserCap
+  if (opts.installBrowser) {
+    try {
+      const updated = await api.setBrowserInstalled(created.id, true, false)
+      browserCap = updated?.browserCap ?? (opts.place !== 'server' ? 'ready' : created.browserCap)
+      if (opts.browserMatchDevice) {
+        await api.matchBrowserDevice(created.id, true)
+      } else if (opts.browserOs !== 'linux') {
+        await api.changeBrowser(created.id, { setting: 'os', value: { custom: opts.browserOs } })
+      }
+    } catch (e: unknown) {
+      showError(e)
+    }
+  }
+  return {
+    ...created,
+    agentsEnabled: opts.agentsEnabled,
+    personaEnabled: opts.personaEnabled,
+    vaultEnabled: opts.vaultEnabled,
+    browserCap,
+  }
+}

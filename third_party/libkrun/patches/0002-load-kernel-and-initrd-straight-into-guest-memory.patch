@@ -1,0 +1,62 @@
+diff --git a/src/vmm/src/builder.rs b/src/vmm/src/builder.rs
+index f0c5edd..430cf94 100644
+--- a/src/vmm/src/builder.rs
++++ b/src/vmm/src/builder.rs
+@@ -17,7 +17,7 @@ use std::ops::Range;
+ #[cfg(feature = "gpu")]
+ use std::os::fd::RawFd;
+ use std::os::fd::{AsRawFd, BorrowedFd, FromRawFd};
+-use std::path::PathBuf;
++use std::path::{Path, PathBuf};
+ use std::sync::atomic::AtomicI32;
+ use std::sync::{Arc, Mutex};
+ 
+@@ -1181,6 +1181,18 @@ pub fn build_microvm(
+     Ok(vmm)
+ }
+ 
++/// Reads a whole file straight into guest memory. A heap buffer in between would
++/// stay with the process after it is freed: the allocator keeps large freed
++/// blocks for reuse, as much as the kernel and initrd (tens of MB per VM).
++fn load_file(guest_mem: &GuestMemoryMmap, path: &Path, addr: GuestAddress) -> io::Result<usize> {
++    let mut file = File::open(path)?;
++    let len = usize::try_from(file.metadata()?.len()).map_err(io::Error::other)?;
++    guest_mem
++        .read_exact_volatile_from(addr, &mut file, len)
++        .map_err(io::Error::other)?;
++    Ok(len)
++}
++
+ fn load_external_kernel(
+     guest_mem: &GuestMemoryMmap,
+     arch_mem_info: &ArchMemoryInfo,
+@@ -1192,9 +1204,8 @@ fn load_external_kernel(
+         KernelFormat::Raw => unreachable!(),
+         #[cfg(any(target_arch = "aarch64", target_arch = "riscv64"))]
+         KernelFormat::Raw => {
+-            let data: Vec<u8> = std::fs::read(external_kernel.path.clone())
++            load_file(guest_mem, &external_kernel.path, GuestAddress(0x8000_0000))
+                 .map_err(StartMicrovmError::RawOpenKernel)?;
+-            guest_mem.write(&data, GuestAddress(0x8000_0000)).unwrap();
+             GuestAddress(0x8000_0000)
+         }
+         #[cfg(target_arch = "x86_64")]
+@@ -1309,14 +1320,10 @@ fn load_external_kernel(
+     debug!("load_external_kernel: 0x{:x}", entry_addr.0);
+ 
+     let initrd_config = if let Some(initramfs_path) = &external_kernel.initramfs_path {
+-        let data = std::fs::read(initramfs_path).map_err(StartMicrovmError::InitrdRead)?;
+-        guest_mem
+-            .write(&data, GuestAddress(arch_mem_info.initrd_addr))
+-            .unwrap();
+-        Some(InitrdConfig {
+-            address: GuestAddress(arch_mem_info.initrd_addr),
+-            size: data.len(),
+-        })
++        let address = GuestAddress(arch_mem_info.initrd_addr);
++        let size =
++            load_file(guest_mem, initramfs_path, address).map_err(StartMicrovmError::InitrdRead)?;
++        Some(InitrdConfig { address, size })
+     } else {
+         None
+     };

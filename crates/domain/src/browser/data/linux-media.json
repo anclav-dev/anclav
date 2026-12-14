@@ -1,0 +1,198 @@
+{
+ "cameras": [
+  {
+   "cam": "Integrated Camera: Integrated C (04f2:b6d9)",
+   "mic": null,
+   "w": 20
+  },
+  {
+   "cam": "Integrated_Webcam_HD: Integrate (0c45:6a06)",
+   "mic": null,
+   "w": 12
+  },
+  {
+   "cam": "USB2.0 HD UVC WebCam: USB2.0 HD (13d3:56a2)",
+   "mic": null,
+   "w": 8
+  },
+  {
+   "cam": "Chicony USB2.0 Camera: Chicony  (04f2:b6ea)",
+   "mic": null,
+   "w": 8
+  },
+  {
+   "cam": "HP TrueVision HD Camera: HP TrueV (0408:5365)",
+   "mic": null,
+   "w": 6
+  },
+  {
+   "cam": "Integrated Camera: Integrated C (5986:2115)",
+   "mic": null,
+   "w": 6
+  },
+  {
+   "cam": "HP HD Camera: HP HD Camera (04ca:7080)",
+   "mic": null,
+   "w": 5
+  },
+  {
+   "cam": "Laptop_Integrated_Webcam_HD: In (0c45:64d0)",
+   "mic": null,
+   "w": 4
+  },
+  {
+   "cam": "Integrated RGB Camera: Integrat (30c9:0035)",
+   "mic": null,
+   "w": 4
+  }
+ ],
+ "cards": [
+  {
+   "mics": [
+    "Built-in Audio Analog Stereo"
+   ],
+   "outs": [
+    "Built-in Audio Analog Stereo"
+   ],
+   "w": 40
+  },
+  {
+   "mics": [
+    "Family 17h/19h HD Audio Controller Analog Stereo"
+   ],
+   "outs": [
+    "Family 17h/19h HD Audio Controller Analog Stereo"
+   ],
+   "w": 10
+  },
+  {
+   "mics": [
+    "Tiger Lake-LP Smart Sound Technology Audio Controller Analog Stereo"
+   ],
+   "outs": [
+    "Tiger Lake-LP Smart Sound Technology Audio Controller Analog Stereo"
+   ],
+   "w": 8
+  },
+  {
+   "mics": [
+    "Raptor Lake-P/U/H cAVS Analog Stereo"
+   ],
+   "outs": [
+    "Raptor Lake-P/U/H cAVS Analog Stereo"
+   ],
+   "w": 6
+  },
+  {
+   "mics": [
+    "Starship/Matisse HD Audio Controller Analog Stereo"
+   ],
+   "outs": [
+    "Starship/Matisse HD Audio Controller Analog Stereo"
+   ],
+   "w": 6
+  },
+  {
+   "mics": [
+    "Alder Lake PCH-P High Definition Audio Controller Analog Stereo"
+   ],
+   "outs": [
+    "Alder Lake PCH-P High Definition Audio Controller Analog Stereo"
+   ],
+   "w": 5
+  },
+  {
+   "mics": [
+    "Comet Lake PCH cAVS Analog Stereo"
+   ],
+   "outs": [
+    "Comet Lake PCH cAVS Analog Stereo"
+   ],
+   "w": 5
+  },
+  {
+   "mics": [
+    "Cannon Lake PCH cAVS Analog Stereo"
+   ],
+   "outs": [
+    "Cannon Lake PCH cAVS Analog Stereo"
+   ],
+   "w": 4
+  },
+  {
+   "mics": [
+    "Rembrandt Radeon High Definition Audio Controller Analog Stereo"
+   ],
+   "outs": [
+    "Rembrandt Radeon High Definition Audio Controller Analog Stereo"
+   ],
+   "w": 4
+  }
+ ],
+ "headsets": [
+  {
+   "mics": [
+    "USB Audio Device Analog Stereo"
+   ],
+   "outs": [
+    "USB Audio Device Analog Stereo"
+   ],
+   "w": 6
+  },
+  {
+   "mics": [
+    "WH-1000XM4"
+   ],
+   "outs": [
+    "WH-1000XM4"
+   ],
+   "w": 5
+  },
+  {
+   "mics": [
+    "Jabra Evolve2 65"
+   ],
+   "outs": [
+    "Jabra Evolve2 65"
+   ],
+   "w": 4
+  },
+  {
+   "mics": [
+    "Yeti Stereo Microphone Analog Stereo"
+   ],
+   "outs": [
+    "Yeti Stereo Microphone Analog Stereo"
+   ],
+   "w": 4
+  },
+  {
+   "mics": [
+    "HyperX Cloud II Wireless Analog Stereo"
+   ],
+   "outs": [
+    "HyperX Cloud II Wireless Analog Stereo"
+   ],
+   "w": 3
+  },
+  {
+   "mics": [
+    "Scarlett Solo USB Analog Stereo"
+   ],
+   "outs": [
+    "Scarlett Solo USB Analog Stereo"
+   ],
+   "w": 3
+  },
+  {
+   "mics": [
+    "AirPods Pro"
+   ],
+   "outs": [
+    "AirPods Pro"
+   ],
+   "w": 3
+  }
+ ],
+ "source": "camoufox v159.0-beta.43, python/src/camoufox/media-devices.json"
+}

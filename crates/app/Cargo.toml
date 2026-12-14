@@ -1,0 +1,17 @@
+[package]
+name = "anclav-app"
+description = "Use cases over the domain; ports the adapters implement."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anclav-domain.workspace = true
+rand.workspace = true
+thiserror.workspace = true
+zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
+
+[lints]
+workspace = true

@@ -1,0 +1,13 @@
+[Unit]
+Description=OpenSSH relay socket (AF_VSOCK)
+Documentation=man:sshd(8)
+Before=sockets.target
+
+[Socket]
+ListenStream=vsock::22
+Accept=yes
+PollLimitIntervalSec=30s
+PollLimitBurst=50
+
+[Install]
+WantedBy=sockets.target

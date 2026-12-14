@@ -1,0 +1,89 @@
+/* Settings → Appearance: reduced motion override (`data-motion="reduce"` on
+   `:root`). A moment, not zero: Base UI waits for a transition's end to remove
+   a closed popup. */
+:root[data-motion="reduce"] *,
+:root[data-motion="reduce"] *::before,
+:root[data-motion="reduce"] *::after {
+  animation-duration: 1ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 1ms !important;
+  scroll-behavior: auto !important;
+}
+
+:root[data-motion="reduce"] [data-slot="shortcut-hint"] {
+  scale: 1;
+  transition: none;
+}
+
+:root[data-motion="reduce"] [data-spotlight="active"][data-spotlight-variant="row"]::after,
+:root[data-motion="reduce"] [data-spotlight="active"][data-spotlight-variant="card"] > section:first-of-type > [data-slot="settings-group"]::after,
+:root[data-motion="reduce"] [data-spotlight="active"][data-spotlight-variant="card"]:not(:has(> section > [data-slot="settings-group"]))::after {
+  animation: none;
+  opacity: 0.72;
+}
+
+/* Syntax highlighting tokens driven by `:root` `--code-*` variables
+   (`shared/code-themes.ts` + `shared/appearance.ts`) so every open file and
+   code block updates live when the Code theme changes. */
+.hljs {
+  background: var(--code-surface, var(--card));
+  color: var(--code-fg, var(--foreground));
+}
+
+.hljs-comment,
+.hljs-quote,
+.hljs-doctag {
+  color: var(--code-comment, var(--muted-foreground));
+}
+
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-name {
+  color: var(--code-keyword, var(--tag-7-foreground));
+}
+
+.hljs-string,
+.hljs-regexp,
+.hljs-template-variable {
+  color: var(--code-string, var(--success-foreground));
+}
+
+.hljs-number,
+.hljs-literal {
+  color: var(--code-number, var(--tag-1-foreground));
+}
+
+.hljs-title,
+.hljs-built_in,
+.hljs-section {
+  color: var(--code-title, var(--tag-6-foreground));
+}
+
+.hljs-type,
+.hljs-selector-class {
+  color: var(--code-type, var(--tag-2-foreground));
+}
+
+.hljs-attr,
+.hljs-attribute,
+.hljs-property,
+.hljs-variable {
+  color: var(--code-attr, var(--warning-foreground));
+}
+
+.hljs-meta,
+.hljs-symbol,
+.hljs-bullet,
+.hljs-selector-id {
+  color: var(--code-meta, var(--brand-accent-text));
+}
+
+.hljs-addition {
+  background: var(--code-added-bg, transparent);
+  color: var(--code-added-fg, var(--success-foreground));
+}
+
+.hljs-deletion {
+  background: var(--code-removed-bg, var(--error-surface));
+  color: var(--code-removed-fg, var(--error-foreground));
+}

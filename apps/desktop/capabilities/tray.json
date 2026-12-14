@@ -1,0 +1,21 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "tray",
+  "description": "The menu bar window: the profiles and what their machines use now, starting and stopping a machine, opening the app or a profile in it, quitting, its own height, the interface language, and the events of the profile list.",
+  "windows": ["tray"],
+  "permissions": [
+    "allow-list-profiles",
+    "allow-usage",
+    "allow-start-machine",
+    "allow-stop-machine",
+    "allow-panic-lock-all",
+    "allow-ui-settings",
+    "allow-tray-fit",
+    "allow-tray-open-main",
+    "allow-tray-open-settings",
+    "allow-tray-open-profile",
+    "allow-tray-quit",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten"
+  ]
+}

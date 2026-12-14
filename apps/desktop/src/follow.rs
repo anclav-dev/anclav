@@ -1,0 +1,262 @@
+//! Keeping the page current with the data directory for the life of the app:
+//! profiles made, changed or removed, machines started or stopped (from the
+//! command line too), projects' sync, connection logs. Changes come from the
+//! kernel ([`crate::watch`]) and name the profile they touched: only that
+//! profile is read again, from its files. Old connection logs are dropped
+//! hourly.
+
+use std::time::{Duration, Instant};
+
+use serde::Serialize;
+use tauri::{AppHandle, Manager};
+
+use crate::Shared;
+use crate::profile_rows::Scope;
+#[cfg(target_os = "macos")]
+use crate::{
+    throttle::Throttle,
+    watch::Watch,
+    watched::{Changes, Targets},
+};
+
+/// A profile's connection logs changed; carries [`ConnectionsChanged`].
+pub const CONNECTIONS_EVENT: &str = "connections";
+const PRUNE_EVERY: Duration = Duration::from_secs(60 * 60);
+/// Periodic remote server status check so reboots are noticed via `MachineReport.boot_id`
+/// even while the user is not manually refreshing the profile list (ADR 0019, Phase 6).
+const SERVER_POLL_EVERY: Duration = Duration::from_secs(30);
+/// Only without kqueue: often enough that a machine started from a terminal
+/// shows within a breath.
+const POLL_EVERY: Duration = Duration::from_millis(1500);
+/// The page reads a machine's connections again at most this often, however
+/// busy the machine is.
+#[cfg(target_os = "macos")]
+const CONNECTIONS_EVERY: Duration = Duration::from_secs(1);
+/// A machine's row is read again at most this often: what runs in a machine
+/// can change its state in a loop (a page opened again and again), and must
+/// not keep the page re-reading the list. Its first change shows at once.
+#[cfg(target_os = "macos")]
+const MACHINES_EVERY: Duration = Duration::from_millis(250);
+/// Places watched from now on may have changed before their watch began: they
+/// are listed again, a few times at most (each round watches only what is new).
+#[cfg(target_os = "macos")]
+const SETTLE_ROUNDS: usize = 4;
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ConnectionsChanged {
+    pub id: String,
+}
+
+#[cfg(target_os = "macos")]
+/// The data directory's own folders: `profiles/` and `run/` (their entries
+/// change when a profile or a run directory is made or removed), and the data
+/// directory itself until both exist.
+fn base_targets(core: &crate::core::Core) -> Targets {
+    let layout = &core.layout;
+    let mut t = Targets::default();
+    let (profiles, runs, pending) = (layout.profiles(), layout.runs(), layout.pending_transfers());
+    if !profiles.is_dir() || !runs.is_dir() || !pending.is_dir() {
+        t.folders.push((layout.home().to_owned(), None));
+    }
+    t.folders.push((profiles, None));
+    t.folders.push((runs, None));
+    t.folders.push((pending, None));
+    t
+}
+
+#[cfg(target_os = "macos")]
+/// Where a profile's changes show: its folder (its files are replaced on a
+/// change) and what the runtime names for its machine. `None` when it is gone.
+fn profile_targets(core: &crate::core::Core, id: &str) -> Option<Targets> {
+    let pid = anclav_domain::ProfileId::try_from(id).ok()?;
+    let folder = core.layout.profile(&pid);
+    if !folder.is_dir() {
+        return None;
+    }
+    let m = core.runtime.local().watch_points(&pid);
+    Some(Targets {
+        folders: vec![(folder, Some(id.to_owned())), (m.dir, Some(id.to_owned()))],
+        logs: m.logs.into_iter().map(|l| (l, id.to_owned())).collect(),
+        processes: m.process.map(|p| (p, id.to_owned())).into_iter().collect(),
+    })
+}
+
+#[cfg(target_os = "macos")]
+fn profile_ids(core: &crate::core::Core) -> Vec<String> {
+    std::fs::read_dir(core.layout.profiles())
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| e.file_name().to_str().map(str::to_owned))
+        .filter(|name| anclav_domain::ProfileId::try_from(name.as_str()).is_ok())
+        .collect()
+}
+
+/// Follows the data directory on a thread of its own.
+pub fn start(app: AppHandle) {
+    let spawned = std::thread::Builder::new().name("follow".into()).spawn(move || {
+        #[cfg(target_os = "macos")]
+        {
+            if let Err(e) = crate::watch::raise_file_limit() {
+                eprintln!("anclav: the open-files limit stays as it was ({e})");
+            }
+            match Watch::new() {
+                Ok(watch) => return Follower::new(watch).run(&app),
+                Err(e) => eprintln!("anclav: no kqueue ({e}); machines are checked every {POLL_EVERY:?}"),
+            }
+        }
+        poll(&app);
+    });
+    if let Err(e) = spawned {
+        eprintln!("anclav: nothing follows the machines: {e}");
+    }
+}
+
+#[cfg(target_os = "macos")]
+struct Follower {
+    watch: Watch,
+    /// What each profile has watched.
+    profiles: std::collections::BTreeMap<String, Targets>,
+    connections: Throttle,
+    machines: Throttle,
+}
+
+#[cfg(target_os = "macos")]
+impl Follower {
+    fn new(watch: Watch) -> Self {
+        Self {
+            watch,
+            profiles: std::collections::BTreeMap::new(),
+            connections: Throttle::new(CONNECTIONS_EVERY),
+            machines: Throttle::new(MACHINES_EVERY),
+        }
+    }
+
+    fn run(mut self, app: &AppHandle) {
+        let shared = app.state::<Shared>();
+        let core = &shared.core;
+        let mut pruned = Instant::now();
+        let mut server_polled = Instant::now();
+        let mut changes = Changes::everything();
+        loop {
+            if !changes.is_empty() {
+                changes = self.rewatch(core, changes);
+            }
+            let now = Instant::now();
+            let mut moved: Vec<String> = changes
+                .machines
+                .iter()
+                .filter(|id| self.machines.note(id, now))
+                .cloned()
+                .collect();
+            moved.extend(self.machines.due(now));
+            if changes.listing {
+                shared.machines.publish(app, core, &Scope::All);
+                shared.pending_transfers.sync_from_disk(app, core, true);
+            } else if !moved.is_empty() {
+                shared.machines.publish(app, core, &Scope::Only(moved));
+            }
+            let mut told: Vec<String> = changes
+                .connections
+                .iter()
+                .filter(|id| self.connections.note(id, now))
+                .cloned()
+                .collect();
+            told.extend(self.connections.due(now));
+            for id in told {
+                let _ = tauri::Emitter::emit_to(
+                    app,
+                    crate::window::MAIN,
+                    CONNECTIONS_EVENT,
+                    ConnectionsChanged { id },
+                );
+            }
+            let prune_in = PRUNE_EVERY.saturating_sub(pruned.elapsed());
+            let server_in = SERVER_POLL_EVERY.saturating_sub(server_polled.elapsed());
+            let wait = [self.connections.next(), self.machines.next()]
+                .into_iter()
+                .flatten()
+                .fold(prune_in.min(server_in), |wait, at| {
+                    at.saturating_duration_since(Instant::now()).min(wait)
+                });
+            changes = self.watch.wait(Some(wait));
+            if server_polled.elapsed() >= SERVER_POLL_EVERY {
+                crate::servers_autostart::poll_server_profiles(app, &shared);
+                server_polled = Instant::now();
+            }
+            if pruned.elapsed() >= PRUNE_EVERY {
+                crate::settings::prune_logs(core);
+                pruned = Instant::now();
+            }
+        }
+    }
+
+    /// Watches what the changed profiles name now (every profile after a
+    /// listing). Returns the changes with what the new watches found.
+    fn rewatch(&mut self, core: &crate::core::Core, mut changes: Changes) -> Changes {
+        let mut round = changes.clone();
+        for _ in 0..SETTLE_ROUNDS {
+            if round.listing {
+                let ids = profile_ids(core);
+                // Removed profiles are read again: their rows leave the list.
+                changes
+                    .machines
+                    .extend(self.profiles.keys().filter(|id| !ids.contains(id)).cloned());
+                self.profiles = ids
+                    .into_iter()
+                    .filter_map(|id| Some((id.clone(), profile_targets(core, &id)?)))
+                    .collect();
+            } else {
+                for id in &round.machines {
+                    match profile_targets(core, id) {
+                        Some(t) => self.profiles.insert(id.clone(), t),
+                        None => self.profiles.remove(id),
+                    };
+                }
+            }
+            let mut all = base_targets(core);
+            for t in self.profiles.values() {
+                all.extend(t);
+            }
+            let found = match self.watch.set(&all) {
+                Ok(found) => found,
+                Err(e) => {
+                    // The watch looks at everything again shortly.
+                    eprintln!("anclav: watching the machines failed ({e}); trying again");
+                    return changes;
+                }
+            };
+            round = Changes {
+                listing: found.listing && !changes.listing,
+                machines: found.machines.difference(&changes.machines).cloned().collect(),
+                connections: std::collections::HashSet::new(),
+            };
+            changes.merge(found);
+            if round.is_empty() {
+                break;
+            }
+        }
+        changes
+    }
+}
+
+/// The fallback: asks every machine on a timer (the connection list does not
+/// follow then).
+fn poll(app: &AppHandle) {
+    let shared = app.state::<Shared>();
+    let mut pruned = Instant::now();
+    let mut server_polled = Instant::now();
+    loop {
+        shared.machines.publish(app, &shared.core, &Scope::All);
+        shared.pending_transfers.sync_from_disk(app, &shared.core, true);
+        if server_polled.elapsed() >= SERVER_POLL_EVERY {
+            crate::servers_autostart::poll_server_profiles(app, &shared);
+            server_polled = Instant::now();
+        }
+        if pruned.elapsed() > PRUNE_EVERY {
+            crate::settings::prune_logs(&shared.core);
+            pruned = Instant::now();
+        }
+        std::thread::sleep(POLL_EVERY);
+    }
+}

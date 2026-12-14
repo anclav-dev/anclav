@@ -1,0 +1,244 @@
+//! The guest agent's channel, from the agent's side of a socket pair.
+#![allow(clippy::panic, reason = "a test fails by panicking")]
+
+use super::*;
+use anclav_domain::{EnvVar, GuestAddressing, Hostname, Locale, MachineId, Timezone, UserName, Uuid};
+use anclav_guest_protocol::{BootMode, GuestDevice};
+use std::sync::Arc;
+use std::time::Duration;
+
+fn device() -> GuestDevice {
+    GuestDevice {
+        revision: 3,
+        hostname: Hostname::try_from("dev-1").unwrap(),
+        user: UserName::try_from("dev").unwrap(),
+        authorized_keys: vec!["ssh-ed25519 AAAA test".into()],
+        machine_id: MachineId::try_from("0123456789abcdef0123456789abcdef".to_owned()).unwrap(),
+        fs_uuid: Uuid::try_from("01234567-89ab-4def-8123-456789abcdef".to_owned()).unwrap(),
+        part_uuid: Uuid::try_from("11234567-89ab-4def-8123-456789abcdef".to_owned()).unwrap(),
+        timezone: Timezone::try_from("UTC").unwrap(),
+        locale: Locale::try_from("en_US.UTF-8").unwrap(),
+    }
+}
+
+/// The host side of one agent session on a socket pair; returns the agent's end.
+fn session_with(board: &Arc<StatusBoard>, link: &Arc<AgentLink>) -> (BufReader<UnixStream>, UnixStream) {
+    let (host, agent) = UnixStream::pair().unwrap();
+    let (b, l) = (Arc::clone(board), Arc::clone(link));
+    std::thread::spawn(move || {
+        let configure = |secrets, endpoints| HostMessage::Configure {
+            mode: BootMode::Provision,
+            device: device(),
+            network: GuestAddressing::QEMU_USER,
+            environment: vec![EnvVar::new("DO_NOT_TRACK", "1").unwrap()],
+            secrets,
+            endpoints,
+            authority: None,
+            host_build_shims: false,
+            codex_no_telemetry: false,
+        };
+        let days = tempfile::tempdir().unwrap();
+        let used = Use {
+            idle: Arc::new(Idle::new(anclav_vmm_protocol::IdlePolicy::default())),
+            book: Arc::new(Book::open(
+                days.path().join("activity.json"),
+                jiff::tz::TimeZone::UTC,
+            )),
+            trusted: Arc::default(),
+            ports: crate::port_forward::PortManager::new(days.path().join("ports.sock"), Arc::clone(&b), &[]),
+        };
+        let _ = session(&host, &b, &l, &used, &configure);
+    });
+    (BufReader::new(agent.try_clone().unwrap()), agent)
+}
+
+fn hello(w: &mut UnixStream) {
+    let msg = GuestMessage::Hello {
+        protocol: PROTOCOL_VERSION,
+        agent_version: "test".into(),
+        applied_revision: None,
+    };
+    send(w, &msg).unwrap();
+}
+
+fn settle(board: &StatusBoard, phase: Phase) -> anclav_vmm_protocol::VmStatus {
+    for _ in 0..200 {
+        let s = board.get();
+        if s.phase == phase {
+            return s;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    panic!("never reached {phase:?}: {:?}", board.get());
+}
+
+#[test]
+fn the_agent_gets_its_device_and_network_and_its_reports_become_phases() {
+    let dir = tempfile::tempdir().unwrap();
+    let board = Arc::new(StatusBoard::new(dir.path().join("status.json")));
+    board.fail(Fault::AgentSilent, "left over from an earlier boot");
+    let link = Arc::new(AgentLink::default());
+    let (mut r, mut w) = session_with(&board, &link);
+    hello(&mut w);
+    let HostMessage::Configure {
+        mode,
+        device: d,
+        network,
+        environment,
+        secrets,
+        endpoints,
+        authority,
+        host_build_shims,
+        codex_no_telemetry,
+    } = recv(&mut r).unwrap()
+    else {
+        panic!("no configuration");
+    };
+    assert!(!host_build_shims, "provisioning never enables host build shims");
+    assert!(
+        !codex_no_telemetry,
+        "provisioning never enables codex telemetry config"
+    );
+    assert!(authority.is_none(), "a provisioning boot trusts nothing new");
+    assert!(
+        secrets.is_empty() && endpoints.is_empty(),
+        "no keys or endpoints were given"
+    );
+    assert_eq!(
+        (mode, d.revision, network),
+        (BootMode::Provision, 3, GuestAddressing::QEMU_USER)
+    );
+    assert_eq!(environment[0].to_string(), "DO_NOT_TRACK=1");
+    assert_eq!(
+        settle(&board, Phase::Booting).error,
+        None,
+        "hello clears the old error"
+    );
+    send(&mut w, &GuestMessage::Applied { revision: 3 }).unwrap();
+    assert_eq!(settle(&board, Phase::Applied).applied_revision, Some(3));
+    assert!(link.power_off());
+    assert_eq!(recv::<HostMessage>(&mut r).unwrap(), HostMessage::PowerOff);
+}
+
+#[test]
+fn a_failure_report_carries_the_agents_error_for_the_log_only() {
+    let dir = tempfile::tempdir().unwrap();
+    let board = Arc::new(StatusBoard::new(dir.path().join("status.json")));
+    let (mut r, mut w) = session_with(&board, &Arc::new(AgentLink::default()));
+    hello(&mut w);
+    let _: HostMessage = recv(&mut r).unwrap();
+    let error = "locale: unknown locale xx_XX".to_owned();
+    send(&mut w, &GuestMessage::Failed { error: error.clone() }).unwrap();
+    let failed = settle(&board, Phase::Failed);
+    assert_eq!(failed.error, Some(error), "the log's");
+    assert_eq!(failed.fault, Some(Fault::AgentFailed), "the person's");
+}
+
+#[test]
+fn an_ask_waits_for_its_own_answer_and_hears_when_the_agent_goes() {
+    let dir = tempfile::tempdir().unwrap();
+    let board = Arc::new(StatusBoard::new(dir.path().join("status.json")));
+    let link = Arc::new(AgentLink::default());
+    let (mut r, mut w) = session_with(&board, &link);
+    hello(&mut w);
+    let _configure: HostMessage = recv(&mut r).unwrap();
+    let first = Arc::clone(&link);
+    let asked = std::thread::spawn(move || {
+        first.ask(
+            |request| HostMessage::Remove {
+                request,
+                packages: vec![],
+                environment: vec![],
+            },
+            Duration::from_secs(5),
+        )
+    });
+    let HostMessage::Remove { request, .. } = recv(&mut r).unwrap() else {
+        panic!("no removal");
+    };
+    // Another request's answer is not this one's.
+    send(
+        &mut w,
+        &GuestMessage::Done {
+            request: request + 7,
+            result: Ok(1),
+        },
+    )
+    .unwrap();
+    send(
+        &mut w,
+        &GuestMessage::Done {
+            request,
+            result: Ok(42),
+        },
+    )
+    .unwrap();
+    assert_eq!(asked.join().unwrap(), Ok(42));
+    assert_eq!(
+        link.ask(
+            |request| HostMessage::Remove {
+                request,
+                packages: vec![],
+                environment: vec![]
+            },
+            Duration::from_millis(50)
+        ),
+        Err(Unanswered::Late),
+        "an ask the agent leaves unanswered is late"
+    );
+    let _late: HostMessage = recv(&mut r).unwrap();
+    // The agent goes away: a waiting ask is told so at once.
+    let second = Arc::clone(&link);
+    let waiting = std::thread::spawn(move || {
+        second.ask(
+            |request| HostMessage::Remove {
+                request,
+                packages: vec![],
+                environment: vec![],
+            },
+            Duration::from_secs(5),
+        )
+    });
+    let _ask: HostMessage = recv(&mut r).unwrap();
+    drop(w);
+    drop(r);
+    assert!(waiting.join().unwrap().is_err());
+}
+
+fn key(value: &str) -> SecretVar {
+    SecretVar {
+        name: "ANTHROPIC_API_KEY".into(),
+        value: anclav_domain::SecretValue::try_from(value.to_owned()).unwrap(),
+    }
+}
+
+fn configured_keys(r: &mut BufReader<UnixStream>) -> Vec<SecretVar> {
+    match recv(r).unwrap() {
+        HostMessage::Configure { secrets, .. } => secrets,
+        other => panic!("no configuration: {other:?}"),
+    }
+}
+
+#[test]
+fn every_connection_of_the_agent_gets_the_keys_as_they_are_now() {
+    let dir = tempfile::tempdir().unwrap();
+    let board = Arc::new(StatusBoard::new(dir.path().join("status.json")));
+    let link = Arc::new(AgentLink::new(vec![key("first-key-1")], vec![]));
+    // Set while the guest boots, before the agent is there: kept, not refused.
+    link.set_secrets(vec![key("second-key-2")]);
+    let (mut r, mut w) = session_with(&board, &link);
+    hello(&mut w);
+    assert_eq!(configured_keys(&mut r), [key("second-key-2")]);
+    // Forgotten while it runs: the agent hears it now...
+    link.set_secrets(vec![]);
+    assert_eq!(
+        recv::<HostMessage>(&mut r).unwrap(),
+        HostMessage::Secrets { secrets: vec![] }
+    );
+    // ...and an agent that restarts does not get the old key back.
+    drop((r, w));
+    link.gone();
+    let (mut r, mut w) = session_with(&board, &link);
+    hello(&mut w);
+    assert!(configured_keys(&mut r).is_empty());
+}
