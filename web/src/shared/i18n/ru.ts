@@ -365,4 +365,27 @@ export const ru: Record<string, string> = {
   '{n} file|{n} files': '{n} файл|{n} файла|{n} файлов',
   'Save': 'Сохранить',
   '{n} files left': 'Осталось файлов: {n}',
+
+  // Diff viewer (ReviewDialog & Files).
+  'Stacked': 'Одной колонкой',
+  'Side by side': 'Рядом',
+  'Diff layout': 'Вид диффа',
+  'Hide whitespace changes': 'Скрыть изменения пробелов',
+  'Only whitespace changed.': 'Изменились только пробелы.',
+  'No newline at end of file': 'Нет переноса строки в конце файла',
+  'Copy diff': 'Скопировать дифф',
+  'New': 'Новый',
+  'Deleted': 'Удалён',
+  'Diff': 'Дифф',
+
+  // Proxy Library Export modal.
+  'Export proxy': 'Экспорт прокси',
+  'Format': 'Формат',
+  'Preview': 'Предпросмотр',
+  'Copied proxy': 'Прокси скопирован',
+  'Copied proxy · clears in 30s': 'Прокси скопирован · очистится через 30 с',
+  'Password is copied directly from Secret Store and clears from clipboard after 30 s.':
+    'Пароль копируется напрямую из хранилища секретов и очищается из буфера через 30 с.',
+  'Checks': 'Проверки',
+  'Copied password · clears in 30s': 'Пароль скопирован · очистится через 30 с',
 }

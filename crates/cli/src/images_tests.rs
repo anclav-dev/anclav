@@ -50,8 +50,13 @@ fn publish(key: &SigningKey, files: &[(&str, Vec<u8>)]) -> TestServer {
             .collect(),
     };
     let bytes = release.to_bytes().unwrap();
+    let latest = if cfg!(target_arch = "x86_64") {
+        "latest-x86_64"
+    } else {
+        "latest"
+    };
     let mut served = vec![
-        ("latest".to_owned(), image.clone().into_bytes()),
+        (latest.to_owned(), image.clone().into_bytes()),
         (format!("{image}/{SIGNATURE_FILE}"), key.sign(&bytes).into_bytes()),
         (format!("{image}/{RELEASE_FILE}"), bytes),
     ];

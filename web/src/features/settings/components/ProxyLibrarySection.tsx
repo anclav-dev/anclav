@@ -4,7 +4,7 @@
    profiles when requested), and bulk import. */
 import { useEffect, useState } from 'react'
 import {
-  EllipsisIcon, GlobeIcon, ListPlusIcon, NetworkIcon, PencilIcon,
+  DownloadIcon, EllipsisIcon, GlobeIcon, ListPlusIcon, NetworkIcon, PencilIcon,
   RadarIcon, RefreshCwIcon, Trash2Icon,
 } from 'lucide-react'
 
@@ -21,7 +21,7 @@ import { type DotTone } from '~/shared/ui/dot'
 import { showError } from '~/shared/ui/error-toast'
 import { FoldRow } from '~/shared/ui/fold-row'
 import { SearchInput } from '~/shared/ui/input-group'
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from '~/shared/ui/menu'
+import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from '~/shared/ui/menu'
 import { OptionSelect, type SelectOption } from '~/shared/ui/option-select'
 import { SettingsNote, SettingsSection } from '~/shared/ui/settings/settings-layout'
 import { RowsSkeleton } from '~/shared/ui/skeleton'
@@ -30,6 +30,7 @@ import { showToast } from '~/shared/ui/toast'
 import { VisibleText } from '~/shared/ui/visible-text'
 
 import { ProxyEditForm } from './ProxyEditForm'
+import { ProxyExportDialog } from './ProxyExportDialog'
 
 function proxyTone(p: SavedProxyView): DotTone {
   if (!p.lastCheck) return 'off'
@@ -83,13 +84,14 @@ function matchesLibraryFilter(p: SavedProxyView, needle: string, status: ProxySt
     || p.kind.toLowerCase().includes(needle)
 }
 
-function ProxyLibraryRow({ proxy, checking, open, onOpenChange, onCheck, onQuality, onSaved, onDelete }: {
+function ProxyLibraryRow({ proxy, checking, open, onOpenChange, onCheck, onQuality, onExport, onSaved, onDelete }: {
   proxy: SavedProxyView
   checking: boolean
   open: boolean
   onOpenChange: (open: boolean) => void
   onCheck: () => void
   onQuality: () => void
+  onExport: () => void
   onSaved: (next: SavedProxyView) => void
   onDelete: () => void
 }) {
@@ -113,6 +115,8 @@ function ProxyLibraryRow({ proxy, checking, open, onOpenChange, onCheck, onQuali
               <MenuItem onClick={() => onOpenChange(!open)}><PencilIcon />{t('Edit')}</MenuItem>
               <MenuItem onClick={onCheck}><RefreshCwIcon />{t('Check')}</MenuItem>
               <MenuItem onClick={onQuality}><RadarIcon />{t('Check IP quality')}</MenuItem>
+              <MenuItem onClick={onExport}><DownloadIcon />{t('Export…')}</MenuItem>
+              <MenuSeparator />
               <MenuItem variant="destructive" onClick={onDelete}><Trash2Icon />{t('Delete')}</MenuItem>
             </MenuPopup>
           </Menu>
@@ -212,7 +216,8 @@ function ProxyDeleteDialog({ deleting, onClose, onConfirm }: {
 }
 
 function ProxyLibraryDialogs({
-  importing, onImportingChange, onImported, deleting, onCloseDelete, onConfirmDelete, qualityProxy, onCloseQuality,
+  importing, onImportingChange, onImported, deleting, onCloseDelete, onConfirmDelete,
+  qualityProxy, onCloseQuality, exportProxy, onCloseExport,
 }: {
   importing: boolean
   onImportingChange: (open: boolean) => void
@@ -222,24 +227,23 @@ function ProxyLibraryDialogs({
   onConfirmDelete: () => void
   qualityProxy: SavedProxyView | null
   onCloseQuality: () => void
+  exportProxy: SavedProxyView | null
+  onCloseExport: () => void
 }) {
   return (
     <>
       <BulkImportDialog open={importing} onOpenChange={onImportingChange} onImported={onImported} />
       <ProxyDeleteDialog deleting={deleting} onClose={onCloseDelete} onConfirm={onConfirmDelete} />
+      <ProxyExportDialog proxy={exportProxy} onClose={onCloseExport} />
       {qualityProxy ? (
-        <IpQualityModal
-          open
-          target={{ kind: 'savedProxy', proxyId: qualityProxy.id, label: qualityProxy.name ?? qualityProxy.endpoint }}
-          onClose={onCloseQuality}
-        />
+        <IpQualityModal open target={{ kind: 'savedProxy', proxyId: qualityProxy.id, label: qualityProxy.name ?? qualityProxy.endpoint }} onClose={onCloseQuality} />
       ) : null}
     </>
   )
 }
 
 function ProxyLibraryBody({
-  list, filtered, checkingIds, openId, onOpenId, onCheck, onQuality, onSaved, onDelete,
+  list, filtered, checkingIds, openId, onOpenId, onCheck, onQuality, onExport, onSaved, onDelete,
 }: {
   list: SavedProxyView[]
   filtered: SavedProxyView[]
@@ -248,6 +252,7 @@ function ProxyLibraryBody({
   onOpenId: (id: string | null) => void
   onCheck: (id: string) => void
   onQuality: (proxy: SavedProxyView) => void
+  onExport: (proxy: SavedProxyView) => void
   onSaved: (next: SavedProxyView) => void
   onDelete: (proxy: SavedProxyView) => void
 }) {
@@ -261,7 +266,7 @@ function ProxyLibraryBody({
     <ProxyLibraryRow key={proxy.id} proxy={proxy} checking={checkingIds.has(proxy.id)}
       open={openId === proxy.id} onOpenChange={on => onOpenId(on ? proxy.id : null)}
       onCheck={() => onCheck(proxy.id)} onQuality={() => onQuality(proxy)}
-      onSaved={onSaved} onDelete={() => onDelete(proxy)} />
+      onExport={() => onExport(proxy)} onSaved={onSaved} onDelete={() => onDelete(proxy)} />
   ))
 }
 
@@ -273,6 +278,7 @@ export function ProxyLibrarySection() {
   const [importing, setImporting] = useState(false)
   const [deleting, setDeleting] = useState<SavedProxyView | null>(null)
   const [qualityProxy, setQualityProxy] = useState<SavedProxyView | null>(null)
+  const [exportProxy, setExportProxy] = useState<SavedProxyView | null>(null)
   const [removingFailed, setRemovingFailed] = useState(false)
   const [query, setQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState<ProxyStatusFilter>('all')
@@ -361,25 +367,16 @@ export function ProxyLibrarySection() {
           onQuery={setQuery} onStatus={setStatusFilter} />
       ) : null}
       <ProxyLibraryBody
-        list={list}
-        filtered={filtered}
-        checkingIds={checkingIds}
-        openId={openId}
-        onOpenId={setOpenId}
-        onCheck={id => checkIds([id])}
-        onQuality={setQualityProxy}
-        onSaved={next => setChanged(list.map(p => (p.id === next.id ? next : p)))}
-        onDelete={setDeleting}
+        list={list} filtered={filtered} checkingIds={checkingIds} openId={openId} onOpenId={setOpenId}
+        onCheck={id => checkIds([id])} onQuality={setQualityProxy} onExport={setExportProxy}
+        onSaved={next => setChanged(list.map(p => (p.id === next.id ? next : p)))} onDelete={setDeleting}
       />
       <ProxyLibraryDialogs
-        importing={importing}
-        onImportingChange={setImporting}
+        importing={importing} onImportingChange={setImporting}
         onImported={added => { if (added.length > 0) setChanged([...list, ...added]) }}
-        deleting={deleting}
-        onCloseDelete={() => setDeleting(null)}
-        onConfirmDelete={confirmDelete}
-        qualityProxy={qualityProxy}
-        onCloseQuality={() => setQualityProxy(null)}
+        deleting={deleting} onCloseDelete={() => setDeleting(null)} onConfirmDelete={confirmDelete}
+        qualityProxy={qualityProxy} onCloseQuality={() => setQualityProxy(null)}
+        exportProxy={exportProxy} onCloseExport={() => setExportProxy(null)}
       />
     </SettingsSection>
   )

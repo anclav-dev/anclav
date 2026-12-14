@@ -365,4 +365,27 @@ export const ko: Record<string, string> = {
   '{n} file|{n} files': '파일 {n}개',
   'Save': '저장',
   '{n} files left': '파일 {n}개 남음',
+
+  // Diff viewer (ReviewDialog & Files).
+  'Stacked': '통합 보기',
+  'Side by side': '나란히 보기',
+  'Diff layout': 'Diff 레이아웃',
+  'Hide whitespace changes': '공백 변경 숨기기',
+  'Only whitespace changed.': '공백만 변경되었습니다.',
+  'No newline at end of file': '파일 끝에 줄 바꿈 없음',
+  'Copy diff': 'Diff 복사',
+  'New': '신규',
+  'Deleted': '삭제됨',
+  'Diff': 'Diff',
+
+  // Proxy Library Export modal.
+  'Export proxy': '프록시 내보내기',
+  'Format': '형식',
+  'Preview': '미리보기',
+  'Copied proxy': '프록시를 복사했습니다',
+  'Copied proxy · clears in 30s': '프록시를 복사했습니다 · 30초 후 삭제',
+  'Password is copied directly from Secret Store and clears from clipboard after 30 s.':
+    '비밀번호는 비밀 저장소에서 직접 복사되며 30초 후 클립보드에서 자동으로 지워집니다.',
+  'Checks': '확인',
+  'Copied password · clears in 30s': '비밀번호를 복사했습니다 · 30초 후 삭제',
 }

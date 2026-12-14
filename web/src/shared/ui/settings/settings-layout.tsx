@@ -44,9 +44,9 @@ export function SettingsSection({
   children: ReactNode;
 }) {
   return (
-    <section {...sectionProps} className={cn("space-y-2", fill && "flex min-h-0 flex-1 flex-col", className)}>
+    <section {...sectionProps} className={cn("space-y-2.5", fill && "flex min-h-0 flex-1 flex-col", className)}>
       {title || headerAction ? (
-        <div className="flex min-h-6 flex-wrap items-center justify-between gap-x-4 gap-y-1">
+        <div className="flex min-h-6 flex-wrap items-center justify-between gap-x-4 gap-y-1 px-0.5">
           {title ? (
             <div className="min-w-0">
               <div className="flex min-w-0 items-center gap-1.5">
@@ -62,7 +62,7 @@ export function SettingsSection({
           ) : null}
         </div>
       ) : null}
-      <SettingsGroup variant={variant} className={fill ? "flex min-h-0 flex-1 flex-col" : undefined}>{children}</SettingsGroup>
+      <SettingsGroup variant={fill ? "plain" : variant} className={fill ? "flex min-h-0 flex-1 flex-col" : undefined}>{children}</SettingsGroup>
     </section>
   );
 }

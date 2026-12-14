@@ -52,6 +52,10 @@ export const STORAGE_KEYS = {
   filesHidden: local('anclav.files.hidden'),
   /** «Files»: a file's long lines wrapped (`1`) or not (`0`). */
   filesWrap: local('anclav.files.wrap'),
+  /** Diff view layout preference (`unified` | `split`). */
+  diffLayout: local('anclav.diff.layout'),
+  /** Diff view whitespace filter (`1` | `0`). */
+  diffIgnoreWhitespace: local('anclav.diff.ignoreWhitespace'),
   /** Overview machines list sort order (`activity` | `name` | `running`, legacy). */
   overviewSort: local('anclav.overview.sort'),
   /** Profile organization grouping (`folders` | `status` | `location` | `none`). */
@@ -72,6 +76,8 @@ export const STORAGE_KEYS = {
   dismissedUpdateVersion: local('anclav.update.dismissed'),
   /** Skip the third-party reputation notice before on-demand IP quality checks (`1`). */
   ipQualityConsent: local('anclav.ipQuality.skipNotice'),
+  /** Last selected format in the Proxy Library Export modal. */
+  proxyExportFormat: local('anclav.proxy.exportFormat'),
 
   // The preview's stand-in for the core's settings (`api-preview.ts`): it
   // outlives the reload a language change makes.

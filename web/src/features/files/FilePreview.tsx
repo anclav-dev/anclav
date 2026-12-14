@@ -17,6 +17,7 @@ import { formatBytes } from '~/shared/profile-words'
 import { Button, InlineButton } from '~/shared/ui/button'
 import { CodeLines } from '~/shared/ui/code-lines'
 import { clipboard } from '~/shared/ui/context-menu'
+import { DiffView } from '~/shared/ui/diff-view'
 import { showError } from '~/shared/ui/error-toast'
 import { FileGlyph } from '~/shared/ui/file-glyph'
 import { Skeleton } from '~/shared/ui/skeleton'
@@ -121,9 +122,11 @@ function TextView({ profileId, path, first }: {
   const [wrap, setWrap] = useWrapLines()
   const language = useMemo(() => codeLanguage(name, first.text.split('\n', 1)[0] ?? ''), [name, first.text])
   const canPage = language?.id === 'markdown' && text.length <= PAGE_MAX
+  const canDiff = language?.id === 'diff' && text.length <= PAGE_MAX
   const [page, setPage] = useState(true)
   const asPage = canPage && page
-  const painted = useHighlight(text, asPage ? null : language?.id ?? null)
+  const asDiff = canDiff && page
+  const painted = useHighlight(text, asPage || asDiff ? null : language?.id ?? null)
   // Lines, not one text: a line break is the text's own, never a hidden mark.
   const lines = useMemo(() => text.split('\n'), [text])
   const more = next < first.size && next < PREVIEW_MAX
@@ -147,9 +150,12 @@ function TextView({ profileId, path, first }: {
   return (
     <>
       <TextHead path={path} name={name} size={first.size} language={language} onCopy={copy}
-        page={canPage ? asPage : null} onPage={setPage} wrap={asPage ? null : wrap} onWrap={setWrap} />
+        page={canPage || canDiff ? page : null} pageLabel={canDiff ? t('Diff') : t('View')} onPage={setPage}
+        wrap={asPage || asDiff ? null : wrap} onWrap={setWrap} />
       <div className="min-h-0 flex-1 overflow-auto">
-        {asPage ? <Suspense fallback={<Loading />}><MarkdownView source={text} /></Suspense> : <CodeLines lines={lines} painted={painted} wrap={wrap} />}
+        {asPage ? <Suspense fallback={<Loading />}><MarkdownView source={text} /></Suspense>
+          : asDiff ? <div className="p-3"><DiffView patch={text} path={name} defaultWrap={wrap} /></div>
+            : <CodeLines lines={lines} painted={painted} wrap={wrap} />}
         {more ? (
           <div className="flex items-center gap-2 px-4 pb-3 text-xs text-muted-foreground">
             <span>{t('Shown {shown} of {size}', { shown: formatBytes(next), size: formatBytes(first.size) })}</span>
@@ -164,13 +170,14 @@ function TextView({ profileId, path, first }: {
 
 /** The file's head: what it is, and how it is shown. `page`/`wrap` — `null`
  *  where the choice does not apply. */
-function TextHead({ path, name, size, language, onCopy, page, onPage, wrap, onWrap }: {
+function TextHead({ path, name, size, language, onCopy, page, pageLabel, onPage, wrap, onWrap }: {
   path: string
   name: string
   size: number
   language: CodeLanguage | null
   onCopy: () => void
   page: boolean | null
+  pageLabel: string
   onPage: (page: boolean) => void
   wrap: boolean | null
   onWrap: (wrap: boolean) => void
@@ -193,7 +200,7 @@ function TextHead({ path, name, size, language, onCopy, page, onPage, wrap, onWr
           <ToggleGroup aria-label={t('Show as')} value={[page ? 'page' : 'text']}
             onValueChange={v => { if (v[0]) onPage(v[0] === 'page') }}>
             <Segment value="text">{t('Text')}</Segment>
-            <Segment value="page">{t('View')}</Segment>
+            <Segment value="page">{pageLabel}</Segment>
           </ToggleGroup>
         ) : null}
         {wrap !== null ? (

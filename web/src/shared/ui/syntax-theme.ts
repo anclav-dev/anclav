@@ -15,6 +15,25 @@ const COMMENT = 'var(--code-comment, #737373)'
 const ADDED = 'var(--code-added-fg, #5ecc71)'
 const REMOVED = 'var(--code-removed-fg, #ff678d)'
 
+/** Theme-driven diff surface tokens matching Veil (`@pierre/diffs` `bars` + `word-alt`).
+ *  Centralised here so every diff surface follows Settings → Appearance → Code live
+ *  without raw colours in components or extra CSS rules. */
+export const DIFF_TOKENS = {
+  surface: 'var(--code-surface, var(--card))',
+  fg: 'var(--code-fg, var(--foreground))',
+  muted: COMMENT,
+  addedBg: 'var(--code-added-bg, #13281d)',
+  addedGutterBg: 'color-mix(in srgb, var(--code-added-fg, #5ecc71) 14%, var(--code-surface, var(--card)))',
+  addedWordBg: 'color-mix(in srgb, var(--code-added-fg, #5ecc71) 28%, transparent)',
+  addedBar: ADDED,
+  removedBg: 'var(--code-removed-bg, #2b151a)',
+  removedGutterBg: 'color-mix(in srgb, var(--code-removed-fg, #ff678d) 14%, var(--code-surface, var(--card)))',
+  removedWordBg: 'color-mix(in srgb, var(--code-removed-fg, #ff678d) 28%, transparent)',
+  removedBar: REMOVED,
+  hunkBg: 'color-mix(in srgb, var(--code-fg, var(--foreground)) 4%, var(--code-surface, var(--card)))',
+  emptyBg: 'color-mix(in srgb, var(--code-fg, var(--foreground)) 2.5%, var(--code-surface, var(--card)))',
+} as const
+
 const COLOURS: Record<string, string> = {
   keyword: KEYWORD, 'selector-tag': KEYWORD, name: KEYWORD, operator: KEYWORD,
   deletion: REMOVED,

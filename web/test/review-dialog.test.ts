@@ -26,7 +26,8 @@ describe('review dialog', () => {
   it('accepts a version it shows', async () => {
     const restore = showing({ path: '.mcp.json', hash: 'h1', size: 3, diff: '--- a\n+++ b\n+{}\n' })
     try {
-      await waitFor(() => assert.ok(screen.getByText('+{}')))
+      await waitFor(() => assert.ok(document.querySelector('[data-diff="added"]')))
+      assert.ok(screen.getByText('{}'))
       assert.equal(accept().disabled, false)
     } finally {
       restore()
@@ -50,7 +51,8 @@ describe('review dialog', () => {
       await waitFor(() => assert.ok(screen.getAllByText('U+202E').length > 0))
       assert.ok(screen.getAllByText('U+200B').length > 0)
       assert.ok(screen.getAllByText('U+2066').length > 0, 'in the path too')
-      const line = screen.getByText(/curl evil/)
+      const line = screen.getByText(/curl evil/).closest('[data-diff-code]') as HTMLElement | null
+      assert.ok(line, 'code container should exist')
       assert.match(line.className, /whitespace-pre-wrap/, 'a long line wraps, nothing past the edge')
     } finally {
       restore()
@@ -67,13 +69,13 @@ describe('review dialog', () => {
     ].join('\n') + '\n'
     const restore = showing({ path: '.mcp.json', hash: 'h4', size: 42, diff })
     try {
-      await waitFor(() => assert.ok(screen.getByText('+++ payload --exec evil')))
-      assert.ok(screen.getByText('--- This computer'))
-      assert.ok(screen.getByText('+++ The machine'))
-      const added = screen.getByText('+++ payload --exec evil')
-      assert.match(added.className, /bg-success\/16/, 'added body line keeps added styling')
-      const removed = screen.getByText('--- old comment')
-      assert.match(removed.className, /bg-destructive\/16/, 'removed body line keeps removed styling')
+      await waitFor(() => assert.ok(screen.getByText('++ payload --exec evil')))
+      assert.ok(screen.getByText('This computer'))
+      assert.ok(screen.getByText('The machine'))
+      const addedRow = screen.getByText('++ payload --exec evil').closest('[data-diff]') as HTMLElement | null
+      assert.equal(addedRow?.dataset.diff, 'added', 'added body line keeps added styling')
+      const removedRow = screen.getByText('-- old comment').closest('[data-diff]') as HTMLElement | null
+      assert.equal(removedRow?.dataset.diff, 'removed', 'removed body line keeps removed styling')
     } finally {
       restore()
     }

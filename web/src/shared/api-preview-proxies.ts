@@ -2,8 +2,10 @@
    (`npm run dev` / `VITE_PREVIEW=1`). Never shipped in release builds. */
 import type {
   BulkEntryView, BulkInvalidView, BulkParseView, ProfileDetail, ProxiesApi, ProxyCheckEvent,
-  ProxyCheckView, ProxyKind, SavedProxyView,
+  ProxyCheckView, ProxyExportFormat, ProxyKind, SavedProxyView,
 } from './api-types'
+import { CoreError } from './core-errors'
+import { formatProxyPreview } from './proxy-export-format'
 
 const FLAG_COUNTRIES = ['DE', 'NL', 'GB', 'US', 'SG', 'JP'] as const
 const CHECK_STEP_MS = 180
@@ -118,6 +120,14 @@ function fakeCheck(index: number): ProxyCheckView {
       }
 }
 
+async function copyPreviewText(text: string): Promise<void> {
+  try {
+    await navigator.clipboard?.writeText(text)
+  } catch {
+    // Preview environments without clipboard permission still succeed.
+  }
+}
+
 export function previewProxiesApi(
   later: <T>(value: T) => Promise<T>,
   bindOnProfile: (profileId: string, proxy: SavedProxyView) => Promise<ProfileDetail>,
@@ -209,6 +219,20 @@ export function previewProxiesApi(
         added.push(item)
       }
       return later({ added, skippedDuplicates })
+    },
+    async copyProxyExport(id, format: ProxyExportFormat) {
+      const found = savedProxies.find(p => p.id === id)
+      if (!found) throw new CoreError({ kind: 'notFound', code: 'proxyNotFound', params: { id } })
+      await copyPreviewText(formatProxyPreview(found, format, 'sample-pass'))
+      return later({ ephemeral: found.hasPassword })
+    },
+    async copyProxyPassword(target) {
+      if (target.kind === 'savedProxy') {
+        const found = savedProxies.find(p => p.id === target.proxyId)
+        if (!found?.hasPassword) throw new CoreError({ kind: 'notFound', code: 'proxyNotFound', params: { id: target.proxyId } })
+      }
+      await copyPreviewText('sample-pass-42')
+      return later(undefined)
     },
     onProxyCheck(listener) {
       checkListeners.add(listener)

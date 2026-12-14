@@ -365,4 +365,27 @@ export const es: Record<string, string> = {
   '{n} file|{n} files': '{n} archivo|{n} archivos',
   'Save': 'Guardar',
   '{n} files left': 'Quedan {n} archivos',
+
+  // Diff viewer (ReviewDialog & Files).
+  'Stacked': 'Apilado',
+  'Side by side': 'Lado a lado',
+  'Diff layout': 'Vista de diff',
+  'Hide whitespace changes': 'Ocultar cambios de espacios',
+  'Only whitespace changed.': 'Solo cambiaron espacios en blanco.',
+  'No newline at end of file': 'Sin salto de línea al final del archivo',
+  'Copy diff': 'Copiar diff',
+  'New': 'Nuevo',
+  'Deleted': 'Eliminado',
+  'Diff': 'Diff',
+
+  // Proxy Library Export modal.
+  'Export proxy': 'Exportar proxy',
+  'Format': 'Formato',
+  'Preview': 'Vista previa',
+  'Copied proxy': 'Proxy copiado',
+  'Copied proxy · clears in 30s': 'Proxy copiado · se borrará en 30 s',
+  'Password is copied directly from Secret Store and clears from clipboard after 30 s.':
+    'La contraseña se copia directamente desde el almacén de secretos y se borra del portapapeles tras 30 s.',
+  'Checks': 'Comprobaciones',
+  'Copied password · clears in 30s': 'Contraseña copiada · se borrará en 30 s',
 }

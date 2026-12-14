@@ -64,6 +64,7 @@ export function ProxyEditForm({ proxy, onSaved }: {
         control={<PasswordInput aria-label={t('Password')} value={password}
           placeholder={keepsPassword ? '••••••••' : t('none')} className="w-64" autoComplete="off"
           showLabel={t('Show the password')} hideLabel={t('Hide the password')}
+          onCopySaved={keepsPassword ? () => api.copyProxyPassword({ kind: 'savedProxy', proxyId: proxy.id }) : undefined}
           onChange={e => setPassword(e.currentTarget.value)} />} />
       {kind === 'socks5' ? (
         <SettingsRow title={t('Site names')} icon={<NetworkIcon />}

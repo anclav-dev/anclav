@@ -366,4 +366,27 @@ export const zh: Record<string, string> = {
   '{n} file|{n} files': '{n} 个文件',
   'Save': '保存',
   '{n} files left': '剩余 {n} 个文件',
+
+  // Diff viewer (ReviewDialog & Files).
+  'Stacked': '单栏视图',
+  'Side by side': '并排视图',
+  'Diff layout': '差异布局',
+  'Hide whitespace changes': '隐藏空白更改',
+  'Only whitespace changed.': '仅更改了空白字符。',
+  'No newline at end of file': '文件末尾无换行符',
+  'Copy diff': '复制差异',
+  'New': '新增',
+  'Deleted': '已删除',
+  'Diff': '差异',
+
+  // Proxy Library Export modal.
+  'Export proxy': '导出代理',
+  'Format': '格式',
+  'Preview': '预览',
+  'Copied proxy': '已复制代理',
+  'Copied proxy · clears in 30s': '已复制代理 · 30 秒后清除',
+  'Password is copied directly from Secret Store and clears from clipboard after 30 s.':
+    '密码直接从密钥库复制，并会在 30 秒后自动从剪贴板清除。',
+  'Checks': '检查',
+  'Copied password · clears in 30s': '已复制密码 · 30 秒后清除',
 }

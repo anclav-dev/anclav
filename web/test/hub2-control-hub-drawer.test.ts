@@ -251,8 +251,9 @@ describe('Unified Profile Settings: Slide-Over Drawer -> Full Screen top tabs, E
     assert.equal(heading.querySelector('[data-test-heading-icon]'), null, 'SettingsSection omits icons from group headings')
     const group = flatSec.container.querySelector('[data-slot="settings-group"]') as HTMLElement
     assert.ok(group.className.includes('divide-y') && group.className.includes('divide-border/60'))
-    assert.equal(group.className.includes('bg-card'), false, 'no gray card box on grouped SettingsGroup')
-    assert.equal(group.className.includes('hairline'), false, 'no outer hairline box on grouped SettingsGroup')
+    assert.ok(group.className.includes('rounded-xl') && group.className.includes('border-border/60'))
+    assert.equal(group.className.includes('bg-card'), false, 'no bg-card fill on grouped SettingsGroup')
+    assert.equal(group.className.includes('bg-muted'), false, 'no bg-muted fill on grouped SettingsGroup')
     flatSec.unmount()
 
     let closes = 0

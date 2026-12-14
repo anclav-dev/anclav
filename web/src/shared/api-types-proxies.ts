@@ -72,6 +72,23 @@ export type ProxyCheckEvent = {
   check: ProxyCheckView
 }
 
+export type ProxyExportFormat =
+  | 'url'
+  | 'hostPortUserPass'
+  | 'userPassAtHostPort'
+  | 'hostPortAtUserPass'
+  | 'curl'
+  | 'json'
+
+export type ProxyExportResult = {
+  /** Whether the copied string contains a password and auto-clears from clipboard. */
+  ephemeral: boolean
+}
+
+export type ProxyPasswordTarget =
+  | { kind: 'savedProxy'; proxyId: string }
+  | { kind: 'profile'; profileId: string }
+
 export type ProxiesApi = {
   listProxies(): Promise<SavedProxyView[]>
   saveProxy(input: SaveProxyInput): Promise<SavedProxyView>
@@ -85,5 +102,7 @@ export type ProxiesApi = {
     onlyKeys?: string[],
     checks?: Record<string, ProxyCheckView>,
   ): Promise<BulkImportResultView>
+  copyProxyExport(id: string, format: ProxyExportFormat): Promise<ProxyExportResult>
+  copyProxyPassword(target: ProxyPasswordTarget): Promise<void>
   onProxyCheck(listener: (event: ProxyCheckEvent) => void): () => void
 }

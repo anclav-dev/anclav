@@ -236,6 +236,7 @@ export function ExitSection({ profile, onChange, onRestart }: {
           onCommit={next => commitProxy(kind, next)}
           saved={exit}
           hidePasteRow
+          onCopySavedPassword={() => api.copyProxyPassword({ kind: 'profile', profileId: profile.id })}
         />
       ) : null}
       {kind === 'wireguard' ? (

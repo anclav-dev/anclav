@@ -85,7 +85,7 @@ function project(id: string, name: string, live: Live['live'], more: Partial<Liv
 const bound: Record<string, Live[]> = {
   'client-a': [
     project('client-a', 'app', 'synced', {
-      files: 1234, ignore: ['*.log', 'dist'], heldBack: ['notes/setup.md'], toReview: ['.mcp.json'],
+      files: 1234, ignore: ['*.log', 'dist'], heldBack: ['notes/setup.md'], toReview: ['.mcp.json', 'src/route.ts'],
     }),
     project('client-a', 'site', 'syncing', { files: 812, pending: 12 }),
     project('client-a', 'docs', 'synced', {
@@ -138,8 +138,60 @@ type ProjectsApi = Pick<CoreApi,
   'listProjects' | 'listHostDirs' | 'chooseHostDir' | 'chooseProjectFolder' | 'addProject' | 'removeProject'
   | 'revealProject' | 'projectFiles' | 'projectReview' | 'projectAccept' | 'onProjects'>
 
-/** The sample machine's version of a file waiting for review. */
-const SAMPLE_REVIEW = '{\n  "mcpServers": {\n    "tracker": { "command": "npx", "args": ["tracker-mcp"] }\n  }\n}\n'
+/** Realistic multi-hunk sample diffs for local preview inspection. */
+const SAMPLE_MCP_DIFF = [
+  '--- a/.mcp.json',
+  '+++ b/.mcp.json',
+  '@@ -1,9 +1,13 @@',
+  ' {',
+  '   "mcpServers": {',
+  '     "github": {',
+  '-      "command": "npx",',
+  '-      "args": ["-y", "@modelcontextprotocol/server-github@0.5.0"]',
+  '+      "command": "npx",',
+  '+      "args": ["-y", "@modelcontextprotocol/server-github@0.6.2"],',
+  '+      "env": { "GITHUB_READ_ONLY": "true" }',
+  '     },',
+  '+    "tracker": {',
+  '+      "command": "npx",',
+  '+      "args": ["tracker-mcp", "--strict"]',
+  '+    }',
+  '   }',
+  ' }',
+  '',
+].join('\n')
+
+const SAMPLE_TS_DIFF = [
+  '--- a/src/route.ts',
+  '+++ b/src/route.ts',
+  '@@ -10,10 +10,12 @@ export function resolveExit(profile: Profile): ExitTarget {',
+  '   if (profile.exit === "none") {',
+  '     return { kind: "blocked", reason: "offline" }',
+  '   }',
+  '-  const host = "127.0.0.1"',
+  '-  const port = 8080',
+  '-  return connect(host, port, { timeoutMs: 3000 })',
+  '+  const host = profile.exitHost ?? "10.0.0.1"',
+  '+  const port = profile.exitPort ?? 443',
+  '+  if (!isAllowedHost(host)) {',
+  '+    throw new Error(`Refused non-isolated host: ${host}`)',
+  '+  }',
+  '+  return connect(host, port, { timeoutMs: 5000, failClosed: true })',
+  ' }',
+  '@@ -42,7 +44,7 @@ export function probeEndpoint(url: string): Promise<boolean> {',
+  '   const controller = new AbortController()',
+  '-  const timer = setTimeout(() => controller.abort(), 4000)',
+  '+  const timer = setTimeout(() => controller.abort(), 8000)',
+  '   try {',
+  '     const res = await fetch(url, { signal: controller.signal })',
+  '     return res.ok',
+  '',
+].join('\n')
+
+function sampleReviewDiff(path: string): string {
+  if (path.endsWith('.ts') || path.endsWith('.tsx')) return SAMPLE_TS_DIFF
+  return SAMPLE_MCP_DIFF
+}
 
 
 export function previewProjectsApi(
@@ -193,10 +245,10 @@ export function previewProjectsApi(
       const p = (bound[id] ?? []).find(q => q.name === name)
       return later({ conflicts: p?.conflicts ?? [], heldBack: p?.heldBack ?? [], guestKept: p?.guestKept ?? [], toReview: p?.toReview ?? [] })
     },
-    projectReview: (_id, _name, path) => later({
-      path, hash: 'sample', size: SAMPLE_REVIEW.length,
-      diff: `--- a/${path}\n+++ b/${path}\n@@ -0,0 +1,5 @@\n${SAMPLE_REVIEW.trimEnd().split('\n').map(l => `+${l}`).join('\n')}\n`,
-    }),
+    projectReview: (_id, _name, path) => {
+      const diff = sampleReviewDiff(path)
+      return later({ path, hash: 'sample', size: diff.length, diff })
+    },
     projectAccept(id, name, path) {
       const p = (bound[id] ?? []).find(q => q.name === name)
       if (p) p.toReview = p.toReview.filter(f => f !== path)

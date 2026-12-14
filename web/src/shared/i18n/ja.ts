@@ -365,4 +365,27 @@ export const ja: Record<string, string> = {
   '{n} file|{n} files': '{n} 件のファイル',
   'Save': '保存',
   '{n} files left': '残り {n} 件のファイル',
+
+  // Diff viewer (ReviewDialog & Files).
+  'Stacked': 'ユニファイド',
+  'Side by side': '並列表示',
+  'Diff layout': '差分レイアウト',
+  'Hide whitespace changes': '空白の変更を隠す',
+  'Only whitespace changed.': '空白文字のみが変更されています。',
+  'No newline at end of file': 'ファイル末尾に改行がありません',
+  'Copy diff': '差分をコピー',
+  'New': '新規',
+  'Deleted': '削除',
+  'Diff': '差分',
+
+  // Proxy Library Export modal.
+  'Export proxy': 'プロキシをエクスポート',
+  'Format': '形式',
+  'Preview': 'プレビュー',
+  'Copied proxy': 'プロキシをコピーしました',
+  'Copied proxy · clears in 30s': 'プロキシをコピーしました · 30秒後に消去',
+  'Password is copied directly from Secret Store and clears from clipboard after 30 s.':
+    'パスワードはシークレットストアから直接コピーされ、30秒後にクリップボードから消去されます。',
+  'Checks': 'チェック',
+  'Copied password · clears in 30s': 'パスワードをコピーしました · 30秒後に消去',
 }

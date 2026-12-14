@@ -71,6 +71,8 @@ const COMMANDS: &[&str] = &[
     "parse_proxy_list",
     "check_proxy_list",
     "import_proxy_list",
+    "copy_proxy_export",
+    "copy_proxy_password",
     "get_default_entry",
     "set_default_entry",
     "choose_default_entry_wireguard",

@@ -7,10 +7,10 @@ use crate::{
     dir_picker, endpoints, entry, events, exits, external_apps, files, files_transfer, folders,
     harness_cache, harness_updates, harnesses, host_build, host_import, idle_settings, image_download,
     ip_quality, journal, local_image, machines, mcp_clients, old_images, overview, panic_lock, ports,
-    privacy, processes, profile_create, profile_vault, profiles, project_review, projects, proxies, reach,
-    ready, secret_store, servers, servers_autostart, servers_wg, settings, snapshots, start_resources,
-    templates, terminal, terminal_script, terminal_settings, terminal_window, transfer, tray, ui_settings,
-    usage, wireguard_paste,
+    privacy, processes, profile_create, profile_vault, profiles, project_review, projects, proxies,
+    proxy_export, reach, ready, secret_store, servers, servers_autostart, servers_wg, settings, snapshots,
+    start_resources, templates, terminal, terminal_script, terminal_settings, terminal_window, transfer,
+    tray, ui_settings, usage, wireguard_paste,
 };
 
 #[expect(clippy::too_many_lines, reason = "the list of every command, one per line")]
@@ -98,6 +98,8 @@ pub(crate) fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + '
         proxies::parse_proxy_list,
         proxies::check_proxy_list,
         proxies::import_proxy_list,
+        proxy_export::copy_proxy_export,
+        proxy_export::copy_proxy_password,
         entry::get_default_entry,
         entry::set_default_entry,
         entry::choose_default_entry_wireguard,

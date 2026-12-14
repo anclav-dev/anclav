@@ -79,6 +79,8 @@
     "allow-parse-proxy-list",
     "allow-check-proxy-list",
     "allow-import-proxy-list",
+    "allow-copy-proxy-export",
+    "allow-copy-proxy-password",
     "allow-get-default-entry",
     "allow-set-default-entry",
     "allow-choose-default-entry-wireguard",

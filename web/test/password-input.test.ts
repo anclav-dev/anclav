@@ -36,4 +36,25 @@ describe('password input', () => {
     await act(async () => { fireEvent.change(input, { target: { value: '' } }) })
     assert.equal(input.type, 'password')
   })
+
+  it('replaces the eye with a direct copy action when onCopySaved is provided for a kept password', async () => {
+    let calls = 0
+    renderUi(h(PasswordInput, {
+      'aria-label': 'Password',
+      value: '',
+      placeholder: '••••••••',
+      showLabel: 'Show the password',
+      hideLabel: 'Hide the password',
+      onCopySaved: async () => { calls += 1 },
+    }))
+    const input = screen.getByLabelText('Password') as HTMLInputElement
+    assert.equal(screen.queryByRole('button', { name: 'Show the password' }), null)
+    const copyBtn = screen.getByRole('button', { name: 'Copy password' }) as HTMLButtonElement
+    assert.equal(copyBtn.disabled, false)
+
+    await userClick(copyBtn)
+    assert.equal(calls, 1)
+    assert.equal(input.type, 'password')
+    assert.equal(input.value, '')
+  })
 })

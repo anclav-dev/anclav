@@ -78,13 +78,13 @@ export function NetworkSection({ profile, agentsEnabled, onChange, onRestart }: 
       <Spotlight target="profile:exit">
         <ExitSection key={profile.id} profile={profile} onChange={onChange} onRestart={onRestart} />
       </Spotlight>
-      <SettingsSection>
+      <SettingsSection title={t('Checks')}>
         <ReadyCheckRow profile={profile} running={profile.state === 'running'} />
         <IpQualityRow profile={profile} />
       </SettingsSection>
       {showAdvancedRouting ? (
         <Collapsible open={advancedOpen} onOpenChange={setAdvancedOpen}>
-          <CollapsibleTrigger className="group/fold flex items-center gap-1.5 rounded-md text-xs font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+          <CollapsibleTrigger className="group/fold flex items-center gap-1.5 rounded-md px-0.5 py-0.5 text-xs font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
             <ChevronRightIcon aria-hidden
               className="size-3.5 shrink-0 transition-transform duration-hover motion-reduce:transition-none group-data-panel-open/fold:rotate-90" />
             <span>{t('Advanced routing')}</span>

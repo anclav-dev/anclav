@@ -80,6 +80,7 @@ mod project_review;
 mod project_views;
 mod projects;
 mod proxies;
+mod proxy_export;
 mod proxy_views;
 mod reach;
 mod ready;

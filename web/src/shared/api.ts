@@ -133,6 +133,8 @@ const coreApi: CoreApi = {
   checkProxyList: (text, defaultKind) => call('check_proxy_list', { text, defaultKind }),
   importProxyList: (text, defaultKind, onlyKeys, checks) =>
     call('import_proxy_list', { text, defaultKind, onlyKeys: onlyKeys ?? null, checks: checks ?? null }),
+  copyProxyExport: (id, format) => call('copy_proxy_export', { id, format }),
+  copyProxyPassword: target => call('copy_proxy_password', { target }),
   onProxyCheck: listener => subscribe('proxy-check', listener),
   getDefaultEntry: () => call('get_default_entry'),
   setDefaultEntry: entry => call('set_default_entry', { entry }),

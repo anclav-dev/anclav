@@ -8,8 +8,8 @@ import { useEffect, useState } from 'react'
 
 import { api, errorMessage, type ReviewView } from '~/shared/api'
 import { t } from '~/shared/i18n'
-import { cn } from '~/shared/lib/cn'
 import { Button } from '~/shared/ui/button'
+import { DiffView } from '~/shared/ui/diff-view'
 import {
   Dialog, DialogClose, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle,
 } from '~/shared/ui/dialog'
@@ -58,16 +58,16 @@ export function ReviewDialog({ profileId, target, onClose }: {
 
   return (
     <Dialog open={target !== null} onOpenChange={open => { if (!open) onClose() }}>
-      <DialogPopup fixedHeight className="max-w-dialog-lg dialog-h-lg">
+      <DialogPopup fixedHeight className="max-w-dialog-xl dialog-h-xl">
         <DialogHeader>
           <DialogTitle className="font-mono [overflow-wrap:anywhere]">{target ? <VisibleText text={target.path} /> : null}</DialogTitle>
           <DialogDescription>
             {t('The machine changed this file, and tools on this computer run it by themselves. It reaches this computer only if you accept this version.')}
           </DialogDescription>
         </DialogHeader>
-        <DialogPanel>
+        <DialogPanel className="flex min-h-0 flex-col">
           {error ? <span className="text-xs text-destructive-foreground">{error}</span>
-            : review ? <Diff review={review} />
+            : review && target ? <Diff review={review} path={target.path} />
               : <RowsSkeleton rows={SKELETON_LINES} label={t('Loading the machine’s version')} />}
         </DialogPanel>
         <DialogFooter>
@@ -82,37 +82,24 @@ export function ReviewDialog({ profileId, target, onClose }: {
   )
 }
 
-/** The unified diff, its added and removed lines marked. Long lines wrap and
- *  hidden characters show as their codes: nothing of the machine's version
- *  sits out of sight. Its two header lines name the sides in the person's
- *  language (the file's path is the dialog's). */
-function Diff({ review }: { review: ReviewView }) {
+/** The unified / side-by-side diff in Veil style: syntax-highlighted with
+ *  word-level accents, 3px change bars, dual line numbers, and `<VisibleText />`
+ *  so hidden characters show as their codes and nothing sits out of sight. */
+function Diff({ review, path }: { review: ReviewView; path: string }) {
   if (review.diff === null) {
     return <span className="text-xs text-muted-foreground">{t('Not text, or too long to show here: review it with anclav project diff.')}</span>
   }
   if (review.diff === '') {
     return <span className="text-xs text-muted-foreground">{t('The same as the file on this computer.')}</span>
   }
-  const lines = review.diff.replace(/\n$/, '').split('\n')
   return (
-    <pre className="rounded-md border border-border/60 bg-field p-3 font-mono text-xs text-foreground">
-      {lines.map((line, i) => {
-        const isFromHeader = i === 0 && line.startsWith('--- ')
-        const isToHeader = i === 1 && line.startsWith('+++ ')
-        const isHeader = isFromHeader || isToHeader
-        const isHunk = line.startsWith('@@')
-        const shown = isFromHeader ? `--- ${t('This computer')}`
-          : isToHeader ? `+++ ${t('The machine')}`
-            : line
-        return (
-          <div key={i} className={cn(
-            '-mx-1.5 rounded-xs px-1.5 whitespace-pre-wrap [overflow-wrap:anywhere]',
-            !isHeader && line.startsWith('+') && 'bg-success/16 text-success-foreground',
-            !isHeader && line.startsWith('-') && 'bg-destructive/16 text-destructive-foreground',
-            (isHeader || isHunk) && 'text-muted-foreground',
-          )}>{shown ? <VisibleText text={shown} /> : ' '}</div>
-        )
-      })}
-    </pre>
+    <DiffView
+      patch={review.diff}
+      path={path}
+      fromSideLabel={t('This computer')}
+      toSideLabel={t('The machine')}
+      defaultWrap
+      className="min-h-0 flex-1"
+    />
   )
 }

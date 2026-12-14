@@ -26,7 +26,7 @@ const NAMES_HINT: Record<ProxyNames, string> = {
   host: t("This computer looks the sites up: faster, but its DNS sees the site names."),
 }
 
-export function ProxyFields({ kind, value, onChange, onKind, onCommit, saved, hidePasteRow = false }: {
+export function ProxyFields({ kind, value, onChange, onKind, onCommit, saved, hidePasteRow = false, onCopySavedPassword }: {
   kind: ProxyKind
   value: ProxyForm
   onChange: (next: ProxyForm) => void
@@ -38,6 +38,8 @@ export function ProxyFields({ kind, value, onChange, onKind, onCommit, saved, hi
   saved: ExitView
   /** Hide the inline paste row when a smart quick-paste bar is shown above. */
   hidePasteRow?: boolean
+  /** Copies the saved proxy password straight to the OS clipboard via Rust. */
+  onCopySavedPassword?: () => Promise<void>
 }) {
   const [askHost, setAskHost] = useState(false)
   // The type changes only when the pasted line names one.
@@ -74,6 +76,7 @@ export function ProxyFields({ kind, value, onChange, onKind, onCommit, saved, hi
         control={<PasswordInput aria-label={t('Password')} value={value.password}
           placeholder={keepsPassword ? '••••••••' : t('none')} className="w-64" autoComplete="off"
           showLabel={t('Show the password')} hideLabel={t('Hide the password')}
+          onCopySaved={keepsPassword ? onCopySavedPassword : undefined}
           onChange={field('password')} onBlur={() => onCommit?.()} onKeyDown={commitOnEnter} />} />
       {kind === 'socks5' ? (
         <SettingsRow title={t('Site names')} icon={<NetworkIcon />}
