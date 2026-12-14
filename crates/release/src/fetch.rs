@@ -242,8 +242,9 @@ mod tests {
         let bytes = r.to_bytes().unwrap();
         let sig = key.sign(&bytes);
         let ptr = format!("{image}\n");
+        let nested = format!("{LATEST_FILE}/{LATEST_FILE}");
         let server = TestServer::start(&[
-            ("latest/latest", ptr.as_bytes()),
+            (nested.as_str(), ptr.as_bytes()),
             (&format!("{image}/{RELEASE_FILE}"), &bytes),
             (&format!("{image}/{SIGNATURE_FILE}"), sig.as_bytes()),
         ]);
