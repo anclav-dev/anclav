@@ -9,7 +9,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ComponentType, type KeyboardEvent } from 'react'
 import {
   HardDriveIcon, KeyboardIcon, NetworkIcon, PaletteIcon, PlugIcon, SearchIcon,
-  SlidersHorizontalIcon, XIcon,
+  ShieldIcon, SlidersHorizontalIcon, TerminalIcon, XIcon,
 } from 'lucide-react'
 
 import { Button } from '~/shared/ui/button'
@@ -23,9 +23,11 @@ import { t } from '~/shared/i18n'
 const ICONS: Record<SettingsSectionId, ComponentType<{ className?: string }>> = {
   general: SlidersHorizontalIcon,
   appearance: PaletteIcon,
+  terminal: TerminalIcon,
   keyboard: KeyboardIcon,
   machines: HardDriveIcon,
   network: NetworkIcon,
+  security: ShieldIcon,
   integrations: PlugIcon,
 }
 

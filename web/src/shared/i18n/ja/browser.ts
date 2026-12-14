@@ -6,7 +6,7 @@ export const jaBrowser: Record<string, string> = {
   'Browser is not available on a server': 'サーバー上ではブラウザを利用できません',
   'Profiles on a remote server do not have a local browser window.':
     'リモートサーバー上のプロファイルにはローカルのブラウザウィンドウがありません。',
-  'Open Settings → Machines & Storage': '設定 → マシンとストレージを開く',
+  'Open Settings → Machines': '設定 → マシンを開く',
   'Restart the machine now?': 'マシンを今すぐ再起動しますか？',
   'Restart now': '今すぐ再起動',
   'Later': '後で',

@@ -31,6 +31,8 @@ fn de_exit() -> ExitAddress {
     ExitAddress::Found {
         ip: IpAddr::V4(Ipv4Addr::new(198, 51, 100, 42)),
         country: Some("DE".into()),
+        timezone: None,
+        coords: None,
     }
 }
 
@@ -44,6 +46,22 @@ fn exit_address_populates_webrtc_ipv4_and_jittered_auto_geo_with_ask() {
     let exit = de_exit();
     let r = p.resolve(&utc_device(), &MACHINE, Some(&exit));
     assert_eq!(r.config["webrtc:ipv4"], "198.51.100.42");
+    assert!(
+        r.config["webrtc:localipv4"]
+            .as_str()
+            .is_some_and(|s| s.starts_with("192.168.1."))
+    );
+    assert_eq!(pref(&r, "media.peerconnection.ice.no_host"), Some(&json!(false)));
+    assert_eq!(
+        pref(&r, "media.peerconnection.ice.obfuscate_host_addresses"),
+        Some(&json!(true))
+    );
+    assert_eq!(pref(&r, "network.trr.mode"), Some(&json!(5)));
+    assert_eq!(
+        pref(&r, "javascript.options.mem.high_water_mark"),
+        Some(&json!(256))
+    );
+    assert_eq!(pref(&r, "dom.ipc.processCount.webIsolated"), Some(&json!(2)));
     // Auto timezone + locale align with exit country when device is default UTC.
     assert_eq!(r.config["timezone"], "Europe/Berlin");
     assert_eq!(r.config["navigator.language"], "de-DE");
@@ -55,41 +73,63 @@ fn exit_address_populates_webrtc_ipv4_and_jittered_auto_geo_with_ask() {
     assert_eq!(pref(&r, "permissions.default.geo"), Some(&json!(0)));
     assert!(r.findings.is_empty(), "{:?}", r.findings);
 
-    // Turning auto_geo off refuses geolocation again.
+    // Turning auto_geo off omits coordinates while keeping stock prompt (0).
     let no_geo = p.changed(BrowserChange::AutoGeo(false)).unwrap();
     let r2 = no_geo.resolve(&utc_device(), &MACHINE, Some(&exit));
     assert!(r2.config.get("geolocation:latitude").is_none());
-    assert_eq!(pref(&r2, "permissions.default.geo"), Some(&json!(2)));
+    assert_eq!(pref(&r2, "permissions.default.geo"), Some(&json!(0)));
 
-    // WebRTC Off never writes webrtc:ipv4.
+    // Exact exit timezone and coords override a stale non-UTC device timezone (e.g. switching proxy).
+    let mut berlin_dev = utc_device();
+    berlin_dev.timezone = Timezone::try_from("Europe/Berlin").unwrap();
+    berlin_dev.locale = Locale::try_from("de_DE.UTF-8").unwrap();
+    let la_exit = ExitAddress::Found {
+        ip: IpAddr::V4(Ipv4Addr::new(198, 51, 100, 77)),
+        country: Some("US".into()),
+        timezone: Some("America/Los_Angeles".into()),
+        coords: Some((34_052_200, -118_243_700)),
+    };
+    let r_la = p.resolve(&berlin_dev, &MACHINE, Some(&la_exit));
+    assert_eq!(r_la.config["timezone"], "America/Los_Angeles");
+    assert_eq!(r_la.config["navigator.language"], "en-US");
+    let la_lat = r_la.config["geolocation:latitude"].as_f64().unwrap();
+    let la_lon = r_la.config["geolocation:longitude"].as_f64().unwrap();
+    assert!(distance_km((34.0522, -118.2437), (la_lat, la_lon)) <= GEO_JITTER_MAX_KM + 0.1);
+    assert!(r_la.findings.is_empty(), "{:?}", r_la.findings);
+
+    // WebRTC Off never writes webrtc:ipv4 or webrtc:localipv4.
     let no_rtc = p.changed(BrowserChange::WebRtc(WebRtc::Off)).unwrap();
     let r3 = no_rtc.resolve(&utc_device(), &MACHINE, Some(&exit));
     assert!(r3.config.get("webrtc:ipv4").is_none());
+    assert!(r3.config.get("webrtc:localipv4").is_none());
     assert_eq!(pref(&r3, "media.peerconnection.enabled"), Some(&json!(false)));
 }
 
 #[test]
-fn honest_linux_no_noise_omits_seeds_without_warnings_while_windows_still_warns() {
+fn default_no_noise_omits_seeds_without_warnings_while_partial_noise_warns() {
     let mut d = utc_device();
     d.timezone = Timezone::try_from("Europe/Berlin").unwrap();
     d.locale = Locale::try_from("de_DE.UTF-8").unwrap();
-    let p = BrowserPersona::new((1920, 1080), 7)
-        .unwrap()
-        .changed(BrowserChange::NoisePreset(NoisePreset::Off))
-        .unwrap();
+    let p = BrowserPersona::new((1920, 1080), 7).unwrap();
+    assert_eq!(p.noise(), Noise::OFF);
     let r = p.resolve(&d, &MACHINE, None);
     assert!(r.config.get("canvas:seed").is_none());
     assert!(r.config.get("audio:seed").is_none());
     assert!(r.config.get("fonts:spacing_seed").is_none());
-    assert!(r.findings.is_empty(), "honest Linux no-noise has 0 warnings");
+    assert!(r.findings.is_empty(), "default Noise::OFF has 0 warnings");
 
-    let win = p
-        .changed(BrowserChange::Os(Setting::Custom(BrowserOs::Windows)))
-        .unwrap()
-        .changed(BrowserChange::NoisePreset(NoisePreset::Off))
+    let partial = p.changed(BrowserChange::Audio(true)).unwrap();
+    let rp = partial.resolve(&d, &MACHINE, None);
+    assert!(rp.findings.iter().any(|f| f.finding == Finding::NoiseOff));
+
+    let std = p
+        .changed(BrowserChange::NoisePreset(NoisePreset::Standard))
         .unwrap();
-    let rw = win.resolve(&d, &MACHINE, None);
-    assert!(rw.findings.iter().any(|f| f.finding == Finding::NoiseOff));
+    let rs = std.resolve(&d, &MACHINE, None);
+    assert!(rs.config.get("canvas:seed").is_some());
+    assert!(rs.config.get("audio:seed").is_some());
+    assert!(rs.config.get("fonts:spacing_seed").is_some());
+    assert!(rs.findings.is_empty());
 }
 
 #[test]

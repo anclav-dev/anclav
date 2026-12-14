@@ -109,10 +109,26 @@ pub(crate) fn parse_ipapi_is(val: &Value) -> ProviderObservation {
         return obs;
     }
     obs.ip = clean_str(val.get("ip"));
-    obs.country = clean_country(val.pointer("/location/country_code"));
-    obs.timezone = clean_str(val.pointer("/location/timezone"));
-    obs.asn = clean_asn(val.pointer("/asn/asn"));
-    obs.org = clean_str(val.pointer("/asn/org")).or_else(|| clean_str(val.pointer("/company/name")));
+    obs.country = clean_country(val.pointer("/location/country_code"))
+        .or_else(|| clean_country(val.get("country_code")));
+    obs.timezone = clean_str(val.pointer("/location/timezone")).or_else(|| clean_str(val.get("timezone")));
+    let flat_asn = clean_str(val.get("asn"));
+    let (flat_asn_num, flat_asn_org) = match flat_asn.as_deref() {
+        Some(s) => match s.split_once(' ') {
+            Some((a, o)) => (Some(a.to_owned()), Some(o.trim().to_owned())),
+            None => (Some(s.to_owned()), None),
+        },
+        None => (None, None),
+    };
+    obs.asn = clean_asn(val.pointer("/asn/asn")).or_else(|| {
+        flat_asn_num
+            .as_deref()
+            .and_then(|s| clean_asn(Some(&Value::String(s.to_owned()))))
+    });
+    obs.org = clean_str(val.pointer("/asn/org"))
+        .or_else(|| clean_str(val.pointer("/company/name")))
+        .or_else(|| clean_str(val.get("company")))
+        .or(flat_asn_org);
     obs.flags = IpQualityFlags {
         datacenter: bool_at(val, "is_datacenter"),
         vpn: bool_at(val, "is_vpn"),
@@ -172,7 +188,10 @@ pub(crate) fn parse_proxycheck(ip: &str, val: &Value) -> ProviderObservation {
         .to_ascii_lowercase();
     obs.flags.vpn = kind.contains("vpn");
     obs.flags.tor = kind.contains("tor");
-    obs.flags.datacenter = kind.contains("hosting") || kind.contains("datacenter");
+    obs.flags.datacenter = kind.contains("hosting")
+        || kind.contains("datacenter")
+        || kind.contains("business")
+        || kind.contains("commercial");
     obs.flags.proxy = proxy_yes && !obs.flags.vpn && !obs.flags.tor;
     if kind.contains("residential") || kind.contains("isp") {
         obs.network_type = NetworkType::Isp;

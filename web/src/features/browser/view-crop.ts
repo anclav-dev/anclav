@@ -4,10 +4,10 @@
    and scales down a minimum-width aspect-preserving virtual desktop when the
    stage is narrower than Firefox's toolbar chrome so nothing clips on the right. */
 
-/** Minimum virtual desktop width so Firefox/Camoufox toolbar chrome never clips. */
-export const MIN_BROWSER_WIDTH = 640
-/** Minimum virtual desktop height for usable browser chrome + content area. */
-export const MIN_BROWSER_HEIGHT = 420
+/** Minimum virtual desktop width so Firefox reports a plausible desktop viewport (never mobile-sized). */
+export const MIN_BROWSER_WIDTH = 1024
+/** Minimum virtual desktop height for plausible desktop chrome + content area. */
+export const MIN_BROWSER_HEIGHT = 640
 
 export type ViewportSize = { width: number; height: number }
 

@@ -59,9 +59,12 @@ fn auto_follows_the_machine_and_finds_nothing() {
     assert_eq!(c["navigator.hardwareConcurrency"], 6);
     assert_eq!(c["timezone"], "Europe/Berlin");
     assert_eq!(c["navigator.language"], "de-DE");
-    assert_eq!(c["navigator.languages"], json!(["de-DE", "de"]));
-    assert_eq!(c["headers.Accept-Language"], "de-DE,de;q=0.5");
-    assert_eq!(c["locale:all"], "de-DE, de");
+    assert_eq!(c["navigator.languages"], json!(["de-DE", "de", "en-US", "en"]));
+    assert_eq!(
+        c["headers.Accept-Language"],
+        "de-DE,de;q=0.8,en-US;q=0.5,en;q=0.3"
+    );
+    assert_eq!(c["locale:all"], "de-DE, de, en-US, en");
     assert_eq!(
         (c["screen.width"].clone(), c["screen.availHeight"].clone()),
         (json!(1440), json!(900))
@@ -70,9 +73,13 @@ fn auto_follows_the_machine_and_finds_nothing() {
         c["navigator.platform"], "Linux x86_64",
         "an x86_64 desktop, as Camoufox says it"
     );
-    assert!(c.get("webGl:renderer").is_none(), "its own software rendering");
+    let renderer = c["webGl:renderer"].as_str().unwrap();
+    assert!(
+        !renderer.contains("llvmpipe"),
+        "Linux Auto uses hardware Mesa GPU: {renderer}"
+    );
     assert!(c.get("geolocation:latitude").is_none());
-    assert_eq!(pref(&r, "permissions.default.geo"), Some(&json!(2)));
+    assert_eq!(pref(&r, "permissions.default.geo"), Some(&json!(0)));
     assert_eq!(pref(&r, "geo.provider.network.url"), Some(&json!("")));
     // One sound card: its microphone, its output and PulseAudio's monitor of it.
     assert_eq!(
@@ -225,8 +232,7 @@ fn language_time_zone_and_position_of_different_countries_warn() {
 #[test]
 fn off_switches_warn_and_leave_their_keys_out() {
     let p = with(vec![
-        BrowserChange::Canvas(false),
-        BrowserChange::Text(false),
+        BrowserChange::Audio(true),
         BrowserChange::WebRtc(WebRtc::Off),
     ]);
     let r = p.resolve(&device(), &MACHINE, None);
@@ -281,8 +287,12 @@ fn a_stored_persona_with_only_screen_and_seed_reads_as_all_auto() {
 
 #[test]
 fn different_profiles_draw_different_canvas_seeds() {
-    let a = BrowserPersona::generate(&mut StdRng::seed_from_u64(1));
-    let b = BrowserPersona::generate(&mut StdRng::seed_from_u64(2));
+    let a = BrowserPersona::generate(&mut StdRng::seed_from_u64(1))
+        .changed(BrowserChange::Canvas(true))
+        .unwrap();
+    let b = BrowserPersona::generate(&mut StdRng::seed_from_u64(2))
+        .changed(BrowserChange::Canvas(true))
+        .unwrap();
     assert_ne!(
         a.resolve(&device(), &MACHINE, None).config["canvas:seed"],
         b.resolve(&device(), &MACHINE, None).config["canvas:seed"]

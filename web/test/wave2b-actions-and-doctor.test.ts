@@ -290,7 +290,7 @@ describe('Wave 2B: MCP 1-click, System Health Doctor, and AddServer', () => {
     await userClick(screen.getByRole('button', { name: 'Clear caches' }))
     await waitFor(() => assert.equal(cleared, 1))
 
-    await userClick(screen.getByRole('button', { name: 'Open Machines & Storage' }))
+    await userClick(screen.getByRole('button', { name: 'Open Machines' }))
     assert.deepEqual(jumped, [['machines', 'settings:guest-image']])
     assert.equal(peekSpotlight(), 'settings:guest-image')
   })

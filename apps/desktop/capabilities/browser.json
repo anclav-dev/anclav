@@ -13,6 +13,7 @@
     "allow-view-write",
     "allow-view-close",
     "allow-list-vault-entries",
+    "allow-add-vault-entry",
     "allow-vault-totp-code",
     "allow-copy-vault-field",
     "allow-ui-settings",

@@ -97,7 +97,7 @@ pub struct ExitAddressView {
 
 fn address(a: &ExitAddress) -> ExitAddressView {
     match a {
-        ExitAddress::Found { ip, country } => ExitAddressView {
+        ExitAddress::Found { ip, country, .. } => ExitAddressView {
             ip: Some(ip.to_string()),
             country: country.clone(),
             why: None,

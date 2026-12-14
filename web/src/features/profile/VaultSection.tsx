@@ -231,31 +231,43 @@ function VaultEntriesBody({
       </SettingsNote>
     )
   }
-  const paged = slicePage(filtered, page, VAULT_PAGE_SIZE)
+  const totpEntries = filtered.filter(e => e.hasTotp)
+  const otherEntries = filtered.filter(e => !e.hasTotp)
+  const paged = slicePage(otherEntries, page, VAULT_PAGE_SIZE)
+  const renderRow = (entry: VaultEntrySummary) => (
+    <VaultEntryRow key={entry.id} profileId={profileId} entry={entry}
+      revealed={revealed[entry.id] ?? null} revealing={revealingId === entry.id}
+      onToggleReveal={onToggleReveal} onCopy={onCopy} onEdit={onEdit} onDelete={onDelete} />
+  )
   return (
     <>
-      {paged.items.map(entry => (
-        <VaultEntryRow
-          key={entry.id}
-          profileId={profileId}
-          entry={entry}
-          revealed={revealed[entry.id] ?? null}
-          revealing={revealingId === entry.id}
-          onToggleReveal={onToggleReveal}
-          onCopy={onCopy}
-          onEdit={onEdit}
-          onDelete={onDelete}
-        />
-      ))}
-      <PaginationBar
-        page={paged.page}
-        totalPages={paged.totalPages}
-        from={paged.from}
-        to={paged.to}
-        total={filtered.length}
-        label={t('Vault entries pages')}
-        onPage={onPage}
-      />
+      {totpEntries.length > 0 ? (
+        <div data-vault-group="totp">
+          <div className="px-4 pt-2.5 pb-1 text-2xs font-medium uppercase tracking-[0.08em] text-muted-foreground">
+            {t('2FA')}
+          </div>
+          {totpEntries.map(renderRow)}
+        </div>
+      ) : null}
+      {otherEntries.length > 0 ? (
+        <div data-vault-group="logins">
+          {totpEntries.length > 0 ? (
+            <div className="px-4 pt-2.5 pb-1 text-2xs font-medium uppercase tracking-[0.08em] text-muted-foreground">
+              {t('Logins')}
+            </div>
+          ) : null}
+          {paged.items.map(renderRow)}
+          <PaginationBar
+            page={paged.page}
+            totalPages={paged.totalPages}
+            from={paged.from}
+            to={paged.to}
+            total={otherEntries.length}
+            label={t('Vault entries pages')}
+            onPage={onPage}
+          />
+        </div>
+      ) : null}
     </>
   )
 }

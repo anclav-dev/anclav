@@ -48,7 +48,7 @@ describe('browser install', () => {
     renderUi(h(BrowserNotInstalled, { profile, onChange: noop, imageOverride: null }))
     assert.ok(screen.getByText('Install a VM runtime first'))
     assert.equal(screen.queryByRole('button', { name: 'Install browser' }), null)
-    await userClick(screen.getByRole('button', { name: 'Open Settings → Machines & Storage' }))
+    await userClick(screen.getByRole('button', { name: 'Open Settings → Machines' }))
     assert.equal(window.location.hash, '#settings/machines')
   })
 
@@ -59,7 +59,7 @@ describe('browser install', () => {
     renderUi(h(BrowserNotInstalled, { profile, onChange: noop, imageOverride: image }))
     assert.ok(screen.getByText('The VM runtime has no Browser component'))
     assert.equal(screen.queryByRole('button', { name: 'Install browser' }), null)
-    assert.ok(screen.getByRole('button', { name: 'Open Settings → Machines & Storage' }))
+    assert.ok(screen.getByRole('button', { name: 'Open Settings → Machines' }))
   })
 
   it('explains outdated image when the installed image is for another version', async () => {
@@ -69,7 +69,7 @@ describe('browser install', () => {
     renderUi(h(BrowserNotInstalled, { profile, onChange: noop, imageOverride: image }))
     assert.ok(screen.getByText('Update the VM runtime first'))
     assert.equal(screen.queryByRole('button', { name: 'Install browser' }), null)
-    assert.ok(screen.getByRole('button', { name: 'Open Settings → Machines & Storage' }))
+    assert.ok(screen.getByRole('button', { name: 'Open Settings → Machines' }))
   })
 
   it('shows a remote-server explanation with no install button for server profiles', async () => {
@@ -78,7 +78,7 @@ describe('browser install', () => {
     renderUi(h(BrowserNotInstalled, { profile, onChange: noop }))
     assert.ok(screen.getByText('Browser is not available on a server'))
     assert.equal(screen.queryByRole('button', { name: 'Install browser' }), null)
-    assert.equal(screen.queryByRole('button', { name: 'Open Settings → Machines & Storage' }), null)
+    assert.equal(screen.queryByRole('button', { name: 'Open Settings → Machines' }), null)
   })
 
   it('shows a loading state instead of flashing «Install a guest image first» while checking', async () => {
@@ -107,7 +107,7 @@ describe('browser install', () => {
     await waitFor(() => assert.ok(screen.getByText('Could not check the VM runtime')))
     assert.ok(screen.getByRole('alert'))
     assert.equal(screen.queryByText('Install a VM runtime first'), null)
-    assert.ok(screen.getByRole('button', { name: 'Open Settings → Machines & Storage' }))
+    assert.ok(screen.getByRole('button', { name: 'Open Settings → Machines' }))
     await userClick(screen.getByRole('button', { name: 'Retry' }))
     await waitFor(() => assert.ok(screen.getByText('Install a VM runtime first')))
     assert.equal(calls, 2)

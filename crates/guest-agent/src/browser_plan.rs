@@ -250,7 +250,8 @@ user_pref("media.gmp-gmpopenh264.enabled", false);
 user_pref("media.gmp-widevinecdm.enabled", false);
 user_pref("network.captive-portal-service.enabled", false);
 user_pref("network.connectivity-service.enabled", false);
-user_pref("media.peerconnection.ice.no_host", true);
+user_pref("network.trr.mode", 5);
+user_pref("media.peerconnection.ice.obfuscate_host_addresses", true);
 user_pref("media.peerconnection.ice.default_address_only", true);
 user_pref("browser.warnOnQuitShortcut", false);
 user_pref("browser.link.open_newwindow", 3);
@@ -280,7 +281,7 @@ user_pref("dom.ipc.processCount.webIsolated", 1);
 user_pref("dom.ipc.processPrelaunch.fission.number", 1);
 // Tighten SpiderMonkey nursery, heap watermark, and empty chunk retention
 user_pref("javascript.options.mem.nursery.max_kb", 16384);
-user_pref("javascript.options.mem.high_water_mark", 64);
+user_pref("javascript.options.mem.high_water_mark", 128);
 user_pref("javascript.options.mem.gc_min_empty_chunk_count", 1);
 user_pref("javascript.options.mem.gc_max_empty_chunk_count", 2);
 user_pref("javascript.options.mem.gc_balanced_heap_limits", true);

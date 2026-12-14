@@ -210,7 +210,7 @@ function BrowserNeedsImage({ profile, onChange, onInstalledRunning, imageOverrid
           </EmptyHeader>
           <EmptyContent>
             <Button variant="outline" onClick={onOpenImageSettings ?? openImageSettings}>
-              {t('Open Settings → Machines & Storage')}
+              {t('Open Settings → Machines')}
             </Button>
           </EmptyContent>
         </Empty>
@@ -247,7 +247,7 @@ function BrowserNeedsImage({ profile, onChange, onInstalledRunning, imageOverrid
         </EmptyHeader>
         <EmptyContent>
           <Button variant="outline" onClick={onOpenImageSettings ?? openImageSettings}>
-            {t('Open Settings → Machines & Storage')}
+            {t('Open Settings → Machines')}
           </Button>
         </EmptyContent>
       </Empty>

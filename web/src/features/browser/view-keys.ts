@@ -9,7 +9,7 @@ import type RFB from '@novnc/novnc'
 
 import { api } from '~/shared/api'
 
-import { CLICK_COPY_WINDOW_MS, CopyGate, type Key, type KeyIn, KeyTranslator } from './keys'
+import { CLICK_COPY_WINDOW_MS, CopyGate, type Key, type KeyIn, KeyTranslator, PASTE_DWELL_MS } from './keys'
 
 const read = (e: KeyboardEvent): KeyIn =>
   ({ key: e.key, code: e.code, meta: e.metaKey, alt: e.altKey, ctrl: e.ctrlKey, shift: e.shiftKey })
@@ -20,7 +20,13 @@ const read = (e: KeyboardEvent): KeyIn =>
 export function keysFor(view: RFB, screen: HTMLElement, opts?: { embedded?: boolean }): () => void {
   const keys = new KeyTranslator(opts?.embedded === true)
   const copy = new CopyGate()
-  const send = (list: Key[]) => { for (const k of list) view.sendKey(k.keysym, '', k.down) }
+  const send = (list: readonly Key[]) => { for (const k of list) view.sendKey(k.keysym, k.code ?? '', k.down) }
+  const sendDwell = (list: readonly Key[]) => {
+    const downs = list.filter(k => k.down)
+    const ups = list.filter(k => !k.down)
+    send(downs)
+    if (ups.length > 0) setTimeout(() => send(ups), PASTE_DWELL_MS)
+  }
   const handle = (e: KeyboardEvent, down: boolean) => {
     if (!screen.contains(e.target as Node | null)) return
     const out = down ? keys.down(read(e)) : keys.up(read(e))
@@ -40,7 +46,7 @@ export function keysFor(view: RFB, screen: HTMLElement, opts?: { embedded?: bool
     }
     api.browserPaste().then(text => {
       view.clipboardPasteFrom(text)
-      send(keys.pasteKeys())
+      sendDwell(keys.pasteKeys())
     }, () => {})
   }
   const onDown = (e: KeyboardEvent) => handle(e, true)

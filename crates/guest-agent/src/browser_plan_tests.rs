@@ -88,7 +88,9 @@ fn nothing_listens_on_a_network_and_nothing_is_named_after_us() {
         let lower = text.to_lowercase();
         assert!(!lower.contains("anclav") && !lower.contains("enclave"));
     }
-    assert!(PREFS.contains("ice.no_host\", true"));
+    assert!(PREFS.contains("ice.obfuscate_host_addresses\", true"));
+    assert!(PREFS.contains("network.trr.mode\", 5"));
+    assert!(!PREFS.contains("ice.no_host\", true"));
     assert!(
         PREFS.contains("gmp-manager.updateEnabled\", false"),
         "no plugin downloads"
@@ -193,7 +195,7 @@ fn memory_caps_and_env_limits_are_enforced_on_every_launch() {
         ("dom.ipc.processCount.webIsolated", "1"),
         ("dom.ipc.processPrelaunch.fission.number", "1"),
         ("javascript.options.mem.nursery.max_kb", "16384"),
-        ("javascript.options.mem.high_water_mark", "64"),
+        ("javascript.options.mem.high_water_mark", "128"),
         ("javascript.options.mem.gc_min_empty_chunk_count", "1"),
         ("javascript.options.mem.gc_max_empty_chunk_count", "2"),
         ("javascript.options.mem.gc_balanced_heap_limits", "true"),

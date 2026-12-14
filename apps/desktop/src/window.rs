@@ -20,7 +20,7 @@ const HEIGHT: f64 = 720.0;
 const MIN_WIDTH: f64 = 720.0;
 const MIN_HEIGHT: f64 = 480.0;
 /// The window's tone (`--app-chrome-background`), shown before the first frame.
-const BACKGROUND: Color = Color(11, 11, 11, 255);
+const BACKGROUND: Color = Color(13, 13, 13, 255);
 /// Whether this run is a test copy (`crate::test_hooks`); a release build never is.
 #[cfg(any(debug_assertions, feature = "test-hooks"))]
 pub fn test_copy() -> bool {

@@ -7,8 +7,13 @@ use serde_json::{Value, json};
 use super::persona::BrowserPersona;
 use super::resolve::{BrowserSetting, Finding, Resolution, block, warn};
 use super::settings::{BrowserOs, Voices};
-use super::tables::{LINUX_SPEECHD, System, VoicePacks, system as table_of, ua_of};
+use super::tables::{
+    Draw, LINUX_AMD_GPUS, LINUX_INTEL_GPUS, LINUX_SPEECHD, System, VoicePacks, system as table_of, ua_of,
+};
 use super::webgl::{CpuMaker, webgl_device};
+
+/// Salt for drawing a Linux hardware Mesa GPU pair from the persona seed.
+const LINUX_GPU_SALT: u64 = 0x6c67_7075;
 
 /// What stock Firefox on Windows does that the Linux build does otherwise
 /// (Camoufox's `launcher-constants.json`, `windowsBehaviourPrefs`).
@@ -81,10 +86,13 @@ impl BrowserPersona {
             r.config.insert(k.into(), json!(v));
         }
         r.config.insert("navigator.maxTouchPoints".into(), json!(0));
-        let implied = self
-            .gpu(table_of(os))
-            .and_then(|(v, r)| webgl_device(v, r))
-            .and_then(|d| d.cpu);
+        let implied = self.gpu(table_of(os)).and_then(|(v, r)| {
+            webgl_device(v, r).and_then(|d| d.cpu).or(match v {
+                "Intel" => Some(CpuMaker::Intel),
+                "AMD" => Some(CpuMaker::Amd),
+                _ => None,
+            })
+        });
         let intel = implied.map_or_else(|| self.drawn_intel(), |m| m == CpuMaker::Intel);
         let (arch, maker, identity) = match os {
             BrowserOs::MacOs => ("arm", "apple", CPU_ARM),
@@ -94,14 +102,14 @@ impl BrowserPersona {
         r.config.insert("cpu:arch".into(), json!(arch));
         r.config.insert("cpu:manufacturer".into(), json!(maker));
         r.prefs.push(("general.cpu_identity", json!(identity)));
-        r.prefs
-            .push(("ui.useOverlayScrollbars", json!(OVERLAY_SCROLLBARS)));
-        r.prefs.push((
-            "widget.non-native-theme.scrollbar.size.override",
-            json!(THIN_SCROLLBAR_PX),
-        ));
         match os {
             BrowserOs::Linux => {
+                r.prefs
+                    .push(("ui.useOverlayScrollbars", json!(OVERLAY_SCROLLBARS)));
+                r.prefs.push((
+                    "widget.non-native-theme.scrollbar.size.override",
+                    json!(THIN_SCROLLBAR_PX),
+                ));
                 r.prefs
                     .push(("widget.non-native-theme.scrollbar.style", json!(GTK_SCROLLBARS)));
                 r.prefs
@@ -115,10 +123,11 @@ impl BrowserPersona {
                 return;
             }
             BrowserOs::Windows => {
-                // The CRT's last bit of Math.sin…, Windows' keyboard and its scrollbars.
+                // The CRT's last bit of Math.sin…, Windows' keyboard and native non-overlay scrollbars.
                 r.prefs.push(("javascript.options.use_ucrt_math", json!(true)));
                 r.config.insert("input:windowsKeyboard".into(), json!(true));
                 r.prefs.extend(WINDOWS_PREFS.iter().map(|(k, v)| (*k, v.value())));
+                r.prefs.push(("ui.useOverlayScrollbars", json!(0)));
                 r.prefs.push((
                     "widget.non-native-theme.scrollbar.style",
                     json!(WINDOWS_SCROLLBARS),
@@ -128,6 +137,12 @@ impl BrowserPersona {
                 // A wheel's lines are not doubled on macOS.
                 r.prefs
                     .push(("mousewheel.system_scroll_override.enabled", json!(false)));
+                r.prefs
+                    .push(("ui.useOverlayScrollbars", json!(OVERLAY_SCROLLBARS)));
+                r.prefs.push((
+                    "widget.non-native-theme.scrollbar.size.override",
+                    json!(THIN_SCROLLBAR_PX),
+                ));
                 r.prefs
                     .push(("widget.non-native-theme.scrollbar.style", json!(MACOS_SCROLLBARS)));
             }
@@ -165,16 +180,25 @@ impl BrowserPersona {
         r.config.insert("voices:blockIfNotDefined".into(), json!(true));
     }
 
-    /// The WebGL pair: chosen (when the system has it), or on Windows and
-    /// macOS drawn from the recorded ones. Linux's «Auto» is the browser's
-    /// own software renderer: none.
+    /// The WebGL pair: chosen (when the system has it), or drawn from the
+    /// system's hardware GPUs (on Linux, a Mesa Intel/AMD pair matching the
+    /// persona's CPU maker instead of exposing software `llvmpipe`).
     fn gpu<'a>(&'a self, table: Option<&'a System>) -> Option<(&'a str, &'a str)> {
         let os = self.os();
         let chosen = self.webgl().custom().filter(|pair| pair.of(os));
         chosen.map(|p| (p.vendor(), p.renderer())).or_else(|| {
-            table
-                .and_then(|t| self.drawn_gpu(&t.webgl))
-                .map(|g| (g.0.as_str(), g.1.as_str()))
+            if let Some(t) = table {
+                self.drawn_gpu(&t.webgl).map(|g| (g.0.as_str(), g.1.as_str()))
+            } else {
+                let pool = if self.drawn_intel() {
+                    LINUX_INTEL_GPUS
+                } else {
+                    LINUX_AMD_GPUS
+                };
+                #[allow(clippy::cast_possible_truncation, reason = "small static slice")]
+                let idx = (Draw::new(self.seed(), LINUX_GPU_SALT).next() % pool.len() as u64) as usize;
+                pool.get(idx).copied()
+            }
         })
     }
 

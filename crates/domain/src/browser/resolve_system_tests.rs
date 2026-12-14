@@ -33,11 +33,8 @@ fn windows_claims_its_system_together_and_says_what_shows() {
         pref(&r, "widget.non-native-theme.scrollbar.style"),
         Some(&json!(5))
     );
-    assert_eq!(pref(&r, "ui.useOverlayScrollbars"), Some(&json!(1)));
-    assert_eq!(
-        pref(&r, "widget.non-native-theme.scrollbar.size.override"),
-        Some(&json!(8))
-    );
+    assert_eq!(pref(&r, "ui.useOverlayScrollbars"), Some(&json!(0)));
+    assert_eq!(pref(&r, "widget.non-native-theme.scrollbar.size.override"), None);
     // On Windows' desktop: the task bar below, origin at avail_at, live window size unpinned.
     let free = c["screen.height"].as_u64().unwrap() - 48;
     assert_eq!(c["screen.availHeight"].as_u64(), Some(free), "{c:?}");
@@ -150,9 +147,9 @@ fn macos_is_apple_silicon_with_its_ratio_voices_and_fonts() {
             .contains("(X11; Linux x86_64; rv:")
     );
     assert!(matches!(pref(&lin, "general.cpu_identity"), Some(v) if *v == json!(1) || *v == json!(2)));
-    for key in ["webGl:vendor", "input:windowsKeyboard"] {
-        assert!(!c.contains_key(key), "{key}");
-    }
+    assert!(!c.contains_key("input:windowsKeyboard"));
+    assert!(matches!(c["webGl:vendor"].as_str(), Some("Intel" | "AMD")));
+    assert!(!c["webGl:renderer"].as_str().unwrap().contains("llvmpipe"));
     assert!(codes(&lin).is_empty());
 }
 

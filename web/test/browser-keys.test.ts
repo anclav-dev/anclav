@@ -14,8 +14,8 @@ import {
 } from '../src/features/browser/keys.ts'
 import { keysFor } from '../src/features/browser/view-keys.ts'
 
-const k = (keysym: number, down: boolean): Key => ({ keysym, down })
-const tap = (keysym: number) => [k(keysym, true), k(keysym, false)]
+const k = (keysym: number, down: boolean, code?: string): Key => (code ? { keysym, down, code } : { keysym, down })
+const tap = (keysym: number, code?: string) => [k(keysym, true, code), k(keysym, false, code)]
 const sym = (c: string) => keysymOf(c) ?? 0
 
 function key(key: string, code: string, mods: Partial<KeyIn> = {}): KeyIn {
@@ -25,7 +25,7 @@ function key(key: string, code: string, mods: Partial<KeyIn> = {}): KeyIn {
 /** A translator with ⌘ held. */
 function commanded() {
   const t = new KeyTranslator()
-  assert.deepEqual(t.down(key('Meta', 'MetaLeft', { meta: true })).keys, [k(XK.ControlL, true)])
+  assert.deepEqual(t.down(key('Meta', 'MetaLeft', { meta: true })).keys, [k(XK.ControlL, true, 'ControlLeft')])
   return t
 }
 
@@ -34,13 +34,13 @@ describe('keys for the browser in the machine', () => {
     const t = commanded()
     for (const char of 'aztlrfx') {
       const code = `Key${char.toUpperCase()}`
-      assert.deepEqual(t.down(key(char, code, { meta: true })).keys, tap(sym(char)), code)
+      assert.deepEqual(t.down(key(char, code, { meta: true })).keys, tap(sym(char), code), code)
     }
     // Another layout: the key's place counts.
-    assert.deepEqual(t.down(key('с', 'KeyC', { meta: true })).keys, tap(sym('c')))
+    assert.deepEqual(t.down(key('с', 'KeyC', { meta: true })).keys, tap(sym('c'), 'KeyC'))
     // ⇧⌘Z: Shift is held already.
-    assert.deepEqual(t.down(key('z', 'KeyZ', { meta: true, shift: true })).keys, tap(sym('z')))
-    assert.deepEqual(t.up(key('Meta', 'MetaLeft')).keys, [k(XK.ControlL, false)])
+    assert.deepEqual(t.down(key('z', 'KeyZ', { meta: true, shift: true })).keys, tap(sym('z'), 'KeyZ'))
+    assert.deepEqual(t.up(key('Meta', 'MetaLeft')).keys, [k(XK.ControlL, false, 'ControlLeft')])
   })
 
   it('copy is marked, paste reads the clipboard first, and Ctrl+V follows', () => {
@@ -50,23 +50,23 @@ describe('keys for the browser in the machine', () => {
     const paste = t.down(key('v', 'KeyV', { meta: true }))
     assert.equal(paste.paste, true)
     assert.deepEqual(paste.keys, [])
-    assert.deepEqual(t.pasteKeys(), tap(sym('v')))
+    assert.deepEqual(t.pasteKeys(), tap(sym('v'), 'KeyV'))
     t.up(key('Meta', 'MetaLeft'))
-    assert.deepEqual(t.pasteKeys(), [k(XK.ControlL, true), ...tap(sym('v')), k(XK.ControlL, false)])
+    assert.deepEqual(t.pasteKeys(), [k(XK.ControlL, true, 'ControlLeft'), ...tap(sym('v'), 'KeyV'), k(XK.ControlL, false, 'ControlLeft')])
   })
 
   it('⌘ moves and edits as on the computer', () => {
     const t = commanded()
-    const off = (keys: Key[]) => [k(XK.ControlL, false), ...keys, k(XK.ControlL, true)]
-    assert.deepEqual(t.down(key('ArrowLeft', 'ArrowLeft', { meta: true })).keys, off(tap(XK.Home)))
-    assert.deepEqual(t.down(key('ArrowRight', 'ArrowRight', { meta: true })).keys, off(tap(XK.End)))
-    assert.deepEqual(t.down(key('ArrowUp', 'ArrowUp', { meta: true })).keys, tap(XK.Home))
-    assert.deepEqual(t.down(key('ArrowDown', 'ArrowDown', { meta: true })).keys, tap(XK.End))
-    const alt = (keys: Key[]) => off([k(XK.AltL, true), ...keys, k(XK.AltL, false)])
-    assert.deepEqual(t.down(key('[', 'BracketLeft', { meta: true })).keys, alt(tap(XK.Left)))
-    assert.deepEqual(t.down(key(']', 'BracketRight', { meta: true })).keys, alt(tap(XK.Right)))
-    assert.deepEqual(t.down(key('2', 'Digit2', { meta: true })).keys, alt(tap(sym('2'))))
-    const shifted = [k(XK.ShiftL, false), ...tap(XK.PageDown), k(XK.ShiftL, true)]
+    const off = (keys: Key[]) => [k(XK.ControlL, false, 'ControlLeft'), ...keys, k(XK.ControlL, true, 'ControlLeft')]
+    assert.deepEqual(t.down(key('ArrowLeft', 'ArrowLeft', { meta: true })).keys, off(tap(XK.Home, 'Home')))
+    assert.deepEqual(t.down(key('ArrowRight', 'ArrowRight', { meta: true })).keys, off(tap(XK.End, 'End')))
+    assert.deepEqual(t.down(key('ArrowUp', 'ArrowUp', { meta: true })).keys, tap(XK.Home, 'Home'))
+    assert.deepEqual(t.down(key('ArrowDown', 'ArrowDown', { meta: true })).keys, tap(XK.End, 'End'))
+    const alt = (keys: Key[]) => off([k(XK.AltL, true, 'AltLeft'), ...keys, k(XK.AltL, false, 'AltLeft')])
+    assert.deepEqual(t.down(key('[', 'BracketLeft', { meta: true })).keys, alt(tap(XK.Left, 'ArrowLeft')))
+    assert.deepEqual(t.down(key(']', 'BracketRight', { meta: true })).keys, alt(tap(XK.Right, 'ArrowRight')))
+    assert.deepEqual(t.down(key('2', 'Digit2', { meta: true })).keys, alt(tap(sym('2'), 'Digit2')))
+    const shifted = [k(XK.ShiftL, false, 'ShiftLeft'), ...tap(XK.PageDown, 'PageDown'), k(XK.ShiftL, true, 'ShiftLeft')]
     assert.deepEqual(t.down(key('}', 'BracketRight', { meta: true, shift: true })).keys, shifted)
   })
 
@@ -81,39 +81,39 @@ describe('keys for the browser in the machine', () => {
 
   it('⌘ held before the window had the keys still holds Ctrl', () => {
     const t = new KeyTranslator()
-    assert.deepEqual(t.down(key('a', 'KeyA', { meta: true })).keys, [k(XK.ControlL, true), ...tap(sym('a'))])
-    assert.deepEqual(t.releaseAll(), [k(XK.ControlL, false)])
+    assert.deepEqual(t.down(key('a', 'KeyA', { meta: true })).keys, [k(XK.ControlL, true, 'ControlLeft'), ...tap(sym('a'), 'KeyA')])
+    assert.deepEqual(t.releaseAll(), [k(XK.ControlL, false, 'ControlLeft')])
   })
 
   it('Option types its characters, never itself, and moves by word', () => {
     const t = new KeyTranslator()
     assert.deepEqual(t.down(key('Alt', 'AltLeft', { alt: true })).keys, [])
-    assert.deepEqual(t.down(key('–', 'Minus', { alt: true })).keys, [k(0x01002013, true)])
-    assert.deepEqual(t.up(key('–', 'Minus', { alt: true })).keys, [k(0x01002013, false)])
-    assert.deepEqual(t.down(key('å', 'KeyA', { alt: true })).keys, [k(0xe5, true)])
+    assert.deepEqual(t.down(key('–', 'Minus', { alt: true })).keys, [k(0x01002013, true, 'Minus')])
+    assert.deepEqual(t.up(key('–', 'Minus', { alt: true })).keys, [k(0x01002013, false, 'Minus')])
+    assert.deepEqual(t.down(key('å', 'KeyA', { alt: true })).keys, [k(0xe5, true, 'KeyA')])
     assert.equal(t.down(key('Dead', 'KeyE', { alt: true })).pass, true)
-    assert.deepEqual(t.down(key('é', 'KeyE')).keys, [k(0xe9, true)])
-    const word = (keysym: number) => [k(XK.ControlL, true), ...tap(keysym), k(XK.ControlL, false)]
-    assert.deepEqual(t.down(key('ArrowLeft', 'ArrowLeft', { alt: true })).keys, word(XK.Left))
-    assert.deepEqual(t.down(key('Backspace', 'Backspace', { alt: true })).keys, word(XK.BackSpace))
+    assert.deepEqual(t.down(key('é', 'KeyE')).keys, [k(0xe9, true, 'KeyE')])
+    const word = (keysym: number, code: string) => [k(XK.ControlL, true, 'ControlLeft'), ...tap(keysym, code), k(XK.ControlL, false, 'ControlLeft')]
+    assert.deepEqual(t.down(key('ArrowLeft', 'ArrowLeft', { alt: true })).keys, word(XK.Left, 'ArrowLeft'))
+    assert.deepEqual(t.down(key('Backspace', 'Backspace', { alt: true })).keys, word(XK.BackSpace, 'Backspace'))
     assert.deepEqual(t.down(key('Tab', 'Tab', { alt: true })).keys, SWITCH_WINDOW_KEYS)
     assert.deepEqual(
       t.down(key('Tab', 'Tab', { alt: true, shift: true })).keys,
-      [k(XK.AltL, true), k(XK.ShiftL, true), ...tap(XK.Tab), k(XK.ShiftL, false), k(XK.AltL, false)],
+      [k(XK.AltL, true, 'AltLeft'), k(XK.ShiftL, true, 'ShiftLeft'), ...tap(XK.Tab, 'Tab'), k(XK.ShiftL, false, 'ShiftLeft'), k(XK.AltL, false, 'AltLeft')],
     )
     // When Shift is already held inside the translator, Option+Tab does not double-press Shift.
     t.down(key('Shift', 'ShiftLeft', { shift: true }))
     assert.deepEqual(t.down(key('Tab', 'Tab', { alt: true, shift: true })).keys, SWITCH_WINDOW_KEYS)
   })
 
-  it('plain keys are pressed and released, and a lost window lets go of all', () => {
+  it('plain keys are pressed and released with physical codes, and a lost window lets go of all', () => {
     const t = new KeyTranslator()
-    assert.deepEqual(t.down(key('Shift', 'ShiftLeft', { shift: true })).keys, [k(XK.ShiftL, true)])
-    assert.deepEqual(t.down(key('A', 'KeyA', { shift: true })).keys, [k(sym('A'), true)])
-    assert.deepEqual(t.down(key('Enter', 'Enter')).keys, [k(XK.Return, true)])
-    assert.deepEqual(t.up(key('a', 'KeyA')).keys, [k(sym('A'), false)])
+    assert.deepEqual(t.down(key('Shift', 'ShiftLeft', { shift: true })).keys, [k(XK.ShiftL, true, 'ShiftLeft')])
+    assert.deepEqual(t.down(key('A', 'KeyA', { shift: true })).keys, [k(sym('A'), true, 'KeyA')])
+    assert.deepEqual(t.down(key('Enter', 'Enter')).keys, [k(XK.Return, true, 'Enter')])
+    assert.deepEqual(t.up(key('a', 'KeyA')).keys, [k(sym('A'), false, 'KeyA')])
     assert.deepEqual(t.up(key('x', 'KeyX')).keys, [], 'never pressed here')
-    assert.deepEqual(t.releaseAll(), [k(XK.ShiftL, false), k(XK.Return, false)])
+    assert.deepEqual(t.releaseAll(), [k(XK.ShiftL, false, 'ShiftLeft'), k(XK.Return, false, 'Enter')])
     assert.equal(keysymOf('\n'), null)
     assert.equal(keysymOf('😀'), 0x0101f600)
   })
@@ -121,7 +121,10 @@ describe('keys for the browser in the machine', () => {
 
 /** What `keysFor` needs of noVNC's connection. */
 class FakeView extends EventTarget {
-  sendKey() {}
+  sent: Array<[number, string, boolean]> = []
+  sendKey(keysym: number, code: string, down: boolean) {
+    this.sent.push([keysym, code, down])
+  }
 }
 
 describe('the machine’s copy', () => {

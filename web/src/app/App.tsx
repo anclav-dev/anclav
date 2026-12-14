@@ -313,7 +313,7 @@ export function App() {
   const openSwitcher = useCallback(() => setSwitching(true), [])
   const openSettings = useCallback(() => open('settings'), [open])
   const openExtensionSettings = useCallback(() => { requestSpotlight('settings:browser-extension'); openSettingsSection('integrations') }, [openSettingsSection])
-  const openSecretsSettings = useCallback(() => { requestSpotlight('settings:secret-store'); openSettingsSection('network') }, [openSettingsSection])
+  const openSecretsSettings = useCallback(() => { requestSpotlight('settings:secret-store'); openSettingsSection('security') }, [openSettingsSection])
   const enterProfile = useCallback((id: string) => { openPage(id) }, [openPage])
   const pickProfile = useCallback((id: string) => {
     if (id === profile) {

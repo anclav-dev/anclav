@@ -178,12 +178,11 @@ pub(crate) async fn through_providers_via(
             match ask_via_timeout(exit, entry, provider, Arc::clone(&tls), per_timeout).await {
                 Ok(loc) if loc.country.is_some() => {
                     if let Some(prev) = partial {
-                        let country = if consistent(&prev, &loc) {
-                            loc.country
+                        return Ok(if consistent(&prev, &loc) {
+                            prev.merge_meta(loc)
                         } else {
-                            prev.country
-                        };
-                        return Ok(Located { ip: prev.ip, country });
+                            prev
+                        });
                     }
                     return Ok(loc);
                 }

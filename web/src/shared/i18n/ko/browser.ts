@@ -6,7 +6,7 @@ export const koBrowser: Record<string, string> = {
   'Browser is not available on a server': '서버에서는 브라우저를 사용할 수 없습니다',
   'Profiles on a remote server do not have a local browser window.':
     '원격 서버의 프로필에는 로컬 브라우저 창이 없습니다.',
-  'Open Settings → Machines & Storage': '설정 → 머신 및 저장소 열기',
+  'Open Settings → Machines': '설정 → 머신 열기',
   'Restart the machine now?': '지금 머신을 재시작할까요?',
   'Restart now': '지금 재시작',
   'Later': '나중에',

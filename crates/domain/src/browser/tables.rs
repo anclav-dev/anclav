@@ -23,11 +23,41 @@ const LINUX_UA_JSON: &str = include_str!("data/linux-ua.json");
 /// `<zone> <country> <ISO 6709 place>` per line, sorted by zone.
 const ZONE_PLACES: &str = include_str!("../zone-places.txt");
 
-/// The WebGL a Firefox on Linux reports here: fpgen records no hardware GPU
-/// beside an ARM CPU in Firefox on Linux, only software rendering, which is
-/// also what this machine draws with (ADR 0009). Vendor and renderer as the
-/// pinned browser reports them.
-pub const WEBGL_PAIRS: &[(&str, &str)] = &[("Mesa", "llvmpipe, or similar")];
+/// Realistic hardware Mesa WebGL vendor/renderer pairs for Intel `x86_64` Linux desktops.
+pub const LINUX_INTEL_GPUS: &[(&str, &str)] = &[
+    ("Intel", "Mesa Intel(R) Iris(R) Xe Graphics (ADL GT2)"),
+    ("Intel", "Mesa Intel(R) UHD Graphics 630 (CFL GT2)"),
+    ("Intel", "Mesa Intel(R) UHD Graphics 620 (KBL GT2)"),
+];
+
+/// Realistic hardware Mesa WebGL vendor/renderer pairs for AMD `x86_64` Linux desktops.
+pub const LINUX_AMD_GPUS: &[(&str, &str)] = &[
+    (
+        "AMD",
+        "AMD Radeon Graphics (radeonsi, renoir, LLVM 15.0.7, DRM 3.49)",
+    ),
+    (
+        "AMD",
+        "AMD Radeon RX 6600 (radeonsi, navi23, LLVM 15.0.7, DRM 3.49)",
+    ),
+];
+
+/// Valid WebGL vendor/renderer pairs offered on Linux personas (hardware Mesa
+/// first, plus legacy `llvmpipe` kept for stored-persona backwards compatibility).
+pub const WEBGL_PAIRS: &[(&str, &str)] = &[
+    ("Intel", "Mesa Intel(R) Iris(R) Xe Graphics (ADL GT2)"),
+    ("Intel", "Mesa Intel(R) UHD Graphics 630 (CFL GT2)"),
+    ("Intel", "Mesa Intel(R) UHD Graphics 620 (KBL GT2)"),
+    (
+        "AMD",
+        "AMD Radeon Graphics (radeonsi, renoir, LLVM 15.0.7, DRM 3.49)",
+    ),
+    (
+        "AMD",
+        "AMD Radeon RX 6600 (radeonsi, navi23, LLVM 15.0.7, DRM 3.49)",
+    ),
+    ("Mesa", "llvmpipe, or similar"),
+];
 
 /// What the browser says of itself: its user agent and the values with it.
 #[derive(Debug, Deserialize)]
@@ -71,16 +101,10 @@ pub struct System {
     pub media: Media,
 }
 
-#[allow(
-    clippy::expect_used,
-    reason = "the tables are part of the build; a test reads each"
-)]
+#[allow(clippy::expect_used, reason = "build-time table; verified by test")]
 static WINDOWS_TABLE: LazyLock<System> =
     LazyLock::new(|| serde_json::from_str(WINDOWS).expect("data/windows.json"));
-#[allow(
-    clippy::expect_used,
-    reason = "the tables are part of the build; a test reads each"
-)]
+#[allow(clippy::expect_used, reason = "build-time table; verified by test")]
 static MACOS_TABLE: LazyLock<System> =
     LazyLock::new(|| serde_json::from_str(MACOS).expect("data/macos.json"));
 
@@ -98,10 +122,7 @@ struct LinuxUa {
     ua: Ua,
 }
 
-#[allow(
-    clippy::expect_used,
-    reason = "the tables are part of the build; a test reads each"
-)]
+#[allow(clippy::expect_used, reason = "build-time table; verified by test")]
 static LINUX_UA: LazyLock<Ua> = LazyLock::new(|| {
     serde_json::from_str::<LinuxUa>(LINUX_UA_JSON)
         .expect("data/linux-ua.json")
@@ -192,24 +213,14 @@ struct Voices {
     speechd: Value,
 }
 
-#[allow(
-    clippy::expect_used,
-    reason = "the tables are part of the build; a test reads each"
-)]
+#[allow(clippy::expect_used, reason = "build-time table; verified by test")]
 pub static LINUX_FONTS: LazyLock<Fonts> =
     LazyLock::new(|| serde_json::from_str(FONTS).expect("data/linux-fonts.json"));
-#[allow(
-    clippy::expect_used,
-    reason = "the tables are part of the build; a test reads each"
-)]
+#[allow(clippy::expect_used, reason = "build-time table; verified by test")]
 pub static LINUX_MEDIA: LazyLock<Media> =
     LazyLock::new(|| serde_json::from_str(MEDIA).expect("data/linux-media.json"));
-/// speech-dispatcher's voices: `{"languages": [[name, lang]…], "variants": […]}`,
-/// as Camoufox's `voices:speechd` takes them.
-#[allow(
-    clippy::expect_used,
-    reason = "the tables are part of the build; a test reads each"
-)]
+/// speech-dispatcher's voices (`voices:speechd`).
+#[allow(clippy::expect_used, reason = "build-time table; verified by test")]
 pub static LINUX_SPEECHD: LazyLock<Value> = LazyLock::new(|| {
     serde_json::from_str::<Voices>(VOICES)
         .expect("data/linux-voices.json")

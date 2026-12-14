@@ -78,12 +78,9 @@ fn the_exits_address_is_asked_once_at_start_and_again_when_asked() {
         !seen.iter().any(|s| s.starts_with("http ")),
         "WireGuard locate must never use plaintext HTTP: {seen:?}"
     );
-    let cf_https = seen
-        .iter()
-        .filter(|s| *s == "https cloudflare.com /cdn-cgi/trace")
-        .count();
+    let ipinfo_https = seen.iter().filter(|s| *s == "https ipinfo.io /json").count();
     let country_https = seen.iter().filter(|s| *s == "https api.country.is /").count();
-    assert_eq!(cf_https, 2, "expected 2 HTTPS Cloudflare probes: {seen:?}");
+    assert_eq!(ipinfo_https, 2, "expected 2 HTTPS ipinfo.io probes: {seen:?}");
     assert_eq!(
         country_https, 2,
         "expected 2 HTTPS api.country.is cross-checks: {seen:?}"
@@ -164,9 +161,9 @@ fn the_exit_the_network_runs_with_is_the_one_asked() {
     });
     std::thread::spawn(move || net.run());
 
-    assert_eq!(asked.recv_timeout(WAIT).unwrap(), "cloudflare.com:443");
-    assert_eq!(asked.recv_timeout(WAIT).unwrap(), "api.country.is:443");
     assert_eq!(asked.recv_timeout(WAIT).unwrap(), "ipinfo.io:443");
+    assert_eq!(asked.recv_timeout(WAIT).unwrap(), "api.country.is:443");
+    assert_eq!(asked.recv_timeout(WAIT).unwrap(), "cloudflare.com:443");
     let missed = found.recv_timeout(WAIT).unwrap().unwrap_err();
     assert!(
         missed.detail.contains(&format!("socks5 127.0.0.1:{port}")),

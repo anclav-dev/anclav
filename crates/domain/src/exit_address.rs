@@ -9,11 +9,16 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ExitAddress {
-    /// `country`: ISO 3166 alpha-2, when the service knows it.
+    /// `country`: ISO 3166 alpha-2; `timezone`: exact IANA zone; `coords`:
+    /// `(lat, lon)` in micro-degrees, when the echo service knows them.
     Found {
         ip: IpAddr,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         country: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        timezone: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        coords: Option<(i32, i32)>,
     },
     /// Not found; `why`: a code the app words (`anclav_net::Why::code`);
     /// `detail`: what happened, in the log's English (the proxy's or the

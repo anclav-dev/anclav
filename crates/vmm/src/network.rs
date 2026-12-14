@@ -274,6 +274,8 @@ fn address(found: &anclav_net::Location) -> ExitAddress {
         Ok(l) => ExitAddress::Found {
             ip: l.ip,
             country: l.country.clone(),
+            timezone: l.timezone.clone(),
+            coords: l.coords,
         },
         Err(missed) => ExitAddress::Unknown {
             why: missed.why.code().to_owned(),

@@ -145,10 +145,17 @@ fn trace_ok(ip: &str, loc: &str) -> Reply {
 
 #[test]
 fn json_provider_answers_are_parsed_and_bad_ones_refused() {
-    let ok = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{\"ip\":\"198.51.100.9\",\"country\":\"sg\"}";
+    let ok = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{\"ip\":\"198.51.100.9\",\"country\":\"sg\",\"timezone\":\"Asia/Singapore\",\"loc\":\"1.2897,103.8501\"}";
     let loc = answer_for(ok, EchoFormat::Json).unwrap();
     assert_eq!(loc.ip, IpAddr::from([198, 51, 100, 9]));
     assert_eq!(loc.country.as_deref(), Some("SG"));
+    assert_eq!(loc.timezone.as_deref(), Some("Asia/Singapore"));
+    assert_eq!(loc.coords, Some((1_289_700, 103_850_100)));
+
+    let chunked = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n15\r\n{\"ip\":\"198.51.100.9\",\r\n10\r\n\"country\":\"US\"}\n\r\n0\r\n\r\n";
+    let c_loc = answer_for(chunked, EchoFormat::Json).unwrap();
+    assert_eq!(c_loc.ip, IpAddr::from([198, 51, 100, 9]));
+    assert_eq!(c_loc.country.as_deref(), Some("US"));
 
     let xx = b"HTTP/1.1 200 OK\r\n\r\n{\"ip\":\"198.51.100.9\",\"country\":\"XX\"}";
     assert_eq!(answer_for(xx, EchoFormat::Json).unwrap().country, None);
@@ -166,10 +173,10 @@ fn json_provider_answers_are_parsed_and_bad_ones_refused() {
 }
 
 #[tokio::test]
-async fn cloudflare_blocked_falls_back_to_secondary_json_provider() {
+async fn primary_blocked_falls_back_to_secondary_json_provider() {
     let (client, server) = mock_tls(&["cloudflare.com", "api.country.is", "ipinfo.io"]);
     let routes = HashMap::from([
-        ("cloudflare.com", Reply::SocksRefuse(2)),
+        ("ipinfo.io", Reply::SocksRefuse(2)),
         ("api.country.is", json_ok("198.51.100.22", Some("DE"))),
     ]);
     let (port, seen) = mock_socks(routes, server).await;
@@ -185,14 +192,14 @@ async fn cloudflare_blocked_falls_back_to_secondary_json_provider() {
     .unwrap();
     assert_eq!(found.ip, IpAddr::from([198, 51, 100, 22]));
     assert_eq!(found.country.as_deref(), Some("DE"));
-    assert_eq!(*seen.lock().unwrap(), ["cloudflare.com", "api.country.is"]);
+    assert_eq!(*seen.lock().unwrap(), ["ipinfo.io", "api.country.is"]);
 }
 
 #[tokio::test]
-async fn unknown_cloudflare_country_is_enriched_from_secondary_provider() {
+async fn unknown_primary_country_is_enriched_from_secondary_provider() {
     let (client, server) = mock_tls(&["cloudflare.com", "api.country.is", "ipinfo.io"]);
     let routes = HashMap::from([
-        ("cloudflare.com", trace_ok("203.0.113.44", "XX")),
+        ("ipinfo.io", json_ok("203.0.113.44", None)),
         ("api.country.is", json_ok("203.0.113.44", Some("JP"))),
     ]);
     let (port, seen) = mock_socks(routes, server).await;
@@ -208,17 +215,17 @@ async fn unknown_cloudflare_country_is_enriched_from_secondary_provider() {
     .unwrap();
     assert_eq!(found.ip, IpAddr::from([203, 0, 113, 44]));
     assert_eq!(found.country.as_deref(), Some("JP"));
-    assert_eq!(*seen.lock().unwrap(), ["cloudflare.com", "api.country.is"]);
+    assert_eq!(*seen.lock().unwrap(), ["ipinfo.io", "api.country.is"]);
 }
 
 #[tokio::test]
 async fn verify_cross_checks_two_providers_and_breaks_ties_with_third() {
     let (client, server) = mock_tls(&["cloudflare.com", "api.country.is", "ipinfo.io"]);
-    // Consistent pair: stops after 2 providers.
+    // Consistent pair: stops after 2 non-Cloudflare providers.
     let agree = HashMap::from([
-        ("cloudflare.com", trace_ok("203.0.113.7", "NL")),
-        ("api.country.is", json_ok("203.0.113.7", Some("NL"))),
         ("ipinfo.io", json_ok("203.0.113.7", Some("NL"))),
+        ("api.country.is", json_ok("203.0.113.7", Some("NL"))),
+        ("cloudflare.com", trace_ok("203.0.113.7", "NL")),
     ]);
     let (port, seen) = mock_socks(agree, Arc::clone(&server)).await;
     let exit = Exit::Socks5(Proxy::new("127.0.0.1", port, None).unwrap());
@@ -236,13 +243,13 @@ async fn verify_cross_checks_two_providers_and_breaks_ties_with_third() {
     assert_eq!(verified.located.ip, IpAddr::from([203, 0, 113, 7]));
     let mut first_pair = seen.lock().unwrap().clone();
     first_pair.sort();
-    assert_eq!(first_pair, ["api.country.is", "cloudflare.com"]);
+    assert_eq!(first_pair, ["api.country.is", "ipinfo.io"]);
 
-    // Rotating/disagreeing pair: consults 3rd provider and picks consensus IP.
+    // Rotating/disagreeing pair: consults 3rd provider (Cloudflare) and picks consensus IP.
     let disagree = HashMap::from([
-        ("cloudflare.com", trace_ok("198.51.100.1", "US")),
+        ("ipinfo.io", json_ok("198.51.100.1", Some("US"))),
         ("api.country.is", json_ok("203.0.113.9", Some("NL"))),
-        ("ipinfo.io", json_ok("203.0.113.9", Some("NL"))),
+        ("cloudflare.com", trace_ok("203.0.113.9", "NL")),
     ]);
     let (port2, seen2) = mock_socks(disagree, server).await;
     let exit2 = Exit::Socks5(Proxy::new("127.0.0.1", port2, None).unwrap());
@@ -263,8 +270,8 @@ async fn verify_cross_checks_two_providers_and_breaks_ties_with_third() {
     assert_eq!(log2.len(), 3);
     let mut pair2 = log2[..2].to_vec();
     pair2.sort();
-    assert_eq!(pair2, ["api.country.is", "cloudflare.com"]);
-    assert_eq!(log2[2], "ipinfo.io");
+    assert_eq!(pair2, ["api.country.is", "ipinfo.io"]);
+    assert_eq!(log2[2], "cloudflare.com");
 }
 
 #[tokio::test]
@@ -293,9 +300,9 @@ async fn dead_entry_hop_fails_closed_without_probing_fallbacks_or_exit() {
 async fn verify_breaks_geoip_country_discrepancy_with_third_provider() {
     let (client, server) = mock_tls(&["cloudflare.com", "api.country.is", "ipinfo.io"]);
     let routes = HashMap::from([
-        ("cloudflare.com", trace_ok("203.0.113.55", "US")),
+        ("ipinfo.io", json_ok("203.0.113.55", Some("US"))),
         ("api.country.is", json_ok("203.0.113.55", Some("DE"))),
-        ("ipinfo.io", json_ok("203.0.113.55", Some("DE"))),
+        ("cloudflare.com", trace_ok("203.0.113.55", "DE")),
     ]);
     let (port, seen) = mock_socks(routes, server).await;
     let exit = Exit::Socks5(Proxy::new("127.0.0.1", port, None).unwrap());
@@ -314,8 +321,8 @@ async fn verify_breaks_geoip_country_discrepancy_with_third_provider() {
     assert_eq!(log.len(), 3);
     let mut pair = log[..2].to_vec();
     pair.sort();
-    assert_eq!(pair, ["api.country.is", "cloudflare.com"]);
-    assert_eq!(log[2], "ipinfo.io");
+    assert_eq!(pair, ["api.country.is", "ipinfo.io"]);
+    assert_eq!(log[2], "cloudflare.com");
 }
 
 #[test]
@@ -333,10 +340,11 @@ async fn verify_probes_first_two_providers_concurrently() {
     let barrier = Arc::new(Barrier::new(2));
     let routes = HashMap::from([
         (
-            "cloudflare.com",
+            "ipinfo.io",
             Reply::BarrierHttp(
                 Arc::clone(&barrier),
-                "HTTP/1.0 200 OK\r\nContent-Type: text/plain\r\n\r\nip=203.0.113.7\nloc=NL\n".into(),
+                "HTTP/1.0 200 OK\r\nContent-Type: application/json\r\n\r\n{\"ip\":\"203.0.113.7\",\"country\":\"NL\"}"
+                    .into(),
             ),
         ),
         (
@@ -347,7 +355,7 @@ async fn verify_probes_first_two_providers_concurrently() {
                     .into(),
             ),
         ),
-        ("ipinfo.io", json_ok("203.0.113.7", Some("NL"))),
+        ("cloudflare.com", trace_ok("203.0.113.7", "NL")),
     ]);
     let (port, seen) = mock_socks(routes, server).await;
     let exit = Exit::Socks5(Proxy::new("127.0.0.1", port, None).unwrap());
@@ -363,5 +371,5 @@ async fn verify_probes_first_two_providers_concurrently() {
     assert_eq!(verified.located.ip, IpAddr::from([203, 0, 113, 7]));
     let mut probed = seen.lock().unwrap().clone();
     probed.sort();
-    assert_eq!(probed, ["api.country.is", "cloudflare.com"]);
+    assert_eq!(probed, ["api.country.is", "ipinfo.io"]);
 }

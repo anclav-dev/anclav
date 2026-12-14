@@ -102,6 +102,8 @@ fn match_device_resets_browser_and_aligns_device_to_exit_with_zero_findings() {
     let de = ExitAddress::Found {
         ip: IpAddr::V4(Ipv4Addr::new(203, 0, 113, 7)),
         country: Some("DE".into()),
+        timezone: None,
+        coords: None,
     };
     *runtime.exit_addr.borrow_mut() = Some(de.clone());
     let svc = BrowserService::new(&store, &runtime, &FakeImages);
@@ -141,6 +143,8 @@ fn open_sets_udp_true_only_for_wireguard_and_passes_exit_address() {
     *runtime.exit_addr.borrow_mut() = Some(ExitAddress::Found {
         ip: IpAddr::V4(Ipv4Addr::new(198, 51, 100, 9)),
         country: Some("NL".into()),
+        timezone: None,
+        coords: None,
     });
     let svc = BrowserService::new(&store, &runtime, &FakeImages);
     let mut rng = StdRng::seed_from_u64(4);

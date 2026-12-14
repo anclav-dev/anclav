@@ -126,7 +126,7 @@ impl Noise {
 
 impl Default for Noise {
     fn default() -> Self {
-        Self::STANDARD
+        Self::OFF
     }
 }
 

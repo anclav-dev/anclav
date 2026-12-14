@@ -155,10 +155,10 @@ async fn transient_429_and_503_recover_via_bounded_retry_with_backoff() {
     let (client, server) = mock_tls(&["cloudflare.com", "api.country.is", "ipinfo.io"]);
     let script = HashMap::from([
         (
-            "cloudflare.com",
+            "ipinfo.io",
             VecDeque::from([
-                "HTTP/1.1 429 Too Many Requests\r\n\r\n".into(),
-                "HTTP/1.0 200 OK\r\n\r\nip=198.51.100.11\nloc=SG\n".into(),
+                "HTTP/1.1 429 Too Many Requests\r\n\r\n{}".into(),
+                "HTTP/1.0 200 OK\r\n\r\n{\"ip\":\"198.51.100.11\",\"country\":\"SG\"}".into(),
             ]),
         ),
         (
@@ -169,8 +169,8 @@ async fn transient_429_and_503_recover_via_bounded_retry_with_backoff() {
             ]),
         ),
         (
-            "ipinfo.io",
-            VecDeque::from(["HTTP/1.1 429 Too Many Requests\r\n\r\n{}".into()]),
+            "cloudflare.com",
+            VecDeque::from(["HTTP/1.1 429 Too Many Requests\r\n\r\n".into()]),
         ),
     ]);
     let (port, _) = scripted_socks(script, server).await;

@@ -29,6 +29,8 @@ fn bundle_round_trip_preserves_cookies_and_fingerprint_and_redacts_debug() {
     let exit = ExitAddress::Found {
         ip: "198.51.100.10".parse().unwrap(),
         country: Some("DE".into()),
+        timezone: None,
+        coords: None,
     };
     let snap = BrowserDeviceSnapshot::from_profile(&persona, &device, &resources, Some(&exit));
     assert_eq!(snap.exit_country.as_deref(), Some("DE"));

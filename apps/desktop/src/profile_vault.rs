@@ -236,9 +236,11 @@ pub async fn reveal_vault_entry(
 #[tauri::command]
 pub async fn add_vault_entry(
     app: AppHandle,
+    window: WebviewWindow,
     id: String,
     input: VaultEntryInputRequest,
 ) -> CommandResult<VaultEntrySummaryView> {
+    ensure_vault_scope(window.label(), &id)?;
     off_main::run(app, move |_, shared| {
         shared.core.prepare_secrets();
         let pid = views::profile_id(&id)?;

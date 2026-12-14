@@ -281,42 +281,42 @@
   }
 }
 
-/* anclav Carbon dark palette (docs/DESIGN.md §6): matte canvas #0b0b0b,
-   sidebar #111111, cards #121212, dialogs/raised #161616, popups #1b1b1b, fields #1e1e1e, hover #222222. */
+/* anclav Carbon dark palette (docs/DESIGN.md §6): matte canvas #0d0d0d,
+   sidebar/cards #171717, dialogs/raised #1c1c1c, popups/fields #222222, hover/border #262626. */
 :root {
   color-scheme: dark;
-  --background: #0b0b0b;
-  --app-chrome-background: #0b0b0b;
+  --background: #0d0d0d;
+  --app-chrome-background: #0d0d0d;
   --foreground: #ededed;
-  --card: #121212;
+  --card: #171717;
   --card-foreground: var(--foreground);
-  --popover: #161616;
+  --popover: #1c1c1c;
   --popover-foreground: var(--foreground);
-  /* Popups (`popup-surface`): opaque above cards/dialogs with 1 px #2a2a2a border. */
-  --popup: #1b1b1b;
-  --popup-border: #2a2a2a;
-  --popup-accent: #2a2a2a;
+  /* Popups (`popup-surface`): opaque above cards/dialogs with 1 px #303030 border. */
+  --popup: #222222;
+  --popup-border: #303030;
+  --popup-accent: #303030;
   /* Form controls (`Input`, `Select`, `Textarea`, `Checkbox`, `ColorPicker`):
-     elevated neutral fill clearly lighter than `#121212` cards and `#161616` dialogs. */
-  --field: #1e1e1e;
+     elevated neutral fill clearly lighter than `#171717` cards and `#1c1c1c` dialogs. */
+  --field: #222222;
   --primary: var(--brand-accent);
   --primary-foreground: var(--brand-accent-foreground);
-  --secondary: #161616;
+  --secondary: #1c1c1c;
   --secondary-foreground: var(--foreground);
-  --muted: #161616;
+  --muted: #1c1c1c;
   --muted-foreground: #a1a1a1;
   --placeholder: #8c8c8c;
   --secondary-label: #8c8c8c;
   --icon-muted: var(--muted-foreground);
-  --accent: #222222;
+  --accent: #262626;
   --accent-foreground: var(--foreground);
   --error: #cf4a44;
   --error-foreground: color-mix(in srgb, var(--error) 80%, var(--foreground));
   --error-surface: color-mix(in oklab, var(--destructive) 16%, transparent);
   --destructive: var(--error);
   --destructive-foreground: var(--error-foreground);
-  --border: #1e1e1e;
-  --input: #2a2a2a;
+  --border: #262626;
+  --input: #303030;
   /* Tab-only calm neutral focus ring (`shared/lib/tab-focus.ts`): hidden by
      default and revealed statically on `:root[data-tab-focus="on"]`, never accent/orange. */
   --ring-tab: color-mix(in oklab, var(--foreground) 32%, transparent);
@@ -329,7 +329,7 @@
   --warning: var(--color-amber-500);
   --warning-foreground: var(--color-amber-400);
   --warning-surface: color-mix(in oklab, var(--warning) 16%, transparent);
-  --sidebar: #111111;
+  --sidebar: #171717;
   --sidebar-foreground: var(--foreground);
   --sidebar-muted-foreground: var(--muted-foreground);
   --sidebar-row-hover: rgb(255 255 255 / 5%);

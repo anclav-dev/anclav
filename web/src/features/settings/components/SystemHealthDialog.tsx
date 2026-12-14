@@ -41,7 +41,7 @@ function statusWord(status: DoctorCheckStatus): string {
 
 function fixLabel(action: DoctorFixAction): string {
   switch (action) {
-    case 'download_image': return t('Open Machines & Storage')
+    case 'download_image': return t('Open Machines')
     case 'enable_ssh': return t('Enable SSH config')
     case 'open_integrations': return t('Open Integrations')
     case 'open_secrets': return t('Open Secret Store')
@@ -138,7 +138,7 @@ export function SystemHealthDialog({
     if (fixingId !== null) return
     if (action === 'download_image') { jump('machines', 'settings:guest-image'); return }
     if (action === 'open_integrations') { jump('integrations', 'settings:browser-extension'); return }
-    if (action === 'open_secrets') { jump('network', 'settings:secret-store'); return }
+    if (action === 'open_secrets') { jump('security', 'settings:secret-store'); return }
     setFixingId(checkId)
     try {
       if (action === 'enable_ssh') {

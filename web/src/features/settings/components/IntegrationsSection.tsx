@@ -1,10 +1,10 @@
-/* Settings → Integrations & Labs: SSH host config, MCP server, Browser
-   extension (Preview), and Remote Servers (Beta) behind a clean opt-in toggle
-   persisted in `STORAGE_KEYS.labsRemoteServers`. Existing server setups auto-
-   enable the toggle on first visit, and `settings:servers` spotlight jumps
-   expand Remote Servers automatically. */
+/* Settings → Integrations: SSH host config, MCP server, Browser extension
+   (Preview), and Remote Servers (Beta) behind a clean opt-in toggle persisted
+   in `STORAGE_KEYS.labsRemoteServers`. Existing server setups auto-enable the
+   toggle on first visit, and `settings:servers` spotlight jumps expand Remote
+   Servers automatically. */
 import { useEffect, useState } from 'react'
-import { FlaskConicalIcon, ServerIcon } from 'lucide-react'
+import { ServerIcon } from 'lucide-react'
 
 import { api, type AppSettings } from '~/shared/api'
 import { t } from '~/shared/i18n'
@@ -88,7 +88,7 @@ export function IntegrationsSection({ value, error, onRetry, onChange }: {
         </div>
       )}
       <BrowserExtensionSection layoutReady={layoutReady} />
-      <SettingsSection title={t('Labs')} icon={<FlaskConicalIcon aria-hidden />}>
+      <SettingsSection title={t('Remote Servers')} icon={<ServerIcon aria-hidden />}>
         <SettingsRow
           icon={<ServerIcon />}
           title={(

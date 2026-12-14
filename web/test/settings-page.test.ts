@@ -97,19 +97,17 @@ describe('Integrations search & SshSettings', () => {
   })
 })
 
-describe('Settings 6-section compression & Labs/Advanced flows', () => {
-  it('renders 6 sections in 2 balanced groups and opens #settings/terminal on the Terminal tab with Advanced collapsed', async () => {
+describe('Settings 8-section single-word nav & Advanced flows', () => {
+  it('renders 8 single-word sections in 2 groups and opens #settings/terminal directly with Advanced collapsed', async () => {
     assert.equal(SETTINGS_GROUPS.length, 2)
-    assert.deepEqual(SETTINGS_GROUPS.map(g => g.items.length), [3, 3])
+    assert.deepEqual(SETTINGS_GROUPS.map(g => g.items.length), [4, 4])
 
     window.location.hash = '#settings/terminal'
     api.appSettings = async () => sampleSettings()
     const { container } = renderUi(h(SettingsPage))
 
-    assert.equal(container.querySelectorAll('[data-settings-section]').length, 6)
-    const terminalTab = screen.getByRole('tab', { name: 'Terminal' })
-    assert.equal(terminalTab.getAttribute('aria-selected'), 'true')
-    assert.equal(window.location.hash, '#settings/appearance')
+    assert.equal(container.querySelectorAll('[data-settings-section]').length, 8)
+    assert.equal(window.location.hash, '#settings/terminal')
 
     const advBtn = await screen.findByRole('button', { name: /Advanced/ })
     assert.equal(advBtn.getAttribute('aria-expanded'), 'false')
@@ -118,7 +116,7 @@ describe('Settings 6-section compression & Labs/Advanced flows', () => {
     assert.ok(screen.getByText('Scrollback'))
   })
 
-  it('tucks EntryDefaultSection under Advanced routing on #settings/network and auto-expands on #settings/entry', async () => {
+  it('tucks EntryDefaultSection under Advanced routing on #settings/network, shows IP quality keys, and moves Secret Store to #settings/security', async () => {
     api.appSettings = async () => sampleSettings()
     api.listProxies = async () => []
     api.getDefaultEntry = async () => ({ kind: 'off', hasPassword: false })
@@ -126,11 +124,17 @@ describe('Settings 6-section compression & Labs/Advanced flows', () => {
 
     window.location.hash = '#settings/network'
     const first = renderUi(h(SettingsPage))
-    assert.ok(await screen.findByRole('heading', { name: 'Secret Store' }))
+    assert.ok(await screen.findByRole('heading', { name: 'IP quality' }))
+    assert.equal(screen.queryByRole('heading', { name: 'Secret Store' }), null)
     assert.equal(screen.queryByRole('heading', { name: 'Entry hop' }), null)
     await userClick(screen.getByRole('button', { name: 'Advanced routing' }))
     assert.ok(await screen.findByRole('heading', { name: 'Entry hop' }))
     first.unmount()
+
+    window.location.hash = '#settings/security'
+    const sec = renderUi(h(SettingsPage))
+    assert.ok(await screen.findByRole('heading', { name: 'Secret Store' }))
+    sec.unmount()
 
     window.location.hash = '#settings/entry'
     renderUi(h(SettingsPage))

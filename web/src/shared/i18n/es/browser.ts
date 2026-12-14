@@ -6,7 +6,7 @@ export const esBrowser: Record<string, string> = {
   'Browser is not available on a server': 'El navegador no está disponible en un servidor',
   'Profiles on a remote server do not have a local browser window.':
     'Los perfiles en un servidor remoto no tienen ventana de navegador local.',
-  'Open Settings → Machines & Storage': 'Abrir Ajustes → Máquinas y almacenamiento',
+  'Open Settings → Machines': 'Abrir Ajustes → Máquinas',
   'Restart the machine now?': '¿Reiniciar la máquina ahora?',
   'Restart now': 'Reiniciar ahora',
   'Later': 'Más tarde',

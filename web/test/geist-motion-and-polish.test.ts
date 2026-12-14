@@ -308,7 +308,7 @@ describe('Panic Lock customizable shortcut (app.lockAll)', () => {
     api.listProfiles = async () => []
     api.onProfiles = () => () => {}
 
-    window.location.hash = '#settings/network'
+    window.location.hash = '#settings/security'
     const page = renderUi(h(SettingsPage))
 
     const shortcutBtn = await waitFor(() => {

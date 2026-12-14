@@ -264,9 +264,9 @@ describe('embedded browser focus isolation and aspect-fit scaling', () => {
   })
 
   it('fills narrow and wide panes edge-to-edge while keeping chrome above minimum width and <= avail', () => {
-    assert.deepEqual(clampViewport([680, 800], [1920, 1080]), { width: 680, height: 800 })
-    assert.deepEqual(clampViewport([600, 800], [1920, 1080]), { width: 640, height: 853 })
-    assert.deepEqual(clampViewport([1600, 500], [1366, 768]), { width: 1366, height: 500 })
+    assert.deepEqual(clampViewport([1120, 800], [1920, 1080]), { width: 1120, height: 800 })
+    assert.deepEqual(clampViewport([800, 700], [1920, 1080]), { width: 1024, height: 896 })
+    assert.deepEqual(clampViewport([1600, 680], [1366, 768]), { width: 1366, height: 680 })
     assert.equal(clampViewport([0, 500], [1920, 1080]), null)
   })
 })

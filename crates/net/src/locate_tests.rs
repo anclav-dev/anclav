@@ -45,7 +45,7 @@ fn the_request_asks_the_page_of_its_host_and_nothing_else() {
     let r = String::from_utf8(request(&ECHO)).unwrap();
     assert_eq!(
         r,
-        "GET /cdn-cgi/trace HTTP/1.0\r\nHost: cloudflare.com\r\nAccept: text/plain\r\n\r\n"
+        "GET /cdn-cgi/trace HTTP/1.1\r\nHost: cloudflare.com\r\nAccept: text/plain\r\nConnection: close\r\n\r\n"
     );
 }
 

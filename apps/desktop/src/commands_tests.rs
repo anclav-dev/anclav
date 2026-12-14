@@ -69,6 +69,7 @@ fn a_browser_window_reaches_only_its_browser() {
         "view_write",
         "view_close",
         "list_vault_entries",
+        "add_vault_entry",
         "vault_totp_code",
         "copy_vault_field",
         "ui_settings",

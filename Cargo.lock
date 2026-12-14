@@ -102,7 +102,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-app"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "anclav-domain",
  "rand 0.9.5",
@@ -112,7 +112,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-cli"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "anclav-app",
  "anclav-domain",
@@ -140,7 +140,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-desktop"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "anclav-app",
  "anclav-domain",
@@ -175,7 +175,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-domain"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "base64 0.22.1",
  "crc32fast",
@@ -193,7 +193,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-guest-agent"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "anclav-domain",
  "anclav-guest-protocol",
@@ -212,7 +212,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-guest-protocol"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "anclav-domain",
  "serde",
@@ -222,7 +222,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-host-build"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "libc",
  "rustix",
@@ -235,7 +235,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-net"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "anclav-net",
  "arti-client",
@@ -262,7 +262,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-reach"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "anclav-app",
  "anclav-domain",
@@ -272,7 +272,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-release"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "anclav-app",
  "anclav-domain",
@@ -290,7 +290,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-remote"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "anclav-app",
  "anclav-domain",
@@ -311,7 +311,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-remote-helper"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "anyhow",
  "tempfile",
@@ -320,7 +320,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-runtime-krun"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "anclav-app",
  "anclav-domain",
@@ -337,7 +337,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-ssh"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "anclav-app",
  "anclav-domain",
@@ -347,7 +347,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-store-fs"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "anclav-app",
  "anclav-domain",
@@ -370,7 +370,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-sync"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "blake3",
  "caseless",
@@ -386,7 +386,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-vmm"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "anclav-domain",
  "anclav-guest-protocol",
@@ -406,7 +406,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-vmm-client"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "anclav-app",
  "anclav-domain",
@@ -416,7 +416,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-vmm-protocol"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "anclav-domain",
  "anclav-guest-protocol",
@@ -9164,7 +9164,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "anclav-domain",
  "anclav-release",

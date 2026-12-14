@@ -197,6 +197,8 @@ fn non_agent_profile_verifies_exit_or_skips_endpoints_without_probing_ai_hosts()
     *runtime.exit_addr.borrow_mut() = Some(ExitAddress::Found {
         ip: IpAddr::V4(Ipv4Addr::new(203, 0, 113, 9)),
         country: Some("NL".into()),
+        timezone: None,
+        coords: None,
     });
     let verified = svc.check(&p.id, &EntryRoute::Off, None).unwrap();
     assert_eq!(verified.status, ReadyStatus::Ready);

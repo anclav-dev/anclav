@@ -11,7 +11,7 @@ import { t } from '~/shared/i18n'
 import { InlineButton } from '~/shared/ui/button'
 import { Skeleton } from '~/shared/ui/skeleton'
 
-import { PASTE_KEYS, SWITCH_WINDOW_KEYS } from './keys'
+import { PASTE_DWELL_MS, PASTE_KEYS, SWITCH_WINDOW_KEYS } from './keys'
 import { keysFor } from './view-keys'
 import { applyViewportMode, planViewport, type ViewportPlan } from './view-crop'
 import { ViewChannel } from './view-channel'
@@ -94,16 +94,10 @@ export function BrowserSurface({
     switchWindow: () => {
       const view = rfb.current
       if (!view) return
-      for (const k of SWITCH_WINDOW_KEYS) view.sendKey(k.keysym, '', k.down)
+      for (const k of SWITCH_WINDOW_KEYS) view.sendKey(k.keysym, k.code ?? '', k.down)
       view.focus()
     },
-    pasteText: (text: string) => {
-      const view = rfb.current
-      if (!view) return
-      view.focus()
-      view.clipboardPasteFrom(text)
-      for (const k of PASTE_KEYS) view.sendKey(k.keysym, '', k.down)
-    },
+    pasteText: (text: string) => sendPasteWithDwell(rfb, text),
   }))
 
   const shown: Phase = phase.kind === 'live' && showing === null ? { kind: 'closed' }
@@ -167,6 +161,19 @@ export function BrowserSurface({
       {shown.kind === 'failed' ? <Failed error={shown.error} retry={again} /> : null}
     </div>
   )
+}
+
+function sendPasteWithDwell(rfb: React.RefObject<RFB | null>, text: string): void {
+  const view = rfb.current
+  if (!view) return
+  view.focus()
+  view.clipboardPasteFrom(text)
+  for (const k of PASTE_KEYS) if (k.down) view.sendKey(k.keysym, k.code ?? '', true)
+  setTimeout(() => {
+    const live = rfb.current
+    if (!live) return
+    for (const k of PASTE_KEYS) if (!k.down) live.sendKey(k.keysym, k.code ?? '', false)
+  }, PASTE_DWELL_MS)
 }
 
 function takePendingUrl(profileId: string | undefined, url: string | undefined, seq: number | undefined): string | undefined {

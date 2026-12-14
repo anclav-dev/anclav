@@ -6,8 +6,8 @@
    so the computer's keyboard layout is the one that counts. The window's own
    shortcuts (⌘W, ⌘Q, ⌘H, ⌘M, ⌘`, ⌃⌘F) stay the window's. */
 
-/** A key sent to the machine: an X keysym, pressed or released. */
-export type Key = { keysym: number; down: boolean }
+/** A key sent to the machine: an X keysym, pressed or released, with its XKB physical code. */
+export type Key = { keysym: number; down: boolean; code?: string }
 
 /** What of a key event counts here. */
 export type KeyIn = { key: string; code: string; meta: boolean; alt: boolean; ctrl: boolean; shift: boolean }
@@ -62,13 +62,15 @@ function placed(code: string): number | null {
   return PLACES[code] === undefined ? null : keysymOf(PLACES[code])
 }
 
-const tap = (keysym: number): Key[] => [{ keysym, down: true }, { keysym, down: false }]
+const keyEv = (keysym: number, down: boolean, code?: string): Key =>
+  code ? { keysym, down, code } : { keysym, down }
+const tap = (keysym: number, code?: string): Key[] => [keyEv(keysym, true, code), keyEv(keysym, false, code)]
 /** `keys` with `modifier` let go around them (it is held). */
-const releasing = (modifier: number, keys: Key[]): Key[] =>
-  [{ keysym: modifier, down: false }, ...keys, { keysym: modifier, down: true }]
+const releasing = (modifier: number, modCode: string, keys: Key[]): Key[] =>
+  [keyEv(modifier, false, modCode), ...keys, keyEv(modifier, true, modCode)]
 /** `keys` with `modifier` held around them. */
-const holding = (modifier: number, keys: Key[]): Key[] =>
-  [{ keysym: modifier, down: true }, ...keys, { keysym: modifier, down: false }]
+const holding = (modifier: number, modCode: string, keys: Key[]): Key[] =>
+  [keyEv(modifier, true, modCode), ...keys, keyEv(modifier, false, modCode)]
 
 const none = (): KeyOut => ({ keys: [], pass: false, paste: false, copy: false })
 const sent = (keys: Key[], more: Partial<KeyOut> = {}): KeyOut => ({ ...none(), keys, ...more })
@@ -97,58 +99,61 @@ export class KeyTranslator {
       // Option itself: only what it types.
       case 'Alt': return none()
       // The computer sends its state, not its presses.
-      case 'CapsLock': return sent(tap(XK.CapsLock))
+      case 'CapsLock': return sent(tap(XK.CapsLock, 'CapsLock'))
       // A character still being composed: the system finishes it.
       case 'Dead': return { ...none(), pass: true }
     }
     if (e.meta) return this.commanded(e)
     if (e.alt && e.code === 'Tab') {
       const shiftHeld = this.held.has('ShiftLeft') || this.held.has('ShiftRight')
-      const tab = e.shift && !shiftHeld ? holding(XK.ShiftL, tap(XK.Tab)) : tap(XK.Tab)
-      return sent(holding(XK.AltL, tab))
+      const tab = e.shift && !shiftHeld ? holding(XK.ShiftL, 'ShiftLeft', tap(XK.Tab, 'Tab')) : tap(XK.Tab, 'Tab')
+      return sent(holding(XK.AltL, 'AltLeft', tab))
     }
     const byWord = BY_WORD[e.key]
-    if (e.alt && byWord !== undefined) return sent(holding(XK.ControlL, tap(byWord)))
+    if (e.alt && byWord !== undefined) return sent(holding(XK.ControlL, 'ControlLeft', tap(byWord, e.code)))
     const keysym = NAMED[e.key] ?? keysymOf(e.key)
     return keysym === null ? none() : this.press(e.code, keysym)
   }
 
   up(e: KeyIn): KeyOut {
     if (e.key === 'Meta') return sent(this.releaseCommand())
-    if (e.key === 'CapsLock') return sent(tap(XK.CapsLock))
+    if (e.key === 'CapsLock') return sent(tap(XK.CapsLock, 'CapsLock'))
     const keys = this.held.get(e.code) ?? []
     this.held.delete(e.code)
-    return sent(keys.map(keysym => ({ keysym, down: false })))
+    return sent(keys.map(keysym => keyEv(keysym, false, e.code)))
   }
 
   /** Everything held is let go (the window lost the keys). */
   releaseAll(): Key[] {
-    const keys = [...this.held.values()].flat().map(keysym => ({ keysym, down: false }))
+    const keys: Key[] = []
+    for (const [code, list] of this.held) {
+      for (const keysym of list) keys.push(keyEv(keysym, false, code))
+    }
     this.held.clear()
     return [...keys, ...this.releaseCommand()]
   }
 
   /** The keys for Ctrl+V while ⌘ may have been let go meanwhile. */
   pasteKeys(): Key[] {
-    const v = tap(keysymOf('v') ?? 0)
-    return this.command ? v : holding(XK.ControlL, v)
+    const v = tap(keysymOf('v') ?? 0, 'KeyV')
+    return this.command ? v : holding(XK.ControlL, 'ControlLeft', v)
   }
 
   private press(code: string, keysym: number): KeyOut {
     this.held.set(code, [...(this.held.get(code) ?? []).filter(k => k !== keysym), keysym])
-    return sent([{ keysym, down: true }])
+    return sent([keyEv(keysym, true, code)])
   }
 
   private holdCommand(): Key[] {
     if (this.command) return []
     this.command = true
-    return [{ keysym: XK.ControlL, down: true }]
+    return [keyEv(XK.ControlL, true, 'ControlLeft')]
   }
 
   private releaseCommand(): Key[] {
     if (!this.command) return []
     this.command = false
-    return [{ keysym: XK.ControlL, down: false }]
+    return [keyEv(XK.ControlL, false, 'ControlLeft')]
   }
 
   /** A key with ⌘ (Control held in the machine). The computer sends no release
@@ -165,32 +170,35 @@ export class KeyTranslator {
 
   private shortcut(e: KeyIn): KeyOut | null {
     const digit = /^Digit([1-9])$/.exec(e.code)
-    if (digit) return sent(releasing(XK.ControlL, holding(XK.AltL, tap(keysymOf(digit[1]) ?? 0))))
+    if (digit) return sent(releasing(XK.ControlL, 'ControlLeft', holding(XK.AltL, 'AltLeft', tap(keysymOf(digit[1]) ?? 0, e.code))))
     switch (e.code) {
       case 'KeyV': return sent([], { paste: true })
-      case 'KeyC': case 'KeyX': return sent(tap(placed(e.code) ?? 0), { copy: true })
-      case 'ArrowLeft': return sent(releasing(XK.ControlL, tap(XK.Home)))
-      case 'ArrowRight': return sent(releasing(XK.ControlL, tap(XK.End)))
-      case 'ArrowUp': return sent(tap(XK.Home))
-      case 'ArrowDown': return sent(tap(XK.End))
-      case 'Backspace': return sent(releasing(XK.ControlL, [...holding(XK.ShiftL, tap(XK.Home)), ...tap(XK.BackSpace)]))
+      case 'KeyC': case 'KeyX': return sent(tap(placed(e.code) ?? 0, e.code), { copy: true })
+      case 'ArrowLeft': return sent(releasing(XK.ControlL, 'ControlLeft', tap(XK.Home, 'Home')))
+      case 'ArrowRight': return sent(releasing(XK.ControlL, 'ControlLeft', tap(XK.End, 'End')))
+      case 'ArrowUp': return sent(tap(XK.Home, 'Home'))
+      case 'ArrowDown': return sent(tap(XK.End, 'End'))
+      case 'Backspace': return sent(releasing(XK.ControlL, 'ControlLeft', [...holding(XK.ShiftL, 'ShiftLeft', tap(XK.Home, 'Home')), ...tap(XK.BackSpace, 'Backspace')]))
       case 'BracketLeft': case 'BracketRight': {
         const back = e.code === 'BracketLeft'
         // ⇧⌘[ and ⇧⌘]: the tab before or after.
-        if (e.shift) return sent(releasing(XK.ShiftL, tap(back ? XK.PageUp : XK.PageDown)))
-        return sent(releasing(XK.ControlL, holding(XK.AltL, tap(back ? XK.Left : XK.Right))))
+        if (e.shift) return sent(releasing(XK.ShiftL, 'ShiftLeft', tap(back ? XK.PageUp : XK.PageDown, back ? 'PageUp' : 'PageDown')))
+        return sent(releasing(XK.ControlL, 'ControlLeft', holding(XK.AltL, 'AltLeft', tap(back ? XK.Left : XK.Right, back ? 'ArrowLeft' : 'ArrowRight'))))
       }
     }
     const keysym = placed(e.code) ?? NAMED[e.key] ?? null
-    return keysym === null ? null : sent(tap(keysym))
+    return keysym === null ? null : sent(tap(keysym, e.code))
   }
 }
 
+/** Realistic human dwell (ms) between synthetic keydown and keyup on paste shortcuts. */
+export const PASTE_DWELL_MS = 35
+
 /** Alt+Tab key sequence for cycling guest browser windows (normal / Private). */
-export const SWITCH_WINDOW_KEYS: readonly Key[] = holding(XK.AltL, tap(XK.Tab))
+export const SWITCH_WINDOW_KEYS: readonly Key[] = holding(XK.AltL, 'AltLeft', tap(XK.Tab, 'Tab'))
 
 /** Ctrl+V key sequence for pasting clipboard text into the focused guest browser field. */
-export const PASTE_KEYS: readonly Key[] = holding(XK.ControlL, tap(keysymOf('v') ?? 0))
+export const PASTE_KEYS: readonly Key[] = holding(XK.ControlL, 'ControlLeft', tap(keysymOf('v') ?? 0, 'KeyV'))
 
 /** How long after ⌘C or ⌘X the machine's copy is taken, in milliseconds. */
 export const COPY_WINDOW_MS = 1000

@@ -77,12 +77,18 @@ impl Languages {
         &self.0
     }
 
-    /// What a browser set to a locale sends: the tag, then its language alone.
+    /// What a browser set to a locale sends: the tag, its base language, plus
+    /// `en-US` and `en` fallback for non-English locales (matching stock Firefox).
     pub fn of_locale(locale: &Locale) -> Self {
         let tag = LanguageTag::of_locale(locale);
         let mut tags = vec![tag.clone()];
-        if let (lang, Some(_)) = tag.parts() {
+        let (lang, region) = tag.parts();
+        if region.is_some() {
             tags.push(LanguageTag(lang.to_owned()));
+        }
+        if lang != "en" {
+            tags.push(LanguageTag("en-US".to_owned()));
+            tags.push(LanguageTag("en".to_owned()));
         }
         Self(tags)
     }

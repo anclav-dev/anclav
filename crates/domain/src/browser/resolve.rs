@@ -201,14 +201,24 @@ impl BrowserPersona {
         r.config.extend(self.media_keys(media));
         self.voice_keys(table, r);
         self.webgl_keys(table, r);
+        // Never allow regional DoH to bypass the VM's exit-routed DNS resolver.
+        r.prefs.push(("network.trr.mode", json!(5)));
+        // On 3+ GiB VMs, relax SpiderMonkey heap watermark & Fission webIsolated
+        // count above the minimal guest-agent floor so heavy anti-bot WASM runs smoothly.
+        if machine.memory_mib >= 3072 {
+            r.prefs
+                .push(("javascript.options.mem.high_water_mark", json!(256)));
+            r.prefs.push(("dom.ipc.processCount.webIsolated", json!(2)));
+        }
     }
 
-    /// Noise and Do Not Track. On honest Linux with all noise off (`Noise::OFF`),
-    /// no warning is emitted; partial off or claimed non-Linux OS still warns.
+    /// Noise and Do Not Track. Clean `Noise::OFF` (default) emits no warning on
+    /// any OS because injected canvas/audio/text noise triggers lie-detection on
+    /// Cloudflare/Arkose; partial noise states still warn.
     fn fingerprint(&self, r: &mut Resolution) {
         let seed = self.seed();
         let noise = self.noise();
-        let honest_linux_no_noise = self.os() == BrowserOs::Linux && noise == Noise::OFF;
+        let clean_no_noise = noise == Noise::OFF;
         for (on, key, value, setting) in [
             (
                 noise.canvas,
@@ -231,7 +241,7 @@ impl BrowserPersona {
         ] {
             if on {
                 r.config.insert(key.into(), json!(value));
-            } else if !honest_linux_no_noise {
+            } else if !clean_no_noise {
                 r.findings.push(warn(setting, Finding::NoiseOff));
             }
         }

@@ -6,7 +6,7 @@ export const zhBrowser: Record<string, string> = {
   'Browser is not available on a server': '远程服务器暂不支持浏览器',
   'Profiles on a remote server do not have a local browser window.':
     '远程服务器上的配置不提供本地浏览器窗口。',
-  'Open Settings → Machines & Storage': '打开设置 → 虚拟机与存储',
+  'Open Settings → Machines': '打开设置 → 机器',
   'Restart the machine now?': '立即重启虚拟机？',
   'Restart now': '立即重启',
   'Later': '稍后',

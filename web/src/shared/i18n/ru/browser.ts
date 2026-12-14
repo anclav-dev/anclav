@@ -6,7 +6,7 @@ export const ruBrowser: Record<string, string> = {
   'Browser is not available on a server': 'Браузер недоступен на сервере',
   'Profiles on a remote server do not have a local browser window.':
     'У профилей на удалённом сервере нет локального окна браузера.',
-  'Open Settings → Machines & Storage': 'Открыть Настройки → Машины и хранилище',
+  'Open Settings → Machines': 'Открыть Настройки → Машины',
   'Restart the machine now?': 'Перезапустить машину сейчас?',
   'Restart now': 'Перезапустить сейчас',
   'Later': 'Позже',

@@ -4,17 +4,30 @@ use std::net::{IpAddr, Ipv4Addr};
 
 use crate::Why;
 
-/// The exit's public address and its country (ISO 3166 alpha-2) when the
-/// service knows it.
+/// The exit's public address, country (ISO 3166 alpha-2), optional IANA
+/// timezone, and optional `(lat, lon)` coordinates in micro-degrees when the
+/// service knows them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Located {
     pub ip: IpAddr,
     pub country: Option<String>,
+    pub timezone: Option<String>,
+    pub coords: Option<(i32, i32)>,
 }
 
-/// Outcome of a multi-provider verified lookup: the resolved location, every
-/// independent observation collected, and whether at least two providers
-/// answered.
+impl Located {
+    /// Merges optional geo metadata (`timezone`, `coords`) from a consistent observation.
+    pub(crate) fn merge_meta(self, other: Self) -> Self {
+        Self {
+            ip: self.ip,
+            country: self.country.or(other.country),
+            timezone: self.timezone.or(other.timezone),
+            coords: self.coords.or(other.coords),
+        }
+    }
+}
+
+/// Outcome of a multi-provider verified lookup.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Verified {
     pub located: Located,
@@ -102,9 +115,10 @@ pub const ECHO_IPINFO: Echo = Echo {
     format: EchoFormat::Json,
 };
 
-/// Default provider chain for stream exits: Cloudflare primary, then two
-/// independent HTTPS JSON providers.
-pub const PROVIDERS: &[Echo] = &[ECHO, ECHO_COUNTRY_IS, ECHO_IPINFO];
+/// Default provider chain for stream exits: non-Cloudflare HTTPS JSON providers
+/// first (`ipinfo.io` supplies exact IANA timezone and coordinates without
+/// probing Cloudflare's edge with bare TLS), with Cloudflare trace last.
+pub const PROVIDERS: &[Echo] = &[ECHO_IPINFO, ECHO_COUNTRY_IS, ECHO];
 
 /// True when `why` indicates the entry hop or exit itself cannot carry traffic,
 /// so probing additional providers would waste time and must fail closed.
@@ -129,7 +143,7 @@ pub(crate) fn is_hop_failure(why: &Why) -> bool {
     )
 }
 
-/// The whole request. HTTP/1.0: the answer ends with the connection, no chunks.
+/// The whole request. HTTP/1.1 with `Connection: close`.
 pub(crate) fn request(echo: &Echo) -> Vec<u8> {
     request_for_host(echo, echo.host)
 }
@@ -141,7 +155,7 @@ pub(crate) fn request_for_host(echo: &Echo, host: &str) -> Vec<u8> {
         EchoFormat::Json => "application/json",
     };
     format!(
-        "GET {} HTTP/1.0\r\nHost: {host}\r\nAccept: {accept}\r\n\r\n",
+        "GET {} HTTP/1.1\r\nHost: {host}\r\nAccept: {accept}\r\nConnection: close\r\n\r\n",
         echo.path
     )
     .into_bytes()
@@ -187,6 +201,46 @@ pub(crate) fn answer(bytes: &[u8]) -> Location {
     answer_for(bytes, EchoFormat::Trace)
 }
 
+/// Validates a plausible IANA timezone identifier (e.g. `America/Los_Angeles` or `UTC`).
+fn valid_timezone(tz: &str) -> Option<String> {
+    let trimmed = tz.trim();
+    let ok = !trimmed.is_empty()
+        && trimmed.len() <= 64
+        && (trimmed == "UTC" || trimmed.contains('/'))
+        && trimmed
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b'_' | b'-' | b'+'));
+    ok.then(|| trimmed.to_owned())
+}
+
+#[allow(clippy::cast_possible_truncation, reason = "checked within ±180°")]
+fn parse_loc_coords(loc: &str) -> Option<(i32, i32)> {
+    let (lat_s, lon_s) = loc.trim().split_once(',')?;
+    let (lat, lon): (f64, f64) = (lat_s.trim().parse().ok()?, lon_s.trim().parse().ok()?);
+    ((-90.0..=90.0).contains(&lat) && (-180.0..=180.0).contains(&lon)).then(|| {
+        (
+            (lat * 1_000_000.0).round() as i32,
+            (lon * 1_000_000.0).round() as i32,
+        )
+    })
+}
+
+/// Decodes an HTTP/1.1 `Transfer-Encoding: chunked` body when present.
+fn decode_chunked(mut rest: &str) -> Option<String> {
+    let mut out = String::new();
+    loop {
+        let (size_line, after) = rest.split_once("\r\n")?;
+        let hex = size_line.split(';').next()?.trim();
+        let len = usize::from_str_radix(hex, 16).ok()?;
+        if len == 0 {
+            return Some(out);
+        }
+        let chunk = after.get(..len)?;
+        out.push_str(chunk);
+        rest = after.get(len..)?.strip_prefix("\r\n")?;
+    }
+}
+
 /// Parses an HTTP/1.x 200 response according to `format`.
 pub(crate) fn answer_for(bytes: &[u8], format: EchoFormat) -> Location {
     let unreadable = |detail: String| NotFound {
@@ -194,13 +248,27 @@ pub(crate) fn answer_for(bytes: &[u8], format: EchoFormat) -> Location {
         detail,
     };
     let text = String::from_utf8_lossy(bytes);
-    let Some((head, body)) = text.split_once("\r\n\r\n") else {
+    let Some((head, raw_body)) = text.split_once("\r\n\r\n") else {
         return Err(unreadable(format!("not an HTTP answer ({} bytes)", bytes.len())));
     };
     let status = head.lines().next().unwrap_or_default();
     if status.split_whitespace().nth(1) != Some("200") {
         return Err(unreadable(format!("the page answered «{status}»")));
     }
+    let chunked = head.lines().any(|line| {
+        let Some((name, val)) = line.split_once(':') else {
+            return false;
+        };
+        name.trim().eq_ignore_ascii_case("transfer-encoding") && val.to_ascii_lowercase().contains("chunked")
+    });
+    let decoded;
+    let body = if chunked {
+        decoded = decode_chunked(raw_body)
+            .ok_or_else(|| unreadable("the page has malformed chunked encoding".into()))?;
+        decoded.as_str()
+    } else {
+        raw_body
+    };
     match format {
         EchoFormat::Trace => parse_trace(body, &unreadable),
         EchoFormat::Json => parse_json(body, &unreadable),
@@ -217,22 +285,27 @@ fn parse_trace(body: &str, unreadable: &dyn Fn(String) -> NotFound) -> Location 
         .and_then(|ip| ip.parse().ok())
         .ok_or_else(|| unreadable("the page has no address".into()))?;
     let country = field("loc").and_then(valid_country);
-    Ok(Located { ip, country })
+    Ok(Located {
+        ip,
+        country,
+        timezone: None,
+        coords: None,
+    })
 }
 
 fn parse_json(body: &str, unreadable: &dyn Fn(String) -> NotFound) -> Location {
     let doc: serde_json::Value =
         serde_json::from_str(body.trim()).map_err(|_| unreadable("the page is not valid JSON".into()))?;
-    let ip = doc
-        .get("ip")
-        .and_then(serde_json::Value::as_str)
+    let field = |k: &str| doc.get(k).and_then(serde_json::Value::as_str);
+    let ip = field("ip")
         .and_then(|ip| ip.trim().parse().ok())
         .ok_or_else(|| unreadable("the page has no address".into()))?;
-    let country = doc
-        .get("country")
-        .and_then(serde_json::Value::as_str)
-        .and_then(valid_country);
-    Ok(Located { ip, country })
+    Ok(Located {
+        ip,
+        country: field("country").and_then(valid_country),
+        timezone: field("timezone").and_then(valid_timezone),
+        coords: field("loc").and_then(parse_loc_coords),
+    })
 }
 
 /// Whether two observations agree on IP (or are dual-stack IPv4+IPv6) and have
@@ -303,11 +376,17 @@ pub(crate) fn build_verified(observations: Vec<Located>) -> Verified {
                 .find(|o| consistent(chosen, o) && o.country.is_some())
                 .and_then(|o| o.country.clone())
         });
+    let mut located = Located {
+        ip: chosen.ip,
+        country,
+        timezone: chosen.timezone.clone(),
+        coords: chosen.coords,
+    };
+    for obs in observations.iter().filter(|o| consistent(chosen, o)) {
+        located = located.merge_meta(obs.clone());
+    }
     Verified {
-        located: Located {
-            ip: chosen.ip,
-            country,
-        },
+        located,
         observations,
         cross_checked,
     }

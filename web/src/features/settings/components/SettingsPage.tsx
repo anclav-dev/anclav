@@ -1,8 +1,8 @@
-/* Settings (veil's `screens/Settings.tsx` frame): section navigation on the
-   left (`SettingsSidebarNav`, 2 balanced groups of 3 items and search), a
-   breadcrumb on top (`SettingsBreadcrumb`), and the section on the right —
-   only it scrolls. The section is in the address `#settings/<section>`, so a
-   bookmark and «back» open the same one; legacy aliases remap cleanly. */
+/* Settings (veil's `screens/Settings.tsx` frame): clean single-word section
+   navigation on the left (`SettingsSidebarNav`, 8 sections in 2 groups +
+   search), a breadcrumb on top (`SettingsBreadcrumb`), and the section on the
+   right — only it scrolls. The section is in the address `#settings/<section>`,
+   so a bookmark and «back» open the same one; legacy aliases remap cleanly. */
 import { useEffect, useRef, useState } from 'react'
 import { ChevronRightIcon } from 'lucide-react'
 
@@ -14,15 +14,13 @@ import { InlineButton } from '~/shared/ui/button'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '~/shared/ui/collapsible'
 import { Skeleton } from '~/shared/ui/skeleton'
 import { Spotlight } from '~/shared/ui/spotlight'
-import { Tabs, TabsList, TabsPanel, TabsTab } from '~/shared/ui/tabs'
 
-import {
-  appearanceTabFromHash, hashOfSection, sectionFromHash, type AppearanceTab, type SettingsSectionId,
-} from '../model'
+import { hashOfSection, sectionFromHash, type SettingsSectionId } from '../model'
 import { AboutSettings, GeneralSettings } from './AppSections'
 import { AppearanceSettings } from './AppearanceSettings'
 import { EntryDefaultSection } from './EntryDefaultSection'
 import { IntegrationsSection } from './IntegrationsSection'
+import { IpQualityKeysSection } from './IpQualityKeysSection'
 import { MachineSettings } from './MachineSections'
 import { ImageSettings } from './ProfileSections'
 import { ProxyLibrarySection } from './ProxyLibrarySection'
@@ -36,7 +34,7 @@ import { TerminalSettingsSection } from './TerminalSections'
 const SECTION_SPOTLIGHTS: Partial<Record<SettingsSectionId, readonly SpotlightTarget[]>> = {
   keyboard: ['settings:keybinding:lock-all'],
   machines: ['settings:guest-image'],
-  network: ['settings:secret-store'],
+  security: ['settings:secret-store'],
   integrations: ['settings:browser-extension', 'settings:servers'],
 }
 
@@ -51,9 +49,6 @@ function isEntryHash(hash: string): boolean {
 
 export function SettingsPage() {
   const [section, setSection] = useState<SettingsSectionId>(() => sectionFromHash(window.location.hash))
-  const [appearanceTab, setAppearanceTab] = useState<AppearanceTab>(
-    () => appearanceTabFromHash(window.location.hash) ?? 'appearance',
-  )
   const [entryDefaultOpen, setEntryDefaultOpen] = useState(() => isEntryHash(window.location.hash))
   const lastHashRef = useRef(window.location.hash)
 
@@ -64,8 +59,6 @@ export function SettingsPage() {
       lastHashRef.current = hash
       if (!hash.startsWith('#settings')) return
       setSection(sectionFromHash(hash))
-      const nextTab = appearanceTabFromHash(hash)
-      if (nextTab) setAppearanceTab(nextTab)
       if (isEntryHash(hash)) setEntryDefaultOpen(true)
     }
     window.addEventListener('hashchange', onHash)
@@ -108,46 +101,19 @@ export function SettingsPage() {
             data-settings-section-body={section}
             className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-8 pt-6 pb-10 animate-section-in motion-reduce:animate-none narrow:px-4"
           >
-            {section === 'keyboard' ? <KeyboardSettings />
-              : section === 'appearance' ? (
-                <AppearanceAndTerminalSection tab={appearanceTab} onTabChange={setAppearanceTab} />
-              ) : section === 'general' ? (
-                <>
-                  <GeneralSettings value={value} error={!value ? loadError : null}
-                    onRetry={reload} onChange={setChanged} />
-                  {value ? (
-                    <AboutSettings
-                      value={value.about}
-                      onNavigateSection={(nextSection, target) => {
-                        requestSpotlight(target)
-                        setSection(nextSection)
-                      }}
-                      onSettingsChange={setChanged}
-                    />
-                  ) : null}
-                </>
-              ) : section === 'network' ? (
-                <NetworkAndSecuritySection
-                  value={value}
-                  error={loadError}
-                  onRetry={reload}
-                  onChange={setChanged}
-                  advancedOpen={entryDefaultOpen}
-                  onAdvancedOpenChange={setEntryDefaultOpen}
-                  onOpenLockShortcut={() => {
-                    requestSpotlight('settings:keybinding:lock-all')
-                    setSection('keyboard')
-                  }}
-                />
-              ) : section === 'integrations' ? (
-                <IntegrationsSection value={value} error={loadError} onRetry={reload} onChange={setChanged} />
-              ) : value ? (
-                <MachinesAndStorageSection value={value} onChange={setChanged} />
-              ) : loadError ? (
-                <SettingsLoadError message={loadError} onRetry={reload} />
-              ) : (
-                <SettingsLoadingCard />
-              )}
+            <SettingsSectionContent
+              section={section}
+              value={value}
+              error={loadError}
+              onRetry={reload}
+              onChange={setChanged}
+              entryDefaultOpen={entryDefaultOpen}
+              onEntryDefaultOpenChange={setEntryDefaultOpen}
+              onNavigateSection={(nextSection, target) => {
+                if (target) requestSpotlight(target)
+                setSection(nextSection)
+              }}
+            />
           </div>
         </div>
       </div>
@@ -155,38 +121,60 @@ export function SettingsPage() {
   )
 }
 
-function AppearanceAndTerminalSection({ tab, onTabChange }: {
-  tab: AppearanceTab
-  onTabChange: (next: AppearanceTab) => void
-}) {
-  return (
-    <Tabs value={tab} onValueChange={onTabChange}>
-      <TabsList aria-label={t('Appearance & Terminal')}>
-        <TabsTab value="appearance">{t('Appearance')}</TabsTab>
-        <TabsTab value="terminal">{t('Terminal')}</TabsTab>
-      </TabsList>
-      <TabsPanel value="appearance">
-        <div className="flex flex-col gap-8 pt-5">
-          {tab === 'appearance' ? <AppearanceSettings /> : null}
-        </div>
-      </TabsPanel>
-      <TabsPanel value="terminal">
-        <div className="flex flex-col gap-8 pt-5">
-          {tab === 'terminal' ? <TerminalSettingsSection /> : null}
-        </div>
-      </TabsPanel>
-    </Tabs>
-  )
-}
-
-function NetworkAndSecuritySection({ value, error, onRetry, onChange, advancedOpen, onAdvancedOpenChange, onOpenLockShortcut }: {
+function SettingsSectionContent({
+  section, value, error, onRetry, onChange, entryDefaultOpen, onEntryDefaultOpenChange, onNavigateSection,
+}: {
+  section: SettingsSectionId
   value: AppSettings | null
   error: string | null
   onRetry: () => void
   onChange: (next: AppSettings) => void
+  entryDefaultOpen: boolean
+  onEntryDefaultOpenChange: (open: boolean) => void
+  onNavigateSection: (nextSection: SettingsSectionId, target?: SpotlightTarget) => void
+}) {
+  if (section === 'keyboard') return <KeyboardSettings />
+  if (section === 'appearance') return <AppearanceSettings />
+  if (section === 'terminal') return <TerminalSettingsSection />
+  if (section === 'general') {
+    return (
+      <>
+        <GeneralSettings value={value} error={!value ? error : null} onRetry={onRetry} onChange={onChange} />
+        {value ? (
+          <AboutSettings
+            value={value.about}
+            onNavigateSection={(nextSection, target) => onNavigateSection(nextSection, target)}
+            onSettingsChange={onChange}
+          />
+        ) : null}
+      </>
+    )
+  }
+  if (section === 'network') {
+    return <NetworkSettingsSection advancedOpen={entryDefaultOpen} onAdvancedOpenChange={onEntryDefaultOpenChange} />
+  }
+  if (section === 'security') {
+    return (
+      <SecuritySettingsSection
+        value={value}
+        error={error}
+        onRetry={onRetry}
+        onChange={onChange}
+        onOpenLockShortcut={() => onNavigateSection('keyboard', 'settings:keybinding:lock-all')}
+      />
+    )
+  }
+  if (section === 'integrations') {
+    return <IntegrationsSection value={value} error={error} onRetry={onRetry} onChange={onChange} />
+  }
+  if (value) return <MachinesSettingsSection value={value} onChange={onChange} />
+  if (error) return <SettingsLoadError message={error} onRetry={onRetry} />
+  return <SettingsLoadingCard />
+}
+
+function NetworkSettingsSection({ advancedOpen, onAdvancedOpenChange }: {
   advancedOpen: boolean
   onAdvancedOpenChange: (open: boolean) => void
-  onOpenLockShortcut: () => void
 }) {
   return (
     <>
@@ -203,6 +191,20 @@ function NetworkAndSecuritySection({ value, error, onRetry, onChange, advancedOp
           </div>
         </CollapsiblePanel>
       </Collapsible>
+      <IpQualityKeysSection />
+    </>
+  )
+}
+
+function SecuritySettingsSection({ value, error, onRetry, onChange, onOpenLockShortcut }: {
+  value: AppSettings | null
+  error: string | null
+  onRetry: () => void
+  onChange: (next: AppSettings) => void
+  onOpenLockShortcut: () => void
+}) {
+  return (
+    <>
       <SecretsSettings />
       {value ? <PrivacySettings value={value.privacy} onChange={onChange} onOpenShortcut={onOpenLockShortcut} />
         : error ? <SettingsLoadError message={error} onRetry={onRetry} />
@@ -230,7 +232,7 @@ function SettingsLoadingCard() {
   )
 }
 
-function MachinesAndStorageSection({ value, onChange }: {
+function MachinesSettingsSection({ value, onChange }: {
   value: AppSettings
   onChange: (next: AppSettings) => void
 }) {

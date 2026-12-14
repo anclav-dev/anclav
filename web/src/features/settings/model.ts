@@ -1,34 +1,39 @@
 /* «Settings» sections (veil's `lib/settingsNav.ts`, our sections): one table
    from which the side navigation, the breadcrumb and the address
    (`#settings/<section>`) are drawn, and the section search looks by the
-   section's name and words. As in T3: sections in groups, each with an icon
-   and a short name. Pure rules, no React. */
+   section's name and words. Clean single-word sections in 2 groups, each with
+   a distinct icon. Pure rules, no React. */
 import { t } from '~/shared/i18n'
 
 export type SettingsSectionId =
   | 'general'
   | 'appearance'
+  | 'terminal'
   | 'keyboard'
   | 'machines'
   | 'network'
+  | 'security'
   | 'integrations'
-
-export type AppearanceTab = 'appearance' | 'terminal'
 
 /** Legacy `#settings/<section>` aliases kept for bookmarks, tests, and deep links. */
 const LEGACY_SECTION_ALIASES: Record<string, SettingsSectionId> = {
   about: 'general',
-  terminal: 'appearance',
+  'appearance-terminal': 'appearance',
   image: 'machines',
   storage: 'machines',
+  'machines-storage': 'machines',
   proxies: 'network',
   entry: 'network',
-  secrets: 'network',
-  privacy: 'network',
+  'network-security': 'network',
+  secrets: 'security',
+  privacy: 'security',
+  vault: 'security',
   servers: 'integrations',
   ssh: 'integrations',
   mcp: 'integrations',
   extension: 'integrations',
+  labs: 'integrations',
+  'integrations-labs': 'integrations',
 }
 
 export type SettingsNavItem = {
@@ -45,16 +50,18 @@ export const SETTINGS_GROUPS: SettingsNavGroup[] = [
     heading: t('Workspace'),
     items: [
       { id: 'general', label: t('General'), words: t('language english russian menu bar version build about updates diagnostics') },
-      { id: 'appearance', label: t('Appearance & Terminal'), words: t('appearance colours palette background surface sidebar panels foreground accent theme code syntax font typography motion contrast popups terminal shell size line cursor scrollback copy paste option meta bell window greeting welcome logo') },
-      { id: 'keyboard', label: t('Keyboard'), words: t('shortcuts keys hotkeys sidebar settings new profile') },
+      { id: 'appearance', label: t('Appearance'), words: t('appearance colours palette background surface sidebar panels foreground accent theme code syntax font typography motion contrast popups') },
+      { id: 'terminal', label: t('Terminal'), words: t('terminal shell font size line cursor scrollback copy paste option meta bell window greeting welcome logo') },
+      { id: 'keyboard', label: t('Keyboard'), words: t('shortcuts keys hotkeys sidebar settings new profile panic lock') },
     ],
   },
   {
     heading: t('Environment'),
     items: [
-      { id: 'machines', label: t('Machines & Storage'), words: t('idle unused stop memory minutes sleep agents update automatically vm runtime image kernel debian import build version storage cache installers binary disk space clear') },
-      { id: 'network', label: t('Network & Security'), words: t('proxy socks5 http exit library import bulk check ping country entry hop hide proxy ip tor wireguard ssh tunnel secrets secret store passwords keys keychain 1password bitwarden password manager vault folder collection unlock move recovery panic lock connection log days size clear logs history privacy metadata exif gps upload strip') },
-      { id: 'integrations', label: t('Integrations & Labs'), words: t('ssh config host include agent cursor zed claude code claude desktop orca t3 opencode herdr terminal mcp model context protocol stdio tools extension preview cookies session transfer chrome brave firefox labs remote servers beta linux kvm route around the clock') },
+      { id: 'machines', label: t('Machines'), words: t('idle unused stop memory minutes sleep agents update automatically vm runtime image kernel debian import build version storage cache installers binary disk space clear') },
+      { id: 'network', label: t('Network'), words: t('proxy socks5 http exit library import bulk check ping country entry hop hide proxy ip tor wireguard ssh tunnel reputation quality ipqs ipdata abuseipdb api keys') },
+      { id: 'security', label: t('Security'), words: t('secrets secret store passwords keys keychain 1password bitwarden password manager vault folder collection unlock move recovery panic lock connection log days size clear logs history privacy metadata exif gps upload strip') },
+      { id: 'integrations', label: t('Integrations'), words: t('ssh config host include agent cursor zed claude code claude desktop orca t3 opencode herdr terminal mcp model context protocol stdio tools extension preview cookies session transfer chrome brave firefox remote servers beta linux kvm route around the clock') },
     ],
   },
 ]
@@ -83,16 +90,6 @@ export function sectionFromHash(hash: string): SettingsSectionId {
   const [tab, section = ''] = hash.replace(/^#/, '').split('/')
   if (tab !== 'settings') return DEFAULT_SECTION
   return resolveSettingsSection(section) ?? DEFAULT_SECTION
-}
-
-/** When `#settings/terminal` or `#settings/appearance` is visited, returns the
- *  corresponding inner tab of «Appearance & Terminal», or `null` otherwise. */
-export function appearanceTabFromHash(hash: string): AppearanceTab | null {
-  const [tab, section = ''] = hash.replace(/^#/, '').split('/')
-  if (tab !== 'settings') return null
-  if (section === 'terminal') return 'terminal'
-  if (section === 'appearance') return 'appearance'
-  return null
 }
 
 export function hashOfSection(id: SettingsSectionId): string {

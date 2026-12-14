@@ -54,6 +54,8 @@ fn where_the_exit_is_stays_in_memory() {
     let found = ExitAddress::Found {
         ip: [203, 0, 113, 7].into(),
         country: Some("NL".into()),
+        timezone: None,
+        coords: None,
     };
     b.set_located(found.clone());
     b.set(Phase::Ready, |_| {});
