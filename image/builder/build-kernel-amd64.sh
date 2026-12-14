@@ -142,7 +142,7 @@ cd "$KSRC"
   --disable CONFIG_BLK_DEV_NVME \
   --disable CONFIG_INFINIBAND
 
-yes "" | make olddefconfig >/dev/null
+make ARCH=x86_64 olddefconfig >/dev/null
 
 grep -qx 'CONFIG_VIRTIO_MMIO=y' .config || { echo "CONFIG_VIRTIO_MMIO=y missing" >&2; exit 1; }
 grep -qx 'CONFIG_VIRTIO_MMIO_CMDLINE_DEVICES=y' .config || { echo "CONFIG_VIRTIO_MMIO_CMDLINE_DEVICES=y missing" >&2; exit 1; }
@@ -151,14 +151,14 @@ grep -qx 'CONFIG_VIRTIO_BLK=y' .config || { echo "CONFIG_VIRTIO_BLK=y missing" >
 grep -qx 'CONFIG_VIRTIO_VSOCKETS=y' .config || { echo "CONFIG_VIRTIO_VSOCKETS=y missing" >&2; exit 1; }
 
 echo "building Linux $KVER (vmlinux + modules) with $(nproc) jobs..."
-make -j"$(nproc)" vmlinux modules
+make ARCH=x86_64 -j"$(nproc)" vmlinux modules
 
 ART="$WORK/art"
 mkdir -p "$ART" "$WORK/modroot"
 cp vmlinux "$ART/vmlinux"
 strip --strip-debug "$ART/vmlinux"
 cp .config "$ART/config"
-make INSTALL_MOD_PATH="$WORK/modroot" INSTALL_MOD_STRIP=1 modules_install >/dev/null
+make ARCH=x86_64 INSTALL_MOD_PATH="$WORK/modroot" INSTALL_MOD_STRIP=1 modules_install >/dev/null
 rm -f "$WORK/modroot/lib/modules/$KVER/build" "$WORK/modroot/lib/modules/$KVER/source"
 tar -I 'zstd -T0 -6' -cf "$ART/modules.tar.zst" -C "$WORK/modroot/lib/modules" "$KVER"
 printf '%s\n' "$KVER" > "$ART/kernel.release"
