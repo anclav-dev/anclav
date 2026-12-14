@@ -137,7 +137,7 @@ Linux KVM(커널 >= 6.15) 서버로 프로필을 옮겨 AES-256 암호화 스토
 - **[Session Transfer v2](https://docs.anclav.sh/ko/device-persona-and-browser/)**: 호스트 브라우저를 건드리지 않고 프로필 간 쿠키 및 세션을 안전하게 이동.
 - **[암호화 `.anclav` 번들](https://docs.anclav.sh/ko/cli-reference/)**: Argon2id + XChaCha20-Poly1305 스트리밍 암호화 백업 및 복원.
 - **[격리 진단 (`anclav probe`)](https://docs.anclav.sh/ko/security-model/)**: 출구 고정, DNS, IPv6, LAN 차단, 호스트 무노출을 20개 항목으로 자동 검증.
-- **[호스트 MCP 브리지 (`anclav mcp`)](https://docs.anclav.sh/ko/ssh-and-workspaces/)**: 시크릿 접근 및 파괴적 삭제 도구가 없는 경량 호스트 stdio MCP 서버.
+- **[호스트 MCP 브리지 (`anclav mcp`)](https://docs.anclav.sh/ko/ssh-and-workspaces/)** 및 **[에이전트 설정 가이드 (`/agent.md`)](https://anclav.sh/agent.md)**: 시크릿 접근 및 삭제 도구가 없는 경량 호스트 stdio MCP 서버와 Codex, Antigravity, Cursor, Claude에서 1프롬프트로 설치·검증하는 자동 설정 문서.
 - **[제로 텔레메트리 & root 불필요](https://anclav.sh/ko/privacy-policy/)**: 앱과 CLI 모두 텔레메트리 없음, 계정 불필요, `sudo` 불필요.
 
 ---

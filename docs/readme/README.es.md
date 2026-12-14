@@ -137,7 +137,7 @@ Mueve perfiles a tus propios servidores Linux KVM (kernel >= 6.15) con almacenam
 - **[Session Transfer v2](https://docs.anclav.sh/es/device-persona-and-browser/)**: mueve sesiones y cookies entre perfiles sin tocar los navegadores del host.
 - **[Paquetes cifrados `.anclav`](https://docs.anclav.sh/es/cli-reference/)**: exportación y restauración en flujo con Argon2id + XChaCha20-Poly1305.
 - **[Verificación (`anclav probe`)](https://docs.anclav.sh/es/security-model/)**: 20 comprobaciones automáticas de salida fijada, DNS, IPv6, bloqueo LAN y cero fugas.
-- **[Puente MCP en host (`anclav mcp`)](https://docs.anclav.sh/es/ssh-and-workspaces/)**: servidor stdio compacto en el host sin acceso a secretos ni comandos destructivos.
+- **[Puente MCP en host (`anclav mcp`)](https://docs.anclav.sh/es/ssh-and-workspaces/)** y **[Guía para agentes (`/agent.md`)](https://anclav.sh/agent.md)**: servidor stdio en el host (sin acceso a secretos ni borrado) más una guía legible por máquina para instalar y verificar `anclav` en 1 prompt desde Codex, Antigravity, Cursor o Claude.
 - **[Cero telemetría y sin root](https://anclav.sh/es/privacy-policy/)**: ni la app ni la CLI envían telemetría, no requieren cuenta ni `sudo`.
 
 ---

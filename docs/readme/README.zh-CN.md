@@ -137,7 +137,7 @@ API 密钥保留在 Keychain、1Password 或 Bitwarden，仅在启动时注入�
 - **[Session Transfer v2](https://docs.anclav.sh/zh/device-persona-and-browser/)**：在配置之间干净迁移浏览器会话与 Cookie，不触碰宿主机浏览器。
 - **[加密 `.anclav` 归档](https://docs.anclav.sh/zh/cli-reference/)**：基于 Argon2id + XChaCha20-Poly1305 的流式完整配置导出与恢复。
 - **[隔离自检 (`anclav probe`)](https://docs.anclav.sh/zh/security-model/)**：20 项自动化检查，验证出口锁定、DNS、IPv6、局域网阻断与零宿主泄露。
-- **[宿主机 MCP 桥接 (`anclav mcp`)](https://docs.anclav.sh/zh/ssh-and-workspaces/)**：运行于宿主机的精简 stdio MCP 服务，无密钥读取且无破坏性删除工具。
+- **[宿主机 MCP 桥接 (`anclav mcp`)](https://docs.anclav.sh/zh/ssh-and-workspaces/)** 与 **[智能体安装指南 (`/agent.md`)](https://anclav.sh/agent.md)**：运行于宿主机的精简 stdio MCP 服务（无密钥读取且无删除工具），以及面向 Codex、Antigravity、Cursor 和 Claude 的单提示词安装与校验文档。
 - **[零遥测、免 Root](https://anclav.sh/zh/privacy-policy/)**：应用与 CLI 零遥测、无需账号、无需 `sudo`。
 
 ---

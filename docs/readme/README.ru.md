@@ -137,7 +137,7 @@ API-ключи хранятся в Keychain, 1Password или Bitwarden и за�
 - **[Session Transfer v2](https://docs.anclav.sh/ru/device-persona-and-browser/)**: перенос кук и сессий между профилями без привязки к основному браузеру хоста.
 - **[Зашифрованные архивы `.anclav`](https://docs.anclav.sh/ru/cli-reference/)**: потоковый экспорт и восстановление профилей с Argon2id + XChaCha20-Poly1305.
 - **[Проверка изоляции (`anclav probe`)](https://docs.anclav.sh/ru/security-model/)**: 20 автоматических проверок выхода, DNS, IPv6, LAN и отсутствия утечек хоста.
-- **[Хост-мост MCP (`anclav mcp`)](https://docs.anclav.sh/ru/ssh-and-workspaces/)**: компактный stdio MCP-сервер на хосте без доступа к секретам и без деструктивного удаления.
+- **[Хост-мост MCP (`anclav mcp`)](https://docs.anclav.sh/ru/ssh-and-workspaces/)** и **[Гайд для агентов (`/agent.md`)](https://anclav.sh/agent.md)**: компактный host stdio MCP-сервер (без доступа к секретам и без удаления) плюс машиночитаемая инструкция для установки и проверки `anclav` за 1 промпт из Codex, Antigravity, Cursor или Claude.
 - **[Ноль телеметрии и без root](https://anclav.sh/ru/privacy-policy/)**: приложение и CLI не отправляют телеметрию, не требуют аккаунта и работают без `sudo`.
 
 ---
