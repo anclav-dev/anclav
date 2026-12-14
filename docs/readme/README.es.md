@@ -52,11 +52,11 @@ Cada perfil arranca su propio kernel Linux 6.12 en Apple Hypervisor.framework co
 
 Cada VM tiene su propia pila de red smoltcp en espacio de usuario: WireGuard, SOCKS5, HTTP, cadenas Tor o totalmente offline (`--exit none`). LAN privada e IPv6 bloqueados; si el túnel cae, el tráfico se detiene con 0 B vía host.
 
-[Redes](https://docs.anclav.sh/es/networking/) · [Modelo de seguridad →](https://docs.anclav.sh/es/security-model/)
+[Redes](https://docs.anclav.sh/es/network-exits/) · [Modelo de seguridad →](https://docs.anclav.sh/es/security-model/)
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/es/networking/"><picture><source srcset="../../.github/assets/features/network.webp" type="image/webp"><img src="../../.github/assets/features/network.png" alt="Demo animada de red en anclav verificando el bloqueo de salida WireGuard DE, deteniéndose en fail-closed con 0 B por el host al caer el túnel y restaurando" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/es/network-exits/"><picture><source srcset="../../.github/assets/features/network.webp" type="image/webp"><img src="../../.github/assets/features/network.png" alt="Demo animada de red en anclav verificando el bloqueo de salida WireGuard DE, deteniéndose en fail-closed con 0 B por el host al caer el túnel y restaurando" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -66,11 +66,11 @@ Cada VM tiene su propia pila de red smoltcp en espacio de usuario: WireGuard, SO
 
 Abre cualquier proyecto aislado en 1 clic desde Cursor, Zed, VS Code, Windsurf o Antigravity, y conecta gestores como Claude Desktop, Codex, OpenCode, T3 Code y cmux sobre virtio-vsock local sin puertos TCP abiertos.
 
-[Editores y SSH →](https://docs.anclav.sh/es/ssh-and-editors/)
+[Editores y SSH →](https://docs.anclav.sh/es/ssh-and-workspaces/)
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/es/ssh-and-editors/"><picture><source srcset="../../.github/assets/features/editors.webp" type="image/webp"><img src="../../.github/assets/features/editors.png" alt="Demo animada de anclav Control Hub abriendo el selector con Cursor, Zed, VS Code, Windsurf, Antigravity, Claude Desktop, OpenCode, Codex, T3 Code, Orca, herdr y cmux" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/es/ssh-and-workspaces/"><picture><source srcset="../../.github/assets/features/editors.webp" type="image/webp"><img src="../../.github/assets/features/editors.png" alt="Demo animada de anclav Control Hub abriendo el selector con Cursor, Zed, VS Code, Windsurf, Antigravity, Claude Desktop, OpenCode, Codex, T3 Code, Orca, herdr y cmux" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -80,11 +80,11 @@ Abre cualquier proyecto aislado en 1 clic desde Cursor, Zed, VS Code, Windsurf o
 
 Las claves API permanecen en Keychain, 1Password o Bitwarden y entran solo en la RAM de la sesión invitada (0 B en disco). La sincronización bidireccional BLAKE3 retiene `.git/hooks` y `.mcp.json` para revisión manual.
 
-[Bóvedas](https://docs.anclav.sh/es/secret-stores/) · [Registro TLS →](https://docs.anclav.sh/es/ai-agents/)
+[Bóvedas](https://docs.anclav.sh/es/secrets-and-proxy/) · [Registro TLS →](https://docs.anclav.sh/es/ssh-and-workspaces/)
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/es/ai-agents/"><picture><source srcset="../../.github/assets/features/sync.webp" type="image/webp"><img src="../../.github/assets/features/sync.png" alt="Demo animada de proyectos en anclav expandiendo web-console y abriendo el diff BLAKE3 de .git/hooks/post-checkout retenido" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/es/ssh-and-workspaces/"><picture><source srcset="../../.github/assets/features/sync.webp" type="image/webp"><img src="../../.github/assets/features/sync.png" alt="Demo animada de proyectos en anclav expandiendo web-console y abriendo el diff BLAKE3 de .git/hooks/post-checkout retenido" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -94,7 +94,7 @@ Las claves API permanecen en Keychain, 1Password o Bitwarden y entran solo en la
 
 Completa inicios de sesión OAuth o navega de forma privada dentro de Camoufox integrado en la misma salida de red del perfil, con identidad de hardware por VM (`MIDR_EL1`, ISO de fuentes) y Vault + TOTP local en XChaCha20.
 
-[Navegador privado](https://anclav.sh/es/privacy/) · [Docs →](https://docs.anclav.sh/es/isolated-browser/)
+[Navegador privado](https://anclav.sh/es/privacy/) · [Docs →](https://docs.anclav.sh/es/device-persona-and-browser/)
 
 </td>
 <td width="50%">
@@ -108,7 +108,7 @@ Completa inicios de sesión OAuth o navega de forma privada dentro de Camoufox i
 
 Todo lo disponible en la app de escritorio funciona desde una única CLI en Rust. Para compilaciones nativas con Xcode, `host-build` ejecuta proyectos sincronizados en un sandbox macOS Seatbelt offline sobre `vsock:7003` tras tu aprobación.
 
-[Referencia CLI](https://docs.anclav.sh/es/cli-reference/) · [Host Build →](https://docs.anclav.sh/es/host-build/)
+[Referencia CLI](https://docs.anclav.sh/es/cli-reference/) · [Host Build →](https://docs.anclav.sh/es/ssh-and-workspaces/)
 
 </td>
 <td width="50%">
@@ -134,10 +134,10 @@ Mueve perfiles a tus propios servidores Linux KVM (kernel >= 6.15) con almacenam
 **También incluido:**
 
 - **[Tres perfiles predefinidos](https://anclav.sh/es/privacy/)**: alterna entre `AI Agent`, `Private Browser` y `Clean Linux` (sin herramientas de IA, sin navegador, modo offline opcional).
-- **[Session Transfer v2](https://docs.anclav.sh/es/isolated-browser/)**: mueve sesiones y cookies entre perfiles sin tocar los navegadores del host.
+- **[Session Transfer v2](https://docs.anclav.sh/es/device-persona-and-browser/)**: mueve sesiones y cookies entre perfiles sin tocar los navegadores del host.
 - **[Paquetes cifrados `.anclav`](https://docs.anclav.sh/es/cli-reference/)**: exportación y restauración en flujo con Argon2id + XChaCha20-Poly1305.
 - **[Verificación (`anclav probe`)](https://docs.anclav.sh/es/security-model/)**: 20 comprobaciones automáticas de salida fijada, DNS, IPv6, bloqueo LAN y cero fugas.
-- **[Puente MCP en host (`anclav mcp`)](https://docs.anclav.sh/es/mcp-server/)**: servidor stdio compacto en el host sin acceso a secretos ni comandos destructivos.
+- **[Puente MCP en host (`anclav mcp`)](https://docs.anclav.sh/es/ssh-and-workspaces/)**: servidor stdio compacto en el host sin acceso a secretos ni comandos destructivos.
 - **[Cero telemetría y sin root](https://anclav.sh/es/privacy-policy/)**: ni la app ni la CLI envían telemetría, no requieren cuenta ni `sudo`.
 
 ---

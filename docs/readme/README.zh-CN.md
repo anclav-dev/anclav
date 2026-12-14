@@ -52,11 +52,11 @@
 
 独立用户态 smoltcp 网络栈：支持 WireGuard、SOCKS5、HTTP、Tor 链或完全离线（`--exit none`）。默认阻断局域网与 IPv6；隧道中断即暂停流量，0 B 回退到宿主机。
 
-[网络架构](https://docs.anclav.sh/zh/networking/) · [安全模型 →](https://docs.anclav.sh/zh/security-model/)
+[网络架构](https://docs.anclav.sh/zh/network-exits/) · [安全模型 →](https://docs.anclav.sh/zh/security-model/)
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/zh/networking/"><picture><source srcset="../../.github/assets/features/network.webp" type="image/webp"><img src="../../.github/assets/features/network.png" alt="anclav 网络动画演示：验证 WireGuard DE 出口锁、隧道断开时 fail-closed 停流且 0 B 回退宿主机并恢复连接" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/zh/network-exits/"><picture><source srcset="../../.github/assets/features/network.webp" type="image/webp"><img src="../../.github/assets/features/network.png" alt="anclav 网络动画演示：验证 WireGuard DE 出口锁、隧道断开时 fail-closed 停流且 0 B 回退宿主机并恢复连接" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -66,11 +66,11 @@
 
 支持 Cursor、Zed、VS Code、Windsurf、Antigravity 一键 SSH 打开项目，并引导连接 Claude Desktop、Codex、OpenCode、T3 Code 与 cmux，全程走本地 virtio-vsock，零开放 TCP 端口。
 
-[编辑器与 SSH →](https://docs.anclav.sh/zh/ssh-and-editors/)
+[编辑器与 SSH →](https://docs.anclav.sh/zh/ssh-and-workspaces/)
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/zh/ssh-and-editors/"><picture><source srcset="../../.github/assets/features/editors.webp" type="image/webp"><img src="../../.github/assets/features/editors.png" alt="anclav 控制中心动画演示：打开编辑器列表，支持 Cursor、Zed、VS Code、Windsurf、Antigravity、Claude Desktop、OpenCode、Codex、T3 Code、Orca、herdr 和 cmux" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/zh/ssh-and-workspaces/"><picture><source srcset="../../.github/assets/features/editors.webp" type="image/webp"><img src="../../.github/assets/features/editors.png" alt="anclav 控制中心动画演示：打开编辑器列表，支持 Cursor、Zed、VS Code、Windsurf、Antigravity、Claude Desktop、OpenCode、Codex、T3 Code、Orca、herdr 和 cmux" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -80,11 +80,11 @@
 
 API 密钥保留在 Keychain、1Password 或 Bitwarden，仅在启动时注入访客会话内存（磁盘 0 B 写入）。BLAKE3 双向同步自动拦截 `.git/hooks` 和 `.mcp.json` 等待人工审核。
 
-[密钥库](https://docs.anclav.sh/zh/secret-stores/) · [请求日志 →](https://docs.anclav.sh/zh/ai-agents/)
+[密钥库](https://docs.anclav.sh/zh/secrets-and-proxy/) · [请求日志 →](https://docs.anclav.sh/zh/ssh-and-workspaces/)
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/zh/ai-agents/"><picture><source srcset="../../.github/assets/features/sync.webp" type="image/webp"><img src="../../.github/assets/features/sync.png" alt="anclav 项目同步动画演示：展开 web-console 并审查被拦截的 .git/hooks/post-checkout 差异" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/zh/ssh-and-workspaces/"><picture><source srcset="../../.github/assets/features/sync.webp" type="image/webp"><img src="../../.github/assets/features/sync.png" alt="anclav 项目同步动画演示：展开 web-console 并审查被拦截的 .git/hooks/post-checkout 差异" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -94,7 +94,7 @@ API 密钥保留在 Keychain、1Password 或 Bitwarden，仅在启动时注入�
 
 在同一配置网络出口下运行内置 Camoufox 完成 OAuth 登录或独立私密浏览，配备按虚拟机独立的硬件身份（`MIDR_EL1`、系统字体 ISO、时区/语言）与本地 XChaCha20 Vault + TOTP。
 
-[隔离浏览器](https://anclav.sh/zh/privacy/) · [文档 →](https://docs.anclav.sh/zh/isolated-browser/)
+[隔离浏览器](https://anclav.sh/zh/privacy/) · [文档 →](https://docs.anclav.sh/zh/device-persona-and-browser/)
 
 </td>
 <td width="50%">
@@ -108,7 +108,7 @@ API 密钥保留在 Keychain、1Password 或 Bitwarden，仅在启动时注入�
 
 桌面端全部能力均可通过单一 Rust CLI 编排。需要 Xcode 或原生 macOS 构建时，`host-build` 在宿主机确认后于离线 Seatbelt 沙箱中通过 `vsock:7003` 执行构建。
 
-[CLI 参考](https://docs.anclav.sh/zh/cli-reference/) · [Host Build →](https://docs.anclav.sh/zh/host-build/)
+[CLI 参考](https://docs.anclav.sh/zh/cli-reference/) · [Host Build →](https://docs.anclav.sh/zh/ssh-and-workspaces/)
 
 </td>
 <td width="50%">
@@ -134,10 +134,10 @@ API 密钥保留在 Keychain、1Password 或 Bitwarden，仅在启动时注入�
 **同时内置：**
 
 - **[三种预设模式](https://anclav.sh/zh/privacy/)**：在 `AI Agent`、`Private Browser` 与 `Clean Linux`（零 AI 工具、零浏览器、支持离线）间自由切换。
-- **[Session Transfer v2](https://docs.anclav.sh/zh/isolated-browser/)**：在配置之间干净迁移浏览器会话与 Cookie，不触碰宿主机浏览器。
+- **[Session Transfer v2](https://docs.anclav.sh/zh/device-persona-and-browser/)**：在配置之间干净迁移浏览器会话与 Cookie，不触碰宿主机浏览器。
 - **[加密 `.anclav` 归档](https://docs.anclav.sh/zh/cli-reference/)**：基于 Argon2id + XChaCha20-Poly1305 的流式完整配置导出与恢复。
 - **[隔离自检 (`anclav probe`)](https://docs.anclav.sh/zh/security-model/)**：20 项自动化检查，验证出口锁定、DNS、IPv6、局域网阻断与零宿主泄露。
-- **[宿主机 MCP 桥接 (`anclav mcp`)](https://docs.anclav.sh/zh/mcp-server/)**：运行于宿主机的精简 stdio MCP 服务，无密钥读取且无破坏性删除工具。
+- **[宿主机 MCP 桥接 (`anclav mcp`)](https://docs.anclav.sh/zh/ssh-and-workspaces/)**：运行于宿主机的精简 stdio MCP 服务，无密钥读取且无破坏性删除工具。
 - **[零遥测、免 Root](https://anclav.sh/zh/privacy-policy/)**：应用与 CLI 零遥测、无需账号、无需 `sudo`。
 
 ---

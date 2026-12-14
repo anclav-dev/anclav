@@ -52,11 +52,11 @@
 
 VM ごとに独立したユーザー空間 smoltcp スタックを割り当て。WireGuard、SOCKS5、HTTP、Tor チェーン、完全オフライン（`--exit none`）に対応し、トンネル切断時はホスト経由 0 B で即時停止します。
 
-[ネットワーク](https://docs.anclav.sh/ja/networking/) · [セキュリティモデル →](https://docs.anclav.sh/ja/security-model/)
+[ネットワーク](https://docs.anclav.sh/ja/network-exits/) · [セキュリティモデル →](https://docs.anclav.sh/ja/security-model/)
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/ja/networking/"><picture><source srcset="../../.github/assets/features/network.webp" type="image/webp"><img src="../../.github/assets/features/network.png" alt="WireGuard DE 出口ロックを検証し、トンネル切断時に 0 B ホストフォールバックで fail-closed 停止してから復旧する anclav ネットワークデモ" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ja/network-exits/"><picture><source srcset="../../.github/assets/features/network.webp" type="image/webp"><img src="../../.github/assets/features/network.png" alt="WireGuard DE 出口ロックを検証し、トンネル切断時に 0 B ホストフォールバックで fail-closed 停止してから復旧する anclav ネットワークデモ" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -66,11 +66,11 @@ VM ごとに独立したユーザー空間 smoltcp スタックを割り当て�
 
 Cursor、Zed、VS Code、Windsurf、Antigravity から 1 クリック SSH 接続。Claude Desktop、Codex、OpenCode、T3 Code、cmux も TCP ポートを開けずローカル virtio-vsock 経由で接続できます。
 
-[エディタと SSH →](https://docs.anclav.sh/ja/ssh-and-editors/)
+[エディタと SSH →](https://docs.anclav.sh/ja/ssh-and-workspaces/)
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/ja/ssh-and-editors/"><picture><source srcset="../../.github/assets/features/editors.webp" type="image/webp"><img src="../../.github/assets/features/editors.png" alt="Cursor・Zed・VS Code・Windsurf・Antigravity・Claude Desktop・OpenCode・Codex・T3 Code・Orca・herdr・cmux を切り替える anclav エディタピッカーデモ" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ja/ssh-and-workspaces/"><picture><source srcset="../../.github/assets/features/editors.webp" type="image/webp"><img src="../../.github/assets/features/editors.png" alt="Cursor・Zed・VS Code・Windsurf・Antigravity・Claude Desktop・OpenCode・Codex・T3 Code・Orca・herdr・cmux を切り替える anclav エディタピッカーデモ" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -80,11 +80,11 @@ Cursor、Zed、VS Code、Windsurf、Antigravity から 1 クリック SSH 接続
 
 API キーは Keychain、1Password、Bitwarden に保持され、ゲスト VM の RAM のみに注入（ディスク書き込み 0 B）。BLAKE3 双方向同期は `.git/hooks` や `.mcp.json` を自動保留してレビューに回します。
 
-[シークレットストア](https://docs.anclav.sh/ja/secret-stores/) · [リクエストログ →](https://docs.anclav.sh/ja/ai-agents/)
+[シークレットストア](https://docs.anclav.sh/ja/secrets-and-proxy/) · [リクエストログ →](https://docs.anclav.sh/ja/ssh-and-workspaces/)
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/ja/ai-agents/"><picture><source srcset="../../.github/assets/features/sync.webp" type="image/webp"><img src="../../.github/assets/features/sync.png" alt="web-console を展開し、保留された .git/hooks/post-checkout の BLAKE3 レビュー差分を確認する anclav デモ" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ja/ssh-and-workspaces/"><picture><source srcset="../../.github/assets/features/sync.webp" type="image/webp"><img src="../../.github/assets/features/sync.png" alt="web-console を展開し、保留された .git/hooks/post-checkout の BLAKE3 レビュー差分を確認する anclav デモ" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -94,7 +94,7 @@ API キーは Keychain、1Password、Bitwarden に保持され、ゲスト VM �
 
 同じプロファイルのネットワーク出口を通る内蔵 Camoufox で OAuth ログインやプライベートブラウジングを実行。VM 固有のハードウェア属性（`MIDR_EL1`、OS フォント ISO）とローカル XChaCha20 Vault + TOTP を搭載。
 
-[隔離ブラウザ](https://anclav.sh/ja/privacy/) · [ドキュメント →](https://docs.anclav.sh/ja/isolated-browser/)
+[隔離ブラウザ](https://anclav.sh/ja/privacy/) · [ドキュメント →](https://docs.anclav.sh/ja/device-persona-and-browser/)
 
 </td>
 <td width="50%">
@@ -108,7 +108,7 @@ API キーは Keychain、1Password、Bitwarden に保持され、ゲスト VM �
 
 アプリの全機能を 1 つの Rust CLI で自動化可能。Xcode などのネイティブビルドには、ホスト承認後に `vsock:7003` 経由でオフライン macOS Seatbelt サンドボックスを実行する `host-build` を利用できます。
 
-[CLI リファレンス](https://docs.anclav.sh/ja/cli-reference/) · [Host Build →](https://docs.anclav.sh/ja/host-build/)
+[CLI リファレンス](https://docs.anclav.sh/ja/cli-reference/) · [Host Build →](https://docs.anclav.sh/ja/ssh-and-workspaces/)
 
 </td>
 <td width="50%">
@@ -134,10 +134,10 @@ Linux KVM（カーネル >= 6.15）サーバー上で AES-256 暗号化ディス
 **その他の標準機能:**
 
 - **[3 つのプリセット](https://anclav.sh/ja/privacy/)**: `AI Agent`、`Private Browser`、`Clean Linux`（AI ツール・ブラウザなし、オフライン対応）を切り替え可能。
-- **[Session Transfer v2](https://docs.anclav.sh/ja/isolated-browser/)**: ホストのブラウザに触れず、プロファイル間で Cookie やセッションを安全に移行。
+- **[Session Transfer v2](https://docs.anclav.sh/ja/device-persona-and-browser/)**: ホストのブラウザに触れず、プロファイル間で Cookie やセッションを安全に移行。
 - **[暗号化 `.anclav` バンドル](https://docs.anclav.sh/ja/cli-reference/)**: Argon2id + XChaCha20-Poly1305 によるストリーミング暗号化バックアップと復元。
 - **[隔離チェック (`anclav probe`)](https://docs.anclav.sh/ja/security-model/)**: 出口ピン、DNS、IPv6、LAN 遮断、ホスト非露出を 20 項目で自動検証。
-- **[ホスト MCP ブリッジ (`anclav mcp`)](https://docs.anclav.sh/ja/mcp-server/)**: シークレット非公開・破壊的削除なしのコンパクトなホスト側 stdio MCP サーバー。
+- **[ホスト MCP ブリッジ (`anclav mcp`)](https://docs.anclav.sh/ja/ssh-and-workspaces/)**: シークレット非公開・破壊的削除なしのコンパクトなホスト側 stdio MCP サーバー。
 - **[ゼロテレメトリ & root 不要](https://anclav.sh/ja/privacy-policy/)**: アプリ・CLI ともテレメトリ送信ゼロ、アカウント不要、`sudo` 不要。
 
 ---

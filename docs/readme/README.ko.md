@@ -52,11 +52,11 @@
 
 VM마다 독립된 유저스페이스 smoltcp 스택을 제공합니다. WireGuard, SOCKS5, HTTP, Tor 체인 또는 완전 오프라인(`--exit none`)을 지원하며 터널이 끊기면 호스트 경유 0 B로 즉시 차단됩니다.
 
-[네트워킹](https://docs.anclav.sh/ko/networking/) · [보안 모델 →](https://docs.anclav.sh/ko/security-model/)
+[네트워킹](https://docs.anclav.sh/ko/network-exits/) · [보안 모델 →](https://docs.anclav.sh/ko/security-model/)
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/ko/networking/"><picture><source srcset="../../.github/assets/features/network.webp" type="image/webp"><img src="../../.github/assets/features/network.png" alt="WireGuard DE 출구 잠금을 검증하고 터널 중단 시 호스트 우회 0 B로 fail-closed 정지 후 복구하는 anclav 네트워크 데모" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ko/network-exits/"><picture><source srcset="../../.github/assets/features/network.webp" type="image/webp"><img src="../../.github/assets/features/network.png" alt="WireGuard DE 출구 잠금을 검증하고 터널 중단 시 호스트 우회 0 B로 fail-closed 정지 후 복구하는 anclav 네트워크 데모" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -66,11 +66,11 @@ VM마다 독립된 유저스페이스 smoltcp 스택을 제공합니다. WireGua
 
 Cursor, Zed, VS Code, Windsurf, Antigravity에서 원클릭 SSH로 열고, Claude Desktop, Codex, OpenCode, T3 Code, cmux를 열린 TCP 포트 없이 로컬 virtio-vsock으로 연결합니다.
 
-[에디터 및 SSH →](https://docs.anclav.sh/ko/ssh-and-editors/)
+[에디터 및 SSH →](https://docs.anclav.sh/ko/ssh-and-workspaces/)
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/ko/ssh-and-editors/"><picture><source srcset="../../.github/assets/features/editors.webp" type="image/webp"><img src="../../.github/assets/features/editors.png" alt="Cursor, Zed, VS Code, Windsurf, Antigravity, Claude Desktop, OpenCode, Codex, T3 Code, Orca, herdr, cmux를 여는 anclav 에디터 선택 메뉴 데모" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ko/ssh-and-workspaces/"><picture><source srcset="../../.github/assets/features/editors.webp" type="image/webp"><img src="../../.github/assets/features/editors.png" alt="Cursor, Zed, VS Code, Windsurf, Antigravity, Claude Desktop, OpenCode, Codex, T3 Code, Orca, herdr, cmux를 여는 anclav 에디터 선택 메뉴 데모" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -80,11 +80,11 @@ Cursor, Zed, VS Code, Windsurf, Antigravity에서 원클릭 SSH로 열고, Claud
 
 API 키는 Keychain, 1Password, Bitwarden에 보관되며 실행 시 게스트 RAM에만 주입됩니다(디스크 0 B). BLAKE3 양방향 동기화는 `.git/hooks`와 `.mcp.json`을 호스트 검토 대기열에 보류합니다.
 
-[시크릿 저장소](https://docs.anclav.sh/ko/secret-stores/) · [요청 저널 →](https://docs.anclav.sh/ko/ai-agents/)
+[시크릿 저장소](https://docs.anclav.sh/ko/secrets-and-proxy/) · [요청 저널 →](https://docs.anclav.sh/ko/ssh-and-workspaces/)
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/ko/ai-agents/"><picture><source srcset="../../.github/assets/features/sync.webp" type="image/webp"><img src="../../.github/assets/features/sync.png" alt="web-console을 펼쳐 보류된 .git/hooks/post-checkout의 BLAKE3 리뷰 diff를 확인하는 anclav 데모" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ko/ssh-and-workspaces/"><picture><source srcset="../../.github/assets/features/sync.webp" type="image/webp"><img src="../../.github/assets/features/sync.png" alt="web-console을 펼쳐 보류된 .git/hooks/post-checkout의 BLAKE3 리뷰 diff를 확인하는 anclav 데모" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -94,7 +94,7 @@ API 키는 Keychain, 1Password, Bitwarden에 보관되며 실행 시 게스트 R
 
 동일 프로필 출구 네트워크를 타는 내장 Camoufox로 OAuth 로그인이나 프라이빗 브라우징을 수행합니다. VM별 하드웨어 아이덴티티(`MIDR_EL1`, OS 폰트 ISO)와 로컬 XChaCha20 Vault + TOTP를 포함합니다.
 
-[격리 브라우저](https://anclav.sh/ko/privacy/) · [문서 →](https://docs.anclav.sh/ko/isolated-browser/)
+[격리 브라우저](https://anclav.sh/ko/privacy/) · [문서 →](https://docs.anclav.sh/ko/device-persona-and-browser/)
 
 </td>
 <td width="50%">
@@ -108,7 +108,7 @@ API 키는 Keychain, 1Password, Bitwarden에 보관되며 실행 시 게스트 R
 
 데스크톱 앱의 모든 기능을 단일 Rust CLI로 스크립팅할 수 있습니다. 네이티브 Xcode 빌드가 필요하면 `host-build`가 승인 후 `vsock:7003`을 통해 오프라인 macOS Seatbelt 샌드박스에서 실행합니다.
 
-[CLI 레퍼런스](https://docs.anclav.sh/ko/cli-reference/) · [Host Build →](https://docs.anclav.sh/ko/host-build/)
+[CLI 레퍼런스](https://docs.anclav.sh/ko/cli-reference/) · [Host Build →](https://docs.anclav.sh/ko/ssh-and-workspaces/)
 
 </td>
 <td width="50%">
@@ -134,10 +134,10 @@ Linux KVM(커널 >= 6.15) 서버로 프로필을 옮겨 AES-256 암호화 스토
 **기본 포함 기능:**
 
 - **[3가지 내장 프리셋](https://anclav.sh/ko/privacy/)**: `AI Agent`, `Private Browser`, `Clean Linux`(AI 도구 및 브라우저 없음, 오프라인 지원) 전환.
-- **[Session Transfer v2](https://docs.anclav.sh/ko/isolated-browser/)**: 호스트 브라우저를 건드리지 않고 프로필 간 쿠키 및 세션을 안전하게 이동.
+- **[Session Transfer v2](https://docs.anclav.sh/ko/device-persona-and-browser/)**: 호스트 브라우저를 건드리지 않고 프로필 간 쿠키 및 세션을 안전하게 이동.
 - **[암호화 `.anclav` 번들](https://docs.anclav.sh/ko/cli-reference/)**: Argon2id + XChaCha20-Poly1305 스트리밍 암호화 백업 및 복원.
 - **[격리 진단 (`anclav probe`)](https://docs.anclav.sh/ko/security-model/)**: 출구 고정, DNS, IPv6, LAN 차단, 호스트 무노출을 20개 항목으로 자동 검증.
-- **[호스트 MCP 브리지 (`anclav mcp`)](https://docs.anclav.sh/ko/mcp-server/)**: 시크릿 접근 및 파괴적 삭제 도구가 없는 경량 호스트 stdio MCP 서버.
+- **[호스트 MCP 브리지 (`anclav mcp`)](https://docs.anclav.sh/ko/ssh-and-workspaces/)**: 시크릿 접근 및 파괴적 삭제 도구가 없는 경량 호스트 stdio MCP 서버.
 - **[제로 텔레메트리 & root 불필요](https://anclav.sh/ko/privacy-policy/)**: 앱과 CLI 모두 텔레메트리 없음, 계정 불필요, `sudo` 불필요.
 
 ---

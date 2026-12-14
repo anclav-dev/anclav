@@ -52,11 +52,11 @@
 
 Свой userspace-стек smoltcp на каждую ВМ: WireGuard, SOCKS5, HTTP, цепочки Tor или полный офлайн (`--exit none`). LAN и IPv6 заблокированы; при обрыве туннеля трафик останавливается с 0 B через хост Mac.
 
-[Сеть](https://docs.anclav.sh/ru/networking/) · [Модель безопасности →](https://docs.anclav.sh/ru/security-model/)
+[Сеть](https://docs.anclav.sh/ru/network-exits/) · [Модель безопасности →](https://docs.anclav.sh/ru/security-model/)
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/ru/networking/"><picture><source srcset="../../.github/assets/features/network.webp" type="image/webp"><img src="../../.github/assets/features/network.png" alt="Анимация сети anclav: проверка WireGuard DE, остановка fail-closed при обрыве туннеля с 0 B через хост и восстановление" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ru/network-exits/"><picture><source srcset="../../.github/assets/features/network.webp" type="image/webp"><img src="../../.github/assets/features/network.png" alt="Анимация сети anclav: проверка WireGuard DE, остановка fail-closed при обрыве туннеля с 0 B через хост и восстановление" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -66,11 +66,11 @@
 
 Открывайте изолированные проекты в 1 клик из Cursor, Zed, VS Code, Windsurf, Antigravity или подключайте Claude Desktop, Codex, OpenCode, T3 Code и cmux через локальный virtio-vsock без открытых TCP-портов.
 
-[Редакторы и SSH →](https://docs.anclav.sh/ru/ssh-and-editors/)
+[Редакторы и SSH →](https://docs.anclav.sh/ru/ssh-and-workspaces/)
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/ru/ssh-and-editors/"><picture><source srcset="../../.github/assets/features/editors.webp" type="image/webp"><img src="../../.github/assets/features/editors.png" alt="Анимация anclav Control Hub: выбор редактора или менеджера (Cursor, Zed, VS Code, Windsurf, Antigravity, Claude Desktop, OpenCode, Codex, T3 Code, Orca, herdr, cmux)" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ru/ssh-and-workspaces/"><picture><source srcset="../../.github/assets/features/editors.webp" type="image/webp"><img src="../../.github/assets/features/editors.png" alt="Анимация anclav Control Hub: выбор редактора или менеджера (Cursor, Zed, VS Code, Windsurf, Antigravity, Claude Desktop, OpenCode, Codex, T3 Code, Orca, herdr, cmux)" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -80,11 +80,11 @@
 
 API-ключи хранятся в Keychain, 1Password или Bitwarden и загружаются только в RAM гостя (0 B на диске ВМ). Двусторонняя синхронизация BLAKE3 ставит `.git/hooks` и `.mcp.json` в очередь ручного ревью.
 
-[Сейфы ключей](https://docs.anclav.sh/ru/secret-stores/) · [Журнал запросов →](https://docs.anclav.sh/ru/ai-agents/)
+[Сейфы ключей](https://docs.anclav.sh/ru/secrets-and-proxy/) · [Журнал запросов →](https://docs.anclav.sh/ru/ssh-and-workspaces/)
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/ru/ai-agents/"><picture><source srcset="../../.github/assets/features/sync.webp" type="image/webp"><img src="../../.github/assets/features/sync.png" alt="Анимация синхронизации BLAKE3: раскрытие web-console и просмотр диффа задержанного файла .git/hooks/post-checkout" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ru/ssh-and-workspaces/"><picture><source srcset="../../.github/assets/features/sync.webp" type="image/webp"><img src="../../.github/assets/features/sync.png" alt="Анимация синхронизации BLAKE3: раскрытие web-console и просмотр диффа задержанного файла .git/hooks/post-checkout" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -94,7 +94,7 @@ API-ключи хранятся в Keychain, 1Password или Bitwarden и за�
 
 Проходите OAuth-логин или работайте в изолированном Camoufox внутри сети того же профиля, с чистой аппаратной идентичностью ВМ (`MIDR_EL1`, ISO шрифтов ОС, часовой пояс/локаль) и локальным Vault + TOTP на XChaCha20.
 
-[Приватный браузер](https://anclav.sh/ru/privacy/) · [Документация →](https://docs.anclav.sh/ru/isolated-browser/)
+[Приватный браузер](https://anclav.sh/ru/privacy/) · [Документация →](https://docs.anclav.sh/ru/device-persona-and-browser/)
 
 </td>
 <td width="50%">
@@ -108,7 +108,7 @@ API-ключи хранятся в Keychain, 1Password или Bitwarden и за�
 
 Всё, что есть в десктоп-приложении, доступно в одном Rust CLI. Нужна сборка под Xcode или macOS? `host-build` собирает проект в офлайн-песочнице macOS Seatbelt через `vsock:7003` после подтверждения на хосте.
 
-[Справочник CLI](https://docs.anclav.sh/ru/cli-reference/) · [Host Build →](https://docs.anclav.sh/ru/host-build/)
+[Справочник CLI](https://docs.anclav.sh/ru/cli-reference/) · [Host Build →](https://docs.anclav.sh/ru/ssh-and-workspaces/)
 
 </td>
 <td width="50%">
@@ -134,10 +134,10 @@ API-ключи хранятся в Keychain, 1Password или Bitwarden и за�
 **Также в комплекте:**
 
 - **[Три встроенных пресета](https://anclav.sh/ru/privacy/)**: `AI Agent`, `Private Browser` и `Clean Linux` (без ИИ-инструментов и браузера, с режимом офлайн).
-- **[Session Transfer v2](https://docs.anclav.sh/ru/isolated-browser/)**: перенос кук и сессий между профилями без привязки к основному браузеру хоста.
+- **[Session Transfer v2](https://docs.anclav.sh/ru/device-persona-and-browser/)**: перенос кук и сессий между профилями без привязки к основному браузеру хоста.
 - **[Зашифрованные архивы `.anclav`](https://docs.anclav.sh/ru/cli-reference/)**: потоковый экспорт и восстановление профилей с Argon2id + XChaCha20-Poly1305.
 - **[Проверка изоляции (`anclav probe`)](https://docs.anclav.sh/ru/security-model/)**: 20 автоматических проверок выхода, DNS, IPv6, LAN и отсутствия утечек хоста.
-- **[Хост-мост MCP (`anclav mcp`)](https://docs.anclav.sh/ru/mcp-server/)**: компактный stdio MCP-сервер на хосте без доступа к секретам и без деструктивного удаления.
+- **[Хост-мост MCP (`anclav mcp`)](https://docs.anclav.sh/ru/ssh-and-workspaces/)**: компактный stdio MCP-сервер на хосте без доступа к секретам и без деструктивного удаления.
 - **[Ноль телеметрии и без root](https://anclav.sh/ru/privacy-policy/)**: приложение и CLI не отправляют телеметрию, не требуют аккаунта и работают без `sudo`.
 
 ---
