@@ -163,7 +163,9 @@ fn setup_krun_machine(spec: &VmSpec) -> Result<Krun> {
     cpu::apply_overrides(&krun, spec)?;
     let format = match spec.kernel.format {
         KernelFormat::Raw => krun::KernelFormat::Raw,
+        KernelFormat::Elf => krun::KernelFormat::Elf,
         KernelFormat::ImageGz => krun::KernelFormat::ImageGz,
+        KernelFormat::ImageZstd => krun::KernelFormat::ImageZstd,
     };
     krun.kernel(
         &spec.kernel.path,

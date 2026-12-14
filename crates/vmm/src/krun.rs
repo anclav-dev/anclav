@@ -50,7 +50,9 @@ mod sys {
 
 const DISK_FORMAT_RAW: u32 = 0;
 const KERNEL_FORMAT_RAW: u32 = 0;
+const KERNEL_FORMAT_ELF: u32 = 1;
 const KERNEL_FORMAT_IMAGE_GZ: u32 = 4;
+const KERNEL_FORMAT_IMAGE_ZSTD: u32 = 5;
 const FREE_PAGE_REPORTING_REPLACE: u32 = 1;
 const NO_TSI: u32 = 0;
 const LOG_LEVEL_WARN: u32 = 2;
@@ -74,7 +76,9 @@ fn patched_symbol(name: &std::ffi::CStr) -> Result<*mut std::ffi::c_void> {
 #[derive(Debug, Clone, Copy)]
 pub enum KernelFormat {
     Raw,
+    Elf,
     ImageGz,
+    ImageZstd,
 }
 
 fn check(what: &str, ret: i32) -> Result<()> {
@@ -132,7 +136,9 @@ impl Krun {
         let cmdline = CString::new(cmdline).context("cmdline with NUL")?;
         let format = match format {
             KernelFormat::Raw => KERNEL_FORMAT_RAW,
+            KernelFormat::Elf => KERNEL_FORMAT_ELF,
             KernelFormat::ImageGz => KERNEL_FORMAT_IMAGE_GZ,
+            KernelFormat::ImageZstd => KERNEL_FORMAT_IMAGE_ZSTD,
         };
         let initrd_ptr = initrd.as_ref().map_or(std::ptr::null(), |s| s.as_ptr());
         // SAFETY: every pointer is a valid NUL-terminated string (or null for initrd) that

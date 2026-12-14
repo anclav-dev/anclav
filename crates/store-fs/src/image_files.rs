@@ -29,7 +29,7 @@ impl FsImages {
     /// is present as a regular file.
     pub fn inspect_dir(dir: &Path) -> Option<LocalImageInspect> {
         let manifest: ImageManifest = json::read(&dir.join(MANIFEST)).ok()??;
-        if manifest.kernel_format != "raw" {
+        if !matches!(manifest.kernel_format.as_str(), "raw" | "elf") {
             return None;
         }
         if !FILES.into_iter().all(|f| dir.join(f).is_file()) {

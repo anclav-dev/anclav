@@ -34,6 +34,8 @@ pub struct BuiltIn {
     public_key: String,
     #[serde(default)]
     pin: Option<Pin>,
+    #[serde(default)]
+    pin_x86_64: Option<Pin>,
 }
 
 impl BuiltIn {
@@ -46,6 +48,7 @@ impl BuiltIn {
         Self {
             url: url.to_owned(),
             public_key: key.to_text(),
+            pin_x86_64: pin.clone(),
             pin,
         }
     }
@@ -68,7 +71,11 @@ impl BuiltIn {
         }
         Ok(Some(Trust {
             key: PublicKey::parse(&self.public_key)?,
-            pin: self.pin.clone(),
+            pin: if cfg!(target_arch = "x86_64") {
+                self.pin_x86_64.clone()
+            } else {
+                self.pin.clone()
+            },
         }))
     }
 }

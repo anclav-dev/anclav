@@ -25,7 +25,10 @@ fn serve(key: &SigningKey, r: Release, files: &[(&str, Vec<u8>, Packing)]) -> (T
     let bytes = r.to_bytes().unwrap();
     let sig = key.sign(&bytes);
     let mut served: Vec<(String, Vec<u8>)> = vec![
-        ("latest".into(), format!("{IMAGE}\n").into_bytes()),
+        (
+            crate::fetch::LATEST_FILE.into(),
+            format!("{IMAGE}\n").into_bytes(),
+        ),
         (format!("{IMAGE}/{RELEASE_FILE}"), bytes.clone()),
         (format!("{IMAGE}/{SIGNATURE_FILE}"), sig.into_bytes()),
     ];
@@ -78,7 +81,7 @@ fn the_latest_signed_release_is_offered_and_another_key_or_pin_is_refused() {
             wanted: 8
         })
     ));
-    server.with(|s| s.files.remove("latest"));
+    server.with(|s| s.files.remove(crate::fetch::LATEST_FILE));
     assert!(matches!(
         releases(&server, &key, None).offer(7),
         Err(ReleaseError::NotPublished(_))
@@ -254,8 +257,10 @@ fn a_redirect_from_this_computers_own_address_is_not_followed() {
     let (key, _) = SigningKey::generate().unwrap();
     let (server, ..) = publish(&key, &[("vmlinuz", b"kernel".to_vec(), Packing::None)]);
     server.with(|s| {
-        s.redirects
-            .insert("latest".into(), "http://example.invalid/latest".into())
+        s.redirects.insert(
+            crate::fetch::LATEST_FILE.into(),
+            "http://example.invalid/latest".into(),
+        )
     });
     let err = releases(&server, &key, None).offer(7).unwrap_err();
     assert!(matches!(err, ReleaseError::Network(_)), "{err}");

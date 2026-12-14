@@ -8,7 +8,7 @@
 #   out-dir  where the kernel, initrd, system layer and manifest are written
 #            (it holds the agent binary, guest-agent.bin)
 set -euo pipefail
-DEV=$1 SRC=$2 OUT=$3 PROXY=$4
+DEV=$1 SRC=$2 OUT=$3 PROXY=${4:-}
 SUITE=trixie
 MIRROR=http://deb.debian.org/debian
 TARGET=/mnt/image-root
@@ -39,25 +39,42 @@ PACKAGES=(
   libatomic1
 )
 
-export http_proxy=$PROXY https_proxy=$PROXY DEBIAN_FRONTEND=noninteractive
+export DEBIAN_FRONTEND=noninteractive
+if [ -n "$PROXY" ]; then
+  export http_proxy=$PROXY https_proxy=$PROXY
+fi
 command -v mmdebstrap >/dev/null || { apt-get update -q; apt-get install -y -q mmdebstrap; }
 
 sfdisk -q "$DEV" <<SFDISK
 label: gpt
 start=2048, type=$ROOT_TYPE, uuid=$PART_UUID, name=root
 SFDISK
-partx -u "$DEV" || true
-PART=${DEV}1
+partx -u "$DEV" 2>/dev/null || true
+udevadm settle 2>/dev/null || true
+case "$DEV" in
+  *loop*|*nvme*) PART=${DEV}p1 ;;
+  *) PART=${DEV}1 ;;
+esac
+if [ ! -b "$PART" ]; then
+  partx -a "$DEV" 2>/dev/null || true
+  udevadm settle 2>/dev/null || true
+fi
 # metadata_csum_seed lets the guest change the filesystem UUID while mounted.
 mkfs.ext4 -q -F -L root -U "$FS_UUID" -O metadata_csum_seed "$PART"
 mkdir -p "$TARGET"
 mount "$PART" "$TARGET"
 trap 'umount -R "$TARGET" 2>/dev/null || true' EXIT
 
+MM_PROXY=()
+if [ -n "$PROXY" ]; then
+  MM_PROXY=(
+    --aptopt="Acquire::http::Proxy \"$PROXY\""
+    --aptopt="Acquire::https::Proxy \"$PROXY\""
+  )
+fi
 mmdebstrap --variant=minbase --components=main \
   --include="$(IFS=,; echo "${PACKAGES[*]}")" \
-  --aptopt="Acquire::http::Proxy \"$PROXY\"" \
-  --aptopt="Acquire::https::Proxy \"$PROXY\"" \
+  "${MM_PROXY[@]}" \
   --setup-hook="mkdir -p \"\$1/etc/initramfs-tools/conf.d\"" \
   --setup-hook="cp -r --preserve=mode $SRC/rootfs/etc/initramfs-tools/. \"\$1/etc/initramfs-tools/\"" \
   --customize-hook="cp -r --preserve=mode,timestamps $SRC/rootfs/. \"\$1/\"" \

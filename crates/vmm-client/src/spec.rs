@@ -47,7 +47,11 @@ pub fn vm_spec(plan: &BootPlan, host_markers: Vec<String>) -> VmSpec {
         memory_mib: plan.memory_mib,
         kernel: KernelSpec {
             path: plan.kernel.clone(),
-            format: KernelFormat::Raw,
+            format: if cfg!(target_arch = "x86_64") {
+                KernelFormat::Elf
+            } else {
+                KernelFormat::Raw
+            },
             initrd: Some(plan.initrd.clone()),
             cmdline: plan.cmdline.clone(),
         },

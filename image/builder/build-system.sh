@@ -6,7 +6,7 @@
 # update-image.sh.
 # Usage: build-system.sh <mounted root> <src-dir> <out-dir> <proxy-url>
 set -euo pipefail
-ROOT=$1 SRC=$2 OUT=$3 PROXY=$4
+ROOT=$1 SRC=$2 OUT=$3 PROXY=${4:-}
 . "$SRC/builder/base-ids.sh"
 
 if ! command -v mksquashfs >/dev/null; then
@@ -16,7 +16,47 @@ if ! command -v mksquashfs >/dev/null; then
 fi
 
 KVER=$(ls "$ROOT/usr/lib/modules" | sort -V | tail -1)
-cp "$ROOT/boot/vmlinuz-$KVER" "$OUT/vmlinuz"
+IMG_ARCH="${ARCH:-$(dpkg --print-architecture)}"
+if [ "$IMG_ARCH" = "amd64" ]; then
+  KERNEL_FORMAT="elf"
+  # Extract uncompressed ELF vmlinux from Debian's x86_64 bzImage for libkrun.
+  python3 - "$ROOT/boot/vmlinuz-$KVER" "$OUT/vmlinuz" <<'PY'
+import gzip, lzma, subprocess, sys
+src, dst = sys.argv[1], sys.argv[2]
+data = open(src, "rb").read()
+if data[:4] == b"\x7fELF":
+    open(dst, "wb").write(data)
+    sys.exit(0)
+def try_extract(magic, fn):
+    pos = 0
+    while True:
+        idx = data.find(magic, pos)
+        if idx < 0:
+            return None
+        try:
+            out = fn(data[idx:])
+            if out[:4] == b"\x7fELF":
+                return out
+        except Exception:
+            pass
+        pos = idx + 1
+for magic, fn in [
+    (b"\x1f\x8b\x08", gzip.decompress),
+    (b"\xfd7zXZ\x00", lzma.decompress),
+    (b"\x28\xb5\x2f\xfd", lambda b: subprocess.run(["zstd", "-d", "-c"], input=b, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True).stdout),
+    (b"\x02\x21\x4c\x18", lambda b: subprocess.run(["lz4", "-d", "-c"], input=b, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True).stdout),
+]:
+    out = try_extract(magic, fn)
+    if out:
+        open(dst, "wb").write(out)
+        print(f"extracted ELF vmlinux ({len(out)} bytes) from {src}")
+        sys.exit(0)
+sys.exit(f"failed to extract ELF vmlinux from {src}")
+PY
+else
+  KERNEL_FORMAT="raw"
+  cp "$ROOT/boot/vmlinuz-$KVER" "$OUT/vmlinuz"
+fi
 cp "$ROOT/boot/initrd.img-$KVER" "$OUT/initrd.img"
 
 STAGE=$(mktemp -d)
@@ -63,7 +103,7 @@ cat > "$OUT/manifest.json" <<JSON
 {
   "os": "Debian GNU/Linux 13 (trixie)",
   "kernel_release": "$KVER",
-  "kernel_format": "raw",
+  "kernel_format": "$KERNEL_FORMAT",
   "root_partition": 1,
   "base_fs_uuid": "$FS_UUID",
   "base_part_uuid": "$PART_UUID",

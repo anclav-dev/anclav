@@ -16,7 +16,10 @@ use crate::trust::Trust;
 
 /// ureq's own limit, named: what a CDN's hops to the file take.
 const MAX_REDIRECTS: u32 = 10;
-const LATEST_FILE: &str = "latest";
+#[cfg(target_arch = "x86_64")]
+pub(crate) const LATEST_FILE: &str = "latest-x86_64";
+#[cfg(not(target_arch = "x86_64"))]
+pub(crate) const LATEST_FILE: &str = "latest";
 /// A server that does not even connect in this long is down for now.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 /// No byte for this long: the connection is gone (a slow link still moves).

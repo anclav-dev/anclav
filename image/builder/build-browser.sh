@@ -8,7 +8,7 @@
 # its own ("On its own" below). Runs as root in the builder.
 # Usage: build-browser.sh <base image device> <scratch device> <src-dir> <out-dir> <proxy-url>
 set -euo pipefail
-BASE_DEV=$1 SCRATCH_DEV=$2 SRC=$3 OUT=$4 PROXY=$5
+BASE_DEV=$1 SCRATCH_DEV=$2 SRC=$3 OUT=$4 PROXY=${5:-}
 ARCH="${ARCH:-$(dpkg --print-architecture)}"
 # Pinned: Camoufox for Linux (arm64 / x86_64), and its digest as GitHub lists it.
 CAMOUFOX_TAG=v159.0-beta.43
@@ -20,7 +20,7 @@ case "$ARCH" in
     ;;
   amd64)
     CAMOUFOX_ZIP=camoufox-159.0-beta.43-lin.x86_64.zip
-    CAMOUFOX_SHA256="${CAMOUFOX_AMD64_SHA256:-}"
+    CAMOUFOX_SHA256=9315ff337b730b697a17298b37575945036a2607b888759e900bc31f7f910cb2
     LDSO=/lib64/ld-linux-x86-64.so.2
     ;;
   *)
@@ -61,23 +61,35 @@ mkdir -p "$W"
 mkfs.ext4 -q -F "$SCRATCH_DEV"
 mount "$SCRATCH_DEV" "$W"
 mkdir -p "$W/base" "$W/upper" "$W/work" "$W/root"
-mount -o ro,noload "${BASE_DEV}1" "$W/base"
+case "$BASE_DEV" in
+  *loop*|*nvme*) BASE_PART=${BASE_DEV}p1 ;;
+  *) BASE_PART=${BASE_DEV}1 ;;
+esac
+mount -o ro,noload "$BASE_PART" "$W/base"
 # metacopy=off: a file brought up from the base (below) is copied whole, never
 # left pointing at the base.
 mount -t overlay overlay -o "lowerdir=$W/base,upperdir=$W/upper,workdir=$W/work,metacopy=off" "$W/root"
 for d in dev proc sys; do mount --bind /$d "$W/root/$d"; done
+if [ -z "$PROXY" ] && [ -r /etc/resolv.conf ]; then
+  cp -L /etc/resolv.conf "$W/root/etc/resolv.conf"
+fi
 # Each may be unmounted already (set -e holds in the trap too).
 trap 'umount -R "$W/root" 2>/dev/null || :; umount "$W/base" 2>/dev/null || :; umount "$W" 2>/dev/null || :' EXIT
 
-APT=(-o "Acquire::http::Proxy=$PROXY" -o "Acquire::https::Proxy=$PROXY" -q -y)
+APT=(-q -y)
+if [ -n "$PROXY" ]; then
+  APT=(-o "Acquire::http::Proxy=$PROXY" -o "Acquire::https::Proxy=$PROXY" "${APT[@]}")
+fi
 chroot "$W/root" apt-get "${APT[@]}" update >/dev/null
 chroot "$W/root" apt-get "${APT[@]}" install --no-install-recommends "${PACKAGES[@]}" >/dev/null
 chroot "$W/root" apt-get clean
 
 # Kept in the output folder between builds (1.3 GB); checked every time.
 ZIP="$OUT/$CAMOUFOX_ZIP"
+CURL_PROXY=()
+[ -n "$PROXY" ] && CURL_PROXY=(--proxy "$PROXY")
 if ! echo "$CAMOUFOX_SHA256  $ZIP" | sha256sum -c --quiet 2>/dev/null; then
-  curl -fsSL --proxy "$PROXY" -o "$ZIP" \
+  curl -fsSL "${CURL_PROXY[@]}" -o "$ZIP" \
     "https://github.com/daijro/camoufox/releases/download/$CAMOUFOX_TAG/$CAMOUFOX_ZIP"
   echo "$CAMOUFOX_SHA256  $ZIP" | sha256sum -c --quiet
 fi
@@ -150,7 +162,7 @@ while new_elves "$W/upper" "$SEEN" > "$NEW" && [ -s "$NEW" ]; do
 done
 # The proof: every ELF file in the layer finds what it loads in the layer alone,
 # with no base under it.
-[ -x "$W/upper$LDSO" ] || { echo "The browser layer has no $LDSO" >&2; exit 1; }
+chroot "$W/upper" test -x "$LDSO" || { echo "The browser layer has no $LDSO" >&2; exit 1; }
 MISSING=$(loads "$W/upper" "$SEEN" | grep '^not found' | sort -u || true)
 if [ -n "$MISSING" ]; then
   echo "The browser layer does not stand on its own; nothing in it has:" >&2

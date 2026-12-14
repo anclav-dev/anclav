@@ -85,7 +85,7 @@ impl FsImages {
         {
             return Err(ReleaseRefusal::Untrusted.into());
         }
-        if manifest.kernel_format != "raw" {
+        if !matches!(manifest.kernel_format.as_str(), "raw" | "elf") {
             return Err(format!("unsupported kernel format {}", manifest.kernel_format).into());
         }
         let missing: Vec<&str> = FILES

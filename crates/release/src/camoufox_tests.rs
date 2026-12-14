@@ -125,16 +125,16 @@ fn falls_back_to_highest_published_release_when_no_arm64_asset_present() {
             "tag_name": "v158.0.5",
             "name": "Older backport",
             "draft": false,
-            "assets": [{ "name": "camoufox-158.0.5-lin.x86_64.zip" }]
+            "assets": [{ "name": "camoufox-158.0.5-win.x86_64.zip" }]
         },
         {
             "tag_name": "v160.0-beta.1",
             "name": "Camoufox 160 beta 1",
             "html_url": "http://evil.example/not-github",
-            "body": "Early x86 build",
+            "body": "Early Windows build",
             "draft": false,
             "prerelease": true,
-            "assets": [{ "name": "camoufox-160.0-beta.1-lin.x86_64.zip" }]
+            "assets": [{ "name": "camoufox-160.0-beta.1-win.x86_64.zip" }]
         }
     ]);
     let srv = MockServer::start("200 OK", serde_json::to_vec(&payload).unwrap());
@@ -223,6 +223,9 @@ fn rejects_non_https_remote_urls_and_userinfo() {
 #[test]
 fn parses_arm64_asset_metadata_and_rejects_untrusted_download_urls() {
     let sha = "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2";
+    let asset_name = format!("camoufox-159.0-beta.44-{GUEST_ASSET_SUFFIX}");
+    let asset_url =
+        format!("https://github.com/daijro/camoufox/releases/download/v159.0-beta.44/{asset_name}");
     let payload = serde_json::json!([
         {
             "tag_name": "v159.0-beta.44",
@@ -230,8 +233,8 @@ fn parses_arm64_asset_metadata_and_rejects_untrusted_download_urls() {
             "prerelease": true,
             "assets": [
                 {
-                    "name": "camoufox-159.0-beta.44-lin.arm64.zip",
-                    "browser_download_url": "https://github.com/daijro/camoufox/releases/download/v159.0-beta.44/camoufox-159.0-beta.44-lin.arm64.zip",
+                    "name": asset_name,
+                    "browser_download_url": asset_url,
                     "size": 312_000_000,
                     "digest": format!("sha256:{}", sha.to_ascii_uppercase())
                 }
@@ -240,16 +243,8 @@ fn parses_arm64_asset_metadata_and_rejects_untrusted_download_urls() {
     ]);
     let release = parse_releases_json(&serde_json::to_vec(&payload).unwrap()).unwrap();
     assert!(release.has_arm64_asset);
-    assert_eq!(
-        release.asset_name.as_deref(),
-        Some("camoufox-159.0-beta.44-lin.arm64.zip")
-    );
-    assert_eq!(
-        release.asset_url.as_deref(),
-        Some(
-            "https://github.com/daijro/camoufox/releases/download/v159.0-beta.44/camoufox-159.0-beta.44-lin.arm64.zip"
-        )
-    );
+    assert_eq!(release.asset_name.as_deref(), Some(asset_name.as_str()));
+    assert_eq!(release.asset_url.as_deref(), Some(asset_url.as_str()));
     assert_eq!(release.asset_bytes, Some(312_000_000));
     assert_eq!(release.asset_sha256.as_deref(), Some(sha));
 
@@ -260,7 +255,7 @@ fn parses_arm64_asset_metadata_and_rejects_untrusted_download_urls() {
             "draft": false,
             "assets": [
                 {
-                    "name": "camoufox-159.0-beta.44-lin.arm64.zip",
+                    "name": asset_name,
                     "browser_download_url": "https://evil.example/camoufox.zip",
                     "size": 0
                 }
@@ -285,8 +280,8 @@ fn parses_arm64_asset_metadata_and_rejects_untrusted_download_urls() {
                 "draft": false,
                 "assets": [
                     {
-                        "name": "camoufox-159.0-beta.44-lin.arm64.zip",
-                        "browser_download_url": "https://github.com/daijro/camoufox/releases/download/v159.0-beta.44/camoufox-159.0-beta.44-lin.arm64.zip",
+                        "name": asset_name,
+                        "browser_download_url": asset_url,
                         "size": 312_000_000,
                         "digest": bad_digest
                     }

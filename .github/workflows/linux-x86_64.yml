@@ -1,0 +1,175 @@
+name: Linux x86_64 Build & KVM Verify
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version (e.g. 0.2.1)"
+        required: true
+        type: string
+      build_image:
+        description: "Also build Debian 13 amd64 guest image and run live /dev/kvm smoke test"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  linux-x86_64:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install build & runtime dependencies
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q \
+            build-essential pkg-config clang llvm libclang-dev patchelf \
+            libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
+            librsvg2-dev libssl-dev musl-tools \
+            squashfs-tools mmdebstrap debian-archive-keyring fdisk e2fsprogs \
+            zstd lz4 unzip curl dpkg-dev \
+            gocryptfs fuse3 xclip openssh-client
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          targets: x86_64-unknown-linux-musl
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: linux-x86_64
+
+      - name: Build web frontend
+        run: |
+          cd web
+          npm ci
+          npm run build
+
+      - name: Build patched libkrun
+        env:
+          CARGO_PROFILE_RELEASE_LTO: thin
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "4"
+        run: |
+          ./third_party/libkrun/build.sh
+          ls -lh build/libkrun/lib/libkrun.so.1
+
+      - name: Build Linux x86_64 binaries (CLI, VMM, Desktop)
+        env:
+          LIBKRUN_DIR: ${{ github.workspace }}/build/libkrun/lib
+          CARGO_PROFILE_RELEASE_LTO: thin
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "4"
+        run: |
+          cargo build --release --locked -p anclav-cli -p anclav-vmm
+          cargo build --release --locked -p anclav-desktop --features tauri/custom-protocol
+
+      - name: Verify embedded UI asset gate
+        run: |
+          MAIN_JS=$(ls web/dist/assets/index-*.js | head -1 | xargs basename)
+          grep -qaF "$MAIN_JS" target/release/anclav-desktop
+          echo "Embedded UI asset gate OK: $MAIN_JS"
+
+      - name: Run Rust unit tests on x86_64
+        env:
+          LIBKRUN_DIR: ${{ github.workspace }}/build/libkrun/lib
+          LD_LIBRARY_PATH: ${{ github.workspace }}/build/libkrun/lib
+        run: |
+          cargo test --locked -p anclav-release -p anclav-store-fs -p anclav-vmm -p anclav-vmm-client -p anclav-cli -p anclav-desktop
+
+      - name: Package AppImage, .deb and CLI tarball
+        run: |
+          curl -fsSL -o /tmp/appimagetool \
+            https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x /tmp/appimagetool
+          sudo mv /tmp/appimagetool /usr/local/bin/appimagetool
+          mkdir -p build/linux-bin build/linux-out
+          cp target/release/anclav target/release/anclav-vmm target/release/anclav-desktop \
+            build/libkrun/lib/libkrun.so.1 build/linux-bin/
+          ./scripts/package-linux.sh "${{ inputs.version }}" build/linux-bin build/linux-out
+          ls -lh build/linux-out
+
+      - name: Upload Linux x86_64 packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-x86_64-packages
+          path: build/linux-out/*
+          retention-days: 7
+
+      - name: Build Debian 13 amd64 guest image
+        if: ${{ inputs.build_image }}
+        run: |
+          RUSTFLAGS="--remap-path-prefix=$PWD=/src --remap-path-prefix=$HOME=/home --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo --remap-path-prefix=${RUSTUP_HOME:-$HOME/.rustup}=/rustup" \
+            cargo build --release --locked -p anclav-guest-agent --target x86_64-unknown-linux-musl
+          mkdir -p build/image-amd64
+          cp target/x86_64-unknown-linux-musl/release/guest-agent build/image-amd64/guest-agent.bin
+          truncate -s 4G build/image-amd64/rootfs.raw
+          truncate -s 8G build/scratch.raw
+          LOOP_ROOT=$(sudo losetup -fP --show build/image-amd64/rootfs.raw)
+          LOOP_SCRATCH=$(sudo losetup -fP --show build/scratch.raw)
+          trap 'sudo losetup -d "$LOOP_ROOT" "$LOOP_SCRATCH" 2>/dev/null || true; rm -f build/scratch.raw' EXIT
+          sudo ARCH=amd64 bash image/builder/build-rootfs.sh "$LOOP_ROOT" "$PWD/image" "$PWD/build/image-amd64" ""
+          sudo ARCH=amd64 bash image/builder/build-browser.sh "$LOOP_ROOT" "$LOOP_SCRATCH" "$PWD/image" "$PWD/build/image-amd64" ""
+          sudo losetup -d "$LOOP_ROOT" "$LOOP_SCRATCH"
+          trap - EXIT
+          rm -f build/scratch.raw build/image-amd64/camoufox-*.zip build/image-amd64/guest-agent.bin
+          sudo chown -R "$(id -u):$(id -g)" build/image-amd64
+          file build/image-amd64/vmlinuz
+          cat build/image-amd64/manifest.json
+          ls -lh build/image-amd64
+
+      - name: Live /dev/kvm x86_64 smoke test
+        if: ${{ inputs.build_image }}
+        run: |
+          ls -la /dev/kvm
+          sudo chmod 666 /dev/kvm
+          export ANCLAV_HOME="$PWD/build/kvm-smoke-data"
+          rm -rf "$ANCLAV_HOME"
+          export PATH="$PWD/build/linux-bin:$PATH"
+          anclav doctor || true
+          anclav image-import "$PWD/build/image-amd64"
+          anclav new x86smoke --exit direct
+          anclav start x86smoke
+          anclav ssh x86smoke -- 'uname -a && head -n 2 /etc/os-release'
+          anclav probe x86smoke
+          anclav snapshot create x86smoke --name s1
+          SNAP_ID=$(anclav snapshot list x86smoke | awk 'NR>1 && $1 != "" {print $1; exit}')
+          echo "Snapshot ID: $SNAP_ID"
+          anclav stop x86smoke
+          if [ -n "$SNAP_ID" ]; then
+            anclav snapshot restore x86smoke "$SNAP_ID"
+          fi
+          anclav start x86smoke
+          anclav ssh x86smoke -- 'echo restored-ok'
+          anclav stop x86smoke
+          # Encrypted profile (gocryptfs) smoke test
+          anclav new x86enc --exit direct --encrypted
+          anclav start x86enc
+          anclav ssh x86enc -- 'echo encrypted-ok'
+          anclav stop x86enc
+          rm -rf "$ANCLAV_HOME"
+
+      - name: Pack and upload Debian 13 amd64 guest image
+        if: ${{ inputs.build_image }}
+        run: |
+          tar --sparse -I 'zstd -T0 -6' -cf build/guest-image-amd64.tar.zst -C build/image-amd64 .
+          ls -lh build/guest-image-amd64.tar.zst
+
+      - name: Upload guest image artifact
+        if: ${{ inputs.build_image }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: guest-image-amd64
+          path: build/guest-image-amd64.tar.zst
+          retention-days: 7

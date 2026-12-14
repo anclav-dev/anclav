@@ -66,6 +66,12 @@ pub fn make(root: &Path, args: &[String]) -> Result<()> {
         bail!("usage: cargo xtask release <build/image> <out> [--key-file <file>]");
     };
     let (build, out) = (PathBuf::from(build), PathBuf::from(out));
+    let arch = flag(&args[2..], "--arch")?.unwrap_or("arm64");
+    let (latest_name, pin_field) = match arch {
+        "arm64" | "aarch64" => ("latest", "pin"),
+        "x86_64" | "amd64" => ("latest-x86_64", "pin_x86_64"),
+        other => bail!("unsupported --arch {other} (expected arm64 or x86_64)"),
+    };
     let key = SigningKey::from_text(&match flag(&args[2..], "--key-file")? {
         Some(f) => fs::read_to_string(f).with_context(|| format!("read {f}"))?,
         None => keychain::read()?,
@@ -134,13 +140,13 @@ pub fn make(root: &Path, args: &[String]) -> Result<()> {
     key.public_key().verify(&bytes, &signature)?;
     fs::write(dir.join(RELEASE_FILE), &bytes)?;
     fs::write(dir.join(SIGNATURE_FILE), signature)?;
-    fs::write(out.join("latest"), format!("{image}\n"))?;
+    fs::write(out.join(latest_name), format!("{image}\n"))?;
     let pin = sha256_hex(&bytes);
     set_published(root, |p| {
         if p["public_key"].as_str() != Some(public.as_str()) {
             bail!("{PUBLISHED} names another public key than this signing key's");
         }
-        p["pin"] = serde_json::json!({ "image": image, "sha256": pin });
+        p[pin_field] = serde_json::json!({ "image": image, "sha256": pin });
         Ok(())
     })?;
     eprintln!(

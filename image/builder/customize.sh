@@ -51,7 +51,7 @@ systemctl mask apt-daily.timer apt-daily-upgrade.timer man-db.timer dpkg-db-back
   tmp.mount 2>/dev/null || true
 
 # The kernel comes from the host; never let apt replace it under a running image.
-apt-mark hold linux-image-cloud-arm64 "linux-image-$(ls /lib/modules | sort -V | tail -1)"
+apt-mark hold "linux-image-cloud-$(dpkg --print-architecture)" "linux-image-$(ls /lib/modules | sort -V | tail -1)"
 update-initramfs -u -k all
 # Only the image's initrd lays the system layer in; the disk keeps nothing of it.
 rm -f /etc/initramfs-tools/scripts/local-bottom/system-layer

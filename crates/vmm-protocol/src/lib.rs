@@ -107,7 +107,9 @@ pub fn cleanup_debug_console(run_dir: &std::path::Path) {
 #[serde(rename_all = "kebab-case")]
 pub enum KernelFormat {
     Raw,
+    Elf,
     ImageGz,
+    ImageZstd,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

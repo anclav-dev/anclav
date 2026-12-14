@@ -18,7 +18,10 @@ use crate::proxy::{host_tls_config, resolve_host_proxy};
 /// ships pre-releases (e.g. `v159.0-beta.43`) which `/releases/latest` skips.
 pub const CAMOUFOX_RELEASES_URL: &str = "https://api.github.com/repos/daijro/camoufox/releases?per_page=10";
 
-const ARM64_ASSET_SUFFIX: &str = "lin.arm64.zip";
+#[cfg(target_arch = "x86_64")]
+pub(crate) const GUEST_ASSET_SUFFIX: &str = "lin.x86_64.zip";
+#[cfg(not(target_arch = "x86_64"))]
+pub(crate) const GUEST_ASSET_SUFFIX: &str = "lin.arm64.zip";
 const GITHUB_HTML_PREFIX: &str = "https://github.com/";
 const GITHUB_DOWNLOAD_PREFIX: &str = "https://github.com/daijro/camoufox/releases/download/";
 const USER_AGENT: &str = "anclav";
@@ -151,13 +154,17 @@ struct GitHubAsset {
 }
 
 fn parse_releases_json(bytes: &[u8]) -> Result<CamoufoxRelease, BrowserUpdateError> {
+    parse_releases_json_for_suffix(bytes, GUEST_ASSET_SUFFIX)
+}
+
+fn parse_releases_json_for_suffix(bytes: &[u8], suffix: &str) -> Result<CamoufoxRelease, BrowserUpdateError> {
     let releases: Vec<GitHubRelease> =
         serde_json::from_slice(bytes).map_err(|_| BrowserUpdateError::Malformed)?;
     let published: Vec<GitHubRelease> = releases
         .into_iter()
         .filter(|r| !r.draft && !r.tag_name.trim().is_empty())
         .collect();
-    let Some((chosen, has_arm64)) = pick_release(&published) else {
+    let Some((chosen, has_asset)) = pick_release(&published, suffix) else {
         return Err(BrowserUpdateError::Malformed);
     };
     let html_url = chosen
@@ -179,16 +186,16 @@ fn parse_releases_json(bytes: &[u8]) -> Result<CamoufoxRelease, BrowserUpdateErr
         .filter(|s| !s.is_empty())
         .map(str::to_owned);
     let release_notes = chosen.body.as_deref().map(truncate_notes).unwrap_or_default();
-    let arm64 = find_arm64_asset(&chosen.assets);
-    let asset_name = arm64
+    let asset = find_arch_asset(&chosen.assets, suffix);
+    let asset_name = asset
         .map(|a| a.name.trim())
         .filter(|s| !s.is_empty())
         .map(str::to_owned);
-    let asset_url = arm64
+    let asset_url = asset
         .and_then(|a| a.browser_download_url.as_deref())
         .and_then(parse_asset_url);
-    let asset_bytes = arm64.and_then(|a| a.size).filter(|&n| n > 0);
-    let asset_sha256 = parse_sha256_digest(arm64.and_then(|a| a.digest.as_deref()))?;
+    let asset_bytes = asset.and_then(|a| a.size).filter(|&n| n > 0);
+    let asset_sha256 = parse_sha256_digest(asset.and_then(|a| a.digest.as_deref()))?;
     Ok(CamoufoxRelease {
         tag_name: chosen.tag_name.trim().to_owned(),
         name,
@@ -196,7 +203,7 @@ fn parse_releases_json(bytes: &[u8]) -> Result<CamoufoxRelease, BrowserUpdateErr
         html_url,
         release_notes,
         prerelease: chosen.prerelease,
-        has_arm64_asset: has_arm64,
+        has_arm64_asset: has_asset,
         asset_name,
         asset_url,
         asset_bytes,
@@ -204,12 +211,15 @@ fn parse_releases_json(bytes: &[u8]) -> Result<CamoufoxRelease, BrowserUpdateErr
     })
 }
 
-/// Picks the highest-version release among those carrying a `lin.arm64.zip`
-/// asset, or the highest-version published release if none carries one yet.
-fn pick_release(published: &[GitHubRelease]) -> Option<(&GitHubRelease, bool)> {
-    let arm64: Vec<&GitHubRelease> = published.iter().filter(|r| has_arm64_asset(&r.assets)).collect();
-    if !arm64.is_empty() {
-        return Some((highest_version(&arm64), true));
+/// Picks the highest-version release among those carrying a matching guest
+/// architecture asset, or the highest-version published release if none yet.
+fn pick_release<'a>(published: &'a [GitHubRelease], suffix: &str) -> Option<(&'a GitHubRelease, bool)> {
+    let matched: Vec<&GitHubRelease> = published
+        .iter()
+        .filter(|r| has_arch_asset(&r.assets, suffix))
+        .collect();
+    if !matched.is_empty() {
+        return Some((highest_version(&matched), true));
     }
     if published.is_empty() {
         return None;
@@ -228,14 +238,12 @@ fn highest_version<'a>(releases: &[&'a GitHubRelease]) -> &'a GitHubRelease {
     best
 }
 
-fn find_arm64_asset(assets: &[GitHubAsset]) -> Option<&GitHubAsset> {
-    assets
-        .iter()
-        .find(|a| a.name.trim().ends_with(ARM64_ASSET_SUFFIX))
+fn find_arch_asset<'a>(assets: &'a [GitHubAsset], suffix: &str) -> Option<&'a GitHubAsset> {
+    assets.iter().find(|a| a.name.trim().ends_with(suffix))
 }
 
-fn has_arm64_asset(assets: &[GitHubAsset]) -> bool {
-    find_arm64_asset(assets).is_some()
+fn has_arch_asset(assets: &[GitHubAsset], suffix: &str) -> bool {
+    find_arch_asset(assets, suffix).is_some()
 }
 
 fn parse_asset_url(raw: &str) -> Option<String> {
