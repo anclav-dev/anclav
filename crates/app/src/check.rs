@@ -20,10 +20,11 @@ kv hostname "$(hostname)"
 kv user "$(id -un)"
 kv home "$HOME"
 kv kernel "$(uname -r)"
+kv arch "$(uname -m)"
 kv os "$(. /etc/os-release; echo "$PRETTY_NAME")"
 kv cpu_implementer "$(grep -m1 'CPU implementer' /proc/cpuinfo | awk '{print $NF}')"
 kv cpu_model "$(lscpu | sed -n 's/^Model name: *//p' | head -1)"
-kv midr "$(cat /sys/devices/system/cpu/cpu0/regs/identification/midr_el1)"
+kv midr "$(cat /sys/devices/system/cpu/cpu0/regs/identification/midr_el1 2>/dev/null)"
 kv cpu_features "$(grep -m1 Features /proc/cpuinfo | cut -d: -f2 | xargs)"
 kv cores "$(nproc)"
 kv memory_mib "$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo)"
@@ -173,31 +174,36 @@ pub fn analyze(profile: &Profile, output: &str, host: &impl HostFacts) -> Privac
     if fact("mounts_from_host").is_some_and(|n| n != "0") {
         findings.push(Finding::HostFolder);
     }
-    let cpu = if profile.persona_enabled {
-        profile.device.cpu
-    } else {
-        CpuChoice::Model(CpuModelId::NeoverseN1)
-    };
-    if let Some(model) = cpu.known_model()
-        && fact("cpu_model") != Some(model.name)
-    {
-        findings.push(Finding::CpuModel {
-            seen: fact("cpu_model").map(str::to_owned),
-            profile: model.name.to_owned(),
-        });
-    }
-    if fact("midr") != Some(format!("{:#018x}", cpu.midr()).as_str()) {
-        findings.push(Finding::Midr {
-            seen: fact("midr").map(str::to_owned),
-            profile: cpu.midr(),
-        });
-    }
-    let features = cpu.features_model();
-    if fact("cpu_features") != Some(features.features) {
-        findings.push(Finding::CpuFeatures {
-            model: features.name.to_owned(),
-            seen: fact("cpu_features").map(str::to_owned),
-        });
+    // ARM64 MIDR_EL1 & Neoverse-N1 identity checks apply only to aarch64 guests;
+    // x86_64 guests have no MIDR_EL1 register and report x86_64 CPU models.
+    let is_arm64 = fact("arch").is_none_or(|a| a == "aarch64");
+    if is_arm64 {
+        let cpu = if profile.persona_enabled {
+            profile.device.cpu
+        } else {
+            CpuChoice::Model(CpuModelId::NeoverseN1)
+        };
+        if let Some(model) = cpu.known_model()
+            && fact("cpu_model") != Some(model.name)
+        {
+            findings.push(Finding::CpuModel {
+                seen: fact("cpu_model").map(str::to_owned),
+                profile: model.name.to_owned(),
+            });
+        }
+        if fact("midr") != Some(format!("{:#018x}", cpu.midr()).as_str()) {
+            findings.push(Finding::Midr {
+                seen: fact("midr").map(str::to_owned),
+                profile: cpu.midr(),
+            });
+        }
+        let features = cpu.features_model();
+        if fact("cpu_features") != Some(features.features) {
+            findings.push(Finding::CpuFeatures {
+                model: features.name.to_owned(),
+                seen: fact("cpu_features").map(str::to_owned),
+            });
+        }
     }
     if fact("ipv6_addresses").is_some_and(|n| n != "0") {
         findings.push(Finding::Ipv6);
@@ -288,5 +294,14 @@ mod tests {
         let mut report = analyze(&p, &out, &Host);
         report.findings.sort();
         assert_eq!(report.findings, vec![Finding::HostDiskSize, Finding::Ipv6]);
+    }
+
+    #[test]
+    fn x86_64_guest_skips_arm64_midr_and_neoverse_checks() {
+        let p = profile();
+        let out = "arch\tx86_64\ncpu_model\tAMD EPYC\nmidr\t\ncpu_features\t\nipv6_addresses\t0\n\
+             mounts_from_host\t0\nroot_df_bytes\t16819093504\ndmi\t \n--- dump\nPATH=/usr/bin\n";
+        let report = analyze(&p, out, &Host);
+        assert!(report.ok(), "{:?}", report.findings);
     }
 }

@@ -157,9 +157,24 @@ cd "$KSRC"
   --disable CONFIG_NTFS3_FS \
   --disable CONFIG_EXFAT_FS \
   --disable CONFIG_BLK_DEV_DRBD \
-  --disable CONFIG_BLK_DEV_RBD
+  --disable CONFIG_BLK_DEV_RBD \
+  --disable CONFIG_VIRTUALIZATION \
+  --disable CONFIG_NET_SCHED \
+  --disable CONFIG_IP_VS \
+  --disable CONFIG_OPENVSWITCH \
+  --disable CONFIG_IP_SCTP \
+  --disable CONFIG_TIPC \
+  --disable CONFIG_RDS \
+  --disable CONFIG_MPLS \
+  --disable CONFIG_L2TP \
+  --disable CONFIG_PPP \
+  --disable CONFIG_MEDIA_SUPPORT \
+  --disable CONFIG_HID_SUPPORT \
+  --disable CONFIG_IIO \
+  --disable CONFIG_HWMON \
+  --disable CONFIG_STAGING
 
-make ARCH=x86_64 olddefconfig >/dev/null
+make ARCH=x86_64 KBUILD_BUILD_USER=debian KBUILD_BUILD_HOST=debian olddefconfig >/dev/null
 
 grep -qx 'CONFIG_VIRTIO_MMIO=y' .config || { echo "CONFIG_VIRTIO_MMIO=y missing" >&2; exit 1; }
 grep -qx 'CONFIG_VIRTIO_MMIO_CMDLINE_DEVICES=y' .config || { echo "CONFIG_VIRTIO_MMIO_CMDLINE_DEVICES=y missing" >&2; exit 1; }
@@ -168,7 +183,7 @@ grep -qx 'CONFIG_VIRTIO_BLK=y' .config || { echo "CONFIG_VIRTIO_BLK=y missing" >
 grep -qx 'CONFIG_VIRTIO_VSOCKETS=y' .config || { echo "CONFIG_VIRTIO_VSOCKETS=y missing" >&2; exit 1; }
 
 echo "building Linux $KVER (vmlinux + modules) with $(nproc) jobs..."
-make ARCH=x86_64 -j"$(nproc)" vmlinux modules
+make ARCH=x86_64 KBUILD_BUILD_USER=debian KBUILD_BUILD_HOST=debian -j"$(nproc)" vmlinux modules
 
 ART="$WORK/art"
 mkdir -p "$ART" "$WORK/modroot"
