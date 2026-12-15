@@ -14,7 +14,7 @@ use anclav_app::{MachineRuntime, RuntimeStatus};
 use tauri::image::Image;
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use tauri::{
-    AppHandle, Emitter, LogicalSize, Manager, Monitor, PhysicalPosition, Rect, WebviewUrl, WebviewWindow,
+    AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, Rect, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder, Window, WindowEvent,
 };
 
@@ -29,21 +29,31 @@ const ICON_ID: &str = "anclav";
 pub const OPEN_PROFILE_EVENT: &str = "open-profile";
 /// The main window hears that the person picked Settings in the menu bar window.
 pub const OPEN_SETTINGS_EVENT: &str = "open-settings";
-const WIDTH: f64 = 320.0;
+pub(crate) const WIDTH: f64 = 320.0;
 const MIN_HEIGHT: f64 = 96.0;
 const MAX_HEIGHT: f64 = 560.0;
-/// Between the menu bar and the window, and the window and the screen's edge.
-const GAP: f64 = 6.0;
 /// A click on the icon that closed the open window (it lost focus to the
 /// click) does not open it again.
 const REOPEN_AFTER: Duration = Duration::from_millis(300);
+/// Ignores transient macOS activation/Space-transition blur events fired while
+/// the popover is still coming forward.
+const FOCUS_SETTLE: Duration = Duration::from_millis(200);
 
-/// When the window last closed, where its top-left corner goes, and whether
-/// a «Quit & stop machines» shutdown is already in progress.
+#[derive(Debug, Default)]
+struct PopoverState {
+    generation: u64,
+    show_requested: bool,
+    shown_at: Option<Instant>,
+    recheck_scheduled: bool,
+    deactivate_on_dismiss: bool,
+    closed: Option<Instant>,
+    corner: Option<PhysicalPosition<f64>>,
+}
+
+/// Popover lifecycle state and whether a «Quit & stop machines» shutdown is in progress.
 #[derive(Debug, Default)]
 pub struct TrayState {
-    closed: Mutex<Option<Instant>>,
-    corner: Mutex<Option<PhysicalPosition<f64>>>,
+    popover: Mutex<PopoverState>,
     stopping_all: AtomicBool,
 }
 
@@ -75,6 +85,7 @@ fn build(app: &AppHandle) -> tauri::Result<TrayIcon> {
         .icon(icon)
         .icon_as_template(true)
         .tooltip("anclav")
+        .show_menu_on_left_click(false)
         .on_tray_icon_event(|tray, event| {
             if let TrayIconEvent::Click {
                 rect,
@@ -95,13 +106,19 @@ fn state(app: &AppHandle) -> &TrayState {
 
 fn toggle(app: &AppHandle, icon: Rect) {
     if let Some(w) = app.get_webview_window(LABEL) {
-        let _ = w.destroy();
+        let deactivate = {
+            let mut p = state(app).popover.lock().unwrap_or_else(PoisonError::into_inner);
+            p.closed = Some(Instant::now());
+            p.deactivate_on_dismiss
+        };
+        crate::tray_window::dismiss(w, deactivate);
         return;
     }
     let just_closed = state(app)
-        .closed
+        .popover
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
+        .closed
         .is_some_and(|at| at.elapsed() < REOPEN_AFTER);
     if just_closed {
         return;
@@ -109,59 +126,6 @@ fn toggle(app: &AppHandle, icon: Rect) {
     if let Err(e) = open(app, icon) {
         eprintln!("anclav: the menu bar window did not open: {e}");
     }
-}
-
-#[derive(Debug, Clone, Copy)]
-struct MonitorBounds {
-    x: i32,
-    y: i32,
-    width: u32,
-    height: u32,
-    scale: f64,
-}
-
-impl MonitorBounds {
-    fn from_monitor(monitor: &Monitor) -> Self {
-        Self {
-            x: monitor.position().x,
-            y: monitor.position().y,
-            width: monitor.size().width,
-            height: monitor.size().height,
-            scale: monitor.scale_factor(),
-        }
-    }
-
-    fn contains(self, pos: PhysicalPosition<f64>) -> bool {
-        let left = f64::from(self.x);
-        let top = f64::from(self.y);
-        let right = left + f64::from(self.width);
-        let bottom = top + f64::from(self.height);
-        pos.x >= left && pos.x < right && pos.y >= top && pos.y < bottom
-    }
-}
-
-fn popover_corner(
-    icon: Rect,
-    monitors: &[MonitorBounds],
-    fallback: Option<MonitorBounds>,
-    default_scale: f64,
-) -> PhysicalPosition<f64> {
-    let screen = monitors
-        .iter()
-        .copied()
-        .find(|m| m.contains(icon.position.to_physical::<f64>(m.scale)))
-        .or(fallback);
-    let scale = screen.map_or(default_scale, |m| m.scale);
-    let at = icon.position.to_physical::<f64>(scale);
-    let size = icon.size.to_physical::<f64>(scale);
-    let width = WIDTH * scale;
-    let mut x = at.x + size.width / 2.0 - width / 2.0;
-    if let Some(m) = screen {
-        let left = f64::from(m.x) + GAP * scale;
-        let right = f64::from(m.x) + f64::from(m.width) - width - GAP * scale;
-        x = x.clamp(left, right.max(left));
-    }
-    PhysicalPosition::new(x, at.y + size.height + GAP * scale)
 }
 
 /// Made hidden; the page shows it once it knows its height (`tray_fit`).
@@ -175,33 +139,90 @@ pub fn open(app: &AppHandle, icon: Rect) -> tauri::Result<()> {
         .always_on_top(true)
         .skip_taskbar(true)
         .visible(false);
+    {
+        let mut p = state(app).popover.lock().unwrap_or_else(PoisonError::into_inner);
+        p.generation = p.generation.wrapping_add(1);
+        p.show_requested = false;
+        p.shown_at = None;
+        p.recheck_scheduled = false;
+        p.deactivate_on_dismiss = false;
+    }
     let window = crate::tray_window::popover(crate::window::guarded(app, builder)).build()?;
-    let monitors: Vec<MonitorBounds> = window
-        .available_monitors()
-        .unwrap_or_default()
-        .iter()
-        .map(MonitorBounds::from_monitor)
-        .collect();
-    let fallback = window
-        .current_monitor()
-        .ok()
-        .flatten()
-        .as_ref()
-        .map(MonitorBounds::from_monitor);
-    let default_scale = window.scale_factor()?;
-    let corner = popover_corner(icon, &monitors, fallback, default_scale);
-    *state(app).corner.lock().unwrap_or_else(PoisonError::into_inner) = Some(corner);
+    crate::tray_window::prepare(&window);
+    let corner = crate::tray_window::corner_for_icon(&window, icon, WIDTH)?;
+    state(app)
+        .popover
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .corner = Some(corner);
     window.set_position(corner)
+}
+
+pub(crate) fn should_close_on_blur(shown_at: Option<Instant>, now: Instant) -> bool {
+    shown_at.is_some_and(|at| now.saturating_duration_since(at) >= FOCUS_SETTLE)
+}
+
+fn schedule_focus_recheck(app: AppHandle, generation: u64) {
+    std::thread::spawn(move || {
+        std::thread::sleep(FOCUS_SETTLE);
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            let same_shown = {
+                let p = state(&handle)
+                    .popover
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner);
+                p.generation == generation && p.shown_at.is_some()
+            };
+            if !same_shown {
+                return;
+            }
+            if let Some(w) = handle.get_webview_window(LABEL)
+                && !w.is_focused().unwrap_or(false)
+            {
+                state(&handle)
+                    .popover
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .closed = Some(Instant::now());
+                let _ = w.destroy();
+            }
+        });
+    });
 }
 
 /// The window closes as it loses focus (a click elsewhere, the icon's included).
 pub fn on_window_event(window: &Window, event: &WindowEvent) {
-    if let WindowEvent::Focused(false) = event {
-        *state(window.app_handle())
-            .closed
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
-        let _ = window.destroy();
+    let app = window.app_handle();
+    match event {
+        WindowEvent::Focused(false) => {
+            let now = Instant::now();
+            let mut p = state(app).popover.lock().unwrap_or_else(PoisonError::into_inner);
+            if p.shown_at.is_none() {
+                return;
+            }
+            if should_close_on_blur(p.shown_at, now) {
+                p.closed = Some(now);
+                drop(p);
+                let _ = window.destroy();
+                return;
+            }
+            if !p.recheck_scheduled {
+                p.recheck_scheduled = true;
+                let generation = p.generation;
+                drop(p);
+                schedule_focus_recheck(app.clone(), generation);
+            }
+        }
+        WindowEvent::Destroyed => {
+            if app.get_webview_window(LABEL).is_none() {
+                let mut p = state(app).popover.lock().unwrap_or_else(PoisonError::into_inner);
+                p.show_requested = false;
+                p.shown_at = None;
+                p.recheck_scheduled = false;
+            }
+        }
+        _ => {}
     }
 }
 
@@ -211,20 +232,36 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
 pub fn tray_fit(window: WebviewWindow, height: f64) {
     let height = height.clamp(MIN_HEIGHT, MAX_HEIGHT);
     let _ = window.set_size(LogicalSize::new(WIDTH, height));
-    let corner = *state(window.app_handle())
-        .corner
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner);
+    let (corner, first_gen) = {
+        let mut p = state(window.app_handle())
+            .popover
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let first = if p.show_requested {
+            None
+        } else {
+            p.show_requested = true;
+            Some(p.generation)
+        };
+        (p.corner, first)
+    };
     if let Some(corner) = corner {
         let _ = window.set_position(corner);
     }
-    if !window.is_visible().unwrap_or(true) {
+    if let Some(generation) = first_gen {
         #[cfg(any(debug_assertions, feature = "test-hooks"))]
         if crate::window::test_copy() {
             crate::test_hooks::tray_shown(&window);
             return;
         }
-        crate::tray_window::bring_forward(&window);
+        let app = window.app_handle().clone();
+        crate::tray_window::bring_forward(&window, move |was_active| {
+            let mut p = state(&app).popover.lock().unwrap_or_else(PoisonError::into_inner);
+            if p.generation == generation {
+                p.shown_at = Some(Instant::now());
+                p.deactivate_on_dismiss = !was_active;
+            }
+        });
     }
 }
 
@@ -232,10 +269,17 @@ pub fn tray_fit(window: WebviewWindow, height: f64) {
 /// the screen but a sliver).
 #[cfg(any(debug_assertions, feature = "test-hooks"))]
 pub fn place_corner(app: &AppHandle, corner: PhysicalPosition<f64>) {
-    *state(app).corner.lock().unwrap_or_else(PoisonError::into_inner) = Some(corner);
+    state(app)
+        .popover
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .corner = Some(corner);
 }
 
 fn main_window(app: &AppHandle) -> Option<WebviewWindow> {
+    if let Some(tray) = app.get_webview_window(LABEL) {
+        let _ = tray.destroy();
+    }
     let main = app.get_webview_window(crate::window::MAIN)?;
     let _ = main.unminimize();
     let _ = main.show();
@@ -335,57 +379,5 @@ pub async fn set_menu_bar_icon(app: AppHandle, on: bool) -> CommandResult<AppSet
 }
 
 #[cfg(test)]
-mod tests {
-    use tauri::{PhysicalSize, Position, Size};
-
-    use super::*;
-
-    fn physical_rect(x: i32, y: i32, w: u32, h: u32) -> Rect {
-        Rect {
-            position: Position::Physical(PhysicalPosition::new(x, y)),
-            size: Size::Physical(PhysicalSize::new(w, h)),
-        }
-    }
-
-    #[test]
-    fn popover_corner_clamps_to_the_monitor_containing_the_tray_icon() {
-        let primary = MonitorBounds {
-            x: 0,
-            y: 0,
-            width: 2560,
-            height: 1440,
-            scale: 2.0,
-        };
-        let secondary_right = MonitorBounds {
-            x: 2560,
-            y: 0,
-            width: 1920,
-            height: 1080,
-            scale: 1.0,
-        };
-        let secondary_left = MonitorBounds {
-            x: -1920,
-            y: 0,
-            width: 1920,
-            height: 1080,
-            scale: 1.0,
-        };
-        let monitors = [primary, secondary_right, secondary_left];
-
-        // Click near right edge of 1x secondary monitor on the right: must use scale=1.0
-        // and clamp inside [2560 + 6, 2560 + 1920 - 320 - 6] = [2566, 4154].
-        let right_icon = physical_rect(4440, 0, 24, 24);
-        let corner = popover_corner(right_icon, &monitors, Some(primary), 2.0);
-        assert_eq!(corner, PhysicalPosition::new(4154.0, 30.0));
-
-        // Click near left edge of 1x secondary monitor at negative x: clamps to [-1920 + 6].
-        let left_icon = physical_rect(-1900, 0, 24, 24);
-        let corner = popover_corner(left_icon, &monitors, Some(primary), 2.0);
-        assert_eq!(corner, PhysicalPosition::new(-1914.0, 30.0));
-
-        // Click outside all listed monitors falls back to current_monitor.
-        let outside = physical_rect(9000, 0, 24, 24);
-        let corner = popover_corner(outside, &monitors, Some(primary), 2.0);
-        assert_eq!(corner, PhysicalPosition::new(2560.0 - 640.0 - 12.0, 36.0));
-    }
-}
+#[path = "tray_tests.rs"]
+mod tests;

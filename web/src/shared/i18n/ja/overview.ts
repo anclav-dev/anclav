@@ -47,6 +47,7 @@ export const jaOverview: Record<string, string> = {
   'Servers in machine': 'マシン内のサーバー',
   'Active': '接続中',
   'Not listening': '待機していません',
+  'Waiting for server…': 'サーバー待機中…',
   'Pin': '固定',
   'Unpin': '固定を解除',
   'Pinned': '固定済み',

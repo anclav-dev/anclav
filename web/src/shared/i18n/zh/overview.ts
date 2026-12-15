@@ -47,6 +47,7 @@ export const zhOverview: Record<string, string> = {
   'Servers in machine': '虚拟机内的服务',
   'Active': '已转发',
   'Not listening': '未监听',
+  'Waiting for server…': '等待服务器…',
   'Pin': '固定',
   'Unpin': '取消固定',
   'Pinned': '已固定',

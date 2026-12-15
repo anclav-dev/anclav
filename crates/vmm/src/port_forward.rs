@@ -2,9 +2,9 @@
 //!
 //! Binds strictly to `127.0.0.1` (never `0.0.0.0`) and opens one stream over
 //! `ports.sock` (`vsock:7004`) per accepted host TCP connection. Pinned ports
-//! auto-forward whenever the guest reports them listening, and forwards close
-//! automatically (terminating active streams) when the guest server stops or
-//! the VM shuts down.
+//! auto-forward whenever the guest reports them listening, and an open forward
+//! stays bound to the same `127.0.0.1` port across guest dev-server restarts
+//! until closed explicitly (`PortClose`) or when the VM stops.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
@@ -23,9 +23,13 @@ use anclav_domain::{
 use crate::port_forward_io::{LiveConns, accept_loop};
 use crate::status::StatusBoard;
 
+/// Upper bound on concurrently bound host forwards per VM (caps FDs and threads).
+const MAX_ACTIVE_FORWARDS: usize = GUEST_PORTS_MAX;
+
 #[derive(Debug)]
 struct ActiveForward {
     host_port: u16,
+    last_process: String,
     stop: Arc<AtomicBool>,
     wake_tx: UnixStream,
     live_conns: Arc<LiveConns>,
@@ -54,16 +58,29 @@ struct PortState {
 
 impl PortState {
     fn snapshot(&self) -> Vec<PortStatus> {
-        self.detected
-            .iter()
-            .map(|p| PortStatus {
-                guest_port: p.port,
-                process: p.process.clone(),
-                host_port: self.forwards.get(&p.port).map(|f| f.host_port),
-                pinned: self.pinned.contains(&p.port),
-                listening: true,
-            })
-            .collect()
+        let mut by_port: BTreeMap<u16, PortStatus> = BTreeMap::new();
+        for p in &self.detected {
+            by_port.insert(
+                p.port,
+                PortStatus {
+                    guest_port: p.port,
+                    process: p.process.clone(),
+                    host_port: self.forwards.get(&p.port).map(|f| f.host_port),
+                    pinned: self.pinned.contains(&p.port),
+                    listening: true,
+                },
+            );
+        }
+        for (&port, fwd) in &self.forwards {
+            by_port.entry(port).or_insert_with(|| PortStatus {
+                guest_port: port,
+                process: fwd.last_process.clone(),
+                host_port: Some(fwd.host_port),
+                pinned: self.pinned.contains(&port),
+                listening: false,
+            });
+        }
+        by_port.into_values().collect()
     }
 }
 
@@ -99,31 +116,22 @@ impl PortManager {
         Arc::clone(&self.live_bytes)
     }
 
-    /// Replaces the guest's detected listening ports, closing forwards for ports
-    /// that stopped listening and auto-opening forwards for newly detected pinned ports.
+    /// Replaces the guest's detected listening ports, keeping existing user-opened
+    /// or pinned forwards bound across dev-server restarts and auto-opening forwards
+    /// for newly detected pinned ports.
     pub fn update_detected(&self, ports: Vec<GuestPort>) {
         let normalized = normalize_detected(ports);
-        let live_set: BTreeSet<u16> = normalized.iter().map(|p| p.port).collect();
-        let closed = {
-            let mut st = self.lock();
-            st.detected = normalized;
-            let gone: Vec<u16> = st
-                .forwards
-                .keys()
-                .copied()
-                .filter(|p| !live_set.contains(p))
-                .collect();
-            let mut closed = Vec::with_capacity(gone.len());
-            for port in gone {
-                if let Some(fwd) = st.forwards.remove(&port) {
-                    closed.push(fwd);
-                }
+        let mut st = self.lock();
+        for p in &normalized {
+            if let Some(fwd) = st.forwards.get_mut(&p.port)
+                && !p.process.is_empty()
+            {
+                fwd.last_process.clone_from(&p.process);
             }
-            self.open_pinned_forwards(&mut st);
-            self.board.set_ports(st.snapshot());
-            closed
-        };
-        drop(closed);
+        }
+        st.detected = normalized;
+        self.open_pinned_forwards(&mut st);
+        self.board.set_ports(st.snapshot());
     }
 
     /// Opens (or returns the already-open) host `127.0.0.1` forward for `guest_port`.
@@ -133,10 +141,16 @@ impl PortManager {
         if let Some(existing) = st.forwards.get(&guest_port) {
             return Ok(existing.host_port);
         }
-        if !st.detected.iter().any(|p| p.port == guest_port) {
+        let Some(found) = st.detected.iter().find(|p| p.port == guest_port) else {
             return Err(format!("port {guest_port} is not listening in the machine"));
+        };
+        if st.forwards.len() >= MAX_ACTIVE_FORWARDS {
+            return Err(format!(
+                "at most {MAX_ACTIVE_FORWARDS} forwarded ports can be open at once"
+            ));
         }
-        let fwd = self.spawn_forward(guest_port)?;
+        let process = found.process.clone();
+        let fwd = self.spawn_forward(guest_port, process)?;
         let host_port = fwd.host_port;
         st.forwards.insert(guest_port, fwd);
         self.board.set_ports(st.snapshot());
@@ -163,14 +177,18 @@ impl PortManager {
     }
 
     fn open_pinned_forwards(&self, st: &mut PortState) {
-        let to_open: Vec<u16> = st
+        let to_open: Vec<(u16, String)> = st
             .detected
             .iter()
-            .map(|p| p.port)
-            .filter(|p| st.pinned.contains(p) && !st.forwards.contains_key(p))
+            .filter(|p| st.pinned.contains(&p.port) && !st.forwards.contains_key(&p.port))
+            .map(|p| (p.port, p.process.clone()))
             .collect();
-        for port in to_open {
-            match self.spawn_forward(port) {
+        for (port, process) in to_open {
+            if st.forwards.len() >= MAX_ACTIVE_FORWARDS {
+                eprintln!("anclav-vmm: auto-forward pinned port {port} skipped: forward limit reached");
+                break;
+            }
+            match self.spawn_forward(port, process) {
                 Ok(fwd) => {
                     st.forwards.insert(port, fwd);
                 }
@@ -202,7 +220,7 @@ impl PortManager {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn spawn_forward(&self, guest_port: u16) -> Result<ActiveForward, String> {
+    fn spawn_forward(&self, guest_port: u16, last_process: String) -> Result<ActiveForward, String> {
         // Strictly 127.0.0.1 only: never expose guest servers on LAN interfaces.
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, guest_port))
             .or_else(|_| TcpListener::bind((Ipv4Addr::LOCALHOST, 0)))
@@ -241,6 +259,7 @@ impl PortManager {
             .map_err(|e| format!("spawn port forwarder: {e}"))?;
         Ok(ActiveForward {
             host_port,
+            last_process,
             stop,
             wake_tx,
             live_conns,

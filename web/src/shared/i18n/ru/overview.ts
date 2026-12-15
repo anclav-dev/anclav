@@ -47,6 +47,7 @@ export const ruOverview: Record<string, string> = {
   'Servers in machine': 'Серверы в машине',
   'Active': 'Активен',
   'Not listening': 'Не запущен',
+  'Waiting for server…': 'Ожидание сервера…',
   'Pin': 'Закрепить',
   'Unpin': 'Открепить',
   'Pinned': 'Закреплён',

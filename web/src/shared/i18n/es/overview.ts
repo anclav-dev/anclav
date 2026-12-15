@@ -47,6 +47,7 @@ export const esOverview: Record<string, string> = {
   'Servers in machine': 'Servidores en la máquina',
   'Active': 'Activo',
   'Not listening': 'Sin escuchar',
+  'Waiting for server…': 'Esperando al servidor…',
   'Pin': 'Fijar',
   'Unpin': 'Desfijar',
   'Pinned': 'Fijado',

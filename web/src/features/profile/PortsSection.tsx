@@ -129,7 +129,7 @@ function PortRow({ profileId, row, running, busy, onBusy, onPorts }: {
             <span className="font-normal text-muted-foreground">
               <VisibleText text={row.process} />
             </span>
-          ) : !listening ? (
+          ) : !listening && !address ? (
             <span className="font-normal text-muted-foreground">{t('Not listening')}</span>
           ) : null}
           {address ? (
@@ -142,7 +142,11 @@ function PortRow({ profileId, row, running, busy, onBusy, onPorts }: {
               >
                 <span className="font-mono tabular-nums">{address}</span>
               </Button>
-              <Badge variant="success" size="sm">{t('Active')}</Badge>
+              {listening ? (
+                <Badge variant="success" size="sm">{t('Active')}</Badge>
+              ) : (
+                <Badge variant="secondary" size="sm">{t('Waiting for server…')}</Badge>
+              )}
             </>
           ) : null}
         </span>
@@ -162,7 +166,7 @@ function PortRow({ profileId, row, running, busy, onBusy, onPorts }: {
           >
             <PinIcon aria-hidden />
           </IconButton>
-          {address && !row.pinned ? (
+          {address && (!row.pinned || !listening) ? (
             <IconButton label={t('Close')} disabled={busy} onClick={closePort}>
               <XIcon aria-hidden />
             </IconButton>

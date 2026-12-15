@@ -47,6 +47,7 @@ export const koOverview: Record<string, string> = {
   'Servers in machine': '머신 내 서버',
   'Active': '활성',
   'Not listening': '실행 중이 아님',
+  'Waiting for server…': '서버 대기 중…',
   'Pin': '고정',
   'Unpin': '고정 해제',
   'Pinned': '고정됨',

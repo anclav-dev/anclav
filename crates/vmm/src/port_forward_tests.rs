@@ -12,7 +12,7 @@ use crate::port_forward::PortManager;
 use crate::status::StatusBoard;
 
 #[test]
-fn open_binds_loopback_falls_back_when_busy_and_closes_when_guest_stops() {
+fn open_binds_loopback_falls_back_when_busy_and_survives_dev_server_restart() {
     let dir = tempfile::tempdir().unwrap();
     let status_file = dir.path().join("status.json");
     let board = Arc::new(StatusBoard::new(status_file.clone()));
@@ -45,12 +45,43 @@ fn open_binds_loopback_falls_back_when_busy_and_closes_when_guest_stops() {
     assert_eq!(on_disk.ports[0].host_port, Some(host_port));
     assert!(on_disk.ports[0].listening);
 
-    // When the guest server stops listening, the host forward closes and frees its port.
+    // When the guest dev server restarts (briefly disappears from detected ports),
+    // the host forward stays bound to the exact same host_port with listening=false.
     mgr.update_detected(vec![]);
-    assert!(board.get().ports.is_empty());
+    assert_eq!(
+        board.get().ports,
+        vec![PortStatus {
+            guest_port: busy_port,
+            process: "node".into(),
+            host_port: Some(host_port),
+            pinned: false,
+            listening: false,
+        }]
+    );
+    assert!(
+        TcpListener::bind((Ipv4Addr::LOCALHOST, host_port)).is_err(),
+        "host port must stay bound while waiting for guest server to restart"
+    );
+
+    // When the guest dev server comes back, the same host_port seamlessly flips back to listening.
+    mgr.update_detected(vec![GuestPort::new(busy_port, "vite").unwrap()]);
+    assert_eq!(
+        board.get().ports,
+        vec![PortStatus {
+            guest_port: busy_port,
+            process: "vite".into(),
+            host_port: Some(host_port),
+            pinned: false,
+            listening: true,
+        }]
+    );
+
+    // Explicit close releases the host port and removes the forward.
+    mgr.close(busy_port);
+    assert_eq!(board.get().ports[0].host_port, None);
     assert!(
         TcpListener::bind((Ipv4Addr::LOCALHOST, host_port)).is_ok(),
-        "host port should be released once guest stops listening"
+        "host port should be released once explicitly closed"
     );
 }
 
@@ -226,4 +257,58 @@ fn reserved_and_unlisted_ports_are_rejected_and_pinned_is_capped() {
     for bad in [0u16, 22, 2222, 5900, 5910, 3000] {
         assert!(mgr.open(bad).is_err(), "port {bad} must fail to open");
     }
+}
+
+#[test]
+fn close_while_waiting_releases_port_and_pinned_reopens_on_next_detect() {
+    let dir = tempfile::tempdir().unwrap();
+    let board = Arc::new(StatusBoard::new(dir.path().join("status.json")));
+    let p = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let mgr = PortManager::new(dir.path().join("ports.sock"), Arc::clone(&board), &[p]);
+
+    mgr.update_detected(vec![GuestPort::new(p, "vite").unwrap()]);
+    let first_host = board.get().ports[0].host_port.unwrap();
+    mgr.update_detected(vec![]);
+    assert_eq!(board.get().ports[0].host_port, Some(first_host));
+    assert!(!board.get().ports[0].listening);
+
+    mgr.close(p);
+    assert!(board.get().ports.is_empty());
+    assert!(TcpListener::bind((Ipv4Addr::LOCALHOST, first_host)).is_ok());
+
+    // Next time the guest server starts, the pinned port auto-forwards again.
+    mgr.update_detected(vec![GuestPort::new(p, "vite").unwrap()]);
+    assert!(board.get().ports[0].listening);
+    assert!(board.get().ports[0].host_port.is_some());
+
+    mgr.update_detected(vec![]);
+    mgr.close_all();
+    assert!(board.get().ports.is_empty());
+}
+
+#[test]
+fn open_rejects_beyond_max_active_forwards_cap() {
+    let dir = tempfile::tempdir().unwrap();
+    let board = Arc::new(StatusBoard::new(dir.path().join("status.json")));
+    let mgr = PortManager::new(dir.path().join("ports.sock"), Arc::clone(&board), &[]);
+    let cap = anclav_domain::GUEST_PORTS_MAX;
+    let ports: Vec<GuestPort> = (0..cap)
+        .map(|i| GuestPort::new(40_000 + u16::try_from(i).unwrap(), "node").unwrap())
+        .collect();
+    mgr.update_detected(ports);
+    for i in 0..cap {
+        let gp = 40_000 + u16::try_from(i).unwrap();
+        assert!(mgr.open(gp).is_ok(), "opening port {gp} within cap must succeed");
+    }
+    let extra = 40_000 + u16::try_from(cap).unwrap();
+    mgr.update_detected(vec![GuestPort::new(extra, "node").unwrap()]);
+    assert!(
+        mgr.open(extra).is_err(),
+        "opening beyond MAX_ACTIVE_FORWARDS must be refused"
+    );
+    mgr.close_all();
 }
