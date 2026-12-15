@@ -304,9 +304,16 @@ export const jaOverview: Record<string, string> = {
   'External terminal': '外部ターミナル',
   'CLI in machine · Desktop app over SSH': 'マシン内 CLI · デスクトップアプリから SSH 接続',
   'CLI in machine · runs in Terminal or SSH': 'マシン内 CLI · ターミナルまたは SSH で実行',
-  '{name} CLI is not installed in this profile yet.': 'このプロファイルにはまだ {name} CLI がインストールされていません。',
   'Configure → AI Agents': '設定 → AI エージェント',
   '{app} is not installed on this computer.': '{app} はこのコンピュータにインストールされていません。',
   'Starts the built-in terminal in {path} and runs {command}.':
     '{path} で内蔵ターミナルを開き、{command} を実行します。',
+  'AI Agents module is turned off for this profile. Turn it on in Modules to use {name} CLI.':
+    'このプロファイルでは AI エージェントモジュールがオフになっています。{name} CLI を使うにはモジュールでオンにしてください。',
+  'Install & Launch {name}': '{name} をインストールして起動',
+  'Installing {name}…': '{name} をインストール中…',
+  '{name} CLI is not installed in this profile yet. Install it to launch directly in the terminal.':
+    'このプロファイルにはまだ {name} CLI がインストールされていません。インストールするとターミナルで直接起動できます。',
+  'Could not check whether {name} CLI is installed in this profile.':
+    'このプロファイルに {name} CLI がインストールされているか確認できませんでした。',
 }

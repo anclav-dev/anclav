@@ -14,6 +14,7 @@ use crate::manager_program::ProgramDirs;
 use crate::onepassword::OnePassword;
 use crate::store_settings::SecretStoreSettings;
 use crate::vault::FileVault;
+use crate::vault_key_backend::resolve_master_key_backend;
 
 type PortResult<T> = Result<T, AdapterError>;
 
@@ -137,10 +138,19 @@ impl Opener {
     pub fn open(&self, scope: &str, chosen: &SecretStoreSettings) -> Store {
         let scope = scope.to_owned();
         match chosen.kind {
-            StoreKind::Keychain => match &self.files {
-                Some(dir) => Store::Files(FileVault::new(dir)),
-                None => Store::Keychain(LocalVault::keychain(self.home.clone(), scope, self.shared_scope)),
-            },
+            StoreKind::Keychain => {
+                if let Some(dir) = &self.files {
+                    Store::Files(FileVault::new(dir))
+                } else {
+                    let backend = resolve_master_key_backend(chosen.master_key_backend, &self.home, &scope);
+                    Store::Keychain(LocalVault::open_local(
+                        self.home.clone(),
+                        scope,
+                        self.shared_scope,
+                        backend,
+                    ))
+                }
+            }
             StoreKind::OnePassword => Store::OnePassword(OnePassword::new(
                 scope,
                 chosen.onepassword_vault.clone(),

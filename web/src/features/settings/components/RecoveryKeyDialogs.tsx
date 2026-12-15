@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { CheckIcon, CopyIcon, EyeIcon, EyeOffIcon } from 'lucide-react'
 
-import { api, errorMessage } from '~/shared/api'
+import { api, errorMessage, type MasterKeyBackend } from '~/shared/api'
 import { t } from '~/shared/i18n'
 import { desktopPlatform } from '~/shared/lib/platform'
 import { Button } from '~/shared/ui/button'
@@ -161,8 +161,9 @@ export function ShowRecoveryKeyDialog({ open, onClose }: { open: boolean; onClos
   )
 }
 
-export function RestoreRecoveryKeyDialog({ open, onClose, onRestored }: {
+export function RestoreRecoveryKeyDialog({ open, masterKeyBackend, onClose, onRestored }: {
   open: boolean
+  masterKeyBackend?: MasterKeyBackend
   onClose: () => void
   onRestored: () => void
 }) {
@@ -170,6 +171,7 @@ export function RestoreRecoveryKeyDialog({ open, onClose, onRestored }: {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [wasOpen, setWasOpen] = useState(open)
+  const useLocalWording = desktopPlatform() === 'linux' || masterKeyBackend === 'keyfile'
 
   if (open !== wasOpen) {
     setWasOpen(open)
@@ -196,7 +198,7 @@ export function RestoreRecoveryKeyDialog({ open, onClose, onRestored }: {
       setInput('')
       setError(null)
       showToast(
-        desktopPlatform() === 'linux'
+        useLocalWording
           ? t('Recovery key verified and saved to the local Secret Store')
           : t('Recovery key verified and saved to macOS Keychain'),
         'success',
@@ -211,7 +213,7 @@ export function RestoreRecoveryKeyDialog({ open, onClose, onRestored }: {
         <DialogHeader>
           <DialogTitle>{t('Restore from recovery key')}</DialogTitle>
           <DialogDescription>
-            {desktopPlatform() === 'linux'
+            {useLocalWording
               ? t('Paste your saved recovery key to unlock the local Secret Store on this computer.')
               : t('Paste your saved recovery key to unlock the Secret Store in macOS Keychain on this computer.')}
           </DialogDescription>
@@ -219,7 +221,7 @@ export function RestoreRecoveryKeyDialog({ open, onClose, onRestored }: {
         <DialogPanel>
           <SettingsField
             label={t('Recovery key')}
-            hint={desktopPlatform() === 'linux'
+            hint={useLocalWording
               ? t('Verified against the Secret Store before updating the saved master key.')
               : t('Verified against the Secret Store before macOS Keychain is updated.')}
           >

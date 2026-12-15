@@ -304,9 +304,16 @@ export const ruOverview: Record<string, string> = {
   'External terminal': 'Внешний терминал',
   'CLI in machine · Desktop app over SSH': 'CLI в машине · Десктоп-приложение по SSH',
   'CLI in machine · runs in Terminal or SSH': 'CLI в машине · запуск в Терминале или по SSH',
-  '{name} CLI is not installed in this profile yet.': 'CLI {name} ещё не установлен в этом профиле.',
   'Configure → AI Agents': 'Настроить → ИИ-агенты',
   '{app} is not installed on this computer.': '{app} не установлено на этом компьютере.',
   'Starts the built-in terminal in {path} and runs {command}.':
     'Открывает встроенный терминал в {path} и запускает {command}.',
+  'AI Agents module is turned off for this profile. Turn it on in Modules to use {name} CLI.':
+    'Модуль «ИИ-агенты» отключён для этого профиля. Включите его в разделе «Модули», чтобы использовать CLI {name}.',
+  'Install & Launch {name}': 'Установить и запустить {name}',
+  'Installing {name}…': 'Установка {name}…',
+  '{name} CLI is not installed in this profile yet. Install it to launch directly in the terminal.':
+    'CLI {name} ещё не установлен в этом профиле. Установите его, чтобы запускать прямо в терминале.',
+  'Could not check whether {name} CLI is installed in this profile.':
+    'Не удалось проверить, установлен ли CLI {name} в этом профиле.',
 }

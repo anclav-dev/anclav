@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use anclav_app::{MoveKey, MoveStep, SecretStore, StoreKind, StoreState, move_secrets, secrets_to_move};
-use anclav_store_fs::{FsServers, SecretStoreSettings, Store};
+use anclav_store_fs::{FsServers, MasterKeyBackend, SecretStoreSettings, Store};
 use anyhow::{Result, bail};
 
 use crate::ctx::Ctx;
@@ -33,12 +33,18 @@ pub enum SecretsCmd {
     },
     /// Unlock the store in use (Bitwarden asks for its master password).
     Unlock,
-    /// Print the recovery key for `vault.enc`'s master key (macOS Keychain only).
+    /// Print the recovery key for `vault.enc`'s master key (local encrypted vault only).
     #[command(name = "recovery-key")]
     RecoveryKey,
-    /// Restore `vault.enc`'s master key into macOS Keychain from a recovery key
+    /// Restore `vault.enc`'s master key from a recovery key
     /// (read without echo from the terminal or stdin; never an argument).
     Recover,
+    /// Show or switch where `vault.enc`'s master key is stored (`keyfile` or `keychain`).
+    #[command(name = "key-storage")]
+    KeyStorage {
+        /// Target backend (`keyfile` or `keychain`). Omit to show the active backend.
+        backend: Option<MasterKeyBackend>,
+    },
 }
 
 #[derive(clap::Args)]
@@ -89,7 +95,36 @@ pub fn run(ctx: &Ctx, cmd: SecretsCmd) -> Result<()> {
         SecretsCmd::Unlock => unlock(&*in_use(ctx)?),
         SecretsCmd::RecoveryKey => export_recovery_key(ctx),
         SecretsCmd::Recover => recover_vault(ctx),
+        SecretsCmd::KeyStorage { backend } => key_storage(ctx, backend),
     }
+}
+
+fn key_storage(ctx: &Ctx, backend: Option<MasterKeyBackend>) -> Result<()> {
+    if let Some(target) = backend {
+        ctx.vault
+            .set_master_key_backend(target)
+            .map_err(anyhow::Error::from_boxed)?;
+        println!(
+            "Master key storage switched to {} ({}).",
+            ctx.vault.active_master_key_backend(),
+            ctx.vault.local_backend_label()
+        );
+        return Ok(());
+    }
+    let configured = ctx
+        .settings
+        .load()
+        .map_err(anyhow::Error::from_boxed)?
+        .secrets
+        .master_key_backend;
+    let active = ctx.vault.active_master_key_backend();
+    let label = ctx.vault.local_backend_label();
+    if configured.is_auto() {
+        println!("{active} ({label}, configured: auto)");
+    } else {
+        println!("{active} ({label})");
+    }
+    Ok(())
 }
 
 fn export_recovery_key(ctx: &Ctx) -> Result<()> {
@@ -110,7 +145,7 @@ fn recover_vault(ctx: &Ctx) -> Result<()> {
         .map_err(anyhow::Error::from_boxed)?;
     println!(
         "Recovery key verified and saved to {}.",
-        anclav_store_fs::local_vault_backend_label()
+        ctx.vault.local_backend_label()
     );
     Ok(())
 }
@@ -154,11 +189,35 @@ fn show(ctx: &Ctx) -> Result<()> {
             StoreState::SignedOut => "not signed in",
             StoreState::NoProgram => install_hint(kind),
         };
+        let detail = if kind == StoreKind::Keychain && kind == in_use {
+            format!(" ({})", local_backend_short_label(ctx))
+        } else {
+            String::new()
+        };
         let version = status.version.map(|v| format!(" {v}")).unwrap_or_default();
         let mark = if kind == in_use { "*" } else { " " };
-        println!("{mark} {:<10}{version}  {state}", kind.as_str());
+        println!("{mark} {:<10}{version}  {state}{detail}", kind.as_str());
     }
     Ok(())
+}
+
+fn local_backend_short_label(ctx: &Ctx) -> &'static str {
+    if ctx.vault.local_backend_label() == "file vault (test)" {
+        return "file vault (test)";
+    }
+    match ctx.vault.active_master_key_backend() {
+        MasterKeyBackend::Keyfile => "local keyfile",
+        MasterKeyBackend::Keychain | MasterKeyBackend::Auto => {
+            #[cfg(target_os = "macos")]
+            {
+                "macOS Keychain"
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                "Linux Secret Service"
+            }
+        }
+    }
 }
 
 fn install_hint(kind: StoreKind) -> &'static str {

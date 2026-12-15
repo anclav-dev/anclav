@@ -304,9 +304,16 @@ export const esOverview: Record<string, string> = {
   'External terminal': 'Terminal externa',
   'CLI in machine · Desktop app over SSH': 'CLI en la máquina · App de escritorio por SSH',
   'CLI in machine · runs in Terminal or SSH': 'CLI en la máquina · se ejecuta en Terminal o por SSH',
-  '{name} CLI is not installed in this profile yet.': 'El CLI de {name} aún no está instalado en este perfil.',
   'Configure → AI Agents': 'Configurar → Agentes de IA',
   '{app} is not installed on this computer.': '{app} no está instalada en este equipo.',
   'Starts the built-in terminal in {path} and runs {command}.':
     'Abre la terminal integrada en {path} y ejecuta {command}.',
+  'AI Agents module is turned off for this profile. Turn it on in Modules to use {name} CLI.':
+    'El módulo de Agentes de IA está desactivado en este perfil. Actívalo en Módulos para usar el CLI de {name}.',
+  'Install & Launch {name}': 'Instalar e iniciar {name}',
+  'Installing {name}…': 'Instalando {name}…',
+  '{name} CLI is not installed in this profile yet. Install it to launch directly in the terminal.':
+    'El CLI de {name} aún no está instalado en este perfil. Instálalo para iniciarlo directamente en la terminal.',
+  'Could not check whether {name} CLI is installed in this profile.':
+    'No se pudo comprobar si el CLI de {name} está instalado en este perfil.',
 }

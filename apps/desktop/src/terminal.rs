@@ -1,12 +1,6 @@
-//! A shell in a machine: the profile's terminals (ssh in a pseudo-terminal, its
-//! output streamed to the window that shows it, `terminal_screen`), the ssh
-//! command to copy, and the same command opened in the system's Terminal. The
-//! main window reaches any profile's shells; a terminal window only its own
-//! first one.
-//!
-//! A profile has a first terminal — the one its own window shows, text typed
-//! for it goes to and a sign-in runs in — and the main window may open more
-//! beside it, each a tab of its own (`slot` 2, 3…).
+//! A profile's shells (ssh in a PTY streamed via `terminal_screen`).
+//! The main window reaches every slot (`slot` 2, 3…); a profile's terminal
+//! window shows only its first shell (where typed commands and sign-ins run).
 
 use std::sync::{Arc, OnceLock};
 
@@ -72,9 +66,7 @@ fn sink(events: Channel<TerminalEvent>) -> Sink {
     Box::new(move |shown| events.send(shown.into()).is_ok())
 }
 
-/// How the app names a profile's terminal among its shells: the profile's id
-/// for the first, `<id>#<slot>` for each further one (a profile's id has no
-/// `#`).
+/// Names a profile's shell: `<id>` for the first, `<id>#<slot>` for further tabs.
 pub fn screen_of(id: &str, slot: Option<u32>) -> String {
     match slot {
         Some(n) if n > 1 => format!("{id}#{n}"),
@@ -82,10 +74,7 @@ pub fn screen_of(id: &str, slot: Option<u32>) -> String {
     }
 }
 
-/// The profile's shell in `slot` (its first when none), shown in the calling
-/// window: the one that runs (with what it showed lately), or a new one. The
-/// main window leaves a shell its terminal window shows there; a terminal
-/// window shows only the first.
+/// Attaches to or starts the profile's shell in `slot` for the calling window.
 #[tauri::command]
 pub async fn terminal_open(
     app: AppHandle,
@@ -192,22 +181,38 @@ fn open(
     };
     let _ = ends.set(key);
     shared.screens.add(&screen, key, shell.window, sink);
-    // The page's greeting is the screen's first output, kept with the shell's
-    // past; it goes nowhere near the machine.
+    // Greeting is shown first and kept with the shell's past; never sent to the machine.
     if let Some(greeting) = greeting {
         shared.screens.output(&screen, key, greeting.as_bytes());
-    }
-    // What the page typed before the shell existed goes first.
-    if let Some(typed) = shared.screens.take_typed(&screen) {
-        let _ = shared.terminals.send(key, Input::Bytes(typed.into_bytes()));
     }
     let app = app.clone();
     std::thread::spawn(move || {
         let shared = app.state::<Shared>();
-        // A window that goes away leaves the shell running: another may show
-        // it. It ends with the machine, the person, or the app.
+        // Runs until the machine, person, or app ends it (detached windows leave it alive).
+        let mut marked_ready = false;
         bridge::pump_merged(reader, READ_CHUNK, |data| {
             shared.screens.output(&screen, key, data);
+            if !marked_ready {
+                marked_ready = true;
+                if let Some(first) = shared.screens.begin_ready(&screen, key) {
+                    // Drain FIFO input off-thread so `pump_merged` never blocks on `WhenFull::Wait`.
+                    let (app_send, screen_send) = (app.clone(), screen.clone());
+                    std::thread::spawn(move || {
+                        let shared = app_send.state::<Shared>();
+                        let mut next = Some(first);
+                        while let Some(chunk) = next {
+                            if shared
+                                .terminals
+                                .send(key, Input::Bytes(chunk.into_bytes()))
+                                .is_err()
+                            {
+                                break;
+                            }
+                            next = shared.screens.finish_flush(&screen_send, key);
+                        }
+                    });
+                }
+            }
             shared.screens.wait_drawn(&screen, key);
             true
         });
@@ -322,14 +327,12 @@ pub async fn terminal_greeting(
 #[tauri::command]
 pub async fn terminal_type(app: AppHandle, id: String, text: String) -> CommandResult<()> {
     off_main::run(app, move |_, shared| {
-        let running = shared.screens.key(&id);
-        let sent = running.is_some_and(|key| {
-            shared
+        if let Some(key) = shared.screens.keep_or_ready_key(&id, &text)
+            && shared
                 .terminals
-                .send(key, Input::Bytes(text.clone().into_bytes()))
-                .is_ok()
-        });
-        if !sent {
+                .send(key, Input::Bytes(text.as_bytes().to_vec()))
+                .is_err()
+        {
             shared.screens.keep_typed(&id, &text);
         }
         Ok(())
@@ -373,5 +376,23 @@ mod tests {
         assert_eq!(screen_of("work", Some(1)), "work");
         assert_eq!(screen_of("work", Some(0)), "work");
         assert_eq!(screen_of("work", Some(3)), "work#3");
+    }
+
+    #[test]
+    fn pending_text_flushes_in_fifo_order_before_becoming_ready() {
+        let s = crate::terminal_screen::Screens::default();
+        assert_eq!(s.keep_or_ready_key("p", "echo "), None);
+        s.add("p", 7, "main", Box::new(|_| true));
+        assert_eq!(s.keep_or_ready_key("p", "hi"), None);
+        s.keep_typed("p", "\r");
+        assert_eq!(s.begin_ready("p", 9), None);
+        assert_eq!(s.begin_ready("p", 7).as_deref(), Some("echo hi\r"));
+        assert_eq!(s.keep_or_ready_key("p", "ls\r"), None);
+        assert_eq!(s.finish_flush("p", 7).as_deref(), Some("ls\r"));
+        assert_eq!(s.finish_flush("p", 7), None);
+        assert_eq!(s.keep_or_ready_key("p", "pwd\r"), Some(7));
+        s.add("q", 8, "main", Box::new(|_| true));
+        assert_eq!(s.begin_ready("q", 8), None);
+        assert_eq!(s.keep_or_ready_key("q", "id\r"), Some(8));
     }
 }

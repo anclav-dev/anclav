@@ -103,4 +103,16 @@ export const jaSecrets: Record<string, string> = {
   'Recovery key verified and saved to the local Secret Store': 'リカバリーキーを検証し、ローカルシークレットストアに保存しました',
   'Paste your saved recovery key to unlock the local Secret Store on this computer.': '保存済みのリカバリーキーを貼り付けて、このコンピュータのローカルシークレットストアのロックを解除します。',
   'Verified against the Secret Store before updating the saved master key.': '保存済みマスターキーを更新する前にシークレットストアと照合されます。',
+  'Master key storage': 'マスターキーの保存先',
+  'Stored in ~/.config/anclav/keys (mode 0600) outside the data folder. No OS Keychain prompts after app updates.':
+    'データフォルダ外の ~/.config/anclav/keys（権限 0600）に保存します。アプリ更新後に OS キーチェーンの確認ダイアログが表示されなくなります。',
+  'Stored in the OS Keychain. Unsigned open-source updates may prompt again to allow access.':
+    'OS のキーチェーンに保存します。未署名のオープンソース更新ではアクセス許可が再度求められる場合があります。',
+  'Local key file': 'ローカルキーファイル',
+  'System Keychain': 'システムキーチェーン',
+  'Switched master key storage to Local key file': 'マスターキーの保存先をローカルキーファイルに切り替えました',
+  'Switched master key storage to macOS Keychain': 'マスターキーの保存先を macOS キーチェーンに切り替えました',
+  'Switched master key storage to System Keychain': 'マスターキーの保存先をシステムキーチェーンに切り替えました',
+  'anclav stores a single master key in a private local key file (~/.config/anclav/keys, mode 0600). All proxy passwords, server keys, and API keys are encrypted locally with it.':
+    'anclav は単一のマスターキーを非公開のローカルキーファイル（~/.config/anclav/keys、権限 0600）に保存します。プロキシパスワード、サーバー鍵、API キーはすべてこれでローカル暗号化されます。',
 }

@@ -252,6 +252,7 @@ pub(crate) fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + '
         secret_store::export_vault_recovery_key,
         secret_store::copy_vault_recovery_key,
         secret_store::restore_vault_recovery_key,
+        secret_store::set_master_key_backend,
         ui_settings::ui_settings,
         ui_settings::set_language,
         ui_settings::set_keybindings,

@@ -103,4 +103,16 @@ export const ruSecrets: Record<string, string> = {
   'Recovery key verified and saved to the local Secret Store': 'Ключ восстановления проверен и сохранён в локальном хранилище секретов',
   'Paste your saved recovery key to unlock the local Secret Store on this computer.': 'Вставьте сохранённый ключ восстановления, чтобы разблокировать локальное хранилище секретов на этом компьютере.',
   'Verified against the Secret Store before updating the saved master key.': 'Проверяется по хранилищу секретов перед обновлением сохранённого мастер-ключа.',
+  'Master key storage': 'Хранение мастер-ключа',
+  'Stored in ~/.config/anclav/keys (mode 0600) outside the data folder. No OS Keychain prompts after app updates.':
+    'Хранится в ~/.config/anclav/keys (права 0600) вне папки данных. Без повторных запросов Связки ключей после обновлений приложения.',
+  'Stored in the OS Keychain. Unsigned open-source updates may prompt again to allow access.':
+    'Хранится в Связке ключей ОС. Неподписанные open-source обновления могут снова запрашивать доступ.',
+  'Local key file': 'Локальный файл ключа',
+  'System Keychain': 'Системная связка ключей',
+  'Switched master key storage to Local key file': 'Хранение мастер-ключа переключено на локальный файл ключа',
+  'Switched master key storage to macOS Keychain': 'Хранение мастер-ключа переключено на Связку ключей macOS',
+  'Switched master key storage to System Keychain': 'Хранение мастер-ключа переключено на системную связку ключей',
+  'anclav stores a single master key in a private local key file (~/.config/anclav/keys, mode 0600). All proxy passwords, server keys, and API keys are encrypted locally with it.':
+    'anclav хранит один мастер-ключ в приватном локальном файле ключа (~/.config/anclav/keys, права 0600). Все пароли прокси, ключи серверов и API-ключи шифруются им локально.',
 }

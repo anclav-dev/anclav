@@ -1,6 +1,9 @@
 //! Which secret store keeps the profiles' secrets, and where in it (ADR 0021):
 //! part of the person's settings (`secrets` in `settings.json`).
 
+use std::fmt;
+use std::str::FromStr;
+
 use anclav_app::StoreKind;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -8,11 +11,70 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 pub const DEFAULT_PLACE: &str = "anclav";
 const MAX_PLACE: usize = 100;
 
+/// Where the local encrypted vault (`vault.enc`) keeps its 32-byte master key.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MasterKeyBackend {
+    /// Automatic selection: local keyfile on fresh installs; preserves existing
+    /// macOS Keychain or Linux Secret Service setups without silent migration.
+    #[default]
+    Auto,
+    /// Private `0600` keyfile under `~/.config/anclav/keys` (`$XDG_CONFIG_HOME/anclav/keys`).
+    Keyfile,
+    /// OS keyring (macOS Keychain or Linux Secret Service).
+    Keychain,
+}
+
+/// Returned when a string is not a valid [`MasterKeyBackend`].
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("invalid master key backend {0:?} (expected auto, keyfile or keychain)")]
+pub struct ParseMasterKeyBackendError(String);
+
+impl MasterKeyBackend {
+    /// Returns `true` when automatic backend resolution is configured.
+    #[must_use]
+    pub const fn is_auto(self) -> bool {
+        matches!(self, Self::Auto)
+    }
+
+    /// The lowercase setting and CLI name (`"auto"`, `"keyfile"`, or `"keychain"`).
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Keyfile => "keyfile",
+            Self::Keychain => "keychain",
+        }
+    }
+}
+
+impl fmt::Display for MasterKeyBackend {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl FromStr for MasterKeyBackend {
+    type Err = ParseMasterKeyBackendError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "auto" => Ok(Self::Auto),
+            "keyfile" => Ok(Self::Keyfile),
+            "keychain" => Ok(Self::Keychain),
+            _ => Err(ParseMasterKeyBackendError(s.to_owned())),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SecretStoreSettings {
     #[serde(serialize_with = "kind_out", deserialize_with = "kind_in")]
     pub kind: StoreKind,
+    /// Where the local encrypted vault (`vault.enc`) stores its 32-byte master key.
+    #[serde(default, skip_serializing_if = "is_auto_backend")]
+    pub master_key_backend: MasterKeyBackend,
     /// 1Password: the vault the items are in, by name.
     pub onepassword_vault: String,
     /// 1Password: the account the vault is in, by id; learnt as the secrets move
@@ -30,6 +92,7 @@ impl Default for SecretStoreSettings {
     fn default() -> Self {
         Self {
             kind: StoreKind::Keychain,
+            master_key_backend: MasterKeyBackend::Auto,
             onepassword_vault: DEFAULT_PLACE.to_owned(),
             onepassword_account: None,
             bitwarden_folder: DEFAULT_PLACE.to_owned(),
@@ -105,6 +168,11 @@ fn id_like(id: &str) -> bool {
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref, reason = "serde's signature")]
+const fn is_auto_backend(backend: &MasterKeyBackend) -> bool {
+    backend.is_auto()
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref, reason = "serde's signature")]
 fn kind_out<S: Serializer>(kind: &StoreKind, s: S) -> Result<S::Ok, S::Error> {
     s.serialize_str(kind.as_str())
 }
@@ -145,5 +213,44 @@ mod tests {
         assert!(!a.elsewhere_than(&SecretStoreSettings::default()), "not in use");
         a.kind = StoreKind::OnePassword;
         assert!(a.elsewhere_than(&SecretStoreSettings::default()));
+    }
+
+    #[test]
+    fn master_key_backend_serde_and_parse_roundtrip() {
+        let default = SecretStoreSettings::default();
+        assert_eq!(default.master_key_backend, MasterKeyBackend::Auto);
+        let serialized = serde_json::to_value(&default).unwrap();
+        assert!(
+            serialized.get("master_key_backend").is_none(),
+            "Auto must be omitted for backwards compatibility"
+        );
+
+        for (raw, expected) in [
+            ("auto", MasterKeyBackend::Auto),
+            ("keyfile", MasterKeyBackend::Keyfile),
+            ("keychain", MasterKeyBackend::Keychain),
+        ] {
+            assert_eq!(raw.parse::<MasterKeyBackend>().unwrap(), expected);
+            assert_eq!(expected.as_str(), raw);
+            assert_eq!(expected.to_string(), raw);
+            assert_eq!(expected.is_auto(), expected == MasterKeyBackend::Auto);
+        }
+        assert!("bogus".parse::<MasterKeyBackend>().is_err());
+
+        let keyfile: SecretStoreSettings =
+            serde_json::from_str(r#"{"master_key_backend":"keyfile"}"#).unwrap();
+        assert_eq!(keyfile.master_key_backend, MasterKeyBackend::Keyfile);
+        assert_eq!(
+            serde_json::to_value(&keyfile).unwrap()["master_key_backend"],
+            "keyfile"
+        );
+
+        let keychain: SecretStoreSettings =
+            serde_json::from_str(r#"{"master_key_backend":"keychain"}"#).unwrap();
+        assert_eq!(keychain.master_key_backend, MasterKeyBackend::Keychain);
+        assert_eq!(
+            serde_json::to_value(&keychain).unwrap()["master_key_backend"],
+            "keychain"
+        );
     }
 }

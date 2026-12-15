@@ -94,19 +94,25 @@ function DesktopGuideBody({ app, desktopTitle, sshAlias, guestPath, showNotInsta
 }
 
 export function ConnectHandoffBox({
-  app, sshAlias, guestPath, directHost = false, launching, launchingCli = false, cliInstalled = null,
-  onBack, onLaunch, onLaunchCli, onCopy, onOpenProviders,
+  app, sshAlias, guestPath, directHost = false, agentsEnabled = true, launching, launchingCli = false,
+  installingCli = false, cliInstalled = null, harnessesError = false,
+  onBack, onLaunch, onLaunchCli, onInstallAndLaunchCli, onRetryHarnesses, onCopy, onOpenProviders,
 }: {
   app: ExternalAppView
   sshAlias: string
   guestPath: string
   directHost?: boolean
+  agentsEnabled?: boolean
   launching: boolean
   launchingCli?: boolean
+  installingCli?: boolean
   cliInstalled?: boolean | null
+  harnessesError?: boolean
   onBack: () => void
   onLaunch: (app: ExternalAppView) => void
   onLaunchCli?: (agent: DualModeAgent) => void
+  onInstallAndLaunchCli?: (agent: DualModeAgent) => void
+  onRetryHarnesses?: () => void
   onCopy: (value: string, toast: string) => void
   onOpenProviders?: () => void
 }) {
@@ -117,7 +123,8 @@ export function ConnectHandoffBox({
   const [modeState, setModeState] = useState<{ appId: string; mode: ConnectionMode } | null>(null)
   const mode: ConnectionMode = modeState?.appId === app.id ? modeState.mode : defaultMode
   const showDesktop = !agent || mode === 'desktop'
-  const showProvidersFooter = Boolean(onOpenProviders) && !(agent && mode === 'cli' && cliInstalled === false)
+  const showProvidersFooter = Boolean(onOpenProviders)
+    && !(agent && mode === 'cli' && (cliInstalled === false || harnessesError))
 
   return (
     <div className="flex flex-col gap-3 rounded-md border border-border/60 bg-muted/40 p-3">
@@ -164,9 +171,14 @@ export function ConnectHandoffBox({
           sshAlias={sshAlias}
           guestPath={guestPath}
           directHost={directHost}
+          agentsEnabled={agentsEnabled}
           cliInstalled={cliInstalled}
+          harnessesError={harnessesError}
           launchingCli={launchingCli}
+          installingCli={installingCli}
           onLaunchCli={() => onLaunchCli?.(agent)}
+          onInstallAndLaunchCli={() => onInstallAndLaunchCli?.(agent)}
+          onRetryHarnesses={onRetryHarnesses}
           onCopy={onCopy}
           onOpenProviders={onOpenProviders}
         />

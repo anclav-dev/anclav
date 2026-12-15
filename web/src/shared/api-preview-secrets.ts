@@ -1,8 +1,10 @@
 /* The browser preview's secret stores: the Keychain in use, 1Password ready,
    Bitwarden locked until unlocked with any password; a move steps through two
    profiles. Never used by the app with its core. */
-import type { MoveEvent, MoveRow, SecretStoreView, SecretsApi, StorePlace } from './api-types'
+import type { MasterKeyBackend, MoveEvent, MoveRow, SecretStoreView, SecretsApi, StorePlace } from './api-types'
 import { CoreError } from './core-errors'
+
+let previewMasterKeyBackend: MasterKeyBackend = 'keyfile'
 
 let view: SecretStoreView = {
   chosen: { kind: 'keychain', onepasswordVault: 'anclav', bitwardenFolder: 'anclav', bitwardenCollection: null },
@@ -11,6 +13,12 @@ let view: SecretStoreView = {
     { kind: '1password', version: '2.30.0', state: 'ready' },
     { kind: 'bitwarden', version: '2024.9.0', state: 'locked' },
   ],
+}
+
+function currentView(): SecretStoreView {
+  return view.chosen.kind === 'keychain'
+    ? { ...view, masterKeyBackend: previewMasterKeyBackend }
+    : { ...view, masterKeyBackend: undefined }
 }
 
 const ROWS: MoveRow[] = [
@@ -26,13 +34,17 @@ const PREVIEW_RECOVERY_KEY =
 
 export function previewSecretsApi(later: <T>(value: T) => Promise<T>): SecretsApi {
   return {
-    secretStore: () => later(view),
+    secretStore: () => later(currentView()),
+    setMasterKeyBackend: backend => {
+      previewMasterKeyBackend = backend
+      return later(currentView())
+    },
     unlockSecretStore: (kind, password) => {
       if (kind === 'bitwarden' && !password) {
         return Promise.reject(new CoreError({ kind: 'locked', code: 'storeLocked', params: { store: kind } }))
       }
       view = { ...view, stores: view.stores.map(s => (s.kind === kind ? { ...s, state: 'ready' } : s)) }
-      return later(view)
+      return later(currentView())
     },
     secretsToMove: () => later(ROWS),
     moveSecrets: async (to: StorePlace) => {
@@ -46,7 +58,7 @@ export function previewSecretsApi(later: <T>(value: T) => Promise<T>): SecretsAp
         }
       }
       view = { ...view, chosen: to }
-      return { moved: ROWS.length, leftInOld: 0, sharedItems: false, lost: 0, view }
+      return { moved: ROWS.length, leftInOld: 0, sharedItems: false, lost: 0, view: currentView() }
     },
     exportVaultRecoveryKey: () => later(PREVIEW_RECOVERY_KEY),
     copyVaultRecoveryKey: async () => {

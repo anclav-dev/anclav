@@ -103,4 +103,16 @@ export const esSecrets: Record<string, string> = {
   'Recovery key verified and saved to the local Secret Store': 'Clave de recuperación verificada y guardada en el Almacén de secretos local',
   'Paste your saved recovery key to unlock the local Secret Store on this computer.': 'Pega tu clave de recuperación guardada para desbloquear el Almacén de secretos local en este equipo.',
   'Verified against the Secret Store before updating the saved master key.': 'Se verifica contra el Almacén de secretos antes de actualizar la clave maestra guardada.',
+  'Master key storage': 'Almacenamiento de la clave maestra',
+  'Stored in ~/.config/anclav/keys (mode 0600) outside the data folder. No OS Keychain prompts after app updates.':
+    'Se guarda en ~/.config/anclav/keys (modo 0600) fuera de la carpeta de datos. Sin avisos del Llavero del sistema tras actualizar la app.',
+  'Stored in the OS Keychain. Unsigned open-source updates may prompt again to allow access.':
+    'Se guarda en el Llavero del sistema. Las actualizaciones open-source sin firmar pueden volver a pedir permiso de acceso.',
+  'Local key file': 'Archivo de clave local',
+  'System Keychain': 'Llavero del sistema',
+  'Switched master key storage to Local key file': 'Almacenamiento de la clave maestra cambiado a archivo de clave local',
+  'Switched master key storage to macOS Keychain': 'Almacenamiento de la clave maestra cambiado al Llavero de macOS',
+  'Switched master key storage to System Keychain': 'Almacenamiento de la clave maestra cambiado al Llavero del sistema',
+  'anclav stores a single master key in a private local key file (~/.config/anclav/keys, mode 0600). All proxy passwords, server keys, and API keys are encrypted locally with it.':
+    'anclav guarda una sola clave maestra en un archivo de clave local privado (~/.config/anclav/keys, modo 0600). Todas las contraseñas de proxy, claves de servidor y claves de API se cifran localmente con ella.',
 }

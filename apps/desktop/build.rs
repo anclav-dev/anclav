@@ -240,6 +240,7 @@ const COMMANDS: &[&str] = &[
     "export_vault_recovery_key",
     "copy_vault_recovery_key",
     "restore_vault_recovery_key",
+    "set_master_key_backend",
     "ui_settings",
     "set_language",
     "set_keybindings",

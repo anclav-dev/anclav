@@ -38,6 +38,7 @@ mod images;
 mod iso;
 mod json;
 mod kept_items;
+mod keyfile;
 mod keys;
 mod layout;
 mod legacy;
@@ -78,6 +79,7 @@ mod vault_choice;
 #[cfg(test)]
 mod vault_choice_tests;
 mod vault_crypto;
+mod vault_key_backend;
 mod vault_migrate;
 mod vault_recovery;
 
@@ -122,13 +124,16 @@ pub use snapshots::FsSnapshots;
 pub use ssh_discover::{FsSshConfigDiscoverer, MAX_CONFIG_FILE_BYTES, MAX_CONFIG_FILES, discover_ssh_hosts};
 pub use staged_transfers::{FsStagedTransferStore, MAX_STAGED_FILE_BYTES, StagedTransferStoreError};
 pub use staged_transfers_crypto::{STAGED_TRANSFER_MAGIC, StagedTransferKey, StagedTransferKeyProvider};
-pub use store_settings::{DEFAULT_PLACE, PlaceError, SecretStoreSettings};
+pub use store_settings::{
+    DEFAULT_PLACE, MasterKeyBackend, ParseMasterKeyBackendError, PlaceError, SecretStoreSettings,
+};
 pub use templates::{FsTemplateStore, TEMPLATES_FILE};
 pub use terminal_settings::{Bell, CursorStyle, OpenTerminalIn, RightClick, TerminalSettings, TerminalTheme};
 #[cfg(target_os = "macos")]
 pub use vault::KeychainVault;
 pub use vault::{FileVault, KEYCHAIN_SERVICE, KeychainInteractionNotAllowed, disable_keychain_interaction};
 pub use vault_choice::Vault;
+pub use vault_key_backend::resolve_master_key_backend;
 pub use vault_recovery::{RecoveryKeyError, decode_recovery_key, encode_recovery_key_bytes};
 
 /// Human-readable label of the local OS-backed secret store (`vault.enc`).

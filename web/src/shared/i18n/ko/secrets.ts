@@ -103,4 +103,16 @@ export const koSecrets: Record<string, string> = {
   'Recovery key verified and saved to the local Secret Store': '복구 키가 확인되어 로컬 시크릿 저장소에 저장되었습니다',
   'Paste your saved recovery key to unlock the local Secret Store on this computer.': '저장된 복구 키를 붙여 넣어 이 컴퓨터의 로컬 시크릿 저장소를 잠금 해제하세요.',
   'Verified against the Secret Store before updating the saved master key.': '저장된 마스터 키를 업데이트하기 전에 시크릿 저장소와 대조하여 검증합니다.',
+  'Master key storage': '마스터 키 저장 위치',
+  'Stored in ~/.config/anclav/keys (mode 0600) outside the data folder. No OS Keychain prompts after app updates.':
+    '데이터 폴더 외부의 ~/.config/anclav/keys(권한 0600)에 저장됩니다. 앱 업데이트 후 OS 키체인 접근 확인 창이 뜨지 않습니다.',
+  'Stored in the OS Keychain. Unsigned open-source updates may prompt again to allow access.':
+    'OS 키체인에 저장됩니다. 서명되지 않은 오픈소스 업데이트 시 접근 허용을 다시 요청할 수 있습니다.',
+  'Local key file': '로컬 키 파일',
+  'System Keychain': '시스템 키체인',
+  'Switched master key storage to Local key file': '마스터 키 저장 위치를 로컬 키 파일로 전환했습니다',
+  'Switched master key storage to macOS Keychain': '마스터 키 저장 위치를 macOS 키체인으로 전환했습니다',
+  'Switched master key storage to System Keychain': '마스터 키 저장 위치를 시스템 키체인으로 전환했습니다',
+  'anclav stores a single master key in a private local key file (~/.config/anclav/keys, mode 0600). All proxy passwords, server keys, and API keys are encrypted locally with it.':
+    'anclav는 비공개 로컬 키 파일(~/.config/anclav/keys, 권한 0600)에 단일 마스터 키를 저장합니다. 모든 프록시 비밀번호, 서버 키 및 API 키가 이 키로 로컬 암호화됩니다.',
 }

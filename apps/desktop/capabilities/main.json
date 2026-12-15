@@ -233,6 +233,7 @@
     "allow-export-vault-recovery-key",
     "allow-copy-vault-recovery-key",
     "allow-restore-vault-recovery-key",
+    "allow-set-master-key-backend",
     "allow-ui-settings",
     "allow-set-language",
     "allow-set-keybindings",

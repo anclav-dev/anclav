@@ -18,10 +18,11 @@ use anclav_app::{AdapterError, ProxyVault, SecretVault, ServerVault};
 use anclav_domain::{ProfileSecrets, ProxyId, ProxySecrets, ServerId, ServerSecrets, VaultId};
 
 use crate::json;
+use crate::store_settings::MasterKeyBackend;
 pub(crate) use crate::vault_crypto::MasterKeyProvider;
 use crate::vault_crypto::{
-    MasterKey, VaultBlob, VaultError, decrypt_blob, encrypt_blob, generate_master_key, master_account,
-    platform_backends, write_vault_atomic,
+    MasterKey, VaultBlob, VaultError, decrypt_blob, encrypt_blob, generate_master_key, local_backends,
+    master_account, write_vault_atomic,
 };
 use crate::vault_migrate::{self, LegacySource};
 
@@ -32,8 +33,7 @@ pub const VAULT_FILE: &str = "vault.enc";
 /// Keychain service holding the single 32-byte master key per data directory.
 pub const VAULT_KEY_SERVICE: &str = "anclav.vault";
 /// Exclusive lock in `ANCLAV_HOME` serializing `vault.enc` migration and writes across processes.
-/// Distinct from `secrets.lock` (held by `Vault`) and outside `locks/` (profile locks).
-const VAULT_LOCK_FILE: &str = "vault.lock";
+pub(crate) const VAULT_LOCK_FILE: &str = "vault.lock";
 
 /// Restores `previous` vault bytes on rollback, or removes `vault_path` if none existed before.
 fn rollback_vault(vault_path: &Path, previous: Option<&[u8]>) {
@@ -71,10 +71,15 @@ impl fmt::Debug for LocalVault {
 }
 
 impl LocalVault {
+    /// Local encrypted vault (`vault.enc`) using the resolved master-key `backend`.
+    pub fn open_local(home: PathBuf, scope: String, shared_scope: bool, backend: MasterKeyBackend) -> Self {
+        let (keys, legacy) = local_backends(backend);
+        Self::with_backends(home, scope, shared_scope, keys, legacy)
+    }
+
     /// Production OS-keyring-backed local vault (`Keychain` on macOS, `Secret Service`/keyfile on Linux).
     pub fn keychain(home: PathBuf, scope: String, shared_scope: bool) -> Self {
-        let (keys, legacy) = platform_backends();
-        Self::with_backends(home, scope, shared_scope, keys, legacy)
+        Self::open_local(home, scope, shared_scope, MasterKeyBackend::Keychain)
     }
 
     pub(crate) fn with_backends(

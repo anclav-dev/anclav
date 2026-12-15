@@ -304,9 +304,16 @@ export const zhOverview: Record<string, string> = {
   'External terminal': '外部终端',
   'CLI in machine · Desktop app over SSH': '虚拟机内 CLI · 桌面端通过 SSH 连接',
   'CLI in machine · runs in Terminal or SSH': '虚拟机内 CLI · 在终端或 SSH 中运行',
-  '{name} CLI is not installed in this profile yet.': '此配置尚未安装 {name} CLI。',
   'Configure → AI Agents': '配置 → AI 代理',
   '{app} is not installed on this computer.': '此电脑未安装 {app}。',
   'Starts the built-in terminal in {path} and runs {command}.':
     '在 {path} 中打开内置终端并运行 {command}。',
+  'AI Agents module is turned off for this profile. Turn it on in Modules to use {name} CLI.':
+    '此配置的 AI 代理模块已关闭。请在模块中开启后使用 {name} CLI。',
+  'Install & Launch {name}': '安装并启动 {name}',
+  'Installing {name}…': '正在安装 {name}…',
+  '{name} CLI is not installed in this profile yet. Install it to launch directly in the terminal.':
+    '此配置尚未安装 {name} CLI。安装后即可直接在终端中启动。',
+  'Could not check whether {name} CLI is installed in this profile.':
+    '无法检查此配置是否已安装 {name} CLI。',
 }

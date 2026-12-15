@@ -47,7 +47,15 @@ const FILE_SUFFIX: &str = ".json";
 fn platform_accounts(service: &str) -> PortResult<Vec<String>> {
     #[cfg(target_os = "macos")]
     {
-        crate::vault::keychain::accounts(service)
+        let mut found = crate::vault::keychain::accounts(service)?;
+        if service == VAULT_KEY_SERVICE {
+            for account in crate::keyfile::list_keyfile_accounts(service) {
+                if !found.iter().any(|existing| existing == &account) {
+                    found.push(account);
+                }
+            }
+        }
+        Ok(found)
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -58,7 +66,13 @@ fn platform_accounts(service: &str) -> PortResult<Vec<String>> {
 fn platform_forget(service: &str, account: &str) -> PortResult<()> {
     #[cfg(target_os = "macos")]
     {
-        crate::vault::keychain::forget_item(service, account)
+        crate::vault::keychain::forget_item(service, account)?;
+        if service == VAULT_KEY_SERVICE
+            && let Some(dir) = crate::keyfile::default_key_dir()
+        {
+            crate::keyfile::delete_keyfile(&dir, service, account)?;
+        }
+        Ok(())
     }
     #[cfg(not(target_os = "macos"))]
     {

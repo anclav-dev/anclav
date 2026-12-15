@@ -304,9 +304,16 @@ export const koOverview: Record<string, string> = {
   'External terminal': '외부 터미널',
   'CLI in machine · Desktop app over SSH': '머신 내 CLI · SSH로 데스크톱 앱 연결',
   'CLI in machine · runs in Terminal or SSH': '머신 내 CLI · 터미널 또는 SSH에서 실행',
-  '{name} CLI is not installed in this profile yet.': '이 프로필에 {name} CLI가 아직 설치되어 있지 않습니다.',
   'Configure → AI Agents': '구성 → AI 에이전트',
   '{app} is not installed on this computer.': '이 컴퓨터에 {app}이(가) 설치되어 있지 않습니다.',
   'Starts the built-in terminal in {path} and runs {command}.':
     '{path}에서 내장 터미널을 열고 {command}을(를) 실행합니다.',
+  'AI Agents module is turned off for this profile. Turn it on in Modules to use {name} CLI.':
+    '이 프로필에서는 AI 에이전트 모듈이 꺼져 있습니다. {name} CLI를 사용하려면 모듈에서 켜세요.',
+  'Install & Launch {name}': '{name} 설치 및 실행',
+  'Installing {name}…': '{name} 설치 중…',
+  '{name} CLI is not installed in this profile yet. Install it to launch directly in the terminal.':
+    '이 프로필에 {name} CLI가 아직 설치되어 있지 않습니다. 설치하면 터미널에서 바로 실행할 수 있습니다.',
+  'Could not check whether {name} CLI is installed in this profile.':
+    '이 프로필에 {name} CLI가 설치되어 있는지 확인할 수 없었습니다.',
 }

@@ -8,12 +8,13 @@ import { ProfileSwitcher } from '../src/app/ProfileSwitcher.tsx'
 import { SecretsSettings } from '../src/features/settings/components/SecretsSections.tsx'
 import { PrivacySettings } from '../src/features/settings/components/SystemSections.tsx'
 import { TrayWindow } from '../src/features/tray/TrayWindow.tsx'
-import { api, CoreError, type ProfileSummary, type SecretStoreView } from '../src/shared/api.ts'
+import { api, CoreError, type MasterKeyBackend, type ProfileSummary, type SecretStoreView } from '../src/shared/api.ts'
 
 let emitProfiles: ((list: ProfileSummary[]) => void) | null = null
 
 const saved = {
   secretStore: api.secretStore,
+  setMasterKeyBackend: api.setMasterKeyBackend,
   exportVaultRecoveryKey: api.exportVaultRecoveryKey,
   copyVaultRecoveryKey: api.copyVaultRecoveryKey,
   restoreVaultRecoveryKey: api.restoreVaultRecoveryKey,
@@ -32,7 +33,10 @@ afterEach(() => {
   Object.assign(api, saved)
 })
 
-function storeView(kind: 'keychain' | '1password' | 'bitwarden'): SecretStoreView {
+function storeView(
+  kind: 'keychain' | '1password' | 'bitwarden',
+  masterKeyBackend?: MasterKeyBackend,
+): SecretStoreView {
   return {
     chosen: { kind, onepasswordVault: 'anclav', bitwardenFolder: 'anclav', bitwardenCollection: null },
     stores: [
@@ -40,6 +44,7 @@ function storeView(kind: 'keychain' | '1password' | 'bitwarden'): SecretStoreVie
       { kind: '1password', version: '2.30.0', state: 'ready' },
       { kind: 'bitwarden', version: '2024.9.0', state: 'ready' },
     ],
+    ...(masterKeyBackend ? { masterKeyBackend } : {}),
   }
 }
 
@@ -145,6 +150,58 @@ describe('Vault recovery key backup and restore', () => {
     await userClick(screen.getByRole('button', { name: 'Show recovery key…' }))
     assert.equal(screen.queryByText(staleKey), null, 'stale key must not leak on reopen')
     assert.ok(screen.getByRole('button', { name: 'Reveal' }))
+  })
+
+  it('switches Master key storage between Local key file and Keychain, aligns hints/dialogs, and guards stale Check', async () => {
+    const calls: MasterKeyBackend[] = []
+    let resolvePendingCheck: ((v: SecretStoreView) => void) | null = null
+    let checkCalls = 0
+    api.secretStore = () => {
+      checkCalls += 1
+      if (checkCalls === 1) return Promise.resolve(storeView('keychain', 'keyfile'))
+      return new Promise<SecretStoreView>(resolve => { resolvePendingCheck = resolve })
+    }
+    api.setMasterKeyBackend = async backend => {
+      calls.push(backend)
+      return storeView('keychain', backend)
+    }
+
+    const view = renderUi(h(SecretsSettings))
+    assert.ok(await screen.findByText('Master key storage'))
+    assert.ok(screen.getByText('Stored in ~/.config/anclav/keys (mode 0600) outside the data folder. No OS Keychain prompts after app updates.'))
+    assert.ok(screen.getByText('anclav stores a single master key in a private local key file (~/.config/anclav/keys, mode 0600). All proxy passwords, server keys, and API keys are encrypted locally with it.'))
+    assert.ok(screen.getByText('Back up or restore the master key for the local Secret Store.'))
+
+    // RestoreRecoveryKeyDialog uses local Secret Store wording while Local key file is active.
+    await userClick(screen.getByRole('button', { name: 'Restore from recovery key…' }))
+    assert.ok(await screen.findByText('Paste your saved recovery key to unlock the local Secret Store on this computer.'))
+    await userClick(screen.getByRole('button', { name: 'Cancel' }))
+
+    // Start an in-flight Check, then switch backend before Check resolves: stale Check must NOT overwrite switch.
+    await userClick(screen.getByRole('button', { name: 'Check' }))
+    const keychainToggle = screen.getByRole('button', { name: /macOS Keychain|System Keychain/ })
+    await userClick(keychainToggle)
+    await waitFor(() => assert.deepEqual(calls, ['keychain']))
+    assert.ok(await screen.findByText('Stored in the OS Keychain. Unsigned open-source updates may prompt again to allow access.'))
+    assert.ok(await screen.findByText(/Switched master key storage to (macOS|System) Keychain/))
+
+    await act(async () => {
+      resolvePendingCheck?.(storeView('keychain', 'keyfile'))
+      await Promise.resolve()
+    })
+    assert.ok(screen.getByText('Stored in the OS Keychain. Unsigned open-source updates may prompt again to allow access.'))
+
+    await userClick(screen.getByRole('button', { name: 'Local key file' }))
+    await waitFor(() => assert.deepEqual(calls, ['keychain', 'keyfile']))
+    assert.ok(await screen.findByText('Stored in ~/.config/anclav/keys (mode 0600) outside the data folder. No OS Keychain prompts after app updates.'))
+    assert.ok(await screen.findByText('Switched master key storage to Local key file'))
+
+    // External password manager hides the Master key storage row.
+    view.unmount()
+    api.secretStore = async () => storeView('1password')
+    renderUi(h(SecretsSettings))
+    await screen.findByText('1Password: Ready')
+    assert.equal(screen.queryByText('Master key storage'), null)
   })
 })
 

@@ -24,6 +24,8 @@ use crate::opened_store::{Opener, Store};
 use crate::scope::{random_scope, scope_of, set_scope};
 use crate::settings::FsSettings;
 use crate::staged_transfers_crypto::StagedTransferKey;
+#[cfg(target_os = "macos")]
+use crate::store_settings::MasterKeyBackend;
 use crate::store_settings::SecretStoreSettings;
 #[cfg(target_os = "macos")]
 use crate::vault::KeychainVault;
@@ -54,8 +56,8 @@ pub struct Vault {
     scope: String,
     /// Where the data directory was copied from (its items are shared).
     copied_from: Option<PathBuf>,
-    opener: Opener,
-    settings: FsSettings,
+    pub(crate) opener: Opener,
+    pub(crate) settings: FsSettings,
     lock: PathBuf,
     in_use: RwLock<InUse>,
     /// Cached key for staged transfers when an external manager (1Password/Bitwarden) is active.
@@ -309,10 +311,10 @@ impl Vault {
     pub fn unscoped(&self, profile_id: &str) -> Result<ProfileSecrets, AdapterError> {
         #[cfg(target_os = "macos")]
         {
-            match &self.opener.files {
-                Some(_) => Ok(ProfileSecrets::default()),
-                None => KeychainVault::new(self.scope.clone()).unscoped(profile_id),
+            if self.opener.files.is_some() || self.active_master_key_backend() == MasterKeyBackend::Keyfile {
+                return Ok(ProfileSecrets::default());
             }
+            KeychainVault::new(self.scope.clone()).unscoped(profile_id)
         }
         #[cfg(not(target_os = "macos"))]
         {
@@ -324,10 +326,10 @@ impl Vault {
     pub fn forget_unscoped(&self, profile_id: &str) -> Result<(), AdapterError> {
         #[cfg(target_os = "macos")]
         {
-            match &self.opener.files {
-                Some(_) => Ok(()),
-                None => KeychainVault::new(self.scope.clone()).forget_unscoped(profile_id),
+            if self.opener.files.is_some() || self.active_master_key_backend() == MasterKeyBackend::Keyfile {
+                return Ok(());
             }
+            KeychainVault::new(self.scope.clone()).forget_unscoped(profile_id)
         }
         #[cfg(not(target_os = "macos"))]
         {

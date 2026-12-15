@@ -1,31 +1,21 @@
-//! The profiles' shells as the app keeps them: one per profile, the window that
-//! shows it now (the main one or the profile's terminal window), and the recent
-//! past of its output. A window that takes a shell over, or the page it comes
-//! back to, is shown that past first, so the shell moves between windows with
-//! what was on its screen; a window that goes away leaves the shell running.
-//! What the page types before its shell exists waits here for it, and so does
-//! the greeting it made for a new shell.
+//! The profiles' shells as the app keeps them: one per profile, the window
+//! showing it now, and its recent output (replayed when another window takes
+//! over; a closing window leaves the shell running). Typed text and greetings
+//! wait here until a shell starts and its remote prompt arrives.
 //!
-//! Output is paced by what the window has drawn: past [`AHEAD`] bytes not yet
-//! drawn the shell is read no further until the window catches up. A window
-//! that falls far behind (a flood of output into a page the system slows while
-//! it is hidden) then holds the shell back, rather than pile up more than its
-//! screen takes in (xterm drops what is over 50 MB) and show it all, with ^C
-//! and the prompt behind it, long after the person looks again. A window that
-//! keeps up never waits.
+//! Output is paced by what the window has drawn: past [`AHEAD`] bytes undrawn,
+//! reading pauses until it catches up within [`RESUME`], leaves, or ends.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 
 use crate::terminal_greeting::Greetings;
 
-/// How much of a shell's output is kept for a window that takes it over: a few
-/// thousand lines of a busy screen.
+/// Recent output kept for window handoff.
 pub const PAST_BYTES: usize = 1024 * 1024;
-/// How far the shell's output may run ahead of what its window has drawn: a
-/// fraction of a second of drawing for a window that looks again.
+/// Maximum undrawn bytes before pausing PTY reads.
 pub const AHEAD: usize = 4 * 1024 * 1024;
-/// Once held back, the shell is read again when the window is this close.
+/// Undrawn byte threshold to resume PTY reads after pausing.
 const RESUME: usize = 1024 * 1024;
 
 /// Passes output to the window that shows a shell; false once that window is gone.
@@ -53,6 +43,14 @@ pub enum Attach {
     Missing,
 }
 
+/// Readiness of a shell's remote PTY for buffered input (`Booting` → `Flushing` → `Ready`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ReadyState {
+    Booting,
+    Flushing,
+    Ready,
+}
+
 struct Screen {
     key: u64,
     past: VecDeque<u8>,
@@ -62,6 +60,7 @@ struct Screen {
     undrawn: usize,
     /// The shell is being ended: its output is no longer held back.
     ending: bool,
+    ready: ReadyState,
 }
 
 impl Screen {
@@ -144,6 +143,7 @@ impl Screens {
             sink: Some(sink),
             undrawn: 0,
             ending: false,
+            ready: ReadyState::Booting,
         };
         locked(&self.all).insert(profile.to_owned(), screen);
     }
@@ -241,9 +241,32 @@ impl Screens {
             .collect()
     }
 
-    /// The key of the profile's shell, if one runs.
-    pub fn key(&self, profile: &str) -> Option<u64> {
-        locked(&self.all).get(profile).map(|s| s.key)
+    /// Transitions `Booting` → `Flushing` (with buffered text) or `Ready` under `all` → `pending`.
+    pub fn begin_ready(&self, profile: &str, key: u64) -> Option<String> {
+        self.advance_ready(profile, key, ReadyState::Booting)
+    }
+
+    /// Drains newly buffered text while `Flushing`, or transitions to `Ready`.
+    pub fn finish_flush(&self, profile: &str, key: u64) -> Option<String> {
+        self.advance_ready(profile, key, ReadyState::Flushing)
+    }
+
+    fn advance_ready(&self, profile: &str, key: u64, from: ReadyState) -> Option<String> {
+        let mut all = locked(&self.all);
+        let screen = all.get_mut(profile).filter(|s| s.key == key && s.ready == from)?;
+        let next = locked(&self.pending).remove(profile).filter(|s| !s.is_empty());
+        screen.ready = next.as_ref().map_or(ReadyState::Ready, |_| ReadyState::Flushing);
+        next
+    }
+
+    /// Returns the shell's key when `Ready`; else buffers `text` under `all` → `pending`.
+    pub fn keep_or_ready_key(&self, profile: &str, text: &str) -> Option<u64> {
+        let all = locked(&self.all);
+        if let Some(screen) = all.get(profile).filter(|s| s.ready == ReadyState::Ready) {
+            return Some(screen.key);
+        }
+        self.keep_typed(profile, text);
+        None
     }
 
     /// Keeps `text` for the profile's next shell.
@@ -252,10 +275,6 @@ impl Screens {
             .entry(profile.to_owned())
             .or_default()
             .push_str(text);
-    }
-
-    pub fn take_typed(&self, profile: &str) -> Option<String> {
-        locked(&self.pending).remove(profile)
     }
 }
 
@@ -280,10 +299,9 @@ mod tests {
     #[test]
     fn a_window_that_takes_a_shell_over_sees_its_past_and_the_other_is_told() {
         let screens = Screens::default();
-        let (main, main_seen) = sink();
+        let (main, _) = sink();
         assert_eq!(screens.attach("p", "main", true, main), Attach::Missing);
         let (main, main_seen2) = sink();
-        drop(main_seen);
         screens.add("p", 7, "main", main);
         screens.output("p", 7, b"hello\n");
         let (window, window_seen) = sink();
@@ -294,11 +312,7 @@ mod tests {
         );
         assert_eq!(*window_seen.lock().unwrap(), [Shown::Output(b"hello\n".to_vec())]);
         let (again, _) = sink();
-        assert_eq!(
-            screens.attach("p", "main", true, again),
-            Attach::Away(7),
-            "the main window leaves it there"
-        );
+        assert_eq!(screens.attach("p", "main", true, again), Attach::Away(7));
         screens.leave("terminal-p");
         let (back, back_seen) = sink();
         assert_eq!(screens.attach("p", "main", true, back), Attach::Shown(7));
@@ -375,12 +389,8 @@ mod tests {
         assert_eq!(screens.unseen_or_shown_in("main"), [1], "shown nowhere now");
         assert!(screens.unseen_or_shown_in("terminal-q").contains(&1));
         screens.ended("p", 2, None);
-        assert_eq!(screens.key("p"), Some(1), "another shell's end changes nothing");
+        assert_eq!(locked(&screens.all).get("p").map(|s| s.key), Some(1));
         screens.ended("p", 1, Some(0));
-        assert_eq!(screens.key("p"), None);
-        screens.keep_typed("p", "ls");
-        screens.keep_typed("p", "\r");
-        assert_eq!(screens.take_typed("p").as_deref(), Some("ls\r"));
-        assert_eq!(screens.take_typed("p"), None);
+        assert!(locked(&screens.all).get("p").is_none());
     }
 }

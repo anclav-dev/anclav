@@ -7,7 +7,7 @@ use std::sync::Arc;
 use anclav_app::{
     MoveKey, MoveStep, SecretStore, StoreError, StoreKind, StoreState, move_secrets, secrets_to_move,
 };
-use anclav_store_fs::SecretStoreSettings;
+use anclav_store_fs::{MasterKeyBackend, SecretStoreSettings};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter};
 use zeroize::Zeroizing;
@@ -44,6 +44,8 @@ pub struct SecretStoreView {
     /// The store in use and where in it.
     pub chosen: Place,
     pub stores: Vec<StoreRow>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub master_key_backend: Option<&'static str>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -105,7 +107,7 @@ fn place(s: &SecretStoreSettings) -> Place {
     }
 }
 
-fn settings_of(p: Place) -> CommandResult<SecretStoreSettings> {
+fn settings_of(p: Place, master_key_backend: MasterKeyBackend) -> CommandResult<SecretStoreSettings> {
     let kind = p.kind.parse::<StoreKind>().map_err(CommandError::internal)?;
     SecretStoreSettings {
         kind,
@@ -114,6 +116,7 @@ fn settings_of(p: Place) -> CommandResult<SecretStoreSettings> {
         onepassword_account: None,
         bitwarden_folder: p.bitwarden_folder,
         bitwarden_collection: p.bitwarden_collection,
+        master_key_backend,
     }
     .checked()
     .map_err(|e| {
@@ -160,9 +163,12 @@ pub fn view(core: &Core) -> CommandResult<SecretStoreView> {
             }
         })
         .collect();
+    let master_key_backend =
+        (chosen.kind == StoreKind::Keychain).then(|| core.vault.active_master_key_backend().as_str());
     Ok(SecretStoreView {
         chosen: place(&chosen),
         stores,
+        master_key_backend,
     })
 }
 
@@ -226,8 +232,9 @@ pub async fn move_secrets_to(app: AppHandle, to: Place) -> CommandResult<MoveDon
         let core = &shared.core;
         // Held before anything is looked at: no process writes a secret meanwhile.
         let _held = core.vault.hold_writes()?;
-        let chosen = settings_of(to)?;
-        if !chosen.elsewhere_than(&core.settings()?.secrets) {
+        let current = core.settings()?.secrets;
+        let chosen = settings_of(to, current.master_key_backend)?;
+        if !chosen.elsewhere_than(&current) {
             return Ok(MoveDone {
                 moved: 0,
                 left_in_old: 0,
@@ -318,6 +325,23 @@ pub async fn restore_vault_recovery_key(app: AppHandle, key: String) -> CommandR
             .vault
             .restore_from_recovery_key(key.as_str())
             .map_err(recovery_error)
+    })
+    .await
+}
+
+/// Switches where the local vault (`vault.enc`) keeps its master key (`"keyfile"` or `"keychain"`).
+#[tauri::command]
+pub async fn set_master_key_backend(app: AppHandle, backend: String) -> CommandResult<SecretStoreView> {
+    let target = backend
+        .parse::<MasterKeyBackend>()
+        .map_err(CommandError::internal)?;
+    off_main::run(app, move |_, shared| {
+        shared
+            .core
+            .vault
+            .set_master_key_backend(target)
+            .map_err(store_failure)?;
+        view(&shared.core)
     })
     .await
 }

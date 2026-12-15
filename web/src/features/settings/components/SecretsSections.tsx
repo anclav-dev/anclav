@@ -2,10 +2,10 @@
    Keychain (the default), 1Password or Bitwarden — and how each stands. Picking
    another store opens the move: every secret is copied there, the store is
    switched, the old copies are removed; a failure puts everything back. */
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { CheckIcon, KeyRoundIcon, ShieldCheckIcon } from 'lucide-react'
 
-import { api, type SecretStoreView, type StoreKind } from '~/shared/api'
+import { api, type MasterKeyBackend, type SecretStoreView, type StoreKind } from '~/shared/api'
 import { t } from '~/shared/i18n'
 import { desktopPlatform } from '~/shared/lib/platform'
 import { storeName } from '~/shared/secret-store-words'
@@ -13,6 +13,7 @@ import { askUnlock } from '~/shared/secret-unlock'
 import { useLoad } from '~/shared/lib/use-load'
 import { Badge } from '~/shared/ui/badge'
 import { Button, InlineButton } from '~/shared/ui/button'
+import { showError } from '~/shared/ui/error-toast'
 import { ListRowButton } from '~/shared/ui/list-row'
 import { SettingsNote, SettingsRow, SettingsSection } from '~/shared/ui/settings/settings-layout'
 import { Skeleton } from '~/shared/ui/skeleton'
@@ -20,6 +21,8 @@ import { Spinner } from '~/shared/ui/spinner'
 import { Spotlight } from '~/shared/ui/spotlight'
 import { StatusLine } from '~/shared/ui/status-line'
 import { StoreIcon } from '~/shared/ui/store-icons'
+import { showToast } from '~/shared/ui/toast'
+import { Toggle, ToggleGroup } from '~/shared/ui/toggle-group'
 
 import { MoveSecretsDialog } from './MoveSecretsDialog'
 import { RestoreRecoveryKeyDialog, ShowRecoveryKeyDialog } from './RecoveryKeyDialogs'
@@ -36,13 +39,100 @@ function describe(kind: StoreKind): string {
   }
 }
 
-export function SecretsSettings() {
-  const { state, reload } = useLoad(() => api.secretStore(), 'secret-store')
-  // While «Check» asks again, what was shown stays.
+function MasterKeyStorageRow({ backend, switching, onSwitch }: {
+  backend: MasterKeyBackend
+  switching: boolean
+  onSwitch: (next: MasterKeyBackend) => void
+}) {
+  const isLinux = desktopPlatform() === 'linux'
+  const keychainLabel = isLinux ? t('System Keychain') : t('macOS Keychain')
+  const description = backend === 'keyfile'
+    ? t('Stored in ~/.config/anclav/keys (mode 0600) outside the data folder. No OS Keychain prompts after app updates.')
+    : t('Stored in the OS Keychain. Unsigned open-source updates may prompt again to allow access.')
+
+  return (
+    <SettingsRow
+      title={t('Master key storage')}
+      icon={<KeyRoundIcon />}
+      description={description}
+      control={(
+        <>
+          {switching ? <Spinner size="xs" aria-hidden /> : null}
+          <ToggleGroup
+            variant="segmented"
+            aria-label={t('Master key storage')}
+            disabled={switching}
+            value={[backend]}
+            onValueChange={next => {
+              const picked = next[0]
+              if (picked === 'keyfile' || picked === 'keychain') onSwitch(picked)
+            }}
+          >
+            <Toggle value="keyfile">{t('Local key file')}</Toggle>
+            <Toggle value="keychain">{keychainLabel}</Toggle>
+          </ToggleGroup>
+        </>
+      )}
+    />
+  )
+}
+
+function useSecretStoreState() {
+  const epochRef = useRef(0)
+  const liveRef = useRef(false)
+  useEffect(() => {
+    liveRef.current = true
+    return () => { liveRef.current = false }
+  }, [])
+
+  const { state, reload } = useLoad(async () => {
+    const startedAt = epochRef.current
+    const value = await api.secretStore()
+    return { value, startedAt }
+  }, 'secret-store')
+
+  // While «Check» asks again, what was shown stays; explicit backend switches
+  // bump `epoch` so any older in-flight `Check` cannot overwrite fresh state.
+  const [epoch, setEpoch] = useState(0)
+  const [loaded, setLoaded] = useState<{ value: SecretStoreView; startedAt: number } | null>(null)
   const [shown, setShown] = useState<SecretStoreView | null>(null)
-  if (state.status === 'ready' && state.value !== shown) setShown(state.value)
-  const view = state.status === 'ready' ? state.value : shown
-  const checking = state.status === 'loading'
+  const [switching, setSwitching] = useState(false)
+
+  if (state.status === 'ready' && state.value !== loaded) {
+    setLoaded(state.value)
+    if (state.value.startedAt === epoch) setShown(state.value.value)
+  }
+
+  const switchBackend = async (next: MasterKeyBackend) => {
+    if (switching || !shown || next === shown.masterKeyBackend) return
+    const switchEpoch = ++epochRef.current
+    setEpoch(switchEpoch)
+    setSwitching(true)
+    const isLinux = desktopPlatform() === 'linux'
+    try {
+      const updated = await api.setMasterKeyBackend(next)
+      if (!liveRef.current || switchEpoch !== epochRef.current) return
+      setShown(updated)
+      showToast(
+        next === 'keyfile'
+          ? t('Switched master key storage to Local key file')
+          : isLinux
+            ? t('Switched master key storage to System Keychain')
+            : t('Switched master key storage to macOS Keychain'),
+        'success',
+      )
+    } catch (e: unknown) {
+      if (liveRef.current && switchEpoch === epochRef.current) showError(e)
+    } finally {
+      if (liveRef.current && switchEpoch === epochRef.current) setSwitching(false)
+    }
+  }
+
+  return { state, reload, view: shown, checking: state.status === 'loading', switching, switchBackend }
+}
+
+export function SecretsSettings() {
+  const { state, reload, view, checking, switching, switchBackend } = useSecretStoreState()
   const [moving, setMoving] = useState<StoreKind | null>(null)
   const [showingKey, setShowingKey] = useState(false)
   const [restoringKey, setRestoringKey] = useState(false)
@@ -66,7 +156,7 @@ export function SecretsSettings() {
     <Spotlight target="settings:secret-store">
       <SettingsSection title={t('Secret Store')} icon={<KeyRoundIcon aria-hidden />}
         headerAction={(
-          <Button size="xs" variant="ghost" disabled={checking} onClick={reload}>
+          <Button size="xs" variant="ghost" disabled={checking || switching} onClick={reload}>
             {checking ? <Spinner /> : null}
             {t('Check')}
           </Button>
@@ -82,6 +172,7 @@ export function SecretsSettings() {
                 role="radio"
                 aria-checked={selected}
                 selected={selected}
+                disabled={switching}
                 leading={<StoreIcon kind={kind} className="size-4" />}
                 label={<span className="font-medium text-foreground">{storeName(kind)}</span>}
                 note={s && kind !== 'keychain' ? [stateWords(s).headline, s.version].filter(Boolean).join(' · ') : undefined}
@@ -92,7 +183,7 @@ export function SecretsSettings() {
                     <CheckIcon aria-hidden className="size-4 text-foreground" />
                   </span>
                 ) : undefined}
-                onClick={() => { if (!selected) setMoving(kind) }}
+                onClick={() => { if (!selected && !switching) setMoving(kind) }}
               />
             )
           })}
@@ -106,14 +197,21 @@ export function SecretsSettings() {
                   {t('Unlock')}
                 </Button>
               ) : null} />
-            <StoreHint row={row} />
+            <StoreHint row={row} masterKeyBackend={view.masterKeyBackend} />
           </div>
         </SettingsNote>
+        {inUse === 'keychain' && view.masterKeyBackend ? (
+          <MasterKeyStorageRow
+            backend={view.masterKeyBackend}
+            switching={switching}
+            onSwitch={next => void switchBackend(next)}
+          />
+        ) : null}
         {inUse === 'keychain' ? (
           <SettingsRow
             title={t('Recovery key')}
             icon={<ShieldCheckIcon />}
-            description={desktopPlatform() === 'linux'
+            description={desktopPlatform() === 'linux' || view.masterKeyBackend === 'keyfile'
               ? t('Back up or restore the master key for the local Secret Store.')
               : t('Back up or restore the master key for the Secret Store in macOS Keychain.')}
             control={(
@@ -131,8 +229,12 @@ export function SecretsSettings() {
         <MoveSecretsDialog to={moving} view={view} onClose={() => setMoving(null)}
           onMoved={() => { setMoving(null); reload() }} />
         <ShowRecoveryKeyDialog open={showingKey} onClose={() => setShowingKey(false)} />
-        <RestoreRecoveryKeyDialog open={restoringKey} onClose={() => setRestoringKey(false)}
-          onRestored={() => { setRestoringKey(false); reload() }} />
+        <RestoreRecoveryKeyDialog
+          open={restoringKey}
+          masterKeyBackend={view.masterKeyBackend}
+          onClose={() => setRestoringKey(false)}
+          onRestored={() => { setRestoringKey(false); reload() }}
+        />
       </SettingsSection>
     </Spotlight>
   )

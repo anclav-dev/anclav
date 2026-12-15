@@ -3,6 +3,7 @@
 
 export type StoreKind = 'keychain' | '1password' | 'bitwarden'
 export type StoreState = 'ready' | 'locked' | 'signedOut' | 'noProgram'
+export type MasterKeyBackend = 'keyfile' | 'keychain'
 
 /** A store and where in it. */
 export type StorePlace = {
@@ -14,7 +15,11 @@ export type StorePlace = {
 
 export type StoreRow = { kind: StoreKind; version: string | null; state: StoreState }
 
-export type SecretStoreView = { chosen: StorePlace; stores: StoreRow[] }
+export type SecretStoreView = {
+  chosen: StorePlace
+  stores: StoreRow[]
+  masterKeyBackend?: MasterKeyBackend
+}
 
 /** A profile's, server's or proxy's secrets a move goes through; `name`: none for
  *  secrets no profile owns any more. */
@@ -33,6 +38,8 @@ export type PanicLockResult = { stoppedMachines: number; lockedContainers: numbe
 
 export type SecretsApi = {
   secretStore(): Promise<SecretStoreView>
+  /** Switches where the local vault master key is stored (`keyfile` vs OS `keychain`). */
+  setMasterKeyBackend(backend: MasterKeyBackend): Promise<SecretStoreView>
   /** Bitwarden with its master password (used once, never kept); the others
    *  ask in their own app. */
   unlockSecretStore(kind: StoreKind, password: string | null): Promise<SecretStoreView>

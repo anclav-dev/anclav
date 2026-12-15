@@ -142,7 +142,7 @@ fn probe_secret_store(core: &Core, orphan_count: Option<usize>) -> SecretStorePr
     match core.vault.current() {
         Ok(store) => {
             let backend = match &*store {
-                Store::Keychain(_) => anclav_store_fs::local_vault_backend_label(),
+                Store::Keychain(_) => core.vault.local_backend_label(),
                 Store::Files(_) => "file vault (test)",
                 Store::OnePassword(_) => "1Password",
                 Store::Bitwarden(_) => "Bitwarden",

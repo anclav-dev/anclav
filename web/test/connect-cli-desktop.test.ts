@@ -268,23 +268,42 @@ describe('ConnectEditorDialog CLI vs Desktop tabs', () => {
     }
   })
 
-  it('shows not-installed CLI hint with Configure → AI Agents only when harness installed is null', async () => {
+  it('shows Install & Launch instead of Launch in Terminal when CLI is not installed, installs + launches, and stays open on error', async () => {
     const origListApps = api.listExternalApps
     const origListProjects = api.listProjects
     const origHarnesses = api.harnesses
+    const origChangeHarness = api.changeHarness
+    const origTerminalType = api.terminalType
+    const origStartMachine = api.startMachine
+    const origListProfiles = api.listProfiles
     let closed = 0
     let openedProviders = 0
+    const changeCalls: [string, string, string][] = []
+    const typed: [string, string][] = []
+    const started: string[] = []
 
     const apps: ExternalAppView[] = [
       { id: 'claude', title: 'Claude Desktop', kind: 'manager', installed: false, directRemote: false },
       { id: 'opencode', title: 'OpenCode', kind: 'manager', installed: false, directRemote: false },
     ]
+    let failInstall = false
     api.listExternalApps = async () => apps
     api.listProjects = async () => []
+    api.listProfiles = async () => []
     api.harnesses = async () => harnessesView([
       harnessRow('claude-code', 'Claude Code', '2.1.0'),
       harnessRow('opencode', 'OpenCode', null),
     ])
+    api.changeHarness = async (id, harness, action) => {
+      changeCalls.push([id, harness, action])
+      if (failInstall) throw new Error('offline exit')
+      return harnessesView([
+        harnessRow('claude-code', 'Claude Code', '2.1.0'),
+        harnessRow('opencode', 'OpenCode', '2.2.5'),
+      ])
+    }
+    api.terminalType = async (id, text) => { typed.push([id, text]) }
+    api.startMachine = async id => { started.push(id) }
 
     try {
       renderUi(h(ConnectEditorDialog, {
@@ -293,27 +312,66 @@ describe('ConnectEditorDialog CLI vs Desktop tabs', () => {
         onOpenProviders: () => { openedProviders += 1 },
       }))
 
-      // Installed CLI (Claude Code): hint must NOT render.
+      // Installed CLI (Claude Code): Launch in Terminal renders, Install & Launch does NOT.
       await userClick(await screen.findByRole('button', { name: /Claude Code/ }))
       await screen.findByRole('button', { name: 'Launch in Terminal' })
-      assert.equal(screen.queryByText('Claude Code CLI is not installed in this profile yet.'), null)
+      assert.equal(screen.queryByRole('button', { name: /Install & Launch/ }), null)
       assert.equal(screen.queryByRole('button', { name: 'Configure → AI Agents' }), null)
 
-      // Not-installed CLI (OpenCode): calm hint + Configure → AI Agents button renders and navigates.
+      // Not-installed CLI (OpenCode): Install & Launch + Configure → AI Agents, NO Launch in Terminal or SSH copy row.
       await userClick(screen.getByRole('button', { name: 'Back to apps' }))
       await userClick(await screen.findByRole('button', { name: /OpenCode/ }))
-      assert.ok(await screen.findByText('OpenCode CLI is not installed in this profile yet.'))
-      await userClick(screen.getByRole('button', { name: 'Configure → AI Agents' }))
+      const installBtn = await screen.findByRole('button', { name: 'Install & Launch OpenCode' })
+      assert.equal(screen.queryByRole('button', { name: 'Launch in Terminal' }), null)
+      assert.equal(screen.queryByText('External terminal'), null)
+      assert.ok(screen.getByText('OpenCode CLI is not installed in this profile yet. Install it to launch directly in the terminal.'))
+
+      // Install failure stays open inside the dialog without opening a broken terminal.
+      failInstall = true
+      await userClick(installBtn)
+      await waitFor(() => assert.deepEqual(changeCalls, [['work', 'opencode', 'install']]))
+      assert.equal(closed, 0)
+      assert.deepEqual(typed, [])
+      assert.ok(await screen.findByRole('button', { name: 'Install & Launch OpenCode' }))
+
+      // Successful install calls changeHarness('install') then launches in built-in terminal and closes.
+      failInstall = false
+      await userClick(screen.getByRole('button', { name: 'Install & Launch OpenCode' }))
+      await waitFor(() => assert.deepEqual(typed, [['work', 'cd /home/dev && opencode\r']]))
       assert.equal(closed, 1)
+      assert.deepEqual(started, [])
+
+      // Configure → AI Agents navigates directly when clicked.
+      renderUi(h(ConnectEditorDialog, {
+        profile: sampleProfile({ id: 'work-2' }), open: true, initialAppId: 'opencode',
+        onClose: () => { closed += 1 },
+        onOpenProviders: () => { openedProviders += 1 },
+      }))
+      await userClick(await screen.findByRole('button', { name: 'Configure → AI Agents' }))
+      assert.equal(closed, 2)
       assert.equal(openedProviders, 1)
+
+      // Stopped profile delegates VM start to changeHarness (no premature startMachine call).
+      renderUi(h(ConnectEditorDialog, {
+        profile: sampleProfile({ id: 'stopped-2', state: 'stopped' }), open: true, initialAppId: 'opencode',
+        onClose: () => { closed += 1 },
+      }))
+      await userClick(await screen.findByRole('button', { name: 'Install & Launch OpenCode' }))
+      await waitFor(() => assert.deepEqual(changeCalls.at(-1), ['stopped-2', 'opencode', 'install']))
+      assert.deepEqual(started, [], 'must not call startMachine before changeHarness')
+      assert.equal(closed, 3)
     } finally {
       api.listExternalApps = origListApps
       api.listProjects = origListProjects
       api.harnesses = origHarnesses
+      api.changeHarness = origChangeHarness
+      api.terminalType = origTerminalType
+      api.startMachine = origStartMachine
+      api.listProfiles = origListProfiles
     }
   })
 
-  it('guards starting state, agentsEnabled=false, and auto-enables SSH config on External terminal copy', async () => {
+  it('shows disabled Checking… while harnesses load, calm notice when agentsEnabled=false, and guards starting + SSH config', async () => {
     const origListApps = api.listExternalApps
     const origListProjects = api.listProjects
     const origHarnesses = api.harnesses
@@ -325,21 +383,26 @@ describe('ConnectEditorDialog CLI vs Desktop tabs', () => {
     const typed: [string, string][] = []
     const sshEnabledCalls: boolean[] = []
     let harnessCalls = 0
+    let resolveHarnesses: ((v: HarnessesView) => void) | null = null
 
     api.listExternalApps = async () => [
       { id: 'opencode', title: 'OpenCode', kind: 'manager', installed: false, directRemote: false },
     ]
     api.listProjects = async () => []
-    api.harnesses = async () => { harnessCalls += 1; return harnessesView([harnessRow('opencode', 'OpenCode', null)]) }
+    api.harnesses = () => {
+      harnessCalls += 1
+      return new Promise<HarnessesView>(resolve => { resolveHarnesses = resolve })
+    }
     api.terminalType = async (id, text) => { typed.push([id, text]) }
     api.startMachine = async id => { started.push(id) }
     api.setSshConfig = async on => { sshEnabledCalls.push(on); return {} as Awaited<ReturnType<typeof api.setSshConfig>> }
     clipboard.write = async () => {}
 
     try {
-      renderUi(h(ConnectEditorDialog, {
+      // 1) agentsEnabled=false: calm notice, no harnesses fetch, no Launch in Terminal or broken SSH copy row.
+      const view = renderUi(h(ConnectEditorDialog, {
         profile: sampleProfile({
-          id: 'clean-1', sshAlias: 'anclav-clean-1', state: 'starting', agentsEnabled: false, sshConfigEnabled: false,
+          id: 'clean-1', sshAlias: 'anclav-clean-1', state: 'running', agentsEnabled: false, sshConfigEnabled: false,
         }),
         open: true,
         initialAppId: 'opencode',
@@ -347,20 +410,56 @@ describe('ConnectEditorDialog CLI vs Desktop tabs', () => {
         onOpenProviders: () => {},
       }))
 
-      await screen.findByRole('button', { name: 'Launch in Terminal' })
-      // Clean Linux (agentsEnabled=false): no harnesses fetch, no hint, no broken Configure → AI Agents link.
+      assert.ok(await screen.findByText('AI Agents module is turned off for this profile. Turn it on in Modules to use OpenCode CLI.'))
       assert.equal(harnessCalls, 0)
-      assert.equal(screen.queryByText('OpenCode CLI is not installed in this profile yet.'), null)
+      assert.equal(screen.queryByRole('button', { name: 'Launch in Terminal' }), null)
+      assert.equal(screen.queryByText('External terminal'), null)
       assert.equal(screen.queryByRole('button', { name: 'Configure → AI Agents' }), null)
 
-      // Copying External terminal command auto-enables ~/.ssh/config when sshConfigEnabled is false.
-      await userClick(screen.getByRole('button', { name: /Copy ssh -t anclav-clean-1/ }))
+      // 2) agentsEnabled=true while harnesses query is in flight: disabled Checking… button.
+      view.rerender(h(ConnectEditorDialog, {
+        profile: sampleProfile({
+          id: 'starting-1', sshAlias: 'anclav-starting-1', state: 'starting', agentsEnabled: true, sshConfigEnabled: false,
+        }),
+        open: true,
+        initialAppId: 'opencode',
+        onClose: () => {},
+        onOpenProviders: () => {},
+      }))
+      const checkingBtn = await screen.findByRole('button', { name: 'Checking…' }) as HTMLButtonElement
+      assert.equal(checkingBtn.disabled, true)
+      assert.equal(screen.queryByRole('button', { name: 'Launch in Terminal' }), null)
+
+      // 3) Harnesses resolve as installed: External terminal copy auto-enables ~/.ssh/config, starting skips startMachine.
+      resolveHarnesses?.(harnessesView([harnessRow('opencode', 'OpenCode', '2.2.5')]))
+      await screen.findByRole('button', { name: 'Launch in Terminal' })
+      await userClick(screen.getByRole('button', { name: /Copy ssh -t anclav-starting-1/ }))
       await waitFor(() => assert.deepEqual(sshEnabledCalls, [true]))
 
-      // Starting profile goes straight to runInTerminal without calling startMachine (avoids Code::Busy).
       await userClick(screen.getByRole('button', { name: 'Launch in Terminal' }))
-      await waitFor(() => assert.deepEqual(typed, [['clean-1', 'cd /home/dev && opencode\r']]))
+      await waitFor(() => assert.deepEqual(typed, [['starting-1', 'cd /home/dev && opencode\r']]))
       assert.deepEqual(started, [])
+
+      // 4) harnesses failure shows calm retry fallback (never Install & Launch), and Retry recovers.
+      let failFetch = true
+      api.harnesses = async () => {
+        if (failFetch) throw new Error('ipc failed')
+        return harnessesView([harnessRow('opencode', 'OpenCode', '2.2.5')])
+      }
+      view.rerender(h(ConnectEditorDialog, {
+        profile: sampleProfile({ id: 'err-1', state: 'running', agentsEnabled: true }),
+        open: true,
+        initialAppId: 'opencode',
+        onClose: () => {},
+        onOpenProviders: () => {},
+      }))
+      assert.ok(await screen.findByText('Could not check whether OpenCode CLI is installed in this profile.'))
+      assert.equal(screen.queryByRole('button', { name: /Install & Launch/ }), null)
+      assert.equal(screen.queryByRole('button', { name: 'Launch in Terminal' }), null)
+
+      failFetch = false
+      await userClick(screen.getByRole('button', { name: 'Retry' }))
+      assert.ok(await screen.findByRole('button', { name: 'Launch in Terminal' }))
     } finally {
       api.listExternalApps = origListApps
       api.listProjects = origListProjects

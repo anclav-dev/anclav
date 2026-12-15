@@ -1,9 +1,9 @@
 /* In-machine CLI launch panel and reusable copyable command row for `ConnectEditorDialog`. */
-import { CopyIcon, SquareTerminalIcon } from 'lucide-react'
+import { CopyIcon, DownloadIcon, SquareTerminalIcon } from 'lucide-react'
 
 import { buildSshCliCommand, type DualModeAgent } from '~/shared/external-apps-store'
 import { t } from '~/shared/i18n'
-import { Button, InlineButton } from '~/shared/ui/button'
+import { Button } from '~/shared/ui/button'
 import { Spinner } from '~/shared/ui/spinner'
 import { VisibleText } from '~/shared/ui/visible-text'
 
@@ -28,14 +28,75 @@ export function CopyRow({ label, value, copyLabel, toast, onCopy }: {
   )
 }
 
+function HarnessesErrorNotice({ agentName, onRetry, onOpenProviders }: {
+  agentName: string
+  onRetry?: () => void
+  onOpenProviders?: () => void
+}) {
+  return (
+    <div className="flex flex-col gap-2 rounded-md stage-panel px-3 py-2.5">
+      <span className="text-xs text-muted-foreground">
+        {t('Could not check whether {name} CLI is installed in this profile.', { name: agentName })}
+      </span>
+      <div className="flex flex-wrap items-center gap-2">
+        {onRetry ? (
+          <Button size="xs" variant="outline" onClick={onRetry}>
+            {t('Retry')}
+          </Button>
+        ) : null}
+        {onOpenProviders ? (
+          <Button size="xs" variant="ghost" onClick={onOpenProviders}>
+            {t('Configure → AI Agents')}
+          </Button>
+        ) : null}
+      </div>
+    </div>
+  )
+}
+
+function InstallCliPrompt({ agentName, installingCli, onInstallAndLaunchCli, onOpenProviders }: {
+  agentName: string
+  installingCli: boolean
+  onInstallAndLaunchCli?: () => void
+  onOpenProviders?: () => void
+}) {
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" disabled={installingCli} onClick={onInstallAndLaunchCli}>
+          {installingCli ? <Spinner size="xs" aria-hidden /> : <DownloadIcon aria-hidden />}
+          {installingCli
+            ? t('Installing {name}…', { name: agentName })
+            : t('Install & Launch {name}', { name: agentName })}
+        </Button>
+        {onOpenProviders ? (
+          <Button size="sm" variant="outline" disabled={installingCli} onClick={onOpenProviders}>
+            {t('Configure → AI Agents')}
+          </Button>
+        ) : null}
+      </div>
+      <span className="text-xs text-muted-foreground">
+        {t('{name} CLI is not installed in this profile yet. Install it to launch directly in the terminal.', {
+          name: agentName,
+        })}
+      </span>
+    </div>
+  )
+}
+
 export function ConnectCliPanel({
   agent,
   sshAlias,
   guestPath,
   directHost = false,
+  agentsEnabled = true,
   cliInstalled,
+  harnessesError = false,
   launchingCli,
+  installingCli = false,
   onLaunchCli,
+  onInstallAndLaunchCli,
+  onRetryHarnesses,
   onCopy,
   onOpenProviders,
 }: {
@@ -43,18 +104,65 @@ export function ConnectCliPanel({
   sshAlias: string
   guestPath: string
   directHost?: boolean
+  agentsEnabled?: boolean
   cliInstalled: boolean | null
+  harnessesError?: boolean
   launchingCli: boolean
+  installingCli?: boolean
   onLaunchCli: () => void
+  onInstallAndLaunchCli?: () => void
+  onRetryHarnesses?: () => void
   onCopy: (value: string, toast: string) => void
   onOpenProviders?: () => void
 }) {
+  if (!agentsEnabled) {
+    return (
+      <div className="rounded-md stage-panel px-3 py-2.5 text-xs text-muted-foreground">
+        {t('AI Agents module is turned off for this profile. Turn it on in Modules to use {name} CLI.', {
+          name: agent.displayTitle,
+        })}
+      </div>
+    )
+  }
+
+  if (harnessesError) {
+    return (
+      <HarnessesErrorNotice
+        agentName={agent.displayTitle}
+        onRetry={onRetryHarnesses}
+        onOpenProviders={onOpenProviders}
+      />
+    )
+  }
+
+  if (cliInstalled === null) {
+    return (
+      <div className="flex flex-col items-start gap-2">
+        <Button size="sm" disabled>
+          <Spinner size="xs" aria-hidden />
+          {t('Checking…')}
+        </Button>
+      </div>
+    )
+  }
+
+  if (cliInstalled === false) {
+    return (
+      <InstallCliPrompt
+        agentName={agent.displayTitle}
+        installingCli={installingCli}
+        onInstallAndLaunchCli={onInstallAndLaunchCli}
+        onOpenProviders={onOpenProviders}
+      />
+    )
+  }
+
   const sshCommand = buildSshCliCommand(sshAlias, guestPath, agent.cliCommand, directHost)
   return (
     <div className="flex flex-col gap-2.5">
       <div className="flex flex-col items-start gap-1.5">
         <Button size="sm" disabled={launchingCli} onClick={onLaunchCli}>
-          {launchingCli ? <Spinner size="xs" /> : <SquareTerminalIcon aria-hidden />}
+          {launchingCli ? <Spinner size="xs" aria-hidden /> : <SquareTerminalIcon aria-hidden />}
           {t('Launch in Terminal')}
         </Button>
         <span className="text-xs text-muted-foreground">
@@ -73,16 +181,6 @@ export function ConnectCliPanel({
         toast={t('Copied {command}', { command: sshCommand })}
         onCopy={onCopy}
       />
-      {cliInstalled === false ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md stage-panel px-2.5 py-2 text-xs text-muted-foreground">
-          <span>{t('{name} CLI is not installed in this profile yet.', { name: agent.displayTitle })}</span>
-          {onOpenProviders ? (
-            <InlineButton tone="accent" className="gap-1 text-xs" onClick={onOpenProviders}>
-              {t('Configure → AI Agents')}
-            </InlineButton>
-          ) : null}
-        </div>
-      ) : null}
     </div>
   )
 }

@@ -11,8 +11,10 @@ use std::fs;
 use std::io::{self, Write};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use anclav_app::AdapterError;
 use anclav_domain::{ProfileSecrets, ProxySecrets, ServerId, ServerSecrets, VaultId};
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
@@ -22,6 +24,9 @@ use thiserror::Error;
 use zeroize::Zeroizing;
 
 use crate::json;
+use crate::keyfile::KeyfileMasterKey;
+use crate::store_settings::MasterKeyBackend;
+use crate::vault_migrate::LegacySource;
 
 /// Binary header magic (`8` bytes).
 pub(crate) const VAULT_MAGIC: [u8; 8] = *b"ANCLVLT1";
@@ -66,9 +71,9 @@ pub(crate) enum VaultError {
     Decrypt,
     #[error("local secret vault could not be encrypted")]
     Encrypt,
-    #[error("the Keychain master key for vault.enc is missing")]
+    #[error("the vault master key for vault.enc is missing")]
     MissingMasterKey,
-    #[error("the Keychain master key of anclav is not valid")]
+    #[error("the vault master key of anclav is not valid")]
     InvalidMasterKey,
     #[error("local secret vault payload is not valid JSON")]
     Payload,
@@ -168,23 +173,46 @@ pub(crate) fn decrypt_blob(key: &MasterKey, scope: &str, bytes: &[u8]) -> Result
     serde_json::from_slice(&plaintext).map_err(|_| VaultError::Payload)
 }
 
-/// Backend storing the single 32-byte master key (Keychain in production, mocked in tests).
+/// Backend storing the single 32-byte master key (Keychain or keyfile in production, mocked in tests).
 pub(crate) trait MasterKeyProvider: fmt::Debug + Send + Sync {
-    fn load(&self, account: &str) -> Result<Option<MasterKey>, anclav_app::AdapterError>;
-    fn load_legacy(&self, _account: &str) -> Result<Option<MasterKey>, anclav_app::AdapterError> {
+    fn load(&self, account: &str) -> Result<Option<MasterKey>, AdapterError>;
+    fn load_legacy(&self, _account: &str) -> Result<Option<MasterKey>, AdapterError> {
         Ok(None)
     }
-    fn store(&self, account: &str, key: &MasterKey) -> Result<(), anclav_app::AdapterError>;
-    fn delete(&self, account: &str) -> Result<(), anclav_app::AdapterError>;
+    fn store(&self, account: &str, key: &MasterKey) -> Result<(), AdapterError>;
+    fn delete(&self, account: &str) -> Result<(), AdapterError>;
 }
 
-pub(crate) fn decode_master_key(bytes: &[u8]) -> Result<MasterKey, anclav_app::AdapterError> {
+pub(crate) fn decode_master_key(bytes: &[u8]) -> Result<MasterKey, AdapterError> {
     if bytes.len() != MASTER_KEY_LEN {
         return Err(Box::new(VaultError::InvalidMasterKey));
     }
     let mut key = Zeroizing::new([0u8; MASTER_KEY_LEN]);
     key.copy_from_slice(bytes);
     Ok(key)
+}
+
+/// No-op [`LegacySource`] used on Linux and whenever the local keyfile backend is
+/// active so macOS Keychain is never touched during vault initialization.
+#[derive(Debug, Default)]
+pub(crate) struct NoopLegacySource;
+
+impl LegacySource for NoopLegacySource {
+    fn accounts(&self, _service: &'static str) -> Result<Vec<String>, AdapterError> {
+        Ok(Vec::new())
+    }
+
+    fn read_profile(&self, _service: &'static str, _account: &str) -> Result<ProfileSecrets, AdapterError> {
+        Ok(ProfileSecrets::default())
+    }
+
+    fn read_server(&self, _service: &'static str, _account: &str) -> Result<ServerSecrets, AdapterError> {
+        Ok(ServerSecrets::default())
+    }
+
+    fn delete(&self, _service: &'static str, _account: &str) -> Result<(), AdapterError> {
+        Ok(())
+    }
 }
 
 /// macOS Keychain implementation of [`MasterKeyProvider`].
@@ -194,7 +222,7 @@ pub(crate) struct KeychainMasterKey;
 
 #[cfg(target_os = "macos")]
 impl MasterKeyProvider for KeychainMasterKey {
-    fn load(&self, account: &str) -> Result<Option<MasterKey>, anclav_app::AdapterError> {
+    fn load(&self, account: &str) -> Result<Option<MasterKey>, AdapterError> {
         let Some(bytes) = crate::vault::keychain::read_bytes(crate::local_vault::VAULT_KEY_SERVICE, account)?
         else {
             return Ok(None);
@@ -202,7 +230,7 @@ impl MasterKeyProvider for KeychainMasterKey {
         decode_master_key(&bytes).map(Some)
     }
 
-    fn load_legacy(&self, account: &str) -> Result<Option<MasterKey>, anclav_app::AdapterError> {
+    fn load_legacy(&self, account: &str) -> Result<Option<MasterKey>, AdapterError> {
         for service in LEGACY_VAULT_KEY_SERVICES {
             if let Some(bytes) = crate::vault::keychain::read_bytes(service, account)? {
                 return decode_master_key(&bytes).map(Some);
@@ -211,35 +239,47 @@ impl MasterKeyProvider for KeychainMasterKey {
         Ok(None)
     }
 
-    fn store(&self, account: &str, key: &MasterKey) -> Result<(), anclav_app::AdapterError> {
+    fn store(&self, account: &str, key: &MasterKey) -> Result<(), AdapterError> {
         crate::vault::keychain::write_bytes(crate::local_vault::VAULT_KEY_SERVICE, account, &key[..])
     }
 
-    fn delete(&self, account: &str) -> Result<(), anclav_app::AdapterError> {
+    fn delete(&self, account: &str) -> Result<(), AdapterError> {
         crate::vault::keychain::forget_item(crate::local_vault::VAULT_KEY_SERVICE, account)
     }
 }
 
 #[cfg(target_os = "macos")]
-pub(crate) fn platform_backends() -> (
-    std::sync::Arc<dyn MasterKeyProvider>,
-    std::sync::Arc<dyn crate::vault_migrate::LegacySource>,
-) {
+pub(crate) fn platform_backends() -> (Arc<dyn MasterKeyProvider>, Arc<dyn LegacySource>) {
     (
-        std::sync::Arc::new(KeychainMasterKey),
-        std::sync::Arc::new(crate::vault_migrate::KeychainLegacySource),
+        Arc::new(KeychainMasterKey),
+        Arc::new(crate::vault_migrate::KeychainLegacySource),
     )
 }
 
 #[cfg(not(target_os = "macos"))]
-pub(crate) fn platform_backends() -> (
-    std::sync::Arc<dyn MasterKeyProvider>,
-    std::sync::Arc<dyn crate::vault_migrate::LegacySource>,
-) {
+pub(crate) fn platform_backends() -> (Arc<dyn MasterKeyProvider>, Arc<dyn LegacySource>) {
     (
-        std::sync::Arc::new(crate::linux_keyring::LinuxMasterKey::default()),
-        std::sync::Arc::new(crate::linux_keyring::NoopLegacySource),
+        Arc::new(crate::linux_keyring::LinuxMasterKey::default()),
+        Arc::new(NoopLegacySource),
     )
+}
+
+/// Selects the master-key provider and legacy migration source for a resolved
+/// [`MasterKeyBackend`]. When `Keyfile` is selected, macOS Keychain is never touched.
+pub(crate) fn local_backends(
+    backend: MasterKeyBackend,
+) -> (Arc<dyn MasterKeyProvider>, Arc<dyn LegacySource>) {
+    if backend == MasterKeyBackend::Keyfile {
+        return (Arc::new(KeyfileMasterKey::default()), Arc::new(NoopLegacySource));
+    }
+    #[cfg(not(target_os = "macos"))]
+    if backend == MasterKeyBackend::Keychain {
+        return (
+            Arc::new(crate::linux_keyring::SecretServiceOnly),
+            Arc::new(NoopLegacySource),
+        );
+    }
+    platform_backends()
 }
 
 fn unique_temp(path: &Path) -> PathBuf {

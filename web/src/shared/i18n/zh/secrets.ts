@@ -103,4 +103,16 @@ export const zhSecrets: Record<string, string> = {
   'Recovery key verified and saved to the local Secret Store': '恢复密钥已验证并保存到本地密钥库',
   'Paste your saved recovery key to unlock the local Secret Store on this computer.': '粘贴您保存的恢复密钥，以在此电脑上解锁本地密钥库。',
   'Verified against the Secret Store before updating the saved master key.': '在更新已保存的主密钥之前将与密钥库进行校验。',
+  'Master key storage': '主密钥存储方式',
+  'Stored in ~/.config/anclav/keys (mode 0600) outside the data folder. No OS Keychain prompts after app updates.':
+    '保存在数据目录外的 ~/.config/anclav/keys（权限 0600）中。应用更新后不会反复弹出系统钥匙串授权提示。',
+  'Stored in the OS Keychain. Unsigned open-source updates may prompt again to allow access.':
+    '保存在系统钥匙串中。未签名的开源版本更新后可能会再次请求访问授权。',
+  'Local key file': '本地密钥文件',
+  'System Keychain': '系统钥匙串',
+  'Switched master key storage to Local key file': '主密钥存储已切换为本地密钥文件',
+  'Switched master key storage to macOS Keychain': '主密钥存储已切换为 macOS 钥匙串',
+  'Switched master key storage to System Keychain': '主密钥存储已切换为系统钥匙串',
+  'anclav stores a single master key in a private local key file (~/.config/anclav/keys, mode 0600). All proxy passwords, server keys, and API keys are encrypted locally with it.':
+    'anclav 将单个主密钥保存在私有的本地密钥文件中（~/.config/anclav/keys，权限 0600）。所有代理密码、服务器密钥和 API 密钥均使用它进行本地加密。',
 }

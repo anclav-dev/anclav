@@ -14,7 +14,7 @@ type HostApiKeys =
   | 'harnessCacheStatus' | 'clearHarnessCache' | 'setIdle' | 'setUpdateHarnesses'
   | 'copyDiagnostics' | 'checkAppUpdate' | 'appUpdateStatus' | 'downloadAppUpdate'
   | 'cancelAppUpdate' | 'installAppUpdate' | 'onAppUpdate' | 'openAppReleaseUrl' | 'clipboardText'
-  | 'secretStore' | 'unlockSecretStore' | 'secretsToMove' | 'moveSecrets'
+  | 'secretStore' | 'setMasterKeyBackend' | 'unlockSecretStore' | 'secretsToMove' | 'moveSecrets'
   | 'exportVaultRecoveryKey' | 'copyVaultRecoveryKey' | 'restoreVaultRecoveryKey' | 'panicLockAll'
   | 'onSecretsMove' | 'onProfiles' | 'onFolders' | 'onMachineError' | 'onProjects' | 'onPorts'
   | 'onHarnesses' | 'onConnections' | 'onMachineEvents' | 'onExitReach' | 'onBrowserState'
@@ -59,6 +59,7 @@ export function coreHostApi(call: CallFn, subscribe: SubscribeFn): Pick<CoreApi,
     openAppReleaseUrl: url => call('open_app_release_url', { url }),
     clipboardText: () => call('clipboard_text'),
     secretStore: () => call('secret_store'),
+    setMasterKeyBackend: backend => call('set_master_key_backend', { backend }),
     unlockSecretStore: (kind, password) => call('unlock_secret_store', { kind, password }),
     secretsToMove: () => call('secrets_to_move_list'),
     moveSecrets: to => call('move_secrets_to', { to }),

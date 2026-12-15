@@ -53,7 +53,7 @@ pub enum RecoveryKeyError {
     InvalidChecksum,
     #[error("This recovery key does not match this data directory’s vault.enc")]
     VaultMismatch,
-    #[error("recovery keys are only available when using macOS Keychain")]
+    #[error("recovery keys are only available when using the local encrypted vault")]
     UnsupportedStore,
 }
 
