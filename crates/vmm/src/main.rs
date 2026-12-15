@@ -167,12 +167,14 @@ fn setup_krun_machine(spec: &VmSpec) -> Result<Krun> {
         KernelFormat::ImageGz => krun::KernelFormat::ImageGz,
         KernelFormat::ImageZstd => krun::KernelFormat::ImageZstd,
     };
-    krun.kernel(
-        &spec.kernel.path,
-        format,
-        spec.kernel.initrd.as_deref(),
-        &spec.kernel.cmdline,
-    )?;
+    // On x86_64 libkrun (no ACPI), `reboot=k` routes guest reboot through the
+    // emulated i8042 keyboard controller reset port so the VMM exits cleanly.
+    let cmdline = if cfg!(target_arch = "x86_64") && !spec.kernel.cmdline.contains("reboot=") {
+        format!("{} reboot=k", spec.kernel.cmdline)
+    } else {
+        spec.kernel.cmdline.clone()
+    };
+    krun.kernel(&spec.kernel.path, format, spec.kernel.initrd.as_deref(), &cmdline)?;
     for disk in &spec.disks {
         krun.raw_disk(&disk.serial, &disk.path, disk.read_only)?;
     }

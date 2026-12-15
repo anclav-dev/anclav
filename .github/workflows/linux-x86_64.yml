@@ -55,9 +55,10 @@ jobs:
           key: linux-x86_64
           cache-on-failure: true
 
-      - name: Cache amd64 microVM kernel
+      - name: Restore amd64 microVM kernel cache
+        id: kernel-cache
         if: ${{ inputs.build_image }}
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: build/kernel-amd64-cache
           key: kernel-amd64-${{ hashFiles('image/builder/build-kernel-amd64.sh') }}
@@ -140,6 +141,13 @@ jobs:
           file build/image-amd64/vmlinuz
           cat build/image-amd64/manifest.json
           ls -lh build/image-amd64
+
+      - name: Save amd64 microVM kernel cache
+        if: ${{ inputs.build_image && steps.kernel-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: build/kernel-amd64-cache
+          key: kernel-amd64-${{ hashFiles('image/builder/build-kernel-amd64.sh') }}
 
       - name: Live /dev/kvm x86_64 smoke test
         if: ${{ inputs.build_image }}

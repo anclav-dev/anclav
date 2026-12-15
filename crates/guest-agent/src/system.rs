@@ -60,5 +60,12 @@ pub fn write_if_changed(path: &Path, content: &str) -> Result<bool> {
 }
 
 pub fn power_off() -> Result<()> {
-    cmd("systemctl", &["--no-block", "poweroff"]).map(drop)
+    // On x86_64 libkrun microVMs (no ACPI), Linux `poweroff` halts inside the
+    // in-kernel KVM irqchip and never exits the VMM. `reboot` pulses the
+    // emulated i8042 reset line (paired with `reboot=k`), exiting cleanly.
+    #[cfg(target_arch = "x86_64")]
+    let verb = "reboot";
+    #[cfg(not(target_arch = "x86_64"))]
+    let verb = "poweroff";
+    cmd("systemctl", &["--no-block", verb]).map(drop)
 }

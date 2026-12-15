@@ -140,7 +140,24 @@ cd "$KSRC"
   --disable CONFIG_MD \
   --disable CONFIG_NVME_CORE \
   --disable CONFIG_BLK_DEV_NVME \
-  --disable CONFIG_INFINIBAND
+  --disable CONFIG_INFINIBAND \
+  --disable CONFIG_BTRFS_FS \
+  --disable CONFIG_XFS_FS \
+  --disable CONFIG_F2FS_FS \
+  --disable CONFIG_BCACHEFS_FS \
+  --disable CONFIG_NFS_FS \
+  --disable CONFIG_NFSD \
+  --disable CONFIG_CEPH_FS \
+  --disable CONFIG_CIFS \
+  --disable CONFIG_SMB_SERVER \
+  --disable CONFIG_GFS2_FS \
+  --disable CONFIG_OCFS2_FS \
+  --disable CONFIG_NILFS2_FS \
+  --disable CONFIG_JFS_FS \
+  --disable CONFIG_NTFS3_FS \
+  --disable CONFIG_EXFAT_FS \
+  --disable CONFIG_BLK_DEV_DRBD \
+  --disable CONFIG_BLK_DEV_RBD
 
 make ARCH=x86_64 olddefconfig >/dev/null
 
