@@ -133,6 +133,7 @@ mod tests {
             memory_given_back: 0,
             reach: MachineReach::Local,
             ports: Vec::new(),
+            idle: None,
         };
         let booted = MachineState {
             journal: Some(JournalSettings {

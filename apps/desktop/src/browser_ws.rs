@@ -29,11 +29,14 @@ mod frame;
 use self::frame::{compute_accept_key, read_http_request, read_ws_frame, validate_handshake, write_ws_frame};
 use crate::Shared;
 use crate::browser::ViewWsInfo;
+use crate::browser_lease::ViewerLeaseGuard;
 use crate::error::{CommandError, CommandResult};
 
 const ACCEPT_TIMEOUT: Duration = Duration::from_secs(10);
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
 const READ_CHUNK: usize = 64 * 1024;
+
+type LeaseStart = Box<dyn FnOnce() -> ViewerLeaseGuard + Send>;
 
 /// Synchronous cancellation handle for an active or listening loopback VNC
 /// `WebSocket` bridge.
@@ -66,7 +69,7 @@ struct PendingViewWs {
 }
 
 impl PendingViewWs {
-    fn spawn(self, on_done: impl FnOnce() + Send + 'static) {
+    fn spawn(self, lease_start: Option<LeaseStart>, on_done: impl FnOnce() + Send + 'static) {
         thread::spawn(move || {
             let Self {
                 listener,
@@ -76,7 +79,7 @@ impl PendingViewWs {
                 tcp,
             } = self;
             if let Some(stream) = accept_single(listener, &cancelled) {
-                let _ = serve_ws(stream, unix, &token, &cancelled, &tcp);
+                let _ = serve_ws(stream, unix, &token, &cancelled, &tcp, lease_start);
             } else {
                 let _ = unix.shutdown(Shutdown::Both);
             }
@@ -124,7 +127,7 @@ fn prepare_view_ws(view_socket: &Path) -> io::Result<(String, ViewWsHandle, Pend
 #[cfg_attr(not(test), allow(dead_code))]
 pub fn spawn_view_ws(view_socket: &Path) -> io::Result<(String, ViewWsHandle)> {
     let (url, handle, pending) = prepare_view_ws(view_socket)?;
-    pending.spawn(|| {});
+    pending.spawn(None, || {});
     Ok((url, handle))
 }
 
@@ -146,10 +149,19 @@ pub(crate) fn open_tracked(
             handle.close();
         }),
     );
+    let lease_app = app.clone();
+    let lease_id = profile.id;
     let app = app.clone();
-    pending.spawn(move || {
-        Manager::state::<Shared>(&app).views.forget(key);
-    });
+    pending.spawn(
+        Some(Box::new(move || {
+            Manager::state::<Shared>(&lease_app)
+                .viewer_leases
+                .acquire_app(&lease_app, lease_id)
+        })),
+        move || {
+            Manager::state::<Shared>(&app).views.forget(key);
+        },
+    );
     Ok(ViewWsInfo {
         url,
         local: profile.location.is_local(),
@@ -184,6 +196,7 @@ fn serve_ws(
     expected_token: &str,
     cancelled: &Arc<AtomicBool>,
     tcp_slot: &Mutex<Option<TcpStream>>,
+    lease_start: Option<LeaseStart>,
 ) -> io::Result<()> {
     {
         let mut guard = tcp_slot.lock().unwrap_or_else(PoisonError::into_inner);
@@ -218,6 +231,8 @@ fn serve_ws(
     resp.push_str("\r\n");
     tcp.write_all(resp.as_bytes())?;
     tcp.flush()?;
+
+    let _lease = lease_start.map(|start| start());
 
     tcp.set_read_timeout(None)?;
     tcp.set_write_timeout(None)?;

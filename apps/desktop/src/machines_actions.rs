@@ -88,10 +88,11 @@ fn carry_out(
         crate::harness_updates::after_start(app, pid, &outcome);
         matches!(outcome, StartOutcome::Started { .. })
     };
+    let on_battery = shared.power.on_battery();
     let result = match action {
-        Action::Start => shared.core.start_machine(pid).map(started),
+        Action::Start => shared.core.start_machine(pid, on_battery).map(started),
         Action::Stop => machines.stop(pid).map(|()| true),
-        Action::Restart => shared.core.restart_machine(pid).map(started),
+        Action::Restart => shared.core.restart_machine(pid, on_battery).map(started),
     };
     // Before `end`: the next read of the machine must find it said already.
     let did = match (&result, action) {
@@ -126,12 +127,20 @@ fn carry_out(
         let _ = app.emit_to(crate::tray::LABEL, MACHINE_ERROR_EVENT, &err);
     }
     shared.machines.publish(app, &shared.core, &Scope::one(id));
+    if result.is_ok() && action == Action::Stop {
+        shared.pressure.invalidate();
+    }
     result
 }
 
 /// Starts a profile machine in the background without blocking the caller.
 pub(crate) fn start_background(app: &AppHandle, shared: &Shared, id: String) -> CommandResult<()> {
     run(app, shared, id, Action::Start)
+}
+
+/// Stops a profile machine in the background without blocking the caller.
+pub(crate) fn stop_background(app: &AppHandle, shared: &Shared, id: String) -> CommandResult<()> {
+    run(app, shared, id, Action::Stop)
 }
 
 #[tauri::command]

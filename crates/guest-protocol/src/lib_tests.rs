@@ -119,12 +119,40 @@ fn a_browsers_cookies_fit_a_line_and_an_open_from_before_prefs_reads() {
     );
     let old = r#"{"type":"browser","command":{"do":"open","config":"{}","screen":[1440,900],"url":null}}"#;
     let HostMessage::Browser {
-        command: BrowserCommand::Open { prefs, url, udp, .. },
+        command:
+            BrowserCommand::Open {
+                prefs,
+                url,
+                udp,
+                tab_discard_minutes,
+                ..
+            },
     } = serde_json::from_str(old).unwrap()
     else {
         unreachable!("not an open");
     };
-    assert_eq!((prefs.as_str(), url, udp), ("", None, false));
+    assert_eq!(
+        (prefs.as_str(), url, udp, tab_discard_minutes),
+        ("", None, false, 0)
+    );
+    let with_sleeper = HostMessage::Browser {
+        command: BrowserCommand::Open {
+            config: "{}".into(),
+            screen: (1440, 900),
+            url: None,
+            prefs: String::new(),
+            fonts: None,
+            font_disk: false,
+            udp: true,
+            tab_discard_minutes: 15,
+        },
+    };
+    let mut sbuf = Vec::new();
+    send(&mut sbuf, &with_sleeper).unwrap();
+    assert_eq!(
+        recv::<HostMessage>(&mut BufReader::new(sbuf.as_slice())).unwrap(),
+        with_sleeper
+    );
 }
 
 #[test]

@@ -186,7 +186,7 @@ export const jaSettings: Record<string, string> = {
   'appearance colours palette background surface sidebar panels foreground accent theme code syntax font typography motion contrast popups': '外観 色 パレット 背景 サーフェス サイドバー パネル 文字色 アクセント テーマ コード 構文 フォント タイポグラフィ モーション コントラスト ポップアップ',
   'terminal shell font size line cursor scrollback copy paste option meta bell window greeting welcome logo': 'ターミナル シェル フォント サイズ 行間 カーソル スクロールバック コピー 貼り付け option meta ベル ウィンドウ 挨拶 ロゴ',
   'shortcuts keys hotkeys sidebar settings new profile panic lock': 'ショートカット キー サイドバー 設定 新規プロファイル パニックロック',
-  'idle unused stop memory minutes sleep agents update automatically vm runtime image kernel debian import build version storage cache installers binary disk space clear': 'アイドル 未使用 停止 メモリ 分 スリープ エージェント 自動更新 vm ランタイム イメージ カーネル debian 読み込み ビルド バージョン ストレージ キャッシュ インストーラー バイナリ ディスク容量 消去',
+  'idle unused stop memory minutes sleep browser tabs discard battery power agents update automatically vm runtime image kernel debian import build version storage cache installers binary disk space clear': 'アイドル 未使用 停止 メモリ 分 スリープ ブラウザ タブ 破棄 バッテリー 電源 エージェント 自動更新 vm ランタイム イメージ カーネル debian 読み込み ビルド バージョン ストレージ キャッシュ インストーラー バイナリ ディスク容量 消去',
   'proxy socks5 http exit library import bulk check ping country entry hop hide proxy ip tor wireguard ssh tunnel reputation quality ipqs ipdata abuseipdb api keys': 'プロキシ socks5 http 出口 ライブラリ 読み込み 一括 チェック ping 国 エントリーホップ 隠す ip tor wireguard ssh トンネル 評価 品質 ipqs ipdata abuseipdb api キー',
   'secrets secret store passwords keys keychain 1password bitwarden password manager vault folder collection unlock move recovery panic lock connection log days size clear logs history privacy metadata exif gps upload strip': 'シークレット シークレットストア パスワード キー keychain 1password bitwarden パスワードマネージャー 保管庫 フォルダ コレクション ロック解除 移行 リカバリー パニックロック 接続ログ 日数 サイズ 消去 ログ 履歴 プライバシー メタデータ exif gps アップロード 削除',
   'ssh config host include agent cursor zed claude code claude desktop orca t3 opencode herdr terminal mcp model context protocol stdio tools extension preview cookies session transfer chrome brave firefox remote servers beta linux kvm route around the clock': 'ssh config ホスト include エージェント cursor zed claude code claude desktop orca t3 opencode herdr ターミナル mcp model context protocol stdio ツール 拡張機能 プレビュー cookie セッション転送 chrome brave firefox リモートサーバー ベータ linux kvm ルート 常時稼働',
@@ -217,8 +217,6 @@ export const jaSettings: Record<string, string> = {
   'Checks runtime, guest image, secret store, integrations, and local disk space.': 'ランタイム、ゲストイメージ、シークレットストア、連携機能、ローカルディスク容量を診断します。',
   'Running system health checks': 'システム診断を実行中',
   'Run again': '再実行',
-  'Default editor': '既定のエディタ',
-  'Opened by the main action button in a running profile.': '実行中のプロファイルのメインアクションボタンから開きます。',
   'Automatic': '自動',
   'Editors': 'エディタ',
 }

@@ -13,8 +13,46 @@ export const esResources: Record<string, string> = {
   'Stopped while unused': 'Detenida por inactividad',
   'Machines': 'Máquinas',
   'Stop unused machines': 'Detener máquinas sin uso',
-  'With no terminal, ssh session, browser, install or sync, a machine stops by itself.':
-    'Sin terminal, sesión ssh, navegador, instalación ni sincronización, la máquina se detiene sola.',
+  'Stops machines automatically after inactivity. Tracks real network, CPU, terminal and SSH I/O, file sync, and installs — idle open terminals or background IDE connections do not keep a machine awake.':
+    'Detiene las máquinas automáticamente tras un periodo de inactividad. Detecta tráfico real de red, CPU, actividad de terminal y SSH, sincronización de archivos e instalaciones; un terminal abierto sin uso o una conexión IDE en segundo plano no impiden que se detenga.',
+  'Auto-stop': 'Detención automática',
+  'Idle status': 'Estado de inactividad',
+  'Keep awake': 'Mantener activa',
+  'Keep awake enabled': 'Mantener activa activado',
+  'Idle timer starts when running': 'El temporizador empieza al iniciar la máquina',
+  'Prevent this machine from stopping automatically while idle.':
+    'Evita que esta máquina se detenga automáticamente por inactividad.',
+  'Automatic stop does not apply to Direct VPS machines.':
+    'La detención automática no se aplica a máquinas Direct VPS.',
+  'Auto-stop ready': 'Detención automática lista',
+  'Auto-stop off': 'Detención automática desactivada',
+  'Idle': 'Inactiva',
+  'Stops in {time}': 'Se detiene en {time}',
+  'Snoozed · stops in {time}': 'Pospuesta · se detiene en {time}',
+  'Stopping in {time}': 'Deteniendo en {time}',
+  'Stopping soon': 'Se detendrá pronto',
+  'Active\u0004idle': 'Activa',
+  'Active · {reason}': 'Activa · {reason}',
+  'network traffic': 'tráfico de red',
+  'CPU {n}%': 'CPU {n}%',
+  'CPU load': 'uso de CPU',
+  'SSH activity': 'actividad SSH',
+  'terminal input': 'entrada en terminal',
+  'browser activity': 'actividad del navegador',
+  'file sync': 'sincronización de archivos',
+  'installing': 'instalando',
+  'port traffic': 'tráfico de puertos',
+  'host build': 'compilación en el equipo',
+  'snoozed': 'pospuesta',
+  '{n}s': '{n}s',
+  '{n}m': '{n}m',
+  '{n}h': '{n}h',
+  '{h}h {m}m': '{h}h {m}m',
+  '<1m': '<1m',
+  '+30 min': '+30 min',
+  'Auto-stop warning': 'Aviso de detención automática',
+  'No activity detected. Extend the timer or keep this machine awake.':
+    'No se detecta actividad. Amplía el temporizador o mantén esta máquina activa.',
   'Stop after': 'Detener tras',
   '{n} minute|{n} minutes': '{n} minuto|{n} minutos',
   'Give memory back': 'Devolver memoria',
@@ -112,4 +150,44 @@ export const esResources: Record<string, string> = {
   'Stop & restore': 'Detener y restaurar',
   'Stop the machine and restore snapshot {name}? Current disk changes since then will be replaced.': '¿Detener la máquina y restaurar la instantánea {name}? Los cambios actuales en el disco se reemplazarán.',
   'Timed out waiting for the machine to stop.': 'Se agotó el tiempo de espera para que la máquina se detenga.',
+  // Browser sleep, inactive tab discard & laptop power (ADR 0033 Stage 2).
+  'Sleep idle browser': 'Suspender navegador inactivo',
+  'Closes the profile browser after its window is closed for the chosen time. Tabs restore next time; works on Direct VPS too.':
+    'Cierra el navegador del perfil tras el tiempo elegido después de cerrar su ventana. Las pestañas se restauran al abrirlo de nuevo; también funciona en Direct VPS.',
+  'Sleep browser after': 'Suspender navegador tras',
+  'Unload inactive tabs': 'Descargar pestañas inactivas',
+  'Unloads background tabs to save memory. Skips pinned, audible, and active call tabs; sleeping tabs show a subtle dashed ring.':
+    'Descarga las pestañas en segundo plano para ahorrar memoria. Omite pestañas fijadas, con audio y llamadas activas; las suspendidas muestran un anillo discontinuo sutil.',
+  'Unload tabs after': 'Descargar pestañas tras',
+  'Power': 'Energía',
+  'Shorter idle timeout on battery': 'Tiempo de inactividad más corto con batería',
+  'Uses a shorter idle timeout for local machines when this computer runs on battery.':
+    'Usa un tiempo de inactividad más corto para las máquinas locales cuando este equipo funciona con batería.',
+  'Turn on Stop unused machines above to use a shorter battery timeout.':
+    'Activa «Detener máquinas sin uso» arriba para usar un tiempo más corto con batería.',
+  'Stop on battery after': 'Detener con batería tras',
+  'Stop local machines on low battery': 'Detener máquinas locales con batería baja',
+  'Stops local machines without Keep awake when unplugged; remote servers are never affected.':
+    'Detiene las máquinas locales sin «Mantener activa» cuando está desconectado; los servidores remotos nunca se ven afectados.',
+  'Below {n}%': 'Por debajo del {n}%',
+  // Host resource pressure sidebar notice (ADR 0033 Stage 3).
+  'High memory usage': 'Alto uso de memoria',
+  'High CPU load': 'Alta carga de CPU',
+  'High system load': 'Alta carga del sistema',
+  'Only {free} free on this computer’s disk. Free up space or stop unused machines to avoid write errors.':
+    'Solo quedan {free} libres en el disco de este equipo. Libera espacio o detén máquinas sin uso para evitar errores de escritura.',
+  'This computer’s disk is nearly full. Free up space or stop unused machines to avoid write errors.':
+    'El disco de este equipo está casi lleno. Libera espacio o detén máquinas sin uso para evitar errores de escritura.',
+  'This computer is running low on memory. Stop a heavy machine to free RAM.':
+    'Este equipo se está quedando sin memoria. Detén una máquina pesada para liberar RAM.',
+  'This computer’s processor is under sustained heavy load. Stop a busy machine to restore responsiveness.':
+    'El procesador de este equipo tiene una carga alta sostenida. Detén una máquina ocupada para recuperar fluidez.',
+  'This computer is under heavy load ({free} free on disk). Stop an unused machine to relieve pressure.':
+    'Este equipo tiene una carga alta ({free} libres en disco). Detén una máquina sin uso para aliviarla.',
+  'This computer is under heavy system load. Stop an unused machine to relieve pressure.':
+    'Este equipo tiene una carga alta del sistema. Detén una máquina sin uso para aliviarla.',
+  'Dismiss notice': 'Ocultar aviso',
+  'Until it clears': 'Hasta que pase',
+  'For 1 hour': 'Durante 1 hora',
+  'Until tomorrow': 'Hasta mañana',
 }

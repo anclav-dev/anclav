@@ -316,6 +316,21 @@ impl Rows {
         )
     }
 
+    /// Non-stopped local profile `(id, name)` pairs from the cache; `None` before the first full listing.
+    pub fn running_local_profiles(&self) -> Option<Vec<(ProfileId, String)>> {
+        let told = self.told.as_ref()?;
+        Some(
+            told.iter()
+                .filter(|(_, row)| row.local && row.summary.state != ProfileState::Stopped)
+                .filter_map(|(id, row)| {
+                    ProfileId::try_from(id.as_str())
+                        .ok()
+                        .map(|pid| (pid, row.summary.name.clone()))
+                })
+                .collect(),
+        )
+    }
+
     /// Server profile ids currently known in the cache.
     pub fn server_ids(&self) -> Vec<ProfileId> {
         self.told

@@ -31,12 +31,14 @@ import { WordmarkButton } from '~/shared/ui/wordmark'
 
 import { AccountMenu } from './AccountMenu'
 import { PanelEdge } from './PanelEdge'
+import { SidebarHostPressure, SidebarHostPressureRailButton } from './SidebarHostPressure'
+import { SidebarImageUpdateButton, SidebarImageUpdateRailButton } from './SidebarImageUpdateButton'
 import { SidebarToggle } from './SidebarToggle'
 import { SidebarUpdateButton, SidebarUpdateRailButton } from './SidebarUpdateButton'
 import type { Tab, TabItem } from './tabs'
 
 export function AppSidebar({ tab, selectedTab, mainTabs, bottomTabs, list, onPick, onStep, onHome,
-  onNewProfile, onSwitcher, pendingTransferCount = 0, onOpenTransfer, collapsed = false, peek = false,
+  onNewProfile, onSwitcher, onSelectProfile, pendingTransferCount = 0, onOpenTransfer, collapsed = false, peek = false,
   onToggleCollapsed, onPeekEnd }: {
   /** The open section: tabs for the screen reader and keyboard are based on it. */
   tab: Tab
@@ -56,6 +58,8 @@ export function AppSidebar({ tab, selectedTab, mainTabs, bottomTabs, list, onPic
   onNewProfile?: () => void
   /** «Search ⌘K» row above Settings, opening the Spotlight switcher. */
   onSwitcher?: () => void
+  /** Opens a profile directly (e.g. from the host pressure popover). */
+  onSelectProfile?: (id: string) => void
   /** Staged browser session transfers waiting for review (hidden at 0). */
   pendingTransferCount?: number
   onOpenTransfer?: () => void
@@ -84,7 +88,7 @@ export function AppSidebar({ tab, selectedTab, mainTabs, bottomTabs, list, onPic
   if (look === 'rail') {
     return (
       <FoldedSidebar
-        {...{ mainTabs, bottomTabs, selectedTab, onPick, onHome, onSwitcher, pendingTransferCount, onOpenTransfer, searchKey }}
+        {...{ mainTabs, bottomTabs, selectedTab, onPick, onHome, onSwitcher, onSelectProfile, pendingTransferCount, onOpenTransfer, searchKey }}
         onUnfold={unfold}
       />
     )
@@ -133,6 +137,7 @@ export function AppSidebar({ tab, selectedTab, mainTabs, bottomTabs, list, onPic
           searchKey={searchKey}
           pendingTransferCount={pendingTransferCount}
           onSwitcher={onSwitcher}
+          onSelectProfile={onSelectProfile ? id => { setMenu(false); onSelectProfile(id) } : undefined}
           onOpenTransfer={onOpenTransfer}
           onPick={onPick}
         />
@@ -212,6 +217,7 @@ function SidebarFooter({
   searchKey,
   pendingTransferCount,
   onSwitcher,
+  onSelectProfile,
   onOpenTransfer,
   onPick,
 }: {
@@ -220,12 +226,15 @@ function SidebarFooter({
   searchKey: string
   pendingTransferCount: number
   onSwitcher?: () => void
+  onSelectProfile?: (id: string) => void
   onOpenTransfer?: () => void
   onPick: (t: TabItem) => void
 }) {
   return (
     <div className="mt-2 flex flex-col gap-0.5 border-t border-sidebar-border pt-2">
+      <SidebarHostPressure onSelectProfile={onSelectProfile} />
       <SidebarUpdateButton />
+      <SidebarImageUpdateButton />
       {onSwitcher ? (
         <SidebarMenuButton className="relative" onClick={onSwitcher}>
           <SearchIcon aria-hidden />
@@ -285,7 +294,7 @@ function MainNav({ tab, selectedTab, mainTabs, onPick, onStep }: {
 
 /** The sidebar folded to icons (`features/sidebar-rail`): Settings on a window
  *  up to ~1440 px. The App frame gives it a 56 px column (`data-sidebar-look`). */
-function FoldedSidebar({ mainTabs, bottomTabs, selectedTab, onPick, onHome, onSwitcher, pendingTransferCount,
+function FoldedSidebar({ mainTabs, bottomTabs, selectedTab, onPick, onHome, onSwitcher, onSelectProfile, pendingTransferCount,
   onOpenTransfer, searchKey, onUnfold }: {
   mainTabs: TabItem[]
   bottomTabs: TabItem[]
@@ -293,6 +302,7 @@ function FoldedSidebar({ mainTabs, bottomTabs, selectedTab, onPick, onHome, onSw
   onPick: (t: TabItem) => void
   onHome: () => void
   onSwitcher?: () => void
+  onSelectProfile?: (id: string) => void
   pendingTransferCount: number
   onOpenTransfer?: () => void
   searchKey: string
@@ -322,7 +332,7 @@ function FoldedSidebar({ mainTabs, bottomTabs, selectedTab, onPick, onHome, onSw
       className="min-w-0 bg-sidebar text-sidebar-foreground">
       <SidebarRail home={<WordmarkButton markOnly label={t('anclav — overview')} onClick={onHome} />} items={items}
         list={{ label: t('Profiles'), icon: <BoxesIcon aria-hidden /> }}
-        update={<SidebarUpdateRailButton onUnfold={onUnfold} />}
+        update={<><SidebarHostPressureRailButton onSelectProfile={onSelectProfile} /><SidebarUpdateRailButton onUnfold={onUnfold} /><SidebarImageUpdateRailButton onUnfold={onUnfold} /></>}
         search={searchItem}
         transfer={transferItem}
         onUnfold={onUnfold}

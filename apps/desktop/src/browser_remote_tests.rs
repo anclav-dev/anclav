@@ -18,6 +18,7 @@ fn running(reach: MachineReach, browser: Option<BrowserStatus>) -> RuntimeStatus
         memory_given_back: 0,
         reach,
         ports: vec![],
+        idle: None,
     }
 }
 

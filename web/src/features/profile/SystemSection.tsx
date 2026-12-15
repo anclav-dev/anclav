@@ -13,6 +13,7 @@ import { Tabs, TabsList, TabsPanel, TabsTab } from '~/shared/ui/tabs'
 import { VisibleText } from '~/shared/ui/visible-text'
 
 import { EventsSection } from './EventsSection'
+import { IdleStatusCard } from './IdleStatusCard'
 import { ProcessesSection } from './ProcessesSection'
 import { ResourcesSection } from './ResourcesSection'
 
@@ -53,6 +54,9 @@ function DirectVpsServerCard({ profile }: { profile: ProfileDetail }) {
       <SettingsNote>
         <p className="text-xs text-muted-foreground">
           {t('Uses VPS CPU, RAM, and disk directly. MicroVM resource sizing and microVM disk encryption require KVM.')}
+        </p>
+        <p className="mt-1.5 text-xs text-muted-foreground">
+          {t('Automatic stop does not apply to Direct VPS machines.')}
         </p>
       </SettingsNote>
     </SettingsSection>
@@ -110,7 +114,12 @@ export function SystemSection({
           {activeTab === 'resources'
             ? (isDirectHost
                 ? <DirectVpsServerCard profile={profile} />
-                : <ResourcesSection profile={profile} onChange={onChange} />)
+                : (
+                  <>
+                    <IdleStatusCard profile={profile} onChange={onChange} />
+                    <ResourcesSection profile={profile} onChange={onChange} />
+                  </>
+                ))
             : null}
         </div>
       </TabsPanel>

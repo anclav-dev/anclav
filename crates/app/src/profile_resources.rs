@@ -156,5 +156,6 @@ pub(super) fn new_profile(
         ephemeral_expires_at: None,
         notes: None,
         tags: Vec::new(),
+        keep_awake: false,
     }
 }

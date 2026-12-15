@@ -13,8 +13,46 @@ export const koResources: Record<string, string> = {
   'Stopped while unused': '미사용으로 중지됨',
   'Machines': '머신',
   'Stop unused machines': '미사용 머신 자동 중지',
-  'With no terminal, ssh session, browser, install or sync, a machine stops by itself.':
-    '터미널, ssh 세션, 브라우저, 설치, 동기화가 없으면 머신이 자동으로 중지됩니다.',
+  'Stops machines automatically after inactivity. Tracks real network, CPU, terminal and SSH I/O, file sync, and installs — idle open terminals or background IDE connections do not keep a machine awake.':
+    '일정 시간 활동이 없으면 머신을 자동으로 중지합니다. 실제 네트워크 트래픽, CPU, 터미널 및 SSH 입출력, 파일 동기화, 설치 작업을 감지하며, 켜 두기만 한 터미널이나 백그라운드 IDE 연결 때문에 계속 켜져 있지 않습니다.',
+  'Auto-stop': '자동 중지',
+  'Idle status': '유휴 상태',
+  'Keep awake': '깨어 있는 상태 유지',
+  'Keep awake enabled': '자동 중지 예외 적용됨',
+  'Idle timer starts when running': '실행되면 유휴 타이머가 시작됩니다',
+  'Prevent this machine from stopping automatically while idle.':
+    '이 머신이 유휴 상태여도 자동으로 중지되지 않도록 합니다.',
+  'Automatic stop does not apply to Direct VPS machines.':
+    'Direct VPS 머신에는 자동 중지가 적용되지 않습니다.',
+  'Auto-stop ready': '자동 중지 대기 중',
+  'Auto-stop off': '자동 중지 꺼짐',
+  'Idle': '유휴',
+  'Stops in {time}': '{time} 후 중지',
+  'Snoozed · stops in {time}': '연장됨 · {time} 후 중지',
+  'Stopping in {time}': '{time} 후 중지됩니다',
+  'Stopping soon': '곧 중지됩니다',
+  'Active\u0004idle': '활성',
+  'Active · {reason}': '활성 · {reason}',
+  'network traffic': '네트워크 트래픽',
+  'CPU {n}%': 'CPU {n}%',
+  'CPU load': 'CPU 사용',
+  'SSH activity': 'SSH 활동',
+  'terminal input': '터미널 입력',
+  'browser activity': '브라우저 활동',
+  'file sync': '파일 동기화',
+  'installing': '설치 중',
+  'port traffic': '포트 트래픽',
+  'host build': '호스트 빌드',
+  'snoozed': '연장됨',
+  '{n}s': '{n}초',
+  '{n}m': '{n}분',
+  '{n}h': '{n}시간',
+  '{h}h {m}m': '{h}시간 {m}분',
+  '<1m': '1분 미만',
+  '+30 min': '+30분',
+  'Auto-stop warning': '자동 중지 알림',
+  'No activity detected. Extend the timer or keep this machine awake.':
+    '활동이 감지되지 않았습니다. 타이머를 연장하거나 깨어 있는 상태를 유지하세요.',
   'Stop after': '중지 대기 시간',
   '{n} minute|{n} minutes': '{n}분',
   'Give memory back': '메모리 반환',
@@ -112,4 +150,44 @@ export const koResources: Record<string, string> = {
   'Stop & restore': '중지 후 복원',
   'Stop the machine and restore snapshot {name}? Current disk changes since then will be replaced.': '머신을 중지하고 스냅샷 {name}을(를) 복원할까요? 그 이후의 디스크 변경 사항은 대체됩니다.',
   'Timed out waiting for the machine to stop.': '머신이 중지되기를 기다리는 시간이 초과되었습니다.',
+  // Browser sleep, inactive tab discard & laptop power (ADR 0033 Stage 2).
+  'Sleep idle browser': '유휴 브라우저 절전',
+  'Closes the profile browser after its window is closed for the chosen time. Tabs restore next time; works on Direct VPS too.':
+    '브라우저 창을 닫은 뒤 선택한 시간이 지나면 프로필 브라우저를 종료합니다. 다음 실행 시 탭이 복원되며 Direct VPS에서도 작동합니다.',
+  'Sleep browser after': '브라우저 절전 대기',
+  'Unload inactive tabs': '비활성 탭 언로드',
+  'Unloads background tabs to save memory. Skips pinned, audible, and active call tabs; sleeping tabs show a subtle dashed ring.':
+    '백그라운드 탭을 언로드해 메모리를 절약합니다. 고정됨, 소리 재생 중, 통화 중인 탭은 건너뛰며 절전 탭에는 옅은 점선 링이 표시됩니다.',
+  'Unload tabs after': '탭 언로드 대기',
+  'Power': '전원',
+  'Shorter idle timeout on battery': '배터리 사용 시 유휴 시간 단축',
+  'Uses a shorter idle timeout for local machines when this computer runs on battery.':
+    '이 컴퓨터가 배터리로 작동할 때 로컬 머신의 유휴 자동 중지 시간을 줄입니다.',
+  'Turn on Stop unused machines above to use a shorter battery timeout.':
+    '배터리 단축 유휴 시간을 사용하려면 위에서 «미사용 머신 중지»를 켜세요.',
+  'Stop on battery after': '배터리 사용 시 중지 대기',
+  'Stop local machines on low battery': '배터리 부족 시 로컬 머신 중지',
+  'Stops local machines without Keep awake when unplugged; remote servers are never affected.':
+    '전원이 연결되지 않은 상태에서 깨어 있음 유지가 꺼진 로컬 머신을 중지합니다. 원격 서버는 영향을 받지 않습니다.',
+  'Below {n}%': '{n}% 미만',
+  // Host resource pressure sidebar notice (ADR 0033 Stage 3).
+  'High memory usage': '메모리 사용량 높음',
+  'High CPU load': 'CPU 부하 높음',
+  'High system load': '시스템 부하 높음',
+  'Only {free} free on this computer’s disk. Free up space or stop unused machines to avoid write errors.':
+    '이 컴퓨터 디스크의 남은 공간이 {free}뿐입니다. 쓰기 오류를 막으려면 공간을 확보하거나 사용하지 않는 머신을 중지하세요.',
+  'This computer’s disk is nearly full. Free up space or stop unused machines to avoid write errors.':
+    '이 컴퓨터의 디스크가 거의 가득 찼습니다. 쓰기 오류를 막으려면 공간을 확보하거나 사용하지 않는 머신을 중지하세요.',
+  'This computer is running low on memory. Stop a heavy machine to free RAM.':
+    '이 컴퓨터의 메모리가 부족합니다. 사용량이 큰 머신을 중지해 메모리를 확보하세요.',
+  'This computer’s processor is under sustained heavy load. Stop a busy machine to restore responsiveness.':
+    '이 컴퓨터의 프로세서에 높은 부하가 계속되고 있습니다. 바쁜 머신을 중지해 반응 속도를 되찾으세요.',
+  'This computer is under heavy load ({free} free on disk). Stop an unused machine to relieve pressure.':
+    '이 컴퓨터에 높은 부하가 걸려 있습니다(디스크 여유 {free}). 사용하지 않는 머신을 중지해 부담을 줄이세요.',
+  'This computer is under heavy system load. Stop an unused machine to relieve pressure.':
+    '이 컴퓨터의 시스템 부하가 높습니다. 사용하지 않는 머신을 중지해 부담을 줄이세요.',
+  'Dismiss notice': '알림 숨기기',
+  'Until it clears': '해소될 때까지',
+  'For 1 hour': '1시간 동안',
+  'Until tomorrow': '내일까지',
 }

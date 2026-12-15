@@ -4,19 +4,18 @@
    what this build is. */
 import { useState } from 'react'
 import {
-  ActivityIcon, AppWindowIcon, CheckIcon, CopyIcon, DownloadIcon, ExternalLinkIcon, HashIcon, HeartPulseIcon, InfoIcon, LanguagesIcon,
+  ActivityIcon, CheckIcon, CopyIcon, DownloadIcon, ExternalLinkIcon, HashIcon, HeartPulseIcon, InfoIcon, LanguagesIcon,
   PanelTopIcon, RefreshCwIcon, RotateCwIcon, StethoscopeIcon,
 } from 'lucide-react'
 
 import { api, errorMessage, type AppSettings, type AppUpdateCheck, type AppUpdateProgress } from '~/shared/api'
 import { appUpdateProgressError, useAppUpdate } from '~/shared/app-update-store'
-import { clearLastEditor, rememberLastEditor, useExternalAppsCatalog } from '~/shared/external-apps-store'
 import { LANGS, lang, setLang, t, type Lang } from '~/shared/i18n'
 import type { SpotlightTarget } from '~/shared/lib/spotlight'
 import { useUsage } from '~/shared/lib/use-usage'
 import { bytesWord, usageWords } from '~/shared/profile-words'
 import { Button, InlineButton } from '~/shared/ui/button'
-import { OptionSelect, type SelectOption } from '~/shared/ui/option-select'
+import { OptionSelect } from '~/shared/ui/option-select'
 import { SettingsRow, SettingsSection } from '~/shared/ui/settings/settings-layout'
 import { Skeleton } from '~/shared/ui/skeleton'
 import { Spinner } from '~/shared/ui/spinner'
@@ -25,6 +24,7 @@ import { showError } from '~/shared/ui/error-toast'
 import type { SettingsSectionId } from '../model'
 import { isSafeAppReleaseUrl } from './app-update'
 import { SystemHealthDialog } from './SystemHealthDialog'
+import { SystemImageUpdateRow } from './SystemImageUpdateRow'
 
 /** `value` null while the settings come or if loading failed (`error` non-null). */
 export function GeneralSettings({ value, error = null, onRetry, onChange }: {
@@ -41,36 +41,8 @@ export function GeneralSettings({ value, error = null, onRetry, onChange }: {
           onChange={next => {
             if (next !== lang()) api.setLanguage(next).then(() => setLang(next), (e: unknown) => showError(e))
           }} />} />
-      <DefaultEditorRow />
       <MenuBarRow value={value?.menuBarIcon ?? null} error={error} onRetry={onRetry} onChange={onChange} />
     </SettingsSection>
-  )
-}
-
-/** Default direct-SSH IDE or editor opened by the primary button in a running profile. */
-function DefaultEditorRow() {
-  const { apps, lastEditorId } = useExternalAppsCatalog()
-  const editors = apps.filter(a => a.installed && a.directRemote)
-  const options: SelectOption<string>[] = [
-    { value: '', label: t('Automatic') },
-    ...editors.map(a => ({ value: a.id, label: a.title, group: t('Editors') })),
-  ]
-  const current = lastEditorId && editors.some(a => a.id === lastEditorId) ? lastEditorId : ''
-  return (
-    <SettingsRow title={t('Default editor')} icon={<AppWindowIcon />}
-      description={t('Opened by the main action button in a running profile.')}
-      control={(
-        <OptionSelect<string>
-          label={t('Default editor')}
-          className="w-48"
-          value={current}
-          options={options}
-          onChange={next => {
-            if (next) rememberLastEditor(next)
-            else clearLastEditor()
-          }}
-        />
-      )} />
   )
 }
 
@@ -106,12 +78,15 @@ function MenuBarRow({ value, error, onRetry, onChange }: {
 
 export function AboutSettings({
   value,
+  currentImageId,
   checkAppUpdate,
   openReleaseUrl,
   onNavigateSection,
   onSettingsChange,
 }: {
   value: AppSettings['about']
+  /** Installed guest image id from `AppSettings.image`, when loaded. */
+  currentImageId?: string | null
   /** Override for deterministic unit tests; defaults to `api.checkAppUpdate`. */
   checkAppUpdate?: () => Promise<AppUpdateCheck>
   /** Override for deterministic unit tests; defaults to `api.openAppReleaseUrl`. */
@@ -122,6 +97,7 @@ export function AboutSettings({
   return (
     <SettingsSection title={t('About')} icon={<InfoIcon aria-hidden />}>
       <VersionRow version={value.version} checkUpdate={checkAppUpdate} openRelease={openReleaseUrl} />
+      <SystemImageUpdateRow currentImageId={currentImageId} />
       <AutoUpdateRow />
       <SettingsRow title={t('Build')} icon={<HashIcon />} control={<Mono>{value.build}</Mono>} />
       <UseRow />
@@ -289,7 +265,7 @@ function AutoUpdateRow() {
     <SettingsRow
       title={t('Automatic updates')}
       icon={<RefreshCwIcon />}
-      description={t('Check for updates on startup and download signed updates in the background.')}
+      description={t('Check for app and system image updates on startup; download signed app updates in the background.')}
       control={(
         <Switch
           aria-label={t('Automatic updates')}

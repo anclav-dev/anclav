@@ -74,12 +74,20 @@ export const STORAGE_KEYS = {
   hubLayout: local('anclav.hub.layout'),
   /** App version dismissed from the sidebar update pill (`shared/app-update-store.ts`). */
   dismissedUpdateVersion: local('anclav.update.dismissed'),
+  /** Guest image id dismissed from the sidebar image update pill (`shared/image-update-store.ts`). */
+  imageUpdateDismissed: local('anclav.imageUpdate.dismissed'),
   /** Automatic background app update check and download (`1` | `0`, default on). */
   autoUpdate: local('anclav.update.auto'),
   /** Skip the third-party reputation notice before on-demand IP quality checks (`1`). */
   ipQualityConsent: local('anclav.ipQuality.skipNotice'),
   /** Last selected format in the Proxy Library Export modal. */
   proxyExportFormat: local('anclav.proxy.exportFormat'),
+  /** Successful non-running -> running profile starts counted toward the one-time GitHub star prompt. */
+  starPromptStarts: local('anclav.starPrompt.starts'),
+  /** Permanent one-time dismissal flag for the GitHub star prompt (`1`). */
+  starPromptDismissed: local('anclav.starPrompt.dismissed'),
+  /** Dismissed host resource pressure notices (`shared/host-pressure.ts`). */
+  hostPressureDismissed: local('anclav.hostPressure.dismissed'),
 
   // The preview's stand-in for the core's settings (`api-preview.ts`): it
   // outlives the reload a language change makes.

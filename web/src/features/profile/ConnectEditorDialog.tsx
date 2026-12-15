@@ -64,7 +64,9 @@ type ConnectEditorDialogProps = {
 }
 
 export function ConnectEditorDialog(props: ConnectEditorDialogProps) {
-  if (!props.open) return null
+  const [everOpened, setEverOpened] = useState(props.open)
+  if (props.open && !everOpened) setEverOpened(true)
+  if (!everOpened) return null
   return <ConnectEditorDialogInner {...props} />
 }
 

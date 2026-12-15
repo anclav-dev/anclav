@@ -153,6 +153,123 @@
   border-top: 1px solid rgba(186, 186, 186, 0.07);
 }
 
+/* Inline guide pills (`ConnectHandoffBox` / `GuideStepText`): translucent neutral
+   mono chips, UI menu-path pills, whisper-orange accent pills, and step badges. */
+@utility guide-chip {
+  display: inline;
+  --inline-button-white-space: normal;
+  --inline-button-text-align: left;
+  border: 1px solid var(--hairline-strong);
+  background-color: rgba(186, 186, 186, 0.07);
+  color: var(--foreground);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: 1.35;
+  padding: 0.0625rem 0.375rem;
+  border-radius: 0.375rem;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+@utility guide-chip-ui {
+  display: inline;
+  border: 1px solid var(--hairline-strong);
+  background-color: color-mix(in oklab, var(--foreground) 8%, transparent);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  font-weight: 500;
+  font-size: var(--text-xs);
+  line-height: 1.35;
+  padding: 0.0625rem 0.375rem;
+  border-radius: 0.375rem;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+@utility guide-chip-accent {
+  display: inline;
+  border: 1px solid color-mix(in oklab, var(--info) 32%, transparent);
+  background-color: color-mix(in oklab, var(--info) 16%, transparent);
+  color: var(--info-foreground);
+  font-weight: 500;
+  font-size: var(--text-xs);
+  line-height: 1.35;
+  padding: 0.0625rem 0.375rem;
+  border-radius: 0.375rem;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+@utility guide-step-badge {
+  border-radius: 9999px;
+}
+
+/* Hover-only orbiting border beam + subtle warm glow for the primary Connect CTA. */
+@property --cta-beam-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@keyframes cta-beam-spin {
+  to {
+    --cta-beam-angle: 360deg;
+  }
+}
+
+@utility connect-cta-beam {
+  position: relative;
+  isolation: isolate;
+  transition:
+    background-color var(--duration-hover) var(--ease-out),
+    box-shadow var(--duration-surface) var(--ease-out);
+
+  &::before {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    border-radius: inherit;
+    padding: 1.5px;
+    pointer-events: none;
+    opacity: 0;
+    background: conic-gradient(
+      from var(--cta-beam-angle),
+      transparent 0deg,
+      transparent 235deg,
+      var(--brand-accent-text) 310deg,
+      var(--brand-accent-foreground) 348deg,
+      transparent 360deg
+    );
+    -webkit-mask:
+      linear-gradient(var(--brand-accent-foreground) 0 0) content-box,
+      linear-gradient(var(--brand-accent-foreground) 0 0);
+    -webkit-mask-composite: xor;
+    mask:
+      linear-gradient(var(--brand-accent-foreground) 0 0) content-box,
+      linear-gradient(var(--brand-accent-foreground) 0 0);
+    mask-composite: exclude;
+    transition: opacity var(--duration-surface) var(--ease-out);
+  }
+
+  @media (any-hover: hover) {
+    &:hover {
+      box-shadow: 0 0 18px -4px var(--brand-accent);
+    }
+
+    &:hover::before {
+      opacity: 0.92;
+      animation: cta-beam-spin 2.2s linear infinite;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    &:hover::before {
+      animation: none;
+      opacity: 0.55;
+    }
+  }
+}
+
 @utility dialog-h-* {
   --dialog-height: --value(--dialog-h-*);
 }

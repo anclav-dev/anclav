@@ -89,16 +89,18 @@ describe('CLI command builders', () => {
   })
 })
 
-describe('Top-bar dropdown for dual-mode agents', () => {
-  it('lists Claude Code, Codex, and OpenCode even when Desktop GUI is not installed and opens directly to CLI', async () => {
+describe('Top-bar Connect app CTA for dual-mode agents', () => {
+  it('opens ConnectEditorDialog directly via single Connect app CTA and lists Claude Code, Codex, and OpenCode without Desktop GUI', async () => {
     const origListApps = api.listExternalApps
     const origGetProfile = api.getProfile
     const origListProjects = api.listProjects
     const origHarnesses = api.harnesses
     const origExitAddress = api.exitAddress
+    const origConnect = api.connectExternalApp
     resetExternalAppsCacheForTests()
     clearLastEditor()
 
+    let connectCalls = 0
     const apps: ExternalAppView[] = [
       { id: 'cursor', title: 'Cursor', kind: 'editor', installed: true, directRemote: true },
       { id: 'claude', title: 'Claude Desktop', kind: 'manager', installed: false, directRemote: false },
@@ -112,30 +114,31 @@ describe('Top-bar dropdown for dual-mode agents', () => {
     api.listProjects = async () => []
     api.harnesses = async () => harnessesView([harnessRow('claude-code', 'Claude Code', '2.1.0')])
     api.exitAddress = async () => ({ ip: '1.2.3.4', country: 'US' })
+    api.connectExternalApp = async () => { connectCalls += 1; throw new Error('must not launch directly') }
 
     try {
       renderUi(h(ProfileTopBar, { profileId: profile.id, profile }))
-      await screen.findByRole('button', { name: 'Open in Cursor' })
-      await userClick(screen.getByRole('button', { name: 'Choose editor' }))
+      const openBtn = screen.getByRole('button', { name: 'Connect app' })
+      assert.equal(screen.queryByRole('button', { name: 'Choose editor' }), null)
+      await userClick(openBtn)
+      assert.equal(connectCalls, 0)
 
-      const claudeItem = await screen.findByRole('menuitem', { name: 'Claude Code' })
-      const codexItem = screen.getByRole('menuitem', { name: 'Codex' })
-      const openCodeItem = screen.getByRole('menuitem', { name: 'OpenCode' })
-      assert.ok(claudeItem.textContent?.includes('CLI · SSH'))
-      assert.ok(codexItem.textContent?.includes('CLI · SSH'))
-      assert.ok(openCodeItem.textContent?.includes('CLI · SSH'))
-      assert.equal(screen.queryByRole('menuitem', { name: 'Orca' }), null)
+      const claudeBtn = await screen.findByRole('button', { name: /Claude Code/ })
+      assert.ok(screen.getByRole('button', { name: /Codex/ }))
+      assert.ok(screen.getByRole('button', { name: /OpenCode/ }))
+      assert.equal(screen.queryByRole('button', { name: /^Orca/ }), null)
 
-      await userClick(claudeItem)
+      await userClick(claudeBtn)
       const backBtn = await screen.findByRole('button', { name: 'Back to apps' })
       assert.ok(backBtn.textContent?.includes('Claude Code'))
-      assert.ok(screen.getByRole('button', { name: 'Launch in Terminal' }))
+      assert.ok(await screen.findByRole('button', { name: 'Launch in Terminal' }))
     } finally {
       api.listExternalApps = origListApps
       api.getProfile = origGetProfile
       api.listProjects = origListProjects
       api.harnesses = origHarnesses
       api.exitAddress = origExitAddress
+      api.connectExternalApp = origConnect
       resetExternalAppsCacheForTests()
       clearLastEditor()
     }

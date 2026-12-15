@@ -198,6 +198,7 @@ fn remote_machine_forwards_view_socket_delegates_browser_rpcs_and_never_uploads_
                 fonts: Some(FontSystem::MacOs),
                 font_disk: false,
                 udp: false,
+                tab_discard_minutes: 0,
             },
         )
         .unwrap();

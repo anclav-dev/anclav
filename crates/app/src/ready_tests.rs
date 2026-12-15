@@ -311,6 +311,7 @@ fn unreachable_machine_short_circuits_and_pin_mismatch_uses_exit_pin_mismatch_co
         memory_given_back: 0,
         reach: MachineReach::Unreachable { since: 1_700_000_000 },
         ports: Vec::new(),
+        idle: None,
     };
     let err = svc
         .check_with_status(&p.id, &unreachable, &EntryRoute::Off, None)
@@ -342,6 +343,7 @@ fn unreachable_machine_short_circuits_and_pin_mismatch_uses_exit_pin_mismatch_co
         memory_given_back: 0,
         reach: MachineReach::Local,
         ports: Vec::new(),
+        idle: None,
     };
     let report = svc
         .check_with_status(&p.id, &pinned, &EntryRoute::Off, None)

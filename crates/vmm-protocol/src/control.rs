@@ -3,8 +3,8 @@
 use anclav_domain::{
     AccountAnswer, AccountAsk, AddonAnswer, AddonAsk, DataAnswer, DataAsk, DataRefusal, Endpoint, EnvVar,
     ExitAddress, ExitPin, FileAnswer, FileAsk, FileRefusal, GuestVersion, HarnessStageAnswer,
-    HarnessStageAsk, Install, JournalEntry, JournalRow, ModelId, ModelsAsk, PlainName, ProcessSample,
-    ProcessSignal, SecretVar, SignalRefusal, SyncReport,
+    HarnessStageAsk, IdleReason, Install, JournalEntry, JournalRow, ModelId, ModelsAsk, PlainName,
+    ProcessSample, ProcessSignal, SecretVar, SignalRefusal, SyncReport,
 };
 use anclav_guest_protocol::BrowserCommand;
 use serde::{Deserialize, Serialize};
@@ -87,6 +87,18 @@ pub enum ControlRequest {
     /// The idle policy from now on (the person changed it in the settings).
     Idle {
         policy: IdlePolicy,
+    },
+    /// Marks the machine as active for the given signal; answered with [`ControlResponse::Ok`].
+    TouchActivity {
+        reason: IdleReason,
+    },
+    /// Postpones idle auto-stop by `duration_ms`; answered with [`ControlResponse::Status`].
+    Snooze {
+        duration_ms: u64,
+    },
+    /// Tracks whether a host browser viewer is attached; answered with [`ControlResponse::Ok`].
+    BrowserViewer {
+        active: bool,
     },
     /// Works on the browser's data while it is closed (ADR 0013); answered with
     /// [`ControlResponse::BrowserData`] once the guest is done.

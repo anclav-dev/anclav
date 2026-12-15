@@ -1,10 +1,10 @@
 const DIALOG_BACKDROP_BASE_CLASS =
-  "fixed inset-0 z-dialog transition-opacity duration-popup ease-out data-ending-style:opacity-0 data-starting-style:opacity-0 motion-reduce:transition-none";
+  "fixed inset-0 z-dialog transition-opacity duration-surface ease-out data-ending-style:duration-hover data-ending-style:opacity-0 data-starting-style:opacity-0 motion-reduce:transition-none";
 
 const DIALOG_BACKDROP_CLASS = `dialog-backdrop ${DIALOG_BACKDROP_BASE_CLASS}`;
 
 const DIALOG_POPUP_BASE_CLASS =
-  "-translate-y-[calc(1.25rem*var(--nested-dialogs))] relative flex min-h-0 w-full min-w-0 scale-[calc(1-0.1*var(--nested-dialogs))] flex-col opacity-[calc(1-0.1*var(--nested-dialogs))] outline-none transition-[scale,opacity,translate] duration-popup ease-out data-ending-style:duration-press will-change-transform motion-reduce:transition-none data-nested:data-ending-style:translate-y-8 data-nested:data-starting-style:translate-y-8 data-nested-dialog-open:origin-top data-ending-style:scale-[0.97] data-starting-style:scale-[0.97] data-ending-style:opacity-0 data-starting-style:opacity-0";
+  "-translate-y-[calc(1.25rem*var(--nested-dialogs))] relative flex min-h-0 w-full min-w-0 scale-[calc(1-0.1*var(--nested-dialogs))] flex-col opacity-[calc(1-0.1*var(--nested-dialogs))] outline-none transition-[scale,opacity,translate] duration-surface ease-out data-ending-style:duration-hover will-change-transform motion-reduce:transition-none data-nested:data-ending-style:translate-y-8 data-nested:data-starting-style:translate-y-8 data-nested-dialog-open:origin-top data-ending-style:translate-y-1 data-starting-style:translate-y-2 data-ending-style:scale-[0.97] data-starting-style:scale-[0.96] data-ending-style:opacity-0 data-starting-style:opacity-0";
 
 // The dialog surface: crisp 12 px radius (`rounded-2xl`), matching `SettingsGroup` and `dialog-glass`.
 const DIALOG_POPUP_CLASS = `dialog-glass ${DIALOG_POPUP_BASE_CLASS} rounded-2xl`;

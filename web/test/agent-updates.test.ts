@@ -7,7 +7,7 @@ import { h, renderUi, screen, userClick, waitFor } from './render.ts'
 import type { AppSettings } from '../src/shared/api.ts'
 import { MachineSettings } from '../src/features/settings/components/MachineSections.tsx'
 
-const idle = { stop: true, stopMinutes: 30, giveBackMemory: true }
+const idle = { stop: true, stopMinutes: 30, giveBackMemory: true, browserSleep: true, browserSleepMinutes: 10, tabDiscard: true, tabDiscardMinutes: 15, batteryShorterIdle: true, batteryStopMinutes: 10, lowBatteryStopPercent: 0 }
 
 describe('agent updates', () => {
   it('shows the setting with its hint and saves a change at once', async () => {

@@ -13,8 +13,8 @@ use anclav_app::{AdapterError, BrowserRequest, IdlePolicy, ProcessFeed, ProjectP
 use anclav_domain::{
     AccountAnswer, AccountAsk, AddonAnswer, AddonAsk, DataAnswer, DataAsk, DataRefusal, Endpoint, EnvVar,
     ExitAddress, ExitPin, FileAnswer, FileAsk, FileRefusal, GuestVersion, HarnessStageAnswer,
-    HarnessStageAsk, Install, ModelId, ModelsAsk, PlainName, ProcessSample, ProcessSignal, ProfileId,
-    SecretVar, SignalRefusal, SyncReport,
+    HarnessStageAsk, IdleReason, Install, ModelId, ModelsAsk, PlainName, ProcessSample, ProcessSignal,
+    ProfileId, SecretVar, SignalRefusal, SyncReport,
 };
 use anclav_guest_protocol::{recv, send};
 use anclav_vmm_protocol::{ControlRequest, ControlResponse, VmStatus};
@@ -105,6 +105,21 @@ impl Machine<'_> {
             policy: spec::idle(idle),
         };
         control::apply(&self.dir, &req)
+    }
+
+    pub fn touch_activity(&self, reason: IdleReason) -> Result<()> {
+        let _ = control::apply(&self.dir, &ControlRequest::TouchActivity { reason })?;
+        Ok(())
+    }
+
+    pub fn snooze_idle(&self, duration: Duration) -> Result<bool> {
+        let duration_ms = u64::try_from(duration.as_millis()).unwrap_or(u64::MAX);
+        Ok(self.status_of(&ControlRequest::Snooze { duration_ms })?.is_some())
+    }
+
+    pub fn browser_viewer(&self, active: bool) -> Result<()> {
+        let _ = control::apply(&self.dir, &ControlRequest::BrowserViewer { active })?;
+        Ok(())
     }
 
     pub fn set_exit_pin(&self, pin: &ExitPin) -> Result<bool> {

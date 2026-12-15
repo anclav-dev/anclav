@@ -160,6 +160,7 @@ mod tests {
             outdated: false,
             memory_given_back: 0,
             reach: MachineReach::Local,
+            idle: None,
             ports: vec![
                 PortStatus {
                     guest_port: 3000,

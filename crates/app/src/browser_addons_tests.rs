@@ -294,3 +294,61 @@ fn addons_install_and_remove_close_open_browser_when_requested() {
     assert!(removed.browser.as_ref().unwrap().addons().is_empty());
     assert!(!runtime.addons.borrow().contains_key("close-ext.test"));
 }
+
+#[test]
+fn tab_discard_minutes_injects_tab_sleeper_addon_and_user_chrome_pref_only_when_nonzero() {
+    let (store, runtime) = (FakeStore::default(), FakeRuntime::default());
+    let p = made(&store);
+    runtime.set_ready(&p.id);
+    let expected_dir = format!(
+        "/home/{}/{}",
+        p.device.user.as_str(),
+        anclav_domain::TAB_SLEEPER_REL_DIR
+    );
+    let mut rng = StdRng::seed_from_u64(8);
+
+    // Enabled (15 min): injects tab-sleeper dir into CAMOU_CONFIG addons, enables userChrome.css,
+    // and passes tab_discard_minutes = 15.
+    let enabled = BrowserService::new(&store, &runtime, &FakeImages).with_tab_discard_minutes(15);
+    enabled.open(&p.id, None, &mut rng).unwrap();
+    let Some(BrowserRequest::Open {
+        config,
+        prefs,
+        tab_discard_minutes,
+        ..
+    }) = runtime.last_browser(&p.id)
+    else {
+        panic!("expected BrowserRequest::Open");
+    };
+    assert_eq!(tab_discard_minutes, 15);
+    assert!(
+        config.contains(&expected_dir),
+        "expected {expected_dir} in config: {config}"
+    );
+    assert!(
+        prefs.contains("toolkit.legacyUserProfileCustomizations.stylesheets"),
+        "expected userChrome pref in prefs: {prefs}"
+    );
+
+    // Disabled (0): omits tab-sleeper dir and userChrome pref, passes tab_discard_minutes = 0.
+    let disabled = BrowserService::new(&store, &runtime, &FakeImages).with_tab_discard_minutes(0);
+    disabled.open(&p.id, None, &mut rng).unwrap();
+    let Some(BrowserRequest::Open {
+        config,
+        prefs,
+        tab_discard_minutes,
+        ..
+    }) = runtime.last_browser(&p.id)
+    else {
+        panic!("expected BrowserRequest::Open");
+    };
+    assert_eq!(tab_discard_minutes, 0);
+    assert!(
+        !config.contains(anclav_domain::TAB_SLEEPER_REL_DIR),
+        "tab-sleeper must be omitted when disabled: {config}"
+    );
+    assert!(
+        !prefs.contains("toolkit.legacyUserProfileCustomizations.stylesheets"),
+        "userChrome pref must be omitted when disabled: {prefs}"
+    );
+}

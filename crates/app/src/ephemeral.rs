@@ -88,6 +88,7 @@ impl<S: ProfileStore, H: HostInfo, V: SecretVault> ProfileService<'_, S, H, V> {
                 ephemeral_expires_at: expires_at,
                 notes: None,
                 tags: Vec::new(),
+                keep_awake: false,
             };
             if self.store.create(&profile).step("save disposable profile")? {
                 return Ok(profile);

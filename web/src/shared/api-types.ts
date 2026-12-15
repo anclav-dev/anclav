@@ -8,6 +8,8 @@ import type { FilesApi } from './api-types-files'
 import type { FoldersApi } from './api-types-folders'
 import type { HarnessesApi, HarnessesChanged, InstallProgress } from './api-types-harnesses'
 import type { HostBuildApi, HostBuildMode } from './api-types-host-build'
+import type { HostPressureApi } from './api-types-pressure'
+import type { IdleApi, IdleStatus } from './api-types-idle'
 import type { SecretsApi } from './api-types-secrets'
 import type { JournalApi } from './api-types-journal'
 import type { ConnectionRow, EntryApi, ExitInput, ExitKind, ExitPin, ExitView, PinMismatch, ProxyLineParts, ReachApi, ReachHost } from './api-types-network'
@@ -30,6 +32,8 @@ export type * from './api-types-files'
 export type * from './api-types-folders'
 export type * from './api-types-harnesses'
 export type * from './api-types-host-build'
+export type * from './api-types-pressure'
+export type * from './api-types-idle'
 export type * from './api-types-network'
 export type * from './api-types-journal'
 export type * from './api-types-servers'
@@ -79,29 +83,29 @@ export type ProfileSummary = {
   state: ProfileState
   /** Stopped by itself: nothing in it was used for the idle time. */
   stoppedIdle?: boolean
+  /** Disables automatic idle stop for this profile (persisted, ADR 0033). */
+  keepAwake?: boolean
+  /** Live idle monitor snapshot while running (`undefined` when stopped or Direct VPS). */
+  idle?: IdleStatus
   exit: ExitKind
   /** What its machine has; the page words it (`hardwareLine`). */
   hardware: Hardware
   /** How many projects the profile syncs. */
   projects: number
-  /** A program in the machine asked for a page while its browser was closed:
-   *  it waits for the person to open the browser. */
+  /** A program in the machine asked for a page while its browser was closed. */
   browserWaiting?: boolean
-  /** The page that waits, and how many pages programs in the machine asked
-   *  for since it booted: the main window asks whether to open it. */
+  /** The page that waits, and how many pages programs in the machine asked for since boot. */
   browserPage?: string
   browserOpened?: number
   /** Whether this profile can open pages in its own browser right now. */
   browserCap: BrowserCap
   /** How a harness install in the machine stands while it runs. */
   install?: InstallProgress
-  /** Its running machine booted from an image other than the current one:
-   *  a restart brings it onto the newer. */
+  /** Its running machine booted from an older image; a restart updates it. */
   imageOlder?: boolean
   /** Whether a running machine on a server is reached; absent for local or stopped machines. */
   reach?: 'connected' | 'unreachable'
-  /** On a server that has not answered since then (seconds since 1970):
-   *  the machine keeps running there. */
+  /** On a server that has not answered since then (seconds since 1970). */
   unreachableSince?: number
   /** Single-level folder id this profile belongs to, if any. */
   folder?: string
@@ -211,8 +215,7 @@ export type ProfileDetail = ProfileSummary & {
   exitView: ExitView
   /** Fail-closed lock on the observed exit IP or country. */
   exitPin: ExitPin
-  /** The optional components it has (ADR 0018); its machine gets or loses one
-   *  at its next start. */
+  /** The optional components it has (ADR 0018): applied at next start. */
   components: ComponentId[]
   /** SSH config host alias for agent apps (`anclav-<id>`). */
   sshAlias: string
@@ -230,8 +233,7 @@ export type ProfileDetail = ProfileSummary & {
   hostBuildMode: HostBuildMode
   /** The device, exit or components changed since the machine booted. */
   stale: boolean
-  /** The exit among it: the machine goes out (and is located) through the one
-   *  it started with. */
+  /** The exit changed since boot; traffic keeps using the one it started with. */
   exitChanged: boolean
   /** Started by an older version of Anclav: a restart brings it up to date. */
   outdated: boolean
@@ -279,9 +281,6 @@ export type CpuModelOption = { key: string; name: string; seenIn: string; midr: 
 /** A drawn device: `device` goes back as it is to make the profile; the page words the rest and clamps presets to host limits. */
 export type DrawnDevice = { device: unknown; resources: Resources; view: DeviceView; hardware: Hardware; sizes?: Sizes; maxCores: number; maxMemoryMib: number }
 
-/** A process's (or a sum's) use of this computer: its memory in bytes (the
- *  physical footprint), its CPU in percent of one core (none on the first
- *  reading) and how long it has run, in seconds (none for a sum). */
 /** What the presets and the profile's own list refused over a while; `most`:
  *  what refused the most, a harness by name or a host. */
 export type BlockedCount = { count: number; most?: string }
@@ -319,7 +318,7 @@ export type * from './api-types-settings'
 export type * from './api-types-vault'
 
 /** Everything the UI asks of the core (`api.ts`; the sample data in `api-preview.ts`). */
-export type CoreApi = AppSettingsApi & HarnessesApi & HostBuildApi & FilesApi & FoldersApi & TemplatesApi & TransferApi & ServersApi & SnapshotsApi & ReachApi & EntryApi & SecretsApi & TerminalApi & JournalApi
+export type CoreApi = AppSettingsApi & HarnessesApi & HostBuildApi & HostPressureApi & IdleApi<ProfileDetail> & FilesApi & FoldersApi & TemplatesApi & TransferApi & ServersApi & SnapshotsApi & ReachApi & EntryApi & SecretsApi & TerminalApi & JournalApi
   & BrowserSettingsApi & BundleApi<ProfileSummary> & ProcessesApi & EventsApi & ImageApi & PortsApi & ProxiesApi & ProjectsApi & ProfileVaultApi & {
   listProfiles(): Promise<ProfileSummary[]>
   setProfileFolder(profileId: string, folderId: string | null): Promise<ProfileSummary>

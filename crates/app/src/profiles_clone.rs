@@ -124,6 +124,7 @@ fn build_cloned_profile(src: &Profile, id: ProfileId, name: String, vault_id: Va
         ephemeral_expires_at: None,
         notes: src.notes.clone(),
         tags: src.tags.clone(),
+        keep_awake: false,
     }
 }
 

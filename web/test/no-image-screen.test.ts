@@ -27,7 +27,7 @@ const INSTALLED_IMAGE = {
 const BASE_SETTINGS: AppSettings = {
   image: null,
   oldImages: { count: 0, bytes: 0, removeOnImport: true },
-  idle: { stop: true, stopMinutes: 30, giveBackMemory: true },
+  idle: { stop: true, stopMinutes: 30, giveBackMemory: true, browserSleep: true, browserSleepMinutes: 10, tabDiscard: true, tabDiscardMinutes: 15, batteryShorterIdle: true, batteryStopMinutes: 10, lowBatteryStopPercent: 0 },
   updateHarnesses: true,
   menuBarIcon: true,
   ssh: {

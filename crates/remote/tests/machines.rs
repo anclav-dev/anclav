@@ -97,6 +97,7 @@ fn status(phase: Phase) -> VmStatus {
         install: None,
         memory_given_back: 0,
         ports: vec![],
+        idle: None,
     }
 }
 

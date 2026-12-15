@@ -90,6 +90,23 @@ export const jaImage: Record<string, string> = {
   'Downloading Isolated Browser {version}…': '隔離ブラウザ {version} をダウンロード中…',
   'Create first profile': '最初のプロファイルを作成',
   'Automatic updates': '自動アップデート',
-  'Check for updates on startup and download signed updates in the background.':
-    '起動時にアップデートを確認し、署名済みアップデートをバックグラウンドでダウンロードします。',
+  'Check for app and system image updates on startup; download signed app updates in the background.':
+    '起動時にアプリとシステムイメージの更新を確認し、署名済みアプリの更新をバックグラウンドでダウンロードします。',
+  'System image': 'システムイメージ',
+  'System image is up to date': 'システムイメージは最新です',
+  'New system image ready ({size}). Restart profiles after downloading to apply.':
+    '新しいシステムイメージがあります（{size}）。ダウンロード後にプロファイルを再起動すると適用されます。',
+  'New system image ready. Restart profiles after downloading to apply.':
+    '新しいシステムイメージがあります。ダウンロード後にプロファイルを再起動すると適用されます。',
+  'Not installed locally': 'ローカルに未インストール',
+  'System image update': 'システムイメージの更新',
+  'Restart a profile after updating to apply the new image. Your files, cookies, and settings stay intact.':
+    '更新後にプロファイルを再起動すると新しいイメージが適用されます。ファイル、Cookie、設定はそのまま保持されます。',
+  'Download image': 'イメージをダウンロード',
+  'Downloading image': 'イメージをダウンロード中',
+  'Verifying image…': 'イメージを検証中…',
+  'Installing image…': 'イメージをインストール中…',
+  'Image update failed': 'イメージの更新に失敗しました',
+  'System image updated. Restart a profile to apply it.':
+    'システムイメージを更新しました。適用するにはプロファイルを再起動してください。',
 }

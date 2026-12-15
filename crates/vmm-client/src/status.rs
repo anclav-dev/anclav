@@ -50,6 +50,7 @@ pub fn running(s: VmStatus, dir: &Path) -> RuntimeStatus {
         browser: s.browser.map(browser_status),
         install: s.install,
         ports: s.ports,
+        idle: s.idle,
     }
 }
 
@@ -105,6 +106,7 @@ pub fn setting_up(dir: &Path) -> RuntimeStatus {
         memory_given_back: 0,
         reach: MachineReach::Local,
         ports: vec![],
+        idle: None,
     }
 }
 
@@ -131,6 +133,7 @@ pub fn browser_command(r: &BrowserRequest) -> BrowserCommand {
             fonts,
             font_disk,
             udp,
+            tab_discard_minutes,
         } => BrowserCommand::Open {
             config: config.clone(),
             prefs: prefs.clone(),
@@ -139,6 +142,7 @@ pub fn browser_command(r: &BrowserRequest) -> BrowserCommand {
             fonts: *fonts,
             font_disk: *font_disk,
             udp: *udp,
+            tab_discard_minutes: *tab_discard_minutes,
         },
         BrowserRequest::Close => BrowserCommand::Close,
     }

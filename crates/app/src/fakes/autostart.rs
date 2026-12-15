@@ -123,6 +123,7 @@ impl MachineRuntime for MultiRuntime<'_> {
                 memory_given_back: 0,
                 reach: MachineReach::Connected,
                 ports: vec![],
+                idle: None,
             });
         }
         let last = self.last.borrow().get(id).copied();
@@ -187,6 +188,9 @@ impl MachineRuntime for MultiRuntime<'_> {
     }
     fn set_idle(&self, _: &ProfileId, _: IdlePolicy) -> PortResult<bool> {
         Ok(false)
+    }
+    fn browser_viewer(&self, _: &ProfileId, _: bool) -> PortResult<()> {
+        Ok(())
     }
     fn set_session_secrets(&self, _: &ProfileId, _: &[SecretVar]) -> PortResult<bool> {
         Ok(false)

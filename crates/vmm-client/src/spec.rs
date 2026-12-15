@@ -220,6 +220,8 @@ pub fn idle(policy: IdlePolicy) -> anclav_vmm_protocol::IdlePolicy {
     anclav_vmm_protocol::IdlePolicy {
         reclaim_after_ms: ms(policy.give_back_after),
         stop_after_ms: ms(policy.stop_after),
+        keep_awake: policy.keep_awake,
+        browser_sleep_after_ms: ms(policy.browser_sleep_after),
     }
 }
 

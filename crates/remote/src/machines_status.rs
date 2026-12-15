@@ -2,18 +2,24 @@
 //! status reads over an already-forwarded `control.sock`, unreachable fallback,
 //! and per-server boot tracking.
 
+use std::path::PathBuf;
 use std::sync::PoisonError;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anclav_app::{
-    AdapterError, JournalPage, MachineReach, ProfileStore, RequestJournal, RuntimeStatus, SecretVault,
-    ServerStore, ServerVault,
+    AdapterError, BaseImage, FontDisk, HarnessAccounts, JournalPage, MachineDisks, MachineProcesses,
+    MachineReach, ProcessFeed, ProfileStore, RequestJournal, RuntimeStatus, SecretVault, ServerStore,
+    ServerVault,
 };
-use anclav_domain::{JournalEntry, Profile, ProfileId, ServerId};
+use anclav_domain::{
+    AccountAnswer, AccountAsk, CryptState, FontSystem, JournalEntry, MachineCommand, ProcessSignal, Profile,
+    ProfileId, ServerId, SignalRefusal,
+};
 use anclav_vmm_client::status;
 use anclav_vmm_protocol::{ControlRequest, ControlResponse};
 
 use crate::machine_direct::DIRECT_FORWARDED;
+use crate::machine_files;
 use crate::machines::{FORWARDED, RemoteMachines, Result};
 
 /// What the app last knew of a machine on a server.
@@ -202,5 +208,89 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> RequestJourn
             Some(ControlResponse::Journal { .. }) | None => Ok(()),
             Some(_) => Err("the VMM answered something else to a journal request".into()),
         }
+    }
+}
+
+impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> HarnessAccounts
+    for RemoteMachines<P, S, K>
+{
+    fn accounts(&self, id: &ProfileId, ask: AccountAsk) -> std::result::Result<AccountAnswer, AdapterError> {
+        self.machine(id).accounts(ask)
+    }
+}
+
+impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> MachineProcesses
+    for RemoteMachines<P, S, K>
+{
+    fn watch_processes(&self, id: &ProfileId) -> Result<Box<dyn ProcessFeed>> {
+        self.machine(id).watch_processes()
+    }
+    fn signal_process(
+        &self,
+        id: &ProfileId,
+        pid: u32,
+        started: u64,
+        signal: ProcessSignal,
+    ) -> Result<std::result::Result<(), SignalRefusal>> {
+        self.machine(id).signal_process(pid, started, signal)
+    }
+}
+
+impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> MachineDisks for RemoteMachines<P, S, K> {
+    /// The image's root goes up once (checked by sha256), the disk is made
+    /// from it there.
+    fn ensure(&self, id: &ProfileId, image: &BaseImage, size_mib: u32) -> Result<PathBuf> {
+        let (profile, server) = self.profile_and_server(id)?;
+        let report = self.helper(&server, id, &MachineCommand::Status, &[])?;
+        self.ensure_unlocked(&profile, &server, &report)?;
+        let made: Result<PathBuf> = (|| {
+            machine_files::put(&self.remote, &self.sums, &server, &report.data, &image.rootfs)?;
+            let disk = MachineCommand::Disk {
+                image: image.id.clone(),
+                size_mib,
+            };
+            let made = self.helper(&server, id, &disk, &[])?;
+            made.disk
+                .map(|d| PathBuf::from(d.as_str()))
+                .ok_or_else(|| "the server made no disk".into())
+        })();
+        if made.is_err() && profile.encrypted {
+            let _ = self.helper(&server, id, &MachineCommand::Lock, &[]);
+        }
+        made
+    }
+    fn root_fs_uuid(&self, id: &ProfileId) -> Result<Option<String>> {
+        let (profile, server) = self.profile_and_server(id)?;
+        if profile.is_direct_host() {
+            return Ok(None);
+        }
+        let report = self.helper(&server, id, &MachineCommand::Status, &[])?;
+        if !profile.encrypted || report.crypt != CryptState::Locked {
+            return Ok(report.root_uuid);
+        }
+        self.ensure_unlocked(&profile, &server, &report)?;
+        Ok(self.helper(&server, id, &MachineCommand::Status, &[])?.root_uuid)
+    }
+    fn used_bytes(&self, _: &ProfileId) -> Result<Option<u64>> {
+        Ok(None)
+    }
+    fn delete(&self, id: &ProfileId) -> Result<()> {
+        let (profile, server) = self.profile_and_server(id)?;
+        if profile.is_direct_host() {
+            self.helper(&server, id, &MachineCommand::ForgetDirect, &[])?;
+            return Ok(());
+        }
+        if profile.encrypted {
+            self.helper(&server, id, &MachineCommand::Lock, &[])?;
+        }
+        self.helper(&server, id, &MachineCommand::Forget, &[])?;
+        Ok(())
+    }
+    /// The person's fonts are this computer's (`ByLocation` keeps them here).
+    fn fonts(&self, _: FontSystem) -> Result<Option<FontDisk>> {
+        Ok(None)
+    }
+    fn take_fonts(&self, _: FontSystem, _: &[PathBuf], _: &dyn Fn(&str) -> bool) -> Result<Option<FontDisk>> {
+        Ok(None)
     }
 }

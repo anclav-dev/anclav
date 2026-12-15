@@ -13,7 +13,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
-use anclav_domain::HostBuildMode;
+use anclav_domain::{HostBuildMode, IdleReason};
 use anclav_guest_protocol::host_build::{
     HostBuildWireRequest, HostBuildWireResponse, MAX_REQUEST_BYTES, MAX_RESPONSE_BYTES, read_frame,
     write_frame,
@@ -29,6 +29,7 @@ use crate::host_build_io::{
     DeadlineReader, PRIVATE_FILE_MODE, fit_response_to_frame, load_approved_baseline, lookup_project,
     map_error_to_response,
 };
+use crate::idle::Idle;
 use crate::projects::Projects;
 
 pub use crate::host_build_io::{ProjectAllowlist, new_project_allowlist, replace_projects};
@@ -100,13 +101,14 @@ pub fn serve(
     spec: HostBuildSpec,
     projects: &ProjectAllowlist,
     sync_projects: Arc<Projects>,
+    idle: &Arc<Idle>,
 ) {
     let runner = make_runner(&spec);
     let spec = Arc::new(spec);
     let flusher: SyncFlusher = Arc::new(move |project, timeout| {
         let _ = sync_projects.flush(project, timeout);
     });
-    serve_with_runner(listener, &spec, projects, &runner, Some(&flusher));
+    serve_with_runner(listener, &spec, projects, &runner, Some(&flusher), Some(idle));
 }
 
 /// Serves incoming build requests over `listener` with a caller-supplied [`BuildRunner`].
@@ -116,6 +118,7 @@ pub fn serve_with_runner(
     projects: &ProjectAllowlist,
     runner: &Arc<dyn BuildRunner>,
     sync_flush: Option<&SyncFlusher>,
+    idle: Option<&Arc<Idle>>,
 ) {
     let build_running = Arc::new(AtomicBool::new(false));
     let active_conns = Arc::new(AtomicUsize::new(0));
@@ -142,6 +145,7 @@ pub fn serve_with_runner(
         let sync_flush = sync_flush.cloned();
         let build_running = Arc::clone(&build_running);
         let active_conns_clone = Arc::clone(&active_conns);
+        let conn_idle = idle.cloned();
 
         let spawned = std::thread::Builder::new()
             .name("host-build-req".into())
@@ -154,6 +158,7 @@ pub fn serve_with_runner(
                     runner.as_ref(),
                     sync_flush.as_ref(),
                     &build_running,
+                    conn_idle.as_ref(),
                 );
             });
         if spawned.is_err() {
@@ -185,6 +190,7 @@ fn handle_connection(
     runner: &dyn BuildRunner,
     sync_flush: Option<&SyncFlusher>,
     build_running: &AtomicBool,
+    idle: Option<&Arc<Idle>>,
 ) {
     let _ = stream.set_write_timeout(Some(RESPONSE_WRITE_TIMEOUT));
 
@@ -220,6 +226,7 @@ fn handle_connection(
         return;
     }
     let _build_guard = BuildGuard(build_running);
+    let _idle_guard = idle.map(|i| i.hold_work(IdleReason::HostBuild));
 
     let response = execute_request(&req, spec, projects, runner, sync_flush);
     let fitted = fit_response_to_frame(response);

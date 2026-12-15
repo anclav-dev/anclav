@@ -243,12 +243,25 @@ pub async fn terminal_write(
     data: String,
 ) -> CommandResult<()> {
     let scope = scope(&window)?;
-    off_main::run(app, move |_, shared| {
+    off_main::run(app, move |app, shared| {
+        let has_input = !data.is_empty();
+        let owner = if has_input {
+            match scope.as_deref() {
+                Some(_) => None,
+                None => shared.terminals.owner(terminal),
+            }
+        } else {
+            None
+        };
         let keys = Input::Bytes(data.into_bytes());
-        match scope {
-            Some(id) => shared.terminals.send_as(&id, terminal, keys),
-            None => shared.terminals.send(terminal, keys),
+        match scope.as_deref() {
+            Some(id) => shared.terminals.send_as(id, terminal, keys)?,
+            None => shared.terminals.send(terminal, keys)?,
         }
+        if has_input && let Some(id) = scope.as_deref().or(owner.as_deref()) {
+            crate::terminal_activity::touch_if_due(app, shared, id);
+        }
+        Ok(())
     })
     .await
 }
@@ -326,7 +339,10 @@ pub async fn terminal_greeting(
 /// the next one to start.
 #[tauri::command]
 pub async fn terminal_type(app: AppHandle, id: String, text: String) -> CommandResult<()> {
-    off_main::run(app, move |_, shared| {
+    off_main::run(app, move |app, shared| {
+        if !text.is_empty() {
+            crate::terminal_activity::touch_if_due(app, shared, &id);
+        }
         if let Some(key) = shared.screens.keep_or_ready_key(&id, &text)
             && shared
                 .terminals
@@ -354,45 +370,5 @@ pub fn page_loaded(window: &WebviewWindow) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn events_carry_their_kind_for_the_page() {
-        let out = serde_json::to_value(TerminalEvent::from(Shown::Output(b"hi".to_vec()))).unwrap();
-        assert_eq!(out, serde_json::json!({"kind": "output", "data": "aGk="}));
-        let end = serde_json::to_value(TerminalEvent::Exit { code: Some(0) }).unwrap();
-        assert_eq!(end, serde_json::json!({"kind": "exit", "code": 0}));
-        assert_eq!(
-            serde_json::to_value(TerminalEvent::Away).unwrap(),
-            serde_json::json!({"kind": "away"})
-        );
-        assert_eq!(size(0, 0).cols, 1, "a hidden terminal has no zero size");
-    }
-
-    #[test]
-    fn a_profiles_first_terminal_is_named_by_the_profile_and_the_others_by_their_slot() {
-        assert_eq!(screen_of("work", None), "work");
-        assert_eq!(screen_of("work", Some(1)), "work");
-        assert_eq!(screen_of("work", Some(0)), "work");
-        assert_eq!(screen_of("work", Some(3)), "work#3");
-    }
-
-    #[test]
-    fn pending_text_flushes_in_fifo_order_before_becoming_ready() {
-        let s = crate::terminal_screen::Screens::default();
-        assert_eq!(s.keep_or_ready_key("p", "echo "), None);
-        s.add("p", 7, "main", Box::new(|_| true));
-        assert_eq!(s.keep_or_ready_key("p", "hi"), None);
-        s.keep_typed("p", "\r");
-        assert_eq!(s.begin_ready("p", 9), None);
-        assert_eq!(s.begin_ready("p", 7).as_deref(), Some("echo hi\r"));
-        assert_eq!(s.keep_or_ready_key("p", "ls\r"), None);
-        assert_eq!(s.finish_flush("p", 7).as_deref(), Some("ls\r"));
-        assert_eq!(s.finish_flush("p", 7), None);
-        assert_eq!(s.keep_or_ready_key("p", "pwd\r"), Some(7));
-        s.add("q", 8, "main", Box::new(|_| true));
-        assert_eq!(s.begin_ready("q", 8), None);
-        assert_eq!(s.keep_or_ready_key("q", "id\r"), Some(8));
-    }
-}
+#[path = "terminal_tests.rs"]
+mod tests;

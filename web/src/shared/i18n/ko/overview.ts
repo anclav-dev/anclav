@@ -162,72 +162,81 @@ export const koOverview: Record<string, string> = {
   'If the machine is stopped, connecting over SSH starts it automatically.': '머신이 중지되어 있으면 SSH 연결 시 자동으로 시작됩니다.',
   'CLI command': 'CLI 명령',
   'SSH command': 'SSH 명령',
-  'Pick your project folder above (or click Add folder… to attach one from this computer).':
-    '위에서 프로젝트 폴더를 선택하세요(또는 «폴더 추가…»를 눌러 이 컴퓨터의 폴더를 연결할 수 있습니다).',
-  'Click Open above — it connects over SSH to {host} and opens {path} inside the machine.':
-    '위의 «열기»를 클릭하면 SSH로 {host}에 연결되어 머신 안의 {path}을(를) 엽니다.',
-  'Use the built-in agent chat in {app}, or open its terminal (Ctrl+`) and run claude, opencode, or codex — all files and commands stay inside the machine.':
-    '{app}의 내장 에이전트 채팅을 사용하거나 터미널(Ctrl+`)을 열어 claude, opencode 또는 codex를 실행하세요. 모든 파일과 명령은 머신 안에 유지됩니다.',
-  'Inside {app}, open the integrated terminal (Ctrl+`) and run claude, opencode, or codex to code with an agent (or install an AI agent extension into the {host} SSH environment).':
-    '{app}에서 통합 터미널(Ctrl+`)을 열고 claude, opencode 또는 codex를 실행해 에이전트와 함께 코딩하세요(또는 {host} SSH 환경에 AI 에이전트 확장을 설치할 수 있습니다).',
-  'Click Open above, then open Settings → Environments → Add environment → SSH, enter {host}, and save (first connect installs T3 Code\'s remote runtime automatically).':
-    '위의 «열기»를 클릭한 뒤 Settings → Environments → Add environment → SSH를 열고 {host}을(를) 입력해 저장하세요(첫 연결 시 T3 Code 원격 런타임이 자동으로 설치됩니다).',
-  'Click Add project, pick the {host} SSH environment (not Local), and open {path}.':
-    'Add project를 클릭하고 Local이 아닌 {host} SSH 환경을 선택한 뒤 {path}을(를) 여세요.',
-  'Open Settings → Providers in T3 Code with the {host} environment selected: it automatically detects CLIs from /usr/local/bin and uses the accounts/keys already configured in anclav.':
-    '{host} 환경이 선택된 상태에서 T3 Code의 Settings → Providers를 열면 /usr/local/bin의 CLI를 자동으로 감지하고 anclav에 이미 설정된 계정과 키를 사용합니다.',
-  'Click Open above, then open Settings → SSH (SSH Hosts), click Add Target, enter {host} (user, key, and proxy come from ~/.ssh/config), click Test, then Save.':
-    '위의 «열기»를 클릭한 뒤 Settings → SSH (SSH Hosts)를 열고 Add Target을 눌러 {host}을(를) 입력하고(사용자, 키, 프록시는 ~/.ssh/config에서 가져옵니다) Test를 누른 다음 Save하세요.',
-  'Create or open a workspace, pick {host} instead of Local, and choose {path}.':
-    '워크스페이스를 만들거나 열고 Local 대신 {host}을(를) 선택한 다음 {path}을(를) 지정하세요.',
-  'Click Open above, then open Settings → Machines (or Add machine in the sidebar) and pick {host} from ~/.ssh/config — or run the CLI command above.':
+  'Pick your project folder above, or click Add folder… to attach one from this computer.':
+    '위에서 프로젝트 폴더를 선택하거나 «폴더 추가…»를 눌러 이 컴퓨터의 폴더를 연결하세요.',
+  'Click Open above. It connects over SSH to {host} and opens {path} inside this machine.':
+    '위의 «열기»를 클릭하세요. SSH로 {host}에 연결해 이 머신 안의 {path}을(를) 엽니다.',
+  'Use the built-in agent chat in {app}, or open its terminal (Ctrl+`) and run claude, opencode, or codex. Files, commands, and sign-in links stay inside this machine.':
+    '{app}의 내장 에이전트 채팅을 쓰거나 터미널(Ctrl+`)에서 claude, opencode, codex를 실행하세요. 파일, 명령, 로그인 링크는 이 머신 안에 유지됩니다.',
+  'Pick your project folder above, and install an agent CLI under anclav → AI Agents.':
+    '위에서 프로젝트 폴더를 선택하고 anclav → AI 에이전트에서 에이전트 CLI를 설치하세요.',
+  'Open the integrated terminal in {app} (Ctrl+`) and run claude, opencode, or codex, or install an AI agent extension into the {host} SSH environment.':
+    '{app}의 통합 터미널(Ctrl+`)에서 claude, opencode, codex를 실행하거나 {host} SSH 환경에 AI 에이전트 확장을 설치하세요.',
+  'Install your agent CLIs (Claude Code, Codex, OpenCode, or Antigravity) and add API keys or sign in under anclav → AI Agents. Do not reinstall CLIs inside T3 Code.':
+    'anclav → AI 에이전트에서 에이전트 CLI(Claude Code, Codex, OpenCode, Antigravity)를 설치하고 API 키를 추가하거나 로그인하세요. T3 Code 안에서 CLI를 다시 설치하지 마세요.',
+  'Click Open above, open Settings → Environments → Add environment → SSH, enter {host}, and save. First connect installs T3 Code\'s remote runtime inside this machine.':
+    '위의 «열기»를 클릭한 뒤 Settings → Environments → Add environment → SSH를 열고 {host}을(를) 입력해 저장하세요. 첫 연결 시 이 머신 안에 T3 Code 원격 런타임이 설치됩니다.',
+  'Click Add project, pick {host} (not Local), and open {path}.':
+    'Add project를 클릭하고 Local이 아닌 {host}을(를) 선택한 뒤 {path}을(를) 여세요.',
+  'Open Settings → Providers with {host} selected. Claude Code, Codex, and OpenCode pick up /usr/local/bin and your anclav credentials automatically.':
+    '{host}이(가) 선택된 상태에서 Settings → Providers를 여세요. Claude Code, Codex, OpenCode가 /usr/local/bin과 anclav 자격 증명을 자동으로 불러옵니다.',
+  'Using Antigravity in T3 Code? Install Node.js in the machine once (sudo apt-get update && sudo apt-get install -y nodejs), then sign in under {host} → Providers. T3 Code keeps its own antigravity-acp session inside the machine, and the sign-in link opens in this profile\'s browser.':
+    'T3 Code에서 Antigravity를 쓰나요? 머신 안에 Node.js를 한 번 설치한 뒤(sudo apt-get update && sudo apt-get install -y nodejs) {host} → Providers에서 로그인하세요. T3 Code는 머신 안에 자체 antigravity-acp 세션을 유지하며 로그인 링크는 이 프로필의 브라우저에서 열립니다.',
+  'Install your agent CLIs and add API keys or sign in under anclav → AI Agents. Orca runs them inside this machine.':
+    'anclav → AI 에이전트에서 에이전트 CLI를 설치하고 API 키를 추가하거나 로그인하세요. Orca가 이 머신 안에서 실행합니다.',
+  'Click Open above, open Settings → SSH, click Add Target, enter {host} (user, key, and proxy come from ~/.ssh/config), click Test, then Save.':
+    '위의 «열기»를 클릭한 뒤 Settings → SSH를 열고 Add Target을 눌러 {host}을(를) 입력하고(사용자, 키, 프록시는 ~/.ssh/config에서 가져옵니다) Test를 누른 다음 Save하세요.',
+  'Create or open a workspace on {host} (not Local) and pick {path}. Orca installs its remote daemon on first connect.':
+    'Local이 아닌 {host}에서 워크스페이스를 만들거나 열고 {path}을(를) 선택하세요. 첫 연결 시 Orca가 원격 데몬을 설치합니다.',
+  'Pick your agent in Orca. Claude Code, Codex, and OpenCode reuse /usr/local/bin and credentials from anclav. Antigravity (agy) uses Orca\'s own antigravity-acp session inside the machine and signs in once through this profile\'s browser.':
+    'Orca에서 에이전트를 선택하세요. Claude Code, Codex, OpenCode는 /usr/local/bin과 anclav 자격 증명을 그대로 씁니다. Antigravity(agy)는 머신 안에서 Orca 자체 antigravity-acp 세션을 사용하며 이 프로필의 브라우저로 한 번 로그인합니다.',
+  'Install your agent CLIs and add API keys or sign in under anclav → AI Agents. API keys stay on the host and never touch the machine disk.':
+    'anclav → AI 에이전트에서 에이전트 CLI를 설치하고 API 키를 추가하거나 로그인하세요. API 키는 호스트에만 남고 머신 디스크에 저장되지 않습니다.',
+  'Click Open above, open Settings → Machines (or Add machine in the sidebar), and pick {host} from ~/.ssh/config, or run the CLI command above.':
     '위의 «열기»를 클릭한 뒤 Settings → Machines(또는 사이드바의 Add machine)를 열어 ~/.ssh/config에서 {host}을(를) 선택하거나 위의 CLI 명령을 실행하세요.',
-  'Open {path} in the machine\'s workspace — herdr keeps your agent sessions running in the background over SSH.':
-    '머신의 워크스페이스에서 {path}을(를) 여세요. herdr가 SSH를 통해 에이전트 세션을 백그라운드에서 계속 실행합니다.',
-  'Launch claude, codex, or opencode in the workspace: they are already in /usr/local/bin with the credentials set in anclav.':
-    '워크스페이스에서 claude, codex 또는 opencode를 실행하세요. anclav에 설정된 자격 증명과 함께 /usr/local/bin에 이미 준비되어 있습니다.',
-  'Click Open above, then press ⌘⇧P (or open Server Settings) → Add SSH Server and select {host} from ~/.ssh/config.':
-    '위의 «열기»를 클릭한 뒤 ⌘⇧P를 누르거나 Server Settings를 열어 Add SSH Server를 선택하고 ~/.ssh/config에서 {host}을(를) 고르세요.',
-  'Open {path} on the connected server (or run ssh {host} and launch opencode inside {path}).':
-    '연결된 서버에서 {path}을(를) 여세요(또는 ssh {host}를 실행해 {path} 안에서 opencode를 시작하세요).',
-  'OpenCode automatically uses the provider keys, models, and config stored inside this machine — no second setup on this computer needed.':
-    'OpenCode는 이 머신 안에 저장된 프로바이더 키, 모델 및 설정을 자동으로 사용하므로 이 컴퓨터에서 다시 설정할 필요가 없습니다.',
+  'Open {path} on {host} (not Local). herdr keeps agent sessions running in the background over SSH.':
+    'Local이 아닌 {host}에서 {path}을(를) 여세요. herdr가 SSH로 에이전트 세션을 백그라운드에서 유지합니다.',
+  'Run claude, codex, or opencode in the workspace. They use /usr/local/bin and your anclav credentials, and sign-in links open in this profile\'s browser.':
+    '워크스페이스에서 claude, codex, opencode를 실행하세요. /usr/local/bin과 anclav 자격 증명을 사용하며 로그인 링크는 이 프로필의 브라우저에서 열립니다.',
+  'Install OpenCode and add API keys or custom endpoints (or import them from this computer) under anclav → AI Agents.':
+    'anclav → AI 에이전트에서 OpenCode를 설치하고 API 키나 사용자 지정 엔드포인트를 추가하거나 이 컴퓨터에서 가져오세요.',
+  'Click Open above, press ⌘⇧P (or open Server Settings) → Add SSH Server, and select {host} from ~/.ssh/config.':
+    '위의 «열기»를 클릭한 뒤 ⌘⇧P(또는 Server Settings) → Add SSH Server를 열어 ~/.ssh/config에서 {host}을(를) 선택하세요.',
+  'Open {path} on {host} (not Local), or run ssh {host} and start opencode inside {path}.':
+    'Local이 아닌 {host}에서 {path}을(를) 열거나, ssh {host}를 실행해 {path} 안에서 opencode를 시작하세요.',
+  'OpenCode uses the models and config inside this machine while provider keys stay on the host. Any sign-in link opens in this profile\'s browser.':
+    'OpenCode는 이 머신 안의 모델과 설정을 쓰고 공급자 키는 호스트에 남습니다. 로그인 링크는 이 프로필의 브라우저에서 열립니다.',
+  'Install Claude Code and sign in, or add an API key or custom endpoint, under anclav → AI Agents.':
+    'anclav → AI 에이전트에서 Claude Code를 설치해 로그인하거나 API 키 또는 사용자 지정 엔드포인트를 추가하세요.',
   'Click Open above, switch to the Code tab, and click the Environment selector below the prompt (Local) → Add SSH Connection.':
     '위의 «열기»를 클릭하고 Code 탭으로 전환한 뒤 프롬프트 아래의 환경 선택기(Local) → Add SSH Connection을 클릭하세요.',
-  'Enter host {host}, connect, and select project folder {path}.':
-    '호스트 {host}을(를) 입력해 연결한 뒤 프로젝트 폴더 {path}을(를) 선택하세요.',
-  'Claude Desktop drives Claude Code inside this machine using the remote CLI and authentication from anclav (not your local environment).':
-    'Claude Desktop은 로컬 환경이 아니라 anclav의 원격 CLI와 인증을 사용해 이 머신 안의 Claude Code를 실행합니다.',
-  'Click Open above, then open Settings → Connections, click Add under SSH, and enter host {host}.':
+  'Enter host {host}, connect, and pick {path} on {host} (not Local).':
+    '호스트 {host}을(를) 입력해 연결한 뒤 Local이 아닌 {host}에서 {path}을(를) 선택하세요.',
+  'Claude Desktop drives Claude Code inside this machine with your anclav credentials. API keys stay off the machine disk, and sign-in links open in this profile\'s browser.':
+    'Claude Desktop은 anclav 자격 증명으로 이 머신 안의 Claude Code를 실행합니다. API 키는 머신 디스크에 저장되지 않으며 로그인 링크는 이 프로필의 브라우저에서 열립니다.',
+  'Install Codex and sign in or add your OpenAI API key under anclav → AI Agents.':
+    'anclav → AI 에이전트에서 Codex를 설치하고 로그인하거나 OpenAI API 키를 추가하세요.',
+  'Click Open above, open Settings → Connections, click Add under SSH, and enter host {host}.':
     '위의 «열기»를 클릭한 뒤 Settings → Connections를 열고 SSH 아래의 Add를 클릭해 호스트 {host}을(를) 입력하세요.',
-  'Select {host} as the workspace environment (not Local) and open {path}.':
+  'Pick {host} as the workspace environment (not Local) and open {path}.':
     '워크스페이스 환경으로 Local이 아닌 {host}을(를) 선택하고 {path}을(를) 여세요.',
-  'Codex runs directly inside this machine using the CLI in /usr/local/bin and credentials configured in anclav.':
-    'Codex는 /usr/local/bin의 CLI와 anclav에 설정된 자격 증명을 사용해 이 머신 안에서 직접 실행됩니다.',
-  'Click Open above, then run cmux ssh {host} to open a dedicated remote workspace for this machine.':
-    '위의 «열기»를 클릭한 뒤 cmux ssh {host}를 실행해 이 머신 전용 원격 워크스페이스를 여세요.',
-  'Run cd {path} inside the workspace and start claude, codex, or opencode directly from /usr/local/bin.':
-    '워크스페이스 안에서 cd {path}를 실행하고 /usr/local/bin에서 claude, codex 또는 opencode를 바로 시작하세요.',
-  'Your credentials, remote ports, file drag-and-drop, and agent notifications work automatically over SSH.':
-    '자격 증명, 원격 포트, 파일 드래그 앤 드롭, 에이전트 알림이 SSH를 통해 자동으로 작동합니다.',
-  'Click Open above, then open Settings → Remote Hosts and add {host} from ~/.ssh/config.':
+  'Codex runs inside this machine from /usr/local/bin using your anclav credentials. API keys stay off the machine disk, and sign-in links open in this profile\'s browser.':
+    'Codex는 anclav 자격 증명으로 /usr/local/bin에서 이 머신 안에 실행됩니다. API 키는 머신 디스크에 저장되지 않으며 로그인 링크는 이 프로필의 브라우저에서 열립니다.',
+  'Click Open above, then run cmux ssh {host} to open a remote workspace on {host}.':
+    '위의 «열기»를 클릭한 뒤 cmux ssh {host}를 실행해 {host}의 원격 워크스페이스를 여세요.',
+  'Run cd {path} inside the workspace and start claude, codex, or opencode from /usr/local/bin.':
+    '워크스페이스 안에서 cd {path}를 실행하고 /usr/local/bin에서 claude, codex 또는 opencode를 시작하세요.',
+  'Credentials, forwarded ports, file drag-and-drop, and notifications work over SSH, and sign-in links open in this profile\'s browser.':
+    '자격 증명, 포트 포워딩, 파일 드래그 앤 드롭, 알림이 SSH로 작동하며 로그인 링크는 이 프로필의 브라우저에서 열립니다.',
+  'Click Open above, open Settings → Remote Hosts, and add {host} from ~/.ssh/config.':
     '위의 «열기»를 클릭한 뒤 Settings → Remote Hosts를 열고 ~/.ssh/config에서 {host}을(를) 추가하세요.',
-  'Create a new task or workspace targeting {host} and point it to {path}.':
-    '{host}을(를) 대상으로 새 작업 또는 워크스페이스를 만들고 {path}을(를) 지정하세요.',
-  'Superset runs agents inside this machine using the CLIs in /usr/local/bin and accounts/keys already configured in anclav.':
-    'Superset은 /usr/local/bin의 CLI와 anclav에 이미 설정된 계정 및 키를 사용해 이 머신 안에서 에이전트를 실행합니다.',
-  'Click Open above, add an SSH host or environment with alias {host}, and open {path}.':
-    '위의 «열기»를 클릭하고 별칭이 {host}인 SSH 호스트 또는 환경을 추가한 뒤 {path}을(를) 여세요.',
+  'Create a task or workspace on {host} (not Local) and point it to {path}.':
+    'Local이 아닌 {host}에서 작업 또는 워크스페이스를 만들고 {path}을(를) 지정하세요.',
+  'Superset runs agents inside this machine using /usr/local/bin and your anclav credentials. Sign-in links open in this profile\'s browser.':
+    'Superset은 /usr/local/bin과 anclav 자격 증명으로 이 머신 안에서 에이전트를 실행합니다. 로그인 링크는 이 프로필의 브라우저에서 열립니다.',
+  'Click Open above, add an SSH host or environment for {host} (not Local), and open {path}.':
+    '위의 «열기»를 클릭하고 Local이 아닌 {host}용 SSH 호스트 또는 환경을 추가한 뒤 {path}을(를) 여세요.',
   'For Cursor, Zed, OpenCode, Claude Desktop (+11 more)': 'Cursor, Zed, OpenCode, Claude Desktop 외 11개 지원',
-  'Pick your project folder above and make sure an agent CLI is installed and signed in under anclav → AI Agents.': '위에서 프로젝트 폴더를 선택하고 anclav → AI 에이전트에서 에이전트 CLI가 설치 및 로그인되어 있는지 확인하세요.',
-  'First, install the agent CLI (Claude Code, Codex, OpenCode) and sign in or add your API key in anclav → AI Agents — do not re-install CLIs inside T3 Code.': '먼저 anclav → AI 에이전트에서 에이전트 CLI(Claude Code, Codex, OpenCode)를 설치하고 로그인하거나 API 키를 추가하세요. T3 Code 안에서 CLI를 다시 설치하지 마세요.',
-  'Install the coding CLIs you need and sign in or add API keys once in anclav → AI Agents (Orca runs them inside this machine).': '필요한 코딩 CLI를 설치하고 anclav → AI 에이전트에서 한 번만 로그인하거나 API 키를 추가하세요(Orca가 이 머신 안에서 실행합니다).',
-  'Select your agent in Orca — it picks up the CLIs in /usr/local/bin and credentials already configured in anclav → AI Agents automatically.': 'Orca에서 에이전트를 선택하면 /usr/local/bin의 CLI와 anclav → AI 에이전트에 설정된 자격 증명을 자동으로 불러옵니다.',
-  'Install the coding CLIs you need and sign in or add API keys once in anclav → AI Agents.': '필요한 코딩 CLI를 설치하고 anclav → AI 에이전트에서 한 번만 로그인하거나 API 키를 추가하세요.',
-  'Install OpenCode and add your provider API keys or custom endpoints (or import them from this computer) once in anclav → AI Agents.': 'anclav → AI 에이전트에서 OpenCode를 설치하고 공급자 API 키나 사용자 지정 엔드포인트를 한 번만 추가(또는 이 컴퓨터에서 가져오기)하세요.',
-  'Install Claude Code and sign in (or set an API key / custom endpoint) in anclav → AI Agents.': 'anclav → AI 에이전트에서 Claude Code를 설치하고 로그인(또는 API 키 / 사용자 지정 엔드포인트 설정)하세요.',
-  'Install Codex and sign in or add your OpenAI API key in anclav → AI Agents.': 'anclav → AI 에이전트에서 Codex를 설치하고 로그인하거나 OpenAI API 키를 추가하세요.',
-  'Install your coding CLIs and sign in or add API keys once in anclav → AI Agents.': '코딩 CLI를 설치하고 anclav → AI 에이전트에서 한 번만 로그인하거나 API 키를 추가하세요.',
   'Hardware ID, MAC address, machine-id, and disk serial': '하드웨어 ID, MAC 주소, machine-id 및 디스크 시리얼',
   'Hardware ID': '하드웨어 ID',
   'Hardware ID code programs read as the processor’s. Empty: the model’s own.': '프로그램이 프로세서 식별자로 읽는 하드웨어 ID 코드입니다. 비워 두면 선택한 모델의 기본값이 사용됩니다.',
@@ -291,12 +300,12 @@ export const koOverview: Record<string, string> = {
     '{app}에서 열었습니다 — 터미널(Ctrl+`)을 열고 claude, opencode 또는 codex를 실행하세요',
   'Opened in {app} — use its agent chat or terminal (Ctrl+`) inside this machine':
     '{app}에서 열었습니다 — 이 머신 안에서 에이전트 채팅이나 터미널(Ctrl+`)을 사용하세요',
-  'Install and sign in to your agent CLIs (including Antigravity CLI agy, Claude Code, or OpenCode) under anclav → AI Agents.':
-    'anclav → AI 에이전트에서 에이전트 CLI(Antigravity CLI agy, Claude Code 또는 OpenCode 포함)를 설치하고 로그인하세요.',
-  'Connect Antigravity 2.0 to anclav via MCP (Settings → MCP in anclav) so Antigravity can run commands and browse directly inside this machine, or click Open above and run ssh {host} in a terminal.':
-    'anclav의 설정 → MCP에서 Antigravity 2.0을 MCP로 연결하면 Antigravity가 이 머신 안에서 직접 명령을 실행하고 브라우징할 수 있습니다. 또는 위의 «열기»를 클릭하고 터미널에서 ssh {host}를 실행하세요.',
-  'Inside the machine, open {path} and run agy, claude, opencode, or codex.':
-    '머신 안에서 {path}을(를) 열고 agy, claude, opencode 또는 codex를 실행하세요.',
+  'Install and sign in to your agent CLIs (Antigravity CLI agy, Claude Code, or OpenCode) under anclav → AI Agents.':
+    'anclav → AI 에이전트에서 에이전트 CLI(Antigravity CLI agy, Claude Code, OpenCode)를 설치하고 로그인하세요.',
+  'Connect Antigravity 2.0 via MCP (Settings → MCP in anclav) so it runs commands and browses inside this machine, or click Open above and run ssh {host} in a terminal.':
+    'MCP(anclav의 설정 → MCP)로 Antigravity 2.0을 연결해 이 머신 안에서 명령을 실행하고 웹을 탐색하거나, 위의 «열기»를 클릭하고 터미널에서 ssh {host}를 실행하세요.',
+  'Inside {host}, open {path} and run agy, claude, opencode, or codex. Sign-in links open in this profile\'s browser.':
+    '{host} 안에서 {path}을(를) 열고 agy, claude, opencode 또는 codex를 실행하세요. 로그인 링크는 이 프로필의 브라우저에서 열립니다.',
   'CLI': 'CLI',
   'Desktop': '데스크톱',
   'Connection mode': '연결 모드',

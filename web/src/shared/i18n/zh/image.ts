@@ -90,6 +90,23 @@ export const zhImage: Record<string, string> = {
   'Downloading Isolated Browser {version}…': '正在下载隔离浏览器 {version}…',
   'Create first profile': '创建第一个配置文件',
   'Automatic updates': '自动更新',
-  'Check for updates on startup and download signed updates in the background.':
-    '启动时检查更新并在后台下载已签名的更新。',
+  'Check for app and system image updates on startup; download signed app updates in the background.':
+    '启动时检查应用和系统镜像更新；在后台下载已签名的应用更新。',
+  'System image': '系统镜像',
+  'System image is up to date': '系统镜像已是最新版本',
+  'New system image ready ({size}). Restart profiles after downloading to apply.':
+    '新系统镜像已就绪（{size}）。下载完成后重启配置文件即可应用。',
+  'New system image ready. Restart profiles after downloading to apply.':
+    '新系统镜像已就绪。下载完成后重启配置文件即可应用。',
+  'Not installed locally': '未在本地安装',
+  'System image update': '系统镜像更新',
+  'Restart a profile after updating to apply the new image. Your files, cookies, and settings stay intact.':
+    '更新后重启配置文件即可应用新镜像。你的文件、Cookie 和设置都会完整保留。',
+  'Download image': '下载镜像',
+  'Downloading image': '正在下载镜像',
+  'Verifying image…': '正在校验镜像…',
+  'Installing image…': '正在安装镜像…',
+  'Image update failed': '镜像更新失败',
+  'System image updated. Restart a profile to apply it.':
+    '系统镜像已更新，重启配置文件即可应用。',
 }

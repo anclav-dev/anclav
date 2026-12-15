@@ -169,35 +169,28 @@ describe('Top-bar editor dropdown, initialAppId, Antigravity 2.0 & launch toasts
     ]
     const runningProfile = sampleProfile({ state: 'running', sshConfigEnabled: true })
     let resolveDialogApps: ((list: ExternalAppView[]) => void) | null = null
-    let listCalls = 0
-    api.listExternalApps = () => {
-      listCalls += 1
-      if (listCalls === 1) return Promise.resolve(apps)
-      return new Promise<ExternalAppView[]>(resolve => { resolveDialogApps = resolve })
-    }
+    api.listExternalApps = () => new Promise<ExternalAppView[]>(resolve => { resolveDialogApps = resolve })
     api.getProfile = async () => runningProfile
     api.listProjects = async () => []
     api.exitAddress = async () => ({ ip: '1.2.3.4', country: 'US' })
 
     try {
       renderUi(h(ProfileTopBar, { profileId: runningProfile.id, profile: runningProfile }))
-      assert.ok(await screen.findByRole('button', { name: 'Open in VSCodium' }))
+      const openBtn = screen.getByRole('button', { name: 'Connect app' })
+      assert.equal(screen.queryByRole('button', { name: 'Choose editor' }), null)
 
-      await userClick(screen.getByRole('button', { name: 'Choose editor' }))
-      assert.ok(await screen.findByText('Direct SSH'))
-      assert.ok(screen.getByText('Connect via SSH'))
-      assert.ok(screen.getByRole('menuitem', { name: /Open in Cursor/ }))
-      const claudeItem = screen.getByRole('menuitem', { name: 'Claude Code' })
-      assert.ok(claudeItem.textContent?.includes('CLI · SSH'))
-
-      await userClick(claudeItem)
+      await userClick(openBtn)
       assert.ok(await screen.findByText('Connect external app'))
       // While dialog apps are loading, show skeleton and never flash the generic apps list.
       assert.equal(screen.queryByText('Apps on this computer'), null)
       await waitFor(() => assert.ok(resolveDialogApps !== null))
       await act(async () => { resolveDialogApps!(apps) })
 
-      // Lands immediately on Claude Code's guided setup box without a second click.
+      assert.ok(await screen.findByText('Apps on this computer'))
+      assert.ok(screen.getByRole('button', { name: 'Copy host' }))
+      assert.ok(screen.getByRole('button', { name: 'Copy SSH command' }))
+
+      await userClick(screen.getByRole('button', { name: /Claude Code/ }))
       const backBtn = await screen.findByRole('button', { name: 'Back to apps' })
       assert.ok(backBtn.textContent?.includes('Claude Code'))
       assert.ok(screen.getByRole('button', { name: 'Open Claude Desktop' }))
@@ -234,10 +227,11 @@ describe('Top-bar editor dropdown, initialAppId, Antigravity 2.0 & launch toasts
       assert.ok(await screen.findByText('AI app · connect via MCP or SSH'))
       await userClick(screen.getByRole('button', { name: /Antigravity/ }))
       assert.ok(await screen.findByRole('button', { name: 'Open Antigravity' }))
-      assert.equal(document.querySelectorAll('ol li').length, 3)
-      assert.ok(screen.getByText('ssh anclav-work'))
-      assert.ok(screen.getByText(/Settings → MCP in anclav/))
-      assert.ok(screen.getByText('Inside the machine, open /home/dev and run agy, claude, opencode, or codex.'))
+      const steps = [...document.querySelectorAll('ol li > span:last-child')].map(el => el.textContent?.trim() ?? '')
+      assert.equal(steps.length, 3)
+      assert.ok(screen.getAllByText('ssh anclav-work').length >= 1)
+      assert.ok(steps.some(s => s.includes('Settings → MCP in anclav')))
+      assert.ok(steps.includes('Inside anclav-work, open /home/dev and run agy, claude, opencode, or codex. Sign-in links open in this profile\'s browser.'))
     } finally {
       api.listExternalApps = origListApps
       api.listProjects = origListProjects
@@ -247,6 +241,8 @@ describe('Top-bar editor dropdown, initialAppId, Antigravity 2.0 & launch toasts
   it('shows next-step terminal guidance toast when launching VSCodium and AI IDE toast for Cursor', async () => {
     const origListApps = api.listExternalApps
     const origConnect = api.connectExternalApp
+    const origGetProfile = api.getProfile
+    const origListProjects = api.listProjects
     const origExitAddress = api.exitAddress
     resetExternalAppsCacheForTests()
     clearLastEditor()
@@ -257,6 +253,8 @@ describe('Top-bar editor dropdown, initialAppId, Antigravity 2.0 & launch toasts
     ]
     const runningProfile = sampleProfile({ state: 'running', sshConfigEnabled: true })
     api.listExternalApps = async () => apps
+    api.getProfile = async () => runningProfile
+    api.listProjects = async () => []
     api.exitAddress = async () => ({ ip: '1.2.3.4', country: 'US' })
     api.connectExternalApp = async () => ({
       sshAlias: 'anclav-work', guestPath: '/home/dev', sshEnabled: true, launched: true, directRemote: true,
@@ -264,17 +262,17 @@ describe('Top-bar editor dropdown, initialAppId, Antigravity 2.0 & launch toasts
 
     try {
       renderUi(h(ProfileTopBar, { profileId: runningProfile.id, profile: runningProfile }))
-      await userClick(await screen.findByRole('button', { name: 'Open in VSCodium' }))
+      await userClick(screen.getByRole('button', { name: 'Connect app' }))
+      await userClick(await screen.findByRole('button', { name: /^VSCodium/ }))
       assert.ok(await screen.findByText('Opened in VSCodium — open its terminal (Ctrl+`) and run claude, opencode, or codex'))
-      await waitFor(() => assert.equal((screen.getByRole('button', { name: 'Choose editor' }) as HTMLButtonElement).disabled, false))
 
-      await userClick(screen.getByRole('button', { name: 'Choose editor' }))
-      await userClick(await screen.findByRole('menuitem', { name: /Open in Cursor/ }))
+      await userClick(screen.getByRole('button', { name: /^Cursor/ }))
       assert.ok(await screen.findByText('Opened in Cursor — use its agent chat or terminal (Ctrl+`) inside this machine'))
-      await waitFor(() => assert.equal((screen.getByRole('button', { name: 'Choose editor' }) as HTMLButtonElement).disabled, false))
     } finally {
       api.listExternalApps = origListApps
       api.connectExternalApp = origConnect
+      api.getProfile = origGetProfile
+      api.listProjects = origListProjects
       api.exitAddress = origExitAddress
       resetExternalAppsCacheForTests()
       clearLastEditor()

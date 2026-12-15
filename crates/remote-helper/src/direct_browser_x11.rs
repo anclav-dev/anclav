@@ -9,6 +9,11 @@ use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 
+use anclav_domain::{
+    DISCARDED_TAB_USER_CHROME_CSS, TAB_SLEEPER_REL_DIR, TAB_SLEEPER_USER_CHROME_PREF,
+    tab_sleeper_background_js, tab_sleeper_manifest_json,
+};
+
 const BROWSER_CACHE_REL: &str = ".local/share/anclav/browser/camoufox";
 const FAMILY_LOCAL: u16 = 256;
 const AUTH_PROTO: &[u8] = b"MIT-MAGIC-COOKIE-1";
@@ -141,13 +146,16 @@ pub(crate) fn spawn_openbox(run_dir: &Path, display: u8, xauth: &Path) -> Option
         .ok()
 }
 
-pub(crate) fn write_user_js(profile_dir: &Path, prefs: &str, udp: bool) {
+pub(crate) fn write_user_js(profile_dir: &Path, prefs: &str, udp: bool, tab_sleeper: bool) {
     let mut body = String::from(BASE_PREFS);
     if !prefs.is_empty() {
         body.push_str(prefs);
         if !body.ends_with('\n') {
             body.push('\n');
         }
+    }
+    if tab_sleeper && !body.contains("toolkit.legacyUserProfileCustomizations.stylesheets") {
+        body.push_str(TAB_SLEEPER_USER_CHROME_PREF);
     }
     body.push_str(if udp {
         "user_pref(\"network.http.http3.enable\", true);\n"
@@ -157,6 +165,40 @@ pub(crate) fn write_user_js(profile_dir: &Path, prefs: &str, udp: bool) {
     let path = profile_dir.join("user.js");
     let _ = fs::write(&path, body);
     let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o600));
+}
+
+fn write_private_regular(path: &Path, content: &str) {
+    if let Ok(meta) = fs::symlink_metadata(path)
+        && !meta.file_type().is_file()
+    {
+        return;
+    }
+    let _ = fs::write(path, content);
+    let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
+}
+
+pub(crate) fn write_tab_sleeper(home: &Path, profile_dir: &Path, discard_minutes: u32) {
+    let chrome_css = profile_dir.join("chrome").join("userChrome.css");
+    if discard_minutes > 0 {
+        let ext_dir = home.join(TAB_SLEEPER_REL_DIR);
+        if fs::create_dir_all(&ext_dir).is_ok() {
+            let _ = fs::set_permissions(&ext_dir, fs::Permissions::from_mode(0o700));
+            write_private_regular(&ext_dir.join("manifest.json"), tab_sleeper_manifest_json());
+            write_private_regular(
+                &ext_dir.join("background.js"),
+                &tab_sleeper_background_js(discard_minutes),
+            );
+        }
+        let chrome_dir = profile_dir.join("chrome");
+        if fs::create_dir_all(&chrome_dir).is_ok() {
+            let _ = fs::set_permissions(&chrome_dir, fs::Permissions::from_mode(0o700));
+            write_private_regular(&chrome_css, DISCARDED_TAB_USER_CHROME_CSS);
+        }
+    } else if let Ok(meta) = fs::symlink_metadata(&chrome_css)
+        && meta.file_type().is_file()
+    {
+        write_private_regular(&chrome_css, "");
+    }
 }
 
 pub(crate) fn missing_setup_hint(has_camoufox: bool, has_xvnc: bool) -> String {

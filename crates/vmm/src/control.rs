@@ -8,7 +8,7 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::sync::Arc;
 use std::time::Duration;
 
-use anclav_domain::ModelsAsk;
+use anclav_domain::{IdleReason, ModelsAsk};
 use anclav_guest_protocol::{BrowserCommand, HostMessage, recv, send};
 use anclav_vmm_protocol::{
     ACCOUNTS_WAIT, ControlRequest, ControlResponse, EXIT_CHECK, FILES_WAIT, HARNESS_STAGE_STEP_WAIT,
@@ -16,7 +16,7 @@ use anclav_vmm_protocol::{
 };
 
 use crate::guest::{AgentLink, Unanswered};
-use crate::idle::{Idle, OnIdle};
+use crate::idle::Idle;
 use crate::network::{NetAsks, local_routes};
 use crate::projects::Projects;
 use crate::status::StatusBoard;
@@ -28,6 +28,9 @@ const MAX_WAIT: Duration = Duration::from_secs(120);
 /// The projects' last sync before power-off takes at most this: long enough for a
 /// large change to finish (whether it did is recorded for `anclav rm`).
 const LAST_SYNC: Duration = Duration::from_secs(60);
+/// Allowed bounds for `ControlRequest::Snooze` durations (1s ..= 24h).
+const SNOOZE_MIN_MS: u64 = 1_000;
+const SNOOZE_MAX_MS: u64 = 86_400_000;
 
 /// What the control socket acts on.
 #[derive(Debug, Clone)]
@@ -51,31 +54,11 @@ pub struct Machine {
     pub ports: Arc<crate::port_forward::PortManager>,
 }
 
-/// The machine as the idle timer acts on it.
-#[derive(Debug)]
-pub struct Unused {
-    pub machine: Machine,
-    pub shutdown: Option<Arc<File>>,
-}
+#[path = "control_idle.rs"]
+mod control_idle;
 
-impl OnIdle for Unused {
-    fn give_back_memory(&self) {
-        // Counted for the app's events list, which says it as one quiet line.
-        if self.machine.link.reclaim() {
-            self.machine.board.count_given_back();
-        }
-    }
-
-    fn stop(&self) -> bool {
-        match stop_machine(&self.machine, self.shutdown.as_deref(), true) {
-            Ok(()) => true,
-            Err(e) => {
-                eprintln!("anclav-vmm: stop an unused machine: {e}");
-                false
-            }
-        }
-    }
-}
+pub use self::control_idle::Unused;
+use self::control_idle::handle_idle;
 
 pub fn serve(listener: &UnixListener, machine: &Machine, shutdown: Option<&Arc<File>>) {
     for conn in listener.incoming().flatten() {
@@ -92,69 +75,78 @@ const INSTALL_WAIT: Duration = Duration::from_secs(30 * 60);
 /// The longest work on the browser's data may take: a large cache removed.
 const DATA_WAIT: Duration = Duration::from_secs(5 * 60);
 
-/// What the guest agent does for the person: installs, cached staging, removals, the sessions' keys.
+/// Long-running host-coordinated guest operations; holds an RAII `WorkGuard` so
+/// the idle timer never stops the machine mid-operation (ADR 0033).
 fn to_guest(machine: &Machine, ask: ControlRequest) -> ControlResponse {
+    let _work_guard = machine.idle.hold_work(IdleReason::Install);
     let (link, board) = (&*machine.link, &*machine.board);
-    if let ControlRequest::HarnessStage { ask } = ask {
-        let clear_after = matches!(ask, anclav_domain::HarnessStageAsk::Cancel { .. });
-        let wait = match &ask {
-            anclav_domain::HarnessStageAsk::Install { .. } => INSTALL_WAIT,
-            anclav_domain::HarnessStageAsk::Begin { .. }
-            | anclav_domain::HarnessStageAsk::Chunk { .. }
-            | anclav_domain::HarnessStageAsk::Cancel { .. } => HARNESS_STAGE_STEP_WAIT,
-        };
-        let res = link.ask_harness_stage(ask, wait);
-        if clear_after || res.is_err() {
-            board.set_install(None);
+    match ask {
+        ControlRequest::HarnessStage { ask } => {
+            let clear_after = matches!(ask, anclav_domain::HarnessStageAsk::Cancel { .. });
+            let wait = if matches!(ask, anclav_domain::HarnessStageAsk::Install { .. }) {
+                INSTALL_WAIT
+            } else {
+                HARNESS_STAGE_STEP_WAIT
+            };
+            let res = link.ask_harness_stage(ask, wait);
+            if clear_after || res.is_err() {
+                board.set_install(None);
+            }
+            res.map_or_else(unanswered, |answer| ControlResponse::HarnessStage { answer })
         }
-        return match res {
-            Ok(answer) => ControlResponse::HarnessStage { answer },
-            Err(e) => unanswered(e),
-        };
-    }
-    let done = match ask {
         ControlRequest::Install {
             packages,
             environment,
-        } => link.ask(
-            |request| HostMessage::Install {
-                request,
-                packages,
-                environment,
-            },
-            INSTALL_WAIT,
-        ),
+        } => link
+            .ask(
+                |request| HostMessage::Install {
+                    request,
+                    packages,
+                    environment,
+                },
+                INSTALL_WAIT,
+            )
+            .map_or_else(unanswered, |bytes| ControlResponse::Installed { bytes }),
         ControlRequest::Uninstall {
             packages,
             environment,
-        } => link.ask(
-            |request| HostMessage::Remove {
-                request,
-                packages,
-                environment,
-            },
-            INSTALL_WAIT,
-        ),
-        ControlRequest::SessionSecrets { secrets } => {
-            // Kept for the agent's next connection while none is up (the guest
-            // boots, the agent restarts): applied either way.
-            // The journal takes the new values out of what it keeps too.
-            machine.journal.add_own(&secrets);
-            link.set_secrets(secrets);
-            return ControlResponse::Status { status: board.get() };
-        }
-        _ => Err(Unanswered::Said("not a request for the guest".into())),
-    };
-    match done {
-        Ok(bytes) => ControlResponse::Installed { bytes },
-        Err(e) => unanswered(e),
+        } => link
+            .ask(
+                |request| HostMessage::Remove {
+                    request,
+                    packages,
+                    environment,
+                },
+                INSTALL_WAIT,
+            )
+            .map_or_else(unanswered, |bytes| ControlResponse::Installed { bytes }),
+        ControlRequest::BrowserData { ask } => link
+            .ask_data(ask, DATA_WAIT)
+            .map_or_else(unanswered, |result| ControlResponse::BrowserData { result }),
+        ControlRequest::BrowserAddon { ask } => link
+            .ask_addon(ask, DATA_WAIT)
+            .map_or_else(unanswered, |result| ControlResponse::BrowserAddon { result }),
+        ControlRequest::Files { ask } => link
+            .ask_files(ask, FILES_WAIT)
+            .map_or_else(unanswered, |result| ControlResponse::Files { result }),
+        _ => unanswered(Unanswered::Said("not a guarded guest request".into())),
     }
+}
+
+fn err(message: impl Into<String>) -> ControlResponse {
+    ControlResponse::Error {
+        message: message.into(),
+    }
+}
+
+fn status_resp(board: &StatusBoard) -> ControlResponse {
+    ControlResponse::Status { status: board.get() }
 }
 
 fn unanswered(e: Unanswered) -> ControlResponse {
     match e {
         Unanswered::Late => ControlResponse::Late,
-        Unanswered::Said(message) => ControlResponse::Error { message },
+        Unanswered::Said(message) => err(message),
     }
 }
 
@@ -211,16 +203,20 @@ fn stop(link: &AgentLink, shutdown: Option<&File>) -> std::io::Result<()> {
 /// Starts, shows a page in, or stops the browser; what it says from now on
 /// answers this: an earlier failure is forgotten (the app tells a start that
 /// fails by it).
-fn browser(board: &StatusBoard, link: &AgentLink, command: BrowserCommand) -> ControlResponse {
-    if matches!(command, BrowserCommand::Open { .. }) {
-        board.forget_browser_failure();
+fn browser(machine: &Machine, command: BrowserCommand) -> ControlResponse {
+    let is_open = matches!(command, BrowserCommand::Open { .. });
+    if is_open {
+        machine.board.forget_browser_failure();
     }
-    if link.browser(command) {
-        ControlResponse::Status { status: board.get() }
-    } else {
-        ControlResponse::Error {
-            message: "the machine is not ready".into(),
+    if machine.link.browser(command) {
+        if is_open {
+            machine.idle.note_browser_open();
         }
+        ControlResponse::Status {
+            status: machine.board.get(),
+        }
+    } else {
+        err("the machine is not ready")
     }
 }
 
@@ -228,13 +224,9 @@ fn set_exit_pin(machine: &Machine, pin: &anclav_domain::ExitPin) -> ControlRespo
     match crate::network::net_exit_pin(pin) {
         Ok(net_pin) => {
             machine.net.pin.set(net_pin, PIN_UPDATE_WAIT);
-            ControlResponse::Status {
-                status: machine.board.get(),
-            }
+            status_resp(&machine.board)
         }
-        Err(e) => ControlResponse::Error {
-            message: e.to_string(),
-        },
+        Err(e) => err(e.to_string()),
     }
 }
 
@@ -249,19 +241,13 @@ fn handle_ports(machine: &Machine, req: ControlRequest) -> ControlResponse {
         },
         ControlRequest::PortClose { guest_port } => {
             machine.ports.close(guest_port);
-            ControlResponse::Status {
-                status: machine.board.get(),
-            }
+            status_resp(&machine.board)
         }
         ControlRequest::PinnedPorts { ports } => {
             machine.ports.set_pinned(ports);
-            ControlResponse::Status {
-                status: machine.board.get(),
-            }
+            status_resp(&machine.board)
         }
-        _ => ControlResponse::Error {
-            message: "not a port request".into(),
-        },
+        _ => err("not a port request"),
     }
 }
 
@@ -283,12 +269,8 @@ fn exit_address(machine: &Machine, again: bool) -> ControlResponse {
 fn new_tor_circuit(machine: &Machine) -> ControlResponse {
     match machine.net.tor.new_circuit(TOR_CIRCUIT_WAIT) {
         Some(true) => ControlResponse::Ok,
-        Some(false) => ControlResponse::Error {
-            message: "this machine is not using a Tor exit".into(),
-        },
-        None => ControlResponse::Error {
-            message: "the network did not answer".into(),
-        },
+        Some(false) => err("this machine is not using a Tor exit"),
+        None => err("the network did not answer"),
     }
 }
 
@@ -342,15 +324,7 @@ fn handle(conn: &UnixStream, machine: &Machine, shutdown: Option<&File>) {
             ControlRequest::ProjectReport { name } => ControlResponse::Report {
                 report: board.project_report(&name),
             },
-            ControlRequest::Browser { command } => browser(board, link, command),
-            ControlRequest::BrowserData { ask } => match link.ask_data(ask, DATA_WAIT) {
-                Ok(result) => ControlResponse::BrowserData { result },
-                Err(e) => unanswered(e),
-            },
-            ControlRequest::BrowserAddon { ask } => match link.ask_addon(ask, DATA_WAIT) {
-                Ok(result) => ControlResponse::BrowserAddon { result },
-                Err(e) => unanswered(e),
-            },
+            ControlRequest::Browser { command } => browser(machine, command),
             ControlRequest::Endpoints { endpoints } => {
                 machine.routes.set(local_routes(&endpoints));
                 // Kept for the agent's next connection as the keys are.
@@ -361,30 +335,31 @@ fn handle(conn: &UnixStream, machine: &Machine, shutdown: Option<&File>) {
             req @ (ControlRequest::Journal { .. }
             | ControlRequest::JournalEntry { .. }
             | ControlRequest::JournalClear) => machine.journal.answer(&req),
-            ControlRequest::Files { ask } => match link.ask_files(ask, FILES_WAIT) {
-                Ok(result) => ControlResponse::Files { result },
-                Err(e) => unanswered(e),
-            },
             ControlRequest::Accounts { ask } => match link.ask_accounts(ask, ACCOUNTS_WAIT) {
                 Ok(answer) => ControlResponse::Accounts { answer },
                 Err(e) => unanswered(e),
             },
+            ControlRequest::SessionSecrets { secrets } => {
+                machine.journal.add_own(&secrets);
+                link.set_secrets(secrets);
+                ControlResponse::Status { status: board.get() }
+            }
             ask @ (ControlRequest::Install { .. }
             | ControlRequest::HarnessStage { .. }
             | ControlRequest::Uninstall { .. }
-            | ControlRequest::SessionSecrets { .. }) => to_guest(machine, ask),
-            ControlRequest::Idle { policy } => {
-                machine.idle.set_policy(policy);
-                ControlResponse::Status { status: board.get() }
-            }
+            | ControlRequest::Files { .. }
+            | ControlRequest::BrowserData { .. }
+            | ControlRequest::BrowserAddon { .. }) => to_guest(machine, ask),
+            req @ (ControlRequest::Idle { .. }
+            | ControlRequest::TouchActivity { .. }
+            | ControlRequest::BrowserViewer { .. }
+            | ControlRequest::Snooze { .. }) => handle_idle(machine, &req),
             req @ (ControlRequest::PortOpen { .. }
             | ControlRequest::PortClose { .. }
             | ControlRequest::PinnedPorts { .. }) => handle_ports(machine, req),
             ControlRequest::Stop => match stop_machine(machine, shutdown, false) {
                 Ok(()) => ControlResponse::Status { status: board.get() },
-                Err(e) => ControlResponse::Error {
-                    message: format!("signal shutdown: {e}"),
-                },
+                Err(e) => err(format!("signal shutdown: {e}")),
             },
         };
         if send(&mut writer, &resp).is_err() {

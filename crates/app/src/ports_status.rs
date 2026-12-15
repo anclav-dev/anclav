@@ -1,7 +1,7 @@
 //! Runtime status shapes reported by [`crate::ports::MachineRuntime`].
 
 use anclav_domain::{
-    Failure, Identity, InstallProgress, PinMismatch, PortStatus, Profile, PublicExit, SyncReport,
+    Failure, Identity, IdleStatus, InstallProgress, PinMismatch, PortStatus, Profile, PublicExit, SyncReport,
 };
 
 use crate::browser::BrowserStatus;
@@ -63,6 +63,8 @@ pub enum RuntimeStatus {
         reach: MachineReach,
         /// Detected and forwarded guest TCP servers (ADR 0023).
         ports: Vec<PortStatus>,
+        /// Live idle monitor state reported by the VMM.
+        idle: Option<IdleStatus>,
     },
 }
 

@@ -5,8 +5,9 @@
 //! image that carries its layer.
 
 use anclav_domain::{
-    BrowserFault, BrowserPage, BrowserPersona, BrowserUrl, Component, Components, ExitAddress, FontSystem,
-    Geometry, Profile, ProfileId, PublicExit,
+    BrowserFault, BrowserPage, BrowserPersona, BrowserUrl, Component, Components, ExitAddress, FileAnswer,
+    FileAsk, FontSystem, Geometry, Profile, ProfileId, PublicExit, TAB_SLEEPER_REL_DIR,
+    TAB_SLEEPER_USER_CHROME_PREF,
 };
 use rand::Rng;
 
@@ -33,6 +34,8 @@ pub enum BrowserRequest {
         font_disk: bool,
         /// Whether the profile's exit carries UDP (WireGuard = true; stream exits = false).
         udp: bool,
+        /// Inactive background tab discard timeout in minutes (`0` = disabled, ADR 0033).
+        tab_discard_minutes: u32,
     },
     Close,
 }
@@ -119,6 +122,7 @@ pub struct BrowserService<'a, S, R, I> {
     pub(crate) store: &'a S,
     pub(crate) runtime: &'a R,
     pub(crate) images: &'a I,
+    tab_discard_minutes: u32,
 }
 
 impl<'a, S: ProfileStore, R: MachineRuntime, I: ImageCatalog> BrowserService<'a, S, R, I> {
@@ -127,7 +131,15 @@ impl<'a, S: ProfileStore, R: MachineRuntime, I: ImageCatalog> BrowserService<'a,
             store,
             runtime,
             images,
+            tab_discard_minutes: 0,
         }
+    }
+
+    /// Configures inactive background tab discarding in minutes (`0` disables it).
+    #[must_use]
+    pub const fn with_tab_discard_minutes(mut self, minutes: u32) -> Self {
+        self.tab_discard_minutes = minutes;
+        self
     }
 
     /// Whether the profile's machine has the browser: the profile has it on
@@ -232,7 +244,13 @@ impl<'a, S: ProfileStore, R: MachineRuntime, I: ImageCatalog> BrowserService<'a,
         let starts = !self.ready(id)?;
         let (profile, persona) = self.persona(id, rng)?;
         let exit = self.exit_address_for(id, &profile.exit);
-        let resolved = persona.resolve(&profile.device, &profile.resources, exit.as_ref());
+        let mut resolved = persona.resolve(&profile.device, &profile.resources, exit.as_ref());
+        let mut prefs = resolved.user_js();
+        if self.tab_discard_minutes > 0 {
+            let home = self.guest_home(id, &profile);
+            resolved.push_addon_dir(format!("{home}/{TAB_SLEEPER_REL_DIR}"));
+            prefs.push_str(TAB_SLEEPER_USER_CHROME_PREF);
+        }
         // The person's fonts are read only when a local machine started with
         // those of the system claimed now (host fonts never leave this computer
         // for a remote server, ADR 0019).
@@ -240,13 +258,14 @@ impl<'a, S: ProfileStore, R: MachineRuntime, I: ImageCatalog> BrowserService<'a,
         let booted = self.store.state(id).step("load machine state")?.fonts;
         let geometry = persona.geometry();
         let request = BrowserRequest::Open {
-            prefs: resolved.user_js(),
+            prefs,
             config: resolved.config_json(),
             screen: geometry.outer,
             url,
             fonts,
             font_disk: profile.location.is_local() && fonts.is_some() && booted == fonts,
             udp: profile.exit.supports_udp(),
+            tab_discard_minutes: self.tab_discard_minutes,
         };
         self.asked(id, &request, "open the browser")?;
         let shown = if starts {
@@ -300,6 +319,15 @@ impl<'a, S: ProfileStore, R: MachineRuntime, I: ImageCatalog> BrowserService<'a,
             return None;
         }
         self.runtime.exit_address(id, false).ok().flatten()
+    }
+
+    fn guest_home(&self, id: &ProfileId, profile: &Profile) -> String {
+        if profile.is_direct_host()
+            && let Ok(Ok(FileAnswer::Home { path })) = self.runtime.files(id, FileAsk::Home)
+        {
+            return path.as_str().trim_end_matches('/').to_owned();
+        }
+        format!("/home/{}", profile.device.user.as_str())
     }
 
     /// The machine runs and is ready; whether its browser runs too.

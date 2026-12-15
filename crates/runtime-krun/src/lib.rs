@@ -43,8 +43,8 @@ use anclav_app::{
 };
 use anclav_domain::{
     Endpoint, EnvVar, ExitAddress, ExitPin, FileAnswer, FileAsk, FileRefusal, GuestVersion,
-    HarnessStageAnswer, HarnessStageAsk, Install, ModelId, ModelsAsk, PlainName, ProfileId, SecretVar,
-    SyncReport,
+    HarnessStageAnswer, HarnessStageAsk, IdleReason, Install, ModelId, ModelsAsk, PlainName, ProfileId,
+    SecretVar, SyncReport,
 };
 use anclav_vmm_protocol::{
     ControlRequest, LOCK_FILE, SPEC_FILE, SSH_SOCKET, STATUS_FILE, VIEW_SOCKET, VMM_LOG, VmSecrets, VmSpec,
@@ -319,6 +319,18 @@ impl MachineRuntime for KrunRuntime {
 
     fn set_idle(&self, id: &ProfileId, idle: IdlePolicy) -> Result<bool> {
         self.machine(id).set_idle(idle)
+    }
+
+    fn touch_activity(&self, id: &ProfileId, reason: IdleReason) -> Result<()> {
+        self.machine(id).touch_activity(reason)
+    }
+
+    fn snooze_idle(&self, id: &ProfileId, duration: Duration) -> Result<bool> {
+        self.machine(id).snooze_idle(duration)
+    }
+
+    fn browser_viewer(&self, id: &ProfileId, active: bool) -> Result<()> {
+        self.machine(id).browser_viewer(active)
     }
 
     fn set_exit_pin(&self, id: &ProfileId, pin: &ExitPin) -> Result<bool> {

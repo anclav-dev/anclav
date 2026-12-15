@@ -17,6 +17,7 @@ mod resolve_place;
 mod resolve_system;
 mod settings;
 mod systems;
+mod tab_sleeper;
 mod tables;
 mod webgl;
 mod xpi;
@@ -55,6 +56,10 @@ pub use settings::{
     BrowserOs, BrowserTheme, CORES_MAX, FontGroups, FontSystem, GeoPoint, LANGUAGES_MAX, LanguageTag,
     Languages, MEDIA_MAX, Media, Noise, NoisePreset, START_PAGES_MAX, Setting, SettingError, Voices,
     WebGlPair, WebRtc,
+};
+pub use tab_sleeper::{
+    DISCARDED_TAB_USER_CHROME_CSS, TAB_SLEEPER_REL_DIR, TAB_SLEEPER_USER_CHROME_PREF,
+    tab_sleeper_background_js, tab_sleeper_manifest_json,
 };
 pub use tables::{WEBGL_PAIRS, webgl_pairs, zone_place};
 pub use xpi::{extract_xpi, inspect_xpi};

@@ -15,6 +15,9 @@ use std::os::fd::OwnedFd;
 use std::os::unix::fs::{MetadataExt, fchown};
 use std::path::{Component, Path, PathBuf};
 
+use anclav_domain::{
+    DISCARDED_TAB_USER_CHROME_CSS, TAB_SLEEPER_REL_DIR, tab_sleeper_background_js, tab_sleeper_manifest_json,
+};
 use anyhow::{Result, bail};
 use rustix::fs::{CWD, Mode, OFlags, fstat, mkdirat, openat};
 use rustix::io::Errno;
@@ -40,21 +43,21 @@ fn open_home_dir(home: &Path) -> Result<OwnedFd> {
     )?)
 }
 
-fn ensure_profile_dir_at(home_fd: &OwnedFd, uid: u32, gid: u32) -> Result<OwnedFd> {
-    let mut components = Path::new(PROFILE_SUBDIR).components();
+fn ensure_rel_dir_at(home_fd: &OwnedFd, rel: &str, uid: u32, gid: u32) -> Result<OwnedFd> {
+    let mut components = Path::new(rel).components();
     let Some(Component::Normal(first)) = components.next() else {
-        bail!("invalid profile subdir: {PROFILE_SUBDIR}");
+        bail!("invalid relative subdir: {rel}");
     };
     let Some(first_name) = first.to_str() else {
-        bail!("non-UTF8 profile subdir: {PROFILE_SUBDIR}");
+        bail!("non-UTF8 relative subdir: {rel}");
     };
     let mut dir_fd = ensure_owned_dir_at(home_fd, first_name, uid, gid)?;
     for comp in components {
         let Component::Normal(part) = comp else {
-            bail!("invalid profile subdir component in {PROFILE_SUBDIR}");
+            bail!("invalid relative subdir component in {rel}");
         };
         let Some(name) = part.to_str() else {
-            bail!("non-UTF8 profile subdir component in {PROFILE_SUBDIR}");
+            bail!("non-UTF8 relative subdir component in {rel}");
         };
         dir_fd = ensure_owned_dir_at(&dir_fd, name, uid, gid)?;
     }
@@ -66,7 +69,7 @@ fn ensure_profile_dir_at(home_fd: &OwnedFd, uid: u32, gid: u32) -> Result<OwnedF
 /// + `fchown`), so work on its data can come before the browser ever ran.
 pub fn folder(home: &Path, uid: u32, gid: u32) -> Result<PathBuf> {
     let home_fd = open_home_dir(home)?;
-    let _profile_fd = ensure_profile_dir_at(&home_fd, uid, gid)?;
+    let _profile_fd = ensure_rel_dir_at(&home_fd, PROFILE_SUBDIR, uid, gid)?;
     Ok(home.join(PROFILE_SUBDIR))
 }
 
@@ -103,6 +106,19 @@ fn ensure_owned_dir_at(parent: &OwnedFd, name: &str, uid: u32, gid: u32) -> Resu
         fchown(&dir_fd, Some(uid), Some(gid))?;
     }
     Ok(dir_fd)
+}
+
+fn open_existing_dir_at(parent: &OwnedFd, name: &str) -> Result<Option<OwnedFd>> {
+    match openat(
+        parent,
+        name,
+        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::empty(),
+    ) {
+        Ok(fd) => Ok(Some(fd)),
+        Err(Errno::NOENT) => Ok(None),
+        Err(e) => Err(e.into()),
+    }
 }
 
 fn write_owned_file_at(parent: &OwnedFd, name: &str, content: &str, uid: u32, gid: u32) -> Result<()> {
@@ -181,7 +197,7 @@ fn mark_exists_at(dir: &OwnedFd, name: &str) -> Result<bool> {
 pub fn prepare(home: &Path, uid: u32, gid: u32, persona: &str) -> Result<()> {
     let home_fd = open_home_dir(home)?;
     ensure_xdg_dirs_at(&home_fd, uid, gid)?;
-    let profile_fd = ensure_profile_dir_at(&home_fd, uid, gid)?;
+    let profile_fd = ensure_rel_dir_at(&home_fd, PROFILE_SUBDIR, uid, gid)?;
     let downloads = download_dir_prefs(home);
     let enforced = format!("{PREFS}{downloads}{persona}");
     write_owned_file_at(&profile_fd, "user.js", &enforced, uid, gid)?;
@@ -194,143 +210,33 @@ pub fn prepare(home: &Path, uid: u32, gid: u32, persona: &str) -> Result<()> {
     Ok(())
 }
 
-#[cfg(test)]
-mod tests {
-    use std::fs;
-
-    use super::*;
-
-    /// Our own ids, which chown to needs no root.
-    fn me(dir: &Path) -> (u32, u32) {
-        use std::os::unix::fs::MetadataExt;
-        let m = fs::metadata(dir).unwrap();
-        (m.uid(), m.gid())
+/// Writes or disables the built-in `anclav-tab-sleeper` `WebExtension` and its
+/// discarded-tab `userChrome.css` cue under `home` using `openat`/`O_NOFOLLOW`
+/// + `fchown` (ADR 0033).
+pub fn prepare_tab_sleeper(home: &Path, uid: u32, gid: u32, discard_minutes: u32) -> Result<()> {
+    let home_fd = open_home_dir(home)?;
+    let profile_fd = ensure_rel_dir_at(&home_fd, PROFILE_SUBDIR, uid, gid)?;
+    if discard_minutes > 0 {
+        let ext_fd = ensure_rel_dir_at(&home_fd, TAB_SLEEPER_REL_DIR, uid, gid)?;
+        write_owned_file_at(&ext_fd, "manifest.json", tab_sleeper_manifest_json(), uid, gid)?;
+        let bg = tab_sleeper_background_js(discard_minutes);
+        write_owned_file_at(&ext_fd, "background.js", &bg, uid, gid)?;
+        let chrome_fd = ensure_owned_dir_at(&profile_fd, "chrome", uid, gid)?;
+        write_owned_file_at(
+            &chrome_fd,
+            "userChrome.css",
+            DISCARDED_TAB_USER_CHROME_CSS,
+            uid,
+            gid,
+        )?;
+    } else if let Some(chrome_fd) = open_existing_dir_at(&profile_fd, "chrome")?
+        && mark_exists_at(&chrome_fd, "userChrome.css")?
+    {
+        write_owned_file_at(&chrome_fd, "userChrome.css", "", uid, gid)?;
     }
-
-    #[test]
-    fn a_never_started_browsers_folder_is_made_as_its_first_start_would() {
-        let home = tempfile::tempdir().unwrap();
-        let (uid, gid) = me(home.path());
-        let dir = folder(home.path(), uid, gid).unwrap();
-        assert_eq!(dir, home.path().join(PROFILE_SUBDIR));
-        assert!(
-            dir.is_dir() && fs::read_dir(&dir).unwrap().next().is_none(),
-            "empty"
-        );
-        prepare(home.path(), uid, gid, "").unwrap();
-        assert!(
-            dir.join("prefs.js").exists(),
-            "a later start still gives its settings once"
-        );
-        assert_eq!(folder(home.path(), uid, gid).unwrap(), dir);
-    }
-
-    #[test]
-    fn ours_and_the_personas_come_back_every_start_a_normal_browsers_once() {
-        let home = tempfile::tempdir().unwrap();
-        let (uid, gid) = me(home.path());
-        prepare(home.path(), uid, gid, "user_pref(\"browser.startup.page\", 3);\n").unwrap();
-        let profile = home.path().join(PROFILE_SUBDIR);
-        let prefs = profile.join("prefs.js");
-        assert!(
-            fs::read_to_string(&prefs)
-                .unwrap()
-                .contains("\"signon.rememberSignons\", true")
-        );
-        // The person turned saved passwords off; the browser saved it.
-        fs::write(&prefs, "user_pref(\"signon.rememberSignons\", false);\n").unwrap();
-        fs::write(profile.join("user.js"), "changed").unwrap();
-        let other = "user_pref(\"browser.startup.page\", 0);\n";
-        prepare(home.path(), uid, gid, other).unwrap();
-        assert_eq!(
-            fs::read_to_string(&prefs).unwrap(),
-            "user_pref(\"signon.rememberSignons\", false);\n",
-            "given once"
-        );
-        assert_eq!(
-            fs::read_to_string(profile.join("user.js")).unwrap(),
-            format!("{PREFS}{}{other}", download_dir_prefs(home.path()))
-        );
-    }
-
-    #[test]
-    fn prepare_creates_english_downloads_and_xdg_config_and_rejects_symlinks() {
-        let home = tempfile::tempdir().unwrap();
-        let (uid, gid) = me(home.path());
-        prepare(home.path(), uid, gid, "").unwrap();
-
-        let downloads = home.path().join("Downloads");
-        assert!(downloads.is_dir());
-        let dirs_file = home.path().join(".config/user-dirs.dirs");
-        let conf_file = home.path().join(".config/user-dirs.conf");
-        assert_eq!(fs::read_to_string(&dirs_file).unwrap(), XDG_USER_DIRS);
-        assert_eq!(fs::read_to_string(&conf_file).unwrap(), XDG_USER_DIRS_CONF);
-
-        // Idempotent second call succeeds and leaves content intact.
-        ensure_xdg_dirs(home.path(), uid, gid).unwrap();
-
-        // Replacing user-dirs.dirs with a symlink is rejected safely.
-        let target = home.path().join("target.txt");
-        fs::write(&target, "untouched").unwrap();
-        fs::remove_file(&dirs_file).unwrap();
-        std::os::unix::fs::symlink(&target, &dirs_file).unwrap();
-        assert!(ensure_xdg_dirs(home.path(), uid, gid).is_err());
-        assert_eq!(fs::read_to_string(&target).unwrap(), "untouched");
-
-        // Replacing .config itself with a symlink to another directory is also rejected.
-        let other_home = tempfile::tempdir().unwrap();
-        let outside = tempfile::tempdir().unwrap();
-        std::os::unix::fs::symlink(outside.path(), other_home.path().join(".config")).unwrap();
-        assert!(ensure_xdg_dirs(other_home.path(), uid, gid).is_err());
-        assert!(!outside.path().join("user-dirs.dirs").exists());
-    }
-
-    #[test]
-    fn folder_and_prepare_refuse_symlinks_in_profile_dir_and_files() {
-        let outside = tempfile::tempdir().unwrap();
-        let target_file = outside.path().join("sensitive.txt");
-        fs::write(&target_file, "secret-data").unwrap();
-
-        // 1. Symlink at `.local/share/browser` is refused by both `folder()` and `prepare()`.
-        let h1 = tempfile::tempdir().unwrap();
-        let (uid, gid) = me(h1.path());
-        fs::create_dir_all(h1.path().join(".local/share")).unwrap();
-        std::os::unix::fs::symlink(outside.path(), h1.path().join(PROFILE_SUBDIR)).unwrap();
-        assert!(folder(h1.path(), uid, gid).is_err());
-        assert!(prepare(h1.path(), uid, gid, "").is_err());
-        assert!(!outside.path().join("user.js").exists());
-
-        // 2. Symlink at ancestor `.local` is refused.
-        let h2 = tempfile::tempdir().unwrap();
-        std::os::unix::fs::symlink(outside.path(), h2.path().join(".local")).unwrap();
-        assert!(folder(h2.path(), uid, gid).is_err());
-        assert!(prepare(h2.path(), uid, gid, "").is_err());
-
-        // 3. Symlink at `user.js` is refused and target is untouched.
-        let h3 = tempfile::tempdir().unwrap();
-        let dir3 = folder(h3.path(), uid, gid).unwrap();
-        std::os::unix::fs::symlink(&target_file, dir3.join("user.js")).unwrap();
-        assert!(prepare(h3.path(), uid, gid, "").is_err());
-        assert_eq!(fs::read_to_string(&target_file).unwrap(), "secret-data");
-
-        // 4. Symlink at `prefs.js` is refused and target is untouched.
-        let h4 = tempfile::tempdir().unwrap();
-        let dir4 = folder(h4.path(), uid, gid).unwrap();
-        std::os::unix::fs::symlink(&target_file, dir4.join("prefs.js")).unwrap();
-        assert!(prepare(h4.path(), uid, gid, "").is_err());
-        assert_eq!(fs::read_to_string(&target_file).unwrap(), "secret-data");
-
-        // 5. Symlink at `.settings-given` (both existing target and dangling) is refused.
-        let h5 = tempfile::tempdir().unwrap();
-        let dir5 = folder(h5.path(), uid, gid).unwrap();
-        std::os::unix::fs::symlink(&target_file, dir5.join(KEPT_MARK)).unwrap();
-        assert!(prepare(h5.path(), uid, gid, "").is_err());
-        assert_eq!(fs::read_to_string(&target_file).unwrap(), "secret-data");
-
-        let dangling_target = outside.path().join("must-not-be-created");
-        fs::remove_file(dir5.join(KEPT_MARK)).unwrap();
-        std::os::unix::fs::symlink(&dangling_target, dir5.join(KEPT_MARK)).unwrap();
-        assert!(prepare(h5.path(), uid, gid, "").is_err());
-        assert!(!dangling_target.exists());
-    }
+    Ok(())
 }
+
+#[cfg(test)]
+#[path = "browser_profile_tests.rs"]
+mod tests;

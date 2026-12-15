@@ -41,6 +41,8 @@ fn row_at(id: &str, state: ProfileState, local: bool) -> Row {
             agents_enabled: true,
             vault_enabled: false,
             components: anclav_domain::Components::default(),
+            keep_awake: false,
+            idle: None,
         },
         projects: vec![],
         ports: vec![],
@@ -211,10 +213,74 @@ fn detail_snapshot_for_stopped_local_and_remote_tolerates_corrupt_image_and_prox
         memory_given_back: 0,
         reach: anclav_app::MachineReach::Connected,
         ports: vec![],
+        idle: None,
     };
     assert!(DetailSnapshot::from_status(&core, &remote, running.clone()).is_err());
     remote.exit = PublicExit::System;
     let running_snap = DetailSnapshot::from_status(&core, &remote, running).unwrap();
     assert!(!running_snap.image_older);
     assert_eq!(running_snap.browser_cap, BrowserCap::NoLayer);
+}
+
+#[test]
+fn row_of_and_rows_refresh_propagate_keep_awake_and_idle_status() {
+    use anclav_domain::{IdleReason, IdleState, IdleStatus};
+
+    let mut p = views::tests::profile("idle-row");
+    p.keep_awake = true;
+    let running = RuntimeStatus::Running {
+        phase: anclav_app::MachinePhase::Ready,
+        applied_revision: Some(1),
+        error: None,
+        exit: None,
+        identity: None,
+        network: None,
+        projects: Vec::new(),
+        browser: None,
+        install: None,
+        outdated: false,
+        memory_given_back: 0,
+        reach: anclav_app::MachineReach::Local,
+        ports: Vec::new(),
+        idle: Some(IdleStatus {
+            state: IdleState::Idle,
+            last_reason: Some(IdleReason::Ssh),
+            stop_at_s: Some(1_800_000_300),
+            cpu_percent: Some(3),
+        }),
+    };
+
+    let active_row = row_of(&p, Ok(running.clone()), None);
+    assert!(active_row.summary.keep_awake);
+    assert_eq!(
+        active_row.summary.idle,
+        Some(views::IdleStatusView {
+            state: IdleState::Idle,
+            last_reason: Some(IdleReason::Ssh),
+            stop_at_s: Some(1_800_000_300),
+            cpu_percent: Some(3),
+        })
+    );
+    assert!(
+        row_of(&p, Ok(running.clone()), Some(Doing::Stopping))
+            .summary
+            .idle
+            .is_none()
+    );
+
+    let mut rows = Rows::default();
+    rows.refresh(
+        &Scope::All,
+        || Some(vec![("idle-row".into(), active_row.clone())]),
+        |_| None,
+    );
+    let mut snoozed = active_row;
+    snoozed.summary.idle = Some(views::IdleStatusView {
+        state: IdleState::Active,
+        last_reason: Some(IdleReason::Snooze),
+        stop_at_s: Some(1_800_001_800),
+        cpu_percent: Some(3),
+    });
+    let news = rows.refresh(&Scope::one("idle-row"), || None, |_| Some(snoozed.clone()));
+    assert_eq!(news.profiles.unwrap()[0].idle, snoozed.summary.idle);
 }

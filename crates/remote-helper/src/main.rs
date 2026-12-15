@@ -16,6 +16,7 @@ mod crypt;
 mod direct_browser;
 mod direct_browser_addons;
 mod direct_browser_data;
+mod direct_browser_sleep;
 mod direct_browser_x11;
 mod direct_daemon;
 mod direct_env;

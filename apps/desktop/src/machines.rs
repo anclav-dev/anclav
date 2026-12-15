@@ -13,7 +13,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use anclav_app::{ActivityLog, AppError, LocalCrypt, ProfileStore, RuntimeStatus};
 #[cfg(test)]
 use anclav_domain::Location;
-use anclav_domain::{Profile, ProfileId};
+use anclav_domain::{IdleState, IdleStatus, Profile, ProfileId};
 
 use crate::Shared;
 use crate::core::Core;
@@ -74,8 +74,14 @@ pub struct Machines {
     refreshing: Mutex<HashSet<String>>,
     /// Local encrypted profiles with an idle container detach already in flight.
     detaching: Mutex<HashSet<String>>,
-    /// Rate-limited macOS notifications for crashes and critical exit drops.
-    notifier: crate::notify::Notifier,
+    /// Profiles currently in `IdleState::Grace` so OS grace notifications edge-trigger once.
+    grace_notified: Mutex<HashSet<String>>,
+}
+
+fn main_window_focused(app: &AppHandle) -> bool {
+    app.get_webview_window(crate::window::MAIN)
+        .and_then(|w| w.is_focused().ok())
+        == Some(true)
 }
 
 fn locked<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -124,10 +130,28 @@ impl Machines {
         locked(&self.rows).running_local_ids()
     }
 
+    /// Non-stopped local profile `(id, name)` pairs from the cache, or `None`
+    /// before the first full listing.
+    pub fn running_local_profiles(&self) -> Option<Vec<(ProfileId, String)>> {
+        locked(&self.rows).running_local_profiles()
+    }
+
     /// Cached summaries and server ids once the cache is initialized.
     pub fn cached_list(&self) -> Option<(Vec<ProfileSummary>, Vec<ProfileId>)> {
         let rows = locked(&self.rows);
         rows.initialized().then(|| (rows.list(), rows.server_ids()))
+    }
+
+    /// Edge-triggers `IdleState::Grace` per profile: returns `true` only when
+    /// `id` freshly enters `Grace`, and clears it when leaving `Grace` or stopping.
+    pub(crate) fn track_grace(&self, id: &str, in_grace: bool) -> bool {
+        let mut set = locked(&self.grace_notified);
+        if in_grace {
+            set.insert(id.to_owned())
+        } else {
+            set.remove(id);
+            false
+        }
     }
 
     /// A profile's row from its last reported status (never waking a VMM or
@@ -164,9 +188,25 @@ impl Machines {
             }
             let recorded = core.events.look_events(&profile.id, s, pure_image_older, doing);
             if let Ok(events) = &recorded {
-                self.notifier.on_events(profile, s, events);
+                app.state::<Shared>().notifier.on_events(profile, s, events);
+            }
+            let in_grace = !doing
+                && matches!(
+                    s,
+                    RuntimeStatus::Running {
+                        idle: Some(IdleStatus {
+                            state: IdleState::Grace,
+                            ..
+                        }),
+                        ..
+                    }
+                );
+            if self.track_grace(profile.id.as_str(), in_grace) && !main_window_focused(app) {
+                app.state::<Shared>().notifier.on_idle_grace(profile);
             }
             crate::events::told(app, core, &profile.id, recorded.map(|e| !e.is_empty()));
+        } else {
+            self.track_grace(profile.id.as_str(), false);
         }
         let mut row = profile_rows::row_of(profile, status, self.doing(profile.id.as_str()));
         row.summary.exit = views::exit_kind_for(&profile.exit, batch.saved_proxy(core, &profile.exit));
@@ -255,6 +295,10 @@ impl Machines {
             locked(&self.checks).retain(|id, _| {
                 now.iter()
                     .any(|p| p.id == *id && p.state == views::ProfileState::Running)
+            });
+            locked(&self.grace_notified).retain(|id| {
+                now.iter()
+                    .any(|p| p.id == *id && p.idle.is_some_and(|i| i.state == IdleState::Grace))
             });
             let _ = app.emit_to(crate::window::MAIN, PROFILES_EVENT, &now);
             let _ = app.emit_to(crate::tray::LABEL, PROFILES_EVENT, &now);

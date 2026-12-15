@@ -6,11 +6,11 @@ use crate::{
     browser_settings, browser_transfer, browser_update, browser_vault_paste, browser_window, bundle,
     clipboard, diagnostics, dir_picker, endpoints, entry, events, exits, external_apps, files,
     files_transfer, folders, harness_cache, harness_updates, harnesses, host_build, host_import,
-    idle_settings, image_download, ip_quality, journal, local_image, machines, mcp_clients, old_images,
-    overview, panic_lock, ports, privacy, processes, profile_create, profile_vault, profiles, project_review,
-    projects, proxies, proxy_export, reach, ready, secret_store, servers, servers_autostart, servers_wg,
-    settings, snapshots, start_resources, templates, terminal, terminal_script, terminal_settings,
-    terminal_window, transfer, tray, ui_settings, usage, wireguard_paste,
+    host_pressure, idle_settings, image_download, ip_quality, journal, local_image, machines, mcp_clients,
+    old_images, overview, panic_lock, ports, privacy, processes, profile_create, profile_vault, profiles,
+    project_review, projects, proxies, proxy_export, reach, ready, secret_store, servers, servers_autostart,
+    servers_wg, settings, snapshots, start_resources, templates, terminal, terminal_script,
+    terminal_settings, terminal_window, transfer, tray, ui_settings, usage, wireguard_paste,
 };
 
 #[expect(clippy::too_many_lines, reason = "the list of every command, one per line")]
@@ -86,7 +86,10 @@ pub(crate) fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + '
         harness_updates::set_update_harnesses,
         usage::usage,
         usage::disk_use,
+        host_pressure::host_pressure,
         idle_settings::set_idle,
+        idle_settings::set_profile_keep_awake,
+        idle_settings::snooze_profile_idle,
         profiles::new_device,
         profiles::set_exit,
         exits::set_exit_pin,
@@ -293,6 +296,7 @@ pub(crate) fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + '
         app_update::cancel_app_update,
         app_update::install_app_update,
         app_update::open_app_release_url,
+        app_update::open_github_repo,
         app_log::log_error,
     ]
 }

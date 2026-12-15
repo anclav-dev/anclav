@@ -227,7 +227,11 @@ impl Journal {
 
     /// Where the network sends its records: read on a thread of their own, so
     /// the network's thread never parses a body.
-    pub fn sink(self: &Arc<Self>, endpoints: Vec<Endpoint>) -> std::io::Result<anclav_net::RecordSink> {
+    pub fn sink(
+        self: &Arc<Self>,
+        endpoints: Vec<Endpoint>,
+        idle: Option<Arc<crate::idle::Idle>>,
+    ) -> std::io::Result<anclav_net::RecordSink> {
         let (tx, rx): (SyncSender<Record>, Receiver<Record>) = sync_channel(QUEUED);
         let me = Arc::clone(self);
         std::thread::Builder::new()
@@ -236,6 +240,9 @@ impl Journal {
                 for r in rx {
                     let redactor = me.redactor();
                     me.add(entry(&r, &endpoints, &redactor));
+                    if let Some(ref idle) = idle {
+                        idle.touch(anclav_domain::IdleReason::Network);
+                    }
                 }
             })?;
         let tx = Mutex::new(tx);

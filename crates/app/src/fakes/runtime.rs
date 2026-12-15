@@ -56,6 +56,7 @@ impl MachineRuntime for FakeRuntime {
                 memory_given_back: *self.given_back.borrow(),
                 reach: crate::MachineReach::Local,
                 ports: self.ports.borrow().clone(),
+                idle: *self.idle_status.borrow(),
             });
         }
         let last = *self.last.borrow();
@@ -103,11 +104,28 @@ impl MachineRuntime for FakeRuntime {
             .filter(|_| running)
             .map(|p| p.kernel.clone()))
     }
-    fn set_idle(&self, _: &ProfileId, idle: crate::boot::IdlePolicy) -> PortResult<bool> {
+    fn set_idle(&self, id: &ProfileId, idle: crate::boot::IdlePolicy) -> PortResult<bool> {
+        if self.fail_idle_for.borrow().as_ref() == Some(id) {
+            return Err(format!("{id}: unreachable").into());
+        }
+        self.idle_policies.borrow_mut().push(idle);
+        self.idle_policies_by_id.borrow_mut().push((id.clone(), idle));
         self.calls
             .borrow_mut()
             .push(format!("idle {:?}", idle.stop_after));
         Ok(self.running.borrow().is_some())
+    }
+    fn touch_activity(&self, _: &ProfileId, reason: anclav_domain::IdleReason) -> PortResult<()> {
+        self.idle_touches.borrow_mut().push(reason);
+        Ok(())
+    }
+    fn snooze_idle(&self, _: &ProfileId, duration: Duration) -> PortResult<bool> {
+        self.idle_snoozes.borrow_mut().push(duration);
+        Ok(self.running.borrow().is_some())
+    }
+    fn browser_viewer(&self, id: &ProfileId, active: bool) -> PortResult<()> {
+        self.browser_viewers.borrow_mut().push((id.clone(), active));
+        Ok(())
     }
     fn check_exit(&self, id: &ProfileId) -> PortResult<RuntimeStatus> {
         self.calls.borrow_mut().push("check exit".into());

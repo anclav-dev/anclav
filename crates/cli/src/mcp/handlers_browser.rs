@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use anclav_app::{BrowserService, BrowserStatus, MachineRuntime, ProfileStore, RuntimeStatus};
+use anclav_app::{BrowserStatus, MachineRuntime, ProfileStore, RuntimeStatus};
 use anclav_domain::{BrowserPage, BrowserUrl, ProfileId};
 use anclav_vmm_client::agent_browser::{RfbSessionPool, read_state, record_action};
 use anclav_vmm_client::rfb::{CapturedScreenshot, MouseButton};
@@ -16,6 +16,7 @@ use base64::engine::general_purpose::STANDARD;
 use serde_json::{Map, Value, json};
 
 use crate::ctx::Ctx;
+use crate::mcp::browser_lease::renew_browser_viewer;
 use crate::mcp::protocol::{ToolOutput, opt_bool, opt_i64, opt_str, opt_str_vec, opt_u64, req_str};
 
 const OPEN_TIMEOUT: Duration = Duration::from_secs(45);
@@ -113,6 +114,7 @@ fn require_ready(ctx: &Ctx, pool: &mut RfbSessionPool, id: &ProfileId) -> Result
         pool.drop_profile(id);
         bail!("Browser is not running in profile '{id}'. Call browser action 'open' first.");
     }
+    renew_browser_viewer(ctx, id);
     Ok(target)
 }
 
@@ -151,8 +153,9 @@ fn open(c: &mut Call<'_>) -> Result<ToolOutput> {
     let page = url
         .map(|u| BrowserUrl::try_from(u.to_owned()).map(BrowserPage::Web))
         .transpose()?;
-    let svc = BrowserService::new(&c.ctx.profiles, &c.ctx.runtime, &c.ctx.images);
+    let svc = c.ctx.browser();
     svc.open(c.id, page, &mut rand::rng())?;
+    renew_browser_viewer(c.ctx, c.id);
 
     let deadline = Instant::now();
     loop {

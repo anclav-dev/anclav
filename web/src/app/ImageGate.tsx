@@ -77,7 +77,7 @@ export function ImageGate({ reopenTick = 0, onInstalled, onCreateFirstProfile, o
   }
   const hasProfiles = state.status === 'ready' ? state.profiles.length > 0 : undefined
   return (
-    <Suspense fallback={<div data-start-screen className="fixed inset-0 z-gate bg-chrome" />}>
+    <Suspense fallback={<div data-start-screen data-image-gate className="fixed inset-0 z-gate bg-chrome" />}>
       <NoImageScreen
         initialSshConfig={gate.sshWriteConfig}
         hasProfiles={hasProfiles}

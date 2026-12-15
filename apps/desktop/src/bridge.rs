@@ -180,6 +180,11 @@ impl Bridges {
         self.streams().get(&key).is_some_and(|s| s.owner == owner)
     }
 
+    /// Returns the owner (profile id) of `key`, if the stream is still open.
+    pub fn owner(&self, key: u64) -> Option<String> {
+        self.streams().get(&key).map(|s| s.owner.clone())
+    }
+
     /// Ends every stream of `owner` (the page that showed them is gone).
     pub fn close_owned(&self, owner: &str) {
         let mine: Vec<Stream> = {

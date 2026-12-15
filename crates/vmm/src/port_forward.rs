@@ -11,7 +11,7 @@ use std::io::Write;
 use std::net::{Ipv4Addr, Shutdown, TcpListener};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 
@@ -75,6 +75,7 @@ pub struct PortManager {
     board: Arc<StatusBoard>,
     state: Mutex<PortState>,
     active_conns: Arc<AtomicUsize>,
+    live_bytes: Arc<AtomicU64>,
 }
 
 impl PortManager {
@@ -89,7 +90,13 @@ impl PortManager {
                 forwards: BTreeMap::new(),
             }),
             active_conns: Arc::new(AtomicUsize::new(0)),
+            live_bytes: Arc::new(AtomicU64::new(0)),
         })
+    }
+
+    /// Lock-free counter of bytes relayed through forwarded localhost ports.
+    pub fn live_bytes(&self) -> Arc<AtomicU64> {
+        Arc::clone(&self.live_bytes)
     }
 
     /// Replaces the guest's detected listening ports, closing forwards for ports
@@ -214,7 +221,7 @@ impl PortManager {
             .map_err(|e| format!("configure wake channel for port {guest_port}: {e}"))?;
         let stop = Arc::new(AtomicBool::new(false));
         let thread_stop = Arc::clone(&stop);
-        let live_conns = Arc::new(LiveConns::default());
+        let live_conns = Arc::new(LiveConns::new(Arc::clone(&self.live_bytes)));
         let thread_live = Arc::clone(&live_conns);
         let socket = self.ports_socket.clone();
         let active = Arc::clone(&self.active_conns);

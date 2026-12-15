@@ -1,9 +1,12 @@
-//! Native macOS notifications for unexpected VM crashes and critical exit drops.
+//! Native OS notifications for unexpected VM crashes, critical exit drops,
+//! 60-second idle grace warnings, and low-battery stops.
 //!
-//! Uses `/usr/bin/osascript` with `on run argv` so user/profile strings are
-//! passed strictly as argv parameters and NEVER interpolated into `AppleScript`
-//! source code (zero injection risk, works reliably in unsigned/ad-hoc `.app`
-//! bundles without Developer ID provisioning). Non-macOS targets are a no-op.
+//! - macOS: `/usr/bin/osascript` with `on run argv` so user/profile strings are
+//!   passed strictly as argv parameters and NEVER interpolated into `AppleScript`
+//!   source code (zero injection risk, works reliably in unsigned/ad-hoc `.app`
+//!   bundles without Developer ID provisioning).
+//! - Linux: `notify-send --app-name=anclav -- <title> <body>` (strictly `--`
+//!   separated argv, zero shell interpolation, silently ignored if absent).
 
 use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
@@ -25,6 +28,8 @@ const PIN_PENDING_CODE: &str = "exitPinPending";
 pub enum NotifyKind {
     VmCrash,
     ExitDrop,
+    IdleGrace,
+    LowBattery,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -34,7 +39,7 @@ pub struct Alert {
     pub body: String,
 }
 
-/// Rate-limited macOS notification dispatcher (per `(profile_id, kind)`).
+/// Rate-limited OS notification dispatcher (per `(profile_id, kind)`).
 #[derive(Debug, Default)]
 pub struct Notifier {
     last_sent: Mutex<HashMap<(String, NotifyKind), Instant>>,
@@ -47,6 +52,19 @@ impl Notifier {
         for alert in detect_alerts(profile, status, events) {
             self.send(profile.id.as_str(), alert);
         }
+    }
+
+    /// Posts a native notification when a profile enters the 60-second idle grace countdown.
+    pub fn on_idle_grace(&self, profile: &Profile) {
+        self.send(profile.id.as_str(), idle_grace_alert(profile));
+    }
+
+    /// Posts a native notification when low battery initiates stopping local machines.
+    pub fn on_low_battery(&self, percent: u8, count: usize) {
+        if count == 0 {
+            return;
+        }
+        self.send("__host__", low_battery_alert(percent, count));
     }
 
     fn send(&self, profile_id: &str, alert: Alert) {
@@ -77,6 +95,41 @@ impl Notifier {
     }
 }
 
+fn profile_label(profile: &Profile) -> String {
+    let name = sanitize_text(&profile.name, 48);
+    if name.is_empty() {
+        profile.id.as_str().to_owned()
+    } else {
+        name
+    }
+}
+
+/// Builds the native alert shown when a machine enters its 60-second idle grace window.
+#[must_use]
+pub(crate) fn idle_grace_alert(profile: &Profile) -> Alert {
+    let label = profile_label(profile);
+    Alert {
+        kind: NotifyKind::IdleGrace,
+        title: format!("anclav: {label} will stop in 1 minute"),
+        body: "Open anclav to snooze or keep it awake.".into(),
+    }
+}
+
+/// Builds the native alert shown when low battery triggers stopping local machines.
+#[must_use]
+pub(crate) fn low_battery_alert(percent: u8, count: usize) -> Alert {
+    let body = if count == 1 {
+        format!("Battery at {percent}%. Stopping 1 local machine.")
+    } else {
+        format!("Battery at {percent}%. Stopping {count} local machines.")
+    };
+    Alert {
+        kind: NotifyKind::LowBattery,
+        title: "anclav: Low battery".into(),
+        body,
+    }
+}
+
 /// Extracts high-value failure alerts from newly recorded machine events.
 ///
 /// - Unexpected VM crash: local VM stopped with `by=crash`, or stopped outside
@@ -89,12 +142,8 @@ pub(crate) fn detect_alerts(
     events: &[MachineEvent],
 ) -> Vec<Alert> {
     let mut alerts = Vec::new();
-    let name = sanitize_text(&profile.name, 48);
-    let label = if name.is_empty() {
-        profile.id.as_str()
-    } else {
-        name.as_str()
-    };
+    let label = profile_label(profile);
+    let label = label.as_str();
 
     for ev in events {
         match ev.kind {
@@ -228,12 +277,10 @@ fn dispatch_os_notification(title: String, body: String) {
     if crate::window::test_copy() {
         return;
     }
-    let Some(bin) = ["/usr/bin/notify-send", "/usr/local/bin/notify-send"]
+    let bin = ["/usr/bin/notify-send", "/usr/local/bin/notify-send"]
         .into_iter()
         .find(|p| Path::new(p).is_file())
-    else {
-        return;
-    };
+        .unwrap_or("notify-send");
     let _ = std::thread::Builder::new().name("notify".into()).spawn(move || {
         let _ = Command::new(bin)
             .args(["--app-name=anclav", "--", &title, &body])
@@ -248,85 +295,5 @@ fn dispatch_os_notification(title: String, body: String) {
 fn dispatch_os_notification(_title: String, _body: String) {}
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn stopped(last: Option<MachinePhase>, idle: bool) -> RuntimeStatus {
-        RuntimeStatus::Stopped {
-            last,
-            applied_revision: Some(1),
-            error: None,
-            idle,
-        }
-    }
-
-    #[test]
-    fn sanitize_text_strips_controls_secrets_and_ips() {
-        let dirty = "Alert\"\n\x07Bearer sk-ant-secret12345678\tfrom 203.0.113.9 /Users/alice";
-        let clean = sanitize_text(dirty, 180);
-        assert!(!clean.contains('\n') && !clean.contains('\x07') && !clean.contains('\t'));
-        assert!(!clean.contains("sk-ant-secret12345678"), "{clean}");
-        assert!(!clean.contains("203.0.113.9"), "{clean}");
-        assert!(!clean.contains("alice"), "{clean}");
-        // Quotes are harmless in argv mode and stay plain characters.
-        assert!(clean.contains("Alert\""));
-    }
-
-    #[test]
-    fn cooldown_rate_limits_per_profile_and_kind() {
-        let notifier = Notifier::default();
-        let t0 = Instant::now();
-        assert!(notifier.allow("work", NotifyKind::VmCrash, t0));
-        assert!(!notifier.allow("work", NotifyKind::VmCrash, t0 + Duration::from_secs(10)));
-        // Different kind or different profile is still allowed.
-        assert!(notifier.allow("work", NotifyKind::ExitDrop, t0 + Duration::from_secs(10)));
-        assert!(notifier.allow("other", NotifyKind::VmCrash, t0 + Duration::from_secs(10)));
-        // After cooldown expires, allowed again.
-        assert!(notifier.allow("work", NotifyKind::VmCrash, t0 + COOLDOWN));
-    }
-
-    #[test]
-    fn crash_detection_ignores_user_stop_idle_stop_and_orderly_cli_stop() {
-        let p = crate::views::tests::profile("work");
-        let by_you = vec![MachineEvent::new(EventKind::Stopped).fact("by", "you")];
-        assert!(detect_alerts(&p, &stopped(Some(MachinePhase::Stopping), false), &by_you).is_empty());
-
-        let by_idle = vec![MachineEvent::new(EventKind::Stopped).fact("by", "idle")];
-        assert!(detect_alerts(&p, &stopped(Some(MachinePhase::Stopping), true), &by_idle).is_empty());
-
-        let cli_stop = vec![MachineEvent::new(EventKind::Stopped).fact("by", "outside")];
-        assert!(detect_alerts(&p, &stopped(Some(MachinePhase::Stopping), false), &cli_stop).is_empty());
-
-        // Unexpected crash with error (`by=crash`) notifies.
-        let crash = vec![MachineEvent::new(EventKind::Stopped).fact("by", "crash")];
-        let alerts = detect_alerts(&p, &stopped(Some(MachinePhase::Failed), false), &crash);
-        assert_eq!(alerts.len(), 1);
-        assert_eq!(alerts[0].kind, NotifyKind::VmCrash);
-
-        // Hard SIGKILL while Ready (`by=outside`, `last=Ready`, `idle=false`) notifies.
-        let hard_kill = vec![MachineEvent::new(EventKind::Stopped).fact("by", "outside")];
-        let alerts = detect_alerts(&p, &stopped(Some(MachinePhase::Ready), false), &hard_kill);
-        assert_eq!(alerts.len(), 1);
-        assert_eq!(alerts[0].kind, NotifyKind::VmCrash);
-    }
-
-    #[test]
-    fn exit_drop_notifies_on_pin_mismatch_and_proxy_drop_but_skips_pin_pending() {
-        let p = crate::views::tests::profile("work");
-        let status = stopped(None, false);
-
-        let pending = vec![MachineEvent::new(EventKind::ExitDown).fact("why", "exitPinPending")];
-        assert!(detect_alerts(&p, &status, &pending).is_empty());
-
-        let mismatch = vec![MachineEvent::new(EventKind::ExitDown).fact("why", "exitPinMismatch")];
-        let alerts = detect_alerts(&p, &status, &mismatch);
-        assert_eq!(alerts.len(), 1);
-        assert_eq!(alerts[0].kind, NotifyKind::ExitDrop);
-        assert!(alerts[0].title.contains("exit blocked"), "{:?}", alerts[0]);
-
-        let down = vec![MachineEvent::new(EventKind::ExitDown).fact("why", "proxyUnreachable")];
-        let alerts = detect_alerts(&p, &status, &down);
-        assert_eq!(alerts.len(), 1);
-        assert_eq!(alerts[0].kind, NotifyKind::ExitDrop);
-    }
-}
+#[path = "notify_tests.rs"]
+mod tests;

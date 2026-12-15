@@ -7,14 +7,14 @@
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 
-use anclav_app::IdlePolicy;
 use anclav_domain::EntryRoute;
 use serde::{Deserialize, Serialize};
 
 use crate::json;
 use crate::layout::Layout;
+pub use crate::settings_idle::IdleSettings;
 use crate::store_settings::SecretStoreSettings;
 use crate::terminal_settings::TerminalSettings;
 
@@ -117,46 +117,6 @@ pub struct ImageSource {
 pub struct WindowSize {
     pub width: u32,
     pub height: u32,
-}
-
-/// Half an hour without use: a break, not a pause.
-const DEFAULT_STOP_AFTER_S: u32 = 30 * 60;
-/// Three minutes without use: whatever ran is done for now; the next use reads
-/// its files again from the disk (a browser reopens in ~1 s instead of 0.3 s).
-const DEFAULT_GIVE_BACK_AFTER_S: u32 = 3 * 60;
-
-/// What a running machine does when nothing in it is used (no ssh session, no
-/// browser, no install, no sync moving files).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct IdleSettings {
-    /// It stops, the orderly way, after `stop_after_s`.
-    pub stop: bool,
-    pub stop_after_s: u32,
-    /// It gives the host back what memory it can after `give_back_after_s`.
-    pub give_back_memory: bool,
-    pub give_back_after_s: u32,
-}
-
-impl Default for IdleSettings {
-    fn default() -> Self {
-        Self {
-            stop: true,
-            stop_after_s: DEFAULT_STOP_AFTER_S,
-            give_back_memory: true,
-            give_back_after_s: DEFAULT_GIVE_BACK_AFTER_S,
-        }
-    }
-}
-
-impl IdleSettings {
-    pub fn policy(&self) -> IdlePolicy {
-        let after = |on: bool, s: u32| on.then(|| Duration::from_secs(u64::from(s)));
-        IdlePolicy {
-            give_back_after: after(self.give_back_memory, self.give_back_after_s),
-            stop_after: after(self.stop, self.stop_after_s),
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

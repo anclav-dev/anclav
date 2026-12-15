@@ -8,8 +8,8 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anclav_app::{
-    BrowserCap, BrowserService, BrowserTransferService, MachinePhase, MachineRuntime, ProfileStore,
-    RuntimeStatus, SessionTransferRequest, SessionTransferResult, StagedTransfer, generate_transfer_id,
+    BrowserCap, BrowserTransferService, MachinePhase, MachineRuntime, ProfileStore, RuntimeStatus,
+    SessionTransferRequest, SessionTransferResult, StagedTransfer, generate_transfer_id,
     summarize_staged_domains, validate_transfer_parts,
 };
 use anclav_domain::Profile;
@@ -161,7 +161,7 @@ impl HostBackend for CtxBackend<'_> {
             .list()
             .map_err(anyhow::Error::from_boxed)
             .context("list profiles")?;
-        let browser = BrowserService::new(&self.0.profiles, &self.0.runtime, &self.0.images);
+        let browser = self.0.browser();
         Ok(profile_summaries(&profiles, |p| {
             self.0.runtime.status(&p.id).map_or((false, false), |status| {
                 transfer_readiness(browser.capability(p, &status), &status)
@@ -170,7 +170,7 @@ impl HostBackend for CtxBackend<'_> {
     }
 
     fn transfer(&self, request: &SessionTransferRequest) -> Result<SessionTransferResult> {
-        let browser = BrowserService::new(&self.0.profiles, &self.0.runtime, &self.0.images);
+        let browser = self.0.browser();
         let svc = BrowserTransferService::new(browser);
         Ok(svc.transfer(request, &mut rand::rng())?)
     }

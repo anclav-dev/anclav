@@ -134,6 +134,14 @@ pub struct FakeRuntime {
     pub accounts: RefCell<FakeAccounts>,
     /// The machine's processes.
     pub processes: RefCell<FakeProcesses>,
+    /// Idle monitor status and idle control calls recorded by tests.
+    pub idle_status: RefCell<Option<anclav_domain::IdleStatus>>,
+    pub idle_policies: RefCell<Vec<crate::boot::IdlePolicy>>,
+    pub idle_policies_by_id: RefCell<Vec<(ProfileId, crate::boot::IdlePolicy)>>,
+    pub idle_touches: RefCell<Vec<anclav_domain::IdleReason>>,
+    pub idle_snoozes: RefCell<Vec<std::time::Duration>>,
+    pub browser_viewers: RefCell<Vec<(ProfileId, bool)>>,
+    pub fail_idle_for: RefCell<Option<ProfileId>>,
 }
 
 impl FakeRuntime {

@@ -179,6 +179,7 @@ fn status_fast_path_reads_control_socket_without_invoking_ssh() {
                 install: None,
                 memory_given_back: 0,
                 ports: vec![],
+                idle: None,
             },
         };
         let mut out = serde_json::to_vec(&answer).unwrap();
@@ -273,6 +274,7 @@ fn cli_with_state_root_never_spawns_sync_on_status_and_reads_unsynced_state() {
                 install: None,
                 memory_given_back: 0,
                 ports: vec![],
+                idle: None,
             },
         };
         let mut out = serde_json::to_vec(&answer).unwrap();

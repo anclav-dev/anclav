@@ -124,7 +124,7 @@ describe('Wave 3B: Overview, ProfileHeader, Modules 2x2 & Spotlight', () => {
     api.appSettings = async () => ({
       image: { id: 'debian-13', kernel: 'Linux 6.12', built: '2026-12-12', sizeMib: 1024, outdated: false, hasBrowser: true },
       oldImages: { count: 0, bytes: 0, removeOnImport: true },
-      idle: { stop: true, stopMinutes: 30, giveBackMemory: true },
+      idle: { stop: true, stopMinutes: 30, giveBackMemory: true, browserSleep: true, browserSleepMinutes: 10, tabDiscard: true, tabDiscardMinutes: 15, batteryShorterIdle: true, batteryStopMinutes: 10, lowBatteryStopPercent: 0 },
       updateHarnesses: true, menuBarIcon: true,
       ssh: { writeConfig: false, configPath: '~/.ssh/config', includeLine: '' },
       privacy: { keepDays: 7, usedMib: 0, fileMib: 5, stripUploadMetadata: false },
@@ -167,6 +167,8 @@ describe('Wave 3B: Overview, ProfileHeader, Modules 2x2 & Spotlight', () => {
     const terminalBtn = screen.getByRole('button', { name: /Terminal/ })
     const browserBtn = screen.getByRole('button', { name: 'Browser' })
     const moreBtn = screen.getByRole('button', { name: 'More for Wave 3B' })
+    assert.ok(screen.getByRole('button', { name: 'Connect app' }).className.includes('bg-primary'))
+    assert.equal(screen.queryByRole('button', { name: 'Choose editor' }), null)
     assert.ok(filesBtn.className.includes('border-transparent'))
     assert.ok(terminalBtn.className.includes('border-transparent'))
     assert.ok(browserBtn.className.includes('border-transparent'))

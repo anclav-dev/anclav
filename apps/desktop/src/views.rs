@@ -12,6 +12,8 @@ use serde::Serialize;
 
 #[path = "check_views.rs"]
 mod check_views;
+#[path = "idle_views.rs"]
+mod idle_views;
 pub use crate::browser::{BrowserCap, BrowserView};
 pub use crate::device_views::{
     CpuModelOption, DeviceChoices, DeviceView, Hardware, ResourcesView, SizesView, cpu_models, device,
@@ -19,6 +21,7 @@ pub use crate::device_views::{
 };
 use crate::error::{Code, CommandError};
 pub use check_views::{CheckView, FindingView, check, finding};
+pub use idle_views::IdleStatusView;
 
 /// Where a profile's machine is in its life.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -173,6 +176,11 @@ pub struct ProfileSummary {
     pub vault_enabled: bool,
     /// The optional components it has (ADR 0018): `["browser"]` or none.
     pub components: Components,
+    /// Keeps the machine from stopping automatically when idle.
+    pub keep_awake: bool,
+    /// Live smart idle state while the machine is running.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub idle: Option<IdleStatusView>,
 }
 
 pub fn summary(profile: &Profile, status: &RuntimeStatus, doing: Option<Doing>) -> ProfileSummary {
@@ -229,6 +237,8 @@ pub fn summary(profile: &Profile, status: &RuntimeStatus, doing: Option<Doing>) 
         agents_enabled: profile.agents_enabled,
         vault_enabled: profile.vault_enabled,
         components: profile.components.clone(),
+        keep_awake: profile.keep_awake,
+        idle: idle_views::idle_status(status, doing),
     }
 }
 

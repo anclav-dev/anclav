@@ -186,7 +186,7 @@ export const zhSettings: Record<string, string> = {
   'appearance colours palette background surface sidebar panels foreground accent theme code syntax font typography motion contrast popups': '外观 颜色 调色板 背景 表面 侧边栏 面板 前景 强调色 主题 代码 语法 字体 排版 动效 对比度 弹窗',
   'terminal shell font size line cursor scrollback copy paste option meta bell window greeting welcome logo': '终端 shell 字体 大小 行高 光标 回滚 复制 粘贴 option meta 提示音 窗口 欢迎 标志',
   'shortcuts keys hotkeys sidebar settings new profile panic lock': '快捷键 按键 侧边栏 设置 新建配置文件 紧急锁定',
-  'idle unused stop memory minutes sleep agents update automatically vm runtime image kernel debian import build version storage cache installers binary disk space clear': '空闲 未使用 停止 内存 分钟 休眠 代理 自动更新 vm 运行时 镜像 内核 debian 导入 构建 版本 存储 缓存 安装程序 二进制 磁盘空间 清除',
+  'idle unused stop memory minutes sleep browser tabs discard battery power agents update automatically vm runtime image kernel debian import build version storage cache installers binary disk space clear': '空闲 未使用 停止 内存 分钟 休眠 浏览器 标签页 卸载 电池 电源 代理 自动更新 vm 运行时 镜像 内核 debian 导入 构建 版本 存储 缓存 安装程序 二进制 磁盘空间 清除',
   'proxy socks5 http exit library import bulk check ping country entry hop hide proxy ip tor wireguard ssh tunnel reputation quality ipqs ipdata abuseipdb api keys': '代理 socks5 http 出口 库 导入 批量 检查 延迟 国家 入口跳 隐藏 代理 ip tor wireguard ssh 隧道 信誉 质量 ipqs ipdata abuseipdb api 密钥',
   'secrets secret store passwords keys keychain 1password bitwarden password manager vault folder collection unlock move recovery panic lock connection log days size clear logs history privacy metadata exif gps upload strip': '密钥 密钥库 密码 keychain 1password bitwarden 密码管理器 保险库 文件夹 集合 解锁 迁移 恢复 紧急锁定 连接日志 天数 大小 清除 日志 历史 隐私 元数据 exif gps 上传 去除',
   'ssh config host include agent cursor zed claude code claude desktop orca t3 opencode herdr terminal mcp model context protocol stdio tools extension preview cookies session transfer chrome brave firefox remote servers beta linux kvm route around the clock': 'ssh config 主机 include 代理 cursor zed claude code claude desktop orca t3 opencode herdr 终端 mcp model context protocol stdio 工具 扩展 预览 cookies 会话传输 chrome brave firefox 远程服务器 beta linux kvm 路由 全天候',
@@ -217,8 +217,6 @@ export const zhSettings: Record<string, string> = {
   'Checks runtime, guest image, secret store, integrations, and local disk space.': '检查运行时、系统镜像、密钥库、集成以及本地磁盘空间。',
   'Running system health checks': '正在运行系统健康检查',
   'Run again': '重新检查',
-  'Default editor': '默认编辑器',
-  'Opened by the main action button in a running profile.': '在运行中的配置文件中点击主操作按钮时打开。',
   'Automatic': '自动',
   'Editors': '编辑器',
 }

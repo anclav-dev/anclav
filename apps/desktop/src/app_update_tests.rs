@@ -43,6 +43,14 @@ fn open_verified_release_url_rejects_non_allowlisted_urls_without_spawning() {
 }
 
 #[test]
+fn github_repo_url_is_pinned_and_rejected_by_release_url_allowlist() {
+    assert_eq!(GITHUB_REPO_URL, "https://github.com/anclav-dev/anclav");
+    let err = open_verified_release_url(GITHUB_REPO_URL).unwrap_err();
+    assert_eq!(err.code, Code::AppUpdate);
+    assert_eq!(err.params.get("why").map(String::as_str), Some("malformed"));
+}
+
+#[test]
 fn update_check_rejects_bad_signature_and_malformed_without_github_fallback() {
     let mut fallback_called = false;
     let bad_sig = resolve_update_check("0.2.0", Err(ReleaseError::BadSignature), |_| {

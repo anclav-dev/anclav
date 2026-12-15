@@ -5,6 +5,7 @@
 use std::os::unix::net::UnixStream;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
+use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
@@ -188,8 +189,9 @@ pub fn with_journal(
     entry_secrets: ExitSecrets,
     local: anclav_net::LocalRoutes,
     kept: &Arc<crate::journal::Journal>,
+    idle: &Arc<crate::idle::Idle>,
 ) -> Result<(anclav_net::Config, Option<String>)> {
-    let (watch, pem) = match journal(spec, run_dir, kept)? {
+    let (watch, pem) = match journal(spec, run_dir, kept, idle)? {
         Some((w, a)) => (Some(w), Some(a.certificate_pem().to_owned())),
         None => (None, None),
     };
@@ -198,7 +200,12 @@ pub fn with_journal(
 
 type Watching = (Arc<anclav_net::Journal>, Arc<anclav_net::Authority>);
 
-fn journal(spec: &VmSpec, run_dir: &Path, kept: &Arc<crate::journal::Journal>) -> Result<Option<Watching>> {
+fn journal(
+    spec: &VmSpec,
+    run_dir: &Path,
+    kept: &Arc<crate::journal::Journal>,
+    idle: &Arc<crate::idle::Idle>,
+) -> Result<Option<Watching>> {
     if !spec.journal.on || spec.boot != BootMode::Run || matches!(spec.network.exit, PublicExit::WireGuard(_))
     {
         return Ok(None);
@@ -216,7 +223,9 @@ fn journal(spec: &VmSpec, run_dir: &Path, kept: &Arc<crate::journal::Journal>) -
         anclav_net::Authority::new(&names, std::time::SystemTime::now())
             .context("make the machine's authority")?,
     );
-    let sink = kept.sink(spec.endpoints.clone()).context("start the journal")?;
+    let sink = kept
+        .sink(spec.endpoints.clone(), Some(Arc::clone(idle)))
+        .context("start the journal")?;
     let net = anclav_net::Journal::new(
         Some(Arc::clone(&authority)),
         hosts,
@@ -266,6 +275,8 @@ pub struct NetAsks {
     pub locate: anclav_net::Locate,
     pub pin: anclav_net::PinControl,
     pub tor: anclav_net::TorControl,
+    /// Lock-free counter of live guest NIC bytes (read + write) for idle probes.
+    pub live_bytes: Arc<AtomicU64>,
 }
 
 /// A lookup's outcome as the status keeps it.
@@ -309,6 +320,7 @@ pub fn start(
         locate: net.locate(),
         pin: net.pin_control(),
         tor: net.tor_control(),
+        live_bytes: net.live_bytes(),
     };
     let board = Arc::clone(board);
     std::thread::Builder::new()

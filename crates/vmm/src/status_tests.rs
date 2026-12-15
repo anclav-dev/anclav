@@ -115,3 +115,88 @@ fn a_new_open_forgets_the_browsers_last_failure_only() {
     b.forget_browser_failure();
     assert_eq!(b.get().browser, None);
 }
+
+#[test]
+fn idle_status_mirrors_only_on_meaningful_transitions_or_15s_deadline_shifts() {
+    use anclav_domain::{IdleReason, IdleState};
+    let (d, b) = board();
+    let file = d.path().join("status.json");
+    let base = IdleStatus {
+        state: IdleState::Idle,
+        last_reason: Some(IdleReason::Ssh),
+        stop_at_s: Some(1_800_001_000),
+        cpu_percent: Some(2),
+    };
+    b.set_idle(Some(base));
+    let on_disk: VmStatus = read_json(&file).unwrap();
+    assert_eq!(on_disk.idle, Some(base));
+
+    // Small deadline shift (< 15s) does NOT rewrite status.json.
+    std::fs::remove_file(&file).unwrap();
+    b.set_idle(Some(IdleStatus {
+        stop_at_s: Some(1_800_001_014),
+        ..base
+    }));
+    assert!(!file.exists(), "must not mirror small stop_at_s drift");
+
+    // Shift >= 15s mirrors immediately.
+    b.set_idle(Some(IdleStatus {
+        stop_at_s: Some(1_800_001_015),
+        ..base
+    }));
+    assert!(file.exists(), "shift >= 15s must mirror");
+
+    // Entering Grace or KeepAwake mirrors immediately regardless of stop_at_s.
+    std::fs::remove_file(&file).unwrap();
+    b.set_idle(Some(IdleStatus {
+        state: IdleState::Grace,
+        stop_at_s: Some(1_800_001_015),
+        ..base
+    }));
+    assert!(file.exists(), "entering Grace must mirror immediately");
+
+    std::fs::remove_file(&file).unwrap();
+    b.set_idle(Some(IdleStatus {
+        state: IdleState::KeepAwake,
+        stop_at_s: None,
+        ..base
+    }));
+    assert!(file.exists(), "entering KeepAwake must mirror immediately");
+
+    // CPU percentage or reason change mirrors immediately.
+    std::fs::remove_file(&file).unwrap();
+    b.set_idle(Some(IdleStatus {
+        state: IdleState::KeepAwake,
+        last_reason: Some(IdleReason::Network),
+        stop_at_s: None,
+        cpu_percent: Some(2),
+    }));
+    assert!(file.exists(), "last_reason change must mirror");
+
+    // CPU jitter < 5% does NOT mirror; >= 5% or Option presence flip mirrors immediately.
+    std::fs::remove_file(&file).unwrap();
+    b.set_idle(Some(IdleStatus {
+        state: IdleState::KeepAwake,
+        last_reason: Some(IdleReason::Network),
+        stop_at_s: None,
+        cpu_percent: Some(6),
+    }));
+    assert!(!file.exists(), "cpu_percent jitter < 5% must not mirror");
+
+    b.set_idle(Some(IdleStatus {
+        state: IdleState::KeepAwake,
+        last_reason: Some(IdleReason::Network),
+        stop_at_s: None,
+        cpu_percent: Some(7),
+    }));
+    assert!(file.exists(), "cpu_percent shift >= 5% must mirror");
+
+    std::fs::remove_file(&file).unwrap();
+    b.set_idle(Some(IdleStatus {
+        state: IdleState::KeepAwake,
+        last_reason: Some(IdleReason::Network),
+        stop_at_s: None,
+        cpu_percent: None,
+    }));
+    assert!(file.exists(), "cpu_percent Some -> None flip must mirror");
+}

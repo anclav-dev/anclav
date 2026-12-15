@@ -75,6 +75,7 @@ fn fake_vmm_entry() {
         install: None,
         memory_given_back: 0,
         ports: vec![],
+        idle: None,
     };
     write_json_atomic(&dir.join(STATUS_FILE), &status).unwrap();
     let _ = std::fs::remove_file(dir.join(CONTROL_SOCKET));
@@ -178,6 +179,7 @@ impl Machine {
             ephemeral_expires_at: None,
             notes: None,
             tags: vec![],
+            keep_awake: false,
         };
         let image = BaseImage {
             id: "test".into(),
@@ -243,6 +245,7 @@ fn leave_stale_files(dir: &Path) {
         install: None,
         memory_given_back: 0,
         ports: vec![],
+        idle: None,
     };
     write_json_atomic(&dir.join(STATUS_FILE), &old).unwrap();
 }

@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use anclav_domain::{EntryRoute, HostBuildMode, Profile, ProfileId};
 
-use crate::boot::{BootMode, BootPlan};
+use crate::boot::{BootMode, BootPlan, IdlePolicy};
 use crate::browser_install::forget_data_now;
 use crate::browser_update::active_browser_override;
 use crate::entry::{EntryTunnel, check_entry_ready, resolve_boot_entry};
@@ -165,11 +165,21 @@ where
         };
         let state = self.store.state(id).step("load machine state")?;
         let key = self.keys.ensure(id).step("prepare the ssh key")?;
-        let plan = BootPlan::for_direct_host(profile, key, secrets);
+        let mut plan = BootPlan::for_direct_host(profile, key, secrets);
+        plan.idle = IdlePolicy {
+            give_back_after: None,
+            stop_after: None,
+            keep_awake: false,
+            browser_sleep_after: self.idle.browser_sleep_after,
+        };
         let started: Result<StartOutcome, AppError> = (|| {
             self.runtime.start(id, &plan).step("start the machine")?;
             drop(locked);
-            self.await_ready(id, &state, false, 0.0, t)
+            let outcome = self.await_ready(id, &state, false, 0.0, t)?;
+            if plan.idle.browser_sleep_after.is_some() {
+                let _ = self.runtime.set_idle(id, plan.idle);
+            }
+            Ok(outcome)
         })();
         if started.is_err() {
             let _ = self.runtime.stop(id, STOP_TIMEOUT);
@@ -235,7 +245,7 @@ where
         let exit = resolve_exit_with(now, secrets.exit, self.vault, self.proxies)?;
         let mut plan =
             BootPlan::new(BootMode::Run, now, exit, image, disk, key, root_uuid).with_secrets(sessions);
-        plan.idle = self.idle;
+        plan.idle = self.idle.for_profile(now.keep_awake);
         plan = attach_host_build(plan, now, host_build)?;
         let fonts = fonts_for(now, self.disks)?;
         plan.browser_fonts = fonts.as_ref().map(|(_, path)| path.clone());

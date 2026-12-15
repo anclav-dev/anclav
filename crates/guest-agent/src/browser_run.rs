@@ -12,7 +12,7 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, PoisonError};
 use std::time::{Duration, Instant};
 
-use anclav_domain::{BrowserFault, BrowserPage};
+use anclav_domain::{BrowserFault, BrowserPage, TAB_SLEEPER_USER_CHROME_PREF};
 use anclav_guest_protocol::{BrowserCommand, BrowserState};
 use anyhow::{Context, Result, bail};
 
@@ -54,14 +54,21 @@ impl Browser {
             fonts: system,
             font_disk,
             udp,
+            tab_discard_minutes,
         } = command
         else {
             return Ok(());
         };
-        let prefs = format!("{}{prefs}", http3_pref(udp));
+        let chrome_pref = if tab_discard_minutes > 0
+            && !prefs.contains("toolkit.legacyUserProfileCustomizations.stylesheets")
+        {
+            TAB_SLEEPER_USER_CHROME_PREF
+        } else {
+            ""
+        };
+        let prefs = format!("{}{chrome_pref}{prefs}", http3_pref(udp));
         let (config, url) = (config.as_str(), url.as_ref());
-        // One asked to close is ending: it is waited for, and a fresh one
-        // starts, never a page handed to it.
+        // Wait for an in-flight close before starting fresh.
         let limit = deadline.left()?.min(CLOSE_LIMIT);
         let (run, waited) = self
             .changed
@@ -78,7 +85,8 @@ impl Browser {
         }
         drop(run);
         mount_layer(deadline).context("the browser's layer")?;
-        self.prepare(&prefs).context("the browser's folders")?;
+        self.prepare(&prefs, tab_discard_minutes)
+            .context("the browser's folders")?;
         let ov_dir = browser_override::prepare_override(&Deadline::after(OVERRIDE_PREPARE_LIMIT))
             .context("the browser's update")?;
         let fonts = browser_layer::fonts(system, font_disk, ov_dir.as_deref(), &Deadline::after(ASK_LIMIT))
@@ -311,7 +319,7 @@ impl Browser {
     /// The screen's folder (only the user and root) and the browser's profile
     /// with the persona's preferences, without the answers an earlier run
     /// filed to its POST requests.
-    fn prepare(&self, prefs: &str) -> Result<()> {
+    fn prepare(&self, prefs: &str, tab_discard_minutes: u32) -> Result<()> {
         fs::create_dir_all(VIEW_DIR)?;
         chown(VIEW_DIR, Some(self.uid), Some(self.gid))?;
         fs::set_permissions(VIEW_DIR, fs::Permissions::from_mode(0o700))?;
@@ -319,6 +327,7 @@ impl Browser {
         chown(OPENBOX_RC, Some(self.uid), Some(self.gid))?;
         fs::set_permissions(OPENBOX_RC, fs::Permissions::from_mode(0o644))?;
         browser_profile::prepare(&self.home, self.uid, self.gid, prefs)?;
+        browser_profile::prepare_tab_sleeper(&self.home, self.uid, self.gid, tab_discard_minutes)?;
         browser_cache::forget_post_answers(&self.home.join(PROFILE_SUBDIR));
         Ok(())
     }
@@ -379,8 +388,7 @@ impl Drop for FitGuard {
     }
 }
 
-/// What the browser is given to open: a web address, or its check page written
-/// for `config` (the screen's folder exists while it runs and once it starts).
+/// Opens a web address or writes the local check page for `config`.
 fn target(page: &BrowserPage, config: &str) -> Result<String> {
     match page {
         BrowserPage::Web(url) => Ok(url.as_str().to_owned()),

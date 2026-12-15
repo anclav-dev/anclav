@@ -217,7 +217,7 @@ impl Projects {
                 let made = Cell::new(0);
                 let report = |s: &Status| {
                     if s.made > made.replace(s.made) {
-                        idle.used();
+                        idle.touch(anclav_domain::IdleReason::Sync);
                     }
                     board.set_project(&name, Some(reported(&name, s)));
                     thread_cycle.mark_reported(s.pending);

@@ -254,6 +254,7 @@ mod tests {
             ephemeral_expires_at: None,
             notes: None,
             tags: vec![],
+            keep_awake: false,
         };
         let plain_json = serde_json::to_value(&p).unwrap();
         assert!(plain_json.get("ephemeral").is_none());

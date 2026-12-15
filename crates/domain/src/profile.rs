@@ -204,6 +204,9 @@ pub struct Profile {
     /// Optional lowercase tags for filtering and organizing profiles (max 12 tags, never sent to guest).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tags: Vec<String>,
+    /// Keeps this machine awake regardless of the global idle auto-stop timer.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keep_awake: bool,
 }
 
 pub(super) const fn default_true() -> bool {

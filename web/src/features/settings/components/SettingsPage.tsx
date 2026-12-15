@@ -143,6 +143,7 @@ function SettingsSectionContent({
         {value ? (
           <AboutSettings
             value={value.about}
+            currentImageId={value.image?.id ?? null}
             onNavigateSection={(nextSection, target) => onNavigateSection(nextSection, target)}
             onSettingsChange={onChange}
           />

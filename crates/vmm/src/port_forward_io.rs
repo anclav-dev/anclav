@@ -2,11 +2,11 @@
 //! and bidirectional TCP/Unix splicing for the host port bridge (ADR 0023).
 
 use std::collections::BTreeMap;
-use std::io::{self, ErrorKind};
+use std::io::{ErrorKind, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -18,6 +18,7 @@ use rustix::io::Errno;
 pub const MAX_FORWARD_CONNS: usize = 64;
 /// Timeout for the `ports.sock` target-port handshake.
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
+const SPLICE_BUF_SIZE: usize = 8 * 1024;
 
 #[derive(Debug, Default)]
 struct LiveConnState {
@@ -28,9 +29,10 @@ struct LiveConnState {
 
 /// Active spliced streams belonging to one [`crate::port_forward::ActiveForward`].
 /// Shutting this down terminates in-flight keep-alive / WebSocket connections immediately.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(crate) struct LiveConns {
     inner: Mutex<LiveConnState>,
+    live_bytes: Arc<AtomicU64>,
 }
 
 pub(crate) struct LiveConnGuard {
@@ -46,6 +48,18 @@ impl Drop for LiveConnGuard {
 }
 
 impl LiveConns {
+    pub(crate) fn new(live_bytes: Arc<AtomicU64>) -> Self {
+        Self {
+            inner: Mutex::new(LiveConnState::default()),
+            live_bytes,
+        }
+    }
+
+    fn count_bytes(&self, bytes: usize) {
+        let count = u64::try_from(bytes).unwrap_or(u64::MAX);
+        self.live_bytes.fetch_add(count, Ordering::Relaxed);
+    }
+
     fn register(
         self: &Arc<Self>,
         client: &Arc<TcpStream>,
@@ -185,12 +199,13 @@ fn handle_client(client: TcpStream, ports_socket: &Path, guest_port: u16, live_c
     };
     let client_tx = Arc::clone(&client);
     let upstream_tx = Arc::clone(&upstream);
+    let live_tx = Arc::clone(live_conns);
     let Ok(to_guest) = std::thread::Builder::new()
         .name(format!("port-fwd-tx-{guest_port}"))
         .spawn(move || {
             let mut src: &TcpStream = &client_tx;
             let mut dst: &UnixStream = &upstream_tx;
-            let _ = io::copy(&mut src, &mut dst);
+            copy_counted(&mut src, &mut dst, &live_tx);
             let _ = upstream_tx.shutdown(Shutdown::Write);
         })
     else {
@@ -200,7 +215,24 @@ fn handle_client(client: TcpStream, ports_socket: &Path, guest_port: u16, live_c
     };
     let mut src: &UnixStream = &upstream;
     let mut dst: &TcpStream = &client;
-    let _ = io::copy(&mut src, &mut dst);
+    copy_counted(&mut src, &mut dst, live_conns);
     let _ = client.shutdown(Shutdown::Write);
     let _ = to_guest.join();
+}
+
+fn copy_counted(src: &mut impl Read, dst: &mut impl Write, live_conns: &LiveConns) {
+    let mut buf = [0u8; SPLICE_BUF_SIZE];
+    loop {
+        match src.read(&mut buf) {
+            Ok(0) => return,
+            Ok(n) => {
+                if dst.write_all(&buf[..n]).is_err() {
+                    return;
+                }
+                live_conns.count_bytes(n);
+            }
+            Err(e) if e.kind() == ErrorKind::Interrupted => {}
+            Err(_) => return,
+        }
+    }
 }

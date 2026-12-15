@@ -9,6 +9,7 @@ use std::sync::Arc;
 use anclav_vmm_protocol::{HostBuildSpec, ProjectSpec};
 use anyhow::{Result, bail};
 
+use crate::idle::Idle;
 use crate::projects::Projects;
 
 #[derive(Clone, Debug)]
@@ -29,5 +30,6 @@ pub fn serve(
     _spec: HostBuildSpec,
     _allowlist: &ProjectAllowlist,
     _projects: Arc<Projects>,
+    _idle: &Arc<Idle>,
 ) {
 }

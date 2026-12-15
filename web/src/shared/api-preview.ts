@@ -11,6 +11,7 @@ import { previewProcessesApi } from './api-preview-processes'
 import { previewPortsApi, previewPortsOf } from './api-preview-ports'
 import { previewHarnessesApi } from './api-preview-harnesses'
 import { isHostBuildEnabled, previewHostBuildApi, previewHostBuildMode } from './api-preview-host-build'
+import { previewIdleApi, previewIdleOf, previewIdleOnState, previewKeepAwake } from './api-preview-idle'
 import { previewEventsApi } from './api-preview-events'
 import { previewImageApi } from './api-preview-image'
 import { previewIpQualityApi } from './api-preview-ip-quality'
@@ -19,7 +20,7 @@ import { previewJournalApi } from './api-preview-journal'
 import { previewProxiesApi } from './api-preview-proxies'
 import { previewServersApi } from './api-preview-servers'
 import { previewSnapshotsApi } from './api-preview-snapshots'
-import { isSshConfigEnabled, previewSettingsApi } from './api-preview-settings'
+import { isSshConfigEnabled, previewHostPressure, previewSettingsApi } from './api-preview-settings'
 import { previewTemplatesApi } from './api-preview-templates'
 import { previewTransferApi } from './api-preview-transfer'
 import { previewSecretsApi } from './api-preview-secrets'
@@ -44,9 +45,16 @@ let profiles: ProfileSummary[] = [
   { id: 'scratch', name: 'Scratch', state: 'stopped', exit: 'none', hardware: { cpu: 'Neoverse-N1', cores: 2, memoryMib: 2048 }, projects: 0, browserCap: 'notInstalled', location: 'local', diskMib: 16 * 1024, personaEnabled: false, agentsEnabled: true },
 ]
 
-/** The list as the core sends it: each profile with its project count now. */
+/** The list as the core sends it: each profile with its project count and live idle state. */
 function listed(): ProfileSummary[] {
-  return profiles.map(p => ({ ...p, projects: projectCount(p.id), browserCap: !withBrowser.has(p.id) ? 'notInstalled' : browserNeedsRestart.has(p.id) ? 'needsRestart' : 'ready', personaEnabled: withPersona.has(p.id), agentsEnabled: withAgents.has(p.id), vaultEnabled: withVault.has(p.id) }))
+  return profiles.map(p => {
+    const idle = previewIdleOf(p.id, p.state, directIds.has(p.id))
+    return {
+      ...p, keepAwake: previewKeepAwake(p.id), ...(idle ? { idle } : {}), projects: projectCount(p.id),
+      browserCap: !withBrowser.has(p.id) ? 'notInstalled' : browserNeedsRestart.has(p.id) ? 'needsRestart' : 'ready',
+      personaEnabled: withPersona.has(p.id), agentsEnabled: withAgents.has(p.id), vaultEnabled: withVault.has(p.id),
+    }
+  })
 }
 
 function stateOf(id: string): ProfileSummary['state'] {
@@ -54,25 +62,19 @@ function stateOf(id: string): ProfileSummary['state'] {
 }
 
 const EXITS: Record<string, ExitView> = {
-  'client-a': {
-    kind: 'socks5',
-    endpoint: 'de-fra.proxy.example:1080',
-    user: 'u81273',
-    hasPassword: true,
-    names: 'proxy',
-    savedProxyId: 'a1b2c3d4e501',
-    savedProxyName: 'Frankfurt Residential',
-  },
+  'client-a': { kind: 'socks5', endpoint: 'de-fra.proxy.example:1080', user: 'u81273', hasPassword: true, names: 'proxy', savedProxyId: 'a1b2c3d4e501', savedProxyName: 'Frankfurt Residential' },
   personal: { kind: 'wireguard', endpoint: 'nl-ams.vpn.example:51820', address: '10.64.12.7/32', hasPassword: false },
 }
 
 const EXIT_PINS: Record<string, ExitPin> = {}
 
 const listeners = new Set<(p: ProfileSummary[]) => void>()
+function notify() { for (const l of listeners) l(listed()) }
 function setState(id: string, state: ProfileSummary['state']) {
   if (state === 'stopped' || state === 'starting') browserNeedsRestart.delete(id)
+  previewIdleOnState(id, state, directIds.has(id))
   profiles = profiles.map(p => (p.id === id ? { ...p, state } : p))
-  for (const l of listeners) l(listed())
+  notify()
   machineChanged(id, state)
 }
 
@@ -244,13 +246,7 @@ export const previewApi: CoreApi = {
     for (const l of listeners) l(listed())
     return found(id)
   },
-  ...previewMetaApi({
-    getProfiles: () => profiles,
-    setProfiles: next => { profiles = next; for (const l of listeners) l(listed()) },
-    isRemote: id => remoteIds.has(id),
-    found,
-    later,
-  }),
+  ...previewMetaApi({ getProfiles: () => profiles, setProfiles: next => { profiles = next; notify() }, isRemote: id => remoteIds.has(id), found, later }),
   updateDevice: found,
   updateResources: found,
   encryptProfile(id) {
@@ -298,6 +294,8 @@ export const previewApi: CoreApi = {
     return found(id)
   },
   ...previewHostBuildApi(value => later(value), found),
+  hostPressure: () => later(previewHostPressure(listed())),
+  ...previewIdleApi({ isRunning: id => stateOf(id) === 'running', isDirect: id => directIds.has(id), notify, found, later }),
   browserState: () => later({ name: 'Work', run: null, failed: null }),
   browserPaste: () => later(''),
   browserCopy: nothing,
@@ -311,15 +309,7 @@ export const previewApi: CoreApi = {
   ...previewPortsApi(value => later(value)),
   ...previewServersApi(value => later(value)),
   ...previewProxiesApi(value => later(value), (profileId, proxy) => {
-    EXITS[profileId] = {
-      kind: proxy.kind,
-      endpoint: proxy.endpoint,
-      user: proxy.user,
-      hasPassword: proxy.hasPassword,
-      names: proxy.names,
-      savedProxyId: proxy.id,
-      savedProxyName: proxy.name,
-    }
+    EXITS[profileId] = { kind: proxy.kind, endpoint: proxy.endpoint, user: proxy.user, hasPassword: proxy.hasPassword, names: proxy.names, savedProxyId: proxy.id, savedProxyName: proxy.name }
     return found(profileId)
   }),
   ...previewSecretsApi(value => later(value)),

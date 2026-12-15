@@ -183,6 +183,9 @@ pub enum BrowserCommand {
         /// When false, HTTP/3 (QUIC) is disabled so Firefox does not stall on dropped UDP:443.
         #[serde(default)]
         udp: bool,
+        /// Inactive background tab discard timeout in minutes (`0` disables `anclav-tab-sleeper`).
+        #[serde(default)]
+        tab_discard_minutes: u32,
     },
     Close,
 }

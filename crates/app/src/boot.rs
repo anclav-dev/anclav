@@ -81,14 +81,28 @@ impl ProjectPlan {
     }
 }
 
-/// What a running machine does when nothing in it is used (no ssh session, no
-/// browser, no install, no sync moving files) for a while; none: never.
+/// What a running machine does when nothing in it is used for a while; none: never.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct IdlePolicy {
     /// It gives the host back what memory it can.
     pub give_back_after: Option<Duration>,
     /// It stops, the orderly way.
     pub stop_after: Option<Duration>,
+    /// Keeps this machine awake regardless of `stop_after`.
+    pub keep_awake: bool,
+    /// Optional delay before sleeping an unviewed browser (Stage 2).
+    pub browser_sleep_after: Option<Duration>,
+}
+
+impl IdlePolicy {
+    /// Combines this global policy with a profile's `keep_awake` setting.
+    #[must_use]
+    pub const fn for_profile(self, keep_awake: bool) -> Self {
+        Self {
+            keep_awake: self.keep_awake || keep_awake,
+            ..self
+        }
+    }
 }
 
 /// Opt-in configuration for the sandboxed macOS host build bridge (`vsock:7003`, ADR 0030).
@@ -134,14 +148,11 @@ pub struct BootPlan {
     pub projects: Vec<ProjectPlan>,
     /// What anclav runs in the machine (ADR 0012), attached read-only.
     pub system_layer: PathBuf,
-    /// The browser's shared layer, attached read-only when the profile has the
-    /// browser on (ADR 0018) and the image carries it.
+    /// Read-only browser layer, attached when the profile has the browser on (ADR 0018).
     pub browser_layer: Option<PathBuf>,
-    /// The person's fonts of the system the browser claims (ADR 0013),
-    /// attached read-only after the layer when they were taken; a run boot's.
+    /// Read-only font disk for the browser's claimed OS (ADR 0013), on run boots.
     pub browser_fonts: Option<PathBuf>,
-    /// Optional locally downloaded Camoufox override disk (`camoufox-override.iso`),
-    /// attached read-only on run boots when `browser_layer` is present.
+    /// Optional local Camoufox override disk (`camoufox-override.iso`), on run boots.
     pub browser_override: Option<PathBuf>,
     pub idle: IdlePolicy,
     /// The agents' request journal (ADR 0025): a run boot's only.
@@ -249,9 +260,7 @@ impl BootPlan {
         }
     }
 
-    /// Lightweight plan for a non-KVM `DirectHost` VPS profile (ADR 0032):
-    /// requires no local guest image, disk, or kernel; carries only projects,
-    /// endpoints, host-injected Vault secrets, and pinned ports.
+    /// Lightweight plan for a non-KVM `DirectHost` VPS profile (ADR 0032).
     pub fn for_direct_host(profile: &Profile, authorized_key: String, secrets: Vec<SecretVar>) -> Self {
         let d = &profile.device;
         let environment = direct_host_environment(profile);

@@ -88,6 +88,23 @@ export const ruImage: Record<string, string> = {
   'Downloading Isolated Browser {version}…': 'Загружаем изолированный браузер {version}…',
   'Create first profile': 'Создать первый профиль',
   'Automatic updates': 'Автоматические обновления',
-  'Check for updates on startup and download signed updates in the background.':
-    'Проверять обновления при запуске и загружать подписанные обновления в фоне.',
+  'Check for app and system image updates on startup; download signed app updates in the background.':
+    'Проверять обновления приложения и образа системы при запуске; загружать подписанные обновления приложения в фоне.',
+  'System image': 'Образ системы',
+  'System image is up to date': 'Установлен актуальный образ системы',
+  'New system image ready ({size}). Restart profiles after downloading to apply.':
+    'Готов новый образ системы ({size}). Перезапустите профили после загрузки, чтобы применить его.',
+  'New system image ready. Restart profiles after downloading to apply.':
+    'Готов новый образ системы. Перезапустите профили после загрузки, чтобы применить его.',
+  'Not installed locally': 'Не установлен локально',
+  'System image update': 'Обновление образа системы',
+  'Restart a profile after updating to apply the new image. Your files, cookies, and settings stay intact.':
+    'Перезапустите профиль после обновления, чтобы применить новый образ. Ваши файлы, cookie и настройки останутся на месте.',
+  'Download image': 'Скачать образ',
+  'Downloading image': 'Загрузка образа',
+  'Verifying image…': 'Проверка образа…',
+  'Installing image…': 'Установка образа…',
+  'Image update failed': 'Ошибка обновления образа',
+  'System image updated. Restart a profile to apply it.':
+    'Образ системы обновлён. Перезапустите профиль, чтобы применить его.',
 }

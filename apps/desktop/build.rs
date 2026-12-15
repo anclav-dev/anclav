@@ -58,8 +58,11 @@ const COMMANDS: &[&str] = &[
     "set_update_harnesses",
     "usage",
     "disk_use",
+    "host_pressure",
     "overview",
     "set_idle",
+    "set_profile_keep_awake",
+    "snooze_profile_idle",
     "new_device",
     "set_exit",
     "set_exit_pin",
@@ -281,6 +284,7 @@ const COMMANDS: &[&str] = &[
     "cancel_app_update",
     "install_app_update",
     "open_app_release_url",
+    "open_github_repo",
     "log_error",
 ];
 

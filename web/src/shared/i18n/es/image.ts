@@ -92,6 +92,23 @@ export const esImage: Record<string, string> = {
   'Downloading Isolated Browser {version}…': 'Descargando Navegador aislado {version}…',
   'Create first profile': 'Crear primer perfil',
   'Automatic updates': 'Actualizaciones automáticas',
-  'Check for updates on startup and download signed updates in the background.':
-    'Comprobar actualizaciones al iniciar y descargar actualizaciones firmadas en segundo plano.',
+  'Check for app and system image updates on startup; download signed app updates in the background.':
+    'Comprobar actualizaciones de la aplicación y de la imagen del sistema al iniciar; descargar actualizaciones firmadas de la aplicación en segundo plano.',
+  'System image': 'Imagen del sistema',
+  'System image is up to date': 'La imagen del sistema está actualizada',
+  'New system image ready ({size}). Restart profiles after downloading to apply.':
+    'Nueva imagen del sistema lista ({size}). Reinicia los perfiles tras descargarla para aplicarla.',
+  'New system image ready. Restart profiles after downloading to apply.':
+    'Nueva imagen del sistema lista. Reinicia los perfiles tras descargarla para aplicarla.',
+  'Not installed locally': 'No instalada localmente',
+  'System image update': 'Actualización de imagen del sistema',
+  'Restart a profile after updating to apply the new image. Your files, cookies, and settings stay intact.':
+    'Reinicia un perfil después de actualizar para aplicar la nueva imagen. Tus archivos, cookies y ajustes se mantienen intactos.',
+  'Download image': 'Descargar imagen',
+  'Downloading image': 'Descargando imagen',
+  'Verifying image…': 'Verificando imagen…',
+  'Installing image…': 'Instalando imagen…',
+  'Image update failed': 'Error al actualizar la imagen',
+  'System image updated. Restart a profile to apply it.':
+    'Imagen del sistema actualizada. Reinicia un perfil para aplicarla.',
 }

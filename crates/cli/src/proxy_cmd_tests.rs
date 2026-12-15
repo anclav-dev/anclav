@@ -129,6 +129,7 @@ fn local_dir_is_ready_rejects_booting_applied_and_unlocked_states() {
             browser: None,
             install: None,
             ports: vec![],
+            idle: None,
         };
         anclav_vmm_protocol::write_json_atomic(&dir.path().join(STATUS_FILE), &status).unwrap();
     };

@@ -6,6 +6,7 @@
 //! its whole life: a second VMM for the same machine or disk refuses to start.
 
 mod activity;
+mod activity_probe;
 mod control;
 mod cpu;
 #[cfg(debug_assertions)]
@@ -26,6 +27,7 @@ mod port_forward;
 mod port_forward_io;
 mod processes;
 mod projects;
+mod ssh_bridge;
 mod status;
 
 use std::fs::{self, File};
@@ -37,8 +39,8 @@ use std::sync::Arc;
 use anclav_guest_protocol::{BootMode, HOST_BUILD_PORT, HOST_PORT, PORT_FORWARD_PORT};
 use anclav_vmm_protocol::{
     ACTIVITY_FILE, CONSOLE_LOG, CONTROL_SOCKET, GUEST_SOCKET, GUEST_SSH_PORT, HOST_BUILD_SOCKET, IdlePolicy,
-    KernelFormat, LOCK_FILE, PID_FILE, PORT_FORWARD_SOCKET, SPEC_FILE, SSH_SOCKET, STATUS_FILE, SYNC_SOCKET,
-    VIEW_SOCKET, VmSecrets, VmSpec, lock, read_json,
+    KernelFormat, LOCK_FILE, PID_FILE, PORT_FORWARD_SOCKET, SPEC_FILE, STATUS_FILE, SYNC_SOCKET, VIEW_SOCKET,
+    VmSecrets, VmSpec, lock, read_json,
 };
 use anyhow::{Context, Result, bail};
 
@@ -192,8 +194,9 @@ fn setup_vsock_ports(
     krun.vsock_without_tsi()?;
     let guest_listener = bind_fresh(&run_dir.join(GUEST_SOCKET))?;
     krun.vsock_port(HOST_PORT, &run_dir.join(GUEST_SOCKET), false)?;
-    let _ = fs::remove_file(run_dir.join(SSH_SOCKET));
-    krun.vsock_port(GUEST_SSH_PORT, &run_dir.join(SSH_SOCKET), true)?;
+    let ssh_raw = run_dir.join(ssh_bridge::SSH_RAW_SOCKET);
+    let _ = fs::remove_file(&ssh_raw);
+    krun.vsock_port(GUEST_SSH_PORT, &ssh_raw, true)?;
     let _ = fs::remove_file(run_dir.join(SYNC_SOCKET));
     krun.vsock_port(anclav_sync::SYNC_PORT, &run_dir.join(SYNC_SOCKET), true)?;
     let _ = fs::remove_file(run_dir.join(VIEW_SOCKET));
@@ -248,26 +251,30 @@ fn setup_console(krun: &Krun, run_dir: &Path) -> Result<()> {
 fn spawn_control_threads(
     control_listener: UnixListener,
     machine: control::Machine,
-    idle: Arc<idle::Idle>,
+    probe: Option<activity_probe::ActivityProbe>,
     shutdown: Option<Arc<File>>,
     host_build_listener: Option<(UnixListener, anclav_vmm_protocol::HostBuildSpec)>,
     host_build_projects: Option<host_build::ProjectAllowlist>,
 ) -> Result<()> {
     let sync_projects = Arc::clone(&machine.projects);
+    let idle = Arc::clone(&machine.idle);
+    let host_build_idle = Arc::clone(&machine.idle);
     let unused = control::Unused {
         machine: machine.clone(),
         shutdown: shutdown.as_ref().map(Arc::clone),
     };
     std::thread::Builder::new()
         .name("idle".into())
-        .spawn(move || idle.run(&unused))?;
+        .spawn(move || idle.run_with_probe(&unused, probe))?;
     std::thread::Builder::new()
         .name("control".into())
         .spawn(move || control::serve(&control_listener, &machine, shutdown.as_ref()))?;
     if let (Some((hb_listener, hb_spec)), Some(allowlist)) = (host_build_listener, host_build_projects) {
         std::thread::Builder::new()
             .name("host-build".into())
-            .spawn(move || host_build::serve(&hb_listener, hb_spec, &allowlist, sync_projects))?;
+            .spawn(move || {
+                host_build::serve(&hb_listener, hb_spec, &allowlist, sync_projects, &host_build_idle);
+            })?;
     }
     Ok(())
 }
@@ -280,16 +287,18 @@ fn configure(
 ) -> Result<ConfiguredVm> {
     let krun = setup_krun_machine(spec)?;
     let (guest_listener, host_build_listener) = setup_vsock_ports(&krun, run_dir, spec)?;
+    let ssh_counters = ssh_bridge::start(run_dir)?;
+    let runs = spec.boot == BootMode::Run;
 
     // Every frame of the guest's eth0 reaches our userspace network, which sends its
     // connections out through the profile's exit and nowhere else.
     let (nic_vm, nic_host) = UnixStream::pair()?;
     krun.nic(nic_vm.into(), spec.mac)?;
     // A provisioning boot runs nothing of the person's: no way to their servers.
-    let routes = anclav_net::LocalRoutes::new(if spec.boot == BootMode::Run {
+    let routes = anclav_net::LocalRoutes::new(if runs {
         network::local_routes(&spec.endpoints)
     } else {
-        Vec::new()
+        vec![]
     });
     let book = Arc::new(activity::Book::open(
         run_dir.join(ACTIVITY_FILE),
@@ -299,6 +308,12 @@ fn configure(
     std::thread::Builder::new()
         .name("activity".into())
         .spawn(move || writes.run())?;
+    // A provisioning boot powers off by itself: nothing to time.
+    let idle = Arc::new(idle::Idle::new(if runs {
+        spec.idle
+    } else {
+        IdlePolicy::default()
+    }));
     // The request journal (ADR 0025): the guest gets the authority's certificate only.
     let journal = journal::Journal::of(run_dir, spec, &secrets.sessions);
     let (cfg, pem) = network::with_journal(
@@ -308,6 +323,7 @@ fn configure(
         secrets.entry,
         routes.clone(),
         &journal,
+        &idle,
     )?;
     let net = network::start(nic_host, &cfg, board, &book)?;
     #[cfg(debug_assertions)]
@@ -319,20 +335,13 @@ fn configure(
 
     let control_listener = bind_fresh(&run_dir.join(CONTROL_SOCKET))?;
     let link = Arc::new(guest::AgentLink::new(secrets.sessions, spec.endpoints.clone()));
-    // A provisioning boot powers off by itself: nothing to time.
-    let idle = Arc::new(idle::Idle::new(if spec.boot == BootMode::Run {
-        spec.idle
-    } else {
-        IdlePolicy::default()
-    }));
     let (b, l, guest_spec) = (Arc::clone(board), Arc::clone(&link), spec.clone());
-    let pinned_ports = if spec.boot == BootMode::Run {
-        spec.pinned_ports.as_slice()
-    } else {
-        &[]
-    };
+    let pinned_ports = if runs { spec.pinned_ports.as_slice() } else { &[] };
     let ports =
         port_forward::PortManager::new(run_dir.join(PORT_FORWARD_SOCKET), Arc::clone(board), pinned_ports);
+    let probe = runs.then(|| {
+        activity_probe::ActivityProbe::new(Arc::clone(&net.live_bytes), ssh_counters, ports.live_bytes())
+    });
     let used = guest::Use {
         idle: Arc::clone(&idle),
         book: Arc::clone(&book),
@@ -350,8 +359,7 @@ fn configure(
         Arc::clone(board),
         Arc::clone(&idle),
     );
-    // A provisioning boot powers off once the device is applied: nothing to sync.
-    if spec.boot == BootMode::Run {
+    if runs {
         projects.start_when_ready(spec.projects.clone())?;
     }
     let host_build_projects = host_build_listener
@@ -363,7 +371,7 @@ fn configure(
         link,
         projects,
         net,
-        idle: Arc::clone(&idle),
+        idle,
         routes,
         book,
         journal,
@@ -373,7 +381,7 @@ fn configure(
     spawn_control_threads(
         control_listener,
         machine,
-        idle,
+        probe,
         shutdown,
         host_build_listener,
         host_build_projects,

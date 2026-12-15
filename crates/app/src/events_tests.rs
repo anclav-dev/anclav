@@ -91,6 +91,7 @@ fn up(u: Up) -> RuntimeStatus {
         memory_given_back: u.given_back,
         reach: crate::MachineReach::Local,
         ports: vec![],
+        idle: None,
     }
 }
 

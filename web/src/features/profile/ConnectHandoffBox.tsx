@@ -8,11 +8,11 @@ import { t } from '~/shared/i18n'
 import { Button, InlineButton } from '~/shared/ui/button'
 import { Spinner } from '~/shared/ui/spinner'
 import { Toggle, ToggleGroup } from '~/shared/ui/toggle-group'
-import { VisibleText } from '~/shared/ui/visible-text'
 
 import { ConnectCliPanel, CopyRow } from './ConnectCliPanel'
 import { appGuide } from './connect-editor-model'
 import { ExternalAppGlyph } from './ExternalAppGlyph'
+import { GuideStepText } from './GuideStepText'
 
 const PNG_DATA_URL_PREFIX = 'data:image/png;base64,'
 
@@ -81,11 +81,15 @@ function DesktopGuideBody({ app, desktopTitle, sshAlias, guestPath, showNotInsta
           />
         ) : null}
       </div>
-      <ol className="flex flex-col gap-1.5 font-sans text-xs text-foreground">
+      <ol className="flex flex-col gap-2.5 font-sans text-sm text-muted-foreground select-text">
         {guide.steps.map((step, index) => (
-          <li key={index} className="flex items-baseline gap-2 leading-relaxed">
-            <span className="shrink-0 font-medium text-muted-foreground tabular-nums">{`${index + 1}.`}</span>
-            <span className="min-w-0 flex-1"><VisibleText text={step} /></span>
+          <li key={index} className="flex items-start gap-2.5 leading-relaxed">
+            <span className="guide-step-badge mt-0.5 inline-flex size-5 shrink-0 items-center justify-center stage-panel text-2xs font-medium text-muted-foreground tabular-nums">
+              {index + 1}
+            </span>
+            <span className="min-w-0 flex-1">
+              <GuideStepText text={step} host={sshAlias} path={guestPath} onCopy={onCopy} />
+            </span>
           </li>
         ))}
       </ol>

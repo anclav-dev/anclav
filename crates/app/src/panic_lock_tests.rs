@@ -78,6 +78,7 @@ impl MachineRuntime for SyncRuntime {
                 memory_given_back: 0,
                 reach: MachineReach::Local,
                 ports: Vec::new(),
+                idle: None,
             })
         } else {
             Ok(RuntimeStatus::Stopped {

@@ -162,72 +162,81 @@ export const esOverview: Record<string, string> = {
   'If the machine is stopped, connecting over SSH starts it automatically.': 'Si la máquina está detenida, conectar por SSH la inicia automáticamente.',
   'CLI command': 'Comando CLI',
   'SSH command': 'Comando SSH',
-  'Pick your project folder above (or click Add folder… to attach one from this computer).':
-    'Elige arriba tu carpeta del proyecto (o haz clic en Añadir carpeta… para adjuntar una desde este equipo).',
-  'Click Open above — it connects over SSH to {host} and opens {path} inside the machine.':
-    'Haz clic arriba en Abrir: se conecta por SSH a {host} y abre {path} dentro de la máquina.',
-  'Use the built-in agent chat in {app}, or open its terminal (Ctrl+`) and run claude, opencode, or codex — all files and commands stay inside the machine.':
-    'Usa el chat de agente integrado en {app}, o abre su terminal (Ctrl+`) y ejecuta claude, opencode o codex: todos los archivos y comandos permanecen dentro de la máquina.',
-  'Inside {app}, open the integrated terminal (Ctrl+`) and run claude, opencode, or codex to code with an agent (or install an AI agent extension into the {host} SSH environment).':
-    'Dentro de {app}, abre la terminal integrada (Ctrl+`) y ejecuta claude, opencode o codex para programar con un agente (o instala una extensión de agente de IA en el entorno SSH {host}).',
-  'Click Open above, then open Settings → Environments → Add environment → SSH, enter {host}, and save (first connect installs T3 Code\'s remote runtime automatically).':
-    'Haz clic arriba en Abrir, luego abre Settings → Environments → Add environment → SSH, introduce {host} y guarda (la primera conexión instala automáticamente el entorno remoto de T3 Code).',
-  'Click Add project, pick the {host} SSH environment (not Local), and open {path}.':
-    'Haz clic en Add project, elige el entorno SSH {host} (no Local) y abre {path}.',
-  'Open Settings → Providers in T3 Code with the {host} environment selected: it automatically detects CLIs from /usr/local/bin and uses the accounts/keys already configured in anclav.':
-    'Abre Settings → Providers en T3 Code con el entorno {host} seleccionado: detecta automáticamente los CLI en /usr/local/bin y usa las cuentas y claves ya configuradas en anclav.',
-  'Click Open above, then open Settings → SSH (SSH Hosts), click Add Target, enter {host} (user, key, and proxy come from ~/.ssh/config), click Test, then Save.':
-    'Haz clic arriba en Abrir, luego abre Settings → SSH (SSH Hosts), haz clic en Add Target, introduce {host} (usuario, clave y proxy vienen de ~/.ssh/config), haz clic en Test y luego en Save.',
-  'Create or open a workspace, pick {host} instead of Local, and choose {path}.':
-    'Crea o abre un espacio de trabajo, elige {host} en lugar de Local y selecciona {path}.',
-  'Click Open above, then open Settings → Machines (or Add machine in the sidebar) and pick {host} from ~/.ssh/config — or run the CLI command above.':
-    'Haz clic arriba en Abrir, luego abre Settings → Machines (o Add machine en la barra lateral) y elige {host} desde ~/.ssh/config, o ejecuta el comando CLI de arriba.',
-  'Open {path} in the machine\'s workspace — herdr keeps your agent sessions running in the background over SSH.':
-    'Abre {path} en el espacio de trabajo de la máquina: herdr mantiene tus sesiones de agentes en segundo plano por SSH.',
-  'Launch claude, codex, or opencode in the workspace: they are already in /usr/local/bin with the credentials set in anclav.':
-    'Ejecuta claude, codex u opencode en el espacio de trabajo: ya están en /usr/local/bin con las credenciales configuradas en anclav.',
-  'Click Open above, then press ⌘⇧P (or open Server Settings) → Add SSH Server and select {host} from ~/.ssh/config.':
-    'Haz clic arriba en Abrir, luego pulsa ⌘⇧P (o abre Server Settings) → Add SSH Server y selecciona {host} desde ~/.ssh/config.',
-  'Open {path} on the connected server (or run ssh {host} and launch opencode inside {path}).':
-    'Abre {path} en el servidor conectado (o ejecuta ssh {host} e inicia opencode dentro de {path}).',
-  'OpenCode automatically uses the provider keys, models, and config stored inside this machine — no second setup on this computer needed.':
-    'OpenCode usa automáticamente las claves de proveedores, modelos y configuración guardados en esta máquina; no hace falta configurarlo otra vez en este equipo.',
+  'Pick your project folder above, or click Add folder… to attach one from this computer.':
+    'Elige arriba tu carpeta del proyecto o haz clic en Añadir carpeta… para adjuntar una de este equipo.',
+  'Click Open above. It connects over SSH to {host} and opens {path} inside this machine.':
+    'Haz clic arriba en Abrir. Se conecta por SSH a {host} y abre {path} dentro de esta máquina.',
+  'Use the built-in agent chat in {app}, or open its terminal (Ctrl+`) and run claude, opencode, or codex. Files, commands, and sign-in links stay inside this machine.':
+    'Usa el chat de agente integrado en {app}, o abre su terminal (Ctrl+`) y ejecuta claude, opencode o codex. Los archivos, comandos y enlaces de inicio de sesión permanecen dentro de esta máquina.',
+  'Pick your project folder above, and install an agent CLI under anclav → AI Agents.':
+    'Elige arriba tu carpeta del proyecto e instala un CLI de agente en anclav → Agentes de IA.',
+  'Open the integrated terminal in {app} (Ctrl+`) and run claude, opencode, or codex, or install an AI agent extension into the {host} SSH environment.':
+    'Abre la terminal integrada de {app} (Ctrl+`) y ejecuta claude, opencode o codex, o instala una extensión de agente de IA en el entorno SSH {host}.',
+  'Install your agent CLIs (Claude Code, Codex, OpenCode, or Antigravity) and add API keys or sign in under anclav → AI Agents. Do not reinstall CLIs inside T3 Code.':
+    'Instala los CLI de agente (Claude Code, Codex, OpenCode o Antigravity) y añade tus claves API o inicia sesión en anclav → Agentes de IA. No reinstales los CLI dentro de T3 Code.',
+  'Click Open above, open Settings → Environments → Add environment → SSH, enter {host}, and save. First connect installs T3 Code\'s remote runtime inside this machine.':
+    'Haz clic arriba en Abrir, ve a Settings → Environments → Add environment → SSH, introduce {host} y guarda. La primera conexión instala el entorno remoto de T3 Code dentro de esta máquina.',
+  'Click Add project, pick {host} (not Local), and open {path}.':
+    'Haz clic en Add project, elige {host} (no Local) y abre {path}.',
+  'Open Settings → Providers with {host} selected. Claude Code, Codex, and OpenCode pick up /usr/local/bin and your anclav credentials automatically.':
+    'Abre Settings → Providers con {host} seleccionado. Claude Code, Codex y OpenCode detectan automáticamente /usr/local/bin y tus credenciales de anclav.',
+  'Using Antigravity in T3 Code? Install Node.js in the machine once (sudo apt-get update && sudo apt-get install -y nodejs), then sign in under {host} → Providers. T3 Code keeps its own antigravity-acp session inside the machine, and the sign-in link opens in this profile\'s browser.':
+    '¿Usas Antigravity en T3 Code? Instala Node.js una vez en la máquina (sudo apt-get update && sudo apt-get install -y nodejs) e inicia sesión en {host} → Providers. T3 Code guarda su propia sesión antigravity-acp dentro de la máquina y el enlace de inicio de sesión se abre en el navegador de este perfil.',
+  'Install your agent CLIs and add API keys or sign in under anclav → AI Agents. Orca runs them inside this machine.':
+    'Instala tus CLI de agente y añade claves API o inicia sesión en anclav → Agentes de IA. Orca los ejecuta dentro de esta máquina.',
+  'Click Open above, open Settings → SSH, click Add Target, enter {host} (user, key, and proxy come from ~/.ssh/config), click Test, then Save.':
+    'Haz clic arriba en Abrir, ve a Settings → SSH, pulsa Add Target, introduce {host} (usuario, clave y proxy vienen de ~/.ssh/config), pulsa Test y luego Save.',
+  'Create or open a workspace on {host} (not Local) and pick {path}. Orca installs its remote daemon on first connect.':
+    'Crea o abre un espacio de trabajo en {host} (no Local) y elige {path}. Orca instala su demonio remoto en la primera conexión.',
+  'Pick your agent in Orca. Claude Code, Codex, and OpenCode reuse /usr/local/bin and credentials from anclav. Antigravity (agy) uses Orca\'s own antigravity-acp session inside the machine and signs in once through this profile\'s browser.':
+    'Elige tu agente en Orca. Claude Code, Codex y OpenCode reutilizan /usr/local/bin y las credenciales de anclav. Antigravity (agy) usa la sesión antigravity-acp de Orca dentro de la máquina e inicia sesión una vez con el navegador de este perfil.',
+  'Install your agent CLIs and add API keys or sign in under anclav → AI Agents. API keys stay on the host and never touch the machine disk.':
+    'Instala tus CLI de agente y añade claves API o inicia sesión en anclav → Agentes de IA. Las claves API se quedan en el equipo anfitrión y nunca tocan el disco de la máquina.',
+  'Click Open above, open Settings → Machines (or Add machine in the sidebar), and pick {host} from ~/.ssh/config, or run the CLI command above.':
+    'Haz clic arriba en Abrir, ve a Settings → Machines (o Add machine en la barra lateral) y elige {host} desde ~/.ssh/config, o ejecuta el comando CLI de arriba.',
+  'Open {path} on {host} (not Local). herdr keeps agent sessions running in the background over SSH.':
+    'Abre {path} en {host} (no Local). herdr mantiene tus sesiones de agentes activas en segundo plano por SSH.',
+  'Run claude, codex, or opencode in the workspace. They use /usr/local/bin and your anclav credentials, and sign-in links open in this profile\'s browser.':
+    'Ejecuta claude, codex u opencode en el espacio de trabajo. Usan /usr/local/bin y tus credenciales de anclav, y los enlaces de inicio de sesión se abren en el navegador de este perfil.',
+  'Install OpenCode and add API keys or custom endpoints (or import them from this computer) under anclav → AI Agents.':
+    'Instala OpenCode y añade claves API o endpoints personalizados (o impórtalos desde este equipo) en anclav → Agentes de IA.',
+  'Click Open above, press ⌘⇧P (or open Server Settings) → Add SSH Server, and select {host} from ~/.ssh/config.':
+    'Haz clic arriba en Abrir, pulsa ⌘⇧P (o abre Server Settings) → Add SSH Server y selecciona {host} desde ~/.ssh/config.',
+  'Open {path} on {host} (not Local), or run ssh {host} and start opencode inside {path}.':
+    'Abre {path} en {host} (no Local), o ejecuta ssh {host} e inicia opencode dentro de {path}.',
+  'OpenCode uses the models and config inside this machine while provider keys stay on the host. Any sign-in link opens in this profile\'s browser.':
+    'OpenCode usa los modelos y la configuración de esta máquina mientras las claves de proveedor se quedan en el anfitrión. Los enlaces de inicio de sesión se abren en el navegador de este perfil.',
+  'Install Claude Code and sign in, or add an API key or custom endpoint, under anclav → AI Agents.':
+    'Instala Claude Code e inicia sesión, o añade una clave API o un endpoint personalizado, en anclav → Agentes de IA.',
   'Click Open above, switch to the Code tab, and click the Environment selector below the prompt (Local) → Add SSH Connection.':
     'Haz clic arriba en Abrir, cambia a la pestaña Code y haz clic en el selector de entorno debajo del cuadro de texto (Local) → Add SSH Connection.',
-  'Enter host {host}, connect, and select project folder {path}.':
-    'Introduce el host {host}, conéctate y selecciona la carpeta del proyecto {path}.',
-  'Claude Desktop drives Claude Code inside this machine using the remote CLI and authentication from anclav (not your local environment).':
-    'Claude Desktop controla Claude Code dentro de esta máquina usando el CLI remoto y la autenticación de anclav (no tu entorno local).',
-  'Click Open above, then open Settings → Connections, click Add under SSH, and enter host {host}.':
-    'Haz clic arriba en Abrir, luego abre Settings → Connections, haz clic en Add en SSH e introduce el host {host}.',
-  'Select {host} as the workspace environment (not Local) and open {path}.':
-    'Selecciona {host} como entorno del espacio de trabajo (no Local) y abre {path}.',
-  'Codex runs directly inside this machine using the CLI in /usr/local/bin and credentials configured in anclav.':
-    'Codex se ejecuta directamente dentro de esta máquina usando el CLI en /usr/local/bin y las credenciales configuradas en anclav.',
-  'Click Open above, then run cmux ssh {host} to open a dedicated remote workspace for this machine.':
-    'Haz clic arriba en Abrir y luego ejecuta cmux ssh {host} para abrir un espacio de trabajo remoto dedicado a esta máquina.',
-  'Run cd {path} inside the workspace and start claude, codex, or opencode directly from /usr/local/bin.':
-    'Ejecuta cd {path} dentro del espacio de trabajo e inicia claude, codex u opencode directamente desde /usr/local/bin.',
-  'Your credentials, remote ports, file drag-and-drop, and agent notifications work automatically over SSH.':
-    'Tus credenciales, puertos remotos, arrastrar y soltar archivos y notificaciones del agente funcionan automáticamente por SSH.',
-  'Click Open above, then open Settings → Remote Hosts and add {host} from ~/.ssh/config.':
-    'Haz clic arriba en Abrir, luego abre Settings → Remote Hosts y añade {host} desde ~/.ssh/config.',
-  'Create a new task or workspace targeting {host} and point it to {path}.':
-    'Crea una nueva tarea o espacio de trabajo dirigido a {host} y apúntalo a {path}.',
-  'Superset runs agents inside this machine using the CLIs in /usr/local/bin and accounts/keys already configured in anclav.':
-    'Superset ejecuta agentes dentro de esta máquina usando los CLI en /usr/local/bin y las cuentas/claves ya configuradas en anclav.',
-  'Click Open above, add an SSH host or environment with alias {host}, and open {path}.':
-    'Haz clic arriba en Abrir, añade un host o entorno SSH con el alias {host} y abre {path}.',
+  'Enter host {host}, connect, and pick {path} on {host} (not Local).':
+    'Introduce el host {host}, conéctate y elige {path} en {host} (no Local).',
+  'Claude Desktop drives Claude Code inside this machine with your anclav credentials. API keys stay off the machine disk, and sign-in links open in this profile\'s browser.':
+    'Claude Desktop controla Claude Code dentro de esta máquina con tus credenciales de anclav. Las claves API no se guardan en el disco de la máquina y los enlaces de inicio de sesión se abren en el navegador de este perfil.',
+  'Install Codex and sign in or add your OpenAI API key under anclav → AI Agents.':
+    'Instala Codex e inicia sesión o añade tu clave API de OpenAI en anclav → Agentes de IA.',
+  'Click Open above, open Settings → Connections, click Add under SSH, and enter host {host}.':
+    'Haz clic arriba en Abrir, abre Settings → Connections, haz clic en Add en SSH e introduce el host {host}.',
+  'Pick {host} as the workspace environment (not Local) and open {path}.':
+    'Elige {host} como entorno del espacio de trabajo (no Local) y abre {path}.',
+  'Codex runs inside this machine from /usr/local/bin using your anclav credentials. API keys stay off the machine disk, and sign-in links open in this profile\'s browser.':
+    'Codex se ejecuta dentro de esta máquina desde /usr/local/bin con tus credenciales de anclav. Las claves API no se guardan en el disco de la máquina y los enlaces de inicio de sesión se abren en el navegador de este perfil.',
+  'Click Open above, then run cmux ssh {host} to open a remote workspace on {host}.':
+    'Haz clic arriba en Abrir y ejecuta cmux ssh {host} para abrir un espacio de trabajo remoto en {host}.',
+  'Run cd {path} inside the workspace and start claude, codex, or opencode from /usr/local/bin.':
+    'Ejecuta cd {path} dentro del espacio de trabajo e inicia claude, codex u opencode desde /usr/local/bin.',
+  'Credentials, forwarded ports, file drag-and-drop, and notifications work over SSH, and sign-in links open in this profile\'s browser.':
+    'Las credenciales, los puertos reenviados, arrastrar y soltar archivos y las notificaciones funcionan por SSH, y los enlaces de inicio de sesión se abren en el navegador de este perfil.',
+  'Click Open above, open Settings → Remote Hosts, and add {host} from ~/.ssh/config.':
+    'Haz clic arriba en Abrir, abre Settings → Remote Hosts y añade {host} desde ~/.ssh/config.',
+  'Create a task or workspace on {host} (not Local) and point it to {path}.':
+    'Crea una tarea o espacio de trabajo en {host} (no Local) y apúntalo a {path}.',
+  'Superset runs agents inside this machine using /usr/local/bin and your anclav credentials. Sign-in links open in this profile\'s browser.':
+    'Superset ejecuta agentes dentro de esta máquina con /usr/local/bin y tus credenciales de anclav. Los enlaces de inicio de sesión se abren en el navegador de este perfil.',
+  'Click Open above, add an SSH host or environment for {host} (not Local), and open {path}.':
+    'Haz clic arriba en Abrir, añade un host o entorno SSH para {host} (no Local) y abre {path}.',
   'For Cursor, Zed, OpenCode, Claude Desktop (+11 more)': 'Para Cursor, Zed, OpenCode, Claude Desktop (+11 más)',
-  'Pick your project folder above and make sure an agent CLI is installed and signed in under anclav → AI Agents.': 'Elige tu carpeta de proyecto arriba y asegúrate de que un CLI de agente esté instalado y con sesión iniciada en anclav → Agentes de IA.',
-  'First, install the agent CLI (Claude Code, Codex, OpenCode) and sign in or add your API key in anclav → AI Agents — do not re-install CLIs inside T3 Code.': 'Primero instala el CLI del agente (Claude Code, Codex, OpenCode) e inicia sesión o añade tu clave API en anclav → Agentes de IA; no reinstales los CLI dentro de T3 Code.',
-  'Install the coding CLIs you need and sign in or add API keys once in anclav → AI Agents (Orca runs them inside this machine).': 'Instala los CLI de programación que necesites e inicia sesión o añade las claves API una vez en anclav → Agentes de IA (Orca los ejecuta dentro de esta máquina).',
-  'Select your agent in Orca — it picks up the CLIs in /usr/local/bin and credentials already configured in anclav → AI Agents automatically.': 'Selecciona tu agente en Orca: detecta automáticamente los CLI en /usr/local/bin y las credenciales ya configuradas en anclav → Agentes de IA.',
-  'Install the coding CLIs you need and sign in or add API keys once in anclav → AI Agents.': 'Instala los CLI de programación que necesites e inicia sesión o añade las claves API una vez en anclav → Agentes de IA.',
-  'Install OpenCode and add your provider API keys or custom endpoints (or import them from this computer) once in anclav → AI Agents.': 'Instala OpenCode y añade una vez tus claves API de proveedor o endpoints personalizados (o impórtalos desde este equipo) en anclav → Agentes de IA.',
-  'Install Claude Code and sign in (or set an API key / custom endpoint) in anclav → AI Agents.': 'Instala Claude Code e inicia sesión (o configura una clave API / endpoint personalizado) en anclav → Agentes de IA.',
-  'Install Codex and sign in or add your OpenAI API key in anclav → AI Agents.': 'Instala Codex e inicia sesión o añade tu clave API de OpenAI en anclav → Agentes de IA.',
-  'Install your coding CLIs and sign in or add API keys once in anclav → AI Agents.': 'Instala tus CLI de programación e inicia sesión o añade las claves API una vez en anclav → Agentes de IA.',
   'Hardware ID, MAC address, machine-id, and disk serial': 'ID de hardware, dirección MAC, machine-id y serie de disco',
   'Hardware ID': 'ID de hardware',
   'Hardware ID code programs read as the processor’s. Empty: the model’s own.': 'Código de ID de hardware que los programas leen como el del procesador. Vacío: el propio del modelo.',
@@ -291,12 +300,12 @@ export const esOverview: Record<string, string> = {
     'Abierto en {app}: abre su terminal (Ctrl+`) y ejecuta claude, opencode o codex',
   'Opened in {app} — use its agent chat or terminal (Ctrl+`) inside this machine':
     'Abierto en {app}: usa su chat de agente o la terminal (Ctrl+`) dentro de esta máquina',
-  'Install and sign in to your agent CLIs (including Antigravity CLI agy, Claude Code, or OpenCode) under anclav → AI Agents.':
-    'Instala e inicia sesión en tus CLI de agentes (incluidos Antigravity CLI agy, Claude Code u OpenCode) en anclav → Agentes de IA.',
-  'Connect Antigravity 2.0 to anclav via MCP (Settings → MCP in anclav) so Antigravity can run commands and browse directly inside this machine, or click Open above and run ssh {host} in a terminal.':
-    'Conecta Antigravity 2.0 a anclav por MCP (Ajustes → MCP en anclav) para que Antigravity ejecute comandos y navegue directamente dentro de esta máquina, o haz clic arriba en Abrir y ejecuta ssh {host} en una terminal.',
-  'Inside the machine, open {path} and run agy, claude, opencode, or codex.':
-    'Dentro de la máquina, abre {path} y ejecuta agy, claude, opencode o codex.',
+  'Install and sign in to your agent CLIs (Antigravity CLI agy, Claude Code, or OpenCode) under anclav → AI Agents.':
+    'Instala e inicia sesión en tus CLI de agente (Antigravity CLI agy, Claude Code u OpenCode) en anclav → Agentes de IA.',
+  'Connect Antigravity 2.0 via MCP (Settings → MCP in anclav) so it runs commands and browses inside this machine, or click Open above and run ssh {host} in a terminal.':
+    'Conecta Antigravity 2.0 por MCP (Ajustes → MCP en anclav) para que ejecute comandos y navegue dentro de esta máquina, o haz clic arriba en Abrir y ejecuta ssh {host} en una terminal.',
+  'Inside {host}, open {path} and run agy, claude, opencode, or codex. Sign-in links open in this profile\'s browser.':
+    'Dentro de {host}, abre {path} y ejecuta agy, claude, opencode o codex. Los enlaces de inicio de sesión se abren en el navegador de este perfil.',
   'CLI': 'CLI',
   'Desktop': 'Escritorio',
   'Connection mode': 'Modo de conexión',

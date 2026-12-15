@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use super::*;
 
 #[test]
@@ -116,4 +118,90 @@ fn ui_size_defaults_to_17_round_trips_and_clamps_out_of_range_values() {
 
     std::fs::write(store.path(), r#"{"ui_size":4}"#).unwrap();
     assert_eq!(store.load().unwrap().ui_size, UI_SIZE_MIN);
+}
+
+#[test]
+fn idle_settings_defaults_power_policy_tab_discard_and_legacy_json() {
+    let d = IdleSettings::default();
+    assert!(d.stop);
+    assert_eq!(d.stop_after_s, 30 * 60);
+    assert!(d.give_back_memory);
+    assert_eq!(d.give_back_after_s, 3 * 60);
+    assert!(d.browser_sleep);
+    assert_eq!(d.browser_sleep_after_s, 10 * 60);
+    assert!(d.tab_discard);
+    assert_eq!(d.tab_discard_after_s, 15 * 60);
+    assert!(d.battery_shorter_idle);
+    assert_eq!(d.battery_stop_after_s, 10 * 60);
+    assert_eq!(d.low_battery_stop_percent, 0);
+
+    let ac = d.policy_for(false);
+    assert_eq!(ac, d.policy());
+    assert_eq!(ac.stop_after, Some(Duration::from_secs(30 * 60)));
+    assert_eq!(ac.give_back_after, Some(Duration::from_secs(3 * 60)));
+    assert_eq!(ac.browser_sleep_after, Some(Duration::from_secs(10 * 60)));
+    assert!(!ac.keep_awake);
+
+    // On battery with shorter idle enabled, stop_after clamps to min(stop_after_s, battery_stop_after_s).
+    let batt = d.policy_for(true);
+    assert_eq!(batt.stop_after, Some(Duration::from_secs(10 * 60)));
+    assert_eq!(batt.browser_sleep_after, Some(Duration::from_secs(10 * 60)));
+
+    // When stop_after_s is already shorter than battery_stop_after_s, min keeps stop_after_s.
+    let short = IdleSettings {
+        stop_after_s: 5 * 60,
+        battery_stop_after_s: 10 * 60,
+        ..d
+    };
+    assert_eq!(
+        short.policy_for(true).stop_after,
+        Some(Duration::from_secs(5 * 60))
+    );
+
+    // Disabling battery_shorter_idle keeps AC stop_after_s on battery.
+    let no_batt_short = IdleSettings {
+        battery_shorter_idle: false,
+        ..d
+    };
+    assert_eq!(
+        no_batt_short.policy_for(true).stop_after,
+        Some(Duration::from_secs(30 * 60))
+    );
+
+    // Disabling browser_sleep yields browser_sleep_after = None.
+    let no_bsleep = IdleSettings {
+        browser_sleep: false,
+        ..d
+    };
+    assert_eq!(no_bsleep.policy().browser_sleep_after, None);
+
+    // tab_discard_minutes: normal, sub-minute floor to 1, and off -> 0.
+    assert_eq!(d.tab_discard_minutes(), 15);
+    let sub_min = IdleSettings {
+        tab_discard: true,
+        tab_discard_after_s: 30,
+        ..d
+    };
+    assert_eq!(sub_min.tab_discard_minutes(), 1);
+    let discard_off = IdleSettings {
+        tab_discard: false,
+        ..d
+    };
+    assert_eq!(discard_off.tab_discard_minutes(), 0);
+
+    // Backward-compatible deserialization of pre-Stage-2 settings.json missing all new fields.
+    let legacy: Settings = serde_json::from_str(
+        r#"{"idle":{"stop":true,"stop_after_s":2400,"give_back_memory":false,"give_back_after_s":120}}"#,
+    )
+    .unwrap();
+    assert_eq!(legacy.idle.stop_after_s, 2400);
+    assert!(!legacy.idle.give_back_memory);
+    assert_eq!(legacy.idle.give_back_after_s, 120);
+    assert!(legacy.idle.browser_sleep);
+    assert_eq!(legacy.idle.browser_sleep_after_s, 10 * 60);
+    assert!(legacy.idle.tab_discard);
+    assert_eq!(legacy.idle.tab_discard_after_s, 15 * 60);
+    assert!(legacy.idle.battery_shorter_idle);
+    assert_eq!(legacy.idle.battery_stop_after_s, 10 * 60);
+    assert_eq!(legacy.idle.low_battery_stop_percent, 0);
 }

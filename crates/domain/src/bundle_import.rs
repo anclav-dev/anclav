@@ -123,6 +123,7 @@ pub(crate) fn materialize_profile(
         color: crate::ProfileColor::normalize(portable.color),
         notes: crate::profile_meta::sanitize_stored_notes(portable.notes),
         tags: crate::profile_meta::sanitize_stored_tags(portable.tags),
+        keep_awake: false,
     };
     Ok((profile, kept))
 }

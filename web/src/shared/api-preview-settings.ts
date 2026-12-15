@@ -1,7 +1,7 @@
 /* App settings, terminal settings, usage and entry-route state for the browser
    preview (`api-preview.ts`). Never used by the app with its core. */
 import type {
-  AppSettings, AppUpdateProgress, CoreApi, DoctorReportView, EntryOverrideView, EntryRouteView, ExternalAppView, McpClientView,
+  AppSettings, AppUpdateProgress, CoreApi, DoctorReportView, EntryOverrideView, EntryRouteView, ExternalAppView, HostPressure, McpClientView,
   ProfileSummary, TerminalSettings, UiSettings,
 } from './api-types'
 import { previewOverview } from './api-preview-overview'
@@ -37,6 +37,47 @@ function emitPreviewAppUpdate(next: AppUpdateProgress) {
 
 function hasPreviewUpdateFlag(): boolean {
   return typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('preview-update') === '1'
+}
+
+const PREVIEW_SEVERE_SINCE = Date.now() - 180_000
+
+export function previewHostPressure(profiles: ProfileSummary[]): HostPressure {
+  const raw = typeof window !== 'undefined'
+    ? (new URLSearchParams(window.location.search).get('hostPressure') ?? '').trim().toLowerCase()
+    : ''
+  if (!raw || raw === '0' || raw === 'false') {
+    return { memory: 'none', cpu: 'none', disk: 'none', heaviestProfiles: [], severeSince: {} }
+  }
+  const tokens = new Set(raw.split(',').map(s => s.trim()).filter(Boolean))
+  const all = tokens.has('all')
+  const mem = all || tokens.has('1') || tokens.has('true') || tokens.has('memory')
+  const cpu = all || tokens.has('cpu')
+  const disk = all || tokens.has('disk')
+  const running = profiles.filter(p => p.state === 'running' && p.location !== 'server')
+  const weights = [
+    { memoryBytes: 3_650_000_000, cpuPercent: 84 },
+    { memoryBytes: 2_180_000_000, cpuPercent: 31 },
+  ]
+  const heaviestProfiles = mem || cpu
+    ? running.slice(0, 2).map((p, i) => ({
+      id: p.id,
+      name: p.name,
+      memoryBytes: weights[i]?.memoryBytes ?? 1_200_000_000,
+      cpuPercent: weights[i]?.cpuPercent ?? 12,
+    }))
+    : []
+  return {
+    memory: mem ? 'severe' : 'none',
+    cpu: cpu ? 'severe' : 'none',
+    disk: disk ? 'severe' : 'none',
+    ...(disk ? { diskFreeBytes: 3_800_000_000 } : {}),
+    heaviestProfiles,
+    severeSince: {
+      ...(mem ? { memory: PREVIEW_SEVERE_SINCE } : {}),
+      ...(cpu ? { cpu: PREVIEW_SEVERE_SINCE } : {}),
+      ...(disk ? { disk: PREVIEW_SEVERE_SINCE } : {}),
+    },
+  }
 }
 
 const DEFAULT_ENTRY: EntryRouteView = { kind: 'off', hasPassword: false }
@@ -81,7 +122,18 @@ const settings: AppSettings = {
   },
   updateHarnesses: true,
   menuBarIcon: true,
-  idle: { stop: true, stopMinutes: 30, giveBackMemory: true },
+  idle: {
+    stop: true,
+    stopMinutes: 30,
+    giveBackMemory: true,
+    browserSleep: true,
+    browserSleepMinutes: 10,
+    tabDiscard: true,
+    tabDiscardMinutes: 15,
+    batteryShorterIdle: true,
+    batteryStopMinutes: 10,
+    lowBatteryStopPercent: 0,
+  },
   ssh: { writeConfig: false, configPath: '~/.ssh/config', includeLine: 'Include "~/Library/Application Support/Anclav/ssh_config"' },
   mcpEnabled: false,
   mcpCliPath: '/Applications/anclav.app/Contents/MacOS/anclav',
@@ -134,7 +186,7 @@ type SettingsPreviewKeys =
   | 'importImageFrom' | 'removeOldImages' | 'setIdle' | 'setUpdateHarnesses' | 'setMenuBarIcon'
   | 'setRemoveOldImages' | 'harnessCacheStatus' | 'clearHarnessCache' | 'copyDiagnostics'
   | 'checkAppUpdate' | 'appUpdateStatus' | 'downloadAppUpdate' | 'cancelAppUpdate'
-  | 'installAppUpdate' | 'onAppUpdate' | 'openAppReleaseUrl' | 'listExternalApps' | 'connectExternalApp'
+  | 'installAppUpdate' | 'onAppUpdate' | 'openAppReleaseUrl' | 'openGithubRepo' | 'listExternalApps' | 'connectExternalApp'
   | 'getDefaultEntry' | 'setDefaultEntry' | 'chooseDefaultEntryWireguard' | 'setDefaultEntryWireguardText'
   | 'getProfileEntry' | 'setProfileEntry' | 'chooseProfileEntryWireguard' | 'setProfileEntryWireguardText'
 
@@ -319,6 +371,7 @@ export function previewSettingsApi(
     copyDiagnostics: () => later('=== anclav diagnostic report ===\nversion: 0.1.0 (preview)\n'),
     ...previewAppUpdateApi(later),
     openAppReleaseUrl: nothing,
+    openGithubRepo: nothing,
     setRemoveOldImages: on => later({ ...settings, oldImages: { ...settings.oldImages, removeOnImport: on } }),
     harnessCacheStatus: () => later(settings.harnessCache ?? { count: 0, totalBytes: 0, entries: [] }),
     clearHarnessCache: () => {

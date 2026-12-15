@@ -3,6 +3,7 @@
 
 use std::collections::VecDeque;
 use std::io::{self, ErrorKind};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use smoltcp::phy::{self, DeviceCapabilities, Medium};
 use smoltcp::time::Instant;
@@ -11,6 +12,7 @@ use tokio::net::UnixStream;
 /// Read at most this much from the NIC before running the stack once.
 pub const READ_BUDGET: usize = 1024 * 1024;
 pub const READ_CHUNK: usize = 64 * 1024;
+pub const FLUSH_COMPACT_AT: usize = 64 * 1024;
 
 /// The guest's MTU (1500, like any Ethernet) plus the Ethernet header.
 pub const MAX_FRAME: usize = 1514;
@@ -93,7 +95,7 @@ pub fn decode(buf: &mut Vec<u8>, mut each: impl FnMut(&[u8])) -> Result<(), ()> 
 }
 
 /// Reads what is there, up to the budget. False at end of stream.
-pub fn read_some(nic: &UnixStream, buf: &mut Vec<u8>) -> io::Result<bool> {
+pub fn read_some(nic: &UnixStream, buf: &mut Vec<u8>, live_bytes: &AtomicU64) -> io::Result<bool> {
     while buf.len() < READ_BUDGET {
         let len = buf.len();
         buf.resize(len + READ_CHUNK, 0);
@@ -102,7 +104,10 @@ pub fn read_some(nic: &UnixStream, buf: &mut Vec<u8>) -> io::Result<bool> {
                 buf.truncate(len);
                 return Ok(false);
             }
-            Ok(n) => buf.truncate(len + n),
+            Ok(n) => {
+                buf.truncate(len + n);
+                live_bytes.fetch_add(n as u64, Ordering::Relaxed);
+            }
             Err(e) if e.kind() == ErrorKind::WouldBlock => {
                 buf.truncate(len);
                 break;
@@ -114,6 +119,44 @@ pub fn read_some(nic: &UnixStream, buf: &mut Vec<u8>) -> io::Result<bool> {
         }
     }
     Ok(true)
+}
+
+pub fn flush_with(
+    out: &mut Vec<u8>,
+    out_at: &mut usize,
+    mut write: impl FnMut(&[u8]) -> io::Result<usize>,
+) -> io::Result<()> {
+    while *out_at < out.len() {
+        match write(&out[*out_at..]) {
+            Ok(0) => return Err(io::Error::new(ErrorKind::WriteZero, "nic write zero")),
+            Ok(n) => *out_at += n,
+            Err(e) if e.kind() == ErrorKind::WouldBlock => break,
+            Err(e) => return Err(e),
+        }
+    }
+    if *out_at == out.len() {
+        out.clear();
+        *out_at = 0;
+    } else if *out_at > 0 && (*out_at >= FLUSH_COMPACT_AT || (*out_at).saturating_mul(2) >= out.len()) {
+        out.drain(..*out_at);
+        *out_at = 0;
+    }
+    Ok(())
+}
+
+pub fn flush_nic(
+    nic: &UnixStream,
+    out: &mut Vec<u8>,
+    out_at: &mut usize,
+    live_bytes: &AtomicU64,
+) -> io::Result<()> {
+    flush_with(out, out_at, |buf| {
+        let n = nic.try_write(buf)?;
+        if n > 0 {
+            live_bytes.fetch_add(n as u64, Ordering::Relaxed);
+        }
+        Ok(n)
+    })
 }
 
 #[cfg(test)]

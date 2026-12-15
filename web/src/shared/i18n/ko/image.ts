@@ -88,6 +88,23 @@ export const koImage: Record<string, string> = {
   'Downloading Isolated Browser {version}…': '격리된 브라우저 {version} 다운로드 중…',
   'Create first profile': '첫 번째 프로필 만들기',
   'Automatic updates': '자동 업데이트',
-  'Check for updates on startup and download signed updates in the background.':
-    '시작 시 업데이트를 확인하고 서명된 업데이트를 백그라운드에서 다운로드합니다.',
+  'Check for app and system image updates on startup; download signed app updates in the background.':
+    '시작 시 앱과 시스템 이미지 업데이트를 확인하고, 서명된 앱 업데이트를 백그라운드에서 다운로드합니다.',
+  'System image': '시스템 이미지',
+  'System image is up to date': '시스템 이미지가 최신 상태입니다',
+  'New system image ready ({size}). Restart profiles after downloading to apply.':
+    '새 시스템 이미지가 준비되었습니다({size}). 다운로드 후 프로필을 다시 시작하면 적용됩니다.',
+  'New system image ready. Restart profiles after downloading to apply.':
+    '새 시스템 이미지가 준비되었습니다. 다운로드 후 프로필을 다시 시작하면 적용됩니다.',
+  'Not installed locally': '로컬에 설치되지 않음',
+  'System image update': '시스템 이미지 업데이트',
+  'Restart a profile after updating to apply the new image. Your files, cookies, and settings stay intact.':
+    '업데이트 후 프로필을 다시 시작하면 새 이미지가 적용됩니다. 파일, 쿠키, 설정은 그대로 유지됩니다.',
+  'Download image': '이미지 다운로드',
+  'Downloading image': '이미지 다운로드 중',
+  'Verifying image…': '이미지 확인 중…',
+  'Installing image…': '이미지 설치 중…',
+  'Image update failed': '이미지 업데이트 실패',
+  'System image updated. Restart a profile to apply it.':
+    '시스템 이미지가 업데이트되었습니다. 적용하려면 프로필을 다시 시작하세요.',
 }

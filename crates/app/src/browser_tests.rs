@@ -61,12 +61,14 @@ fn the_browser_opens_with_the_profiles_device_and_an_old_profile_gets_one_once()
         fonts,
         font_disk,
         udp,
+        tab_discard_minutes,
     }) = runtime.last_browser(&p.id)
     else {
         panic!("no open");
     };
     let g = kept.geometry();
     assert!(!udp, "default profile has no WireGuard exit");
+    assert_eq!(tab_discard_minutes, 0);
     assert_eq!((screen, asked), (g.outer, Some(url)));
     assert!(screen.0 <= g.avail.0 && screen.1 <= g.avail.1);
     assert_eq!((fonts, font_disk), (None, false), "Linux: the layer's fonts");

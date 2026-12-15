@@ -8,15 +8,13 @@ use std::sync::PoisonError;
 use std::time::Duration;
 
 use anclav_app::{
-    AdapterError, BaseImage, BootPlan, BrowserRequest, FontDisk, HarnessAccounts, IdlePolicy, MachineDisks,
-    MachineProcesses, MachineReach, MachineRuntime, ProcessFeed, ProfileStore, ProjectPlan, RuntimeStatus,
-    SecretVault, ServerStore, ServerVault,
+    BootPlan, BrowserRequest, IdlePolicy, MachineReach, MachineRuntime, ProfileStore, ProjectPlan,
+    RuntimeStatus, SecretVault, ServerStore, ServerVault,
 };
 use anclav_domain::{
-    AccountAnswer, AccountAsk, AddonAnswer, AddonAsk, CryptState, DataAnswer, DataAsk, DataRefusal, Endpoint,
-    EnvVar, ExitAddress, FileAnswer, FileAsk, FileRefusal, FontSystem, GuestVersion, HarnessStageAnswer,
-    HarnessStageAsk, Install, MachineCommand, ModelId, ModelsAsk, PlainName, ProcessSignal, ProfileId,
-    SecretVar, SignalRefusal, SyncReport, UnitState,
+    AddonAnswer, AddonAsk, DataAnswer, DataAsk, DataRefusal, Endpoint, EnvVar, ExitAddress, FileAnswer,
+    FileAsk, FileRefusal, GuestVersion, HarnessStageAnswer, HarnessStageAsk, IdleReason, Install,
+    MachineCommand, ModelId, ModelsAsk, PlainName, Profile, ProfileId, SecretVar, SyncReport, UnitState,
 };
 use anclav_vmm_client::{spec, status};
 use anclav_vmm_protocol::{ControlRequest, SPEC_FILE, SSH_SOCKET, VmSecrets, write_json_atomic};
@@ -261,7 +259,47 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> MachineRunti
         self.machine(id).uninstall(packages, environment)
     }
     fn set_idle(&self, id: &ProfileId, idle: IdlePolicy) -> Result<bool> {
-        self.machine(id).set_idle(idle)
+        let effective = if self
+            .profiles
+            .load(id)?
+            .as_ref()
+            .is_some_and(Profile::is_direct_host)
+        {
+            IdlePolicy {
+                give_back_after: None,
+                stop_after: None,
+                keep_awake: false,
+                browser_sleep_after: idle.browser_sleep_after,
+            }
+        } else {
+            idle
+        };
+        self.machine(id).set_idle(effective)
+    }
+    fn touch_activity(&self, id: &ProfileId, reason: IdleReason) -> Result<()> {
+        if self
+            .profiles
+            .load(id)?
+            .as_ref()
+            .is_some_and(Profile::is_direct_host)
+        {
+            return Ok(());
+        }
+        self.machine(id).touch_activity(reason)
+    }
+    fn snooze_idle(&self, id: &ProfileId, duration: Duration) -> Result<bool> {
+        if self
+            .profiles
+            .load(id)?
+            .as_ref()
+            .is_some_and(Profile::is_direct_host)
+        {
+            return Ok(false);
+        }
+        self.machine(id).snooze_idle(duration)
+    }
+    fn browser_viewer(&self, id: &ProfileId, active: bool) -> Result<()> {
+        self.machine(id).browser_viewer(active)
     }
     fn set_exit_pin(&self, id: &ProfileId, pin: &anclav_domain::ExitPin) -> Result<bool> {
         self.machine(id).set_exit_pin(pin)
@@ -311,89 +349,5 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> MachineRunti
     }
     fn new_tor_circuit(&self, id: &ProfileId) -> Result<()> {
         self.machine(id).new_tor_circuit()
-    }
-}
-
-impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> MachineDisks for RemoteMachines<P, S, K> {
-    /// The image's root goes up once (checked by sha256), the disk is made
-    /// from it there.
-    fn ensure(&self, id: &ProfileId, image: &BaseImage, size_mib: u32) -> Result<PathBuf> {
-        let (profile, server) = self.profile_and_server(id)?;
-        let report = self.helper(&server, id, &MachineCommand::Status, &[])?;
-        self.ensure_unlocked(&profile, &server, &report)?;
-        let made: Result<PathBuf> = (|| {
-            machine_files::put(&self.remote, &self.sums, &server, &report.data, &image.rootfs)?;
-            let disk = MachineCommand::Disk {
-                image: image.id.clone(),
-                size_mib,
-            };
-            let made = self.helper(&server, id, &disk, &[])?;
-            made.disk
-                .map(|d| PathBuf::from(d.as_str()))
-                .ok_or_else(|| "the server made no disk".into())
-        })();
-        if made.is_err() && profile.encrypted {
-            let _ = self.helper(&server, id, &MachineCommand::Lock, &[]);
-        }
-        made
-    }
-    fn root_fs_uuid(&self, id: &ProfileId) -> Result<Option<String>> {
-        let (profile, server) = self.profile_and_server(id)?;
-        if profile.is_direct_host() {
-            return Ok(None);
-        }
-        let report = self.helper(&server, id, &MachineCommand::Status, &[])?;
-        if !profile.encrypted || report.crypt != CryptState::Locked {
-            return Ok(report.root_uuid);
-        }
-        self.ensure_unlocked(&profile, &server, &report)?;
-        Ok(self.helper(&server, id, &MachineCommand::Status, &[])?.root_uuid)
-    }
-    fn used_bytes(&self, _: &ProfileId) -> Result<Option<u64>> {
-        Ok(None)
-    }
-    fn delete(&self, id: &ProfileId) -> Result<()> {
-        let (profile, server) = self.profile_and_server(id)?;
-        if profile.is_direct_host() {
-            self.helper(&server, id, &MachineCommand::ForgetDirect, &[])?;
-            return Ok(());
-        }
-        if profile.encrypted {
-            self.helper(&server, id, &MachineCommand::Lock, &[])?;
-        }
-        self.helper(&server, id, &MachineCommand::Forget, &[])?;
-        Ok(())
-    }
-    /// The person's fonts are this computer's (`ByLocation` keeps them here).
-    fn fonts(&self, _: FontSystem) -> Result<Option<FontDisk>> {
-        Ok(None)
-    }
-    fn take_fonts(&self, _: FontSystem, _: &[PathBuf], _: &dyn Fn(&str) -> bool) -> Result<Option<FontDisk>> {
-        Ok(None)
-    }
-}
-
-impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> HarnessAccounts
-    for RemoteMachines<P, S, K>
-{
-    fn accounts(&self, id: &ProfileId, ask: AccountAsk) -> std::result::Result<AccountAnswer, AdapterError> {
-        self.machine(id).accounts(ask)
-    }
-}
-
-impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> MachineProcesses
-    for RemoteMachines<P, S, K>
-{
-    fn watch_processes(&self, id: &ProfileId) -> Result<Box<dyn ProcessFeed>> {
-        self.machine(id).watch_processes()
-    }
-    fn signal_process(
-        &self,
-        id: &ProfileId,
-        pid: u32,
-        started: u64,
-        signal: ProcessSignal,
-    ) -> Result<std::result::Result<(), SignalRefusal>> {
-        self.machine(id).signal_process(pid, started, signal)
     }
 }

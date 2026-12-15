@@ -41,6 +41,7 @@ pub(crate) fn profile(id: &str) -> Profile {
         ephemeral_expires_at: None,
         notes: None,
         tags: vec![],
+        keep_awake: false,
     }
 }
 

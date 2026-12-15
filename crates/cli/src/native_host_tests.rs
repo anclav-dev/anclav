@@ -204,6 +204,7 @@ fn sample_profile(id: &str, name: &str, rng: &mut StdRng) -> Profile {
         ephemeral_expires_at: None,
         notes: None,
         tags: vec![],
+        keep_awake: false,
     }
 }
 
@@ -237,6 +238,7 @@ fn list_profiles_exposes_only_minimal_metadata_and_never_secrets_or_host_paths()
         memory_given_back: 0,
         reach: MachineReach::Local,
         ports: vec![],
+        idle: None,
     };
     assert_eq!(
         transfer_readiness(BrowserCap::Ready, &ready_status(false)),

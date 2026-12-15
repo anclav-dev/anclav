@@ -128,6 +128,12 @@ fn full_tcp_splice_round_trip_over_unix_ports_socket() {
     assert_eq!(reply, b"pong-from-guest");
 
     guest_thread.join().unwrap();
+    let expected = u64::try_from(b"ping-from-host".len() + b"pong-from-guest".len()).unwrap();
+    assert_eq!(
+        mgr.live_bytes().load(std::sync::atomic::Ordering::Relaxed),
+        expected,
+        "port forward byte counter must count both directions"
+    );
     mgr.close(guest_port);
     assert_eq!(board.get().ports[0].host_port, None);
 }

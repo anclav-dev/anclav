@@ -3,7 +3,7 @@
    the rest, Anclav's total, and each machine's last half minute of load.
    The numbers are the app's meter (`usage`: each VMM's footprint and CPU,
    ADR 0014). */
-import type { ProfileState, ProfileSummary, Usage, Use } from '~/shared/api'
+import type { IdleStatus, ProfileState, ProfileSummary, ServerMode, Usage, Use } from '~/shared/api'
 import type { LiveBar } from '~/shared/ui/live-bars'
 
 /** Half a minute of samples, one a second. */
@@ -18,6 +18,9 @@ export type TrayRow = {
   id: string
   name: string
   state: ProfileState
+  runtimeMode?: ServerMode
+  keepAwake?: boolean
+  idle?: IdleStatus
   /** What it uses now; none before the first reading. */
   use: Use | null
   /** The most its CPU can be (percent of one core) and its memory (bytes). */
@@ -34,6 +37,9 @@ export function trayModel(profiles: readonly ProfileSummary[], usage: Usage | nu
     id: p.id,
     name: p.name,
     state: p.state,
+    runtimeMode: p.runtimeMode,
+    keepAwake: p.keepAwake,
+    idle: p.idle,
     use: usage?.machines[p.id] ?? null,
     cpuMax: Math.max(1, p.hardware.cores) * PERCENT,
     memoryMax: Math.max(1, p.hardware.memoryMib) * MIB,

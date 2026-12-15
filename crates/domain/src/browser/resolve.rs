@@ -97,6 +97,19 @@ impl Resolution {
         Value::Object(self.config.clone()).to_string()
     }
 
+    /// Appends `dir` to `CAMOU_CONFIG["addons"]` if not already present.
+    pub fn push_addon_dir(&mut self, dir: String) {
+        let entry = self
+            .config
+            .entry("addons")
+            .or_insert_with(|| Value::Array(Vec::new()));
+        if let Value::Array(list) = entry
+            && !list.iter().any(|v| v.as_str() == Some(dir.as_str()))
+        {
+            list.push(Value::String(dir));
+        }
+    }
+
     /// The preferences as `user.js` lines.
     pub fn user_js(&self) -> String {
         self.prefs.iter().fold(String::new(), |mut out, (name, value)| {

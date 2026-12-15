@@ -17,7 +17,10 @@ use anclav_domain::{EntryName, FileAsk, FileRefusal, GuestPath, PlainName, Secre
 use anclav_vmm_protocol::{ControlRequest, ControlResponse, IdlePolicy};
 
 use crate::direct_browser::DirectBrowser;
-use crate::direct_browser_x11::{encode_xauthority, pick_display_in, write_user_js, write_xauthority};
+use crate::direct_browser_sleep::BrowserSleepTracker;
+use crate::direct_browser_x11::{
+    encode_xauthority, pick_display_in, write_tab_sleeper, write_user_js, write_xauthority,
+};
 use crate::direct_daemon::{ControlCtx, DIRECT_PROXY_TOKEN_VAR, DirectConfig, dispatch_control};
 use crate::direct_env::{API_PROXY_PATH_FILE, cleanup_env_file, spawn_api_proxy_bridge, write_env_file};
 use crate::direct_files::DirectFiles;
@@ -164,13 +167,17 @@ fn xauthority_binary_record_format_and_permissions_are_valid() {
 #[test]
 fn write_user_js_uses_http3_enable_and_hardened_privacy_prefs() {
     let dir = tempfile::tempdir().unwrap();
-    write_user_js(dir.path(), "user_pref(\"custom.pref\", 1);\n", false);
+    write_user_js(dir.path(), "user_pref(\"custom.pref\", 1);\n", false, false);
     let body = fs::read_to_string(dir.path().join("user.js")).unwrap();
     assert!(
         body.contains("user_pref(\"network.http.http3.enable\", false);"),
         "{body}"
     );
     assert!(!body.contains("network.http.http3.enabled"), "{body}");
+    assert!(
+        !body.contains("toolkit.legacyUserProfileCustomizations.stylesheets"),
+        "{body}"
+    );
     assert!(body.contains("user_pref(\"network.trr.mode\", 5);"));
     assert!(body.contains("user_pref(\"media.peerconnection.ice.obfuscate_host_addresses\", true);"));
     assert!(body.contains("user_pref(\"media.peerconnection.ice.default_address_only\", true);"));
@@ -178,9 +185,40 @@ fn write_user_js_uses_http3_enable_and_hardened_privacy_prefs() {
     assert!(body.contains("user_pref(\"browser.safebrowsing.malware.enabled\", false);"));
     assert!(body.contains("user_pref(\"custom.pref\", 1);"));
 
-    write_user_js(dir.path(), "", true);
+    write_user_js(dir.path(), "", true, true);
     let udp_body = fs::read_to_string(dir.path().join("user.js")).unwrap();
     assert!(udp_body.contains("user_pref(\"network.http.http3.enable\", true);"));
+    assert!(udp_body.contains(anclav_domain::TAB_SLEEPER_USER_CHROME_PREF));
+
+    let home = dir.path().join("home");
+    let profile = home.join(anclav_domain::BROWSER_DATA_DIR);
+    fs::create_dir_all(&profile).unwrap();
+    write_tab_sleeper(&home, &profile, 15);
+    assert_eq!(
+        fs::read_to_string(
+            home.join(anclav_domain::TAB_SLEEPER_REL_DIR)
+                .join("manifest.json")
+        )
+        .unwrap(),
+        anclav_domain::tab_sleeper_manifest_json()
+    );
+    assert_eq!(
+        fs::read_to_string(
+            home.join(anclav_domain::TAB_SLEEPER_REL_DIR)
+                .join("background.js")
+        )
+        .unwrap(),
+        anclav_domain::tab_sleeper_background_js(15)
+    );
+    assert_eq!(
+        fs::read_to_string(profile.join("chrome/userChrome.css")).unwrap(),
+        anclav_domain::DISCARDED_TAB_USER_CHROME_CSS
+    );
+    write_tab_sleeper(&home, &profile, 0);
+    assert_eq!(
+        fs::read_to_string(profile.join("chrome/userChrome.css")).unwrap(),
+        ""
+    );
 }
 
 #[test]
@@ -226,6 +264,7 @@ fn direct_daemon_handles_idle_session_secrets_uninstall_symlinks_and_env_path() 
         stop: Arc::new(AtomicBool::new(false)),
         files: Arc::new(Mutex::new(DirectFiles::new(home.clone()))),
         browser: Arc::new(Mutex::new(DirectBrowser::new(home.clone(), run_dir.clone()))),
+        browser_sleep: Arc::new(Mutex::new(BrowserSleepTracker::default())),
         cfg: Arc::new(Mutex::new(cfg)),
         home: home.clone(),
         run_dir,
@@ -234,14 +273,25 @@ fn direct_daemon_handles_idle_session_secrets_uninstall_symlinks_and_env_path() 
         proxy_port: 18080,
     };
 
-    // 1. Idle is a no-op returning Ok.
+    // 1. Idle policy and BrowserViewer update the sleep tracker and return Ok.
     assert_eq!(
         dispatch_control(
             ControlRequest::Idle {
-                policy: IdlePolicy::default()
+                policy: IdlePolicy {
+                    browser_sleep_after_ms: Some(600_000),
+                    ..IdlePolicy::default()
+                }
             },
             &ctx
         ),
+        ControlResponse::Ok
+    );
+    assert_eq!(
+        dispatch_control(ControlRequest::BrowserViewer { active: true }, &ctx),
+        ControlResponse::Ok
+    );
+    assert_eq!(
+        dispatch_control(ControlRequest::BrowserViewer { active: false }, &ctx),
         ControlResponse::Ok
     );
 

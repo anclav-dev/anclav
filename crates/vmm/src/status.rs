@@ -5,7 +5,9 @@ use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, TryLockError};
 use std::time::{Duration, Instant};
 
-use anclav_domain::{ExitAddress, Fault, InstallProgress, PinMismatch, PinMode, PortStatus, SyncReport};
+use anclav_domain::{
+    ExitAddress, Fault, IdleStatus, InstallProgress, PinMismatch, PinMode, PortStatus, SyncReport,
+};
 use anclav_guest_protocol::BrowserState;
 use anclav_net::ExitReport;
 use anclav_vmm_protocol::{CONTROL_VERSION, Phase, ProjectStatus, VmStatus, write_json_atomic};
@@ -44,6 +46,7 @@ impl StatusBoard {
             install: None,
             memory_given_back: 0,
             ports: vec![],
+            idle: None,
         };
         let _ = write_json_atomic(&file, &status);
         Self {
@@ -174,6 +177,18 @@ impl StatusBoard {
         self.mirror(&s);
     }
 
+    /// Updates the live idle monitor snapshot; mirrors to `status.json` only when
+    /// `state` or `last_reason` changes, `cpu_percent` flips or shifts by `>= 5%`,
+    /// or `stop_at_s` shifts by `>= 15s`.
+    pub fn set_idle(&self, idle: Option<IdleStatus>) {
+        let mut s = self.lock();
+        if !idle_needs_mirror(s.idle, idle) {
+            return;
+        }
+        s.idle = idle;
+        self.mirror(&s);
+    }
+
     /// A failure the browser reported before is not this ask's: until the agent
     /// says how it stands now, nothing is known.
     pub fn forget_browser_failure(&self) {
@@ -247,6 +262,38 @@ impl StatusBoard {
     }
 }
 
+const IDLE_STOP_AT_SHIFT_S: u64 = 15;
+const IDLE_CPU_SHIFT_PCT: u8 = 5;
+
+fn idle_needs_mirror(prev: Option<IdleStatus>, next: Option<IdleStatus>) -> bool {
+    match (prev, next) {
+        (None, None) => false,
+        (None, Some(_)) | (Some(_), None) => true,
+        (Some(a), Some(b)) => {
+            a.state != b.state
+                || a.last_reason != b.last_reason
+                || cpu_percent_shifted(a.cpu_percent, b.cpu_percent)
+                || stop_at_shifted(a.stop_at_s, b.stop_at_s)
+        }
+    }
+}
+
+const fn cpu_percent_shifted(a: Option<u8>, b: Option<u8>) -> bool {
+    match (a, b) {
+        (None, None) => false,
+        (Some(_), None) | (None, Some(_)) => true,
+        (Some(x), Some(y)) => x.abs_diff(y) >= IDLE_CPU_SHIFT_PCT,
+    }
+}
+
+const fn stop_at_shifted(a: Option<u64>, b: Option<u64>) -> bool {
+    match (a, b) {
+        (None, None) => false,
+        (Some(_), None) | (None, Some(_)) => true,
+        (Some(x), Some(y)) => x.abs_diff(y) >= IDLE_STOP_AT_SHIFT_S,
+    }
+}
+
 fn failed(s: &mut VmStatus, fault: Fault, detail: &str) {
     s.error = Some(detail.to_owned());
     s.fault = Some(fault);
@@ -259,7 +306,7 @@ static PANIC_BOARD: OnceLock<Arc<StatusBoard>> = OnceLock::new();
 /// `network::start`), its log writer, and the projects' sync (each reports its own
 /// end in the project's state: a sync bug must not stop the machine).
 const SURVIVABLE: [&str; 2] = ["net", "net-log"];
-const SURVIVABLE_PREFIXES: [&str; 2] = ["sync", "port-fwd"];
+const SURVIVABLE_PREFIXES: [&str; 3] = ["sync", "port-fwd", "ssh-bridge"];
 
 /// A panic marks the machine failed with the thread and the message, so the host
 /// does not wait for a VM that will never become ready — except on the network's

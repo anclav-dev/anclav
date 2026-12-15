@@ -32,6 +32,7 @@ impl MachineRuntime for Machines {
                 memory_given_back: 0,
                 reach: MachineReach::Local,
                 ports: vec![],
+                idle: None,
             },
         })
     }
@@ -180,6 +181,7 @@ fn login_to(machines: &Machines) -> Login {
         ephemeral_expires_at: None,
         notes: None,
         tags: vec![],
+        keep_awake: false,
     };
     let ssh = Ssh::new(PathBuf::from("/Apps/anclav.app/Contents/MacOS/anclav"), |id| {
         PathBuf::from(format!("/data dir/profiles/{id}/known_hosts"))
@@ -284,6 +286,7 @@ fn a_host_key_is_recorded_only_from_a_ready_machine() {
         memory_given_back: 0,
         reach: MachineReach::Local,
         ports: vec![],
+        idle: None,
     };
     assert_eq!(host_key_checking(&status(MachinePhase::Ready)), "accept-new");
     for mid_boot in [
@@ -348,6 +351,7 @@ fn local_and_server_proxy_commands_both_include_profile_flag() {
         ephemeral_expires_at: None,
         notes: None,
         tags: vec![],
+        keep_awake: false,
     };
     let ssh = Ssh::new(PathBuf::from("/Apps/anclav.app/Contents/MacOS/anclav"), |id| {
         PathBuf::from(format!("/data dir/profiles/{id}/known_hosts"))

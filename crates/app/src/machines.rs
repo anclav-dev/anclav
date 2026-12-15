@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use anclav_domain::{EntryRoute, ExitAddress, Profile, ProfileId, SyncReport};
+use anclav_domain::{EntryRoute, ExitAddress, IdleReason, Profile, ProfileId, SyncReport};
 
 #[cfg(test)]
 use crate::boot::BootMode;
@@ -19,7 +19,7 @@ use crate::ports::{
 };
 use crate::profiles::local_disk_key;
 use crate::since_boot::SinceBoot;
-use crate::stored::{load, resolve_exit, resolve_public_exit};
+use crate::stored::{load, resolve_exit, resolve_public_exit, update};
 
 const BOOT_TIMEOUT: Duration = Duration::from_secs(30);
 const STOP_TIMEOUT: Duration = Duration::from_secs(10);
@@ -165,18 +165,111 @@ where
         }
     }
 
-    /// Gives every running machine this service's idle policy (the person
-    /// changed it); a stopped one gets it at its next start.
+    /// Gives every running machine this service's idle policy combined with each
+    /// profile's `keep_awake` flag (`DirectHost` profiles receive only `browser_sleep_after`).
     pub fn apply_idle(&self) -> Result<(), AppError> {
+        self.apply_idle_with_power(self.idle, self.idle)
+    }
+
+    /// Applies `local_idle` strictly to local microVM profiles (never touching remote
+    /// KVM or `DirectHost` control sockets), continuing past individual errors so one
+    /// failing profile never blocks the rest.
+    pub fn apply_local_idle(&self, local_idle: IdlePolicy) -> Result<(), AppError> {
+        let mut first_err = None;
         for profile in self.store.list().step("list profiles")? {
-            if profile.is_direct_host() {
+            if !profile.location.is_local() || profile.is_direct_host() {
                 continue;
             }
+            if let Err(err) = self
+                .runtime
+                .set_idle(&profile.id, local_idle.for_profile(profile.keep_awake))
+                .step("give the machine its idle policy")
+            {
+                first_err.get_or_insert(err);
+            }
+        }
+        first_err.map_or(Ok(()), Err)
+    }
+
+    /// Applies separate local and remote idle policies across all running profiles:
+    /// local profiles receive `local_idle` (e.g. shorter battery timeout), remote KVM
+    /// profiles receive `remote_idle`, and `DirectHost` profiles receive only
+    /// `remote_idle.browser_sleep_after`. Continues past individual errors so one
+    /// unreachable server never blocks remaining profiles.
+    pub fn apply_idle_with_power(
+        &self,
+        local_idle: IdlePolicy,
+        remote_idle: IdlePolicy,
+    ) -> Result<(), AppError> {
+        let mut first_err = None;
+        for profile in self.store.list().step("list profiles")? {
+            let policy = if profile.is_direct_host() {
+                IdlePolicy {
+                    give_back_after: None,
+                    stop_after: None,
+                    keep_awake: false,
+                    browser_sleep_after: remote_idle.browser_sleep_after,
+                }
+            } else if profile.location.is_local() {
+                local_idle.for_profile(profile.keep_awake)
+            } else {
+                remote_idle.for_profile(profile.keep_awake)
+            };
+            if let Err(err) = self
+                .runtime
+                .set_idle(&profile.id, policy)
+                .step("give the machine its idle policy")
+            {
+                first_err.get_or_insert(err);
+            }
+        }
+        first_err.map_or(Ok(()), Err)
+    }
+
+    /// Renews (`active = true`) or releases (`active = false`) a browser viewer lease
+    /// on a running machine (including `DirectHost`).
+    pub fn browser_viewer(&self, id: &ProfileId, active: bool) -> Result<(), AppError> {
+        let _ = load(self.store, id)?;
+        self.runtime
+            .browser_viewer(id, active)
+            .step("update browser viewer lease")
+    }
+
+    /// Updates a profile's `keep_awake` override, persists it, and pushes the
+    /// combined idle policy to any running non-`DirectHost` machine.
+    pub fn set_keep_awake(&self, id: &ProfileId, keep_awake: bool) -> Result<Profile, AppError> {
+        let (profile, ()) = update(self.store, id, |p| {
+            p.keep_awake = keep_awake;
+            Ok(())
+        })?;
+        if !profile.is_direct_host() {
             self.runtime
-                .set_idle(&profile.id, self.idle)
+                .set_idle(&profile.id, self.idle.for_profile(profile.keep_awake))
                 .step("give the machine its idle policy")?;
         }
-        Ok(())
+        Ok(profile)
+    }
+
+    /// Reports host-observed activity on a running machine; no-op for `DirectHost`.
+    pub fn touch_activity(&self, id: &ProfileId, reason: IdleReason) -> Result<(), AppError> {
+        let profile = load(self.store, id)?;
+        if profile.is_direct_host() {
+            return Ok(());
+        }
+        self.runtime
+            .touch_activity(id, reason)
+            .step("report machine activity")
+    }
+
+    /// Postpones a running machine's idle auto-stop by `duration`; `false` for `DirectHost` or stopped.
+    pub fn snooze_idle(&self, id: &ProfileId, duration: Duration) -> Result<bool, AppError> {
+        let profile = load(self.store, id)?;
+        if profile.is_direct_host() {
+            return Ok(false);
+        }
+        self.runtime
+            .snooze_idle(id, duration)
+            .step("snooze the machine's idle timer")
     }
 
     pub fn stop(&self, id: &ProfileId) -> Result<(), AppError> {

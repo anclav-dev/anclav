@@ -18,6 +18,7 @@ mod browser;
 mod browser_addons;
 mod browser_attention;
 mod browser_cookies;
+mod browser_lease;
 mod browser_logins;
 mod browser_settings;
 mod browser_shape;
@@ -56,6 +57,7 @@ mod harness_updates;
 mod harnesses;
 mod host_build;
 mod host_import;
+mod host_pressure;
 mod idle_settings;
 mod image_download;
 mod ip_quality;
@@ -72,6 +74,7 @@ mod old_images;
 mod overview;
 mod panic_lock;
 mod ports;
+mod power;
 mod privacy;
 mod processes;
 mod profile_create;
@@ -96,6 +99,7 @@ mod snapshots;
 mod start_resources;
 mod templates;
 mod terminal;
+mod terminal_activity;
 mod terminal_greeting;
 mod terminal_screen;
 mod terminal_script;
@@ -135,15 +139,21 @@ pub struct Shared {
     core: Core,
     machines: Machines,
     terminals: Bridges,
+    /// Per-profile cooldown state for built-in terminal idle activity touches.
+    terminal_activity: terminal_activity::TerminalActivity,
     /// The profiles' shells: where each is shown, and its output's recent past.
     screens: terminal_screen::Screens,
     terminal_windows: terminal_window::TerminalWindows,
     /// Screens of the profiles' browsers shown in their windows.
     views: Bridges,
+    /// Refcounted browser viewer leases shared across WS and channel view streams.
+    viewer_leases: browser_lease::ViewerLeases,
     browsers: browser_window::BrowserWindows,
     /// Folders picked for new projects, until they are added.
     chosen: Chosen,
     usage: usage::UsageMeter,
+    /// On-demand host RAM, CPU, and disk pressure monitor with hysteresis.
+    pressure: host_pressure::PressureTracker,
     /// Transfers of the machines' files under way, and files picked to upload.
     transfers: files_transfer::Transfers,
     /// Whether each profile's exit lets its agents through, as last checked.
@@ -171,6 +181,10 @@ pub struct Shared {
     bundle_paths: bundle::BundlePaths,
     /// In-app desktop update download and staged bundle verification state.
     app_updates: app_update_install::AppUpdates,
+    /// Rate-limited native OS notifications (crashes, exit drops, idle grace, low battery).
+    notifier: notify::Notifier,
+    /// Laptop battery / AC power monitor for local machine idle & low-battery protection.
+    power: power::PowerMonitor,
 }
 
 impl Shared {
@@ -179,12 +193,15 @@ impl Shared {
             core,
             machines: Machines::default(),
             terminals: Bridges::new(Code::TerminalEnded),
+            terminal_activity: terminal_activity::TerminalActivity::default(),
             screens: terminal_screen::Screens::default(),
             terminal_windows: terminal_window::TerminalWindows::default(),
             views: Bridges::new(Code::ViewClosed),
+            viewer_leases: browser_lease::ViewerLeases::default(),
             browsers: browser_window::BrowserWindows::default(),
             chosen: Chosen::default(),
             usage: usage::UsageMeter::default(),
+            pressure: host_pressure::PressureTracker::default(),
             transfers: files_transfer::Transfers::default(),
             reaches: reach::Reaches::default(),
             harness_updates: harness_updates::UpdateFailures::default(),
@@ -199,6 +216,8 @@ impl Shared {
             pending_transfers: transfer::PendingTransfers::default(),
             bundle_paths: bundle::BundlePaths::default(),
             app_updates: app_update_install::AppUpdates::default(),
+            notifier: notify::Notifier::default(),
+            power: power::PowerMonitor::default(),
         }
     }
 }
@@ -211,6 +230,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(any(debug_assertions, feature = "test-hooks"))]
     test_hooks::setup(app.handle());
     follow::start(app.handle().clone());
+    power::PowerMonitor::start(app.handle().clone());
     remote_sync::start(app.handle().clone());
     old_images::tidy_soon(app.handle().clone());
     clipboard_files::sweep_stale_paste_dirs_soon();

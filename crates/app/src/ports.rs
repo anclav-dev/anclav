@@ -7,8 +7,9 @@ use std::time::Duration;
 use anclav_domain::{
     AddonAnswer, AddonAsk, BrowserPersona, Components, DataAnswer, DataAsk, DataRefusal, Endpoint, EnvVar,
     ExitAddress, ExitPin, FileAnswer, FileAsk, FileRefusal, FontSystem, GuestVersion, HarnessPermissions,
-    HarnessStageAnswer, HarnessStageAsk, HostBuildMode, Install, JournalSettings, ModelId, ModelsAsk,
-    PlainName, Presets, Profile, ProfileId, ProfileSecrets, Resources, SecretVar, SyncReport, VaultId,
+    HarnessStageAnswer, HarnessStageAsk, HostBuildMode, IdleReason, Install, JournalSettings, ModelId,
+    ModelsAsk, PlainName, Presets, Profile, ProfileId, ProfileSecrets, Resources, SecretVar, SyncReport,
+    VaultId,
 };
 
 use crate::boot::{BootPlan, IdlePolicy, ProjectPlan};
@@ -302,6 +303,21 @@ pub trait MachineRuntime {
     /// What a running machine does when it is not used from now on; false when
     /// it is not running (it gets the policy at its next start).
     fn set_idle(&self, id: &ProfileId, idle: IdlePolicy) -> PortResult<bool>;
+    /// Marks a running machine as active for `reason`; no-op when stopped or unsupported.
+    fn touch_activity(&self, id: &ProfileId, reason: IdleReason) -> PortResult<()> {
+        let _ = (id, reason);
+        Ok(())
+    }
+    /// Postpones idle auto-stop by `duration`; false when stopped or unsupported.
+    fn snooze_idle(&self, id: &ProfileId, duration: Duration) -> PortResult<bool> {
+        let _ = (id, duration);
+        Ok(false)
+    }
+    /// Renews (`active = true`) or releases (`active = false`) an active browser viewer lease.
+    fn browser_viewer(&self, id: &ProfileId, active: bool) -> PortResult<()> {
+        let _ = (id, active);
+        Ok(())
+    }
     /// Updates the exit IP / country pin of a running machine live; false when
     /// it is not running (it gets the pin at its next start).
     fn set_exit_pin(&self, id: &ProfileId, pin: &ExitPin) -> PortResult<bool> {

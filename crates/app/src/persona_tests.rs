@@ -131,12 +131,8 @@ fn boot_plan_uses_neutral_cpu_when_persona_is_off_and_custom_when_on() {
     assert_eq!(remote_plan_on.id_caps, Some(kunpeng.caps.as_array()));
 }
 
-#[test]
-fn since_boot_flags_persona_toggle_when_running() {
-    let (store, vault) = (FakeStore::default(), FakeVault::default());
-    let svc = ProfileService::new(&store, &FakeHost, &vault);
-    let p = svc.create("Run", &mut StdRng::seed_from_u64(44)).unwrap();
-    let running = RuntimeStatus::Running {
+fn running_for(p: &Profile) -> RuntimeStatus {
+    RuntimeStatus::Running {
         phase: MachinePhase::Ready,
         applied_revision: Some(p.device_revision),
         error: None,
@@ -150,7 +146,16 @@ fn since_boot_flags_persona_toggle_when_running() {
         memory_given_back: 0,
         reach: MachineReach::Local,
         ports: vec![],
-    };
+        idle: None,
+    }
+}
+
+#[test]
+fn since_boot_flags_persona_toggle_when_running() {
+    let (store, vault) = (FakeStore::default(), FakeVault::default());
+    let svc = ProfileService::new(&store, &FakeHost, &vault);
+    let p = svc.create("Run", &mut StdRng::seed_from_u64(44)).unwrap();
+    let running = running_for(&p);
     let booted = MachineState {
         persona_enabled: Some(false),
         ..MachineState::default()
@@ -370,21 +375,7 @@ fn since_boot_flags_agents_toggle_even_when_all_presets_are_manually_off() {
         .map(|preset| PresetChange::Set { preset, on: false })
         .collect();
     p = svc.change_presets(&p.id, &all_off).unwrap();
-    let running = RuntimeStatus::Running {
-        phase: MachinePhase::Ready,
-        applied_revision: Some(p.device_revision),
-        error: None,
-        exit: Some(p.exit.clone()),
-        identity: None,
-        network: None,
-        projects: vec![],
-        browser: None,
-        install: None,
-        outdated: false,
-        memory_given_back: 0,
-        reach: MachineReach::Local,
-        ports: vec![],
-    };
+    let running = running_for(&p);
     let booted = MachineState {
         presets: Some(p.presets.effective(true)),
         persona_enabled: Some(p.persona_enabled),

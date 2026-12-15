@@ -1,5 +1,5 @@
 /* Right-side action cluster for `ProfileTopBar`: Files, Browser, Terminal ⌃~,
-   Configure, brand-orange Primary CTA (Start | Browser | Open in <Editor> ▾),
+   Configure, brand-orange Primary CTA (Start | Browser | Open in app),
    and the single unified `⋯` ProfileMenu. Active workspace modes show a clear
    `aria-pressed` + `bg-accent text-foreground` state. */
 import { FolderOpenIcon, GlobeIcon, SlidersHorizontalIcon, SquareTerminalIcon } from 'lucide-react'
@@ -21,16 +21,15 @@ import type { WorkspaceSurface } from './workspace-mode-model'
 export type TopBarProfile = ProfileSummary & { encrypted?: boolean }
 
 function PrimaryAction({
-  profileId, view, browserOnly, browserActive, pageWaits, onStart, onBrowser, onOpenConnectDialog,
+  view, browserOnly, browserActive, pageWaits, onStart, onBrowser, onOpenConnectDialog,
 }: {
-  profileId: string
   view: ReturnType<typeof useMachine>['view']
   browserOnly: boolean
   browserActive: boolean
   pageWaits: boolean
   onStart: () => void
   onBrowser: () => void
-  onOpenConnectDialog: (initialAppId?: string) => void
+  onOpenConnectDialog: () => void
 }) {
   if (view.shown === 'stopping' || view.restarting) {
     return (
@@ -67,7 +66,7 @@ function PrimaryAction({
       </Button>
     )
   }
-  return <EditorPrimaryButton profileId={profileId} onOpenConnectDialog={onOpenConnectDialog} />
+  return <EditorPrimaryButton onOpenConnectDialog={onOpenConnectDialog} />
 }
 
 function WorkspaceModeButtons({
@@ -187,12 +186,11 @@ function WorkspaceModeButtons({
 }
 
 export function TopBarActions({
-  profileId, liveProfile, view, hasBrowser, browserOnly, browserPrimary, pageWaits,
+  liveProfile, view, hasBrowser, browserOnly, browserPrimary, pageWaits,
   surface, terminalOpen, configuring = false, onFiles, onBrowser, onTerminal, onConfigure,
   onStart, onRestart, onStop, onRename, onEditAppearance, onOpenConnectDialog,
   onModules, onCustomizeHub, onDeleted, onCloned,
 }: {
-  profileId: string
   liveProfile: TopBarProfile
   view: ReturnType<typeof useMachine>['view']
   hasBrowser: boolean
@@ -211,7 +209,7 @@ export function TopBarActions({
   onStop: () => void
   onRename: () => void
   onEditAppearance: () => void
-  onOpenConnectDialog: (initialAppId?: string) => void
+  onOpenConnectDialog: () => void
   onModules?: () => void
   onCustomizeHub?: () => void
   onDeleted?: () => void
@@ -234,7 +232,6 @@ export function TopBarActions({
         onConfigure={onConfigure}
       />
       <PrimaryAction
-        profileId={profileId}
         view={view}
         browserOnly={browserOnly}
         browserActive={surface === 'browser'}

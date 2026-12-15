@@ -23,7 +23,7 @@ anyhow.workspace = true
 # system's database, nothing bundled.
 jiff = { version = "=1.1.0", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
 libc.workspace = true
-rustix = { workspace = true, features = ["event", "process"] }
+rustix = { workspace = true, features = ["event", "process", "time"] }
 serde.workspace = true
 serde_json.workspace = true
 

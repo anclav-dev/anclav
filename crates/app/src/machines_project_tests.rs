@@ -48,6 +48,7 @@ fn a_running_machine_with_an_old_exit_or_presets_is_reported() {
         memory_given_back: 0,
         reach: crate::MachineReach::Local,
         ports: vec![],
+        idle: None,
     };
     let mut booted = w.store.state(&p.id).unwrap();
     booted.presets = Some(now.presets.clone());

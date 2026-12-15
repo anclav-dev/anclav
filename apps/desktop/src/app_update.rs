@@ -26,6 +26,7 @@ use crate::error::{Code, CommandError, CommandResult};
 use crate::{app_log, off_main};
 
 const PROGRESS_EVERY: Duration = Duration::from_millis(150);
+pub(crate) const GITHUB_REPO_URL: &str = "https://github.com/anclav-dev/anclav";
 
 /// Result of checking GitHub Releases for a newer desktop app version.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -138,16 +139,20 @@ fn check_for_current(current: &str) -> CommandResult<AppUpdateView> {
     resolve_update_check(current, fetch_manifest_with_builtin_key(), fetch_app_update)
 }
 
-fn open_verified_release_url(raw_url: &str) -> CommandResult<()> {
-    let url = validate_release_url(raw_url).map_err(map_app_update_error)?;
+fn open_system_url(url: &str) -> CommandResult<()> {
     #[cfg(target_os = "macos")]
-    let status = Command::new("/usr/bin/open").arg("--").arg(&url).status()?;
+    let status = Command::new("/usr/bin/open").arg("--").arg(url).status()?;
     #[cfg(not(target_os = "macos"))]
-    let status = Command::new("xdg-open").arg(&url).status()?;
+    let status = Command::new("xdg-open").arg(url).status()?;
     if !status.success() {
         return Err(CommandError::failed(format!("failed to open {url}")));
     }
     Ok(())
+}
+
+fn open_verified_release_url(raw_url: &str) -> CommandResult<()> {
+    let url = validate_release_url(raw_url).map_err(map_app_update_error)?;
+    open_system_url(&url)
 }
 
 fn emit_progress(app: &AppHandle, next: &AppUpdateProgress) {
@@ -311,6 +316,12 @@ pub async fn install_app_update(app: AppHandle) -> CommandResult<()> {
 #[tauri::command]
 pub async fn open_app_release_url(app: AppHandle, url: String) -> CommandResult<()> {
     off_main::run(app, move |_, _| open_verified_release_url(&url)).await
+}
+
+/// Opens the hardcoded `anclav` GitHub repository in the host browser.
+#[tauri::command]
+pub async fn open_github_repo(app: AppHandle) -> CommandResult<()> {
+    off_main::run(app, |_, _| open_system_url(GITHUB_REPO_URL)).await
 }
 
 #[cfg(test)]

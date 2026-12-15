@@ -247,5 +247,6 @@ fn require_running(ctx: &Ctx, id: &ProfileId) -> Result<(bool, PathBuf)> {
     if !browser_running {
         bail!("browser is not running in profile '{id}'");
     }
+    let _ = ctx.runtime.browser_viewer(id, true);
     Ok((enabled, socket))
 }

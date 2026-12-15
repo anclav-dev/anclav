@@ -8,8 +8,8 @@ use std::time::Duration;
 use anclav_domain::{
     AccountAnswer, AccountAsk, AddonAnswer, AddonAsk, DataAnswer, DataAsk, DataRefusal, Endpoint, EnvVar,
     ExitAddress, FileAnswer, FileAsk, FileRefusal, FontSystem, GuestVersion, HarnessStageAnswer,
-    HarnessStageAsk, Install, JournalEntry, ModelId, ModelsAsk, PlainName, ProcessSignal, Profile, ProfileId,
-    SecretVar, SignalRefusal, SyncReport,
+    HarnessStageAsk, IdleReason, Install, JournalEntry, ModelId, ModelsAsk, PlainName, ProcessSignal,
+    Profile, ProfileId, SecretVar, SignalRefusal, SyncReport,
 };
 
 use crate::boot::{BootPlan, IdlePolicy, ProjectPlan};
@@ -170,6 +170,15 @@ impl<L: MachineRuntime, R: MachineRuntime, S: ProfileStore> MachineRuntime for B
     }
     fn set_idle(&self, id: &ProfileId, idle: IdlePolicy) -> PortResult<bool> {
         route!(self, id, set_idle(id, idle))
+    }
+    fn touch_activity(&self, id: &ProfileId, reason: IdleReason) -> PortResult<()> {
+        route!(self, id, touch_activity(id, reason))
+    }
+    fn snooze_idle(&self, id: &ProfileId, duration: Duration) -> PortResult<bool> {
+        route!(self, id, snooze_idle(id, duration))
+    }
+    fn browser_viewer(&self, id: &ProfileId, active: bool) -> PortResult<()> {
+        route!(self, id, browser_viewer(id, active))
     }
     fn set_exit_pin(&self, id: &ProfileId, pin: &anclav_domain::ExitPin) -> PortResult<bool> {
         route!(self, id, set_exit_pin(id, pin))

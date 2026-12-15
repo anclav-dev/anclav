@@ -29,7 +29,7 @@ import { api, type ExternalAppView, type ProfileDetail, type ProfileSummary } fr
 import {
   contrastRatio, DEFAULT_ACCENT, DEFAULT_BACKGROUND, DEFAULT_FIELD, DEFAULT_SURFACE,
 } from '../src/shared/color-math.ts'
-import { resetExternalAppsCacheForTests } from '../src/shared/external-apps-store.ts'
+import { resetExternalAppsCacheForTests, useExternalAppsCatalog } from '../src/shared/external-apps-store.ts'
 import { DEFAULT_FOLDER_COLOR, folderIconColorClass, refreshFolders } from '../src/shared/folders-store.ts'
 import { isMacPlatform } from '../src/shared/lib/keybindings.ts'
 import { useKeybindings } from '../src/shared/lib/use-keybindings.ts'
@@ -282,19 +282,20 @@ describe('Hub Stage 1: Unified 40 px ProfileTopBar, slim ProfileHeader & Control
     await waitFor(() => assert.ok(bar.querySelector('[data-profile-exit]')?.textContent?.includes('🇳🇱')))
     await waitFor(() => assert.ok(bar.querySelector('[data-profile-ram]')?.textContent?.includes('1.4 GB')))
 
-    // Primary orange CTA is «Open in Cursor» + chevron menu.
-    const primaryBtn = await screen.findByRole('button', { name: 'Open in Cursor' })
-    assert.ok(primaryBtn.className.includes('bg-primary'), 'Open in <Editor> uses brand orange primary CTA')
+    // Primary orange CTA is single «Connect app» button (no chevron dropdown, opens dialog directly).
+    const primaryBtn = screen.getByRole('button', { name: 'Connect app' })
+    assert.ok(primaryBtn.hasAttribute('data-editor-cta'))
+    assert.ok(primaryBtn.className.includes('bg-primary'), 'Connect app uses brand orange primary CTA')
+    assert.equal(screen.queryByRole('button', { name: 'Choose editor' }), null)
+    api.getProfile = async () => devProfile
+    api.listProjects = async () => []
     await userClick(primaryBtn)
+    assert.ok(await screen.findByText('Connect external app'))
+    assert.deepEqual(launched, [], 'clicking Connect app must open dialog without launching directly')
+    await userClick(await screen.findByRole('button', { name: /^Cursor/ }))
     await waitFor(() => assert.deepEqual(launched, [['dev-1', 'cursor']]))
     assert.equal(readStored(STORAGE_KEYS.lastExternalEditor), 'cursor')
-
-    // Chevron menu lists installed editors + All apps & SSH… and switching updates remembered editor.
-    await userClick(screen.getByRole('button', { name: 'Choose editor' }))
-    assert.ok(await screen.findByRole('menuitem', { name: 'All apps & SSH…' }))
-    await userClick(screen.getByRole('menuitem', { name: 'Open in VS Code' }))
-    await waitFor(() => assert.deepEqual(launched, [['dev-1', 'cursor'], ['dev-1', 'vscode']]))
-    await waitFor(() => assert.ok(screen.getByRole('button', { name: 'Open in VS Code' })))
+    await userClick(screen.getAllByRole('button', { name: 'Close' })[0]!)
 
     // Workspace buttons: Files, Browser, Terminal ⌃~.
     await userClick(screen.getByRole('button', { name: 'Files' }))
@@ -433,19 +434,23 @@ describe('Hub Stage 1: Review regression guards', () => {
       sshAlias: 'anclav-retry-1', guestPath: '/home/dev', sshEnabled: true, launched: true, directRemote: true,
     })
 
-    const prof = makeProfile({ id: 'retry-1', state: 'running' })
-    const first = renderUi(h(ProfileTopBar, { profileId: prof.id, profile: prof }))
+    const CatalogProbe = () => {
+      const { apps } = useExternalAppsCatalog()
+      return h('span', { 'data-probe': '' }, apps.map(a => a.title).join(',') || 'empty')
+    }
+    const first = renderUi(h(CatalogProbe))
     await waitFor(() => assert.equal(calls, 1))
-    assert.ok(screen.getByRole('button', { name: 'Connect editor' }))
+    assert.equal(screen.getByText('empty').textContent, 'empty')
     first.unmount()
 
     // Next mount retries cleanly instead of staying permanently stuck on cached [].
-    const second = renderUi(h(ProfileTopBar, { profileId: prof.id, profile: prof }))
-    assert.ok(await screen.findByRole('button', { name: 'Open in Zed' }))
+    const second = renderUi(h(CatalogProbe))
+    assert.ok(await screen.findByText('Zed'))
     assert.equal(calls, 2)
     second.unmount()
 
     // Launching a directRemote editor from ConnectEditorDialog updates lastExternalEditor.
+    const prof = makeProfile({ id: 'retry-1', state: 'running' })
     const dlg = renderUi(h(ConnectEditorDialog, { profile: prof, open: true, onClose: noop }))
     await userClick(await screen.findByRole('button', { name: /^Zed/ }))
     await waitFor(() => assert.equal(readStored(STORAGE_KEYS.lastExternalEditor), 'zed'))

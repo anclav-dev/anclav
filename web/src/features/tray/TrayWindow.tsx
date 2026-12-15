@@ -10,6 +10,7 @@ import { ExternalLinkIcon, LockIcon, LogOutIcon, PlayIcon, PowerIcon, SettingsIc
 
 import { api, type ProfileSummary, type Usage, type Use } from '~/shared/api'
 import { t } from '~/shared/i18n'
+import { formatTrayIdleBadge } from '~/shared/idle-status'
 import { cn } from '~/shared/lib/cn'
 import { useProfiles } from '~/shared/profiles-store'
 import { bytesWord, stateTone } from '~/shared/profile-words'
@@ -21,12 +22,24 @@ import { RowsSkeleton, Skeleton } from '~/shared/ui/skeleton'
 import { showError } from '~/shared/ui/error-toast'
 import { showToast } from '~/shared/ui/toast'
 import { VisibleText } from '~/shared/ui/visible-text'
+import { useLiveNow } from '~/shared/use-live-now'
 
 import { type TrayRow, trayModel } from './tray-model'
 
 const EVERY_MS = 1000
+const TRAY_IDLE_TICK_MS = 15_000
 /** The machines' columns: name, CPU, memory, «Stop». */
 const GRID = 'grid grid-cols-[minmax(0,1fr)_3rem_4rem_1.25rem] items-center gap-x-2'
+
+function useTrayIdleNow(rows: readonly TrayRow[]): number {
+  let intervalMs: number | null = null
+  for (const r of rows) {
+    if (r.state !== 'running' || r.runtimeMode === 'direct_host') continue
+    if (r.idle?.state === 'grace') { intervalMs = EVERY_MS; break }
+    if (r.idle?.state === 'idle') intervalMs = TRAY_IDLE_TICK_MS
+  }
+  return useLiveNow(intervalMs)
+}
 
 /** The meter each second while the window is shown. */
 function useTrayUsage(): Usage | null {
@@ -95,6 +108,7 @@ export function TrayWindow() {
   const profiles = state.status === 'ready' ? state.profiles : []
   const usage = useTrayUsage()
   const model = trayModel(profiles, usage)
+  const idleNowMs = useTrayIdleNow(model.up)
   const [stoppingAll, setStoppingAll] = useState(false)
   const [lockingAll, setLockingAll] = useState(false)
   const root = useRef<HTMLDivElement>(null)
@@ -137,7 +151,7 @@ export function TrayWindow() {
               <span className="text-end">{t('Memory')}</span>
               <span />
             </div>
-            {model.up.map(r => <Machine key={r.id} row={r} profile={profiles.find(p => p.id === r.id)} />)}
+            {model.up.map(r => <Machine key={r.id} row={r} profile={profiles.find(p => p.id === r.id)} nowMs={idleNowMs} />)}
           </div>
         ) : state.status === 'ready' ? (
           <div className="flex h-7 items-center px-2 text-xs text-muted-foreground">
@@ -194,13 +208,29 @@ function Separator() {
   return <div role="separator" className="mx-2 my-1 h-px bg-border" />
 }
 
-function Machine({ row: r, profile }: { row: TrayRow; profile: ProfileSummary | undefined }) {
+function Machine({ row: r, profile, nowMs }: { row: TrayRow; profile: ProfileSummary | undefined; nowMs: number }) {
+  const idleBadge = r.state === 'running' && r.runtimeMode !== 'direct_host'
+    ? formatTrayIdleBadge(r.idle, nowMs)
+    : null
   return (
     <OpenRow rounded size="dense" label={t('Open {name}', { name: r.name })} onOpen={() => { void api.trayOpenProfile(r.id) }}>
       <div className={cn(GRID, 'h-6 text-xs tabular-nums')}>
-        <span className="flex min-w-0 items-center gap-2">
+        <span className="flex min-w-0 items-center gap-1.5">
           <Dot tone={stateTone(r.state, profile?.exitDown, profile?.imageOlder)} />
           <span className="truncate font-medium"><VisibleText text={r.name} /></span>
+          {idleBadge ? (
+            <span
+              data-tray-idle={r.idle?.state}
+              className={cn(
+                'shrink-0 rounded-xs px-1 text-3xs leading-4 tabular-nums',
+                idleBadge.tone === 'warn'
+                  ? 'bg-warning/16 font-medium text-warning-foreground'
+                  : 'bg-foreground/8 text-muted-foreground',
+              )}
+            >
+              {idleBadge.label}
+            </span>
+          ) : null}
         </span>
         <span className="text-end text-muted-foreground">{cpuWord(r.use)}</span>
         <span className="text-end text-muted-foreground">{r.use ? bytesWord(r.use.memory) : '—'}</span>

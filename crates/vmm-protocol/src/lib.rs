@@ -15,8 +15,8 @@ pub mod lock;
 use std::path::PathBuf;
 
 use anclav_domain::{
-    Endpoint, EnvVar, ExitPin, ExitSecrets, Fault, GuestAddressing, InstallProgress, PinMismatch, PortStatus,
-    PublicExit, PublicProxy, PublicWireGuard, SecretVar, SyncLimits, SyncReport,
+    Endpoint, EnvVar, ExitPin, ExitSecrets, Fault, GuestAddressing, IdleStatus, InstallProgress, PinMismatch,
+    PortStatus, PublicExit, PublicProxy, PublicWireGuard, SecretVar, SyncLimits, SyncReport,
 };
 use anclav_guest_protocol::{BootMode, BrowserState, GuestDevice};
 use serde::{Deserialize, Serialize};
@@ -46,7 +46,7 @@ pub fn disable_core_dumps() {
 /// request, an answer or a field changes so that a VMM built before cannot serve
 /// the app: a machine started by such a VMM keeps running it until it stops, and
 /// the app tells the person to restart it instead of failing on a request.
-pub const CONTROL_VERSION: u32 = 15;
+pub const CONTROL_VERSION: u32 = 16;
 
 /// Files inside a machine's run directory.
 pub const SPEC_FILE: &str = "spec.json";
@@ -187,14 +187,19 @@ pub struct JournalSpec {
     pub keep: bool,
 }
 
-/// When a running machine nobody uses gives its memory back and stops; none:
-/// never. In use: an ssh session, the browser, an install, a sync moving files.
+/// When an unused machine reclaims memory and auto-stops (ADR 0033); `None` disables
+/// that phase. Activity is driven by host probes (network, SSH, CPU, ports), explicit
+/// terminal/sync touches, and RAII guards for installs and host builds.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IdlePolicy {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reclaim_after_ms: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stop_after_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keep_awake: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub browser_sleep_after_ms: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -373,6 +378,9 @@ pub struct VmStatus {
     /// Detected and forwarded guest TCP servers (ADR 0023).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ports: Vec<PortStatus>,
+    /// Live idle monitor snapshot for this running machine.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idle: Option<IdleStatus>,
 }
 
 #[expect(

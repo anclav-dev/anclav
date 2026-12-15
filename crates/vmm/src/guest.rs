@@ -15,7 +15,8 @@ use anclav_domain::{
     HarnessStageAnswer, ModelId, SecretVar, SignalRefusal,
 };
 use anclav_guest_protocol::{
-    BootMode, BrowserCommand, GuestMessage, HostMessage, PROTOCOL_VERSION, WireError, recv, send,
+    BootMode, BrowserCommand, BrowserState, GuestMessage, HostMessage, PROTOCOL_VERSION, WireError, recv,
+    send,
 };
 use anclav_vmm_protocol::{Phase, VmSpec};
 
@@ -23,8 +24,7 @@ use crate::activity::Book;
 use crate::idle::Idle;
 use crate::status::StatusBoard;
 
-/// Who hears whether anything in the machine is in use: the idle timer, and
-/// the machine's days.
+/// Host subsystems wired into the guest agent channel.
 #[derive(Debug)]
 pub struct Use {
     pub idle: Arc<Idle>,
@@ -34,13 +34,6 @@ pub struct Use {
     pub trusted: Arc<std::sync::atomic::AtomicBool>,
     /// Host-side port bridge updated whenever the guest reports listening servers.
     pub ports: Arc<crate::port_forward::PortManager>,
-}
-
-impl Use {
-    fn busy(&self, busy: bool) {
-        self.idle.guest_busy(busy);
-        self.book.busy(busy);
-    }
 }
 
 /// The agent's stream while it is connected, the sessions' keys as they are now,
@@ -331,8 +324,6 @@ fn session(
     if link.processes.wanted() {
         link.tell(&HostMessage::Processes { watch: true });
     }
-    // A new agent knows of no session from before it: it reports from not in use.
-    used.busy(false);
     loop {
         match recv::<GuestMessage>(&mut reader)? {
             GuestMessage::Applied { revision } => {
@@ -342,11 +333,17 @@ fn session(
                 board.set(Phase::Ready, |_| {});
                 used.idle.ready();
             }
-            GuestMessage::Activity { busy } => used.busy(busy),
+            // Legacy binary guest busy signal (and duplicate Hello) are decoded for
+            // wire compatibility only; host-driven probes drive Idle and Book (ADR 0033).
+            GuestMessage::Activity { .. } | GuestMessage::Hello { .. } => {}
             GuestMessage::Trusted => used.trusted.store(true, Ordering::Release),
             // The guest's words: the log's only, never the person's.
             GuestMessage::Failed { error } => board.fail(Fault::AgentFailed, &error),
-            GuestMessage::Browser { state } => board.set_browser(state),
+            GuestMessage::Browser { state } => {
+                used.idle
+                    .set_browser_running(matches!(state, BrowserState::Running { .. }));
+                board.set_browser(state);
+            }
             GuestMessage::Done { request, result } => {
                 board.set_install(None);
                 link.answered(request, Answer::Done(result));
@@ -366,7 +363,6 @@ fn session(
             GuestMessage::Processes { sample } => link.processes.sample(&sample),
             GuestMessage::Signalled { request, result } => link.answered(request, Answer::Signalled(result)),
             GuestMessage::Ports { ports } => used.ports.update_detected(ports),
-            GuestMessage::Hello { .. } => {}
         }
     }
 }

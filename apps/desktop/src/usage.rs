@@ -21,7 +21,7 @@ use crate::off_main;
 const PERCENT: f64 = 100.0;
 
 /// Host logical CPU core count, at least one.
-fn logical_cores() -> f64 {
+pub(crate) fn logical_cores() -> f64 {
     let cores = std::thread::available_parallelism()
         .map(std::num::NonZeroUsize::get)
         .unwrap_or(1);
@@ -129,7 +129,7 @@ impl UsageMeter {
     }
 
     /// Forgets the processes not read this time (ended machines).
-    fn keep_only(&self, pids: &[u32]) {
+    pub(crate) fn keep_only(&self, pids: &[u32]) {
         self.last
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -317,6 +317,7 @@ mod tests {
             memory_given_back: 0,
             reach: anclav_app::MachineReach::Local,
             ports: vec![],
+            idle: None,
         };
         let stopped_status = RuntimeStatus::Stopped {
             last: None,

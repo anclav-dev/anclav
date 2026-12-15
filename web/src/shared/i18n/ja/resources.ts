@@ -13,8 +13,46 @@ export const jaResources: Record<string, string> = {
   'Stopped while unused': '未使用のため停止',
   'Machines': 'マシン',
   'Stop unused machines': '未使用のマシンを自動停止',
-  'With no terminal, ssh session, browser, install or sync, a machine stops by itself.':
-    'ターミナル、SSH セッション、ブラウザ、インストール、同期がいずれも行われていない場合、マシンは自動的に停止します。',
+  'Stops machines automatically after inactivity. Tracks real network, CPU, terminal and SSH I/O, file sync, and installs — idle open terminals or background IDE connections do not keep a machine awake.':
+    '操作がない状態が続くとマシンを自動で停止します。実際の通信量、CPU、ターミナルや SSH の入出力、ファイル同期、インストールを監視しており、開いたままの待機中ターミナルや IDE のバックグラウンド接続だけで起き続けることはありません。',
+  'Auto-stop': '自動停止',
+  'Idle status': '待機状態',
+  'Keep awake': 'スリープしない',
+  'Keep awake enabled': 'スリープ抑止が有効です',
+  'Idle timer starts when running': '起動すると待機タイマーが開始されます',
+  'Prevent this machine from stopping automatically while idle.':
+    'このマシンが未使用でも自動停止しないようにします。',
+  'Automatic stop does not apply to Direct VPS machines.':
+    '自動停止は Direct VPS マシンには適用されません。',
+  'Auto-stop ready': '自動停止待機中',
+  'Auto-stop off': '自動停止オフ',
+  'Idle': '待機中',
+  'Stops in {time}': '{time} 後に停止',
+  'Snoozed · stops in {time}': '延長中 · {time} 後に停止',
+  'Stopping in {time}': '{time} 後に停止します',
+  'Stopping soon': 'まもなく停止します',
+  'Active\u0004idle': '稼働中',
+  'Active · {reason}': '稼働中 · {reason}',
+  'network traffic': 'ネットワーク通信',
+  'CPU {n}%': 'CPU {n}%',
+  'CPU load': 'CPU 負荷',
+  'SSH activity': 'SSH アクティビティ',
+  'terminal input': 'ターミナル入力',
+  'browser activity': 'ブラウザ操作',
+  'file sync': 'ファイル同期',
+  'installing': 'インストール中',
+  'port traffic': 'ポート通信',
+  'host build': 'ホストビルド',
+  'snoozed': '延長中',
+  '{n}s': '{n}秒',
+  '{n}m': '{n}分',
+  '{n}h': '{n}時間',
+  '{h}h {m}m': '{h}時間{m}分',
+  '<1m': '1分未満',
+  '+30 min': '+30 分',
+  'Auto-stop warning': '自動停止の警告',
+  'No activity detected. Extend the timer or keep this machine awake.':
+    'アクティビティが検出されません。タイマーを延長するか、スリープ抑止を有効にしてください。',
   'Stop after': '停止までの時間',
   '{n} minute|{n} minutes': '{n} 分',
   'Give memory back': 'メモリを返還',
@@ -112,4 +150,44 @@ export const jaResources: Record<string, string> = {
   'Stop & restore': '停止して復元',
   'Stop the machine and restore snapshot {name}? Current disk changes since then will be replaced.': 'マシンを停止してスナップショット {name} を復元しますか？それ以降のディスク変更は置き換えられます。',
   'Timed out waiting for the machine to stop.': 'マシンの停止待機がタイムアウトしました。',
+  // Browser sleep, inactive tab discard & laptop power (ADR 0033 Stage 2).
+  'Sleep idle browser': 'アイドル状態のブラウザをスリープ',
+  'Closes the profile browser after its window is closed for the chosen time. Tabs restore next time; works on Direct VPS too.':
+    'ウィンドウを閉じて指定時間が経過するとプロファイルのブラウザを終了します。タブは次回起動時に復元され、Direct VPS でも動作します。',
+  'Sleep browser after': 'ブラウザをスリープするまでの時間',
+  'Unload inactive tabs': '非アクティブなタブをアンロード',
+  'Unloads background tabs to save memory. Skips pinned, audible, and active call tabs; sleeping tabs show a subtle dashed ring.':
+    'バックグラウンドタブをアンロードしてメモリを節約します。ピン留め、音声再生中、通話中のタブは除外され、スリープ中のタブには細い破線リングが表示されます。',
+  'Unload tabs after': 'タブをアンロードするまでの時間',
+  'Power': '電源',
+  'Shorter idle timeout on battery': 'バッテリー駆動時はアイドル時間を短縮',
+  'Uses a shorter idle timeout for local machines when this computer runs on battery.':
+    'このコンピュータがバッテリー駆動のとき、ローカルマシンのアイドルタイムアウトを短くします。',
+  'Turn on Stop unused machines above to use a shorter battery timeout.':
+    'バッテリー駆動時の短縮タイムアウトを使うには、上の「未使用マシンを停止」をオンにしてください。',
+  'Stop on battery after': 'バッテリー駆動時の停止時間',
+  'Stop local machines on low battery': 'バッテリー残量低下時にローカルマシンを停止',
+  'Stops local machines without Keep awake when unplugged; remote servers are never affected.':
+    '電源未接続時にスリープ防止が無効なローカルマシンを停止します。リモートサーバーには影響しません。',
+  'Below {n}%': '{n}% 未満',
+  // Host resource pressure sidebar notice (ADR 0033 Stage 3).
+  'High memory usage': 'メモリ使用量が高い',
+  'High CPU load': 'CPU 負荷が高い',
+  'High system load': 'システム負荷が高い',
+  'Only {free} free on this computer’s disk. Free up space or stop unused machines to avoid write errors.':
+    'このコンピュータのディスク空き容量は残り {free} です。書き込みエラーを防ぐため、空き容量を確保するか未使用のマシンを停止してください。',
+  'This computer’s disk is nearly full. Free up space or stop unused machines to avoid write errors.':
+    'このコンピュータのディスクがほぼ満杯です。書き込みエラーを防ぐため、空き容量を確保するか未使用のマシンを停止してください。',
+  'This computer is running low on memory. Stop a heavy machine to free RAM.':
+    'このコンピュータの空きメモリが不足しています。重いマシンを停止してメモリを解放してください。',
+  'This computer’s processor is under sustained heavy load. Stop a busy machine to restore responsiveness.':
+    'このコンピュータの CPU に高い負荷が続いています。負荷の高いマシンを停止して応答性を取り戻してください。',
+  'This computer is under heavy load ({free} free on disk). Stop an unused machine to relieve pressure.':
+    'このコンピュータに高い負荷がかかっています（ディスク空き {free}）。未使用のマシンを停止して負荷を下げてください。',
+  'This computer is under heavy system load. Stop an unused machine to relieve pressure.':
+    'このコンピュータのシステム負荷が高くなっています。未使用のマシンを停止して負荷を下げてください。',
+  'Dismiss notice': '通知を非表示',
+  'Until it clears': '解消まで',
+  'For 1 hour': '1 時間',
+  'Until tomorrow': '明日まで',
 }

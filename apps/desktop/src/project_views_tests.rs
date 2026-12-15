@@ -52,6 +52,7 @@ fn profile() -> Profile {
         ephemeral_expires_at: None,
         notes: None,
         tags: vec![],
+        keep_awake: false,
     }
 }
 
@@ -74,6 +75,7 @@ fn machine(phase: MachinePhase, error: Option<Failure>, report: Option<SyncRepor
         memory_given_back: 0,
         reach: MachineReach::Local,
         ports: vec![],
+        idle: None,
     }
 }
 

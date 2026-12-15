@@ -109,7 +109,7 @@ fn state(ctx: &Ctx, id: &ProfileId) -> Result<Option<BrowserStatus>> {
 }
 
 pub fn run(ctx: &Ctx, a: BrowserArgs) -> Result<()> {
-    let svc = BrowserService::new(&ctx.profiles, &ctx.runtime, &ctx.images);
+    let svc = ctx.browser();
     match a.cmd {
         Some(BrowserCmd::Cookies { cmd }) => return cookies(&svc, cmd),
         Some(BrowserCmd::Fonts { system, from, status }) => return fonts(ctx, system, from, status),

@@ -129,7 +129,7 @@ pub async fn start_server_wanted(app: AppHandle, server_id: String) -> CommandRe
         };
         shared.core.prepare_secrets();
         let settings = shared.core.settings.load().unwrap_or_default();
-        let machines = shared.core.machines_with_idle(settings.idle.policy());
+        let machines = shared.core.machines_with_idle(settings.idle.policy_for(false));
         let tunnel = shared.core.entry_tunnel();
         let svc = ServerAutoStartService::new(&shared.core.server_autostart);
         let outcomes = svc.start_wanted(&sid, &wanted, &machines, &settings.default_entry, &tunnel);
@@ -286,7 +286,7 @@ fn run_worker(app: AppHandle, sid: ServerId, mut boot_id: String) {
             return;
         };
         let settings = shared.core.settings.load().unwrap_or_default();
-        let machines = shared.core.machines_with_idle(settings.idle.policy());
+        let machines = shared.core.machines_with_idle(settings.idle.policy_for(false));
         let tunnel = shared.core.entry_tunnel();
         let svc = ServerAutoStartService::new(&shared.core.server_autostart);
         let handled = match svc.handle_boot_id(&server, &boot_id, &machines, &settings.default_entry, &tunnel)

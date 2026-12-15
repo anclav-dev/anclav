@@ -75,6 +75,7 @@ fn sample_profile() -> Profile {
         color: None,
         notes: Some("Staging box".into()),
         tags: vec!["work".into(), "rust".into()],
+        keep_awake: false,
     }
 }
 

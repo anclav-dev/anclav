@@ -58,7 +58,7 @@ export const SETTINGS_GROUPS: SettingsNavGroup[] = [
   {
     heading: t('Environment'),
     items: [
-      { id: 'machines', label: t('Machines'), words: t('idle unused stop memory minutes sleep agents update automatically vm runtime image kernel debian import build version storage cache installers binary disk space clear') },
+      { id: 'machines', label: t('Machines'), words: t('idle unused stop memory minutes sleep browser tabs discard battery power agents update automatically vm runtime image kernel debian import build version storage cache installers binary disk space clear') },
       { id: 'network', label: t('Network'), words: t('proxy socks5 http exit library import bulk check ping country entry hop hide proxy ip tor wireguard ssh tunnel reputation quality ipqs ipdata abuseipdb api keys') },
       { id: 'security', label: t('Security'), words: t('secrets secret store passwords keys keychain 1password bitwarden password manager vault folder collection unlock move recovery panic lock connection log days size clear logs history privacy metadata exif gps upload strip') },
       { id: 'integrations', label: t('Integrations'), words: t('ssh config host include agent cursor zed claude code claude desktop orca t3 opencode herdr terminal mcp model context protocol stdio tools extension preview cookies session transfer chrome brave firefox remote servers beta linux kvm route around the clock') },

@@ -23,14 +23,14 @@ use rustix::process::{Pid, Signal, kill_process};
 use crate::direct_browser_addons::DirectAddons;
 use crate::direct_browser_data::{clear_data, export_cookies, import_cookies};
 use crate::direct_browser_x11::{
-    command_exists, find_camoufox, missing_setup_hint, pick_display, spawn_openbox, write_user_js,
-    write_xauthority,
+    command_exists, find_camoufox, missing_setup_hint, pick_display, spawn_openbox, write_tab_sleeper,
+    write_user_js, write_xauthority,
 };
 use crate::machine::private_dir;
 
 const XAUTH_FILE: &str = ".Xauthority";
 const DISPLAY_WAIT: Duration = Duration::from_secs(5);
-const FOX_CLOSE_GRACE: Duration = Duration::from_millis(1500);
+const FOX_CLOSE_GRACE: Duration = Duration::from_millis(4000);
 const AUX_CLOSE_GRACE: Duration = Duration::from_millis(500);
 
 struct RunningBrowser {
@@ -65,6 +65,11 @@ impl DirectBrowser {
         }
     }
 
+    pub(crate) fn is_running(&mut self) -> bool {
+        self.reap_if_exited();
+        self.running.is_some()
+    }
+
     pub(crate) fn state(&mut self) -> BrowserState {
         self.reap_if_exited();
         if self.running.is_some() {
@@ -91,13 +96,14 @@ impl DirectBrowser {
                 url,
                 prefs,
                 udp,
+                tab_discard_minutes,
                 ..
             } => {
                 let target = url.as_ref().map(|p| match p {
                     BrowserPage::Web(u) => u.as_str(),
                     BrowserPage::Check => "about:blank",
                 });
-                self.open(&config, screen, target, &prefs, udp);
+                self.open(&config, screen, target, &prefs, udp, tab_discard_minutes);
             }
         }
     }
@@ -139,7 +145,15 @@ impl DirectBrowser {
         self.addons.handle(&self.home, ask)
     }
 
-    fn open(&mut self, config: &str, screen: (u16, u16), url: Option<&str>, prefs: &str, udp: bool) {
+    fn open(
+        &mut self,
+        config: &str,
+        screen: (u16, u16),
+        url: Option<&str>,
+        prefs: &str,
+        udp: bool,
+        tab_discard_minutes: u32,
+    ) {
         self.reap_if_exited();
         let camoufox = find_camoufox(&self.home);
         let has_xvnc = command_exists("Xvnc");
@@ -188,7 +202,8 @@ impl DirectBrowser {
         };
 
         let mut wm = spawn_openbox(&self.run_dir, display, &xauth);
-        write_user_js(&profile_dir, prefs, udp);
+        write_tab_sleeper(&self.home, &profile_dir, tab_discard_minutes);
+        write_user_js(&profile_dir, prefs, udp, tab_discard_minutes > 0);
 
         let mut fox_cmd = Command::new(&camoufox);
         fox_cmd

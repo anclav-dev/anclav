@@ -75,7 +75,13 @@ impl Ctx {
     }
 
     pub fn browser(&self) -> BrowserService<'_, FsProfiles, Runtime, FsImages> {
-        BrowserService::new(&self.profiles, &self.runtime, &self.images)
+        let discard = self
+            .settings
+            .load()
+            .unwrap_or_default()
+            .idle
+            .tab_discard_minutes();
+        BrowserService::new(&self.profiles, &self.runtime, &self.images).with_tab_discard_minutes(discard)
     }
 
     /// Browser service with vault secrets prepared when `profile` runs on a server.

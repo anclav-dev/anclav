@@ -67,6 +67,7 @@ mod scope;
 mod server_autostart;
 mod servers;
 mod settings;
+mod settings_idle;
 mod snapshots;
 mod ssh_discover;
 mod staged_transfers;

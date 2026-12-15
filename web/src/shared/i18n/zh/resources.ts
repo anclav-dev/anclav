@@ -13,8 +13,46 @@ export const zhResources: Record<string, string> = {
   'Stopped while unused': '因闲置已停止',
   'Machines': '虚拟机',
   'Stop unused machines': '自动停止闲置虚拟机',
-  'With no terminal, ssh session, browser, install or sync, a machine stops by itself.':
-    '当没有终端、SSH 会话、浏览器、安装任务或项目同步活动时，虚拟机将自动停止。',
+  'Stops machines automatically after inactivity. Tracks real network, CPU, terminal and SSH I/O, file sync, and installs — idle open terminals or background IDE connections do not keep a machine awake.':
+    '无活动一段时间后自动停止虚拟机。实时检测网络流量、CPU、终端与 SSH 输入输出、文件同步和安装任务——仅打开的闲置终端或后台 IDE 连接不会阻止休眠。',
+  'Auto-stop': '自动停止',
+  'Idle status': '闲置状态',
+  'Keep awake': '保持唤醒',
+  'Keep awake enabled': '已开启保持唤醒',
+  'Idle timer starts when running': '运行后开始计算闲置时间',
+  'Prevent this machine from stopping automatically while idle.':
+    '防止此虚拟机在闲置时自动停止。',
+  'Automatic stop does not apply to Direct VPS machines.':
+    'Direct VPS 主机不适用自动停止。',
+  'Auto-stop ready': '自动停止已就绪',
+  'Auto-stop off': '自动停止已关闭',
+  'Idle': '闲置中',
+  'Stops in {time}': '{time} 后停止',
+  'Snoozed · stops in {time}': '已推迟 · {time} 后停止',
+  'Stopping in {time}': '{time} 后将停止',
+  'Stopping soon': '即将停止',
+  'Active\u0004idle': '活跃',
+  'Active · {reason}': '活跃 · {reason}',
+  'network traffic': '网络流量',
+  'CPU {n}%': 'CPU {n}%',
+  'CPU load': 'CPU 负载',
+  'SSH activity': 'SSH 活动',
+  'terminal input': '终端输入',
+  'browser activity': '浏览器活动',
+  'file sync': '文件同步',
+  'installing': '正在安装',
+  'port traffic': '端口流量',
+  'host build': '宿主机编译',
+  'snoozed': '已推迟',
+  '{n}s': '{n}秒',
+  '{n}m': '{n}分钟',
+  '{n}h': '{n}小时',
+  '{h}h {m}m': '{h}小时{m}分',
+  '<1m': '<1分钟',
+  '+30 min': '+30 分钟',
+  'Auto-stop warning': '自动停止提醒',
+  'No activity detected. Extend the timer or keep this machine awake.':
+    '未检测到活动。可延长时间或保持此虚拟机唤醒。',
   'Stop after': '闲置停止时间',
   '{n} minute|{n} minutes': '{n} 分钟',
   'Give memory back': '自动回收空闲内存',
@@ -112,4 +150,44 @@ export const zhResources: Record<string, string> = {
   'Stop & restore': '停止并恢复',
   'Stop the machine and restore snapshot {name}? Current disk changes since then will be replaced.': '停止机器并恢复快照 {name}？此后对磁盘的更改将被替换。',
   'Timed out waiting for the machine to stop.': '等待机器停止超时。',
+  // Browser sleep, inactive tab discard & laptop power (ADR 0033 Stage 2).
+  'Sleep idle browser': '休眠空闲浏览器',
+  'Closes the profile browser after its window is closed for the chosen time. Tabs restore next time; works on Direct VPS too.':
+    '关闭浏览器窗口达到设定时间后自动退出配置文件浏览器。下次打开时自动恢复标签页；同样适用于 Direct VPS。',
+  'Sleep browser after': '浏览器休眠等待',
+  'Unload inactive tabs': '卸载非活跃标签页',
+  'Unloads background tabs to save memory. Skips pinned, audible, and active call tabs; sleeping tabs show a subtle dashed ring.':
+    '卸载后台标签页以节省内存。跳过固定、正在播放音频和通话中的标签页；休眠标签页会显示淡虚线环。',
+  'Unload tabs after': '标签页卸载等待',
+  'Power': '电源',
+  'Shorter idle timeout on battery': '使用电池时缩短空闲超时',
+  'Uses a shorter idle timeout for local machines when this computer runs on battery.':
+    '当本机使用电池供电时，为本地机器采用更短的空闲自动停止时间。',
+  'Turn on Stop unused machines above to use a shorter battery timeout.':
+    '请先在上方开启“停止未使用的机器”，再启用电池短超时设置。',
+  'Stop on battery after': '电池供电时停止等待',
+  'Stop local machines on low battery': '低电量时停止本地机器',
+  'Stops local machines without Keep awake when unplugged; remote servers are never affected.':
+    '未接电源且电量过低时，停止未开启“保持唤醒”的本地机器；不会影响远程服务器。',
+  'Below {n}%': '低于 {n}%',
+  // Host resource pressure sidebar notice (ADR 0033 Stage 3).
+  'High memory usage': '内存占用过高',
+  'High CPU load': 'CPU 负载过高',
+  'High system load': '系统负载过高',
+  'Only {free} free on this computer’s disk. Free up space or stop unused machines to avoid write errors.':
+    '本机磁盘仅剩 {free} 可用空间。请清理空间或停止未使用的机器，以避免写入错误。',
+  'This computer’s disk is nearly full. Free up space or stop unused machines to avoid write errors.':
+    '本机磁盘即将写满。请清理空间或停止未使用的机器，以避免写入错误。',
+  'This computer is running low on memory. Stop a heavy machine to free RAM.':
+    '本机可用内存不足。请停止高占用机器以释放内存。',
+  'This computer’s processor is under sustained heavy load. Stop a busy machine to restore responsiveness.':
+    '本机处理器持续处于高负载状态。请停止繁忙的机器以恢复流畅度。',
+  'This computer is under heavy load ({free} free on disk). Stop an unused machine to relieve pressure.':
+    '本机负载过高（磁盘剩余 {free}）。请停止未使用的机器以缓解压力。',
+  'This computer is under heavy system load. Stop an unused machine to relieve pressure.':
+    '本机系统负载过高。请停止未使用的机器以缓解压力。',
+  'Dismiss notice': '忽略提示',
+  'Until it clears': '恢复前不再提示',
+  'For 1 hour': '1 小时内',
+  'Until tomorrow': '直到明天',
 }

@@ -186,7 +186,7 @@ export const koSettings: Record<string, string> = {
   'appearance colours palette background surface sidebar panels foreground accent theme code syntax font typography motion contrast popups': '외관 색상 팔레트 배경 표면 사이드바 패널 전경 강조색 테마 코드 구문 글꼴 타이포그래피 모션 대비 팝업',
   'terminal shell font size line cursor scrollback copy paste option meta bell window greeting welcome logo': '터미널 셸 글꼴 크기 줄 높이 커서 스크롤백 복사 붙여넣기 option meta 벨 창 환영 로고',
   'shortcuts keys hotkeys sidebar settings new profile panic lock': '단축키 키 사이드바 설정 새 프로필 긴급 잠금',
-  'idle unused stop memory minutes sleep agents update automatically vm runtime image kernel debian import build version storage cache installers binary disk space clear': '유휴 미사용 중지 메모리 분 절전 에이전트 자동 업데이트 vm 런타임 이미지 커널 debian 가져오기 빌드 버전 저장소 캐시 설치 프로그램 바이너리 디스크 공간 지우기',
+  'idle unused stop memory minutes sleep browser tabs discard battery power agents update automatically vm runtime image kernel debian import build version storage cache installers binary disk space clear': '유휴 미사용 중지 메모리 분 절전 브라우저 탭 비활성화 배터리 전원 에이전트 자동 업데이트 vm 런타임 이미지 커널 debian 가져오기 빌드 버전 저장소 캐시 설치 프로그램 바이너리 디스크 공간 지우기',
   'proxy socks5 http exit library import bulk check ping country entry hop hide proxy ip tor wireguard ssh tunnel reputation quality ipqs ipdata abuseipdb api keys': '프록시 socks5 http 출구 라이브러리 가져오기 일괄 확인 핑 국가 진입 홉 숨기기 ip tor wireguard ssh 터널 평판 품질 ipqs ipdata abuseipdb api 키',
   'secrets secret store passwords keys keychain 1password bitwarden password manager vault folder collection unlock move recovery panic lock connection log days size clear logs history privacy metadata exif gps upload strip': '시크릿 시크릿 저장소 비밀번호 키 keychain 1password bitwarden 비밀번호 관리자 보관함 폴더 컬렉션 잠금 해제 이동 복구 긴급 잠금 연결 로그 일수 크기 지우기 로그 기록 개인정보 메타데이터 exif gps 업로드 제거',
   'ssh config host include agent cursor zed claude code claude desktop orca t3 opencode herdr terminal mcp model context protocol stdio tools extension preview cookies session transfer chrome brave firefox remote servers beta linux kvm route around the clock': 'ssh config 호스트 include 에이전트 cursor zed claude code claude desktop orca t3 opencode herdr 터미널 mcp model context protocol stdio 도구 확장 프로그램 미리 보기 쿠키 세션 전송 chrome brave firefox 원격 서버 베타 linux kvm 경로 24시간',
@@ -217,8 +217,6 @@ export const koSettings: Record<string, string> = {
   'Checks runtime, guest image, secret store, integrations, and local disk space.': '런타임, 게스트 이미지, 시크릿 저장소, 통합 기능 및 로컬 디스크 공간을 점검합니다.',
   'Running system health checks': '시스템 상태 검사 실행 중',
   'Run again': '다시 실행',
-  'Default editor': '기본 편집기',
-  'Opened by the main action button in a running profile.': '실행 중인 프로필의 기본 작업 버튼으로 엽니다.',
   'Automatic': '자동',
   'Editors': '편집기',
 }

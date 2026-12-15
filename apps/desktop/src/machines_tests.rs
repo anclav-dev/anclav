@@ -84,3 +84,17 @@ fn cached_list_returns_none_until_initialized_then_cached_summaries_and_servers(
     assert_eq!(list.len(), 2);
     assert_eq!(servers, vec![remote.id]);
 }
+
+#[test]
+fn track_grace_edge_triggers_once_until_profile_leaves_grace() {
+    let m = Machines::default();
+    assert!(!m.track_grace("work", false));
+    assert!(m.track_grace("work", true), "freshly entered Grace");
+    assert!(!m.track_grace("work", true), "still in Grace: no repeat");
+    assert!(m.track_grace("other", true), "independent per profile");
+    assert!(!m.track_grace("work", false), "left Grace");
+    assert!(
+        m.track_grace("work", true),
+        "re-entered Grace after snooze/activity"
+    );
+}

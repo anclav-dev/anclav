@@ -520,7 +520,7 @@ describe('Hub Stage 3: Live-preview polish (15 brand SVG icons, micro desktop bu
     assert.equal(container.querySelector('img')?.getAttribute('src'), png, 'prefers native .app PNG when available')
   })
 
-  it('uses ExternalAppIcon in ProfileTopBarEditor split CTA & dropdown menu and preserves desktop micro button sizing', async () => {
+  it('opens ConnectEditorDialog with ExternalAppIcon brand glyphs from ProfileTopBar Connect app CTA and preserves desktop micro button sizing', async () => {
     assert.ok(buttonVariants({ size: 'micro' }).includes('sm:text-2xs'))
     assert.ok(buttonVariants({ size: 'micro' }).includes("sm:[&_svg:not([class*='size-'])]:size-3"))
     assert.ok(buttonVariants({ size: 'icon-micro' }).includes("sm:[&_svg:not([class*='size-'])]:size-3"))
@@ -532,21 +532,25 @@ describe('Hub Stage 3: Live-preview polish (15 brand SVG icons, micro desktop bu
       { id: 'herdr', title: 'herdr', kind: 'manager', installed: true, directRemote: false },
     ]
     api.listExternalApps = async () => editors
+    api.listProjects = async () => []
     api.exitAddress = async () => ({ ip: '198.51.100.1', country: 'US' })
     api.usage = async () => ({ app: { memory: 50_000_000 }, total: { memory: 50_000_000 }, machines: {} })
-    api.getProfile = async () => ({ ...makeSummary(), ports: [] } as unknown as ProfileDetail)
+    api.getProfile = async () => ({ ...makeSummary(), device: { user: 'dev' }, sshAlias: 'anclav-hub3-dev', ports: [] } as unknown as ProfileDetail)
     api.onPorts = () => noop
 
     const dev = makeSummary()
     renderUi(h(ProfileTopBar, { profileId: dev.id, profile: dev }))
-    const primary = await screen.findByRole('button', { name: 'Open in Cursor' })
-    assert.ok(primary.querySelector('[data-app-glyph="cursor"]'), 'primary split CTA renders Cursor brand glyph')
+    const primary = screen.getByRole('button', { name: 'Connect app' })
+    assert.ok(primary.hasAttribute('data-editor-cta'))
+    assert.equal(screen.queryByRole('button', { name: 'Choose editor' }), null)
 
-    await userClick(screen.getByRole('button', { name: 'Choose editor' }))
-    const vscodeItem = await screen.findByRole('menuitem', { name: 'Open in VS Code' })
-    assert.ok(vscodeItem.querySelector('[data-app-glyph="vscode"]'), 'menu item renders VS Code brand glyph')
-    const herdrItem = screen.getByRole('menuitem', { name: 'herdr' })
-    assert.ok(herdrItem.querySelector('[data-app-glyph="herdr"]'), 'CLI app menu item renders herdr brand glyph')
+    await userClick(primary)
+    const cursorRow = await screen.findByRole('button', { name: /^Cursor/ })
+    assert.ok(cursorRow.querySelector('[data-app-glyph="cursor"]'), 'dialog row renders Cursor brand glyph')
+    const vscodeRow = screen.getByRole('button', { name: /^VS Code/ })
+    assert.ok(vscodeRow.querySelector('[data-app-glyph="vscode"]'), 'dialog row renders VS Code brand glyph')
+    const herdrRow = screen.getByRole('button', { name: /^herdr/ })
+    assert.ok(herdrRow.querySelector('[data-app-glyph="herdr"]'), 'dialog row renders herdr brand glyph')
   })
 
   it('shows separate CPU % and RAM KPI cards in OverviewPage StatStrip', async () => {
@@ -555,7 +559,7 @@ describe('Hub Stage 3: Live-preview polish (15 brand SVG icons, micro desktop bu
     api.listFolders = async () => []
     api.appSettings = async () => ({
       menuBarIcon: true,
-      idle: { stop: true, stopMinutes: 30, giveBackMemory: true },
+      idle: { stop: true, stopMinutes: 30, giveBackMemory: true, browserSleep: true, browserSleepMinutes: 10, tabDiscard: true, tabDiscardMinutes: 15, batteryShorterIdle: true, batteryStopMinutes: 10, lowBatteryStopPercent: 0 },
       updateHarnesses: false,
       image: { version: '1.0.0', built: '2026-12-01', sizeMib: 512, kernel: '6.12' },
       oldImages: { count: 0, bytes: 0, removeOnImport: true },

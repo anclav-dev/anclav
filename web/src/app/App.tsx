@@ -15,6 +15,8 @@ import { onShowTerminalTab } from '~/features/terminal'
 import { refreshPendingTransfers, usePendingTransfers } from '~/features/transfer'
 import { api } from '~/shared/api'
 import { startAppUpdateMonitor } from '~/shared/app-update-store'
+import { startHostPressureMonitor } from '~/shared/host-pressure'
+import { initImageUpdateCheck } from '~/shared/image-update-store'
 import { cn } from '~/shared/lib/cn'
 import { watchSidebarWidth } from '~/shared/lib/panel-size'
 import { useShortcutHints } from '~/shared/lib/shortcut-hints'
@@ -28,12 +30,14 @@ import { Spinner } from '~/shared/ui/spinner'
 import { AppSidebar } from './AppSidebar'
 import { useBrowserPages } from './browser-pages'
 import { CloseGuard } from './CloseGuard'
+import { IdleGraceBanner } from './IdleGraceBanner'
 import { ImageGate } from './ImageGate'
 import { GALLERY, PageView } from './PageView'
 import { setProfileSettingsExpanded, useProfileConfigure } from './profile-configure'
 import { ProfileTopBar } from './ProfileTopBar'
 import { ProgramPageDialog } from './ProgramPageDialog'
 import { SidebarToggle } from './SidebarToggle'
+import { StarPrompt } from './StarPrompt'
 import { StartGate } from './StartGate'
 import { StartResourceHost } from './StartResourceHost'
 import { SwipeNavigation } from './SwipeNavigation'
@@ -41,9 +45,7 @@ import { COMPONENTS, OVERVIEW, SETTINGS, type TabItem } from './tabs'
 import { useAddress } from './useAddress'
 import { useAppKeys } from './useAppKeys'
 import type { WorkspaceSurface } from './workspace-mode-model'
-import {
-  dropProfile, followProfiles, startWorkspaces, useWorkspace, workspaces,
-} from './workspace-mode-store'
+import { dropProfile, followProfiles, startWorkspaces, useWorkspace, workspaces } from './workspace-mode-store'
 import { WorkspaceTopBar } from './WorkspaceTopBar'
 
 const ProfileSwitcher = lazy(() => import('./ProfileSwitcher').then(m => ({ default: m.ProfileSwitcher })))
@@ -105,8 +107,10 @@ function ProfileFollower({ openProfile, openSettings, openTransfer }: {
     void refreshPendingTransfers()
     openTransfer(id)
   }), [openTransfer])
+  useEffect(() => startHostPressureMonitor(), [])
   useEffect(() => {
     startAppUpdateMonitor()
+    void initImageUpdateCheck()
     if (window.location.hash) return
     void refreshPendingTransfers().then(items => {
       const newest = items[0]
@@ -236,11 +240,7 @@ function MainTopBar({
 }
 
 function WorkspaceSpinner() {
-  return (
-    <div className="flex min-h-0 min-w-0 flex-1 items-center justify-center">
-      <Spinner size="lg" tone="muted" />
-    </div>
-  )
+  return <div className="flex min-h-0 min-w-0 flex-1 items-center justify-center"><Spinner size="lg" tone="muted" /></div>
 }
 
 function ProfileWorkspaceBody({
@@ -324,9 +324,7 @@ export function App() {
     }
     openPage(id)
   }, [profile, view, openPage, showView])
-  const handleDeleted = useCallback((id: string) => {
-    dropProfile(id); openProfile(null)
-  }, [openProfile])
+  const handleDeleted = useCallback((id: string) => { dropProfile(id); openProfile(null) }, [openProfile])
   useBrowserPages(enterProfile)
   useAppKeys({ profile, onToggleSidebar: toggle, onSettings: openSettings, onProfile: pickProfile, onNewProfile: newProfile, onSwitcher: openSwitcher })
   useShortcutHints()
@@ -347,6 +345,8 @@ export function App() {
       <ProgramPageDialog />
       <StartGate />
       <StartResourceHost />
+      <StarPrompt />
+      <IdleGraceBanner />
       <ImageGate reopenTick={setupTick} onInstalled={onImageInstalled} onCreateFirstProfile={newProfile} onConnectServer={() => { requestSpotlight('settings:servers'); openSettingsSection('machines') }} />
       <UnlockStoreHost />
       <CloseGuard />
@@ -359,9 +359,8 @@ export function App() {
         ) : null}
         <AppSidebar tab={tab} selectedTab={tab === 'overview' && (profile || transfer) ? null : tab} mainTabs={MAIN_TABS} bottomTabs={BOTTOM_TABS}
           collapsed={folded} peek={peek} onToggleCollapsed={toggle} onPeekEnd={() => setPeek(false)}
-          onHome={() => openProfile(null)} onNewProfile={newProfile} onSwitcher={openSwitcher}
-          pendingTransferCount={pendingCount} onOpenTransfer={openFirstTransfer}
-          onPick={pick} onStep={open}
+          onHome={() => openProfile(null)} onNewProfile={newProfile} onSwitcher={openSwitcher} onSelectProfile={pickProfile}
+          pendingTransferCount={pendingCount} onOpenTransfer={openFirstTransfer} onPick={pick} onStep={open}
           list={<ProfilesSection selectedId={profile} onSelect={pickProfile} onDeleted={id => { if (id === profile) handleDeleted(id); else dropProfile(id) }} />} />
         <div className={cn('flex min-h-0 min-w-0 flex-col bg-background', !folded && 'border-l border-border/60 narrow:border-0')}>
           <MainTopBar

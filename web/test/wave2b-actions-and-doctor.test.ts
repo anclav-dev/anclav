@@ -73,7 +73,7 @@ function stubSettings(): AppSettings {
   return {
     image: null,
     oldImages: { count: 1, bytes: 1024, removeOnImport: true },
-    idle: { stop: true, stopMinutes: 30, giveBackMemory: true },
+    idle: { stop: true, stopMinutes: 30, giveBackMemory: true, browserSleep: true, browserSleepMinutes: 10, tabDiscard: true, tabDiscardMinutes: 15, batteryShorterIdle: true, batteryStopMinutes: 10, lowBatteryStopPercent: 0 },
     updateHarnesses: true,
     menuBarIcon: true,
     ssh: { writeConfig: true, configPath: '~/.ssh/config', includeLine: 'Include ~/.anclav/ssh_config' },

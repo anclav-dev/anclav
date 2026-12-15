@@ -46,7 +46,7 @@ afterEach(() => {
 function stubSettings(): AppSettings {
   return {
     menuBarIcon: true,
-    idle: { stop: true, stopMinutes: 30, giveBackMemory: true },
+    idle: { stop: true, stopMinutes: 30, giveBackMemory: true, browserSleep: true, browserSleepMinutes: 10, tabDiscard: true, tabDiscardMinutes: 15, batteryShorterIdle: true, batteryStopMinutes: 10, lowBatteryStopPercent: 0 },
     updateHarnesses: false,
     image: { version: '1.0.0', built: '2026-12-01', sizeMib: 512, kernel: '6.12' },
     oldImages: { count: 0, bytes: 0, removeOnImport: true },

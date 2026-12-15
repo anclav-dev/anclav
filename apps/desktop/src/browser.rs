@@ -8,7 +8,7 @@
 use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
 
-use anclav_app::{BrowserService, BrowserStatus, MachineRuntime, RuntimeStatus};
+use anclav_app::{BrowserStatus, MachineRuntime, RuntimeStatus};
 use anclav_domain::{BrowserChange, BrowserPage};
 use anclav_vmm_client::agent_browser::{AgentBrowserStatus, pause_agent, read_state, resume_agent};
 use base64::Engine;
@@ -93,7 +93,7 @@ pub async fn browser_open(
         // A window closed a moment ago closes its browser first.
         shared.browsers.wait_closed(&id);
         core.prepare_secrets();
-        BrowserService::new(&core.profiles, &core.runtime, &core.images).check(&pid)?;
+        core.browser().check(&pid)?;
         if is_main {
             // Mark embedded before closing any standalone window so its Destroyed
             // handler sees both `docking` and `embedded` set and preserves the guest browser.
@@ -110,11 +110,7 @@ pub async fn browser_open(
                 }) => Some(url.into()),
                 _ => None,
             });
-        let shown = BrowserService::new(&core.profiles, &core.runtime, &core.images).open(
-            &pid,
-            url,
-            &mut rand::rng(),
-        )?;
+        let shown = core.browser().open(&pid, url, &mut rand::rng())?;
         if core.profile(&id).is_ok_and(|p| !p.location.is_local()) {
             remote::follow(app.clone(), id, pid);
         }
@@ -216,7 +212,8 @@ pub async fn view_open(
     let (id, _) = resolve_profile(window.label(), profile_id.as_deref())?;
     let owner = view_owner(window.label(), &id);
     off_main::run(app, move |app, shared| {
-        let socket = shared.core.runtime.view_socket(&parse_profile_id(&id)?);
+        let pid = parse_profile_id(&id)?;
+        let socket = shared.core.runtime.view_socket(&pid);
         let stream = UnixStream::connect(&socket).map_err(CommandError::failed)?;
         let reader = stream.try_clone().map_err(CommandError::failed)?;
         let writer = stream.try_clone().map_err(CommandError::failed)?;
@@ -228,8 +225,10 @@ pub async fn view_open(
         let key = shared
             .views
             .add(&owner, Box::new(writer), None, end, WhenFull::Close)?;
+        let lease = shared.viewer_leases.acquire_app(app, pid);
         let app = app.clone();
         std::thread::spawn(move || {
+            let _lease = lease;
             bridge::pump(reader, READ_CHUNK, |data| {
                 events
                     .send(ViewEvent::Data {
@@ -383,7 +382,7 @@ pub fn close_in_machine(app: &AppHandle, id: String) {
         let core = &shared.core;
         core.prepare_secrets();
         if let Ok(pid) = parse_profile_id(&id) {
-            let _ = BrowserService::new(&core.profiles, &core.runtime, &core.images).close(&pid);
+            let _ = core.browser().close(&pid);
         }
         shared.browsers.closed(&id);
     });

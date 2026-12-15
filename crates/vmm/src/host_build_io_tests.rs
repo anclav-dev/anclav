@@ -217,7 +217,7 @@ fn full_mode_skips_script_approval_while_enforcing_project_allowlist() {
     let runner = crate::host_build::make_runner(&spec);
     let shared_spec = Arc::new(spec);
     thread::spawn(move || {
-        crate::host_build::serve_with_runner(&listener, &shared_spec, &allowlist, &runner, None);
+        crate::host_build::serve_with_runner(&listener, &shared_spec, &allowlist, &runner, None, None);
     });
 
     let send = |req: &HostBuildWireRequest| -> HostBuildWireResponse {

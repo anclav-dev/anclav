@@ -122,6 +122,7 @@ export function NoImageScreen({ onDone, onLater, onConnectServer, initialSshConf
   return (
     <div
       data-start-screen
+      data-image-gate
       className="fixed inset-0 z-gate flex flex-col items-center overflow-y-auto bg-chrome px-6 pt-12 pb-8"
     >
       {/* The window is dragged by its top, as everywhere. */}

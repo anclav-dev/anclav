@@ -72,6 +72,9 @@ fn ask(run_dir: &Path, req: &ControlRequest) -> Result<Option<ControlResponse>> 
         | ControlRequest::Browser { .. }
         | ControlRequest::SessionSecrets { .. }
         | ControlRequest::Idle { .. }
+        | ControlRequest::TouchActivity { .. }
+        | ControlRequest::Snooze { .. }
+        | ControlRequest::BrowserViewer { .. }
         | ControlRequest::Endpoints { .. }
         | ControlRequest::Journal { .. }
         | ControlRequest::JournalEntry { .. }

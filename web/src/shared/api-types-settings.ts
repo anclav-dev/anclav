@@ -96,7 +96,18 @@ export type AppSettings = {
   /** Host-side SHA-256-verified harness binary cache. */
   harnessCache?: HarnessCacheView
   /** What a running machine nobody uses does. */
-  idle: { stop: boolean; stopMinutes: number; giveBackMemory: boolean }
+  idle: {
+    stop: boolean
+    stopMinutes: number
+    giveBackMemory: boolean
+    browserSleep: boolean
+    browserSleepMinutes: number
+    tabDiscard: boolean
+    tabDiscardMinutes: number
+    batteryShorterIdle: boolean
+    batteryStopMinutes: number
+    lowBatteryStopPercent: number
+  }
   /** Harnesses the catalog has newer are updated after a machine starts. */
   updateHarnesses: boolean
   /** The app's icon in the menu bar. */
@@ -231,6 +242,8 @@ export type AppSettingsApi = {
   onAppUpdate(listener: (progress: AppUpdateProgress) => void): () => void
   /** Opens an allowlist-validated GitHub Release URL in the host browser. */
   openAppReleaseUrl(url: string): Promise<void>
+  /** Opens the official anclav GitHub repository in the host browser. */
+  openGithubRepo(): Promise<void>
   /** Lists allowlisted external editors and AI managers and whether each is installed. */
   listExternalApps(): Promise<ExternalAppView[]>
   /** Auto-enables SSH hosts if needed and connects the profile to an allowlisted external app. */

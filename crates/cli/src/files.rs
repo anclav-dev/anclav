@@ -173,6 +173,7 @@ mod tests {
                 memory_given_back: 0,
                 reach: MachineReach::Local,
                 ports: Vec::new(),
+                idle: None,
             })
         }
         fn start(&self, _: &ProfileId, _: &BootPlan) -> PortResult<()> {

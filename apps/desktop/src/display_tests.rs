@@ -64,6 +64,7 @@ fn status(phase: MachinePhase, error: Option<Failure>, report: SyncReport) -> Ru
         memory_given_back: 0,
         reach: MachineReach::Local,
         ports: vec![],
+        idle: None,
     }
 }
 

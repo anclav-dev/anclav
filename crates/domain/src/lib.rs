@@ -26,6 +26,7 @@ mod files;
 mod folder;
 mod harness;
 mod host_build_mode;
+mod idle;
 mod ids;
 mod image_id;
 mod image_lists;
@@ -81,17 +82,18 @@ pub use browser::{
     BrowserFinding, BrowserOs, BrowserPage, BrowserPersona, BrowserSetting, BrowserTheme, BrowserUrl,
     COOKIE_BYTES_MAX, COOKIE_DOMAINS_SUMMARY_MAX, COOKIES_MAX, CORES_MAX, ClearKind, Cookie,
     CookieDomainCount, CookieError, CookieExportFormat, CookieFileError, CookieFormat, CookieImportFormat,
-    Cookies, DataAnswer, DataAsk, DataRefusal, Density, Desktop, Finding, FontGroups, FontStatus, FontSystem,
-    GEO_JITTER_MAX_KM, GeoPoint, Geometry, ImportedFingerprint, LANGUAGES_MAX, LanguageTag, Languages, Level,
-    MEDIA_MAX, Media, Noise, NoisePreset, ParsedCookieImport, PersonaError, Resolution, SCREENS,
-    SESSION_BUNDLE_VERSION, START_PAGES_MAX, SameSite, ScreenError, Setting, SettingError, UrlError, Voices,
-    WEBGL_PAIRS, WebGlPair, WebRtc, browser_data_in, cookie_file, count_expired_cookies,
-    exclude_cookies_by_domains, extract_xpi, filter_cookies_by_domains, font_families, format_cookie_export,
-    format_device_snapshot_json, inspect_xpi, is_sha256_hex, jitter_place, normalize_cookie_domain,
-    parse_amo_slug, parse_cookie_import, parse_cookies, parse_manifest, place_for_country,
-    primary_locale_for_country, primary_timezone_for_country, screens_of, sha256_hex, shown_on,
-    summarize_cookie_domains, summarize_cookie_domains_full, validate_archive_entry_path, webgl_pairs,
-    zone_place,
+    Cookies, DISCARDED_TAB_USER_CHROME_CSS, DataAnswer, DataAsk, DataRefusal, Density, Desktop, Finding,
+    FontGroups, FontStatus, FontSystem, GEO_JITTER_MAX_KM, GeoPoint, Geometry, ImportedFingerprint,
+    LANGUAGES_MAX, LanguageTag, Languages, Level, MEDIA_MAX, Media, Noise, NoisePreset, ParsedCookieImport,
+    PersonaError, Resolution, SCREENS, SESSION_BUNDLE_VERSION, START_PAGES_MAX, SameSite, ScreenError,
+    Setting, SettingError, TAB_SLEEPER_REL_DIR, TAB_SLEEPER_USER_CHROME_PREF, UrlError, Voices, WEBGL_PAIRS,
+    WebGlPair, WebRtc, browser_data_in, cookie_file, count_expired_cookies, exclude_cookies_by_domains,
+    extract_xpi, filter_cookies_by_domains, font_families, format_cookie_export, format_device_snapshot_json,
+    inspect_xpi, is_sha256_hex, jitter_place, normalize_cookie_domain, parse_amo_slug, parse_cookie_import,
+    parse_cookies, parse_manifest, place_for_country, primary_locale_for_country,
+    primary_timezone_for_country, screens_of, sha256_hex, shown_on, summarize_cookie_domains,
+    summarize_cookie_domains_full, tab_sleeper_background_js, tab_sleeper_manifest_json,
+    validate_archive_entry_path, webgl_pairs, zone_place,
 };
 pub use browser_logins::{
     BROWSER_LOGINS_MAX, BrowserLoginRevealed, BrowserLoginSummary, BrowserLoginsOutcome,
@@ -146,6 +148,7 @@ pub use harness::{
     removal as harness_removal, version_order,
 };
 pub use host_build_mode::{HostBuildMode, HostBuildModeError};
+pub use idle::{IdleReason, IdleState, IdleStatus};
 pub use ids::{DiskSerial, IdError, MacAddr, MachineId, Uuid, VaultId};
 pub use image_id::{
     IMAGE_BROWSER_LAYER, IMAGE_FILES, IMAGE_MANIFEST, IMAGE_SYSTEM_LAYER, image_id, is_image_id,

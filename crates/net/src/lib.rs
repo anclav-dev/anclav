@@ -42,6 +42,7 @@ use std::net::Ipv4Addr;
 use std::os::unix::net::UnixStream as StdUnixStream;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::AtomicU64;
 use std::time::Duration;
 
 use tokio::net::{UdpSocket, UnixStream};
@@ -68,7 +69,7 @@ pub use wg::{WgConfig, WgConfigError, WgKeys};
 pub use why::{Hop, Why};
 
 use crate::controls::{Done, Lookup, TaggedLookup, TorDone, probe};
-use crate::device::{READ_BUDGET, READ_CHUNK, read_some};
+use crate::device::{READ_BUDGET, READ_CHUNK, flush_nic, read_some};
 use crate::health::Probe;
 use crate::stack::Stack;
 
@@ -128,6 +129,7 @@ pub struct Network {
     pin: PinChannel,
     pin_interval: Duration,
     tor: (mpsc::UnboundedSender<TorDone>, mpsc::UnboundedReceiver<TorDone>),
+    live_bytes: Arc<AtomicU64>,
     #[cfg(feature = "test-peer")]
     test_tls: Option<Arc<rustls::ClientConfig>>,
 }
@@ -168,6 +170,7 @@ impl Network {
             pin: mpsc::unbounded_channel(),
             pin_interval: cfg.pin_check_interval.unwrap_or(DEFAULT_PIN_CHECK_INTERVAL),
             tor: mpsc::unbounded_channel(),
+            live_bytes: Arc::new(AtomicU64::new(0)),
             #[cfg(feature = "test-peer")]
             test_tls: None,
         })
@@ -209,6 +212,11 @@ impl Network {
         TorControl(self.tor.0.clone())
     }
 
+    /// Lock-free counter of live bytes transferred across the guest NIC (read + write).
+    pub fn live_bytes(&self) -> Arc<AtomicU64> {
+        Arc::clone(&self.live_bytes)
+    }
+
     /// Writes out the connection log on request, e.g. before the process exits.
     pub fn log_flusher(&self) -> Option<LogFlush> {
         self.stack.log_flusher()
@@ -246,6 +254,7 @@ impl Network {
             pin: (_, mut pin_asked),
             pin_interval,
             tor: (_, mut tor_asked),
+            live_bytes,
             #[cfg(feature = "test-peer")]
             test_tls,
         } = self;
@@ -309,7 +318,7 @@ impl Network {
             while let Ok((flow, outcome)) = opened.try_recv() {
                 stack.opened(flow, outcome);
             }
-            if !read_some(&nic, &mut inbuf)? {
+            if !read_some(&nic, &mut inbuf, &live_bytes)? {
                 return Ok(());
             }
             step_stack(
@@ -322,7 +331,7 @@ impl Network {
                 &mut answering,
                 &mut out,
             )?;
-            flush_nic(&nic, &mut out, &mut out_at)?;
+            flush_nic(&nic, &mut out, &mut out_at, &live_bytes)?;
             if let Some((done, rotated)) = tor_reply.take() {
                 let _ = done.send(rotated);
             }
@@ -359,35 +368,6 @@ fn step_stack(
     }
     stack.take_frames(out);
     Ok(())
-}
-
-const FLUSH_COMPACT_AT: usize = 64 * 1024;
-
-fn flush_with(
-    out: &mut Vec<u8>,
-    out_at: &mut usize,
-    mut write: impl FnMut(&[u8]) -> io::Result<usize>,
-) -> io::Result<()> {
-    while *out_at < out.len() {
-        match write(&out[*out_at..]) {
-            Ok(0) => return Err(io::Error::new(ErrorKind::WriteZero, "nic write zero")),
-            Ok(n) => *out_at += n,
-            Err(e) if e.kind() == ErrorKind::WouldBlock => break,
-            Err(e) => return Err(e),
-        }
-    }
-    if *out_at == out.len() {
-        out.clear();
-        *out_at = 0;
-    } else if *out_at > 0 && (*out_at >= FLUSH_COMPACT_AT || (*out_at).saturating_mul(2) >= out.len()) {
-        out.drain(..*out_at);
-        *out_at = 0;
-    }
-    Ok(())
-}
-
-fn flush_nic(nic: &UnixStream, out: &mut Vec<u8>, out_at: &mut usize) -> io::Result<()> {
-    flush_with(out, out_at, |buf| nic.try_write(buf))
 }
 
 #[cfg(test)]

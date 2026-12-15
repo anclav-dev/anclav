@@ -3,7 +3,7 @@
 //! or a value, through the same use cases as the app; applied when the browser
 //! next starts. What is unusual is told after the change.
 
-use anclav_app::{BrowserService, MachineRuntime};
+use anclav_app::MachineRuntime;
 use anclav_domain::{
     BrowserChange, BrowserOs, BrowserTheme, BrowserUrl, FontGroups, GeoPoint, LanguageTag, Languages, Media,
     NoisePreset, ProfileId, Setting, Timezone, Voices, WebRtc,
@@ -273,7 +273,7 @@ impl BrowserSetArgs {
 
 pub fn run(ctx: &Ctx, a: BrowserSetArgs) -> Result<()> {
     let id = ProfileId::try_from(a.id.as_str())?;
-    let svc = BrowserService::new(&ctx.profiles, &ctx.runtime, &ctx.images);
+    let svc = ctx.browser();
     let renew = a.new;
     let match_device = a.match_device;
     let install = a.install.wanted();

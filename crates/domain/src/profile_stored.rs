@@ -101,6 +101,8 @@ pub(super) struct StoredProfile {
     notes: Option<String>,
     #[serde(default, deserialize_with = "crate::profile_meta::deserialize_tags")]
     tags: Vec<String>,
+    #[serde(default)]
+    keep_awake: bool,
 }
 
 impl From<StoredProfile> for Profile {
@@ -149,6 +151,7 @@ impl From<StoredProfile> for Profile {
             ephemeral_expires_at: s.ephemeral_expires_at,
             notes: s.notes,
             tags: s.tags,
+            keep_awake: s.keep_awake,
         }
     }
 }

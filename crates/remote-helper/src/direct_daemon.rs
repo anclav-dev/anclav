@@ -18,11 +18,12 @@ use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use anclav_domain::{Endpoint, EnvVar};
+use anclav_guest_protocol::BrowserCommand;
 use anclav_vmm_protocol::{
     CONTROL_SOCKET, CONTROL_VERSION, ControlRequest, ControlResponse, Phase, STATUS_FILE, SYNC_SOCKET,
     VmStatus, write_json_atomic,
@@ -31,6 +32,7 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
 use crate::direct_browser::DirectBrowser;
+use crate::direct_browser_sleep::{BrowserSleepTracker, spawn_sweeper};
 use crate::direct_env::{
     cleanup_env_file, install_authorized_key, serve_sync_loop, spawn_api_proxy_bridge, spawn_ssh_relay,
     write_env_file,
@@ -106,6 +108,12 @@ pub fn run(places: &Places, id: &str) -> Result<()> {
     thread::spawn(move || serve_sync_loop(&sync_listener, &sync_home, &sync_stop));
 
     let browser = Arc::new(Mutex::new(DirectBrowser::new(home.clone(), run_dir.clone())));
+    let browser_sleep = Arc::new(Mutex::new(BrowserSleepTracker::default()));
+    spawn_sweeper(
+        Arc::clone(&browser),
+        Arc::clone(&browser_sleep),
+        Arc::clone(&stop),
+    );
     let files = Arc::new(Mutex::new(DirectFiles::new(home.clone())));
     let cfg_state = Arc::new(Mutex::new(cfg));
 
@@ -129,6 +137,7 @@ pub fn run(places: &Places, id: &str) -> Result<()> {
                     stop: Arc::clone(&stop),
                     files: Arc::clone(&files),
                     browser: Arc::clone(&browser),
+                    browser_sleep: Arc::clone(&browser_sleep),
                     cfg: Arc::clone(&cfg_state),
                     home: home.clone(),
                     run_dir: run_dir.clone(),
@@ -147,7 +156,7 @@ pub fn run(places: &Places, id: &str) -> Result<()> {
         }
     }
 
-    browser.lock().unwrap_or_else(PoisonError::into_inner).close();
+    lock(&browser).close();
     let _ = fs::remove_file(&ctrl_path);
     let _ = fs::remove_file(&sync_path);
     let _ = fs::remove_file(&ssh_path);
@@ -159,12 +168,17 @@ pub(crate) struct ControlCtx {
     pub(crate) stop: Arc<AtomicBool>,
     pub(crate) files: Arc<Mutex<DirectFiles>>,
     pub(crate) browser: Arc<Mutex<DirectBrowser>>,
+    pub(crate) browser_sleep: Arc<Mutex<BrowserSleepTracker>>,
     pub(crate) cfg: Arc<Mutex<DirectConfig>>,
     pub(crate) home: PathBuf,
     pub(crate) run_dir: PathBuf,
     pub(crate) id: String,
     pub(crate) started: Instant,
     pub(crate) proxy_port: u16,
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 pub(crate) fn handle_control(stream: UnixStream, ctx: &ControlCtx) -> Result<()> {
@@ -177,23 +191,13 @@ pub(crate) fn handle_control(stream: UnixStream, ctx: &ControlCtx) -> Result<()>
         return Ok(());
     }
     if n > MAX_CONTROL_LINE {
-        write_resp(
-            &mut writer,
-            &ControlResponse::Error {
-                message: "control request exceeds maximum size".to_owned(),
-            },
-        )?;
+        write_resp(&mut writer, &err("control request exceeds maximum size"))?;
         return Ok(());
     }
     let req: ControlRequest = match serde_json::from_str(line.trim()) {
         Ok(r) => r,
         Err(e) => {
-            write_resp(
-                &mut writer,
-                &ControlResponse::Error {
-                    message: e.to_string(),
-                },
-            )?;
+            write_resp(&mut writer, &err(e.to_string()))?;
             return Ok(());
         }
     };
@@ -223,56 +227,54 @@ fn stream_processes(writer: &mut UnixStream, stop: &AtomicBool) {
 
 pub(crate) fn dispatch_control(req: ControlRequest, ctx: &ControlCtx) -> ControlResponse {
     match req {
-        ControlRequest::Status | ControlRequest::WaitSettled { .. } | ControlRequest::CheckExit => {
-            ControlResponse::Status {
-                status: build_status(&ctx.started, &ctx.cfg, &ctx.browser, ctx.proxy_port),
-            }
-        }
+        ControlRequest::Status
+        | ControlRequest::WaitSettled { .. }
+        | ControlRequest::CheckExit
+        | ControlRequest::Snooze { .. } => ControlResponse::Status {
+            status: build_status(&ctx.started, &ctx.cfg, &ctx.browser, ctx.proxy_port),
+        },
         ControlRequest::Stop => {
             ctx.stop.store(true, Ordering::Relaxed);
-            ctx.browser.lock().unwrap_or_else(PoisonError::into_inner).close();
+            lock(&ctx.browser).close();
+            lock(&ctx.browser_sleep).note_browser_closed();
             let mut st = build_status(&ctx.started, &ctx.cfg, &ctx.browser, ctx.proxy_port);
             st.phase = Phase::Stopping;
             let _ = write_json_atomic(&ctx.run_dir.join(STATUS_FILE), &st);
             ControlResponse::Status { status: st }
         }
-        ControlRequest::Files { ask } => {
-            let result = ctx
-                .files
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .handle(ask);
-            ControlResponse::Files { result }
-        }
+        ControlRequest::Files { ask } => ControlResponse::Files {
+            result: lock(&ctx.files).handle(ask),
+        },
         ControlRequest::Signal { pid, started, signal } => ControlResponse::Signalled {
             result: signal_own_process(pid, started, signal),
         },
         ControlRequest::Browser { command } => {
-            ctx.browser
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .handle(command);
+            let is_open = matches!(command, BrowserCommand::Open { .. });
+            lock(&ctx.browser).handle(command);
+            if is_open {
+                lock(&ctx.browser_sleep).note_browser_open(Instant::now());
+            } else {
+                lock(&ctx.browser_sleep).note_browser_closed();
+            }
             ControlResponse::Status {
                 status: build_status(&ctx.started, &ctx.cfg, &ctx.browser, ctx.proxy_port),
             }
         }
-        ControlRequest::BrowserData { ask } => {
-            let result = ctx
-                .browser
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .handle_data(ask);
-            ControlResponse::BrowserData { result }
+        ControlRequest::BrowserData { ask } => ControlResponse::BrowserData {
+            result: lock(&ctx.browser).handle_data(ask),
+        },
+        ControlRequest::BrowserAddon { ask } => ControlResponse::BrowserAddon {
+            result: lock(&ctx.browser).handle_addon(ask),
+        },
+        ControlRequest::Idle { policy } => {
+            lock(&ctx.browser_sleep).set_policy(policy.browser_sleep_after_ms, Instant::now());
+            ControlResponse::Ok
         }
-        ControlRequest::BrowserAddon { ask } => {
-            let result = ctx
-                .browser
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .handle_addon(ask);
-            ControlResponse::BrowserAddon { result }
+        ControlRequest::BrowserViewer { active } => {
+            lock(&ctx.browser_sleep).set_viewer(active, Instant::now());
+            ControlResponse::Ok
         }
-        ControlRequest::Idle { .. } => ControlResponse::Ok,
+        ControlRequest::TouchActivity { .. } => ControlResponse::Ok,
         ControlRequest::SessionSecrets { secrets } => {
             if let Some(tok) = secrets
                 .iter()
@@ -280,24 +282,20 @@ pub(crate) fn dispatch_control(req: ControlRequest, ctx: &ControlCtx) -> Control
                 .map(|s| s.value.expose())
                 .filter(|t| !t.is_empty() && t.bytes().all(|b| b.is_ascii_hexdigit()))
             {
-                let mut cfg = ctx.cfg.lock().unwrap_or_else(PoisonError::into_inner);
+                let mut cfg = lock(&ctx.cfg);
                 tok.clone_into(&mut cfg.proxy_token);
                 let _ = write_env_file(&ctx.home, &ctx.id, &cfg, ctx.proxy_port);
             }
             ControlResponse::Ok
         }
         ControlRequest::Endpoints { endpoints } => {
-            let mut cfg = ctx.cfg.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut cfg = lock(&ctx.cfg);
             cfg.endpoints = endpoints;
             let _ = write_env_file(&ctx.home, &ctx.id, &cfg, ctx.proxy_port);
             ControlResponse::Ok
         }
         ControlRequest::PinnedPorts { ports } => {
-            ctx.cfg
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .pinned_ports
-                .clone_from(&ports);
+            lock(&ctx.cfg).pinned_ports.clone_from(&ports);
             ControlResponse::Status {
                 status: build_status(&ctx.started, &ctx.cfg, &ctx.browser, ctx.proxy_port),
             }
@@ -315,9 +313,7 @@ pub(crate) fn dispatch_control(req: ControlRequest, ctx: &ControlCtx) -> Control
             reading: false,
             rows: Vec::new(),
         },
-        _ => ControlResponse::Error {
-            message: "not available in Direct VPS mode".to_owned(),
-        },
+        _ => err("not available in Direct VPS mode"),
     }
 }
 
@@ -333,9 +329,7 @@ fn handle_install(
             let _ = write_env_file(&ctx.home, &ctx.id, &cfg, ctx.proxy_port);
             ControlResponse::Installed { bytes: 0 }
         }
-        Err(e) => ControlResponse::Error {
-            message: e.to_string(),
-        },
+        Err(e) => err(e.to_string()),
     }
 }
 
@@ -354,6 +348,12 @@ fn handle_uninstall(
     ControlResponse::Installed { bytes: 0 }
 }
 
+fn err(message: impl Into<String>) -> ControlResponse {
+    ControlResponse::Error {
+        message: message.into(),
+    }
+}
+
 fn write_resp(writer: &mut impl Write, resp: &ControlResponse) -> Result<()> {
     let encoded = serde_json::to_string(resp)?;
     writer.write_all(encoded.as_bytes())?;
@@ -368,13 +368,9 @@ fn build_status(
     browser: &Mutex<DirectBrowser>,
     proxy_port: u16,
 ) -> VmStatus {
-    let pinned = cfg_state
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .pinned_ports
-        .clone();
+    let pinned = lock(cfg_state).pinned_ports.clone();
     let scanned = scan_proc(Path::new(PROC_ROOT), proxy_port);
-    let browser_state = Some(browser.lock().unwrap_or_else(PoisonError::into_inner).state());
+    let browser_state = Some(lock(browser).state());
     VmStatus {
         version: CONTROL_VERSION,
         phase: Phase::Ready,
@@ -393,5 +389,6 @@ fn build_status(
         install: None,
         memory_given_back: 0,
         ports: merge_ports(&scanned, &pinned),
+        idle: None,
     }
 }

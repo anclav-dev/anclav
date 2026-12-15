@@ -196,13 +196,11 @@ export function ProfileTopBar({
   const memUse = useUsage()?.machines[profileId]
   const [renaming, setRenaming] = useState(false)
   const [appearanceOpen, setAppearanceOpen] = useState(false)
-  const [connectState, setConnectState] = useState<{ open: boolean; appId?: string }>({ open: false })
+  const [connectOpen, setConnectOpen] = useState(false)
   const [askingBrowser, setAskingBrowser] = useState(false)
   const [nameEl, setNameEl] = useState<HTMLElement | null>(null)
-  const openConnect = useCallback((initialAppId?: string) => {
-    setConnectState({ open: true, appId: initialAppId })
-  }, [])
-  const closeConnect = useCallback(() => setConnectState({ open: false }), [])
+  const openConnect = useCallback(() => setConnectOpen(true), [])
+  const closeConnect = useCallback(() => setConnectOpen(false), [])
 
   useMachineToggleShortcut(view.action === 'stop' ? guard.stop : act, view.busy)
 
@@ -252,7 +250,7 @@ export function ProfileTopBar({
         {liveProfile ? (
           <>
             <TopBarActions
-              profileId={profileId} liveProfile={liveProfile} view={view} hasBrowser={hasBrowser}
+              liveProfile={liveProfile} view={view} hasBrowser={hasBrowser}
               browserOnly={browserOnly} browserPrimary={browserPrimary} pageWaits={pageWaits}
               surface={surface} terminalOpen={terminalOpen} configuring={configuring}
               onFiles={onFiles} onBrowser={handleBrowser}
@@ -268,8 +266,7 @@ export function ProfileTopBar({
       {guard.dialog}
       <ConnectDialogHost
         profileId={profileId}
-        open={connectState.open}
-        initialAppId={connectState.appId}
+        open={connectOpen}
         onClose={closeConnect}
         onOpenProviders={onOpenProviders}
       />

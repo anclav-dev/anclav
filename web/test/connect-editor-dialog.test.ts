@@ -19,18 +19,10 @@ function sampleProfile(overrides: Partial<ProfileDetail> = {}): ProfileDetail {
     projects: 2, browserCap: 'notInstalled', sshAlias: 'anclav-work', sshConfigEnabled: false,
     location: 'local', encrypted: false, hostBuildEnabled: false, hostBuildMode: 'off',
     exitPin: { mode: 'off' }, components: [], stale: false, exitChanged: false, outdated: false,
-    device: {
-      hostname: 'debian-1a2b', user: 'dev', cpu: 'neoverse-n1', timezone: 'UTC',
-      locale: 'en_US.UTF-8', mac: '52:54:00:01:02:03',
-      machineId: '0123456789abcdef0123456789abcdef', diskSerial: 'disk001',
-    },
+    device: { hostname: 'debian-1a2b', user: 'dev', cpu: 'neoverse-n1', timezone: 'UTC', locale: 'en_US.UTF-8', mac: '52:54:00:01:02:03', machineId: '0123456789abcdef0123456789abcdef', diskSerial: 'disk001' },
     resources: { cores: 4, memoryMib: 4096, diskMib: 65536 },
-    exitView: { kind: 'none', hasPassword: false },
-    privacy: { presets: [], blocked: [] },
-    sizes: {
-      maxCores: 8, minMemoryMib: 512, maxMemoryMib: 16384, comfortableMemoryMib: 8192,
-      minDiskMib: 8192, comfortableDiskMib: 65536, maxDiskMib: 131072,
-    },
+    exitView: { kind: 'none', hasPassword: false }, privacy: { presets: [], blocked: [] },
+    sizes: { maxCores: 8, minMemoryMib: 512, maxMemoryMib: 16384, comfortableMemoryMib: 8192, minDiskMib: 8192, comfortableDiskMib: 65536, maxDiskMib: 131072 },
     ...overrides,
   }
 }
@@ -78,6 +70,10 @@ async function pickFolder(optionName: string) {
   await userPress(option)
 }
 
+function stepTexts(): string[] {
+  return [...document.querySelectorAll('ol li > span:last-child')].map(el => el.textContent?.trim() ?? '')
+}
+
 describe('ConnectEditorDialog', () => {
   it('launches directRemote IDEs in 1 click, opens their guides via ?, and launches with live folder', async () => {
     const origListApps = api.listExternalApps
@@ -118,9 +114,12 @@ describe('ConnectEditorDialog', () => {
       assert.equal(screen.getByRole('button', { name: 'Open Antigravity' }).textContent?.trim(), 'Open')
       assert.deepEqual(connectCalls, [], 'clicking ? guide button must not launch immediately')
       assert.equal(document.querySelectorAll('ol li').length, 3)
-      assert.ok(screen.getByText(
-        'Use the built-in agent chat in Antigravity, or open its terminal (Ctrl+`) and run claude, opencode, or codex — all files and commands stay inside the machine.',
+      assert.ok(document.querySelector('ol')?.className.includes('select-text'))
+      assert.ok(stepTexts().includes(
+        'Use the built-in agent chat in Antigravity, or open its terminal (Ctrl+`) and run claude, opencode, or codex. Files, commands, and sign-in links stay inside this machine.',
       ))
+      assert.ok(document.querySelectorAll('.guide-chip-accent').length >= 1)
+      assert.ok(document.querySelectorAll('.guide-chip').length >= 3)
 
       // Go back and open VSCodium's guide via ?, switch folder, then launch.
       await userClick(screen.getByRole('button', { name: 'Back to apps' }))
@@ -129,11 +128,11 @@ describe('ConnectEditorDialog', () => {
       await waitFor(() => assert.ok(screen.getByRole('button', { name: 'Open VSCodium' })))
       assert.deepEqual(connectCalls, [])
       assert.equal(document.querySelectorAll('ol li').length, 3)
-      assert.ok(screen.getByText(
-        'Inside VSCodium, open the integrated terminal (Ctrl+`) and run claude, opencode, or codex to code with an agent (or install an AI agent extension into the anclav-work SSH environment).',
+      assert.ok(stepTexts().includes(
+        'Open the integrated terminal in VSCodium (Ctrl+`) and run claude, opencode, or codex, or install an AI agent extension into the anclav-work SSH environment.',
       ))
       await pickFolder('web')
-      await waitFor(() => assert.ok(screen.getByText('Click Open above — it connects over SSH to anclav-work and opens /home/dev/work/web inside the machine.')))
+      await waitFor(() => assert.ok(stepTexts().includes('Click Open above. It connects over SSH to anclav-work and opens /home/dev/work/web inside this machine.')))
       await userClick(screen.getByRole('button', { name: 'Open VSCodium' }))
       await waitFor(() => assert.deepEqual(connectCalls, [['work', 'vscodium', '/home/dev/work/web']]))
       assert.ok(await screen.findByText('Opened in VSCodium — open its terminal (Ctrl+`) and run claude, opencode, or codex'))
@@ -179,7 +178,7 @@ describe('ConnectEditorDialog', () => {
     }
   })
 
-  it('renders 4-step guides for all 8 AI managers, keeps Open separate from Copy, and shows compact Open Providers link', async () => {
+  it('renders verified guides for all 8 AI managers (including T3 Code Antigravity + Node.js & Orca), keeps Open separate from Copy, and shows compact Open Providers link', async () => {
     const origListApps = api.listExternalApps
     const origConnect = api.connectExternalApp
     const origListProjects = api.listProjects
@@ -200,15 +199,15 @@ describe('ConnectEditorDialog', () => {
     }
     clipboard.write = text => { copied.push(text); return Promise.resolve() }
 
-    const expected: { title: string; step: string; command?: string }[] = [
-      { title: 'T3 Code', step: 'Click Open above, then open Settings → Environments → Add environment → SSH, enter anclav-work, and save (first connect installs T3 Code\'s remote runtime automatically).' },
-      { title: 'Orca', step: 'Select your agent in Orca — it picks up the CLIs in /usr/local/bin and credentials already configured in anclav → AI Agents automatically.' },
-      { title: 'herdr', step: 'Launch claude, codex, or opencode in the workspace: they are already in /usr/local/bin with the credentials set in anclav.', command: 'hc machine add anclav-work' },
-      { title: 'OpenCode', step: 'OpenCode automatically uses the provider keys, models, and config stored inside this machine — no second setup on this computer needed.', command: 'ssh anclav-work' },
-      { title: 'Claude Code', step: 'Claude Desktop drives Claude Code inside this machine using the remote CLI and authentication from anclav (not your local environment).' },
-      { title: 'Codex', step: 'Codex runs directly inside this machine using the CLI in /usr/local/bin and credentials configured in anclav.' },
-      { title: 'cmux', step: 'Click Open above, then run cmux ssh anclav-work to open a dedicated remote workspace for this machine.', command: 'cmux ssh anclav-work' },
-      { title: 'Superset', step: 'Superset runs agents inside this machine using the CLIs in /usr/local/bin and accounts/keys already configured in anclav.' },
+    const expected: { title: string; count: number; step: string; extraStep?: string; command?: string }[] = [
+      { title: 'T3 Code', count: 5, step: 'Click Open above, open Settings → Environments → Add environment → SSH, enter anclav-work, and save. First connect installs T3 Code\'s remote runtime inside this machine.', extraStep: 'Using Antigravity in T3 Code? Install Node.js in the machine once (sudo apt-get update && sudo apt-get install -y nodejs), then sign in under anclav-work → Providers. T3 Code keeps its own antigravity-acp session inside the machine, and the sign-in link opens in this profile\'s browser.' },
+      { title: 'Orca', count: 4, step: 'Pick your agent in Orca. Claude Code, Codex, and OpenCode reuse /usr/local/bin and credentials from anclav. Antigravity (agy) uses Orca\'s own antigravity-acp session inside the machine and signs in once through this profile\'s browser.' },
+      { title: 'herdr', count: 4, step: 'Run claude, codex, or opencode in the workspace. They use /usr/local/bin and your anclav credentials, and sign-in links open in this profile\'s browser.', command: 'hc machine add anclav-work' },
+      { title: 'OpenCode', count: 4, step: 'OpenCode uses the models and config inside this machine while provider keys stay on the host. Any sign-in link opens in this profile\'s browser.', command: 'ssh anclav-work' },
+      { title: 'Claude Code', count: 4, step: 'Claude Desktop drives Claude Code inside this machine with your anclav credentials. API keys stay off the machine disk, and sign-in links open in this profile\'s browser.' },
+      { title: 'Codex', count: 4, step: 'Codex runs inside this machine from /usr/local/bin using your anclav credentials. API keys stay off the machine disk, and sign-in links open in this profile\'s browser.' },
+      { title: 'cmux', count: 4, step: 'Click Open above, then run cmux ssh anclav-work to open a remote workspace on anclav-work.', command: 'cmux ssh anclav-work' },
+      { title: 'Superset', count: 4, step: 'Superset runs agents inside this machine using /usr/local/bin and your anclav credentials. Sign-in links open in this profile\'s browser.' },
     ]
 
     try {
@@ -226,13 +225,18 @@ describe('ConnectEditorDialog', () => {
         const backBtn = await screen.findByRole('button', { name: 'Back to apps' })
         assert.ok(backBtn.textContent?.includes(item.title))
         assert.equal(closed, false)
-        assert.equal(document.querySelectorAll('ol li').length, 4, `${item.title} has 4 numbered steps`)
-        assert.ok(screen.getByText(item.step))
+        assert.equal(document.querySelectorAll('ol li').length, item.count, `${item.title} has ${item.count} numbered steps`)
+        const steps = stepTexts()
+        assert.ok(steps.includes(item.step), `${item.title} missing expected step`)
+        if (item.extraStep) assert.ok(steps.includes(item.extraStep), `${item.title} missing expected extraStep`)
         assert.equal(screen.queryByText(/Providers & keys are configured once/), null)
 
         if (item.title === 'T3 Code') {
           assert.deepEqual(connectCalls, [], 'selecting T3 Code does not launch yet')
           assert.ok(backBtn.querySelector('img'))
+          assert.ok([...document.querySelectorAll('.guide-chip-accent')].some(el => el.textContent === 'anclav-work'))
+          assert.ok([...document.querySelectorAll('.guide-chip-ui')].some(el => el.textContent === 'Settings → Environments → Add environment → SSH'))
+          assert.ok([...document.querySelectorAll('.guide-chip')].some(el => el.textContent === '/home/dev/work/web'))
           const openBtn = screen.getByRole('button', { name: 'Open T3 Code' })
           assert.equal(openBtn.textContent?.trim(), 'Open')
           await userClick(openBtn)
@@ -240,15 +244,16 @@ describe('ConnectEditorDialog', () => {
           assert.deepEqual(copied, [], 'clicking Open must not overwrite clipboard')
           await userClick(screen.getByRole('button', { name: 'Copy host' }))
           await waitFor(() => assert.deepEqual(copied, ['anclav-work']))
+          const nodeCmd = 'sudo apt-get update && sudo apt-get install -y nodejs'
+          await userClick(screen.getByRole('button', { name: nodeCmd }))
+          await waitFor(() => assert.equal(copied.at(-1), nodeCmd))
         }
         if (item.command) {
-          assert.ok(screen.getByText(item.command))
+          assert.ok(screen.getAllByText(item.command).length >= 1)
           await userClick(screen.getByRole('button', { name: `Copy ${item.command}` }))
           await waitFor(() => assert.equal(copied.at(-1), item.command))
         }
-        if (i < expected.length - 1) {
-          await userClick(backBtn)
-        }
+        if (i < expected.length - 1) await userClick(backBtn)
       }
       await userClick(screen.getByRole('button', { name: 'Open AI Agents' }))
       assert.equal(closed, true)
@@ -348,16 +353,12 @@ describe('ConnectEditorDialog', () => {
         null,
       )
     } finally {
-      api.listProjects = origListProjects
-      api.onProjects = origOnProjects
-      api.listExternalApps = origListApps
+      Object.assign(api, { listProjects: origListProjects, onProjects: origOnProjects, listExternalApps: origListApps })
     }
   })
 
   it('ignores late connectExternalApp response if dialog closes or navigates back while in flight', async () => {
-    const origListApps = api.listExternalApps
-    const origConnect = api.connectExternalApp
-    const origListProjects = api.listProjects
+    const saved = { listExternalApps: api.listExternalApps, connectExternalApp: api.connectExternalApp, listProjects: api.listProjects }
     const resolvers: ((res: ConnectExternalResult) => void)[] = []
     let changedCount = 0
 
@@ -391,9 +392,7 @@ describe('ConnectEditorDialog', () => {
       await new Promise(resolve => setTimeout(resolve, 20))
       assert.equal(changedCount, 0)
     } finally {
-      api.listExternalApps = origListApps
-      api.connectExternalApp = origConnect
-      api.listProjects = origListProjects
+      Object.assign(api, saved)
     }
   })
 })

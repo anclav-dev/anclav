@@ -13,7 +13,7 @@ type HostApiKeys =
   | 'importImage' | 'importImageFrom' | 'removeOldImages' | 'setRemoveOldImages'
   | 'harnessCacheStatus' | 'clearHarnessCache' | 'setIdle' | 'setUpdateHarnesses'
   | 'copyDiagnostics' | 'checkAppUpdate' | 'appUpdateStatus' | 'downloadAppUpdate'
-  | 'cancelAppUpdate' | 'installAppUpdate' | 'onAppUpdate' | 'openAppReleaseUrl' | 'clipboardText'
+  | 'cancelAppUpdate' | 'installAppUpdate' | 'onAppUpdate' | 'openAppReleaseUrl' | 'openGithubRepo' | 'clipboardText'
   | 'secretStore' | 'setMasterKeyBackend' | 'unlockSecretStore' | 'secretsToMove' | 'moveSecrets'
   | 'exportVaultRecoveryKey' | 'copyVaultRecoveryKey' | 'restoreVaultRecoveryKey' | 'panicLockAll'
   | 'onSecretsMove' | 'onProfiles' | 'onFolders' | 'onMachineError' | 'onProjects' | 'onPorts'
@@ -57,6 +57,7 @@ export function coreHostApi(call: CallFn, subscribe: SubscribeFn): Pick<CoreApi,
     installAppUpdate: () => call('install_app_update'),
     onAppUpdate: listener => subscribe('app-update', listener),
     openAppReleaseUrl: url => call('open_app_release_url', { url }),
+    openGithubRepo: () => call('open_github_repo'),
     clipboardText: () => call('clipboard_text'),
     secretStore: () => call('secret_store'),
     setMasterKeyBackend: backend => call('set_master_key_backend', { backend }),

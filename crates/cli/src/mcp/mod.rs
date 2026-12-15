@@ -2,6 +2,7 @@
 //! Strictly opt-in (`settings.mcp_enabled`), never exposed inside guest VMs,
 //! never leaks secrets, and never performs destructive deletions.
 
+mod browser_lease;
 mod handlers_browser;
 mod handlers_net;
 mod handlers_profiles;

@@ -13,8 +13,46 @@ export const ruResources: Record<string, string> = {
   'Stopped while unused': 'Остановлен без дела',
   'Machines': 'Машины',
   'Stop unused machines': 'Останавливать машины без дела',
-  'With no terminal, ssh session, browser, install or sync, a machine stops by itself.':
-    'Если нет ни терминала, ни ssh-сессии, ни браузера, ни установки, ни синхронизации, машина остановится сама.',
+  'Stops machines automatically after inactivity. Tracks real network, CPU, terminal and SSH I/O, file sync, and installs — idle open terminals or background IDE connections do not keep a machine awake.':
+    'Останавливает машины автоматически при простое. Учитывает реальный трафик, загрузку ЦП, ввод-вывод терминала и SSH, синхронизацию файлов и установки — пустой открытый терминал или фоновое подключение IDE не мешают остановке.',
+  'Auto-stop': 'Автоостановка',
+  'Idle status': 'Статус простоя',
+  'Keep awake': 'Не усыплять',
+  'Keep awake enabled': 'Автоостановка отключена для этого профиля',
+  'Idle timer starts when running': 'Таймер простоя запустится после старта',
+  'Prevent this machine from stopping automatically while idle.':
+    'Запретить автоматическую остановку этой машины при простое.',
+  'Automatic stop does not apply to Direct VPS machines.':
+    'Автоостановка не применяется к машинам Direct VPS.',
+  'Auto-stop ready': 'Автоостановка активна',
+  'Auto-stop off': 'Автоостановка выкл.',
+  'Idle': 'Простой',
+  'Stops in {time}': 'Остановится через {time}',
+  'Snoozed · stops in {time}': 'Отложено · остановится через {time}',
+  'Stopping in {time}': 'Остановка через {time}',
+  'Stopping soon': 'Скоро остановится',
+  'Active\u0004idle': 'Активна',
+  'Active · {reason}': 'Активна · {reason}',
+  'network traffic': 'сетевой трафик',
+  'CPU {n}%': 'ЦП {n}%',
+  'CPU load': 'нагрузка ЦП',
+  'SSH activity': 'активность SSH',
+  'terminal input': 'ввод в терминале',
+  'browser activity': 'активность браузера',
+  'file sync': 'синхронизация файлов',
+  'installing': 'установка',
+  'port traffic': 'трафик портов',
+  'host build': 'сборка на хосте',
+  'snoozed': 'отложено',
+  '{n}s': '{n}с',
+  '{n}m': '{n}м',
+  '{n}h': '{n}ч',
+  '{h}h {m}m': '{h}ч {m}м',
+  '<1m': '<1м',
+  '+30 min': '+30 мин',
+  'Auto-stop warning': 'Предупреждение об автоостановке',
+  'No activity detected. Extend the timer or keep this machine awake.':
+    'Активность не обнаружена. Продлите таймер или запретите автоостановку этой машины.',
   'Stop after': 'Остановить через',
   '{n} minute|{n} minutes': '{n} минуту|{n} минуты|{n} минут',
   'Give memory back': 'Возвращать память',
@@ -112,4 +150,44 @@ export const ruResources: Record<string, string> = {
   'Stop & restore': 'Остановить и восстановить',
   'Stop the machine and restore snapshot {name}? Current disk changes since then will be replaced.': 'Остановить машину и восстановить снимок «{name}»? Текущие изменения на диске с того момента будут заменены.',
   'Timed out waiting for the machine to stop.': 'Истекло время ожидания остановки машины.',
+  // Browser sleep, inactive tab discard & laptop power (ADR 0033 Stage 2).
+  'Sleep idle browser': 'Усыплять неактивный браузер',
+  'Closes the profile browser after its window is closed for the chosen time. Tabs restore next time; works on Direct VPS too.':
+    'Закрывает браузер профиля через выбранное время после закрытия его окна. Вкладки восстановятся при следующем открытии; работает и на Direct VPS.',
+  'Sleep browser after': 'Усыплять браузер через',
+  'Unload inactive tabs': 'Выгружать неактивные вкладки',
+  'Unloads background tabs to save memory. Skips pinned, audible, and active call tabs; sleeping tabs show a subtle dashed ring.':
+    'Выгружает фоновые вкладки для экономии памяти. Не трогает закреплённые, со звуком и активные звонки; спящие вкладки отмечены тонким пунктирным кольцом.',
+  'Unload tabs after': 'Выгружать вкладки через',
+  'Power': 'Питание',
+  'Shorter idle timeout on battery': 'Короче таймер простоя от батареи',
+  'Uses a shorter idle timeout for local machines when this computer runs on battery.':
+    'Сокращает время простоя для локальных машин, когда этот компьютер работает от батареи.',
+  'Turn on Stop unused machines above to use a shorter battery timeout.':
+    'Включите «Останавливать машины без дела» выше, чтобы использовать сокращённый таймер от батареи.',
+  'Stop on battery after': 'Останавливать от батареи через',
+  'Stop local machines on low battery': 'Останавливать локальные машины при низком заряде',
+  'Stops local machines without Keep awake when unplugged; remote servers are never affected.':
+    'Останавливает локальные машины без режима «Не усыплять» при работе от батареи; удалённые серверы не затрагиваются.',
+  'Below {n}%': 'Ниже {n}%',
+  // Host resource pressure sidebar notice (ADR 0033 Stage 3).
+  'High memory usage': 'Высокая нагрузка на память',
+  'High CPU load': 'Высокая нагрузка на ЦП',
+  'High system load': 'Высокая нагрузка системы',
+  'Only {free} free on this computer’s disk. Free up space or stop unused machines to avoid write errors.':
+    'На диске этого компьютера свободно только {free}. Освободите место или остановите неиспользуемые машины, чтобы избежать ошибок записи.',
+  'This computer’s disk is nearly full. Free up space or stop unused machines to avoid write errors.':
+    'Диск этого компьютера почти заполнен. Освободите место или остановите неиспользуемые машины, чтобы избежать ошибок записи.',
+  'This computer is running low on memory. Stop a heavy machine to free RAM.':
+    'На этом компьютере заканчивается оперативная память. Остановите тяжёлую машину, чтобы освободить ОЗУ.',
+  'This computer’s processor is under sustained heavy load. Stop a busy machine to restore responsiveness.':
+    'Процессор этого компьютера длительно нагружен. Остановите активную машину, чтобы вернуть отзывчивость.',
+  'This computer is under heavy load ({free} free on disk). Stop an unused machine to relieve pressure.':
+    'Компьютер работает под высокой нагрузкой (на диске свободно {free}). Остановите неиспользуемую машину, чтобы снизить нагрузку.',
+  'This computer is under heavy system load. Stop an unused machine to relieve pressure.':
+    'Компьютер работает под высокой нагрузкой. Остановите неиспользуемую машину, чтобы снизить нагрузку.',
+  'Dismiss notice': 'Скрыть уведомление',
+  'Until it clears': 'Пока не спадёт',
+  'For 1 hour': 'На 1 час',
+  'Until tomorrow': 'До завтра',
 }

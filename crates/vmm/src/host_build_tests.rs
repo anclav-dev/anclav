@@ -176,7 +176,7 @@ fn spawn_listener(
     let allowlist = new_project_allowlist(spec.projects.clone());
     let shared = Arc::clone(&allowlist);
     let spec = Arc::new(spec);
-    thread::spawn(move || serve_with_runner(&listener, &spec, &shared, &runner, flusher.as_ref()));
+    thread::spawn(move || serve_with_runner(&listener, &spec, &shared, &runner, flusher.as_ref(), None));
     allowlist
 }
 

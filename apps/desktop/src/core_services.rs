@@ -78,7 +78,14 @@ impl Core {
     }
 
     pub fn browser(&self) -> BrowserService<'_, FsProfiles, Runtime, FsImages> {
+        let tab_discard_minutes = self
+            .settings
+            .load()
+            .unwrap_or_default()
+            .idle
+            .tab_discard_minutes();
         BrowserService::new(&self.profiles, &self.runtime, &self.images)
+            .with_tab_discard_minutes(tab_discard_minutes)
     }
 
     /// Browser service with vault secrets prepared when `profile` runs on a server.
@@ -131,19 +138,30 @@ impl Core {
         )
     }
 
-    pub fn start_machine(&self, id: &ProfileId) -> Result<StartOutcome, AppError> {
-        self.boot_machine(id, false)
+    pub fn start_machine(&self, id: &ProfileId, on_battery: bool) -> Result<StartOutcome, AppError> {
+        self.boot_machine(id, false, on_battery)
     }
 
-    pub fn restart_machine(&self, id: &ProfileId) -> Result<StartOutcome, AppError> {
-        self.boot_machine(id, true)
+    pub fn restart_machine(&self, id: &ProfileId, on_battery: bool) -> Result<StartOutcome, AppError> {
+        self.boot_machine(id, true, on_battery)
     }
 
-    fn boot_machine(&self, id: &ProfileId, restart: bool) -> Result<StartOutcome, AppError> {
+    fn boot_machine(
+        &self,
+        id: &ProfileId,
+        restart: bool,
+        on_battery: bool,
+    ) -> Result<StartOutcome, AppError> {
         let settings = self.settings.load().unwrap_or_default();
+        let local = self
+            .profiles
+            .load(id)
+            .ok()
+            .flatten()
+            .is_some_and(|p| p.location.is_local());
         let layout = self.layout.clone();
         let hb = move |p: &Profile| crate::host_build::plan_for_profile(&layout, p);
-        let svc = self.machines_with_idle(settings.idle.policy());
+        let svc = self.machines_with_idle(settings.idle.policy_for(local && on_battery));
         let tunnel = self.entry_tunnel();
         if restart {
             svc.restart_with_host_build(id, &settings.default_entry, &tunnel, Some(&hb))

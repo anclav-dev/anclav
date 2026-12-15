@@ -186,7 +186,7 @@ export const ruSettings: Record<string, string> = {
   'appearance colours palette background surface sidebar panels foreground accent theme code syntax font typography motion contrast popups': 'оформление цвета палитра фон поверхность боковая панель текст акцент тема код подсветка шрифт типографика анимация контраст уведомления',
   'terminal shell font size line cursor scrollback copy paste option meta bell window greeting welcome logo': 'терминал оболочка шрифт размер строка курсор прокрутка копировать вставить option meta сигнал окно приветствие логотип',
   'shortcuts keys hotkeys sidebar settings new profile panic lock': 'горячие клавиши сочетания боковая панель настройки новый профиль экстренная блокировка',
-  'idle unused stop memory minutes sleep agents update automatically vm runtime image kernel debian import build version storage cache installers binary disk space clear': 'простой неиспользуемые остановить память минуты сон агенты обновлять автоматически образ системы ядро debian импорт сборка версия хранилище кэш установщики место диск очистить',
+  'idle unused stop memory minutes sleep browser tabs discard battery power agents update automatically vm runtime image kernel debian import build version storage cache installers binary disk space clear': 'простой неиспользуемые остановить память минуты сон браузер вкладки выгрузка батарея питание агенты обновлять автоматически образ системы ядро debian импорт сборка версия хранилище кэш установщики место диск очистить',
   'proxy socks5 http exit library import bulk check ping country entry hop hide proxy ip tor wireguard ssh tunnel reputation quality ipqs ipdata abuseipdb api keys': 'прокси socks5 http выход библиотека импорт массовый проверка пинг страна входной узел скрыть ip tor wireguard ssh туннель репутация качество ipqs ipdata abuseipdb api ключи',
   'secrets secret store passwords keys keychain 1password bitwarden password manager vault folder collection unlock move recovery panic lock connection log days size clear logs history privacy metadata exif gps upload strip': 'секреты хранилище пароли ключи keychain 1password bitwarden менеджер паролей сейф папка коллекция разблокировать перенести восстановление экстренная блокировка журнал соединений дни размер очистить логи история приватность метаданные exif gps загрузка удалить',
   'ssh config host include agent cursor zed claude code claude desktop orca t3 opencode herdr terminal mcp model context protocol stdio tools extension preview cookies session transfer chrome brave firefox remote servers beta linux kvm route around the clock': 'ssh config хост include агент cursor zed claude code claude desktop orca t3 opencode herdr терминал mcp model context protocol stdio инструменты расширение превью cookies перенос сессии chrome brave firefox удалённые серверы бета linux kvm маршрут круглосуточно',
@@ -217,8 +217,6 @@ export const ruSettings: Record<string, string> = {
   'Checks runtime, guest image, secret store, integrations, and local disk space.': 'Проверяет среду запуска, образ системы, хранилище секретов, интеграции и место на диске.',
   'Running system health checks': 'Выполняется диагностика системы',
   'Run again': 'Проверить снова',
-  'Default editor': 'Редактор по умолчанию',
-  'Opened by the main action button in a running profile.': 'Открывается главной кнопкой действия в запущенном профиле.',
   'Automatic': 'Автоматически',
   'Editors': 'Редакторы',
 }

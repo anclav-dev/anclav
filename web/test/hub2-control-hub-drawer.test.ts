@@ -552,7 +552,7 @@ describe('Unified Profile Settings: Slide-Over Drawer -> Full Screen top tabs, E
     api.appSettings = async () => ({
       image: { id: 'debian-13', kernel: 'Linux 6.12', built: '2026-12-12', sizeMib: 1024, outdated: false, hasBrowser: true },
       oldImages: { count: 0, bytes: 0, removeOnImport: true },
-      idle: { stop: true, stopMinutes: 30, giveBackMemory: true },
+      idle: { stop: true, stopMinutes: 30, giveBackMemory: true, browserSleep: true, browserSleepMinutes: 10, tabDiscard: true, tabDiscardMinutes: 15, batteryShorterIdle: true, batteryStopMinutes: 10, lowBatteryStopPercent: 0 },
       updateHarnesses: true, menuBarIcon: true,
       ssh: { writeConfig: false, configPath: '~/.ssh/config', includeLine: '' },
       privacy: { keepDays: 7, usedMib: 0, fileMib: 5, stripUploadMetadata: false },

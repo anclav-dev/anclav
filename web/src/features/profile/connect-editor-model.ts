@@ -92,11 +92,11 @@ export function appGuide(
   if (isAiIde(app.id)) {
     return {
       steps: [
-        t('Pick your project folder above (or click Add folder… to attach one from this computer).'),
-        t('Click Open above — it connects over SSH to {host} and opens {path} inside the machine.', {
+        t('Pick your project folder above, or click Add folder… to attach one from this computer.'),
+        t('Click Open above. It connects over SSH to {host} and opens {path} inside this machine.', {
           host, path,
         }),
-        t('Use the built-in agent chat in {app}, or open its terminal (Ctrl+`) and run claude, opencode, or codex — all files and commands stay inside the machine.', {
+        t('Use the built-in agent chat in {app}, or open its terminal (Ctrl+`) and run claude, opencode, or codex. Files, commands, and sign-in links stay inside this machine.', {
           app: app.title,
         }),
       ],
@@ -104,11 +104,11 @@ export function appGuide(
   }
   return {
     steps: [
-      t('Pick your project folder above and make sure an agent CLI is installed and signed in under anclav → AI Agents.'),
-      t('Click Open above — it connects over SSH to {host} and opens {path} inside the machine.', {
+      t('Pick your project folder above, and install an agent CLI under anclav → AI Agents.'),
+      t('Click Open above. It connects over SSH to {host} and opens {path} inside this machine.', {
         host, path,
       }),
-      t('Inside {app}, open the integrated terminal (Ctrl+`) and run claude, opencode, or codex to code with an agent (or install an AI agent extension into the {host} SSH environment).', {
+      t('Open the integrated terminal in {app} (Ctrl+`) and run claude, opencode, or codex, or install an AI agent extension into the {host} SSH environment.', {
         app: app.title, host,
       }),
     ],
@@ -120,92 +120,93 @@ function managerGuide(app: Pick<ExternalAppView, 'id'>, host: string, path: stri
     case 't3code':
       return {
         steps: [
-          t('First, install the agent CLI (Claude Code, Codex, OpenCode) and sign in or add your API key in anclav → AI Agents — do not re-install CLIs inside T3 Code.'),
-          t('Click Open above, then open Settings → Environments → Add environment → SSH, enter {host}, and save (first connect installs T3 Code\'s remote runtime automatically).', { host }),
-          t('Click Add project, pick the {host} SSH environment (not Local), and open {path}.', { host, path }),
-          t('Open Settings → Providers in T3 Code with the {host} environment selected: it automatically detects CLIs from /usr/local/bin and uses the accounts/keys already configured in anclav.', { host }),
+          t('Install your agent CLIs (Claude Code, Codex, OpenCode, or Antigravity) and add API keys or sign in under anclav → AI Agents. Do not reinstall CLIs inside T3 Code.'),
+          t('Click Open above, open Settings → Environments → Add environment → SSH, enter {host}, and save. First connect installs T3 Code\'s remote runtime inside this machine.', { host }),
+          t('Click Add project, pick {host} (not Local), and open {path}.', { host, path }),
+          t('Open Settings → Providers with {host} selected. Claude Code, Codex, and OpenCode pick up /usr/local/bin and your anclav credentials automatically.', { host }),
+          t('Using Antigravity in T3 Code? Install Node.js in the machine once (sudo apt-get update && sudo apt-get install -y nodejs), then sign in under {host} → Providers. T3 Code keeps its own antigravity-acp session inside the machine, and the sign-in link opens in this profile\'s browser.', { host }),
         ],
       }
     case 'orca':
       return {
         steps: [
-          t('Install the coding CLIs you need and sign in or add API keys once in anclav → AI Agents (Orca runs them inside this machine).'),
-          t('Click Open above, then open Settings → SSH (SSH Hosts), click Add Target, enter {host} (user, key, and proxy come from ~/.ssh/config), click Test, then Save.', { host }),
-          t('Create or open a workspace, pick {host} instead of Local, and choose {path}.', { host, path }),
-          t('Select your agent in Orca — it picks up the CLIs in /usr/local/bin and credentials already configured in anclav → AI Agents automatically.'),
+          t('Install your agent CLIs and add API keys or sign in under anclav → AI Agents. Orca runs them inside this machine.'),
+          t('Click Open above, open Settings → SSH, click Add Target, enter {host} (user, key, and proxy come from ~/.ssh/config), click Test, then Save.', { host }),
+          t('Create or open a workspace on {host} (not Local) and pick {path}. Orca installs its remote daemon on first connect.', { host, path }),
+          t('Pick your agent in Orca. Claude Code, Codex, and OpenCode reuse /usr/local/bin and credentials from anclav. Antigravity (agy) uses Orca\'s own antigravity-acp session inside the machine and signs in once through this profile\'s browser.'),
         ],
       }
     case 'herdr':
       return {
         command: { label: t('CLI command'), value: `hc machine add ${host}` },
         steps: [
-          t('Install the coding CLIs you need and sign in or add API keys once in anclav → AI Agents.'),
-          t('Click Open above, then open Settings → Machines (or Add machine in the sidebar) and pick {host} from ~/.ssh/config — or run the CLI command above.', { host }),
-          t('Open {path} in the machine\'s workspace — herdr keeps your agent sessions running in the background over SSH.', { path }),
-          t('Launch claude, codex, or opencode in the workspace: they are already in /usr/local/bin with the credentials set in anclav.'),
+          t('Install your agent CLIs and add API keys or sign in under anclav → AI Agents. API keys stay on the host and never touch the machine disk.'),
+          t('Click Open above, open Settings → Machines (or Add machine in the sidebar), and pick {host} from ~/.ssh/config, or run the CLI command above.', { host }),
+          t('Open {path} on {host} (not Local). herdr keeps agent sessions running in the background over SSH.', { host, path }),
+          t('Run claude, codex, or opencode in the workspace. They use /usr/local/bin and your anclav credentials, and sign-in links open in this profile\'s browser.'),
         ],
       }
     case 'opencode':
       return {
         command: { label: t('SSH command'), value: `ssh ${host}` },
         steps: [
-          t('Install OpenCode and add your provider API keys or custom endpoints (or import them from this computer) once in anclav → AI Agents.'),
-          t('Click Open above, then press ⌘⇧P (or open Server Settings) → Add SSH Server and select {host} from ~/.ssh/config.', { host }),
-          t('Open {path} on the connected server (or run ssh {host} and launch opencode inside {path}).', { host, path }),
-          t('OpenCode automatically uses the provider keys, models, and config stored inside this machine — no second setup on this computer needed.'),
+          t('Install OpenCode and add API keys or custom endpoints (or import them from this computer) under anclav → AI Agents.'),
+          t('Click Open above, press ⌘⇧P (or open Server Settings) → Add SSH Server, and select {host} from ~/.ssh/config.', { host }),
+          t('Open {path} on {host} (not Local), or run ssh {host} and start opencode inside {path}.', { host, path }),
+          t('OpenCode uses the models and config inside this machine while provider keys stay on the host. Any sign-in link opens in this profile\'s browser.'),
         ],
       }
     case 'claude':
       return {
         steps: [
-          t('Install Claude Code and sign in (or set an API key / custom endpoint) in anclav → AI Agents.'),
+          t('Install Claude Code and sign in, or add an API key or custom endpoint, under anclav → AI Agents.'),
           t('Click Open above, switch to the Code tab, and click the Environment selector below the prompt (Local) → Add SSH Connection.'),
-          t('Enter host {host}, connect, and select project folder {path}.', { host, path }),
-          t('Claude Desktop drives Claude Code inside this machine using the remote CLI and authentication from anclav (not your local environment).'),
+          t('Enter host {host}, connect, and pick {path} on {host} (not Local).', { host, path }),
+          t('Claude Desktop drives Claude Code inside this machine with your anclav credentials. API keys stay off the machine disk, and sign-in links open in this profile\'s browser.'),
         ],
       }
     case 'codex':
       return {
         steps: [
-          t('Install Codex and sign in or add your OpenAI API key in anclav → AI Agents.'),
-          t('Click Open above, then open Settings → Connections, click Add under SSH, and enter host {host}.', { host }),
-          t('Select {host} as the workspace environment (not Local) and open {path}.', { host, path }),
-          t('Codex runs directly inside this machine using the CLI in /usr/local/bin and credentials configured in anclav.'),
+          t('Install Codex and sign in or add your OpenAI API key under anclav → AI Agents.'),
+          t('Click Open above, open Settings → Connections, click Add under SSH, and enter host {host}.', { host }),
+          t('Pick {host} as the workspace environment (not Local) and open {path}.', { host, path }),
+          t('Codex runs inside this machine from /usr/local/bin using your anclav credentials. API keys stay off the machine disk, and sign-in links open in this profile\'s browser.'),
         ],
       }
     case 'cmux':
       return {
         command: { label: t('CLI command'), value: `cmux ssh ${host}` },
         steps: [
-          t('Install your coding CLIs and sign in or add API keys once in anclav → AI Agents.'),
-          t('Click Open above, then run cmux ssh {host} to open a dedicated remote workspace for this machine.', { host }),
-          t('Run cd {path} inside the workspace and start claude, codex, or opencode directly from /usr/local/bin.', { path }),
-          t('Your credentials, remote ports, file drag-and-drop, and agent notifications work automatically over SSH.'),
+          t('Install your agent CLIs and add API keys or sign in under anclav → AI Agents. API keys stay on the host and never touch the machine disk.'),
+          t('Click Open above, then run cmux ssh {host} to open a remote workspace on {host}.', { host }),
+          t('Run cd {path} inside the workspace and start claude, codex, or opencode from /usr/local/bin.', { path }),
+          t('Credentials, forwarded ports, file drag-and-drop, and notifications work over SSH, and sign-in links open in this profile\'s browser.'),
         ],
       }
     case 'antigravity':
       return {
         command: { label: t('SSH command'), value: `ssh ${host}` },
         steps: [
-          t('Install and sign in to your agent CLIs (including Antigravity CLI agy, Claude Code, or OpenCode) under anclav → AI Agents.'),
-          t('Connect Antigravity 2.0 to anclav via MCP (Settings → MCP in anclav) so Antigravity can run commands and browse directly inside this machine, or click Open above and run ssh {host} in a terminal.', { host }),
-          t('Inside the machine, open {path} and run agy, claude, opencode, or codex.', { path }),
+          t('Install and sign in to your agent CLIs (Antigravity CLI agy, Claude Code, or OpenCode) under anclav → AI Agents.'),
+          t('Connect Antigravity 2.0 via MCP (Settings → MCP in anclav) so it runs commands and browses inside this machine, or click Open above and run ssh {host} in a terminal.', { host }),
+          t('Inside {host}, open {path} and run agy, claude, opencode, or codex. Sign-in links open in this profile\'s browser.', { host, path }),
         ],
       }
     case 'superset':
       return {
         steps: [
-          t('Install the coding CLIs you need and sign in or add API keys once in anclav → AI Agents.'),
-          t('Click Open above, then open Settings → Remote Hosts and add {host} from ~/.ssh/config.', { host }),
-          t('Create a new task or workspace targeting {host} and point it to {path}.', { host, path }),
-          t('Superset runs agents inside this machine using the CLIs in /usr/local/bin and accounts/keys already configured in anclav.'),
+          t('Install your agent CLIs and add API keys or sign in under anclav → AI Agents. API keys stay on the host and never touch the machine disk.'),
+          t('Click Open above, open Settings → Remote Hosts, and add {host} from ~/.ssh/config.', { host }),
+          t('Create a task or workspace on {host} (not Local) and point it to {path}.', { host, path }),
+          t('Superset runs agents inside this machine using /usr/local/bin and your anclav credentials. Sign-in links open in this profile\'s browser.'),
         ],
       }
     default:
       return {
         steps: [
-          t('Install your coding CLIs and sign in or add API keys once in anclav → AI Agents.'),
-          t('Click Open above, add an SSH host or environment with alias {host}, and open {path}.', {
+          t('Install your agent CLIs and add API keys or sign in under anclav → AI Agents. API keys stay on the host and never touch the machine disk.'),
+          t('Click Open above, add an SSH host or environment for {host} (not Local), and open {path}.', {
             host, path,
           }),
         ],
