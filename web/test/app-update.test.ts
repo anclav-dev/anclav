@@ -4,7 +4,7 @@ import { afterEach, describe, it } from 'node:test'
 
 import { h, renderUi, screen, userClick, waitFor } from './render.ts'
 import { SidebarUpdateButton } from '../src/app/SidebarUpdateButton.tsx'
-import { VersionRow } from '../src/features/settings/components/AppSections.tsx'
+import { AboutSettings, VersionRow } from '../src/features/settings/components/AppSections.tsx'
 import { isSafeAppReleaseUrl } from '../src/features/settings/components/app-update.ts'
 import { CoreError, type AppUpdateCheck } from '../src/shared/api.ts'
 import { resetAppUpdateStoreForTest } from '../src/shared/app-update-store.ts'
@@ -189,6 +189,16 @@ describe('SidebarUpdateButton states', () => {
     renderUi(h(SidebarUpdateButton))
     assert.ok(screen.getByText('Update failed'))
     assert.ok(screen.getByRole('button', { name: 'Retry' }))
+  })
+  it('renders and toggles the Automatic updates switch in AboutSettings', async () => {
+    resetAppUpdateStoreForTest({ autoUpdate: true })
+    renderUi(h(AboutSettings, { value: { version: '0.2.1', build: 'dev' } }))
+    const toggle = screen.getByRole('switch', { name: 'Automatic updates' })
+    assert.equal(toggle.getAttribute('aria-checked'), 'true')
+    await userClick(toggle)
+    assert.equal(toggle.getAttribute('aria-checked'), 'false')
+    await userClick(toggle)
+    assert.equal(toggle.getAttribute('aria-checked'), 'true')
   })
 })
 

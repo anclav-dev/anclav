@@ -280,4 +280,12 @@ export const jaBrowser: Record<string, string> = {
   'The browser will close briefly while removing this extension.': 'この拡張機能を削除する間、ブラウザは一時的に閉じられます。',
   'Close browser & install': 'ブラウザを閉じてインストール',
   'The browser will close briefly while installing this extension.': 'この拡張機能をインストールする間、ブラウザは一時的に閉じられます。',
+  'Allow AI agent control': 'AI エージェント操作を許可',
+  'Let connected MCP agents view screenshots and send native input to this profile’s running browser.':
+    '接続された MCP エージェントが、このプロファイルで実行中のブラウザのスクリーンショット取得とネイティブ入力を行えるようにします。',
+  'Agent active': 'エージェント稼働中',
+  'Agent ready': 'エージェント待機中',
+  'Agent paused': 'エージェント一時停止',
+  'Stop agent': 'エージェントを停止',
+  'Resume agent': 'エージェントを再開',
 }

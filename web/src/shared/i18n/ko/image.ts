@@ -87,4 +87,7 @@ export const koImage: Record<string, string> = {
   'Downloading Isolated Browser {version}… {done} of {total}': '격리된 브라우저 {version} 다운로드 중… {done} / {total}',
   'Downloading Isolated Browser {version}…': '격리된 브라우저 {version} 다운로드 중…',
   'Create first profile': '첫 번째 프로필 만들기',
+  'Automatic updates': '자동 업데이트',
+  'Check for updates on startup and download signed updates in the background.':
+    '시작 시 업데이트를 확인하고 서명된 업데이트를 백그라운드에서 다운로드합니다.',
 }

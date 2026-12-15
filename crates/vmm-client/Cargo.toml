@@ -1,6 +1,6 @@
 [package]
 name = "anclav-vmm-client"
-description = "Talking to a running anclav-vmm through its run folder: the control socket's client, its status as the use cases see it, a boot plan as its spec. Shared by the runtimes here and on servers."
+description = "Talking to a running anclav-vmm through its run folder: the control socket's client, its status as the use cases see it, a boot plan as its spec, and shared RFB browser control. Shared by the runtimes here and on servers."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,6 +12,15 @@ anclav-app.workspace = true
 anclav-domain.workspace = true
 anclav-vmm-protocol.workspace = true
 anclav-guest-protocol.workspace = true
+anyhow.workspace = true
+flate2 = "=1.1.11"
+jpeg-encoder = "=0.6.1"
+png = "=0.18.1"
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
 
 [lints]
 workspace = true

@@ -5,7 +5,7 @@
 import { useState } from 'react'
 import {
   ActivityIcon, AppWindowIcon, CheckIcon, CopyIcon, DownloadIcon, ExternalLinkIcon, HashIcon, HeartPulseIcon, InfoIcon, LanguagesIcon,
-  PanelTopIcon, RotateCwIcon, StethoscopeIcon,
+  PanelTopIcon, RefreshCwIcon, RotateCwIcon, StethoscopeIcon,
 } from 'lucide-react'
 
 import { api, errorMessage, type AppSettings, type AppUpdateCheck, type AppUpdateProgress } from '~/shared/api'
@@ -125,6 +125,7 @@ export function AboutSettings({
   return (
     <SettingsSection title={t('About')} icon={<InfoIcon aria-hidden />}>
       <VersionRow version={value.version} checkUpdate={checkAppUpdate} openRelease={openReleaseUrl} />
+      <AutoUpdateRow />
       <SettingsRow title={t('Build')} icon={<HashIcon />} control={<Mono>{value.build}</Mono>} />
       <UseRow />
       <DiagnosticsRow onNavigateSection={onNavigateSection} onSettingsChange={onSettingsChange} />
@@ -279,6 +280,25 @@ export function VersionRow({
             </Button>
           )}
         </div>
+      )}
+    />
+  )
+}
+
+/** Automatic startup & background update check + signed download switch. */
+function AutoUpdateRow() {
+  const { autoUpdate, setAutoUpdate } = useAppUpdate()
+  return (
+    <SettingsRow
+      title={t('Automatic updates')}
+      icon={<RefreshCwIcon />}
+      description={t('Check for updates on startup and download signed updates in the background.')}
+      control={(
+        <Switch
+          aria-label={t('Automatic updates')}
+          checked={autoUpdate}
+          onCheckedChange={v => setAutoUpdate(Boolean(v))}
+        />
       )}
     />
   )

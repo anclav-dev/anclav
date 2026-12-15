@@ -91,4 +91,7 @@ export const esImage: Record<string, string> = {
   'Downloading Isolated Browser {version}… {done} of {total}': 'Descargando Navegador aislado {version}… {done} de {total}',
   'Downloading Isolated Browser {version}…': 'Descargando Navegador aislado {version}…',
   'Create first profile': 'Crear primer perfil',
+  'Automatic updates': 'Actualizaciones automáticas',
+  'Check for updates on startup and download signed updates in the background.':
+    'Comprobar actualizaciones al iniciar y descargar actualizaciones firmadas en segundo plano.',
 }

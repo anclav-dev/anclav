@@ -95,6 +95,9 @@ pub struct BrowserPersona {
     /// Whether the bundled uBlock Origin extension is loaded (default off so
     /// verification challenges are not interfered with unless desired).
     pub(super) ublock_enabled: bool,
+    /// Strict per-profile opt-in allowing host MCP agents to inspect screenshots
+    /// and send native RFB/X11 input to this profile's browser (ADR 0031, default off).
+    pub(super) agent_control: bool,
     /// User-installed extensions unpacked in the guest's addons folder.
     pub(super) addons: Vec<BrowserAddon>,
 }
@@ -140,6 +143,8 @@ struct RawPersona {
     #[serde(default)]
     ublock_enabled: bool,
     #[serde(default)]
+    agent_control: bool,
+    #[serde(default)]
     addons: Vec<BrowserAddon>,
 }
 
@@ -171,6 +176,7 @@ impl TryFrom<RawPersona> for BrowserPersona {
             restore_session: r.restore_session,
             theme: r.theme,
             ublock_enabled: r.ublock_enabled,
+            agent_control: r.agent_control,
             addons: r.addons.into_iter().take(ADDONS_MAX).collect(),
             ..base
         };
@@ -208,6 +214,7 @@ pub enum BrowserChange {
     RestoreSession(bool),
     Theme(BrowserTheme),
     Ublock(bool),
+    AgentControl(bool),
 }
 
 impl BrowserPersona {
@@ -242,6 +249,7 @@ impl BrowserPersona {
             restore_session: true,
             theme: BrowserTheme::Dark,
             ublock_enabled: false,
+            agent_control: false,
             addons: Vec::new(),
         })
     }
@@ -327,6 +335,9 @@ impl BrowserPersona {
     }
     pub const fn ublock_enabled(&self) -> bool {
         self.ublock_enabled
+    }
+    pub const fn agent_control(&self) -> bool {
+        self.agent_control
     }
     pub fn addons(&self) -> &[BrowserAddon] {
         &self.addons

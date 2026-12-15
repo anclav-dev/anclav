@@ -280,4 +280,12 @@ export const koBrowser: Record<string, string> = {
   'The browser will close briefly while removing this extension.': '이 확장 프로그램을 제거하는 동안 브라우저가 잠시 닫힙니다.',
   'Close browser & install': '브라우저 닫고 설치',
   'The browser will close briefly while installing this extension.': '이 확장 프로그램을 설치하는 동안 브라우저가 잠시 닫힙니다.',
+  'Allow AI agent control': 'AI 에이전트 제어 허용',
+  'Let connected MCP agents view screenshots and send native input to this profile’s running browser.':
+    '연결된 MCP 에이전트가 이 프로필에서 실행 중인 브라우저의 스크린샷을 보고 네이티브 입력을 보낼 수 있도록 허용합니다.',
+  'Agent active': '에이전트 활성',
+  'Agent ready': '에이전트 대기',
+  'Agent paused': '에이전트 일시 중지',
+  'Stop agent': '에이전트 중지',
+  'Resume agent': '에이전트 재개',
 }

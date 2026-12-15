@@ -99,11 +99,13 @@ fn initialize_ping_notifications_and_compact_tools_list() {
 
     let list = call(&ctx, &json!({"jsonrpc": "2.0", "id": 5, "method": "tools/list"}));
     let tools = list["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 6);
+    assert_eq!(tools.len(), 7);
     let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
     assert_eq!(
         names,
-        vec!["profiles", "network", "modules", "folders", "servers", "system"]
+        vec![
+            "profiles", "network", "modules", "folders", "servers", "system", "browser"
+        ]
     );
     let schema_bytes = serde_json::to_string(&list["result"]).unwrap().len();
     assert!(

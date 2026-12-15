@@ -73,6 +73,7 @@ impl BrowserPersona {
             BrowserChange::RestoreSession(on) => self.restore_session = on,
             BrowserChange::Theme(t) => self.theme = t,
             BrowserChange::Ublock(on) => self.ublock_enabled = on,
+            BrowserChange::AgentControl(on) => self.agent_control = on,
         }
         Ok(())
     }

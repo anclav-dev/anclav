@@ -74,6 +74,8 @@ export const STORAGE_KEYS = {
   hubLayout: local('anclav.hub.layout'),
   /** App version dismissed from the sidebar update pill (`shared/app-update-store.ts`). */
   dismissedUpdateVersion: local('anclav.update.dismissed'),
+  /** Automatic background app update check and download (`1` | `0`, default on). */
+  autoUpdate: local('anclav.update.auto'),
   /** Skip the third-party reputation notice before on-demand IP quality checks (`1`). */
   ipQualityConsent: local('anclav.ipQuality.skipNotice'),
   /** Last selected format in the Proxy Library Export modal. */

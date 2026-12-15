@@ -1,0 +1,277 @@
+//! Ephemeral runtime state (`<run_dir>/agent-browser.json`) and persistent
+//! RFB session pool for AI agent control of a profile's existing Camoufox
+//! browser (ADR 0031).
+
+use std::collections::HashMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use anclav_domain::ProfileId;
+use anyhow::{Context, Result, bail};
+use serde::{Deserialize, Serialize};
+
+use crate::rfb::{CapturedScreenshot, MouseButton, RfbSession};
+use crate::rfb_image::{CoordinateSpace, ImageFormat, ScreenshotMeta};
+
+/// Ephemeral runtime state file inside `<run_dir>/`.
+pub const AGENT_BROWSER_FILE: &str = "agent-browser.json";
+/// How long after the last MCP/CLI browser action the UI shows "Agent active".
+pub const AGENT_ACTIVE_WINDOW_MS: u64 = 15_000;
+
+/// On-disk runtime state for one profile's AI agent browser control.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentBrowserState {
+    #[serde(default)]
+    pub paused: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_action_at_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_action: Option<String>,
+}
+
+/// Snapshot returned to Desktop UI, MCP `status`, and CLI `status`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentBrowserStatus {
+    pub enabled: bool,
+    pub active: bool,
+    pub paused: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_action_at_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_action: Option<String>,
+}
+
+impl AgentBrowserState {
+    pub fn into_status(self, enabled: bool) -> AgentBrowserStatus {
+        let now = now_ms();
+        let active = enabled
+            && !self.paused
+            && self
+                .last_action_at_ms
+                .is_some_and(|ts| now.saturating_sub(ts) <= AGENT_ACTIVE_WINDOW_MS);
+        AgentBrowserStatus {
+            enabled,
+            active,
+            paused: self.paused,
+            last_action_at_ms: self.last_action_at_ms,
+            last_action: self.last_action,
+        }
+    }
+}
+
+/// Derives the runtime state path beside `view.sock` inside `<run_dir>/`.
+pub fn state_path_for_view(view_socket: &Path) -> PathBuf {
+    view_socket.parent().map_or_else(
+        || PathBuf::from(AGENT_BROWSER_FILE),
+        |dir| dir.join(AGENT_BROWSER_FILE),
+    )
+}
+
+/// Reads `<run_dir>/agent-browser.json`, returning default state if missing or invalid.
+pub fn read_state(view_socket: &Path) -> AgentBrowserState {
+    let path = state_path_for_view(view_socket);
+    fs::read_to_string(path)
+        .ok()
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default()
+}
+
+/// Writes `<run_dir>/agent-browser.json` atomically (`tmp + rename`).
+pub fn write_state(view_socket: &Path, state: &AgentBrowserState) -> Result<()> {
+    let path = state_path_for_view(view_socket);
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
+    }
+    let tmp = path.with_extension("json.tmp");
+    let body = serde_json::to_vec_pretty(state)?;
+    fs::write(&tmp, body).with_context(|| format!("write {}", tmp.display()))?;
+    fs::rename(&tmp, &path).with_context(|| format!("replace {}", path.display()))?;
+    Ok(())
+}
+
+/// Immediately pauses agent browser control for this profile's run directory.
+pub fn pause_agent(view_socket: &Path) -> Result<AgentBrowserState> {
+    let mut state = read_state(view_socket);
+    state.paused = true;
+    write_state(view_socket, &state)?;
+    Ok(state)
+}
+
+/// Resumes agent browser control for this profile's run directory.
+pub fn resume_agent(view_socket: &Path) -> Result<AgentBrowserState> {
+    let mut state = read_state(view_socket);
+    state.paused = false;
+    write_state(view_socket, &state)?;
+    Ok(state)
+}
+
+/// Records an active agent action timestamp after verifying the profile is not paused.
+pub fn record_action(view_socket: &Path, action: &str) -> Result<()> {
+    let mut state = read_state(view_socket);
+    if state.paused {
+        bail!("Agent browser control is paused by the user. Resume it in the browser window first.");
+    }
+    state.last_action_at_ms = Some(now_ms());
+    state.last_action = Some(action.to_owned());
+    write_state(view_socket, &state)
+}
+
+/// Persistent per-profile RFB session cache for long-lived `anclav mcp` servers.
+/// Reuses one RFB connection + cursor position + last screenshot dimensions per
+/// profile, auto-reconnecting on broken sockets and dropping immediately on pause
+/// or opt-in revocation.
+#[derive(Debug, Default)]
+pub struct RfbSessionPool {
+    sessions: HashMap<ProfileId, CachedSession>,
+}
+
+#[derive(Debug)]
+struct CachedSession {
+    socket: PathBuf,
+    rfb: RfbSession,
+}
+
+impl RfbSessionPool {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Drops any open RFB session for `id` immediately.
+    pub fn drop_profile(&mut self, id: &ProfileId) {
+        self.sessions.remove(id);
+    }
+
+    /// Ensures the profile is enabled & not paused, records the action, and runs
+    /// `f` against a persistent RFB session (reconnecting once if the cached socket died).
+    pub fn with_session<T>(
+        &mut self,
+        id: &ProfileId,
+        view_socket: &Path,
+        enabled: bool,
+        action: &str,
+        mut f: impl FnMut(&mut RfbSession) -> Result<T>,
+    ) -> Result<T> {
+        if !enabled {
+            self.drop_profile(id);
+            bail!(
+                "Agent browser control is disabled for profile '{id}'. Enable it in Profile → Browser → Allow AI agent control."
+            );
+        }
+        let state = read_state(view_socket);
+        if state.paused {
+            self.drop_profile(id);
+            bail!("Agent browser control is paused by the user. Resume it in the browser window first.");
+        }
+        record_action(view_socket, action)?;
+
+        let needs_connect = self
+            .sessions
+            .get(id)
+            .is_none_or(|cached| cached.socket != view_socket);
+        if needs_connect {
+            let rfb = RfbSession::connect(view_socket)?;
+            self.sessions.insert(
+                id.clone(),
+                CachedSession {
+                    socket: view_socket.to_path_buf(),
+                    rfb,
+                },
+            );
+        }
+
+        let attempt = if let Some(cached) = self.sessions.get_mut(id) {
+            f(&mut cached.rfb)
+        } else {
+            bail!("failed to initialize RFB session");
+        };
+        match attempt {
+            Ok(val) => Ok(val),
+            Err(_) if !needs_connect => {
+                // Reconnect once if the browser restarted or Xvnc recycled the socket.
+                self.sessions.remove(id);
+                let mut rfb = RfbSession::connect(view_socket)?;
+                let val = f(&mut rfb)?;
+                self.sessions.insert(
+                    id.clone(),
+                    CachedSession {
+                        socket: view_socket.to_path_buf(),
+                        rfb,
+                    },
+                );
+                Ok(val)
+            }
+            Err(err) => {
+                self.sessions.remove(id);
+                Err(err)
+            }
+        }
+    }
+
+    /// Resolves `(x, y)` in either `"image"` (default when a screenshot was taken
+    /// on this session) or `"screen"` space into clamped native X11 coordinates.
+    pub fn resolve_xy(
+        rfb: &RfbSession,
+        x: u16,
+        y: u16,
+        space: Option<CoordinateSpace>,
+    ) -> Result<(u16, u16)> {
+        let (sw, sh) = rfb.screen_size();
+        let meta = match rfb.last_screenshot() {
+            Some(m) if m.screen_width == sw && m.screen_height == sh => m,
+            _ => ScreenshotMeta {
+                image_width: sw,
+                image_height: sh,
+                screen_width: sw,
+                screen_height: sh,
+            },
+        };
+        let effective = space.unwrap_or(CoordinateSpace::Image);
+        meta.resolve_point(x, y, effective)
+    }
+
+    /// Convenience helper for screenshot capture.
+    pub fn screenshot(
+        &mut self,
+        id: &ProfileId,
+        view_socket: &Path,
+        enabled: bool,
+        max_width: Option<u16>,
+        format: ImageFormat,
+        quality: u8,
+    ) -> Result<CapturedScreenshot> {
+        self.with_session(id, view_socket, enabled, "screenshot", |rfb| {
+            rfb.screenshot(max_width, format, quality)
+        })
+    }
+
+    /// Convenience helper for click with coordinate-space resolution.
+    #[allow(clippy::too_many_arguments)]
+    pub fn click(
+        &mut self,
+        id: &ProfileId,
+        view_socket: &Path,
+        enabled: bool,
+        x: u16,
+        y: u16,
+        space: Option<CoordinateSpace>,
+        button: MouseButton,
+        count: u8,
+        modifiers: &[String],
+        steps: u8,
+    ) -> Result<(u16, u16)> {
+        self.with_session(id, view_socket, enabled, "click", |rfb| {
+            let (sx, sy) = Self::resolve_xy(rfb, x, y, space)?;
+            rfb.click(sx, sy, button, count, modifiers, steps)?;
+            Ok((sx, sy))
+        })
+    }
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+}

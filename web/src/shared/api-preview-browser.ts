@@ -7,6 +7,7 @@ import type {
 import { CoreError } from './core-errors'
 
 const kept = new Map<string, BrowserSettingsView>()
+const agentPaused = new Map<string, boolean>()
 const pending = new Map<string, AddonPreview>()
 const DEFAULT_EXTENSION_ID = 'cldmgddemipohbgefdbgjdemdgcoedcc'
 const DEFAULT_FIREFOX_ID = 'transfer@anclav.dev'
@@ -34,7 +35,7 @@ function of(id: string): BrowserSettingsView {
         width: 1920, height: 1080, os: 'auto', languages: 'auto', timezone: 'auto', geolocation: 'auto',
         auto_geo: true, webrtc: 'auto', noise: { canvas: true, audio: true, text: true }, webgl: 'auto',
         fonts: 'auto', cores: 'auto', media: 'auto', voices: 'auto', dnt: false, start_pages: [],
-        restore_session: true, theme: 'dark', ublock_enabled: false, addons: [],
+        restore_session: true, theme: 'dark', ublock_enabled: false, agent_control: false, addons: [],
       },
       resolved: {
         languages: ['de-DE', 'de'], timezone: 'Europe/Berlin', cores: 4, fonts: 287, mics: 1, cams: 0, speakers: 1,
@@ -75,6 +76,7 @@ function change(id: string, c: BrowserChange): BrowserSettingsView {
     case 'startPages': s.start_pages = c.value; break
     case 'restoreSession': s.restore_session = c.value; break
     case 'ublock': s.ublock_enabled = c.value; break
+    case 'agentControl': s.agent_control = c.value; break
     default: Object.assign(s, { [c.setting]: c.value })
   }
   const os = s.os === 'auto' ? 'linux' : s.os.custom
@@ -173,8 +175,27 @@ export function previewBrowserApi(later: <T>(value: T) => Promise<T>): Pick<Core
   | 'previewCookieImport' | 'commitCookieImport' | 'discardCookieSession' | 'prepareCookieExport'
   | 'saveCookieExport' | 'copyBrowserExport' | 'clearBrowserData' | 'takeBrowserFonts' | 'pickBrowserAddon'
   | 'fetchBrowserAddon' | 'installBrowserAddon' | 'setBrowserAddonEnabled' | 'removeBrowserAddon'
-  | 'nativeHostStatus' | 'installNativeHost' | 'uninstallNativeHost' | 'revealExtensionFolder'> {
+  | 'nativeHostStatus' | 'installNativeHost' | 'uninstallNativeHost' | 'revealExtensionFolder'
+  | 'openViewWs' | 'browserAgentStatus' | 'browserAgentStop' | 'browserAgentResume'> {
   return {
+    openViewWs: () => Promise.reject(new CoreError({ kind: 'notRunning', code: 'notRunning' })),
+    browserAgentStatus: id => {
+      const pid = id ?? 'work'
+      const enabled = of(pid).settings.agent_control
+      const paused = agentPaused.get(pid) ?? false
+      return later({ enabled, active: false, paused })
+    },
+    browserAgentStop: (id, disable) => {
+      const pid = id ?? 'work'
+      agentPaused.set(pid, true)
+      if (disable) change(pid, { setting: 'agentControl', value: false })
+      return later({ enabled: of(pid).settings.agent_control, active: false, paused: true })
+    },
+    browserAgentResume: id => {
+      const pid = id ?? 'work'
+      agentPaused.set(pid, false)
+      return later({ enabled: of(pid).settings.agent_control, active: false, paused: false })
+    },
     takeBrowserFonts: (id, system) => later(take(id, system)),
     browserSettings: id => later(of(id)),
     changeBrowser: (id, c) => later(change(id, c)),

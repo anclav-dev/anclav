@@ -110,12 +110,41 @@ pub(crate) fn err_response(id: Value, code: i64, message: &str) -> Value {
     Value::Object(map)
 }
 
+pub(crate) enum ToolOutput {
+    Json(Value),
+    Image {
+        meta: Value,
+        mime_type: String,
+        base64: String,
+    },
+}
+
 pub(crate) fn tool_ok(payload: Value) -> Value {
     let compact = compact_value(payload);
     let text = serde_json::to_string(&compact).unwrap_or_else(|_| "{}".to_owned());
     json!({
         "content": [{ "type": "text", "text": text }]
     })
+}
+
+pub(crate) fn tool_ok_output(output: ToolOutput) -> Value {
+    match output {
+        ToolOutput::Json(payload) => tool_ok(payload),
+        ToolOutput::Image {
+            meta,
+            mime_type,
+            base64,
+        } => {
+            let compact = compact_value(meta);
+            let text = serde_json::to_string(&compact).unwrap_or_else(|_| "{}".to_owned());
+            json!({
+                "content": [
+                    { "type": "image", "data": base64, "mimeType": mime_type },
+                    { "type": "text", "text": text }
+                ]
+            })
+        }
+    }
 }
 
 pub(crate) fn tool_err(message: &str) -> Value {
@@ -203,6 +232,17 @@ pub(crate) fn opt_u64(args: &Map<String, Value>, key: &str) -> Result<Option<u64
             .ok_or_else(|| anyhow::anyhow!("'{key}' must be a non-negative integer"))
             .map(Some),
         Some(_) => bail!("'{key}' must be a non-negative integer"),
+    }
+}
+
+pub(crate) fn opt_i64(args: &Map<String, Value>, key: &str) -> Result<Option<i64>> {
+    match args.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Number(n)) => n
+            .as_i64()
+            .ok_or_else(|| anyhow::anyhow!("'{key}' must be an integer"))
+            .map(Some),
+        Some(_) => bail!("'{key}' must be an integer"),
     }
 }
 

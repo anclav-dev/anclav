@@ -12,6 +12,7 @@ name = "anclav"
 path = "src/main.rs"
 
 [dependencies]
+anclav-vmm-client.workspace = true
 anclav-vmm-protocol.workspace = true
 anclav-app.workspace = true
 anclav-domain.workspace = true
@@ -26,6 +27,7 @@ anclav-host-build.workspace = true
 # What the Mac's own git runs on the projects (doctor).
 anclav-sync.workspace = true
 anyhow.workspace = true
+base64 = "=0.22.1"
 clap.workspace = true
 libc.workspace = true
 rand.workspace = true

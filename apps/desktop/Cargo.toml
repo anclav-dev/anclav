@@ -14,6 +14,7 @@ tauri-build = { version = "=2.7.4", features = [] }
 anyhow.workspace = true
 
 [dependencies]
+anclav-vmm-client.workspace = true
 anclav-vmm-protocol.workspace = true
 anclav-app.workspace = true
 anclav-domain.workspace = true
@@ -33,6 +34,8 @@ zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
 rand.workspace = true
 # The terminal's output reaches the page as text.
 base64 = "=0.22.1"
+# RFC 6455 Sec-WebSocket-Accept handshake for the ephemeral loopback VNC bridge.
+sha1 = "=0.10.7"
 # The embedded terminal: a pseudo-terminal for ssh into the machine.
 portable-pty = "=0.9.0"
 # Native open panels (a WireGuard file, an image folder), as the dialog plugin

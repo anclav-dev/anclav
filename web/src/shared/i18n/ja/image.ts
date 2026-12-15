@@ -89,4 +89,7 @@ export const jaImage: Record<string, string> = {
   'Downloading Isolated Browser {version}… {done} of {total}': '隔離ブラウザ {version} をダウンロード中… {done} / {total}',
   'Downloading Isolated Browser {version}…': '隔離ブラウザ {version} をダウンロード中…',
   'Create first profile': '最初のプロファイルを作成',
+  'Automatic updates': '自動アップデート',
+  'Check for updates on startup and download signed updates in the background.':
+    '起動時にアップデートを確認し、署名済みアップデートをバックグラウンドでダウンロードします。',
 }

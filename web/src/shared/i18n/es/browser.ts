@@ -282,4 +282,12 @@ export const esBrowser: Record<string, string> = {
   'The browser will close briefly while removing this extension.': 'El navegador se cerrará brevemente al quitar esta extensión.',
   'Close browser & install': 'Cerrar navegador e instalar',
   'The browser will close briefly while installing this extension.': 'El navegador se cerrará brevemente al instalar esta extensión.',
+  'Allow AI agent control': 'Permitir control de agentes IA',
+  'Let connected MCP agents view screenshots and send native input to this profile’s running browser.':
+    'Permite que los agentes MCP conectados vean capturas y envíen entrada nativa al navegador activo de este perfil.',
+  'Agent active': 'Agente activo',
+  'Agent ready': 'Agente listo',
+  'Agent paused': 'Agente en pausa',
+  'Stop agent': 'Detener agente',
+  'Resume agent': 'Reanudar agente',
 }

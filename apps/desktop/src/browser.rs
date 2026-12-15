@@ -9,9 +9,11 @@ use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
 
 use anclav_app::{BrowserService, BrowserStatus, MachineRuntime, RuntimeStatus};
-use anclav_domain::BrowserPage;
+use anclav_domain::{BrowserChange, BrowserPage};
+use anclav_vmm_client::agent_browser::{AgentBrowserStatus, pause_agent, read_state, resume_agent};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
+use serde::Serialize;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, WebviewWindow};
 
@@ -274,6 +276,103 @@ pub async fn view_close(
     off_main::run(app, move |_, shared| {
         shared.views.close_as(&owner, view);
         Ok(())
+    })
+    .await
+}
+
+/// Ephemeral single-use loopback binary `WebSocket` endpoint for zero-base64 VNC streaming.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ViewWsInfo {
+    pub url: String,
+    pub local: bool,
+}
+
+#[tauri::command]
+pub async fn view_ws_open(
+    app: AppHandle,
+    window: WebviewWindow,
+    profile_id: Option<String>,
+) -> CommandResult<ViewWsInfo> {
+    let (id, _) = resolve_profile(window.label(), profile_id.as_deref())?;
+    off_main::run(app, move |_, shared| {
+        let profile = shared.core.profile(&id)?;
+        let socket = shared.core.runtime.view_socket(&profile.id);
+        let url = crate::browser_ws::spawn_view_ws(&socket).map_err(CommandError::failed)?;
+        Ok(ViewWsInfo {
+            url,
+            local: profile.location.is_local(),
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn browser_agent_status(
+    app: AppHandle,
+    window: WebviewWindow,
+    profile_id: Option<String>,
+) -> CommandResult<AgentBrowserStatus> {
+    let (id, _) = resolve_profile(window.label(), profile_id.as_deref())?;
+    off_main::run(app, move |_, shared| {
+        let profile = shared.core.profile(&id)?;
+        let enabled = profile
+            .browser
+            .as_ref()
+            .is_some_and(anclav_domain::BrowserPersona::agent_control);
+        let socket = shared.core.runtime.view_socket(&profile.id);
+        Ok(read_state(&socket).into_status(enabled))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn browser_agent_stop(
+    app: AppHandle,
+    window: WebviewWindow,
+    profile_id: Option<String>,
+    disable: Option<bool>,
+) -> CommandResult<AgentBrowserStatus> {
+    let (id, _) = resolve_profile(window.label(), profile_id.as_deref())?;
+    off_main::run(app, move |app, shared| {
+        let profile = shared.core.profile(&id)?;
+        let socket = shared.core.runtime.view_socket(&profile.id);
+        let state = pause_agent(&socket).map_err(CommandError::failed)?;
+        let enabled = if disable.unwrap_or(false) {
+            let _ = shared.core.browser_for(&profile).change(
+                &profile.id,
+                BrowserChange::AgentControl(false),
+                &mut rand::rng(),
+            )?;
+            crate::profiles::changed(app, shared, &profile.id);
+            false
+        } else {
+            profile
+                .browser
+                .as_ref()
+                .is_some_and(anclav_domain::BrowserPersona::agent_control)
+        };
+        Ok(state.into_status(enabled))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn browser_agent_resume(
+    app: AppHandle,
+    window: WebviewWindow,
+    profile_id: Option<String>,
+) -> CommandResult<AgentBrowserStatus> {
+    let (id, _) = resolve_profile(window.label(), profile_id.as_deref())?;
+    off_main::run(app, move |_, shared| {
+        let profile = shared.core.profile(&id)?;
+        let socket = shared.core.runtime.view_socket(&profile.id);
+        let state = resume_agent(&socket).map_err(CommandError::failed)?;
+        let enabled = profile
+            .browser
+            .as_ref()
+            .is_some_and(anclav_domain::BrowserPersona::agent_control);
+        Ok(state.into_status(enabled))
     })
     .await
 }

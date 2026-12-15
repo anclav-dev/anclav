@@ -225,6 +225,20 @@ function useViewportSync(
   }, [rfb, phaseKind, stageW, stageH, targetW, targetH, scaleToStage])
 }
 
+type VncTarget =
+  | { kind: 'ws'; url: string; local: boolean }
+  | { kind: 'channel'; channel: ViewChannel }
+
+async function openVncTarget(onChannelClosed: () => void, profileId?: string): Promise<VncTarget> {
+  try {
+    const ws = await api.openViewWs(profileId)
+    return { kind: 'ws', url: ws.url, local: ws.local }
+  } catch {
+    const channel = await ViewChannel.open(onChannelClosed, profileId)
+    return { kind: 'channel', channel }
+  }
+}
+
 /** Opens and tears down the noVNC RFB connection for one live browser `run`. */
 function useVncConnection(
   screen: React.RefObject<HTMLDivElement | null>,
@@ -241,21 +255,26 @@ function useVncConnection(
     let gone = false
     let stopKeys = () => {}
     let stopFb = () => {}
-    ViewChannel.open(() => {
+    const markClosed = () => {
       if (gone) return
       setEnded(showing)
       setPhase({ kind: 'closed' })
-    }, profileId)
-      .then(channel => {
+    }
+    openVncTarget(markClosed, profileId)
+      .then(target => {
         if (gone || !screen.current) {
-          channel.close()
+          if (target.kind === 'channel') target.channel.close()
           return
         }
-        const view = new RFB(screen.current, channel)
+        const view = target.kind === 'ws'
+          ? new RFB(screen.current, target.url)
+          : new RFB(screen.current, target.channel)
         view.scaleViewport = false
         view.resizeSession = true
         view.focusOnClick = true
         view.background = 'transparent'
+        view.compressionLevel = target.kind === 'ws' && !target.local ? 2 : 0
+        view.qualityLevel = target.kind === 'ws' && !target.local ? 6 : 9
         const canvas = screen.current.querySelector('canvas')
         const syncFb = () => {
           if (gone || !canvas) return
@@ -274,6 +293,9 @@ function useVncConnection(
           syncFb()
           setPhase({ kind: 'live' })
         })
+        if (target.kind === 'ws') {
+          view.addEventListener('disconnect', markClosed)
+        }
         syncFb()
         if (!embedded) view.focus()
         rfb.current = view

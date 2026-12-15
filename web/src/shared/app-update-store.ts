@@ -6,7 +6,7 @@ import { useSyncExternalStore } from 'react'
 import { api, CoreError, type AppUpdateCheck, type AppUpdateProgress } from './api'
 import { STORAGE_KEYS, readStored, removeStored, writeStored } from './storage'
 
-const INITIAL_DELAY_MS = 5_000
+const INITIAL_DELAY_MS = 500
 const POLL_INTERVAL_MS = 4 * 60 * 60 * 1000
 const FOCUS_MIN_INTERVAL_MS = 60 * 60 * 1000
 
@@ -17,9 +17,14 @@ export type AppUpdateState = {
   installing: boolean
   error: unknown
   dismissedVersion: string | null
+  autoUpdate: boolean
 }
 
 const listeners = new Set<() => void>()
+
+function readAutoUpdate(): boolean {
+  return readStored(STORAGE_KEYS.autoUpdate) !== '0'
+}
 
 function initialState(): AppUpdateState {
   return {
@@ -29,6 +34,7 @@ function initialState(): AppUpdateState {
     installing: false,
     error: null,
     dismissedVersion: readStored(STORAGE_KEYS.dismissedUpdateVersion),
+    autoUpdate: readAutoUpdate(),
   }
 }
 
@@ -62,9 +68,48 @@ function isPreviewUpdateDemo(): boolean {
   return typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('preview-update') === '1'
 }
 
+function stopSchedule(): void {
+  stopFocus?.()
+  stopFocus = null
+  if (startTimer !== null) { clearTimeout(startTimer); startTimer = null }
+  if (pollTimer !== null) { clearInterval(pollTimer); pollTimer = null }
+}
+
+function startSchedule(immediateDelayMs: number): void {
+  stopSchedule()
+  if (!state.autoUpdate || !isRealDesktop()) return
+  startTimer = setTimeout(() => { void checkAppUpdate({ silent: true }) }, immediateDelayMs)
+  pollTimer = setInterval(() => { void checkAppUpdate({ silent: true }) }, POLL_INTERVAL_MS)
+  const onWake = () => {
+    if (!state.autoUpdate) return
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+    if (Date.now() - lastCheckAtMs >= FOCUS_MIN_INTERVAL_MS) {
+      void checkAppUpdate({ silent: true })
+    }
+  }
+  window.addEventListener('focus', onWake)
+  document.addEventListener('visibilitychange', onWake)
+  stopFocus = () => {
+    window.removeEventListener('focus', onWake)
+    document.removeEventListener('visibilitychange', onWake)
+  }
+}
+
 /** Human-readable localized message for a failed `AppUpdateProgress`. */
 export function appUpdateProgressError(progress: AppUpdateProgress): unknown {
   return progress.state === 'failed' ? new CoreError(progress.error) : null
+}
+
+/** Toggles automatic background update checks and silent staged downloads. */
+export function setAutoUpdate(enabled: boolean): void {
+  writeStored(STORAGE_KEYS.autoUpdate, enabled ? '1' : '0')
+  emit({ ...state, autoUpdate: enabled })
+  if (!monitorStarted) return
+  if (enabled) {
+    startSchedule(0)
+  } else {
+    stopSchedule()
+  }
 }
 
 /** Checks GitHub Releases (signed `app-update.json` when available) for a newer
@@ -87,6 +132,16 @@ export async function checkAppUpdate(options?: {
       removeStored(STORAGE_KEYS.dismissedUpdateVersion)
     }
     emit({ ...state, check: result, checking: false, error: null, dismissedVersion })
+    if (
+      silent
+      && state.autoUpdate
+      && isRealDesktop()
+      && result.updateAvailable
+      && result.canInstall
+      && state.progress.state === 'idle'
+    ) {
+      void downloadAppUpdate()
+    }
     return result
   } catch (err) {
     emit({
@@ -145,7 +200,7 @@ export function clearAppUpdateFailure(): void {
 }
 
 /** Starts listening to backend update progress events and schedules silent
- *  background update checks in the real desktop app (never in unit tests). */
+ *  background update checks on startup in the real desktop app (never in unit tests). */
 export function startAppUpdateMonitor(): void {
   if (monitorStarted) return
   monitorStarted = true
@@ -162,20 +217,7 @@ export function startAppUpdateMonitor(): void {
   }, () => { /* preview or early shutdown */ })
 
   if (isRealDesktop()) {
-    startTimer = setTimeout(() => { void checkAppUpdate({ silent: true }) }, INITIAL_DELAY_MS)
-    pollTimer = setInterval(() => { void checkAppUpdate({ silent: true }) }, POLL_INTERVAL_MS)
-    const onWake = () => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
-      if (Date.now() - lastCheckAtMs >= FOCUS_MIN_INTERVAL_MS) {
-        void checkAppUpdate({ silent: true })
-      }
-    }
-    window.addEventListener('focus', onWake)
-    document.addEventListener('visibilitychange', onWake)
-    stopFocus = () => {
-      window.removeEventListener('focus', onWake)
-      document.removeEventListener('visibilitychange', onWake)
-    }
+    startSchedule(INITIAL_DELAY_MS)
   } else if (isPreviewUpdateDemo()) {
     void checkAppUpdate({ silent: true })
   }
@@ -185,13 +227,10 @@ export function startAppUpdateMonitor(): void {
 export function resetAppUpdateStoreForTest(override?: Partial<AppUpdateState>): void {
   stopEvent?.()
   stopEvent = null
-  stopFocus?.()
-  stopFocus = null
+  stopSchedule()
   lastCheckAtMs = 0
-  if (startTimer !== null) { clearTimeout(startTimer); startTimer = null }
-  if (pollTimer !== null) { clearInterval(pollTimer); pollTimer = null }
   monitorStarted = false
-  emit({ ...initialState(), dismissedVersion: null, ...override })
+  emit({ ...initialState(), dismissedVersion: null, autoUpdate: true, ...override })
 }
 
 export function useAppUpdate() {
@@ -217,5 +256,6 @@ export function useAppUpdate() {
     install: installAppUpdate,
     dismiss: dismissAppUpdate,
     clearFailure: clearAppUpdateFailure,
+    setAutoUpdate,
   }
 }

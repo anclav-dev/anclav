@@ -77,6 +77,9 @@ pub struct BrowserSetArgs {
     /// Bundled uBlock Origin extension: on or off (default off).
     #[arg(long, value_parser = parse_on)]
     ublock: Option<bool>,
+    /// Allow AI agents (MCP/CLI) to inspect and control the running browser: on or off (default off).
+    #[arg(long, value_parser = parse_on)]
+    agent_control: Option<bool>,
     /// Reset browser identity to Auto and align device timezone/locale with the exit.
     #[arg(long)]
     match_device: bool,
@@ -263,6 +266,7 @@ impl BrowserSetArgs {
         put(self.restore_session.map(BrowserChange::RestoreSession));
         put(self.theme.map(BrowserChange::Theme));
         put(self.ublock.map(BrowserChange::Ublock));
+        put(self.agent_control.map(BrowserChange::AgentControl));
         c
     }
 }

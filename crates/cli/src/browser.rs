@@ -12,6 +12,9 @@ use anclav_app::{BrowserService, BrowserStatus, FontsService, MachineRuntime, Ru
 use anclav_domain::{BrowserPage, BrowserUrl, ClearKind, CookieFormat, FontStatus, FontSystem, ProfileId};
 use anyhow::{Context, Result, bail};
 
+#[path = "browser_ctl.rs"]
+mod ctl;
+
 use crate::ctx::Ctx;
 
 /// How long the browser may take to say it runs (its layer read cold) or stopped.
@@ -56,6 +59,8 @@ enum BrowserCmd {
         #[arg(long, conflicts_with = "from")]
         status: bool,
     },
+    #[command(flatten)]
+    Ctl(ctl::CtlCmd),
 }
 
 fn parse_system(s: &str) -> Result<FontSystem, String> {
@@ -108,6 +113,7 @@ pub fn run(ctx: &Ctx, a: BrowserArgs) -> Result<()> {
     match a.cmd {
         Some(BrowserCmd::Cookies { cmd }) => return cookies(&svc, cmd),
         Some(BrowserCmd::Fonts { system, from, status }) => return fonts(ctx, system, from, status),
+        Some(BrowserCmd::Ctl(cmd)) => return ctl::run(ctx, cmd),
         None => {}
     }
     let id = ProfileId::try_from(a.id.unwrap_or_default().as_str())?;

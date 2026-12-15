@@ -170,10 +170,14 @@ fn memory_caps_and_env_limits_are_enforced_on_every_launch() {
         "camoufox environment must enable GTK floating overlay scrollbars"
     );
     assert!(
+        SCRIPT.contains("-FrameRate 60 -CompareFB 1"),
+        "Xvnc must run at 60 fps with framebuffer diffing enabled"
+    );
+    assert!(
         SCRIPT.contains(
-            "LP_NUM_THREADS=2 MALLOC_ARENA_MAX=2 MESA_SHADER_CACHE_MAX_SIZE=64M \\\n      /opt/browser/camoufox"
+            "LP_NUM_THREADS=\"$lp_threads\" MALLOC_ARENA_MAX=2 MESA_SHADER_CACHE_MAX_SIZE=64M \\\n      /opt/browser/camoufox"
         ),
-        "camoufox must cap llvmpipe threads, malloc arenas, and shader cache"
+        "camoufox must cap llvmpipe threads dynamically, malloc arenas, and shader cache"
     );
 
     let expected = [
@@ -200,6 +204,7 @@ fn memory_caps_and_env_limits_are_enforced_on_every_launch() {
         ("javascript.options.mem.gc_max_empty_chunk_count", "2"),
         ("javascript.options.mem.gc_balanced_heap_limits", "true"),
         ("widget.gtk.overlay-scrollbars.enabled", "true"),
+        ("general.smoothScroll.msdPhysics.enabled", "true"),
     ];
     for (key, value) in expected {
         assert_eq!(pref_value(PREFS, key), Some(value), "missing or wrong pref {key}");

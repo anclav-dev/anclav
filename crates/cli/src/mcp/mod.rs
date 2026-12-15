@@ -2,6 +2,7 @@
 //! Strictly opt-in (`settings.mcp_enabled`), never exposed inside guest VMs,
 //! never leaks secrets, and never performs destructive deletions.
 
+mod handlers_browser;
 mod handlers_net;
 mod handlers_profiles;
 mod handlers_system;
@@ -11,19 +12,22 @@ mod tools;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_browser;
+#[cfg(test)]
 mod tests_lists;
 #[cfg(test)]
 mod tests_security;
 
 use std::io::{BufRead, Write};
 
+use anclav_vmm_client::agent_browser::RfbSessionPool;
 use anyhow::Result;
 use serde_json::{Map, Value, json};
 
 use crate::ctx::Ctx;
 use protocol::{
     ERR_INVALID_PARAMS, ERR_INVALID_REQUEST, ERR_METHOD_NOT_FOUND, ERR_PARSE, LineRead, MAX_MCP_LINE_BYTES,
-    err_response, negotiate_protocol, ok_response, read_bounded_line, tool_err, tool_ok,
+    ToolOutput, err_response, negotiate_protocol, ok_response, read_bounded_line, tool_err, tool_ok_output,
 };
 
 const DISABLED_MSG: &str = "MCP server is disabled in anclav Settings → Integrations → MCP. Enable it first.";
@@ -36,6 +40,7 @@ pub fn serve_stdio(ctx: &Ctx) -> Result<()> {
 }
 
 pub(crate) fn serve_io<R: BufRead, W: Write>(ctx: &Ctx, mut reader: R, mut writer: W) -> Result<()> {
+    let mut rfb_pool = RfbSessionPool::new();
     loop {
         let line = match read_bounded_line(&mut reader, MAX_MCP_LINE_BYTES) {
             Ok(LineRead::Eof) => break,
@@ -57,7 +62,7 @@ pub(crate) fn serve_io<R: BufRead, W: Write>(ctx: &Ctx, mut reader: R, mut write
         if line.trim().is_empty() {
             continue;
         }
-        if let Some(resp) = handle_line(ctx, &line) {
+        if let Some(resp) = handle_line_with_pool(ctx, &mut rfb_pool, &line) {
             write_json_line(&mut writer, &resp)?;
         }
     }
@@ -72,7 +77,13 @@ fn write_json_line<W: Write>(writer: &mut W, value: &Value) -> Result<()> {
     Ok(())
 }
 
+#[cfg(test)]
 pub(crate) fn handle_line(ctx: &Ctx, line: &str) -> Option<Value> {
+    let mut pool = RfbSessionPool::new();
+    handle_line_with_pool(ctx, &mut pool, line)
+}
+
+pub(crate) fn handle_line_with_pool(ctx: &Ctx, pool: &mut RfbSessionPool, line: &str) -> Option<Value> {
     let value: Value = match serde_json::from_str(line) {
         Ok(v) => v,
         Err(_) => return Some(err_response(Value::Null, ERR_PARSE, "parse error")),
@@ -107,7 +118,7 @@ pub(crate) fn handle_line(ctx: &Ctx, line: &str) -> Option<Value> {
         "initialize" => Some(handle_initialize(id, params)),
         "ping" => Some(ok_response(id, json!({}))),
         "tools/list" => Some(ok_response(id, json!({ "tools": tools::definitions() }))),
-        "tools/call" => Some(handle_tools_call(ctx, id, params)),
+        "tools/call" => Some(handle_tools_call(ctx, pool, id, params)),
         _ => Some(err_response(
             id,
             ERR_METHOD_NOT_FOUND,
@@ -135,7 +146,7 @@ fn handle_initialize(id: Value, params: Option<&Value>) -> Value {
     )
 }
 
-fn handle_tools_call(ctx: &Ctx, id: Value, params: Option<&Value>) -> Value {
+fn handle_tools_call(ctx: &Ctx, pool: &mut RfbSessionPool, id: Value, params: Option<&Value>) -> Value {
     let Some(obj) = params.and_then(Value::as_object) else {
         return err_response(id, ERR_INVALID_PARAMS, "params must be an object");
     };
@@ -156,21 +167,27 @@ fn handle_tools_call(ctx: &Ctx, id: Value, params: Option<&Value>) -> Value {
         return ok_response(id, tool_err(DISABLED_MSG));
     }
 
-    let result = dispatch_tool(ctx, name, &args);
+    let result = dispatch_tool(ctx, pool, name, &args);
     match result {
-        Ok(payload) => ok_response(id, tool_ok(payload)),
+        Ok(output) => ok_response(id, tool_ok_output(output)),
         Err(err) => ok_response(id, tool_err(&err.to_string())),
     }
 }
 
-fn dispatch_tool(ctx: &Ctx, name: &str, args: &Map<String, Value>) -> Result<Value> {
+fn dispatch_tool(
+    ctx: &Ctx,
+    pool: &mut RfbSessionPool,
+    name: &str,
+    args: &Map<String, Value>,
+) -> Result<ToolOutput> {
     match name {
-        "profiles" => handlers_profiles::handle_profiles(ctx, args),
-        "folders" => handlers_profiles::handle_folders(ctx, args),
-        "servers" => handlers_profiles::handle_servers(ctx, args),
-        "network" => handlers_net::handle_network(ctx, args),
-        "modules" => handlers_system::handle_modules(ctx, args),
-        "system" => handlers_system::handle_system(ctx, args),
+        "profiles" => handlers_profiles::handle_profiles(ctx, args).map(ToolOutput::Json),
+        "folders" => handlers_profiles::handle_folders(ctx, args).map(ToolOutput::Json),
+        "servers" => handlers_profiles::handle_servers(ctx, args).map(ToolOutput::Json),
+        "network" => handlers_net::handle_network(ctx, args).map(ToolOutput::Json),
+        "modules" => handlers_system::handle_modules(ctx, args).map(ToolOutput::Json),
+        "system" => handlers_system::handle_system(ctx, args).map(ToolOutput::Json),
+        "browser" => handlers_browser::handle_browser(ctx, pool, args),
         other => anyhow::bail!("unknown tool: {other}"),
     }
 }

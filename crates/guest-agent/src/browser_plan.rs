@@ -169,8 +169,8 @@ exec chroot "$root" setpriv --reuid="$user" --regid="$user" --init-groups --rese
   ${fontconf:+"FONTCONFIG_FILE=$fontconf"} \
   dbus-run-session -- sh -c '
     echo "$DBUS_SESSION_BUS_ADDRESS" > /run/view/bus
-    MALLOC_ARENA_MAX=2 Xvnc :1 -geometry "$0" -depth 24 -dpi 96 -nolisten tcp -rfbport -1 \
-      -rfbunixpath /run/view/screen -rfbunixmode 0600 -SecurityTypes None \
+    MALLOC_ARENA_MAX=2 Xvnc :1 -geometry "$0" -depth 24 -dpi 96 -FrameRate 60 -CompareFB 1 \
+      -nolisten tcp -rfbport -1 -rfbunixpath /run/view/screen -rfbunixmode 0600 -SecurityTypes None \
       -AlwaysShared -SendPrimary=0 -SendCutText=1 -AcceptCutText=1 \
       -AcceptSetDesktopSize=1 -desktop browser >/dev/null 2>&1 &
     screen=$!
@@ -192,7 +192,10 @@ exec chroot "$root" setpriv --reuid="$user" --regid="$user" --init-groups --rese
     trap "kill $screen $monitor $wm 2>/dev/null" EXIT
     exec 3</run/view/names
     while read -r line <&3; do case $line in *member=NameLost*) break;; esac; done
-    LP_NUM_THREADS=2 MALLOC_ARENA_MAX=2 MESA_SHADER_CACHE_MAX_SIZE=64M \
+    lp_threads=$(nproc 2>/dev/null || echo 2)
+    [ "$lp_threads" -gt 4 ] && lp_threads=4
+    [ "$lp_threads" -lt 2 ] && lp_threads=2
+    LP_NUM_THREADS="$lp_threads" MALLOC_ARENA_MAX=2 MESA_SHADER_CACHE_MAX_SIZE=64M \
       /opt/browser/camoufox --profile "$HOME/.local/share/browser" "$@" >/dev/null &
     browser=$!
     (while read -r line; do case $line in *\"org.mozilla.*) echo ready; break;; esac; done <&3
@@ -287,6 +290,8 @@ user_pref("javascript.options.mem.gc_max_empty_chunk_count", 2);
 user_pref("javascript.options.mem.gc_balanced_heap_limits", true);
 // Authentic GNOME/GTK floating overlay scrollbars on Linux Xvnc (non-Linux personas set OS-authentic styles)
 user_pref("widget.gtk.overlay-scrollbars.enabled", true);
+// Physics-based smooth scrolling for fluid frame pacing over Xvnc
+user_pref("general.smoothScroll.msdPhysics.enabled", true);
 "#;
 
 /// Standard English XDG user directories written to `~/.config/user-dirs.dirs`

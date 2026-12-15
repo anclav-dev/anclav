@@ -102,7 +102,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-app"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "anclav-domain",
  "rand 0.9.5",
@@ -112,7 +112,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-cli"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "anclav-app",
  "anclav-domain",
@@ -125,8 +125,10 @@ dependencies = [
  "anclav-ssh",
  "anclav-store-fs",
  "anclav-sync",
+ "anclav-vmm-client",
  "anclav-vmm-protocol",
  "anyhow",
+ "base64 0.22.1",
  "clap",
  "libc",
  "rand 0.9.5",
@@ -140,7 +142,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-desktop"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "anclav-app",
  "anclav-domain",
@@ -151,6 +153,7 @@ dependencies = [
  "anclav-runtime-krun",
  "anclav-ssh",
  "anclav-store-fs",
+ "anclav-vmm-client",
  "anclav-vmm-protocol",
  "anyhow",
  "base64 0.22.1",
@@ -166,6 +169,7 @@ dependencies = [
  "rustix",
  "serde",
  "serde_json",
+ "sha1",
  "tauri",
  "tauri-build",
  "tempfile",
@@ -175,7 +179,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-domain"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "base64 0.22.1",
  "crc32fast",
@@ -193,7 +197,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-guest-agent"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "anclav-domain",
  "anclav-guest-protocol",
@@ -212,7 +216,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-guest-protocol"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "anclav-domain",
  "serde",
@@ -222,7 +226,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-host-build"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "libc",
  "rustix",
@@ -235,7 +239,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-net"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "anclav-net",
  "arti-client",
@@ -262,7 +266,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-reach"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "anclav-app",
  "anclav-domain",
@@ -272,7 +276,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-release"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "anclav-app",
  "anclav-domain",
@@ -290,7 +294,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-remote"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "anclav-app",
  "anclav-domain",
@@ -311,7 +315,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-remote-helper"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "anyhow",
  "tempfile",
@@ -320,7 +324,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-runtime-krun"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "anclav-app",
  "anclav-domain",
@@ -337,7 +341,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-ssh"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "anclav-app",
  "anclav-domain",
@@ -347,7 +351,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-store-fs"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "anclav-app",
  "anclav-domain",
@@ -370,7 +374,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-sync"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "blake3",
  "caseless",
@@ -386,7 +390,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-vmm"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "anclav-domain",
  "anclav-guest-protocol",
@@ -406,17 +410,24 @@ dependencies = [
 
 [[package]]
 name = "anclav-vmm-client"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "anclav-app",
  "anclav-domain",
  "anclav-guest-protocol",
  "anclav-vmm-protocol",
+ "anyhow",
+ "flate2",
+ "jpeg-encoder",
+ "png",
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]
 name = "anclav-vmm-protocol"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "anclav-domain",
  "anclav-guest-protocol",
@@ -3559,6 +3570,12 @@ dependencies = [
  "getrandom 0.4.4",
  "libc",
 ]
+
+[[package]]
+name = "jpeg-encoder"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b454d911ac55068f53495488d8ccd0646eaa540c033a28ee15b07838afafb01f"
 
 [[package]]
 name = "js-sys"
@@ -9167,7 +9184,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "anclav-domain",
  "anclav-release",

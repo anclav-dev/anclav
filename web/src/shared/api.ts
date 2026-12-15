@@ -212,6 +212,11 @@ const coreApi: CoreApi = {
       close: () => call('view_close', { view, profileId: id }),
     }
   },
+  openViewWs: profileId => call('view_ws_open', { profileId: profileId ?? null }),
+  browserAgentStatus: profileId => call('browser_agent_status', { profileId: profileId ?? null }),
+  browserAgentStop: (profileId, disable) =>
+    call('browser_agent_stop', { profileId: profileId ?? null, disable: disable ?? null }),
+  browserAgentResume: profileId => call('browser_agent_resume', { profileId: profileId ?? null }),
   harnesses: id => call('harnesses', { id }),
   changeHarness: (id, harness, action) => call('change_harness', { id, harness, action }),
   setHarnessPermissionMode: (id, harness, mode) => call('set_harness_permission_mode', { id, harness, mode }),

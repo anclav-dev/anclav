@@ -1,9 +1,9 @@
 /* The profile's «Browser» tab as the core serves it (apps/desktop/src/
    browser_settings.rs; ADR 0013); part of `api-types.ts`. */
 import type {
-  AddonPreview, BrowserChange, BrowserSettingsView, BrowserWindowState, ClearKind, CommitCookieImportResult,
-  CookieExportFormat, CookieExportPreview, CookieFormat, CookieImportPreview, FontSystem, ImportedCookies,
-  NativeHostStatus, ShownWindow, TakenFonts, ViewEvent, ViewHandle,
+  AddonPreview, AgentBrowserStatus, BrowserChange, BrowserSettingsView, BrowserWindowState, ClearKind,
+  CommitCookieImportResult, CookieExportFormat, CookieExportPreview, CookieFormat, CookieImportPreview,
+  FontSystem, ImportedCookies, NativeHostStatus, ShownWindow, TakenFonts, ViewEvent, ViewHandle, ViewWsInfo,
 } from './browser-types'
 
 export type BrowserSettingsApi = {
@@ -25,6 +25,14 @@ export type BrowserSettingsApi = {
   browserCopy(text: string): Promise<void>
   /** Connects to the profile's browser screen; bytes come through `onEvent`. */
   openView(onEvent: (e: ViewEvent) => void, profileId?: string): Promise<ViewHandle>
+  /** Opens a single-use loopback binary WebSocket bridged directly to `view.sock`. */
+  openViewWs(profileId?: string): Promise<ViewWsInfo>
+  /** Reads AI agent browser control state for this profile (enabled/active/paused). */
+  browserAgentStatus(profileId?: string): Promise<AgentBrowserStatus>
+  /** Immediately pauses (and optionally disables) AI agent browser control. */
+  browserAgentStop(profileId?: string, disable?: boolean): Promise<AgentBrowserStatus>
+  /** Resumes paused AI agent browser control for this profile. */
+  browserAgentResume(profileId?: string): Promise<AgentBrowserStatus>
   /** Profile browser state updates (for standalone windows and embedded `main` panes). */
   onBrowserState(listener: (state: BrowserWindowState) => void): () => void
   /** In a standalone browser window: the person asked for a page in it. */

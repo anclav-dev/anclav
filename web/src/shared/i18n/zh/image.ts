@@ -89,4 +89,7 @@ export const zhImage: Record<string, string> = {
   'Downloading Isolated Browser {version}… {done} of {total}': '正在下载隔离浏览器 {version}… {done} / {total}',
   'Downloading Isolated Browser {version}…': '正在下载隔离浏览器 {version}…',
   'Create first profile': '创建第一个配置文件',
+  'Automatic updates': '自动更新',
+  'Check for updates on startup and download signed updates in the background.':
+    '启动时检查更新并在后台下载已签名的更新。',
 }

@@ -87,4 +87,7 @@ export const ruImage: Record<string, string> = {
   'Downloading Isolated Browser {version}… {done} of {total}': 'Загружаем изолированный браузер {version}… {done} из {total}',
   'Downloading Isolated Browser {version}…': 'Загружаем изолированный браузер {version}…',
   'Create first profile': 'Создать первый профиль',
+  'Automatic updates': 'Автоматические обновления',
+  'Check for updates on startup and download signed updates in the background.':
+    'Проверять обновления при запуске и загружать подписанные обновления в фоне.',
 }

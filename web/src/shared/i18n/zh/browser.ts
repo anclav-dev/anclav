@@ -279,4 +279,12 @@ export const zhBrowser: Record<string, string> = {
   'The browser will close briefly while removing this extension.': '移除此扩展时浏览器会短暂关闭。',
   'Close browser & install': '关闭浏览器并安装',
   'The browser will close briefly while installing this extension.': '安装此扩展时浏览器会短暂关闭。',
+  'Allow AI agent control': '允许 AI 代理控制',
+  'Let connected MCP agents view screenshots and send native input to this profile’s running browser.':
+    '允许已连接的 MCP 代理查看截图并向此配置中运行的浏览器发送原生输入。',
+  'Agent active': '代理运行中',
+  'Agent ready': '代理就绪',
+  'Agent paused': '代理已暂停',
+  'Stop agent': '停止代理',
+  'Resume agent': '恢复代理',
 }

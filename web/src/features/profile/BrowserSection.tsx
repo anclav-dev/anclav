@@ -3,7 +3,7 @@
    is off (e.g. default AI Agent preset), General & Data and Add-ons lead while
    Fingerprint stays secondary (tucked last and collapsed until opened). */
 import { useState } from 'react'
-import { ChevronRightIcon, HistoryIcon, HouseIcon, PlayIcon } from 'lucide-react'
+import { BotIcon, ChevronRightIcon, HistoryIcon, HouseIcon, PlayIcon } from 'lucide-react'
 
 import {
   api, errorMessage, type BrowserChange, type BrowserSettingsView, type FontSystem, type ProfileDetail,
@@ -285,6 +285,18 @@ function SessionRows({ rows }: { rows: BrowserRowsCtx }) {
         control={<SavedField label={t('Start pages')} className="w-64" placeholder="https://…"
           value={s.start_pages.join(' ')}
           onSave={text => rows.save({ setting: 'startPages', value: text.split(/[\s,]+/).filter(Boolean) })} />} />
+      <SettingsRow
+        title={t('Allow AI agent control')}
+        icon={<BotIcon />}
+        description={t('Let connected MCP agents view screenshots and send native input to this profile’s running browser.')}
+        control={(
+          <Switch
+            aria-label={t('Allow AI agent control')}
+            checked={s.agent_control}
+            onCheckedChange={v => rows.save({ setting: 'agentControl', value: Boolean(v) })}
+          />
+        )}
+      />
     </SettingsSection>
   )
 }

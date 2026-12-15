@@ -10,6 +10,7 @@ import { t } from '~/shared/i18n'
 import { IconButton } from '~/shared/ui/button'
 import { VisibleText } from '~/shared/ui/visible-text'
 
+import { BrowserAgentBar } from './BrowserAgentBar'
 import { BrowserSurface, SCREEN_WITHIN_MS, type BrowserSurfaceHandle } from './BrowserSurface'
 import { BrowserVaultPopover } from './BrowserVaultPopover'
 
@@ -34,6 +35,7 @@ export function BrowserWindow({ screenWithin = SCREEN_WITHIN_MS }: { screenWithi
           </span>
         </div>
         <div className="flex items-center gap-1">
+          <BrowserAgentBar />
           {profileId ? (
             <BrowserVaultPopover
               profileId={profileId}

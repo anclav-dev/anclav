@@ -24,6 +24,7 @@ mod browser_shape;
 mod browser_transfer;
 mod browser_update;
 mod browser_window;
+mod browser_ws;
 mod bundle;
 mod clipboard;
 mod clipboard_files;

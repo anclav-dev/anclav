@@ -78,6 +78,7 @@ export type BrowserSettings = {
   restore_session: boolean
   theme: BrowserTheme
   ublock_enabled: boolean
+  agent_control: boolean
   addons: BrowserAddon[]
 }
 
@@ -91,7 +92,7 @@ export type BrowserChange =
   | { setting: 'autoGeo'; value: boolean }
   | { setting: 'webRtc'; value: 'auto' | 'off' }
   | { setting: 'noisePreset'; value: NoisePreset }
-  | { setting: 'canvas' | 'audio' | 'text' | 'dnt' | 'restoreSession' | 'ublock'; value: boolean }
+  | { setting: 'canvas' | 'audio' | 'text' | 'dnt' | 'restoreSession' | 'ublock' | 'agentControl'; value: boolean }
   | { setting: 'fonts'; value: Setting<string[]> }
   | { setting: 'webGl'; value: Setting<{ vendor: string; renderer: string }> }
   | { setting: 'cores'; value: Setting<number> }
@@ -243,6 +244,21 @@ export type ViewEvent = { kind: 'data'; data: string } | { kind: 'closed' }
 export type ViewHandle = {
   write(data: string): Promise<void>
   close(): Promise<void>
+}
+
+/** Single-use loopback binary WebSocket endpoint for zero-base64 VNC streaming. */
+export type ViewWsInfo = {
+  url: string
+  local: boolean
+}
+
+/** Runtime status of AI agent control for a profile's running browser (ADR 0031). */
+export type AgentBrowserStatus = {
+  enabled: boolean
+  active: boolean
+  paused: boolean
+  lastActionAtMs?: number
+  lastAction?: string
 }
 
 /** Registration status of one desktop browser's Native Messaging host (`browser_transfer.rs`). */

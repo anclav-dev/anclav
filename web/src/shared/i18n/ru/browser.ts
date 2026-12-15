@@ -282,4 +282,12 @@ export const ruBrowser: Record<string, string> = {
   'The browser will close briefly while removing this extension.': 'Браузер ненадолго закроется на время удаления этого расширения.',
   'Close browser & install': 'Закрыть браузер и установить',
   'The browser will close briefly while installing this extension.': 'Браузер ненадолго закроется на время установки этого расширения.',
+  'Allow AI agent control': 'Разрешить управление ИИ-агентам',
+  'Let connected MCP agents view screenshots and send native input to this profile’s running browser.':
+    'Разрешить подключённым MCP-агентам смотреть скриншоты и отправлять нативный ввод в запущенный браузер этого профиля.',
+  'Agent active': 'Агент активен',
+  'Agent ready': 'Агент готов',
+  'Agent paused': 'Агент на паузе',
+  'Stop agent': 'Остановить агента',
+  'Resume agent': 'Возобновить агента',
 }

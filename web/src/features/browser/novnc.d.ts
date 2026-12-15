@@ -8,6 +8,8 @@ declare module '@novnc/novnc' {
     clipViewport: boolean
     focusOnClick: boolean
     background: string
+    compressionLevel: number
+    qualityLevel: number
     disconnect(): void
     focus(): void
     clipboardPasteFrom(text: string): void

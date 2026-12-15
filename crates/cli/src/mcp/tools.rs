@@ -1,10 +1,12 @@
-//! Compact MCP tool schema definitions (6 consolidated tools).
+//! Compact MCP tool schema definitions (7 consolidated tools).
 //! Security boundary: never exposes Vault secrets, browser logins/cookies,
 //! proxy passwords, private keys, API keys, or destructive deletion commands.
 
 use serde_json::{Value, json};
 
-pub const TOOL_NAMES: &[&str] = &["profiles", "network", "modules", "folders", "servers", "system"];
+pub const TOOL_NAMES: &[&str] = &[
+    "profiles", "network", "modules", "folders", "servers", "system", "browser",
+];
 
 pub(crate) fn is_known_tool(name: &str) -> bool {
     TOOL_NAMES.contains(&name)
@@ -18,6 +20,7 @@ pub(crate) fn definitions() -> Value {
         folders_tool(),
         servers_tool(),
         system_tool(),
+        browser_tool(),
     ])
 }
 
@@ -130,6 +133,40 @@ fn system_tool() -> Value {
             "action": { "type": "string", "enum": ["status", "events", "templates"] },
             "id": { "type": "string" },
             "limit": { "type": "integer", "minimum": 1, "maximum": 50 }
+        }),
+    )
+}
+
+fn browser_tool() -> Value {
+    tool(
+        "browser",
+        "Inspect and control a profile's isolated browser when opt-in is enabled.",
+        &["action", "id"],
+        json!({
+            "action": {
+                "type": "string",
+                "enum": ["status", "open", "screenshot", "move", "click", "scroll", "type", "key", "clipboard_set", "wait"]
+            },
+            "id": { "type": "string" },
+            "url": { "type": "string" },
+            "x": { "type": "integer", "minimum": 0 },
+            "y": { "type": "integer", "minimum": 0 },
+            "coordinate_space": { "type": "string", "enum": ["image", "screen"] },
+            "button": { "type": "string", "enum": ["left", "middle", "right"] },
+            "count": { "type": "integer", "minimum": 1, "maximum": 3 },
+            "modifiers": { "type": "array", "items": { "type": "string" } },
+            "steps": { "type": "integer", "minimum": 0, "maximum": 24 },
+            "delta_x": { "type": "integer", "minimum": -20, "maximum": 20 },
+            "delta_y": { "type": "integer", "minimum": -20, "maximum": 20 },
+            "text": { "type": "string" },
+            "via_clipboard": { "type": "boolean" },
+            "delay_ms": { "type": "integer", "minimum": 0, "maximum": 100 },
+            "key": { "type": "string", "description": "Named key or chord, e.g. Enter, Tab, Escape, Backspace, Ctrl+L" },
+            "max_width": { "type": "integer", "minimum": 320, "maximum": 3840 },
+            "format": { "type": "string", "enum": ["jpeg", "png"] },
+            "quality": { "type": "integer", "minimum": 30, "maximum": 95 },
+            "ms": { "type": "integer", "minimum": 100, "maximum": 15000 },
+            "screenshot": { "type": "boolean" }
         }),
     )
 }
