@@ -172,10 +172,10 @@ jobs:
           anclav start x86smoke
           anclav ssh x86smoke -- 'uname -a && head -n 2 /etc/os-release'
           anclav probe x86smoke
+          anclav stop x86smoke
           anclav snapshot create x86smoke --name s1
           SNAP_ID=$(anclav snapshot list x86smoke | awk 'NR>1 && $1 != "" {print $1; exit}')
           echo "Snapshot ID: $SNAP_ID"
-          anclav stop x86smoke
           if [ -n "$SNAP_ID" ]; then
             anclav snapshot restore x86smoke "$SNAP_ID"
           fi
