@@ -130,6 +130,11 @@ impl Vault {
         Self::with(layout, TEST_SCOPE.into(), None, Some(files_of(layout)), dirs)
     }
 
+    #[cfg(test)]
+    pub(crate) fn for_external_tests(layout: &Layout, scope: &str, dirs: ProgramDirs) -> Self {
+        Self::with(layout, scope.to_owned(), None, None, dirs)
+    }
+
     fn with(
         layout: &Layout,
         scope: String,
@@ -247,8 +252,15 @@ impl Vault {
     }
 
     /// Gives the data directory items of its own (after a copy): the secrets of
-    /// `keys` are copied to a new scope, the original's stay as they are.
-    pub fn new_scope(&mut self, layout: &Layout, keys: &[VaultId]) -> Result<(), AdapterError> {
+    /// `keys`, `server_ids`, and `proxy_ids` are copied to a new scope, while
+    /// the original's stay as they are.
+    pub fn new_scope(
+        &mut self,
+        layout: &Layout,
+        keys: &[VaultId],
+        server_ids: &[ServerId],
+        proxy_ids: &[ProxyId],
+    ) -> Result<(), AdapterError> {
         if self.opener.files.is_some() {
             return Ok(());
         }
@@ -262,6 +274,18 @@ impl Vault {
             let fresh = self.opener.open(&id, &chosen);
             for key in keys {
                 SecretVault::set(&fresh, key, &SecretVault::get(&*old, key)?)?;
+            }
+            for server_id in server_ids {
+                let secrets = ServerVault::get(&*old, server_id)?;
+                if !secrets.is_empty() {
+                    ServerVault::set(&fresh, server_id, &secrets)?;
+                }
+            }
+            for proxy_id in proxy_ids {
+                let secrets = ProxyVault::get(&*old, proxy_id)?;
+                if !secrets.is_empty() {
+                    ProxyVault::set(&fresh, proxy_id, &secrets)?;
+                }
             }
             // Only now that the new items exist does the directory name them.
             set_scope(layout.home(), &id)?;

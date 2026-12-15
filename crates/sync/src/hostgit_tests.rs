@@ -1,3 +1,4 @@
+use std::fmt::Write as _;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 
@@ -107,4 +108,51 @@ fn the_macs_own_config_decides_what_stays_its_own() {
     .unwrap();
     watched.refresh(&project);
     assert!(watched.now.host_only.iter().any(|h| h == "other/f.sh"));
+}
+
+#[test]
+fn nested_and_multi_segment_submodules_are_discovered() {
+    let tmp = tempfile::tempdir().unwrap();
+    let project = tmp.path().join("proj");
+    let sub1 = project.join(".git/modules/libs/foo");
+    let sub2 = sub1.join("modules/vendor/bar");
+    fs::create_dir_all(&sub2).unwrap();
+    fs::write(project.join(".git/config"), "[core]\n\tbare = false\n").unwrap();
+    fs::write(
+        sub1.join("config"),
+        "[core]\n\tworktree = ../../../../libs/foo\n\tfsmonitor = scripts/sub_fsm.sh\n",
+    )
+    .unwrap();
+    fs::write(sub2.join("config"), "[core]\n\thooksPath = custom-hooks\n").unwrap();
+    fs::create_dir_all(project.join("libs/foo")).unwrap();
+
+    let dirs = git_dirs(&project);
+    assert!(dirs.contains(&sub1), "{dirs:?}");
+    assert!(dirs.contains(&sub2), "{dirs:?}");
+
+    let (seen, _) = look_with(&project, &[]);
+    assert!(
+        seen.host_only.iter().any(|h| h == "libs/foo/scripts/sub_fsm.sh"),
+        "{seen:?}"
+    );
+    assert!(seen.host_only.iter().any(|h| h == "custom-hooks"), "{seen:?}");
+}
+
+#[test]
+fn ask_drains_large_git_config_output_without_pipe_deadlock() {
+    let Some(g) = gits().into_iter().next() else {
+        return;
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let project = tmp.path().join("proj");
+    fs::create_dir_all(&project).unwrap();
+    git(&["init", "-q"], &project);
+    let mut big = String::from("[alias]\n");
+    let pad = "x".repeat(80);
+    for i in 0..1000 {
+        let _ = writeln!(big, "\ta{i} = !sh ./scripts/task_{i:04}_{pad}.sh");
+    }
+    fs::write(project.join(".git/config"), big).unwrap();
+    let settings = ask(&g, &project.join(".git"));
+    assert!(settings.len() >= 1000, "got {} settings", settings.len());
 }

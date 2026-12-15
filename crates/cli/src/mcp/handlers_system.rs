@@ -5,7 +5,8 @@ use std::path::{Component as PathComponent, Path, PathBuf};
 
 use anclav_app::{MachineRuntime, ProjectOptions, RuntimeStatus};
 use anclav_domain::{
-    Component, FolderGuard, Harness, Location, MachineEvent, ProfileId, ProfileTemplate, TemplateExit,
+    Component, FolderGuard, Harness, Location, MachineEvent, ProfileId, ProfileTemplate, Server, ServerMode,
+    TemplateExit,
 };
 use anyhow::{Context, Result, bail};
 use rand::rng;
@@ -13,6 +14,7 @@ use serde_json::{Map, Value, json};
 
 use crate::ctx::Ctx;
 use crate::events::{format_utc_timestamp, kind_str as event_kind_str};
+use crate::server_fmt::health_summary;
 
 use super::protocol::{opt_bool, opt_limit, opt_str, opt_str_vec, req_str, sanitize_text};
 
@@ -310,4 +312,48 @@ fn template_row(t: &ProfileTemplate) -> Value {
         m.insert("encrypted".into(), Value::Bool(true));
     }
     Value::Object(m)
+}
+
+pub(crate) fn handle_servers(ctx: &Ctx, args: &Map<String, Value>) -> Result<Value> {
+    match req_str(args, "action")? {
+        "list" => servers_list(ctx, opt_limit(args)?),
+        other => bail!("unknown servers action: {other}"),
+    }
+}
+
+fn servers_list(ctx: &Ctx, limit: usize) -> Result<Value> {
+    let all = ctx.servers_service().list()?;
+    let total = all.len();
+    let rows: Vec<Value> = all.iter().take(limit).map(server_row).collect();
+    let mut out = Map::new();
+    out.insert("servers".into(), Value::Array(rows));
+    out.insert("total".into(), json!(total));
+    if total > limit {
+        out.insert("truncated".into(), Value::Bool(true));
+    }
+    Ok(Value::Object(out))
+}
+
+fn server_row(s: &Server) -> Value {
+    let mut out = Map::new();
+    out.insert("id".into(), json!(s.id.as_str()));
+    out.insert("name".into(), json!(s.name.as_str()));
+    out.insert("host".into(), json!(s.host.as_str()));
+    out.insert("port".into(), json!(s.port.get()));
+    out.insert("user".into(), json!(s.user.as_str()));
+    out.insert("health".into(), json!(sanitize_text(&health_summary(s))));
+    out.insert("usable".into(), Value::Bool(s.usable()));
+    out.insert("default_mode".into(), json!(s.default_mode()));
+    out.insert(
+        "supports_micro_vm".into(),
+        Value::Bool(s.supports(ServerMode::MicroVm)),
+    );
+    out.insert(
+        "supports_direct_host".into(),
+        Value::Bool(s.supports(ServerMode::DirectHost)),
+    );
+    if s.auto_start {
+        out.insert("auto_start".into(), Value::Bool(true));
+    }
+    Value::Object(out)
 }

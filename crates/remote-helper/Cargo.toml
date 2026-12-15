@@ -12,7 +12,14 @@ name = "anclav-remote"
 path = "src/main.rs"
 
 [dependencies]
+anclav-domain.workspace = true
+anclav-guest-protocol.workspace = true
+anclav-sync.workspace = true
+anclav-vmm-protocol.workspace = true
 anyhow.workspace = true
+rustix = { workspace = true, features = ["param", "process"] }
+serde.workspace = true
+serde_json.workspace = true
 zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
 
 [dev-dependencies]

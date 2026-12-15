@@ -21,6 +21,7 @@ type Result<T> = std::result::Result<T, AdapterError>;
 /// Keychain items of the servers: this service, `<scope>.<server id>` as the account.
 pub const SERVER_SERVICE: &str = "anclav.server";
 const SERVERS_FILE: &str = "servers.json";
+const SERVERS_LOCK: &str = "servers.lock";
 const SERVERS_DIR: &str = "servers";
 
 #[derive(Debug, Clone)]
@@ -35,6 +36,10 @@ impl FsServers {
 
     fn file(&self) -> PathBuf {
         self.layout.home().join(SERVERS_FILE)
+    }
+
+    fn lock_file(&self) -> PathBuf {
+        self.layout.home().join(SERVERS_LOCK)
     }
 
     /// The server's pinned host key, in the app's data, never `~/.ssh`.
@@ -52,6 +57,7 @@ impl ServerStore for FsServers {
     }
 
     fn save(&self, server: &Server) -> Result<()> {
+        let _held = json::hold(&self.lock_file(), false)?;
         let mut all = self.list()?;
         match all.iter_mut().find(|s| s.id == server.id) {
             Some(kept) => *kept = server.clone(),
@@ -62,6 +68,7 @@ impl ServerStore for FsServers {
     }
 
     fn delete(&self, id: &ServerId) -> Result<()> {
+        let _held = json::hold(&self.lock_file(), false)?;
         let mut all = self.list()?;
         all.retain(|s| &s.id != id);
         json::write(&self.file(), &all)?;
@@ -132,6 +139,7 @@ mod tests {
         let (a, mut b) = (server(1), server(2));
         store.save(&a).unwrap();
         store.save(&b).unwrap();
+        assert!(dir.path().join(SERVERS_LOCK).exists());
         b.auto_start = false;
         store.save(&b).unwrap();
         assert_eq!(store.list().unwrap(), vec![a.clone(), b.clone()]);

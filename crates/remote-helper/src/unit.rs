@@ -15,10 +15,14 @@ use std::path::Path;
 
 /// The machine template's file name in the user's unit folder.
 pub const UNIT_FILE: &str = "anclav-machine@.service";
+/// Non-KVM Direct VPS workspace template (ADR 0032).
+pub const DIRECT_UNIT_FILE: &str = "anclav-direct@.service";
 /// Companion oneshot template that locks a profile's encrypted container on exit.
 pub const LOCK_UNIT_FILE: &str = "anclav-lock@.service";
 /// The instances' common prefix, for listing the running ones.
 pub const UNIT_PATTERN: &str = "anclav-machine@*";
+/// Direct VPS instances prefix, for listing running direct workspaces.
+pub const DIRECT_UNIT_PATTERN: &str = "anclav-direct@*";
 
 /// The machine unit for an install whose data folder is `data` (absolute,
 /// plain: the install checked it).
@@ -49,6 +53,26 @@ pub fn unit_text(data: &Path) -> String {
          ProtectHome=read-only\n\
          PrivateTmp=yes\n\
          ReadWritePaths={d}/profiles/%i %t/anclav/run/%i\n"
+    )
+}
+
+/// The non-KVM Direct VPS workspace unit (`anclav-direct@%i.service`, ADR 0032).
+pub fn direct_unit_text(data: &Path) -> String {
+    let d = data.display();
+    format!(
+        "# Written by Anclav's server part at each install; changes here are replaced.\n\
+         [Unit]\n\
+         Description=Direct VPS workspace %i\n\
+         \n\
+         [Service]\n\
+         Type=simple\n\
+         ExecStart={d}/current/anclav-remote direct-daemon %i --data {d}\n\
+         StandardOutput=append:%t/anclav/run/%i/vmm.log\n\
+         StandardError=inherit\n\
+         Restart=no\n\
+         TimeoutStopSec=15\n\
+         KillMode=mixed\n\
+         LimitCORE=0\n"
     )
 }
 

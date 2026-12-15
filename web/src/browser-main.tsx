@@ -19,14 +19,21 @@ installTabFocus()
 
 void loadUiSettings()
   .then(loadCatalog)
-  .then(() => Promise.all([import('./features/browser'), import('./shared/ui/boundary'), import('./shared/ui/tooltip')]))
-  .then(([{ BrowserWindow }, { Boundary }, { TooltipProvider }]) => {
+  .then(() => Promise.all([
+    import('./features/browser'),
+    import('./shared/ui/boundary'),
+    import('./shared/ui/toast'),
+    import('./shared/ui/tooltip'),
+  ]))
+  .then(([{ BrowserWindow }, { Boundary }, { ToastProvider }, { TooltipProvider }]) => {
     createRoot(mount).render(
       <StrictMode>
         <Boundary>
-          <TooltipProvider>
-            <BrowserWindow />
-          </TooltipProvider>
+          <ToastProvider>
+            <TooltipProvider>
+              <BrowserWindow />
+            </TooltipProvider>
+          </ToastProvider>
         </Boundary>
       </StrictMode>,
     )

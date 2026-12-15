@@ -29,6 +29,7 @@ pub(crate) fn profile(id: &str) -> Profile {
         endpoint_keys: std::collections::BTreeSet::new(),
         variables: std::collections::BTreeSet::new(),
         location: anclav_domain::Location::Local,
+        runtime_mode: ServerMode::MicroVm,
         encrypted: false,
         journal: anclav_domain::JournalSettings::default(),
         folder: None,

@@ -5,8 +5,8 @@ use std::num::NonZeroU16;
 
 use anclav_domain::{
     EncryptionError, Exit, KeyName, Location, ProfileSecrets, Server, ServerError, ServerFacts, ServerHealth,
-    ServerHop, ServerHost, ServerId, ServerKey, ServerName, ServerSecrets, ServerUser, VaultId, check_route,
-    probe,
+    ServerHop, ServerHost, ServerId, ServerKey, ServerMode, ServerName, ServerSecrets, ServerUser, VaultId,
+    check_route, probe,
 };
 use rand::Rng;
 
@@ -113,10 +113,15 @@ pub(crate) fn verify_encrypted_location(
     ensure_server_encryption(&server)
 }
 
-/// Ensures `server` passed its check, is not `root`, and has `gocryptfs` + `/dev/fuse`.
+/// Ensures `server` passed its check, is not `root`, supports KVM microVMs, and has `gocryptfs` + `/dev/fuse`.
 pub(crate) fn ensure_server_encryption(server: &Server) -> Result<(), AppError> {
     if server.is_root() || !server.usable() {
         return Err(AppError::ServerUnusable(server.name.to_string()));
+    }
+    if !server.supports(ServerMode::MicroVm) {
+        return Err(AppError::DirectHostUnsupported {
+            feature: "disk encryption",
+        });
     }
     let has_gocryptfs = matches!(
         &server.health,
@@ -289,22 +294,65 @@ impl<P: ProfileStore, S: ServerStore, R: RemoteHost, K: ServerVault> ServersServ
         Ok(server)
     }
 
-    /// Where a new profile on server `id` lives: only on a non-root server whose
-    /// last check found nothing missing (ADR 0019: the VMM never runs as root).
+    /// Where a new profile on server `id` lives using its default mode (`MicroVm`
+    /// on KVM servers, `DirectHost` on non-KVM VPS). Enforces `1 VPS = 1 profile`
+    /// whenever `DirectHost` is involved (ADR 0032).
     pub fn place(&self, id: &ServerId) -> Result<Location, AppError> {
+        let (location, _) = self.place_with_mode(id, None)?;
+        Ok(location)
+    }
+
+    /// Resolves `(Location, ServerMode)` for a new profile on server `id`.
+    /// - `requested == None` picks `server.default_mode()` (`MicroVm` when KVM works, `DirectHost` otherwise).
+    /// - `requested == Some(mode)` verifies the server supports `mode`.
+    /// - Enforces the strict `1 VPS = 1 profile` invariant for `DirectHost` (no second profile
+    ///   and no mixing `DirectHost` with `MicroVm` on the same VPS).
+    pub fn place_with_mode(
+        &self,
+        id: &ServerId,
+        requested: Option<ServerMode>,
+    ) -> Result<(Location, ServerMode), AppError> {
         let server = self.get(id)?;
         if server.is_root() || !server.usable() {
             return Err(AppError::ServerUnusable(server.name.to_string()));
         }
-        Ok(Location::Server(server.id))
+        let mode = match requested {
+            Some(m) if server.supports(m) => m,
+            Some(_) => return Err(AppError::ServerUnusable(server.name.to_string())),
+            None => server
+                .default_mode()
+                .ok_or_else(|| AppError::ServerUnusable(server.name.to_string()))?,
+        };
+        let existing: Vec<_> = self
+            .profiles
+            .list()
+            .step("read the profiles")?
+            .into_iter()
+            .filter(|p| p.location.server() == Some(&server.id))
+            .collect();
+        if mode.is_direct_host() {
+            if let Some(first) = existing.first() {
+                return Err(AppError::ServerDirectHostLimit {
+                    server: server.name.to_string(),
+                    existing: first.name.clone(),
+                });
+            }
+        } else if let Some(direct) = existing.iter().find(|p| p.is_direct_host()) {
+            return Err(AppError::ServerDirectHostLimit {
+                server: server.name.to_string(),
+                existing: direct.name.clone(),
+            });
+        }
+        Ok((Location::Server(server.id), mode))
     }
 
     /// Like [`Self::place`], also requiring `gocryptfs` and `/dev/fuse` from
-    /// the server's last check (ADR 0019, Phase 5a).
+    /// the server's last check (ADR 0019, Phase 5a; `MicroVm` only).
     pub fn place_encrypted(&self, id: &ServerId) -> Result<Location, AppError> {
         let server = self.get(id)?;
         ensure_server_encryption(&server)?;
-        Ok(Location::Server(server.id))
+        let (location, _) = self.place_with_mode(id, Some(ServerMode::MicroVm))?;
+        Ok(location)
     }
 
     /// Forgets the server: its connection, its secrets, its record. Refused

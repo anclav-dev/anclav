@@ -15,7 +15,7 @@ use zeroize::Zeroizing;
 use crate::crypt::{Crypt, proc_mounts_has};
 use crate::machine::Units;
 use crate::place::System;
-use crate::unit::UNIT_PATTERN;
+use crate::unit::{DIRECT_UNIT_PATTERN, UNIT_PATTERN};
 
 const PROC_MOUNTS: &str = "/proc/mounts";
 /// Linux kernel boot id, refreshed on every reboot (ADR 0019, Phase 6).
@@ -78,6 +78,7 @@ impl System for Linux {
                 "--no-legend",
                 "--state=active,activating,deactivating,reloading",
                 UNIT_PATTERN,
+                DIRECT_UNIT_PATTERN,
             ],
         )?;
         Ok(said

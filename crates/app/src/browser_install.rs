@@ -25,7 +25,7 @@ impl<S: ProfileStore, R: MachineRuntime, I: ImageCatalog> BrowserService<'_, S, 
         }
         let locked = Locked::take(self.store, id)?;
         let (profile, ()) = locked.update(|p| {
-            if on {
+            if on && !p.is_direct_host() {
                 let image = bootable_image(self.images, self.runtime)?;
                 if image.browser_layer.is_none() {
                     return Err(AppError::NoBrowser(id.clone()));

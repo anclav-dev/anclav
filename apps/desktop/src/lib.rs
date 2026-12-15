@@ -23,6 +23,7 @@ mod browser_settings;
 mod browser_shape;
 mod browser_transfer;
 mod browser_update;
+mod browser_vault_paste;
 mod browser_window;
 mod browser_ws;
 mod bundle;
@@ -212,6 +213,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     follow::start(app.handle().clone());
     remote_sync::start(app.handle().clone());
     old_images::tidy_soon(app.handle().clone());
+    clipboard_files::sweep_stale_paste_dirs_soon();
     agent_ssh::refresh_soon(app.handle().clone());
     settings::prune_logs_soon(app.handle().clone());
     terminate::quit_on_terminate(app.handle());
@@ -255,6 +257,8 @@ pub fn run() -> tauri::Result<()> {
                 .core
                 .detach_idle_local_containers(|id| shared.machines.doing(id.as_str()).is_some());
             shared.terminals.close_all();
+            shared.views.close_all();
+            shared.transfers.clear_picked();
         }
         _ => {}
     });

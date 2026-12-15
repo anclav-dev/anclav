@@ -187,3 +187,48 @@ fn unrelated_settings_edit_preserves_bitwarden_session_while_clear_memory_caches
         anclav_app::StoreState::Locked
     );
 }
+
+#[test]
+fn new_scope_copies_profile_server_and_proxy_secrets_for_external_stores() {
+    use anclav_app::{ProxyVault, ServerVault};
+    use anclav_domain::{PrivateKey, ProxyId, ProxySecrets, ServerId, ServerSecrets};
+
+    let dir = tempfile::tempdir().unwrap();
+    let fake = manager_fakes::op(dir.path());
+    let layout = Layout::new(dir.path());
+    FsSettings::new(layout.clone())
+        .update(|s| s.secrets.kind = StoreKind::OnePassword)
+        .unwrap();
+
+    let mut vault = Vault::for_external_tests(&layout, "0011223344556677", dirs_of(&fake.bin));
+    let mut rng = rand::rngs::StdRng::seed_from_u64(42);
+    let profile_key = VaultId::generate(&mut rng);
+    let server_id = ServerId::generate(&mut rng);
+    let proxy_id = ProxyId::generate(&mut rng);
+
+    let profile_sec = secrets();
+    let server_sec = ServerSecrets {
+        key: Some(PrivateKey("ssh-ed25519-test".into())),
+        ..ServerSecrets::default()
+    };
+    let proxy_sec = ProxySecrets {
+        password: Some("proxy-pass-42".into()),
+    };
+    SecretVault::set(&vault, &profile_key, &profile_sec).unwrap();
+    ServerVault::set(&vault, &server_id, &server_sec).unwrap();
+    ProxyVault::set(&vault, &proxy_id, &proxy_sec).unwrap();
+
+    let old_scope = vault.scope().to_owned();
+    vault
+        .new_scope(
+            &layout,
+            std::slice::from_ref(&profile_key),
+            std::slice::from_ref(&server_id),
+            std::slice::from_ref(&proxy_id),
+        )
+        .unwrap();
+    assert_ne!(vault.scope(), old_scope);
+    assert_eq!(SecretVault::get(&vault, &profile_key).unwrap(), profile_sec);
+    assert_eq!(ServerVault::get(&vault, &server_id).unwrap(), server_sec);
+    assert_eq!(ProxyVault::get(&vault, &proxy_id).unwrap(), proxy_sec);
+}

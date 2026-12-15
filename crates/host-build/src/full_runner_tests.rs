@@ -252,3 +252,61 @@ fn restricted_runner_refuses_open_with_typed_requires_full_mode_error() {
     assert!(matches!(err, HostBuildError::RequiresFullMode { .. }));
     assert_eq!(err.to_string(), "opening apps requires Full host bridge mode");
 }
+
+#[test]
+fn local_full_mac_populates_host_env_even_under_cleared_vmm_environment() {
+    use std::collections::HashMap;
+    use std::ffi::OsString;
+
+    let tmp = TempDir::new().unwrap();
+    let fake_home = tmp.path().join("home");
+    let project = fake_home.join("proj");
+    let tool_bin = tmp.path().join("bin");
+    fs::create_dir_all(&project).unwrap();
+    fs::create_dir_all(&tool_bin).unwrap();
+    let canonical_home = fs::canonicalize(&fake_home).unwrap();
+
+    // Without ~/.cargo or ~/.rustup: core env vars are still populated, toolchain vars omitted.
+    let runner = full_runner(&tool_bin, &fake_home);
+    let cmd = runner.build_command(&tool_bin.join("swift"), &["build".into()], &project);
+    let env: HashMap<OsString, Option<OsString>> = cmd
+        .get_envs()
+        .map(|(k, v)| (k.to_os_string(), v.map(std::ffi::OsStr::to_os_string)))
+        .collect();
+    assert_eq!(
+        env.get(std::ffi::OsStr::new("HOME")),
+        Some(&Some(canonical_home.as_os_str().to_os_string()))
+    );
+    assert_eq!(
+        env.get(std::ffi::OsStr::new("USER")),
+        Some(&Some(OsString::from("aliceuser")))
+    );
+    assert_eq!(
+        env.get(std::ffi::OsStr::new("LOGNAME")),
+        Some(&Some(OsString::from("aliceuser")))
+    );
+    let tmpdir = env
+        .get(std::ffi::OsStr::new("TMPDIR"))
+        .and_then(|v| v.as_ref())
+        .unwrap();
+    assert!(Path::new(tmpdir).is_dir(), "TMPDIR must point to an existing dir");
+    assert!(!env.contains_key(std::ffi::OsStr::new("CARGO_HOME")));
+    assert!(!env.contains_key(std::ffi::OsStr::new("RUSTUP_HOME")));
+
+    // When ~/.cargo and ~/.rustup exist, CARGO_HOME and RUSTUP_HOME are populated.
+    fs::create_dir_all(fake_home.join(".cargo")).unwrap();
+    fs::create_dir_all(fake_home.join(".rustup")).unwrap();
+    let cmd_with_rust = runner.build_command(&tool_bin.join("cargo"), &["build".into()], &project);
+    let env_with_rust: HashMap<OsString, Option<OsString>> = cmd_with_rust
+        .get_envs()
+        .map(|(k, v)| (k.to_os_string(), v.map(std::ffi::OsStr::to_os_string)))
+        .collect();
+    assert_eq!(
+        env_with_rust.get(std::ffi::OsStr::new("CARGO_HOME")),
+        Some(&Some(canonical_home.join(".cargo").into_os_string()))
+    );
+    assert_eq!(
+        env_with_rust.get(std::ffi::OsStr::new("RUSTUP_HOME")),
+        Some(&Some(canonical_home.join(".rustup").into_os_string()))
+    );
+}

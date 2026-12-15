@@ -3,8 +3,8 @@
 //! extension, `~/.ssh/config` integration), git version/hooks checks, orphan
 //! secret cleanup (`--yes`), and copied data directory re-scoping (`--new-scope`).
 
-use anclav_app::{MachineRuntime, SecretStore, SecretVault, StoreState};
-use anclav_domain::VaultId;
+use anclav_app::{MachineRuntime, ProxyStore, SecretStore, SecretVault, ServerStore, StoreState};
+use anclav_domain::{ProxyId, ServerId, VaultId};
 use anclav_ssh::{HostEntries, IncludeLine};
 use anclav_store_fs::Store;
 use anclav_store_fs::diagnostics::{DoctorInput, DoctorReport, SecretStoreProbe, run_checks};
@@ -31,6 +31,44 @@ pub struct DoctorArgs {
     pub offline: bool,
 }
 
+fn apply_new_scope(ctx: &mut Ctx) -> Result<usize> {
+    let mut keys: Vec<VaultId> = ctx
+        .profile_service()
+        .list()?
+        .into_iter()
+        .filter_map(|p| p.vault_id)
+        .collect();
+    let profile_count = keys.len();
+    if ctx
+        .settings
+        .load()
+        .unwrap_or_default()
+        .default_entry
+        .has_secrets()
+    {
+        keys.push(VaultId::default_entry());
+    }
+    if SecretVault::get(&*ctx.vault, &VaultId::ip_reputation()).is_ok_and(|s| !s.is_empty()) {
+        keys.push(VaultId::ip_reputation());
+    }
+    let server_ids: Vec<ServerId> = ctx
+        .servers
+        .list()
+        .map_err(anyhow::Error::from_boxed)?
+        .into_iter()
+        .map(|s| s.id)
+        .collect();
+    let proxy_ids: Vec<ProxyId> = ctx
+        .proxies
+        .list()
+        .map_err(anyhow::Error::from_boxed)?
+        .into_iter()
+        .map(|p| p.id)
+        .collect();
+    ctx.new_scope(&keys, &server_ids, &proxy_ids)?;
+    Ok(profile_count)
+}
+
 /// Runs all doctor checks and prints human or JSON output.
 /// Returns `Ok(true)` when no check failed, or `Ok(false)` when any check is `[fail]`.
 pub fn run(ctx: &mut Ctx, args: &DoctorArgs) -> Result<bool> {
@@ -41,27 +79,7 @@ pub fn run(ctx: &mut Ctx, args: &DoctorArgs) -> Result<bool> {
         }
     }
     let new_scope_copied = if args.new_scope {
-        let mut keys: Vec<VaultId> = ctx
-            .profile_service()
-            .list()?
-            .into_iter()
-            .filter_map(|p| p.vault_id)
-            .collect();
-        let profile_count = keys.len();
-        if ctx
-            .settings
-            .load()
-            .unwrap_or_default()
-            .default_entry
-            .has_secrets()
-        {
-            keys.push(VaultId::default_entry());
-        }
-        if SecretVault::get(&*ctx.vault, &VaultId::ip_reputation()).is_ok_and(|s| !s.is_empty()) {
-            keys.push(VaultId::ip_reputation());
-        }
-        ctx.new_scope(&keys)?;
-        Some(profile_count)
+        Some(apply_new_scope(ctx)?)
     } else {
         None
     };

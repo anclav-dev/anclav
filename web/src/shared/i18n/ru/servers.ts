@@ -135,4 +135,51 @@ export const ruServers: Record<string, string> = {
   'Add {user} to the kvm group, then log in again:': 'Добавьте {user} в группу kvm, затем войдите заново:',
   'Machines run as the user’s services. Enable lingering for {user}:': 'Машины работают как пользовательские службы. Включите lingering для {user}:',
   '«Install» turns lingering on; if the server refuses, run for {user}:': '«Установить» включает lingering; если сервер откажет, выполните для {user}:',
+  'Connect a remote server': 'Подключить удалённый сервер',
+  'No local VM runtime installed. Remote servers work without it.':
+    'Локальный образ VM не установлен. Удалённые серверы работают без него.',
+  'No VM runtime installed yet. Finish setup or connect a remote server.':
+    'Образ VM ещё не установлен. Завершите настройку или подключите удалённый сервер.',
+  'KVM · MicroVMs': 'KVM · Микро-VM',
+  'Direct VPS': 'Direct VPS',
+  'Direct VPS · 1 profile': 'Direct VPS · 1 профиль',
+  'Direct VPS network · Host Vault proxy': 'Сеть Direct VPS · Vault-прокси с хоста',
+  'Server': 'Сервер',
+  '1 profile per VPS': '1 профиль на VPS',
+  'Host hardware': 'Железо хоста',
+  'Uses VPS CPU, RAM, and disk directly. MicroVM resource sizing and microVM disk encryption require KVM.':
+    'Использует CPU, RAM и диск VPS напрямую. Настройка ресурсов и шифрование диска микро-VM требуют KVM.',
+  'Direct VPS network': 'Сеть Direct VPS',
+  'VPS address': 'Адрес VPS',
+  'Outbound traffic uses the VPS network directly (no smoltcp fail-closed virtual NIC).':
+    'Исходящий трафик идёт через сеть VPS напрямую (без виртуальной NIC smoltcp fail-closed).',
+  'Host Vault proxy': 'Vault-прокси с хоста',
+  'API keys stay strictly in host RAM and are injected over an authenticated SSH reverse tunnel.':
+    'API-ключи хранятся только в памяти этого компьютера и подставляются через защищённый обратный SSH-туннель.',
+  'Bridge listening TCP servers on the VPS to 127.0.0.1 on this computer over SSH.':
+    'Проброс слушающих TCP-портов VPS на 127.0.0.1 этого компьютера по SSH.',
+  'Open Ports': 'Открыть Порты',
+  'Per-VM WireGuard, SOCKS5, and Tor fail-closed exits require a KVM microVM.':
+    'Выходы WireGuard, SOCKS5 и Tor в режиме fail-closed требуют микро-VM (KVM).',
+  'One-way SSH tunnel (this computer 127.0.0.1 → VPS loopback). The VPS still cannot reach this computer or its network.':
+    'Односторонний SSH-туннель (127.0.0.1 этого компьютера → loopback VPS). VPS не имеет доступа к этому компьютеру и его сети.',
+  'Requires microVM (KVM)': 'Требует микро-VM (KVM)',
+  'Direct VPS mode: browser traffic exits directly through the VPS network (no smoltcp fail-closed exit). Hardware MIDR_EL1 and Font ISO mounts require a KVM microVM.':
+    'Режим Direct VPS: трафик браузера идёт напрямую через сеть VPS (без smoltcp fail-closed). Аппаратный MIDR_EL1 и Font ISO требуют микро-VM (KVM).',
+  'Direct VPS mode (no /dev/kvm)': 'Режим Direct VPS (без /dev/kvm)',
+  'Direct VPS mode (Advanced)': 'Режим Direct VPS (Расширенно)',
+  'Run 1 profile directly on this server without a KVM microVM.':
+    'Запустить 1 профиль напрямую на этом сервере без микро-VM KVM.',
+  'Remote servers support full KVM microVMs or Direct VPS mode (1 profile per standard Linux VPS without /dev/kvm).':
+    'Удалённые серверы поддерживают полные микро-VM на KVM или режим Direct VPS (1 профиль на обычный Linux VPS без /dev/kvm).',
+  'No servers yet. Connect a Linux KVM server for multiple isolated microVMs, or any Linux VPS without KVM for Direct VPS mode (1 profile per VPS).':
+    'Серверов пока нет. Подключите Linux-сервер с KVM для нескольких микро-VM или любой Linux VPS без KVM в режиме Direct VPS (1 профиль на VPS).',
+  '1 VPS = 1 profile. Active: VPS isolation, .git/hooks quarantine, host Vault proxy & Request journal, Terminal, Files, Projects, Ports, Processes, Vault, AI agents & userspace Camoufox browser. Unavailable: multi-profile microVMs, VM sizing/encryption, fail-closed smoltcp exit & hardware Device Identity.':
+    '1 VPS = 1 профиль. Работает: изоляция VPS, карантин .git/hooks, Vault-прокси с хоста и журнал запросов, Терминал, Файлы, Проекты, Порты, Процессы, Сейф, ИИ-агенты и браузер Camoufox в userspace. Недоступно: несколько микро-VM, настройка/шифрование диска VM, fail-closed выход smoltcp и аппаратная персона.',
+  'Direct VPS mode (1 profile per VPS): runs directly on the server with host Vault proxy & Request journal, .git/hooks quarantine, Terminal, Files, Ports, Processes, Vault, AI agents & userspace Camoufox browser. Uses the VPS network directly; microVM sizing, disk encryption & hardware Device Identity require KVM.':
+    'Режим Direct VPS (1 профиль на VPS): работает напрямую на сервере с Vault-прокси с хоста и журналом запросов, карантином .git/hooks, Терминалом, Файлами, Портами, Процессами, Сейфом, ИИ-агентами и браузером Camoufox в userspace. Используется сеть VPS напрямую; настройка ресурсов VM, шифрование диска и аппаратная персона требуют KVM.',
+  '«{name}» runs in Direct VPS mode and already hosts «{existing}» (1 profile per VPS).':
+    'Сервер «{name}» работает в режиме Direct VPS и уже занят профилем «{existing}» (1 профиль на VPS).',
+  '{feature} is not available in Direct VPS mode.':
+    '{feature} недоступно в режиме Direct VPS.',
 }

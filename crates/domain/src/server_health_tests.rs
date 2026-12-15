@@ -24,16 +24,26 @@ fn a_linux_server_with_kvm_and_room_can_run_machines() {
 }
 
 #[test]
-fn a_vps_without_kvm_is_refused_with_that_reason() {
+fn a_vps_without_kvm_uses_direct_host_mode_and_reports_kvm_gap() {
     let facts = ServerFacts::parse(
         &GOOD
             .replace("kvm=usable", "kvm=missing")
             .replace("aarch64", "x86_64"),
     );
     assert_eq!(facts.problems(), vec![ServerProblem::NoKvm]);
+    assert!(facts.direct_problems().is_empty());
+    assert_eq!(facts.default_mode(), Some(ServerMode::DirectHost));
+    assert!(!facts.supports(ServerMode::MicroVm));
+    assert!(facts.supports(ServerMode::DirectHost));
+    assert!(facts.installable());
     assert!(!facts.supports_cpu_spoof());
+    let health = ServerHealth::Checked { facts };
+    assert!(health.usable());
+    assert_eq!(health.default_mode(), Some(ServerMode::DirectHost));
+
     let denied = ServerFacts::parse(&GOOD.replace("kvm=usable", "kvm=denied"));
     assert_eq!(denied.problems(), vec![ServerProblem::KvmDenied]);
+    assert_eq!(denied.default_mode(), Some(ServerMode::DirectHost));
     assert!(!denied.supports_cpu_spoof());
 }
 
@@ -69,8 +79,15 @@ fn lingering_off_blocks_machines_but_not_the_install_that_turns_it_on() {
     let facts = ServerFacts::parse(&GOOD.replace("linger=yes", "linger=no"));
     assert_eq!(facts.problems(), vec![ServerProblem::NoLinger]);
     assert!(facts.installable());
-    let no_kvm = ServerFacts::parse(&GOOD.replace("kvm=usable", "kvm=missing"));
-    assert!(!no_kvm.installable());
+    let no_kvm_no_linger = ServerFacts::parse(
+        &GOOD
+            .replace("kvm=usable", "kvm=missing")
+            .replace("linger=yes", "linger=no"),
+    );
+    assert!(no_kvm_no_linger.installable());
+    assert_eq!(no_kvm_no_linger.default_mode(), None);
+    let no_systemd = ServerFacts::parse(&GOOD.replace("systemd_user=yes", "systemd_user=no"));
+    assert!(!no_systemd.installable());
 }
 
 #[test]

@@ -124,6 +124,7 @@ impl Transport {
         path: &str,
         extra_headers: &[(&str, &str)],
     ) -> Result<serde_json::Value, FetchError> {
+        let req = build_http_request(host, path, extra_headers)?;
         let up = self.connect(host).await?;
         let name = ServerName::try_from(host)
             .map_err(|e| FetchError::Provider(format!("server name: {e}")))?
@@ -132,17 +133,6 @@ impl Transport {
             .connect(name, up.io)
             .await
             .map_err(|e| FetchError::Provider(format!("TLS handshake: {e}")))?;
-
-        let mut req = format!(
-            "GET {path} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: anclav\r\nAccept: application/json\r\nConnection: close\r\n"
-        );
-        for (k, v) in extra_headers {
-            req.push_str(k);
-            req.push_str(": ");
-            req.push_str(v);
-            req.push_str("\r\n");
-        }
-        req.push_str("\r\n");
 
         tls_stream
             .write_all(req.as_bytes())
@@ -174,6 +164,34 @@ impl Transport {
             code => Err(FetchError::Provider(format!("HTTP {code}"))),
         }
     }
+}
+
+pub(crate) fn build_http_request(
+    host: &str,
+    path: &str,
+    extra_headers: &[(&str, &str)],
+) -> Result<String, FetchError> {
+    let has_ctl = |s: &str| s.chars().any(char::is_control);
+    if host.is_empty() || has_ctl(host) || host.chars().any(char::is_whitespace) {
+        return Err(FetchError::Provider("invalid request host".into()));
+    }
+    if !path.starts_with('/') || has_ctl(path) || path.chars().any(char::is_whitespace) {
+        return Err(FetchError::Provider("invalid request path".into()));
+    }
+    let mut req = format!(
+        "GET {path} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: anclav\r\nAccept: application/json\r\nConnection: close\r\n"
+    );
+    for (k, v) in extra_headers {
+        if k.is_empty() || has_ctl(k) || k.chars().any(|c| c.is_whitespace() || c == ':') || has_ctl(v) {
+            return Err(FetchError::Provider("invalid request header".into()));
+        }
+        req.push_str(k);
+        req.push_str(": ");
+        req.push_str(v);
+        req.push_str("\r\n");
+    }
+    req.push_str("\r\n");
+    Ok(req)
 }
 
 pub(crate) fn parse_http_response(raw: &[u8]) -> Result<(u16, Vec<u8>), FetchError> {

@@ -33,6 +33,7 @@ fn row_at(id: &str, state: ProfileState, local: bool) -> Row {
             color: None,
             tags: Vec::new(),
             location: if local { "local" } else { "server" },
+            runtime_mode: anclav_domain::ServerMode::MicroVm,
             server_name: None,
             disk_mib: 8192,
             last_used: None,

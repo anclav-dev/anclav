@@ -2,7 +2,7 @@
    in its own window: the screen fills it and follows its size, takes the keys
    when it is shown, flashes on a visual bell, and its right click does what
    the settings say (its own menu, paste, or copy-or-paste). */
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 
 import type { TerminalSettings } from '~/shared/api'
 import { t } from '~/shared/i18n'
@@ -17,7 +17,7 @@ import type { TerminalView } from './view'
 
 const BELL_MS = 150
 
-export function TerminalSurface({ view, writable, bells, items, flush, className, children }: {
+export function TerminalSurface({ view, writable, bells, autoFocus = true, items, flush, className, children }: {
   view: TerminalView | null
   /** Edge to edge in a pane (`TerminalFrame`). */
   flush?: boolean
@@ -25,6 +25,8 @@ export function TerminalSurface({ view, writable, bells, items, flush, className
   writable: boolean
   /** Rings so far: each new one flashes the surface. */
   bells: number
+  /** Focus xterm on mount (`false` for unfocused split panes). */
+  autoFocus?: boolean
   /** The place's own menu items, after the terminal's. */
   items?: MenuEntry[]
   className?: string
@@ -33,6 +35,7 @@ export function TerminalSurface({ view, writable, bells, items, flush, className
 }) {
   const host = useRef<HTMLDivElement | null>(null)
   const settings = useTerminalSettings()
+  const shouldFocus = useEffectEvent(() => autoFocus)
 
   // The screen moves into this surface, fitted, drawn and taking the keys.
   useLayoutEffect(() => {
@@ -41,7 +44,7 @@ export function TerminalSurface({ view, writable, bells, items, flush, className
     view.mount(box)
     const frame = window.requestAnimationFrame(() => {
       view.fit()
-      view.term.focus()
+      if (shouldFocus()) view.term.focus()
     })
     const stop = observeResize(box, () => view.fit())
     return () => {

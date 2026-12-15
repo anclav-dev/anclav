@@ -24,6 +24,9 @@ const TIFF_TYPE: &str = "public.tiff";
 #[cfg(target_os = "macos")]
 const JPEG_TYPE: &str = "public.jpeg";
 
+/// Prefix for private temp directories staging pasted clipboard images.
+const PASTE_TEMP_PREFIX: &str = "anclav-paste-";
+
 /// Safety cap on raw in-memory clipboard image bytes (64 MiB).
 #[cfg(target_os = "macos")]
 const MAX_CLIPBOARD_IMAGE_BYTES: usize = 64 * 1024 * 1024;
@@ -111,9 +114,12 @@ fn read_macos(app: &AppHandle) -> ClipboardPayload {
             ] {
                 let kind = NSString::from_str(uti);
                 if let Some(data) = pb.dataForType(&kind) {
-                    let bytes = data.to_vec();
-                    if !bytes.is_empty() && bytes.len() <= MAX_CLIPBOARD_IMAGE_BYTES {
-                        return ClipboardPayload::Image { bytes, format };
+                    let len = data.len();
+                    if len > 0 && len <= MAX_CLIPBOARD_IMAGE_BYTES {
+                        return ClipboardPayload::Image {
+                            bytes: data.to_vec(),
+                            format,
+                        };
                     }
                 }
             }
@@ -170,7 +176,7 @@ fn convert_tiff_to_png(dir: &std::path::Path, tiff_bytes: &[u8], out_png: &std::
 fn create_private_temp_dir() -> Option<PathBuf> {
     let base = std::env::temp_dir();
     for _ in 0..8 {
-        let candidate = base.join(format!("anclav-paste-{:016x}", rng().random::<u64>()));
+        let candidate = base.join(format!("{PASTE_TEMP_PREFIX}{:016x}", rng().random::<u64>()));
         let mut builder = DirBuilder::new();
         #[cfg(unix)]
         {
@@ -182,6 +188,30 @@ fn create_private_temp_dir() -> Option<PathBuf> {
         }
     }
     None
+}
+
+/// Removes stale `anclav-paste-*` directories left behind in `temp_dir` after a
+/// crash or abrupt exit. Runs on a background thread at app startup.
+pub fn sweep_stale_paste_dirs_soon() {
+    std::thread::spawn(|| {
+        sweep_stale_paste_dirs_in(&std::env::temp_dir());
+    });
+}
+
+pub(crate) fn sweep_stale_paste_dirs_in(base: &std::path::Path) {
+    let Ok(entries) = std::fs::read_dir(base) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        if !name.to_str().is_some_and(|n| n.starts_with(PASTE_TEMP_PREFIX)) {
+            continue;
+        }
+        let path = entry.path();
+        if std::fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_dir()) {
+            let _ = std::fs::remove_dir_all(&path);
+        }
+    }
 }
 
 fn write_private_file(path: &std::path::Path, bytes: &[u8]) -> bool {
@@ -253,5 +283,23 @@ mod tests {
         assert_eq!(path.extension().and_then(|e| e.to_str()), Some("png"));
         let _ = std::fs::remove_dir_all(&dir);
         assert!(!dir.exists());
+    }
+
+    #[test]
+    fn sweep_stale_paste_dirs_removes_only_paste_dirs() {
+        let tmp = tempfile::tempdir().unwrap();
+        let stale = tmp.path().join("anclav-paste-deadbeef00000001");
+        let keep_dir = tmp.path().join("other-dir");
+        let keep_file = tmp.path().join("anclav-paste-not-a-dir");
+        std::fs::create_dir(&stale).unwrap();
+        std::fs::write(stale.join("pasted.png"), b"png").unwrap();
+        std::fs::create_dir(&keep_dir).unwrap();
+        std::fs::write(&keep_file, b"keep").unwrap();
+
+        sweep_stale_paste_dirs_in(tmp.path());
+
+        assert!(!stale.exists(), "stale paste dir should be removed");
+        assert!(keep_dir.exists(), "unrelated dir must remain");
+        assert!(keep_file.exists(), "non-directory must remain");
     }
 }

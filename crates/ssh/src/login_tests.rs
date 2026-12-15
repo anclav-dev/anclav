@@ -165,6 +165,7 @@ fn login_to(machines: &Machines) -> Login {
         endpoint_keys: std::collections::BTreeSet::new(),
         variables: std::collections::BTreeSet::new(),
         location: Location::Local,
+        runtime_mode: anclav_domain::ServerMode::MicroVm,
         encrypted: false,
         journal: anclav_domain::JournalSettings::default(),
         folder: None,
@@ -247,6 +248,10 @@ fn paths_with_spaces_quotes_and_percent_survive_ssh() {
         "\"/Users/a/Library/Application Support/Anclav/run/x%%h/mux\""
     );
     assert!(config_path(Path::new("/a\"b")).is_err());
+    for bad in ["/a\nb", "/a\rb", "/a\tb", "/a\x1bb"] {
+        assert!(config_path(Path::new(bad)).is_err(), "{bad:?}");
+        assert!(shell_word(Path::new(bad)).is_err(), "{bad:?}");
+    }
     assert_eq!(
         shell_word(Path::new("/opt/it's here/anclav")).unwrap(),
         "'/opt/it'\\''s here/anclav'"
@@ -328,6 +333,7 @@ fn local_and_server_proxy_commands_both_include_profile_flag() {
         endpoint_keys: std::collections::BTreeSet::new(),
         variables: std::collections::BTreeSet::new(),
         location: Location::Server(ServerId::try_from("0123456789abcdef").unwrap()),
+        runtime_mode: anclav_domain::ServerMode::MicroVm,
         encrypted: false,
         journal: anclav_domain::JournalSettings::default(),
         folder: None,

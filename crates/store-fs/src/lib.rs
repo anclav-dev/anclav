@@ -44,8 +44,10 @@ mod legacy;
 #[cfg(not(target_os = "macos"))]
 pub mod linux_keyring;
 mod local_crypt;
-#[cfg(not(target_os = "macos"))]
+#[cfg(any(not(target_os = "macos"), test))]
 mod local_crypt_linux;
+#[cfg(target_os = "macos")]
+mod local_crypt_macos;
 mod local_vault;
 #[cfg(test)]
 mod manager_fakes;

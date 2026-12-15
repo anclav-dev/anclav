@@ -347,7 +347,7 @@ export function App() {
       <ProgramPageDialog />
       <StartGate />
       <StartResourceHost />
-      <ImageGate reopenTick={setupTick} onInstalled={onImageInstalled} onCreateFirstProfile={newProfile} />
+      <ImageGate reopenTick={setupTick} onInstalled={onImageInstalled} onCreateFirstProfile={newProfile} onConnectServer={() => { requestSpotlight('settings:servers'); openSettingsSection('machines') }} />
       <UnlockStoreHost />
       <CloseGuard />
       <SwipeNavigation canBack={canGoBack} canForward={canGoForward} onBack={stepBack} onForward={stepForward} />

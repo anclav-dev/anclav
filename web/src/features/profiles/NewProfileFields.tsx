@@ -113,7 +113,14 @@ export function LocationField({
             label={t('Server')}
             value={server}
             onChange={onServer}
-            options={servers.map(x => ({ value: x.id, label: x.name, icon: <ServerIcon aria-hidden /> }))}
+            options={servers.map(x => ({
+              value: x.id,
+              label: x.name,
+              icon: <ServerIcon aria-hidden />,
+              badge: !x.supportsMicroVm && x.supportsDirectHost
+                ? <Badge size="sm" variant="secondary">{t('Direct VPS')}</Badge>
+                : undefined,
+            }))}
           />
         ) : null}
       </div>

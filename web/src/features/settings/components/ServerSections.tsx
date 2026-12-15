@@ -53,7 +53,12 @@ function serverSummary(server: ServerView): string {
     : h.state === 'checked'
       ? (server.usable ? t('Ready') : t('Machines cannot run here'))
       : t('Not checked yet')
-  const parts: string[] = [state, `${server.user}@${server.host}:${server.port}`]
+  const modeTag = server.supportsMicroVm
+    ? t('KVM · MicroVMs')
+    : server.supportsDirectHost
+      ? t('Direct VPS · 1 profile')
+      : null
+  const parts: string[] = [state, ...(modeTag ? [modeTag] : []), `${server.user}@${server.host}:${server.port}`]
   if (server.profiles.length > 0) {
     parts.push(tn(server.profiles.length, { one: '{n} profile', other: '{n} profiles' }))
   }
@@ -128,12 +133,12 @@ export function ServerSettings({ layoutReady = true }: { layoutReady?: boolean }
         >
           <SettingsNote>
             <p className="text-xs text-muted-foreground">
-              {t('Remote KVM servers are currently in Beta. All features remain active while remote management continues to mature.')}
+              {t('Remote servers support full KVM microVMs or Direct VPS mode (1 profile per standard Linux VPS without /dev/kvm).')}
             </p>
           </SettingsNote>
           {list.length === 0 ? (
             <SettingsNote>
-              {t('No servers yet. A profile made on a server runs there around the clock; the server needs Linux with KVM.')}
+              {t('No servers yet. Connect a Linux KVM server for multiple isolated microVMs, or any Linux VPS without KVM for Direct VPS mode (1 profile per VPS).')}
             </SettingsNote>
           ) : (
             list.map(s => (
@@ -188,9 +193,20 @@ function RootUserRow({ server, onChange }: { server: ServerView; onChange: (s: S
 }
 
 function ServerProblemsRows({ server }: { server: ServerView }) {
+  const isDirectOnly = !server.supportsMicroVm && server.supportsDirectHost
+  const visible = isDirectOnly
+    ? (server.directProblems ?? server.health.problems.filter(p => p !== 'noKvm' && p !== 'kvmDenied'))
+    : server.health.problems
   return (
     <>
-      {server.health.problems.map(p => {
+      {isDirectOnly ? (
+        <SettingsRow
+          title={t('Direct VPS mode (no /dev/kvm)')}
+          icon={<ServerIcon />}
+          description={t('1 VPS = 1 profile. Active: VPS isolation, .git/hooks quarantine, host Vault proxy & Request journal, Terminal, Files, Projects, Ports, Processes, Vault, AI agents & userspace Camoufox browser. Unavailable: multi-profile microVMs, VM sizing/encryption, fail-closed smoltcp exit & hardware Device Identity.')}
+        />
+      ) : null}
+      {visible.map(p => {
         const info = serverProblemInfo(p, server.user)
         return (
           <SettingsRow key={p} title={info.title} icon={<TriangleAlertIcon className="text-warning" />}
@@ -200,6 +216,19 @@ function ServerProblemsRows({ server }: { server: ServerView }) {
         )
       })}
     </>
+  )
+}
+
+function ServerTitle({ server }: { server: ServerView }) {
+  return (
+    <span className="inline-flex min-w-0 items-center gap-2">
+      <VisibleText text={server.name} />
+      {server.health.state === 'checked' && server.supportsMicroVm ? (
+        <Badge size="sm" variant="quiet">{t('KVM · MicroVMs')}</Badge>
+      ) : server.health.state === 'checked' && server.supportsDirectHost ? (
+        <Badge size="sm" variant="secondary">{t('Direct VPS · 1 profile')}</Badge>
+      ) : null}
+    </span>
   )
 }
 
@@ -232,7 +261,7 @@ function ServerFoldRow({ server, open, onOpenChange, onChange, onRemoved }: {
       <FoldRow
         icon={<ServerIcon />}
         tone={serverTone(server, Boolean(restart))}
-        title={<VisibleText text={server.name} />}
+        title={<ServerTitle server={server} />}
         label={server.name}
         summary={<VisibleText text={serverSummary(server)} />}
         open={open}

@@ -109,6 +109,7 @@ fn build_cloned_profile(src: &Profile, id: ProfileId, name: String, vault_id: Va
         claude_code_endpoint: src.claude_code_endpoint.clone(),
         variables: BTreeSet::new(),
         location: Location::Local,
+        runtime_mode: anclav_domain::ServerMode::MicroVm,
         encrypted: src.encrypted,
         journal: src.journal,
         folder: src.folder.clone(),

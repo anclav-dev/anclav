@@ -15,7 +15,7 @@ use crate::layout::{IMAGE_DOWNLOADS, Layout, RUN_NAME_HEX};
 use crate::profiles::PROFILE_FILE;
 
 /// The data directory's files Anclav writes, by name.
-const DATA_FILES: [&str; 24] = [
+const DATA_FILES: [&str; 25] = [
     "settings.json",
     "settings.lock",
     "secrets.lock",
@@ -24,6 +24,7 @@ const DATA_FILES: [&str; 24] = [
     "vault.enc",
     "vault.lock",
     "servers.json",
+    "servers.lock",
     "server-autostart.json",
     "server-autostart.lock",
     "proxies.json",
@@ -95,7 +96,11 @@ impl Holds {
                 name == IMAGES_CURRENT
                     || path.join(IMAGE_MANIFEST).is_file()
                     || (name == IMAGE_DOWNLOADS && !path.is_symlink() && path.is_dir())
-                    || (name.starts_with('.') && name.ends_with(IMPORTING) && path.is_dir())
+                    || (name.starts_with('.')
+                        && (name.ends_with(IMPORTING)
+                            || name.contains(".importing-")
+                            || name.contains(".backup-"))
+                        && path.is_dir())
             }
             Self::Cache => name == "harnesses" && !path.is_symlink() && path.is_dir(),
             Self::Profiles => path.join(PROFILE_FILE).is_file(),

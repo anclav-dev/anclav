@@ -7,8 +7,7 @@
    whole window (`global`) or on a profile's page, for that profile
    (`profile`); a conflict is two actions on the same shortcut: we show it,
    and the first in the list fires. ⌘1…⌘9 (the profiles in the sidebar's
-   order), ⌘W (the tab shown in the work area's focused group) and ⌃1…⌃3
-   (its groups; Alt elsewhere) are fixed:
+   order) and ⌘W (the focused tab) are fixed:
    shown, not rebound.
 
    While the person types (a field, an editable area, the terminal) only the
@@ -48,8 +47,6 @@ export const KEY_ACTIONS: KeyAction[] = [
   { id: 'files.show', label: t('Files'), scope: 'profile', default: 'mod+shift+f', whileTyping: true },
   { id: 'browser.show', label: t('Browser'), scope: 'profile', default: 'mod+shift+b', whileTyping: true },
   { id: 'pane.close', label: t('Close the tab'), scope: 'global', default: '', fixed: 'mod+w', whileTyping: true },
-  // VS Code's ⌘1…⌘3; here ⌘1…⌘9 are the profiles', so ⌃ on Mac (Alt elsewhere).
-  { id: 'group.nth', label: t('Groups 1–3 of the work area'), scope: 'profile', default: '', fixed: isMacPlatform() ? 'ctrl+1…3' : 'alt+1…3', whileTyping: true },
 ]
 
 export const SCOPE_LABEL: Record<KeyScope, string> = {
@@ -64,15 +61,6 @@ export function profileNumberOf(e: KeyEventLike, isMac = true): number | null {
   if (!mod || e.altKey || e.shiftKey) return null
   const n = Number(keyOf(e))
   return Number.isInteger(n) && n >= 1 && n <= 9 ? n : null
-}
-
-/** ⌃1…⌃3 on Mac (Alt+1…3 elsewhere) with nothing else held: a group of the
- *  work area, from 1; `null` for any other press. */
-export function groupNumberOf(e: KeyEventLike, isMac = true): number | null {
-  const held = isMac ? e.ctrlKey && !e.metaKey && !e.altKey : e.altKey && !e.ctrlKey && !e.metaKey
-  if (!held || e.shiftKey) return null
-  const n = Number(keyOf(e))
-  return Number.isInteger(n) && n >= 1 && n <= 3 ? n : null
 }
 
 /** ⌘W (Ctrl+W elsewhere) with nothing else held: closes the focused pane. */

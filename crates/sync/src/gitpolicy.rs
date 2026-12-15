@@ -65,22 +65,77 @@ impl std::fmt::Debug for GitContext<'_> {
     }
 }
 
+fn is_lock(name: &str) -> bool {
+    std::path::Path::new(name)
+        .extension()
+        .is_some_and(|e| e == "lock")
+}
+
+/// Inside `.git/modules/**`: submodule names can span any number of path segments
+/// (e.g. `libs/foo`, `vendor/logs`, `src/objects`, or nested `a/modules/b/c`), so
+/// dangerous git entries are matched by tail/component first and never fall through
+/// to `Both`.
+fn inside_modules(rest: &[&str], is_dir: bool) -> GitKind {
+    if rest.is_empty() {
+        return GitKind::Both;
+    }
+    if rest.last().is_some_and(|n| is_lock(n)) {
+        return GitKind::Never;
+    }
+    if rest
+        .iter()
+        .any(|&s| matches!(s, "hooks" | "info" | "worktrees" | "remotes" | "branches"))
+        || matches!(
+            rest.last().copied(),
+            Some("config" | "config.worktree" | "gitdir" | "commondir")
+        )
+    {
+        return GitKind::HostOnly;
+    }
+    let sub = match rest.iter().rposition(|&s| s == "modules") {
+        Some(i) => &rest[i + 1..],
+        None => rest,
+    };
+    if sub.is_empty() {
+        return GitKind::Both;
+    }
+    if sub.len() == 1 {
+        return if is_dir { GitKind::Both } else { GitKind::HostOnly };
+    }
+    let last = sub[sub.len() - 1];
+    if !is_dir && last == "index" {
+        return GitKind::Never;
+    }
+    if let Some(marker) = sub[1..]
+        .iter()
+        .rev()
+        .find(|&&s| matches!(s, "objects" | "logs" | "refs"))
+    {
+        return match *marker {
+            "refs" => GitKind::Ref,
+            _ => GitKind::Both,
+        };
+    }
+    if REF_FILES.contains(&last) {
+        return GitKind::Ref;
+    }
+    if DATA_FILES.contains(&last) || is_dir {
+        return GitKind::Both;
+    }
+    GitKind::HostOnly
+}
+
 /// Inside a git directory, `rel` (folded) being the path below it.
-fn inside(rel: &[String]) -> GitKind {
+fn inside(rel: &[String], is_dir: bool) -> GitKind {
     let rel: Vec<&str> = rel.iter().map(String::as_str).collect();
     // Names are folded (lower case) already.
-    let lock = |name: &&str| {
-        std::path::Path::new(name)
-            .extension()
-            .is_some_and(|e| e == "lock")
-    };
     match rel.as_slice() {
-        // A submodule's own git directory: the same rules inside it.
-        ["modules", _name, rest @ ..] => inside(&rest.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>()),
-        r if r == ["index"] || r.last().is_some_and(lock) => GitKind::Never,
+        // A submodule's own git directory (at arbitrary segment depth).
+        ["modules", rest @ ..] => inside_modules(rest, is_dir),
+        r if r == ["index"] || r.last().is_some_and(|n| is_lock(n)) => GitKind::Never,
         // `alternates` would point git at objects anywhere on the Mac.
         ["objects", "info", ..] => GitKind::HostOnly,
-        [] | ["modules"] | ["objects" | "logs", ..] => GitKind::Both,
+        [] | ["objects" | "logs", ..] => GitKind::Both,
         ["refs", ..] => GitKind::Ref,
         [name] if REF_FILES.contains(name) => GitKind::Ref,
         [name] if DATA_FILES.contains(name) => GitKind::Both,
@@ -140,7 +195,7 @@ pub fn git_kind(path: &str, entry_kind: EntryKind, ctx: &GitContext<'_>) -> GitK
         if !dot_git && rel.len() == 1 && rel[0] == "head" {
             return GitKind::HostOnly;
         }
-        let kind = inside(rel);
+        let kind = inside(rel, is_dir);
         // Never sync symlinks inside a repository (e.g. `.git/objects -> ../x`).
         if is_symlink && kind != GitKind::Never {
             return GitKind::HostOnly;
@@ -164,9 +219,13 @@ pub fn git_kind(path: &str, entry_kind: EntryKind, ctx: &GitContext<'_>) -> GitK
 pub fn is_git_config(path: &str) -> bool {
     let folded: Vec<String> = path.split('/').map(fold).collect();
     folded.iter().rposition(|p| p == ".git").is_some_and(|i| {
-        let mut rel = &folded[i + 1..];
-        while rel.len() > 2 && rel[0] == "modules" {
-            rel = &rel[2..];
+        let rel = &folded[i + 1..];
+        if rel.first().map(String::as_str) == Some("modules") {
+            let rest = &rel[1..];
+            let Some((last, parents)) = rest.split_last() else {
+                return false;
+            };
+            return !parents.is_empty() && matches!(last.as_str(), "config" | "config.worktree");
         }
         match rel {
             [name] => matches!(name.as_str(), "config" | "config.worktree"),
@@ -174,6 +233,28 @@ pub fn is_git_config(path: &str) -> bool {
             _ => false,
         }
     })
+}
+
+/// Byte index of the closing `]` of a `[section]` / `[section "sub"]` header.
+fn section_header_end(t: &str) -> Option<usize> {
+    let mut in_quotes = false;
+    let mut escaped = false;
+    for (i, b) in t.bytes().enumerate() {
+        if escaped {
+            escaped = false;
+        } else if in_quotes {
+            if b == b'\\' {
+                escaped = true;
+            } else if b == b'"' {
+                in_quotes = false;
+            }
+        } else if b == b'"' {
+            in_quotes = true;
+        } else if b == b']' {
+            return Some(i);
+        }
+    }
+    None
 }
 
 /// Whether a git config line ends with an unescaped trailing `\` continuation.
@@ -196,14 +277,24 @@ pub fn without_credentials(config: &str, keep_user: bool) -> String {
             continue;
         }
         let t = line.trim_start();
+        let mut entry = t;
+        let mut section_end = None;
         if t.starts_with('[') {
             let header = t.to_ascii_lowercase();
             dropping = header.starts_with("[credential")
                 || (header.starts_with("[url") && t.contains('@'))
                 || (!keep_user && header.starts_with("[user"));
+            if let Some(close) = section_header_end(t) {
+                section_end = Some(close);
+                entry = t[close + 1..].trim_start();
+            }
         }
-        let key = t.split('=').next().unwrap_or("").trim().to_ascii_lowercase();
+        let key = entry.split('=').next().unwrap_or("").trim().to_ascii_lowercase();
         if dropping || key == "extraheader" {
+            if !dropping && let Some(close) = section_end {
+                out.push_str(&strip_userinfo(&t[..=close]));
+                out.push('\n');
+            }
             dropping_continuation = ends_with_continuation(line);
             continue;
         }

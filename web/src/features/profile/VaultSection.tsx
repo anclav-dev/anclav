@@ -14,6 +14,7 @@ import {
 } from '~/shared/api'
 import { t } from '~/shared/i18n'
 import { slicePage } from '~/shared/lib/pagination'
+import { storeName } from '~/shared/secret-store-words'
 import { Button, InlineButton } from '~/shared/ui/button'
 import { ConfirmDialog } from '~/shared/ui/confirm-dialog'
 import { showError } from '~/shared/ui/error-toast'
@@ -31,10 +32,6 @@ import { VaultEntryRow } from './VaultEntryRow'
 
 const VAULT_PAGE_SIZE = 6
 
-function vaultStoreLabel(kind: StoreKind): string {
-  return kind === 'keychain' ? t('macOS Keychain') : kind === '1password' ? '1Password' : 'Bitwarden'
-}
-
 function VaultStorageFooter({ onOpenSecretsSettings }: { onOpenSecretsSettings?: () => void }) {
   const [storeKind, setStoreKind] = useState<StoreKind | null>(null)
   useEffect(() => {
@@ -48,7 +45,7 @@ function VaultStorageFooter({ onOpenSecretsSettings }: { onOpenSecretsSettings?:
         {storeKind ? (
           <span className="inline-flex items-center gap-1.5 text-foreground">
             <StoreIcon kind={storeKind} className="size-3.5" />
-            <span>{t('Stored in Secret Store ({store})', { store: vaultStoreLabel(storeKind) })}</span>
+            <span>{t('Stored in Secret Store ({store})', { store: storeName(storeKind) })}</span>
           </span>
         ) : (
           <ShieldCheckIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />

@@ -1,5 +1,8 @@
 //! This host: what it can give one machine, and its own values that no guest may show.
 
+#[path = "host_linux.rs"]
+mod linux;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -90,47 +93,73 @@ fn output(cmd: &str, args: &[&str]) -> String {
         .unwrap_or_default()
 }
 
+#[cfg(target_os = "macos")]
+fn collect_os_markers(m: &mut Vec<(HostValue, String)>) {
+    m.push((
+        HostValue::Cpu,
+        output("sysctl", &["-n", "machdep.cpu.brand_string"]),
+    ));
+    m.push((HostValue::Maker, "Apple".to_owned()));
+    let serial = output("ioreg", &["-rd1", "-c", "IOPlatformExpertDevice"]);
+    if let Some(s) = serial.lines().find(|l| l.contains("IOPlatformSerialNumber")) {
+        m.push((
+            HostValue::Serial,
+            s.rsplit('"').nth(1).unwrap_or_default().to_owned(),
+        ));
+    }
+    // The host's resolvers and router: a guest that knew them would know its network.
+    for line in output("scutil", &["--dns"]).lines() {
+        if let Some((key, value)) = line.split_once(':')
+            && key.trim().starts_with("nameserver[")
+        {
+            m.push((HostValue::DnsServer, value.trim().to_owned()));
+        }
+    }
+    for line in output("route", &["-n", "get", "default"]).lines() {
+        if let Some(gw) = line.trim().strip_prefix("gateway:") {
+            m.push((HostValue::Gateway, gw.trim().to_owned()));
+        }
+    }
+    for line in output("ifconfig", &[]).lines() {
+        let words: Vec<&str> = line.split_whitespace().collect();
+        match words.as_slice() {
+            ["ether", mac, ..] => m.push((HostValue::Mac, (*mac).to_owned())),
+            ["inet", ip, ..] if !ip.starts_with("127.") => m.push((HostValue::Ip, (*ip).to_owned())),
+            _ => {}
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn collect_os_markers(m: &mut Vec<(HostValue, String)>) {
+    linux::collect(m);
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+fn collect_os_markers(_m: &mut Vec<(HostValue, String)>) {}
+
 impl HostFacts for HostMarkers {
     fn markers(&self) -> Vec<(HostValue, String)> {
+        let host_name = {
+            let raw = output("hostname", &["-s"]);
+            #[cfg(target_os = "linux")]
+            if raw.is_empty()
+                && let Ok(file) = std::fs::read_to_string("/proc/sys/kernel/hostname")
+            {
+                file.trim().split('.').next().unwrap_or_default().to_owned()
+            } else {
+                raw
+            }
+            #[cfg(not(target_os = "linux"))]
+            raw
+        };
         let mut m = vec![
-            (HostValue::Name, output("hostname", &["-s"])),
+            (HostValue::Name, host_name),
             (HostValue::User, std::env::var("USER").unwrap_or_default()),
             (HostValue::Home, std::env::var("HOME").unwrap_or_default()),
-            (
-                HostValue::Cpu,
-                output("sysctl", &["-n", "machdep.cpu.brand_string"]),
-            ),
-            (HostValue::Maker, "Apple".to_owned()),
             (HostValue::Hypervisor, "krun".to_owned()),
         ];
-        let serial = output("ioreg", &["-rd1", "-c", "IOPlatformExpertDevice"]);
-        if let Some(s) = serial.lines().find(|l| l.contains("IOPlatformSerialNumber")) {
-            m.push((
-                HostValue::Serial,
-                s.rsplit('"').nth(1).unwrap_or_default().to_owned(),
-            ));
-        }
-        // The host's resolvers and router: a guest that knew them would know its network.
-        for line in output("scutil", &["--dns"]).lines() {
-            if let Some((key, value)) = line.split_once(':')
-                && key.trim().starts_with("nameserver[")
-            {
-                m.push((HostValue::DnsServer, value.trim().to_owned()));
-            }
-        }
-        for line in output("route", &["-n", "get", "default"]).lines() {
-            if let Some(gw) = line.trim().strip_prefix("gateway:") {
-                m.push((HostValue::Gateway, gw.trim().to_owned()));
-            }
-        }
-        for line in output("ifconfig", &[]).lines() {
-            let words: Vec<&str> = line.split_whitespace().collect();
-            match words.as_slice() {
-                ["ether", mac, ..] => m.push((HostValue::Mac, (*mac).to_owned())),
-                ["inet", ip, ..] if !ip.starts_with("127.") => m.push((HostValue::Ip, (*ip).to_owned())),
-                _ => {}
-            }
-        }
+        collect_os_markers(&mut m);
         m.retain(|(_, v)| v.len() >= MARKER_MIN_LEN);
         m.sort();
         m.dedup();
@@ -195,5 +224,34 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (capacity, free) = volume_bytes(&dir.path().join("not/made/yet")).unwrap();
         assert!(capacity > 0 && free <= capacity);
+    }
+
+    #[test]
+    fn linux_marker_parsers_extract_cpu_dmi_dns_gateway_ip_and_mac() {
+        assert_eq!(
+            linux::parse_cpuinfo("model name\t: AMD Ryzen 9\n"),
+            ["AMD Ryzen 9"]
+        );
+        assert_eq!(linux::clean_dmi_value("Default string\n"), None);
+        assert_eq!(
+            linux::clean_dmi_value("ThinkPad X1\n").as_deref(),
+            Some("ThinkPad X1")
+        );
+        assert_eq!(
+            linux::parse_resolv_conf("# c\nnameserver 127.0.0.53\nnameserver 10.0.0.53\n"),
+            ["10.0.0.53"]
+        );
+        let gw_hex = format!("{:08X}", u32::from_ne_bytes([192, 168, 1, 1]));
+        let route =
+            format!("Iface\tDestination\tGateway\neth0\t00000000\t{gw_hex}\neth0\t0001A8C0\t00000000\n");
+        assert_eq!(linux::parse_proc_net_route(&route), ["192.168.1.1"]);
+        assert_eq!(
+            linux::parse_ip_addr("1: lo inet 127.0.0.1/8\n2: eth0 inet 10.1.2.3/24 brd 10.1.2.255\n"),
+            ["10.1.2.3"]
+        );
+        assert_eq!(
+            linux::parse_ip_link("2: eth0: <UP> link/ether 52:54:00:12:34:56 brd ff:ff:ff:ff:ff:ff\n"),
+            ["52:54:00:12:34:56"]
+        );
     }
 }

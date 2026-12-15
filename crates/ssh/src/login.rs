@@ -208,15 +208,19 @@ fn utf8(p: &Path) -> Result<&str> {
 /// space in it) and with `%` escaped, since ssh expands `%` tokens there.
 pub(crate) fn config_path(p: &Path) -> Result<String> {
     let s = utf8(p)?;
-    if s.contains('"') {
-        return Err(format!("ssh cannot take a path with a double quote: {s}").into());
+    if s.contains('"') || s.chars().any(char::is_control) {
+        return Err(format!("ssh cannot take a path with quotes or control characters: {s:?}").into());
     }
     Ok(format!("\"{}\"", s.replace('%', "%%")))
 }
 
 /// A path as one word for the shell ssh runs `ProxyCommand` with, `%` escaped.
 fn shell_word(p: &Path) -> Result<String> {
-    Ok(shell_quote(&utf8(p)?.replace('%', "%%")))
+    let s = utf8(p)?;
+    if s.chars().any(char::is_control) {
+        return Err(format!("ssh cannot take a path with control characters: {s:?}").into());
+    }
+    Ok(shell_quote(&s.replace('%', "%%")))
 }
 
 /// One shell word: as it is when nothing in it is special, else single-quoted.

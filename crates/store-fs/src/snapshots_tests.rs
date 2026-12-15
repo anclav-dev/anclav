@@ -306,6 +306,33 @@ fn purge_stale_temp_dirs_removes_creating_and_deleting_and_refuses_symlinks() {
 }
 
 #[test]
+fn purge_stale_temp_dirs_scrubs_restore_and_conditional_pre_restore_backups() {
+    let dir = tempfile::tempdir().unwrap();
+    let layout = Layout::new(dir.path());
+    let id = profile_id("restore-purge");
+    let profile_dir = layout.profile(&id);
+    fs::create_dir_all(&profile_dir).unwrap();
+    let snapshots = FsSnapshots::new(layout);
+
+    // Without a live disk, `.restore-*` is removed but `.pre-restore-backup-*` is preserved.
+    let stale_restore = profile_dir.join(".restore-s1-dead");
+    let backup = profile_dir.join(".pre-restore-backup-beef");
+    fs::write(&stale_restore, b"partial-restore").unwrap();
+    fs::write(&backup, b"only-live-copy").unwrap();
+    snapshots.purge_stale_temp_dirs(&id).unwrap();
+    assert!(!stale_restore.exists());
+    assert!(backup.exists(), "must keep backup when live disk is missing");
+
+    // Once a live disk exists, `.pre-restore-backup-*` is also scrubbed.
+    fs::write(profile_dir.join(DISK_FILE), b"live-disk").unwrap();
+    let stale_restore_dir = profile_dir.join(".restore-s2-cafe");
+    fs::create_dir_all(&stale_restore_dir).unwrap();
+    snapshots.purge_stale_temp_dirs(&id).unwrap();
+    assert!(!stale_restore_dir.exists());
+    assert!(!backup.exists());
+}
+
+#[test]
 fn cow_clone_file_preserves_sparse_holes() {
     use std::io::Write;
     use std::os::unix::fs::MetadataExt;

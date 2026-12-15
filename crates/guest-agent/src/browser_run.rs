@@ -114,7 +114,8 @@ impl Browser {
     }
 
     /// Spawns the start-timeout, readiness, and exit-watcher threads for run `id`.
-    fn watch_run(self: &Arc<Self>, id: u32, pid: u32, mut child: Child, mut fit: FitGuard) -> Result<()> {
+    fn watch_run(self: &Arc<Self>, id: u32, pid: u32, child: Child, mut fit: FitGuard) -> Result<()> {
+        let mut child = ChildGuard::new(pid, child);
         let me = Arc::clone(self);
         if let Err(e) = std::thread::Builder::new()
             .name("browser-start".into())
@@ -126,7 +127,7 @@ impl Browser {
             return Err(e.into());
         }
         // The script says once, on its output, that the browser takes pages.
-        if let Some(out) = child.stdout.take() {
+        if let Some(out) = child.take_stdout() {
             let me = Arc::clone(self);
             if let Err(e) = std::thread::Builder::new()
                 .name("browser-ready".into())
@@ -148,12 +149,13 @@ impl Browser {
         }
         crate::reclaim::set_browser_active(true);
         let me = Arc::clone(self);
-        // `fit` is owned by `FitGuard`; if `spawn` returns `Err`, the closure
-        // drops immediately and `FitGuard::drop` kills and reaps the child.
-        if let Err(e) = std::thread::Builder::new()
-            .name("browser".into())
-            .spawn(move || me.ended(id, child, fit))
-        {
+        // `child` and `fit` are owned by Drop guards; if `spawn` returns `Err`, the
+        // closure drops immediately, killing and reaping both the browser group and `fit`.
+        if let Err(e) = std::thread::Builder::new().name("browser".into()).spawn(move || {
+            if let Some(child) = child.into_inner() {
+                me.ended(id, child, fit);
+            }
+        }) {
             self.run().take();
             self.changed.notify_all();
             crate::reclaim::set_browser_active(false);
@@ -319,6 +321,39 @@ impl Browser {
         browser_profile::prepare(&self.home, self.uid, self.gid, prefs)?;
         browser_cache::forget_post_answers(&self.home.join(PROFILE_SUBDIR));
         Ok(())
+    }
+}
+
+/// Owns the browser process group until the exit-watcher thread takes over; kills and
+/// reaps the child on drop if any watcher thread spawn fails in `watch_run`.
+struct ChildGuard {
+    pid: u32,
+    child: Option<Child>,
+}
+
+impl ChildGuard {
+    fn new(pid: u32, child: Child) -> Self {
+        Self {
+            pid,
+            child: Some(child),
+        }
+    }
+
+    fn take_stdout(&mut self) -> Option<std::process::ChildStdout> {
+        self.child.as_mut().and_then(|c| c.stdout.take())
+    }
+
+    fn into_inner(mut self) -> Option<Child> {
+        self.child.take()
+    }
+}
+
+impl Drop for ChildGuard {
+    fn drop(&mut self) {
+        if let Some(mut child) = self.child.take() {
+            kill_group(self.pid);
+            let _ = child.wait();
+        }
     }
 }
 

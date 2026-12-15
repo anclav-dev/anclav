@@ -135,4 +135,51 @@ export const esServers: Record<string, string> = {
   'Add {user} to the kvm group, then log in again:': 'Añade a {user} al grupo kvm y vuelve a iniciar sesión:',
   'Machines run as the user’s services. Enable lingering for {user}:': 'Las máquinas se ejecutan como servicios de usuario. Activa lingering para {user}:',
   '«Install» turns lingering on; if the server refuses, run for {user}:': '«Instalar» activa lingering; si el servidor lo rechaza, ejecuta para {user}:',
+  'Connect a remote server': 'Conectar un servidor remoto',
+  'No local VM runtime installed. Remote servers work without it.':
+    'No hay entorno de VM local instalado. Los servidores remotos funcionan sin él.',
+  'No VM runtime installed yet. Finish setup or connect a remote server.':
+    'Aún no hay entorno de VM instalado. Completa la configuración o conecta un servidor remoto.',
+  'KVM · MicroVMs': 'KVM · MicroVMs',
+  'Direct VPS': 'Direct VPS',
+  'Direct VPS · 1 profile': 'Direct VPS · 1 perfil',
+  'Direct VPS network · Host Vault proxy': 'Red Direct VPS · Proxy Vault en el host',
+  'Server': 'Servidor',
+  '1 profile per VPS': '1 perfil por VPS',
+  'Host hardware': 'Hardware del host',
+  'Uses VPS CPU, RAM, and disk directly. MicroVM resource sizing and microVM disk encryption require KVM.':
+    'Usa directamente la CPU, RAM y disco del VPS. El ajuste de recursos y cifrado de disco de microVM requieren KVM.',
+  'Direct VPS network': 'Red Direct VPS',
+  'VPS address': 'Dirección del VPS',
+  'Outbound traffic uses the VPS network directly (no smoltcp fail-closed virtual NIC).':
+    'El tráfico saliente usa la red del VPS directamente (sin NIC virtual fail-closed smoltcp).',
+  'Host Vault proxy': 'Proxy Vault en el host',
+  'API keys stay strictly in host RAM and are injected over an authenticated SSH reverse tunnel.':
+    'Las claves API permanecen en la RAM del host y se inyectan mediante un túnel SSH inverso autenticado.',
+  'Bridge listening TCP servers on the VPS to 127.0.0.1 on this computer over SSH.':
+    'Redirige servidores TCP en escucha del VPS a 127.0.0.1 en este equipo mediante SSH.',
+  'Open Ports': 'Abrir Puertos',
+  'Per-VM WireGuard, SOCKS5, and Tor fail-closed exits require a KVM microVM.':
+    'Las salidas fail-closed por VM (WireGuard, SOCKS5 y Tor) requieren una microVM KVM.',
+  'One-way SSH tunnel (this computer 127.0.0.1 → VPS loopback). The VPS still cannot reach this computer or its network.':
+    'Túnel SSH unidireccional (127.0.0.1 de este equipo → loopback del VPS). El VPS no puede acceder a este equipo ni a su red.',
+  'Requires microVM (KVM)': 'Requiere microVM (KVM)',
+  'Direct VPS mode: browser traffic exits directly through the VPS network (no smoltcp fail-closed exit). Hardware MIDR_EL1 and Font ISO mounts require a KVM microVM.':
+    'Modo Direct VPS: el tráfico del navegador sale directamente por la red del VPS (sin salida fail-closed smoltcp). MIDR_EL1 de hardware y Font ISO requieren una microVM KVM.',
+  'Direct VPS mode (no /dev/kvm)': 'Modo Direct VPS (sin /dev/kvm)',
+  'Direct VPS mode (Advanced)': 'Modo Direct VPS (Avanzado)',
+  'Run 1 profile directly on this server without a KVM microVM.':
+    'Ejecutar 1 perfil directamente en este servidor sin una microVM KVM.',
+  'Remote servers support full KVM microVMs or Direct VPS mode (1 profile per standard Linux VPS without /dev/kvm).':
+    'Los servidores remotos admiten microVMs KVM completas o modo Direct VPS (1 perfil por VPS Linux estándar sin /dev/kvm).',
+  'No servers yet. Connect a Linux KVM server for multiple isolated microVMs, or any Linux VPS without KVM for Direct VPS mode (1 profile per VPS).':
+    'Aún no hay servidores. Conecta un servidor Linux KVM para varias microVMs aisladas o cualquier VPS Linux sin KVM en modo Direct VPS (1 perfil por VPS).',
+  '1 VPS = 1 profile. Active: VPS isolation, .git/hooks quarantine, host Vault proxy & Request journal, Terminal, Files, Projects, Ports, Processes, Vault, AI agents & userspace Camoufox browser. Unavailable: multi-profile microVMs, VM sizing/encryption, fail-closed smoltcp exit & hardware Device Identity.':
+    '1 VPS = 1 perfil. Activo: aislamiento del VPS, cuarentena de .git/hooks, proxy Vault en el host y registro de solicitudes, Terminal, Archivos, Proyectos, Puertos, Procesos, Bóveda, agentes IA y navegador Camoufox en espacio de usuario. No disponible: varias microVMs, tamaño/cifrado de VM, salida smoltcp fail-closed e identidad de dispositivo por hardware.',
+  'Direct VPS mode (1 profile per VPS): runs directly on the server with host Vault proxy & Request journal, .git/hooks quarantine, Terminal, Files, Ports, Processes, Vault, AI agents & userspace Camoufox browser. Uses the VPS network directly; microVM sizing, disk encryption & hardware Device Identity require KVM.':
+    'Modo Direct VPS (1 perfil por VPS): se ejecuta directamente en el servidor con proxy Vault en el host y registro de solicitudes, cuarentena de .git/hooks, Terminal, Archivos, Puertos, Procesos, Bóveda, agentes IA y navegador Camoufox en espacio de usuario. Usa la red del VPS directamente; tamaño de microVM, cifrado de disco e identidad de dispositivo por hardware requieren KVM.',
+  '«{name}» runs in Direct VPS mode and already hosts «{existing}» (1 profile per VPS).':
+    '«{name}» funciona en modo Direct VPS y ya aloja «{existing}» (1 perfil por VPS).',
+  '{feature} is not available in Direct VPS mode.':
+    '{feature} no está disponible en modo Direct VPS.',
 }

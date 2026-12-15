@@ -78,6 +78,7 @@ function ModuleCard({
 }
 
 export function ModuleCardsGrid({
+  isDirectHost = false,
   agentsEnabled,
   agentsBusy,
   browserInstalled,
@@ -95,6 +96,7 @@ export function ModuleCardsGrid({
   onToggleVault,
   onSelect,
 }: {
+  isDirectHost?: boolean
   agentsEnabled: boolean
   agentsBusy: boolean
   browserInstalled: boolean
@@ -162,13 +164,13 @@ export function ModuleCardsGrid({
           icon={<CpuIcon aria-hidden className="size-5 shrink-0 text-muted-foreground" />}
           title={t('Device Identity')}
           description={t('Unique per-VM hardware and OS identity instead of this computer')}
-          statusLabel={personaEnabled ? t('Enabled') : t('Off')}
-          statusVariant={personaEnabled ? 'success' : 'secondary'}
-          hint={!personaEnabled ? t('Enable to configure') : undefined}
-          checked={personaEnabled}
-          switchDisabled={personaBusy}
+          statusLabel={isDirectHost ? t('Unavailable') : personaEnabled ? t('Enabled') : t('Off')}
+          statusVariant={!isDirectHost && personaEnabled ? 'success' : 'secondary'}
+          hint={isDirectHost ? t('Requires microVM (KVM)') : !personaEnabled ? t('Enable to configure') : undefined}
+          checked={!isDirectHost && personaEnabled}
+          switchDisabled={isDirectHost || personaBusy}
           onCheckedChange={onTogglePersona}
-          configureDisabled={!personaEnabled}
+          configureDisabled={isDirectHost || !personaEnabled}
           onConfigure={() => onSelect('device')}
         />
         <ModuleCard

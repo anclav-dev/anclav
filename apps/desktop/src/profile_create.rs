@@ -1,7 +1,11 @@
 //! Profile creation, device drawing, and module toggling (`persona`, `agents`).
 
-use anclav_app::{LocalCrypt, MachineDisks, MachineRuntime, NewProfileOptions, ProfileStore, SshKeys};
-use anclav_domain::{Device, Exit, FolderId, Location, Profile, ServerId, TorConfig, WireGuard};
+use anclav_app::{
+    LocalCrypt, MachineDisks, MachineRuntime, NewProfileOptions, ProfileStore, ServerStore, SshKeys,
+};
+use anclav_domain::{
+    Device, Exit, FolderId, Location, Profile, ServerId, ServerMode, TorConfig, UserName, WireGuard,
+};
 use rand::rng;
 use serde::Serialize;
 use tauri::AppHandle;
@@ -59,6 +63,7 @@ pub(crate) struct CreateProfileRequest {
     pub(crate) resources: ResourcesView,
     pub(crate) exit: String,
     pub(crate) server: Option<String>,
+    pub(crate) runtime_mode: Option<ServerMode>,
     pub(crate) folder: Option<String>,
     pub(crate) encrypted: bool,
     pub(crate) persona_enabled: bool,
@@ -84,24 +89,44 @@ pub(crate) fn create_profile_with_wg(
         .as_deref()
         .map(|id| FolderId::try_from(id).map_err(|_| CommandError::new(crate::error::Code::FolderNotFound)))
         .transpose()?;
-    let location = match req.server {
-        None => Location::Local,
-        Some(id) => core.servers().place(
-            &ServerId::try_from(id.as_str())
-                .map_err(|_| CommandError::internal(format!("not a server id: {id}")))?,
-        )?,
+    let (location, runtime_mode, server_user) = match req.server {
+        None => (Location::Local, ServerMode::MicroVm, None),
+        Some(id) => {
+            let sid = ServerId::try_from(id.as_str())
+                .map_err(|_| CommandError::internal(format!("not a server id: {id}")))?;
+            let (loc, mode) = core.servers().place_with_mode(&sid, req.runtime_mode)?;
+            let user = core
+                .servers
+                .list()
+                .ok()
+                .and_then(|all| all.into_iter().find(|s| s.id == sid))
+                .and_then(|s| UserName::try_from(s.user.as_str()).ok());
+            (loc, mode, user)
+        }
+    };
+    let mut device = req.device;
+    if runtime_mode.is_direct_host()
+        && let Some(user) = server_user
+    {
+        device.user = user;
+    }
+    let encrypted = if runtime_mode.is_direct_host() {
+        false
+    } else {
+        req.encrypted
     };
     let svc = core.profile_service();
     let options = NewProfileOptions {
         persona_enabled: req.persona_enabled,
         agents_enabled: req.agents_enabled,
         vault_enabled: req.vault_enabled,
+        runtime_mode,
     };
     let profile = core.folders().with_verified_folder(folder_id.as_ref(), |fid| {
-        let profile = match (req.encrypted, &location) {
+        let profile = match (encrypted, &location) {
             (true, Location::Local) => svc.create_local_encrypted_with_options(
                 &req.name,
-                req.device,
+                device,
                 req.resources.into(),
                 fid,
                 options,
@@ -109,7 +134,7 @@ pub(crate) fn create_profile_with_wg(
             )?,
             (true, Location::Server(_)) => svc.create_encrypted_on_server_with_options(
                 &req.name,
-                req.device,
+                device,
                 req.resources.into(),
                 location,
                 fid,
@@ -118,14 +143,16 @@ pub(crate) fn create_profile_with_wg(
             )?,
             (false, _) => svc.create_in_folder_with_options(
                 &req.name,
-                req.device,
+                device,
                 req.resources.into(),
                 location,
                 fid,
                 options,
             )?,
         };
-        let exit_result = if let Some(wg) = wireguard {
+        let exit_result = if runtime_mode.is_direct_host() {
+            Ok(profile.clone())
+        } else if let Some(wg) = wireguard {
             svc.set_exit(&profile.id, &Exit::WireGuard(Box::new(wg)))
         } else if req.exit == "system" {
             svc.set_exit(&profile.id, &Exit::System)
@@ -189,6 +216,7 @@ pub async fn create_profile(
     resources: ResourcesView,
     exit: String,
     server: Option<String>,
+    runtime_mode: Option<ServerMode>,
     folder: Option<String>,
     encrypted: Option<bool>,
     persona_enabled: Option<bool>,
@@ -202,6 +230,7 @@ pub async fn create_profile(
         resources,
         exit,
         server,
+        runtime_mode,
         folder,
         encrypted: encrypted.unwrap_or(false),
         persona_enabled: persona_enabled.unwrap_or(false),

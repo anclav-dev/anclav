@@ -7,9 +7,10 @@
              collapsed by default with crisp 1-line summaries
    Footer  — Cancel, Create (no Add server clutter when no servers are configured). */
 import { useState } from 'react'
-import { HardDriveDownloadIcon } from 'lucide-react'
+import { HardDriveDownloadIcon, ServerIcon, TriangleAlertIcon } from 'lucide-react'
 
 import { hashOfSection } from '~/features/settings'
+import type { ServerMode } from '~/shared/api'
 import { useFolders } from '~/shared/folders-store'
 import { t } from '~/shared/i18n'
 import { requestSpotlight } from '~/shared/lib/spotlight'
@@ -19,6 +20,7 @@ import {
   Dialog, DialogClose, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle,
 } from '~/shared/ui/dialog'
 import { Spinner } from '~/shared/ui/spinner'
+import { Switch } from '~/shared/ui/switch'
 
 import {
   EncryptDiskRow, FolderField, HardwareRow, LocationField, NameField,
@@ -38,6 +40,17 @@ function deriveDialogState(
     ? (src.drawn.sizes ?? fallbackSizes(src.drawn.maxCores, src.drawn.maxMemoryMib, src.drawn.resources.diskMib))
     : null
   const selectedServer = form.place === 'server' ? src.servers.find(s => s.id === src.server) : undefined
+  const isDirectOnlyServer = Boolean(selectedServer && !selectedServer.supportsMicroVm && selectedServer.supportsDirectHost)
+  const canOptInDirect = Boolean(selectedServer && selectedServer.supportsMicroVm && selectedServer.supportsDirectHost && selectedServer.profiles.length === 0)
+  const runtimeMode: ServerMode = form.place === 'server' && (isDirectOnlyServer || (canOptInDirect && form.directHostOptIn))
+    ? 'direct_host'
+    : 'micro_vm'
+  const isDirectHost = form.place === 'server' && runtimeMode === 'direct_host'
+  const directLimitReached = Boolean(
+    form.place === 'server' && selectedServer && (
+      (isDirectHost && selectedServer.profiles.length > 0) || selectedServer.hasDirectProfile
+    ),
+  )
   const sizes = baseSizes
     ? (selectedServer ? sizesForServer(baseSizes, selectedServer.health.facts?.freeGib) : baseSizes)
     : null
@@ -48,16 +61,68 @@ function deriveDialogState(
     ? (form.customResources ? clampResources(form.customResources, sizes) : autoResources)
     : null
   const isAutoHardware = Boolean(autoResources && resources && sameResources(resources, autoResources))
-  const canEncrypt = form.place === 'here' || selectedServer?.health.facts?.gocryptfs === true
+  const canEncrypt = !isDirectHost && (form.place === 'here' || selectedServer?.health.facts?.gocryptfs === true)
   const encrypted = canEncrypt && form.encryptDisk
-  const canInstallBrowser = src.imageState === 'ready'
-  const browserPending = form.browserEnabled && src.imageState === null
-  const networkReady = (form.exitChoice !== 'new-proxy' || form.proxyLine.trim().length > 0)
+  const canInstallBrowser = isDirectHost || src.imageState === 'ready'
+  const browserPending = !isDirectHost && form.browserEnabled && src.imageState === null
+  const networkReady = isDirectHost || (
+    (form.exitChoice !== 'new-proxy' || form.proxyLine.trim().length > 0)
     && (form.exitChoice !== 'wireguard' || form.pickedWg !== null)
-  const canCreate = Boolean(
-    src.drawn && resources && !form.creating && !browserPending && networkReady && (form.place !== 'server' || src.server),
   )
-  return { sizes, autoResources, resources, isAutoHardware, canEncrypt, encrypted, canInstallBrowser, canCreate }
+  const canCreate = Boolean(
+    src.drawn && resources && !form.creating && !browserPending && networkReady && !directLimitReached && (form.place !== 'server' || src.server),
+  )
+  return {
+    selectedServer, isDirectOnlyServer, canOptInDirect, runtimeMode, isDirectHost, directLimitReached,
+    sizes, autoResources, resources, isAutoHardware, canEncrypt, encrypted, canInstallBrowser, canCreate,
+  }
+}
+
+function DirectHostModeSection({
+  form,
+  derived,
+}: {
+  form: ReturnType<typeof useNewProfileForm>
+  derived: ReturnType<typeof deriveDialogState>
+}) {
+  return (
+    <>
+      {derived.canOptInDirect ? (
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <span className="text-sm font-medium text-foreground">{t('Direct VPS mode (Advanced)')}</span>
+            <span className="text-xs text-muted-foreground">
+              {t('Run 1 profile directly on this server without a KVM microVM.')}
+            </span>
+          </div>
+          <Switch
+            aria-label={t('Direct VPS mode (Advanced)')}
+            checked={form.directHostOptIn}
+            onCheckedChange={v => form.setDirectHostOptIn(Boolean(v))}
+          />
+        </div>
+      ) : null}
+
+      {derived.directLimitReached && derived.selectedServer ? (
+        <div role="alert" className="flex items-start gap-2 rounded-2xl stage-panel px-3.5 py-2.5 text-xs text-foreground">
+          <TriangleAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
+          <span>
+            {t('«{name}» runs in Direct VPS mode and already hosts «{existing}» (1 profile per VPS).', {
+              name: derived.selectedServer.name,
+              existing: derived.selectedServer.profiles[0] ?? '',
+            })}
+          </span>
+        </div>
+      ) : derived.isDirectHost ? (
+        <div role="status" className="flex items-start gap-2 rounded-2xl stage-panel px-3.5 py-2.5 text-xs text-muted-foreground">
+          <ServerIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+          <span>
+            {t('Direct VPS mode (1 profile per VPS): runs directly on the server with host Vault proxy & Request journal, .git/hooks quarantine, Terminal, Files, Ports, Processes, Vault, AI agents & userspace Camoufox browser. Uses the VPS network directly; microVM sizing, disk encryption & hardware Device Identity require KVM.')}
+          </span>
+        </div>
+      ) : null}
+    </>
+  )
 }
 
 function CoreFieldsZone({
@@ -110,11 +175,11 @@ function CoreFieldsZone({
     <div className="flex flex-col gap-3.5">
       {folders.length === 0 ? (
         <div className="flex flex-col gap-2.5">
-          <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
+          <div className={derived.isDirectHost ? undefined : 'grid grid-cols-1 items-start gap-3 sm:grid-cols-2'}>
             {nameField}
-            {exitSelect}
+            {derived.isDirectHost ? null : exitSelect}
           </div>
-          {exitDetails}
+          {derived.isDirectHost ? null : exitDetails}
         </div>
       ) : (
         <div className="flex flex-col gap-3">
@@ -122,10 +187,12 @@ function CoreFieldsZone({
             {nameField}
             <FolderField folders={folders} folder={form.folder} onFolder={form.setFolder} />
           </div>
-          <div className="flex flex-col gap-2.5">
-            {exitSelect}
-            {exitDetails}
-          </div>
+          {derived.isDirectHost ? null : (
+            <div className="flex flex-col gap-2.5">
+              {exitSelect}
+              {exitDetails}
+            </div>
+          )}
         </div>
       )}
 
@@ -138,6 +205,8 @@ function CoreFieldsZone({
           onServer={form.changeServer}
         />
       ) : null}
+
+      <DirectHostModeSection form={form} derived={derived} />
 
       {derived.canEncrypt ? (
         <EncryptDiskRow
@@ -164,7 +233,7 @@ function NewProfileBody({
   onFinishSetup: () => void
 }) {
   const clearPreset = () => { form.setActivePreset(null); form.setActiveTemplateId(null) }
-  const needsImageSetup = src.imageState === 'missing' || src.imageState === 'outdated'
+  const needsImageSetup = form.place === 'here' && (src.imageState === 'missing' || src.imageState === 'outdated')
   return (
     <DialogPanel className="space-y-4 pb-2">
       {needsImageSetup ? (
@@ -183,15 +252,17 @@ function NewProfileBody({
         </div>
       ) : null}
 
-      <QuickStartBar
-        key={`qs-${form.openSeq}`}
-        imageState={src.imageState}
-        activePreset={form.activePreset}
-        savingOpen={savingTemplate}
-        onSelectPreset={actions.selectPreset}
-        onSaveTemplate={actions.saveTemplate}
-        onCancelSave={onCancelSaveTemplate}
-      />
+      {derived.isDirectHost ? null : (
+        <QuickStartBar
+          key={`qs-${form.openSeq}`}
+          imageState={src.imageState}
+          activePreset={form.activePreset}
+          savingOpen={savingTemplate}
+          onSelectPreset={actions.selectPreset}
+          onSaveTemplate={actions.saveTemplate}
+          onCancelSave={onCancelSaveTemplate}
+        />
+      )}
 
       <CoreFieldsZone
         src={src}
@@ -202,40 +273,42 @@ function NewProfileBody({
         error={error}
       />
 
-      <div className="divide-y divide-border/60 border-t border-border/60">
-        <HardwareRow
-          resources={derived.resources}
-          recommended={derived.autoResources}
-          sizes={derived.sizes}
-          isAuto={derived.isAutoHardware}
-          expanded={form.hardwareOpen}
-          onToggle={() => form.setHardwareOpen(v => !v)}
-          onChange={next => { form.setCustomResources(next); clearPreset() }}
-          onResetAuto={() => form.setCustomResources(null)}
-        />
-        <ModulesSection
-          expanded={form.modulesOpen}
-          onToggle={() => form.setModulesOpen(v => !v)}
-          agentsEnabled={form.agentsEnabled}
-          onAgentsEnabled={v => { form.setAgentsEnabled(v); clearPreset() }}
-          imageState={src.imageState}
-          browserEnabled={form.browserEnabled}
-          onBrowserEnabled={v => { form.setBrowserEnabled(v); clearPreset() }}
-          browserOs={form.browserOs}
-          onBrowserOs={v => { form.setBrowserOs(v); form.setActiveTemplateId(null) }}
-          browserMatchDevice={form.browserMatchDevice}
-          onBrowserMatchDevice={v => { form.setBrowserMatchDevice(v); form.setActiveTemplateId(null) }}
-          personaEnabled={form.personaEnabled}
-          onPersonaEnabled={v => { form.setPersonaEnabled(v); clearPreset() }}
-          vaultEnabled={form.vaultEnabled}
-          onVaultEnabled={v => { form.setVaultEnabled(v); clearPreset() }}
-          drawn={src.drawn}
-          onDraw={src.draw}
-          cpuModels={src.cpuModels}
-          cpuKey={form.cpuKey}
-          onCpuKey={form.setCpuKey}
-        />
-      </div>
+      {derived.isDirectHost ? null : (
+        <div className="divide-y divide-border/60 border-t border-border/60">
+          <HardwareRow
+            resources={derived.resources}
+            recommended={derived.autoResources}
+            sizes={derived.sizes}
+            isAuto={derived.isAutoHardware}
+            expanded={form.hardwareOpen}
+            onToggle={() => form.setHardwareOpen(v => !v)}
+            onChange={next => { form.setCustomResources(next); clearPreset() }}
+            onResetAuto={() => form.setCustomResources(null)}
+          />
+          <ModulesSection
+            expanded={form.modulesOpen}
+            onToggle={() => form.setModulesOpen(v => !v)}
+            agentsEnabled={form.agentsEnabled}
+            onAgentsEnabled={v => { form.setAgentsEnabled(v); clearPreset() }}
+            imageState={src.imageState}
+            browserEnabled={form.browserEnabled}
+            onBrowserEnabled={v => { form.setBrowserEnabled(v); clearPreset() }}
+            browserOs={form.browserOs}
+            onBrowserOs={v => { form.setBrowserOs(v); form.setActiveTemplateId(null) }}
+            browserMatchDevice={form.browserMatchDevice}
+            onBrowserMatchDevice={v => { form.setBrowserMatchDevice(v); form.setActiveTemplateId(null) }}
+            personaEnabled={form.personaEnabled}
+            onPersonaEnabled={v => { form.setPersonaEnabled(v); clearPreset() }}
+            vaultEnabled={form.vaultEnabled}
+            onVaultEnabled={v => { form.setVaultEnabled(v); clearPreset() }}
+            drawn={src.drawn}
+            onDraw={src.draw}
+            cpuModels={src.cpuModels}
+            cpuKey={form.cpuKey}
+            onCpuKey={form.setCpuKey}
+          />
+        </div>
+      )}
     </DialogPanel>
   )
 }
@@ -265,6 +338,7 @@ export function NewProfileDialog({ open, onOpenChange, onCreated, onSetupImage }
   const actions = useNewProfileActions({
     src, form, sizes: derived.sizes, resources: derived.resources,
     encrypted: derived.encrypted, canInstallBrowser: derived.canInstallBrowser,
+    runtimeMode: derived.runtimeMode, directLimitReached: derived.directLimitReached,
     setError, onOpenChange, onCreated,
   })
   const finishSetup = () => {

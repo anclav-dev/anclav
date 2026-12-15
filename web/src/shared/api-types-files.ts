@@ -48,6 +48,7 @@ export type FilesApi = {
     onProgress: (e: TransferEvent) => void): Promise<boolean>
   filesPickUploads(title: string): Promise<PickedFile[]>
   filesPasteClipboard(fallback?: ClipboardFallbackFile[]): Promise<PickedFile[]>
+  filesDiscardUploads(tokens: string[]): Promise<void>
   filesUpload(id: string, folder: string, token: string, overwrite: boolean, transfer: string,
     onProgress: (e: TransferEvent) => void): Promise<boolean>
   filesCancel(transfer: string): Promise<void>

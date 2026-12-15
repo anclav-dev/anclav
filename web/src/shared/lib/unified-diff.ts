@@ -49,6 +49,21 @@ const MAX_WORD_TOKENS = 180
 
 const stripSpace = (line: string) => line.replace(/\s+/g, '')
 
+function isGitMetaLine(line: string): boolean {
+  return line.startsWith('diff --git ')
+    || line.startsWith('index ')
+    || line.startsWith('new file mode ')
+    || line.startsWith('deleted file mode ')
+    || line.startsWith('old mode ')
+    || line.startsWith('new mode ')
+    || line.startsWith('similarity index ')
+    || line.startsWith('dissimilarity index ')
+    || line.startsWith('rename from ')
+    || line.startsWith('rename to ')
+    || line.startsWith('copy from ')
+    || line.startsWith('copy to ')
+}
+
 /** Converts paired `-`/`+` blocks that differ only in whitespace into context
  *  lines, matching Veil's `withoutWhitespaceChanges`. */
 export function withoutWhitespaceChanges(patch: string): string {
@@ -58,7 +73,13 @@ export function withoutWhitespaceChanges(patch: string): string {
   let inBody = false
   while (i < lines.length) {
     const line = lines[i]!
-    if (!inBody && (line.startsWith('--- ') || line.startsWith('+++ ') || line.startsWith('diff ') || line.startsWith('index '))) {
+    if (line.startsWith('diff --git ')) {
+      inBody = false
+      out.push(line)
+      i += 1
+      continue
+    }
+    if (!inBody && (line.startsWith('--- ') || line.startsWith('+++ ') || line.startsWith('diff ') || isGitMetaLine(line))) {
       out.push(line)
       i += 1
       continue
@@ -72,7 +93,11 @@ export function withoutWhitespaceChanges(patch: string): string {
     if (line.startsWith('-') && (inBody || !line.startsWith('--- '))) {
       inBody = true
       const minus: string[] = []
-      while (i < lines.length && lines[i]!.startsWith('-') && !(i === 0 && lines[i]!.startsWith('--- '))) {
+      while (
+        i < lines.length
+        && lines[i]!.startsWith('-')
+        && !(lines[i]!.startsWith('--- ') && (i === 0 || isGitMetaLine(lines[i - 1]!)))
+      ) {
         minus.push(lines[i++]!)
       }
       const plus: string[] = []
@@ -181,6 +206,9 @@ export function parseUnifiedDiff(raw: string): ParsedDiff {
   let added = 0
   let removed = 0
   let inBody = false
+  let fileHasFrom = false
+  let fileHasTo = false
+  let fileCount = 0
 
   const ensureHunk = () => {
     if (!current) {
@@ -192,18 +220,25 @@ export function parseUnifiedDiff(raw: string): ParsedDiff {
 
   for (let i = 0; i < rawLines.length; i++) {
     const line = rawLines[i]!
-    if (!inBody && (line.startsWith('diff --git ') || line.startsWith('index ')
-      || line.startsWith('new file mode ') || line.startsWith('deleted file mode ')
-      || line.startsWith('old mode ') || line.startsWith('new mode ')
-      || line.startsWith('similarity index ') || line.startsWith('rename from ') || line.startsWith('rename to '))) {
+    if (line.startsWith('diff --git ')) {
+      inBody = false
+      fileHasFrom = false
+      fileHasTo = false
+      current = null
+      fileCount += 1
       continue
     }
-    if (!inBody && fromLabel === null && line.startsWith('--- ')) {
-      fromLabel = line.slice(4)
+    if (!inBody && isGitMetaLine(line)) {
       continue
     }
-    if (!inBody && toLabel === null && line.startsWith('+++ ')) {
-      toLabel = line.slice(4)
+    if (!inBody && !fileHasFrom && line.startsWith('--- ')) {
+      fileHasFrom = true
+      if (fromLabel === null) fromLabel = line.slice(4)
+      continue
+    }
+    if (!inBody && !fileHasTo && line.startsWith('+++ ')) {
+      fileHasTo = true
+      if (toLabel === null) toLabel = line.slice(4)
       continue
     }
     const hunkMatch = HUNK_RE.exec(line)
@@ -240,8 +275,10 @@ export function parseUnifiedDiff(raw: string): ParsedDiff {
 
   for (const hunk of hunks) annotateWordDiffs(hunk.lines)
 
-  const isNew = fromLabel === '/dev/null' || (removed === 0 && hunks.length > 0 && hunks[0]!.oldStart === 0 && hunks[0]!.oldCount === 0)
-  const isDeleted = toLabel === '/dev/null' || (added === 0 && hunks.length > 0 && hunks[0]!.newStart === 0 && hunks[0]!.newCount === 0)
+  const isNew = fileCount <= 1
+    && (fromLabel === '/dev/null' || (removed === 0 && hunks.length > 0 && hunks[0]!.oldStart === 0 && hunks[0]!.oldCount === 0))
+  const isDeleted = fileCount <= 1
+    && (toLabel === '/dev/null' || (added === 0 && hunks.length > 0 && hunks[0]!.newStart === 0 && hunks[0]!.newCount === 0))
   return { fromLabel, toLabel, hunks, added, removed, isNew, isDeleted }
 }
 

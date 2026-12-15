@@ -43,7 +43,7 @@ describe('BrowserVaultPopover inline Add entry', () => {
       }
     }
 
-    renderUi(h(BrowserVaultPopover, { profileId: 'work', onPasteText: () => {} }))
+    renderUi(h(BrowserVaultPopover, { profileId: 'work' }))
     await userClick(screen.getByRole('button', { name: 'Vault' }))
     assert.ok(await screen.findByText('Linear'))
 

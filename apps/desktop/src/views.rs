@@ -6,7 +6,7 @@
 use anclav_app::{MachinePhase, MachineReach, ProxyStore, RuntimeStatus};
 use anclav_domain::{
     Components, ExitPin, HostBuildMode, InstallProgress, PinMismatch, Profile, ProfileColor, ProfileIcon,
-    ProfileId, ProxyKind, ProxyNames, PublicExit, SavedProxy,
+    ProfileId, ProxyKind, ProxyNames, PublicExit, SavedProxy, ServerMode,
 };
 use serde::Serialize;
 
@@ -155,6 +155,8 @@ pub struct ProfileSummary {
     pub tags: Vec<String>,
     /// Where the machine runs (`"local"` or `"server"`).
     pub location: &'static str,
+    /// Execution runtime (`"micro_vm"` or `"direct_host"` for non-KVM VPS).
+    pub runtime_mode: ServerMode,
     /// Name of the server hosting this profile when `location == "server"`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub server_name: Option<String>,
@@ -219,6 +221,7 @@ pub fn summary(profile: &Profile, status: &RuntimeStatus, doing: Option<Doing>) 
         } else {
             "server"
         },
+        runtime_mode: profile.runtime_mode,
         server_name: None,
         disk_mib: profile.resources.disk_mib,
         last_used: None,

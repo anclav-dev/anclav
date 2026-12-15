@@ -244,7 +244,10 @@ function SplitCell({ line, side, runs, digits, wrap }: {
       <span
         aria-hidden
         className="flex shrink-0 border-e border-border/60 select-none"
-        style={{ backgroundColor: c.gutterBg }}
+        style={{
+          backgroundColor: c.gutterBg,
+          boxShadow: c.bar ? `inset 3px 0 0 ${c.bar}` : undefined,
+        }}
       >
         <span
           className="inline-block pe-1.5 ps-2.5 text-end tabular-nums opacity-70"

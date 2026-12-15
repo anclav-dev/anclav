@@ -16,7 +16,7 @@ import type { ImageApi } from './api-types-image'
 import type { PortsApi, PortView } from './api-types-ports'
 import type { ProcessesApi } from './api-types-processes'
 import type { ProxiesApi } from './api-types-proxies'
-import type { ServersApi } from './api-types-servers'
+import type { ServerMode, ServersApi } from './api-types-servers'
 import type { SnapshotsApi } from './api-types-snapshots'
 import type { TemplatesApi } from './api-types-templates'
 import type { TransferApi } from './api-types-transfer'
@@ -113,6 +113,8 @@ export type ProfileSummary = {
   tags?: string[]
   /** Where the machine runs (`local` or `server`). */
   location?: 'local' | 'server'
+  /** Execution runtime (`micro_vm` or `direct_host` for non-KVM VPS). */
+  runtimeMode?: ServerMode
   /** Name of the server hosting this profile when `location === 'server'`. */
   serverName?: string
   /** Configured virtual disk size in MiB. */
@@ -327,7 +329,7 @@ export type CoreApi = AppSettingsApi & HarnessesApi & HostBuildApi & FilesApi & 
   deviceChoices(): Promise<DeviceChoices>
   drawDevice(): Promise<DrawnDevice>
   /** `server`: a server whose check passed; null: this computer. */
-  createProfile(name: string, device: unknown, resources: Resources, exit: 'none' | 'system' | 'tor', server: string | null, folder?: string | null, encrypted?: boolean, personaEnabled?: boolean, agentsEnabled?: boolean, wireguardToken?: string | null, vaultEnabled?: boolean): Promise<ProfileSummary>
+  createProfile(name: string, device: unknown, resources: Resources, exit: 'none' | 'system' | 'tor', server: string | null, folder?: string | null, encrypted?: boolean, personaEnabled?: boolean, agentsEnabled?: boolean, wireguardToken?: string | null, vaultEnabled?: boolean, runtimeMode?: ServerMode | null): Promise<ProfileSummary>
   setPersonaEnabled(id: string, enabled: boolean): Promise<ProfileDetail>
   setAgentsEnabled(id: string, enabled: boolean): Promise<ProfileDetail>
   setVaultEnabled(id: string, enabled: boolean): Promise<ProfileDetail>

@@ -76,6 +76,7 @@ fn a_browser_window_reaches_only_its_browser() {
         "add_vault_entry",
         "vault_totp_code",
         "copy_vault_field",
+        "paste_vault_field_to_browser",
         "ui_settings",
     ];
     assert_eq!(

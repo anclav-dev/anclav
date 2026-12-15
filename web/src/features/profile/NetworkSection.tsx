@@ -4,14 +4,17 @@
    log, drilling into full-workspace filtered views for «Agent access» and
    «Connection log». */
 import { useEffect, useState } from 'react'
-import { ChevronRightIcon } from 'lucide-react'
+import { CableIcon, ChevronRightIcon, GlobeIcon, KeyRoundIcon, ServerIcon } from 'lucide-react'
 
-import type { ExitKind, ProfileDetail } from '~/shared/api'
+import { api, type ExitAddress, type ExitKind, type ProfileDetail } from '~/shared/api'
 import { t } from '~/shared/i18n'
 import { peekSpotlight, subscribeSpotlight } from '~/shared/lib/spotlight'
+import { Button } from '~/shared/ui/button'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '~/shared/ui/collapsible'
-import { SettingsSection } from '~/shared/ui/settings/settings-layout'
+import { Dot } from '~/shared/ui/dot'
+import { SettingsNote, SettingsRow, SettingsSection } from '~/shared/ui/settings/settings-layout'
 import { Spotlight } from '~/shared/ui/spotlight'
+import { VisibleText } from '~/shared/ui/visible-text'
 
 import { AgentAccessFullView } from './AgentAccessFullView'
 import { AgentAccessSection } from './AgentAccessSection'
@@ -29,11 +32,75 @@ function entryHopApplies(exitKind: ExitKind): boolean {
   return exitKind !== 'none' && exitKind !== 'tor' && exitKind !== 'wireguard'
 }
 
-export function NetworkSection({ profile, agentsEnabled, onChange, onRestart }: {
+function DirectVpsNetworkView({
+  profile,
+  onOpenPorts,
+}: {
+  profile: ProfileDetail
+  onOpenPorts?: () => void
+}) {
+  const [addr, setAddr] = useState<ExitAddress | null>(null)
+  const running = profile.state === 'running'
+  useEffect(() => {
+    if (!running) return
+    let active = true
+    api.exitAddress(profile.id, false).then(
+      found => { if (active) setAddr(found) },
+      () => {},
+    )
+    return () => { active = false }
+  }, [profile.id, running])
+
+  const ipText = running && addr?.ip
+    ? addr.ip
+    : (profile.serverName ?? t('Direct VPS'))
+
+  return (
+    <SettingsSection title={t('Direct VPS network')} icon={<ServerIcon aria-hidden />}>
+      <SettingsRow
+        title={t('VPS address')}
+        icon={<GlobeIcon />}
+        description={t('Outbound traffic uses the VPS network directly (no smoltcp fail-closed virtual NIC).')}
+        control={(
+          <span className="inline-flex items-center gap-1.5 font-mono text-xs text-foreground">
+            <Dot tone={running ? 'ok' : 'off'} />
+            <VisibleText text={ipText} />
+          </span>
+        )}
+      />
+      <SettingsRow
+        title={t('Host Vault proxy')}
+        icon={<KeyRoundIcon />}
+        description={t('API keys stay strictly in host RAM and are injected over an authenticated SSH reverse tunnel.')}
+      />
+      {onOpenPorts ? (
+        <SettingsRow
+          title={t('Forwarded ports')}
+          icon={<CableIcon />}
+          description={t('Bridge listening TCP servers on the VPS to 127.0.0.1 on this computer over SSH.')}
+          control={(
+            <Button size="xs" variant="outline" onClick={onOpenPorts}>
+              {t('Open Ports')}
+              <ChevronRightIcon aria-hidden />
+            </Button>
+          )}
+        />
+      ) : null}
+      <SettingsNote>
+        <p className="text-xs text-muted-foreground">
+          {t('Per-VM WireGuard, SOCKS5, and Tor fail-closed exits require a KVM microVM.')}
+        </p>
+      </SettingsNote>
+    </SettingsSection>
+  )
+}
+
+export function NetworkSection({ profile, agentsEnabled, onChange, onRestart, onOpenPorts }: {
   profile: ProfileDetail
   agentsEnabled: boolean
   onChange: (next: ProfileDetail) => void
   onRestart?: () => void
+  onOpenPorts?: () => void
 }) {
   const [subview, setSubview] = useState<NetworkSubview>(null)
   const [advancedOpen, setAdvancedOpen] = useState(false)
@@ -52,6 +119,10 @@ export function NetworkSection({ profile, agentsEnabled, onChange, onRestart }: 
     exitIfNeeded()
     return subscribeSpotlight(exitIfNeeded)
   }, [])
+
+  if (profile.runtimeMode === 'direct_host') {
+    return <DirectVpsNetworkView profile={profile} onOpenPorts={onOpenPorts} />
+  }
 
   const activeSubview: NetworkSubview = !agentsEnabled && subview === 'agent-access' ? null : subview
 

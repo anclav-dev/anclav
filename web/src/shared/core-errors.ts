@@ -151,7 +151,8 @@ export function describe(code: CoreErrorCode, p: Record<string, string>): string
     case 'fileName': return t('A name cannot be empty, «.» or «..», or hold «/».')
     case 'chooseFilesAgain': return t('Choose the files again.')
     case 'onServer': case 'serverCpuSpoofUnsupported': case 'serverNotFound': case 'serverUnusable':
-    case 'serverInUse': case 'serverValue': case 'noServerPart': case 'serverPartFailed':
+    case 'serverInUse': case 'serverDirectHostLimit': case 'directHostUnsupported': case 'serverValue':
+    case 'noServerPart': case 'serverPartFailed':
       return serverErrorWords(code, p)
     case 'encryption': return encryptionWords(p.why ?? '', p)
     case 'storeLocked': case 'storePassword': case 'storeSignedOut': case 'storeMissing': case 'storeLate':

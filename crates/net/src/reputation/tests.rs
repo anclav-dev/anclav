@@ -1,9 +1,10 @@
 use serde_json::json;
 
 use super::aggregate::aggregate;
-use super::http::parse_http_response;
+use super::http::{FetchError, build_http_request, parse_http_response};
 use super::providers::{
-    parse_abuseipdb, parse_ipapi_is, parse_ipdata, parse_ipinfo, parse_ipqs, parse_ipwho_is, parse_proxycheck,
+    clean_ip_str, parse_abuseipdb, parse_ipapi_is, parse_ipdata, parse_ipinfo, parse_ipqs, parse_ipwho_is,
+    parse_proxycheck,
 };
 use super::*;
 use crate::exit::Proxy;
@@ -172,4 +173,46 @@ async fn fails_closed_on_no_exit_and_dead_proxy_without_host_fallback() {
         matches!(err, IpQualityError::ExitUnreachable { .. }),
         "expected fail-closed ExitUnreachable, got {err:?}"
     );
+}
+
+#[test]
+fn rejects_malicious_phase1_ip_and_crlf_api_keys() {
+    let evil_ip = "1.2.3.4/../../key?x=1";
+    assert_eq!(clean_ip_str(evil_ip), None);
+    assert_eq!(clean_ip_str("1.2.3.4 HTTP/1.1\r\nHost: evil"), None);
+    assert_eq!(clean_ip_str("203.0.113.10").as_deref(), Some("203.0.113.10"));
+    assert_eq!(clean_ip_str("2001:db8::1").as_deref(), Some("2001:db8::1"));
+
+    for obs in [
+        parse_ipapi_is(&json!({ "ip": evil_ip })),
+        parse_ipinfo(&json!({ "ip": evil_ip })),
+        parse_ipwho_is(&json!({ "success": true, "ip": evil_ip })),
+    ] {
+        assert_eq!(obs.ip, None, "{obs:?}");
+        assert_eq!(obs.status, ProviderStatus::Unavailable, "{obs:?}");
+    }
+
+    for bad_key in [
+        "",
+        "key\r\nX-Injected: 1",
+        "key\nEvil: 1",
+        "key\0null",
+        "key with space",
+        "key/slash",
+        "key?query",
+        "key#frag",
+        "key&amp",
+        "key%20pct",
+    ] {
+        assert!(
+            matches!(validate_api_key(bad_key), Err(FetchError::InvalidKey)),
+            "must reject API key {bad_key:?}"
+        );
+    }
+    assert!(validate_api_key("valid-key_123.ABC").is_ok());
+
+    assert!(build_http_request("api.abuseipdb.com", "/ok\r\nEvil: 1", &[]).is_err());
+    assert!(build_http_request("api.abuseipdb.com", "/ok", &[("Key", "abc\r\nX: 1")]).is_err());
+    assert!(build_http_request("api.abuseipdb.com", "/ok", &[("Key\0", "abc")]).is_err());
+    assert!(build_http_request("api.abuseipdb.com", "/api/v2/check", &[("Key", "abc123")]).is_ok());
 }

@@ -146,9 +146,13 @@ pub fn set_addr(p: &mut [u8], h: &Headers, at: usize, new: Ipv4Addr) {
 }
 
 fn set_word(p: &mut [u8], h: &Headers, at: usize, new: u16) {
-    let old = p[at..at + 2].to_vec();
+    let old = [p[at], p[at + 1]];
     if let Some(c) = l4_checksum_at(p, h) {
-        let fixed = adjust(be16(p, c), &old, &new.to_be_bytes());
+        let fixed = if (at - h.header_len) & 1 == 1 {
+            adjust(be16(p, c), &[old[1], old[0]], &new.to_le_bytes())
+        } else {
+            adjust(be16(p, c), &old, &new.to_be_bytes())
+        };
         p[c..c + 2].copy_from_slice(&fixed.to_be_bytes());
     }
     p[at..at + 2].copy_from_slice(&new.to_be_bytes());
@@ -220,4 +224,84 @@ pub fn rewrite_quoted(p: &mut [u8], h: &Headers, src: Option<Ipv4Addr>, dst: Opt
     }
     fill(&mut p[inner..inner + inner_len], 10);
     fill(&mut p[icmp..h.total_len], 2);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tcp_checksum(p: &[u8], h: &Headers) -> u16 {
+        let mut tcp = p[h.header_len..h.total_len].to_vec();
+        tcp[16] = 0;
+        tcp[17] = 0;
+        let tcp_len = u16::try_from(tcp.len()).unwrap();
+        let mut pseudo = [0u8; 12];
+        pseudo[0..4].copy_from_slice(&h.src.octets());
+        pseudo[4..8].copy_from_slice(&h.dst.octets());
+        pseudo[9] = TCP;
+        pseudo[10..12].copy_from_slice(&tcp_len.to_be_bytes());
+        !fold(sum(&pseudo) + sum(&tcp))
+    }
+
+    fn syn_with_options(opts: &[u8]) -> Vec<u8> {
+        assert_eq!(opts.len() % 4, 0);
+        let tcp_len = TCP_MIN_HEADER + opts.len();
+        let total_len = u16::try_from(IPV4_MIN_HEADER + tcp_len).unwrap();
+        let mut p = vec![0u8; usize::from(total_len)];
+        p[0] = 0x45;
+        p[2..4].copy_from_slice(&total_len.to_be_bytes());
+        p[8] = 64;
+        p[9] = TCP;
+        p[12..16].copy_from_slice(&[10, 0, 2, 15]);
+        p[16..20].copy_from_slice(&[93, 184, 215, 14]);
+        fill_ip_checksum(&mut p, IPV4_MIN_HEADER);
+
+        let tcp = IPV4_MIN_HEADER;
+        p[tcp..tcp + 2].copy_from_slice(&40_000u16.to_be_bytes());
+        p[tcp + 2..tcp + 4].copy_from_slice(&443u16.to_be_bytes());
+        p[tcp + 12] = u8::try_from(tcp_len / 4).unwrap() << 4;
+        p[tcp + 13] = TCP_SYN;
+        p[tcp + 14..tcp + 16].copy_from_slice(&64_000u16.to_be_bytes());
+        p[tcp + TCP_MIN_HEADER..].copy_from_slice(opts);
+
+        let h = headers(&p).unwrap();
+        let csum = tcp_checksum(&p, &h);
+        p[tcp + 16..tcp + 18].copy_from_slice(&csum.to_be_bytes());
+        p
+    }
+
+    #[test]
+    fn clamp_mss_preserves_tcp_checksum_at_odd_and_even_offsets() {
+        // Odd offset: NOP (0x01) + MSS (0x02, 0x04, 1460) -> MSS value at TCP offset 23 (odd).
+        let mss_1460 = 1460u16.to_be_bytes();
+        let mut odd = syn_with_options(&[
+            TCP_OPTION_NOP,
+            TCP_OPTION_MSS,
+            4,
+            mss_1460[0],
+            mss_1460[1],
+            TCP_OPTION_END,
+            0,
+            0,
+        ]);
+        let h_odd = headers(&odd).unwrap();
+        clamp_mss(&mut odd, &h_odd, 1280);
+        assert_eq!(be16(&odd, h_odd.header_len + 23), 1280);
+        assert_eq!(
+            be16(&odd, h_odd.header_len + 16),
+            tcp_checksum(&odd, &h_odd),
+            "odd-offset MSS clamp must keep RFC 1071 TCP checksum valid"
+        );
+
+        // Even offset: MSS (0x02, 0x04, 1460) -> MSS value at TCP offset 22 (even).
+        let mut even = syn_with_options(&[TCP_OPTION_MSS, 4, mss_1460[0], mss_1460[1]]);
+        let h_even = headers(&even).unwrap();
+        clamp_mss(&mut even, &h_even, 1280);
+        assert_eq!(be16(&even, h_even.header_len + 22), 1280);
+        assert_eq!(
+            be16(&even, h_even.header_len + 16),
+            tcp_checksum(&even, &h_even),
+            "even-offset MSS clamp must keep RFC 1071 TCP checksum valid"
+        );
+    }
 }

@@ -92,7 +92,10 @@ fn a_server_without_kvm_or_out_of_reach_says_why() {
     };
     assert_eq!(facts.kvm, Kvm::Missing);
     assert_eq!(facts.problems(), vec![ServerProblem::NoKvm]);
-    assert!(matches!(w.svc().place(&s.id), Err(AppError::ServerUnusable(_))));
+    assert!(matches!(
+        w.svc().place_with_mode(&s.id, Some(ServerMode::MicroVm)),
+        Err(AppError::ServerUnusable(_))
+    ));
 
     *w.remote.unreached.borrow_mut() = Some((ServerHop::Server, "Permission denied (publickey)".into()));
     let out = w.svc().check(&s.id).unwrap();
@@ -217,6 +220,61 @@ fn a_wireguard_route_keeps_its_keys_in_the_vault_and_never_in_the_record() {
         .unwrap();
     assert!(matches!(added.route, PublicExit::WireGuard(_)));
     assert_eq!(w.svc().route(&added.id).unwrap(), wg);
+}
+
+#[test]
+fn non_kvm_vps_uses_direct_host_enforces_single_profile_limit_and_forbids_encryption() {
+    let w = World::default();
+    let s = w.add(KeyChoice::Own("id_ed25519".into()));
+    *w.remote.probe.borrow_mut() = GOOD.replace("kvm=usable", "kvm=missing");
+    let checked = w.svc().check(&s.id).unwrap();
+    assert!(checked.usable());
+    assert_eq!(checked.default_mode(), Some(ServerMode::DirectHost));
+    assert!(!checked.supports(ServerMode::MicroVm));
+
+    // Requesting MicroVm on a non-KVM VPS is refused; default picks DirectHost.
+    assert!(matches!(
+        w.svc().place_with_mode(&s.id, Some(ServerMode::MicroVm)),
+        Err(AppError::ServerUnusable(_))
+    ));
+    let (loc, mode) = w.svc().place_with_mode(&s.id, None).unwrap();
+    assert_eq!(mode, ServerMode::DirectHost);
+
+    // Encryption is refused on non-KVM DirectHost servers.
+    assert!(matches!(
+        w.svc().place_encrypted(&s.id),
+        Err(AppError::DirectHostUnsupported { .. })
+    ));
+
+    // Placing the first DirectHost profile succeeds; placing a second is refused (1 VPS = 1 profile).
+    let vault = FakeVault::default();
+    let ps = ProfileService::new(&w.profiles, &FakeHost, &vault);
+    let mut rng = StdRng::seed_from_u64(11);
+    let p1 = ps
+        .create_in_folder_with_options(
+            "VPS One",
+            ps.draw(&mut rng),
+            ps.new_resources(),
+            loc,
+            None,
+            NewProfileOptions {
+                runtime_mode: mode,
+                persona_enabled: true,
+                ..NewProfileOptions::default()
+            },
+        )
+        .unwrap();
+    assert!(p1.is_direct_host());
+    assert!(!p1.persona_enabled, "persona must stay off in DirectHost");
+    assert!(
+        p1.browser.is_some(),
+        "userspace Camoufox browser is available in DirectHost"
+    );
+
+    assert!(matches!(
+        w.svc().place_with_mode(&s.id, None),
+        Err(AppError::ServerDirectHostLimit { .. })
+    ));
 }
 
 #[path = "servers_crypt_tests.rs"]

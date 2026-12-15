@@ -1,19 +1,63 @@
-/* Profile «System» section: merges Resources (+ local Snapshots), Processes,
-   and Events behind clean underlined Tabs so rare system screens stay out of
-   the primary sidebar. Subscribes to `profile:resources` spotlight jumps so
-   cross-section links always open the Resources tab. */
+/* Profile «System» section: merges Resources/Server (+ local Snapshots),
+   Processes, and Events behind clean underlined Tabs. Direct VPS profiles show
+   a Server summary card instead of microVM resource sizing while keeping live
+   Processes and Events fully active. */
 import { useEffect, useState } from 'react'
+import { HardDriveIcon, ServerIcon } from 'lucide-react'
 
-import type { ProfileDetail } from '~/shared/api'
+import { api, type ProfileDetail, type ServerView } from '~/shared/api'
 import { t } from '~/shared/i18n'
 import { peekSpotlight, subscribeSpotlight } from '~/shared/lib/spotlight'
+import { SettingsNote, SettingsRow, SettingsSection } from '~/shared/ui/settings/settings-layout'
 import { Tabs, TabsList, TabsPanel, TabsTab } from '~/shared/ui/tabs'
+import { VisibleText } from '~/shared/ui/visible-text'
 
 import { EventsSection } from './EventsSection'
 import { ProcessesSection } from './ProcessesSection'
 import { ResourcesSection } from './ResourcesSection'
 
 export type SystemTab = 'resources' | 'processes' | 'events'
+
+function DirectVpsServerCard({ profile }: { profile: ProfileDetail }) {
+  const [server, setServer] = useState<ServerView | null>(null)
+  useEffect(() => {
+    let active = true
+    api.listServers().then(
+      all => {
+        if (!active) return
+        const found = all.find(s => s.name === profile.serverName) ?? null
+        setServer(found)
+      },
+      () => {},
+    )
+    return () => { active = false }
+  }, [profile.serverName])
+
+  const facts = server?.health.facts
+  const specs = facts
+    ? `${facts.machine} · ${t('kernel {v}', { v: facts.kernel })}${facts.freeGib !== null ? ` · ${t('{n} GB free', { n: String(facts.freeGib) })}` : ''}`
+    : t('Direct VPS · 1 profile')
+
+  return (
+    <SettingsSection title={t('Direct VPS')} icon={<ServerIcon aria-hidden />}>
+      <SettingsRow
+        title={profile.serverName ? <VisibleText text={profile.serverName} /> : t('Direct VPS')}
+        icon={<ServerIcon />}
+        description={server ? <VisibleText text={`${server.user}@${server.host}:${server.port}`} /> : t('1 profile per VPS')}
+      />
+      <SettingsRow
+        title={t('Host hardware')}
+        icon={<HardDriveIcon />}
+        description={<VisibleText text={specs} />}
+      />
+      <SettingsNote>
+        <p className="text-xs text-muted-foreground">
+          {t('Uses VPS CPU, RAM, and disk directly. MicroVM resource sizing and microVM disk encryption require KVM.')}
+        </p>
+      </SettingsNote>
+    </SettingsSection>
+  )
+}
 
 export function SystemSection({
   profile,
@@ -28,6 +72,7 @@ export function SystemSection({
   tab?: SystemTab
   onTabChange?: (next: SystemTab) => void
 }) {
+  const isDirectHost = profile.runtimeMode === 'direct_host'
   const [innerTab, setInnerTab] = useState<SystemTab>(initialTab)
   const [prevInitial, setPrevInitial] = useState(initialTab)
   if (initialTab !== prevInitial) {
@@ -55,14 +100,18 @@ export function SystemSection({
   return (
     <Tabs value={activeTab} onValueChange={setTab}>
       <TabsList aria-label={t('System')}>
-        <TabsTab value="resources">{t('Resources')}</TabsTab>
+        <TabsTab value="resources">{isDirectHost ? t('Server') : t('Resources')}</TabsTab>
         <TabsTab value="processes">{t('Processes')}</TabsTab>
         <TabsTab value="events">{t('Events')}</TabsTab>
       </TabsList>
 
       <TabsPanel value="resources">
         <div className="flex flex-col gap-8 pt-5">
-          {activeTab === 'resources' ? <ResourcesSection profile={profile} onChange={onChange} /> : null}
+          {activeTab === 'resources'
+            ? (isDirectHost
+                ? <DirectVpsServerCard profile={profile} />
+                : <ResourcesSection profile={profile} onChange={onChange} />)
+            : null}
         </div>
       </TabsPanel>
 

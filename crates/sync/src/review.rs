@@ -5,16 +5,21 @@
 use crate::client::{Conn, Seen};
 use crate::engine::Engine;
 use crate::tree::Entry;
+use crate::wire::WireError;
 
 /// At most this much of a guest version is shown.
 pub const LOOK_LIMIT: usize = 1024 * 1024;
 
 impl Engine {
-    /// The guest's present version of a file waiting for review.
-    pub fn look_at(&mut self, conn: &mut Conn, path: &str) -> Result<Seen, String> {
-        let entry = self.waiting(path)?.clone();
+    /// The guest's present version of a file waiting for review. The outer error
+    /// means the stream broke (the caller must drop the connection); the inner
+    /// error explains why this file could not be shown.
+    pub fn look_at(&mut self, conn: &mut Conn, path: &str) -> Result<Result<Seen, String>, WireError> {
+        let entry = match self.waiting(path) {
+            Ok(entry) => entry.clone(),
+            Err(reason) => return Ok(Err(reason)),
+        };
         conn.look_at(path, &entry, LOOK_LIMIT, self.project.limits.max_file)
-            .map_err(|e| e.to_string())?
     }
 
     /// Takes the guest's version of a file held for review if its content still has

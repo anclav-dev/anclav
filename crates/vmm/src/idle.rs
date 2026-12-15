@@ -11,12 +11,16 @@ use std::time::{Duration, Instant};
 
 use anclav_vmm_protocol::IdlePolicy;
 
+/// Backoff before retrying a failed idle stop (e.g. guest agent disconnected).
+const STOP_RETRY_BACKOFF: Duration = Duration::from_secs(5);
+
 /// What the idle timer acts on.
 pub trait OnIdle {
     /// Asks the guest to give the host back what it can of its memory.
     fn give_back_memory(&self);
     /// Stops the machine the orderly way, as the person's stop does.
-    fn stop(&self);
+    /// Returns `true` if stop was signalled, or `false` to retry after a backoff.
+    fn stop(&self) -> bool;
 }
 
 #[derive(Debug)]
@@ -126,6 +130,10 @@ impl Idle {
 
     /// Waits for each deadline and acts on it; returns once it stopped the machine.
     pub fn run(&self, on: &impl OnIdle) {
+        self.run_with_backoff(on, STOP_RETRY_BACKOFF);
+    }
+
+    fn run_with_backoff(&self, on: &impl OnIdle, retry_backoff: Duration) {
         let mut s = self.lock();
         loop {
             match s.next(Instant::now()) {
@@ -146,8 +154,16 @@ impl Idle {
                 Next::Stop => {
                     s.stopped = true;
                     drop(s);
-                    on.stop();
-                    return;
+                    if on.stop() {
+                        return;
+                    }
+                    s = self.lock();
+                    s.stopped = false;
+                    s = self
+                        .woken
+                        .wait_timeout(s, retry_backoff)
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .0;
                 }
             }
         }
@@ -158,6 +174,7 @@ impl Idle {
 mod tests {
     use super::*;
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::mpsc::{self, Sender};
 
     const SHORT: Duration = Duration::from_millis(60);
@@ -168,8 +185,9 @@ mod tests {
         fn give_back_memory(&self) {
             let _ = self.0.lock().unwrap().send("give back");
         }
-        fn stop(&self) {
+        fn stop(&self) -> bool {
             let _ = self.0.lock().unwrap().send("stop");
+            true
         }
     }
 
@@ -240,5 +258,41 @@ mod tests {
         assert!(rx.recv_timeout(SHORT * 2).is_err(), "once");
         idle.used();
         assert_eq!(rx.recv_timeout(SHORT * 10), Ok("give back"), "again after use");
+    }
+
+    #[test]
+    fn failed_stop_clears_stopped_and_retries_after_backoff() {
+        struct FlakyStop {
+            attempts: AtomicUsize,
+            tx: Mutex<Sender<usize>>,
+        }
+        impl OnIdle for FlakyStop {
+            fn give_back_memory(&self) {}
+            fn stop(&self) -> bool {
+                let n = self.attempts.fetch_add(1, Ordering::Relaxed) + 1;
+                let _ = self.tx.lock().unwrap().send(n);
+                n >= 2
+            }
+        }
+
+        let idle = Arc::new(Idle::new(IdlePolicy {
+            reclaim_after_ms: None,
+            stop_after_ms: Some(20),
+        }));
+        let (tx, rx) = mpsc::channel();
+        let i = Arc::clone(&idle);
+        let handle = std::thread::spawn(move || {
+            i.run_with_backoff(
+                &FlakyStop {
+                    attempts: AtomicUsize::new(0),
+                    tx: Mutex::new(tx),
+                },
+                Duration::from_millis(30),
+            );
+        });
+        idle.ready();
+        assert_eq!(rx.recv_timeout(SHORT * 10), Ok(1));
+        assert_eq!(rx.recv_timeout(SHORT * 10), Ok(2));
+        handle.join().unwrap();
     }
 }

@@ -39,7 +39,8 @@ export function BrowserWindow({ screenWithin = SCREEN_WITHIN_MS }: { screenWithi
           {profileId ? (
             <BrowserVaultPopover
               profileId={profileId}
-              onPasteText={text => surfaceRef.current?.pasteText(text)}
+              onFocusBrowser={() => surfaceRef.current?.focus()}
+              onSuppressClipboard={on => surfaceRef.current?.suppressClipboard(on)}
             />
           ) : null}
           <IconButton label={t('Switch browser window')} onClick={() => surfaceRef.current?.switchWindow()}>

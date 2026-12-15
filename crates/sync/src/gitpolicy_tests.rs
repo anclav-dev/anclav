@@ -233,3 +233,80 @@ fn symlinks_cannot_bypass_git_or_review_ancestors() {
     assert_eq!(symlink_kind("src/link"), GitKind::Both);
     assert_eq!(symlink_kind("docs/readme"), GitKind::Both);
 }
+
+#[test]
+fn multi_segment_submodules_keep_config_hooks_info_and_worktrees_host_only() {
+    for p in [
+        ".git/modules/libs/foo/config",
+        ".git/modules/libs/foo/config.worktree",
+        ".git/modules/libs/foo/hooks/post-checkout",
+        ".git/modules/libs/foo/info/attributes",
+        ".git/modules/libs/foo/info/exclude",
+        ".git/modules/libs/foo/info/grafts",
+        ".git/modules/libs/foo/objects/info/alternates",
+        ".git/modules/libs/foo/worktrees/w/gitdir",
+        ".git/modules/vendor/logs/config",
+        ".git/modules/vendor/logs/hooks/post-checkout",
+        ".git/modules/src/objects/config",
+        ".git/modules/src/objects/hooks/pre-commit",
+        ".git/modules/a/b/modules/c/d/config",
+        ".git/modules/a/b/modules/c/d/hooks/pre-commit",
+    ] {
+        assert_eq!(kind(p), GitKind::HostOnly, "{p}");
+    }
+    for p in [
+        ".git/modules/libs/foo/objects/ab/cdef",
+        ".git/modules/a/b/modules/c/d/objects/ab/cdef",
+        ".git/modules/libs/foo/logs/HEAD",
+    ] {
+        assert_eq!(kind(p), GitKind::Both, "{p}");
+    }
+    for p in [
+        ".git/modules/libs/foo/HEAD",
+        ".git/modules/libs/foo/refs/heads/main",
+        ".git/modules/a/b/modules/c/d/HEAD",
+    ] {
+        assert_eq!(kind(p), GitKind::Ref, "{p}");
+    }
+    assert_eq!(kind(".git/modules/libs/foo/index"), GitKind::Never);
+    assert_eq!(kind(".git/modules/libs/foo/config.lock"), GitKind::Never);
+
+    assert!(is_git_config(".git/modules/libs/foo/config"));
+    assert!(is_git_config(".git/modules/libs/foo/config.worktree"));
+    assert!(is_git_config(".git/modules/vendor/logs/config"));
+    assert!(is_git_config(".git/modules/src/objects/config"));
+    assert!(is_git_config(".git/modules/a/b/modules/c/d/config"));
+
+    let rules = crate::rules::Rules::default();
+    let cfg = "[http]\n\textraHeader = Authorization: Bearer nested_tok\n[core]\n\tbare = false\n";
+    for path in [
+        ".git/modules/libs/foo/config",
+        ".git/modules/vendor/logs/config",
+        ".git/modules/src/objects/config",
+        ".git/modules/a/b/modules/c/d/config",
+    ] {
+        let stripped = rules.to_guest(path, cfg.as_bytes().to_vec());
+        let text = String::from_utf8(stripped).unwrap();
+        assert!(!text.contains("nested_tok"), "{path}: {text}");
+        assert!(text.contains("bare = false"), "{path}: {text}");
+    }
+}
+
+#[test]
+fn single_line_http_extra_header_is_stripped() {
+    let config = "[core]\n\tbare = false\n\
+                  [http] extraHeader = Authorization: Bearer inline_tok1\n\
+                  \tsslVerify = true\n\
+                  [http \"https://me:inline_tok2@github.com/\"] extraHeader = Authorization: \\\n\
+                  \t\tBearer inline_tok3\n\
+                  \tpostBuffer = 524288000\n";
+    let clean = without_credentials(config, false);
+    assert!(!clean.contains("inline_tok1"), "{clean}");
+    assert!(!clean.contains("inline_tok2"), "{clean}");
+    assert!(!clean.contains("inline_tok3"), "{clean}");
+    assert!(!clean.contains("extraHeader"), "{clean}");
+    assert!(clean.contains("[http]\n"), "{clean}");
+    assert!(clean.contains("sslVerify = true"), "{clean}");
+    assert!(clean.contains("[http \"https://github.com/\"]\n"), "{clean}");
+    assert!(clean.contains("postBuffer = 524288000"), "{clean}");
+}

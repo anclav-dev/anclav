@@ -189,6 +189,7 @@ fn sample_profile(id: &str, name: &str, rng: &mut StdRng) -> Profile {
         claude_code_endpoint: None,
         variables: BTreeSet::new(),
         location: Location::Local,
+        runtime_mode: anclav_domain::ServerMode::MicroVm,
         encrypted: false,
         journal: JournalSettings::default(),
         folder: None,

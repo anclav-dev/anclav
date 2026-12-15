@@ -167,19 +167,30 @@ export function ControlHubStatusGrid({
 }) {
   const summary = useProfileSummary(profile.id)
   const live = summary ?? profile
+  const isDirectHost = profile.runtimeMode === 'direct_host'
   const exitKind = profile.exitView?.kind ?? profile.exit
-  const exitAddr = useExitAddress(profile.id, running && exitKind !== 'none')
-  const disk = useDiskUse(profile.id, running)
+  const exitAddr = useExitAddress(profile.id, running && (isDirectHost || exitKind !== 'none'))
+  const disk = useDiskUse(profile.id, !isDirectHost && running)
 
-  const networkCell = networkCellData(profile, running, live.exitDown, live.pinMismatch, exitAddr)
+  const networkCell = isDirectHost
+    ? {
+        dot: (running ? 'ok' : 'off') as DotTone,
+        primary: running && exitAddr?.ip
+          ? exitAddr.ip
+          : (profile.serverName ?? t('Direct VPS')),
+        secondary: t('Direct VPS network · Host Vault proxy'),
+      }
+    : networkCellData(profile, running, live.exitDown, live.pinMismatch, exitAddr)
 
   const configuredSystem = t('{cores} vCPU · {ram}', {
     cores: profile.hardware.cores,
     ram: sizeWords(profile.hardware.memoryMib),
   })
-  const systemPrimary = running
-    ? <LiveSystemPrimary profileId={profile.id} fallback={configuredSystem} />
-    : configuredSystem
+  const systemPrimary = isDirectHost
+    ? (profile.serverName ? <VisibleText text={profile.serverName} /> : t('Direct VPS'))
+    : running
+      ? <LiveSystemPrimary profileId={profile.id} fallback={configuredSystem} />
+      : configuredSystem
   const diskLabel = disk !== null
     ? t('{size} disk', { size: bytesWord(disk) })
     : t('{size} disk', { size: sizeWords(profile.resources.diskMib) })
@@ -205,7 +216,9 @@ export function ControlHubStatusGrid({
         block="system"
         label={t('System')}
         primary={systemPrimary}
-        secondary={(
+        secondary={isDirectHost ? (
+          <span className="truncate">{t('Direct VPS · 1 profile')}</span>
+        ) : (
           <>
             <span className="truncate">{diskLabel}</span>
             {remoteHost ? (

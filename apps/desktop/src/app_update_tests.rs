@@ -1,0 +1,87 @@
+//! Unit and regression tests for `app_update.rs`.
+
+use super::*;
+
+#[test]
+fn app_update_view_serializes_in_camel_case_and_maps_all_errors() {
+    let view = AppUpdateView::from(AppUpdateInfo {
+        current_version: "0.1.0".into(),
+        latest_version: "0.2.0".into(),
+        update_available: true,
+        release_url: "https://github.com/anclav-dev/anclav/releases/tag/v0.2.0".into(),
+        published_at: Some("2026-12-13T00:00:00Z".into()),
+    });
+    let json = serde_json::to_value(&view).unwrap();
+    assert_eq!(json["currentVersion"], "0.1.0");
+    assert_eq!(json["latestVersion"], "0.2.0");
+    assert_eq!(json["updateAvailable"], true);
+    assert_eq!(json["canInstall"], false);
+    assert_eq!(
+        json["releaseUrl"],
+        "https://github.com/anclav-dev/anclav/releases/tag/v0.2.0"
+    );
+    assert_eq!(json["publishedAt"], "2026-12-13T00:00:00Z");
+
+    for (err, expected) in [
+        (AppUpdateError::NotPublished, "notPublished"),
+        (AppUpdateError::RateLimited, "rateLimited"),
+        (AppUpdateError::TimedOut, "timedOut"),
+        (AppUpdateError::Unreachable, "unreachable"),
+        (AppUpdateError::Malformed, "malformed"),
+    ] {
+        let cmd = map_app_update_error(err);
+        assert_eq!(cmd.code, Code::AppUpdate);
+        assert_eq!(cmd.params.get("why").map(String::as_str), Some(expected));
+    }
+}
+
+#[test]
+fn open_verified_release_url_rejects_non_allowlisted_urls_without_spawning() {
+    let err = open_verified_release_url("https://evil.example/releases/tag/v1.0.0").unwrap_err();
+    assert_eq!(err.code, Code::AppUpdate);
+    assert_eq!(err.params.get("why").map(String::as_str), Some("malformed"));
+}
+
+#[test]
+fn update_check_rejects_bad_signature_and_malformed_without_github_fallback() {
+    let mut fallback_called = false;
+    let bad_sig = resolve_update_check("0.2.0", Err(ReleaseError::BadSignature), |_| {
+        fallback_called = true;
+        Err(AppUpdateError::NotPublished)
+    })
+    .unwrap_err();
+    assert!(
+        !fallback_called,
+        "BadSignature must never fall back to GitHub API"
+    );
+    assert_eq!(bad_sig.code, Code::AppUpdate);
+    assert_eq!(bad_sig.params.get("why").map(String::as_str), Some("malformed"));
+
+    let malformed = resolve_update_check(
+        "0.2.0",
+        Err(ReleaseError::Malformed("corrupt manifest".into())),
+        |_| {
+            fallback_called = true;
+            Err(AppUpdateError::NotPublished)
+        },
+    )
+    .unwrap_err();
+    assert!(!fallback_called, "Malformed must never fall back to GitHub API");
+    assert_eq!(malformed.code, Code::AppUpdate);
+    assert_eq!(malformed.params.get("why").map(String::as_str), Some("malformed"));
+
+    let view = resolve_update_check("0.2.0", Ok(None), |cur| {
+        fallback_called = true;
+        Ok(AppUpdateInfo {
+            current_version: cur.to_owned(),
+            latest_version: "0.3.0".into(),
+            update_available: true,
+            release_url: "https://github.com/anclav-dev/anclav/releases/tag/v0.3.0".into(),
+            published_at: None,
+        })
+    })
+    .unwrap();
+    assert!(fallback_called, "Ok(None) must fall back to GitHub API");
+    assert_eq!(view.latest_version, "0.3.0");
+    assert!(view.update_available);
+}

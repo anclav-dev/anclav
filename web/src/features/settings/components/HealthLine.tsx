@@ -23,10 +23,12 @@ export function HealthLine({ server }: { server: ServerView }) {
     text = unreachable(server)
   } else if (h.state === 'checked' && h.facts) {
     tone = server.usable ? 'ok' : 'attention'
+    const isDirectOnly = !server.supportsMicroVm && server.supportsDirectHost
     const free = h.facts.freeGib === null ? '' : ` · ${t('{n} GB free', { n: String(h.facts.freeGib) })}`
-    const crypt = h.facts.gocryptfs ? ' · gocryptfs' : ''
-    text = `${server.usable ? t('Ready') : t('Machines cannot run here')} · ${h.facts.machine} · ${t('kernel {v}', { v: h.facts.kernel })}${free}${crypt}`
-    if (server.usable && !h.facts.supportsCpuSpoof) {
+    const crypt = !isDirectOnly && h.facts.gocryptfs ? ' · gocryptfs' : ''
+    const mode = isDirectOnly ? ` · ${t('Direct VPS · 1 profile')}` : ''
+    text = `${server.usable ? t('Ready') : t('Machines cannot run here')}${mode} · ${h.facts.machine} · ${t('kernel {v}', { v: h.facts.kernel })}${free}${crypt}`
+    if (server.usable && server.supportsMicroVm && !h.facts.supportsCpuSpoof) {
       spoofNote = t('CPU persona spoofing unavailable (requires arm64 Linux 6.15+).')
     }
   }

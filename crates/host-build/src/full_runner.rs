@@ -73,6 +73,50 @@ impl LocalFullMac {
     pub fn new(config: LocalFullMacConfig) -> Self {
         Self { config }
     }
+
+    /// Builds the child [`Command`] with the explicit host environment required
+    /// by `cargo`, `rustup`, `xcodebuild`, `xcrun simctl`, `codesign`, and `npm`
+    /// even when `anclav-vmm` itself starts with a cleared environment.
+    pub(crate) fn build_command(
+        &self,
+        tool_bin: &Path,
+        exec_args: &[String],
+        effective_cwd: &Path,
+    ) -> Command {
+        let tmpdir = resolve_tmpdir();
+        let canonical_home = canonicalize_if_exists(&self.config.host_home);
+        let mut cmd = Command::new(tool_bin);
+        cmd.env_clear()
+            .args(exec_args)
+            .current_dir(effective_cwd)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .process_group(0);
+        if !self.config.tool_search_path.is_empty() {
+            cmd.env("PATH", &self.config.tool_search_path);
+        }
+        if !self.config.host_home.as_os_str().is_empty() {
+            cmd.env("HOME", &canonical_home);
+            let cargo_home = canonical_home.join(".cargo");
+            if cargo_home.is_dir() {
+                cmd.env("CARGO_HOME", &cargo_home);
+            }
+            let rustup_home = canonical_home.join(".rustup");
+            if rustup_home.is_dir() {
+                cmd.env("RUSTUP_HOME", &rustup_home);
+            }
+        }
+        if !self.config.host_username.is_empty() {
+            cmd.env("USER", &self.config.host_username);
+            cmd.env("LOGNAME", &self.config.host_username);
+        }
+        cmd.env("TMPDIR", &tmpdir);
+        if let Some(ref dev_dir) = self.config.developer_dir {
+            cmd.env("DEVELOPER_DIR", canonicalize_if_exists(dev_dir));
+        }
+        cmd
+    }
 }
 
 impl BuildRunner for LocalFullMac {
@@ -95,20 +139,7 @@ impl BuildRunner for LocalFullMac {
         };
 
         let tool_bin = resolve_tool_in_path(&self.config.tool_search_path, request.tool)?;
-
-        let mut cmd = Command::new(&tool_bin);
-        cmd.args(&exec_args)
-            .current_dir(&effective_cwd)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .process_group(0);
-        if !self.config.tool_search_path.is_empty() {
-            cmd.env("PATH", &self.config.tool_search_path);
-        }
-        if let Some(ref dev_dir) = self.config.developer_dir {
-            cmd.env("DEVELOPER_DIR", canonicalize_if_exists(dev_dir));
-        }
+        let mut cmd = self.build_command(&tool_bin, &exec_args, &effective_cwd);
 
         let started = Instant::now();
         let mut child = cmd
@@ -308,6 +339,22 @@ pub(crate) fn resolve_tool_in_path(search_path: &str, tool: BuildTool) -> Result
 
 fn canonicalize_if_exists(path: &Path) -> PathBuf {
     fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+fn resolve_tmpdir() -> PathBuf {
+    if let Some(dir) = std::env::var_os("TMPDIR")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .filter(|p| p.is_dir())
+    {
+        return dir;
+    }
+    let fallback = std::env::temp_dir();
+    if !fallback.as_os_str().is_empty() && fallback.is_dir() {
+        fallback
+    } else {
+        PathBuf::from("/tmp")
+    }
 }
 
 #[cfg(test)]

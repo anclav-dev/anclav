@@ -112,6 +112,7 @@ export function useAppKeys({ profile, onToggleSidebar, onSettings, onProfile, on
           toggleTerminalAction(profile)
           return
         }
+        return
       }
       if (mac || !isCloseKey(e, mac)) return
       e.preventDefault()

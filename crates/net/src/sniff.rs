@@ -203,9 +203,23 @@ fn hello_name_ext(body: &[u8]) -> Option<String> {
     None
 }
 
+const MAX_HTTP_METHOD: usize = 16;
+
 fn http(b: &[u8]) -> Peek {
-    let method_ok = b.iter().take_while(|c| **c != b' ').all(u8::is_ascii_uppercase);
-    if !method_ok {
+    let method_len = b.iter().position(|&c| c == b' ').unwrap_or(b.len());
+    if method_len == 0 || method_len > MAX_HTTP_METHOD || !b[..method_len].iter().all(u8::is_ascii_uppercase)
+    {
+        return Peek::None;
+    }
+    let Some(nl) = b.iter().position(|&c| c == b'\n') else {
+        return if b.len() >= PEEK_MAX {
+            Peek::None
+        } else {
+            Peek::More
+        };
+    };
+    let line = b[..nl].strip_suffix(b"\r").unwrap_or(&b[..nl]);
+    if !line.windows(8).any(|w| w == b" HTTP/1.") {
         return Peek::None;
     }
     let Some(end) = b.windows(4).position(|w| w == b"\r\n\r\n") else {
@@ -312,6 +326,36 @@ mod tests {
         assert_eq!(first_name(b"SSH-2.0-OpenSSH_10.0\r\n"), Peek::None);
         assert_eq!(first_name(&[0, 1, 2]), Peek::None);
         assert_eq!(first_name(b""), Peek::More);
+    }
+
+    #[test]
+    fn non_http_uppercase_verb_protocols_release_immediately() {
+        for cmd in [
+            b"GET mykey\r\n".as_slice(),
+            b"EHLO host\r\n".as_slice(),
+            b"SELECT 0\r\n".as_slice(),
+            b"USER alice\r\n".as_slice(),
+            b"GET mykey\n".as_slice(),
+            b"VERYVERYLONGVERBX / HTTP/1.1\r\n".as_slice(),
+        ] {
+            assert_eq!(
+                first_name(cmd),
+                Peek::None,
+                "must not stall on {:?}",
+                String::from_utf8_lossy(cmd)
+            );
+        }
+        assert_eq!(
+            first_name(b"GET / HTTP/1.1\r\nHost: example.com\r\n\r\n"),
+            Peek::Name("example.com".into())
+        );
+        // Split / partial first line without `\n` still waits for more bytes.
+        assert_eq!(first_name(b"GET / HTTP/1.1"), Peek::More);
+        assert_eq!(first_name(b"GET "), Peek::More);
+        // Oversized first line without `\n` stops waiting.
+        let mut huge = b"GET /".to_vec();
+        huge.resize(PEEK_MAX, b'a');
+        assert_eq!(first_name(&huge), Peek::None);
     }
 
     /// Cost per connection of finding the name (run in release with `--ignored

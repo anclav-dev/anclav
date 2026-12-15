@@ -99,12 +99,14 @@ where
     /// What the machine's disk really takes on this computer; none before it
     /// was made.
     pub fn disk_bytes(&self, id: &ProfileId) -> Result<Option<u64>, AppError> {
-        if let Ok(Some(profile)) = self.store.load(id)
-            && profile.location.is_local()
-            && profile.encrypted
-        {
-            let bytes = self.crypt.disk_usage_bytes(id);
-            return Ok((bytes > 0).then_some(bytes));
+        if let Ok(Some(profile)) = self.store.load(id) {
+            if profile.is_direct_host() {
+                return Ok(None);
+            }
+            if profile.location.is_local() && profile.encrypted {
+                let bytes = self.crypt.disk_usage_bytes(id);
+                return Ok((bytes > 0).then_some(bytes));
+            }
         }
         self.disks.used_bytes(id).step("read the disk's size")
     }
@@ -116,7 +118,7 @@ where
 
     /// What of `profile` changed since its machine (in `status`) booted.
     pub fn since_boot(&self, profile: &Profile, status: &RuntimeStatus) -> Result<SinceBoot, AppError> {
-        if let RuntimeStatus::Stopped { .. } = status {
+        if profile.is_direct_host() || matches!(status, RuntimeStatus::Stopped { .. }) {
             return Ok(SinceBoot::default());
         }
         let booted = self.store.state(&profile.id).step("load machine state")?;
@@ -245,7 +247,7 @@ where
     pub fn port_open(&self, id: &ProfileId, guest_port: u16) -> Result<u16, AppError> {
         anclav_domain::validate_port(guest_port)?;
         let profile = load(self.store, id)?;
-        if !profile.location.is_local() {
+        if !profile.location.is_local() && !profile.is_direct_host() {
             return Err(AppError::OnServer(id.clone()));
         }
         self.runtime.port_open(id, guest_port).step("open forwarded port")
@@ -255,7 +257,7 @@ where
     pub fn port_close(&self, id: &ProfileId, guest_port: u16) -> Result<(), AppError> {
         anclav_domain::validate_port(guest_port)?;
         let profile = load(self.store, id)?;
-        if !profile.location.is_local() {
+        if !profile.location.is_local() && !profile.is_direct_host() {
             return Err(AppError::OnServer(id.clone()));
         }
         self.runtime

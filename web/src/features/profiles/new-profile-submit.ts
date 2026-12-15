@@ -1,7 +1,7 @@
 /* Sequential profile creation & post-create wiring for «New profile». */
 import {
   api, CoreError, errorMessage, type BrowserOs, type DrawnDevice, type PickedWireGuardView,
-  type ProfileSummary, type Resources,
+  type ProfileSummary, type Resources, type ServerMode,
 } from '~/shared/api'
 import { showInProfileBrowser } from '~/shared/browser-pages'
 import { isAgentsEnabled, isBrowserOnlyProfile } from '~/shared/profile-modes'
@@ -58,6 +58,7 @@ export async function submitNewProfile(opts: {
   pickedWg: PickedWireGuardView | null
   place: Place
   server: string
+  runtimeMode?: ServerMode | null
   folder: string
   encrypted: boolean
   installBrowser: boolean
@@ -105,6 +106,7 @@ export async function submitNewProfile(opts: {
       opts.agentsEnabled,
       wgToken,
       opts.vaultEnabled,
+      opts.place === 'server' ? (opts.runtimeMode ?? null) : null,
     )
   } catch (e: unknown) {
     if (newlySavedProxyId) await api.deleteProxy(newlySavedProxyId, true).catch(() => {})

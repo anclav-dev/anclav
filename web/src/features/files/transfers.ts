@@ -85,7 +85,13 @@ export function downloadFile(profileId: string, path: string, folder = false) {
 }
 
 export function forgetTransfers(profileId: string) {
-  if (byProfile.delete(profileId)) for (const fn of watchers) fn()
+  const prev = byProfile.get(profileId)
+  if (!prev) return
+  byProfile.delete(profileId)
+  if (prev.pending && prev.pending.files.length > 0) {
+    void api.filesDiscardUploads(prev.pending.files.map(f => f.token)).catch(() => {})
+  }
+  for (const fn of watchers) fn()
 }
 
 export function useTransfers(profileId: string, onChanged: (folder: string) => void) {
@@ -107,8 +113,13 @@ export function useTransfers(profileId: string, onChanged: (folder: string) => v
     if (files.length === 0) return
     const taken = new Set(present.map(e => e.name))
     const clashes = files.map(f => f.name).filter(n => taken.has(n))
-    if (clashes.length > 0) patchProfile(profileId, s => ({ ...s, pending: { folder, files, clashes } }))
-    else void send(folder, files, new Set())
+    if (clashes.length > 0) {
+      const prevTokens = current(profileId).pending?.files.map(f => f.token) ?? []
+      patchProfile(profileId, s => ({ ...s, pending: { folder, files, clashes } }))
+      if (prevTokens.length > 0) void api.filesDiscardUploads(prevTokens).catch(() => {})
+    } else {
+      void send(folder, files, new Set())
+    }
   }, [profileId, send])
 
   /** Picks files on this computer for `folder`, whose entries are `present`. */
@@ -135,6 +146,9 @@ export function useTransfers(profileId: string, onChanged: (folder: string) => v
     if (!waiting) return
     patchProfile(profileId, s => ({ ...s, pending: null }))
     if (replace) void send(waiting.folder, waiting.files, new Set(waiting.clashes))
+    else if (waiting.files.length > 0) {
+      void api.filesDiscardUploads(waiting.files.map(f => f.token)).catch(() => {})
+    }
   }, [profileId, send])
 
   const cancel = useCallback((id: string) => { api.filesCancel(id).catch(showError) }, [])

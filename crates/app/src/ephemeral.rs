@@ -73,6 +73,7 @@ impl<S: ProfileStore, H: HostInfo, V: SecretVault> ProfileService<'_, S, H, V> {
                 claude_code_endpoint: None,
                 variables: std::collections::BTreeSet::new(),
                 location: Location::Local,
+                runtime_mode: anclav_domain::ServerMode::MicroVm,
                 encrypted: false,
                 journal: JournalSettings::default(),
                 folder: None,

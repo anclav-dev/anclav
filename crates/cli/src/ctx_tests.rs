@@ -17,7 +17,7 @@ fn constructs_with_remote_machines_and_entry_tunnel() {
     drop(tunnel);
     assert_eq!(Arc::strong_count(&ctx.vault), 3);
 
-    ctx.new_scope(&[]).unwrap();
+    ctx.new_scope(&[], &[], &[]).unwrap();
     assert_eq!(Arc::strong_count(&ctx.vault), 3);
 }
 

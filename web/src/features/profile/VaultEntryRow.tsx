@@ -1,36 +1,17 @@
 /* One manual encrypted Profile Vault row with a compact clickable TOTP chip,
    one primary action («Copy password»), and a «⋯» menu for secondary actions
    (docs/DESIGN.md §13; `VaultSection.tsx`). */
-import { useEffect, useState } from 'react'
 import { CopyIcon, EllipsisIcon, EyeIcon, EyeOffIcon, PencilIcon, Trash2Icon } from 'lucide-react'
 
 import {
-  api, type VaultCopyField, type VaultEntryRevealed, type VaultEntrySummary,
+  type VaultCopyField, type VaultEntryRevealed, type VaultEntrySummary,
 } from '~/shared/api'
+import { formatTotpCode, useLiveTotp } from '~/shared/hooks/useLiveTotp'
 import { t } from '~/shared/i18n'
 import { Button, IconButton } from '~/shared/ui/button'
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from '~/shared/ui/menu'
 import { Spinner } from '~/shared/ui/spinner'
 import { VisibleText } from '~/shared/ui/visible-text'
-
-function formatTotp(code: string): string {
-  const half = Math.floor(code.length / 2)
-  return `${code.slice(0, half)} ${code.slice(half)}`
-}
-
-const TOTP_TICK_MS = 500
-const TOTP_RETRY_BASE_MS = 1000
-const TOTP_RETRY_MAX_MS = 15_000
-
-type LiveTotpState = {
-  code: string
-  expiresAtMs: number
-  remainingSecs: number
-}
-
-function remainingSeconds(expiresAtMs: number, nowMs: number): number {
-  return Math.max(0, Math.ceil((expiresAtMs - nowMs) / 1000))
-}
 
 function LiveTotpChip({
   profileId,
@@ -43,88 +24,13 @@ function LiveTotpChip({
   updatedAtUnix: number
   onCopy: () => void
 }) {
-  const [totp, setTotp] = useState<LiveTotpState | null>(null)
-
-  useEffect(() => {
-    let active = true
-    let inFlight = false
-    let retryTimer: number | null = null
-    let retryDelayMs = TOTP_RETRY_BASE_MS
-    let expiresAtMs: number | null = null
-
-    const clearRetry = () => {
-      if (retryTimer !== null) {
-        window.clearTimeout(retryTimer)
-        retryTimer = null
-      }
-    }
-
-    const scheduleRetry = () => {
-      if (!active || retryTimer !== null) return
-      const delay = retryDelayMs
-      retryDelayMs = Math.min(retryDelayMs * 2, TOTP_RETRY_MAX_MS)
-      retryTimer = window.setTimeout(() => {
-        retryTimer = null
-        fetchCode()
-      }, delay)
-    }
-
-    const fetchCode = () => {
-      if (!active || inFlight) return
-      clearRetry()
-      inFlight = true
-      api.vaultTotpCode(profileId, entryId).then(
-        res => {
-          inFlight = false
-          if (!active) return
-          const now = Date.now()
-          const nextExpiresAt = now + Math.max(0, res.remainingSecs) * 1000
-          const remaining = remainingSeconds(nextExpiresAt, now)
-          expiresAtMs = nextExpiresAt
-          retryDelayMs = TOTP_RETRY_BASE_MS
-          setTotp({ code: res.code, expiresAtMs: nextExpiresAt, remainingSecs: remaining })
-          if (remaining === 0) scheduleRetry()
-        },
-        () => {
-          inFlight = false
-          scheduleRetry()
-        },
-      )
-    }
-
-    const syncClock = (immediateOnVisible: boolean) => {
-      if (expiresAtMs === null) {
-        if (immediateOnVisible) fetchCode()
-        return
-      }
-      const remaining = remainingSeconds(expiresAtMs, Date.now())
-      setTotp(prev => (prev && prev.remainingSecs !== remaining ? { ...prev, remainingSecs: remaining } : prev))
-      if (remaining === 0 && (immediateOnVisible || retryTimer === null)) {
-        fetchCode()
-      }
-    }
-
-    fetchCode()
-    const timer = window.setInterval(() => syncClock(false), TOTP_TICK_MS)
-    const onVisibility = () => {
-      if (document.visibilityState === 'visible') syncClock(true)
-    }
-    document.addEventListener('visibilitychange', onVisibility)
-
-    return () => {
-      active = false
-      clearRetry()
-      window.clearInterval(timer)
-      document.removeEventListener('visibilitychange', onVisibility)
-    }
-  }, [profileId, entryId, updatedAtUnix])
-
+  const totp = useLiveTotp(profileId, entryId, updatedAtUnix)
   if (!totp) return null
 
   return (
     <Button size="xs" variant="ghost" aria-label={t('Copy 2FA code')} onClick={onCopy}>
       <span className="font-mono text-xs font-medium tracking-wider text-foreground tabular-nums">
-        {formatTotp(totp.code)}
+        {formatTotpCode(totp.code)}
       </span>
       <span className="text-2xs text-muted-foreground tabular-nums">{totp.remainingSecs}s</span>
     </Button>

@@ -39,6 +39,7 @@ function later<T>(value: T, ms = DELAY_MS): Promise<T> {
 
 let profiles: ProfileSummary[] = [
   { id: 'client-a', name: 'Client A', state: 'running', exit: 'socks5', hardware: { cpu: 'Neoverse-N1', cores: 4, memoryMib: 4096 }, projects: 0, browserCap: 'ready', folder: 'a1b2c3d4e501', location: 'local', diskMib: 64 * 1024, personaEnabled: true, agentsEnabled: true },
+  { id: 'hetzner-direct', name: 'Hetzner VPS', state: 'running', exit: 'system', hardware: { cpu: 'x86_64', cores: 4, memoryMib: 8192 }, projects: 0, browserCap: 'ready', location: 'server', serverName: 'hetzner-vps', runtimeMode: 'direct_host', diskMib: 80 * 1024, personaEnabled: false, agentsEnabled: true, vaultEnabled: true },
   { id: 'personal', name: 'Personal', state: 'stopped', exit: 'wireguard', hardware: { cpu: 'Cortex-A76', cores: 4, memoryMib: 8192 }, projects: 0, browserCap: 'notInstalled', folder: 'a1b2c3d4e502', location: 'local', diskMib: 48 * 1024, personaEnabled: true, agentsEnabled: true },
   { id: 'scratch', name: 'Scratch', state: 'stopped', exit: 'none', hardware: { cpu: 'Neoverse-N1', cores: 2, memoryMib: 2048 }, projects: 0, browserCap: 'notInstalled', location: 'local', diskMib: 16 * 1024, personaEnabled: false, agentsEnabled: true },
 ]
@@ -75,13 +76,8 @@ function setState(id: string, state: ProfileSummary['state']) {
   machineChanged(id, state)
 }
 
-/** Profiles with the browser installed, on a server, or encrypted. */
-const withBrowser = new Set(['client-a'])
-const withPersona = new Set(['client-a', 'personal'])
-const withAgents = new Set(['client-a', 'personal', 'scratch'])
-const withVault = new Set(['client-a'])
-const remoteIds = new Set<string>()
-const encryptedIds = new Set<string>()
+const withBrowser = new Set(['client-a', 'hetzner-direct']), withPersona = new Set(['client-a', 'personal']), withAgents = new Set(['client-a', 'hetzner-direct', 'personal', 'scratch']), withVault = new Set(['client-a', 'hetzner-direct'])
+const remoteIds = new Set<string>(['hetzner-direct']), directIds = new Set<string>(['hetzner-direct']), encryptedIds = new Set<string>()
 
 function detail(p: ProfileSummary): ProfileDetail {
   const cores = p.id === 'scratch' ? 2 : 4
@@ -93,6 +89,7 @@ function detail(p: ProfileSummary): ProfileDetail {
     sshAlias: `anclav-${p.id}`,
     sshConfigEnabled: isSshConfigEnabled(),
     location: remoteIds.has(p.id) ? 'server' : 'local',
+    runtimeMode: directIds.has(p.id) ? 'direct_host' : 'micro_vm',
     encrypted: encryptedIds.has(p.id),
     hostBuildEnabled: isHostBuildEnabled(p.id),
     hostBuildMode: previewHostBuildMode(p.id),
@@ -114,7 +111,7 @@ function detail(p: ProfileSummary): ProfileDetail {
     privacy: privacyOf(p.id),
     // A disk that exists only grows.
     sizes: { ...SIZES, minDiskMib: p.id === 'scratch' ? SIZES.minDiskMib : 64 * 1024 },
-    ports: remoteIds.has(p.id) ? [] : previewPortsOf(p.id),
+    ports: remoteIds.has(p.id) && !directIds.has(p.id) ? [] : previewPortsOf(p.id),
     notes: previewNotesOf(p.id),
   }
 }
@@ -169,16 +166,19 @@ export const previewApi: CoreApi = {
     const d = detail(listed().find(p => p.id === DEVICES[drawn++ % DEVICES.length]) ?? listed()[0])
     return later({ device: null, resources: d.resources, view: d.device, hardware: d.hardware, sizes: SIZES, maxCores: SIZES.maxCores, maxMemoryMib: SIZES.maxMemoryMib })
   },
-  createProfile: (name, _device, _resources, _exit, server, folder = null, encrypted = false, personaEnabled = false, agentsEnabled = true, _wireguardToken = null, vaultEnabled = false) => {
+  createProfile: (name, _device, _resources, _exit, server, folder = null, encrypted = false, personaEnabled = false, agentsEnabled = true, _wireguardToken = null, vaultEnabled = false, runtimeMode = null) => {
     const id = name.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'profile'
     if (server) remoteIds.add(id)
-    if (encrypted) encryptedIds.add(id)
-    if (personaEnabled) withPersona.add(id)
+    const direct = Boolean(server && (runtimeMode === 'direct_host' || server === '7a7a7a7a7a7a7a7a'))
+    if (direct) directIds.add(id)
+    if (encrypted && !direct) encryptedIds.add(id)
+    if (personaEnabled && !direct) withPersona.add(id)
     if (agentsEnabled) withAgents.add(id)
     else withAgents.delete(id)
     if (vaultEnabled) withVault.add(id)
     const created: ProfileSummary = {
-      id, name, state: 'stopped', exit: 'none', hardware: { cpu: 'Neoverse-N1', cores: 4, memoryMib: 4096 }, projects: 0, browserCap: 'notInstalled', personaEnabled, agentsEnabled, vaultEnabled,
+      id, name, state: 'stopped', exit: direct ? 'system' : 'none', hardware: { cpu: 'Neoverse-N1', cores: 4, memoryMib: 4096 }, projects: 0, browserCap: 'notInstalled',
+      location: server ? 'server' : 'local', runtimeMode: direct ? 'direct_host' : 'micro_vm', personaEnabled: personaEnabled && !direct, agentsEnabled, vaultEnabled,
       ...(folder ? { folder } : {}),
     }
     profiles = [...profiles, created]

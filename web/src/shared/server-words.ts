@@ -7,6 +7,8 @@ export type ServerErrorCode =
   | 'serverNotFound'
   | 'serverUnusable'
   | 'serverInUse'
+  | 'serverDirectHostLimit'
+  | 'directHostUnsupported'
   | 'serverValue'
   | 'noServerPart'
   | 'serverPartFailed'
@@ -18,6 +20,8 @@ export function serverErrorWords(code: ServerErrorCode, p: Record<string, string
     case 'serverNotFound': return t('This server is not there any more.')
     case 'serverUnusable': return t('Machines cannot run on «{name}»: check the server first.', p)
     case 'serverInUse': return t('Profiles live on this server ({profiles}): delete them first.', p)
+    case 'serverDirectHostLimit': return t('«{name}» runs in Direct VPS mode and already hosts «{existing}» (1 profile per VPS).', p)
+    case 'directHostUnsupported': return t('{feature} is not available in Direct VPS mode.', p)
     case 'serverValue': return serverWords(p.why ?? '')
     case 'noServerPart': return t('This build of anclav has no server part for {arch} servers.', p)
     case 'serverPartFailed': return serverPartFailedWords(p.step ?? '', p)

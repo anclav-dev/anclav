@@ -2,7 +2,7 @@
    the core's) and Connection log (kept in the data directory). */
 import { useEffect, useState } from 'react'
 import {
-  Columns2Icon, Columns3Icon, DatabaseIcon, EraserIcon, FolderTreeIcon, GlobeIcon, HistoryIcon, KeyboardIcon,
+  Columns2Icon, DatabaseIcon, EraserIcon, FolderTreeIcon, GlobeIcon, HistoryIcon, KeyboardIcon,
   ListOrderedIcon, LockIcon, Maximize2Icon, PanelLeftIcon, PanelRightIcon, PlusIcon, PowerIcon, SearchIcon,
   SettingsIcon, ShieldCheckIcon, SquareTerminalIcon, TerminalIcon, XIcon, type LucideIcon,
 } from 'lucide-react'
@@ -45,7 +45,6 @@ const ICON: Record<string, LucideIcon> = {
   'files.show': FolderTreeIcon,
   'browser.show': GlobeIcon,
   'pane.close': XIcon,
-  'group.nth': Columns3Icon,
 }
 
 /** «⌘W» from «mod+w», «⌘1…9» from «mod+1…9». */

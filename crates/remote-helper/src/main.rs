@@ -13,11 +13,22 @@
 //!   the image's root once and grown.
 
 mod crypt;
+mod direct_browser;
+mod direct_browser_addons;
+mod direct_browser_data;
+mod direct_daemon;
+mod direct_env;
+mod direct_files;
+mod direct_ports;
+mod direct_proc;
 mod machine;
 mod place;
 mod rootfs;
 mod system;
 mod unit;
+
+#[cfg(test)]
+mod direct_tests;
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -85,7 +96,8 @@ fn main() -> Result<()> {
             place::uninstall(&layout, &sys)?;
             writeln!(out, "uninstalled")?;
         }
-        "start" | "stop" | "status" | "forget" | "disk" | "init-crypt" | "unlock" | "lock" => {
+        "start" | "start-direct" | "stop" | "status" | "forget" | "forget-direct" | "direct-daemon"
+        | "disk" | "init-crypt" | "unlock" | "lock" => {
             machine_command(command, rest, &mut out)?;
         }
         _ => bail!("{USAGE}"),
@@ -106,9 +118,14 @@ fn machine_command(command: &str, rest: &[String], out: &mut impl Write) -> Resu
     let sys = system::Linux;
     match (command, args) {
         ("start", []) => machine::start(&places, id, &sys, &sys, &mut std::io::stdin().lock())?,
+        ("start-direct", []) => {
+            machine::start_direct(&places, id, &sys, &mut std::io::stdin().lock())?;
+        }
+        ("direct-daemon", []) => return direct_daemon::run(&places, id),
         ("stop", []) => machine::stop(&places, id, &sys, &sys)?,
         ("status", []) => {}
         ("forget", []) => machine::forget(&places, id, &sys, &sys)?,
+        ("forget-direct", []) => machine::forget_direct(&places, id, &sys)?,
         ("disk", [image, size]) => {
             let size = size.parse().context("a size in MiB")?;
             machine::disk(&places, id, image, size, &sys)?;

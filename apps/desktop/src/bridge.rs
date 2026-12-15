@@ -46,7 +46,7 @@ pub enum WhenFull {
 
 struct Stream {
     owner: String,
-    input: SyncSender<Input>,
+    input: Option<SyncSender<Input>>,
     end: End,
     full: WhenFull,
 }
@@ -116,12 +116,27 @@ impl Bridges {
         let key = self.next.fetch_add(1, Ordering::Relaxed);
         let stream = Stream {
             owner: owner.to_owned(),
-            input,
+            input: Some(input),
             end,
             full,
         };
         self.streams().insert(key, stream);
         Ok(key)
+    }
+
+    /// Tracks an externally-driven stream (e.g. a loopback `WebSocket` VNC bridge)
+    /// under `owner` so `close_owned`, `close_owned_prefix`, and `close_all` end it
+    /// synchronously without spawning an unused input thread.
+    pub fn track(&self, owner: &str, end: End) -> u64 {
+        let key = self.next.fetch_add(1, Ordering::Relaxed);
+        let stream = Stream {
+            owner: owner.to_owned(),
+            input: None,
+            end,
+            full: WhenFull::Close,
+        };
+        self.streams().insert(key, stream);
+        key
     }
 
     /// Queues `input` for the stream. A full queue waits, holding nothing else
@@ -130,7 +145,7 @@ impl Bridges {
         let (queue, full) = self
             .streams()
             .get(&key)
-            .map(|s| (s.input.clone(), s.full))
+            .and_then(|s| s.input.clone().map(|q| (q, s.full)))
             .ok_or_else(|| self.ended())?;
         match full {
             WhenFull::Wait => queue.send(input).map_err(|_| self.ended()),

@@ -198,41 +198,66 @@ fn unix_now() -> u64 {
         .map_or(0, |d| d.as_secs())
 }
 
+/// Validates a user-supplied BYOK API key before interpolating it into a URL
+/// path, query parameter, or HTTP header.
+pub(crate) fn validate_api_key(key: &str) -> Result<&str, FetchError> {
+    if key.is_empty()
+        || key.len() > 256
+        || key
+            .chars()
+            .any(|c| c.is_control() || c.is_whitespace() || matches!(c, '/' | '?' | '#' | '&' | '%'))
+    {
+        return Err(FetchError::InvalidKey);
+    }
+    Ok(key)
+}
+
 async fn query_phase2(
     transport: &Transport,
     ip: &str,
     keys: &ReputationApiKeys,
     observations: &mut Vec<ProviderObservation>,
 ) {
+    let Some(ip) = providers::clean_ip_str(ip) else {
+        return;
+    };
+    let ip = ip.as_str();
     let proxycheck_path = format!("/v2/{ip}?vpn=1&asn=1&risk=1");
-    let ipqs_path = keys
+    let ipqs_req = keys
         .ipqs
         .as_deref()
-        .map(|k| format!("/api/json/ip/{k}/{ip}?strictness=1"));
-    let ipdata_path = keys.ipdata.as_deref().map(|k| format!("/{ip}?api-key={k}"));
+        .map(|k| validate_api_key(k).map(|k| format!("/api/json/ip/{k}/{ip}?strictness=1")));
+    let ipdata_req = keys
+        .ipdata
+        .as_deref()
+        .map(|k| validate_api_key(k).map(|k| format!("/{ip}?api-key={k}")));
+    let abuse_req = keys.abuseipdb.as_deref().map(validate_api_key);
     let abuse_path = format!("/api/v2/check?ipAddress={ip}&maxAgeInDays=90");
 
     let (r_pc, r_ipqs, r_ipdata, r_abuse) = tokio::join!(
         transport.get_json("proxycheck.io", &proxycheck_path, &[]),
         async {
-            match ipqs_path.as_deref() {
-                Some(path) => Some(transport.get_json("ipqualityscore.com", path, &[]).await),
+            match ipqs_req.as_ref() {
+                Some(Ok(path)) => Some(transport.get_json("ipqualityscore.com", path, &[]).await),
+                Some(Err(_)) => Some(Err(FetchError::InvalidKey)),
                 None => None,
             }
         },
         async {
-            match ipdata_path.as_deref() {
-                Some(path) => Some(transport.get_json("api.ipdata.co", path, &[]).await),
+            match ipdata_req.as_ref() {
+                Some(Ok(path)) => Some(transport.get_json("api.ipdata.co", path, &[]).await),
+                Some(Err(_)) => Some(Err(FetchError::InvalidKey)),
                 None => None,
             }
         },
         async {
-            match keys.abuseipdb.as_deref() {
-                Some(key) => Some(
+            match abuse_req {
+                Some(Ok(key)) => Some(
                     transport
                         .get_json("api.abuseipdb.com", &abuse_path, &[("Key", key)])
                         .await,
                 ),
+                Some(Err(_)) => Some(Err(FetchError::InvalidKey)),
                 None => None,
             }
         },
@@ -313,7 +338,8 @@ pub async fn check_ip_quality(
 
     let ip = observations
         .iter()
-        .find_map(|o| (o.status == ProviderStatus::Ok).then(|| o.ip.clone()).flatten());
+        .filter(|o| o.status == ProviderStatus::Ok)
+        .find_map(|o| o.ip.as_deref().and_then(providers::clean_ip_str));
 
     let Some(ip) = ip else {
         if let Some((why, detail)) = exit_err {

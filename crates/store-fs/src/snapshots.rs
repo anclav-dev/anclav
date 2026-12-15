@@ -252,52 +252,79 @@ impl SnapshotStore for FsSnapshots {
         reject_symlink(&profile_dir)?;
         let snapshots_root = self.layout.snapshots(id);
         reject_symlink(&snapshots_root)?;
-        let entries = match fs::read_dir(&snapshots_root) {
-            Ok(e) => e,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
-            Err(e) => return Err(e.into()),
-        };
         let mut errors = Vec::new();
-        for entry in entries {
-            let entry = match entry {
-                Ok(e) => e,
-                Err(err) => {
-                    errors.push(err.to_string());
-                    continue;
-                }
-            };
-            let name = entry.file_name();
-            let Some(name_str) = name.to_str() else {
-                continue;
-            };
-            if !name_str.starts_with(".creating-") && !name_str.starts_with(".deleting-") {
-                continue;
-            }
-            let path = entry.path();
-            match fs::symlink_metadata(&path) {
-                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-                Err(err) => errors.push(format!("{}: {err}", path.display())),
-                Ok(meta) if meta.file_type().is_symlink() => {
-                    errors.push(format!("refusing symlink at {}", path.display()));
-                }
-                Ok(meta) if meta.is_dir() => {
-                    if let Err(err) = fs::remove_dir_all(&path) {
-                        errors.push(format!("{}: {err}", path.display()));
-                    }
-                }
-                Ok(_) => {
-                    if let Err(err) = fs::remove_file(&path) {
-                        errors.push(format!("{}: {err}", path.display()));
-                    }
-                }
-            }
-        }
+        purge_matching_entries(
+            &snapshots_root,
+            |n| n.starts_with(".creating-") || n.starts_with(".deleting-"),
+            &mut errors,
+        )?;
+        let has_live = has_any_live_disk(&profile_dir);
+        purge_matching_entries(
+            &profile_dir,
+            |n| n.starts_with(".restore-") || (has_live && n.starts_with(".pre-restore-backup-")),
+            &mut errors,
+        )?;
         if errors.is_empty() {
             Ok(())
         } else {
             Err(errors.join("; ").into())
         }
     }
+}
+
+fn has_any_live_disk(profile_dir: &Path) -> bool {
+    let raw_ok = fs::symlink_metadata(profile_dir.join(DISK_FILE))
+        .is_ok_and(|m| !m.file_type().is_symlink() && m.is_file());
+    let enc_ok = fs::symlink_metadata(profile_dir.join(VAULT_BUNDLE))
+        .is_ok_and(|m| !m.file_type().is_symlink() && m.is_dir());
+    raw_ok || enc_ok
+}
+
+fn purge_matching_entries(
+    dir: &Path,
+    match_name: impl Fn(&str) -> bool,
+    errors: &mut Vec<String>,
+) -> Result<()> {
+    let entries = match fs::read_dir(dir) {
+        Ok(e) => e,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e.into()),
+    };
+    for entry in entries {
+        let entry = match entry {
+            Ok(e) => e,
+            Err(err) => {
+                errors.push(err.to_string());
+                continue;
+            }
+        };
+        let name = entry.file_name();
+        let Some(name_str) = name.to_str() else {
+            continue;
+        };
+        if !match_name(name_str) {
+            continue;
+        }
+        let path = entry.path();
+        match fs::symlink_metadata(&path) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(err) => errors.push(format!("{}: {err}", path.display())),
+            Ok(meta) if meta.file_type().is_symlink() => {
+                errors.push(format!("refusing symlink at {}", path.display()));
+            }
+            Ok(meta) if meta.is_dir() => {
+                if let Err(err) = fs::remove_dir_all(&path) {
+                    errors.push(format!("{}: {err}", path.display()));
+                }
+            }
+            Ok(_) => {
+                if let Err(err) = fs::remove_file(&path) {
+                    errors.push(format!("{}: {err}", path.display()));
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

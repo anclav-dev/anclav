@@ -47,6 +47,7 @@ fn profiles_tool() -> Value {
             "id": { "type": "string" },
             "name": { "type": "string" },
             "server": { "type": "string" },
+            "mode": { "type": "string", "enum": ["vm", "direct"] },
             "folder": { "type": "string" },
             "encrypted": { "type": "boolean" },
             "agents": { "type": "boolean" },

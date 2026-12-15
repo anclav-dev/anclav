@@ -73,8 +73,8 @@ const coreApi: CoreApi = {
   cpuModels: () => call('cpu_models'),
   deviceChoices: () => call('device_choices'),
   drawDevice: () => call('draw_device'),
-  createProfile: (name, device, resources, exit, server, folder = null, encrypted = false, personaEnabled = false, agentsEnabled = true, wireguardToken = null, vaultEnabled = false) =>
-    call('create_profile', { name, device, resources, exit, server, folder, encrypted, personaEnabled, agentsEnabled, vaultEnabled, wireguardToken }),
+  createProfile: (name, device, resources, exit, server, folder = null, encrypted = false, personaEnabled = false, agentsEnabled = true, wireguardToken = null, vaultEnabled = false, runtimeMode = null) =>
+    call('create_profile', { name, device, resources, exit, server, runtimeMode, folder, encrypted, personaEnabled, agentsEnabled, vaultEnabled, wireguardToken }),
   setPersonaEnabled: (id, enabled) => call('set_persona_enabled', { id, enabled }),
   setAgentsEnabled: (id, enabled) => call('set_agents_enabled', { id, enabled }),
   setVaultEnabled: (id, enabled) => call('set_vault_enabled', { id, enabled }),
@@ -85,6 +85,7 @@ const coreApi: CoreApi = {
   deleteVaultEntry: (id, entryId) => call('delete_vault_entry', { id, entryId }),
   vaultTotpCode: (id, entryId) => call('vault_totp_code', { id, entryId }),
   copyVaultField: (id, entryId, field) => call('copy_vault_field', { id, entryId, field }),
+  pasteVaultFieldToBrowser: (profileId, entryId, field) => call('paste_vault_field_to_browser', { profileId, entryId, field }),
   listBrowserLogins: id => call('list_browser_logins', { id }),
   revealBrowserLogin: (id, loginId) => call('reveal_browser_login', { id, loginId }),
   copyBrowserLogin: (id, loginId, field) => call('copy_browser_login', { id, loginId, field }),
@@ -298,6 +299,7 @@ const coreApi: CoreApi = {
     call('files_download', { id, path, folder, title, transfer, events: progress(onProgress) }),
   filesPickUploads: title => call('files_pick_uploads', { title }),
   filesPasteClipboard: () => call('files_paste_clipboard'),
+  filesDiscardUploads: tokens => call('files_discard_uploads', { tokens }),
   filesUpload: (id, folder, token, overwrite, transfer, onProgress) =>
     call('files_upload', { id, folder, token, overwrite, transfer, events: progress(onProgress) }),
   filesCancel: transfer => call('files_cancel', { transfer }),

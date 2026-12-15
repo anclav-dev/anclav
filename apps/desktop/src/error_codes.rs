@@ -96,6 +96,8 @@ impl From<&AppError> for CommandError {
             | AppError::ServerNotFound(_)
             | AppError::ServerUnusable(_)
             | AppError::ServerInUse { .. }
+            | AppError::ServerDirectHostLimit { .. }
+            | AppError::DirectHostUnsupported { .. }
             | AppError::NoServerPart { .. }
             | AppError::ServerPartFailed { .. }
             | AppError::Server(_)

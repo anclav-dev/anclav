@@ -127,6 +127,9 @@ export function previewFilesApi(later: <T>(value: T) => Promise<T>): FilesApi {
     filesPasteClipboard: fallback => later(
       stage(fallback && fallback.length > 0 ? fallback : [{ name: previewPastedName(), size: 42_180 }]),
     ),
+    filesDiscardUploads: tokens => later(undefined).then(() => {
+      for (const token of tokens) staged.delete(token)
+    }),
     filesUpload: async (_id, at, token, overwrite, _transfer, onProgress) => {
       const item = staged.get(token)
       staged.delete(token)

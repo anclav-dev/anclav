@@ -13,6 +13,14 @@ fn clean_str(v: Option<&Value>) -> Option<String> {
     Some(s.to_owned())
 }
 
+pub(crate) fn clean_ip_str(s: &str) -> Option<String> {
+    s.trim().parse::<std::net::IpAddr>().ok().map(|ip| ip.to_string())
+}
+
+fn clean_ip(v: Option<&Value>) -> Option<String> {
+    clean_ip_str(v?.as_str()?)
+}
+
 fn clean_country(v: Option<&Value>) -> Option<String> {
     let s = clean_str(v)?.to_ascii_uppercase();
     if s.len() == 2 && s.bytes().all(|b| b.is_ascii_uppercase()) && s != "XX" {
@@ -108,7 +116,7 @@ pub(crate) fn parse_ipapi_is(val: &Value) -> ProviderObservation {
         obs.error = Some(err);
         return obs;
     }
-    obs.ip = clean_str(val.get("ip"));
+    obs.ip = clean_ip(val.get("ip"));
     obs.country = clean_country(val.pointer("/location/country_code"))
         .or_else(|| clean_country(val.get("country_code")));
     obs.timezone = clean_str(val.pointer("/location/timezone")).or_else(|| clean_str(val.get("timezone")));
@@ -214,7 +222,7 @@ pub(crate) fn parse_ipinfo(val: &Value) -> ProviderObservation {
         obs.error = Some(err);
         return obs;
     }
-    obs.ip = clean_str(val.get("ip"));
+    obs.ip = clean_ip(val.get("ip"));
     obs.country = clean_country(val.get("country"));
     obs.timezone = clean_str(val.get("timezone"));
     if let Some(org_line) = clean_str(val.get("org")) {
@@ -245,7 +253,7 @@ pub(crate) fn parse_ipwho_is(val: &Value) -> ProviderObservation {
         obs.error = Some(msg);
         return obs;
     }
-    obs.ip = clean_str(val.get("ip"));
+    obs.ip = clean_ip(val.get("ip"));
     obs.country = clean_country(val.get("country_code"));
     obs.timezone = clean_str(val.pointer("/timezone/id"));
     obs.asn = clean_asn(val.pointer("/connection/asn"));
@@ -311,7 +319,7 @@ pub(crate) fn parse_ipdata(ip: &str, val: &Value) -> ProviderObservation {
         obs.error = Some(msg);
         return obs;
     }
-    obs.ip = clean_str(val.get("ip")).or_else(|| Some(ip.to_owned()));
+    obs.ip = clean_ip(val.get("ip")).or_else(|| Some(ip.to_owned()));
     obs.country = clean_country(val.get("country_code"));
     obs.timezone = clean_str(val.pointer("/time_zone/name"));
     obs.asn = clean_asn(val.pointer("/asn/asn"));
@@ -356,7 +364,7 @@ pub(crate) fn parse_abuseipdb(ip: &str, val: &Value) -> ProviderObservation {
         obs.error = Some("missing data field".into());
         return obs;
     };
-    obs.ip = clean_str(data.get("ipAddress")).or_else(|| Some(ip.to_owned()));
+    obs.ip = clean_ip(data.get("ipAddress")).or_else(|| Some(ip.to_owned()));
     obs.country = clean_country(data.get("countryCode"));
     obs.org = clean_str(data.get("isp"));
     obs.risk_score = u8_clamped(data.get("abuseConfidenceScore"));

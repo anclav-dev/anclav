@@ -99,11 +99,17 @@ fn host_paths_are_rewritten_in_git_files_and_held_back_elsewhere() {
     assert!(s.tree().contains_key("ok.txt"));
     assert!(is_git_path_file("sub/.git") && is_git_path_file(".git/worktrees/w/gitdir"));
     assert!(is_git_path_file(".git/config.worktree") && is_git_path_file(".git/modules/m/config.worktree"));
+    assert!(is_git_path_file(".git/modules/libs/foo/config"));
+    assert!(is_git_path_file(".git/modules/a/b/modules/c/d/gitdir"));
     assert!(!is_git_path_file("src/config"));
     assert!(!is_git_path_file(".git/objects/config"));
     assert!(!is_git_path_file(".git/objects/ab/gitdir"));
     assert!(!is_git_path_file(".git/logs/gitdir"));
     assert!(!is_git_path_file(".git/refs/heads/config"));
+    assert!(is_git_path_file(".git/modules/vendor/logs/config"));
+    assert!(is_git_path_file(".git/modules/src/objects/config"));
+    assert!(!is_git_path_file(".git/modules/m/refs/heads/config"));
+    assert!(!is_git_path_file(".git/modules/m/logs/refs/heads/config"));
 }
 
 #[test]

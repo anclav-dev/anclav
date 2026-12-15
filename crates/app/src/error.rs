@@ -211,6 +211,12 @@ pub enum AppError {
     /// Profiles live on the server: they go first.
     #[error("profiles {profiles:?} live on server {server:?}: delete them first")]
     ServerInUse { server: String, profiles: Vec<String> },
+    /// A Direct VPS server (`DirectHost`) hosts at most one profile (`1 VPS = 1 profile`, ADR 0032).
+    #[error("server {server:?} is in Direct VPS mode (1 profile limit) and already hosts {existing:?}")]
+    ServerDirectHostLimit { server: String, existing: String },
+    /// Action or setting not supported for a `DirectHost` VPS profile (ADR 0032).
+    #[error("{feature} is not available in Direct VPS mode")]
+    DirectHostUnsupported { feature: &'static str },
     /// This action is only available for local profiles; the profile runs on a server.
     #[error("this action is only available for local profiles (profile {0} runs on a server)")]
     OnServer(ProfileId),

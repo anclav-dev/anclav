@@ -14,7 +14,7 @@ use anclav_app::{MachineRuntime, RuntimeStatus};
 use tauri::image::Image;
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use tauri::{
-    AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, Rect, WebviewUrl, WebviewWindow,
+    AppHandle, Emitter, LogicalSize, Manager, Monitor, PhysicalPosition, Rect, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder, Window, WindowEvent,
 };
 
@@ -111,6 +111,59 @@ fn toggle(app: &AppHandle, icon: Rect) {
     }
 }
 
+#[derive(Debug, Clone, Copy)]
+struct MonitorBounds {
+    x: i32,
+    y: i32,
+    width: u32,
+    height: u32,
+    scale: f64,
+}
+
+impl MonitorBounds {
+    fn from_monitor(monitor: &Monitor) -> Self {
+        Self {
+            x: monitor.position().x,
+            y: monitor.position().y,
+            width: monitor.size().width,
+            height: monitor.size().height,
+            scale: monitor.scale_factor(),
+        }
+    }
+
+    fn contains(self, pos: PhysicalPosition<f64>) -> bool {
+        let left = f64::from(self.x);
+        let top = f64::from(self.y);
+        let right = left + f64::from(self.width);
+        let bottom = top + f64::from(self.height);
+        pos.x >= left && pos.x < right && pos.y >= top && pos.y < bottom
+    }
+}
+
+fn popover_corner(
+    icon: Rect,
+    monitors: &[MonitorBounds],
+    fallback: Option<MonitorBounds>,
+    default_scale: f64,
+) -> PhysicalPosition<f64> {
+    let screen = monitors
+        .iter()
+        .copied()
+        .find(|m| m.contains(icon.position.to_physical::<f64>(m.scale)))
+        .or(fallback);
+    let scale = screen.map_or(default_scale, |m| m.scale);
+    let at = icon.position.to_physical::<f64>(scale);
+    let size = icon.size.to_physical::<f64>(scale);
+    let width = WIDTH * scale;
+    let mut x = at.x + size.width / 2.0 - width / 2.0;
+    if let Some(m) = screen {
+        let left = f64::from(m.x) + GAP * scale;
+        let right = f64::from(m.x) + f64::from(m.width) - width - GAP * scale;
+        x = x.clamp(left, right.max(left));
+    }
+    PhysicalPosition::new(x, at.y + size.height + GAP * scale)
+}
+
 /// Made hidden; the page shows it once it knows its height (`tray_fit`).
 pub fn open(app: &AppHandle, icon: Rect) -> tauri::Result<()> {
     let builder = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("tray.html".into()))
@@ -123,17 +176,20 @@ pub fn open(app: &AppHandle, icon: Rect) -> tauri::Result<()> {
         .skip_taskbar(true)
         .visible(false);
     let window = crate::tray_window::popover(crate::window::guarded(app, builder)).build()?;
-    let scale = window.scale_factor()?;
-    let at = icon.position.to_physical::<f64>(scale);
-    let size = icon.size.to_physical::<f64>(scale);
-    let width = WIDTH * scale;
-    let mut x = at.x + size.width / 2.0 - width / 2.0;
-    if let Ok(Some(screen)) = window.current_monitor() {
-        let left = f64::from(screen.position().x) + GAP * scale;
-        let right = f64::from(screen.position().x) + f64::from(screen.size().width) - width - GAP * scale;
-        x = x.clamp(left, right.max(left));
-    }
-    let corner = PhysicalPosition::new(x, at.y + size.height + GAP * scale);
+    let monitors: Vec<MonitorBounds> = window
+        .available_monitors()
+        .unwrap_or_default()
+        .iter()
+        .map(MonitorBounds::from_monitor)
+        .collect();
+    let fallback = window
+        .current_monitor()
+        .ok()
+        .flatten()
+        .as_ref()
+        .map(MonitorBounds::from_monitor);
+    let default_scale = window.scale_factor()?;
+    let corner = popover_corner(icon, &monitors, fallback, default_scale);
     *state(app).corner.lock().unwrap_or_else(PoisonError::into_inner) = Some(corner);
     window.set_position(corner)
 }
@@ -276,4 +332,60 @@ pub async fn set_menu_bar_icon(app: AppHandle, on: bool) -> CommandResult<AppSet
         }
     });
     Ok(view)
+}
+
+#[cfg(test)]
+mod tests {
+    use tauri::{PhysicalSize, Position, Size};
+
+    use super::*;
+
+    fn physical_rect(x: i32, y: i32, w: u32, h: u32) -> Rect {
+        Rect {
+            position: Position::Physical(PhysicalPosition::new(x, y)),
+            size: Size::Physical(PhysicalSize::new(w, h)),
+        }
+    }
+
+    #[test]
+    fn popover_corner_clamps_to_the_monitor_containing_the_tray_icon() {
+        let primary = MonitorBounds {
+            x: 0,
+            y: 0,
+            width: 2560,
+            height: 1440,
+            scale: 2.0,
+        };
+        let secondary_right = MonitorBounds {
+            x: 2560,
+            y: 0,
+            width: 1920,
+            height: 1080,
+            scale: 1.0,
+        };
+        let secondary_left = MonitorBounds {
+            x: -1920,
+            y: 0,
+            width: 1920,
+            height: 1080,
+            scale: 1.0,
+        };
+        let monitors = [primary, secondary_right, secondary_left];
+
+        // Click near right edge of 1x secondary monitor on the right: must use scale=1.0
+        // and clamp inside [2560 + 6, 2560 + 1920 - 320 - 6] = [2566, 4154].
+        let right_icon = physical_rect(4440, 0, 24, 24);
+        let corner = popover_corner(right_icon, &monitors, Some(primary), 2.0);
+        assert_eq!(corner, PhysicalPosition::new(4154.0, 30.0));
+
+        // Click near left edge of 1x secondary monitor at negative x: clamps to [-1920 + 6].
+        let left_icon = physical_rect(-1900, 0, 24, 24);
+        let corner = popover_corner(left_icon, &monitors, Some(primary), 2.0);
+        assert_eq!(corner, PhysicalPosition::new(-1914.0, 30.0));
+
+        // Click outside all listed monitors falls back to current_monitor.
+        let outside = physical_rect(9000, 0, 24, 24);
+        let corner = popover_corner(outside, &monitors, Some(primary), 2.0);
+        assert_eq!(corner, PhysicalPosition::new(2560.0 - 640.0 - 12.0, 36.0));
+    }
 }

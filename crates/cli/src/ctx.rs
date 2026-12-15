@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anclav_app::{ByLocation, EventJournal, LocalCrypt, MachineRuntime, ProfileStore};
-use anclav_domain::{ProfileId, VaultId};
+use anclav_domain::{ProfileId, ProxyId, ServerId, VaultId};
 use anclav_release::HttpHarnessDownloader;
 use anclav_remote::{LocalParts, RemoteMachines, SshRemote};
 use anclav_runtime_krun::{HostLimits, KrunRuntime};
@@ -255,13 +255,19 @@ impl Ctx {
         }
     }
 
-    /// Gives this data directory secret store items of its own, `keys`' secrets copied.
-    pub fn new_scope(&mut self, keys: &[VaultId]) -> Result<()> {
+    /// Gives this data directory secret store items of its own, copying `keys`,
+    /// `server_ids`, and `proxy_ids` secrets to the new scope.
+    pub fn new_scope(
+        &mut self,
+        keys: &[VaultId],
+        server_ids: &[ServerId],
+        proxy_ids: &[ProxyId],
+    ) -> Result<()> {
         let scratch = Vault::for_tests(&self.layout, ProgramDirs::only(Vec::new()));
         self.rewire_remote(Arc::new(scratch));
         let res = match Arc::get_mut(&mut self.vault) {
             Some(vault) => vault
-                .new_scope(&self.layout, keys)
+                .new_scope(&self.layout, keys, server_ids, proxy_ids)
                 .map_err(anyhow::Error::from_boxed),
             None => Err(anyhow::anyhow!("vault is still in use")),
         };

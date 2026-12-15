@@ -39,7 +39,7 @@ impl From<PortStatus> for PortView {
 /// Live detected/forwarded ports merged with the profile's saved `pinned_ports`.
 /// Always empty for remote server profiles (ADR 0023 covers local machines only).
 pub fn views(profile: &Profile, status: &RuntimeStatus) -> Vec<PortView> {
-    if !profile.location.is_local() {
+    if !profile.location.is_local() && !profile.is_direct_host() {
         return Vec::new();
     }
     let live = match status {

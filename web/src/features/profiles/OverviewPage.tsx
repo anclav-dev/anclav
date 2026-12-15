@@ -36,18 +36,20 @@ const CONTINUE_MAX = 3
 
 /** Checks whether no guest image is installed yet once profiles are ready,
  *  refreshed whenever `imageRev` bumps (matches `ImageGate` startup guard). */
-function useMissingImage(ready: boolean, imageRev: number): boolean {
-  const [missing, setMissing] = useState(false)
+function useMissingImage(ready: boolean, imageRev: number): { missing: boolean; hasRemoteServer: boolean } {
+  const [state, setState] = useState({ missing: false, hasRemoteServer: false })
   useEffect(() => {
     if (!ready) return
     let active = true
-    api.appSettings().then(
-      s => { if (active) setMissing(s.image === null) },
+    Promise.all([api.appSettings(), api.listServers().catch(() => [])]).then(
+      ([s, servers]) => {
+        if (active) setState({ missing: s.image === null, hasRemoteServer: servers.some(srv => srv.usable) })
+      },
       () => {},
     )
     return () => { active = false }
   }, [ready, imageRev])
-  return missing
+  return state
 }
 
 export function OverviewPage({ onOpen, onNew, onSwitcher, onSetupImage, imageRev = 0 }: {
@@ -62,7 +64,7 @@ export function OverviewPage({ onOpen, onNew, onSwitcher, onSetupImage, imageRev
   const overview = useOverview()
   const { groupBy, sortBy } = useProfileOrgPrefs()
   const [importing, setImporting] = useState(false)
-  const missingImage = useMissingImage(state.status === 'ready', imageRev)
+  const { missing: missingImage, hasRemoteServer } = useMissingImage(state.status === 'ready', imageRev)
   const profiles = state.status === 'ready' ? state.profiles : null
   const running = profiles?.filter(p => p.state === 'running').map(p => p.id) ?? []
   const addresses = useExitAddresses(running)
@@ -82,11 +84,22 @@ export function OverviewPage({ onOpen, onNew, onSwitcher, onSetupImage, imageRev
           <div role="status" className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-xs">
             <div className="flex min-w-0 items-center gap-2">
               <HardDriveDownloadIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-              <span className="text-foreground">{t('No VM runtime installed yet. Finish setup before starting a machine.')}</span>
+              <span className="text-foreground">
+                {hasRemoteServer
+                  ? t('No local VM runtime installed. Remote servers work without it.')
+                  : t('No VM runtime installed yet. Finish setup or connect a remote server.')}
+              </span>
             </div>
-            <Button size="xs" variant="default" onClick={openSetup}>
-              {t('Finish setup')}
-            </Button>
+            <div className="flex items-center gap-2">
+              {!hasRemoteServer ? (
+                <Button size="xs" variant="outline" onClick={() => { requestSpotlight('settings:servers'); window.location.hash = '#settings/machines' }}>
+                  {t('Connect a remote server')}
+                </Button>
+              ) : null}
+              <Button size="xs" variant={hasRemoteServer ? 'outline' : 'default'} onClick={openSetup}>
+                {hasRemoteServer ? t('Install local runtime') : t('Finish setup')}
+              </Button>
+            </div>
           </div>
         </Panel>
       ) : null}

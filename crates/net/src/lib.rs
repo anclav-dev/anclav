@@ -361,9 +361,16 @@ fn step_stack(
     Ok(())
 }
 
-fn flush_nic(nic: &UnixStream, out: &mut Vec<u8>, out_at: &mut usize) -> io::Result<()> {
+const FLUSH_COMPACT_AT: usize = 64 * 1024;
+
+fn flush_with(
+    out: &mut Vec<u8>,
+    out_at: &mut usize,
+    mut write: impl FnMut(&[u8]) -> io::Result<usize>,
+) -> io::Result<()> {
     while *out_at < out.len() {
-        match nic.try_write(&out[*out_at..]) {
+        match write(&out[*out_at..]) {
+            Ok(0) => return Err(io::Error::new(ErrorKind::WriteZero, "nic write zero")),
             Ok(n) => *out_at += n,
             Err(e) if e.kind() == ErrorKind::WouldBlock => break,
             Err(e) => return Err(e),
@@ -372,6 +379,17 @@ fn flush_nic(nic: &UnixStream, out: &mut Vec<u8>, out_at: &mut usize) -> io::Res
     if *out_at == out.len() {
         out.clear();
         *out_at = 0;
+    } else if *out_at > 0 && (*out_at >= FLUSH_COMPACT_AT || (*out_at).saturating_mul(2) >= out.len()) {
+        out.drain(..*out_at);
+        *out_at = 0;
     }
     Ok(())
 }
+
+fn flush_nic(nic: &UnixStream, out: &mut Vec<u8>, out_at: &mut usize) -> io::Result<()> {
+    flush_with(out, out_at, |buf| nic.try_write(buf))
+}
+
+#[cfg(test)]
+#[path = "flush_tests.rs"]
+mod flush_tests;

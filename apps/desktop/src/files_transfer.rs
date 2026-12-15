@@ -4,7 +4,7 @@
 //! transfer reports its progress on its channel and stops when the page
 //! cancels it by the id it gave.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -27,6 +27,8 @@ use crate::views::profile_id;
 const FOLDER_EXTENSION: &str = "tar";
 /// Picked files kept for their uploads: the last two picks' worth.
 const PICKS_KEPT: usize = 2 * UPLOAD_FILES_MAX;
+/// Bounded memory for cancel requests that arrive before `Transfers::start`.
+const PRE_CANCELLED_MAX: usize = 64;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -60,18 +62,33 @@ impl Drop for PickedEntry {
     }
 }
 
+#[derive(Debug, Default)]
+struct ActiveTransfers {
+    running: HashMap<String, Arc<AtomicBool>>,
+    pre_cancelled: VecDeque<String>,
+}
+
 /// The transfers under way (their cancel switches, by the page's ids) and the
 /// files picked to upload (by token, until uploaded).
 #[derive(Debug, Default)]
 pub struct Transfers {
-    running: Mutex<HashMap<String, Arc<AtomicBool>>>,
+    active: Mutex<ActiveTransfers>,
     picked: Mutex<Vec<(String, PickedEntry)>>,
 }
 
 impl Transfers {
     fn start(&self, transfer: &str) -> Running<'_> {
-        let cancelled = Arc::new(AtomicBool::new(false));
-        self.running().insert(transfer.to_owned(), Arc::clone(&cancelled));
+        let mut active = self.active();
+        let was_cancelled = active
+            .pre_cancelled
+            .iter()
+            .position(|id| id == transfer)
+            .is_some_and(|pos| {
+                active.pre_cancelled.remove(pos);
+                true
+            });
+        let cancelled = Arc::new(AtomicBool::new(was_cancelled));
+        active.running.insert(transfer.to_owned(), Arc::clone(&cancelled));
         Running {
             transfers: self,
             id: transfer.to_owned(),
@@ -79,8 +96,22 @@ impl Transfers {
         }
     }
 
-    fn running(&self) -> std::sync::MutexGuard<'_, HashMap<String, Arc<AtomicBool>>> {
-        self.running.lock().unwrap_or_else(PoisonError::into_inner)
+    fn cancel(&self, transfer: &str) {
+        let mut active = self.active();
+        if let Some(cancelled) = active.running.get(transfer) {
+            cancelled.store(true, Ordering::Relaxed);
+            return;
+        }
+        if !active.pre_cancelled.iter().any(|id| id == transfer) {
+            while active.pre_cancelled.len() >= PRE_CANCELLED_MAX {
+                active.pre_cancelled.pop_front();
+            }
+            active.pre_cancelled.push_back(transfer.to_owned());
+        }
+    }
+
+    fn active(&self) -> std::sync::MutexGuard<'_, ActiveTransfers> {
+        self.active.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn pick(&self, path: PathBuf) -> String {
@@ -96,11 +127,13 @@ impl Transfers {
 
     fn pick_entry(&self, entry: PickedEntry) -> String {
         let token = format!("{:032x}", rng().random::<u128>());
-        let mut picked = self.picked.lock().unwrap_or_else(PoisonError::into_inner);
-        if picked.len() >= PICKS_KEPT {
-            picked.remove(0);
-        }
-        picked.push((token.clone(), entry));
+        let evicted = {
+            let mut picked = self.picked.lock().unwrap_or_else(PoisonError::into_inner);
+            let old = (picked.len() >= PICKS_KEPT).then(|| picked.remove(0));
+            picked.push((token.clone(), entry));
+            old
+        };
+        drop(evicted);
         token
     }
 
@@ -109,6 +142,37 @@ impl Transfers {
         let mut picked = self.picked.lock().unwrap_or_else(PoisonError::into_inner);
         let at = picked.iter().position(|(t, _)| t == token)?;
         Some(picked.remove(at).1)
+    }
+
+    /// Drops the named upload tokens, cleaning up any staged temp dirs outside the lock.
+    pub(crate) fn discard(&self, tokens: &[String]) {
+        if tokens.is_empty() {
+            return;
+        }
+        let mut removed = Vec::new();
+        {
+            let mut picked = self.picked.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut i = 0;
+            while i < picked.len() {
+                if tokens.iter().any(|t| t == &picked[i].0) {
+                    removed.push(picked.remove(i));
+                } else {
+                    i += 1;
+                }
+            }
+        }
+        drop(removed);
+    }
+
+    /// Drops all remaining staged upload tokens (called on app exit).
+    pub(crate) fn clear_picked(&self) {
+        let all: Vec<_> = self
+            .picked
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .drain(..)
+            .collect();
+        drop(all);
     }
 }
 
@@ -120,19 +184,23 @@ struct Running<'t> {
 }
 
 impl Running<'_> {
+    fn is_cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::Relaxed)
+    }
+
     /// Tells the page and says whether to go on.
     fn report(&self, events: &Channel<TransferEvent>, p: Progress) -> bool {
         let _ = events.send(TransferEvent {
             done: p.done,
             total: p.total,
         });
-        !self.cancelled.load(Ordering::Relaxed)
+        !self.is_cancelled()
     }
 }
 
 impl Drop for Running<'_> {
     fn drop(&mut self) {
-        self.transfers.running().remove(&self.id);
+        self.transfers.active().running.remove(&self.id);
     }
 }
 
@@ -160,6 +228,9 @@ pub async fn files_download(
     };
     off_main::run(app, move |_, shared| {
         let running = shared.transfers.start(&transfer);
+        if running.is_cancelled() {
+            return Ok(false);
+        }
         let done = shared
             .core
             .files()
@@ -260,6 +331,9 @@ pub async fn files_upload(
         let pid = profile_id(&id)?;
         let strip = shared.core.settings().is_ok_and(|s| s.strip_upload_metadata);
         let running = shared.transfers.start(&transfer);
+        if running.is_cancelled() {
+            return Ok(false);
+        }
         let done = shared.core.files().upload_with_strip(
             &pid,
             &from.path,
@@ -274,56 +348,21 @@ pub async fn files_upload(
     .await
 }
 
+/// Drops un-uploaded upload tokens, immediately cleaning up any staged temp dirs.
+#[tauri::command]
+pub async fn files_discard_uploads(app: AppHandle, tokens: Vec<String>) -> CommandResult<()> {
+    off_main::run(app, move |_, shared| {
+        shared.transfers.discard(&tokens);
+        Ok(())
+    })
+    .await
+}
+
 #[tauri::command]
 pub fn files_cancel(shared: tauri::State<'_, crate::Shared>, transfer: String) {
-    if let Some(cancelled) = shared.transfers.running().get(&transfer) {
-        cancelled.store(true, Ordering::Relaxed);
-    }
+    shared.transfers.cancel(&transfer);
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_picked_file_is_known_by_its_token_once_and_only_the_recent_ones() {
-        let t = Transfers::default();
-        let first = t.pick("/Users/me/a.txt".into());
-        assert!(t.take("/Users/me/a.txt").is_none(), "never by its path");
-        assert_eq!(t.take(&first).unwrap().path, PathBuf::from("/Users/me/a.txt"));
-        assert!(t.take(&first).is_none());
-        let old = t.pick("/old".into());
-        for i in 0..PICKS_KEPT {
-            t.pick(format!("/f{i}").into());
-        }
-        assert!(t.take(&old).is_none());
-    }
-
-    #[test]
-    fn a_temp_picked_file_deletes_its_staging_dir_when_dropped() {
-        let tmp = tempfile::tempdir().unwrap();
-        let staging = tmp.path().join("anclav-paste-test");
-        std::fs::create_dir(&staging).unwrap();
-        let file = staging.join("pasted-20261214-092015.png");
-        std::fs::write(&file, b"png").unwrap();
-
-        let t = Transfers::default();
-        let token = t.pick_temp(file.clone(), staging.clone());
-        assert!(staging.exists());
-        let entry = t.take(&token).unwrap();
-        assert_eq!(entry.path, file);
-        assert!(staging.exists());
-        drop(entry);
-        assert!(!staging.exists(), "temp staging dir must be removed on drop");
-    }
-
-    #[test]
-    fn a_cancel_reaches_the_transfer_it_names() {
-        let t = Transfers::default();
-        let running = t.start("t1");
-        t.running().get("t1").unwrap().store(true, Ordering::Relaxed);
-        assert!(running.cancelled.load(Ordering::Relaxed));
-        drop(running);
-        assert!(t.running().is_empty(), "forgotten when over");
-    }
-}
+#[path = "files_transfer_tests.rs"]
+mod tests;

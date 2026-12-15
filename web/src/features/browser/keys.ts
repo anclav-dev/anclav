@@ -233,6 +233,7 @@ export const CLICK_COPY_WINDOW_MS = 3000
 /** Brief settle window after the first non-empty copy within a ⌘C/⌘X gesture so
  *  paired writes (e.g. `execCommand('copy')` + `clipboard.writeText()`) land. */
 export const COPY_SETTLE_MS = 150
+export const COPY_SUPPRESS_GRACE_MS = 500
 
 /** Whether the machine's copy may reach the computer: only right after the
  *  person asked for it (⌘C, ⌘X, or clicking a page's «Copy» button). */
@@ -240,18 +241,38 @@ export class CopyGate {
   private until = -Infinity
   private firstTakenAt: number | null = null
   private settleAfterFirst = true
+  private suppressed = false
+  private suppressedUntil = -Infinity
 
   ask(now: number, window = COPY_WINDOW_MS, opts?: { settle?: boolean }) {
+    if (this.suppressed || now <= this.suppressedUntil) return
     const nextUntil = now + window
     if (nextUntil > this.until) this.until = nextUntil
     this.firstTakenAt = null
     this.settleAfterFirst = opts?.settle ?? true
   }
 
+  clear() {
+    this.until = -Infinity
+    this.firstTakenAt = null
+  }
+
+  /** Suppresses host clipboard sync while an RFB Vault paste is in flight,
+   *  plus a brief grace window after completion so Xvnc's `ServerCutText`
+   *  echo never leaks a secret onto the host OS clipboard. */
+  suppress(on: boolean, now = performance.now()) {
+    this.clear()
+    this.suppressed = on
+    if (!on) this.suppressedUntil = Math.max(this.suppressedUntil, now + COPY_SUPPRESS_GRACE_MS)
+  }
+
   take(now: number): boolean {
+    if (this.suppressed || now <= this.suppressedUntil) {
+      this.clear()
+      return false
+    }
     if (now > this.until) {
-      this.until = -Infinity
-      this.firstTakenAt = null
+      this.clear()
       return false
     }
     if (this.settleAfterFirst && this.firstTakenAt === null) {

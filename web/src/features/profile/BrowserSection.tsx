@@ -135,9 +135,15 @@ function BrowserSettings({
   const rows: BrowserRowsCtx = { view: shown, save, refused }
   const zones = choices.state.status === 'ready' ? choices.state.value : null
   const personaOn = isPersonaEnabled(profile)
+  const isDirectHost = profile.runtimeMode === 'direct_host'
 
   return (
     <div className="flex flex-col gap-4">
+      {isDirectHost ? (
+        <div role="status" className="rounded-2xl stage-panel px-4 py-2.5 text-xs text-muted-foreground">
+          {t('Direct VPS mode: browser traffic exits directly through the VPS network (no smoltcp fail-closed exit). Hardware MIDR_EL1 and Font ISO mounts require a KVM microVM.')}
+        </div>
+      ) : null}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <BrowserHeaderActions
           profile={profile}
@@ -168,7 +174,7 @@ function BrowserSettings({
         zones={zones?.zones ?? null}
         tags={zones ? languageTags(zones.locales) : null}
         onView={setView}
-        takeFonts={takeFonts}
+        takeFonts={isDirectHost ? undefined : takeFonts}
       />
     </div>
   )
@@ -185,7 +191,7 @@ function BrowserSettingsTabs({
   zones: string[] | null
   tags: string[] | null
   onView: (view: BrowserSettingsView) => void
-  takeFonts: (system: FontSystem) => void
+  takeFonts?: (system: FontSystem) => void
 }) {
   const shown = rows.view
   const addonCount = shown.settings.addons.length
@@ -245,7 +251,7 @@ function SecondaryFingerprintPanel({
   zones: string[] | null
   tags: string[] | null
   onView: (view: BrowserSettingsView) => void
-  takeFonts: (system: FontSystem) => void
+  takeFonts?: (system: FontSystem) => void
 }) {
   return (
     <div className="flex flex-col gap-4 pt-5">

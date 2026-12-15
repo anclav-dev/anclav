@@ -93,7 +93,7 @@ impl KrunRuntime {
         }
     }
 
-    fn dir(&self, id: &ProfileId) -> PathBuf {
+    pub(crate) fn dir(&self, id: &ProfileId) -> PathBuf {
         (self.run_dir)(id)
     }
 
@@ -104,7 +104,7 @@ impl KrunRuntime {
         }
     }
 
-    fn alive(&self, id: &ProfileId) -> Result<bool> {
+    pub(crate) fn alive(&self, id: &ProfileId) -> Result<bool> {
         Ok(lock::is_held(&self.dir(id).join(LOCK_FILE))?)
     }
 
@@ -262,21 +262,7 @@ impl MachineRuntime for KrunRuntime {
     }
 
     fn stop(&self, id: &ProfileId, timeout: Duration) -> Result<()> {
-        let dir = self.dir(id);
-        let asked = control::request(&dir, &ControlRequest::Stop)?.is_some();
-        if !asked && !self.alive(id)? {
-            Self::cleanup_run_sockets(&dir);
-            return Ok(());
-        }
-        // A VMM that cannot be asked (still setting up, or hung) is ended at once.
-        if !asked || matches!(self.wait_stopped(id, timeout)?, RuntimeStatus::Running { .. }) {
-            self.kill(id)?;
-            if let RuntimeStatus::Running { .. } = self.wait_stopped(id, timeout)? {
-                return Err(format!("{id} did not stop").into());
-            }
-        }
-        Self::cleanup_run_sockets(&dir);
-        Ok(())
+        self.stop_machine(id, timeout)
     }
 
     fn ssh_socket(&self, id: &ProfileId) -> PathBuf {

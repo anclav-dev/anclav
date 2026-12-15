@@ -44,13 +44,14 @@ const AVAILABLE_OFFER: ImageOffer = {
   download: null,
 }
 
-type SavedApi = Pick<typeof api, 'imageOffer' | 'onImageDownload' | 'findLocalImage' | 'appSettings'>
+type SavedApi = Pick<typeof api, 'imageOffer' | 'onImageDownload' | 'findLocalImage' | 'appSettings' | 'listServers'>
 
 const saved: SavedApi = {
   imageOffer: api.imageOffer,
   onImageDownload: api.onImageDownload,
   findLocalImage: api.findLocalImage,
   appSettings: api.appSettings,
+  listServers: api.listServers,
 }
 
 afterEach(() => {
@@ -63,6 +64,7 @@ function mockOffer() {
   api.imageOffer = () => Promise.resolve(AVAILABLE_OFFER)
   api.findLocalImage = async () => null
   api.onImageDownload = () => () => {}
+  api.listServers = async () => []
 }
 
 describe('ImageGate & OverviewPage setup banner', () => {
@@ -142,8 +144,41 @@ describe('ImageGate & OverviewPage setup banner', () => {
     }))
 
     const btn = await screen.findByRole('button', { name: 'Finish setup' })
-    assert.ok(screen.getByText('No VM runtime installed yet. Finish setup before starting a machine.'))
+    assert.ok(screen.getByText('No VM runtime installed yet. Finish setup or connect a remote server.'))
     await userClick(btn)
     assert.equal(setupClicks, 1)
+  })
+
+  it('skips the first-run setup screen in Thin Client mode when a usable remote server exists', async () => {
+    mockOffer()
+    let asked = 0
+    api.appSettings = async () => {
+      asked += 1
+      return { ...BASE_SETTINGS, image: null }
+    }
+    api.listServers = async () => [{
+      id: '7a7a7a7a7a7a7a7a',
+      name: 'hetzner-vps',
+      host: '203.0.113.7',
+      port: 22,
+      user: 'agent',
+      isRoot: false,
+      profiles: [],
+      defaultMode: 'direct_host',
+      supportsMicroVm: false,
+      supportsDirectHost: true,
+      hasDirectProfile: false,
+      ownKey: null,
+      publicKey: null,
+      route: { kind: 'system', hasPassword: false },
+      autoStart: true,
+      health: { state: 'checked', hop: null, reason: null, facts: null, problems: ['noKvm'] },
+      usable: true,
+      installable: true,
+    }]
+    renderUi(h(ImageGate))
+
+    await waitFor(() => assert.equal(asked, 1))
+    assert.equal(screen.queryByRole('heading', { name: 'Set up anclav' }), null)
   })
 })

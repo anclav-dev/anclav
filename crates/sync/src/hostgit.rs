@@ -6,6 +6,7 @@
 //!
 //! Asked again only when one of the files it read (or could read) changed.
 
+use std::io::Read;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -19,6 +20,10 @@ const KEYS: &str = r"^(core\.(hookspath|fsmonitor|worktree|sshcommand|editor|pag
 const GIT_TIMEOUT: Duration = Duration::from_secs(5);
 /// Gits asked at most (Homebrew's, the Xcode tools', one more on the PATH).
 const MAX_GITS: usize = 3;
+/// Cap on `git config --get-regexp` stdout so a huge config cannot blow RAM or deadlock pipes.
+const MAX_ASK_BYTES: u64 = 4 * 1024 * 1024;
+/// Bound recursion when walking `.git/modules/**` for nested submodules.
+const MAX_MODULE_DEPTH: usize = 32;
 
 /// What the Mac's git makes of a project.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -77,7 +82,29 @@ pub fn too_old() -> Vec<(PathBuf, String)> {
         .collect()
 }
 
-/// The project's git directories: its own, then its submodules' (`modules/…`).
+fn walk_modules(dir: &Path, out: &mut Vec<PathBuf>, depth: usize) {
+    if depth >= MAX_MODULE_DEPTH {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for e in entries.flatten() {
+        // `file_type()` does not follow symlinks.
+        if !e.file_type().is_ok_and(|t| t.is_dir()) {
+            continue;
+        }
+        let path = e.path();
+        if path.join("config").is_file() {
+            out.push(path.clone());
+            walk_modules(&path.join("modules"), out, depth + 1);
+        } else {
+            walk_modules(&path, out, depth + 1);
+        }
+    }
+}
+
+/// The project's git directories: its own, then its submodules' (`modules/…`, at any depth).
 pub(crate) fn git_dirs(project: &Path) -> Vec<PathBuf> {
     let dot_git = project.join(".git");
     let main = if dot_git.is_dir() {
@@ -92,18 +119,8 @@ pub(crate) fn git_dirs(project: &Path) -> Vec<PathBuf> {
         };
         dir
     };
-    let mut dirs = vec![main];
-    let mut i = 0;
-    while i < dirs.len() {
-        if let Ok(entries) = std::fs::read_dir(dirs[i].join("modules")) {
-            for e in entries.flatten() {
-                if e.path().join("config").is_file() {
-                    dirs.push(e.path());
-                }
-            }
-        }
-        i += 1;
-    }
+    let mut dirs = vec![main.clone()];
+    walk_modules(&main.join("modules"), &mut dirs, 0);
     dirs
 }
 
@@ -128,6 +145,13 @@ fn ask(git: &Path, git_dir: &Path) -> Vec<Setting> {
     let Ok(mut child) = cmd.spawn() else {
         return Vec::new();
     };
+    let reader = child.stdout.take().map(|stdout| {
+        std::thread::spawn(move || {
+            let mut out = Vec::new();
+            let _ = stdout.take(MAX_ASK_BYTES).read_to_end(&mut out);
+            out
+        })
+    });
     let deadline = Instant::now() + GIT_TIMEOUT;
     while child.try_wait().ok().flatten().is_none() {
         if Instant::now() >= deadline {
@@ -137,10 +161,7 @@ fn ask(git: &Path, git_dir: &Path) -> Vec<Setting> {
         }
         std::thread::sleep(Duration::from_millis(5));
     }
-    let mut out = Vec::new();
-    if let Some(mut stdout) = child.stdout.take() {
-        let _ = std::io::Read::read_to_end(&mut stdout, &mut out);
-    }
+    let out = reader.and_then(|h| h.join().ok()).unwrap_or_default();
     parse_answer(&String::from_utf8_lossy(&out))
 }
 

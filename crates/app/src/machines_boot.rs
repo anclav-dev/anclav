@@ -60,6 +60,9 @@ where
             }
             RuntimeStatus::Stopped { .. } => {}
         }
+        if profile.is_direct_host() {
+            return self.start_direct_host(id, locked, &profile);
+        }
         let image = bootable_image(self.images, self.runtime)?;
         check_entry_ready(&profile, default_entry, self.vault)?;
         let mut state = self.store.state(id).step("load machine state")?;
@@ -142,6 +145,34 @@ where
             if local_encrypted {
                 let _ = self.detach_local_if_stopped(id);
             }
+        }
+        started
+    }
+
+    /// Starts a non-KVM `DirectHost` VPS profile without requiring a local guest image,
+    /// disk creation, or provisioning boot (ADR 0032).
+    fn start_direct_host(
+        &self,
+        id: &ProfileId,
+        locked: Locked<'_, S>,
+        profile: &Profile,
+    ) -> Result<StartOutcome, AppError> {
+        let t = Instant::now();
+        let secrets = if profile.agents_enabled {
+            kept(self.vault, profile)?.sessions()
+        } else {
+            Vec::new()
+        };
+        let state = self.store.state(id).step("load machine state")?;
+        let key = self.keys.ensure(id).step("prepare the ssh key")?;
+        let plan = BootPlan::for_direct_host(profile, key, secrets);
+        let started: Result<StartOutcome, AppError> = (|| {
+            self.runtime.start(id, &plan).step("start the machine")?;
+            drop(locked);
+            self.await_ready(id, &state, false, 0.0, t)
+        })();
+        if started.is_err() {
+            let _ = self.runtime.stop(id, STOP_TIMEOUT);
         }
         started
     }

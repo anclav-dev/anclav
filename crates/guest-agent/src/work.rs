@@ -18,7 +18,7 @@ use std::os::unix::process::CommandExt;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::process::{Child, Command, ExitStatus, Output, Stdio};
 use std::sync::mpsc;
-use std::thread::{self, JoinHandle};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
@@ -26,6 +26,8 @@ use rustix::process::{Pid, Signal, kill_process_group};
 
 /// A job that waited in its lane at least this long says so as it starts.
 const WAITED: Duration = Duration::from_millis(100);
+/// Maximum bytes captured from each of stdout and stderr by [`output_by`].
+const MAX_OUTPUT: u64 = 4 * 1024 * 1024;
 
 /// A job's deadline: `limit` after it was asked for.
 #[derive(Debug, Clone, Copy)]
@@ -164,33 +166,71 @@ pub fn output_by(cmd: &mut Command, input: Option<Vec<u8>>, deadline: &Deadline)
         .process_group(0)
         .spawn()
         .context("start the program")?;
+    let leader = child.id();
     // Each pipe on a thread of its own: a program that stops reading or writing
     // holds up only that thread, which ends when the program is killed.
     let feed = child.stdin.take().zip(input).map(|(mut stdin, bytes)| {
+        let (tx, rx) = mpsc::channel();
         thread::spawn(move || {
             let _ = stdin.write_all(&bytes);
-        })
+            drop(stdin);
+            let _ = tx.send(());
+        });
+        rx
     });
     let out = drain(child.stdout.take());
     let err = drain(child.stderr.take());
     let status = wait_by(child, deadline)?;
-    if let Some(feed) = feed {
-        let _ = feed.join();
+    if let Some(ref feed) = feed
+        && let Err(e) = finish_by(feed, deadline)
+    {
+        kill_group(leader);
+        return Err(e);
     }
+    let stdout = match finish_by(&out, deadline) {
+        Ok(b) => b,
+        Err(e) => {
+            kill_group(leader);
+            return Err(e);
+        }
+    };
+    let stderr = match finish_by(&err, deadline) {
+        Ok(b) => b,
+        Err(e) => {
+            kill_group(leader);
+            return Err(e);
+        }
+    };
     Ok(Output {
         status,
-        stdout: out.join().unwrap_or_default(),
-        stderr: err.join().unwrap_or_default(),
+        stdout,
+        stderr,
     })
 }
 
-fn drain(pipe: Option<impl Read + Send + 'static>) -> JoinHandle<Vec<u8>> {
+fn drain(pipe: Option<impl Read + Send + 'static>) -> mpsc::Receiver<Vec<u8>> {
+    let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
         let mut bytes = Vec::new();
-        if let Some(mut p) = pipe {
-            let _ = p.read_to_end(&mut bytes);
+        if let Some(p) = pipe {
+            let _ = p.take(MAX_OUTPUT).read_to_end(&mut bytes);
         }
-        bytes
+        let _ = tx.send(bytes);
+    });
+    rx
+}
+
+fn finish_by<T>(rx: &mpsc::Receiver<T>, deadline: &Deadline) -> Result<T> {
+    if let Ok(value) = rx.try_recv() {
+        return Ok(value);
+    }
+    let left = deadline.left()?;
+    rx.recv_timeout(left).map_err(|e| match e {
+        mpsc::RecvTimeoutError::Timeout => TimedOut {
+            limit: deadline.limit,
+        }
+        .into(),
+        mpsc::RecvTimeoutError::Disconnected => anyhow::anyhow!("pipe worker exited"),
     })
 }
 

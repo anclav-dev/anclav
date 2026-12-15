@@ -32,16 +32,25 @@ function emitRestarts() {
 let servers: ServerView[] = [
   {
     id: '3f9c0a1b2c3d4e5f', name: 'home-box', host: 'box.example.net', port: 22, user: 'deploy', isRoot: false, profiles: [],
+    defaultMode: 'micro_vm', supportsMicroVm: true, supportsDirectHost: true, hasDirectProfile: false, directProblems: [],
     ownKey: 'id_ed25519', publicKey: null, route: { kind: 'system', hasPassword: false }, autoStart: true,
-    health: { state: 'checked', hop: null, reason: null, facts: { ...FACTS, machine: 'aarch64', kvm: 'usable' }, problems: [] },
+    health: { state: 'checked', hop: null, reason: null, facts: { ...FACTS, machine: 'aarch64', kvm: 'usable', part: '0.2.2' }, problems: [] },
     usable: true, installable: true, hostKey: 'ssh-ed25519 SHA256:3pWzD9Qh1Xr6kq0vT8yLmN2sF4bG7cJ5aE1uR9oPiVs',
   },
   {
-    id: '7a7a7a7a7a7a7a7a', name: 'vps', host: '203.0.113.7', port: 2222, user: 'agent', isRoot: false, profiles: [],
+    id: '7a7a7a7a7a7a7a7a', name: 'hetzner-vps', host: '203.0.113.7', port: 2222, user: 'agent', isRoot: false, profiles: ['Hetzner VPS'],
+    defaultMode: 'direct_host', supportsMicroVm: false, supportsDirectHost: true, hasDirectProfile: true, directProblems: [],
     ownKey: null, publicKey: 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPreviewKeyOnlyForTheBrowserPreview0',
     route: { kind: 'socks5', endpoint: '127.0.0.1:9050', hasPassword: false, names: 'proxy' }, autoStart: true,
-    health: { state: 'checked', hop: null, reason: null, facts: { ...FACTS, machine: 'x86_64', kvm: 'missing' }, problems: ['noKvm'] },
-    usable: false, installable: false,
+    health: { state: 'checked', hop: null, reason: null, facts: { ...FACTS, machine: 'x86_64', kvm: 'missing', part: '0.2.2' }, problems: ['noKvm'] },
+    usable: true, installable: true,
+  },
+  {
+    id: '8b8b8b8b8b8b8b8b', name: 'do-vps-free', host: '198.51.100.42', port: 22, user: 'deploy', isRoot: false, profiles: [],
+    defaultMode: 'direct_host', supportsMicroVm: false, supportsDirectHost: true, hasDirectProfile: false, directProblems: [],
+    ownKey: 'id_ed25519', publicKey: null, route: { kind: 'system', hasPassword: false }, autoStart: true,
+    health: { state: 'checked', hop: null, reason: null, facts: { ...FACTS, machine: 'x86_64', kvm: 'missing', part: '0.2.2' }, problems: ['noKvm'] },
+    usable: true, installable: true,
   },
 ]
 

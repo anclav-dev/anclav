@@ -83,3 +83,27 @@ fn a_job_that_waited_past_its_deadline_gives_up_at_once() {
     let left = finished.recv_timeout(SURELY).unwrap();
     assert_eq!(left, Err(TimedOut { limit: SHORT }));
 }
+
+#[test]
+fn output_is_capped_at_max_output() {
+    let mut cmd = Command::new("sh");
+    // Write 6 MiB (> 4 MiB MAX_OUTPUT) to stdout; drain must cap and close the pipe.
+    cmd.args(["-c", "dd if=/dev/zero bs=65536 count=96 2>/dev/null"]);
+    let out = output_by(&mut cmd, None, &Deadline::after(SURELY)).unwrap();
+    assert_eq!(out.stdout.len(), usize::try_from(MAX_OUTPUT).unwrap());
+}
+
+#[test]
+fn grandchild_holding_pipe_open_times_out_at_deadline() {
+    let mut cmd = Command::new("sh");
+    // Child exits immediately while background grandchild keeps stdout open past SHORT.
+    cmd.args(["-c", "sleep 5 & exit 0"]);
+    let t = Instant::now();
+    let e = output_by(&mut cmd, None, &Deadline::after(SHORT)).unwrap_err();
+    assert_eq!(e.downcast_ref::<TimedOut>(), Some(&TimedOut { limit: SHORT }));
+    assert!(
+        t.elapsed() < Duration::from_secs(2),
+        "open pipe must time out at deadline, took {:?}",
+        t.elapsed()
+    );
+}

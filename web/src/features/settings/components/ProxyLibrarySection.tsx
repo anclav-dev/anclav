@@ -313,7 +313,7 @@ export function ProxyLibrarySection() {
     const target = deleting
     setDeleting(null)
     api.deleteProxy(target.id, target.profileCount > 0)
-      .then(() => setChanged((list ?? []).filter(p => p.id !== target.id)), (e: unknown) => {
+      .then(() => setChanged(prev => (prev ?? list ?? []).filter(p => p.id !== target.id)), (e: unknown) => {
         showError(e)
         if (e instanceof CoreError && e.code === 'proxyInUse') api.listProxies().then(setChanged, () => {})
       })
@@ -369,11 +369,11 @@ export function ProxyLibrarySection() {
       <ProxyLibraryBody
         list={list} filtered={filtered} checkingIds={checkingIds} openId={openId} onOpenId={setOpenId}
         onCheck={id => checkIds([id])} onQuality={setQualityProxy} onExport={setExportProxy}
-        onSaved={next => setChanged(list.map(p => (p.id === next.id ? next : p)))} onDelete={setDeleting}
+        onSaved={next => setChanged(prev => (prev ?? list).map(p => (p.id === next.id ? next : p)))} onDelete={setDeleting}
       />
       <ProxyLibraryDialogs
         importing={importing} onImportingChange={setImporting}
-        onImported={added => { if (added.length > 0) setChanged([...list, ...added]) }}
+        onImported={added => { if (added.length > 0) setChanged(prev => [...(prev ?? list), ...added]) }}
         deleting={deleting} onCloseDelete={() => setDeleting(null)} onConfirmDelete={confirmDelete}
         qualityProxy={qualityProxy} onCloseQuality={() => setQualityProxy(null)}
         exportProxy={exportProxy} onCloseExport={() => setExportProxy(null)}

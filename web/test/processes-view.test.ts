@@ -49,11 +49,11 @@ describe('processes section', () => {
 })
 
 describe('menu bar window', () => {
-  it('lists the running machine with its numbers, the others to start, and the app’s actions', async () => {
+  it('lists the running machines with their numbers, the others to start, and the app’s actions', async () => {
     renderUi(h(TrayWindow))
     await waitFor(() => assert.ok(screen.getByRole('button', { name: 'Open Client A' })), { timeout: 4000 })
-    await waitFor(() => assert.ok(screen.getByText('444 MB')), { timeout: 4000 })
-    assert.ok(screen.getByRole('button', { name: 'Stop' }))
+    await waitFor(() => assert.ok(screen.getAllByText('444 MB').length >= 1), { timeout: 4000 })
+    assert.equal(screen.getAllByRole('button', { name: 'Stop' }).length, 2, 'the two running profiles')
     assert.equal(screen.getAllByRole('button', { name: 'Start' }).length, 2, 'the two stopped profiles')
     assert.ok(screen.getByRole('button', { name: 'Open anclav' }))
     assert.ok(screen.getByRole('button', { name: 'Settings' }))

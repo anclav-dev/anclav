@@ -6,12 +6,14 @@ use std::sync::PoisonError;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anclav_app::{
-    AdapterError, MachineReach, ProfileStore, RuntimeStatus, SecretVault, ServerStore, ServerVault,
+    AdapterError, JournalPage, MachineReach, ProfileStore, RequestJournal, RuntimeStatus, SecretVault,
+    ServerStore, ServerVault,
 };
-use anclav_domain::{ProfileId, ServerId};
+use anclav_domain::{JournalEntry, Profile, ProfileId, ServerId};
 use anclav_vmm_client::status;
-use anclav_vmm_protocol::ControlRequest;
+use anclav_vmm_protocol::{ControlRequest, ControlResponse};
 
+use crate::machine_direct::DIRECT_FORWARDED;
 use crate::machines::{FORWARDED, RemoteMachines, Result};
 
 /// What the app last knew of a machine on a server.
@@ -105,7 +107,13 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> RemoteMachin
     /// absent or `control.sock` does not answer, falling back to [`Self::read`].
     pub(crate) fn fast_status(&self, id: &ProfileId) -> Option<RuntimeStatus> {
         let dir = self.dir(id);
-        if !FORWARDED.iter().all(|s| dir.join(s).exists()) {
+        let profile = self.profiles.load(id).ok().flatten();
+        let required: &[&str] = if profile.as_ref().is_some_and(Profile::is_direct_host) {
+            &DIRECT_FORWARDED
+        } else {
+            &FORWARDED
+        };
+        if !required.iter().all(|s| dir.join(s).exists()) {
             return None;
         }
         let vm = anclav_vmm_client::control::request(&dir, &ControlRequest::Status)
@@ -115,11 +123,77 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> RemoteMachin
         if let RuntimeStatus::Running { reach, .. } = &mut s {
             *reach = MachineReach::Connected;
         }
-        if let Ok(Some(profile)) = self.profiles.load(id) {
+        if let Some(profile) = profile {
             self.reconcile_sync(&profile, &s);
         }
+        let s = self.with_direct_ports(id, s);
         let s = self.with_projects(id, s);
         self.remember(id, &s);
         Some(s)
+    }
+}
+
+impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> RequestJournal
+    for RemoteMachines<P, S, K>
+{
+    fn rows(&self, id: &ProfileId, after: u64) -> Result<JournalPage> {
+        if let Some(rows) = self
+            .vault_proxies
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(id)
+            .map(|h| h.journal_rows(after))
+        {
+            return Ok(JournalPage {
+                running: true,
+                reading: true,
+                rows,
+            });
+        }
+        let dir = self.dir(id);
+        match anclav_vmm_client::control::journal(&dir, &ControlRequest::Journal { after })? {
+            Some(ControlResponse::Journal { reading, rows }) => Ok(JournalPage {
+                running: true,
+                reading,
+                rows,
+            }),
+            Some(_) => Err("the VMM answered something else to a journal request".into()),
+            None => Ok(JournalPage::default()),
+        }
+    }
+
+    fn entry(&self, id: &ProfileId, row: u64) -> Result<Option<JournalEntry>> {
+        if let Some(entry) = self
+            .vault_proxies
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(id)
+            .map(|h| h.journal_entry(row))
+        {
+            return Ok(entry);
+        }
+        let dir = self.dir(id);
+        match anclav_vmm_client::control::journal(&dir, &ControlRequest::JournalEntry { id: row })? {
+            Some(ControlResponse::JournalEntry { entry }) => Ok(entry.map(|e| *e)),
+            Some(_) => Err("the VMM answered something else to a journal request".into()),
+            None => Ok(None),
+        }
+    }
+
+    fn clear(&self, id: &ProfileId) -> Result<()> {
+        if let Some(handle) = self
+            .vault_proxies
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(id)
+        {
+            handle.journal_clear();
+            return Ok(());
+        }
+        let dir = self.dir(id);
+        match anclav_vmm_client::control::journal(&dir, &ControlRequest::JournalClear)? {
+            Some(ControlResponse::Journal { .. }) | None => Ok(()),
+            Some(_) => Err("the VMM answered something else to a journal request".into()),
+        }
     }
 }

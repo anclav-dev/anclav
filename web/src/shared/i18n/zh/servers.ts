@@ -135,4 +135,51 @@ export const zhServers: Record<string, string> = {
   'Add {user} to the kvm group, then log in again:': '将 {user} 添加到 kvm 组，然后重新登录：',
   'Machines run as the user’s services. Enable lingering for {user}:': '机器作为用户服务运行。请为 {user} 启用 lingering：',
   '«Install» turns lingering on; if the server refuses, run for {user}:': '“安装”会自动启用 lingering；如果服务器拒绝，请为 {user} 运行：',
+  'Connect a remote server': '连接远程服务器',
+  'No local VM runtime installed. Remote servers work without it.':
+    '尚未安装本地 VM 运行时。远程服务器无需本地运行时即可使用。',
+  'No VM runtime installed yet. Finish setup or connect a remote server.':
+    '尚未安装 VM 运行时。请完成设置或直接连接远程服务器。',
+  'KVM · MicroVMs': 'KVM · 微虚拟机',
+  'Direct VPS': 'Direct VPS',
+  'Direct VPS · 1 profile': 'Direct VPS · 1 个配置',
+  'Direct VPS network · Host Vault proxy': 'Direct VPS 网络 · 主机 Vault 代理',
+  'Server': '服务器',
+  '1 profile per VPS': '每台 VPS 限 1 个配置',
+  'Host hardware': '宿主机硬件',
+  'Uses VPS CPU, RAM, and disk directly. MicroVM resource sizing and microVM disk encryption require KVM.':
+    '直接使用 VPS 的 CPU、内存和磁盘。微虚拟机规格调整与磁盘加密需要 KVM。',
+  'Direct VPS network': 'Direct VPS 网络',
+  'VPS address': 'VPS 地址',
+  'Outbound traffic uses the VPS network directly (no smoltcp fail-closed virtual NIC).':
+    '出站流量直接使用 VPS 网络（无 smoltcp fail-closed 虚拟网卡）。',
+  'Host Vault proxy': '主机 Vault 代理',
+  'API keys stay strictly in host RAM and are injected over an authenticated SSH reverse tunnel.':
+    'API 密钥仅保留在本地主机内存中，通过认证的 SSH 反向隧道注入。',
+  'Bridge listening TCP servers on the VPS to 127.0.0.1 on this computer over SSH.':
+    '通过 SSH 将 VPS 上监听的 TCP 服务转发到本机 127.0.0.1。',
+  'Open Ports': '打开端口',
+  'Per-VM WireGuard, SOCKS5, and Tor fail-closed exits require a KVM microVM.':
+    '单机 WireGuard、SOCKS5 和 Tor fail-closed 出口需要 KVM 微虚拟机。',
+  'One-way SSH tunnel (this computer 127.0.0.1 → VPS loopback). The VPS still cannot reach this computer or its network.':
+    '单向 SSH 隧道（本机 127.0.0.1 → VPS 回环地址）。VPS 仍无法访问本机或其网络。',
+  'Requires microVM (KVM)': '需要微虚拟机 (KVM)',
+  'Direct VPS mode: browser traffic exits directly through the VPS network (no smoltcp fail-closed exit). Hardware MIDR_EL1 and Font ISO mounts require a KVM microVM.':
+    'Direct VPS 模式：浏览器流量直接经由 VPS 网络出站（无 smoltcp fail-closed 出口）。硬件 MIDR_EL1 与 Font ISO 挂载需要 KVM 微虚拟机。',
+  'Direct VPS mode (no /dev/kvm)': 'Direct VPS 模式（无 /dev/kvm）',
+  'Direct VPS mode (Advanced)': 'Direct VPS 模式（高级）',
+  'Run 1 profile directly on this server without a KVM microVM.':
+    '不使用 KVM 微虚拟机，直接在此服务器上运行 1 个配置。',
+  'Remote servers support full KVM microVMs or Direct VPS mode (1 profile per standard Linux VPS without /dev/kvm).':
+    '远程服务器支持完整的 KVM 微虚拟机或 Direct VPS 模式（无 /dev/kvm 的普通 Linux VPS，每台限 1 个配置）。',
+  'No servers yet. Connect a Linux KVM server for multiple isolated microVMs, or any Linux VPS without KVM for Direct VPS mode (1 profile per VPS).':
+    '暂无服务器。连接支持 KVM 的 Linux 服务器可运行多个隔离微虚拟机，或连接任意无 KVM 的 Linux VPS 使用 Direct VPS 模式（每台 VPS 限 1 个配置）。',
+  '1 VPS = 1 profile. Active: VPS isolation, .git/hooks quarantine, host Vault proxy & Request journal, Terminal, Files, Projects, Ports, Processes, Vault, AI agents & userspace Camoufox browser. Unavailable: multi-profile microVMs, VM sizing/encryption, fail-closed smoltcp exit & hardware Device Identity.':
+    '1 台 VPS = 1 个配置。可用：VPS 隔离、.git/hooks 隔离区、主机 Vault 代理与请求日志、终端、文件、项目、端口、进程、保险库、AI 代理与用户态 Camoufox 浏览器。不可用：多配置微虚拟机、VM 规格/加密、fail-closed smoltcp 出口与硬件设备身份。',
+  'Direct VPS mode (1 profile per VPS): runs directly on the server with host Vault proxy & Request journal, .git/hooks quarantine, Terminal, Files, Ports, Processes, Vault, AI agents & userspace Camoufox browser. Uses the VPS network directly; microVM sizing, disk encryption & hardware Device Identity require KVM.':
+    'Direct VPS 模式（每台 VPS 限 1 个配置）：直接在服务器上运行，支持主机 Vault 代理与请求日志、.git/hooks 隔离区、终端、文件、端口、进程、保险库、AI 代理与用户态 Camoufox 浏览器。直接使用 VPS 网络；微虚拟机规格、磁盘加密与硬件设备身份需要 KVM。',
+  '«{name}» runs in Direct VPS mode and already hosts «{existing}» (1 profile per VPS).':
+    '“{name}”运行在 Direct VPS 模式，已托管“{existing}”（每台 VPS 限 1 个配置）。',
+  '{feature} is not available in Direct VPS mode.':
+    '{feature} 在 Direct VPS 模式下不可用。',
 }

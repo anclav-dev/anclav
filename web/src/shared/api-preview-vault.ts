@@ -140,6 +140,7 @@ export function previewVaultApi(
       return delay({ code: '482913', remainingSecs: 30 - (now % 30), period: 30 })
     },
     copyVaultField: () => delay(undefined),
+    pasteVaultFieldToBrowser: () => delay(undefined),
     listBrowserLogins(id): Promise<BrowserLoginsView> {
       if (!hasBrowser(id)) return delay({ status: 'noBrowser', logins: [] })
       if (!isRunning(id)) return delay({ status: 'machineStopped', logins: [] })

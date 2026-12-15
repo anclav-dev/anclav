@@ -3,14 +3,14 @@
 
 use crate::{
     accounts, activity, app_log, app_update, browser, browser_addons, browser_cookies, browser_logins,
-    browser_settings, browser_transfer, browser_update, browser_window, bundle, clipboard, diagnostics,
-    dir_picker, endpoints, entry, events, exits, external_apps, files, files_transfer, folders,
-    harness_cache, harness_updates, harnesses, host_build, host_import, idle_settings, image_download,
-    ip_quality, journal, local_image, machines, mcp_clients, old_images, overview, panic_lock, ports,
-    privacy, processes, profile_create, profile_vault, profiles, project_review, projects, proxies,
-    proxy_export, reach, ready, secret_store, servers, servers_autostart, servers_wg, settings, snapshots,
-    start_resources, templates, terminal, terminal_script, terminal_settings, terminal_window, transfer,
-    tray, ui_settings, usage, wireguard_paste,
+    browser_settings, browser_transfer, browser_update, browser_vault_paste, browser_window, bundle,
+    clipboard, diagnostics, dir_picker, endpoints, entry, events, exits, external_apps, files,
+    files_transfer, folders, harness_cache, harness_updates, harnesses, host_build, host_import,
+    idle_settings, image_download, ip_quality, journal, local_image, machines, mcp_clients, old_images,
+    overview, panic_lock, ports, privacy, processes, profile_create, profile_vault, profiles, project_review,
+    projects, proxies, proxy_export, reach, ready, secret_store, servers, servers_autostart, servers_wg,
+    settings, snapshots, start_resources, templates, terminal, terminal_script, terminal_settings,
+    terminal_window, transfer, tray, ui_settings, usage, wireguard_paste,
 };
 
 #[expect(clippy::too_many_lines, reason = "the list of every command, one per line")]
@@ -62,6 +62,7 @@ pub(crate) fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + '
         profile_vault::delete_vault_entry,
         profile_vault::vault_totp_code,
         profile_vault::copy_vault_field,
+        browser_vault_paste::paste_vault_field_to_browser,
         browser_logins::list_browser_logins,
         browser_logins::reveal_browser_login,
         browser_logins::copy_browser_login,
@@ -202,6 +203,7 @@ pub(crate) fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + '
         files_transfer::files_pick_uploads,
         files_transfer::files_paste_clipboard,
         files_transfer::files_upload,
+        files_transfer::files_discard_uploads,
         files_transfer::files_cancel,
         processes::processes_watch,
         processes::processes_unwatch,

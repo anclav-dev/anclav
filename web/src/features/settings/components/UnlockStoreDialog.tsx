@@ -82,7 +82,7 @@ export function UnlockStoreDialog({ ask, onDone }: {
             <PasswordInput autoFocus value={password} aria-invalid={error ? true : undefined}
               showLabel={t('Show the password')} hideLabel={t('Hide the password')}
               onChange={e => setPassword(e.currentTarget.value)}
-              onKeyDown={e => { if (e.key === 'Enter' && ask && password) unlock(ask, password) }} />
+              onKeyDown={e => { if (e.key === 'Enter' && !busy && ask && password) unlock(ask, password) }} />
           </SettingsField>
         </DialogPanel>
         <DialogFooter>

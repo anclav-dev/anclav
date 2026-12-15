@@ -37,7 +37,7 @@ export function PortsSection({ profile, running, showEmpty = false, hideTitle = 
   const ports = live?.id === profile.id ? live.ports : (profile.ports ?? [])
   const setPorts = (next: PortView[]) => setLive({ id: profile.id, ports: next })
 
-  if (profile.location !== 'local') return null
+  if (profile.location !== 'local' && profile.runtimeMode !== 'direct_host') return null
   if (ports.length === 0) {
     if (!showEmpty) return null
     return (
@@ -70,7 +70,9 @@ export function PortsSection({ profile, running, showEmpty = false, hideTitle = 
       ))}
       <SettingsNote>
         <p className="text-xs text-muted-foreground">
-          {t('One-way bridge (this computer → machine on 127.0.0.1 only). The machine still cannot reach this computer or its network.')}
+          {profile.runtimeMode === 'direct_host'
+            ? t('One-way SSH tunnel (this computer 127.0.0.1 → VPS loopback). The VPS still cannot reach this computer or its network.')
+            : t('One-way bridge (this computer → machine on 127.0.0.1 only). The machine still cannot reach this computer or its network.')}
         </p>
       </SettingsNote>
     </SettingsSection>

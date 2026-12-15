@@ -82,8 +82,8 @@ impl SshRemote {
 
     /// Sets the forwards this connection does not have yet (caller holds `gate`).
     pub(crate) fn set_forwards_locked(&self, server: &Server) -> Result<()> {
-        let pending = match self.lock().get(&server.id) {
-            Some(open) => open.link.pending(),
+        let (pending, pending_rev) = match self.lock().get(&server.id) {
+            Some(open) => (open.link.pending(), open.link.pending_reverse()),
             None => return Ok(()),
         };
         for (local, remote_path) in pending {
@@ -101,6 +101,49 @@ impl SshRemote {
                 open.link.set(&local);
             }
         }
+        for (local, remote_run, prev_gen) in pending_rev {
+            let next_gen = prev_gen.saturating_add(1);
+            let remote_sock = format!("{remote_run}/api-proxy-{next_gen}.sock");
+            let path_file = format!("{remote_run}/api-proxy.path");
+            // Unlink stale sockets first so Ubuntu/Debian `StreamLocalBindUnlink no`
+            // never rejects `-O forward -R` after MacBook sleep or Wi-Fi drop.
+            let clean = format!("rm -f '{remote_run}/api-proxy-'*.sock");
+            let _ = self
+                .call(server, &[])
+                .command()
+                .arg(remote(&clean))
+                .stdin(Stdio::null())
+                .output();
+            let spec = format!("{remote_sock}:{}", local.display());
+            let out = self
+                .call(server, &["-O", "forward", "-R", &spec])
+                .command()
+                .output()?;
+            if !out.status.success() {
+                return Err(
+                    format!("reverse forward: {}", String::from_utf8_lossy(&out.stderr).trim()).into(),
+                );
+            }
+            let publish = format!(
+                "sh -c 'umask 077; printf \"%s\\n\" \"{remote_sock}\" > \"{path_file}.tmp\" && mv -f \"{path_file}.tmp\" \"{path_file}\"'"
+            );
+            let pub_out = self
+                .call(server, &[])
+                .command()
+                .arg(remote(&publish))
+                .stdin(Stdio::null())
+                .output()?;
+            if !pub_out.status.success() {
+                return Err(format!(
+                    "publish api-proxy.path: {}",
+                    String::from_utf8_lossy(&pub_out.stderr).trim()
+                )
+                .into());
+            }
+            if let Some(open) = self.lock().get_mut(&server.id) {
+                open.link.set_reverse(&local, remote_sock, next_gen);
+            }
+        }
         Ok(())
     }
 
@@ -110,12 +153,12 @@ impl SshRemote {
         if let Some(server) = server {
             let gate = self.gate(&server.id);
             let _guard = gate.lock().unwrap_or_else(PoisonError::into_inner);
-            let removed = self
+            let (removed, removed_rev) = self
                 .lock()
                 .get_mut(&server.id)
-                .map(|o| o.link.forget_under(dir))
+                .map(|o| (o.link.forget_under(dir), o.link.forget_reverse_under(dir)))
                 .unwrap_or_default();
-            if removed.is_empty() {
+            if removed.is_empty() && removed_rev.is_empty() {
                 return;
             }
             let alive = self
@@ -133,11 +176,33 @@ impl SshRemote {
                 }
                 let _ = agent::remove(&local);
             }
+            for rev in removed_rev {
+                if alive {
+                    if let Some(active) = &rev.active_remote {
+                        let spec = format!("{active}:{}", rev.local.display());
+                        let _ = self
+                            .call(server, &["-O", "cancel", "-R", &spec])
+                            .command()
+                            .output();
+                    }
+                    let clean = format!(
+                        "rm -f '{0}/api-proxy-'*.sock '{0}/api-proxy.path'",
+                        rev.remote_run
+                    );
+                    let _ = self
+                        .call(server, &[])
+                        .command()
+                        .arg(remote(&clean))
+                        .stdin(Stdio::null())
+                        .output();
+                }
+            }
             return;
         }
         let mut removed = Vec::new();
         for open in self.lock().values_mut() {
             removed.extend(open.link.forget_under(dir));
+            let _ = open.link.forget_reverse_under(dir);
         }
         for (local, _) in removed {
             let _ = agent::remove(&local);

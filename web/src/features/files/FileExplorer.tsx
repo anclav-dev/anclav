@@ -204,6 +204,7 @@ function useFilesPasteShortcut(onPaste: (fallback?: ClipboardFallbackFile[]) => 
   useEffect(() => {
     let lastKeyAt = 0
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.repeat) return
       if (!isDesktopCore || !isPasteShortcut(e) || !canHandleFilesPaste(e.target)) return
       e.preventDefault()
       lastKeyAt = performance.now()

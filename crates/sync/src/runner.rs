@@ -179,14 +179,22 @@ impl Drop for Link {
 }
 
 /// Answers one of the person's asks.
-fn answer(engine: &mut Engine, conn: Option<&mut Conn>, ask: Wake) {
+fn answer(engine: &mut Engine, link: &mut Link, ask: Wake) {
     match ask {
         Wake::Accept { path, hash, done } => {
             let _ = done.send(engine.accept(&path, &hash));
         }
         Wake::Look(path, done) => {
-            let seen = match conn {
-                Some(c) => engine.look_at(c, &path),
+            let seen = match link.conn.as_mut() {
+                Some(c) => match engine.look_at(c, &path) {
+                    Ok(res) => res,
+                    Err(e) => {
+                        let msg = e.to_string();
+                        engine.set_error(Some(Stop::Broke(msg.clone())));
+                        link.close();
+                        Err(msg)
+                    }
+                },
                 None => Err("the machine cannot be reached".to_owned()),
             };
             let _ = done.send(seen);
@@ -292,7 +300,7 @@ pub fn run(
             catch_up = Some(Instant::now() + CATCH_UP);
         }
         for ask in pending.asks.drain(..) {
-            answer(&mut engine, link.conn.as_mut(), ask);
+            answer(&mut engine, &mut link, ask);
         }
         wait = IDLE;
         let mut complete = false;

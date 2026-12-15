@@ -8,6 +8,7 @@ mod command;
 mod entry;
 mod host_key;
 mod keygen;
+mod machine_direct;
 mod machine_files;
 mod machine_runtime;
 mod machines;
@@ -18,6 +19,8 @@ mod reconnect;
 mod route;
 mod run_dir;
 mod sync;
+mod vault_journal;
+mod vault_proxy;
 
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -184,6 +187,19 @@ impl SshRemote {
         }
         self.relay(open, server, &route)?;
         Ok(paths)
+    }
+
+    /// Registers a reverse Unix-socket forward (`vault_proxy`) for `DirectHost`
+    /// profiles with automatic socket rotation and sleep/wake recovery (ADR 0032).
+    pub fn forward_reverse(&self, server: &Server, local: &Path, remote_run: &str) -> Result<()> {
+        plain_remote(remote_run)?;
+        run_dir::check_socket_path(local)?;
+        let gate = self.gate(&server.id);
+        let _guard = gate.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(open) = self.lock().get_mut(&server.id) {
+            open.link.want_reverse(local.to_owned(), remote_run.to_owned());
+        }
+        self.master_locked(server)
     }
 
     fn private_dirs(&self, id: &ServerId) -> io::Result<()> {

@@ -66,9 +66,13 @@ impl OnIdle for Unused {
         }
     }
 
-    fn stop(&self) {
-        if let Err(e) = stop_machine(&self.machine, self.shutdown.as_deref(), true) {
-            eprintln!("anclav-vmm: stop an unused machine: {e}");
+    fn stop(&self) -> bool {
+        match stop_machine(&self.machine, self.shutdown.as_deref(), true) {
+            Ok(()) => true,
+            Err(e) => {
+                eprintln!("anclav-vmm: stop an unused machine: {e}");
+                false
+            }
         }
     }
 }

@@ -239,6 +239,7 @@ mod tests {
             claude_code_endpoint: None,
             variables: std::collections::BTreeSet::new(),
             location: Location::Local,
+            runtime_mode: crate::server::ServerMode::MicroVm,
             encrypted: false,
             journal: JournalSettings::default(),
             folder: None,

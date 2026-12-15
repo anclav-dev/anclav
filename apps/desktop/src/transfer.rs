@@ -268,6 +268,7 @@ pub async fn create_profile_from_transfer(
                 persona_enabled: true,
                 agents_enabled: false,
                 vault_enabled: false,
+                ..NewProfileOptions::default()
             },
         )?;
         let pid = profile.id.clone();

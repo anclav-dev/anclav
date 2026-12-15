@@ -60,6 +60,7 @@ fn sample_profile() -> Profile {
         claude_code_endpoint: None,
         variables: BTreeSet::new(),
         location: Location::Server(ServerId::try_from("0123456789abcdef").unwrap()),
+        runtime_mode: crate::server::ServerMode::MicroVm,
         encrypted: true,
         journal: JournalSettings::default(),
         folder: Some(FolderId::generate(&mut rng)),

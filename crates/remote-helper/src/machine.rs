@@ -26,6 +26,8 @@ pub(crate) use report::report_with_boot_id;
 
 /// The spec the unit starts the VMM with (`ExecStart=… offered.json`).
 pub const SPEC: &str = "offered.json";
+/// Non-secret JSON config for a `DirectHost` VPS daemon (`direct.json`, ADR 0032).
+pub const DIRECT_CONFIG: &str = "direct.json";
 /// The FIFO the unit opens as the VMM's stdin.
 pub const SECRETS: &str = "secrets";
 /// The VMM's control socket: there once it is up.
@@ -97,6 +99,10 @@ pub fn profile_id(s: &str) -> Result<&str> {
 
 pub fn unit(id: &str) -> String {
     format!("anclav-machine@{id}.service")
+}
+
+pub fn direct_unit(id: &str) -> String {
+    format!("anclav-direct@{id}.service")
 }
 
 pub fn lock_unit(id: &str) -> String {
@@ -233,11 +239,52 @@ fn feed(fifo: &Path, secrets: &[u8], units: &impl Units, name: &str) -> Result<(
     Ok(())
 }
 
-/// Stops profile `id`'s machine (the app asks the VMM first; this is the
-/// unit's stop, which ends it after its timeout) and locks its encrypted
-/// container if mounted.
+/// Starts a non-KVM `DirectHost` workspace daemon with non-secret JSON config on `input`
+/// (ADR 0032: no `/dev/kvm`, no disk image, real API keys remain strictly on the host).
+pub fn start_direct(places: &Places, id: &str, units: &impl Units, input: &mut impl Read) -> Result<()> {
+    let vm_name = unit(id);
+    let direct_name = direct_unit(id);
+    if is_running(&units.state(&vm_name)?) || is_running(&units.state(&direct_name)?) {
+        bail!("the machine is already running");
+    }
+    let mut cfg = Vec::new();
+    input.read_to_end(&mut cfg)?;
+    if cfg.first() != Some(&b'{') {
+        bail!("the direct config is not JSON");
+    }
+    private_dir(&places.profile(id))?;
+    let run = places.run(id);
+    private_dir(&run)?;
+    for stale in [DIRECT_CONFIG, CONTROL, "sync.sock", "api-proxy.path"] {
+        match fs::remove_file(run.join(stale)) {
+            Err(e) if e.kind() != ErrorKind::NotFound => return Err(e.into()),
+            _ => {}
+        }
+    }
+    fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(PRIVATE_FILE)
+        .open(run.join(DIRECT_CONFIG))?
+        .write_all(&cfg)?;
+    units.start(&direct_name)?;
+    let up = report::wait_up(&run, units, &direct_name, START_WAIT, POLL);
+    if up.is_err() {
+        let _ = units.stop(&direct_name);
+    }
+    up
+}
+
+/// Stops profile `id`'s machine (either microVM or Direct VPS daemon) and locks
+/// its encrypted container if mounted.
 pub fn stop(places: &Places, id: &str, units: &impl Units, crypt: &impl Crypt) -> Result<()> {
-    units.stop(&unit(id))?;
+    let vm = unit(id);
+    let direct = direct_unit(id);
+    if is_running(&units.state(&direct)?) {
+        units.stop(&direct)?;
+    } else {
+        units.stop(&vm)?;
+    }
     let plain = places.profile(id);
     if crypt.is_mounted(&plain)? {
         crypt.unmount(&plain)?;
@@ -313,6 +360,26 @@ pub fn forget(places: &Places, id: &str, units: &impl Units, crypt: &impl Crypt)
             Err(e) if e.kind() != ErrorKind::NotFound => return Err(e.into()),
             _ => {}
         }
+    }
+    Ok(())
+}
+
+/// Safely removes ONLY `anclav`-owned service state for a `DirectHost` profile
+/// (`<data>/profiles/<id>`, `<run>/<id>`, and `~/.config/anclav/env-<id>.sh`),
+/// never touching `~`, `~/work`, `~/.ssh`, or any user files on the VPS.
+pub fn forget_direct(places: &Places, id: &str, units: &impl Units) -> Result<()> {
+    let direct_name = direct_unit(id);
+    if is_running(&units.state(&direct_name)?) {
+        bail!("the machine is running");
+    }
+    for dir in [places.profile(id), places.run(id)] {
+        match fs::remove_dir_all(&dir) {
+            Err(e) if e.kind() != ErrorKind::NotFound => return Err(e.into()),
+            _ => {}
+        }
+    }
+    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+        crate::direct_env::cleanup_env_file(&home, id);
     }
     Ok(())
 }

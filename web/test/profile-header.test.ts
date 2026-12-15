@@ -8,7 +8,7 @@ import { describe, it } from 'node:test'
 
 import { act, h, renderUi, screen, userClick, waitFor } from './render.ts'
 import { api } from '../src/shared/api.ts'
-import { actionFor, groupNumberOf, isCloseKey, isMacPlatform, profileNumberOf, resolveBindings } from '../src/shared/lib/keybindings.ts'
+import { actionFor, isCloseKey, isMacPlatform, profileNumberOf, resolveBindings } from '../src/shared/lib/keybindings.ts'
 import { ProfileTopBar } from '../src/app/ProfileTopBar.tsx'
 import { ProfileHeader } from '../src/features/profile/ProfileHeader.tsx'
 import { beginWork } from '../src/features/profile/machine-work.ts'
@@ -100,9 +100,6 @@ describe('profile header', () => {
       assert.equal(actionFor(key('KeyN', target), bindings, 'global'), '', 'no new profile')
       assert.equal(actionFor(key('Comma', target), bindings, 'global'), 'settings.open')
       assert.equal(profileNumberOf(key('Digit1', target)), 1)
-      assert.equal(groupNumberOf(key('Digit1', target)), null, '⌘1 is the profiles\'')
-      assert.equal(groupNumberOf({ ...key('Digit2', target), metaKey: false, ctrlKey: true }), 2, '⌃2: the second group')
-      assert.equal(groupNumberOf({ ...key('Digit4', target), metaKey: false, ctrlKey: true }), null)
       assert.ok(isCloseKey(key('KeyW', target)))
       assert.ok(!isCloseKey(key('KeyW', target, true)), '⇧⌘W closes the window')
     }

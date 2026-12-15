@@ -11,7 +11,7 @@ import { t } from '~/shared/i18n'
 import { InlineButton } from '~/shared/ui/button'
 import { Skeleton } from '~/shared/ui/skeleton'
 
-import { PASTE_DWELL_MS, PASTE_KEYS, SWITCH_WINDOW_KEYS } from './keys'
+import { CopyGate, SWITCH_WINDOW_KEYS } from './keys'
 import { keysFor } from './view-keys'
 import { applyViewportMode, planViewport, type ViewportPlan } from './view-crop'
 import { ViewChannel } from './view-channel'
@@ -30,8 +30,11 @@ const consumedSeq = new Map<string, number>()
 export type BrowserSurfaceHandle = {
   /** Sends Alt+Tab to the guest window manager to cycle normal / Private windows. */
   switchWindow: () => void
-  /** Pushes `text` to the guest X11 clipboard and sends Ctrl+V into the focused field. */
-  pasteText: (text: string) => void
+  /** Focuses the live noVNC canvas so guest keyboard/paste input lands in the page. */
+  focus: () => void
+  /** Suppresses host clipboard sync while an RFB Vault paste is in flight so
+   *  Xvnc's `ServerCutText` echo never writes secrets to the host clipboard. */
+  suppressClipboard: (on: boolean) => void
 }
 
 export type BrowserSurfaceProps = {
@@ -63,6 +66,7 @@ export function BrowserSurface({
   const stageRef = useRef<HTMLDivElement | null>(null)
   const screen = useRef<HTMLDivElement | null>(null)
   const rfb = useRef<RFB | null>(null)
+  const copyGate = useRef(new CopyGate())
   const [phase, setPhase] = useState<Phase>({ kind: 'starting' })
   const [failure, setFailure] = useState<CoreErrorData | null>(null)
   const [asked, setAsked] = useState(false)
@@ -89,7 +93,7 @@ export function BrowserSurface({
   }
 
   const showing = asked && run !== null && run !== ended ? run : null
-  useVncConnection(screen, rfb, showing, profileId, embedded, setEnded, setPhase, setFbSize)
+  useVncConnection(screen, rfb, copyGate, showing, profileId, embedded, setEnded, setPhase, setFbSize)
   useImperativeHandle(surfaceRef, () => ({
     switchWindow: () => {
       const view = rfb.current
@@ -97,7 +101,12 @@ export function BrowserSurface({
       for (const k of SWITCH_WINDOW_KEYS) view.sendKey(k.keysym, k.code ?? '', k.down)
       view.focus()
     },
-    pasteText: (text: string) => sendPasteWithDwell(rfb, text),
+    focus: () => {
+      rfb.current?.focus()
+    },
+    suppressClipboard: (on: boolean) => {
+      copyGate.current.suppress(on)
+    },
   }))
 
   const shown: Phase = phase.kind === 'live' && showing === null ? { kind: 'closed' }
@@ -161,19 +170,6 @@ export function BrowserSurface({
       {shown.kind === 'failed' ? <Failed error={shown.error} retry={again} /> : null}
     </div>
   )
-}
-
-function sendPasteWithDwell(rfb: React.RefObject<RFB | null>, text: string): void {
-  const view = rfb.current
-  if (!view) return
-  view.focus()
-  view.clipboardPasteFrom(text)
-  for (const k of PASTE_KEYS) if (k.down) view.sendKey(k.keysym, k.code ?? '', true)
-  setTimeout(() => {
-    const live = rfb.current
-    if (!live) return
-    for (const k of PASTE_KEYS) if (!k.down) live.sendKey(k.keysym, k.code ?? '', false)
-  }, PASTE_DWELL_MS)
 }
 
 function takePendingUrl(profileId: string | undefined, url: string | undefined, seq: number | undefined): string | undefined {
@@ -243,6 +239,7 @@ async function openVncTarget(onChannelClosed: () => void, profileId?: string): P
 function useVncConnection(
   screen: React.RefObject<HTMLDivElement | null>,
   rfb: React.RefObject<RFB | null>,
+  copyGate: React.RefObject<CopyGate>,
   showing: number | null,
   profileId: string | undefined,
   embedded: boolean,
@@ -287,7 +284,7 @@ function useVncConnection(
           obs.observe(canvas, { attributes: true, attributeFilter: ['width', 'height'] })
           stopFb = () => obs.disconnect()
         }
-        stopKeys = keysFor(view, screen.current, { embedded })
+        stopKeys = keysFor(view, screen.current, { embedded, copy: copyGate.current })
         view.addEventListener('connect', () => {
           if (gone) return
           syncFb()
@@ -309,7 +306,7 @@ function useVncConnection(
       rfb.current = null
       setFbSize(null)
     }
-  }, [showing, profileId, embedded, screen, rfb, setEnded, setPhase, setFbSize])
+  }, [showing, profileId, embedded, screen, rfb, copyGate, setEnded, setPhase, setFbSize])
 }
 
 /** Calls `late` with the typed failure once the view has waited `ms` for its

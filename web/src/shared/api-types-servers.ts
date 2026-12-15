@@ -4,6 +4,9 @@ import type { ExitInput, ExitView } from './api-types-network'
 /** What keeps machines from running on a server. */
 export type ServerProblem = 'notLinux' | 'arch' | 'noKvm' | 'kvmDenied' | 'noSystemdUser' | 'lowDisk' | 'noLinger'
 
+/** Execution mode on a remote Linux server (ADR 0032). */
+export type ServerMode = 'micro_vm' | 'direct_host'
+
 export type ServerHealth = {
   state: 'unchecked' | 'unreachable' | 'checked'
   /** Which part of the way failed: the route (the proxy) or the server. */
@@ -40,6 +43,16 @@ export type ServerView = {
   isRoot: boolean
   /** Names of profiles hosted on this server. */
   profiles: string[]
+  /** Default runtime mode chosen for new profiles (`micro_vm` or `direct_host`). */
+  defaultMode?: ServerMode | null
+  /** Whether this server supports full KVM microVMs. */
+  supportsMicroVm?: boolean
+  /** Whether this server supports Direct VPS mode (1 VPS = 1 profile, no `/dev/kvm`). */
+  supportsDirectHost?: boolean
+  /** Whether any profile hosted on this server currently runs in `DirectHost` mode. */
+  hasDirectProfile?: boolean
+  /** Problems that block Direct VPS mode (separate from KVM problems). */
+  directProblems?: ServerProblem[]
   /** A key pair's name in ~/.ssh; null for a key in the Keychain. */
   ownKey: string | null
   /** A Keychain key's public half, for the server's authorized_keys. */

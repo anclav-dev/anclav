@@ -295,14 +295,9 @@ pub async fn view_ws_open(
     profile_id: Option<String>,
 ) -> CommandResult<ViewWsInfo> {
     let (id, _) = resolve_profile(window.label(), profile_id.as_deref())?;
-    off_main::run(app, move |_, shared| {
-        let profile = shared.core.profile(&id)?;
-        let socket = shared.core.runtime.view_socket(&profile.id);
-        let url = crate::browser_ws::spawn_view_ws(&socket).map_err(CommandError::failed)?;
-        Ok(ViewWsInfo {
-            url,
-            local: profile.location.is_local(),
-        })
+    let owner = view_owner(window.label(), &id);
+    off_main::run(app, move |app, shared| {
+        crate::browser_ws::open_tracked(app, shared, &owner, &id)
     })
     .await
 }

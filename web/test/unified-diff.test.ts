@@ -107,4 +107,65 @@ describe('unified-diff', () => {
     assert.deepEqual(diffStatBlocks(1, 1), ['add', 'del', 'neutral', 'neutral', 'neutral'])
     assert.deepEqual(diffStatBlocks(10, 1), ['add', 'add', 'add', 'add', 'del'])
   })
+
+  it('parses multi-file git diffs accurately without miscounting second file headers', () => {
+    const patch = [
+      'diff --git a/src/alpha.ts b/src/alpha.ts',
+      'index 1111111..2222222 100644',
+      '--- a/src/alpha.ts',
+      '+++ b/src/alpha.ts',
+      '@@ -1,3 +1,4 @@ export function alpha() {',
+      ' const a = 1',
+      '-const b = 2',
+      '+const b = 20',
+      '+const c = 30',
+      ' return a + b',
+      'diff --git a/src/beta.ts b/src/beta.ts',
+      'index 3333333..4444444 100644',
+      '--- a/src/beta.ts',
+      '+++ b/src/beta.ts',
+      '@@ -10,3 +10,2 @@ export function beta() {',
+      ' const keep = true',
+      '-  const indent = 1',
+      '+    const indent = 1',
+      '-const drop = false',
+      '',
+    ].join('\n')
+
+    const parsed = parseUnifiedDiff(patch)
+    assert.equal(parsed.hunks.length, 2)
+    assert.equal(parsed.added, 3)
+    assert.equal(parsed.removed, 3)
+    assert.equal(parsed.isNew, false)
+    assert.equal(parsed.isDeleted, false)
+
+    assert.deepEqual(
+      parsed.hunks[0]!.lines.map(l => [l.kind, l.oldNo, l.newNo, l.text]),
+      [
+        ['context', 1, 1, 'const a = 1'],
+        ['removed', 2, null, 'const b = 2'],
+        ['added', null, 2, 'const b = 20'],
+        ['added', null, 3, 'const c = 30'],
+        ['context', 3, 4, 'return a + b'],
+      ],
+    )
+    assert.deepEqual(
+      parsed.hunks[1]!.lines.map(l => [l.kind, l.oldNo, l.newNo, l.text]),
+      [
+        ['context', 10, 10, 'const keep = true'],
+        ['removed', 11, null, '  const indent = 1'],
+        ['added', null, 11, '    const indent = 1'],
+        ['removed', 12, null, 'const drop = false'],
+      ],
+    )
+
+    // Whitespace filter must preserve both files' headers and only collapse whitespace edits.
+    const noWs = parseUnifiedDiff(withoutWhitespaceChanges(patch))
+    assert.equal(noWs.hunks.length, 2)
+    assert.equal(noWs.added, 2)
+    assert.equal(noWs.removed, 2)
+    assert.equal(noWs.hunks[1]!.lines[1]!.kind, 'context')
+    assert.equal(noWs.hunks[1]!.lines[2]!.kind, 'removed')
+    assert.equal(noWs.hunks[1]!.lines[2]!.text, 'const drop = false')
+  })
 })

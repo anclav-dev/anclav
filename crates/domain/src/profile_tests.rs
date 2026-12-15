@@ -32,6 +32,7 @@ fn sample_profile(rng: &mut rand::rngs::StdRng) -> Profile {
         claude_code_endpoint: None,
         variables: BTreeSet::new(),
         location: Location::Local,
+        runtime_mode: ServerMode::MicroVm,
         encrypted: false,
         journal: JournalSettings::default(),
         folder: None,

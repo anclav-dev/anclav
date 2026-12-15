@@ -1,15 +1,18 @@
 /* Browser toolbar «Vault + TOTP» popover shared by embedded `BrowserPane` and
    standalone `BrowserWindow`. Lazy-loads scoped Vault entries when opened,
-   ticks live TOTP codes, and supports 1-click Copy user / Copy pass / Copy TOTP
-   and direct Paste into the focused guest browser input. */
+   ticks live wall-clock TOTP codes, and supports 1-click Copy or direct RFB
+   Paste (username, password, or TOTP) directly into the focused guest browser
+   input without ever touching the host OS clipboard or pulling secrets into JS. */
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ArrowLeftIcon, CheckIcon, ClipboardPasteIcon, CopyIcon, KeyRoundIcon, PlusIcon, ShieldCheckIcon } from 'lucide-react'
 
 import {
-  api, errorMessage, type TotpCodeView, type VaultCopyField, type VaultEntrySummary,
+  api, errorMessage, type VaultCopyField, type VaultEntrySummary, type VaultPasteField,
 } from '~/shared/api'
+import { formatTotpCode, useLiveTotp } from '~/shared/hooks/useLiveTotp'
 import { t } from '~/shared/i18n'
 import { Button, IconButton } from '~/shared/ui/button'
+import { showError } from '~/shared/ui/error-toast'
 import { SearchInput } from '~/shared/ui/input-group'
 import { Popover, PopoverPopup, PopoverTrigger } from '~/shared/ui/popover'
 import { RowsSkeleton } from '~/shared/ui/skeleton'
@@ -20,13 +23,6 @@ import { VisibleText } from '~/shared/ui/visible-text'
 import { BrowserVaultAddForm } from './BrowserVaultAddForm'
 
 const COPIED_FEEDBACK_MS = 1600
-const TOTP_TICK_MS = 1000
-
-function formatTotpCode(code: string): string {
-  const clean = code.replace(/\s+/g, '')
-  if (clean.length === 6) return `${clean.slice(0, 3)} ${clean.slice(3)}`
-  return clean
-}
 
 function matchesVaultQuery(entry: VaultEntrySummary, needle: string): boolean {
   if (!needle) return true
@@ -38,38 +34,19 @@ function matchesVaultQuery(entry: VaultEntrySummary, needle: string): boolean {
 function VaultTotpBadge({
   profileId,
   entryId,
+  updatedAtUnix,
   copied,
   disabled,
   onCopy,
 }: {
   profileId: string
   entryId: string
+  updatedAtUnix: number
   copied: boolean
   disabled: boolean
   onCopy: () => void
 }) {
-  const [totp, setTotp] = useState<TotpCodeView | null>(null)
-  const needsFetch = totp === null || totp.remainingSecs <= 0
-
-  useEffect(() => {
-    if (!needsFetch) return
-    let active = true
-    api.vaultTotpCode(profileId, entryId)
-      .then(next => { if (active) setTotp(next) }, () => {})
-    return () => { active = false }
-  }, [profileId, entryId, needsFetch])
-
-  const ticking = totp !== null && totp.remainingSecs > 0
-  useEffect(() => {
-    if (!ticking) return
-    const timer = window.setInterval(() => {
-      setTotp(prev => (prev && prev.remainingSecs > 0
-        ? { ...prev, remainingSecs: prev.remainingSecs - 1 }
-        : prev))
-    }, TOTP_TICK_MS)
-    return () => window.clearInterval(timer)
-  }, [ticking])
-
+  const totp = useLiveTotp(profileId, entryId, updatedAtUnix)
   if (!totp) return null
   return (
     <Button
@@ -100,16 +77,14 @@ function VaultEntryRow({
   busyKey: string | null
   copiedKey: string | null
   onCopy: (entry: VaultEntrySummary, field: VaultCopyField) => void
-  onPaste: (entry: VaultEntrySummary) => void
+  onPaste: (entry: VaultEntrySummary, field: VaultPasteField) => void
 }) {
   const keyOf = (action: string) => `${entry.id}:${action}`
-  const pasteField: VaultCopyField | null = entry.hasSecret
-    ? 'secret'
-    : entry.username
-      ? 'username'
-      : entry.hasTotp
-        ? 'totp'
-        : null
+  const fields: Array<{ field: VaultPasteField; pasteLabel: string; copyLabel: string }> = [
+    ...(entry.username ? [{ field: 'username' as const, pasteLabel: t('Paste user'), copyLabel: t('Copy user') }] : []),
+    ...(entry.hasSecret ? [{ field: 'secret' as const, pasteLabel: t('Paste pass'), copyLabel: t('Copy pass') }] : []),
+    ...(entry.hasTotp ? [{ field: 'totp' as const, pasteLabel: t('Paste TOTP'), copyLabel: t('Copy TOTP') }] : []),
+  ]
 
   return (
     <div className="flex flex-col gap-1.5 border-t border-border/60 px-3 py-2.5 first:border-t-0">
@@ -132,63 +107,54 @@ function VaultEntryRow({
           <VaultTotpBadge
             profileId={profileId}
             entryId={entry.id}
+            updatedAtUnix={entry.updatedAtUnix}
             copied={copiedKey === keyOf('totp')}
             disabled={busyKey !== null}
             onCopy={() => onCopy(entry, 'totp')}
           />
         ) : null}
       </div>
-      <div className="flex flex-wrap items-center gap-1">
-        {entry.username ? (
-          <Button
-            size="micro"
-            variant="outline"
-            disabled={busyKey !== null}
-            onClick={() => onCopy(entry, 'username')}
-          >
-            {copiedKey === keyOf('username') ? <CheckIcon aria-hidden /> : <CopyIcon aria-hidden />}
-            {t('Copy user')}
-          </Button>
-        ) : null}
-        {entry.hasSecret ? (
-          <Button
-            size="micro"
-            variant="outline"
-            disabled={busyKey !== null}
-            onClick={() => onCopy(entry, 'secret')}
-          >
-            {copiedKey === keyOf('secret') ? <CheckIcon aria-hidden /> : <CopyIcon aria-hidden />}
-            {t('Copy pass')}
-          </Button>
-        ) : null}
-        {entry.hasTotp ? (
-          <Button
-            size="micro"
-            variant="outline"
-            disabled={busyKey !== null}
-            onClick={() => onCopy(entry, 'totp')}
-          >
-            {copiedKey === keyOf('totp') ? <CheckIcon aria-hidden /> : <CopyIcon aria-hidden />}
-            {t('Copy TOTP')}
-          </Button>
-        ) : null}
-        {pasteField ? (
-          <Button
-            size="micro"
-            variant="secondary"
-            disabled={busyKey !== null}
-            onClick={() => onPaste(entry)}
-          >
-            {busyKey === keyOf('paste') ? <Spinner size="xs" /> : <ClipboardPasteIcon aria-hidden />}
-            {t('Paste')}
-          </Button>
-        ) : null}
-      </div>
+      {fields.length > 0 ? (
+        <div className="flex flex-col gap-1">
+          <div className="flex flex-wrap items-center gap-1">
+            {fields.map(({ field, pasteLabel }) => (
+              <Button
+                key={`paste:${field}`}
+                size="micro"
+                variant="secondary"
+                disabled={busyKey !== null}
+                onClick={() => onPaste(entry, field)}
+              >
+                {busyKey === keyOf(`paste:${field}`) ? <Spinner size="xs" /> : <ClipboardPasteIcon aria-hidden />}
+                {pasteLabel}
+              </Button>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-1">
+            {fields.map(({ field, copyLabel }) => (
+              <Button
+                key={`copy:${field}`}
+                size="micro"
+                variant="outline"
+                disabled={busyKey !== null}
+                onClick={() => onCopy(entry, field)}
+              >
+                {copiedKey === keyOf(field) ? <CheckIcon aria-hidden /> : <CopyIcon aria-hidden />}
+                {copyLabel}
+              </Button>
+            ))}
+          </div>
+        </div>
+      ) : null}
     </div>
   )
 }
 
-function useVaultPopoverState(profileId: string, onPasteText: (text: string) => void) {
+function useVaultPopoverState(
+  profileId: string,
+  onFocusBrowser?: () => void,
+  onSuppressClipboard?: (on: boolean) => void,
+) {
   const [open, setOpen] = useState(false)
   const [entries, setEntries] = useState<VaultEntrySummary[] | null>(null)
   const [loading, setLoading] = useState(false)
@@ -242,18 +208,25 @@ function useVaultPopoverState(profileId: string, onPasteText: (text: string) => 
       .finally(() => setBusyKey(null))
   }
 
-  const handlePaste = (entry: VaultEntrySummary) => {
-    const field: VaultCopyField = entry.hasSecret ? 'secret' : entry.username ? 'username' : 'totp'
-    const key = `${entry.id}:paste`
+  const handlePaste = (entry: VaultEntrySummary, field: VaultPasteField) => {
+    const key = `${entry.id}:paste:${field}`
     setBusyKey(key)
     setError(null)
-    api.copyVaultField(profileId, entry.id, field)
-      .then(() => api.browserPaste())
-      .then(text => {
-        setOpen(false)
-        onPasteText(text)
-      }, (e: unknown) => setError(errorMessage(e)))
-      .finally(() => setBusyKey(null))
+    setOpen(false)
+    onSuppressClipboard?.(true)
+    onFocusBrowser?.()
+    window.requestAnimationFrame(() => {
+      onFocusBrowser?.()
+      api.pasteVaultFieldToBrowser(profileId, entry.id, field)
+        .then(undefined, (e: unknown) => {
+          setError(errorMessage(e))
+          showError(e)
+        })
+        .finally(() => {
+          onSuppressClipboard?.(false)
+          setBusyKey(null)
+        })
+    })
   }
 
   return {
@@ -275,7 +248,7 @@ function VaultPopoverBody({
   busyKey: string | null
   copiedKey: string | null
   onCopy: (entry: VaultEntrySummary, field: VaultCopyField) => void
-  onPaste: (entry: VaultEntrySummary) => void
+  onPaste: (entry: VaultEntrySummary, field: VaultPasteField) => void
   onAdd: () => void
 }) {
   const totpEntries = filtered.filter(e => e.hasTotp)
@@ -328,22 +301,24 @@ function VaultPopoverBody({
 
 export function BrowserVaultPopover({
   profileId,
-  onPasteText,
+  onFocusBrowser,
+  onSuppressClipboard,
 }: {
   profileId: string
-  onPasteText: (text: string) => void
+  onFocusBrowser?: () => void
+  onSuppressClipboard?: (on: boolean) => void
 }) {
   const {
     open, entries, loading, error, query, setQuery, busyKey, copiedKey, adding, setAdding,
     filtered, handleOpenChange, handleCopy, handlePaste, handleSaved,
-  } = useVaultPopoverState(profileId, onPasteText)
+  } = useVaultPopoverState(profileId, onFocusBrowser, onSuppressClipboard)
 
   return (
     <Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverTrigger render={<IconButton label={t('Vault')} aria-expanded={open} />}>
         <KeyRoundIcon aria-hidden />
       </PopoverTrigger>
-      <PopoverPopup align="end" width="md" padding="none">
+      <PopoverPopup align="end" width="md" padding="none" finalFocus={false}>
         <div className="flex flex-col">
           <div className="flex items-center justify-between gap-2 border-b border-border/60 px-3 py-2">
             <div className="flex items-center gap-1.5">

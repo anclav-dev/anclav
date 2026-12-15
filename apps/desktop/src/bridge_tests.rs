@@ -218,6 +218,25 @@ fn closing_by_owner_prefix_ends_only_matching_window_streams() {
 }
 
 #[test]
+fn tracked_streams_close_by_owner_prefix_and_all() {
+    let streams = Bridges::new(Code::Failed);
+    let ends = Ends::default();
+    let ws_main = streams.track("main:work", ends.end());
+    let ws_standalone = streams.track("browser-work:work", ends.end());
+    let ws_other = streams.track("browser-home:home", ends.end());
+    assert!(streams.send(ws_main, keys(b"x")).is_err());
+
+    streams.close_owned_prefix("main:");
+    assert_eq!(ends.count(), 1);
+    streams.close_owned("browser-work:work");
+    assert_eq!(ends.count(), 2);
+    assert_eq!(streams.close_all(), ["browser-home:home"]);
+    assert_eq!(ends.count(), 3);
+    streams.forget(ws_standalone);
+    streams.forget(ws_other);
+}
+
+#[test]
 fn the_pump_passes_chunks_and_stops_when_the_page_is_gone() {
     let mut seen = Vec::new();
     let gone = pump(&b"abcdef"[..], 4, |s| {

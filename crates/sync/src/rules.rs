@@ -27,11 +27,31 @@ pub fn is_git_path_file(path: &str) -> bool {
     let Some(git_pos) = folded[..folded.len() - 1].iter().rposition(|p| p == ".git") else {
         return name == ".git";
     };
-    let mut rel = &folded[git_pos + 1..];
-    while rel.len() > 2 && rel[0] == "modules" {
-        rel = &rel[2..];
+    let rel = &folded[git_pos + 1..];
+    if rel.first().map(String::as_str) == Some("modules") {
+        let rest = &rel[1..];
+        let Some((last, parents)) = rest.split_last() else {
+            return false;
+        };
+        if parents.is_empty()
+            || parents.windows(2).any(|w| {
+                matches!(
+                    (w[0].as_str(), w[1].as_str()),
+                    ("refs", "heads" | "tags" | "remotes") | ("logs", "refs")
+                )
+            })
+        {
+            return false;
+        }
+        return matches!(
+            last.as_str(),
+            "config" | "config.worktree" | "gitdir" | "commondir"
+        );
     }
-    if matches!(rel.first().map(String::as_str), Some("objects" | "logs" | "refs")) {
+    if matches!(
+        rel.first().map(String::as_str),
+        Some("objects" | "logs" | "refs" | "hooks")
+    ) {
         return false;
     }
     match rel {

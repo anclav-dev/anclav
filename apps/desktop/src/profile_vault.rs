@@ -102,7 +102,7 @@ pub(crate) fn now_unix() -> u64 {
         .map_or(0, |d| d.as_secs())
 }
 
-fn entry_id(raw: &str) -> CommandResult<VaultEntryId> {
+pub(crate) fn entry_id(raw: &str) -> CommandResult<VaultEntryId> {
     VaultEntryId::try_from(raw).map_err(|_| CommandError::new(Code::VaultNotFound))
 }
 

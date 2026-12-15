@@ -88,6 +88,7 @@ fn portable_bundle_carries_vault_entries_only_when_include_secrets_is_true() {
                 persona_enabled: true,
                 agents_enabled: false,
                 vault_enabled: true,
+                ..crate::NewProfileOptions::default()
             },
         )
         .unwrap();

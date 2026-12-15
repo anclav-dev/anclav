@@ -107,6 +107,7 @@ pub(crate) fn materialize_profile(
         claude_code_endpoint,
         variables,
         location: Location::Local,
+        runtime_mode: crate::server::ServerMode::MicroVm,
         encrypted: false,
         journal: portable.journal,
         folder: None,

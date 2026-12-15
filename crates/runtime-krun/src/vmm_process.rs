@@ -5,11 +5,16 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::sync::Arc;
+use std::time::Duration;
 
+use anclav_app::{MachineRuntime, RuntimeStatus};
 use anclav_domain::ProfileId;
+use anclav_vmm_client::control;
 #[cfg(debug_assertions)]
 use anclav_vmm_protocol::DEBUG_CONSOLE_ENV;
-use anclav_vmm_protocol::{KRUN_LOG_ENV, LOCK_FILE, PID_FILE, STATUS_FILE, VmStatus, lock, read_json};
+use anclav_vmm_protocol::{
+    ControlRequest, KRUN_LOG_ENV, LOCK_FILE, PID_FILE, STATUS_FILE, VmStatus, lock, read_json,
+};
 
 use crate::{ExitHook, KrunRuntime, ProcessUsage, Result, process_usage};
 
@@ -108,13 +113,46 @@ impl KrunRuntime {
             .status()?;
         Ok(())
     }
+
+    /// Orderly stop with forced kill fallback: a control-socket error (e.g. dead
+    /// guest agent on Linux KVM without `shutdown_fd`, or a hung VMM timeout) is
+    /// treated as unable-to-ask so the stuck VMM is always killed and cleaned up.
+    pub(crate) fn stop_machine(&self, id: &ProfileId, timeout: Duration) -> Result<()> {
+        let dir = self.dir(id);
+        let asked = match control::request(&dir, &ControlRequest::Stop) {
+            Ok(resp) => resp.is_some(),
+            Err(e) => {
+                eprintln!("anclav: graceful stop for {id} failed ({e}); forcing kill");
+                false
+            }
+        };
+        if !asked && !self.alive(id)? {
+            Self::cleanup_run_sockets(&dir);
+            return Ok(());
+        }
+        // A VMM that cannot be asked (still setting up, agent dead, or hung) is ended at once.
+        let need_kill =
+            !asked || !matches!(self.wait_stopped(id, timeout), Ok(RuntimeStatus::Stopped { .. }));
+        if need_kill {
+            self.kill(id)?;
+            if !matches!(self.wait_stopped(id, timeout), Ok(RuntimeStatus::Stopped { .. })) {
+                return Err(format!("{id} did not stop").into());
+            }
+        }
+        Self::cleanup_run_sockets(&dir);
+        Ok(())
+    }
 }
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, reason = "tests fail by panicking")]
 mod tests {
     use super::*;
+    use std::io::BufReader;
     use std::os::unix::net::UnixListener;
+
+    use anclav_guest_protocol::{recv, send};
+    use anclav_vmm_protocol::{CONTROL_SOCKET, ControlResponse};
 
     #[test]
     fn cleanup_mux_socket_removes_stale_unix_socket_and_ignores_regular_files() {
@@ -131,5 +169,67 @@ mod tests {
         fs::write(&mux, "keep").unwrap();
         KrunRuntime::cleanup_mux_socket(dir.path());
         assert_eq!(fs::read_to_string(&mux).unwrap(), "keep");
+    }
+
+    #[test]
+    fn stop_force_kills_and_cleans_up_when_control_socket_returns_error() {
+        let dir = tempfile::Builder::new().tempdir_in("/tmp").unwrap();
+        let run_dir = dir.path().to_path_buf();
+        let mut child = Command::new("sleep").arg("60").spawn().unwrap();
+        let pid = child.id();
+
+        let lock_file = lock::lock_for_life(&run_dir.join(LOCK_FILE)).unwrap().unwrap();
+        let reaper = std::thread::spawn(move || {
+            let _ = child.wait();
+            drop(lock_file);
+        });
+
+        fs::write(run_dir.join(PID_FILE), pid.to_string()).unwrap();
+        let status_json = serde_json::json!({
+            "phase": "booting",
+            "pid": pid,
+            "phase_at_ms": 0,
+            "applied_revision": null,
+            "error": null,
+        });
+        fs::write(
+            run_dir.join(STATUS_FILE),
+            serde_json::to_vec(&status_json).unwrap(),
+        )
+        .unwrap();
+
+        let mux = run_dir.join(SSH_MUX_SOCKET);
+        let mux_listener = UnixListener::bind(&mux).unwrap();
+        drop(mux_listener);
+        assert!(mux.exists());
+
+        let ctrl = UnixListener::bind(run_dir.join(CONTROL_SOCKET)).unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = ctrl.accept().unwrap();
+            let req: ControlRequest = recv(&mut BufReader::new(stream.try_clone().unwrap())).unwrap();
+            assert!(matches!(req, ControlRequest::Stop));
+            send(
+                &mut stream,
+                &ControlResponse::Error {
+                    message: "signal shutdown: guest agent is not connected".into(),
+                },
+            )
+            .unwrap();
+        });
+
+        let runtime_dir = run_dir.clone();
+        let runtime = KrunRuntime::new(PathBuf::from("/nonexistent/anclav-vmm"), move |_| {
+            runtime_dir.clone()
+        });
+        let id = ProfileId::try_from("stuck-vm").unwrap();
+        runtime.stop(&id, Duration::from_secs(5)).unwrap();
+
+        server.join().unwrap();
+        reaper.join().unwrap();
+        assert!(!lock::is_held(&run_dir.join(LOCK_FILE)).unwrap());
+        assert!(
+            !mux.exists(),
+            "stale run sockets must be cleaned up after force kill"
+        );
     }
 }

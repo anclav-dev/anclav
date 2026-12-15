@@ -296,9 +296,7 @@ pub fn begin_close_all(app: &AppHandle) -> bool {
         .filter_map(|name| profile_of(name).map(str::to_owned))
         .collect();
     open.extend(shared.browsers.take_all_embedded());
-    shared
-        .views
-        .close_owned_prefix(&format!("{}:", crate::window::MAIN));
+    shared.views.close_all();
     if open.is_empty() && !shared.browsers.has_closing() {
         return false;
     }

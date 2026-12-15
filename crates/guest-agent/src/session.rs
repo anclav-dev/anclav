@@ -37,6 +37,8 @@ const GUEST_TERM: &str = "xterm-256color";
 const USER_BIN_DIRS: [&str; 3] = [".local/bin", ".cargo/bin", ".npm-global/bin"];
 /// A session waits this long for the agent at most, then starts without keys.
 const ASK_TIMEOUT: Duration = Duration::from_secs(2);
+/// Bound each session socket write so a stalled client cannot block the accept loop.
+const SERVE_WRITE_TIMEOUT: Duration = Duration::from_millis(500);
 
 /// The keys of new sessions, in memory only.
 #[derive(Debug, Default)]
@@ -81,6 +83,7 @@ pub fn serve(keys: Arc<Keys>, user: &str, activity: Arc<Activity>) -> Result<()>
         .name("sessions".into())
         .spawn(move || {
             for mut stream in listener.incoming().flatten() {
+                let _ = stream.set_write_timeout(Some(SERVE_WRITE_TIMEOUT));
                 // Followed before it is answered: the shell waits for its keys,
                 // so it is still the process that asked.
                 activity.session(&stream);

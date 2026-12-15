@@ -78,9 +78,10 @@ impl PacketPath {
         }
     }
 
-    /// Whether a query to the guest's resolver asks for a blocked name or a local
-    /// route's: then the local resolver refuses it (and logs why) or answers it,
-    /// and nothing goes through the tunnel.
+    /// Whether a query to the guest's resolver asks for a blocked name, a local
+    /// route's, or is malformed/unparseable: then the local resolver refuses or
+    /// answers it (and rejects malformed DNS locally with FORMERR/NOTIMP/drop),
+    /// and nothing uninspected goes through the tunnel.
     /// TCP/53 queries are never forwarded through the tunnel because they would
     /// bypass per-packet blocklist and `.onion` inspection.
     fn answered_here(&self, h: &Headers, packet: &[u8]) -> bool {
@@ -89,7 +90,7 @@ impl PacketPath {
             && packet
                 .get(h.header_len + UDP_HEADER..h.total_len)
                 .and_then(dns::queried_name)
-                .is_some_and(|name| {
+                .is_none_or(|name| {
                     self.blocked.check(&name).is_some()
                         || self.local.answers(&name)
                         || policy::is_onion_name(&name)

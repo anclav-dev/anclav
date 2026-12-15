@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Result, bail};
 
-use super::{CONTROL, DISK, Places, Units, is_running, unit};
+use super::{CONTROL, DISK, Places, Units, direct_unit, is_running, unit};
 use crate::crypt::{self, Crypt, CryptState};
 
 /// The VMM's own output (the unit appends it there).
@@ -44,9 +44,20 @@ pub(crate) fn report_with_boot_id(
     out: &mut impl Write,
 ) -> Result<()> {
     let crypt_state = crypt::state(places, id, crypt)?;
+    let vm_state = units.state(&unit(id))?;
+    let state = if is_running(&vm_state) {
+        vm_state
+    } else {
+        let direct_state = units.state(&direct_unit(id))?;
+        if is_running(&direct_state) || direct_state == "failed" {
+            direct_state
+        } else {
+            vm_state
+        }
+    };
     writeln!(out, "data={}", places.data.display())?;
     writeln!(out, "run={}", places.run(id).display())?;
-    writeln!(out, "state={}", units.state(&unit(id))?)?;
+    writeln!(out, "state={state}")?;
     writeln!(out, "crypt={}", crypt_state.as_str())?;
     if let Some(boot_id) = crate::system::read_boot_id(boot_id_path) {
         writeln!(out, "boot_id={boot_id}")?;

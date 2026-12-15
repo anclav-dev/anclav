@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 
-use crate::unit::{LOCK_UNIT_FILE, UNIT_FILE, lock_unit_text, unit_text};
+use crate::unit::{DIRECT_UNIT_FILE, LOCK_UNIT_FILE, UNIT_FILE, direct_unit_text, lock_unit_text, unit_text};
 
 /// Left by an install that turned lingering on, so the uninstall turns it off
 /// again (and leaves it alone when the person had it on before).
@@ -98,8 +98,12 @@ pub fn install(layout: &Layout, version: &Path, sys: &impl System) -> Result<Pla
         ..Placed::default()
     };
     let machine_changed = write_if_changed(&layout.units.join(UNIT_FILE), &unit_text(&layout.data))?;
+    let direct_changed = write_if_changed(
+        &layout.units.join(DIRECT_UNIT_FILE),
+        &direct_unit_text(&layout.data),
+    )?;
     let lock_changed = write_if_changed(&layout.units.join(LOCK_UNIT_FILE), &lock_unit_text(&layout.data))?;
-    placed.unit_changed = machine_changed || lock_changed;
+    placed.unit_changed = machine_changed || direct_changed || lock_changed;
     if placed.unit_changed {
         sys.daemon_reload().context("reload the user's units")?;
     }
@@ -152,7 +156,7 @@ pub fn uninstall(layout: &Layout, sys: &impl System) -> Result<()> {
         bail!("{} machine(s) still run here: stop them first", running.len());
     }
     let mut removed_unit = false;
-    for file in [UNIT_FILE, LOCK_UNIT_FILE] {
+    for file in [UNIT_FILE, DIRECT_UNIT_FILE, LOCK_UNIT_FILE] {
         let unit = layout.units.join(file);
         if unit.exists() {
             fs::remove_file(&unit)?;

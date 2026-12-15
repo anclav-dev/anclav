@@ -74,7 +74,7 @@ export function TerminalPane({ profileId, slot, title, running, starting = false
           <Button size="xs" variant="ghost" onClick={() => bringBack(profileId)}>{t('Bring back here')}</Button>
         </Quiet>
       ) : (
-        <TerminalSurface flush className="min-h-0 flex-1" view={session.view} writable={state === 'live'} bells={session.bells}
+        <TerminalSurface flush className="min-h-0 flex-1" view={session.view} writable={state === 'live'} bells={session.bells} autoFocus={controls.focused}
           items={[
             ...(first ? [{ label: t('Open in a separate window'), run: () => showInWindow(profileId) }] : []),
             { label: t('Open in Terminal'), run: onOpenOutside },

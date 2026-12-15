@@ -20,6 +20,7 @@
     "allow-add-vault-entry",
     "allow-vault-totp-code",
     "allow-copy-vault-field",
+    "allow-paste-vault-field-to-browser",
     "allow-ui-settings",
     "core:event:allow-listen",
     "core:event:allow-unlisten",

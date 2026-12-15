@@ -44,6 +44,10 @@ pub enum Code {
     ServerUnusable,
     /// Profiles live on the server; `profiles`.
     ServerInUse,
+    /// Non-KVM Direct VPS server already hosts a profile (`name`, `existing`).
+    ServerDirectHostLimit,
+    /// Feature is unavailable in Direct VPS mode (`feature`).
+    DirectHostUnsupported,
     /// This build carries no server part for the server's architecture; `arch`.
     NoServerPart,
     /// A step of the server part's install failed there; `name`, `step`, and `detail` (for logs/copy).

@@ -59,20 +59,21 @@ function settingsHeaderTitle(view: ProfileView): string {
 
 function fullScreenTabs(profile: ProfileDetail): readonly TabItem[] {
   const modules = profileModulesOf(profile)
+  const isDirectHost = profile.runtimeMode === 'direct_host'
   const items: TabItem[] = [
     { id: 'network', label: t('Network'), icon: RouteIcon },
     { id: 'system', label: t('System'), icon: GaugeIcon },
   ]
-  if (profile.location === 'local') {
+  if (profile.location === 'local' || isDirectHost) {
     items.push({ id: 'ports', label: t('Ports'), icon: CableIcon })
   }
-  if (showsHostBuildSetting(profile)) {
+  if (!isDirectHost && showsHostBuildSetting(profile)) {
     items.push({ id: 'host-build', label: t('Host build'), icon: HammerIcon })
   }
   if (modules.agentsEnabled) items.push({ id: 'providers', label: t('AI Agents'), icon: BotIcon })
   if (modules.browserEnabled) items.push({ id: 'browser', label: t('Browser'), icon: CompassIcon })
   if (modules.vaultEnabled) items.push({ id: 'vault', label: t('Vault'), icon: KeyRoundIcon })
-  if (modules.personaEnabled) items.push({ id: 'device', label: t('Device Identity'), icon: MonitorIcon })
+  if (!isDirectHost && modules.personaEnabled) items.push({ id: 'device', label: t('Device Identity'), icon: MonitorIcon })
   items.push({ id: 'modules', label: t('Modules'), icon: BlocksIcon })
   return items
 }

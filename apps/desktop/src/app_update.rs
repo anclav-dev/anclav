@@ -104,25 +104,38 @@ fn fetch_manifest_with_builtin_key() -> Result<Option<AppUpdateManifest>, Releas
     }
 }
 
-fn check_for_current(current: &str) -> CommandResult<AppUpdateView> {
-    if let Ok(Some(manifest)) = fetch_manifest_with_builtin_key() {
-        let update_available = is_newer_version(current, &manifest.version).unwrap_or(false);
-        let download_bytes = manifest.current_platform_asset().map(|a| a.bytes);
-        let can_install =
-            update_available && download_bytes.is_some() && current_installable_app_bundle().is_some();
-        return Ok(AppUpdateView {
-            current_version: current.to_owned(),
-            latest_version: manifest.version,
-            update_available,
-            release_url: manifest.release_url,
-            published_at: manifest.published_at,
-            can_install,
-            download_bytes,
-            notes: manifest.notes,
-        });
+fn resolve_update_check(
+    current: &str,
+    manifest: Result<Option<AppUpdateManifest>, ReleaseError>,
+    fallback: impl FnOnce(&str) -> Result<AppUpdateInfo, AppUpdateError>,
+) -> CommandResult<AppUpdateView> {
+    match manifest {
+        Ok(Some(manifest)) => {
+            let update_available = is_newer_version(current, &manifest.version).unwrap_or(false);
+            let download_bytes = manifest.current_platform_asset().map(|a| a.bytes);
+            let can_install =
+                update_available && download_bytes.is_some() && current_installable_app_bundle().is_some();
+            Ok(AppUpdateView {
+                current_version: current.to_owned(),
+                latest_version: manifest.version,
+                update_available,
+                release_url: manifest.release_url,
+                published_at: manifest.published_at,
+                can_install,
+                download_bytes,
+                notes: manifest.notes,
+            })
+        }
+        Ok(None) => {
+            let info = fallback(current).map_err(map_app_update_error)?;
+            Ok(info.into())
+        }
+        Err(e) => Err(map_release_error(&e)),
     }
-    let info = fetch_app_update(current).map_err(map_app_update_error)?;
-    Ok(info.into())
+}
+
+fn check_for_current(current: &str) -> CommandResult<AppUpdateView> {
+    resolve_update_check(current, fetch_manifest_with_builtin_key(), fetch_app_update)
 }
 
 fn open_verified_release_url(raw_url: &str) -> CommandResult<()> {
@@ -265,7 +278,7 @@ pub async fn cancel_app_update(app: AppHandle) -> CommandResult<()> {
 /// without stopping running VMs.
 #[tauri::command]
 pub async fn install_app_update(app: AppHandle) -> CommandResult<()> {
-    let target = off_main::run(app.clone(), |_, shared| {
+    let (current_app, staged_app) = off_main::run(app.clone(), |_, shared| {
         let staged = shared.app_updates.staged().ok_or_else(|| {
             CommandError::new(Code::AppUpdate)
                 .with("why", "notPublished")
@@ -276,11 +289,20 @@ pub async fn install_app_update(app: AppHandle) -> CommandResult<()> {
                 .with("why", "malformed")
                 .detail("current app bundle is not writable")
         })?;
-        spawn_replace_and_relaunch(&current_app, &staged.app_path)?;
-        Ok(())
+        Ok((current_app, staged.app_path))
     })
-    .await;
-    target?;
+    .await?;
+    if crate::browser_window::begin_close_all(&app) {
+        off_main::run(app.clone(), |_, shared| {
+            shared.browsers.wait_all_closed();
+            Ok(())
+        })
+        .await?;
+    }
+    off_main::run(app.clone(), move |_, _| {
+        spawn_replace_and_relaunch(&current_app, &staged_app)
+    })
+    .await?;
     app.exit(0);
     Ok(())
 }
@@ -292,46 +314,5 @@ pub async fn open_app_release_url(app: AppHandle, url: String) -> CommandResult<
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn app_update_view_serializes_in_camel_case_and_maps_all_errors() {
-        let view = AppUpdateView::from(AppUpdateInfo {
-            current_version: "0.1.0".into(),
-            latest_version: "0.2.0".into(),
-            update_available: true,
-            release_url: "https://github.com/anclav-dev/anclav/releases/tag/v0.2.0".into(),
-            published_at: Some("2026-12-13T00:00:00Z".into()),
-        });
-        let json = serde_json::to_value(&view).unwrap();
-        assert_eq!(json["currentVersion"], "0.1.0");
-        assert_eq!(json["latestVersion"], "0.2.0");
-        assert_eq!(json["updateAvailable"], true);
-        assert_eq!(json["canInstall"], false);
-        assert_eq!(
-            json["releaseUrl"],
-            "https://github.com/anclav-dev/anclav/releases/tag/v0.2.0"
-        );
-        assert_eq!(json["publishedAt"], "2026-12-13T00:00:00Z");
-
-        for (err, expected) in [
-            (AppUpdateError::NotPublished, "notPublished"),
-            (AppUpdateError::RateLimited, "rateLimited"),
-            (AppUpdateError::TimedOut, "timedOut"),
-            (AppUpdateError::Unreachable, "unreachable"),
-            (AppUpdateError::Malformed, "malformed"),
-        ] {
-            let cmd = map_app_update_error(err);
-            assert_eq!(cmd.code, Code::AppUpdate);
-            assert_eq!(cmd.params.get("why").map(String::as_str), Some(expected));
-        }
-    }
-
-    #[test]
-    fn open_verified_release_url_rejects_non_allowlisted_urls_without_spawning() {
-        let err = open_verified_release_url("https://evil.example/releases/tag/v1.0.0").unwrap_err();
-        assert_eq!(err.code, Code::AppUpdate);
-        assert_eq!(err.params.get("why").map(String::as_str), Some("malformed"));
-    }
-}
+#[path = "app_update_tests.rs"]
+mod tests;

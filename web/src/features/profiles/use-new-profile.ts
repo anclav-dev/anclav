@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 import {
   api, errorMessage, type BrowserOs, type CpuModelOption, type DrawnDevice,
   type PickedWireGuardView, type ProfileSummary, type ProfileTemplateView, type Resources,
-  type SavedProxyView, type ServerView, type Sizes,
+  type SavedProxyView, type ServerMode, type ServerView, type Sizes,
 } from '~/shared/api'
 import { t } from '~/shared/i18n'
 import { refreshProfiles } from '~/shared/profiles-store'
@@ -112,6 +112,7 @@ export function useNewProfileForm(
   const [vaultEnabled, setVaultEnabled] = useState(false)
   const [cpuKey, setCpuKey] = useState<string | null>(null)
   const [encryptDisk, setEncryptDisk] = useState(false)
+  const [directHostOptIn, setDirectHostOptIn] = useState(false)
   const [activePreset, setActivePreset] = useState<QuickPresetId | null>('ai-agent')
   const [activeTemplateId, setActiveTemplateId] = useState<string | null>(null)
   const [copyingProfile, setCopyingProfile] = useState(false)
@@ -150,6 +151,7 @@ export function useNewProfileForm(
       setFolder('')
       setHardwareOpen(false)
       setModulesOpen(false)
+      setDirectHostOptIn(false)
       applyDraft(DEFAULT_DRAFT, 'ai-agent', null)
       setBrowserEnabled(true)
     } else {
@@ -168,16 +170,21 @@ export function useNewProfileForm(
       setBrowserEnabled(false)
       setActivePreset(curr => (curr === 'private-browser' ? null : curr))
     }
+    if (src.imageState === 'missing' && src.servers.length > 0 && place === 'here') {
+      setPlace('server')
+    }
   }
 
   const hasGocryptfs = (id: string) => src.servers.find(s => s.id === id)?.health.facts?.gocryptfs === true
   const changePlace = (next: Place) => {
     setPlace(next)
+    setDirectHostOptIn(false)
     setActiveTemplateId(null)
     if (next === 'server' && !hasGocryptfs(src.server)) setEncryptDisk(false)
   }
   const changeServer = (nextId: string) => {
     src.setServer(nextId)
+    setDirectHostOptIn(false)
     setActiveTemplateId(null)
     if (!hasGocryptfs(nextId)) setEncryptDisk(false)
   }
@@ -190,7 +197,7 @@ export function useNewProfileForm(
     browserEnabled, setBrowserEnabled, browserOs, setBrowserOs,
     browserMatchDevice, setBrowserMatchDevice, personaEnabled, setPersonaEnabled,
     vaultEnabled, setVaultEnabled,
-    cpuKey, setCpuKey, encryptDisk, setEncryptDisk, activePreset, setActivePreset,
+    cpuKey, setCpuKey, encryptDisk, setEncryptDisk, directHostOptIn, setDirectHostOptIn, activePreset, setActivePreset,
     activeTemplateId, setActiveTemplateId, copyingProfile, setCopyingProfile, openSeq, applyDraft,
   }
 }
@@ -202,16 +209,19 @@ type NewProfileActionsOpts = {
   resources: Resources | null
   encrypted: boolean
   canInstallBrowser: boolean
+  runtimeMode: ServerMode
+  directLimitReached: boolean
   setError: (message: string) => void
   onOpenChange: (open: boolean) => void
   onCreated: (id: string, opts?: CreatedProfileMeta) => void
 }
 
 async function runCreateProfile(opts: NewProfileActionsOpts, browserPending: boolean, start: boolean) {
-  const { src, form, resources, encrypted, canInstallBrowser, setError, onOpenChange, onCreated } = opts
-  const networkMissing = (form.exitChoice === 'new-proxy' && !form.proxyLine.trim())
-    || (form.exitChoice === 'wireguard' && !form.pickedWg)
-  if (!src.drawn || !resources || browserPending || networkMissing || (form.place === 'server' && !src.server) || form.creating || form.creatingRef.current) return
+  const { src, form, resources, encrypted, canInstallBrowser, runtimeMode, directLimitReached, setError, onOpenChange, onCreated } = opts
+  const isDirect = form.place === 'server' && runtimeMode === 'direct_host'
+  const networkMissing = !isDirect && ((form.exitChoice === 'new-proxy' && !form.proxyLine.trim())
+    || (form.exitChoice === 'wireguard' && !form.pickedWg))
+  if (!src.drawn || !resources || (!isDirect && browserPending) || networkMissing || directLimitReached || (form.place === 'server' && !src.server) || form.creating || form.creatingRef.current) return
   form.creatingRef.current = true
   form.setCreatingMode(start ? 'start' : 'stopped')
   setError('')
@@ -219,13 +229,14 @@ async function runCreateProfile(opts: NewProfileActionsOpts, browserPending: boo
   try {
     const created = await submitNewProfile({
       name: form.name.trim() || form.suggestedName,
-      drawn: src.drawn, resources, exitChoice: form.exitChoice,
+      drawn: src.drawn, resources, exitChoice: isDirect ? 'system' : form.exitChoice,
       proxyLine: form.proxyLine, pickedWg: form.pickedWg,
-      place: form.place, server: src.server, folder: form.folder, encrypted,
+      place: form.place, server: src.server, runtimeMode, folder: form.folder,
+      encrypted: isDirect ? false : encrypted,
       installBrowser: canInstallBrowser && form.browserEnabled,
       browserOs: form.browserOs, browserMatchDevice: form.browserMatchDevice,
-      personaEnabled: form.personaEnabled, agentsEnabled: form.agentsEnabled,
-      vaultEnabled: form.vaultEnabled, cpuKey: form.cpuKey,
+      personaEnabled: isDirect ? false : form.personaEnabled, agentsEnabled: form.agentsEnabled,
+      vaultEnabled: form.vaultEnabled, cpuKey: isDirect ? null : form.cpuKey,
     })
     refreshProfiles()
     const canStart = form.place === 'server' || (src.imageState !== 'missing' && src.imageState !== 'outdated')

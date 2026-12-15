@@ -360,7 +360,7 @@ describe('BrowserVaultPopover 2FA top grouping', () => {
     ]
     api.vaultTotpCode = async () => ({ code: '654321', remainingSecs: 18, period: 30 })
 
-    renderUi(h(BrowserVaultPopover, { profileId: 'work', onPasteText: () => {} }))
+    renderUi(h(BrowserVaultPopover, { profileId: 'work' }))
     await userClick(screen.getByRole('button', { name: 'Vault' }))
 
     assert.ok(await screen.findByText('GitHub'))

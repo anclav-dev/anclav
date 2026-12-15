@@ -85,42 +85,51 @@ function stubSettings(): AppSettings {
 }
 
 describe('Wave 2B: BrowserVaultPopover', () => {
-  it('filters entries, copies user/pass/TOTP, renders live TOTP, and pastes into browser', async () => {
+  it('filters entries, copies user/pass/TOTP, renders live TOTP, and pastes directly via RFB', async () => {
     const copied: Array<[string, string, string]> = []
-    const pasted: string[] = []
+    const pasted: Array<[string, string, string]> = []
+    let browserPasteCalls = 0
+    let focused = 0
+    const origPasteVault = api.pasteVaultFieldToBrowser
     api.listVaultEntries = async () => [
       { id: 'e1', label: 'GitHub', username: 'alice@example.com', url: 'https://github.com', hasSecret: true, hasTotp: true, hasNotes: false, updatedAtUnix: 1 },
       { id: 'e2', label: 'Stripe', username: 'billing', url: 'https://stripe.com', hasSecret: true, hasTotp: false, hasNotes: false, updatedAtUnix: 1 },
     ]
     api.vaultTotpCode = async () => ({ code: '482913', remainingSecs: 22, period: 30 })
     api.copyVaultField = async (pid, eid, field) => { copied.push([pid, eid, field]) }
-    api.browserPaste = async () => 's3cr3t-pass'
+    api.browserPaste = async () => { browserPasteCalls += 1; return 'should-never-read' }
+    api.pasteVaultFieldToBrowser = async (pid, eid, field) => { pasted.push([pid, eid, field]) }
 
-    renderUi(h(BrowserVaultPopover, { profileId: 'work', onPasteText: text => { pasted.push(text) } }))
-    await userClick(screen.getByRole('button', { name: 'Vault' }))
+    try {
+      renderUi(h(BrowserVaultPopover, { profileId: 'work', onFocusBrowser: () => { focused += 1 } }))
+      await userClick(screen.getByRole('button', { name: 'Vault' }))
 
-    assert.ok(await screen.findByText('GitHub'))
-    assert.ok(screen.getByText('Stripe'))
-    assert.ok(await screen.findByText('482 913'))
+      assert.ok(await screen.findByText('GitHub'))
+      assert.ok(screen.getByText('Stripe'))
+      assert.ok(await screen.findByText('482 913'))
 
-    await act(async () => {
-      fireEvent.change(screen.getByLabelText('Filter vault entries'), { target: { value: 'github' } })
-    })
-    assert.ok(screen.getByText('GitHub'))
-    assert.equal(screen.queryByText('Stripe'), null)
+      await act(async () => {
+        fireEvent.change(screen.getByLabelText('Filter vault entries'), { target: { value: 'github' } })
+      })
+      assert.ok(screen.getByText('GitHub'))
+      assert.equal(screen.queryByText('Stripe'), null)
 
-    await userClick(screen.getByRole('button', { name: 'Copy user' }))
-    await userClick(screen.getByRole('button', { name: 'Copy pass' }))
-    await userClick(screen.getByRole('button', { name: 'Copy TOTP' }))
-    await userClick(screen.getByRole('button', { name: 'Paste' }))
+      await userClick(screen.getByRole('button', { name: 'Copy user' }))
+      await userClick(screen.getByRole('button', { name: 'Copy pass' }))
+      await userClick(screen.getByRole('button', { name: 'Copy TOTP' }))
+      await userClick(screen.getByRole('button', { name: 'Paste pass' }))
 
-    await waitFor(() => assert.deepEqual(pasted, ['s3cr3t-pass']))
-    assert.deepEqual(copied, [
-      ['work', 'e1', 'username'],
-      ['work', 'e1', 'secret'],
-      ['work', 'e1', 'totp'],
-      ['work', 'e1', 'secret'],
-    ])
+      await waitFor(() => assert.deepEqual(pasted, [['work', 'e1', 'secret']]))
+      assert.ok(focused >= 1)
+      assert.equal(browserPasteCalls, 0)
+      assert.deepEqual(copied, [
+        ['work', 'e1', 'username'],
+        ['work', 'e1', 'secret'],
+        ['work', 'e1', 'totp'],
+      ])
+    } finally {
+      api.pasteVaultFieldToBrowser = origPasteVault
+    }
   })
 })
 

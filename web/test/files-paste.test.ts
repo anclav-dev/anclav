@@ -37,10 +37,14 @@ describe('Files clipboard paste helpers', () => {
     const textarea = document.createElement('textarea')
     const editable = document.createElement('div')
     editable.setAttribute('contenteditable', 'true')
-    const terminal = document.createElement('div')
-    terminal.setAttribute('data-terminal', '')
-    const termChild = document.createElement('span')
-    terminal.appendChild(termChild)
+    const terminalDrawer = document.createElement('div')
+    terminalDrawer.setAttribute('data-terminal-drawer', '')
+    const termDrawerChild = document.createElement('span')
+    terminalDrawer.appendChild(termDrawerChild)
+    const terminalHost = document.createElement('div')
+    terminalHost.setAttribute('data-terminal-host', '')
+    const termHostChild = document.createElement('span')
+    terminalHost.appendChild(termHostChild)
     const xterm = document.createElement('div')
     xterm.className = 'xterm'
     const browser = document.createElement('div')
@@ -53,25 +57,32 @@ describe('Files clipboard paste helpers', () => {
     dialog.setAttribute('role', 'dialog')
     const tree = document.createElement('div')
     tree.setAttribute('data-file-tree', '')
-    document.body.append(input, textarea, editable, terminal, xterm, browser, editorCol, dialog, tree)
+    document.body.append(input, textarea, editable, terminalDrawer, terminalHost, xterm, browser, editorCol, dialog, tree)
     try {
-      for (const blocked of [input, textarea, editable, termChild, xterm, browser, editorPre, dialog]) {
+      for (const blocked of [input, textarea, editable, termDrawerChild, termHostChild, xterm, browser, editorPre, dialog]) {
         assert.equal(canHandleFilesPaste(blocked, document.body), false)
         assert.equal(canHandleFilesPaste(tree, blocked), false)
       }
       assert.equal(canHandleFilesPaste(tree, tree), true)
       assert.equal(canHandleFilesPaste(document.body, document.body), true)
     } finally {
-      for (const el of [input, textarea, editable, terminal, xterm, browser, editorCol, dialog, tree]) el.remove()
+      for (const el of [input, textarea, editable, terminalDrawer, terminalHost, xterm, browser, editorCol, dialog, tree]) el.remove()
     }
   })
 
-  it('recognizes bare Cmd+V / Ctrl+V shortcuts and rejects modified combos', () => {
-    assert.equal(isPasteShortcut({ metaKey: true, ctrlKey: false, altKey: false, shiftKey: false, code: 'KeyV', key: 'v' }), true)
-    assert.equal(isPasteShortcut({ metaKey: false, ctrlKey: true, altKey: false, shiftKey: false, code: 'KeyV', key: 'v' }), true)
-    assert.equal(isPasteShortcut({ metaKey: true, ctrlKey: false, altKey: false, shiftKey: true, code: 'KeyV', key: 'V' }), false)
-    assert.equal(isPasteShortcut({ metaKey: true, ctrlKey: false, altKey: true, shiftKey: false, code: 'KeyV', key: 'v' }), false)
-    assert.equal(isPasteShortcut({ metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, code: 'KeyV', key: 'v' }), false)
+  it('matches platform paste modifier strictly (Cmd+V on macOS, Ctrl+V on Linux/Windows)', () => {
+    // macOS: Cmd+V accepted, Ctrl+V rejected, Cmd+Ctrl+V rejected.
+    assert.equal(isPasteShortcut({ metaKey: true, ctrlKey: false, altKey: false, shiftKey: false, code: 'KeyV', key: 'v' }, true), true)
+    assert.equal(isPasteShortcut({ metaKey: false, ctrlKey: true, altKey: false, shiftKey: false, code: 'KeyV', key: 'v' }, true), false)
+    assert.equal(isPasteShortcut({ metaKey: true, ctrlKey: true, altKey: false, shiftKey: false, code: 'KeyV', key: 'v' }, true), false)
+    // Non-macOS: Ctrl+V accepted, Meta+V rejected, Cmd+Ctrl+V rejected.
+    assert.equal(isPasteShortcut({ metaKey: false, ctrlKey: true, altKey: false, shiftKey: false, code: 'KeyV', key: 'v' }, false), true)
+    assert.equal(isPasteShortcut({ metaKey: true, ctrlKey: false, altKey: false, shiftKey: false, code: 'KeyV', key: 'v' }, false), false)
+    assert.equal(isPasteShortcut({ metaKey: true, ctrlKey: true, altKey: false, shiftKey: false, code: 'KeyV', key: 'v' }, false), false)
+    // Modified or bare presses rejected on both platforms.
+    assert.equal(isPasteShortcut({ metaKey: true, ctrlKey: false, altKey: false, shiftKey: true, code: 'KeyV', key: 'V' }, true), false)
+    assert.equal(isPasteShortcut({ metaKey: true, ctrlKey: false, altKey: true, shiftKey: false, code: 'KeyV', key: 'v' }, true), false)
+    assert.equal(isPasteShortcut({ metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, code: 'KeyV', key: 'v' }, true), false)
   })
 
   it('names raw pasted screenshots with UTC timestamp and preserves real filenames', () => {
@@ -139,6 +150,43 @@ describe('FilesWorkspace clipboard paste flow', () => {
     } finally {
       api.filesPasteClipboard = origPaste
       api.filesUpload = origUpload
+    }
+  })
+
+  it('calls filesDiscardUploads when cancelling an overwrite confirmation or forgetting transfers', async () => {
+    const origPaste = api.filesPasteClipboard
+    const origUpload = api.filesUpload
+    const origDiscard = api.filesDiscardUploads
+    const discarded: string[][] = []
+    let uploaded = 0
+    api.filesPasteClipboard = async () => [{ token: 'staged-clash-1', name: 'notes.md', size: 120 }]
+    api.filesUpload = async () => { uploaded += 1; return true }
+    api.filesDiscardUploads = async tokens => { discarded.push(tokens) }
+
+    try {
+      dropProfile('client-a')
+      forgetTransfers('client-a')
+      await act(async () => { workspaces.toggleFiles('client-a') })
+      renderUi(h(Harness))
+      await waitFor(() => assert.ok(treeRow('/home')), { timeout: 5000 })
+
+      // Paste notes.md into /home/dev where notes.md already exists -> clash confirmation opens.
+      await act(async () => { window.dispatchEvent(new Event('paste')) })
+      const cancelBtn = await screen.findByRole('button', { name: 'Cancel' })
+      await act(async () => { fireEvent.click(cancelBtn) })
+      await waitFor(() => assert.deepEqual(discarded, [['staged-clash-1']]))
+      assert.equal(uploaded, 0)
+
+      // Trigger clash again and call forgetTransfers -> pending staged token is discarded.
+      api.filesPasteClipboard = async () => [{ token: 'staged-clash-2', name: 'notes.md', size: 120 }]
+      await act(async () => { window.dispatchEvent(new Event('paste')) })
+      await screen.findByRole('button', { name: 'Cancel' })
+      await act(async () => { forgetTransfers('client-a') })
+      await waitFor(() => assert.deepEqual(discarded, [['staged-clash-1'], ['staged-clash-2']]))
+    } finally {
+      api.filesPasteClipboard = origPaste
+      api.filesUpload = origUpload
+      api.filesDiscardUploads = origDiscard
     }
   })
 })

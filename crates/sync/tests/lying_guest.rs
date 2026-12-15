@@ -116,7 +116,7 @@ fn an_accepted_review_takes_only_the_accepted_bytes() {
     let mut conn = lying_guest(".mcp.json", 1);
     cycle(&mut engine, &mut conn);
     assert_eq!(engine.status().review.len(), 1, "{}", engine.status());
-    let seen = engine.look_at(&mut conn, ".mcp.json").unwrap();
+    let seen = engine.look_at(&mut conn, ".mcp.json").unwrap().unwrap();
     assert_eq!(seen.head, LISTED.as_bytes());
     engine.accept(".mcp.json", &seen.hash.to_string()).unwrap();
     let err = engine
@@ -130,9 +130,17 @@ fn an_accepted_review_takes_only_the_accepted_bytes() {
 fn a_look_at_other_content_than_listed_shows_nothing() {
     let p = Pair::new();
     let mut engine = Engine::new(p.project.clone());
-    let mut conn = lying_guest(".mcp.json", 0);
+    // Same-length swapped content: refused cleanly without breaking the stream.
+    let mut conn = lying_guest_with(".mcp.json", 0, SAME_LEN_SENT);
     cycle(&mut engine, &mut conn);
-    assert!(engine.look_at(&mut conn, ".mcp.json").is_err());
+    assert!(matches!(engine.look_at(&mut conn, ".mcp.json"), Ok(Err(_))));
+    // Larger swapped content: stream aborts with WireError::TooLarge.
+    let mut conn_big = lying_guest(".mcp.json", 0);
+    cycle(&mut engine, &mut conn_big);
+    assert!(matches!(
+        engine.look_at(&mut conn_big, ".mcp.json"),
+        Err(WireError::TooLarge(_))
+    ));
 }
 
 #[test]
@@ -219,7 +227,7 @@ fn look_at_aborts_when_guest_streams_more_bytes_than_listed() {
     let mut conn = lying_size_guest(".mcp.json", 8, vec![b'A'; 64 * 1024]);
     cycle(&mut engine, &mut conn);
     let err = engine.look_at(&mut conn, ".mcp.json").unwrap_err();
-    assert!(err.contains("too large"), "{err}");
+    assert!(matches!(err, WireError::TooLarge(_)), "{err:?}");
 }
 
 #[test]

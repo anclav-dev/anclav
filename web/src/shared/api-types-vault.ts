@@ -40,6 +40,8 @@ export type TotpCodeView = {
 
 export type VaultCopyField = 'username' | 'secret' | 'totp' | 'notes'
 
+export type VaultPasteField = 'username' | 'secret' | 'totp'
+
 export type BrowserLoginCopyField = 'username' | 'password'
 
 export type BrowserLoginSummary = {
@@ -80,6 +82,7 @@ export type ProfileVaultApi = {
   deleteVaultEntry(id: string, entryId: string): Promise<void>
   vaultTotpCode(id: string, entryId: string): Promise<TotpCodeView>
   copyVaultField(id: string, entryId: string, field: VaultCopyField): Promise<void>
+  pasteVaultFieldToBrowser(profileId: string, entryId: string, field: VaultPasteField): Promise<void>
   listBrowserLogins(id: string): Promise<BrowserLoginsView>
   revealBrowserLogin(id: string, loginId: string): Promise<BrowserLoginRevealed>
   copyBrowserLogin(id: string, loginId: string, field: BrowserLoginCopyField): Promise<void>

@@ -17,9 +17,13 @@ const read = (e: KeyboardEvent): KeyIn =>
 /** Takes the keys on `screen` (noVNC's canvas inside it) for `view`; returns
  *  how to stop. In `embedded` mode, main-window shell shortcuts pass through
  *  and leaving `screen` focus immediately releases any held modifiers. */
-export function keysFor(view: RFB, screen: HTMLElement, opts?: { embedded?: boolean }): () => void {
+export function keysFor(
+  view: RFB,
+  screen: HTMLElement,
+  opts?: { embedded?: boolean; copy?: CopyGate },
+): () => void {
   const keys = new KeyTranslator(opts?.embedded === true)
-  const copy = new CopyGate()
+  const copy = opts?.copy ?? new CopyGate()
   const send = (list: readonly Key[]) => { for (const k of list) view.sendKey(k.keysym, k.code ?? '', k.down) }
   const sendDwell = (list: readonly Key[]) => {
     const downs = list.filter(k => k.down)
@@ -51,9 +55,15 @@ export function keysFor(view: RFB, screen: HTMLElement, opts?: { embedded?: bool
   }
   const onDown = (e: KeyboardEvent) => handle(e, true)
   const onUp = (e: KeyboardEvent) => handle(e, false)
-  const onBlur = () => send(keys.releaseAll())
+  const onBlur = () => {
+    copy.clear()
+    send(keys.releaseAll())
+  }
   const onFocusOut = (e: FocusEvent) => {
-    if (!screen.contains(e.relatedTarget as Node | null)) send(keys.releaseAll())
+    if (!screen.contains(e.relatedTarget as Node | null)) {
+      copy.clear()
+      send(keys.releaseAll())
+    }
   }
   // A page's own «Copy» button: arm across the full primary pointer/mouse/click
   // lifecycle (captured before noVNC stops propagation or prevents click).

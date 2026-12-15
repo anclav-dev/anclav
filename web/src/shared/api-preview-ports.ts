@@ -6,6 +6,10 @@ const state: Record<string, PortView[]> = {
     { guestPort: 5173, process: 'vite', hostPort: 5173, pinned: true, listening: true },
     { guestPort: 8000, process: 'python3', pinned: false, listening: true },
   ],
+  'hetzner-direct': [
+    { guestPort: 3000, process: 'node', hostPort: 3000, pinned: true, listening: true },
+    { guestPort: 8080, process: 'python3', pinned: false, listening: true },
+  ],
 }
 
 const listeners = new Set<(change: PortsChanged) => void>()

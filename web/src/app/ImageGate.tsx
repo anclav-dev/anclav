@@ -17,10 +17,11 @@ type SetupGateState =
   | { status: 'open'; sshWriteConfig: boolean }
   | { status: 'done' }
 
-export function ImageGate({ reopenTick = 0, onInstalled, onCreateFirstProfile }: {
+export function ImageGate({ reopenTick = 0, onInstalled, onCreateFirstProfile, onConnectServer }: {
   reopenTick?: number
   onInstalled?: () => void
   onCreateFirstProfile?: () => void
+  onConnectServer?: () => void
 } = {}) {
   const { state } = useProfiles()
   const [gate, setGate] = useState<SetupGateState>(() =>
@@ -32,11 +33,12 @@ export function ImageGate({ reopenTick = 0, onInstalled, onCreateFirstProfile }:
   useEffect(() => {
     if (!ready || gate.status !== 'pending' || isImageGateDismissed()) return
     let cancelled = false
-    api.appSettings().then(
-      s => {
+    Promise.all([api.appSettings(), api.listServers().catch(() => [])]).then(
+      ([s, servers]) => {
         if (cancelled) return
+        const hasRemoteServer = servers.some(srv => srv.usable)
         setGate(
-          s.image === null
+          s.image === null && !hasRemoteServer
             ? { status: 'open', sshWriteConfig: s.ssh.writeConfig }
             : { status: 'done' },
         )
@@ -81,6 +83,7 @@ export function ImageGate({ reopenTick = 0, onInstalled, onCreateFirstProfile }:
         hasProfiles={hasProfiles}
         onDone={finish}
         onCreateFirstProfile={onCreateFirstProfile ? () => { finish(); onCreateFirstProfile() } : undefined}
+        onConnectServer={onConnectServer ? () => { dismiss(); onConnectServer() } : undefined}
         onLater={dismiss}
       />
     </Suspense>

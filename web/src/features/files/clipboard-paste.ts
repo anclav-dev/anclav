@@ -3,13 +3,15 @@
    dialogs, plus browser-preview `DataTransfer` extraction with timestamped
    names for raw pasted screenshots. */
 import type { ClipboardFallbackFile } from '~/shared/api'
+import { isMacPlatform } from '~/shared/lib/keybindings'
 
 const EDITABLE_TAGS = new Set(['INPUT', 'TEXTAREA', 'SELECT'])
 const BLOCKED_ANCESTORS = [
   '[contenteditable=""]',
   '[contenteditable="true"]',
   '[contenteditable="plaintext-only"]',
-  '[data-terminal]',
+  '[data-terminal-drawer]',
+  '[data-terminal-host]',
   '.xterm',
   '[data-browser-surface]',
   '[data-files-editor-column]',
@@ -38,10 +40,14 @@ export function canHandleFilesPaste(
   return true
 }
 
-/** True for bare ⌘V (macOS) or Ctrl+V (without Alt or Shift). */
-export function isPasteShortcut(e: Pick<KeyboardEvent, 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey' | 'code' | 'key'>): boolean {
+/** True for bare ⌘V (macOS) or Ctrl+V (Linux/Windows), without Alt or Shift. */
+export function isPasteShortcut(
+  e: Pick<KeyboardEvent, 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey' | 'code' | 'key'>,
+  isMac = isMacPlatform(),
+): boolean {
   if (e.altKey || e.shiftKey) return false
-  if (!e.metaKey && !e.ctrlKey) return false
+  const mod = isMac ? (e.metaKey && !e.ctrlKey) : (e.ctrlKey && !e.metaKey)
+  if (!mod) return false
   return e.code === 'KeyV' || e.key.toLowerCase() === 'v'
 }
 

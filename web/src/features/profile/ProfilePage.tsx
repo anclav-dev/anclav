@@ -37,7 +37,7 @@ import { useProfileDetail } from './useProfileDetail'
 function legacyViewTarget(view: ProfileView, profile: ProfileDetail, agentsEnabled: boolean): ProfileView | null {
   if (view === 'resources' || view === 'processes') return 'system'
   if (view === 'journal' && agentsEnabled) return 'providers'
-  if (view === 'ports' && profile.location !== 'local') return 'overview'
+  if (view === 'ports' && profile.location !== 'local' && profile.runtimeMode !== 'direct_host') return 'overview'
   if (view === 'host-build' && !showsHostBuildSetting(profile)) return 'overview'
   return null
 }
@@ -106,7 +106,16 @@ function SettingsSectionBody({
     )
   }
   if (effectiveView === 'network') {
-    return <NetworkSection key={p.id} profile={p} agentsEnabled={agentsEnabled} onChange={onChange} onRestart={onRestart} />
+    return (
+      <NetworkSection
+        key={p.id}
+        profile={p}
+        agentsEnabled={agentsEnabled}
+        onChange={onChange}
+        onRestart={onRestart}
+        onOpenPorts={() => onView('ports')}
+      />
+    )
   }
   if (effectiveView === 'ports') {
     return <PortsSection key={p.id} profile={p} running={running} showEmpty hideTitle />

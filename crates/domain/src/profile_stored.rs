@@ -23,7 +23,7 @@ use crate::project::Project;
 use crate::provider::Provider;
 use crate::resources::Resources;
 use crate::secrets::PublicExit;
-use crate::server::Location;
+use crate::server::{Location, ServerMode};
 use crate::variables::SecretName;
 
 #[expect(
@@ -69,6 +69,8 @@ pub(super) struct StoredProfile {
     variables: BTreeSet<SecretName>,
     #[serde(default)]
     location: Location,
+    #[serde(default)]
+    runtime_mode: ServerMode,
     #[serde(default)]
     encrypted: bool,
     #[serde(default)]
@@ -132,6 +134,7 @@ impl From<StoredProfile> for Profile {
             claude_code_endpoint: s.claude_code_endpoint,
             variables: s.variables,
             location: s.location,
+            runtime_mode: s.runtime_mode,
             encrypted: s.encrypted,
             journal: s.journal,
             folder: s.folder,

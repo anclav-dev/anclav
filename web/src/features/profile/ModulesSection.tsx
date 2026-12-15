@@ -310,19 +310,21 @@ export function ModulesSection({
     onFocusChange?.(next)
   }
 
+  const isDirectHost = profile.runtimeMode === 'direct_host'
   const agentsEnabled = isAgentsEnabled(profile)
   const browserInstalled = profile.components.includes('browser')
-  const diskHasBrowserLayer = useDiskBrowserLayer(!browserInstalled && profile.browserCap === 'noLayer')
-  const browserOnServer = !browserInstalled && profile.browserCap === 'onServer'
-  const browserNeedsImage = !browserInstalled && profile.browserCap === 'noLayer' && !diskHasBrowserLayer
+  const diskHasBrowserLayer = useDiskBrowserLayer(!isDirectHost && !browserInstalled && profile.browserCap === 'noLayer')
+  const browserOnServer = !isDirectHost && !browserInstalled && profile.browserCap === 'onServer'
+  const browserNeedsImage = !isDirectHost && !browserInstalled && profile.browserCap === 'noLayer' && !diskHasBrowserLayer
   const browserBlocked = browserOnServer || browserNeedsImage
-  const personaEnabled = isPersonaEnabled(profile)
+  const personaEnabled = !isDirectHost && isPersonaEnabled(profile)
   const vaultEnabled = isVaultEnabled(profile)
 
   return (
     <section className="flex flex-col gap-6">
       {activeModule === null ? (
         <ModuleCardsGrid
+          isDirectHost={isDirectHost}
           agentsEnabled={agentsEnabled}
           agentsBusy={actions.agentsBusy}
           browserInstalled={browserInstalled}

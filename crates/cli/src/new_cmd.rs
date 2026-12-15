@@ -1,8 +1,9 @@
 //! `anclav new`: create a profile locally or on a remote server.
 
 use anclav_app::NewProfileOptions;
-use anclav_domain::{FolderId, Location, ServerHealth, ServerId};
+use anclav_domain::{FolderId, Location, ServerHealth, ServerId, ServerMode, UserName};
 use anyhow::Result;
+use clap::ValueEnum;
 use rand::rng;
 
 use crate::ctx::Ctx;
@@ -10,12 +11,30 @@ use crate::exit_arg::ExitArgs;
 use crate::server::OnOff;
 use crate::show::show;
 
+#[derive(ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RuntimeModeArg {
+    Vm,
+    Direct,
+}
+
+impl From<RuntimeModeArg> for ServerMode {
+    fn from(m: RuntimeModeArg) -> Self {
+        match m {
+            RuntimeModeArg::Vm => Self::MicroVm,
+            RuntimeModeArg::Direct => Self::DirectHost,
+        }
+    }
+}
+
 #[derive(clap::Args)]
 pub(crate) struct NewArgs {
     pub(crate) name: String,
     /// Place the profile on a remote server instead of this computer.
     #[arg(long)]
     pub(crate) server: Option<String>,
+    /// Execution mode on a remote server (`vm` for KVM microVM, `direct` for non-KVM Direct VPS).
+    #[arg(long, value_enum)]
+    pub(crate) mode: Option<RuntimeModeArg>,
     /// Encrypt the profile's disk (AES-256 container locally, or gocryptfs on a server).
     #[arg(long)]
     pub(crate) encrypted: bool,
@@ -35,21 +54,24 @@ pub(crate) struct NewArgs {
 pub(crate) fn run(ctx: &Ctx, args: &NewArgs) -> Result<()> {
     let exit = args.exit.exit_for_new()?;
     let folder_id = args.folder.as_deref().map(FolderId::try_from).transpose()?;
-    let (location, server_free_bytes) = match args.server.as_deref() {
+    let (location, runtime_mode, server_free_bytes, server_user) = match args.server.as_deref() {
         Some(raw_sid) => {
             let sid = ServerId::try_from(raw_sid)?;
-            let place = if args.encrypted {
-                ctx.servers_service().place_encrypted(&sid)?
+            let (place, mode) = if args.encrypted {
+                (ctx.servers_service().place_encrypted(&sid)?, ServerMode::MicroVm)
             } else {
-                ctx.servers_service().place(&sid)?
+                ctx.servers_service()
+                    .place_with_mode(&sid, args.mode.map(ServerMode::from))?
             };
-            let free = match ctx.servers_service().get(&sid).ok().map(|s| s.health) {
+            let srv = ctx.servers_service().get(&sid).ok();
+            let free = match srv.as_ref().map(|s| &s.health) {
                 Some(ServerHealth::Checked { facts }) => facts.free_bytes,
                 _ => None,
             };
-            (place, free)
+            let user = srv.and_then(|s| UserName::try_from(s.user.as_str()).ok());
+            (place, mode, free, user)
         }
-        None => (Location::Local, None),
+        None => (Location::Local, ServerMode::MicroVm, None, None),
     };
     if exit.is_some() || args.encrypted {
         ctx.prepare_secrets();
@@ -57,11 +79,17 @@ pub(crate) fn run(ctx: &Ctx, args: &NewArgs) -> Result<()> {
     let options = NewProfileOptions {
         agents_enabled: !matches!(args.agents, Some(OnOff::Off)),
         vault_enabled: matches!(args.vault, Some(OnOff::On)),
+        runtime_mode,
         ..NewProfileOptions::default()
     };
     let svc = ctx.profile_service();
     let mut r = rng();
-    let device = svc.draw(&mut r);
+    let mut device = svc.draw(&mut r);
+    if runtime_mode.is_direct_host()
+        && let Some(user) = server_user
+    {
+        device.user = user;
+    }
     let resources = if location.is_local() {
         svc.new_resources()
     } else {
@@ -91,7 +119,9 @@ pub(crate) fn run(ctx: &Ctx, args: &NewArgs) -> Result<()> {
                 svc.create_in_folder_with_options(&args.name, device, resources, location, fid, options)
             }
         })?;
-    if let Some(exit) = exit {
+    if !runtime_mode.is_direct_host()
+        && let Some(exit) = exit
+    {
         p = svc.set_exit(&p.id, &exit)?;
     }
     ctx.refresh_ssh_config_if_enabled();

@@ -22,7 +22,7 @@ use crate::project::Project;
 use crate::provider::Provider;
 use crate::resources::Resources;
 use crate::secrets::PublicExit;
-use crate::server::Location;
+use crate::server::{Location, ServerMode};
 use crate::variables::SecretName;
 
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -147,6 +147,9 @@ pub struct Profile {
     /// servers existed.
     #[serde(default, skip_serializing_if = "Location::is_local")]
     pub location: Location,
+    /// Execution mode on a remote server (`MicroVm` vs non-KVM `DirectHost`, ADR 0032).
+    #[serde(default, skip_serializing_if = "ServerMode::is_micro_vm")]
+    pub runtime_mode: ServerMode,
     /// Whether this server profile's folder is backed by a `gocryptfs` container (ADR 0019).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub encrypted: bool,
@@ -220,6 +223,11 @@ impl Profile {
     /// Whether its machine gets the browser.
     pub fn has_browser(&self) -> bool {
         self.components.has(crate::Component::Browser)
+    }
+
+    /// Whether this profile runs directly on a non-KVM Linux VPS (ADR 0032).
+    pub const fn is_direct_host(&self) -> bool {
+        self.runtime_mode.is_direct_host()
     }
 
     /// Whether this disposable profile has expired at Unix timestamp `now_secs`.

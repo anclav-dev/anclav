@@ -1,7 +1,9 @@
 //! Human-readable formatting for `anclav server` commands.
 //! Never prints proxy passwords, WireGuard private keys, or SSH private keys.
 
-use anclav_domain::{Kvm, PublicExit, Server, ServerFacts, ServerHealth, ServerHop, ServerProblem};
+use anclav_domain::{
+    Kvm, PublicExit, Server, ServerFacts, ServerHealth, ServerHop, ServerMode, ServerProblem,
+};
 
 use crate::ctx::Ctx;
 
@@ -66,6 +68,12 @@ fn print_facts(server: &Server, facts: &ServerFacts) {
         "checked (not usable)"
     };
     println!("  status        {status}");
+    let mode_label = match facts.default_mode() {
+        Some(ServerMode::MicroVm) => "KVM microVMs",
+        Some(ServerMode::DirectHost) => "Direct VPS (no /dev/kvm · 1 profile limit)",
+        None => "none",
+    };
+    println!("  mode          {mode_label}");
     println!(
         "  OS            {} {} ({})",
         facts.os, facts.machine, facts.kernel
@@ -112,14 +120,18 @@ pub(crate) fn health_summary(server: &Server) -> String {
             ServerHop::Server => "unreachable (server)".into(),
         },
         ServerHealth::Checked { facts } => {
+            let mode = match facts.default_mode() {
+                Some(ServerMode::DirectHost) => ", direct VPS",
+                _ => "",
+            };
             if server.usable() {
                 let part = facts
                     .part
                     .as_ref()
                     .map_or_else(String::new, |v| format!(" part:{v}"));
-                format!("ready ({}{part})", facts.machine)
+                format!("ready ({}{mode}{part})", facts.machine)
             } else if facts.installable() {
-                format!("needs install ({})", facts.machine)
+                format!("needs install ({}{mode})", facts.machine)
             } else {
                 format!("issues ({})", facts.problems().len())
             }

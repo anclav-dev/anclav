@@ -28,6 +28,7 @@ use crate::SshRemote;
 use crate::machine_files::Sums;
 use crate::machines_status::Known;
 use crate::sync::RemoteSync;
+use crate::vault_proxy::VaultProxyHandle;
 
 pub(crate) type Result<T> = std::result::Result<T, AdapterError>;
 
@@ -56,6 +57,10 @@ pub struct RemoteMachines<P, S, K> {
     pub(crate) boot_ids: Arc<Mutex<HashMap<ServerId, String>>>,
     /// Host-side project sync supervisor for server machines (ADR 0019, Phase 7b).
     pub(crate) sync: Arc<RemoteSync>,
+    /// Host-side API key proxies for running `DirectHost` VPS profiles (ADR 0032).
+    pub(crate) vault_proxies: Arc<Mutex<HashMap<ProfileId, VaultProxyHandle>>>,
+    /// Active loopback TCP port forwards (`(profile_id, guest_port) -> host_port`) for `DirectHost`.
+    pub(crate) tcp_ports: Arc<Mutex<HashMap<(ProfileId, u16), u16>>>,
 }
 
 impl<P: Clone, S: Clone, K: Clone> Clone for RemoteMachines<P, S, K> {
@@ -72,6 +77,8 @@ impl<P: Clone, S: Clone, K: Clone> Clone for RemoteMachines<P, S, K> {
             known: self.known.clone(),
             boot_ids: self.boot_ids.clone(),
             sync: self.sync.clone(),
+            vault_proxies: self.vault_proxies.clone(),
+            tcp_ports: self.tcp_ports.clone(),
         }
     }
 }
@@ -127,6 +134,8 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> RemoteMachin
             known: Arc::default(),
             boot_ids: Arc::default(),
             sync: Arc::new(RemoteSync::inactive()),
+            vault_proxies: Arc::default(),
+            tcp_ports: Arc::default(),
         }
     }
 
@@ -259,7 +268,12 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> RemoteMachin
         let report = self.helper(server, id, &MachineCommand::Status, &[])?;
         let status = match report.state {
             UnitState::Running => {
-                self.forward(server, id, &report.run)?;
+                let profile = self.profiles.load(id).ok().flatten();
+                if profile.as_ref().is_some_and(Profile::is_direct_host) {
+                    self.forward_direct(server, id, &report.run)?;
+                } else {
+                    self.forward(server, id, &report.run)?;
+                }
                 let dir = self.dir(id);
                 let asked = anclav_vmm_client::control::request(&dir, &ControlRequest::Status);
                 let mut s = match asked.ok().flatten() {
@@ -269,13 +283,15 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> RemoteMachin
                 if let RuntimeStatus::Running { reach, .. } = &mut s {
                     *reach = MachineReach::Connected;
                 }
-                if let Ok(Some(profile)) = self.profiles.load(id) {
+                if let Some(profile) = profile {
                     self.reconcile_sync(&profile, &s);
                 }
+                let s = self.with_direct_ports(id, s);
                 self.with_projects(id, s)
             }
             UnitState::Stopped | UnitState::Failed => {
                 self.sync.stop_all(id);
+                self.stop_vault_proxy(id);
                 self.remote.unforward_dir(Some(server), &self.dir(id));
                 let vm = report
                     .vm_status

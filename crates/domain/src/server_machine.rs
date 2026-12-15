@@ -10,10 +10,14 @@ use crate::server_part::{DEFAULT_FOLDER, HELPER, PartError, RemoteFolder};
 pub enum MachineCommand {
     /// Its spec (a line of JSON) and then its secrets come on stdin.
     Start,
+    /// Starts a non-KVM `DirectHost` workspace daemon (JSON config on stdin, no libkrun).
+    StartDirect,
     Stop,
     Status,
     /// Removes the profile's folder there (refused while it runs).
     Forget,
+    /// Removes only anclav service files for a `DirectHost` profile (never touches user files).
+    ForgetDirect,
     /// Makes its disk from image `image`'s root once, and grows it.
     Disk {
         image: String,
@@ -41,9 +45,11 @@ pub fn machine_command(
     };
     let (verb, rest) = match command {
         MachineCommand::Start => ("start", String::new()),
+        MachineCommand::StartDirect => ("start-direct", String::new()),
         MachineCommand::Stop => ("stop", String::new()),
         MachineCommand::Status => ("status", String::new()),
         MachineCommand::Forget => ("forget", String::new()),
+        MachineCommand::ForgetDirect => ("forget-direct", String::new()),
         MachineCommand::Disk { image, size_mib } => {
             if !plain_name(image) {
                 return Err(PartError::Name);

@@ -248,6 +248,69 @@ impl BootPlan {
             },
         }
     }
+
+    /// Lightweight plan for a non-KVM `DirectHost` VPS profile (ADR 0032):
+    /// requires no local guest image, disk, or kernel; carries only projects,
+    /// endpoints, host-injected Vault secrets, and pinned ports.
+    pub fn for_direct_host(profile: &Profile, authorized_key: String, secrets: Vec<SecretVar>) -> Self {
+        let d = &profile.device;
+        let mut environment = profile.presets.environment_for(profile.agents_enabled);
+        if profile.agents_enabled {
+            environment.extend(harness_environment(profile.harnesses.keys().copied()));
+        }
+        Self {
+            mode: BootMode::Run,
+            name: profile.id.to_string(),
+            cpus: profile.resources.cores,
+            memory_mib: profile.resources.memory_mib,
+            kernel: PathBuf::new(),
+            initrd: PathBuf::new(),
+            cmdline: String::new(),
+            disk: PathBuf::new(),
+            disk_serial: d.disk_serial.clone(),
+            mac: d.mac,
+            midr: None,
+            id_caps: None,
+            guest: GuestSettings {
+                revision: profile.device_revision,
+                hostname: d.hostname.clone(),
+                user: d.user.clone(),
+                authorized_keys: if authorized_key.is_empty() {
+                    Vec::new()
+                } else {
+                    vec![authorized_key]
+                },
+                machine_id: d.machine_id.clone(),
+                fs_uuid: d.fs_uuid.clone(),
+                part_uuid: d.part_uuid.clone(),
+                timezone: d.timezone.clone(),
+                locale: d.locale.clone(),
+                environment,
+                secrets,
+                endpoints: profile.endpoints.clone(),
+            },
+            network: NetworkPlan {
+                addressing: GuestAddressing::QEMU_USER,
+                exit: Exit::System,
+                entry: BootEntry::Direct,
+                exit_pin: ExitPin::Off,
+                log_keep_days: DEFAULT_LOG_KEEP_DAYS,
+                blocked: Vec::new(),
+            },
+            projects: ProjectPlan::of(profile, &profile.device.user),
+            system_layer: PathBuf::new(),
+            browser_layer: None,
+            browser_fonts: None,
+            browser_override: None,
+            idle: IdlePolicy::default(),
+            journal: JournalSettings {
+                on: false,
+                keep: false,
+            },
+            host_build: None,
+            pinned_ports: profile.pinned_ports.clone(),
+        }
+    }
 }
 
 /// Determines the `MIDR_EL1` and feature ID register caps to pass to the VMM.

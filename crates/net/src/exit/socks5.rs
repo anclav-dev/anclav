@@ -75,8 +75,11 @@ pub async fn handshake<S: AsyncRead + AsyncWrite + Unpin>(
     match (choice[1], auth) {
         (NO_AUTH, _) => {}
         (USER_PASSWORD, Some(a)) => login(&mut s, a).await?,
-        (NO_ACCEPTABLE | USER_PASSWORD, _) => {
-            return Err(proxy("the proxy wants a user name and password"));
+        (NO_ACCEPTABLE | USER_PASSWORD, None) => {
+            return Err(ExitError::down(Why::ProxyWantsLogin));
+        }
+        (NO_ACCEPTABLE, Some(_)) => {
+            return Err(proxy("the proxy refused our login methods"));
         }
         _ => return Err(proxy("the proxy chose an unknown login method")),
     }
@@ -221,5 +224,22 @@ mod tests {
             err.to_string(),
             "proxy: the proxy answered 5 (connection refused)"
         );
+    }
+
+    #[tokio::test]
+    async fn proxy_requiring_auth_without_credentials_returns_proxy_wants_login() {
+        for reply_method in [NO_ACCEPTABLE, USER_PASSWORD] {
+            let (client, mut server) = duplex(1024);
+            tokio::spawn(async move {
+                let mut head = [0u8; 3];
+                server.read_exact(&mut head).await.unwrap();
+                server.write_all(&[VERSION, reply_method]).await.unwrap();
+            });
+            let err = handshake(client, &name("example.com", 443), None)
+                .await
+                .unwrap_err();
+            assert_eq!(err.why(), Why::ProxyWantsLogin);
+            assert!(err.exit_down());
+        }
     }
 }

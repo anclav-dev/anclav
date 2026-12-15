@@ -136,4 +136,51 @@ export const jaServers: Record<string, string> = {
   'Add {user} to the kvm group, then log in again:': '{user} を kvm グループに追加してから再度ログインしてください：',
   'Machines run as the user’s services. Enable lingering for {user}:': 'マシンはユーザーサービスとして動作します。{user} の lingering を有効にしてください：',
   '«Install» turns lingering on; if the server refuses, run for {user}:': '「インストール」で lingering が有効になります。サーバーが拒否した場合は {user} に対して次を実行してください：',
+  'Connect a remote server': 'リモートサーバーを接続',
+  'No local VM runtime installed. Remote servers work without it.':
+    'ローカル VM ランタイムは未インストールです。リモートサーバーはこれなしで利用できます。',
+  'No VM runtime installed yet. Finish setup or connect a remote server.':
+    'VM ランタイムがまだインストールされていません。セットアップを完了するかリモートサーバーを接続してください。',
+  'KVM · MicroVMs': 'KVM · マイクロ VM',
+  'Direct VPS': 'Direct VPS',
+  'Direct VPS · 1 profile': 'Direct VPS · 1 プロファイル',
+  'Direct VPS network · Host Vault proxy': 'Direct VPS ネットワーク · ホスト Vault プロキシ',
+  'Server': 'サーバー',
+  '1 profile per VPS': '1 VPS = 1 プロファイル',
+  'Host hardware': 'ホストハードウェア',
+  'Uses VPS CPU, RAM, and disk directly. MicroVM resource sizing and microVM disk encryption require KVM.':
+    'VPS の CPU・RAM・ディスクを直接使用します。マイクロ VM のリソース調整とディスク暗号化には KVM が必要です。',
+  'Direct VPS network': 'Direct VPS ネットワーク',
+  'VPS address': 'VPS アドレス',
+  'Outbound traffic uses the VPS network directly (no smoltcp fail-closed virtual NIC).':
+    '外向き通信は VPS ネットワークを直接使用します（smoltcp fail-closed 仮想 NIC なし）。',
+  'Host Vault proxy': 'ホスト Vault プロキシ',
+  'API keys stay strictly in host RAM and are injected over an authenticated SSH reverse tunnel.':
+    'API キーはホストの RAM 内にのみ保持され、認証済み SSH リバーストンネル経由で注入されます。',
+  'Bridge listening TCP servers on the VPS to 127.0.0.1 on this computer over SSH.':
+    'VPS 上で待機中の TCP サーバーを SSH 経由でこのコンピュータの 127.0.0.1 へ転送します。',
+  'Open Ports': 'ポートを開く',
+  'Per-VM WireGuard, SOCKS5, and Tor fail-closed exits require a KVM microVM.':
+    'VM ごとの WireGuard・SOCKS5・Tor の fail-closed 出口には KVM マイクロ VM が必要です。',
+  'One-way SSH tunnel (this computer 127.0.0.1 → VPS loopback). The VPS still cannot reach this computer or its network.':
+    '片方向 SSH トンネル（このコンピュータの 127.0.0.1 → VPS ループバック）。VPS からこのコンピュータやそのネットワークには到達できません。',
+  'Requires microVM (KVM)': 'マイクロ VM (KVM) が必要',
+  'Direct VPS mode: browser traffic exits directly through the VPS network (no smoltcp fail-closed exit). Hardware MIDR_EL1 and Font ISO mounts require a KVM microVM.':
+    'Direct VPS モード：ブラウザ通信は VPS ネットワークから直接出ます（smoltcp fail-closed 出口なし）。ハードウェア MIDR_EL1 と Font ISO マウントには KVM マイクロ VM が必要です。',
+  'Direct VPS mode (no /dev/kvm)': 'Direct VPS モード（/dev/kvm なし）',
+  'Direct VPS mode (Advanced)': 'Direct VPS モード（詳細設定）',
+  'Run 1 profile directly on this server without a KVM microVM.':
+    'KVM マイクロ VM を使わず、このサーバー上で 1 プロファイルを直接実行します。',
+  'Remote servers support full KVM microVMs or Direct VPS mode (1 profile per standard Linux VPS without /dev/kvm).':
+    'リモートサーバーは完全な KVM マイクロ VM または Direct VPS モード（/dev/kvm なしの通常 Linux VPS で 1 プロファイル）に対応します。',
+  'No servers yet. Connect a Linux KVM server for multiple isolated microVMs, or any Linux VPS without KVM for Direct VPS mode (1 profile per VPS).':
+    'サーバーはまだありません。複数の隔離マイクロ VM には Linux KVM サーバー、KVM なしの通常 Linux VPS には Direct VPS モード（1 VPS = 1 プロファイル）を接続できます。',
+  '1 VPS = 1 profile. Active: VPS isolation, .git/hooks quarantine, host Vault proxy & Request journal, Terminal, Files, Projects, Ports, Processes, Vault, AI agents & userspace Camoufox browser. Unavailable: multi-profile microVMs, VM sizing/encryption, fail-closed smoltcp exit & hardware Device Identity.':
+    '1 VPS = 1 プロファイル。有効：VPS 隔離、.git/hooks 検疫、ホスト Vault プロキシとリクエスト履歴、ターミナル、ファイル、プロジェクト、ポート、プロセス、Vault、AI エージェント、ユーザー空間 Camoufox ブラウザ。非対応：複数マイクロ VM、VM リソース/暗号化、fail-closed smoltcp 出口、ハードウェア Device Identity。',
+  'Direct VPS mode (1 profile per VPS): runs directly on the server with host Vault proxy & Request journal, .git/hooks quarantine, Terminal, Files, Ports, Processes, Vault, AI agents & userspace Camoufox browser. Uses the VPS network directly; microVM sizing, disk encryption & hardware Device Identity require KVM.':
+    'Direct VPS モード（1 VPS = 1 プロファイル）：ホスト Vault プロキシとリクエスト履歴、.git/hooks 検疫、ターミナル、ファイル、ポート、プロセス、Vault、AI エージェント、ユーザー空間 Camoufox ブラウザを備えてサーバー上で直接動作します。VPS ネットワークを直接使用し、マイクロ VM リソース設定・ディスク暗号化・ハードウェア Device Identity には KVM が必要です。',
+  '«{name}» runs in Direct VPS mode and already hosts «{existing}» (1 profile per VPS).':
+    '「{name}」は Direct VPS モードで稼働しており、すでに「{existing}」が配置されています（1 VPS = 1 プロファイル）。',
+  '{feature} is not available in Direct VPS mode.':
+    '{feature} は Direct VPS モードでは利用できません。',
 }

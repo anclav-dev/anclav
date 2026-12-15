@@ -225,6 +225,39 @@ describe('embedded browser focus isolation and aspect-fit scaling', () => {
     }
   })
 
+  it('lets Linux Ctrl+W reach the embedded browser surface instead of closing a terminal tab', async () => {
+    const origPlatform = Object.getOwnPropertyDescriptor(navigator, 'platform')
+    Object.defineProperty(navigator, 'platform', { value: 'Linux x86_64', configurable: true })
+    dropProfile('client-a')
+    await act(async () => {
+      workspaces.newTerminal('client-a')
+      workspaces.openBrowser('client-a')
+    })
+    const appEvents: string[] = []
+    renderUi(h(AppKeysHarness, { profile: 'client-a', events: appEvents }))
+
+    const surface = document.body.appendChild(document.createElement('div'))
+    surface.setAttribute('data-browser-surface', '')
+    const canvas = surface.appendChild(document.createElement('canvas'))
+    let canvasSawCtrlW = false
+    canvas.addEventListener('keydown', e => {
+      if (e.ctrlKey && e.code === 'KeyW') canvasSawCtrlW = true
+    })
+    try {
+      const beforeTabs = [...workspaceNow('client-a').terminal.tabs]
+      await act(async () => {
+        canvas.dispatchEvent(new KeyboardEvent('keydown', { key: 'w', code: 'KeyW', ctrlKey: true, bubbles: true, cancelable: true }))
+      })
+      assert.equal(canvasSawCtrlW, true, 'Ctrl+W inside embedded browser must reach the browser surface')
+      assert.deepEqual(workspaceNow('client-a').terminal.tabs, beforeTabs, 'terminal tabs must remain intact')
+    } finally {
+      surface.remove()
+      dropProfile('client-a')
+      if (origPlatform) Object.defineProperty(navigator, 'platform', origPlatform)
+      else Reflect.deleteProperty(navigator, 'platform')
+    }
+  })
+
   it('passes main-window shortcuts through in embedded mode while keeping browser shortcuts', () => {
     const embedded = new KeyTranslator(true)
     const key = (code: string, k: string, meta = true) =>

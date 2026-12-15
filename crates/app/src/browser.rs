@@ -94,6 +94,13 @@ pub fn browser_cap(
     booted_components: Option<&Components>,
     has_layer: bool,
 ) -> BrowserCap {
+    if profile.is_direct_host() {
+        return if profile.has_browser() {
+            BrowserCap::Ready
+        } else {
+            BrowserCap::NotInstalled
+        };
+    }
     if !has_layer {
         return BrowserCap::NoLayer;
     }
@@ -129,6 +136,13 @@ impl<'a, S: ProfileStore, R: MachineRuntime, I: ImageCatalog> BrowserService<'a,
     /// 0012), refused as that start refuses it.
     pub fn check(&self, id: &ProfileId) -> Result<(), AppError> {
         let profile = load(self.store, id)?;
+        if profile.is_direct_host() {
+            return if profile.has_browser() {
+                Ok(())
+            } else {
+                Err(AppError::BrowserNotInstalled(id.clone()))
+            };
+        }
         let booted = match self.runtime.status(id).step("read the machine's state")? {
             RuntimeStatus::Running { .. } => Some(self.store.state(id).step("load machine state")?),
             RuntimeStatus::Stopped { .. } => None,
@@ -167,6 +181,9 @@ impl<'a, S: ProfileStore, R: MachineRuntime, I: ImageCatalog> BrowserService<'a,
         current_image: Option<&BaseImage>,
     ) -> BrowserCap {
         let running = matches!(status, RuntimeStatus::Running { .. });
+        if profile.is_direct_host() {
+            return browser_cap(profile, running, None, true);
+        }
         let loaded_state;
         let booted = if running {
             if let Some(s) = booted {

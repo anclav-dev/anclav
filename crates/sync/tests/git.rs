@@ -88,7 +88,7 @@ fn files_git_fetches_with_wait_for_the_person() {
     assert!(engine.accept("README.md", "00").is_err(), "nothing waits there");
 
     // The person looks at the guest's version, then accepts that version.
-    let seen = engine.look_at(&mut conn, ".gitmodules").unwrap();
+    let seen = engine.look_at(&mut conn, ".gitmodules").unwrap().unwrap();
     assert_eq!(seen.head, evil.as_bytes());
     let hash = seen.hash.to_string();
     assert!(

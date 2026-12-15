@@ -3,7 +3,7 @@
    and optional SSH host entries — with a bottom guarantee strip covering
    macOS Keychain encryption, zero admin prompts, and untouched network
    settings. «Later» leaves the app usable right away. */
-import { KeyRoundIcon, ShieldCheckIcon } from 'lucide-react'
+import { KeyRoundIcon, ServerIcon, ShieldCheckIcon } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { useImageDownload, type ImageDownloadState } from '~/features/image'
@@ -55,9 +55,11 @@ function useSshSetup(initialConfig?: boolean) {
   return { enabled, disabled: busy || loading, error, toggle }
 }
 
-export function NoImageScreen({ onDone, onLater, initialSshConfig, hasProfiles, onCreateFirstProfile }: {
+export function NoImageScreen({ onDone, onLater, onConnectServer, initialSshConfig, hasProfiles, onCreateFirstProfile }: {
   onDone: () => void
   onLater: () => void
+  /** Dismisses setup and jumps straight to Settings → Servers (Thin Client mode). */
+  onConnectServer?: () => void
   /** Initial SSH config state when already loaded by `ImageGate`. */
   initialSshConfig?: boolean
   /** Overrides whether any profiles already exist (defaults to the profiles store). */
@@ -160,6 +162,7 @@ export function NoImageScreen({ onDone, onLater, initialSshConfig, hasProfiles, 
           onInstallLocal={installLocal}
           onImport={importImage}
           onDone={noProfiles ? finishFirstProfile : onDone}
+          onConnectServer={onConnectServer}
           onLater={onLater}
         />
 
@@ -188,7 +191,7 @@ function SetupGuaranteeFooter() {
   )
 }
 
-function SetupActions({ state, ready, noProfiles, ended, localImage, importing, onStart, onRetry, onInstallLocal, onImport, onDone, onLater }: {
+function SetupActions({ state, ready, noProfiles, ended, localImage, importing, onStart, onRetry, onInstallLocal, onImport, onDone, onConnectServer, onLater }: {
   state: ImageDownloadState
   ready: boolean
   noProfiles: boolean
@@ -200,6 +203,7 @@ function SetupActions({ state, ready, noProfiles, ended, localImage, importing, 
   onInstallLocal: () => void
   onImport: () => void
   onDone: () => void
+  onConnectServer?: () => void
   onLater: () => void
 }) {
   const running = state.download?.state === 'running' ? state.download : null
@@ -262,7 +266,15 @@ function SetupActions({ state, ready, noProfiles, ended, localImage, importing, 
       </div>
 
       {!ready ? (
-        <Button variant="ghost-muted" size="lg" onClick={onLater}>{t('Later')}</Button>
+        <div className="flex flex-wrap items-center gap-2">
+          {onConnectServer ? (
+            <Button variant="ghost-muted" size="lg" onClick={onConnectServer}>
+              <ServerIcon aria-hidden />
+              {t('Connect a remote server')}
+            </Button>
+          ) : null}
+          <Button variant="ghost-muted" size="lg" onClick={onLater}>{t('Later')}</Button>
+        </div>
       ) : null}
     </div>
   )

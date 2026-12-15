@@ -182,13 +182,13 @@ impl Transfers {
     }
 
     pub fn write(&mut self, id: u64, bytes: &[u8], deadline: &Deadline) -> Result<FileAnswer> {
-        self.frame(id, bytes, deadline)?;
+        self.frame_or_close(id, bytes, deadline)?;
         Ok(FileAnswer::Done)
     }
 
     /// The upload is complete: its child names the file and says how it went.
     pub fn finish(&mut self, id: u64, deadline: &Deadline) -> Result<FileAnswer> {
-        self.frame(id, &[], deadline)?;
+        self.frame_or_close(id, &[], deadline)?;
         if let Pipes::In { stdin, .. } = &mut self.get(id)?.pipes {
             stdin.take();
         }
@@ -202,6 +202,28 @@ impl Transfers {
     pub fn cancel(&mut self, id: u64) -> FileAnswer {
         self.open.remove(&id);
         FileAnswer::Done
+    }
+
+    fn frame_or_close(&mut self, id: u64, bytes: &[u8], deadline: &Deadline) -> Result<()> {
+        match self.frame(id, bytes, deadline) {
+            Ok(()) => Ok(()),
+            Err(frame_err) => {
+                if frame_err.is::<Refused>() {
+                    return Err(frame_err);
+                }
+                if let Ok(t) = self.get(id)
+                    && let Pipes::In { stdin, .. } = &mut t.pipes
+                {
+                    stdin.take();
+                }
+                let err = match self.said(id, deadline) {
+                    Err(said_err) if said_err.is::<Refused>() => said_err,
+                    _ => frame_err,
+                };
+                self.open.remove(&id);
+                Err(err)
+            }
+        }
     }
 
     fn frame(&mut self, id: u64, bytes: &[u8], deadline: &Deadline) -> Result<()> {

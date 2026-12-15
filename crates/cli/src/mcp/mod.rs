@@ -183,7 +183,7 @@ fn dispatch_tool(
     match name {
         "profiles" => handlers_profiles::handle_profiles(ctx, args).map(ToolOutput::Json),
         "folders" => handlers_profiles::handle_folders(ctx, args).map(ToolOutput::Json),
-        "servers" => handlers_profiles::handle_servers(ctx, args).map(ToolOutput::Json),
+        "servers" => handlers_system::handle_servers(ctx, args).map(ToolOutput::Json),
         "network" => handlers_net::handle_network(ctx, args).map(ToolOutput::Json),
         "modules" => handlers_system::handle_modules(ctx, args).map(ToolOutput::Json),
         "system" => handlers_system::handle_system(ctx, args).map(ToolOutput::Json),

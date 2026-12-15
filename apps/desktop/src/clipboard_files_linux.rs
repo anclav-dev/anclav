@@ -5,6 +5,7 @@
 //! Zero `unsafe`.
 
 use std::collections::HashSet;
+use std::io::Read;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
@@ -34,25 +35,44 @@ fn active_backends() -> Vec<Backend> {
     backends
 }
 
-fn list_mime_types(backend: Backend) -> Option<Vec<String>> {
-    let out = match backend {
-        Backend::Wayland => Command::new("wl-paste")
-            .arg("--list-types")
-            .stdin(Stdio::null())
-            .stderr(Stdio::null())
-            .output()
-            .ok()?,
-        Backend::X11 => Command::new("xclip")
-            .args(["-selection", "clipboard", "-t", "TARGETS", "-o"])
-            .stdin(Stdio::null())
-            .stderr(Stdio::null())
-            .output()
-            .ok()?,
-    };
-    if !out.status.success() {
+fn read_bounded_stdout(cmd: &mut Command, max_bytes: usize) -> Option<Vec<u8>> {
+    let mut child = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let stdout = child.stdout.take()?;
+    let limit = u64::try_from(max_bytes).ok()?.saturating_add(1);
+    let mut buf = Vec::new();
+    let read_ok = stdout.take(limit).read_to_end(&mut buf).is_ok();
+    if !read_ok || buf.len() > max_bytes {
+        let _ = child.kill();
+        let _ = child.wait();
         return None;
     }
-    let text = String::from_utf8_lossy(&out.stdout);
+    let status = child.wait().ok()?;
+    if !status.success() || buf.is_empty() {
+        return None;
+    }
+    Some(buf)
+}
+
+fn list_mime_types(backend: Backend) -> Option<Vec<String>> {
+    let mut cmd = match backend {
+        Backend::Wayland => {
+            let mut c = Command::new("wl-paste");
+            c.arg("--list-types");
+            c
+        }
+        Backend::X11 => {
+            let mut c = Command::new("xclip");
+            c.args(["-selection", "clipboard", "-t", "TARGETS", "-o"]);
+            c
+        }
+    };
+    let stdout = read_bounded_stdout(&mut cmd, MAX_URI_LIST_BYTES)?;
+    let text = String::from_utf8_lossy(&stdout);
     Some(
         text.lines()
             .map(str::trim)
@@ -63,24 +83,19 @@ fn list_mime_types(backend: Backend) -> Option<Vec<String>> {
 }
 
 fn read_mime_bytes(backend: Backend, mime: &str, max_bytes: usize) -> Option<Vec<u8>> {
-    let out = match backend {
-        Backend::Wayland => Command::new("wl-paste")
-            .args(["--no-newline", "--type", mime])
-            .stdin(Stdio::null())
-            .stderr(Stdio::null())
-            .output()
-            .ok()?,
-        Backend::X11 => Command::new("xclip")
-            .args(["-selection", "clipboard", "-t", mime, "-o"])
-            .stdin(Stdio::null())
-            .stderr(Stdio::null())
-            .output()
-            .ok()?,
+    let mut cmd = match backend {
+        Backend::Wayland => {
+            let mut c = Command::new("wl-paste");
+            c.args(["--no-newline", "--type", mime]);
+            c
+        }
+        Backend::X11 => {
+            let mut c = Command::new("xclip");
+            c.args(["-selection", "clipboard", "-t", mime, "-o"]);
+            c
+        }
     };
-    if !out.status.success() || out.stdout.is_empty() || out.stdout.len() > max_bytes {
-        return None;
-    }
-    Some(out.stdout)
+    read_bounded_stdout(&mut cmd, max_bytes)
 }
 
 /// Parses an RFC 2483 `text/uri-list` payload into unique local file paths.
@@ -197,5 +212,20 @@ mod tests {
             percent_decode_path("/tmp/%D0%BF%D1%80%D0%B8%D0%B2%D0%B5%D1%82.png").as_deref(),
             Some("/tmp/привет.png")
         );
+    }
+
+    #[test]
+    fn read_bounded_stdout_enforces_cap_and_reaps_oversized_child() {
+        let mut ok_cmd = Command::new("/bin/sh");
+        ok_cmd.args(["-c", "printf '12345678'"]);
+        assert_eq!(read_bounded_stdout(&mut ok_cmd, 8), Some(b"12345678".to_vec()));
+
+        let mut big_cmd = Command::new("/bin/sh");
+        big_cmd.args(["-c", "printf '123456789'"]);
+        assert_eq!(read_bounded_stdout(&mut big_cmd, 8), None);
+
+        let mut empty_cmd = Command::new("/bin/sh");
+        empty_cmd.args(["-c", "true"]);
+        assert_eq!(read_bounded_stdout(&mut empty_cmd, 8), None);
     }
 }

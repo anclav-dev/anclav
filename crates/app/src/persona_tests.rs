@@ -191,6 +191,7 @@ fn agents_module_defaults_on_and_toggle_preserves_saved_providers_and_harnesses(
                 persona_enabled: true,
                 agents_enabled: false,
                 vault_enabled: true,
+                ..NewProfileOptions::default()
             },
         )
         .unwrap();
@@ -279,6 +280,7 @@ fn agents_disabled_profile_does_not_block_copilot_telemetry_hosts() {
                 persona_enabled: false,
                 agents_enabled: false,
                 vault_enabled: false,
+                ..NewProfileOptions::default()
             },
         )
         .unwrap();

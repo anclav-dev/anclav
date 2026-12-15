@@ -37,7 +37,8 @@ export function BrowserPane({
           <BrowserAgentBar profileId={profileId} />
           <BrowserVaultPopover
             profileId={profileId}
-            onPasteText={text => surfaceRef.current?.pasteText(text)}
+            onFocusBrowser={() => surfaceRef.current?.focus()}
+            onSuppressClipboard={on => surfaceRef.current?.suppressClipboard(on)}
           />
           <IconButton label={t('Switch browser window')} onClick={() => surfaceRef.current?.switchWindow()}>
             <LayersIcon aria-hidden />

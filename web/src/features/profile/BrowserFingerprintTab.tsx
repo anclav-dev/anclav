@@ -72,7 +72,7 @@ export function BrowserFingerprintTab({ rows, zones, tags, takeFonts }: {
   rows: BrowserRowsCtx
   zones: string[] | null
   tags: string[] | null
-  takeFonts: (system: FontSystem) => void
+  takeFonts?: (system: FontSystem) => void
 }) {
   return (
     <div className="flex flex-col gap-8 pt-5">
@@ -83,7 +83,7 @@ export function BrowserFingerprintTab({ rows, zones, tags, takeFonts }: {
   )
 }
 
-function DeviceCard({ rows, takeFonts }: { rows: BrowserRowsCtx; takeFonts: (system: FontSystem) => void }) {
+function DeviceCard({ rows, takeFonts }: { rows: BrowserRowsCtx; takeFonts?: (system: FontSystem) => void }) {
   const { settings: s, resolved: r, choices: c, fonts } = rows.view
   const cores = custom(s.cores)
   const media = custom(s.media)
@@ -96,7 +96,7 @@ function DeviceCard({ rows, takeFonts }: { rows: BrowserRowsCtx; takeFonts: (sys
           options={[{ value: AUTO, label: autoLabel('Linux') },
             ...(['windows', 'macos'] as const).map(o => ({ value: o, label: SYSTEM_NAMES[o] }))]}
           onChange={v => rows.save({ setting: 'os', value: v === AUTO ? 'auto' : { custom: v as BrowserOs } })} />} />
-      {fonts ? (
+      {fonts && takeFonts ? (
         <SettingsRow title={t('Fonts of {system}', { system: SYSTEM_NAMES[fonts.os] })} icon={<TypeIcon />}
           status={<span className="flex items-center gap-1.5">
             {!fonts.taken || fonts.missing.length > 0 ? <Dot tone="attention" aria-hidden /> : null}

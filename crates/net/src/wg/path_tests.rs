@@ -1,6 +1,10 @@
 use std::net::Ipv4Addr;
 
-use smoltcp::wire::TcpControl;
+use smoltcp::phy::ChecksumCapabilities;
+use smoltcp::wire::{
+    EthernetAddress, EthernetFrame, EthernetProtocol, IpAddress, IpProtocol, Ipv4Packet, Ipv4Repr,
+    TcpControl, UdpPacket, UdpRepr,
+};
 
 use super::*;
 use crate::frame::tests::tcp;
@@ -95,4 +99,76 @@ async fn tcp_dns_queries_are_blocked_and_never_enter_wireguard_tunnel() {
     // Non-DNS TCP to a public address still enters the tunnel normally.
     let https = tcp(Ipv4Addr::new(1, 1, 1, 1), 443, TcpControl::Syn, false);
     assert_eq!(p.outbound(&https, &log, now, None), Verdict::Sent);
+}
+
+fn udp_frame(dst: Ipv4Addr, port: u16, payload: &[u8]) -> Vec<u8> {
+    let guest = Ipv4Addr::new(10, 0, 2, 15);
+    let udp_repr = UdpRepr {
+        src_port: 50_000,
+        dst_port: port,
+    };
+    let mut dgram = vec![0u8; udp_repr.header_len() + payload.len()];
+    udp_repr.emit(
+        &mut UdpPacket::new_unchecked(&mut dgram),
+        &IpAddress::Ipv4(guest),
+        &IpAddress::Ipv4(dst),
+        payload.len(),
+        |b| b.copy_from_slice(payload),
+        &ChecksumCapabilities::default(),
+    );
+    let ip_repr = Ipv4Repr {
+        src_addr: guest,
+        dst_addr: dst,
+        next_header: IpProtocol::Udp,
+        payload_len: dgram.len(),
+        hop_limit: 64,
+    };
+    let mut frame = vec![0u8; 14 + ip_repr.buffer_len() + dgram.len()];
+    let mut eth = EthernetFrame::new_unchecked(&mut frame);
+    eth.set_dst_addr(EthernetAddress([0x52, 0x55, 10, 0, 2, 2]));
+    eth.set_src_addr(EthernetAddress([0x52, 0x54, 0, 1, 2, 3]));
+    eth.set_ethertype(EthernetProtocol::Ipv4);
+    let mut ip = Ipv4Packet::new_unchecked(eth.payload_mut());
+    ip_repr.emit(&mut ip, &ChecksumCapabilities::default());
+    ip.payload_mut().copy_from_slice(&dgram);
+    frame
+}
+
+#[tokio::test]
+async fn malformed_udp_dns_never_bypasses_inspection_into_wireguard_tunnel() {
+    let dir = tempfile::tempdir().unwrap();
+    let log = ConnLog::open_keeping(&dir.path().join("conn.log"), 7).unwrap();
+    let mut p = path();
+    let now = Instant::now();
+
+    // 1. Short non-DNS payload on UDP/53.
+    let short = b"raw-udp53";
+    // 2. Multi-question DNS header (QDCOUNT = 2) that `queried_name` refuses.
+    let multi_q = [
+        0x12, 0x34, 0x01, 0x00, 0, 2, 0, 0, 0, 0, 0, 0, 7, b'e', b'x', b'a', b'm', b'p', b'l', b'e', 3, b'c',
+        b'o', b'm', 0, 0, 1, 0, 1,
+    ];
+    // 3. Compressed label pointer in question.
+    let compressed = [
+        0x12, 0x34, 0x01, 0x00, 0, 1, 0, 0, 0, 0, 0, 0, 0xC0, 0x0C, 0, 1, 0, 1,
+    ];
+
+    for dst in [Ipv4Addr::new(10, 0, 2, 3), Ipv4Addr::new(8, 8, 8, 8)] {
+        for payload in [short.as_slice(), multi_q.as_slice(), compressed.as_slice()] {
+            let frame = udp_frame(dst, 53, payload);
+            assert_eq!(
+                p.outbound(&frame, &log, now, None),
+                Verdict::Stack,
+                "unparseable UDP/53 to {dst} must stay on local stack, never tunnel"
+            );
+        }
+    }
+
+    // Valid single-question query for a non-blocked public domain still uses the tunnel.
+    let valid_q = [
+        0x12, 0x34, 0x01, 0x00, 0, 1, 0, 0, 0, 0, 0, 0, 7, b'e', b'x', b'a', b'm', b'p', b'l', b'e', 3, b'c',
+        b'o', b'm', 0, 0, 1, 0, 1,
+    ];
+    let ok_frame = udp_frame(Ipv4Addr::new(10, 0, 2, 3), 53, &valid_q);
+    assert_eq!(p.outbound(&ok_frame, &log, now, None), Verdict::Sent);
 }

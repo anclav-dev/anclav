@@ -10,6 +10,27 @@ use serde::{Deserialize, Serialize};
 use crate::server::Arch;
 use crate::server_part::{PartVersion, RemoteFolder, folder_line};
 
+/// Execution mode for a remote server profile (ADR 0019, ADR 0032).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ServerMode {
+    /// Hardware-isolated libkrun microVMs via `/dev/kvm` (multi-profile per server).
+    #[default]
+    MicroVm,
+    /// Direct non-root Linux VPS workspace without `/dev/kvm` (strictly 1 profile per VPS).
+    DirectHost,
+}
+
+impl ServerMode {
+    pub const fn is_micro_vm(&self) -> bool {
+        matches!(self, Self::MicroVm)
+    }
+
+    pub const fn is_direct_host(&self) -> bool {
+        matches!(self, Self::DirectHost)
+    }
+}
+
 /// The check's script after the line that sets `D`, the app's data folder there.
 pub const PROBE: &str = r#"
 echo "os=$(uname -s)"
@@ -37,8 +58,10 @@ pub fn probe(folder: Option<&RemoteFolder>) -> String {
 
 /// Minimum Linux kernel `(major, minor)` on `arm64` supporting KVM `MIDR_EL1` spoofing.
 pub const CPU_SPOOF_MIN_KERNEL: (u32, u32) = (6, 15);
-/// The least free space a server needs for the image and a first profile.
+/// The least free space a server needs for the image and a first microVM profile.
 pub const FREE_MIN_GIB: u64 = 10;
+/// The least free space a non-KVM VPS needs for a `DirectHost` workspace (ADR 0032).
+pub const DIRECT_FREE_MIN_GIB: u64 = 2;
 const KIB: u64 = 1024;
 const GIB: u64 = 1024 * 1024 * 1024;
 /// Longest accepted kernel boot id (`/proc/sys/kernel/random/boot_id`).
@@ -184,9 +207,22 @@ pub enum ServerHealth {
 }
 
 impl ServerHealth {
-    /// Machines can run there: checked, and nothing missing.
+    /// Machines can run there: checked, and at least one mode (`MicroVm` or `DirectHost`) is ready.
     pub fn usable(&self) -> bool {
-        matches!(self, Self::Checked { facts } if facts.problems().is_empty())
+        self.default_mode().is_some()
+    }
+
+    /// Default execution mode supported by this checked server.
+    pub fn default_mode(&self) -> Option<ServerMode> {
+        match self {
+            Self::Checked { facts } => facts.default_mode(),
+            Self::Unchecked | Self::Unreachable { .. } => None,
+        }
+    }
+
+    /// Whether the checked server supports `mode`.
+    pub fn supports(&self, mode: ServerMode) -> bool {
+        matches!(self, Self::Checked { facts } if facts.supports(mode))
     }
 
     /// Raw kernel release string (`uname -r`) from the last check, if present.
@@ -260,7 +296,7 @@ impl ServerFacts {
                 .is_some_and(|ver| ver >= CPU_SPOOF_MIN_KERNEL)
     }
 
-    /// What keeps machines from running there; empty: they can.
+    /// What keeps KVM microVMs from running there; empty: `MicroVm` works.
     pub fn problems(&self) -> Vec<ServerProblem> {
         let mut found = Vec::new();
         if self.os != "Linux" {
@@ -287,10 +323,56 @@ impl ServerFacts {
         found
     }
 
-    /// The remote part may be installed: nothing missing but what the install
-    /// fixes itself.
+    /// What keeps a `DirectHost` workspace from running on this VPS (no `/dev/kvm` needed).
+    pub fn direct_problems(&self) -> Vec<ServerProblem> {
+        let mut found = Vec::new();
+        if self.os != "Linux" {
+            found.push(ServerProblem::NotLinux);
+        }
+        if self.arch().is_none() {
+            found.push(ServerProblem::Arch);
+        }
+        if !self.systemd_user {
+            found.push(ServerProblem::NoSystemdUser);
+        }
+        let free = self.free_bytes.unwrap_or(0);
+        if free < DIRECT_FREE_MIN_GIB * GIB {
+            found.push(ServerProblem::LowDisk { free_gib: free / GIB });
+        }
+        if !self.linger {
+            found.push(ServerProblem::NoLinger);
+        }
+        found
+    }
+
+    /// Preferred runtime mode for this server (`MicroVm` when `/dev/kvm` works,
+    /// falling back to `DirectHost` on non-KVM Linux VPS).
+    pub fn default_mode(&self) -> Option<ServerMode> {
+        if self.problems().is_empty() {
+            Some(ServerMode::MicroVm)
+        } else if self.direct_problems().is_empty() {
+            Some(ServerMode::DirectHost)
+        } else {
+            None
+        }
+    }
+
+    /// Whether this server supports running profiles in `mode`.
+    pub fn supports(&self, mode: ServerMode) -> bool {
+        match mode {
+            ServerMode::MicroVm => self.problems().is_empty(),
+            ServerMode::DirectHost => self.direct_problems().is_empty(),
+        }
+    }
+
+    /// The remote part may be installed: either `MicroVm` or `DirectHost` has
+    /// nothing missing besides what the install itself fixes (`NoLinger`).
     pub fn installable(&self) -> bool {
         self.problems().into_iter().all(ServerProblem::install_fixes)
+            || self
+                .direct_problems()
+                .into_iter()
+                .all(ServerProblem::install_fixes)
     }
 }
 

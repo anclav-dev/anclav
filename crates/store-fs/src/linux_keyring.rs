@@ -9,11 +9,14 @@
 //!   `0o600` regular files, opened with `O_NOFOLLOW` so symlinks are never followed.
 //! - Zero `unsafe`.
 
+#[path = "linux_secret_tool.rs"]
+mod secret_tool;
+
 use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use anclav_app::AdapterError;
 use anclav_domain::{ProfileSecrets, ServerSecrets};
@@ -21,6 +24,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use zeroize::Zeroizing;
 
+pub(crate) use self::secret_tool::available as secret_service_available;
 use crate::local_vault::VAULT_KEY_SERVICE;
 use crate::vault_crypto::{MASTER_KEY_LEN, MasterKey, MasterKeyProvider, VaultError, decode_master_key};
 use crate::vault_migrate::LegacySource;
@@ -29,23 +33,8 @@ type PortResult<T> = Result<T, AdapterError>;
 
 const KEY_DIR_MODE: u32 = 0o700;
 const KEY_FILE_MODE: u32 = 0o600;
-const SECRET_TOOL_BIN: &str = "secret-tool";
 const MAX_KEY_FILE_BYTES: u64 = 256;
-
-/// Returns whether a `FreeDesktop` Secret Service session appears usable.
-pub(crate) fn secret_service_available() -> bool {
-    let has_dbus = std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_some_and(|v| !v.is_empty());
-    if !has_dbus {
-        return false;
-    }
-    Command::new(SECRET_TOOL_BIN)
-        .arg("--version")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok()
-}
+static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 /// Human-readable label of the active Linux master-key backend for diagnostics.
 #[must_use]
@@ -57,15 +46,35 @@ pub fn backend_label() -> &'static str {
     }
 }
 
-fn default_key_dir() -> PathBuf {
-    if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-    {
-        return xdg.join("anclav/keys");
+fn resolve_key_dir(
+    xdg: Option<PathBuf>,
+    home: Option<PathBuf>,
+    passwd_home: Option<PathBuf>,
+) -> Option<PathBuf> {
+    if let Some(dir) = xdg.filter(|p| p.is_absolute()) {
+        return Some(dir.join("anclav/keys"));
     }
-    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
-    home.join(".config/anclav/keys")
+    if let Some(dir) = home.filter(|p| p.is_absolute()) {
+        return Some(dir.join(".config/anclav/keys"));
+    }
+    passwd_home
+        .filter(|p| p.is_absolute())
+        .map(|dir| dir.join(".config/anclav/keys"))
+}
+
+fn passwd_home() -> Option<PathBuf> {
+    nix::unistd::User::from_uid(nix::unistd::Uid::current())
+        .ok()
+        .flatten()
+        .map(|u| u.dir)
+}
+
+fn default_key_dir() -> Option<PathBuf> {
+    resolve_key_dir(
+        std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from),
+        std::env::var_os("HOME").map(PathBuf::from),
+        passwd_home(),
+    )
 }
 
 fn sanitize_account(account: &str) -> Result<&str, AdapterError> {
@@ -82,93 +91,16 @@ fn sanitize_account(account: &str) -> Result<&str, AdapterError> {
 }
 
 fn key_file_path(dir: &Path, service: &str, account: &str) -> Result<PathBuf, AdapterError> {
+    if !dir.is_absolute() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "master key directory must be an absolute path",
+        )
+        .into());
+    }
     let acct = sanitize_account(account)?;
     let svc = sanitize_account(service)?;
     Ok(dir.join(format!("{svc}.{acct}.key")))
-}
-
-fn secret_tool_lookup(service: &str, account: &str) -> Option<Zeroizing<String>> {
-    if !secret_service_available() {
-        return None;
-    }
-    let out = Command::new(SECRET_TOOL_BIN)
-        .args(["lookup", "service", service, "account", account])
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    let text = String::from_utf8(out.stdout).ok()?;
-    let trimmed = text.trim();
-    if trimmed.is_empty() {
-        return None;
-    }
-    Some(Zeroizing::new(trimmed.to_owned()))
-}
-
-fn secret_tool_store(service: &str, account: &str, encoded: &str) -> bool {
-    if !secret_service_available() {
-        return false;
-    }
-    let Ok(mut child) = Command::new(SECRET_TOOL_BIN)
-        .args([
-            "store",
-            "--label=anclav vault master key",
-            "service",
-            service,
-            "account",
-            account,
-        ])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-    else {
-        return false;
-    };
-    let written = child
-        .stdin
-        .take()
-        .is_some_and(|mut stdin| stdin.write_all(encoded.as_bytes()).is_ok());
-    written && child.wait().is_ok_and(|s| s.success())
-}
-
-fn secret_tool_clear(service: &str, account: &str) {
-    if !secret_service_available() {
-        return;
-    }
-    let _ = Command::new(SECRET_TOOL_BIN)
-        .args(["clear", "service", service, "account", account])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
-}
-
-fn secret_tool_accounts(service: &str) -> Vec<String> {
-    if !secret_service_available() {
-        return Vec::new();
-    }
-    let Ok(out) = Command::new(SECRET_TOOL_BIN)
-        .args(["search", "--all", "service", service])
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-    else {
-        return Vec::new();
-    };
-    if !out.status.success() {
-        return Vec::new();
-    }
-    String::from_utf8_lossy(&out.stdout)
-        .lines()
-        .filter_map(|line| line.trim().strip_prefix("attribute.account = "))
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned)
-        .collect()
 }
 
 fn read_keyfile(path: &Path) -> PortResult<Option<MasterKey>> {
@@ -191,10 +123,17 @@ fn read_keyfile(path: &Path) -> PortResult<Option<MasterKey>> {
 }
 
 fn write_keyfile(dir: &Path, path: &Path, encoded: &str) -> PortResult<()> {
+    if !dir.is_absolute() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "master key directory must be an absolute path",
+        )
+        .into());
+    }
     DirBuilder::new().recursive(true).mode(KEY_DIR_MODE).create(dir)?;
     fs::set_permissions(dir, fs::Permissions::from_mode(KEY_DIR_MODE))?;
-    let tmp = dir.join(format!(".key-{}.tmp", std::process::id()));
-    let _ = fs::remove_file(&tmp);
+    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp = dir.join(format!(".key-{}-{seq}.tmp", std::process::id()));
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -237,7 +176,7 @@ fn decode_base64_master_key(encoded: &str) -> PortResult<MasterKey> {
 /// `secret-tool`, falling back cleanly to a `0o600` file outside `ANCLAV_HOME`.
 #[derive(Debug, Clone)]
 pub(crate) struct LinuxMasterKey {
-    key_dir: PathBuf,
+    key_dir: Option<PathBuf>,
     use_secret_service: bool,
 }
 
@@ -254,9 +193,27 @@ impl LinuxMasterKey {
     #[cfg(test)]
     fn file_only(key_dir: PathBuf) -> Self {
         Self {
-            key_dir,
+            key_dir: Some(key_dir),
             use_secret_service: false,
         }
+    }
+
+    fn require_key_dir(&self) -> PortResult<&Path> {
+        let Some(dir) = self.key_dir.as_deref() else {
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                "could not resolve an absolute master key directory",
+            )
+            .into());
+        };
+        if !dir.is_absolute() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "master key directory must be an absolute path",
+            )
+            .into());
+        }
+        Ok(dir)
     }
 }
 
@@ -264,30 +221,44 @@ impl MasterKeyProvider for LinuxMasterKey {
     fn load(&self, account: &str) -> PortResult<Option<MasterKey>> {
         let account = sanitize_account(account)?;
         if self.use_secret_service
-            && let Some(encoded) = secret_tool_lookup(VAULT_KEY_SERVICE, account)
+            && let Some(encoded) = secret_tool::lookup(VAULT_KEY_SERVICE, account)
         {
             return decode_base64_master_key(&encoded).map(Some);
         }
-        let path = key_file_path(&self.key_dir, VAULT_KEY_SERVICE, account)?;
+        let dir = self.require_key_dir()?;
+        let path = key_file_path(dir, VAULT_KEY_SERVICE, account)?;
         read_keyfile(&path)
     }
 
     fn store(&self, account: &str, key: &MasterKey) -> PortResult<()> {
         let account = sanitize_account(account)?;
         let encoded = Zeroizing::new(STANDARD.encode(&key[..]));
-        if self.use_secret_service && secret_tool_store(VAULT_KEY_SERVICE, account, &encoded) {
+        if self.use_secret_service && secret_tool::store(VAULT_KEY_SERVICE, account, &encoded) {
+            // Remove any stale fallback keyfile so Secret Service and disk never diverge.
+            if let Ok(dir) = self.require_key_dir()
+                && let Ok(path) = key_file_path(dir, VAULT_KEY_SERVICE, account)
+            {
+                let _ = fs::remove_file(path);
+            }
             return Ok(());
         }
-        let path = key_file_path(&self.key_dir, VAULT_KEY_SERVICE, account)?;
-        write_keyfile(&self.key_dir, &path, &encoded)
+        let dir = self.require_key_dir()?;
+        let path = key_file_path(dir, VAULT_KEY_SERVICE, account)?;
+        write_keyfile(dir, &path, &encoded)?;
+        // Clear any stale Secret Service entry after writing to the keyfile backend.
+        if self.use_secret_service {
+            secret_tool::clear(VAULT_KEY_SERVICE, account);
+        }
+        Ok(())
     }
 
     fn delete(&self, account: &str) -> PortResult<()> {
         let account = sanitize_account(account)?;
         if self.use_secret_service {
-            secret_tool_clear(VAULT_KEY_SERVICE, account);
+            secret_tool::clear(VAULT_KEY_SERVICE, account);
         }
-        let path = key_file_path(&self.key_dir, VAULT_KEY_SERVICE, account)?;
+        let dir = self.require_key_dir()?;
+        let path = key_file_path(dir, VAULT_KEY_SERVICE, account)?;
         match fs::remove_file(&path) {
             Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e.into()),
             _ => Ok(()),
@@ -301,9 +272,11 @@ impl MasterKeyProvider for LinuxMasterKey {
     reason = "matches macOS keychain::accounts signature"
 )]
 pub(crate) fn accounts(service: &str) -> PortResult<Vec<String>> {
-    let mut found = secret_tool_accounts(service);
+    let mut found = secret_tool::accounts(service);
     let prefix = format!("{service}.");
-    if let Ok(entries) = fs::read_dir(default_key_dir()) {
+    if let Some(dir) = default_key_dir()
+        && let Ok(entries) = fs::read_dir(dir)
+    {
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().into_owned();
             if let Some(acct) = name
@@ -320,8 +293,15 @@ pub(crate) fn accounts(service: &str) -> PortResult<Vec<String>> {
 
 /// Removes an item from Secret Service and keyfiles.
 pub(crate) fn forget_item(service: &str, account: &str) -> PortResult<()> {
-    secret_tool_clear(service, account);
-    let path = key_file_path(&default_key_dir(), service, account)?;
+    secret_tool::clear(service, account);
+    let Some(dir) = default_key_dir() else {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "could not resolve an absolute master key directory",
+        )
+        .into());
+    };
+    let path = key_file_path(&dir, service, account)?;
     match fs::remove_file(&path) {
         Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e.into()),
         _ => Ok(()),
@@ -351,36 +331,5 @@ impl LegacySource for NoopLegacySource {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::vault_crypto::generate_master_key;
-
-    #[test]
-    fn keyfile_roundtrips_and_enforces_private_mode() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = LinuxMasterKey::file_only(dir.path().join("keys"));
-        let acct = "0123456789abcdef.master";
-        assert!(store.load(acct).unwrap().is_none());
-
-        let key = generate_master_key();
-        store.store(acct, &key).unwrap();
-        let loaded = store.load(acct).unwrap().unwrap();
-        assert_eq!(*loaded, *key);
-
-        let path = key_file_path(&store.key_dir, VAULT_KEY_SERVICE, acct).unwrap();
-        let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
-        assert_eq!(mode, KEY_FILE_MODE);
-
-        store.delete(acct).unwrap();
-        assert!(store.load(acct).unwrap().is_none());
-    }
-
-    #[test]
-    fn rejects_invalid_account_names() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = LinuxMasterKey::file_only(dir.path().to_path_buf());
-        for bad in ["", "../escape", "a/b", "a\0b", "has space"] {
-            assert!(store.load(bad).is_err(), "{bad:?}");
-        }
-    }
-}
+#[path = "linux_keyring_tests.rs"]
+mod tests;

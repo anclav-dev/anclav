@@ -159,7 +159,10 @@ function connect(s: TerminalSession) {
   }).then(opened => {
     if (!opened) return
     const { handle, away } = opened
-    if (!current(s)) return
+    if (!current(s)) {
+      if (!away) void handle.close().catch(() => { /* already closed */ })
+      return
+    }
     s.handle = handle
     s.output?.tellTo(bytes => { void handle.drawn(bytes).catch(() => { /* the shell ended */ }) })
     if (s.state === 'opening') s.state = away ? 'away' : 'live'

@@ -8,20 +8,18 @@ use std::sync::PoisonError;
 use std::time::Duration;
 
 use anclav_app::{
-    AdapterError, BaseImage, BootPlan, BrowserRequest, FontDisk, HarnessAccounts, IdlePolicy, JournalPage,
-    MachineDisks, MachineProcesses, MachineReach, MachineRuntime, ProcessFeed, ProfileStore, ProjectPlan,
-    RequestJournal, RuntimeStatus, SecretVault, ServerStore, ServerVault,
+    AdapterError, BaseImage, BootPlan, BrowserRequest, FontDisk, HarnessAccounts, IdlePolicy, MachineDisks,
+    MachineProcesses, MachineReach, MachineRuntime, ProcessFeed, ProfileStore, ProjectPlan, RuntimeStatus,
+    SecretVault, ServerStore, ServerVault,
 };
 use anclav_domain::{
     AccountAnswer, AccountAsk, AddonAnswer, AddonAsk, CryptState, DataAnswer, DataAsk, DataRefusal, Endpoint,
     EnvVar, ExitAddress, FileAnswer, FileAsk, FileRefusal, FontSystem, GuestVersion, HarnessStageAnswer,
-    HarnessStageAsk, Install, JournalEntry, MachineCommand, ModelId, ModelsAsk, PlainName, ProcessSignal,
-    ProfileId, SecretVar, SignalRefusal, SyncReport, UnitState,
+    HarnessStageAsk, Install, MachineCommand, ModelId, ModelsAsk, PlainName, ProcessSignal, ProfileId,
+    SecretVar, SignalRefusal, SyncReport, UnitState,
 };
 use anclav_vmm_client::{spec, status};
-use anclav_vmm_protocol::{
-    ControlRequest, ControlResponse, SPEC_FILE, SSH_SOCKET, VmSecrets, write_json_atomic,
-};
+use anclav_vmm_protocol::{ControlRequest, SPEC_FILE, SSH_SOCKET, VmSecrets, write_json_atomic};
 
 use crate::machine_files;
 use crate::machines::{RemoteMachines, Result, is_unreached};
@@ -73,6 +71,9 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> MachineRunti
     }
     fn start(&self, id: &ProfileId, plan: &BootPlan) -> Result<()> {
         let (profile, server) = self.profile_and_server(id)?;
+        if profile.is_direct_host() {
+            return self.start_direct(&profile, &server, plan);
+        }
         Self::check_start_allowed(id, &profile, &server)?;
         let report = self.helper(&server, id, &MachineCommand::Status, &[])?;
         if report.state == UnitState::Running {
@@ -159,11 +160,10 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> MachineRunti
         let (profile, server) = self.profile_and_server(id)?;
         let running = matches!(self.read(id, &server)?, RuntimeStatus::Running { .. });
         if running {
-            // Prevent concurrent status polls from restarting sync loops during stop,
-            // and finish the final sync cycle while `sync.sock` is still live.
             let _stopping = self.sync.stopping(id);
             self.sync.finish(id, LAST_SYNC);
-            // Asked the orderly way first (the guest's power off).
+            self.stop_vault_proxy(id);
+            self.close_all_direct_ports(Some(&server), id);
             let _ = anclav_vmm_client::control::request(&self.dir(id), &ControlRequest::Stop);
             if let RuntimeStatus::Running { .. } = self.wait_stopped(id, timeout)? {
                 self.helper(&server, id, &MachineCommand::Stop, &[])?;
@@ -174,6 +174,8 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> MachineRunti
             self.remote.unforward_dir(Some(&server), &self.dir(id));
         } else {
             self.sync.stop_all(id);
+            self.stop_vault_proxy(id);
+            self.close_all_direct_ports(Some(&server), id);
         }
         if profile.encrypted {
             self.helper(&server, id, &MachineCommand::Lock, &[])?;
@@ -189,9 +191,11 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> MachineRunti
     fn remove(&self, id: &ProfileId) -> Result<()> {
         let _stopping = self.sync.stopping(id);
         self.sync.stop_all(id);
+        self.stop_vault_proxy(id);
         let dir = self.dir(id);
         let state_dir = self.state_dir(id);
         let server = self.server_of(id).ok();
+        self.close_all_direct_ports(server.as_ref(), id);
         self.remote.unforward_dir(server.as_ref(), &dir);
         self.known
             .lock()
@@ -259,9 +263,30 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> MachineRunti
     fn set_exit_pin(&self, id: &ProfileId, pin: &anclav_domain::ExitPin) -> Result<bool> {
         self.machine(id).set_exit_pin(pin)
     }
-    /// The providers' keys reach the guest's sessions from the VMM's memory,
-    /// over the forwarded control socket: never the server's disk.
+    fn port_open(&self, id: &ProfileId, guest_port: u16) -> Result<u16> {
+        let (profile, server) = self.profile_and_server(id)?;
+        if profile.is_direct_host() {
+            return self.direct_port_open(&server, id, guest_port);
+        }
+        Err("port forwarding is not supported for this machine".into())
+    }
+    fn port_close(&self, id: &ProfileId, guest_port: u16) -> Result<()> {
+        let (profile, server) = self.profile_and_server(id)?;
+        if profile.is_direct_host() {
+            self.direct_port_close(&server, id, guest_port);
+        }
+        Ok(())
+    }
+    fn set_pinned_ports(&self, id: &ProfileId, ports: &[u16]) -> Result<bool> {
+        let req = ControlRequest::PinnedPorts {
+            ports: ports.to_vec(),
+        };
+        Ok(anclav_vmm_client::control::request(&self.dir(id), &req)?.is_some())
+    }
     fn set_session_secrets(&self, id: &ProfileId, secrets: &[SecretVar]) -> Result<bool> {
+        if let Some(updated) = self.update_direct_secrets(id, secrets) {
+            return Ok(updated);
+        }
         self.machine(id).set_session_secrets(secrets)
     }
     fn set_endpoints(&self, id: &ProfileId, endpoints: &[Endpoint]) -> Result<bool> {
@@ -274,6 +299,11 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> MachineRunti
         self.machine(id).files(ask)
     }
     fn exit_address(&self, id: &ProfileId, again: bool) -> Result<Option<ExitAddress>> {
+        if let Ok((profile, server)) = self.profile_and_server(id)
+            && profile.is_direct_host()
+        {
+            return Ok(crate::machine_direct::direct_exit_address(&server));
+        }
         self.machine(id).exit_address(again)
     }
     fn new_tor_circuit(&self, id: &ProfileId) -> Result<()> {
@@ -306,12 +336,13 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> MachineDisks
     }
     fn root_fs_uuid(&self, id: &ProfileId) -> Result<Option<String>> {
         let (profile, server) = self.profile_and_server(id)?;
+        if profile.is_direct_host() {
+            return Ok(None);
+        }
         let report = self.helper(&server, id, &MachineCommand::Status, &[])?;
         if !profile.encrypted || report.crypt != CryptState::Locked {
             return Ok(report.root_uuid);
         }
-        // `anclav-lock@` locks the container when provisioning powers off;
-        // unlock before reading so the next boot sees the provisioned disk UUID.
         self.ensure_unlocked(&profile, &server, &report)?;
         Ok(self.helper(&server, id, &MachineCommand::Status, &[])?.root_uuid)
     }
@@ -320,6 +351,10 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> MachineDisks
     }
     fn delete(&self, id: &ProfileId) -> Result<()> {
         let (profile, server) = self.profile_and_server(id)?;
+        if profile.is_direct_host() {
+            self.helper(&server, id, &MachineCommand::ForgetDirect, &[])?;
+            return Ok(());
+        }
         if profile.encrypted {
             self.helper(&server, id, &MachineCommand::Lock, &[])?;
         }
@@ -357,42 +392,5 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> MachineProce
         signal: ProcessSignal,
     ) -> Result<std::result::Result<(), SignalRefusal>> {
         self.machine(id).signal_process(pid, started, signal)
-    }
-}
-
-/// Live agents' request journal over the forwarded control socket (ADR 0025);
-/// returns empty cleanly when the remote machine is stopped or no control
-/// socket answers.
-impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> RequestJournal
-    for RemoteMachines<P, S, K>
-{
-    fn rows(&self, id: &ProfileId, after: u64) -> Result<JournalPage> {
-        let dir = self.dir(id);
-        match anclav_vmm_client::control::journal(&dir, &ControlRequest::Journal { after })? {
-            Some(ControlResponse::Journal { reading, rows }) => Ok(JournalPage {
-                running: true,
-                reading,
-                rows,
-            }),
-            Some(_) => Err("the VMM answered something else to a journal request".into()),
-            None => Ok(JournalPage::default()),
-        }
-    }
-
-    fn entry(&self, id: &ProfileId, row: u64) -> Result<Option<JournalEntry>> {
-        let dir = self.dir(id);
-        match anclav_vmm_client::control::journal(&dir, &ControlRequest::JournalEntry { id: row })? {
-            Some(ControlResponse::JournalEntry { entry }) => Ok(entry.map(|e| *e)),
-            Some(_) => Err("the VMM answered something else to a journal request".into()),
-            None => Ok(None),
-        }
-    }
-
-    fn clear(&self, id: &ProfileId) -> Result<()> {
-        let dir = self.dir(id);
-        match anclav_vmm_client::control::journal(&dir, &ControlRequest::JournalClear)? {
-            Some(ControlResponse::Journal { .. }) | None => Ok(()),
-            Some(_) => Err("the VMM answered something else to a journal request".into()),
-        }
     }
 }

@@ -4,15 +4,14 @@ use std::collections::HashMap;
 
 use anclav_app::{NewProfileOptions, RuntimeStatus, StartOutcome};
 use anclav_domain::{
-    Component, FOLDER_COLOR_MIN, FolderId, Location, Profile, ProfileFolder, ProfileId, Server, ServerHealth,
-    ServerId,
+    Component, FOLDER_COLOR_MIN, FolderId, Location, Profile, ProfileFolder, ProfileId, ServerHealth,
+    ServerId, ServerMode, UserName,
 };
 use anyhow::{Result, bail};
 use rand::rng;
 use serde_json::{Map, Value, json};
 
 use crate::ctx::Ctx;
-use crate::server_fmt::health_summary;
 
 use super::protocol::{opt_bool, opt_limit, opt_str, opt_u64, req_str, sanitize_text};
 
@@ -36,13 +35,6 @@ pub(crate) fn handle_folders(ctx: &Ctx, args: &Map<String, Value>) -> Result<Val
         "assign" => folders_assign(ctx, args),
         "rename" => folders_rename(ctx, args),
         other => bail!("unknown folders action: {other}"),
-    }
-}
-
-pub(crate) fn handle_servers(ctx: &Ctx, args: &Map<String, Value>) -> Result<Value> {
-    match req_str(args, "action")? {
-        "list" => servers_list(ctx, opt_limit(args)?),
-        other => bail!("unknown servers action: {other}"),
     }
 }
 
@@ -74,21 +66,29 @@ fn profiles_create(ctx: &Ctx, args: &Map<String, Value>) -> Result<Value> {
     let name = req_str(args, "name")?;
     let encrypted = opt_bool(args, "encrypted")?.unwrap_or(false);
     let folder_id = opt_str(args, "folder")?.map(FolderId::try_from).transpose()?;
-    let (location, server_free_bytes) = match opt_str(args, "server")? {
+    let req_mode = match opt_str(args, "mode")? {
+        None => None,
+        Some("vm") => Some(ServerMode::MicroVm),
+        Some("direct") => Some(ServerMode::DirectHost),
+        Some(other) => bail!("invalid mode: {other}"),
+    };
+    let (location, runtime_mode, server_free_bytes, server_user) = match opt_str(args, "server")? {
         Some(raw_sid) => {
             let sid = ServerId::try_from(raw_sid)?;
-            let place = if encrypted {
-                ctx.servers_service().place_encrypted(&sid)?
+            let (place, mode) = if encrypted {
+                (ctx.servers_service().place_encrypted(&sid)?, ServerMode::MicroVm)
             } else {
-                ctx.servers_service().place(&sid)?
+                ctx.servers_service().place_with_mode(&sid, req_mode)?
             };
-            let free = match ctx.servers_service().get(&sid).ok().map(|s| s.health) {
-                Some(ServerHealth::Checked { facts }) => facts.free_bytes,
+            let srv = ctx.servers_service().get(&sid).ok();
+            let free = srv.as_ref().and_then(|s| match &s.health {
+                ServerHealth::Checked { facts } => facts.free_bytes,
                 _ => None,
-            };
-            (place, free)
+            });
+            let user = srv.and_then(|s| UserName::try_from(s.user.as_str()).ok());
+            (place, mode, free, user)
         }
-        None => (Location::Local, None),
+        None => (Location::Local, ServerMode::MicroVm, None, None),
     };
     if encrypted {
         ctx.prepare_secrets_noninteractive()?;
@@ -96,11 +96,16 @@ fn profiles_create(ctx: &Ctx, args: &Map<String, Value>) -> Result<Value> {
     let options = NewProfileOptions {
         agents_enabled: opt_bool(args, "agents")?.unwrap_or(true),
         vault_enabled: opt_bool(args, "vault")?.unwrap_or(false),
+        runtime_mode,
         ..NewProfileOptions::default()
     };
     let svc = ctx.profile_service();
-    let mut r = rng();
-    let device = svc.draw(&mut r);
+    let mut device = svc.draw(&mut rng());
+    if runtime_mode.is_direct_host()
+        && let Some(user) = server_user
+    {
+        device.user = user;
+    }
     let resources = if location.is_local() {
         svc.new_resources()
     } else {
@@ -223,6 +228,9 @@ fn profile_summary(p: &Profile, status: &RuntimeStatus) -> Value {
     if let Location::Server(sid) = &p.location {
         out.insert("server".into(), json!(sid.as_str()));
     }
+    if p.is_direct_host() {
+        out.insert("runtime_mode".into(), json!(p.runtime_mode));
+    }
     if let Some(fid) = &p.folder {
         out.insert("folder".into(), json!(fid.as_str()));
     }
@@ -241,6 +249,9 @@ fn profile_detail(p: &Profile, status: &RuntimeStatus) -> Value {
     out.insert("exit".into(), json!(p.exit.to_string()));
     if let Location::Server(sid) = &p.location {
         out.insert("server".into(), json!(sid.as_str()));
+    }
+    if p.is_direct_host() {
+        out.insert("runtime_mode".into(), json!(p.runtime_mode));
     }
     if let Some(fid) = &p.folder {
         out.insert("folder".into(), json!(fid.as_str()));
@@ -358,32 +369,4 @@ fn folder_row(f: &ProfileFolder, count: usize) -> Value {
         "color": f.color,
         "profiles": count,
     })
-}
-
-fn servers_list(ctx: &Ctx, limit: usize) -> Result<Value> {
-    let all = ctx.servers_service().list()?;
-    let total = all.len();
-    let rows: Vec<Value> = all.iter().take(limit).map(server_row).collect();
-    let mut out = Map::new();
-    out.insert("servers".into(), Value::Array(rows));
-    out.insert("total".into(), json!(total));
-    if total > limit {
-        out.insert("truncated".into(), Value::Bool(true));
-    }
-    Ok(Value::Object(out))
-}
-
-fn server_row(s: &Server) -> Value {
-    let mut out = Map::new();
-    out.insert("id".into(), json!(s.id.as_str()));
-    out.insert("name".into(), json!(s.name.as_str()));
-    out.insert("host".into(), json!(s.host.as_str()));
-    out.insert("port".into(), json!(s.port.get()));
-    out.insert("user".into(), json!(s.user.as_str()));
-    out.insert("health".into(), json!(sanitize_text(&health_summary(s))));
-    out.insert("usable".into(), Value::Bool(s.usable()));
-    if s.auto_start {
-        out.insert("auto_start".into(), Value::Bool(true));
-    }
-    Value::Object(out)
 }

@@ -8,127 +8,12 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
 
-use serde::Serialize;
+#[path = "app_update_state.rs"]
+mod state;
 
+pub use self::state::{APP_UPDATE_EVENT, AppUpdateProgress, AppUpdates};
 use crate::error::{Code, CommandError, CommandResult};
-
-/// Tauri event name pushed to `main` whenever app update state changes.
-pub const APP_UPDATE_EVENT: &str = "app-update";
-
-/// Live state of an in-app desktop update download / installation.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
-#[serde(tag = "state", rename_all = "camelCase")]
-pub enum AppUpdateProgress {
-    #[default]
-    Idle,
-    #[serde(rename_all = "camelCase")]
-    Downloading {
-        version: String,
-        done: u64,
-        total: u64,
-    },
-    Verifying {
-        version: String,
-    },
-    Ready {
-        version: String,
-    },
-    #[serde(rename_all = "camelCase")]
-    Failed {
-        version: String,
-        error: CommandError,
-    },
-    Cancelled,
-}
-
-#[derive(Debug, Clone)]
-pub struct StagedAppUpdate {
-    pub app_path: PathBuf,
-}
-
-#[derive(Debug, Default)]
-struct Slot {
-    cancel: Option<Arc<AtomicBool>>,
-    progress: AppUpdateProgress,
-    staged: Option<StagedAppUpdate>,
-}
-
-/// Shared coordinator for at-most-one active in-app desktop update download.
-#[derive(Debug, Default)]
-pub struct AppUpdates {
-    slot: Mutex<Slot>,
-}
-
-impl AppUpdates {
-    pub fn progress(&self) -> AppUpdateProgress {
-        self.slot
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .progress
-            .clone()
-    }
-
-    pub fn staged(&self) -> Option<StagedAppUpdate> {
-        self.slot
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .staged
-            .clone()
-    }
-
-    /// Reserves the single download slot, returning its cancel flag, or `None`
-    /// if a download is already active.
-    pub fn begin(&self, version: String, total: u64) -> Option<Arc<AtomicBool>> {
-        let mut slot = self.slot.lock().unwrap_or_else(PoisonError::into_inner);
-        if slot.cancel.is_some() {
-            return None;
-        }
-        let cancel = Arc::new(AtomicBool::new(false));
-        slot.cancel = Some(Arc::clone(&cancel));
-        slot.staged = None;
-        slot.progress = AppUpdateProgress::Downloading {
-            version,
-            done: 0,
-            total,
-        };
-        Some(cancel)
-    }
-
-    pub fn set_progress(&self, next: AppUpdateProgress) {
-        self.slot.lock().unwrap_or_else(PoisonError::into_inner).progress = next;
-    }
-
-    pub fn finish_ready(&self, version: String, app_path: PathBuf) -> AppUpdateProgress {
-        let mut slot = self.slot.lock().unwrap_or_else(PoisonError::into_inner);
-        slot.cancel = None;
-        slot.staged = Some(StagedAppUpdate { app_path });
-        slot.progress = AppUpdateProgress::Ready { version };
-        slot.progress.clone()
-    }
-
-    pub fn finish_terminal(&self, next: AppUpdateProgress) -> AppUpdateProgress {
-        let mut slot = self.slot.lock().unwrap_or_else(PoisonError::into_inner);
-        slot.cancel = None;
-        slot.staged = None;
-        slot.progress = next;
-        slot.progress.clone()
-    }
-
-    pub fn cancel(&self) {
-        if let Some(flag) = self
-            .slot
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .cancel
-            .as_ref()
-        {
-            flag.store(true, Ordering::Relaxed);
-        }
-    }
-}
 
 /// Locates the running `.app` bundle on macOS (or writable `$APPIMAGE` on Linux).
 /// Returns `None` for read-only mounts, `.deb` system packages, or `cargo run`
@@ -195,6 +80,61 @@ fn dir_is_writable(dir: &Path) -> bool {
     }
 }
 
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) const MACOS_RELAUNCH_SCRIPT: &str = concat!(
+    "pid=\"$1\"; target=\"$2\"; next=\"$3\"; staged_dir=\"$4\"; prev=\"${target}.prev\"; ",
+    "i=0; while kill -0 \"$pid\" 2>/dev/null && [ \"$i\" -lt 150 ]; do sleep 0.1; i=$((i+1)); done; ",
+    "rm -rf \"$prev\"; ",
+    "if mv \"$target\" \"$prev\"; then ",
+    "  if mv \"$next\" \"$target\"; then ",
+    "    /usr/bin/xattr -dr com.apple.quarantine \"$target\" 2>/dev/null || true; ",
+    "    rm -rf \"$prev\"; ",
+    "    [ -n \"$staged_dir\" ] && rm -rf \"$staged_dir\"; ",
+    "    /usr/bin/open -n \"$target\"; ",
+    "  else ",
+    "    mv \"$prev\" \"$target\" 2>/dev/null || true; ",
+    "    rm -rf \"$next\"; ",
+    "  fi; ",
+    "else ",
+    "  rm -rf \"$next\"; ",
+    "fi"
+);
+
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) const LINUX_RELAUNCH_SCRIPT: &str = concat!(
+    "pid=\"$1\"; target=\"$2\"; next=\"$3\"; staged_dir=\"$4\"; prev=\"${target}.prev\"; ",
+    "i=0; while kill -0 \"$pid\" 2>/dev/null && [ \"$i\" -lt 150 ]; do sleep 0.1; i=$((i+1)); done; ",
+    "rm -f \"$prev\"; ",
+    "if mv \"$target\" \"$prev\" && mv \"$next\" \"$target\"; then ",
+    "  rm -f \"$prev\"; ",
+    "  [ -n \"$staged_dir\" ] && rm -rf \"$staged_dir\"; ",
+    "  unset APPDIR APPIMAGE ARGV0 OWD LD_LIBRARY_PATH XDG_DATA_DIRS GSETTINGS_SCHEMA_DIR WEBKIT_EXEC_PATH GIO_MODULE_DIR GST_PLUGIN_SYSTEM_PATH; ",
+    "  \"$target\" </dev/null >/dev/null 2>&1 & ",
+    "else [ -e \"$prev\" ] && mv \"$prev\" \"$target\" 2>/dev/null || true; rm -f \"$next\"; fi"
+);
+
+/// Removes stale version directories in `cache/app-update/staged/` before
+/// staging a new update into `stage_dir`.
+pub(crate) fn prune_staged_siblings(stage_dir: &Path) {
+    let Some(parent) = stage_dir.parent() else {
+        return;
+    };
+    let Ok(entries) = fs::read_dir(parent) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path == stage_dir {
+            continue;
+        }
+        if fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_dir()) {
+            let _ = fs::remove_dir_all(&path);
+        } else {
+            let _ = fs::remove_file(&path);
+        }
+    }
+}
+
 /// Extracts a verified `.app.tar.gz` into `stage_dir` and validates the
 /// resulting `anclav.app` binaries, code signature, and VMM hypervisor
 /// entitlement before allowing installation.
@@ -203,6 +143,7 @@ pub fn stage_and_verify_app_bundle(archive: &Path, stage_dir: &Path) -> CommandR
     use std::io::Read as _;
     use std::os::unix::fs::PermissionsExt;
 
+    prune_staged_siblings(stage_dir);
     let _ = fs::remove_dir_all(stage_dir);
     fs::create_dir_all(stage_dir)?;
     let mut header = [0u8; 4];
@@ -223,6 +164,7 @@ pub fn stage_and_verify_app_bundle(archive: &Path, stage_dir: &Path) -> CommandR
 
 #[cfg(target_os = "macos")]
 pub fn stage_and_verify_app_bundle(archive: &Path, stage_dir: &Path) -> CommandResult<PathBuf> {
+    prune_staged_siblings(stage_dir);
     let _ = fs::remove_dir_all(stage_dir);
     fs::create_dir_all(stage_dir)?;
     let status = Command::new("/usr/bin/tar")
@@ -291,6 +233,8 @@ fn verify_macos_bundle_signature(app: &Path) -> CommandResult<()> {
 /// bundle, clears any quarantine xattr, and reopens `current_app`.
 #[cfg(target_os = "macos")]
 pub fn spawn_replace_and_relaunch(current_app: &Path, staged_app: &Path) -> CommandResult<()> {
+    use std::os::unix::process::CommandExt;
+
     let parent = current_app.parent().ok_or_else(|| {
         CommandError::new(Code::AppUpdate)
             .with("why", "malformed")
@@ -306,30 +250,14 @@ pub fn spawn_replace_and_relaunch(current_app: &Path, staged_app: &Path) -> Comm
         let _ = fs::remove_dir_all(&sibling);
         return Err(CommandError::failed("failed to stage update next to anclav.app"));
     }
-    let script = concat!(
-        "pid=\"$1\"; target=\"$2\"; next=\"$3\"; prev=\"${target}.prev\"; ",
-        "i=0; while kill -0 \"$pid\" 2>/dev/null && [ \"$i\" -lt 150 ]; do sleep 0.1; i=$((i+1)); done; ",
-        "rm -rf \"$prev\"; ",
-        "if mv \"$target\" \"$prev\"; then ",
-        "  if mv \"$next\" \"$target\"; then ",
-        "    /usr/bin/xattr -dr com.apple.quarantine \"$target\" 2>/dev/null || true; ",
-        "    rm -rf \"$prev\"; ",
-        "    /usr/bin/open -n \"$target\"; ",
-        "  else ",
-        "    mv \"$prev\" \"$target\" 2>/dev/null || true; ",
-        "    rm -rf \"$next\"; ",
-        "  fi; ",
-        "else ",
-        "  rm -rf \"$next\"; ",
-        "fi"
-    );
+    let staged_dir = staged_app.parent().unwrap_or_else(|| Path::new(""));
     Command::new("/bin/sh")
-        .arg("-c")
-        .arg(script)
-        .arg("--")
+        .args(["-c", MACOS_RELAUNCH_SCRIPT, "--"])
         .arg(std::process::id().to_string())
         .arg(current_app)
         .arg(&sibling)
+        .arg(staged_dir)
+        .process_group(0)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -340,6 +268,7 @@ pub fn spawn_replace_and_relaunch(current_app: &Path, staged_app: &Path) -> Comm
 #[cfg(target_os = "linux")]
 pub fn spawn_replace_and_relaunch(current_app: &Path, staged_app: &Path) -> CommandResult<()> {
     use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::process::CommandExt;
 
     let parent = current_app.parent().ok_or_else(|| {
         CommandError::new(Code::AppUpdate)
@@ -350,19 +279,14 @@ pub fn spawn_replace_and_relaunch(current_app: &Path, staged_app: &Path) -> Comm
     let _ = fs::remove_file(&sibling);
     fs::copy(staged_app, &sibling)?;
     fs::set_permissions(&sibling, fs::Permissions::from_mode(0o755))?;
-    let script = concat!(
-        "pid=\"$1\"; target=\"$2\"; next=\"$3\"; prev=\"${target}.prev\"; ",
-        "i=0; while kill -0 \"$pid\" 2>/dev/null && [ \"$i\" -lt 150 ]; do sleep 0.1; i=$((i+1)); done; ",
-        "rm -f \"$prev\"; ",
-        "if mv \"$target\" \"$prev\" && mv \"$next\" \"$target\"; then ",
-        "  rm -f \"$prev\"; \"$target\" </dev/null >/dev/null 2>&1 & ",
-        "else [ -e \"$prev\" ] && mv \"$prev\" \"$target\" 2>/dev/null || true; rm -f \"$next\"; fi"
-    );
+    let staged_dir = staged_app.parent().unwrap_or_else(|| Path::new(""));
     Command::new("/bin/sh")
-        .args(["-c", script, "--"])
+        .args(["-c", LINUX_RELAUNCH_SCRIPT, "--"])
         .arg(std::process::id().to_string())
         .arg(current_app)
         .arg(&sibling)
+        .arg(staged_dir)
+        .process_group(0)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -378,19 +302,5 @@ pub fn spawn_replace_and_relaunch(_current_app: &Path, _staged_app: &Path) -> Co
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn installable_bundle_detection_accepts_writable_app_and_rejects_dev_bin() {
-        let tmp = tempfile::tempdir().unwrap();
-        let exe = tmp.path().join("anclav.app/Contents/MacOS/anclav-desktop");
-        fs::create_dir_all(exe.parent().unwrap()).unwrap();
-        assert_eq!(
-            installable_app_bundle_for(&exe),
-            Some(tmp.path().join("anclav.app"))
-        );
-        let dev_bin = tmp.path().join("target/release/anclav-desktop");
-        assert_eq!(installable_app_bundle_for(&dev_bin), None);
-    }
-}
+#[path = "app_update_install_tests.rs"]
+mod tests;

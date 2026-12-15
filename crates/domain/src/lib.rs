@@ -202,11 +202,11 @@ pub use resources::{ResourceError, ResourceLimits, ResourceWarning, Resources, S
 pub use secrets::{ExitSecrets, ProfileSecrets, PublicExit, PublicProxy, PublicWireGuard};
 pub use server::{
     Arch, KeyName, Location, PublicKey, SERVER_NAME_MAX, SSH_PORT, Server, ServerError, ServerHost, ServerId,
-    ServerKey, ServerName, ServerUser,
+    ServerKey, ServerMode, ServerName, ServerUser,
 };
 pub use server_health::{
-    CPU_SPOOF_MIN_KERNEL, FREE_MIN_GIB, Kvm, PROBE, ServerFacts, ServerHealth, ServerHop, ServerProblem,
-    parse_boot_id, parse_kernel_version, probe,
+    CPU_SPOOF_MIN_KERNEL, DIRECT_FREE_MIN_GIB, FREE_MIN_GIB, Kvm, PROBE, ServerFacts, ServerHealth,
+    ServerHop, ServerProblem, parse_boot_id, parse_kernel_version, probe,
 };
 pub use server_machine::{CryptState, MachineCommand, MachineReport, UnitState, machine_command};
 pub use server_part::{

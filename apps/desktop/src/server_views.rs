@@ -2,7 +2,7 @@
 
 use anclav_app::{AppError, DiscoveredSshHost, ProfileStore};
 use anclav_domain::{
-    Profile, Server, ServerError, ServerFacts, ServerHealth, ServerHop, ServerKey, ServerProblem,
+    Profile, Server, ServerError, ServerFacts, ServerHealth, ServerHop, ServerKey, ServerMode, ServerProblem,
 };
 use serde::Serialize;
 
@@ -25,6 +25,16 @@ pub struct ServerView {
     pub is_root: bool,
     /// Names of profiles hosted on this server.
     pub profiles: Vec<String>,
+    /// Default runtime mode chosen for new profiles (`micro_vm` or `direct_host`).
+    pub default_mode: Option<ServerMode>,
+    /// Whether this server supports full KVM microVMs.
+    pub supports_micro_vm: bool,
+    /// Whether this server supports Direct VPS mode (1 VPS = 1 profile, no `/dev/kvm`).
+    pub supports_direct_host: bool,
+    /// Whether any profile hosted on this server currently runs in `DirectHost` mode.
+    pub has_direct_profile: bool,
+    /// Problems that block Direct VPS mode (separate from KVM problems).
+    pub direct_problems: Vec<&'static str>,
     /// A key pair's name in `~/.ssh`; none for a key in the Keychain.
     pub own_key: Option<String>,
     /// The public half of a key in the Keychain, for `authorized_keys`.
@@ -166,6 +176,14 @@ pub fn view(s: &Server) -> ServerView {
         user: s.user.to_string(),
         is_root: s.is_root(),
         profiles: Vec::new(),
+        default_mode: if s.is_root() { None } else { s.default_mode() },
+        supports_micro_vm: !s.is_root() && s.supports(ServerMode::MicroVm),
+        supports_direct_host: !s.is_root() && s.supports(ServerMode::DirectHost),
+        has_direct_profile: false,
+        direct_problems: match &s.health {
+            ServerHealth::Checked { facts } => facts.direct_problems().into_iter().map(problem).collect(),
+            _ => Vec::new(),
+        },
         own_key: match &s.key {
             ServerKey::Own(name) => Some(name.to_string()),
             ServerKey::Keychain(_) => None,
@@ -204,11 +222,12 @@ pub(super) fn view_keyed_with_profiles(
         .ok()
         .flatten()
         .map(|k| format!("{} {}", k.kind, k.fingerprint));
-    let mut hosted: Vec<String> = profiles
+    let hosted_profiles: Vec<&Profile> = profiles
         .iter()
         .filter(|p| p.location.server() == Some(&s.id))
-        .map(|p| p.name.clone())
         .collect();
+    v.has_direct_profile = hosted_profiles.iter().any(|p| p.is_direct_host());
+    let mut hosted: Vec<String> = hosted_profiles.into_iter().map(|p| p.name.clone()).collect();
     hosted.sort();
     v.profiles = hosted;
     v
@@ -251,6 +270,14 @@ pub fn command_error(e: &AppError) -> CommandError {
         AppError::ServerUnusable(name) => CommandError::new(Code::ServerUnusable).with("name", name),
         AppError::ServerInUse { profiles, .. } => {
             CommandError::new(Code::ServerInUse).with("profiles", profiles.join(", "))
+        }
+        AppError::ServerDirectHostLimit { server, existing } => {
+            CommandError::new(Code::ServerDirectHostLimit)
+                .with("name", server)
+                .with("existing", existing)
+        }
+        AppError::DirectHostUnsupported { feature } => {
+            CommandError::new(Code::DirectHostUnsupported).with("feature", feature)
         }
         AppError::NoServerPart { arch } => CommandError::new(Code::NoServerPart).with("arch", arch),
         AppError::ServerPartFailed { server, step, said } => {

@@ -307,6 +307,7 @@ fn new_creates_profile_in_folder_and_encrypted_on_server_end_to_end() {
         &new_cmd::NewArgs {
             name: "LocalOps".into(),
             server: None,
+            mode: None,
             encrypted: false,
             folder: Some(folder.id.as_str().into()),
             agents: None,
@@ -327,6 +328,7 @@ fn new_creates_profile_in_folder_and_encrypted_on_server_end_to_end() {
         &new_cmd::NewArgs {
             name: "LocalEnc".into(),
             server: None,
+            mode: None,
             encrypted: true,
             folder: Some(folder.id.to_string()),
             agents: None,
@@ -379,6 +381,7 @@ fn new_creates_profile_in_folder_and_encrypted_on_server_end_to_end() {
         &new_cmd::NewArgs {
             name: "EncRemote".into(),
             server: Some(sid.as_str().into()),
+            mode: None,
             encrypted: true,
             folder: Some(folder.id.as_str().into()),
             agents: Some(server::OnOff::Off),

@@ -135,4 +135,51 @@ export const koServers: Record<string, string> = {
   'Add {user} to the kvm group, then log in again:': '{user}을(를) kvm 그룹에 추가한 다음 다시 로그인하세요:',
   'Machines run as the user’s services. Enable lingering for {user}:': '머신은 사용자 서비스로 실행됩니다. {user}의 lingering을 활성화하세요:',
   '«Install» turns lingering on; if the server refuses, run for {user}:': '«설치»가 lingering을 켭니다. 서버가 거부하면 {user}에 대해 다음을 실행하세요:',
+  'Connect a remote server': '원격 서버 연결',
+  'No local VM runtime installed. Remote servers work without it.':
+    '로컬 VM 런타임이 설치되지 않았습니다. 원격 서버는 없이도 사용할 수 있습니다.',
+  'No VM runtime installed yet. Finish setup or connect a remote server.':
+    '아직 VM 런타임이 설치되지 않았습니다. 설정을 완료하거나 원격 서버를 연결하세요.',
+  'KVM · MicroVMs': 'KVM · 마이크로 VM',
+  'Direct VPS': 'Direct VPS',
+  'Direct VPS · 1 profile': 'Direct VPS · 1개 프로필',
+  'Direct VPS network · Host Vault proxy': 'Direct VPS 네트워크 · 호스트 Vault 프록시',
+  'Server': '서버',
+  '1 profile per VPS': 'VPS당 1개 프로필',
+  'Host hardware': '호스트 하드웨어',
+  'Uses VPS CPU, RAM, and disk directly. MicroVM resource sizing and microVM disk encryption require KVM.':
+    'VPS의 CPU, RAM, 디스크를 직접 사용합니다. 마이크로 VM 리소스 설정과 디스크 암호화는 KVM이 필요합니다.',
+  'Direct VPS network': 'Direct VPS 네트워크',
+  'VPS address': 'VPS 주소',
+  'Outbound traffic uses the VPS network directly (no smoltcp fail-closed virtual NIC).':
+    '외부 트래픽이 VPS 네트워크를 직접 사용합니다(smoltcp fail-closed 가상 NIC 없음).',
+  'Host Vault proxy': '호스트 Vault 프록시',
+  'API keys stay strictly in host RAM and are injected over an authenticated SSH reverse tunnel.':
+    'API 키는 호스트 RAM에만 보관되며 인증된 SSH 리버스 터널을 통해 주입됩니다.',
+  'Bridge listening TCP servers on the VPS to 127.0.0.1 on this computer over SSH.':
+    'VPS에서 수신 중인 TCP 서버를 SSH를 통해 이 컴퓨터의 127.0.0.1로 전달합니다.',
+  'Open Ports': '포트 열기',
+  'Per-VM WireGuard, SOCKS5, and Tor fail-closed exits require a KVM microVM.':
+    'VM별 WireGuard, SOCKS5, Tor fail-closed 출구는 KVM 마이크로 VM이 필요합니다.',
+  'One-way SSH tunnel (this computer 127.0.0.1 → VPS loopback). The VPS still cannot reach this computer or its network.':
+    '단방향 SSH 터널(이 컴퓨터 127.0.0.1 → VPS 루프백). VPS는 이 컴퓨터나 그 네트워크에 접근할 수 없습니다.',
+  'Requires microVM (KVM)': '마이크로 VM (KVM) 필요',
+  'Direct VPS mode: browser traffic exits directly through the VPS network (no smoltcp fail-closed exit). Hardware MIDR_EL1 and Font ISO mounts require a KVM microVM.':
+    'Direct VPS 모드: 브라우저 트래픽이 VPS 네트워크를 통해 직접 나갑니다(smoltcp fail-closed 출구 없음). 하드웨어 MIDR_EL1 및 Font ISO 마운트는 KVM 마이크로 VM이 필요합니다.',
+  'Direct VPS mode (no /dev/kvm)': 'Direct VPS 모드 (/dev/kvm 없음)',
+  'Direct VPS mode (Advanced)': 'Direct VPS 모드 (고급)',
+  'Run 1 profile directly on this server without a KVM microVM.':
+    'KVM 마이크로 VM 없이 이 서버에서 1개 프로필을 직접 실행합니다.',
+  'Remote servers support full KVM microVMs or Direct VPS mode (1 profile per standard Linux VPS without /dev/kvm).':
+    '원격 서버는 전체 KVM 마이크로 VM 또는 Direct VPS 모드(/dev/kvm 없는 일반 Linux VPS당 1개 프로필)를 지원합니다.',
+  'No servers yet. Connect a Linux KVM server for multiple isolated microVMs, or any Linux VPS without KVM for Direct VPS mode (1 profile per VPS).':
+    '아직 서버가 없습니다. 여러 격리 마이크로 VM에는 Linux KVM 서버를, KVM이 없는 일반 Linux VPS에는 Direct VPS 모드(VPS당 1개 프로필)를 연결하세요.',
+  '1 VPS = 1 profile. Active: VPS isolation, .git/hooks quarantine, host Vault proxy & Request journal, Terminal, Files, Projects, Ports, Processes, Vault, AI agents & userspace Camoufox browser. Unavailable: multi-profile microVMs, VM sizing/encryption, fail-closed smoltcp exit & hardware Device Identity.':
+    '1 VPS = 1개 프로필. 활성: VPS 격리, .git/hooks 격리, 호스트 Vault 프록시 및 요청 저널, 터미널, 파일, 프로젝트, 포트, 프로세스, Vault, AI 에이전트 및 사용자 공간 Camoufox 브라우저. 미지원: 다중 마이크로 VM, VM 리소스/암호화, fail-closed smoltcp 출구 및 하드웨어 Device Identity.',
+  'Direct VPS mode (1 profile per VPS): runs directly on the server with host Vault proxy & Request journal, .git/hooks quarantine, Terminal, Files, Ports, Processes, Vault, AI agents & userspace Camoufox browser. Uses the VPS network directly; microVM sizing, disk encryption & hardware Device Identity require KVM.':
+    'Direct VPS 모드(VPS당 1개 프로필): 호스트 Vault 프록시 및 요청 저널, .git/hooks 격리, 터미널, 파일, 포트, 프로세스, Vault, AI 에이전트 및 사용자 공간 Camoufox 브라우저와 함께 서버에서 직접 실행됩니다. VPS 네트워크를 직접 사용하며 마이크로 VM 리소스 설정, 디스크 암호화 및 하드웨어 Device Identity는 KVM이 필요합니다.',
+  '«{name}» runs in Direct VPS mode and already hosts «{existing}» (1 profile per VPS).':
+    '“{name}”은(는) Direct VPS 모드로 실행 중이며 이미 “{existing}”을(를) 호스팅하고 있습니다(VPS당 1개 프로필).',
+  '{feature} is not available in Direct VPS mode.':
+    '{feature}은(는) Direct VPS 모드에서 사용할 수 없습니다.',
 }

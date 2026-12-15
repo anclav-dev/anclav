@@ -15,6 +15,18 @@ pub fn backoff(failures: u32) -> Duration {
     Duration::from_secs(BACKOFF_S[i.min(BACKOFF_S.len() - 1)])
 }
 
+/// A reverse Unix-socket forward (`ssh -R <remote_run>/api-proxy-<gen>.sock:<local>`)
+/// that rotates its remote socket filename on every reconnect so `StreamLocalBindUnlink no`
+/// on Ubuntu/Debian VPSs never causes bind failures after host sleep/wake (ADR 0032).
+#[derive(Debug, Clone)]
+pub struct ReverseForward {
+    pub local: PathBuf,
+    pub remote_run: String,
+    pub active_remote: Option<String>,
+    pub forwarded_on: u64,
+    pub sock_gen: u64,
+}
+
 /// One server's connection as the app last saw it.
 #[derive(Debug, Default)]
 pub struct Link {
@@ -31,6 +43,8 @@ pub struct Link {
     pub generation: u64,
     /// The generation each forward was last set on.
     pub forwarded_on: Vec<u64>,
+    /// Reverse forwards (VPS -> host `vault_proxy`), restored automatically on reconnect.
+    pub reverse_forwards: Vec<ReverseForward>,
 }
 
 impl Link {
@@ -101,6 +115,58 @@ impl Link {
             if self.forwards[i].0.starts_with(dir) {
                 removed.push(self.forwards.remove(i));
                 self.forwarded_on.remove(i);
+            } else {
+                i += 1;
+            }
+        }
+        removed
+    }
+
+    /// Remembers a reverse forward (`vault_proxy`); true when it must be set on this connection.
+    pub fn want_reverse(&mut self, local: PathBuf, remote_run: String) -> bool {
+        match self.reverse_forwards.iter_mut().find(|r| r.local == local) {
+            Some(entry) if entry.remote_run == remote_run => entry.forwarded_on != self.generation,
+            Some(entry) => {
+                entry.remote_run = remote_run;
+                entry.forwarded_on = 0;
+                true
+            }
+            None => {
+                self.reverse_forwards.push(ReverseForward {
+                    local,
+                    remote_run,
+                    active_remote: None,
+                    forwarded_on: 0,
+                    sock_gen: 0,
+                });
+                true
+            }
+        }
+    }
+
+    /// Reverse forwards not yet attached on the current `ControlMaster` generation.
+    pub fn pending_reverse(&self) -> Vec<(PathBuf, String, u64)> {
+        self.reverse_forwards
+            .iter()
+            .filter(|r| r.forwarded_on != self.generation)
+            .map(|r| (r.local.clone(), r.remote_run.clone(), r.sock_gen))
+            .collect()
+    }
+
+    pub fn set_reverse(&mut self, local: &std::path::Path, active_remote: String, sock_gen: u64) {
+        if let Some(entry) = self.reverse_forwards.iter_mut().find(|r| r.local == local) {
+            entry.active_remote = Some(active_remote);
+            entry.forwarded_on = self.generation;
+            entry.sock_gen = sock_gen;
+        }
+    }
+
+    pub fn forget_reverse_under(&mut self, dir: &std::path::Path) -> Vec<ReverseForward> {
+        let mut removed = Vec::new();
+        let mut i = 0;
+        while i < self.reverse_forwards.len() {
+            if self.reverse_forwards[i].local.starts_with(dir) {
+                removed.push(self.reverse_forwards.remove(i));
             } else {
                 i += 1;
             }

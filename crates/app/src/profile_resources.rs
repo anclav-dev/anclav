@@ -1,6 +1,6 @@
 //! What the computer gives a profile's machine: its cores, memory and disk.
 
-use anclav_domain::{Profile, ProfileId, ResourceLimits, ResourceWarning, Resources, SizeRange};
+use anclav_domain::{Profile, ProfileId, ResourceLimits, ResourceWarning, Resources, ServerMode, SizeRange};
 
 use super::{ProfileService, changed};
 use crate::error::{AppError, StepExt};
@@ -77,12 +77,13 @@ impl<S: ProfileStore, H: HostInfo, V: SecretVault> ProfileService<'_, S, H, V> {
     }
 }
 
-/// Optional module flags chosen when creating a new profile.
+/// Optional module flags and runtime mode chosen when creating a new profile.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NewProfileOptions {
     pub persona_enabled: bool,
     pub agents_enabled: bool,
     pub vault_enabled: bool,
+    pub runtime_mode: ServerMode,
 }
 
 impl Default for NewProfileOptions {
@@ -91,6 +92,7 @@ impl Default for NewProfileOptions {
             persona_enabled: false,
             agents_enabled: true,
             vault_enabled: false,
+            runtime_mode: ServerMode::MicroVm,
         }
     }
 }
@@ -107,13 +109,23 @@ pub(super) fn new_profile(
     folder: Option<anclav_domain::FolderId>,
     options: NewProfileOptions,
 ) -> Profile {
+    let direct = options.runtime_mode.is_direct_host() && !location.is_local();
+    let runtime_mode = if direct {
+        ServerMode::DirectHost
+    } else {
+        ServerMode::MicroVm
+    };
     Profile {
         id,
         name,
         device,
         resources,
         device_revision: 1,
-        exit: anclav_domain::PublicExit::None,
+        exit: if direct {
+            anclav_domain::PublicExit::System
+        } else {
+            anclav_domain::PublicExit::None
+        },
         entry: anclav_domain::EntryOverride::Inherit,
         exit_pin: anclav_domain::ExitPin::Off,
         projects: vec![],
@@ -129,13 +141,14 @@ pub(super) fn new_profile(
         endpoint_keys: std::collections::BTreeSet::new(),
         variables: std::collections::BTreeSet::new(),
         location,
-        encrypted,
+        runtime_mode,
+        encrypted: !direct && encrypted,
         journal: anclav_domain::JournalSettings::default(),
         folder,
         icon: None,
         color: None,
         host_build_mode: anclav_domain::HostBuildMode::Off,
-        persona_enabled: options.persona_enabled,
+        persona_enabled: !direct && options.persona_enabled,
         agents_enabled: options.agents_enabled,
         vault_enabled: options.vault_enabled,
         pinned_ports: Vec::new(),

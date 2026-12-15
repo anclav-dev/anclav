@@ -98,7 +98,7 @@ fn a_version_already_unpacked_is_not_sent_again() {
 #[test]
 fn a_server_machines_cannot_run_on_gets_nothing() {
     let w = World::default();
-    let id = w.server(&GOOD.replace("kvm=usable", "kvm=missing"));
+    let id = w.server(&GOOD.replace("systemd_user=yes", "systemd_user=no"));
     let (done, _) = w.install(&id);
     assert!(matches!(done, Err(AppError::ServerUnusable(name)) if name == "box"));
     assert!(w.remote.scripts.borrow().is_empty());

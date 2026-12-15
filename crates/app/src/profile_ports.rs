@@ -18,7 +18,7 @@ impl<S: ProfileStore, H: HostInfo, V: SecretVault> ProfileService<'_, S, H, V> {
         runtime: &impl MachineRuntime,
     ) -> Result<Profile, AppError> {
         let (profile, ()) = update(self.store, id, |profile| {
-            if !profile.location.is_local() {
+            if !profile.location.is_local() && !profile.is_direct_host() {
                 return Err(AppError::OnServer(id.clone()));
             }
             profile.pinned_ports = set_pinned_port(&profile.pinned_ports, port, pinned)?;
