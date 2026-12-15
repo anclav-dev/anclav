@@ -13,6 +13,7 @@ import { useLoad } from '~/shared/lib/use-load'
 import { isPersonaEnabled } from '~/shared/profile-modes'
 import { InlineButton } from '~/shared/ui/button'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '~/shared/ui/collapsible'
+import { ConfirmDialog } from '~/shared/ui/confirm-dialog'
 import { showError } from '~/shared/ui/error-toast'
 import { SettingsRow, SettingsSection } from '~/shared/ui/settings/settings-layout'
 import { RowsSkeleton } from '~/shared/ui/skeleton'
@@ -20,6 +21,7 @@ import { Spinner } from '~/shared/ui/spinner'
 import { Switch } from '~/shared/ui/switch'
 import { Tabs, TabsCount, TabsList, TabsPanel, TabsTab } from '~/shared/ui/tabs'
 import { showToast } from '~/shared/ui/toast'
+import { VisibleText } from '~/shared/ui/visible-text'
 
 import { BrowserAddonsSection } from './BrowserAddonsSection'
 import { BrowserHeaderActions, SavedField } from './BrowserControls'
@@ -28,6 +30,8 @@ import {
   BrowserFingerprintTab, type BrowserRowKey, type BrowserRowsCtx,
 } from './BrowserFingerprintTab'
 import { BrowserNotInstalled, BrowserTabMenu } from './BrowserInstall'
+import { useEndingGuard } from './useEndingGuard'
+import { useMachine } from './useMachine'
 
 type BrowserTab = 'general' | 'fingerprint' | 'addons'
 
@@ -51,15 +55,38 @@ export function BrowserSection({
   onOpenTransfer?: (transferId: string, profileId?: string | null) => void
   onOpenExtensionSettings?: () => void
 }) {
-  if (!profile.components.includes('browser')) return <BrowserNotInstalled profile={profile} onChange={onChange} />
+  const [askRestart, setAskRestart] = useState(false)
+  const machine = useMachine(profile.id, profile.state)
+  const guard = useEndingGuard(profile.id, machine.act, machine.restart)
   return (
-    <BrowserSettings
-      profile={profile}
-      onChange={onChange}
-      hideRemoveMenu={hideRemoveMenu}
-      onOpenTransfer={onOpenTransfer}
-      onOpenExtensionSettings={onOpenExtensionSettings}
-    />
+    <>
+      {profile.components.includes('browser') ? (
+        <BrowserSettings
+          profile={profile}
+          onChange={onChange}
+          hideRemoveMenu={hideRemoveMenu}
+          onOpenTransfer={onOpenTransfer}
+          onOpenExtensionSettings={onOpenExtensionSettings}
+        />
+      ) : (
+        <BrowserNotInstalled
+          profile={profile}
+          onChange={onChange}
+          onInstalledRunning={() => setAskRestart(true)}
+        />
+      )}
+      <ConfirmDialog
+        open={askRestart}
+        title={t('Restart the machine now?')}
+        action={t('Restart now')}
+        cancel={t('Later')}
+        onClose={() => setAskRestart(false)}
+        onConfirm={guard.restart}
+      >
+        {t('The machine gets the browser when it starts again.')}
+      </ConfirmDialog>
+      {guard.dialog}
+    </>
   )
 }
 
@@ -90,9 +117,10 @@ function BrowserSettings({
   }
   if (!shown) {
     return state.status === 'error'
-      ? <p className="text-sm text-destructive-foreground">{state.message}</p>
+      ? <p className="text-sm text-destructive-foreground"><VisibleText text={state.message} /></p>
       : <RowsSkeleton rows={8} />
   }
+  const isLocal = profile.location === 'local'
   const takeFonts = (system: FontSystem, opts?: { auto?: boolean }) => {
     api.takeBrowserFonts(profile.id, system, t('Folder of Windows fonts')).then(taken => {
       if (!taken) return
@@ -113,7 +141,8 @@ function BrowserSettings({
       setView(v)
       setRefused(null)
       if (
-        change.setting === 'os'
+        isLocal
+        && change.setting === 'os'
         && change.value !== 'auto'
         && change.value.custom === 'macos'
         && !v.fonts?.taken
@@ -174,7 +203,7 @@ function BrowserSettings({
         zones={zones?.zones ?? null}
         tags={zones ? languageTags(zones.locales) : null}
         onView={setView}
-        takeFonts={isDirectHost ? undefined : takeFonts}
+        takeFonts={isLocal ? takeFonts : undefined}
       />
     </div>
   )
@@ -280,7 +309,7 @@ function SecondaryFingerprintPanel({
 function SessionRows({ rows }: { rows: BrowserRowsCtx }) {
   const { settings: s } = rows.view
   const startPagesError = rows.refused?.row === 'startPages'
-    ? <span role="alert" className="text-destructive-foreground">{rows.refused.text}</span>
+    ? <span role="alert" className="text-destructive-foreground"><VisibleText text={rows.refused.text} /></span>
     : undefined
   return (
     <SettingsSection title={t('Session')} icon={<PlayIcon aria-hidden />}>

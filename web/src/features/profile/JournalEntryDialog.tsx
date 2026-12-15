@@ -49,7 +49,7 @@ export function JournalEntryDialog({ profileId, row }: { profileId: string; row:
       <DialogPanel>
         {entry === undefined ? <RowsSkeleton rows={8} label={t('Loading the request')} />
           : entry === null ? <span className="text-xs text-muted-foreground">{t('This request is no longer in the journal.')}</span>
-            : 'error' in entry ? <span className="text-xs text-muted-foreground">{entry.error}</span>
+            : 'error' in entry ? <span className="text-xs text-muted-foreground"><VisibleText text={entry.error} /></span>
               : (
                 <Tabs value={side} onValueChange={setSide}>
                   <TabsList>

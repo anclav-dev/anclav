@@ -82,3 +82,75 @@ fn browser_tool_respects_enable_and_user_pause_state() {
     assert!(!is_err, "{status2}");
     assert_eq!(status2["paused"], false);
 }
+
+#[test]
+fn browser_inspect_target_uses_live_status_for_remote_profiles() {
+    use anclav_app::NewProfileOptions;
+    use anclav_domain::{Location, ServerId, ServerMode};
+
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = Ctx::for_tests(dir.path());
+    enable_mcp(&ctx);
+    let mut rng = StdRng::seed_from_u64(107);
+    let svc = ctx.profile_service();
+    let remote = svc
+        .create_in_folder_with_options(
+            "DirectBrowser",
+            svc.draw(&mut rng),
+            svc.new_resources(),
+            Location::Server(ServerId::try_from("0123456789abcdef").unwrap()),
+            None,
+            NewProfileOptions {
+                runtime_mode: ServerMode::DirectHost,
+                ..NewProfileOptions::default()
+            },
+        )
+        .unwrap();
+
+    // `reported_status_for` returns cached Stopped without checking the server,
+    // whereas `status_for` probes the remote runtime (and surfaces the missing server error).
+    assert!(matches!(
+        ctx.runtime.reported_status_for(&remote).unwrap(),
+        anclav_app::RuntimeStatus::Stopped { .. }
+    ));
+    let (msg, is_err) = call_tool(
+        &ctx,
+        1,
+        "browser",
+        &json!({ "action": "status", "id": remote.id.as_str() }),
+    );
+    assert!(
+        is_err,
+        "inspect_target must call status_for instead of reported_status_for: {msg}"
+    );
+    assert!(
+        msg.as_str().unwrap().contains("server"),
+        "expected remote status_for lookup error, got: {msg}"
+    );
+    assert!(ctx.secrets_prepared());
+}
+
+#[test]
+fn mcp_profiles_create_rejects_encrypted_with_direct_mode() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = Ctx::for_tests(dir.path());
+    enable_mcp(&ctx);
+
+    let (msg, is_err) = call_tool(
+        &ctx,
+        1,
+        "profiles",
+        &json!({
+            "action": "create",
+            "name": "DirectEnc",
+            "server": "vps1",
+            "mode": "direct",
+            "encrypted": true
+        }),
+    );
+    assert!(is_err, "encrypted + direct mode must fail: {msg}");
+    assert!(
+        msg.as_str().unwrap().contains("Direct VPS"),
+        "expected DirectHostUnsupported error, got: {msg}"
+    );
+}

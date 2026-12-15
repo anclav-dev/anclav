@@ -28,7 +28,7 @@ import { AddProjectDialog } from './AddProjectDialog'
 import { AppIcon, ConnectHandoffBox } from './ConnectHandoffBox'
 import { copySshCommand, openInTerminal } from './connect'
 import {
-  appRoleDescription, findAddedProject, guestHomePath, splitExternalApps,
+  appRoleDescription, findAddedProject, guestHomePath, resolveDirectHostHome, splitExternalApps,
 } from './connect-editor-model'
 import { useProjects } from './useProjects'
 
@@ -108,7 +108,8 @@ function useConnectLaunch(
     const req = ++reqRef.current
     setConnectingId(app.id)
     try {
-      const res = await api.connectExternalApp(profile.id, app.id, selectedPath)
+      const guestPath = selectedPath.startsWith('/') ? selectedPath : undefined
+      const res = await api.connectExternalApp(profile.id, app.id, guestPath)
       if (req !== reqRef.current) return
       if (res.directRemote) rememberLastEditor(app.id)
       setResolvedAlias(res.sshAlias)
@@ -140,6 +141,25 @@ function useConnectLaunch(
   }
 }
 
+function useHomePath(profile: ProfileDetail, open: boolean): string {
+  const { id, name, state, serverName, runtimeMode } = profile
+  const isDirect = runtimeMode === 'direct_host'
+  const [resolved, setResolved] = useState<{ key: string; path: string } | null>(null)
+  const key = `${id}:${state}:${serverName ?? ''}`
+  useEffect(() => {
+    if (!open || !isDirect) return
+    let live = true
+    void resolveDirectHostHome({ id, name, state, serverName }).then(path => {
+      if (live && path) setResolved({ key, path })
+    })
+    return () => { live = false }
+  }, [open, isDirect, key, id, name, state, serverName])
+  if (!isDirect) return guestHomePath(profile.device.user)
+  return resolved?.key === key ? resolved.path : '~'
+}
+
+const HOME_CHOICE = '__anclav_home__'
+
 function ConnectEditorDialogInner({ profile, open, initialGuestPath, onClose, onProfileChange, onOpenProviders }: {
   profile: ProfileDetail
   open: boolean
@@ -154,8 +174,10 @@ function ConnectEditorDialogInner({ profile, open, initialGuestPath, onClose, on
   const [addOpen, setAddOpen] = useState(false)
   const [tracked, setTracked] = useState({ open, id: profile.id, initial: initialGuestPath })
 
-  const homePath = guestHomePath(profile.device.user)
-  const selectedPath = manualPath ?? projects?.[0]?.guestPath ?? homePath
+  const homePath = useHomePath(profile, open)
+  const selectedPath = manualPath === HOME_CHOICE
+    ? homePath
+    : (manualPath ?? projects?.[0]?.guestPath ?? homePath)
   const flow = useConnectLaunch(profile, open, selectedPath, onProfileChange)
 
   if (tracked.open !== open || tracked.id !== profile.id || tracked.initial !== initialGuestPath) {
@@ -205,7 +227,7 @@ function ConnectEditorDialogInner({ profile, open, initialGuestPath, onClose, on
           </DialogHeader>
           <DialogPanel>
             <FolderPickerBlock projects={projects ?? []} homePath={homePath} selectedPath={selectedPath}
-              onSelect={setManualPath} onAddFolder={() => setAddOpen(true)} />
+              onSelect={p => setManualPath(p === homePath ? HOME_CHOICE : p)} onAddFolder={() => setAddOpen(true)} />
             {flow.selectedApp ? (
               <ConnectHandoffBox
                 app={flow.selectedApp}

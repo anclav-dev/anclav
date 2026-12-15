@@ -1,11 +1,10 @@
 //! Userspace Camoufox + `Xvnc` controller for `DirectHost` VPS profiles (ADR 0032).
 //!
 //! Runs strictly as the non-root VPS user with zero KVM and zero root privileges:
-//! - Starts `Xvnc :<n>` bound to `<run>/view.sock` (mode `0600`, `-AlwaysShared`,
-//!   `-SendCutText=1`, `-AcceptCutText=1`) so the desktop WebSocket viewer and
-//!   `anclav mcp browser` work identically to microVM profiles.
-//! - Starts optional `openbox` (borderless maximized) + userspace `camoufox` from
-//!   `~/.local/share/anclav/browser/camoufox` (or `/opt/browser/camoufox` / `PATH`).
+//! - Generates a per-launch `0o600` `MIT-MAGIC-COOKIE-1` `.Xauthority` file inside
+//!   `run_dir` and passes `-auth` to `Xvnc` + `XAUTHORITY` to `openbox`/`camoufox`.
+//! - Binds `Xvnc :<n>` (`1..=63`) to `<run>/view.sock` (`0o600`, `-AlwaysShared`).
+//! - Prepends hardened base privacy prefs + `network.http.http3.enable` in `user.js`.
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -19,22 +18,24 @@ use anclav_domain::{
 };
 use anclav_guest_protocol::{BrowserCommand, BrowserState};
 use anclav_vmm_protocol::VIEW_SOCKET;
+use rustix::process::{Pid, Signal, kill_process};
 
 use crate::direct_browser_addons::DirectAddons;
 use crate::direct_browser_data::{clear_data, export_cookies, import_cookies};
+use crate::direct_browser_x11::{
+    command_exists, find_camoufox, missing_setup_hint, pick_display, spawn_openbox, write_user_js,
+    write_xauthority,
+};
+use crate::machine::private_dir;
 
-const BROWSER_CACHE_REL: &str = ".local/share/anclav/browser/camoufox";
+const XAUTH_FILE: &str = ".Xauthority";
 const DISPLAY_WAIT: Duration = Duration::from_secs(5);
-const OPENBOX_RC: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
-<openbox_config xmlns="http://openbox.org/3.4/rc">
-  <theme><keepBorder>no</keepBorder></theme>
-  <desktops><number>1</number><firstdesk>1</firstdesk></desktops>
-  <applications><application type="normal"><decor>no</decor><maximized>yes</maximized></application></applications>
-</openbox_config>
-"#;
+const FOX_CLOSE_GRACE: Duration = Duration::from_millis(1500);
+const AUX_CLOSE_GRACE: Duration = Duration::from_millis(500);
 
 struct RunningBrowser {
     display: u8,
+    xauth: PathBuf,
     xvnc: Child,
     wm: Option<Child>,
     fox: Child,
@@ -103,16 +104,15 @@ impl DirectBrowser {
 
     pub(crate) fn close(&mut self) {
         if let Some(mut r) = self.running.take() {
-            let _ = r.fox.kill();
-            let _ = r.fox.wait();
+            terminate_child(&mut r.fox, FOX_CLOSE_GRACE);
             if let Some(mut wm) = r.wm {
-                let _ = wm.kill();
-                let _ = wm.wait();
+                terminate_child(&mut wm, AUX_CLOSE_GRACE);
             }
-            let _ = r.xvnc.kill();
-            let _ = r.xvnc.wait();
+            terminate_child(&mut r.xvnc, AUX_CLOSE_GRACE);
+            let _ = fs::remove_file(&r.xauth);
         }
         let _ = fs::remove_file(self.run_dir.join(VIEW_SOCKET));
+        let _ = fs::remove_file(self.run_dir.join(XAUTH_FILE));
     }
 
     pub(crate) fn handle_data(&mut self, ask: DataAsk) -> Result<DataAnswer, DataRefusal> {
@@ -150,8 +150,9 @@ impl DirectBrowser {
         if let Some(r) = &self.running {
             if let Some(target) = url {
                 let profile_dir = self.home.join(BROWSER_DATA_DIR);
-                let _ = Command::new(&camoufox)
+                if let Ok(mut child) = Command::new(&camoufox)
                     .env("DISPLAY", format!(":{}", r.display))
+                    .env("XAUTHORITY", &r.xauth)
                     .arg("--profile")
                     .arg(&profile_dir)
                     .arg("--new-tab")
@@ -159,7 +160,12 @@ impl DirectBrowser {
                     .stdin(Stdio::null())
                     .stdout(Stdio::null())
                     .stderr(Stdio::null())
-                    .spawn();
+                    .spawn()
+                {
+                    thread::spawn(move || {
+                        let _ = child.wait();
+                    });
+                }
                 self.opened = self.opened.saturating_add(1);
             }
             return;
@@ -168,22 +174,26 @@ impl DirectBrowser {
             self.last_error = Some((missing_setup_hint(true, false), BrowserFault::NotInstalled));
             return;
         }
-        let (display, xvnc) = match spawn_xvnc(&self.run_dir, screen) {
-            Ok(pair) => pair,
+        let profile_dir = self.home.join(BROWSER_DATA_DIR);
+        if let Err(e) = private_dir(&profile_dir) {
+            self.last_error = Some((format!("create browser profile dir: {e}"), BrowserFault::Failed));
+            return;
+        }
+        let (display, xauth, mut xvnc) = match spawn_xvnc(&self.run_dir, screen) {
+            Ok(triple) => triple,
             Err(msg) => {
                 self.last_error = Some((msg, BrowserFault::Failed));
                 return;
             }
         };
 
-        let wm = spawn_openbox(&self.run_dir, display);
-        let profile_dir = self.home.join(BROWSER_DATA_DIR);
-        let _ = fs::create_dir_all(&profile_dir);
+        let mut wm = spawn_openbox(&self.run_dir, display, &xauth);
         write_user_js(&profile_dir, prefs, udp);
 
         let mut fox_cmd = Command::new(&camoufox);
         fox_cmd
             .env("DISPLAY", format!(":{display}"))
+            .env("XAUTHORITY", &xauth)
             .env("CAMOU_CONFIG", config)
             .env("MOZ_DISABLE_CONTENT_SANDBOX", "0")
             .env("MOZ_ENABLE_WAYLAND", "0")
@@ -204,45 +214,81 @@ impl DirectBrowser {
                 self.last_error = None;
                 self.running = Some(RunningBrowser {
                     display,
+                    xauth,
                     xvnc,
                     wm,
                     fox,
                 });
             }
             Err(e) => {
-                let mut xvnc = xvnc;
-                let _ = xvnc.kill();
-                let _ = xvnc.wait();
-                if let Some(mut w) = wm {
-                    let _ = w.kill();
-                    let _ = w.wait();
+                if let Some(mut w) = wm.take() {
+                    terminate_child(&mut w, AUX_CLOSE_GRACE);
                 }
+                terminate_child(&mut xvnc, AUX_CLOSE_GRACE);
+                let _ = fs::remove_file(&xauth);
                 self.last_error = Some((format!("start camoufox: {e}"), BrowserFault::Failed));
             }
         }
     }
 
     fn reap_if_exited(&mut self) {
-        let exited = self
-            .running
-            .as_mut()
-            .is_some_and(|r| r.fox.try_wait().ok().flatten().is_some());
-        if exited {
+        let mut should_close = false;
+        if let Some(r) = self.running.as_mut() {
+            if let Some(wm) = r.wm.as_mut()
+                && wm.try_wait().ok().flatten().is_some()
+            {
+                r.wm = None;
+            }
+            let fox_done = r.fox.try_wait().ok().flatten().is_some();
+            let xvnc_done = r.xvnc.try_wait().ok().flatten().is_some();
+            should_close = fox_done || xvnc_done;
+        }
+        if should_close {
             self.close();
         }
     }
 }
 
-fn spawn_xvnc(run_dir: &Path, screen: (u16, u16)) -> Result<(u8, Child), String> {
+impl Drop for DirectBrowser {
+    fn drop(&mut self) {
+        self.close();
+    }
+}
+
+fn terminate_child(child: &mut Child, grace: Duration) {
+    if child.try_wait().ok().flatten().is_some() {
+        return;
+    }
+    if let Ok(raw) = i32::try_from(child.id())
+        && let Some(pid) = Pid::from_raw(raw)
+    {
+        let _ = kill_process(pid, Signal::TERM);
+        let deadline = Instant::now() + grace;
+        while Instant::now() < deadline {
+            if child.try_wait().ok().flatten().is_some() {
+                return;
+            }
+            thread::sleep(Duration::from_millis(25));
+        }
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+fn spawn_xvnc(run_dir: &Path, screen: (u16, u16)) -> Result<(u8, PathBuf, Child), String> {
     if !command_exists("Xvnc") {
         return Err("Xvnc not found on VPS (install tigervnc-standalone-server)".into());
     }
     let view_sock = run_dir.join(VIEW_SOCKET);
     let _ = fs::remove_file(&view_sock);
-    let display = pick_display();
+    let display = pick_display()?;
+    let xauth = run_dir.join(XAUTH_FILE);
+    write_xauthority(&xauth, display)?;
     let geom = format!("{}x{}", screen.0.max(640), screen.1.max(480));
     let mut xvnc = Command::new("Xvnc")
         .arg(format!(":{display}"))
+        .arg("-auth")
+        .arg(&xauth)
         .args([
             "-geometry",
             &geom,
@@ -276,93 +322,23 @@ fn spawn_xvnc(run_dir: &Path, screen: (u16, u16)) -> Result<(u8, Child), String>
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
-        .map_err(|e| format!("start Xvnc: {e}"))?;
+        .map_err(|e| {
+            let _ = fs::remove_file(&xauth);
+            format!("start Xvnc: {e}")
+        })?;
     let deadline = Instant::now() + DISPLAY_WAIT;
     while !view_sock.exists() && Instant::now() < deadline {
+        if let Ok(Some(status)) = xvnc.try_wait() {
+            let _ = fs::remove_file(&xauth);
+            return Err(format!("Xvnc exited early ({status})"));
+        }
         thread::sleep(Duration::from_millis(25));
     }
     if !view_sock.exists() {
-        let _ = xvnc.kill();
-        let _ = xvnc.wait();
+        terminate_child(&mut xvnc, AUX_CLOSE_GRACE);
+        let _ = fs::remove_file(&xauth);
         return Err("Xvnc did not create view.sock".into());
     }
     let _ = fs::set_permissions(&view_sock, fs::Permissions::from_mode(0o600));
-    Ok((display, xvnc))
-}
-
-fn find_camoufox(home: &Path) -> Option<PathBuf> {
-    for c in [
-        home.join(BROWSER_CACHE_REL),
-        PathBuf::from("/opt/browser/camoufox"),
-    ] {
-        if c.is_file() {
-            return Some(c);
-        }
-    }
-    command_exists("camoufox").then(|| PathBuf::from("camoufox"))
-}
-
-fn command_exists(name: &str) -> bool {
-    Command::new("sh")
-        .args(["-c", "command -v \"$1\" >/dev/null 2>&1", "--", name])
-        .status()
-        .is_ok_and(|s| s.success())
-}
-
-fn pick_display() -> u8 {
-    for d in 1..=9u8 {
-        if !Path::new(&format!("/tmp/.X{d}-lock")).exists() {
-            return d;
-        }
-    }
-    1
-}
-
-fn spawn_openbox(run_dir: &Path, display: u8) -> Option<Child> {
-    if !command_exists("openbox") {
-        return None;
-    }
-    let rc = run_dir.join("openbox-rc.xml");
-    let _ = fs::write(&rc, OPENBOX_RC);
-    Command::new("openbox")
-        .env("DISPLAY", format!(":{display}"))
-        .arg("--config-file")
-        .arg(&rc)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()
-}
-
-fn write_user_js(profile_dir: &Path, prefs: &str, udp: bool) {
-    let mut body = String::from(prefs);
-    if !body.ends_with('\n') && !body.is_empty() {
-        body.push('\n');
-    }
-    body.push_str(if udp {
-        "user_pref(\"network.http.http3.enabled\", true);\n"
-    } else {
-        "user_pref(\"network.http.http3.enabled\", false);\n"
-    });
-    let _ = fs::write(profile_dir.join("user.js"), body);
-}
-
-fn missing_setup_hint(has_camoufox: bool, has_xvnc: bool) -> String {
-    let arch = match std::env::consts::ARCH {
-        "aarch64" => "arm64",
-        _ => "x86_64",
-    };
-    let apt = "sudo apt-get update && sudo apt-get install -y tigervnc-standalone-server openbox sqlite3 unzip curl";
-    let fox = format!(
-        "mkdir -p ~/.local/share/anclav/browser && curl -fsSL https://github.com/daijro/camoufox/releases/latest/download/camoufox-lin.{arch}.zip -o /tmp/camoufox.zip && unzip -oq /tmp/camoufox.zip -d ~/.local/share/anclav/browser && rm -f /tmp/camoufox.zip"
-    );
-    match (has_camoufox, has_xvnc) {
-        (false, false) => {
-            format!("Camoufox and Xvnc are not installed on this VPS. Run in Terminal:\n{apt} && {fox}")
-        }
-        (false, true) => format!("Camoufox is not installed on this VPS. Run in Terminal:\n{fox}"),
-        (true, false) => format!("Xvnc is not installed on this VPS. Run in Terminal:\n{apt}"),
-        (true, true) => "Browser is unavailable on this VPS.".to_owned(),
-    }
+    Ok((display, xauth, xvnc))
 }

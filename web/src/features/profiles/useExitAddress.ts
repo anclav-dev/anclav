@@ -11,6 +11,14 @@ export type ExitAddresses = Record<string, ExitAddress | null>
 export function useExitAddresses(running: string[]): ExitAddresses {
   const [found, setFound] = useState<ExitAddresses>({})
   const key = running.join('\n')
+  const [prevKey, setPrevKey] = useState(key)
+  if (prevKey !== key) {
+    setPrevKey(key)
+    const active = new Set(running)
+    if (Object.keys(found).some(id => !active.has(id))) {
+      setFound(Object.fromEntries(Object.entries(found).filter(([id]) => active.has(id))))
+    }
+  }
   useEffect(() => {
     let live = true
     for (const id of key ? key.split('\n') : []) {

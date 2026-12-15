@@ -1,12 +1,91 @@
 //! A use case's boot plan as the VMM's spec.
 
+use std::fs::File;
+use std::io::Read;
+use std::path::Path;
+
 use anclav_app::{BootEntry, BootMode, BootPlan, HostBuildPlan, IdlePolicy, ProjectPlan};
-use anclav_domain::{EntryConfig, EntryRoute};
+use anclav_domain::{Arch, EntryConfig, EntryRoute, IMAGE_MANIFEST};
 use anclav_guest_protocol::GuestDevice;
 use anclav_vmm_protocol::{
     BlockedName, DiskSpec, HostBuildSpec, JournalSpec, KernelFormat, KernelSpec, NetworkEntrySpec,
     NetworkSpec, ProjectSpec, VmSpec,
 };
+
+const ELF_MAGIC: [u8; 4] = *b"\x7fELF";
+const ARM64_IMAGE_MAGIC: [u8; 4] = *b"ARM\x64";
+const EM_X86_64: u16 = 62;
+const EM_AARCH64: u16 = 183;
+
+/// Maps target CPU architecture to the libkrun kernel format.
+pub const fn kernel_format_for_arch(arch: Arch) -> KernelFormat {
+    match arch {
+        Arch::X86_64 => KernelFormat::Elf,
+        Arch::Arm64 => KernelFormat::Raw,
+    }
+}
+
+/// Architecture of the local host running this binary.
+pub const fn host_arch() -> Arch {
+    if cfg!(target_arch = "x86_64") {
+        Arch::X86_64
+    } else {
+        Arch::Arm64
+    }
+}
+
+/// Detects the guest image's target CPU architecture from its kernel binary
+/// header, sibling `manifest.json`, or `cmdline` `BOOT_IMAGE=` token.
+pub fn detect_image_arch(plan: &BootPlan) -> Option<Arch> {
+    detect_kernel_file_arch(&plan.kernel)
+        .or_else(|| detect_manifest_arch(&plan.kernel))
+        .or_else(|| detect_arch_hint(&plan.cmdline))
+}
+
+fn detect_kernel_file_arch(kernel: &Path) -> Option<Arch> {
+    let mut file = File::open(kernel).ok()?;
+    let mut header = [0u8; 64];
+    let n = file.read(&mut header).ok()?;
+    if n >= 20 && header[0..4] == ELF_MAGIC {
+        let machine = u16::from_le_bytes([header[18], header[19]]);
+        return match machine {
+            EM_X86_64 => Some(Arch::X86_64),
+            EM_AARCH64 => Some(Arch::Arm64),
+            _ => None,
+        };
+    }
+    if n >= 60 && header[56..60] == ARM64_IMAGE_MAGIC {
+        return Some(Arch::Arm64);
+    }
+    None
+}
+
+fn detect_manifest_arch(kernel: &Path) -> Option<Arch> {
+    let manifest_path = kernel.parent()?.join(IMAGE_MANIFEST);
+    let raw = std::fs::read_to_string(manifest_path).ok()?;
+    let val: serde_json::Value = serde_json::from_str(&raw).ok()?;
+    if let Some(rel) = val.get("kernel_release").and_then(serde_json::Value::as_str)
+        && let Some(arch) = detect_arch_hint(rel)
+    {
+        return Some(arch);
+    }
+    match val.get("kernel_format").and_then(serde_json::Value::as_str) {
+        Some("elf") => Some(Arch::X86_64),
+        Some("raw") => Some(Arch::Arm64),
+        _ => None,
+    }
+}
+
+fn detect_arch_hint(text: &str) -> Option<Arch> {
+    let lower = text.to_ascii_lowercase();
+    let has_x86 = lower.contains("amd64") || lower.contains("x86_64");
+    let has_arm = lower.contains("arm64") || lower.contains("aarch64");
+    match (has_x86, has_arm) {
+        (true, false) => Some(Arch::X86_64),
+        (false, true) => Some(Arch::Arm64),
+        _ => None,
+    }
+}
 
 fn entry_spec(entry: &BootEntry) -> NetworkEntrySpec {
     match entry {
@@ -38,8 +117,16 @@ fn entry_spec(entry: &BootEntry) -> NetworkEntrySpec {
 }
 
 /// `host_markers`: what names the person on the computer the VMM runs on
-/// (see [`VmSpec::host_markers`]).
+/// (see [`VmSpec::host_markers`]). Derives `KernelFormat` from the image's
+/// detected architecture, falling back to the local host architecture.
 pub fn vm_spec(plan: &BootPlan, host_markers: Vec<String>) -> VmSpec {
+    let arch = detect_image_arch(plan).unwrap_or_else(host_arch);
+    vm_spec_for_arch(plan, host_markers, arch)
+}
+
+/// Builds a [`VmSpec`] with [`KernelFormat`] derived strictly from `arch`
+/// (`Arch::X86_64` -> `Elf`, `Arch::Arm64` -> `Raw`, never host `cfg!(target_arch)`).
+pub fn vm_spec_for_arch(plan: &BootPlan, host_markers: Vec<String>, arch: Arch) -> VmSpec {
     let g = &plan.guest;
     VmSpec {
         name: plan.name.clone(),
@@ -47,11 +134,7 @@ pub fn vm_spec(plan: &BootPlan, host_markers: Vec<String>) -> VmSpec {
         memory_mib: plan.memory_mib,
         kernel: KernelSpec {
             path: plan.kernel.clone(),
-            format: if cfg!(target_arch = "x86_64") {
-                KernelFormat::Elf
-            } else {
-                KernelFormat::Raw
-            },
+            format: kernel_format_for_arch(arch),
             initrd: Some(plan.initrd.clone()),
             cmdline: plan.cmdline.clone(),
         },
@@ -192,4 +275,54 @@ pub fn projects(plans: &[ProjectPlan]) -> Vec<ProjectSpec> {
             keep_git_identity: p.project.keep_git_identity,
         })
         .collect()
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "unit tests fail by panicking")]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn kernel_format_matches_target_arch_not_host_arch() {
+        assert_eq!(kernel_format_for_arch(Arch::X86_64), KernelFormat::Elf);
+        assert_eq!(kernel_format_for_arch(Arch::Arm64), KernelFormat::Raw);
+    }
+
+    #[test]
+    fn detect_kernel_file_arch_reads_elf_and_arm64_headers() {
+        let dir = tempfile::tempdir().unwrap();
+
+        let x86_kernel = dir.path().join("vmlinuz-x86");
+        let mut elf = [0u8; 64];
+        elf[0..4].copy_from_slice(&ELF_MAGIC);
+        elf[18..20].copy_from_slice(&EM_X86_64.to_le_bytes());
+        std::fs::write(&x86_kernel, elf).unwrap();
+        assert_eq!(detect_kernel_file_arch(&x86_kernel), Some(Arch::X86_64));
+
+        let arm_kernel = dir.path().join("vmlinuz-arm64");
+        let mut raw = [0u8; 64];
+        raw[56..60].copy_from_slice(&ARM64_IMAGE_MAGIC);
+        std::fs::write(&arm_kernel, raw).unwrap();
+        assert_eq!(detect_kernel_file_arch(&arm_kernel), Some(Arch::Arm64));
+
+        let manifest_dir = dir.path().join("img-manifest");
+        std::fs::create_dir_all(&manifest_dir).unwrap();
+        std::fs::write(
+            manifest_dir.join(IMAGE_MANIFEST),
+            r#"{"kernel_release":"6.12.1-deb13-amd64","kernel_format":"elf"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            detect_manifest_arch(&manifest_dir.join("vmlinuz")),
+            Some(Arch::X86_64)
+        );
+        assert_eq!(
+            detect_arch_hint("BOOT_IMAGE=/boot/vmlinuz-6.12.117+deb13-cloud-arm64 root=UUID=1"),
+            Some(Arch::Arm64)
+        );
+        assert_eq!(
+            detect_arch_hint("BOOT_IMAGE=/boot/vmlinuz-6.12.117+deb13-cloud-amd64 root=UUID=1"),
+            Some(Arch::X86_64)
+        );
+    }
 }

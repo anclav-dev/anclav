@@ -2,14 +2,17 @@
 //! `vault_proxy` (`DirectHost` VPS, ADR 0032).
 
 use std::collections::VecDeque;
-use std::io::{self, BufRead, BufReader, Cursor, Read, Write};
+use std::io::{self, BufReader, Cursor, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anclav_domain::{JournalBody, JournalEntry, JournalRow, Outcome, Usage};
 
+use crate::vault_dial::{LineRead, read_bounded_line, strip_line_ending};
+
 const MAX_ROWS: usize = 256;
-const MAX_CHUNKED_BODY: u64 = 64 * 1024 * 1024;
+pub const MAX_BODY_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_CHUNK_LINE: usize = 4 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RequestBody {
@@ -146,6 +149,12 @@ pub fn forward_http<U: Read + Write>(
                 let mut limited = (&mut *client).take(remaining);
                 let n = io::copy(&mut limited, upstream)?;
                 sent = sent.saturating_add(n);
+                if n != remaining {
+                    return Err(io::Error::new(
+                        io::ErrorKind::UnexpectedEof,
+                        "truncated request body",
+                    ));
+                }
             }
         }
         RequestBody::Chunked => {
@@ -181,43 +190,65 @@ fn forward_chunked_body<U: Write>(
 ) -> io::Result<u64> {
     let mut reader = BufReader::new(Cursor::new(leftover).chain(client));
     let mut total = 0u64;
-    let mut line = String::new();
     loop {
-        line.clear();
-        let n = reader.read_line(&mut line)?;
-        if n == 0 {
+        let line = match read_bounded_line(&mut reader, MAX_CHUNK_LINE)? {
+            LineRead::Eof => {
+                return Err(io::Error::new(
+                    io::ErrorKind::UnexpectedEof,
+                    "truncated chunked body",
+                ));
+            }
+            LineRead::TooLong => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "chunk size line too long",
+                ));
+            }
+            LineRead::Line(l) => l,
+        };
+        let stripped =
+            strip_line_ending(&line).map_err(|(_, m)| io::Error::new(io::ErrorKind::InvalidData, m))?;
+        upstream.write_all(line.as_bytes())?;
+        total = total.saturating_add(line.len() as u64);
+        if total > MAX_BODY_BYTES {
             return Err(io::Error::new(
-                io::ErrorKind::UnexpectedEof,
-                "truncated chunked body",
+                io::ErrorKind::InvalidData,
+                "chunked body too large",
             ));
         }
-        upstream.write_all(line.as_bytes())?;
-        total = total.saturating_add(n as u64);
-        let size_hex = line
-            .trim_end_matches(['\r', '\n'])
-            .split(';')
-            .next()
-            .unwrap_or("")
-            .trim();
+        let size_hex = stripped.split(';').next().unwrap_or("").trim();
         let size = u64::from_str_radix(size_hex, 16)
             .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid chunk size"))?;
         if size == 0 {
             loop {
-                line.clear();
-                let tn = reader.read_line(&mut line)?;
-                if tn == 0 {
-                    break;
+                let trailer = match read_bounded_line(&mut reader, MAX_CHUNK_LINE)? {
+                    LineRead::Eof => break,
+                    LineRead::TooLong => {
+                        return Err(io::Error::new(
+                            io::ErrorKind::InvalidData,
+                            "chunk trailer line too long",
+                        ));
+                    }
+                    LineRead::Line(l) => l,
+                };
+                let t_stripped = strip_line_ending(&trailer)
+                    .map_err(|(_, m)| io::Error::new(io::ErrorKind::InvalidData, m))?;
+                upstream.write_all(trailer.as_bytes())?;
+                total = total.saturating_add(trailer.len() as u64);
+                if total > MAX_BODY_BYTES {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "chunked body too large",
+                    ));
                 }
-                upstream.write_all(line.as_bytes())?;
-                total = total.saturating_add(tn as u64);
-                if line == "\r\n" || line == "\n" {
+                if t_stripped.is_empty() {
                     break;
                 }
             }
             return Ok(total);
         }
-        total = total.saturating_add(size);
-        if total > MAX_CHUNKED_BODY {
+        total = total.saturating_add(size).saturating_add(2);
+        if total > MAX_BODY_BYTES {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "chunked body too large",
@@ -233,12 +264,18 @@ fn forward_chunked_body<U: Write>(
         }
         let mut crlf = [0u8; 2];
         reader.read_exact(&mut crlf)?;
+        if crlf != *b"\r\n" {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "invalid chunk terminator",
+            ));
+        }
         upstream.write_all(&crlf)?;
-        total = total.saturating_add(2);
     }
 }
 
 pub fn classify_body(headers: &[(String, String)]) -> Result<RequestBody, (u16, &'static str)> {
+    let content_len = parse_content_length(headers)?;
     let mut te_values = Vec::new();
     for (k, v) in headers {
         if k.eq_ignore_ascii_case("transfer-encoding") {
@@ -257,10 +294,31 @@ pub fn classify_body(headers: &[(String, String)]) -> Result<RequestBody, (u16, 
         }
         return Err((501, "unsupported transfer-encoding"));
     }
-    if let Some(len) = content_length(headers) {
+    if let Some(len) = content_len {
         return Ok(RequestBody::Fixed(len));
     }
     Ok(RequestBody::None)
+}
+
+fn parse_content_length(headers: &[(String, String)]) -> Result<Option<u64>, (u16, &'static str)> {
+    let mut found: Option<u64> = None;
+    for (k, v) in headers {
+        if !k.eq_ignore_ascii_case("content-length") {
+            continue;
+        }
+        if found.is_some() {
+            return Err((400, "duplicate Content-Length"));
+        }
+        if v.is_empty() || !v.bytes().all(|b| b.is_ascii_digit()) {
+            return Err((400, "invalid Content-Length"));
+        }
+        let len = v.parse::<u64>().map_err(|_| (400, "invalid Content-Length"))?;
+        if len > MAX_BODY_BYTES {
+            return Err((413, "Payload Too Large"));
+        }
+        found = Some(len);
+    }
+    Ok(found)
 }
 
 pub fn authorize(headers: &[(String, String)], expected: &str) -> bool {
@@ -280,14 +338,6 @@ pub fn authorize(headers: &[(String, String)], expected: &str) -> bool {
         }
     }
     false
-}
-
-pub fn content_length(headers: &[(String, String)]) -> Option<u64> {
-    headers.iter().find_map(|(k, v)| {
-        k.eq_ignore_ascii_case("content-length")
-            .then(|| v.parse::<u64>().ok())
-            .flatten()
-    })
 }
 
 pub fn write_status(w: &mut impl Write, code: u16, reason: &str, body: &[u8]) -> io::Result<()> {

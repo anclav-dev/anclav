@@ -81,6 +81,7 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> RemoteMachin
             *reach = MachineReach::Unreachable { since };
         }
         drop(known);
+        let s = self.with_direct_ports(id, s);
         self.with_projects(id, s)
     }
 
@@ -108,11 +109,17 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> RemoteMachin
     pub(crate) fn fast_status(&self, id: &ProfileId) -> Option<RuntimeStatus> {
         let dir = self.dir(id);
         let profile = self.profiles.load(id).ok().flatten();
-        let required: &[&str] = if profile.as_ref().is_some_and(Profile::is_direct_host) {
-            &DIRECT_FORWARDED
-        } else {
-            &FORWARDED
-        };
+        let is_direct = profile.as_ref().is_some_and(Profile::is_direct_host);
+        if is_direct
+            && !self
+                .vault_proxies
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .contains_key(id)
+        {
+            return None;
+        }
+        let required: &[&str] = if is_direct { &DIRECT_FORWARDED } else { &FORWARDED };
         if !required.iter().all(|s| dir.join(s).exists()) {
             return None;
         }

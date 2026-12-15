@@ -3,8 +3,9 @@
 //! browser (ADR 0031).
 
 use std::collections::HashMap;
-use std::fs;
+use std::fs::{self, File, OpenOptions};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anclav_domain::ProfileId;
@@ -16,8 +17,12 @@ use crate::rfb_image::{CoordinateSpace, ImageFormat, ScreenshotMeta};
 
 /// Ephemeral runtime state file inside `<run_dir>/`.
 pub const AGENT_BROWSER_FILE: &str = "agent-browser.json";
+/// Advisory lock file serializing read-modify-write on `agent-browser.json`.
+const AGENT_BROWSER_LOCK: &str = "agent-browser.lock";
 /// How long after the last MCP/CLI browser action the UI shows "Agent active".
 pub const AGENT_ACTIVE_WINDOW_MS: u64 = 15_000;
+
+static WRITE_SEQ: AtomicU64 = AtomicU64::new(0);
 
 /// On-disk runtime state for one profile's AI agent browser control.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -79,44 +84,84 @@ pub fn read_state(view_socket: &Path) -> AgentBrowserState {
         .unwrap_or_default()
 }
 
-/// Writes `<run_dir>/agent-browser.json` atomically (`tmp + rename`).
-pub fn write_state(view_socket: &Path, state: &AgentBrowserState) -> Result<()> {
-    let path = state_path_for_view(view_socket);
-    if let Some(dir) = path.parent() {
+fn lock_path_for_view(view_socket: &Path) -> PathBuf {
+    view_socket.parent().map_or_else(
+        || PathBuf::from(AGENT_BROWSER_LOCK),
+        |dir| dir.join(AGENT_BROWSER_LOCK),
+    )
+}
+
+fn acquire_state_lock(view_socket: &Path) -> Result<File> {
+    let lock_path = lock_path_for_view(view_socket);
+    if let Some(dir) = lock_path.parent()
+        && !dir.as_os_str().is_empty()
+    {
         fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
     }
-    let tmp = path.with_extension("json.tmp");
+    let file = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(&lock_path)
+        .with_context(|| format!("open {}", lock_path.display()))?;
+    file.lock()
+        .with_context(|| format!("lock {}", lock_path.display()))?;
+    Ok(file)
+}
+
+fn write_state_unlocked(view_socket: &Path, state: &AgentBrowserState) -> Result<()> {
+    let path = state_path_for_view(view_socket);
+    if let Some(dir) = path.parent()
+        && !dir.as_os_str().is_empty()
+    {
+        fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
+    }
+    let seq = WRITE_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp = path.with_extension(format!("json.{}.{seq}.tmp", std::process::id()));
     let body = serde_json::to_vec_pretty(state)?;
     fs::write(&tmp, body).with_context(|| format!("write {}", tmp.display()))?;
-    fs::rename(&tmp, &path).with_context(|| format!("replace {}", path.display()))?;
+    if let Err(err) = fs::rename(&tmp, &path) {
+        let _ = fs::remove_file(&tmp);
+        return Err(err).with_context(|| format!("replace {}", path.display()));
+    }
     Ok(())
+}
+
+/// Writes `<run_dir>/agent-browser.json` atomically (`flock` + unique `tmp` + `rename`).
+pub fn write_state(view_socket: &Path, state: &AgentBrowserState) -> Result<()> {
+    let _lock = acquire_state_lock(view_socket)?;
+    write_state_unlocked(view_socket, state)
 }
 
 /// Immediately pauses agent browser control for this profile's run directory.
 pub fn pause_agent(view_socket: &Path) -> Result<AgentBrowserState> {
+    let _lock = acquire_state_lock(view_socket)?;
     let mut state = read_state(view_socket);
     state.paused = true;
-    write_state(view_socket, &state)?;
+    write_state_unlocked(view_socket, &state)?;
     Ok(state)
 }
 
 /// Resumes agent browser control for this profile's run directory.
 pub fn resume_agent(view_socket: &Path) -> Result<AgentBrowserState> {
+    let _lock = acquire_state_lock(view_socket)?;
     let mut state = read_state(view_socket);
     state.paused = false;
-    write_state(view_socket, &state)?;
+    write_state_unlocked(view_socket, &state)?;
     Ok(state)
 }
 
 /// Records an active agent action timestamp after verifying the profile is not paused.
 pub fn record_action(view_socket: &Path, action: &str) -> Result<()> {
+    let _lock = acquire_state_lock(view_socket)?;
     let mut state = read_state(view_socket);
     if state.paused {
         bail!("Agent browser control is paused by the user. Resume it in the browser window first.");
     }
     state.last_action_at_ms = Some(now_ms());
     state.last_action = Some(action.to_owned());
-    write_state(view_socket, &state)
+    write_state_unlocked(view_socket, &state)
 }
 
 /// Persistent per-profile RFB session cache for long-lived `anclav mcp` servers.

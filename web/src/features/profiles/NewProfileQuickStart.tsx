@@ -112,7 +112,7 @@ function SaveTemplateForm({
         </Button>
         <Button size="compact" variant="outline" onClick={onCancel}>{t('Cancel')}</Button>
       </div>
-      {saveError ? <span className="text-xs text-destructive-foreground">{saveError}</span> : null}
+      {saveError ? <span className="text-xs text-destructive-foreground"><VisibleText text={saveError} /></span> : null}
     </div>
   )
 }
@@ -240,6 +240,7 @@ export function QuickStartBar({
   imageState,
   activePreset,
   savingOpen,
+  hidePresets = false,
   onSelectPreset,
   onSaveTemplate,
   onCancelSave,
@@ -247,13 +248,17 @@ export function QuickStartBar({
   imageState: NewProfileImageState | null
   activePreset: QuickPresetId | null
   savingOpen: boolean
+  hidePresets?: boolean
   onSelectPreset: (id: QuickPresetId) => void
   onSaveTemplate: (name: string) => Promise<string | null>
   onCancelSave: () => void
 }) {
+  if (hidePresets && !savingOpen) return null
   return (
     <div className="flex flex-col gap-2">
-      <PresetCards imageState={imageState} activePreset={activePreset} onSelectPreset={onSelectPreset} />
+      {hidePresets ? null : (
+        <PresetCards imageState={imageState} activePreset={activePreset} onSelectPreset={onSelectPreset} />
+      )}
       {savingOpen ? (
         <SaveTemplateForm onSave={onSaveTemplate} onCancel={onCancelSave} />
       ) : null}

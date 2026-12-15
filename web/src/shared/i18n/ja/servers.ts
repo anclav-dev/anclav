@@ -73,8 +73,8 @@ export const jaServers: Record<string, string> = {
   'No systemd for the user': 'ユーザー用 systemd がありません',
   'Little free space': '空き容量不足',
   'Free at least 10 GB in the user’s home.': 'ユーザーのホームディレクトリに最低 10 GB の空き容量を確保してください。',
-  'A Linux server with KVM where profiles’ machines can run around the clock.':
-    'プロファイルのマシンを 24 時間稼働させられる KVM 対応 Linux サーバー。',
+  'A Linux KVM server for isolated microVMs, or any standard Linux VPS (no KVM) for Direct VPS mode.':
+    '分離されたマイクロ VM を実行する KVM 対応 Linux サーバー、または Direct VPS モード用の通常の Linux VPS（KVM 不要）。',
   'Host': 'ホスト',
   'Port': 'ポート',
   'Key': '鍵',

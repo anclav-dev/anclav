@@ -235,7 +235,7 @@ export const koOverview: Record<string, string> = {
   'The CPU reports Hardware ID {seen}, the profile says {profile}': 'CPU가 보고한 하드웨어 ID는 {seen}이지만 프로필 설정은 {profile}입니다',
   'The machine exposes firmware Hardware IDs: {text}': '머신에 펌웨어 하드웨어 ID가 노출되어 있습니다: {text}',
   'Create & Start': '만들고 시작',
-  'Create stopped': '중지 상태로 만들기',
+  'Create': '만들기',
   'How to use {app}': '{app} 사용 방법',
   'Isolation': '격리',
   'Sync': '동기화',

@@ -75,9 +75,12 @@ fn inspect_target(ctx: &Ctx, id: &ProfileId) -> Result<Target> {
         .browser
         .as_ref()
         .is_some_and(anclav_domain::BrowserPersona::agent_control);
+    if !profile.location.is_local() {
+        ctx.prepare_secrets_noninteractive()?;
+    }
     let status = ctx
         .runtime
-        .reported_status_for(&profile)
+        .status_for(&profile)
         .map_err(anyhow::Error::from_boxed)?;
     let (vm_running, browser_running) = match status {
         RuntimeStatus::Running { browser, .. } => {

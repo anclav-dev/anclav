@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind, Read, Seek, SeekFrom, Write};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
@@ -104,7 +105,7 @@ impl DirectFiles {
             return Err(FileRefusal::NotAFolder);
         }
         let target = folder.join(name.as_str());
-        if !overwrite && target.exists() {
+        if !overwrite && fs::symlink_metadata(&target).is_ok() {
             return Err(FileRefusal::Exists);
         }
         let id = self.alloc_id()?;
@@ -112,6 +113,7 @@ impl DirectFiles {
         let file = OpenOptions::new()
             .write(true)
             .create_new(true)
+            .mode(0o600)
             .open(&tmp)
             .map_err(refusal)?;
         self.uploads.insert(
@@ -160,7 +162,7 @@ impl DirectFiles {
         };
         let _ = up.file.flush();
         drop(up.file);
-        if !up.overwrite && up.target.exists() {
+        if !up.overwrite && fs::symlink_metadata(&up.target).is_ok() {
             let _ = fs::remove_file(&up.tmp);
             return Err(FileRefusal::Exists);
         }
@@ -263,7 +265,7 @@ fn rename_entry(path: &Path, to: &EntryName) -> Result<FileAnswer, FileRefusal> 
         return Err(FileRefusal::Denied);
     };
     let dst = parent.join(to.as_str());
-    if dst.exists() {
+    if fs::symlink_metadata(&dst).is_ok() {
         return Err(FileRefusal::Exists);
     }
     fs::rename(path, dst).map_err(refusal)?;

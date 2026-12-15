@@ -273,3 +273,110 @@ fn permission_mode_on_stopped_vm_persists_and_reconciles_installed_version_on_st
     assert_eq!(*w.runtime.calls.borrow(), ["install codex@0.100.0"]);
     assert!(w.runtime.launchers.borrow()[0].contains("--dangerously-bypass-approvals-and-sandbox"));
 }
+
+#[derive(Debug)]
+struct NoLocalImages;
+
+impl ImageCatalog for NoLocalImages {
+    fn get(&self, _: &str) -> crate::ports::PortResult<crate::ports::BaseImage> {
+        Err("no local guest image".into())
+    }
+    fn current(&self) -> crate::ports::PortResult<Option<crate::ports::BaseImage>> {
+        Ok(None)
+    }
+}
+
+#[derive(Debug)]
+struct PanicOnOpenCache;
+
+impl HarnessCache for PanicOnOpenCache {
+    fn summary(&self) -> crate::ports::PortResult<anclav_domain::HarnessCacheSummary> {
+        Ok(anclav_domain::HarnessCacheSummary::default())
+    }
+    fn is_cached(&self, _: &HarnessCacheKey, _: &anclav_domain::Digest) -> crate::ports::PortResult<bool> {
+        Ok(true)
+    }
+    fn open_verified(
+        &self,
+        _: &HarnessCacheKey,
+        _: &anclav_domain::Digest,
+    ) -> crate::ports::PortResult<Option<CachedArtifact>> {
+        Err("host cache must be bypassed for DirectHost profiles".into())
+    }
+    fn store(
+        &self,
+        _: &HarnessCacheKey,
+        _: &anclav_domain::Digest,
+        _: &mut dyn std::io::Read,
+    ) -> crate::ports::PortResult<anclav_domain::CachedHarnessEntry> {
+        Err("host cache store must not be called for DirectHost".into())
+    }
+    fn clear(&self) -> crate::ports::PortResult<crate::ports::HarnessCacheCleared> {
+        Ok(crate::ports::HarnessCacheCleared::default())
+    }
+}
+
+#[test]
+fn direct_host_environment_and_install_work_without_image_and_bypass_host_cache() {
+    let w = World::new();
+    let profiles = ProfileService::new(&w.store, &FakeHost, &w.vault);
+    let mut rng = StdRng::seed_from_u64(77);
+    let direct = profiles
+        .create_in_folder_with_options(
+            "DirectVps",
+            profiles.draw(&mut rng),
+            profiles.new_resources(),
+            anclav_domain::Location::Server(anclav_domain::ServerId::try_from("0123456789abcdef").unwrap()),
+            None,
+            crate::profiles::NewProfileOptions {
+                runtime_mode: anclav_domain::ServerMode::DirectHost,
+                ..crate::profiles::NewProfileOptions::default()
+            },
+        )
+        .unwrap();
+    let machines = MachineService {
+        store: &w.store,
+        images: &NoLocalImages,
+        disks: &w.disks,
+        keys: &FakeKeys,
+        runtime: &w.runtime,
+        vault: &w.vault,
+        proxies: &crate::NoProxies,
+        crypt: &crate::NoopLocalCrypt,
+        idle: crate::IdlePolicy::default(),
+    };
+    machines.start(&direct.id).unwrap();
+    assert!(w.store.state(&direct.id).unwrap().image.is_none());
+
+    let h = HarnessService {
+        store: &w.store,
+        images: &NoLocalImages,
+        runtime: &w.runtime,
+        cache: Some(&PanicOnOpenCache),
+        downloader: None,
+    };
+    let env = h.environment(&direct.id, &direct).unwrap();
+    assert_eq!(env, direct_host_environment(&direct));
+
+    let installed = h.install(&direct.id, Harness::OpenCode).unwrap();
+    assert!(!installed.from_cache);
+    assert_eq!(*w.runtime.calls.borrow(), ["install opencode@2.2.5"]);
+    assert!(
+        w.store
+            .load(&direct.id)
+            .unwrap()
+            .unwrap()
+            .harnesses
+            .contains_key(&Harness::OpenCode)
+    );
+
+    h.remove(&direct.id, Harness::OpenCode).unwrap();
+    assert!(
+        !w.store
+            .load(&direct.id)
+            .unwrap()
+            .unwrap()
+            .harnesses
+            .contains_key(&Harness::OpenCode)
+    );
+}

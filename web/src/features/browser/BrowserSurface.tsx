@@ -9,7 +9,9 @@ import RFB from '@novnc/novnc'
 import { api, CoreError, errorDetail, errorMessage, type BrowserWindowState, type CoreErrorData } from '~/shared/api'
 import { t } from '~/shared/i18n'
 import { InlineButton } from '~/shared/ui/button'
+import { clipboard } from '~/shared/ui/context-menu'
 import { Skeleton } from '~/shared/ui/skeleton'
+import { VisibleText } from '~/shared/ui/visible-text'
 
 import { CopyGate, SWITCH_WINDOW_KEYS } from './keys'
 import { keysFor } from './view-keys'
@@ -54,6 +56,27 @@ export type BrowserSurfaceProps = {
   surfaceRef?: React.RefObject<BrowserSurfaceHandle | null>
 }
 
+function useBrowserSurfaceHandle(
+  surfaceRef: React.RefObject<BrowserSurfaceHandle | null> | undefined,
+  rfb: React.RefObject<RFB | null>,
+  copyGate: React.RefObject<CopyGate>,
+) {
+  useImperativeHandle(surfaceRef, () => ({
+    switchWindow: () => {
+      const view = rfb.current
+      if (!view) return
+      for (const k of SWITCH_WINDOW_KEYS) view.sendKey(k.keysym, k.code ?? '', k.down)
+      view.focus()
+    },
+    focus: () => {
+      rfb.current?.focus()
+    },
+    suppressClipboard: (on: boolean) => {
+      copyGate.current.suppress(on)
+    },
+  }))
+}
+
 export function BrowserSurface({
   profileId,
   url,
@@ -75,14 +98,22 @@ export function BrowserSurface({
   const [avail, setAvail] = useState<[number, number] | null>(null)
   const [fbSize, setFbSize] = useState<[number, number] | null>(null)
   const stageSize = useStageSize(stageRef)
+  const sessionRef = useRef(0)
+  const openGenRef = useRef(0)
 
   const openBrowser = (targetUrl?: string) => {
+    const session = sessionRef.current
+    const gen = ++openGenRef.current
     api.browserOpen(profileId, targetUrl).then(
       view => {
+        if (sessionRef.current !== session || openGenRef.current !== gen) return
         setAvail([view.avail[0], view.avail[1]])
         setAsked(true)
       },
-      (e: unknown) => setPhase({ kind: 'failed', error: e }),
+      (e: unknown) => {
+        if (sessionRef.current !== session || openGenRef.current !== gen) return
+        setPhase({ kind: 'failed', error: e })
+      },
     )
   }
   const again = () => {
@@ -94,20 +125,7 @@ export function BrowserSurface({
 
   const showing = asked && run !== null && run !== ended ? run : null
   useVncConnection(screen, rfb, copyGate, showing, profileId, embedded, setEnded, setPhase, setFbSize)
-  useImperativeHandle(surfaceRef, () => ({
-    switchWindow: () => {
-      const view = rfb.current
-      if (!view) return
-      for (const k of SWITCH_WINDOW_KEYS) view.sendKey(k.keysym, k.code ?? '', k.down)
-      view.focus()
-    },
-    focus: () => {
-      rfb.current?.focus()
-    },
-    suppressClipboard: (on: boolean) => {
-      copyGate.current.suppress(on)
-    },
-  }))
+  useBrowserSurfaceHandle(surfaceRef, rfb, copyGate)
 
   const shown: Phase = phase.kind === 'live' && showing === null ? { kind: 'closed' }
     : phase.kind === 'starting' && asked && failure ? { kind: 'failed', error: new CoreError(failure) }
@@ -125,11 +143,15 @@ export function BrowserSurface({
   })
 
   useEffect(() => {
+    const session = ++sessionRef.current
     const stopState = api.onBrowserState(reportState)
     const stopPage = profileId ? () => {} : api.onBrowserPage(() => onPage())
-    api.browserState(profileId).then(reportState, () => {})
+    api.browserState(profileId).then(s => {
+      if (sessionRef.current === session) reportState(s)
+    }, () => {})
     onMountOpen()
     return () => {
+      sessionRef.current += 1
       stopState()
       stopPage()
     }
@@ -331,11 +353,11 @@ function Failed({ error, retry }: { error: unknown; retry: () => void }) {
   return (
     <div role="alert" className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-4 text-center text-sm">
       <span className="text-foreground">{t("The browser didn't start")}</span>
-      <span className="text-xs text-muted-foreground">{errorMessage(error)}</span>
+      <span className="text-xs text-muted-foreground"><VisibleText text={errorMessage(error)} /></span>
       <div className="flex gap-2">
         <InlineButton tone="muted" onClick={retry}>{t('Retry')}</InlineButton>
         {detail === null ? null : (
-          <InlineButton tone="muted" onClick={() => { void navigator.clipboard.writeText(detail) }}>
+          <InlineButton tone="muted" onClick={() => { void clipboard.write(detail).catch(() => {}) }}>
             {t('Copy details')}
           </InlineButton>
         )}

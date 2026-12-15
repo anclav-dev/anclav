@@ -313,4 +313,61 @@ describe('session transfer comparison & routing', () => {
     assert.ok(await screen.findByText('Session transfer is available for local profiles on this computer.'))
     assert.equal((screen.getByRole('button', { name: 'Import 2 cookies' }) as HTMLButtonElement).disabled, true)
   })
+
+  it('allows running direct_host / browser-capable remote profiles for Session Transfer', () => {
+    const baseTransfer = {
+      id: '0123456789abcdef0123456789abcdef',
+      sourceUrl: 'https://claude.ai/chat',
+      primaryDomain: 'claude.ai',
+      createdAtUnix: Math.floor(Date.now() / 1000),
+      expiresAtUnix: Math.floor(Date.now() / 1000) + 900,
+      preferredProfileId: null,
+      totalCookies: 2,
+      domains: [{ domain: 'claude.ai', cookieCount: 2, httpOnlyCount: 1, secureCount: 2, authCookieCount: 1 }],
+      hints: SAMPLE_HINTS,
+      profiles: [],
+    }
+    const directReady = snapshot({
+      id: 'vps-direct',
+      name: 'Hetzner Direct VPS',
+      location: 'server',
+      hasBrowser: true,
+      browserCap: 'ready',
+      state: 'running',
+    })
+    const directStopped = snapshot({
+      id: 'vps-direct-stopped',
+      name: 'Hetzner Stopped',
+      location: 'server',
+      hasBrowser: true,
+      browserCap: 'notInstalled',
+      state: 'stopped',
+    })
+    const remoteNoBrowser = snapshot({
+      id: 'remote-kvm',
+      name: 'Remote KVM',
+      location: 'server',
+      hasBrowser: true,
+      browserCap: 'onServer',
+      state: 'stopped',
+    })
+
+    assert.equal(pickInitialProfileId([remoteNoBrowser, directReady], null, null), 'vps-direct')
+    assert.equal(pickInitialProfileId([remoteNoBrowser, directStopped], null, null), 'vps-direct-stopped')
+
+    renderUi(h(TransferExistingPanel, {
+      transfer: baseTransfer,
+      profiles: [remoteNoBrowser, directReady],
+      selectedProfileId: directReady.id,
+      onSelectProfile: () => {},
+      alignFingerprint: true,
+      onAlignChange: () => {},
+      selectedCookieCount: 2,
+      importing: false,
+      onImport: () => {},
+      onOpenProfile: () => {},
+    }))
+    assert.equal(screen.queryByText('Session transfer is available for local profiles on this computer.'), null)
+    assert.equal((screen.getByRole('button', { name: 'Import 2 cookies' }) as HTMLButtonElement).disabled, false)
+  })
 })

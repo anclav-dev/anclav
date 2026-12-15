@@ -113,7 +113,7 @@ export function ServerSettings({ layoutReady = true }: { layoutReady?: boolean }
     return state.status === 'error' ? (
       <div className="flex flex-col items-start gap-2 text-sm">
         <span className="text-foreground">{t("Couldn't load the servers")}</span>
-        <span className="text-xs text-muted-foreground">{state.message}</span>
+        <span className="text-xs text-muted-foreground"><VisibleText text={state.message} /></span>
         <InlineButton tone="muted" onClick={reload}>{t('Retry')}</InlineButton>
       </div>
     ) : (

@@ -235,7 +235,7 @@ export const zhOverview: Record<string, string> = {
   'The CPU reports Hardware ID {seen}, the profile says {profile}': 'CPU 报告的硬件 ID 为 {seen}，配置文件设置为 {profile}',
   'The machine exposes firmware Hardware IDs: {text}': '机器暴露了固件硬件 ID：{text}',
   'Create & Start': '创建并启动',
-  'Create stopped': '创建但不启动',
+  'Create': '创建',
   'How to use {app}': '如何使用 {app}',
   'Isolation': '隔离',
   'Sync': '同步',

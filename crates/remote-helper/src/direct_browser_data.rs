@@ -3,15 +3,17 @@
 //! clearing using the VPS's `sqlite3` CLI (zero `unsafe`, never stubs empty
 //! results when `sqlite3` is missing or fails).
 
-use std::fs;
+use std::fs::{self, OpenOptions};
 use std::io::Write;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anclav_domain::{ClearKind, Cookie, DataAnswer, DataRefusal, SameSite};
 use serde_json::{Value, json};
+
+use crate::machine::private_dir;
 
 const COOKIES_SCHEMA: &str = "PRAGMA user_version = 17; CREATE TABLE IF NOT EXISTS moz_cookies (id INTEGER PRIMARY KEY, \
 originAttributes TEXT NOT NULL DEFAULT '', name TEXT, value TEXT, host TEXT, path TEXT, expiry INTEGER, \
@@ -82,11 +84,18 @@ pub(crate) fn export_cookies(profile_dir: &Path, run_dir: &Path) -> Result<DataA
 
 /// Imports cookies into `cookies.sqlite` while the browser is closed.
 pub(crate) fn import_cookies(profile_dir: &Path, cookies: &[Cookie]) -> Result<DataAnswer, DataRefusal> {
-    fs::create_dir_all(profile_dir).map_err(|_| DataRefusal::Failed)?;
+    private_dir(profile_dir).map_err(|_| DataRefusal::Failed)?;
     let db = profile_dir.join("cookies.sqlite");
-    if !db.exists() {
+    if fs::symlink_metadata(&db).is_err() {
+        OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&db)
+            .map_err(|_| DataRefusal::Failed)?;
         run_sqlite(&db, COOKIES_SCHEMA, false).map_err(|()| DataRefusal::Failed)?;
     }
+    let _ = fs::set_permissions(&db, fs::Permissions::from_mode(0o600));
     let unit = if expiry_in_ms(&db, false).map_err(|()| DataRefusal::Failed)? {
         1000
     } else {
@@ -117,6 +126,7 @@ pub(crate) fn import_cookies(profile_dir: &Path, cookies: &[Cookie]) -> Result<D
     let encoded = serde_json::to_string(&rows).map_err(|_| DataRefusal::Failed)?;
     let sql = format!("{IMPORT_HEAD}{}{IMPORT_TAIL}", quoted(&encoded));
     run_sqlite(&db, &sql, false).map_err(|()| DataRefusal::Failed)?;
+    let _ = fs::set_permissions(&db, fs::Permissions::from_mode(0o600));
     let count = u32::try_from(cookies.len()).map_err(|_| DataRefusal::Failed)?;
     Ok(DataAnswer::Imported { count })
 }
@@ -211,8 +221,12 @@ fn run_sqlite(db: &Path, sql: &str, json_out: bool) -> Result<Vec<u8>, ()> {
         .stderr(Stdio::null())
         .spawn()
         .map_err(|_| ())?;
-    if let Some(mut stdin) = child.stdin.take() {
-        stdin.write_all(sql.as_bytes()).map_err(|_| ())?;
+    if let Some(mut stdin) = child.stdin.take()
+        && stdin.write_all(sql.as_bytes()).is_err()
+    {
+        drop(stdin);
+        let _ = child.wait();
+        return Err(());
     }
     let out = child.wait_with_output().map_err(|_| ())?;
     if !out.status.success() {

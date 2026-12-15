@@ -289,14 +289,36 @@ pub(super) fn open_uri(bundle: &Path, uri: &str, title: &str) -> CommandResult<(
     Ok(())
 }
 
+/// Converts a macOS editor URL-handler URI (`{scheme}://vscode-remote/...`)
+/// into the `vscode-remote://...` folder URI expected by Linux editor CLIs
+/// (`code --folder-uri`, `cursor --folder-uri`, etc.). Preserves URIs that are
+/// already `vscode-remote://...` or use another scheme (e.g. `zed://...`).
+#[cfg(any(not(target_os = "macos"), test))]
+pub(super) fn linux_folder_uri(uri: &str) -> String {
+    if let Some((scheme, rest)) = uri.split_once("://vscode-remote/")
+        && !scheme.is_empty()
+        && !scheme.contains('/')
+    {
+        return format!("vscode-remote://{rest}");
+    }
+    uri.to_owned()
+}
+
+/// Builds the Linux CLI argument list for opening a remote editor URI.
+#[cfg(any(not(target_os = "macos"), test))]
+pub(super) fn linux_open_uri_args(uri: &str) -> Vec<String> {
+    let converted = linux_folder_uri(uri);
+    if converted.starts_with("vscode-remote://") {
+        vec!["--folder-uri".to_owned(), converted]
+    } else {
+        vec![converted]
+    }
+}
+
 #[cfg(not(target_os = "macos"))]
 pub(super) fn open_uri(bin: &Path, uri: &str, title: &str) -> CommandResult<()> {
     let mut cmd = Command::new(bin);
-    if uri.contains("://vscode-remote/") {
-        cmd.arg("--folder-uri").arg(uri);
-    } else {
-        cmd.arg(uri);
-    }
+    cmd.args(linux_open_uri_args(uri));
     let mut child = cmd
         .stdin(Stdio::null())
         .stdout(Stdio::null())

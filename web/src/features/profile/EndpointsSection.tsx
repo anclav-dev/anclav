@@ -42,7 +42,7 @@ function Endpoint({ profileId, e, work }: { profileId: string; e: EndpointRow; w
   const [open, setOpen] = useState(false)
   const part = (what: string) => `${e.name}:${what}`
   return (
-    <FoldRow open={open} onOpenChange={setOpen} tone={endpointTone(e)} title={e.name}
+    <FoldRow open={open} onOpenChange={setOpen} tone={endpointTone(e)} title={<VisibleText text={e.name} />} label={e.name}
       icon={<ServerIcon />} summary={endpointSummary(e)}>
       <SettingsGroup variant="fold">
         <SettingsRow title={t('Models')} icon={<ListIcon />} description={<VisibleText text={e.url} />} status={work.failed(part('models'))}>

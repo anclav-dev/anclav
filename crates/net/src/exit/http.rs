@@ -4,6 +4,7 @@
 use std::fmt::Write as _;
 
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
+use zeroize::Zeroizing;
 
 use super::{Auth, ExitError, ProxyAnswer, Target};
 use crate::Why;
@@ -40,14 +41,16 @@ pub async fn handshake<S: AsyncRead + AsyncWrite + Unpin>(
     auth: Option<&Auth>,
 ) -> Result<BufReader<S>, ExitError> {
     let authority = target.to_string();
-    let mut req = format!("CONNECT {authority} HTTP/1.1\r\nHost: {authority}\r\n");
+    let mut req = Zeroizing::new(format!("CONNECT {authority} HTTP/1.1\r\nHost: {authority}\r\n"));
     if let Some(a) = auth {
-        let token = base64(format!("{}:{}", a.user, a.password).as_bytes());
-        let _ = write!(req, "Proxy-Authorization: Basic {token}\r\n");
+        let creds = Zeroizing::new(format!("{}:{}", a.user, a.password));
+        let token = Zeroizing::new(base64(creds.as_bytes()));
+        let _ = write!(&mut *req, "Proxy-Authorization: Basic {}\r\n", token.as_str());
     }
     req.push_str("\r\n");
     s.write_all(req.as_bytes()).await?;
     s.flush().await?;
+    drop(req);
 
     let mut r = BufReader::new(s);
     // Never more than HEAD_MAX in all, however long a line the proxy sends.

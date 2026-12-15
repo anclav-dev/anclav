@@ -52,6 +52,12 @@ pub(crate) struct NewArgs {
 }
 
 pub(crate) fn run(ctx: &Ctx, args: &NewArgs) -> Result<()> {
+    if args.encrypted && args.mode == Some(RuntimeModeArg::Direct) {
+        return Err(anclav_app::AppError::DirectHostUnsupported {
+            feature: "disk encryption",
+        }
+        .into());
+    }
     let exit = args.exit.exit_for_new()?;
     let folder_id = args.folder.as_deref().map(FolderId::try_from).transpose()?;
     let (location, runtime_mode, server_free_bytes, server_user) = match args.server.as_deref() {
@@ -127,4 +133,31 @@ pub(crate) fn run(ctx: &Ctx, args: &NewArgs) -> Result<()> {
     ctx.refresh_ssh_config_if_enabled();
     show(&p);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn encrypted_with_direct_mode_is_rejected_explicitly() {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = Ctx::for_tests(dir.path());
+        let args = NewArgs {
+            name: "DirectEnc".into(),
+            server: Some("vps1".into()),
+            mode: Some(RuntimeModeArg::Direct),
+            encrypted: true,
+            folder: None,
+            agents: None,
+            vault: None,
+            exit: ExitArgs::default(),
+        };
+        let err = run(&ctx, &args).unwrap_err();
+        assert!(
+            err.downcast_ref::<anclav_app::AppError>()
+                .is_some_and(|e| matches!(e, anclav_app::AppError::DirectHostUnsupported { .. })),
+            "{err:#}"
+        );
+    }
 }

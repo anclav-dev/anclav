@@ -74,7 +74,7 @@ function FilePreview({ profileId, path, onDownload }: {
   if (state.status === 'error') {
     return (
       <div className="flex flex-wrap items-center gap-3 p-4 text-xs">
-        <span className="text-muted-foreground">{state.message}</span>
+        <span className="text-muted-foreground"><VisibleText text={state.message} /></span>
         <InlineButton tone="muted" onClick={reload}>{t('Retry')}</InlineButton>
       </div>
     )

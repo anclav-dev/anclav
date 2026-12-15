@@ -252,3 +252,55 @@ fn enforces_opt_in_and_instant_user_pause() {
     pool.screenshot(&id, &sock, true, None, ImageFormat::Jpeg, 80)
         .unwrap();
 }
+
+#[test]
+fn rejects_oversized_or_zero_framebuffer_dimensions_on_handshake_and_resize() {
+    let dir = tempfile::tempdir().unwrap();
+
+    // 1. Oversized ServerInit (9000x9000) and zero width (0x100) rejected on connect.
+    for (idx, dims) in [(9000u16, 9000u16), (0u16, 100u16)].into_iter().enumerate() {
+        let sock = dir.path().join(format!("bad-init-{idx}.sock"));
+        let _events = spawn_mock_xvnc(&sock, dims, None, false);
+        let err = RfbSession::connect(&sock).unwrap_err();
+        assert!(err.to_string().contains("dimensions"), "{dims:?}: {err}");
+    }
+
+    // 2. Oversized ENCODING_DESKTOP_SIZE rejected on screenshot before allocating RGB buffer.
+    for (idx, resize) in [(9000u16, 9000u16), (0u16, 0u16)].into_iter().enumerate() {
+        let sock = dir.path().join(format!("bad-resize-{idx}.sock"));
+        let _events = spawn_mock_xvnc(&sock, (100, 100), Some(resize), false);
+        let mut session = RfbSession::connect(&sock).unwrap();
+        let err = session.screenshot(None, ImageFormat::Png, 80).unwrap_err();
+        assert!(err.to_string().contains("dimensions"), "{resize:?}: {err}");
+    }
+}
+
+#[test]
+fn concurrent_agent_browser_state_updates_preserve_valid_json_and_leave_no_tmp() {
+    let dir = tempfile::tempdir().unwrap();
+    let sock = dir.path().join("view.sock");
+    let mut handles = Vec::new();
+    for i in 0..8 {
+        let s = sock.clone();
+        handles.push(thread::spawn(move || {
+            for step in 0..10 {
+                if (i + step) % 2 == 0 {
+                    let _ = pause_agent(&s);
+                } else {
+                    let _ = resume_agent(&s);
+                }
+            }
+        }));
+    }
+    for h in handles {
+        h.join().unwrap();
+    }
+    let state_raw = std::fs::read_to_string(dir.path().join("agent-browser.json")).unwrap();
+    let _: crate::agent_browser::AgentBrowserState = serde_json::from_str(&state_raw).unwrap();
+    let leftover_tmps: Vec<_> = std::fs::read_dir(dir.path())
+        .unwrap()
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
+        .collect();
+    assert!(leftover_tmps.is_empty(), "leftover tmp files: {leftover_tmps:?}");
+}

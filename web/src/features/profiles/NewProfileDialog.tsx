@@ -21,6 +21,7 @@ import {
 } from '~/shared/ui/dialog'
 import { Spinner } from '~/shared/ui/spinner'
 import { Switch } from '~/shared/ui/switch'
+import { VisibleText } from '~/shared/ui/visible-text'
 
 import {
   EncryptDiskRow, FolderField, HardwareRow, LocationField, NameField,
@@ -107,10 +108,12 @@ function DirectHostModeSection({
         <div role="alert" className="flex items-start gap-2 rounded-2xl stage-panel px-3.5 py-2.5 text-xs text-foreground">
           <TriangleAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
           <span>
-            {t('«{name}» runs in Direct VPS mode and already hosts «{existing}» (1 profile per VPS).', {
-              name: derived.selectedServer.name,
-              existing: derived.selectedServer.profiles[0] ?? '',
-            })}
+            <VisibleText
+              text={t('«{name}» runs in Direct VPS mode and already hosts «{existing}» (1 profile per VPS).', {
+                name: derived.selectedServer.name,
+                existing: derived.selectedServer.profiles[0] ?? '',
+              })}
+            />
           </span>
         </div>
       ) : derived.isDirectHost ? (
@@ -252,17 +255,16 @@ function NewProfileBody({
         </div>
       ) : null}
 
-      {derived.isDirectHost ? null : (
-        <QuickStartBar
-          key={`qs-${form.openSeq}`}
-          imageState={src.imageState}
-          activePreset={form.activePreset}
-          savingOpen={savingTemplate}
-          onSelectPreset={actions.selectPreset}
-          onSaveTemplate={actions.saveTemplate}
-          onCancelSave={onCancelSaveTemplate}
-        />
-      )}
+      <QuickStartBar
+        key={`qs-${form.openSeq}`}
+        imageState={src.imageState}
+        activePreset={form.activePreset}
+        savingOpen={savingTemplate}
+        hidePresets={derived.isDirectHost}
+        onSelectPreset={actions.selectPreset}
+        onSaveTemplate={actions.saveTemplate}
+        onCancelSave={onCancelSaveTemplate}
+      />
 
       <CoreFieldsZone
         src={src}
@@ -273,8 +275,8 @@ function NewProfileBody({
         error={error}
       />
 
-      {derived.isDirectHost ? null : (
-        <div className="divide-y divide-border/60 border-t border-border/60">
+      <div className="divide-y divide-border/60 border-t border-border/60">
+        {derived.isDirectHost ? null : (
           <HardwareRow
             resources={derived.resources}
             recommended={derived.autoResources}
@@ -285,30 +287,31 @@ function NewProfileBody({
             onChange={next => { form.setCustomResources(next); clearPreset() }}
             onResetAuto={() => form.setCustomResources(null)}
           />
-          <ModulesSection
-            expanded={form.modulesOpen}
-            onToggle={() => form.setModulesOpen(v => !v)}
-            agentsEnabled={form.agentsEnabled}
-            onAgentsEnabled={v => { form.setAgentsEnabled(v); clearPreset() }}
-            imageState={src.imageState}
-            browserEnabled={form.browserEnabled}
-            onBrowserEnabled={v => { form.setBrowserEnabled(v); clearPreset() }}
-            browserOs={form.browserOs}
-            onBrowserOs={v => { form.setBrowserOs(v); form.setActiveTemplateId(null) }}
-            browserMatchDevice={form.browserMatchDevice}
-            onBrowserMatchDevice={v => { form.setBrowserMatchDevice(v); form.setActiveTemplateId(null) }}
-            personaEnabled={form.personaEnabled}
-            onPersonaEnabled={v => { form.setPersonaEnabled(v); clearPreset() }}
-            vaultEnabled={form.vaultEnabled}
-            onVaultEnabled={v => { form.setVaultEnabled(v); clearPreset() }}
-            drawn={src.drawn}
-            onDraw={src.draw}
-            cpuModels={src.cpuModels}
-            cpuKey={form.cpuKey}
-            onCpuKey={form.setCpuKey}
-          />
-        </div>
-      )}
+        )}
+        <ModulesSection
+          expanded={form.modulesOpen}
+          onToggle={() => form.setModulesOpen(v => !v)}
+          isDirectHost={derived.isDirectHost}
+          agentsEnabled={form.agentsEnabled}
+          onAgentsEnabled={v => { form.setAgentsEnabled(v); clearPreset() }}
+          imageState={src.imageState}
+          browserEnabled={form.browserEnabled}
+          onBrowserEnabled={v => { form.setBrowserEnabled(v); clearPreset() }}
+          browserOs={form.browserOs}
+          onBrowserOs={v => { form.setBrowserOs(v); form.setActiveTemplateId(null) }}
+          browserMatchDevice={form.browserMatchDevice}
+          onBrowserMatchDevice={v => { form.setBrowserMatchDevice(v); form.setActiveTemplateId(null) }}
+          personaEnabled={form.personaEnabled}
+          onPersonaEnabled={v => { form.setPersonaEnabled(v); clearPreset() }}
+          vaultEnabled={form.vaultEnabled}
+          onVaultEnabled={v => { form.setVaultEnabled(v); clearPreset() }}
+          drawn={src.drawn}
+          onDraw={src.draw}
+          cpuModels={src.cpuModels}
+          cpuKey={form.cpuKey}
+          onCpuKey={form.setCpuKey}
+        />
+      </div>
     </DialogPanel>
   )
 }
@@ -377,7 +380,7 @@ export function NewProfileDialog({ open, onOpenChange, onCreated, onSetupImage }
           <DialogClose render={<Button variant="ghost" />}>{t('Cancel')}</DialogClose>
           <Button variant="outline" disabled={!derived.canCreate} onClick={() => { void actions.create(false) }}>
             {form.creatingMode === 'stopped' ? <Spinner /> : null}
-            {t('Create stopped')}
+            {t('Create')}
           </Button>
           <Button disabled={!derived.canCreate} onClick={() => { void actions.create(true) }}>
             {form.creatingMode === 'start' ? <Spinner /> : null}

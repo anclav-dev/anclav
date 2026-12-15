@@ -125,7 +125,7 @@ export function TrayWindow() {
         {state.status === 'error' ? (
           <div role="alert" className="flex flex-col items-start gap-1.5 px-2 py-2 text-xs">
             <span className="font-medium text-foreground">{t("Couldn't load profiles")}</span>
-            {state.message ? <span className="text-muted-foreground">{state.message}</span> : null}
+            {state.message ? <span className="text-muted-foreground"><VisibleText text={state.message} /></span> : null}
             <Button size="xs" variant="outline" onClick={reload}>{t('Retry')}</Button>
           </div>
         ) : null}

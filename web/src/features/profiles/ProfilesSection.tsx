@@ -20,6 +20,7 @@ import { showError } from '~/shared/ui/error-toast'
 import { ProfileAppearancePopover } from '~/shared/ui/profile-appearance-popover'
 import { SidebarHeaderIconButton, SidebarListHeader } from '~/shared/ui/sidebar'
 import { RowsSkeleton } from '~/shared/ui/skeleton'
+import { VisibleText } from '~/shared/ui/visible-text'
 
 import { BulkProfileBar } from './BulkProfileBar'
 import { FolderDialog } from './FolderDialog'
@@ -317,7 +318,7 @@ function ProfilesSectionDialogs({
         onDeleted={onDeleted}
       />
       <ConfirmDialog open={deletingFolder !== null}
-        title={deletingFolder ? t('Delete «{name}»?', { name: deletingFolder.name }) : ''}
+        title={deletingFolder ? <VisibleText text={t('Delete «{name}»?', { name: deletingFolder.name })} /> : ''}
         action={t('Delete folder')} destructive
         onClose={() => setDeletingFolder(null)}
         onConfirm={() => {
@@ -351,7 +352,7 @@ function ProfilesError({ message, onRetry }: { message: string; onRetry: () => v
   return (
     <div className="flex flex-col items-start gap-1 px-2.5 py-1 text-xs">
       <span className="text-sidebar-foreground">{t("Couldn't load profiles")}</span>
-      <span className="line-clamp-2 text-2xs text-sidebar-muted-foreground">{message}</span>
+      <span className="line-clamp-2 text-2xs text-sidebar-muted-foreground"><VisibleText text={message} /></span>
       <InlineButton tone="muted" onClick={onRetry}>{t('Retry')}</InlineButton>
     </div>
   )

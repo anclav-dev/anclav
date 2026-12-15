@@ -51,20 +51,65 @@ pub fn read() -> CommandResult<String> {
     read_zeroizing().map(|mut z| std::mem::take(&mut *z))
 }
 
+#[cfg(any(not(target_os = "macos"), test))]
+#[derive(Debug, Clone, Copy)]
+enum ClipboardOp {
+    Read,
+    Write,
+}
+
+#[cfg(any(not(target_os = "macos"), test))]
+type ClipboardCmd = (&'static str, &'static [&'static str]);
+
+#[cfg(any(not(target_os = "macos"), test))]
+fn linux_backend_commands(wayland_set: bool, display_set: bool, op: ClipboardOp) -> Vec<ClipboardCmd> {
+    let (wayland, x11): (&[ClipboardCmd], &[ClipboardCmd]) = match op {
+        ClipboardOp::Read => (
+            &[("wl-paste", &["--no-newline"])],
+            &[
+                ("xclip", &["-selection", "clipboard", "-o"]),
+                ("xsel", &["--clipboard", "--output"]),
+            ],
+        ),
+        ClipboardOp::Write => (
+            &[("wl-copy", &[])],
+            &[
+                ("xclip", &["-selection", "clipboard", "-i"]),
+                ("xsel", &["--clipboard", "--input"]),
+            ],
+        ),
+    };
+    let mut out = Vec::with_capacity(3);
+    if wayland_set {
+        out.extend_from_slice(wayland);
+    }
+    if display_set {
+        out.extend_from_slice(x11);
+    }
+    if out.is_empty() {
+        out.extend_from_slice(wayland);
+        out.extend_from_slice(x11);
+    }
+    out
+}
+
+#[cfg(not(target_os = "macos"))]
+fn linux_commands(op: ClipboardOp) -> Vec<(&'static str, &'static [&'static str])> {
+    let wayland_set = std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty());
+    let display_set = std::env::var_os("DISPLAY").is_some_and(|v| !v.is_empty());
+    linux_backend_commands(wayland_set, display_set, op)
+}
+
 /// Reads clipboard text into a zeroizing buffer so temporary copies of secrets
 /// read during expiry or panic-lock checks are wiped on drop.
 fn read_zeroizing() -> CommandResult<Zeroizing<String>> {
     #[cfg(target_os = "macos")]
     let tries: &[(&str, &[&str])] = &[("/usr/bin/pbpaste", &[])];
     #[cfg(not(target_os = "macos"))]
-    let tries: &[(&str, &[&str])] = &[
-        ("wl-paste", &["--no-newline"]),
-        ("xclip", &["-selection", "clipboard", "-o"]),
-        ("xsel", &["--clipboard", "--output"]),
-    ];
-    for (cmd, args) in tries {
+    let tries = linux_commands(ClipboardOp::Read);
+    for (cmd, args) in tries.iter().copied() {
         let mut command = Command::new(cmd);
-        command.args(*args);
+        command.args(args);
         #[cfg(target_os = "macos")]
         command.env("LC_CTYPE", "UTF-8");
         if let Ok(out) = command.output()
@@ -86,8 +131,8 @@ fn read_zeroizing() -> CommandResult<Zeroizing<String>> {
 /// Puts `text` on the computer's clipboard (another program: off the window's
 /// thread). Supersedes any pending ephemeral secret auto-clear timer.
 pub fn write(text: &str) -> CommandResult<()> {
-    let mut state = CLIPBOARD_STATE.lock().unwrap_or_else(PoisonError::into_inner);
     write_raw_cmd(text)?;
+    let mut state = CLIPBOARD_STATE.lock().unwrap_or_else(PoisonError::into_inner);
     state.generation = state.generation.wrapping_add(1);
     state.last_ephemeral = None;
     Ok(())
@@ -101,9 +146,9 @@ pub fn write(text: &str) -> CommandResult<()> {
 pub fn write_ephemeral(app: &AppHandle, text: impl AsRef<str>, ttl: Duration) -> CommandResult<()> {
     let text = text.as_ref();
     let expected_hash = sha256_hex(text.as_bytes());
+    write_ephemeral_raw(app, text)?;
     let generation = {
         let mut state = CLIPBOARD_STATE.lock().unwrap_or_else(PoisonError::into_inner);
-        write_ephemeral_raw(app, text)?;
         state.generation = state.generation.wrapping_add(1);
         let generation = state.generation;
         state.last_ephemeral = Some((generation, expected_hash.clone()));
@@ -114,9 +159,8 @@ pub fn write_ephemeral(app: &AppHandle, text: impl AsRef<str>, ttl: Duration) ->
         .name("clipboard-clear".into())
         .spawn(move || {
             std::thread::sleep(ttl);
-            let mut state = CLIPBOARD_STATE.lock().unwrap_or_else(PoisonError::into_inner);
             clear_if_matching(
-                &mut state,
+                &CLIPBOARD_STATE,
                 generation,
                 &expected_hash,
                 || read_zeroizing().ok(),
@@ -129,44 +173,67 @@ pub fn write_ephemeral(app: &AppHandle, text: impl AsRef<str>, ttl: Duration) ->
 /// Immediately clears the clipboard if it still holds the last ephemeral secret
 /// written by this app (used by `panic_lock_all`).
 pub fn clear_ephemeral_now(app: &AppHandle) {
-    let mut state = CLIPBOARD_STATE.lock().unwrap_or_else(PoisonError::into_inner);
-    clear_last_ephemeral(&mut state, || read_zeroizing().ok(), || clear_clipboard_raw(app));
+    clear_last_ephemeral(
+        &CLIPBOARD_STATE,
+        || read_zeroizing().ok(),
+        || clear_clipboard_raw(app),
+    );
 }
 
 fn clear_last_ephemeral(
-    state: &mut ClipboardState,
+    state_lock: &Mutex<ClipboardState>,
     read_current: impl FnOnce() -> Option<Zeroizing<String>>,
     clear_clipboard: impl FnOnce(),
 ) -> bool {
-    let Some((expected_gen, expected_hash)) = state.last_ephemeral.take() else {
+    let snapshot = {
+        let mut state = state_lock.lock().unwrap_or_else(PoisonError::into_inner);
+        state.last_ephemeral.take()
+    };
+    let Some((expected_gen, expected_hash)) = snapshot else {
         return false;
     };
-    clear_if_matching(state, expected_gen, &expected_hash, read_current, clear_clipboard)
+    clear_if_matching(
+        state_lock,
+        expected_gen,
+        &expected_hash,
+        read_current,
+        clear_clipboard,
+    )
 }
 
 fn clear_if_matching(
-    state: &mut ClipboardState,
+    state_lock: &Mutex<ClipboardState>,
     expected_gen: u64,
     expected_hash: &str,
     read_current: impl FnOnce() -> Option<Zeroizing<String>>,
     clear_clipboard: impl FnOnce(),
 ) -> bool {
-    if state.generation != expected_gen {
-        return false;
+    {
+        let state = state_lock.lock().unwrap_or_else(PoisonError::into_inner);
+        if state.generation != expected_gen {
+            return false;
+        }
     }
     let current = read_current();
-    if should_clear(
-        state.generation,
-        expected_gen,
-        current.as_deref().map(String::as_str),
-        expected_hash,
-    ) {
+    let claimed = {
+        let mut state = state_lock.lock().unwrap_or_else(PoisonError::into_inner);
+        if should_clear(
+            state.generation,
+            expected_gen,
+            current.as_deref().map(String::as_str),
+            expected_hash,
+        ) {
+            state.generation = state.generation.wrapping_add(1);
+            state.last_ephemeral = None;
+            true
+        } else {
+            false
+        }
+    };
+    if claimed {
         clear_clipboard();
-        state.generation = state.generation.wrapping_add(1);
-        state.last_ephemeral = None;
-        return true;
     }
-    false
+    claimed
 }
 
 fn should_clear(
@@ -273,15 +340,11 @@ fn write_raw_cmd(text: &str) -> CommandResult<()> {
     #[cfg(target_os = "macos")]
     let tries: &[(&str, &[&str])] = &[("/usr/bin/pbcopy", &[])];
     #[cfg(not(target_os = "macos"))]
-    let tries: &[(&str, &[&str])] = &[
-        ("wl-copy", &[]),
-        ("xclip", &["-selection", "clipboard", "-i"]),
-        ("xsel", &["--clipboard", "--input"]),
-    ];
-    for (cmd, args) in tries {
+    let tries = linux_commands(ClipboardOp::Write);
+    for (cmd, args) in tries.iter().copied() {
         let mut command = Command::new(cmd);
         command
-            .args(*args)
+            .args(args)
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
@@ -302,61 +365,5 @@ fn write_raw_cmd(text: &str) -> CommandResult<()> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn ephemeral_clear_guard_requires_matching_generation_and_digest() {
-        let secret = "cookie-secret-json";
-        let digest = sha256_hex(secret.as_bytes());
-        assert!(should_clear(5, 5, Some(secret), &digest));
-        assert!(!should_clear(6, 5, Some(secret), &digest));
-        assert!(!should_clear(5, 5, Some("user copied something else"), &digest));
-        assert!(!should_clear(5, 5, None, &digest));
-    }
-
-    #[test]
-    fn clear_last_ephemeral_respects_digest_and_generation() {
-        let secret = "vault-secret-pw";
-        let digest = sha256_hex(secret.as_bytes());
-        let mut state = ClipboardState {
-            generation: 3,
-            last_ephemeral: Some((3, digest.clone())),
-        };
-        let mut cleared = false;
-        assert!(clear_last_ephemeral(
-            &mut state,
-            || Some(Zeroizing::new(secret.to_owned())),
-            || cleared = true,
-        ));
-        assert!(cleared);
-        assert_eq!(state.generation, 4);
-        assert!(state.last_ephemeral.is_none());
-
-        // User replaced clipboard before panic lock -> must NOT wipe user's clipboard.
-        let mut state2 = ClipboardState {
-            generation: 7,
-            last_ephemeral: Some((7, digest)),
-        };
-        let mut cleared2 = false;
-        assert!(!clear_last_ephemeral(
-            &mut state2,
-            || Some(Zeroizing::new("other user text".to_owned())),
-            || cleared2 = true,
-        ));
-        assert!(!cleared2);
-        assert!(state2.last_ephemeral.is_none());
-    }
-
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn ephemeral_pasteboard_item_marks_concealed_and_transient_types() {
-        objc2::rc::autoreleasepool(|_| {
-            let item = build_ephemeral_pasteboard_item("ephemeral-secret");
-            let types: Vec<String> = item.types().iter().map(|s| s.to_string()).collect();
-            assert!(types.iter().any(|t| t == PASTEBOARD_UTF8_TYPE), "{types:?}");
-            assert!(types.iter().any(|t| t == PASTEBOARD_CONCEALED_TYPE), "{types:?}");
-            assert!(types.iter().any(|t| t == PASTEBOARD_TRANSIENT_TYPE), "{types:?}");
-        });
-    }
-}
+#[path = "clipboard_tests.rs"]
+mod tests;

@@ -62,6 +62,7 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> MachineRunti
                 if let RuntimeStatus::Running { reach, .. } = &mut s {
                     *reach = MachineReach::Connected;
                 }
+                let s = self.with_direct_ports(id, s);
                 let s = self.with_projects(id, s);
                 self.remember(id, &s);
                 Ok(s)
@@ -75,6 +76,7 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> MachineRunti
             return self.start_direct(&profile, &server, plan);
         }
         Self::check_start_allowed(id, &profile, &server)?;
+        let target_arch = Self::target_arch(&server, plan)?;
         let report = self.helper(&server, id, &MachineCommand::Status, &[])?;
         if report.state == UnitState::Running {
             return Err(format!("{id} is already running").into());
@@ -101,7 +103,7 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> MachineRunti
                 there.midr = None;
                 there.id_caps = None;
             }
-            let spec = spec::vm_spec(&there, Vec::new());
+            let spec = spec::vm_spec_for_arch(&there, Vec::new(), target_arch);
             let secrets = VmSecrets {
                 exit: plan.network.exit.split().1,
                 entry: plan.network.entry.secrets(),
@@ -146,6 +148,7 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> MachineRunti
                 if let Ok(Some(profile)) = self.profiles.load(id) {
                     self.reconcile_sync(&profile, &s);
                 }
+                let s = self.with_direct_ports(id, s);
                 let s = self.with_projects(id, s);
                 self.remember(id, &s);
                 Ok(s)

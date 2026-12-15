@@ -113,6 +113,17 @@ pub fn request(run_dir: &Path, req: &ControlRequest) -> Result<Option<VmStatus>>
     }
 }
 
+/// Applies a live control update (`Idle`, `SessionSecrets`, `Endpoints`):
+/// accepts either [`ControlResponse::Status`] (VMM) or [`ControlResponse::Ok`]
+/// (`DirectHost` daemon); `false` when no daemon is listening.
+pub fn apply(run_dir: &Path, req: &ControlRequest) -> Result<bool> {
+    match ask(run_dir, req)? {
+        Some(ControlResponse::Status { .. } | ControlResponse::Ok) => Ok(true),
+        Some(other) => Err(format!("the VMM answered {other:?} to a control update").into()),
+        None => Ok(false),
+    }
+}
+
 /// A project's whole report: `None` when no VMM answers (or one too old to
 /// know the request), or before the project's first cycle.
 pub fn report(run_dir: &Path, name: &str) -> Result<Option<SyncReport>> {

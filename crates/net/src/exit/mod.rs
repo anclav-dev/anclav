@@ -18,6 +18,7 @@ use std::os::fd::{AsFd, OwnedFd};
 
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
+use zeroize::{Zeroize, ZeroizeOnDrop};
 
 use crate::entry::EntryRuntime;
 use crate::why::Why;
@@ -93,6 +94,15 @@ pub struct Auth {
     pub user: String,
     pub password: String,
 }
+
+impl Drop for Auth {
+    fn drop(&mut self) {
+        self.user.zeroize();
+        self.password.zeroize();
+    }
+}
+
+impl ZeroizeOnDrop for Auth {}
 
 impl fmt::Debug for Auth {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

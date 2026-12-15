@@ -1,0 +1,179 @@
+//! X11/Xvnc helpers for `DirectHost` userspace browser (`direct_browser`):
+//! pure-Rust `.Xauthority` binary record generation (`MIT-MAGIC-COOKIE-1`),
+//! display probing (`1..=63`), hardened `user.js` privacy preferences, and
+//! `openbox` / setup hints.
+
+use std::fs::{self, File, OpenOptions};
+use std::io::{Read, Write};
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+
+const BROWSER_CACHE_REL: &str = ".local/share/anclav/browser/camoufox";
+const FAMILY_LOCAL: u16 = 256;
+const AUTH_PROTO: &[u8] = b"MIT-MAGIC-COOKIE-1";
+
+pub(crate) const OPENBOX_RC: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<openbox_config xmlns="http://openbox.org/3.4/rc">
+  <theme><keepBorder>no</keepBorder></theme>
+  <desktops><number>1</number><firstdesk>1</firstdesk></desktops>
+  <applications><application type="normal"><decor>no</decor><maximized>yes</maximized></application></applications>
+</openbox_config>
+"#;
+
+const BASE_PREFS: &str = r#"user_pref("app.update.auto", false);
+user_pref("app.update.enabled", false);
+user_pref("browser.shell.checkDefaultBrowser", false);
+user_pref("browser.startup.homepage_override.mstone", "ignore");
+user_pref("datareporting.healthreport.uploadEnabled", false);
+user_pref("datareporting.policy.dataSubmissionEnabled", false);
+user_pref("toolkit.telemetry.enabled", false);
+user_pref("toolkit.telemetry.unified", false);
+user_pref("app.normandy.enabled", false);
+user_pref("app.shield.optoutstudies.enabled", false);
+user_pref("browser.safebrowsing.malware.enabled", false);
+user_pref("browser.safebrowsing.phishing.enabled", false);
+user_pref("browser.safebrowsing.downloads.enabled", false);
+user_pref("extensions.getAddons.cache.enabled", false);
+user_pref("media.gmp-manager.updateEnabled", false);
+user_pref("media.gmp-gmpopenh264.enabled", false);
+user_pref("media.gmp-widevinecdm.enabled", false);
+user_pref("network.captive-portal-service.enabled", false);
+user_pref("network.connectivity-service.enabled", false);
+user_pref("network.trr.mode", 5);
+user_pref("media.peerconnection.ice.obfuscate_host_addresses", true);
+user_pref("media.peerconnection.ice.default_address_only", true);
+user_pref("browser.warnOnQuitShortcut", false);
+"#;
+
+pub(crate) fn encode_xauthority(hostname: &str, display: u8, cookie: &[u8; 16]) -> Vec<u8> {
+    let disp = display.to_string();
+    let host_b = hostname.as_bytes();
+    let disp_b = disp.as_bytes();
+    let mut out = Vec::with_capacity(10 + host_b.len() + disp_b.len() + AUTH_PROTO.len() + cookie.len());
+    out.extend_from_slice(&FAMILY_LOCAL.to_be_bytes());
+    let push_field = |buf: &mut Vec<u8>, bytes: &[u8]| {
+        let len = u16::try_from(bytes.len()).unwrap_or(u16::MAX);
+        buf.extend_from_slice(&len.to_be_bytes());
+        buf.extend_from_slice(&bytes[..usize::from(len)]);
+    };
+    push_field(&mut out, host_b);
+    push_field(&mut out, disp_b);
+    push_field(&mut out, AUTH_PROTO);
+    push_field(&mut out, cookie);
+    out
+}
+
+pub(crate) fn write_xauthority(path: &Path, display: u8) -> Result<(), String> {
+    let mut cookie = [0u8; 16];
+    File::open("/dev/urandom")
+        .and_then(|mut f| f.read_exact(&mut cookie))
+        .map_err(|e| format!("read /dev/urandom: {e}"))?;
+    let host = fs::read_to_string("/proc/sys/kernel/hostname")
+        .ok()
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+        .or_else(|| std::env::var("HOSTNAME").ok().filter(|s| !s.is_empty()))
+        .unwrap_or_else(|| "localhost".to_owned());
+    let record = encode_xauthority(&host, display, &cookie);
+    let _ = fs::remove_file(path);
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)
+        .map_err(|e| format!("create Xauthority: {e}"))?;
+    file.write_all(&record)
+        .map_err(|e| format!("write Xauthority: {e}"))?;
+    let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
+    Ok(())
+}
+
+pub(crate) fn pick_display() -> Result<u8, String> {
+    pick_display_in(Path::new("/tmp"), Path::new("/tmp/.X11-unix"))
+}
+
+pub(crate) fn pick_display_in(lock_dir: &Path, sock_dir: &Path) -> Result<u8, String> {
+    for d in 1..=63u8 {
+        let lock = lock_dir.join(format!(".X{d}-lock"));
+        let sock = sock_dir.join(format!("X{d}"));
+        if fs::symlink_metadata(&lock).is_err() && fs::symlink_metadata(&sock).is_err() {
+            return Ok(d);
+        }
+    }
+    Err("no free X11 display available".into())
+}
+
+pub(crate) fn find_camoufox(home: &Path) -> Option<PathBuf> {
+    for c in [
+        home.join(BROWSER_CACHE_REL),
+        PathBuf::from("/opt/browser/camoufox"),
+    ] {
+        if c.is_file() {
+            return Some(c);
+        }
+    }
+    command_exists("camoufox").then(|| PathBuf::from("camoufox"))
+}
+
+pub(crate) fn command_exists(name: &str) -> bool {
+    Command::new("sh")
+        .args(["-c", "command -v \"$1\" >/dev/null 2>&1", "--", name])
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
+pub(crate) fn spawn_openbox(run_dir: &Path, display: u8, xauth: &Path) -> Option<Child> {
+    if !command_exists("openbox") {
+        return None;
+    }
+    let rc = run_dir.join("openbox-rc.xml");
+    let _ = fs::write(&rc, OPENBOX_RC);
+    Command::new("openbox")
+        .env("DISPLAY", format!(":{display}"))
+        .env("XAUTHORITY", xauth)
+        .arg("--config-file")
+        .arg(&rc)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()
+}
+
+pub(crate) fn write_user_js(profile_dir: &Path, prefs: &str, udp: bool) {
+    let mut body = String::from(BASE_PREFS);
+    if !prefs.is_empty() {
+        body.push_str(prefs);
+        if !body.ends_with('\n') {
+            body.push('\n');
+        }
+    }
+    body.push_str(if udp {
+        "user_pref(\"network.http.http3.enable\", true);\n"
+    } else {
+        "user_pref(\"network.http.http3.enable\", false);\n"
+    });
+    let path = profile_dir.join("user.js");
+    let _ = fs::write(&path, body);
+    let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o600));
+}
+
+pub(crate) fn missing_setup_hint(has_camoufox: bool, has_xvnc: bool) -> String {
+    let arch = match std::env::consts::ARCH {
+        "aarch64" => "arm64",
+        _ => "x86_64",
+    };
+    let apt = "sudo apt-get update && sudo apt-get install -y tigervnc-standalone-server openbox sqlite3 unzip curl";
+    let fox = format!(
+        "mkdir -p ~/.local/share/anclav/browser && curl -fsSL https://github.com/daijro/camoufox/releases/latest/download/camoufox-lin.{arch}.zip -o /tmp/camoufox.zip && unzip -oq /tmp/camoufox.zip -d ~/.local/share/anclav/browser && rm -f /tmp/camoufox.zip"
+    );
+    match (has_camoufox, has_xvnc) {
+        (false, false) => {
+            format!("Camoufox and Xvnc are not installed on this VPS. Run in Terminal:\n{apt} && {fox}")
+        }
+        (false, true) => format!("Camoufox is not installed on this VPS. Run in Terminal:\n{fox}"),
+        (true, false) => format!("Xvnc is not installed on this VPS. Run in Terminal:\n{apt}"),
+        (true, true) => "Browser is unavailable on this VPS.".to_owned(),
+    }
+}

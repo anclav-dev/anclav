@@ -102,7 +102,7 @@ export function ConnectionLogSection({ profileId, blockedHosts, onProfileChange,
 }
 
 function QuietLine({ text }: { text: string }) {
-  return <div className="flex min-h-7 items-center px-4 py-2 text-xs text-muted-foreground">{text}</div>
+  return <div className="flex min-h-7 items-center px-4 py-2 text-xs text-muted-foreground"><VisibleText text={text} /></div>
 }
 
 function InlineConnectionRow({ row, count, blocked, busy, anyBusy, onToggleBlock }: {

@@ -148,9 +148,9 @@ fn decodes_chunked_http_responses_and_redacts_api_keys_in_debug() {
     assert_eq!(body, br#"{"ip":"1.2.3.4"}"#);
 
     let keys = ReputationApiKeys {
-        ipqs: Some("super-secret-ipqs-key".into()),
-        ipdata: Some("super-secret-ipdata-key".into()),
-        abuseipdb: Some("super-secret-abuse-key".into()),
+        ipqs: Some(Zeroizing::new("super-secret-ipqs-key".into())),
+        ipdata: Some(Zeroizing::new("super-secret-ipdata-key".into())),
+        abuseipdb: Some(Zeroizing::new("super-secret-abuse-key".into())),
     };
     let dbg = format!("{keys:?}");
     assert!(!dbg.contains("super-secret"));

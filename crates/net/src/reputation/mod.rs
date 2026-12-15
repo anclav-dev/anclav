@@ -11,6 +11,8 @@ mod providers;
 use std::fmt;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use zeroize::Zeroizing;
+
 use crate::entry::Entry;
 use crate::exit::Exit;
 use crate::why::Why;
@@ -139,12 +141,12 @@ pub struct IpQualityReport {
     pub checked_at: u64,
 }
 
-/// Optional user-supplied API keys loaded from encrypted `vault.enc`.
+/// Optional user-supplied API keys loaded from encrypted `vault.enc` (zeroized on drop).
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct ReputationApiKeys {
-    pub ipqs: Option<String>,
-    pub ipdata: Option<String>,
-    pub abuseipdb: Option<String>,
+    pub ipqs: Option<Zeroizing<String>>,
+    pub ipdata: Option<Zeroizing<String>>,
+    pub abuseipdb: Option<Zeroizing<String>>,
 }
 
 impl fmt::Debug for ReputationApiKeys {
@@ -223,29 +225,28 @@ async fn query_phase2(
     };
     let ip = ip.as_str();
     let proxycheck_path = format!("/v2/{ip}?vpn=1&asn=1&risk=1");
-    let ipqs_req = keys
-        .ipqs
-        .as_deref()
-        .map(|k| validate_api_key(k).map(|k| format!("/api/json/ip/{k}/{ip}?strictness=1")));
+    let ipqs_req = keys.ipqs.as_deref().map(|k| {
+        validate_api_key(k.as_str()).map(|k| Zeroizing::new(format!("/api/json/ip/{k}/{ip}?strictness=1")))
+    });
     let ipdata_req = keys
         .ipdata
         .as_deref()
-        .map(|k| validate_api_key(k).map(|k| format!("/{ip}?api-key={k}")));
-    let abuse_req = keys.abuseipdb.as_deref().map(validate_api_key);
+        .map(|k| validate_api_key(k.as_str()).map(|k| Zeroizing::new(format!("/{ip}?api-key={k}"))));
+    let abuse_req = keys.abuseipdb.as_deref().map(|k| validate_api_key(k.as_str()));
     let abuse_path = format!("/api/v2/check?ipAddress={ip}&maxAgeInDays=90");
 
     let (r_pc, r_ipqs, r_ipdata, r_abuse) = tokio::join!(
         transport.get_json("proxycheck.io", &proxycheck_path, &[]),
         async {
             match ipqs_req.as_ref() {
-                Some(Ok(path)) => Some(transport.get_json("ipqualityscore.com", path, &[]).await),
+                Some(Ok(path)) => Some(transport.get_json("ipqualityscore.com", path.as_str(), &[]).await),
                 Some(Err(_)) => Some(Err(FetchError::InvalidKey)),
                 None => None,
             }
         },
         async {
             match ipdata_req.as_ref() {
-                Some(Ok(path)) => Some(transport.get_json("api.ipdata.co", path, &[]).await),
+                Some(Ok(path)) => Some(transport.get_json("api.ipdata.co", path.as_str(), &[]).await),
                 Some(Err(_)) => Some(Err(FetchError::InvalidKey)),
                 None => None,
             }

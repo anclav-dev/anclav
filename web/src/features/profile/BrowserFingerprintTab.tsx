@@ -26,6 +26,7 @@ import { SearchSelect } from '~/shared/ui/search-select'
 import { SettingsGroup } from '~/shared/ui/settings/settings-group'
 import { SettingsRow, SettingsSection } from '~/shared/ui/settings/settings-layout'
 import { Switch } from '~/shared/ui/switch'
+import { VisibleText } from '~/shared/ui/visible-text'
 
 import { SavedField } from './BrowserControls'
 
@@ -56,7 +57,7 @@ function custom<T>(s: Setting<T>): T | null {
 
 function browserRowStatus(rows: BrowserRowsCtx, row: BrowserRowKey, findingRow?: BrowserFindingRow): ReactNode {
   if (rows.refused?.row === row) {
-    return <span role="alert" className="text-destructive-foreground">{rows.refused.text}</span>
+    return <span role="alert" className="text-destructive-foreground"><VisibleText text={rows.refused.text} /></span>
   }
   const found = rows.view.findings.filter(f => f.setting === findingRow)
   if (found.length === 0) return undefined

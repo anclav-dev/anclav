@@ -169,6 +169,9 @@ where
     /// changed it); a stopped one gets it at its next start.
     pub fn apply_idle(&self) -> Result<(), AppError> {
         for profile in self.store.list().step("list profiles")? {
+            if profile.is_direct_host() {
+                continue;
+            }
             self.runtime
                 .set_idle(&profile.id, self.idle)
                 .step("give the machine its idle policy")?;
@@ -208,6 +211,10 @@ where
         host_build: Option<&HostBuildPlanProvider>,
     ) -> Result<StartOutcome, AppError> {
         let profile = load(self.store, id)?;
+        if profile.is_direct_host() {
+            self.stop(id)?;
+            return self.start_with_host_build(id, default_entry, tunnel, host_build);
+        }
         bootable_image(self.images, self.runtime)?;
         resolve_exit(&profile, self.vault, self.proxies)?;
         check_entry_ready(&profile, default_entry, self.vault)?;

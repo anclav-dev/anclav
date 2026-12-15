@@ -6,14 +6,16 @@
 //! reverse forward (`-R`) for `vault-proxy.sock` with automatic sleep/wake recovery.
 
 use std::net::{IpAddr, ToSocketAddrs};
+use std::path::PathBuf;
 use std::sync::PoisonError;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use anclav_app::{
     BootPlan, MachineReach, ProfileStore, RemoteHost, RuntimeStatus, SecretVault, ServerStore, ServerVault,
 };
 use anclav_domain::{
-    Endpoint, EnvVar, ExitAddress, MachineCommand, Profile, ProfileId, RemoteFolder, SecretVar, Server,
-    UnitState,
+    Endpoint, EnvVar, Exit, ExitAddress, MachineCommand, Profile, ProfileId, PublicExit, RemoteFolder,
+    SecretValue, SecretVar, Server, UnitState,
 };
 use anclav_vmm_client::status;
 use anclav_vmm_protocol::{CONTROL_SOCKET, SSH_SOCKET, SYNC_SOCKET, VIEW_SOCKET};
@@ -23,7 +25,13 @@ use crate::machines::{RemoteMachines, Result, private_dir};
 use crate::vault_proxy::VaultProxyHandle;
 
 pub(crate) const DIRECT_FORWARDED: [&str; 4] = [CONTROL_SOCKET, SSH_SOCKET, VIEW_SOCKET, SYNC_SOCKET];
-const VAULT_PROXY_SOCKET: &str = "vault-proxy.sock";
+const DIRECT_PROXY_TOKEN_VAR: &str = "ANCLAV_DIRECT_PROXY_TOKEN";
+static VAULT_PROXY_SEQ: AtomicU64 = AtomicU64::new(0);
+
+fn next_vault_proxy_socket(dir: &std::path::Path) -> PathBuf {
+    let seq = VAULT_PROXY_SEQ.fetch_add(1, Ordering::Relaxed);
+    dir.join(format!("vp-{}-{seq}.sock", std::process::id()))
+}
 
 /// Non-secret JSON handed over stdin to `anclav-remote start-direct` (mirrors `DirectConfig`).
 #[derive(Serialize)]
@@ -38,6 +46,28 @@ struct DirectStartPayload<'a> {
 }
 
 impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> RemoteMachines<P, S, K> {
+    fn resolved_route(&self, server: &Server) -> Result<Option<Exit>> {
+        if matches!(server.route, PublicExit::System) {
+            return Ok(None);
+        }
+        let server_secrets = ServerVault::get(&self.vault, &server.id)?;
+        let route = server.route.clone().join(server_secrets.route)?;
+        Ok(Some(route))
+    }
+
+    fn profile_session_secrets(&self, profile: Option<&Profile>) -> Result<Vec<SecretVar>> {
+        let Some(p) = profile else {
+            return Ok(Vec::new());
+        };
+        if !p.agents_enabled {
+            return Ok(Vec::new());
+        }
+        let Some(vid) = p.vault_id.as_ref() else {
+            return Ok(Vec::new());
+        };
+        Ok(SecretVault::get(&self.vault, vid)?.sessions())
+    }
+
     pub(crate) fn start_direct(&self, profile: &Profile, server: &Server, plan: &BootPlan) -> Result<()> {
         let id = &profile.id;
         Self::check_start_allowed(id, profile, server)?;
@@ -48,7 +78,12 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> RemoteMachin
 
         let dir = self.dir(id);
         private_dir(&dir)?;
-        let proxy = VaultProxyHandle::start(dir.join(VAULT_PROXY_SOCKET), &plan.guest.secrets)?;
+        let route = self.resolved_route(server)?;
+        let proxy = VaultProxyHandle::start_routed(
+            next_vault_proxy_socket(&dir),
+            &plan.guest.secrets,
+            route.as_ref(),
+        )?;
         let ssh_public_key = plan.guest.authorized_keys.first().map_or("", String::as_str);
         let payload = serde_json::to_vec(&DirectStartPayload {
             profile_id: id.as_str(),
@@ -95,15 +130,34 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> RemoteMachin
             self.remote
                 .forward(server, &dir.join(socket), &format!("{}/{socket}", run.as_str()))?;
         }
-        let proxy_sock = self
+        let existing_sock = self
             .vault_proxies
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .get(id)
             .map(|h| h.socket_path().to_path_buf());
-        if let Some(local_sock) = proxy_sock {
+        if let Some(local_sock) = existing_sock {
             self.remote.forward_reverse(server, &local_sock, run.as_str())?;
+            return Ok(());
         }
+        // Desktop restart re-attach: spin up a fresh host VaultProxyHandle with current
+        // vault keys + server route, attach its reverse socket, and rotate the dummy token
+        // on the already-running daemon without restarting it.
+        let profile = self.profiles.load(id)?;
+        let secrets = self.profile_session_secrets(profile.as_ref())?;
+        let route = self.resolved_route(server)?;
+        let proxy = VaultProxyHandle::start_routed(next_vault_proxy_socket(&dir), &secrets, route.as_ref())?;
+        let local_sock = proxy.socket_path().to_path_buf();
+        let rotated_token = proxy.token().to_owned();
+        self.remote.forward_reverse(server, &local_sock, run.as_str())?;
+        let value = SecretValue::try_from(rotated_token)?;
+        let var = SecretVar {
+            name: DIRECT_PROXY_TOKEN_VAR.to_owned(),
+            value,
+        };
+        self.machine(id).set_session_secrets(&[var])?;
+        let mut proxies = self.vault_proxies.lock().unwrap_or_else(PoisonError::into_inner);
+        proxies.insert(id.clone(), proxy);
         Ok(())
     }
 
@@ -140,16 +194,10 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> RemoteMachin
             .or_else(|_| std::net::TcpListener::bind("127.0.0.1:0"))?
             .local_addr()?
             .port();
-        self.remote.master(server)?;
-        let spec = format!("127.0.0.1:{host_port}:127.0.0.1:{guest_port}");
-        let out = self
-            .remote
-            .call(server, &["-O", "forward", "-L", &spec])
-            .command()
-            .output()?;
-        if !out.status.success() {
-            return Err(format!("port forward: {}", String::from_utf8_lossy(&out.stderr).trim()).into());
-        }
+        self.remote
+            .reach(server, || ServerVault::get(&self.vault, &server.id))?;
+        self.remote
+            .forward_tcp(server, &self.dir(id), host_port, guest_port)?;
         self.tcp_ports
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -163,14 +211,11 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> RemoteMachin
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .remove(&(id.clone(), guest_port));
-        if let Some(local_port) = host_port {
-            let spec = format!("127.0.0.1:{local_port}:127.0.0.1:{guest_port}");
-            let _ = self
-                .remote
-                .call(server, &["-O", "cancel", "-L", &spec])
-                .command()
-                .output();
-        }
+        let _ = self
+            .remote
+            .reach(server, || ServerVault::get(&self.vault, &server.id));
+        self.remote
+            .unforward_tcp(server, &self.dir(id), guest_port, host_port);
     }
 
     pub(crate) fn close_all_direct_ports(&self, server: Option<&Server>, id: &ProfileId) {
@@ -182,13 +227,10 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> RemoteMachin
                 .collect()
         };
         if let Some(server) = server {
+            let dir = self.dir(id);
             for (guest_port, local_port) in pairs {
-                let spec = format!("127.0.0.1:{local_port}:127.0.0.1:{guest_port}");
-                let _ = self
-                    .remote
-                    .call(server, &["-O", "cancel", "-L", &spec])
-                    .command()
-                    .output();
+                self.remote
+                    .unforward_tcp(server, &dir, guest_port, Some(local_port));
             }
         }
     }
@@ -223,7 +265,7 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> RemoteMachin
 pub(crate) fn direct_exit_address(server: &Server) -> Option<ExitAddress> {
     let host = server.host.as_str();
     let ip = host.parse::<IpAddr>().ok().or_else(|| {
-        if !matches!(server.route, anclav_domain::PublicExit::System) {
+        if !matches!(server.route, PublicExit::System) {
             return None;
         }
         (host, server.port.get())

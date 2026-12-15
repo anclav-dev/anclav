@@ -235,7 +235,7 @@ export const ruOverview: Record<string, string> = {
   'The CPU reports Hardware ID {seen}, the profile says {profile}': 'Процессор сообщает аппаратный ID {seen}, в профиле указано {profile}',
   'The machine exposes firmware Hardware IDs: {text}': 'В машине видны аппаратные ID прошивки: {text}',
   'Create & Start': 'Создать и запустить',
-  'Create stopped': 'Создать остановленным',
+  'Create': 'Создать',
   'How to use {app}': 'Как использовать {app}',
   'Isolation': 'Изоляция',
   'Sync': 'Синхронизация',

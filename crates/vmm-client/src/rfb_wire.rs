@@ -10,6 +10,7 @@ use flate2::Compression;
 use flate2::write::ZlibEncoder;
 
 pub(crate) const IO_TIMEOUT: Duration = Duration::from_secs(8);
+pub(crate) const MAX_FB_DIMENSION: u16 = 8192;
 pub(crate) const ENCODING_RAW: i32 = 0;
 pub(crate) const ENCODING_DESKTOP_SIZE: i32 = -223;
 pub(crate) const ENCODING_EXTENDED_CLIPBOARD: i32 = -1_063_131_698; // 0xC0A1E5CE
@@ -54,6 +55,7 @@ pub(crate) fn handshake(stream: &mut UnixStream) -> Result<(u16, u16)> {
     stream.read_exact(&mut init).context("read RFB ServerInit")?;
     let width = u16::from_be_bytes([init[0], init[1]]);
     let height = u16::from_be_bytes([init[2], init[3]]);
+    validate_dimensions(width, height)?;
     let name_len = usize::try_from(u32::from_be_bytes([init[20], init[21], init[22], init[23]]))
         .context("unreasonable RFB desktop name length")?;
     if name_len > 4096 {
@@ -159,11 +161,15 @@ pub(crate) fn read_framebuffer_update(
         let enc = i32::from_be_bytes([rhdr[8], rhdr[9], rhdr[10], rhdr[11]]);
         match enc {
             ENCODING_DESKTOP_SIZE => {
+                validate_dimensions(rw, rh)?;
                 *width = rw;
                 *height = rh;
                 resized = true;
             }
             ENCODING_RAW => {
+                if rw > MAX_FB_DIMENSION || rh > MAX_FB_DIMENSION {
+                    bail!("RFB raw rectangle dimensions out of bounds ({rw}x{rh})");
+                }
                 let row_bytes = usize::from(rw) * 4;
                 let mut row_buf = vec![0u8; row_bytes];
                 let fb_w = usize::from(*width);
@@ -278,4 +284,11 @@ pub(crate) fn poll_nonblocking(
     })();
     let _ = stream.set_read_timeout(Some(IO_TIMEOUT));
     res
+}
+
+fn validate_dimensions(width: u16, height: u16) -> Result<()> {
+    if width == 0 || height == 0 || width > MAX_FB_DIMENSION || height > MAX_FB_DIMENSION {
+        bail!("invalid RFB framebuffer dimensions {width}x{height} (max {MAX_FB_DIMENSION})");
+    }
+    Ok(())
 }

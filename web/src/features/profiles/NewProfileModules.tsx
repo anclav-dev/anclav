@@ -62,6 +62,7 @@ function browserUnavailableSubtitle(imageState: NewProfileImageState | null): st
 }
 
 function BrowserModuleRow({
+  isDirectHost,
   agentsEnabled,
   imageState,
   checked,
@@ -71,6 +72,7 @@ function BrowserModuleRow({
   matchDevice,
   onMatchDevice,
 }: {
+  isDirectHost: boolean
   agentsEnabled: boolean
   imageState: NewProfileImageState | null
   checked: boolean
@@ -80,7 +82,7 @@ function BrowserModuleRow({
   matchDevice: boolean
   onMatchDevice: (next: boolean) => void
 }) {
-  const unavailable = imageState !== null && imageState !== 'ready'
+  const unavailable = !isDirectHost && imageState !== null && imageState !== 'ready'
   const effectiveOs: BrowserOs = matchDevice ? 'linux' : os
   const subtitle = unavailable
     ? browserUnavailableSubtitle(imageState)
@@ -100,7 +102,7 @@ function BrowserModuleRow({
         <Switch
           aria-label={t('Isolated Browser')}
           checked={checked}
-          disabled={imageState !== 'ready'}
+          disabled={!isDirectHost && imageState !== 'ready'}
           onCheckedChange={v => onChecked(Boolean(v))}
         />
       </div>
@@ -252,6 +254,7 @@ function VaultModuleRow({
 export function ModulesSection({
   expanded,
   onToggle,
+  isDirectHost = false,
   agentsEnabled,
   onAgentsEnabled,
   imageState,
@@ -273,6 +276,7 @@ export function ModulesSection({
 }: {
   expanded: boolean
   onToggle: () => void
+  isDirectHost?: boolean
   agentsEnabled: boolean
   onAgentsEnabled: (next: boolean) => void
   imageState: NewProfileImageState | null
@@ -292,11 +296,11 @@ export function ModulesSection({
   cpuKey: string | null
   onCpuKey: (next: string) => void
 }) {
-  const browserActive = imageState === 'ready' && browserEnabled
+  const browserActive = (isDirectHost || imageState === 'ready') && browserEnabled
   const summary = modulesSummary({
     agentsEnabled,
     browserEnabled: browserActive,
-    personaEnabled,
+    personaEnabled: isDirectHost ? false : personaEnabled,
     vaultEnabled,
   })
   return (
@@ -324,6 +328,7 @@ export function ModulesSection({
         <SettingsGroup variant="fold" className="mt-2.5">
           <AgentsModuleRow enabled={agentsEnabled} onEnabled={onAgentsEnabled} />
           <BrowserModuleRow
+            isDirectHost={isDirectHost}
             agentsEnabled={agentsEnabled}
             imageState={imageState}
             checked={browserActive}
@@ -333,15 +338,17 @@ export function ModulesSection({
             matchDevice={browserMatchDevice}
             onMatchDevice={onBrowserMatchDevice}
           />
-          <PersonaModuleRow
-            enabled={personaEnabled}
-            onEnabled={onPersonaEnabled}
-            drawn={drawn}
-            onDraw={onDraw}
-            cpuModels={cpuModels}
-            cpuKey={cpuKey}
-            onCpuKey={onCpuKey}
-          />
+          {isDirectHost ? null : (
+            <PersonaModuleRow
+              enabled={personaEnabled}
+              onEnabled={onPersonaEnabled}
+              drawn={drawn}
+              onDraw={onDraw}
+              cpuModels={cpuModels}
+              cpuKey={cpuKey}
+              onCpuKey={onCpuKey}
+            />
+          )}
           <VaultModuleRow enabled={vaultEnabled} onEnabled={onVaultEnabled} />
         </SettingsGroup>
       ) : null}

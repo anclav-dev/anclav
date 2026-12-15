@@ -20,6 +20,8 @@ anyhow.workspace = true
 rustix = { workspace = true, features = ["param", "process"] }
 serde.workspace = true
 serde_json.workspace = true
+# Clean SIGTERM/SIGINT handling for `direct-daemon` without `unsafe`.
+tokio = { version = "1", features = ["rt", "signal"] }
 zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
 
 [dev-dependencies]

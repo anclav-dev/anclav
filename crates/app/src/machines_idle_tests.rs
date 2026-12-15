@@ -70,3 +70,112 @@ fn provision_boot_uses_exit_none_and_never_probes_exit_directly() {
         }
     );
 }
+
+#[derive(Debug)]
+struct EmptyImages;
+
+impl ImageCatalog for EmptyImages {
+    fn get(&self, _: &str) -> crate::ports::PortResult<crate::ports::BaseImage> {
+        Err("no local guest image".into())
+    }
+    fn current(&self) -> crate::ports::PortResult<Option<crate::ports::BaseImage>> {
+        Ok(None)
+    }
+}
+
+#[test]
+fn direct_host_restart_succeeds_without_local_guest_image() {
+    let (store, disks, vault) = (FakeStore::default(), FakeDisks::default(), FakeVault::default());
+    let runtime = FakeRuntime::on(&disks);
+    let profiles = ProfileService::new(&store, &FakeHost, &vault);
+    let mut rng = StdRng::seed_from_u64(13);
+    let p = profiles
+        .create_in_folder_with_options(
+            "DirectBox",
+            profiles.draw(&mut rng),
+            profiles.new_resources(),
+            anclav_domain::Location::Server(anclav_domain::ServerId::try_from("0123456789abcdef").unwrap()),
+            None,
+            crate::profiles::NewProfileOptions {
+                runtime_mode: anclav_domain::ServerMode::DirectHost,
+                ..crate::profiles::NewProfileOptions::default()
+            },
+        )
+        .unwrap();
+    let svc = MachineService {
+        store: &store,
+        images: &EmptyImages,
+        disks: &disks,
+        keys: &FakeKeys,
+        runtime: &runtime,
+        vault: &vault,
+        proxies: &crate::NoProxies,
+        crypt: &crate::NoopLocalCrypt,
+        idle: IdlePolicy::default(),
+    };
+    let started = svc
+        .start_with_host_build(&p.id, &EntryRoute::Off, &NoEntryTunnel, None)
+        .unwrap();
+    assert!(matches!(
+        started,
+        StartOutcome::Started {
+            provisioned: false,
+            ..
+        }
+    ));
+    let restarted = svc
+        .restart_with_host_build(&p.id, &EntryRoute::Off, &NoEntryTunnel, None)
+        .unwrap();
+    assert!(matches!(
+        restarted,
+        StartOutcome::Started {
+            provisioned: false,
+            ..
+        }
+    ));
+    assert_eq!(runtime.modes(), vec![BootMode::Run, BootMode::Run]);
+}
+
+#[test]
+fn apply_idle_skips_direct_host_profiles() {
+    let (store, disks, vault) = (FakeStore::default(), FakeDisks::default(), FakeVault::default());
+    let runtime = FakeRuntime::on(&disks);
+    let profiles = ProfileService::new(&store, &FakeHost, &vault);
+    let mut rng = StdRng::seed_from_u64(14);
+    let _direct = profiles
+        .create_in_folder_with_options(
+            "DirectBox",
+            profiles.draw(&mut rng),
+            profiles.new_resources(),
+            anclav_domain::Location::Server(anclav_domain::ServerId::try_from("0123456789abcdef").unwrap()),
+            None,
+            crate::profiles::NewProfileOptions {
+                runtime_mode: anclav_domain::ServerMode::DirectHost,
+                ..crate::profiles::NewProfileOptions::default()
+            },
+        )
+        .unwrap();
+    let idle = IdlePolicy {
+        give_back_after: Some(Duration::from_secs(120)),
+        stop_after: Some(Duration::from_secs(600)),
+    };
+    let svc = MachineService {
+        store: &store,
+        images: &EmptyImages,
+        disks: &disks,
+        keys: &FakeKeys,
+        runtime: &runtime,
+        vault: &vault,
+        proxies: &crate::NoProxies,
+        crypt: &crate::NoopLocalCrypt,
+        idle,
+    };
+    svc.apply_idle().unwrap();
+    assert!(
+        runtime.calls.borrow().is_empty(),
+        "DirectHost profiles must be skipped by apply_idle"
+    );
+    let _local = profiles.create("LocalBox", &mut rng).unwrap();
+    svc.apply_idle().unwrap();
+    assert_eq!(*runtime.calls.borrow(), ["idle Some(600s)"]);
+}

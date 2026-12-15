@@ -13,6 +13,8 @@ pub(crate) mod tunnel;
 use std::fmt;
 use std::net::Ipv4Addr;
 
+use zeroize::{Zeroize, ZeroizeOnDrop};
+
 pub use path::{PacketPath, Verdict};
 
 /// A tunnel's settings, checked where they are made.
@@ -27,13 +29,22 @@ pub struct WgConfig {
     keepalive_s: Option<u16>,
 }
 
-/// Keys of a tunnel; never printed.
+/// Keys of a tunnel; never printed and zeroized on drop.
 #[derive(Clone, PartialEq, Eq)]
 pub struct WgKeys {
     pub private_key: [u8; 32],
     pub peer_public_key: [u8; 32],
     pub preshared_key: Option<[u8; 32]>,
 }
+
+impl Drop for WgKeys {
+    fn drop(&mut self) {
+        self.private_key.zeroize();
+        self.preshared_key.zeroize();
+    }
+}
+
+impl ZeroizeOnDrop for WgKeys {}
 
 impl fmt::Debug for WgKeys {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

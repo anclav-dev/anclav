@@ -164,7 +164,7 @@ export function AddServerDialog({ open, initial = null, onOpenChange, onAdded }:
       <DialogPopup className="max-w-dialog-md dialog-h-md">
         <DialogHeader>
           <DialogTitle>{t('Add server')}</DialogTitle>
-          <DialogDescription>{t('A Linux server with KVM where profiles’ machines can run around the clock.')}</DialogDescription>
+          <DialogDescription>{t('A Linux KVM server for isolated microVMs, or any standard Linux VPS (no KVM) for Direct VPS mode.')}</DialogDescription>
         </DialogHeader>
         <DialogPanel>
           {added ? (
@@ -223,7 +223,7 @@ function AddedServerBody({ added, error }: { added: ServerView; error: string })
           {t('anclav does not run machines as root. Create a dedicated anclav user without sudo, add it to kvm, enable lingering, copy this server’s key, and switch login to anclav.')}
         </p>
       ) : null}
-      {error ? <p className="text-xs text-destructive-foreground">{error}</p> : null}
+      {error ? <p className="text-xs text-destructive-foreground"><VisibleText text={error} /></p> : null}
       <HealthLine server={added} />
     </div>
   )
@@ -290,7 +290,7 @@ function ServerFields({ value, onChange, keys, error, disabled, pickingWg, onPic
       <Input spellCheck={false} placeholder={t('Optional label')} value={value.name}
         onChange={e => set({ name: e.currentTarget.value })} />
     </SettingsField>
-    <SettingsField label={t('Host')} hint={error ? <span className="text-destructive-foreground">{error}</span> : undefined}>
+    <SettingsField label={t('Host')} hint={error ? <span className="text-destructive-foreground"><VisibleText text={error} /></span> : undefined}>
       <Input font="mono" autoFocus spellCheck={false} placeholder="box.example.net" value={value.host}
         aria-invalid={error ? true : undefined} onChange={e => set({ host: e.currentTarget.value })} />
     </SettingsField>

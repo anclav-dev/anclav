@@ -80,7 +80,7 @@ export function isAccessibleSettingsView(
   if (!profile) return true
   const modules = profileModulesOf(profile)
   if (redirectForDisabledView(view, modules, profile.browserCap === 'noLayer') !== null) return false
-  if (view === 'ports' && profile.location !== 'local') return false
+  if (view === 'ports' && profile.location !== 'local' && profile.runtimeMode !== 'direct_host') return false
   if (view === 'host-build' && !showsHostBuildSetting(profile)) return false
   return true
 }

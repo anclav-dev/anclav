@@ -72,8 +72,8 @@ export const koServers: Record<string, string> = {
   'No systemd for the user': '사용자 systemd 없음',
   'Little free space': '여유 공간 부족',
   'Free at least 10 GB in the user’s home.': '사용자 홈 폴더에 최소 10 GB의 여유 공간을 확보하세요.',
-  'A Linux server with KVM where profiles’ machines can run around the clock.':
-    '프로필 머신을 24시간 실행할 수 있는 KVM 지원 Linux 서버입니다.',
+  'A Linux KVM server for isolated microVMs, or any standard Linux VPS (no KVM) for Direct VPS mode.':
+    '격리된 마이크로 VM을 위한 Linux KVM 서버 또는 Direct VPS 모드용 일반 Linux VPS(KVM 불필요)입니다.',
   'Host': '호스트',
   'Port': '포트',
   'Key': '키',

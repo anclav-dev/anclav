@@ -181,6 +181,11 @@ impl<'a, S: ProfileStore, H: HostInfo, V: SecretVault> ProfileService<'a, S, H, 
         device.validate()?;
         let (profile, names_new) = update(self.store, id, |profile| {
             let was = &profile.device;
+            if profile.is_direct_host() && was.user != device.user {
+                return Err(AppError::DirectHostUnsupported {
+                    feature: "changing login user",
+                });
+            }
             let names_new = was.hostname != device.hostname || was.user != device.user;
             if profile.device != device {
                 profile.device = device;
@@ -223,6 +228,11 @@ impl<'a, S: ProfileStore, H: HostInfo, V: SecretVault> ProfileService<'a, S, H, 
     /// machine applies the change at its next start.
     pub fn set_persona_enabled(&self, id: &ProfileId, enabled: bool) -> Result<Profile, AppError> {
         changed(update(self.store, id, |profile| {
+            if enabled && profile.is_direct_host() {
+                return Err(AppError::DirectHostUnsupported {
+                    feature: "device persona spoofing",
+                });
+            }
             profile.persona_enabled = enabled;
             Ok(())
         }))
@@ -345,53 +355,41 @@ pub(crate) fn changed(updated: Result<(Profile, ()), AppError>) -> Result<Profil
     updated.map(|(profile, ())| profile)
 }
 
-#[cfg(test)]
-#[path = "profiles_tests.rs"]
-mod tests;
-
-#[cfg(test)]
-#[path = "persona_tests.rs"]
-mod persona_tests;
-
+#[path = "profiles_crypt.rs"]
+mod crypt;
 #[cfg(test)]
 #[path = "profile_exit_pin_tests.rs"]
 mod exit_pin_tests;
-
-#[path = "profiles_crypt.rs"]
-mod crypt;
+#[cfg(test)]
+#[path = "persona_tests.rs"]
+mod persona_tests;
+#[cfg(test)]
+#[path = "profiles_tests.rs"]
+mod tests;
 pub(crate) use crypt::local_disk_key;
 #[cfg(test)]
 use crypt::sparse_ceiling_gib;
-
 #[path = "profiles_encrypt.rs"]
 mod encrypt;
 pub use encrypt::EncryptProfileOutcome;
-
 #[path = "profiles_clone.rs"]
 mod clone;
-
 #[cfg(test)]
 #[path = "profiles_clone_tests.rs"]
 mod clone_tests;
-
 #[cfg(test)]
 #[path = "profiles_encrypt_tests.rs"]
 mod encrypt_tests;
-
+#[path = "profiles_exit.rs"]
+mod exit;
 #[cfg(test)]
 #[path = "local_crypt_tests.rs"]
 mod local_crypt_tests;
-
-#[path = "profiles_exit.rs"]
-mod exit;
-
 #[path = "profile_projects.rs"]
 mod projects;
 pub use projects::ProjectOptions;
-
 #[path = "profile_ports.rs"]
 mod ports;
-
 #[path = "profile_resources.rs"]
 mod resources;
 pub use resources::NewProfileOptions;

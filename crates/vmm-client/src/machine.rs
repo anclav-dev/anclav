@@ -104,7 +104,7 @@ impl Machine<'_> {
         let req = ControlRequest::Idle {
             policy: spec::idle(idle),
         };
-        Ok(self.status_of(&req)?.is_some())
+        control::apply(&self.dir, &req)
     }
 
     pub fn set_exit_pin(&self, pin: &ExitPin) -> Result<bool> {
@@ -132,14 +132,14 @@ impl Machine<'_> {
         let req = ControlRequest::SessionSecrets {
             secrets: secrets.to_vec(),
         };
-        Ok(self.status_of(&req)?.is_some())
+        control::apply(&self.dir, &req)
     }
 
     pub fn set_endpoints(&self, endpoints: &[Endpoint]) -> Result<bool> {
         let req = ControlRequest::Endpoints {
             endpoints: endpoints.to_vec(),
         };
-        Ok(self.status_of(&req)?.is_some())
+        control::apply(&self.dir, &req)
     }
 
     pub fn list_models(&self, ask: &ModelsAsk) -> Result<Vec<ModelId>> {

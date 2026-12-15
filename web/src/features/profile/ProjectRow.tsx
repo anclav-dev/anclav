@@ -51,7 +51,7 @@ export function ProjectRow({ project: p, running, actions }: {
   return (
     <FoldRow open={open} onOpenChange={setOpen} tone={projectTone(p)}
       icon={<FolderIcon aria-hidden />}
-      title={p.name} summary={projectSummary(p)}
+      title={<VisibleText text={p.name} />} label={p.name} summary={projectSummary(p)}
       actions={
         <>
           <IconButton

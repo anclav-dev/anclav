@@ -7,7 +7,7 @@ use anclav_domain::{
 use super::{ProfileService, changed};
 use crate::error::{AppError, StepExt};
 use crate::ports::{HostInfo, ProfileStore, ProxyStore, ProxyVault, SecretVault};
-use crate::stored::{kept, resolve_exit, update, vault_key, whole_exit};
+use crate::stored::{kept, load, resolve_exit, update, vault_key, whole_exit};
 
 impl<S: ProfileStore, H: HostInfo, V: SecretVault> ProfileService<'_, S, H, V> {
     /// Replaces the exit; a running machine keeps its old one until it restarts. The
@@ -16,6 +16,11 @@ impl<S: ProfileStore, H: HostInfo, V: SecretVault> ProfileService<'_, S, H, V> {
     pub fn set_exit(&self, id: &ProfileId, exit: &Exit) -> Result<Profile, AppError> {
         let (public, secrets) = exit.split();
         changed(update(self.store, id, |profile| {
+            if profile.is_direct_host() {
+                return Err(AppError::DirectHostUnsupported {
+                    feature: "custom network exits",
+                });
+            }
             if let EntryOverride::Custom(route) = &profile.entry {
                 validate_entry_for_exit(route, &public).map_err(|source| AppError::Entry {
                     id: Some(id.clone()),
@@ -43,6 +48,11 @@ impl<S: ProfileStore, H: HostInfo, V: SecretVault> ProfileService<'_, S, H, V> {
     pub fn set_exit_pin(&self, id: &ProfileId, pin: ExitPin) -> Result<Profile, AppError> {
         let pin = pin.normalized()?;
         changed(update(self.store, id, |profile| {
+            if profile.is_direct_host() {
+                return Err(AppError::DirectHostUnsupported {
+                    feature: "exit pinning",
+                });
+            }
             profile.exit_pin = pin;
             Ok(())
         }))
@@ -58,11 +68,21 @@ impl<S: ProfileStore, H: HostInfo, V: SecretVault> ProfileService<'_, S, H, V> {
         proxy_id: &ProxyId,
         proxies: &impl ProxyStore,
     ) -> Result<Profile, AppError> {
+        if load(self.store, id)?.is_direct_host() {
+            return Err(AppError::DirectHostUnsupported {
+                feature: "saved proxy exits",
+            });
+        }
         let _proxy_lock = proxies.lock().step("lock saved proxies")?;
         if proxies.load(proxy_id).step("load saved proxy")?.is_none() {
             return Err(AppError::ProxyNotFound(proxy_id.clone()));
         }
         changed(update(self.store, id, |profile| {
+            if profile.is_direct_host() {
+                return Err(AppError::DirectHostUnsupported {
+                    feature: "saved proxy exits",
+                });
+            }
             if let Some(key) = &profile.vault_id {
                 let mut kept = self.vault.get(key).step("read the profile's secrets")?;
                 if !kept.exit.is_empty() {
@@ -136,5 +156,67 @@ mod tests {
         );
         assert_eq!(svc.get(&p.id).unwrap().exit, PublicExit::None);
         assert!(vault.keys().unwrap().is_empty());
+    }
+
+    #[test]
+    fn direct_host_rejects_persona_user_change_exit_saved_exit_and_exit_pin() {
+        let (store, host, vault) = (FakeStore::default(), FakeHost, FakeVault::default());
+        let svc = ProfileService::new(&store, &host, &vault);
+        let mut rng = StdRng::seed_from_u64(43);
+        let p = svc
+            .create_in_folder_with_options(
+                "DirectGuard",
+                svc.draw(&mut rng),
+                svc.new_resources(),
+                anclav_domain::Location::Server(
+                    anclav_domain::ServerId::try_from("0123456789abcdef").unwrap(),
+                ),
+                None,
+                crate::profiles::NewProfileOptions {
+                    runtime_mode: anclav_domain::ServerMode::DirectHost,
+                    ..crate::profiles::NewProfileOptions::default()
+                },
+            )
+            .unwrap();
+        assert!(p.is_direct_host());
+
+        assert!(matches!(
+            svc.set_persona_enabled(&p.id, true),
+            Err(AppError::DirectHostUnsupported { .. })
+        ));
+        assert!(!svc.set_persona_enabled(&p.id, false).unwrap().persona_enabled);
+
+        let mut changed_user = p.device.clone();
+        changed_user.user = anclav_domain::UserName::try_from("otheruser").unwrap();
+        assert!(matches!(
+            svc.update_device(&p.id, changed_user, &host),
+            Err(AppError::DirectHostUnsupported { .. })
+        ));
+
+        let mut same_user = p.device.clone();
+        same_user.hostname = anclav_domain::Hostname::try_from("vps-renamed").unwrap();
+        assert_eq!(
+            svc.update_device(&p.id, same_user, &host)
+                .unwrap()
+                .profile
+                .device
+                .hostname
+                .as_str(),
+            "vps-renamed"
+        );
+
+        assert!(matches!(
+            svc.set_exit(&p.id, &Exit::None),
+            Err(AppError::DirectHostUnsupported { .. })
+        ));
+        assert!(matches!(
+            svc.set_exit_pin(&p.id, ExitPin::Country { expected: None }),
+            Err(AppError::DirectHostUnsupported { .. })
+        ));
+        let pid = ProxyId::generate(&mut rng);
+        assert!(matches!(
+            svc.set_saved_exit(&p.id, &pid, &crate::NoProxies),
+            Err(AppError::DirectHostUnsupported { .. })
+        ));
     }
 }

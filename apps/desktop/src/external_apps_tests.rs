@@ -348,3 +348,35 @@ fn herdr_cli_handles_exit_statuses_and_kills_hung_child_on_timeout() {
     write_exec(&cmux_bin);
     assert!(cli::launch_cli("cmux", &cmux_bin, "anclav-work", "cmux").is_ok());
 }
+
+#[test]
+fn linux_folder_uri_strips_editor_scheme_and_preserves_vscode_remote() {
+    assert_eq!(
+        cli::linux_folder_uri("cursor://vscode-remote/ssh-remote+anclav-p1/home/dev"),
+        "vscode-remote://ssh-remote+anclav-p1/home/dev"
+    );
+    assert_eq!(
+        cli::linux_folder_uri("vscode://vscode-remote/ssh-remote+anclav-p1/home/dev/my%20app"),
+        "vscode-remote://ssh-remote+anclav-p1/home/dev/my%20app"
+    );
+    assert_eq!(
+        cli::linux_folder_uri("vscode-remote://ssh-remote+anclav-p1/home/dev"),
+        "vscode-remote://ssh-remote+anclav-p1/home/dev"
+    );
+    assert_eq!(
+        cli::linux_folder_uri("zed://ssh/anclav-p1/home/dev"),
+        "zed://ssh/anclav-p1/home/dev"
+    );
+    assert_eq!(
+        cli::linux_open_uri_args("cursor://vscode-remote/ssh-remote+anclav-p1/home/dev"),
+        vec!["--folder-uri", "vscode-remote://ssh-remote+anclav-p1/home/dev"]
+    );
+    assert_eq!(
+        cli::linux_open_uri_args("vscode-remote://ssh-remote+anclav-p1/home/dev"),
+        vec!["--folder-uri", "vscode-remote://ssh-remote+anclav-p1/home/dev"]
+    );
+    assert_eq!(
+        cli::linux_open_uri_args("zed://ssh/anclav-p1/home/dev"),
+        vec!["zed://ssh/anclav-p1/home/dev"]
+    );
+}

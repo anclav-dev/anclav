@@ -17,8 +17,8 @@ use anclav_app::{
     ServerStore, ServerVault, Unreached,
 };
 use anclav_domain::{
-    CryptState, DiskKey, Location, MachineCommand, MachineReport, Profile, ProfileId, RemoteFolder, Server,
-    ServerId, UnitState, machine_command,
+    Arch, CryptState, DiskKey, Location, MachineCommand, MachineReport, Profile, ProfileId, RemoteFolder,
+    Server, ServerHealth, ServerId, UnitState, machine_command,
 };
 use anclav_vmm_client::machine::Machine;
 use anclav_vmm_client::status;
@@ -45,7 +45,7 @@ pub struct RemoteMachines<P, S, K> {
     pub(crate) remote: Arc<SshRemote>,
     pub(crate) profiles: P,
     servers: S,
-    vault: K,
+    pub(crate) vault: K,
     /// The local run folders of the forwarded sockets.
     run: PathBuf,
     /// Persistent root for sync state files (`sync-<name>.json`), outside `/tmp`.
@@ -292,6 +292,7 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> RemoteMachin
             UnitState::Stopped | UnitState::Failed => {
                 self.sync.stop_all(id);
                 self.stop_vault_proxy(id);
+                self.close_all_direct_ports(Some(server), id);
                 self.remote.unforward_dir(Some(server), &self.dir(id));
                 let vm = report
                     .vm_status
@@ -314,6 +315,28 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> RemoteMachin
             }));
         }
         Ok(())
+    }
+
+    /// Resolves the target CPU architecture for `server` and fails fast when the
+    /// local guest image's architecture disagrees with `server`.
+    pub(crate) fn target_arch(server: &Server, plan: &anclav_app::BootPlan) -> Result<Arch> {
+        let server_arch = server.arch.or_else(|| match &server.health {
+            ServerHealth::Checked { facts } => Arch::from_uname(&facts.machine),
+            _ => None,
+        });
+        let image_arch = anclav_vmm_client::spec::detect_image_arch(plan);
+        if let (Some(sa), Some(ia)) = (server_arch, image_arch)
+            && sa != ia
+        {
+            return Err(format!(
+                "local guest image architecture ({ia:?}) does not match server {} ({sa:?})",
+                server.name
+            )
+            .into());
+        }
+        Ok(server_arch
+            .or(image_arch)
+            .unwrap_or_else(anclav_vmm_client::spec::host_arch))
     }
 
     pub(crate) fn wait_for(

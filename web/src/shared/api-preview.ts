@@ -46,7 +46,7 @@ let profiles: ProfileSummary[] = [
 
 /** The list as the core sends it: each profile with its project count now. */
 function listed(): ProfileSummary[] {
-  return profiles.map(p => ({ ...p, projects: projectCount(p.id), browserCap: withBrowser.has(p.id) ? 'ready' : 'notInstalled', personaEnabled: withPersona.has(p.id), agentsEnabled: withAgents.has(p.id), vaultEnabled: withVault.has(p.id) }))
+  return profiles.map(p => ({ ...p, projects: projectCount(p.id), browserCap: !withBrowser.has(p.id) ? 'notInstalled' : browserNeedsRestart.has(p.id) ? 'needsRestart' : 'ready', personaEnabled: withPersona.has(p.id), agentsEnabled: withAgents.has(p.id), vaultEnabled: withVault.has(p.id) }))
 }
 
 function stateOf(id: string): ProfileSummary['state'] {
@@ -69,15 +69,15 @@ const EXITS: Record<string, ExitView> = {
 const EXIT_PINS: Record<string, ExitPin> = {}
 
 const listeners = new Set<(p: ProfileSummary[]) => void>()
-
 function setState(id: string, state: ProfileSummary['state']) {
+  if (state === 'stopped' || state === 'starting') browserNeedsRestart.delete(id)
   profiles = profiles.map(p => (p.id === id ? { ...p, state } : p))
   for (const l of listeners) l(listed())
   machineChanged(id, state)
 }
 
 const withBrowser = new Set(['client-a', 'hetzner-direct']), withPersona = new Set(['client-a', 'personal']), withAgents = new Set(['client-a', 'hetzner-direct', 'personal', 'scratch']), withVault = new Set(['client-a', 'hetzner-direct'])
-const remoteIds = new Set<string>(['hetzner-direct']), directIds = new Set<string>(['hetzner-direct']), encryptedIds = new Set<string>()
+const remoteIds = new Set<string>(['hetzner-direct']), directIds = new Set<string>(['hetzner-direct']), encryptedIds = new Set<string>(), browserNeedsRestart = new Set<string>()
 
 function detail(p: ProfileSummary): ProfileDetail {
   const cores = p.id === 'scratch' ? 2 : 4
@@ -292,8 +292,8 @@ export const previewApi: CoreApi = {
   browserDock: nothing,
   ...previewBrowserApi(value => later(value)),
   setBrowserInstalled(id, on) {
-    if (on) withBrowser.add(id)
-    else withBrowser.delete(id)
+    if (on) { withBrowser.add(id); if (stateOf(id) === 'running' && !directIds.has(id)) browserNeedsRestart.add(id) }
+    else { withBrowser.delete(id); browserNeedsRestart.delete(id) }
     for (const l of listeners) l(listed())
     return found(id)
   },

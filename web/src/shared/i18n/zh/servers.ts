@@ -72,8 +72,8 @@ export const zhServers: Record<string, string> = {
   'No systemd for the user': '未启用用户级 systemd',
   'Little free space': '可用空间不足',
   'Free at least 10 GB in the user’s home.': '请在用户主目录下至少释放 10 GB 可用空间。',
-  'A Linux server with KVM where profiles’ machines can run around the clock.':
-    '支持 KVM 的 Linux 服务器，可让配置虚拟机全天候运行。',
+  'A Linux KVM server for isolated microVMs, or any standard Linux VPS (no KVM) for Direct VPS mode.':
+    '支持 KVM 的 Linux 服务器（可运行多台隔离微虚拟机），或任意普通 Linux VPS（无 KVM，Direct VPS 模式）。',
   'Host': '主机地址',
   'Port': '端口',
   'Key': '密钥',

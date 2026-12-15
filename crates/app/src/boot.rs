@@ -254,10 +254,7 @@ impl BootPlan {
     /// endpoints, host-injected Vault secrets, and pinned ports.
     pub fn for_direct_host(profile: &Profile, authorized_key: String, secrets: Vec<SecretVar>) -> Self {
         let d = &profile.device;
-        let mut environment = profile.presets.environment_for(profile.agents_enabled);
-        if profile.agents_enabled {
-            environment.extend(harness_environment(profile.harnesses.keys().copied()));
-        }
+        let environment = direct_host_environment(profile);
         Self {
             mode: BootMode::Run,
             name: profile.id.to_string(),
@@ -338,6 +335,17 @@ fn cpu_override_for(profile: &Profile) -> (Option<u64>, Option<[u64; 6]>) {
 /// browser on.
 fn browser_layer(profile: &Profile, image: &BaseImage) -> Option<PathBuf> {
     image.browser_layer.clone().filter(|_| profile.has_browser())
+}
+
+/// Session variables for a `DirectHost` VPS profile (no guest image or browser opener).
+pub(crate) fn direct_host_environment(profile: &Profile) -> Vec<EnvVar> {
+    let mut vars = profile.presets.environment_for(profile.agents_enabled);
+    if profile.agents_enabled {
+        vars.extend(harness_environment(profile.harnesses.keys().copied()));
+    }
+    vars.sort();
+    vars.dedup();
+    vars
 }
 
 /// Every session's variables: the presets', `BROWSER` (always set so tools hand

@@ -5,13 +5,22 @@
 use std::fs;
 use std::io::{Read, Write};
 use std::net::TcpStream;
+use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixListener;
 use std::path::Path;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread;
+use std::time::Instant;
 
-use crate::direct_env::{API_PROXY_PATH_FILE, cleanup_env_file, spawn_api_proxy_bridge};
+use anclav_domain::{EntryName, FileAsk, FileRefusal, GuestPath, PlainName, SecretValue, SecretVar};
+use anclav_vmm_protocol::{ControlRequest, ControlResponse, IdlePolicy};
+
+use crate::direct_browser::DirectBrowser;
+use crate::direct_browser_x11::{encode_xauthority, pick_display_in, write_user_js, write_xauthority};
+use crate::direct_daemon::{ControlCtx, DIRECT_PROXY_TOKEN_VAR, DirectConfig, dispatch_control};
+use crate::direct_env::{API_PROXY_PATH_FILE, cleanup_env_file, spawn_api_proxy_bridge, write_env_file};
+use crate::direct_files::DirectFiles;
 use crate::machine::{Places, Units, forget_direct};
 
 struct StoppedUnits;
@@ -120,4 +129,167 @@ fn forget_direct_removes_only_anclav_service_files_and_keeps_user_work_intact() 
     let bashrc = fs::read_to_string(home.join(".bashrc")).unwrap();
     assert!(bashrc.contains("USER_VAR=1"));
     assert!(!bashrc.contains("anclav-direct-env:p1"));
+}
+
+#[test]
+fn xauthority_binary_record_format_and_permissions_are_valid() {
+    let cookie = [0xabu8; 16];
+    let rec = encode_xauthority("my-vps", 7, &cookie);
+    // FamilyLocal (0x0100), len=6 "my-vps", len=1 "7", len=18 "MIT-MAGIC-COOKIE-1", len=16 cookie
+    assert_eq!(&rec[0..2], &256u16.to_be_bytes());
+    let mut pos = 2;
+    let take_field = |buf: &[u8], cursor: &mut usize| -> Vec<u8> {
+        let len = usize::from(u16::from_be_bytes([buf[*cursor], buf[*cursor + 1]]));
+        *cursor += 2;
+        let out = buf[*cursor..*cursor + len].to_vec();
+        *cursor += len;
+        out
+    };
+    assert_eq!(take_field(&rec, &mut pos), b"my-vps");
+    assert_eq!(take_field(&rec, &mut pos), b"7");
+    assert_eq!(take_field(&rec, &mut pos), b"MIT-MAGIC-COOKIE-1");
+    assert_eq!(take_field(&rec, &mut pos), cookie);
+    assert_eq!(pos, rec.len());
+
+    let dir = tempfile::tempdir().unwrap();
+    let xauth = dir.path().join(".Xauthority");
+    write_xauthority(&xauth, 3).unwrap();
+    let mode = fs::metadata(&xauth).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o600);
+    let raw = fs::read(&xauth).unwrap();
+    assert_eq!(&raw[0..2], &256u16.to_be_bytes());
+    assert!(raw.windows(18).any(|w| w == b"MIT-MAGIC-COOKIE-1"));
+}
+
+#[test]
+fn write_user_js_uses_http3_enable_and_hardened_privacy_prefs() {
+    let dir = tempfile::tempdir().unwrap();
+    write_user_js(dir.path(), "user_pref(\"custom.pref\", 1);\n", false);
+    let body = fs::read_to_string(dir.path().join("user.js")).unwrap();
+    assert!(
+        body.contains("user_pref(\"network.http.http3.enable\", false);"),
+        "{body}"
+    );
+    assert!(!body.contains("network.http.http3.enabled"), "{body}");
+    assert!(body.contains("user_pref(\"network.trr.mode\", 5);"));
+    assert!(body.contains("user_pref(\"media.peerconnection.ice.obfuscate_host_addresses\", true);"));
+    assert!(body.contains("user_pref(\"media.peerconnection.ice.default_address_only\", true);"));
+    assert!(body.contains("user_pref(\"toolkit.telemetry.enabled\", false);"));
+    assert!(body.contains("user_pref(\"browser.safebrowsing.malware.enabled\", false);"));
+    assert!(body.contains("user_pref(\"custom.pref\", 1);"));
+
+    write_user_js(dir.path(), "", true);
+    let udp_body = fs::read_to_string(dir.path().join("user.js")).unwrap();
+    assert!(udp_body.contains("user_pref(\"network.http.http3.enable\", true);"));
+}
+
+#[test]
+fn pick_display_probes_1_through_63_and_errors_when_all_occupied() {
+    let dir = tempfile::tempdir().unwrap();
+    let lock_dir = dir.path().join("tmp");
+    let sock_dir = dir.path().join("sock");
+    fs::create_dir_all(&lock_dir).unwrap();
+    fs::create_dir_all(&sock_dir).unwrap();
+
+    assert_eq!(pick_display_in(&lock_dir, &sock_dir).unwrap(), 1);
+    fs::write(lock_dir.join(".X1-lock"), "1").unwrap();
+    fs::write(sock_dir.join("X2"), "").unwrap();
+    assert_eq!(pick_display_in(&lock_dir, &sock_dir).unwrap(), 3);
+
+    for d in 1..=63u8 {
+        fs::write(lock_dir.join(format!(".X{d}-lock")), "1").unwrap();
+    }
+    assert!(pick_display_in(&lock_dir, &sock_dir).is_err());
+}
+
+#[test]
+fn direct_daemon_handles_idle_session_secrets_uninstall_symlinks_and_env_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let run_dir = dir.path().join("run");
+    fs::create_dir_all(&home).unwrap();
+    fs::create_dir_all(&run_dir).unwrap();
+
+    let cfg = DirectConfig {
+        profile_id: "p1".into(),
+        proxy_token: "aaaa1111".into(),
+        ..DirectConfig::default()
+    };
+    write_env_file(&home, "p1", &cfg, 18080).unwrap();
+    let env_raw = fs::read_to_string(home.join(".config/anclav/env-p1.sh")).unwrap();
+    assert!(
+        env_raw.contains("export PATH=\"$HOME/.local/bin:$PATH\""),
+        "{env_raw}"
+    );
+
+    let ctx = ControlCtx {
+        stop: Arc::new(AtomicBool::new(false)),
+        files: Arc::new(Mutex::new(DirectFiles::new(home.clone()))),
+        browser: Arc::new(Mutex::new(DirectBrowser::new(home.clone(), run_dir.clone()))),
+        cfg: Arc::new(Mutex::new(cfg)),
+        home: home.clone(),
+        run_dir,
+        id: "p1".into(),
+        started: Instant::now(),
+        proxy_port: 18080,
+    };
+
+    // 1. Idle is a no-op returning Ok.
+    assert_eq!(
+        dispatch_control(
+            ControlRequest::Idle {
+                policy: IdlePolicy::default()
+            },
+            &ctx
+        ),
+        ControlResponse::Ok
+    );
+
+    // 2. SessionSecrets rotates proxy_token and rewrites env-<id>.sh.
+    let rotated = SecretVar {
+        name: DIRECT_PROXY_TOKEN_VAR.into(),
+        value: SecretValue::try_from("deadbeef01234567".to_owned()).unwrap(),
+    };
+    assert_eq!(
+        dispatch_control(
+            ControlRequest::SessionSecrets {
+                secrets: vec![rotated]
+            },
+            &ctx
+        ),
+        ControlResponse::Ok
+    );
+    let updated = fs::read_to_string(home.join(".config/anclav/env-p1.sh")).unwrap();
+    assert!(updated.contains("anclav-proxy-deadbeef01234567"), "{updated}");
+
+    // 3. Uninstall removes symlinks in ~/.local/bin pointing into the uninstalled harness.
+    let harness_bin = home.join(".local/share/anclav/harnesses/claude/1.0/claude");
+    fs::create_dir_all(harness_bin.parent().unwrap()).unwrap();
+    fs::write(&harness_bin, "#!/bin/sh\n").unwrap();
+    let local_bin = home.join(".local/bin");
+    fs::create_dir_all(&local_bin).unwrap();
+    std::os::unix::fs::symlink(&harness_bin, local_bin.join("claude")).unwrap();
+    std::os::unix::fs::symlink("/usr/bin/env", local_bin.join("keep-me")).unwrap();
+
+    let pkg = PlainName::try_from("claude".to_owned()).unwrap();
+    let _ = dispatch_control(
+        ControlRequest::Uninstall {
+            packages: vec![pkg],
+            environment: Vec::new(),
+        },
+        &ctx,
+    );
+    assert!(fs::symlink_metadata(local_bin.join("claude")).is_err());
+    assert!(fs::symlink_metadata(local_bin.join("keep-me")).is_ok());
+
+    // 4. DirectFiles sets 0o600 on upload tmp and refuses dangling symlink when overwrite=false.
+    let mut files = DirectFiles::new(home.clone());
+    let folder = GuestPath::try_from(home.to_string_lossy().into_owned()).unwrap();
+    std::os::unix::fs::symlink("/nonexistent-target", home.join("dangling.txt")).unwrap();
+    let res = files.handle(FileAsk::Upload {
+        folder: folder.clone(),
+        name: EntryName::try_from("dangling.txt".to_owned()).unwrap(),
+        overwrite: false,
+    });
+    assert_eq!(res, Err(FileRefusal::Exists));
 }

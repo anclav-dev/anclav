@@ -82,8 +82,12 @@ impl SshRemote {
 
     /// Sets the forwards this connection does not have yet (caller holds `gate`).
     pub(crate) fn set_forwards_locked(&self, server: &Server) -> Result<()> {
-        let (pending, pending_rev) = match self.lock().get(&server.id) {
-            Some(open) => (open.link.pending(), open.link.pending_reverse()),
+        let (pending, pending_rev, pending_tcp) = match self.lock().get(&server.id) {
+            Some(open) => (
+                open.link.pending(),
+                open.link.pending_reverse(),
+                open.link.pending_tcp(),
+            ),
             None => return Ok(()),
         };
         for (local, remote_path) in pending {
@@ -144,7 +148,58 @@ impl SshRemote {
                 open.link.set_reverse(&local, remote_sock, next_gen);
             }
         }
+        for (dir, local_port, guest_port) in pending_tcp {
+            let spec = format!("127.0.0.1:{local_port}:127.0.0.1:{guest_port}");
+            let out = self
+                .call(server, &["-O", "forward", "-L", &spec])
+                .command()
+                .output()?;
+            if !out.status.success() {
+                return Err(format!("port forward: {}", String::from_utf8_lossy(&out.stderr).trim()).into());
+            }
+            if let Some(open) = self.lock().get_mut(&server.id) {
+                open.link.set_tcp(&dir, guest_port);
+            }
+        }
         Ok(())
+    }
+
+    /// Registers a tracked TCP `-L` forward on `server` so SSH reconnect restores it
+    /// and [`Self::unforward_dir`] cleans it up.
+    pub fn forward_tcp(&self, server: &Server, dir: &Path, local_port: u16, guest_port: u16) -> Result<()> {
+        let gate = self.gate(&server.id);
+        let _guard = gate.lock().unwrap_or_else(PoisonError::into_inner);
+        {
+            let mut all = self.lock();
+            let open = all.get_mut(&server.id).ok_or("the server is not connected")?;
+            open.link.want_tcp(dir.to_owned(), local_port, guest_port);
+        }
+        if let Err(err) = self.master_locked(server) {
+            if let Some(open) = self.lock().get_mut(&server.id) {
+                open.link.forget_tcp(dir, guest_port);
+            }
+            return Err(err);
+        }
+        Ok(())
+    }
+
+    /// Cancels and forgets a tracked TCP `-L` forward for `(dir, guest_port)`.
+    pub fn unforward_tcp(&self, server: &Server, dir: &Path, guest_port: u16, fallback_local: Option<u16>) {
+        let gate = self.gate(&server.id);
+        let _guard = gate.lock().unwrap_or_else(PoisonError::into_inner);
+        let local_port = self
+            .lock()
+            .get_mut(&server.id)
+            .and_then(|o| o.link.forget_tcp(dir, guest_port))
+            .map(|t| t.local_port)
+            .or(fallback_local);
+        if let Some(local_port) = local_port {
+            let spec = format!("127.0.0.1:{local_port}:127.0.0.1:{guest_port}");
+            let _ = self
+                .call(server, &["-O", "cancel", "-L", &spec])
+                .command()
+                .output();
+        }
     }
 
     /// Drops every tracked forward under `dir`, cancels it on a live master
@@ -153,12 +208,18 @@ impl SshRemote {
         if let Some(server) = server {
             let gate = self.gate(&server.id);
             let _guard = gate.lock().unwrap_or_else(PoisonError::into_inner);
-            let (removed, removed_rev) = self
+            let (removed, removed_rev, removed_tcp) = self
                 .lock()
                 .get_mut(&server.id)
-                .map(|o| (o.link.forget_under(dir), o.link.forget_reverse_under(dir)))
+                .map(|o| {
+                    (
+                        o.link.forget_under(dir),
+                        o.link.forget_reverse_under(dir),
+                        o.link.forget_tcp_under(dir),
+                    )
+                })
                 .unwrap_or_default();
-            if removed.is_empty() && removed_rev.is_empty() {
+            if removed.is_empty() && removed_rev.is_empty() && removed_tcp.is_empty() {
                 return;
             }
             let alive = self
@@ -197,12 +258,22 @@ impl SshRemote {
                         .output();
                 }
             }
+            if alive {
+                for tcp in removed_tcp {
+                    let spec = format!("127.0.0.1:{}:127.0.0.1:{}", tcp.local_port, tcp.guest_port);
+                    let _ = self
+                        .call(server, &["-O", "cancel", "-L", &spec])
+                        .command()
+                        .output();
+                }
+            }
             return;
         }
         let mut removed = Vec::new();
         for open in self.lock().values_mut() {
             removed.extend(open.link.forget_under(dir));
             let _ = open.link.forget_reverse_under(dir);
+            let _ = open.link.forget_tcp_under(dir);
         }
         for (local, _) in removed {
             let _ = agent::remove(&local);

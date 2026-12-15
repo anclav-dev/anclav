@@ -19,6 +19,7 @@ import { SettingsSection } from '~/shared/ui/settings/settings-layout'
 import { RowsSkeleton } from '~/shared/ui/skeleton'
 import { Spotlight } from '~/shared/ui/spotlight'
 import { Tabs, TabsList, TabsPanel, TabsTab } from '~/shared/ui/tabs'
+import { VisibleText } from '~/shared/ui/visible-text'
 
 import { ConnectEditorDialog } from './ConnectEditorDialog'
 import { EndpointsSection } from './EndpointsSection'
@@ -252,7 +253,7 @@ function ProvidersToolsPanel({ profile, onChange, onNetwork, onSignIn, onRestart
           ) : null}
           {!shown && state.status === 'error' ? (
             <div className="flex items-center gap-3 px-3 py-3 text-xs sm:px-4">
-              <span className="text-muted-foreground">{state.message}</span>
+              <span className="text-muted-foreground"><VisibleText text={state.message} /></span>
               <InlineButton tone="muted" onClick={reload}>{t('Retry')}</InlineButton>
             </div>
           ) : null}

@@ -8,59 +8,32 @@
 
 use std::fmt::Write as _;
 use std::fs;
-use std::io::{self, BufRead, BufReader};
-use std::net::TcpStream;
+use std::io::{self, BufReader};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use anclav_domain::{JournalEntry, JournalRow, SecretVar};
-use ring::rand::{SecureRandom, SystemRandom};
+use anclav_domain::{Exit, JournalEntry, JournalRow, SecretVar};
 use rustls::pki_types::ServerName;
-use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned};
+use rustls::{ClientConfig, ClientConnection, StreamOwned};
 use zeroize::Zeroizing;
 
+use crate::vault_dial::{
+    ConnGuard, LineRead, STREAM_IO_TIMEOUT, Upstream, UpstreamDialer, Upstreams, build_tls_config,
+    generate_token, parse_header_line, parse_request_line, read_bounded_line,
+};
 use crate::vault_journal::{
     ProxyJournal, ProxyRequestMeta, RequestBody, authorize, classify_body, forward_http, now_ms,
     tool_from_headers, write_status,
 };
 
 const MAX_HEADER_BYTES: usize = 64 * 1024;
+const HEADER_READ_TIMEOUT: Duration = Duration::from_secs(30);
 const PRIVATE_SOCKET: u32 = 0o600;
-
-#[derive(Debug, Clone)]
-pub(crate) struct Upstream {
-    pub host: String,
-    pub port: u16,
-    pub tls: bool,
-}
-
-#[derive(Debug, Clone)]
-pub(crate) struct Upstreams {
-    pub anthropic: Upstream,
-    pub openai: Upstream,
-}
-
-impl Default for Upstreams {
-    fn default() -> Self {
-        Self {
-            anthropic: Upstream {
-                host: "api.anthropic.com".to_owned(),
-                port: 443,
-                tls: true,
-            },
-            openai: Upstream {
-                host: "api.openai.com".to_owned(),
-                port: 443,
-                tls: true,
-            },
-        }
-    }
-}
 
 #[derive(Default)]
 struct Keys {
@@ -105,15 +78,28 @@ impl std::fmt::Debug for VaultProxyHandle {
 }
 
 impl VaultProxyHandle {
-    pub fn start(socket: PathBuf, secrets: &[SecretVar]) -> io::Result<Self> {
-        Self::start_with_upstreams(socket, secrets, Upstreams::default())
+    /// Starts the proxy; when `route` is `Some` (non-`System`), every upstream
+    /// request dials strictly through `route` with zero host DNS/direct fallback.
+    pub fn start_routed(socket: PathBuf, secrets: &[SecretVar], route: Option<&Exit>) -> io::Result<Self> {
+        Self::start_with_upstreams_and_route(socket, secrets, Upstreams::default(), route)
     }
 
+    #[cfg(test)]
     pub(crate) fn start_with_upstreams(
         socket: PathBuf,
         secrets: &[SecretVar],
         upstreams: Upstreams,
     ) -> io::Result<Self> {
+        Self::start_with_upstreams_and_route(socket, secrets, upstreams, None)
+    }
+
+    pub(crate) fn start_with_upstreams_and_route(
+        socket: PathBuf,
+        secrets: &[SecretVar],
+        upstreams: Upstreams,
+        route: Option<&Exit>,
+    ) -> io::Result<Self> {
+        let dialer = UpstreamDialer::new(route)?;
         let token = generate_token()?;
         let _ = fs::remove_file(&socket);
         let listener = UnixListener::bind(&socket)?;
@@ -124,6 +110,7 @@ impl VaultProxyHandle {
         let keys = Arc::new(RwLock::new(Keys::from_secrets(secrets)));
         let journal = Arc::new(Mutex::new(ProxyJournal::default()));
         let stop = Arc::new(AtomicBool::new(false));
+        let active_conns = Arc::new(AtomicUsize::new(0));
 
         let expected = Arc::new(Zeroizing::new(format!("anclav-proxy-{}", token.as_str())));
         let keys_c = Arc::clone(&keys);
@@ -132,14 +119,24 @@ impl VaultProxyHandle {
         thread::spawn(move || {
             while !stop_c.load(Ordering::Relaxed) {
                 match listener.accept() {
-                    Ok((stream, _)) => {
+                    Ok((mut stream, _)) => {
+                        // macOS BSD sockets inherit O_NONBLOCK from the listener.
+                        if stream.set_nonblocking(false).is_err() {
+                            continue;
+                        }
+                        let Some(guard) = ConnGuard::try_acquire(&active_conns) else {
+                            let _ = write_status(&mut stream, 503, "Service Unavailable", b"proxy busy");
+                            continue;
+                        };
                         let exp = Arc::clone(&expected);
                         let ks = Arc::clone(&keys_c);
                         let jn = Arc::clone(&journal_c);
                         let tls = Arc::clone(&tls_cfg);
                         let ups = upstreams.clone();
+                        let dl = dialer.clone();
                         thread::spawn(move || {
-                            let _ = handle_conn(stream, &exp, &ks, &jn, &tls, &ups);
+                            let _guard = guard;
+                            let _ = handle_conn(stream, &exp, &ks, &jn, &tls, &ups, &dl);
                         });
                     }
                     Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
@@ -204,37 +201,54 @@ impl Drop for VaultProxyHandle {
     }
 }
 
-fn generate_token() -> io::Result<Zeroizing<String>> {
-    let mut raw = [0u8; 32];
-    SystemRandom::new()
-        .fill(&mut raw)
-        .map_err(|_| io::Error::other("CSPRNG failure"))?;
-    let mut hex = String::with_capacity(64);
-    for b in raw {
-        let _ = write!(hex, "{b:02x}");
-    }
-    Ok(Zeroizing::new(hex))
-}
+type HttpHead = (String, String, Vec<(String, String)>);
 
-#[expect(deprecated, reason = "ring is the workspace-wide rustls provider")]
-fn build_tls_config() -> io::Result<ClientConfig> {
-    let mut roots = RootCertStore::empty();
-    roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
-    ClientConfig::builder_with_provider(provider)
-        .with_safe_default_protocol_versions()
-        .map_err(|e| io::Error::other(e.to_string()))?
-        .with_root_certificates(roots)
-        .with_no_client_auth()
-        .pipe(Ok)
-}
-
-trait Pipe: Sized {
-    fn pipe<T>(self, f: impl FnOnce(Self) -> T) -> T {
-        f(self)
+fn read_http_head(
+    reader: &mut BufReader<UnixStream>,
+    client: &mut UnixStream,
+) -> io::Result<Option<HttpHead>> {
+    let req_line = match read_bounded_line(reader, MAX_HEADER_BYTES)? {
+        LineRead::Eof => return Ok(None),
+        LineRead::TooLong => {
+            write_status(client, 431, "Request Header Fields Too Large", b"")?;
+            return Ok(None);
+        }
+        LineRead::Line(l) => l,
+    };
+    let (method, path) = match parse_request_line(&req_line) {
+        Ok((m, p)) => (m.to_owned(), p.to_owned()),
+        Err((code, msg)) => {
+            write_status(client, code, msg, msg.as_bytes())?;
+            return Ok(None);
+        }
+    };
+    let mut headers = Vec::new();
+    let mut total = req_line.len();
+    loop {
+        let remaining = MAX_HEADER_BYTES.saturating_sub(total);
+        let line = match read_bounded_line(reader, remaining)? {
+            LineRead::Eof => {
+                write_status(client, 400, "Bad Request", b"truncated headers")?;
+                return Ok(None);
+            }
+            LineRead::TooLong => {
+                write_status(client, 431, "Request Header Fields Too Large", b"")?;
+                return Ok(None);
+            }
+            LineRead::Line(l) => l,
+        };
+        total = total.saturating_add(line.len());
+        match parse_header_line(&line) {
+            Ok(Some(pair)) => headers.push(pair),
+            Ok(None) => break,
+            Err((code, msg)) => {
+                write_status(client, code, msg, msg.as_bytes())?;
+                return Ok(None);
+            }
+        }
     }
+    Ok(Some((method, path, headers)))
 }
-impl<T> Pipe for T {}
 
 fn handle_conn(
     mut client: UnixStream,
@@ -243,41 +257,20 @@ fn handle_conn(
     journal: &Mutex<ProxyJournal>,
     tls_cfg: &Arc<ClientConfig>,
     upstreams: &Upstreams,
+    dialer: &UpstreamDialer,
 ) -> io::Result<()> {
-    let _ = client.set_read_timeout(Some(Duration::from_secs(30)));
+    let _ = client.set_read_timeout(Some(HEADER_READ_TIMEOUT));
+    let _ = client.set_write_timeout(Some(STREAM_IO_TIMEOUT));
     let mut reader = BufReader::new(client.try_clone()?);
-    let mut req_line = String::new();
-    if reader.read_line(&mut req_line)? == 0 {
+    let Some((method, path, headers)) = read_http_head(&mut reader, &mut client)? else {
         return Ok(());
-    }
-    let mut headers = Vec::new();
-    let mut total = req_line.len();
-    loop {
-        let mut line = String::new();
-        let n = reader.read_line(&mut line)?;
-        total = total.saturating_add(n);
-        if n == 0 || total > MAX_HEADER_BYTES {
-            return write_status(&mut client, 431, "Request Header Fields Too Large", b"");
-        }
-        let trimmed = line.trim_end_matches(['\r', '\n']);
-        if trimmed.is_empty() {
-            break;
-        }
-        if let Some((k, v)) = trimmed.split_once(':') {
-            headers.push((k.trim().to_owned(), v.trim().to_owned()));
-        }
-    }
+    };
 
     if !authorize(&headers, expected_token) {
         return write_status(&mut client, 403, "Forbidden", b"invalid proxy token");
     }
 
-    let mut parts = req_line.split_whitespace();
-    let (Some(method), Some(path)) = (parts.next(), parts.next()) else {
-        return write_status(&mut client, 400, "Bad Request", b"malformed request");
-    };
-
-    let (provider, upstream, stripped_path, auth_header) = match route_request(path, keys, upstreams) {
+    let (provider, upstream, stripped_path, auth_header) = match route_request(&path, keys, upstreams) {
         Ok(r) => r,
         Err((code, msg)) => return write_status(&mut client, code, msg, msg.as_bytes()),
     };
@@ -287,7 +280,10 @@ fn handle_conn(
         Err((code, msg)) => return write_status(&mut client, code, msg, msg.as_bytes()),
     };
 
-    let mut out = format!("{method} {stripped_path} HTTP/1.1\r\nHost: {}\r\n", upstream.host);
+    let mut out = Zeroizing::new(format!(
+        "{method} {stripped_path} HTTP/1.1\r\nHost: {}\r\n",
+        upstream.host
+    ));
     for (k, v) in &headers {
         let lower = k.to_ascii_lowercase();
         if matches!(
@@ -299,14 +295,16 @@ fn handle_conn(
         }
         let _ = write!(out, "{k}: {v}\r\n");
     }
+    out.reserve(auth_header.len() + "Connection: close\r\n\r\n".len());
     out.push_str(&auth_header);
     out.push_str("Connection: close\r\n\r\n");
 
     let at_ms = now_ms();
     let started = Instant::now();
-    let tcp = TcpStream::connect((upstream.host.as_str(), upstream.port))?;
-    let _ = tcp.set_nodelay(true);
-    let _ = client.set_read_timeout(None);
+    let Ok(upstream_io) = dialer.connect(&upstream.host, upstream.port) else {
+        return write_status(&mut client, 502, "Bad Gateway", b"upstream connection failed");
+    };
+    let _ = client.set_read_timeout(Some(STREAM_IO_TIMEOUT));
 
     let leftover = reader.buffer().to_vec();
     let mut raw_client = reader.into_inner();
@@ -315,10 +313,10 @@ fn handle_conn(
             .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "invalid upstream host"))?;
         let conn = ClientConnection::new(Arc::clone(tls_cfg), server_name)
             .map_err(|e| io::Error::other(e.to_string()))?;
-        let mut tls_stream = StreamOwned::new(conn, tcp);
+        let mut tls_stream = StreamOwned::new(conn, upstream_io);
         forward_http(&mut tls_stream, out.as_bytes(), &leftover, body, &mut raw_client)?
     } else {
-        let mut plain = tcp;
+        let mut plain = upstream_io;
         forward_http(&mut plain, out.as_bytes(), &leftover, body, &mut raw_client)?
     };
 
@@ -332,7 +330,7 @@ fn handle_conn(
             tool: tool_from_headers(&headers),
             provider: provider.to_owned(),
             host: upstream.host,
-            method: method.to_owned(),
+            method,
             path: stripped_path,
             status,
             sent,
@@ -344,35 +342,46 @@ fn handle_conn(
 
 type RoutedRequest = (&'static str, Upstream, String, Zeroizing<String>);
 
+fn strip_route_prefix(path: &str, prefix: &str) -> Option<String> {
+    let rest = path.strip_prefix(prefix)?;
+    if rest.is_empty() {
+        Some("/".to_owned())
+    } else if rest.starts_with('/') {
+        Some(rest.to_owned())
+    } else if rest.starts_with('?') {
+        Some(format!("/{rest}"))
+    } else {
+        None
+    }
+}
+
 fn route_request(
     path: &str,
     keys: &RwLock<Keys>,
     upstreams: &Upstreams,
 ) -> Result<RoutedRequest, (u16, &'static str)> {
     let guard = keys.read().unwrap_or_else(PoisonError::into_inner);
-    if let Some(rest) = path.strip_prefix("/anthropic") {
+    if let Some(target) = strip_route_prefix(path, "/anthropic") {
         let key = guard
             .anthropic
             .as_ref()
             .ok_or((503, "anclav vault key not configured"))?;
-        let target = if rest.is_empty() { "/" } else { rest };
         return Ok((
             "anthropic",
             upstreams.anthropic.clone(),
-            target.to_owned(),
+            target,
             Zeroizing::new(format!("x-api-key: {}\r\n", key.as_str())),
         ));
     }
-    if let Some(rest) = path.strip_prefix("/openai") {
+    if let Some(target) = strip_route_prefix(path, "/openai") {
         let key = guard
             .openai
             .as_ref()
             .ok_or((503, "anclav vault key not configured"))?;
-        let target = if rest.is_empty() { "/" } else { rest };
         return Ok((
             "openai",
             upstreams.openai.clone(),
-            target.to_owned(),
+            target,
             Zeroizing::new(format!("Authorization: Bearer {}\r\n", key.as_str())),
         ));
     }

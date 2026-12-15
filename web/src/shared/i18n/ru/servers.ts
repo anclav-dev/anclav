@@ -72,8 +72,8 @@ export const ruServers: Record<string, string> = {
   'No systemd for the user': 'Нет systemd для пользователя',
   'Little free space': 'Мало места',
   'Free at least 10 GB in the user’s home.': 'Освободите хотя бы 10 ГБ в домашней папке пользователя.',
-  'A Linux server with KVM where profiles’ machines can run around the clock.':
-    'Сервер с Linux и KVM, где машины профилей работают круглосуточно.',
+  'A Linux KVM server for isolated microVMs, or any standard Linux VPS (no KVM) for Direct VPS mode.':
+    'Linux-сервер с KVM для изолированных микро-ВМ или любой обычный Linux VPS (без KVM) в режиме Direct VPS.',
   'Host': 'Адрес сервера',
   'Port': 'Порт',
   'Key': 'Ключ',

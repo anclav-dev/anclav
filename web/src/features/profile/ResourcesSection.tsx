@@ -116,7 +116,7 @@ export function ResourcesSection({ profile, onChange }: { profile: ProfileDetail
           <DiskRow sizes={sizes} value={r.diskMib} onSave={diskMib => save({ diskMib })}
             description={t('A disk only grows: what was written to it stays.')} />
           <DiskEncryptionRow profile={profile} onEncrypt={() => setEncryptOpen(true)} />
-          {profile.state === 'running' ? <UseRow id={profile.id} /> : null}
+          {profile.location === 'local' && profile.state === 'running' ? <UseRow id={profile.id} /> : null}
           <SettingsFooter>
             <span className="text-xs text-muted-foreground tabular-nums">
               {t('Host: {host} free · Recommended: {recommended}', { host: hostLine, recommended: recommendedLine })}

@@ -100,9 +100,7 @@ export function OptionSelect<T extends string>({ value, options, onChange, label
     <Select value={value} items={options as SelectOption<T>[]} disabled={disabled}
       onValueChange={next => { if (typeof next === 'string') onChange(next as T) }}>
       <SelectTrigger aria-label={label} className={cn('w-full', className)}>
-        {options.some(o => o.icon || o.font || o.warning || o.badge || o.detail)
-          ? <SelectValue>{(v: T) => { const o = options.find(x => x.value === v); return o ? <OptionLabel option={o} /> : null }}</SelectValue>
-          : <SelectValue />}
+        <SelectValue>{(v: T) => { const o = options.find(x => x.value === v); return o ? <OptionLabel option={o} /> : null }}</SelectValue>
       </SelectTrigger>
       <SelectPopup className={options.some(o => o.hint) ? 'max-w-dialog-sm' : undefined}>
         {runs.map((run, idx) => (

@@ -138,7 +138,7 @@ function networkCellData(
   }
   const secondary = addr?.ip ? (
     <>
-      <span className="truncate font-mono">{addr.ip}</span>
+      <span className="truncate font-mono"><VisibleText text={addr.ip} /></span>
       <span aria-hidden className="shrink-0">·</span>
       <span className="shrink-0">{health.text}</span>
     </>
@@ -176,8 +176,8 @@ export function ControlHubStatusGrid({
     ? {
         dot: (running ? 'ok' : 'off') as DotTone,
         primary: running && exitAddr?.ip
-          ? exitAddr.ip
-          : (profile.serverName ?? t('Direct VPS')),
+          ? <VisibleText text={exitAddr.ip} />
+          : (profile.serverName ? <VisibleText text={profile.serverName} /> : t('Direct VPS')),
         secondary: t('Direct VPS network · Host Vault proxy'),
       }
     : networkCellData(profile, running, live.exitDown, live.pinMismatch, exitAddr)

@@ -174,3 +174,154 @@ fn forwards_chunked_transfer_encoding_requests_and_rejects_unknown_transfer_codi
     );
     assert_eq!(handle.journal_rows(0).len(), 1);
 }
+
+#[test]
+fn nonblocking_listener_serves_delayed_writes_without_wouldblock() {
+    let (port, rx) = mock_upstream();
+    let dir = tempfile::Builder::new().tempdir_in("/tmp").unwrap();
+    let sock = dir.path().join("vault-proxy-slow.sock");
+    let upstreams = Upstreams {
+        anthropic: Upstream {
+            host: "127.0.0.1".into(),
+            port,
+            tls: false,
+        },
+        openai: Upstream {
+            host: "127.0.0.1".into(),
+            port,
+            tls: false,
+        },
+    };
+    let secret = SecretVar {
+        name: "ANTHROPIC_API_KEY".into(),
+        value: anclav_domain::SecretValue::try_from("sk-ant-delayed".to_owned()).unwrap(),
+    };
+    let handle = VaultProxyHandle::start_with_upstreams(sock.clone(), &[secret], upstreams).unwrap();
+
+    let mut client = UnixStream::connect(&sock).unwrap();
+    // Delay between writing the request line, headers, and body: would fail with EAGAIN
+    // on macOS if accepted stream inherited O_NONBLOCK from the listener.
+    client.write_all(b"POST /anthropic?beta=1 HTTP/1.1\r\n").unwrap();
+    thread::sleep(std::time::Duration::from_millis(30));
+    client
+        .write_all(
+            format!(
+                "Host: 127.0.0.1\r\nx-api-key: anclav-proxy-{}\r\nContent-Length: 4\r\n\r\n",
+                handle.token()
+            )
+            .as_bytes(),
+        )
+        .unwrap();
+    thread::sleep(std::time::Duration::from_millis(30));
+    client.write_all(b"ping").unwrap();
+
+    let mut resp = String::new();
+    client.read_to_string(&mut resp).unwrap();
+    assert!(resp.starts_with("HTTP/1.1 200 OK"), "{resp}");
+    let received = rx.recv().unwrap();
+    assert!(received.starts_with("POST /?beta=1 HTTP/1.1\r\n"), "{received}");
+    assert!(received.ends_with("ping"), "{received}");
+}
+
+#[test]
+fn rejects_duplicate_content_length_route_bypass_and_bare_cr() {
+    let (port, _rx) = mock_upstream();
+    let dir = tempfile::Builder::new().tempdir_in("/tmp").unwrap();
+    let sock = dir.path().join("vault-proxy-strict.sock");
+    let upstreams = Upstreams {
+        anthropic: Upstream {
+            host: "127.0.0.1".into(),
+            port,
+            tls: false,
+        },
+        openai: Upstream {
+            host: "127.0.0.1".into(),
+            port,
+            tls: false,
+        },
+    };
+    let secret = SecretVar {
+        name: "ANTHROPIC_API_KEY".into(),
+        value: anclav_domain::SecretValue::try_from("sk-ant-strict".to_owned()).unwrap(),
+    };
+    let handle = VaultProxyHandle::start_with_upstreams(sock.clone(), &[secret], upstreams).unwrap();
+    let send = |raw: String| -> String {
+        let mut s = UnixStream::connect(&sock).unwrap();
+        s.write_all(raw.as_bytes()).unwrap();
+        let mut out = String::new();
+        s.read_to_string(&mut out).unwrap();
+        out
+    };
+
+    // 1. Duplicate / conflicting Content-Length rejected with 400.
+    let dup = send(format!(
+        "POST /anthropic/v1/messages HTTP/1.1\r\nHost: 127.0.0.1\r\nx-api-key: anclav-proxy-{}\r\nContent-Length: 2\r\nContent-Length: 4\r\n\r\n{{}}",
+        handle.token()
+    ));
+    assert!(dup.starts_with("HTTP/1.1 400 "), "{dup}");
+
+    // 2. Route prefix bypass `/anthropichttp://evil.com` rejected with 404.
+    let bypass = send(format!(
+        "POST /anthropichttp://evil.example/v1 HTTP/1.1\r\nHost: 127.0.0.1\r\nx-api-key: anclav-proxy-{}\r\nContent-Length: 0\r\n\r\n",
+        handle.token()
+    ));
+    assert!(bypass.starts_with("HTTP/1.1 404 "), "{bypass}");
+
+    // 3. Bare CR inside header value rejected with 400.
+    let bare_cr = send(format!(
+        "POST /anthropic/v1/messages HTTP/1.1\r\nHost: 127.0.0.1\r\nx-api-key: anclav-proxy-{}\r\nX-Test: a\rb\r\nContent-Length: 0\r\n\r\n",
+        handle.token()
+    ));
+    assert!(bare_cr.starts_with("HTTP/1.1 400 "), "{bare_cr}");
+}
+
+#[test]
+fn routed_proxy_fails_closed_and_never_dials_direct_host_tcp() {
+    let direct_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let direct_port = direct_listener.local_addr().unwrap().port();
+    direct_listener.set_nonblocking(true).unwrap();
+
+    // Closed local port for SOCKS5 proxy so route fails immediately.
+    let dead_proxy = TcpListener::bind("127.0.0.1:0").unwrap();
+    let dead_proxy_port = dead_proxy.local_addr().unwrap().port();
+    drop(dead_proxy);
+
+    let route: anclav_domain::Exit = format!("socks5://127.0.0.1:{dead_proxy_port}").parse().unwrap();
+    let dir = tempfile::Builder::new().tempdir_in("/tmp").unwrap();
+    let sock = dir.path().join("vault-proxy-routed.sock");
+    let upstreams = Upstreams {
+        anthropic: Upstream {
+            host: "127.0.0.1".into(),
+            port: direct_port,
+            tls: false,
+        },
+        openai: Upstream {
+            host: "127.0.0.1".into(),
+            port: direct_port,
+            tls: false,
+        },
+    };
+    let secret = SecretVar {
+        name: "ANTHROPIC_API_KEY".into(),
+        value: anclav_domain::SecretValue::try_from("sk-ant-routed".to_owned()).unwrap(),
+    };
+    let handle =
+        VaultProxyHandle::start_with_upstreams_and_route(sock.clone(), &[secret], upstreams, Some(&route))
+            .unwrap();
+
+    let mut client = UnixStream::connect(&sock).unwrap();
+    let req = format!(
+        "POST /anthropic/v1/messages HTTP/1.1\r\nHost: 127.0.0.1\r\nx-api-key: anclav-proxy-{}\r\nContent-Length: 2\r\n\r\n{{}}",
+        handle.token()
+    );
+    client.write_all(req.as_bytes()).unwrap();
+    let mut resp = String::new();
+    client.read_to_string(&mut resp).unwrap();
+    assert!(resp.starts_with("HTTP/1.1 502 "), "{resp}");
+
+    assert_eq!(
+        direct_listener.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock,
+        "routed vault_proxy must never fall back to direct host TCP"
+    );
+}

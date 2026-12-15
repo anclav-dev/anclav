@@ -1,12 +1,45 @@
 /* Pure helpers for the guided «Connect external app» dialog. */
-import type { ExternalAppView, ProjectView } from '~/shared/api'
+import { api, type ExternalAppView, type ProfileDetail, type ProjectView, type ServerView } from '~/shared/api'
 import { t } from '~/shared/i18n'
 
 const AI_IDE_IDS = new Set(['antigravity', 'cursor', 'windsurf', 'kiro'])
 
 /** Default home directory inside the profile's Linux machine. */
 export function guestHomePath(user: string): string {
-  return `/home/${user}`
+  return user === 'root' ? '/root' : `/home/${user}`
+}
+
+/** Derives the remote SSH user's home directory from configured servers when a Direct VPS profile is stopped. */
+export function serverHomePath(
+  servers: readonly ServerView[],
+  profile: Pick<ProfileDetail, 'name' | 'serverName'> & { serverId?: string },
+): string | null {
+  const match = servers.find(s =>
+    (profile.serverId && s.id === profile.serverId)
+    || (profile.serverName && s.name === profile.serverName)
+    || s.profiles.includes(profile.name),
+  )
+  return match?.user ? guestHomePath(match.user) : null
+}
+
+/** Resolves the real remote home directory for a Direct VPS profile without using the microVM persona user. */
+export async function resolveDirectHostHome(
+  profile: Pick<ProfileDetail, 'id' | 'name' | 'state' | 'serverName'> & { serverId?: string },
+): Promise<string | null> {
+  if (profile.state === 'running') {
+    try {
+      const liveHome = await api.filesHome(profile.id)
+      if (liveHome.trim()) return liveHome.trim()
+    } catch {
+      // Fall back to configured server user when the VPS is transiently unreachable.
+    }
+  }
+  try {
+    const servers = await api.listServers()
+    return serverHomePath(servers, profile)
+  } catch {
+    return null
+  }
 }
 
 /** Whether the editor has built-in AI agent chat over SSH. */

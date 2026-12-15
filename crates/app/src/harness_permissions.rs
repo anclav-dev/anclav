@@ -86,13 +86,17 @@ pub(crate) fn reconcile_on_boot<S: ProfileStore, I: ImageCatalog, R: MachineRunt
     if pending.is_empty() {
         return Ok(());
     }
-    let Some(image_id) = booted.image.as_deref() else {
-        return Ok(());
+    let env = if profile.is_direct_host() {
+        crate::boot::direct_host_environment(&profile)
+    } else {
+        let Some(image_id) = booted.image.as_deref() else {
+            return Ok(());
+        };
+        let Ok(image) = images.get(image_id) else {
+            return Ok(());
+        };
+        crate::boot::environment(&profile, &image)
     };
-    let Ok(image) = images.get(image_id) else {
-        return Ok(());
-    };
-    let env = crate::boot::environment(&profile, &image);
     let mut updated = false;
     for (harness, installed_version, mode) in pending {
         let Ok(plan) = install_plan_for_version(

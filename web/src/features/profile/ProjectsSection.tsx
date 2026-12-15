@@ -18,6 +18,7 @@ import { showError } from '~/shared/ui/error-toast'
 import { ListRowButton } from '~/shared/ui/list-row'
 import { SettingsSection } from '~/shared/ui/settings/settings-layout'
 import { RowsSkeleton } from '~/shared/ui/skeleton'
+import { VisibleText } from '~/shared/ui/visible-text'
 
 import { AddProjectDialog } from './AddProjectDialog'
 import { ConnectEditorDialog } from './ConnectEditorDialog'
@@ -127,10 +128,10 @@ export function ProjectsSection({
           onOpenProviders={onOpenProviders}
         />
       ) : null}
-      <ConfirmDialog open={removing !== null} title={t('Stop syncing «{name}»?', { name })} action={t('Remove project')}
+      <ConfirmDialog open={removing !== null} title={<VisibleText text={t('Stop syncing «{name}»?', { name })} />} action={t('Remove project')}
         destructive onClose={() => setRemoving(null)}
         onConfirm={() => { if (removing) api.removeProject(profileId, removing.name).then(changed, failed) }}>
-        {t('Nothing is deleted: the folder on this computer and ~/work/{name} in the machine stay as they are.', { name })}
+        <VisibleText text={t('Nothing is deleted: the folder on this computer and ~/work/{name} in the machine stay as they are.', { name })} />
       </ConfirmDialog>
     </>
   )
@@ -151,7 +152,7 @@ function ProjectList({ projects, state, reload, row }: {
   if (state.status === 'error') {
     return (
       <div className="flex items-center gap-3 px-4 py-3 text-xs">
-        <span className="text-muted-foreground">{state.message}</span>
+        <span className="text-muted-foreground"><VisibleText text={state.message} /></span>
         <InlineButton tone="muted" onClick={reload}>
           {t('Retry')}
         </InlineButton>

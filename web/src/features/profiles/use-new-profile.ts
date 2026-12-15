@@ -84,6 +84,19 @@ const DEFAULT_DRAFT: NewProfileDraft = {
   cpuKey: null,
 }
 
+function isServerDirect(
+  servers: readonly ServerView[],
+  place: Place,
+  serverId: string,
+  optIn: boolean,
+): boolean {
+  if (place !== 'server') return false
+  const srv = servers.find(s => s.id === serverId)
+  if (!srv) return false
+  return (!srv.supportsMicroVm && Boolean(srv.supportsDirectHost))
+    || (Boolean(srv.supportsMicroVm) && Boolean(srv.supportsDirectHost) && srv.profiles.length === 0 && optIn)
+}
+
 export function useNewProfileForm(
   open: boolean,
   existingProfiles: readonly ProfileSummary[],
@@ -119,6 +132,7 @@ export function useNewProfileForm(
   const [openSeq, setOpenSeq] = useState(0)
 
   const applyDraft = (draft: NewProfileDraft, presetId: QuickPresetId | null, tplId: string | null) => {
+    const nextServer = draft.place === 'server' && draft.server ? draft.server : src.server
     setPlace(draft.place)
     if (draft.place === 'server' && draft.server) src.setServer(draft.server)
     setEncryptDisk(draft.encryptDisk)
@@ -128,7 +142,8 @@ export function useNewProfileForm(
     setPickedWg(null)
     setCustomResources(draft.resources)
     setAgentsEnabled(draft.agentsEnabled)
-    setBrowserEnabled(src.imageState !== null && src.imageState !== 'ready' ? false : draft.browserEnabled)
+    const draftDirect = isServerDirect(src.servers, draft.place, nextServer, false)
+    setBrowserEnabled(!draftDirect && src.imageState !== null && src.imageState !== 'ready' ? false : draft.browserEnabled)
     setBrowserOs(draft.browserMatchDevice ? 'linux' : draft.browserOs)
     setBrowserMatchDevice(draft.browserMatchDevice)
     setPersonaEnabled(draft.personaEnabled)
@@ -143,49 +158,42 @@ export function useNewProfileForm(
     setWasOpen(open)
     setOpenSeq(n => n + 1)
     if (open) {
-      setName('')
-      setSuggestedName(generateProfileName(existingProfiles.map(p => p.name)))
-      setError('')
-      src.setDrawn(null)
-      src.setImageState(null)
-      setFolder('')
-      setHardwareOpen(false)
-      setModulesOpen(false)
-      setDirectHostOptIn(false)
-      applyDraft(DEFAULT_DRAFT, 'ai-agent', null)
-      setBrowserEnabled(true)
+      setName(''); setSuggestedName(generateProfileName(existingProfiles.map(p => p.name))); setError('')
+      src.setDrawn(null); src.setImageState(null); setFolder(''); setHardwareOpen(false); setModulesOpen(false)
+      setDirectHostOptIn(false); applyDraft(DEFAULT_DRAFT, 'ai-agent', null); setBrowserEnabled(true)
     } else {
       // Clear plaintext proxy credentials & pending WG state immediately on close
       // because the dialog stays mounted via `useLazyMount`.
-      setProxyLine('')
-      setProxyError('')
-      setPickedWg(null)
+      setProxyLine(''); setProxyError(''); setPickedWg(null)
     }
   }
 
   const [prevImageState, setPrevImageState] = useState<NewProfileImageState | null>(src.imageState)
+  const [prevServersLen, setPrevServersLen] = useState(src.servers.length)
   if (src.imageState !== prevImageState) {
     setPrevImageState(src.imageState)
-    if (src.imageState !== null && src.imageState !== 'ready') {
+    const nextPlace: Place = src.imageState === 'missing' && src.servers.length > 0 && place === 'here' ? 'server' : place
+    if (nextPlace !== place) setPlace(nextPlace)
+    if (src.imageState !== null && src.imageState !== 'ready' && !isServerDirect(src.servers, nextPlace, src.server, directHostOptIn)) {
       setBrowserEnabled(false)
       setActivePreset(curr => (curr === 'private-browser' ? null : curr))
     }
-    if (src.imageState === 'missing' && src.servers.length > 0 && place === 'here') {
+  }
+  if (src.servers.length !== prevServersLen) {
+    setPrevServersLen(src.servers.length)
+    if (prevServersLen === 0 && src.servers.length > 0 && src.imageState === 'missing' && place === 'here') {
       setPlace('server')
+      if (isServerDirect(src.servers, 'server', src.server, directHostOptIn)) setBrowserEnabled(true)
     }
   }
 
   const hasGocryptfs = (id: string) => src.servers.find(s => s.id === id)?.health.facts?.gocryptfs === true
   const changePlace = (next: Place) => {
-    setPlace(next)
-    setDirectHostOptIn(false)
-    setActiveTemplateId(null)
+    setPlace(next); setDirectHostOptIn(false); setActiveTemplateId(null)
     if (next === 'server' && !hasGocryptfs(src.server)) setEncryptDisk(false)
   }
   const changeServer = (nextId: string) => {
-    src.setServer(nextId)
-    setDirectHostOptIn(false)
-    setActiveTemplateId(null)
+    src.setServer(nextId); setDirectHostOptIn(false); setActiveTemplateId(null)
     if (!hasGocryptfs(nextId)) setEncryptDisk(false)
   }
 
@@ -256,12 +264,13 @@ async function runCreateProfile(opts: NewProfileActionsOpts, browserPending: boo
 }
 
 export function useNewProfileActions(opts: NewProfileActionsOpts) {
-  const { src, form, sizes, resources, encrypted, canInstallBrowser } = opts
-  const browserPending = form.browserEnabled && src.imageState === null
+  const { src, form, sizes, resources, encrypted, canInstallBrowser, runtimeMode } = opts
+  const isDirectHost = form.place === 'server' && runtimeMode === 'direct_host'
+  const browserPending = !isDirectHost && form.browserEnabled && src.imageState === null
 
   const selectPreset = (id: QuickPresetId) => {
     const preset = QUICK_PRESETS.find(p => p.id === id)
-    const browserBlocked = src.imageState !== null && src.imageState !== 'ready'
+    const browserBlocked = !isDirectHost && src.imageState !== null && src.imageState !== 'ready'
     if (!preset || (id === 'private-browser' && browserBlocked)) return
     const browserAllowed = !browserBlocked
     form.setCustomResources(null)
@@ -290,15 +299,15 @@ export function useNewProfileActions(opts: NewProfileActionsOpts) {
   const saveTemplate = async (templateName: string): Promise<string | null> => {
     if (!resources || browserPending) return t('Still loading device defaults.')
     try {
-      const exit = exitToTemplate(form.exitChoice)
+      const exit = exitToTemplate(isDirectHost ? 'system' : form.exitChoice)
       const browserOn = canInstallBrowser && form.browserEnabled
       const saved = await api.saveTemplate({
         name: templateName,
         serverId: form.place === 'server' ? src.server || null : null,
-        encrypted, exitKind: exit.exitKind, savedProxyId: exit.savedProxyId, resources,
+        encrypted: isDirectHost ? false : encrypted, exitKind: exit.exitKind, savedProxyId: exit.savedProxyId, resources,
         browserEnabled: browserOn, browserOs: browserOn && !form.browserMatchDevice ? form.browserOs : null,
         browserMatchDevice: browserOn && form.browserMatchDevice,
-        personaEnabled: form.personaEnabled, agentsEnabled: form.agentsEnabled, vaultEnabled: form.vaultEnabled,
+        personaEnabled: isDirectHost ? false : form.personaEnabled, agentsEnabled: form.agentsEnabled, vaultEnabled: form.vaultEnabled,
       })
       src.setTemplates(prev => [...prev, saved])
       form.setActiveTemplateId(saved.id)

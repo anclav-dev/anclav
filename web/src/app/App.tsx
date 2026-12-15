@@ -362,7 +362,7 @@ export function App() {
           onHome={() => openProfile(null)} onNewProfile={newProfile} onSwitcher={openSwitcher}
           pendingTransferCount={pendingCount} onOpenTransfer={openFirstTransfer}
           onPick={pick} onStep={open}
-          list={<ProfilesSection selectedId={profile} onSelect={pickProfile} onDeleted={dropProfile} />} />
+          list={<ProfilesSection selectedId={profile} onSelect={pickProfile} onDeleted={id => { if (id === profile) handleDeleted(id); else dropProfile(id) }} />} />
         <div className={cn('flex min-h-0 min-w-0 flex-col bg-background', !folded && 'border-l border-border/60 narrow:border-0')}>
           <MainTopBar
             profile={profile} isSettings={isSettings} folded={folded}

@@ -19,6 +19,7 @@ mod reconnect;
 mod route;
 mod run_dir;
 mod sync;
+mod vault_dial;
 mod vault_journal;
 mod vault_proxy;
 
@@ -280,8 +281,12 @@ impl RemoteHost for SshRemote {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()?;
-        if let Some(mut input) = child.stdin.take() {
-            input.write_all(stdin)?;
+        if let Some(mut input) = child.stdin.take()
+            && let Err(e) = input.write_all(stdin)
+        {
+            drop(input);
+            let _ = child.wait();
+            return Err(e.into());
         }
         Ok(ran(child.wait_with_output()?))
     }
@@ -313,7 +318,17 @@ impl RemoteHost for SshRemote {
             .stderr(Stdio::piped())
             .spawn()?;
         if let Some(input) = child.stdin.take() {
-            send(&mut std::fs::File::open(local)?, input, sent)?;
+            let write_res = match std::fs::File::open(local) {
+                Ok(mut f) => send(&mut f, input, sent),
+                Err(e) => {
+                    drop(input);
+                    Err(e)
+                }
+            };
+            if let Err(e) = write_res {
+                let _ = child.wait();
+                return Err(e.into());
+            }
         }
         let out = child.wait_with_output()?;
         match out.status.code() {

@@ -1,8 +1,6 @@
 //! Profile creation, device drawing, and module toggling (`persona`, `agents`).
 
-use anclav_app::{
-    LocalCrypt, MachineDisks, MachineRuntime, NewProfileOptions, ProfileStore, ServerStore, SshKeys,
-};
+use anclav_app::{LocalCrypt, MachineDisks, MachineRuntime, NewProfileOptions, ProfileStore, SshKeys};
 use anclav_domain::{
     Device, Exit, FolderId, Location, Profile, ServerId, ServerMode, TorConfig, UserName, WireGuard,
 };
@@ -81,9 +79,6 @@ pub(crate) fn create_profile_with_wg(
     req: CreateProfileRequest,
     wireguard: Option<WireGuard>,
 ) -> CommandResult<Profile> {
-    if req.encrypted || wireguard.is_some() {
-        core.prepare_secrets();
-    }
     let folder_id = req
         .folder
         .as_deref()
@@ -95,26 +90,31 @@ pub(crate) fn create_profile_with_wg(
             let sid = ServerId::try_from(id.as_str())
                 .map_err(|_| CommandError::internal(format!("not a server id: {id}")))?;
             let (loc, mode) = core.servers().place_with_mode(&sid, req.runtime_mode)?;
-            let user = core
-                .servers
-                .list()
-                .ok()
-                .and_then(|all| all.into_iter().find(|s| s.id == sid))
-                .and_then(|s| UserName::try_from(s.user.as_str()).ok());
+            if mode.is_direct_host() && req.encrypted {
+                return Err(CommandError::new(crate::error::Code::DirectHostUnsupported)
+                    .with("feature", "disk encryption"));
+            }
+            let user = if mode.is_direct_host() {
+                let server = core.servers().get(&sid)?;
+                Some(UserName::try_from(server.user.as_str()).map_err(|err| {
+                    CommandError::new(crate::error::Code::DirectHostUnsupported)
+                        .with("feature", format!("SSH user {}", server.user.as_str()))
+                        .detail(err)
+                })?)
+            } else {
+                None
+            };
             (loc, mode, user)
         }
     };
+    if req.encrypted || wireguard.is_some() {
+        core.prepare_secrets();
+    }
     let mut device = req.device;
-    if runtime_mode.is_direct_host()
-        && let Some(user) = server_user
-    {
+    if let Some(user) = server_user {
         device.user = user;
     }
-    let encrypted = if runtime_mode.is_direct_host() {
-        false
-    } else {
-        req.encrypted
-    };
+    let encrypted = req.encrypted;
     let svc = core.profile_service();
     let options = NewProfileOptions {
         persona_enabled: req.persona_enabled,
@@ -303,3 +303,7 @@ pub async fn set_vault_enabled(app: AppHandle, id: String, enabled: bool) -> Com
     })
     .await
 }
+
+#[cfg(test)]
+#[path = "profile_create_tests.rs"]
+mod tests;

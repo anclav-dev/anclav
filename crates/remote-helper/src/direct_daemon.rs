@@ -13,12 +13,12 @@
 //!   to the active reverse-SSH Unix socket named in `<run>/api-proxy.path`.
 
 use std::fs;
-use std::io::{BufRead, BufReader, ErrorKind, Write};
+use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -32,16 +32,20 @@ use serde::{Deserialize, Serialize};
 
 use crate::direct_browser::DirectBrowser;
 use crate::direct_env::{
-    cleanup_env_file, install_authorized_key, run_harness_installs, spawn_api_proxy_bridge, spawn_ssh_relay,
+    cleanup_env_file, install_authorized_key, serve_sync_loop, spawn_api_proxy_bridge, spawn_ssh_relay,
     write_env_file,
 };
 use crate::direct_files::DirectFiles;
+use crate::direct_harness::{remove_harness_symlinks, run_harness_installs, spawn_signal_watcher};
 use crate::direct_ports::{merge_ports, scan_proc};
 use crate::direct_proc::{DirectProcSampler, signal_own_process};
 use crate::machine::{DIRECT_CONFIG, Places, private_dir};
 
 const PRIVATE_FILE: u32 = 0o600;
 const PROC_ROOT: &str = "/proc";
+const CONTROL_READ_TIMEOUT: Duration = Duration::from_secs(30);
+const MAX_CONTROL_LINE: usize = anclav_guest_protocol::MAX_LINE;
+pub(crate) const DIRECT_PROXY_TOKEN_VAR: &str = "ANCLAV_DIRECT_PROXY_TOKEN";
 
 /// Non-secret configuration handed to `start-direct` (no real API keys).
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -84,6 +88,7 @@ pub fn run(places: &Places, id: &str) -> Result<()> {
         });
 
     let stop = Arc::new(AtomicBool::new(false));
+    spawn_signal_watcher(Arc::clone(&stop))?;
     let started = Instant::now();
 
     let proxy_port = spawn_api_proxy_bridge(&run_dir, Arc::clone(&stop))?;
@@ -117,6 +122,9 @@ pub fn run(places: &Places, id: &str) -> Result<()> {
     while !stop.load(Ordering::Relaxed) {
         match ctrl_listener.accept() {
             Ok((stream, _)) => {
+                if stream.set_nonblocking(false).is_err() {
+                    continue;
+                }
                 let ctx = ControlCtx {
                     stop: Arc::clone(&stop),
                     files: Arc::clone(&files),
@@ -139,9 +147,7 @@ pub fn run(places: &Places, id: &str) -> Result<()> {
         }
     }
 
-    if let Ok(mut b) = browser.lock() {
-        b.close();
-    }
+    browser.lock().unwrap_or_else(PoisonError::into_inner).close();
     let _ = fs::remove_file(&ctrl_path);
     let _ = fs::remove_file(&sync_path);
     let _ = fs::remove_file(&ssh_path);
@@ -149,42 +155,34 @@ pub fn run(places: &Places, id: &str) -> Result<()> {
     Ok(())
 }
 
-fn serve_sync_loop(listener: &UnixListener, home: &Path, stop: &AtomicBool) {
-    while !stop.load(Ordering::Relaxed) {
-        match listener.accept() {
-            Ok((stream, _)) => {
-                let h = home.to_path_buf();
-                thread::spawn(move || {
-                    if let Ok(writer) = stream.try_clone() {
-                        let _ = anclav_sync::serve(stream, writer, &h);
-                    }
-                });
-            }
-            Err(e) if e.kind() == ErrorKind::WouldBlock => {
-                thread::sleep(Duration::from_millis(25));
-            }
-            Err(_) => break,
-        }
-    }
+pub(crate) struct ControlCtx {
+    pub(crate) stop: Arc<AtomicBool>,
+    pub(crate) files: Arc<Mutex<DirectFiles>>,
+    pub(crate) browser: Arc<Mutex<DirectBrowser>>,
+    pub(crate) cfg: Arc<Mutex<DirectConfig>>,
+    pub(crate) home: PathBuf,
+    pub(crate) run_dir: PathBuf,
+    pub(crate) id: String,
+    pub(crate) started: Instant,
+    pub(crate) proxy_port: u16,
 }
 
-struct ControlCtx {
-    stop: Arc<AtomicBool>,
-    files: Arc<Mutex<DirectFiles>>,
-    browser: Arc<Mutex<DirectBrowser>>,
-    cfg: Arc<Mutex<DirectConfig>>,
-    home: PathBuf,
-    run_dir: PathBuf,
-    id: String,
-    started: Instant,
-    proxy_port: u16,
-}
-
-fn handle_control(stream: UnixStream, ctx: &ControlCtx) -> Result<()> {
+pub(crate) fn handle_control(stream: UnixStream, ctx: &ControlCtx) -> Result<()> {
+    let _ = stream.set_read_timeout(Some(CONTROL_READ_TIMEOUT));
     let mut reader = BufReader::new(stream.try_clone()?);
     let mut writer = stream;
     let mut line = String::new();
-    if reader.read_line(&mut line)? == 0 {
+    let n = Read::take(&mut reader, MAX_CONTROL_LINE as u64 + 1).read_line(&mut line)?;
+    if n == 0 {
+        return Ok(());
+    }
+    if n > MAX_CONTROL_LINE {
+        write_resp(
+            &mut writer,
+            &ControlResponse::Error {
+                message: "control request exceeds maximum size".to_owned(),
+            },
+        )?;
         return Ok(());
     }
     let req: ControlRequest = match serde_json::from_str(line.trim()) {
@@ -223,7 +221,7 @@ fn stream_processes(writer: &mut UnixStream, stop: &AtomicBool) {
     }
 }
 
-fn dispatch_control(req: ControlRequest, ctx: &ControlCtx) -> ControlResponse {
+pub(crate) fn dispatch_control(req: ControlRequest, ctx: &ControlCtx) -> ControlResponse {
     match req {
         ControlRequest::Status | ControlRequest::WaitSettled { .. } | ControlRequest::CheckExit => {
             ControlResponse::Status {
@@ -232,9 +230,7 @@ fn dispatch_control(req: ControlRequest, ctx: &ControlCtx) -> ControlResponse {
         }
         ControlRequest::Stop => {
             ctx.stop.store(true, Ordering::Relaxed);
-            if let Ok(mut b) = ctx.browser.lock() {
-                b.close();
-            }
+            ctx.browser.lock().unwrap_or_else(PoisonError::into_inner).close();
             let mut st = build_status(&ctx.started, &ctx.cfg, &ctx.browser, ctx.proxy_port);
             st.phase = Phase::Stopping;
             let _ = write_json_atomic(&ctx.run_dir.join(STATUS_FILE), &st);
@@ -244,16 +240,18 @@ fn dispatch_control(req: ControlRequest, ctx: &ControlCtx) -> ControlResponse {
             let result = ctx
                 .files
                 .lock()
-                .map_or(Err(anclav_domain::FileRefusal::Failed), |mut f| f.handle(ask));
+                .unwrap_or_else(PoisonError::into_inner)
+                .handle(ask);
             ControlResponse::Files { result }
         }
         ControlRequest::Signal { pid, started, signal } => ControlResponse::Signalled {
             result: signal_own_process(pid, started, signal),
         },
         ControlRequest::Browser { command } => {
-            if let Ok(mut b) = ctx.browser.lock() {
-                b.handle(command);
-            }
+            ctx.browser
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .handle(command);
             ControlResponse::Status {
                 status: build_status(&ctx.started, &ctx.cfg, &ctx.browser, ctx.proxy_port),
             }
@@ -262,32 +260,44 @@ fn dispatch_control(req: ControlRequest, ctx: &ControlCtx) -> ControlResponse {
             let result = ctx
                 .browser
                 .lock()
-                .map_or(Err(anclav_domain::DataRefusal::Failed), |mut b| {
-                    b.handle_data(ask)
-                });
+                .unwrap_or_else(PoisonError::into_inner)
+                .handle_data(ask);
             ControlResponse::BrowserData { result }
         }
         ControlRequest::BrowserAddon { ask } => {
             let result = ctx
                 .browser
                 .lock()
-                .map_or(Err(anclav_domain::DataRefusal::Failed), |mut b| {
-                    b.handle_addon(ask)
-                });
+                .unwrap_or_else(PoisonError::into_inner)
+                .handle_addon(ask);
             ControlResponse::BrowserAddon { result }
         }
-        ControlRequest::SessionSecrets { .. } => ControlResponse::Ok,
-        ControlRequest::Endpoints { endpoints } => {
-            if let Ok(mut cfg) = ctx.cfg.lock() {
-                cfg.endpoints = endpoints;
+        ControlRequest::Idle { .. } => ControlResponse::Ok,
+        ControlRequest::SessionSecrets { secrets } => {
+            if let Some(tok) = secrets
+                .iter()
+                .find(|s| s.name == DIRECT_PROXY_TOKEN_VAR)
+                .map(|s| s.value.expose())
+                .filter(|t| !t.is_empty() && t.bytes().all(|b| b.is_ascii_hexdigit()))
+            {
+                let mut cfg = ctx.cfg.lock().unwrap_or_else(PoisonError::into_inner);
+                tok.clone_into(&mut cfg.proxy_token);
                 let _ = write_env_file(&ctx.home, &ctx.id, &cfg, ctx.proxy_port);
             }
             ControlResponse::Ok
         }
+        ControlRequest::Endpoints { endpoints } => {
+            let mut cfg = ctx.cfg.lock().unwrap_or_else(PoisonError::into_inner);
+            cfg.endpoints = endpoints;
+            let _ = write_env_file(&ctx.home, &ctx.id, &cfg, ctx.proxy_port);
+            ControlResponse::Ok
+        }
         ControlRequest::PinnedPorts { ports } => {
-            if let Ok(mut cfg) = ctx.cfg.lock() {
-                cfg.pinned_ports.clone_from(&ports);
-            }
+            ctx.cfg
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .pinned_ports
+                .clone_from(&ports);
             ControlResponse::Status {
                 status: build_status(&ctx.started, &ctx.cfg, &ctx.browser, ctx.proxy_port),
             }
@@ -318,10 +328,9 @@ fn handle_install(
 ) -> ControlResponse {
     match run_harness_installs(&ctx.home, packages) {
         Ok(()) => {
-            if let Ok(mut cfg) = ctx.cfg.lock() {
-                cfg.environment = environment;
-                let _ = write_env_file(&ctx.home, &ctx.id, &cfg, ctx.proxy_port);
-            }
+            let mut cfg = ctx.cfg.lock().unwrap_or_else(PoisonError::into_inner);
+            cfg.environment = environment;
+            let _ = write_env_file(&ctx.home, &ctx.id, &cfg, ctx.proxy_port);
             ControlResponse::Installed { bytes: 0 }
         }
         Err(e) => ControlResponse::Error {
@@ -336,12 +345,12 @@ fn handle_uninstall(
     environment: Vec<EnvVar>,
 ) -> ControlResponse {
     for pkg in packages {
+        remove_harness_symlinks(&ctx.home, pkg.as_str());
         let _ = fs::remove_dir_all(ctx.home.join(".local/share/anclav/harnesses").join(pkg.as_str()));
     }
-    if let Ok(mut cfg) = ctx.cfg.lock() {
-        cfg.environment = environment;
-        let _ = write_env_file(&ctx.home, &ctx.id, &cfg, ctx.proxy_port);
-    }
+    let mut cfg = ctx.cfg.lock().unwrap_or_else(PoisonError::into_inner);
+    cfg.environment = environment;
+    let _ = write_env_file(&ctx.home, &ctx.id, &cfg, ctx.proxy_port);
     ControlResponse::Installed { bytes: 0 }
 }
 
@@ -361,11 +370,11 @@ fn build_status(
 ) -> VmStatus {
     let pinned = cfg_state
         .lock()
-        .map(|c| c.pinned_ports.clone())
-        .unwrap_or_default();
+        .unwrap_or_else(PoisonError::into_inner)
+        .pinned_ports
+        .clone();
     let scanned = scan_proc(Path::new(PROC_ROOT), proxy_port);
-    let ports = merge_ports(&scanned, &pinned);
-    let browser_state = browser.lock().ok().map(|mut b| b.state());
+    let browser_state = Some(browser.lock().unwrap_or_else(PoisonError::into_inner).state());
     VmStatus {
         version: CONTROL_VERSION,
         phase: Phase::Ready,
@@ -383,6 +392,6 @@ fn build_status(
         stopped_idle: false,
         install: None,
         memory_given_back: 0,
-        ports,
+        ports: merge_ports(&scanned, &pinned),
     }
 }

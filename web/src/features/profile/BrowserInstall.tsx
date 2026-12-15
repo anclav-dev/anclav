@@ -105,7 +105,7 @@ function BrowserInstallCard({ profile: p, onChange, onInstalledRunning }: {
     api.setBrowserInstalled(p.id, true, false).then(next => {
       setBusy(false)
       refreshProfiles()
-      if (next.state === 'running') {
+      if (next.state === 'running' && next.browserCap === 'needsRestart') {
         if (onInstalledRunning) onInstalledRunning()
         else setAskRestart(true)
       }

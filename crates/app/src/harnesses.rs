@@ -9,7 +9,7 @@ use anclav_domain::{
     install_plan_with_permission,
 };
 
-use crate::boot::environment;
+use crate::boot::{direct_host_environment, environment};
 use crate::error::{AppError, StepExt};
 use crate::harness_cache::{download_verified, stream_to_guest};
 use crate::harness_permissions::record_applied_permission;
@@ -106,7 +106,8 @@ impl<S: ProfileStore, I: ImageCatalog, R: MachineRuntime> HarnessService<'_, S, 
     /// the host (works even for offline `exit = none` profiles) or the machine
     /// has a reachable exit.
     pub fn can_install(&self, id: &ProfileId, harness: Harness) -> Result<(), AppError> {
-        if self.is_cached(harness)? {
+        let profile = load(self.store, id)?;
+        if !profile.is_direct_host() && self.is_cached(harness)? {
             return Ok(());
         }
         self.online(id)
@@ -126,7 +127,9 @@ impl<S: ProfileStore, I: ImageCatalog, R: MachineRuntime> HarnessService<'_, S, 
         planned.harnesses.insert(harness, package.version.to_owned());
 
         // Fast path: verified host cache hit works even when `exit = none`.
-        if let Some(cache) = self.cache
+        // Bypass host cache on `DirectHost` so the VPS installs for its own architecture.
+        if !planned.is_direct_host()
+            && let Some(cache) = self.cache
             && let Some(artifact) = cache.open_verified(&key, &expected).step("read cached harness")?
         {
             let bytes = self.install_from_artifact(id, &planned, harness, artifact)?;
@@ -331,6 +334,9 @@ impl<S: ProfileStore, I: ImageCatalog, R: MachineRuntime> HarnessService<'_, S, 
 
     /// Every session's variables of the machine, as `profile` has it.
     fn environment(&self, id: &ProfileId, profile: &Profile) -> Result<Vec<EnvVar>, AppError> {
+        if profile.is_direct_host() {
+            return Ok(direct_host_environment(profile));
+        }
         let state = self.store.state(id).step("load machine state")?;
         let image = state.image.ok_or_else(|| AppError::NotRunning(id.clone()))?;
         let image = self.images.get(&image).step("find the machine's image")?;

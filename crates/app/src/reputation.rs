@@ -8,6 +8,7 @@ use std::path::Path;
 use anclav_domain::{
     EntryConfig, EntryRoute, Exit, ProfileId, ProxyId, ProxySecrets, SecretName, SecretValue, VaultId,
 };
+use zeroize::Zeroizing;
 
 use crate::entry::{BootEntry, resolve_entry_config};
 use crate::error::{AppError, StepExt};
@@ -43,12 +44,12 @@ impl IpReputationProvider {
     }
 }
 
-/// Decrypted BYOK keys kept only in memory during an active check.
+/// Decrypted BYOK keys kept only in memory during an active check (zeroized on drop).
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct IpReputationKeys {
-    pub ipqs: Option<String>,
-    pub ipdata: Option<String>,
-    pub abuseipdb: Option<String>,
+    pub ipqs: Option<Zeroizing<String>>,
+    pub ipdata: Option<Zeroizing<String>>,
+    pub abuseipdb: Option<Zeroizing<String>>,
 }
 
 impl fmt::Debug for IpReputationKeys {
@@ -93,9 +94,12 @@ pub fn load_reputation_keys(vault: &impl SecretVault) -> Result<IpReputationKeys
     let secrets = vault
         .get(&VaultId::ip_reputation())
         .step("read IP quality API keys")?;
-    let get = |p: IpReputationProvider| -> Result<Option<String>, AppError> {
+    let get = |p: IpReputationProvider| -> Result<Option<Zeroizing<String>>, AppError> {
         let name = secret_name(p)?;
-        Ok(secrets.variables.get(&name).map(|v| v.expose().to_owned()))
+        Ok(secrets
+            .variables
+            .get(&name)
+            .map(|v| Zeroizing::new(v.expose().to_owned())))
     };
     Ok(IpReputationKeys {
         ipqs: get(IpReputationProvider::Ipqs)?,
@@ -224,8 +228,11 @@ mod tests {
         assert!(st.ipqs && !st.ipdata && st.abuseipdb);
 
         let loaded = load_reputation_keys(&vault).unwrap();
-        assert_eq!(loaded.ipqs.as_deref(), Some("key-ipqs-123"));
-        assert_eq!(loaded.abuseipdb.as_deref(), Some("key-abuse-456"));
+        assert_eq!(loaded.ipqs.as_deref().map(String::as_str), Some("key-ipqs-123"));
+        assert_eq!(
+            loaded.abuseipdb.as_deref().map(String::as_str),
+            Some("key-abuse-456")
+        );
         let dbg = format!("{loaded:?}");
         assert!(!dbg.contains("key-ipqs-123"));
         assert!(!dbg.contains("key-abuse-456"));

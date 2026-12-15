@@ -72,8 +72,8 @@ export const esServers: Record<string, string> = {
   'No systemd for the user': 'Sin systemd de usuario',
   'Little free space': 'Poco espacio libre',
   'Free at least 10 GB in the user’s home.': 'Libera al menos 10 GB en la carpeta personal del usuario.',
-  'A Linux server with KVM where profiles’ machines can run around the clock.':
-    'Un servidor Linux con KVM donde las máquinas de los perfiles corren las 24 horas.',
+  'A Linux KVM server for isolated microVMs, or any standard Linux VPS (no KVM) for Direct VPS mode.':
+    'Un servidor Linux con KVM para microVMs aisladas, o cualquier VPS Linux estándar (sin KVM) en modo Direct VPS.',
   'Host': 'Host',
   'Port': 'Puerto',
   'Key': 'Clave',

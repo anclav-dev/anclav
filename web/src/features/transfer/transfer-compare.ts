@@ -177,7 +177,7 @@ export function pickInitialProfileId(
   if (preferredId && profiles.some(p => p.id === preferredId)) return preferredId
   const ready = profiles.find(p => p.hasBrowser && p.browserCap === 'ready' && p.state === 'running')
   if (ready) return ready.id
-  const withBrowser = profiles.find(p => p.hasBrowser && p.location === 'local')
+  const withBrowser = profiles.find(p => p.hasBrowser && p.browserCap !== 'onServer')
   if (withBrowser) return withBrowser.id
   return profiles[0]?.id ?? null
 }

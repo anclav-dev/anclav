@@ -235,7 +235,7 @@ export const jaOverview: Record<string, string> = {
   'The CPU reports Hardware ID {seen}, the profile says {profile}': 'CPU が報告するハードウェア ID は {seen} ですが、プロファイルでは {profile} です',
   'The machine exposes firmware Hardware IDs: {text}': 'マシンがファームウェアのハードウェア ID を公開しています: {text}',
   'Create & Start': '作成して起動',
-  'Create stopped': '停止状態で作成',
+  'Create': '作成',
   'How to use {app}': '{app} の使い方',
   'Isolation': '分離',
   'Sync': '同期',

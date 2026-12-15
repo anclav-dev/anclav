@@ -192,3 +192,34 @@ fn check_start_allowed_permits_arm64_6_15_with_persona_and_lts_without_persona()
         Some(with_persona.device.cpu.features_model().caps.as_array())
     );
 }
+
+#[test]
+fn start_fails_fast_when_local_image_arch_mismatches_server_arch() {
+    let dir = tempfile::Builder::new().tempdir_in("/tmp").unwrap();
+    let run = dir.path().join("r");
+    let mut server = server_with_health("x86_64", "6.12.0");
+    server.arch = Some(anclav_domain::Arch::X86_64);
+    let profile = remote_profile(&server.id, false);
+    let mut plan = sample_plan(&profile);
+    plan.cmdline = "BOOT_IMAGE=/boot/vmlinuz-6.12.117+deb13-cloud-arm64 root=UUID=u ro".into();
+    let id = profile.id.clone();
+    let remote = Arc::new(SshRemote::new(
+        PathBuf::from("/nonexistent-cli"),
+        run.clone(),
+        dir.path().to_path_buf(),
+        |_| PathBuf::from("/nonexistent-known-hosts"),
+    ));
+    let machines = TestMachines::new(remote, OneProfile(profile), OneServer(server), EmptyVault, run, 1);
+
+    let err = machines.start(&id, &plan).unwrap_err();
+    assert!(
+        err.to_string().contains("architecture"),
+        "expected fast arch mismatch error before SSH: {err}"
+    );
+
+    // Cross-arch spec derivation uses target server arch, never host cfg!(target_arch).
+    let x86_spec = spec::vm_spec_for_arch(&plan, Vec::new(), anclav_domain::Arch::X86_64);
+    assert_eq!(x86_spec.kernel.format, anclav_vmm_protocol::KernelFormat::Elf);
+    let arm_spec = spec::vm_spec_for_arch(&plan, Vec::new(), anclav_domain::Arch::Arm64);
+    assert_eq!(arm_spec.kernel.format, anclav_vmm_protocol::KernelFormat::Raw);
+}

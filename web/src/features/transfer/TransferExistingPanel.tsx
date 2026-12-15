@@ -49,8 +49,7 @@ function statusIndicator(status: CompareStatus) {
 
 function isProfileReady(profile: TransferProfileSnapshot): boolean {
   return (
-    profile.location === 'local'
-    && profile.hasBrowser
+    profile.hasBrowser
     && profile.browserCap === 'ready'
     && profile.state === 'running'
   )
@@ -70,8 +69,8 @@ function ReadinessAlert({ profile, onOpenProfile }: {
   const enableBrowser = async () => {
     setBusy('enable')
     try {
-      await api.setBrowserInstalled(profile.id, true, false)
-      if (profile.state === 'running') {
+      const updated = await api.setBrowserInstalled(profile.id, true, false)
+      if (profile.state === 'running' && updated?.browserCap !== 'ready') {
         await api.restartMachine(profile.id)
       } else if (profile.state === 'stopped' || profile.state === 'failed') {
         await startMachineWithCheck(profile.id)
@@ -91,7 +90,7 @@ function ReadinessAlert({ profile, onOpenProfile }: {
       .finally(() => setBusy(null))
   }
 
-  if (profile.location === 'server' || profile.browserCap === 'onServer') {
+  if (profile.browserCap === 'onServer') {
     return (
       <Alert variant="warning">
         <AlertTriangleIcon />
@@ -265,7 +264,7 @@ export function TransferExistingPanel({
           />
           {selected && !isProfileReady(selected) ? (
             <SettingsNote>
-              <ReadinessAlert profile={selected} onOpenProfile={onOpenProfile} />
+              <ReadinessAlert key={selected.id} profile={selected} onOpenProfile={onOpenProfile} />
             </SettingsNote>
           ) : null}
           {selected ? <ComparisonTable transfer={transfer} profile={selected} /> : null}

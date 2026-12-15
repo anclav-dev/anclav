@@ -106,7 +106,7 @@ function useModuleActions(profile: ProfileDetail, onChange: (p: ProfileDetail) =
       setBrowserBusy(false)
       onChange(updated)
       refreshProfiles()
-      if (updated.state === 'running') promptRestart('browser')
+      if (updated.state === 'running' && updated.browserCap === 'needsRestart') promptRestart('browser')
     }, (e: unknown) => {
       setBrowserBusy(false)
       showFailure(errorMessage(e), e)

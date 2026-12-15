@@ -72,6 +72,12 @@ fn profiles_create(ctx: &Ctx, args: &Map<String, Value>) -> Result<Value> {
         Some("direct") => Some(ServerMode::DirectHost),
         Some(other) => bail!("invalid mode: {other}"),
     };
+    if encrypted && matches!(req_mode, Some(ServerMode::DirectHost)) {
+        return Err(anclav_app::AppError::DirectHostUnsupported {
+            feature: "disk encryption",
+        }
+        .into());
+    }
     let (location, runtime_mode, server_free_bytes, server_user) = match opt_str(args, "server")? {
         Some(raw_sid) => {
             let sid = ServerId::try_from(raw_sid)?;

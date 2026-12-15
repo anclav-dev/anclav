@@ -27,6 +27,17 @@ pub struct ReverseForward {
     pub sock_gen: u64,
 }
 
+/// A tracked TCP `-L 127.0.0.1:<local_port>:127.0.0.1:<guest_port>` forward
+/// scoped to a profile's local run `dir`, restored on SSH reconnect and cleaned up
+/// by `unforward_dir` (ADR 0032).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TcpForward {
+    pub dir: PathBuf,
+    pub local_port: u16,
+    pub guest_port: u16,
+    pub forwarded_on: u64,
+}
+
 /// One server's connection as the app last saw it.
 #[derive(Debug, Default)]
 pub struct Link {
@@ -45,6 +56,8 @@ pub struct Link {
     pub forwarded_on: Vec<u64>,
     /// Reverse forwards (VPS -> host `vault_proxy`), restored automatically on reconnect.
     pub reverse_forwards: Vec<ReverseForward>,
+    /// Active TCP `-L` port forwards for `DirectHost` profiles, restored on reconnect.
+    pub tcp_forwards: Vec<TcpForward>,
 }
 
 impl Link {
@@ -173,6 +186,70 @@ impl Link {
         }
         removed
     }
+
+    /// Remembers a TCP `-L` port forward; true when it must be set on this connection.
+    pub fn want_tcp(&mut self, dir: PathBuf, local_port: u16, guest_port: u16) -> bool {
+        match self
+            .tcp_forwards
+            .iter_mut()
+            .find(|t| t.dir == dir && t.guest_port == guest_port)
+        {
+            Some(entry) if entry.local_port == local_port => entry.forwarded_on != self.generation,
+            Some(entry) => {
+                entry.local_port = local_port;
+                entry.forwarded_on = 0;
+                true
+            }
+            None => {
+                self.tcp_forwards.push(TcpForward {
+                    dir,
+                    local_port,
+                    guest_port,
+                    forwarded_on: 0,
+                });
+                true
+            }
+        }
+    }
+
+    /// TCP forwards not yet set on the current `ControlMaster` generation.
+    pub fn pending_tcp(&self) -> Vec<(PathBuf, u16, u16)> {
+        self.tcp_forwards
+            .iter()
+            .filter(|t| t.forwarded_on != self.generation)
+            .map(|t| (t.dir.clone(), t.local_port, t.guest_port))
+            .collect()
+    }
+
+    pub fn set_tcp(&mut self, dir: &std::path::Path, guest_port: u16) {
+        if let Some(entry) = self
+            .tcp_forwards
+            .iter_mut()
+            .find(|t| t.dir == dir && t.guest_port == guest_port)
+        {
+            entry.forwarded_on = self.generation;
+        }
+    }
+
+    pub fn forget_tcp(&mut self, dir: &std::path::Path, guest_port: u16) -> Option<TcpForward> {
+        self.tcp_forwards
+            .iter()
+            .position(|t| t.dir == dir && t.guest_port == guest_port)
+            .map(|i| self.tcp_forwards.remove(i))
+    }
+
+    pub fn forget_tcp_under(&mut self, dir: &std::path::Path) -> Vec<TcpForward> {
+        let mut removed = Vec::new();
+        let mut i = 0;
+        while i < self.tcp_forwards.len() {
+            if self.tcp_forwards[i].dir.starts_with(dir) {
+                removed.push(self.tcp_forwards.remove(i));
+            } else {
+                i += 1;
+            }
+        }
+        removed
+    }
 }
 
 #[cfg(test)]
@@ -211,5 +288,25 @@ mod tests {
         let removed = link.forget_under(std::path::Path::new("/l"));
         assert_eq!(removed.len(), 1);
         assert!(link.pending().is_empty());
+    }
+
+    #[test]
+    fn tcp_forwards_are_restored_on_reconnect_and_cleaned_by_forget_under() {
+        let mut link = Link::default();
+        link.opened();
+        let dir = PathBuf::from("/run/m-abc");
+        assert!(link.want_tcp(dir.clone(), 8080, 3000));
+        link.set_tcp(&dir, 3000);
+        assert!(link.pending_tcp().is_empty());
+
+        // New SSH connection generation marks tracked TCP forwards pending again.
+        link.opened();
+        assert_eq!(link.pending_tcp(), vec![(dir.clone(), 8080, 3000)]);
+        link.set_tcp(&dir, 3000);
+
+        let removed = link.forget_tcp_under(&dir);
+        assert_eq!(removed.len(), 1);
+        assert_eq!(removed[0].local_port, 8080);
+        assert!(link.pending_tcp().is_empty());
     }
 }

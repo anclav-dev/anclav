@@ -235,7 +235,7 @@ export const esOverview: Record<string, string> = {
   'The CPU reports Hardware ID {seen}, the profile says {profile}': 'La CPU informa el ID de hardware {seen}, pero el perfil indica {profile}',
   'The machine exposes firmware Hardware IDs: {text}': 'La máquina expone IDs de hardware del firmware: {text}',
   'Create & Start': 'Crear e iniciar',
-  'Create stopped': 'Crear detenido',
+  'Create': 'Crear',
   'How to use {app}': 'Cómo usar {app}',
   'Isolation': 'Aislamiento',
   'Sync': 'Sincronización',

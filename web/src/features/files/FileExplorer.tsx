@@ -13,6 +13,7 @@ import { useLoad } from '~/shared/lib/use-load'
 import { Button, InlineButton } from '~/shared/ui/button'
 import { showError } from '~/shared/ui/error-toast'
 import { RowsSkeleton } from '~/shared/ui/skeleton'
+import { VisibleText } from '~/shared/ui/visible-text'
 
 import { canHandleFilesPaste, extractBrowserClipboardFiles, isPasteShortcut } from './clipboard-paste'
 import { Confirmations } from './Confirmations'
@@ -72,7 +73,7 @@ function Rooted(props: FileExplorerProps) {
   if (home.state.status === 'error') {
     return (
       <div className="flex items-center gap-3 px-3 py-3 text-xs">
-        <span className="text-muted-foreground">{home.state.message}</span>
+        <span className="text-muted-foreground"><VisibleText text={home.state.message} /></span>
         <InlineButton tone="muted" onClick={home.reload}>{t('Retry')}</InlineButton>
       </div>
     )

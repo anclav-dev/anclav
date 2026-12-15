@@ -17,6 +17,7 @@ import { requestSpotlight } from '~/shared/lib/spotlight'
 import { startMachineWithCheck } from '~/shared/start-resources'
 import { InlineButton } from '~/shared/ui/button'
 import { Skeleton } from '~/shared/ui/skeleton'
+import { VisibleText } from '~/shared/ui/visible-text'
 
 import { ControlHub } from './ControlHub'
 import { HostBuildSection } from './HostBuildSection'
@@ -308,8 +309,8 @@ function ProfileLoadError({ error, gone, onDeleted, onRetry }: {
 }) {
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col items-start gap-2 px-8 pt-8 text-sm narrow:px-4">
-      <span className="text-foreground">{gone ? error : t("Couldn't load this profile")}</span>
-      {gone ? null : <span className="text-xs text-muted-foreground">{error}</span>}
+      <span className="text-foreground">{gone ? <VisibleText text={error} /> : t("Couldn't load this profile")}</span>
+      {gone ? null : <span className="text-xs text-muted-foreground"><VisibleText text={error} /></span>}
       <InlineButton tone="muted" onClick={gone ? onDeleted : onRetry}>
         {gone ? t('Back to the profiles') : t('Retry')}
       </InlineButton>

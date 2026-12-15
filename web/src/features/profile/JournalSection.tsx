@@ -148,7 +148,7 @@ export function JournalSection({ profileId, running, onRestart }: {
           <OptionSelect className="w-auto min-w-32" label={t('Status')} value={status} onChange={setStatus} options={STATUS} />
         </div>
         {view ? <Notice view={view} onRestart={onRestart} /> : null}
-        {state && 'error' in state ? <SettingsNote>{state.error}</SettingsNote>
+        {state && 'error' in state ? <SettingsNote><VisibleText text={state.error} /></SettingsNote>
           : !view ? <RowsSkeleton rows={SKELETON_ROWS} label={t('Loading the journal')} />
             : filtered.length === 0 ? (
               <SettingsNote>{rows.length ? t('Nothing matches.') : t('No requests yet.')}</SettingsNote>
@@ -210,7 +210,7 @@ function Row({ row, onOpen }: { row: JournalRow; onOpen: () => void }) {
     <ListRowButton size="dense" flush onClick={onOpen}
       leading={<Dot tone={tone(row)} aria-label={statusWord(row)} />}
       label={<span className="font-medium"><VisibleText text={row.model ?? row.host} /></span>}
-      note={<span className="truncate">{summary}</span>}
+      note={<span className="truncate"><VisibleText text={summary} /></span>}
       trailing={<span className="font-mono text-muted-foreground tabular-nums">{clock(row.atMs)}</span>} />
   )
 }

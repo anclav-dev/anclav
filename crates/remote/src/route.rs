@@ -64,13 +64,13 @@ fn net_wireguard(w: &WireGuard) -> io::Result<WgConfig> {
 }
 
 #[derive(Debug)]
-enum RouteDialer {
+pub(crate) enum RouteDialer {
     Proxy(anclav_net::Exit),
     WireGuard(WgClient),
 }
 
 impl RouteDialer {
-    fn from_route(route: &Exit) -> io::Result<Self> {
+    pub(crate) fn from_route(route: &Exit) -> io::Result<Self> {
         match route {
             Exit::Http(p) => Ok(Self::Proxy(anclav_net::Exit::Http(net_proxy(p)?))),
             Exit::Socks5(p) => Ok(Self::Proxy(anclav_net::Exit::Socks5(net_proxy(p)?))),
@@ -81,7 +81,7 @@ impl RouteDialer {
         }
     }
 
-    async fn connect(&self, target: &Target) -> Result<Upstream, ExitError> {
+    pub(crate) async fn connect(&self, target: &Target) -> Result<Upstream, ExitError> {
         match self {
             Self::Proxy(exit) => exit.connect(target).await,
             Self::WireGuard(wg) => wg.connect_tcp(target).await,

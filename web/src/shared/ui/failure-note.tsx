@@ -6,6 +6,8 @@ import { errorDetail, errorMessage } from '~/shared/api'
 import { t } from '~/shared/i18n'
 
 import { InlineButton } from './button'
+import { clipboard } from './context-menu'
+import { VisibleText } from './visible-text'
 
 export type WayOut = { label: string; run: () => void }
 
@@ -13,12 +15,12 @@ export function FailureNote({ error, hint, wayOut }: { error: unknown; hint?: st
   const detail = errorDetail(error)
   const action = wayOut ?? (detail === null
     ? undefined
-    : { label: t('Copy details'), run: () => { void navigator.clipboard.writeText(detail) } })
+    : { label: t('Copy details'), run: () => { void clipboard.write(detail).catch(() => {}) } })
   const message = errorMessage(error)
   if (!hint) {
     return (
       <span role="alert" className="flex flex-wrap items-center gap-x-2 text-xs text-destructive-foreground">
-        {message}
+        <VisibleText text={message} />
         {action ? <InlineButton onClick={action.run}>{action.label}</InlineButton> : null}
       </span>
     )
@@ -29,7 +31,7 @@ export function FailureNote({ error, hint, wayOut }: { error: unknown; hint?: st
         <span>{hint}</span>
         {action ? <InlineButton onClick={action.run}>{action.label}</InlineButton> : null}
       </span>
-      <span className="break-all text-2xs text-muted-foreground">{message}</span>
+      <span className="break-all text-2xs text-muted-foreground"><VisibleText text={message} /></span>
     </span>
   )
 }

@@ -2,6 +2,7 @@
 //! proxy as names, so the proxy resolves them and nothing is looked up here.
 
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use zeroize::Zeroizing;
 
 use super::{Auth, ExitError, Host, ProxyAnswer, Target};
 use crate::Why;
@@ -40,12 +41,16 @@ fn length_byte(s: &str, what: &str) -> Result<u8, ExitError> {
 }
 
 async fn login<S: AsyncRead + AsyncWrite + Unpin>(s: &mut S, auth: &Auth) -> Result<(), ExitError> {
-    let mut msg = vec![USER_PASSWORD_VERSION, length_byte(&auth.user, "the user name")?];
+    let mut msg = Zeroizing::new(vec![
+        USER_PASSWORD_VERSION,
+        length_byte(&auth.user, "the user name")?,
+    ]);
     msg.extend_from_slice(auth.user.as_bytes());
     msg.push(length_byte(&auth.password, "the password")?);
     msg.extend_from_slice(auth.password.as_bytes());
-    s.write_all(&msg).await?;
+    s.write_all(msg.as_slice()).await?;
     s.flush().await?;
+    drop(msg);
     let mut status = [0u8; 2];
     s.read_exact(&mut status).await?;
     if status[1] != 0 {

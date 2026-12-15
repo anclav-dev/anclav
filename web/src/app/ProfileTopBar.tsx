@@ -9,7 +9,7 @@ import { useCallback, useEffect, useState } from 'react'
 import {
   BrowserUpdateDialog, flagOf, isBrowserOnlyProfile, useEndingGuard, useMachine,
 } from '~/features/profile'
-import { api, type ExitAddress, type ExitKind } from '~/shared/api'
+import { api, type ExitAddress } from '~/shared/api'
 import { requestProgramPage, showInProfileBrowser } from '~/shared/browser-pages'
 import { t } from '~/shared/i18n'
 import { actionFor, isMacPlatform } from '~/shared/lib/keybindings'
@@ -30,15 +30,27 @@ import { ConnectDialogHost } from './ProfileTopBarEditor'
 import type { WorkspaceSurface } from './workspace-mode-model'
 import { WorkspacePortsChip } from './WorkspacePortsChip'
 
-function compactExitLabel(exit: ExitKind, addr: ExitAddress | null, running: boolean): string {
-  if (exit === 'none') return exitLabel('none')
+function compactExitLabel(
+  profile: Pick<TopBarProfile, 'exit' | 'runtimeMode' | 'serverName'>,
+  addr: ExitAddress | null,
+  running: boolean,
+): string {
+  if (profile.runtimeMode === 'direct_host') {
+    if (running && addr?.country) {
+      const flag = flagOf(addr.country)
+      const region = countryName(addr.country)
+      return flag ? `${flag} ${region}` : region
+    }
+    return profile.serverName ?? t('Direct VPS')
+  }
+  if (profile.exit === 'none') return exitLabel('none')
   if (running && addr?.country) {
     const flag = flagOf(addr.country)
-    if (exit === 'tor') return flag ? `${flag} ${exitLabel('tor')}` : exitLabel('tor')
+    if (profile.exit === 'tor') return flag ? `${flag} ${exitLabel('tor')}` : exitLabel('tor')
     const region = countryName(addr.country)
     return flag ? `${flag} ${region}` : region
   }
-  return exitLabel(exit)
+  return exitLabel(profile.exit)
 }
 
 function useExitAddress(profileId: string, running: boolean): ExitAddress | null {
@@ -130,7 +142,7 @@ function TopBarStatus({
           )}
           <span aria-hidden className="shrink-0 text-xs text-muted-foreground/60 @max-[680px]/topbar:hidden">·</span>
           <span data-profile-exit className="min-w-0 truncate text-xs text-muted-foreground @max-[680px]/topbar:hidden">
-            {compactExitLabel(liveProfile.exit, exitAddr, running)}
+            <VisibleText text={compactExitLabel(liveProfile, exitAddr, running)} />
           </span>
           {running && ramBytes !== undefined ? (
             <>
