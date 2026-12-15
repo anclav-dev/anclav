@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/anclav-dev/anclav"><img src="https://img.shields.io/github/stars/anclav-dev/anclav?style=flat&amp;label=%E2%98%85&amp;color=dd6300" alt="GitHub stars" /></a>
-  <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-dd6300?style=flat" alt="License: AGPL-3.0" /></a>
+  <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-dd6300?style=flat" alt="License: AGPL-3.0-only" /></a>
   <img src="https://img.shields.io/badge/macOS%20%26%20Linux-Apple%20Silicon%20%C2%B7%20x86__64%20%26%20arm64-222226?style=flat" alt="macOS &amp; Linux (Apple Silicon · x86_64 &amp; arm64)" />
   <img src="https://img.shields.io/badge/telemetry-0%20bytes-16a34a?style=flat" alt="Zero telemetry" />
 </p>
@@ -36,7 +36,7 @@
 
 ### ~0.5초 부팅 Debian 13 microVM
 
-각 프로필이 Apple Hypervisor.framework(Apple Silicon) 또는 네이티브 Linux KVM(`x86_64` 및 `arm64`) 위에서 독립된 Linux 6.12 커널을 부팅합니다. ~79 MiB copy-on-write 델타, 0.03% 유휴 CPU, 실시간 16 KiB RAM 회수를 지원합니다.
+각 프로필이 Ed25519 서명된 `arm64`/`x86_64` Debian 13 이미지([anclav-dev/anclav-images](https://github.com/anclav-dev/anclav-images))로 Apple Hypervisor.framework(Apple Silicon) 또는 네이티브 Linux KVM(`x86_64` 및 `arm64`) 위에서 독립된 Linux 6.12 커널을 부팅합니다. ~79 MiB copy-on-write 델타, 0.03% 유휴 CPU, 실시간 16 KiB RAM 회수를 지원합니다.
 
 [아키텍처](https://docs.anclav.sh/ko/architecture/) · [비교 →](https://anclav.sh/ko/comparisons/)
 
@@ -78,7 +78,7 @@ VM마다 독립된 유저스페이스 smoltcp 스택을 제공합니다. WireGua
 
 ### RAM 전용 시크릿과 안전한 양방향 동기화
 
-API 키는 호스트 시크릿 저장소(macOS Keychain, Linux Secret Service, 1Password, Bitwarden)에 보관되며 실행 시 게스트 RAM에만 주입됩니다(디스크 0 B). BLAKE3 양방향 동기화는 `.git/hooks`와 `.mcp.json`을 호스트 검토 대기열에 보류합니다.
+API 키는 호스트 시크릿 저장소(기본값은 `~/.config/anclav/keys`의 `0600` 키파일로 신규 macOS에서도 Keychain 팝업 제로, 선택적으로 macOS Keychain, `secret-tool` 기반 Linux Secret Service, 1Password `anclav`, Bitwarden `anclav` 지원)에 보관되며 실행 시 게스트 RAM에만 주입됩니다(디스크 0 B). BLAKE3 양방향 동기화는 `.git/hooks`와 `.mcp.json`을 호스트 검토 대기열에 보류합니다.
 
 [시크릿 저장소](https://docs.anclav.sh/ko/secrets-and-proxy/) · [요청 저널 →](https://docs.anclav.sh/ko/ssh-and-workspaces/)
 
@@ -108,11 +108,11 @@ API 키는 호스트 시크릿 저장소(macOS Keychain, Linux Secret Service, 1
 
 7개의 호스트 측 MCP 도구와 `anclav browser` CLI로 격리 프로필, 네트워크 출구, 모듈은 물론 `view.sock` 기반 내장 Camoufox 브라우저의 네이티브 RFB/X11 제어(`isTrusted: true`, WebDriver/CDP 제로)까지 수행합니다. 프로필별 옵트인과 즉시 중단 가능한 `Stop agent` 버튼을 제공합니다.
 
-[MCP 서버](https://docs.anclav.sh/ko/ssh-and-workspaces/) · [에이전트 가이드 →](https://anclav.sh/agent.md)
+[MCP 서버](https://docs.anclav.sh/ko/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp) · [에이전트 가이드 →](https://anclav.sh/agent.md)
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/ko/ssh-and-workspaces/"><picture><source srcset="../../.github/assets/features/mcp-browser.webp" type="image/webp"><img src="../../.github/assets/features/mcp-browser.png" alt="브라우저 설정에서 Allow AI agent control을 켜고 Agent active 상태의 Camoufox를 열어 Stop agent를 클릭하는 anclav 데모" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ko/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-browser.webp" type="image/webp"><img src="../../.github/assets/features/mcp-browser.png" alt="브라우저 설정에서 Allow AI agent control을 켜고 Agent active 상태의 Camoufox를 열어 Stop agent를 클릭하는 anclav 데모" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -134,7 +134,7 @@ API 키는 호스트 시크릿 저장소(macOS Keychain, Linux Secret Service, 1
 
 ### 원격 Linux 서버 (KVM 및 Direct VPS)
 
-모든 `x86_64` 및 `arm64` Linux VPS에 연결합니다. `/dev/kvm`이 있는 호스트(`--mode vm`)는 한 서버에서 여러 암호화 24/7 microVM을 실행하고, KVM이 없는 일반 VPS는 **Direct VPS 모드**(`--mode direct`, `1 VPS = 1 프로필`, 호스트 RAM Vault 프록시로 VPS 디스크에 API 키 `0 B`)로 동작합니다. 로컬 이미지 다운로드 없는 **Thin Client**를 지원합니다.
+모든 `x86_64` 및 `arm64` Linux VPS에 연결합니다. `/dev/kvm`이 있는 호스트(`--mode vm`)는 한 서버에서 여러 암호화 24/7 microVM을 실행하고, KVM이 없는 일반 VPS는 **Direct VPS 모드**(`--mode direct`, `1 VPS = 1 프로필`)로 호스트 RAM `vault_proxy`(VPS 디스크 `0 B`), 터미널, 파일, `.git/hooks` 격리 검토, 브라우저, 포트, 프로세스, 요청 저널 및 `anclav mcp`를 제공합니다. 로컬 이미지 다운로드 없는 **Thin Client**를 지원합니다.
 
 [원격 서버 →](https://docs.anclav.sh/ko/remote-servers/)
 
@@ -150,15 +150,16 @@ API 키는 호스트 시크릿 저장소(macOS Keychain, Linux Secret Service, 1
 - **[3가지 내장 프리셋](https://anclav.sh/ko/privacy/)**: `AI Agent`, `Private Browser`, `Clean Linux`(AI 도구 및 브라우저 없음, 오프라인 지원) 전환.
 - **[Session Transfer v2](https://docs.anclav.sh/ko/device-persona-and-browser/)**: 호스트 브라우저를 건드리지 않고 프로필 간 쿠키 및 세션을 안전하게 이동.
 - **[암호화 `.anclav` 번들](https://docs.anclav.sh/ko/cli-reference/)**: Argon2id + XChaCha20-Poly1305 스트리밍 암호화 백업 및 복원.
-- **[격리 진단 (`anclav probe`)](https://docs.anclav.sh/ko/security-model/)**: 출구 고정, DNS, IPv6, LAN 차단, 호스트 무노출을 20개 항목으로 자동 검증.
-- **[호스트 MCP 브리지 (`anclav mcp`)](https://docs.anclav.sh/ko/ssh-and-workspaces/)** 및 **[에이전트 설정 가이드 (`/agent.md`)](https://anclav.sh/agent.md)**: 7개 호스트 stdio 도구(시크릿 접근 없음, 삭제 도구 없음, 옵트인 및 `Stop agent` 브라우저 제어)와 1프롬프트 설치·검증용 머신 리더블 가이드.
+- **[격리 진단 및 준비 점검 (`anclav probe`, `anclav ready`)](https://docs.anclav.sh/ko/security-model/)**: `anclav probe`가 게스트 내부의 27개 오프라인 격리 항목을 검증하고, `anclav probe <id> --reputation`이 프로필 출구를 통해 출구 IP·국가·IP 평판을 확인하며, `anclav ready <id>`가 엔드투엔드 준비 상태를 점검합니다.
+- **[Ed25519 서명 자동 업데이터](https://anclav.sh/ko/download/)**: macOS `.app` 및 Linux `.AppImage`용 내장 서명 검증 업데이트로, 실행 중인 VM을 중단하지 않고 갱신합니다.
+- **[호스트 MCP 브리지 (`anclav mcp`)](https://docs.anclav.sh/ko/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)** 및 **[에이전트 설정 가이드 (`/agent.md`)](https://anclav.sh/agent.md)**: 7개 호스트 stdio 도구(시크릿 접근 없음, 삭제 도구 없음, 옵트인 및 `Stop agent` 브라우저 제어)와 1프롬프트 설치·검증용 머신 리더블 가이드.
 - **[제로 텔레메트리 & root 불필요](https://anclav.sh/ko/privacy-policy/)**: 앱과 CLI 모두 텔레메트리 없음, 계정 불필요, `sudo` 불필요.
 
 ---
 
 ## 사용 중인 에디터 및 에이전트와 바로 연동
 
-원클릭 SSH 폴더 열기를 지원하는 7개 IDE, 가이드 SSH 설정 8개 AI 매니저, 그리고 Debian 13 내부의 모든 CLI 에이전트.
+원클릭 SSH 폴더 열기를 지원하는 7개 IDE, 가이드 SSH 설정 8개 AI 매니저, Claude Code·Codex·OpenCode용 내장 `CLI | Desktop` 스위처, 그리고 7개의 기본 내장 CLI 하네스(및 Debian 13 내부의 모든 SSH / CLI 에이전트).
 
 <p>
   <strong>원클릭 SSH IDE:</strong><br />
@@ -184,10 +185,14 @@ API 키는 호스트 시크릿 저장소(macOS Keychain, Linux Secret Service, 1
 </p>
 
 <p>
-  <strong>VM 내부 CLI 에이전트:</strong><br />
+  <strong>VM 내부 기본 내장 CLI 하네스 7종 (Claude Code, Codex, OpenCode용 <code>CLI | Desktop</code> 스위처 포함):</strong><br />
   <a href="https://docs.anthropic.com/en/docs/claude-code"><kbd><img src="../../.github/assets/icons/claude.svg" alt="Claude Code" width="16" valign="middle" /> Claude Code</kbd></a> &nbsp;
-  <a href="https://www.kimi.com/code"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/icons/kimi-dark.svg"><img src="../../.github/assets/icons/kimi-light.svg" alt="Kimi" width="16" valign="middle" /></picture> Kimi</kbd></a> &nbsp;
-  <a href="https://github.com/features/copilot"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/icons/copilot-dark.svg"><img src="../../.github/assets/icons/copilot-light.svg" alt="GitHub Copilot" width="16" valign="middle" /></picture> GitHub Copilot</kbd></a> &nbsp;
+  <a href="https://openai.com/codex"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/icons/openai-dark.svg"><img src="../../.github/assets/icons/openai-light.svg" alt="Codex CLI" width="16" valign="middle" /></picture> Codex CLI</kbd></a> &nbsp;
+  <a href="https://antigravity.google"><kbd><img src="../../.github/assets/icons/antigravity.png" alt="Antigravity CLI" width="16" valign="middle" /> Antigravity CLI</kbd></a> &nbsp;
+  <a href="https://github.com/features/copilot"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/icons/copilot-dark.svg"><img src="../../.github/assets/icons/copilot-light.svg" alt="GitHub Copilot CLI" width="16" valign="middle" /></picture> GitHub Copilot CLI</kbd></a> &nbsp;
+  <a href="https://cursor.com"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/icons/cursor-dark.svg"><img src="../../.github/assets/icons/cursor-light.svg" alt="Cursor agent" width="16" valign="middle" /></picture> Cursor agent</kbd></a> &nbsp;
+  <a href="https://www.kimi.com/code"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/icons/kimi-dark.svg"><img src="../../.github/assets/icons/kimi-light.svg" alt="Kimi Code" width="16" valign="middle" /></picture> Kimi Code</kbd></a> &nbsp;
+  <a href="https://opencode.ai"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/icons/opencode-dark.svg"><img src="../../.github/assets/icons/opencode-light.svg" alt="OpenCode" width="16" valign="middle" /></picture> OpenCode</kbd></a> &nbsp;
   <kbd>+ 모든 SSH / CLI 에이전트</kbd>
 </p>
 
@@ -197,30 +202,34 @@ API 키는 호스트 시크릿 저장소(macOS Keychain, Linux Secret Service, 1
 
 **macOS 15+ (Apple Silicon)** 및 **Linux(`x86_64` 및 `arm64`, KVM)**에서 바로 사용할 수 있습니다.
 
-- **[anclav.sh/ko/download에서 다운로드](https://anclav.sh/ko/download/)**(macOS `.dmg`, Linux `.AppImage` / `.deb` / CLI tarball)하거나 **[GitHub Releases](https://github.com/anclav-dev/anclav/releases/latest)**에서 직접 받으세요:
+- **[anclav.sh/ko/download에서 다운로드](https://anclav.sh/ko/download/)**(macOS `.dmg`, Linux `.AppImage` / `.deb` / CLI tarball; macOS `.app` 및 Linux `.AppImage`는 실행 중인 VM을 유지하는 Ed25519 서명 자동 업데이터 내장)하거나 **[GitHub Releases](https://github.com/anclav-dev/anclav/releases/latest)**에서 직접 받으세요:
 
 ```bash
 # 통합 한 줄 설치 스크립트 (macOS 및 Linux, 데스크톱 앱 + CLI, SHA-256 검증)
 curl -fsSL https://anclav.sh/install.sh | sh
 
+# CLI 전용 한 줄 설치 스크립트 (Linux)
+curl -fsSL https://anclav.sh/install.sh | ANCLAV_CLI_ONLY=1 sh
+
 # macOS Homebrew (Homebrew 7+ 지원, 데스크톱 앱 + CLI)
-brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install --cask anclav && xattr -dr com.apple.quarantine /Applications/anclav.app
+brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install --cask --no-quarantine anclav-dev/tap/anclav
 
 # macOS Homebrew CLI만 설치
-brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install anclav-dev/tap/anclav
+brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install anclav-dev/tap/anclav-cli
 ```
 
 ```bash
 # Quick start
 anclav new work --encrypted
 anclav set work --exit wireguard:work.conf --exit-pin country
-anclav start work && anclav probe work
+anclav start work && anclav ready work && anclav probe work
+anclav probe work --reputation
 anclav ssh work
 ```
 
 ### 또는 에이전트가 MCP로 anclav를 직접 설정하게 두세요
 
-`Settings -> Integrations & Labs`에서 호스트 전용 `anclav mcp`를 켜거나 로컬 MCP 클라이언트에 추가하세요. 또는 **[anclav.sh/agent.md](https://anclav.sh/agent.md)**를 에이전트에 전달해 1프롬프트로 설치와 검증을 끝낼 수 있습니다.
+`Settings -> Integrations`에서 호스트 전용 `anclav mcp`를 켜거나 로컬 MCP 클라이언트에 추가하세요. 또는 **[anclav.sh/agent.md](https://anclav.sh/agent.md)**를 에이전트에 전달해 1프롬프트로 설치와 검증을 끝낼 수 있습니다.
 
 ```json
 {
@@ -242,7 +251,7 @@ anclav ssh work
 - [x] **macOS 15+ (Apple Silicon)**: 데스크톱 앱 + Rust CLI, ~0.5초 Debian 13 microVM, smoltcp fail-closed, Camoufox + Vault, BLAKE3 동기화, `host-build`, `anclav mcp`
 - [x] **Linux 데스크톱 및 CLI (`x86_64` 및 `arm64`)**: 네이티브 KVM 지원 (`.AppImage`, `.deb`, CLI tarball, `curl -fsSL https://anclav.sh/install.sh | sh`)
 - [x] **7개 MCP 도구 및 `anclav browser` CLI**: `view.sock` 기반 네이티브 RFB/X11 브라우저 제어 (`isTrusted: true`, WebDriver/CDP 제로, 프로필별 옵트인, 원클릭 `Stop agent`)
-- [x] **원격 Linux 서버 (Beta) + Thin Client**: 모든 `x86_64`·`arm64` Linux VPS에서 KVM microVM(`--mode vm`) 또는 Direct VPS(`--mode direct`, `1 VPS = 1 프로필`, 호스트 RAM Vault 프록시, VPS 디스크 `0 B`)를 로컬 이미지 다운로드 없이 실행
+- [x] **원격 Linux 서버 (Beta) + Thin Client**: 모든 `x86_64`·`arm64` Linux VPS에서 KVM microVM(`--mode vm`) 또는 Direct VPS(`--mode direct`, `1 VPS = 1 프로필`, 호스트 RAM `vault_proxy`, VPS 디스크 `0 B`, 터미널, 파일, `.git/hooks` 격리, 브라우저, 포트, 프로세스, 요청 저널, `anclav mcp`)를 로컬 이미지 다운로드 없이 실행
 - [ ] **Windows 데스크톱 및 CLI** (예정)
 - [ ] **하드웨어 기밀 VM (AMD SEV-SNP / Intel TDX)** (예정)
 - [ ] **원격 KVM `127.0.0.1` 포트 브리지** (로컬 및 Direct VPS는 이미 지원) (예정)

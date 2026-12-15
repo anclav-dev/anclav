@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/anclav-dev/anclav"><img src="https://img.shields.io/github/stars/anclav-dev/anclav?style=flat&amp;label=%E2%98%85&amp;color=dd6300" alt="GitHub stars" /></a>
-  <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-dd6300?style=flat" alt="License: AGPL-3.0" /></a>
+  <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-dd6300?style=flat" alt="License: AGPL-3.0-only" /></a>
   <img src="https://img.shields.io/badge/macOS%20%26%20Linux-Apple%20Silicon%20%C2%B7%20x86__64%20%26%20arm64-222226?style=flat" alt="macOS &amp; Linux (Apple Silicon · x86_64 &amp; arm64)" />
   <img src="https://img.shields.io/badge/telemetry-0%20bytes-16a34a?style=flat" alt="Zero telemetry" />
 </p>
@@ -36,7 +36,7 @@
 
 ### ~0.5 秒启动 Debian 13 microVM
 
-每个配置在 Apple Hypervisor.framework（Apple Silicon）或原生 Linux KVM（`x86_64` 与 `arm64`）上运行独立 Linux 6.12 内核：~79 MiB 写时复制增量、0.03% 空闲 CPU 以及实时 16 KiB 内存回收。
+每个配置基于 Ed25519 签名的 `arm64`/`x86_64` Debian 13 镜像（[anclav-dev/anclav-images](https://github.com/anclav-dev/anclav-images)），在 Apple Hypervisor.framework（Apple Silicon）或原生 Linux KVM（`x86_64` 与 `arm64`）上运行独立 Linux 6.12 内核：~79 MiB 写时复制增量、0.03% 空闲 CPU 以及实时 16 KiB 内存回收。
 
 [架构](https://docs.anclav.sh/zh/architecture/) · [对比 →](https://anclav.sh/zh/comparisons/)
 
@@ -78,7 +78,7 @@
 
 ### 纯 RAM 密钥与安全双向同步
 
-API 密钥保留在宿主机密钥库（macOS Keychain、Linux Secret Service、1Password 或 Bitwarden），仅在启动时注入访客会话内存（磁盘 0 B 写入）。BLAKE3 双向同步自动拦截 `.git/hooks` 和 `.mcp.json` 等待人工审核。
+API 密钥保留在宿主机密钥库（默认位于 `~/.config/anclav/keys` 的 `0600` 密钥文件，在全新 macOS 上零 Keychain 弹窗；可选 macOS Keychain、通过 `secret-tool` 的 Linux Secret Service、1Password `anclav` 或 Bitwarden `anclav`），仅在启动时注入访客会话内存（磁盘 0 B 写入）。BLAKE3 双向同步自动拦截 `.git/hooks` 和 `.mcp.json` 等待人工审核。
 
 [密钥库](https://docs.anclav.sh/zh/secrets-and-proxy/) · [请求日志 →](https://docs.anclav.sh/zh/ssh-and-workspaces/)
 
@@ -108,11 +108,11 @@ API 密钥保留在宿主机密钥库（macOS Keychain、Linux Secret Service、
 
 7 个宿主机侧 MCP 工具与 `anclav browser` CLI 统一管理隔离配置、出口网络、模块，并通过 `view.sock` 对内置 Camoufox 浏览器执行原生 RFB/X11 共享窗口控制（`isTrusted: true`，零 WebDriver/CDP）。按配置单独开启，并支持一键 `Stop agent` 立即中止。
 
-[MCP 服务](https://docs.anclav.sh/zh/ssh-and-workspaces/) · [智能体指南 →](https://anclav.sh/agent.md)
+[MCP 服务](https://docs.anclav.sh/zh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp) · [智能体指南 →](https://anclav.sh/agent.md)
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/zh/ssh-and-workspaces/"><picture><source srcset="../../.github/assets/features/mcp-browser.webp" type="image/webp"><img src="../../.github/assets/features/mcp-browser.png" alt="anclav 动画演示：在浏览器设置中开启 Allow AI agent control，打开显示 Agent active 的 Camoufox 并点击 Stop agent" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/zh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-browser.webp" type="image/webp"><img src="../../.github/assets/features/mcp-browser.png" alt="anclav 动画演示：在浏览器设置中开启 Allow AI agent control，打开显示 Agent active 的 Camoufox 并点击 Stop agent" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -134,7 +134,7 @@ API 密钥保留在宿主机密钥库（macOS Keychain、Linux Secret Service、
 
 ### 远程 Linux 服务器（KVM 与 Direct VPS）
 
-连接任意 `x86_64` 或 `arm64` Linux VPS：带 `/dev/kvm` 的主机（`--mode vm`）可在单台服务器上运行多个 24/7 加密 microVM；无 KVM 的普通 VPS 自动支持 **Direct VPS 模式**（`--mode direct`，`1 台 VPS = 1 个配置`，API 密钥通过宿主机反向 SSH Vault 代理保留在本地 RAM，VPS 磁盘 `0 B`）。支持 **Thin Client** 模式，无需下载本地镜像。
+连接任意 `x86_64` 或 `arm64` Linux VPS：带 `/dev/kvm` 的主机（`--mode vm`）可在单台服务器上运行多个 24/7 加密 microVM；无 KVM 的普通 VPS 自动支持 **Direct VPS 模式**（`--mode direct`，`1 台 VPS = 1 个配置`），提供宿主机 RAM `vault_proxy`（VPS 磁盘 `0 B`）、终端、文件、`.git/hooks` 隔离审查、浏览器、端口、进程、请求日志与 `anclav mcp`。支持 **Thin Client** 模式，无需下载本地镜像。
 
 [远程服务器 →](https://docs.anclav.sh/zh/remote-servers/)
 
@@ -150,15 +150,16 @@ API 密钥保留在宿主机密钥库（macOS Keychain、Linux Secret Service、
 - **[三种预设模式](https://anclav.sh/zh/privacy/)**：在 `AI Agent`、`Private Browser` 与 `Clean Linux`（零 AI 工具、零浏览器、支持离线）间自由切换。
 - **[Session Transfer v2](https://docs.anclav.sh/zh/device-persona-and-browser/)**：在配置之间干净迁移浏览器会话与 Cookie，不触碰宿主机浏览器。
 - **[加密 `.anclav` 归档](https://docs.anclav.sh/zh/cli-reference/)**：基于 Argon2id + XChaCha20-Poly1305 的流式完整配置导出与恢复。
-- **[隔离自检 (`anclav probe`)](https://docs.anclav.sh/zh/security-model/)**：20 项自动化检查，验证出口锁定、DNS、IPv6、局域网阻断与零宿主泄露。
-- **[宿主机 MCP 桥接 (`anclav mcp`)](https://docs.anclav.sh/zh/ssh-and-workspaces/)** 与 **[智能体安装指南 (`/agent.md`)](https://anclav.sh/agent.md)**：7 个宿主机 stdio 工具（无密钥读取、无删除工具、按配置开启且带 `Stop agent` 的浏览器控制），以及面向智能体的单提示词安装与校验文档。
+- **[隔离自检与就绪检查 (`anclav probe`, `anclav ready`)](https://docs.anclav.sh/zh/security-model/)**：`anclav probe` 在访客内验证 27 项离线隔离事实，`anclav probe <id> --reputation` 通过配置出口检测出口 IP、国家与 IP 信誉，`anclav ready <id>` 执行端到端就绪检查。
+- **[Ed25519 签名自动更新器](https://anclav.sh/zh/download/)**：内置经签名校验的 macOS `.app` 与 Linux `.AppImage` 更新，更新期间运行中的虚拟机保持运行。
+- **[宿主机 MCP 桥接 (`anclav mcp`)](https://docs.anclav.sh/zh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)** 与 **[智能体安装指南 (`/agent.md`)](https://anclav.sh/agent.md)**：7 个宿主机 stdio 工具（无密钥读取、无删除工具、按配置开启且带 `Stop agent` 的浏览器控制），以及面向智能体的单提示词安装与校验文档。
 - **[零遥测、免 Root](https://anclav.sh/zh/privacy-policy/)**：应用与 CLI 零遥测、无需账号、无需 `sudo`。
 
 ---
 
 ## 无缝配合你的编辑器与 AI 代理
 
-7 款支持一键 SSH 打开目录的 IDE、8 款引导式 SSH 配置的 AI 管理器，以及 Debian 13 内任意 CLI 代理。
+7 款支持一键 SSH 打开目录的 IDE、8 款引导式 SSH 配置的 AI 管理器、针对 Claude Code、Codex 与 OpenCode 的内置 `CLI | Desktop` 切换器，以及 7 款内置 CLI 代理（外加 Debian 13 内任意 SSH / CLI 代理）。
 
 <p>
   <strong>一键 SSH IDE:</strong><br />
@@ -184,10 +185,14 @@ API 密钥保留在宿主机密钥库（macOS Keychain、Linux Secret Service、
 </p>
 
 <p>
-  <strong>虚拟机内 CLI 代理:</strong><br />
+  <strong>7 款内置虚拟机 CLI 代理（Claude Code、Codex 与 OpenCode 支持 <code>CLI | Desktop</code> 切换器）:</strong><br />
   <a href="https://docs.anthropic.com/en/docs/claude-code"><kbd><img src="../../.github/assets/icons/claude.svg" alt="Claude Code" width="16" valign="middle" /> Claude Code</kbd></a> &nbsp;
-  <a href="https://www.kimi.com/code"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/icons/kimi-dark.svg"><img src="../../.github/assets/icons/kimi-light.svg" alt="Kimi" width="16" valign="middle" /></picture> Kimi</kbd></a> &nbsp;
-  <a href="https://github.com/features/copilot"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/icons/copilot-dark.svg"><img src="../../.github/assets/icons/copilot-light.svg" alt="GitHub Copilot" width="16" valign="middle" /></picture> GitHub Copilot</kbd></a> &nbsp;
+  <a href="https://openai.com/codex"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/icons/openai-dark.svg"><img src="../../.github/assets/icons/openai-light.svg" alt="Codex CLI" width="16" valign="middle" /></picture> Codex CLI</kbd></a> &nbsp;
+  <a href="https://antigravity.google"><kbd><img src="../../.github/assets/icons/antigravity.png" alt="Antigravity CLI" width="16" valign="middle" /> Antigravity CLI</kbd></a> &nbsp;
+  <a href="https://github.com/features/copilot"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/icons/copilot-dark.svg"><img src="../../.github/assets/icons/copilot-light.svg" alt="GitHub Copilot CLI" width="16" valign="middle" /></picture> GitHub Copilot CLI</kbd></a> &nbsp;
+  <a href="https://cursor.com"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/icons/cursor-dark.svg"><img src="../../.github/assets/icons/cursor-light.svg" alt="Cursor agent" width="16" valign="middle" /></picture> Cursor agent</kbd></a> &nbsp;
+  <a href="https://www.kimi.com/code"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/icons/kimi-dark.svg"><img src="../../.github/assets/icons/kimi-light.svg" alt="Kimi Code" width="16" valign="middle" /></picture> Kimi Code</kbd></a> &nbsp;
+  <a href="https://opencode.ai"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/icons/opencode-dark.svg"><img src="../../.github/assets/icons/opencode-light.svg" alt="OpenCode" width="16" valign="middle" /></picture> OpenCode</kbd></a> &nbsp;
   <kbd>+ 任意 SSH / CLI 代理</kbd>
 </p>
 
@@ -197,30 +202,34 @@ API 密钥保留在宿主机密钥库（macOS Keychain、Linux Secret Service、
 
 现已支持 **macOS 15+ (Apple Silicon)** 与 **Linux（`x86_64` 与 `arm64`，基于 KVM）**。
 
-- **[前往 anclav.sh/zh/download 下载](https://anclav.sh/zh/download/)**（macOS `.dmg`，Linux `.AppImage` / `.deb` / CLI 压缩包），或直接从 **[GitHub Releases](https://github.com/anclav-dev/anclav/releases/latest)** 获取构建产物：
+- **[前往 anclav.sh/zh/download 下载](https://anclav.sh/zh/download/)**（macOS `.dmg`，Linux `.AppImage` / `.deb` / CLI 压缩包；macOS `.app` 与 Linux `.AppImage` 内置 Ed25519 签名自动更新器且不中断运行中的虚拟机），或直接从 **[GitHub Releases](https://github.com/anclav-dev/anclav/releases/latest)** 获取构建产物：
 
 ```bash
 # 通用一键安装脚本（macOS 与 Linux，桌面应用 + CLI，自动校验 SHA-256）
 curl -fsSL https://anclav.sh/install.sh | sh
 
+# 仅安装 CLI 的一键脚本（Linux）
+curl -fsSL https://anclav.sh/install.sh | ANCLAV_CLI_ONLY=1 sh
+
 # macOS Homebrew（适配 Homebrew 7+，桌面应用 + CLI）
-brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install --cask anclav && xattr -dr com.apple.quarantine /Applications/anclav.app
+brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install --cask --no-quarantine anclav-dev/tap/anclav
 
 # macOS 仅安装 CLI（不含桌面应用）
-brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install anclav-dev/tap/anclav
+brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install anclav-dev/tap/anclav-cli
 ```
 
 ```bash
 # Quick start
 anclav new work --encrypted
 anclav set work --exit wireguard:work.conf --exit-pin country
-anclav start work && anclav probe work
+anclav start work && anclav ready work && anclav probe work
+anclav probe work --reputation
 anclav ssh work
 ```
 
 ### 或者让你的智能体通过 MCP 自动配置 anclav
 
-在 `Settings -> Integrations & Labs` 中启用宿主机 `anclav mcp` 或添加到任意本地 MCP 客户端，也可以直接将 **[anclav.sh/agent.md](https://anclav.sh/agent.md)** 提供给智能体完成单提示词安装与配置：
+在 `Settings -> Integrations` 中启用宿主机 `anclav mcp` 或添加到任意本地 MCP 客户端，也可以直接将 **[anclav.sh/agent.md](https://anclav.sh/agent.md)** 提供给智能体完成单提示词安装与配置：
 
 ```json
 {
@@ -242,7 +251,7 @@ anclav ssh work
 - [x] **macOS 15+ (Apple Silicon)**：桌面应用 + Rust CLI、~0.5 秒 Debian 13 microVM、smoltcp fail-closed 网络、Camoufox + Vault、BLAKE3 同步、`host-build`、`anclav mcp`
 - [x] **Linux 桌面端与 CLI（`x86_64` 与 `arm64`）**：原生 KVM 支持（`.AppImage`、`.deb`、CLI 压缩包、`curl -fsSL https://anclav.sh/install.sh | sh`）
 - [x] **7 个 MCP 工具与 `anclav browser` CLI**：基于 `view.sock` 的原生 RFB/X11 浏览器控制（`isTrusted: true`、零 WebDriver/CDP、按配置开启、一键 `Stop agent`）
-- [x] **远程 Linux 服务器（Beta）+ Thin Client**：支持任意 `x86_64` 或 `arm64` Linux VPS，提供 KVM microVM（`--mode vm`）与 Direct VPS（`--mode direct`，`1 VPS = 1 配置`，宿主机 RAM Vault 代理，VPS 磁盘 `0 B`），无需下载本地镜像
+- [x] **远程 Linux 服务器（Beta）+ Thin Client**：支持任意 `x86_64` 或 `arm64` Linux VPS，提供 KVM microVM（`--mode vm`）与 Direct VPS（`--mode direct`，`1 VPS = 1 配置`，宿主机 RAM `vault_proxy`，VPS 磁盘 `0 B`，含终端、文件、`.git/hooks` 隔离审查、浏览器、端口、进程、请求日志与 `anclav mcp`），无需下载本地镜像
 - [ ] **Windows 桌面应用与 CLI**（规划中）
 - [ ] **硬件机密虚拟机（AMD SEV-SNP / Intel TDX）**（规划中）
 - [ ] **远程 KVM `127.0.0.1` 端口桥接**（本地与 Direct VPS 已支持）（规划中）
