@@ -5,7 +5,7 @@
 <p align="center">
   <a href="https://github.com/anclav-dev/anclav"><img src="https://img.shields.io/github/stars/anclav-dev/anclav?style=flat&amp;label=%E2%98%85&amp;color=dd6300" alt="GitHub stars" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-dd6300?style=flat" alt="License: AGPL-3.0" /></a>
-  <img src="https://img.shields.io/badge/macOS%2015%2B%20Apple%20Silicon%20%C2%B7%20Linux%20soon-222226?style=flat" alt="macOS 15+ Apple Silicon · Linux soon" />
+  <img src="https://img.shields.io/badge/macOS%20%26%20Linux-Apple%20Silicon%20%C2%B7%20x86__64%20%26%20arm64-222226?style=flat" alt="macOS &amp; Linux (Apple Silicon · x86_64 &amp; arm64)" />
   <img src="https://img.shields.io/badge/telemetry-0%20bytes-16a34a?style=flat" alt="Zero telemetry" />
 </p>
 
@@ -13,18 +13,18 @@
   <sub><b>English</b> · <a href="docs/readme/README.ru.md">Русский</a> · <a href="docs/readme/README.zh-CN.md">中文</a> · <a href="docs/readme/README.ja.md">日本語</a> · <a href="docs/readme/README.ko.md">한국어</a> · <a href="docs/readme/README.es.md">Español</a></sub>
 </p>
 
-<h2 align="center">Private Linux microVMs for AI agents on Mac.</h2>
+<h2 align="center">Private Linux microVMs for AI agents.</h2>
 
 <p align="center">
-  Open source. Run Claude Code, Codex, Cursor, OpenCode, or a private isolated browser inside ~0.5 s Debian 13 microVMs with a fail-closed network per profile, RAM-only API keys, and zero access to your host Mac.
+  Open source. Run coding agents or an isolated browser inside ~0.5 s Debian 13 microVMs on macOS &amp; Linux with a fail-closed network per profile, RAM-only host API keys, and zero access to your host machine.
 </p>
 
 <h3 align="center"><a href="https://anclav.sh/download/"><ins>Download anclav</ins></a> &nbsp;·&nbsp; <a href="https://anclav.sh/privacy/"><ins>Private Browser</ins></a> &nbsp;·&nbsp; <a href="https://docs.anclav.sh/"><ins>Docs →</ins></a></h3>
 
 <p align="center">
   <picture>
-    <source srcset=".github/assets/hero-profile.webp" type="image/webp">
-    <img src=".github/assets/hero-profile.png" alt="anclav desktop app Profile (Control Hub) on claude-api showing WireGuard DE fail-closed exit, Isolation checks, synced projects, Host build bridge, and connected modules" width="960" />
+    <source srcset=".github/assets/hero-banner.webp" type="image/webp">
+    <img src=".github/assets/hero-banner.png" alt="anclav: Private Linux workspaces for AI agents (~0.5 s microVMs, fail-closed exits, host-injected keys, zero host access) with live desktop workspace preview" width="960" />
   </picture>
 </p>
 
@@ -36,13 +36,13 @@
 
 ### ~0.5 s Debian 13 microVMs
 
-Each profile boots its own real Linux 6.12 kernel on Apple Hypervisor.framework with ~79 MiB APFS copy-on-write deltas, 0.03% idle CPU, and live 16 KiB RAM reclaim across Apple Silicon M1 to M4.
+Each profile boots its own real Linux 6.12 kernel on Apple Hypervisor.framework (Apple Silicon) or native Linux KVM (`x86_64` & `arm64`) with ~79 MiB copy-on-write deltas, 0.03% idle CPU, and live 16 KiB RAM reclaim.
 
 [Architecture](https://docs.anclav.sh/architecture/) · [Benchmarks →](https://anclav.sh/comparisons/)
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/architecture/"><picture><source srcset=".github/assets/features/microvms.webp" type="image/webp"><img src=".github/assets/features/microvms.png" alt="Animated anclav demo filtering Agents, opening claude-api, and inspecting the System drawer with 4 cores, 4 GB RAM, and AES-256 disk encryption" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/architecture/"><picture><source srcset=".github/assets/features/microvms.webp" type="image/webp"><img src=".github/assets/features/microvms.png" alt="Animated anclav demo filtering profiles, opening a workspace, and inspecting the System drawer with 4 cores, 4 GB RAM, and AES-256 disk encryption" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -50,13 +50,13 @@ Each profile boots its own real Linux 6.12 kernel on Apple Hypervisor.framework 
 
 ### Fail-closed network per profile
 
-Every VM gets its own userspace smoltcp network stack: WireGuard, SOCKS5, HTTP, Tor chains, or completely offline (`--exit none`). Private LAN and IPv6 are blocked, and if a tunnel drops, traffic halts with 0 B routed through your Mac.
+Every VM gets its own userspace smoltcp network stack: WireGuard, SOCKS5, HTTP, Tor chains, or completely offline (`--exit none`), with **Quick proxy** paste/saved lists for instant switching. Private LAN and IPv6 are blocked, and if a tunnel drops, traffic halts fail-closed with `0 leaks` and `0 B` routed through your host.
 
 [Networking](https://docs.anclav.sh/network-exits/) · [Security Model →](https://docs.anclav.sh/security-model/)
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/network-exits/"><picture><source srcset=".github/assets/features/network.webp" type="image/webp"><img src=".github/assets/features/network.png" alt="Animated anclav Network demo verifying WireGuard DE exit lock, halting fail-closed on tunnel drop with 0 B host fallback, and restoring cleanly" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/network-exits/"><picture><source srcset=".github/assets/features/network.webp" type="image/webp"><img src=".github/assets/features/network.png" alt="Animated anclav Network demo applying Frankfurt SOCKS5 via Quick proxy, verifying 0 leaks fail-closed isolation, halting on drop with 0 B host fallback, and restoring cleanly" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -64,13 +64,13 @@ Every VM gets its own userspace smoltcp network stack: WireGuard, SOCKS5, HTTP, 
 
 ### Keep your editor over vsock:22
 
-Open any isolated project in 1 click from Cursor, Zed, VS Code, Windsurf, Antigravity, or connect AI managers like Claude Desktop, Codex, OpenCode, T3 Code, and cmux over local virtio-vsock with zero open TCP ports.
+Open any isolated project in 1 click from your local editor or terminal over local virtio-vsock with zero open TCP ports.
 
 [Editors & SSH →](https://docs.anclav.sh/ssh-and-workspaces/)
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/ssh-and-workspaces/"><picture><source srcset=".github/assets/features/editors.webp" type="image/webp"><img src=".github/assets/features/editors.png" alt="Animated anclav Control Hub demo opening the editor picker with Cursor, Zed, VS Code, Windsurf, Antigravity, Claude Desktop, OpenCode, Codex, T3 Code, Orca, herdr, and cmux" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ssh-and-workspaces/"><picture><source srcset=".github/assets/features/editors.webp" type="image/webp"><img src=".github/assets/features/editors.png" alt="Animated anclav Control Hub demo opening an isolated project in a local editor over virtio-vsock" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -78,13 +78,13 @@ Open any isolated project in 1 click from Cursor, Zed, VS Code, Windsurf, Antigr
 
 ### RAM-only secrets & Safe 2-way sync
 
-API keys stay in macOS Keychain, 1Password, or Bitwarden and enter guest session RAM only (0 B written to guest disk). Fast BLAKE3 two-way project sync holds risky autorun files like `.git/hooks` and `.mcp.json` for explicit review.
+API keys stay in your host secret store (macOS Keychain, Linux Secret Service, 1Password, or Bitwarden) and enter guest session RAM only (0 B written to guest disk). Fast BLAKE3 two-way project sync holds risky autorun files like `.git/hooks` and `.mcp.json` for explicit review.
 
 [Secret Stores](https://docs.anclav.sh/secrets-and-proxy/) · [Request Journal →](https://docs.anclav.sh/ssh-and-workspaces/)
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/ssh-and-workspaces/"><picture><source srcset=".github/assets/features/sync.webp" type="image/webp"><img src=".github/assets/features/sync.png" alt="Animated anclav Projects demo expanding web-console and opening the BLAKE3 review diff for held .git/hooks/post-checkout" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ssh-and-workspaces/"><picture><source srcset=".github/assets/features/sync.webp" type="image/webp"><img src=".github/assets/features/sync.png" alt="Animated anclav Projects demo expanding a synced repository and reviewing a held .git/hooks diff" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -104,6 +104,20 @@ Complete OAuth logins or run standalone private browsing inside built-in Camoufo
 <tr>
 <td width="50%" valign="middle">
 
+### Control VMs & Browser via MCP
+
+7 host-side MCP tools plus the `anclav browser` CLI manage isolated profiles, exits, modules, and driverless shared-window RFB/X11 control of the built-in Camoufox browser over `view.sock` (`isTrusted: true`, no open WebDriver/CDP ports). Enabled per profile with an instant 1-click `Stop agent` kill switch.
+
+[MCP Server](https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp) · [Agent Guide →](https://anclav.sh/agent.md)
+
+</td>
+<td width="50%">
+  <a href="https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset=".github/assets/features/mcp-browser.webp" type="image/webp"><img src=".github/assets/features/mcp-browser.png" alt="Animated anclav demo enabling Allow AI agent control in Browser settings, opening Camoufox with Agent active, and clicking Stop agent" width="100%" /></picture></a>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
 ### Offline host-build & anclav CLI
 
 Everything in the desktop app works from one scriptable Rust CLI. Need Xcode or native macOS builds? `host-build` runs synced projects inside an offline macOS Seatbelt sandbox over `vsock:7003` after explicit host approval.
@@ -112,21 +126,21 @@ Everything in the desktop app works from one scriptable Rust CLI. Need Xcode or 
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/cli-reference/"><picture><source srcset=".github/assets/features/cli.webp" type="image/webp"><img src=".github/assets/features/cli.png" alt="Animated anclav Host Build Bridge demo copying host-build cargo test and approving web-console for offline Seatbelt builds" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/cli-reference/"><picture><source srcset=".github/assets/features/cli.webp" type="image/webp"><img src=".github/assets/features/cli.png" alt="Animated anclav Host Build Bridge demo copying host-build cargo test and approving a synced project for offline Seatbelt execution" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
 <td width="50%" valign="middle">
 
-### Remote 24/7 KVM Servers (Beta)
+### Remote Linux Servers (KVM & Direct VPS)
 
-Move profiles to your own Linux KVM servers (kernel >= 6.15) with AES-256 encrypted storage at rest and 24/7 systemd auto-start, managed from the same desktop app and CLI.
+Connect any `x86_64` or `arm64` Linux VPS: KVM hosts (`--mode vm`) run multiple encrypted 24/7 microVMs on one server, while non-KVM servers use **Direct VPS mode** (`--mode direct`, `1 VPS = 1 profile`, API keys stay in host RAM via reverse-SSH Vault proxy, `0 B` on VPS disk). Works as a **Thin Client** without downloading a local VM image.
 
 [Remote Servers →](https://docs.anclav.sh/remote-servers/)
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/remote-servers/"><picture><source srcset=".github/assets/features/remote-kvm.webp" type="image/webp"><img src=".github/assets/features/remote-kvm.png" alt="Animated anclav Remote KVM Servers demo expanding ch-arm-02 running Linux 6.15.2-arm64 with gocryptfs and checking server health" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/remote-servers/"><picture><source srcset=".github/assets/features/remote-kvm.webp" type="image/webp"><img src=".github/assets/features/remote-kvm.png" alt="Animated anclav Remote Servers demo showing eu-arm-01 KVM microVMs and ch-vps-02 Direct VPS, expanding a KVM host, and running a health check" width="100%" /></picture></a>
 </td>
 </tr>
 </table>
@@ -137,7 +151,7 @@ Move profiles to your own Linux KVM servers (kernel >= 6.15) with AES-256 encryp
 - **[Session Transfer v2](https://docs.anclav.sh/device-persona-and-browser/)**: move browser sessions and cookies cleanly between profiles without touching host browser profiles.
 - **[Encrypted `.anclav` Bundles](https://docs.anclav.sh/cli-reference/)**: export and restore full profiles as streaming Argon2id + XChaCha20-Poly1305 archives.
 - **[Isolation Probe (`anclav probe`)](https://docs.anclav.sh/security-model/)**: 20 automated checks verifying exit pin, DNS, IPv6, LAN blocking, and zero host leakage.
-- **[Host MCP Bridge (`anclav mcp`)](https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)** & **[Agent Setup Guide (`/agent.md`)](https://anclav.sh/agent.md)**: compact host stdio MCP server (no secret access, no delete tools) plus a machine-readable 1-prompt install and verification playbook for Codex, Antigravity, Cursor, and Claude.
+- **[Host MCP Bridge (`anclav mcp`)](https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)** & **[Agent Setup Guide (`/agent.md`)](https://anclav.sh/agent.md)**: 7 host stdio tools (no secret access, no delete tools, opt-in browser control with `Stop agent`) plus a machine-readable 1-prompt install and verification playbook.
 - **[Zero Telemetry & Zero Root](https://anclav.sh/privacy-policy/)**: the desktop app and CLI send zero telemetry, require no account, and run without `sudo`.
 
 ---
@@ -181,22 +195,19 @@ Move profiles to your own Linux KVM servers (kernel >= 6.15) with AES-256 encryp
 
 ## Install
 
-macOS 15+ (Apple Silicon) today · Linux x86_64 & arm64 (`.deb`, `.rpm`, `AUR`, `AppImage` via KVM) coming next.
+Available for **macOS 15+ (Apple Silicon)** and **Linux (`x86_64` & `arm64` via KVM)**.
 
-- **[Download from anclav.sh/download](https://anclav.sh/download/)** or install via Homebrew:
+- **[Download from anclav.sh/download](https://anclav.sh/download/)** (`.dmg` for macOS, `.AppImage` / `.deb` / CLI tarball for Linux) or grab assets directly from **[GitHub Releases](https://github.com/anclav-dev/anclav/releases/latest)**:
 
 ```bash
-# One-line installer (Desktop app + CLI, verifies SHA-256)
+# Universal one-line installer (macOS & Linux, Desktop app + CLI, verifies SHA-256)
 curl -fsSL https://anclav.sh/install.sh | sh
 
-# Homebrew (Homebrew 7+, Desktop app + CLI)
+# Homebrew on macOS (Homebrew 7+, Desktop app + CLI)
 brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install --cask anclav && xattr -dr com.apple.quarantine /Applications/anclav.app
 
-# CLI only (without desktop app)
+# Homebrew CLI only on macOS
 brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install anclav-dev/tap/anclav
-
-# Upgrade later via Homebrew
-brew upgrade --cask anclav && xattr -dr com.apple.quarantine /Applications/anclav.app
 ```
 
 ```bash
@@ -209,7 +220,7 @@ anclav ssh work
 
 ### Or let your agent configure anclav via MCP
 
-Connect the opt-in host-side `anclav mcp` server in 1 click for Cursor or Claude Desktop (`Settings -> Integrations & Labs`), or add it to any MCP client and tell your agent which profiles, exits, and modules you need:
+Enable the host-side `anclav mcp` server in `Settings -> Integrations & Labs` or add it to any local MCP client, or point your agent directly to **[anclav.sh/agent.md](https://anclav.sh/agent.md)** for 1-prompt install and setup:
 
 ```json
 {
@@ -222,15 +233,20 @@ Connect the opt-in host-side `anclav mcp` server in 1 click for Cursor or Claude
 }
 ```
 
-Exposes 6 non-destructive host tools (`profiles`, `network`, `modules`, `folders`, `servers`, `system`) over host stdio only: no delete actions and zero access to Vault secrets or browser cookies.
+Exposes 7 host tools (`profiles`, `network`, `modules`, `browser`, `folders`, `servers`, `system`) over host stdio only: no delete actions, zero access to Vault secrets or raw cookies, and per-profile opt-in browser control with an instant `Stop agent` kill switch.
 
 ---
 
 ## Roadmap
 
 - [x] **macOS 15+ (Apple Silicon)**: Desktop app + Rust CLI, ~0.5 s Debian 13 microVMs, smoltcp fail-closed networking, Camoufox + Vault, BLAKE3 sync, `host-build`, `anclav mcp`
-- [x] **Remote Linux KVM Servers (Beta)**: 24/7 remote profiles on Linux KVM >= 6.15 with encrypted disks
-- [ ] **Linux Desktop & CLI (Next)**: Native KVM support for `x86_64` & `arm64` packaged as `.deb`, `.rpm`, `AUR`, and `AppImage`
+- [x] **Linux Desktop & CLI (`x86_64` & `arm64`)**: Native KVM support (`.AppImage`, `.deb`, CLI tarball, `curl -fsSL https://anclav.sh/install.sh | sh`)
+- [x] **7 MCP tools & `anclav browser` CLI**: Native RFB/X11 browser control over `view.sock` (`isTrusted: true`, zero WebDriver/CDP, per-profile opt-in, 1-click `Stop agent`)
+- [x] **Remote Linux Servers (Beta) + Thin Client**: Any `x86_64` or `arm64` Linux VPS via KVM microVMs (`--mode vm`) or Direct VPS (`--mode direct`, `1 VPS = 1 profile`, host RAM Vault proxy, `0 B` on VPS disk) without downloading a local VM image
+- [ ] **Windows desktop & CLI** (Planned)
+- [ ] **Hardware confidential VMs (AMD SEV-SNP / Intel TDX)** (Planned)
+- [ ] **Remote KVM `127.0.0.1` port bridge** (already works locally and on Direct VPS) (Planned)
+- [ ] **Linux `.rpm` / AUR packages** (Planned)
 
 ---
 

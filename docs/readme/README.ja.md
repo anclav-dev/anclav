@@ -5,7 +5,7 @@
 <p align="center">
   <a href="https://github.com/anclav-dev/anclav"><img src="https://img.shields.io/github/stars/anclav-dev/anclav?style=flat&amp;label=%E2%98%85&amp;color=dd6300" alt="GitHub stars" /></a>
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-dd6300?style=flat" alt="License: AGPL-3.0" /></a>
-  <img src="https://img.shields.io/badge/macOS%2015%2B%20Apple%20Silicon%20%C2%B7%20Linux%20soon-222226?style=flat" alt="macOS 15+ Apple Silicon · Linux soon" />
+  <img src="https://img.shields.io/badge/macOS%20%26%20Linux-Apple%20Silicon%20%C2%B7%20x86__64%20%26%20arm64-222226?style=flat" alt="macOS &amp; Linux (Apple Silicon · x86_64 &amp; arm64)" />
   <img src="https://img.shields.io/badge/telemetry-0%20bytes-16a34a?style=flat" alt="Zero telemetry" />
 </p>
 
@@ -13,18 +13,18 @@
   <sub><a href="../../README.md">English</a> · <a href="README.ru.md">Русский</a> · <a href="README.zh-CN.md">中文</a> · <b>日本語</b> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a></sub>
 </p>
 
-<h2 align="center">Mac 上の AI エージェント向けプライベート Linux microVM。</h2>
+<h2 align="center">AI エージェント向けプライベート Linux microVM。</h2>
 
 <p align="center">
-  オープンソース。Claude Code、Codex、Cursor、OpenCode、または隔離ブラウザを約 0.5 秒起動の Debian 13 microVM で実行。プロファイルごとの fail-closed ネットワーク、RAM 専用 API キー、ホスト Mac へのアクセスはゼロ。
+  オープンソース。macOS と Linux 上で約 0.5 秒起動の Debian 13 microVM でコーディングエージェントや隔離ブラウザを実行。プロファイルごとの fail-closed ネットワーク、RAM 専用ホスト API キー、ホストマシンへのアクセスはゼロ。
 </p>
 
-<h3 align="center"><a href="https://anclav.sh/download/"><ins>anclav をダウンロード</ins></a> &nbsp;·&nbsp; <a href="https://anclav.sh/privacy/"><ins>隔離ブラウザ</ins></a> &nbsp;·&nbsp; <a href="https://docs.anclav.sh/"><ins>ドキュメント →</ins></a></h3>
+<h3 align="center"><a href="https://anclav.sh/ja/download/"><ins>anclav をダウンロード</ins></a> &nbsp;·&nbsp; <a href="https://anclav.sh/ja/privacy/"><ins>隔離ブラウザ</ins></a> &nbsp;·&nbsp; <a href="https://docs.anclav.sh/ja/"><ins>ドキュメント →</ins></a></h3>
 
 <p align="center">
   <picture>
-    <source srcset="../../.github/assets/hero-profile.webp" type="image/webp">
-    <img src="../../.github/assets/hero-profile.png" alt="claude-api プロファイル（Control Hub）の anclav デスクトップ画面：WireGuard DE fail-closed 出口、隔離チェック、同期プロジェクト、Host build、接続モジュールを表示" width="960" />
+    <source srcset="../../.github/assets/hero-banner.webp" type="image/webp">
+    <img src="../../.github/assets/hero-banner.png" alt="anclav: AI エージェント向けプライベート Linux ワークスペース（約 0.5 秒 microVM、fail-closed 出口、ホスト注入キー、ホストアクセスゼロ）とデスクトップ画面プレビュー" width="960" />
   </picture>
 </p>
 
@@ -36,13 +36,13 @@
 
 ### 約 0.5 秒で起動する Debian 13 microVM
 
-各プロファイルが Apple Hypervisor.framework 上で独立した Linux 6.12 カーネルを起動。APFS CoW 差分約 79 MiB、アイドル CPU 0.03%、Apple Silicon M1〜M4 で 16 KiB 単位のライブメモリ回収に対応。
+各プロファイルが Apple Hypervisor.framework（Apple Silicon）またはネイティブ Linux KVM（`x86_64`・`arm64`）上で独立した Linux 6.12 カーネルを起動。約 79 MiB の copy-on-write 差分、アイドル CPU 0.03%、16 KiB 単位のライブメモリ回収に対応します。
 
 [アーキテクチャ](https://docs.anclav.sh/ja/architecture/) · [比較 →](https://anclav.sh/ja/comparisons/)
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/ja/architecture/"><picture><source srcset="../../.github/assets/features/microvms.webp" type="image/webp"><img src="../../.github/assets/features/microvms.png" alt="Agents フィルタから claude-api を開き、4 コア・4 GB RAM・AES-256 ディスク暗号化の System ドロワーを確認する anclav アニメーションデモ" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ja/architecture/"><picture><source srcset="../../.github/assets/features/microvms.webp" type="image/webp"><img src="../../.github/assets/features/microvms.png" alt="プロファイルを絞り込み、ワークスペースと 4 コア・4 GB RAM・AES-256 暗号化の System ドロワーを確認する anclav デモ" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -50,13 +50,13 @@
 
 ### プロファイルごとの Fail-Closed ネットワーク
 
-VM ごとに独立したユーザー空間 smoltcp スタックを割り当て。WireGuard、SOCKS5、HTTP、Tor チェーン、完全オフライン（`--exit none`）に対応し、トンネル切断時はホスト経由 0 B で即時停止します。
+VM ごとに独立したユーザー空間 smoltcp スタックを割り当て。WireGuard、SOCKS5、HTTP、Tor チェーン、完全オフライン（`--exit none`）に対応し、**Quick proxy** の 1 行貼り付けや保存済みリストから即時切替できます。LAN と IPv6 を遮断し、トンネル切断時は `0 leaks`・ホスト経由 `0 B` で fail-closed 停止します。
 
 [ネットワーク](https://docs.anclav.sh/ja/network-exits/) · [セキュリティモデル →](https://docs.anclav.sh/ja/security-model/)
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/ja/network-exits/"><picture><source srcset="../../.github/assets/features/network.webp" type="image/webp"><img src="../../.github/assets/features/network.png" alt="WireGuard DE 出口ロックを検証し、トンネル切断時に 0 B ホストフォールバックで fail-closed 停止してから復旧する anclav ネットワークデモ" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ja/network-exits/"><picture><source srcset="../../.github/assets/features/network.webp" type="image/webp"><img src="../../.github/assets/features/network.png" alt="Quick proxy で Frankfurt SOCKS5 を適用し、0 leaks の fail-closed 隔離を確認、切断時にホストフォールバック 0 B で停止してから復旧する anclav ネットワークデモ" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -64,13 +64,13 @@ VM ごとに独立したユーザー空間 smoltcp スタックを割り当て�
 
 ### vsock:22 でいつものエディタをそのまま使用
 
-Cursor、Zed、VS Code、Windsurf、Antigravity から 1 クリック SSH 接続。Claude Desktop、Codex、OpenCode、T3 Code、cmux も TCP ポートを開けずローカル virtio-vsock 経由で接続できます。
+ローカルの任意のコードエディタやターミナルから、TCP ポートを開けずローカル virtio-vsock 経由で隔離プロジェクトを 1 クリックで開けます。
 
 [エディタと SSH →](https://docs.anclav.sh/ja/ssh-and-workspaces/)
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/ja/ssh-and-workspaces/"><picture><source srcset="../../.github/assets/features/editors.webp" type="image/webp"><img src="../../.github/assets/features/editors.png" alt="Cursor・Zed・VS Code・Windsurf・Antigravity・Claude Desktop・OpenCode・Codex・T3 Code・Orca・herdr・cmux を切り替える anclav エディタピッカーデモ" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ja/ssh-and-workspaces/"><picture><source srcset="../../.github/assets/features/editors.webp" type="image/webp"><img src="../../.github/assets/features/editors.png" alt="virtio-vsock 経由でローカルエディタから隔離プロジェクトを 1 クリックで開く anclav デモ" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -78,13 +78,13 @@ Cursor、Zed、VS Code、Windsurf、Antigravity から 1 クリック SSH 接続
 
 ### RAM 専用シークレットと安全な双方向同期
 
-API キーは Keychain、1Password、Bitwarden に保持され、ゲスト VM の RAM のみに注入（ディスク書き込み 0 B）。BLAKE3 双方向同期は `.git/hooks` や `.mcp.json` を自動保留してレビューに回します。
+API キーはホストのシークレットストア（macOS Keychain、Linux Secret Service、1Password、Bitwarden）に保持され、ゲスト VM の RAM のみに注入されます（ディスク書き込み 0 B）。BLAKE3 双方向同期は `.git/hooks` や `.mcp.json` を自動保留してレビューに回します。
 
 [シークレットストア](https://docs.anclav.sh/ja/secrets-and-proxy/) · [リクエストログ →](https://docs.anclav.sh/ja/ssh-and-workspaces/)
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/ja/ssh-and-workspaces/"><picture><source srcset="../../.github/assets/features/sync.webp" type="image/webp"><img src="../../.github/assets/features/sync.png" alt="web-console を展開し、保留された .git/hooks/post-checkout の BLAKE3 レビュー差分を確認する anclav デモ" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ja/ssh-and-workspaces/"><picture><source srcset="../../.github/assets/features/sync.webp" type="image/webp"><img src="../../.github/assets/features/sync.png" alt="同期リポジトリを展開し、保留された .git/hooks の BLAKE3 レビュー差分を確認する anclav デモ" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -104,6 +104,20 @@ API キーは Keychain、1Password、Bitwarden に保持され、ゲスト VM �
 <tr>
 <td width="50%" valign="middle">
 
+### MCP 経由で VM とブラウザを制御
+
+7 つのホスト側 MCP ツールと `anclav browser` CLI で隔離プロファイル、ネットワーク出口、モジュール、さらに `view.sock` 経由で内蔵 Camoufox のネイティブ RFB/X11 操作（`isTrusted: true`、WebDriver/CDP ゼロ）を実行。プロファイルごとのオプトインと 1 クリックの `Stop agent` を備えています。
+
+[MCP サーバー](https://docs.anclav.sh/ja/ssh-and-workspaces/) · [エージェント手順 →](https://anclav.sh/agent.md)
+
+</td>
+<td width="50%">
+  <a href="https://docs.anclav.sh/ja/ssh-and-workspaces/"><picture><source srcset="../../.github/assets/features/mcp-browser.webp" type="image/webp"><img src="../../.github/assets/features/mcp-browser.png" alt="ブラウザ設定で Allow AI agent control をオンにし、Agent active 表示の Camoufox を開いて Stop agent を押す anclav デモ" width="100%" /></picture></a>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
 ### オフライン host-build と anclav CLI
 
 アプリの全機能を 1 つの Rust CLI で自動化可能。Xcode などのネイティブビルドには、ホスト承認後に `vsock:7003` 経由でオフライン macOS Seatbelt サンドボックスを実行する `host-build` を利用できます。
@@ -112,21 +126,21 @@ API キーは Keychain、1Password、Bitwarden に保持され、ゲスト VM �
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/ja/cli-reference/"><picture><source srcset="../../.github/assets/features/cli.webp" type="image/webp"><img src="../../.github/assets/features/cli.png" alt="host-build cargo test をコピーし、オフライン Seatbelt 用に web-console を承認する anclav Host Build Bridge デモ" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ja/cli-reference/"><picture><source srcset="../../.github/assets/features/cli.webp" type="image/webp"><img src="../../.github/assets/features/cli.png" alt="host-build cargo test をコピーし、オフライン Seatbelt 実行用に同期プロジェクトを承認する anclav Host Build Bridge デモ" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
 <td width="50%" valign="middle">
 
-### リモート 24/7 KVM サーバー (Beta)
+### リモート Linux サーバー（KVM・Direct VPS）
 
-Linux KVM（カーネル >= 6.15）サーバー上で AES-256 暗号化ディスクと 24/7 systemd 自動起動に対応したリモートプロファイルを同一アプリ・CLI から管理できます。
+`x86_64`・`arm64` のあらゆる Linux VPS に接続可能。`/dev/kvm` 対応ホスト（`--mode vm`）では 1 台上で複数の暗号化 24/7 microVM を実行し、KVM 非対応 VPS では **Direct VPS モード**（`--mode direct`、`1 VPS = 1 プロファイル`、API キーはホスト側 RAM の Vault プロキシ経由で VPS ディスク `0 B`）で動作します。ローカルイメージ不要の **Thin Client** にも対応します。
 
 [リモートサーバー →](https://docs.anclav.sh/ja/remote-servers/)
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/ja/remote-servers/"><picture><source srcset="../../.github/assets/features/remote-kvm.webp" type="image/webp"><img src="../../.github/assets/features/remote-kvm.png" alt="Linux 6.15.2-arm64 と gocryptfs で動作する ch-arm-02 を展開しヘルスチェックを実行する anclav Remote KVM デモ" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ja/remote-servers/"><picture><source srcset="../../.github/assets/features/remote-kvm.webp" type="image/webp"><img src="../../.github/assets/features/remote-kvm.png" alt="eu-arm-01 KVM microVM と ch-vps-02 Direct VPS を一覧表示し、KVM ホストを展開してヘルスチェックを実行する anclav リモートサーバーデモ" width="100%" /></picture></a>
 </td>
 </tr>
 </table>
@@ -137,7 +151,7 @@ Linux KVM（カーネル >= 6.15）サーバー上で AES-256 暗号化ディス
 - **[Session Transfer v2](https://docs.anclav.sh/ja/device-persona-and-browser/)**: ホストのブラウザに触れず、プロファイル間で Cookie やセッションを安全に移行。
 - **[暗号化 `.anclav` バンドル](https://docs.anclav.sh/ja/cli-reference/)**: Argon2id + XChaCha20-Poly1305 によるストリーミング暗号化バックアップと復元。
 - **[隔離チェック (`anclav probe`)](https://docs.anclav.sh/ja/security-model/)**: 出口ピン、DNS、IPv6、LAN 遮断、ホスト非露出を 20 項目で自動検証。
-- **[ホスト MCP ブリッジ (`anclav mcp`)](https://docs.anclav.sh/ja/ssh-and-workspaces/)** & **[エージェント向け手順 (`/agent.md`)](https://anclav.sh/agent.md)**: シークレット非公開・削除操作なしのホスト側 stdio MCP サーバーと、Codex / Antigravity / Cursor / Claude から 1 プロンプトで導入・検証できるセットアップ手順。
+- **[ホスト MCP ブリッジ (`anclav mcp`)](https://docs.anclav.sh/ja/ssh-and-workspaces/)** & **[エージェント向け手順 (`/agent.md`)](https://anclav.sh/agent.md)**: 7 つのホスト stdio ツール（シークレット非公開、削除操作なし、オプトイン + `Stop agent` ブラウザ制御）と、1 プロンプトで導入・検証できる機械可読ガイド。
 - **[ゼロテレメトリ & root 不要](https://anclav.sh/ja/privacy-policy/)**: アプリ・CLI ともテレメトリ送信ゼロ、アカウント不要、`sudo` 不要。
 
 ---
@@ -181,22 +195,19 @@ Linux KVM（カーネル >= 6.15）サーバー上で AES-256 暗号化ディス
 
 ## インストール
 
-現在 macOS 15+ (Apple Silicon) に対応 · Linux x86_64 & arm64（`.deb`、`.rpm`、`AUR`、`AppImage`、KVM）を次期提供予定。
+**macOS 15+ (Apple Silicon)** と **Linux（`x86_64`・`arm64`、KVM）** の両方に対応しています。
 
-- **[anclav.sh/ja/download からダウンロード](https://anclav.sh/ja/download/)** または Homebrew でインストール:
+- **[anclav.sh/ja/download からダウンロード](https://anclav.sh/ja/download/)**（macOS `.dmg`、Linux `.AppImage` / `.deb` / CLI tarball）または **[GitHub Releases](https://github.com/anclav-dev/anclav/releases/latest)** から直接取得:
 
 ```bash
-# ワンラインインストーラー（デスクトップ + CLI、SHA-256 検証付き）
+# 共通ワンラインインストーラー（macOS・Linux、デスクトップ + CLI、SHA-256 検証付き）
 curl -fsSL https://anclav.sh/install.sh | sh
 
-# Homebrew（Homebrew 7+ 対応、デスクトップ + CLI）
+# macOS Homebrew（Homebrew 7+ 対応、デスクトップ + CLI）
 brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install --cask anclav && xattr -dr com.apple.quarantine /Applications/anclav.app
 
-# CLI のみ（デスクトップアプリなし）
+# macOS CLI のみ（Homebrew）
 brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install anclav-dev/tap/anclav
-
-# 後日 Homebrew でアップグレード
-brew upgrade --cask anclav && xattr -dr com.apple.quarantine /Applications/anclav.app
 ```
 
 ```bash
@@ -209,7 +220,7 @@ anclav ssh work
 
 ### または MCP 経由でエージェントに anclav を設定させる
 
-Cursor や Claude Desktop からホスト専用 `anclav mcp` を 1 クリック接続（`Settings -> Integrations & Labs`）するか、任意の MCP クライアントに追加するだけで、チャットからプロファイル・プロキシ・モジュールを構成できます。
+`Settings -> Integrations & Labs` でホスト専用 `anclav mcp` を有効化するか、任意のローカル MCP クライアントに追加してください。**[anclav.sh/agent.md](https://anclav.sh/agent.md)** をエージェントに渡せば 1 プロンプトで導入・検証まで完了できます。
 
 ```json
 {
@@ -222,15 +233,20 @@ Cursor や Claude Desktop からホスト専用 `anclav mcp` を 1 クリック�
 }
 ```
 
-ホスト stdio のみで 6 つの非破壊ツール（`profiles`, `network`, `modules`, `folders`, `servers`, `system`）を公開し、削除操作や Vault シークレット・Cookie へのアクセスは一切ありません。
+ホスト stdio のみで 7 つのツール（`profiles`, `network`, `modules`, `browser`, `folders`, `servers`, `system`）を公開します。削除操作や Vault シークレット・生 Cookie へのアクセスはなく、ブラウザ操作はプロファイルごとのオプトインと即時の `Stop agent` に対応しています。
 
 ---
 
 ## ロードマップ
 
 - [x] **macOS 15+ (Apple Silicon)**: デスクトップアプリ + Rust CLI、約 0.5 秒 Debian 13 microVM、smoltcp fail-closed、Camoufox + Vault、BLAKE3 同期、`host-build`、`anclav mcp`
-- [x] **リモート Linux KVM サーバー (Beta)**: Linux KVM >= 6.15 での 24/7 暗号化実行
-- [ ] **Linux デスクトップ & CLI（次期）**: `x86_64`・`arm64` ネイティブ KVM（`.deb`、`.rpm`、`AUR`、`AppImage`）
+- [x] **Linux デスクトップ & CLI（`x86_64`・`arm64`）**: ネイティブ KVM 対応（`.AppImage`、`.deb`、CLI tarball、`curl -fsSL https://anclav.sh/install.sh | sh`）
+- [x] **7 つの MCP ツール & `anclav browser` CLI**: `view.sock` 経由のネイティブ RFB/X11 ブラウザ制御（`isTrusted: true`、WebDriver/CDP ゼロ、オプトイン、1 クリック `Stop agent`）
+- [x] **リモート Linux サーバー（Beta）+ Thin Client**: `x86_64`・`arm64` のあらゆる Linux VPS で KVM microVM（`--mode vm`）または Direct VPS（`--mode direct`、`1 VPS = 1 プロファイル`、ホスト RAM Vault プロキシ、VPS ディスク `0 B`）をローカルイメージ不要で利用可能
+- [ ] **Windows デスクトップ & CLI**（計画中）
+- [ ] **ハードウェア機密 VM（AMD SEV-SNP / Intel TDX）**（計画中）
+- [ ] **リモート KVM `127.0.0.1` ポートブリッジ**（ローカルおよび Direct VPS では対応済み）（計画中）
+- [ ] **Linux `.rpm` / AUR パッケージ**（計画中）
 
 ---
 

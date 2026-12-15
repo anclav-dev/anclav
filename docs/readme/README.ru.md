@@ -5,7 +5,7 @@
 <p align="center">
   <a href="https://github.com/anclav-dev/anclav"><img src="https://img.shields.io/github/stars/anclav-dev/anclav?style=flat&amp;label=%E2%98%85&amp;color=dd6300" alt="GitHub stars" /></a>
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-dd6300?style=flat" alt="License: AGPL-3.0" /></a>
-  <img src="https://img.shields.io/badge/macOS%2015%2B%20Apple%20Silicon%20%C2%B7%20Linux%20soon-222226?style=flat" alt="macOS 15+ Apple Silicon · Linux soon" />
+  <img src="https://img.shields.io/badge/macOS%20%26%20Linux-Apple%20Silicon%20%C2%B7%20x86__64%20%26%20arm64-222226?style=flat" alt="macOS &amp; Linux (Apple Silicon · x86_64 &amp; arm64)" />
   <img src="https://img.shields.io/badge/telemetry-0%20bytes-16a34a?style=flat" alt="Zero telemetry" />
 </p>
 
@@ -13,18 +13,18 @@
   <sub><a href="../../README.md">English</a> · <b>Русский</b> · <a href="README.zh-CN.md">中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a></sub>
 </p>
 
-<h2 align="center">Приватные Linux microVM для ИИ-агентов на Mac.</h2>
+<h2 align="center">Приватные Linux microVM для ИИ-агентов.</h2>
 
 <p align="center">
-  Open source. Запускайте Claude Code, Codex, Cursor, OpenCode или приватный изолированный браузер в Debian 13 microVM за ~0.5 с: своя fail-closed сеть на профиль, ключи только в RAM и ноль доступа к хосту Mac.
+  Open source. Запускайте кодинг-агентов или изолированный браузер в Debian 13 microVM за ~0.5 с на macOS и Linux: своя fail-closed сеть на профиль, ключи хоста только в RAM и ноль доступа к вашей машине.
 </p>
 
-<h3 align="center"><a href="https://anclav.sh/download/"><ins>Скачать anclav</ins></a> &nbsp;·&nbsp; <a href="https://anclav.sh/privacy/"><ins>Приватный браузер</ins></a> &nbsp;·&nbsp; <a href="https://docs.anclav.sh/"><ins>Документация →</ins></a></h3>
+<h3 align="center"><a href="https://anclav.sh/ru/download/"><ins>Скачать anclav</ins></a> &nbsp;·&nbsp; <a href="https://anclav.sh/ru/privacy/"><ins>Приватный браузер</ins></a> &nbsp;·&nbsp; <a href="https://docs.anclav.sh/ru/"><ins>Документация →</ins></a></h3>
 
 <p align="center">
   <picture>
-    <source srcset="../../.github/assets/hero-profile.webp" type="image/webp">
-    <img src="../../.github/assets/hero-profile.png" alt="Интерфейс профиля (Control Hub) anclav для claude-api: fail-closed выход WireGuard DE, проверки изоляции, синхронизированные проекты, Host build и подключённые модули" width="960" />
+    <source srcset="../../.github/assets/hero-banner.webp" type="image/webp">
+    <img src="../../.github/assets/hero-banner.png" alt="anclav: приватные Linux-окружения для ИИ-агентов (microVM за ~0.5 с, fail-closed выходы, ключи из хоста в RAM, ноль доступа к хосту) с живым превью интерфейса" width="960" />
   </picture>
 </p>
 
@@ -36,13 +36,13 @@
 
 ### Debian 13 microVM за ~0.5 с
 
-Каждый профиль загружает собственное ядро Linux 6.12 на Apple Hypervisor.framework: дельты APFS CoW ~79 MiB, 0.03% idle CPU и живой возврат RAM страницами по 16 KiB на Apple Silicon M1–M4.
+Каждый профиль загружает собственное ядро Linux 6.12 на Apple Hypervisor.framework (Apple Silicon) или нативном Linux KVM (`x86_64` и `arm64`): дельты copy-on-write ~79 MiB, 0.03% idle CPU и живой возврат RAM страницами по 16 KiB.
 
 [Архитектура](https://docs.anclav.sh/ru/architecture/) · [Сравнения →](https://anclav.sh/ru/comparisons/)
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/ru/architecture/"><picture><source srcset="../../.github/assets/features/microvms.webp" type="image/webp"><img src="../../.github/assets/features/microvms.png" alt="Анимация anclav: фильтрация папки Agents, открытие claude-api и шторка System с 4 ядрами, 4 GB RAM и шифрованием диска AES-256" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ru/architecture/"><picture><source srcset="../../.github/assets/features/microvms.webp" type="image/webp"><img src="../../.github/assets/features/microvms.png" alt="Анимация anclav: фильтрация профилей, открытие рабочей области и шторка System с 4 ядрами, 4 GB RAM и шифрованием диска AES-256" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -50,13 +50,13 @@
 
 ### Fail-closed сеть на каждый профиль
 
-Свой userspace-стек smoltcp на каждую ВМ: WireGuard, SOCKS5, HTTP, цепочки Tor или полный офлайн (`--exit none`). LAN и IPv6 заблокированы; при обрыве туннеля трафик останавливается с 0 B через хост Mac.
+Свой userspace-стек smoltcp на каждую ВМ: WireGuard, SOCKS5, HTTP, цепочки Tor или полный офлайн (`--exit none`), плюс **Quick proxy** для мгновенного применения или выбора из сохранённого списка. LAN и IPv6 заблокированы; при обрыве туннеля трафик останавливается fail-closed с `0 leaks` и `0 B` через хост.
 
 [Сеть](https://docs.anclav.sh/ru/network-exits/) · [Модель безопасности →](https://docs.anclav.sh/ru/security-model/)
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/ru/network-exits/"><picture><source srcset="../../.github/assets/features/network.webp" type="image/webp"><img src="../../.github/assets/features/network.png" alt="Анимация сети anclav: проверка WireGuard DE, остановка fail-closed при обрыве туннеля с 0 B через хост и восстановление" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ru/network-exits/"><picture><source srcset="../../.github/assets/features/network.webp" type="image/webp"><img src="../../.github/assets/features/network.png" alt="Анимация сети anclav: применение Frankfurt SOCKS5 через Quick proxy, проверка fail-closed изоляции с 0 leaks, остановка при обрыве с 0 B через хост и восстановление" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -64,13 +64,13 @@
 
 ### Любой редактор через vsock:22
 
-Открывайте изолированные проекты в 1 клик из Cursor, Zed, VS Code, Windsurf, Antigravity или подключайте Claude Desktop, Codex, OpenCode, T3 Code и cmux через локальный virtio-vsock без открытых TCP-портов.
+Открывайте любой изолированный проект в 1 клик из локального редактора или терминала через локальный virtio-vsock без открытых TCP-портов.
 
 [Редакторы и SSH →](https://docs.anclav.sh/ru/ssh-and-workspaces/)
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/ru/ssh-and-workspaces/"><picture><source srcset="../../.github/assets/features/editors.webp" type="image/webp"><img src="../../.github/assets/features/editors.png" alt="Анимация anclav Control Hub: выбор редактора или менеджера (Cursor, Zed, VS Code, Windsurf, Antigravity, Claude Desktop, OpenCode, Codex, T3 Code, Orca, herdr, cmux)" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ru/ssh-and-workspaces/"><picture><source srcset="../../.github/assets/features/editors.webp" type="image/webp"><img src="../../.github/assets/features/editors.png" alt="Анимация anclav Control Hub: открытие изолированного проекта в локальном редакторе через virtio-vsock" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -78,13 +78,13 @@
 
 ### Ключи только в RAM и безопасная синхронизация
 
-API-ключи хранятся в Keychain, 1Password или Bitwarden и загружаются только в RAM гостя (0 B на диске ВМ). Двусторонняя синхронизация BLAKE3 ставит `.git/hooks` и `.mcp.json` в очередь ручного ревью.
+API-ключи хранятся в хранилище хоста (macOS Keychain, Linux Secret Service, 1Password или Bitwarden) и попадают только в RAM гостя (0 B на диске ВМ). Двусторонняя синхронизация BLAKE3 ставит `.git/hooks` и `.mcp.json` в очередь ручного ревью.
 
 [Сейфы ключей](https://docs.anclav.sh/ru/secrets-and-proxy/) · [Журнал запросов →](https://docs.anclav.sh/ru/ssh-and-workspaces/)
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/ru/ssh-and-workspaces/"><picture><source srcset="../../.github/assets/features/sync.webp" type="image/webp"><img src="../../.github/assets/features/sync.png" alt="Анимация синхронизации BLAKE3: раскрытие web-console и просмотр диффа задержанного файла .git/hooks/post-checkout" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ru/ssh-and-workspaces/"><picture><source srcset="../../.github/assets/features/sync.webp" type="image/webp"><img src="../../.github/assets/features/sync.png" alt="Анимация синхронизации BLAKE3: просмотр диффа задержанного файла .git/hooks перед применением" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -104,6 +104,20 @@ API-ключи хранятся в Keychain, 1Password или Bitwarden и за�
 <tr>
 <td width="50%" valign="middle">
 
+### Управление ВМ и браузером через MCP
+
+7 host-инструментов MCP и CLI `anclav browser` управляют изолированными профилями, выходами, модулями и встроенным браузером Camoufox в общем окне по нативному RFB/X11 через `view.sock` (`isTrusted: true`, без открытых портов WebDriver/CDP). Включается отдельно на профиль с мгновенной кнопкой `Stop agent`.
+
+[MCP-сервер](https://docs.anclav.sh/ru/ssh-and-workspaces/) · [Гайд для агентов →](https://anclav.sh/agent.md)
+
+</td>
+<td width="50%">
+  <a href="https://docs.anclav.sh/ru/ssh-and-workspaces/"><picture><source srcset="../../.github/assets/features/mcp-browser.webp" type="image/webp"><img src="../../.github/assets/features/mcp-browser.png" alt="Анимация anclav: включение Allow AI agent control в настройках браузера, открытие Camoufox с панелью Agent active и нажатие Stop agent" width="100%" /></picture></a>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
 ### Офлайн host-build и CLI anclav
 
 Всё, что есть в десктоп-приложении, доступно в одном Rust CLI. Нужна сборка под Xcode или macOS? `host-build` собирает проект в офлайн-песочнице macOS Seatbelt через `vsock:7003` после подтверждения на хосте.
@@ -112,21 +126,21 @@ API-ключи хранятся в Keychain, 1Password или Bitwarden и за�
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/ru/cli-reference/"><picture><source srcset="../../.github/assets/features/cli.webp" type="image/webp"><img src="../../.github/assets/features/cli.png" alt="Анимация Host Build Bridge в anclav: копирование host-build cargo test и одобрение web-console для офлайн-сборки в Seatbelt" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ru/cli-reference/"><picture><source srcset="../../.github/assets/features/cli.webp" type="image/webp"><img src="../../.github/assets/features/cli.png" alt="Анимация Host Build Bridge в anclav: копирование host-build cargo test и одобрение проекта для офлайн-сборки в Seatbelt" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
 <td width="50%" valign="middle">
 
-### Удалённые KVM-серверы 24/7 (Beta)
+### Удалённые Linux-серверы (KVM и Direct VPS)
 
-Запускайте профили круглосуточно на собственных Linux KVM-серверах (ядро >= 6.15) с шифрованием AES-256 и автозапуском через systemd из того же интерфейса и CLI.
+Подключайте любой Linux VPS (`x86_64` и `arm64`): на серверах с KVM (`--mode vm`) запускается множество зашифрованных microVM 24/7, а на обычных VPS без `/dev/kvm` работает **Direct VPS** (`--mode direct`, `1 VPS = 1 профиль`, API-ключи остаются в RAM хоста через Vault-прокси, `0 B` на диске VPS). Поддерживается режим **Thin Client** без скачивания локального образа.
 
 [Удалённые серверы →](https://docs.anclav.sh/ru/remote-servers/)
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/ru/remote-servers/"><picture><source srcset="../../.github/assets/features/remote-kvm.webp" type="image/webp"><img src="../../.github/assets/features/remote-kvm.png" alt="Анимация Remote KVM Servers в anclav: раскрытие сервера ch-arm-02 на Linux 6.15.2-arm64 с gocryptfs и проверка готовности" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ru/remote-servers/"><picture><source srcset="../../.github/assets/features/remote-kvm.webp" type="image/webp"><img src="../../.github/assets/features/remote-kvm.png" alt="Анимация удалённых серверов в anclav: сервер eu-arm-01 с KVM microVM и ch-vps-02 в режиме Direct VPS, раскрытие KVM-хоста и проверка готовности" width="100%" /></picture></a>
 </td>
 </tr>
 </table>
@@ -137,7 +151,7 @@ API-ключи хранятся в Keychain, 1Password или Bitwarden и за�
 - **[Session Transfer v2](https://docs.anclav.sh/ru/device-persona-and-browser/)**: перенос кук и сессий между профилями без привязки к основному браузеру хоста.
 - **[Зашифрованные архивы `.anclav`](https://docs.anclav.sh/ru/cli-reference/)**: потоковый экспорт и восстановление профилей с Argon2id + XChaCha20-Poly1305.
 - **[Проверка изоляции (`anclav probe`)](https://docs.anclav.sh/ru/security-model/)**: 20 автоматических проверок выхода, DNS, IPv6, LAN и отсутствия утечек хоста.
-- **[Хост-мост MCP (`anclav mcp`)](https://docs.anclav.sh/ru/ssh-and-workspaces/)** и **[Гайд для агентов (`/agent.md`)](https://anclav.sh/agent.md)**: компактный host stdio MCP-сервер (без доступа к секретам и без удаления) плюс машиночитаемая инструкция для установки и проверки `anclav` за 1 промпт из Codex, Antigravity, Cursor или Claude.
+- **[Хост-мост MCP (`anclav mcp`)](https://docs.anclav.sh/ru/ssh-and-workspaces/)** и **[Гайд для агентов (`/agent.md`)](https://anclav.sh/agent.md)**: 7 host stdio инструментов (без доступа к секретам, без удаления, opt-in управление браузером с `Stop agent`) плюс машиночитаемая инструкция установки и проверки за 1 промпт.
 - **[Ноль телеметрии и без root](https://anclav.sh/ru/privacy-policy/)**: приложение и CLI не отправляют телеметрию, не требуют аккаунта и работают без `sudo`.
 
 ---
@@ -181,22 +195,19 @@ API-ключи хранятся в Keychain, 1Password или Bitwarden и за�
 
 ## Установка
 
-macOS 15+ (Apple Silicon) уже сейчас · Linux x86_64 и arm64 (`.deb`, `.rpm`, `AUR`, `AppImage` через KVM) следующим релизом.
+Доступно для **macOS 15+ (Apple Silicon)** и **Linux (`x86_64` и `arm64` через KVM)**.
 
-- **[Скачать на anclav.sh/ru/download](https://anclav.sh/ru/download/)** или установить через Homebrew:
+- **[Скачать на anclav.sh/ru/download](https://anclav.sh/ru/download/)** (`.dmg` для macOS, `.AppImage` / `.deb` / CLI-архив для Linux) или напрямую в **[GitHub Releases](https://github.com/anclav-dev/anclav/releases/latest)**:
 
 ```bash
-# Установка в одну строку (десктоп + CLI, проверка SHA-256)
+# Универсальный установщик в одну строку (macOS и Linux, десктоп + CLI, проверка SHA-256)
 curl -fsSL https://anclav.sh/install.sh | sh
 
-# Homebrew (с учётом Homebrew 7+, десктоп + CLI)
+# Homebrew на macOS (Homebrew 7+, десктоп + CLI)
 brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install --cask anclav && xattr -dr com.apple.quarantine /Applications/anclav.app
 
-# Только CLI (без десктопного приложения)
+# Только CLI через Homebrew на macOS
 brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install anclav-dev/tap/anclav
-
-# Обновление позже через Homebrew
-brew upgrade --cask anclav && xattr -dr com.apple.quarantine /Applications/anclav.app
 ```
 
 ```bash
@@ -209,7 +220,7 @@ anclav ssh work
 
 ### Или пусть агент сам настроит anclav через MCP
 
-Подключите локальный сервер `anclav mcp` в 1 клик для Cursor или Claude Desktop (`Settings -> Integrations & Labs`), либо добавьте его в любой MCP-клиент и опишите агенту нужные профили, прокси и модули:
+Включите локальный сервер `anclav mcp` в `Settings -> Integrations & Labs` или добавьте конфиг в любой MCP-клиент, либо передайте агенту ссылку **[anclav.sh/agent.md](https://anclav.sh/agent.md)** для установки и настройки за 1 промпт:
 
 ```json
 {
@@ -222,15 +233,20 @@ anclav ssh work
 }
 ```
 
-Сервер открывает 6 безопасных host-инструментов (`profiles`, `network`, `modules`, `folders`, `servers`, `system`) только по host stdio: без удаления и без доступа к секретам Vault или кукам.
+Сервер открывает 7 host-инструментов (`profiles`, `network`, `modules`, `browser`, `folders`, `servers`, `system`) только по host stdio: без удаления, без доступа к секретам Vault или сырым кукам и с opt-in управлением браузером и мгновенной кнопкой `Stop agent`.
 
 ---
 
 ## Дорожная карта
 
 - [x] **macOS 15+ (Apple Silicon)**: приложение + Rust CLI, Debian 13 microVM за ~0.5 с, fail-closed сеть smoltcp, Camoufox + Vault, BLAKE3 sync, `host-build`, `anclav mcp`
-- [x] **Удалённые серверы Linux KVM (Beta)**: круглосуточные профили 24/7 на Linux KVM >= 6.15 с шифрованием диска
-- [ ] **Linux Desktop и CLI (Далее)**: нативный KVM на `x86_64` и `arm64` в форматах `.deb`, `.rpm`, `AUR` и `AppImage`
+- [x] **Linux Desktop и CLI (`x86_64` и `arm64`)**: нативный KVM (`.AppImage`, `.deb`, CLI-архив, `curl -fsSL https://anclav.sh/install.sh | sh`)
+- [x] **7 инструментов MCP и CLI `anclav browser`**: нативный RFB/X11 контроль браузера через `view.sock` (`isTrusted: true`, 0 WebDriver/CDP, opt-in на профиль, `Stop agent` в 1 клик)
+- [x] **Удалённые Linux-серверы (Beta) + Thin Client**: любой Linux VPS (`x86_64` или `arm64`) в режиме KVM microVM (`--mode vm`) или Direct VPS (`--mode direct`, `1 VPS = 1 профиль`, хостовый RAM Vault-прокси, `0 B` на диске VPS) без скачивания локального образа
+- [ ] **Десктоп-приложение и CLI для Windows** (Запланировано)
+- [ ] **Аппаратные конфиденциальные ВМ (AMD SEV-SNP / Intel TDX)** (Запланировано)
+- [ ] **Проброс портов `127.0.0.1` для удалённых KVM microVM** (уже работает локально и на Direct VPS) (Запланировано)
+- [ ] **Пакеты Linux `.rpm` и AUR** (Запланировано)
 
 ---
 
