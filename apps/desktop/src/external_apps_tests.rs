@@ -192,8 +192,52 @@ fn detects_installed_bundles_across_system_and_user_roots() {
             "vscodium",
         ]
     );
+    let agy = views.iter().find(|v| v.id == "antigravity").unwrap();
+    assert_eq!(agy.kind, ExternalAppKind::Manager);
+    assert!(!agy.direct_remote);
     assert!(views.iter().all(|v| v.icon_data_url.is_none()));
     assert!(views.iter().all(|v| !v.cli_available));
+}
+
+#[test]
+fn distinguishes_antigravity_v2_from_vscode_ide_bundle() {
+    let check = |rel_file: Option<&str>, installed: bool, kind: ExternalAppKind, direct: bool| {
+        let dir = tempfile::tempdir().unwrap();
+        if let Some(rel) = rel_file {
+            let path = dir.path().join("Antigravity.app").join(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, b"marker").unwrap();
+        }
+        let views = list_in(&cli::CliSearchRoots {
+            app_roots: vec![dir.path().to_path_buf()],
+            system_bins: Vec::new(),
+            home: None,
+        });
+        let agy = views.iter().find(|v| v.id == "antigravity").unwrap();
+        assert_eq!(
+            (agy.installed, agy.kind, agy.direct_remote),
+            (installed, kind, direct)
+        );
+    };
+    check(None, false, ExternalAppKind::Manager, false);
+    check(
+        Some("Contents/Resources/app.asar"),
+        true,
+        ExternalAppKind::Manager,
+        false,
+    );
+    check(
+        Some("Contents/Resources/app/product.json"),
+        true,
+        ExternalAppKind::Editor,
+        true,
+    );
+    check(
+        Some("Contents/Resources/app/bin/antigravity"),
+        true,
+        ExternalAppKind::Editor,
+        true,
+    );
 }
 
 #[cfg(unix)]
@@ -347,36 +391,4 @@ fn herdr_cli_handles_exit_statuses_and_kills_hung_child_on_timeout() {
     let cmux_bin = tmp.path().join("cmux");
     write_exec(&cmux_bin);
     assert!(cli::launch_cli("cmux", &cmux_bin, "anclav-work", "cmux").is_ok());
-}
-
-#[test]
-fn linux_folder_uri_strips_editor_scheme_and_preserves_vscode_remote() {
-    assert_eq!(
-        cli::linux_folder_uri("cursor://vscode-remote/ssh-remote+anclav-p1/home/dev"),
-        "vscode-remote://ssh-remote+anclav-p1/home/dev"
-    );
-    assert_eq!(
-        cli::linux_folder_uri("vscode://vscode-remote/ssh-remote+anclav-p1/home/dev/my%20app"),
-        "vscode-remote://ssh-remote+anclav-p1/home/dev/my%20app"
-    );
-    assert_eq!(
-        cli::linux_folder_uri("vscode-remote://ssh-remote+anclav-p1/home/dev"),
-        "vscode-remote://ssh-remote+anclav-p1/home/dev"
-    );
-    assert_eq!(
-        cli::linux_folder_uri("zed://ssh/anclav-p1/home/dev"),
-        "zed://ssh/anclav-p1/home/dev"
-    );
-    assert_eq!(
-        cli::linux_open_uri_args("cursor://vscode-remote/ssh-remote+anclav-p1/home/dev"),
-        vec!["--folder-uri", "vscode-remote://ssh-remote+anclav-p1/home/dev"]
-    );
-    assert_eq!(
-        cli::linux_open_uri_args("vscode-remote://ssh-remote+anclav-p1/home/dev"),
-        vec!["--folder-uri", "vscode-remote://ssh-remote+anclav-p1/home/dev"]
-    );
-    assert_eq!(
-        cli::linux_open_uri_args("zed://ssh/anclav-p1/home/dev"),
-        vec!["zed://ssh/anclav-p1/home/dev"]
-    );
 }

@@ -51,10 +51,10 @@ export const zhResources: Record<string, string> = {
   'Host: {host} free · Recommended: {recommended}': '此电脑：{host} 可用 · 推荐：{recommended}',
   'Use recommended': '使用推荐配置',
   'Recommended: {specs}': '推荐：{specs}',
-  // In-place local disk encryption (Resources → Disk encryption).
+  // In-place local disk encryption (Resources → Environment encryption).
   'Protect this profile’s disk with AES-256 encryption on this computer.':
     '在此电脑上使用 AES-256 加密保护此配置的磁盘。',
-  'Encrypt disk…': '加密磁盘…',
+  'Encrypt environment…': '加密环境…',
   'Enable when creating a server profile.': '需在创建服务器配置时启用。',
   'All files, apps, and browser data in «{name}» are preserved inside an AES-256 encrypted container on this computer.':
     '“{name}”中的所有文件、应用和浏览器数据都将完整保留在此电脑上的 AES-256 加密容器中。',
@@ -66,9 +66,9 @@ export const zhResources: Record<string, string> = {
     '加密完成后，此配置文件中现有的未加密快照将被删除。',
   'Currently using {size} on disk.': '当前占用磁盘空间 {size}。',
   'Encrypting…': '正在加密…',
-  'Disk encrypted': '磁盘已加密',
-  'Disk encrypted, but some unencrypted leftovers could not be removed. Check the profile folder.':
-    '磁盘已加密，但部分未加密残留文件无法删除。请检查配置文件文件夹。',
+  'Environment encrypted': '环境已加密',
+  'Environment encrypted, but some unencrypted leftovers could not be removed. Check the profile folder.':
+    '环境已加密，但部分未加密残留文件无法删除。请检查配置文件文件夹。',
   // APFS CoW disk snapshots (Resources → Snapshots).
   'Snapshots': '磁盘快照',
   'New snapshot': '新建快照',

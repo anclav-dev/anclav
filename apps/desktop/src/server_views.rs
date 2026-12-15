@@ -93,7 +93,7 @@ pub struct FactsView {
     pub kernel: String,
     /// Trimmed kernel release string (`uname -r`), or `None` when absent.
     pub kernel_version: Option<String>,
-    /// Whether this server supports ARM64 KVM `MIDR_EL1` spoofing (`Linux >= 6.15` on `arm64`).
+    /// Whether this server supports custom ARM64 KVM `MIDR_EL1` identity (`Linux >= 6.15` on `arm64`).
     pub supports_cpu_spoof: bool,
     /// usable, denied or missing.
     pub kvm: &'static str,

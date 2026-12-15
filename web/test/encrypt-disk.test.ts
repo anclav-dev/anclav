@@ -45,15 +45,15 @@ describe('encrypt existing profile UI', () => {
     try {
       renderUi(h(Harness))
 
-      assert.ok(screen.getByText('Disk encryption'))
-      const trigger = screen.getByRole('button', { name: 'Encrypt disk…' }) as HTMLButtonElement
+      assert.ok(screen.getByText('Environment encryption'))
+      const trigger = screen.getByRole('button', { name: 'Encrypt environment…' }) as HTMLButtonElement
       assert.equal(trigger.disabled, false)
 
       await userClick(trigger)
-      await waitFor(() => assert.ok(screen.getByRole('button', { name: 'Encrypt disk' })))
+      await waitFor(() => assert.ok(screen.getByRole('button', { name: 'Encrypt environment' })))
       await waitFor(() => assert.ok(screen.getByText(/Currently using .* on disk\./)))
 
-      const confirmBtn = screen.getByRole('button', { name: 'Encrypt disk' }) as HTMLButtonElement
+      const confirmBtn = screen.getByRole('button', { name: 'Encrypt environment' }) as HTMLButtonElement
       await userClick(confirmBtn)
 
       await waitFor(() => assert.ok(screen.getByRole('button', { name: /Encrypting…/ })))
@@ -67,8 +67,8 @@ describe('encrypt existing profile UI', () => {
       assert.equal(updatedList.length, 1)
       assert.equal(updatedList[0].encrypted, true)
       assert.equal(machineWorks(initial.id), false, 'must release beginWork after completion')
-      assert.equal(screen.queryByRole('button', { name: 'Encrypt disk…' }), null)
-      await waitFor(() => assert.ok(screen.getByText('Disk encrypted')))
+      assert.equal(screen.queryByRole('button', { name: 'Encrypt environment…' }), null)
+      await waitFor(() => assert.ok(screen.getByText('Environment encrypted')))
     } finally {
       api.encryptProfile = wasEncrypt
       api.diskUse = wasDiskUse
@@ -87,7 +87,7 @@ describe('encrypt existing profile UI', () => {
     const remoteUnencrypted: ProfileDetail = { ...base, state: 'stopped', location: 'server', encrypted: false }
     view.rerender(h(ResourcesSection, { profile: remoteUnencrypted, onChange: () => {} }))
     assert.ok(screen.getByText('Enable when creating a server profile.'))
-    assert.equal(screen.queryByRole('button', { name: 'Encrypt disk…' }), null)
+    assert.equal(screen.queryByRole('button', { name: 'Encrypt environment…' }), null)
     assert.equal(screen.queryByRole('button', { name: 'Stop & encrypt' }), null)
 
     const encryptedLocal: ProfileDetail = { ...base, state: 'stopped', location: 'local', encrypted: true }
@@ -109,11 +109,11 @@ describe('encrypt existing profile UI', () => {
 
     try {
       renderUi(h(ResourcesSection, { profile, onChange: () => {} }))
-      await userClick(screen.getByRole('button', { name: 'Encrypt disk…' }))
-      await waitFor(() => assert.ok(screen.getByRole('button', { name: 'Encrypt disk' })))
-      await userClick(screen.getByRole('button', { name: 'Encrypt disk' }))
+      await userClick(screen.getByRole('button', { name: 'Encrypt environment…' }))
+      await waitFor(() => assert.ok(screen.getByRole('button', { name: 'Encrypt environment' })))
+      await userClick(screen.getByRole('button', { name: 'Encrypt environment' }))
 
-      await waitFor(() => assert.equal((screen.getByRole('button', { name: 'Encrypt disk' }) as HTMLButtonElement).disabled, false))
+      await waitFor(() => assert.equal((screen.getByRole('button', { name: 'Encrypt environment' }) as HTMLButtonElement).disabled, false))
       assert.equal(machineWorks(profile.id), false)
       assert.equal((screen.getByRole('button', { name: 'Cancel' }) as HTMLButtonElement).disabled, false)
     } finally {

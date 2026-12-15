@@ -3,9 +3,14 @@
 import { strict as assert } from 'node:assert'
 import { describe, it } from 'node:test'
 
-import { h, renderUi, screen, userClick, waitFor } from './render.ts'
-import { api, type ExternalAppView, type ProfileDetail } from '../src/shared/api.ts'
+import { act, h, renderUi, screen, userClick, waitFor } from './render.ts'
+import { api, type ConnectExternalResult, type ExternalAppView, type ProfileDetail } from '../src/shared/api.ts'
+import {
+  clearLastEditor, pickPrimaryEditor, resetExternalAppsCacheForTests,
+} from '../src/shared/external-apps-store.ts'
 import { clipboard } from '../src/shared/ui/context-menu.tsx'
+import { ProfileTopBar } from '../src/app/ProfileTopBar.tsx'
+import { ConnectEditorDialog } from '../src/features/profile/ConnectEditorDialog.tsx'
 import { OverviewSection } from '../src/features/profile/OverviewSection.tsx'
 
 function sampleProfile(overrides: Partial<ProfileDetail> = {}): ProfileDetail {
@@ -131,5 +136,148 @@ describe('OverviewSection Connect row', () => {
       profile: sampleProfile({ agentsEnabled: false, projects: 1 }),
     }))
     assert.ok(screen.getByRole('button', { name: 'Connect…' }))
+  })
+})
+
+describe('Top-bar editor dropdown, initialAppId, Antigravity 2.0 & launch toasts', () => {
+  it('ignores lastUsedId in pickPrimaryEditor when that app is no longer directRemote', () => {
+    const apps: ExternalAppView[] = [
+      { id: 'antigravity', title: 'Antigravity', kind: 'manager', installed: true, directRemote: false },
+      { id: 'vscodium', title: 'VSCodium', kind: 'editor', installed: true, directRemote: true },
+    ]
+    assert.equal(pickPrimaryEditor(apps, 'antigravity')?.id, 'vscodium')
+    const managersOnly: ExternalAppView[] = [
+      { id: 'antigravity', title: 'Antigravity', kind: 'manager', installed: true, directRemote: false },
+      { id: 'claude', title: 'Claude Desktop', kind: 'manager', installed: true, directRemote: false },
+    ]
+    assert.equal(pickPrimaryEditor(managersOnly, 'antigravity'), null)
+  })
+
+  it('groups top-bar dropdown and opens Claude Desktop directly into its guided setup screen', async () => {
+    const origListApps = api.listExternalApps
+    const origGetProfile = api.getProfile
+    const origListProjects = api.listProjects
+    const origExitAddress = api.exitAddress
+    resetExternalAppsCacheForTests()
+    clearLastEditor()
+
+    const apps: ExternalAppView[] = [
+      { id: 'vscodium', title: 'VSCodium', kind: 'editor', installed: true, directRemote: true },
+      { id: 'cursor', title: 'Cursor', kind: 'editor', installed: true, directRemote: true },
+      { id: 'claude', title: 'Claude Desktop', kind: 'manager', installed: true, directRemote: false },
+      { id: 'orca', title: 'Orca', kind: 'manager', installed: true, directRemote: false },
+    ]
+    const runningProfile = sampleProfile({ state: 'running', sshConfigEnabled: true })
+    let resolveDialogApps: ((list: ExternalAppView[]) => void) | null = null
+    let listCalls = 0
+    api.listExternalApps = () => {
+      listCalls += 1
+      if (listCalls === 1) return Promise.resolve(apps)
+      return new Promise<ExternalAppView[]>(resolve => { resolveDialogApps = resolve })
+    }
+    api.getProfile = async () => runningProfile
+    api.listProjects = async () => []
+    api.exitAddress = async () => ({ ip: '1.2.3.4', country: 'US' })
+
+    try {
+      renderUi(h(ProfileTopBar, { profileId: runningProfile.id, profile: runningProfile }))
+      assert.ok(await screen.findByRole('button', { name: 'Open in VSCodium' }))
+
+      await userClick(screen.getByRole('button', { name: 'Choose editor' }))
+      assert.ok(await screen.findByText('Direct SSH'))
+      assert.ok(screen.getByText('Connect via SSH'))
+      assert.ok(screen.getByRole('menuitem', { name: /Open in Cursor/ }))
+      const claudeItem = screen.getByRole('menuitem', { name: 'Claude Desktop' })
+      assert.ok(claudeItem.textContent?.includes('Guide'))
+
+      await userClick(claudeItem)
+      assert.ok(await screen.findByText('Connect external app'))
+      // While dialog apps are loading, show skeleton and never flash the generic apps list.
+      assert.equal(screen.queryByText('Apps on this computer'), null)
+      await waitFor(() => assert.ok(resolveDialogApps !== null))
+      await act(async () => { resolveDialogApps!(apps) })
+
+      // Lands immediately on Claude Desktop's guided setup box without a second click.
+      const backBtn = await screen.findByRole('button', { name: 'Back to apps' })
+      assert.ok(backBtn.textContent?.includes('Claude Desktop'))
+      assert.ok(screen.getByRole('button', { name: 'Open Claude Desktop' }))
+      assert.equal(screen.queryByText('Apps on this computer'), null)
+
+      // Clicking back returns to the full apps list with Copy host / Copy SSH command visible.
+      await userClick(backBtn)
+      assert.ok(await screen.findByText('Apps on this computer'))
+      assert.ok(screen.getByRole('button', { name: 'Copy host' }))
+      assert.ok(screen.getByRole('button', { name: 'Copy SSH command' }))
+    } finally {
+      api.listExternalApps = origListApps
+      api.getProfile = origGetProfile
+      api.listProjects = origListProjects
+      api.exitAddress = origExitAddress
+      resetExternalAppsCacheForTests()
+      clearLastEditor()
+    }
+  })
+
+  it('renders Antigravity 2.0 role description and 3-step MCP/SSH guide cleanly', async () => {
+    const origListApps = api.listExternalApps
+    const origListProjects = api.listProjects
+    const agy2: ExternalAppView[] = [
+      { id: 'antigravity', title: 'Antigravity', kind: 'manager', installed: true, directRemote: false },
+    ]
+    api.listExternalApps = async () => agy2
+    api.listProjects = async () => []
+
+    try {
+      renderUi(h(ConnectEditorDialog, {
+        profile: sampleProfile({ sshConfigEnabled: true }), open: true, onClose: () => {},
+      }))
+      assert.ok(await screen.findByText('AI app · connect via MCP or SSH'))
+      await userClick(screen.getByRole('button', { name: /Antigravity/ }))
+      assert.ok(await screen.findByRole('button', { name: 'Open Antigravity' }))
+      assert.equal(document.querySelectorAll('ol li').length, 3)
+      assert.ok(screen.getByText('ssh anclav-work'))
+      assert.ok(screen.getByText(/Settings → MCP in anclav/))
+      assert.ok(screen.getByText('Inside the machine, open /home/dev and run agy, claude, opencode, or codex.'))
+    } finally {
+      api.listExternalApps = origListApps
+      api.listProjects = origListProjects
+    }
+  })
+
+  it('shows next-step terminal guidance toast when launching VSCodium and AI IDE toast for Cursor', async () => {
+    const origListApps = api.listExternalApps
+    const origConnect = api.connectExternalApp
+    const origExitAddress = api.exitAddress
+    resetExternalAppsCacheForTests()
+    clearLastEditor()
+
+    const apps: ExternalAppView[] = [
+      { id: 'vscodium', title: 'VSCodium', kind: 'editor', installed: true, directRemote: true },
+      { id: 'cursor', title: 'Cursor', kind: 'editor', installed: true, directRemote: true },
+    ]
+    const runningProfile = sampleProfile({ state: 'running', sshConfigEnabled: true })
+    api.listExternalApps = async () => apps
+    api.exitAddress = async () => ({ ip: '1.2.3.4', country: 'US' })
+    api.connectExternalApp = async () => ({
+      sshAlias: 'anclav-work', guestPath: '/home/dev', sshEnabled: true, launched: true, directRemote: true,
+    } as ConnectExternalResult)
+
+    try {
+      renderUi(h(ProfileTopBar, { profileId: runningProfile.id, profile: runningProfile }))
+      await userClick(await screen.findByRole('button', { name: 'Open in VSCodium' }))
+      assert.ok(await screen.findByText('Opened in VSCodium — open its terminal (Ctrl+`) and run claude, opencode, or codex'))
+      await waitFor(() => assert.equal((screen.getByRole('button', { name: 'Choose editor' }) as HTMLButtonElement).disabled, false))
+
+      await userClick(screen.getByRole('button', { name: 'Choose editor' }))
+      await userClick(await screen.findByRole('menuitem', { name: /Open in Cursor/ }))
+      assert.ok(await screen.findByText('Opened in Cursor — use its agent chat or terminal (Ctrl+`) inside this machine'))
+      await waitFor(() => assert.equal((screen.getByRole('button', { name: 'Choose editor' }) as HTMLButtonElement).disabled, false))
+    } finally {
+      api.listExternalApps = origListApps
+      api.connectExternalApp = origConnect
+      api.exitAddress = origExitAddress
+      resetExternalAppsCacheForTests()
+      clearLastEditor()
+    }
   })
 })

@@ -84,7 +84,7 @@ pub struct MachineState {
     pub browser_override: Option<String>,
     /// Host build bridge mode the machine booted with (ADR 0030).
     pub host_build_mode: Option<HostBuildMode>,
-    /// Whether the optional fake-device persona module was enabled on boot.
+    /// Whether the optional isolated device-identity module was enabled on boot.
     pub persona_enabled: Option<bool>,
     /// Whether the optional AI agents module was enabled on boot.
     pub agents_enabled: Option<bool>,

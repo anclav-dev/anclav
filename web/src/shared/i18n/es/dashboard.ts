@@ -72,8 +72,8 @@ export const esDashboard: Record<string, string> = {
   'Paste a proxy URL or host:port:user:pass; saved automatically when you create the profile.':
     'Pega una URL de proxy o host:port:user:pass; se guarda automáticamente al crear el perfil.',
   'Choose a WireGuard .conf file': 'Elige un archivo .conf de WireGuard',
-  "Encrypted disk on this computer; key kept in this computer's secret store.":
-    'Disco cifrado en este equipo; la clave se guarda en el almacén de secretos de este equipo.',
-  "Encrypted disk on the server; key kept in this computer's secret store.":
-    'Disco cifrado en el servidor; la clave se guarda en el almacén de secretos de este equipo.',
+  "Encrypts only this environment's files; key kept in this computer's secret store.":
+    'Cifra solo los archivos de este entorno; la clave se guarda en el almacén de secretos de este equipo.',
+  "Encrypts this environment's files on the server; key kept in this computer's secret store.":
+    'Cifra los archivos de este entorno en el servidor; la clave se guarda en el almacén de secretos de este equipo.',
 }

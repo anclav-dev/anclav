@@ -236,7 +236,7 @@ export const jaNetwork: Record<string, string> = {
   'Check exit IP reputation, datacenter flags, and geo consistency.':
     '出口 IP の評価、データセンター判定、位置情報の一貫性を確認します。',
   'Clean ISP': 'クリーン ISP',
-  'Datacenter · may trigger checks': 'データセンター · 検証が発生する可能性',
+  'Datacenter / Hosting IP': 'データセンター / ホスティング IP',
   'High risk · Flagged': '高リスク · 要注意',
   'ISP': 'ISP',
   'Datacenter': 'データセンター',
@@ -246,7 +246,7 @@ export const jaNetwork: Record<string, string> = {
   'Invalid key': '無効なキー',
   'VPN': 'VPN',
   'Proxy': 'プロキシ',
-  'Abuser': '不正利用歴',
+  'Abuse-listed': '不正利用リスト登録',
   'API key saved in vault': 'API キーをボールトに保存しました',
   'API key removed': 'API キーを削除しました',
   'Saved in vault': 'ボールト保存済み',

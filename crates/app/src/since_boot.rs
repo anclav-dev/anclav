@@ -31,7 +31,7 @@ pub struct SinceBoot {
     pub browser_override: bool,
     /// The opt-in sandboxed host build bridge turned on or off (ADR 0030).
     pub host_build: bool,
-    /// The optional fake-device persona module turned on or off.
+    /// The optional isolated device-identity module turned on or off.
     pub persona: bool,
     /// The agents' request journal settings changed (ADR 0025).
     pub journal: bool,

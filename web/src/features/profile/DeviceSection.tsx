@@ -1,5 +1,5 @@
-/* The profile's fake device: what its machine says about itself, all of it
-   made up. Above it, read-only, what programs in the machine see of its size:
+/* The profile's isolated device identity: what its machine reports about itself.
+   Above it, read-only, what programs in the machine see of its size:
    the real cores, memory and disk, set on the Resources tab. Names
    are edited here and saved at once (when the field is left); the identifiers
    are drawn, never typed. An own CPU identity is offered beside the catalog's

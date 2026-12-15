@@ -1,4 +1,4 @@
-//! A profile: one private machine, named by the person, with its fake device.
+//! A profile: one private machine, named by the person, with its isolated device identity.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -170,7 +170,7 @@ pub struct Profile {
     /// takes precedence when both keys are present).
     #[serde(default, skip_serializing_if = "HostBuildMode::is_off")]
     pub host_build_mode: HostBuildMode,
-    /// Whether the optional fake-device persona module is enabled.
+    /// Whether the optional isolated device-identity module is enabled.
     /// Existing profiles stored before this field existed keep it enabled (`true`);
     /// newly created profiles start with it off (`false`) unless opted in.
     #[serde(default = "default_true")]

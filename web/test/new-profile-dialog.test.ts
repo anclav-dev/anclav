@@ -65,7 +65,7 @@ describe('NewProfileDialog', () => {
     assert.ok(screen.getByText('For OAuth login and web in the same network'))
     assert.equal(screen.getByRole('switch', { name: 'Device Identity' }).getAttribute('aria-checked'), 'false')
     assert.equal(screen.getByRole('switch', { name: 'Vault' }).getAttribute('aria-checked'), 'false')
-    assert.equal(screen.getByRole('switch', { name: 'Encrypt disk' }).getAttribute('aria-checked'), 'false')
+    assert.equal(screen.getByRole('switch', { name: 'Encrypt environment' }).getAttribute('aria-checked'), 'false')
 
     const createBtn = screen.getByRole('button', { name: 'Create & Start' }) as HTMLButtonElement
     assert.equal(createBtn.disabled, false, 'Create & Start is active once defaults load')

@@ -3,7 +3,7 @@
 //! - On macOS (local Apple Silicon), both `midr` and `id_caps` are mandatory so the
 //!   host CPU can never leak to the guest.
 //! - On Linux KVM, overrides are invoked only when `Some(...)`, allowing Linux `< 6.15`
-//!   LTS kernels and `x86_64` servers to boot cleanly when device persona spoofing is off.
+//!   LTS kernels and `x86_64` servers to boot cleanly when custom device identity is off.
 
 use anclav_vmm_protocol::VmSpec;
 use anyhow::{Context, Result};

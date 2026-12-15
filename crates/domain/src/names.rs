@@ -1,4 +1,4 @@
-//! Human-facing names of the fake device: host name, user, time zone and locale.
+//! Human-facing names of the isolated device identity: host name, user, time zone and locale.
 //! Reading them checks the syntax only (a stored profile always loads); a time
 //! zone and a locale must also be ones the guest image has (`image_lists`)
 //! before a device with them is accepted.

@@ -235,7 +235,7 @@ export const zhNetwork: Record<string, string> = {
   'Check exit IP reputation, datacenter flags, and geo consistency.':
     '检测出口 IP 信誉、机房标记以及多库地理位置一致性。',
   'Clean ISP': '纯净住宅/ISP',
-  'Datacenter · may trigger checks': '机房 IP · 可能触发风控',
+  'Datacenter / Hosting IP': '机房 / 托管 IP',
   'High risk · Flagged': '高风险 · 已被标记',
   'ISP': '运营商 (ISP)',
   'Datacenter': '机房',
@@ -245,7 +245,7 @@ export const zhNetwork: Record<string, string> = {
   'Invalid key': '密钥无效',
   'VPN': 'VPN',
   'Proxy': '代理',
-  'Abuser': '滥用记录',
+  'Abuse-listed': '滥用记录',
   'API key saved in vault': 'API 密钥已存入加密保险库',
   'API key removed': 'API 密钥已移除',
   'Saved in vault': '已存保险库',

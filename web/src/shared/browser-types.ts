@@ -216,7 +216,7 @@ export type CookieExportPreview = {
   snapshot: BrowserDeviceSnapshot
 }
 
-/** The browser's spoofed screen limits and initial window geometry: live VNC
+/** The browser's virtual screen limits and initial window geometry: live VNC
  *  resizing is strictly clamped to `<= avail` so `inner <= outer <= avail <= screen`. */
 export type ShownWindow = {
   screen: [number, number]

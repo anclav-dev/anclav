@@ -286,4 +286,15 @@ export const ruOverview: Record<string, string> = {
   'None running': 'Нет запущенных',
   '{n} running|{n} running': '{n} запущена|{n} запущены|{n} запущено',
   'Start the machine first': 'Сначала запустите машину',
+  'AI app · connect via MCP or SSH': 'AI-приложение · подключение по MCP или SSH',
+  'Opened in {app} — open its terminal (Ctrl+`) and run claude, opencode, or codex':
+    'Открыто в {app} — откройте терминал (Ctrl+`) и запустите claude, opencode или codex',
+  'Opened in {app} — use its agent chat or terminal (Ctrl+`) inside this machine':
+    'Открыто в {app} — используйте чат с агентом или терминал (Ctrl+`) внутри этой машины',
+  'Install and sign in to your agent CLIs (including Antigravity CLI agy, Claude Code, or OpenCode) under anclav → AI Agents.':
+    'Установите и выполните вход в CLI агентов (включая Antigravity CLI agy, Claude Code или OpenCode) в разделе anclav → ИИ-агенты.',
+  'Connect Antigravity 2.0 to anclav via MCP (Settings → MCP in anclav) so Antigravity can run commands and browse directly inside this machine, or click Open above and run ssh {host} in a terminal.':
+    'Подключите Antigravity 2.0 к anclav через MCP (Настройки → MCP в anclav), чтобы Antigravity мог выполнять команды и открывать сайты прямо внутри этой машины, или нажмите «Открыть» выше и выполните ssh {host} в терминале.',
+  'Inside the machine, open {path} and run agy, claude, opencode, or codex.':
+    'Внутри машины откройте {path} и запустите agy, claude, opencode или codex.',
 }

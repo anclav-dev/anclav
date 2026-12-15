@@ -221,5 +221,4 @@ export const ruSettings: Record<string, string> = {
   'Opened by the main action button in a running profile.': 'Открывается главной кнопкой действия в запущенном профиле.',
   'Automatic': 'Автоматически',
   'Editors': 'Редакторы',
-  'AI managers': 'ИИ-менеджеры',
 }

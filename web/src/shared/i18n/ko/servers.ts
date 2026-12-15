@@ -81,8 +81,8 @@ export const koServers: Record<string, string> = {
   'Add this key to ~/.ssh/authorized_keys of {user} on the server, then check it:':
     '이 키를 서버의 {user} 계정 ~/.ssh/authorized_keys에 추가한 뒤 확인하세요:',
   'Location': '실행 위치',
-  'Encrypt disk': '디스크 암호화',
-  'Disk encryption': '디스크 암호화',
+  'Encrypt environment': '환경 암호화',
+  'Environment encryption': '환경 암호화',
   'AES-256 encrypted container on this computer; key kept in the vault.':
     '이 컴퓨터의 AES-256 암호화 컨테이너이며 키는 볼트에 보관됩니다.',
   "Encrypts this profile's disk on the server with gocryptfs; the key stays in this computer's secret store.":
@@ -127,10 +127,10 @@ export const koServers: Record<string, string> = {
   'Found on this computer': '이 컴퓨터에서 발견됨',
   'Refresh discovered servers': '발견된 서버 새로고침',
   'Discovered servers pages': '발견된 서버 페이지',
-  'CPU persona spoofing unavailable (requires arm64 Linux 6.15+).':
-    'CPU 페르소나 스푸핑을 사용할 수 없습니다(arm64 Linux 6.15+ 필요).',
-  '«{name}» does not support CPU persona spoofing (requires arm64 Linux 6.15+).':
-    '“{name}”은(는) CPU 페르소나 스푸핑을 지원하지 않습니다(arm64 Linux 6.15+ 필요).',
+  'Custom CPU identity unavailable (requires arm64 Linux 6.15+).':
+    '사용자 지정 CPU ID를 사용할 수 없습니다(arm64 Linux 6.15+ 필요).',
+  '«{name}» does not support custom CPU identity (requires arm64 Linux 6.15+).':
+    '“{name}”은(는) 사용자 지정 CPU ID를 지원하지 않습니다(arm64 Linux 6.15+ 필요).',
   'Install server part': '서버 구성 요소 설치',
   'Add {user} to the kvm group, then log in again:': '{user}을(를) kvm 그룹에 추가한 다음 다시 로그인하세요:',
   'Machines run as the user’s services. Enable lingering for {user}:': '머신은 사용자 서비스로 실행됩니다. {user}의 lingering을 활성화하세요:',

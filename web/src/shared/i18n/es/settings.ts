@@ -221,5 +221,4 @@ export const esSettings: Record<string, string> = {
   'Opened by the main action button in a running profile.': 'Se abre con el botón de acción principal en un perfil en ejecución.',
   'Automatic': 'Automático',
   'Editors': 'Editores',
-  'AI managers': 'Gestores de IA',
 }

@@ -234,7 +234,7 @@ export const esNetwork: Record<string, string> = {
   'Check exit IP reputation, datacenter flags, and geo consistency.':
     'Comprueba reputación de IP, indicadores de centro de datos y coherencia geográfica.',
   'Clean ISP': 'ISP limpio',
-  'Datacenter · may trigger checks': 'Centro de datos · puede activar controles',
+  'Datacenter / Hosting IP': 'Centro de datos / hosting',
   'High risk · Flagged': 'Alto riesgo · Marcada',
   'ISP': 'ISP',
   'Datacenter': 'Centro de datos',
@@ -244,7 +244,7 @@ export const esNetwork: Record<string, string> = {
   'Invalid key': 'Clave no válida',
   'VPN': 'VPN',
   'Proxy': 'Proxy',
-  'Abuser': 'Abuso',
+  'Abuse-listed': 'En listas de abuso',
   'API key saved in vault': 'Clave API guardada en la bóveda',
   'API key removed': 'Clave API eliminada',
   'Saved in vault': 'En la bóveda',

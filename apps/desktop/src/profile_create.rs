@@ -204,7 +204,7 @@ fn rollback_created_profile(core: &Core, profile: &Profile) {
 /// `server`: the server it lives on (one whose check passed); none: here.
 /// `folder`: optional profile folder id to assign on creation.
 /// `encrypted`: encrypt the profile's disk (AES-256 container locally, or `gocryptfs` on a server).
-/// `persona_enabled`: opt in to the fake-device persona module (off by default).
+/// `persona_enabled`: opt in to the isolated device-identity module (off by default).
 /// `agents_enabled`: enable the AI agents module (on by default).
 /// `wireguard_token`: optional opaque token from `pick_server_wireguard` for a `.conf` exit.
 #[expect(clippy::too_many_arguments, reason = "Tauri command parameters")]
@@ -267,7 +267,7 @@ pub async fn create_profile(
     .await
 }
 
-/// Turns the optional fake-device persona module on or off; a running machine
+/// Turns the optional isolated device-identity module on or off; a running machine
 /// applies the change on its next start.
 #[tauri::command]
 pub async fn set_persona_enabled(app: AppHandle, id: String, enabled: bool) -> CommandResult<ProfileDetail> {

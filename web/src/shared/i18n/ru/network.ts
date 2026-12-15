@@ -234,7 +234,7 @@ export const ruNetwork: Record<string, string> = {
   'Check exit IP reputation, datacenter flags, and geo consistency.':
     'Проверка репутации выходного IP, датацентровых флагов и совпадения гео.',
   'Clean ISP': 'Чистый ISP',
-  'Datacenter · may trigger checks': 'Датацентр · возможны проверки',
+  'Datacenter / Hosting IP': 'Датацентр / хостинг',
   'High risk · Flagged': 'Высокий риск · в базах',
   'ISP': 'Провайдер (ISP)',
   'Datacenter': 'Датацентр',
@@ -244,7 +244,7 @@ export const ruNetwork: Record<string, string> = {
   'Invalid key': 'Неверный ключ',
   'VPN': 'VPN',
   'Proxy': 'Прокси',
-  'Abuser': 'Спам / злоупотребления',
+  'Abuse-listed': 'В базах злоупотреблений',
   'API key saved in vault': 'API-ключ сохранён в сейфе',
   'API key removed': 'API-ключ удалён',
   'Saved in vault': 'В сейфе',

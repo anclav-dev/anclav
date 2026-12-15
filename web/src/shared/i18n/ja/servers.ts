@@ -82,8 +82,8 @@ export const jaServers: Record<string, string> = {
   'Add this key to ~/.ssh/authorized_keys of {user} on the server, then check it:':
     'この鍵をサーバーの {user} の ~/.ssh/authorized_keys に追加してから確認してください：',
   'Location': '実行場所',
-  'Encrypt disk': 'ディスクを暗号化',
-  'Disk encryption': 'ディスク暗号化',
+  'Encrypt environment': '環境を暗号化',
+  'Environment encryption': '環境の暗号化',
   'AES-256 encrypted container on this computer; key kept in the vault.':
     'このコンピュータ上の AES-256 暗号化コンテナ。鍵はボールトに保管されます。',
   "Encrypts this profile's disk on the server with gocryptfs; the key stays in this computer's secret store.":
@@ -128,10 +128,10 @@ export const jaServers: Record<string, string> = {
   'Found on this computer': 'このコンピュータで検出',
   'Refresh discovered servers': '検出されたサーバーを更新',
   'Discovered servers pages': '検出されたサーバーのページ',
-  'CPU persona spoofing unavailable (requires arm64 Linux 6.15+).':
-    'CPU ペルソナ偽装は利用できません（arm64 Linux 6.15 以降が必要）。',
-  '«{name}» does not support CPU persona spoofing (requires arm64 Linux 6.15+).':
-    '「{name}」は CPU ペルソナ偽装に対応していません（arm64 Linux 6.15 以降が必要）。',
+  'Custom CPU identity unavailable (requires arm64 Linux 6.15+).':
+    'カスタム CPU ID は利用できません（arm64 Linux 6.15 以降が必要）。',
+  '«{name}» does not support custom CPU identity (requires arm64 Linux 6.15+).':
+    '「{name}」はカスタム CPU ID に対応していません（arm64 Linux 6.15 以降が必要）。',
   'Install server part': 'サーバー部品をインストール',
   'Add {user} to the kvm group, then log in again:': '{user} を kvm グループに追加してから再度ログインしてください：',
   'Machines run as the user’s services. Enable lingering for {user}:': 'マシンはユーザーサービスとして動作します。{user} の lingering を有効にしてください：',

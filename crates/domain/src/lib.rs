@@ -1,4 +1,4 @@
-//! The domain of Anclav: a profile is one private machine with a stable fake device
+//! The domain of anclav: a profile is one private machine with a stable isolated device identity
 //! and its own network exit.
 //!
 //! This crate is pure: no I/O, no clocks, no global randomness (callers pass an RNG).

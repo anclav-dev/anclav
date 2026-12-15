@@ -1,8 +1,9 @@
 /* Pure helpers for the guided «Connect external app» dialog. */
 import { api, type ExternalAppView, type ProfileDetail, type ProjectView, type ServerView } from '~/shared/api'
+import { isAiIde } from '~/shared/external-apps-store'
 import { t } from '~/shared/i18n'
 
-const AI_IDE_IDS = new Set(['antigravity', 'cursor', 'windsurf', 'kiro'])
+export { isAiIde }
 
 /** Default home directory inside the profile's Linux machine. */
 export function guestHomePath(user: string): string {
@@ -42,13 +43,9 @@ export async function resolveDirectHostHome(
   }
 }
 
-/** Whether the editor has built-in AI agent chat over SSH. */
-export function isAiIde(appId: string): boolean {
-  return AI_IDE_IDS.has(appId)
-}
-
 /** Short role description shown under each installed app in the picker list. */
 export function appRoleDescription(app: Pick<ExternalAppView, 'id' | 'kind'>): string {
+  if (app.id === 'antigravity' && app.kind === 'manager') return t('AI app · connect via MCP or SSH')
   if (app.kind === 'manager') return t('AI manager · SSH workspace and agents')
   if (isAiIde(app.id)) return t('AI IDE · built-in agent chat over SSH')
   return t('Code editor · run agents in the SSH terminal')
@@ -179,6 +176,15 @@ function managerGuide(app: Pick<ExternalAppView, 'id'>, host: string, path: stri
           t('Click Open above, then run cmux ssh {host} to open a dedicated remote workspace for this machine.', { host }),
           t('Run cd {path} inside the workspace and start claude, codex, or opencode directly from /usr/local/bin.', { path }),
           t('Your credentials, remote ports, file drag-and-drop, and agent notifications work automatically over SSH.'),
+        ],
+      }
+    case 'antigravity':
+      return {
+        command: { label: t('SSH command'), value: `ssh ${host}` },
+        steps: [
+          t('Install and sign in to your agent CLIs (including Antigravity CLI agy, Claude Code, or OpenCode) under anclav → AI Agents.'),
+          t('Connect Antigravity 2.0 to anclav via MCP (Settings → MCP in anclav) so Antigravity can run commands and browse directly inside this machine, or click Open above and run ssh {host} in a terminal.', { host }),
+          t('Inside the machine, open {path} and run agy, claude, opencode, or codex.', { path }),
         ],
       }
     case 'superset':

@@ -74,7 +74,7 @@ pub(crate) struct SetArgs {
     /// Fail-closed exit lock: pause network if the observed exit IP or country changes.
     #[arg(long, value_enum)]
     pub(crate) exit_pin: Option<ExitPinMode>,
-    /// Optional fake-device persona module (`on` or `off`); applied on the next start.
+    /// Optional isolated device-identity module (`on` or `off`); applied on the next start.
     #[arg(long, value_enum)]
     pub(crate) persona: Option<OnOff>,
     /// Optional AI agents module (`on` or `off`); hides or reveals agent UI surfaces.

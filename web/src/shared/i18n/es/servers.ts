@@ -81,8 +81,8 @@ export const esServers: Record<string, string> = {
   'Add this key to ~/.ssh/authorized_keys of {user} on the server, then check it:':
     'Añade esta clave a ~/.ssh/authorized_keys de {user} en el servidor y luego compruébalo:',
   'Location': 'Ubicación',
-  'Encrypt disk': 'Cifrar disco',
-  'Disk encryption': 'Cifrado de disco',
+  'Encrypt environment': 'Cifrar entorno',
+  'Environment encryption': 'Cifrado del entorno',
   'AES-256 encrypted container on this computer; key kept in the vault.':
     'Contenedor cifrado AES-256 en este equipo; la clave se guarda en la bóveda.',
   "Encrypts this profile's disk on the server with gocryptfs; the key stays in this computer's secret store.":
@@ -127,10 +127,10 @@ export const esServers: Record<string, string> = {
   'Found on this computer': 'Encontrados en este equipo',
   'Refresh discovered servers': 'Actualizar servidores encontrados',
   'Discovered servers pages': 'Páginas de servidores encontrados',
-  'CPU persona spoofing unavailable (requires arm64 Linux 6.15+).':
-    'Suplantación de CPU no disponible (requiere arm64 Linux 6.15+).',
-  '«{name}» does not support CPU persona spoofing (requires arm64 Linux 6.15+).':
-    '«{name}» no admite la suplantación de CPU (requiere arm64 Linux 6.15+).',
+  'Custom CPU identity unavailable (requires arm64 Linux 6.15+).':
+    'Identidad de CPU personalizada no disponible (requiere arm64 Linux 6.15+).',
+  '«{name}» does not support custom CPU identity (requires arm64 Linux 6.15+).':
+    '«{name}» no admite identidad de CPU personalizada (requiere arm64 Linux 6.15+).',
   'Install server part': 'Instalar componente del servidor',
   'Add {user} to the kvm group, then log in again:': 'Añade a {user} al grupo kvm y vuelve a iniciar sesión:',
   'Machines run as the user’s services. Enable lingering for {user}:': 'Las máquinas se ejecutan como servicios de usuario. Activa lingering para {user}:',

@@ -221,5 +221,4 @@ export const jaSettings: Record<string, string> = {
   'Opened by the main action button in a running profile.': '実行中のプロファイルのメインアクションボタンから開きます。',
   'Automatic': '自動',
   'Editors': 'エディタ',
-  'AI managers': 'AI マネージャー',
 }

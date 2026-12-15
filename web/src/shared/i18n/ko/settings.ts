@@ -221,5 +221,4 @@ export const koSettings: Record<string, string> = {
   'Opened by the main action button in a running profile.': '실행 중인 프로필의 기본 작업 버튼으로 엽니다.',
   'Automatic': '자동',
   'Editors': '편집기',
-  'AI managers': 'AI 매니저',
 }

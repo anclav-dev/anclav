@@ -3,11 +3,12 @@
 //!
 //! Security boundary: the frontend passes only an allowlisted `app_id`, a
 //! profile ID, and an optional guest path. Bundle paths and URI schemes are
-//! fixed compile-time constants; launches invoke `/usr/bin/open` directly with
-//! explicit argument arrays and zero shell interpolation.
+//! fixed compile-time constants; launches invoke `/usr/bin/open` or allowlisted
+//! bundle CLIs directly with explicit argument arrays and zero shell
+//! interpolation.
 
 use std::fmt::Write as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use tauri::AppHandle;
@@ -192,6 +193,7 @@ fn validate_ssh_alias(alias: &str) -> Result<(), CommandError> {
 fn resolve_guest_path(guest_path: Option<&str>, default_user: &str) -> Result<String, CommandError> {
     let raw = match guest_path {
         Some(path) if !path.is_empty() => path,
+        _ if default_user == "root" => return Ok("/root".to_owned()),
         _ => return Ok(format!("/home/{default_user}")),
     };
     if raw.len() > MAX_GUEST_PATH_BYTES || !raw.starts_with('/') || raw.chars().any(char::is_control) {
@@ -253,21 +255,45 @@ fn find_installed_target(spec: &ExternalAppSpec, roots: &cli::CliSearchRoots) ->
     }
 }
 
+fn is_vscode_ide_bundle(bundle: &Path) -> bool {
+    bundle.join("Contents/Resources/app/product.json").is_file()
+        || bundle.join("Contents/Resources/app/bin/antigravity").is_file()
+}
+
+fn effective_kind_and_remote(spec: &ExternalAppSpec, target: Option<&Path>) -> (ExternalAppKind, bool) {
+    if spec.id == "antigravity" {
+        let is_ide = target.is_some_and(|path| {
+            if path.is_dir() {
+                is_vscode_ide_bundle(path)
+            } else {
+                cfg!(not(target_os = "macos"))
+            }
+        });
+        return if is_ide {
+            (ExternalAppKind::Editor, true)
+        } else {
+            (ExternalAppKind::Manager, false)
+        };
+    }
+    (spec.kind, spec.direct_remote)
+}
+
 fn list_in(roots: &cli::CliSearchRoots) -> Vec<ExternalAppView> {
     CATALOG
         .iter()
         .map(|spec| {
             let bundle = find_installed_target(spec, roots);
             let cli_available = cli::find_cli(spec.id, roots).is_some();
+            let (kind, direct_remote) = effective_kind_and_remote(spec, bundle.as_deref());
             let icon_data_url = bundle
                 .as_deref()
                 .and_then(crate::external_app_icons::bundle_icon_data_url);
             ExternalAppView {
                 id: spec.id,
                 title: spec.title,
-                kind: spec.kind,
+                kind,
                 installed: bundle.is_some() || cli_available,
-                direct_remote: spec.direct_remote,
+                direct_remote,
                 cli_available,
                 icon_data_url,
             }
@@ -304,7 +330,8 @@ fn connect(
     let bundle = find_installed_target(spec, &roots);
     let cli_bin = cli::find_cli(spec.id, &roots);
     let cli_available = cli_bin.is_some();
-    if spec.direct_remote && bundle.is_none() {
+    let (_, direct_remote) = effective_kind_and_remote(spec, bundle.as_deref());
+    if direct_remote && bundle.is_none() {
         return Err(CommandError::new(Code::ExternalApp)
             .with("why", "notInstalled")
             .with("name", spec.title));
@@ -312,14 +339,14 @@ fn connect(
 
     crate::agent_ssh::ensure_enabled(&shared.core)?;
 
-    let launched = if spec.direct_remote {
+    let launched = if direct_remote {
         let Some(bundle_path) = bundle else {
             return Err(CommandError::new(Code::ExternalApp)
                 .with("why", "notInstalled")
                 .with("name", spec.title));
         };
         let uri = build_remote_uri(spec, &ssh_alias, &resolved_guest_path)?;
-        cli::open_uri(&bundle_path, &uri, spec.title)?;
+        cli::open_uri(spec.id, &bundle_path, &uri, spec.title)?;
         true
     } else if let Some(cli_path) = cli_bin {
         cli::launch_cli(spec.id, &cli_path, &ssh_alias, spec.title)?;
@@ -341,7 +368,7 @@ fn connect(
         guest_path: resolved_guest_path,
         ssh_enabled: true,
         launched,
-        direct_remote: spec.direct_remote,
+        direct_remote,
         cli_available,
     })
 }
@@ -364,3 +391,7 @@ pub async fn connect_external_app(
 #[cfg(test)]
 #[path = "external_apps_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "external_apps_cli_tests.rs"]
+mod cli_tests;

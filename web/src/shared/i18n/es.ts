@@ -152,8 +152,8 @@ export const es: Record<string, string> = {
   'On this computer': 'En este equipo',
   'Through this computer': 'A través de este equipo',
   'Look the site names up on this computer?': '¿Resolver nombres de sitios en este equipo?',
-  "This computer's DNS and your internet provider will see every site name the machine visits. This can reveal the profile.":
-    'El DNS de este equipo y tu proveedor de internet verán cada nombre de sitio que visite la máquina. Esto puede revelar el perfil.',
+  'Visited domains leak to your local DNS and ISP instead of staying inside the proxy exit.':
+    'Los dominios visitados se filtrarán a tu DNS local y a tu proveedor de internet en lugar de permanecer dentro de la salida del proxy.',
   'Keep it through the proxy': 'Mantener por el proxy',
   'Switch anyway': 'Cambiar igualmente',
   'Server': 'Servidor',

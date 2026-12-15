@@ -2,7 +2,7 @@
 //! the shell's history and the process list): a proxy URL names only its user and
 //! the password is typed without echo, read from `--password-file`, or read from
 //! standard input; a WireGuard exit is a file. The one exception is `--proxy`, the
-//! line a proxy seller hands out, which the person chose to paste whole: `--proxy -`
+//! line a proxy provider hands out, which the person chose to paste whole: `--proxy -`
 //! reads it without echo or from standard input instead.
 
 use std::path::{Path, PathBuf};
@@ -48,7 +48,7 @@ pub struct ExitArgs {
 
 /// Printed as `WARNING: …` when `--names host` is given.
 pub(crate) const HOST_NAMES_WARNING: &str = "with --names host this computer's DNS and your internet provider \
-see every site name the machine visits, which can reveal the profile; the default, proxy, hides them";
+see every site name the machine visits, leaking visited domains outside the proxy exit; the default, proxy, keeps DNS inside the proxy";
 
 fn parse_names(s: &str) -> Result<ProxyNames, String> {
     match s {

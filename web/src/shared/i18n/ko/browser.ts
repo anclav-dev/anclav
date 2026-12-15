@@ -164,12 +164,12 @@ export const koBrowser: Record<string, string> = {
   'Standard adds per-profile noise; Off uses honest Linux output without injected noise.':
     '표준은 프로필별 노이즈를 추가하고, 끔은 인위적 노이즈 없이 있는 그대로의 Linux 출력을 사용합니다.',
   'Standard noise': '표준 노이즈',
-  'No noise (honest)': '노이즈 없음 (원본)',
+  'Off (native output)': '끔 (네이티브 출력)',
   'Custom': '사용자 지정',
   'Extensions': '확장 프로그램',
   'Add extension': '확장 프로그램 추가',
-  'Bundled ad blocker; off by default so verification challenges are not interrupted.':
-    '기본 탑재 광고 차단기입니다. 인증 절차에 방해되지 않도록 기본값은 꺼짐입니다.',
+  'Bundled ad blocker; off by default to avoid breaking OAuth sign-ins or site scripts.':
+    '기본 탑재 광고 차단기입니다. OAuth 로그인이나 사이트 스크립트 동작에 영향을 주지 않도록 기본값은 꺼짐입니다.',
   'Version {version}': '버전 {version}',
   'Remove {name}': '{name} 제거',
   'Remove {name}?': '{name}을(를) 제거할까요?',

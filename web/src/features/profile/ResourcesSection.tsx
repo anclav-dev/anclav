@@ -39,7 +39,7 @@ function DiskEncryptionRow({ profile, onEncrypt }: { profile: ProfileDetail; onE
   if (profile.encrypted) {
     return (
       <SettingsRow
-        title={t('Disk encryption')}
+        title={t('Environment encryption')}
         icon={<LockIcon />}
         description={profile.location === 'local'
           ? t('AES-256 encrypted container on this computer; key kept in the vault.')
@@ -58,7 +58,7 @@ function DiskEncryptionRow({ profile, onEncrypt }: { profile: ProfileDetail; onE
     const transitioning = profile.state === 'starting' || profile.state === 'stopping'
     return (
       <SettingsRow
-        title={t('Disk encryption')}
+        title={t('Environment encryption')}
         icon={<LockIcon />}
         description={transitioning
           ? t('Wait for the machine to finish changing state.')
@@ -67,7 +67,7 @@ function DiskEncryptionRow({ profile, onEncrypt }: { profile: ProfileDetail; onE
             : t('Protect this profile’s disk with AES-256 encryption on this computer.')}
         control={(
           <Button size="sm" variant="outline" disabled={transitioning} onClick={onEncrypt}>
-            {running ? t('Stop & encrypt') : t('Encrypt disk…')}
+            {running ? t('Stop & encrypt') : t('Encrypt environment…')}
           </Button>
         )}
       />
@@ -75,7 +75,7 @@ function DiskEncryptionRow({ profile, onEncrypt }: { profile: ProfileDetail; onE
   }
   return (
     <SettingsRow
-      title={t('Disk encryption')}
+      title={t('Environment encryption')}
       icon={<LockIcon />}
       description={t('Enable when creating a server profile.')}
       control={<span className="text-xs text-muted-foreground">{t('Off')}</span>}

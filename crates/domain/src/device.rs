@@ -1,4 +1,4 @@
-//! The fake device of a profile: everything the guest can learn about "its" machine.
+//! The isolated device identity of a profile: everything the guest can learn about "its" machine.
 //! It is drawn once when the profile is made and stays the same on every start.
 
 use rand::Rng;

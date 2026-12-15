@@ -164,12 +164,12 @@ export const jaBrowser: Record<string, string> = {
   'Standard adds per-profile noise; Off uses honest Linux output without injected noise.':
     '標準はプロファイル固有のノイズを追加します。オフはノイズを加えずそのままの Linux 出力を使用します。',
   'Standard noise': '標準ノイズ',
-  'No noise (honest)': 'ノイズなし（そのまま）',
+  'Off (native output)': 'オフ（ネイティブ出力）',
   'Custom': 'カスタム',
   'Extensions': '拡張機能',
   'Add extension': '拡張機能を追加',
-  'Bundled ad blocker; off by default so verification challenges are not interrupted.':
-    '同梱の広告ブロッカー。認証チャレンジを妨げないよう初期状態ではオフです。',
+  'Bundled ad blocker; off by default to avoid breaking OAuth sign-ins or site scripts.':
+    '同梱の広告ブロッカー。OAuth サインインやサイトスクリプトへの影響を避けるため初期状態ではオフです。',
   'Version {version}': 'バージョン {version}',
   'Remove {name}': '{name} を削除',
   'Remove {name}?': '{name} を削除しますか？',

@@ -1,22 +1,27 @@
 /* Primary «Open in <Editor> ▾» split CTA and lazy `ConnectEditorDialog` host
    used by `ProfileTopBar` for running developer profiles (`AI Agent`, `Clean Linux`). */
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronDownIcon, SquareTerminalIcon } from 'lucide-react'
+import { ChevronDownIcon, ChevronRightIcon, SquareTerminalIcon } from 'lucide-react'
 
 import { ConnectEditorDialog, ExternalAppIcon } from '~/features/profile'
 import { api, type ExternalAppView, type ProfileDetail } from '~/shared/api'
-import { pickPrimaryEditor, rememberLastEditor, useExternalAppsCatalog } from '~/shared/external-apps-store'
+import {
+  externalAppLaunchToast, pickPrimaryEditor, rememberLastEditor, useExternalAppsCatalog,
+} from '~/shared/external-apps-store'
 import { t } from '~/shared/i18n'
 import { Button } from '~/shared/ui/button'
 import { showError } from '~/shared/ui/error-toast'
-import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from '~/shared/ui/menu'
+import {
+  Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuItemDetail, MenuPopup, MenuSeparator, MenuTrigger,
+} from '~/shared/ui/menu'
 import { Spinner } from '~/shared/ui/spinner'
 import { showToast } from '~/shared/ui/toast'
 
 /** Lazy `ProfileDetail` loader fetched only when opening `ConnectEditorDialog`. */
-export function ConnectDialogHost({ profileId, open, onClose, onOpenProviders }: {
+export function ConnectDialogHost({ profileId, open, initialAppId, onClose, onOpenProviders }: {
   profileId: string
   open: boolean
+  initialAppId?: string
   onClose: () => void
   onOpenProviders?: () => void
 }) {
@@ -43,6 +48,7 @@ export function ConnectDialogHost({ profileId, open, onClose, onOpenProviders }:
     <ConnectEditorDialog
       profile={loaded.detail}
       open={open}
+      initialAppId={initialAppId}
       onClose={onClose}
       onProfileChange={next => setLoaded({ id: next.id, detail: next })}
       onOpenProviders={onOpenProviders}
@@ -53,7 +59,7 @@ export function ConnectDialogHost({ profileId, open, onClose, onOpenProviders }:
 /** Brand-orange 1-click launch into preferred installed `directRemote` IDE + chevron menu. */
 export function EditorPrimaryButton({ profileId, onOpenConnectDialog }: {
   profileId: string
-  onOpenConnectDialog: () => void
+  onOpenConnectDialog: (initialAppId?: string) => void
 }) {
   const { apps, lastEditorId } = useExternalAppsCatalog()
   const [launchingId, setLaunchingId] = useState<string | null>(null)
@@ -72,11 +78,8 @@ export function EditorPrimaryButton({ profileId, onOpenConnectDialog }: {
     setLaunchingId(app.id)
     try {
       const res = await api.connectExternalApp(profileId, app.id, null)
-      rememberLastEditor(app.id)
-      showToast(
-        res.directRemote ? t('Opened in {app}', { app: app.title }) : t('Opened {app}', { app: app.title }),
-        'success',
-      )
+      if (res.directRemote) rememberLastEditor(app.id)
+      showToast(externalAppLaunchToast(app, res.directRemote), 'success')
     } catch (e: unknown) {
       showError(e)
     } finally {
@@ -117,20 +120,35 @@ export function EditorPrimaryButton({ profileId, onOpenConnectDialog }: {
           <ChevronDownIcon aria-hidden className="size-3" />
         </MenuTrigger>
         <MenuPopup align="end">
-          {installedEditors.map(app => (
-            <MenuItem key={app.id} onClick={() => { void launchEditor(app) }}>
-              <ExternalAppIcon app={app} size="sm" />
-              <span>{t('Open in {app}', { app: app.title })}</span>
-            </MenuItem>
-          ))}
-          {otherInstalled.map(app => (
-            <MenuItem key={app.id} onClick={onOpenConnectDialog}>
-              <ExternalAppIcon app={app} size="sm" />
-              <span>{app.title}</span>
-            </MenuItem>
-          ))}
+          {installedEditors.length > 0 ? (
+            <MenuGroup>
+              <MenuGroupLabel>{t('Direct SSH')}</MenuGroupLabel>
+              {installedEditors.map(app => (
+                <MenuItem key={app.id} onClick={() => { void launchEditor(app) }}>
+                  <ExternalAppIcon app={app} size="sm" />
+                  <span>{t('Open in {app}', { app: app.title })}</span>
+                </MenuItem>
+              ))}
+            </MenuGroup>
+          ) : null}
+          {installedEditors.length > 0 && otherInstalled.length > 0 ? <MenuSeparator /> : null}
+          {otherInstalled.length > 0 ? (
+            <MenuGroup>
+              <MenuGroupLabel>{t('Connect via SSH')}</MenuGroupLabel>
+              {otherInstalled.map(app => (
+                <MenuItem key={app.id} onClick={() => onOpenConnectDialog(app.id)}>
+                  <ExternalAppIcon app={app} size="sm" />
+                  <span>{app.title}</span>
+                  <MenuItemDetail aria-hidden className="inline-flex items-center gap-0.5 text-xs">
+                    {t('Guide')}
+                    <ChevronRightIcon aria-hidden className="size-3" />
+                  </MenuItemDetail>
+                </MenuItem>
+              ))}
+            </MenuGroup>
+          ) : null}
           {installedEditors.length > 0 || otherInstalled.length > 0 ? <MenuSeparator /> : null}
-          <MenuItem onClick={onOpenConnectDialog}>
+          <MenuItem onClick={() => onOpenConnectDialog()}>
             <SquareTerminalIcon aria-hidden />
             <span>{t('All apps & SSH…')}</span>
           </MenuItem>

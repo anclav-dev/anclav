@@ -286,4 +286,15 @@ export const esOverview: Record<string, string> = {
   'None running': 'Ninguno en ejecución',
   '{n} running|{n} running': '{n} en ejecución|{n} en ejecución',
   'Start the machine first': 'Inicia la máquina primero',
+  'AI app · connect via MCP or SSH': 'App de IA · conecta por MCP o SSH',
+  'Opened in {app} — open its terminal (Ctrl+`) and run claude, opencode, or codex':
+    'Abierto en {app}: abre su terminal (Ctrl+`) y ejecuta claude, opencode o codex',
+  'Opened in {app} — use its agent chat or terminal (Ctrl+`) inside this machine':
+    'Abierto en {app}: usa su chat de agente o la terminal (Ctrl+`) dentro de esta máquina',
+  'Install and sign in to your agent CLIs (including Antigravity CLI agy, Claude Code, or OpenCode) under anclav → AI Agents.':
+    'Instala e inicia sesión en tus CLI de agentes (incluidos Antigravity CLI agy, Claude Code u OpenCode) en anclav → Agentes de IA.',
+  'Connect Antigravity 2.0 to anclav via MCP (Settings → MCP in anclav) so Antigravity can run commands and browse directly inside this machine, or click Open above and run ssh {host} in a terminal.':
+    'Conecta Antigravity 2.0 a anclav por MCP (Ajustes → MCP en anclav) para que Antigravity ejecute comandos y navegue directamente dentro de esta máquina, o haz clic arriba en Abrir y ejecuta ssh {host} en una terminal.',
+  'Inside the machine, open {path} and run agy, claude, opencode, or codex.':
+    'Dentro de la máquina, abre {path} y ejecuta agy, claude, opencode o codex.',
 }

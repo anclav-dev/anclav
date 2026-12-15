@@ -17,7 +17,7 @@ export function HealthLine({ server }: { server: ServerView }) {
   const h = server.health
   let tone: DotTone = 'off'
   let text = t('Not checked yet')
-  let spoofNote: string | null = null
+  let cpuIdentityNote: string | null = null
   if (h.state === 'unreachable') {
     tone = 'broken'
     text = unreachable(server)
@@ -29,7 +29,7 @@ export function HealthLine({ server }: { server: ServerView }) {
     const mode = isDirectOnly ? ` · ${t('Direct VPS · 1 profile')}` : ''
     text = `${server.usable ? t('Ready') : t('Machines cannot run here')}${mode} · ${h.facts.machine} · ${t('kernel {v}', { v: h.facts.kernel })}${free}${crypt}`
     if (server.usable && server.supportsMicroVm && !h.facts.supportsCpuSpoof) {
-      spoofNote = t('CPU persona spoofing unavailable (requires arm64 Linux 6.15+).')
+      cpuIdentityNote = t('Custom CPU identity unavailable (requires arm64 Linux 6.15+).')
     }
   }
   return (
@@ -38,7 +38,7 @@ export function HealthLine({ server }: { server: ServerView }) {
         <Dot tone={tone} />
         <span><VisibleText text={text} /></span>
       </span>
-      {spoofNote ? <span className="text-xs text-muted-foreground">{spoofNote}</span> : null}
+      {cpuIdentityNote ? <span className="text-xs text-muted-foreground">{cpuIdentityNote}</span> : null}
       {h.reason ? <span className="break-all font-mono text-xs text-muted-foreground"><VisibleText text={h.reason} /></span> : null}
     </span>
   )

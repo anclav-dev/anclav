@@ -152,8 +152,8 @@ export const ru: Record<string, string> = {
   'On this computer': 'На этом компьютере',
   'Through this computer': 'Через этот компьютер',
   'Look the site names up on this computer?': 'Искать адреса сайтов на этом компьютере?',
-  "This computer's DNS and your internet provider will see every site name the machine visits. This can reveal the profile.":
-    'DNS этого компьютера и ваш интернет-провайдер увидят каждое имя сайта, куда заходит машина. Это может выдать профиль.',
+  'Visited domains leak to your local DNS and ISP instead of staying inside the proxy exit.':
+    'Посещаемые домены будут видны вашему локальному DNS и провайдеру вместо того, чтобы оставаться внутри прокси-выхода.',
   'Keep it through the proxy': 'Оставить через прокси',
   'Switch anyway': 'Всё равно переключить',
   'Server': 'Сервер',

@@ -80,11 +80,11 @@ fn print_facts(server: &Server, facts: &ServerFacts) {
     );
     println!("  KVM           {kvm}");
     println!(
-        "  CPU spoof     {}",
+        "  CPU identity  {}",
         if facts.supports_cpu_spoof() {
             "supported (Linux >= 6.15 arm64)"
         } else {
-            "standard KVM only (no MIDR_EL1 spoof; arm64 requires Linux >= 6.15)"
+            "standard KVM only (no custom MIDR_EL1; arm64 requires Linux >= 6.15)"
         }
     );
     println!("  disk          {disk}");

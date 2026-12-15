@@ -1,4 +1,4 @@
-//! One pasted line that names a proxy, as proxy sellers hand it out: the type, host,
+//! One pasted line that names a proxy, as proxy providers hand it out: the type, host,
 //! port, user and password are read out of it. Pure text work; the password is a
 //! secret, so nothing here prints it or puts it in an error.
 

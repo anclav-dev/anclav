@@ -19,7 +19,7 @@ export type ServerHealth = {
     kernel: string
     /** Trimmed kernel release string (`uname -r`), or null when absent. */
     kernelVersion?: string | null
-    /** Whether this server supports ARM64 KVM `MIDR_EL1` spoofing (`Linux >= 6.15` on `arm64`). */
+    /** Whether this server supports custom ARM64 KVM `MIDR_EL1` identity (`Linux >= 6.15` on `arm64`). */
     supportsCpuSpoof: boolean
     kvm: 'usable' | 'denied' | 'missing'
     freeGib: number | null

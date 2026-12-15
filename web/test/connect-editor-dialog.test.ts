@@ -137,6 +137,7 @@ describe('ConnectEditorDialog', () => {
       await waitFor(() => assert.ok(screen.getByText('Click Open above — it connects over SSH to anclav-work and opens /home/dev/work/web inside the machine.')))
       await userClick(screen.getByRole('button', { name: 'Open VSCodium' }))
       await waitFor(() => assert.deepEqual(connectCalls, [['work', 'vscodium', '/home/dev/work/web']]))
+      assert.ok(await screen.findByText('Opened in VSCodium — open its terminal (Ctrl+`) and run claude, opencode, or codex'))
       assert.equal(updated?.sshConfigEnabled, true)
       assert.equal(closed, false)
 

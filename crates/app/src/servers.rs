@@ -47,7 +47,7 @@ impl<S: ProfileStore, H: crate::ports::HostInfo, V: SecretVault> ProfileService<
         )
     }
 
-    /// As [`Self::create_encrypted_on_server`], opting in or out of the fake-device persona module.
+    /// As [`Self::create_encrypted_on_server`], opting in or out of the isolated device-identity module.
     #[expect(
         clippy::too_many_arguments,
         reason = "profile creation on an encrypted server"

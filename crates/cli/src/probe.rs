@@ -98,7 +98,7 @@ pub fn run_reputation(ctx: &Ctx, id: &ProfileId, as_json: bool) -> Result<()> {
 const fn verdict_label(v: IpQualityVerdict) -> &'static str {
     match v {
         IpQualityVerdict::CleanIsp => "Clean ISP",
-        IpQualityVerdict::Datacenter => "Datacenter (may trigger checks)",
+        IpQualityVerdict::Datacenter => "Datacenter / Hosting IP",
         IpQualityVerdict::HighRisk => "High risk (flagged)",
     }
 }
@@ -150,7 +150,7 @@ fn active_flags(r: &IpQualityReport) -> Vec<&'static str> {
         out.push("tor");
     }
     if r.flags.abuser {
-        out.push("abuser");
+        out.push("Abuse-listed");
     }
     if r.flags.mobile {
         out.push("mobile");

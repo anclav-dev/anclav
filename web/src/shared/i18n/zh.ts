@@ -153,8 +153,8 @@ export const zh: Record<string, string> = {
   'On this computer': '在此电脑上',
   'Through this computer': '经由此电脑',
   'Look the site names up on this computer?': '改由此电脑解析域名？',
-  "This computer's DNS and your internet provider will see every site name the machine visits. This can reveal the profile.":
-    '此电脑的 DNS 与你的网络服务商将看到虚拟机访问的每个域名，这可能会暴露配置身份。',
+  'Visited domains leak to your local DNS and ISP instead of staying inside the proxy exit.':
+    '访问的域名会泄漏给本机 DNS 和你的网络服务商，而不是保留在代理出口内。',
   'Keep it through the proxy': '保持通过代理',
   'Switch anyway': '仍然切换',
   'Server': '服务器',

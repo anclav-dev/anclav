@@ -72,8 +72,8 @@ export const jaDashboard: Record<string, string> = {
   'Paste a proxy URL or host:port:user:pass; saved automatically when you create the profile.':
     'プロキシ URL または host:port:user:pass を貼り付けます。プロファイル作成時に自動保存されます。',
   'Choose a WireGuard .conf file': 'WireGuard の .conf ファイルを選択',
-  "Encrypted disk on this computer; key kept in this computer's secret store.":
-    'このコンピュータ上の暗号化ディスク。鍵はこのコンピュータのシークレットストアに保管されます。',
-  "Encrypted disk on the server; key kept in this computer's secret store.":
-    'サーバー上の暗号化ディスク。鍵はこのコンピュータのシークレットストアに保管されます。',
+  "Encrypts only this environment's files; key kept in this computer's secret store.":
+    'この環境のファイルのみを暗号化します。鍵はこのコンピュータのシークレットストアに保管されます。',
+  "Encrypts this environment's files on the server; key kept in this computer's secret store.":
+    'サーバー上のこの環境のファイルを暗号化します。鍵はこのコンピュータのシークレットストアに保管されます。',
 }

@@ -9,7 +9,7 @@ import type { DotTone } from '~/shared/ui/dot'
 export function verdictLabel(verdict: IpQualityVerdict): string {
   switch (verdict) {
     case 'cleanIsp': return t('Clean ISP')
-    case 'datacenter': return t('Datacenter · may trigger checks')
+    case 'datacenter': return t('Datacenter / Hosting IP')
     case 'highRisk': return t('High risk · Flagged')
   }
 }
@@ -70,7 +70,7 @@ export function activeFlagLabels(flags: IpQualityFlags): string[] {
   if (flags.vpn) out.push(t('VPN'))
   if (flags.proxy) out.push(t('Proxy'))
   if (flags.tor) out.push(t('Tor'))
-  if (flags.abuser) out.push(t('Abuser'))
+  if (flags.abuser) out.push(t('Abuse-listed'))
   if (flags.mobile) out.push(t('Mobile'))
   return out
 }

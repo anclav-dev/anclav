@@ -165,7 +165,7 @@ pub struct ProfileSummary {
     /// Last active timestamp (seconds since the Unix epoch), if any.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_used: Option<u64>,
-    /// Whether the optional fake-device persona module is enabled.
+    /// Whether the optional isolated device-identity module is enabled.
     pub persona_enabled: bool,
     /// Whether the AI agents module is enabled (`Providers`, `Journal`, `Connect`, `Host Build Bridge`).
     pub agents_enabled: bool,

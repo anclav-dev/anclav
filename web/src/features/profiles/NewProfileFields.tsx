@@ -1,6 +1,6 @@
 /* Core form sections for «New profile» (`NewProfileDialog.tsx`):
    1. Optional Name (with live generated-name placeholder, no autoFocus) & Folder
-   2. Location (This computer or Server, shown when remote servers exist) & Encrypt disk toggle
+   2. Location (This computer or Server, shown when remote servers exist) & Encrypt environment toggle
    3. Compact collapsible Real Hardware row (Auto by default, expandable RAM/CPU/Disk) */
 import {
   ChevronDownIcon, ChevronRightIcon, FolderIcon, GaugeIcon, LaptopIcon, LockIcon, ServerIcon,
@@ -142,16 +142,16 @@ export function EncryptDiskRow({
       <div className="flex min-w-0 items-start gap-2">
         <LockIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
         <div className="flex min-w-0 flex-col gap-0.5">
-          <span className="text-sm font-medium text-foreground">{t('Encrypt disk')}</span>
+          <span className="text-sm font-medium text-foreground">{t('Encrypt environment')}</span>
           <span className="text-xs text-muted-foreground">
             {place === 'here'
-              ? t("Encrypted disk on this computer; key kept in this computer's secret store.")
-              : t("Encrypted disk on the server; key kept in this computer's secret store.")}
+              ? t("Encrypts only this environment's files; key kept in this computer's secret store.")
+              : t("Encrypts this environment's files on the server; key kept in this computer's secret store.")}
           </span>
         </div>
       </div>
       <Switch
-        aria-label={t('Encrypt disk')}
+        aria-label={t('Encrypt environment')}
         checked={encrypted}
         onCheckedChange={v => onEncrypt(Boolean(v))}
       />

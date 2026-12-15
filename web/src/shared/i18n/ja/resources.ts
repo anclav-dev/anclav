@@ -51,10 +51,10 @@ export const jaResources: Record<string, string> = {
   'Host: {host} free · Recommended: {recommended}': 'ホスト: {host} 空き · 推奨: {recommended}',
   'Use recommended': '推奨値を使う',
   'Recommended: {specs}': '推奨: {specs}',
-  // In-place local disk encryption (Resources → Disk encryption).
+  // In-place local disk encryption (Resources → Environment encryption).
   'Protect this profile’s disk with AES-256 encryption on this computer.':
     'このコンピュータ上でこのプロファイルのディスクを AES-256 暗号化で保護します。',
-  'Encrypt disk…': 'ディスクを暗号化…',
+  'Encrypt environment…': '環境を暗号化…',
   'Enable when creating a server profile.': 'サーバープロファイルの作成時に有効にできます。',
   'All files, apps, and browser data in «{name}» are preserved inside an AES-256 encrypted container on this computer.':
     '「{name}」内のすべてのファイル、アプリ、ブラウザデータはこのコンピュータ上の AES-256 暗号化コンテナ内にそのまま保持されます。',
@@ -66,9 +66,9 @@ export const jaResources: Record<string, string> = {
     '暗号化が完了すると、このプロファイルの既存の未暗号化スナップショットは削除されます。',
   'Currently using {size} on disk.': '現在ディスク上で {size} を使用中です。',
   'Encrypting…': '暗号化中…',
-  'Disk encrypted': 'ディスクを暗号化しました',
-  'Disk encrypted, but some unencrypted leftovers could not be removed. Check the profile folder.':
-    'ディスクを暗号化しましたが、一部の未暗号化ファイルを削除できませんでした。プロファイルフォルダを確認してください。',
+  'Environment encrypted': '環境を暗号化しました',
+  'Environment encrypted, but some unencrypted leftovers could not be removed. Check the profile folder.':
+    '環境を暗号化しましたが、一部の未暗号化ファイルを削除できませんでした。プロファイルフォルダを確認してください。',
   // APFS CoW disk snapshots (Resources → Snapshots).
   'Snapshots': 'スナップショット',
   'New snapshot': '新しいスナップショット',

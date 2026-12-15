@@ -5,7 +5,27 @@
 import { useEffect, useState } from 'react'
 
 import { api, type ExternalAppView } from './api'
+import { t } from './i18n'
 import { STORAGE_KEYS, readStored, removeStored, writeStored } from './storage'
+
+const AI_IDE_IDS = new Set(['antigravity', 'cursor', 'windsurf', 'kiro'])
+
+/** Whether the editor has built-in AI agent chat over SSH. */
+export function isAiIde(appId: string): boolean {
+  return AI_IDE_IDS.has(appId)
+}
+
+/** Next-step confirmation toast shown after launching an external app. */
+export function externalAppLaunchToast(
+  app: Pick<ExternalAppView, 'id' | 'title'>,
+  directRemote: boolean,
+): string {
+  if (!directRemote) return t('Opened {app}', { app: app.title })
+  if (isAiIde(app.id)) {
+    return t('Opened in {app} — use its agent chat or terminal (Ctrl+`) inside this machine', { app: app.title })
+  }
+  return t('Opened in {app} — open its terminal (Ctrl+`) and run claude, opencode, or codex', { app: app.title })
+}
 
 let cachedFn: typeof api.listExternalApps | null = null
 let cachedApps: ExternalAppView[] | null = null
@@ -29,14 +49,15 @@ export function clearLastEditor(): void {
   for (const listener of lastEditorListeners) listener()
 }
 
-/** Picks the preferred installed external app (chosen default/last-used if
- *  installed, otherwise the first installed direct-remote editor, or `null`). */
+/** Picks the preferred installed direct-remote editor (last-used if still
+ *  installed and direct-remote, otherwise the first installed direct-remote
+ *  editor, or `null`). */
 export function pickPrimaryEditor(
   apps: readonly ExternalAppView[],
   lastUsedId: string | null = readLastEditor(),
 ): ExternalAppView | null {
   if (lastUsedId) {
-    const preferred = apps.find(app => app.installed && app.id === lastUsedId)
+    const preferred = apps.find(app => app.installed && app.directRemote && app.id === lastUsedId)
     if (preferred) return preferred
   }
   const editors = apps.filter(app => app.installed && app.directRemote)

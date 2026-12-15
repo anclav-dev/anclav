@@ -72,8 +72,8 @@ export const koDashboard: Record<string, string> = {
   'Paste a proxy URL or host:port:user:pass; saved automatically when you create the profile.':
     '프록시 URL 또는 host:port:user:pass를 붙여넣으세요. 프로필을 만들 때 자동으로 저장됩니다.',
   'Choose a WireGuard .conf file': 'WireGuard .conf 파일 선택',
-  "Encrypted disk on this computer; key kept in this computer's secret store.":
-    '이 컴퓨터의 암호화된 디스크이며 키는 이 컴퓨터의 비밀 저장소에 보관됩니다.',
-  "Encrypted disk on the server; key kept in this computer's secret store.":
-    '서버의 암호화된 디스크이며 키는 이 컴퓨터의 비밀 저장소에 보관됩니다.',
+  "Encrypts only this environment's files; key kept in this computer's secret store.":
+    '이 환경의 파일만 암호화하며 키는 이 컴퓨터의 비밀 저장소에 보관됩니다.',
+  "Encrypts this environment's files on the server; key kept in this computer's secret store.":
+    '서버에 있는 이 환경의 파일을 암호화하며 키는 이 컴퓨터의 비밀 저장소에 보관됩니다.',
 }

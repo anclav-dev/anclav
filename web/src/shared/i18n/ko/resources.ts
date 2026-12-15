@@ -51,10 +51,10 @@ export const koResources: Record<string, string> = {
   'Host: {host} free · Recommended: {recommended}': '호스트: {host} 여유 · 권장: {recommended}',
   'Use recommended': '권장값 사용',
   'Recommended: {specs}': '권장: {specs}',
-  // In-place local disk encryption (Resources → Disk encryption).
+  // In-place local disk encryption (Resources → Environment encryption).
   'Protect this profile’s disk with AES-256 encryption on this computer.':
     '이 컴퓨터에서 이 프로필의 디스크를 AES-256 암호화로 보호합니다.',
-  'Encrypt disk…': '디스크 암호화…',
+  'Encrypt environment…': '환경 암호화…',
   'Enable when creating a server profile.': '서버 프로필을 만들 때 활성화할 수 있습니다.',
   'All files, apps, and browser data in «{name}» are preserved inside an AES-256 encrypted container on this computer.':
     '«{name}»의 모든 파일, 앱, 브라우저 데이터가 이 컴퓨터의 AES-256 암호화 컨테이너 안에 그대로 보존됩니다.',
@@ -66,9 +66,9 @@ export const koResources: Record<string, string> = {
     '암호화가 완료되면 이 프로필의 기존 비암호화 스냅샷이 삭제됩니다.',
   'Currently using {size} on disk.': '현재 디스크에서 {size} 사용 중입니다.',
   'Encrypting…': '암호화 중…',
-  'Disk encrypted': '디스크가 암호화되었습니다',
-  'Disk encrypted, but some unencrypted leftovers could not be removed. Check the profile folder.':
-    '디스크가 암호화되었지만 일부 비암호화 잔여 파일을 삭제하지 못했습니다. 프로필 폴더를 확인하세요.',
+  'Environment encrypted': '환경이 암호화되었습니다',
+  'Environment encrypted, but some unencrypted leftovers could not be removed. Check the profile folder.':
+    '환경이 암호화되었지만 일부 비암호화 잔여 파일을 삭제하지 못했습니다. 프로필 폴더를 확인하세요.',
   // APFS CoW disk snapshots (Resources → Snapshots).
   'Snapshots': '스냅샷',
   'New snapshot': '새 스냅샷',

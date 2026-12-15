@@ -286,4 +286,15 @@ export const koOverview: Record<string, string> = {
   'None running': '실행 중 없음',
   '{n} running|{n} running': '{n}개 실행 중',
   'Start the machine first': '먼저 머신을 시작하세요',
+  'AI app · connect via MCP or SSH': 'AI 앱 · MCP 또는 SSH로 연결',
+  'Opened in {app} — open its terminal (Ctrl+`) and run claude, opencode, or codex':
+    '{app}에서 열었습니다 — 터미널(Ctrl+`)을 열고 claude, opencode 또는 codex를 실행하세요',
+  'Opened in {app} — use its agent chat or terminal (Ctrl+`) inside this machine':
+    '{app}에서 열었습니다 — 이 머신 안에서 에이전트 채팅이나 터미널(Ctrl+`)을 사용하세요',
+  'Install and sign in to your agent CLIs (including Antigravity CLI agy, Claude Code, or OpenCode) under anclav → AI Agents.':
+    'anclav → AI 에이전트에서 에이전트 CLI(Antigravity CLI agy, Claude Code 또는 OpenCode 포함)를 설치하고 로그인하세요.',
+  'Connect Antigravity 2.0 to anclav via MCP (Settings → MCP in anclav) so Antigravity can run commands and browse directly inside this machine, or click Open above and run ssh {host} in a terminal.':
+    'anclav의 설정 → MCP에서 Antigravity 2.0을 MCP로 연결하면 Antigravity가 이 머신 안에서 직접 명령을 실행하고 브라우징할 수 있습니다. 또는 위의 «열기»를 클릭하고 터미널에서 ssh {host}를 실행하세요.',
+  'Inside the machine, open {path} and run agy, claude, opencode, or codex.':
+    '머신 안에서 {path}을(를) 열고 agy, claude, opencode 또는 codex를 실행하세요.',
 }

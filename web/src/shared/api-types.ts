@@ -121,7 +121,7 @@ export type ProfileSummary = {
   diskMib?: number
   /** Last active timestamp (seconds since the Unix epoch), if any. */
   lastUsed?: number
-  /** Whether the optional fake-device persona module is enabled. */
+  /** Whether the optional isolated device-identity module is enabled. */
   personaEnabled?: boolean
   /** Whether the AI agents module is enabled (`Providers`, `Journal`, `Connect`, `Host Build Bridge`). */
   agentsEnabled?: boolean

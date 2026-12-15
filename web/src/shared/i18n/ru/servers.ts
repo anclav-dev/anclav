@@ -81,8 +81,8 @@ export const ruServers: Record<string, string> = {
   'Add this key to ~/.ssh/authorized_keys of {user} on the server, then check it:':
     'Добавьте этот ключ в ~/.ssh/authorized_keys пользователя {user} на сервере и нажмите «Проверить»:',
   'Location': 'Где работает',
-  'Encrypt disk': 'Шифровать диск',
-  'Disk encryption': 'Шифрование диска',
+  'Encrypt environment': 'Шифровать среду',
+  'Environment encryption': 'Шифрование среды',
   'AES-256 encrypted container on this computer; key kept in the vault.':
     'Зашифрованный контейнер AES-256 на этом компьютере; ключ хранится в хранилище.',
   "Encrypts this profile's disk on the server with gocryptfs; the key stays in this computer's secret store.":
@@ -127,10 +127,10 @@ export const ruServers: Record<string, string> = {
   'Found on this computer': 'Найдены на этом компьютере',
   'Refresh discovered servers': 'Обновить найденные серверы',
   'Discovered servers pages': 'Страницы найденных серверов',
-  'CPU persona spoofing unavailable (requires arm64 Linux 6.15+).':
-    'Подмена CPU-профиля недоступна (нужен arm64 Linux 6.15+).',
-  '«{name}» does not support CPU persona spoofing (requires arm64 Linux 6.15+).':
-    'Сервер «{name}» не поддерживает подмену CPU-профиля (нужен arm64 Linux 6.15+).',
+  'Custom CPU identity unavailable (requires arm64 Linux 6.15+).':
+    'Кастомная идентификация CPU недоступна (нужен arm64 Linux 6.15+).',
+  '«{name}» does not support custom CPU identity (requires arm64 Linux 6.15+).':
+    'Сервер «{name}» не поддерживает кастомную идентификацию CPU (нужен arm64 Linux 6.15+).',
   'Install server part': 'Установить серверную часть',
   'Add {user} to the kvm group, then log in again:': 'Добавьте {user} в группу kvm, затем войдите заново:',
   'Machines run as the user’s services. Enable lingering for {user}:': 'Машины работают как пользовательские службы. Включите lingering для {user}:',

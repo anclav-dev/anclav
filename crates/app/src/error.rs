@@ -23,10 +23,10 @@ pub struct NoAnswer(pub String);
 #[error("this action is only available for local profiles (profile {0} runs on a server)")]
 pub struct NotYetOnServer(pub ProfileId);
 
-/// Reported by the remote runtime when a profile with device persona spoofing enabled
-/// tries to start on a Linux server that cannot spoof ARM64 `MIDR_EL1` (`arm64` Linux `>= 6.15`).
+/// Reported by the remote runtime when a profile with custom device identity enabled
+/// tries to start on a Linux server that cannot set ARM64 `MIDR_EL1` (`arm64` Linux `>= 6.15`).
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
-#[error("server {server:?} does not support CPU persona spoofing (requires an arm64 Linux >= 6.15 server)")]
+#[error("server {server:?} does not support custom CPU identity (requires an arm64 Linux >= 6.15 server)")]
 pub struct CpuSpoofUnsupported {
     pub server: String,
 }
@@ -220,7 +220,7 @@ pub enum AppError {
     /// This action is only available for local profiles; the profile runs on a server.
     #[error("this action is only available for local profiles (profile {0} runs on a server)")]
     OnServer(ProfileId),
-    /// The remote server cannot spoof ARM64 `MIDR_EL1` for a profile with persona enabled.
+    /// The remote server cannot set custom ARM64 `MIDR_EL1` for a profile with custom device identity enabled.
     #[error(transparent)]
     ServerCpuSpoofUnsupported(#[from] CpuSpoofUnsupported),
     /// The profile does not have the browser (ADR 0018).

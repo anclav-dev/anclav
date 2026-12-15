@@ -81,8 +81,8 @@ export const zhServers: Record<string, string> = {
   'Add this key to ~/.ssh/authorized_keys of {user} on the server, then check it:':
     '请将此公钥添加到服务器上 {user} 的 ~/.ssh/authorized_keys 中，然后点击“检测”：',
   'Location': '运行位置',
-  'Encrypt disk': '加密磁盘',
-  'Disk encryption': '磁盘加密',
+  'Encrypt environment': '加密环境',
+  'Environment encryption': '环境加密',
   'AES-256 encrypted container on this computer; key kept in the vault.':
     '这台电脑上的 AES-256 加密容器；密钥保存在密钥库中。',
   "Encrypts this profile's disk on the server with gocryptfs; the key stays in this computer's secret store.":
@@ -127,10 +127,10 @@ export const zhServers: Record<string, string> = {
   'Found on this computer': '在此电脑上发现',
   'Refresh discovered servers': '刷新已发现的服务器',
   'Discovered servers pages': '已发现服务器分页',
-  'CPU persona spoofing unavailable (requires arm64 Linux 6.15+).':
-    '不支持 CPU 伪装（需要 arm64 Linux 6.15+）。',
-  '«{name}» does not support CPU persona spoofing (requires arm64 Linux 6.15+).':
-    '“{name}”不支持 CPU 伪装（需要 arm64 Linux 6.15+）。',
+  'Custom CPU identity unavailable (requires arm64 Linux 6.15+).':
+    '不支持自定义 CPU 标识（需要 arm64 Linux 6.15+）。',
+  '«{name}» does not support custom CPU identity (requires arm64 Linux 6.15+).':
+    '“{name}”不支持自定义 CPU 标识（需要 arm64 Linux 6.15+）。',
   'Install server part': '安装服务端组件',
   'Add {user} to the kvm group, then log in again:': '将 {user} 添加到 kvm 组，然后重新登录：',
   'Machines run as the user’s services. Enable lingering for {user}:': '机器作为用户服务运行。请为 {user} 启用 lingering：',

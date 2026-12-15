@@ -97,7 +97,7 @@ export function ConnectHandoffBox({ app, sshAlias, guestPath, launching, onBack,
         {guide.steps.map((step, index) => (
           <li key={index} className="flex items-baseline gap-2 leading-relaxed">
             <span className="shrink-0 font-medium text-muted-foreground tabular-nums">{`${index + 1}.`}</span>
-            <span className="min-w-0 flex-1">{step}</span>
+            <span className="min-w-0 flex-1"><VisibleText text={step} /></span>
           </li>
         ))}
       </ol>

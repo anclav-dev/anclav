@@ -1,5 +1,5 @@
 /* Browser extensions (ADR 0013): bundled uBlock Origin switch (off by default
-   so verification challenges are not interfered with), installed extensions
+   to avoid breaking OAuth sign-ins or site scripts), installed extensions
    list with enable switches and removal, and an «+ Add extension» dialog
    accepting a Firefox Add-ons URL/slug or a local `.xpi` file with a host-side
    permission preview before anything is sent to the guest. */
@@ -94,7 +94,7 @@ export function BrowserAddonsSection({ id, view, save, onView }: {
         </div>
       }>
       <SettingsRow title="uBlock Origin" icon={<ShieldBanIcon />}
-        description={t('Bundled ad blocker; off by default so verification challenges are not interrupted.')}
+        description={t('Bundled ad blocker; off by default to avoid breaking OAuth sign-ins or site scripts.')}
         control={<Switch aria-label="uBlock Origin" checked={ublock}
           onCheckedChange={v => save({ setting: 'ublock', value: v })} />} />
       {addons.map(addon => (

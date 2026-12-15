@@ -33,6 +33,12 @@ type Answers = {
   address: PromiseSettledResult<Awaited<ReturnType<typeof api.exitAddress>>>
 }
 
+/** Runnable CLI command for an installed harness: the executable name from its
+ *  login command (e.g. `claude` from `claude auth login`), falling back to id. */
+export function harnessCommand(h: { id: string; login: string }): string {
+  return h.login.trim().split(/\s+/)[0] || h.id
+}
+
 function worded(profileId: string, { profile, harnesses, usage, address }: Answers): GreetingFacts {
   const out: GreetingFacts = { profile: profileId }
   if (profile.status === 'fulfilled') {
@@ -45,7 +51,9 @@ function worded(profileId: string, { profile, harnesses, usage, address }: Answe
     out.exit = [EXIT_NAME[p.exit], ...where].filter(Boolean).join(SEP)
   }
   if (harnesses.status === 'fulfilled') {
-    out.harnesses = harnesses.value.harnesses.filter(h => h.installed !== null).map(h => h.title)
+    const installed = harnesses.value.harnesses.filter(h => h.installed !== null)
+    out.harnesses = installed.map(h => h.title)
+    out.commands = Array.from(new Set(installed.map(harnessCommand).filter(Boolean)))
   }
   const up = usage.status === 'fulfilled' ? usage.value.machines[profileId]?.up : undefined
   if (up !== undefined) out.uptime = uptimeWords(up)

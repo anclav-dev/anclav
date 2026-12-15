@@ -89,7 +89,7 @@ mod tests {
         let mut rng = StdRng::seed_from_u64(19);
         let tpl = ProfileTemplate {
             id: TemplateId::generate(&mut rng),
-            name: TemplateName::parse("Antidetect").unwrap(),
+            name: TemplateName::parse("Isolated").unwrap(),
             location: Location::Local,
             encrypted: false,
             exit: TemplateExit::System,

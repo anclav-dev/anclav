@@ -263,12 +263,96 @@ rm -f "$ARCHIVE_PATH"
 
 if [[ "$FORMAT" == "dmg" ]]; then
   ln -s /Applications "${STAGE_DIR}/Applications"
+  BG_SCRIPT="${SCRIPT_DIR}/dmg-background.py"
+  BG_FILE=""
+  if [[ -f "$BG_SCRIPT" ]] && python3 -c "import PIL" >/dev/null 2>&1; then
+    mkdir -p "${STAGE_DIR}/.background"
+    if command -v tiffutil >/dev/null 2>&1; then
+      BG_NAME="background.tiff"
+    else
+      BG_NAME="background.png"
+    fi
+    python3 "$BG_SCRIPT" "${STAGE_DIR}/.background/${BG_NAME}"
+    BG_FILE="${BG_NAME}"
+  fi
+
+  RW_DMG="${TMP_DIR}/anclav-rw.dmg"
   hdiutil create \
     -volname "anclav" \
     -srcfolder "$STAGE_DIR" \
+    -fs HFS+ \
+    -fsargs "-c c=64,a=16,e=16" \
     -ov \
+    -format UDRW \
+    "$RW_DMG" >/dev/null
+
+  ATTACH_OUT="$(hdiutil attach -readwrite -noverify -noautoopen "$RW_DMG")"
+  ATTACH_DEV="$(printf '%s\n' "$ATTACH_OUT" | awk '/^\/dev\// { print $1; exit }')"
+  MOUNT_DIR="$(printf '%s\n' "$ATTACH_OUT" | sed -n 's/.*\(\/Volumes\/.*\)$/\1/p' | head -n 1)"
+  if [[ -z "$ATTACH_DEV" || -z "$MOUNT_DIR" || ! -d "$MOUNT_DIR" ]]; then
+    echo "release-artifacts: failed to attach RW DMG" >&2
+    exit 1
+  fi
+  cleanup_dmg() {
+    if [[ -n "${ATTACH_DEV:-}" ]]; then
+      hdiutil detach "$ATTACH_DEV" -force >/dev/null 2>&1 || true
+    fi
+    rm -rf "$TMP_DIR"
+  }
+  trap cleanup_dmg EXIT
+
+  if [[ -n "$BG_FILE" && -d "${MOUNT_DIR}/.background" ]]; then
+    chflags hidden "${MOUNT_DIR}/.background" 2>/dev/null || true
+    if command -v SetFile >/dev/null 2>&1; then
+      SetFile -a V "${MOUNT_DIR}/.background" 2>/dev/null || true
+    fi
+  fi
+
+  if command -v osascript >/dev/null 2>&1; then
+    osascript - "$MOUNT_DIR" "$BG_FILE" <<'APPLESCRIPT'
+on run argv
+  set mountPath to item 1 of argv
+  set bgName to item 2 of argv
+  set mountAlias to (POSIX file mountPath) as alias
+  tell application "Finder"
+    open mountAlias
+    delay 0.8
+    set win to front Finder window
+    set current view of win to icon view
+    set toolbar visible of win to false
+    set statusbar visible of win to false
+    set pathbar visible of win to false
+    set the bounds of win to {220, 160, 760, 528}
+    set viewOptions to the icon view options of win
+    set arrangement of viewOptions to not arranged
+    set icon size of viewOptions to 112
+    set text size of viewOptions to 13
+    if bgName is not "" then
+      set bgAlias to (POSIX file (mountPath & "/.background/" & bgName)) as alias
+      set background picture of viewOptions to bgAlias
+    end if
+    set position of item "anclav.app" of win to {145, 142}
+    set position of item "Applications" of win to {395, 142}
+    update mountAlias without registering applications
+    delay 1.5
+    close win
+  end tell
+end run
+APPLESCRIPT
+  fi
+
+  sync
+  rm -rf "${MOUNT_DIR}/.fseventsd" "${MOUNT_DIR}/.Trashes" 2>/dev/null || true
+  chmod -Rf go-w "$MOUNT_DIR" 2>/dev/null || true
+  hdiutil detach "$ATTACH_DEV" >/dev/null 2>&1 || hdiutil detach "$ATTACH_DEV" -force >/dev/null
+  ATTACH_DEV=""
+
+  hdiutil convert \
+    "$RW_DMG" \
     -format UDZO \
-    "$ARCHIVE_PATH" >/dev/null
+    -imagekey zlib-level=9 \
+    -ov \
+    -o "$ARCHIVE_PATH" >/dev/null
 else
   ditto -c -k --sequesterRsrc --keepParent "${STAGE_DIR}/anclav.app" "$ARCHIVE_PATH"
 fi

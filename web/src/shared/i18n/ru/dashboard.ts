@@ -73,8 +73,8 @@ export const ruDashboard: Record<string, string> = {
   'Paste a proxy URL or host:port:user:pass; saved automatically when you create the profile.':
     'Вставьте URL прокси или host:port:user:pass; сохранится автоматически при создании профиля.',
   'Choose a WireGuard .conf file': 'Выберите файл WireGuard (.conf)',
-  "Encrypted disk on this computer; key kept in this computer's secret store.":
-    'Зашифрованный диск на этом компьютере; ключ хранится в хранилище секретов этого компьютера.',
-  "Encrypted disk on the server; key kept in this computer's secret store.":
-    'Зашифрованный диск на сервере; ключ хранится в хранилище секретов этого компьютера.',
+  "Encrypts only this environment's files; key kept in this computer's secret store.":
+    'Шифрует только файлы этой среды; ключ хранится в системном хранилище ключей этого компьютера.',
+  "Encrypts this environment's files on the server; key kept in this computer's secret store.":
+    'Шифрует файлы этой среды на сервере; ключ хранится в системном хранилище ключей этого компьютера.',
 }

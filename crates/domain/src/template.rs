@@ -1,6 +1,6 @@
 //! User-saved profile templates for 1-click profile creation.
 //! Each template captures location, encryption, network exit, real hardware
-//! resources, browser module quick settings, and fake-device persona opt-in.
+//! resources, browser module quick settings, and isolated device-identity opt-in.
 
 use std::fmt;
 
@@ -244,7 +244,7 @@ mod tests {
         let mut rng = StdRng::seed_from_u64(22);
         let tpl = ProfileTemplate {
             id: TemplateId::generate(&mut rng),
-            name: TemplateName::parse("Antidetect EU").unwrap(),
+            name: TemplateName::parse("Isolated EU").unwrap(),
             location: Location::Local,
             encrypted: false,
             exit: TemplateExit::Saved {

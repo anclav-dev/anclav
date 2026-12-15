@@ -37,7 +37,7 @@ pub enum Code {
     NotRunning,
     /// The profile lives on a server; this action is only available for local profiles.
     OnServer,
-    /// The remote server cannot spoof ARM64 `MIDR_EL1` for a persona-enabled profile; `name`.
+    /// The remote server cannot configure custom ARM64 `MIDR_EL1` for a profile with custom device identity enabled; `name`.
     ServerCpuSpoofUnsupported,
     ServerNotFound,
     /// The server's last check found something missing; `name`.

@@ -196,10 +196,13 @@ export function ProfileTopBar({
   const memUse = useUsage()?.machines[profileId]
   const [renaming, setRenaming] = useState(false)
   const [appearanceOpen, setAppearanceOpen] = useState(false)
-  const [connectOpen, setConnectOpen] = useState(false)
+  const [connectState, setConnectState] = useState<{ open: boolean; appId?: string }>({ open: false })
   const [askingBrowser, setAskingBrowser] = useState(false)
   const [nameEl, setNameEl] = useState<HTMLElement | null>(null)
-  const closeConnect = useCallback(() => setConnectOpen(false), [])
+  const openConnect = useCallback((initialAppId?: string) => {
+    setConnectState({ open: true, appId: initialAppId })
+  }, [])
+  const closeConnect = useCallback(() => setConnectState({ open: false }), [])
 
   useMachineToggleShortcut(view.action === 'stop' ? guard.stop : act, view.busy)
 
@@ -255,7 +258,7 @@ export function ProfileTopBar({
               onFiles={onFiles} onBrowser={handleBrowser}
               onTerminal={onTerminal} onConfigure={onConfigure} onStart={act} onRestart={guard.restart} onStop={guard.stop}
               onRename={() => setRenaming(true)} onEditAppearance={() => setAppearanceOpen(true)}
-              onOpenConnectDialog={() => setConnectOpen(true)} onModules={onModules} onCustomizeHub={onCustomizeHub}
+              onOpenConnectDialog={openConnect} onModules={onModules} onCustomizeHub={onCustomizeHub}
               onDeleted={onDeleted} onCloned={onCloned}
             />
             <ProfileAppearancePopover profile={liveProfile} open={appearanceOpen} anchor={nameEl} onOpenChange={setAppearanceOpen} />
@@ -263,7 +266,13 @@ export function ProfileTopBar({
         ) : null}
       </div>
       {guard.dialog}
-      <ConnectDialogHost profileId={profileId} open={connectOpen} onClose={closeConnect} onOpenProviders={onOpenProviders} />
+      <ConnectDialogHost
+        profileId={profileId}
+        open={connectState.open}
+        initialAppId={connectState.appId}
+        onClose={closeConnect}
+        onOpenProviders={onOpenProviders}
+      />
       <BrowserUpdateDialog open={askingBrowser} onClose={() => setAskingBrowser(false)} onRestart={guard.restart} onOpen={openBrowserNow} />
     </>
   )

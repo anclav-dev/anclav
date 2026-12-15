@@ -164,12 +164,12 @@ export const zhBrowser: Record<string, string> = {
   'Standard adds per-profile noise; Off uses honest Linux output without injected noise.':
     '“标准”为每个配置注入独立噪声；“关闭”使用原始 Linux 输出，不注入噪声。',
   'Standard noise': '标准噪声',
-  'No noise (honest)': '无噪声（原始输出）',
+  'Off (native output)': '关闭（原生输出）',
   'Custom': '自定义',
   'Extensions': '扩展程序',
   'Add extension': '添加扩展程序',
-  'Bundled ad blocker; off by default so verification challenges are not interrupted.':
-    '内置广告拦截器；默认关闭，避免干扰人机验证流程。',
+  'Bundled ad blocker; off by default to avoid breaking OAuth sign-ins or site scripts.':
+    '内置广告拦截器；默认关闭，避免影响 OAuth 登录或网站脚本正常运行。',
   'Version {version}': '版本 {version}',
   'Remove {name}': '移除 {name}',
   'Remove {name}?': '移除 {name}？',

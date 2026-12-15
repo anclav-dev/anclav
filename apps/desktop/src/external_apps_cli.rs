@@ -251,50 +251,53 @@ pub(super) fn run_herdr_with_timeout(
     Ok(())
 }
 
+fn spawn_detached(bin: &Path, args: &[String], reaper: &str, title: &str) -> CommandResult<()> {
+    let mut child = Command::new(bin)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|_| launch_failed(title))?;
+    let _ = std::thread::Builder::new().name(reaper.into()).spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
+}
+
 /// Invokes the direct CLI for `cmux` (spawned) or `herdr` (`hc machine add`).
 pub(super) fn launch_cli(app_id: &str, cli_path: &Path, ssh_alias: &str, title: &str) -> CommandResult<()> {
     let args = cli_args(app_id, ssh_alias)?;
     match app_id {
-        "cmux" => {
-            let mut child = Command::new(cli_path)
-                .args(&args)
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-                .map_err(|_| launch_failed(title))?;
-            let _ = std::thread::Builder::new()
-                .name("cmux-reap".into())
-                .spawn(move || {
-                    let _ = child.wait();
-                });
-            Ok(())
-        }
+        "cmux" => spawn_detached(cli_path, &args, "cmux-reap", title),
         "herdr" => run_herdr_with_timeout(cli_path, &args, title, HERDR_TIMEOUT),
         _ => Err(CommandError::internal("app has no CLI launch")),
     }
 }
 
-#[cfg(target_os = "macos")]
-pub(super) fn open_uri(bundle: &Path, uri: &str, title: &str) -> CommandResult<()> {
-    let status = Command::new(OPEN_BIN)
-        .arg("-a")
-        .arg(bundle)
-        .arg("--")
-        .arg(uri)
-        .status()?;
-    if !status.success() {
-        return Err(launch_failed(title));
-    }
-    Ok(())
+/// Returns the fixed, allowlisted CLI binary inside a macOS `.app` bundle for
+/// VS Code–family editors when present and executable.
+#[cfg(any(target_os = "macos", test))]
+pub(super) fn macos_bundle_cli(app_id: &str, bundle: &Path) -> Option<PathBuf> {
+    let rel = match app_id {
+        "vscodium" => "Contents/Resources/app/bin/codium",
+        "vscode" => "Contents/Resources/app/bin/code",
+        "cursor" => "Contents/Resources/app/bin/cursor",
+        "windsurf" => "Contents/Resources/app/bin/windsurf",
+        "kiro" => "Contents/Resources/app/bin/kiro",
+        "antigravity" => "Contents/Resources/app/bin/antigravity",
+        _ => return None,
+    };
+    let candidate = bundle.join(rel);
+    is_executable_file(&candidate).then_some(candidate)
 }
 
-/// Converts a macOS editor URL-handler URI (`{scheme}://vscode-remote/...`)
-/// into the `vscode-remote://...` folder URI expected by Linux editor CLIs
-/// (`code --folder-uri`, `cursor --folder-uri`, etc.). Preserves URIs that are
-/// already `vscode-remote://...` or use another scheme (e.g. `zed://...`).
-#[cfg(any(not(target_os = "macos"), test))]
-pub(super) fn linux_folder_uri(uri: &str) -> String {
+/// Converts an editor URL-handler URI (`{scheme}://vscode-remote/...`) into the
+/// `vscode-remote://...` folder URI expected by VS Code–family CLIs
+/// (`code --folder-uri`, `codium --folder-uri`, `cursor --folder-uri`, etc.).
+/// Preserves URIs that are already `vscode-remote://...` or use another scheme
+/// (e.g. `zed://...`).
+pub(super) fn folder_uri(uri: &str) -> String {
     if let Some((scheme, rest)) = uri.split_once("://vscode-remote/")
         && !scheme.is_empty()
         && !scheme.contains('/')
@@ -304,10 +307,9 @@ pub(super) fn linux_folder_uri(uri: &str) -> String {
     uri.to_owned()
 }
 
-/// Builds the Linux CLI argument list for opening a remote editor URI.
-#[cfg(any(not(target_os = "macos"), test))]
-pub(super) fn linux_open_uri_args(uri: &str) -> Vec<String> {
-    let converted = linux_folder_uri(uri);
+/// Builds the CLI argument list for opening a remote editor URI.
+pub(super) fn open_uri_args(uri: &str) -> Vec<String> {
+    let converted = folder_uri(uri);
     if converted.starts_with("vscode-remote://") {
         vec!["--folder-uri".to_owned(), converted]
     } else {
@@ -315,22 +317,71 @@ pub(super) fn linux_open_uri_args(uri: &str) -> Vec<String> {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
-pub(super) fn open_uri(bin: &Path, uri: &str, title: &str) -> CommandResult<()> {
-    let mut cmd = Command::new(bin);
-    cmd.args(linux_open_uri_args(uri));
-    let mut child = cmd
+#[cfg(target_os = "macos")]
+fn activate_bundle(bundle: &Path) {
+    let _ = Command::new(OPEN_BIN)
+        .arg("-a")
+        .arg(bundle)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+}
+
+#[cfg(target_os = "macos")]
+const CLI_HANDOFF_WAIT: Duration = Duration::from_millis(800);
+
+#[cfg(target_os = "macos")]
+fn spawn_handoff(bin: &Path, args: &[String], title: &str) -> CommandResult<()> {
+    let mut child = Command::new(bin)
+        .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
         .map_err(|_| launch_failed(title))?;
+    let deadline = Instant::now() + CLI_HANDOFF_WAIT;
+    while Instant::now() < deadline {
+        match child.try_wait() {
+            Ok(Some(_)) => return Ok(()),
+            Ok(None) => std::thread::sleep(Duration::from_millis(25)),
+            Err(_) => break,
+        }
+    }
     let _ = std::thread::Builder::new()
         .name("ext-app-reap".into())
         .spawn(move || {
             let _ = child.wait();
         });
     Ok(())
+}
+
+#[cfg(target_os = "macos")]
+pub(super) fn open_uri(app_id: &str, bundle: &Path, uri: &str, title: &str) -> CommandResult<()> {
+    let args = open_uri_args(uri);
+    if args.first().is_some_and(|arg| arg == "--folder-uri")
+        && let Some(cli_bin) = macos_bundle_cli(app_id, bundle)
+    {
+        spawn_handoff(&cli_bin, &args, title)?;
+        activate_bundle(bundle);
+        return Ok(());
+    }
+    let status = Command::new(OPEN_BIN)
+        .arg("-a")
+        .arg(bundle)
+        .arg("--")
+        .arg(uri)
+        .status()?;
+    if !status.success() {
+        return Err(launch_failed(title));
+    }
+    activate_bundle(bundle);
+    Ok(())
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(super) fn open_uri(_app_id: &str, bin: &Path, uri: &str, title: &str) -> CommandResult<()> {
+    spawn_detached(bin, &open_uri_args(uri), "ext-app-reap", title)
 }
 
 #[cfg(target_os = "macos")]
@@ -344,16 +395,5 @@ pub(super) fn open_bundle(bundle: &Path, title: &str) -> CommandResult<()> {
 
 #[cfg(not(target_os = "macos"))]
 pub(super) fn open_bundle(bin: &Path, title: &str) -> CommandResult<()> {
-    let mut child = Command::new(bin)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|_| launch_failed(title))?;
-    let _ = std::thread::Builder::new()
-        .name("ext-app-reap".into())
-        .spawn(move || {
-            let _ = child.wait();
-        });
-    Ok(())
+    spawn_detached(bin, &[], "ext-app-reap", title)
 }

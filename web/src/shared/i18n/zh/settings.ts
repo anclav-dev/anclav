@@ -221,5 +221,4 @@ export const zhSettings: Record<string, string> = {
   'Opened by the main action button in a running profile.': '在运行中的配置文件中点击主操作按钮时打开。',
   'Automatic': '自动',
   'Editors': '编辑器',
-  'AI managers': 'AI 管理器',
 }

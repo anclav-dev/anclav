@@ -1,14 +1,15 @@
-/* The greeting a new shell opens with: the Tall Monolith · Sharp mark and a
-   few facts of the profile, drawn into the terminal's own screen before the
-   shell's first output (the core keeps it with the shell's past,
-   `terminal_open`). Nothing of it is sent into the machine: it is host-side
-   text only. Pure: the facts come in already worded (`greeting-facts.ts`
-   makes them), the colours from the terminal's theme. Beside the mark when
-   there is room, else the compact `anclav` label with the facts below it.
-   All of its text is English, whatever the interface language: it is the
-   machine's own screen, and the facts come in worded in English too
-   (`greeting-facts.ts`). The wordmark stands beside the mark's last row, so
-   six facts at most are shown. */
+/* The greeting a new shell opens with: the Tall Monolith mark rendered with
+   pure ANSI background-color cells (no Unicode block glyphs, so macOS
+   Terminal.app, iTerm2, Ghostty and xterm.js draw solid seamless edges without
+   inter-row stripes) and a few facts of the profile, drawn into the terminal's
+   own screen before the shell's first output (the core keeps it with the
+   shell's past, `terminal_open`). Nothing of it is sent into the machine: it
+   is host-side text only. Pure: the facts come in already worded
+   (`greeting-facts.ts` makes them), the colours from the terminal's theme.
+   Beside the mark when there is room, else the compact `anclav` label with
+   the facts below it. All of its text is English, whatever the interface
+   language: it is the machine's own screen, and the facts come in worded in
+   English too (`greeting-facts.ts`). */
 import type { TerminalColours } from './themes'
 
 export type GreetingFacts = {
@@ -21,6 +22,8 @@ export type GreetingFacts = {
   exit?: string
   /** The installed harnesses' names. */
   harnesses?: readonly string[]
+  /** Runnable CLI commands for installed harnesses (e.g. `['claude', 'codex']`). */
+  commands?: readonly string[]
   /** «2 h 5 min». */
   uptime?: string
 }
@@ -28,26 +31,32 @@ export type GreetingFacts = {
 /** Below this many columns the mark is one line and the facts go under it. */
 export const NARROW_BELOW = 60
 
-type MarkPart = { text: string; tone: 'frame' | 'cut' | 'cutBottom' | 'cutTop' }
+type MarkRun = { width: number; tone: 'frame' | 'empty' | 'cut' }
 
-/** Tall Monolith · Sharp (16 cols × 7 rows, near-square in ~1:2 monospace
- *  terminal cells matching `AnclavLogo.astro` viewBox 0 0 32 32): 4-col side
- *  walls, 1.5-row top/bottom walls, 8×4 inner hole, and a flush 4-col × 2-row
- *  orange square centered on the right wall. */
-const MARK: readonly (readonly MarkPart[])[] = [
-  [{ text: '████████████████', tone: 'frame' }],
-  [{ text: '████▀▀▀▀▀▀▀▀████', tone: 'frame' }],
-  [{ text: '████        ', tone: 'frame' }, { text: '▄▄▄▄', tone: 'cutBottom' }],
-  [{ text: '████        ', tone: 'frame' }, { text: '████', tone: 'cut' }],
-  [{ text: '████        ', tone: 'frame' }, { text: '▀▀▀▀', tone: 'cutTop' }],
-  [{ text: '████▄▄▄▄▄▄▄▄████', tone: 'frame' }],
-  [{ text: '████████████████', tone: 'frame' }],
+/** Tall Monolith (16 cols × 8 rows, matching `wordmark.tsx` viewBox 0 0 32 32):
+ *  4-col side walls, 2-row top/bottom walls (uniform thickness at ~1:2 cell
+ *  aspect), 8×4 hollow center, and a centered 4×2 flush orange square on the
+ *  right wall. Pure background-colored spaces eliminate inter-row gaps. */
+const MARK: readonly (readonly MarkRun[])[] = [
+  [{ width: 16, tone: 'frame' }],
+  [{ width: 16, tone: 'frame' }],
+  [{ width: 4, tone: 'frame' }, { width: 8, tone: 'empty' }, { width: 4, tone: 'frame' }],
+  [{ width: 4, tone: 'frame' }, { width: 8, tone: 'empty' }, { width: 4, tone: 'cut' }],
+  [{ width: 4, tone: 'frame' }, { width: 8, tone: 'empty' }, { width: 4, tone: 'cut' }],
+  [{ width: 4, tone: 'frame' }, { width: 8, tone: 'empty' }, { width: 4, tone: 'frame' }],
+  [{ width: 16, tone: 'frame' }],
+  [{ width: 16, tone: 'frame' }],
 ]
+/** Number of rows drawn by the wide-layout monolith mark. */
+export const MARK_ROWS = MARK.length
+
 const WORDMARK = 'anclav'
 const MARK_WIDTH = 16
 const GAP = 4
 const LABEL_GAP = 2
 const ELLIPSIS = '…'
+const HINT_PREFIX = '  ·  run '
+const MIN_HINT_ROOM = HINT_PREFIX.length + 2
 
 /** A fact's parts, as `greeting-facts.ts` joins them. */
 const PART_SEPARATOR = ' · '
@@ -87,6 +96,12 @@ function line(text: string, max: number): string {
   return chars.slice(0, Math.max(0, max - 1)).join('') + ELLIPSIS
 }
 
+function sanitizeCommands(commands?: readonly string[]): string[] {
+  return (commands ?? [])
+    .map(cmd => Array.from(cmd).filter(c => !isControl(c)).join('').trim())
+    .filter(Boolean)
+}
+
 type Row = { label: string; value: string }
 
 function rows(facts: GreetingFacts): Row[] {
@@ -101,25 +116,30 @@ function rows(facts: GreetingFacts): Row[] {
   return all.flatMap(([label, value]) => (value ? [{ label, value }] : []))
 }
 
-function drawMarkRow(parts: readonly MarkPart[], frame: Rgb | null, cut: Rgb | null): string {
-  const frameFg = fg(frame)
-  const frameBg = bg(frame)
-  const cutFg = fg(cut)
-  return parts.map(part => {
-    switch (part.tone) {
-      case 'frame': return `${frameFg}${part.text}${RESET}`
-      case 'cut': return `${cutFg}${part.text}${RESET}`
-      case 'cutBottom':
-      case 'cutTop':
-        return `${frameBg}${cutFg}${part.text}${RESET}`
+function drawMarkRow(runs: readonly MarkRun[], frame: Rgb | null, cut: Rgb | null): string {
+  const fill = (colour: Rgb | null, width: number) =>
+    colour ? `${bg(colour)}${' '.repeat(width)}${RESET}` : '█'.repeat(width)
+  return runs.map(run => {
+    switch (run.tone) {
+      case 'frame': return fill(frame, run.width)
+      case 'cut': return fill(cut, run.width)
+      case 'empty': return ' '.repeat(run.width)
     }
   }).join('')
+}
+
+function wordmarkLine(wordmark: string, commands: readonly string[], room: number): string {
+  if (!commands.length) return wordmark
+  const hintRoom = room - WORDMARK.length
+  if (hintRoom < MIN_HINT_ROOM) return wordmark
+  return `${wordmark}${DIM}${line(`${HINT_PREFIX}${commands.join(PART_SEPARATOR)}`, hintRoom)}${RESET}`
 }
 
 /** The greeting for a screen `columns` wide, with ANSI colours; every line ends
  *  with CR LF, and one empty line follows the last. */
 export function greeting(facts: GreetingFacts, columns: number, theme: TerminalColours): string {
   const facing = rows(facts)
+  const commands = sanitizeCommands(facts.commands)
   const labelWidth = Math.max(0, ...facing.map(r => Array.from(r.label).length)) + LABEL_GAP
   const frame = rgb(theme.mark?.[0] ?? theme.foreground)
   const cut = rgb(theme.mark?.[1] ?? theme.accent[1])
@@ -135,16 +155,20 @@ export function greeting(facts: GreetingFacts, columns: number, theme: TerminalC
   }
 
   if (columns < NARROW_BELOW) {
-    return [wordmark, ...facing.map(r => fact(r, columns - 1))].join('\r\n') + '\r\n\r\n'
+    const narrowRoom = Math.max(1, columns - 1)
+    const out = [wordmark, ...facing.map(r => fact(r, narrowRoom))]
+    if (commands.length) out.push(`${DIM}${line(`run ${commands.join(PART_SEPARATOR)}`, narrowRoom)}${RESET}`)
+    return out.join('\r\n') + '\r\n\r\n'
   }
-  // The facts from the top; the lowercase `anclav` wordmark in their column on
-  // the monolith's last row.
+  // Six facts from the top, breathing row, then the lowercase `anclav` wordmark
+  // (plus installed agent quick-run hint) flush with the monolith's last row.
   const last = MARK.length - 1
-  const out = MARK.map((parts, i) => {
-    const drawn = drawMarkRow(parts, frame, cut)
+  const sideRoom = columns - MARK_WIDTH - GAP - 1
+  const out = MARK.map((runs, i) => {
+    const drawn = drawMarkRow(runs, frame, cut)
     const beside = i === last
-      ? wordmark
-      : facing[i] && fact(facing[i], columns - MARK_WIDTH - GAP - 1)
+      ? wordmarkLine(wordmark, commands, sideRoom)
+      : facing[i] && fact(facing[i], sideRoom)
     return beside ? `${drawn}${' '.repeat(GAP)}${beside}` : drawn
   })
   return out.join('\r\n') + '\r\n\r\n'

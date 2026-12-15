@@ -197,7 +197,7 @@ function FingerprintCard({ rows }: { rows: BrowserRowsCtx }) {
         control={<OptionSelect label={t('Noise mode')} className="w-48" value={preset}
           options={[
             { value: 'standard', label: t('Standard noise') },
-            { value: 'off', label: t('No noise (honest)') },
+            { value: 'off', label: t('Off (native output)') },
             ...(preset === 'custom' ? [{ value: 'custom', label: t('Custom') }] : []),
           ]}
           onChange={v => {

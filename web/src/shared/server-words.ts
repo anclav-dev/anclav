@@ -16,7 +16,7 @@ export type ServerErrorCode =
 export function serverErrorWords(code: ServerErrorCode, p: Record<string, string>): string {
   switch (code) {
     case 'onServer': return t('This is not available on a server yet.')
-    case 'serverCpuSpoofUnsupported': return t('«{name}» does not support CPU persona spoofing (requires arm64 Linux 6.15+).', p)
+    case 'serverCpuSpoofUnsupported': return t('«{name}» does not support custom CPU identity (requires arm64 Linux 6.15+).', p)
     case 'serverNotFound': return t('This server is not there any more.')
     case 'serverUnusable': return t('Machines cannot run on «{name}»: check the server first.', p)
     case 'serverInUse': return t('Profiles live on this server ({profiles}): delete them first.', p)

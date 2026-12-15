@@ -1,6 +1,6 @@
 [package]
 name = "anclav-domain"
-description = "Profiles and their fake devices: pure types, validation and generation, no I/O."
+description = "Profiles and their isolated device identities: pure types, validation and generation, no I/O."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -3,7 +3,7 @@
    after a prompt. Loads no xterm. */
 import type { TerminalSettings } from '~/shared/api'
 
-import { greeting, type GreetingFacts } from './greeting'
+import { greeting, MARK_ROWS, type GreetingFacts } from './greeting'
 import { themeColours } from './themes'
 
 const PROMPT = '\u001b[1;32madmin@debian-4f1c\u001b[0m:\u001b[1;34m~/project\u001b[0m$ '
@@ -24,15 +24,16 @@ const GREETING_FACTS: GreetingFacts = {
   profile: 'Work',
   device: 'admin@debian-4f1c',
   hardware: 'Neoverse-N1 · 4 cores · 4 GB',
-  exit: 'SOCKS5 proxy · 203.0.•.• · Germany',
+  exit: 'SOCKS5 proxy · 203.0.•.• · Japan',
   harnesses: ['Claude Code', 'Codex CLI'],
+  commands: ['claude', 'codex'],
   uptime: '2 h 5 min',
 }
 
 /** The lines kept under the greeting: the palette, the weights, the prompt. */
 const AFTER_GREETING = [LINES[1], LINES[2], LINES[3], PROMPT]
 /** The greeting's rows: the mark, and the empty line after it. */
-const GREETING_ROWS = 8
+const GREETING_ROWS = MARK_ROWS + 1
 
 /** The sample, as the shell would write it; the last line has no end, the
  *  cursor stands there. With the greeting on, it opens the screen. */

@@ -72,8 +72,8 @@ export const zhDashboard: Record<string, string> = {
   'Paste a proxy URL or host:port:user:pass; saved automatically when you create the profile.':
     '粘贴代理 URL 或 host:port:user:pass；创建配置文件时会自动保存。',
   'Choose a WireGuard .conf file': '选择 WireGuard .conf 文件',
-  "Encrypted disk on this computer; key kept in this computer's secret store.":
-    '加密此电脑上的磁盘；密钥保存在此电脑的密钥存储中。',
-  "Encrypted disk on the server; key kept in this computer's secret store.":
-    '加密服务器上的磁盘；密钥保存在此电脑的密钥存储中。',
+  "Encrypts only this environment's files; key kept in this computer's secret store.":
+    '仅加密此环境的文件；密钥保存在此电脑的密钥存储中。',
+  "Encrypts this environment's files on the server; key kept in this computer's secret store.":
+    '加密此环境在服务器上的文件；密钥保存在此电脑的密钥存储中。',
 }

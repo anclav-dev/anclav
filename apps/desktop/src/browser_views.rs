@@ -93,10 +93,10 @@ impl BrowserView {
     }
 }
 
-/// The browser's spoofed screen limits and initial window geometry (ADR 0013).
+/// The browser's virtual screen limits and initial window geometry (ADR 0013).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct ShownWindow {
-    /// The spoofed monitor size (`screen.width`, `screen.height`).
+    /// The virtual monitor size (`screen.width`, `screen.height`).
     pub screen: (u16, u16),
     /// The maximum available screen area (`screen.availWidth`, `screen.availHeight`):
     /// live VNC resizing is strictly clamped to `<= avail` so `outer <= avail <= screen`.

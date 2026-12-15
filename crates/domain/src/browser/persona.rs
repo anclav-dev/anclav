@@ -92,8 +92,8 @@ pub struct BrowserPersona {
     /// The tabs and windows open when it closed come back at its start.
     pub(super) restore_session: bool,
     pub(super) theme: BrowserTheme,
-    /// Whether the bundled uBlock Origin extension is loaded (default off so
-    /// verification challenges are not interfered with unless desired).
+    /// Whether the bundled uBlock Origin extension is loaded (default off to
+    /// avoid breaking OAuth sign-ins or site scripts unless desired).
     pub(super) ublock_enabled: bool,
     /// Strict per-profile opt-in allowing host MCP agents to inspect screenshots
     /// and send native RFB/X11 input to this profile's browser (ADR 0031, default off).

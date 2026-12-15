@@ -55,11 +55,11 @@ export function EncryptDiskDialog({ profile, open, onClose, onEncrypted }: {
       onClose()
       if (updated.cleanupWarnings && updated.cleanupWarnings.length > 0) {
         showToast(
-          t('Disk encrypted, but some unencrypted leftovers could not be removed. Check the profile folder.'),
+          t('Environment encrypted, but some unencrypted leftovers could not be removed. Check the profile folder.'),
           'error',
         )
       } else {
-        showToast(t('Disk encrypted'), 'success')
+        showToast(t('Environment encrypted'), 'success')
       }
     } catch (e: unknown) {
       showError(e)
@@ -75,7 +75,7 @@ export function EncryptDiskDialog({ profile, open, onClose, onEncrypted }: {
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <LockIcon className="size-4 text-muted-foreground" aria-hidden />
-            {t('Encrypt disk')}
+            {t('Encrypt environment')}
           </DialogTitle>
         </DialogHeader>
         <DialogPanel>
@@ -108,7 +108,7 @@ export function EncryptDiskDialog({ profile, open, onClose, onEncrypted }: {
           <Button variant="ghost" disabled={encrypting} onClick={onClose}>{t('Cancel')}</Button>
           <Button disabled={encrypting} onClick={() => void encrypt()}>
             {encrypting ? <Spinner /> : null}
-            {encrypting ? t('Encrypting…') : running ? t('Stop & encrypt') : t('Encrypt disk')}
+            {encrypting ? t('Encrypting…') : running ? t('Stop & encrypt') : t('Encrypt environment')}
           </Button>
         </DialogFooter>
       </DialogPopup>

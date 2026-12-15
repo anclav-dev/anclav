@@ -85,7 +85,7 @@ impl<'a, S: ProfileStore, H: HostInfo, V: SecretVault> ProfileService<'a, S, H, 
         )
     }
 
-    /// As [`Self::create_in_folder`], opting in or out of the fake-device persona module.
+    /// As [`Self::create_in_folder`], opting in or out of the isolated device-identity module.
     pub fn create_in_folder_with_persona(
         &self,
         name: &str,
@@ -224,13 +224,13 @@ impl<'a, S: ProfileStore, H: HostInfo, V: SecretVault> ProfileService<'a, S, H, 
         )
     }
 
-    /// Enables or disables the optional fake-device persona module; a running
+    /// Enables or disables the optional isolated device-identity module; a running
     /// machine applies the change at its next start.
     pub fn set_persona_enabled(&self, id: &ProfileId, enabled: bool) -> Result<Profile, AppError> {
         changed(update(self.store, id, |profile| {
             if enabled && profile.is_direct_host() {
                 return Err(AppError::DirectHostUnsupported {
-                    feature: "device persona spoofing",
+                    feature: "Device Identity",
                 });
             }
             profile.persona_enabled = enabled;

@@ -164,12 +164,12 @@ export const esBrowser: Record<string, string> = {
   'Standard adds per-profile noise; Off uses honest Linux output without injected noise.':
     'Estándar añade ruido por perfil; Desactivado usa la salida real de Linux sin ruido inyectado.',
   'Standard noise': 'Ruido estándar',
-  'No noise (honest)': 'Sin ruido (real)',
+  'Off (native output)': 'Desactivado (salida nativa)',
   'Custom': 'Personalizado',
   'Extensions': 'Extensiones',
   'Add extension': 'Añadir extensión',
-  'Bundled ad blocker; off by default so verification challenges are not interrupted.':
-    'Bloqueador de anuncios integrado; desactivado por defecto para no interferir con verificaciones.',
+  'Bundled ad blocker; off by default to avoid breaking OAuth sign-ins or site scripts.':
+    'Bloqueador de anuncios integrado; desactivado por defecto para no interrumpir inicios de sesión OAuth ni scripts del sitio.',
   'Version {version}': 'Versión {version}',
   'Remove {name}': 'Eliminar {name}',
   'Remove {name}?': '¿Eliminar {name}?',

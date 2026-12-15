@@ -212,8 +212,8 @@ mod tests {
         let svc = TemplateService::new(&store);
         let mut rng = StdRng::seed_from_u64(3);
 
-        let first = svc.save(sample_input("  Antidetect EU  "), &mut rng).unwrap();
-        assert_eq!(first.name.as_str(), "Antidetect EU");
+        let first = svc.save(sample_input("  Isolated EU  "), &mut rng).unwrap();
+        assert_eq!(first.name.as_str(), "Isolated EU");
         // Local templates preserve the chosen encryption flag.
         assert!(first.encrypted);
         assert!(first.browser_enabled);
@@ -222,8 +222,8 @@ mod tests {
         assert!(first.vault_enabled);
 
         assert!(matches!(
-            svc.save(sample_input("antidetect eu"), &mut rng),
-            Err(AppError::Template(TemplateError::DuplicateName(n))) if n == "antidetect eu"
+            svc.save(sample_input("isolated eu"), &mut rng),
+            Err(AppError::Template(TemplateError::DuplicateName(n))) if n == "isolated eu"
         ));
 
         for i in 1..TEMPLATES_MAX {

@@ -80,7 +80,7 @@ export function ProxyEditForm({ proxy, onSaved }: {
       <ConfirmDialog open={askHost} destructive title={t('Look the site names up on this computer?')}
         cancel={t('Keep it through the proxy')} action={t('Switch anyway')}
         onClose={() => setAskHost(false)} onConfirm={() => setNames('host')}>
-        {t("This computer's DNS and your internet provider will see every site name the machine visits. This can reveal the profile.")}
+        {t('Visited domains leak to your local DNS and ISP instead of staying inside the proxy exit.')}
       </ConfirmDialog>
     </SettingsGroup>
   )

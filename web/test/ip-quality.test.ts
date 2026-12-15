@@ -125,7 +125,7 @@ describe('IP quality modal & helpers', () => {
       onClose: () => {},
     }))
 
-    await waitFor(() => assert.ok(screen.getByText('Datacenter · may trigger checks')))
+    await waitFor(() => assert.ok(screen.getByText('Datacenter / Hosting IP')))
     assert.ok(screen.getByText('Database geo mismatch (possible broadcast IP)'))
     assert.ok(screen.getByText(/DE \/ US/))
 

@@ -152,8 +152,8 @@ export const ko: Record<string, string> = {
   'On this computer': '이 컴퓨터에서',
   'Through this computer': '이 컴퓨터 경유',
   'Look the site names up on this computer?': '이 컴퓨터에서 사이트 이름을 조회할까요?',
-  "This computer's DNS and your internet provider will see every site name the machine visits. This can reveal the profile.":
-    '이 컴퓨터의 DNS와 인터넷 제공업체가 머신이 방문하는 모든 사이트 이름을 볼 수 있습니다. 프로필이 노출될 수 있습니다.',
+  'Visited domains leak to your local DNS and ISP instead of staying inside the proxy exit.':
+    '방문한 도메인이 프록시 출구 안에 머무르지 않고 로컬 DNS와 인터넷 제공업체에 노출됩니다.',
   'Keep it through the proxy': '프록시 경유 유지',
   'Switch anyway': '그래도 전환',
   'Server': '서버',

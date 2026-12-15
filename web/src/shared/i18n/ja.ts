@@ -152,8 +152,8 @@ export const ja: Record<string, string> = {
   'On this computer': 'このコンピュータ上',
   'Through this computer': 'このコンピュータ経由',
   'Look the site names up on this computer?': 'このコンピュータで名前解決しますか？',
-  "This computer's DNS and your internet provider will see every site name the machine visits. This can reveal the profile.":
-    'このコンピュータの DNS と回線事業者に、マシンがアクセスするすべてのサイト名が見えます。プロファイルが特定される恐れがあります。',
+  'Visited domains leak to your local DNS and ISP instead of staying inside the proxy exit.':
+    'アクセス先のドメインがプロキシ出口内にとどまらず、ローカル DNS と回線事業者に漏えいします。',
   'Keep it through the proxy': 'プロキシ経由を維持',
   'Switch anyway': 'このまま切り替え',
   'Server': 'サーバー',

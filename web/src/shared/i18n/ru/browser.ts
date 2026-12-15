@@ -164,12 +164,12 @@ export const ruBrowser: Record<string, string> = {
   'Standard adds per-profile noise; Off uses honest Linux output without injected noise.':
     'Стандартный добавляет свой шум профилю; Без шума — честный вывод Linux без искажений.',
   'Standard noise': 'Стандартный шум',
-  'No noise (honest)': 'Без шума (честный)',
+  'Off (native output)': 'Выкл (нативный вывод)',
   'Custom': 'Свои настройки',
   'Extensions': 'Расширения',
   'Add extension': 'Добавить расширение',
-  'Bundled ad blocker; off by default so verification challenges are not interrupted.':
-    'Встроенный блокировщик рекламы; по умолчанию выключен, чтобы не мешать проверкам.',
+  'Bundled ad blocker; off by default to avoid breaking OAuth sign-ins or site scripts.':
+    'Встроенный блокировщик рекламы; по умолчанию выключен, чтобы не нарушать OAuth-вход и скрипты сайтов.',
   'Version {version}': 'Версия {version}',
   'Remove {name}': 'Удалить {name}',
   'Remove {name}?': 'Удалить {name}?',

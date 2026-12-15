@@ -51,10 +51,10 @@ export const esResources: Record<string, string> = {
   'Host: {host} free · Recommended: {recommended}': 'Equipo: {host} libre · Recomendado: {recommended}',
   'Use recommended': 'Usar recomendado',
   'Recommended: {specs}': 'Recomendado: {specs}',
-  // In-place local disk encryption (Resources → Disk encryption).
+  // In-place local disk encryption (Resources → Environment encryption).
   'Protect this profile’s disk with AES-256 encryption on this computer.':
     'Protege el disco de este perfil con cifrado AES-256 en este equipo.',
-  'Encrypt disk…': 'Cifrar disco…',
+  'Encrypt environment…': 'Cifrar entorno…',
   'Enable when creating a server profile.': 'Actívalo al crear un perfil de servidor.',
   'All files, apps, and browser data in «{name}» are preserved inside an AES-256 encrypted container on this computer.':
     'Todos los archivos, aplicaciones y datos del navegador de «{name}» se conservan dentro de un contenedor cifrado AES-256 en este equipo.',
@@ -66,9 +66,9 @@ export const esResources: Record<string, string> = {
     'Las instantáneas sin cifrar existentes de este perfil se eliminarán una vez completado el cifrado.',
   'Currently using {size} on disk.': 'Actualmente usa {size} en disco.',
   'Encrypting…': 'Cifrando…',
-  'Disk encrypted': 'Disco cifrado',
-  'Disk encrypted, but some unencrypted leftovers could not be removed. Check the profile folder.':
-    'Disco cifrado, pero no se pudieron eliminar algunos restos sin cifrar. Revisa la carpeta del perfil.',
+  'Environment encrypted': 'Entorno cifrado',
+  'Environment encrypted, but some unencrypted leftovers could not be removed. Check the profile folder.':
+    'Entorno cifrado, pero no se pudieron eliminar algunos restos sin cifrar. Revisa la carpeta del perfil.',
   // APFS CoW disk snapshots (Resources → Snapshots).
   'Snapshots': 'Instantáneas',
   'New snapshot': 'Nueva instantánea',

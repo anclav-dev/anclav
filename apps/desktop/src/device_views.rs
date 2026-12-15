@@ -40,7 +40,7 @@ pub struct Hardware {
     pub memory_mib: u32,
 }
 
-/// Reports the effective VM CPU (`Neoverse-N1` when fake-device persona is off,
+/// Reports the effective VM CPU (`Neoverse-N1` when custom device identity is off,
 /// matching `boot.rs` and `check.rs`), plus cores and memory.
 pub fn hardware(d: &Device, r: &Resources, persona_enabled: bool) -> Hardware {
     let effective_cpu = if persona_enabled {

@@ -286,4 +286,15 @@ export const zhOverview: Record<string, string> = {
   'None running': '无运行中',
   '{n} running|{n} running': '{n} 个运行中',
   'Start the machine first': '请先启动虚拟机',
+  'AI app · connect via MCP or SSH': 'AI 应用 · 通过 MCP 或 SSH 连接',
+  'Opened in {app} — open its terminal (Ctrl+`) and run claude, opencode, or codex':
+    '已在 {app} 中打开 — 打开终端 (Ctrl+`) 并运行 claude、opencode 或 codex',
+  'Opened in {app} — use its agent chat or terminal (Ctrl+`) inside this machine':
+    '已在 {app} 中打开 — 在此虚拟机内使用其代理对话或终端 (Ctrl+`)',
+  'Install and sign in to your agent CLIs (including Antigravity CLI agy, Claude Code, or OpenCode) under anclav → AI Agents.':
+    '在 anclav → AI 代理中安装并登录您的代理 CLI（包括 Antigravity CLI agy、Claude Code 或 OpenCode）。',
+  'Connect Antigravity 2.0 to anclav via MCP (Settings → MCP in anclav) so Antigravity can run commands and browse directly inside this machine, or click Open above and run ssh {host} in a terminal.':
+    '通过 MCP 将 Antigravity 2.0 连接到 anclav（在 anclav 中进入「设置 → MCP」），以便 Antigravity 直接在此虚拟机内执行命令和浏览网页；或点击上方的「打开」并在终端中运行 ssh {host}。',
+  'Inside the machine, open {path} and run agy, claude, opencode, or codex.':
+    '在虚拟机内打开 {path}，然后运行 agy、claude、opencode 或 codex。',
 }

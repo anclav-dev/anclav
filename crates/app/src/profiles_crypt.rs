@@ -115,7 +115,7 @@ impl<S: ProfileStore, H: HostInfo, V: SecretVault> ProfileService<'_, S, H, V> {
         self.create_local_encrypted_with_persona(name, device, resources, folder, false, crypt)
     }
 
-    /// As [`Self::create_local_encrypted`], opting in or out of the fake-device persona module.
+    /// As [`Self::create_local_encrypted`], opting in or out of the isolated device-identity module.
     pub fn create_local_encrypted_with_persona(
         &self,
         name: &str,

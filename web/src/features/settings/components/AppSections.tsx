@@ -47,18 +47,15 @@ export function GeneralSettings({ value, error = null, onRetry, onChange }: {
   )
 }
 
-/** Default IDE or AI manager opened by the primary button in a running profile. */
+/** Default direct-SSH IDE or editor opened by the primary button in a running profile. */
 function DefaultEditorRow() {
   const { apps, lastEditorId } = useExternalAppsCatalog()
-  const installed = apps.filter(a => a.installed)
-  const editors = installed.filter(a => a.directRemote)
-  const managers = installed.filter(a => !a.directRemote)
+  const editors = apps.filter(a => a.installed && a.directRemote)
   const options: SelectOption<string>[] = [
     { value: '', label: t('Automatic') },
     ...editors.map(a => ({ value: a.id, label: a.title, group: t('Editors') })),
-    ...managers.map(a => ({ value: a.id, label: a.title, group: t('AI managers') })),
   ]
-  const current = lastEditorId && installed.some(a => a.id === lastEditorId) ? lastEditorId : ''
+  const current = lastEditorId && editors.some(a => a.id === lastEditorId) ? lastEditorId : ''
   return (
     <SettingsRow title={t('Default editor')} icon={<AppWindowIcon />}
       description={t('Opened by the main action button in a running profile.')}

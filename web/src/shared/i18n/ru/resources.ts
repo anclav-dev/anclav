@@ -51,10 +51,10 @@ export const ruResources: Record<string, string> = {
   'Host: {host} free · Recommended: {recommended}': 'Компьютер: {host} свободно · Рекомендуется: {recommended}',
   'Use recommended': 'Рекомендуемые',
   'Recommended: {specs}': 'Рекомендуется: {specs}',
-  // In-place local disk encryption (Resources → Disk encryption).
+  // In-place local disk encryption (Resources → Environment encryption).
   'Protect this profile’s disk with AES-256 encryption on this computer.':
     'Защитите диск этого профиля шифрованием AES-256 на этом компьютере.',
-  'Encrypt disk…': 'Зашифровать диск…',
+  'Encrypt environment…': 'Зашифровать среду…',
   'Enable when creating a server profile.': 'Включается при создании серверного профиля.',
   'All files, apps, and browser data in «{name}» are preserved inside an AES-256 encrypted container on this computer.':
     'Все файлы, приложения и данные браузера в «{name}» сохранятся внутри зашифрованного контейнера AES-256 на этом компьютере.',
@@ -66,9 +66,9 @@ export const ruResources: Record<string, string> = {
     'Все существующие незашифрованные снимки этого профиля будут удалены после завершения шифрования.',
   'Currently using {size} on disk.': 'Сейчас занимает {size} на диске.',
   'Encrypting…': 'Шифрование…',
-  'Disk encrypted': 'Диск зашифрован',
-  'Disk encrypted, but some unencrypted leftovers could not be removed. Check the profile folder.':
-    'Диск зашифрован, но некоторые незашифрованные остатки не удалось удалить. Проверьте папку профиля.',
+  'Environment encrypted': 'Среда зашифрована',
+  'Environment encrypted, but some unencrypted leftovers could not be removed. Check the profile folder.':
+    'Среда зашифрована, но некоторые незашифрованные остатки не удалось удалить. Проверьте папку профиля.',
   // APFS CoW disk snapshots (Resources → Snapshots).
   'Snapshots': 'Снимки диска',
   'New snapshot': 'Новый снимок',

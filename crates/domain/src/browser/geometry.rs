@@ -101,7 +101,7 @@ const DESKTOPS: [(Desktop, f64); 3] = [
 ];
 
 /// Consistent comfortable logical viewport target around 1280×800 so every
-/// spoofed screen size (from 1280×720 / 1366×768 up to 2560×1440) renders a
+/// virtual screen size (from 1280×720 / 1366×768 up to 2560×1440) renders a
 /// crisp browser window without microscopic downscaling or blurry upscaling,
 /// while preserving `inner <= outer <= avail <= screen`.
 const VIEWPORT_WIDTH: (u16, u16) = (1200, 1340);
@@ -133,7 +133,7 @@ pub struct Geometry {
 
 impl BrowserPersona {
     /// The persona's desktop and window: `screen` and `avail` report the
-    /// spoofed monitor while `outer` is kept at a consistent, comfortable
+    /// virtual monitor while `outer` is kept at a consistent, comfortable
     /// logical viewport around 1280×800 (clamped to `<= free <= avail <= screen`)
     /// and placed realistically on that virtual monitor. The display the person
     /// sees crops cleanly to `(at, outer)`.
@@ -266,7 +266,7 @@ mod tests {
             );
             assert!(
                 g.outer.0 <= VIEWPORT_WIDTH.1 && g.outer.1 <= VIEWPORT_HEIGHT.1,
-                "decoupled from oversized spoofed screens: {g:?}"
+                "decoupled from oversized virtual screens: {g:?}"
             );
             if d.wayland {
                 assert_eq!(g.at, (0, 0), "Wayland tells no place: {g:?}");
@@ -325,7 +325,7 @@ mod tests {
             .map(|seed| BrowserPersona::new((1920, 1080), seed).unwrap().geometry().outer)
             .collect();
         assert!(windows.len() > 50, "{}", windows.len());
-        // Spoofed 2560x1440 monitor stays 2560x1440 while rendered window stays
+        // Virtual 2560x1440 monitor stays 2560x1440 while rendered window stays
         // in the comfortable ~1280x800 visual viewport band.
         for seed in 0..100 {
             let g = BrowserPersona::new((2560, 1440), seed).unwrap().geometry();
@@ -343,7 +343,7 @@ mod tests {
             assert!(g.inner.1 <= g.outer.1 && g.outer.1 <= g.avail.1 && g.avail.1 <= g.screen.1);
             assert!(g.at.0 + g.outer.0 <= g.screen.0 && g.at.1 + g.outer.1 <= g.screen.1);
         }
-        // Spoofed 1366x768 monitor clamps cleanly to <= avail with no blurry shrink.
+        // Virtual 1366x768 monitor clamps cleanly to <= avail with no blurry shrink.
         for seed in 0..100 {
             let g = BrowserPersona::new((1366, 768), seed).unwrap().geometry();
             assert_eq!(g.screen, (1366, 768));

@@ -234,7 +234,7 @@ export const koNetwork: Record<string, string> = {
   'Check exit IP reputation, datacenter flags, and geo consistency.':
     '출구 IP 평판, 데이터센터 플래그 및 지역 정보 일치 여부를 확인합니다.',
   'Clean ISP': '정상 ISP',
-  'Datacenter · may trigger checks': '데이터센터 · 추가 인증 발생 가능',
+  'Datacenter / Hosting IP': '데이터센터 / 호스팅 IP',
   'High risk · Flagged': '고위험 · 신고됨',
   'ISP': 'ISP',
   'Datacenter': '데이터센터',
@@ -244,7 +244,7 @@ export const koNetwork: Record<string, string> = {
   'Invalid key': '잘못된 키',
   'VPN': 'VPN',
   'Proxy': '프록시',
-  'Abuser': '악용 이력',
+  'Abuse-listed': '악용 이력 등록',
   'API key saved in vault': 'API 키가 금고에 저장되었습니다',
   'API key removed': 'API 키가 삭제되었습니다',
   'Saved in vault': '금고에 저장됨',

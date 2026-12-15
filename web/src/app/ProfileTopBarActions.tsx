@@ -30,7 +30,7 @@ function PrimaryAction({
   pageWaits: boolean
   onStart: () => void
   onBrowser: () => void
-  onOpenConnectDialog: () => void
+  onOpenConnectDialog: (initialAppId?: string) => void
 }) {
   if (view.shown === 'stopping' || view.restarting) {
     return (
@@ -211,7 +211,7 @@ export function TopBarActions({
   onStop: () => void
   onRename: () => void
   onEditAppearance: () => void
-  onOpenConnectDialog: () => void
+  onOpenConnectDialog: (initialAppId?: string) => void
   onModules?: () => void
   onCustomizeHub?: () => void
   onDeleted?: () => void

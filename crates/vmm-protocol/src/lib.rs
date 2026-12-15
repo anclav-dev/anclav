@@ -138,12 +138,12 @@ pub struct VmSpec {
     /// The NIC's MAC address.
     pub mac: [u8; 6],
     /// `MIDR_EL1` the vCPUs report. Required on macOS (local Apple Silicon); optional
-    /// on remote Linux KVM servers when device persona spoofing is disabled.
+    /// on remote Linux KVM servers when custom device identity is disabled.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub midr: Option<u64>,
     /// Caps of the feature ID registers (ISAR0, ISAR1, PFR0, PFR1, MMFR1, MMFR2), so
     /// the guest lists the model's features rather than the host's. Required on macOS;
-    /// optional on remote Linux KVM servers when device persona spoofing is disabled.
+    /// optional on remote Linux KVM servers when custom device identity is disabled.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id_caps: Option<[u64; 6]>,
     pub boot: BootMode,

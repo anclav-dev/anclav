@@ -56,7 +56,7 @@ pub fn probe(folder: Option<&RemoteFolder>) -> String {
     format!("{}{PROBE}", folder_line(folder))
 }
 
-/// Minimum Linux kernel `(major, minor)` on `arm64` supporting KVM `MIDR_EL1` spoofing.
+/// Minimum Linux kernel `(major, minor)` on `arm64` supporting custom KVM `MIDR_EL1` identity.
 pub const CPU_SPOOF_MIN_KERNEL: (u32, u32) = (6, 15);
 /// The least free space a server needs for the image and a first microVM profile.
 pub const FREE_MIN_GIB: u64 = 10;
@@ -233,7 +233,7 @@ impl ServerHealth {
         }
     }
 
-    /// Whether the checked server supports hardware ARM64 KVM `MIDR_EL1` CPU-ID spoofing
+    /// Whether the checked server supports custom hardware ARM64 KVM `MIDR_EL1` CPU identity
     /// (Linux kernel `>= 6.15` on `arm64` with usable `/dev/kvm`).
     pub fn supports_cpu_spoof(&self) -> bool {
         matches!(self, Self::Checked { facts } if facts.supports_cpu_spoof())
@@ -285,7 +285,7 @@ impl ServerFacts {
         parse_kernel_version(&self.kernel)
     }
 
-    /// Whether this server supports ARM64 KVM `MIDR_EL1` spoofing (`Linux >= 6.15` on `arm64`).
+    /// Whether this server supports custom ARM64 KVM `MIDR_EL1` identity (`Linux >= 6.15` on `arm64`).
     /// Standard LTS kernels (6.1 / 6.6 / 6.12) remain usable for neutral KVM isolation.
     pub fn supports_cpu_spoof(&self) -> bool {
         self.os == "Linux"
