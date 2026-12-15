@@ -34,6 +34,7 @@ export const esTabs: Record<string, string> = {
   'Direct SSH': 'SSH directo',
   'Connect via SSH': 'Conectar por SSH',
   'Guide': 'Guía',
+  'CLI · SSH': 'CLI · SSH',
   'All apps & SSH…': 'Todas las aplicaciones y SSH…',
   'Manage modules…': 'Administrar módulos…',
   'Profile sections': 'Secciones del perfil',

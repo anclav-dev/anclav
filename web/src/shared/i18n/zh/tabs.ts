@@ -34,6 +34,7 @@ export const zhTabs: Record<string, string> = {
   'Direct SSH': '直连 SSH',
   'Connect via SSH': '通过 SSH 连接',
   'Guide': '指南',
+  'CLI · SSH': 'CLI · SSH',
   'All apps & SSH…': '所有应用与 SSH…',
   'Manage modules…': '管理模块…',
   'Profile sections': '配置分区',

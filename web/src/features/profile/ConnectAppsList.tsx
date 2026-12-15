@@ -4,6 +4,7 @@ import {
 } from 'lucide-react'
 
 import type { ExternalAppView, ProjectView } from '~/shared/api'
+import { appDisplayTitle } from '~/shared/external-apps-store'
 import { t } from '~/shared/i18n'
 import { Button, IconButton } from '~/shared/ui/button'
 import { ListRowButton } from '~/shared/ui/list-row'
@@ -88,7 +89,7 @@ export function ConnectAppsList({ apps, alias, connectingId, onSelect, onLaunch,
               flush
               className="min-w-0 flex-1"
               leading={<AppIcon app={app} />}
-              label={app.title}
+              label={appDisplayTitle(app)}
               description={appRoleDescription(app)}
               trailing={connectingId === app.id
                 ? <Spinner size="xs" />
@@ -98,7 +99,7 @@ export function ConnectAppsList({ apps, alias, connectingId, onSelect, onLaunch,
             />
             <div className="shrink-0 pe-1.5">
               <IconButton
-                label={t('How to use {app}', { app: app.title })}
+                label={t('How to use {app}', { app: appDisplayTitle(app) })}
                 disabled={connectingId !== null}
                 onClick={() => onSelect(app)}
               >
@@ -111,7 +112,7 @@ export function ConnectAppsList({ apps, alias, connectingId, onSelect, onLaunch,
             key={app.id}
             flush
             leading={<AppIcon app={app} />}
-            label={app.title}
+            label={appDisplayTitle(app)}
             description={appRoleDescription(app)}
             trailing={<ChevronRightIcon aria-hidden className="size-3.5 text-muted-foreground" />}
             disabled={connectingId !== null}
@@ -122,7 +123,7 @@ export function ConnectAppsList({ apps, alias, connectingId, onSelect, onLaunch,
           flush
           leading={<SquareTerminalIcon aria-hidden className="size-4 text-muted-foreground" />}
           label={t('Terminal')}
-          note={<span className="font-mono">{`ssh ${alias}`}</span>}
+          note={<span className="font-mono"><VisibleText text={`ssh ${alias}`} /></span>}
           description={t('Run claude, opencode, or codex in the machine')}
           trailing={<ExternalLinkIcon aria-hidden className="size-3.5 text-muted-foreground" />}
           onClick={onTerminal}

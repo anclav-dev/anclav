@@ -10,6 +10,104 @@ import { STORAGE_KEYS, readStored, removeStored, writeStored } from './storage'
 
 const AI_IDE_IDS = new Set(['antigravity', 'cursor', 'windsurf', 'kiro'])
 
+/** Dual-mode AI agent offering both an in-machine CLI and an optional host Desktop GUI. */
+export type DualModeAgent = {
+  appId: 'claude' | 'codex' | 'opencode'
+  harnessId: 'claude-code' | 'codex' | 'opencode'
+  cliCommand: 'claude' | 'codex' | 'opencode'
+  displayTitle: string
+  desktopTitle: string
+}
+
+const DUAL_MODE_AGENTS: Record<string, DualModeAgent> = {
+  claude: {
+    appId: 'claude',
+    harnessId: 'claude-code',
+    cliCommand: 'claude',
+    displayTitle: 'Claude Code',
+    desktopTitle: 'Claude Desktop',
+  },
+  codex: {
+    appId: 'codex',
+    harnessId: 'codex',
+    cliCommand: 'codex',
+    displayTitle: 'Codex',
+    desktopTitle: 'Codex',
+  },
+  opencode: {
+    appId: 'opencode',
+    harnessId: 'opencode',
+    cliCommand: 'opencode',
+    displayTitle: 'OpenCode',
+    desktopTitle: 'OpenCode',
+  },
+}
+
+const SAFE_PATH_RE = /^[A-Za-z0-9_./-]+$/
+const SAFE_HOST_RE = /^[A-Za-z0-9_.-]+$/
+
+function stripControlChars(value: string): string {
+  let out = ''
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i)
+    if (code >= 0x20 && (code < 0x7f || code > 0x9f)) out += value[i]
+  }
+  return out
+}
+
+function posixSingleQuote(value: string): string {
+  return `'${value.replaceAll("'", "'\\''")}'`
+}
+
+/** Returns the dual-mode CLI + Desktop descriptor when `appId` is a dual-mode AI agent. */
+export function dualModeAgent(appId: string): DualModeAgent | null {
+  return DUAL_MODE_AGENTS[appId] ?? null
+}
+
+/** Display title used in menus, lists, and headers (`claude` → `Claude Code`). */
+export function appDisplayTitle(app: Pick<ExternalAppView, 'id' | 'title'>): string {
+  return dualModeAgent(app.id)?.displayTitle ?? app.title
+}
+
+/** External host GUI title used for Desktop launch controls (`claude` → `Claude Desktop`). */
+export function appDesktopTitle(app: Pick<ExternalAppView, 'id' | 'title'>): string {
+  return dualModeAgent(app.id)?.desktopTitle ?? app.title
+}
+
+/** Builds a POSIX-safe command to run `cliCommand` inside `guestPath` in the built-in terminal. */
+export function buildCliTerminalCommand(cliCommand: DualModeAgent['cliCommand'], guestPath: string): string {
+  const clean = stripControlChars(guestPath)
+  if (!clean || clean === '~') return `cd ~ && ${cliCommand}`
+  const target = SAFE_PATH_RE.test(clean) ? clean : posixSingleQuote(clean)
+  return clean.startsWith('-') ? `cd -- ${target} && ${cliCommand}` : `cd ${target} && ${cliCommand}`
+}
+
+/** Builds a POSIX-safe external `ssh -t` command that never expands shell metacharacters in `guestPath`.
+ *  On Direct VPS (`loginShell = true`), wraps in `sh -lc` so `~/.profile` loads `$HOME/.local/bin`
+ *  and the host Vault proxy environment before running the agent CLI. */
+export function buildSshCliCommand(
+  sshAlias: string,
+  guestPath: string,
+  cliCommand: DualModeAgent['cliCommand'],
+  loginShell = false,
+): string {
+  const cleanHost = stripControlChars(sshAlias)
+  const safeHost = SAFE_HOST_RE.test(cleanHost) ? cleanHost : posixSingleQuote(cleanHost)
+  const hostArg = cleanHost.startsWith('-') ? `-- ${safeHost}` : safeHost
+  const cleanPath = stripControlChars(guestPath)
+  const isCleanSimple = !cleanPath || cleanPath === '~' || (SAFE_PATH_RE.test(cleanPath) && !cleanPath.startsWith('-'))
+  if (!loginShell) {
+    if (!cleanPath || cleanPath === '~') return `ssh -t ${hostArg} "cd ~ && ${cliCommand}"`
+    if (isCleanSimple) return `ssh -t ${hostArg} "cd ${cleanPath} && ${cliCommand}"`
+    const cdTarget = cleanPath.startsWith('-') ? `-- ${posixSingleQuote(cleanPath)}` : posixSingleQuote(cleanPath)
+    return `ssh -t ${hostArg} ${posixSingleQuote(`cd ${cdTarget} && ${cliCommand}`)}`
+  }
+  const inner = buildCliTerminalCommand(cliCommand, guestPath)
+  if (isCleanSimple) return `ssh -t ${hostArg} "sh -lc '${inner}'"`
+  const loginCmd = `sh -lc ${posixSingleQuote(inner)}`
+  return `ssh -t ${hostArg} ${posixSingleQuote(loginCmd)}`
+}
+
 /** Whether the editor has built-in AI agent chat over SSH. */
 export function isAiIde(appId: string): boolean {
   return AI_IDE_IDS.has(appId)
@@ -20,7 +118,7 @@ export function externalAppLaunchToast(
   app: Pick<ExternalAppView, 'id' | 'title'>,
   directRemote: boolean,
 ): string {
-  if (!directRemote) return t('Opened {app}', { app: app.title })
+  if (!directRemote) return t('Opened {app}', { app: appDesktopTitle(app) })
   if (isAiIde(app.id)) {
     return t('Opened in {app} — use its agent chat or terminal (Ctrl+`) inside this machine', { app: app.title })
   }

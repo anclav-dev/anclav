@@ -153,7 +153,7 @@ describe('Top-bar editor dropdown, initialAppId, Antigravity 2.0 & launch toasts
     assert.equal(pickPrimaryEditor(managersOnly, 'antigravity'), null)
   })
 
-  it('groups top-bar dropdown and opens Claude Desktop directly into its guided setup screen', async () => {
+  it('groups top-bar dropdown and opens Claude Code directly into its guided setup screen', async () => {
     const origListApps = api.listExternalApps
     const origGetProfile = api.getProfile
     const origListProjects = api.listProjects
@@ -187,8 +187,8 @@ describe('Top-bar editor dropdown, initialAppId, Antigravity 2.0 & launch toasts
       assert.ok(await screen.findByText('Direct SSH'))
       assert.ok(screen.getByText('Connect via SSH'))
       assert.ok(screen.getByRole('menuitem', { name: /Open in Cursor/ }))
-      const claudeItem = screen.getByRole('menuitem', { name: 'Claude Desktop' })
-      assert.ok(claudeItem.textContent?.includes('Guide'))
+      const claudeItem = screen.getByRole('menuitem', { name: 'Claude Code' })
+      assert.ok(claudeItem.textContent?.includes('CLI · SSH'))
 
       await userClick(claudeItem)
       assert.ok(await screen.findByText('Connect external app'))
@@ -197,9 +197,9 @@ describe('Top-bar editor dropdown, initialAppId, Antigravity 2.0 & launch toasts
       await waitFor(() => assert.ok(resolveDialogApps !== null))
       await act(async () => { resolveDialogApps!(apps) })
 
-      // Lands immediately on Claude Desktop's guided setup box without a second click.
+      // Lands immediately on Claude Code's guided setup box without a second click.
       const backBtn = await screen.findByRole('button', { name: 'Back to apps' })
-      assert.ok(backBtn.textContent?.includes('Claude Desktop'))
+      assert.ok(backBtn.textContent?.includes('Claude Code'))
       assert.ok(screen.getByRole('button', { name: 'Open Claude Desktop' }))
       assert.equal(screen.queryByText('Apps on this computer'), null)
 

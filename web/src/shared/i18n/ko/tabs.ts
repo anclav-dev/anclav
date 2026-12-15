@@ -34,6 +34,7 @@ export const koTabs: Record<string, string> = {
   'Direct SSH': '직접 SSH',
   'Connect via SSH': 'SSH로 연결',
   'Guide': '가이드',
+  'CLI · SSH': 'CLI · SSH',
   'All apps & SSH…': '모든 앱 및 SSH…',
   'Manage modules…': '모듈 관리…',
   'Profile sections': '프로필 섹션',

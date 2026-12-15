@@ -1,16 +1,22 @@
 /* App icon renderer and guided launch screen for ConnectEditorDialog. */
-import { ArrowLeftIcon, BotIcon, CopyIcon, ExternalLinkIcon } from 'lucide-react'
+import { useState } from 'react'
+import { ArrowLeftIcon, BotIcon, ExternalLinkIcon } from 'lucide-react'
 
 import type { ExternalAppView } from '~/shared/api'
+import { appDesktopTitle, appDisplayTitle, dualModeAgent, type DualModeAgent } from '~/shared/external-apps-store'
 import { t } from '~/shared/i18n'
 import { Button, InlineButton } from '~/shared/ui/button'
 import { Spinner } from '~/shared/ui/spinner'
+import { Toggle, ToggleGroup } from '~/shared/ui/toggle-group'
 import { VisibleText } from '~/shared/ui/visible-text'
 
+import { ConnectCliPanel, CopyRow } from './ConnectCliPanel'
 import { appGuide } from './connect-editor-model'
 import { ExternalAppGlyph } from './ExternalAppGlyph'
 
 const PNG_DATA_URL_PREFIX = 'data:image/png;base64,'
+
+type ConnectionMode = 'cli' | 'desktop'
 
 /** Renders the real extracted app bundle PNG when available, else a brand SVG glyph or neutral icon. */
 export function AppIcon({ app, size = 'md' }: {
@@ -34,40 +40,22 @@ export function AppIcon({ app, size = 'md' }: {
 
 export { AppIcon as ExternalAppIcon }
 
-export function ConnectHandoffBox({ app, sshAlias, guestPath, launching, onBack, onLaunch, onCopy, onOpenProviders }: {
+function DesktopGuideBody({ app, desktopTitle, sshAlias, guestPath, showNotInstalledNote, onCopy }: {
   app: ExternalAppView
+  desktopTitle: string
   sshAlias: string
   guestPath: string
-  launching: boolean
-  onBack: () => void
-  onLaunch: (app: ExternalAppView) => void
+  showNotInstalledNote: boolean
   onCopy: (value: string, toast: string) => void
-  onOpenProviders?: () => void
 }) {
   const guide = appGuide(app, sshAlias, guestPath)
   return (
-    <div className="flex flex-col gap-3 rounded-md border border-border/60 bg-muted/40 p-3">
-      <div className="flex items-center justify-between gap-2">
-        <Button
-          variant="ghost"
-          aria-label={t('Back to apps')}
-          onClick={onBack}
-          className="group -ms-1.5 h-auto min-w-0 justify-start gap-2 rounded-sm px-1.5 py-0.5 text-left hover:bg-accent/60"
-        >
-          <ArrowLeftIcon aria-hidden className="size-4 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground" />
-          <AppIcon app={app} />
-          <span className="truncate text-sm font-medium text-foreground">{app.title}</span>
-        </Button>
-        <Button
-          size="xs"
-          aria-label={t('Open {app}', { app: app.title })}
-          disabled={launching}
-          onClick={() => onLaunch(app)}
-        >
-          {launching ? <Spinner size="xs" /> : <ExternalLinkIcon aria-hidden />}
-          {t('Open')}
-        </Button>
-      </div>
+    <>
+      {showNotInstalledNote ? (
+        <span className="text-xs text-muted-foreground">
+          {t('{app} is not installed on this computer.', { app: desktopTitle })}
+        </span>
+      ) : null}
       <div className="flex flex-col gap-1.5">
         <CopyRow
           label={t('SSH host')}
@@ -101,7 +89,98 @@ export function ConnectHandoffBox({ app, sshAlias, guestPath, launching, onBack,
           </li>
         ))}
       </ol>
-      {onOpenProviders ? (
+    </>
+  )
+}
+
+export function ConnectHandoffBox({
+  app, sshAlias, guestPath, directHost = false, launching, launchingCli = false, cliInstalled = null,
+  onBack, onLaunch, onLaunchCli, onCopy, onOpenProviders,
+}: {
+  app: ExternalAppView
+  sshAlias: string
+  guestPath: string
+  directHost?: boolean
+  launching: boolean
+  launchingCli?: boolean
+  cliInstalled?: boolean | null
+  onBack: () => void
+  onLaunch: (app: ExternalAppView) => void
+  onLaunchCli?: (agent: DualModeAgent) => void
+  onCopy: (value: string, toast: string) => void
+  onOpenProviders?: () => void
+}) {
+  const agent = dualModeAgent(app.id)
+  const title = appDisplayTitle(app)
+  const desktopTitle = appDesktopTitle(app)
+  const defaultMode: ConnectionMode = app.installed ? 'desktop' : 'cli'
+  const [modeState, setModeState] = useState<{ appId: string; mode: ConnectionMode } | null>(null)
+  const mode: ConnectionMode = modeState?.appId === app.id ? modeState.mode : defaultMode
+  const showDesktop = !agent || mode === 'desktop'
+  const showProvidersFooter = Boolean(onOpenProviders) && !(agent && mode === 'cli' && cliInstalled === false)
+
+  return (
+    <div className="flex flex-col gap-3 rounded-md border border-border/60 bg-muted/40 p-3">
+      <div className="flex items-center justify-between gap-2">
+        <Button
+          variant="ghost"
+          aria-label={t('Back to apps')}
+          onClick={onBack}
+          className="group -ms-1.5 h-auto min-w-0 justify-start gap-2 rounded-sm px-1.5 py-0.5 text-left hover:bg-accent/60"
+        >
+          <ArrowLeftIcon aria-hidden className="size-4 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground" />
+          <AppIcon app={app} />
+          <span className="truncate text-sm font-medium text-foreground">{title}</span>
+        </Button>
+        {showDesktop ? (
+          <Button
+            size="xs"
+            aria-label={t('Open {app}', { app: desktopTitle })}
+            disabled={launching || !app.installed}
+            onClick={() => onLaunch(app)}
+          >
+            {launching ? <Spinner size="xs" /> : <ExternalLinkIcon aria-hidden />}
+            {agent ? t('Open {app}', { app: desktopTitle }) : t('Open')}
+          </Button>
+        ) : null}
+      </div>
+      {agent ? (
+        <ToggleGroup
+          variant="segmented"
+          aria-label={t('Connection mode')}
+          value={[mode]}
+          onValueChange={next => {
+            const picked = next[0]
+            if (picked === 'cli' || picked === 'desktop') setModeState({ appId: app.id, mode: picked })
+          }}
+        >
+          <Toggle value="cli">{t('CLI')}</Toggle>
+          <Toggle value="desktop">{t('Desktop')}</Toggle>
+        </ToggleGroup>
+      ) : null}
+      {agent && mode === 'cli' ? (
+        <ConnectCliPanel
+          agent={agent}
+          sshAlias={sshAlias}
+          guestPath={guestPath}
+          directHost={directHost}
+          cliInstalled={cliInstalled}
+          launchingCli={launchingCli}
+          onLaunchCli={() => onLaunchCli?.(agent)}
+          onCopy={onCopy}
+          onOpenProviders={onOpenProviders}
+        />
+      ) : (
+        <DesktopGuideBody
+          app={app}
+          desktopTitle={desktopTitle}
+          sshAlias={sshAlias}
+          guestPath={guestPath}
+          showNotInstalledNote={Boolean(agent) && !app.installed}
+          onCopy={onCopy}
+        />
+      )}
+      {showProvidersFooter ? (
         <div className="flex items-center border-t border-border/60 pt-2">
           <InlineButton tone="muted" className="gap-1.5 text-xs" onClick={onOpenProviders}>
             <BotIcon aria-hidden className="size-3.5" />
@@ -109,27 +188,6 @@ export function ConnectHandoffBox({ app, sshAlias, guestPath, launching, onBack,
           </InlineButton>
         </div>
       ) : null}
-    </div>
-  )
-}
-
-function CopyRow({ label, value, copyLabel, toast, onCopy }: {
-  label: string
-  value: string
-  copyLabel: string
-  toast: string
-  onCopy: (value: string, toast: string) => void
-}) {
-  return (
-    <div className="flex items-center justify-between gap-2 rounded-md stage-panel px-2.5 py-1.5">
-      <span className="shrink-0 text-xs text-muted-foreground">{label}</span>
-      <span className="min-w-0 flex-1 truncate text-right font-mono text-xs text-foreground select-text">
-        <VisibleText text={value} />
-      </span>
-      <Button size="xs" variant="outline" aria-label={copyLabel} onClick={() => onCopy(value, toast)}>
-        <CopyIcon aria-hidden />
-        {t('Copy')}
-      </Button>
     </div>
   )
 }

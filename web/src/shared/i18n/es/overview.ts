@@ -297,4 +297,16 @@ export const esOverview: Record<string, string> = {
     'Conecta Antigravity 2.0 a anclav por MCP (Ajustes → MCP en anclav) para que Antigravity ejecute comandos y navegue directamente dentro de esta máquina, o haz clic arriba en Abrir y ejecuta ssh {host} en una terminal.',
   'Inside the machine, open {path} and run agy, claude, opencode, or codex.':
     'Dentro de la máquina, abre {path} y ejecuta agy, claude, opencode o codex.',
+  'CLI': 'CLI',
+  'Desktop': 'Escritorio',
+  'Connection mode': 'Modo de conexión',
+  'Launch in Terminal': 'Iniciar en Terminal',
+  'External terminal': 'Terminal externa',
+  'CLI in machine · Desktop app over SSH': 'CLI en la máquina · App de escritorio por SSH',
+  'CLI in machine · runs in Terminal or SSH': 'CLI en la máquina · se ejecuta en Terminal o por SSH',
+  '{name} CLI is not installed in this profile yet.': 'El CLI de {name} aún no está instalado en este perfil.',
+  'Configure → AI Agents': 'Configurar → Agentes de IA',
+  '{app} is not installed on this computer.': '{app} no está instalada en este equipo.',
+  'Starts the built-in terminal in {path} and runs {command}.':
+    'Abre la terminal integrada en {path} y ejecuta {command}.',
 }

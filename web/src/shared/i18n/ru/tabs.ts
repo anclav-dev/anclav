@@ -34,6 +34,7 @@ export const ruTabs: Record<string, string> = {
   'Direct SSH': 'Прямой SSH',
   'Connect via SSH': 'Подключение по SSH',
   'Guide': 'Инструкция',
+  'CLI · SSH': 'CLI · SSH',
   'All apps & SSH…': 'Все приложения и SSH…',
   'Manage modules…': 'Управление модулями…',
   'Profile sections': 'Разделы профиля',

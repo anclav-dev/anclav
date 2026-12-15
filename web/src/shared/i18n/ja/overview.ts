@@ -297,4 +297,16 @@ export const jaOverview: Record<string, string> = {
     'anclav の設定 → MCP から Antigravity 2.0 を MCP で接続すると、Antigravity がこのマシン内で直接コマンドを実行したりブラウザを操作できます。または上の「開く」をクリックし、ターミナルで ssh {host} を実行してください。',
   'Inside the machine, open {path} and run agy, claude, opencode, or codex.':
     'マシン内で {path} を開き、agy、claude、opencode、または codex を実行してください。',
+  'CLI': 'CLI',
+  'Desktop': 'デスクトップ',
+  'Connection mode': '接続モード',
+  'Launch in Terminal': 'ターミナルで起動',
+  'External terminal': '外部ターミナル',
+  'CLI in machine · Desktop app over SSH': 'マシン内 CLI · デスクトップアプリから SSH 接続',
+  'CLI in machine · runs in Terminal or SSH': 'マシン内 CLI · ターミナルまたは SSH で実行',
+  '{name} CLI is not installed in this profile yet.': 'このプロファイルにはまだ {name} CLI がインストールされていません。',
+  'Configure → AI Agents': '設定 → AI エージェント',
+  '{app} is not installed on this computer.': '{app} はこのコンピュータにインストールされていません。',
+  'Starts the built-in terminal in {path} and runs {command}.':
+    '{path} で内蔵ターミナルを開き、{command} を実行します。',
 }

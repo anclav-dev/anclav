@@ -34,6 +34,7 @@ export const jaTabs: Record<string, string> = {
   'Direct SSH': '直接 SSH',
   'Connect via SSH': 'SSH で接続',
   'Guide': 'ガイド',
+  'CLI · SSH': 'CLI · SSH',
   'All apps & SSH…': 'すべてのアプリと SSH…',
   'Manage modules…': 'モジュールを管理…',
   'Profile sections': 'プロファイルのセクション',

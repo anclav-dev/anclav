@@ -297,4 +297,16 @@ export const zhOverview: Record<string, string> = {
     '通过 MCP 将 Antigravity 2.0 连接到 anclav（在 anclav 中进入「设置 → MCP」），以便 Antigravity 直接在此虚拟机内执行命令和浏览网页；或点击上方的「打开」并在终端中运行 ssh {host}。',
   'Inside the machine, open {path} and run agy, claude, opencode, or codex.':
     '在虚拟机内打开 {path}，然后运行 agy、claude、opencode 或 codex。',
+  'CLI': 'CLI',
+  'Desktop': '桌面端',
+  'Connection mode': '连接模式',
+  'Launch in Terminal': '在终端中启动',
+  'External terminal': '外部终端',
+  'CLI in machine · Desktop app over SSH': '虚拟机内 CLI · 桌面端通过 SSH 连接',
+  'CLI in machine · runs in Terminal or SSH': '虚拟机内 CLI · 在终端或 SSH 中运行',
+  '{name} CLI is not installed in this profile yet.': '此配置尚未安装 {name} CLI。',
+  'Configure → AI Agents': '配置 → AI 代理',
+  '{app} is not installed on this computer.': '此电脑未安装 {app}。',
+  'Starts the built-in terminal in {path} and runs {command}.':
+    '在 {path} 中打开内置终端并运行 {command}。',
 }

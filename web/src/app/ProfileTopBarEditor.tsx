@@ -6,7 +6,7 @@ import { ChevronDownIcon, ChevronRightIcon, SquareTerminalIcon } from 'lucide-re
 import { ConnectEditorDialog, ExternalAppIcon } from '~/features/profile'
 import { api, type ExternalAppView, type ProfileDetail } from '~/shared/api'
 import {
-  externalAppLaunchToast, pickPrimaryEditor, rememberLastEditor, useExternalAppsCatalog,
+  appDisplayTitle, dualModeAgent, externalAppLaunchToast, pickPrimaryEditor, rememberLastEditor, useExternalAppsCatalog,
 } from '~/shared/external-apps-store'
 import { t } from '~/shared/i18n'
 import { Button } from '~/shared/ui/button'
@@ -69,7 +69,7 @@ export function EditorPrimaryButton({ profileId, onOpenConnectDialog }: {
     [apps, primary?.id],
   )
   const otherInstalled = useMemo(
-    () => apps.filter(a => a.installed && !a.directRemote && a.id !== primary?.id),
+    () => apps.filter(a => (a.installed || dualModeAgent(a.id) !== null) && !a.directRemote && a.id !== primary?.id),
     [apps, primary?.id],
   )
 
@@ -138,9 +138,9 @@ export function EditorPrimaryButton({ profileId, onOpenConnectDialog }: {
               {otherInstalled.map(app => (
                 <MenuItem key={app.id} onClick={() => onOpenConnectDialog(app.id)}>
                   <ExternalAppIcon app={app} size="sm" />
-                  <span>{app.title}</span>
+                  <span>{appDisplayTitle(app)}</span>
                   <MenuItemDetail aria-hidden className="inline-flex items-center gap-0.5 text-xs">
-                    {t('Guide')}
+                    {dualModeAgent(app.id) ? t('CLI · SSH') : t('Guide')}
                     <ChevronRightIcon aria-hidden className="size-3" />
                   </MenuItemDetail>
                 </MenuItem>

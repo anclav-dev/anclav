@@ -102,14 +102,13 @@ describe('ConnectEditorDialog', () => {
         profile: sampleProfile({ sshConfigEnabled: false }), open: true,
         onClose: () => { closed = true }, onProfileChange: p => { updated = p },
       }))
-
       await waitFor(() => assert.ok(screen.getByText('Antigravity')))
       assert.ok(screen.getByText('AI IDE · built-in agent chat over SSH'))
       assert.ok(screen.getByText('Code editor · run agents in the SSH terminal'))
       assert.ok(screen.getAllByText('AI manager · SSH workspace and agents').length >= 1)
       assert.ok(screen.getByText('Run claude, opencode, or codex in the machine'))
-      assert.ok(screen.getByText('Not installed: OpenCode, VS Code, Zed'))
-
+      assert.ok(screen.getByText('CLI in machine · runs in Terminal or SSH'))
+      assert.ok(screen.getByText('Not installed: VS Code, Zed'))
       // Clicking the ? help button opens the AI IDE 3-step guide without launching yet.
       await userClick(screen.getByRole('button', { name: 'How to use Antigravity' }))
       await waitFor(() => assert.ok(screen.getByRole('button', { name: 'Back to apps' })))
@@ -206,7 +205,7 @@ describe('ConnectEditorDialog', () => {
       { title: 'Orca', step: 'Select your agent in Orca — it picks up the CLIs in /usr/local/bin and credentials already configured in anclav → AI Agents automatically.' },
       { title: 'herdr', step: 'Launch claude, codex, or opencode in the workspace: they are already in /usr/local/bin with the credentials set in anclav.', command: 'hc machine add anclav-work' },
       { title: 'OpenCode', step: 'OpenCode automatically uses the provider keys, models, and config stored inside this machine — no second setup on this computer needed.', command: 'ssh anclav-work' },
-      { title: 'Claude Desktop', step: 'Claude Desktop drives Claude Code inside this machine using the remote CLI and authentication from anclav (not your local environment).' },
+      { title: 'Claude Code', step: 'Claude Desktop drives Claude Code inside this machine using the remote CLI and authentication from anclav (not your local environment).' },
       { title: 'Codex', step: 'Codex runs directly inside this machine using the CLI in /usr/local/bin and credentials configured in anclav.' },
       { title: 'cmux', step: 'Click Open above, then run cmux ssh anclav-work to open a dedicated remote workspace for this machine.', command: 'cmux ssh anclav-work' },
       { title: 'Superset', step: 'Superset runs agents inside this machine using the CLIs in /usr/local/bin and accounts/keys already configured in anclav.' },

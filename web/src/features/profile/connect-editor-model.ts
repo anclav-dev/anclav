@@ -1,6 +1,6 @@
 /* Pure helpers for the guided «Connect external app» dialog. */
 import { api, type ExternalAppView, type ProfileDetail, type ProjectView, type ServerView } from '~/shared/api'
-import { isAiIde } from '~/shared/external-apps-store'
+import { dualModeAgent, isAiIde } from '~/shared/external-apps-store'
 import { t } from '~/shared/i18n'
 
 export { isAiIde }
@@ -43,15 +43,20 @@ export async function resolveDirectHostHome(
   }
 }
 
-/** Short role description shown under each installed app in the picker list. */
-export function appRoleDescription(app: Pick<ExternalAppView, 'id' | 'kind'>): string {
+/** Short role description shown under each installed or dual-mode app in the picker list. */
+export function appRoleDescription(app: Pick<ExternalAppView, 'id' | 'kind' | 'installed'>): string {
+  if (dualModeAgent(app.id)) {
+    return app.installed
+      ? t('CLI in machine · Desktop app over SSH')
+      : t('CLI in machine · runs in Terminal or SSH')
+  }
   if (app.id === 'antigravity' && app.kind === 'manager') return t('AI app · connect via MCP or SSH')
   if (app.kind === 'manager') return t('AI manager · SSH workspace and agents')
   if (isAiIde(app.id)) return t('AI IDE · built-in agent chat over SSH')
   return t('Code editor · run agents in the SSH terminal')
 }
 
-/** Splits the catalog into apps installed on this computer and the rest. */
+/** Splits the catalog into clickable apps (installed on this computer or dual-mode CLI agents) and the rest. */
 export function splitExternalApps(apps: readonly ExternalAppView[]): {
   installed: ExternalAppView[]
   notInstalled: ExternalAppView[]
@@ -59,7 +64,7 @@ export function splitExternalApps(apps: readonly ExternalAppView[]): {
   const installed: ExternalAppView[] = []
   const notInstalled: ExternalAppView[] = []
   for (const app of apps) {
-    if (app.installed) installed.push(app)
+    if (app.installed || dualModeAgent(app.id) !== null) installed.push(app)
     else notInstalled.push(app)
   }
   return { installed, notInstalled }

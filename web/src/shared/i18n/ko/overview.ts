@@ -297,4 +297,16 @@ export const koOverview: Record<string, string> = {
     'anclav의 설정 → MCP에서 Antigravity 2.0을 MCP로 연결하면 Antigravity가 이 머신 안에서 직접 명령을 실행하고 브라우징할 수 있습니다. 또는 위의 «열기»를 클릭하고 터미널에서 ssh {host}를 실행하세요.',
   'Inside the machine, open {path} and run agy, claude, opencode, or codex.':
     '머신 안에서 {path}을(를) 열고 agy, claude, opencode 또는 codex를 실행하세요.',
+  'CLI': 'CLI',
+  'Desktop': '데스크톱',
+  'Connection mode': '연결 모드',
+  'Launch in Terminal': '터미널에서 실행',
+  'External terminal': '외부 터미널',
+  'CLI in machine · Desktop app over SSH': '머신 내 CLI · SSH로 데스크톱 앱 연결',
+  'CLI in machine · runs in Terminal or SSH': '머신 내 CLI · 터미널 또는 SSH에서 실행',
+  '{name} CLI is not installed in this profile yet.': '이 프로필에 {name} CLI가 아직 설치되어 있지 않습니다.',
+  'Configure → AI Agents': '구성 → AI 에이전트',
+  '{app} is not installed on this computer.': '이 컴퓨터에 {app}이(가) 설치되어 있지 않습니다.',
+  'Starts the built-in terminal in {path} and runs {command}.':
+    '{path}에서 내장 터미널을 열고 {command}을(를) 실행합니다.',
 }

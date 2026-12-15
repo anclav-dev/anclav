@@ -297,4 +297,16 @@ export const ruOverview: Record<string, string> = {
     'Подключите Antigravity 2.0 к anclav через MCP (Настройки → MCP в anclav), чтобы Antigravity мог выполнять команды и открывать сайты прямо внутри этой машины, или нажмите «Открыть» выше и выполните ssh {host} в терминале.',
   'Inside the machine, open {path} and run agy, claude, opencode, or codex.':
     'Внутри машины откройте {path} и запустите agy, claude, opencode или codex.',
+  'CLI': 'CLI',
+  'Desktop': 'Десктоп',
+  'Connection mode': 'Режим подключения',
+  'Launch in Terminal': 'Запустить в Терминале',
+  'External terminal': 'Внешний терминал',
+  'CLI in machine · Desktop app over SSH': 'CLI в машине · Десктоп-приложение по SSH',
+  'CLI in machine · runs in Terminal or SSH': 'CLI в машине · запуск в Терминале или по SSH',
+  '{name} CLI is not installed in this profile yet.': 'CLI {name} ещё не установлен в этом профиле.',
+  'Configure → AI Agents': 'Настроить → ИИ-агенты',
+  '{app} is not installed on this computer.': '{app} не установлено на этом компьютере.',
+  'Starts the built-in terminal in {path} and runs {command}.':
+    'Открывает встроенный терминал в {path} и запускает {command}.',
 }
