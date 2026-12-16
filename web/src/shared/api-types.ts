@@ -12,7 +12,7 @@ import type { HostPressureApi } from './api-types-pressure'
 import type { IdleApi, IdleStatus } from './api-types-idle'
 import type { SecretsApi } from './api-types-secrets'
 import type { JournalApi } from './api-types-journal'
-import type { ConnectionRow, EntryApi, ExitInput, ExitKind, ExitPin, ExitView, PinMismatch, ProxyLineParts, ReachApi, ReachHost } from './api-types-network'
+import type { ConnectionRow, EntryApi, ExitInput, ExitKind, ExitPin, ExitView, PinMismatch, ProxyLineParts, ReachApi, ReachHost, SshExitApi } from './api-types-network'
 import type { EventsApi } from './api-types-events'
 import type { ImageApi } from './api-types-image'
 import type { PortsApi, PortView } from './api-types-ports'
@@ -318,7 +318,7 @@ export type * from './api-types-settings'
 export type * from './api-types-vault'
 
 /** Everything the UI asks of the core (`api.ts`; the sample data in `api-preview.ts`). */
-export type CoreApi = AppSettingsApi & HarnessesApi & HostBuildApi & HostPressureApi & IdleApi<ProfileDetail> & FilesApi & FoldersApi & TemplatesApi & TransferApi & ServersApi & SnapshotsApi & ReachApi & EntryApi & SecretsApi & TerminalApi & JournalApi
+export type CoreApi = AppSettingsApi & HarnessesApi & HostBuildApi & HostPressureApi & IdleApi<ProfileDetail> & FilesApi & FoldersApi & TemplatesApi & TransferApi & ServersApi & SnapshotsApi & ReachApi & EntryApi & SshExitApi & SecretsApi & TerminalApi & JournalApi
   & BrowserSettingsApi & BundleApi<ProfileSummary> & ProcessesApi & EventsApi & ImageApi & PortsApi & ProxiesApi & ProjectsApi & ProfileVaultApi & {
   listProfiles(): Promise<ProfileSummary[]>
   setProfileFolder(profileId: string, folderId: string | null): Promise<ProfileSummary>

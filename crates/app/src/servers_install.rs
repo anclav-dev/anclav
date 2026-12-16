@@ -36,17 +36,9 @@ impl<P: ProfileStore, S: ServerStore, R: RemoteHost, K: ServerVault> ServersServ
         parts: &impl ServerParts,
         step: &mut dyn FnMut(InstallStep),
     ) -> Result<Server, AppError> {
-        // ADR 0019: the VMM never runs as root; create the dedicated `anclav` user first.
-        let existing = self.get(id)?;
-        if existing.is_root() {
-            return Err(AppError::ServerUnusable(existing.name.to_string()));
-        }
         step(InstallStep::Checking);
         let server = self.check(id)?;
         let unusable = || AppError::ServerUnusable(server.name.to_string());
-        if server.is_root() {
-            return Err(unusable());
-        }
         let ServerHealth::Checked { facts } = &server.health else {
             return Err(unusable());
         };

@@ -16,7 +16,7 @@ use crate::core::Core;
 pub use crate::device_views::{DeviceChange, apply};
 use crate::dialogs;
 use crate::error::{CommandError, CommandResult};
-use crate::exits::{ExitInput, exit_from};
+use crate::exits::{ExitInput, exit_from_core};
 use crate::off_main;
 use crate::profile_rows::Scope;
 use crate::views::{self, CpuModelOption, ProfileDetail, ProfileSummary, ResourcesView};
@@ -265,7 +265,7 @@ pub async fn set_exit(app: AppHandle, id: String, exit: ExitInput) -> CommandRes
         let saved = svc
             .exit_with(&profile, &shared.core.proxies)
             .unwrap_or(Exit::None);
-        let exit = exit_from(&exit, &saved)?;
+        let exit = exit_from_core(&shared.core, &exit, &saved)?;
         let profile = match &exit {
             Exit::Http(p) | Exit::Socks5(p) => {
                 let kind = if matches!(exit, Exit::Http(_)) {

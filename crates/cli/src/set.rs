@@ -199,7 +199,7 @@ pub(crate) fn run(ctx: &Ctx, a: SetArgs) -> Result<()> {
             println!("WARNING: {warning}");
         }
     }
-    if let Some(exit) = a.exit.exit(&profile.exit)? {
+    if let Some(exit) = a.exit.exit_with_ctx(Some(ctx), &profile.exit)? {
         ctx.prepare_secrets();
         svc.set_exit(&pid, &exit)?;
     }

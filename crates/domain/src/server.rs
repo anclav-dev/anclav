@@ -272,20 +272,20 @@ impl Server {
         }
     }
 
-    /// New profiles may be placed here: non-root, and its last check found at
-    /// least one runnable mode (`MicroVm` with KVM, or `DirectHost` without KVM).
+    /// New profiles may be placed here: its last check found at least one
+    /// runnable mode (`MicroVm` with KVM, or `DirectHost` without KVM).
     pub fn usable(&self) -> bool {
-        !self.is_root() && self.health.usable()
+        self.health.usable()
     }
 
     /// Default execution mode supported by this server from its last check.
     pub fn default_mode(&self) -> Option<ServerMode> {
-        (!self.is_root()).then(|| self.health.default_mode()).flatten()
+        self.health.default_mode()
     }
 
     /// Whether this server can run profiles in `mode`.
     pub fn supports(&self, mode: ServerMode) -> bool {
-        !self.is_root() && self.health.supports(mode)
+        self.health.supports(mode)
     }
 }
 

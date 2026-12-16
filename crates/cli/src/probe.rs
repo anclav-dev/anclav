@@ -68,6 +68,7 @@ pub fn run(ctx: &Ctx, profile: &Profile) -> Result<()> {
 /// Checks exit IP reputation through the profile's configured exit (fail-closed,
 /// never falls back to direct host internet, and requires no running VM).
 pub fn run_reputation(ctx: &Ctx, id: &ProfileId, as_json: bool) -> Result<()> {
+    ctx.prepare_secrets();
     let default_entry = ctx.settings.load().unwrap_or_default().default_entry;
     let ssh_sock = ctx.layout.run(id).join(anclav_vmm_protocol::ENTRY_SSH_SOCKET);
     let ssh_opt = ssh_sock.exists().then_some(ssh_sock.as_path());

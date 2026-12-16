@@ -4,12 +4,13 @@
    what this build is. */
 import { useState } from 'react'
 import {
-  ActivityIcon, CheckIcon, CopyIcon, DownloadIcon, ExternalLinkIcon, HashIcon, HeartPulseIcon, InfoIcon, LanguagesIcon,
+  ActivityIcon, CheckIcon, CopyIcon, DownloadIcon, ExternalLinkIcon, GlobeIcon, HashIcon, HeartPulseIcon, InfoIcon, LanguagesIcon,
   PanelTopIcon, RefreshCwIcon, RotateCwIcon, StethoscopeIcon,
 } from 'lucide-react'
 
 import { api, errorMessage, type AppSettings, type AppUpdateCheck, type AppUpdateProgress } from '~/shared/api'
 import { appUpdateProgressError, useAppUpdate } from '~/shared/app-update-store'
+import { useBrowserCloseBehavior, type BrowserCloseBehavior } from '~/shared/browser-close-pref'
 import { LANGS, lang, setLang, t, type Lang } from '~/shared/i18n'
 import type { SpotlightTarget } from '~/shared/lib/spotlight'
 import { useUsage } from '~/shared/lib/use-usage'
@@ -42,7 +43,32 @@ export function GeneralSettings({ value, error = null, onRetry, onChange }: {
             if (next !== lang()) api.setLanguage(next).then(() => setLang(next), (e: unknown) => showError(e))
           }} />} />
       <MenuBarRow value={value?.menuBarIcon ?? null} error={error} onRetry={onRetry} onChange={onChange} />
+      <BrowserCloseRow />
     </SettingsSection>
+  )
+}
+
+function BrowserCloseRow() {
+  const [behavior, setBehavior] = useBrowserCloseBehavior()
+  return (
+    <SettingsRow
+      title={t('Browser close button')}
+      icon={<GlobeIcon />}
+      description={t('What happens when you click Close in the browser toolbar.')}
+      control={(
+        <OptionSelect<BrowserCloseBehavior>
+          label={t('Browser close button')}
+          className="w-48"
+          value={behavior}
+          options={[
+            { value: 'ask', label: t('Ask every time') },
+            { value: 'close', label: t('Close browser') },
+            { value: 'hide', label: t('Hide (keep running)') },
+          ]}
+          onChange={setBehavior}
+        />
+      )}
+    />
   )
 }
 

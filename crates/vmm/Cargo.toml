@@ -26,6 +26,7 @@ libc.workspace = true
 rustix = { workspace = true, features = ["event", "process", "time"] }
 serde.workspace = true
 serde_json.workspace = true
+zeroize = "1.9.2"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 anclav-host-build.workspace = true

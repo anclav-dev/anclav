@@ -1,0 +1,302 @@
+//! Native SSH dynamic SOCKS5 exit (`Exit::Ssh`, ADR 0034).
+//!
+//! Pure domain types, strict input validation (preventing OpenSSH option and
+//! `known_hosts` injection), host-key SHA-256 fingerprinting, and secret
+//! hygiene (`Drop` zeroization + redacted `Debug`).
+
+use std::fmt;
+
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+use zeroize::Zeroize as _;
+
+use crate::proxy::{ProxyNames, is_local_host};
+
+#[path = "ssh_exit_validate.rs"]
+mod validate;
+
+pub use validate::{
+    parse_ssh_exit_url, ssh_host_key_fingerprint, validate_ssh_host, validate_ssh_host_key,
+    validate_ssh_passphrase, validate_ssh_port, validate_ssh_private_key, validate_ssh_user,
+};
+
+use validate::{format_endpoint_label, format_known_hosts_line, validate_all_fields};
+
+/// Default TCP port for SSH connections.
+pub const DEFAULT_SSH_PORT: u16 = 22;
+/// Maximum accepted size of an SSH private key in bytes (64 KiB).
+pub const MAX_SSH_PRIVATE_KEY_BYTES: usize = 64 * 1024;
+/// Maximum accepted size of an SSH private-key passphrase in bytes (4 KiB).
+pub const MAX_SSH_PASSPHRASE_BYTES: usize = 4096;
+
+const fn default_ssh_port() -> u16 {
+    DEFAULT_SSH_PORT
+}
+
+/// Validation errors for [`SshExit`], [`PublicSshExit`], and SSH exit URLs.
+#[derive(Debug, Error, Clone, PartialEq, Eq)]
+pub enum SshExitError {
+    #[error("SSH host must be a valid hostname or IP address")]
+    InvalidHost,
+    #[error("SSH port must be 1–65535")]
+    InvalidPort,
+    #[error("SSH user must be 1–64 ASCII characters ([A-Za-z0-9._-]) and not start with '-'")]
+    InvalidUser,
+    #[error("SSH host key must be a valid OpenSSH public key line (<key-type> <base64>)")]
+    InvalidHostKey,
+    #[error("SSH private key must be a valid PEM or OpenSSH private key (at most 64 KiB)")]
+    InvalidPrivateKey,
+    #[error("SSH passphrase must be at most 4096 bytes without control characters")]
+    InvalidPassphrase,
+    #[error("SSH URL must be ssh://user@host[:port] without password, path, query, or fragment")]
+    InvalidUrl,
+}
+
+/// Complete SSH proxy exit including its private key and optional passphrase.
+///
+/// Secrets are wiped on drop (`Zeroize`) and never formatted in `Debug` or `Display`.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "RawSshExit")]
+pub struct SshExit {
+    pub host: String,
+    #[serde(default = "default_ssh_port")]
+    pub port: u16,
+    pub user: String,
+    pub host_key: String,
+    #[serde(default)]
+    pub names: ProxyNames,
+    pub private_key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub passphrase: Option<String>,
+}
+
+/// Public SSH proxy exit metadata safe to store in `profile.json`, CLI, UI, and MCP output.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "RawPublicSshExit")]
+pub struct PublicSshExit {
+    pub host: String,
+    #[serde(default = "default_ssh_port")]
+    pub port: u16,
+    pub user: String,
+    pub host_key: String,
+    #[serde(default)]
+    pub names: ProxyNames,
+    #[serde(default)]
+    pub has_passphrase: bool,
+}
+
+#[derive(Deserialize)]
+struct RawSshExit {
+    host: String,
+    #[serde(default = "default_ssh_port")]
+    port: u16,
+    user: String,
+    host_key: String,
+    #[serde(default)]
+    names: ProxyNames,
+    private_key: String,
+    #[serde(default)]
+    passphrase: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct RawPublicSshExit {
+    host: String,
+    #[serde(default = "default_ssh_port")]
+    port: u16,
+    user: String,
+    host_key: String,
+    #[serde(default)]
+    names: ProxyNames,
+    #[serde(default)]
+    has_passphrase: bool,
+}
+
+impl TryFrom<RawSshExit> for SshExit {
+    type Error = SshExitError;
+
+    fn try_from(raw: RawSshExit) -> Result<Self, Self::Error> {
+        Self::new(
+            &raw.host,
+            raw.port,
+            &raw.user,
+            &raw.host_key,
+            raw.names,
+            raw.private_key,
+            raw.passphrase,
+        )
+    }
+}
+
+impl TryFrom<RawPublicSshExit> for PublicSshExit {
+    type Error = SshExitError;
+
+    fn try_from(raw: RawPublicSshExit) -> Result<Self, Self::Error> {
+        validate_ssh_host(&raw.host)?;
+        validate_ssh_port(raw.port)?;
+        validate_ssh_user(&raw.user)?;
+        let (canonical_key, _) = validate_ssh_host_key(&raw.host_key)?;
+        Ok(Self {
+            host: raw.host.to_ascii_lowercase(),
+            port: raw.port,
+            user: raw.user,
+            host_key: canonical_key,
+            names: raw.names,
+            has_passphrase: raw.has_passphrase,
+        })
+    }
+}
+
+impl Drop for SshExit {
+    fn drop(&mut self) {
+        self.private_key.zeroize();
+        if let Some(pass) = &mut self.passphrase {
+            pass.zeroize();
+        }
+    }
+}
+
+impl fmt::Debug for SshExit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SshExit")
+            .field("host", &self.host)
+            .field("port", &self.port)
+            .field("user", &self.user)
+            .field("host_key", &self.host_key)
+            .field("fingerprint", &self.fingerprint())
+            .field("names", &self.names)
+            .field("private_key", &"***")
+            .field("passphrase", &self.passphrase.as_ref().map(|_| "***"))
+            .finish()
+    }
+}
+
+impl fmt::Display for SshExit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.endpoint_label())
+    }
+}
+
+impl fmt::Display for PublicSshExit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.endpoint_label())
+    }
+}
+
+impl SshExit {
+    /// Constructs and validates an [`SshExit`], lowercasing `host`, canonicalizing
+    /// `host_key` to `<key-type> <base64>`, and normalizing an empty passphrase to `None`.
+    pub fn new(
+        host: &str,
+        port: u16,
+        user: &str,
+        host_key: &str,
+        names: ProxyNames,
+        mut private_key: String,
+        mut passphrase: Option<String>,
+    ) -> Result<Self, SshExitError> {
+        let validated = validate_all_fields(host, port, user, host_key, &private_key, passphrase.as_deref());
+        match validated {
+            Ok(canonical_key) => {
+                let normalized_pass = passphrase.take().filter(|p| !p.is_empty());
+                Ok(Self {
+                    host: host.to_ascii_lowercase(),
+                    port,
+                    user: user.to_owned(),
+                    host_key: canonical_key,
+                    names,
+                    private_key,
+                    passphrase: normalized_pass,
+                })
+            }
+            Err(err) => {
+                private_key.zeroize();
+                if let Some(ref mut pass) = passphrase {
+                    pass.zeroize();
+                }
+                Err(err)
+            }
+        }
+    }
+
+    /// Returns a copy with an updated DNS resolution mode (`ProxyNames`).
+    #[must_use]
+    pub fn with_names(mut self, names: ProxyNames) -> Self {
+        self.names = names;
+        self
+    }
+
+    /// Re-validates every field of this SSH exit.
+    pub fn validate(&self) -> Result<(), SshExitError> {
+        let _ = validate_all_fields(
+            &self.host,
+            self.port,
+            &self.user,
+            &self.host_key,
+            &self.private_key,
+            self.passphrase.as_deref(),
+        )?;
+        Ok(())
+    }
+
+    /// Computes the OpenSSH `SHA256:<base64>` fingerprint of `host_key`.
+    pub fn fingerprint(&self) -> String {
+        ssh_host_key_fingerprint(&self.host_key).unwrap_or_default()
+    }
+
+    /// Formats a single OpenSSH `known_hosts` line for this endpoint.
+    ///
+    /// Uses `[host]:port <key-type> <base64>` when `port != 22` and
+    /// `host <key-type> <base64>` on port 22 (matching OpenSSH `hostfile.c`).
+    pub fn known_hosts_line(&self) -> String {
+        format_known_hosts_line(&self.host, self.port, &self.host_key)
+    }
+
+    /// Formats a public `ssh://user@host[:port]` label (bracketing IPv6 hosts).
+    pub fn endpoint_label(&self) -> String {
+        format_endpoint_label(&self.user, &self.host, self.port)
+    }
+
+    /// Whether the SSH host resolves to this machine or a private network.
+    pub fn is_local(&self) -> bool {
+        is_local_host(&self.host)
+    }
+}
+
+impl PublicSshExit {
+    /// Re-validates every public field of this SSH exit.
+    pub fn validate(&self) -> Result<(), SshExitError> {
+        validate_ssh_host(&self.host)?;
+        validate_ssh_port(self.port)?;
+        validate_ssh_user(&self.user)?;
+        let _ = validate_ssh_host_key(&self.host_key)?;
+        Ok(())
+    }
+
+    /// Computes the OpenSSH `SHA256:<base64>` fingerprint of `host_key`.
+    pub fn fingerprint(&self) -> String {
+        ssh_host_key_fingerprint(&self.host_key).unwrap_or_default()
+    }
+
+    /// Formats a single OpenSSH `known_hosts` line for this endpoint.
+    ///
+    /// Uses `[host]:port <key-type> <base64>` when `port != 22` and
+    /// `host <key-type> <base64>` on port 22 (matching OpenSSH `hostfile.c`).
+    pub fn known_hosts_line(&self) -> String {
+        format_known_hosts_line(&self.host, self.port, &self.host_key)
+    }
+
+    /// Formats a public `ssh://user@host[:port]` label (bracketing IPv6 hosts).
+    pub fn endpoint_label(&self) -> String {
+        format_endpoint_label(&self.user, &self.host, self.port)
+    }
+
+    /// Whether the SSH host is this machine or a private network.
+    pub fn is_local(&self) -> bool {
+        is_local_host(&self.host)
+    }
+}
+
+#[cfg(test)]
+#[path = "ssh_exit_tests.rs"]
+mod tests;

@@ -111,6 +111,8 @@ pub enum Code {
     WireGuard,
     /// Invalid Tor bridge line or limit exceeded (`why`: tooMany, empty, tooLong, control, invalid).
     TorBridge,
+    /// Invalid SSH proxy exit value or host-key probe failure (`why`: host, port, user, hostKey, privateKey, passphrase, url, keyscan).
+    SshExit,
     Screen,
     /// A browser setting's value is not one the browser can show; `what` says which.
     BrowserValue,

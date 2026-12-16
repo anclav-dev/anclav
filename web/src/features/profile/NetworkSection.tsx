@@ -29,7 +29,26 @@ import { ReadyCheckRow } from './ReadyCheckRow'
 type NetworkSubview = null | 'agent-access' | 'connections'
 
 function entryHopApplies(exitKind: ExitKind): boolean {
-  return exitKind !== 'none' && exitKind !== 'tor' && exitKind !== 'wireguard'
+  return exitKind !== 'none' && exitKind !== 'tor' && exitKind !== 'wireguard' && exitKind !== 'ssh'
+}
+
+/** True when the exit takes no entry hop yet one still applies to this profile
+ *  (its own or an inherited default): the machine will not start until it is
+ *  turned off here, so the control must stay reachable. */
+function useEntryHopBlocksExit(profileId: string, exitKind: ExitKind): boolean {
+  const [blocks, setBlocks] = useState<{ key: string; value: boolean } | null>(null)
+  const key = `${profileId}:${exitKind}`
+  const check = exitKind !== 'none' && !entryHopApplies(exitKind)
+  useEffect(() => {
+    if (!check) return
+    let active = true
+    api.getProfileEntry(profileId).then(
+      view => { if (active) setBlocks({ key, value: view.effective.kind !== 'off' }) },
+      () => {},
+    )
+    return () => { active = false }
+  }, [check, key, profileId])
+  return check && blocks?.key === key && blocks.value
 }
 
 function DirectVpsNetworkView({
@@ -105,6 +124,7 @@ export function NetworkSection({ profile, agentsEnabled, onChange, onRestart, on
   const [subview, setSubview] = useState<NetworkSubview>(null)
   const [advancedOpen, setAdvancedOpen] = useState(false)
   const [prevProfileId, setPrevProfileId] = useState(profile.id)
+  const entryBlocksExit = useEntryHopBlocksExit(profile.id, profile.exitView?.kind ?? profile.exit)
 
   if (prevProfileId !== profile.id) {
     setPrevProfileId(profile.id)
@@ -142,7 +162,7 @@ export function NetworkSection({ profile, agentsEnabled, onChange, onRestart, on
   }
 
   const exitKind = profile.exitView?.kind ?? profile.exit
-  const showAdvancedRouting = entryHopApplies(exitKind)
+  const showAdvancedRouting = entryHopApplies(exitKind) || entryBlocksExit
 
   return (
     <>

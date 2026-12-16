@@ -1,15 +1,18 @@
 /* Unified Network exit selector for «New profile» (`NewProfileDialog.tsx`):
-   one clean dropdown containing Offline, Direct, Proxy (HTTP / SOCKS5),
-   WireGuard, and any already-saved proxies from the Proxy Library. Picking
-   Proxy reveals an inline paste box (can save right away or apply on Create);
-   picking WireGuard reveals an inline `.conf` picker whose keys never cross IPC. */
-import { useState } from 'react'
-import { FileKey2Icon, GlobeIcon, ShieldIcon, ShieldOffIcon, WaypointsIcon } from 'lucide-react'
+   `ExitSelect` stays concise with the 5 core exit modes (Offline, Tor network,
+   This computer's network, Proxy, WireGuard). Picking Proxy reveals an inline
+   box with a searchable, bounded-height saved-proxy list plus a compact line
+   input to add a new proxy inline; picking WireGuard reveals an inline `.conf`
+   picker whose keys never cross IPC. */
+import { type Dispatch, type SetStateAction, useState } from 'react'
+import { CheckIcon, FileKey2Icon, GlobeIcon, ShieldIcon, ShieldOffIcon, TerminalIcon, WaypointsIcon } from 'lucide-react'
 
 import {
-  api, errorMessage, type PickedWireGuardView, type SavedProxyView,
+  api, errorMessage, type PickedWireGuardView, type SavedProxyView, type ServerView,
 } from '~/shared/api'
 import { t } from '~/shared/i18n'
+import { cn } from '~/shared/lib/cn'
+import { emptySshExitForm, type SshExitFormState } from '~/shared/ssh-exit-form'
 import { Button } from '~/shared/ui/button'
 import { Input } from '~/shared/ui/input'
 import { OptionSelect, type SelectOption } from '~/shared/ui/option-select'
@@ -18,19 +21,107 @@ import { Spinner } from '~/shared/ui/spinner'
 import { VisibleText } from '~/shared/ui/visible-text'
 import { PasteWireGuardButton } from '~/shared/wireguard-paste'
 
+import { NewProfileSshBox } from './NewProfileSshBox'
 import type { ExitChoice } from './new-profile-model'
 
+function SavedProxiesList({
+  proxies,
+  selectedId,
+  onSelect,
+}: {
+  proxies: readonly SavedProxyView[]
+  selectedId: string | null
+  onSelect: (next: ExitChoice) => void
+}) {
+  const [query, setQuery] = useState('')
+  const needle = query.trim().toLowerCase()
+  const filtered = needle
+    ? proxies.filter(p =>
+      (p.name ?? '').toLowerCase().includes(needle)
+      || p.endpoint.toLowerCase().includes(needle)
+      || p.kind.toLowerCase().includes(needle),
+    )
+    : proxies
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-medium text-muted-foreground">{t('Saved proxies')}</span>
+        {proxies.length > 4 ? (
+          <div className="w-48">
+            <Input
+              size="compact"
+              spellCheck={false}
+              aria-label={t('Search saved proxies…')}
+              placeholder={t('Search saved proxies…')}
+              value={query}
+              onChange={e => setQuery(e.currentTarget.value)}
+            />
+          </div>
+        ) : null}
+      </div>
+      <div
+        role="group"
+        aria-label={t('Saved proxies')}
+        className="max-h-44 overflow-y-auto divide-y divide-border/60 rounded-md border border-border/60 bg-field"
+      >
+        {filtered.length === 0 ? (
+          <div className="px-2.5 py-2 text-xs text-muted-foreground">{t('No matching proxies')}</div>
+        ) : (
+          filtered.map(p => {
+            const chosen = selectedId === p.id
+            const label = p.name || p.kind.toUpperCase()
+            return (
+              <Button
+                key={p.id}
+                variant="ghost"
+                size="compact"
+                aria-pressed={chosen}
+                className={cn(
+                  'h-auto w-full justify-between gap-2 rounded-none px-2.5 py-1.5 font-normal',
+                  chosen && 'bg-accent/60 text-foreground',
+                )}
+                onClick={() => onSelect(chosen ? 'new-proxy' : `proxy:${p.id}`)}
+              >
+                <span className="flex min-w-0 items-center gap-2">
+                  <WaypointsIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+                  <span className="min-w-0 truncate text-xs text-foreground">
+                    <VisibleText text={label} />
+                  </span>
+                  <span className="min-w-0 shrink truncate font-mono text-2xs text-muted-foreground">
+                    <VisibleText text={p.endpoint} />
+                  </span>
+                </span>
+                <CheckIcon
+                  aria-hidden
+                  className={cn('size-3.5 shrink-0 text-foreground', chosen ? 'opacity-100' : 'opacity-0')}
+                />
+              </Button>
+            )
+          })
+        )}
+      </div>
+    </div>
+  )
+}
+
 function ProxyInlineBox({
+  proxies,
+  selectedId,
   line,
   onLine,
   error,
   onError,
+  onSelect,
   onAdded,
 }: {
+  proxies: readonly SavedProxyView[]
+  selectedId: string | null
   line: string
   onLine: (next: string) => void
   error: string
   onError: (msg: string) => void
+  onSelect: (next: ExitChoice) => void
   onAdded: (proxy: SavedProxyView) => void
 }) {
   const [parsing, setParsing] = useState(false)
@@ -59,40 +150,45 @@ function ProxyInlineBox({
   }
 
   return (
-    <div className="flex flex-col gap-1.5">
-      <div className="flex items-center gap-2">
-        <Input
-          size="compact"
-          type="password"
-          font="mono"
-          autoComplete="off"
-          aria-label={t('Paste a proxy line')}
-          aria-invalid={error ? true : undefined}
-          placeholder="socks5://user:pass@host:port"
-          value={line}
-          onChange={e => {
-            onLine(e.currentTarget.value)
-            if (error) onError('')
-          }}
-          onKeyDown={e => {
-            if (e.key === 'Enter') {
-              e.preventDefault()
-              void saveProxyLine(line)
-            }
-          }}
-        />
-        <Button size="xs" disabled={!line.trim() || parsing} onClick={() => { void saveProxyLine(line) }}>
-          {parsing ? <Spinner size="xs" /> : null}
-          {t('Add')}
-        </Button>
+    <div className="flex flex-col gap-2.5 rounded-md border border-border/60 bg-card p-2.5">
+      {proxies.length > 0 ? (
+        <SavedProxiesList proxies={proxies} selectedId={selectedId} onSelect={onSelect} />
+      ) : null}
+      <div className="flex flex-col gap-1.5">
+        <div className="flex items-center gap-2">
+          <Input
+            size="compact"
+            type="password"
+            font="mono"
+            autoComplete="off"
+            aria-label={t('Paste a proxy line')}
+            aria-invalid={error ? true : undefined}
+            placeholder="socks5://user:pass@host:port"
+            value={line}
+            onChange={e => {
+              onLine(e.currentTarget.value)
+              if (error) onError('')
+            }}
+            onKeyDown={e => {
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                void saveProxyLine(line)
+              }
+            }}
+          />
+          <Button size="xs" disabled={!line.trim() || parsing} onClick={() => { void saveProxyLine(line) }}>
+            {parsing ? <Spinner size="xs" /> : null}
+            {t('Add')}
+          </Button>
+        </div>
+        {error ? (
+          <span className="text-xs text-destructive-foreground">{error}</span>
+        ) : (
+          <span className="text-2xs text-muted-foreground">
+            {t('Paste a proxy URL or host:port:user:pass; saved automatically when you create the profile.')}
+          </span>
+        )}
       </div>
-      {error ? (
-        <span className="text-xs text-destructive-foreground">{error}</span>
-      ) : (
-        <span className="text-2xs text-muted-foreground">
-          {t('Paste a proxy URL or host:port:user:pass; saved automatically when you create the profile.')}
-        </span>
-      )}
     </div>
   )
 }
@@ -164,6 +260,8 @@ function WireGuardInlineBox({
   )
 }
 
+type CoreExitMode = 'none' | 'tor' | 'system' | 'new-proxy' | 'ssh' | 'wireguard'
+
 export function ExitSelect({
   value,
   proxies,
@@ -175,29 +273,33 @@ export function ExitSelect({
   onChange: (next: ExitChoice) => void
   onClearError: () => void
 }) {
-  const options: SelectOption<ExitChoice>[] = [
+  const isSavedProxy = value.startsWith('proxy:')
+  const selectedProxy = isSavedProxy ? proxies.find(p => p.id === value.slice(6)) : undefined
+  const modeValue: CoreExitMode = isSavedProxy ? 'new-proxy' : value as CoreExitMode
+
+  const options: SelectOption<CoreExitMode>[] = [
     { value: 'none', label: t('Offline'), icon: <ShieldOffIcon aria-hidden /> },
     { value: 'tor', label: t('Tor network'), icon: <ShieldIcon aria-hidden /> },
     { value: 'system', label: t("This computer's network"), icon: <GlobeIcon aria-hidden /> },
-    { value: 'new-proxy', label: t('Proxy (HTTP / SOCKS5)'), icon: <WaypointsIcon aria-hidden /> },
-    { value: 'wireguard', label: t('WireGuard'), icon: <ShieldIcon aria-hidden /> },
-    ...proxies.map((p): SelectOption<ExitChoice> => ({
-      value: `proxy:${p.id}`,
-      group: t('Saved proxies'),
-      label: p.name || p.kind.toUpperCase(),
-      detail: p.endpoint,
+    {
+      value: 'new-proxy',
+      label: t('Proxy (HTTP / SOCKS5)'),
+      triggerLabel: selectedProxy ? (selectedProxy.name || selectedProxy.endpoint) : undefined,
       icon: <WaypointsIcon aria-hidden />,
-    })),
+    },
+    { value: 'ssh', label: t('SSH Proxy'), icon: <TerminalIcon aria-hidden /> },
+    { value: 'wireguard', label: t('WireGuard'), icon: <ShieldIcon aria-hidden /> },
   ]
 
   return (
     <SettingsField label={t('Network')}>
       <OptionSelect
         label={t('Network')}
-        value={value}
+        value={modeValue}
         options={options}
         onChange={next => {
           onClearError()
+          if (next === 'new-proxy' && isSavedProxy) return
           onChange(next)
         }}
       />
@@ -207,36 +309,58 @@ export function ExitSelect({
 
 export function ExitInlineDetails({
   value,
+  proxies = [],
+  servers = [],
   proxyLine,
   onProxyLine,
   proxyError,
   onProxyError,
   pickedWg,
   onPickedWg,
+  sshForm,
+  onSshForm,
   onChange,
   onProxyAdded,
 }: {
   value: ExitChoice
+  proxies?: readonly SavedProxyView[]
+  servers?: readonly ServerView[]
   proxyLine: string
   onProxyLine: (next: string) => void
   proxyError: string
   onProxyError: (msg: string) => void
   pickedWg: PickedWireGuardView | null
   onPickedWg: (next: PickedWireGuardView | null) => void
+  sshForm?: SshExitFormState
+  onSshForm?: Dispatch<SetStateAction<SshExitFormState>>
   onChange: (next: ExitChoice) => void
   onProxyAdded: (proxy: SavedProxyView) => void
 }) {
-  if (value === 'new-proxy') {
+  if (value === 'new-proxy' || value.startsWith('proxy:')) {
     return (
       <ProxyInlineBox
+        proxies={proxies}
+        selectedId={value.startsWith('proxy:') ? value.slice(6) : null}
         line={proxyLine}
         onLine={onProxyLine}
         error={proxyError}
         onError={onProxyError}
+        onSelect={onChange}
         onAdded={saved => {
           onProxyAdded(saved)
           onChange(`proxy:${saved.id}`)
         }}
+      />
+    )
+  }
+  if (value === 'ssh') {
+    return (
+      <NewProfileSshBox
+        servers={servers}
+        form={sshForm ?? emptySshExitForm()}
+        error={proxyError}
+        onChange={onSshForm ?? (() => {})}
+        onError={onProxyError}
       />
     )
   }

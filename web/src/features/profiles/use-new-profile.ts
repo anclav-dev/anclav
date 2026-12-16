@@ -9,6 +9,8 @@ import {
 } from '~/shared/api'
 import { t } from '~/shared/i18n'
 import { refreshProfiles } from '~/shared/profiles-store'
+import { buildSshExitInput, emptySshExitForm, isSshExitFormValid, type SshExitFormState } from '~/shared/ssh-exit-form'
+import { readStored, STORAGE_KEYS } from '~/shared/storage'
 import { showError } from '~/shared/ui/error-toast'
 
 import { generateProfileName } from './name-generator'
@@ -23,9 +25,16 @@ import {
 
 export type NewProfileImageState = 'missing' | 'outdated' | 'noBrowser' | 'ready'
 
+function defaultServerId(servers: readonly ServerView[]): string {
+  const available = servers.find(s => !s.hasDirectProfile && (s.supportsMicroVm || s.profiles.length === 0))
+  return available?.id ?? servers[0]?.id ?? ''
+}
+
 export function useNewProfileSources(open: boolean, onDrawError: (message: string) => void) {
   const [drawn, setDrawn] = useState<DrawnDevice | null>(null)
   const [servers, setServers] = useState<ServerView[]>([])
+  const [allServers, setAllServers] = useState<ServerView[]>([])
+  const [serversLoaded, setServersLoaded] = useState(false)
   const [server, setServer] = useState('')
   const [proxies, setProxies] = useState<SavedProxyView[]>([])
   const [templates, setTemplates] = useState<ProfileTemplateView[]>([])
@@ -39,9 +48,11 @@ export function useNewProfileSources(open: boolean, onDrawError: (message: strin
     api.listServers().then(all => {
       if (!current) return
       const usable = all.filter(x => x.usable)
+      setAllServers(all)
       setServers(usable)
-      setServer(usable[0]?.id ?? '')
-    }, () => { /* this computer stays */ })
+      setServer(defaultServerId(usable))
+      setServersLoaded(true)
+    }, () => { if (current) setServersLoaded(true) })
     api.listProxies().then(all => { if (current) setProxies(all) }, () => {})
     api.listTemplates().then(all => { if (current) setTemplates(all) }, () => {})
     api.cpuModels().then(all => { if (current) setCpuModels(all) }, () => {})
@@ -64,7 +75,7 @@ export function useNewProfileSources(open: boolean, onDrawError: (message: strin
   }
 
   return {
-    drawn, setDrawn, draw, servers, server, setServer, proxies, setProxies,
+    drawn, setDrawn, draw, servers, setServers, allServers, setAllServers, serversLoaded, setServersLoaded, server, setServer, proxies, setProxies,
     templates, setTemplates, cpuModels, imageState, setImageState,
   }
 }
@@ -114,6 +125,7 @@ export function useNewProfileForm(
   const [proxyLine, setProxyLine] = useState('')
   const [proxyError, setProxyError] = useState('')
   const [pickedWg, setPickedWg] = useState<PickedWireGuardView | null>(null)
+  const [sshForm, setSshForm] = useState<SshExitFormState>(() => emptySshExitForm())
   const [customResources, setCustomResources] = useState<Resources | null>(null)
   const [hardwareOpen, setHardwareOpen] = useState(false)
   const [modulesOpen, setModulesOpen] = useState(false)
@@ -137,9 +149,7 @@ export function useNewProfileForm(
     if (draft.place === 'server' && draft.server) src.setServer(draft.server)
     setEncryptDisk(draft.encryptDisk)
     setExitChoice(draft.exitChoice)
-    setProxyLine('')
-    setProxyError('')
-    setPickedWg(null)
+    setProxyLine(''); setProxyError(''); setPickedWg(null); setSshForm(emptySshExitForm())
     setCustomResources(draft.resources)
     setAgentsEnabled(draft.agentsEnabled)
     const draftDirect = isServerDirect(src.servers, draft.place, nextServer, false)
@@ -159,20 +169,22 @@ export function useNewProfileForm(
     setOpenSeq(n => n + 1)
     if (open) {
       setName(''); setSuggestedName(generateProfileName(existingProfiles.map(p => p.name))); setError('')
-      src.setDrawn(null); src.setImageState(null); setFolder(''); setHardwareOpen(false); setModulesOpen(false)
+      src.setDrawn(null); src.setImageState(null); src.setServers([]); src.setAllServers([]); src.setServer(''); src.setServersLoaded(false)
+      setFolder(''); setHardwareOpen(false); setModulesOpen(false)
       setDirectHostOptIn(false); applyDraft(DEFAULT_DRAFT, 'ai-agent', null); setBrowserEnabled(true)
     } else {
-      // Clear plaintext proxy credentials & pending WG state immediately on close
+      // Clear plaintext proxy/SSH credentials & pending WG state immediately on close
       // because the dialog stays mounted via `useLazyMount`.
-      setProxyLine(''); setProxyError(''); setPickedWg(null)
+      setProxyLine(''); setProxyError(''); setPickedWg(null); setSshForm(emptySshExitForm())
     }
   }
 
   const [prevImageState, setPrevImageState] = useState<NewProfileImageState | null>(src.imageState)
   const [prevServersLen, setPrevServersLen] = useState(src.servers.length)
+  const allowAutoRemote = readStored(STORAGE_KEYS.labsRemoteServers) !== '0'
   if (src.imageState !== prevImageState) {
     setPrevImageState(src.imageState)
-    const nextPlace: Place = src.imageState === 'missing' && src.servers.length > 0 && place === 'here' ? 'server' : place
+    const nextPlace: Place = allowAutoRemote && src.imageState === 'missing' && src.servers.length > 0 && place === 'here' ? 'server' : place
     if (nextPlace !== place) setPlace(nextPlace)
     if (src.imageState !== null && src.imageState !== 'ready' && !isServerDirect(src.servers, nextPlace, src.server, directHostOptIn)) {
       setBrowserEnabled(false)
@@ -181,7 +193,7 @@ export function useNewProfileForm(
   }
   if (src.servers.length !== prevServersLen) {
     setPrevServersLen(src.servers.length)
-    if (prevServersLen === 0 && src.servers.length > 0 && src.imageState === 'missing' && place === 'here') {
+    if (allowAutoRemote && prevServersLen === 0 && src.servers.length > 0 && src.imageState === 'missing' && place === 'here') {
       setPlace('server')
       if (isServerDirect(src.servers, 'server', src.server, directHostOptIn)) setBrowserEnabled(true)
     }
@@ -200,7 +212,7 @@ export function useNewProfileForm(
   return {
     name, setName, suggestedName, creating, creatingMode, creatingRef, setCreatingMode, place, changePlace, changeServer,
     folder, setFolder, exitChoice, setExitChoice, proxyLine, setProxyLine, proxyError, setProxyError,
-    pickedWg, setPickedWg, customResources, setCustomResources,
+    pickedWg, setPickedWg, sshForm, setSshForm, customResources, setCustomResources,
     hardwareOpen, setHardwareOpen, modulesOpen, setModulesOpen, agentsEnabled, setAgentsEnabled,
     browserEnabled, setBrowserEnabled, browserOs, setBrowserOs,
     browserMatchDevice, setBrowserMatchDevice, personaEnabled, setPersonaEnabled,
@@ -227,8 +239,10 @@ type NewProfileActionsOpts = {
 async function runCreateProfile(opts: NewProfileActionsOpts, browserPending: boolean, start: boolean) {
   const { src, form, resources, encrypted, canInstallBrowser, runtimeMode, directLimitReached, setError, onOpenChange, onCreated } = opts
   const isDirect = form.place === 'server' && runtimeMode === 'direct_host'
+  const sshExit = !isDirect && form.exitChoice === 'ssh' ? buildSshExitInput(form.sshForm) : null
   const networkMissing = !isDirect && ((form.exitChoice === 'new-proxy' && !form.proxyLine.trim())
-    || (form.exitChoice === 'wireguard' && !form.pickedWg))
+    || (form.exitChoice === 'wireguard' && !form.pickedWg)
+    || (form.exitChoice === 'ssh' && (!isSshExitFormValid(form.sshForm) || !sshExit)))
   if (!src.drawn || !resources || (!isDirect && browserPending) || networkMissing || directLimitReached || (form.place === 'server' && !src.server) || form.creating || form.creatingRef.current) return
   form.creatingRef.current = true
   form.setCreatingMode(start ? 'start' : 'stopped')
@@ -238,7 +252,7 @@ async function runCreateProfile(opts: NewProfileActionsOpts, browserPending: boo
     const created = await submitNewProfile({
       name: form.name.trim() || form.suggestedName,
       drawn: src.drawn, resources, exitChoice: isDirect ? 'system' : form.exitChoice,
-      proxyLine: form.proxyLine, pickedWg: form.pickedWg,
+      proxyLine: form.proxyLine, pickedWg: form.pickedWg, sshExit,
       place: form.place, server: src.server, runtimeMode, folder: form.folder,
       encrypted: isDirect ? false : encrypted,
       installBrowser: canInstallBrowser && form.browserEnabled,

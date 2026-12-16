@@ -30,6 +30,7 @@ mod reach;
 pub mod reputation;
 mod resolver;
 mod sniff;
+pub mod ssh_tunnel;
 mod stack;
 #[cfg(feature = "test-peer")]
 pub mod test_peer;
@@ -64,6 +65,10 @@ pub use locate::{
 pub use log::{Counted, CountedSink, LogFlush, REFUSALS_FILE};
 pub use pin::{DEFAULT_PIN_CHECK_INTERVAL, ExitPin, PinGate, PinMismatch, PinMode};
 pub use reach::{REACH_TIMEOUT, Reached, reach, reach_via};
+pub use ssh_tunnel::{
+    ProbedHostKey, SSH_EXIT_PID_FILE, SshTunnel, SshTunnelConfig, SshTunnelError, probe_ssh_host_key,
+    reap_orphan_ssh_tunnel,
+};
 pub use tor::{TOR_BOOTSTRAP_TIMEOUT, TOR_CONNECT_TIMEOUT, TorConfig, TorError, TorExit};
 pub use wg::{WgConfig, WgConfigError, WgKeys};
 pub use why::{Hop, Why};

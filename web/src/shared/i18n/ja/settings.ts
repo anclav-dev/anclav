@@ -219,4 +219,10 @@ export const jaSettings: Record<string, string> = {
   'Run again': '再実行',
   'Automatic': '自動',
   'Editors': 'エディタ',
+  'Run profiles around the clock on remote Linux KVM servers or standard Linux VPS (Direct VPS mode).':
+    'リモートの Linux KVM サーバーや通常の Linux VPS（Direct VPS モード）でプロファイルを常時稼働させます。',
+  'Browser close button': 'ブラウザを閉じるボタン',
+  'What happens when you click Close in the browser toolbar.': 'ブラウザツールバーの「閉じる」をクリックしたときの動作。',
+  'Ask every time': '毎回確認する',
+  'Hide (keep running)': '非表示（バックグラウンド実行を維持）',
 }

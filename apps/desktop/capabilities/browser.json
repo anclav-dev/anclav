@@ -6,6 +6,8 @@
   "permissions": [
     "allow-browser-open",
     "allow-browser-dock",
+    "allow-browser-hide",
+    "allow-browser-close-window",
     "allow-browser-state",
     "allow-browser-paste",
     "allow-browser-copy",
@@ -21,6 +23,7 @@
     "allow-vault-totp-code",
     "allow-copy-vault-field",
     "allow-paste-vault-field-to-browser",
+    "allow-clipboard-write",
     "allow-ui-settings",
     "core:event:allow-listen",
     "core:event:allow-unlisten",

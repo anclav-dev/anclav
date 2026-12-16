@@ -111,6 +111,11 @@ pub trait RemoteHost {
     fn disconnect(&self, id: &ServerId) -> PortResult<()>;
     /// The server's host key pinned at its first connection; `None` before it.
     fn host_key(&self, id: &ServerId) -> PortResult<Option<HostKey>>;
+    /// Removes the server's pinned host key so the next connection pins a new one.
+    fn forget_host_key(&self, id: &ServerId) -> PortResult<()> {
+        let _ = id;
+        Ok(())
+    }
 }
 
 /// A remote part this app carries for one architecture: the tarball and what

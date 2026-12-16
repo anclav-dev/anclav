@@ -18,7 +18,7 @@ export type CoreErrorCode =
   | 'missing' | 'notAFolder' | 'ignorePattern' | 'projectExists' | 'projectOverlaps' | 'projectHome'
   | 'projectOwnData' | 'projectKeys' | 'chooseFolderAgain' | 'notInProject' | 'finderFailed' | 'blockedHost' | 'blockedWildcard'
   | 'tooBroad' | 'envVariable' | 'byPreset' | 'notBlocked' | 'proxyAddress' | 'proxyHost' | 'proxyPort'
-  | 'proxyLogin' | 'proxyPassword' | 'proxyLine' | 'proxyNotFound' | 'proxyDuplicate' | 'proxyInUse' | 'proxyName' | 'passwordTwice' | 'secretMissing' | 'wireGuard' | 'torBridge' | 'screen'
+  | 'proxyLogin' | 'proxyPassword' | 'proxyLine' | 'proxyNotFound' | 'proxyDuplicate' | 'proxyInUse' | 'proxyName' | 'passwordTwice' | 'secretMissing' | 'wireGuard' | 'torBridge' | 'sshExit' | 'screen'
   | 'browserValue' | 'browserCores' | 'browserOpen' | 'browserData' | 'browserFailed' | 'browserLate' | 'machineLate'
   | 'cookieFile' | 'browserAddon' | 'browserUpdate' | 'appUpdate' | 'transfer' | 'nativeHostValue'
   | 'pageAddress' | 'viewClosed' | 'apiKey' | 'endpointValue' | 'endpointInUse' | 'variableValue' | 'onlySignIn'

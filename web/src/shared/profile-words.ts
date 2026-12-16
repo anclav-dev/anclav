@@ -42,7 +42,7 @@ export function stateTone(shown: ProfileState, exitDown?: string, imageOlder?: b
 }
 
 /** The exits in the order they are offered. */
-export const EXIT_KINDS: readonly ExitKind[] = ['none', 'tor', 'socks5', 'http', 'wireguard', 'system']
+export const EXIT_KINDS: readonly ExitKind[] = ['none', 'tor', 'socks5', 'http', 'ssh', 'wireguard', 'system']
 
 /** Localized label for a network exit kind, resolved dynamically at render time. */
 export function exitLabel(kind: ExitKind): string {
@@ -51,6 +51,7 @@ export function exitLabel(kind: ExitKind): string {
     case 'system': return t('This computer')
     case 'http': return t('HTTP proxy')
     case 'socks5': return t('SOCKS5 proxy')
+    case 'ssh': return t('SSH Proxy')
     case 'wireguard': return t('WireGuard')
     case 'tor': return t('Tor')
   }
@@ -61,6 +62,7 @@ export const EXIT_WORD: Record<ExitKind, string> = {
   get system() { return exitLabel('system') },
   get http() { return exitLabel('http') },
   get socks5() { return exitLabel('socks5') },
+  get ssh() { return exitLabel('ssh') },
   get wireguard() { return exitLabel('wireguard') },
   get tor() { return exitLabel('tor') },
 }

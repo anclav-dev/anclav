@@ -16,7 +16,7 @@ use crate::vault_choice::Vault;
 
 const PROFILE_FILE: &str = "profile.json";
 /// Fields of an exit that only an older `profile.json` holds.
-const SECRET_FIELDS: [&str; 3] = ["password", "private_key", "preshared_key"];
+const SECRET_FIELDS: [&str; 4] = ["password", "private_key", "preshared_key", "passphrase"];
 
 /// What moving the secrets did.
 #[derive(Debug, Default, PartialEq, Eq)]

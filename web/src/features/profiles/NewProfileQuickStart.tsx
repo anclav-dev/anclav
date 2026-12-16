@@ -119,17 +119,19 @@ function SaveTemplateForm({
 
 function PresetCards({
   imageState,
+  isDirectHost,
   activePreset,
   onSelectPreset,
 }: {
   imageState: NewProfileImageState | null
+  isDirectHost: boolean
   activePreset: QuickPresetId | null
   onSelectPreset: (id: QuickPresetId) => void
 }) {
   return (
     <div role="group" aria-label={t('Presets')} className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
       {QUICK_PRESETS.map(p => {
-        const disabled = p.id === 'private-browser' && imageState !== null && imageState !== 'ready'
+        const disabled = p.id === 'private-browser' && !isDirectHost && imageState !== null && imageState !== 'ready'
         const meta = presetMeta(p.id, imageState, disabled)
         return (
           <ChoiceCard
@@ -238,27 +240,24 @@ export function NewProfileTemplatesMenu({
 
 export function QuickStartBar({
   imageState,
+  isDirectHost = false,
   activePreset,
   savingOpen,
-  hidePresets = false,
   onSelectPreset,
   onSaveTemplate,
   onCancelSave,
 }: {
   imageState: NewProfileImageState | null
+  isDirectHost?: boolean
   activePreset: QuickPresetId | null
   savingOpen: boolean
-  hidePresets?: boolean
   onSelectPreset: (id: QuickPresetId) => void
   onSaveTemplate: (name: string) => Promise<string | null>
   onCancelSave: () => void
 }) {
-  if (hidePresets && !savingOpen) return null
   return (
     <div className="flex flex-col gap-2">
-      {hidePresets ? null : (
-        <PresetCards imageState={imageState} activePreset={activePreset} onSelectPreset={onSelectPreset} />
-      )}
+      <PresetCards imageState={imageState} isDirectHost={isDirectHost} activePreset={activePreset} onSelectPreset={onSelectPreset} />
       {savingOpen ? (
         <SaveTemplateForm onSave={onSaveTemplate} onCancel={onCancelSave} />
       ) : null}

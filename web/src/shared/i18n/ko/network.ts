@@ -272,4 +272,60 @@ export const koNetwork: Record<string, string> = {
   'Checking IP reputation through exit…': '출구를 통해 IP 평판 확인 중…',
   'IP quality check failed': 'IP 품질 확인 실패',
   'Run check': '확인 실행',
+  // Native SSH Proxy exit (ADR 0034).
+  'SSH Proxy': 'SSH 프록시',
+  'Local proxies on 127.0.0.1 (for example, ssh -D or a local proxy client) are also supported.':
+    '127.0.0.1의 로컬 프록시(예: ssh -D 또는 로컬 프록시 클라이언트)도 지원됩니다.',
+  'Traffic tunnels through an SSH server using an isolated local SOCKS5 forward.':
+    '격리된 로컬 SOCKS5 포워딩으로 SSH 서버를 통해 트래픽을 터널링합니다.',
+  'Entry hops apply to HTTP and SOCKS5 proxy exits; an SSH Proxy exit connects through its SSH server directly.':
+    '진입 홉은 HTTP 및 SOCKS5 프록시 출구에 적용됩니다. SSH 프록시 출구는 SSH 서버에 직접 연결됩니다.',
+  'Resolve via SSH tunnel': 'SSH 터널로 확인',
+  'Resolve locally': '이 컴퓨터에서 확인',
+  'Site names resolve through the SSH tunnel so your local DNS and ISP do not see visited domains.':
+    '도메인 이름을 SSH 터널 안에서 확인하므로 로컬 DNS와 ISP에 방문한 사이트가 노출되지 않습니다.',
+  'Fill from saved server': '저장된 서버에서 채우기',
+  'Fill from saved server…': '저장된 서버에서 채우기…',
+  'Choose a saved server…': '저장된 서버 선택…',
+  'Copies host, user, and pinned host key; the server’s private key stays inside anclav.':
+    '호스트, 사용자, 고정된 호스트 키를 불러옵니다. 서버의 개인 키는 anclav 내부에만 남습니다.',
+  'Private key': '개인 키',
+  'Load from file': '파일에서 불러오기',
+  'Using key from {server} ({source})': '{server}의 키 사용 중 ({source})',
+  'Using key from saved server (paste to replace)': '저장된 서버의 키 사용 중(붙여넣어 교체)',
+  'Saved key kept (paste to replace)': '저장된 키 유지(붙여넣어 교체)',
+  'Passphrase (optional)': '암호 구문(선택)',
+  'Saved passphrase kept': '저장된 암호 구문 유지',
+  'Saved passphrase will be cleared on save.': '저장 시 기존 암호 구문이 삭제됩니다.',
+  'Optional': '선택 사항',
+  'Keep': '유지',
+  'DNS resolution': 'DNS 확인',
+  'Host key': '호스트 키',
+  'Verify host key': '호스트 키 확인',
+  'Re-verify': '다시 확인',
+  'Verify and trust the host key before saving.': '저장하기 전에 호스트 키를 확인하고 신뢰하세요.',
+  'Keep via SSH tunnel': 'SSH 터널로 유지',
+  'Visited domains leak to your local DNS and ISP instead of staying inside the SSH tunnel.':
+    '방문한 도메인이 SSH 터널 안에 머물지 않고 로컬 DNS와 ISP로 유출됩니다.',
+  'Host key changed — confirm the new fingerprint before saving.':
+    '호스트 키가 변경되었습니다. 저장하기 전에 새 지문을 확인하세요.',
+  'Confirm this SSH host key fingerprint before saving.':
+    '저장하기 전에 이 SSH 호스트 키 지문을 확인하세요.',
+  'Trust this host key': '이 호스트 키 신뢰',
+  'Host key matches pinned key': '호스트 키가 고정된 키와 일치합니다',
+  'Host key verified': '호스트 키 확인됨',
+  'Verify the server’s host key fingerprint before saving.':
+    '저장하기 전에 서버의 호스트 키 지문을 확인하세요.',
+  'An entry hop cannot be combined with an SSH Proxy exit.':
+    '진입 홉은 SSH 프록시 출구와 함께 사용할 수 없습니다.',
+  'Enter a valid SSH host name or IP address.': '유효한 SSH 호스트 이름 또는 IP 주소를 입력하세요.',
+  'The SSH port must be between 1 and 65535.': 'SSH 포트는 1에서 65535 사이여야 합니다.',
+  'Enter a valid SSH username.': '유효한 SSH 사용자 이름을 입력하세요.',
+  'Verify and trust a valid SSH host key before saving.': '저장하기 전에 유효한 SSH 호스트 키를 확인하고 신뢰하세요.',
+  'Provide a valid PEM or OpenSSH private key.': '유효한 PEM 또는 OpenSSH 개인 키를 제공하세요.',
+  'The SSH key passphrase cannot contain control characters.': 'SSH 키 암호 구문에는 제어 문자를 포함할 수 없습니다.',
+  'The SSH address format is not valid.': 'SSH 주소 형식이 올바르지 않습니다.',
+  'Could not fetch the SSH host key from this server. Check the host, port, and network.':
+    '이 서버에서 SSH 호스트 키를 가져오지 못했습니다. 호스트, 포트, 네트워크를 확인하세요.',
+  'The SSH Proxy configuration is not valid.': 'SSH 프록시 구성이 올바르지 않습니다.',
 }

@@ -66,7 +66,7 @@ export const STORAGE_KEYS = {
   pinnedProfiles: local('anclav.profiles.pinned'),
   /** Settings → Appearance (colours, fonts, motion, contrast, pop-ups). */
   appearance: local('anclav.appearance'),
-  /** Settings → Integrations & Labs: show Beta Remote Servers (`1` | `0`). */
+  /** Settings → Integrations: show Remote Servers (`1` | `0`). */
   labsRemoteServers: local('anclav.labs.remoteServers'),
   /** Last direct-remote external editor launched from `ProfileTopBar` (`cursor`, `vscode`, …). */
   lastExternalEditor: local('anclav.external.lastEditor'),
@@ -88,6 +88,8 @@ export const STORAGE_KEYS = {
   starPromptDismissed: local('anclav.starPrompt.dismissed'),
   /** Dismissed host resource pressure notices (`shared/host-pressure.ts`). */
   hostPressureDismissed: local('anclav.hostPressure.dismissed'),
+  /** Browser toolbar Close button behavior (`ask` | `close` | `hide`). */
+  browserCloseBehavior: local('anclav.browser.closeBehavior'),
 
   // The preview's stand-in for the core's settings (`api-preview.ts`): it
   // outlives the reload a language change makes.

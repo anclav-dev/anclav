@@ -231,6 +231,9 @@ fn profile_summary(p: &Profile, status: &RuntimeStatus) -> Value {
     out.insert("ssh_alias".into(), json!(format!("anclav-{}", p.id.as_str())));
     out.insert("state".into(), json!(state_str(status)));
     out.insert("exit".into(), json!(p.exit.to_string()));
+    if let anclav_domain::PublicExit::Ssh(s) = &p.exit {
+        out.insert("exit_detail".into(), super::handlers_net::ssh_exit_view(s));
+    }
     if let Location::Server(sid) = &p.location {
         out.insert("server".into(), json!(sid.as_str()));
     }
@@ -253,6 +256,9 @@ fn profile_detail(p: &Profile, status: &RuntimeStatus) -> Value {
     out.insert("ssh_alias".into(), json!(format!("anclav-{}", p.id.as_str())));
     out.insert("state".into(), json!(state_str(status)));
     out.insert("exit".into(), json!(p.exit.to_string()));
+    if let anclav_domain::PublicExit::Ssh(s) = &p.exit {
+        out.insert("exit_detail".into(), super::handlers_net::ssh_exit_view(s));
+    }
     if let Location::Server(sid) = &p.location {
         out.insert("server".into(), json!(sid.as_str()));
     }

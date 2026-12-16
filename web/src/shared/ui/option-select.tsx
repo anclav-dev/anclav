@@ -24,6 +24,10 @@ export type SelectOption<T extends string> = { value: T; label: string; icon?: R
   warning?: boolean
   /** Optional subtle trailing badge rendered after the label (e.g. Beta). */
   badge?: ReactNode
+  /** Optional trigger-only caption (keeps the dropdown list label clean). */
+  triggerLabel?: string
+  /** Draws a hairline divider above this option in the list. */
+  separatorBefore?: boolean
   /** A quiet line under the label in the list only (why it cannot be
    *  chosen): the list keeps a bounded width, the line wraps and ends with
    *  an ellipsis past two lines. */
@@ -100,7 +104,7 @@ export function OptionSelect<T extends string>({ value, options, onChange, label
     <Select value={value} items={options as SelectOption<T>[]} disabled={disabled}
       onValueChange={next => { if (typeof next === 'string') onChange(next as T) }}>
       <SelectTrigger aria-label={label} className={cn('w-full', className)}>
-        <SelectValue>{(v: T) => { const o = options.find(x => x.value === v); return o ? <OptionLabel option={o} /> : null }}</SelectValue>
+        <SelectValue>{(v: T) => { const o = options.find(x => x.value === v); return o ? <OptionLabel option={o.triggerLabel ? { ...o, label: o.triggerLabel } : o} /> : null }}</SelectValue>
       </SelectTrigger>
       <SelectPopup className={options.some(o => o.hint) ? 'max-w-dialog-sm' : undefined}>
         {runs.map((run, idx) => (
@@ -117,9 +121,12 @@ export function OptionSelect<T extends string>({ value, options, onChange, label
               </SelectGroup>
             ) : (
               run.items.map(o => (
-                <SelectItem key={o.value} value={o.value} disabled={o.disabled}>
-                  <ListLabel option={o} />
-                </SelectItem>
+                <Fragment key={o.value}>
+                  {o.separatorBefore ? <SelectSeparator /> : null}
+                  <SelectItem value={o.value} disabled={o.disabled}>
+                    <ListLabel option={o} />
+                  </SelectItem>
+                </Fragment>
               ))
             )}
           </Fragment>

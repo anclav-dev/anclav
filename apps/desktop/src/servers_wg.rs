@@ -199,7 +199,7 @@ pub(crate) fn resolve_route(
         user: input.user.clone(),
         password: input.password.clone(),
         names: input.names.clone(),
-        bridges: None,
+        ..ExitInput::default()
     };
     Ok((exit_from(&exit_input, current)?, None))
 }

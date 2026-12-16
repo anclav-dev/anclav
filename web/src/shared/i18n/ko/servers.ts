@@ -182,4 +182,20 @@ export const koServers: Record<string, string> = {
     '“{name}”은(는) Direct VPS 모드로 실행 중이며 이미 “{existing}”을(를) 호스팅하고 있습니다(VPS당 1개 프로필).',
   '{feature} is not available in Direct VPS mode.':
     '{feature}은(는) Direct VPS 모드에서 사용할 수 없습니다.',
+  'Connected as root': 'root로 연결됨',
+  'Machines can run as root, or you can create a dedicated non-root anclav user without sudo.':
+    '머신을 root로 실행할 수 있으며, 원하면 sudo 권한이 없는 전용 anclav 사용자를 만들 수도 있습니다.',
+  'Edit server': '서버 편집',
+  'Keep current key': '현재 키 유지',
+  'Changing host, port, user, or key resets the connection check.':
+    '호스트, 포트, 사용자 또는 키를 변경하면 연결 검사가 초기화됩니다.',
+  'No ready servers yet': '준비된 서버가 아직 없습니다',
+  'Delete the profiles on this server before changing its address or login.':
+    '주소나 로그인을 변경하기 전에 이 서버의 프로필을 먼저 삭제하세요.',
+  'Add server…': '서버 추가…',
+  'Requires KVM microVM (unavailable in Direct VPS mode).':
+    'KVM 마이크로 VM이 필요합니다(Direct VPS 모드에서는 사용할 수 없음).',
+  'Requires gocryptfs on this server.': '이 서버에 gocryptfs가 필요합니다.',
+  'Search saved proxies…': '저장된 프록시 검색…',
+  'No matching proxies': '일치하는 프록시가 없습니다',
 }

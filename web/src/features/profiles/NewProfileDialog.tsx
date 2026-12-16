@@ -2,12 +2,12 @@
    Header  — Title + compact «Templates» menu (saved templates, From profile…, Save template)
    Zone 1  — 3 flagship presets (AI Agent [default], Private Browser, Clean Linux)
    Zone 2  — Core fields in a tidy 2-column grid (Name + Network, or Name + Folder
-             then Network; Location shown only when remote servers exist) and Encrypt disk toggle
+             then Network; Location always visible) and Encrypt disk toggle
    Zone 3  — Unified hairline expandable group (Hardware + Customize modules),
              collapsed by default with crisp 1-line summaries
-   Footer  — Cancel, Create (no Add server clutter when no servers are configured). */
+   Footer  — Cancel, Create, Create & Start. */
 import { useState } from 'react'
-import { HardDriveDownloadIcon, ServerIcon, TriangleAlertIcon } from 'lucide-react'
+import { HardDriveDownloadIcon } from 'lucide-react'
 
 import { hashOfSection } from '~/features/settings'
 import type { ServerMode } from '~/shared/api'
@@ -15,16 +15,16 @@ import { useFolders } from '~/shared/folders-store'
 import { t } from '~/shared/i18n'
 import { requestSpotlight } from '~/shared/lib/spotlight'
 import { useProfiles } from '~/shared/profiles-store'
+import { isSshExitFormValid } from '~/shared/ssh-exit-form'
+import { STORAGE_KEYS, writeStored } from '~/shared/storage'
 import { Button } from '~/shared/ui/button'
 import {
   Dialog, DialogClose, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle,
 } from '~/shared/ui/dialog'
 import { Spinner } from '~/shared/ui/spinner'
-import { Switch } from '~/shared/ui/switch'
-import { VisibleText } from '~/shared/ui/visible-text'
 
 import {
-  EncryptDiskRow, FolderField, HardwareRow, LocationField, NameField,
+  DirectHostModeSection, EncryptDiskRow, FolderField, HardwareRow, LocationField, NameField, ServerPickerField,
 } from './NewProfileFields'
 import { ModulesSection } from './NewProfileModules'
 import { ExitInlineDetails, ExitSelect } from './NewProfileNetworkField'
@@ -69,6 +69,7 @@ function deriveDialogState(
   const networkReady = isDirectHost || (
     (form.exitChoice !== 'new-proxy' || form.proxyLine.trim().length > 0)
     && (form.exitChoice !== 'wireguard' || form.pickedWg !== null)
+    && (form.exitChoice !== 'ssh' || isSshExitFormValid(form.sshForm))
   )
   const canCreate = Boolean(
     src.drawn && resources && !form.creating && !browserPending && networkReady && !directLimitReached && (form.place !== 'server' || src.server),
@@ -79,57 +80,8 @@ function deriveDialogState(
   }
 }
 
-function DirectHostModeSection({
-  form,
-  derived,
-}: {
-  form: ReturnType<typeof useNewProfileForm>
-  derived: ReturnType<typeof deriveDialogState>
-}) {
-  return (
-    <>
-      {derived.canOptInDirect ? (
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex min-w-0 flex-col gap-0.5">
-            <span className="text-sm font-medium text-foreground">{t('Direct VPS mode (Advanced)')}</span>
-            <span className="text-xs text-muted-foreground">
-              {t('Run 1 profile directly on this server without a KVM microVM.')}
-            </span>
-          </div>
-          <Switch
-            aria-label={t('Direct VPS mode (Advanced)')}
-            checked={form.directHostOptIn}
-            onCheckedChange={v => form.setDirectHostOptIn(Boolean(v))}
-          />
-        </div>
-      ) : null}
-
-      {derived.directLimitReached && derived.selectedServer ? (
-        <div role="alert" className="flex items-start gap-2 rounded-2xl stage-panel px-3.5 py-2.5 text-xs text-foreground">
-          <TriangleAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
-          <span>
-            <VisibleText
-              text={t('«{name}» runs in Direct VPS mode and already hosts «{existing}» (1 profile per VPS).', {
-                name: derived.selectedServer.name,
-                existing: derived.selectedServer.profiles[0] ?? '',
-              })}
-            />
-          </span>
-        </div>
-      ) : derived.isDirectHost ? (
-        <div role="status" className="flex items-start gap-2 rounded-2xl stage-panel px-3.5 py-2.5 text-xs text-muted-foreground">
-          <ServerIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-          <span>
-            {t('Direct VPS mode (1 profile per VPS): runs directly on the server with host Vault proxy & Request journal, .git/hooks quarantine, Terminal, Files, Ports, Processes, Vault, AI agents & userspace Camoufox browser. Uses the VPS network directly; microVM sizing, disk encryption & hardware Device Identity require KVM.')}
-          </span>
-        </div>
-      ) : null}
-    </>
-  )
-}
-
 function CoreFieldsZone({
-  src, form, derived, actions, folders, error,
+  src, form, derived, actions, folders, error, onAddServer,
 }: {
   src: ReturnType<typeof useNewProfileSources>
   form: ReturnType<typeof useNewProfileForm>
@@ -137,6 +89,7 @@ function CoreFieldsZone({
   actions: ReturnType<typeof useNewProfileActions>
   folders: ReturnType<typeof useFolders>['folders']
   error: string
+  onAddServer: () => void
 }) {
   const onExitChange = (next: typeof form.exitChoice) => {
     form.setExitChoice(next)
@@ -163,26 +116,46 @@ function CoreFieldsZone({
     <ExitInlineDetails
       key={`exit-${form.openSeq}`}
       value={form.exitChoice}
+      proxies={src.proxies}
+      servers={src.allServers}
       proxyLine={form.proxyLine}
       onProxyLine={form.setProxyLine}
       proxyError={form.proxyError}
       onProxyError={form.setProxyError}
       pickedWg={form.pickedWg}
       onPickedWg={form.setPickedWg}
+      sshForm={form.sshForm}
+      onSshForm={form.setSshForm}
       onChange={onExitChange}
       onProxyAdded={proxy => src.setProxies(prev => prev.some(p => p.id === proxy.id) ? prev : [...prev, proxy])}
     />
   )
+  const locationField = <LocationField place={form.place} onPlace={form.changePlace} />
+  const serverField = form.place === 'server' ? (
+    <ServerPickerField
+      servers={src.servers} serversLoaded={src.serversLoaded}
+      server={src.server} onServer={form.changeServer} onAddServer={onAddServer}
+    />
+  ) : null
+  const encryptUnavailable = derived.isDirectHost
+    ? t('Requires KVM microVM (unavailable in Direct VPS mode).')
+    : !derived.canEncrypt && form.place === 'server'
+      ? t('Requires gocryptfs on this server.')
+      : undefined
 
   return (
     <div className="flex flex-col gap-3.5">
       {folders.length === 0 ? (
-        <div className="flex flex-col gap-2.5">
-          <div className={derived.isDirectHost ? undefined : 'grid grid-cols-1 items-start gap-3 sm:grid-cols-2'}>
+        <div className="flex flex-col gap-3">
+          <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
             {nameField}
             {derived.isDirectHost ? null : exitSelect}
           </div>
           {derived.isDirectHost ? null : exitDetails}
+          <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
+            {locationField}
+            {serverField}
+          </div>
         </div>
       ) : (
         <div className="flex flex-col gap-3">
@@ -190,40 +163,41 @@ function CoreFieldsZone({
             {nameField}
             <FolderField folders={folders} folder={form.folder} onFolder={form.setFolder} />
           </div>
-          {derived.isDirectHost ? null : (
-            <div className="flex flex-col gap-2.5">
+          <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
+            {locationField}
+            {form.place === 'server' ? serverField : exitSelect}
+          </div>
+          {form.place === 'server' && !derived.isDirectHost ? (
+            <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
               {exitSelect}
-              {exitDetails}
             </div>
-          )}
+          ) : null}
+          {derived.isDirectHost ? null : exitDetails}
         </div>
       )}
 
-      {src.servers.length > 0 ? (
-        <LocationField
-          place={form.place}
-          onPlace={form.changePlace}
-          servers={src.servers}
-          server={src.server}
-          onServer={form.changeServer}
-        />
-      ) : null}
+      <DirectHostModeSection
+        selectedServer={derived.selectedServer}
+        canOptInDirect={derived.canOptInDirect}
+        isDirectHost={derived.isDirectHost}
+        directLimitReached={derived.directLimitReached}
+        directHostOptIn={form.directHostOptIn}
+        onDirectHostOptIn={form.setDirectHostOptIn}
+      />
 
-      <DirectHostModeSection form={form} derived={derived} />
-
-      {derived.canEncrypt ? (
-        <EncryptDiskRow
-          place={form.place}
-          encrypted={derived.encrypted}
-          onEncrypt={form.setEncryptDisk}
-        />
-      ) : null}
+      <EncryptDiskRow
+        place={form.place}
+        encrypted={derived.encrypted}
+        disabled={!derived.canEncrypt}
+        unavailableReason={encryptUnavailable}
+        onEncrypt={form.setEncryptDisk}
+      />
     </div>
   )
 }
 
 function NewProfileBody({
-  src, form, derived, actions, folders, error, savingTemplate, onCancelSaveTemplate, onFinishSetup,
+  src, form, derived, actions, folders, error, savingTemplate, onCancelSaveTemplate, onFinishSetup, onAddServer,
 }: {
   src: ReturnType<typeof useNewProfileSources>
   form: ReturnType<typeof useNewProfileForm>
@@ -234,6 +208,7 @@ function NewProfileBody({
   savingTemplate: boolean
   onCancelSaveTemplate: () => void
   onFinishSetup: () => void
+  onAddServer: () => void
 }) {
   const clearPreset = () => { form.setActivePreset(null); form.setActiveTemplateId(null) }
   const needsImageSetup = form.place === 'here' && (src.imageState === 'missing' || src.imageState === 'outdated')
@@ -258,21 +233,17 @@ function NewProfileBody({
       <QuickStartBar
         key={`qs-${form.openSeq}`}
         imageState={src.imageState}
+        isDirectHost={derived.isDirectHost}
         activePreset={form.activePreset}
         savingOpen={savingTemplate}
-        hidePresets={derived.isDirectHost}
         onSelectPreset={actions.selectPreset}
         onSaveTemplate={actions.saveTemplate}
         onCancelSave={onCancelSaveTemplate}
       />
 
       <CoreFieldsZone
-        src={src}
-        form={form}
-        derived={derived}
-        actions={actions}
-        folders={folders}
-        error={error}
+        src={src} form={form} derived={derived} actions={actions}
+        folders={folders} error={error} onAddServer={onAddServer}
       />
 
       <div className="divide-y divide-border/60 border-t border-border/60">
@@ -353,6 +324,13 @@ export function NewProfileDialog({ open, onOpenChange, onCreated, onSetupImage }
     }
   }
 
+  const addServer = () => {
+    onOpenChange(false)
+    writeStored(STORAGE_KEYS.labsRemoteServers, '1')
+    requestSpotlight('settings:servers')
+    window.location.hash = hashOfSection('integrations')
+  }
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogPopup className="max-w-dialog-lg dialog-h-xl">
@@ -371,10 +349,9 @@ export function NewProfileDialog({ open, onOpenChange, onCreated, onSetupImage }
         </DialogHeader>
         <NewProfileBody
           src={src} form={form} derived={derived} actions={actions}
-          folders={folders} error={error}
-          savingTemplate={savingTemplate}
+          folders={folders} error={error} savingTemplate={savingTemplate}
           onCancelSaveTemplate={() => setSavingTemplate(false)}
-          onFinishSetup={finishSetup}
+          onFinishSetup={finishSetup} onAddServer={addServer}
         />
         <DialogFooter className="sm:items-center">
           <DialogClose render={<Button variant="ghost" />}>{t('Cancel')}</DialogClose>

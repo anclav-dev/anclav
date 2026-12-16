@@ -14,7 +14,7 @@ import { ProfileMenu } from '../src/features/profile/ProfileMenu.tsx'
 import type { ProfileView } from '../src/features/profile/profile-view.ts'
 import type { useEndingGuard } from '../src/features/profile/useEndingGuard.tsx'
 import type { useMachine } from '../src/features/profile/useMachine.ts'
-import { ExitSelect } from '../src/features/profiles/NewProfileNetworkField.tsx'
+import { ExitInlineDetails, ExitSelect } from '../src/features/profiles/NewProfileNetworkField.tsx'
 import { api, type ProfileDetail, type SavedProxyView } from '../src/shared/api.ts'
 import { onProfileBrowserPage } from '../src/shared/browser-pages.ts'
 import { resetExternalAppsCacheForTests } from '../src/shared/external-apps-store.ts'
@@ -372,7 +372,7 @@ describe('Hub Stage 4: Customize hub dialog, live ControlHub effect, Reset, dele
     view.unmount()
   })
 
-  it('groups saved proxies under a Saved proxies header with VisibleText label and truncating detail', async () => {
+  it('keeps ExitSelect concise (5 modes) and renders saved proxies in ExitInlineDetails with VisibleText and truncating endpoint', async () => {
     const proxies: SavedProxyView[] = [
       {
         id: 'px-1',
@@ -385,18 +385,34 @@ describe('Hub Stage 4: Customize hub dialog, live ControlHub effect, Reset, dele
         profiles: [],
       },
     ]
-    renderUi(h(ExitSelect, { value: 'none', proxies, onChange: noop, onClearError: noop }))
+    renderUi(h('div', null,
+      h(ExitSelect, { value: 'new-proxy', proxies, onChange: noop, onClearError: noop }),
+      h(ExitInlineDetails, {
+        value: 'new-proxy',
+        proxies,
+        proxyLine: '',
+        onProxyLine: noop,
+        proxyError: '',
+        onProxyError: noop,
+        pickedWg: null,
+        onPickedWg: noop,
+        onChange: noop,
+        onProxyAdded: noop,
+      }),
+    ))
     const trigger = screen.getByRole('combobox', { name: 'Network' })
     await act(async () => {
       fireEvent.pointerDown(trigger, { pointerType: 'mouse', button: 0 })
       fireEvent.mouseDown(trigger, { button: 0 })
       fireEvent.click(trigger)
     })
-    assert.ok(await screen.findByText('Saved proxies'))
-    const option = await screen.findByRole('option', { name: /Frankfurt/ })
-    assert.ok(option.textContent?.includes('203.0.113.10:1080'))
-    assert.ok(option.querySelector('[data-slot="hidden-char"]'), 'untrusted proxy name is wrapped in VisibleText')
-    const spans = [...option.querySelectorAll('span')]
+    assert.equal(screen.getAllByRole('option').length, 6, 'ExitSelect stays concise with only 6 core modes')
+
+    assert.ok(screen.getByText('Saved proxies'))
+    const rowBtn = screen.getByRole('button', { name: /Frankfurt/ })
+    assert.ok(rowBtn.textContent?.includes('203.0.113.10:1080'))
+    assert.ok(rowBtn.querySelector('[data-slot="hidden-char"]'), 'untrusted proxy name is wrapped in VisibleText')
+    const spans = [...rowBtn.querySelectorAll('span')]
     assert.ok(spans.some(s => s.className.includes('min-w-0 truncate') && s.textContent?.includes('Frankfurt')))
   })
 })

@@ -272,4 +272,60 @@ export const esNetwork: Record<string, string> = {
   'Checking IP reputation through exit…': 'Comprobando reputación de IP por la salida…',
   'IP quality check failed': 'Falló la comprobación de calidad de IP',
   'Run check': 'Ejecutar comprobación',
+  // Native SSH Proxy exit (ADR 0034).
+  'SSH Proxy': 'Proxy SSH',
+  'Local proxies on 127.0.0.1 (for example, ssh -D or a local proxy client) are also supported.':
+    'También se admiten proxies locales en 127.0.0.1 (por ejemplo, ssh -D o un cliente proxy local).',
+  'Traffic tunnels through an SSH server using an isolated local SOCKS5 forward.':
+    'El tráfico pasa por un servidor SSH mediante un reenvío SOCKS5 local aislado.',
+  'Entry hops apply to HTTP and SOCKS5 proxy exits; an SSH Proxy exit connects through its SSH server directly.':
+    'Los saltos de entrada aplican a salidas proxy HTTP y SOCKS5; un proxy SSH se conecta directamente a su servidor SSH.',
+  'Resolve via SSH tunnel': 'Resolver por el túnel SSH',
+  'Resolve locally': 'Resolver en este equipo',
+  'Site names resolve through the SSH tunnel so your local DNS and ISP do not see visited domains.':
+    'Los dominios se resuelven por el túnel SSH para que tu DNS local y proveedor no vean los sitios visitados.',
+  'Fill from saved server': 'Rellenar desde servidor guardado',
+  'Fill from saved server…': 'Rellenar desde servidor guardado…',
+  'Choose a saved server…': 'Elige un servidor guardado…',
+  'Copies host, user, and pinned host key; the server’s private key stays inside anclav.':
+    'Copia el host, el usuario y la clave de host fijada; la clave privada del servidor permanece dentro de anclav.',
+  'Private key': 'Clave privada',
+  'Load from file': 'Cargar desde archivo',
+  'Using key from {server} ({source})': 'Usando la clave de {server} ({source})',
+  'Using key from saved server (paste to replace)': 'Usando la clave del servidor guardado (pega para reemplazar)',
+  'Saved key kept (paste to replace)': 'Se conserva la clave guardada (pega para reemplazar)',
+  'Passphrase (optional)': 'Frase de paso (opcional)',
+  'Saved passphrase kept': 'Se conserva la frase de paso guardada',
+  'Saved passphrase will be cleared on save.': 'La frase de paso guardada se borrará al guardar.',
+  'Optional': 'Opcional',
+  'Keep': 'Conservar',
+  'DNS resolution': 'Resolución DNS',
+  'Host key': 'Clave de host',
+  'Verify host key': 'Verificar clave de host',
+  'Re-verify': 'Verificar de nuevo',
+  'Verify and trust the host key before saving.': 'Verifica y confía en la clave de host antes de guardar.',
+  'Keep via SSH tunnel': 'Mantener por el túnel SSH',
+  'Visited domains leak to your local DNS and ISP instead of staying inside the SSH tunnel.':
+    'Los dominios visitados se filtrarán a tu DNS local y proveedor en lugar de quedarse dentro del túnel SSH.',
+  'Host key changed — confirm the new fingerprint before saving.':
+    'La clave de host cambió: confirma la nueva huella antes de guardar.',
+  'Confirm this SSH host key fingerprint before saving.':
+    'Confirma esta huella de clave de host SSH antes de guardar.',
+  'Trust this host key': 'Confiar en esta clave de host',
+  'Host key matches pinned key': 'La clave de host coincide con la fijada',
+  'Host key verified': 'Clave de host verificada',
+  'Verify the server’s host key fingerprint before saving.':
+    'Verifica la huella de la clave de host del servidor antes de guardar.',
+  'An entry hop cannot be combined with an SSH Proxy exit.':
+    'Un salto de entrada no puede combinarse con una salida de proxy SSH.',
+  'Enter a valid SSH host name or IP address.': 'Introduce un nombre de host o dirección IP SSH válidos.',
+  'The SSH port must be between 1 and 65535.': 'El puerto SSH debe estar entre 1 y 65535.',
+  'Enter a valid SSH username.': 'Introduce un nombre de usuario SSH válido.',
+  'Verify and trust a valid SSH host key before saving.': 'Verifica y confía en una clave de host SSH válida antes de guardar.',
+  'Provide a valid PEM or OpenSSH private key.': 'Proporciona una clave privada PEM u OpenSSH válida.',
+  'The SSH key passphrase cannot contain control characters.': 'La frase de paso de la clave SSH no puede contener caracteres de control.',
+  'The SSH address format is not valid.': 'El formato de la dirección SSH no es válido.',
+  'Could not fetch the SSH host key from this server. Check the host, port, and network.':
+    'No se pudo obtener la clave de host SSH de este servidor. Comprueba el host, el puerto y la red.',
+  'The SSH Proxy configuration is not valid.': 'La configuración del proxy SSH no es válida.',
 }

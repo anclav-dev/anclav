@@ -12,10 +12,11 @@ import {
 import {
   genericItems, itemsFromPath, setContextItems, tidy, type Clipboard, type MenuEntry, type MenuProvider,
 } from '~/shared/lib/context-menu'
+import { api } from '~/shared/api'
 import { desktopClipboardText } from '~/shared/lib/desktop'
 
 export const clipboard: Clipboard = {
-  write: async text => { await navigator.clipboard.writeText(text) },
+  write: text => api.clipboardWrite(text),
   read: desktopClipboardText,
 }
 

@@ -17,6 +17,10 @@ export type BrowserSettingsApi = {
   browserClose(profileId: string): Promise<void>
   /** Docks a standalone browser window back into the main window's right panel. */
   browserDock(profileId?: string): Promise<void>
+  /** Closes a standalone browser window while keeping the guest browser running. */
+  browserHide(): Promise<void>
+  /** Stops the guest browser and closes its standalone browser window. */
+  browserCloseWindow(): Promise<void>
   /** The profile's browser state; changes come by `onBrowserState`. */
   browserState(profileId?: string): Promise<BrowserWindowState>
   /** On ⌘V in a browser view: the computer's clipboard text for its browser. */

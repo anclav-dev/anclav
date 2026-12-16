@@ -251,3 +251,59 @@ fn set_notes_tags_and_clone_parse() {
         crate::Cmd::Clone { id, name: Some(n) } if id == "work" && n == "Work Staging"
     ));
 }
+
+#[test]
+fn set_ssh_exit_persists_public_metadata_and_keeps_secrets_in_vault() {
+    use anclav_app::SecretVault;
+    use anclav_domain::{ProxyNames, PublicExit};
+
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = Ctx::for_tests(dir.path());
+    let p = ctx
+        .profile_service()
+        .create("SshBox", &mut StdRng::seed_from_u64(106))
+        .unwrap();
+
+    let key_file = dir.path().join("id_ed25519");
+    let pass_file = dir.path().join("pass");
+    let priv_key =
+        "-----BEGIN OPENSSH PRIVATE KEY-----\nSET-TEST-KEY-SECRET\n-----END OPENSSH PRIVATE KEY-----\n";
+    let host_key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl";
+    std::fs::write(&key_file, priv_key).unwrap();
+    std::fs::write(&pass_file, "set-test-pass\n").unwrap();
+
+    let mut args = empty_args(p.id.as_str().to_owned());
+    args.exit = ExitArgs {
+        exit: Some("ssh://ops@vps.example.com:2222".into()),
+        ssh_key: Some(key_file),
+        ssh_passphrase_file: Some(pass_file),
+        ssh_host_key: Some(host_key.into()),
+        names: Some(ProxyNames::Proxy),
+        ..ExitArgs::default()
+    };
+    run(&ctx, args).unwrap();
+
+    let saved = ctx.profile_service().get(&p.id).unwrap();
+    let PublicExit::Ssh(ssh) = &saved.exit else {
+        unreachable!("expected PublicExit::Ssh, got {:?}", saved.exit);
+    };
+    assert_eq!(ssh.host, "vps.example.com");
+    assert_eq!(ssh.port, 2222);
+    assert_eq!(ssh.user, "ops");
+    assert_eq!(ssh.host_key, host_key);
+    assert!(ssh.has_passphrase);
+
+    // profile.json must never contain private key or passphrase.
+    let profile_json = std::fs::read_to_string(ctx.layout.profile(&p.id).join("profile.json")).unwrap();
+    assert!(!profile_json.contains("SET-TEST-KEY-SECRET"));
+    assert!(!profile_json.contains("set-test-pass"));
+
+    // Secrets live strictly in the vault.
+    let vid = saved.vault_id.as_ref().unwrap();
+    let vault_secrets = SecretVault::get(&*ctx.vault, vid).unwrap();
+    assert_eq!(vault_secrets.exit.ssh_private_key.as_deref(), Some(priv_key));
+    assert_eq!(
+        vault_secrets.exit.ssh_passphrase.as_deref(),
+        Some("set-test-pass")
+    );
+}

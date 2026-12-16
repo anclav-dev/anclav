@@ -66,6 +66,7 @@ export function ProxyFields({ kind, value, onChange, onKind, onCommit, saved, hi
     <>
       {hidePasteRow ? null : <ProxyLineRow onRead={readLine} />}
       <SettingsRow title={t('Address')} icon={<ServerIcon />}
+        description={t('Local proxies on 127.0.0.1 (for example, ssh -D or a local proxy client) are also supported.')}
         control={<Input font="mono" aria-label={t('Address')} value={value.endpoint} placeholder="host:port"
           className="w-64" onChange={field('endpoint')} onBlur={() => onCommit?.()} onKeyDown={commitOnEnter} />} />
       <SettingsRow title={t('User')} icon={<UserRoundIcon />}

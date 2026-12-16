@@ -1,5 +1,5 @@
 /* Settings → Integrations: SSH host config, MCP server, Browser extension
-   (Preview), and Remote Servers (Beta) behind a clean opt-in toggle persisted
+   (Preview), and Remote Servers behind a clean opt-in toggle persisted
    in `STORAGE_KEYS.labsRemoteServers`. Existing server setups auto-enable the
    toggle on first visit, and `settings:servers` spotlight jumps expand Remote
    Servers automatically. */
@@ -10,7 +10,6 @@ import { api, type AppSettings } from '~/shared/api'
 import { t } from '~/shared/i18n'
 import { hasSpotlightFor, peekSpotlight, subscribeSpotlight } from '~/shared/lib/spotlight'
 import { readStored, STORAGE_KEYS, writeStored } from '~/shared/storage'
-import { Badge } from '~/shared/ui/badge'
 import { InlineButton } from '~/shared/ui/button'
 import { SettingsRow, SettingsSection } from '~/shared/ui/settings/settings-layout'
 import { Skeleton } from '~/shared/ui/skeleton'
@@ -91,13 +90,8 @@ export function IntegrationsSection({ value, error, onRetry, onChange }: {
       <SettingsSection title={t('Remote Servers')} icon={<ServerIcon aria-hidden />}>
         <SettingsRow
           icon={<ServerIcon />}
-          title={(
-            <span className="inline-flex items-center gap-1.5">
-              <span>{t('Remote Servers')}</span>
-              <Badge size="sm" variant="secondary">{t('Beta')}</Badge>
-            </span>
-          )}
-          description={t('Run profiles around the clock on remote Linux servers with KVM.')}
+          title={t('Remote Servers')}
+          description={t('Run profiles around the clock on remote Linux KVM servers or standard Linux VPS (Direct VPS mode).')}
           control={(
             <Switch
               aria-label={t('Remote Servers')}

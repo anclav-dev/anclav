@@ -69,4 +69,39 @@ fn embedded_and_docking_state_tracks_handoffs_cleanly() {
     windows.mark_docking("work");
     assert!(windows.take_docking("work"));
     assert!(!windows.take_docking("work"), "docking flag is consumed once");
+
+    assert!(!windows.is_hiding("work"));
+    assert!(!windows.take_hiding("work"));
+    windows.mark_hiding("work");
+    windows.mark_hiding("work");
+    assert!(windows.is_hiding("work"));
+    assert!(windows.take_hiding("work"));
+    assert!(windows.is_hiding("work"), "second hide mark stays pending");
+    assert!(windows.take_hiding("work"));
+    assert!(!windows.is_hiding("work"));
+    assert!(!windows.take_hiding("work"), "hiding counter is exhausted");
+}
+
+#[test]
+fn concurrent_closes_for_the_same_profile_are_refcounted() {
+    let windows = std::sync::Arc::new(BrowserWindows::default());
+    windows.closing("work");
+    windows.closing("work");
+    let (done, waited) = std::sync::mpsc::channel();
+    let shared = std::sync::Arc::clone(&windows);
+    std::thread::spawn(move || {
+        shared.wait_all_closed();
+        done.send(()).unwrap();
+    });
+
+    windows.closed("work");
+    assert!(
+        waited.recv_timeout(Duration::from_millis(100)).is_err(),
+        "second in-flight close must keep waiters blocked"
+    );
+    assert!(windows.has_closing());
+
+    windows.closed("work");
+    waited.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert!(!windows.has_closing());
 }

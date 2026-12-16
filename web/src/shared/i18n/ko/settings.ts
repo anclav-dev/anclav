@@ -219,4 +219,10 @@ export const koSettings: Record<string, string> = {
   'Run again': '다시 실행',
   'Automatic': '자동',
   'Editors': '편집기',
+  'Run profiles around the clock on remote Linux KVM servers or standard Linux VPS (Direct VPS mode).':
+    '원격 Linux KVM 서버나 일반 Linux VPS(Direct VPS 모드)에서 프로필을 24시간 실행합니다.',
+  'Browser close button': '브라우저 닫기 버튼',
+  'What happens when you click Close in the browser toolbar.': '브라우저 도구 모음에서 닫기를 클릭했을 때의 동작입니다.',
+  'Ask every time': '매번 묻기',
+  'Hide (keep running)': '숨기기 (백그라운드 유지)',
 }

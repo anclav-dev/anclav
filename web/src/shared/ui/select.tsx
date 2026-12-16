@@ -145,7 +145,7 @@ function SelectPopup({
             )}
           >
             <SelectPrimitive.List
-              className={cn("max-h-(--available-height) overflow-y-auto p-0.5", className)}
+              className={cn("max-h-72 overflow-y-auto p-0.5", className)}
               data-slot="select-list"
             >
               {children}

@@ -155,3 +155,22 @@ fn uninstalling_waits_for_the_profiles_there_to_go() {
     };
     assert!(!facts.problems().contains(&ServerProblem::NoLinger));
 }
+
+#[test]
+fn a_root_server_can_install_the_remote_part() {
+    let w = World::default();
+    let s = Server::new(
+        ServerId::try_from("00112233aabbccde").unwrap(),
+        ServerName::try_from("root-box").unwrap(),
+        ServerHost::try_from("root.example.com").unwrap(),
+        NonZeroU16::new(22).unwrap(),
+        ServerUser::try_from("root").unwrap(),
+        ServerKey::Own(KeyName::try_from("id_ed25519").unwrap()),
+    );
+    w.servers.save(&s).unwrap();
+    *w.remote.probe.borrow_mut() = GOOD.to_owned();
+    let (done, steps) = w.install(&s.id);
+    let installed = done.unwrap();
+    assert!(installed.is_root());
+    assert!(steps.contains(&InstallStep::Installing));
+}

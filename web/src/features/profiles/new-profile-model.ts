@@ -10,8 +10,8 @@ import { isAgentsEnabled, isPersonaEnabled, isVaultEnabled } from '~/shared/prof
 import { roundedSizeWords } from '~/shared/size-words'
 
 export type Place = 'here' | 'server'
-/** `'none'`, `'system'`, `'tor'`, `'new-proxy'`, `'wireguard'`, or `'proxy:<savedProxyId>'`. */
-export type ExitChoice = 'none' | 'system' | 'tor' | 'new-proxy' | 'wireguard' | `proxy:${string}`
+/** `'none'`, `'system'`, `'tor'`, `'new-proxy'`, `'ssh'`, `'wireguard'`, or `'proxy:<savedProxyId>'`. */
+export type ExitChoice = 'none' | 'system' | 'tor' | 'new-proxy' | 'ssh' | 'wireguard' | `proxy:${string}`
 export type QuickPresetId = 'ai-agent' | 'private-browser' | 'clean-linux'
 
 export type QuickPreset = {

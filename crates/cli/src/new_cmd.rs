@@ -58,7 +58,7 @@ pub(crate) fn run(ctx: &Ctx, args: &NewArgs) -> Result<()> {
         }
         .into());
     }
-    let exit = args.exit.exit_for_new()?;
+    let exit = args.exit.exit_for_new_with_ctx(ctx)?;
     let folder_id = args.folder.as_deref().map(FolderId::try_from).transpose()?;
     let (location, runtime_mode, server_free_bytes, server_user) = match args.server.as_deref() {
         Some(raw_sid) => {

@@ -20,8 +20,8 @@ pub struct ServerView {
     pub host: String,
     pub port: u16,
     pub user: String,
-    /// Whether this server is configured to log in as `root` (ADR 0019: the VMM
-    /// never runs as root; offer 1-click onboarding to the `anclav` user).
+    /// Whether this server is configured to log in as `root` (offers optional
+    /// 1-click onboarding to the dedicated `anclav` user).
     pub is_root: bool,
     /// Names of profiles hosted on this server.
     pub profiles: Vec<String>,
@@ -176,9 +176,9 @@ pub fn view(s: &Server) -> ServerView {
         user: s.user.to_string(),
         is_root: s.is_root(),
         profiles: Vec::new(),
-        default_mode: if s.is_root() { None } else { s.default_mode() },
-        supports_micro_vm: !s.is_root() && s.supports(ServerMode::MicroVm),
-        supports_direct_host: !s.is_root() && s.supports(ServerMode::DirectHost),
+        default_mode: s.default_mode(),
+        supports_micro_vm: s.supports(ServerMode::MicroVm),
+        supports_direct_host: s.supports(ServerMode::DirectHost),
         has_direct_profile: false,
         direct_problems: match &s.health {
             ServerHealth::Checked { facts } => facts.direct_problems().into_iter().map(problem).collect(),
@@ -195,9 +195,8 @@ pub fn view(s: &Server) -> ServerView {
         route: views::exit(&s.route),
         auto_start: s.auto_start,
         health: health(&s.health),
-        usable: !s.is_root() && s.usable(),
-        installable: !s.is_root()
-            && matches!(&s.health, ServerHealth::Checked { facts } if facts.installable()),
+        usable: s.usable(),
+        installable: matches!(&s.health, ServerHealth::Checked { facts } if facts.installable()),
         host_key: None,
     }
 }
@@ -335,7 +334,7 @@ mod tests {
     }
 
     #[test]
-    fn root_server_view_marks_is_root_and_disables_usable_and_installable() {
+    fn root_server_view_marks_is_root_without_blocking_usable_or_installable() {
         use anclav_domain::{KeyName, SSH_PORT, ServerHost, ServerId, ServerName, ServerUser};
         let facts = ServerFacts::parse(
             "os=Linux\nmachine=aarch64\nkernel=6.15.0\nkvm=usable\n\
@@ -355,8 +354,11 @@ mod tests {
         };
         let root_view = make("root");
         assert!(root_view.is_root);
-        assert!(!root_view.usable);
-        assert!(!root_view.installable);
+        assert!(root_view.usable);
+        assert!(root_view.installable);
+        assert_eq!(root_view.default_mode, Some(ServerMode::MicroVm));
+        assert!(root_view.supports_micro_vm);
+        assert!(root_view.supports_direct_host);
         assert!(root_view.profiles.is_empty());
 
         let user_view = make("anclav");

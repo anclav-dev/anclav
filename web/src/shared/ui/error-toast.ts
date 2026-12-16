@@ -6,6 +6,7 @@ import { errorDetail, errorMessage } from '~/shared/api'
 import { t } from '~/shared/i18n'
 import { storeAction } from '~/shared/secret-unlock'
 
+import { clipboard } from './context-menu'
 import { showToast } from './toast'
 
 /** `retry`: runs what failed again (offered for a secret store's failure). */
@@ -13,6 +14,6 @@ export function showError(error: unknown, retry?: () => void) {
   const detail = errorDetail(error)
   const copy = storeAction(error, retry) ?? (detail === null
     ? undefined
-    : { label: t('Copy details'), onClick: () => { void navigator.clipboard.writeText(detail) } })
+    : { label: t('Copy details'), onClick: () => { void clipboard.write(detail).catch(() => {}) } })
   showToast(errorMessage(error), 'error', copy)
 }

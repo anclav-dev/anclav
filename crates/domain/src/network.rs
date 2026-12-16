@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::proxy::{Credentials, Proxy};
+use crate::ssh_exit::{SshExit, SshExitError};
 use crate::tor::{TorConfig, TorError};
 use crate::wireguard::WireGuard;
 
@@ -34,6 +35,8 @@ pub enum ExitError {
     SavedUnresolved,
     #[error(transparent)]
     Tor(#[from] TorError),
+    #[error(transparent)]
+    Ssh(#[from] SshExitError),
 }
 
 /// Where a profile's traffic leaves the host. Every connection of the guest goes
@@ -54,6 +57,8 @@ pub enum Exit {
     WireGuard(Box<WireGuard>),
     /// Embedded Tor client (`arti-client`); DNS and TCP route strictly over Tor.
     Tor(TorConfig),
+    /// Managed host-side OpenSSH dynamic SOCKS5 tunnel (ADR 0034).
+    Ssh(Box<SshExit>),
 }
 
 /// `%XX` escapes in the user and password of a URL.

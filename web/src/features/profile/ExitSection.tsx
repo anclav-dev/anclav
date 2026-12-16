@@ -25,6 +25,7 @@ import { ProxyQuickBar } from '~/shared/proxy-picker'
 import { PasteWireGuardButton } from '~/shared/wireguard-paste'
 
 import { ExitPinRow } from './ExitPinRow'
+import { SshExitRows } from './SshExitRows'
 import { TorExitRows } from './TorExitRows'
 
 function exitKindOptions(): SelectOption<ExitKind>[] {
@@ -256,6 +257,13 @@ export function ExitSection({ profile, onChange, onRestart }: {
           onSaveBridges={bridges => run(api.setExit(profile.id, { kind: 'tor', bridges }), refreshLibrary)}
         />
       ) : null}
+      {kind === 'ssh' ? (
+        <SshExitRows
+          profile={profile}
+          busy={busy}
+          onSave={input => run(api.setExit(profile.id, input), refreshLibrary)}
+        />
+      ) : null}
       {restartNeeded ? (
         <SettingsNote>
           <span className="flex flex-wrap items-center gap-x-2 text-xs text-warning-foreground">
@@ -279,6 +287,7 @@ export function ExitSection({ profile, onChange, onRestart }: {
 function exitDescription(kind: ExitKind, location: ProfileDetail['location']): string | undefined {
   if (kind === 'none') return t('Nothing leaves this machine until you pick an exit.')
   if (kind === 'tor') return t('All traffic and .onion addresses route through the embedded Tor network.')
+  if (kind === 'ssh') return t('Traffic tunnels through an SSH server using an isolated local SOCKS5 forward.')
   if (kind === 'system') {
     return location === 'server'
       ? t("Sites see the server's IP address and its provider.")

@@ -102,7 +102,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-app"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "anclav-domain",
  "rand 0.9.5",
@@ -112,7 +112,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-cli"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "anclav-app",
  "anclav-domain",
@@ -142,11 +142,12 @@ dependencies = [
 
 [[package]]
 name = "anclav-desktop"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "anclav-app",
  "anclav-domain",
  "anclav-host-build",
+ "anclav-net",
  "anclav-reach",
  "anclav-release",
  "anclav-remote",
@@ -179,7 +180,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-domain"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "base64 0.22.1",
  "crc32fast",
@@ -197,7 +198,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-guest-agent"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "anclav-domain",
  "anclav-guest-protocol",
@@ -216,7 +217,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-guest-protocol"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "anclav-domain",
  "serde",
@@ -226,7 +227,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-host-build"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "libc",
  "rustix",
@@ -239,19 +240,23 @@ dependencies = [
 
 [[package]]
 name = "anclav-net"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "anclav-net",
  "arti-client",
+ "base64 0.22.1",
  "boringtun",
  "brotli-decompressor",
  "flate2",
  "httparse",
  "if-addrs",
+ "libc",
  "rcgen",
+ "rustix",
  "rustls",
  "ruzstd",
  "serde_json",
+ "sha2 0.10.9",
  "smoltcp",
  "socket2",
  "tempfile",
@@ -266,17 +271,19 @@ dependencies = [
 
 [[package]]
 name = "anclav-reach"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "anclav-app",
  "anclav-domain",
  "anclav-net",
+ "tempfile",
  "tokio",
+ "zeroize",
 ]
 
 [[package]]
 name = "anclav-release"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "anclav-app",
  "anclav-domain",
@@ -294,7 +301,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-remote"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "anclav-app",
  "anclav-domain",
@@ -318,7 +325,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-remote-helper"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "anclav-domain",
  "anclav-guest-protocol",
@@ -335,7 +342,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-runtime-krun"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "anclav-app",
  "anclav-domain",
@@ -352,7 +359,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-ssh"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "anclav-app",
  "anclav-domain",
@@ -362,7 +369,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-store-fs"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "anclav-app",
  "anclav-domain",
@@ -385,7 +392,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-sync"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "blake3",
  "caseless",
@@ -401,7 +408,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-vmm"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "anclav-domain",
  "anclav-guest-protocol",
@@ -417,11 +424,12 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "zeroize",
 ]
 
 [[package]]
 name = "anclav-vmm-client"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "anclav-app",
  "anclav-domain",
@@ -438,7 +446,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-vmm-protocol"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "anclav-domain",
  "anclav-guest-protocol",
@@ -9195,7 +9203,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "anclav-domain",
  "anclav-release",

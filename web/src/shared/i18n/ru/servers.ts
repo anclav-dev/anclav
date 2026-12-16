@@ -182,4 +182,20 @@ export const ruServers: Record<string, string> = {
     'Сервер «{name}» работает в режиме Direct VPS и уже занят профилем «{existing}» (1 профиль на VPS).',
   '{feature} is not available in Direct VPS mode.':
     '{feature} недоступно в режиме Direct VPS.',
+  'Connected as root': 'Подключение под root',
+  'Machines can run as root, or you can create a dedicated non-root anclav user without sudo.':
+    'Машины могут работать под root, либо можно создать отдельного пользователя anclav без sudo.',
+  'Edit server': 'Изменить сервер',
+  'Keep current key': 'Оставить текущий ключ',
+  'Changing host, port, user, or key resets the connection check.':
+    'Изменение адреса, порта, пользователя или ключа сбрасывает проверку подключения.',
+  'No ready servers yet': 'Готовых серверов пока нет',
+  'Delete the profiles on this server before changing its address or login.':
+    'Удалите профили на этом сервере перед изменением его адреса или логина.',
+  'Add server…': 'Добавить сервер…',
+  'Requires KVM microVM (unavailable in Direct VPS mode).':
+    'Требуется микро-VM KVM (недоступно в режиме Direct VPS).',
+  'Requires gocryptfs on this server.': 'На этом сервере требуется gocryptfs.',
+  'Search saved proxies…': 'Поиск сохранённых прокси…',
+  'No matching proxies': 'Подходящих прокси нет',
 }

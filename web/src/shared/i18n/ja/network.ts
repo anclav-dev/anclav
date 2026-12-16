@@ -274,4 +274,60 @@ export const jaNetwork: Record<string, string> = {
   'Checking IP reputation through exit…': '出口経由で IP 評価を確認中…',
   'IP quality check failed': 'IP 品質チェックに失敗しました',
   'Run check': 'チェックを実行',
+  // Native SSH Proxy exit (ADR 0034).
+  'SSH Proxy': 'SSH プロキシ',
+  'Local proxies on 127.0.0.1 (for example, ssh -D or a local proxy client) are also supported.':
+    '127.0.0.1 のローカルプロキシ（ssh -D やローカルプロキシクライアントなど）にも対応しています。',
+  'Traffic tunnels through an SSH server using an isolated local SOCKS5 forward.':
+    '隔離されたローカル SOCKS5 転送を使い、SSH サーバー経由で通信します。',
+  'Entry hops apply to HTTP and SOCKS5 proxy exits; an SSH Proxy exit connects through its SSH server directly.':
+    'エントリーホップは HTTP・SOCKS5 プロキシ出口向けです。SSH プロキシ出口は SSH サーバーへ直接接続します。',
+  'Resolve via SSH tunnel': 'SSH トンネル経由で解決',
+  'Resolve locally': 'このコンピュータで解決',
+  'Site names resolve through the SSH tunnel so your local DNS and ISP do not see visited domains.':
+    'ドメイン名を SSH トンネル経由で解決し、ローカル DNS や ISP にアクセス先が見えないようにします。',
+  'Fill from saved server': '保存済みサーバーから入力',
+  'Fill from saved server…': '保存済みサーバーから入力…',
+  'Choose a saved server…': '保存済みサーバーを選択…',
+  'Copies host, user, and pinned host key; the server’s private key stays inside anclav.':
+    'ホスト、ユーザー、固定済みホスト鍵を入力します。サーバーの秘密鍵は anclav の外へ出ません。',
+  'Private key': '秘密鍵',
+  'Load from file': 'ファイルから読み込む',
+  'Using key from {server} ({source})': '{server} の鍵を使用中（{source}）',
+  'Using key from saved server (paste to replace)': '保存済みサーバーの鍵を使用中（貼り付けて置き換え）',
+  'Saved key kept (paste to replace)': '保存済みの鍵を維持（貼り付けて置き換え）',
+  'Passphrase (optional)': 'パスフレーズ（任意）',
+  'Saved passphrase kept': '保存済みのパスフレーズを維持',
+  'Saved passphrase will be cleared on save.': '保存時に既存のパスフレーズは削除されます。',
+  'Optional': '任意',
+  'Keep': '維持',
+  'DNS resolution': 'DNS 解決',
+  'Host key': 'ホスト鍵',
+  'Verify host key': 'ホスト鍵を確認',
+  'Re-verify': '再確認',
+  'Verify and trust the host key before saving.': '保存前にホスト鍵を確認して信頼してください。',
+  'Keep via SSH tunnel': 'SSH トンネル経由を維持',
+  'Visited domains leak to your local DNS and ISP instead of staying inside the SSH tunnel.':
+    'アクセスしたドメインが SSH トンネル内に留まらず、ローカル DNS や ISP に送信されます。',
+  'Host key changed — confirm the new fingerprint before saving.':
+    'ホスト鍵が変更されました。保存前に新しいフィンガープリントを確認してください。',
+  'Confirm this SSH host key fingerprint before saving.':
+    '保存前にこの SSH ホスト鍵のフィンガープリントを確認してください。',
+  'Trust this host key': 'このホスト鍵を信頼',
+  'Host key matches pinned key': 'ホスト鍵は固定済みの鍵と一致しました',
+  'Host key verified': 'ホスト鍵を確認済み',
+  'Verify the server’s host key fingerprint before saving.':
+    '保存前にサーバーのホスト鍵フィンガープリントを確認してください。',
+  'An entry hop cannot be combined with an SSH Proxy exit.':
+    'エントリーホップは SSH プロキシ出口と併用できません。',
+  'Enter a valid SSH host name or IP address.': '有効な SSH ホスト名または IP アドレスを入力してください。',
+  'The SSH port must be between 1 and 65535.': 'SSH ポートは 1〜65535 の範囲で指定してください。',
+  'Enter a valid SSH username.': '有効な SSH ユーザー名を入力してください。',
+  'Verify and trust a valid SSH host key before saving.': '保存前に有効な SSH ホスト鍵を確認して信頼してください。',
+  'Provide a valid PEM or OpenSSH private key.': '有効な PEM または OpenSSH 形式の秘密鍵を指定してください。',
+  'The SSH key passphrase cannot contain control characters.': 'SSH 鍵のパスフレーズに制御文字は使えません。',
+  'The SSH address format is not valid.': 'SSH アドレスの形式が正しくありません。',
+  'Could not fetch the SSH host key from this server. Check the host, port, and network.':
+    'このサーバーから SSH ホスト鍵を取得できませんでした。ホスト、ポート、ネットワークを確認してください。',
+  'The SSH Proxy configuration is not valid.': 'SSH プロキシの設定が正しくありません。',
 }

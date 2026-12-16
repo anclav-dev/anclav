@@ -11,15 +11,17 @@ use anclav_domain::{
 use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
 
+use crate::core::Core;
 use crate::error::{Code, CommandError, CommandResult};
 use crate::off_main;
 use crate::proxy_views::parse_endpoint;
+use crate::ssh_exit;
 use crate::views::{self, ProfileDetail};
 
 #[derive(Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExitInput {
-    /// none, system, tor, http or socks5 (a WireGuard exit comes from a file).
+    /// none, system, tor, http, socks5, or ssh (a WireGuard exit comes from a file).
     pub kind: String,
     /// `host:port`, `[v6 address]:port` for a proxy.
     #[serde(default)]
@@ -29,12 +31,33 @@ pub struct ExitInput {
     /// A new password; empty or missing keeps the saved one.
     #[serde(default)]
     pub password: Option<String>,
-    /// proxy or host: who resolves names for a proxy.
+    /// proxy or host: who resolves names for a proxy or SSH exit.
     #[serde(default)]
     pub names: Option<String>,
     /// Optional Tor bridge lines when `kind == "tor"`.
     #[serde(default)]
     pub bridges: Option<Vec<String>>,
+    /// SSH proxy exit host when `kind == "ssh"`.
+    #[serde(default)]
+    pub host: Option<String>,
+    /// SSH proxy exit port when `kind == "ssh"` (defaults to 22).
+    #[serde(default)]
+    pub port: Option<u16>,
+    /// Pinned OpenSSH public host key (`<key-type> <base64>`) when `kind == "ssh"`.
+    #[serde(default)]
+    pub host_key: Option<String>,
+    /// Inline PEM/OpenSSH private key; empty keeps saved or resolves `from_server_id`.
+    #[serde(default)]
+    pub private_key: Option<String>,
+    /// Optional SSH key passphrase; empty keeps saved unless `clear_passphrase` is true.
+    #[serde(default)]
+    pub passphrase: Option<String>,
+    /// Explicitly clears any saved SSH key passphrase on update.
+    #[serde(default)]
+    pub clear_passphrase: bool,
+    /// Optional saved Remote Server ID whose private key and pinned host key are reused inside Rust.
+    #[serde(default)]
+    pub from_server_id: Option<String>,
 }
 
 impl fmt::Debug for ExitInput {
@@ -46,6 +69,13 @@ impl fmt::Debug for ExitInput {
             .field("password", &self.password.as_ref().map(|_| "[redacted]"))
             .field("names", &self.names)
             .field("bridges", &self.bridges.as_ref().map(Vec::len))
+            .field("host", &self.host)
+            .field("port", &self.port)
+            .field("host_key", &self.host_key)
+            .field("private_key", &self.private_key.as_ref().map(|_| "[redacted]"))
+            .field("passphrase", &self.passphrase.as_ref().map(|_| "[redacted]"))
+            .field("clear_passphrase", &self.clear_passphrase)
+            .field("from_server_id", &self.from_server_id)
             .finish()
     }
 }
@@ -63,6 +93,14 @@ fn saved_password<'a>(current: &'a Exit, user: &str) -> Option<&'a str> {
 }
 
 pub fn exit_from(input: &ExitInput, current: &Exit) -> Result<Exit, CommandError> {
+    exit_from_inner(None, input, current)
+}
+
+pub fn exit_from_core(core: &Core, input: &ExitInput, current: &Exit) -> Result<Exit, CommandError> {
+    exit_from_inner(Some(core), input, current)
+}
+
+fn exit_from_inner(core: Option<&Core>, input: &ExitInput, current: &Exit) -> Result<Exit, CommandError> {
     let proxy = |input: &ExitInput| -> Result<Proxy, CommandError> {
         let text = non_empty(input.endpoint.as_ref()).ok_or_else(|| CommandError::new(Code::ProxyAddress))?;
         let (host, port) = parse_endpoint(text)?;
@@ -95,6 +133,7 @@ pub fn exit_from(input: &ExitInput, current: &Exit) -> Result<Exit, CommandError
         )?)),
         "http" => Ok(Exit::Http(proxy(input)?)),
         "socks5" => Ok(Exit::Socks5(proxy(input)?)),
+        "ssh" => ssh_exit::resolve_ssh_exit(core, input, current),
         "wireguard" => Err(CommandError::internal(
             "a WireGuard exit comes from its .conf file",
         )),
@@ -169,6 +208,7 @@ impl From<&ExitError> for CommandError {
             ExitError::PasswordTwice => Self::new(Code::PasswordTwice),
             ExitError::SecretMissing(_) | ExitError::SavedUnresolved => Self::new(Code::SecretMissing),
             ExitError::Tor(e) => e.into(),
+            ExitError::Ssh(e) => e.into(),
         }
     }
 }
@@ -245,8 +285,7 @@ mod tests {
             endpoint: Some(endpoint.into()),
             user: user.map(Into::into),
             password: password.map(Into::into),
-            names: None,
-            bridges: None,
+            ..ExitInput::default()
         }
     }
 

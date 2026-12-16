@@ -46,7 +46,7 @@ fn default_clone_name(src_name: &str, existing: &[Profile]) -> String {
 /// silently inherits secrets or fails to boot with `SecretMissing`.
 fn clone_public_exit(exit: &PublicExit) -> PublicExit {
     match exit {
-        PublicExit::None | PublicExit::WireGuard(_) => PublicExit::None,
+        PublicExit::None | PublicExit::WireGuard(_) | PublicExit::Ssh(_) => PublicExit::None,
         PublicExit::System => PublicExit::System,
         PublicExit::Tor(cfg) => PublicExit::Tor(cfg.clone()),
         PublicExit::Saved { id } => PublicExit::Saved { id: id.clone() },

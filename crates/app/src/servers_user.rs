@@ -23,6 +23,7 @@ impl<P: ProfileStore, S: ServerStore, R: RemoteHost, K: ServerVault> ServersServ
         if !server.is_root() {
             return Err(AppError::Server(ServerError::User));
         }
+        self.refuse_in_use(&server)?;
         let raw_key = match &server.key {
             ServerKey::Keychain(public) => public.as_str().to_owned(),
             ServerKey::Own(name) => self
@@ -73,7 +74,7 @@ mod tests {
     };
 
     use super::*;
-    use crate::fakes::{FakeParts, FakeSecrets, FakeServers, FakeStore};
+    use crate::fakes::{FakeSecrets, FakeServers, FakeStore};
     use crate::ports::{HostKey, NewKey, PortResult, Ran, Unreached};
 
     const GOOD_PROBE: &str = "os=Linux\nmachine=aarch64\nkernel=6.15.0\nkvm=usable\n\
@@ -211,23 +212,22 @@ mod tests {
     }
 
     #[test]
-    fn root_server_is_refused_for_install_and_profile_placement() {
+    fn root_server_allows_profile_placement_while_remaining_eligible_for_onboarding() {
         let h = Harness::new();
         let id = h.save_server(
             "root",
             ServerKey::Keychain(PublicKey::try_from(SAMPLE_KEY).unwrap()),
             true,
         );
-        let parts = FakeParts::default();
-        let mut steps = Vec::new();
-        let install_err = h.svc().install(&id, &parts, &mut |s| steps.push(s)).unwrap_err();
-        assert!(matches!(install_err, AppError::ServerUnusable(ref n) if n == "root-box"));
-        assert!(steps.is_empty(), "install must refuse root before checking");
-        assert!(matches!(h.svc().place(&id), Err(AppError::ServerUnusable(_))));
-        assert!(matches!(
-            h.svc().place_encrypted(&id),
-            Err(AppError::ServerUnusable(_))
-        ));
+        assert!(h.svc().get(&id).unwrap().is_root());
+        assert_eq!(
+            h.svc().place(&id).unwrap(),
+            anclav_domain::Location::Server(id.clone())
+        );
+        assert_eq!(
+            h.svc().place_encrypted(&id).unwrap(),
+            anclav_domain::Location::Server(id)
+        );
     }
 
     #[test]
@@ -334,5 +334,41 @@ mod tests {
         let after = h.svc().setup_dedicated_user(&id).unwrap();
         assert_eq!(after.user.as_str(), "anclav");
         assert!(matches!(after.health, ServerHealth::Unreachable { .. }));
+    }
+
+    #[test]
+    fn setup_dedicated_user_refuses_when_profiles_live_on_root_server() {
+        use anclav_domain::Location;
+        use rand::SeedableRng;
+        use rand::rngs::StdRng;
+
+        use crate::fakes::{FakeHost, FakeVault};
+        use crate::profiles::ProfileService;
+
+        let h = Harness::new();
+        let id = h.save_server(
+            "root",
+            ServerKey::Keychain(PublicKey::try_from(SAMPLE_KEY).unwrap()),
+            true,
+        );
+        let vault = FakeVault::default();
+        let profiles = ProfileService::new(&h.profiles, &FakeHost, &vault);
+        let device = profiles.draw(&mut StdRng::seed_from_u64(5));
+        profiles
+            .create_with(
+                "RootProfile",
+                device,
+                profiles.new_resources(),
+                Location::Server(id.clone()),
+            )
+            .unwrap();
+
+        let err = h.svc().setup_dedicated_user(&id).unwrap_err();
+        assert!(
+            matches!(&err, AppError::ServerInUse { profiles, .. } if profiles == &["RootProfile".to_owned()]),
+            "{err:?}"
+        );
+        assert!(h.remote.connects.borrow().is_empty());
+        assert!(h.svc().get(&id).unwrap().is_root());
     }
 }

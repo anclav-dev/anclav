@@ -289,7 +289,11 @@ where
             PublicExit::None => NetworkCheck::Offline,
             PublicExit::WireGuard(_) => NetworkCheck::Tunnel,
             PublicExit::Tor(_) => NetworkCheck::Tor,
-            PublicExit::System | PublicExit::Http(_) | PublicExit::Socks5(_) | PublicExit::Saved { .. } => {
+            PublicExit::System
+            | PublicExit::Http(_)
+            | PublicExit::Socks5(_)
+            | PublicExit::Saved { .. }
+            | PublicExit::Ssh(_) => {
                 if self.exit_verified(&profile.id) {
                     NetworkCheck::ExitVerified
                 } else {

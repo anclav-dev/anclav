@@ -21,6 +21,7 @@ const EXPECTED: Record<Lang, Record<(typeof EXIT_KINDS)[number], string>> = {
     tor: 'Tor',
     socks5: 'SOCKS5 proxy',
     http: 'HTTP proxy',
+    ssh: 'SSH Proxy',
     wireguard: 'WireGuard',
     system: 'This computer',
   },
@@ -29,6 +30,7 @@ const EXPECTED: Record<Lang, Record<(typeof EXIT_KINDS)[number], string>> = {
     tor: 'Tor',
     socks5: 'SOCKS5-прокси',
     http: 'HTTP-прокси',
+    ssh: 'SSH-прокси',
     wireguard: 'WireGuard',
     system: 'Этот компьютер',
   },
@@ -37,6 +39,7 @@ const EXPECTED: Record<Lang, Record<(typeof EXIT_KINDS)[number], string>> = {
     tor: 'Tor',
     socks5: 'SOCKS5 代理',
     http: 'HTTP 代理',
+    ssh: 'SSH 代理',
     wireguard: 'WireGuard',
     system: '此电脑',
   },
@@ -45,6 +48,7 @@ const EXPECTED: Record<Lang, Record<(typeof EXIT_KINDS)[number], string>> = {
     tor: 'Tor',
     socks5: 'SOCKS5 プロキシ',
     http: 'HTTP プロキシ',
+    ssh: 'SSH プロキシ',
     wireguard: 'WireGuard',
     system: 'このコンピュータ',
   },
@@ -53,6 +57,7 @@ const EXPECTED: Record<Lang, Record<(typeof EXIT_KINDS)[number], string>> = {
     tor: 'Tor',
     socks5: 'SOCKS5 프록시',
     http: 'HTTP 프록시',
+    ssh: 'SSH 프록시',
     wireguard: 'WireGuard',
     system: '이 컴퓨터',
   },
@@ -61,6 +66,7 @@ const EXPECTED: Record<Lang, Record<(typeof EXIT_KINDS)[number], string>> = {
     tor: 'Tor',
     socks5: 'Proxy SOCKS5',
     http: 'Proxy HTTP',
+    ssh: 'Proxy SSH',
     wireguard: 'WireGuard',
     system: 'Este equipo',
   },
@@ -107,7 +113,7 @@ function sampleProfile(): ProfileDetail {
 }
 
 describe('dynamic exit label localization', () => {
-  it('resolves all 5 exit labels dynamically in all 6 locales', async () => {
+  it('resolves all 7 exit labels dynamically in all 6 locales', async () => {
     for (const [lang, labels] of Object.entries(EXPECTED) as [Lang, Record<(typeof EXIT_KINDS)[number], string>][]) {
       initLang(lang)
       await loadCatalog()

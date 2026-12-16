@@ -6,14 +6,15 @@ use std::os::unix::net::UnixStream;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::sync::atomic::AtomicU64;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
+use zeroize::Zeroizing;
 
 use anclav_domain::{
     Credentials, Endpoint, EntryConfig, EntryRoute, Exit, ExitAddress, ExitPin, ExitSecrets, Fault, Proxy,
-    ProxyKind, ProxyNames, PublicExit, WireGuard, watched_hosts,
+    ProxyKind, ProxyNames, PublicExit, SshExit, WireGuard, watched_hosts,
 };
 use anclav_guest_protocol::BootMode;
 use anclav_net::Why;
@@ -22,6 +23,7 @@ use anclav_vmm_protocol::{NET_LOG, NetworkEntrySpec, VmSpec};
 use crate::status::StatusBoard;
 
 static LOG: OnceLock<anclav_net::LogFlush> = OnceLock::new();
+static SSH_TUNNEL: OnceLock<Mutex<Option<anclav_net::SshTunnel>>> = OnceLock::new();
 /// The guest is going away and libkrun ends the process with it: the log gets this
 /// long to be written out.
 const FLUSH_TIMEOUT: Duration = Duration::from_millis(200);
@@ -31,6 +33,34 @@ pub fn flush_log() {
     if let Some(f) = LOG.get() {
         f.flush(FLUSH_TIMEOUT);
     }
+}
+
+fn ssh_tunnel_slot() -> &'static Mutex<Option<anclav_net::SshTunnel>> {
+    SSH_TUNNEL.get_or_init(|| Mutex::new(None))
+}
+
+/// Stops any active host-side SSH exit tunnel and removes its PID/work files.
+pub fn stop_exit() {
+    if let Some(slot) = SSH_TUNNEL.get()
+        && let Some(mut tunnel) = slot.lock().unwrap_or_else(PoisonError::into_inner).take()
+    {
+        tunnel.stop();
+    }
+}
+
+/// Drop guard that ensures any started SSH exit tunnel is torn down on early VMM exit.
+#[derive(Debug)]
+pub struct ExitGuard;
+
+impl Drop for ExitGuard {
+    fn drop(&mut self) {
+        stop_exit();
+    }
+}
+
+/// Returns a guard that stops any active SSH exit tunnel when dropped.
+pub const fn exit_guard() -> ExitGuard {
+    ExitGuard
 }
 
 fn proxy(p: &Proxy) -> Result<anclav_net::Proxy> {
@@ -62,6 +92,35 @@ fn wireguard(w: &WireGuard) -> Result<anclav_net::WgConfig> {
     )?)
 }
 
+fn ssh_exit(ssh: &SshExit, run_dir: &Path) -> Result<anclav_net::Proxy> {
+    let pid_file = run_dir.join(anclav_net::SSH_EXIT_PID_FILE);
+    anclav_net::reap_orphan_ssh_tunnel(&pid_file);
+    let cfg = anclav_net::SshTunnelConfig {
+        host: ssh.host.clone(),
+        port: ssh.port,
+        user: ssh.user.clone(),
+        known_hosts_line: ssh.known_hosts_line(),
+        private_key: Zeroizing::new(ssh.private_key.clone()),
+        passphrase: ssh.passphrase.clone().map(Zeroizing::new),
+    };
+    let tunnel =
+        anclav_net::SshTunnel::start(run_dir, &cfg, Some(&pid_file)).context("start SSH exit tunnel")?;
+    let local_port = tunnel.local_port();
+    let names = match ssh.names {
+        ProxyNames::Proxy => anclav_net::Names::Proxy,
+        ProxyNames::Host => anclav_net::Names::Host,
+    };
+    let proxy = anclav_net::Proxy::new("127.0.0.1", local_port, None)?.names(names);
+    let prev = ssh_tunnel_slot()
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .replace(tunnel);
+    if let Some(mut old) = prev {
+        old.stop();
+    }
+    Ok(proxy)
+}
+
 fn exit(e: &Exit, run_dir: &Path) -> Result<anclav_net::Exit> {
     Ok(match e {
         Exit::None => anclav_net::Exit::None,
@@ -74,6 +133,7 @@ fn exit(e: &Exit, run_dir: &Path) -> Result<anclav_net::Exit> {
             cache_dir: run_dir.join("tor-cache"),
             bridges: cfg.bridges.clone(),
         })),
+        Exit::Ssh(ssh) => anclav_net::Exit::Socks5(ssh_exit(ssh, run_dir)?),
     })
 }
 

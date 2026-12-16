@@ -126,12 +126,12 @@ export function fieldItems(field: Field, clip: Clipboard): MenuEntry[] {
   return [
     ...(editable ? [{
       label: t('Cut'), disabled: !chosen || secret,
-      run: () => { void clip.write(chosen).then(() => typeInto(field, '')) },
+      run: () => { void clip.write(chosen).then(() => typeInto(field, ''), () => {}) },
     }] : []),
-    { label: t('Copy', undefined, 'ru2'), disabled: !chosen || secret, run: () => { void clip.write(chosen) } },
+    { label: t('Copy', undefined, 'ru2'), disabled: !chosen || secret, run: () => { void clip.write(chosen).catch(() => {}) } },
     ...(editable ? [{
       label: t('Paste'),
-      run: () => { void clip.read().then(text => { if (text) typeInto(field, text) }) },
+      run: () => { void clip.read().then(text => { if (text) typeInto(field, text) }, () => {}) },
     }] : []),
     { label: t('Select all'), disabled: !field.value, run: () => { field.focus(); field.select() } },
   ]
@@ -147,10 +147,10 @@ export function genericItems(target: Element | null, clip: Clipboard,
   const out: MenuEntry[] = []
   if (link && /^https?:/i.test(link.href)) {
     if (openLink) out.push({ label: t('Open the link'), run: () => openLink(link.href) })
-    out.push({ label: t('Copy the link', undefined, 'ru2'), run: () => { void clip.write(link.href) } })
+    out.push({ label: t('Copy the link', undefined, 'ru2'), run: () => { void clip.write(link.href).catch(() => {}) } })
   }
   if (selection.trim()) {
-    out.push('sep', { label: t('Copy', undefined, 'ru2'), run: () => { void clip.write(selection) } })
+    out.push('sep', { label: t('Copy', undefined, 'ru2'), run: () => { void clip.write(selection).catch(() => {}) } })
   }
   return tidy(out)
 }

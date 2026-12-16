@@ -249,4 +249,5 @@ export type AppSettingsApi = {
   /** Auto-enables SSH hosts if needed and connects the profile to an allowlisted external app. */
   connectExternalApp(profileId: string, appId: string, guestPath?: string | null): Promise<ConnectExternalResult>
   clipboardText(): Promise<string>
+  clipboardWrite(text: string): Promise<void>
 }

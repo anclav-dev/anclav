@@ -13,6 +13,7 @@
     "allow-terminal-settings",
     "allow-browser-show",
     "allow-clipboard-text",
+    "allow-clipboard-write",
     "allow-ui-settings",
     "core:event:allow-listen",
     "core:event:allow-unlisten"

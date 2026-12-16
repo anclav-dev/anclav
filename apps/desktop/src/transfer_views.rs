@@ -235,6 +235,7 @@ pub fn profile_snapshot(
             .or_else(|| Some(format!("{}:{}", p.proxy.host, p.proxy.port))),
         (PublicExit::Http(p) | PublicExit::Socks5(p), _) => Some(format!("{}:{}", p.host, p.port)),
         (PublicExit::WireGuard(w), _) => Some(w.endpoint.to_string()),
+        (PublicExit::Ssh(s), _) => Some(s.endpoint_label()),
         _ => None,
     };
     let booted = running

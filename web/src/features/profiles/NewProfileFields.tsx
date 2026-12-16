@@ -1,15 +1,16 @@
 /* Core form sections for «New profile» (`NewProfileDialog.tsx`):
    1. Optional Name (with live generated-name placeholder, no autoFocus) & Folder
-   2. Location (This computer or Server, shown when remote servers exist) & Encrypt environment toggle
+   2. Location (This computer or Server, always visible with inline Add server when empty) & Encrypt environment toggle
    3. Compact collapsible Real Hardware row (Auto by default, expandable RAM/CPU/Disk) */
 import {
-  ChevronDownIcon, ChevronRightIcon, FolderIcon, GaugeIcon, LaptopIcon, LockIcon, ServerIcon,
+  ChevronDownIcon, ChevronRightIcon, FolderIcon, GaugeIcon, LaptopIcon, LockIcon, PlusIcon, ServerIcon, TriangleAlertIcon,
 } from 'lucide-react'
 
 import type { ProfileFolder, Resources, ServerView, Sizes } from '~/shared/api'
 import { coreOptions, diskOptions, memoryOptions } from '~/shared/device-sizes'
 import { folderIconColorClass } from '~/shared/folders-store'
 import { t } from '~/shared/i18n'
+import { cn } from '~/shared/lib/cn'
 import { Badge } from '~/shared/ui/badge'
 import { Button, InlineButton } from '~/shared/ui/button'
 import { Input } from '~/shared/ui/input'
@@ -17,6 +18,7 @@ import { OptionSelect, type SelectOption } from '~/shared/ui/option-select'
 import { SettingsField } from '~/shared/ui/settings/settings-layout'
 import { Skeleton } from '~/shared/ui/skeleton'
 import { Switch } from '~/shared/ui/switch'
+import { VisibleText } from '~/shared/ui/visible-text'
 
 import { hardwareRowSummary, hardwareSpecsLine, type Place } from './new-profile-model'
 
@@ -78,81 +80,181 @@ export function FolderField({
   )
 }
 
+const ADD_SERVER_OPTION = '\u0000add-server'
+
 export function LocationField({
   place,
   onPlace,
-  servers,
-  server,
-  onServer,
 }: {
   place: Place
   onPlace: (next: Place) => void
-  servers: readonly ServerView[]
-  server: string
-  onServer: (next: string) => void
 }) {
   const places: SelectOption<Place>[] = [
     { value: 'here', label: t('This computer'), icon: <LaptopIcon aria-hidden /> },
-    {
-      value: 'server',
-      label: t('Server'),
-      icon: <ServerIcon aria-hidden />,
-      badge: <Badge size="sm" variant="secondary">{t('Beta')}</Badge>,
-    },
+    { value: 'server', label: t('Server'), icon: <ServerIcon aria-hidden /> },
   ]
-  const showServerPicker = place === 'server' && servers.length > 0
+  return (
+    <SettingsField label={t('Location')}>
+      <OptionSelect label={t('Location')} value={place} options={places} onChange={onPlace} />
+    </SettingsField>
+  )
+}
+
+export function ServerPickerField({
+  servers,
+  serversLoaded = true,
+  server,
+  onServer,
+  onAddServer,
+}: {
+  servers: readonly ServerView[]
+  serversLoaded?: boolean
+  server: string
+  onServer: (next: string) => void
+  onAddServer: () => void
+}) {
+  const showServerPicker = servers.length > 0
+  const showLoading = !serversLoaded && servers.length === 0
+  const options: SelectOption<string>[] = showServerPicker
+    ? [
+      ...servers.map(x => ({
+        value: x.id,
+        label: x.name,
+        icon: <ServerIcon aria-hidden />,
+        badge: !x.supportsMicroVm && x.supportsDirectHost
+          ? <Badge size="sm" variant="secondary">{t('Direct VPS')}</Badge>
+          : undefined,
+      })),
+      {
+        value: ADD_SERVER_OPTION,
+        label: t('Add server…'),
+        icon: <PlusIcon aria-hidden />,
+        separatorBefore: true,
+      },
+    ]
+    : [
+      {
+        value: '',
+        label: t('No ready servers yet'),
+        disabled: true,
+        icon: <ServerIcon aria-hidden />,
+      },
+      {
+        value: ADD_SERVER_OPTION,
+        label: t('Add server…'),
+        icon: <PlusIcon aria-hidden />,
+        separatorBefore: true,
+      },
+    ]
+
   return (
     <SettingsField
-      label={t('Location')}
+      label={t('Server')}
       hint={showServerPicker ? t('Runs around the clock on this server.') : undefined}
     >
-      <div className={showServerPicker ? 'grid grid-cols-1 gap-3 sm:grid-cols-2' : undefined}>
-        <OptionSelect label={t('Location')} value={place} options={places} onChange={onPlace} />
-        {showServerPicker ? (
-          <OptionSelect
-            label={t('Server')}
-            value={server}
-            onChange={onServer}
-            options={servers.map(x => ({
-              value: x.id,
-              label: x.name,
-              icon: <ServerIcon aria-hidden />,
-              badge: !x.supportsMicroVm && x.supportsDirectHost
-                ? <Badge size="sm" variant="secondary">{t('Direct VPS')}</Badge>
-                : undefined,
-            }))}
-          />
-        ) : null}
-      </div>
+      {showLoading ? (
+        <Skeleton className="h-8 w-full sm:h-7" />
+      ) : (
+        <OptionSelect
+          label={t('Server')}
+          value={showServerPicker ? server : ''}
+          options={options}
+          onChange={next => {
+            if (next === ADD_SERVER_OPTION) onAddServer()
+            else if (next) onServer(next)
+          }}
+        />
+      )}
     </SettingsField>
+  )
+}
+
+export function DirectHostModeSection({
+  selectedServer,
+  canOptInDirect,
+  isDirectHost,
+  directLimitReached,
+  directHostOptIn,
+  onDirectHostOptIn,
+}: {
+  selectedServer: ServerView | undefined
+  canOptInDirect: boolean
+  isDirectHost: boolean
+  directLimitReached: boolean
+  directHostOptIn: boolean
+  onDirectHostOptIn: (next: boolean) => void
+}) {
+  return (
+    <>
+      {canOptInDirect ? (
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <span className="text-sm font-medium text-foreground">{t('Direct VPS mode (Advanced)')}</span>
+            <span className="text-xs text-muted-foreground">
+              {t('Run 1 profile directly on this server without a KVM microVM.')}
+            </span>
+          </div>
+          <Switch
+            aria-label={t('Direct VPS mode (Advanced)')}
+            checked={directHostOptIn}
+            onCheckedChange={v => onDirectHostOptIn(Boolean(v))}
+          />
+        </div>
+      ) : null}
+      {directLimitReached && selectedServer ? (
+        <div role="alert" className="flex items-start gap-2 rounded-2xl stage-panel px-3.5 py-2.5 text-xs text-foreground">
+          <TriangleAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
+          <span>
+            <VisibleText
+              text={t('«{name}» runs in Direct VPS mode and already hosts «{existing}» (1 profile per VPS).', {
+                name: selectedServer.name,
+                existing: selectedServer.profiles[0] ?? '',
+              })}
+            />
+          </span>
+        </div>
+      ) : isDirectHost ? (
+        <div role="status" className="flex items-start gap-2 rounded-2xl stage-panel px-3.5 py-2.5 text-xs text-muted-foreground">
+          <ServerIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+          <span>
+            {t('Direct VPS mode (1 profile per VPS): runs directly on the server with host Vault proxy & Request journal, .git/hooks quarantine, Terminal, Files, Ports, Processes, Vault, AI agents & userspace Camoufox browser. Uses the VPS network directly; microVM sizing, disk encryption & hardware Device Identity require KVM.')}
+          </span>
+        </div>
+      ) : null}
+    </>
   )
 }
 
 export function EncryptDiskRow({
   place,
   encrypted,
+  disabled = false,
+  unavailableReason,
   onEncrypt,
 }: {
   place: Place
   encrypted: boolean
+  disabled?: boolean
+  unavailableReason?: string
   onEncrypt: (next: boolean) => void
 }) {
   return (
-    <div className="flex items-center justify-between gap-3">
+    <div className={cn('flex items-center justify-between gap-3', disabled && 'opacity-64')}>
       <div className="flex min-w-0 items-start gap-2">
         <LockIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
         <div className="flex min-w-0 flex-col gap-0.5">
           <span className="text-sm font-medium text-foreground">{t('Encrypt environment')}</span>
           <span className="text-xs text-muted-foreground">
-            {place === 'here'
+            {unavailableReason ?? (place === 'here'
               ? t("Encrypts only this environment's files; key kept in this computer's secret store.")
-              : t("Encrypts this environment's files on the server; key kept in this computer's secret store.")}
+              : t("Encrypts this environment's files on the server; key kept in this computer's secret store."))}
           </span>
         </div>
       </div>
       <Switch
         aria-label={t('Encrypt environment')}
-        checked={encrypted}
+        checked={disabled ? false : encrypted}
+        disabled={disabled}
         onCheckedChange={v => onEncrypt(Boolean(v))}
       />
     </div>

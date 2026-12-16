@@ -281,6 +281,7 @@ pub fn serve(
         // The agent goes away as the guest shuts down; libkrun ends the process soon
         // after, so the connection log is written out now.
         crate::network::flush_log();
+        crate::network::stop_exit();
         // What ran in the machine ended with its agent; its days are written now.
         used.book.finish();
         if let Err(e) = result

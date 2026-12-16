@@ -165,7 +165,7 @@ fn reconcile_exit(
         Ok(_) => Ok((candidate, raw_secrets)),
         Err(ExitError::SecretMissing(_)) => {
             let downgraded = match candidate {
-                PublicExit::WireGuard(_) => PublicExit::None,
+                PublicExit::WireGuard(_) | PublicExit::Ssh(_) => PublicExit::None,
                 PublicExit::Http(mut p) => {
                     p.user = None;
                     PublicExit::Http(p)
@@ -219,7 +219,7 @@ fn reconcile_entry(
 pub(crate) fn sanitize_exit(exit: PublicExit, include_secrets: bool) -> PublicExit {
     match exit {
         PublicExit::Saved { .. } => PublicExit::None,
-        PublicExit::WireGuard(_) if !include_secrets => PublicExit::None,
+        PublicExit::WireGuard(_) | PublicExit::Ssh(_) if !include_secrets => PublicExit::None,
         PublicExit::Http(mut p) if !include_secrets => {
             p.user = None;
             PublicExit::Http(p)

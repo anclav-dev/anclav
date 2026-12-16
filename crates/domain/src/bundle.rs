@@ -360,6 +360,7 @@ pub fn exit_preview(exit: &PublicExit) -> (String, Option<String>) {
         PublicExit::Socks5(p) => ("socks5".to_owned(), Some(proxy_addr(p))),
         PublicExit::WireGuard(w) => ("wireguard".to_owned(), Some(w.endpoint.to_string())),
         PublicExit::Tor(_) => ("tor".to_owned(), None),
+        PublicExit::Ssh(s) => ("ssh".to_owned(), Some(s.endpoint_label())),
     }
 }
 

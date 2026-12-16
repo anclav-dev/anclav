@@ -56,6 +56,7 @@ mod secret_store;
 mod server_autostart;
 mod server_pending;
 mod servers;
+mod servers_edit;
 mod servers_install;
 mod servers_user;
 mod since_boot;
@@ -154,6 +155,7 @@ pub use server_autostart::{
 };
 pub use server_pending::ServerPending;
 pub use servers::{KeyChoice, NewServer, ServersService};
+pub use servers_edit::UpdateServer;
 pub use servers_install::InstallStep;
 pub use since_boot::SinceBoot;
 pub use snapshots::SnapshotService;

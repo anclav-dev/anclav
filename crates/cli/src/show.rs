@@ -108,46 +108,67 @@ pub fn show(p: &Profile) {
 }
 
 fn show_exit(p: &Profile) {
-    match &p.exit {
+    for line in format_exit_lines(&p.exit) {
+        println!("{line}");
+    }
+}
+
+pub(crate) fn format_exit_lines(exit: &PublicExit) -> Vec<String> {
+    let mut lines = Vec::new();
+    match exit {
         PublicExit::None => {
-            println!("  exit        none: nothing leaves until one is set (anclav set --exit)");
+            lines.push("  exit        none: nothing leaves until one is set (anclav set --exit)".into());
         }
         PublicExit::WireGuard(w) => {
-            println!("  exit        {}", p.exit);
+            lines.push(format!("  exit        {exit}"));
             match w.dns.as_slice() {
-                [] => println!(
+                [] => lines.push(format!(
                     "  DNS         {} through the tunnel (the configuration names no resolver)",
                     anclav_domain::DEFAULT_TUNNEL_DNS
-                ),
-                dns => println!("  DNS         {} through the tunnel", dns[0]),
+                )),
+                dns => lines.push(format!("  DNS         {} through the tunnel", dns[0])),
             }
-            println!("  MTU         {}", p.exit.guest_mtu());
+            lines.push(format!("  MTU         {}", exit.guest_mtu()));
         }
         e @ (PublicExit::Http(p) | PublicExit::Socks5(p)) => {
-            println!("  exit        {e}");
-            match p.names {
-                ProxyNames::Host => {
-                    println!("  names       resolved on this host, checked, sent as addresses");
-                }
-                ProxyNames::Proxy => {
-                    println!("  names       resolved by the proxy");
-                    if p.is_local() {
-                        println!(
-                            "  note        a name that resolves to loopback (e.g. localtest.me) can reach \
-                             the proxy's own host; --names host prevents it"
-                        );
-                    }
-                }
-            }
+            lines.push(format!("  exit        {e}"));
+            push_proxy_names_lines(&mut lines, p.names, p.is_local());
         }
         PublicExit::Tor(cfg) => {
-            println!("  exit        {}", p.exit);
+            lines.push(format!("  exit        {exit}"));
             if !cfg.bridges.is_empty() {
-                println!("  bridges     {} configured", cfg.bridges.len());
+                lines.push(format!("  bridges     {} configured", cfg.bridges.len()));
             }
-            println!("  DNS         resolved over Tor (.onion v3 supported; UDP blocked)");
+            lines.push("  DNS         resolved over Tor (.onion v3 supported; UDP blocked)".into());
         }
-        e => println!("  exit        {e}"),
+        PublicExit::Ssh(s) => {
+            lines.push(format!("  exit        {exit}"));
+            lines.push(format!("  host key    {}", s.fingerprint()));
+            if s.has_passphrase {
+                lines.push("  key auth    passphrase protected".into());
+            }
+            push_proxy_names_lines(&mut lines, s.names, s.is_local());
+        }
+        e => lines.push(format!("  exit        {e}")),
+    }
+    lines
+}
+
+fn push_proxy_names_lines(lines: &mut Vec<String>, names: ProxyNames, is_local: bool) {
+    match names {
+        ProxyNames::Host => {
+            lines.push("  names       resolved on this host, checked, sent as addresses".into());
+        }
+        ProxyNames::Proxy => {
+            lines.push("  names       resolved by the proxy".into());
+            if is_local {
+                lines.push(
+                    "  note        a name that resolves to loopback (e.g. localtest.me) can reach \
+                     the proxy's own host; --names host prevents it"
+                        .into(),
+                );
+            }
+        }
     }
 }
 
@@ -196,4 +217,53 @@ pub fn list(ctx: &Ctx) -> Result<()> {
         println!("{:<24} {:<20} {state}{enc}", p.id.as_str(), p.name);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use anclav_domain::{Exit, SshExit};
+
+    use super::*;
+
+    const SAMPLE_HOST_KEY: &str =
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl";
+    const SAMPLE_PRIV_KEY: &str = "-----BEGIN OPENSSH PRIVATE KEY-----\nSUPER-SECRET-PRIVATE-KEY-BODY\n-----END OPENSSH PRIVATE KEY-----\n";
+
+    #[test]
+    fn show_exit_formats_ssh_without_leaking_secrets() {
+        let ssh = SshExit::new(
+            "vps.example.com",
+            2222,
+            "ops",
+            SAMPLE_HOST_KEY,
+            ProxyNames::Proxy,
+            SAMPLE_PRIV_KEY.to_owned(),
+            Some("top-secret-passphrase".to_owned()),
+        )
+        .unwrap();
+        let pub_exit = Exit::Ssh(Box::new(ssh)).public();
+        let lines = format_exit_lines(&pub_exit).join("\n");
+        assert!(lines.contains("ssh://ops@vps.example.com:2222"), "{lines}");
+        assert!(lines.contains("host key    SHA256:"), "{lines}");
+        assert!(lines.contains("passphrase protected"), "{lines}");
+        assert!(lines.contains("resolved by the proxy"), "{lines}");
+        assert!(!lines.contains("SUPER-SECRET-PRIVATE-KEY-BODY"), "{lines}");
+        assert!(!lines.contains("top-secret-passphrase"), "{lines}");
+
+        let host_dns = SshExit::new(
+            "vps.example.com",
+            22,
+            "ops",
+            SAMPLE_HOST_KEY,
+            ProxyNames::Host,
+            SAMPLE_PRIV_KEY.to_owned(),
+            None,
+        )
+        .unwrap();
+        let lines = format_exit_lines(&Exit::Ssh(Box::new(host_dns)).public()).join("\n");
+        assert!(lines.contains("ssh://ops@vps.example.com"), "{lines}");
+        assert!(!lines.contains(":22"), "{lines}");
+        assert!(!lines.contains("passphrase"), "{lines}");
+        assert!(lines.contains("resolved on this host"), "{lines}");
+    }
 }

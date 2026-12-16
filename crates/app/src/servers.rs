@@ -113,9 +113,9 @@ pub(crate) fn verify_encrypted_location(
     ensure_server_encryption(&server)
 }
 
-/// Ensures `server` passed its check, is not `root`, supports KVM microVMs, and has `gocryptfs` + `/dev/fuse`.
+/// Ensures `server` passed its check, supports KVM microVMs, and has `gocryptfs` + `/dev/fuse`.
 pub(crate) fn ensure_server_encryption(server: &Server) -> Result<(), AppError> {
-    if server.is_root() || !server.usable() {
+    if !server.usable() {
         return Err(AppError::ServerUnusable(server.name.to_string()));
     }
     if !server.supports(ServerMode::MicroVm) {
@@ -313,7 +313,7 @@ impl<P: ProfileStore, S: ServerStore, R: RemoteHost, K: ServerVault> ServersServ
         requested: Option<ServerMode>,
     ) -> Result<(Location, ServerMode), AppError> {
         let server = self.get(id)?;
-        if server.is_root() || !server.usable() {
+        if !server.usable() {
             return Err(AppError::ServerUnusable(server.name.to_string()));
         }
         let mode = match requested {

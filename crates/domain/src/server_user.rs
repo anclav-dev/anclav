@@ -1,15 +1,16 @@
 //! Dedicated non-root server user onboarding (ADR 0019, Phase 8).
 //!
-//! The VMM never runs as `root`. When a server is configured with `user = "root"`,
-//! the app offers to create a dedicated `anclav` user without `sudo`, add it to
-//! `kvm`, enable systemd lingering, install only this server's public key into
+//! When a server is configured with `user = "root"`, the app identifies it via
+//! [`Server::is_root`] and offers optional 1-click onboarding to create a
+//! dedicated `anclav` user without `sudo`, add it to `kvm`, enable systemd
+//! lingering, install only this server's public key into
 //! `~anclav/.ssh/authorized_keys`, and switch the server's login to `anclav`.
 
 use crate::server::{Server, ServerError};
 
 /// The unprivileged user created on a Linux server for running machines.
 pub const DEDICATED_SERVER_USER: &str = "anclav";
-/// The privileged login refused for running machines or installing the server part.
+/// The privileged login identified for optional dedicated-user onboarding.
 const ROOT_SERVER_USER: &str = "root";
 /// Maximum byte length accepted when reading a single `.pub` file from `~/.ssh`.
 pub const PUBLIC_KEY_MAX_BYTES: usize = 8192;
@@ -26,7 +27,7 @@ const ALLOWED_KEY_TYPES: &[&str] = &[
 ];
 
 impl Server {
-    /// Whether this server logs in as `root` (ADR 0019: the VMM never runs as root).
+    /// Whether this server logs in as `root` (used to offer optional dedicated `anclav` user onboarding).
     pub fn is_root(&self) -> bool {
         self.user.as_str() == ROOT_SERVER_USER
     }
@@ -130,8 +131,8 @@ mod tests {
     }
 
     #[test]
-    fn server_is_root_identifies_only_root_user_and_blocks_usable() {
-        use crate::server_health::{ServerFacts, ServerHealth};
+    fn server_is_root_identifies_only_root_user_without_blocking_use() {
+        use crate::server_health::{ServerFacts, ServerHealth, ServerMode};
         let facts = ServerFacts::parse(
             "os=Linux\nmachine=aarch64\nkernel=6.15.0\nkvm=usable\n\
              free_kib=209715200\nsystemd_user=yes\ngocryptfs=yes\nlinger=yes\n",
@@ -139,7 +140,10 @@ mod tests {
         let mut root = sample_server("root");
         root.health = ServerHealth::Checked { facts: facts.clone() };
         assert!(root.is_root());
-        assert!(!root.usable(), "a checked root server must never be usable");
+        assert!(root.usable(), "a checked root server remains usable");
+        assert_eq!(root.default_mode(), Some(ServerMode::MicroVm));
+        assert!(root.supports(ServerMode::MicroVm));
+        assert!(root.supports(ServerMode::DirectHost));
 
         let mut dedicated = sample_server("anclav");
         dedicated.health = ServerHealth::Checked { facts };

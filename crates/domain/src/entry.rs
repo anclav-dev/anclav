@@ -40,6 +40,8 @@ pub enum EntryError {
     WireGuardOverWireGuardUnsupported,
     #[error("an entry hop cannot be combined with a Tor exit; use Tor bridges instead")]
     IncompatibleWithTorExit,
+    #[error("an entry hop cannot be combined with an SSH exit")]
+    IncompatibleWithSshExit,
     #[error("SSH server entry is only supported for local profiles")]
     SshEntryOnRemoteProfile,
     #[error("{0} is not in the secret store")]
@@ -254,6 +256,13 @@ pub fn validate_entry_for_exit(entry: &EntryRoute, exit: &PublicExit) -> Result<
             | EntryRoute::SshServer { .. },
             PublicExit::Tor(_),
         ) => Err(EntryError::IncompatibleWithTorExit),
+        (
+            EntryRoute::Proxy { .. }
+            | EntryRoute::Tor { .. }
+            | EntryRoute::WireGuard(_)
+            | EntryRoute::SshServer { .. },
+            PublicExit::Ssh(_),
+        ) => Err(EntryError::IncompatibleWithSshExit),
         _ => Ok(()),
     }
 }

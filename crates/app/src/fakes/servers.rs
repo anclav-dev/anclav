@@ -58,6 +58,8 @@ pub struct FakeRemote {
     pub unreached: RefCell<Option<(ServerHop, String)>>,
     /// The servers whose connection was closed.
     pub closed: RefCell<Vec<ServerId>>,
+    /// The servers whose pinned host key was cleared.
+    pub forgotten_host_keys: RefCell<Vec<ServerId>>,
     pub scripts: RefCell<Vec<String>>,
     /// The sha256 the server says it has unpacked already.
     pub unpacked: RefCell<Option<String>>,
@@ -141,6 +143,10 @@ impl RemoteHost for FakeRemote {
             kind: "ssh-ed25519".into(),
             fingerprint: FAKE_HOST_KEY.into(),
         }))
+    }
+    fn forget_host_key(&self, id: &ServerId) -> PortResult<()> {
+        self.forgotten_host_keys.borrow_mut().push(id.clone());
+        Ok(())
     }
 }
 

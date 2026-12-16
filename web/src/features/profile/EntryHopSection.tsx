@@ -124,16 +124,19 @@ export function EntryHopSection({ profile }: { profile: ProfileDetail }) {
 
   const isWireguardExit = profile.exit === 'wireguard'
   const isTorExit = profile.exit === 'tor'
-  const entryUnsupported = isWireguardExit || isTorExit
+  const isSshExit = profile.exit === 'ssh'
+  const entryUnsupported = isWireguardExit || isTorExit || isSshExit
   const isRemote = profile.location === 'server'
   const activeDraft = isRemote && draft.kind === 'sshServer' ? { ...draft, kind: 'socks5' as const } : draft
   const description = isWireguardExit
     ? t('Entry hops apply to HTTP and SOCKS5 proxy exits; a WireGuard exit cannot be chained over a TCP entry hop.')
     : isTorExit
       ? t('Entry hops cannot be combined with a Tor exit. Configure Tor bridges in the Network exit card instead.')
-      : mode === 'inherit'
-        ? t('Your proxy provider will not see your real IP when an entry hop is active. Current default: {current}.', { current: entrySummary(saved.effective) })
-        : t('Routes this profile’s proxy connection through a first hop so the proxy provider does not see your real IP. Applies on the next start.')
+      : isSshExit
+        ? t('Entry hops apply to HTTP and SOCKS5 proxy exits; an SSH Proxy exit connects through its SSH server directly.')
+        : mode === 'inherit'
+          ? t('Your proxy provider will not see your real IP when an entry hop is active. Current default: {current}.', { current: entrySummary(saved.effective) })
+          : t('Routes this profile’s proxy connection through a first hop so the proxy provider does not see your real IP. Applies on the next start.')
 
   const showCustom = mode === 'custom' && !entryUnsupported
 

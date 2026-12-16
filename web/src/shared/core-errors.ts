@@ -126,7 +126,7 @@ export function describe(code: CoreErrorCode, p: Record<string, string>): string
     case 'notInstalled': return t('{harness} is not installed in this profile.', p)
     case 'noExit': return t('The machine has no way out to the network.')
     case 'exitDown': return exitDownWords(p.why ?? '')
-    case 'exitPin': case 'entryIncompatible': case 'torBridge': case 'hostBuildTrustDigest': case 'hostBuildTool': case 'hostBuildScan': case 'profileMeta':
+    case 'exitPin': case 'entryIncompatible': case 'torBridge': case 'sshExit': case 'hostBuildTrustDigest': case 'hostBuildTool': case 'hostBuildScan': case 'profileMeta':
       return extraDomainErrorWords(code, p)
     case 'terminalEnded': return t('The terminal has ended.')
     case 'terminalAppFailed': return t('Terminal did not open.')
@@ -318,7 +318,7 @@ function nativeHostValueWords(why: string): string {
 
 /** Exit pin, entry hop incompatibility, and host build errors. */
 function extraDomainErrorWords(
-  code: 'exitPin' | 'entryIncompatible' | 'torBridge' | 'hostBuildTrustDigest' | 'hostBuildTool' | 'hostBuildScan' | 'profileMeta',
+  code: 'exitPin' | 'entryIncompatible' | 'torBridge' | 'sshExit' | 'hostBuildTrustDigest' | 'hostBuildTool' | 'hostBuildScan' | 'profileMeta',
   p: Record<string, string>,
 ): string {
   switch (code) {
@@ -328,6 +328,7 @@ function extraDomainErrorWords(
       : t('The pinned country must be a two-letter country code.')
     case 'entryIncompatible': return entryIncompatibleWords(p.why ?? '')
     case 'torBridge': return torBridgeErrorWords(p)
+    case 'sshExit': return sshExitErrorWords(p.why ?? '')
     case 'hostBuildTrustDigest': return p.why === 'changed'
       ? t('Build scripts changed since the last scan. Review the updated scripts and approve again.')
       : t('The host build trust digest must be 64 lowercase hexadecimal characters.')
@@ -354,8 +355,23 @@ function entryIncompatibleWords(why: string): string {
     case 'wireguardExit': return t('A WireGuard exit cannot be chained over a TCP entry hop.')
     case 'wireguardOverWireguard': return t('A WireGuard exit cannot be chained over a WireGuard entry hop.')
     case 'torExit': return t('An entry hop cannot be combined with a Tor exit. Use Tor bridges instead.')
+    case 'sshExit': return t('An entry hop cannot be combined with an SSH Proxy exit.')
     case 'sshRemote': return t('An SSH server entry hop is not available for remote profiles.')
     default: return t('Something went wrong inside the app.')
+  }
+}
+
+function sshExitErrorWords(why: string): string {
+  switch (why) {
+    case 'host': return t('Enter a valid SSH host name or IP address.')
+    case 'port': return t('The SSH port must be between 1 and 65535.')
+    case 'user': return t('Enter a valid SSH username.')
+    case 'hostKey': return t('Verify and trust a valid SSH host key before saving.')
+    case 'privateKey': return t('Provide a valid PEM or OpenSSH private key.')
+    case 'passphrase': return t('The SSH key passphrase cannot contain control characters.')
+    case 'url': return t('The SSH address format is not valid.')
+    case 'keyscan': return t('Could not fetch the SSH host key from this server. Check the host, port, and network.')
+    default: return t('The SSH Proxy configuration is not valid.')
   }
 }
 

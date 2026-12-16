@@ -24,6 +24,10 @@ import { proxyFormOf, type ProxyForm } from '~/shared/proxy-form'
 import { PasteWireGuardButton } from '~/shared/wireguard-paste'
 
 import { ROUTE_KINDS, routeHint, type RouteKind } from './route-words'
+import { EditServerFields } from './EditServerDialog'
+import {
+  editFormFromServer, editKeyOptions, isValidServerPort, toServerKeyUpdate, type EditServerForm,
+} from './edit-server-form'
 import { HealthLine } from './HealthLine'
 
 /** The key choice that makes a new Keychain key. */
@@ -52,7 +56,7 @@ function initialForm(initial?: DiscoveredSshHostView | null): Form {
   return { ...EMPTY, name: initial.alias, host: initial.host, port: String(initial.port), user: initial.user ?? '' }
 }
 
-type BusyKind = 'add' | 'setup' | 'check' | 'install' | 'pickWg'
+type BusyKind = 'add' | 'save' | 'setup' | 'check' | 'install' | 'pickWg'
 
 function routeInputOf(form: Form): RouteInput | null {
   if (form.route === 'system') return { kind: 'system' }
@@ -66,6 +70,7 @@ function useAddServerState(open: boolean, initial: DiscoveredSshHostView | null,
   const [form, setForm] = useState<Form>(() => initialForm(initial))
   const [keys, setKeys] = useState<string[]>([])
   const [added, setAdded] = useState<ServerView | null>(null)
+  const [editForm, setEditForm] = useState<EditServerForm | null>(null)
   const [busy, setBusy] = useState<BusyKind | null>(null)
   const [error, setError] = useState('')
   const sessionRef = useRef(0)
@@ -75,7 +80,7 @@ function useAddServerState(open: boolean, initial: DiscoveredSshHostView | null,
     setWasOpen(open)
     setBusy(null)
     if (open) {
-      setForm(initialForm(initial)); setAdded(null); setError('')
+      setForm(initialForm(initial)); setAdded(null); setEditForm(null); setError('')
     }
   }
   useEffect(() => {
@@ -109,7 +114,7 @@ function useAddServerState(open: boolean, initial: DiscoveredSshHostView | null,
         if (sessionRef.current === session) setBusy(curr => (curr === kind ? null : curr))
       })
   }
-  const run = (kind: 'add' | 'setup' | 'check' | 'install', work: () => Promise<ServerView>, after?: (s: ServerView) => void) =>
+  const run = (kind: 'add' | 'save' | 'setup' | 'check' | 'install', work: () => Promise<ServerView>, after?: (s: ServerView) => void) =>
     start(kind, work, s => { setAdded(s); onAdded(s); after?.(s) })
   const pickWireguard = () =>
     start('pickWg', () => api.pickServerWireguard(), picked => {
@@ -123,18 +128,37 @@ function useAddServerState(open: boolean, initial: DiscoveredSshHostView | null,
   }
   const add = () => {
     const routeInput = routeInputOf(form)
-    if (!routeInput) return
+    if (!routeInput || !isValidServerPort(form.port) || busy !== null) return
     const usedOwnKey = form.key !== NEW_KEY
     run('add', () => api.addServer({
-      name: form.name.trim(), host: form.host.trim(), port: Number(form.port), user: form.user.trim(),
+      name: form.name.trim(), host: form.host.trim(), port: Number(form.port.trim()), user: form.user.trim(),
       ownKey: usedOwnKey ? form.key : null,
       route: routeInput,
     }), s => {
       if (usedOwnKey) run('check', () => api.checkServer(s.id))
     })
   }
+  const beginEdit = () => {
+    if (!added) return
+    setError('')
+    setEditForm(editFormFromServer(added))
+  }
+  const cancelEdit = () => {
+    setError('')
+    setEditForm(null)
+  }
+  const saveEdit = () => {
+    if (!added || !editForm || !editForm.host.trim() || !editForm.user.trim() || !isValidServerPort(editForm.port) || busy !== null) return
+    run('save', () => api.updateServer(added.id, {
+      name: editForm.name.trim(),
+      host: editForm.host.trim(),
+      port: Number(editForm.port.trim()),
+      user: editForm.user.trim(),
+      key: toServerKeyUpdate(editForm.key),
+    }), () => { setEditForm(null) })
+  }
 
-  return { form, setForm, keys, added, busy, error, run, pickWireguard, pasteWireguard, add }
+  return { form, setForm, keys, added, editForm, setEditForm, busy, error, run, pickWireguard, pasteWireguard, add, beginEdit, cancelEdit, saveEdit }
 }
 
 export function AddServerDialog({ open, initial = null, onOpenChange, onAdded }: {
@@ -143,9 +167,10 @@ export function AddServerDialog({ open, initial = null, onOpenChange, onAdded }:
   onOpenChange: (open: boolean) => void
   onAdded: (s: ServerView) => void
 }) {
-  const { form, setForm, keys, added, busy, error, run, pickWireguard, pasteWireguard, add } = useAddServerState(
-    open, initial, onAdded,
-  )
+  const {
+    form, setForm, keys, added, editForm, setEditForm, busy, error, run,
+    pickWireguard, pasteWireguard, add, beginEdit, cancelEdit, saveEdit,
+  } = useAddServerState(open, initial, onAdded)
   const keyOptions: SelectOption<string>[] = [
     ...keys.map(k => ({ value: k, label: `~/.ssh/${k}` })),
     { value: NEW_KEY, label: t('New key in the Keychain') },
@@ -156,18 +181,26 @@ export function AddServerDialog({ open, initial = null, onOpenChange, onAdded }:
   const ready = Boolean(
     form.host.trim()
     && form.user.trim()
+    && isValidServerPort(form.port)
     && (form.route === 'system' || (form.route === 'wireguard' ? form.wireguard !== null : form.proxy.endpoint.trim())),
   )
+  const editReady = Boolean(editForm && editForm.host.trim() && editForm.user.trim() && isValidServerPort(editForm.port))
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogPopup className="max-w-dialog-md dialog-h-md">
         <DialogHeader>
-          <DialogTitle>{t('Add server')}</DialogTitle>
-          <DialogDescription>{t('A Linux KVM server for isolated microVMs, or any standard Linux VPS (no KVM) for Direct VPS mode.')}</DialogDescription>
+          <DialogTitle>{editForm ? t('Edit server') : t('Add server')}</DialogTitle>
+          <DialogDescription>
+            {editForm
+              ? t('Changing host, port, user, or key resets the connection check.')
+              : t('A Linux KVM server for isolated microVMs, or any standard Linux VPS (no KVM) for Direct VPS mode.')}
+          </DialogDescription>
         </DialogHeader>
         <DialogPanel>
-          {added ? (
+          {editForm ? (
+            <EditServerFields value={editForm} onChange={setEditForm} keys={editKeyOptions(keys)} error={error} onSubmit={saveEdit} />
+          ) : added ? (
             <AddedServerBody added={added} error={error} />
           ) : (
             <ServerFields value={form} onChange={setForm} keys={keyOptions} error={error}
@@ -176,32 +209,45 @@ export function AddServerDialog({ open, initial = null, onOpenChange, onAdded }:
           )}
         </DialogPanel>
         <DialogFooter>
-          <DialogClose render={<Button variant="ghost" />}>{added ? t('Close') : t('Cancel')}</DialogClose>
-          {added ? (
+          {editForm ? (
             <>
-              {added.isRoot ? (
-                <Button variant="outline" disabled={busy !== null} onClick={() => run('setup', () => api.setupServerUser(added.id))}>
-                  {busy === 'setup' ? <Spinner /> : null}
-                  {t('Create anclav user')}
-                </Button>
-              ) : null}
-              {needsServerPart ? (
-                <Button disabled={busy !== null} onClick={() => run('install', () => api.installServer(added.id))}>
-                  {busy === 'install' ? <Spinner /> : null}
-                  {t('Install server part')}
-                </Button>
-              ) : null}
-              <Button variant={needsServerPart ? 'outline' : 'default'} disabled={busy !== null}
-                onClick={() => run('check', () => api.checkServer(added.id))}>
-                {busy === 'check' ? <Spinner /> : null}
-                {t('Check')}
+              <Button variant="ghost" disabled={busy !== null} onClick={cancelEdit}>{t('Cancel')}</Button>
+              <Button disabled={!editReady || busy !== null} onClick={saveEdit}>
+                {busy === 'save' ? <Spinner /> : null}
+                {t('Save')}
               </Button>
             </>
           ) : (
-            <Button disabled={!ready || busy !== null} onClick={add}>
-              {busy === 'add' ? <Spinner /> : null}
-              {t('Add')}
-            </Button>
+            <>
+              <DialogClose render={<Button variant="ghost" />}>{added ? t('Close') : t('Cancel')}</DialogClose>
+              {added ? (
+                <>
+                  <Button variant="outline" disabled={busy !== null} onClick={beginEdit}>{t('Edit')}</Button>
+                  {added.isRoot ? (
+                    <Button variant="outline" disabled={busy !== null} onClick={() => run('setup', () => api.setupServerUser(added.id))}>
+                      {busy === 'setup' ? <Spinner /> : null}
+                      {t('Create anclav user')}
+                    </Button>
+                  ) : null}
+                  {needsServerPart ? (
+                    <Button disabled={busy !== null} onClick={() => run('install', () => api.installServer(added.id))}>
+                      {busy === 'install' ? <Spinner /> : null}
+                      {t('Install server part')}
+                    </Button>
+                  ) : null}
+                  <Button variant={needsServerPart ? 'outline' : 'default'} disabled={busy !== null}
+                    onClick={() => run('check', () => api.checkServer(added.id))}>
+                    {busy === 'check' ? <Spinner /> : null}
+                    {t('Check')}
+                  </Button>
+                </>
+              ) : (
+                <Button disabled={!ready || busy !== null} onClick={add}>
+                  {busy === 'add' ? <Spinner /> : null}
+                  {t('Add')}
+                </Button>
+              )}
+            </>
           )}
         </DialogFooter>
       </DialogPopup>
@@ -220,7 +266,7 @@ function AddedServerBody({ added, error }: { added: ServerView; error: string })
       ) : null}
       {added.isRoot ? (
         <p className="text-xs text-muted-foreground">
-          {t('anclav does not run machines as root. Create a dedicated anclav user without sudo, add it to kvm, enable lingering, copy this server’s key, and switch login to anclav.')}
+          {t('Machines can run as root, or you can create a dedicated non-root anclav user without sudo.')}
         </p>
       ) : null}
       {error ? <p className="text-xs text-destructive-foreground"><VisibleText text={error} /></p> : null}

@@ -20,6 +20,7 @@ pub use crate::device_views::{
     device_choices, hardware,
 };
 use crate::error::{Code, CommandError};
+pub use crate::ssh_exit::SshExitView;
 pub use check_views::{CheckView, FindingView, check, finding};
 pub use idle_views::IdleStatusView;
 
@@ -79,6 +80,7 @@ pub fn exit_kind(exit: &PublicExit) -> &'static str {
         PublicExit::Socks5(_) | PublicExit::Saved { .. } => "socks5",
         PublicExit::WireGuard(_) => "wireguard",
         PublicExit::Tor(_) => "tor",
+        PublicExit::Ssh(_) => "ssh",
     }
 }
 
@@ -282,6 +284,9 @@ pub struct ExitView {
     /// Optional Tor bridge lines when `kind == "tor"`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub bridges: Vec<String>,
+    /// Public SSH proxy exit metadata when `kind == "ssh"`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ssh: Option<SshExitView>,
 }
 
 pub fn exit_for(e: &PublicExit, saved: Option<&SavedProxy>) -> ExitView {
@@ -335,6 +340,7 @@ pub fn exit(e: &PublicExit) -> ExitView {
             bridges: cfg.bridges.clone(),
             ..ExitView::default()
         },
+        PublicExit::Ssh(s) => crate::ssh_exit::exit_view(s),
     }
 }
 

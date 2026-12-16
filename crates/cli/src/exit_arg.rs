@@ -5,6 +5,9 @@
 //! line a proxy provider hands out, which the person chose to paste whole: `--proxy -`
 //! reads it without echo or from standard input instead.
 
+#[path = "ssh_exit_arg.rs"]
+pub(crate) mod ssh;
+
 use std::path::{Path, PathBuf};
 
 use anclav_domain::{
@@ -12,14 +15,16 @@ use anclav_domain::{
 };
 use anyhow::{Context, Result, bail};
 
+use crate::ctx::Ctx;
 use crate::secret_input::{first_line, read_secret};
 
 #[derive(clap::Args, Debug, Default)]
 #[command(group = clap::ArgGroup::new("exit_source").args(["exit", "proxy", "wg"]))]
+#[command(group = clap::ArgGroup::new("exit_or_ssh").multiple(true).args(["exit", "proxy", "wg", "ssh_server"]))]
 pub struct ExitArgs {
-    /// Where the machine's traffic leaves: none, direct/system, tor, http://[user@]host:port,
-    /// socks5://[user@]host:port or wireguard:<wg-quick .conf file>. Takes effect on
-    /// the next start.
+    /// Where the machine's traffic leaves: none, direct/system, tor, `http://[user@]host:port`,
+    /// `socks5://[user@]host:port`, `ssh://user@host[:port]`, or `wireguard:<wg-quick .conf file>`.
+    /// Takes effect on the next start.
     #[arg(long)]
     pub exit: Option<String>,
     /// Optional Tor bridge line (`obfs4 ...`, `snowflake ...`, `webtunnel ...`); repeatable.
@@ -41,9 +46,24 @@ pub struct ExitArgs {
     /// or read from standard input when that is not a terminal).
     #[arg(long, requires = "exit_source")]
     pub password_file: Option<PathBuf>,
-    /// Who resolves names for a proxy: proxy (default) or host.
-    #[arg(long, requires = "exit_source", value_parser = parse_names)]
+    /// Who resolves names for a proxy or SSH exit: proxy (default) or host.
+    #[arg(long, requires = "exit_or_ssh", value_parser = parse_names)]
     pub names: Option<ProxyNames>,
+    /// Path to an SSH private key file (`<= 64 KiB`) for `--exit ssh://...` or `--ssh-server`.
+    #[arg(long = "ssh-key", value_name = "PATH")]
+    pub ssh_key: Option<PathBuf>,
+    /// Optional path to a file holding the SSH key passphrase (trailing `\r\n` trimmed).
+    #[arg(long = "ssh-passphrase-file", value_name = "PATH")]
+    pub ssh_passphrase_file: Option<PathBuf>,
+    /// Pinned `OpenSSH` public host key (`"<key-type> <base64>"`) for an SSH exit.
+    #[arg(long = "ssh-host-key", value_name = "KEY", conflicts_with = "trust_host_key")]
+    pub ssh_host_key: Option<String>,
+    /// Explicitly trust a probed SSH host key without an interactive prompt (`TOFU`).
+    #[arg(long = "trust-host-key", conflicts_with = "ssh_host_key")]
+    pub trust_host_key: bool,
+    /// Reuse a saved remote server's endpoint, pinned host key, and SSH key (standalone or with `--exit ssh://...`).
+    #[arg(long = "ssh-server", value_name = "SERVER_ID", conflicts_with_all = ["proxy", "wg"])]
+    pub ssh_server: Option<String>,
 }
 
 /// Printed as `WARNING: …` when `--names host` is given.
@@ -59,25 +79,52 @@ fn parse_names(s: &str) -> Result<ProxyNames, String> {
 }
 
 impl ExitArgs {
-    /// The exit a new profile gets, if any: it has no proxy type to keep.
-    pub fn exit_for_new(&self) -> Result<Option<Exit>> {
-        self.exit(&PublicExit::None)
+    fn has_ssh_companion_flags(&self) -> bool {
+        self.ssh_key.is_some()
+            || self.ssh_passphrase_file.is_some()
+            || self.ssh_host_key.is_some()
+            || self.trust_host_key
+    }
+
+    /// The exit a new profile gets, with `ctx` available for `--ssh-server`.
+    pub fn exit_for_new_with_ctx(&self, ctx: &Ctx) -> Result<Option<Exit>> {
+        self.exit_with_ctx(Some(ctx), &PublicExit::None)
     }
 
     /// The exit these arguments describe, if any. `current`: the profile's exit now;
     /// a `--proxy` line without a scheme keeps its type of proxy.
+    #[cfg(test)]
     pub fn exit(&self, current: &PublicExit) -> Result<Option<Exit>> {
-        let exit = match (&self.exit, &self.proxy, &self.wg) {
-            (Some(url), _, _) => parse(url, self.password_file.as_ref())?,
-            (None, Some(line), _) => from_line(line, current, self.password_file.as_ref())?,
-            (None, None, Some(path)) => {
-                if self.password_file.is_some() {
-                    bail!("--password-file is for proxy exits");
-                }
-                from_wg_file(path)?
+        self.exit_with_ctx(None, current)
+    }
+
+    /// The exit these arguments describe, with `ctx` available for `--ssh-server`.
+    pub fn exit_with_ctx(&self, ctx: Option<&Ctx>, current: &PublicExit) -> Result<Option<Exit>> {
+        let is_ssh = self.ssh_server.is_some() || self.exit.as_deref().is_some_and(ssh::is_ssh_exit_url);
+        if !is_ssh && self.has_ssh_companion_flags() {
+            bail!(
+                "--ssh-key, --ssh-passphrase-file, --ssh-host-key, and --trust-host-key require \
+                 --exit ssh://user@host[:port] or --ssh-server <server-id>"
+            );
+        }
+        let exit = if is_ssh {
+            if self.proxy.is_some() || self.wg.is_some() {
+                bail!("SSH exit flags cannot be combined with --proxy or --wg");
             }
-            (None, None, None) if !self.tor_bridge.is_empty() => Exit::Tor(TorConfig::default()),
-            (None, None, None) => return Ok(None),
+            ssh::resolve_cli_ssh_exit(self, ctx, ProxyNames::Proxy)?
+        } else {
+            match (&self.exit, &self.proxy, &self.wg) {
+                (Some(url), _, _) => parse(url, self.password_file.as_ref())?,
+                (None, Some(line), _) => from_line(line, current, self.password_file.as_ref())?,
+                (None, None, Some(path)) => {
+                    if self.password_file.is_some() {
+                        bail!("--password-file is for proxy exits");
+                    }
+                    from_wg_file(path)?
+                }
+                (None, None, None) if !self.tor_bridge.is_empty() => Exit::Tor(TorConfig::default()),
+                (None, None, None) => return Ok(None),
+            }
         };
         let exit = if self.tor_bridge.is_empty() {
             exit
@@ -96,7 +143,8 @@ impl ExitArgs {
         match exit {
             Exit::Http(p) => Ok(Some(Exit::Http(p.with_names(names)))),
             Exit::Socks5(p) => Ok(Some(Exit::Socks5(p.with_names(names)))),
-            _ => bail!("--names is for proxy exits"),
+            Exit::Ssh(s) => Ok(Some(Exit::Ssh(Box::new(s.with_names(names))))),
+            _ => bail!("--names is for proxy and SSH exits"),
         }
     }
 }

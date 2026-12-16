@@ -219,4 +219,10 @@ export const ruSettings: Record<string, string> = {
   'Run again': 'Проверить снова',
   'Automatic': 'Автоматически',
   'Editors': 'Редакторы',
+  'Run profiles around the clock on remote Linux KVM servers or standard Linux VPS (Direct VPS mode).':
+    'Запускайте профили круглосуточно на удалённых серверах Linux с KVM или обычных Linux VPS (режим Direct VPS).',
+  'Browser close button': 'Кнопка закрытия браузера',
+  'What happens when you click Close in the browser toolbar.': 'Что происходит при нажатии кнопки «Закрыть» на панели браузера.',
+  'Ask every time': 'Спрашивать каждый раз',
+  'Hide (keep running)': 'Скрывать (оставить в фоне)',
 }

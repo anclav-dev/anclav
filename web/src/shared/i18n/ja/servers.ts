@@ -183,4 +183,20 @@ export const jaServers: Record<string, string> = {
     '「{name}」は Direct VPS モードで稼働しており、すでに「{existing}」が配置されています（1 VPS = 1 プロファイル）。',
   '{feature} is not available in Direct VPS mode.':
     '{feature} は Direct VPS モードでは利用できません。',
+  'Connected as root': 'root で接続中',
+  'Machines can run as root, or you can create a dedicated non-root anclav user without sudo.':
+    'マシンは root のまま実行できますが、sudo 権限のない専用の anclav ユーザーを作成することもできます。',
+  'Edit server': 'サーバーを編集',
+  'Keep current key': '現在の鍵をそのまま使う',
+  'Changing host, port, user, or key resets the connection check.':
+    'ホスト、ポート、ユーザー、または鍵を変更すると接続チェックがリセットされます。',
+  'No ready servers yet': '利用可能なサーバーはまだありません',
+  'Delete the profiles on this server before changing its address or login.':
+    'アドレスやログインを変更する前に、このサーバー上のプロファイルを削除してください。',
+  'Add server…': 'サーバーを追加…',
+  'Requires KVM microVM (unavailable in Direct VPS mode).':
+    'KVM マイクロ VM が必要です（Direct VPS モードでは利用できません）。',
+  'Requires gocryptfs on this server.': 'このサーバーに gocryptfs が必要です。',
+  'Search saved proxies…': '保存済みプロキシを検索…',
+  'No matching proxies': '一致するプロキシがありません',
 }

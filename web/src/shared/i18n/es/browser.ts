@@ -290,4 +290,10 @@ export const esBrowser: Record<string, string> = {
   'Agent paused': 'Agente en pausa',
   'Stop agent': 'Detener agente',
   'Resume agent': 'Reanudar agente',
+  'Hide browser (keeps running)': 'Ocultar navegador (sigue ejecutándose)',
+  'Close browser?': '¿Cerrar navegador?',
+  'Closing stops the browser process inside this profile. Hiding keeps all open tabs running in the background.':
+    'Cerrar detiene el proceso del navegador dentro de este perfil. Ocultarlo mantiene todas las pestañas abiertas funcionando en segundo plano.',
+  'Remember my choice': 'Recordar mi elección',
+  'Hide instead': 'Ocultar en su lugar',
 }

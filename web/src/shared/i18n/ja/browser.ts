@@ -288,4 +288,10 @@ export const jaBrowser: Record<string, string> = {
   'Agent paused': 'エージェント一時停止',
   'Stop agent': 'エージェントを停止',
   'Resume agent': 'エージェントを再開',
+  'Hide browser (keeps running)': 'ブラウザを隠す（バックグラウンドで継続）',
+  'Close browser?': 'ブラウザを閉じますか？',
+  'Closing stops the browser process inside this profile. Hiding keeps all open tabs running in the background.':
+    '閉じると、このプロファイル内のブラウザプロセスが終了します。隠す場合は、開いているタブがそのままバックグラウンドで動き続けます。',
+  'Remember my choice': 'この選択を記憶する',
+  'Hide instead': '代わりに隠す',
 }

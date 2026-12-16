@@ -62,6 +62,8 @@ fn a_browser_window_reaches_only_its_browser() {
     let own = [
         "browser_open",
         "browser_dock",
+        "browser_hide",
+        "browser_close_window",
         "browser_state",
         "browser_paste",
         "browser_copy",
@@ -77,6 +79,7 @@ fn a_browser_window_reaches_only_its_browser() {
         "vault_totp_code",
         "copy_vault_field",
         "paste_vault_field_to_browser",
+        "clipboard_write",
         "ui_settings",
     ];
     assert_eq!(
@@ -84,12 +87,14 @@ fn a_browser_window_reaches_only_its_browser() {
         own.map(String::from).into(),
         "the browser window's commands"
     );
-    // The main window hosts embedded browser views, but never docks itself.
+    // The main window hosts embedded browser views, but never docks, hides, or closes a standalone browser window.
     let main = granted(MAIN);
-    assert!(
-        !main.contains("browser_dock"),
-        "only a browser window docks itself"
-    );
+    for standalone_only in ["browser_dock", "browser_hide", "browser_close_window"] {
+        assert!(
+            !main.contains(standalone_only),
+            "only a standalone browser window calls {standalone_only}"
+        );
+    }
     for embedded in [
         "browser_open",
         "browser_close",
@@ -119,6 +124,7 @@ fn a_terminal_window_reaches_only_its_shell() {
         "terminal_settings",
         "browser_show",
         "clipboard_text",
+        "clipboard_write",
         "ui_settings",
     ];
     assert_eq!(

@@ -22,6 +22,7 @@ const EXIT_NAME: Record<ExitKind, string> = {
   system: 'This computer',
   http: 'HTTP proxy',
   socks5: 'SOCKS5 proxy',
+  ssh: 'SSH Proxy',
   wireguard: 'WireGuard',
   tor: 'Tor',
 }

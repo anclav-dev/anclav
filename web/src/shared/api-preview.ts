@@ -18,7 +18,7 @@ import { previewIpQualityApi } from './api-preview-ip-quality'
 import { previewMetaApi, previewNotesOf } from './api-preview-meta'
 import { previewJournalApi } from './api-preview-journal'
 import { previewProxiesApi } from './api-preview-proxies'
-import { previewServersApi } from './api-preview-servers'
+import { previewExitViewOf, previewServersApi, previewSshExitApi } from './api-preview-servers'
 import { previewSnapshotsApi } from './api-preview-snapshots'
 import { isSshConfigEnabled, previewHostPressure, previewSettingsApi } from './api-preview-settings'
 import { previewTemplatesApi } from './api-preview-templates'
@@ -261,7 +261,12 @@ export const previewApi: CoreApi = {
     return found(id)
   },
   newDevice: found,
-  setExit: found,
+  setExit(id, exit) {
+    EXITS[id] = previewExitViewOf(exit, EXITS[id])
+    profiles = profiles.map(p => (p.id === id ? { ...p, exit: exit.kind } : p))
+    notify()
+    return found(id)
+  },
   setExitPin(profileId, pin) {
     EXIT_PINS[profileId] = pin
     profiles = profiles.map(p => (p.id === profileId ? { ...p, exitDown: undefined, pinMismatch: undefined } : p))
@@ -286,6 +291,8 @@ export const previewApi: CoreApi = {
   browserOpen: () => later({ screen: [1920, 1080], avail: [1920, 1080], window: [0, 0, 1280, 800] }),
   browserClose: nothing,
   browserDock: nothing,
+  browserHide: nothing,
+  browserCloseWindow: nothing,
   ...previewBrowserApi(value => later(value)),
   setBrowserInstalled(id, on) {
     if (on) { withBrowser.add(id); if (stateOf(id) === 'running' && !directIds.has(id)) browserNeedsRestart.add(id) }
@@ -308,6 +315,7 @@ export const previewApi: CoreApi = {
   ...previewProcessesApi,
   ...previewPortsApi(value => later(value)),
   ...previewServersApi(value => later(value)),
+  ...previewSshExitApi(value => later(value)),
   ...previewProxiesApi(value => later(value), (profileId, proxy) => {
     EXITS[profileId] = { kind: proxy.kind, endpoint: proxy.endpoint, user: proxy.user, hasPassword: proxy.hasPassword, names: proxy.names, savedProxyId: proxy.id, savedProxyName: proxy.name }
     return found(profileId)

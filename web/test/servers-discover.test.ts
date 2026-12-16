@@ -65,7 +65,7 @@ describe('Settings → Servers: local ~/.ssh/config auto-discovery', () => {
 
     renderUi(h(ServerSettings))
     await waitFor(() => assert.ok(screen.getByText('Servers')))
-    assert.ok(screen.getByText('Beta'))
+    assert.equal(screen.queryByText('Beta'), null)
     assert.ok(screen.getByText(/Remote servers support full KVM microVMs or Direct VPS mode/))
     assert.equal(screen.queryByText('Found on this computer'), null)
   })

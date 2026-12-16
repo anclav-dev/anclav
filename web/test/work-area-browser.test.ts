@@ -103,11 +103,20 @@ describe('BrowserWorkspace and pop-out/dock handoffs', () => {
     assert.equal(workspaceNow('client-a').surface, 'hub')
     assert.deepEqual(closedIds, [], 'returning to Control Hub keeps guest browser running')
 
-    // Re-enter and click Close browser explicitly.
+    // Re-enter, click Hide browser (keeps running), then re-enter and Close browser via confirmation dialog.
+    await act(async () => { workspaces.openBrowser('client-a') })
+    await waitFor(() => assert.ok(screen.getByRole('button', { name: 'Hide browser (keeps running)' })))
+    await userClick(screen.getByRole('button', { name: 'Hide browser (keeps running)' }))
+    assert.equal(workspaceNow('client-a').surface, 'hub')
+    assert.deepEqual(closedIds, [], 'Hide browser keeps guest browser running')
+
     await act(async () => { workspaces.openBrowser('client-a') })
     await waitFor(() => assert.ok(screen.getByRole('button', { name: 'Close browser' })))
     await userClick(screen.getByRole('button', { name: 'Close browser' }))
-    assert.equal(workspaceNow('client-a').surface, 'hub')
+    assert.ok(await screen.findByText('Close browser?'))
+    const closeButtons = screen.getAllByRole('button', { name: 'Close browser' })
+    await userClick(closeButtons.at(-1)!)
+    await waitFor(() => assert.equal(workspaceNow('client-a').surface, 'hub'))
     assert.deepEqual(closedIds, ['client-a'])
   })
 

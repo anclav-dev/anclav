@@ -182,4 +182,20 @@ export const zhServers: Record<string, string> = {
     '“{name}”运行在 Direct VPS 模式，已托管“{existing}”（每台 VPS 限 1 个配置）。',
   '{feature} is not available in Direct VPS mode.':
     '{feature} 在 Direct VPS 模式下不可用。',
+  'Connected as root': '已以 root 身份连接',
+  'Machines can run as root, or you can create a dedicated non-root anclav user without sudo.':
+    '机器可以直接以 root 运行，也可以创建一个不带 sudo 权限的专用 anclav 用户。',
+  'Edit server': '编辑服务器',
+  'Keep current key': '保留当前密钥',
+  'Changing host, port, user, or key resets the connection check.':
+    '更改主机、端口、用户或密钥会重置连接检查。',
+  'No ready servers yet': '尚无就绪的服务器',
+  'Delete the profiles on this server before changing its address or login.':
+    '更改地址或登录名之前，请先删除此服务器上的配置。',
+  'Add server…': '添加服务器…',
+  'Requires KVM microVM (unavailable in Direct VPS mode).':
+    '需要 KVM 微虚拟机（Direct VPS 模式下不可用）。',
+  'Requires gocryptfs on this server.': '此服务器需要安装 gocryptfs。',
+  'Search saved proxies…': '搜索已保存的代理…',
+  'No matching proxies': '没有匹配的代理',
 }

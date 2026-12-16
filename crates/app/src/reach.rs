@@ -51,7 +51,11 @@ impl<S: ProfileStore, V: SecretVault + ProxyVault, X: ExitReachability, P: Proxy
             PublicExit::None => return Ok(ExitReach::NoExit),
             PublicExit::WireGuard(_) => return Ok(ExitReach::Tunnel),
             PublicExit::Tor(_) => return Ok(ExitReach::Tor),
-            PublicExit::System | PublicExit::Http(_) | PublicExit::Socks5(_) | PublicExit::Saved { .. } => {}
+            PublicExit::System
+            | PublicExit::Http(_)
+            | PublicExit::Socks5(_)
+            | PublicExit::Saved { .. }
+            | PublicExit::Ssh(_) => {}
         }
         let needed = needed_hosts(&profile);
         if needed.is_empty() {

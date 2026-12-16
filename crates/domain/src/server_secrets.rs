@@ -46,7 +46,9 @@ pub fn check_route(route: &PublicExit) -> Result<(), ServerError> {
     match route {
         PublicExit::System | PublicExit::Http(_) | PublicExit::Socks5(_) => Ok(()),
         PublicExit::WireGuard(w) => check_wireguard(w),
-        PublicExit::None | PublicExit::Saved { .. } | PublicExit::Tor(_) => Err(ServerError::Route),
+        PublicExit::None | PublicExit::Saved { .. } | PublicExit::Tor(_) | PublicExit::Ssh(_) => {
+            Err(ServerError::Route)
+        }
     }
 }
 

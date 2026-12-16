@@ -1,11 +1,14 @@
 //! A machine's VMM as a process: its pid, what it uses of this computer, and
 //! ending it by force.
 
-use std::fs;
+use std::ffi::OsString;
+use std::fs::{self, OpenOptions};
+use std::io::Read as _;
+use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command};
+use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anclav_app::{MachineRuntime, RuntimeStatus};
 use anclav_domain::ProfileId;
@@ -15,11 +18,60 @@ use anclav_vmm_protocol::DEBUG_CONSOLE_ENV;
 use anclav_vmm_protocol::{
     ControlRequest, KRUN_LOG_ENV, LOCK_FILE, PID_FILE, STATUS_FILE, VmStatus, lock, read_json,
 };
+use rustix::process::{Pid, Signal, kill_process, test_kill_process};
 
 use crate::{ExitHook, KrunRuntime, ProcessUsage, Result, process_usage};
 
 /// OpenSSH `ControlMaster` mux socket created by `anclav-ssh` inside a run dir.
 const SSH_MUX_SOCKET: &str = "mux";
+/// PID file written by `anclav-vmm` for a running `Exit::Ssh` tunnel (`anclav_net::SSH_EXIT_PID_FILE`).
+const SSH_EXIT_PID_FILE: &str = "ssh-exit.pid";
+const SSH_EXIT_WORK_PREFIX: &str = "ssh-exit-";
+const SSH_REAP_GRACE: Duration = Duration::from_millis(500);
+const SSH_REAP_POLL: Duration = Duration::from_millis(25);
+const FALLBACK_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
+/// An `Exit::Ssh` VMM finishes its `SSH` handshake (up to 20 s) before opening
+/// its control socket.
+const SSH_SPAWN_TIMEOUT: Duration = Duration::from_secs(25);
+
+/// How long `plan`'s VMM may take to open its control socket.
+pub(crate) fn spawn_timeout(plan: &anclav_app::BootPlan, usual: Duration) -> Duration {
+    if matches!(plan.network.exit, anclav_domain::Exit::Ssh(_)) {
+        SSH_SPAWN_TIMEOUT.max(usual)
+    } else {
+        usual
+    }
+}
+
+/// Whether `args` (a `ps -o args=` line) is our `ssh -D 127.0.0.1:` tunnel whose
+/// work directory lives in `dir` (`<dir>/ssh-exit-*`), so PID reuse never hits
+/// another profile's tunnel or the person's own `ssh -D`.
+fn is_ssh_tunnel_args(args: &str, dir: &Path) -> bool {
+    let Some(program) = args.split_whitespace().next() else {
+        return false;
+    };
+    let is_ssh = Path::new(program).file_name().is_some_and(|n| n == "ssh");
+    let scope = format!(
+        "{}/{SSH_EXIT_WORK_PREFIX}",
+        dir.to_string_lossy().replace('%', "%%")
+    );
+    is_ssh && args.contains("-D 127.0.0.1:") && args.contains(&scope)
+}
+
+fn is_ssh_tunnel_process(raw_pid: u32, dir: &Path) -> bool {
+    let mut cmd = Command::new("ps");
+    cmd.env_clear();
+    let path = std::env::var_os("PATH").unwrap_or_else(|| OsString::from(FALLBACK_PATH));
+    cmd.env("PATH", path);
+    let Ok(out) = cmd
+        .args(["-ww", "-p", &raw_pid.to_string(), "-o", "args="])
+        .stdin(Stdio::null())
+        .output()
+    else {
+        return false;
+    };
+    out.status.success() && is_ssh_tunnel_args(&String::from_utf8_lossy(&out.stdout), dir)
+}
 
 fn remove_socket_if_present(path: &Path) {
     use std::os::unix::fs::FileTypeExt;
@@ -55,8 +107,56 @@ impl KrunRuntime {
         remove_socket_if_present(&dir.join(SSH_MUX_SOCKET));
     }
 
-    /// Removes transient run-dir sockets left by a stopped or dead VMM.
+    /// Reaps an orphaned `ssh` exit tunnel tracked by `<dir>/ssh-exit.pid` if and
+    /// only if the live PID still belongs to an `ssh -D 127.0.0.1:...` process,
+    /// then removes the PID file and any leftover `ssh-exit-*` work directories.
+    pub(crate) fn reap_orphan_ssh_tunnel(dir: &Path) {
+        let pid_file = dir.join(SSH_EXIT_PID_FILE);
+        let mut text = String::new();
+        if let Ok(file) = OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW)
+            .open(&pid_file)
+        {
+            let _ = file.take(32).read_to_string(&mut text);
+        }
+        if let Ok(raw_pid) = text.trim().parse::<u32>()
+            && raw_pid > 1
+            && let Ok(raw_i32) = i32::try_from(raw_pid)
+            && let Some(pid) = Pid::from_raw(raw_i32)
+            && is_ssh_tunnel_process(raw_pid, dir)
+        {
+            let _ = kill_process(pid, Signal::TERM);
+            let deadline = Instant::now() + SSH_REAP_GRACE;
+            while Instant::now() < deadline {
+                if test_kill_process(pid).is_err() || !is_ssh_tunnel_process(raw_pid, dir) {
+                    break;
+                }
+                std::thread::sleep(SSH_REAP_POLL);
+            }
+            if test_kill_process(pid).is_ok() && is_ssh_tunnel_process(raw_pid, dir) {
+                let _ = kill_process(pid, Signal::KILL);
+            }
+        }
+        let _ = fs::remove_file(&pid_file);
+        if let Ok(entries) = fs::read_dir(dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if entry
+                    .file_name()
+                    .to_str()
+                    .is_some_and(|n| n.starts_with(SSH_EXIT_WORK_PREFIX))
+                    && fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_dir())
+                {
+                    let _ = fs::remove_dir_all(&path);
+                }
+            }
+        }
+    }
+
+    /// Removes transient run-dir sockets and orphan exit tunnels left by a stopped or dead VMM.
     pub(crate) fn cleanup_run_sockets(dir: &Path) {
+        Self::reap_orphan_ssh_tunnel(dir);
         anclav_vmm_protocol::cleanup_entry_ssh(dir);
         anclav_vmm_protocol::cleanup_host_build(dir);
         Self::cleanup_mux_socket(dir);
@@ -231,5 +331,33 @@ mod tests {
             !mux.exists(),
             "stale run sockets must be cleaned up after force kill"
         );
+    }
+
+    #[test]
+    fn reap_orphan_ssh_tunnel_ignores_non_ssh_pid_and_cleans_stale_files() {
+        let run = Path::new("/run/a");
+        let ours = "/usr/bin/ssh -F none -N -D 127.0.0.1:41234 -i /run/a/ssh-exit-1/id_key -- u@h";
+        assert!(is_ssh_tunnel_args(ours, run));
+        assert!(!is_ssh_tunnel_args(ours, Path::new("/run/b")));
+        assert!(!is_ssh_tunnel_args("/usr/bin/ssh -D 127.0.0.1:1080 u@h", run));
+        assert!(!is_ssh_tunnel_args("/usr/bin/ssh u@h", run));
+        assert!(!is_ssh_tunnel_args("/bin/sleep 60", run));
+
+        let dir = tempfile::Builder::new().tempdir_in("/tmp").unwrap();
+        let mut child = Command::new("sleep").arg("60").spawn().unwrap();
+        let pid_file = dir.path().join(SSH_EXIT_PID_FILE);
+        fs::write(&pid_file, format!("{}\n", child.id())).unwrap();
+        let work_dir = dir.path().join("ssh-exit-stale-1");
+        fs::create_dir(&work_dir).unwrap();
+
+        KrunRuntime::reap_orphan_ssh_tunnel(dir.path());
+        assert!(!pid_file.exists());
+        assert!(!work_dir.exists());
+        assert!(
+            child.try_wait().unwrap().is_none(),
+            "reaper must never kill a non-ssh process on PID reuse"
+        );
+        let _ = child.kill();
+        let _ = child.wait();
     }
 }

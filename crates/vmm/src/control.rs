@@ -157,6 +157,7 @@ fn stop_machine(machine: &Machine, shutdown: Option<&File>, idle: bool) -> std::
     machine.ports.close_all();
     machine.projects.finish(LAST_SYNC);
     crate::network::flush_log();
+    crate::network::stop_exit();
     machine.book.finish();
     anclav_vmm_protocol::cleanup_entry_ssh(&machine.run_dir);
     anclav_vmm_protocol::cleanup_host_build(&machine.run_dir);

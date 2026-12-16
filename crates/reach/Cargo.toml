@@ -12,7 +12,9 @@ anclav-app.workspace = true
 anclav-domain.workspace = true
 # The exits' own clients, so a host is asked exactly as the machine's connections are.
 anclav-net.workspace = true
+tempfile.workspace = true
 tokio = { version = "1", features = ["rt", "net", "sync", "time"] }
+zeroize = "1.9.2"
 
 [lints]
 workspace = true

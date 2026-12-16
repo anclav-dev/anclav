@@ -174,6 +174,11 @@ fn check_start_allowed_permits_arm64_6_15_with_persona_and_lts_without_persona()
     let no_persona = remote_profile(&lts_arm64.id, false);
     assert!(TestMachines::check_start_allowed(&no_persona.id, &no_persona, &lts_arm64).is_ok());
 
+    let mut root_server = lts_arm64.clone();
+    root_server.user = ServerUser::try_from("root").unwrap();
+    assert!(root_server.is_root());
+    assert!(TestMachines::check_start_allowed(&no_persona.id, &no_persona, &root_server).is_ok());
+
     let plan = sample_plan(&no_persona);
     let spec = spec::vm_spec(&plan, Vec::new());
     assert_eq!(spec.midr, None);

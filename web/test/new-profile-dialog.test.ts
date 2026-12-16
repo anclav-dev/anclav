@@ -48,8 +48,8 @@ describe('NewProfileDialog', () => {
     assert.ok(await screen.findByText('Auto (4 GB · 4 cores · 64 GB)'))
     const popup = document.querySelector<HTMLElement>('[data-slot="dialog-popup"]')
     assert.ok(popup?.classList.contains('max-w-dialog-lg'), 'NewProfileDialog uses spacious lg width')
-    assert.equal(screen.queryByRole('combobox', { name: 'Location' }), null, 'hides Location select when no servers exist')
-    assert.equal(screen.queryByRole('button', { name: 'Add server' }), null, 'hides Add server footer link when no servers exist')
+    assert.ok(screen.getByRole('combobox', { name: 'Location' }), 'Location select is always visible')
+    assert.equal(screen.queryByRole('button', { name: 'Add server' }), null, 'hides Add server while This computer is selected')
     const nameInput = screen.getByRole('textbox', { name: 'Name' }) as HTMLInputElement
     assert.equal(document.activeElement === nameInput, false, 'Name input must not autoFocus on dialog open')
     assert.match(nameInput.placeholder, /^[a-z]+-[a-z]+$/)

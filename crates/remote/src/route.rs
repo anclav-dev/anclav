@@ -24,6 +24,9 @@ pub struct Relay {
     socket: PathBuf,
     /// The route it was made for: another one needs another relay.
     route: Exit,
+    /// The server endpoint this relay forwards to.
+    host: String,
+    port: u16,
     failure: Failure,
     stop: Option<oneshot::Sender<()>>,
     thread: Option<JoinHandle<()>>,
@@ -77,7 +80,9 @@ impl RouteDialer {
             Exit::WireGuard(w) => Ok(Self::WireGuard(
                 WgClient::new(net_wireguard(w)?).map_err(io::Error::other)?,
             )),
-            Exit::None | Exit::System | Exit::Tor(_) => Err(io::Error::other("not a routed server exit")),
+            Exit::None | Exit::System | Exit::Tor(_) | Exit::Ssh(_) => {
+                Err(io::Error::other("not a routed server exit"))
+            }
         }
     }
 
@@ -152,14 +157,16 @@ impl Relay {
         Ok(Self {
             socket: socket.to_owned(),
             route: route.clone(),
+            host: host.to_owned(),
+            port,
             failure,
             stop: Some(stop),
             thread: Some(thread),
         })
     }
 
-    pub fn serves(&self, route: &Exit) -> bool {
-        &self.route == route
+    pub fn serves(&self, route: &Exit, host: &str, port: u16) -> bool {
+        &self.route == route && self.host == host && self.port == port
     }
 
     /// Forgets what failed before, for the next attempt's own answer.

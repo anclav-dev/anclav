@@ -13,11 +13,77 @@ pub use reputation::{
     ProviderId, ProviderObservation, ProviderStatus, ReputationApiKeys, check_ip_quality,
 };
 
+use std::fs::{self, Permissions};
 use std::net::Ipv4Addr;
+use std::os::unix::fs::PermissionsExt as _;
 
 use anclav_app::{AdapterError, BootEntry, ExitReachability};
-use anclav_domain::{Credentials, Exit, HostOutcome, Proxy, ProxyNames, Reached, WireGuard};
-use anclav_net::{Host, Target};
+use anclav_domain::{Credentials, Exit, HostOutcome, Proxy, ProxyNames, Reached, SshExit, WireGuard};
+use anclav_net::{Host, SshTunnel, SshTunnelConfig, SshTunnelError, Target};
+use zeroize::Zeroizing;
+
+/// Holds an `anclav_net::Exit` alongside any ephemeral host-side `SshTunnel`
+/// (and its private `0o700` `TempDir`). Field order ensures `_tunnel` stops
+/// and unlinks its subdirectory before `_work_dir` removes the parent temp dir.
+pub(crate) struct ActiveExit {
+    pub(crate) exit: anclav_net::Exit,
+    _tunnel: Option<SshTunnel>,
+    _work_dir: Option<tempfile::TempDir>,
+}
+
+impl ActiveExit {
+    pub(crate) const fn direct(exit: anclav_net::Exit) -> Self {
+        Self {
+            exit,
+            _tunnel: None,
+            _work_dir: None,
+        }
+    }
+}
+
+/// Formats an [`SshTunnelError`] concisely without leaking control bytes or key material.
+pub(crate) fn sanitize_ssh_error(err: &SshTunnelError) -> String {
+    let raw = err.to_string();
+    let clean: String = raw
+        .chars()
+        .filter(|c| !c.is_control() || *c == ' ')
+        .take(300)
+        .collect();
+    let trimmed = clean.trim();
+    if trimmed.is_empty() || trimmed.contains("PRIVATE KEY") {
+        "SSH tunnel failed to start".to_owned()
+    } else {
+        trimmed.to_owned()
+    }
+}
+
+/// Starts an ephemeral host-side `SshTunnel` in a private `0o700` `TempDir`
+/// and wraps its local `127.0.0.1:<port>` listener as an `anclav_net::Exit::Socks5`.
+pub(crate) fn start_ssh_exit(ssh: &SshExit) -> Result<ActiveExit, SshTunnelError> {
+    let tmp = tempfile::Builder::new().prefix("anclav-ssh-reach-").tempdir()?;
+    fs::set_permissions(tmp.path(), Permissions::from_mode(0o700))?;
+    let cfg = SshTunnelConfig {
+        host: ssh.host.clone(),
+        port: ssh.port,
+        user: ssh.user.clone(),
+        known_hosts_line: ssh.known_hosts_line(),
+        private_key: Zeroizing::new(ssh.private_key.clone()),
+        passphrase: ssh.passphrase.clone().map(Zeroizing::new),
+    };
+    let tunnel = SshTunnel::start(tmp.path(), &cfg, None)?;
+    let names = match ssh.names {
+        ProxyNames::Proxy => anclav_net::Names::Proxy,
+        ProxyNames::Host => anclav_net::Names::Host,
+    };
+    let proxy = anclav_net::Proxy::new("127.0.0.1", tunnel.local_port(), None)
+        .map_err(|e| SshTunnelError::InvalidConfig(e.to_string()))?
+        .names(names);
+    Ok(ActiveExit {
+        exit: anclav_net::Exit::Socks5(proxy),
+        _tunnel: Some(tunnel),
+        _work_dir: Some(tmp),
+    })
+}
 
 /// Asks through a fresh runtime of its own per check: a check is rare (a save,
 /// a start, the person's ask) and holds nothing between.
@@ -31,8 +97,11 @@ impl ExitReachability for ThroughExit {
         exit: &Exit,
         hosts: &[(String, u16)],
     ) -> Result<Vec<Reached>, AdapterError> {
+        if matches!(exit, Exit::Ssh(_)) && !matches!(entry, BootEntry::Direct) {
+            return Err("an entry hop cannot be combined with an SSH exit".into());
+        }
         let entry = net_entry(entry)?;
-        let exit = net_exit(exit)?;
+        let active = net_exit(exit)?;
         let targets: Vec<Target> = hosts
             .iter()
             .map(|(host, port)| Target {
@@ -45,7 +114,7 @@ impl ExitReachability for ThroughExit {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()?;
-        let found = runtime.block_on(anclav_net::reach_via(&entry, &exit, &targets));
+        let found = runtime.block_on(anclav_net::reach_via(&entry, &active.exit, &targets));
         Ok(found.into_iter().map(reached).collect())
     }
 }
@@ -87,11 +156,12 @@ pub(crate) fn net_wireguard(w: &WireGuard) -> Result<anclav_net::WgConfig, Adapt
 
 /// The exit as the network's (the same rule as the VMM's): only those that
 /// carry streams; the use case asks no other.
-pub(crate) fn net_exit(exit: &Exit) -> Result<anclav_net::Exit, AdapterError> {
+pub(crate) fn net_exit(exit: &Exit) -> Result<ActiveExit, AdapterError> {
     Ok(match exit {
-        Exit::System => anclav_net::Exit::System,
-        Exit::Http(p) => anclav_net::Exit::Http(net_proxy(p)?),
-        Exit::Socks5(p) => anclav_net::Exit::Socks5(net_proxy(p)?),
+        Exit::System => ActiveExit::direct(anclav_net::Exit::System),
+        Exit::Http(p) => ActiveExit::direct(anclav_net::Exit::Http(net_proxy(p)?)),
+        Exit::Socks5(p) => ActiveExit::direct(anclav_net::Exit::Socks5(net_proxy(p)?)),
+        Exit::Ssh(ssh) => start_ssh_exit(ssh).map_err(|e| sanitize_ssh_error(&e))?,
         Exit::None | Exit::WireGuard(_) | Exit::Tor(_) => {
             return Err("not an exit that carries streams".into());
         }
@@ -188,5 +258,67 @@ mod tests {
     #[test]
     fn no_exit_is_not_asked_here() {
         assert!(ThroughExit.reach(&BootEntry::Direct, &Exit::None, &[]).is_err());
+    }
+
+    fn sample_ssh_exit(port: u16, passphrase: Option<&str>) -> Exit {
+        let host_key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl";
+        let private_key = "-----BEGIN OPENSSH PRIVATE KEY-----\n\
+            b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW\n\
+            QyNTUxOQAAACBfakeSecretKeyMaterialDoNotLeak0123456789ABCDEF=\n\
+            -----END OPENSSH PRIVATE KEY-----\n";
+        let ssh = SshExit::new(
+            "127.0.0.1",
+            port,
+            "deploy",
+            host_key,
+            ProxyNames::Proxy,
+            private_key.into(),
+            passphrase.map(str::to_owned),
+        )
+        .unwrap();
+        Exit::Ssh(Box::new(ssh))
+    }
+
+    #[test]
+    fn ssh_exit_rejects_non_direct_entry_hop() {
+        let exit = sample_ssh_exit(22, None);
+        let entry = BootEntry::Tor {
+            port: 9050,
+            isolation: None,
+        };
+        let err = ThroughExit
+            .reach(&entry, &exit, &[("api.anthropic.com".to_owned(), 443)])
+            .unwrap_err();
+        assert!(err.to_string().contains("entry hop"), "{err}");
+    }
+
+    #[test]
+    fn ssh_exit_unreachable_maps_error_without_leaking_secrets() {
+        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = closed.local_addr().unwrap().port();
+        drop(closed);
+        let exit = sample_ssh_exit(port, Some("super-secret-passphrase-123"));
+        let err = ThroughExit
+            .reach(
+                &BootEntry::Direct,
+                &exit,
+                &[("api.anthropic.com".to_owned(), 443)],
+            )
+            .unwrap_err();
+        let msg = err.to_string();
+        assert!(!msg.is_empty());
+        assert!(!msg.contains("super-secret-passphrase-123"), "{msg}");
+        assert!(!msg.contains("PRIVATE KEY"), "{msg}");
+    }
+
+    #[test]
+    fn sanitize_ssh_error_strips_control_chars_and_redacts_key_material() {
+        let clean = sanitize_ssh_error(&SshTunnelError::StartupFailed("auth\x1b[31m failed\n".into()));
+        assert!(!clean.contains('\x1b'));
+        assert!(clean.contains("auth"), "{clean}");
+        let redacted = sanitize_ssh_error(&SshTunnelError::StartupFailed(
+            "-----BEGIN OPENSSH PRIVATE KEY-----".into(),
+        ));
+        assert_eq!(redacted, "SSH tunnel failed to start");
     }
 }

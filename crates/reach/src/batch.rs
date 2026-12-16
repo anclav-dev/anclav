@@ -9,7 +9,7 @@ use anclav_app::{AdapterError, ProxyBatchCheck};
 use anclav_domain::{Exit, ProxyCheck};
 use tokio::sync::{Semaphore, mpsc};
 
-use crate::{ThroughExit, net_exit};
+use crate::{ActiveExit, ThroughExit, net_exit, start_ssh_exit};
 
 /// Maximum number of proxies checked concurrently in one batch.
 pub const MAX_PARALLEL: usize = 8;
@@ -46,19 +46,29 @@ fn check_proxies_with(
     if proxies.is_empty() {
         return Ok(Vec::new());
     }
-    let converted: Vec<(String, Result<anclav_net::Exit, AdapterError>)> = proxies
-        .iter()
-        .map(|(k, exit)| (k.clone(), net_exit(exit)))
-        .collect();
+    let items: Vec<(String, Exit)> = proxies.to_vec();
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
-    let ordered = runtime.block_on(run_batch(converted, echo, timeout, on_result));
+    let ordered = runtime.block_on(run_batch(items, echo, timeout, on_result));
     Ok(ordered)
 }
 
+async fn open_batch_exit(exit: Exit) -> Result<ActiveExit, anclav_net::Why> {
+    if let Exit::Ssh(ssh) = exit {
+        return tokio::task::spawn_blocking(move || start_ssh_exit(&ssh))
+            .await
+            .map_err(|_| anclav_net::Why::ProxyUnreachable)?
+            .map_err(|e| match e {
+                anclav_net::SshTunnelError::StartupTimeout => anclav_net::Why::ProxyTimedOut,
+                _ => anclav_net::Why::ProxyUnreachable,
+            });
+    }
+    net_exit(&exit).map_err(|_| anclav_net::Why::NoExit)
+}
+
 async fn run_batch(
-    proxies: Vec<(String, Result<anclav_net::Exit, AdapterError>)>,
+    proxies: Vec<(String, Exit)>,
     echo: anclav_net::Echo,
     timeout: Duration,
     on_result: &mut dyn FnMut(String, ProxyCheck),
@@ -67,21 +77,21 @@ async fn run_batch(
     let sem = Arc::new(Semaphore::new(MAX_PARALLEL));
     let (tx, mut rx) = mpsc::unbounded_channel::<(usize, String, ProxyCheck)>();
 
-    for (idx, (key, exit_res)) in proxies.into_iter().enumerate() {
+    for (idx, (key, exit)) in proxies.into_iter().enumerate() {
         let sem = Arc::clone(&sem);
         let tx = tx.clone();
         tokio::spawn(async move {
             let Ok(_permit) = sem.acquire_owned().await else {
                 return;
             };
-            let check = match exit_res {
-                Ok(exit) => check_one(&exit, &echo, timeout).await,
-                Err(_) => ProxyCheck {
+            let check = match open_batch_exit(exit).await {
+                Ok(active) => check_one(&active.exit, &echo, timeout).await,
+                Err(why) => ProxyCheck {
                     ip: None,
                     country: None,
                     rtt_ms: 0,
                     ok: false,
-                    why: Some(anclav_net::Why::NoExit.code().to_owned()),
+                    why: Some(why.code().to_owned()),
                     checked_at: unix_now(),
                 },
             };

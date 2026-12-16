@@ -140,11 +140,11 @@ describe('ADR 0019 Phase 8: server onboarding & profile UI polish', () => {
     renderUi(h(ServerSettings))
     const rowBtn = await screen.findByRole('button', { name: 'hetzner-1' })
     await userClick(rowBtn)
-    await waitFor(() => assert.ok(screen.getByText('Root login is not used for machines')))
+    await waitFor(() => assert.ok(screen.getByText('Connected as root')))
     assert.ok(screen.getByText('root@203.0.113.10:22'))
 
     await userClick(screen.getByRole('button', { name: 'Create anclav user' }))
-    await waitFor(() => assert.equal(screen.queryByText('Root login is not used for machines'), null))
+    await waitFor(() => assert.equal(screen.queryByText('Connected as root'), null))
     assert.deepEqual(setupCalls, ['0123456789abcdef'])
     assert.ok(screen.getByText('anclav@203.0.113.10:22'))
   })

@@ -189,6 +189,7 @@ type SettingsPreviewKeys =
   | 'installAppUpdate' | 'onAppUpdate' | 'openAppReleaseUrl' | 'openGithubRepo' | 'listExternalApps' | 'connectExternalApp'
   | 'getDefaultEntry' | 'setDefaultEntry' | 'chooseDefaultEntryWireguard' | 'setDefaultEntryWireguardText'
   | 'getProfileEntry' | 'setProfileEntry' | 'chooseProfileEntryWireguard' | 'setProfileEntryWireguardText'
+  | 'clipboardWrite'
 
 function previewEntryApi(later: <T>(value: T) => Promise<T>) {
   return {
@@ -381,5 +382,6 @@ export function previewSettingsApi(
       return later({ count: prev.count, bytes: prev.totalBytes, settings: { ...settings, harnessCache: empty } })
     },
     ...previewEntryApi(later),
+    clipboardWrite: text => navigator.clipboard.writeText(text),
   }
 }

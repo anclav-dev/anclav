@@ -364,7 +364,7 @@ fn export_prunes_stale_exit_and_entry_secrets_from_vault() {
     let stale_exit = ExitSecrets {
         proxy_password: Some("stale-old-pw".into()),
         wg_private_key: Some(stale_key),
-        wg_preshared_key: None,
+        ..ExitSecrets::default()
     };
     SecretVault::set(
         &h.vault,

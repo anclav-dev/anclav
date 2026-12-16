@@ -101,13 +101,17 @@ pub async fn browser_show(
             BrowserHandoff { id: id.clone() },
         );
         if let Some(window) = app.get_webview_window(&label(&id)) {
-            let _ = app.emit_to(window.label(), PAGE_EVENT, ());
-            if !crate::window::test_copy() {
-                let _ = window.unminimize();
-                let _ = window.show();
-                let _ = window.set_focus();
+            if shared.browsers.is_hiding(&id) {
+                let _ = window.destroy();
+            } else {
+                let _ = app.emit_to(window.label(), PAGE_EVENT, ());
+                if !crate::window::test_copy() {
+                    let _ = window.unminimize();
+                    let _ = window.show();
+                    let _ = window.set_focus();
+                }
+                return Ok(());
             }
-            return Ok(());
         }
         let shown = core
             .browser_for(&profile)
@@ -146,6 +150,33 @@ pub async fn browser_dock(
         Ok(())
     })
     .await
+}
+
+/// Hides a standalone browser window without closing the guest browser in its machine.
+#[tauri::command]
+pub async fn browser_hide(app: AppHandle, window: WebviewWindow) -> CommandResult<()> {
+    let id = profile_of(window.label())
+        .ok_or_else(|| CommandError::new(Code::Internal))?
+        .to_owned();
+    let shared = app.state::<Shared>();
+    shared.browsers.mark_hiding(&id);
+    shared
+        .views
+        .close_owned(&browser::view_owner(window.label(), &id));
+    if let Err(err) = window.close() {
+        shared.browsers.take_hiding(&id);
+        return Err(CommandError::failed(err));
+    }
+    Ok(())
+}
+
+/// Closes a standalone browser window normally, closing the guest browser in its machine.
+#[tauri::command]
+pub async fn browser_close_window(window: WebviewWindow) -> CommandResult<()> {
+    if profile_of(window.label()).is_none() {
+        return Err(CommandError::new(Code::Internal));
+    }
+    window.close().map_err(CommandError::failed)
 }
 
 fn build(
@@ -220,7 +251,9 @@ pub fn on_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
         tauri::WindowEvent::Destroyed => {
             shared.views.close_owned(&browser::view_owner(window.label(), id));
             shared.browsers.clear_page(id);
-            if !shared.browsers.take_docking(id) || !shared.browsers.is_embedded(id) {
+            let hiding = shared.browsers.take_hiding(id);
+            let docked = shared.browsers.take_docking(id) && shared.browsers.is_embedded(id);
+            if !hiding && !docked {
                 browser::close_in_machine(window.app_handle(), id.to_owned());
             }
             keep_size(window.app_handle());
@@ -290,15 +323,19 @@ pub fn close_all(app: &AppHandle) {
 /// callers should wait on `shared.browsers.wait_all_closed()`.
 pub fn begin_close_all(app: &AppHandle) -> bool {
     let shared = app.state::<Shared>();
-    let mut open: HashSet<String> = app
+    let standalone: Vec<String> = app
         .webview_windows()
         .keys()
         .filter_map(|name| profile_of(name).map(str::to_owned))
         .collect();
+    let mut open: HashSet<String> = standalone.iter().cloned().collect();
     open.extend(shared.browsers.take_all_embedded());
     shared.views.close_all();
     if open.is_empty() && !shared.browsers.has_closing() {
         return false;
+    }
+    for id in &standalone {
+        shared.browsers.mark_hiding(id);
     }
     for id in open {
         browser::close_in_machine(app, id);

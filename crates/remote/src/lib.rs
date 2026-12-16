@@ -40,6 +40,7 @@ use crate::route::Relay;
 
 pub use command::Call as SshCall;
 pub use entry::{SshEntryTunnel, entry_call};
+pub use host_key::pinned_raw;
 pub use machines::RemoteMachines;
 pub use parts::{LocalParts, MANIFEST};
 pub use run_dir::short_run_dir;
@@ -146,7 +147,11 @@ impl SshRemote {
             open.relay = None;
             return Ok(());
         }
-        if open.relay.as_ref().is_some_and(|r| r.serves(route)) {
+        if open
+            .relay
+            .as_ref()
+            .is_some_and(|r| r.serves(route, server.host.as_str(), server.port.get()))
+        {
             return Ok(());
         }
         open.relay = None;
@@ -201,6 +206,11 @@ impl SshRemote {
             open.link.want_reverse(local.to_owned(), remote_run.to_owned());
         }
         self.master_locked(server)
+    }
+
+    /// The server's pinned host key as `<key-type> <base64>` (matching `SshExit::host_key`).
+    pub fn pinned_raw_host_key(&self, id: &ServerId) -> std::result::Result<Option<String>, AdapterError> {
+        Ok(pinned_raw(&(self.known_hosts)(id))?)
     }
 
     fn private_dirs(&self, id: &ServerId) -> io::Result<()> {
@@ -373,5 +383,12 @@ impl RemoteHost for SshRemote {
 
     fn host_key(&self, id: &ServerId) -> Result<Option<HostKey>> {
         Ok(host_key::pinned(&(self.known_hosts)(id))?)
+    }
+
+    fn forget_host_key(&self, id: &ServerId) -> Result<()> {
+        let gate = self.gate(id);
+        let _guard = gate.lock().unwrap_or_else(PoisonError::into_inner);
+        agent::remove(&(self.known_hosts)(id))?;
+        Ok(())
     }
 }

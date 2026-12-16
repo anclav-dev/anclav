@@ -219,4 +219,10 @@ export const zhSettings: Record<string, string> = {
   'Run again': '重新检查',
   'Automatic': '自动',
   'Editors': '编辑器',
+  'Run profiles around the clock on remote Linux KVM servers or standard Linux VPS (Direct VPS mode).':
+    '在远程 Linux KVM 服务器或普通 Linux VPS（Direct VPS 模式）上全天候运行配置。',
+  'Browser close button': '浏览器关闭按钮',
+  'What happens when you click Close in the browser toolbar.': '点击浏览器工具栏中的关闭按钮时执行的操作。',
+  'Ask every time': '每次询问',
+  'Hide (keep running)': '隐藏（保持后台运行）',
 }

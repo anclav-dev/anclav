@@ -273,4 +273,60 @@ export const zhNetwork: Record<string, string> = {
   'Checking IP reputation through exit…': '正在通过出口检测 IP 信誉…',
   'IP quality check failed': 'IP 质量检测失败',
   'Run check': '开始检测',
+  // Native SSH Proxy exit (ADR 0034).
+  'SSH Proxy': 'SSH 代理',
+  'Local proxies on 127.0.0.1 (for example, ssh -D or a local proxy client) are also supported.':
+    '同样支持 127.0.0.1 上的本地代理（例如 ssh -D 或本地代理客户端）。',
+  'Traffic tunnels through an SSH server using an isolated local SOCKS5 forward.':
+    '流量通过隔离的本地 SOCKS5 转发经由 SSH 服务器出站。',
+  'Entry hops apply to HTTP and SOCKS5 proxy exits; an SSH Proxy exit connects through its SSH server directly.':
+    '入口跳仅适用于 HTTP 和 SOCKS5 代理出口；SSH 代理出口直接连接到其 SSH 服务器。',
+  'Resolve via SSH tunnel': '通过 SSH 隧道解析',
+  'Resolve locally': '在本机解析',
+  'Site names resolve through the SSH tunnel so your local DNS and ISP do not see visited domains.':
+    '域名通过 SSH 隧道解析，避免本地 DNS 和运营商看到访问的站点。',
+  'Fill from saved server': '从已保存服务器填充',
+  'Fill from saved server…': '从已保存服务器填充…',
+  'Choose a saved server…': '选择已保存的服务器…',
+  'Copies host, user, and pinned host key; the server’s private key stays inside anclav.':
+    '填充主机、用户名与固定的主机密钥；服务器私钥始终留在 anclav 内。',
+  'Private key': '私钥',
+  'Load from file': '从文件加载',
+  'Using key from {server} ({source})': '使用来自 {server} 的密钥（{source}）',
+  'Using key from saved server (paste to replace)': '正在使用已保存服务器的密钥（粘贴以替换）',
+  'Saved key kept (paste to replace)': '保留已保存的密钥（粘贴以替换）',
+  'Passphrase (optional)': '密钥口令（可选）',
+  'Saved passphrase kept': '保留已保存的口令',
+  'Saved passphrase will be cleared on save.': '保存后将清除已保存的口令。',
+  'Optional': '可选',
+  'Keep': '保留',
+  'DNS resolution': 'DNS 解析',
+  'Host key': '主机密钥',
+  'Verify host key': '验证主机密钥',
+  'Re-verify': '重新验证',
+  'Verify and trust the host key before saving.': '保存前请验证并信任主机密钥。',
+  'Keep via SSH tunnel': '保持通过 SSH 隧道',
+  'Visited domains leak to your local DNS and ISP instead of staying inside the SSH tunnel.':
+    '访问的域名将泄露给本地 DNS 和运营商，而不会留在 SSH 隧道内。',
+  'Host key changed — confirm the new fingerprint before saving.':
+    '主机密钥已变更——保存前请确认新的指纹。',
+  'Confirm this SSH host key fingerprint before saving.':
+    '保存前请确认此 SSH 主机密钥指纹。',
+  'Trust this host key': '信任此主机密钥',
+  'Host key matches pinned key': '主机密钥与已固定密钥一致',
+  'Host key verified': '主机密钥已验证',
+  'Verify the server’s host key fingerprint before saving.':
+    '保存前请验证服务器的主机密钥指纹。',
+  'An entry hop cannot be combined with an SSH Proxy exit.':
+    '入口跳不能与 SSH 代理出口同时使用。',
+  'Enter a valid SSH host name or IP address.': '请输入有效的 SSH 主机名或 IP 地址。',
+  'The SSH port must be between 1 and 65535.': 'SSH 端口必须在 1 到 65535 之间。',
+  'Enter a valid SSH username.': '请输入有效的 SSH 用户名。',
+  'Verify and trust a valid SSH host key before saving.': '保存前请验证并信任有效的 SSH 主机密钥。',
+  'Provide a valid PEM or OpenSSH private key.': '请提供有效的 PEM 或 OpenSSH 私钥。',
+  'The SSH key passphrase cannot contain control characters.': 'SSH 密钥口令不能包含控制字符。',
+  'The SSH address format is not valid.': 'SSH 地址格式无效。',
+  'Could not fetch the SSH host key from this server. Check the host, port, and network.':
+    '无法从此服务器获取 SSH 主机密钥。请检查主机、端口和网络。',
+  'The SSH Proxy configuration is not valid.': 'SSH 代理配置无效。',
 }

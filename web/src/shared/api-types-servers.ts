@@ -39,7 +39,7 @@ export type ServerView = {
   host: string
   port: number
   user: string
-  /** Whether this server logs in as `root` (machines never run as root). */
+  /** Whether this server logs in as `root` (machines can run as root or via a dedicated `anclav` user). */
   isRoot: boolean
   /** Names of profiles hosted on this server. */
   profiles: string[]
@@ -112,6 +112,19 @@ export type NewServer = {
   route: RouteInput
 }
 
+export type ServerKeyUpdate =
+  | { kind: 'keep' }
+  | { kind: 'own'; name: string }
+  | { kind: 'generate' }
+
+export type UpdateServer = {
+  name: string
+  host: string
+  port: number
+  user: string
+  key: ServerKeyUpdate
+}
+
 export type ServersApi = {
   listServers(): Promise<ServerView[]>
   /** Remote hosts found in `~/.ssh/config` that are not yet added as servers. */
@@ -119,6 +132,7 @@ export type ServersApi = {
   /** Key pairs in ~/.ssh, by name. */
   ownKeys(): Promise<string[]>
   addServer(server: NewServer): Promise<ServerView>
+  updateServer(id: string, server: UpdateServer): Promise<ServerView>
   checkServer(id: string): Promise<ServerView>
   removeServer(id: string): Promise<void>
   setServerAutoStart(id: string, on: boolean): Promise<ServerView>

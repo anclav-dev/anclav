@@ -1,6 +1,6 @@
 /* Sequential profile creation & post-create wiring for «New profile». */
 import {
-  api, CoreError, errorMessage, type BrowserOs, type DrawnDevice, type PickedWireGuardView,
+  api, CoreError, errorMessage, type BrowserOs, type DrawnDevice, type ExitInput, type PickedWireGuardView,
   type ProfileSummary, type Resources, type ServerMode,
 } from '~/shared/api'
 import { showInProfileBrowser } from '~/shared/browser-pages'
@@ -46,7 +46,7 @@ export class NetworkStepError extends Error {
 
 export function isNetworkSubmitError(err: unknown): boolean {
   if (err instanceof NetworkStepError) return true
-  return err instanceof CoreError && err.code === 'wireGuard'
+  return err instanceof CoreError && (err.code === 'wireGuard' || err.code === 'sshExit')
 }
 
 export async function submitNewProfile(opts: {
@@ -56,6 +56,7 @@ export async function submitNewProfile(opts: {
   exitChoice: ExitChoice
   proxyLine: string
   pickedWg: PickedWireGuardView | null
+  sshExit?: ExitInput | null
   place: Place
   server: string
   runtimeMode?: ServerMode | null
@@ -119,6 +120,18 @@ export async function submitNewProfile(opts: {
       showError(e)
     }
   }
+  let exitKind = created.exit
+  if (opts.exitChoice === 'ssh' && opts.sshExit) {
+    try {
+      const updated = await api.setExit(created.id, opts.sshExit)
+      exitKind = updated?.exit ?? 'ssh'
+    } catch (e: unknown) {
+      // Never leave (or start) an offline profile the person did not ask for:
+      // drop it and keep the dialog open on the network field.
+      await api.deleteProfile(created.id).catch(() => {})
+      throw new NetworkStepError(e)
+    }
+  }
   if (opts.personaEnabled && opts.cpuKey && opts.cpuKey !== opts.drawn.view.cpu) {
     try {
       await api.updateDevice(created.id, { cpu: opts.cpuKey })
@@ -142,6 +155,7 @@ export async function submitNewProfile(opts: {
   }
   return {
     ...created,
+    exit: exitKind,
     agentsEnabled: opts.agentsEnabled,
     personaEnabled: opts.personaEnabled,
     vaultEnabled: opts.vaultEnabled,

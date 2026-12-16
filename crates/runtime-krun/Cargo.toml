@@ -17,8 +17,8 @@ serde_json.workspace = true
 libc.workspace = true
 # The person's account (name, home) from the user database, not the environment.
 nix = { version = "0.31", default-features = false, features = ["user"] }
-# The volume's size and free space, for the disk limits.
-rustix = { workspace = true, features = ["fs"] }
+# The volume's size and free space, for the disk limits, plus orphan SSH tunnel reaping.
+rustix = { workspace = true, features = ["fs", "process"] }
 
 [dev-dependencies]
 rand.workspace = true

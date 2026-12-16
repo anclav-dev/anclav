@@ -96,6 +96,7 @@ mod servers_autostart;
 mod servers_wg;
 mod settings;
 mod snapshots;
+mod ssh_exit;
 mod start_resources;
 mod templates;
 mod terminal;

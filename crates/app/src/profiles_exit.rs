@@ -218,5 +218,59 @@ mod tests {
             svc.set_saved_exit(&p.id, &pid, &crate::NoProxies),
             Err(AppError::DirectHostUnsupported { .. })
         ));
+        let ssh_exit = sample_ssh_exit();
+        assert!(matches!(
+            svc.set_exit(&p.id, &ssh_exit),
+            Err(AppError::DirectHostUnsupported { .. })
+        ));
+    }
+
+    fn sample_ssh_exit() -> Exit {
+        let host_key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl";
+        let private_key = "-----BEGIN OPENSSH PRIVATE KEY-----\n\
+            b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW\n\
+            QyNTUxOQAAACBfakeSecretKeyMaterialDoNotLeak0123456789ABCDEF=\n\
+            -----END OPENSSH PRIVATE KEY-----\n";
+        let ssh = anclav_domain::SshExit::new(
+            "jump.example.com",
+            2222,
+            "deploy",
+            host_key,
+            anclav_domain::ProxyNames::Proxy,
+            private_key.into(),
+            Some("pass-123".into()),
+        )
+        .unwrap();
+        Exit::Ssh(Box::new(ssh))
+    }
+
+    #[test]
+    fn set_exit_ssh_stores_secrets_in_vault_and_rejects_custom_entry() {
+        let (store, host, vault) = (FakeStore::default(), FakeHost, FakeVault::default());
+        let svc = ProfileService::new(&store, &host, &vault);
+        let p = svc.create("SshExit", &mut StdRng::seed_from_u64(44)).unwrap();
+        let ssh_exit = sample_ssh_exit();
+
+        let saved = svc.set_exit(&p.id, &ssh_exit).unwrap();
+        assert!(matches!(saved.exit, PublicExit::Ssh(ref s) if s.has_passphrase));
+        assert_eq!(svc.exit(&saved).unwrap(), ssh_exit);
+
+        let mut with_entry = svc
+            .create("SshWithEntry", &mut StdRng::seed_from_u64(45))
+            .unwrap();
+        with_entry.entry = EntryOverride::Custom(EntryRoute::Tor { port: 9050 });
+        store.save(&with_entry).unwrap();
+        let err = svc.set_exit(&with_entry.id, &ssh_exit).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                AppError::Entry {
+                    source: EntryError::IncompatibleWithSshExit,
+                    ..
+                }
+            ),
+            "{err:?}"
+        );
+        assert_eq!(svc.get(&with_entry.id).unwrap().exit, PublicExit::None);
     }
 }

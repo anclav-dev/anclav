@@ -20,6 +20,7 @@ anclav-runtime-krun.workspace = true
 anclav-remote.workspace = true
 anclav-ssh.workspace = true
 anclav-store-fs.workspace = true
+anclav-net.workspace = true
 anclav-reach.workspace = true
 anclav-release.workspace = true
 # Offline sandboxed macOS host build bridge engine (ADR 0030).

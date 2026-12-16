@@ -19,6 +19,7 @@ anclav-vmm-protocol.workspace = true
 anclav-app.workspace = true
 anclav-domain.workspace = true
 anclav-host-build.workspace = true
+anclav-net.workspace = true
 anclav-runtime-krun.workspace = true
 anclav-ssh.workspace = true
 anclav-remote.workspace = true

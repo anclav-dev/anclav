@@ -16,6 +16,7 @@ use crate::profile_vault::VaultEntry;
 use crate::provider::{ApiKey, Provider, SecretVar, session_secrets};
 use crate::proxy::{Credentials, Proxy, ProxyNames};
 use crate::proxy_library::ProxyId;
+use crate::ssh_exit::{PublicSshExit, SshExit};
 use crate::tor::TorConfig;
 use crate::variables::{SecretName, SecretValue};
 use crate::wireguard::{Ipv4Net, WgEndpoint, WgKey, WireGuard};
@@ -60,6 +61,8 @@ pub enum PublicExit {
     },
     /// Embedded Tor client (`arti-client`); DNS and TCP route strictly over Tor.
     Tor(TorConfig),
+    /// Managed host-side OpenSSH dynamic SOCKS5 tunnel (ADR 0034).
+    Ssh(Box<PublicSshExit>),
 }
 
 impl PublicExit {
@@ -79,6 +82,10 @@ pub struct ExitSecrets {
     pub wg_private_key: Option<WgKey>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wg_preshared_key: Option<WgKey>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ssh_private_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ssh_passphrase: Option<String>,
 }
 
 impl fmt::Debug for ExitSecrets {
@@ -189,6 +196,20 @@ impl Exit {
                 }))
             }
             Self::Tor(cfg) => PublicExit::Tor(cfg.clone()),
+            Self::Ssh(s) => {
+                let passphrase = s.passphrase.clone().filter(|p| !p.is_empty());
+                let has_passphrase = passphrase.is_some();
+                secrets.ssh_private_key = Some(s.private_key.clone());
+                secrets.ssh_passphrase = passphrase;
+                PublicExit::Ssh(Box::new(PublicSshExit {
+                    host: s.host.clone(),
+                    port: s.port,
+                    user: s.user.clone(),
+                    host_key: s.host_key.clone(),
+                    names: s.names,
+                    has_passphrase,
+                }))
+            }
         };
         (public, secrets)
     }
@@ -226,7 +247,7 @@ impl PublicExit {
         match self {
             Self::None | Self::System | Self::Saved { .. } | Self::Tor(_) => false,
             Self::Http(p) | Self::Socks5(p) => p.user.is_some(),
-            Self::WireGuard(_) => true,
+            Self::WireGuard(_) | Self::Ssh(_) => true,
         }
     }
 
@@ -263,6 +284,27 @@ impl PublicExit {
             Self::Tor(cfg) => {
                 cfg.validate()?;
                 Exit::Tor(cfg)
+            }
+            Self::Ssh(s) => {
+                let s = *s;
+                let private_key = secrets
+                    .ssh_private_key
+                    .ok_or(ExitError::SecretMissing("the SSH exit's private key"))?;
+                let passphrase = match (s.has_passphrase, secrets.ssh_passphrase) {
+                    (false, _) => None,
+                    (true, Some(p)) if !p.is_empty() => Some(p),
+                    (true, _) => return Err(ExitError::SecretMissing("the SSH exit's passphrase")),
+                };
+                let ssh = SshExit::new(
+                    &s.host,
+                    s.port,
+                    &s.user,
+                    &s.host_key,
+                    s.names,
+                    private_key,
+                    passphrase,
+                )?;
+                Exit::Ssh(Box::new(ssh))
             }
         })
     }
@@ -307,6 +349,7 @@ impl fmt::Display for PublicExit {
                 let noun = if n == 1 { "bridge" } else { "bridges" };
                 write!(f, "tor ({n} {noun})")
             }
+            Self::Ssh(s) => f.write_str(&s.endpoint_label()),
         }
     }
 }

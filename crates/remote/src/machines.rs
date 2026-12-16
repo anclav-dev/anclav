@@ -305,10 +305,7 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> RemoteMachin
         Ok(status)
     }
 
-    pub(crate) fn check_start_allowed(id: &ProfileId, profile: &Profile, server: &Server) -> Result<()> {
-        if server.is_root() {
-            return Err(format!("refusing to start {id} as root on server {}", server.name).into());
-        }
+    pub(crate) fn check_start_allowed(_id: &ProfileId, profile: &Profile, server: &Server) -> Result<()> {
         if profile.persona_enabled && !server.health.supports_cpu_spoof() {
             return Err(Box::new(anclav_app::CpuSpoofUnsupported {
                 server: server.name.to_string(),

@@ -272,4 +272,60 @@ export const ruNetwork: Record<string, string> = {
   'Checking IP reputation through exit…': 'Проверяю репутацию IP через выход…',
   'IP quality check failed': 'Не удалось проверить качество IP',
   'Run check': 'Запустить проверку',
+  // Native SSH Proxy exit (ADR 0034).
+  'SSH Proxy': 'SSH-прокси',
+  'Local proxies on 127.0.0.1 (for example, ssh -D or a local proxy client) are also supported.':
+    'Также поддерживаются локальные прокси на 127.0.0.1 (например, ssh -D или локальный прокси-клиент).',
+  'Traffic tunnels through an SSH server using an isolated local SOCKS5 forward.':
+    'Трафик идёт через SSH-сервер по изолированному локальному SOCKS5-туннелю.',
+  'Entry hops apply to HTTP and SOCKS5 proxy exits; an SSH Proxy exit connects through its SSH server directly.':
+    'Входные узлы работают с HTTP- и SOCKS5-прокси; SSH-прокси подключается к своему SSH-серверу напрямую.',
+  'Resolve via SSH tunnel': 'Через SSH-туннель',
+  'Resolve locally': 'На этом компьютере',
+  'Site names resolve through the SSH tunnel so your local DNS and ISP do not see visited domains.':
+    'Домены разрешаются через SSH-туннель, поэтому ваш локальный DNS и провайдер не видят посещаемые сайты.',
+  'Fill from saved server': 'Заполнить из сервера',
+  'Fill from saved server…': 'Заполнить из сохранённого сервера…',
+  'Choose a saved server…': 'Выберите сохранённый сервер…',
+  'Copies host, user, and pinned host key; the server’s private key stays inside anclav.':
+    'Подставит хост, пользователя и ключ хоста; приватный ключ сервера останется внутри anclav.',
+  'Private key': 'Приватный ключ',
+  'Load from file': 'Загрузить из файла',
+  'Using key from {server} ({source})': 'Используется ключ сервера {server} ({source})',
+  'Using key from saved server (paste to replace)': 'Используется ключ сохранённого сервера (вставьте, чтобы заменить)',
+  'Saved key kept (paste to replace)': 'Сохранённый ключ остаётся (вставьте, чтобы заменить)',
+  'Passphrase (optional)': 'Пароль ключа (необязательно)',
+  'Saved passphrase kept': 'Сохранённый пароль ключа остаётся',
+  'Saved passphrase will be cleared on save.': 'Сохранённый пароль ключа будет удалён при сохранении.',
+  'Optional': 'Необязательно',
+  'Keep': 'Оставить',
+  'DNS resolution': 'Разрешение DNS',
+  'Host key': 'Ключ хоста',
+  'Verify host key': 'Проверить ключ хоста',
+  'Re-verify': 'Проверить снова',
+  'Verify and trust the host key before saving.': 'Проверьте и подтвердите ключ хоста перед сохранением.',
+  'Keep via SSH tunnel': 'Оставить через SSH-туннель',
+  'Visited domains leak to your local DNS and ISP instead of staying inside the SSH tunnel.':
+    'Посещаемые домены уйдут в ваш локальный DNS и провайдеру вместо того, чтобы оставаться внутри SSH-туннеля.',
+  'Host key changed — confirm the new fingerprint before saving.':
+    'Ключ хоста изменился — подтвердите новый отпечаток перед сохранением.',
+  'Confirm this SSH host key fingerprint before saving.':
+    'Подтвердите отпечаток ключа этого SSH-хоста перед сохранением.',
+  'Trust this host key': 'Доверять этому ключу хоста',
+  'Host key matches pinned key': 'Ключ хоста совпадает с сохранённым',
+  'Host key verified': 'Ключ хоста подтверждён',
+  'Verify the server’s host key fingerprint before saving.':
+    'Проверьте отпечаток ключа хоста сервера перед сохранением.',
+  'An entry hop cannot be combined with an SSH Proxy exit.':
+    'Входной узел нельзя сочетать с выходом через SSH-прокси.',
+  'Enter a valid SSH host name or IP address.': 'Укажите корректное имя хоста или IP-адрес SSH-сервера.',
+  'The SSH port must be between 1 and 65535.': 'Порт SSH должен быть в диапазоне от 1 до 65535.',
+  'Enter a valid SSH username.': 'Укажите корректное имя пользователя SSH.',
+  'Verify and trust a valid SSH host key before saving.': 'Проверьте и подтвердите корректный ключ хоста SSH перед сохранением.',
+  'Provide a valid PEM or OpenSSH private key.': 'Укажите корректный приватный ключ в формате PEM или OpenSSH.',
+  'The SSH key passphrase cannot contain control characters.': 'Пароль SSH-ключа не может содержать управляющие символы.',
+  'The SSH address format is not valid.': 'Некорректный формат адреса SSH.',
+  'Could not fetch the SSH host key from this server. Check the host, port, and network.':
+    'Не удалось получить ключ хоста с этого SSH-сервера. Проверьте хост, порт и сеть.',
+  'The SSH Proxy configuration is not valid.': 'Настройки SSH-прокси некорректны.',
 }

@@ -120,7 +120,7 @@ fn add(
     key: Option<String>,
     route: &ExitArgs,
 ) -> Result<()> {
-    let route = route.exit_for_new()?.unwrap_or(Exit::System);
+    let route = route.exit_for_new_with_ctx(ctx)?.unwrap_or(Exit::System);
     ctx.prepare_secrets();
     let new = NewServer {
         name,
@@ -179,7 +179,7 @@ fn route(ctx: &Ctx, id: &str, args: &ExitArgs) -> Result<()> {
     let sid = server_id(id)?;
     let current = ctx.servers_service().get(&sid)?;
     let exit = args
-        .exit(&current.route)?
+        .exit_with_ctx(Some(ctx), &current.route)?
         .context("give --exit, --proxy, or --wg to set the server's route")?;
     ctx.prepare_secrets();
     let server = ctx.servers_service().set_route(&sid, &exit)?;

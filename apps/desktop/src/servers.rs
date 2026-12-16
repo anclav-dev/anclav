@@ -4,7 +4,7 @@
 #[path = "server_views.rs"]
 mod server_views;
 
-use anclav_app::{InstallStep, KeyChoice, NewServer, ProfileStore};
+use anclav_app::{InstallStep, KeyChoice, NewServer, ProfileStore, UpdateServer};
 use anclav_domain::{Exit, ServerId};
 use rand::rng;
 use serde::{Deserialize, Serialize};
@@ -122,6 +122,59 @@ pub async fn add_server(app: AppHandle, server: NewServerInput) -> CommandResult
             shared.pending_server_wg.restore(entry);
         }
         Ok(view(&result?))
+    })
+    .await
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum UpdateKeyInput {
+    Keep,
+    Own { name: String },
+    Generate,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateServerInput {
+    #[serde(default)]
+    pub name: String,
+    pub host: String,
+    pub port: u16,
+    pub user: String,
+    pub key: UpdateKeyInput,
+}
+
+/// Updates an existing server's name, endpoint, login user, or SSH key.
+#[tauri::command]
+pub async fn update_server(
+    app: AppHandle,
+    id: String,
+    server: UpdateServerInput,
+) -> CommandResult<ServerView> {
+    off_main::run(app, move |app, shared| {
+        shared.core.prepare_secrets();
+        let sid = server_id(&id)?;
+        let prev_name = shared.core.servers().get(&sid).ok().map(|s| s.name);
+        let key = match server.key {
+            UpdateKeyInput::Keep => None,
+            UpdateKeyInput::Own { name } => Some(KeyChoice::Own(name)),
+            UpdateKeyInput::Generate => Some(KeyChoice::Generate),
+        };
+        let update = UpdateServer {
+            name: server.name,
+            host: server.host,
+            port: server.port,
+            user: server.user,
+            key,
+        };
+        let updated = shared.core.servers().update(&sid, update)?;
+        if prev_name.as_ref() != Some(&updated.name) {
+            shared
+                .machines
+                .publish(app, &shared.core, &crate::profile_rows::Scope::All);
+        }
+        Ok(view_keyed(&shared.core, &updated))
     })
     .await
 }

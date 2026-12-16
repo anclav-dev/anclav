@@ -173,6 +173,9 @@ pub(crate) fn entry_error(e: &EntryError) -> CommandError {
         EntryError::IncompatibleWithTorExit => {
             CommandError::new(Code::EntryIncompatible).with("why", "torExit")
         }
+        EntryError::IncompatibleWithSshExit => {
+            CommandError::new(Code::EntryIncompatible).with("why", "sshExit")
+        }
         EntryError::SshEntryOnRemoteProfile => {
             CommandError::new(Code::EntryIncompatible).with("why", "sshRemote")
         }

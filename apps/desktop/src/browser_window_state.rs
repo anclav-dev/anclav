@@ -18,14 +18,16 @@ pub struct BrowserWindows {
     size: Mutex<Option<WindowSize>>,
     attention: Mutex<Attention>,
     seen: Mutex<PagesSeen>,
-    /// Profiles whose window closed and whose browser is being closed.
-    closing: Mutex<HashSet<String>>,
+    /// Profiles whose window closed and whose browser is being closed (refcounted).
+    closing: Mutex<HashMap<String, usize>>,
     /// Told when one of them is closed.
     closed: Condvar,
     /// Profiles whose browser is currently shown embedded in the `main` window.
     embedded: Mutex<HashSet<String>>,
     /// Standalone browser windows closing to hand off to `main` (skip closing in machine).
     docking: Mutex<HashSet<String>>,
+    /// Standalone browser windows hiding while leaving the guest browser running (refcounted).
+    hiding: Mutex<HashMap<String, usize>>,
 }
 
 fn locked<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -64,11 +66,17 @@ impl BrowserWindows {
     }
 
     pub fn closing(&self, id: &str) {
-        locked(&self.closing).insert(id.to_owned());
+        *locked(&self.closing).entry(id.to_owned()).or_insert(0) += 1;
     }
 
     pub fn closed(&self, id: &str) {
-        locked(&self.closing).remove(id);
+        let mut closing = locked(&self.closing);
+        if let Some(count) = closing.get_mut(id) {
+            *count = count.saturating_sub(1);
+            if *count == 0 {
+                closing.remove(id);
+            }
+        }
         self.closed.notify_all();
     }
 
@@ -88,7 +96,7 @@ impl BrowserWindows {
     /// requests to the machine keep the order the person made them in.
     pub fn wait_closed(&self, id: &str) {
         let mut closing = locked(&self.closing);
-        while closing.contains(id) {
+        while closing.contains_key(id) {
             closing = self.closed.wait(closing).unwrap_or_else(PoisonError::into_inner);
         }
     }
@@ -116,5 +124,25 @@ impl BrowserWindows {
 
     pub fn take_docking(&self, id: &str) -> bool {
         locked(&self.docking).remove(id)
+    }
+
+    pub fn mark_hiding(&self, id: &str) {
+        *locked(&self.hiding).entry(id.to_owned()).or_insert(0) += 1;
+    }
+
+    pub fn is_hiding(&self, id: &str) -> bool {
+        locked(&self.hiding).contains_key(id)
+    }
+
+    pub fn take_hiding(&self, id: &str) -> bool {
+        let mut hiding = locked(&self.hiding);
+        let Some(count) = hiding.get_mut(id) else {
+            return false;
+        };
+        *count -= 1;
+        if *count == 0 {
+            hiding.remove(id);
+        }
+        true
     }
 }

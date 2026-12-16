@@ -182,3 +182,57 @@ fn reach_with_entry_resolves_default_custom_and_never_bypasses_ssh_entry() {
         }
     );
 }
+
+#[test]
+fn reach_checks_ssh_exit_and_rejects_incompatible_entry() {
+    let (store, vault, exits) = (FakeStore::default(), FakeVault::default(), FakeExit::default());
+    let profiles = ProfileService::new(&store, &FakeHost, &vault);
+    let mut p = profiles.create("SshWork", &mut StdRng::seed_from_u64(7)).unwrap();
+    let host_key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl";
+    let private_key = "-----BEGIN OPENSSH PRIVATE KEY-----\n\
+        b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW\n\
+        QyNTUxOQAAACBfakeSecretKeyMaterialDoNotLeak0123456789ABCDEF=\n\
+        -----END OPENSSH PRIVATE KEY-----\n";
+    let ssh_exit = Exit::Ssh(Box::new(
+        anclav_domain::SshExit::new(
+            "jump.example.com",
+            22,
+            "deploy",
+            host_key,
+            ProxyNames::Proxy,
+            private_key.into(),
+            None,
+        )
+        .unwrap(),
+    ));
+    p = profiles.set_exit(&p.id, &ssh_exit).unwrap();
+    p.harnesses.insert(Harness::ClaudeCode, "1".into());
+    store.save(&p).unwrap();
+
+    let svc = ReachService {
+        store: &store,
+        vault: &vault,
+        exits: &exits,
+        proxies: &crate::NoProxies,
+    };
+    let found = svc.check(&p.id).unwrap();
+    assert!(
+        matches!(found, ExitReach::Checked(ref h) if !h.is_empty()),
+        "{found:?}"
+    );
+    assert_eq!(exits.asked.borrow()[0].1, ssh_exit);
+
+    let err = svc
+        .check_with_entry(&p.id, &EntryRoute::Tor { port: 9050 }, None)
+        .unwrap_err();
+    assert!(
+        matches!(
+            err,
+            AppError::Entry {
+                source: anclav_domain::EntryError::IncompatibleWithSshExit,
+                ..
+            }
+        ),
+        "{err:?}"
+    );
+}

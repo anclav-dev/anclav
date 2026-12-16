@@ -182,4 +182,20 @@ export const esServers: Record<string, string> = {
     '«{name}» funciona en modo Direct VPS y ya aloja «{existing}» (1 perfil por VPS).',
   '{feature} is not available in Direct VPS mode.':
     '{feature} no está disponible en modo Direct VPS.',
+  'Connected as root': 'Conectado como root',
+  'Machines can run as root, or you can create a dedicated non-root anclav user without sudo.':
+    'Las máquinas pueden ejecutarse como root, o puedes crear un usuario dedicado anclav sin sudo.',
+  'Edit server': 'Editar servidor',
+  'Keep current key': 'Mantener la clave actual',
+  'Changing host, port, user, or key resets the connection check.':
+    'Cambiar el host, puerto, usuario o clave restablece la comprobación de conexión.',
+  'No ready servers yet': 'Aún no hay servidores listos',
+  'Delete the profiles on this server before changing its address or login.':
+    'Elimina los perfiles de este servidor antes de cambiar su dirección o inicio de sesión.',
+  'Add server…': 'Añadir servidor…',
+  'Requires KVM microVM (unavailable in Direct VPS mode).':
+    'Requiere una microVM KVM (no disponible en modo Direct VPS).',
+  'Requires gocryptfs on this server.': 'Requiere gocryptfs en este servidor.',
+  'Search saved proxies…': 'Buscar proxies guardados…',
+  'No matching proxies': 'Sin proxies coincidentes',
 }

@@ -18,6 +18,8 @@ mod tests_browser;
 mod tests_lists;
 #[cfg(test)]
 mod tests_security;
+#[cfg(test)]
+mod tests_ssh_exit;
 
 use std::io::{BufRead, Write};
 

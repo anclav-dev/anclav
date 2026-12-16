@@ -18,6 +18,32 @@ pub fn pinned(known_hosts: &Path) -> std::io::Result<Option<HostKey>> {
     Ok(text.lines().find_map(of_line))
 }
 
+/// Reads the first valid non-comment `<host> <key-type> <base64>` entry from
+/// `known_hosts` and returns `<key-type> <base64>` (matching
+/// `anclav_domain::SshExit::host_key`); `None` before a host key is pinned.
+pub fn pinned_raw(known_hosts: &Path) -> std::io::Result<Option<String>> {
+    let text = match std::fs::read_to_string(known_hosts) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    Ok(text.lines().find_map(raw_of_line))
+}
+
+fn raw_of_line(line: &str) -> Option<String> {
+    let line = line.trim_start();
+    if line.is_empty() || line.starts_with('#') || line.starts_with('@') {
+        return None;
+    }
+    let mut words = line.split_whitespace();
+    let (_host, kind, key) = (words.next()?, words.next()?, words.next()?);
+    let blob = STANDARD.decode(key).ok()?;
+    if blob.is_empty() {
+        return None;
+    }
+    Some(format!("{kind} {key}"))
+}
+
 fn of_line(line: &str) -> Option<HostKey> {
     let line = line.trim_start();
     if line.is_empty() || line.starts_with('#') {
@@ -52,5 +78,27 @@ mod tests {
         );
         let dir = tempfile::tempdir().unwrap();
         assert!(pinned(&dir.path().join("none")).unwrap().is_none());
+    }
+
+    #[test]
+    fn pinned_raw_extracts_first_valid_key_and_skips_comments_and_markers() {
+        let dir = tempfile::tempdir().unwrap();
+        let kh = dir.path().join("known_hosts");
+        assert_eq!(pinned_raw(&kh).unwrap(), None);
+        let key_b64 = "AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl";
+        std::fs::write(
+            &kh,
+            format!(
+                "# comment\n\
+                 @revoked [127.0.0.1]:2222 ssh-ed25519 {key_b64}\n\
+                 bad-host ssh-ed25519 !!!not-base64!!!\n\
+                 [127.0.0.1]:2222 ssh-ed25519 {key_b64} extra-comment\n"
+            ),
+        )
+        .unwrap();
+        assert_eq!(
+            pinned_raw(&kh).unwrap().as_deref(),
+            Some(format!("ssh-ed25519 {key_b64}").as_str())
+        );
     }
 }

@@ -175,4 +175,48 @@ describe('NewProfileDialog unified Network selector and recommended resources', 
     })
     assert.deepEqual(rec, { cores: 6, memoryMib: 8192, diskMib: 128 * 1024 })
   })
+
+  it('offers a searchable bounded saved-proxies picker when >4 proxies exist without bloating ExitSelect', async () => {
+    setup()
+    const proxies: SavedProxyView[] = Array.from({ length: 6 }, (_, i) => ({
+      id: `px-${i + 1}`,
+      name: i === 4 ? 'Tokyo Residential' : `Node ${i + 1}`,
+      kind: i % 2 === 0 ? 'socks5' : 'http',
+      endpoint: `203.0.113.${i + 10}:1080`,
+      hasPassword: true,
+      names: 'proxy',
+      profileCount: 0,
+      profiles: [],
+    }))
+    api.listProxies = async () => proxies
+    const bound: [string, string][] = []
+    api.createProfile = async (name, _d, resources, exit) => ({
+      id: 'p-saved-px', name, state: 'stopped', exit, projects: 0, browserCap: 'notInstalled',
+      hardware: { cpu: 'Neoverse-N1', cores: resources.cores, memoryMib: resources.memoryMib },
+    }) as ProfileSummary
+    api.bindSavedProxy = async (pid, pxId) => {
+      bound.push([pid, pxId])
+      return {} as Awaited<ReturnType<typeof api.bindSavedProxy>>
+    }
+
+    let createdId = ''
+    await act(async () => {
+      renderUi(h(NewProfileDialog, { open: true, onOpenChange: () => {}, onCreated: id => { createdId = id } }))
+    })
+    assert.ok(await screen.findByText('Auto (4 GB · 4 cores · 64 GB)'))
+
+    await pickOption('Network', 'Proxy (HTTP / SOCKS5)')
+    const search = await screen.findByRole('textbox', { name: 'Search saved proxies…' })
+    fireEvent.change(search, { target: { value: 'tokyo' } })
+    const tokyoRow = screen.getByRole('button', { name: /Tokyo Residential/ })
+    assert.equal(screen.queryByRole('button', { name: /Node 1/ }), null)
+
+    await userClick(tokyoRow)
+    assert.equal(tokyoRow.getAttribute('aria-pressed'), 'true')
+    assert.ok(screen.getByRole('combobox', { name: 'Network' }).textContent?.includes('Tokyo Residential'))
+
+    await userClick(screen.getByRole('button', { name: 'Create & Start' }))
+    await waitFor(() => assert.equal(createdId, 'p-saved-px'))
+    assert.deepEqual(bound, [['p-saved-px', 'px-5']])
+  })
 })

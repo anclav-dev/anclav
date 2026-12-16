@@ -21,6 +21,8 @@ use crate::off_main;
 
 /// Duration before an ephemeral secret copied from the Profile Vault is cleared.
 pub const SECRET_CLIPBOARD_TTL: Duration = Duration::from_secs(30);
+/// Maximum payload accepted by [`clipboard_write`] (4 MiB).
+const CLIPBOARD_WRITE_MAX: usize = 4 * 1024 * 1024;
 
 #[cfg(target_os = "macos")]
 const PASTEBOARD_UTF8_TYPE: &str = "public.utf8-plain-text";
@@ -45,6 +47,20 @@ static CLIPBOARD_STATE: Mutex<ClipboardState> = Mutex::new(ClipboardState {
 #[tauri::command]
 pub async fn clipboard_text(app: AppHandle) -> CommandResult<String> {
     off_main::run(app, |_, _| read()).await
+}
+
+/// Runs `pbcopy` (another program), so off the window's thread.
+#[tauri::command]
+pub async fn clipboard_write(app: AppHandle, text: String) -> CommandResult<()> {
+    check_write_len(&text)?;
+    off_main::run(app, move |_, _| write(&text)).await
+}
+
+fn check_write_len(text: &str) -> CommandResult<()> {
+    if text.len() > CLIPBOARD_WRITE_MAX {
+        return Err(CommandError::new(Code::Clipboard));
+    }
+    Ok(())
 }
 
 pub fn read() -> CommandResult<String> {

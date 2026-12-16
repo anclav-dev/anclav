@@ -152,3 +152,32 @@ fn vm_spec_midr_and_id_caps_are_optional_in_serde() {
     let encoded = serde_json::to_string(&with_cpu).unwrap();
     assert_eq!(serde_json::from_str::<VmSpec>(&encoded).unwrap(), with_cpu);
 }
+
+#[test]
+fn vm_secrets_and_network_spec_round_trip_ssh_exit() {
+    let key = "-----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\n-----END OPENSSH PRIVATE KEY-----\n";
+    let secrets = VmSecrets {
+        exit: ExitSecrets {
+            ssh_private_key: Some(key.into()),
+            ssh_passphrase: Some("ssh-pass-secret".into()),
+            ..ExitSecrets::default()
+        },
+        ..VmSecrets::default()
+    };
+    let debug = format!("{secrets:?}");
+    assert_eq!(debug, "VmSecrets(***)");
+    assert!(!debug.contains("ssh-pass-secret"));
+    let json = serde_json::to_vec(&secrets).unwrap();
+    assert_eq!(VmSecrets::parse(&json).unwrap(), secrets);
+
+    let ssh_exit = PublicExit::Ssh(Box::new(anclav_domain::PublicSshExit {
+        host: "jump.example.com".into(),
+        port: 2222,
+        user: "ubuntu".into(),
+        host_key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl".into(),
+        names: anclav_domain::ProxyNames::Proxy,
+        has_passphrase: true,
+    }));
+    let exit_json = serde_json::to_string(&ssh_exit).unwrap();
+    assert_eq!(serde_json::from_str::<PublicExit>(&exit_json).unwrap(), ssh_exit);
+}

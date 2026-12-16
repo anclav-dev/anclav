@@ -287,4 +287,10 @@ export const zhBrowser: Record<string, string> = {
   'Agent paused': '代理已暂停',
   'Stop agent': '停止代理',
   'Resume agent': '恢复代理',
+  'Hide browser (keeps running)': '隐藏浏览器（保持后台运行）',
+  'Close browser?': '关闭浏览器？',
+  'Closing stops the browser process inside this profile. Hiding keeps all open tabs running in the background.':
+    '关闭会停止此配置内的浏览器进程。隐藏则会让所有已打开的标签页在后台继续运行。',
+  'Remember my choice': '记住我的选择',
+  'Hide instead': '改为隐藏',
 }

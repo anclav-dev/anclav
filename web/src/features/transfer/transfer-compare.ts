@@ -50,7 +50,11 @@ export function formatExitSummary(profile: TransferProfileSnapshot): string {
     ? 'WireGuard'
     : profile.exitKind === 'socks5'
       ? 'SOCKS5'
-      : 'HTTP'
+      : profile.exitKind === 'ssh'
+        ? 'SSH'
+        : profile.exitKind === 'tor'
+          ? 'Tor'
+          : 'HTTP'
   const detail = profile.exitCountry
     ? formatCountry(profile.exitCountry)
     : profile.exitLabel

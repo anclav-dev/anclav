@@ -219,4 +219,10 @@ export const esSettings: Record<string, string> = {
   'Run again': 'Ejecutar de nuevo',
   'Automatic': 'Automático',
   'Editors': 'Editores',
+  'Run profiles around the clock on remote Linux KVM servers or standard Linux VPS (Direct VPS mode).':
+    'Ejecuta perfiles las 24 horas en servidores Linux KVM remotos o en cualquier VPS Linux estándar (modo Direct VPS).',
+  'Browser close button': 'Botón de cerrar navegador',
+  'What happens when you click Close in the browser toolbar.': 'Qué ocurre al pulsar Cerrar en la barra del navegador.',
+  'Ask every time': 'Preguntar siempre',
+  'Hide (keep running)': 'Ocultar (mantener activo)',
 }

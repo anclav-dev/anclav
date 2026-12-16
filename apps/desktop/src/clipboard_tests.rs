@@ -125,3 +125,13 @@ fn ephemeral_pasteboard_item_marks_concealed_and_transient_types() {
         assert!(types.iter().any(|t| t == PASTEBOARD_TRANSIENT_TYPE), "{types:?}");
     });
 }
+
+#[test]
+fn clipboard_write_rejects_payloads_over_limit() {
+    let exact = "a".repeat(CLIPBOARD_WRITE_MAX);
+    assert!(check_write_len(&exact).is_ok());
+
+    let over = "a".repeat(CLIPBOARD_WRITE_MAX + 1);
+    let err = check_write_len(&over).unwrap_err();
+    assert_eq!(err.code, Code::Clipboard);
+}

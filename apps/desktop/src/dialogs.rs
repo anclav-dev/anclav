@@ -40,7 +40,14 @@ async fn pick(app: &AppHandle, what: Pick) -> Vec<PathBuf> {
         }
         let answer: Answer = match what {
             Pick::File { title, extensions } => {
-                one(dialog.set_title(title).add_filter("", &extensions).pick_file())
+                let dialog = dialog.set_title(title);
+                // No filter for any kind: an empty one would allow none.
+                let dialog = if extensions.is_empty() {
+                    dialog
+                } else {
+                    dialog.add_filter("", &extensions)
+                };
+                one(dialog.pick_file())
             }
             Pick::Folder { title } => one(dialog.set_title(title).pick_folder()),
             Pick::Files { title } => {

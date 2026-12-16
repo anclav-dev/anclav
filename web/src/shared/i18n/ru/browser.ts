@@ -290,4 +290,10 @@ export const ruBrowser: Record<string, string> = {
   'Agent paused': 'Агент на паузе',
   'Stop agent': 'Остановить агента',
   'Resume agent': 'Возобновить агента',
+  'Hide browser (keeps running)': 'Скрыть браузер (остаётся в фоне)',
+  'Close browser?': 'Закрыть браузер?',
+  'Closing stops the browser process inside this profile. Hiding keeps all open tabs running in the background.':
+    'Закрытие остановит процесс браузера в этом профиле. Скрытие оставит все открытые вкладки работать в фоне.',
+  'Remember my choice': 'Запомнить мой выбор',
+  'Hide instead': 'Скрыть',
 }

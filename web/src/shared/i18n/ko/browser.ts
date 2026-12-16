@@ -288,4 +288,10 @@ export const koBrowser: Record<string, string> = {
   'Agent paused': '에이전트 일시 중지',
   'Stop agent': '에이전트 중지',
   'Resume agent': '에이전트 재개',
+  'Hide browser (keeps running)': '브라우저 숨기기 (백그라운드 유지)',
+  'Close browser?': '브라우저를 닫을까요?',
+  'Closing stops the browser process inside this profile. Hiding keeps all open tabs running in the background.':
+    '닫으면 이 프로필 내부의 브라우저 프로세스가 종료됩니다. 숨기면 열려 있는 모든 탭이 백그라운드에서 계속 실행됩니다.',
+  'Remember my choice': '내 선택 기억하기',
+  'Hide instead': '대신 숨기기',
 }

@@ -59,14 +59,14 @@ pub struct Moved {
 /// The secrets of one item, either kind.
 #[derive(Debug, PartialEq, Eq)]
 enum Kept {
-    Profile(ProfileSecrets),
+    Profile(Box<ProfileSecrets>),
     Server(ServerSecrets),
     Proxy(ProxySecrets),
 }
 
 fn read(v: &(impl SecretVault + ServerVault + ProxyVault), key: &MoveKey) -> Result<Kept, AdapterError> {
     Ok(match key {
-        MoveKey::Profile(k) => Kept::Profile(SecretVault::get(v, k)?),
+        MoveKey::Profile(k) => Kept::Profile(Box::new(SecretVault::get(v, k)?)),
         MoveKey::Server(id) => Kept::Server(ServerVault::get(v, id)?),
         MoveKey::Proxy(id) => Kept::Proxy(ProxyVault::get(v, id)?),
     })
@@ -87,7 +87,7 @@ fn write(
 
 fn empty(key: &MoveKey) -> Kept {
     match key {
-        MoveKey::Profile(_) => Kept::Profile(ProfileSecrets::default()),
+        MoveKey::Profile(_) => Kept::Profile(Box::default()),
         MoveKey::Server(_) => Kept::Server(ServerSecrets::default()),
         MoveKey::Proxy(_) => Kept::Proxy(ProxySecrets::default()),
     }

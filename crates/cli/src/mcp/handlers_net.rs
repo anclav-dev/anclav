@@ -1,20 +1,25 @@
 //! MCP tool handlers for `network` (exits, proxy library, reachability, ports, journal).
 //! Security invariant: never exposes proxy passwords or raw credentials, and never deletes data.
 
+use std::path::PathBuf;
+
 use anclav_app::{AppError, RuntimeStatus};
 use anclav_domain::{
-    Exit, ExitReach, HostOutcome, ProfileId, ProxyId, ProxyKind, SavedProxy, TorConfig, merge_ports,
+    DEFAULT_SSH_PORT, Exit, ExitReach, HostOutcome, ProfileId, ProxyId, ProxyKind, ProxyNames, PublicExit,
+    PublicSshExit, SavedProxy, TorConfig, merge_ports, parse_ssh_exit_url, validate_ssh_host,
 };
 use anyhow::{Context, Result, bail};
 use serde_json::{Map, Value, json};
 
 use crate::ctx::Ctx;
+use crate::exit_arg::ssh::{SshExitResolve, is_ssh_exit_url, resolve_ssh_exit};
 
-use super::protocol::{opt_limit, opt_u64, req_str, sanitize_text};
+use super::protocol::{opt_limit, opt_str, opt_u64, req_str, sanitize_text};
 
 pub(crate) fn handle_network(ctx: &Ctx, args: &Map<String, Value>) -> Result<Value> {
     match req_str(args, "action")? {
-        "set_exit" => network_set_exit(ctx, req_str(args, "id")?, req_str(args, "exit")?),
+        "set_exit" => network_set_exit(ctx, args),
+        "probe_ssh_host_key" => network_probe_ssh_host_key(args),
         "list_proxies" => network_list_proxies(ctx, opt_limit(args)?),
         "check_reach" => network_check_reach(ctx, req_str(args, "id")?),
         "ports" => network_ports(ctx, req_str(args, "id")?, opt_limit(args)?),
@@ -30,17 +35,57 @@ pub(crate) fn handle_network(ctx: &Ctx, args: &Map<String, Value>) -> Result<Val
     }
 }
 
-fn req_port(args: &Map<String, Value>) -> Result<u16> {
-    let raw = opt_u64(args, "port")?.context("missing required parameter 'port'")?;
-    let port = u16::try_from(raw).map_err(|_| anyhow::anyhow!("'port' must be 1..=65535"))?;
-    if port == 0 {
-        bail!("'port' must be 1..=65535");
-    }
-    Ok(port)
+/// Public MCP JSON representation of [`PublicSshExit`] (never includes private key or passphrase).
+pub(crate) fn ssh_exit_view(s: &PublicSshExit) -> Value {
+    let names = match s.names {
+        ProxyNames::Proxy => "proxy",
+        ProxyNames::Host => "host",
+    };
+    json!({
+        "kind": "ssh",
+        "host": s.host,
+        "port": s.port,
+        "user": s.user,
+        "fingerprint": s.fingerprint(),
+        "names": names,
+        "has_passphrase": s.has_passphrase,
+    })
 }
 
-fn network_set_exit(ctx: &Ctx, raw_id: &str, exit_spec: &str) -> Result<Value> {
-    let pid = ProfileId::try_from(raw_id)?;
+fn opt_port(args: &Map<String, Value>, key: &str) -> Result<Option<u16>> {
+    let Some(raw) = opt_u64(args, key)? else {
+        return Ok(None);
+    };
+    let port = u16::try_from(raw).map_err(|_| anyhow::anyhow!("'{key}' must be 1..=65535"))?;
+    if port == 0 {
+        bail!("'{key}' must be 1..=65535");
+    }
+    Ok(Some(port))
+}
+
+fn req_port(args: &Map<String, Value>) -> Result<u16> {
+    opt_port(args, "port")?.context("missing required parameter 'port'")
+}
+
+fn network_probe_ssh_host_key(args: &Map<String, Value>) -> Result<Value> {
+    let host = req_str(args, "host")?;
+    validate_ssh_host(host)?;
+    let port = opt_port(args, "port")?.unwrap_or(DEFAULT_SSH_PORT);
+    let probed = anclav_net::probe_ssh_host_key(host, port)?;
+    Ok(json!({
+        "key_type": probed.key_type,
+        "host_key": probed.host_key,
+        "fingerprint": probed.fingerprint,
+    }))
+}
+
+fn network_set_exit(ctx: &Ctx, args: &Map<String, Value>) -> Result<Value> {
+    let pid = ProfileId::try_from(req_str(args, "id")?)?;
+    let exit_spec = match opt_str(args, "exit")? {
+        Some(spec) => spec,
+        None if opt_str(args, "ssh_server")?.is_some() => "ssh",
+        None => bail!("missing required parameter 'exit'"),
+    };
     let updated = if exit_spec == "none" {
         ctx.prepare_secrets_noninteractive()?;
         ctx.profile_service().set_exit(&pid, &Exit::None)?
@@ -56,15 +101,95 @@ fn network_set_exit(ctx: &Ctx, raw_id: &str, exit_spec: &str) -> Result<Value> {
         ctx.prepare_secrets_noninteractive()?;
         ctx.profile_service()
             .set_saved_exit(&pid, &proxy_id, &ctx.proxies)?
+    } else if exit_spec.eq_ignore_ascii_case("ssh") || is_ssh_exit_url(exit_spec) {
+        let exit = build_mcp_ssh_exit(ctx, exit_spec, args)?;
+        ctx.prepare_secrets_noninteractive()?;
+        ctx.profile_service().set_exit(&pid, &exit)?
     } else {
         bail!(
-            "exit must be 'none', 'system', 'tor', or 'saved:<proxy_id>' (raw credentials are not accepted via MCP)"
+            "exit must be 'none', 'system', 'tor', 'saved:<proxy_id>', 'ssh', or 'ssh://user@host[:port]' \
+             (raw proxy credentials are not accepted via MCP)"
         );
     };
-    Ok(json!({
-        "id": updated.id.as_str(),
-        "exit": updated.exit.to_string(),
-    }))
+    let mut out = Map::new();
+    out.insert("id".into(), json!(updated.id.as_str()));
+    out.insert("exit".into(), json!(updated.exit.to_string()));
+    if let PublicExit::Ssh(s) = &updated.exit {
+        out.insert("exit_detail".into(), ssh_exit_view(s));
+    }
+    Ok(Value::Object(out))
+}
+
+fn build_mcp_ssh_exit(ctx: &Ctx, exit_spec: &str, args: &Map<String, Value>) -> Result<Exit> {
+    let ssh_server = opt_str(args, "ssh_server")?;
+    let ssh_host = opt_str(args, "ssh_host")?;
+    let ssh_user = opt_str(args, "ssh_user")?;
+    let ssh_port = opt_port(args, "ssh_port")?;
+    let ssh_host_key = opt_str(args, "ssh_host_key")?;
+    let ssh_key_file = opt_str(args, "ssh_key_file")?
+        .map(validate_mcp_file_path)
+        .transpose()?;
+    let ssh_passphrase_file = opt_str(args, "ssh_passphrase_file")?
+        .map(validate_mcp_file_path)
+        .transpose()?;
+    let names = match opt_str(args, "names")? {
+        None | Some("proxy") => ProxyNames::Proxy,
+        Some("host") => ProxyNames::Host,
+        Some(other) => bail!("'names' must be 'proxy' or 'host', got '{other}'"),
+    };
+    // A saved server's key only ever goes to that server's own endpoint and
+    // pinned host key: an agent cannot point it at another host.
+    if ssh_server.is_some()
+        && (is_ssh_exit_url(exit_spec)
+            || ssh_host.is_some()
+            || ssh_user.is_some()
+            || ssh_port.is_some()
+            || ssh_host_key.is_some()
+            || ssh_key_file.is_some()
+            || ssh_passphrase_file.is_some())
+    {
+        bail!(
+            "ssh_server uses the saved server's own endpoint, host key, and key: \
+             do not combine it with an ssh:// URL, ssh_host, ssh_user, ssh_port, ssh_host_key, \
+             ssh_key_file, or ssh_passphrase_file"
+        );
+    }
+    let endpoint_override = if is_ssh_exit_url(exit_spec) {
+        if ssh_host.is_some() || ssh_user.is_some() || ssh_port.is_some() {
+            bail!("do not combine an ssh:// URL with ssh_host, ssh_user, or ssh_port");
+        }
+        Some(parse_ssh_exit_url(exit_spec)?)
+    } else if ssh_server.is_some() {
+        None
+    } else {
+        let host = ssh_host.context("missing required parameter 'ssh_host'")?;
+        let user = ssh_user.context("missing required parameter 'ssh_user'")?;
+        let port = ssh_port.unwrap_or(DEFAULT_SSH_PORT);
+        Some((user.to_owned(), host.to_owned(), port))
+    };
+    let opts = SshExitResolve {
+        endpoint_override,
+        ssh_server,
+        ssh_key: ssh_key_file.as_deref(),
+        ssh_passphrase_file: ssh_passphrase_file.as_deref(),
+        ssh_host_key,
+        trust_host_key: false,
+        names,
+        interactive: false,
+        home_override: None,
+    };
+    resolve_ssh_exit(Some(ctx), &opts)
+}
+
+fn validate_mcp_file_path(raw: &str) -> Result<PathBuf> {
+    if raw.is_empty() || raw.chars().any(char::is_control) {
+        bail!("file path must not be empty or contain control characters");
+    }
+    let path = PathBuf::from(raw);
+    if !path.is_absolute() {
+        bail!("file path must be an absolute host path");
+    }
+    Ok(path)
 }
 
 fn network_list_proxies(ctx: &Ctx, limit: usize) -> Result<Value> {

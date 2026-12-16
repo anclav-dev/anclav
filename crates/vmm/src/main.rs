@@ -118,6 +118,8 @@ fn run() -> Result<()> {
             return Err(e);
         }
     };
+    let _exit_guard = network::exit_guard();
+    anclav_net::reap_orphan_ssh_tunnel(&run_dir.join(anclav_net::SSH_EXIT_PID_FILE));
     fs::rename(&offered, run_dir.join(SPEC_FILE)).context("keep the spec")?;
     fs::write(run_dir.join(PID_FILE), std::process::id().to_string())?;
     let board = Arc::new(StatusBoard::new(run_dir.join(STATUS_FILE)));
@@ -134,7 +136,7 @@ fn run() -> Result<()> {
 
 /// What the runtime wrote on stdin before closing it.
 fn read_secrets() -> Result<VmSecrets> {
-    let mut text = Vec::new();
+    let mut text = zeroize::Zeroizing::new(Vec::new());
     std::io::stdin()
         .take(SECRETS_MAX)
         .read_to_end(&mut text)
@@ -142,7 +144,9 @@ fn read_secrets() -> Result<VmSecrets> {
     VmSecrets::parse(&text).map_err(anyhow::Error::msg)
 }
 
-const SECRETS_MAX: u64 = 64 * 1024;
+/// Room for a JSON-escaped 64 KiB `SSH` exit key and its passphrase next to the
+/// entry hop's and the sessions' secrets.
+const SECRETS_MAX: u64 = 256 * 1024;
 
 #[cfg(debug_assertions)]
 type ConfiguredVm = (Krun, Option<debug_console::DebugConsole>);

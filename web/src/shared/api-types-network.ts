@@ -3,7 +3,7 @@
    it lets the agents through (`apps/desktop/src/reach.rs`). */
 import type { CoreErrorData } from './core-error-types'
 
-export type ExitKind = 'none' | 'system' | 'http' | 'socks5' | 'wireguard' | 'tor'
+export type ExitKind = 'none' | 'system' | 'http' | 'socks5' | 'wireguard' | 'tor' | 'ssh'
 
 /** Fail-closed exit lock mode (`crates/domain/src/exit_pin.rs`). */
 export type ExitPinMode = 'off' | 'ip' | 'country'
@@ -24,6 +24,45 @@ export type PinMismatch = {
 /** Who resolves site names for a proxy exit. */
 export type ProxyNames = 'proxy' | 'host'
 
+/** Public view of an SSH proxy exit (`crates/domain`, `apps/desktop`). Never carries private key or passphrase. */
+export interface SshExitView {
+  host: string
+  port: number
+  user: string
+  hostKey: string
+  fingerprint: string
+  names: ProxyNames
+  hasPassphrase: boolean
+}
+
+/** Result of probing an SSH server's public host key for explicit TOFU confirmation. */
+export interface ProbedSshHostKeyView {
+  keyType: string
+  hostKey: string
+  fingerprint: string
+}
+
+/** Public connection metadata prefilled from a saved remote server; private key stays inside Rust. */
+export interface ServerSshPrefillView {
+  serverId: string
+  host: string
+  port: number
+  user: string
+  hostKey?: string
+  fingerprint?: string
+  keySourceLabel: string
+}
+
+/** Native SSH proxy exit helper commands (`apps/desktop/src/exits.rs`). */
+export type SshExitApi = {
+  /** Probes an SSH host's public host key for explicit TOFU confirmation before saving. */
+  probeSshExitHostKey(host: string, port: number): Promise<ProbedSshHostKeyView>
+  /** Opens a native file dialog to pick an OpenSSH/PEM private key file; `null` if cancelled. */
+  pickSshExitKeyFile(): Promise<string | null>
+  /** Returns public SSH connection fields from a saved server so its key stays inside Rust. */
+  serverSshExitPrefill(serverId: string): Promise<ServerSshPrefillView>
+}
+
 /** The profile's network exit as the UI may show it: never a password or key. */
 export type ExitView = {
   kind: ExitKind
@@ -41,6 +80,8 @@ export type ExitView = {
   savedProxyName?: string
   /** Optional Tor bridge lines when `kind === 'tor'`. */
   bridges?: string[]
+  /** Public SSH exit fields when `kind === 'ssh'`. */
+  ssh?: SshExitView
 }
 
 /** A network exit as the page sends it. An empty password keeps the saved one. */
@@ -51,6 +92,13 @@ export type ExitInput = {
   password?: string
   names?: ProxyNames
   bridges?: string[]
+  host?: string
+  port?: number
+  hostKey?: string
+  privateKey?: string
+  passphrase?: string
+  clearPassphrase?: boolean
+  fromServerId?: string
 }
 
 /** A pasted proxy line read: no `kind` when it names no type (the chosen one stays). */

@@ -187,6 +187,7 @@ impl MachineRuntime for KrunRuntime {
             return Err(format!("{id} is already running").into());
         }
         Self::cleanup_mux_socket(&dir);
+        Self::reap_orphan_ssh_tunnel(&dir);
         // This start's own spec and log: another start racing this one cannot
         // overwrite the running machine's (the VMM with the lock adopts them).
         let own = format!("{}-{}", std::process::id(), unique());
@@ -227,9 +228,10 @@ impl MachineRuntime for KrunRuntime {
             if let Some(code) = child.try_wait()? {
                 return Err(failed(format!("anclav-vmm exited ({code})")));
             }
-            if t.elapsed() > SPAWN_TIMEOUT {
+            if t.elapsed() > vmm_process::spawn_timeout(plan, SPAWN_TIMEOUT) {
                 let _ = child.kill();
                 let _ = child.wait();
+                Self::reap_orphan_ssh_tunnel(&dir);
                 return Err(failed("anclav-vmm did not open its control socket".into()));
             }
             sleep(POLL);

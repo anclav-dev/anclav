@@ -1,7 +1,8 @@
 /* The browser preview's servers: one that passed its check, one without KVM
    behind a proxy, kept in memory. */
 import type {
-  DiscoveredSshHostView, ExitView, PickedWireGuardView, RouteInput, ServerRestartNotice, ServerView, ServersApi,
+  DiscoveredSshHostView, ExitInput, ExitView, PickedWireGuardView, RouteInput, ServerRestartNotice,
+  ServerView, ServersApi, SshExitApi, UpdateServer,
 } from './api-types'
 import { CoreError } from './core-errors'
 
@@ -10,7 +11,48 @@ const FACTS = {
   freeGib: 180, systemdUser: true, gocryptfs: false, swap: false, part: null,
 }
 const SAMPLE_WG = { endpoint: 'vpn.example.net:51820', address: '10.66.0.2/32' }
+const MOCK_SSH_HOST_KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMockPreviewKey00000000000000000000000000'
+const MOCK_SSH_FINGERPRINT = 'SHA256:MockPreviewEd25519HostKeyFingerprint42'
+const MOCK_SSH_PRIVATE_KEY = [
+  '-----BEGIN OPENSSH PRIVATE KEY-----',
+  'b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW',
+  'QyNTUxOQAAACBPreviewOnlyMockOpenSshKeyMaterialDoNotUse0000000000000000',
+  '-----END OPENSSH PRIVATE KEY-----',
+].join('\n')
 const pendingWg = new Map<string, { endpoint: string; address: string }>()
+
+/** Converts a preview `setExit` input into the stored `ExitView` so preview mode works interactively. */
+export function previewExitViewOf(input: ExitInput, prev?: ExitView): ExitView {
+  if (input.kind === 'none' || input.kind === 'system') return { kind: input.kind, hasPassword: false }
+  if (input.kind === 'tor') return { kind: 'tor', hasPassword: false, bridges: input.bridges ?? [] }
+  if (input.kind === 'ssh') {
+    const prevSsh = prev?.kind === 'ssh' ? prev.ssh : undefined
+    const hasPassphrase = input.clearPassphrase ? false : Boolean(input.passphrase || prevSsh?.hasPassphrase)
+    const hostKey = input.hostKey?.trim() || prevSsh?.hostKey || MOCK_SSH_HOST_KEY
+    const fingerprint = hostKey === prevSsh?.hostKey ? prevSsh.fingerprint : MOCK_SSH_FINGERPRINT
+    return {
+      kind: 'ssh',
+      hasPassword: false,
+      ssh: {
+        host: input.host?.trim() || prevSsh?.host || '',
+        port: input.port ?? prevSsh?.port ?? 22,
+        user: input.user?.trim() || prevSsh?.user || '',
+        hostKey,
+        fingerprint,
+        names: input.names ?? prevSsh?.names ?? 'proxy',
+        hasPassphrase,
+      },
+    }
+  }
+  const keepsPassword = Boolean(prev?.hasPassword && (input.user ?? '') === (prev.user ?? ''))
+  return {
+    kind: input.kind,
+    endpoint: input.endpoint,
+    user: input.user || undefined,
+    hasPassword: Boolean(input.password) || keepsPassword,
+    names: input.names ?? 'proxy',
+  }
+}
 
 function routeViewOf(route: RouteInput): ExitView {
   if (route.kind === 'wireguard') {
@@ -71,6 +113,54 @@ const SAMPLE_DISCOVERED: DiscoveredSshHostView[] = [
   { alias: 'gpu-node', host: '198.51.100.88', port: 2222, user: null },
 ]
 
+function applyServerUpdate(id: string, input: UpdateServer): ServerView {
+  const prev = find(id)
+  const hostOrPortChanged = prev.host !== input.host || prev.port !== input.port
+  const connectionChanged = hostOrPortChanged || prev.user !== input.user || input.key.kind !== 'keep'
+  const ownKey = input.key.kind === 'keep'
+    ? prev.ownKey
+    : input.key.kind === 'own'
+      ? input.key.name
+      : null
+  const publicKey = input.key.kind === 'keep'
+    ? prev.publicKey
+    : input.key.kind === 'own'
+      ? null
+      : 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIRotatedPreviewKey'
+  return change(id, {
+    name: input.name || input.host,
+    host: input.host,
+    port: input.port,
+    user: input.user,
+    isRoot: input.user === 'root',
+    ownKey,
+    publicKey,
+    ...(hostOrPortChanged ? { hostKey: undefined } : {}),
+    ...(connectionChanged ? {
+      health: { state: 'unchecked', hop: null, reason: null, facts: null, problems: [] },
+      defaultMode: undefined,
+      supportsMicroVm: undefined,
+      supportsDirectHost: undefined,
+      directProblems: undefined,
+      usable: false,
+      installable: false,
+    } : {}),
+  })
+}
+
+function applyServerCheck(id: string): ServerView {
+  const s = find(id)
+  const facts = s.health.facts ?? { ...FACTS, machine: 'aarch64', kvm: 'usable', part: null }
+  return change(id, {
+    health: { state: 'checked', hop: null, reason: null, facts, problems: s.health.problems },
+    supportsMicroVm: s.supportsMicroVm ?? true,
+    supportsDirectHost: s.supportsDirectHost ?? true,
+    directProblems: s.directProblems ?? [],
+    usable: true,
+    installable: true,
+  })
+}
+
 export function previewServersApi(later: <T>(value: T) => Promise<T>): ServersApi {
   return {
     listServers: () => later(servers),
@@ -91,7 +181,8 @@ export function previewServersApi(later: <T>(value: T) => Promise<T>): ServersAp
       servers = [...servers, added]
       return later(added)
     },
-    checkServer: id => later(change(id, {})),
+    updateServer: (id, input) => later(applyServerUpdate(id, input)),
+    checkServer: id => later(applyServerCheck(id)),
     removeServer: id => {
       servers = servers.filter(s => s.id !== id)
       const next = restarts.filter(n => n.serverId !== id)
@@ -159,6 +250,35 @@ export function previewServersApi(later: <T>(value: T) => Promise<T>): ServersAp
     onServerRestarts: listener => {
       restartListeners.add(listener)
       return () => { restartListeners.delete(listener) }
+    },
+  }
+}
+
+export function previewSshExitApi(later: <T>(value: T) => Promise<T>): SshExitApi {
+  return {
+    probeSshExitHostKey(host, port) {
+      if (!host.trim() || port < 1 || port > 65535) {
+        return Promise.reject(new CoreError({ kind: 'invalid', code: 'proxyAddress' }))
+      }
+      return later({
+        keyType: 'ssh-ed25519',
+        hostKey: MOCK_SSH_HOST_KEY,
+        fingerprint: MOCK_SSH_FINGERPRINT,
+      })
+    },
+    pickSshExitKeyFile: () => later(MOCK_SSH_PRIVATE_KEY),
+    serverSshExitPrefill(serverId) {
+      const s = find(serverId)
+      const fp = s.hostKey?.includes('SHA256:') ? s.hostKey.split(' ').pop() : MOCK_SSH_FINGERPRINT
+      return later({
+        serverId: s.id,
+        host: s.host,
+        port: s.port,
+        user: s.user,
+        hostKey: MOCK_SSH_HOST_KEY,
+        fingerprint: fp ?? MOCK_SSH_FINGERPRINT,
+        keySourceLabel: s.ownKey ? `~/.ssh/${s.ownKey}` : '~/.ssh/id_ed25519',
+      })
     },
   }
 }
