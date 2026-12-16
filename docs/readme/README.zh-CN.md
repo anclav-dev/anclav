@@ -16,7 +16,7 @@
 <h2 align="center">面向 AI 代理的私密 Linux microVM。</h2>
 
 <p align="center">
-  开源。在 macOS 与 Linux 上以 ~0.5 秒启动的 Debian 13 microVM 运行编码代理或隔离浏览器：每个配置独立 fail-closed 网络、宿主机 API 密钥仅驻留 RAM、对宿主机零访问。
+  开源。在 macOS 与 Linux 上以 ~0.5 秒启动的 Debian 13 microVM 运行编码代理或隔离浏览器：每个配置独立 fail-closed 网络、每个配置独立浏览器、对宿主机零访问。
 </p>
 
 <h3 align="center"><a href="https://anclav.sh/zh/download/"><ins>下载 anclav</ins></a> &nbsp;·&nbsp; <a href="https://anclav.sh/zh/privacy/"><ins>隔离浏览器</ins></a> &nbsp;·&nbsp; <a href="https://docs.anclav.sh/zh/"><ins>文档 →</ins></a></h3>
@@ -34,11 +34,15 @@
 <tr>
 <td width="50%" valign="middle">
 
-### ~0.5 秒启动 Debian 13 microVM
+### 一个代理，一台机器。
 
-每个配置基于 Ed25519 签名的 `arm64`/`x86_64` Debian 13 镜像（[anclav-dev/anclav-images](https://github.com/anclav-dev/anclav-images)），在 Apple Hypervisor.framework（Apple Silicon）或原生 Linux KVM（`x86_64` 与 `arm64`）上运行独立 Linux 6.12 内核：~79 MiB 写时复制增量、0.03% 空闲 CPU 以及实时 16 KiB 内存回收。
+每个配置文件约 0.5 s 即可启动自己的 Debian 13 microVM，一台设备上可同时运行多个。
 
-[架构](https://docs.anclav.sh/zh/architecture/) · [对比 →](https://anclav.sh/zh/comparisons/)
+- **约 0.5 s 冷启动。** 在 Apple Silicon 或 Linux KVM 上，每个配置文件都有独立的 Linux 内核。
+- **每个配置文件约 79 MiB。** 写时复制磁盘加上 16 KiB 粒度的内存实时回收，同时运行五台也很轻。
+- **加密，随时可恢复。** AES-256 磁盘加密，快照与克隆一键完成。
+
+[了解更多 →](https://docs.anclav.sh/zh/architecture/)
 
 </td>
 <td width="50%">
@@ -48,11 +52,14 @@
 <tr>
 <td width="50%" valign="middle">
 
-### 每个配置独立 Fail-Closed 网络
+### 每个环境独立网络，零泄漏。
 
-独立用户态 smoltcp 网络栈：支持 WireGuard、SOCKS5、SSH、HTTP、Tor 链或完全离线（`--exit none`），内置 **Quick proxy** 一行粘贴或预设列表即时切换。默认阻断局域网与 IPv6；隧道中断即 fail-closed 停流，`0 leaks` 且 `0 B` 回退到宿主机。
+WireGuard、SOCKS5、SSH、HTTP、Tor 或离线。断线即停流，绝不回落。
 
-[网络架构](https://docs.anclav.sh/zh/network-exits/) · [安全模型 →](https://docs.anclav.sh/zh/security-model/)
+- **每台 VM 独立出口。** 独立配置 WireGuard、SOCKS5、SSH、HTTP、Tor 或离线与私有 DNS。
+- **严格断线阻断。** 出口断开即刻停止出站流量，绝不回落至宿主机网络。
+
+[了解更多 →](https://docs.anclav.sh/zh/network-exits/)
 
 </td>
 <td width="50%">
@@ -62,39 +69,15 @@
 <tr>
 <td width="50%" valign="middle">
 
-### 通过 vsock:22 继续使用你的编辑器
+### 只需登录一次，就在 VM 里。
 
-在本地编辑器或终端中一键通过本地 virtio-vsock 打开任意隔离项目，全程零开放 TCP 端口。
+内置 Camoufox 浏览器走配置文件自己的网络出口，订阅账号直接登录，无需另付 API 费用。
 
-[编辑器与 SSH →](https://docs.anclav.sh/zh/ssh-and-workspaces/)
+- **订阅账号登录。** Claude、ChatGPT、Cursor 等服务都通过配置文件内的浏览器登录。
+- **密码库与 2FA 自动填充。** 密码和 TOTP 验证码保存在宿主机上，一键填入。
+- **每个配置文件身份独立。** 每个配置文件都有独立的硬件标识、字体和网络出口。
 
-</td>
-<td width="50%">
-  <a href="https://docs.anclav.sh/zh/ssh-and-workspaces/"><picture><source srcset="../../.github/assets/features/editors.webp" type="image/webp"><img src="../../.github/assets/features/editors.png" alt="anclav 控制中心动画演示：通过 virtio-vsock 在本地编辑器中一键打开隔离项目" width="100%" /></picture></a>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="middle">
-
-### 纯 RAM 密钥与安全双向同步
-
-API 密钥保留在宿主机密钥库（默认位于 `~/.config/anclav/keys` 的 `0600` 密钥文件，在全新 macOS 上零 Keychain 弹窗；可选 macOS Keychain、通过 `secret-tool` 的 Linux Secret Service、1Password `anclav` 或 Bitwarden `anclav`），仅在启动时注入访客会话内存（磁盘 0 B 写入）。BLAKE3 双向同步自动拦截 `.git/hooks` 和 `.mcp.json` 等待人工审核。
-
-[密钥库](https://docs.anclav.sh/zh/secrets-and-proxy/) · [请求日志 →](https://docs.anclav.sh/zh/ssh-and-workspaces/)
-
-</td>
-<td width="50%">
-  <a href="https://docs.anclav.sh/zh/ssh-and-workspaces/"><picture><source srcset="../../.github/assets/features/sync.webp" type="image/webp"><img src="../../.github/assets/features/sync.png" alt="anclav 项目同步动画演示：展开同步仓库并审查被拦截的 .git/hooks 差异" width="100%" /></picture></a>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="middle">
-
-### 内置隔离浏览器与设备身份
-
-在同一配置网络出口下运行内置 Camoufox 完成 OAuth 登录或独立私密浏览，配备按虚拟机独立的硬件身份（`MIDR_EL1`、系统字体 ISO、时区/语言）与本地 XChaCha20 Vault + TOTP。
-
-[隔离浏览器](https://anclav.sh/zh/privacy/) · [文档 →](https://docs.anclav.sh/zh/device-persona-and-browser/)
+[了解更多 →](https://docs.anclav.sh/zh/device-persona-and-browser/)
 
 </td>
 <td width="50%">
@@ -104,43 +87,57 @@ API 密钥保留在宿主机密钥库（默认位于 `~/.config/anclav/keys` 的
 <tr>
 <td width="50%" valign="middle">
 
-### 通过 MCP 控制虚拟机与浏览器
+### 保留熟悉编辑器，隔离每个代理。
 
-7 个宿主机侧 MCP 工具与 `anclav browser` CLI 统一管理隔离配置、出口网络、模块，并通过 `view.sock` 对内置 Camoufox 浏览器执行原生 RFB/X11 共享窗口控制（`isTrusted: true`，零 WebDriver/CDP）。按配置单独开启，并支持一键 `Stop agent` 立即中止。
+用 Orca、T3 Code、VS Code、Claude Desktop 或任意 SSH 客户端连接，代理则在自己的 microVM 中运行。
 
-[MCP 服务](https://docs.anclav.sh/zh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp) · [智能体指南 →](https://anclav.sh/agent.md)
+- **vsock SSH，0 开放端口。** 自动写入 \~/.ssh/config，没有任何监听中的 TCP 端口。
+- **BLAKE3 双向同步。** 代码改动毫秒级同步，不直接挂载宿主机目录。
+- **高风险改动先拦下。** .git/hooks、.mcp.json 和编辑器任务需经你审核才会生效。
+
+兼容 Orca · T3 Code · VS Code · Claude Desktop · herdr · 任意 SSH 客户端
+
+[了解更多 →](https://docs.anclav.sh/zh/ssh-and-workspaces/)
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/zh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-browser.webp" type="image/webp"><img src="../../.github/assets/features/mcp-browser.png" alt="anclav 动画演示：在浏览器设置中开启 Allow AI agent control，打开显示 Agent active 的 Camoufox 并点击 Stop agent" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/zh/ssh-and-workspaces/"><picture><source srcset="../../.github/assets/features/editors.webp" type="image/webp"><img src="../../.github/assets/features/editors.png" alt="anclav 控制中心动画演示：通过 virtio-vsock 在本地编辑器中一键打开隔离项目" width="100%" /></picture></a>
+  <br />
+  <a href="https://docs.anclav.sh/zh/ssh-and-workspaces/"><picture><source srcset="../../.github/assets/features/sync.webp" type="image/webp"><img src="../../.github/assets/features/sync.png" alt="anclav 项目同步动画演示：展开同步仓库并审查被拦截的 .git/hooks 差异" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
 <td width="50%" valign="middle">
 
-### 离线 host-build 与 anclav CLI
+### 把繁重任务交给服务器。
 
-桌面端全部能力均可通过单一 Rust CLI 编排。需要 Xcode 或原生 macOS 构建时，`host-build` 在宿主机确认后于离线 Seatbelt 沙箱中通过 `vsock:7003` 执行构建。
+在任意 Linux VPS 上全天候运行配置文件：有 KVM 用完整 microVM，没有则用 Direct 模式。
 
-[CLI 参考](https://docs.anclav.sh/zh/cli-reference/) · [Host Build →](https://docs.anclav.sh/zh/ssh-and-workspaces/)
+- **KVM microVM。** 同样隔离的配置文件，只是运行在你的服务器上。
+- **Direct VPS。** 没有 KVM？一台 VPS 就是一个配置文件，带浏览器、端口和请求日志。
+- **瘦客户端。** 无需本地镜像即可使用。
 
-</td>
-<td width="50%">
-  <a href="https://docs.anclav.sh/zh/cli-reference/"><picture><source srcset="../../.github/assets/features/cli.webp" type="image/webp"><img src="../../.github/assets/features/cli.png" alt="anclav Host Build Bridge 动画演示：复制 host-build cargo test 并批准同步项目在离线 Seatbelt 中构建" width="100%" /></picture></a>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="middle">
-
-### 远程 Linux 服务器（KVM 与 Direct VPS）
-
-连接任意 `x86_64` 或 `arm64` Linux VPS：带 `/dev/kvm` 的主机（`--mode vm`）可在单台服务器上运行多个 24/7 加密 microVM；无 KVM 的普通 VPS 自动支持 **Direct VPS 模式**（`--mode direct`，`1 台 VPS = 1 个配置`），提供宿主机 RAM `vault_proxy`（VPS 磁盘 `0 B`）、终端、文件、`.git/hooks` 隔离审查、浏览器、端口、进程、请求日志与 `anclav mcp`。支持 **Thin Client** 模式，无需下载本地镜像。
-
-[远程服务器 →](https://docs.anclav.sh/zh/remote-servers/)
+[了解更多 →](https://docs.anclav.sh/zh/remote-servers/)
 
 </td>
 <td width="50%">
   <a href="https://docs.anclav.sh/zh/remote-servers/"><picture><source srcset="../../.github/assets/features/remote-kvm.webp" type="image/webp"><img src="../../.github/assets/features/remote-kvm.png" alt="anclav 远程服务器动画演示：展示 eu-arm-01 KVM microVM 与 ch-vps-02 Direct VPS，展开 KVM 主机并执行健康检查" width="100%" /></picture></a>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### 让代理来操作 anclav。
+
+通过本地 MCP 连接 Claude Code、Codex 或 Antigravity，也可以用 CLI 脚本管理同样的配置文件。
+
+[了解更多 →](https://docs.anclav.sh/zh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)
+
+</td>
+<td width="50%">
+  <a href="https://docs.anclav.sh/zh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-browser.webp" type="image/webp"><img src="../../.github/assets/features/mcp-browser.png" alt="anclav 动画演示：在浏览器设置中开启 Allow AI agent control，打开显示 Agent active 的 Camoufox 并点击 Stop agent" width="100%" /></picture></a>
+  <br />
+  <a href="https://docs.anclav.sh/zh/cli-reference/"><picture><source srcset="../../.github/assets/features/cli.webp" type="image/webp"><img src="../../.github/assets/features/cli.png" alt="anclav Host Build Bridge 动画演示：复制 host-build cargo test 并批准同步项目在离线 Seatbelt 中构建" width="100%" /></picture></a>
 </td>
 </tr>
 </table>
@@ -251,7 +248,7 @@ anclav ssh work
 - [x] **macOS 15+ (Apple Silicon)**：桌面应用 + Rust CLI、~0.5 秒 Debian 13 microVM、smoltcp fail-closed 网络、Camoufox + Vault、BLAKE3 同步、`host-build`、`anclav mcp`
 - [x] **Linux 桌面端与 CLI（`x86_64` 与 `arm64`）**：原生 KVM 支持（`.AppImage`、`.deb`、CLI 压缩包、`curl -fsSL https://anclav.sh/install.sh | sh`）
 - [x] **7 个 MCP 工具与 `anclav browser` CLI**：基于 `view.sock` 的原生 RFB/X11 浏览器控制（`isTrusted: true`、零 WebDriver/CDP、按配置开启、一键 `Stop agent`）
-- [x] **远程 Linux 服务器+ Thin Client**：支持任意 `x86_64` 或 `arm64` Linux VPS，提供 KVM microVM（`--mode vm`）与 Direct VPS（`--mode direct`，`1 VPS = 1 配置`，宿主机 RAM `vault_proxy`，VPS 磁盘 `0 B`，含终端、文件、`.git/hooks` 隔离审查、浏览器、端口、进程、请求日志与 `anclav mcp`），无需下载本地镜像
+- [x] **远程 Linux 服务器+ Thin Client**：支持任意 `x86_64` 或 `arm64` Linux VPS，提供 KVM microVM（`--mode vm`）与 Direct VPS（`--mode direct`，`1 VPS = 1 配置`，含终端、文件、`.git/hooks` 隔离审查、浏览器、端口、进程、请求日志与 `anclav mcp`），无需下载本地镜像
 - [ ] **Windows 桌面应用与 CLI**（规划中）
 - [ ] **硬件机密虚拟机（AMD SEV-SNP / Intel TDX）**（规划中）
 - [ ] **远程 KVM `127.0.0.1` 端口桥接**（本地与 Direct VPS 已支持）（规划中）

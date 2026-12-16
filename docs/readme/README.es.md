@@ -16,7 +16,7 @@
 <h2 align="center">MicroVMs Linux privadas para agentes de IA.</h2>
 
 <p align="center">
-  Open source. Ejecuta agentes de código o un navegador aislado dentro de microVMs Debian 13 en ~0.5 s en macOS y Linux: red fail-closed por perfil, claves del host solo en RAM y cero acceso a tu máquina anfitriona.
+  Open source. Ejecuta agentes de código o un navegador aislado dentro de microVMs Debian 13 en ~0.5 s en macOS y Linux: red fail-closed por perfil, navegador propio por perfil y cero acceso a tu máquina anfitriona.
 </p>
 
 <h3 align="center"><a href="https://anclav.sh/es/download/"><ins>Descargar anclav</ins></a> &nbsp;·&nbsp; <a href="https://anclav.sh/es/privacy/"><ins>Navegador privado</ins></a> &nbsp;·&nbsp; <a href="https://docs.anclav.sh/es/"><ins>Documentación →</ins></a></h3>
@@ -34,11 +34,15 @@
 <tr>
 <td width="50%" valign="middle">
 
-### MicroVMs Debian 13 en ~0.5 s
+### Un agente. Una máquina.
 
-Cada perfil arranca su propio kernel Linux 6.12 desde imágenes Debian 13 `arm64`/`x86_64` firmadas con Ed25519 ([anclav-dev/anclav-images](https://github.com/anclav-dev/anclav-images)) en Apple Hypervisor.framework (Apple Silicon) o Linux KVM nativo (`x86_64` y `arm64`) con deltas copy-on-write de ~79 MiB, 0.03% de CPU en reposo y recuperación de RAM en vivo de 16 KiB.
+Cada perfil arranca su propia microVM Debian 13 en \~0.5 s. Ejecuta varias a la vez en un solo dispositivo.
 
-[Arquitectura](https://docs.anclav.sh/es/architecture/) · [Comparativas →](https://anclav.sh/es/comparisons/)
+- **Arranque en \~0.5 s.** Un kernel Linux propio por perfil en Apple Silicon o Linux KVM.
+- **\~79 MiB por perfil.** Discos copy-on-write y recuperación de RAM en bloques de 16 KiB: cinco VM siguen ligeras.
+- **Cifrado y restaurable.** Discos AES-256, snapshots y clones con un clic.
+
+[Más información →](https://docs.anclav.sh/es/architecture/)
 
 </td>
 <td width="50%">
@@ -48,11 +52,14 @@ Cada perfil arranca su propio kernel Linux 6.12 desde imágenes Debian 13 `arm64
 <tr>
 <td width="50%" valign="middle">
 
-### Red fail-closed por perfil
+### Red propia por VM. Cero fugas.
 
-Cada VM tiene su propia pila de red smoltcp en espacio de usuario: WireGuard, SOCKS5, SSH, HTTP, cadenas Tor o totalmente offline (`--exit none`), con **Quick proxy** para pegar o elegir proxies guardados al instante. LAN privada e IPv6 bloqueados; si el túnel cae, el tráfico se detiene en fail-closed con `0 leaks` y `0 B` vía host.
+WireGuard, SOCKS5, SSH, HTTP, Tor u offline. Si cae, el tráfico se detiene.
 
-[Redes](https://docs.anclav.sh/es/network-exits/) · [Modelo de seguridad →](https://docs.anclav.sh/es/security-model/)
+- **Salida dedicada por VM.** WireGuard, SOCKS5, SSH, HTTP, Tor u offline independiente con DNS privado.
+- **Fail-closed estricto.** Si una salida cae, el tráfico se detiene sin volver al host.
+
+[Más información →](https://docs.anclav.sh/es/network-exits/)
 
 </td>
 <td width="50%">
@@ -62,39 +69,15 @@ Cada VM tiene su propia pila de red smoltcp en espacio de usuario: WireGuard, SO
 <tr>
 <td width="50%" valign="middle">
 
-### Usa tu editor sobre vsock:22
+### Inicia sesión una vez. Dentro de la VM.
 
-Abre cualquier proyecto aislado en 1 clic desde tu editor o terminal local sobre virtio-vsock local sin puertos TCP abiertos.
+El navegador Camoufox integrado usa la red del propio perfil, así que el acceso con tu suscripción funciona sin pagar API.
 
-[Editores y SSH →](https://docs.anclav.sh/es/ssh-and-workspaces/)
+- **Acceso con suscripción.** Claude, ChatGPT, Cursor y otros inician sesión desde el navegador del perfil.
+- **Vault y autocompletado 2FA.** Contraseñas y códigos TOTP se quedan en el host y se rellenan con un clic.
+- **Identidad limpia por perfil.** Identidad de hardware, fuentes y salida de red propias para cada perfil.
 
-</td>
-<td width="50%">
-  <a href="https://docs.anclav.sh/es/ssh-and-workspaces/"><picture><source srcset="../../.github/assets/features/editors.webp" type="image/webp"><img src="../../.github/assets/features/editors.png" alt="Demo animada de anclav Control Hub abriendo un proyecto aislado en un editor local sobre virtio-vsock" width="100%" /></picture></a>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="middle">
-
-### Claves solo en RAM y sincronización segura
-
-Las claves API permanecen en el gestor de secretos del host (archivo de claves `0600` por defecto en `~/.config/anclav/keys` sin avisos de Keychain en macOS nuevos, o de forma opcional macOS Keychain, Linux Secret Service vía `secret-tool`, 1Password `anclav` o Bitwarden `anclav`) y entran solo en la RAM de la sesión invitada (0 B en disco). La sincronización bidireccional BLAKE3 retiene `.git/hooks` y `.mcp.json` para revisión manual.
-
-[Bóvedas](https://docs.anclav.sh/es/secrets-and-proxy/) · [Registro TLS →](https://docs.anclav.sh/es/ssh-and-workspaces/)
-
-</td>
-<td width="50%">
-  <a href="https://docs.anclav.sh/es/ssh-and-workspaces/"><picture><source srcset="../../.github/assets/features/sync.webp" type="image/webp"><img src="../../.github/assets/features/sync.png" alt="Demo animada de proyectos en anclav expandiendo un repositorio sincronizado y revisando un diff retenido de .git/hooks" width="100%" /></picture></a>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="middle">
-
-### Navegador aislado e identidad de dispositivo
-
-Completa inicios de sesión OAuth o navega de forma privada dentro de Camoufox integrado en la misma salida de red del perfil, con identidad de hardware por VM (`MIDR_EL1`, ISO de fuentes) y Vault + TOTP local en XChaCha20.
-
-[Navegador privado](https://anclav.sh/es/privacy/) · [Docs →](https://docs.anclav.sh/es/device-persona-and-browser/)
+[Más información →](https://docs.anclav.sh/es/device-persona-and-browser/)
 
 </td>
 <td width="50%">
@@ -104,43 +87,57 @@ Completa inicios de sesión OAuth o navega de forma privada dentro de Camoufox i
 <tr>
 <td width="50%" valign="middle">
 
-### Controla VMs y navegador vía MCP
+### Usa tu editor. Aísla cada agente.
 
-7 herramientas MCP del host y la CLI `anclav browser` gestionan perfiles aislados, salidas, módulos y el control nativo RFB/X11 de Camoufox integrado sobre `view.sock` (`isTrusted: true`, cero WebDriver/CDP). Activación opcional por perfil con botón instantáneo `Stop agent`.
+Conecta Orca, T3 Code, VS Code, Claude Desktop o cualquier cliente SSH mientras el agente trabaja en su propia microVM.
 
-[Servidor MCP](https://docs.anclav.sh/es/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp) · [Guía para agentes →](https://anclav.sh/agent.md)
+- **SSH por vsock, 0 puertos abiertos.** Se configura solo en \~/.ssh/config, sin ningún socket TCP a la escucha.
+- **Sync BLAKE3 bidireccional.** Los cambios de código se sincronizan en milisegundos, sin montar carpetas del host.
+- **Cambios de riesgo retenidos.** .git/hooks, .mcp.json y las tareas del editor esperan tu revisión.
+
+Funciona con Orca · T3 Code · VS Code · Claude Desktop · herdr · cualquier cliente SSH
+
+[Más información →](https://docs.anclav.sh/es/ssh-and-workspaces/)
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/es/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-browser.webp" type="image/webp"><img src="../../.github/assets/features/mcp-browser.png" alt="Demo animada de anclav activando Allow AI agent control en ajustes del navegador, abriendo Camoufox con Agent active y pulsando Stop agent" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/es/ssh-and-workspaces/"><picture><source srcset="../../.github/assets/features/editors.webp" type="image/webp"><img src="../../.github/assets/features/editors.png" alt="Demo animada de anclav Control Hub abriendo un proyecto aislado en un editor local sobre virtio-vsock" width="100%" /></picture></a>
+  <br />
+  <a href="https://docs.anclav.sh/es/ssh-and-workspaces/"><picture><source srcset="../../.github/assets/features/sync.webp" type="image/webp"><img src="../../.github/assets/features/sync.png" alt="Demo animada de proyectos en anclav expandiendo un repositorio sincronizado y revisando un diff retenido de .git/hooks" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
 <td width="50%" valign="middle">
 
-### host-build offline y CLI de anclav
+### Lleva el trabajo pesado a un servidor.
 
-Todo lo disponible en la app de escritorio funciona desde una única CLI en Rust. Para compilaciones nativas con Xcode, `host-build` ejecuta proyectos sincronizados en un sandbox macOS Seatbelt offline sobre `vsock:7003` tras tu aprobación.
+Ejecuta perfiles 24/7 en cualquier VPS Linux: microVM completas con KVM o modo Direct sin él.
 
-[Referencia CLI](https://docs.anclav.sh/es/cli-reference/) · [Host Build →](https://docs.anclav.sh/es/ssh-and-workspaces/)
+- **MicroVM con KVM.** Los mismos perfiles aislados, pero funcionando en tu servidor.
+- **Direct VPS.** ¿Sin KVM? Un VPS se convierte en un perfil con navegador, puertos y registro.
+- **Cliente ligero.** Funciona sin imagen local.
 
-</td>
-<td width="50%">
-  <a href="https://docs.anclav.sh/es/cli-reference/"><picture><source srcset="../../.github/assets/features/cli.webp" type="image/webp"><img src="../../.github/assets/features/cli.png" alt="Demo animada de Host Build Bridge en anclav copiando host-build cargo test y aprobando un proyecto sincronizado para ejecución offline en Seatbelt" width="100%" /></picture></a>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="middle">
-
-### Servidores Linux remotos (KVM y Direct VPS)
-
-Conecta cualquier VPS Linux `x86_64` o `arm64`: los servidores con `/dev/kvm` (`--mode vm`) ejecutan múltiples microVMs cifradas 24/7 en un mismo host, mientras que los VPS sin KVM funcionan en modo **Direct VPS** (`--mode direct`, `1 VPS = 1 perfil`) con `vault_proxy` en RAM del host (`0 B` en disco del VPS), Terminal, Archivos, cuarentena de `.git/hooks`, Navegador, Puertos, Procesos, Registro de solicitudes y `anclav mcp`. Compatible con modo **Thin Client** sin descargar una imagen local.
-
-[Servidores remotos →](https://docs.anclav.sh/es/remote-servers/)
+[Más información →](https://docs.anclav.sh/es/remote-servers/)
 
 </td>
 <td width="50%">
   <a href="https://docs.anclav.sh/es/remote-servers/"><picture><source srcset="../../.github/assets/features/remote-kvm.webp" type="image/webp"><img src="../../.github/assets/features/remote-kvm.png" alt="Demo animada de servidores remotos en anclav mostrando eu-arm-01 con microVMs KVM y ch-vps-02 en modo Direct VPS, expandiendo un host KVM y comprobando su estado" width="100%" /></picture></a>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### Deja que tu agente maneje anclav.
+
+Conecta Claude Code, Codex o Antigravity por MCP local, o automatiza los mismos perfiles desde la CLI.
+
+[Más información →](https://docs.anclav.sh/es/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)
+
+</td>
+<td width="50%">
+  <a href="https://docs.anclav.sh/es/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-browser.webp" type="image/webp"><img src="../../.github/assets/features/mcp-browser.png" alt="Demo animada de anclav activando Allow AI agent control en ajustes del navegador, abriendo Camoufox con Agent active y pulsando Stop agent" width="100%" /></picture></a>
+  <br />
+  <a href="https://docs.anclav.sh/es/cli-reference/"><picture><source srcset="../../.github/assets/features/cli.webp" type="image/webp"><img src="../../.github/assets/features/cli.png" alt="Demo animada de Host Build Bridge en anclav copiando host-build cargo test y aprobando un proyecto sincronizado para ejecución offline en Seatbelt" width="100%" /></picture></a>
 </td>
 </tr>
 </table>
@@ -251,7 +248,7 @@ Expone 7 herramientas de host (`profiles`, `network`, `modules`, `browser`, `fol
 - [x] **macOS 15+ (Apple Silicon)**: app de escritorio + CLI en Rust, microVMs Debian 13 en ~0.5 s, red fail-closed smoltcp, Camoufox + Vault, BLAKE3 sync, `host-build`, `anclav mcp`
 - [x] **Linux Desktop y CLI (`x86_64` y `arm64`)**: soporte nativo KVM (`.AppImage`, `.deb`, tarball CLI, `curl -fsSL https://anclav.sh/install.sh | sh`)
 - [x] **7 herramientas MCP y CLI `anclav browser`**: control nativo RFB/X11 del navegador sobre `view.sock` (`isTrusted: true`, cero WebDriver/CDP, activación por perfil, `Stop agent` en 1 clic)
-- [x] **Servidores Linux remotos + Thin Client**: cualquier VPS Linux `x86_64` o `arm64` con microVMs KVM (`--mode vm`) o Direct VPS (`--mode direct`, `1 VPS = 1 perfil`, `vault_proxy` en RAM del host, `0 B` en disco VPS, Terminal, Archivos, cuarentena de `.git/hooks`, Navegador, Puertos, Procesos, Registro de solicitudes y `anclav mcp`) sin descargar imagen local
+- [x] **Servidores Linux remotos + Thin Client**: cualquier VPS Linux `x86_64` o `arm64` con microVMs KVM (`--mode vm`) o Direct VPS (`--mode direct`, `1 VPS = 1 perfil`, Terminal, Archivos, cuarentena de `.git/hooks`, Navegador, Puertos, Procesos, Registro de solicitudes y `anclav mcp`) sin descargar imagen local
 - [ ] **App de escritorio y CLI para Windows** (Planeado)
 - [ ] **VMs confidenciales por hardware (AMD SEV-SNP / Intel TDX)** (Planeado)
 - [ ] **Puente de puertos `127.0.0.1` en KVM remoto** (ya funciona en local y en Direct VPS) (Planeado)
