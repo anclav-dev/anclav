@@ -24,7 +24,7 @@
 <p align="center">
   <picture>
     <source srcset="../../.github/assets/hero-banner.webp" type="image/webp">
-    <img src="../../.github/assets/hero-banner.png" alt="anclav: AI 에이전트를 위한 프라이빗 Linux 워크스페이스(~0.5초 microVM, fail-closed 출구, 호스트 주입 키, 호스트 접근 제로) 및 데스크톱 워크스페이스 미리보기" width="960" />
+    <img src="../../.github/assets/hero-banner.png" alt="anclav: AI 에이전트를 위한 프라이빗 Linux 워크스페이스(~0.5초 microVM, fail-closed 출구, 전용 브라우저, 호스트 접근 제로) 및 데스크톱 워크스페이스 미리보기" width="960" />
   </picture>
 </p>
 
@@ -50,7 +50,7 @@
 
 ### 프로필별 Fail-Closed 네트워크
 
-VM마다 독립된 유저스페이스 smoltcp 스택을 제공합니다. WireGuard, SOCKS5, HTTP, Tor 체인 또는 완전 오프라인(`--exit none`)을 지원하며 **Quick proxy** 붙여넣기 및 저장 목록으로 즉시 전환할 수 있습니다. LAN과 IPv6를 차단하고 터널이 끊기면 `0 leaks`, 호스트 경유 `0 B`로 fail-closed 정지합니다.
+VM마다 독립된 유저스페이스 smoltcp 스택을 제공합니다. WireGuard, SOCKS5, SSH, HTTP, Tor 체인 또는 완전 오프라인(`--exit none`)을 지원하며 **Quick proxy** 붙여넣기 및 저장 목록으로 즉시 전환할 수 있습니다. LAN과 IPv6를 차단하고 터널이 끊기면 `0 leaks`, 호스트 경유 `0 B`로 fail-closed 정지합니다.
 
 [네트워킹](https://docs.anclav.sh/ko/network-exits/) · [보안 모델 →](https://docs.anclav.sh/ko/security-model/)
 
@@ -164,24 +164,24 @@ API 키는 호스트 시크릿 저장소(기본값은 `~/.config/anclav/keys`의
 <p>
   <strong>원클릭 SSH IDE:</strong><br />
   <a href="https://antigravity.google"><kbd><img src="../../.github/assets/icons/antigravity.png" alt="Antigravity" width="16" valign="middle" /> Antigravity</kbd></a> &nbsp;
+  <a href="https://code.visualstudio.com"><kbd><img src="../../.github/assets/icons/vscode.svg" alt="VS Code" width="16" valign="middle" /> VS Code</kbd></a> &nbsp;
   <a href="https://cursor.com"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/icons/cursor-dark.svg"><img src="../../.github/assets/icons/cursor-light.svg" alt="Cursor" width="16" valign="middle" /></picture> Cursor</kbd></a> &nbsp;
   <a href="https://windsurf.com"><kbd><img src="../../.github/assets/icons/windsurf.svg" alt="Windsurf" width="16" valign="middle" /> Windsurf</kbd></a> &nbsp;
   <a href="https://kiro.dev"><kbd><img src="../../.github/assets/icons/kiro.svg" alt="Kiro" width="16" valign="middle" /> Kiro</kbd></a> &nbsp;
-  <a href="https://code.visualstudio.com"><kbd><img src="../../.github/assets/icons/vscode.svg" alt="VS Code" width="16" valign="middle" /> VS Code</kbd></a> &nbsp;
   <a href="https://vscodium.com"><kbd><img src="../../.github/assets/icons/vscodium.svg" alt="VSCodium" width="16" valign="middle" /> VSCodium</kbd></a> &nbsp;
   <a href="https://zed.dev"><kbd><img src="../../.github/assets/icons/zed.svg" alt="Zed" width="16" valign="middle" /> Zed</kbd></a> &nbsp;
 </p>
 
 <p>
   <strong>AI 매니저 (가이드 SSH):</strong><br />
-  <a href="https://claude.ai/download"><kbd><img src="../../.github/assets/icons/claude.svg" alt="Claude Desktop" width="16" valign="middle" /> Claude Desktop</kbd></a> &nbsp;
-  <a href="https://openai.com/codex"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/icons/openai-dark.svg"><img src="../../.github/assets/icons/openai-light.svg" alt="Codex" width="16" valign="middle" /></picture> Codex</kbd></a> &nbsp;
-  <a href="https://opencode.ai"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/icons/opencode-dark.svg"><img src="../../.github/assets/icons/opencode-light.svg" alt="OpenCode" width="16" valign="middle" /></picture> OpenCode</kbd></a> &nbsp;
-  <a href="https://t3.codes"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/icons/t3code-dark.svg"><img src="../../.github/assets/icons/t3code-light.svg" alt="T3 Code" width="16" valign="middle" /></picture> T3 Code</kbd></a> &nbsp;
   <a href="https://orca.dev"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/icons/orca-dark.svg"><img src="../../.github/assets/icons/orca-light.svg" alt="Orca" width="16" valign="middle" /></picture> Orca</kbd></a> &nbsp;
+  <a href="https://t3.codes"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/icons/t3code-dark.svg"><img src="../../.github/assets/icons/t3code-light.svg" alt="T3 Code" width="16" valign="middle" /></picture> T3 Code</kbd></a> &nbsp;
+  <a href="https://claude.ai/download"><kbd><img src="../../.github/assets/icons/claude.svg" alt="Claude Desktop" width="16" valign="middle" /> Claude Desktop</kbd></a> &nbsp;
   <a href="https://herdr.dev"><kbd><img src="../../.github/assets/icons/herdr.png" alt="herdr" width="16" valign="middle" /> herdr</kbd></a> &nbsp;
+  <a href="https://openai.com/codex"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/icons/openai-dark.svg"><img src="../../.github/assets/icons/openai-light.svg" alt="Codex" width="16" valign="middle" /></picture> Codex</kbd></a> &nbsp;
   <a href="https://cmux.dev"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/icons/cmux-dark.svg"><img src="../../.github/assets/icons/cmux-light.svg" alt="cmux" width="16" valign="middle" /></picture> cmux</kbd></a> &nbsp;
   <a href="https://superset.sh"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/icons/superset-dark.svg"><img src="../../.github/assets/icons/superset-light.svg" alt="Superset" width="16" valign="middle" /></picture> Superset</kbd></a> &nbsp;
+  <a href="https://opencode.ai"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/icons/opencode-dark.svg"><img src="../../.github/assets/icons/opencode-light.svg" alt="OpenCode" width="16" valign="middle" /></picture> OpenCode</kbd></a> &nbsp;
 </p>
 
 <p>
@@ -251,7 +251,7 @@ anclav ssh work
 - [x] **macOS 15+ (Apple Silicon)**: 데스크톱 앱 + Rust CLI, ~0.5초 Debian 13 microVM, smoltcp fail-closed, Camoufox + Vault, BLAKE3 동기화, `host-build`, `anclav mcp`
 - [x] **Linux 데스크톱 및 CLI (`x86_64` 및 `arm64`)**: 네이티브 KVM 지원 (`.AppImage`, `.deb`, CLI tarball, `curl -fsSL https://anclav.sh/install.sh | sh`)
 - [x] **7개 MCP 도구 및 `anclav browser` CLI**: `view.sock` 기반 네이티브 RFB/X11 브라우저 제어 (`isTrusted: true`, WebDriver/CDP 제로, 프로필별 옵트인, 원클릭 `Stop agent`)
-- [x] **원격 Linux 서버 (Beta) + Thin Client**: 모든 `x86_64`·`arm64` Linux VPS에서 KVM microVM(`--mode vm`) 또는 Direct VPS(`--mode direct`, `1 VPS = 1 프로필`, 호스트 RAM `vault_proxy`, VPS 디스크 `0 B`, 터미널, 파일, `.git/hooks` 격리, 브라우저, 포트, 프로세스, 요청 저널, `anclav mcp`)를 로컬 이미지 다운로드 없이 실행
+- [x] **원격 Linux 서버 + Thin Client**: 모든 `x86_64`·`arm64` Linux VPS에서 KVM microVM(`--mode vm`) 또는 Direct VPS(`--mode direct`, `1 VPS = 1 프로필`, 호스트 RAM `vault_proxy`, VPS 디스크 `0 B`, 터미널, 파일, `.git/hooks` 격리, 브라우저, 포트, 프로세스, 요청 저널, `anclav mcp`)를 로컬 이미지 다운로드 없이 실행
 - [ ] **Windows 데스크톱 및 CLI** (예정)
 - [ ] **하드웨어 기밀 VM (AMD SEV-SNP / Intel TDX)** (예정)
 - [ ] **원격 KVM `127.0.0.1` 포트 브리지** (로컬 및 Direct VPS는 이미 지원) (예정)
@@ -265,6 +265,8 @@ anclav ssh work
 - **이슈 및 보안:** 버그는 [Issues](https://github.com/anclav-dev/anclav/issues)에 제보하고, 보안 취약점은 [SECURITY.md](../../SECURITY.md)를 통해 비공개로 알려주세요.
 - **문서:** 아키텍처, 위협 모델, CLI 가이드는 [docs.anclav.sh/ko](https://docs.anclav.sh/ko/)에서 확인하세요.
 - **비교:** Docker, OrbStack, 클라우드 샌드박스와의 비교는 [anclav.sh/ko/comparisons](https://anclav.sh/ko/comparisons/)에 있습니다.
+- **Telegram (RU):** 러시아어 채널 [t.me/anclav_sh](https://t.me/anclav_sh)
+- **이메일:** [contact@anclav.sh](mailto:contact@anclav.sh)
 
 ---
 

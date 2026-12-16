@@ -24,7 +24,7 @@
 <p align="center">
   <picture>
     <source srcset="../../.github/assets/hero-banner.webp" type="image/webp">
-    <img src="../../.github/assets/hero-banner.png" alt="anclav: приватные Linux-окружения для ИИ-агентов (microVM за ~0.5 с, fail-closed выходы, ключи из хоста в RAM, ноль доступа к хосту) с живым превью интерфейса" width="960" />
+    <img src="../../.github/assets/hero-banner.png" alt="anclav: приватные Linux-окружения для ИИ-агентов (microVM за ~0.5 с, fail-closed выходы, свой браузер, ноль доступа к хосту) с живым превью интерфейса" width="960" />
   </picture>
 </p>
 
@@ -50,7 +50,7 @@
 
 ### Fail-closed сеть на каждый профиль
 
-Свой userspace-стек smoltcp на каждую ВМ: WireGuard, SOCKS5, HTTP, цепочки Tor или полный офлайн (`--exit none`), плюс **Quick proxy** для мгновенного применения или выбора из сохранённого списка. LAN и IPv6 заблокированы; при обрыве туннеля трафик останавливается fail-closed с `0 leaks` и `0 B` через хост.
+Свой userspace-стек smoltcp на каждую ВМ: WireGuard, SOCKS5, SSH, HTTP, цепочки Tor или полный офлайн (`--exit none`), плюс **Quick proxy** для мгновенного применения или выбора из сохранённого списка. LAN и IPv6 заблокированы; при обрыве туннеля трафик останавливается fail-closed с `0 leaks` и `0 B` через хост.
 
 [Сеть](https://docs.anclav.sh/ru/network-exits/) · [Модель безопасности →](https://docs.anclav.sh/ru/security-model/)
 
@@ -164,24 +164,24 @@ API-ключи хранятся в хранилище хоста (по умол�
 <p>
   <strong>IDE (SSH в 1 клик):</strong><br />
   <a href="https://antigravity.google"><kbd><img src="../../.github/assets/icons/antigravity.png" alt="Antigravity" width="16" valign="middle" /> Antigravity</kbd></a> &nbsp;
+  <a href="https://code.visualstudio.com"><kbd><img src="../../.github/assets/icons/vscode.svg" alt="VS Code" width="16" valign="middle" /> VS Code</kbd></a> &nbsp;
   <a href="https://cursor.com"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/icons/cursor-dark.svg"><img src="../../.github/assets/icons/cursor-light.svg" alt="Cursor" width="16" valign="middle" /></picture> Cursor</kbd></a> &nbsp;
   <a href="https://windsurf.com"><kbd><img src="../../.github/assets/icons/windsurf.svg" alt="Windsurf" width="16" valign="middle" /> Windsurf</kbd></a> &nbsp;
   <a href="https://kiro.dev"><kbd><img src="../../.github/assets/icons/kiro.svg" alt="Kiro" width="16" valign="middle" /> Kiro</kbd></a> &nbsp;
-  <a href="https://code.visualstudio.com"><kbd><img src="../../.github/assets/icons/vscode.svg" alt="VS Code" width="16" valign="middle" /> VS Code</kbd></a> &nbsp;
   <a href="https://vscodium.com"><kbd><img src="../../.github/assets/icons/vscodium.svg" alt="VSCodium" width="16" valign="middle" /> VSCodium</kbd></a> &nbsp;
   <a href="https://zed.dev"><kbd><img src="../../.github/assets/icons/zed.svg" alt="Zed" width="16" valign="middle" /> Zed</kbd></a> &nbsp;
 </p>
 
 <p>
   <strong>ИИ-менеджеры (настройка SSH):</strong><br />
-  <a href="https://claude.ai/download"><kbd><img src="../../.github/assets/icons/claude.svg" alt="Claude Desktop" width="16" valign="middle" /> Claude Desktop</kbd></a> &nbsp;
-  <a href="https://openai.com/codex"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/icons/openai-dark.svg"><img src="../../.github/assets/icons/openai-light.svg" alt="Codex" width="16" valign="middle" /></picture> Codex</kbd></a> &nbsp;
-  <a href="https://opencode.ai"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/icons/opencode-dark.svg"><img src="../../.github/assets/icons/opencode-light.svg" alt="OpenCode" width="16" valign="middle" /></picture> OpenCode</kbd></a> &nbsp;
-  <a href="https://t3.codes"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/icons/t3code-dark.svg"><img src="../../.github/assets/icons/t3code-light.svg" alt="T3 Code" width="16" valign="middle" /></picture> T3 Code</kbd></a> &nbsp;
   <a href="https://orca.dev"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/icons/orca-dark.svg"><img src="../../.github/assets/icons/orca-light.svg" alt="Orca" width="16" valign="middle" /></picture> Orca</kbd></a> &nbsp;
+  <a href="https://t3.codes"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/icons/t3code-dark.svg"><img src="../../.github/assets/icons/t3code-light.svg" alt="T3 Code" width="16" valign="middle" /></picture> T3 Code</kbd></a> &nbsp;
+  <a href="https://claude.ai/download"><kbd><img src="../../.github/assets/icons/claude.svg" alt="Claude Desktop" width="16" valign="middle" /> Claude Desktop</kbd></a> &nbsp;
   <a href="https://herdr.dev"><kbd><img src="../../.github/assets/icons/herdr.png" alt="herdr" width="16" valign="middle" /> herdr</kbd></a> &nbsp;
+  <a href="https://openai.com/codex"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/icons/openai-dark.svg"><img src="../../.github/assets/icons/openai-light.svg" alt="Codex" width="16" valign="middle" /></picture> Codex</kbd></a> &nbsp;
   <a href="https://cmux.dev"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/icons/cmux-dark.svg"><img src="../../.github/assets/icons/cmux-light.svg" alt="cmux" width="16" valign="middle" /></picture> cmux</kbd></a> &nbsp;
   <a href="https://superset.sh"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/icons/superset-dark.svg"><img src="../../.github/assets/icons/superset-light.svg" alt="Superset" width="16" valign="middle" /></picture> Superset</kbd></a> &nbsp;
+  <a href="https://opencode.ai"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/icons/opencode-dark.svg"><img src="../../.github/assets/icons/opencode-light.svg" alt="OpenCode" width="16" valign="middle" /></picture> OpenCode</kbd></a> &nbsp;
 </p>
 
 <p>
@@ -251,7 +251,7 @@ anclav ssh work
 - [x] **macOS 15+ (Apple Silicon)**: приложение + Rust CLI, Debian 13 microVM за ~0.5 с, fail-closed сеть smoltcp, Camoufox + Vault, BLAKE3 sync, `host-build`, `anclav mcp`
 - [x] **Linux Desktop и CLI (`x86_64` и `arm64`)**: нативный KVM (`.AppImage`, `.deb`, CLI-архив, `curl -fsSL https://anclav.sh/install.sh | sh`)
 - [x] **7 инструментов MCP и CLI `anclav browser`**: нативный RFB/X11 контроль браузера через `view.sock` (`isTrusted: true`, 0 WebDriver/CDP, opt-in на профиль, `Stop agent` в 1 клик)
-- [x] **Удалённые Linux-серверы (Beta) + Thin Client**: любой Linux VPS (`x86_64` или `arm64`) в режиме KVM microVM (`--mode vm`) или Direct VPS (`--mode direct`, `1 VPS = 1 профиль`, хостовый RAM `vault_proxy`, `0 B` на диске VPS, Терминал, Файлы, карантин `.git/hooks`, Браузер, Порты, Процессы, Журнал запросов и `anclav mcp`) без скачивания локального образа
+- [x] **Удалённые Linux-серверы + Thin Client**: любой Linux VPS (`x86_64` или `arm64`) в режиме KVM microVM (`--mode vm`) или Direct VPS (`--mode direct`, `1 VPS = 1 профиль`, хостовый RAM `vault_proxy`, `0 B` на диске VPS, Терминал, Файлы, карантин `.git/hooks`, Браузер, Порты, Процессы, Журнал запросов и `anclav mcp`) без скачивания локального образа
 - [ ] **Десктоп-приложение и CLI для Windows** (Запланировано)
 - [ ] **Аппаратные конфиденциальные ВМ (AMD SEV-SNP / Intel TDX)** (Запланировано)
 - [ ] **Проброс портов `127.0.0.1` для удалённых KVM microVM** (уже работает локально и на Direct VPS) (Запланировано)
@@ -265,6 +265,8 @@ anclav ssh work
 - **Баги и безопасность:** создавайте [Issues](https://github.com/anclav-dev/anclav/issues) или сообщайте об уязвимостях через [SECURITY.md](../../SECURITY.md).
 - **Документация:** архитектура, модель угроз и CLI-справочник на [docs.anclav.sh/ru](https://docs.anclav.sh/ru/).
 - **Сравнения:** честный разбор отличий от Docker, OrbStack, облачных песочниц и браузеров на [anclav.sh/ru/comparisons](https://anclav.sh/ru/comparisons/).
+- **Telegram:** русскоязычный канал [t.me/anclav_sh](https://t.me/anclav_sh).
+- **Почта:** [contact@anclav.sh](mailto:contact@anclav.sh).
 
 ---
 

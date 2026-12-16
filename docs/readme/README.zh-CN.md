@@ -24,7 +24,7 @@
 <p align="center">
   <picture>
     <source srcset="../../.github/assets/hero-banner.webp" type="image/webp">
-    <img src="../../.github/assets/hero-banner.png" alt="anclav：面向 AI 代理的私密 Linux 工作区（~0.5 秒 microVM、fail-closed 出口、宿主机注入密钥、零宿主机访问）与桌面工作区预览" width="960" />
+    <img src="../../.github/assets/hero-banner.png" alt="anclav：面向 AI 代理的私密 Linux 工作区（~0.5 秒 microVM、fail-closed 出口、专属浏览器、零宿主机访问）与桌面工作区预览" width="960" />
   </picture>
 </p>
 
@@ -50,7 +50,7 @@
 
 ### 每个配置独立 Fail-Closed 网络
 
-独立用户态 smoltcp 网络栈：支持 WireGuard、SOCKS5、HTTP、Tor 链或完全离线（`--exit none`），内置 **Quick proxy** 一行粘贴或预设列表即时切换。默认阻断局域网与 IPv6；隧道中断即 fail-closed 停流，`0 leaks` 且 `0 B` 回退到宿主机。
+独立用户态 smoltcp 网络栈：支持 WireGuard、SOCKS5、SSH、HTTP、Tor 链或完全离线（`--exit none`），内置 **Quick proxy** 一行粘贴或预设列表即时切换。默认阻断局域网与 IPv6；隧道中断即 fail-closed 停流，`0 leaks` 且 `0 B` 回退到宿主机。
 
 [网络架构](https://docs.anclav.sh/zh/network-exits/) · [安全模型 →](https://docs.anclav.sh/zh/security-model/)
 
@@ -164,24 +164,24 @@ API 密钥保留在宿主机密钥库（默认位于 `~/.config/anclav/keys` 的
 <p>
   <strong>一键 SSH IDE:</strong><br />
   <a href="https://antigravity.google"><kbd><img src="../../.github/assets/icons/antigravity.png" alt="Antigravity" width="16" valign="middle" /> Antigravity</kbd></a> &nbsp;
+  <a href="https://code.visualstudio.com"><kbd><img src="../../.github/assets/icons/vscode.svg" alt="VS Code" width="16" valign="middle" /> VS Code</kbd></a> &nbsp;
   <a href="https://cursor.com"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/icons/cursor-dark.svg"><img src="../../.github/assets/icons/cursor-light.svg" alt="Cursor" width="16" valign="middle" /></picture> Cursor</kbd></a> &nbsp;
   <a href="https://windsurf.com"><kbd><img src="../../.github/assets/icons/windsurf.svg" alt="Windsurf" width="16" valign="middle" /> Windsurf</kbd></a> &nbsp;
   <a href="https://kiro.dev"><kbd><img src="../../.github/assets/icons/kiro.svg" alt="Kiro" width="16" valign="middle" /> Kiro</kbd></a> &nbsp;
-  <a href="https://code.visualstudio.com"><kbd><img src="../../.github/assets/icons/vscode.svg" alt="VS Code" width="16" valign="middle" /> VS Code</kbd></a> &nbsp;
   <a href="https://vscodium.com"><kbd><img src="../../.github/assets/icons/vscodium.svg" alt="VSCodium" width="16" valign="middle" /> VSCodium</kbd></a> &nbsp;
   <a href="https://zed.dev"><kbd><img src="../../.github/assets/icons/zed.svg" alt="Zed" width="16" valign="middle" /> Zed</kbd></a> &nbsp;
 </p>
 
 <p>
   <strong>AI 管理器（引导 SSH）:</strong><br />
-  <a href="https://claude.ai/download"><kbd><img src="../../.github/assets/icons/claude.svg" alt="Claude Desktop" width="16" valign="middle" /> Claude Desktop</kbd></a> &nbsp;
-  <a href="https://openai.com/codex"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/icons/openai-dark.svg"><img src="../../.github/assets/icons/openai-light.svg" alt="Codex" width="16" valign="middle" /></picture> Codex</kbd></a> &nbsp;
-  <a href="https://opencode.ai"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/icons/opencode-dark.svg"><img src="../../.github/assets/icons/opencode-light.svg" alt="OpenCode" width="16" valign="middle" /></picture> OpenCode</kbd></a> &nbsp;
-  <a href="https://t3.codes"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/icons/t3code-dark.svg"><img src="../../.github/assets/icons/t3code-light.svg" alt="T3 Code" width="16" valign="middle" /></picture> T3 Code</kbd></a> &nbsp;
   <a href="https://orca.dev"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/icons/orca-dark.svg"><img src="../../.github/assets/icons/orca-light.svg" alt="Orca" width="16" valign="middle" /></picture> Orca</kbd></a> &nbsp;
+  <a href="https://t3.codes"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/icons/t3code-dark.svg"><img src="../../.github/assets/icons/t3code-light.svg" alt="T3 Code" width="16" valign="middle" /></picture> T3 Code</kbd></a> &nbsp;
+  <a href="https://claude.ai/download"><kbd><img src="../../.github/assets/icons/claude.svg" alt="Claude Desktop" width="16" valign="middle" /> Claude Desktop</kbd></a> &nbsp;
   <a href="https://herdr.dev"><kbd><img src="../../.github/assets/icons/herdr.png" alt="herdr" width="16" valign="middle" /> herdr</kbd></a> &nbsp;
+  <a href="https://openai.com/codex"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/icons/openai-dark.svg"><img src="../../.github/assets/icons/openai-light.svg" alt="Codex" width="16" valign="middle" /></picture> Codex</kbd></a> &nbsp;
   <a href="https://cmux.dev"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/icons/cmux-dark.svg"><img src="../../.github/assets/icons/cmux-light.svg" alt="cmux" width="16" valign="middle" /></picture> cmux</kbd></a> &nbsp;
   <a href="https://superset.sh"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/icons/superset-dark.svg"><img src="../../.github/assets/icons/superset-light.svg" alt="Superset" width="16" valign="middle" /></picture> Superset</kbd></a> &nbsp;
+  <a href="https://opencode.ai"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/icons/opencode-dark.svg"><img src="../../.github/assets/icons/opencode-light.svg" alt="OpenCode" width="16" valign="middle" /></picture> OpenCode</kbd></a> &nbsp;
 </p>
 
 <p>
@@ -251,7 +251,7 @@ anclav ssh work
 - [x] **macOS 15+ (Apple Silicon)**：桌面应用 + Rust CLI、~0.5 秒 Debian 13 microVM、smoltcp fail-closed 网络、Camoufox + Vault、BLAKE3 同步、`host-build`、`anclav mcp`
 - [x] **Linux 桌面端与 CLI（`x86_64` 与 `arm64`）**：原生 KVM 支持（`.AppImage`、`.deb`、CLI 压缩包、`curl -fsSL https://anclav.sh/install.sh | sh`）
 - [x] **7 个 MCP 工具与 `anclav browser` CLI**：基于 `view.sock` 的原生 RFB/X11 浏览器控制（`isTrusted: true`、零 WebDriver/CDP、按配置开启、一键 `Stop agent`）
-- [x] **远程 Linux 服务器（Beta）+ Thin Client**：支持任意 `x86_64` 或 `arm64` Linux VPS，提供 KVM microVM（`--mode vm`）与 Direct VPS（`--mode direct`，`1 VPS = 1 配置`，宿主机 RAM `vault_proxy`，VPS 磁盘 `0 B`，含终端、文件、`.git/hooks` 隔离审查、浏览器、端口、进程、请求日志与 `anclav mcp`），无需下载本地镜像
+- [x] **远程 Linux 服务器+ Thin Client**：支持任意 `x86_64` 或 `arm64` Linux VPS，提供 KVM microVM（`--mode vm`）与 Direct VPS（`--mode direct`，`1 VPS = 1 配置`，宿主机 RAM `vault_proxy`，VPS 磁盘 `0 B`，含终端、文件、`.git/hooks` 隔离审查、浏览器、端口、进程、请求日志与 `anclav mcp`），无需下载本地镜像
 - [ ] **Windows 桌面应用与 CLI**（规划中）
 - [ ] **硬件机密虚拟机（AMD SEV-SNP / Intel TDX）**（规划中）
 - [ ] **远程 KVM `127.0.0.1` 端口桥接**（本地与 Direct VPS 已支持）（规划中）
@@ -265,6 +265,8 @@ anclav ssh work
 - **问题与安全：** 通过 [Issues](https://github.com/anclav-dev/anclav/issues) 反馈问题，或参阅 [SECURITY.md](../../SECURITY.md) 私密报告漏洞。
 - **文档中心：** 完整架构、威胁模型与 CLI 手册请见 [docs.anclav.sh/zh](https://docs.anclav.sh/zh/)。
 - **方案对比：** 与 Docker、OrbStack、云沙箱及浏览器方案的客观对比见 [anclav.sh/zh/comparisons](https://anclav.sh/zh/comparisons/)。
+- **Telegram (RU)：** 俄语频道 [t.me/anclav_sh](https://t.me/anclav_sh)。
+- **邮箱：** [contact@anclav.sh](mailto:contact@anclav.sh)。
 
 ---
 
