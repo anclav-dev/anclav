@@ -2,7 +2,6 @@
    part of `../es.ts`). */
 export const esDashboard: Record<string, string> = {
   '{n} active|{n} active': '{n} activo|{n} activos',
-  '{size} RAM': '{size} RAM',
   'Navigate': 'Navegar',
   'profiles {size}': 'perfiles {size}',
   'images {size}': 'imágenes {size}',
@@ -30,8 +29,7 @@ export const esDashboard: Record<string, string> = {
   'Work': 'Trabajo',
   'Profile or folder': 'Perfil o carpeta',
   "This computer's network": 'Red de este equipo',
-  'Device Identity': 'Identidad del dispositivo',
-  'Isolated Browser': 'Navegador aislado',
+  'Isolated Browser': 'Navegador',
   'For OAuth login and web in the same network': 'Para inicio de sesión OAuth y web en la misma red',
   'Enabled': 'Activado',
   'Unique per-VM hardware and OS identity instead of this computer':
@@ -51,7 +49,7 @@ export const esDashboard: Record<string, string> = {
   'Presets': 'Preajustes',
   'AI Agent': 'Agente IA',
   'Private Browser': 'Navegador privado',
-  'Isolated Browser, Device Identity, Vault': 'Navegador aislado, Identidad del dispositivo, Bóveda',
+  'Browser, Device Identity, Vault': 'Navegador, Identidad del dispositivo, Bóveda',
   'Clean Linux': 'Linux limpio',
   'Bare Debian 13 VM without agents or browser': 'VM Debian 13 limpia sin agentes ni navegador',
   'Customize modules': 'Personalizar módulos',
@@ -64,13 +62,9 @@ export const esDashboard: Record<string, string> = {
   'Auto ({specs})': 'Automático ({specs})',
   'Configure': 'Configurar',
   'Enable to configure': 'Actívalo para configurar',
-  'Device Identity is off': 'La identidad del dispositivo está desactivada',
-  'Enable Device Identity': 'Activar identidad del dispositivo',
   "Uses this VM's Linux OS and cores, with timezone and language from the exit":
     'Usa el Linux y núcleos de esta VM, con zona horaria e idioma según la salida',
   'Proxy (HTTP / SOCKS5)': 'Proxy (HTTP / SOCKS5)',
-  'Paste a proxy URL or host:port:user:pass; saved automatically when you create the profile.':
-    'Pega una URL de proxy o host:port:user:pass; se guarda automáticamente al crear el perfil.',
   'Choose a WireGuard .conf file': 'Elige un archivo .conf de WireGuard',
   "Encrypts only this environment's files; key kept in this computer's secret store.":
     'Cifra solo los archivos de este entorno; la clave se guarda en el almacén de secretos de este equipo.',

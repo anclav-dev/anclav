@@ -20,8 +20,6 @@ export const zhSettings: Record<string, string> = {
   'Every machine’s connection log is deleted. Machines keep running.':
     '所有虚拟机的连接日志都将被删除，运行中的虚拟机不受影响。',
   'Browser extension': '浏览器扩展',
-  'Browser helper status': '浏览器助手状态',
-  'Needs update': '需要更新',
   'Chrome / Brave extension ID': 'Chrome / Brave 扩展程序 ID',
   'Enter 32 lowercase letters from a to p, or leave empty.':
     '请输入 32 位小写字母（a 到 p），或留空。',
@@ -30,17 +28,12 @@ export const zhSettings: Record<string, string> = {
   'Install helper': '安装助手',
   'Browser extension helper installed': '浏览器扩展助手已安装',
   'Browser extension helper uninstalled': '浏览器扩展助手已卸载',
-  'Extension folder is not available in this build.': '当前构建中未包含扩展文件夹。',
   'Reveal in Finder': '在访达中显示',
   'Load the extension in your browser': '在浏览器中加载扩展',
   'Reveal folder': '显示文件夹',
   'Connect the local helper': '连接本地助手',
-  'Reconnect': '重新连接',
-  'Connected browsers': '已连接的浏览器',
   'Connected\u0004extension': '已连接',
   'Disconnect': '断开连接',
-  'Connects locally via browser Native Messaging — no open ports.':
-    '通过浏览器 Native Messaging 在本地连接，不开放任何端口。',
   'Click the anclav icon in your browser toolbar to transfer a session.':
     '点击浏览器工具栏中的 anclav 图标即可传输会话。',
 
@@ -121,7 +114,7 @@ export const zhSettings: Record<string, string> = {
 
   // Settings → MCP.
   'MCP': 'MCP',
-  'Host MCP server': '主机 MCP 服务器',
+  'MCP server on this computer': '此电脑上的 MCP 服务器',
   'Runs only on this computer over stdio, never inside VMs, and never exposes Vault secrets, browser passwords, or cookies.':
     '仅在此电脑上通过 stdio 运行，绝不在虚拟机内运行，且绝不暴露保险库密钥、浏览器密码或 Cookie。',
   'MCP client': 'MCP 客户端',
@@ -131,6 +124,16 @@ export const zhSettings: Record<string, string> = {
     '为 Orca、T3 Code、OpenCode 和 herdr 添加 anclav-<id> SSH 主机。已停止的本地虚拟机会在连接时自动唤醒。',
   'anclav.app is running from a temporary App Translocation path. Move anclav.app to /Applications so SSH and MCP paths stay valid.':
     'anclav.app 正在从临时的 App Translocation 路径运行。请将 anclav.app 移至 /Applications，以保持 SSH 和 MCP 路径有效。',
+  'The anclav AppImage is in a folder other people on this computer can change. Move it to a folder of your own so SSH, MCP and browser extension paths stay valid.':
+    'anclav AppImage 所在的文件夹可被此电脑上的其他人修改。请将其移到你自己的文件夹，以确保 SSH、MCP 和浏览器扩展的路径保持有效。',
+  'anclav cannot find the AppImage file it was started from. Start anclav from its AppImage so SSH, MCP and browser extension paths stay valid.':
+    'anclav 找不到启动它的 AppImage 文件。请从其 AppImage 启动 anclav，以确保 SSH、MCP 和浏览器扩展的路径保持有效。',
+  'anclav could not write its launcher in its data folder. Make sure that folder can be written and restart anclav so SSH, MCP and browser extension paths stay valid.':
+    'anclav 无法在其数据文件夹中写入启动器。请确认该文件夹可写并重启 anclav，以确保 SSH、MCP 和浏览器扩展的路径保持有效。',
+  'Connections that named a path that no longer works were turned off.':
+    '指向已失效路径的连接已被关闭。',
+  'The anclav connection in {apps} names a path that no longer works, in a file anclav does not change (it has comments). Remove it there.':
+    '{apps} 的配置文件仍指向已失效的路径，anclav 不会修改该文件（含有注释）。请在其中删除 anclav 条目。',
   'Merge into ~/.config/opencode/opencode.json on this computer and restart OpenCode.':
     '合并到此电脑上的 ~/.config/opencode/opencode.json 并重启 OpenCode。',
   'Paste into ~/Library/Application Support/Claude/claude_desktop_config.json and restart Claude Desktop.':
@@ -141,8 +144,8 @@ export const zhSettings: Record<string, string> = {
   'MCP command copied': '已复制 MCP 命令',
   'MCP config copied': '已复制 MCP 配置',
   'Exposed tools': '开放的工具',
-  'Six compact tools with no destructive delete actions and no secret access.':
-    '六个精简工具，不包含破坏性删除操作，也无法访问任何密钥。',
+  'Seven compact tools with no destructive delete actions and no secret access (browser is opt-in per profile).':
+    '七个精简工具，不包含破坏性删除操作，也无法访问任何密钥（browser 需按配置文件单独开启）。',
   'Diagnostics': '诊断信息',
   'Copy sanitized diagnostics': '复制脱敏诊断信息',
   'Up to date (v{version})': '已是最新版本 (v{version})',
@@ -163,11 +166,11 @@ export const zhSettings: Record<string, string> = {
   'Low memory and disk space': '内存和磁盘空间不足',
   'Low memory': '内存不足',
   'Low disk space': '磁盘空间不足',
-  'Starting this machine brings allocated VM memory to {projected} GB of {total} GB on this computer.':
-    '启动此机器后，此电脑上已分配的虚拟机内存将达到 {projected} GB（共 {total} GB）。',
-  '{available} GB of memory is currently available.': '当前可用内存为 {available} GB。',
-  'Only {free} GB of free disk space remains on this computer (below {threshold} GB recommended).':
-    '此电脑仅剩 {free} GB 可用磁盘空间（低于建议的 {threshold} GB）。',
+  'Starting this machine brings allocated VM memory to {projected} of {total} on this computer.':
+    '启动此机器后，此电脑上已分配的虚拟机内存将达到 {projected}（共 {total}）。',
+  '{available} of memory is currently available.': '当前可用内存为 {available}。',
+  'Only {free} of free disk space remains on this computer (below {threshold} recommended).':
+    '此电脑仅剩 {free} 可用磁盘空间（低于建议的 {threshold}）。',
   'Start anyway': '仍然启动',
   'Advanced': '高级',
   'Custom hex colours for background, panels, text and accent': '自定义背景、面板、文本和强调色的十六进制颜色',
@@ -175,9 +178,8 @@ export const zhSettings: Record<string, string> = {
   'Preview': '预览',
   'Labs': '实验室',
   'Remote Servers': '远程服务器',
-  'Run profiles around the clock on remote Linux servers with KVM.': '在支持 KVM 的远程 Linux 服务器上全天候运行配置文件。',
   'Update AI agents automatically': '自动更新 AI 代理',
-  'When a machine starts, newer AI agents install through its network; one in use waits for the next start.': '机器启动时会通过其网络安装新版 AI 代理；正在使用中的代理将在下次启动时更新。',
+  'Newer AI agents install through the machine\'s network when it starts and while it runs, never while a session uses them. New versions come with app updates.': '新版 AI 代理会在机器启动时及运行期间通过其网络安装，但绝不会在会话使用它们时安装。新版本随应用更新提供。',
   'Environment': '环境',
   'Agent installers cache cleared': '已清除代理安装程序缓存',
   'Agent installers cache': '代理安装程序缓存',
@@ -194,10 +196,6 @@ export const zhSettings: Record<string, string> = {
   'Clear caches & start': '清理缓存并启动',
   'Check system health or copy a sanitized system and log report for bug reports.': '检查系统健康状态，或复制已脱敏的系统和日志报告用于问题反馈。',
   'System health': '系统健康',
-  'Open chrome://extensions (Developer mode → Load unpacked). For Firefox, load firefox/manifest.json directly in about:debugging.': '打开 chrome://extensions（开发者模式 → 加载已解压的扩展程序）。Firefox 请在 about:debugging 中直接加载 firefox/manifest.json。',
-  'Registers Chrome, Brave, Chromium, and Firefox automatically using the bundled extension ID.': '使用内置扩展 ID 自动注册 Chrome、Brave、Chromium 和 Firefox。',
-  'Custom extension ID': '自定义扩展 ID',
-  'Only needed if you repackaged the extension with a different key (leave empty for Firefox only).': '仅在使用其他密钥重新打包扩展时需要（仅用 Firefox 时留空）。',
   'Detected': '已检测到',
   'Not detected': '未检测到',
   'Manual config': '手动配置',
@@ -221,8 +219,59 @@ export const zhSettings: Record<string, string> = {
   'Editors': '编辑器',
   'Run profiles around the clock on remote Linux KVM servers or standard Linux VPS (Direct VPS mode).':
     '在远程 Linux KVM 服务器或普通 Linux VPS（Direct VPS 模式）上全天候运行配置。',
-  'Browser close button': '浏览器关闭按钮',
-  'What happens when you click Close in the browser toolbar.': '点击浏览器工具栏中的关闭按钮时执行的操作。',
-  'Ask every time': '每次询问',
-  'Hide (keep running)': '隐藏（保持后台运行）',
+  // Browser extension: one row per browser, the steps of adding it.
+  'Works\u0004extension': '正常',
+  'Updating\u0004extension': '正在更新',
+  'Not responding\u0004extension': '无响应',
+  'Not used lately\u0004extension': '近期未使用',
+  '{browser} is open, but its extension has not talked to anclav. If it was removed, add it again.': '{browser} 已打开，但其扩展未与 anclav 通信。如果已被移除，请重新添加。',
+  'Not heard from for over a day, most likely because {browser} has not been open since. It checks in again when it starts.': '超过一天没有联系，很可能是 {browser} 此后未打开过。浏览器启动时会再次联系。',
+  'Needs repair': '需要修复',
+  'Add again\u0004state': '需重新添加',
+  'Not added\u0004extension': '未添加',
+  '{browser} removes it when it closes: add it again after a restart.': '{browser} 关闭时会移除它：重启后请再次添加。',
+  'Updates itself together with anclav.': '随 anclav 一起自动更新。',
+  'Moves to the new version by itself within an hour.': '会在一小时内自动切换到新版本。',
+  'The extension is in the browser but cannot reach anclav.': '扩展已在浏览器中，但无法连接 anclav。',
+  'It was added from an older place and cannot update itself. Add it again: it takes the old one’s place.': '它是从旧位置添加的，无法自动更新。请重新添加：新的会替换旧的。',
+  '{browser} keeps it only until it closes.': '{browser} 只保留到它关闭为止。',
+  'Moves a signed-in site from this browser into a profile.': '把此浏览器中已登录的网站转移到配置文件中。',
+  'Load Temporary Add-on…\u0004firefox': '临时载入附加组件…',
+  'Open\u0004file picker': '打开',
+  'Click «{button}».': '点击“{button}”。',
+  'Press {go}, paste the path with {paste} and press Return, then click «{button}».': '按 {go}，用 {paste} 粘贴路径并按回车，然后点击“{button}”。',
+  'Developer mode\u0004chrome': '开发者模式',
+  'Load unpacked\u0004chrome': '加载已解压的扩展程序',
+  'Select\u0004file picker': '选择',
+  'Turn on «{toggle}» in the top right corner.': '打开右上角的“{toggle}”。',
+  '{browser} is open at its extensions page.': '{browser} 已打开扩展程序页面。',
+  'The path is copied.': '路径已复制。',
+  'Opening {browser}…': '正在打开 {browser}…',
+  'If macOS asks whether anclav may control {browser}, allow it: anclav then opens its extensions page there.': '如果 macOS 询问是否允许 anclav 控制 {browser}，请允许：anclav 随后会在其中打开扩展程序页面。',
+  '{browser} is open but cannot be sent to its extensions page: its address is copied.': '{browser} 已打开，但无法从外部打开其扩展程序页面：页面地址已复制。',
+  '{browser} is open but cannot be sent to its extensions page.': '{browser} 已打开，但无法从外部打开其扩展程序页面。',
+  'Open {browser}: the address of its extensions page is copied.': '请打开 {browser}：其扩展程序页面的地址已复制。',
+  'Open {browser} and its extensions page.': '请打开 {browser} 及其扩展程序页面。',
+  'Click the address bar, paste the address with {paste} and press Return.': '点击地址栏，用 {paste} 粘贴地址并按回车。',
+  'Click «{copy}», press {go}, paste the path with {paste} and press Return, then click «{button}».': '点击“{copy}”，按 {go}，用 {paste} 粘贴路径并按回车，然后点击“{button}”。',
+  'Copy address': '复制地址',
+  'Address copied': '地址已复制',
+  'Copy path': '复制路径',
+  'Open the page again': '再次打开页面',
+  'anclav notices the extension by itself once it is in.': '扩展添加后，anclav 会自动发现它。',
+  'Add to {browser}': '添加到 {browser}',
+  'Add again': '再次添加',
+  'Repair': '修复',
+  'The extension talks to anclav only on this computer, through the browser’s channel for local apps (Native Messaging): no network ports are opened.': '扩展仅在本机通过浏览器面向本地应用的通道（Native Messaging）与 anclav 通信，不会打开任何网络端口。',
+  'Extensions the browsers let reach anclav:': '浏览器允许与 anclav 通信的扩展：',
+  'anclav’s own': 'anclav 自带',
+  'Extension ID removed': '已移除扩展 ID',
+  'Firefox add-on ID': 'Firefox 附加组件 ID',
+  'Chrome extension ID, only for a copy you packed with your own key:': 'Chrome 扩展 ID，仅用于你用自己的密钥打包的副本：',
+  'Disconnect all browsers': '断开所有浏览器',
+  'No supported browser found': '未找到受支持的浏览器',
+  'The extension works in Chrome, Brave, Chromium and Firefox.': '扩展可用于 Chrome、Brave、Chromium 和 Firefox。',
+  'The extension is in {browser}': '扩展已添加到 {browser}',
+  '{browser} can reach anclav again': '{browser} 已能再次连接 anclav',
+  'Path copied': '路径已复制',
 }

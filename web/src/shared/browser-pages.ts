@@ -2,6 +2,7 @@
    page, a link in its terminal. The app shell opens or raises that profile's
    browser window with the page (`features/browser`). Nothing here, or anywhere
    in the app, opens a page on the computer. */
+import { isWebPage } from './lib/web-url'
 
 type Listener = (profileId: string, url: string | undefined) => void
 type ProgramPageListener = (profileId: string, url: string) => void
@@ -78,14 +79,5 @@ export function onProfileBrowserPage(listener: Listener): () => void {
   listeners.add(listener)
   return () => {
     listeners.delete(listener)
-  }
-}
-
-export function isWebPage(url: string): boolean {
-  try {
-    const { protocol } = new URL(url)
-    return protocol === 'http:' || protocol === 'https:'
-  } catch {
-    return false
   }
 }

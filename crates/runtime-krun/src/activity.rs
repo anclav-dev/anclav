@@ -5,13 +5,13 @@ use std::io;
 
 use anclav_app::ActivityLog;
 use anclav_domain::{Activity, ProfileId};
-use anclav_vmm_protocol::{ACTIVITY_FILE, read_json};
+use anclav_vmm_protocol::{ACTIVITY_FILE, read_json, records_dir};
 
 use crate::logs::RunLogs;
 
 impl ActivityLog for RunLogs {
     fn activity(&self, id: &ProfileId) -> Result<Activity, anclav_app::AdapterError> {
-        match read_json(&self.dir_of(id).join(ACTIVITY_FILE)) {
+        match read_json(&records_dir(&self.dir_of(id)).join(ACTIVITY_FILE)) {
             Ok(a) => Ok(a),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Activity::default()),
             Err(e) => Err(e.into()),

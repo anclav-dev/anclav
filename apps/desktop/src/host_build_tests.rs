@@ -27,6 +27,7 @@ fn attach_project(
     let guard = FolderGuard {
         home: fake_home.canonicalize().unwrap(),
         data_dir: data_dir.canonicalize().unwrap(),
+        personal: Vec::new(),
     };
     let mut rng = StdRng::seed_from_u64(19);
     core.profile_service()
@@ -84,6 +85,7 @@ fn status_approve_toctou_and_revoke_lifecycle() {
     assert!(status.enabled);
     assert_eq!(status.mode, HostBuildMode::Restricted);
     assert_eq!(status.projects.len(), 3);
+    assert!(status.last_build.is_none());
 
     let plain_view = status.projects.iter().find(|p| p.name == "plain").unwrap();
     assert_eq!(plain_view.state, HostBuildProjectState::None);
@@ -181,12 +183,22 @@ fn remote_profiles_are_rejected_and_plan_requires_local_opt_in() {
     let full_status = status_in_core(&core, full.id.as_str()).unwrap();
     assert!(full_status.enabled);
     assert_eq!(full_status.mode, HostBuildMode::Full);
+    assert!(
+        full_status.projects.is_empty(),
+        "Full mode asks for no approval: no project scan"
+    );
 
     // Changing mode via `set_mode_in_core` reports change and builds an audit `MachineEvent`.
-    let (back_off, changed) = set_mode_in_core(&core, full.id.as_str(), HostBuildMode::Off).unwrap();
-    assert!(changed);
-    let (still_off, changed_again) = set_mode_in_core(&core, full.id.as_str(), HostBuildMode::Off).unwrap();
-    assert!(!changed_again);
+    let (back_off, set) = set_mode_in_core(&core, full.id.as_str(), HostBuildMode::Off, false).unwrap();
+    assert!(set.changed && !set.restart, "a stopped machine needs no restart");
+    assert_eq!(set.prev, Some(HostBuildMode::Full));
+    // Agreed to restart, a stopped machine is still not started by a mode change.
+    let (_, agreed) = set_mode_in_core(&core, full.id.as_str(), HostBuildMode::Full, true).unwrap();
+    assert!(agreed.changed && !agreed.restart);
+    set_mode_in_core(&core, full.id.as_str(), HostBuildMode::Off, false).unwrap();
+    let (still_off, set_again) =
+        set_mode_in_core(&core, full.id.as_str(), HostBuildMode::Off, false).unwrap();
+    assert!(!set_again.changed);
     assert_eq!(still_off.host_build_mode, HostBuildMode::Off);
     let event = crate::events::host_build_changed_event(&core, &back_off);
     assert_eq!(event.kind, anclav_domain::EventKind::HostBuildChanged);
@@ -219,6 +231,10 @@ fn remote_profiles_are_rejected_and_plan_requires_local_opt_in() {
     );
     assert_eq!(
         revoke_in_core(&core, remote.id.as_str(), "app").unwrap_err().code,
+        Code::OnServer
+    );
+    assert_eq!(
+        last_in_core(&core, remote.id.as_str()).unwrap_err().code,
         Code::OnServer
     );
     let mut forced_remote = remote;
@@ -286,4 +302,77 @@ fn host_build_scan_errors_map_to_typed_reasons_without_host_paths() {
         }),
         "unreadable"
     );
+}
+
+#[test]
+fn last_build_is_read_from_the_run_directory_for_status_and_the_light_poll() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    fs::create_dir_all(&data).unwrap();
+    let core = test_core(&data);
+    let mut rng = StdRng::seed_from_u64(29);
+    let profile = core.profile_service().create("poller", &mut rng).unwrap();
+    core.profile_service()
+        .set_host_build_mode(&profile.id, HostBuildMode::Full)
+        .unwrap();
+
+    assert_eq!(last_in_core(&core, profile.id.as_str()).unwrap(), None);
+    assert_eq!(
+        status_in_core(&core, profile.id.as_str()).unwrap().last_build,
+        None
+    );
+
+    let run_dir = core.layout.run(&profile.id);
+    fs::create_dir_all(&run_dir).unwrap();
+    let record = HostBuildLast {
+        project: "app".into(),
+        finished_at: 1_765_000_000,
+        result: HostBuildResult::NeedsApproval,
+    };
+    anclav_vmm_protocol::host_build::write_last_build(&run_dir, &record).unwrap();
+
+    let expected = HostBuildLastView {
+        project: "app".into(),
+        finished_at: 1_765_000_000,
+        result: HostBuildResult::NeedsApproval,
+    };
+    assert_eq!(
+        last_in_core(&core, profile.id.as_str()).unwrap(),
+        Some(expected.clone())
+    );
+    let status = status_in_core(&core, profile.id.as_str()).unwrap();
+    assert_eq!(status.last_build, Some(expected));
+
+    let json = serde_json::to_value(&status).unwrap();
+    assert_eq!(
+        json["lastBuild"],
+        serde_json::json!({ "project": "app", "finishedAt": 1_765_000_000, "result": "needsApproval" })
+    );
+
+    // A broken record reads as no build rather than an error.
+    fs::write(
+        run_dir.join(anclav_vmm_protocol::host_build::HOST_BUILD_LAST_FILE),
+        "{",
+    )
+    .unwrap();
+    assert_eq!(last_in_core(&core, profile.id.as_str()).unwrap(), None);
+}
+
+#[test]
+fn a_machine_that_cannot_take_the_mode_is_restarted_and_other_failures_stay_errors() {
+    let id = anclav_domain::ProfileId::try_from("p1").unwrap();
+    assert!(!restart_to_apply(Ok(())).unwrap());
+    assert!(restart_to_apply(Err(AppError::MachineOutdated(id.clone()))).unwrap());
+    assert!(matches!(
+        restart_to_apply(Err(AppError::OnServer(id))),
+        Err(AppError::OnServer(_))
+    ));
+}
+
+#[test]
+fn a_stricter_mode_is_one_that_lets_a_build_do_less() {
+    assert!(HostBuildMode::Off.is_stricter_than(HostBuildMode::Restricted));
+    assert!(HostBuildMode::Restricted.is_stricter_than(HostBuildMode::Full));
+    assert!(!HostBuildMode::Full.is_stricter_than(HostBuildMode::Restricted));
+    assert!(!HostBuildMode::Off.is_stricter_than(HostBuildMode::Off));
 }

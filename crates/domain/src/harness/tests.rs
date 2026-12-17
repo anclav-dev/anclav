@@ -105,3 +105,70 @@ fn a_profile_that_installed_a_removed_tool_still_loads() {
     );
     assert_eq!(kept.signs_in.into_iter().collect::<Vec<_>>(), [Harness::Codex]);
 }
+
+#[test]
+fn a_harness_signed_in_to_launches_the_account_in_use() {
+    let signed = install_plan(Harness::Codex, Credential::SignIn, None)
+        .unwrap()
+        .pop()
+        .unwrap();
+    assert!(signed.accounts);
+    let launcher = signed.launcher("/opt/harness/codex/1/bin/codex").unwrap();
+    assert!(launcher.contains("export CODEX_HOME=\"$HOME/.local/state/agent-accounts/codex/$_account\""));
+    assert!(
+        launcher.ends_with("exec /opt/harness/codex/1/bin/codex \"$@\"\n"),
+        "{launcher}"
+    );
+    let keyed = install_plan(Harness::Codex, Credential::Key, None)
+        .unwrap()
+        .pop()
+        .unwrap();
+    assert!(
+        !keyed.accounts && keyed.launcher("/x").is_none(),
+        "a key needs no accounts"
+    );
+    let cursor = install_plan(Harness::Cursor, Credential::SignIn, None)
+        .unwrap()
+        .pop()
+        .unwrap();
+    assert!(cursor.accounts, "Cursor supports accounts apart");
+    let cursor_launcher = cursor.launcher("/opt/harness/cursor/1/cursor-agent").unwrap();
+    assert!(cursor_launcher.contains("XDG_CONFIG_HOME"));
+    assert!(cursor_launcher.contains("CURSOR_CONFIG_DIR"));
+
+    let agy = install_plan_with_permission(
+        Harness::Antigravity,
+        Credential::SignIn,
+        None,
+        PermissionMode::Auto,
+    )
+    .unwrap()
+    .pop()
+    .unwrap();
+    assert!(agy.accounts, "Antigravity supports accounts apart");
+    let agy_launcher = agy.launcher("/opt/harness/antigravity/1/antigravity").unwrap();
+    assert!(
+        agy_launcher.contains(
+            "exec /opt/harness/antigravity/1/antigravity --gemini-dir \"$_agy_dir\" --mode auto \"$@\""
+        ),
+        "{agy_launcher}"
+    );
+    assert!(
+        agy_launcher
+            .contains("exec /opt/harness/antigravity/1/antigravity --gemini-dir \"$_agy_dir\" \"$@\""),
+        "{agy_launcher}"
+    );
+
+    let opencode = install_plan(Harness::OpenCode, Credential::SignIn, None)
+        .unwrap()
+        .pop()
+        .unwrap();
+    assert!(opencode.accounts, "OpenCode supports accounts apart");
+    let oc_launcher = opencode.launcher("/opt/harness/opencode/1/opencode").unwrap();
+    assert!(oc_launcher.contains("XDG_DATA_HOME"));
+    assert!(oc_launcher.contains("unset OPENCODE_AUTH_CONTENT"));
+
+    // Decoded by an agent that knows no accounts, it is a launcher as before.
+    let wire = serde_json::to_string(&keyed).unwrap();
+    assert!(!wire.contains("accounts"), "{wire}");
+}

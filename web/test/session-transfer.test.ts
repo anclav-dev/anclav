@@ -129,6 +129,7 @@ describe('session transfer comparison & routing', () => {
     assert.equal(isHelperConnected({
       cliReady: true, wrapperInstalled: false, extensionAvailable: true, extensionDisplayPath: null,
       browsers: [], defaultFirefoxId: 'transfer@anclav.dev',
+      allowedIds: [],
     }), false)
   })
 

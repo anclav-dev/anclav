@@ -19,6 +19,7 @@ const origOnProxyCheck = api.onProxyCheck
 const origServerRestarts = api.serverRestarts
 const origOnServerRestarts = api.onServerRestarts
 const origOnServerInstall = api.onServerInstall
+const origCheckServer = api.checkServer
 
 afterEach(() => {
   api.listServers = origListServers
@@ -28,6 +29,7 @@ afterEach(() => {
   api.serverRestarts = origServerRestarts
   api.onServerRestarts = origOnServerRestarts
   api.onServerInstall = origOnServerInstall
+  api.checkServer = origCheckServer
 })
 
 function makeServer(overrides: Partial<ServerView> = {}): ServerView {
@@ -132,6 +134,7 @@ describe('ADR 0019 Phase 8: server onboarding & profile UI polish', () => {
     api.serverRestarts = async () => []
     api.onServerRestarts = () => () => {}
     api.onServerInstall = () => () => {}
+    api.checkServer = async id => (await api.listServers()).find(s => s.id === id) ?? makeServer()
     api.setupServerUser = async id => {
       setupCalls.push(id)
       return makeServer({ id, user: 'anclav', isRoot: false, usable: true, installable: true })
@@ -140,6 +143,8 @@ describe('ADR 0019 Phase 8: server onboarding & profile UI polish', () => {
     renderUi(h(ServerSettings))
     const rowBtn = await screen.findByRole('button', { name: 'hetzner-1' })
     await userClick(rowBtn)
+    // Root onboarding is under the server's quiet «More».
+    await userClick(await screen.findByRole('button', { name: /System, fixes/ }))
     await waitFor(() => assert.ok(screen.getByText('Connected as root')))
     assert.ok(screen.getByText('root@203.0.113.10:22'))
 
@@ -156,6 +161,7 @@ describe('ADR 0019 Phase 8: server onboarding & profile UI polish', () => {
     api.serverRestarts = async () => []
     api.onServerRestarts = () => () => {}
     api.onServerInstall = () => () => {}
+    api.checkServer = async id => (await api.listServers()).find(s => s.id === id) ?? makeServer()
 
     renderUi(h(ServerSettings))
     // Compact FoldRows show server summaries up front; expand each to inspect details and Remove server guard.

@@ -1,5 +1,5 @@
 use super::*;
-use crate::nss_des3::des3_ede_cbc_encrypt;
+use crate::crypto::des3_ede_cbc_encrypt;
 
 fn der_tlv(tag: u8, content: &[u8]) -> Vec<u8> {
     let mut out = vec![tag];

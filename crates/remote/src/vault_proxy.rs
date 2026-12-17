@@ -17,48 +17,24 @@ use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use anclav_domain::{Exit, JournalEntry, JournalRow, SecretVar};
+use anclav_domain::{JournalEntry, JournalRow, SecretVar};
 use rustls::pki_types::ServerName;
 use rustls::{ClientConfig, ClientConnection, StreamOwned};
 use zeroize::Zeroizing;
 
 use crate::vault_dial::{
-    ConnGuard, LineRead, STREAM_IO_TIMEOUT, Upstream, UpstreamDialer, Upstreams, build_tls_config,
+    ConnGuard, LineRead, STREAM_IO_TIMEOUT, ServerCall, UpstreamDialer, Upstreams, build_tls_config,
     generate_token, parse_header_line, parse_request_line, read_bounded_line,
 };
 use crate::vault_journal::{
     ProxyJournal, ProxyRequestMeta, RequestBody, authorize, classify_body, forward_http, now_ms,
     tool_from_headers, write_status,
 };
+use crate::vault_routes::{Keys, route_request};
 
 const MAX_HEADER_BYTES: usize = 64 * 1024;
 const HEADER_READ_TIMEOUT: Duration = Duration::from_secs(30);
 const PRIVATE_SOCKET: u32 = 0o600;
-
-#[derive(Default)]
-struct Keys {
-    anthropic: Option<Zeroizing<String>>,
-    openai: Option<Zeroizing<String>>,
-}
-
-impl Keys {
-    fn from_secrets(secrets: &[SecretVar]) -> Self {
-        let mut keys = Self::default();
-        for s in secrets {
-            let val = s.value.expose();
-            match s.name.as_str() {
-                "ANTHROPIC_API_KEY" if !val.is_empty() => {
-                    keys.anthropic = Some(Zeroizing::new(val.to_owned()));
-                }
-                "OPENAI_API_KEY" if !val.is_empty() => {
-                    keys.openai = Some(Zeroizing::new(val.to_owned()));
-                }
-                _ => {}
-            }
-        }
-        keys
-    }
-}
 
 /// Running host-side Vault proxy bound to `<local_run>/vault-proxy.sock`.
 pub struct VaultProxyHandle {
@@ -78,10 +54,15 @@ impl std::fmt::Debug for VaultProxyHandle {
 }
 
 impl VaultProxyHandle {
-    /// Starts the proxy; when `route` is `Some` (non-`System`), every upstream
-    /// request dials strictly through `route` with zero host DNS/direct fallback.
-    pub fn start_routed(socket: PathBuf, secrets: &[SecretVar], route: Option<&Exit>) -> io::Result<Self> {
-        Self::start_with_upstreams_and_route(socket, secrets, Upstreams::default(), route)
+    /// Starts the proxy; each upstream request is dialed from the server
+    /// through `call` (`ssh -W`), never from this computer.
+    pub(crate) fn on_server(socket: PathBuf, secrets: &[SecretVar], call: ServerCall) -> io::Result<Self> {
+        Self::start_with(
+            socket,
+            secrets,
+            Upstreams::default(),
+            UpstreamDialer::Server(call),
+        )
     }
 
     #[cfg(test)]
@@ -90,16 +71,15 @@ impl VaultProxyHandle {
         secrets: &[SecretVar],
         upstreams: Upstreams,
     ) -> io::Result<Self> {
-        Self::start_with_upstreams_and_route(socket, secrets, upstreams, None)
+        Self::start_with(socket, secrets, upstreams, UpstreamDialer::Direct)
     }
 
-    pub(crate) fn start_with_upstreams_and_route(
+    fn start_with(
         socket: PathBuf,
         secrets: &[SecretVar],
         upstreams: Upstreams,
-        route: Option<&Exit>,
+        dialer: UpstreamDialer,
     ) -> io::Result<Self> {
-        let dialer = UpstreamDialer::new(route)?;
         let token = generate_token()?;
         let _ = fs::remove_file(&socket);
         let listener = UnixListener::bind(&socket)?;
@@ -270,10 +250,11 @@ fn handle_conn(
         return write_status(&mut client, 403, "Forbidden", b"invalid proxy token");
     }
 
-    let (provider, upstream, stripped_path, auth_header) = match route_request(&path, keys, upstreams) {
-        Ok(r) => r,
-        Err((code, msg)) => return write_status(&mut client, code, msg, msg.as_bytes()),
-    };
+    let (provider, upstream, stripped_path, auth_header) =
+        match route_request(&method, &path, keys, upstreams) {
+            Ok(r) => r,
+            Err((code, msg)) => return write_status(&mut client, code, msg, msg.as_bytes()),
+        };
 
     let body = match classify_body(&headers) {
         Ok(b) => b,
@@ -286,9 +267,17 @@ fn handle_conn(
     ));
     for (k, v) in &headers {
         let lower = k.to_ascii_lowercase();
+        // The method is the one the allowlist checked: no header may turn it into another.
         if matches!(
             lower.as_str(),
-            "host" | "connection" | "x-api-key" | "authorization" | "proxy-authorization"
+            "host"
+                | "connection"
+                | "x-api-key"
+                | "authorization"
+                | "proxy-authorization"
+                | "x-http-method-override"
+                | "x-http-method"
+                | "x-method-override"
         ) || (body == RequestBody::Chunked && lower == "content-length")
         {
             continue;
@@ -340,54 +329,10 @@ fn handle_conn(
     Ok(())
 }
 
-type RoutedRequest = (&'static str, Upstream, String, Zeroizing<String>);
-
-fn strip_route_prefix(path: &str, prefix: &str) -> Option<String> {
-    let rest = path.strip_prefix(prefix)?;
-    if rest.is_empty() {
-        Some("/".to_owned())
-    } else if rest.starts_with('/') {
-        Some(rest.to_owned())
-    } else if rest.starts_with('?') {
-        Some(format!("/{rest}"))
-    } else {
-        None
-    }
-}
-
-fn route_request(
-    path: &str,
-    keys: &RwLock<Keys>,
-    upstreams: &Upstreams,
-) -> Result<RoutedRequest, (u16, &'static str)> {
-    let guard = keys.read().unwrap_or_else(PoisonError::into_inner);
-    if let Some(target) = strip_route_prefix(path, "/anthropic") {
-        let key = guard
-            .anthropic
-            .as_ref()
-            .ok_or((503, "anclav vault key not configured"))?;
-        return Ok((
-            "anthropic",
-            upstreams.anthropic.clone(),
-            target,
-            Zeroizing::new(format!("x-api-key: {}\r\n", key.as_str())),
-        ));
-    }
-    if let Some(target) = strip_route_prefix(path, "/openai") {
-        let key = guard
-            .openai
-            .as_ref()
-            .ok_or((503, "anclav vault key not configured"))?;
-        return Ok((
-            "openai",
-            upstreams.openai.clone(),
-            target,
-            Zeroizing::new(format!("Authorization: Bearer {}\r\n", key.as_str())),
-        ));
-    }
-    Err((404, "unknown vault proxy route"))
-}
-
 #[cfg(test)]
 #[path = "vault_proxy_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "vault_proxy_lend_tests.rs"]
+mod lend_tests;

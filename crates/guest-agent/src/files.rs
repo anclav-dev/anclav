@@ -79,7 +79,8 @@ impl Files {
             | FileAsk::List { .. }
             | FileAsk::Peek { .. }
             | FileAsk::MakeFolder { .. }
-            | FileAsk::Rename { .. } => (&self.browse, BROWSE_LIMIT),
+            | FileAsk::Rename { .. }
+            | FileAsk::Move { .. } => (&self.browse, BROWSE_LIMIT),
             FileAsk::Download { .. } | FileAsk::Cancel { .. } => (&self.moves, BROWSE_LIMIT),
             FileAsk::Upload { .. } | FileAsk::Read { .. } | FileAsk::Write { .. } => {
                 (&self.moves, CHUNK_LIMIT)
@@ -167,7 +168,9 @@ impl Files {
             FileAsk::Write { transfer, bytes } => self.transfers().write(transfer, &bytes.0, deadline),
             FileAsk::Finish { transfer } => self.transfers().finish(transfer, deadline),
             FileAsk::Cancel { transfer } => Ok(self.transfers().cancel(transfer)),
-            FileAsk::Delete { ref path } | FileAsk::Rename { ref path, .. } => {
+            FileAsk::Delete { ref path }
+            | FileAsk::Rename { ref path, .. }
+            | FileAsk::Move { ref path, .. } => {
                 let home = self.user.home().to_str().context("the home's name")?;
                 let home = GuestPath::try_from(home)?;
                 if path.is_protected_root(&home) {

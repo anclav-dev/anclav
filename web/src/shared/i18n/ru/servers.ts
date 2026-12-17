@@ -3,18 +3,12 @@
 export const ruServers: Record<string, string> = {
   'Servers': 'Серверы',
   'Beta': 'Бета',
-  'Remote KVM servers are currently in Beta. All features remain active while remote management continues to mature.':
-    'Удалённые KVM-серверы находятся в бете. Все функции доступны, а удалённое управление продолжает развиваться.',
   'Add server': 'Добавить сервер',
   "Couldn't load the servers": 'Не удалось загрузить серверы',
   'Loading the servers': 'Загрузка серверов',
-  'No servers yet. A profile made on a server runs there around the clock; the server needs Linux with KVM.':
-    'Серверов пока нет. Профиль на сервере работает там круглосуточно; нужен Linux с KVM.',
   'State': 'Состояние',
   'Login': 'Вход',
   'Key «{name}» from ~/.ssh': 'Ключ «{name}» из ~/.ssh',
-  'A key kept in the Keychain; add its public half to the server’s ~/.ssh/authorized_keys:':
-    'Ключ хранится в связке ключей; добавьте его открытую часть в ~/.ssh/authorized_keys на сервере:',
   'Start machines again after a reboot': 'Автозапуск машин после перезагрузки',
   'When the app reaches the server after it restarted, the machines that ran start again.':
     'Когда приложение снова достучится до перезагруженного сервера, работавшие машины запустятся снова.',
@@ -23,7 +17,6 @@ export const ruServers: Record<string, string> = {
   'Start them': 'Запустить их',
   'Dismiss': 'Скрыть',
   'Remove server': 'Удалить сервер',
-  'Machines would stop at logout': 'Машины остановятся при выходе',
   'Swap is on': 'Включён swap',
   'The machines’ memory, with their keys, may be written to the server’s disk: turn swap off.':
     'Память машин вместе с ключами может попасть на диск сервера: выключите swap.',
@@ -45,18 +38,12 @@ export const ruServers: Record<string, string> = {
     'Приложение забудет сервер и его ключ. На самом сервере ничего не изменится.',
   'Connection': 'Подключение',
   'Directly': 'Напрямую',
-  'Through a SOCKS5 proxy or Tor': 'Через SOCKS5-прокси или Tor',
-  'Tor: 127.0.0.1:9150 (Tor Browser) or 127.0.0.1:9050.': 'Tor: 127.0.0.1:9150 (Tor Browser) или 127.0.0.1:9050.',
-  'Through an HTTP proxy': 'Через HTTP-прокси',
   'Through a WireGuard tunnel': 'Через туннель WireGuard',
   'The server sees this computer’s address.': 'Сервер видит адрес этого компьютера.',
   'The server sees the WireGuard peer’s address, not this computer’s.':
     'Сервер видит адрес узла WireGuard, а не этого компьютера.',
-  'The server will see the proxy’s or VPN’s address, not this computer’s.':
-    'Сервер увидит адрес прокси или VPN, а не этого компьютера.',
-  'Machines cannot run here': 'Машины здесь не запустятся',
   'kernel {v}': 'ядро {v}',
-  '{n} GB free': 'свободно {n} ГБ',
+  '{size} free': 'свободно {size}',
   'No connection through {route}': 'Нет связи через {route}',
   'the proxy': 'прокси',
   'the WireGuard tunnel': 'туннель WireGuard',
@@ -65,10 +52,6 @@ export const ruServers: Record<string, string> = {
   'Machines run on Linux servers only.': 'Машины запускаются только на серверах с Linux.',
   'Another processor': 'Другой процессор',
   'Machines run on x86_64 and arm64 servers.': 'Машины запускаются на серверах x86_64 и arm64.',
-  'No KVM': 'Нет KVM',
-  'The server has no /dev/kvm: a VPS without nested virtualization cannot run machines. Choose a dedicated server or a plan with KVM.':
-    'На сервере нет /dev/kvm: VPS без вложенной виртуализации не может запускать машины. Нужен выделенный сервер или тариф с KVM.',
-  'KVM not allowed': 'KVM недоступен',
   'No systemd for the user': 'Нет systemd для пользователя',
   'Little free space': 'Мало места',
   'Free at least 10 GB in the user’s home.': 'Освободите хотя бы 10 ГБ в домашней папке пользователя.',
@@ -78,8 +61,6 @@ export const ruServers: Record<string, string> = {
   'Port': 'Порт',
   'Key': 'Ключ',
   'New key in the Keychain': 'Новый ключ в связке ключей',
-  'Add this key to ~/.ssh/authorized_keys of {user} on the server, then check it:':
-    'Добавьте этот ключ в ~/.ssh/authorized_keys пользователя {user} на сервере и нажмите «Проверить»:',
   'Location': 'Где работает',
   'Encrypt environment': 'Шифровать среду',
   'Environment encryption': 'Шифрование среды',
@@ -90,14 +71,19 @@ export const ruServers: Record<string, string> = {
   'Encrypted': 'Зашифрован',
   'Connected': 'На связи',
   'Server not reachable since {time}: the machine keeps running': 'Сервер недоступен с {time}: машина работает дальше',
-  'Server’s key': 'Ключ сервера',
-  'Pinned at the first connection. On the server, ssh-keygen -lf on its host key prints the same.':
-    'Запомнен при первом подключении. На сервере ssh-keygen -lf для его ключа покажет то же самое.',
   'This is not available on a server yet.': 'Пока недоступно на сервере.',
   'This server is not there any more.': 'Этого сервера больше нет.',
   'Machines cannot run on «{name}»: check the server first.': 'На «{name}» машины не запустятся: сначала проверьте сервер.',
+  '«{name}» cannot make a user for tunnels only (its login is neither root nor allowed sudo without a password), so it is an exit only for profiles on this computer.':
+    '«{name}» не может создать пользователя только для туннелей (вход не root и без sudo без пароля), поэтому он годится как выход только для профилей на этом компьютере.',
+  'Its server could not remove this profile. If the server is gone for good, «anclav rm {id} --forget-here» removes it from this computer only; what it kept on the server stays there.':
+    'Сервер не смог удалить этот профиль. Если сервера больше нет, «anclav rm {id} --forget-here» удалит профиль только с этого компьютера; то, что он хранил на сервере, там и останется.',
   'Profiles live on this server ({profiles}): delete them first.':
     'На этом сервере есть профили ({profiles}): сначала удалите их.',
+  'This server is the default entry hop: choose another default entry first.':
+    'Этот сервер — входной узел по умолчанию: сначала выберите другой входной узел по умолчанию.',
+  'Profiles use this server as their entry hop ({profiles}): choose another entry for them first.':
+    'Профили используют этот сервер как входной узел ({profiles}): сначала выберите для них другой.',
   'The host is a name or an address: letters, digits, «.», «-» or «:».':
     'Адрес сервера — имя или IP: буквы, цифры, «.», «-» или «:».',
   'The user starts with a letter or «_» and has up to 32 lowercase letters, digits, «-» or «_».':
@@ -105,8 +91,6 @@ export const ruServers: Record<string, string> = {
   'A server name is 1–40 characters.': 'Имя сервера — от 1 до 40 символов.',
   'Choose a key from the list.': 'Выберите ключ из списка.',
   'The port is a number from 1 to 65535.': 'Порт — число от 1 до 65535.',
-  'A server is reached directly or through an HTTP proxy, SOCKS5 proxy, or WireGuard tunnel.':
-    'К серверу подключаются напрямую, через HTTP- или SOCKS5-прокси либо через туннель WireGuard.',
   'Choose the WireGuard configuration file again.': 'Выберите файл конфигурации WireGuard ещё раз.',
   'Local disk encryption is not available on this computer.':
     'Локальное шифрование диска недоступно на этом компьютере.',
@@ -116,9 +100,6 @@ export const ruServers: Record<string, string> = {
     'Не удалось открыть или заблокировать зашифрованный контейнер диска.',
   'Server «{name}» does not have gocryptfs and FUSE available.':
     'На сервере «{name}» недоступны gocryptfs и FUSE.',
-  'Root login is not used for machines': 'Вход под root не используется для машин',
-  'anclav does not run machines as root. Create a dedicated anclav user without sudo, add it to kvm, enable lingering, copy this server’s key, and switch login to anclav.':
-    'anclav не запускает машины от имени root. Создать отдельного пользователя anclav без sudo, добавить в группу kvm, включить lingering, скопировать ключ этого сервера и переключить вход на anclav.',
   'Create anclav user': 'Создать пользователя anclav',
   'Hosted profiles': 'Профили на сервере',
   'Delete the profiles on this server before removing it.': 'Удалите профили на этом сервере перед его удалением.',
@@ -129,32 +110,33 @@ export const ruServers: Record<string, string> = {
   'Discovered servers pages': 'Страницы найденных серверов',
   'Custom CPU identity unavailable (requires arm64 Linux 6.15+).':
     'Кастомная идентификация CPU недоступна (нужен arm64 Linux 6.15+).',
+  '«{name}» has a newer server part ({installed}) than this app ({app}): update anclav.':
+    'У «{name}» серверная часть новее ({installed}), чем у этого приложения ({app}): обновите anclav.',
+  '«{name}» has the server part {installed}, this app carries {app}: update the server part in Settings → Servers, then start the machine.':
+    'На «{name}» серверная часть {installed}, а это приложение несёт {app}: обновите серверную часть в Настройки → Серверы, затем запустите машину.',
   '«{name}» does not support custom CPU identity (requires arm64 Linux 6.15+).':
     'Сервер «{name}» не поддерживает кастомную идентификацию CPU (нужен arm64 Linux 6.15+).',
   'Install server part': 'Установить серверную часть',
   'Add {user} to the kvm group, then log in again:': 'Добавьте {user} в группу kvm, затем войдите заново:',
   'Machines run as the user’s services. Enable lingering for {user}:': 'Машины работают как пользовательские службы. Включите lingering для {user}:',
-  '«Install» turns lingering on; if the server refuses, run for {user}:': '«Установить» включает lingering; если сервер откажет, выполните для {user}:',
   'Connect a remote server': 'Подключить удалённый сервер',
   'No local VM runtime installed. Remote servers work without it.':
     'Локальный образ VM не установлен. Удалённые серверы работают без него.',
   'No VM runtime installed yet. Finish setup or connect a remote server.':
     'Образ VM ещё не установлен. Завершите настройку или подключите удалённый сервер.',
-  'KVM · MicroVMs': 'KVM · Микро-VM',
   'Direct VPS': 'Direct VPS',
   'Direct VPS · 1 profile': 'Direct VPS · 1 профиль',
-  'Direct VPS network · Host Vault proxy': 'Сеть Direct VPS · Vault-прокси с хоста',
   'Server': 'Сервер',
   '1 profile per VPS': '1 профиль на VPS',
-  'Host hardware': 'Железо хоста',
+  'Server hardware': 'Железо сервера',
   'Uses VPS CPU, RAM, and disk directly. MicroVM resource sizing and microVM disk encryption require KVM.':
     'Использует CPU, RAM и диск VPS напрямую. Настройка ресурсов и шифрование диска микро-VM требуют KVM.',
   'Direct VPS network': 'Сеть Direct VPS',
   'VPS address': 'Адрес VPS',
   'Outbound traffic uses the VPS network directly (no smoltcp fail-closed virtual NIC).':
     'Исходящий трафик идёт через сеть VPS напрямую (без виртуальной NIC smoltcp fail-closed).',
-  'Host Vault proxy': 'Vault-прокси с хоста',
-  'API keys stay strictly in host RAM and are injected over an authenticated SSH reverse tunnel.':
+  'Vault proxy on this computer': 'Vault-прокси на этом компьютере',
+  'API keys stay only in this computer’s memory and are passed in over an authenticated SSH reverse tunnel.':
     'API-ключи хранятся только в памяти этого компьютера и подставляются через защищённый обратный SSH-туннель.',
   'Bridge listening TCP servers on the VPS to 127.0.0.1 on this computer over SSH.':
     'Проброс слушающих TCP-портов VPS на 127.0.0.1 этого компьютера по SSH.',
@@ -166,18 +148,11 @@ export const ruServers: Record<string, string> = {
   'Requires microVM (KVM)': 'Требует микро-VM (KVM)',
   'Direct VPS mode: browser traffic exits directly through the VPS network (no smoltcp fail-closed exit). Hardware MIDR_EL1 and Font ISO mounts require a KVM microVM.':
     'Режим Direct VPS: трафик браузера идёт напрямую через сеть VPS (без smoltcp fail-closed). Аппаратный MIDR_EL1 и Font ISO требуют микро-VM (KVM).',
-  'Direct VPS mode (no /dev/kvm)': 'Режим Direct VPS (без /dev/kvm)',
   'Direct VPS mode (Advanced)': 'Режим Direct VPS (Расширенно)',
   'Run 1 profile directly on this server without a KVM microVM.':
     'Запустить 1 профиль напрямую на этом сервере без микро-VM KVM.',
-  'Remote servers support full KVM microVMs or Direct VPS mode (1 profile per standard Linux VPS without /dev/kvm).':
-    'Удалённые серверы поддерживают полные микро-VM на KVM или режим Direct VPS (1 профиль на обычный Linux VPS без /dev/kvm).',
-  'No servers yet. Connect a Linux KVM server for multiple isolated microVMs, or any Linux VPS without KVM for Direct VPS mode (1 profile per VPS).':
-    'Серверов пока нет. Подключите Linux-сервер с KVM для нескольких микро-VM или любой Linux VPS без KVM в режиме Direct VPS (1 профиль на VPS).',
-  '1 VPS = 1 profile. Active: VPS isolation, .git/hooks quarantine, host Vault proxy & Request journal, Terminal, Files, Projects, Ports, Processes, Vault, AI agents & userspace Camoufox browser. Unavailable: multi-profile microVMs, VM sizing/encryption, fail-closed smoltcp exit & hardware Device Identity.':
-    '1 VPS = 1 профиль. Работает: изоляция VPS, карантин .git/hooks, Vault-прокси с хоста и журнал запросов, Терминал, Файлы, Проекты, Порты, Процессы, Сейф, ИИ-агенты и браузер Camoufox в userspace. Недоступно: несколько микро-VM, настройка/шифрование диска VM, fail-closed выход smoltcp и аппаратная персона.',
-  'Direct VPS mode (1 profile per VPS): runs directly on the server with host Vault proxy & Request journal, .git/hooks quarantine, Terminal, Files, Ports, Processes, Vault, AI agents & userspace Camoufox browser. Uses the VPS network directly; microVM sizing, disk encryption & hardware Device Identity require KVM.':
-    'Режим Direct VPS (1 профиль на VPS): работает напрямую на сервере с Vault-прокси с хоста и журналом запросов, карантином .git/hooks, Терминалом, Файлами, Портами, Процессами, Сейфом, ИИ-агентами и браузером Camoufox в userspace. Используется сеть VPS напрямую; настройка ресурсов VM, шифрование диска и аппаратная персона требуют KVM.',
+  'Direct VPS mode (1 profile per VPS): runs directly on the server with Vault proxy on this computer & Request journal, .git/hooks quarantine, Terminal, Files, Ports, Processes, Vault, AI agents & userspace Camoufox browser. Uses the VPS network directly; microVM sizing, disk encryption & hardware Device Identity require KVM.':
+    'Режим Direct VPS (1 профиль на VPS): работает напрямую на сервере с Vault-прокси на этом компьютере и журналом запросов, карантином .git/hooks, Терминалом, Файлами, Портами, Процессами, Сейфом, ИИ-агентами и браузером Camoufox в userspace. Используется сеть VPS напрямую; настройка ресурсов VM, шифрование диска и аппаратная персона требуют KVM.',
   '«{name}» runs in Direct VPS mode and already hosts «{existing}» (1 profile per VPS).':
     'Сервер «{name}» работает в режиме Direct VPS и уже занят профилем «{existing}» (1 профиль на VPS).',
   '{feature} is not available in Direct VPS mode.':
@@ -196,6 +171,134 @@ export const ruServers: Record<string, string> = {
   'Requires KVM microVM (unavailable in Direct VPS mode).':
     'Требуется микро-VM KVM (недоступно в режиме Direct VPS).',
   'Requires gocryptfs on this server.': 'На этом сервере требуется gocryptfs.',
-  'Search saved proxies…': 'Поиск сохранённых прокси…',
-  'No matching proxies': 'Подходящих прокси нет',
+  'Could not add the app’s key on «{name}».':
+    'Не удалось добавить ключ приложения на «{name}».',
+  'The server did not accept this password.':
+    'Сервер не принял этот пароль.',
+  '«{name}» does not accept passwords. Add the app’s key to ~/.ssh/authorized_keys on the server yourself.':
+    '«{name}» не принимает пароли. Добавьте ключ приложения в ~/.ssh/authorized_keys на сервере сами.',
+  '«{name}» shows a different identity than at the first connection, so the app does not log in. If the server was reinstalled, remove it and add it again.':
+    '«{name}» представляется иначе, чем при первом подключении, поэтому приложение не входит. Если сервер переустанавливали, удалите его и добавьте снова.',
+  'Nothing answers at the address of «{name}». Check the host and the port.':
+    'По адресу «{name}» никто не отвечает. Проверьте адрес и порт.',
+  'Could not reach «{name}» through its proxy or tunnel.':
+    'Не удалось подключиться к «{name}» через его прокси или туннель.',
+  'The key was added, but «{name}» still does not accept it. Its SSH settings may read keys from another place.':
+    'Ключ добавлен, но «{name}» всё ещё его не принимает. Возможно, SSH на сервере берёт ключи из другого места.',
+  'Enter the password on one line.':
+    'Введите пароль одной строкой.',
+  'Could not log in to «{name}» to add the app’s key.':
+    'Не удалось войти на «{name}», чтобы добавить ключ приложения.',
+  'The server does not accept the app’s key yet':
+    'Сервер пока не принимает ключ приложения',
+  'The server accepts keys only, and not the app’s key yet':
+    'Сервер принимает только ключи, а ключа приложения у него пока нет',
+  'The server’s identity changed since the first connection':
+    'Сервер представляется иначе, чем при первом подключении',
+  'Nothing answers at this address and port':
+    'По этому адресу и порту никто не отвечает',
+  'Add the app’s key to the server':
+    'Добавить ключ приложения на сервер',
+  'Password of {user} on {host}':
+    'Пароль {user} на {host}',
+  'Used for this one login only, never saved.':
+    'Нужен только для этого входа и не сохраняется.',
+  'Add key':
+    'Добавить ключ',
+  'The server accepts keys only. Add this key to ~/.ssh/authorized_keys of {user} on the server, then check it:':
+    'Сервер принимает только ключи. Добавьте этот ключ в ~/.ssh/authorized_keys пользователя {user} на сервере и проверьте его:',
+  'The server accepts keys only. Add ~/.ssh/{name}.pub to ~/.ssh/authorized_keys of {user} on the server, then check it.':
+    'Сервер принимает только ключи. Добавьте ~/.ssh/{name}.pub в ~/.ssh/authorized_keys пользователя {user} на сервере и проверьте его.',
+  'A key kept in the Keychain; the app adds it to the server itself. Its public half:':
+    'Ключ хранится в связке ключей; приложение само добавит его на сервер. Открытая часть:',
+  'Copy the fingerprint':
+    'Скопировать отпечаток',
+  'Compare it with your hosting provider’s console, or run on the server:':
+    'Сравните его с тем, что показывает консоль хостинга, или выполните на сервере:',
+  'Copy the command':
+    'Скопировать команду',
+  'The app has not reached this server yet: check it first.':
+    'Приложение ещё не связывалось с этим сервером: сначала проверьте его.',
+  'Is this your server?':
+    'Это ваш сервер?',
+  'Confirmed: this is your server':
+    'Подтверждено: это ваш сервер',
+  'This is my server':
+    'Это мой сервер',
+  'The server does not accept the app’s key yet. The app can log in once and add it.':
+    'Сервер пока не принимает ключ приложения. Приложение может один раз войти и добавить его.',
+  'Log in once with':
+    'Войти один раз',
+  'My SSH key':
+    'Моим SSH-ключом',
+  'Logging in to {host} and adding the key…':
+    'Вхожу на {host} и добавляю ключ…',
+  'Key pair in ~/.ssh':
+    'Пара ключей в ~/.ssh',
+  'No key pairs in ~/.ssh':
+    'В ~/.ssh нет пар ключей',
+  'Loading…':
+    'Загрузка…',
+  'Only this key is offered; your SSH agent is not used.':
+    'Предлагается только этот ключ; ваш SSH-агент не используется.',
+  'System, fixes, the app’s part, login keys and the server’s identity':
+    'Система, исправления, часть приложения, ключи входа и подлинность сервера',
+  'Copy the public key':
+    'Скопировать открытый ключ',
+  'Server’s identity':
+    'Подлинность сервера',
+  'Its host key, pinned at the first connection: the app talks only to the server that has it.':
+    'Его ключ хоста, запомненный при первом подключении: приложение говорит только с сервером, у которого он есть.',
+  'What the server said':
+    'Что ответил сервер',
+  'On a server with virtualization each profile runs as its own virtual machine; on any other Linux server one profile runs directly (Direct VPS mode).':
+    'На сервере с виртуализацией каждый профиль работает в своей виртуальной машине; на любом другом Linux-сервере один профиль работает прямо на нём (режим Direct VPS).',
+  'No servers yet. Add a Linux server you rent: with virtualization it runs several profiles, each in its own virtual machine; without it, one profile.':
+    'Серверов пока нет. Добавьте арендованный Linux-сервер: с виртуализацией на нём работает несколько профилей, каждый в своей виртуальной машине; без неё — один профиль.',
+  'Add the key':
+    'Добавить ключ',
+  'No hardware virtualization (KVM)':
+    'Нет аппаратной виртуализации (KVM)',
+  'The server has no /dev/kvm, so profiles cannot run as separate virtual machines here; they run in Direct VPS mode instead. For virtual machines, choose a plan with KVM.':
+    'На сервере нет /dev/kvm, поэтому профили не могут работать здесь в отдельных виртуальных машинах; они работают в режиме Direct VPS. Для виртуальных машин выберите тариф с KVM.',
+  'The server has no /dev/kvm: profiles cannot run as separate virtual machines here. Choose a dedicated server or a plan with KVM.':
+    'На сервере нет /dev/kvm: профили не могут работать здесь в отдельных виртуальных машинах. Выберите выделенный сервер или тариф с KVM.',
+  'Virtualization not allowed for {user}':
+    'Виртуализация недоступна для {user}',
+  'The server has KVM, but {user} may not use it. Add {user} to the kvm group, then log in again:':
+    'KVM на сервере есть, но {user} не может им пользоваться. Добавьте {user} в группу kvm и войдите снова:',
+  'Machines would stop when you log out':
+    'Машины остановятся, когда вы выйдете',
+  'Installing the app’s part turns this off (Linux calls it «lingering»). If the server refuses, run for {user}:':
+    'Установка части приложения это исправит (в Linux это называется «lingering»). Если сервер откажет, выполните для {user}:',
+  'Add it once with the server’s password or your SSH key.':
+    'Добавьте его один раз паролем сервера или своим SSH-ключом.',
+  'Add it once with your SSH key.':
+    'Добавьте его один раз своим SSH-ключом.',
+  'If the server was reinstalled, remove it and add it again.':
+    'Если сервер переустановили, удалите его и добавьте заново.',
+  'Each profile runs here as its own virtual machine.':
+    'Каждый профиль работает здесь в своей виртуальной машине.',
+  'This server has no virtualization, so a profile runs directly on it (Direct VPS mode): one profile per server.':
+    'На этом сервере нет виртуализации, поэтому профиль работает прямо на нём (режим Direct VPS): один профиль на сервер.',
+  'Profiles cannot run on this server':
+    'Профили не могут работать на этом сервере',
+  'What to change is under «More».':
+    'Что изменить — в разделе «Подробнее».',
+  'Install the app’s part on the server to run profiles here':
+    'Установите на сервер часть приложения, чтобы запускать здесь профили',
+  'Almost ready':
+    'Почти готово',
+  'Ready in Direct VPS mode':
+    'Готов в режиме Direct VPS',
+  'Profiles cannot run here':
+    'Профили здесь не запустятся',
+  'Part not installed':
+    'Часть не установлена',
+  'Ready · Direct VPS':
+    'Готов · Direct VPS',
+  'Confirm that this is your server first: nothing was sent to it.':
+    'Сначала подтвердите, что это ваш сервер: на него ничего не отправлено.',
+  '«{name}» did not accept this key.':
+    '«{name}» не принял этот ключ.',
 }

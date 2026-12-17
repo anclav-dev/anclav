@@ -24,6 +24,22 @@ fn targets_print_as_host_and_port() {
         port: 80,
     };
     assert_eq!(t.to_string(), "1.1.1.1:80");
+    // RFC 9110 §9.3.6: IPv6 literals in CONNECT authority must be bracketed once.
+    let v6 = Target {
+        host: Host::Name("::1".into()),
+        port: 1080,
+    };
+    assert_eq!(v6.to_string(), "[::1]:1080");
+    let v6_full = Target {
+        host: Host::Name("2001:db8::1".into()),
+        port: 443,
+    };
+    assert_eq!(v6_full.to_string(), "[2001:db8::1]:443");
+    let v6_bracketed = Target {
+        host: Host::Name("[::1]".into()),
+        port: 1080,
+    };
+    assert_eq!(v6_bracketed.to_string(), "[::1]:1080");
 }
 
 #[test]
@@ -67,7 +83,7 @@ async fn no_exit_refuses_everything() {
 }
 
 #[tokio::test]
-async fn system_exit_through_local_entry_proxy_refuses_host_and_private_ip_targets() {
+async fn a_guests_system_exit_through_a_local_entry_proxy_refuses_host_and_private_ip_targets() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let proxy = Proxy::new("127.0.0.1", port, None).unwrap();
@@ -79,14 +95,18 @@ async fn system_exit_through_local_entry_proxy_refuses_host_and_private_ip_targe
             host: Host::Ip(ip),
             port: 80,
         };
-        let err = Exit::System.connect_via(&entry, &target).await.unwrap_err();
+        let guard = Guard::guest(false);
+        let err = Exit::System
+            .connect_guarded(&entry, &guard, &target)
+            .await
+            .unwrap_err();
         assert!(
             matches!(err, ExitError::Refused(Why::Policy(_))),
             "expected policy refusal for {ip}, got {err:?}"
         );
     }
 
-    // Hostname-based local entry proxy ("localhost") is also caught via peer_addr.
+    // A local entry proxy named "localhost" is recognised too, before any connection.
     let accept = tokio::spawn(async move {
         let _ = listener.accept().await;
     });
@@ -98,39 +118,14 @@ async fn system_exit_through_local_entry_proxy_refuses_host_and_private_ip_targe
         port: 80,
     };
     let err = Exit::System
-        .connect_via(&localhost_entry, &target)
+        .connect_guarded(&localhost_entry, &Guard::guest(false), &target)
         .await
         .unwrap_err();
     assert!(
         matches!(err, ExitError::Refused(Why::Policy(_))),
         "expected policy refusal via localhost entry proxy, got {err:?}"
     );
-    let _ = accept.await;
-}
-
-#[test]
-fn check_local_proxy_ip_enforces_host_lan_only_for_local_entry_proxies() {
-    let lan = vec![resolve::Network {
-        addr: Ipv4Addr::new(203, 0, 113, 7),
-        mask: Ipv4Addr::new(255, 255, 255, 0),
-    }];
-    let lan_target = Target {
-        host: Host::Ip(Ipv4Addr::new(203, 0, 113, 50)),
-        port: 443,
-    };
-    let local_peer = std::net::IpAddr::V4(Ipv4Addr::new(203, 0, 113, 9));
-    let remote_peer = std::net::IpAddr::V4(Ipv4Addr::new(198, 51, 100, 1));
-    assert!(matches!(
-        check_local_proxy_ip(local_peer, &lan_target, &lan),
-        Err(ExitError::Refused(Why::Policy(
-            crate::policy::Refusal::HostNetwork
-        )))
-    ));
-    assert!(check_local_proxy_ip(remote_peer, &lan_target, &lan).is_ok());
-
-    let name_target = Target {
-        host: Host::Name("example.com".into()),
-        port: 443,
-    };
-    assert!(check_local_proxy_ip(local_peer, &name_target, &lan).is_ok());
+    tokio::task::yield_now().await;
+    assert!(!accept.is_finished(), "the entry proxy was never contacted");
+    accept.abort();
 }

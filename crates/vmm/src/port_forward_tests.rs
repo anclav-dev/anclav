@@ -312,3 +312,64 @@ fn open_rejects_beyond_max_active_forwards_cap() {
     );
     mgr.close_all();
 }
+
+/// Whether `listener` (non-blocking) accepts a connection within a second.
+fn accepts(listener: &TcpListener) -> bool {
+    let until = Instant::now() + Duration::from_secs(1);
+    while Instant::now() < until {
+        if listener.accept().is_ok() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    false
+}
+
+#[test]
+fn a_forward_never_takes_localhost_from_a_service_the_mac_runs_on_every_address() {
+    for wildcard in ["0.0.0.0:0", "[::]:0"] {
+        let dir = tempfile::tempdir().unwrap();
+        let board = Arc::new(StatusBoard::new(dir.path().join("status.json")));
+        let mgr = PortManager::new(dir.path().join("ports.sock"), Arc::clone(&board), &[]);
+        // The Mac's own service, listening on every address (as Node or Postgres do).
+        let service = TcpListener::bind(wildcard).unwrap();
+        service.set_nonblocking(true).unwrap();
+        let port = service.local_addr().unwrap().port();
+
+        mgr.update_detected(vec![GuestPort::new(port, "node").unwrap()]);
+        let host_port = mgr.open(port).unwrap();
+        assert_ne!(host_port, port, "{wildcard}: the forward must take another port");
+        let _client = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
+        assert!(
+            accepts(&service),
+            "{wildcard}: localhost still reaches the Mac's service"
+        );
+        mgr.close_all();
+    }
+}
+
+#[test]
+fn a_mac_service_started_after_a_forward_cannot_bind_beside_it_unseen() {
+    let dir = tempfile::tempdir().unwrap();
+    let board = Arc::new(StatusBoard::new(dir.path().join("status.json")));
+    let mgr = PortManager::new(dir.path().join("ports.sock"), Arc::clone(&board), &[]);
+    let probe = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let port = probe.local_addr().unwrap().port();
+    drop(probe);
+    mgr.update_detected(vec![GuestPort::new(port, "node").unwrap()]);
+    let host_port = mgr.open(port).unwrap();
+    // As most servers start: every address, with SO_REUSEADDR (std sets it).
+    assert!(
+        TcpListener::bind(("0.0.0.0", host_port)).is_err(),
+        "IPv4 wildcard"
+    );
+    assert!(
+        TcpListener::bind(("::", host_port)).is_err(),
+        "dual-stack wildcard"
+    );
+    mgr.close_all();
+    assert!(
+        TcpListener::bind(("0.0.0.0", host_port)).is_ok(),
+        "released with the forward"
+    );
+}

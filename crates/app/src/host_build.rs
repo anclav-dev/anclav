@@ -24,55 +24,41 @@ pub fn is_valid_trust_digest(digest: &str) -> bool {
     digest.len() == TRUST_DIGEST_HEX_LEN && digest.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
-/// Allowlisted host build tools exposed across the host build bridge.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum HostBuildTool {
-    Cargo,
-    Swift,
-    Xcodebuild,
-    Xcrun,
-    Codesign,
-    Open,
-    Npm,
-    Pnpm,
-}
+/// Longest program name a host build may name.
+const PROGRAM_NAME_MAX: usize = 64;
 
-impl HostBuildTool {
-    /// Returns the canonical executable name for this allowlisted tool.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Cargo => "cargo",
-            Self::Swift => "swift",
-            Self::Xcodebuild => "xcodebuild",
-            Self::Xcrun => "xcrun",
-            Self::Codesign => "codesign",
-            Self::Open => "open",
-            Self::Npm => "npm",
-            Self::Pnpm => "pnpm",
-        }
+/// The plain name of a program among the computer's developer tools: which ones
+/// exist is the runner's to answer; this only keeps the name a name (letters,
+/// digits and `._+-`, starting with a letter, a digit or `_`; never a path).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct HostBuildProgram(String);
+
+impl HostBuildProgram {
+    pub fn as_str(&self) -> &str {
+        &self.0
     }
 }
 
-impl fmt::Display for HostBuildTool {
+impl fmt::Display for HostBuildProgram {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
+        f.write_str(&self.0)
     }
 }
 
-impl TryFrom<&str> for HostBuildTool {
+impl TryFrom<&str> for HostBuildProgram {
     type Error = AppError;
 
     fn try_from(value: &str) -> Result<Self, Self::Error> {
-        match value {
-            "cargo" => Ok(Self::Cargo),
-            "swift" => Ok(Self::Swift),
-            "xcodebuild" => Ok(Self::Xcodebuild),
-            "xcrun" => Ok(Self::Xcrun),
-            "codesign" => Ok(Self::Codesign),
-            "open" => Ok(Self::Open),
-            "npm" => Ok(Self::Npm),
-            "pnpm" => Ok(Self::Pnpm),
-            other => Err(AppError::UnsupportedBuildTool(other.to_owned())),
+        let b = value.as_bytes();
+        let plain = !b.is_empty()
+            && b.len() <= PROGRAM_NAME_MAX
+            && (b[0].is_ascii_alphanumeric() || b[0] == b'_')
+            && b.iter()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'_' | b'+' | b'-'));
+        if plain {
+            Ok(Self(value.to_owned()))
+        } else {
+            Err(AppError::UnsupportedBuildTool(value.to_owned()))
         }
     }
 }
@@ -95,7 +81,7 @@ pub struct HostBuildRequest {
     pub profile_id: ProfileId,
     pub project_name: ProjectName,
     pub host_project_dir: PathBuf,
-    pub tool: HostBuildTool,
+    pub program: HostBuildProgram,
     pub args: Vec<String>,
     pub approved: Option<HostBuildApproval>,
 }
@@ -177,7 +163,7 @@ impl<'a, P: ProfileStore, T: HostBuildTrustStore, R: HostBuildRunner> HostBuildS
         &self,
         profile_id: &ProfileId,
         project_name: &str,
-        tool: HostBuildTool,
+        program: HostBuildProgram,
         args: Vec<String>,
     ) -> Result<HostBuildOutcome, AppError> {
         let (project_name, host_project_dir) = self.resolve_local_project(profile_id, project_name)?;
@@ -192,7 +178,7 @@ impl<'a, P: ProfileStore, T: HostBuildTrustStore, R: HostBuildRunner> HostBuildS
             profile_id: profile_id.clone(),
             project_name,
             host_project_dir,
-            tool,
+            program,
             args,
             approved,
         };

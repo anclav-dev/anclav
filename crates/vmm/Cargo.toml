@@ -23,13 +23,20 @@ anyhow.workspace = true
 # system's database, nothing bundled.
 jiff = { version = "=1.1.0", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
 libc.workspace = true
-rustix = { workspace = true, features = ["event", "process", "time"] }
+rustix = { workspace = true, features = ["event", "pipe", "process", "stdio", "time"] }
 serde.workspace = true
+# Port forwards bind without `SO_REUSEADDR` (std always sets it).
+socket2 = "0.6"
 serde_json.workspace = true
 zeroize = "1.9.2"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 anclav-host-build.workspace = true
+
+[features]
+# The VM tests' build (cargo xtask vm-test) only: the location services they serve
+# on this computer are trusted (`test-locate-ca.pem`). Never in a build for people.
+test-hooks = ["anclav-net/test-peer"]
 
 [dev-dependencies]
 flate2 = "1.1.11"

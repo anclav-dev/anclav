@@ -10,7 +10,6 @@ export const zhResources: Record<string, string> = {
   'Freed {size}': '已释放 {size}',
   'Resources': '资源',
   // Machines nobody uses (Settings → Machines, a row's state).
-  'Stopped while unused': '因闲置已停止',
   'Machines': '虚拟机',
   'Stop unused machines': '自动停止闲置虚拟机',
   'Stops machines automatically after inactivity. Tracks real network, CPU, terminal and SSH I/O, file sync, and installs — idle open terminals or background IDE connections do not keep a machine awake.':
@@ -42,7 +41,6 @@ export const zhResources: Record<string, string> = {
   'file sync': '文件同步',
   'installing': '正在安装',
   'port traffic': '端口流量',
-  'host build': '宿主机编译',
   'snoozed': '已推迟',
   '{n}s': '{n}秒',
   '{n}m': '{n}分钟',
@@ -86,7 +84,7 @@ export const zhResources: Record<string, string> = {
     '实际配额：此虚拟机最多可使用的此电脑 CPU 核心数。',
   'A real limit: the most of this computer’s memory the machine may take.':
     '实际配额：此虚拟机最多可占用的此电脑内存上限。',
-  'Host: {host} free · Recommended: {recommended}': '此电脑：{host} 可用 · 推荐：{recommended}',
+  'This computer: {host} free · Recommended: {recommended}': '此电脑：{host} 可用 · 推荐：{recommended}',
   'Use recommended': '使用推荐配置',
   'Recommended: {specs}': '推荐：{specs}',
   // In-place local disk encryption (Resources → Environment encryption).
@@ -178,16 +176,45 @@ export const zhResources: Record<string, string> = {
     '本机磁盘仅剩 {free} 可用空间。请清理空间或停止未使用的机器，以避免写入错误。',
   'This computer’s disk is nearly full. Free up space or stop unused machines to avoid write errors.':
     '本机磁盘即将写满。请清理空间或停止未使用的机器，以避免写入错误。',
-  'This computer is running low on memory. Stop a heavy machine to free RAM.':
-    '本机可用内存不足。请停止高占用机器以释放内存。',
-  'This computer’s processor is under sustained heavy load. Stop a busy machine to restore responsiveness.':
-    '本机处理器持续处于高负载状态。请停止繁忙的机器以恢复流畅度。',
-  'This computer is under heavy load ({free} free on disk). Stop an unused machine to relieve pressure.':
-    '本机负载过高（磁盘剩余 {free}）。请停止未使用的机器以缓解压力。',
-  'This computer is under heavy system load. Stop an unused machine to relieve pressure.':
-    '本机系统负载过高。请停止未使用的机器以缓解压力。',
+  'anclav machines are loading the processor': 'anclav 机器正在占用处理器',
+  'Processor busy with other programs': '处理器被其他程序占用',
+  'anclav machines are using a lot of memory': 'anclav 机器占用了大量内存',
+  'Memory taken by other programs': '内存被其他程序占用',
+  'This computer’s processor is under sustained heavy load.': '本机处理器持续处于高负载状态。',
+  'anclav machines are using {part} of this computer’s processor. Stop one you don’t need to restore responsiveness.':
+    'anclav 机器占用了本机处理器的 {part}。请停止不需要的机器以恢复流畅度。',
+  'The processor is loaded both by anclav machines ({part} of it) and by other programs. Stopping a machine you don’t need will help only partly.':
+    '处理器同时被 anclav 机器（占 {part}）和其他程序占用。停止不需要的机器只能部分缓解。',
+  'This computer is loaded by other programs: anclav machines use {part} of the processor. Close programs you don’t need.':
+    '本机被其他程序占用：anclav 机器只占处理器的 {part}。请关闭不需要的程序。',
+  'This computer is running low on memory.': '本机可用内存不足。',
+  'anclav machines are holding {part} of this computer’s memory. Stop one you don’t need to free memory.':
+    'anclav 机器占用了本机内存的 {part}。请停止不需要的机器以释放内存。',
+  'Memory is taken both by anclav machines ({part} of it) and by other programs. Stopping a machine you don’t need will help only partly.':
+    '内存同时被 anclav 机器（占 {part}）和其他程序占用。停止不需要的机器只能部分缓解。',
+  'Memory is taken by other programs: anclav machines hold {part} of it. Close programs you don’t need.':
+    '内存被其他程序占用：anclav 机器只占其中的 {part}。请关闭不需要的程序。',
+  'less than 1%': '不到 1%',
+  '{n}%': '{n}%',
+  '{memory} of memory': '内存 {memory}',
+  '{memory} of memory · processor {cpu}': '内存 {memory} · 处理器 {cpu}',
   'Dismiss notice': '忽略提示',
   'Until it clears': '恢复前不再提示',
   'For 1 hour': '1 小时内',
   'Until tomorrow': '直到明天',
+  'bridge to this computer': '连接本机的桥',
+  // Automatic stop reasons, persistent stop notice, and profile resource cards.
+  'Stopped due to inactivity': '因闲置已停止',
+  'Stopped due to low battery': '因电量过低已停止',
+  'Stopped due to low battery ({percent}%)': '因电量过低已停止（{percent}%）',
+  'Stopped with an error': '出错停止',
+  'Stopped due to inactivity; its disk and files are kept': '因闲置已停止；磁盘和文件均已保留',
+  'Stopped due to low battery; its disk and files are kept': '因电量过低已停止；磁盘和文件均已保留',
+  'Stopped due to low battery ({percent}%); its disk and files are kept': '因电量过低已停止（{percent}%）；磁盘和文件均已保留',
+  'Hide this notice': '隐藏此提示',
+  'It was stopped due to low battery; start it again': '因电量过低已停止；重新启动它',
+  'Processor use of this machine over the last 5 minutes': '此虚拟机过去 5 分钟的处理器占用',
+  'Memory this machine takes from this computer over the last 5 minutes': '此虚拟机过去 5 分钟占用的本机内存',
+  'Space this profile takes on disk out of its limit': '此配置在磁盘上已占用的空间及其上限',
+  'This profile runs directly on your server': '此配置直接在你的服务器上运行',
 }

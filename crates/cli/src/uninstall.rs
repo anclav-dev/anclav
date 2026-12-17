@@ -130,7 +130,7 @@ fn find() -> Result<Found> {
         Err(e) => println!("warning: the Keychain: its items could not be listed: {e}"),
     }
     found.manager = manager_items(&ctx);
-    found.shared_from = ctx.vault.copied_from().map(ToOwned::to_owned);
+    found.shared_from = ctx.vault.copied_from();
     found.ctx = Some(ctx);
     Ok(found)
 }

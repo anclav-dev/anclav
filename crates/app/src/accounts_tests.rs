@@ -31,6 +31,7 @@ impl World {
             runtime: &self.runtime,
             cache: None,
             downloader: None,
+            default_entry: None,
         }
     }
     fn profile(&self) -> ProfileId {
@@ -76,24 +77,37 @@ fn accounts_are_asked_of_the_running_machine_for_the_harnesses_it_can_tell() {
         account(Harness::Codex, Some("chris@example.com")),
         account(Harness::ClaudeCode, None),
         account(Harness::Codex, Some("again")),
-        account(Harness::Antigravity, Some("not asked for")),
+        account(Harness::Antigravity, None),
     ];
-    let found = h.accounts(&id).unwrap();
-    let ids: Vec<Harness> = found.iter().map(|a| a.harness).collect();
+    w.runtime.accounts.borrow_mut().unreadable = vec![Harness::OpenCode, Harness::Codex, Harness::OpenCode];
+    let read = h.accounts(&id).unwrap();
+    let ids: Vec<Harness> = read.accounts.iter().map(|a| a.harness).collect();
     assert_eq!(
         ids,
-        [Harness::ClaudeCode, Harness::Codex],
-        "the catalog's order, each once, only those asked"
+        [Harness::ClaudeCode, Harness::Codex, Harness::Antigravity],
+        "the catalog's order, each once"
     );
-    assert_eq!(found[1].who.as_ref().unwrap().as_str(), "chris@example.com");
+    assert_eq!(
+        read.accounts[1].who.as_ref().unwrap().as_str(),
+        "chris@example.com"
+    );
+    assert_eq!(
+        read.unreadable,
+        [Harness::OpenCode],
+        "deduplicated, ordered, and excludes signed-in harnesses"
+    );
     let AccountAsk::Read { harnesses } = &w.runtime.accounts.borrow().asked[0] else {
         unreachable!("a read");
     };
-    assert!(harnesses.contains(&Harness::Copilot) && !harnesses.contains(&Harness::Antigravity));
+    assert_eq!(
+        harnesses,
+        &Harness::ALL,
+        "every harness says where it keeps its sign-in"
+    );
 }
 
 #[test]
-fn a_sign_out_is_done_in_the_machine_for_a_harness_with_a_known_sign_in() {
+fn a_sign_out_is_done_in_the_machine() {
     let w = World::new();
     let id = w.profile();
     let h = w.harnesses();
@@ -104,17 +118,22 @@ fn a_sign_out_is_done_in_the_machine_for_a_harness_with_a_known_sign_in() {
     w.start(&id);
     w.runtime.accounts.borrow_mut().signed_in = vec![account(Harness::Codex, Some("me"))];
     h.sign_out(&id, Harness::Codex).unwrap();
-    assert!(h.accounts(&id).unwrap().is_empty());
-    assert!(
-        h.sign_out(&id, Harness::Antigravity).is_err(),
-        "nothing known to forget"
-    );
+    assert!(h.accounts(&id).unwrap().accounts.is_empty());
+    h.sign_out(&id, Harness::Antigravity).unwrap();
     let asked = &w.runtime.accounts.borrow().asked;
     assert_eq!(
         asked[0],
         AccountAsk::SignOut {
-            harness: Harness::Codex
+            harness: Harness::Codex,
+            slot: None
         }
     );
-    assert_eq!(asked.len(), 2, "Antigravity's sign-out never reached the machine");
+    assert_eq!(
+        asked[2],
+        AccountAsk::SignOut {
+            harness: Harness::Antigravity,
+            slot: None
+        },
+        "Antigravity's sign-in is forgotten in the machine too"
+    );
 }

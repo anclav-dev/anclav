@@ -7,9 +7,9 @@ use std::time::Duration;
 
 use anclav_app::NoAnswer;
 use anclav_domain::{
-    AccountAnswer, AccountAsk, AddonAnswer, AddonAsk, DataAnswer, DataAsk, DataRefusal, ExitAddress,
-    FileAnswer, FileAsk, FileRefusal, GuestVersion, HarnessStageAnswer, HarnessStageAsk, ModelId, ModelsAsk,
-    ProcessSignal, SignalRefusal, SyncReport,
+    AccountAnswer, AccountAsk, AddonAnswer, AddonAsk, BrowserTabs, DataAnswer, DataAsk, DataRefusal,
+    ExitAddress, FileAnswer, FileAsk, FileRefusal, GuestVersion, HarnessStageAnswer, HarnessStageAsk,
+    ModelId, ModelsAsk, ProcessSignal, SignalRefusal, SyncReport,
 };
 use anclav_guest_protocol::{WireError, recv, send};
 use anclav_vmm_protocol::{
@@ -68,6 +68,7 @@ fn ask(run_dir: &Path, req: &ControlRequest) -> Result<Option<ControlResponse>> 
         ControlRequest::Status
         | ControlRequest::ExitPin { .. }
         | ControlRequest::Projects { .. }
+        | ControlRequest::HostBuildMode { .. }
         | ControlRequest::ProjectReport { .. }
         | ControlRequest::Browser { .. }
         | ControlRequest::SessionSecrets { .. }
@@ -75,6 +76,7 @@ fn ask(run_dir: &Path, req: &ControlRequest) -> Result<Option<ControlResponse>> 
         | ControlRequest::TouchActivity { .. }
         | ControlRequest::Snooze { .. }
         | ControlRequest::BrowserViewer { .. }
+        | ControlRequest::BrowserTabs
         | ControlRequest::Endpoints { .. }
         | ControlRequest::Journal { .. }
         | ControlRequest::JournalEntry { .. }
@@ -83,7 +85,7 @@ fn ask(run_dir: &Path, req: &ControlRequest) -> Result<Option<ControlResponse>> 
         | ControlRequest::PortClose { .. }
         | ControlRequest::PinnedPorts { .. }
         // A watch is its own connection (`processes`), never asked here.
-        | ControlRequest::WatchProcesses => Duration::ZERO,
+        | ControlRequest::WatchProcesses { .. } => Duration::ZERO,
     };
     stream.set_write_timeout(Some(ANSWER_TIMEOUT))?;
     stream.set_read_timeout(Some(wait + ANSWER_TIMEOUT))?;
@@ -147,6 +149,16 @@ pub fn exit_address(run_dir: &Path, again: bool) -> Result<Option<ExitAddress>> 
         Some(ControlResponse::ExitAddress { address }) => Ok(address),
         Some(other) => Err(format!("the VMM answered {other:?} to an exit address request").into()),
         None => Ok(None),
+    }
+}
+
+/// The browser's open tabs; none when no VMM answers (or one too old to know
+/// the request, which closes the connection without an answer).
+pub fn browser_tabs(run_dir: &Path) -> Result<BrowserTabs> {
+    match ask(run_dir, &ControlRequest::BrowserTabs)? {
+        Some(ControlResponse::BrowserTabs { tabs }) => Ok(tabs),
+        Some(other) => Err(format!("the VMM answered {other:?} to a tabs request").into()),
+        None => Ok(BrowserTabs::default()),
     }
 }
 

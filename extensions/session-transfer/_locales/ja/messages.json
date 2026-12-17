@@ -20,6 +20,9 @@
   "statusReloadNeeded": {
     "message": "再読み込みが必要"
   },
+  "statusUpdating": {
+    "message": "更新中..."
+  },
   "refreshButton": {
     "message": "更新"
   },
@@ -214,5 +217,8 @@
   },
   "errUnknownAction": {
     "message": "不明な操作です。"
+  },
+  "updatingExtension": {
+    "message": "新しいバージョンに更新しています。少ししてから anclav をもう一度開いてください。"
   }
 }

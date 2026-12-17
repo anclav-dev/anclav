@@ -1,11 +1,12 @@
 /* Settings → Servers (ADR 0019): one compact card of collapsible `FoldRow`
-   rows matching `ProxyLibrarySection` (docs/DESIGN.md §13). Clicking a server
-   folds open its health check, root onboarding, problems, hosted profiles,
-   keys, connection route, reboot auto-start, and remove action. */
+   rows matching `ProxyLibrarySection` (docs/DESIGN.md §13). A server's fold
+   starts with its state in one plain line and at most one action (add the
+   key, install), then its hosted profiles, route and reboot auto-start; the
+   technical rest (system facts, fixes, the app's part, root onboarding, keys
+   and the server's identity) is under a quiet «More». */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
-  EllipsisIcon, FingerprintIcon, KeyRoundIcon, LayersIcon, PencilIcon, PlugIcon, PowerIcon, RefreshCwIcon, RouteIcon, ServerIcon,
-  Trash2Icon, TriangleAlertIcon, UserPlusIcon,
+  EllipsisIcon, LayersIcon, PencilIcon, PowerIcon, RefreshCwIcon, RouteIcon, ServerIcon, Trash2Icon,
 } from 'lucide-react'
 
 import { api, type DiscoveredSshHostView, type ServerView } from '~/shared/api'
@@ -15,15 +16,15 @@ import { ServerRestartBanner } from '~/shared/server-restart-banner'
 import { useServerRestartForServer } from '~/shared/server-restarts-store'
 import { Badge } from '~/shared/ui/badge'
 import { Button, IconButton, InlineButton } from '~/shared/ui/button'
-import { CommandBlock } from '~/shared/ui/code'
 import { ConfirmDialog } from '~/shared/ui/confirm-dialog'
 import { type DotTone } from '~/shared/ui/dot'
 import { showError } from '~/shared/ui/error-toast'
 import { FoldRow } from '~/shared/ui/fold-row'
+import { Hint } from '~/shared/ui/hint'
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from '~/shared/ui/menu'
 import { SettingsGroup } from '~/shared/ui/settings/settings-group'
 import { SettingsFooter, SettingsNote, SettingsRow, SettingsSection } from '~/shared/ui/settings/settings-layout'
-import { Skeleton } from '~/shared/ui/skeleton'
+import { SettingsGroupSkeleton } from '~/shared/ui/skeleton'
 import { Spinner } from '~/shared/ui/spinner'
 import { Spotlight } from '~/shared/ui/spotlight'
 import { Switch } from '~/shared/ui/switch'
@@ -32,34 +33,23 @@ import { VisibleText } from '~/shared/ui/visible-text'
 import { AddServerDialog } from './AddServerDialog'
 import { DiscoveredServersSection } from './DiscoveredServersSection'
 import { EditServerDialog } from './EditServerDialog'
-import { HealthLine } from './HealthLine'
 import { RouteRows } from './RouteRows'
-import { ServerPartRow } from './ServerPartRow'
-import { serverProblemInfo } from './server-problems'
+import { ServerMore } from './ServerMore'
+import { useAutoPartCheck } from './use-part-update'
+import { useServerInstall } from './use-server-install'
+import { ServerStatusRow } from './ServerStatusRow'
+import { ServerSwapRow } from './ServerSwapRow'
+import { asksForKey } from './server-key'
+import { ServerKeyDialog } from './ServerKeyDialog'
+import { serverStateWord, serverStatus, serverToneHint } from './server-status'
 
 function serverTone(server: ServerView, hasRestart: boolean): DotTone {
-  const h = server.health
-  if (h.state === 'unreachable') return 'broken'
-  if (h.state === 'checked') {
-    if (!server.usable || hasRestart || h.facts?.swap) return 'attention'
-    return 'ok'
-  }
-  return 'off'
+  const tone = serverStatus(server).tone
+  return tone === 'ok' && hasRestart ? 'attention' : tone
 }
 
 function serverSummary(server: ServerView): string {
-  const h = server.health
-  const state = h.state === 'unreachable'
-    ? t('Unreachable')
-    : h.state === 'checked'
-      ? (server.usable ? t('Ready') : t('Machines cannot run here'))
-      : t('Not checked yet')
-  const modeTag = server.supportsMicroVm
-    ? t('KVM · MicroVMs')
-    : server.supportsDirectHost
-      ? t('Direct VPS · 1 profile')
-      : null
-  const parts: string[] = [state, ...(modeTag ? [modeTag] : []), `${server.user}@${server.host}:${server.port}`]
+  const parts: string[] = [serverStateWord(server), `${server.user}@${server.host}:${server.port}`]
   if (server.profiles.length > 0) {
     parts.push(tn(server.profiles.length, { one: '{n} profile', other: '{n} profiles' }))
   }
@@ -118,9 +108,7 @@ export function ServerSettings({ layoutReady = true }: { layoutReady?: boolean }
         <InlineButton tone="muted" onClick={reload}>{t('Retry')}</InlineButton>
       </div>
     ) : (
-      <div className="flex flex-col gap-2.5" aria-busy="true" aria-label={t('Loading the servers')}>
-        <Skeleton shape="card" className="h-40 w-full" />
-      </div>
+      <SettingsGroupSkeleton rows={3} title headerAction description control="actions" label={t('Loading the servers')} />
     )
   }
   return (
@@ -133,12 +121,12 @@ export function ServerSettings({ layoutReady = true }: { layoutReady?: boolean }
         >
           <SettingsNote>
             <p className="text-xs text-muted-foreground">
-              {t('Remote servers support full KVM microVMs or Direct VPS mode (1 profile per standard Linux VPS without /dev/kvm).')}
+              {t('On a server with virtualization each profile runs as its own virtual machine; on any other Linux server one profile runs directly (Direct VPS mode).')}
             </p>
           </SettingsNote>
           {list.length === 0 ? (
             <SettingsNote>
-              {t('No servers yet. Connect a Linux KVM server for multiple isolated microVMs, or any Linux VPS without KVM for Direct VPS mode (1 profile per VPS).')}
+              {t('No servers yet. Add a Linux server you rent: with virtualization it runs several profiles, each in its own virtual machine; without it, one profile.')}
             </SettingsNote>
           ) : (
             list.map(s => (
@@ -178,73 +166,26 @@ export function ServerSettings({ layoutReady = true }: { layoutReady?: boolean }
   )
 }
 
-function RootUserRow({ server, hasProfiles, onChange }: { server: ServerView; hasProfiles: boolean; onChange: (s: ServerView) => void }) {
-  const [busy, setBusy] = useState(false)
-  const setup = () => {
-    setBusy(true)
-    api.setupServerUser(server.id).then(onChange, showError).finally(() => setBusy(false))
-  }
-  return (
-    <SettingsRow title={t('Connected as root')} icon={<UserPlusIcon />}
-      description={t('Machines can run as root, or you can create a dedicated non-root anclav user without sudo.')}
-      status={hasProfiles ? <span>{t('Delete the profiles on this server before changing its address or login.')}</span> : undefined}
-      control={
-        <Button size="xs" variant="outline" disabled={busy || hasProfiles} onClick={setup}>
-          {busy ? <Spinner /> : <UserPlusIcon />}
-          {t('Create anclav user')}
-        </Button>
-      } />
-  )
-}
-
-function ServerProblemsRows({ server }: { server: ServerView }) {
-  const isDirectOnly = !server.supportsMicroVm && server.supportsDirectHost
-  const visible = isDirectOnly
-    ? (server.directProblems ?? server.health.problems.filter(p => p !== 'noKvm' && p !== 'kvmDenied'))
-    : server.health.problems
-  return (
-    <>
-      {isDirectOnly ? (
-        <SettingsRow
-          title={t('Direct VPS mode (no /dev/kvm)')}
-          icon={<ServerIcon />}
-          description={t('1 VPS = 1 profile. Active: VPS isolation, .git/hooks quarantine, host Vault proxy & Request journal, Terminal, Files, Projects, Ports, Processes, Vault, AI agents & userspace Camoufox browser. Unavailable: multi-profile microVMs, VM sizing/encryption, fail-closed smoltcp exit & hardware Device Identity.')}
-        />
-      ) : null}
-      {visible.map(p => {
-        const info = serverProblemInfo(p, server.user)
-        return (
-          <SettingsRow key={p} title={info.title} icon={<TriangleAlertIcon className="text-warning" />}
-            description={info.fix}>
-            {info.command ? <CommandBlock command={info.command} /> : null}
-          </SettingsRow>
-        )
-      })}
-    </>
-  )
-}
-
 function ServerTitle({ server }: { server: ServerView }) {
+  const mode = serverStatus(server).mode
   return (
     <span className="inline-flex min-w-0 items-center gap-2">
       <VisibleText text={server.name} />
-      {server.health.state === 'checked' && server.supportsMicroVm ? (
-        <Badge size="sm" variant="quiet">{t('KVM · MicroVMs')}</Badge>
-      ) : server.health.state === 'checked' && server.supportsDirectHost ? (
-        <Badge size="sm" variant="secondary">{t('Direct VPS · 1 profile')}</Badge>
-      ) : null}
+      {mode === 'direct' ? <Badge size="sm" variant="secondary">{t('Direct VPS')}</Badge> : null}
     </span>
   )
 }
 
-function ServerFoldBody({ server, restart, hasProfiles, onChange, onEdit, onRemove }: {
+function ServerFoldBody({ server, restart, hasProfiles, onChange, onAddKey, onEdit, onRemove }: {
   server: ServerView
   restart: ReturnType<typeof useServerRestartForServer>
   hasProfiles: boolean
   onChange: (s: ServerView) => void
+  onAddKey: () => void
   onEdit: () => void
   onRemove: () => void
 }) {
+  const install = useServerInstall(server, onChange)
   const autoStart = (on: boolean) => {
     onChange({ ...server, autoStart: on })
     api.setServerAutoStart(server.id, on).then(onChange, (e: unknown) => { onChange(server); showError(e) })
@@ -256,14 +197,8 @@ function ServerFoldBody({ server, restart, hasProfiles, onChange, onEdit, onRemo
           <ServerRestartBanner notice={restart} />
         </SettingsNote>
       ) : null}
-      <SettingsRow title={t('State')} icon={<PlugIcon />} description={<HealthLine server={server} />} />
-      {server.isRoot ? <RootUserRow server={server} hasProfiles={hasProfiles} onChange={onChange} /> : null}
-      <ServerProblemsRows server={server} />
-      {server.health.facts?.swap ? (
-        <SettingsRow title={t('Swap is on')} icon={<TriangleAlertIcon className="text-warning" />}
-          description={t('The machines’ memory, with their keys, may be written to the server’s disk: turn swap off.')} />
-      ) : null}
-      {server.health.state === 'checked' ? <ServerPartRow server={server} onChange={onChange} /> : null}
+      <ServerStatusRow server={server} install={install} onAddKey={onAddKey} />
+      {server.health.facts?.swap || server.health.facts?.swapWipe ? <ServerSwapRow server={server} onChange={onChange} /> : null}
       {hasProfiles ? (
         <SettingsRow title={t('Hosted profiles')} icon={<LayersIcon />}>
           <div className="flex flex-wrap gap-1.5">
@@ -273,22 +208,12 @@ function ServerFoldBody({ server, restart, hasProfiles, onChange, onEdit, onRemo
           </div>
         </SettingsRow>
       ) : null}
-      <SettingsRow title={t('Login')} icon={<KeyRoundIcon />}
-        description={server.ownKey ? <VisibleText text={t('Key «{name}» from ~/.ssh', { name: server.ownKey })} /> : t('A key kept in the Keychain; add its public half to the server’s ~/.ssh/authorized_keys:')}
-        control={<span className="font-mono text-xs text-muted-foreground"><VisibleText text={`${server.user}@${server.host}:${server.port}`} /></span>}>
-        {server.publicKey ? <CommandBlock command={server.publicKey} /> : null}
-      </SettingsRow>
-      {server.hostKey ? (
-        <SettingsRow title={t('Server’s key')} icon={<FingerprintIcon />}
-          description={t('Pinned at the first connection. On the server, ssh-keygen -lf on its host key prints the same.')}>
-          <CommandBlock command={server.hostKey} />
-        </SettingsRow>
-      ) : null}
       <RouteRows server={server} onChange={onChange} icon={<RouteIcon />} />
       <SettingsRow title={t('Start machines again after a reboot')} icon={<PowerIcon />}
         description={t('When the app reaches the server after it restarted, the machines that ran start again.')}
         control={<Switch aria-label={t('Start machines again after a reboot')} checked={server.autoStart}
           onCheckedChange={v => autoStart(Boolean(v))} />} />
+      <ServerMore server={server} hasProfiles={hasProfiles} install={install} onChange={onChange} />
       <SettingsFooter>
         {hasProfiles ? (
           <span className="text-xs text-muted-foreground">
@@ -296,14 +221,18 @@ function ServerFoldBody({ server, restart, hasProfiles, onChange, onEdit, onRemo
           </span>
         ) : null}
         <div className="ms-auto flex items-center gap-2">
-          <Button size="xs" variant="outline" onClick={onEdit}>
-            <PencilIcon aria-hidden />
-            {t('Edit server')}
-          </Button>
-          <Button size="xs" variant="destructive-outline" disabled={hasProfiles} onClick={onRemove}>
-            <Trash2Icon />
-            {t('Remove server')}
-          </Button>
+          <Hint text={t('Change its name, address, login or key')}>
+            <Button size="xs" variant="outline" onClick={onEdit}>
+              <PencilIcon aria-hidden />
+              {t('Edit server')}
+            </Button>
+          </Hint>
+          <Hint wrap text={hasProfiles ? '' : t('The app forgets it; nothing on the server changes')}>
+            <Button size="xs" variant="destructive-outline" disabled={hasProfiles} onClick={onRemove}>
+              <Trash2Icon />
+              {t('Remove server')}
+            </Button>
+          </Hint>
         </div>
       </SettingsFooter>
     </SettingsGroup>
@@ -321,11 +250,16 @@ function ServerFoldRow({ server, open, onOpenChange, onChange, onEdited, onRemov
   const [checking, setChecking] = useState(false)
   const [editing, setEditing] = useState(false)
   const [removing, setRemoving] = useState(false)
+  const [asking, setAsking] = useState(false)
   const restart = useServerRestartForServer(server.id)
   const hasProfiles = server.profiles.length > 0
+  useAutoPartCheck(server, open, onChange)
   const check = () => {
     setChecking(true)
-    api.checkServer(server.id).then(onChange, showError).finally(() => setChecking(false))
+    api.checkServer(server.id).then(checked => {
+      onChange(checked)
+      if (asksForKey(checked)) setAsking(true)
+    }, showError).finally(() => setChecking(false))
   }
   const remove = () => {
     setRemoving(false)
@@ -337,6 +271,7 @@ function ServerFoldRow({ server, open, onOpenChange, onChange, onEdited, onRemov
       <FoldRow
         icon={<ServerIcon />}
         tone={serverTone(server, Boolean(restart))}
+        toneHint={serverToneHint(server, Boolean(restart))}
         title={<ServerTitle server={server} />}
         label={server.name}
         summary={<VisibleText text={serverSummary(server)} />}
@@ -344,10 +279,12 @@ function ServerFoldRow({ server, open, onOpenChange, onChange, onEdited, onRemov
         onOpenChange={onOpenChange}
         actions={(
           <div className="flex items-center gap-1">
-            <Button size="xs" variant="outline" disabled={checking} onClick={check}>
-              {checking ? <Spinner /> : <RefreshCwIcon />}
-              {t('Check')}
-            </Button>
+            <Hint text={t('Connect again and see what the server has now')}>
+              <Button size="xs" variant="outline" disabled={checking} onClick={check}>
+                {checking ? <Spinner /> : <RefreshCwIcon />}
+                {t('Check')}
+              </Button>
+            </Hint>
             <Menu>
               <MenuTrigger
                 render={<IconButton label={t('More actions')} />}
@@ -355,11 +292,12 @@ function ServerFoldRow({ server, open, onOpenChange, onChange, onEdited, onRemov
                 <EllipsisIcon aria-hidden />
               </MenuTrigger>
               <MenuPopup align="end">
-                <MenuItem onClick={() => setEditing(true)}>
+                <MenuItem hint={t('Change its name, address, login or key')} onClick={() => setEditing(true)}>
                   <PencilIcon aria-hidden />
                   {t('Edit server')}
                 </MenuItem>
-                <MenuItem variant="destructive" disabled={hasProfiles} onClick={() => setRemoving(true)}>
+                <MenuItem variant="destructive" disabled={hasProfiles} onClick={() => setRemoving(true)}
+                  hint={hasProfiles ? t('Delete the profiles on this server first') : t('The app forgets it; nothing on the server changes')}>
                   <Trash2Icon aria-hidden />
                   {t('Remove server')}
                 </MenuItem>
@@ -373,11 +311,15 @@ function ServerFoldRow({ server, open, onOpenChange, onChange, onEdited, onRemov
           restart={restart}
           hasProfiles={hasProfiles}
           onChange={onChange}
+          onAddKey={() => setAsking(true)}
           onEdit={() => setEditing(true)}
           onRemove={() => setRemoving(true)}
         />
       </FoldRow>
-      <EditServerDialog server={server} open={editing} onOpenChange={setEditing} onSaved={onEdited} />
+      <EditServerDialog server={server} open={editing} onOpenChange={setEditing}
+        onSaved={saved => { onEdited(saved); if (saved.health.state === 'unchecked') check() }} />
+      <ServerKeyDialog server={asking ? server : null} onOpenChange={setAsking} onChange={onChange}
+        onAdded={added => { setAsking(false); onChange(added) }} />
       <ConfirmDialog open={removing} title={<VisibleText text={t('Remove server «{name}»?', { name: server.name })} />}
         action={t('Remove server')} destructive onClose={() => setRemoving(false)} onConfirm={remove}>
         {t('The app forgets the server and its key. Nothing on the server is changed.')}

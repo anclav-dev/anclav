@@ -2,8 +2,9 @@
    - Tracks `surface` (`'hub' | 'files' | 'browser'`), bottom `TerminalDrawer`
      tabs/split/maximize/height, open `FilesWorkspace` tabs, and transient
      `BrowserWorkspace` navigation requests per profile.
-   - Persists terminal slots, file paths, and terminal drawer height in
-     `STORAGE_KEYS`; never persists transient browser URLs or file content.
+   - Persists terminal slots, file paths (not of encrypted profiles), and
+     terminal drawer height in `STORAGE_KEYS`; never persists transient
+     browser URLs or file content.
    - Closing a running terminal tab asks via `CloseGuard` first; hiding the
      terminal drawer or switching away from Browser/Files preserves running
      shells and browser sessions cleanly. */
@@ -85,10 +86,21 @@ export function resetTerminalHeight() {
   for (const fn of heightWatchers) fn()
 }
 
+/** Writes the work areas; a profile's open file paths only once its list
+ *  entry says it is not encrypted (`persistableWorkspaces`). */
+function persist(next: Workspaces) {
+  let previous: Record<string, unknown> = {}
+  try {
+    const raw = JSON.parse(readStored(STORAGE_KEYS.workAreas) ?? '{}') as unknown
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) previous = raw as Record<string, unknown>
+  } catch { /* unreadable: nothing to keep */ }
+  writeStoredJson(STORAGE_KEYS.workAreas, persistableWorkspaces(next, id => profileSummary(id)?.encrypted, previous))
+}
+
 function save(next: Workspaces) {
   if (next === state) return
   state = next
-  writeStoredJson(STORAGE_KEYS.workAreas, persistableWorkspaces(next))
+  persist(next)
   for (const fn of watchers) fn()
 }
 
@@ -294,6 +306,8 @@ export function followProfiles(ids: ReadonlySet<string>) {
   for (const profile of Object.keys(state)) if (!ids.has(profile)) drop(profile)
   pruneHubLayouts(ids)
   pruneProfileSettings(ids)
+  // The list is known now: drop paths an earlier version wrote for encrypted profiles.
+  persist(state)
 }
 
 export function dropProfile(profile: string) {

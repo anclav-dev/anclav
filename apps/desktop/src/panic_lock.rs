@@ -39,14 +39,9 @@ pub async fn panic_lock_all(app: AppHandle) -> CommandResult<PanicLockResult> {
                 shared
                     .views
                     .close_owned(&crate::browser::view_owner(crate::window::MAIN, id));
-                let browser_label = crate::browser_window::label(id);
-                shared
-                    .views
-                    .close_owned(&crate::browser::view_owner(&browser_label, id));
                 shared.browsers.set_embedded(id, false);
-                if let Some(window) = app.get_webview_window(&browser_label) {
-                    let _ = window.close();
-                }
+                // Locked, its browser ends: its window does not dock back.
+                crate::browser_window::end_standalone(app, id);
                 if let Some(window) = app.get_webview_window(&crate::terminal_window::label(id)) {
                     let _ = window.close();
                 }
@@ -60,6 +55,7 @@ pub async fn panic_lock_all(app: AppHandle) -> CommandResult<PanicLockResult> {
         )?;
 
         for pid in &outcome.stopped_ids {
+            shared.machines.clear_auto_stopped(pid.as_str());
             crate::events::person(app, &shared.core, pid, PersonDid::Stopped);
         }
 

@@ -20,8 +20,6 @@ export const esSettings: Record<string, string> = {
   'Every machine’s connection log is deleted. Machines keep running.':
     'Se elimina el registro de conexiones de todas las máquinas. Las máquinas siguen en ejecución.',
   'Browser extension': 'Extensión del navegador',
-  'Browser helper status': 'Estado del asistente del navegador',
-  'Needs update': 'Necesita actualización',
   'Chrome / Brave extension ID': 'ID de extensión de Chrome / Brave',
   'Enter 32 lowercase letters from a to p, or leave empty.':
     'Introduce 32 letras minúsculas de la a a la p, o déjalo vacío.',
@@ -30,17 +28,12 @@ export const esSettings: Record<string, string> = {
   'Install helper': 'Instalar asistente',
   'Browser extension helper installed': 'Asistente de extensión del navegador instalado',
   'Browser extension helper uninstalled': 'Asistente de extensión del navegador desinstalado',
-  'Extension folder is not available in this build.': 'La carpeta de la extensión no está disponible en esta compilación.',
   'Reveal in Finder': 'Mostrar en Finder',
   'Load the extension in your browser': 'Carga la extensión en tu navegador',
   'Reveal folder': 'Mostrar carpeta',
   'Connect the local helper': 'Conecta el asistente local',
-  'Reconnect': 'Reconectar',
-  'Connected browsers': 'Navegadores conectados',
   'Connected\u0004extension': 'Conectado',
   'Disconnect': 'Desconectar',
-  'Connects locally via browser Native Messaging — no open ports.':
-    'Se conecta localmente mediante Native Messaging del navegador, sin puertos abiertos.',
   'Click the anclav icon in your browser toolbar to transfer a session.':
     'Haz clic en el icono de anclav en la barra de herramientas del navegador para transferir una sesión.',
 
@@ -121,7 +114,7 @@ export const esSettings: Record<string, string> = {
 
   // Settings → MCP.
   'MCP': 'MCP',
-  'Host MCP server': 'Servidor MCP del host',
+  'MCP server on this computer': 'Servidor MCP en este ordenador',
   'Runs only on this computer over stdio, never inside VMs, and never exposes Vault secrets, browser passwords, or cookies.':
     'Solo se ejecuta en este equipo por stdio, nunca dentro de las VM, y nunca expone secretos de la bóveda, contraseñas del navegador ni cookies.',
   'MCP client': 'Cliente MCP',
@@ -131,6 +124,16 @@ export const esSettings: Record<string, string> = {
     'Añade hosts SSH anclav-<id> para Orca, T3 Code, OpenCode y herdr. Las máquinas locales detenidas se inician automáticamente al conectar.',
   'anclav.app is running from a temporary App Translocation path. Move anclav.app to /Applications so SSH and MCP paths stay valid.':
     'anclav.app se ejecuta desde una ruta temporal de App Translocation. Mueve anclav.app a /Applications para que las rutas de SSH y MCP sigan siendo válidas.',
+  'The anclav AppImage is in a folder other people on this computer can change. Move it to a folder of your own so SSH, MCP and browser extension paths stay valid.':
+    'El AppImage de anclav está en una carpeta que otras personas de este equipo pueden cambiar. Muévelo a una carpeta tuya para que las rutas de SSH, MCP y la extensión del navegador sigan siendo válidas.',
+  'anclav cannot find the AppImage file it was started from. Start anclav from its AppImage so SSH, MCP and browser extension paths stay valid.':
+    'anclav no encuentra el archivo AppImage desde el que se inició. Inicia anclav desde su AppImage para que las rutas de SSH, MCP y la extensión del navegador sigan siendo válidas.',
+  'anclav could not write its launcher in its data folder. Make sure that folder can be written and restart anclav so SSH, MCP and browser extension paths stay valid.':
+    'anclav no pudo escribir su lanzador en su carpeta de datos. Comprueba que se puede escribir en esa carpeta y reinicia anclav para que las rutas de SSH, MCP y la extensión del navegador sigan siendo válidas.',
+  'Connections that named a path that no longer works were turned off.':
+    'Se desactivaron las conexiones que apuntaban a una ruta que ya no funciona.',
+  'The anclav connection in {apps} names a path that no longer works, in a file anclav does not change (it has comments). Remove it there.':
+    '{apps} todavía apunta a una ruta que ya no funciona en un archivo que anclav no modifica (tiene comentarios). Elimina allí la entrada de anclav.',
   'Merge into ~/.config/opencode/opencode.json on this computer and restart OpenCode.':
     'Combínalo en ~/.config/opencode/opencode.json en este equipo y reinicia OpenCode.',
   'Paste into ~/Library/Application Support/Claude/claude_desktop_config.json and restart Claude Desktop.':
@@ -141,8 +144,8 @@ export const esSettings: Record<string, string> = {
   'MCP command copied': 'Comando de MCP copiado',
   'MCP config copied': 'Configuración de MCP copiada',
   'Exposed tools': 'Herramientas expuestas',
-  'Six compact tools with no destructive delete actions and no secret access.':
-    'Seis herramientas compactas sin acciones destructivas de borrado ni acceso a secretos.',
+  'Seven compact tools with no destructive delete actions and no secret access (browser is opt-in per profile).':
+    'Siete herramientas compactas sin acciones destructivas de borrado ni acceso a secretos (browser se activa por perfil).',
   'Diagnostics': 'Diagnóstico',
   'Copy sanitized diagnostics': 'Copiar diagnóstico depurado',
   'Up to date (v{version})': 'Actualizado (v{version})',
@@ -163,11 +166,11 @@ export const esSettings: Record<string, string> = {
   'Low memory and disk space': 'Poca memoria y espacio en disco',
   'Low memory': 'Poca memoria',
   'Low disk space': 'Poco espacio en disco',
-  'Starting this machine brings allocated VM memory to {projected} GB of {total} GB on this computer.':
-    'Iniciar esta máquina lleva la memoria asignada a VM a {projected} GB de {total} GB en este equipo.',
-  '{available} GB of memory is currently available.': 'Actualmente hay {available} GB de memoria disponible.',
-  'Only {free} GB of free disk space remains on this computer (below {threshold} GB recommended).':
-    'Solo quedan {free} GB de espacio libre en disco en este equipo (por debajo de los {threshold} GB recomendados).',
+  'Starting this machine brings allocated VM memory to {projected} of {total} on this computer.':
+    'Iniciar esta máquina lleva la memoria asignada a VM a {projected} de {total} en este equipo.',
+  '{available} of memory is currently available.': 'Actualmente hay {available} de memoria disponible.',
+  'Only {free} of free disk space remains on this computer (below {threshold} recommended).':
+    'Solo quedan {free} de espacio libre en disco en este equipo (por debajo de los {threshold} recomendados).',
   'Start anyway': 'Iniciar de todos modos',
   'Advanced': 'Avanzado',
   'Custom hex colours for background, panels, text and accent': 'Colores hex personalizados para fondo, paneles, texto y acento',
@@ -175,9 +178,8 @@ export const esSettings: Record<string, string> = {
   'Preview': 'Vista previa',
   'Labs': 'Labs',
   'Remote Servers': 'Servidores remotos',
-  'Run profiles around the clock on remote Linux servers with KVM.': 'Ejecuta perfiles las 24 horas en servidores Linux remotos con KVM.',
   'Update AI agents automatically': 'Actualizar agentes de IA automáticamente',
-  'When a machine starts, newer AI agents install through its network; one in use waits for the next start.': 'Al iniciar una máquina, los agentes de IA más nuevos se instalan a través de su red; los que estén en uso esperan al próximo inicio.',
+  'Newer AI agents install through the machine\'s network when it starts and while it runs, never while a session uses them. New versions come with app updates.': 'Los agentes de IA más nuevos se instalan a través de la red de la máquina al iniciarse y mientras funciona, nunca mientras una sesión los usa. Las versiones nuevas llegan con las actualizaciones de la app.',
   'Environment': 'Entorno',
   'Agent installers cache cleared': 'Caché de instaladores de agentes vaciada',
   'Agent installers cache': 'Caché de instaladores de agentes',
@@ -194,10 +196,6 @@ export const esSettings: Record<string, string> = {
   'Clear caches & start': 'Limpiar cachés e iniciar',
   'Check system health or copy a sanitized system and log report for bug reports.': 'Comprueba el estado del sistema o copia un informe de sistema y registros depurado para reportes de errores.',
   'System health': 'Salud del sistema',
-  'Open chrome://extensions (Developer mode → Load unpacked). For Firefox, load firefox/manifest.json directly in about:debugging.': 'Abre chrome://extensions (Modo desarrollador → Cargar descomprimida). Para Firefox, carga firefox/manifest.json directamente en about:debugging.',
-  'Registers Chrome, Brave, Chromium, and Firefox automatically using the bundled extension ID.': 'Registra automáticamente Chrome, Brave, Chromium y Firefox usando el ID de extensión incluido.',
-  'Custom extension ID': 'ID de extensión personalizado',
-  'Only needed if you repackaged the extension with a different key (leave empty for Firefox only).': 'Solo es necesario si reempaquetaste la extensión con otra clave (déjalo vacío si solo usas Firefox).',
   'Detected': 'Detectado',
   'Not detected': 'No detectado',
   'Manual config': 'Configuración manual',
@@ -221,8 +219,59 @@ export const esSettings: Record<string, string> = {
   'Editors': 'Editores',
   'Run profiles around the clock on remote Linux KVM servers or standard Linux VPS (Direct VPS mode).':
     'Ejecuta perfiles las 24 horas en servidores Linux KVM remotos o en cualquier VPS Linux estándar (modo Direct VPS).',
-  'Browser close button': 'Botón de cerrar navegador',
-  'What happens when you click Close in the browser toolbar.': 'Qué ocurre al pulsar Cerrar en la barra del navegador.',
-  'Ask every time': 'Preguntar siempre',
-  'Hide (keep running)': 'Ocultar (mantener activo)',
+  // Browser extension: one row per browser, the steps of adding it.
+  'Works\u0004extension': 'Funciona',
+  'Updating\u0004extension': 'Actualizándose',
+  'Not responding\u0004extension': 'Sin respuesta',
+  'Not used lately\u0004extension': 'Sin uso reciente',
+  '{browser} is open, but its extension has not talked to anclav. If it was removed, add it again.': '{browser} está abierto, pero su extensión no ha hablado con anclav. Si se quitó, añádela de nuevo.',
+  'Not heard from for over a day, most likely because {browser} has not been open since. It checks in again when it starts.': 'Sin noticias desde hace más de un día, seguramente porque {browser} no se ha abierto desde entonces. Vuelve a comunicarse cuando se inicia.',
+  'Needs repair': 'Necesita reparación',
+  'Add again\u0004state': 'Vuelve a añadirla',
+  'Not added\u0004extension': 'No añadida',
+  '{browser} removes it when it closes: add it again after a restart.': '{browser} la quita al cerrarse: vuelve a añadirla tras reiniciarlo.',
+  'Updates itself together with anclav.': 'Se actualiza sola junto con anclav.',
+  'Moves to the new version by itself within an hour.': 'Pasará sola a la nueva versión en menos de una hora.',
+  'The extension is in the browser but cannot reach anclav.': 'La extensión está en el navegador pero no puede comunicarse con anclav.',
+  'It was added from an older place and cannot update itself. Add it again: it takes the old one’s place.': 'Se añadió desde un lugar antiguo y no puede actualizarse sola. Vuelve a añadirla: ocupará el lugar de la anterior.',
+  '{browser} keeps it only until it closes.': '{browser} solo la conserva hasta que se cierra.',
+  'Moves a signed-in site from this browser into a profile.': 'Pasa un sitio con sesión iniciada de este navegador a un perfil.',
+  'Load Temporary Add-on…\u0004firefox': 'Cargar complemento temporal…',
+  'Open\u0004file picker': 'Abrir',
+  'Click «{button}».': 'Haz clic en «{button}».',
+  'Press {go}, paste the path with {paste} and press Return, then click «{button}».': 'Pulsa {go}, pega la ruta con {paste} y pulsa Retorno; luego haz clic en «{button}».',
+  'Developer mode\u0004chrome': 'Modo de desarrollador',
+  'Load unpacked\u0004chrome': 'Cargar descomprimida',
+  'Select\u0004file picker': 'Seleccionar',
+  'Turn on «{toggle}» in the top right corner.': 'Activa «{toggle}» en la esquina superior derecha.',
+  '{browser} is open at its extensions page.': '{browser} está abierto en su página de extensiones.',
+  'The path is copied.': 'La ruta está copiada.',
+  'Opening {browser}…': 'Abriendo {browser}…',
+  'If macOS asks whether anclav may control {browser}, allow it: anclav then opens its extensions page there.': 'Si macOS pregunta si anclav puede controlar {browser}, permítelo: anclav abrirá allí su página de extensiones.',
+  '{browser} is open but cannot be sent to its extensions page: its address is copied.': '{browser} está abierto, pero no se le puede enviar a su página de extensiones: su dirección está copiada.',
+  '{browser} is open but cannot be sent to its extensions page.': '{browser} está abierto, pero no se le puede enviar a su página de extensiones.',
+  'Open {browser}: the address of its extensions page is copied.': 'Abre {browser}: la dirección de su página de extensiones está copiada.',
+  'Open {browser} and its extensions page.': 'Abre {browser} y su página de extensiones.',
+  'Click the address bar, paste the address with {paste} and press Return.': 'Haz clic en la barra de direcciones, pega la dirección con {paste} y pulsa Retorno.',
+  'Click «{copy}», press {go}, paste the path with {paste} and press Return, then click «{button}».': 'Haz clic en «{copy}», pulsa {go}, pega la ruta con {paste} y pulsa Retorno; luego haz clic en «{button}».',
+  'Copy address': 'Copiar dirección',
+  'Address copied': 'Dirección copiada',
+  'Copy path': 'Copiar ruta',
+  'Open the page again': 'Abrir la página de nuevo',
+  'anclav notices the extension by itself once it is in.': 'anclav detectará la extensión por sí solo en cuanto esté añadida.',
+  'Add to {browser}': 'Añadir a {browser}',
+  'Add again': 'Añadir de nuevo',
+  'Repair': 'Reparar',
+  'The extension talks to anclav only on this computer, through the browser’s channel for local apps (Native Messaging): no network ports are opened.': 'La extensión habla con anclav solo en este ordenador, por el canal del navegador para apps locales (Native Messaging): no se abre ningún puerto de red.',
+  'Extensions the browsers let reach anclav:': 'Extensiones a las que los navegadores dejan hablar con anclav:',
+  'anclav’s own': 'propia de anclav',
+  'Extension ID removed': 'ID de extensión quitado',
+  'Firefox add-on ID': 'ID del complemento de Firefox',
+  'Chrome extension ID, only for a copy you packed with your own key:': 'ID de la extensión de Chrome, solo para una copia empaquetada con tu propia clave:',
+  'Disconnect all browsers': 'Desconectar todos los navegadores',
+  'No supported browser found': 'No se encontró ningún navegador compatible',
+  'The extension works in Chrome, Brave, Chromium and Firefox.': 'La extensión funciona en Chrome, Brave, Chromium y Firefox.',
+  'The extension is in {browser}': 'La extensión está en {browser}',
+  '{browser} can reach anclav again': '{browser} vuelve a comunicarse con anclav',
+  'Path copied': 'Ruta copiada',
 }

@@ -1,7 +1,8 @@
-//! Minimal DNS A-record wire client for resolving an exit proxy's hostname
-//! over UDP/53 *inside* a WireGuard entry tunnel (zero host DNS leak).
+//! Minimal DNS wire client for resolving an exit proxy's hostname over UDP/53
+//! *inside* a WireGuard entry tunnel (zero host DNS leak), and the `A`/`AAAA`
+//! messages a guest's name is looked up with through a far end (ADR 0035).
 
-use std::net::Ipv4Addr;
+use std::net::{Ipv4Addr, Ipv6Addr};
 use std::time::{Duration, Instant as StdInstant};
 
 use smoltcp::iface::{SocketHandle, SocketSet};
@@ -19,7 +20,8 @@ const DNS_QUEUE: usize = 8;
 const DNS_BUFFER: usize = 4 * 1024;
 
 const HEADER_LEN: usize = 12;
-const TYPE_A: u16 = 1;
+pub(crate) const TYPE_A: u16 = 1;
+pub(crate) const TYPE_AAAA: u16 = 28;
 const CLASS_IN: u16 = 1;
 const FLAG_RD: u8 = 0x01;
 const FLAG_QR: u8 = 0x80;
@@ -32,6 +34,11 @@ const MAX_JUMPS: usize = 16;
 /// Builds a standard recursive IPv4 `A` query for `name` with transaction `id`.
 /// Returns `None` if `name` is empty or has a label over 63 bytes.
 pub(crate) fn encode_a_query(id: u16, name: &str) -> Option<Vec<u8>> {
+    encode_query(id, name, TYPE_A)
+}
+
+/// The same for records of `qtype` (`TYPE_A`, `TYPE_AAAA`).
+pub(crate) fn encode_query(id: u16, name: &str, qtype: u16) -> Option<Vec<u8>> {
     let trimmed = name.trim_end_matches('.');
     if trimmed.is_empty() {
         return None;
@@ -52,7 +59,7 @@ pub(crate) fn encode_a_query(id: u16, name: &str) -> Option<Vec<u8>> {
     if out.len() - HEADER_LEN > WIRE_NAME_MAX {
         return None;
     }
-    out.extend_from_slice(&TYPE_A.to_be_bytes());
+    out.extend_from_slice(&qtype.to_be_bytes());
     out.extend_from_slice(&CLASS_IN.to_be_bytes());
     Some(out)
 }
@@ -140,6 +147,36 @@ fn skip_name(msg: &[u8], mut offset: usize) -> Option<usize> {
 /// Extracts the first IPv4 `A` record from a DNS response matching `expected_id`
 /// and whose question section matches `expected_name` (`IN A`).
 pub(crate) fn parse_a_response(msg: &[u8], expected_id: u16, expected_name: &str) -> Option<Ipv4Addr> {
+    parse_a_answers(msg, expected_id, expected_name)?.first().copied()
+}
+
+/// Every IPv4 `A` record of a DNS response matching `expected_id` and whose
+/// question section matches `expected_name` (`IN A`); `None` for a malformed or
+/// unrelated response, empty when the name has no IPv4 address.
+pub(crate) fn parse_a_answers(msg: &[u8], expected_id: u16, expected_name: &str) -> Option<Vec<Ipv4Addr>> {
+    let found = answers(msg, expected_id, expected_name, TYPE_A)?;
+    Some(
+        found
+            .into_iter()
+            .filter_map(|r| <[u8; 4]>::try_from(r).ok().map(Ipv4Addr::from))
+            .collect(),
+    )
+}
+
+/// The same for IPv6 `AAAA` records (`IN AAAA`).
+pub(crate) fn parse_aaaa_answers(msg: &[u8], expected_id: u16, expected_name: &str) -> Option<Vec<Ipv6Addr>> {
+    let found = answers(msg, expected_id, expected_name, TYPE_AAAA)?;
+    Some(
+        found
+            .into_iter()
+            .filter_map(|r| <[u8; 16]>::try_from(r).ok().map(Ipv6Addr::from))
+            .collect(),
+    )
+}
+
+/// The data of every `IN` record of type `kind` in a response to the question
+/// `expected_name` (`IN kind`) with transaction `expected_id`.
+fn answers<'m>(msg: &'m [u8], expected_id: u16, expected_name: &str, kind: u16) -> Option<Vec<&'m [u8]>> {
     if msg.len() < HEADER_LEN {
         return None;
     }
@@ -166,10 +203,11 @@ pub(crate) fn parse_a_response(msg: &[u8], expected_id: u16, expected_name: &str
     let qtail = msg.get(pos..pos + 4)?;
     let qtype = u16::from_be_bytes([qtail[0], qtail[1]]);
     let qclass = u16::from_be_bytes([qtail[2], qtail[3]]);
-    if qtype != TYPE_A || qclass != CLASS_IN {
+    if qtype != kind || qclass != CLASS_IN {
         return None;
     }
     pos += 4;
+    let mut found = Vec::new();
     for _ in 0..ancount {
         pos = skip_name(msg, pos)?;
         let fixed = msg.get(pos..pos + 10)?;
@@ -179,11 +217,11 @@ pub(crate) fn parse_a_response(msg: &[u8], expected_id: u16, expected_name: &str
         pos += 10;
         let rdata = msg.get(pos..pos + rdlength)?;
         pos += rdlength;
-        if rtype == TYPE_A && rclass == CLASS_IN && rdlength == 4 {
-            return Some(Ipv4Addr::new(rdata[0], rdata[1], rdata[2], rdata[3]));
+        if rtype == kind && rclass == CLASS_IN {
+            found.push(rdata);
         }
     }
-    None
+    Some(found)
 }
 
 pub(super) type ConnectReply = oneshot::Sender<Result<Upstream, ExitError>>;
@@ -194,6 +232,8 @@ pub(super) struct DnsAsk<'a> {
     pub(super) tx_id: u16,
     pub(super) name: &'a str,
     pub(super) port: u16,
+    /// A guest's destination: the answer is checked before it is connected to.
+    pub(super) guest: bool,
     pub(super) reply: ConnectReply,
     pub(super) now: StdInstant,
 }
@@ -204,7 +244,7 @@ pub(super) struct DnsLookup {
     tx_id: u16,
     name: String,
     query: Vec<u8>,
-    port: u16,
+    port: (u16, bool),
     reply: ConnectReply,
     sent_at: StdInstant,
     deadline: StdInstant,
@@ -233,7 +273,7 @@ impl DnsLookup {
             tx_id: ask.tx_id,
             name: ask.name.trim_end_matches('.').to_owned(),
             query,
-            port: ask.port,
+            port: (ask.port, ask.guest),
             reply: ask.reply,
             sent_at: ask.now,
             deadline: ask.now + DNS_TIMEOUT,
@@ -241,14 +281,14 @@ impl DnsLookup {
     }
 }
 
-/// Advances all in-flight DNS lookups, returning resolved `(ip, port, reply)` triples.
+/// Advances all in-flight DNS lookups, returning resolved `(ip, (port, guest), reply)` triples.
 pub(super) fn poll_lookups(
     lookups: &mut Vec<DnsLookup>,
     sockets: &mut SocketSet<'static>,
     dns_server: Ipv4Addr,
     down: Option<&str>,
     now: StdInstant,
-) -> Vec<(Ipv4Addr, u16, ConnectReply)> {
+) -> Vec<(Ipv4Addr, (u16, bool), ConnectReply)> {
     let mut resolved = Vec::new();
     let mut kept = Vec::new();
     for mut q in lookups.drain(..) {

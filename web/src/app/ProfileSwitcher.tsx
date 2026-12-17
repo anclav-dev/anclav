@@ -7,7 +7,7 @@ import { LockIcon } from 'lucide-react'
 import { api, type ProfileFolder, type ProfileSummary } from '~/shared/api'
 import { useFolders } from '~/shared/folders-store'
 import { t } from '~/shared/i18n'
-import { STATE_WORD, stateTone } from '~/shared/profile-words'
+import { stateTone, stateWord } from '~/shared/profile-words'
 import { useProfiles } from '~/shared/profiles-store'
 import { panicLockSummary } from '~/shared/secret-store-words'
 import { Badge } from '~/shared/ui/badge'
@@ -55,14 +55,14 @@ function SwitcherList({ found, chosen, showPanicLock, loading, hasAny, folderByI
         const tags = p.tags ?? []
         return (
           <ListRow key={p.id} selected={i === chosen} onSelect={() => onPick(p.id)}
-            aria-label={[p.name, STATE_WORD[p.state], folder?.name, ...tags].filter(Boolean).join(', ')}
+            aria-label={[p.name, stateWord(p.state, p), folder?.name, ...tags].filter(Boolean).join(', ')}
             leading={(
               <span className="relative flex">
                 <ProfileGlyph icon={p.icon} color={p.color} className="size-4 text-muted-foreground" />
                 <Dot tone={stateTone(p.state, p.exitDown, p.imageOlder)} className="absolute -right-0.5 -bottom-0.5" />
               </span>
             )}
-            label={<VisibleText text={p.name} />} note={STATE_WORD[p.state]}
+            label={<VisibleText text={p.name} />} note={stateWord(p.state, p)}
             trailing={(folder || tags.length > 0) ? (
               <span className="flex shrink-0 items-center gap-1">
                 {tags.slice(0, MAX_SWITCHER_TAGS).map(tag => (

@@ -1,8 +1,6 @@
 //! Host-side harness binary cache types, validation, streaming digest hashing,
 //! and guest-agent staging wire messages. Pure domain types: no I/O.
 
-use std::fmt::Write as _;
-
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256, Sha512};
 use thiserror::Error;
@@ -244,11 +242,7 @@ pub fn digest_of_sum(sum: Sum) -> Digest {
 }
 
 fn hex_lower(bytes: &[u8]) -> String {
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for b in bytes {
-        let _ = write!(out, "{b:02x}");
-    }
-    out
+    crate::hex_util::hex_encode(bytes)
 }
 
 /// Chunked transfer of a host-cached harness artifact into the guest so the

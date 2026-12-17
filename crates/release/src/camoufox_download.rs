@@ -3,7 +3,6 @@
 //! per-hop host allowlisting, cooperative cancellation, size capping, ZIP
 //! magic verification, and SHA-256 verification.
 
-use std::fmt::Write as _;
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
 use std::os::unix::fs::OpenOptionsExt;
@@ -15,6 +14,7 @@ use anclav_app::{BrowserUpdateError, CamoufoxRelease, is_valid_camoufox_tag};
 use ring::digest::{Context, SHA256};
 use ureq::Agent;
 
+use crate::host_failure;
 use crate::proxy::{host_tls_config, resolve_host_proxy};
 
 /// Maximum accepted size of a Camoufox Linux arm64 zip archive (2 GiB; upstream
@@ -70,8 +70,9 @@ impl CamoufoxDownloader {
     }
 
     /// Downloads `release`'s Linux arm64 asset to `dest`, reporting `(done, total)`
-    /// bytes as they arrive. Rejects missing assets, invalid tags, disallowed hosts,
-    /// oversized files, non-ZIP payloads, and SHA-256 mismatches, deleting any
+    /// bytes as they arrive. Rejects missing assets, a release without a SHA-256
+    /// digest, invalid tags, disallowed hosts, oversized files, non-ZIP payloads,
+    /// and SHA-256 mismatches, deleting any
     /// partial file on error or cancellation.
     pub fn download(
         &self,
@@ -87,11 +88,16 @@ impl CamoufoxDownloader {
         let Some(url) = release.asset_url.as_deref() else {
             return Err(BrowserUpdateError::NoArm64Asset);
         };
+        // Without a digest the archive could not be checked at all: it is never
+        // fetched, let alone packed and run as the profile's browser.
+        let Some(expected_sha256) = release.asset_sha256.as_deref() else {
+            return Err(BrowserUpdateError::ChecksumMismatch);
+        };
         self.download_url(
             tag,
             url,
             release.asset_bytes,
-            release.asset_sha256.as_deref(),
+            expected_sha256,
             dest,
             progress,
             cancel,
@@ -106,7 +112,7 @@ impl CamoufoxDownloader {
         tag: &str,
         url: &str,
         expected_bytes: Option<u64>,
-        expected_sha256: Option<&str>,
+        expected_sha256: &str,
         dest: &Path,
         progress: &mut dyn FnMut(u64, u64),
         cancel: &AtomicBool,
@@ -169,7 +175,7 @@ fn fetch_with_allowlisted_redirects(
             .get(&current.url)
             .header("User-Agent", USER_AGENT)
             .call()
-            .map_err(|e| classify_ureq_error(&e))?;
+            .map_err(|e| BrowserUpdateError::from(host_failure::of_error(&e, https_only)))?;
         if resp.status().is_redirection() {
             if hops == MAX_REDIRECTS {
                 return Err(BrowserUpdateError::Malformed);
@@ -184,7 +190,7 @@ fn fetch_with_allowlisted_redirects(
             continue;
         }
         if resp.status().as_u16() != 200 {
-            return Err(BrowserUpdateError::Unreachable);
+            return Err(host_failure::of_response(&resp).into());
         }
         return Ok(resp);
     }
@@ -196,7 +202,7 @@ fn stream_verified(
     dest: &Path,
     total: u64,
     max_bytes: u64,
-    expected_sha256: Option<&str>,
+    expected_sha256: &str,
     progress: &mut dyn FnMut(u64, u64),
     cancel: &AtomicBool,
 ) -> Result<(String, u64), BrowserUpdateError> {
@@ -242,9 +248,7 @@ fn stream_verified(
     }
     file.sync_all().map_err(|_| BrowserUpdateError::Unreachable)?;
     let actual_sha256 = hex_encode(hasher.finish().as_ref());
-    if let Some(expected) = expected_sha256
-        && !actual_sha256.eq_ignore_ascii_case(expected.trim())
-    {
+    if !actual_sha256.eq_ignore_ascii_case(expected_sha256.trim()) {
         return Err(BrowserUpdateError::ChecksumMismatch);
     }
     Ok((actual_sha256, done))
@@ -318,23 +322,13 @@ fn build_agent(https_only: bool) -> Result<Agent, BrowserUpdateError> {
         .tls_config(host_tls_config())
         .proxy(proxy)
         .https_only(https_only)
+        .http_status_as_error(false)
         // Redirects are followed manually so every hop is checked against ALLOWED_HOSTS.
         .max_redirects(0)
         .timeout_connect(Some(CONNECT_TIMEOUT))
         .timeout_per_read(Some(READ_TIMEOUT))
         .build()
         .new_agent())
-}
-
-fn classify_ureq_error(err: &ureq::Error) -> BrowserUpdateError {
-    match err {
-        ureq::Error::StatusCode(403 | 429) => BrowserUpdateError::RateLimited,
-        ureq::Error::StatusCode(404) => BrowserUpdateError::NotFound,
-        ureq::Error::Timeout(_) => BrowserUpdateError::TimedOut,
-        ureq::Error::Io(io) => classify_io_error(io),
-        ureq::Error::BadUri(_) | ureq::Error::TooManyRedirects => BrowserUpdateError::Malformed,
-        _ => BrowserUpdateError::Unreachable,
-    }
 }
 
 fn classify_io_error(err: &std::io::Error) -> BrowserUpdateError {
@@ -346,11 +340,7 @@ fn classify_io_error(err: &std::io::Error) -> BrowserUpdateError {
 }
 
 fn hex_encode(bytes: &[u8]) -> String {
-    let mut s = String::with_capacity(bytes.len() * 2);
-    for b in bytes {
-        let _ = write!(&mut s, "{b:02x}");
-    }
-    s
+    anclav_domain::hex_encode(bytes)
 }
 
 #[cfg(test)]

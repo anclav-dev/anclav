@@ -56,13 +56,7 @@ impl DiskKey {
 
     /// Encodes `DISK_KEY_BYTES` caller-supplied random bytes as 64 lowercase hex characters.
     pub fn from_bytes(bytes: &[u8; DISK_KEY_BYTES]) -> Self {
-        const HEX: &[u8; 16] = b"0123456789abcdef";
-        let mut hex = Zeroizing::new(String::with_capacity(DISK_KEY_BYTES * 2));
-        for &b in bytes {
-            hex.push(char::from(HEX[usize::from(b >> 4)]));
-            hex.push(char::from(HEX[usize::from(b & 0x0f)]));
-        }
-        Self(hex)
+        Self(Zeroizing::new(crate::hex_util::hex_encode(bytes)))
     }
 
     pub fn as_str(&self) -> &str {

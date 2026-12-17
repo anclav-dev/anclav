@@ -29,6 +29,30 @@ pub struct Sshd {
 impl Sshd {
     /// Accepts `authorized` (one public key line) for this user.
     pub fn start(dir: &Path, authorized: &str) -> Self {
+        let keys = dir.join("authorized_keys");
+        std::fs::write(&keys, format!("{authorized}\n")).unwrap();
+        Self::with_config(dir, &keys, "PasswordAuthentication no\n")
+    }
+
+    /// Accepts `authorized` only, kept in the `.ssh/authorized_keys` of a home
+    /// of its own (`<dir>/srv`): every command there runs with that `HOME`,
+    /// so what it writes in `~/.ssh` stays in the test's folder. `passwords`:
+    /// it asks for passwords too (which an sshd not run as root never takes).
+    pub fn start_with_home(dir: &Path, authorized: &str, passwords: bool) -> Self {
+        let home = dir.join("srv");
+        std::fs::create_dir_all(home.join(".ssh")).unwrap();
+        let keys = home.join(".ssh/authorized_keys");
+        std::fs::write(&keys, format!("{authorized}\n")).unwrap();
+        let extra = format!(
+            "PasswordAuthentication {}\nMaxAuthTries 30\n\
+             ForceCommand HOME={} exec /bin/sh -c \"$SSH_ORIGINAL_COMMAND\"\n",
+            if passwords { "yes" } else { "no" },
+            home.display(),
+        );
+        Self::with_config(dir, &keys, &extra)
+    }
+
+    fn with_config(dir: &Path, authorized_keys: &Path, extra: &str) -> Self {
         let host_key = dir.join("host_ed25519");
         let made = Command::new("ssh-keygen")
             .args(["-q", "-t", "ed25519", "-N", "", "-C", "", "-f"])
@@ -36,40 +60,72 @@ impl Sshd {
             .status()
             .unwrap();
         assert!(made.success());
-        std::fs::write(dir.join("authorized_keys"), format!("{authorized}\n")).unwrap();
-        let port = free_port();
         let config = dir.join("sshd_config");
-        std::fs::write(
-            &config,
-            format!(
-                "Port {port}\nListenAddress 127.0.0.1\nHostKey {}\nAuthorizedKeysFile {}\n\
-                 PidFile {}\nStrictModes no\nUsePAM no\nPasswordAuthentication no\n\
-                 KbdInteractiveAuthentication no\nPubkeyAuthentication yes\nLogLevel VERBOSE\n",
-                host_key.display(),
-                dir.join("authorized_keys").display(),
-                dir.join("sshd.pid").display(),
-            ),
-        )
-        .unwrap();
         let log = dir.join("sshd.log");
-        let child = Command::new(SSHD)
-            .args(["-D", "-E"])
-            .arg(&log)
-            .arg("-f")
-            .arg(&config)
-            .stdin(Stdio::null())
-            .spawn()
+        let mut last_log = String::new();
+        for _attempt in 0..8 {
+            let _ = std::fs::remove_file(&log);
+            let port = free_port();
+            std::fs::write(
+                &config,
+                format!(
+                    "Port {port}\nListenAddress 127.0.0.1\nHostKey {}\nAuthorizedKeysFile {}\n\
+                     PidFile {}\nStrictModes no\nUsePAM no\n\
+                     KbdInteractiveAuthentication no\nPubkeyAuthentication yes\nLogLevel VERBOSE\n{extra}",
+                    host_key.display(),
+                    authorized_keys.display(),
+                    dir.join("sshd.pid").display(),
+                ),
+            )
             .unwrap();
-        let since = Instant::now();
-        while TcpStream::connect(("127.0.0.1", port)).is_err() {
-            assert!(since.elapsed() < Duration::from_secs(10), "sshd did not start");
-            std::thread::sleep(Duration::from_millis(50));
+            let mut child = Command::new(SSHD)
+                .args(["-D", "-E"])
+                .arg(&log)
+                .arg("-f")
+                .arg(&config)
+                .stdin(Stdio::null())
+                .spawn()
+                .unwrap();
+            let since = Instant::now();
+            let mut exited = false;
+            loop {
+                if let Some(_status) = child.try_wait().unwrap() {
+                    exited = true;
+                    break;
+                }
+                if TcpStream::connect(("127.0.0.1", port)).is_ok() {
+                    // Verify our sshd is still alive (not another process that took `port`).
+                    if child.try_wait().unwrap().is_some() {
+                        exited = true;
+                    }
+                    break;
+                }
+                if since.elapsed() >= Duration::from_secs(10) {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    exited = true;
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            if !exited {
+                // That probe was a connection too: counted from here.
+                std::thread::sleep(Duration::from_millis(200));
+                if child.try_wait().unwrap().is_none() {
+                    let sshd = Self { child, port, log };
+                    sshd.mark();
+                    return sshd;
+                }
+            }
+            last_log = std::fs::read_to_string(&log).unwrap_or_default();
         }
-        // That probe was a connection too: counted from here.
-        std::thread::sleep(Duration::from_millis(200));
-        let sshd = Self { child, port, log };
-        sshd.mark();
-        sshd
+        panic!("sshd did not start after retries:\n{last_log}");
+    }
+
+    /// What sshd logged after it started.
+    pub fn log(&self) -> String {
+        let log = std::fs::read_to_string(&self.log).unwrap_or_default();
+        log.split("-- test mark --").last().unwrap_or_default().to_owned()
     }
 
     fn mark(&self) {
@@ -188,4 +244,35 @@ pub fn pipe(dir: &Path) -> PathBuf {
 pub fn user() -> String {
     let out = Command::new("id").arg("-un").output().unwrap();
     String::from_utf8(out.stdout).unwrap().trim().to_owned()
+}
+
+/// The kept servers of a test, changed as the person would.
+#[derive(Clone, Default)]
+pub struct Kept(pub Arc<Mutex<Vec<anclav_domain::Server>>>);
+
+impl anclav_app::ServerStore for Kept {
+    fn list(&self) -> Result<Vec<anclav_domain::Server>, anclav_app::AdapterError> {
+        Ok(self.0.lock().unwrap().clone())
+    }
+    fn save(&self, server: &anclav_domain::Server) -> Result<(), anclav_app::AdapterError> {
+        let mut all = self.0.lock().unwrap();
+        all.retain(|s| s.id != server.id);
+        all.push(server.clone());
+        Ok(())
+    }
+    fn update(
+        &self,
+        id: &anclav_domain::ServerId,
+        change: &mut dyn FnMut(&mut anclav_domain::Server),
+    ) -> Result<Option<anclav_domain::Server>, anclav_app::AdapterError> {
+        let mut all = self.0.lock().unwrap();
+        Ok(all.iter_mut().find(|s| &s.id == id).map(|s| {
+            change(s);
+            s.clone()
+        }))
+    }
+    fn delete(&self, id: &anclav_domain::ServerId) -> Result<(), anclav_app::AdapterError> {
+        self.0.lock().unwrap().retain(|s| &s.id != id);
+        Ok(())
+    }
 }

@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use anclav_app::{BulkImportItem, ProxyBatchCheck, SaveProxyInput};
+use anclav_app::{AppError, BulkImportItem, SaveProxyInput};
 use anclav_domain::{
     Credentials, Exit, Proxy, ProxyId, ProxyKey, ProxyKind, ProxyLine, ProxyNames, PublicExit,
 };
@@ -16,9 +16,9 @@ use crate::off_main;
 use crate::profile_rows::Scope;
 use crate::profiles::{changed, detail};
 use crate::proxy_views::{
-    BulkEntryView, BulkImportResultView, BulkInvalidView, BulkParseView, ProxyCheckEvent, ProxyCheckInput,
-    ProxyCheckView, SaveProxyCommandInput, SavedProxyView, entry_key, kind_str, parse_endpoint, parse_kind,
-    parse_proxy_id, saved_view,
+    BulkEntryView, BulkImportResultView, BulkInvalidView, BulkParseView, ProbeProxyProtocolView,
+    ProxyCheckEvent, ProxyCheckInput, ProxyCheckView, SaveProxyCommandInput, SavedProxyView, entry_key,
+    kind_str, parse_endpoint, parse_kind, parse_proxy_id, saved_view,
 };
 use crate::views::{self, ProfileDetail};
 
@@ -120,24 +120,34 @@ pub async fn bind_saved_proxy(
     .await
 }
 
+/// Checks saved proxies through the entry hop (ADR 0029): `profile_id`'s effective
+/// one when the check is for a profile's exit, else that of a profile using the
+/// proxy, else the global default.
 #[tauri::command]
-pub async fn check_proxies(app: AppHandle, ids: Vec<String>) -> CommandResult<Vec<SavedProxyView>> {
+pub async fn check_proxies(
+    app: AppHandle,
+    ids: Vec<String>,
+    profile_id: Option<String>,
+) -> CommandResult<Vec<SavedProxyView>> {
     off_main::run(app, move |app, shared| {
         shared.core.prepare_secrets();
         let parsed: Vec<ProxyId> = ids.iter().map(|s| parse_proxy_id(s)).collect::<Result<_, _>>()?;
-        let updated = shared
-            .core
-            .proxy_library()
-            .check_saved(&parsed, &ThroughExit, &mut |id, check| {
-                let _ = app.emit_to(
-                    crate::window::MAIN,
-                    PROXY_CHECK_EVENT,
-                    ProxyCheckEvent {
-                        id: id.to_string(),
-                        check: ProxyCheckView::from(&check),
-                    },
-                );
-            })?;
+        let mut route = shared.core.check_route()?;
+        route.profile = profile_id.as_deref().map(views::profile_id).transpose()?;
+        let updated =
+            shared
+                .core
+                .proxy_library()
+                .check_saved(&parsed, &route, &ThroughExit, &mut |id, check| {
+                    let _ = app.emit_to(
+                        crate::window::MAIN,
+                        PROXY_CHECK_EVENT,
+                        ProxyCheckEvent {
+                            id: id.to_string(),
+                            check: ProxyCheckView::from(&check),
+                        },
+                    );
+                })?;
         let profiles = shared.core.profile_service().list()?;
         Ok(updated.iter().map(|p| saved_view(p, &profiles)).collect())
     })
@@ -206,11 +216,17 @@ pub async fn check_proxy_list(
     text: String,
     default_kind: String,
 ) -> CommandResult<Vec<ProxyCheckEvent>> {
-    off_main::run(app, move |app, _| {
+    off_main::run(app, move |app, shared| {
+        shared.core.prepare_secrets();
         let kind = parse_kind(&default_kind)?;
+        let library = shared.core.proxy_library();
+        // A line that is a saved proxy goes through its users' hop (ADR 0029).
+        let saved: HashMap<ProxyKey, ProxyId> =
+            library.list()?.into_iter().map(|p| (p.key(), p.id)).collect();
         let parsed = ProxyLine::parse_many(&text, kind);
         let mut targets = Vec::with_capacity(parsed.entries.len());
         for entry in parsed.entries {
+            let known = saved.get(&entry.key()).cloned();
             let key = entry_key(
                 entry.kind,
                 &entry.parsed.host,
@@ -226,11 +242,14 @@ pub async fn check_proxy_list(
                     ProxyKind::Http => Exit::Http(proxy),
                     ProxyKind::Socks5 => Exit::Socks5(proxy),
                 };
-                targets.push((key, exit));
+                targets.push((key, known, exit));
             }
         }
-        let results = ThroughExit
-            .check_many(&targets, &mut |id, check| {
+        let results = library.check_list(
+            targets,
+            &shared.core.check_route()?,
+            &ThroughExit,
+            &mut |id, check| {
                 let _ = app.emit_to(
                     crate::window::MAIN,
                     PROXY_CHECK_EVENT,
@@ -239,8 +258,8 @@ pub async fn check_proxy_list(
                         check: ProxyCheckView::from(&check),
                     },
                 );
-            })
-            .map_err(CommandError::failed)?;
+            },
+        )?;
         Ok(results
             .into_iter()
             .map(|(id, check)| ProxyCheckEvent {
@@ -296,6 +315,51 @@ pub async fn import_proxy_list(
             added: report.added.iter().map(|p| saved_view(p, &profiles)).collect(),
             skipped_duplicates: report.skipped_duplicates,
         })
+    })
+    .await
+}
+
+/// Probes whether a pasted proxy line speaks SOCKS5 or HTTP CONNECT strictly
+/// through the effective entry hop (fail-closed, zero credentials sent).
+/// An explicit `http://` / `socks5://` scheme always wins with zero network traffic.
+#[tauri::command]
+pub async fn probe_proxy_protocol(
+    app: AppHandle,
+    line: String,
+    profile_id: Option<String>,
+) -> CommandResult<ProbeProxyProtocolView> {
+    let parsed = ProxyLine::parse(&line)?;
+    if let Some(kind) = parsed.kind {
+        return Ok(ProbeProxyProtocolView {
+            result: kind_str(kind),
+            why: None,
+            from_scheme: true,
+        });
+    }
+    let host = parsed.host;
+    let port = parsed.port;
+    let has_auth = parsed.user.is_some();
+    off_main::run(app, move |_, shared| {
+        shared.core.prepare_secrets();
+        let mut route = shared.core.check_route()?;
+        route.profile = profile_id.as_deref().map(views::profile_id).transpose()?;
+        let boot_entry = match anclav_app::check_entry(&route, &shared.core.profiles, &*shared.core.vault) {
+            Ok(entry) => entry,
+            Err(AppError::Adapter {
+                step: "resolve SSH entry hop",
+                ..
+            }) => {
+                return Ok(ProbeProxyProtocolView {
+                    result: "entryDown",
+                    why: Some("entrySshDown".to_owned()),
+                    from_scheme: false,
+                });
+            }
+            Err(e) => return Err(e.into()),
+        };
+        let outcome = anclav_reach::probe_proxy_protocol(&boot_entry, &host, port, has_auth)
+            .map_err(CommandError::failed)?;
+        Ok(ProbeProxyProtocolView::from(outcome))
     })
     .await
 }

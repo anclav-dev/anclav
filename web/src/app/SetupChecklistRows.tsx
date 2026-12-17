@@ -8,13 +8,14 @@ import type { ReactNode } from 'react'
 import { BUILD_COMMAND, DIRECT_LINE, downloadLine, type ImageDownloadState } from '~/features/image'
 import { errorMessage, type ImageDownload, type LocalImage } from '~/shared/api'
 import { t } from '~/shared/i18n'
-import { bytesWord } from '~/shared/profile-words'
+
 import { CommandBlock } from '~/shared/ui/code'
 import { Dot } from '~/shared/ui/dot'
 import { Fold } from '~/shared/ui/fold'
 import { Progress } from '~/shared/ui/progress'
 import { Spinner } from '~/shared/ui/spinner'
 import { Switch } from '~/shared/ui/switch'
+import { sizeText } from '~/shared/format'
 
 function SetupRow({ icon, title, aside, children }: {
   icon: ReactNode
@@ -116,7 +117,7 @@ function ImageStatus({ state, ready, localImage }: { state: ImageDownloadState; 
     return (
       <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
         <Dot tone="off" />
-        {bytesWord(state.offer.bytes)}
+        {sizeText(state.offer.bytes)}
       </span>
     )
   }

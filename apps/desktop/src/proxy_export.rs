@@ -5,9 +5,8 @@
 //! (ephemeral + concealed on macOS when a password is present). Raw passwords
 //! never cross the IPC boundary into the `WebView`.
 
-use std::fmt::Write as _;
-
 use anclav_domain::{Exit, Proxy, ProxyKind};
+use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
 use zeroize::Zeroizing;
@@ -142,18 +141,16 @@ fn format_host_port(host: &str, port: u16) -> String {
     }
 }
 
+/// RFC 3986 percent-encoding set leaving only unreserved bytes (`A-Z a-z 0-9 - . _ ~`).
+const RFC3986_UNRESERVED: &AsciiSet = &NON_ALPHANUMERIC
+    .remove(b'-')
+    .remove(b'.')
+    .remove(b'_')
+    .remove(b'~');
+
 /// RFC 3986 percent-encoding for URL userinfo components.
 fn percent_encode_userinfo(raw: &str) -> String {
-    let mut out = String::with_capacity(raw.len());
-    for byte in raw.bytes() {
-        let unreserved = byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~');
-        if unreserved {
-            out.push(char::from(byte));
-        } else {
-            let _ = write!(out, "%{byte:02X}");
-        }
-    }
-    out
+    utf8_percent_encode(raw, RFC3986_UNRESERVED).to_string()
 }
 
 fn format_url(scheme: &str, proxy: &Proxy) -> String {

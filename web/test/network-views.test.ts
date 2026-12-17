@@ -5,7 +5,7 @@
 import { strict as assert } from 'node:assert'
 import { afterEach, describe, it } from 'node:test'
 
-import { fireEvent, h, renderUi, screen, userClick, waitFor, within } from './render.ts'
+import { act, fireEvent, h, renderUi, screen, userClick, waitFor, within } from './render.ts'
 import { api, type ConnectionRow, type ExitReach, type ReachHost } from '../src/shared/api.ts'
 import { AgentAccessFullView } from '../src/features/profile/AgentAccessFullView.tsx'
 import { AgentAccessSection } from '../src/features/profile/AgentAccessSection.tsx'
@@ -164,7 +164,7 @@ describe('AgentAccessFullView filtering, pagination, and empty states', () => {
     let backCalls = 0
     renderUi(h(AgentAccessFullView, {
       profile: { ...profile, exitView: { kind: 'socks5', hasPassword: true } },
-      onBack: () => { backCalls += 1 },
+      onClose: () => { backCalls += 1 },
     }))
 
     await waitFor(() => assert.ok(screen.getByText('1–20 / 24')))
@@ -198,8 +198,11 @@ describe('AgentAccessFullView filtering, pagination, and empty states', () => {
     assert.ok(screen.getByText('svc-24.example.com'))
     assert.equal(screen.queryByText('svc-01.example.com'), null)
 
-    await userClick(screen.getByRole('button', { name: 'Back' }))
+    await userClick(screen.getByRole('button', { name: 'Close' }))
     assert.equal(backCalls, 1)
+    // Esc closes the full view while it is the top panel.
+    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+    assert.equal(backCalls, 2)
   })
 })
 
@@ -236,7 +239,7 @@ describe('ConnectionLogSection and ConnectionsFullView', () => {
     api.listConnections = () => Promise.resolve(rows)
     api.onConnections = () => () => {}
 
-    renderUi(h(ConnectionsFullView, { profileId: 'personal', onBack: () => {} }))
+    renderUi(h(ConnectionsFullView, { profileId: 'personal', onClose: () => {} }))
 
     await waitFor(() => assert.ok(screen.getByText('1–20 / 23')))
     assert.ok(screen.getByText('net-01.example.com:443'))
@@ -262,7 +265,7 @@ describe('ConnectionLogSection and ConnectionsFullView', () => {
     api.listConnections = () => Promise.resolve([])
     api.onConnections = () => () => {}
 
-    renderUi(h(ConnectionsFullView, { profileId: 'scratch', onBack: () => {} }))
+    renderUi(h(ConnectionsFullView, { profileId: 'scratch', onClose: () => {} }))
     await waitFor(() => assert.ok(screen.getByText('No connections yet.')))
   })
 })
@@ -286,7 +289,8 @@ describe('NetworkSection full-workspace navigation', () => {
     // Open Agent access full view and return.
     await userClick(viewAllButtons[0])
     assert.ok(await screen.findByLabelText('Filter hosts'))
-    await userClick(screen.getByRole('button', { name: 'Back' }))
+    assert.equal(screen.queryByRole('button', { name: 'Back' }), null)
+    await userClick(screen.getByRole('button', { name: 'Close' }))
     await waitFor(() => assert.equal(screen.getAllByRole('button', { name: 'View all' }).length, 2))
 
     // Open Connection log full view via View all (no duplicate Recent activity row) and return.
@@ -294,7 +298,7 @@ describe('NetworkSection full-workspace navigation', () => {
     const freshViewAll = screen.getAllByRole('button', { name: 'View all' })
     await userClick(freshViewAll[1])
     assert.ok(await screen.findByLabelText('Filter connections'))
-    await userClick(screen.getByRole('button', { name: 'Back' }))
+    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
     await waitFor(() => assert.equal(screen.getAllByRole('button', { name: 'View all' }).length, 2))
   })
 })

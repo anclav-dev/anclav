@@ -18,7 +18,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use anclav_vmm_protocol::{CONSOLE_LOG, DEBUG_CONSOLE_ENV, DEBUG_CONSOLE_SOCKET, cleanup_debug_console};
+use anclav_vmm_protocol::{DEBUG_CONSOLE_ENV, DEBUG_CONSOLE_SOCKET, cleanup_debug_console};
 use anyhow::{Context, Result};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::io::Errno;
@@ -173,8 +173,8 @@ pub(crate) struct DebugConsole {
 impl DebugConsole {
     /// Atomically binds `<run_dir>/console.sock` with mode `0o600` (via a `0o700`
     /// staging directory, refusing symlinks) and spawns the accept loop and
-    /// `<run_dir>/console.log` tailer. Any post-bind error triggers cleanup via `Drop`.
-    pub(crate) fn start(run_dir: &Path) -> Result<Self> {
+    /// `console_log` tailer. Any post-bind error triggers cleanup via `Drop`.
+    pub(crate) fn start(run_dir: &Path, console_log: &Path) -> Result<Self> {
         let socket_path = run_dir.join(DEBUG_CONSOLE_SOCKET);
         let listener = io::bind_private_socket(run_dir, &socket_path, PRIVATE_SOCKET_MODE)?;
 
@@ -206,7 +206,7 @@ impl DebugConsole {
         );
 
         let (tail_hub, tail_stop) = (Arc::clone(&console.hub), Arc::clone(&console.stop));
-        let log_path = run_dir.join(CONSOLE_LOG);
+        let log_path = console_log.to_owned();
         console.tail_thread = Some(
             thread::Builder::new()
                 .name("debug-console-tail".into())

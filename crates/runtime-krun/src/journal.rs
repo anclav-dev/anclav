@@ -9,6 +9,7 @@ use anclav_app::{AdapterError, JournalPage, RequestJournal};
 use anclav_domain::{JournalEntry, ProfileId};
 use anclav_vmm_protocol::{
     ControlRequest, ControlResponse, JOURNAL_FILE, older_journal, read_journal_entry, read_journal_rows,
+    records_dir,
 };
 
 use crate::{KrunRuntime, control};
@@ -26,7 +27,7 @@ impl RequestJournal for KrunRuntime {
             None => Ok(JournalPage {
                 running: false,
                 reading: false,
-                rows: read_journal_rows(&dir.join(JOURNAL_FILE), after),
+                rows: read_journal_rows(&records_dir(&dir).join(JOURNAL_FILE), after),
             }),
         }
     }
@@ -36,7 +37,7 @@ impl RequestJournal for KrunRuntime {
         match control::journal(&dir, &ControlRequest::JournalEntry { id: row })? {
             Some(ControlResponse::JournalEntry { entry }) => Ok(entry.map(|e| *e)),
             Some(other) => Err(format!("the VMM answered {other:?} to a journal request").into()),
-            None => Ok(read_journal_entry(&dir.join(JOURNAL_FILE), row)),
+            None => Ok(read_journal_entry(&records_dir(&dir).join(JOURNAL_FILE), row)),
         }
     }
 
@@ -45,7 +46,7 @@ impl RequestJournal for KrunRuntime {
         if control::journal(&dir, &ControlRequest::JournalClear)?.is_some() {
             return Ok(());
         }
-        let file = dir.join(JOURNAL_FILE);
+        let file = records_dir(&dir).join(JOURNAL_FILE);
         for f in [older_journal(&file), file] {
             match fs::remove_file(&f) {
                 Err(e) if e.kind() != ErrorKind::NotFound => return Err(e.into()),

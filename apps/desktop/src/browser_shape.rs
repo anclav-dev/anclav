@@ -71,13 +71,15 @@ fn room(window: &WebviewWindow) -> Option<LogicalSize<f64>> {
     Some(LogicalSize::new(area.width - MARGIN, area.height - MARGIN))
 }
 
-/// macOS: the title bar in the window's own colour, above the content and not
-/// over it (Tauri's default lays the page under an opaque bar, which hides its
-/// top and makes the content the whole frame): the browser gets all of the
-/// content.
+/// macOS: no system title bar over the page; the page's own 44 px bar is the
+/// window's title bar (its name, the window controls), with the system's
+/// buttons over its left end — one header, not two.
 #[cfg(target_os = "macos")]
 fn frame(builder: WebviewWindowBuilder<'_, Wry, AppHandle>) -> WebviewWindowBuilder<'_, Wry, AppHandle> {
-    builder.title_bar_style(tauri::TitleBarStyle::Transparent)
+    builder
+        .title_bar_style(tauri::TitleBarStyle::Overlay)
+        .hidden_title(true)
+        .traffic_light_position(crate::window::TRAFFIC_LIGHTS)
 }
 
 #[cfg(not(target_os = "macos"))]

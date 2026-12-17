@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from 'react'
 import {
   KEYBINDINGS_EVENT, readOverrides, resolveBindings, type Overrides,
 } from './keybindings'
+import { publishKeyOverrides } from './live-keys'
 import { api } from '~/shared/api'
 import { showError } from '~/shared/ui/error-toast'
 import { keptKeybindings } from '~/shared/ui-settings'
@@ -27,6 +28,7 @@ export function useKeybindings() {
   }, [])
   const save = useCallback((next: Overrides) => {
     saved = next
+    publishKeyOverrides(next)
     setOverrides(next)
     window.dispatchEvent(new Event(KEYBINDINGS_EVENT))
     api.setKeybindings(next).catch((e: unknown) => showError(e))

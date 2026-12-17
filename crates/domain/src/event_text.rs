@@ -2,6 +2,8 @@
 //! Events take their words from errors and reports that should hold no secret
 //! already; this is the second wall, so a mistake there never reaches a file.
 
+use crate::shown;
+
 /// Words of a secret's name before `=` or `:` (`password=…`, `token: …`).
 const SECRET_NAMES: &[&str] = &[
     "password",
@@ -48,6 +50,12 @@ pub fn redact(text: &str) -> String {
         out.push_str(space);
     }
     out
+}
+
+/// `text` as a terminal may show it, its secrets cut out first: one line,
+/// hidden characters written out (see [`shown`]).
+pub fn redacted_shown(text: &str) -> String {
+    shown(redact(text).trim())
 }
 
 /// One word without its secrets, and whether it names a secret whose value is

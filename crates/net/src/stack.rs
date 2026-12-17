@@ -28,6 +28,7 @@ use crate::exit::{Exit, ExitError};
 use crate::fakeip::FakeIps;
 use crate::flows::Flows;
 use crate::frame::{DNS_PORT, Filter, Flow, Inbound};
+use crate::guard::Guard;
 use crate::health::{ExitHealth, ExitReport, Probe};
 use crate::local::LocalRoutes;
 use crate::locate::{Echo, NotFound, Verified};
@@ -82,6 +83,8 @@ pub struct Stack {
     fake: FakeIps,
     exit: Arc<Exit>,
     entry: Arc<EntryRuntime>,
+    /// Where the guest's connections may end up (ADR 0035).
+    guard: Guard,
     exit_label: String,
     /// How the last connection through a stream exit went: whether the exit itself
     /// works, for the machine's status. None before the first.
@@ -189,6 +192,7 @@ impl Stack {
             pin,
             exit: Arc::new(cfg.exit.clone()),
             entry: Arc::new(EntryRuntime::new(&cfg.entry)),
+            guard: Guard::for_machine(&cfg.exit, &cfg.entry, cfg.echo.is_some()),
             log: ConnLog::open_keeping(&cfg.log, cfg.log_keep_days)?,
             flows: Flows::default(),
             opened_tx,
@@ -261,6 +265,17 @@ impl Stack {
     /// The entry hop runtime, shared across connections and probes.
     pub(crate) fn entry(&self) -> Arc<EntryRuntime> {
         Arc::clone(&self.entry)
+    }
+
+    /// The exit's own address is not known yet (far ends of ours hold their
+    /// connections until a lookup finds it).
+    pub fn awaits_exit_address(&self) -> bool {
+        self.guard.awaits()
+    }
+
+    /// The rule's shared state, for a lookup running on a task of its own.
+    pub(crate) fn guard(&self) -> Guard {
+        self.guard.clone()
     }
 
     pub fn is_packet_exit(&self) -> bool {

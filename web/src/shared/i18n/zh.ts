@@ -4,6 +4,7 @@
    Keep keys exactly as written in code; grouped by screen; larger groups live
    in `zh/`. */
 import { zhBrowser } from './zh/browser'
+import { zhAccounts } from './zh/accounts'
 import { zhBundle } from './zh/bundle'
 import { zhDashboard } from './zh/dashboard'
 import { zhErrors } from './zh/errors'
@@ -17,11 +18,14 @@ import { zhProviders } from './zh/providers'
 import { zhResources } from './zh/resources'
 import { zhSecrets } from './zh/secrets'
 import { zhServers } from './zh/servers'
+import { zhServerPage } from './zh/server-page'
 import { zhSettings } from './zh/settings'
 import { zhTabs } from './zh/tabs'
 import { zhTerminal } from './zh/terminal'
 import { zhTransfer } from './zh/transfer'
 import { zhVault } from './zh/vault'
+import { zhBrowserBlock } from './zh/browser-block'
+import { zhHints } from './zh/hints'
 
 export const zh: Record<string, string> = {
   ...zhProjects,
@@ -39,14 +43,17 @@ export const zh: Record<string, string> = {
   ...zhImage,
   ...zhResources,
   ...zhServers,
+  ...zhServerPage,
   ...zhSecrets,
   ...zhSettings,
   ...zhTransfer,
   ...zhVault,
+  ...zhBrowserBlock,
+  ...zhHints,
+  ...zhAccounts,
   // The shell: sidebar, menus, sections.
   'Sidebar': '侧边栏',
   'Sidebar width': '侧边栏宽度',
-  'Tools panel width': '工具面板宽度',
   'Menu': '菜单',
   'Close the menu': '关闭菜单',
   'Sections': '分区',
@@ -91,11 +98,8 @@ export const zh: Record<string, string> = {
   'Stop': '停止',
   'Start': '启动',
   '{size} disk': '{size} 磁盘',
+  '{size} on disk': '磁盘占用 {size}',
   'Own CPU': '独立 CPU',
-  '{n} GB': '{n} GB',
-  '{n} MB': '{n} MB',
-  '{n} KB': '{n} KB',
-  '{n} B': '{n} B',
   "this computer's name": '此电脑的名称',
   "this computer's user": '此电脑的用户名',
   "this computer's home folder": '此电脑的主文件夹',
@@ -116,7 +120,7 @@ export const zh: Record<string, string> = {
   'IPv6 is on in the machine': '虚拟机内启用了 IPv6',
   'Changed since it started: stop and start to apply.': '启动后已修改：请停止并重新启动以生效。',
   'Started by an older version of anclav.': '由旧版 anclav 启动。',
-  'A machine update is available: restart it.': '虚拟机有可用更新：请重启。',
+  'A machine update is available.': '有可用的虚拟机更新。',
   'Machine update available': '虚拟机有可用更新',
   'The browser is updated in the new image — restart the machine now?': '新镜像中包含更新版浏览器，是否立即重启虚拟机？',
   'The machine runs the image it started with: a restart brings the new one.': '虚拟机仍在使用启动时的旧镜像：重启即可切换至新镜像。',
@@ -140,13 +144,8 @@ export const zh: Record<string, string> = {
   'Password': '密码',
   'Show the password': '显示密码',
   'Hide the password': '隐藏密码',
-  'The line is read': '已解析代理行',
   'Paste a proxy line': '粘贴代理地址',
-  'For example: socks5://user:pass@1.2.3.4:1080 or 1.2.3.4:1080:user:pass':
-    '例如：socks5://user:pass@1.2.3.4:1080 或 1.2.3.4:1080:user:pass',
   'Site names': '域名解析',
-  'The proxy looks the sites up itself: your provider and this computer do not see where the machine goes.':
-    '由代理服务器自行解析域名：你的网络服务商与此电脑均不会看到虚拟机访问的站点。',
   'This computer looks the sites up: faster, but its DNS sees the site names.':
     '由此电脑解析域名：速度更快，但本机 DNS 会看到所访问的域名。',
   'By the proxy': '通过代理',
@@ -184,7 +183,7 @@ export const zh: Record<string, string> = {
   'Nothing leaves this machine until you pick an exit.': '在选择网络出口前，虚拟机不会发出任何网络流量。',
   "Sites see this computer's IP address and its provider.": '网站将看到此电脑的 IP 地址及所属网络运营商。',
   'Device': '设备',
-  'Host name': '主机名',
+  'Computer name': '计算机名',
   'CPU': '处理器',
   'Cores': '核心数',
   'Memory': '内存',
@@ -204,8 +203,8 @@ export const zh: Record<string, string> = {
   'No such language': '无此语言',
   'Make a new device?': '重新生成设备身份？',
   'Generate': '生成',
-  'Host name, user, CPU model, MAC, machine-id and serials change; the limits in Resources stay.':
-    '主机名、用户名、CPU 型号、MAC、machine-id 及序列号都会更换；“资源”中的配额保持不变。',
+  'Computer name, user, CPU model, MAC, machine-id and serials change; the limits in Resources stay.':
+    '计算机名、用户名、CPU 型号、MAC、machine-id 及序列号都会更换；“资源”中的配额保持不变。',
   'It applies at the next start. Sites may take it for a new device and ask you to sign in again.':
     '将在下次启动时生效。网站可能将其识别为新设备并要求重新登录。',
   '{n} core|{n} cores': '{n} 核',
@@ -246,7 +245,6 @@ export const zh: Record<string, string> = {
   // Settings → Guest image, SSH.
   'Kernel': 'Linux 内核',
   'Built': '构建时间',
-  '{built} · {size} MB': '{built} · {size} MB',
   'Import…': '导入…',
   'Add Host entries': '添加 Host 配置项',
   'ssh config': 'ssh config',
@@ -359,13 +357,12 @@ export const zh: Record<string, string> = {
   'ssh ended{code}': 'SSH 已结束{code}',
 
   // Settings wired to the core.
-  '{n} MB per machine': '每台虚拟机 {n} MB',
-  '{used} MB used': '已用 {used} MB',
+  '{size} per machine': '每台虚拟机 {size}',
+  '{used} used': '已用 {used}',
 
   // Examples in `shared/i18n`'s own description.
   '{n} file|{n} files': '{n} 个文件',
   'Save': '保存',
-  '{n} files left': '剩余 {n} 个文件',
 
   // Diff viewer (ReviewDialog & Files).
   'Stacked': '单栏视图',
@@ -389,4 +386,5 @@ export const zh: Record<string, string> = {
     '密码直接从密钥库复制，并会在 30 秒后自动从剪贴板清除。',
   'Checks': '检查',
   'Copied password · clears in 30s': '已复制密码 · 30 秒后清除',
+  '{n} files left': '剩余 {n} 个文件',
 }

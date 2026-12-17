@@ -4,6 +4,7 @@ import type { ConnectionRow, ExitKind, ReachHost } from '~/shared/api'
 import { t, tn } from '~/shared/i18n'
 import { whyWords } from '~/shared/network-words'
 import type { DotTone } from '~/shared/ui/dot'
+import { clockText } from '~/shared/format'
 
 import type { ConnectionGroup } from './connection-groups'
 import { reachOk, reachReason } from './reach-words'
@@ -102,13 +103,20 @@ export function connectionVerdictWord(verdict: ConnectionRow['verdict']): string
   return t('Failed')
 }
 
+/** What a connection's verdict means (the hint on its dot). */
+export function connectionVerdictHint(verdict: ConnectionRow['verdict']): string {
+  if (verdict === 'allowed') return t('Went through the exit')
+  if (verdict === 'refused') return t('Stopped by a block rule')
+  return t('The exit could not connect to it')
+}
+
+/** The hint on «Block» / «Unblock» next to a connection. */
+export function blockHint(blocked: boolean): string {
+  return blocked ? t('Let this site and its subdomains through again') : t('Refuse this site and its subdomains at the exit')
+}
+
 export function connectionClock(at: number): string {
-  return new Date(at * 1000).toLocaleTimeString([], {
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hour12: false,
-  })
+  return clockText(at * 1000, { seconds: true })
 }
 
 /** Host label for a connection row, including port when present. */

@@ -13,7 +13,7 @@ import {
   Dialog, DialogClose, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle,
 } from '~/shared/ui/dialog'
 import { FailureNote } from '~/shared/ui/failure-note'
-import { RowsSkeleton } from '~/shared/ui/skeleton'
+import { SettingsRowsSkeleton } from '~/shared/ui/skeleton'
 import { Spinner } from '~/shared/ui/spinner'
 import { showToast } from '~/shared/ui/toast'
 import { VisibleText } from '~/shared/ui/visible-text'
@@ -115,7 +115,9 @@ export function ImportHostConfigsDialog({ profileId, open, onClose, onImported }
             </span>
           </div>
           {scanState.status === 'loading' ? (
-            <RowsSkeleton rows={3} size="picker" label={t('Scanning provider configs')} />
+            <div className="overflow-hidden rounded-xl stage-panel">
+              <SettingsRowsSkeleton rows={3} description control="none" label={t('Scanning provider configs')} />
+            </div>
           ) : scanState.status === 'error' ? (
             <div className="flex items-center justify-between gap-3 py-2">
               <FailureNote error={scanState.error} />

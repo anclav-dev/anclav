@@ -1,44 +1,36 @@
-//! Parsers for TOML-based local host provider configs (Codex and Kimi).
-
-use std::collections::BTreeMap;
+//! Parsers for TOML-based local host provider configs (Codex and Kimi), read
+//! with the `toml` crate: any valid TOML (multi-line and literal strings,
+//! inline and quoted-key tables, escapes) reads as Codex and Kimi read it.
 
 use anclav_app::{DiscoveredHostConfig, HostConfigDestination, ResolvedHostConfig};
 use anclav_domain::{ModelId, Provider};
 use serde_json::Value;
+use toml::Table;
 
 use super::parse::{LABEL_MAX_CHARS, infer_kind, literal_api_key, sanitize_display, sanitize_url};
 
 /// Parses Codex `~/.codex/config.toml` (`[model_providers.<name>]`).
 pub(crate) fn parse_codex(raw: &str) -> Vec<ResolvedHostConfig> {
-    let tables = parse_toml_tables(raw);
-    let top = tables.get("");
-    let default_model = top
-        .and_then(|t| t.get("model"))
-        .and_then(|m| ModelId::try_from(m.clone()).ok())
+    let Some(top) = parse_table(raw) else {
+        return Vec::new();
+    };
+    let default_model = text(&top, "model")
+        .and_then(|m| ModelId::try_from(m.to_owned()).ok())
         .map(|m| m.as_str().to_owned());
-    let active_provider = top.and_then(|t| t.get("model_provider")).map(String::as_str);
+    let active_provider = text(&top, "model_provider");
     let mut out = Vec::new();
-    for (section, fields) in &tables {
-        let Some(name_key) = section.strip_prefix("model_providers.") else {
+    for (name_key, fields) in sub_tables(&top, "model_providers") {
+        let name_key = name_key.as_str();
+        let Some((url_str, parsed_url)) = text(fields, "base_url").and_then(sanitize_url) else {
             continue;
         };
-        let Some((url_str, parsed_url)) = fields.get("base_url").and_then(|u| sanitize_url(u)) else {
-            continue;
-        };
-        let label = sanitize_display(
-            fields.get("name").map_or(name_key, String::as_str),
-            LABEL_MAX_CHARS,
-        );
+        let label = sanitize_display(text(fields, "name").unwrap_or(name_key), LABEL_MAX_CHARS);
         let slug = sanitize_display(name_key, 32);
         if label.is_empty() || slug.is_empty() {
             continue;
         }
-        let api_key = literal_api_key(
-            fields
-                .get("experimental_bearer_token")
-                .or_else(|| fields.get("api_key"))
-                .map(String::as_str),
-        );
+        let api_key =
+            literal_api_key(text(fields, "experimental_bearer_token").or_else(|| text(fields, "api_key")));
         let has_api_key = api_key.is_some();
         let models = if active_provider == Some(name_key) {
             default_model.iter().cloned().collect()
@@ -104,26 +96,25 @@ pub(crate) fn parse_codex_auth(raw: &str) -> Vec<ResolvedHostConfig> {
 
 /// Parses Kimi `~/.kimi/config.toml` and `~/.kimi-code/config.toml`.
 pub(crate) fn parse_kimi(raw: &str) -> Vec<ResolvedHostConfig> {
-    let tables = parse_toml_tables(raw);
+    let Some(top) = parse_table(raw) else {
+        return Vec::new();
+    };
     let mut out = Vec::new();
-    for (section, fields) in &tables {
-        let Some(name_key) = section.strip_prefix("providers.") else {
+    for (name_key, fields) in sub_tables(&top, "providers") {
+        let name_key = name_key.as_str();
+        let Some((url_str, parsed_url)) = text(fields, "base_url").and_then(sanitize_url) else {
             continue;
         };
-        let Some((url_str, parsed_url)) = fields.get("base_url").and_then(|u| sanitize_url(u)) else {
-            continue;
-        };
-        let kind_hint = fields.get("type").map_or(name_key, String::as_str);
+        let kind_hint = text(fields, "type").unwrap_or(name_key);
         let label = sanitize_display(name_key, LABEL_MAX_CHARS);
         let slug = sanitize_display(name_key, 32);
         if label.is_empty() || slug.is_empty() {
             continue;
         }
-        let api_key = literal_api_key(fields.get("api_key").map(String::as_str));
+        let api_key = literal_api_key(text(fields, "api_key"));
         let has_api_key = api_key.is_some();
-        let models = fields
-            .get("model")
-            .and_then(|m| ModelId::try_from(m.clone()).ok())
+        let models = text(fields, "model")
+            .and_then(|m| ModelId::try_from(m.to_owned()).ok())
             .map(|m| vec![m.as_str().to_owned()])
             .unwrap_or_default();
         out.push(ResolvedHostConfig {
@@ -147,14 +138,12 @@ pub(crate) fn parse_kimi(raw: &str) -> Vec<ResolvedHostConfig> {
         });
     }
     if out.is_empty()
-        && let Some(top) = tables.get("")
-        && let Some((url_str, parsed_url)) = top.get("base_url").and_then(|u| sanitize_url(u))
+        && let Some((url_str, parsed_url)) = text(&top, "base_url").and_then(sanitize_url)
     {
-        let api_key = literal_api_key(top.get("api_key").map(String::as_str));
+        let api_key = literal_api_key(text(&top, "api_key"));
         let has_api_key = api_key.is_some();
-        let models = top
-            .get("model")
-            .and_then(|m| ModelId::try_from(m.clone()).ok())
+        let models = text(&top, "model")
+            .and_then(|m| ModelId::try_from(m.to_owned()).ok())
             .map(|m| vec![m.as_str().to_owned()])
             .unwrap_or_default();
         out.push(ResolvedHostConfig {
@@ -180,66 +169,75 @@ pub(crate) fn parse_kimi(raw: &str) -> Vec<ResolvedHostConfig> {
     out
 }
 
-/// Lightweight, dependency-free TOML string-value table parser.
-fn parse_toml_tables(raw: &str) -> BTreeMap<String, BTreeMap<String, String>> {
-    let mut tables: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
-    let mut section = String::new();
-    for line in raw.lines() {
-        let stripped = strip_toml_comment(line).trim();
-        if stripped.is_empty() {
-            continue;
-        }
-        if stripped.starts_with('[') && stripped.ends_with(']') && !stripped.starts_with("[[") {
-            section = stripped[1..stripped.len() - 1].trim().replace('"', "");
-            tables.entry(section.clone()).or_default();
-            continue;
-        }
-        if let Some((k, v)) = stripped.split_once('=') {
-            let key = k.trim().trim_matches('"').to_owned();
-            if let Some(val) = unquote_toml_string(v.trim()) {
-                tables.entry(section.clone()).or_default().insert(key, val);
-            }
-        }
-    }
-    tables
+/// The whole file as TOML; `None` when it is not valid TOML (the tools that
+/// own it refuse such a file too, so nothing in it is offered).
+fn parse_table(raw: &str) -> Option<Table> {
+    toml::from_str(raw).ok()
 }
 
-fn strip_toml_comment(line: &str) -> &str {
-    let mut in_double = false;
-    let mut in_single = false;
-    let mut escaped = false;
-    for (idx, ch) in line.char_indices() {
-        if escaped {
-            escaped = false;
-            continue;
-        }
-        if in_double {
-            if ch == '\\' {
-                escaped = true;
-            } else if ch == '"' {
-                in_double = false;
-            }
-        } else if in_single {
-            if ch == '\'' {
-                in_single = false;
-            }
-        } else if ch == '"' {
-            in_double = true;
-        } else if ch == '\'' {
-            in_single = true;
-        } else if ch == '#' {
-            return &line[..idx];
-        }
-    }
-    line
+/// A string value of `table`; other value types are not what is asked for.
+fn text<'a>(table: &'a Table, key: &str) -> Option<&'a str> {
+    table.get(key)?.as_str()
 }
 
-fn unquote_toml_string(raw: &str) -> Option<String> {
-    if let Some(inner) = raw.strip_prefix('"').and_then(|s| s.strip_suffix('"')) {
-        return Some(inner.replace("\\\"", "\"").replace("\\\\", "\\"));
+/// The tables under `key` (`[key.<name>]`), by name.
+fn sub_tables<'a>(top: &'a Table, key: &str) -> impl Iterator<Item = (&'a String, &'a Table)> {
+    top.get(key)
+        .and_then(toml::Value::as_table)
+        .into_iter()
+        .flatten()
+        .filter_map(|(name, value)| Some((name, value.as_table()?)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn codex_reads_any_toml_spelling_of_a_provider() {
+        let raw = r#"
+model = "gpt-5" # the default model
+model_provider = "my.proxy"
+
+[model_providers."my.proxy"]
+name = """Team \
+    proxy"""
+base_url = 'https://llm.example.com/v1'
+env_key = "X"
+
+[model_providers]
+inline = { base_url = "https://inline.example.com/v1", name = "Inline A" }
+"#;
+        let found = parse_codex(raw);
+        let by_id = |id: &str| &found.iter().find(|c| c.preview.id == id).unwrap().preview;
+        assert_eq!(found.len(), 2);
+        let proxy = by_id("codex:my.proxy");
+        assert_eq!(proxy.label, "Team proxy");
+        assert_eq!(proxy.base_url.as_deref(), Some("https://llm.example.com/v1"));
+        assert_eq!(proxy.models, ["gpt-5"]);
+        let inline = by_id("codex:inline");
+        assert_eq!(inline.label, "Inline A");
+        assert!(inline.models.is_empty());
     }
-    if let Some(inner) = raw.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')) {
-        return Some(inner.to_owned());
+
+    #[test]
+    fn kimi_reads_providers_and_falls_back_to_the_top_level() {
+        let raw =
+            "[providers.moon]\ntype = 'kimi'\nbase_url = \"https://api.moon.example/v1\"\nmodel = \"k2\"\n";
+        let found = parse_kimi(raw);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].preview.id, "kimi:moon");
+        assert_eq!(found[0].preview.models, ["k2"]);
+
+        let top = parse_kimi("base_url = \"https://api.moon.example/v1\"\n");
+        assert_eq!(top.len(), 1);
+        assert_eq!(top[0].preview.id, "kimi:default");
     }
-    None
+
+    #[test]
+    fn invalid_toml_and_non_string_values_offer_nothing() {
+        assert!(parse_codex("[model_providers.a\nbase_url = \"https://x.example/v1\"").is_empty());
+        assert!(parse_codex("[model_providers.a]\nbase_url = 42\n").is_empty());
+        assert!(parse_kimi("providers = \"not a table\"\n").is_empty());
+    }
 }

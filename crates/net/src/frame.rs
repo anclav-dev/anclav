@@ -238,7 +238,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn ipv6_spoofed_and_foreign_frames_are_dropped() {
+    fn ipv6_forged_and_foreign_frames_are_dropped() {
         let f = filter();
         let mut v6 = tcp(ip("1.1.1.1"), 443, TcpControl::Syn, false);
         v6[12..14].copy_from_slice(&[0x86, 0xDD]);
@@ -246,10 +246,10 @@ pub(crate) mod tests {
         let mut other_mac = tcp(ip("1.1.1.1"), 443, TcpControl::Syn, false);
         other_mac[6] ^= 0x02;
         assert_eq!(f.classify(&other_mac), Inbound::Drop);
-        let mut spoofed = tcp(ip("1.1.1.1"), 443, TcpControl::Syn, false);
+        let mut forged = tcp(ip("1.1.1.1"), 443, TcpControl::Syn, false);
         // Source address of the IPv4 header (offset 14 + 12).
-        spoofed[29] = 99;
-        assert_eq!(f.classify(&spoofed), Inbound::Drop);
+        forged[29] = 99;
+        assert_eq!(f.classify(&forged), Inbound::Drop);
         assert_eq!(f.classify(&[0u8; 5]), Inbound::Drop);
     }
 

@@ -10,9 +10,10 @@ import { FolderIcon } from 'lucide-react'
 import { api, isDesktopCore, type ClipboardFallbackFile, type FileEntry, type FileRoot } from '~/shared/api'
 import { t } from '~/shared/i18n'
 import { useLoad } from '~/shared/lib/use-load'
-import { Button, InlineButton } from '~/shared/ui/button'
+import { InlineButton } from '~/shared/ui/button'
 import { showError } from '~/shared/ui/error-toast'
 import { RowsSkeleton } from '~/shared/ui/skeleton'
+import { StartButton } from '~/shared/ui/start-button'
 import { VisibleText } from '~/shared/ui/visible-text'
 
 import { canHandleFilesPaste, extractBrowserClipboardFiles, isPasteShortcut } from './clipboard-paste'
@@ -39,6 +40,10 @@ export type FileExplorerProps = {
   onRevealed?: () => void
   focusFilter?: number
   onFilterFocused?: () => void
+  /** «Sync with this computer» for a folder: `moved` hears where it is then. */
+  onSyncFolder?: (path: string, moved: (to: string) => void) => void
+  /** The profile's projects' names: their folders are not offered to sync. */
+  projects?: readonly string[]
 }
 
 export function FileExplorer(props: FileExplorerProps) {
@@ -54,7 +59,7 @@ export function FileExplorer(props: FileExplorerProps) {
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2.5 px-4 text-center">
         <FolderIcon aria-hidden className="size-5 text-muted-foreground" />
         <p className="text-xs text-muted-foreground">{t('Machine is stopped')}</p>
-        <Button size="xs" variant="outline" onClick={onStart}>{t('Start')}</Button>
+        <StartButton size="xs" variant="outline" onClick={onStart} />
       </div>
     )
   }
@@ -62,6 +67,7 @@ export function FileExplorer(props: FileExplorerProps) {
 }
 
 const ROOT_KIND: FileRoot = 'root'
+const NO_PROJECTS: readonly string[] = []
 
 /** Resolves the profile's home directory (for protected-root guards) and
  *  anchors the explorer to `/`. */
@@ -90,6 +96,7 @@ type WorkspaceProps = FileExplorerProps & {
 
 function Workspace({
   profileId, homePath, root, rootKind, onOpenFile, onFileMoved, reveal, onRevealed, focusFilter, onFilterFocused,
+  onSyncFolder, projects = NO_PROJECTS,
 }: WorkspaceProps) {
   const [kept] = useState(() => explorerMemory(profileId))
   const sameRoot = kept.root === rootKind
@@ -171,6 +178,11 @@ function Workspace({
       setPicked(join(folder, name))
     }),
     remove: (path, entry) => setRemoving({ path, entry }),
+    sync: onSyncFolder ? path => onSyncFolder(path, to => {
+      for (const folder of new Set([parent(path) ?? ROOT, parent(to) ?? ROOT])) tree.load(folder)
+      if (to !== path) onFileMoved(path, to)
+      setPicked(to)
+    }) : undefined,
   }
   const remove = () => {
     const gone = removing
@@ -185,7 +197,7 @@ function Workspace({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <FileTree homePath={homePath} root={root} tree={tree} showHidden={showHidden} picked={picked}
+      <FileTree homePath={homePath} projects={projects} root={root} tree={tree} showHidden={showHidden} picked={picked}
         revealSeq={revealSeq} filterRef={filterRef}
         onPick={setPicked} onOpen={onOpenFile} actions={actions}
         onUpload={() => actions.upload(target())}

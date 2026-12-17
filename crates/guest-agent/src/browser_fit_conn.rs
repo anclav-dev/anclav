@@ -9,6 +9,7 @@
 use std::collections::VecDeque;
 use std::io::{self, ErrorKind, Read, Write};
 use std::os::unix::net::UnixStream;
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
@@ -24,6 +25,38 @@ const PROPERTY_MAX_LONGS: u32 = 1024;
 const MAX_REPLY_EXTRA_BYTES: usize = 256 * 1024;
 pub(crate) const MAX_PENDING_EVENTS: usize = 4096;
 const IO_TIMEOUT: Duration = Duration::from_secs(5);
+
+const CONNECT_POLL: Duration = Duration::from_millis(50);
+
+/// Connects to the display's socket at `path`, again and again until `timeout`.
+pub(crate) fn connect_with_retry(path: &Path, timeout: Duration) -> Option<UnixStream> {
+    let deadline = Instant::now() + timeout;
+    loop {
+        if let Ok(stream) = UnixStream::connect(path) {
+            return Some(stream);
+        }
+        let now = Instant::now();
+        if now >= deadline {
+            return None;
+        }
+        std::thread::sleep(CONNECT_POLL.min(deadline - now));
+    }
+}
+
+/// Whether `err` is the display going away (the browser ended), not a fault.
+pub(crate) fn is_eof_error(err: &anyhow::Error) -> bool {
+    err.chain().any(|cause| {
+        cause.downcast_ref::<io::Error>().is_some_and(|e| {
+            matches!(
+                e.kind(),
+                ErrorKind::UnexpectedEof
+                    | ErrorKind::BrokenPipe
+                    | ErrorKind::ConnectionReset
+                    | ErrorKind::ConnectionAborted
+            )
+        })
+    })
+}
 
 pub(crate) struct X11Conn {
     stream: UnixStream,

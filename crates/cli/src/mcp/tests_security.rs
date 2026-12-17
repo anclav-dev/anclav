@@ -174,6 +174,7 @@ fn project_add_rejects_relative_nul_system_sensitive_home_and_anclav_home() {
     let guard = FolderGuard {
         home: PathBuf::from("/Users/tester"),
         data_dir: PathBuf::from(data),
+        personal: Vec::new(),
     };
 
     for bad_input in [
@@ -266,4 +267,74 @@ fn sanitize_text_strips_bidi_isolates_arabic_letter_mark_and_bom() {
         );
     }
     assert!(clean.contains("ok") && clean.contains("hidden") && clean.contains("end"));
+}
+
+#[test]
+fn mcp_never_weakens_a_profiles_network_or_device_identity() {
+    use anclav_domain::{Exit, ExitPin, PublicExit, TorConfig};
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = Ctx::for_tests(dir.path());
+    enable_mcp(&ctx);
+    let svc = ctx.profile_service();
+    let p = svc.create("Private", &mut StdRng::seed_from_u64(91)).unwrap();
+    let pid = p.id.as_str().to_owned();
+    svc.set_exit(&p.id, &Exit::Tor(TorConfig::default())).unwrap();
+    let set_exit = |n: u64, exit: &str| {
+        call_tool(
+            &ctx,
+            n,
+            "network",
+            &json!({ "action": "set_exit", "id": pid, "exit": exit }),
+        )
+    };
+
+    // Never onto this computer's own address.
+    let (err, is_err) = set_exit(1, "system");
+    assert!(is_err && err.as_str().unwrap().contains("own address"), "{err}");
+    assert!(matches!(svc.get(&p.id).unwrap().exit, PublicExit::Tor(_)));
+
+    // A pinned exit stays as the person pinned it, and so does its pin.
+    let pin = ExitPin::Ip {
+        expected: Some("203.0.113.7".into()),
+    };
+    svc.set_exit_pin(&p.id, pin.clone()).unwrap();
+    for (n, exit) in [(2, "none"), (3, "system")] {
+        let (err, is_err) = set_exit(n, exit);
+        assert!(is_err, "{exit}: {err}");
+    }
+    let (err, _) = set_exit(4, "none");
+    assert!(err.as_str().unwrap().contains("pinned"), "{err}");
+    let now = svc.get(&p.id).unwrap();
+    assert!(matches!(now.exit, PublicExit::Tor(_)));
+    assert_eq!(now.exit_pin, pin);
+    let (same, is_err) = set_exit(5, "tor");
+    assert!(!is_err, "setting the exit it has changes nothing: {same}");
+
+    // The device identity is never turned off, and nothing else of the call is done.
+    svc.set_persona_enabled(&p.id, true).unwrap();
+    let before = svc.get(&p.id).unwrap();
+    let (err, is_err) = call_tool(
+        &ctx,
+        6,
+        "modules",
+        &json!({ "action": "set_modules", "id": pid, "persona": false, "agents": !before.agents_enabled }),
+    );
+    assert!(
+        is_err && err.as_str().unwrap().contains("never turned off"),
+        "{err}"
+    );
+    let after = svc.get(&p.id).unwrap();
+    assert!(after.persona_enabled);
+    assert_eq!(after.agents_enabled, before.agents_enabled);
+
+    // A profile the person already put on `system` keeps it.
+    let plain = svc.create("Plain", &mut StdRng::seed_from_u64(92)).unwrap();
+    svc.set_exit(&plain.id, &Exit::System).unwrap();
+    let (ok, is_err) = call_tool(
+        &ctx,
+        7,
+        "network",
+        &json!({ "action": "set_exit", "id": plain.id.as_str(), "exit": "system" }),
+    );
+    assert!(!is_err, "{ok}");
 }

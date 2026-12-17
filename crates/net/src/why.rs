@@ -75,6 +75,9 @@ pub enum Why {
     EchoUntrusted,
     /// An exit pin is active and awaiting initial or refreshed verification.
     ExitPinPending,
+    /// The exit's own public address is not known yet, so a connection that could
+    /// reach it from the inside is held back (ADR 0035).
+    ExitAddressPending,
     /// The observed exit IP or country does not match the profile's exit pin.
     ExitPinMismatch,
     /// The embedded Tor client failed to bootstrap onto the Tor network.
@@ -118,6 +121,7 @@ impl Why {
             Self::EchoUnreadable => "echoUnreadable",
             Self::EchoUntrusted => "echoUntrusted",
             Self::ExitPinPending => "exitPinPending",
+            Self::ExitAddressPending => "exitAddressPending",
             Self::ExitPinMismatch => "exitPinMismatch",
             Self::TorBootstrapFailed => "torBootstrapFailed",
             Self::TorBootstrapTimedOut => "torBootstrapTimedOut",
@@ -151,6 +155,7 @@ impl Why {
             | Self::EndpointUnreachable
             | Self::NoAnswer
             | Self::ExitPinPending
+            | Self::ExitAddressPending
             | Self::ExitPinMismatch
             | Self::TorBootstrapFailed
             | Self::TorBootstrapTimedOut
@@ -193,6 +198,7 @@ impl fmt::Display for Why {
             Self::EchoUnreadable => "the address service gave no address",
             Self::EchoUntrusted => "the address service's certificate did not check out",
             Self::ExitPinPending => "verifying pinned exit",
+            Self::ExitAddressPending => "the exit's own address is not known yet",
             Self::ExitPinMismatch => "exit changed",
             Self::TorBootstrapFailed => "cannot connect to the Tor network",
             Self::TorBootstrapTimedOut => "connecting to the Tor network timed out",

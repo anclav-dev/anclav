@@ -19,6 +19,7 @@ import {
 import { Dot } from '~/shared/ui/dot'
 import { Input } from '~/shared/ui/input'
 import { SettingsField } from '~/shared/ui/settings/settings-layout'
+import { RowsSkeleton } from '~/shared/ui/skeleton'
 import { Spinner } from '~/shared/ui/spinner'
 import { StatusLine } from '~/shared/ui/status-line'
 import { showToast } from '~/shared/ui/toast'
@@ -26,6 +27,14 @@ import { VisibleText } from '~/shared/ui/visible-text'
 
 import { stateWords } from './store-state'
 import { StoreHint } from './StoreStatus'
+
+function MoveSecretsLoading() {
+  return (
+    <div className="rounded-md border border-border/60 bg-field py-1">
+      <RowsSkeleton rows={3} size="dense" label={t('Loading')} />
+    </div>
+  )
+}
 
 function StepMark({ step }: { step: MoveStep | undefined }) {
   if (step === 'copying') return <Spinner />
@@ -155,7 +164,7 @@ export function MoveSecretsDialog({ to, view, onClose, onMoved }: {
           <PlaceFields to={to} place={place} disabled={running} onChange={setPlace} />
           <div className="flex flex-col gap-1.5" aria-live="polite">
             <span className="text-xs font-medium text-foreground">{t('Profiles and servers')}</span>
-            {rows === null ? <Spinner /> : rows.length === 0 ? (
+            {rows === null ? <MoveSecretsLoading /> : rows.length === 0 ? (
               <span className="text-xs text-muted-foreground">
                 {t('No profile or server keeps secrets yet: only the store changes.')}
               </span>

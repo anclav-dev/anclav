@@ -22,17 +22,7 @@ pub enum IdError {
     VaultId,
 }
 
-fn is_lower_hex(s: &str) -> bool {
-    s.bytes()
-        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-}
-
-fn random_hex(rng: &mut impl Rng, len: usize) -> String {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    (0..len)
-        .map(|_| char::from(HEX[rng.random_range(0..16)]))
-        .collect()
-}
+use crate::hex_util::{hex_encode, is_lower_hex, random_hex};
 
 /// `/etc/machine-id`: 128 bits as 32 lowercase hex digits.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -264,11 +254,7 @@ impl Uuid {
         let mut b: [u8; 16] = rng.random();
         b[6] = (b[6] & 0x0f) | 0x40;
         b[8] = (b[8] & 0x3f) | 0x80;
-        let h: String = b.iter().fold(String::with_capacity(32), |mut acc, x| {
-            use std::fmt::Write;
-            let _ = write!(acc, "{x:02x}");
-            acc
-        });
+        let h = hex_encode(&b);
         Self(format!(
             "{}-{}-{}-{}-{}",
             &h[0..8],

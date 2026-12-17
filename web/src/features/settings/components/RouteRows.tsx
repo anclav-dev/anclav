@@ -1,26 +1,25 @@
-/* A server's «Connection»: directly, through an HTTP/SOCKS5 proxy, or through
-   a WireGuard tunnel so the server sees the route's address, never this
-   computer's. When the route fails, nothing to the server goes another way. */
+/* A server's «Connection»: directly, through the app's own Tor client, a
+   proxy from the person's list, a WireGuard tunnel, or another of their
+   servers — so the server sees the route's address, never this computer's.
+   Only the chosen way's fields show. When the route fails, nothing to the
+   server goes another way. */
 import { useState, type ReactNode } from 'react'
 import { FileKeyIcon, ServerIcon, WaypointsIcon } from 'lucide-react'
 
-import { api, type ExitView, type ServerView } from '~/shared/api'
+import { api, type ExitView, type RouteInput, type ServerView } from '~/shared/api'
 import { t } from '~/shared/i18n'
+import { libraryProxyOf, useProxyLibrary } from '~/shared/proxy-library'
+import { ProxyPicker } from '~/shared/proxy-pick'
 import { Button } from '~/shared/ui/button'
 import { FailureNote } from '~/shared/ui/failure-note'
 import { OptionSelect } from '~/shared/ui/option-select'
 import { SettingsRow } from '~/shared/ui/settings/settings-layout'
 import { Spinner } from '~/shared/ui/spinner'
 import { VisibleText } from '~/shared/ui/visible-text'
-import { ProxyFields } from '~/shared/proxy-fields'
-import { proxyFormOf, type ProxyForm } from '~/shared/proxy-form'
 
-import { ROUTE_KINDS, routeHint, type RouteKind } from './route-words'
-
-function routeKindOf(route: ExitView): RouteKind {
-  if (route.kind === 'http' || route.kind === 'socks5' || route.kind === 'wireguard') return route.kind
-  return 'system'
-}
+import { ViaSelect } from './route-choices'
+import { useViaServers } from './route-sources'
+import { routeHint, routeKindOf, routeKindOptions, type RouteKind } from './route-words'
 
 function WireGuardRouteRows({ route, savedHere, busy, onChoose }: {
   route: ExitView
@@ -60,30 +59,26 @@ export function RouteRows({ server, onChange, icon }: {
   icon: ReactNode
 }) {
   const saved = server.route
-  const savedKind = routeKindOf(saved)
-  const savedKey = `${server.id}\u0000${JSON.stringify(saved)}`
+  const savedKind = routeKindOf(server)
+  const savedKey = `${server.id}\u0000${server.via ?? ''}\u0000${JSON.stringify(saved)}`
   const [shownFor, setShownFor] = useState(savedKey)
   const [kind, setKind] = useState<RouteKind>(savedKind)
-  const [proxy, setProxy] = useState<ProxyForm>(() => proxyFormOf(saved))
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<unknown>(null)
+  const library = useProxyLibrary(kind === 'proxy')
+  const others = useViaServers(kind === 'server', server.id)
 
   if (shownFor !== savedKey) {
     setShownFor(savedKey)
     setKind(savedKind)
-    setProxy(proxyFormOf(saved))
   }
 
-  const save = (next: 'system' | 'http' | 'socks5') => {
+  const save = (route: RouteInput) => {
     setBusy(true)
     setFailure(null)
-    const route = next === 'system' ? { kind: next } : { kind: next, ...proxy }
-    api.setServerRoute(server.id, route).then(s => {
-      onChange(s)
-      setProxy(p => ({ ...p, password: '' }))
-    }, (e: unknown) => {
+    api.setServerRoute(server.id, route).then(onChange, (e: unknown) => {
       setFailure(e)
-      if (next === 'system') setKind(savedKind)
+      if (route.kind === 'system' || route.kind === 'tor') setKind(savedKind)
     }).finally(() => setBusy(false))
   }
   const chooseWireguard = () => {
@@ -97,7 +92,7 @@ export function RouteRows({ server, onChange, icon }: {
     if (busy) return
     setKind(next)
     setFailure(null)
-    if (next === 'system' && savedKind !== 'system') save(next)
+    if ((next === 'system' || next === 'tor') && savedKind !== next) save({ kind: next })
   }
 
   return (
@@ -106,21 +101,38 @@ export function RouteRows({ server, onChange, icon }: {
         status={failure === null ? undefined : <FailureNote error={failure} />}
         control={
           <OptionSelect label={t('Connection')} className="w-56" value={kind}
-            options={ROUTE_KINDS} disabled={busy} onChange={pick} />
+            options={routeKindOptions(kind)} disabled={busy} onChange={pick} />
         } />
       {kind === 'wireguard' ? (
         <WireGuardRouteRows route={saved} savedHere={savedKind === 'wireguard'} busy={busy} onChoose={chooseWireguard} />
-      ) : kind !== 'system' ? (
-        <>
-          <ProxyFields kind={kind} value={proxy} onChange={setProxy} onKind={setKind} saved={saved} />
-          <SettingsRow title="" control={
-            <Button size="xs" variant="outline" disabled={busy || !proxy.endpoint.trim()} onClick={() => save(kind)}>
-              {busy ? <Spinner /> : null}
-              {t('Save')}
-            </Button>
+      ) : kind === 'proxy' ? (
+        <ProxyRouteRow route={savedKind === 'proxy' ? saved : null} library={library} busy={busy}
+          onPick={proxyId => save({ kind: 'saved', proxyId })} />
+      ) : kind === 'server' ? (
+        <SettingsRow title={t('Through server')} icon={<ServerIcon />}
+          control={
+            <ViaSelect servers={others} value={savedKind === 'server' ? (server.via ?? '') : ''} disabled={busy}
+              onPick={serverId => save({ kind: 'server', serverId })} />
           } />
-        </>
       ) : null}
     </>
+  )
+}
+
+/** The proxy from the list (picking one saves it), with the app's one picker. */
+function ProxyRouteRow({ route, library, busy, onPick }: {
+  /** The server's route when it is a proxy now. */
+  route: ExitView | null
+  library: ReturnType<typeof useProxyLibrary>
+  busy: boolean
+  onPick: (proxyId: string) => void
+}) {
+  const matched = route && library.proxies ? libraryProxyOf(route, library.proxies) : null
+  const typed = route && !matched && library.proxies ? (route.endpoint ?? null) : null
+  return (
+    <SettingsRow title={t('Proxy')} icon={<WaypointsIcon />} status={busy ? <Spinner /> : undefined}>
+      <ProxyPicker proxies={library.proxies} value={matched} typed={typed} forEntryHop disabled={busy}
+        onAdded={library.add} onPick={p => onPick(p.id)} />
+    </SettingsRow>
   )
 }

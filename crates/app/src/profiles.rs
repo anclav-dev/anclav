@@ -29,7 +29,7 @@ impl<'a, S: ProfileStore, H: HostInfo, V: SecretVault> ProfileService<'a, S, H, 
 
     /// A device as a new profile would get it; nothing is saved.
     pub fn draw(&self, rng: &mut impl Rng) -> Device {
-        Device::generate(rng)
+        Device::generate(rng, &self.host.login_name())
     }
 
     pub fn list(&self) -> Result<Vec<Profile>, AppError> {
@@ -180,6 +180,7 @@ impl<'a, S: ProfileStore, H: HostInfo, V: SecretVault> ProfileService<'a, S, H, 
     ) -> Result<SavedDevice, AppError> {
         device.validate()?;
         let (profile, names_new) = update(self.store, id, |profile| {
+            device.validate_user(profile.is_direct_host())?;
             let was = &profile.device;
             if profile.is_direct_host() && was.user != device.user {
                 return Err(AppError::DirectHostUnsupported {
@@ -372,6 +373,7 @@ use crypt::sparse_ceiling_gib;
 #[path = "profiles_encrypt.rs"]
 mod encrypt;
 pub use encrypt::EncryptProfileOutcome;
+pub(crate) use encrypt::drop_interrupted_container;
 #[path = "profiles_clone.rs"]
 mod clone;
 #[cfg(test)]
@@ -382,6 +384,7 @@ mod clone_tests;
 mod encrypt_tests;
 #[path = "profiles_exit.rs"]
 mod exit;
+pub use exit::{ExitAsker, agent_may_set_exit};
 #[cfg(test)]
 #[path = "local_crypt_tests.rs"]
 mod local_crypt_tests;

@@ -33,6 +33,7 @@ import { showError } from '~/shared/ui/error-toast'
 
 import { SEP } from './overview-words'
 import { SummaryRow } from '~/shared/ui/summary-row'
+import { Hint } from '~/shared/ui/hint'
 
 
 /** What a saved name leaves under its field: why it was refused, or what it
@@ -82,10 +83,12 @@ export function DeviceSection({ profile, onChange, onResources, hideTitle = fals
   return (
     <SettingsSection title={hideTitle ? undefined : t('Device')} icon={hideTitle ? undefined : <MonitorIcon aria-hidden />}
       headerAction={
-        <Button size="xs" variant="outline" disabled={drawing} onClick={() => setAsking(true)}>
-          {drawing ? <Spinner /> : <ShuffleIcon aria-hidden />}
-          {t('New device')}
-        </Button>
+        <Hint wrap text={t('Make up a new name, user, processor and serial numbers; applies on next start')}>
+          <Button size="xs" variant="outline" disabled={drawing} onClick={() => setAsking(true)}>
+            {drawing ? <Spinner /> : <ShuffleIcon aria-hidden />}
+            {t('New device')}
+          </Button>
+        </Hint>
       }>
       <SummaryRow icon={<GaugeIcon />} title={t('Programs see')}
         summary={[
@@ -93,9 +96,13 @@ export function DeviceSection({ profile, onChange, onResources, hideTitle = fals
           sizeWords(profile.resources.memoryMib),
           sizeWords(profile.resources.diskMib),
         ].join(SEP)}
-        control={<InlineButton tone="muted" onClick={onResources}>{t('Change in Resources')}</InlineButton>} />
-      <SettingsRow title={t('Host name')} icon={<ServerIcon />}
-        control={<TypedField label={t('Host name')} value={d.hostname} onSave={hostname => saveTyped({ hostname })} />} />
+        control={(
+          <Hint text={t('The real cores, memory and disk are set in Resources')}>
+            <InlineButton tone="muted" onClick={onResources}>{t('Change in Resources')}</InlineButton>
+          </Hint>
+        )} />
+      <SettingsRow title={t('Computer name')} icon={<ServerIcon />}
+        control={<TypedField label={t('Computer name')} value={d.hostname} onSave={hostname => saveTyped({ hostname })} />} />
       <SettingsRow title={t('User')} icon={<UserRoundIcon />}
         control={<TypedField label={t('User')} value={d.user} onSave={user => saveTyped({ user })} />} />
       <SettingsRow
@@ -124,7 +131,7 @@ export function DeviceSection({ profile, onChange, onResources, hideTitle = fals
       <AdvancedIdentifiers open={advancedOpen} onOpenChange={setAdvancedOpen} device={d} modelMidr={model?.midr} saveTyped={saveTyped} />
       <ConfirmDialog open={asking} title={t('Make a new device?')} action={t('Generate')}
         onClose={() => setAsking(false)} onConfirm={newDevice}>
-        <span className="block">{t('Host name, user, CPU model, MAC, machine-id and serials change; the limits in Resources stay.')}</span>
+        <span className="block">{t('Computer name, user, CPU model, MAC, machine-id and serials change; the limits in Resources stay.')}</span>
         <span className="mt-2 block">{t('It applies at the next start. Sites may take it for a new device and ask you to sign in again.')}</span>
         <span className="mt-2 block">{t('Your own Hardware ID, time zone and language are kept.')}</span>
       </ConfirmDialog>

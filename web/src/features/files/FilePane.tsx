@@ -4,8 +4,9 @@
 import { DownloadIcon, FolderTreeIcon } from 'lucide-react'
 
 import { t } from '~/shared/i18n'
-import { Button, IconButton } from '~/shared/ui/button'
+import { IconButton } from '~/shared/ui/button'
 import { PaneFrame, type PaneControls } from '~/shared/ui/pane-frame'
+import { StartButton } from '~/shared/ui/start-button'
 
 import { PreviewPane } from './FilePreview'
 import { names } from './paths'
@@ -23,10 +24,10 @@ export function FilePane({ profileId, path, running, controls, onStart, onReveal
   const download = () => downloadFile(profileId, path, false)
   const actions = running ? (
     <>
-      <IconButton label={t('Reveal in tree')} onClick={onReveal}>
+      <IconButton label={t('Reveal in tree')} hint={t('Find and select this file in the tree on the left')} onClick={onReveal}>
         <FolderTreeIcon aria-hidden />
       </IconButton>
-      <IconButton label={t('Download to this computer…')} onClick={download}>
+      <IconButton label={t('Copy to this computer…')} hint={t('A one-time copy of this file; you pick where it goes')} onClick={download}>
         <DownloadIcon aria-hidden />
       </IconButton>
     </>
@@ -39,7 +40,7 @@ export function FilePane({ profileId, path, running, controls, onStart, onReveal
       ) : (
         <div className="flex min-h-9 flex-wrap items-center gap-2 px-3 py-1 text-xs text-muted-foreground">
           <span>{t('The machine is off: start it to see its files.')}</span>
-          <Button size="xs" variant="outline" onClick={onStart}>{t('Start')}</Button>
+          <StartButton size="xs" variant="outline" onClick={onStart} />
         </div>
       )}
     </PaneFrame>

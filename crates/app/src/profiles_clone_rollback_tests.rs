@@ -57,6 +57,9 @@ impl ProfileStore for SpyStore {
         }
         self.inner.create(profile)
     }
+    fn try_lock(&self, id: &ProfileId) -> PortResult<Option<ProfileLock>> {
+        self.lock(id).map(Some)
+    }
     fn lock(&self, id: &ProfileId) -> PortResult<ProfileLock> {
         let inner = self.inner.lock(id)?;
         self.locked_ids.borrow_mut().push(id.clone());
@@ -66,6 +69,15 @@ impl ProfileStore for SpyStore {
             held: Rc::clone(&self.held_locks),
             _inner: inner,
         }))
+    }
+    fn machine_lock(&self, id: &ProfileId) -> PortResult<ProfileLock> {
+        self.inner.machine_lock(id)
+    }
+    fn claims_lock(&self) -> PortResult<ProfileLock> {
+        self.inner.claims_lock()
+    }
+    fn try_lease(&self, id: &ProfileId) -> PortResult<Option<ProfileLock>> {
+        self.inner.try_lease(id)
     }
     fn delete(&self, id: &ProfileId) -> PortResult<()> {
         self.deleted_ids.borrow_mut().push(id.clone());

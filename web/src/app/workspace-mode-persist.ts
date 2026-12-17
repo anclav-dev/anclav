@@ -1,6 +1,7 @@
 /* Persistence & legacy migration for `workspace-mode-model.ts`.
    Never writes transient browser state (`url`, `requestSeq`, or `surface: 'browser'`)
-   or file content to `localStorage`. */
+   or file content to `localStorage`, nor the open file paths of a profile whose
+   disk is encrypted (they are the names its encryption keeps from this disk). */
 import type { FileTab, ProfileWorkspace, Workspaces } from './workspace-mode-model'
 
 export type PersistedWorkspace = {
@@ -13,19 +14,33 @@ export type PersistedWorkspace = {
 
 const isPositiveInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 1
 
-export function persistableWorkspaces(state: Workspaces): Record<string, PersistedWorkspace> {
+/** What to write: `isEncrypted` is `undefined` for a profile not known yet
+ *  (the list not loaded): its file tabs stay as they were written before
+ *  (`previous`), neither added nor dropped until it is known. */
+export function persistableWorkspaces(
+  state: Workspaces,
+  isEncrypted: (profile: string) => boolean | undefined = () => false,
+  previous: Record<string, unknown> = {},
+): Record<string, PersistedWorkspace> {
   const out: Record<string, PersistedWorkspace> = {}
   for (const [id, ws] of Object.entries(state)) {
-    if (ws.terminal.tabs.length === 0 && ws.files.tabs.length === 0) continue
+    const files = filesToKeep(ws, isEncrypted(id), previous[id])
+    if (ws.terminal.tabs.length === 0 && !files.files?.length) continue
     out[id] = {
       terminalTabs: ws.terminal.tabs,
       terminalActive: ws.terminal.activeSlot,
       terminalSplit: ws.terminal.splitSlot,
-      files: ws.files.tabs,
-      activeFile: ws.files.activePath,
+      ...files,
     }
   }
   return out
+}
+
+function filesToKeep(ws: ProfileWorkspace, encrypted: boolean | undefined, before: unknown): PersistedWorkspace {
+  if (encrypted === true) return {}
+  if (encrypted === false) return { files: ws.files.tabs, activeFile: ws.files.activePath }
+  const kept = before && typeof before === 'object' ? (before as PersistedWorkspace) : {}
+  return Array.isArray(kept.files) ? { files: kept.files, activeFile: kept.activeFile ?? null } : {}
 }
 
 function collectLegacy(groups: unknown[], termSlots: number[], fileTabs: FileTab[]) {

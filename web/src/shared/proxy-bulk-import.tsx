@@ -7,9 +7,10 @@ import { GlobeIcon, RefreshCwIcon } from 'lucide-react'
 import {
   api, type BulkEntryView, type BulkParseView, type ProxyCheckView, type ProxyKind, type SavedProxyView,
 } from '~/shared/api'
+import { hasFlag } from '~/shared/flag-svgs'
+import { Flag } from '~/shared/ui/flag'
 import { t, tn } from '~/shared/i18n'
 import { whyWords } from '~/shared/network-words'
-import { countryFlag } from '~/shared/profile-words'
 import { Badge } from '~/shared/ui/badge'
 import { Button } from '~/shared/ui/button'
 import {
@@ -40,15 +41,16 @@ function BulkEntryRow({ entry, check, checking }: {
   check?: ProxyCheckView
   checking: boolean
 }) {
-  const flag = countryFlag(check?.country)
   const reason = check && !check.ok && check.why ? whyWords(check.why) : ''
   return (
     <div className="flex min-h-8 items-center gap-2 px-3 py-1.5 text-xs">
       <span className="flex w-4 shrink-0 items-center justify-center">
         {checking && !check ? <Spinner className="size-3" /> : <Dot tone={checkTone(check)} />}
       </span>
-      <span className="flex w-5 shrink-0 items-center justify-center">
-        {flag ? <span className="text-sm leading-none">{flag}</span> : <GlobeIcon className="size-3.5 text-muted-foreground" aria-hidden />}
+      <span className="flex min-w-5 shrink-0 items-center justify-center">
+        {hasFlag(check?.country)
+          ? <Flag code={check?.country} />
+          : <GlobeIcon className="size-3.5 text-muted-foreground" aria-hidden />}
       </span>
       <span className="min-w-0 flex-1 truncate font-mono text-foreground"><VisibleText text={entry.endpoint} /></span>
       <Badge variant="outline" size="sm">{entry.kind === 'socks5' ? 'SOCKS5' : 'HTTP'}</Badge>

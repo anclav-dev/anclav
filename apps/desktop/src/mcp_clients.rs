@@ -10,13 +10,17 @@ use std::path::{Path, PathBuf};
 
 use anclav_store_fs::Layout;
 use serde::Serialize;
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 use tauri::AppHandle;
 
+#[path = "mcp_clients_doc.rs"]
+mod doc;
 #[path = "mcp_clients_io.rs"]
 mod io;
 
+use self::doc::{Doc, render_value};
 use crate::error::{Code, CommandError, CommandResult};
+use crate::integrations::Fix;
 use crate::off_main;
 
 const SERVER_KEY: &str = "anclav";
@@ -153,25 +157,57 @@ fn server_entry(schema: EntrySchema, cli_path: &str) -> Value {
     }
 }
 
-fn is_installed_in(home: &Path, spec: &McpClientSpec) -> bool {
-    let Ok(target) = io::reject_escaping_symlinks(home, spec.rel_config) else {
-        return false;
-    };
-    let Ok(Some(root)) = io::read_json_object(&target) else {
-        return false;
-    };
-    let Some(entry) = root
-        .get(spec.container_key)
-        .and_then(Value::as_object)
-        .and_then(|m| m.get(SERVER_KEY))
-        .and_then(Value::as_object)
-    else {
-        return false;
-    };
-    if spec.schema == EntrySchema::OpenCode {
-        return entry.get("enabled").and_then(Value::as_bool) != Some(false);
+/// A client's config and its section of servers, as written in the file.
+struct Config {
+    target: PathBuf,
+    root: Doc,
+    section: Doc,
+}
+
+impl Config {
+    /// The config under `home` (an absent file: empty); corrupt JSON or a
+    /// section that is not an object is refused, never overwritten.
+    fn open(home: &Path, spec: &McpClientSpec) -> CommandResult<Self> {
+        let target = io::reject_escaping_symlinks(home, spec.rel_config)?;
+        let text = io::read_text(&target)?.unwrap_or_default();
+        let root = Doc::parse(&text)
+            .map_err(|e| CommandError::failed(format!("invalid JSON in {}: {e}", target.display())))?;
+        let section = Doc::parse(root.get(spec.container_key).unwrap_or_default()).map_err(|_| {
+            CommandError::failed(format!(
+                "expected '{}' to be a JSON object in {}",
+                spec.container_key,
+                target.display()
+            ))
+        })?;
+        Ok(Self {
+            target,
+            root,
+            section,
+        })
     }
-    true
+
+    fn entry(&self) -> Option<Value> {
+        serde_json::from_str(self.section.get(SERVER_KEY)?).ok()
+    }
+
+    fn set_entry(&mut self, entry: &Value) {
+        self.section.set(SERVER_KEY, render_value(entry, 2));
+    }
+
+    fn save(mut self, spec: &McpClientSpec) -> CommandResult<()> {
+        self.root.set(spec.container_key, self.section.render(1));
+        io::atomic_write_text(&self.target, &(self.root.render(0) + "\n"))
+    }
+}
+
+fn is_installed_in(home: &Path, spec: &McpClientSpec) -> bool {
+    let Some(entry) = Config::open(home, spec).ok().and_then(|c| c.entry()) else {
+        return false;
+    };
+    if !entry.is_object() {
+        return false;
+    }
+    spec.schema != EntrySchema::OpenCode || entry.get("enabled").and_then(Value::as_bool) != Some(false)
 }
 
 fn is_detected_in(roots: &DetectionRoots, spec: &McpClientSpec) -> bool {
@@ -209,51 +245,103 @@ fn list_in(roots: &DetectionRoots) -> Vec<McpClientView> {
 
 fn install_in(roots: &DetectionRoots, client_id: &str, cli_path: &str) -> CommandResult<Vec<McpClientView>> {
     let spec = find_client(client_id)?;
-    let target = io::reject_escaping_symlinks(&roots.home, spec.rel_config)?;
-    let mut root = io::read_json_object(&target)?.unwrap_or_default();
-    let container = match root.get_mut(spec.container_key) {
-        Some(Value::Object(map)) => map,
-        Some(_) => {
-            return Err(CommandError::failed(format!(
-                "expected '{}' to be a JSON object in {}",
-                spec.container_key,
-                target.display()
-            )));
-        }
-        None => {
-            root.insert(spec.container_key.to_owned(), Value::Object(Map::new()));
-            let Some(Value::Object(map)) = root.get_mut(spec.container_key) else {
-                return Err(CommandError::internal("failed to initialize MCP config section"));
-            };
-            map
-        }
-    };
-    container.insert(SERVER_KEY.to_owned(), server_entry(spec.schema, cli_path));
-    io::atomic_write_json(&target, &root)?;
+    let mut config = Config::open(&roots.home, spec)?;
+    let entry = server_entry(spec.schema, cli_path);
+    if config.entry().as_ref() != Some(&entry) {
+        config.set_entry(&entry);
+        config.save(spec)?;
+    }
     Ok(list_in(roots))
 }
 
 fn uninstall_in(roots: &DetectionRoots, client_id: &str) -> CommandResult<Vec<McpClientView>> {
     let spec = find_client(client_id)?;
-    let target = io::reject_escaping_symlinks(&roots.home, spec.rel_config)?;
-    let Some(mut root) = io::read_json_object(&target)? else {
-        return Ok(list_in(roots));
-    };
-    let removed = match root.get_mut(spec.container_key) {
-        Some(Value::Object(map)) => map.remove(SERVER_KEY).is_some(),
-        Some(_) => {
-            return Err(CommandError::failed(format!(
-                "expected '{}' to be a JSON object in {}",
-                spec.container_key,
-                target.display()
-            )));
-        }
-        None => false,
-    };
-    if removed {
-        io::atomic_write_json(&target, &root)?;
+    let mut config = Config::open(&roots.home, spec)?;
+    if config.section.remove(SERVER_KEY) {
+        config.save(spec)?;
     }
     Ok(list_in(roots))
+}
+
+/// What [`refresh_in`] did.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct Refreshed {
+    /// Something was written.
+    pub changed: bool,
+    /// Clients whose `anclav` entry needs a fix in a file that is never written
+    /// here (JSON with comments or trailing commas): the person makes it.
+    pub by_hand: Vec<&'static str>,
+}
+
+/// Applies `fix` to the command of every client's `anclav` entry (the first
+/// word of an `OpenCode` command list): a command it finds stale is pointed
+/// elsewhere or its entry taken out; everything else in the file stays as it
+/// was.
+pub(crate) fn refresh_in(home: &Path, fix: &dyn Fn(&Path) -> Option<Fix>) -> Refreshed {
+    let mut done = Refreshed::default();
+    for spec in CLIENTS {
+        match refresh_client(home, spec, fix) {
+            Ok(changed) => done.changed |= changed,
+            Err(e) => {
+                eprintln!("anclav: MCP entry for {} not refreshed: {e}", spec.title);
+                if unwritable_entry_is_stale(home, spec, fix) {
+                    done.by_hand.push(spec.title);
+                }
+            }
+        }
+    }
+    done
+}
+
+/// A config that is not plain JSON is never written; read as JSONC, whether
+/// its `anclav` entry names a command `fix` would change.
+fn unwritable_entry_is_stale(home: &Path, spec: &McpClientSpec, fix: &dyn Fn(&Path) -> Option<Fix>) -> bool {
+    let Ok(Some(text)) = io::reject_escaping_symlinks(home, spec.rel_config).and_then(|p| io::read_text(&p))
+    else {
+        return false;
+    };
+    let Some(root) = anclav_domain::from_jsonc::<Value>(&text) else {
+        return false;
+    };
+    let entry = &root[spec.container_key][SERVER_KEY];
+    let command = match spec.schema {
+        EntrySchema::OpenCode => &entry["command"][0],
+        EntrySchema::Standard | EntrySchema::ClaudeCode => &entry["command"],
+    };
+    command.as_str().map(Path::new).and_then(fix).is_some()
+}
+
+fn refresh_client(
+    home: &Path,
+    spec: &McpClientSpec,
+    fix: &dyn Fn(&Path) -> Option<Fix>,
+) -> CommandResult<bool> {
+    if !home.join(spec.rel_config).exists() {
+        return Ok(false);
+    }
+    let mut config = Config::open(home, spec)?;
+    let Some(mut entry) = config.entry() else {
+        return Ok(false);
+    };
+    let slot = match spec.schema {
+        EntrySchema::OpenCode => entry.get_mut("command").and_then(|c| c.get_mut(0)),
+        EntrySchema::Standard | EntrySchema::ClaudeCode => entry.get_mut("command"),
+    };
+    let Some(slot) = slot else {
+        return Ok(false);
+    };
+    match slot.as_str().map(Path::new).and_then(fix) {
+        None => return Ok(false),
+        Some(Fix::Remove) => {
+            config.section.remove(SERVER_KEY);
+        }
+        Some(Fix::Repoint(cli)) => {
+            *slot = Value::String(cli.to_string_lossy().into_owned());
+            config.set_entry(&entry);
+        }
+    }
+    config.save(spec)?;
+    Ok(true)
 }
 
 #[tauri::command]
@@ -264,19 +352,28 @@ pub async fn list_mcp_clients(app: AppHandle) -> CommandResult<Vec<McpClientView
 #[tauri::command]
 pub async fn install_mcp_client(app: AppHandle, client_id: String) -> CommandResult<Vec<McpClientView>> {
     off_main::run(app, move |_, shared| {
-        let _ = find_client(&client_id)?;
-        if !shared.core.cli.exists() {
-            return Err(CommandError::new(Code::CliMissing).with("path", shared.core.cli.display()));
-        }
-        let roots = DetectionRoots::host()?;
-        let cli_path = shared.core.cli.to_string_lossy();
-        let views = install_in(&roots, &client_id, &cli_path)?;
-        if !shared.core.settings().is_ok_and(|s| s.mcp_enabled) {
-            shared.core.settings.update(|s| s.mcp_enabled = true)?;
-        }
-        Ok(views)
+        install_for(&shared.core, &DetectionRoots::host()?, &client_id)
     })
     .await
+}
+
+/// Installs the entry for `core`'s command line, by a path that outlives this
+/// run only: nothing is written while it is temporary.
+fn install_for(
+    core: &crate::core::Core,
+    roots: &DetectionRoots,
+    client_id: &str,
+) -> CommandResult<Vec<McpClientView>> {
+    let _ = find_client(client_id)?;
+    core.ensure_lasting_cli()?;
+    if !core.cli.exists() {
+        return Err(CommandError::new(Code::CliMissing).with("path", core.cli.display()));
+    }
+    let views = install_in(roots, client_id, &core.cli.to_string_lossy())?;
+    if !core.settings().is_ok_and(|s| s.mcp_enabled) {
+        core.settings.update(|s| s.mcp_enabled = true)?;
+    }
+    Ok(views)
 }
 
 #[tauri::command]

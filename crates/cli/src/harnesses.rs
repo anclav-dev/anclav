@@ -38,6 +38,9 @@ pub enum HarnessCmd {
     Accounts { id: String },
     /// Sign a harness out in the running machine: its sign-in is forgotten there.
     SignOut { id: String, harness: String },
+    /// Several accounts of a harness in the profile (ADR 0037).
+    #[command(subcommand)]
+    Account(crate::harness_accounts::AccountCmd),
 }
 
 #[derive(Debug, Subcommand)]
@@ -60,11 +63,11 @@ pub enum ProviderCmd {
     },
 }
 
-fn profile(s: &str) -> Result<ProfileId> {
+pub(crate) fn profile(s: &str) -> Result<ProfileId> {
     Ok(ProfileId::try_from(s)?)
 }
 
-fn harness(s: &str) -> Result<Harness> {
+pub(crate) fn harness(s: &str) -> Result<Harness> {
     let ids: Vec<&str> = Harness::ALL.into_iter().map(Harness::id).collect();
     Harness::from_id(s).with_context(|| format!("unknown harness {s}; one of: {}", ids.join(", ")))
 }
@@ -152,7 +155,8 @@ pub fn run_harness(ctx: &Ctx, cmd: HarnessCmd) -> Result<()> {
             println!("{h} permission mode set to {mode}");
         }
         HarnessCmd::Accounts { id } => {
-            for a in svc.accounts(&profile(&id)?)? {
+            let read = svc.accounts(&profile(&id)?)?;
+            for a in read.accounts {
                 let told: Vec<&str> = [&a.who, &a.plan]
                     .into_iter()
                     .flatten()
@@ -165,11 +169,15 @@ pub fn run_harness(ctx: &Ctx, cmd: HarnessCmd) -> Result<()> {
                 };
                 println!("{:<12} {told}", a.harness.id());
             }
+            for h in read.unreadable {
+                println!("{:<12} could not check", h.id());
+            }
         }
         HarnessCmd::SignOut { id, harness: h } => {
             svc.sign_out(&profile(&id)?, harness(&h)?)?;
             println!("{h} signed out");
         }
+        HarnessCmd::Account(cmd) => crate::harness_accounts::run(ctx, cmd)?,
     }
     Ok(())
 }
@@ -252,6 +260,8 @@ mod tests {
             credential: Credential::SignIn,
             permission_mode: PermissionMode::Auto,
             cached: false,
+            accounts_apart: true,
+            accounts: None,
         };
         let rendered = row(&view);
         assert!(rendered.contains("auto"), "{rendered}");

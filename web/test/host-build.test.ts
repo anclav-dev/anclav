@@ -1,336 +1,195 @@
-/* HostBuildSection & ProfileHeader: 3-way host bridge mode selector, Full mode
-   confirmation dialog, project script trust states, approve/revoke actions, and
-   `Host: Full` header badge. */
+/* «Computer bridge» (`HostBuildSection`): plain words, the
+   Off / Safe / Unrestricted switch with its one-line hint, the confirmation
+   before Unrestricted, the «Restart the machine?» question, the `Host access: Full` badge,
+   the mode words in events and the pure helpers. The live status is in
+   `host-build-status.test.ts`. */
 import { strict as assert } from 'node:assert'
 import { describe, it } from 'node:test'
 import { useState } from 'react'
 
 import { h, renderUi, screen, userClick, waitFor } from './render.ts'
-import { api, CoreError, type HostBuildMode, type HostBuildStatus, type ProfileDetail } from '../src/shared/api.ts'
+import { DIGEST_A, sampleLast, sampleProfile, sampleStatus } from './host-build-fixtures.ts'
+import { api, CoreError, type HostBuildMode } from '../src/shared/api.ts'
 import { HostBuildSection } from '../src/features/profile/HostBuildSection.tsx'
 import { ProfileHeader } from '../src/features/profile/ProfileHeader.tsx'
 import { eventTone, eventWords } from '../src/features/profile/event-words.ts'
 import {
+  buildResultTone,
+  buildResultWords,
+  hostBuildModeHint,
+  hostBuildModeLabel,
+  needsRescan,
+  newerLastBuild,
   projectDotTone,
-  shortDigest,
+  projectRows,
   splitChangedScripts,
 } from '../src/features/profile/host-build-words.ts'
 
-const DIGEST_A = '1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef'
-const DIGEST_B = 'fedcba0987654321fedcba0987654321fedcba0987654321fedcba0987654321'
-
-function sampleProfile(overrides: Partial<ProfileDetail> = {}): ProfileDetail {
-  const mode = overrides.hostBuildMode ?? (overrides.hostBuildEnabled ? 'restricted' : 'off')
-  return {
-    id: 'work',
-    name: 'Work',
-    state: 'stopped',
-    exit: 'none',
-    hardware: { cpu: 'Neoverse-N1', cores: 4, memoryMib: 4096 },
-    projects: 0,
-    browserCap: 'notInstalled',
-    sshAlias: 'anclav-work',
-    sshConfigEnabled: false,
-    location: 'local',
-    encrypted: false,
-    hostBuildEnabled: mode !== 'off',
-    hostBuildMode: mode,
-    exitPin: { mode: 'off' },
-    components: [],
-    stale: false,
-    exitChanged: false,
-    outdated: false,
-    device: {
-      hostname: 'debian-1a2b',
-      user: 'dev',
-      cpu: 'neoverse-n1',
-      timezone: 'UTC',
-      locale: 'en_US.UTF-8',
-      mac: '52:54:00:01:02:03',
-      machineId: '0123456789abcdef0123456789abcdef',
-      diskSerial: 'disk001',
-    },
-    resources: { cores: 4, memoryMib: 4096, diskMib: 65536 },
-    exitView: { kind: 'none', hasPassword: false },
-    privacy: { presets: [], blocked: [] },
-    sizes: {
-      maxCores: 8,
-      minMemoryMib: 512,
-      maxMemoryMib: 16384,
-      comfortableMemoryMib: 8192,
-      minDiskMib: 8192,
-      comfortableDiskMib: 65536,
-      maxDiskMib: 131072,
-    },
-    ...overrides,
-  }
-}
-
 describe('HostBuildSection helpers', () => {
-  it('truncates digests to 8 hex characters and caps changed scripts at 3', () => {
-    assert.equal(shortDigest(DIGEST_A), '12345678')
+  it('names modes and results in plain words', () => {
+    assert.deepEqual(['off', 'restricted', 'full'].map(m => hostBuildModeLabel(m as HostBuildMode)), ['Off', 'Safe', 'Unrestricted'])
+    assert.equal(hostBuildModeHint('restricted'), 'Offline, sees only a copy of the project')
+    assert.equal(hostBuildModeHint('full'), 'As you, with your files and internet')
+    assert.equal(hostBuildModeHint('off'), 'The machine runs nothing on this computer')
+    assert.equal(buildResultWords('succeeded'), 'Done')
+    assert.equal(buildResultWords('failed'), 'Failed')
+    assert.equal(buildResultWords('needsApproval'), 'Waiting for your “yes”')
+    assert.equal(buildResultWords('refused'), 'Not started')
+    assert.equal(buildResultWords('olderImage'), 'The machine’s image is too old for this: update it')
+    assert.deepEqual(
+      (['succeeded', 'failed', 'needsApproval', 'refused', 'olderImage'] as const).map(buildResultTone),
+      ['ok', 'broken', 'attention', 'off', 'attention'],
+    )
+    assert.equal(projectDotTone('needsApproval'), 'attention')
+    assert.equal(projectDotTone('approved'), 'ok')
+  })
+
+  it('caps changed scripts at 3 and gives rows only to projects with something to approve or take back', () => {
     assert.deepEqual(splitChangedScripts(['a.rs', 'b.rs']), { shown: ['a.rs', 'b.rs'], remaining: 0 })
     assert.deepEqual(splitChangedScripts(['a', 'b', 'c', 'd', 'e']), { shown: ['a', 'b', 'c'], remaining: 2 })
-    assert.equal(projectDotTone('none'), 'off')
-    assert.equal(projectDotTone('approved'), 'ok')
-    assert.equal(projectDotTone('needsApproval'), 'attention')
-    assert.equal(projectDotTone('unreadable'), 'broken')
+    const rows = projectRows([
+      { name: 'plain', state: 'none', changedScripts: [] },
+      { name: 'ok', state: 'approved', digest: DIGEST_A, changedScripts: [] },
+      { name: 'broken', state: 'unreadable', changedScripts: [] },
+      { name: 'pending', state: 'needsApproval', digest: DIGEST_A, changedScripts: ['build.rs'] },
+      { name: 'no-digest', state: 'needsApproval', changedScripts: ['build.rs'] },
+    ])
+    assert.deepEqual(rows.map(r => r.name), ['pending', 'broken', 'ok'])
+  })
+
+  it('never shows an older build after a newer one and rescans only when a build starts to wait', () => {
+    const older = { project: 'app', finishedAt: 100, result: 'succeeded' as const }
+    const newer = { project: 'app', finishedAt: 200, result: 'needsApproval' as const }
+    assert.equal(newerLastBuild(undefined, null), null)
+    assert.equal(newerLastBuild(older, null), older)
+    assert.equal(newerLastBuild(newer, older), newer)
+    assert.equal(newerLastBuild(older, newer), newer)
+    assert.equal(newerLastBuild(newer, { ...newer }), newer, 'the same build keeps its object')
+
+    assert.equal(needsRescan(older, newer), true)
+    assert.equal(needsRescan(newer, { ...newer }), false)
+    assert.equal(needsRescan(undefined, newer), true)
+    assert.equal(needsRescan(older, { ...older, finishedAt: 300 }), false)
+    assert.equal(needsRescan(older, null), false)
   })
 })
 
-describe('HostBuildSection 3-way selector & confirmation', () => {
-  it('switches to Restricted immediately and gates Full behind ConfirmDialog', async () => {
+describe('HostBuildSection switch & confirmation', () => {
+  it('says why in one line, switches to Safe at once and asks before Unrestricted without naming tools', async () => {
     const origSetMode = api.setHostBuildMode
+    const origStatus = api.hostBuildStatus
     const calls: Array<[string, HostBuildMode]> = []
-    let updated: ProfileDetail | null = null
     api.setHostBuildMode = (id, mode) => {
       calls.push([id, mode])
       return Promise.resolve(sampleProfile({ hostBuildMode: mode }))
     }
+    api.hostBuildStatus = () => new Promise(() => {})
     try {
-      renderUi(h(HostBuildSection, {
-        profile: sampleProfile({ hostBuildMode: 'off' }),
-        onChange: p => { updated = p },
-      }))
-      assert.ok(screen.getByText('Host build bridge'))
-      assert.equal(screen.queryByText('host-build cargo test'), null)
+      function Harness() {
+        const [profile, setProfile] = useState(() => sampleProfile({ hostBuildMode: 'off' }))
+        return h(HostBuildSection, { profile, onChange: setProfile })
+      }
+      const view = renderUi(h(Harness))
+      assert.ok(screen.getByText('Computer bridge'))
+      assert.ok(screen.getByText('An agent in the machine can run programs of this computer that Linux does not have'))
+      assert.ok(screen.getByText('The machine runs nothing on this computer'))
+      assert.equal(screen.queryByText('Last build'), null, 'Off shows no live status')
+      assert.doesNotMatch(view.container.textContent ?? '', /Xcode|host-build|cargo|xcodebuild/)
 
-      await userClick(screen.getByRole('button', { name: 'Restricted' }))
+      await userClick(screen.getByRole('button', { name: 'Safe' }))
       await waitFor(() => assert.deepEqual(calls, [['work', 'restricted']]))
-      assert.equal((updated as ProfileDetail | null)?.hostBuildMode, 'restricted')
+      await waitFor(() => assert.equal(screen.getByRole('button', { name: 'Safe' }).getAttribute('aria-pressed'), 'true'))
+      await waitFor(() => assert.ok(screen.getByText('Offline, sees only a copy of the project')))
 
-      // Selecting Full opens confirmation dialog and does not call API until confirmed.
-      await userClick(screen.getByRole('button', { name: 'Full' }))
-      await waitFor(() => assert.ok(screen.getByText('Enable full host access?')))
-      assert.ok(screen.getByText(/cargo, swift, xcodebuild, xcrun, codesign, open, npm, and pnpm/))
-      assert.ok(screen.getByText(/network, filesystem, and Keychain/))
+      await userClick(screen.getByRole('button', { name: 'Unrestricted' }))
+      await waitFor(() => assert.ok(screen.getByText('Turn on Unrestricted mode?')))
+      assert.ok(screen.getByText(/run any program on this computer as you/))
+      assert.ok(screen.getByText(/outside this profile’s exit/))
+      assert.ok(screen.getByText(/a program can keep itself running/))
+      assert.doesNotMatch(document.body.textContent ?? '', /Xcode|xcodebuild|cargo|swift|codesign|npm|pnpm/)
       assert.equal(calls.length, 1)
 
       await userClick(screen.getByRole('button', { name: 'Cancel' }))
-      await waitFor(() => assert.equal(screen.queryByText('Enable full host access?'), null))
+      await waitFor(() => assert.equal(screen.queryByText('Turn on Unrestricted mode?'), null))
       assert.equal(calls.length, 1)
 
-      await userClick(screen.getByRole('button', { name: 'Full' }))
-      await waitFor(() => assert.ok(screen.getByText('Enable full host access?')))
-      await userClick(screen.getByRole('button', { name: 'Enable full access' }))
+      await userClick(screen.getByRole('button', { name: 'Unrestricted' }))
+      await waitFor(() => assert.ok(screen.getByText('Turn on Unrestricted mode?')))
+      await userClick(screen.getByRole('button', { name: 'Turn on' }))
       await waitFor(() => assert.deepEqual(calls, [['work', 'restricted'], ['work', 'full']]))
-      assert.equal((updated as ProfileDetail | null)?.hostBuildMode, 'full')
+      await waitFor(() => assert.ok(screen.getByText('As you, with your files and internet')))
     } finally {
       api.setHostBuildMode = origSetMode
-    }
-  })
-
-  it('shows transparent command list in Full mode without script approval fetch', async () => {
-    const origStatus = api.hostBuildStatus
-    let statusCalls = 0
-    api.hostBuildStatus = () => {
-      statusCalls += 1
-      return Promise.resolve({ enabled: true, mode: 'full', projects: [] })
-    }
-    try {
-      renderUi(h(HostBuildSection, {
-        profile: sampleProfile({ hostBuildMode: 'full', state: 'running' }),
-        onChange: () => {},
-      }))
-      assert.ok(screen.getByText(/xcodebuild, xcrun, swift, codesign, and open/))
-      assert.ok(screen.getByText('Changing this setting takes effect the next time the machine starts.'))
-      assert.equal(screen.queryByRole('button', { name: 'Refresh build scripts' }), null)
-      assert.equal(statusCalls, 0)
-    } finally {
       api.hostBuildStatus = origStatus
     }
   })
 
-  it('shows restart-required note when switching a running machine to Off', async () => {
+  it('a mode the running machine takes live changes at once, with no dialog and no note', async () => {
     const origSetMode = api.setHostBuildMode
+    const origStatus = api.hostBuildStatus
+    const origLast = api.hostBuildLast
     api.setHostBuildMode = (_id, mode) => Promise.resolve(sampleProfile({ hostBuildMode: mode, state: 'running' }))
+    api.hostBuildStatus = () => Promise.resolve(sampleStatus('full', [], sampleLast('succeeded')))
+    api.hostBuildLast = () => Promise.resolve(null)
     try {
       function Harness() {
-        const [profile, setProfile] = useState(() => sampleProfile({ hostBuildMode: 'full', state: 'running' }))
+        const [profile, setProfile] = useState(() => sampleProfile({ hostBuildMode: 'full', state: 'running', projects: 1 }))
         return h(HostBuildSection, { profile, onChange: setProfile })
       }
       renderUi(h(Harness))
+      await waitFor(() => assert.ok(screen.getByText('Last build')))
       await userClick(screen.getByRole('button', { name: 'Off' }))
       await waitFor(() => assert.equal(screen.getByRole('button', { name: 'Off' }).getAttribute('aria-pressed'), 'true'))
-      assert.ok(screen.getByText('Changing this setting takes effect the next time the machine starts.'))
+      assert.equal(screen.queryByText('Restart the machine?'), null)
+      assert.equal(screen.queryByText('Builds for Mac stop now and start again with this setting when the machine restarts.'), null)
+      assert.equal(screen.queryByText('Last build'), null)
     } finally {
       api.setHostBuildMode = origSetMode
+      api.hostBuildStatus = origStatus
+      api.hostBuildLast = origLast
     }
   })
 })
 
-describe('HostBuildSection Restricted trust workflow', () => {
-  it('renders all 4 project trust states and handles approve and revoke', async () => {
+describe('HostBuildSection on a machine that takes the mode only when it starts again', () => {
+  it('asks before restarting it; «Cancel» keeps the old mode and «Restart» saves it with a restart', async () => {
+    const origSetMode = api.setHostBuildMode
     const origStatus = api.hostBuildStatus
-    const origApprove = api.approveHostBuild
-    const origRevoke = api.revokeHostBuild
-    const origOnProjects = api.onProjects
-
-    let current: HostBuildStatus = {
-      enabled: true,
-      mode: 'restricted',
-      projects: [
-        { name: 'plain', state: 'none', changedScripts: [] },
-        { name: 'ok-app', state: 'approved', digest: DIGEST_A, approvedAt: 1_700_000_000, changedScripts: [] },
-        {
-          name: 'pending-app',
-          state: 'needsApproval',
-          digest: DIGEST_B,
-          changedScripts: ['Cargo.toml', 'build.rs', 'package.json', 'Package.swift'],
-        },
-        { name: 'broken-app', state: 'unreadable', changedScripts: [] },
-      ],
-    }
-    const approvedCalls: Array<[string, string, string]> = []
-    const revokedCalls: Array<[string, string]> = []
-
-    api.hostBuildStatus = () => Promise.resolve(current)
-    api.approveHostBuild = (id, project, digest) => {
-      approvedCalls.push([id, project, digest])
-      current = {
-        ...current,
-        projects: current.projects.map(p => (p.name === project
-          ? { ...p, state: 'approved', digest, approvedAt: 1_700_000_100, changedScripts: [] }
-          : p)),
+    const origLast = api.hostBuildLast
+    const calls: Array<[HostBuildMode, boolean]> = []
+    api.setHostBuildMode = (_id, mode, restart) => {
+      calls.push([mode, restart === true])
+      if (restart !== true) {
+        return Promise.reject(new CoreError({ kind: 'running', code: 'restartNeeded', params: {} }))
       }
-      return Promise.resolve(current)
+      return Promise.resolve(sampleProfile({ hostBuildMode: mode, state: 'running' }))
     }
-    api.revokeHostBuild = (id, project) => {
-      revokedCalls.push([id, project])
-      current = {
-        ...current,
-        projects: current.projects.map(p => (p.name === project
-          ? { ...p, state: 'needsApproval', approvedAt: undefined, changedScripts: ['build.rs'] }
-          : p)),
-      }
-      return Promise.resolve(current)
-    }
-    api.onProjects = () => () => {}
-
+    api.hostBuildStatus = () => Promise.resolve(sampleStatus('full', [], sampleLast('succeeded')))
+    api.hostBuildLast = () => Promise.resolve(null)
     try {
-      renderUi(h(HostBuildSection, {
-        profile: sampleProfile({ hostBuildMode: 'restricted', state: 'running' }),
-        onChange: () => {},
-      }))
-      await waitFor(() => assert.ok(screen.getByText('No build scripts')))
-      assert.ok(screen.getByText('host-build cargo test'))
-      assert.ok(screen.getByText('Changing this setting takes effect the next time the machine starts.'))
-      assert.ok(screen.getByText('Approved'))
-      assert.ok(screen.getByText('12345678'))
-      assert.ok(screen.getByText('Approval required'))
-      assert.ok(screen.getByText('Cargo.toml'))
-      assert.ok(screen.getByText('build.rs'))
-      assert.ok(screen.getByText('package.json'))
-      assert.ok(screen.getByText('+1 more'))
-      assert.ok(screen.getByText('Folder unreadable'))
-
-      await userClick(screen.getByRole('button', { name: 'Approve' }))
-      await waitFor(() => assert.deepEqual(approvedCalls, [['work', 'pending-app', DIGEST_B]]))
-      await waitFor(() => assert.ok(screen.getByText('fedcba09')))
-
-      const revokeButtons = screen.getAllByRole('button', { name: 'Revoke' })
-      await userClick(revokeButtons[0])
-      await waitFor(() => assert.deepEqual(revokedCalls, [['work', 'ok-app']]))
-    } finally {
-      api.hostBuildStatus = origStatus
-      api.approveHostBuild = origApprove
-      api.revokeHostBuild = origRevoke
-      api.onProjects = origOnProjects
-    }
-  })
-
-  it('shows empty state when Restricted with no attached projects', async () => {
-    const origStatus = api.hostBuildStatus
-    const origOnProjects = api.onProjects
-    api.hostBuildStatus = () => Promise.resolve({ enabled: true, mode: 'restricted', projects: [] })
-    api.onProjects = () => () => {}
-    try {
-      renderUi(h(HostBuildSection, {
-        profile: sampleProfile({ hostBuildMode: 'restricted' }),
-        onChange: () => {},
-      }))
-      await waitFor(() => assert.ok(screen.getByText('Attach a project above to run sandboxed host builds.')))
-    } finally {
-      api.hostBuildStatus = origStatus
-      api.onProjects = origOnProjects
-    }
-  })
-
-  it('ignores stale fetch responses after approve and auto-refreshes on TOCTOU mismatch', async () => {
-    const origStatus = api.hostBuildStatus
-    const origApprove = api.approveHostBuild
-    const origOnProjects = api.onProjects
-
-    const changedErr = new CoreError({ kind: 'invalid', code: 'hostBuildTrustDigest', params: { why: 'changed' } })
-    assert.equal(changedErr.message, 'Build scripts changed since the last scan. Review the updated scripts and approve again.')
-
-    let resolveSlowRefresh: ((status: HostBuildStatus) => void) | null = null
-    let statusCalls = 0
-    api.hostBuildStatus = () => {
-      statusCalls += 1
-      if (statusCalls === 1) {
-        return Promise.resolve({
-          enabled: true,
-          mode: 'restricted',
-          projects: [{ name: 'app', state: 'needsApproval', digest: DIGEST_A, changedScripts: ['build.rs'] }],
-        })
+      function Harness() {
+        const [profile, setProfile] = useState(() => sampleProfile({ hostBuildMode: 'full', state: 'running', projects: 1 }))
+        return h(HostBuildSection, { profile, onChange: setProfile })
       }
-      if (statusCalls === 2) {
-        return new Promise(resolve => { resolveSlowRefresh = resolve })
-      }
-      return Promise.resolve({
-        enabled: true,
-        mode: 'restricted',
-        projects: [{ name: 'app', state: 'needsApproval', digest: DIGEST_B, changedScripts: ['Cargo.toml', 'build.rs'] }],
-      })
-    }
-    let approveCalls = 0
-    api.approveHostBuild = () => {
-      approveCalls += 1
-      if (approveCalls === 1) {
-        return Promise.resolve({
-          enabled: true,
-          mode: 'restricted',
-          projects: [{ name: 'app', state: 'approved', digest: DIGEST_A, approvedAt: 1_700_000_200, changedScripts: [] }],
-        })
-      }
-      return Promise.reject(changedErr)
-    }
-    let projectListenerCount = 0
-    api.onProjects = () => {
-      projectListenerCount += 1
-      return () => {}
-    }
-
-    try {
-      renderUi(h(HostBuildSection, {
-        profile: sampleProfile({ hostBuildMode: 'restricted' }),
-        onChange: () => {},
-      }))
-      await waitFor(() => assert.ok(screen.getByText('Approval required')))
-
-      await userClick(screen.getByRole('button', { name: 'Refresh build scripts' }))
-      await userClick(screen.getByRole('button', { name: 'Approve' }))
-      await waitFor(() => assert.ok(screen.getByText('Approved')))
-
-      assert.ok(resolveSlowRefresh)
-      ;(resolveSlowRefresh as (s: HostBuildStatus) => void)({
-        enabled: true,
-        mode: 'restricted',
-        projects: [{ name: 'app', state: 'needsApproval', digest: DIGEST_A, changedScripts: ['build.rs'] }],
-      })
-      await new Promise(resolve => setTimeout(resolve, 20))
-      assert.ok(screen.getByText('Approved'))
-      assert.equal(projectListenerCount, 1)
-
-      await userClick(screen.getByRole('button', { name: 'Refresh build scripts' }))
-      await waitFor(() => assert.ok(screen.getByText('Cargo.toml')))
-      await userClick(screen.getByRole('button', { name: 'Approve' }))
-      await waitFor(() => assert.equal(statusCalls, 4))
+      renderUi(h(Harness))
+      const pressed = (name: string) => screen.getByRole('button', { name }).getAttribute('aria-pressed')
+      await userClick(screen.getByRole('button', { name: 'Off' }))
+      await waitFor(() => assert.ok(screen.getByText('Restart the machine?')))
+      assert.ok(screen.getByText('To turn on the new mode, the machine needs to restart. Projects are kept.'))
+      assert.equal(screen.queryByRole('alert'), null, 'no error is shown')
+      await userClick(screen.getByRole('button', { name: 'Cancel' }))
+      await waitFor(() => assert.equal(screen.queryByText('Restart the machine?'), null))
+      assert.equal(pressed('Unrestricted'), 'true', 'the old mode stays')
+      assert.deepEqual(calls, [['off', false]])
+      await userClick(screen.getByRole('button', { name: 'Off' }))
+      await waitFor(() => assert.ok(screen.getByText('Restart the machine?')))
+      await userClick(screen.getByRole('button', { name: 'Restart' }))
+      await waitFor(() => assert.equal(pressed('Off'), 'true'))
+      assert.deepEqual(calls, [['off', false], ['off', false], ['off', true]])
     } finally {
+      api.setHostBuildMode = origSetMode
       api.hostBuildStatus = origStatus
-      api.approveHostBuild = origApprove
-      api.onProjects = origOnProjects
+      api.hostBuildLast = origLast
     }
   })
 })
@@ -338,34 +197,20 @@ describe('HostBuildSection Restricted trust workflow', () => {
 describe('ProfileHeader Host: Full badge', () => {
   it('shows Host: Full badge only when local profile is in Full mode', () => {
     const noop = () => {}
-    const { rerender } = renderUi(h(ProfileHeader, {
-      profile: sampleProfile({ hostBuildMode: 'restricted' }),
-      onChange: noop,
-      onTerminal: noop,
-      onBrowser: noop,
-      onNetwork: noop,
-      onDeleted: noop,
-    }))
-    assert.equal(screen.queryByText('Host access: Full'), null)
-
-    rerender(h(ProfileHeader, {
-      profile: sampleProfile({ hostBuildMode: 'full' }),
-      onChange: noop,
-      onTerminal: noop,
-      onBrowser: noop,
-      onNetwork: noop,
-      onDeleted: noop,
-    }))
-    assert.ok(screen.getByText('Host access: Full'))
+    const props = { onChange: noop, onTerminal: noop, onBrowser: noop, onNetwork: noop, onDeleted: noop }
+    const { rerender } = renderUi(h(ProfileHeader, { profile: sampleProfile({ hostBuildMode: 'restricted' }), ...props }))
+    assert.equal(screen.queryByText('Computer bridge: unrestricted'), null)
+    rerender(h(ProfileHeader, { profile: sampleProfile({ hostBuildMode: 'full' }), ...props }))
+    assert.ok(screen.getByText('Computer bridge: unrestricted'))
   })
 
-  it('formats host_build_changed audit events with warning tone for Full mode', () => {
+  it('formats host_build_changed audit events with the mode words and warning tone for Unrestricted', () => {
     const fullRunning = { at: 1_700_000_000, kind: 'host_build_changed' as const, facts: { mode: 'full', later: 'yes' } }
-    assert.equal(eventWords(fullRunning), 'Host build bridge changed to Full: applies after a restart')
+    assert.equal(eventWords(fullRunning), 'Computer bridge changed to Unrestricted')
     assert.equal(eventTone(fullRunning), 'warning')
 
     const restrictedStopped = { at: 1_700_000_000, kind: 'host_build_changed' as const, facts: { mode: 'restricted' } }
-    assert.equal(eventWords(restrictedStopped), 'Host build bridge changed to Restricted')
+    assert.equal(eventWords(restrictedStopped), 'Computer bridge changed to Safe')
     assert.equal(eventTone(restrictedStopped), 'plain')
   })
 })

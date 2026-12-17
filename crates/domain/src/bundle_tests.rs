@@ -28,7 +28,7 @@ fn sample_profile() -> Profile {
     Profile {
         id: ProfileId::try_from("work").unwrap(),
         name: "Work".into(),
-        device: Device::generate(&mut rng),
+        device: Device::generate(&mut rng, ""),
         resources: Resources {
             cores: 8,
             memory_mib: 8192,
@@ -54,6 +54,8 @@ fn sample_profile() -> Profile {
         vault_id: Some(VaultId::generate(&mut rng)),
         harnesses: BTreeMap::from([(Harness::ClaudeCode, "1.0.0".into())]),
         signs_in: BTreeSet::new(),
+        accounts: BTreeMap::new(),
+        forget_other_accounts: false,
         providers: BTreeSet::from([Provider::Anthropic]),
         endpoints: Vec::new(),
         endpoint_keys: BTreeSet::new(),
@@ -382,3 +384,8 @@ fn bundle_import_enforces_endpoint_uniqueness_and_max_limit() {
         BundleError::TooLarge
     );
 }
+
+#[path = "bundle_accounts_tests.rs"]
+mod accounts;
+#[path = "bundle_ssh_tests.rs"]
+mod ssh;

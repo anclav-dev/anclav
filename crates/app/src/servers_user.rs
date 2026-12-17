@@ -9,9 +9,15 @@ use anclav_domain::{
     parse_authorized_key_line, setup_dedicated_user_script,
 };
 
+use std::time::Duration;
+
 use crate::error::{AppError, StepExt};
 use crate::ports::{ProfileStore, RemoteHost, ServerStore, ServerVault};
 use crate::servers::ServersService;
+
+/// Making the user, its home and its key takes seconds; a server that hangs
+/// on it (a hung home) fails the step instead of holding it.
+const USER_SETUP_LIMIT: Duration = Duration::from_secs(2 * 60);
 
 impl<P: ProfileStore, S: ServerStore, R: RemoteHost, K: ServerVault> ServersService<'_, P, S, R, K> {
     /// Creates the dedicated `anclav` user on a server configured as `root`,
@@ -19,7 +25,7 @@ impl<P: ProfileStore, S: ServerStore, R: RemoteHost, K: ServerVault> ServersServ
     /// closes the `root` connection, updates the server's user to `anclav`, and
     /// checks the server under `anclav`.
     pub fn setup_dedicated_user(&self, id: &ServerId) -> Result<Server, AppError> {
-        let mut server = self.get(id)?;
+        let server = self.get(id)?;
         if !server.is_root() {
             return Err(AppError::Server(ServerError::User));
         }
@@ -40,7 +46,7 @@ impl<P: ProfileStore, S: ServerStore, R: RemoteHost, K: ServerVault> ServersServ
         let stdin = format!("{public_key}\n");
         let ran = self
             .remote
-            .exec(&server, &command, stdin.as_bytes())
+            .exec(&server, &command, stdin.as_bytes(), USER_SETUP_LIMIT)
             .step("create the anclav user")?;
         if ran.code != Some(0) {
             let said = match ran.stderr.trim() {
@@ -57,9 +63,11 @@ impl<P: ProfileStore, S: ServerStore, R: RemoteHost, K: ServerVault> ServersServ
             });
         }
         self.remote.disconnect(id).step("close the root connection")?;
-        server.user = ServerUser::try_from(DEDICATED_SERVER_USER)?;
-        server.health = ServerHealth::Unchecked;
-        self.servers.save(&server).step("save the server")?;
+        let user = ServerUser::try_from(DEDICATED_SERVER_USER)?;
+        self.change(id, |kept| {
+            kept.user = user.clone();
+            kept.health = ServerHealth::Unchecked;
+        })?;
         self.check(id)
     }
 }
@@ -124,7 +132,7 @@ mod tests {
             }
             Ok(())
         }
-        fn exec(&self, server: &Server, command: &str, stdin: &[u8]) -> PortResult<Ran> {
+        fn exec(&self, server: &Server, command: &str, stdin: &[u8], _: Duration) -> PortResult<Ran> {
             let body = String::from_utf8_lossy(stdin).into_owned();
             self.execs
                 .borrow_mut()

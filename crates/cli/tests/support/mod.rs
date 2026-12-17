@@ -5,7 +5,7 @@
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 /// Requests a proxy has served, as "host:port".
 #[derive(Clone, Default)]
@@ -101,7 +101,8 @@ pub fn socks5_to(
         };
         let port = u16::from_be_bytes(read_n(&mut c, 2).try_into().unwrap());
         seen.push(format!("{host}:{port}"));
-        match dial(&host, port) {
+        match located(&host, port).map_or_else(|| dial(&host, port), |p| TcpStream::connect(("127.0.0.1", p)))
+        {
             Ok(up) => {
                 c.write_all(&[5, 0, 0, 1, 0, 0, 0, 0, 0, 0]).unwrap();
                 pipe(c, up);
@@ -134,7 +135,13 @@ pub fn http_connect(token: &'static str) -> Proxy {
         }
         let target = request.split_whitespace().nth(1).unwrap_or_default().to_owned();
         seen.push(target.clone());
-        match TcpStream::connect(target.as_str()) {
+        let here = target
+            .rsplit_once(':')
+            .and_then(|(host, port)| located(host, port.parse().ok()?));
+        match here.map_or_else(
+            || TcpStream::connect(target.as_str()),
+            |p| TcpStream::connect(("127.0.0.1", p)),
+        ) {
             Ok(up) => {
                 c.write_all(b"HTTP/1.1 200 Connection established\r\n\r\n")
                     .unwrap();
@@ -145,6 +152,31 @@ pub fn http_connect(token: &'static str) -> Proxy {
             }
         }
     })
+}
+
+/// The location services and public resolvers a machine's network asks through
+/// its exit (`anclav_net::test_peer::world`), served on the host loopback: the
+/// tests' proxies send them there (their own servers or the internet get the
+/// rest), and `Anclav::new` has the test build trust its certificate (`pem`,
+/// written to `test-locate-ca.pem`).
+pub struct World {
+    port: u16,
+    pub pem: String,
+}
+
+pub fn world() -> &'static World {
+    static WORLD: OnceLock<World> = OnceLock::new();
+    WORLD.get_or_init(|| {
+        let (port, pem) = anclav_net::test_peer::world::start().unwrap();
+        World { port, pem }
+    })
+}
+
+/// The port on this computer serving `host:port` when it is one of the world's.
+fn located(host: &str, port: u16) -> Option<u16> {
+    use anclav_net::test_peer::world::{ADDRESSES, NAMES};
+    let ours = NAMES.contains(&host) || host.parse().is_ok_and(|ip| ADDRESSES.contains(&ip));
+    (port == 443 && ours).then(|| world().port)
 }
 
 /// A web server on the host loopback: answers every GET with `page`, and keeps the

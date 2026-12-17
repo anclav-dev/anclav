@@ -39,12 +39,54 @@ pub enum Fault {
     SyncBroke,
     /// The sync could not run (it could not start, or it crashed).
     SyncFailed,
+    /// The project folder on this computer is gone, unreadable or empty while
+    /// the machine still has its files: nothing is synced, or deleted in the
+    /// machine, until it is back.
+    ProjectFolderGone,
+    /// Another folder, without most of the project's files, is at the project's
+    /// path on this computer: nothing is synced, or deleted in the machine,
+    /// until the project's folder is back.
+    ProjectFolderReplaced,
+    /// Many files deleted at once on one side wait before the other side
+    /// follows (`on_machine`: they wait to be deleted in the machine).
+    MassDeletion { files: u64, on_machine: bool },
+    /// Git objects deleted on one side are kept on the other until `path` (an
+    /// object or pack replacing them) is there too (`on_machine`: they wait to be
+    /// deleted in the machine).
+    GitObjectsWaiting { path: String, on_machine: bool },
+    /// A change one side cannot make (`on_machine`: the machine's side); it is
+    /// tried again, less and less often, and at once when the file changes.
+    SyncRefused {
+        path: String,
+        why: SyncRefusal,
+        on_machine: bool,
+    },
     /// The person's account on this computer could not be read, so nothing is
     /// synced (the files would be checked against nothing).
     NoAccount,
     /// Said by a machine too old to give a code, in words only.
     #[serde(other)]
     Unknown,
+}
+
+/// Why one side could not take a change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SyncRefusal {
+    /// Its disk is full.
+    DiskFull,
+    /// The name is longer than its file system holds.
+    NameTooLong,
+    /// It may not write there.
+    NotWritable,
+    /// This computer's copies of what the machine changed recently are full:
+    /// the machine may not delete or replace more there yet.
+    RecoveryFull,
+    /// The file is larger than this computer's copies of what the machine
+    /// changes may be: the machine may not delete or replace it there.
+    TooLargeToKeep,
+    /// Anything else: the log has the words.
+    Other,
 }
 
 /// A fault with the log's English: what the person may copy, never what a page

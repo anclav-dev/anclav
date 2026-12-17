@@ -3,7 +3,8 @@
    with a decimal point or comma and an optional unit after the number
    («1536 MB», «1.5 GB», «2G»; the interface language's own «MB» and «GB» too).
    The command line reads the same words (`crates/domain/src/size_text.rs`). */
-import { locale, num, t } from './i18n'
+import { fieldNumber, unitText } from './format'
+import { t } from './i18n'
 
 export type SizeUnit = 'mb' | 'gb'
 
@@ -35,22 +36,22 @@ export const naturalUnit = (mib: number): SizeUnit => (mib >= MIB_PER_GB && mib 
 /** «1.5 GB», «768 MB». */
 export function sizeWords(mib: number): string {
   const unit = naturalUnit(mib)
-  return t(unit === 'gb' ? '{n} GB' : '{n} MB', { n: num(mib / FACTOR[unit], 2) })
+  return unitText(mib / FACTOR[unit], unit === 'gb' ? 'gigabyte' : 'megabyte', 2)
 }
 
-/** Summary size for host/free/recommended readouts: values >= 1 GB round cleanly
- *  to whole GB («78 GB», «16 GB»), while smaller values stay in MB («512 MB»). */
+/** Summary size for host memory and recommended VM presets: values >= 1 GB
+ *  round cleanly to whole GB («16 GB», «64 GB»), while smaller values stay in
+ *  MB («512 MB»). Free disk space uses `sizeText` (1000-based, as Finder). */
 export function roundedSizeWords(mib: number): string {
-  if (mib >= MIB_PER_GB) {
-    return t('{n} GB', { n: num(Math.round(mib / MIB_PER_GB), 0) })
-  }
-  return t('{n} MB', { n: num(Math.round(mib), 0) })
+  return mib >= MIB_PER_GB
+    ? unitText(Math.round(mib / MIB_PER_GB), 'gigabyte', 0)
+    : unitText(Math.round(mib), 'megabyte', 0)
 }
 
 /** The size as the number of a field in `unit`, in the interface language's
  *  decimal sign and with digits enough to come back to the same MiB. */
 export function inUnit(mib: number, unit: SizeUnit): string {
-  return new Intl.NumberFormat(locale(), { maximumFractionDigits: 4, useGrouping: false }).format(mib / FACTOR[unit])
+  return fieldNumber(mib / FACTOR[unit], 4)
 }
 
 /** The unit the text ends with, if it is a known one. */

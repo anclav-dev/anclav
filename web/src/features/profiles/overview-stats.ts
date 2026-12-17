@@ -2,13 +2,10 @@
    are local calendar days (days since 1970-01-01 here), a stretch of use still
    open counts up to now. Pure rules, no React. */
 import type { ProfileView } from '~/features/profile'
-import type { Glance, Overview, ProfileSummary, RefusedCount } from '~/shared/api'
-import { locale, num, t } from '~/shared/i18n'
-import { agoWords, bytesWord } from '~/shared/profile-words'
+import type { Glance, Overview, ProfileSummary, RefusedCount, StopReason } from '~/shared/api'
+import { locale, t } from '~/shared/i18n'
+import { agoWords, effectiveStopReason } from '~/shared/profile-words'
 
-/** Decimal units, as `bytesWord` counts. */
-const BYTES_PER_KB = 1000
-const BYTES_PER_MB = 1_000_000
 const DAY_MS = 86_400_000
 const MS_PER_S = 1000
 const MINUTE_S = 60
@@ -109,7 +106,7 @@ export function overviewStats(o: Overview, today: number, now: number): Overview
 export type MachineNote =
   | { kind: 'behind' }
   | { kind: 'updates'; count: number }
-  | { kind: 'stoppedIdle' }
+  | { kind: 'autoStopped'; reason: StopReason; batteryPercent?: number }
   | { kind: 'exitDown'; why: string }
   | { kind: 'leak' }
 
@@ -118,7 +115,16 @@ export function machineNotes(p: ProfileSummary, g: Glance | undefined): MachineN
   const notes: MachineNote[] = []
   if (running && p.imageOlder) notes.push({ kind: 'behind' })
   if (p.agentsEnabled !== false && g && g.updates > 0) notes.push({ kind: 'updates', count: g.updates })
-  if (p.state === 'stopped' && p.stoppedIdle) notes.push({ kind: 'stoppedIdle' })
+  if (p.state === 'stopped') {
+    const reason = effectiveStopReason(p)
+    if (reason) {
+      notes.push({
+        kind: 'autoStopped',
+        reason,
+        ...(p.stopBatteryPercent !== undefined ? { batteryPercent: p.stopBatteryPercent } : {}),
+      })
+    }
+  }
   if (running && p.exitDown) notes.push({ kind: 'exitDown', why: p.exitDown })
   if (g?.leak) notes.push({ kind: 'leak' })
   return notes
@@ -169,11 +175,6 @@ export function durationWords(seconds: number): string {
   return hours > 0
     ? t('{h} h {m} min', { h: hours, m: minutes % MINUTES_PER_HOUR })
     : t('{m} min', { m: minutes })
-}
-
-/** Bytes through an exit: «12 KB» below a megabyte, then as sizes are said. */
-export function trafficWords(bytes: number): string {
-  return bytes < BYTES_PER_MB ? t('{n} KB', { n: num(bytes / BYTES_PER_KB, 0) }) : bytesWord(bytes)
 }
 
 /** «In use now», «2 h ago» or «Not used yet». */

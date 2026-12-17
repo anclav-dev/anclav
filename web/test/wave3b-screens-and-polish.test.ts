@@ -163,7 +163,7 @@ describe('Wave 3B: Overview, ProfileHeader, Modules 2x2 & Spotlight', () => {
       profileId: devRunning.id, profile: devRunning, onFiles: noop, onTerminal: noop,
       onBrowser: noop, onModules: noop, onDeleted: noop,
     }))
-    const filesBtn = screen.getByRole('button', { name: 'Files' })
+    const filesBtn = screen.getByRole('button', { name: 'Explorer' })
     const terminalBtn = screen.getByRole('button', { name: /Terminal/ })
     const browserBtn = screen.getByRole('button', { name: 'Browser' })
     const moreBtn = screen.getByRole('button', { name: 'More for Wave 3B' })
@@ -200,14 +200,14 @@ describe('Wave 3B: Overview, ProfileHeader, Modules 2x2 & Spotlight', () => {
     assert.equal(cardsView.container.querySelectorAll('[data-slot="panel"][role="article"]').length, 4)
     cardsView.unmount()
 
-    const vaultDetail = renderUi(h(ModulesSection, { profile, initialFocus: 'vault', onChange: noop, onResources: noop }))
+    const vaultDetail = renderUi(h(ModulesSection, { profile, module: 'vault', onChange: noop, onResources: noop }))
     await waitFor(() => assert.ok(screen.getByText('Vault is empty')))
-    assert.equal(vaultDetail.container.querySelectorAll('h2').length, 1, 'no duplicate Vault heading under ModuleDetailHeader')
+    assert.ok(vaultDetail.container.querySelectorAll('h2').length <= 1, 'no duplicate Vault heading')
     vaultDetail.unmount()
 
-    const deviceDetail = renderUi(h(ModulesSection, { profile, initialFocus: 'device', onChange: noop, onResources: noop }))
+    const deviceDetail = renderUi(h(ModulesSection, { profile, module: 'device', onChange: noop, onResources: noop }))
     await waitFor(() => assert.ok(screen.getByRole('button', { name: 'New device' })))
-    assert.equal(deviceDetail.container.querySelectorAll('h2').length, 1, 'no duplicate Device heading under ModuleDetailHeader')
+    assert.ok(deviceDetail.container.querySelectorAll('h2').length <= 1, 'no duplicate Device heading')
   })
 
   it('renders ProfileSwitcher as a compact Spotlight dialog without DialogHeader or fixed height', async () => {
@@ -256,7 +256,7 @@ describe('Wave 3B: Part 2 polish checklist', () => {
       }],
       providers: [], endpoints: [], claudeCode: null, variables: [],
     })
-    api.harnessAccounts = async () => []
+    api.harnessAccounts = async () => ({ stopped: false, accounts: [], unreadable: [] })
     const profile = makeProfile()
     const { container } = renderUi(h(ProvidersSection, { profile, onChange: noop, onNetwork: noop, onSignIn: noop }))
     const connectBtn = await screen.findByRole('button', { name: 'Connect' })

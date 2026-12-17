@@ -263,7 +263,7 @@ describe('ProvidersSection direct Connect & Overview ConnectRow spotlight', () =
     const origListApps = api.listExternalApps
     const origListProjects = api.listProjects
     api.harnesses = () => Promise.resolve({ harnesses: [], providers: [], endpoints: [], variables: [] })
-    api.harnessAccounts = () => Promise.resolve([])
+    api.harnessAccounts = () => Promise.resolve({ stopped: false, accounts: [], unreadable: [] })
     api.exitReach = () => Promise.resolve({ state: 'none' })
     api.onHarnesses = () => () => {}
     api.listExternalApps = () => Promise.resolve([])

@@ -15,6 +15,11 @@
 import { XIcon } from 'lucide-react'
 import { useEffect, useRef, type ComponentProps, type ReactNode } from 'react'
 import { cn } from '~/shared/lib/cn'
+import { isMacPlatform, shortcutLabel } from '~/shared/lib/keybindings'
+import { withHint } from './hint'
+
+/** ⌘W closes the focused tab (Ctrl+Shift+W off a Mac: `pane.close`). */
+const closeKeys = () => shortcutLabel(isMacPlatform() ? 'mod+w' : 'mod+shift+w', isMacPlatform())
 
 export type ClosableTabLook = 'chip' | 'editor'
 
@@ -41,7 +46,7 @@ const CLOSE: Record<ClosableTabLook, string> = {
 
 const FOCUS = 'has-[[role=tab]:focus-visible]:ring-2 has-[[role=tab]:focus-visible]:ring-inset has-[[role=tab]:focus-visible]:ring-ring'
 
-export function ClosableTab({ look, active, quiet = false, children, title, closeLabel, closeTitle, closeContent, keepClose = false,
+export function ClosableTab({ look, active, quiet = false, children, title, titleDetail, closeLabel, closeTitle, closeContent, keepClose = false,
   pinned = false, onActivate, onPin, onClose, className, ...box }: Omit<ComponentProps<'div'>, 'title' | 'children'> & {
   look: ClosableTabLook
   active: boolean
@@ -49,8 +54,10 @@ export function ClosableTab({ look, active, quiet = false, children, title, clos
   quiet?: boolean
   /** The label: an icon and the name, as the tab's content. */
   children: ReactNode
-  /** A hint on the label (what a temporary tab is). */
+  /** A hint on the label (the full name or path). */
   title?: string
+  /** A grey second line under it (what a temporary tab is). */
+  titleDetail?: string
   /** The accessible name of the cross, and its hint. */
   closeLabel: string
   closeTitle?: string
@@ -78,17 +85,17 @@ export function ClosableTab({ look, active, quiet = false, children, title, clos
       className={cn('group/tab relative flex shrink-0 items-center text-xs transition-colors duration-hover', FOCUS,
         BOX[look].base, active ? BOX[look].active : BOX[look].idle, className)}>
       {look === 'editor' && active && !quiet ? <span aria-hidden className="absolute inset-x-0 top-0 h-0.5 bg-foreground/32" /> : null}
-      <button type="button" role="tab" aria-selected={active} onClick={onActivate} onDoubleClick={onPin} title={title}
+      {withHint(<button type="button" role="tab" aria-selected={active} onClick={onActivate} onDoubleClick={onPin}
         className={cn('flex min-w-0 cursor-pointer items-center gap-1.5 outline-none', pinned ? 'h-full' : LABEL[look](active))}>
         {children}
-      </button>
-      {pinned ? null : <button type="button" aria-label={closeLabel} title={closeTitle} onClick={onClose}
+      </button>, title, { side: 'bottom', align: 'start', detail: titleDetail })}
+      {pinned ? null : withHint(<button type="button" aria-label={closeLabel} onClick={onClose}
         className={cn('group/close flex size-5 cursor-pointer items-center justify-center rounded-sm text-muted-foreground outline-none',
           'transition-opacity duration-hover any-hover:hover:bg-muted any-hover:hover:text-foreground',
           'focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
           CLOSE[look], shownClose ? 'opacity-100' : 'opacity-0 group-hover/tab:opacity-100')}>
         {closeContent ?? <XIcon aria-hidden className="size-3" />}
-      </button>}
+      </button>, closeTitle ?? closeLabel, { side: 'bottom', shortcut: closeKeys() })}
     </div>
   )
 }

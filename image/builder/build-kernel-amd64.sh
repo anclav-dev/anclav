@@ -17,7 +17,8 @@ CACHE_DIR=${3:-}
 
 KERNEL_VER="6.12.122"
 KERNEL_URL="https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-${KERNEL_VER}.tar.xz"
-LOCAL_VER="-anclav-amd64"
+# Neutral, Debian-style suffix: nothing inside the guest is named after the project.
+LOCAL_VER="-cloud-amd64"
 KVER="${KERNEL_VER}${LOCAL_VER}"
 
 WORK=$(mktemp -d)

@@ -1,6 +1,6 @@
 /* Russian for the profile's «Files» tab (ADR 0017). */
 export const ruFiles: Record<string, string> = {
-  'Files': 'Файлы',
+  'Explorer': 'Проводник',
   'Machine is stopped': 'Машина остановлена',
   'Reveal in tree': 'Показать в дереве',
   'The machine is off: start it to see its files.': 'Машина выключена: запустите её, чтобы увидеть файлы.',
@@ -12,10 +12,10 @@ export const ruFiles: Record<string, string> = {
   'New name': 'Новое имя',
   'Open': 'Открыть',
   'Delete': 'Удалить',
-  'Download to this computer': 'Скачать на компьютер',
-  'Download to this computer…': 'Скачать на компьютер…',
-  'Upload into the machine': 'Загрузить в машину',
-  'Upload into the machine…': 'Загрузить в машину…',
+  'Copy to this computer': 'Скопировать на компьютер',
+  'Copy to this computer…': 'Скопировать на компьютер…',
+  'Add files from this computer': 'Добавить файлы с компьютера',
+  'Add files from this computer…': 'Добавить файлы с компьютера…',
   'No files or image in the clipboard': 'В буфере обмена нет файлов или изображения',
   'File': 'Файл',
   'Other': 'Другое',
@@ -68,4 +68,8 @@ export const ruFiles: Record<string, string> = {
   'More for the tree': 'Ещё для дерева',
   'Close “{name}”': 'Закрыть «{name}»',
   'Empty': 'Пусто',
+  'Sync with this computer…': 'Синхронизировать с компьютером…',
+  'The machine’s image is too old for that: update it.': 'Образ машины для этого слишком старый: обновите его.',
+  'Close Explorer': 'Закрыть проводник',
+  'Back to the profile\'s page; open files stay open': 'Назад на страницу профиля; открытые файлы останутся открытыми',
 }

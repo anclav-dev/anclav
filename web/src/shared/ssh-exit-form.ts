@@ -1,8 +1,9 @@
 /* Pure form state, TOFU host-key confirmation transitions, validation, and
    `ExitInput` payload builder for native SSH proxy exits (ADR 0034). Shared by
    Profile -> Network (`SshExitRows`) and New Profile (`NewProfileSshBox`). */
-import type {
-  ExitInput, ExitView, ProbedSshHostKeyView, ProxyNames, ServerSshPrefillView,
+import {
+  CoreError, type ExitInput, type ExitView, type PickedSshKey, type ProbedSshHostKeyView, type ProxyNames,
+  type ServerSshPrefillView,
 } from '~/shared/api'
 
 export const DEFAULT_SSH_PORT = 22
@@ -11,13 +12,15 @@ export type SshExitFormState = {
   host: string
   port: string
   user: string
+  /** A key pasted here (the page holds it only until it is saved). */
   privateKey: string
+  /** A key picked from a file: kept in Rust, here only its token and name. */
+  pickedKey: PickedSshKey | null
   passphrase: string
   clearPassphrase: boolean
   names: ProxyNames
   fromServerId: string | null
   fromServerName: string | null
-  keySourceLabel: string | null
   /** Pinned / trusted OpenSSH public host key (`<type> <base64>`). */
   hostKey: string
   /** SHA-256 fingerprint of `hostKey` for display. */
@@ -52,12 +55,12 @@ export function emptySshExitForm(): SshExitFormState {
     port: String(DEFAULT_SSH_PORT),
     user: '',
     privateKey: '',
+    pickedKey: null,
     passphrase: '',
     clearPassphrase: false,
     names: 'proxy',
     fromServerId: null,
     fromServerName: null,
-    keySourceLabel: null,
     hostKey: '',
     fingerprint: '',
     trustedForHost: '',
@@ -72,12 +75,12 @@ export function sshExitFormOf(exit?: ExitView): SshExitFormState {
     port: String(exit.ssh.port),
     user: exit.ssh.user,
     privateKey: '',
+    pickedKey: null,
     passphrase: '',
     clearPassphrase: false,
     names: exit.ssh.names,
     fromServerId: null,
     fromServerName: null,
-    keySourceLabel: null,
     hostKey: exit.ssh.hostKey,
     fingerprint: exit.ssh.fingerprint,
     trustedForHost: sshEndpointKey(exit.ssh.host, exit.ssh.port),
@@ -107,15 +110,31 @@ export function updateSshPort(form: SshExitFormState, port: string): SshExitForm
   return invalidateHostKeyIfChanged(form, form.host, port)
 }
 
-/** Updates manually entered private key and clears any saved-server key reference. */
+/** Updates manually entered private key and clears any saved-server or picked key. */
 export function updateSshPrivateKey(form: SshExitFormState, privateKey: string): SshExitFormState {
   return {
     ...form,
     privateKey,
+    pickedKey: null,
     fromServerId: null,
     fromServerName: null,
-    keySourceLabel: null,
   }
+}
+
+/** The key picked from a file is no longer kept by the app (it expired): the
+ *  person picks the file again. */
+export function isExpiredKeyPick(err: unknown): boolean {
+  return err instanceof CoreError && err.code === 'sshExit' && err.params.why === 'keyFileExpired'
+}
+
+/** The form without an expired key pick, so it asks for a key again. */
+export function withoutKeyPick(form: SshExitFormState): SshExitFormState {
+  return form.pickedKey ? { ...form, pickedKey: null } : form
+}
+
+/** Uses a key picked from a file (kept in Rust) instead of a pasted or server key. */
+export function withSshKeyFile(form: SshExitFormState, picked: PickedSshKey): SshExitFormState {
+  return { ...updateSshPrivateKey(form, ''), pickedKey: picked }
 }
 
 /** Applies public connection metadata prefilled from a saved remote server. */
@@ -131,11 +150,11 @@ export function applyServerPrefill(
     port: String(prefill.port),
     user: prefill.user,
     privateKey: '',
+    pickedKey: null,
     passphrase: '',
     clearPassphrase: false,
     fromServerId: prefill.serverId,
     fromServerName: serverName,
-    keySourceLabel: prefill.keySourceLabel,
     hostKey: hasPinnedKey ? (prefill.hostKey ?? '') : '',
     fingerprint: hasPinnedKey ? (prefill.fingerprint ?? '') : '',
     trustedForHost: hasPinnedKey ? sshEndpointKey(prefill.host, prefill.port) : '',
@@ -174,7 +193,7 @@ export function trustProbedHostKey(form: SshExitFormState): SshExitFormState {
 /** True when editing an existing saved SSH exit without changing host, port, or user and without replacing the key. */
 export function keepsSavedSshKey(form: SshExitFormState, saved?: ExitView): boolean {
   if (saved?.kind !== 'ssh' || !saved.ssh) return false
-  if (form.privateKey.trim() !== '' || form.fromServerId !== null) return false
+  if (form.privateKey.trim() !== '' || form.pickedKey !== null || form.fromServerId !== null) return false
   return sameSshHost(form.host, saved.ssh.host)
     && parseSshPort(form.port) === saved.ssh.port
     && form.user.trim() === saved.ssh.user
@@ -201,7 +220,7 @@ export function isSshHostKeyVerified(form: SshExitFormState): boolean {
 
 /** True when all required fields, host-key TOFU verification, and key source are satisfied. */
 export function isSshExitFormValid(form: SshExitFormState, saved?: ExitView): boolean {
-  const hasKey = Boolean(form.privateKey.trim() || form.fromServerId || keepsSavedSshKey(form, saved))
+  const hasKey = Boolean(form.privateKey.trim() || form.pickedKey || form.fromServerId || keepsSavedSshKey(form, saved))
   return Boolean(
     form.host.trim()
     && parseSshPort(form.port) !== null
@@ -220,6 +239,7 @@ export function isSshExitFormDirty(form: SshExitFormState, saved?: ExitView): bo
     || form.hostKey.trim() !== saved.ssh.hostKey
     || form.names !== saved.ssh.names
     || form.privateKey.trim() !== ''
+    || form.pickedKey !== null
     || form.fromServerId !== null
     || form.passphrase !== ''
     || form.clearPassphrase
@@ -240,6 +260,8 @@ export function buildSshExitInput(form: SshExitFormState, saved?: ExitView): Exi
   }
   if (form.fromServerId) {
     input.fromServerId = form.fromServerId
+  } else if (form.pickedKey) {
+    input.privateKeyToken = form.pickedKey.token
   } else if (form.privateKey.trim()) {
     input.privateKey = form.privateKey.trim()
   }
@@ -249,4 +271,14 @@ export function buildSshExitInput(form: SshExitFormState, saved?: ExitView): Exi
     input.clearPassphrase = true
   }
   return input
+}
+
+/** One of the person's servers, kept with a route, that a host-key probe from
+ *  this computer was refused for: the way out is to take that server itself. */
+export type RoutedServer = { id: string; name: string }
+
+export function routedServerOf(e: unknown): RoutedServer | null {
+  return e instanceof CoreError && e.code === 'sshExitRouted' && e.params.server
+    ? { id: e.params.server, name: e.params.name ?? '' }
+    : null
 }

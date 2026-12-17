@@ -10,8 +10,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 
 use anclav_domain::{
-    DISCARDED_TAB_USER_CHROME_CSS, TAB_SLEEPER_REL_DIR, TAB_SLEEPER_USER_CHROME_PREF,
-    tab_sleeper_background_js, tab_sleeper_manifest_json,
+    DISCARDED_TAB_USER_CHROME_CSS, LEGACY_TAB_SLEEPER_REL_DIR, TAB_SLEEPER_FILES, TAB_SLEEPER_REL_DIR,
+    TAB_SLEEPER_USER_CHROME_PREF, tab_sleeper_background_js, tab_sleeper_manifest_json,
 };
 
 const BROWSER_CACHE_REL: &str = ".local/share/anclav/browser/camoufox";
@@ -146,7 +146,41 @@ pub(crate) fn spawn_openbox(run_dir: &Path, display: u8, xauth: &Path) -> Option
         .ok()
 }
 
-pub(crate) fn write_user_js(profile_dir: &Path, prefs: &str, udp: bool, tab_sleeper: bool) {
+/// The browser's only way out (W32-06), written after everything else so no other
+/// preference undoes it: every connection and every name through the egress
+/// socket (`direct_egress`), which reaches public addresses only; never straight
+/// from the server, never past the proxy when it fails, no UDP (HTTP/3, WebRTC)
+/// around it, no names resolved here.
+fn egress_prefs(socket: &Path) -> String {
+    let target = serde_json::to_string(&format!("file://{}", socket.display())).unwrap_or_default();
+    format!(
+        "user_pref(\"network.proxy.type\", 1);\n\
+         user_pref(\"network.proxy.socks\", {target});\n\
+         user_pref(\"network.proxy.socks_port\", 0);\n\
+         user_pref(\"network.proxy.socks_version\", 5);\n\
+         user_pref(\"network.proxy.socks_remote_dns\", true);\n\
+         user_pref(\"network.proxy.socks5_remote_dns\", true);\n\
+         user_pref(\"network.proxy.http\", \"\");\n\
+         user_pref(\"network.proxy.ssl\", \"\");\n\
+         user_pref(\"network.proxy.share_proxy_settings\", false);\n\
+         user_pref(\"network.proxy.no_proxies_on\", \"\");\n\
+         user_pref(\"network.proxy.allow_hijacking_localhost\", true);\n\
+         user_pref(\"network.proxy.failover_direct\", false);\n\
+         user_pref(\"network.http.http3.enable\", false);\n\
+         user_pref(\"media.peerconnection.ice.proxy_only\", true);\n\
+         user_pref(\"network.dns.disablePrefetch\", true);\n\
+         user_pref(\"network.predictor.enabled\", false);\n"
+    )
+}
+
+/// The profile's `user.js`: the base privacy preferences, the person's own, and
+/// the way out (`egress`, last).
+pub(crate) fn write_user_js(
+    profile_dir: &Path,
+    prefs: &str,
+    tab_sleeper: bool,
+    egress: &Path,
+) -> std::io::Result<()> {
     let mut body = String::from(BASE_PREFS);
     if !prefs.is_empty() {
         body.push_str(prefs);
@@ -157,14 +191,10 @@ pub(crate) fn write_user_js(profile_dir: &Path, prefs: &str, udp: bool, tab_slee
     if tab_sleeper && !body.contains("toolkit.legacyUserProfileCustomizations.stylesheets") {
         body.push_str(TAB_SLEEPER_USER_CHROME_PREF);
     }
-    body.push_str(if udp {
-        "user_pref(\"network.http.http3.enable\", true);\n"
-    } else {
-        "user_pref(\"network.http.http3.enable\", false);\n"
-    });
+    body.push_str(&egress_prefs(egress));
     let path = profile_dir.join("user.js");
-    let _ = fs::write(&path, body);
-    let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o600));
+    fs::write(&path, body)?;
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600))
 }
 
 fn write_private_regular(path: &Path, content: &str) {
@@ -178,6 +208,17 @@ fn write_private_regular(path: &Path, content: &str) {
 }
 
 pub(crate) fn write_tab_sleeper(home: &Path, profile_dir: &Path, discard_minutes: u32) {
+    // Where earlier versions put it, under a folder named after this project.
+    let legacy = home.join(LEGACY_TAB_SLEEPER_REL_DIR);
+    if fs::symlink_metadata(&legacy).is_ok_and(|m| m.is_dir()) {
+        for file in TAB_SLEEPER_FILES {
+            let _ = fs::remove_file(legacy.join(file));
+        }
+        let _ = fs::remove_dir(&legacy);
+        if let Some(parent) = legacy.parent() {
+            let _ = fs::remove_dir(parent);
+        }
+    }
     let chrome_css = profile_dir.join("chrome").join("userChrome.css");
     if discard_minutes > 0 {
         let ext_dir = home.join(TAB_SLEEPER_REL_DIR);
@@ -198,24 +239,5 @@ pub(crate) fn write_tab_sleeper(home: &Path, profile_dir: &Path, discard_minutes
         && meta.file_type().is_file()
     {
         write_private_regular(&chrome_css, "");
-    }
-}
-
-pub(crate) fn missing_setup_hint(has_camoufox: bool, has_xvnc: bool) -> String {
-    let arch = match std::env::consts::ARCH {
-        "aarch64" => "arm64",
-        _ => "x86_64",
-    };
-    let apt = "sudo apt-get update && sudo apt-get install -y tigervnc-standalone-server openbox sqlite3 unzip curl";
-    let fox = format!(
-        "mkdir -p ~/.local/share/anclav/browser && curl -fsSL https://github.com/daijro/camoufox/releases/latest/download/camoufox-lin.{arch}.zip -o /tmp/camoufox.zip && unzip -oq /tmp/camoufox.zip -d ~/.local/share/anclav/browser && rm -f /tmp/camoufox.zip"
-    );
-    match (has_camoufox, has_xvnc) {
-        (false, false) => {
-            format!("Camoufox and Xvnc are not installed on this VPS. Run in Terminal:\n{apt} && {fox}")
-        }
-        (false, true) => format!("Camoufox is not installed on this VPS. Run in Terminal:\n{fox}"),
-        (true, false) => format!("Xvnc is not installed on this VPS. Run in Terminal:\n{apt}"),
-        (true, true) => "Browser is unavailable on this VPS.".to_owned(),
     }
 }

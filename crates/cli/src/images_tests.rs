@@ -37,6 +37,7 @@ fn publish(key: &SigningKey, files: &[(&str, Vec<u8>)]) -> TestServer {
         format: FORMAT,
         image: image.clone(),
         guest_protocol: PROTOCOL,
+        arch: Some(std::env::consts::ARCH.into()),
         artifacts: files
             .iter()
             .map(|(name, bytes)| Artifact {

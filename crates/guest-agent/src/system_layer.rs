@@ -12,8 +12,9 @@ use std::path::Path;
 use anyhow::{Context, Result};
 
 use crate::rules::{
-    AtOpener, HOST_BUILD_CLI, MOTD, OLD_SOURCES_LIST, OLD_SYSTEM_FILES, OPENERS, SOURCES, SSHD_LOGIN_FILE,
-    SSHD_LOGIN_TEXT, SYSTEM_LAYER_DIR, UNAME_BANNER, banner_steps, drop_old_sources_list, replace_opener,
+    AtOpener, HOST_BUILD_CLI, LINK_DIR, MOTD, OLD_SOURCES_LIST, OLD_SYSTEM_FILES, OPENERS, SOURCES,
+    SSHD_LOGIN_FILE, SSHD_LOGIN_TEXT, SYSTEM_LAYER_DIR, UNAME_BANNER, banner_steps, drop_old_sources_list,
+    replace_opener, stale_link,
 };
 use crate::system::write_if_changed;
 
@@ -52,7 +53,26 @@ fn try_settle() -> Result<()> {
         symlink(&exe, &tmp).with_context(|| format!("link {name}"))?;
         fs::rename(&tmp, link).with_context(|| format!("link {name}"))?;
     }
+    remove_stale_links()?;
     settle_login_banner(&read)
+}
+
+/// Our links an earlier image left that are not today's ([`stale_link`]): with
+/// them a tool's name would start this binary as something it is not.
+fn remove_stale_links() -> Result<()> {
+    let entries = match fs::read_dir(LINK_DIR) {
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
+        entries => entries.with_context(|| format!("list {LINK_DIR}"))?,
+    };
+    for entry in entries.flatten() {
+        let link = entry.path();
+        if let Ok(target) = fs::read_link(&link)
+            && stale_link(&link, &target)
+        {
+            fs::remove_file(&link).with_context(|| format!("remove {}", link.display()))?;
+        }
+    }
+    Ok(())
 }
 
 /// An ssh session opens with the terminal's own greeting only: sshd's motd is

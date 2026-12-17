@@ -1,6 +1,6 @@
 /* Japanese for the profile's «Files» tab (ADR 0017). */
 export const jaFiles: Record<string, string> = {
-  'Files': 'ファイル',
+  'Explorer': 'エクスプローラー',
   'Machine is stopped': 'マシンは停止中です',
   'Reveal in tree': 'ツリーで表示',
   'The machine is off: start it to see its files.': 'マシンは停止しています。ファイルを見るには起動してください。',
@@ -12,10 +12,10 @@ export const jaFiles: Record<string, string> = {
   'New name': '新しい名前',
   'Open': '開く',
   'Delete': '削除',
-  'Download to this computer': 'このコンピュータへダウンロード',
-  'Download to this computer…': 'このコンピュータへダウンロード…',
-  'Upload into the machine': 'マシンへアップロード',
-  'Upload into the machine…': 'マシンへアップロード…',
+  'Copy to this computer': 'このコンピュータへコピー',
+  'Copy to this computer…': 'このコンピュータへコピー…',
+  'Add files from this computer': 'このコンピュータからファイルを追加',
+  'Add files from this computer…': 'このコンピュータからファイルを追加…',
   'No files or image in the clipboard': 'クリップボードにファイルまたは画像がありません',
   'File': 'ファイル',
   'Other': 'その他',
@@ -67,4 +67,8 @@ export const jaFiles: Record<string, string> = {
   'More for the tree': 'ツリーのその他の操作',
   'Close “{name}”': '「{name}」を閉じる',
   'Empty': '空',
+  'Sync with this computer…': 'このコンピューターと同期…',
+  'The machine’s image is too old for that: update it.': 'マシンのイメージが古すぎてこの操作はできません。更新してください。',
+  'Close Explorer': 'エクスプローラーを閉じる',
+  'Back to the profile\'s page; open files stay open': 'プロファイルのページに戻ります。開いているファイルはそのまま',
 }

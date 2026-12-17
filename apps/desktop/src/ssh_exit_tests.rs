@@ -1,6 +1,6 @@
 use std::fs;
 use std::num::NonZeroU16;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anclav_app::{ServerStore, ServerVault};
 use anclav_domain::{
@@ -94,6 +94,23 @@ fn ssh_exit_input_builds_valid_exit_and_redacts_debug() {
     assert_eq!(ssh.names, ProxyNames::Host);
     assert_eq!(ssh.private_key, SAMPLE_PRIVATE_KEY);
     assert_eq!(ssh.passphrase.as_deref(), Some("super-secret-pass"));
+}
+
+#[test]
+fn a_key_picked_from_a_file_is_sent_by_token_and_read_inside_rust() {
+    let token = crate::ssh_key_picks::remember(OTHER_PRIVATE_KEY.into());
+    let mut input = ssh_input("jump.example.com", None, "alice");
+    input.private_key = None;
+    input.private_key_token = Some(token);
+    let Exit::Ssh(ssh) = exit_from(&input, &Exit::None).unwrap() else {
+        unreachable!("expected Exit::Ssh");
+    };
+    assert_eq!(ssh.private_key, OTHER_PRIVATE_KEY);
+
+    input.private_key_token = Some("unknown-token".into());
+    let err = exit_from(&input, &Exit::None).unwrap_err();
+    assert_eq!(err.code, Code::SshExit);
+    assert!(format!("{err:?}").contains("keyFileExpired"), "{err:?}");
 }
 
 #[test]
@@ -194,8 +211,24 @@ fn ssh_exit_view_serializes_public_metadata_without_secrets() {
     assert!(!serialized.contains("top-secret"), "{serialized}");
 }
 
+const EXIT_KEY: &str =
+    "-----BEGIN OPENSSH PRIVATE KEY-----\nZXhpdC1vbmx5LWtleQ==\n-----END OPENSSH PRIVATE KEY-----\n";
+
+/// Stands in for the server allowing a tunnel-only key: records whose key it made.
+fn exit_key_for(
+    made: &std::cell::RefCell<Vec<ServerId>>,
+) -> impl Fn(&Core, &Server, &Exit) -> CommandResult<ExitKey> + '_ {
+    move |_, server, _| {
+        made.borrow_mut().push(server.id.clone());
+        Ok(ExitKey {
+            user: anclav_domain::TUNNEL_USER.to_owned(),
+            key: PrivateKey(EXIT_KEY.to_owned()),
+        })
+    }
+}
+
 #[test]
-fn from_server_id_resolves_own_key_and_pinned_host_key_inside_rust() {
+fn an_exit_from_a_saved_server_gets_its_own_key_never_the_servers_login_key() {
     let dir = tempfile::tempdir().unwrap();
     let core = test_core(dir.path());
     let home = dir.path().join("home");
@@ -230,8 +263,8 @@ fn from_server_id_resolves_own_key_and_pinned_host_key_inside_rust() {
         prefill_json["fingerprint"],
         ssh_host_key_fingerprint(SAMPLE_HOST_KEY).unwrap()
     );
-    assert_eq!(prefill_json["keySourceLabel"], "~/.ssh/id_ed25519");
     assert!(!prefill_json.to_string().contains("BEGIN OPENSSH"));
+    assert!(!prefill_json.to_string().contains("id_ed25519"));
 
     let input = ExitInput {
         kind: "ssh".into(),
@@ -241,24 +274,31 @@ fn from_server_id_resolves_own_key_and_pinned_host_key_inside_rust() {
         from_server_id: Some(sid.to_string()),
         ..ExitInput::default()
     };
+    let made = std::cell::RefCell::new(Vec::new());
     let Exit::Ssh(resolved) =
-        resolve_ssh_exit_with_home(Some(&core), Some(&home), &input, &Exit::None).unwrap()
+        resolve_ssh_exit_with(Some(&core), &input, &Exit::None, &exit_key_for(&made)).unwrap()
     else {
         unreachable!("expected Exit::Ssh");
     };
-    assert_eq!(resolved.private_key, SAMPLE_PRIVATE_KEY);
+    assert_eq!(resolved.private_key, EXIT_KEY);
+    assert_ne!(
+        resolved.private_key, SAMPLE_PRIVATE_KEY,
+        "never ~/.ssh's login key"
+    );
+    assert_eq!(resolved.user, anclav_domain::TUNNEL_USER, "the key's own user");
     assert_eq!(resolved.host_key, SAMPLE_HOST_KEY);
+    assert_eq!(*made.borrow(), vec![sid.clone()]);
 
     // Must not reuse server's pinned host key if the target host changed.
     let mut other_host = input;
     other_host.host = Some("other.example.com".into());
-    let err = resolve_ssh_exit_with_home(Some(&core), Some(&home), &other_host, &Exit::None).unwrap_err();
+    let err = resolve_ssh_exit_with(Some(&core), &other_host, &Exit::None, &exit_key_for(&made)).unwrap_err();
     assert_eq!(err.code, Code::SshExit);
     assert_eq!(err.params.get("why").map(String::as_str), Some("hostKey"));
 }
 
 #[test]
-fn from_server_id_resolves_keychain_key_without_crossing_ipc() {
+fn an_exit_from_a_keychain_server_never_carries_the_keychain_login_key() {
     let dir = tempfile::tempdir().unwrap();
     let core = test_core(dir.path());
     let sid = ServerId::try_from("fedcba9876543210").unwrap();
@@ -282,7 +322,6 @@ fn from_server_id_resolves_keychain_key_without_crossing_ipc() {
     .unwrap();
 
     let prefill = server_prefill(&core, sid.as_str()).unwrap();
-    assert_eq!(prefill.key_source_label, "Keychain");
     assert_eq!(prefill.host_key, None);
     assert_eq!(prefill.fingerprint, None);
 
@@ -295,11 +334,17 @@ fn from_server_id_resolves_keychain_key_without_crossing_ipc() {
         from_server_id: Some(sid.to_string()),
         ..ExitInput::default()
     };
-    let Exit::Ssh(resolved) = resolve_ssh_exit_with_home(Some(&core), None, &input, &Exit::None).unwrap()
+    let made = std::cell::RefCell::new(Vec::new());
+    let Exit::Ssh(resolved) =
+        resolve_ssh_exit_with(Some(&core), &input, &Exit::None, &exit_key_for(&made)).unwrap()
     else {
         unreachable!("expected Exit::Ssh");
     };
-    assert_eq!(resolved.private_key, SAMPLE_PRIVATE_KEY);
+    assert_eq!(resolved.private_key, EXIT_KEY);
+    assert_ne!(
+        resolved.private_key, SAMPLE_PRIVATE_KEY,
+        "never the Keychain login key"
+    );
 }
 
 #[test]

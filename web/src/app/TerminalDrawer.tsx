@@ -6,11 +6,12 @@
      `STORAGE_KEYS.terminalHeight`); `Maximize` expands to 100% below
      `ProfileTopBar`.
    - Compact 34 px header with scrollable multi-tab strip (`Terminal 1`, …),
-     `+` new tab, `Split` 2 side-by-side panes, `Maximize`/`Restore`, and
-     `Hide` (`×`, keeps running shells alive in `features/terminal/sessions`). */
+     `+` new tab, `Split` 2 side-by-side panes, then the panel controls
+     (`HeaderControls`): «⤢»/«⤡» and «✕» (hides the drawer, keeps running
+     shells alive in `features/terminal/sessions`). Esc stays the shell's. */
 import { Suspense, useEffect, useRef, useState } from 'react'
 import {
-  Columns2Icon, Maximize2Icon, Minimize2Icon, PlusIcon, SquareTerminalIcon, XIcon,
+  Columns2Icon, PlusIcon, SquareTerminalIcon, XIcon,
 } from 'lucide-react'
 
 import { TerminalPane } from '~/features/terminal'
@@ -21,8 +22,9 @@ import { useProfileState } from '~/shared/profiles-store'
 import { startMachineWithCheck } from '~/shared/start-resources'
 import { IconButton } from '~/shared/ui/button'
 import { ClosableTab } from '~/shared/ui/closable-tab'
+import { HeaderControls } from '~/shared/ui/header-controls'
 import { showError } from '~/shared/ui/error-toast'
-import { Skeleton } from '~/shared/ui/skeleton'
+import { TerminalLinesSkeleton } from '~/shared/ui/surface-skeletons'
 
 import {
   DEFAULT_TERMINAL_HEIGHT, MAX_FALLBACK_TERMINAL_HEIGHT, MAX_TERMINAL_HEIGHT_RATIO,
@@ -142,13 +144,14 @@ function SplitTerminalCell({
           <IconButton
             size="icon-micro"
             label={t('Close “{name}”', { name: title })}
+            hint={t('Ends what runs in this terminal')}
             onClick={() => closeTerminalTab(profile, slot)}
           >
             <XIcon aria-hidden />
           </IconButton>
         </div>
       </div>
-      <Suspense fallback={<Skeleton className="m-2 min-h-0 flex-1" />}>
+      <Suspense fallback={<TerminalLinesSkeleton lines={4} className="min-h-0 flex-1" />}>
         <TerminalPane
           key={`${profile}:${slot}`}
           profileId={profile}
@@ -197,6 +200,7 @@ function TerminalHeader({
                 quiet={isSplit && !focused}
                 data-terminal-tab={slot}
                 closeLabel={t('Close “{name}”', { name: title })}
+                closeTitle={t('Close this tab and end what runs in it')}
                 onActivate={() => workspaces.selectTerminal(profile, slot)}
                 onClose={() => closeTerminalTab(profile, slot)}
               >
@@ -207,33 +211,39 @@ function TerminalHeader({
           })}
         </div>
         <div className="flex shrink-0 items-center px-1">
-          <IconButton label={t('New terminal')} onClick={() => workspaces.newTerminal(profile)}>
+          <IconButton label={t('New terminal')} hint={t('Another command line in the same machine')} action="terminal.open"
+            onClick={() => workspaces.newTerminal(profile)}>
             <PlusIcon aria-hidden />
           </IconButton>
         </div>
       </div>
-      <div className="flex shrink-0 items-center gap-0.5">
+      <HeaderControls
+        className="gap-0.5"
+        expand={{
+          expanded: terminal.maximized,
+          onToggle: () => workspaces.toggleMaximizeTerminal(profile),
+          expandLabel: t('Maximize terminal'),
+          collapseLabel: t('Restore terminal size'),
+          hint: t('Fill the whole work area with the terminal'),
+          action: 'panel.expand',
+        }}
+        closeLabel={t('Hide terminal')}
+        closeHint={t('Its shells keep running; open it again to come back')}
+        closeAction="terminal.show"
+        onClose={() => workspaces.hideTerminal(profile)}
+      >
         {!isSplit ? <div ref={toolbarRef} className="flex items-center gap-0.5" /> : null}
         <IconButton
           label={isSplit ? t('Unsplit terminal') : t('Split terminal')}
+          hint={isSplit ? undefined : t('Two terminals side by side')}
+          action="panes.split"
           aria-pressed={isSplit}
           data-pressed={isSplit ? '' : undefined}
           onClick={() => workspaces.toggleSplitTerminal(profile)}
         >
           <Columns2Icon aria-hidden />
         </IconButton>
-        <IconButton
-          label={terminal.maximized ? t('Restore terminal size') : t('Maximize terminal')}
-          aria-pressed={terminal.maximized}
-          data-pressed={terminal.maximized ? '' : undefined}
-          onClick={() => workspaces.toggleMaximizeTerminal(profile)}
-        >
-          {terminal.maximized ? <Minimize2Icon aria-hidden /> : <Maximize2Icon aria-hidden />}
-        </IconButton>
-        <IconButton label={t('Hide terminal')} onClick={() => workspaces.hideTerminal(profile)}>
-          <XIcon aria-hidden />
-        </IconButton>
-      </div>
+      </HeaderControls>
     </header>
   )
 }
@@ -303,7 +313,7 @@ export function TerminalDrawer({ profile, terminal }: {
         </div>
       ) : (
         <div data-terminal-pane="primary" data-terminal-slot={activeSlot} className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <Suspense fallback={<Skeleton className="m-2 min-h-0 flex-1" />}>
+          <Suspense fallback={<TerminalLinesSkeleton lines={4} className="min-h-0 flex-1" />}>
             <TerminalPane
               key={`${profile}:${activeSlot}`}
               profileId={profile}

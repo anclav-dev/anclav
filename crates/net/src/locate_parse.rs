@@ -4,23 +4,29 @@ use std::net::{IpAddr, Ipv4Addr};
 
 use crate::Why;
 
-/// The exit's public address, country (ISO 3166 alpha-2), optional IANA
-/// timezone, and optional `(lat, lon)` coordinates in micro-degrees when the
-/// service knows them.
+#[path = "locate_fields.rs"]
+mod fields;
+use fields::{parse_loc_coords, valid_city, valid_timezone};
+
+/// The exit's public address, country (ISO 3166 alpha-2), optional city,
+/// IANA timezone, and `(lat, lon)` coordinates in micro-degrees when the
+/// service knows them (the city: only `ipinfo.io` names it).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Located {
     pub ip: IpAddr,
     pub country: Option<String>,
+    pub city: Option<String>,
     pub timezone: Option<String>,
     pub coords: Option<(i32, i32)>,
 }
 
 impl Located {
-    /// Merges optional geo metadata (`timezone`, `coords`) from a consistent observation.
+    /// Merges optional geo metadata (`city`, `timezone`, `coords`) from a consistent observation.
     pub(crate) fn merge_meta(self, other: Self) -> Self {
         Self {
             ip: self.ip,
             country: self.country.or(other.country),
+            city: self.city.or(other.city),
             timezone: self.timezone.or(other.timezone),
             coords: self.coords.or(other.coords),
         }
@@ -201,30 +207,6 @@ pub(crate) fn answer(bytes: &[u8]) -> Location {
     answer_for(bytes, EchoFormat::Trace)
 }
 
-/// Validates a plausible IANA timezone identifier (e.g. `America/Los_Angeles` or `UTC`).
-fn valid_timezone(tz: &str) -> Option<String> {
-    let trimmed = tz.trim();
-    let ok = !trimmed.is_empty()
-        && trimmed.len() <= 64
-        && (trimmed == "UTC" || trimmed.contains('/'))
-        && trimmed
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b'_' | b'-' | b'+'));
-    ok.then(|| trimmed.to_owned())
-}
-
-#[allow(clippy::cast_possible_truncation, reason = "checked within ±180°")]
-fn parse_loc_coords(loc: &str) -> Option<(i32, i32)> {
-    let (lat_s, lon_s) = loc.trim().split_once(',')?;
-    let (lat, lon): (f64, f64) = (lat_s.trim().parse().ok()?, lon_s.trim().parse().ok()?);
-    ((-90.0..=90.0).contains(&lat) && (-180.0..=180.0).contains(&lon)).then(|| {
-        (
-            (lat * 1_000_000.0).round() as i32,
-            (lon * 1_000_000.0).round() as i32,
-        )
-    })
-}
-
 /// Decodes an HTTP/1.1 `Transfer-Encoding: chunked` body when present.
 fn decode_chunked(mut rest: &str) -> Option<String> {
     let mut out = String::new();
@@ -288,6 +270,7 @@ fn parse_trace(body: &str, unreadable: &dyn Fn(String) -> NotFound) -> Location 
     Ok(Located {
         ip,
         country,
+        city: None,
         timezone: None,
         coords: None,
     })
@@ -303,6 +286,7 @@ fn parse_json(body: &str, unreadable: &dyn Fn(String) -> NotFound) -> Location {
     Ok(Located {
         ip,
         country: field("country").and_then(valid_country),
+        city: field("city").and_then(valid_city),
         timezone: field("timezone").and_then(valid_timezone),
         coords: field("loc").and_then(parse_loc_coords),
     })
@@ -379,6 +363,7 @@ pub(crate) fn build_verified(observations: Vec<Located>) -> Verified {
     let mut located = Located {
         ip: chosen.ip,
         country,
+        city: chosen.city.clone(),
         timezone: chosen.timezone.clone(),
         coords: chosen.coords,
     };

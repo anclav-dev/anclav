@@ -10,7 +10,7 @@ pub(crate) fn profile(id: &str) -> Profile {
     Profile {
         id: ProfileId::try_from(id).unwrap(),
         name: "Client A".into(),
-        device: Device::generate(&mut StdRng::seed_from_u64(1)),
+        device: Device::generate(&mut StdRng::seed_from_u64(1), ""),
         resources: anclav_domain::Resources::default(),
         device_revision: 2,
         exit: PublicExit::None,
@@ -24,6 +24,8 @@ pub(crate) fn profile(id: &str) -> Profile {
         harnesses: std::collections::BTreeMap::new(),
         providers: std::collections::BTreeSet::new(),
         signs_in: std::collections::BTreeSet::new(),
+        accounts: std::collections::BTreeMap::new(),
+        forget_other_accounts: false,
         endpoints: Vec::new(),
         claude_code_endpoint: None,
         endpoint_keys: std::collections::BTreeSet::new(),
@@ -86,12 +88,17 @@ fn the_state_follows_the_machine_unless_the_app_is_starting_or_stopping_it() {
     let p = profile("work");
     let row = serde_json::to_value(summary(&p, &unused, None)).unwrap();
     assert_eq!(
-        (row["state"].as_str(), row["stoppedIdle"].as_bool()),
-        (Some("stopped"), Some(true))
+        (
+            row["state"].as_str(),
+            row["stoppedIdle"].as_bool(),
+            row["stopReason"].as_str()
+        ),
+        (Some("stopped"), Some(true), Some("idle"))
     );
+    assert!(row.get("stopBatteryPercent").is_none());
     let asked = serde_json::to_value(summary(&p, &stopped, None)).unwrap();
     assert!(
-        asked.get("stoppedIdle").is_none(),
+        asked.get("stoppedIdle").is_none() && asked.get("stopReason").is_none(),
         "a stop the person asked for says nothing more"
     );
     let ready = running(MachinePhase::Ready, 2, PublicExit::None);
@@ -133,10 +140,43 @@ fn rows_serialize_with_the_names_the_page_reads() {
     assert_eq!(waiting["browserPage"], "https://claude.ai/x");
     assert_eq!(waiting["browserOpened"], 1);
     if let RuntimeStatus::Running { browser, .. } = &mut status {
-        *browser = Some(BrowserStatus::Running { opened: 2, run: 1 });
+        *browser = Some(BrowserStatus::Running {
+            opened: 2,
+            run: 1,
+            limited: false,
+            dialog: false,
+            tabs: 4,
+        });
     }
     let shown = serde_json::to_value(summary(&p, &status, None)).unwrap();
     assert!(shown.get("browserWaiting").is_none() && shown.get("browserPage").is_none());
+    // Open, with its tabs' revision for the page to ask the list by.
+    assert_eq!(shown["browserOpen"], true);
+    assert_eq!(shown["browserTabs"], 4);
+    assert!(shown["browserClosedIdle"].is_null(), "always told, null too");
+    assert_eq!(waiting["browserOpen"], false);
+    if let RuntimeStatus::Running { browser, .. } = &mut status {
+        *browser = Some(BrowserStatus::Stopped {
+            closed_unused: Some(std::time::Duration::from_secs(20 * 60 + 1)),
+        });
+    }
+    let idle = serde_json::to_value(summary(&p, &status, None)).unwrap();
+    assert_eq!(
+        idle["browserClosedIdle"], 20,
+        "closed for going unused, rounded to the nearest minute"
+    );
+    assert_eq!(idle["browserOpen"], false);
+    assert_eq!(idle["browserTabs"], 0);
+    assert_eq!(idle["browserFailed"], false);
+    if let RuntimeStatus::Running { browser, .. } = &mut status {
+        *browser = Some(BrowserStatus::Failed {
+            error: "it crashed".into(),
+            why: anclav_domain::BrowserFault::Failed,
+        });
+    }
+    let failed = serde_json::to_value(summary(&p, &status, None)).unwrap();
+    assert_eq!(failed["browserFailed"], true);
+    assert!(failed["browserClosedIdle"].is_null());
     assert!(json.get("exitDown").is_none());
     assert!(
         json.get("imageOlder").is_none(),
@@ -307,7 +347,6 @@ fn profile_detail_serializes_encrypted_flag() {
             exit_pin: profile.exit_pin.clone(),
             ssh_alias: "anclav-remote-enc".into(),
             ssh_config_enabled: false,
-            encrypted: profile.encrypted,
             host_build_enabled: false,
             host_build_mode: HostBuildMode::Off,
             stale: false,
@@ -326,6 +365,9 @@ fn profile_detail_serializes_encrypted_flag() {
     assert_eq!(enc_json["location"], "server");
     assert_eq!(enc_json["serverName"], "hetzner-1");
     assert_eq!(enc_json["encrypted"], true);
+    // The page's work-area store knows only summaries: the flag is there too.
+    let summary_json = serde_json::to_value(summary(&p, &status, None)).unwrap();
+    assert_eq!(summary_json["encrypted"], true);
     assert!(enc_json.get("icon").is_none());
     assert!(enc_json.get("color").is_none());
     p.icon = Some(ProfileIcon::Rocket);
@@ -342,56 +384,5 @@ fn profile_detail_serializes_encrypted_flag() {
     assert_eq!(plain_json["encrypted"], false);
 }
 
-#[test]
-fn summary_hardware_reports_neoverse_n1_when_persona_is_disabled() {
-    use anclav_domain::{CpuChoice, CpuModelId, CustomCpu};
-
-    let status = RuntimeStatus::Stopped {
-        last: None,
-        applied_revision: None,
-        error: None,
-        idle: false,
-    };
-    let mut p = profile("plain-cpu");
-    p.device.cpu = CpuChoice::Model(CpuModelId::CortexA76);
-    p.persona_enabled = false;
-    assert_eq!(summary(&p, &status, None).hardware.cpu, "Neoverse-N1");
-
-    p.persona_enabled = true;
-    assert_eq!(summary(&p, &status, None).hardware.cpu, "Cortex-A76");
-
-    // Even a custom MIDR collapses to the neutral Neoverse-N1 default while persona is off.
-    p.device.cpu = CpuChoice::Custom(CustomCpu::new(0x410f_d070, CpuModelId::CortexA57).unwrap());
-    p.persona_enabled = false;
-    assert_eq!(summary(&p, &status, None).hardware.cpu, "Neoverse-N1");
-
-    p.persona_enabled = true;
-    assert_eq!(summary(&p, &status, None).hardware.cpu, "");
-
-    p.agents_enabled = false;
-    assert!(!summary(&p, &status, None).agents_enabled);
-    p.agents_enabled = true;
-    assert!(summary(&p, &status, None).agents_enabled);
-}
-
-#[test]
-fn summary_reports_keep_awake_and_idle_only_when_running_and_not_busy() {
-    use anclav_domain::{IdleReason, IdleState, IdleStatus};
-
-    let mut p = profile("idle-check");
-    p.keep_awake = true;
-    let mut status = running(MachinePhase::Ready, 1, PublicExit::None);
-    if let RuntimeStatus::Running { idle, .. } = &mut status {
-        *idle = Some(IdleStatus {
-            state: IdleState::Grace,
-            last_reason: Some(IdleReason::Terminal),
-            stop_at_s: Some(1_800_000_060),
-            cpu_percent: Some(12),
-        });
-    }
-    let json = serde_json::to_value(summary(&p, &status, None)).unwrap();
-    assert_eq!(json["keepAwake"], true);
-    assert_eq!(json["idle"]["state"], "grace");
-    assert_eq!(json["idle"]["lastReason"], "terminal");
-    assert!(summary(&p, &status, Some(Doing::Stopping)).idle.is_none());
-}
+#[path = "views_summary_tests.rs"]
+mod summary;

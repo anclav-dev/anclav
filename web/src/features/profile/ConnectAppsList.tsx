@@ -9,7 +9,7 @@ import { t } from '~/shared/i18n'
 import { Button, IconButton } from '~/shared/ui/button'
 import { ListRowButton } from '~/shared/ui/list-row'
 import { OptionSelect, type SelectOption } from '~/shared/ui/option-select'
-import { RowsSkeleton } from '~/shared/ui/skeleton'
+import { SettingsRowsSkeleton, Skeleton } from '~/shared/ui/skeleton'
 import { Spinner } from '~/shared/ui/spinner'
 import { VisibleText } from '~/shared/ui/visible-text'
 
@@ -73,8 +73,11 @@ export function ConnectAppsList({ apps, alias, connectingId, onSelect, onLaunch,
 }) {
   if (apps === null) {
     return (
-      <div className="py-1">
-        <RowsSkeleton rows={APPS_SKELETON_ROWS} label={t('Loading apps')} />
+      <div className="flex flex-col gap-2">
+        <Skeleton className="h-3.5 w-32" />
+        <div className="overflow-hidden rounded-md border border-border/60">
+          <SettingsRowsSkeleton rows={APPS_SKELETON_ROWS} description control="none" label={t('Loading apps')} />
+        </div>
       </div>
     )
   }

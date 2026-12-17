@@ -14,6 +14,8 @@ export const esEvents: Record<string, string> = {
   'Machine started from the command line': 'Máquina iniciada desde la línea de comandos',
   'Machine stopped': 'Máquina detenida',
   'Machine stopped: nothing in it was used for a while': 'Máquina detenida: llevó un tiempo sin uso',
+  'Machine stopped due to low battery': 'Máquina detenida por batería baja',
+  'Machine stopped due to low battery ({percent}%)': 'Máquina detenida por batería baja ({percent}%)',
   'Machine stopped after a crash': 'Máquina detenida tras un fallo',
   'Machine stopped from the command line or from inside': 'Máquina detenida desde la línea de comandos o desde dentro',
   'Machine restarted': 'Máquina reiniciada',

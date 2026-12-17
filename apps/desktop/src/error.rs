@@ -115,7 +115,7 @@ impl std::fmt::Display for CommandError {
 
 impl From<AdapterError> for CommandError {
     fn from(e: AdapterError) -> Self {
-        Self::failed(e)
+        crate::error_codes::store_code(&*e).unwrap_or_else(|| Self::failed(e))
     }
 }
 

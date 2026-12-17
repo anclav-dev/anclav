@@ -6,6 +6,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use crate::client::{Conn, Op, OpResult};
 use crate::engine::Engine;
 use crate::fsops::{KEPT_FOLDER, Refusal};
+use crate::landing::Landing;
 use crate::merge::{Action, Side};
 use crate::scan::is_git_path_file;
 use crate::transfer::HashingWriter;
@@ -210,16 +211,24 @@ impl Engine {
                 } => {
                     let from = local_source(copies, path, entry).unwrap_or_default();
                     let (mut src, _) = root.open(from, None)?;
-                    root.write_file(path, *exec, *mtime_ns, expect.as_ref(), |f| {
-                        let mut hashing = HashingWriter::new(f);
+                    let landed = root.write_file(path, *exec, *mtime_ns, expect.as_ref(), |f| {
+                        // The same checks as content streamed from the guest: these
+                        // bytes are the guest's too, only already on the Mac.
+                        let mut landing =
+                            Landing::new(path, expect.is_some(), self.project.limits.max_file, f);
+                        let mut hashing = HashingWriter::new(&mut landing);
                         std::io::copy(&mut src, &mut hashing)?;
                         let got = hashing.finish();
+                        landing.verdict(path)?;
                         Ok((got, got == *hash))
-                    })
-                    .map(Some)
+                    });
+                    crate::gitpack::after_landing(root, path, landed).map(Some)
                 }
             },
-            Action::Delete { path, expect, .. } => root.remove(path, expect).map(|()| None),
+            Action::Delete { path, expect, .. } => root.remove(path, expect).map(|()| {
+                crate::gitpack::forget_companions(root, path);
+                None
+            }),
             Action::Rename { path, to, expect, .. } => root.rename(path, to, expect).map(|()| None),
             Action::Agree { .. } => Ok(None),
         }
@@ -238,7 +247,18 @@ impl Engine {
                 if why.contains(KEPT_FOLDER) {
                     self.kept.insert(path.clone());
                 } else {
-                    self.retry.insert(path.clone());
+                    let on_guest = matches!(
+                        a,
+                        Action::Send { to: Side::Guest, .. }
+                            | Action::Delete { on: Side::Guest, .. }
+                            | Action::Rename { on: Side::Guest, .. }
+                    );
+                    let seen = (
+                        self.scanner.tree().get(path).cloned(),
+                        self.guest.get(path).cloned(),
+                    );
+                    self.retries
+                        .refused(path, &why, on_guest, std::time::Instant::now(), seen);
                 }
                 return false;
             }

@@ -9,20 +9,28 @@
 mod direct;
 mod error;
 pub(crate) mod http;
-mod resolve;
+pub(crate) mod lookup;
+mod moves;
+pub(crate) mod networks;
+mod probe;
+mod proxy;
+pub(crate) mod resolve;
 pub(crate) mod socks5;
+mod ssh;
 
 use std::fmt;
 use std::net::Ipv4Addr;
 use std::os::fd::{AsFd, OwnedFd};
 
 use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::net::TcpStream;
-use zeroize::{Zeroize, ZeroizeOnDrop};
 
 use crate::entry::EntryRuntime;
+use crate::guard::{Far, Guard, Open, opened};
 use crate::why::Why;
 pub use error::{ExitError, ProxyAnswer};
+pub use probe::{ProxyProtocolProbe, probe_proxy_protocol};
+pub use proxy::{Auth, Names, Proxy};
+pub use ssh::SshSocks;
 
 /// A connection through an exit, ready to carry the guest's bytes.
 pub trait Stream: AsyncRead + AsyncWrite + Unpin + Send {}
@@ -68,49 +76,8 @@ pub enum Exit {
     /// An embedded Tor client (`arti-client`): all TCP streams and DNS resolution
     /// (including `.onion` v3) route strictly over Tor.
     Tor(crate::tor::TorExit),
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Proxy {
-    host: String,
-    port: u16,
-    auth: Option<Auth>,
-    names: Names,
-}
-
-/// Who resolves the guest's names for a proxy.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum Names {
-    /// The proxy (the default): the host never looks a name up.
-    #[default]
-    Proxy,
-    /// The host, which checks the address against the host's own networks first
-    /// and gives the proxy the address.
-    Host,
-}
-
-#[derive(Clone, PartialEq, Eq)]
-pub struct Auth {
-    pub user: String,
-    pub password: String,
-}
-
-impl Drop for Auth {
-    fn drop(&mut self) {
-        self.user.zeroize();
-        self.password.zeroize();
-    }
-}
-
-impl ZeroizeOnDrop for Auth {}
-
-impl fmt::Debug for Auth {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Auth")
-            .field("user", &self.user)
-            .field("password", &"***")
-            .finish()
-    }
+    /// The person's own server, through the `ssh -D` tunnel's private socket.
+    Ssh(SshSocks),
 }
 
 /// Where the guest wanted to go: a name (from the resolver) or an address it used
@@ -130,6 +97,9 @@ pub struct Target {
 impl fmt::Display for Target {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match &self.host {
+            Host::Name(n) if n.contains(':') && !n.starts_with('[') => {
+                write!(f, "[{n}]:{}", self.port)
+            }
             Host::Name(n) => write!(f, "{n}:{}", self.port),
             Host::Ip(ip) => write!(f, "{ip}:{}", self.port),
         }
@@ -140,71 +110,17 @@ impl fmt::Display for Target {
 /// whole connection's limit, so a proxy that never answers is told as such.
 pub(crate) const PROXY_CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
 
-/// The longest host name, and the longest user or password SOCKS5 can carry.
-const HOST_MAX: usize = 253;
-const CREDENTIAL_MAX: usize = 255;
-
-impl Proxy {
-    /// The one place a proxy is checked; whoever builds an `Exit` goes through here.
-    pub fn new(host: &str, port: u16, auth: Option<Auth>) -> Result<Self, ExitError> {
-        let bad = |s: &str, max| s.is_empty() || s.len() > max || s.chars().any(char::is_control);
-        if bad(host, HOST_MAX) || host.contains(char::is_whitespace) || port == 0 {
-            return Err(ExitError::Proxy("bad proxy address".into()));
-        }
-        if auth
-            .as_ref()
-            .is_some_and(|a| bad(&a.user, CREDENTIAL_MAX) || bad(&a.password, CREDENTIAL_MAX))
-        {
-            return Err(ExitError::Proxy("bad proxy user name or password".into()));
-        }
-        Ok(Self {
-            host: host.to_owned(),
-            port,
-            auth,
-            names: Names::Proxy,
-        })
-    }
-
-    #[must_use]
-    pub fn names(self, names: Names) -> Self {
-        Self { names, ..self }
-    }
-
-    pub(crate) fn host(&self) -> &str {
-        &self.host
-    }
-
-    pub(crate) const fn port(&self) -> u16 {
-        self.port
-    }
-
-    pub(crate) const fn auth(&self) -> Option<&Auth> {
-        self.auth.as_ref()
-    }
-
-    /// The exit proxy's own address as a [`Target`] without touching host DNS.
-    pub(crate) fn target(&self) -> Target {
-        let host = self
-            .host
-            .parse::<Ipv4Addr>()
-            .map_or_else(|_| Host::Name(self.host.clone()), Host::Ip);
-        Target {
-            host,
-            port: self.port,
-        }
-    }
-}
-
 impl Exit {
     /// How the exit appears in the connection log: no credentials.
     pub fn label(&self) -> String {
         match self {
             Self::None => "none".into(),
             Self::System => "system".into(),
-            Self::Http(p) => format!("http {}:{}", p.host, p.port),
-            Self::Socks5(p) => format!("socks5 {}:{}", p.host, p.port),
+            Self::Http(p) => format!("http {}:{}", p.host(), p.port()),
+            Self::Socks5(p) => format!("socks5 {}:{}", p.host(), p.port()),
             Self::WireGuard(w) => w.label(),
             Self::Tor(t) => t.label(),
+            Self::Ssh(_) => "ssh".into(),
         }
     }
 
@@ -212,12 +128,24 @@ impl Exit {
         self.connect_via(&EntryRuntime::Direct, target).await
     }
 
-    /// Connects to `target` through `entry -> self`.
-    /// Strict fail-closed: when `!entry.is_direct()`, never calls direct
-    /// `TcpStream::connect` and never resolves hostnames via host DNS.
+    /// Connects to `target`, one of the app's own destinations (an address lookup, a
+    /// reachability check), through `entry -> self`.
     pub(crate) async fn connect_via(
         &self,
         entry: &EntryRuntime,
+        target: &Target,
+    ) -> Result<Upstream, ExitError> {
+        self.connect_guarded(entry, &Guard::default(), target).await
+    }
+
+    /// Connects to `target` through `entry -> self` under `guard`'s rule (ADR 0035).
+    /// Strict fail-closed: when `!entry.is_direct()`, never calls direct
+    /// `TcpStream::connect`, and resolves a guest's name on the host only when the
+    /// exit says so (`Names::Host`).
+    pub(crate) async fn connect_guarded(
+        &self,
+        entry: &EntryRuntime,
+        guard: &Guard,
         target: &Target,
     ) -> Result<Upstream, ExitError> {
         if let Host::Name(name) = &target.host
@@ -236,52 +164,40 @@ impl Exit {
                 Why::IncompatibleEntry
             })),
             Self::System if entry.is_direct() => {
-                let s = direct::connect(target).await?;
+                let s = direct::connect(target, &guard.screen_known(Far::Ours).await).await?;
                 let socket = s.as_fd().try_clone_to_owned()?;
                 Ok(Upstream::over(s, socket))
             }
-            Self::System => {
-                if let EntryRuntime::Proxy(ep) = entry
-                    && let Ok(peer) = ep.proxy().host().parse::<std::net::IpAddr>()
-                {
-                    check_local_proxy_target(peer, target)?;
-                }
-                entry.connect_tcp_for_system(target).await
-            }
-            Self::Http(p) if entry.is_direct() => {
-                let (s, t) = p.dial(target).await?;
+            Self::System => entry.connect_guest(target, guard).await,
+            Self::Http(p) | Self::Socks5(p) if entry.is_direct() => {
+                let http = matches!(self, Self::Http(_));
+                let open: Open<'_> = &|t| opened(hop(p, http, t));
+                let (s, t) = p.dial(target, guard, open).await?;
                 let socket = s.as_fd().try_clone_to_owned()?;
-                Ok(Upstream::over(
-                    http::handshake(s, &t, p.auth.as_ref()).await?,
-                    socket,
-                ))
-            }
-            Self::Socks5(p) if entry.is_direct() => {
-                let (s, t) = p.dial(target).await?;
-                let socket = s.as_fd().try_clone_to_owned()?;
-                Ok(Upstream::over(
-                    socks5::handshake(s, &t, p.auth.as_ref()).await?,
-                    socket,
-                ))
-            }
-            Self::Http(p) => {
-                let up = entry.connect_tcp(&p.target()).await?;
-                let io = http::handshake(up.io, target, p.auth.as_ref()).await?;
-                Ok(Upstream {
-                    io: Box::new(io),
-                    socket: up.socket,
+                Ok(if http {
+                    Upstream::over(http::handshake(s, &t, p.auth()).await?, socket)
+                } else {
+                    Upstream::over(socks5::handshake(s, &t, p.auth()).await?, socket)
                 })
             }
-            Self::Socks5(p) => {
-                let up = entry.connect_tcp(&p.target()).await?;
-                let io = socks5::handshake(up.io, target, p.auth.as_ref()).await?;
-                Ok(Upstream {
-                    io: Box::new(io),
-                    socket: up.socket,
+            Self::Http(p) | Self::Socks5(p) => {
+                let http = matches!(self, Self::Http(_));
+                let through_entry: Open<'_> = &|t: Target| opened(async move { entry.connect_tcp(&t).await });
+                let far = match p.far_behind(entry.server()) {
+                    Far::Elsewhere => guard.far_named(p, through_entry, entry.server()).await,
+                    Far::Ours => Far::Ours,
+                };
+                let open: Open<'_> = &|t| opened(behind(entry, p, http, t));
+                let screen = guard.screen_known(far).await;
+                let t = resolve::route(target, p.resolver(), &screen, resolve::lookup, |name, v6| {
+                    guard.lookup(name, open, v6)
                 })
+                .await?;
+                behind(entry, p, http, t).await
             }
+            Self::Ssh(s) if entry.is_direct() => s.connect(target, guard).await,
             Self::Tor(t) if entry.is_direct() => t.connect(target).await,
-            Self::Tor(_) => Err(ExitError::Refused(Why::IncompatibleEntry)),
+            Self::Tor(_) | Self::Ssh(_) => Err(ExitError::Refused(Why::IncompatibleEntry)),
         }
     }
 
@@ -305,59 +221,48 @@ impl Exit {
                 Some(entry.connect_tcp(&p.target()).await.map(drop))
             }
             Self::Tor(t) if entry.is_direct() => Some(t.probe().await),
-            Self::WireGuard(_) | Self::Tor(_) => Some(Err(ExitError::Refused(Why::IncompatibleEntry))),
+            Self::Ssh(s) if entry.is_direct() => Some(s.probe().await),
+            Self::WireGuard(_) | Self::Tor(_) | Self::Ssh(_) => {
+                Some(Err(ExitError::Refused(Why::IncompatibleEntry)))
+            }
         }
     }
 }
 
-impl Proxy {
-    async fn reach(&self) -> Result<TcpStream, ExitError> {
-        match tokio::time::timeout(
-            PROXY_CONNECT_TIMEOUT,
-            TcpStream::connect((self.host.as_str(), self.port)),
-        )
-        .await
-        {
-            Ok(Ok(s)) => Ok(s),
-            Ok(Err(e)) => Err(ExitError::Down {
-                why: Why::ProxyUnreachable,
-                detail: Some(e.to_string()),
-            }),
-            Err(_) => Err(ExitError::down(Why::ProxyTimedOut)),
-        }
-    }
-
-    /// Connects to the proxy and settles what to ask it for (see `resolve::route`).
-    async fn dial(&self, target: &Target) -> Result<(TcpStream, Target), ExitError> {
-        let s = self.reach().await?;
-        s.set_nodelay(true)?;
-        let networks = resolve::host_networks();
-        let local = resolve::is_local(s.peer_addr()?.ip(), &networks);
-        let target = resolve::route(target, local, self.names, &networks, resolve::lookup).await?;
-        Ok((s, target))
-    }
+/// A connection to `target` through `entry -> p`.
+async fn behind(entry: &EntryRuntime, p: &Proxy, http: bool, target: Target) -> Result<Upstream, ExitError> {
+    let up = entry.connect_tcp(&p.target()).await?;
+    let io: Box<dyn Stream> = if http {
+        Box::new(http::handshake(up.io, &target, p.auth()).await?)
+    } else {
+        Box::new(socks5::handshake(up.io, &target, p.auth()).await?)
+    };
+    Ok(Upstream {
+        io,
+        socket: up.socket,
+    })
 }
 
-/// Refuses a guest `Host::Ip` target aimed at the host or its networks when
-/// `peer` is a local proxy (loopback or on a host interface), matching [`Proxy::dial`].
-pub(crate) fn check_local_proxy_target(peer: std::net::IpAddr, target: &Target) -> Result<(), ExitError> {
-    check_local_proxy_ip(peer, target, &resolve::host_networks())
-}
-
-fn check_local_proxy_ip(
-    peer: std::net::IpAddr,
-    target: &Target,
-    networks: &[resolve::Network],
-) -> Result<(), ExitError> {
-    if let Host::Ip(ip) = target.host
-        && resolve::is_local(peer, networks)
-        && let Some(why) = resolve::check(ip, networks)
-    {
-        return Err(ExitError::Refused(Why::Policy(why)));
-    }
-    Ok(())
+/// A connection to `target` through the proxy `p` straight from the host.
+async fn hop(p: &Proxy, http: bool, target: Target) -> Result<Upstream, ExitError> {
+    let s = p.reach().await?;
+    s.set_nodelay(true)?;
+    let socket = s.as_fd().try_clone_to_owned()?;
+    Ok(if http {
+        Upstream::over(http::handshake(s, &target, p.auth()).await?, socket)
+    } else {
+        Upstream::over(socks5::handshake(s, &target, p.auth()).await?, socket)
+    })
 }
 
 #[cfg(test)]
 #[path = "tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "far_tests.rs"]
+mod far_tests;
+
+#[cfg(test)]
+#[path = "far_hop_tests.rs"]
+mod far_hop_tests;

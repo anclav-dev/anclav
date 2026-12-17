@@ -10,8 +10,9 @@ use std::time::UNIX_EPOCH;
 
 use anclav_domain::{
     Bytes, CHUNK_BYTES, Entry, EntryKind, EntryName, FileAnswer, FileAsk, FileRefusal, GuestPath, LIST_MAX,
-    Listing, TRANSFERS_MAX,
+    Listing, TMP_PATH, TRANSFERS_MAX,
 };
+use rustix::fs::{CWD, RenameFlags, renameat_with};
 
 pub(crate) struct DirectFiles {
     home: PathBuf,
@@ -50,8 +51,19 @@ impl DirectFiles {
                 fs::create_dir(Path::new(path.as_str())).map_err(refusal)?;
                 Ok(FileAnswer::Done)
             }
-            FileAsk::Rename { path, to } => rename_entry(Path::new(path.as_str()), &to),
-            FileAsk::Delete { path } => delete_entry(Path::new(path.as_str())),
+            FileAsk::Rename { path, to } => {
+                self.refuse_protected(&path)?;
+                rename_entry(Path::new(path.as_str()), &to)
+            }
+            FileAsk::Move { path, to } => {
+                self.refuse_protected(&path)?;
+                self.refuse_protected(&to)?;
+                move_entry(Path::new(path.as_str()), Path::new(to.as_str()))
+            }
+            FileAsk::Delete { path } => {
+                self.refuse_protected(&path)?;
+                delete_entry(Path::new(path.as_str()))
+            }
             FileAsk::Download { path } => self.open_download(Path::new(path.as_str())),
             FileAsk::Upload {
                 folder,
@@ -69,6 +81,19 @@ impl DirectFiles {
                 Ok(FileAnswer::Done)
             }
         }
+    }
+
+    /// `/`, `/tmp` and the home are never renamed, moved or deleted, as in the
+    /// guest agent. A home that is no machine path leaves `/` and `/tmp`.
+    fn refuse_protected(&self, path: &GuestPath) -> Result<(), FileRefusal> {
+        let protected = match self.home.to_str().map(GuestPath::try_from) {
+            Some(Ok(home)) => path.is_protected_root(&home),
+            _ => path.is_root() || path.as_str() == TMP_PATH,
+        };
+        if protected {
+            return Err(FileRefusal::Denied);
+        }
+        Ok(())
     }
 
     fn alloc_id(&mut self) -> Result<u64, FileRefusal> {
@@ -264,11 +289,21 @@ fn rename_entry(path: &Path, to: &EntryName) -> Result<FileAnswer, FileRefusal> 
     let Some(parent) = path.parent() else {
         return Err(FileRefusal::Denied);
     };
-    let dst = parent.join(to.as_str());
-    if fs::symlink_metadata(&dst).is_ok() {
-        return Err(FileRefusal::Exists);
+    rename_new(path, &parent.join(to.as_str()))
+}
+
+/// Moves `path` to `to` in another folder; never over an entry, never into itself.
+fn move_entry(path: &Path, to: &Path) -> Result<FileAnswer, FileRefusal> {
+    if to.starts_with(path) {
+        return Err(FileRefusal::Denied);
     }
-    fs::rename(path, dst).map_err(refusal)?;
+    rename_new(path, to)
+}
+
+/// `path` renamed to `to` in one step that fails when `to` is there: nothing
+/// made at `to` meanwhile (an empty folder included) is ever replaced.
+fn rename_new(path: &Path, to: &Path) -> Result<FileAnswer, FileRefusal> {
+    renameat_with(CWD, path, CWD, to, RenameFlags::NOREPLACE).map_err(|e| refusal(e.into()))?;
     Ok(FileAnswer::Done)
 }
 
@@ -295,3 +330,7 @@ fn refusal(e: io::Error) -> FileRefusal {
         _ => FileRefusal::Failed,
     }
 }
+
+#[cfg(test)]
+#[path = "direct_files_tests.rs"]
+mod tests;

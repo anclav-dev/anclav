@@ -1,34 +1,34 @@
 /* Full-workspace «Connection log» view inside the profile Network section:
-   «← Back» header, search by host/agent/reason, All/Allowed/Blocked filter
+   a header closed by «✕» or Esc (`SubviewHeader`), search by host/agent/reason, All/Allowed/Blocked filter
    pills with live counts, structured rows with badges, 20-row Geist pagination,
    and «Show more» when older entries remain in the core. */
 import { useState } from 'react'
-import { ArrowLeftIcon, ScrollTextIcon } from 'lucide-react'
+import { ScrollTextIcon } from 'lucide-react'
 
 import type { ConnectionRow, ProfileDetail } from '~/shared/api'
 import { t } from '~/shared/i18n'
 import { clampPage, FULL_PAGE_SIZE, slicePage } from '~/shared/lib/pagination'
 import { whyWords } from '~/shared/network-words'
-import { formatBytes } from '~/shared/profile-words'
+
 import { Badge } from '~/shared/ui/badge'
 import { Button } from '~/shared/ui/button'
 import { Dot } from '~/shared/ui/dot'
 import { SearchInput } from '~/shared/ui/input-group'
 import { PaginationBar } from '~/shared/ui/pagination'
 import { SettingsSection } from '~/shared/ui/settings/settings-layout'
-import { RowsSkeleton } from '~/shared/ui/skeleton'
+import { TableRowsSkeleton } from '~/shared/ui/skeleton'
 import { Spinner } from '~/shared/ui/spinner'
 import { SummaryRow } from '~/shared/ui/summary-row'
 import { Toggle, ToggleGroup } from '~/shared/ui/toggle-group'
 import { VisibleText } from '~/shared/ui/visible-text'
 
 import { grouped } from './connection-groups'
-import {
-  CONNECTION_TONE, connectionClock, connectionCounts, connectionHostName, connectionsSummary,
-  connectionVerdictWord, filterConnections, type ConnectionStatusFilter,
-} from './network-views-model'
+import { blockHint, CONNECTION_TONE, connectionClock, connectionCounts, connectionHostName, connectionsSummary, connectionVerdictHint, connectionVerdictWord, filterConnections, type ConnectionStatusFilter } from './network-views-model'
+import { SubviewHeader } from './SubviewHeader'
 import { normalizeConnectionHost, useConnectionHostBlock } from './useConnectionHostBlock'
 import { useConnections } from './useConnections'
+import { Hint } from '~/shared/ui/hint'
+import { sizeText } from '~/shared/format'
 
 const SKELETON_ROWS = 8
 const STATUS_OPTIONS: readonly ConnectionStatusFilter[] = ['all', 'allowed', 'blocked']
@@ -39,11 +39,11 @@ const VERDICT_BADGE: Record<ConnectionRow['verdict'], 'success' | 'error' | 'war
   failed: 'warning',
 }
 
-export function ConnectionsFullView({ profileId, blockedHosts, onProfileChange, onBack }: {
+export function ConnectionsFullView({ profileId, blockedHosts, onProfileChange, onClose }: {
   profileId: string
   blockedHosts?: readonly string[]
   onProfileChange?: (next: ProfileDetail) => void
-  onBack: () => void
+  onClose: () => void
 }) {
   const { rows, error, more, loadMore } = useConnections(profileId)
   const { busyHost, isBlocked, toggleHost } = useConnectionHostBlock(profileId, blockedHosts, onProfileChange)
@@ -67,28 +67,23 @@ export function ConnectionsFullView({ profileId, blockedHosts, onProfileChange, 
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex items-center justify-between gap-3 border-b border-border/60 pb-3">
-        <div className="flex min-w-0 items-center gap-2">
-          <Button size="xs" variant="ghost" onClick={onBack}>
-            <ArrowLeftIcon aria-hidden />
-            {t('Back')}
-          </Button>
-          <span aria-hidden className="text-muted-foreground">/</span>
-          <ScrollTextIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-          <h2 className="truncate text-sm font-medium text-foreground">{t('Connection log')}</h2>
-        </div>
+      <SubviewHeader
+        icon={<ScrollTextIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />}
+        title={t('Connection log')}
+        onClose={onClose}
+      >
         {more ? (
           <Button size="xs" variant="outline" onClick={loadMore}>
             {t('Show more')}
           </Button>
         ) : null}
-      </div>
+      </SubviewHeader>
 
       <SettingsSection>
         {error !== null ? (
           <div className="px-4 py-3 text-xs text-muted-foreground">{error}</div>
         ) : groups === null ? (
-          <RowsSkeleton rows={SKELETON_ROWS} size="dense" label={t('Loading connections')} className="px-4 py-2" />
+          <TableRowsSkeleton rows={SKELETON_ROWS} columns={4} label={t('Loading connections')} />
         ) : groups.length === 0 ? (
           <div className="px-4 py-3 text-xs text-muted-foreground">{t('No connections yet.')}</div>
         ) : (
@@ -197,19 +192,23 @@ function FullConnectionRow({ row, count, blocked, busy, anyBusy, onToggleBlock }
   onToggleBlock: () => void
 }) {
   const verdictText = connectionVerdictWord(row.verdict)
-  const detail = row.verdict === 'allowed' ? formatBytes(row.bytes) : whyWords(row.why ?? '', row.preset)
+  const detail = row.verdict === 'allowed' ? sizeText(row.bytes) : whyWords(row.why ?? '', row.preset)
   const canToggle = Boolean(normalizeConnectionHost(row.host))
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs sm:px-4">
       <div className="flex min-w-0 flex-1 items-center gap-2.5">
-        <Dot tone={CONNECTION_TONE[row.verdict]} aria-label={verdictText} />
+        <Dot tone={CONNECTION_TONE[row.verdict]} hint={connectionVerdictHint(row.verdict)} aria-label={verdictText} />
         <span className="w-16 shrink-0 font-mono text-2xs text-muted-foreground tabular-nums">
           {connectionClock(row.at)}
         </span>
         <span className="min-w-0 truncate font-mono text-foreground">
           <VisibleText text={connectionHostName(row)} />
         </span>
-        {count > 1 ? <span className="shrink-0 text-muted-foreground tabular-nums">×{count}</span> : null}
+        {count > 1 ? (
+          <Hint text={t('The same connection, this many times in a row')}>
+            <span className="shrink-0 text-muted-foreground tabular-nums">×{count}</span>
+          </Hint>
+        ) : null}
         {row.preset ? (
           <Badge variant="secondary" size="sm"><VisibleText text={row.preset} /></Badge>
         ) : null}
@@ -220,10 +219,12 @@ function FullConnectionRow({ row, count, blocked, busy, anyBusy, onToggleBlock }
         </span>
         <Badge variant={VERDICT_BADGE[row.verdict]} size="sm">{verdictText}</Badge>
         {canToggle ? (
+          <Hint wrap text={blockHint(blocked)}>
           <Button size="micro" variant="outline" disabled={anyBusy} onClick={onToggleBlock}>
             {busy ? <Spinner size="xs" /> : null}
             {blocked ? t('Unblock') : t('Block')}
           </Button>
+          </Hint>
         ) : null}
       </div>
     </div>

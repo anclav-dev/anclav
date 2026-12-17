@@ -12,10 +12,30 @@ use thiserror::Error;
 
 use crate::json::{PRIVATE_FILE, private_dir};
 
+#[path = "native_host_browsers.rs"]
+mod browsers;
+#[path = "native_host_contacts.rs"]
+mod contacts;
+#[path = "native_host_copy.rs"]
+mod copy;
+#[path = "native_host_firefox.rs"]
+mod firefox;
+#[path = "native_host_retired.rs"]
+mod retired;
 #[path = "native_host_status.rs"]
 mod status;
+#[path = "native_host_targets.rs"]
+mod targets;
 
+pub use browsers::{BROWSER_APPS, BrowserApp, browser_app, browser_of_exe};
+pub use contacts::{
+    CONTACT_REFRESH_SECS, CONTACTS_FILE, ExtensionContact, extension_contacts, record_extension_contact,
+};
+pub use copy::{EXTENSION_COPY_DIR, ExtensionCopy, extension_copy_version, sync_extension_copy};
+pub use firefox::{FIREFOX_ID_FILE, firefox_addon_id};
+pub use retired::{RETIRED_FIREFOX_IDS, retire_firefox_ids};
 pub use status::{BrowserHostStatus, owned_manifests, status_in};
+pub use targets::{BrowserKind, HostTarget, TARGETS};
 
 /// Native Messaging host identifier registered with desktop browsers.
 pub const HOST_NAME: &str = "app.anclav.transfer";
@@ -23,8 +43,6 @@ pub const HOST_NAME: &str = "app.anclav.transfer";
 pub const MANIFEST_FILE: &str = "app.anclav.transfer.json";
 /// Wrapper script filename inside `ANCLAV_HOME` (browsers cannot pass args in `"path"`).
 pub const WRAPPER_FILE: &str = "native-host";
-/// Default Firefox add-on ID matching `extensions/session-transfer/manifest.firefox.json`.
-pub const DEFAULT_FIREFOX_ID: &str = "transfer@anclav.dev";
 /// Deterministic Chromium extension ID derived from `"key"` in `extensions/session-transfer/manifest.json`.
 pub const DEFAULT_CHROME_ID: &str = "cldmgddemipohbgefdbgjdemdgcoedcc";
 
@@ -47,57 +65,15 @@ pub enum NativeHostError {
     InvalidFirefoxId,
     #[error("invalid native host path: {0}")]
     InvalidPath(String),
+    #[error(
+        "the file keeping this computer's Firefox add-on id is damaged: remove {}, then install the \
+         browser helper again and load the extension anew",
+        .0.display()
+    )]
+    DamagedIdFile(PathBuf),
     #[error(transparent)]
     Io(#[from] io::Error),
 }
-
-/// Browser manifest schema flavour.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BrowserKind {
-    Chrome,
-    Firefox,
-}
-
-/// One browser's user-level `NativeMessagingHosts` directory relative to `$HOME`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct HostTarget {
-    pub id: &'static str,
-    pub label: &'static str,
-    pub kind: BrowserKind,
-    pub rel_dir: &'static str,
-}
-
-const fn tgt(id: &'static str, label: &'static str, kind: BrowserKind, rel_dir: &'static str) -> HostTarget {
-    HostTarget {
-        id,
-        label,
-        kind,
-        rel_dir,
-    }
-}
-
-#[cfg(target_os = "macos")]
-const TARGET_DIRS: [&str; 4] = [
-    "Library/Application Support/Google/Chrome/NativeMessagingHosts",
-    "Library/Application Support/BraveSoftware/Brave-Browser/NativeMessagingHosts",
-    "Library/Application Support/Chromium/NativeMessagingHosts",
-    "Library/Application Support/Mozilla/NativeMessagingHosts",
-];
-#[cfg(not(target_os = "macos"))]
-const TARGET_DIRS: [&str; 4] = [
-    ".config/google-chrome/NativeMessagingHosts",
-    ".config/BraveSoftware/Brave-Browser/NativeMessagingHosts",
-    ".config/chromium/NativeMessagingHosts",
-    ".mozilla/native-messaging-hosts",
-];
-
-/// Supported desktop browser targets in canonical UI display order.
-pub const TARGETS: &[HostTarget] = &[
-    tgt("chrome", "Google Chrome", BrowserKind::Chrome, TARGET_DIRS[0]),
-    tgt("brave", "Brave", BrowserKind::Chrome, TARGET_DIRS[1]),
-    tgt("chromium", "Chromium", BrowserKind::Chrome, TARGET_DIRS[2]),
-    tgt("firefox", "Firefox", BrowserKind::Firefox, TARGET_DIRS[3]),
-];
 
 /// Summary of what [`install_in`] wrote.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -157,7 +133,11 @@ fn is_email_addon_id(id: &str) -> bool {
 }
 
 /// Installs the wrapper script under `data_dir` and Native Messaging manifests under `user_home`.
-/// Chromium manifests require an explicit `chrome_id`; Firefox uses `firefox_id` or [`DEFAULT_FIREFOX_ID`].
+/// Chromium manifests require an explicit `chrome_id`; Firefox lets in `firefox_id`, or by
+/// default only this data directory's own id ([`firefox_addon_id`]), never a fixed one.
+/// Each manifest lets in exactly the id asked for and the one anclav's own copy of the
+/// extension carries ([`DEFAULT_CHROME_ID`], this data directory's Firefox id), so the
+/// copy in use is never cut off and nothing else stays let in from an earlier install.
 pub fn install_in(
     user_home: &Path,
     data_dir: &Path,
@@ -165,49 +145,69 @@ pub fn install_in(
     chrome_id: Option<&str>,
     firefox_id: Option<&str>,
 ) -> Result<InstallReport, NativeHostError> {
+    install_for(user_home, data_dir, anclav_exe, (chrome_id, firefox_id), &[])
+}
+
+/// [`install_in`] for the targets written always, those whose browser has its
+/// data folder here, and the targets in `also` (browsers the app found
+/// installed, which may not have made that folder yet).
+pub fn install_for(
+    user_home: &Path,
+    data_dir: &Path,
+    anclav_exe: &Path,
+    (chrome_id, firefox_id): (Option<&str>, Option<&str>),
+    also: &[&str],
+) -> Result<InstallReport, NativeHostError> {
     require_abs(user_home, "user home path")?;
     require_abs(data_dir, "data directory path")?;
     if let Some(cid) = chrome_id {
         validate_chrome_id(cid)?;
     }
-    let ff_id = firefox_id.unwrap_or(DEFAULT_FIREFOX_ID);
-    validate_firefox_id(ff_id)?;
+    let own_ff = firefox_addon_id(data_dir)?;
+    let ff_id = firefox_id.unwrap_or(&own_ff).to_owned();
+    validate_firefox_id(&ff_id)?;
 
-    let resolved = anclav_exe
-        .canonicalize()
-        .unwrap_or_else(|_| anclav_exe.to_path_buf());
-    let exe_str = validate_abs_utf8(&resolved, "anclav binary path")?;
+    let script = wrapper_script(anclav_exe)?;
     private_dir(data_dir).map_err(|e| io_err(&e, "create", data_dir))?;
 
     let wrapper = data_dir.join(WRAPPER_FILE);
     let wrapper_str = validate_abs_utf8(&wrapper, "native host wrapper path")?;
-    let script = format!(
-        "#!/bin/sh\nexec '{}' native-host\n",
-        exe_str.replace('\'', "'\\''")
-    );
     atomic_write(&wrapper, script.as_bytes(), WRAPPER_MODE)?;
 
     let mut manifests = Vec::new();
     for target in TARGETS {
-        let Some(id) = (match target.kind {
-            BrowserKind::Chrome => chrome_id,
-            BrowserKind::Firefox => Some(ff_id),
+        let (Some(id), own) = (match target.kind {
+            BrowserKind::Chrome => (chrome_id, DEFAULT_CHROME_ID),
+            BrowserKind::Firefox => (Some(ff_id.as_str()), own_ff.as_str()),
         }) else {
             continue;
         };
         let dir = user_home.join(target.rel_dir);
+        let used_here = dir.parent().is_some_and(Path::is_dir);
+        if !(target.always || used_here || also.contains(&target.id)) {
+            continue;
+        }
         fs::create_dir_all(&dir).map_err(|e| io_err(&e, "create", &dir))?;
         let path = dir.join(MANIFEST_FILE);
-        let (key, allowed) = match target.kind {
-            BrowserKind::Chrome => ("allowed_origins", format!("{CHROME_ORIGIN_PREFIX}{id}/")),
-            BrowserKind::Firefox => ("allowed_extensions", id.to_owned()),
+        let mut ids = vec![id.to_owned()];
+        if own != id {
+            ids.push(own.to_owned());
+        }
+        let (key, allowed): (_, Vec<String>) = match target.kind {
+            BrowserKind::Chrome => (
+                "allowed_origins",
+                ids.iter()
+                    .map(|i| format!("{CHROME_ORIGIN_PREFIX}{i}/"))
+                    .collect(),
+            ),
+            BrowserKind::Firefox => ("allowed_extensions", ids),
         };
         let body = json!({
             "name": HOST_NAME,
             "description": HOST_DESCRIPTION,
             "path": wrapper_str,
             "type": "stdio",
-            key: [allowed],
+            key: allowed,
         });
         let mut text =
             serde_json::to_string_pretty(&body).map_err(|e| NativeHostError::Io(io::Error::other(e)))?;
@@ -218,12 +218,63 @@ pub fn install_in(
     Ok(InstallReport { wrapper, manifests })
 }
 
-/// Removes installed manifests under `user_home` and the wrapper script under `data_dir`.
+/// The wrapper's text: runs the command line at `anclav_exe` as the native host.
+fn wrapper_script(anclav_exe: &Path) -> Result<String, NativeHostError> {
+    let resolved = anclav_exe
+        .canonicalize()
+        .unwrap_or_else(|_| anclav_exe.to_path_buf());
+    let exe_str = validate_abs_utf8(&resolved, "anclav binary path")?;
+    Ok(format!(
+        "#!/bin/sh\nexec '{}' native-host\n",
+        exe_str.replace('\'', "'\\''")
+    ))
+}
+
+/// The command line an installed wrapper under `data_dir` runs, when the
+/// wrapper is one anclav wrote (`None`: none installed, or not in that form).
+#[must_use]
+pub fn wrapper_target(data_dir: &Path) -> Option<PathBuf> {
+    let meta = fs::symlink_metadata(data_dir.join(WRAPPER_FILE)).ok()?;
+    if !meta.is_file() {
+        return None;
+    }
+    let text = fs::read_to_string(data_dir.join(WRAPPER_FILE)).ok()?;
+    let quoted = text
+        .strip_prefix("#!/bin/sh\nexec '")?
+        .strip_suffix("' native-host\n")?;
+    Some(PathBuf::from(quoted.replace("'\\''", "'")))
+}
+
+/// Points the installed wrapper under `data_dir` at `anclav_exe`; the caller
+/// decides that the one it runs now is stale (nothing installed: nothing written).
+pub fn rewrite_wrapper(data_dir: &Path, anclav_exe: &Path) -> Result<bool, NativeHostError> {
+    if fs::symlink_metadata(data_dir.join(WRAPPER_FILE)).is_err() {
+        return Ok(false);
+    }
+    let script = wrapper_script(anclav_exe)?;
+    atomic_write(&data_dir.join(WRAPPER_FILE), script.as_bytes(), WRAPPER_MODE)?;
+    Ok(true)
+}
+
+/// Takes the wrapper under `data_dir` out (the browsers' manifests stay and
+/// show the host as broken until it is installed again).
+pub fn remove_wrapper(data_dir: &Path) -> io::Result<bool> {
+    match fs::remove_file(data_dir.join(WRAPPER_FILE)) {
+        Ok(()) => Ok(true),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+/// Removes installed manifests under `user_home`, and the wrapper script and the
+/// record of the browsers the extension talked from under `data_dir`.
 pub fn uninstall_in(user_home: &Path, data_dir: &Path) -> Result<UninstallReport, NativeHostError> {
     let mut candidates = existing_manifests(user_home);
-    let wrapper = data_dir.join(WRAPPER_FILE);
-    if wrapper.symlink_metadata().is_ok() {
-        candidates.push(wrapper);
+    for own in [WRAPPER_FILE, CONTACTS_FILE] {
+        let path = data_dir.join(own);
+        if path.symlink_metadata().is_ok() {
+            candidates.push(path);
+        }
     }
     for path in &candidates {
         if let Err(e) = fs::remove_file(path)

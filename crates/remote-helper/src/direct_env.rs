@@ -20,11 +20,11 @@ use anclav_vmm_protocol::SSH_SOCKET;
 use anyhow::{Context, Result};
 
 use crate::direct_daemon::DirectConfig;
+use crate::direct_tagged::{append_tagged_line, forget_authorized_key, strip_tagged_line};
 use crate::machine::private_dir;
 
 const PRIVATE_FILE: u32 = 0o600;
 const SHELL_RC_TAG: &str = "# anclav-direct-env:";
-const AUTH_KEY_TAG: &str = "# anclav-direct-key:";
 
 /// Writes `~/.config/anclav/env-<id>.sh` with ONLY dummy proxy tokens + loopback
 /// `*_BASE_URL` pointers (never real API keys) and ensures a single tagged source
@@ -69,30 +69,6 @@ pub fn write_env_file(home: &Path, id: &str, cfg: &DirectConfig, proxy_port: u16
     Ok(())
 }
 
-/// Ensures the profile's own SSH public key is present in `~/.ssh/authorized_keys`
-/// under `# anclav-direct-key:<id>` so Terminal, Cursor, and VS Code authenticate
-/// over the forwarded `ssh.sock` without ever exposing the server's master key.
-pub fn install_authorized_key(home: &Path, id: &str, pubkey: &str) -> Result<()> {
-    let trimmed = pubkey.trim();
-    if trimmed.is_empty() || trimmed.contains('\n') || trimmed.contains('\r') {
-        return Ok(());
-    }
-    let ssh_dir = home.join(".ssh");
-    private_dir(&ssh_dir)?;
-    let path = ssh_dir.join("authorized_keys");
-    let marker = format!("{AUTH_KEY_TAG}{id}");
-    let mut lines: Vec<String> = fs::read_to_string(&path)
-        .unwrap_or_default()
-        .lines()
-        .filter(|l| !l.contains(&marker))
-        .map(str::to_owned)
-        .collect();
-    lines.push(format!("{trimmed} {marker}"));
-    let mut body = lines.join("\n");
-    body.push('\n');
-    write_private_atomic(&path, body.as_bytes())
-}
-
 /// Removes ONLY `anclav`-managed env file, its tagged lines in `~/.bashrc` /
 /// `~/.profile`, and its tagged key line in `~/.ssh/authorized_keys`.
 pub fn cleanup_env_file(home: &Path, id: &str) {
@@ -101,8 +77,7 @@ pub fn cleanup_env_file(home: &Path, id: &str) {
     for rc in [".bashrc", ".profile"] {
         strip_tagged_line(&home.join(rc), &env_marker);
     }
-    let key_marker = format!("{AUTH_KEY_TAG}{id}");
-    strip_tagged_line(&home.join(".ssh/authorized_keys"), &key_marker);
+    forget_authorized_key(home, id);
 }
 
 /// Binds `<run>/ssh.sock` (mode `0600`) and relays connections to the VPS's local
@@ -171,34 +146,6 @@ fn write_private_atomic(path: &Path, data: &[u8]) -> Result<()> {
         .write_all(data)?;
     fs::rename(&tmp, path)?;
     Ok(())
-}
-
-fn append_tagged_line(path: &Path, marker: &str, line: &str) {
-    let existing = fs::read_to_string(path).unwrap_or_default();
-    if existing.contains(marker) {
-        return;
-    }
-    let mut next = existing;
-    if !next.is_empty() && !next.ends_with('\n') {
-        next.push('\n');
-    }
-    next.push_str(line);
-    let _ = fs::write(path, next);
-}
-
-fn strip_tagged_line(path: &Path, marker: &str) {
-    let Ok(content) = fs::read_to_string(path) else {
-        return;
-    };
-    if !content.contains(marker) {
-        return;
-    }
-    let filtered: Vec<&str> = content.lines().filter(|l| !l.contains(marker)).collect();
-    let mut next = filtered.join("\n");
-    if !next.is_empty() {
-        next.push('\n');
-    }
-    let _ = fs::write(path, next);
 }
 
 /// Active reverse-forwarded host Vault proxy Unix socket path (updated atomically by host).

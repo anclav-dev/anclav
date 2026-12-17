@@ -48,4 +48,29 @@ export async function userPress(element: Element): Promise<void> {
   })
 }
 
+/** The main words of the hover hint on `element` (`shared/ui/hint.tsx`),
+ *  without its grey second line and keycap: the pointer rests on it, the hint
+ *  opens, its text is read and the pointer leaves. Empty when none opens. */
+export async function hintText(element: Element, timeout = 2000): Promise<string> {
+  await act(async () => {
+    fireEvent.pointerEnter(element, { pointerType: 'mouse' })
+    fireEvent.mouseEnter(element)
+    fireEvent.mouseMove(element)
+  })
+  const end = Date.now() + timeout
+  let text = ''
+  while (!text && Date.now() < end) {
+    await act(() => new Promise<void>(resolve => { setTimeout(resolve, 50) }))
+    const popup = document.querySelector('[data-slot="tooltip-popup"][data-open]')?.cloneNode(true)
+    if (!(popup instanceof Element)) continue
+    popup.querySelectorAll('[data-slot="tooltip-hint"], [data-slot="tooltip-shortcut"]').forEach(part => part.remove())
+    text = popup.textContent ?? ''
+  }
+  await act(async () => {
+    fireEvent.pointerLeave(element, { pointerType: 'mouse' })
+    fireEvent.mouseLeave(element)
+  })
+  return text
+}
+
 export { act, fireEvent, h, screen, waitFor, within }

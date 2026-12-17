@@ -23,7 +23,11 @@ fn written(dir: &Path) -> Layout {
         ServerUser::try_from("me").unwrap(),
         ServerKey::Own(KeyName::try_from("id_ed25519").unwrap()),
     );
-    FsServers::new(layout.clone()).save(&server).unwrap();
+    let servers = FsServers::new(layout.clone());
+    servers.save(&server).unwrap();
+    // A server's Tor state (and its machines' links' own), and a change run once.
+    fs::create_dir_all(servers.tor_state(&server.id).join("state")).unwrap();
+    crate::run_once(&layout, "x-1", || Ok::<(), String>(())).unwrap();
     let proxies = FsProxyStore::new(layout.clone());
     let _proxy_lock = proxies.lock().unwrap();
     proxies
@@ -102,6 +106,8 @@ fn only_the_entries_anclav_writes_are_its_own() {
         found.data.contains(&layout.home().join("server-autostart.lock")),
         "{found:?}"
     );
+    assert!(found.data.contains(&layout.home().join("servers")), "{found:?}");
+    assert!(found.data.contains(&layout.home().join("done")), "{found:?}");
     assert!(
         found.app.is_empty(),
         "a data directory not the platform's has no app places"
@@ -232,4 +238,32 @@ fn an_in_progress_image_download_folder_is_anclavs_own() {
     fs::write(layout.image_downloads(), "mine").unwrap();
     let found = Footprint::with(&layout, &d.path().join("home"), None).unwrap();
     assert!(found.not_ours.contains(&layout.images()), "{found:?}");
+}
+
+#[test]
+fn the_firefox_id_and_the_extension_copy_are_anclavs_own() {
+    let d = tempfile::tempdir().unwrap();
+    let layout = written(d.path());
+    let home = layout.home();
+    let id = crate::native_host::firefox_addon_id(home).unwrap();
+    assert!(id.starts_with('{'), "{id}");
+    let copy = home.join(EXTENSION_COPY_DIR);
+    fs::create_dir_all(copy.join("firefox/_locales/en")).unwrap();
+    fs::create_dir_all(copy.join("icons")).unwrap();
+    for f in [
+        "manifest.json",
+        "popup.html",
+        "popup.css",
+        "background.js",
+        "README.md",
+    ] {
+        fs::write(copy.join(f), "x").unwrap();
+    }
+    let found = Footprint::with(&layout, &d.path().join("home"), None).unwrap();
+    assert!(found.data.contains(&home.join(FIREFOX_ID_FILE)), "{found:?}");
+    assert!(found.data.contains(&copy), "{found:?}");
+    // Something of the person's in it keeps the folder.
+    fs::write(copy.join("notes.txt"), "mine").unwrap();
+    let found = Footprint::with(&layout, &d.path().join("home"), None).unwrap();
+    assert!(found.not_ours.contains(&copy), "{found:?}");
 }

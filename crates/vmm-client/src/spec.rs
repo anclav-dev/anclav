@@ -5,7 +5,7 @@ use std::io::Read;
 use std::path::Path;
 
 use anclav_app::{BootEntry, BootMode, BootPlan, HostBuildPlan, IdlePolicy, ProjectPlan};
-use anclav_domain::{Arch, EntryConfig, EntryRoute, IMAGE_MANIFEST};
+use anclav_domain::{Arch, BootAccounts, EntryConfig, EntryRoute, IMAGE_MANIFEST};
 use anclav_guest_protocol::GuestDevice;
 use anclav_vmm_protocol::{
     BlockedName, DiskSpec, HostBuildSpec, JournalSpec, KernelFormat, KernelSpec, NetworkEntrySpec,
@@ -106,7 +106,10 @@ fn entry_spec(entry: &BootEntry) -> NetworkEntrySpec {
             port: *port,
             isolation: isolation.clone(),
         },
-        BootEntry::UnixSocks5(path) => NetworkEntrySpec::UnixSocks5 { path: path.clone() },
+        BootEntry::UnixSocks5 { socket, server } => NetworkEntrySpec::UnixSocks5 {
+            path: socket.clone(),
+            server: server.clone(),
+        },
         BootEntry::WireGuard(w) => {
             let (EntryRoute::WireGuard(pub_wg), _) = EntryConfig::WireGuard(w.clone()).split() else {
                 unreachable!()
@@ -159,6 +162,7 @@ pub fn vm_spec_for_arch(plan: &BootPlan, host_markers: Vec<String>, arch: Arch) 
         },
         network: NetworkSpec {
             exit: plan.network.exit.public(),
+            exit_link: plan.network.exit_link,
             entry: entry_spec(&plan.network.entry),
             exit_pin: plan.network.exit_pin.clone(),
             addressing: plan.network.addressing,
@@ -192,6 +196,12 @@ pub fn vm_spec_for_arch(plan: &BootPlan, host_markers: Vec<String>, arch: Arch) 
         } else {
             Vec::new()
         },
+        records: plan.records.clone(),
+        accounts: if plan.mode == BootMode::Run {
+            g.accounts.clone()
+        } else {
+            BootAccounts::default()
+        },
     }
 }
 
@@ -212,6 +222,8 @@ fn host_build_spec(hb: &HostBuildPlan) -> HostBuildSpec {
         cargo_home_readonly: hb.cargo_home_readonly.clone(),
         rustup_home_readonly: hb.rustup_home_readonly.clone(),
         tool_search_path: hb.tool_search_path.clone(),
+        // The developer directory, `xcrun` and rustup's programs only.
+        tool_dirs: Vec::new(),
     }
 }
 

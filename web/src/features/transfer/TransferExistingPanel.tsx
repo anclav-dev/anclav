@@ -2,7 +2,7 @@
    side-by-side fingerprint & exit comparison table, readiness guidance, fingerprint
    alignment switch, and Import CTA. */
 import { useState } from 'react'
-import { AlertTriangleIcon, ArrowRightLeftIcon, PlayIcon, RotateCwIcon, SlidersHorizontalIcon } from 'lucide-react'
+import { AlertTriangleIcon, ArrowRightLeftIcon, RotateCwIcon, SlidersHorizontalIcon } from 'lucide-react'
 
 import {
   api, type PendingTransferDetail, type TransferProfileSnapshot,
@@ -17,33 +17,41 @@ import { showError } from '~/shared/ui/error-toast'
 import { OptionSelect } from '~/shared/ui/option-select'
 import { SettingsFooter, SettingsNote, SettingsRow, SettingsSection } from '~/shared/ui/settings/settings-layout'
 import { Spinner } from '~/shared/ui/spinner'
+import { StartButton } from '~/shared/ui/start-button'
 import { Switch } from '~/shared/ui/switch'
 import { VisibleText } from '~/shared/ui/visible-text'
 
 import { compareTransferToProfile, formatExitSummary, type CompareStatus } from './transfer-compare'
+import { Hint } from '~/shared/ui/hint'
 
 function statusIndicator(status: CompareStatus) {
   if (status === 'match') {
     return (
-      <span className="inline-flex items-center justify-end gap-1.5 text-xs text-muted-foreground">
-        <Dot tone="ok" aria-hidden />
-        {t('Match')}
-      </span>
+      <Hint text={t('The same as in the browser the logins came from')}>
+        <span className="inline-flex items-center justify-end gap-1.5 text-xs text-muted-foreground">
+          <Dot tone="ok" aria-hidden />
+          {t('Match')}
+        </span>
+      </Hint>
     )
   }
   if (status === 'differs') {
     return (
-      <span className="inline-flex items-center justify-end gap-1.5 text-xs text-foreground">
-        <Dot tone="attention" aria-hidden />
-        {t('Differs')}
-      </span>
+      <Hint text={t('Not the same as the source browser; sites may notice and ask you to sign in again')}>
+        <span className="inline-flex items-center justify-end gap-1.5 text-xs text-foreground">
+          <Dot tone="attention" aria-hidden />
+          {t('Differs')}
+        </span>
+      </Hint>
     )
   }
   return (
-    <span className="inline-flex items-center justify-end gap-1.5 text-xs text-muted-foreground">
-      <Dot tone="off" aria-hidden />
-      {t('Unknown')}
-    </span>
+    <Hint text={t('The source browser did not tell this')}>
+      <span className="inline-flex items-center justify-end gap-1.5 text-xs text-muted-foreground">
+        <Dot tone="off" aria-hidden />
+        {t('Unknown')}
+      </span>
+    </Hint>
   )
 }
 
@@ -157,10 +165,9 @@ function ReadinessAlert({ profile, onOpenProfile }: {
                 : t('Start this machine before importing cookies.')}
             </span>
             {profile.state === 'stopped' || profile.state === 'failed' ? (
-              <Button size="xs" variant="outline" disabled={busy !== null} onClick={start}>
-                {busy === 'start' ? <Spinner /> : <PlayIcon aria-hidden />}
+              <StartButton size="xs" variant="outline" busy={busy === 'start'} disabled={busy !== null} onClick={start}>
                 {t('Start machine')}
-              </Button>
+              </StartButton>
             ) : null}
           </span>
         </AlertDescription>

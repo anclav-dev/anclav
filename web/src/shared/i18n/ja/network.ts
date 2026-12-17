@@ -64,10 +64,6 @@ export const jaNetwork: Record<string, string> = {
   'The exit does not let it reach {host}: the agent cannot work': '出口から {host} に到達できないためエージェントは動作できません',
   // Shared proxy library, quick-paste bar, and bulk import.
   'Proxies': 'プロキシ',
-  'Quick proxy': 'クイックプロキシ',
-  'Paste a proxy or pick from saved…': 'プロキシを貼り付けるか保存済みから選択…',
-  'Paste one line to apply immediately, paste a list to bulk import, or pick a saved proxy.':
-    '1 行貼り付けると即座に適用され、複数行なら一括インポートできます。保存済みプロキシも選べます。',
   'Proxy saved': 'プロキシを保存しました',
   'No saved proxies yet': '保存済みプロキシはまだありません',
   'No matching saved proxies': '一致する保存済みプロキシはありません',
@@ -117,7 +113,6 @@ export const jaNetwork: Record<string, string> = {
   'Entry hop': 'エントリーホップ',
   'Loading entry hop': 'エントリーホップを読み込み中',
   'Entry type': 'エントリー種別',
-  'Entry address': 'エントリーアドレス',
   'Inherit default': 'デフォルトを継承',
   'Choose .conf…': '.conf を選択…',
   'SSH server': 'SSH サーバー',
@@ -138,6 +133,8 @@ export const jaNetwork: Record<string, string> = {
     '各プロファイルのプロキシ接続を初段ホップ経由にし、プロキシ事業者に実 IP を見せないようにします。エントリーが切れるとフェイルクローズで遮断します。',
   'Entry hops apply to HTTP and SOCKS5 proxy exits; a WireGuard exit cannot be chained over a TCP entry hop.':
     'エントリーホップは HTTP / SOCKS5 プロキシ出口に適用されます。WireGuard 出口は TCP エントリーホップ上に連結できません。',
+  'The default entry hop applies only to profiles on this computer; this profile connects from its server. Choose Custom to give it an entry hop of its own.':
+    'デフォルトのエントリーホップはこのコンピューター上のプロファイルにのみ適用されます。このプロファイルはサーバーから接続します。独自のエントリーホップを使うには「カスタム」を選んでください。',
   'Your proxy provider will not see your real IP when an entry hop is active. Current default: {current}.':
     'エントリーホップが有効な間、プロキシ事業者には実 IP が見えません。現在のデフォルト：{current}。',
   'Routes this profile’s proxy connection through a first hop so the proxy provider does not see your real IP. Applies on the next start.':
@@ -153,6 +150,7 @@ export const jaNetwork: Record<string, string> = {
     '出口の IP または国が予期せず変化した場合、ネットワークを一時停止します。',
   'Exit changed — network paused': '出口が変化しました — ネットワークを一時停止中',
   'Verifying pinned exit': '固定した出口を確認中',
+  'Finding the exit’s address': '出口のアドレスを確認中',
   'Exit IP changed — network paused': '出口 IP が変化しました — ネットワークを一時停止中',
   'Exit country changed — network paused': '出口の国が変化しました — ネットワークを一時停止中',
   'Accept new exit': '新しい出口を承認',
@@ -218,7 +216,6 @@ export const jaNetwork: Record<string, string> = {
   'Blocked {host}': '{host} をブロックしました',
   'Unblocked {host}': '{host} のブロックを解除しました',
   'Forwarded ports': '転送済みポート',
-  'Copy URL': 'URL をコピー',
   '{n} port|{n} ports': '{n} ポート',
   'Remove failed ({n})': '失敗を削除 ({n})',
   'Removed {n} failed proxy|Removed {n} failed proxies': '失敗したプロキシを {n} 件削除しました',
@@ -276,8 +273,6 @@ export const jaNetwork: Record<string, string> = {
   'Run check': 'チェックを実行',
   // Native SSH Proxy exit (ADR 0034).
   'SSH Proxy': 'SSH プロキシ',
-  'Local proxies on 127.0.0.1 (for example, ssh -D or a local proxy client) are also supported.':
-    '127.0.0.1 のローカルプロキシ（ssh -D やローカルプロキシクライアントなど）にも対応しています。',
   'Traffic tunnels through an SSH server using an isolated local SOCKS5 forward.':
     '隔離されたローカル SOCKS5 転送を使い、SSH サーバー経由で通信します。',
   'Entry hops apply to HTTP and SOCKS5 proxy exits; an SSH Proxy exit connects through its SSH server directly.':
@@ -293,9 +288,10 @@ export const jaNetwork: Record<string, string> = {
     'ホスト、ユーザー、固定済みホスト鍵を入力します。サーバーの秘密鍵は anclav の外へ出ません。',
   'Private key': '秘密鍵',
   'Load from file': 'ファイルから読み込む',
-  'Using key from {server} ({source})': '{server} の鍵を使用中（{source}）',
-  'Using key from saved server (paste to replace)': '保存済みサーバーの鍵を使用中（貼り付けて置き換え）',
+  'A new key for tunnels only will be allowed on {server}': '{server} にトンネル専用の新しい鍵を許可します',
+  'A key for tunnels only is made on save (paste to replace)': '保存時にトンネル専用の鍵を作成します（貼り付けて置き換え）',
   'Saved key kept (paste to replace)': '保存済みの鍵を維持（貼り付けて置き換え）',
+  'Key loaded from {file} (paste to replace)': '{file} から鍵を読み込み済み（貼り付けて置き換え）',
   'Passphrase (optional)': 'パスフレーズ（任意）',
   'Saved passphrase kept': '保存済みのパスフレーズを維持',
   'Saved passphrase will be cleared on save.': '保存時に既存のパスフレーズは削除されます。',
@@ -329,5 +325,24 @@ export const jaNetwork: Record<string, string> = {
   'The SSH address format is not valid.': 'SSH アドレスの形式が正しくありません。',
   'Could not fetch the SSH host key from this server. Check the host, port, and network.':
     'このサーバーから SSH ホスト鍵を取得できませんでした。ホスト、ポート、ネットワークを確認してください。',
+  'The key file you picked is no longer kept. Load it from the file again.': '選択した鍵ファイルはもう保持されていません。もう一度ファイルから読み込んでください。',
   'The SSH Proxy configuration is not valid.': 'SSH プロキシの設定が正しくありません。',
+  'Tor is not recommended for AI agents':
+    'AI エージェントに Tor はおすすめしません',
+  'Choose Tor': 'Tor を選択',
+  'Many AI agent services block or flag sign-ins through Tor, and the account may be limited. Working through Tor is also much slower. For agents, a proxy or WireGuard is better.':
+    '多くの AI エージェントのサービスは Tor 経由のサインインをブロックしたり警告対象にしたりするため、アカウントが制限されることがあります。Tor 経由の作業はかなり遅くもなります。エージェントにはプロキシか WireGuard の方が適しています。',
+  'The machine takes the new exit when it starts again. Projects are kept.':
+    'マシンは次に起動したときに新しい出口を使います。プロジェクトはそのまま残ります。',
+  'The SSH exit’s server stays with the computer it came from: if it is one of your servers here, pick it again in the profile’s Network after the import.':
+    'SSH 出口のサーバーは元のコンピューターに残ります。ここでもあなたのサーバーなら、インポート後にプロファイルの「ネットワーク」で選び直してください。',
+  'Proxy protocol': 'プロキシプロトコル',
+  'Detecting…': '検出中…',
+  'From URL ({kind})': 'URL から取得（{kind}）',
+  'Choose SOCKS5 or HTTP above to save it anyway.': 'そのまま保存するには、上で SOCKS5 または HTTP を選んでください。',
+  'Could not detect proxy protocol ({reason}). {action}': 'プロキシプロトコルを検出できませんでした（{reason}）。{action}',
+  'Could not detect proxy protocol. {action}': 'プロキシプロトコルを検出できませんでした。{action}',
+  'Local proxies cannot be auto-detected here. {action}': 'ローカルプロキシはここでは自動検出できません。{action}',
+  '{reason}. {action}': '{reason}。{action}',
+  'Add proxy': 'プロキシを追加',
 }

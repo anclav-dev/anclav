@@ -2,20 +2,14 @@
 //! (`Exit::Ssh`, ADR 0034). Saved private keys and passphrases are resolved
 //! inside Rust and never returned to the `WebView`.
 
-use std::io::Read as _;
-#[cfg(unix)]
-use std::os::unix::fs::OpenOptionsExt as _;
-use std::path::{Path, PathBuf};
-
-use anclav_app::{AppError, ServerVault};
+use anclav_app::{AppError, ExitFor, ExitKey, ProbeFrom, keyscan_on_server, ssh_exit_probe_from};
 use anclav_domain::{
-    DEFAULT_SSH_PORT, Exit, MAX_SSH_PRIVATE_KEY_BYTES, ProxyNames, PublicSshExit, Server, ServerKey, SshExit,
-    SshExitError, validate_ssh_host, validate_ssh_host_key, validate_ssh_port, validate_ssh_private_key,
+    DEFAULT_SSH_PORT, Exit, Location, ProxyNames, PublicSshExit, Server, ServerHost, SshExit, SshExitError,
+    validate_ssh_host, validate_ssh_port,
 };
 use anclav_net::SshTunnelError;
 use serde::Serialize;
 use tauri::AppHandle;
-use zeroize::Zeroizing;
 
 use crate::core::Core;
 use crate::dialogs;
@@ -23,15 +17,8 @@ use crate::error::{Code, CommandError, CommandResult};
 use crate::exits::ExitInput;
 use crate::off_main;
 use crate::servers::server_id;
+use crate::ssh_exit_files::{read_pinned_server_host_key, read_ssh_private_key_file};
 use crate::views::ExitView;
-
-/// Never blocks on a FIFO. Symlinks are followed on purpose: the person picks
-/// the file, and dotfile managers often link `~/.ssh` keys. `libc` is linked on
-/// macOS only; `O_NONBLOCK` is `0o4000` on Linux x86_64 and arm64.
-#[cfg(target_os = "macos")]
-const OPEN_NONBLOCK: i32 = libc::O_NONBLOCK;
-#[cfg(all(unix, not(target_os = "macos")))]
-const OPEN_NONBLOCK: i32 = 0o4000;
 
 /// Public SSH proxy exit metadata serialized inside [`ExitView`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -55,8 +42,17 @@ pub struct ProbedSshHostKeyView {
     pub fingerprint: String,
 }
 
+/// A private key picked from a file: the token a save sends for it, and the
+/// file's name to show. The key itself stays in Rust (`ssh_key_picks`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PickedSshKeyView {
+    pub token: String,
+    pub label: String,
+}
+
 /// Public connection details prefilled from a saved remote server.
-/// Never carries the server's private key.
+/// Never carries a private key: the exit's own key is made when it is saved.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerSshPrefillView {
@@ -66,7 +62,6 @@ pub struct ServerSshPrefillView {
     pub user: String,
     pub host_key: Option<String>,
     pub fingerprint: Option<String>,
-    pub key_source_label: String,
 }
 
 const fn names_str(names: ProxyNames) -> &'static str {
@@ -139,102 +134,31 @@ fn non_empty(s: Option<&String>) -> Option<&str> {
     s.map(String::as_str).map(str::trim).filter(|v| !v.is_empty())
 }
 
-/// Reads a regular private-key file non-blockingly with the `MAX_SSH_PRIVATE_KEY_BYTES`
-/// cap and validates its PEM/`OpenSSH` markers.
-fn read_ssh_private_key_file(path: &Path) -> CommandResult<String> {
-    let mut options = std::fs::OpenOptions::new();
-    options.read(true);
-    #[cfg(unix)]
-    options.custom_flags(OPEN_NONBLOCK);
-    let file = options.open(path)?;
-    if !file.metadata()?.file_type().is_file() {
-        return Err(CommandError::from(&SshExitError::InvalidPrivateKey));
-    }
-    let mut bytes = Zeroizing::new(Vec::new());
-    file.take(MAX_SSH_PRIVATE_KEY_BYTES as u64 + 1)
-        .read_to_end(&mut bytes)?;
-    if bytes.len() > MAX_SSH_PRIVATE_KEY_BYTES {
-        return Err(CommandError::from(&SshExitError::InvalidPrivateKey));
-    }
-    let raw = std::mem::take(&mut *bytes);
-    let text = match String::from_utf8(raw) {
-        Ok(s) => s,
-        Err(e) => {
-            let _ = Zeroizing::new(e.into_bytes());
-            return Err(CommandError::from(&SshExitError::InvalidPrivateKey));
-        }
-    };
-    if let Err(err) = validate_ssh_private_key(&text) {
-        let _ = Zeroizing::new(text);
-        return Err(CommandError::from(&err));
-    }
-    Ok(text)
-}
-
-/// Extracts the first valid `<key-type> <base64>` host key and `SHA256` fingerprint
-/// from a server's pinned `known_hosts` file.
-fn read_pinned_server_host_key(known_hosts: &Path) -> CommandResult<Option<(String, String)>> {
-    let text = match std::fs::read_to_string(known_hosts) {
-        Ok(t) => t,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(CommandError::failed(e)),
-    };
-    for line in text.lines() {
-        let trimmed = line.trim_start();
-        if trimmed.is_empty() || trimmed.starts_with('#') || trimmed.starts_with('@') {
-            continue;
-        }
-        let mut words = trimmed.split_ascii_whitespace();
-        let (Some(_host), Some(key_type), Some(blob)) = (words.next(), words.next(), words.next()) else {
-            continue;
-        };
-        let candidate = format!("{key_type} {blob}");
-        if let Ok((canonical, fingerprint)) = validate_ssh_host_key(&candidate) {
-            return Ok(Some((canonical, fingerprint)));
-        }
-    }
-    Ok(None)
-}
-
-fn resolve_server_private_key(core: &Core, server: &Server, home: Option<&Path>) -> CommandResult<String> {
-    match &server.key {
-        ServerKey::Own(name) => {
-            let home_dir = home
-                .map(Path::to_path_buf)
-                .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
-                .ok_or_else(|| CommandError::from(&SshExitError::InvalidPrivateKey))?;
-            read_ssh_private_key_file(&home_dir.join(".ssh").join(name.as_str()))
-        }
-        ServerKey::Keychain(_) => {
-            let secrets = ServerVault::get(&*core.vault, &server.id)
-                .map_err(|err| CommandError::from(AppError::at("read the server's secrets", err)))?;
-            let key = secrets
-                .key
-                .map(|k| k.0)
-                .ok_or_else(|| CommandError::new(Code::SecretMissing))?;
-            if let Err(err) = validate_ssh_private_key(&key) {
-                let _ = Zeroizing::new(key);
-                return Err(CommandError::from(&err));
-            }
-            Ok(key)
-        }
-    }
-}
-
 /// Resolves an [`ExitInput`] with `kind == "ssh"` into a validated [`Exit::Ssh`].
+/// An exit through a saved server gets a key made for it and allowed there for
+/// tunnels only ([`anclav_app::ServersService::exit_key`]): never the server's
+/// login key, which would reach wherever the profile's machine runs.
+/// `exit_for`: where the profile's machine runs.
 pub(crate) fn resolve_ssh_exit(
     core: Option<&Core>,
     input: &ExitInput,
     current: &Exit,
+    exit_for: ExitFor,
 ) -> CommandResult<Exit> {
-    resolve_ssh_exit_with_home(core, None, input, current)
+    resolve_ssh_exit_with(core, input, current, &|core, server, current| {
+        Ok(core.servers().exit_key(&server.id, exit_for, current)?)
+    })
 }
 
-fn resolve_ssh_exit_with_home(
+/// Makes (or keeps) the key of an exit through a saved server (see
+/// [`resolve_ssh_exit`]), given the profile's exit now.
+type ExitKeyMaker<'a> = &'a dyn Fn(&Core, &Server, &Exit) -> CommandResult<ExitKey>;
+
+fn resolve_ssh_exit_with(
     core: Option<&Core>,
-    home: Option<&Path>,
     input: &ExitInput,
     current: &Exit,
+    exit_key: ExitKeyMaker<'_>,
 ) -> CommandResult<Exit> {
     let server = match non_empty(input.from_server_id.as_ref()) {
         Some(id) => {
@@ -265,7 +189,12 @@ fn resolve_ssh_exit_with_home(
     } else {
         return Err(CommandError::from(&SshExitError::InvalidHostKey));
     };
-    let inline_key = input.private_key.as_deref().filter(|k| !k.trim().is_empty());
+    let picked = crate::ssh_key_picks::picked_key(input.private_key_token.as_ref())?;
+    let inline_key = picked
+        .as_deref()
+        .map(String::as_str)
+        .or(input.private_key.as_deref())
+        .filter(|k| !k.trim().is_empty());
     let matching_existing = match current {
         Exit::Ssh(existing)
             if existing.host.eq_ignore_ascii_case(host) && existing.port == port && existing.user == user =>
@@ -274,10 +203,18 @@ fn resolve_ssh_exit_with_home(
         }
         _ => None,
     };
+    let mut user = user.to_owned();
     let (private_key, reused_existing) = if let Some(key) = inline_key {
         (key.to_owned(), false)
-    } else if let (Some(core), Some(srv)) = (core, server.as_ref()) {
-        (resolve_server_private_key(core, srv, home)?, false)
+    } else if let (Some(core), Some(srv)) = (core, server.as_ref())
+        && srv.host.as_str().eq_ignore_ascii_case(host)
+        && srv.port.get() == port
+        && srv.user.as_str() == user
+    {
+        let mut made = exit_key(core, srv, current)?;
+        user = std::mem::take(&mut made.user);
+        // Taken, not copied: what stays behind is wiped with the key's wrapper.
+        (std::mem::take(&mut made.key.0), false)
     } else if let Some(existing) = matching_existing {
         (existing.private_key.clone(), true)
     } else {
@@ -296,7 +233,21 @@ fn resolve_ssh_exit_with_home(
         Some("host") => ProxyNames::Host,
         _ => ProxyNames::Proxy,
     };
-    let ssh = SshExit::new(host, port, user, &host_key, names, private_key, passphrase)?;
+    // The kept server it goes to (picked, or at its address): its own route
+    // is then used to reach it, never this computer's address.
+    let ssh = SshExit::new(host, port, &user, &host_key, names, private_key, passphrase)?;
+    let kept = match (&server, core) {
+        (Some(srv), _) => Some(srv.id.clone()),
+        (None, Some(core)) => {
+            let svc = core.servers();
+            let pinned =
+                |id: &anclav_domain::ServerId| svc.host_key(id).ok().flatten().map(|k| k.fingerprint);
+            let all = svc.list()?;
+            anclav_app::kept_for(&all, host, port, Some(&ssh.fingerprint()), pinned).map(|s| s.id.clone())
+        }
+        (None, None) => None,
+    };
+    let ssh = ssh.at_server(kept);
     Ok(Exit::Ssh(Box::new(ssh)))
 }
 
@@ -307,10 +258,6 @@ fn server_prefill(core: &Core, id: &str) -> CommandResult<ServerSshPrefillView> 
         Some((key, fp)) => (Some(key), Some(fp)),
         None => (None, None),
     };
-    let key_source_label = match &server.key {
-        ServerKey::Own(name) => format!("~/.ssh/{name}"),
-        ServerKey::Keychain(_) => "Keychain".to_owned(),
-    };
     Ok(ServerSshPrefillView {
         server_id: server.id.to_string(),
         host: server.host.to_string(),
@@ -318,22 +265,55 @@ fn server_prefill(core: &Core, id: &str) -> CommandResult<ServerSshPrefillView> 
         user: server.user.to_string(),
         host_key,
         fingerprint,
-        key_source_label,
     })
 }
 
-/// Probes an SSH server's public host key via `ssh-keyscan` off the main thread.
+/// Probes an SSH server's public host key via `ssh-keyscan` off the main thread,
+/// from where the exit's tunnel will connect: this computer, or the server the
+/// profile (`profile_id`, or a new one placed on `server_id`) runs on. Refused,
+/// as a start would be, while the profile's entry hop is on.
 #[tauri::command]
 pub async fn probe_ssh_exit_host_key(
     app: AppHandle,
     host: String,
     port: u16,
+    profile_id: Option<String>,
+    server_id: Option<String>,
 ) -> CommandResult<ProbedSshHostKeyView> {
-    off_main::run(app, move |_, _| {
+    off_main::run(app, move |_, shared| {
         let host = host.trim();
         validate_ssh_host(host)?;
         validate_ssh_port(port)?;
-        let probed = anclav_net::probe_ssh_host_key(host, port).map_err(probe_error)?;
+        let core = &shared.core;
+        let profile = profile_id
+            .map(|id| {
+                core.profile_service()
+                    .get(&crate::views::profile_id(&id)?)
+                    .map_err(CommandError::from)
+            })
+            .transpose()?;
+        let location = server_id.map_or(Ok(Location::Local), |id| {
+            crate::servers::server_id(&id).map(Location::Server)
+        })?;
+        let from = ssh_exit_probe_from(profile.as_ref(), &location, &core.settings()?.default_entry)?;
+        let probed = match from {
+            ProbeFrom::ThisComputer => {
+                // A kept server with a route is never dialed from this computer:
+                // its pinned key (from its own check) is the one to use.
+                let all = core.servers().list()?;
+                if let Some(server) = anclav_app::routed_at(&all, host, port) {
+                    return Err(CommandError::new(Code::SshExitRouted)
+                        .with("server", server.id.as_str())
+                        .with("name", server.name.as_str()));
+                }
+                anclav_net::probe_ssh_host_key(host, port).map_err(probe_error)?
+            }
+            ProbeFrom::Server(id) => {
+                let host = ServerHost::try_from(host).map_err(|e| CommandError::from(AppError::from(e)))?;
+                let out = keyscan_on_server(&core.servers, &core.vault, &*core.remote, &id, &host, port)?;
+                anclav_net::host_key_from_keyscan(&out).map_err(probe_error)?
+            }
+        };
         Ok(ProbedSshHostKeyView {
             key_type: probed.key_type,
             host_key: probed.host_key,
@@ -344,13 +324,24 @@ pub async fn probe_ssh_exit_host_key(
 }
 
 /// Opens a native file dialog to pick an SSH private key, validates it with the
-/// `MAX_SSH_PRIVATE_KEY_BYTES` cap, and returns its contents (or `None` if cancelled).
+/// `MAX_SSH_PRIVATE_KEY_BYTES` cap and keeps it in Rust; the page gets a token
+/// and the file's name (or `None` if cancelled), never the key.
 #[tauri::command]
-pub async fn pick_ssh_exit_key_file(app: AppHandle) -> CommandResult<Option<String>> {
+pub async fn pick_ssh_exit_key_file(app: AppHandle) -> CommandResult<Option<PickedSshKeyView>> {
     let Some(path) = dialogs::pick_file(&app, "SSH private key", &[]).await else {
         return Ok(None);
     };
-    off_main::run(app, move |_, _| read_ssh_private_key_file(&path).map(Some)).await
+    off_main::run(app, move |_, _| {
+        let key = read_ssh_private_key_file(&path)?;
+        let label = path
+            .file_name()
+            .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+        Ok(Some(PickedSshKeyView {
+            token: crate::ssh_key_picks::remember(key),
+            label,
+        }))
+    })
+    .await
 }
 
 /// Loads public SSH connection details and any pinned host key for a saved server

@@ -14,6 +14,10 @@ export type HarnessRow = {
   version: string
   installed: string | null
   outdated: boolean
+  /** What the app's catalog says of the installed version: a newer one installs
+   *  now, it is the newest this app carries (a newer one comes with the app), or
+   *  the two cannot be ordered. Null when not installed. */
+  update: HarnessUpdate | null
   /** Whether this harness's current catalog version is cached on the host. */
   cached?: boolean
   /** The ids of the providers whose keys it reads (none: it only signs in),
@@ -29,13 +33,40 @@ export type HarnessRow = {
   permissionMode: PermissionMode
   /** Why its last automatic update failed, until it installs. */
   updateFailed: CoreErrorData | null
+  /** Whether it can have several accounts in this profile (ADR 0037). */
+  accountsApart?: boolean
+  /** Its accounts by the person's names and the one in use; null while it has
+   *  only the one in the tool's own place. */
+  accounts?: HarnessAccountSet | null
 }
+
+/** A harness's several accounts in a profile (ADR 0037): the person's names,
+ *  the numbers the core knows them by, and the one new sessions use. */
+export type HarnessAccountSet = { slots: { id: number; name: string }[]; active: number }
+
+/** A change of a harness's accounts: another one (with the name of the one
+ *  signed in now, the first time), the one in use, a name, or a sign-out of
+ *  the one in use or of all. */
+export type HarnessAccountChange =
+  | { do: 'add'; first: string; name: string }
+  | { do: 'switch'; slot: number }
+  | { do: 'rename'; slot: number; name: string }
+  | { do: 'leave'; all: boolean }
+
+export type HarnessUpdate = 'available' | 'latest' | 'unknown'
 
 export type ProviderRow = { id: string; title: string; hasKey: boolean }
 
 /** A harness the running machine found signed in (ADR 0010): the account's
  *  email or name and its plan, when the tool keeps them; never a token. */
 export type HarnessAccount = { id: string; who: string | null; plan: string | null }
+
+/** Outcome of asking the machine which harnesses are signed in. */
+export type HarnessAccountsView = {
+  stopped: boolean
+  accounts: HarnessAccount[]
+  unreadable: string[]
+}
 
 /** Where an endpoint is and what API it speaks (ADR 0016). */
 export type EndpointKind =
@@ -131,11 +162,13 @@ export type HarnessesApi = {
   setHarnessPermissionMode(id: string, harness: string, mode: PermissionMode): Promise<HarnessesView>
   /** Keeps a provider's key in the Keychain (`null` forgets it). */
   setProviderKey(id: string, provider: string, key: string | null): Promise<HarnessesView>
-  /** The harnesses signed in to, as the running machine tells (none while
-   *  it is stopped). */
-  harnessAccounts(id: string): Promise<HarnessAccount[]>
+  /** The harnesses signed in to, as the running machine tells (`stopped: true`
+   *  while the machine is stopped). */
+  harnessAccounts(id: string): Promise<HarnessAccountsView>
   /** Signs a harness out in the running machine; who is signed in then. */
-  harnessSignOut(id: string, harness: string): Promise<HarnessAccount[]>
+  harnessSignOut(id: string, harness: string): Promise<HarnessAccountsView>
+  /** Changes a harness's several accounts in the running machine (ADR 0037). */
+  changeHarnessAccounts(id: string, harness: string, change: HarnessAccountChange): Promise<HarnessesView>
   addEndpoint(id: string, e: EndpointDraft): Promise<HarnessesView>
   removeEndpoint(id: string, name: string): Promise<HarnessesView>
   /** Keeps an endpoint's key in the Keychain (`null` forgets it). */

@@ -1,3 +1,5 @@
+use anclav_guest_protocol::BrowserState;
+
 use super::*;
 use anclav_vmm_protocol::read_json;
 
@@ -54,6 +56,7 @@ fn where_the_exit_is_stays_in_memory() {
     let found = ExitAddress::Found {
         ip: [203, 0, 113, 7].into(),
         country: Some("NL".into()),
+        city: None,
         timezone: None,
         coords: None,
     };
@@ -104,7 +107,12 @@ fn failures_reach_the_status_file() {
 #[test]
 fn a_new_open_forgets_the_browsers_last_failure_only() {
     let (_d, b) = board();
-    let running = BrowserState::Running { opened: 0, run: 1 };
+    let running = BrowserState::Running {
+        opened: 0,
+        run: 1,
+        limited: false,
+        dialog: false,
+    };
     b.set_browser(running.clone());
     b.forget_browser_failure();
     assert_eq!(b.get().browser, Some(running));
@@ -199,4 +207,84 @@ fn idle_status_mirrors_only_on_meaningful_transitions_or_15s_deadline_shifts() {
         cpu_percent: None,
     }));
     assert!(file.exists(), "cpu_percent Some -> None flip must mirror");
+}
+
+#[test]
+fn a_guest_failure_text_is_cut_before_the_status_keeps_it() {
+    let (_d, b) = board();
+    let huge = "é".repeat(1 << 19);
+    b.fail(Fault::AgentFailed, &huge);
+    let kept = b.get().error.unwrap();
+    assert!(kept.len() <= GUEST_TEXT_MAX && kept.len() > GUEST_TEXT_MAX - 2);
+    b.set_browser(BrowserState::Failed {
+        error: huge,
+        why: anclav_domain::BrowserFault::default(),
+    });
+    assert!(matches!(
+        b.get().browser,
+        Some(BrowserState::Failed { ref error, .. }) if error.len() <= GUEST_TEXT_MAX
+    ));
+}
+
+#[test]
+fn a_stream_of_guest_progress_rewrites_the_status_file_only_at_its_pace() {
+    use anclav_domain::{InstallStep, PlainName};
+    let (d, b) = board();
+    let file = d.path().join("status.json");
+    let at = |done| InstallProgress {
+        package: PlainName::try_from("node".to_owned()).unwrap(),
+        step: InstallStep::Downloading { done, total: None },
+    };
+    b.set_install(Some(at(0)));
+    std::fs::remove_file(&file).unwrap();
+    let start = Instant::now();
+    for done in 1..=1000 {
+        b.set_install(Some(at(done)));
+    }
+    if start.elapsed() < PROGRESS_EVERY {
+        assert!(!file.exists(), "a thousand ticks within one pace: no rewrite");
+    }
+    assert_eq!(
+        b.get().install,
+        Some(at(1000)),
+        "the control socket has the latest"
+    );
+    b.set_install(None);
+    assert!(file.exists(), "the install's end always reaches the file");
+    std::fs::remove_file(&file).unwrap();
+    b.set_browser(BrowserState::Stopped);
+    std::fs::remove_file(&file).unwrap();
+    b.set_browser(BrowserState::Stopped);
+    assert!(!file.exists(), "the same browser state again changes nothing");
+}
+
+#[test]
+fn a_guest_flipping_its_status_rewrites_the_file_at_a_bounded_pace_and_the_last_one_lands() {
+    let (d, b) = board();
+    for i in 0..1000 {
+        b.fail(Fault::AgentFailed, if i % 2 == 0 { "a" } else { "b" });
+    }
+    let written = b.file.written.load(std::sync::atomic::Ordering::Relaxed);
+    assert!(written <= 25, "{written} rewrites for 1000 changes");
+    std::thread::sleep(Duration::from_millis(400));
+    let on_disk: VmStatus = read_json(&d.path().join("status.json")).unwrap();
+    assert_eq!(
+        on_disk.error.as_deref(),
+        Some("b"),
+        "the latest status is written"
+    );
+}
+
+#[test]
+fn the_last_status_before_the_process_ends_is_on_disk_at_once() {
+    let (d, b) = board();
+    // A guest that spent the burst: the next status waits for its pace.
+    for i in 0..100 {
+        b.fail(Fault::AgentFailed, if i % 2 == 0 { "a" } else { "b" });
+    }
+    b.set(Phase::Stopping, |s| s.stopped_idle = true);
+    b.flush();
+    let on_disk: VmStatus = read_json(&d.path().join("status.json")).unwrap();
+    assert_eq!(on_disk.phase, Phase::Stopping);
+    assert!(on_disk.stopped_idle);
 }

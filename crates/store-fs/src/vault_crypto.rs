@@ -7,12 +7,9 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::fs;
-use std::io::{self, Write};
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-use std::path::{Path, PathBuf};
+use std::io;
+use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use anclav_app::AdapterError;
 use anclav_domain::{ProfileSecrets, ProxySecrets, ServerId, ServerSecrets, VaultId};
@@ -41,8 +38,6 @@ pub(crate) const MASTER_KEY_LEN: usize = 32;
 pub(crate) const NONCE_LEN: usize = 24;
 /// Poly1305 authentication tag length in bytes.
 const TAG_LEN: usize = 16;
-/// Random suffix size in bytes for temporary vault files.
-const TEMP_NONCE_LEN: usize = 8;
 /// Fixed header size: `magic (8) || ver (1) || nonce (24)`.
 const HEADER_LEN: usize = VAULT_MAGIC.len() + 1 + NONCE_LEN;
 const MIN_VAULT_BYTES: usize = HEADER_LEN + TAG_LEN;
@@ -248,79 +243,92 @@ impl MasterKeyProvider for KeychainMasterKey {
     }
 }
 
-#[cfg(target_os = "macos")]
-pub(crate) fn platform_backends() -> (Arc<dyn MasterKeyProvider>, Arc<dyn LegacySource>) {
-    (
-        Arc::new(KeychainMasterKey),
-        Arc::new(crate::vault_migrate::KeychainLegacySource),
-    )
+/// The master key where the settings keep it (`primary`, the only place it is
+/// ever written or deleted), and, read only, where the other local storage may
+/// still hold it (`other`): for a copy of the data directory made before its
+/// original switched storage, or a session that sees one of them only (a Linux
+/// login without the desktop keyring). Which key is the vault's is decided by
+/// authenticated decryption, never by where it was found.
+#[derive(Debug)]
+pub(crate) struct WithFallback {
+    pub(crate) primary: Arc<dyn MasterKeyProvider>,
+    pub(crate) other: Arc<dyn MasterKeyProvider>,
 }
 
-#[cfg(not(target_os = "macos"))]
-pub(crate) fn platform_backends() -> (Arc<dyn MasterKeyProvider>, Arc<dyn LegacySource>) {
-    (
-        Arc::new(crate::linux_keyring::LinuxMasterKey::default()),
-        Arc::new(NoopLegacySource),
-    )
+impl MasterKeyProvider for WithFallback {
+    fn load(&self, account: &str) -> Result<Option<MasterKey>, AdapterError> {
+        self.primary.load(account)
+    }
+
+    /// The chosen storage's errors stand; the other storage is only where an
+    /// earlier choice may have left the key, so reading it is best effort: a
+    /// keyring that fails (a server with `secret-tool` but no keyring service)
+    /// never stops a key-file vault, as it never did before the fallback.
+    fn load_legacy(&self, account: &str) -> Result<Option<MasterKey>, AdapterError> {
+        if let Some(key) = self.primary.load_legacy(account)? {
+            return Ok(Some(key));
+        }
+        if let Ok(Some(key)) = self.other.load(account) {
+            return Ok(Some(key));
+        }
+        Ok(self.other.load_legacy(account).ok().flatten())
+    }
+
+    fn store(&self, account: &str, key: &MasterKey) -> Result<(), AdapterError> {
+        self.primary.store(account, key)
+    }
+
+    fn delete(&self, account: &str) -> Result<(), AdapterError> {
+        self.primary.delete(account)
+    }
+}
+
+/// The OS keyring's master-key provider (macOS Keychain, Linux Secret Service).
+pub(crate) fn keyring_provider() -> Arc<dyn MasterKeyProvider> {
+    #[cfg(target_os = "macos")]
+    {
+        Arc::new(KeychainMasterKey)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Arc::new(crate::linux_keyring::SecretServiceOnly::default())
+    }
 }
 
 /// Selects the master-key provider and legacy migration source for a resolved
-/// [`MasterKeyBackend`]. When `Keyfile` is selected, macOS Keychain is never touched.
+/// [`MasterKeyBackend`]. The other storage is only read, and only when the
+/// chosen one has no key (or not the vault's): a fresh install on the keyfile
+/// asks the Keychain once whether it holds the key, which never prompts.
 pub(crate) fn local_backends(
     backend: MasterKeyBackend,
 ) -> (Arc<dyn MasterKeyProvider>, Arc<dyn LegacySource>) {
+    let keyfile: Arc<dyn MasterKeyProvider> = Arc::new(KeyfileMasterKey::default());
     if backend == MasterKeyBackend::Keyfile {
-        return (Arc::new(KeyfileMasterKey::default()), Arc::new(NoopLegacySource));
+        let keys = WithFallback {
+            primary: keyfile,
+            other: keyring_provider(),
+        };
+        return (Arc::new(keys), Arc::new(NoopLegacySource));
     }
+    let keys = WithFallback {
+        primary: keyring_provider(),
+        other: keyfile,
+    };
+    #[cfg(target_os = "macos")]
+    let legacy: Arc<dyn LegacySource> = Arc::new(crate::vault_migrate::KeychainLegacySource);
     #[cfg(not(target_os = "macos"))]
-    if backend == MasterKeyBackend::Keychain {
-        return (
-            Arc::new(crate::linux_keyring::SecretServiceOnly),
-            Arc::new(NoopLegacySource),
-        );
-    }
-    platform_backends()
+    let legacy: Arc<dyn LegacySource> = Arc::new(NoopLegacySource);
+    (Arc::new(keys), legacy)
 }
 
-fn unique_temp(path: &Path) -> PathBuf {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let n = NEXT.fetch_add(1, Ordering::Relaxed);
-    let mut suffix = [0u8; TEMP_NONCE_LEN];
-    rand::rng().fill_bytes(&mut suffix);
-    let hex = u64::from_ne_bytes(suffix);
-    path.with_extension(format!("enc.{}.{n}.{hex:016x}.tmp", std::process::id()))
-}
-
-/// Writes `bytes` to `path` with mode `0600`, backup exclusion, fsync, atomic
-/// rename, and parent directory sync.
+/// Writes `bytes` to `path` durably (mode `0600`, `fsync`, atomic rename,
+/// directory `fsync`), kept out of backups before it gets its name.
 pub(crate) fn write_vault_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     if let Some(dir) = path.parent() {
         json::private_dir(dir)?;
     }
-    let tmp = unique_temp(path);
-    let mut file = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(json::PRIVATE_FILE)
-        .open(&tmp)?;
-    let write_res = file.write_all(bytes).and_then(|()| file.sync_all());
-    drop(file);
-    if let Err(e) = write_res {
-        let _ = fs::remove_file(&tmp);
-        return Err(e);
-    }
-    if let Err(e) = fs::set_permissions(&tmp, fs::Permissions::from_mode(json::PRIVATE_FILE)) {
-        let _ = fs::remove_file(&tmp);
-        return Err(e);
-    }
-    // Mark before rename so `vault.enc` is excluded from Time Machine at all times.
-    let _ = crate::backup::exclude(&tmp);
-    if let Err(e) = fs::rename(&tmp, path) {
-        let _ = fs::remove_file(&tmp);
-        return Err(e);
-    }
-    if let Some(dir) = path.parent() {
-        fs::File::open(dir)?.sync_all()?;
-    }
-    Ok(())
+    // Marked before the rename so `vault.enc` is excluded from Time Machine at all times.
+    json::write_durable_with(path, bytes, |tmp| {
+        let _ = crate::backup::exclude(tmp);
+    })
 }

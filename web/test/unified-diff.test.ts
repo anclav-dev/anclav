@@ -102,6 +102,52 @@ describe('unified-diff', () => {
     assert.equal(numChunk?.changed, true)
   })
 
+  it('marks whole words in Cyrillic and CJK lines, and code apart at its dots', () => {
+    const changed = (segs: { text: string; changed: boolean }[]) => segs.filter(x => x.changed).map(x => x.text)
+    const ru = computeWordDiff('Сохранить файл проекта', 'Сохранить папку проекта')
+    assert.ok(ru)
+    assert.deepEqual(changed(ru.oldSegs), ['файл'])
+    assert.deepEqual(changed(ru.newSegs), ['папку'])
+    const zh = computeWordDiff('我们保存文件到磁盘', '我们删除文件到磁盘')
+    assert.ok(zh)
+    assert.ok(changed(zh.newSegs).every(w => w.length < '我们删除文件到磁盘'.length), 'not the whole line')
+    assert.equal(changed(zh.newSegs).join(''), '删除')
+    const code = computeWordDiff('console.log(value)', 'console.warn(value)')
+    assert.ok(code)
+    assert.deepEqual(changed(code.newSegs), ['warn'])
+  })
+
+  it('bails early on huge minified lines and lines above the token cap without segmenting everything', () => {
+    const originalSegment = Intl.Segmenter.prototype.segment
+    let segmentCalls = 0
+    let yielded = 0
+    Intl.Segmenter.prototype.segment = function (input: string) {
+      segmentCalls += 1
+      const inner = originalSegment.call(this, input)
+      return {
+        containing: index => inner.containing(index),
+        [Symbol.iterator]: function* () {
+          for (const item of inner) {
+            yielded += 1
+            yield item
+          }
+        },
+      }
+    }
+    try {
+      const huge = 'const x=1;'.repeat(600)
+      assert.equal(computeWordDiff(huge, `${huge}2`), null)
+      assert.equal(segmentCalls, 0, 'huge lines skip Intl.Segmenter completely')
+
+      const manyTokens = 'a '.repeat(200)
+      assert.equal(computeWordDiff(manyTokens, `${manyTokens}b`), null)
+      assert.equal(segmentCalls, 1, 'bails after the first line exceeds the token cap')
+      assert.ok(yielded <= 181, `expected early stop at <=181 segments, got ${yielded}`)
+    } finally {
+      Intl.Segmenter.prototype.segment = originalSegment
+    }
+  })
+
   it('computes proportional 5-slot diffstat blocks', () => {
     assert.deepEqual(diffStatBlocks(0, 0), ['neutral', 'neutral', 'neutral', 'neutral', 'neutral'])
     assert.deepEqual(diffStatBlocks(1, 1), ['add', 'del', 'neutral', 'neutral', 'neutral'])

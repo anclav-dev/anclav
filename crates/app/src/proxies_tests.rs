@@ -5,6 +5,8 @@ use rand::SeedableRng;
 use rand::rngs::StdRng;
 
 use super::*;
+use crate::check_entry::CheckRoute;
+use crate::entry::{BootEntry, save_default_entry};
 use crate::fakes::{
     FakeDisks, FakeHost, FakeImages, FakeKeys, FakeProxies, FakeRuntime, FakeStore, FakeVault,
 };
@@ -12,14 +14,20 @@ use crate::machines::MachineService;
 use crate::ports::{PortResult, ProxyBatchCheck};
 use crate::profiles::ProfileService;
 
-struct FakeChecker;
+/// Answers every proxy as working and keeps the entry hop each batch went through.
+#[derive(Default)]
+struct FakeChecker {
+    entries: std::cell::RefCell<Vec<BootEntry>>,
+}
 
 impl ProxyBatchCheck for FakeChecker {
     fn check_many(
         &self,
+        entry: &BootEntry,
         proxies: &[(String, Exit)],
         on_result: &mut dyn FnMut(String, ProxyCheck),
     ) -> PortResult<Vec<(String, ProxyCheck)>> {
+        self.entries.borrow_mut().push(entry.clone());
         let mut out = Vec::new();
         for (id, _) in proxies {
             let check = ProxyCheck {
@@ -207,7 +215,14 @@ fn bulk_import_skips_existing_duplicates_and_check_persists_results() {
     let mut seen = Vec::new();
     let ids = vec![report.added[0].id.clone()];
     let checked = svc
-        .check_saved(&ids, &FakeChecker, &mut |id, check| seen.push((id, check.ok)))
+        .check_saved(
+            &ids,
+            &CheckRoute::default(),
+            &FakeChecker::default(),
+            &mut |id, check| {
+                seen.push((id, check.ok));
+            },
+        )
         .unwrap();
     assert_eq!(seen, vec![(report.added[0].id.clone(), true)]);
     assert_eq!(
@@ -244,9 +259,12 @@ fn update_rejects_duplicate_key_and_check_handles_missing_secret() {
     ProxyVault::set(&vault, &a.id, &ProxySecrets::default()).unwrap();
     let mut seen = Vec::new();
     let checked = svc
-        .check_saved(&[a.id.clone(), b.id.clone()], &FakeChecker, &mut |id, c| {
-            seen.push((id, c.ok));
-        })
+        .check_saved(
+            &[a.id.clone(), b.id.clone()],
+            &CheckRoute::default(),
+            &FakeChecker::default(),
+            &mut |id, c| seen.push((id, c.ok)),
+        )
         .unwrap();
     assert_eq!(checked.len(), 2);
     let a_check = checked
@@ -267,4 +285,107 @@ fn update_rejects_duplicate_key_and_check_handles_missing_secret() {
     assert_eq!(a_check.why.as_deref(), Some("proxyWantsLogin"));
     assert!(b_check.ok);
     assert!(!format!("{:?}", input("1.1.1.1", 1080, Some("u"), Some("s3cret"))).contains("s3cret"));
+}
+
+#[test]
+fn saved_proxies_are_checked_through_the_default_entry_hop() {
+    let proxies = FakeProxies::default();
+    let profiles = FakeStore::default();
+    let vault = FakeVault::default();
+    let svc = ProxyLibraryService {
+        proxies: &proxies,
+        profiles: &profiles,
+        vault: &vault,
+    };
+    let (saved, _) = svc
+        .save_or_find(input("1.1.1.1", 1080, None, None), &mut StdRng::seed_from_u64(9))
+        .unwrap();
+    let hop = anclav_domain::Proxy::new("hop.example", 9050, None).unwrap();
+    let default = save_default_entry(&anclav_domain::EntryConfig::Socks5(hop.clone()), &vault).unwrap();
+    let checker = FakeChecker::default();
+    svc.check_saved(
+        &[saved.id],
+        &CheckRoute::by_default(default),
+        &checker,
+        &mut |_, _| {},
+    )
+    .unwrap();
+    assert_eq!(*checker.entries.borrow(), [BootEntry::Socks5(hop)]);
+}
+
+#[test]
+fn a_proxy_a_profile_uses_behind_its_own_hop_is_checked_through_that_hop() {
+    let proxies = FakeProxies::default();
+    let profiles = FakeStore::default();
+    let vault = FakeVault::default();
+    let svc = ProxyLibraryService {
+        proxies: &proxies,
+        profiles: &profiles,
+        vault: &vault,
+    };
+    let (saved, _) = svc
+        .save_or_find(input("1.1.1.1", 1080, None, None), &mut StdRng::seed_from_u64(10))
+        .unwrap();
+    let (unused, _) = svc
+        .save_or_find(input("2.2.2.2", 1080, None, None), &mut StdRng::seed_from_u64(11))
+        .unwrap();
+    let service = ProfileService::new(&profiles, &FakeHost, &vault);
+    let p = service.create("Work", &mut StdRng::seed_from_u64(12)).unwrap();
+    service.set_saved_exit(&p.id, &saved.id, &proxies).unwrap();
+    let hop = anclav_domain::Proxy::new("own-hop.example", 1080, None).unwrap();
+    crate::entry::set_profile_entry(
+        &profiles,
+        &vault,
+        &p.id,
+        crate::entry::ProfileEntryChoice::Custom(anclav_domain::EntryConfig::Socks5(hop.clone())),
+    )
+    .unwrap();
+    // Checked from the library (no profile asked, default hop off): the user's hop
+    // carries its proxy; a proxy nobody hides behind a hop goes the default way.
+    let checker = FakeChecker::default();
+    let route = CheckRoute::by_default(anclav_domain::EntryRoute::Off);
+    svc.check_saved(&[saved.id, unused.id], &route, &checker, &mut |_, _| {})
+        .unwrap();
+    assert_eq!(
+        *checker.entries.borrow(),
+        [BootEntry::Socks5(hop), BootEntry::Direct]
+    );
+}
+
+#[test]
+fn a_pasted_line_that_is_a_saved_proxy_is_checked_through_its_users_hop() {
+    let proxies = FakeProxies::default();
+    let profiles = FakeStore::default();
+    let vault = FakeVault::default();
+    let svc = ProxyLibraryService {
+        proxies: &proxies,
+        profiles: &profiles,
+        vault: &vault,
+    };
+    let (saved, _) = svc
+        .save_or_find(input("1.1.1.1", 1080, None, None), &mut StdRng::seed_from_u64(20))
+        .unwrap();
+    let service = ProfileService::new(&profiles, &FakeHost, &vault);
+    let p = service.create("Work", &mut StdRng::seed_from_u64(21)).unwrap();
+    service.set_saved_exit(&p.id, &saved.id, &proxies).unwrap();
+    let hop = anclav_domain::Proxy::new("own-hop.example", 1080, None).unwrap();
+    crate::entry::set_profile_entry(
+        &profiles,
+        &vault,
+        &p.id,
+        crate::entry::ProfileEntryChoice::Custom(anclav_domain::EntryConfig::Socks5(hop.clone())),
+    )
+    .unwrap();
+    let exit = |host: &str| Exit::Socks5(anclav_domain::Proxy::new(host, 1080, None).unwrap());
+    let checker = FakeChecker::default();
+    let route = CheckRoute::by_default(anclav_domain::EntryRoute::Off);
+    let lines = vec![
+        ("a".to_owned(), Some(saved.id.clone()), exit("1.1.1.1")),
+        ("b".to_owned(), None, exit("3.3.3.3")),
+    ];
+    svc.check_list(lines, &route, &checker, &mut |_, _| {}).unwrap();
+    assert_eq!(
+        *checker.entries.borrow(),
+        [BootEntry::Socks5(hop), BootEntry::Direct]
+    );
 }

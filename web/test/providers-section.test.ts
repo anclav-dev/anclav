@@ -14,8 +14,13 @@ import { fireEvent, h, renderUi, screen, userClick, waitFor, within } from './re
 import {
   api, type HarnessAccount, type HarnessRow, type HarnessesView, type ProfileDetail, type ProviderRow,
 } from '../src/shared/api.ts'
+import type { AccountsCheck } from '../src/features/profile/account-words.ts'
 import { ProvidersSection } from '../src/features/profile/ProvidersSection.tsx'
 import { toolRows, toolStatusBadge, toolSubtitle, toolTone } from '../src/features/profile/tool-rows.ts'
+
+const readyAccounts = (accounts: HarnessAccount[], unreadable: string[] = []): AccountsCheck => ({
+  status: 'ready', accounts, unreadable,
+})
 
 const ALL_PROVIDERS: ProviderRow[] = [
   { id: 'anthropic', title: 'Anthropic', hasKey: true },
@@ -70,7 +75,7 @@ afterEach(() => {
   api.onHarnesses = originals.onHarnesses
 })
 
-function stubView(initial: HarnessesView, accounts: HarnessAccount[] = []) {
+function stubView(initial: HarnessesView, accounts: HarnessAccount[] = [], unreadable: string[] = []) {
   let current: HarnessesView = {
     ...initial,
     harnesses: initial.harnesses.map(item => ({ ...item })),
@@ -79,7 +84,7 @@ function stubView(initial: HarnessesView, accounts: HarnessAccount[] = []) {
   const savedKeys: Array<[string, string | null]> = []
   const harnessActions: Array<[string, string]> = []
   api.harnesses = () => Promise.resolve(current)
-  api.harnessAccounts = () => Promise.resolve(accounts)
+  api.harnessAccounts = () => Promise.resolve({ stopped: false, accounts, unreadable })
   api.exitReach = () => Promise.resolve({ state: 'none' })
   api.onHarnesses = () => noop
   api.setProviderKey = (_id, provider, key) => {
@@ -124,7 +129,7 @@ async function sampleProfile(): Promise<ProfileDetail> {
 
 describe('ProvidersSection redesign', () => {
   it('computes crisp status badges and concise subtitles for every harness state', () => {
-    const accounts: HarnessAccount[] = [{ id: 'codex', who: 'chris@example.com', plan: 'Plus' }]
+    const accounts = readyAccounts([{ id: 'codex', who: 'chris@example.com', plan: 'Plus' }])
     const [claudeRow, codexRow, openCodeRow, kimiRow] = toolRows(
       [CLAUDE, CODEX, OPENCODE, GEMINI_UNINSTALLED],
       [],
@@ -137,7 +142,7 @@ describe('ProvidersSection redesign', () => {
     assert.deepEqual(toolStatusBadge(CODEX, ALL_PROVIDERS, accounts), { label: 'Signed in', variant: 'success' })
     assert.equal(toolSubtitle(codexRow, ALL_PROVIDERS, accounts), 'chris@example.com · Plus')
     assert.equal(toolTone(codexRow, ALL_PROVIDERS, accounts), 'ok')
-    assert.equal(toolSubtitle(codexRow, ALL_PROVIDERS, [{ id: 'codex', who: null, plan: null }]), null)
+    assert.equal(toolSubtitle(codexRow, ALL_PROVIDERS, readyAccounts([{ id: 'codex', who: null, plan: null }])), null)
 
     const twoKeys = ALL_PROVIDERS.map(p => (p.id === 'openai' ? { ...p, hasKey: true } : p))
     assert.deepEqual(toolStatusBadge(OPENCODE, twoKeys, accounts), { label: '2 keys', variant: 'success' })
@@ -154,8 +159,15 @@ describe('ProvidersSection redesign', () => {
     assert.deepEqual(toolStatusBadge(outdatedClaude.harness, ALL_PROVIDERS, accounts), { label: 'Update available', variant: 'warning' })
     assert.equal(toolSubtitle(outdatedClaude, ALL_PROVIDERS, accounts), '2.1.337 available')
 
-    assert.deepEqual(toolStatusBadge(CODEX, ALL_PROVIDERS, []), { label: 'Needs a sign-in', variant: 'warning' })
-    assert.equal(toolTone(codexRow, ALL_PROVIDERS, []), 'attention')
+    assert.deepEqual(toolStatusBadge(CODEX, ALL_PROVIDERS, readyAccounts([])), { label: 'Needs a sign-in', variant: 'warning' })
+    assert.equal(toolTone(codexRow, ALL_PROVIDERS, readyAccounts([])), 'attention')
+
+    assert.deepEqual(toolStatusBadge(CODEX, ALL_PROVIDERS, readyAccounts([], ['codex'])), { label: 'Could not check', variant: 'warning' })
+    assert.equal(toolTone(codexRow, ALL_PROVIDERS, readyAccounts([], ['codex'])), 'attention')
+    assert.equal(toolSubtitle(codexRow, ALL_PROVIDERS, readyAccounts([], ['codex'])), 'Could not check sign-in')
+
+    assert.deepEqual(toolStatusBadge(CODEX, ALL_PROVIDERS, { status: 'stopped' }), { label: 'Installed', variant: 'quiet' })
+    assert.deepEqual(toolStatusBadge(CODEX, ALL_PROVIDERS, { status: 'loading' }), { label: 'Installed', variant: 'quiet' })
 
     const [updateFailed] = toolRows([{ ...CLAUDE, updateFailed: { kind: 'offline', code: 'noExit', params: {} } }], [])
     assert.equal(toolTone(updateFailed, ALL_PROVIDERS, accounts), 'attention')
@@ -234,14 +246,14 @@ describe('ProvidersSection redesign', () => {
       },
       [{ id: 'codex', who: 'chris@example.com', plan: 'Plus' }],
     )
-    const profile = await sampleProfile()
+    const profile = { ...(await sampleProfile()), state: 'running' as const }
     renderUi(h(ProvidersSection, { profile, onChange: noop, onNetwork: noop, onSignIn: noop }))
 
     await waitFor(() => assert.ok(screen.queryByRole('button', { name: 'Claude Code' })))
     const section = screen.getByRole('heading', { name: 'AI Agents' }).closest('section')!
     // Header shows installed count badge and signed-in identity on Codex row.
     assert.ok(within(section).getByText('2 installed'))
-    assert.ok(within(section).getByText('chris@example.com · Plus'))
+    await waitFor(() => assert.ok(within(section).queryByText('chris@example.com · Plus')))
 
     await userClick(within(section).getByRole('button', { name: 'Claude Code' }))
     assert.ok(within(section).getByRole('button', { name: 'Change' }))
@@ -336,9 +348,9 @@ describe('ProvidersSection redesign', () => {
       variables: ['NEARAI_API_KEY'],
       claudeCode: null,
     })
-    assert.deepEqual(toolStatusBadge(openCodeCopy, noKeys, []), { label: 'API key set', variant: 'success' })
-    assert.equal(toolTone(ocRow, noKeys, []), 'ok')
-    assert.equal(toolSubtitle(ocRow, noKeys, []), 'NEARAI_API_KEY')
+    assert.deepEqual(toolStatusBadge(openCodeCopy, noKeys, readyAccounts([])), { label: 'API key set', variant: 'success' })
+    assert.equal(toolTone(ocRow, noKeys, readyAccounts([])), 'ok')
+    assert.equal(toolSubtitle(ocRow, noKeys, readyAccounts([])), 'NEARAI_API_KEY')
 
     stubView({
       harnesses: [OPENCODE],

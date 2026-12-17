@@ -114,7 +114,7 @@ pub struct Geometry {
     /// What Firefox reports as free of panels, and its top left corner. Its
     /// fingerprinting protection, on by default on desktop
     /// (`ScreenAvailToResolution`), reports the screen less a fixed bar,
-    /// whatever the real desktop has (`nsRFPService::GetSpoofedScreenAvailSize`;
+    /// whatever the real desktop has (`nsRFPService`, its available-screen-size rule;
     /// the pinned Camoufox picks the bar by `navigator.platform`): the whole
     /// screen on Linux, 48 px less at the bottom on Windows, 25 px less at the
     /// top and 51 at the bottom on macOS, in CSS pixels at every display scale
@@ -299,7 +299,7 @@ mod tests {
 
     #[test]
     fn windows_and_macos_report_the_bar_stock_firefox_reports_at_every_scale() {
-        // `GetSpoofedScreenAvailSize`: Windows 48 below; macOS 25 above, 76 in all.
+        // `nsRFPService`'s available-screen-size rule: Windows 48 below; macOS 25 above, 76 in all.
         for (os, top, bar) in [(BrowserOs::Windows, 0, 48), (BrowserOs::MacOs, 25, 76)] {
             for (w, h, _) in screens_of(os) {
                 for seed in 0..200 {

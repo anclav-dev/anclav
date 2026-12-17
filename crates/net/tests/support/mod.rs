@@ -303,8 +303,10 @@ pub fn echo_socks5() -> (u16, mpsc::Receiver<String>) {
     socks5_with(Duration::ZERO, echo)
 }
 
+/// The test's SOCKS5 server standing in for a remote proxy (a proxy really on this
+/// computer gets names only as addresses checked first, ADR 0035).
 pub fn socks_exit(port: u16) -> Exit {
-    Exit::Socks5(Proxy::new("127.0.0.1", port, None).unwrap())
+    Exit::Socks5(Proxy::new("127.0.0.1", port, None).unwrap().as_if_remote())
 }
 
 /// Everything the guest's socket has received so far, appended to `into`.

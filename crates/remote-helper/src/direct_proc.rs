@@ -1,23 +1,29 @@
 //! Zero-unsafe `/proc` process sampler and UID-scoped signal handler for
 //! `DirectHost` VPS profiles (ADR 0032): powers the live Processes tab and
-//! CPU/RAM charts without requiring root or KVM.
+//! CPU/RAM charts without requiring root or KVM. The views' costlier numbers
+//! come from `proc-detail`, as in a machine; another user's processes may
+//! not be looked into, so theirs stay without them.
 
 use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 
 use anclav_domain::{
-    MachineProcess, ONE_CORE, PROCESS_ARGS_MAX, PROCESS_NAME_MAX, PROCESSES_MAX, ProcessKind, ProcessSample,
-    ProcessSignal, SignalRefusal, process_text,
+    MachineProcess, ONE_CORE, PROCESS_ARGS_MAX, PROCESS_NAME_MAX, PROCESSES_MAX, ProcessDetail, ProcessKind,
+    ProcessNumbers, ProcessReads, ProcessSample, ProcessSignal, SignalRefusal, process_text,
 };
+use anclav_proc_detail::{DetailReader, ProcRef};
+use procfs_core::FromRead;
 
 const PROC_ROOT: &str = "/proc";
+const MILLIS: u64 = 1000;
 
 #[derive(Debug, Clone)]
 struct ProcSnap {
     pid: u32,
     started: u64,
     cpu_ticks: u64,
+    threads: u32,
     rss_pages: u64,
     uid: u32,
     name: String,
@@ -43,10 +49,12 @@ pub(crate) struct DirectProcSampler {
     own_pid: u32,
     users: HashMap<u32, String>,
     before: Option<Reading>,
+    details: Vec<ProcessDetail>,
+    detail: DetailReader,
 }
 
 impl DirectProcSampler {
-    pub(crate) fn new() -> Self {
+    pub(crate) fn new(details: &[ProcessDetail]) -> Self {
         Self {
             page_bytes: rustix::param::page_size() as u64,
             ticks_per_sec: rustix::param::clock_ticks_per_second().max(1),
@@ -54,12 +62,38 @@ impl DirectProcSampler {
             own_pid: std::process::id(),
             users: parse_passwd(&fs::read_to_string("/etc/passwd").unwrap_or_default()),
             before: None,
+            details: ProcessDetail::union(details.iter().copied()),
+            detail: DetailReader::system(),
         }
+    }
+
+    /// The views read from the next sample on.
+    pub(crate) fn set_details(&mut self, details: &[ProcessDetail]) {
+        self.details = ProcessDetail::union(details.iter().copied());
     }
 
     pub(crate) fn next_sample(&mut self) -> Option<ProcessSample> {
         let now = read_proc(Path::new(PROC_ROOT))?;
-        let out = self.before.as_ref().map(|prev| self.diff(prev, &now));
+        let mut out = self.before.as_ref().map(|prev| self.diff(prev, &now));
+        if let Some(sample) = out.as_mut() {
+            let refs: Vec<ProcRef> = sample
+                .processes
+                .iter()
+                .map(|p| ProcRef {
+                    pid: p.pid,
+                    started: p.started,
+                })
+                .collect();
+            let (numbers, reads) = self.detail.read(&self.details, &refs);
+            for (p, n) in sample.processes.iter_mut().zip(numbers) {
+                p.more = ProcessNumbers {
+                    cpu_time: p.more.cpu_time,
+                    threads: p.more.threads,
+                    ..n
+                };
+            }
+            sample.reads = ProcessReads { times: true, ..reads };
+        }
         self.before = Some(now);
         out
     }
@@ -101,6 +135,11 @@ impl DirectProcSampler {
                 memory: p.rss_pages.saturating_mul(self.page_bytes),
                 up,
                 kind,
+                more: ProcessNumbers {
+                    cpu_time: Some(p.cpu_ticks.saturating_mul(MILLIS) / self.ticks_per_sec),
+                    threads: Some(p.threads),
+                    ..ProcessNumbers::default()
+                },
             });
         }
         processes.sort_by(|a, b| b.cpu.cmp(&a.cpu).then_with(|| b.memory.cmp(&a.memory)));
@@ -111,6 +150,7 @@ impl DirectProcSampler {
             memory_used: now.mem_used,
             memory_total: now.mem_total,
             processes,
+            reads: ProcessReads::default(),
         }
     }
 }
@@ -125,7 +165,7 @@ pub(crate) fn signal_own_process(pid: u32, started: u64, how: ProcessSignal) -> 
     let Ok(stat_raw) = fs::read_to_string(dir.join("stat")) else {
         return Err(SignalRefusal::Gone);
     };
-    let Some((_, _, real_started, _)) = parse_stat(&stat_raw) else {
+    let Some((_, _, real_started, _, _)) = parse_stat(&stat_raw) else {
         return Err(SignalRefusal::Gone);
     };
     if real_started != started {
@@ -173,7 +213,7 @@ fn read_proc(root: &Path) -> Option<Reading> {
         let Ok(stat_raw) = fs::read_to_string(dir.join("stat")) else {
             continue;
         };
-        let Some((comm, cpu_ticks, started, rss_pages)) = parse_stat(&stat_raw) else {
+        let Some((comm, cpu_ticks, started, rss_pages, threads)) = parse_stat(&stat_raw) else {
             continue;
         };
         let Some(uid) = read_uid(&dir) else { continue };
@@ -185,6 +225,7 @@ fn read_proc(root: &Path) -> Option<Reading> {
                 pid,
                 started,
                 cpu_ticks,
+                threads,
                 rss_pages,
                 uid,
                 name,
@@ -244,28 +285,24 @@ fn first_u64(s: &str) -> u64 {
         .unwrap_or(0)
 }
 
-fn parse_stat(raw: &str) -> Option<(String, u64, u64, u64)> {
-    let open = raw.find('(')?;
-    let close = raw.rfind(')')?;
-    let comm = raw.get(open + 1..close)?.to_owned();
-    let after = raw.get(close + 2..)?;
-    let cols: Vec<&str> = after.split_whitespace().collect();
-    // After ') ': state=0, utime=11, stime=12, starttime=19, rss=21
-    let utime = cols.get(11)?.parse::<u64>().ok()?;
-    let stime = cols.get(12)?.parse::<u64>().ok()?;
-    let started = cols.get(19)?.parse::<u64>().ok()?;
-    let rss = cols.get(21)?.parse::<i64>().ok()?.max(0).cast_unsigned();
-    Some((comm, utime.saturating_add(stime), started, rss))
+/// A `/proc/<pid>/stat` line, parsed by `procfs-core`: name, CPU ticks,
+/// start, resident pages, threads.
+fn parse_stat(raw: &str) -> Option<(String, u64, u64, u64, u32)> {
+    let s = procfs_core::process::Stat::from_read(raw.as_bytes()).ok()?;
+    let threads = u32::try_from(s.num_threads).ok()?;
+    Some((
+        s.comm,
+        s.utime.saturating_add(s.stime),
+        s.starttime,
+        s.rss,
+        threads,
+    ))
 }
 
+/// Who runs the process: the owner of its `/proc` folder.
 fn read_uid(dir: &Path) -> Option<u32> {
-    let status = fs::read_to_string(dir.join("status")).ok()?;
-    for line in status.lines() {
-        if let Some(rest) = line.strip_prefix("Uid:") {
-            return rest.split_whitespace().next()?.parse::<u32>().ok();
-        }
-    }
-    None
+    use std::os::unix::fs::MetadataExt;
+    fs::metadata(dir).ok().map(|m| m.uid())
 }
 
 fn read_args(dir: &Path) -> String {

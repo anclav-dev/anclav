@@ -24,7 +24,7 @@ export const jaBundle: Record<string, string> = {
   'Exported «{name}» ({size})': '「{name}」をエクスポートしました ({size})',
   'Exporting…': 'エクスポート中…',
   'Choose location & export': '保存先を選んでエクスポート',
-  'Exports an encrypted .anclav package with this profile’s settings, network exit, modules and device identity. Host project paths are excluded.':
+  'Exports an encrypted .anclav package with this profile’s settings, network exit, modules and device identity. Project paths on this computer are excluded.':
     'このプロファイルの設定、ネットワーク出口、モジュール、デバイス情報を含む暗号化 .anclav パッケージを書き出します。このコンピューターのプロジェクトパスは除外されます。',
   'Only available for profiles on this computer.': 'このコンピューター上のプロファイルでのみ利用できます。',
   'Stop the machine first to include its disk safely.': 'ディスクを安全に含めるには、まずマシンを停止してください。',

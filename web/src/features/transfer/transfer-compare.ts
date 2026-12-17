@@ -4,7 +4,7 @@ import type {
   BrowserOs, NativeHostStatus, SavedProxyView, TransferHints, TransferProfileSnapshot,
 } from '~/shared/api'
 import { t, tn } from '~/shared/i18n'
-import { countryFlag, countryName } from '~/shared/profile-words'
+import { countryName } from '~/shared/profile-words'
 
 export type CompareStatus = 'match' | 'differs' | 'unknown'
 
@@ -38,9 +38,7 @@ export function formatScreen(screen: [number, number] | null | undefined): strin
 
 export function formatCountry(code: string | null | undefined): string {
   if (!code) return t('Unknown')
-  const flag = countryFlag(code)
-  const name = countryName(code)
-  return flag ? `${flag} ${name}` : name
+  return countryName(code)
 }
 
 export function formatExitSummary(profile: TransferProfileSnapshot): string {

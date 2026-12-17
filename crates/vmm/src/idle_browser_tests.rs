@@ -211,3 +211,27 @@ fn failed_stop_retries_after_backoff_on_background_thread() {
     assert_eq!(rx.recv_timeout(secs(2)), Ok(2));
     handle.join().unwrap();
 }
+
+#[test]
+fn a_wake_from_sleep_is_told_once_so_the_machines_clock_is_set_again() {
+    let (clock, idle, rec) = setup_browser(None, None);
+    idle.ready();
+    let mut no_probe: Option<ActivityProbe<ProcessCpuClock>> = None;
+    let (mut next, mut seen) = (None, 0u64);
+    let wakes = |rec: &Recorder| rec.wakes.load(Ordering::Relaxed);
+    // Jitter and a step back of the wall clock are no sleep.
+    clock.advance_both(secs(15));
+    clock.advance_wall(secs(8));
+    assert!(!idle.step_with_probe(&rec, &mut no_probe, &mut next, &mut seen));
+    clock.rewind_wall(secs(600));
+    assert!(!idle.step_with_probe(&rec, &mut no_probe, &mut next, &mut seen));
+    assert_eq!(wakes(&rec), 0);
+    // A night with the lid closed: the wall clock moved on, the counter did not.
+    clock.advance_both(secs(15));
+    clock.advance_wall(secs(8 * 3_600));
+    assert!(!idle.step_with_probe(&rec, &mut no_probe, &mut next, &mut seen));
+    assert_eq!(wakes(&rec), 1);
+    clock.advance_both(secs(15));
+    assert!(!idle.step_with_probe(&rec, &mut no_probe, &mut next, &mut seen));
+    assert_eq!(wakes(&rec), 1, "told once per wake");
+}

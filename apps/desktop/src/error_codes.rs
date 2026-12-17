@@ -4,6 +4,10 @@
 
 #[path = "error_codes_domain.rs"]
 mod domain;
+#[path = "error_codes_store.rs"]
+mod store;
+
+pub(crate) use store::store_code;
 
 use anclav_app::{AppError, TransferError};
 use anclav_domain::{BrowserFinding, Failure, Fault, Finding, PersonaError, SettingError};
@@ -57,12 +61,14 @@ impl From<&AppError> for CommandError {
             AppError::Unsynced(_, projects) => {
                 Self::new(Code::Unsynced).with("projects", projects.join(", "))
             }
+            AppError::UnsyncedUnknown(id) => Self::new(Code::UnsyncedUnknown).with("id", id),
             AppError::Unreadable(folders) => {
                 let names: Vec<&str> = folders.iter().map(|u| u.folder.as_str()).collect();
                 Self::new(Code::Unreadable).with("folders", names.join(", "))
             }
             AppError::OnlySignIn(harness) => Self::new(Code::OnlySignIn).with("harness", harness),
             AppError::NotInstalled(harness, _) => Self::new(Code::NotInstalled).with("harness", harness),
+            AppError::Accounts(r) => crate::accounts::command_error(r),
             AppError::Exit { source, .. } => source.into(),
             AppError::ExitPin(e) => Self::new(Code::ExitPin).with("why", exit_pin_why(e)),
             AppError::Proxy(_)
@@ -81,6 +87,7 @@ impl From<&AppError> for CommandError {
                 Self::new(Code::DiskShrink).with("have", have).with("want", want)
             }
             AppError::MachineOutdated(_) => Self::new(Code::MachineOutdated),
+            AppError::RestartNeeded(_) => Self::new(Code::RestartNeeded),
             AppError::NoBrowser(_) => Self::new(Code::NoBrowser),
             AppError::BrowserNotInstalled(_) => Self::new(Code::BrowserNotInstalled),
             AppError::BrowserAfterRestart(_) => Self::new(Code::BrowserAfterRestart),
@@ -92,14 +99,21 @@ impl From<&AppError> for CommandError {
             ),
             AppError::Late { .. } => Self::new(Code::MachineLate).with("detail", e),
             AppError::OnServer(_)
-            | AppError::ServerCpuSpoofUnsupported(_)
+            | AppError::ServerCpuIdentityUnsupported(_)
+            | AppError::ServerPartSkew(_)
             | AppError::ServerNotFound(_)
             | AppError::ServerUnusable(_)
             | AppError::ServerInUse { .. }
+            | AppError::ServerIsVia { .. }
+            | AppError::ExitKeyStaysHere { .. }
+            | AppError::ServerIsEntry { .. }
             | AppError::ServerDirectHostLimit { .. }
             | AppError::DirectHostUnsupported { .. }
             | AppError::NoServerPart { .. }
             | AppError::ServerPartFailed { .. }
+            | AppError::ServerKeySetup { .. }
+            | AppError::ServerNeedsRoot { .. }
+            | AppError::ServerSwapNoRoom { .. }
             | AppError::Server(_)
             | AppError::Route { .. } => crate::servers::command_error(e),
             AppError::Store(e) => crate::secret_store::error(e),
@@ -128,7 +142,14 @@ impl From<&AppError> for CommandError {
             AppError::TemplateNotFound(_) | AppError::Template(_) => crate::templates::command_error(e),
             AppError::Vault(_) => crate::profile_vault::command_error(e),
             AppError::Catalog(_) => Self::internal(e),
-            AppError::Adapter { .. } => Self::failed(e),
+            // A persona's resolver is read as part of the profile: it is listed
+            // unreadable before this.
+            AppError::Persona(PersonaError::Resolver(_))
+            | AppError::AgentExitSystem(_)
+            | AppError::AgentExitPinned(_)
+            | AppError::NotOnServer(_)
+            | AppError::ServerAnswers(_) => Self::failed(e),
+            AppError::Adapter { source, .. } => store_code(&**source).unwrap_or_else(|| Self::failed(e)),
         }
     }
 }
@@ -201,6 +222,22 @@ pub fn fault(failure: &Failure, unknown: Code) -> CommandError {
         Fault::SyncUnreachable => CommandError::new(Code::SyncUnreachable),
         Fault::SyncBroke => CommandError::new(Code::SyncBroke),
         Fault::SyncFailed => CommandError::new(Code::SyncFailed),
+        Fault::ProjectFolderGone => CommandError::new(Code::ProjectFolderGone),
+        Fault::ProjectFolderReplaced => CommandError::new(Code::ProjectFolderReplaced),
+        Fault::GitObjectsWaiting { path, on_machine } => CommandError::new(Code::GitObjectsWaiting)
+            .with("path", path)
+            .with("side", if *on_machine { "machine" } else { "computer" }),
+        Fault::MassDeletion { files, on_machine } => CommandError::new(Code::MassDeletion)
+            .with("count", files)
+            .with("side", if *on_machine { "machine" } else { "computer" }),
+        Fault::SyncRefused {
+            path,
+            why,
+            on_machine,
+        } => CommandError::new(Code::SyncRefused)
+            .with("path", path)
+            .with("why", domain::sync_refusal(*why))
+            .with("side", if *on_machine { "machine" } else { "computer" }),
         Fault::NoAccount => CommandError::new(Code::NoAccount),
         Fault::Unknown => CommandError::new(unknown),
     };

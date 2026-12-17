@@ -4,7 +4,10 @@
 //! - Generates a per-launch `0o600` `MIT-MAGIC-COOKIE-1` `.Xauthority` file inside
 //!   `run_dir` and passes `-auth` to `Xvnc` + `XAUTHORITY` to `openbox`/`camoufox`.
 //! - Binds `Xvnc :<n>` (`1..=63`) to `<run>/view.sock` (`0o600`, `-AlwaysShared`).
-//! - Prepends hardened base privacy prefs + `network.http.http3.enable` in `user.js`.
+//! - Prepends hardened base privacy prefs in `user.js` and ends it with the way out:
+//!   every connection through `direct_egress`'s socket, which reaches public
+//!   addresses only (never the server's own services, its networks or the cloud
+//!   metadata service).
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -22,10 +25,13 @@ use rustix::process::{Pid, Signal, kill_process};
 
 use crate::direct_browser_addons::DirectAddons;
 use crate::direct_browser_data::{clear_data, export_cookies, import_cookies};
+use crate::direct_browser_jail::{self as jail, Jail};
+use crate::direct_browser_setup::missing_setup_hint;
 use crate::direct_browser_x11::{
-    command_exists, find_camoufox, missing_setup_hint, pick_display, spawn_openbox, write_tab_sleeper,
-    write_user_js, write_xauthority,
+    command_exists, find_camoufox, pick_display, spawn_openbox, write_tab_sleeper, write_user_js,
+    write_xauthority,
 };
+use crate::direct_egress::EGRESS_SOCKET;
 use crate::machine::private_dir;
 
 const XAUTH_FILE: &str = ".Xauthority";
@@ -34,6 +40,7 @@ const FOX_CLOSE_GRACE: Duration = Duration::from_millis(4000);
 const AUX_CLOSE_GRACE: Duration = Duration::from_millis(500);
 
 struct RunningBrowser {
+    jail: Jail,
     display: u8,
     xauth: PathBuf,
     xvnc: Child,
@@ -73,9 +80,12 @@ impl DirectBrowser {
     pub(crate) fn state(&mut self) -> BrowserState {
         self.reap_if_exited();
         if self.running.is_some() {
+            // Without a machine there is no namespace to limit it in (ADR 0031).
             return BrowserState::Running {
                 opened: self.opened,
                 run: self.run_seq,
+                limited: false,
+                dialog: false,
             };
         }
         if let Some((err, why)) = &self.last_error {
@@ -95,7 +105,8 @@ impl DirectBrowser {
                 screen,
                 url,
                 prefs,
-                udp,
+                // The browser has no UDP: its only way out is a TCP proxy (W32-06).
+                udp: _,
                 tab_discard_minutes,
                 ..
             } => {
@@ -103,13 +114,14 @@ impl DirectBrowser {
                     BrowserPage::Web(u) => u.as_str(),
                     BrowserPage::Check => "about:blank",
                 });
-                self.open(&config, screen, target, &prefs, udp, tab_discard_minutes);
+                self.open(&config, screen, target, &prefs, tab_discard_minutes);
             }
         }
     }
 
     pub(crate) fn close(&mut self) {
         if let Some(mut r) = self.running.take() {
+            r.jail.ask_to_quit(r.fox.id());
             terminate_child(&mut r.fox, FOX_CLOSE_GRACE);
             if let Some(mut wm) = r.wm {
                 terminate_child(&mut wm, AUX_CLOSE_GRACE);
@@ -151,7 +163,6 @@ impl DirectBrowser {
         screen: (u16, u16),
         url: Option<&str>,
         prefs: &str,
-        udp: bool,
         tab_discard_minutes: u32,
     ) {
         self.reap_if_exited();
@@ -164,7 +175,11 @@ impl DirectBrowser {
         if let Some(r) = &self.running {
             if let Some(target) = url {
                 let profile_dir = self.home.join(BROWSER_DATA_DIR);
-                if let Ok(mut child) = Command::new(&camoufox)
+                // Jailed too: should it start a browser of its own, that one has no
+                // network outside the egress socket either.
+                if let Ok(mut child) = r
+                    .jail
+                    .command(&camoufox)
                     .env("DISPLAY", format!(":{}", r.display))
                     .env("XAUTHORITY", &r.xauth)
                     .arg("--profile")
@@ -193,6 +208,9 @@ impl DirectBrowser {
             self.last_error = Some((format!("create browser profile dir: {e}"), BrowserFault::Failed));
             return;
         }
+        let Some(jail) = self.confine(&profile_dir, prefs, tab_discard_minutes) else {
+            return;
+        };
         let (display, xauth, mut xvnc) = match spawn_xvnc(&self.run_dir, screen) {
             Ok(triple) => triple,
             Err(msg) => {
@@ -202,10 +220,7 @@ impl DirectBrowser {
         };
 
         let mut wm = spawn_openbox(&self.run_dir, display, &xauth);
-        write_tab_sleeper(&self.home, &profile_dir, tab_discard_minutes);
-        write_user_js(&profile_dir, prefs, udp, tab_discard_minutes > 0);
-
-        let mut fox_cmd = Command::new(&camoufox);
+        let mut fox_cmd = jail.command(&camoufox);
         fox_cmd
             .env("DISPLAY", format!(":{display}"))
             .env("XAUTHORITY", &xauth)
@@ -228,6 +243,7 @@ impl DirectBrowser {
                 }
                 self.last_error = None;
                 self.running = Some(RunningBrowser {
+                    jail,
                     display,
                     xauth,
                     xvnc,
@@ -244,6 +260,29 @@ impl DirectBrowser {
                 self.last_error = Some((format!("start camoufox: {e}"), BrowserFault::Failed));
             }
         }
+    }
+
+    /// The browser's jail, with its preferences written. Fail closed: without its
+    /// way-out preferences, or without a network namespace of its own, the
+    /// browser does not start (W32-06); `last_error` says why.
+    fn confine(&mut self, profile_dir: &Path, prefs: &str, tab_discard_minutes: u32) -> Option<Jail> {
+        let jail = match jail::find() {
+            Ok(jail) => jail,
+            Err(why) => {
+                self.last_error = Some((why.to_owned(), BrowserFault::NotInstalled));
+                return None;
+            }
+        };
+        write_tab_sleeper(&self.home, profile_dir, tab_discard_minutes);
+        let egress = self.run_dir.join(EGRESS_SOCKET);
+        if let Err(e) = write_user_js(profile_dir, prefs, tab_discard_minutes > 0, &egress) {
+            self.last_error = Some((
+                format!("write the browser's preferences: {e}"),
+                BrowserFault::Failed,
+            ));
+            return None;
+        }
+        Some(jail)
     }
 
     fn reap_if_exited(&mut self) {

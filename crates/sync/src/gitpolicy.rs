@@ -27,6 +27,10 @@ pub enum GitKind {
     Review,
     /// Never synced: each side's index, lock files.
     Never,
+    /// A git object (loose, or a pack): both ways, but the guest only adds new ones,
+    /// each checked on the Mac ([`crate::gitobject`]); one the Mac has is never
+    /// replaced by the guest's (it gets the Mac's back), and may be deleted.
+    Object,
 }
 
 const REF_FILES: [&str; 7] = [
@@ -38,13 +42,13 @@ const REF_FILES: [&str; 7] = [
     "revert_head",
     "packed-refs",
 ];
-const DATA_FILES: [&str; 5] = [
-    "commit_editmsg",
-    "merge_msg",
-    "description",
-    "shallow",
-    "squash_msg",
-];
+/// `shallow` is not here: it cuts the history git on the Mac shows, and git
+/// writes it only on a fetch, so the Mac's copy is the only one.
+const DATA_FILES: [&str; 4] = ["commit_editmsg", "merge_msg", "description", "squash_msg"];
+/// Under `refs/`: what git on the Mac reads instead of an object (`refs/replace/<id>`
+/// makes any blob, tree or commit read as other content, hiding a change from
+/// `git diff` and writing it back on `git reset --hard`). The Mac's only.
+const REPLACE_REFS: &str = "replace";
 
 /// What a path's kind depends on besides its name.
 #[derive(Default)]
@@ -92,6 +96,11 @@ fn inside_modules(rest: &[&str], is_dir: bool) -> GitKind {
     {
         return GitKind::HostOnly;
     }
+    // Git reads a replace ref anywhere below a repository's `refs/replace/`, the
+    // module's own or a nested one's: whatever the module's name looks like.
+    if rest.windows(2).any(|w| w == ["refs", REPLACE_REFS]) {
+        return GitKind::HostOnly;
+    }
     let sub = match rest.iter().rposition(|&s| s == "modules") {
         Some(i) => &rest[i + 1..],
         None => rest,
@@ -106,13 +115,14 @@ fn inside_modules(rest: &[&str], is_dir: bool) -> GitKind {
     if !is_dir && last == "index" {
         return GitKind::Never;
     }
-    if let Some(marker) = sub[1..]
+    if let Some(at) = sub[1..]
         .iter()
-        .rev()
-        .find(|&&s| matches!(s, "objects" | "logs" | "refs"))
+        .rposition(|&s| matches!(s, "objects" | "logs" | "refs"))
     {
-        return match *marker {
-            "refs" => GitKind::Ref,
+        return match (sub[1 + at], sub.get(2 + at)) {
+            ("refs", Some(&REPLACE_REFS)) => GitKind::HostOnly,
+            ("refs", _) => GitKind::Ref,
+            ("objects", _) => in_objects(&sub[2 + at..], is_dir),
             _ => GitKind::Both,
         };
     }
@@ -125,6 +135,19 @@ fn inside_modules(rest: &[&str], is_dir: bool) -> GitKind {
     GitKind::HostOnly
 }
 
+/// Inside an `objects` folder: folders both ways; objects and packs as
+/// [`GitKind::Object`]; anything else (the guest's pack indexes, bitmaps,
+/// multi-pack indexes, temporary files) the Mac's only.
+fn in_objects(rest: &[&str], is_dir: bool) -> GitKind {
+    if is_dir {
+        GitKind::Both
+    } else if crate::gitobject::in_objects(rest).is_some() {
+        GitKind::Object
+    } else {
+        GitKind::HostOnly
+    }
+}
+
 /// Inside a git directory, `rel` (folded) being the path below it.
 fn inside(rel: &[String], is_dir: bool) -> GitKind {
     let rel: Vec<&str> = rel.iter().map(String::as_str).collect();
@@ -134,14 +157,46 @@ fn inside(rel: &[String], is_dir: bool) -> GitKind {
         ["modules", rest @ ..] => inside_modules(rest, is_dir),
         r if r == ["index"] || r.last().is_some_and(|n| is_lock(n)) => GitKind::Never,
         // `alternates` would point git at objects anywhere on the Mac.
-        ["objects", "info", ..] => GitKind::HostOnly,
-        [] | ["objects" | "logs", ..] => GitKind::Both,
+        ["objects", "info", ..] | ["refs", REPLACE_REFS, ..] => GitKind::HostOnly,
+        ["objects", rest @ ..] => in_objects(rest, is_dir),
+        [] | ["logs", ..] => GitKind::Both,
         ["refs", ..] => GitKind::Ref,
         [name] if REF_FILES.contains(name) => GitKind::Ref,
         [name] if DATA_FILES.contains(name) => GitKind::Both,
         // config, hooks, info (attributes, exclude), worktrees, and anything new.
         _ => GitKind::HostOnly,
     }
+}
+
+/// How `rel` (folded, below a repository's folder) syncs; `dot_git`: that folder
+/// is a `.git`.
+fn in_repository(rel: &[String], dot_git: bool, entry_kind: EntryKind) -> GitKind {
+    // A repository not named `.git` exists on the Mac only with a HEAD from the
+    // Mac: one the guest makes there (config first, HEAD last) never becomes one.
+    if !dot_git && rel.len() == 1 && rel[0] == "head" {
+        return GitKind::HostOnly;
+    }
+    let kind = inside(rel, entry_kind == EntryKind::Dir);
+    // Never sync symlinks inside a repository (e.g. `.git/objects -> ../x`).
+    if entry_kind == EntryKind::Symlink && kind != GitKind::Never {
+        return GitKind::HostOnly;
+    }
+    kind
+}
+
+/// The one of `a` and `b` that lets less of the guest's through: the Mac's only,
+/// then never synced, then waiting for the person, then an object, then a ref,
+/// then both ways.
+fn stricter(a: GitKind, b: GitKind) -> GitKind {
+    let rank = |k: GitKind| match k {
+        GitKind::HostOnly => 5,
+        GitKind::Never => 4,
+        GitKind::Review => 3,
+        GitKind::Object => 2,
+        GitKind::Ref => 1,
+        GitKind::Both => 0,
+    };
+    if rank(b) > rank(a) { b } else { a }
 }
 
 /// What kind of filesystem entry is being classified.
@@ -173,33 +228,30 @@ pub fn git_kind(path: &str, entry_kind: EntryKind, ctx: &GitContext<'_>) -> GitK
     if ctx.host_only.iter().any(named) {
         return GitKind::HostOnly;
     }
-    // The innermost repository the path is in: a `.git` folder, or any folder git
-    // would take for one (a bare repository, a submodule's).
-    let mut repo = None;
+    // Every repository the path is in: a `.git` folder, or any folder git would
+    // take for one (a bare repository, a submodule's). Whether a folder is one is
+    // read from both sides, the guest's too, so the guest could make a folder
+    // inside `.git` look like a repository of its own; a path is therefore judged
+    // inside each of them and the strictest answer stands. A folder the guest
+    // dresses up as a repository can only hold more back, never less.
+    let mut strictest: Option<GitKind> = None;
     for i in 0..folded.len() {
         let last = i + 1 == folded.len();
-        if folded[i] == ".git" {
+        let dot_git = if folded[i] == ".git" {
             if last && !is_dir {
                 // `gitdir: …` or a `.git` symlink: would point git on the Mac at a folder the guest chose.
                 return GitKind::HostOnly;
             }
-            repo = Some((i, true));
+            true
         } else if (!last || is_dir || is_symlink) && ctx.is_repo.is_some_and(|f| f(&parts[..=i].join("/"))) {
-            repo = Some((i, false));
-        }
+            false
+        } else {
+            continue;
+        };
+        let kind = in_repository(&folded[i + 1..], dot_git, entry_kind);
+        strictest = Some(strictest.map_or(kind, |k| stricter(k, kind)));
     }
-    if let Some((i, dot_git)) = repo {
-        let rel = &folded[i + 1..];
-        // A repository not named `.git` exists on the Mac only with a HEAD from the
-        // Mac: one the guest makes there (config first, HEAD last) never becomes one.
-        if !dot_git && rel.len() == 1 && rel[0] == "head" {
-            return GitKind::HostOnly;
-        }
-        let kind = inside(rel, is_dir);
-        // Never sync symlinks inside a repository (e.g. `.git/objects -> ../x`).
-        if is_symlink && kind != GitKind::Never {
-            return GitKind::HostOnly;
-        }
+    if let Some(kind) = strictest {
         return kind;
     }
     if is_symlink && crate::autorun::is_protected_symlink(&folded) {
@@ -317,6 +369,9 @@ fn strip_userinfo(line: &str) -> String {
     }
 }
 
+#[cfg(test)]
+#[path = "gitpolicy_repo_tests.rs"]
+mod repo_tests;
 #[cfg(test)]
 #[path = "gitpolicy_tests.rs"]
 mod tests;

@@ -57,7 +57,7 @@ export const esTransfer: Record<string, string> = {
   'Offline (configure network later)': 'Sin conexión (configurar red después)',
   'Defaults to the primary domain if left blank.': 'Usa el dominio principal si se deja en blanco.',
   'Pick a saved proxy from your Proxy Library or start offline.': 'Elige un proxy guardado de tu biblioteca de proxies o inicia sin conexión.',
-  'Isolated Browser ON': 'Navegador aislado ACTIVADO',
+  'Browser ON': 'Navegador ACTIVADO',
   'Device Identity ON': 'Identidad del dispositivo ACTIVADA',
   'Matched browser settings': 'Ajustes de navegador coincidentes',
   'Creates the profile, starts its machine, and imports the selected cookies once ready.': 'Crea el perfil, inicia su máquina e importa las cookies seleccionadas cuando esté lista.',

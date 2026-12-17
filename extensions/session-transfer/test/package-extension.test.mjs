@@ -69,7 +69,12 @@ describe('scripts/package-extension.sh', () => {
       assert.equal(chromeManifest.browser_specific_settings, undefined);
 
       const firefoxManifest = JSON.parse(readZipEntry(firefoxZip1, 'manifest.json'));
-      assert.deepEqual(firefoxManifest.background?.scripts, ['helpers.js', 'background.js']);
+      assert.deepEqual(firefoxManifest.background?.scripts, ['psl.js', 'helpers.js', 'chain.js', 'update.js', 'background.js']);
+      for (const [label, zipPath] of [['chrome', chromeZip1], ['firefox', firefoxZip1]]) {
+        for (const file of ['psl.js', 'chain.js', 'update.js']) {
+          assert.equal(zipEntries(zipPath).includes(file), true, `${label} zip missing ${file}`);
+        }
+      }
       assert.equal(firefoxManifest.browser_specific_settings?.gecko?.id, 'transfer@anclav.dev');
     } finally {
       fs.rmSync(tmpBase, { recursive: true, force: true });

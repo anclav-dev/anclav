@@ -37,6 +37,7 @@ fn checked_server(name: &str, user: &str, seed: u64, kvm: Kvm, gocryptfs: bool) 
             gocryptfs,
             linger: true,
             swap: false,
+            swap_wipe: false,
             part: None,
             boot_id: None,
         },
@@ -53,7 +54,7 @@ fn req(
 ) -> CreateProfileRequest {
     CreateProfileRequest {
         name: name.into(),
-        device: Device::generate(&mut rand::rngs::StdRng::seed_from_u64(9)),
+        device: Device::generate(&mut rand::rngs::StdRng::seed_from_u64(9), ""),
         resources: core.profile_service().new_resources().into(),
         exit: "none".into(),
         server: Some(server.id.to_string()),
@@ -99,10 +100,20 @@ fn create_profile_direct_host_aligns_or_rejects_server_user() {
     assert!(created.is_direct_host());
     assert_eq!(created.device.user.as_str(), "deploy");
 
-    for (srv, expected) in [(&svc_vps, "SSH user _svc"), (&reserved_vps, "SSH user operator")] {
+    // Root is allowed (with a warning on the page): the profile runs as root.
+    let root_vps = checked_server("vps-root", "root", 35, Kvm::Missing, false);
+    core.servers.save(&root_vps).unwrap();
+    let as_root = create_profile_in_core(&core, req(&core, "DirectRoot", &root_vps, None, false)).unwrap();
+    assert!(as_root.is_direct_host() && as_root.device.user.is_root());
+    assert_eq!(as_root.device.user.home(), "/root");
+    let kept = core.profile_service().get(&as_root.id).unwrap();
+    assert!(kept.device.user.is_root(), "a stored root profile loads");
+
+    for (srv, user) in [(&svc_vps, "_svc"), (&reserved_vps, "operator")] {
         let err = create_profile_in_core(&core, req(&core, "DirectBad", srv, None, false)).unwrap_err();
-        assert_eq!(err.code, crate::error::Code::DirectHostUnsupported);
-        assert_eq!(err.params["feature"], expected);
+        assert_eq!(err.code, crate::error::Code::DirectHostUser);
+        assert_eq!(err.params["user"], user);
+        assert_eq!(err.params["name"], srv.name.as_str());
     }
 
     let microvm = create_profile_in_core(&core, req(&core, "VmOnSvc", &kvm_svc, None, false)).unwrap();

@@ -2,25 +2,30 @@
 //! keeps «Show the icon in the menu bar» on. A click opens a small window
 //! under it (`tray.html`): the running machines with their load, Anclav's
 //! total, and the app's few actions. A native menu cannot show live charts
-//! with aligned numbers, so the window is the app's own page; it exists only
-//! while open (made on the click, gone when it loses focus), and its page
-//! reads the load only while shown: nothing runs while it is closed.
+//! with aligned numbers, so the window is the app's own page. It is made on the
+//! first click and then kept hidden between opens (`tray_popover.rs`): a
+//! later click only places and shows it, already at its size, as menu bar
+//! apps do. Its
+//! page reads the load only while shown and hears the profiles' changes, so
+//! hidden it costs no work. It goes with the icon. On Linux the icon carries a
+//! native menu instead (`tray_menu.rs`).
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, PoisonError};
-use std::time::{Duration, Instant};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::Instant;
 
 use anclav_app::{MachineRuntime, RuntimeStatus};
 use tauri::image::Image;
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use tauri::{
-    AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, Rect, WebviewUrl, WebviewWindow,
-    WebviewWindowBuilder, Window, WindowEvent,
+    AppHandle, Emitter, LogicalPosition, Manager, Rect, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+    Window, WindowEvent,
 };
 
 use crate::error::CommandResult;
 use crate::off_main;
 use crate::settings::AppSettingsView;
+use crate::tray_popover::{Blur, Click, FOCUS_SETTLE, Popover};
 
 /// The window's label; `capabilities/tray.json` grants commands to it.
 pub const LABEL: &str = "tray";
@@ -30,34 +35,18 @@ pub const OPEN_PROFILE_EVENT: &str = "open-profile";
 /// The main window hears that the person picked Settings in the menu bar window.
 pub const OPEN_SETTINGS_EVENT: &str = "open-settings";
 pub(crate) const WIDTH: f64 = 320.0;
-const MIN_HEIGHT: f64 = 96.0;
-const MAX_HEIGHT: f64 = 560.0;
-/// A click on the icon that closed the open window (it lost focus to the
-/// click) does not open it again.
-const REOPEN_AFTER: Duration = Duration::from_millis(300);
-/// Ignores transient macOS activation/Space-transition blur events fired while
-/// the popover is still coming forward.
-const FOCUS_SETTLE: Duration = Duration::from_millis(200);
-
-#[derive(Debug, Default)]
-struct PopoverState {
-    generation: u64,
-    show_requested: bool,
-    shown_at: Option<Instant>,
-    recheck_scheduled: bool,
-    deactivate_on_dismiss: bool,
-    closed: Option<Instant>,
-    corner: Option<PhysicalPosition<f64>>,
-}
+const MIN_HEIGHT: u32 = 96;
+const MAX_HEIGHT: u32 = 560;
 
 /// Popover lifecycle state and whether a «Quit & stop machines» shutdown is in progress.
 #[derive(Debug, Default)]
 pub struct TrayState {
-    popover: Mutex<PopoverState>,
+    popover: Mutex<Popover>,
     stopping_all: AtomicBool,
 }
 
-/// Shows the icon or removes it.
+/// Shows the icon, or removes it with its window. The window is made on the
+/// first click (`open`), not here: a person who never clicks never pays for it.
 pub fn apply(app: &AppHandle, on: bool) -> tauri::Result<()> {
     // A test copy leaves the person's menu bar alone; its script opens the
     // window (`test_hooks`).
@@ -66,9 +55,7 @@ pub fn apply(app: &AppHandle, on: bool) -> tauri::Result<()> {
         (true, None) => build(app).map(drop),
         (false, Some(_)) => {
             app.remove_tray_by_id(ICON_ID);
-            if let Some(w) = app.get_webview_window(LABEL) {
-                let _ = w.destroy();
-            }
+            free(app);
             Ok(())
         }
         _ => Ok(()),
@@ -81,10 +68,16 @@ fn build(app: &AppHandle) -> tauri::Result<TrayIcon> {
         crate::tray_icon::SIZE,
         crate::tray_icon::SIZE,
     );
-    TrayIconBuilder::with_id(ICON_ID)
+    let builder = TrayIconBuilder::with_id(ICON_ID)
         .icon(icon)
         .icon_as_template(true)
-        .tooltip("anclav")
+        .tooltip("anclav");
+    // A Linux tray reports no clicks, it only shows the icon's menu.
+    #[cfg(target_os = "linux")]
+    let builder = builder
+        .menu(&crate::tray_menu::build(app)?)
+        .on_menu_event(crate::tray_menu::on_event);
+    builder
         .show_menu_on_left_click(false)
         .on_tray_icon_event(|tray, event| {
             if let TrayIconEvent::Click {
@@ -100,66 +93,111 @@ fn build(app: &AppHandle) -> tauri::Result<TrayIcon> {
         .build(app)
 }
 
-fn state(app: &AppHandle) -> &TrayState {
-    &app.state::<crate::Shared>().inner().tray
-}
-
-fn toggle(app: &AppHandle, icon: Rect) {
-    if let Some(w) = app.get_webview_window(LABEL) {
-        let deactivate = {
-            let mut p = state(app).popover.lock().unwrap_or_else(PoisonError::into_inner);
-            p.closed = Some(Instant::now());
-            p.deactivate_on_dismiss
-        };
-        crate::tray_window::dismiss(w, deactivate);
-        return;
-    }
-    let just_closed = state(app)
+fn popover(app: &AppHandle) -> MutexGuard<'_, Popover> {
+    app.state::<crate::Shared>()
+        .inner()
+        .tray
         .popover
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
-        .closed
-        .is_some_and(|at| at.elapsed() < REOPEN_AFTER);
-    if just_closed {
-        return;
-    }
-    if let Err(e) = open(app, icon) {
-        eprintln!("anclav: the menu bar window did not open: {e}");
-    }
 }
 
-/// Made hidden; the page shows it once it knows its height (`tray_fit`).
-pub fn open(app: &AppHandle, icon: Rect) -> tauri::Result<()> {
+/// The window, made hidden on the first open: its page loads, says its height
+/// and the window shows then, at that size.
+fn ensure(app: &AppHandle) -> tauri::Result<WebviewWindow> {
+    if let Some(window) = app.get_webview_window(LABEL) {
+        return Ok(window);
+    }
     let builder = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("tray.html".into()))
         .title("anclav")
-        .inner_size(WIDTH, MIN_HEIGHT)
+        .inner_size(WIDTH, f64::from(MIN_HEIGHT))
         .resizable(false)
         .maximizable(false)
         .minimizable(false)
         .always_on_top(true)
         .skip_taskbar(true)
         .visible(false);
-    {
-        let mut p = state(app).popover.lock().unwrap_or_else(PoisonError::into_inner);
-        p.generation = p.generation.wrapping_add(1);
-        p.show_requested = false;
-        p.shown_at = None;
-        p.recheck_scheduled = false;
-        p.deactivate_on_dismiss = false;
-    }
+    popover(app).forget();
     let window = crate::tray_window::popover(crate::window::guarded(app, builder)).build()?;
     crate::tray_window::prepare(&window);
-    let corner = crate::tray_window::corner_for_icon(&window, icon, WIDTH)?;
-    state(app)
-        .popover
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .corner = Some(corner);
-    window.set_position(corner)
+    Ok(window)
 }
 
-pub(crate) fn should_close_on_blur(shown_at: Option<Instant>, now: Instant) -> bool {
-    shown_at.is_some_and(|at| now.saturating_duration_since(at) >= FOCUS_SETTLE)
+/// Hides the window if it is open (an action of its own, the app quitting).
+fn hide(app: &AppHandle) {
+    let was_open = popover(app).hide(None);
+    if was_open && let Some(w) = app.get_webview_window(LABEL) {
+        crate::tray_window::hide(&w);
+    }
+}
+
+/// Hides the open window as the person's doing (focus elsewhere, the icon,
+/// Esc): a click on the icon right after does not open it again.
+fn dismiss(app: &AppHandle) {
+    let was_open = popover(app).hide(Some(Instant::now()));
+    if was_open && let Some(w) = app.get_webview_window(LABEL) {
+        crate::tray_window::hide(&w);
+    }
+}
+
+/// Lets the window go (the icon turned off, the main window gone, so the app
+/// can quit as before).
+pub fn free(app: &AppHandle) {
+    popover(app).forget();
+    if let Some(w) = app.get_webview_window(LABEL) {
+        crate::tray_window::free(w);
+    }
+}
+
+fn toggle(app: &AppHandle, icon: Rect) {
+    let click = popover(app).click(Instant::now());
+    match click {
+        Click::Hide => dismiss(app),
+        Click::Ignore => {}
+        Click::Show => {
+            if let Err(e) = open(app, icon) {
+                eprintln!("anclav: the menu bar window did not open: {e}");
+            }
+        }
+    }
+}
+
+/// Places the window under the icon and shows it.
+pub fn open(app: &AppHandle, icon: Rect) -> tauri::Result<()> {
+    let window = ensure(app)?;
+    let corner = crate::tray_window::corner_for_icon(&window, icon, WIDTH)?;
+    present(app, &window, corner)
+}
+
+/// A test copy's window: at `corner` (off the screen but a sliver).
+#[cfg(any(debug_assertions, feature = "test-hooks"))]
+pub fn open_at(app: &AppHandle, corner: LogicalPosition<f64>) -> tauri::Result<()> {
+    let window = ensure(app)?;
+    present(app, &window, corner)
+}
+
+/// Moves the hidden window to `corner` (in points, whatever screen it is on
+/// now), then shows it at once if the page has said its height, else as soon
+/// as it does (`tray_fit`).
+fn present(app: &AppHandle, window: &WebviewWindow, corner: LogicalPosition<f64>) -> tauri::Result<()> {
+    window.set_position(corner)?;
+    let now = popover(app).request();
+    if let Some(generation) = now {
+        show(window, generation);
+    }
+    Ok(())
+}
+
+fn show(window: &WebviewWindow, generation: u64) {
+    #[cfg(any(debug_assertions, feature = "test-hooks"))]
+    if crate::window::test_copy() {
+        crate::test_hooks::tray_shown(window);
+        return;
+    }
+    let app = window.app_handle().clone();
+    crate::tray_window::bring_forward(window, move || {
+        popover(&app).shown(generation, Instant::now());
+    });
 }
 
 fn schedule_focus_recheck(app: AppHandle, generation: u64) {
@@ -167,124 +205,73 @@ fn schedule_focus_recheck(app: AppHandle, generation: u64) {
         std::thread::sleep(FOCUS_SETTLE);
         let handle = app.clone();
         let _ = app.run_on_main_thread(move || {
-            let same_shown = {
-                let p = state(&handle)
-                    .popover
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner);
-                p.generation == generation && p.shown_at.is_some()
-            };
-            if !same_shown {
+            if !popover(&handle).still_shown(generation) {
                 return;
             }
             if let Some(w) = handle.get_webview_window(LABEL)
                 && !w.is_focused().unwrap_or(false)
             {
-                state(&handle)
-                    .popover
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .closed = Some(Instant::now());
-                let _ = w.destroy();
+                dismiss(&handle);
             }
         });
     });
 }
 
-/// The window closes as it loses focus (a click elsewhere, the icon's included).
+/// The window hides as it loses focus (a click elsewhere, the icon's
+/// included) and when asked to close (⌘W); it is kept for the next open.
 pub fn on_window_event(window: &Window, event: &WindowEvent) {
     let app = window.app_handle();
     match event {
         WindowEvent::Focused(false) => {
-            let now = Instant::now();
-            let mut p = state(app).popover.lock().unwrap_or_else(PoisonError::into_inner);
-            if p.shown_at.is_none() {
-                return;
+            let blur = popover(app).blur(Instant::now());
+            match blur {
+                Blur::Ignore => {}
+                Blur::Hide => dismiss(app),
+                Blur::Recheck(generation) => schedule_focus_recheck(app.clone(), generation),
             }
-            if should_close_on_blur(p.shown_at, now) {
-                p.closed = Some(now);
-                drop(p);
-                let _ = window.destroy();
-                return;
-            }
-            if !p.recheck_scheduled {
-                p.recheck_scheduled = true;
-                let generation = p.generation;
-                drop(p);
-                schedule_focus_recheck(app.clone(), generation);
-            }
+        }
+        WindowEvent::CloseRequested { api, .. } => {
+            api.prevent_close();
+            dismiss(app);
         }
         WindowEvent::Destroyed => {
             if app.get_webview_window(LABEL).is_none() {
-                let mut p = state(app).popover.lock().unwrap_or_else(PoisonError::into_inner);
-                p.show_requested = false;
-                p.shown_at = None;
-                p.recheck_scheduled = false;
+                crate::tray_window::forget(app, LABEL);
+                popover(app).forget();
             }
         }
         _ => {}
     }
 }
 
-/// The page's height: the window takes it (within bounds) under the icon and
-/// shows, the first time, in front.
+/// The page's height, said whenever it changes, shown or hidden: the window
+/// takes it (within bounds) with its top edge kept, and shows if it was
+/// waiting for it.
 #[tauri::command]
-pub fn tray_fit(window: WebviewWindow, height: f64) {
+pub fn tray_fit(window: WebviewWindow, height: u32) {
     let height = height.clamp(MIN_HEIGHT, MAX_HEIGHT);
-    let _ = window.set_size(LogicalSize::new(WIDTH, height));
-    let (corner, first_gen) = {
-        let mut p = state(window.app_handle())
-            .popover
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        let first = if p.show_requested {
-            None
-        } else {
-            p.show_requested = true;
-            Some(p.generation)
-        };
-        (p.corner, first)
-    };
-    if let Some(corner) = corner {
-        let _ = window.set_position(corner);
+    let fit = popover(window.app_handle()).fit(height);
+    if fit.resize {
+        crate::tray_window::set_height(&window, WIDTH, f64::from(height));
     }
-    if let Some(generation) = first_gen {
-        #[cfg(any(debug_assertions, feature = "test-hooks"))]
-        if crate::window::test_copy() {
-            crate::test_hooks::tray_shown(&window);
-            return;
-        }
-        let app = window.app_handle().clone();
-        crate::tray_window::bring_forward(&window, move |was_active| {
-            let mut p = state(&app).popover.lock().unwrap_or_else(PoisonError::into_inner);
-            if p.generation == generation {
-                p.shown_at = Some(Instant::now());
-                p.deactivate_on_dismiss = !was_active;
-            }
-        });
+    if let Some(generation) = fit.show {
+        show(&window, generation);
     }
-}
-
-/// Where the window's top-left corner goes from now on (a test copy's: off
-/// the screen but a sliver).
-#[cfg(any(debug_assertions, feature = "test-hooks"))]
-pub fn place_corner(app: &AppHandle, corner: PhysicalPosition<f64>) {
-    state(app)
-        .popover
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .corner = Some(corner);
 }
 
 fn main_window(app: &AppHandle) -> Option<WebviewWindow> {
-    if let Some(tray) = app.get_webview_window(LABEL) {
-        let _ = tray.destroy();
-    }
+    hide(app);
     let main = app.get_webview_window(crate::window::MAIN)?;
     let _ = main.unminimize();
     let _ = main.show();
     let _ = main.set_focus();
     Some(main)
+}
+
+/// Esc in the window: it hides as a click elsewhere hides it.
+#[tauri::command]
+pub fn tray_close(app: AppHandle) {
+    dismiss(&app);
 }
 
 /// «Open anclav»: the main window in front.
@@ -323,12 +310,16 @@ pub fn tray_quit(app: AppHandle, stop_machines: Option<bool>) {
 }
 
 fn quit_stopping_machines(app: AppHandle) {
-    if state(&app).stopping_all.swap(true, Ordering::AcqRel) {
+    if app
+        .state::<crate::Shared>()
+        .inner()
+        .tray
+        .stopping_all
+        .swap(true, Ordering::AcqRel)
+    {
         return;
     }
-    if let Some(w) = app.get_webview_window(LABEL) {
-        let _ = w.destroy();
-    }
+    hide(&app);
     crate::browser_window::begin_close_all(&app);
     let handle = app.clone();
     std::thread::spawn(move || {

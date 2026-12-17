@@ -4,11 +4,12 @@
 import type { BlockedCount, ExitAddress, ProjectView, Use } from '~/shared/api'
 import { num, t, tn } from '~/shared/i18n'
 import { whyWords } from '~/shared/network-words'
-import { bytesWord, countryName, uptimeWords } from '~/shared/profile-words'
+import { countryName, uptimeWords } from '~/shared/profile-words'
 
 import { conflictsWord } from './project-words'
 
 import { SEP } from '~/shared/ui/summary-row'
+import { memoryText, sizeText } from '~/shared/format'
 
 export { SEP }
 
@@ -18,18 +19,10 @@ export { SEP }
 export function machineFacts(use: Use | undefined, disk: number | null): string[] {
   const facts: string[] = []
   if (use?.cpu !== undefined) facts.push(t('CPU {n} %', { n: num(use.cpu) }))
-  if (use) facts.push(t('RAM {size}', { size: bytesWord(use.memory) }))
-  if (disk !== null) facts.push(t('Disk {size}', { size: bytesWord(disk) }))
+  if (use) facts.push(t('RAM {size}', { size: memoryText(use.memory) }))
+  if (disk !== null) facts.push(t('Disk {size}', { size: sizeText(disk) }))
   if (use?.up !== undefined) facts.push(t('up {time}', { time: uptimeWords(use.up) }))
   return facts
-}
-
-/** The country's flag as emoji (the regional-indicator letters of its two
- *  letters; the system draws them, nothing is bundled); none for anything else. */
-export function flagOf(code: string | undefined): string | null {
-  if (!code || !/^[A-Za-z]{2}$/.test(code)) return null
-  const first = 0x1f1e6 - 'A'.charCodeAt(0)
-  return String.fromCodePoint(...[...code.toUpperCase()].map(c => first + c.charCodeAt(0)))
 }
 
 /** The exit address as the row says it: the country's name (or why the address

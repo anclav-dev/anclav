@@ -36,6 +36,7 @@ import { showToast } from '~/shared/ui/toast'
 import { VisibleText } from '~/shared/ui/visible-text'
 
 import { isProfileDeletable, moveProfileToFolder } from './folder-menu'
+import { withHint } from '~/shared/ui/hint'
 
 const NO_FOLDER_VALUE = '__none__'
 
@@ -77,15 +78,15 @@ export function ProfileActionMenu({
 
   return (
     <Menu onOpenChange={onOpenChange}>
-      <MenuTrigger render={trigger} />
+      {withHint(<MenuTrigger render={trigger} />, t('Pin, rename, clone, move or delete this profile'))}
       <MenuPopup align={align} side={side}>
         {onSelectMultiple ? (
-          <MenuItem onClick={onSelectMultiple}>
+          <MenuItem onClick={onSelectMultiple} hint={t('Pick several profiles to act on them together')}>
             <CheckSquareIcon aria-hidden />
             <span>{t('Select')}</span>
           </MenuItem>
         ) : null}
-        <MenuItem onClick={onTogglePin}>
+        <MenuItem onClick={onTogglePin} hint={pinned ? t('Sort it with the others again') : t('Keep it at the top of the list')}>
           {pinned ? <PinOffIcon aria-hidden /> : <PinIcon aria-hidden />}
           <span>{pinned ? t('Unpin') : t('Pin')}</span>
         </MenuItem>
@@ -94,7 +95,8 @@ export function ProfileActionMenu({
           <span>{t('Rename…')}</span>
         </MenuItem>
         {onClone ? (
-          <MenuItem disabled={!cloneable} onClick={onClone}>
+          <MenuItem disabled={!cloneable} onClick={onClone}
+            hint={t('A copy with a new identity; saved passwords and keys are not copied')}>
             <CopyPlusIcon aria-hidden />
             <span>{cloneMenuLabel(profile)}</span>
           </MenuItem>
@@ -139,7 +141,8 @@ export function ProfileActionMenu({
           </MenuItem>
         )}
         <MenuSeparator />
-        <MenuItem variant="destructive" disabled={!stopped} onClick={onDelete}>
+        <MenuItem variant="destructive" disabled={!stopped} onClick={onDelete}
+          hint={t('Removes its machine and disk for good; project folders on this computer stay')}>
           <Trash2Icon aria-hidden />
           <span>{stopped ? t('Delete…') : t('Delete (stop it first)')}</span>
         </MenuItem>

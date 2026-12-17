@@ -5,7 +5,6 @@ import { CompassIcon, GlobeIcon, PlusIcon, ShieldCheckIcon, TagIcon } from 'luci
 
 import type { PendingTransferDetail, SavedProxyView } from '~/shared/api'
 import { t } from '~/shared/i18n'
-import { countryFlag } from '~/shared/profile-words'
 import { Badge } from '~/shared/ui/badge'
 import { Button } from '~/shared/ui/button'
 import { Input } from '~/shared/ui/input'
@@ -21,10 +20,7 @@ import {
 const OFFLINE_VALUE = '__offline__'
 
 function proxyOptionLabel(proxy: SavedProxyView): string {
-  const flag = countryFlag(proxy.lastCheck?.country)
-  const base = proxy.name ? `${proxy.name} · ${proxy.endpoint}` : proxy.endpoint
-  const prefix = flag ? `${flag} ` : ''
-  return `${prefix}${base}`
+  return proxy.name ? `${proxy.name} · ${proxy.endpoint}` : proxy.endpoint
 }
 
 export function TransferNewProfilePanel({
@@ -89,7 +85,7 @@ export function TransferNewProfilePanel({
         icon={<ShieldCheckIcon />}
         control={(
           <div className="flex flex-wrap items-center gap-1.5">
-            <Badge size="sm" variant="success">{t('Isolated Browser ON')}</Badge>
+            <Badge size="sm" variant="success">{t('Browser ON')}</Badge>
             <Badge size="sm" variant="success">{t('Device Identity ON')}</Badge>
           </div>
         )}

@@ -4,7 +4,7 @@
 use std::io::Read as _;
 use std::path::Path;
 
-use anclav_app::{AppError, BulkImportItem, ProxyBatchCheck};
+use anclav_app::{AppError, BulkImportItem, CheckRoute, ProxyBatchCheck};
 use anclav_domain::{ProxyId, ProxyKind, ProxyLine, SavedProxy, redact};
 use anclav_reach::ThroughExit;
 use anyhow::{Context, Result, bail};
@@ -58,9 +58,22 @@ pub(crate) fn check_with(
         all.into_iter().map(|p| p.id).collect()
     };
     ctx.prepare_secrets();
+    // Through the default entry hop, or that of a profile using the proxy (ADR 0029):
+    // never straight from here while any is on.
+    let settings = ctx
+        .settings
+        .load()
+        .map_err(|e| anyhow::anyhow!("read the settings: {e}"))?;
+    let layout = ctx.layout.clone();
+    let route = CheckRoute {
+        ssh_socket: Some(std::sync::Arc::new(move |id: &anclav_domain::ProfileId| {
+            layout.run(id).join(anclav_vmm_protocol::ENTRY_SSH_SOCKET)
+        })),
+        ..CheckRoute::by_default(settings.default_entry)
+    };
     Ok(ctx
         .proxy_library()
-        .check_saved(&target_ids, checker, &mut |_, _| {})?)
+        .check_saved(&target_ids, &route, checker, &mut |_, _| {})?)
 }
 
 pub(crate) fn format_check_row(saved: &SavedProxy) -> String {

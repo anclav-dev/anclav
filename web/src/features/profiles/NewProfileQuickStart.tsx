@@ -48,7 +48,7 @@ function presetMeta(id: QuickPresetId, imageState: NewProfileImageState | null, 
       title: t('Private Browser'),
       description: browserUnavailable
         ? browserUnavailableCopy(imageState)
-        : t('Isolated Browser, Device Identity, Vault'),
+        : t('Browser, Device Identity, Vault'),
     }
   }
   return {

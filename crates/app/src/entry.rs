@@ -1,15 +1,16 @@
 //! Use cases and ports for fail-closed `Entry -> Exit` hops (ADR 0029).
 
+use std::net::IpAddr;
 use std::path::PathBuf;
 
 use anclav_domain::{
     EntryConfig, EntryError, EntryOverride, EntryRoute, ExitSecrets, Profile, ProfileId, ProfileSecrets,
-    PublicExit, ServerId, VaultId, WireGuard, validate_entry_for_exit,
+    PublicExit, ServerId, SshExit, VaultId, WireGuard, validate_entry_for_exit,
 };
 
 use crate::error::{AppError, StepExt};
 use crate::ports::{PortResult, ProfileStore, SecretVault};
-use crate::stored::{kept, update, vault_key};
+use crate::stored::{kept, update_with_vault, vault_key};
 
 /// Concrete entry hop ready to pass into a [`crate::BootPlan`].
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -22,11 +23,25 @@ pub enum BootEntry {
         port: u16,
         isolation: Option<String>,
     },
-    UnixSocks5(PathBuf),
+    /// The SSH-server entry's local socket, and the server's own addresses when
+    /// known up front (refused to the guest through it, ADR 0035).
+    UnixSocks5 {
+        socket: PathBuf,
+        server: Vec<IpAddr>,
+    },
     WireGuard(Box<WireGuard>),
 }
 
 impl BootEntry {
+    /// The SSH-server entry at `socket`, its server's addresses not needed (an
+    /// app's own check through it).
+    pub fn ssh_socket(socket: PathBuf) -> Self {
+        Self::UnixSocks5 {
+            socket,
+            server: Vec::new(),
+        }
+    }
+
     /// Extracts secrets for `VmSecrets::entry` (never written to `spec.json`).
     pub fn secrets(&self) -> ExitSecrets {
         match self {
@@ -39,33 +54,86 @@ impl BootEntry {
                 wg_preshared_key: w.preshared_key.clone(),
                 ..ExitSecrets::default()
             },
-            Self::Direct | Self::Tor { .. } | Self::UnixSocks5(_) => ExitSecrets::default(),
+            Self::Direct | Self::Tor { .. } | Self::UnixSocks5 { .. } => ExitSecrets::default(),
         }
     }
 }
 
-/// Port implemented by `anclav-remote` to launch/stop `ssh -N -D <entry-ssh.sock>`.
-pub trait EntryTunnel {
-    fn start_ssh_entry(&self, profile: &ProfileId, server: &ServerId) -> PortResult<PathBuf>;
-    fn stop_ssh_entry(&self, profile: &ProfileId) -> PortResult<()>;
+/// A started SSH-server entry: its local socket, and the addresses `ssh` reached
+/// the server at, when they are known here (no route of the server's own).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SshEntry {
+    pub socket: PathBuf,
+    pub server: Vec<IpAddr>,
 }
 
-/// Stand-in when SSH server entry is not wired (tests or non-SSH starts).
+/// Port implemented by `anclav-remote`: the machine's server links (ADR 0034,
+/// 0035), processes that live as long as the machine and reach one of the
+/// person's servers the way it is kept now. The SSH entry hop's `ssh -N -D`
+/// runs in its link; the SSH exit's `ssh` (in the VMM) reaches its link.
+pub trait EntryTunnel {
+    fn start_ssh_entry(&self, profile: &ProfileId, server: &ServerId) -> PortResult<SshEntry>;
+    fn stop_ssh_entry(&self, profile: &ProfileId) -> PortResult<()>;
+    /// Starts `profile`'s exit link when its SSH exit goes to a kept server
+    /// (named, or found by its address and pinned key: then named here);
+    /// true when the exit is to go through it. Without the servers at hand, an
+    /// exit that names a kept server is refused rather than dialed directly.
+    fn start_exit_link(&self, _profile: &ProfileId, exit: &mut SshExit) -> PortResult<bool> {
+        if exit.server.is_some() {
+            Err("an SSH exit to a kept server needs the app's servers".into())
+        } else {
+            Ok(false)
+        }
+    }
+    /// Ends `profile`'s exit link (a start that failed).
+    fn stop_exit_link(&self, _profile: &ProfileId) -> PortResult<()> {
+        Ok(())
+    }
+    /// Makes anew the links of running machines that reach `server`, or go
+    /// through it: its way changed, so their connections go the new way now.
+    fn relink(&self, _server: &ServerId) -> PortResult<()> {
+        Ok(())
+    }
+}
+
+/// Stand-in where the person's servers are not at hand (tests, starts with no
+/// SSH exit or entry): it fails closed. An SSH entry or an SSH exit is refused,
+/// since nothing here can tell whether its server is one kept with a route.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct NoEntryTunnel;
 
 impl EntryTunnel for NoEntryTunnel {
-    fn start_ssh_entry(&self, _profile: &ProfileId, _server: &ServerId) -> PortResult<PathBuf> {
+    fn start_ssh_entry(&self, _profile: &ProfileId, _server: &ServerId) -> PortResult<SshEntry> {
         Err("SSH server entry is not available in this context".into())
     }
 
     fn stop_ssh_entry(&self, _profile: &ProfileId) -> PortResult<()> {
         Ok(())
     }
+
+    fn start_exit_link(&self, _profile: &ProfileId, _exit: &mut SshExit) -> PortResult<bool> {
+        Err("an SSH exit needs the app's servers to start".into())
+    }
 }
 
-/// Effective public entry route for `profile` given the global `default_entry`.
+/// The entry hop `profile`'s machine uses, given the global `default_entry`.
+///
+/// The global entry hop hides this computer's address from exit providers, so it
+/// applies only to machines that run here. A machine on a server already leaves from
+/// the server, and its secrets would be handed to that server at every start: there
+/// `Inherit` means no entry hop. A server profile gets one only by its own `Custom`
+/// entry, whose credentials are that profile's.
 pub fn effective_entry_route(profile: &Profile, default_entry: &EntryRoute) -> EntryRoute {
+    match &profile.entry {
+        EntryOverride::Inherit if profile.location.is_local() => default_entry.clone(),
+        EntryOverride::Inherit | EntryOverride::Off => EntryRoute::Off,
+        EntryOverride::Custom(route) => route.clone(),
+    }
+}
+
+/// The entry hop a connection this computer makes for `profile` uses (a check of its
+/// exit from here): the global default applies wherever the machine runs.
+pub(crate) fn entry_route_from_here(profile: &Profile, default_entry: &EntryRoute) -> EntryRoute {
     match &profile.entry {
         EntryOverride::Inherit => default_entry.clone(),
         EntryOverride::Off => EntryRoute::Off,
@@ -152,7 +220,9 @@ pub fn set_profile_entry(
             (EntryOverride::Custom(route), secrets)
         }
     };
-    let (profile, ()) = update(store, id, |profile| {
+    // The vault is put back, under the lock, if the profile is not saved: the old
+    // entry must never be paired with the new one's secrets.
+    let (profile, ()) = update_with_vault(store, vault, id, |profile, writes| {
         if let EntryOverride::Custom(route) = &override_val {
             if !profile.location.is_local() && matches!(route, EntryRoute::SshServer { .. }) {
                 return Err(AppError::Entry {
@@ -166,10 +236,13 @@ pub fn set_profile_entry(
             })?;
         }
         let key = vault_key(profile);
-        let mut kept_secrets = vault.get(&key).step("read the profile's secrets")?;
-        if kept_secrets.entry != entry_secrets {
-            kept_secrets.entry = entry_secrets;
-            vault.set(&key, &kept_secrets).step("keep the entry's secrets")?;
+        let before = writes.get(&key)?;
+        if before.entry != entry_secrets {
+            let kept_secrets = ProfileSecrets {
+                entry: entry_secrets,
+                ..before.clone()
+            };
+            writes.set(&key, before, &kept_secrets, "keep the entry's secrets")?;
         }
         profile.entry = override_val;
         Ok(())
@@ -185,14 +258,50 @@ pub enum ProfileEntryChoice {
     Custom(EntryConfig),
 }
 
-/// Validates compatibility and joins secrets for the profile's effective entry hop.
+/// Validates compatibility and joins secrets for the entry hop of the profile's machine.
 /// Strictly fail-closed: rejects incompatible combinations and SSH entry on remote profiles.
 pub fn resolve_entry_config(
     profile: &Profile,
     default_entry: &EntryRoute,
     vault: &impl SecretVault,
 ) -> Result<EntryConfig, AppError> {
-    let route = effective_entry_route(profile, default_entry);
+    join_entry(profile, effective_entry_route(profile, default_entry), vault)
+}
+
+/// As [`resolve_entry_config`], for a connection this computer makes through the
+/// profile's exit (an IP check): the global default applies to server profiles too,
+/// since the connection leaves from here.
+pub fn resolve_entry_config_here(
+    profile: &Profile,
+    default_entry: &EntryRoute,
+    vault: &impl SecretVault,
+) -> Result<EntryConfig, AppError> {
+    join_entry(profile, entry_route_from_here(profile, default_entry), vault)
+}
+
+/// Resolves the entry hop for probing a candidate proxy exit from this computer:
+/// - uses `entry_route_from_here` (so remote profiles on `Inherit` still route through
+///   the global entry hop instead of leaking this computer's address);
+/// - never short-circuits on `PublicExit::None` (offline profiles);
+/// - validates only the entry route itself, never against the profile's old saved exit
+///   (a candidate proxy exit is compatible with every entry hop).
+pub(crate) fn resolve_entry_config_for_proxy_probe(
+    profile: &Profile,
+    default_entry: &EntryRoute,
+    vault: &impl SecretVault,
+) -> Result<EntryConfig, AppError> {
+    let route = entry_route_from_here(profile, default_entry);
+    if route.is_off() {
+        return Ok(EntryConfig::Off);
+    }
+    join_entry_secrets(profile, route, vault)
+}
+
+fn join_entry(
+    profile: &Profile,
+    route: EntryRoute,
+    vault: &impl SecretVault,
+) -> Result<EntryConfig, AppError> {
     if !profile.location.is_local() && matches!(route, EntryRoute::SshServer { .. }) {
         return Err(AppError::Entry {
             id: Some(profile.id.clone()),
@@ -206,6 +315,14 @@ pub fn resolve_entry_config(
     if route.is_off() || matches!(profile.exit, PublicExit::None) {
         return Ok(EntryConfig::Off);
     }
+    join_entry_secrets(profile, route, vault)
+}
+
+fn join_entry_secrets(
+    profile: &Profile,
+    route: EntryRoute,
+    vault: &impl SecretVault,
+) -> Result<EntryConfig, AppError> {
     let secrets = if !route.has_secrets() {
         ExitSecrets::default()
     } else if matches!(profile.entry, EntryOverride::Custom(_)) {
@@ -240,10 +357,13 @@ pub fn resolve_boot_entry(
         }),
         EntryConfig::WireGuard(w) => Ok(BootEntry::WireGuard(w)),
         EntryConfig::SshServer(server_id) => {
-            let socket = tunnel
+            let started = tunnel
                 .start_ssh_entry(&profile.id, &server_id)
                 .step("start the SSH entry tunnel")?;
-            Ok(BootEntry::UnixSocks5(socket))
+            Ok(BootEntry::UnixSocks5 {
+                socket: started.socket,
+                server: started.server,
+            })
         }
     }
 }
@@ -258,99 +378,6 @@ pub fn check_entry_ready(
     Ok(())
 }
 
-/// Maps `EntryError` helper for tests.
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::fakes::{FakeHost, FakeStore, FakeVault};
-    use crate::profiles::ProfileService;
-    use anclav_domain::{EntryError, Exit, Proxy};
-    use rand::SeedableRng;
-
-    #[test]
-    fn inherit_off_and_custom_entry_resolve_and_fail_closed_on_wireguard_exit() {
-        let store = FakeStore::default();
-        let vault = FakeVault::default();
-        let profiles = ProfileService::new(&store, &FakeHost, &vault);
-        let p = profiles
-            .create("Work", &mut rand::rngs::StdRng::seed_from_u64(1))
-            .unwrap();
-        let p = profiles
-            .set_exit(&p.id, &"socks5://exit.example:1080".parse::<Exit>().unwrap())
-            .unwrap();
-
-        // Default Off -> Direct.
-        assert_eq!(
-            resolve_boot_entry(&p, &EntryRoute::Off, &vault, &NoEntryTunnel).unwrap(),
-            BootEntry::Direct
-        );
-
-        // Global Tor default -> inherited with per-profile isolation token.
-        let global = EntryRoute::Tor { port: 9050 };
-        let resolved = resolve_boot_entry(&p, &global, &vault, &NoEntryTunnel).unwrap();
-        assert_eq!(
-            resolved,
-            BootEntry::Tor {
-                port: 9050,
-                isolation: Some(p.id.as_str().to_owned()),
-            }
-        );
-
-        // Per-profile Off overrides global default.
-        let p = set_profile_entry(&store, &vault, &p.id, ProfileEntryChoice::Off).unwrap();
-        assert_eq!(
-            resolve_boot_entry(&p, &global, &vault, &NoEntryTunnel).unwrap(),
-            BootEntry::Direct
-        );
-
-        // Custom entry proxy with password stored in vault.
-        let entry_proxy = Proxy::new(
-            "hop.example",
-            8080,
-            Some(anclav_domain::Credentials {
-                user: "u".into(),
-                password: "secret".into(),
-            }),
-        )
-        .unwrap();
-        let p = set_profile_entry(
-            &store,
-            &vault,
-            &p.id,
-            ProfileEntryChoice::Custom(EntryConfig::Http(entry_proxy.clone())),
-        )
-        .unwrap();
-        assert_eq!(
-            resolve_boot_entry(&p, &EntryRoute::Off, &vault, &NoEntryTunnel).unwrap(),
-            BootEntry::Http(entry_proxy)
-        );
-        // Existing exit password isn't lost, and entry error rejects bad port.
-        let bad = set_profile_entry(
-            &store,
-            &vault,
-            &p.id,
-            ProfileEntryChoice::Custom(EntryConfig::Tor { port: 0 }),
-        );
-        assert!(matches!(
-            bad,
-            Err(AppError::Entry {
-                source: EntryError::TorPort,
-                ..
-            })
-        ));
-
-        // Remote-server profiles must reject SSH server entry (never ship local macOS socket path).
-        let mut remote = p;
-        let sid = ServerId::try_from("0123456789abcdef").unwrap();
-        remote.location = anclav_domain::Location::Server(sid.clone());
-        let ssh_default = EntryRoute::SshServer { server_id: sid };
-        remote.entry = EntryOverride::Inherit;
-        assert!(matches!(
-            check_entry_ready(&remote, &ssh_default, &vault),
-            Err(AppError::Entry {
-                source: EntryError::SshEntryOnRemoteProfile,
-                ..
-            })
-        ));
-    }
-}
+#[path = "entry_tests.rs"]
+mod tests;

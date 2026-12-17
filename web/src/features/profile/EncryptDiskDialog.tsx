@@ -8,7 +8,7 @@ import { LockIcon } from 'lucide-react'
 import { api, type ProfileDetail } from '~/shared/api'
 import { t } from '~/shared/i18n'
 import { beginWork } from '~/shared/machine-work'
-import { bytesWord } from '~/shared/profile-words'
+
 import { refreshProfiles } from '~/shared/profiles-store'
 import { stopMachineAndWait } from '~/shared/stop-and-wait'
 import { Button } from '~/shared/ui/button'
@@ -19,6 +19,7 @@ import { showError } from '~/shared/ui/error-toast'
 import { Spinner } from '~/shared/ui/spinner'
 import { showToast } from '~/shared/ui/toast'
 import { VisibleText } from '~/shared/ui/visible-text'
+import { sizeText } from '~/shared/format'
 
 export function EncryptDiskDialog({ profile, open, onClose, onEncrypted }: {
   profile: ProfileDetail
@@ -100,7 +101,7 @@ export function EncryptDiskDialog({ profile, open, onClose, onEncrypted }: {
           </ul>
           {usedBytes !== null && usedBytes > 0 ? (
             <p className="text-xs text-muted-foreground tabular-nums">
-              {t('Currently using {size} on disk.', { size: bytesWord(usedBytes) })}
+              {t('Currently using {size} on disk.', { size: sizeText(usedBytes) })}
             </p>
           ) : null}
         </DialogPanel>

@@ -114,6 +114,7 @@ fn guard() -> FolderGuard {
     FolderGuard {
         home: PathBuf::from("/Users/dev"),
         data_dir: PathBuf::from("/Users/dev/Library/Application Support/Anclav"),
+        personal: Vec::new(),
     }
 }
 
@@ -147,7 +148,7 @@ fn script_gated_flow_pauses_then_runs_after_approval() {
     let svc = HostBuildService::new(&profiles, &trust, &runner);
 
     let first = svc
-        .run(&profile.id, "demo", HostBuildTool::Cargo, vec!["check".into()])
+        .run(&profile.id, "demo", program("cargo"), vec!["check".into()])
         .unwrap();
     assert_eq!(
         first,
@@ -182,7 +183,7 @@ fn script_gated_flow_pauses_then_runs_after_approval() {
     assert!(!trust.held.get());
 
     let second = svc
-        .run(&profile.id, "demo", HostBuildTool::Cargo, vec!["check".into()])
+        .run(&profile.id, "demo", program("cargo"), vec!["check".into()])
         .unwrap();
     assert_eq!(
         second,
@@ -214,7 +215,7 @@ fn rejects_missing_profile_server_profile_and_unbound_project() {
 
     let missing = ProfileId::try_from("ghost").unwrap();
     assert!(matches!(
-        svc.run(&missing, "demo", HostBuildTool::Swift, vec!["build".into()]),
+        svc.run(&missing, "demo", program("swift"), vec!["build".into()]),
         Err(AppError::NotFound(id)) if id == missing
     ));
 
@@ -230,7 +231,7 @@ fn rejects_missing_profile_server_profile_and_unbound_project() {
         )
         .unwrap();
     assert!(matches!(
-        svc.run(&server_profile.id, "demo", HostBuildTool::Cargo, vec!["check".into()]),
+        svc.run(&server_profile.id, "demo", program("cargo"), vec!["check".into()]),
         Err(AppError::OnServer(id)) if id == server_profile.id
     ));
     assert!(matches!(
@@ -240,7 +241,7 @@ fn rejects_missing_profile_server_profile_and_unbound_project() {
 
     let local = make_local_profile_with_project(&profiles, "local-box", "/Users/dev/code/app", 3);
     assert!(matches!(
-        svc.run(&local.id, "other", HostBuildTool::Cargo, vec!["check".into()]),
+        svc.run(&local.id, "other", program("cargo"), vec!["check".into()]),
         Err(AppError::Project(ProjectError::NotFound(name))) if name == "other"
     ));
     assert!(matches!(
@@ -284,7 +285,7 @@ fn strict_digest_validation_and_malformed_stored_digest_fail_closed() {
         },
     );
     let outcome = svc
-        .run(&profile.id, "demo", HostBuildTool::Cargo, vec!["check".into()])
+        .run(&profile.id, "demo", program("cargo"), vec!["check".into()])
         .unwrap();
     assert!(matches!(outcome, HostBuildOutcome::NeedsApproval { .. }));
     assert!(runner.seen.borrow()[0].approved.is_none());
@@ -328,22 +329,21 @@ fn revoke_and_revoke_profile_clear_only_targeted_entries_under_lock() {
     assert_eq!(trust.locks_taken.get(), 5);
 }
 
+fn program(name: &str) -> HostBuildProgram {
+    HostBuildProgram::try_from(name).unwrap()
+}
+
 #[test]
-fn build_tool_parsing_matches_allowlist() {
-    for (raw, expected) in [
-        ("cargo", HostBuildTool::Cargo),
-        ("swift", HostBuildTool::Swift),
-        ("xcodebuild", HostBuildTool::Xcodebuild),
-        ("npm", HostBuildTool::Npm),
-        ("pnpm", HostBuildTool::Pnpm),
-    ] {
-        let parsed = HostBuildTool::try_from(raw).unwrap();
-        assert_eq!(parsed, expected);
+fn any_plain_program_name_is_a_program_and_paths_are_not() {
+    for raw in ["cargo", "xcodebuild", "clang++", "swift-build", "python3.9"] {
+        let parsed = program(raw);
         assert_eq!(parsed.as_str(), raw);
         assert_eq!(parsed.to_string(), raw);
     }
-    assert!(matches!(
-        HostBuildTool::try_from("bash"),
-        Err(AppError::UnsupportedBuildTool(t)) if t == "bash"
-    ));
+    for bad in ["", "/bin/sh", "../x", "-rf", ".x", "a b"] {
+        assert!(
+            matches!(HostBuildProgram::try_from(bad), Err(AppError::UnsupportedBuildTool(t)) if t == bad),
+            "{bad}"
+        );
+    }
 }

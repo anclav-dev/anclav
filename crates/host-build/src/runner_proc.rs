@@ -2,34 +2,36 @@
 //! neutral read-only toolchain symlink staging helpers.
 
 use std::fs;
-use std::io::Read;
-use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus};
-use std::thread;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use rustix::process::{Pid, Signal, kill_process_group};
 
 use crate::error::HostBuildError;
+use crate::runner_drain::{Drain, kill_holders};
+use crate::runner_tree::Descendants;
 use crate::snapshot_copy::create_private_dir;
 
 /// Poll interval while waiting for a sandboxed build child with a timeout.
 const WAIT_POLL_INTERVAL: Duration = Duration::from_millis(10);
-/// Chunk size used while draining child stdout/stderr pipes.
-const READ_CHUNK_BYTES: usize = 8192;
+/// How long the output may still come once the run and what it started have ended,
+/// before whoever holds the pipes is killed and they are closed.
+const OUTPUT_GRACE: Duration = Duration::from_secs(2);
+/// After the pipes' holders are killed, how long their last output may take.
+const HOLDERS_GRACE: Duration = Duration::from_millis(500);
 /// Standard exit code reported when a build exceeds its timeout.
-const TIMEOUT_EXIT_CODE: i32 = 124;
+pub(crate) const TIMEOUT_EXIT_CODE: i32 = 124;
 /// Fallback exit code when a process terminates via signal without an exit code.
 const SIGNAL_FALLBACK_EXIT_CODE: i32 = 137;
-/// Narrow read-only subdirectories exposed from `cargo_home_readonly` (never the root,
-/// so `.cargo/credentials*` stays denied).
-pub(crate) const CARGO_READONLY_SUBDIRS: &[&str] = &["registry", "git", "bin"];
+/// How often a running build's descendants are looked up ([`Descendants`]).
+const OBSERVE_EVERY: Duration = Duration::from_secs(1);
 
 /// Captured process output and status from a bounded, process-group-guarded execution.
 pub(crate) struct CapturedRun {
     pub(crate) exit_code: i32,
-    pub(crate) timed_out: bool,
+    pub(crate) end: End,
     pub(crate) duration_ms: u64,
     pub(crate) stdout: Vec<u8>,
     pub(crate) stdout_truncated: bool,
@@ -37,46 +39,76 @@ pub(crate) struct CapturedRun {
     pub(crate) stderr_truncated: bool,
 }
 
-/// Spawns `cmd`, captures bounded stdout/stderr, enforces `timeout`, and reaps the
-/// child process group unconditionally on completion or early unwind.
+impl CapturedRun {
+    pub(crate) fn timed_out(&self) -> bool {
+        self.end == End::TimedOut
+    }
+
+    /// The run's outcome, or [`HostBuildError::Stopped`] when it was stopped.
+    pub(crate) fn unless_stopped(self) -> Result<Self, HostBuildError> {
+        if self.end == End::Stopped {
+            Err(HostBuildError::Stopped)
+        } else {
+            Ok(self)
+        }
+    }
+}
+
+/// How long a run may take, and the flag that ends it at once when set.
+pub(crate) struct Limits<'a> {
+    pub(crate) timeout: Duration,
+    pub(crate) stop: Option<&'a AtomicBool>,
+    /// A file the run's process group number is added to (its place's record of runs).
+    pub(crate) note_group: Option<&'a Path>,
+}
+
+/// Spawns `cmd` (in a process group of its own), captures bounded stdout/stderr,
+/// enforces `limits`, and kills the group and every descendant still running
+/// ([`Descendants`]) on completion, timeout, stop or early unwind. The output is
+/// read without blocking ([`Drain`]): once the run has ended it gets
+/// [`OUTPUT_GRACE`], then whoever still holds the pipes is killed and they are
+/// closed, so nothing the run left behind can keep this call from returning.
 pub(crate) fn run_captured_command(
     cmd: &mut Command,
-    timeout: Duration,
+    limits: &Limits<'_>,
     cap: usize,
 ) -> Result<CapturedRun, HostBuildError> {
     let started = Instant::now();
     let mut child = cmd
         .spawn()
-        .map_err(|e| HostBuildError::io("spawn sandbox-exec build", e))?;
+        .map_err(|e| HostBuildError::io("spawn host build program", e))?;
     let child_pid = child.id();
+    if let Some(file) = limits.note_group {
+        let _ = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(file)
+            .and_then(|mut f| std::io::Write::write_all(&mut f, format!("{child_pid}\n").as_bytes()));
+    }
     let mut pg_guard = ProcessGroupGuard::new(child_pid);
+    let mut drain = Drain::new(child.stdout.take(), child.stderr.take(), cap);
 
-    let stdout_handle = child
-        .stdout
-        .take()
-        .map(|pipe| thread::spawn(move || read_bounded(pipe, cap)));
-    let stderr_handle = child
-        .stderr
-        .take()
-        .map(|pipe| thread::spawn(move || read_bounded(pipe, cap)));
-
-    let (status, timed_out) = wait_with_timeout(&mut child, child_pid, timeout)?;
-    // Always reap any backgrounded descendants holding stdout/stderr open
-    // before joining the reader threads.
-    kill_child_process_group(child_pid);
+    let mut descendants = Descendants::of(child_pid);
+    let (status, end) = wait_within(&mut child, &mut descendants, &mut drain, limits)?;
+    // End any backgrounded descendants holding stdout/stderr open, then take
+    // what output is left within a deadline of its own.
+    descendants.kill_all();
     pg_guard.disarm();
+    drain_within(&mut drain, OUTPUT_GRACE);
+    if drain.open() {
+        kill_holders(&drain, started.elapsed());
+        drain_within(&mut drain, HOLDERS_GRACE);
+    }
     let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-
-    let (stdout, stdout_truncated) = join_reader(stdout_handle);
-    let (stderr, stderr_truncated) = join_reader(stderr_handle);
-    let exit_code = if timed_out {
+    let [(stdout, stdout_truncated), (stderr, stderr_truncated)] = drain.finish();
+    let exit_code = if end == End::TimedOut {
         TIMEOUT_EXIT_CODE
     } else {
         status.and_then(|s| s.code()).unwrap_or(SIGNAL_FALLBACK_EXIT_CODE)
     };
     Ok(CapturedRun {
         exit_code,
-        timed_out,
+        end,
         duration_ms,
         stdout,
         stdout_truncated,
@@ -115,15 +147,23 @@ pub(crate) struct ToolchainLinks {
     pub(crate) cargo_bin: Option<PathBuf>,
     pub(crate) real_cargo_bin: Option<PathBuf>,
     pub(crate) rustup_home: Option<PathBuf>,
+    /// The real files of the rustup proxies the build's cargo bin links to.
+    pub(crate) proxies: Vec<PathBuf>,
+    /// The person's installed toolchains, the only part of their rustup home read.
+    pub(crate) toolchains: Option<PathBuf>,
 }
 
 impl ToolchainLinks {
+    /// `cargo` names the person's cargo home, the build's own one (in its scratch
+    /// home) and the snapshot's lock file; `rustup` the person's rustup home and
+    /// the build's own ([`crate::cargo_home`]).
     pub(crate) fn stage(
         work_root: &Path,
-        cargo_home_readonly: Option<&Path>,
-        rustup_home_readonly: Option<&Path>,
+        cargo: Option<(&Path, &Path, &crate::cargo_home::LockFile)>,
+        rustup: Option<(&Path, &Path)>,
+        seen: crate::cargo_home::Seen<'_>,
     ) -> Result<Self, HostBuildError> {
-        if cargo_home_readonly.is_none() && rustup_home_readonly.is_none() {
+        if cargo.is_none() && rustup.is_none() {
             return Ok(Self::default());
         }
         let root = work_root.join("toolchain");
@@ -133,32 +173,19 @@ impl ToolchainLinks {
             ..Self::default()
         };
 
-        if let Some(cargo_src) = cargo_home_readonly {
-            let base = fs::canonicalize(cargo_src).unwrap_or_else(|_| cargo_src.to_path_buf());
-            let cargo_dir = root.join("cargo");
-            create_private_dir(&cargo_dir, "create neutral cargo-home directory")?;
-            for sub in CARGO_READONLY_SUBDIRS {
-                let target = base.join(sub);
-                if target.exists() {
-                    let canonical = fs::canonicalize(&target).unwrap_or(target);
-                    let link_path = cargo_dir.join(sub);
-                    symlink(&canonical, &link_path)
-                        .map_err(|e| HostBuildError::io("create neutral cargo symlink", e))?;
-                    if *sub == "bin" {
-                        links.cargo_bin = Some(link_path);
-                        links.real_cargo_bin = Some(canonical);
-                    }
-                }
-            }
-            links.cargo_home = Some(cargo_dir);
+        if let Some((real, home, lock)) = cargo {
+            let real = fs::canonicalize(real).unwrap_or_else(|_| real.to_path_buf());
+            let staged = crate::cargo_home::stage(&real, home, lock, seen)?;
+            links.real_cargo_bin =
+                Some(fs::canonicalize(real.join("bin")).unwrap_or_else(|_| real.join("bin")));
+            links.cargo_bin = Some(staged.bin);
+            links.cargo_home = Some(staged.home);
+            links.proxies = staged.proxies;
         }
 
-        if let Some(rustup_src) = rustup_home_readonly {
-            let canonical = fs::canonicalize(rustup_src).unwrap_or_else(|_| rustup_src.to_path_buf());
-            let link_path = root.join("rustup");
-            symlink(&canonical, &link_path)
-                .map_err(|e| HostBuildError::io("create neutral rustup symlink", e))?;
-            links.rustup_home = Some(link_path);
+        if let Some((real, home)) = rustup {
+            links.toolchains = Some(crate::cargo_home::stage_rustup(real, home, seen)?);
+            links.rustup_home = Some(home.to_path_buf());
         }
 
         Ok(links)
@@ -191,70 +218,72 @@ impl ToolchainLinks {
             .join(":")
     }
 
-    /// Maps a tool binary inside the real cargo bin directory to its neutral symlink equivalent.
+    /// Maps a tool binary inside the real cargo bin directory to its neutral symlink
+    /// equivalent, by its own name: rustup's proxies are often links to `rustup`,
+    /// and a proxy acts by the name it is started as.
     pub(crate) fn scrub_tool_bin(&self, tool_bin: &Path) -> PathBuf {
         if let (Some(real_bin), Some(neutral_bin)) = (&self.real_cargo_bin, &self.cargo_bin)
-            && let Ok(canon) = fs::canonicalize(tool_bin)
-            && let Ok(rel) = canon.strip_prefix(real_bin)
+            && let (Some(dir), Some(name)) = (tool_bin.parent(), tool_bin.file_name())
+            && fs::canonicalize(dir).is_ok_and(|d| &d == real_bin)
         {
-            return neutral_bin.join(rel);
+            return neutral_bin.join(name);
         }
         tool_bin.to_path_buf()
     }
 }
 
-pub(crate) fn read_bounded<R: Read>(mut reader: R, limit: usize) -> (Vec<u8>, bool) {
-    let mut out = Vec::new();
-    let mut truncated = false;
-    let mut buf = [0u8; READ_CHUNK_BYTES];
-    loop {
-        match reader.read(&mut buf) {
-            Ok(0) | Err(_) => break,
-            Ok(n) => {
-                if out.len() < limit {
-                    let take = (limit - out.len()).min(n);
-                    out.extend_from_slice(&buf[..take]);
-                    if take < n {
-                        truncated = true;
-                    }
-                } else {
-                    truncated = true;
-                }
-            }
-        }
-    }
-    (out, truncated)
-}
-
-pub(crate) fn join_reader(handle: Option<thread::JoinHandle<(Vec<u8>, bool)>>) -> (Vec<u8>, bool) {
-    match handle {
-        Some(h) => h.join().unwrap_or_else(|_| (Vec::new(), true)),
-        None => (Vec::new(), false),
+/// Reads `drain` until its pipes close or `grace` has passed.
+fn drain_within(drain: &mut Drain, grace: Duration) {
+    let until = Instant::now() + grace;
+    while drain.open() && Instant::now() < until {
+        drain.pump(WAIT_POLL_INTERVAL);
     }
 }
 
-pub(crate) fn wait_with_timeout(
+/// How a wait ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum End {
+    Exited,
+    TimedOut,
+    Stopped,
+}
+
+/// Waits for `child` within `limits`, following its descendants meanwhile; on
+/// timeout or stop kills all of it and reaps the child.
+fn wait_within(
     child: &mut Child,
-    child_pid: u32,
-    timeout: Duration,
-) -> Result<(Option<ExitStatus>, bool), HostBuildError> {
-    let deadline = Instant::now() + timeout;
+    descendants: &mut Descendants,
+    drain: &mut Drain,
+    limits: &Limits<'_>,
+) -> Result<(Option<ExitStatus>, End), HostBuildError> {
+    let deadline = Instant::now() + limits.timeout;
+    let mut next_look = Instant::now() + OBSERVE_EVERY;
     loop {
         if let Some(status) = child
             .try_wait()
-            .map_err(|e| HostBuildError::io("poll sandboxed build child", e))?
+            .map_err(|e| HostBuildError::io("poll host build child", e))?
         {
-            return Ok((Some(status), false));
+            return Ok((Some(status), End::Exited));
         }
-        if Instant::now() >= deadline {
-            kill_child_process_group(child_pid);
+        let now = Instant::now();
+        let end = if limits.stop.is_some_and(|stop| stop.load(Ordering::Acquire)) {
+            Some(End::Stopped)
+        } else {
+            (now >= deadline).then_some(End::TimedOut)
+        };
+        if let Some(end) = end {
+            descendants.kill_all();
             let _ = child.kill();
             let status = child
                 .wait()
-                .map_err(|e| HostBuildError::io("reap timed-out build child", e))?;
-            return Ok((Some(status), true));
+                .map_err(|e| HostBuildError::io("reap ended host build child", e))?;
+            return Ok((Some(status), end));
         }
-        thread::sleep(WAIT_POLL_INTERVAL);
+        if now >= next_look {
+            descendants.observe();
+            next_look = now + OBSERVE_EVERY;
+        }
+        drain.pump(WAIT_POLL_INTERVAL);
     }
 }
 

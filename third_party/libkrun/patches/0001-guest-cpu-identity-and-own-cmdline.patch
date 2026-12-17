@@ -30,10 +30,10 @@ index e6d44ba..3d99a87 100644
  #define KRUN_KERNEL_FORMAT_ELF 1
  #define KRUN_KERNEL_FORMAT_PE_GZ 2
 diff --git a/src/hvf/src/lib.rs b/src/hvf/src/lib.rs
-index 2c6d5d0..8e7217e 100644
+index 2c6d5d0..76f0a7f 100644
 --- a/src/hvf/src/lib.rs
 +++ b/src/hvf/src/lib.rs
-@@ -102,6 +102,36 @@ const EC_SYSTEMREGISTERTRAP: u64 = 0x18;
+@@ -102,6 +102,44 @@ const EC_SYSTEMREGISTERTRAP: u64 = 0x18;
  const EC_DATAABORT: u64 = 0x24;
  const EC_AA64_BKPT: u64 = 0x3c;
  
@@ -56,6 +56,14 @@ index 2c6d5d0..8e7217e 100644
 +    hv_sys_reg_t_HV_SYS_REG_ID_AA64MMFR2_EL1,
 +];
 +
++/// The feature ID registers newer than the capped ones (ID_AA64ISAR2, PFR2,
++/// MMFR3, MMFR4), which none of the presented models sets: cleared whenever the
++/// guest presents another CPU, as the KVM side does, so a newer host's features
++/// (FEAT_RPRES, FEAT_LUT, ...) never show. Hypervisor.framework reads and writes
++/// them by their encoding (op0 3, op1 0, CRn 0, CRm, op2), though its headers do
++/// not name them.
++pub const GUEST_ID_CLEARED_REGS: [hv_sys_reg_t; 4] = [0xc032, 0xc022, 0xc03b, 0xc03c];
++
 +/// Field-wise minimum of an ID register value and a cap (see [`GUEST_ID_CAPS`]).
 +pub fn cap_id_fields(host: u64, cap: u64) -> u64 {
 +    (0..16).fold(0u64, |acc, i| {
@@ -70,7 +78,7 @@ index 2c6d5d0..8e7217e 100644
  #[derive(Debug)]
  pub enum Error {
      EnableEL2,
-@@ -408,6 +438,28 @@ impl HvfVcpu<'_> {
+@@ -408,6 +446,40 @@ impl HvfVcpu<'_> {
              return Err(Error::VcpuCreate);
          }
  
@@ -90,6 +98,18 @@ index 2c6d5d0..8e7217e 100644
 +                    return Err(Error::VcpuCreate);
 +                }
 +                let ret = unsafe { hv_vcpu_set_sys_reg(vcpuid, *reg, cap_id_fields(val, *cap)) };
++                if ret != HV_SUCCESS {
++                    return Err(Error::VcpuCreate);
++                }
++            }
++            for reg in GUEST_ID_CLEARED_REGS {
++                let mut val: u64 = 0;
++                // One this Hypervisor.framework does not know shows the guest nothing.
++                let ret = unsafe { hv_vcpu_get_sys_reg(vcpuid, reg, &mut val as *mut _) };
++                if ret != HV_SUCCESS || cap_id_fields(val, 0) == val {
++                    continue;
++                }
++                let ret = unsafe { hv_vcpu_set_sys_reg(vcpuid, reg, cap_id_fields(val, 0)) };
 +                if ret != HV_SUCCESS {
 +                    return Err(Error::VcpuCreate);
 +                }

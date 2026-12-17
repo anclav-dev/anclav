@@ -90,14 +90,15 @@ fn ready_status_and_remote_script_format_cleanly() {
         "anclav: disposable vm disp-deadbeef ready (exit system, ttl 2h, --keep)"
     );
 
-    let shell = build_remote_script("/home/dev/work/my repo", &[]);
+    let shell = build_remote_script("/home/dev/work/my repo", &[]).unwrap();
     assert!(shell.contains("cd -- '/home/dev/work/my repo'"), "{shell}");
     assert!(shell.contains("exec \"${SHELL:-/bin/bash}\" -l"), "{shell}");
 
     let cmd = build_remote_script(
         "/home/dev/work/repo",
         &["cargo".into(), "test".into(), "--nocapture".into()],
-    );
+    )
+    .unwrap();
     assert!(
         cmd.contains("cd -- /home/dev/work/repo && exec -- cargo test --nocapture"),
         "{cmd}"
@@ -115,13 +116,15 @@ fn build_remote_script_safely_quotes_metacharacters_and_leading_dashes() {
             "$HOME".into(),
             "a'b".into(),
         ],
-    );
+    )
+    .unwrap();
     assert!(
         script.contains(
             "cd -- /home/dev/work/-leading-dash && exec -- -c 'foo; rm -rf /' '$(id)' '$HOME' 'a'\\''b'"
         ),
         "{script}"
     );
+    assert!(build_remote_script("/home/dev/work", &["a\0b".into()]).is_err());
 }
 
 #[test]
@@ -167,7 +170,7 @@ fn ephemeral_guard_deletes_by_default_and_preserves_with_keep_never_touching_hos
     let svc = ctx.profile_service();
 
     // 1. Without --keep: dropping EphemeralGuard deletes the profile completely, preserving host dir.
-    let p_del = svc.create_ephemeral(Some(1_900_000_000), &mut rng).unwrap();
+    let (p_del, _del_lease) = svc.create_ephemeral(Some(1_900_000_000), &mut rng).unwrap();
     let del_id = p_del.id.clone();
     {
         let _guard = EphemeralGuard::new(&ctx, del_id.clone());
@@ -179,7 +182,7 @@ fn ephemeral_guard_deletes_by_default_and_preserves_with_keep_never_touching_hos
     assert_eq!(std::fs::read_to_string(&sentinel).unwrap(), "do not delete");
 
     // 2. With --keep armed: dropping EphemeralGuard keeps the profile and clears ephemeral flags.
-    let p_keep = svc.create_ephemeral(Some(1_700_000_000), &mut rng).unwrap();
+    let (p_keep, _keep_lease) = svc.create_ephemeral(Some(1_700_000_000), &mut rng).unwrap();
     let keep_id = p_keep.id.clone();
     {
         let mut guard = EphemeralGuard::new(&ctx, keep_id.clone());

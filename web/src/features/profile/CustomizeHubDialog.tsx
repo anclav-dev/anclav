@@ -42,13 +42,13 @@ export function CustomizeHubDialog({
     {
       key: 'projects',
       title: t('Projects'),
-      description: t('Synced folders and host build bridge'),
+      description: t('Synced folders and the bridge to this computer'),
       checked: layout.projects,
       onChange: next => toggleBlock('projects', next),
     },
     {
       key: 'isolatedBrowser',
-      title: t('Isolated Browser'),
+      title: t('Browser'),
       description: t('Quick launch, Vault & session transfer bar'),
       checked: layout.isolatedBrowser,
       onChange: next => toggleBlock('isolatedBrowser', next),

@@ -44,6 +44,7 @@ const WORDS: Record<string, () => string> = {
   echoUnreadable: () => t('The address service gave no address'),
   echoUntrusted: () => t('The address service could not be verified'),
   exitPinPending: () => t('Verifying pinned exit'),
+  exitAddressPending: () => t('Finding the exit’s address'),
   exitPinMismatch: () => t('Exit changed — network paused'),
   torBootstrapFailed: () => t('Cannot connect to the Tor network'),
   torBootstrapTimedOut: () => t('Connecting to the Tor network timed out'),

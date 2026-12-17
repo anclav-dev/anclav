@@ -10,7 +10,7 @@ use anclav_app::RuntimeStatus;
 use anclav_domain::ProfileId;
 use anclav_vmm_client::control;
 use anclav_vmm_protocol::{
-    ControlRequest, NET_LOG, NET_REFUSED_LOG, PID_FILE, STATUS_FILE, VmStatus, read_json,
+    ControlRequest, NET_LOG, NET_REFUSED_LOG, PID_FILE, STATUS_FILE, VmStatus, read_json, records_dir,
 };
 
 use crate::{KrunRuntime, Result, running, setting_up};
@@ -47,7 +47,9 @@ impl KrunRuntime {
             None
         };
         MachineWatch {
-            logs: vec![dir.join(NET_LOG), dir.join(NET_REFUSED_LOG)],
+            logs: [NET_LOG, NET_REFUSED_LOG]
+                .map(|log| records_dir(&dir).join(log))
+                .into(),
             dir,
             process,
         }

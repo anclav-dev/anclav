@@ -16,12 +16,12 @@ import { t } from '~/shared/i18n'
 import { requestSpotlight } from '~/shared/lib/spotlight'
 import { startMachineWithCheck } from '~/shared/start-resources'
 import { InlineButton } from '~/shared/ui/button'
-import { Skeleton } from '~/shared/ui/skeleton'
+import { ProfilePageSkeleton } from '~/shared/ui/page-skeletons'
 import { VisibleText } from '~/shared/ui/visible-text'
 
 import { ControlHub } from './ControlHub'
 import { HostBuildSection } from './HostBuildSection'
-import { ModulesSection } from './ModulesSection'
+import { ModulesSection, type ShownModule } from './ModulesSection'
 import { NetworkSection } from './NetworkSection'
 import { PortsSection } from './PortsSection'
 import { ProfileSettingsView } from './ProfileSettingsView'
@@ -37,14 +37,17 @@ import { useProfileDetail } from './useProfileDetail'
 
 function legacyViewTarget(view: ProfileView, profile: ProfileDetail, agentsEnabled: boolean): ProfileView | null {
   if (view === 'resources' || view === 'processes') return 'system'
+  // The old page between «Modules» and AI agents' settings is gone.
+  if (view === 'agents') return agentsEnabled ? 'providers' : 'modules'
   if (view === 'journal' && agentsEnabled) return 'providers'
   if (view === 'ports' && profile.location !== 'local' && profile.runtimeMode !== 'direct_host') return 'overview'
   if (view === 'host-build' && !showsHostBuildSetting(profile)) return 'overview'
   return null
 }
 
-function isModuleDetailView(view: ProfileView): boolean {
-  return view === 'agents' || view === 'browser' || view === 'device' || view === 'vault'
+/** The module whose own settings `view` is, shown by `ModulesSection`. */
+function shownModule(view: ProfileView): ShownModule | undefined {
+  return view === 'browser' || view === 'device' || view === 'vault' ? view : undefined
 }
 
 function SettingsSectionBody({
@@ -55,8 +58,6 @@ function SettingsSectionBody({
   setSystemTab,
   providersTab,
   setProvidersTab,
-  fromModules,
-  setFromModules,
   onChange,
   onView,
   onNetwork,
@@ -75,8 +76,6 @@ function SettingsSectionBody({
   setSystemTab: (tab: SystemTab) => void
   providersTab: ProvidersTab
   setProvidersTab: (tab: ProvidersTab) => void
-  fromModules: boolean
-  setFromModules: (next: boolean) => void
   onChange: (next: ProfileDetail) => void
   onView: (view: ProfileView, opts?: { replace?: boolean }) => void
   onNetwork: () => void
@@ -99,6 +98,7 @@ function SettingsSectionBody({
         profile={p}
         onChange={onChange}
         onNetwork={onNetwork}
+        onSessions={() => onView('processes')}
         onSignIn={onSignIn}
         onRestart={onRestart}
         tab={providersTab}
@@ -122,7 +122,10 @@ function SettingsSectionBody({
     return <PortsSection key={p.id} profile={p} running={running} showEmpty hideTitle />
   }
   if (effectiveView === 'host-build') {
-    return <HostBuildSection key={p.id} profile={p} onChange={onChange} onRestart={onRestart} />
+    return (
+      <HostBuildSection key={p.id} profile={p} onChange={onChange}
+        onOpenProjects={() => onView('projects')} />
+    )
   }
   if (effectiveView === 'projects') {
     return (
@@ -134,7 +137,6 @@ function SettingsSectionBody({
         onProfileChange={onChange}
         onOpenProviders={onProviders}
         onOpenHostBuild={() => onView('host-build')}
-        onRestart={onRestart}
         hideTitle
         onTerminal={project => {
           typeInTerminal(p.id, cdLine(project))
@@ -149,13 +151,8 @@ function SettingsSectionBody({
       profile={p}
       onChange={onChange}
       onResources={onResources}
-      onProviders={onProviders}
-      initialFocus={effectiveView === 'agents' || effectiveView === 'browser' || effectiveView === 'device' || effectiveView === 'vault' ? effectiveView : undefined}
-      onFocusChange={next => {
-        setFromModules(next !== null)
-        onView(next ?? 'modules')
-      }}
-      hideDetailHeader={!fromModules}
+      module={shownModule(effectiveView)}
+      onOpen={onView}
       onOpenTransfer={onOpenTransfer}
       onOpenExtensionSettings={onOpenExtensionSettings}
       onOpenSecretsSettings={onOpenSecretsSettings}
@@ -166,7 +163,6 @@ function SettingsSectionBody({
 function useSectionTabs(id: string, view: ProfileView) {
   const [systemTab, setSystemTab] = useState<SystemTab>(() => (view === 'processes' ? 'processes' : 'resources'))
   const [providersTab, setProvidersTab] = useState<ProvidersTab>(() => (view === 'journal' ? 'journal' : 'tools'))
-  const [fromModules, setFromModules] = useState(() => view === 'agents')
   const [prev, setPrev] = useState({ id, view })
 
   if (prev.id !== id || prev.view !== view) {
@@ -174,27 +170,24 @@ function useSectionTabs(id: string, view: ProfileView) {
     if (prev.id !== id) {
       setSystemTab('resources')
       setProvidersTab('tools')
-      setFromModules(view === 'agents')
-    } else if (view === 'agents') {
-      setFromModules(true)
-    } else if (!isModuleDetailView(view)) {
-      setFromModules(false)
     }
     if (view === 'resources') setSystemTab('resources')
     else if (view === 'processes') setSystemTab('processes')
     else if (view === 'journal') setProvidersTab('journal')
   }
 
-  return { systemTab, setSystemTab, providersTab, setProvidersTab, fromModules, setFromModules }
+  return { systemTab, setSystemTab, providersTab, setProvidersTab }
 }
 
 export function ProfilePage({
-  id, view, settingsExpanded, onSettingsExpandedChange, onView, onDeleted,
+  id, view, visible = true, settingsExpanded, onSettingsExpandedChange, onView, onDeleted,
   onOpenTransfer, onOpenExtensionSettings, onOpenSecretsSettings,
 }: {
   id: string
   /** Current section (`overview` shows Control Hub; others open `ProfileSettingsView`). */
   view: ProfileView
+  /** False while covered by Files/Browser or a maximized terminal. */
+  visible?: boolean
   /** Controlled Full-Screen vs Peek Drawer state (`false` = drawer, `true` = full screen). */
   settingsExpanded?: boolean
   onSettingsExpandedChange?: (expanded: boolean) => void
@@ -208,7 +201,7 @@ export function ProfilePage({
   const { detail: p, error, gone, reload, replace } = useProfileDetail(id)
   const machine = useMachine(p?.id ?? id, p?.state ?? 'stopped')
   const guard = useEndingGuard(p?.id ?? id, machine.act, machine.restart)
-  const { systemTab, setSystemTab, providersTab, setProvidersTab, fromModules, setFromModules } = useSectionTabs(id, view)
+  const { systemTab, setSystemTab, providersTab, setProvidersTab } = useSectionTabs(id, view)
   const [innerExpanded, setInnerExpanded] = useState(false)
   const expanded = settingsExpanded ?? innerExpanded
   const setExpanded = useCallback((next: boolean) => {
@@ -233,7 +226,7 @@ export function ProfilePage({
   }, [onView, setExpanded])
 
   if (error) return <ProfileLoadError error={error} gone={gone} onDeleted={onDeleted} onRetry={reload} />
-  if (!p) return <ProfileSkeleton />
+  if (!p) return <ProfilePageSkeleton />
 
   const running = p.state === 'running'
   const signIn = (login: string) => {
@@ -255,6 +248,7 @@ export function ProfilePage({
         profile={p}
         machine={machine}
         guard={guard}
+        visible={visible && !(settingsOpen && expanded)}
         hiddenFromAssistive={settingsOpen}
         onChange={replace}
         onOpen={openDrawer}
@@ -270,7 +264,7 @@ export function ProfilePage({
           view={activeView}
           expanded={expanded}
           onExpandedChange={setExpanded}
-          onSelect={next => { setFromModules(false); onView(next) }}
+          onSelect={next => onView(next)}
           onClose={closeSettings}
         >
           <SettingsSectionBody
@@ -281,8 +275,6 @@ export function ProfilePage({
             setSystemTab={setSystemTab}
             providersTab={providersTab}
             setProvidersTab={setProvidersTab}
-            fromModules={fromModules}
-            setFromModules={setFromModules}
             onChange={replace}
             onView={onView}
             onNetwork={() => { requestSpotlight('profile:exit'); onView('network') }}
@@ -314,16 +306,6 @@ function ProfileLoadError({ error, gone, onDeleted, onRetry }: {
       <InlineButton tone="muted" onClick={gone ? onDeleted : onRetry}>
         {gone ? t('Back to the profiles') : t('Retry')}
       </InlineButton>
-    </div>
-  )
-}
-
-function ProfileSkeleton() {
-  return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-8 py-6 narrow:px-4" aria-busy="true" aria-label={t('Loading the profile')}>
-      <Skeleton className="h-20 w-full rounded-lg" />
-      <Skeleton className="h-32 w-full" />
-      <Skeleton className="h-48 w-full" />
     </div>
   )
 }

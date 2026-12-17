@@ -249,3 +249,151 @@ fn bug_report_contains_all_sections_and_redacts_secrets_from_logs() {
         assert!(!report.contains(forbidden), "leaked {forbidden:?} in:\n{report}");
     }
 }
+
+/// Passwords as people paste them into proxy URLs: every character that ends
+/// a URL's authority elsewhere, `@` and `%` included, and letters outside ASCII.
+/// Each sits between `Ka7` and `Mz4`, so any piece of one left behind shows.
+const URL_PASSWORDS: [&str; 13] = [
+    "Ka7,Mz4",
+    "Ka7'Mz4",
+    "Ka7)Mz4",
+    "Ka7]Mz4",
+    "Ka7\"Mz4",
+    "Ka7/Mz4",
+    "Ka7?Mz4",
+    "Ka7#Mz4",
+    "Ka7@Mz4",
+    "Ka7%40Mz4",
+    "Ka7пароль密码Mz4",
+    "Ka7/?#@,)Mz4",
+    "Ka7:Mz4",
+];
+
+fn leaks(text: &str) -> bool {
+    ["carol", "Ka7", "Mz4"].iter().any(|piece| text.contains(piece))
+}
+
+#[test]
+fn a_password_with_a_space_and_a_host_with_an_underscore_are_redacted_too() {
+    for url in [
+        "http://carol:Ka7 Mz4@proxy.example:8080",
+        "http://carol:Ka7Mz4@_proxy:3128",
+        "socks5://carol:Ka7 Mz4 x@10.0.0.2:1080",
+    ] {
+        assert!(!leaks(&redact_proxy_url(url)), "{url}: {}", redact_proxy_url(url));
+        let line = sanitize(&format!("exit failed: HTTPS_PROXY={url} (retrying)"));
+        assert!(!leaks(&line), "{url}: {line}");
+        assert!(line.ends_with(" (retrying)"), "the rest stays: {line}");
+        let quoted = sanitize(&format!("{{\"exit\":\"{url}\",\"next\":\"ok\"}}"));
+        assert!(!leaks(&quoted), "{url}: {quoted}");
+        assert!(quoted.contains("\"next\":\"ok\""), "{quoted}");
+    }
+    // A URL without credentials keeps what follows it.
+    let plain = sanitize("fetch http://proxy.example:8080 failed for user@example.org");
+    assert!(plain.contains("http://proxy.example:8080 failed"), "{plain}");
+}
+
+#[test]
+fn proxy_passwords_with_any_punctuation_never_reach_doctor_or_bug_report() {
+    for pw in URL_PASSWORDS {
+        let url = format!("http://carol:{pw}@proxy.example:8080");
+        let shown = redact_proxy_url(&url);
+        assert_eq!(shown, "http://<redacted>@proxy.example:8080", "{pw:?}");
+        let line = sanitize(&format!("exit failed: HTTPS_PROXY={url} (retrying)"));
+        assert!(!leaks(&line), "{pw:?}: {line}");
+        assert!(
+            line.contains("HTTPS_PROXY=http://<redacted>@proxy.example:8080"),
+            "{line}"
+        );
+        let quoted = sanitize(&format!("{{\"exit\":\"socks5://carol:{pw}@10.0.0.2:1080\"}}"));
+        assert!(!leaks(&quoted), "{pw:?}: {quoted}");
+
+        // `anclav doctor`'s host proxy line.
+        let env = |var: &str| (var == "HTTPS_PROXY").then(|| url.clone());
+        let (_, doctor) = detect_host_proxy_with(env, || None).unwrap();
+        assert_eq!(
+            doctor, "HTTPS_PROXY=http://<redacted>@proxy.example:8080",
+            "{pw:?}"
+        );
+    }
+
+    // The bug report's tails of app.log and vmm.log.
+    let home = tempfile::tempdir().unwrap();
+    let layout = Layout::new(home.path().join("data"));
+    fs::create_dir_all(layout.runs().join("run1")).unwrap();
+    let mut lines = String::new();
+    for pw in URL_PASSWORDS {
+        writeln!(lines, "exit=socks5://carol:{pw}@proxy.example:1080 ok").unwrap();
+    }
+    fs::write(layout.app_log(), &lines).unwrap();
+    fs::write(layout.runs().join("run1/vmm.log"), &lines).unwrap();
+    let vmm = layout.home().join("anclav-vmm");
+    let report = build_bug_report(&BugReportInput {
+        app_version: "0.3.7",
+        build_profile: "debug",
+        doctor: DoctorInput {
+            layout: &layout,
+            vmm_path: &vmm,
+            user_home: None,
+            expected_guest_protocol: None,
+            ssh_include_installed: None,
+            secret_store: SecretStoreProbe {
+                backend: "local keyfile".into(),
+                accessible: true,
+                detail: None,
+                orphan_count: Some(0),
+                removed_orphans: false,
+            },
+            offline: true,
+        },
+    });
+    assert!(!leaks(&report), "{report}");
+    assert!(
+        report.contains("reachability not checked in bug reports"),
+        "{report}"
+    );
+    let doctor = run_checks(&DoctorInput {
+        layout: &layout,
+        vmm_path: &vmm,
+        user_home: None,
+        expected_guest_protocol: None,
+        ssh_include_installed: None,
+        secret_store: SecretStoreProbe {
+            backend: "local keyfile".into(),
+            accessible: true,
+            detail: None,
+            orphan_count: Some(0),
+            removed_orphans: false,
+        },
+        offline: true,
+    });
+    let network = doctor.checks.iter().find(|c| c.id == "network").unwrap();
+    assert!(
+        network.summary.ends_with("reachability skipped (offline)"),
+        "{}",
+        network.summary
+    );
+    // Unreadable settings are said, never shown as "no entry hop".
+    fs::write(layout.home().join("settings.json"), "{").unwrap();
+    let doctor = run_checks(&DoctorInput {
+        layout: &layout,
+        vmm_path: &vmm,
+        user_home: None,
+        expected_guest_protocol: None,
+        ssh_include_installed: None,
+        secret_store: SecretStoreProbe {
+            backend: "local keyfile".into(),
+            accessible: true,
+            detail: None,
+            orphan_count: Some(0),
+            removed_orphans: false,
+        },
+        offline: true,
+    });
+    let network = doctor.checks.iter().find(|c| c.id == "network").unwrap();
+    assert!(network.summary.contains("cannot be read"), "{}", network.summary);
+    let redacted = report
+        .matches("exit=socks5://<redacted>@proxy.example:1080 ok")
+        .count();
+    assert_eq!(redacted, 2 * URL_PASSWORDS.len(), "{report}");
+}

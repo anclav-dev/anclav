@@ -14,7 +14,8 @@ use crate::device::Device;
 use crate::endpoint::{Endpoint, EndpointName};
 use crate::entry::EntryOverride;
 use crate::exit_pin::ExitPin;
-use crate::harness::{Harness, HarnessPermissions, known_ids, known_installs};
+use crate::harness::{AccountSet, Harness, HarnessPermissions};
+use crate::harness::{known_account_sets, known_ids, known_installs};
 use crate::ids::VaultId;
 use crate::journal::JournalSettings;
 use crate::privacy::Presets;
@@ -157,10 +158,9 @@ pub struct BundleManifest {
     pub disk_allocated_bytes: u64,
 }
 
-/// Portable profile configuration serialized inside `profile.json` of a bundle.
-///
-/// Strips host-specific state: `ProfileId`, `VaultId`, host `projects`, server
-/// `location`/`encrypted`, local `folder`, and opt-in `host_build_enabled`.
+/// A bundle's `profile.json`, without host-specific state: `ProfileId`, `VaultId`, host `projects`,
+/// server `location`/`encrypted`, local `folder`, and opt-in `host_build_enabled`.
+#[expect(clippy::struct_excessive_bools, reason = "independent flags")]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PortableProfile {
     pub name: String,
@@ -191,6 +191,15 @@ pub struct PortableProfile {
         deserialize_with = "known_ids"
     )]
     pub signs_in: BTreeSet<Harness>,
+    /// Several accounts and a copy's pending removal of the others (ADR 0037): with the disk.
+    #[serde(
+        default,
+        skip_serializing_if = "BTreeMap::is_empty",
+        deserialize_with = "known_account_sets"
+    )]
+    pub accounts: BTreeMap<Harness, AccountSet>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub forget_other_accounts: bool,
     #[serde(default, skip_serializing_if = "HarnessPermissions::is_empty")]
     pub harness_permissions: HarnessPermissions,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
@@ -240,9 +249,15 @@ const fn default_agents_enabled() -> bool {
 }
 
 impl PortableProfile {
-    /// Builds a portable snapshot from `profile` and its already-resolved `exit`.
-    /// Machine-local bindings (projects, folders, server location, SSH server entry)
-    /// are stripped; secrets metadata is cleared when `include_secrets` is false.
+    /// With `profile`'s accounts (ADR 0037): for a bundle with the disk.
+    #[must_use]
+    pub fn with_accounts(mut self, profile: &Profile) -> Self {
+        self.accounts.clone_from(&profile.accounts);
+        self
+    }
+
+    /// Builds a portable snapshot from `profile` and its already-resolved `exit`: machine-local
+    /// bindings (projects, folders, server, SSH entry) stripped, secrets metadata too unless kept.
     pub fn from_profile(
         profile: &Profile,
         resolved_exit: PublicExit,
@@ -279,6 +294,8 @@ impl PortableProfile {
                 BTreeMap::new()
             },
             signs_in: profile.signs_in.clone(),
+            accounts: BTreeMap::new(),
+            forget_other_accounts: include_disk && profile.forget_other_accounts,
             harness_permissions: HarnessPermissions::default(),
             providers: if include_secrets {
                 profile.providers.clone()
@@ -312,9 +329,8 @@ impl PortableProfile {
         self
     }
 
-    /// Validates and materializes a fresh local [`Profile`] with new `id`, `name`,
-    /// and `vault_id`, clamping resources to destination host limits plus the actual
-    /// unpacked disk size and reconciling all secret references with `secrets`.
+    /// Validates and materializes a fresh local [`Profile`] with new `id`, `name`, and `vault_id`,
+    /// clamping resources to host limits and the unpacked disk; reconciles secret references.
     pub fn into_profile(
         self,
         secrets: Option<ProfileSecrets>,

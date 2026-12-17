@@ -306,7 +306,10 @@ async fn unix_socks5_entry_chains_and_fails_closed_when_socket_removed() {
 
     let exit_srv = MockSocks5::start(None);
     let (target_port, target_hits) = start_target();
-    let entry = Entry::UnixSocks5(sock_path.clone());
+    let entry = Entry::UnixSocks5 {
+        socket: sock_path.clone(),
+        server: Vec::new(),
+    };
     let exit = Exit::Socks5(Proxy::new("127.0.0.1", exit_srv.port, None).unwrap());
     let target = Target {
         host: Host::Ip(Ipv4Addr::LOCALHOST),

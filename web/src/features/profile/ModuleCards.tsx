@@ -1,22 +1,15 @@
-/* Presentational building blocks for the profile «Modules» section:
-   - `ModuleCardsGrid` / `ModuleCard`: the default overview grid of module cards
-     (icon, title, switch, description, status badge, Configure button);
-   - `ModuleDetailHeader`: the top bar inside a single module's settings view
-     («← Modules» back button, module title, and its direct toggle switch);
-   - `AgentsDetailCard`: detail view for AI agents (what surfaces it reveals,
-     quick jump to Providers when enabled, 1-click enable when off);
-   - `PersonaDisabledCard`: empty state with a 1-click enable action when the
-     user lands on the Device Identity detail view while it is off. */
+/* The profile «Modules» section's cards (`ModuleCardsGrid` / `ModuleCard`):
+   icon, title, switch, description, status badge and «Configure», which opens
+   the module's own settings section. */
 import type { ReactNode } from 'react'
-import { ArrowLeftIcon, BlocksIcon, BotIcon, ChevronRightIcon, CompassIcon, CpuIcon, KeyRoundIcon } from 'lucide-react'
+import { BlocksIcon, BotIcon, ChevronRightIcon, CompassIcon, KeyRoundIcon, MonitorIcon } from 'lucide-react'
 
 import { t } from '~/shared/i18n'
 import { Badge } from '~/shared/ui/badge'
 import { Button } from '~/shared/ui/button'
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '~/shared/ui/empty'
 import { Panel } from '~/shared/ui/panel'
-import { Spinner } from '~/shared/ui/spinner'
 import { Switch } from '~/shared/ui/switch'
+import { Hint } from '~/shared/ui/hint'
 
 export type ModuleId = 'agents' | 'browser' | 'device' | 'vault'
 
@@ -68,10 +61,12 @@ function ModuleCard({
           <Badge variant={statusVariant} size="sm">{statusLabel}</Badge>
           {hint ? <span className="truncate text-2xs text-muted-foreground">{hint}</span> : null}
         </div>
-        <Button size="xs" variant="outline" disabled={configureDisabled} onClick={onConfigure}>
-          {t('Configure')}
-          <ChevronRightIcon aria-hidden />
-        </Button>
+        <Hint wrap text={configureDisabled ? t('Turn it on first') : ''}>
+          <Button size="xs" variant="outline" disabled={configureDisabled} onClick={onConfigure}>
+            {t('Configure')}
+            <ChevronRightIcon aria-hidden />
+          </Button>
+        </Hint>
       </div>
     </Panel>
   )
@@ -141,16 +136,17 @@ export function ModuleCardsGrid({
           description={t('AI Agents, API keys, agent managers, and request journal')}
           statusLabel={agentsEnabled ? t('Enabled') : t('Off')}
           statusVariant={agentsEnabled ? 'success' : 'secondary'}
+          hint={!agentsEnabled ? t('Enable to configure') : undefined}
           checked={agentsEnabled}
           switchDisabled={agentsBusy}
           onCheckedChange={onToggleAgents}
-          configureDisabled={false}
+          configureDisabled={!agentsEnabled}
           onConfigure={() => onSelect('agents')}
         />
         <ModuleCard
           icon={<CompassIcon aria-hidden className="size-5 shrink-0 text-muted-foreground" />}
-          title={t('Isolated Browser')}
-          description={t('Isolated Browser inside the VM network — isolated fingerprint, zero host leaks')}
+          title={t('Browser')}
+          description={t('Browser in the machine’s network, with its own fingerprint: nothing leaks from this computer')}
           statusLabel={browserStatus.label}
           statusVariant={browserStatus.variant}
           hint={browserHint}
@@ -161,8 +157,8 @@ export function ModuleCardsGrid({
           onConfigure={() => onSelect('browser')}
         />
         <ModuleCard
-          icon={<CpuIcon aria-hidden className="size-5 shrink-0 text-muted-foreground" />}
-          title={t('Device Identity')}
+          icon={<MonitorIcon aria-hidden className="size-5 shrink-0 text-muted-foreground" />}
+          title={t('Device')}
           description={t('Unique per-VM hardware and OS identity instead of this computer')}
           statusLabel={isDirectHost ? t('Unavailable') : personaEnabled ? t('Enabled') : t('Off')}
           statusVariant={!isDirectHost && personaEnabled ? 'success' : 'secondary'}
@@ -188,152 +184,5 @@ export function ModuleCardsGrid({
         />
       </div>
     </div>
-  )
-}
-
-export function ModuleDetailHeader({
-  icon,
-  title,
-  checked,
-  switchDisabled,
-  onCheckedChange,
-  onBack,
-}: {
-  icon: ReactNode
-  title: string
-  checked: boolean
-  switchDisabled: boolean
-  onCheckedChange: (next: boolean) => void
-  onBack: () => void
-}) {
-  return (
-    <div className="flex items-center justify-between gap-3 border-b border-border/60 pb-3">
-      <div className="flex min-w-0 items-center gap-2">
-        <Button size="xs" variant="ghost" onClick={onBack}>
-          <ArrowLeftIcon aria-hidden />
-          {t('Modules')}
-        </Button>
-        <span aria-hidden className="text-muted-foreground">/</span>
-        {icon}
-        <h2 className="truncate text-sm font-medium text-foreground">{title}</h2>
-      </div>
-      <Switch
-        aria-label={title}
-        checked={checked}
-        disabled={switchDisabled}
-        onCheckedChange={v => onCheckedChange(Boolean(v))}
-      />
-    </div>
-  )
-}
-
-export function AgentsDetailCard({
-  enabled,
-  busy,
-  onEnable,
-  onOpenProviders,
-}: {
-  enabled: boolean
-  busy: boolean
-  onEnable: () => void
-  onOpenProviders?: () => void
-}) {
-  if (!enabled) {
-    return (
-      <Panel flush>
-        <Empty size="compact">
-          <EmptyHeader>
-            <EmptyMedia variant="icon"><BotIcon /></EmptyMedia>
-            <EmptyTitle>{t('AI Agents are off')}</EmptyTitle>
-            <EmptyDescription>
-              {t('Enable to show AI Agents, Request journal, SSH Connect, and Host Bridge. Saved keys and installed tools are kept when off.')}
-            </EmptyDescription>
-          </EmptyHeader>
-          <EmptyContent>
-            <Button disabled={busy} onClick={onEnable}>
-              {busy ? <Spinner /> : null}
-              {t('Enable AI Agents')}
-            </Button>
-          </EmptyContent>
-        </Empty>
-      </Panel>
-    )
-  }
-  return (
-    <Panel className="flex flex-col gap-4">
-      <div className="flex items-start gap-3">
-        <BotIcon aria-hidden className="size-5 shrink-0 text-muted-foreground" />
-        <div className="flex min-w-0 flex-col gap-1">
-          <span className="text-sm font-medium text-foreground">{t('AI Agents are enabled')}</span>
-          <p className="text-xs text-muted-foreground">
-            {t('Shows AI Agents, Request journal, SSH Connect, and Host Bridge. Turning this off hides them without deleting saved keys or installed tools.')}
-          </p>
-        </div>
-      </div>
-      {onOpenProviders ? (
-        <div className="flex items-center justify-end border-t border-border/60 pt-3">
-          <Button size="xs" variant="outline" onClick={onOpenProviders}>
-            {t('Open AI Agents')}
-            <ChevronRightIcon aria-hidden />
-          </Button>
-        </div>
-      ) : null}
-    </Panel>
-  )
-}
-
-export function PersonaDisabledCard({
-  busy,
-  onEnable,
-}: {
-  busy: boolean
-  onEnable: () => void
-}) {
-  return (
-    <Panel flush>
-      <Empty size="compact">
-        <EmptyHeader>
-          <EmptyMedia variant="icon"><CpuIcon /></EmptyMedia>
-          <EmptyTitle>{t('Device Identity is off')}</EmptyTitle>
-          <EmptyDescription>
-            {t('Unique per-VM hardware and OS identity instead of this computer')}
-          </EmptyDescription>
-        </EmptyHeader>
-        <EmptyContent>
-          <Button disabled={busy} onClick={onEnable}>
-            {busy ? <Spinner /> : null}
-            {t('Enable Device Identity')}
-          </Button>
-        </EmptyContent>
-      </Empty>
-    </Panel>
-  )
-}
-
-export function VaultDisabledCard({
-  busy,
-  onEnable,
-}: {
-  busy: boolean
-  onEnable: () => void
-}) {
-  return (
-    <Panel flush>
-      <Empty size="compact">
-        <EmptyHeader>
-          <EmptyMedia variant="icon"><KeyRoundIcon /></EmptyMedia>
-          <EmptyTitle>{t('Vault is off')}</EmptyTitle>
-          <EmptyDescription>
-            {t('Enable to store encrypted passwords, 2FA codes, and notes strictly for this profile. Saved entries are kept when off.')}
-          </EmptyDescription>
-        </EmptyHeader>
-        <EmptyContent>
-          <Button disabled={busy} onClick={onEnable}>
-            {busy ? <Spinner /> : null}
-            {t('Enable Vault')}
-          </Button>
-        </EmptyContent>
-      </Empty>
-    </Panel>
   )
 }

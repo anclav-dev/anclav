@@ -71,7 +71,7 @@ fn the_lan_and_the_host_get_a_reset_and_a_log_line() {
 }
 
 #[test]
-fn names_resolve_to_fake_addresses_that_reach_the_proxy_as_names() {
+fn names_resolve_to_fake_addresses_that_reach_a_remote_proxy_as_names() {
     let (port, requests) = echo_socks5();
     let mut g = Guest::start(socks_exit(port));
     let mut u = udp::Socket::new(
@@ -105,7 +105,7 @@ fn names_resolve_to_fake_addresses_that_reach_the_proxy_as_names() {
     assert_eq!(ip.octets()[..2], [198, 18]);
     let h = g.tcp(ip, 443, 40020);
     g.until("the handshake", |g| g.sock(h).may_send());
-    // The proxy resolves names (the default, also for a proxy on the host).
+    // A remote proxy resolves names (the default).
     assert_eq!(requests.recv().unwrap(), "example.com:443");
 }
 

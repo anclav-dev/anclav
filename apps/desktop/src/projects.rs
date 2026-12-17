@@ -63,7 +63,7 @@ impl Chosen {
     }
 
     /// The folder `token` stands for, once.
-    fn take(&self, token: &str) -> Option<PathBuf> {
+    pub(crate) fn take(&self, token: &str) -> Option<PathBuf> {
         let mut all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let at = all.iter().position(|(t, _)| t == token)?;
         Some(all.remove(at).1)
@@ -92,7 +92,11 @@ fn views(shared: &Shared, profile: &Profile) -> CommandResult<Vec<ProjectView>> 
 }
 
 /// After a change: a running machine syncs the new list now, the page hears of it.
-fn changed(app: &AppHandle, shared: &Shared, profile: &Profile) -> CommandResult<Vec<ProjectView>> {
+pub(crate) fn changed(
+    app: &AppHandle,
+    shared: &Shared,
+    profile: &Profile,
+) -> CommandResult<Vec<ProjectView>> {
     shared.core.machines().update_projects(&profile.id)?;
     shared
         .machines
@@ -239,10 +243,7 @@ pub async fn reveal_project(
             reported.retain(|f| f == file);
         }
         let target = project_views::reveal_target(&project.host_path, &reported, file.as_deref())?;
-        if !project_views::reveal_command(&target).status()?.success() {
-            return Err(CommandError::new(Code::FinderFailed)
-                .with("detail", format!("Finder could not show {}", target.display())));
-        }
+        project_views::reveal(&target)?;
         Ok(())
     })
     .await
@@ -312,6 +313,7 @@ mod tests {
         let guard = anclav_domain::FolderGuard {
             home: fake_home.canonicalize().unwrap(),
             data_dir: data.canonicalize().unwrap(),
+            personal: Vec::new(),
         };
         for (folder, name) in [(&app_dir, "app"), (&tool_dir, "tool")] {
             core.profile_service()

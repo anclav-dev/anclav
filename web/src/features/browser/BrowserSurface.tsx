@@ -8,9 +8,10 @@ import RFB from '@novnc/novnc'
 
 import { api, CoreError, errorDetail, errorMessage, type BrowserWindowState, type CoreErrorData } from '~/shared/api'
 import { t } from '~/shared/i18n'
+import { usePageVisible } from '~/shared/hooks/usePageVisible'
 import { InlineButton } from '~/shared/ui/button'
 import { clipboard } from '~/shared/ui/context-menu'
-import { Skeleton } from '~/shared/ui/skeleton'
+import { BrowserCanvasSkeleton } from '~/shared/ui/surface-skeletons'
 import { VisibleText } from '~/shared/ui/visible-text'
 
 import { CopyGate, SWITCH_WINDOW_KEYS } from './keys'
@@ -18,7 +19,8 @@ import { keysFor } from './view-keys'
 import { applyViewportMode, planViewport, type ViewportPlan } from './view-crop'
 import { ViewChannel } from './view-channel'
 
-type Phase = { kind: 'starting' } | { kind: 'live' } | { kind: 'closed' } | { kind: 'failed'; error: unknown }
+/** `paused`: was live, and its screen was let go while the page is hidden. */
+type Phase = { kind: 'starting' } | { kind: 'live' } | { kind: 'paused' } | { kind: 'closed' } | { kind: 'failed'; error: unknown }
 
 /** How long the surface waits for the screen after the machine took its
  *  request: the machine ends a start that takes no pages after 40 s and says
@@ -92,6 +94,7 @@ export function BrowserSurface({
   const copyGate = useRef(new CopyGate())
   const [phase, setPhase] = useState<Phase>({ kind: 'starting' })
   const [failure, setFailure] = useState<CoreErrorData | null>(null)
+  const [closedIdle, setClosedIdle] = useState<number | null>(null)
   const [asked, setAsked] = useState(false)
   const [run, setRun] = useState<number | null>(null)
   const [ended, setEnded] = useState<number | null>(null)
@@ -119,18 +122,18 @@ export function BrowserSurface({
   const again = () => {
     setPhase({ kind: 'starting' })
     setFailure(null)
+    setClosedIdle(null)
     setAsked(false)
     openBrowser()
   }
 
-  const showing = asked && run !== null && run !== ended ? run : null
+  const visible = usePausedWhileHidden(setPhase)
+  const showing = asked && visible && run !== null && run !== ended ? run : null
   useVncConnection(screen, rfb, copyGate, showing, profileId, embedded, setEnded, setPhase, setFbSize)
   useBrowserSurfaceHandle(surfaceRef, rfb, copyGate)
 
-  const shown: Phase = phase.kind === 'live' && showing === null ? { kind: 'closed' }
-    : phase.kind === 'starting' && asked && failure ? { kind: 'failed', error: new CoreError(failure) }
-      : phase
-  useDeadline(shown.kind === 'starting' && asked, screenWithin, error => setPhase({ kind: 'failed', error }))
+  const shown = shownPhase(phase, showing, visible, asked, failure)
+  useDeadline(shown.kind === 'starting' && asked && visible, screenWithin, error => setPhase({ kind: 'failed', error }))
 
   const onPage = useEffectEvent(() => (shown.kind === 'live' ? openBrowser() : again()))
   const onMountOpen = useEffectEvent(() => openBrowser(takePendingUrl(profileId, url, requestSeq)))
@@ -140,15 +143,14 @@ export function BrowserSurface({
     onState?.(s)
     setRun(s.run)
     setFailure(s.failed)
+    setClosedIdle(s.closedIdle ?? null)
   })
 
   useEffect(() => {
     const session = ++sessionRef.current
     const stopState = api.onBrowserState(reportState)
     const stopPage = profileId ? () => {} : api.onBrowserPage(() => onPage())
-    api.browserState(profileId).then(s => {
-      if (sessionRef.current === session) reportState(s)
-    }, () => {})
+    api.browserState(profileId).then(s => { if (sessionRef.current === session) reportState(s) }, () => {})
     onMountOpen()
     return () => {
       sessionRef.current += 1
@@ -165,11 +167,7 @@ export function BrowserSurface({
 
   const plan = planViewport(stageSize, avail, fbSize)
   useViewportSync(rfb, plan, stageSize, phase.kind)
-  const hostStyle = plan
-    ? plan.hostStyle
-    : avail
-      ? { width: '100%', height: '100%', maxWidth: avail[0], maxHeight: avail[1] }
-      : { width: '100%', height: '100%' }
+  const hostStyle = hostStyleFor(plan, avail)
   return (
     <div ref={stageRef} data-browser-surface
       className="relative flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-hidden bg-background"
@@ -178,20 +176,35 @@ export function BrowserSurface({
           inside guest pages never get hijacked; `⌘[`/`⌘]` handles guest history navigation. */}
       <div ref={screen} className="relative shrink-0 overflow-hidden [&>div]:overflow-hidden!" style={hostStyle} />
       {shown.kind === 'starting' ? (
-        <div className="absolute inset-0 flex flex-col gap-2 p-4" aria-busy="true" aria-label={t('Starting the browser')}>
-          <Skeleton className="h-6 w-full" />
-          <Skeleton className="w-full flex-1" />
-        </div>
+        <BrowserCanvasSkeleton label={t('Starting the browser')} className="absolute inset-0" />
       ) : null}
       {shown.kind === 'closed' ? (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-sm">
-          <span className="text-foreground">{t('The browser was closed')}</span>
+          <span className="text-foreground">{closedMessage(closedIdle)}</span>
           <InlineButton tone="muted" onClick={again}>{t('Open again')}</InlineButton>
         </div>
       ) : null}
       {shown.kind === 'failed' ? <Failed error={shown.error} retry={again} /> : null}
     </div>
   )
+}
+
+function shownPhase(phase: Phase, showing: number | null, visible: boolean, asked: boolean, failure: CoreErrorData | null): Phase {
+  if (phase.kind === 'live' && showing === null) return { kind: 'closed' }
+  if (phase.kind === 'paused') return visible && showing === null ? { kind: 'closed' } : { kind: 'starting' }
+  if (phase.kind === 'starting' && asked && failure) return { kind: 'failed', error: new CoreError(failure) }
+  return phase
+}
+
+function hostStyleFor(plan: ViewportPlan | null, avail: [number, number] | null) {
+  if (plan) return plan.hostStyle
+  return avail ? { width: '100%', height: '100%', maxWidth: avail[0], maxHeight: avail[1] } : { width: '100%', height: '100%' }
+}
+
+function closedMessage(closedIdle: number | null): string {
+  if (closedIdle === null) return t('The browser was closed')
+  const reason = t('Closed after going unused', undefined, 'browser')
+  return closedIdle > 0 ? `${reason} · ${t('{n} min without use', { n: closedIdle })}` : reason
 }
 
 function takePendingUrl(profileId: string | undefined, url: string | undefined, seq: number | undefined): string | undefined {
@@ -329,6 +342,18 @@ function useVncConnection(
       setFbSize(null)
     }
   }, [showing, profileId, embedded, screen, rfb, copyGate, setEnded, setPhase, setFbSize])
+}
+
+/** Whether the page is on screen; a live screen is paused when it is not. The
+ *  screen's connection holds the machine's viewer lease, which keeps the
+ *  machine and its browser awake, so it lasts only while someone can see it;
+ *  it comes back (the same run) when the page is shown again. */
+function usePausedWhileHidden(setPhase: React.Dispatch<React.SetStateAction<Phase>>): boolean {
+  const visible = usePageVisible()
+  useLayoutEffect(() => {
+    if (!visible) setPhase(p => (p.kind === 'live' ? { kind: 'paused' } : p))
+  }, [visible, setPhase])
+  return visible
 }
 
 /** Calls `late` with the typed failure once the view has waited `ms` for its

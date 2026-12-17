@@ -32,6 +32,13 @@ impl UserAsks {
         }
     }
 
+    /// Sweeps the account folders earlier removals set aside (ADR 0037).
+    pub fn sweep_accounts(&self) {
+        if let Some(a) = &self.accounts {
+            a.sweep();
+        }
+    }
+
     /// Hands `message` to its lane, or refuses it at once. Any other message
     /// is not one of these and is left alone.
     pub fn ask(&self, message: HostMessage) -> Result<()> {

@@ -8,7 +8,7 @@ import {
 } from 'lucide-react'
 
 import { CoreError, type ProjectFiles, type ProjectView } from '~/shared/api'
-import { locale, t, tn } from '~/shared/i18n'
+import { num, t, tn } from '~/shared/i18n'
 import { Button, IconButton, InlineButton } from '~/shared/ui/button'
 import { clipboard } from '~/shared/ui/context-menu'
 import { showError } from '~/shared/ui/error-toast'
@@ -20,7 +20,8 @@ import { Spinner } from '~/shared/ui/spinner'
 import { showToast } from '~/shared/ui/toast'
 import { VisibleText } from '~/shared/ui/visible-text'
 
-import { conflictsWord, projectSummary, projectTone } from './project-words'
+import { conflictsWord, projectSummary, projectTone, projectToneHint } from './project-words'
+import { Hint } from '~/shared/ui/hint'
 
 export type ProjectActions = {
   /** Opens the «Connect external app» dialog pre-selected to this project's folder. */
@@ -41,21 +42,24 @@ const CHUNK = 50
 /** A file row's height (`h-7`), for the space a chunk keeps while away. */
 const ROW_PX = 28
 
-export function ProjectRow({ project: p, running, actions }: {
+export function ProjectRow({ project: p, running, actions, firstCopy = false }: {
   project: ProjectView
   /** The machine runs: its terminal can open. */
   running: boolean
   actions: ProjectActions
+  /** Saved from the machine and its first copy may still run (`first-copies.ts`). */
+  firstCopy?: boolean
 }) {
   const [open, setOpen] = useState(false)
   return (
-    <FoldRow open={open} onOpenChange={setOpen} tone={projectTone(p)}
+    <FoldRow open={open} onOpenChange={setOpen} tone={projectTone(p, firstCopy)} toneHint={projectToneHint(projectTone(p, firstCopy))}
       icon={<FolderIcon aria-hidden />}
-      title={<VisibleText text={p.name} />} label={p.name} summary={projectSummary(p)}
+      title={<VisibleText text={p.name} />} label={p.name} summary={projectSummary(p, firstCopy)}
       actions={
         <>
           <IconButton
             label={t('Copy path {path}', { path: p.guestPath })}
+            hint={t('Where this folder is inside the machine')}
             className="transition-opacity duration-hover any-hover:opacity-0 any-hover:group-hover/row:opacity-100 any-hover:group-focus-within/row:opacity-100"
             onClick={() => {
               void clipboard.write(p.guestPath).then(
@@ -66,10 +70,12 @@ export function ProjectRow({ project: p, running, actions }: {
             <CopyIcon aria-hidden />
           </IconButton>
           {actions.onConnect ? (
-            <Button size="xs" variant="ghost-muted" className="ms-0.5" onClick={() => actions.onConnect?.(p)}>
-              <PlugIcon aria-hidden />
-              {t('Open in…')}
-            </Button>
+            <Hint text={t('Open this folder in an editor or AI app')}>
+              <Button size="xs" variant="ghost-muted" className="ms-0.5" onClick={() => actions.onConnect?.(p)}>
+                <PlugIcon aria-hidden />
+                {t('Open in…')}
+              </Button>
+            </Hint>
           ) : null}
           {running ? (
             <Button
@@ -87,12 +93,12 @@ export function ProjectRow({ project: p, running, actions }: {
               <EllipsisIcon aria-hidden />
             </MenuTrigger>
             <MenuPopup align="end">
-              <MenuItem onClick={() => actions.onReveal(p)}>
+              <MenuItem onClick={() => actions.onReveal(p)} hint={t('Show its copy on this computer')}>
                 <FolderOpenIcon aria-hidden />
                 {t('Show in Finder')}
               </MenuItem>
               <MenuSeparator />
-              <MenuItem variant="destructive" onClick={() => actions.onRemove(p)}>
+              <MenuItem variant="destructive" onClick={() => actions.onRemove(p)} hint={t('Stop syncing; both copies stay as they are')}>
                 <TrashIcon aria-hidden />
                 {t('Remove…')}
               </MenuItem>
@@ -222,7 +228,7 @@ function Files({ title, note, files, count, more, action }: {
       {count > files.length ? (
         <div className="flex h-6 items-center gap-2">
           <InlineButton tone="muted" disabled={more.loading} onClick={more.onShowAll}>
-            {t('Show all {n}', { n: count.toLocaleString(locale()) })}
+            {t('Show all {n}', { n: num(count, 0) })}
           </InlineButton>
           {more.loading ? <Spinner size="sm" tone="muted" /> : null}
         </div>

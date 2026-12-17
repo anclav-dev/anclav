@@ -105,10 +105,19 @@ pub fn redact_proxy_url(raw: &str) -> String {
     sanitize(&ip::redact_url_creds(raw))
 }
 
+/// The host build bridge's log lines (ADR 0030): what a machine ran on this
+/// computer stays on it, never in a report the person pastes elsewhere.
+const HOST_BUILD_MARK: &str = "host-build";
+const HOST_BUILD_LEFT_OUT: &str = "host-build: (left out of diagnostics)";
+
 fn sanitize_line(line: &str) -> String {
+    if let Some(at) = line.find(HOST_BUILD_MARK) {
+        return format!("{}{HOST_BUILD_LEFT_OUT}", &line[..at]);
+    }
     let step = redact_line_headers(line);
-    let step = ip::redact_home_paths(&step);
+    // Before anything else reads the line by its punctuation: a password may hold any.
     let step = ip::redact_url_creds(&step);
+    let step = ip::redact_home_paths(&step);
     let step = redact_json_secrets(&step);
     let step = redact_kv_and_tokens(&step);
     let step = ip::redact_prefixed_tokens(&step, KEY_PREFIXES, MIN_PREFIX_KEY_LEN);

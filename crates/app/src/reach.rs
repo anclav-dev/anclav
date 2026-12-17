@@ -50,6 +50,9 @@ impl<S: ProfileStore, V: SecretVault + ProxyVault, X: ExitReachability, P: Proxy
         match profile.exit {
             PublicExit::None => return Ok(ExitReach::NoExit),
             PublicExit::WireGuard(_) => return Ok(ExitReach::Tunnel),
+            // An SSH exit to a kept server goes through that server's route: it
+            // is checked through the running machine, never dialed from here.
+            PublicExit::Ssh(ref ssh) if ssh.server.is_some() => return Ok(ExitReach::Tunnel),
             PublicExit::Tor(_) => return Ok(ExitReach::Tor),
             PublicExit::System
             | PublicExit::Http(_)
@@ -71,7 +74,7 @@ impl<S: ProfileStore, V: SecretVault + ProxyVault, X: ExitReachability, P: Proxy
             },
             EntryConfig::WireGuard(w) => BootEntry::WireGuard(w),
             EntryConfig::SshServer(_) => match ssh_socket {
-                Some(sock) => BootEntry::UnixSocks5(sock.to_owned()),
+                Some(sock) => BootEntry::ssh_socket(sock.to_owned()),
                 None => {
                     return Ok(ExitReach::Checked(
                         needed

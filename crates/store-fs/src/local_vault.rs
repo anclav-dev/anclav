@@ -11,7 +11,7 @@
 use std::fmt;
 use std::fs;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use anclav_app::{AdapterError, ProxyVault, SecretVault, ServerVault};
@@ -21,10 +21,14 @@ use crate::json;
 use crate::store_settings::MasterKeyBackend;
 pub(crate) use crate::vault_crypto::MasterKeyProvider;
 use crate::vault_crypto::{
-    MasterKey, VaultBlob, VaultError, decrypt_blob, encrypt_blob, generate_master_key, local_backends,
-    master_account, write_vault_atomic,
+    MasterKey, VaultBlob, VaultError, decrypt_blob, encrypt_blob, local_backends, master_account,
+    write_vault_atomic,
 };
 use crate::vault_migrate::{self, LegacySource};
+
+#[path = "local_vault_rekey.rs"]
+mod rekey;
+pub(crate) use rekey::ScopeChanged;
 
 type PortResult<T> = Result<T, AdapterError>;
 
@@ -34,20 +38,15 @@ pub const VAULT_FILE: &str = "vault.enc";
 pub const VAULT_KEY_SERVICE: &str = "anclav.vault";
 /// Exclusive lock in `ANCLAV_HOME` serializing `vault.enc` migration and writes across processes.
 pub(crate) const VAULT_LOCK_FILE: &str = "vault.lock";
-
-/// Restores `previous` vault bytes on rollback, or removes `vault_path` if none existed before.
-fn rollback_vault(vault_path: &Path, previous: Option<&[u8]>) {
-    let _ = previous.map_or_else(
-        || fs::remove_file(vault_path),
-        |old| write_vault_atomic(vault_path, old),
-    );
-}
+/// `vault.enc` re-encrypted for a new scope, waiting for that scope's commit.
+pub(crate) const VAULT_PENDING_FILE: &str = "vault.enc.next";
 
 /// Single-master-key local encrypted vault (`vault.enc`).
 pub struct LocalVault {
     home: PathBuf,
     pub(crate) vault_path: PathBuf,
     pub(crate) lock_path: PathBuf,
+    pending_path: PathBuf,
     scope: String,
     /// `true` when this data directory was copied/restored and still shares its
     /// scope with the original: never delete shared Keychain items or master keys.
@@ -91,10 +90,12 @@ impl LocalVault {
     ) -> Self {
         let vault_path = home.join(VAULT_FILE);
         let lock_path = home.join(VAULT_LOCK_FILE);
+        let pending_path = home.join(VAULT_PENDING_FILE);
         Self {
             home,
             vault_path,
             lock_path,
+            pending_path,
             scope,
             shared_scope,
             keys,
@@ -114,15 +115,23 @@ impl LocalVault {
         if let Some(key) = self.read_cached_key() {
             return Ok(key);
         }
-        let shared = json::hold(&self.lock_path, true)?;
-        match fs::read(&self.vault_path) {
-            Ok(bytes) => return Ok(self.decrypt_with_retry(&bytes, true)?.0),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-            Err(e) => return Err(e.into()),
+        Ok(self.read_settled()?.0)
+    }
+
+    /// Reads and decrypts `vault.enc` under the shared lock; anything else (no
+    /// file yet, a rekey that stopped part-way) under the exclusive one.
+    fn read_settled(&self) -> PortResult<(MasterKey, VaultBlob)> {
+        if !self.pending_path.exists() {
+            let shared = json::hold(&self.lock_path, true)?;
+            match fs::read(&self.vault_path) {
+                Ok(bytes) => return self.decrypt_with_retry(&bytes, true),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e.into()),
+            }
+            drop(shared);
         }
-        drop(shared);
         let _excl = json::hold(&self.lock_path, false)?;
-        Ok(self.read_or_migrate_locked()?.0)
+        self.read_or_migrate_locked()
     }
 
     /// Clears the in-process cached master key and reloads it from Keychain.
@@ -140,24 +149,34 @@ impl LocalVault {
         *self.cached_key.write().unwrap_or_else(PoisonError::into_inner) = Some(key.clone());
     }
 
-    /// Loads the master key from `anclav.vault` (falling back read-only to legacy
-    /// `enclave.vault`) and verifies decryption before copying
-    /// a legacy key into `anclav.vault`.
+    /// Loads the master key from where the settings keep it and verifies it
+    /// decrypts `bytes`; when it is missing or is not this vault's, the key is
+    /// looked for read-only elsewhere (legacy `enclave.vault`, the other local
+    /// storage). A key found elsewhere is copied where the settings keep it
+    /// only when none was there.
     fn load_and_decrypt_fresh(&self, bytes: &[u8], copy_legacy: bool) -> PortResult<(MasterKey, VaultBlob)> {
         let account = master_account(&self.scope);
-        if let Some(fresh) = self.keys.load(&account)? {
-            let blob = decrypt_blob(&fresh, &self.scope, bytes)?;
-            return Ok((fresh, blob));
+        let primary = self.keys.load(&account)?;
+        if let Some(fresh) = primary.as_ref() {
+            match decrypt_blob(fresh, &self.scope, bytes) {
+                Ok(blob) => return Ok((fresh.clone(), blob)),
+                Err(VaultError::Decrypt) => {}
+                Err(e) => return Err(Box::new(e)),
+            }
         }
-        let legacy_key = self
-            .keys
-            .load_legacy(&account)?
-            .ok_or_else(|| Box::new(VaultError::MissingMasterKey) as AdapterError)?;
-        let blob = decrypt_blob(&legacy_key, &self.scope, bytes)?;
-        if copy_legacy {
-            self.keys.store(&account, &legacy_key)?;
+        let Some(found) = self.keys.load_legacy(&account)? else {
+            let missing = if primary.is_some() {
+                VaultError::Decrypt
+            } else {
+                VaultError::MissingMasterKey
+            };
+            return Err(Box::new(missing));
+        };
+        let blob = decrypt_blob(&found, &self.scope, bytes)?;
+        if copy_legacy && primary.is_none() {
+            self.keys.store(&account, &found)?;
         }
-        Ok((legacy_key, blob))
+        Ok((found, blob))
     }
 
     fn read_cached_key(&self) -> Option<MasterKey> {
@@ -201,6 +220,7 @@ impl LocalVault {
     }
 
     fn read_or_migrate_locked(&self) -> PortResult<(MasterKey, VaultBlob)> {
+        self.settle_pending_locked()?;
         match fs::read(&self.vault_path) {
             Ok(bytes) => self.decrypt_with_retry(&bytes, true),
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
@@ -219,15 +239,7 @@ impl LocalVault {
     }
 
     fn read_blob(&self) -> PortResult<VaultBlob> {
-        let shared = json::hold(&self.lock_path, true)?;
-        match fs::read(&self.vault_path) {
-            Ok(bytes) => return Ok(self.decrypt_with_retry(&bytes, true)?.1),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-            Err(e) => return Err(e.into()),
-        }
-        drop(shared);
-        let _excl = json::hold(&self.lock_path, false)?;
-        Ok(self.read_or_migrate_locked()?.1)
+        Ok(self.read_settled()?.1)
     }
 
     fn mutate_blob(&self, mutate: impl FnOnce(&mut VaultBlob) -> bool) -> PortResult<()> {
@@ -241,98 +253,29 @@ impl LocalVault {
         Ok(())
     }
 
-    /// Removes `vault.enc` (once verified empty) and clears the cache; deletes the
-    /// Keychain master key only when this directory owns its scope (`!shared_scope`).
+    /// Removes `vault.enc` (once verified empty) and wipes the cached key. The
+    /// master key itself stays (ADR 0021): copies and restored backups of this
+    /// data directory are encrypted with it too, and this one cannot know of them.
     pub(crate) fn finish_move_out(&self) -> PortResult<()> {
         let _excl = json::hold(&self.lock_path, false)?;
+        self.settle_pending_locked()?;
         match fs::read(&self.vault_path) {
             Ok(bytes) => {
                 let (_, blob) = self.decrypt_with_retry(&bytes, false)?;
                 if !blob.is_empty() {
                     return Ok(());
                 }
-                if let Err(e) = fs::remove_file(&self.vault_path)
-                    && e.kind() != io::ErrorKind::NotFound
-                {
-                    return Err(e.into());
+                match fs::remove_file(&self.vault_path) {
+                    Ok(()) => json::sync_dir(&self.home)?,
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                    Err(e) => return Err(e.into()),
                 }
             }
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
             Err(e) => return Err(e.into()),
         }
-        if !self.shared_scope {
-            self.keys.delete(&master_account(&self.scope))?;
-        }
         self.clear_cache();
         Ok(())
-    }
-
-    /// Re-encrypts `vault.enc` under `new_scope` with a fresh master key without
-    /// modifying or deleting any legacy items or master key belonging to the
-    /// original scope.
-    pub(crate) fn rekey(
-        &self,
-        new_scope: &str,
-        commit_scope: impl FnOnce() -> io::Result<()>,
-    ) -> PortResult<Self> {
-        let _excl = json::hold(&self.lock_path, false)?;
-        let (previous, blob) = match fs::read(&self.vault_path) {
-            Ok(bytes) => {
-                let (_, blob) = self.decrypt_with_retry(&bytes, false)?;
-                (Some(bytes), blob)
-            }
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                let (blob, _) = vault_migrate::read_legacy(&self.scope, self.legacy.as_ref())?;
-                (None, blob)
-            }
-            Err(e) => return Err(e.into()),
-        };
-        let new_key = generate_master_key();
-        let new_account = master_account(new_scope);
-        self.keys.store(&new_account, &new_key)?;
-        let encoded = match encrypt_blob(&new_key, new_scope, &blob) {
-            Ok(bytes) => bytes,
-            Err(e) => {
-                let _ = self.keys.delete(&new_account);
-                return Err(Box::new(e));
-            }
-        };
-        if let Err(e) = write_vault_atomic(&self.vault_path, &encoded) {
-            let _ = self.keys.delete(&new_account);
-            return Err(e.into());
-        }
-        let verified = fs::read(&self.vault_path)
-            .map_err(|e| Box::new(VaultError::Io(e)) as AdapterError)
-            .and_then(|on_disk| {
-                decrypt_blob(&new_key, new_scope, &on_disk).map_err(|e| Box::new(e) as AdapterError)
-            });
-        match verified {
-            Ok(read_back) if read_back == blob => {}
-            Ok(_) => {
-                rollback_vault(&self.vault_path, previous.as_deref());
-                let _ = self.keys.delete(&new_account);
-                return Err(Box::new(VaultError::Decrypt));
-            }
-            Err(e) => {
-                rollback_vault(&self.vault_path, previous.as_deref());
-                let _ = self.keys.delete(&new_account);
-                return Err(e);
-            }
-        }
-        if let Err(e) = commit_scope() {
-            rollback_vault(&self.vault_path, previous.as_deref());
-            let _ = self.keys.delete(&new_account);
-            return Err(e.into());
-        }
-        let fresh = Self::with_backends(
-            self.home.clone(),
-            new_scope.to_owned(),
-            false,
-            Arc::clone(&self.keys),
-            Arc::clone(&self.legacy),
-        );
-        fresh.cache_key(&new_key);
-        Ok(fresh)
     }
 }
 

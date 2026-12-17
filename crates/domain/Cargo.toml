@@ -8,16 +8,30 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+# Firefox/Camoufox saved logins (key4.db, logins.json / logins.db): the NSS
+# ciphers and key derivations from RustCrypto (pure Rust, constant time).
+aes = { version = "=0.9.4", features = ["zeroize"] }
+aes-gcm = { version = "=0.11.1", default-features = false, features = ["aes", "zeroize"] }
+cbc = { version = "=0.2.1", features = ["zeroize"] }
+des = { version = "=0.9.0", features = ["zeroize"] }
+hmac = "=0.12.1"
+pbkdf2 = { version = "=0.12.2", default-features = false, features = ["hmac"] }
+sha1 = { version = "=0.10.7", default-features = false }
+# Programs' JSON-with-comments settings (OpenCode, Copilot, MCP clients).
+jsonc-parser = { version = "=0.34.2", features = ["serde"] }
 # Files' bytes as text on the guest's channel (ADR 0017).
 base64 = "=0.22.1"
 # Checksums of browser extension archives (.xpi / ZIP entries).
 crc32fast = "=1.5.6"
+data-encoding.workspace = true
 # Profile names in any script spelled in ASCII for their ids.
 deunicode = "=1.6.2"
 # Pure-Rust deflate for inspecting and unpacking browser extensions (.xpi).
 flate2 = { version = "=1.1.11", default-features = false, features = ["rust_backend"] }
+hex.workspace = true
 # Blocked host names in any script, kept as DNS asks for them (punycode).
 idna = "=1.1.0"
+percent-encoding.workspace = true
 psl.workspace = true
 rand.workspace = true
 serde.workspace = true
@@ -27,6 +41,8 @@ sha2 = "=0.10.9"
 thiserror.workspace = true
 zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
 
+[dev-dependencies]
+tempfile.workspace = true
 
 [lints]
 workspace = true

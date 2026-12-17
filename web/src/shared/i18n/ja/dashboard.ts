@@ -2,7 +2,6 @@
    part of `../ja.ts`). */
 export const jaDashboard: Record<string, string> = {
   '{n} active|{n} active': '{n} 件稼働中',
-  '{size} RAM': '{size} RAM',
   'Navigate': '移動',
   'profiles {size}': 'プロファイル {size}',
   'images {size}': 'イメージ {size}',
@@ -30,8 +29,7 @@ export const jaDashboard: Record<string, string> = {
   'Work': '仕事',
   'Profile or folder': 'プロファイルまたはフォルダ',
   "This computer's network": 'このコンピュータのネットワーク',
-  'Device Identity': 'デバイスアイデンティティ',
-  'Isolated Browser': '隔離ブラウザ',
+  'Isolated Browser': 'ブラウザ',
   'For OAuth login and web in the same network': '同一ネットワーク内での OAuth ログインや Web 閲覧用',
   'Enabled': '有効',
   'Unique per-VM hardware and OS identity instead of this computer':
@@ -51,7 +49,7 @@ export const jaDashboard: Record<string, string> = {
   'Presets': 'プリセット',
   'AI Agent': 'AI エージェント',
   'Private Browser': 'プライベートブラウザ',
-  'Isolated Browser, Device Identity, Vault': '隔離ブラウザ、デバイスアイデンティティ、保管庫',
+  'Browser, Device Identity, Vault': 'ブラウザ、デバイスアイデンティティ、保管庫',
   'Clean Linux': 'クリーン Linux',
   'Bare Debian 13 VM without agents or browser': 'エージェントやブラウザなしの素の Debian 13 VM',
   'Customize modules': 'モジュールをカスタマイズ',
@@ -64,13 +62,9 @@ export const jaDashboard: Record<string, string> = {
   'Auto ({specs})': '自動（{specs}）',
   'Configure': '設定',
   'Enable to configure': '有効にすると設定できます',
-  'Device Identity is off': 'デバイスアイデンティティはオフです',
-  'Enable Device Identity': 'デバイスアイデンティティを有効にする',
   "Uses this VM's Linux OS and cores, with timezone and language from the exit":
     'この VM の Linux とコア数を使い、タイムゾーンと言語は出口に合わせます',
   'Proxy (HTTP / SOCKS5)': 'プロキシ (HTTP / SOCKS5)',
-  'Paste a proxy URL or host:port:user:pass; saved automatically when you create the profile.':
-    'プロキシ URL または host:port:user:pass を貼り付けます。プロファイル作成時に自動保存されます。',
   'Choose a WireGuard .conf file': 'WireGuard の .conf ファイルを選択',
   "Encrypts only this environment's files; key kept in this computer's secret store.":
     'この環境のファイルのみを暗号化します。鍵はこのコンピュータのシークレットストアに保管されます。',

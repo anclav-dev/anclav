@@ -67,7 +67,7 @@ pub(crate) fn export_cookies(profile_dir: &Path, run_dir: &Path) -> Result<DataA
     let _guard = TempFileGuard(snap_path.clone());
     let backup_sql = format!(
         ".timeout 5000\n.backup {}\n",
-        quoted(&snap_path.to_string_lossy())
+        anclav_domain::sql_quote_literal(&snap_path.to_string_lossy()).map_err(|_| DataRefusal::Failed)?
     );
     run_sqlite(&src, &backup_sql, false).map_err(|()| DataRefusal::Failed)?;
     let _ = fs::set_permissions(&snap_path, fs::Permissions::from_mode(0o600));
@@ -124,7 +124,8 @@ pub(crate) fn import_cookies(profile_dir: &Path, cookies: &[Cookie]) -> Result<D
         })
         .collect();
     let encoded = serde_json::to_string(&rows).map_err(|_| DataRefusal::Failed)?;
-    let sql = format!("{IMPORT_HEAD}{}{IMPORT_TAIL}", quoted(&encoded));
+    let quoted_rows = anclav_domain::sql_quote_literal(&encoded).map_err(|_| DataRefusal::Failed)?;
+    let sql = format!("{IMPORT_HEAD}{quoted_rows}{IMPORT_TAIL}");
     run_sqlite(&db, &sql, false).map_err(|()| DataRefusal::Failed)?;
     let _ = fs::set_permissions(&db, fs::Permissions::from_mode(0o600));
     let count = u32::try_from(cookies.len()).map_err(|_| DataRefusal::Failed)?;
@@ -233,10 +234,6 @@ fn run_sqlite(db: &Path, sql: &str, json_out: bool) -> Result<Vec<u8>, ()> {
         return Err(());
     }
     Ok(out.stdout)
-}
-
-fn quoted(text: &str) -> String {
-    format!("'{}'", text.replace('\'', "''"))
 }
 
 const fn same_site_code(s: SameSite) -> i64 {

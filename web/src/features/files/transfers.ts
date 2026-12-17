@@ -81,7 +81,7 @@ async function track(
 export function downloadFile(profileId: string, path: string, folder = false) {
   const name = names(path).at(-1) ?? path
   void track(profileId, name, 'down', (id, onProgress) =>
-    api.filesDownload(profileId, path, folder, t('Download to this computer'), id, onProgress))
+    api.filesDownload(profileId, path, folder, t('Copy to this computer'), id, onProgress))
 }
 
 export function forgetTransfers(profileId: string) {
@@ -124,7 +124,7 @@ export function useTransfers(profileId: string, onChanged: (folder: string) => v
 
   /** Picks files on this computer for `folder`, whose entries are `present`. */
   const upload = useCallback((folder: string, present: FileEntry[]) => {
-    api.filesPickUploads(t('Upload into the machine')).then(files => {
+    api.filesPickUploads(t('Add files from this computer')).then(files => {
       enqueue(folder, present, files)
     }, showError)
   }, [enqueue])

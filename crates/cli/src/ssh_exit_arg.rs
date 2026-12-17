@@ -6,20 +6,23 @@
 //! host-key confirmation (never silent `TOFU`).
 
 use std::io::{self, BufRead, IsTerminal, Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use anclav_app::ServerVault;
+use anclav_app::{ExitFor, ExitKey};
 use anclav_domain::{
-    Exit, KeyName, MAX_SSH_PASSPHRASE_BYTES, MAX_SSH_PRIVATE_KEY_BYTES, ProxyNames, Server, ServerId,
-    ServerKey, SshExit, parse_ssh_exit_url, validate_ssh_host_key, validate_ssh_passphrase,
-    validate_ssh_private_key,
+    Exit, MAX_SSH_PASSPHRASE_BYTES, MAX_SSH_PRIVATE_KEY_BYTES, ProxyNames, Server, ServerId, SshExit,
+    parse_ssh_exit_url, validate_ssh_host_key, validate_ssh_passphrase, validate_ssh_private_key,
 };
-use anclav_net::{ProbedHostKey, probe_ssh_host_key};
+use anclav_net::ProbedHostKey;
 use anyhow::{Context, Result, bail};
 use zeroize::{Zeroize as _, Zeroizing};
 
 use crate::ctx::Ctx;
 use crate::safe_file::open_regular_file_nofollow;
+
+#[path = "ssh_exit_probe.rs"]
+mod probe;
+pub(crate) use probe::{ProbeFor, probe_where_it_leaves};
 
 /// Options for resolving an `Exit::Ssh` from CLI flags or MCP arguments.
 pub(crate) struct SshExitResolve<'a> {
@@ -31,7 +34,40 @@ pub(crate) struct SshExitResolve<'a> {
     pub(crate) trust_host_key: bool,
     pub(crate) names: ProxyNames,
     pub(crate) interactive: bool,
-    pub(crate) home_override: Option<&'a Path>,
+    /// Which profile the exit is for.
+    pub(crate) for_profile: ForProfile<'a>,
+    /// Makes the key of an exit through `ssh_server` ([`server_exit_key`]).
+    pub(crate) exit_key: ExitKeyMaker<'a>,
+    /// Whose exit this is, for probing the host key from where its tunnel will
+    /// connect; `None` for a server's own route (probed from here).
+    pub(crate) probe_for: Option<ProbeFor>,
+}
+
+/// The profile an exit is for: where its machine runs and its exit now.
+#[derive(Clone, Copy)]
+pub(crate) struct ForProfile<'a> {
+    pub(crate) exit_for: ExitFor,
+    pub(crate) current: &'a Exit,
+}
+
+impl ForProfile<'_> {
+    /// A new profile (or a server's route) on this computer.
+    pub(crate) const HERE: ForProfile<'static> = ForProfile {
+        exit_for: ExitFor::ThisComputer,
+        current: &Exit::None,
+    };
+}
+
+/// Makes (or keeps) the key of an SSH exit through a saved server.
+pub(crate) type ExitKeyMaker<'a> = &'a dyn Fn(&Ctx, &Server, ForProfile<'_>) -> Result<ExitKey>;
+
+/// An exit through a saved server gets a key made for it and allowed there for
+/// tunnels only, never the server's login key: a profile's exit secrets go
+/// wherever its machine runs, another server included.
+pub(crate) fn server_exit_key(ctx: &Ctx, server: &Server, profile: ForProfile<'_>) -> Result<ExitKey> {
+    Ok(ctx
+        .servers_service()
+        .exit_key(&server.id, profile.exit_for, profile.current)?)
 }
 
 /// Returns whether an `--exit` value uses the `ssh://` scheme.
@@ -41,11 +77,13 @@ pub(crate) fn is_ssh_exit_url(url: &str) -> bool {
         .is_some_and(|(scheme, _)| scheme.eq_ignore_ascii_case("ssh"))
 }
 
-/// Resolves an `Exit::Ssh` from CLI [`super::ExitArgs`].
+/// Resolves an `Exit::Ssh` from CLI [`super::ExitArgs`] for `for_profile`.
 pub(crate) fn resolve_cli_ssh_exit(
     args: &super::ExitArgs,
     ctx: Option<&Ctx>,
     names: ProxyNames,
+    for_profile: ForProfile<'_>,
+    probe_for: Option<ProbeFor>,
 ) -> Result<Exit> {
     if args.password_file.is_some() {
         bail!("--password-file is for HTTP/SOCKS5 proxy exits; use --ssh-passphrase-file for SSH exits");
@@ -67,7 +105,9 @@ pub(crate) fn resolve_cli_ssh_exit(
         trust_host_key: args.trust_host_key,
         names,
         interactive: true,
-        home_override: None,
+        for_profile,
+        exit_key: &server_exit_key,
+        probe_for,
     };
     resolve_ssh_exit(ctx, &opts)
 }
@@ -97,10 +137,22 @@ pub(crate) fn resolve_ssh_exit(ctx: Option<&Ctx>, opts: &SshExitResolve<'_>) -> 
         None => None,
     };
 
-    let host_key = resolve_host_key(&host, port, opts, pinned_host_key.as_deref())?;
+    let host_key = resolve_host_key(ctx, &host, port, opts, pinned_host_key.as_deref())?;
     let key_owned = std::mem::take(&mut *private_key);
     let pass_owned = passphrase.take().map(|mut p| std::mem::take(&mut *p));
     let ssh = SshExit::new(&host, port, &user, &host_key, opts.names, key_owned, pass_owned)?;
+    // The kept server it goes to (at its address, its pinned key the exit's):
+    // the machine's link then reaches it the way it is kept.
+    let server = match ctx {
+        Some(ctx) => {
+            let svc = ctx.servers_service();
+            let pinned = |id: &ServerId| svc.host_key(id).ok().flatten().map(|k| k.fingerprint);
+            let all = svc.list()?;
+            anclav_app::kept_for(&all, &host, port, Some(&ssh.fingerprint()), pinned).map(|s| s.id.clone())
+        }
+        None => None,
+    };
+    let ssh = ssh.at_server(server);
     Ok(Exit::Ssh(Box::new(ssh)))
 }
 
@@ -124,62 +176,37 @@ fn resolve_from_saved_server(
         )
     });
     let same_endpoint = host.eq_ignore_ascii_case(server.host.as_str()) && port == server.port.get();
+    if opts.ssh_key.is_none() && !(same_endpoint && user == server.user.as_str()) {
+        bail!(
+            "an exit's own key is allowed on saved server '{}' as {} only; to reach {user}@{host}:{port} \
+             pass --ssh-key",
+            server.id,
+            server.user
+        );
+    }
     let pinned_host_key = if same_endpoint {
         read_server_pinned_host_key(&ctx.servers.known_hosts(&server.id))?
     } else {
         None
     };
-    let private_key = match opts.ssh_key {
-        Some(path) => read_private_key_file(path)?,
-        None => resolve_server_private_key(ctx, &server, opts.home_override, opts.interactive)?,
-    };
-    Ok((user, host, port, private_key, pinned_host_key))
-}
-
-fn resolve_server_private_key(
-    ctx: &Ctx,
-    server: &Server,
-    home_override: Option<&Path>,
-    interactive: bool,
-) -> Result<Zeroizing<String>> {
-    match &server.key {
-        ServerKey::Own(key_name) => {
-            let path = resolve_own_key_path(home_override, key_name)?;
-            read_private_key_file(&path)
-        }
-        ServerKey::Keychain(_) => {
-            if interactive {
-                ctx.prepare_secrets();
-            } else {
-                ctx.prepare_secrets_noninteractive()?;
-            }
-            let secrets = ServerVault::get(&*ctx.vault, &server.id).map_err(anyhow::Error::from_boxed)?;
-            let Some(key) = secrets.key else {
-                bail!(
-                    "saved server '{}' has no private key in the secret store",
-                    server.id
-                );
-            };
-            let key = Zeroizing::new(key.0);
-            validate_ssh_private_key(&key)?;
-            Ok(key)
-        }
+    // The host key is settled before the server is asked to allow a key.
+    let host_key = resolve_host_key(Some(ctx), &host, port, opts, pinned_host_key.as_deref())?;
+    if let Some(path) = opts.ssh_key {
+        return Ok((user, host, port, read_private_key_file(path)?, Some(host_key)));
     }
-}
-
-fn resolve_own_key_path(home_override: Option<&Path>, key_name: &KeyName) -> Result<PathBuf> {
-    let name = key_name.as_str();
-    if name.contains(['/', '\\']) || name.contains("..") {
-        bail!("invalid SSH key name");
+    if opts.interactive {
+        ctx.prepare_secrets();
+    } else {
+        ctx.prepare_secrets_noninteractive()?;
     }
-    let home = match home_override {
-        Some(dir) => dir.to_path_buf(),
-        None => PathBuf::from(std::env::var_os("HOME").context("HOME environment variable is not set")?),
-    };
-    Ok(home.join(".ssh").join(name))
+    // The key's own user: the tunnel-only one, or the login for a profile here.
+    let mut made = (opts.exit_key)(ctx, &server, opts.for_profile)?;
+    let key = Zeroizing::new(std::mem::take(&mut made.key.0));
+    Ok((made.user, host, port, key, Some(host_key)))
 }
 
 fn resolve_host_key(
+    ctx: Option<&Ctx>,
     host: &str,
     port: u16,
     opts: &SshExitResolve<'_>,
@@ -196,16 +223,16 @@ fn resolve_host_key(
     if !opts.interactive {
         if let Some(sid) = opts.ssh_server {
             bail!(
-                "saved server '{sid}' has no pinned host key for {host}:{port}; run 'anclav server check {sid}' \
-                 or pass 'ssh_host_key' after verifying via network probe_ssh_host_key"
+                "saved server '{sid}' has no pinned host key for {host}:{port}; the person checks the server \
+                 in the app (or runs 'anclav server check {sid}') first"
             );
         }
         bail!(
-            "ssh_host_key is required for SSH exits via MCP (call probe_ssh_host_key and confirm the \
-             fingerprint with the user first)"
+            "an SSH exit set without a person at the keyboard needs its host key: pass --ssh-host-key \
+             or a saved server"
         );
     }
-    let probed = probe_ssh_host_key(host, port)?;
+    let probed = probe_where_it_leaves(ctx, opts.probe_for.as_ref(), host, port)?;
     let stdin = io::stdin();
     let is_tty = stdin.is_terminal();
     confirm_probed_host_key(

@@ -233,12 +233,9 @@ impl ImageCatalog for FsImages {
     fn browser_override(&self) -> Result<Option<BrowserOverride>> {
         Ok(
             crate::browser_override::installed(&self.layout)?.map(|s| BrowserOverride {
+                disk: self.layout.browser_override().join(s.iso_name()),
                 tag: s.tag,
                 sha256: s.sha256,
-                disk: self
-                    .layout
-                    .browser_override()
-                    .join(crate::browser_override::OVERRIDE_ISO_FILE),
             }),
         )
     }

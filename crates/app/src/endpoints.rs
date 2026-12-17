@@ -165,6 +165,7 @@ impl<S: ProfileStore, I: ImageCatalog, R: MachineRuntime, V: SecretVault> Endpoi
             runtime: self.runtime,
             cache: None,
             downloader: None,
+            default_entry: None,
         }
     }
 }

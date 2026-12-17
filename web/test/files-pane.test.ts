@@ -7,8 +7,9 @@
 import { strict as assert } from 'node:assert'
 import { after, before, describe, it } from 'node:test'
 
-import { act, fireEvent, h, renderUi, screen, userClick, waitFor } from './render.ts'
+import { act, fireEvent, h, hintText, renderUi, screen, userClick, waitFor } from './render.ts'
 import { FilesWorkspace } from '../src/app/FilesWorkspace.tsx'
+import { api } from '../src/shared/api.ts'
 import { dropProfile, useWorkspace, workspaces } from '../src/app/workspace-mode-store.ts'
 import { ContextMenuHost } from '../src/shared/ui/context-menu.tsx'
 
@@ -97,7 +98,7 @@ describe('FilesWorkspace explorer and multi-tab file preview', () => {
     const betaTab = document.querySelector('[data-file-tab="/home/dev/beta/index.ts"]')
     assert.ok(alphaTab?.textContent?.includes('alpha'))
     assert.ok(betaTab?.textContent?.includes('beta'))
-    assert.equal(alphaTab?.querySelector('[role="tab"]')?.getAttribute('title'), '/home/dev/alpha/index.ts')
+    assert.equal(await hintText(alphaTab!.querySelector('[role="tab"]')!), '/home/dev/alpha/index.ts')
   })
 
   it('shows an SVG as text, never drawn', async () => {
@@ -159,9 +160,9 @@ describe('FilesWorkspace explorer and multi-tab file preview', () => {
     const tmpMainTab = document.querySelector('[data-file-tab="/tmp/main.rs"]')
     assert.ok(homeMainTab?.textContent?.includes('dev'))
     assert.ok(tmpMainTab?.textContent?.includes('/tmp'))
-    assert.equal(tmpMainTab?.querySelector('[role="tab"]')?.getAttribute('title'), '/tmp/main.rs')
+    assert.equal(await hintText(tmpMainTab!.querySelector('[role="tab"]')!), '/tmp/main.rs')
     assert.equal(
-      document.querySelector('[data-file-tab="/tmp/cf-origin.pem"] [role="tab"]')?.getAttribute('title'),
+      await hintText(document.querySelector('[data-file-tab="/tmp/cf-origin.pem"] [role="tab"]')!),
       '/tmp/cf-origin.pem',
     )
 
@@ -175,7 +176,7 @@ describe('FilesWorkspace explorer and multi-tab file preview', () => {
 
     const evilPath = `${HOME}/evil\n\u202egpj.exe`
     await act(async () => { workspaces.openFile('client-a', evilPath, 'keep') })
-    const evilTabTitle = document.querySelector(`[data-file-tab="${evilPath}"] [role="tab"]`)?.getAttribute('title')
+    const evilTabTitle = await hintText(document.querySelector(`[data-file-tab="${evilPath}"] [role="tab"]`)!)
     assert.equal(evilTabTitle, `${HOME}/evil[U+000A][U+202E]gpj.exe`)
   })
 
@@ -200,5 +201,50 @@ describe('FilesWorkspace explorer and multi-tab file preview', () => {
     await act(async () => { fireEvent.contextMenu(treeRow('/etc')!) })
     assert.ok(await screen.findByRole('menuitem', { name: 'Rename' }))
     assert.ok(screen.getByRole('menuitem', { name: 'Delete…' }))
+  })
+
+  it('orders the menu in groups, offers «Sync with this computer…», «Rename» and «Delete…» only where allowed, without stray separators', async () => {
+    await opened()
+    await pick('work')
+    await waitFor(() => assert.ok(row('work/scratch')), { timeout: 5000 })
+    const menuFor = async (path: string) => {
+      await act(async () => { fireEvent.contextMenu(treeRow(path)!) })
+      assert.ok(await screen.findByRole('menuitem', { name: 'New folder' }))
+      const shown = [...document.querySelectorAll('[role="menuitem"], [role="separator"]')]
+        .map(e => e.getAttribute('role') === 'separator' ? '—' : e.textContent?.trim() ?? '')
+      await act(async () => { fireEvent.keyDown(document.body, { key: 'Escape' }) })
+      return shown
+    }
+    const tools = ['Add files from this computer…', 'Copy to this computer…', 'Paste', 'New folder']
+    const tail = ['—', 'Rename', 'Delete…', '—', 'Reload the files']
+    await waitFor(async () => assert.deepEqual(await menuFor(`${HOME}/work/scratch`),
+      [...tools, '—', 'Sync with this computer…', ...tail]), { timeout: 5000 })
+    // A project's root and `~/work` are never renamed or deleted: sync would carry it to this computer.
+    const noChange = [...tools, '—', 'Reload the files']
+    assert.deepEqual(await menuFor(`${HOME}/work/app`), noChange, 'a synced project')
+    assert.deepEqual(await menuFor(`${HOME}/work`), noChange, '~/work')
+    await act(async () => { fireEvent.click(treeRow(`${HOME}/work/app`)!) })
+    await waitFor(() => assert.ok(treeRow(`${HOME}/work/app/README.md`)), { timeout: 5000 })
+    assert.deepEqual(await menuFor(`${HOME}/work/app/README.md`), ['Open', '—', ...tools, ...tail], 'inside a project')
+    assert.deepEqual(await menuFor(`${HOME}/latest`), [...tools, ...tail], 'a link')
+    assert.deepEqual(await menuFor(`${HOME}/main.rs`), ['Open', '—', ...tools, ...tail], 'a file')
+  })
+
+  it('adds files from this computer into a file row\'s folder', async () => {
+    const saved = { pick: api.filesPickUploads, upload: api.filesUpload }
+    const into: string[] = []
+    api.filesPickUploads = async title => (await saved.pick(title)).filter(f => f.name === 'new.txt')
+    api.filesUpload = (id, folder, ...rest) => {
+      into.push(folder)
+      return saved.upload(id, folder, ...rest)
+    }
+    try {
+      await opened()
+      await act(async () => { fireEvent.contextMenu(row('main.rs')!) })
+      await userClick(await screen.findByRole('menuitem', { name: 'Add files from this computer…' }))
+      await waitFor(() => assert.deepEqual(into, [HOME]), { timeout: 5000 })
+    } finally {
+      Object.assign(api, { filesPickUploads: saved.pick, filesUpload: saved.upload })
+    }
   })
 })

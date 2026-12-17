@@ -14,7 +14,7 @@ serde_json.workspace = true
 anclav-domain.workspace = true
 anclav-release.workspace = true
 # `release`: the root disk and kernel packed (many threads, a high level).
-zstd = { version = "=0.13.3", default-features = false, features = ["zstdmt"] }
+zstd = { version = "=0.14.5", default-features = false, features = ["zstdmt"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # `release-key` / `release`: the signing key's secret in the Keychain.

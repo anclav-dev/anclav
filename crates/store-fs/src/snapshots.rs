@@ -258,6 +258,7 @@ impl SnapshotStore for FsSnapshots {
             |n| n.starts_with(".creating-") || n.starts_with(".deleting-"),
             &mut errors,
         )?;
+        undo_interrupted_restore(&profile_dir)?;
         let has_live = has_any_live_disk(&profile_dir);
         purge_matching_entries(
             &profile_dir,
@@ -270,6 +271,41 @@ impl SnapshotStore for FsSnapshots {
             Err(errors.join("; ").into())
         }
     }
+}
+
+/// A restore swaps the live disk out to `.pre-restore-backup-*` and the
+/// snapshot's copy in with two renames; one cut short between them (a crash, a
+/// power loss) leaves no live disk. The backup goes back in place: the machine
+/// boots as it was before the restore, never on a fresh empty disk. Run under
+/// the profile's lock (every restore holds it); `true` when it put one back.
+pub(crate) fn undo_interrupted_restore(profile_dir: &Path) -> io::Result<bool> {
+    if has_any_live_disk(profile_dir) {
+        return Ok(false);
+    }
+    let entries = match fs::read_dir(profile_dir) {
+        Ok(e) => e,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(e),
+    };
+    let newest = entries
+        .flatten()
+        .filter(|e| {
+            e.file_name()
+                .to_str()
+                .is_some_and(|n| n.starts_with(".pre-restore-backup-"))
+        })
+        .filter_map(|e| {
+            let meta = fs::symlink_metadata(e.path()).ok()?;
+            (!meta.file_type().is_symlink()).then(|| (meta.modified().ok(), meta.is_dir(), e.path()))
+        })
+        .max_by_key(|(modified, _, _)| *modified);
+    let Some((_, is_bundle, backup)) = newest else {
+        return Ok(false);
+    };
+    let live = profile_dir.join(if is_bundle { VAULT_BUNDLE } else { DISK_FILE });
+    fs::rename(backup, live)?;
+    sync_path(profile_dir)?;
+    Ok(true)
 }
 
 fn has_any_live_disk(profile_dir: &Path) -> bool {

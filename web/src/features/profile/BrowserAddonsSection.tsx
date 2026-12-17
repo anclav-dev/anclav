@@ -4,14 +4,14 @@
    accepting a Firefox Add-ons URL/slug or a local `.xpi` file with a host-side
    permission preview before anything is sent to the guest. */
 import { useEffect, useRef, useState } from 'react'
-import { FolderOpenIcon, PlayIcon, PlusIcon, PuzzleIcon, ShieldBanIcon, Trash2Icon } from 'lucide-react'
+import { FolderOpenIcon, PlusIcon, PuzzleIcon, ShieldBanIcon, Trash2Icon } from 'lucide-react'
 
 import {
   api, CoreError, type AddonPreview, type BrowserAddon, type BrowserChange, type BrowserSettingsView,
 } from '~/shared/api'
 import { t } from '~/shared/i18n'
 import { visibleText } from '~/shared/lib/hidden-chars'
-import { formatBytes } from '~/shared/profile-words'
+
 import { startMachineWithCheck } from '~/shared/start-resources'
 import { Button, IconButton } from '~/shared/ui/button'
 import { ConfirmDialog } from '~/shared/ui/confirm-dialog'
@@ -24,9 +24,11 @@ import { FailureNote } from '~/shared/ui/failure-note'
 import { Input } from '~/shared/ui/input'
 import { SettingsField, SettingsNote, SettingsRow, SettingsSection } from '~/shared/ui/settings/settings-layout'
 import { Spinner } from '~/shared/ui/spinner'
+import { StartButton } from '~/shared/ui/start-button'
 import { Switch } from '~/shared/ui/switch'
 import { showToast } from '~/shared/ui/toast'
 import { VisibleText } from '~/shared/ui/visible-text'
+import { sizeText } from '~/shared/format'
 
 function isBrowserOpenError(error: unknown): boolean {
   return error instanceof CoreError && error.code === 'browserOpen'
@@ -82,10 +84,9 @@ export function BrowserAddonsSection({ id, view, save, onView }: {
       headerAction={
         <div className="flex items-center gap-1.5">
           {!view.machineRunning ? (
-            <Button size="xs" variant="outline" disabled={starting} onClick={startMachine}>
-              {starting ? <Spinner /> : <PlayIcon aria-hidden />}
+            <StartButton size="xs" variant="outline" busy={starting} disabled={starting} onClick={startMachine}>
               {t('Start machine')}
-            </Button>
+            </StartButton>
           ) : null}
           <Button size="xs" variant="outline" disabled={addons.length >= 20} onClick={() => setAdding(true)}>
             <PlusIcon aria-hidden />
@@ -261,7 +262,7 @@ function AddonPreviewBody({ preview, running, browserOpen, starting, onStartMach
       <div className="flex items-baseline justify-between gap-2">
         <span className="font-medium text-foreground"><VisibleText text={preview.name} /></span>
         <span className="text-xs text-muted-foreground tabular-nums">
-          <VisibleText text={t('Version {version}', { version: preview.version })} /> · {formatBytes(preview.size)}
+          <VisibleText text={t('Version {version}', { version: preview.version })} /> · {sizeText(preview.size)}
         </span>
       </div>
       <div className="flex items-start gap-2 text-xs text-warning-foreground">
@@ -283,10 +284,9 @@ function AddonPreviewBody({ preview, running, browserOpen, starting, onStartMach
       {!running ? (
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
           <span>{t('Start the machine first to install an extension.')}</span>
-          <Button size="xs" variant="outline" disabled={starting} onClick={onStartMachine}>
-            {starting ? <Spinner /> : <PlayIcon aria-hidden />}
+          <StartButton size="xs" variant="outline" busy={starting} disabled={starting} onClick={onStartMachine}>
             {t('Start machine')}
-          </Button>
+          </StartButton>
         </div>
       ) : (
         <p className="text-xs text-muted-foreground">

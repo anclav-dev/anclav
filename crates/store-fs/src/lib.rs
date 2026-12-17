@@ -21,8 +21,13 @@ pub mod browser_override;
 mod bundle;
 mod bundle_crypto;
 mod bundle_stream;
+#[cfg(test)]
+mod claims_tests;
+mod cli_launcher;
+mod data_format;
 pub mod diagnostics;
 mod diff;
+mod disk_names;
 mod disks;
 mod disks_clone;
 mod disks_migrate;
@@ -49,7 +54,10 @@ mod local_crypt;
 mod local_crypt_linux;
 #[cfg(target_os = "macos")]
 mod local_crypt_macos;
+#[cfg(target_os = "macos")]
+mod local_crypt_place;
 mod local_vault;
+mod locked;
 #[cfg(test)]
 mod manager_fakes;
 mod manager_items;
@@ -57,16 +65,22 @@ mod manager_program;
 #[cfg(test)]
 mod manager_tests;
 pub mod native_host;
+mod once;
 mod onepassword;
 mod opened_store;
+mod owned;
 mod profile_file;
+mod profile_locks;
 mod profiles;
 mod proxies;
+mod retired_ids;
 mod rootfs;
 mod scope;
 mod server_autostart;
+mod server_owner;
 mod servers;
 mod settings;
+mod settings_file;
 mod settings_idle;
 mod snapshots;
 mod ssh_discover;
@@ -75,6 +89,7 @@ mod staged_transfers_crypto;
 mod store_settings;
 mod templates;
 mod terminal_settings;
+mod user_dirs;
 mod vault;
 mod vault_choice;
 #[cfg(test)]
@@ -91,6 +106,8 @@ pub use browser_override::{
     remove as remove_browser_override, staging_zip_path as browser_override_staging_zip,
 };
 pub use bundle::FsBundles;
+pub use cli_launcher::{AppImageRun, CliPlace, TemporaryCause, is_dead_cli, stable_cli};
+pub use data_format::{DATA_FORMAT, DataFormatError, downgrade_data};
 pub use diff::SystemDiff;
 pub use disks::FsDisks;
 pub use events::FsEvents;
@@ -111,15 +128,19 @@ pub use layout::{Layout, ProjectFolderError};
 pub use legacy::{SecretsMoved, prepare_secrets, secrets_were_on_disk};
 pub use local_crypt::HdiutilLocalCrypt;
 pub use local_vault::{LocalVault, VAULT_FILE, VAULT_KEY_SERVICE};
+pub use locked::hold_ssh_entries;
 pub use manager_program::ProgramDirs;
+pub use once::run_once;
 pub use opened_store::Store;
+pub use owned::{only_ours, only_ours_from_root};
 pub use profiles::FsProfiles;
 pub use proxies::{FsProxyStore, PROXY_SERVICE};
 pub use server_autostart::{FsServerAutoStartStore, SERVER_AUTOSTART_FILE, SERVER_AUTOSTART_LOCK_FILE};
+pub use server_owner::server_owner_secret;
 pub use servers::{FsServers, SERVER_SERVICE};
 pub use settings::{
     DEFAULT_UI_SIZE, FsSettings, IdleSettings, ImageSource, Language, ParseLanguageError, Settings,
-    UI_SIZE_MAX, UI_SIZE_MIN, WindowSize, normalize_ui_size,
+    SettingsUnreadable, UI_SIZE_MAX, UI_SIZE_MIN, WindowFrame, WindowSize, normalize_ui_size,
 };
 pub use snapshots::FsSnapshots;
 pub use ssh_discover::{FsSshConfigDiscoverer, MAX_CONFIG_FILE_BYTES, MAX_CONFIG_FILES, discover_ssh_hosts};
@@ -133,7 +154,7 @@ pub use terminal_settings::{Bell, CursorStyle, OpenTerminalIn, RightClick, Termi
 #[cfg(target_os = "macos")]
 pub use vault::KeychainVault;
 pub use vault::{FileVault, KEYCHAIN_SERVICE, KeychainInteractionNotAllowed, disable_keychain_interaction};
-pub use vault_choice::Vault;
+pub use vault_choice::{SecretsBusy, Vault};
 pub use vault_key_backend::resolve_master_key_backend;
 pub use vault_recovery::{RecoveryKeyError, decode_recovery_key, encode_recovery_key_bytes};
 

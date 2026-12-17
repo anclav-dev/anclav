@@ -17,6 +17,9 @@ impl HostInfo for FakeHost {
             comfortable_disk_mib: 1024 * 1024,
         }
     }
+    fn login_name(&self) -> String {
+        "alice".into()
+    }
 }
 
 /// A host named «studio» whose person logs in as «alice».

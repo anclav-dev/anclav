@@ -15,8 +15,10 @@ use anclav_guest_protocol::BrowserState;
 use anyhow::{Context, Result};
 
 use super::{Browser, HAND_OVER_LIMIT};
+use crate::browser_limits::enter_args;
 use crate::browser_outcome::failed;
 use crate::browser_plan::{BROWSER_BIN, BUS_FILE, OPEN_SOCKET, PROFILE_SUBDIR};
+use crate::procfs::children_of;
 use crate::system::cmd;
 use crate::work::short;
 
@@ -33,16 +35,16 @@ impl Browser {
                 r.waiting.push(url);
                 Ok(true)
             }
-            Some(r) => self.show(r.pid, url).map(|()| true),
+            Some(r) => self.show(r.pid, r.started.limited, url).map(|()| true),
         }
     }
 
     /// Opens `url` in the running browser, from inside its namespace, on a thread:
     /// the agent's channel never waits for it.
-    pub(super) fn show(self: &Arc<Self>, pid: u32, url: String) -> Result<()> {
+    pub(super) fn show(self: &Arc<Self>, pid: u32, limited: bool, url: String) -> Result<()> {
         let me = Arc::clone(self);
         std::thread::Builder::new().name("page".into()).spawn(move || {
-            if let Err(e) = me.hand_over(pid, &url) {
+            if let Err(e) = me.hand_over(pid, limited, &url) {
                 eprintln!("guest-agent: open a page: failed: {}", short(&e));
                 (me.report)(failed(&e));
             }
@@ -51,39 +53,38 @@ impl Browser {
     }
 
     /// A second start of the browser, which passes the page to the running one
-    /// over its session bus and ends. What fails says so in fixed words first:
-    /// the command line below them holds the page.
-    fn hand_over(&self, pid: u32, url: &str) -> Result<()> {
+    /// over its session bus and ends, from inside its namespaces: under agent
+    /// control its PID namespace too, entered through that namespace's first
+    /// process (`unshare` forked it from `pid`). What fails says so in fixed
+    /// words first: the command line below them holds the page.
+    fn hand_over(&self, pid: u32, limited: bool, url: &str) -> Result<()> {
+        let target = if limited {
+            let first = children_of(Path::new("/proc"), pid);
+            *first.first().context("the browser's namespace")?
+        } else {
+            pid
+        };
         let profile = self.home.join(PROFILE_SUBDIR);
         let bus = fs::read_to_string(BUS_FILE).context("the browser's bus")?;
-        cmd(
-            "timeout",
-            &[
-                HAND_OVER_LIMIT,
-                "nsenter",
-                "--target",
-                &pid.to_string(),
-                "--mount",
-                "--root",
-                "--wd",
-                "--",
-                "setpriv",
-                &format!("--reuid={}", self.user),
-                &format!("--regid={}", self.user),
-                "--init-groups",
-                "--reset-env",
-                "env",
-                &format!("HOME={}", self.home.display()),
-                &format!("DBUS_SESSION_BUS_ADDRESS={}", bus.trim()),
-                &format!("DISPLAY={BROWSER_DISPLAY}"),
-                BROWSER_BIN,
-                "--profile",
-                &profile.to_string_lossy(),
-                url,
-            ],
-        )
-        .map(drop)
-        .context("hand the page over")
+        let mut args = vec![HAND_OVER_LIMIT.to_owned()];
+        args.extend(enter_args(target, limited));
+        args.extend([
+            "setpriv".to_owned(),
+            format!("--reuid={}", self.user),
+            format!("--regid={}", self.user),
+            "--init-groups".to_owned(),
+            "--reset-env".to_owned(),
+            "env".to_owned(),
+            format!("HOME={}", self.home.display()),
+            format!("DBUS_SESSION_BUS_ADDRESS={}", bus.trim()),
+            format!("DISPLAY={BROWSER_DISPLAY}"),
+            BROWSER_BIN.to_owned(),
+            "--profile".to_owned(),
+            profile.to_string_lossy().into_owned(),
+            url.to_owned(),
+        ]);
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        cmd("timeout", &args).map(drop).context("hand the page over")
     }
 
     /// Pages programs in the machine ask for, one URL per connection.

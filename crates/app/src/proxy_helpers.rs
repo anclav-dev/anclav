@@ -12,12 +12,17 @@ use crate::error::{AppError, StepExt};
 use crate::ports::ProxyVault;
 
 pub(crate) fn missing_secret_check() -> ProxyCheck {
+    failed_check("proxyWantsLogin")
+}
+
+/// A check that could not be made, with the network's reason code.
+pub(crate) fn failed_check(why: &str) -> ProxyCheck {
     ProxyCheck {
         ip: None,
         country: None,
         rtt_ms: 0,
         ok: false,
-        why: Some("proxyWantsLogin".to_owned()),
+        why: Some(why.to_owned()),
         checked_at: SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |d| d.as_secs()),

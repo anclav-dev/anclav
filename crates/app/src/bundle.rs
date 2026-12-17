@@ -109,6 +109,12 @@ where
         let portable =
             PortableProfile::from_profile(&profile, resolved_exit, options.include_secrets, includes_disk)
                 .with_harness_permissions(harness_permissions);
+        // The disk holds every account's folder: its names go with it (ADR 0037).
+        let portable = if includes_disk {
+            portable.with_accounts(&profile)
+        } else {
+            portable
+        };
         if let Some(s) = secrets.as_mut() {
             prune_export_secrets(s, &portable);
         }
@@ -169,6 +175,8 @@ where
             .unpack_bundle(in_path, passphrase)
             .step("unpack the profile bundle")?;
         unpacked.profile.device.validate()?;
+        // An imported profile is a machine of its own, never a Direct VPS one.
+        unpacked.profile.device.validate_user(false)?;
 
         let mut lost: Vec<ProfileId> = Vec::new();
         let (chosen_name, initial_id) =

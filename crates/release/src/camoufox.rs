@@ -11,6 +11,7 @@ pub use anclav_app::{CamoufoxRelease, PINNED_CAMOUFOX_TAG, is_newer_tag};
 use serde::Deserialize;
 use ureq::Agent;
 
+use crate::host_failure;
 use crate::proxy::{host_tls_config, resolve_host_proxy};
 
 /// GitHub Releases API endpoint queried for recent Camoufox builds.
@@ -79,9 +80,12 @@ impl CamoufoxReleaseCheck {
             .header("User-Agent", USER_AGENT)
             .header("Accept", ACCEPT_GITHUB_JSON)
             .call()
-            .map_err(|e| classify_ureq_error(&e))?;
+            .map_err(|e| BrowserUpdateError::from(host_failure::of_error(&e, self.https_only)))?;
         if resp.status().is_redirection() {
             return Err(BrowserUpdateError::Malformed);
+        }
+        if !resp.status().is_success() {
+            return Err(host_failure::of_response(&resp).into());
         }
         let mut body = Vec::new();
         resp.body_mut()
@@ -99,17 +103,6 @@ impl CamoufoxReleaseCheck {
 impl CamoufoxReleases for CamoufoxReleaseCheck {
     fn latest(&self) -> Result<CamoufoxRelease, AdapterError> {
         self.check().map_err(Into::into)
-    }
-}
-
-fn classify_ureq_error(err: &ureq::Error) -> BrowserUpdateError {
-    match err {
-        ureq::Error::StatusCode(403 | 429) => BrowserUpdateError::RateLimited,
-        ureq::Error::StatusCode(404) => BrowserUpdateError::NotFound,
-        ureq::Error::Timeout(_) => BrowserUpdateError::TimedOut,
-        ureq::Error::Io(io) => classify_io_error(io),
-        ureq::Error::BadUri(_) | ureq::Error::TooManyRedirects => BrowserUpdateError::Malformed,
-        _ => BrowserUpdateError::Unreachable,
     }
 }
 
@@ -295,6 +288,7 @@ fn build_agent(https_only: bool, max_redirects: u32) -> Result<Agent, BrowserUpd
         .tls_config(host_tls_config())
         .proxy(proxy)
         .https_only(https_only)
+        .http_status_as_error(false)
         .max_redirects(max_redirects)
         .timeout_connect(Some(CONNECT_TIMEOUT))
         .timeout_global(Some(GLOBAL_TIMEOUT))

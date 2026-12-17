@@ -44,6 +44,7 @@ fn the_state_of_fifty_thousand_files() {
         binding: "b".into(),
         limits: Limits::default(),
         keep_git_identity: false,
+        unsynced_marker: None,
     };
     let before = rss_mib();
     let (a, b) = UnixStream::pair().unwrap();

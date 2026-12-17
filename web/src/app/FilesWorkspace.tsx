@@ -1,22 +1,30 @@
-/* Full `Files` workspace mode (`app/FilesWorkspace.tsx`):
+/* Full `Explorer` workspace mode (`app/FilesWorkspace.tsx`):
    - Rendered below `ProfileTopBar` (and above `TerminalDrawer` when open).
    - Clean 2-column Carbon split: left 256 px `FileExplorer` (collapsible /
      stacked on narrow `<= 900px` windows) and right multi-tab `FilePane`
-     viewer/editor with a calm minimal empty hint when no file is open yet. */
-import { Suspense, useMemo, useState } from 'react'
+     viewer/editor with a calm minimal empty hint when no file is open yet.
+   - Its bar over the files ends with the shared panel controls
+     (`HeaderControls`, docs/DESIGN.md §17): «✕» at the far right goes back to
+     the profile's page, the open files kept; Esc too, unless the focus is in
+     a text field or the editor (`usePanelEscape` `leaveText`). */
+import { Suspense, useMemo, useRef, useState } from 'react'
 import { ChevronDownIcon, ChevronRightIcon, FileTextIcon, FolderTreeIcon } from 'lucide-react'
 
 import { disambiguatedFolders, FileExplorer, FilePane } from '~/features/files'
+import { SaveToComputerDialog, useProjects } from '~/features/profile'
 import { t } from '~/shared/i18n'
 import { cn } from '~/shared/lib/cn'
 import { visibleText } from '~/shared/lib/hidden-chars'
-import { useProfileState } from '~/shared/profiles-store'
+import { refreshProfiles, useProfileState } from '~/shared/profiles-store'
 import { startMachineWithCheck } from '~/shared/start-resources'
 import { Button } from '~/shared/ui/button'
 import { ClosableTab } from '~/shared/ui/closable-tab'
 import { showError } from '~/shared/ui/error-toast'
 import { FileGlyph } from '~/shared/ui/file-glyph'
-import { RowsSkeleton, Skeleton } from '~/shared/ui/skeleton'
+import { HeaderControls } from '~/shared/ui/header-controls'
+import { usePanelEscape } from '~/shared/ui/panel-escape'
+import { RowsSkeleton } from '~/shared/ui/skeleton'
+import { CodeLinesSkeleton } from '~/shared/ui/surface-skeletons'
 import { VisibleText } from '~/shared/ui/visible-text'
 
 import type { FilesWorkspaceState } from './workspace-mode-model'
@@ -25,14 +33,34 @@ import {
 } from './workspace-mode-store'
 
 const noop = () => {}
+
+/** «Sync with this computer» from the file tree: the dialog that saves the
+ *  folder as a project, then where the folder is in the machine. Offered once
+ *  the profile's projects are known, so their own folders are never offered. */
+function useSyncFolder(profile: string) {
+  const [syncing, setSyncing] = useState<{ path: string; moved: (to: string) => void } | null>(null)
+  const { projects, replace } = useProjects(profile)
+  const names = useMemo(() => projects?.map(p => p.name), [projects])
+  const dialog = (
+    <SaveToComputerDialog profileId={profile} path={syncing?.path ?? null} onClose={() => setSyncing(null)}
+      onSaved={(saved, name) => {
+        replace(saved)
+        refreshProfiles()
+        if (syncing) syncing.moved(saved.find(p => p.name === name)?.guestPath ?? syncing.path)
+      }} />
+  )
+  const start = (path: string, moved: (to: string) => void) => setSyncing({ path, moved })
+  return { dialog, projects: names, start: names ? start : undefined }
+}
 const basenameOf = (path: string) => path.split('/').filter(Boolean).at(-1) ?? path
 
 function FileTabsBar({
-  profile, files, toolbarRef,
+  profile, files, toolbarRef, onClose,
 }: {
   profile: string
   files: FilesWorkspaceState
   toolbarRef: (el: HTMLDivElement | null) => void
+  onClose: () => void
 }) {
   const folderLabels = useMemo(
     () => disambiguatedFolders(files.tabs.map(f => f.path)),
@@ -59,6 +87,7 @@ function FileTabsBar({
               active={active}
               data-file-tab={tab.path}
               title={visibleText(tab.path)}
+              titleDetail={tab.preview ? t('Preview: the next file you click replaces it. Double-click to keep it') : undefined}
               closeLabel={t('Close “{name}”', { name })}
               onActivate={() => workspaces.activateFile(profile, tab.path)}
               onPin={tab.preview ? () => workspaces.pinFile(profile, tab.path) : undefined}
@@ -77,7 +106,15 @@ function FileTabsBar({
           )
         })}
       </div>
-      <div ref={toolbarRef} className="flex shrink-0 items-center gap-0.5" />
+      <HeaderControls
+        hintSide="bottom"
+        divided={files.tabs.length > 0}
+        closeLabel={t('Close Explorer')}
+        closeHint={t('Back to the profile\'s page; open files stay open')}
+        onClose={onClose}
+      >
+        {files.tabs.length > 0 ? <div ref={toolbarRef} className="flex shrink-0 items-center gap-0.5" /> : null}
+      </HeaderControls>
     </div>
   )
 }
@@ -91,6 +128,7 @@ export function FilesWorkspace({ profile, files }: {
   const focusFilter = usePendingFocusFiles(profile)
   const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null)
   const [narrowTreeOpen, setNarrowTreeOpen] = useState(true)
+  const sync = useSyncFolder(profile)
   const [seenSignal, setSeenSignal] = useState({ reveal: reveal?.seq ?? 0, filter: focusFilter })
   if ((reveal && reveal.seq !== seenSignal.reveal) || (focusFilter && focusFilter !== seenSignal.filter)) {
     setSeenSignal({
@@ -102,10 +140,14 @@ export function FilesWorkspace({ profile, files }: {
   const running = state === 'running'
   const activeTab = files.activePath ? files.tabs.find(f => f.path === files.activePath) ?? null : null
   const onStart = () => { startMachineWithCheck(profile).catch(showError) }
+  const rootRef = useRef<HTMLElement>(null)
+  const close = () => workspaces.showHub(profile)
+  usePanelEscape(rootRef, close, { leaveText: true })
 
   return (
     <section
-      aria-label={t('Files')}
+      ref={rootRef}
+      aria-label={t('Explorer')}
       data-files-workspace
       className="flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background animate-enter motion-reduce:animate-none narrow:flex-col"
     >
@@ -118,7 +160,7 @@ export function FilesWorkspace({ profile, files }: {
         >
           {narrowTreeOpen ? <ChevronDownIcon aria-hidden /> : <ChevronRightIcon aria-hidden />}
           <FolderTreeIcon aria-hidden />
-          <span>{t('Files')}</span>
+          <span>{t('Explorer')}</span>
         </Button>
       </div>
       <aside
@@ -140,15 +182,16 @@ export function FilesWorkspace({ profile, files }: {
             onRevealed={() => clearReveal(profile)}
             focusFilter={focusFilter}
             onFilterFocused={() => clearFocusFiles(profile)}
+            onSyncFolder={sync.start}
+            projects={sync.projects}
           />
         </Suspense>
+        {sync.dialog}
       </aside>
       <div data-files-editor-column className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
-        {files.tabs.length > 0 ? (
-          <FileTabsBar profile={profile} files={files} toolbarRef={setToolbar} />
-        ) : null}
+        <FileTabsBar profile={profile} files={files} toolbarRef={setToolbar} onClose={close} />
         {activeTab ? (
-          <Suspense fallback={<Skeleton className="m-4 min-h-0 flex-1" />}>
+          <Suspense fallback={<CodeLinesSkeleton withHeader lines={8} label={t('Loading the file')} />}>
             <FilePane
               key={activeTab.path}
               profileId={profile}

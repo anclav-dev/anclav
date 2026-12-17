@@ -177,18 +177,18 @@ describe('Camoufox browser update row', () => {
     await userClick(dlBtn)
     assert.equal(downloadCalls, 1)
     assert.deepEqual(receivedTags, ['v159.0-beta.44'])
-    assert.ok(await screen.findByText('Downloading Isolated Browser v159.0-beta.44…'))
+    assert.ok(await screen.findByText('Downloading Browser v159.0-beta.44…'))
     assert.ok(screen.getByRole('button', { name: 'Cancel' }))
 
     emit({ state: 'running', tag: 'v159.0-beta.44', done: 150_000_000, total: 300_000_000 })
-    assert.ok(await screen.findByText(/Downloading Isolated Browser v159\.0-beta\.44/))
-    assert.ok(screen.getByRole('progressbar', { name: 'Isolated Browser download' }))
+    assert.ok(await screen.findByText(/Downloading Browser v159\.0-beta\.44/))
+    assert.ok(screen.getByRole('progressbar', { name: 'Browser download' }))
 
     // Cancel invokes cancelDownload and restores Download & install.
     await userClick(screen.getByRole('button', { name: 'Cancel' }))
     assert.equal(cancelCalls, 1)
     emit({ state: 'cancelled', tag: 'v159.0-beta.44', done: 150_000_000, total: 300_000_000 })
-    assert.ok(await screen.findByText('The Isolated Browser download was cancelled.'))
+    assert.ok(await screen.findByText('The browser download was cancelled.'))
     assert.ok(screen.getByRole('button', { name: 'Download & install' }))
 
     // Start again from changelog dialog footer and finish cleanly without abrupt unmount.
@@ -248,7 +248,7 @@ describe('Camoufox browser update row', () => {
       total: 300_000_000,
       error: { kind: 'failed', code: 'browserUpdate', params: { why: 'checksumMismatch' } },
     })
-    assert.ok(await screen.findByText('The downloaded Isolated Browser package failed its checksum check and was not used.'))
+    assert.ok(await screen.findByText('The downloaded browser package failed its checksum check and was not used.'))
     await userClick(screen.getByRole('button', { name: 'Retry' }))
     assert.equal(downloadCalls, 2)
 

@@ -1,8 +1,12 @@
 /* «Add server»: where it is, who the app logs in as, with which key (one from
    ~/.ssh, or a new one kept only in the Keychain), and how it is reached —
-   chosen before the first connection, so a server behind a proxy or WireGuard
-   tunnel never sees this computer's address, not even once. A new key's public
-   half is shown next, to be put in the server's authorized_keys; then «Check». */
+   chosen before the first connection, so a server behind Tor, a proxy, a
+   WireGuard tunnel or another server never sees this computer's address, not
+   even once. The server is
+   checked right after with the app's key only; one that does not accept it
+   yet gets it in `ServerKeyDialog`, with the way the person picks there (the
+   account's password or one of their ssh keys), after they confirmed the
+   server's host key. */
 import { useEffect, useRef, useState } from 'react'
 
 import {
@@ -16,19 +20,19 @@ import {
 } from '~/shared/ui/dialog'
 import { Input } from '~/shared/ui/input'
 import { OptionSelect, type SelectOption } from '~/shared/ui/option-select'
-import { PasswordInput } from '~/shared/ui/password-input'
 import { SettingsField } from '~/shared/ui/settings/settings-layout'
 import { Spinner } from '~/shared/ui/spinner'
 import { VisibleText } from '~/shared/ui/visible-text'
-import { proxyFormOf, type ProxyForm } from '~/shared/proxy-form'
-import { PasteWireGuardButton } from '~/shared/wireguard-paste'
 
+import { ProxyRouteField, ViaRouteField, WireGuardRouteField } from './AddServerRouteFields'
 import { ROUTE_KINDS, routeHint, type RouteKind } from './route-words'
 import { EditServerFields } from './EditServerDialog'
 import {
   editFormFromServer, editKeyOptions, isValidServerPort, toServerKeyUpdate, type EditServerForm,
 } from './edit-server-form'
 import { HealthLine } from './HealthLine'
+import { asksForKey } from './server-key'
+import { ServerKeyDialog } from './ServerKeyDialog'
 
 /** The key choice that makes a new Keychain key. */
 const NEW_KEY = '\u0000new'
@@ -41,14 +45,16 @@ type Form = {
   user: string
   key: string
   route: RouteKind
-  proxy: ProxyForm
+  /** The proxy of the list. */
+  proxyId: string
+  /** The server to go through. */
+  viaId: string
   wireguard: PickedWireGuardView | null
 }
 
 const EMPTY: Form = {
   name: '', host: '', port: String(SSH_PORT), user: '', key: NEW_KEY, route: 'system',
-  proxy: proxyFormOf({ kind: 'system', hasPassword: false }),
-  wireguard: null,
+  proxyId: '', viaId: '', wireguard: null,
 }
 
 function initialForm(initial?: DiscoveredSshHostView | null): Form {
@@ -59,11 +65,13 @@ function initialForm(initial?: DiscoveredSshHostView | null): Form {
 type BusyKind = 'add' | 'save' | 'setup' | 'check' | 'install' | 'pickWg'
 
 function routeInputOf(form: Form): RouteInput | null {
-  if (form.route === 'system') return { kind: 'system' }
-  if (form.route === 'wireguard') {
-    return form.wireguard ? { kind: 'wireguard', token: form.wireguard.token } : null
+  switch (form.route) {
+    case 'system': case 'tor': return { kind: form.route }
+    case 'wireguard': return form.wireguard ? { kind: 'wireguard', token: form.wireguard.token } : null
+    case 'proxy': return form.proxyId ? { kind: 'saved', proxyId: form.proxyId } : null
+    case 'server': return form.viaId ? { kind: 'server', serverId: form.viaId } : null
+    case 'none': return null
   }
-  return { kind: form.route, ...form.proxy }
 }
 
 function useAddServerState(open: boolean, initial: DiscoveredSshHostView | null, onAdded: (s: ServerView) => void) {
@@ -73,6 +81,7 @@ function useAddServerState(open: boolean, initial: DiscoveredSshHostView | null,
   const [editForm, setEditForm] = useState<EditServerForm | null>(null)
   const [busy, setBusy] = useState<BusyKind | null>(null)
   const [error, setError] = useState('')
+  const [asking, setAsking] = useState<ServerView | null>(null)
   const sessionRef = useRef(0)
 
   const [wasOpen, setWasOpen] = useState(open)
@@ -80,7 +89,7 @@ function useAddServerState(open: boolean, initial: DiscoveredSshHostView | null,
     setWasOpen(open)
     setBusy(null)
     if (open) {
-      setForm(initialForm(initial)); setAdded(null); setEditForm(null); setError('')
+      setForm(initialForm(initial)); setAdded(null); setEditForm(null); setError(''); setAsking(null)
     }
   }
   useEffect(() => {
@@ -116,6 +125,9 @@ function useAddServerState(open: boolean, initial: DiscoveredSshHostView | null,
   }
   const run = (kind: 'add' | 'save' | 'setup' | 'check' | 'install', work: () => Promise<ServerView>, after?: (s: ServerView) => void) =>
     start(kind, work, s => { setAdded(s); onAdded(s); after?.(s) })
+  const check = (id: string) =>
+    run('check', () => api.checkServer(id), s => { if (asksForKey(s)) setAsking(s) })
+  const keyAdded = (s: ServerView) => { setAsking(null); setAdded(s); onAdded(s) }
   const pickWireguard = () =>
     start('pickWg', () => api.pickServerWireguard(), picked => {
       if (picked) setForm(f => ({ ...f, wireguard: picked }))
@@ -129,14 +141,11 @@ function useAddServerState(open: boolean, initial: DiscoveredSshHostView | null,
   const add = () => {
     const routeInput = routeInputOf(form)
     if (!routeInput || !isValidServerPort(form.port) || busy !== null) return
-    const usedOwnKey = form.key !== NEW_KEY
     run('add', () => api.addServer({
       name: form.name.trim(), host: form.host.trim(), port: Number(form.port.trim()), user: form.user.trim(),
-      ownKey: usedOwnKey ? form.key : null,
+      ownKey: form.key !== NEW_KEY ? form.key : null,
       route: routeInput,
-    }), s => {
-      if (usedOwnKey) run('check', () => api.checkServer(s.id))
-    })
+    }), s => check(s.id))
   }
   const beginEdit = () => {
     if (!added) return
@@ -158,7 +167,10 @@ function useAddServerState(open: boolean, initial: DiscoveredSshHostView | null,
     }), () => { setEditForm(null) })
   }
 
-  return { form, setForm, keys, added, editForm, setEditForm, busy, error, run, pickWireguard, pasteWireguard, add, beginEdit, cancelEdit, saveEdit }
+  return {
+    form, setForm, keys, added, setAdded, editForm, setEditForm, busy, error, run, check, asking, setAsking, keyAdded,
+    pickWireguard, pasteWireguard, add, beginEdit, cancelEdit, saveEdit,
+  }
 }
 
 export function AddServerDialog({ open, initial = null, onOpenChange, onAdded }: {
@@ -168,7 +180,7 @@ export function AddServerDialog({ open, initial = null, onOpenChange, onAdded }:
   onAdded: (s: ServerView) => void
 }) {
   const {
-    form, setForm, keys, added, editForm, setEditForm, busy, error, run,
+    form, setForm, keys, added, setAdded, editForm, setEditForm, busy, error, run, check, asking, setAsking, keyAdded,
     pickWireguard, pasteWireguard, add, beginEdit, cancelEdit, saveEdit,
   } = useAddServerState(open, initial, onAdded)
   const keyOptions: SelectOption<string>[] = [
@@ -182,7 +194,7 @@ export function AddServerDialog({ open, initial = null, onOpenChange, onAdded }:
     form.host.trim()
     && form.user.trim()
     && isValidServerPort(form.port)
-    && (form.route === 'system' || (form.route === 'wireguard' ? form.wireguard !== null : form.proxy.endpoint.trim())),
+    && routeInputOf(form) !== null,
   )
   const editReady = Boolean(editForm && editForm.host.trim() && editForm.user.trim() && isValidServerPort(editForm.port))
 
@@ -236,7 +248,7 @@ export function AddServerDialog({ open, initial = null, onOpenChange, onAdded }:
                     </Button>
                   ) : null}
                   <Button variant={needsServerPart ? 'outline' : 'default'} disabled={busy !== null}
-                    onClick={() => run('check', () => api.checkServer(added.id))}>
+                    onClick={() => check(added.id)}>
                     {busy === 'check' ? <Spinner /> : null}
                     {t('Check')}
                   </Button>
@@ -250,6 +262,8 @@ export function AddServerDialog({ open, initial = null, onOpenChange, onAdded }:
             </>
           )}
         </DialogFooter>
+        <ServerKeyDialog server={asking} onOpenChange={o => { if (!o) setAsking(null) }} onAdded={keyAdded}
+          onChange={s => { setAdded(s); onAdded(s) }} />
       </DialogPopup>
     </Dialog>
   )
@@ -258,10 +272,14 @@ export function AddServerDialog({ open, initial = null, onOpenChange, onAdded }:
 function AddedServerBody({ added, error }: { added: ServerView; error: string }) {
   return (
     <div className="flex flex-col gap-3 text-sm">
-      {added.publicKey ? (
+      {added.health.refusal === 'keysOnly' ? (
         <>
-          <span>{t('Add this key to ~/.ssh/authorized_keys of {user} on the server, then check it:', { user: added.user })}</span>
-          <CommandBlock command={added.publicKey} />
+          <span>
+            <VisibleText text={added.publicKey
+              ? t('The server accepts keys only. Add this key to ~/.ssh/authorized_keys of {user} on the server, then check it:', { user: added.user })
+              : t('The server accepts keys only. Add ~/.ssh/{name}.pub to ~/.ssh/authorized_keys of {user} on the server, then check it.', { name: added.ownKey ?? '', user: added.user })} />
+          </span>
+          {added.publicKey ? <CommandBlock command={added.publicKey} /> : null}
         </>
       ) : null}
       {added.isRoot ? (
@@ -271,48 +289,6 @@ function AddedServerBody({ added, error }: { added: ServerView; error: string })
       ) : null}
       {error ? <p className="text-xs text-destructive-foreground"><VisibleText text={error} /></p> : null}
       <HealthLine server={added} />
-    </div>
-  )
-}
-
-function WireGuardRouteField({ wireguard, disabled, picking, onPick, onPaste, onClear }: {
-  wireguard: PickedWireGuardView | null
-  disabled: boolean
-  picking: boolean
-  onPick: () => void
-  onPaste: (text: string) => Promise<void>
-  onClear: () => void
-}) {
-  return (
-    <div className="flex min-w-0 flex-col gap-1.5">
-      <span className="text-xs font-medium text-foreground">{t('WireGuard file')}</span>
-      {wireguard ? (
-        <div className="flex items-center gap-2 rounded-md border border-border/60 bg-muted/40 px-2.5 py-2">
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="truncate font-mono text-xs text-foreground"><VisibleText text={wireguard.endpoint} /></span>
-            <span className="truncate font-mono text-xs text-muted-foreground"><VisibleText text={wireguard.address} /></span>
-          </div>
-          <PasteWireGuardButton disabled={disabled} onApply={onPaste} />
-          <Button type="button" size="xs" variant="outline" disabled={disabled} onClick={onPick}>
-            {picking ? <Spinner /> : null}
-            {t('Replace…')}
-          </Button>
-          <Button type="button" size="xs" variant="ghost" disabled={disabled} onClick={onClear}>
-            {t('Clear')}
-          </Button>
-        </div>
-      ) : (
-        <div className="flex items-center gap-1.5">
-          <PasteWireGuardButton disabled={disabled} onApply={onPaste} />
-          <Button type="button" size="xs" variant="outline" disabled={disabled} onClick={onPick}>
-            {picking ? <Spinner /> : null}
-            {t('Choose .conf…')}
-          </Button>
-        </div>
-      )}
-      <span className="text-xs text-muted-foreground">
-        {t('A WireGuard .conf file with one peer; its keys stay in anclav.')}
-      </span>
     </div>
   )
 }
@@ -329,7 +305,6 @@ function ServerFields({ value, onChange, keys, error, disabled, pickingWg, onPic
   onPasteWireguard: (text: string) => Promise<void>
 }) {
   const set = (change: Partial<Form>) => onChange({ ...value, ...change })
-  const proxy = (change: Partial<ProxyForm>) => set({ proxy: { ...value.proxy, ...change } })
   return (
     <>
     <SettingsField label={t('Name')}>
@@ -357,22 +332,10 @@ function ServerFields({ value, onChange, keys, error, disabled, pickingWg, onPic
     {value.route === 'wireguard' ? (
       <WireGuardRouteField wireguard={value.wireguard} disabled={disabled} picking={pickingWg}
         onPick={onPickWireguard} onPaste={onPasteWireguard} onClear={() => set({ wireguard: null })} />
-    ) : value.route !== 'system' ? (
-      <div className="grid grid-cols-2 gap-3">
-        <SettingsField label={t('Address')}>
-          <Input font="mono" spellCheck={false} placeholder="host:port" value={value.proxy.endpoint}
-            onChange={e => proxy({ endpoint: e.currentTarget.value })} />
-        </SettingsField>
-        <SettingsField label={t('User')}>
-          <Input spellCheck={false} value={value.proxy.user} placeholder={t('none')}
-            onChange={e => proxy({ user: e.currentTarget.value })} />
-        </SettingsField>
-        <SettingsField label={t('Password')} className="col-span-2">
-          <PasswordInput autoComplete="off" value={value.proxy.password} placeholder={t('none')}
-            showLabel={t('Show the password')} hideLabel={t('Hide the password')}
-            onChange={e => proxy({ password: e.currentTarget.value })} />
-        </SettingsField>
-      </div>
+    ) : value.route === 'proxy' ? (
+      <ProxyRouteField proxyId={value.proxyId} disabled={disabled} onProxy={proxyId => set({ proxyId })} />
+    ) : value.route === 'server' ? (
+      <ViaRouteField viaId={value.viaId} disabled={disabled} onVia={viaId => set({ viaId })} />
     ) : null}
     </>
   )

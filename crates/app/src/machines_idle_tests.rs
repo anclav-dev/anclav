@@ -91,8 +91,13 @@ fn make_remote(
     mode: anclav_domain::ServerMode,
     rng: &mut StdRng,
 ) -> Profile {
-    let server =
-        anclav_domain::Location::Server(anclav_domain::ServerId::try_from("0123456789abcdef").unwrap());
+    // A Direct VPS server hosts its one profile only (ADR 0032): a server of its own.
+    let server_id = if mode.is_direct_host() {
+        "0123456789abcdef"
+    } else {
+        "fedcba9876543210"
+    };
+    let server = anclav_domain::Location::Server(anclav_domain::ServerId::try_from(server_id).unwrap());
     profiles
         .create_in_folder_with_options(
             name,

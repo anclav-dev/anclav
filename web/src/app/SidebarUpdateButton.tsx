@@ -12,7 +12,7 @@ import { api, errorMessage } from '~/shared/api'
 import { appUpdateProgressError, useAppUpdate } from '~/shared/app-update-store'
 import { isSafeAppReleaseUrl } from '~/shared/app-update-url'
 import { t } from '~/shared/i18n'
-import { bytesWord } from '~/shared/profile-words'
+
 import { Button, IconButton, InlineButton } from '~/shared/ui/button'
 import { Dot } from '~/shared/ui/dot'
 import { showError } from '~/shared/ui/error-toast'
@@ -21,6 +21,8 @@ import { SidebarMenuButton } from '~/shared/ui/sidebar'
 import { Spinner } from '~/shared/ui/spinner'
 import { Tooltip, TooltipPopup, TooltipTrigger } from '~/shared/ui/tooltip'
 import { VisibleText } from '~/shared/ui/visible-text'
+import { Hint } from '~/shared/ui/hint'
+import { sizeText } from '~/shared/format'
 
 function percentOf(done: number, total: number): number {
   if (total <= 0) return 0
@@ -50,7 +52,8 @@ function DownloadingRow({
         <span className="shrink-0 font-mono text-2xs text-sidebar-muted-foreground tabular-nums">
           {pct}%
         </span>
-        <IconButton size="icon-xs" variant="ghost-muted" label={t('Cancel download')} onClick={onCancel}>
+        <IconButton size="icon-xs" variant="ghost-muted" label={t('Cancel download')}
+          hint={t('Stop downloading; you can start again later')} onClick={onCancel}>
           <XIcon aria-hidden />
         </IconButton>
       </div>
@@ -94,19 +97,21 @@ function AvailableUpdatePopover({
   const safeUrl = isSafeAppReleaseUrl(releaseUrl)
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger render={<SidebarMenuButton data-sidebar-update="available" data-keep-menu />}>
-        <ArrowUpCircleIcon aria-hidden />
-        <span className="min-w-0 flex-1 truncate">{t('Update available')}</span>
-        <span className="shrink-0 font-mono text-2xs text-sidebar-muted-foreground">v{version}</span>
-        <Dot tone="attention" aria-hidden className="shrink-0" />
-      </PopoverTrigger>
+      <Hint side="right" text={t('A newer anclav is ready: click to see what changed and download it')}>
+        <PopoverTrigger render={<SidebarMenuButton data-sidebar-update="available" data-keep-menu />}>
+          <ArrowUpCircleIcon aria-hidden />
+          <span className="min-w-0 flex-1 truncate">{t('Update available')}</span>
+          <span className="shrink-0 font-mono text-2xs text-sidebar-muted-foreground">v{version}</span>
+          <Dot tone="attention" aria-hidden className="shrink-0" />
+        </PopoverTrigger>
+      </Hint>
       <PopoverPopup side="right" align="end" width="sm" padding="compact" sideOffset={8}>
         <div className="flex flex-col gap-2.5">
           <div className="flex items-baseline justify-between gap-2">
             <PopoverTitle>anclav v{version}</PopoverTitle>
             {downloadBytes ? (
               <span className="font-mono text-2xs text-muted-foreground tabular-nums">
-                {bytesWord(downloadBytes)}
+                {sizeText(downloadBytes)}
               </span>
             ) : null}
           </div>
@@ -124,9 +129,11 @@ function AvailableUpdatePopover({
                 <ExternalLinkIcon className="size-3" aria-hidden />
               </Button>
             ) : null}
-            <Button size="xs" variant="ghost" onClick={() => { setOpen(false); onDismiss() }}>
-              {t('Later')}
-            </Button>
+            <Hint text={t('Hide it until a newer version comes out')}>
+              <Button size="xs" variant="ghost" onClick={() => { setOpen(false); onDismiss() }}>
+                {t('Later')}
+              </Button>
+            </Hint>
           </div>
           {canInstall && safeUrl ? (
             <div className="flex items-center justify-between border-t border-border/60 pt-2 text-2xs text-muted-foreground">
@@ -173,7 +180,9 @@ export function SidebarUpdateButton({
     return (
       <div data-sidebar-update="verifying" className="flex items-center gap-2 px-2 py-1.5 text-xs text-sidebar-muted-foreground">
         <Spinner size="xs" />
-        <span className="min-w-0 flex-1 truncate">{t('Verifying update…')}</span>
+        <Hint text={t('Checking the download is genuine before it installs')}>
+          <span className="min-w-0 flex-1 truncate">{t('Verifying update…')}</span>
+        </Hint>
       </div>
     )
   }
@@ -203,11 +212,13 @@ export function SidebarUpdateButton({
     return (
       <div data-sidebar-update="failed" className="flex items-center gap-1.5 px-2 py-1.5 text-xs">
         <AlertCircleIcon aria-hidden className="size-3.5 shrink-0 text-destructive-foreground" />
-        <span className="min-w-0 flex-1 truncate text-destructive-foreground" title={errorMessage(failure)}>
-          {t('Update failed')}
-        </span>
+        <Hint text={errorMessage(failure)}>
+          <span tabIndex={0} className="min-w-0 flex-1 truncate rounded-xs text-destructive-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+            {t('Update failed')}
+          </span>
+        </Hint>
         <InlineButton onClick={() => { void download() }}>{t('Retry')}</InlineButton>
-        <IconButton size="icon-xs" variant="ghost-muted" label={t('Dismiss')} onClick={clearFailure}>
+        <IconButton size="icon-xs" variant="ghost-muted" label={t('Dismiss')} hint={t('Hide this error')} onClick={clearFailure}>
           <XIcon aria-hidden />
         </IconButton>
       </div>
@@ -244,7 +255,7 @@ export function SidebarUpdateRailButton({ onUnfold }: { onUnfold: () => void }) 
         }>
           <Spinner size="xs" />
         </TooltipTrigger>
-        <TooltipPopup side="right">{label}</TooltipPopup>
+        <TooltipPopup side="right" hint={t('Click to expand the sidebar for details')}>{label}</TooltipPopup>
       </Tooltip>
     )
   }
@@ -262,7 +273,7 @@ export function SidebarUpdateRailButton({ onUnfold }: { onUnfold: () => void }) 
         }>
           <RotateCwIcon aria-hidden />
         </TooltipTrigger>
-        <TooltipPopup side="right">{t('Restart to update')} (v{progress.version})</TooltipPopup>
+        <TooltipPopup side="right" hint={t('Running machines stay running.')}>{t('Restart to update')} (v{progress.version})</TooltipPopup>
       </Tooltip>
     )
   }
@@ -277,7 +288,7 @@ export function SidebarUpdateRailButton({ onUnfold }: { onUnfold: () => void }) 
           <Dot tone="attention" aria-hidden className="absolute -top-0.5 -right-0.5" />
         </span>
       </TooltipTrigger>
-      <TooltipPopup side="right">{t('Update available')} (v{latestVersion})</TooltipPopup>
+      <TooltipPopup side="right" hint={t('Click to expand the sidebar for details')}>{t('Update available')} (v{latestVersion})</TooltipPopup>
     </Tooltip>
   )
 }

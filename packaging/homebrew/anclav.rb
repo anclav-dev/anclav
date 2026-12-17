@@ -9,6 +9,10 @@ cask "anclav" do
   desc "Isolated local Linux workstations with per-profile exits and browser"
   homepage "https://github.com/anclav-dev/anclav"
 
+  # The app updates itself (signed in-app updater); `brew upgrade` leaves it
+  # alone unless asked with --greedy, so the two never fight over versions.
+  auto_updates true
+
   depends_on arch: :arm64
   depends_on macos: ">= :ventura"
 
@@ -28,10 +32,9 @@ cask "anclav" do
 
   caveats <<~EOS
     anclav is an unsigned open-source build (no Apple Developer ID notarization).
-    To install without macOS Gatekeeper quarantine (Homebrew 7+ requires `brew trust anclav-dev/tap` once):
-      brew install --cask --no-quarantine anclav-dev/tap/anclav
-
-    If you installed without --no-quarantine, clear the quarantine attribute after verifying SHA256SUMS.txt on GitHub Releases:
+    Homebrew asks you to trust this tap once: `brew trust anclav-dev/tap`.
+    After verifying SHA256SUMS.txt on GitHub Releases, clear the quarantine attribute:
       xattr -dr com.apple.quarantine /Applications/anclav.app
+    or allow it once in System Settings → Privacy & Security → Open Anyway.
   EOS
 end

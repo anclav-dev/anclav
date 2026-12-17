@@ -26,7 +26,7 @@ use super::{Core, Disks, Runtime};
 
 impl Core {
     pub fn settings(&self) -> Result<Settings, CommandError> {
-        self.settings.load().map_err(CommandError::failed)
+        self.settings.load().map_err(CommandError::from)
     }
 
     pub fn profile_service(&self) -> ProfileService<'_, FsProfiles, HostLimits, Vault> {
@@ -128,12 +128,20 @@ impl Core {
     }
 
     /// SSH entry tunnel launcher for profiles whose effective entry is an SSH server (ADR 0029).
+    /// Running machines' links that reach server `id` (or go through it) go
+    /// its new way now; its old way's connections end (ADR 0034). Best effort:
+    /// a link that cannot be made anew ends, and its machine reaches nothing.
+    pub fn relink_server(&self, id: &anclav_domain::ServerId) {
+        let _ = anclav_app::EntryTunnel::relink(&self.entry_tunnel(), id);
+    }
+
     pub fn entry_tunnel(&self) -> SshEntryTunnel<FsServers, Arc<Vault>> {
         let layout = self.layout.clone();
         SshEntryTunnel::new(
             self.remote.clone(),
             self.servers.clone(),
             self.vault.clone(),
+            self.layout.runs(),
             move |id| layout.run(id),
         )
     }
@@ -152,7 +160,11 @@ impl Core {
         restart: bool,
         on_battery: bool,
     ) -> Result<StartOutcome, AppError> {
-        let settings = self.settings.load().unwrap_or_default();
+        // Never the defaults: they have no entry hop (W24-01).
+        let settings = self
+            .settings
+            .load()
+            .map_err(|e| AppError::at("read the settings", e))?;
         let local = self
             .profiles
             .load(id)
@@ -194,6 +206,7 @@ impl Core {
             runtime: &self.runtime,
             cache: Some(&self.harness_cache),
             downloader: Some(&self.harness_downloader),
+            default_entry: self.settings.load().ok().map(|s| s.default_entry),
         }
     }
 
@@ -262,6 +275,16 @@ impl Core {
         Ok(self.profile_service().get(&crate::views::profile_id(id)?)?)
     }
 
+    /// Refuses what other programs would keep and run later (ssh entries, MCP
+    /// client configs, the browsers' native host) while the command line's
+    /// path is gone when this run ends.
+    pub fn ensure_lasting_cli(&self) -> Result<(), CommandError> {
+        match self.temporary {
+            Some(place) => Err(CommandError::new(Code::ExternalApp).with("why", place.why())),
+            None => Ok(()),
+        }
+    }
+
     /// Pure SSH login configuration (socket path, options, destination) without
     /// contacting remote servers; safe to run from the watcher or under `SSH_LOCK`.
     pub fn login_config(&self, profile: &Profile) -> Result<Login, CommandError> {
@@ -291,25 +314,39 @@ impl Core {
         if !self.local_crypt.is_mounted(id) {
             return;
         }
-        let Ok(_lock) = self.profiles.lock(id) else {
-            return;
-        };
-        if matches!(self.runtime.local().status(id), Ok(RuntimeStatus::Stopped { .. })) {
-            let _ = self.local_crypt.detach(id);
+        // A step holding the lock (a start, an encryption) uses the
+        // container and locks it again itself: never waited for.
+        if let Ok(Some(lock)) = self.profiles.try_lock(id) {
+            self.detach_stopped(id, &lock);
         }
     }
 
     /// Detaches every idle (stopped) mounted local encrypted container on clean shutdown,
     /// skipping profiles currently starting or stopping (`skip`).
-    /// Running VMs intentionally survive app restarts and stay mounted.
+    /// Running VMs intentionally survive app restarts and stay mounted. A
+    /// profile whose lock someone else holds (the command line starting or
+    /// encrypting it) is skipped, not waited for: they use its container, and
+    /// the exit must end promptly for an update to take its place.
     pub fn detach_idle_local_containers(&self, skip: impl Fn(&ProfileId) -> bool) {
         let Ok(profiles) = self.profiles.list() else {
             return;
         };
-        for p in profiles.iter().filter(|p| {
-            p.location.is_local() && p.encrypted && !skip(&p.id) && self.local_crypt.is_mounted(&p.id)
-        }) {
-            self.detach_if_stopped(&p.id);
+        // Not only encrypted profiles': an encryption cut short leaves its
+        // container attached to a profile not marked encrypted yet.
+        for p in profiles
+            .iter()
+            .filter(|p| p.location.is_local() && !skip(&p.id) && self.local_crypt.is_mounted(&p.id))
+        {
+            if let Ok(Some(lock)) = self.profiles.try_lock(&p.id) {
+                self.detach_stopped(&p.id, &lock);
+            }
+        }
+    }
+
+    /// Detaches `id`'s container if its machine is stopped; `_lock` is its profile lock.
+    fn detach_stopped(&self, id: &ProfileId, _lock: &anclav_app::ProfileLock) {
+        if matches!(self.runtime.local().status(id), Ok(RuntimeStatus::Stopped { .. })) {
+            let _ = self.local_crypt.detach(id);
         }
     }
 

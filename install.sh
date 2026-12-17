@@ -3,7 +3,7 @@
 #
 # Usage:
 #   curl -fsSL https://anclav.sh/install.sh | sh
-#   ANCLAV_VERSION=0.2.0 curl -fsSL https://anclav.sh/install.sh | sh
+#   curl -fsSL https://anclav.sh/install.sh | ANCLAV_VERSION=0.2.0 sh
 #
 # Environment overrides:
 #   ANCLAV_VERSION      Install a specific version (e.g. 0.2.0); default: latest
@@ -237,7 +237,7 @@ EOF
 [Desktop Entry]
 Name=anclav
 Comment=Isolated Linux microVMs with private networking and built-in browser
-Exec=${DEST_APP}
+Exec="${DEST_APP}"
 Terminal=false
 Type=Application
 Categories=Development;System;Utility;

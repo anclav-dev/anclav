@@ -24,6 +24,8 @@ pub struct FakeDisks {
     pub fail_copy: RefCell<Option<String>>,
     /// When set, `remove_unencrypted_disk` fails with this message.
     pub fail_remove_unencrypted: RefCell<Option<String>>,
+    /// When set, a disk copy (clone) dies midway: its process ends there.
+    pub die_copying: RefCell<bool>,
 }
 
 impl MachineDisks for FakeDisks {
@@ -53,6 +55,7 @@ impl MachineDisks for FakeDisks {
         Ok(())
     }
     fn clone_disk(&self, src: &ProfileId, dst: &ProfileId) -> PortResult<bool> {
+        assert!(!*self.die_copying.borrow(), "the process died copying the disk");
         if let Some(msg) = self.fail_copy.borrow().clone() {
             return Err(msg.into());
         }

@@ -168,7 +168,11 @@ fn mid_session_country_change_pauses_fail_closed_and_live_update_unpauses() {
     let (guest_end, host_end) = UnixStream::pair().unwrap();
     let log_dir = tempfile::tempdir().unwrap();
     let cfg = Config {
-        exit: Exit::Socks5(Proxy::new("127.0.0.1", upstream.port, None).unwrap()),
+        exit: Exit::Socks5(
+            Proxy::new("127.0.0.1", upstream.port, None)
+                .unwrap()
+                .as_if_remote(),
+        ),
         entry: anclav_net::Entry::Direct,
         guest_mac: support::GUEST_MAC,
         guest: support::GUEST,
@@ -317,7 +321,7 @@ fn failed_lookup_with_active_pin_stays_fail_closed_and_blocks_guest() {
     let (guest_end, host_end) = UnixStream::pair().unwrap();
     let log_dir = tempfile::tempdir().unwrap();
     let cfg = Config {
-        exit: Exit::Socks5(Proxy::new("127.0.0.1", port, None).unwrap()),
+        exit: Exit::Socks5(Proxy::new("127.0.0.1", port, None).unwrap().as_if_remote()),
         entry: anclav_net::Entry::Direct,
         guest_mac: support::GUEST_MAC,
         guest: support::GUEST,

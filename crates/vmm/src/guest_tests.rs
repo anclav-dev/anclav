@@ -34,8 +34,10 @@ fn session_with(board: &Arc<StatusBoard>, link: &Arc<AgentLink>) -> (BufReader<U
             secrets,
             endpoints,
             authority: None,
-            host_build_shims: false,
+            host_build: false,
             codex_no_telemetry: false,
+            accounts: BootAccounts::default(),
+            browser_tabs: false,
         };
         let days = tempfile::tempdir().unwrap();
         let used = Use {
@@ -53,10 +55,17 @@ fn session_with(board: &Arc<StatusBoard>, link: &Arc<AgentLink>) -> (BufReader<U
 }
 
 fn hello(w: &mut UnixStream) {
+    hello_with(w, false);
+}
+
+/// `current`: an agent of today, which sets the clock and moves files.
+fn hello_with(w: &mut UnixStream, current: bool) {
     let msg = GuestMessage::Hello {
         protocol: PROTOCOL_VERSION,
         agent_version: "test".into(),
         applied_revision: None,
+        sets_clock: current,
+        moves_files: current,
     };
     send(w, &msg).unwrap();
 }
@@ -88,18 +97,21 @@ fn the_agent_gets_its_device_and_network_and_its_reports_become_phases() {
         secrets,
         endpoints,
         authority,
-        host_build_shims,
+        host_build,
         codex_no_telemetry,
+        accounts,
+        browser_tabs: _,
     } = recv(&mut r).unwrap()
     else {
         panic!("no configuration");
     };
-    assert!(!host_build_shims, "provisioning never enables host build shims");
+    assert!(!host_build, "provisioning never turns the host build bridge on");
     assert!(
         !codex_no_telemetry,
         "provisioning never enables codex telemetry config"
     );
     assert!(authority.is_none(), "a provisioning boot trusts nothing new");
+    assert!(accounts.is_empty(), "accounts are made so on a run boot");
     assert!(
         secrets.is_empty() && endpoints.is_empty(),
         "no keys or endpoints were given"
@@ -241,4 +253,63 @@ fn every_connection_of_the_agent_gets_the_keys_as_they_are_now() {
     let (mut r, mut w) = session_with(&board, &link);
     hello(&mut w);
     assert!(configured_keys(&mut r).is_empty());
+}
+
+fn unix_ms() -> u64 {
+    u64::try_from(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis(),
+    )
+    .unwrap()
+}
+
+#[test]
+fn an_agent_that_sets_the_clock_is_told_the_time_once_ready_and_after_a_wake() {
+    let dir = tempfile::tempdir().unwrap();
+    let board = Arc::new(StatusBoard::new(dir.path().join("status.json")));
+    let link = Arc::new(AgentLink::default());
+    let (mut r, mut w) = session_with(&board, &link);
+    hello_with(&mut w, true);
+    let _configure: HostMessage = recv(&mut r).unwrap();
+    // Not before the agent's start-up is done: it reads the time only then.
+    r.get_ref()
+        .set_read_timeout(Some(Duration::from_millis(200)))
+        .unwrap();
+    assert!(recv::<HostMessage>(&mut r).is_err(), "no clock before Ready");
+    r.get_ref().set_read_timeout(None).unwrap();
+    let before = unix_ms();
+    send(&mut w, &GuestMessage::Ready).unwrap();
+    let HostMessage::Clock { unix_ms: told } = recv(&mut r).unwrap() else {
+        panic!("no clock once ready");
+    };
+    assert!((before..=unix_ms()).contains(&told), "{told}");
+    // The idle loop saw a wake: told again.
+    assert!(link.set_clock());
+    assert!(matches!(recv(&mut r).unwrap(), HostMessage::Clock { .. }));
+    // Gone: nothing is told until an agent says it sets the clock again.
+    drop((r, w));
+    link.gone();
+    assert!(!link.set_clock());
+}
+
+#[test]
+fn an_older_agent_is_never_sent_a_move_it_could_not_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let board = Arc::new(StatusBoard::new(dir.path().join("status.json")));
+    let link = Arc::new(AgentLink::default());
+    let (mut r, mut w) = session_with(&board, &link);
+    hello(&mut w);
+    let _configure: HostMessage = recv(&mut r).unwrap();
+    let ask = anclav_domain::FileAsk::Move {
+        path: anclav_domain::GuestPath::try_from("/home/dev/app").unwrap(),
+        to: anclav_domain::GuestPath::try_from("/home/dev/work/app").unwrap(),
+    };
+    let answer = link.ask_files(ask, Duration::from_secs(1)).unwrap();
+    assert_eq!(answer, Err(FileRefusal::OlderImage));
+    r.get_ref()
+        .set_read_timeout(Some(Duration::from_millis(200)))
+        .unwrap();
+    assert!(recv::<HostMessage>(&mut r).is_err(), "nothing was sent");
 }

@@ -140,7 +140,7 @@ export function t(text: string, vars?: TextVars, context?: string): string {
 /** Count with the noun agreeing in the interface language; `{n}` is the number.
  *  `context` — another case of the same words (Russian: «3 turns» as a subject or after a preposition). */
 export function tn(n: number, forms: { one: string; other: string }, vars?: TextVars, context?: string): string {
-  const all = { n, ...vars }
+  const all = { n: num(n, 2), ...vars }
   const key = `${forms.one}|${forms.other}`
   const translated = (context ? CATALOGS[current][`${key}\u0004${context}`] : undefined) ?? CATALOGS[current][key]
   if (translated) {
@@ -148,16 +148,23 @@ export function tn(n: number, forms: { one: string; other: string }, vars?: Text
     const index = pluralIndex(current, n)
     return fill(list[Math.min(index, list.length - 1)], all)
   }
-  const source = Math.abs(n) === 1 ? forms.one : forms.other
+  const source = pluralIndex('en', n) === 0 ? forms.one : forms.other
   return fill(current === 'en' ? englishQuotes(source) : source, all)
 }
 
+const pluralRules = new Map<Lang, Intl.PluralRules>()
+
 /** Position of the plural form in a catalog entry: Russian one|few|many,
- *  CJK single form, English/Spanish one|other. */
+ *  CJK single form, English/Spanish one|other. Matches `num(n, 2)` rounding
+ *  (`maximumFractionDigits: 2`) so the noun agrees with the printed number.
+ *  Russian says a fraction with the `few` form (one and a half «files» as
+ *  after 2, 3, 4), which `Intl.PluralRules` calls `other`. */
 export function pluralIndex(language: Lang, n: number): number {
   if (language === 'zh' || language === 'ja' || language === 'ko') return 0
-  const rule = new Intl.PluralRules(language).select(n)
-  if (language === 'ru') return rule === 'one' ? 0 : rule === 'few' ? 1 : 2
+  let rules = pluralRules.get(language)
+  if (!rules) pluralRules.set(language, (rules = new Intl.PluralRules(language, { maximumFractionDigits: 2 })))
+  const rule = rules.select(n)
+  if (language === 'ru') return rule === 'one' ? 0 : rule === 'many' ? 2 : 1
   return rule === 'one' ? 0 : 1
 }
 
@@ -166,8 +173,13 @@ export function locale(): string {
   return LOCALES[current]
 }
 
+const numberFormats = new Map<string, Intl.NumberFormat>()
+
 /** A number as the interface language writes it («1,5» in Russian, «1.5» in
  *  English), with at most `digits` after the point. */
 export function num(n: number, digits = 1): string {
-  return n.toLocaleString(locale(), { maximumFractionDigits: digits })
+  const key = `${current}|${digits}`
+  let f = numberFormats.get(key)
+  if (!f) numberFormats.set(key, (f = new Intl.NumberFormat(locale(), { maximumFractionDigits: digits })))
+  return f.format(n)
 }

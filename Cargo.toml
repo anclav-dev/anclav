@@ -4,7 +4,7 @@ members = ["crates/*", "apps/desktop", "xtask"]
 default-members = ["crates/*"]
 
 [workspace.package]
-version = "0.3.7"
+version = "0.3.8"
 edition = "2024"
 rust-version = "1.91"
 license = "AGPL-3.0-only"
@@ -23,8 +23,10 @@ anclav-ssh = { path = "crates/ssh" }
 anclav-remote = { path = "crates/remote" }
 anclav-sync = { path = "crates/sync" }
 anclav-host-build = { path = "crates/host-build" }
+anclav-host-program = { path = "crates/host-program" }
 anclav-reach = { path = "crates/reach" }
 anclav-release = { path = "crates/release" }
+anclav-proc-detail = { path = "crates/proc-detail" }
 
 anyhow = "1"
 # Pure-Rust Argon2id KDF for password-encrypted `.anclav` profile bundles.
@@ -32,6 +34,14 @@ argon2 = { version = "0.5", default-features = false, features = ["alloc"] }
 # Pure-Rust AEAD (XChaCha20-Poly1305) for the local secret vault (`vault.enc`).
 chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc"] }
 clap = { version = "4", features = ["derive"] }
+# Pure-Rust RFC 4648 Base32 decoding for TOTP secrets.
+data-encoding = { version = "=2.11.1", default-features = false, features = ["alloc"] }
+# Pure-Rust lowercase hex encoding.
+hex = "=0.4.3"
+# Pure-Rust RFC 3986 percent-encoding/decoding.
+percent-encoding = "=2.3.2"
+# Strict SemVer 2.0 parsing and precedence ordering.
+semver = "=1.0.28"
 # The Public Suffix List, compiled in (pinned: a new list ships almost daily).
 psl = "=2.1.262"
 rand = "0.9"
@@ -43,6 +53,9 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 libc = "0.2"
 # Safe system calls (no core dumps: setrlimit) without our own `unsafe`.
 rustix = { version = "1.1", features = ["process"] }
+# The /proc files' formats, parsed by the maintained procfs crate's
+# platform-free core (the machines' processes, ADR 0024).
+procfs-core = { version = "=0.18.0", default-features = false }
 tempfile = "3"
 
 [workspace.lints.rust]

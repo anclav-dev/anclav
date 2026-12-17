@@ -60,7 +60,14 @@ impl Stack {
             .and_then(|j| j.watch(&target, route.is_some()));
         let (via, route) = match route {
             Some(r) => (Via::Local(r.to), Some(format!("local {}", r.to))),
-            None => (Via::Exit(Arc::clone(&self.exit), Arc::clone(&self.entry)), None),
+            None => (
+                Via::Exit(
+                    Arc::clone(&self.exit),
+                    Arc::clone(&self.entry),
+                    self.guard.clone(),
+                ),
+                None,
+            ),
         };
         let conn = conn::open(
             id,
@@ -158,7 +165,20 @@ impl Stack {
 
     /// Evaluates verified exit observations against the active pin; pauses and
     /// aborts non-local exit connections immediately when gated.
+    #[cfg(test)]
     pub fn observe_location(&mut self, verified: Verified) {
+        let now = self.guard.moves_now();
+        self.observe_location_from(verified, now);
+    }
+
+    /// The same for a lookup that started on the host networks' generation
+    /// `started_on` (an answer from before a move opens nothing, ADR 0035).
+    pub(crate) fn observe_location_from(&mut self, verified: Verified, started_on: u64) {
+        // The exit's own addresses are never a guest's destination (ADR 0035).
+        self.guard.observe_from(verified.located.ip, started_on);
+        for seen in &verified.observations {
+            self.guard.observe_from(seen.ip, started_on);
+        }
         let gate = self.pin.observe_verified(verified).clone();
         self.apply_pin_gate(gate);
     }

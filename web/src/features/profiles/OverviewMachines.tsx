@@ -18,8 +18,8 @@ import { useContextItems } from '~/shared/ui/context-menu'
 import { Dot } from '~/shared/ui/dot'
 import { showError } from '~/shared/ui/error-toast'
 import { Panel } from '~/shared/ui/panel'
+import { MachineRowsSkeleton } from '~/shared/ui/page-skeletons'
 import { ProfileAppearancePopover } from '~/shared/ui/profile-appearance-popover'
-import { RowsSkeleton } from '~/shared/ui/skeleton'
 import { VisibleText } from '~/shared/ui/visible-text'
 
 import { BulkProfileBar } from './BulkProfileBar'
@@ -150,13 +150,19 @@ export function MachinesSection({
     if (!profile) return null
     const stopped = isProfileDeletable(profile)
     return [
-      { label: t('Select'), run: () => selection.toggle(profile.id) },
+      { label: t('Select'), run: () => selection.toggle(profile.id), hint: t('Pick several profiles to act on them together') },
       { label: pinned.has(profile.id) ? t('Unpin') : t('Pin'), run: () => togglePinnedProfile(profile.id) },
       { label: t('Rename…'), run: () => setRenaming(profile) },
-      { label: cloneMenuLabel(profile), disabled: !isProfileCloneable(profile), run: () => setCloning(profile) },
+      {
+        label: cloneMenuLabel(profile), disabled: !isProfileCloneable(profile), run: () => setCloning(profile),
+        hint: t('A copy with a new identity; saved passwords and keys are not copied'),
+      },
       ...moveToFolderContextItems(profile, folders, () => openCreateFolder(profile.id), () => setAppearance({ id: profile.id, anchor: rowEl ?? null })),
       'sep',
-      { label: stopped ? t('Delete…') : t('Delete (stop it first)'), danger: true, disabled: !stopped, run: () => setDeletingProfile(profile) },
+      {
+        label: stopped ? t('Delete…') : t('Delete (stop it first)'), danger: true, disabled: !stopped, run: () => setDeletingProfile(profile),
+        hint: t('Removes its machine and disk for good; project folders on this computer stay'),
+      },
     ]
   })
 
@@ -258,7 +264,7 @@ function MachineListBody({ ordered, totalProfiles, activeTag, onClearTag, groupe
   onNew: () => void
   onImport?: () => void
 }) {
-  if (!ordered) return <div className="px-4 py-2"><RowsSkeleton rows={SKELETON_ROWS} /></div>
+  if (!ordered) return <MachineRowsSkeleton rows={SKELETON_ROWS} label={t('Loading profiles')} />
   if (totalProfiles === 0) {
     return (
       <div className="flex min-h-11 items-center justify-between gap-3 px-4 py-3 text-sm text-muted-foreground">

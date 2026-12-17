@@ -17,6 +17,7 @@ import { Spinner } from '~/shared/ui/spinner'
 import { Wordmark } from '~/shared/ui/wordmark'
 
 import { GuestImageRow, SshHostsRow } from './SetupChecklistRows'
+import { Hint } from '~/shared/ui/hint'
 
 function useSshSetup(initialConfig?: boolean) {
   const [enabled, setEnabled] = useState(initialConfig ?? false)
@@ -235,10 +236,12 @@ function SetupActions({ state, ready, noProfiles, ended, localImage, importing, 
             {ended ? t('Download again') : t('Download VM runtime')}
           </Button>
         ) : localPrimary ? (
-          <Button size="lg" disabled={importing} onClick={onInstallLocal}>
-            {importing ? <Spinner /> : null}
-            {t('Install local runtime')}
-          </Button>
+          <Hint wrap text={t('Use the system already found on this computer; nothing to download')}>
+            <Button size="lg" disabled={importing} onClick={onInstallLocal}>
+              {importing ? <Spinner /> : null}
+              {t('Install local runtime')}
+            </Button>
+          </Hint>
         ) : state.asking ? (
           <Button size="lg" disabled>
             <Spinner />
@@ -259,22 +262,28 @@ function SetupActions({ state, ready, noProfiles, ended, localImage, importing, 
             {t('Install local runtime')}
           </Button>
         ) : !ready && !running && !manualOnly ? (
-          <Button variant="outline" size="lg" disabled={importing} onClick={onImport}>
-            {importing ? <Spinner /> : null}
-            {localPrimary ? t('Import another folder…') : t('Import folder…')}
-          </Button>
+          <Hint wrap text={t('Pick a folder with a system you built or downloaded yourself')}>
+            <Button variant="outline" size="lg" disabled={importing} onClick={onImport}>
+              {importing ? <Spinner /> : null}
+              {localPrimary ? t('Import another folder…') : t('Import folder…')}
+            </Button>
+          </Hint>
         ) : null}
       </div>
 
       {!ready ? (
         <div className="flex flex-wrap items-center gap-2">
           {onConnectServer ? (
-            <Button variant="ghost-muted" size="lg" onClick={onConnectServer}>
-              <ServerIcon aria-hidden />
-              {t('Connect a remote server')}
-            </Button>
+            <Hint text={t('Run machines on your own server instead of this computer')}>
+              <Button variant="ghost-muted" size="lg" onClick={onConnectServer}>
+                <ServerIcon aria-hidden />
+                {t('Connect a remote server')}
+              </Button>
+            </Hint>
           ) : null}
-          <Button variant="ghost-muted" size="lg" onClick={onLater}>{t('Later')}</Button>
+          <Hint text={t('Skip it for now; you can finish setup later')}>
+            <Button variant="ghost-muted" size="lg" onClick={onLater}>{t('Later')}</Button>
+          </Hint>
         </div>
       ) : null}
     </div>

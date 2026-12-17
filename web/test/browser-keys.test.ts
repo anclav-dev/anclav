@@ -9,7 +9,7 @@ import { describe, it } from 'node:test'
 
 import { api } from '../src/shared/api.ts'
 import {
-  CLICK_COPY_WINDOW_MS, COPY_SETTLE_MS, COPY_WINDOW_MS, CopyGate, type Key, type KeyIn, KeyTranslator,
+  CLICK_COPY_WINDOW_MS, COPY_QUIET_MS, COPY_WINDOW_MS, CopyGate, type Key, type KeyIn, KeyTranslator,
   SWITCH_WINDOW_KEYS, XK, keysymOf,
 } from '../src/features/browser/keys.ts'
 import { keysFor } from '../src/features/browser/view-keys.ts'
@@ -128,28 +128,57 @@ class FakeView extends EventTarget {
 }
 
 describe('the machine’s copy', () => {
-  it('reaches the computer only right after ⌘C or ⌘X, with a short settle window for paired writes', () => {
+  it('reaches the computer only once, right after ⌘C or ⌘X', () => {
     const gate = new CopyGate()
     assert.equal(gate.take(5), false, 'nothing asked: a program in the machine copied')
-    gate.ask(100)
-    assert.equal(gate.take(100 + COPY_WINDOW_MS + 1), false, 'too late')
-    gate.ask(200)
-    assert.equal(gate.take(300), true)
-    assert.equal(gate.take(300 + COPY_SETTLE_MS), true, 'paired write within settle window passes')
-    assert.equal(gate.take(300 + COPY_SETTLE_MS + 1), false, 'expired after settle window')
+    gate.ask(10_000)
+    assert.equal(gate.take(10_000 + COPY_WINDOW_MS + 1), false, 'too late')
+    gate.ask(20_000)
+    assert.equal(gate.take(20_100), true)
+    assert.equal(gate.take(20_110), false, 'a second copy after the asked one is dropped')
   })
 
-  it('a click or pointer gesture arms a 3000 ms window for async JS Copy buttons without premature cutoff', () => {
+  it('opens no window for a press right after the machine wrote the clipboard by itself', () => {
+    const gate = new CopyGate()
+    assert.equal(gate.take(9_800), false, 'a program in the machine wrote unasked')
+    gate.ask(10_000, CLICK_COPY_WINDOW_MS)
+    assert.equal(gate.take(10_050), false, 'its next write does not take the press')
+    assert.equal(gate.take(10_600), false, 'it keeps writing')
+    gate.ask(11_100, CLICK_COPY_WINDOW_MS)
+    assert.equal(gate.take(11_150), false, 'a writer in a loop keeps the gate shut')
+    // A page's own copies, clicked twice in a row, still pass: they were asked for.
+    gate.ask(20_000, CLICK_COPY_WINDOW_MS)
+    assert.equal(gate.take(20_050), true)
+    gate.ask(20_300, CLICK_COPY_WINDOW_MS)
+    assert.equal(gate.take(20_350), true)
+    // A Vault paste's own echo is not an unasked write.
+    gate.suppress(true, 30_000)
+    assert.equal(gate.take(30_010), false)
+    gate.suppress(false, 30_020)
+    gate.ask(30_600, CLICK_COPY_WINDOW_MS)
+    assert.equal(gate.take(30_650), true)
+  })
+
+  it('a press on the page opens a one-shot window long enough for async Copy buttons', () => {
     const gate = new CopyGate()
     assert.equal(CLICK_COPY_WINDOW_MS, 3000)
-    gate.ask(100, CLICK_COPY_WINDOW_MS, { settle: false })
-    assert.equal(gate.take(200), true, 'intermediate write passes')
-    assert.equal(gate.take(200 + COPY_SETTLE_MS + 500), true, 'later async write within 3000 ms still passes')
-    assert.equal(gate.take(100 + CLICK_COPY_WINDOW_MS), true, 'write at exact window boundary passes')
-    assert.equal(gate.take(100 + CLICK_COPY_WINDOW_MS + 1), false, 'expired after 3000 ms')
+    gate.ask(100, CLICK_COPY_WINDOW_MS)
+    assert.equal(gate.take(100 + CLICK_COPY_WINDOW_MS - 1), true, 'a late async copy still passes')
+    gate.ask(10_000, CLICK_COPY_WINDOW_MS)
+    assert.equal(gate.take(10_010), true)
+    assert.equal(gate.take(11_000), false, 'one-shot: a later guest write in the window is dropped')
+    gate.extend(11_100, CLICK_COPY_WINDOW_MS)
+    assert.equal(gate.take(11_200), false, 'the release of the same click never reopens a used window')
+    gate.ask(20_000, CLICK_COPY_WINDOW_MS)
+    gate.extend(20_500, CLICK_COPY_WINDOW_MS)
+    assert.equal(gate.take(20_500 + CLICK_COPY_WINDOW_MS), true, 'an unused window lasts from the release')
+    gate.ask(30_000, CLICK_COPY_WINDOW_MS)
+    assert.equal(gate.take(30_000 + CLICK_COPY_WINDOW_MS + 1), false, 'expired')
+    gate.extend(40_000, CLICK_COPY_WINDOW_MS)
+    assert.equal(gate.take(40_010), false, 'a release alone never opens the gate')
   })
 
-  it('arms across pointerdown/mousedown/pointerup/mouseup/click, ignores empty clears, and forwards real text', () => {
+  it('arms on a primary press, keeps it through the release, ignores empty clears, and passes one copy per click', () => {
     const was = api.browserCopy
     const copied: string[] = []
     api.browserCopy = async text => { copied.push(text) }
@@ -164,62 +193,60 @@ describe('the machine’s copy', () => {
       const view = new FakeView()
       const stop = keysFor(view as unknown as Parameters<typeof keysFor>[0], screen)
       const copy = (text: string) => view.dispatchEvent(new CustomEvent('clipboard', { detail: { text } }))
+      const mouse = (ev: string, button = 0) => canvas.dispatchEvent(new MouseEvent(ev, { bubbles: true, button }))
       copy('a program in the machine copied')
       assert.deepEqual(copied, [], 'nothing asked yet')
 
       const savedNow = performance.now
-      let fakeNow = 10_000
+      let fakeNow = 100_000
       performance.now = () => fakeNow
       try {
-        // Each primary gesture event arms the gate, and empty clears never burn it.
-        for (const ev of ['pointerdown', 'mousedown', 'pointerup', 'mouseup'] as const) {
-          canvas.dispatchEvent(new MouseEvent(ev, { bubbles: true, button: 0 }))
+        // Each press arms the gate, and empty clears never burn it.
+        for (const ev of ['pointerdown', 'mousedown'] as const) {
+          mouse(ev)
           copy('')
           copy(`copied from ${ev}`)
           fakeNow += CLICK_COPY_WINDOW_MS + 10
         }
-        assert.deepEqual(copied, [
-          'copied from pointerdown',
-          'copied from mousedown',
-          'copied from pointerup',
-          'copied from mouseup',
-        ])
+        assert.deepEqual(copied, ['copied from pointerdown', 'copied from mousedown'])
 
-        // Non-primary mouse/pointer events (right-click) do not arm the gate.
-        for (const ev of ['pointerdown', 'mousedown', 'pointerup', 'mouseup'] as const) {
-          canvas.dispatchEvent(new MouseEvent(ev, { bubbles: true, button: 2 }))
-          copy(`right-click ${ev}`)
-        }
-        assert.equal(copied.length, 4)
-
-        // Simulates noVNC setCapture in WKWebView: pointerup hits body overlay and click never fires;
-        // only mousedown + re-dispatched mouseup reach canvas inside screen.
-        canvas.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }))
-        fakeNow += 40
-        canvas.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 }))
-        fakeNow += 120
-        copy('copied under noVNC setCapture')
-        assert.equal(copied.at(-1), 'copied under noVNC setCapture')
+        // A page that copies on press: the release and click of the same press
+        // never let a second (guest) write through.
+        mouse('pointerdown'); mouse('mousedown')
+        fakeNow += 30
+        copy('copied on press')
+        mouse('pointerup'); mouse('mouseup'); mouse('click')
+        fakeNow += 500
+        copy('a guest program wrote after the copy')
+        assert.deepEqual(copied.slice(2), ['copied on press'])
         fakeNow += CLICK_COPY_WINDOW_MS + 10
 
-        // Click arms 3000 ms gate: intermediate write + delayed async JS copy both pass; after 3000 ms rejected.
-        canvas.dispatchEvent(new Event('click', { bubbles: true }))
-        fakeNow += 50
-        copy('intermediate write')
+        // Non-primary presses (right-click) do not arm the gate.
+        for (const ev of ['pointerdown', 'mousedown', 'pointerup', 'mouseup'] as const) {
+          mouse(ev, 2)
+          copy(`right-click ${ev}`)
+        }
+        assert.equal(copied.length, 3)
+        fakeNow += COPY_QUIET_MS + 10
+
+        // noVNC setCapture in WKWebView: only mousedown + a re-dispatched mouseup
+        // reach the canvas; the release keeps the unused window open.
+        mouse('mousedown')
+        fakeNow += 2900
+        mouse('mouseup')
         fakeNow += 2000
-        copy('')
         copy('async JS copy text')
-        fakeNow += 1000
+        fakeNow += 100
         copy('late unsolicited write')
-        assert.deepEqual(copied.slice(5), ['intermediate write', 'async JS copy text'])
+        assert.deepEqual(copied.slice(3), ['async JS copy text'])
       } finally {
         performance.now = savedNow
       }
 
       stop()
-      canvas.dispatchEvent(new Event('click', { bubbles: true }))
+      mouse('mousedown')
       copy('after the window stopped')
-      assert.equal(copied.length, 7)
+      assert.equal(copied.length, 4)
     } finally {
       api.browserCopy = was
     }

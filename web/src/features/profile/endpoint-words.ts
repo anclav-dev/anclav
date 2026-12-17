@@ -2,6 +2,7 @@
    components so they are tested alone. */
 import type { EndpointKind, EndpointRow } from '~/shared/api'
 import { t, tn } from '~/shared/i18n'
+import { webHost } from '~/shared/lib/web-url'
 import type { DotTone } from '~/shared/ui/dot'
 
 export const KINDS: readonly EndpointKind[] = [
@@ -105,7 +106,7 @@ export function endpointTone(e: EndpointRow): DotTone {
 /** The host of the list that refuses the host of `url`, if any: the machine would
  *  never reach it. */
 export function blockedHost(url: string, hosts: readonly string[]): string | null {
-  const host = /^https?:\/\/([^/:]+)/i.exec(url.trim())?.[1]?.toLowerCase()
+  const host = webHost(url)
   if (!host) return null
   return hosts.find(h => host === h || host.endsWith(`.${h}`)) ?? null
 }

@@ -223,7 +223,7 @@ describe('Wave 2B: 1-click network, proxy, resource, and port actions', () => {
 
     renderUi(h(WorkspacePortsChip, { profileId: 'work' }))
 
-    const chip = await screen.findByRole('button', { name: 'Forwarded ports' })
+    const chip = await screen.findByRole('button', { name: /^Forwarded ports: / })
     assert.ok(chip.textContent?.includes(':3000'))
     await userClick(chip)
     await userClick(await screen.findByRole('button', { name: 'Open' }))

@@ -131,6 +131,7 @@ fn route_input_debug_redacts_password_and_token() {
         password: Some("super-secret-pw".into()),
         names: None,
         token: Some("secret-token-value".into()),
+        ..RouteInput::default()
     };
     let dbg = format!("{input:?}");
     assert!(!dbg.contains("super-secret-pw"), "{dbg}");

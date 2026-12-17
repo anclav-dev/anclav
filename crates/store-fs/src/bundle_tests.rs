@@ -23,7 +23,7 @@ fn sample_portable() -> PortableProfile {
     let mut rng = rand::rngs::StdRng::seed_from_u64(99);
     PortableProfile {
         name: "Dev Box".into(),
-        device: Device::generate(&mut rng),
+        device: Device::generate(&mut rng, ""),
         resources: Resources::default(),
         device_revision: 1,
         exit: PublicExit::System,
@@ -34,6 +34,8 @@ fn sample_portable() -> PortableProfile {
         components: Components::default(),
         harnesses: std::collections::BTreeMap::new(),
         signs_in: std::collections::BTreeSet::new(),
+        accounts: std::collections::BTreeMap::new(),
+        forget_other_accounts: false,
         harness_permissions: anclav_domain::HarnessPermissions::default(),
         providers: std::collections::BTreeSet::from([Provider::Anthropic]),
         endpoints: Vec::new(),
@@ -334,4 +336,27 @@ fn compressed_frame_cap_blocks_gzip_header_bombs_and_sink_io_errors_stay_io() {
         matches!(err, StreamError::Io(ref e) if e.kind() == io::ErrorKind::StorageFull),
         "expected StorageFull Io error, got {err:?}"
     );
+}
+
+#[test]
+fn a_disk_an_import_staged_and_never_finished_is_removed_but_not_a_running_ones() {
+    let home = tempfile::tempdir().unwrap();
+    let layout = Layout::new(home.path());
+    let profiles = layout.profiles();
+    fs::create_dir_all(&profiles).unwrap();
+    let abandoned = profiles.join(".bundle-disk.raw.4242.0.00000000deadbeef.tmp");
+    fs::write(&abandoned, b"a decrypted disk").unwrap();
+    let running = profiles.join(".bundle-disk.raw.4243.0.00000000cafef00d.tmp");
+    fs::write(&running, b"a disk being unpacked").unwrap();
+    let held = fs::File::open(&running).unwrap();
+    held.try_lock().unwrap();
+    // An import's file the instant before it is locked: not yet staged.
+    let making = profiles.join(".bundle-disk.raw.4244.0.00000000feedface.new");
+    fs::write(&making, b"").unwrap();
+    let bundles = FsBundles::new(layout);
+    assert_eq!(bundles.remove_abandoned_staging().unwrap(), 1);
+    assert!(!abandoned.exists(), "a dead import's plaintext disk stays");
+    assert!(running.exists(), "a running import's disk went");
+    assert!(making.exists(), "an import's file was taken before it was locked");
+    drop(held);
 }

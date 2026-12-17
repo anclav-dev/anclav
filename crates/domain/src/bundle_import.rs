@@ -35,8 +35,13 @@ pub(crate) fn materialize_profile(
     // Never import server gocryptfs keys onto a local profile.
     kept.disk_key = None;
 
-    let (exit, exit_secrets) = reconcile_exit(portable.exit, kept.exit)?;
+    let (mut exit, exit_secrets) = reconcile_exit(portable.exit, kept.exit)?;
     kept.exit = exit_secrets;
+    // A server named by another installation means nothing here: the exit goes
+    // to its address, and its server is found or picked again (ADR 0034 §4).
+    if let PublicExit::Ssh(ssh) = &mut exit {
+        ssh.server = None;
+    }
 
     let exit_pin = if matches!(exit, PublicExit::None) {
         ExitPin::Off
@@ -101,6 +106,13 @@ pub(crate) fn materialize_profile(
             BTreeMap::new()
         },
         signs_in: portable.signs_in,
+        // Without the disk there are no folders for them: the machine is new.
+        accounts: if includes_disk {
+            portable.accounts
+        } else {
+            BTreeMap::new()
+        },
+        forget_other_accounts: includes_disk && portable.forget_other_accounts,
         providers,
         endpoints,
         endpoint_keys,

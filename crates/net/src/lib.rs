@@ -19,10 +19,13 @@ mod exit;
 mod fakeip;
 mod flows;
 mod frame;
+mod guard;
+mod guard_screen;
 mod health;
 mod intercept;
 mod local;
 pub mod locate;
+mod locate_v4;
 mod log;
 mod pin;
 mod policy;
@@ -52,7 +55,10 @@ use tokio::sync::{Notify, mpsc};
 pub use block::Blocked;
 pub use controls::{ExitCheck, Locate, PinControl, TorControl};
 pub use entry::{Entry, EntryProxy, WgClient};
-pub use exit::{Auth, Exit, ExitError, Host, Names, Proxy, ProxyAnswer, Target, Upstream};
+pub use exit::{
+    Auth, Exit, ExitError, Host, Names, Proxy, ProxyAnswer, ProxyProtocolProbe, SshSocks, Target, Upstream,
+    probe_proxy_protocol,
+};
 pub use health::ExitReport;
 pub use intercept::{
     Authority, AuthorityError, BODY_READ, Exchange, Head, Journal, Kind, Passed, Record, RecordSink, Watched,
@@ -66,8 +72,8 @@ pub use log::{Counted, CountedSink, LogFlush, REFUSALS_FILE};
 pub use pin::{DEFAULT_PIN_CHECK_INTERVAL, ExitPin, PinGate, PinMismatch, PinMode};
 pub use reach::{REACH_TIMEOUT, Reached, reach, reach_via};
 pub use ssh_tunnel::{
-    ProbedHostKey, SSH_EXIT_PID_FILE, SshTunnel, SshTunnelConfig, SshTunnelError, probe_ssh_host_key,
-    reap_orphan_ssh_tunnel,
+    ProbedHostKey, ProxyPipe, SSH_EXIT_PID_FILE, SshTunnel, SshTunnelConfig, SshTunnelError,
+    host_key_from_keyscan, probe_ssh_host_key, reap_orphan_ssh_tunnel,
 };
 pub use tor::{TOR_BOOTSTRAP_TIMEOUT, TOR_CONNECT_TIMEOUT, TorConfig, TorError, TorExit};
 pub use wg::{WgConfig, WgConfigError, WgKeys};
@@ -77,6 +83,14 @@ use crate::controls::{Done, Lookup, TaggedLookup, TorDone, probe};
 use crate::device::{READ_BUDGET, READ_CHUNK, flush_nic, read_some};
 use crate::health::Probe;
 use crate::stack::Stack;
+
+/// How soon a lookup of the exit's own address is tried again while it is unknown.
+const ADDRESS_RETRY: Duration = Duration::from_secs(10);
+
+/// Retries exit-address lookup while unknown (ADR 0035).
+fn address_retry() -> tokio::time::Interval {
+    tokio::time::interval_at(tokio::time::Instant::now() + ADDRESS_RETRY, ADDRESS_RETRY)
+}
 
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -185,18 +199,21 @@ impl Network {
     #[cfg(feature = "test-peer")]
     pub fn with_test_locate_ca(&mut self, ca_der: Vec<u8>) {
         let mut roots = rustls::RootCertStore::empty();
-        if roots.add(rustls::pki_types::CertificateDer::from(ca_der)).is_ok()
-            && let Ok(cfg) = locate::config(roots)
-        {
-            self.test_tls = Some(cfg);
+        if roots.add(rustls::pki_types::CertificateDer::from(ca_der)).is_ok() {
+            self.test_tls = locate::config(roots).ok().or_else(|| self.test_tls.take());
         }
+    }
+
+    /// Test-only: trusts the certificates of `pem` too for the network's own pages.
+    #[cfg(feature = "test-peer")]
+    pub fn with_test_locate_ca_pem(&mut self, pem: &str) {
+        self.test_tls = test_peer::provider::trust_for_tests(pem).or_else(|| self.test_tls.take());
     }
 
     /// A way to have the exit's address asked again while the network serves.
     pub fn locate(&self) -> Locate {
         Locate(self.locate.0.clone())
     }
-
     /// Where each lookup's answer goes.
     pub fn on_located(&mut self, sink: impl Fn(&Location) + Send + 'static) {
         self.located = Some(Box::new(sink));
@@ -288,6 +305,7 @@ impl Network {
         let mut pin_timer =
             tokio::time::interval_at(tokio::time::Instant::now() + pin_interval, pin_interval);
         pin_timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut address_timer = address_retry();
         loop {
             let delay = stack.delay();
             let pin_polling = stack.pin_active() && echo.is_some();
@@ -316,6 +334,7 @@ impl Network {
                     if rotated && echo.is_some() { run_lookup(&mut lookup, &mut stack, None, true); }
                 }
                 _ = pin_timer.tick(), if pin_polling => run_lookup(&mut lookup, &mut stack, None, false),
+                _ = address_timer.tick(), if stack.awaits_exit_address() => run_lookup(&mut lookup, &mut stack, None, false),
                 () = wake.notified() => {}
                 () = tokio::time::sleep(delay) => {}
                 r = tunnel_readable(stack.tunnel_socket()) => r?,

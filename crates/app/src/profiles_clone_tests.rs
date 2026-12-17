@@ -88,6 +88,9 @@ impl LocalCrypt for CloneFakeCrypt {
     fn disk_usage_bytes(&self, id: &ProfileId) -> u64 {
         u64::from(self.created.borrow().contains_key(id)) * 16 * 1024 * 1024
     }
+    fn has_container(&self, id: &ProfileId) -> bool {
+        self.disk_usage_bytes(id) > 0
+    }
 
     fn remove_container(&self, id: &ProfileId) -> Result<(), AppError> {
         self.removed_containers.borrow_mut().push(id.clone());
@@ -150,6 +153,9 @@ fn clone_unencrypted_profile_duplicates_disk_and_config_with_fresh_identity_and_
     src.notes = Some("Main dev machine".into());
     src.tags = vec!["work".into(), "rust".into()];
     src.harnesses.insert(Harness::ClaudeCode, "1.2.3".into());
+    let slot = |n: &str| anclav_domain::SlotName::try_from(n.to_owned()).unwrap();
+    let (set, _) = anclav_domain::AccountSet::begin(slot("Personal"), slot("Work")).unwrap();
+    src.accounts.insert(Harness::ClaudeCode, set);
     src.providers.insert(Provider::Anthropic);
     src.host_build_mode = HostBuildMode::Full;
     src.exit = PublicExit::Saved {
@@ -222,11 +228,14 @@ fn clone_unencrypted_profile_duplicates_disk_and_config_with_fresh_identity_and_
         Some(b"raw-disk-data".as_slice())
     );
 
-    // Second default clone picks "Work copy 2".
+    // The other accounts stay behind unless asked for (ADR 0037).
+    assert!(cloned.accounts.is_empty());
+    // Second clone picks "Work copy 2" and takes them.
     let second = svc
-        .clone_local_profile(&src.id, None, &runtime, &disks, &crypt)
+        .clone_with_accounts(&src.id, None, true, &runtime, &disks, &crypt)
         .unwrap();
     assert_eq!(second.name, "Work copy 2");
+    assert_eq!(second.accounts, src.accounts);
 }
 
 #[test]

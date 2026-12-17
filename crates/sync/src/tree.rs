@@ -1,6 +1,6 @@
 //! A project's tree as both sides describe it: relative paths (with `/`) to entries.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
@@ -119,6 +119,33 @@ pub fn apply_changes(tree: &mut Tree, changed: Tree, removed: Vec<String>) {
 /// The parent of a relative path, if it has one.
 pub fn parent(path: &str) -> Option<&str> {
     path.rsplit_once('/').map(|(p, _)| p)
+}
+
+/// Removes and returns the entries at `top` and under it (all when empty).
+pub(crate) fn take_under(tree: &mut Tree, top: &str) -> Tree {
+    if top.is_empty() {
+        return std::mem::take(tree);
+    }
+    let keys: Vec<String> = tree
+        .range(top.to_owned()..)
+        .take_while(|(p, _)| p.starts_with(top))
+        .filter(|(p, _)| crate::scan::under(p, top))
+        .map(|(p, _)| p.clone())
+        .collect();
+    keys.into_iter().filter_map(|k| tree.remove_entry(&k)).collect()
+}
+
+pub(crate) fn take_under_set(set: &mut BTreeSet<String>, top: &str) -> Vec<String> {
+    let keys: Vec<String> = set
+        .range(top.to_owned()..)
+        .take_while(|p| p.starts_with(top))
+        .filter(|p| crate::scan::under(p, top))
+        .cloned()
+        .collect();
+    for k in &keys {
+        set.remove(k);
+    }
+    keys
 }
 
 #[cfg(test)]

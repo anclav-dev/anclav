@@ -12,6 +12,8 @@ fn row_at(id: &str, state: ProfileState, local: bool) -> Row {
             name: id.into(),
             state,
             stopped_idle: false,
+            stop_reason: None,
+            stop_battery_percent: None,
             exit: "none",
             hardware: Hardware {
                 cpu: "",
@@ -40,6 +42,7 @@ fn row_at(id: &str, state: ProfileState, local: bool) -> Row {
             persona_enabled: false,
             agents_enabled: true,
             vault_enabled: false,
+            encrypted: false,
             components: anclav_domain::Components::default(),
             keep_awake: false,
             idle: None,
@@ -283,4 +286,35 @@ fn row_of_and_rows_refresh_propagate_keep_awake_and_idle_status() {
     });
     let news = rows.refresh(&Scope::one("idle-row"), || None, |_| Some(snoozed.clone()));
     assert_eq!(news.profiles.unwrap()[0].idle, snoozed.summary.idle);
+}
+
+#[test]
+fn live_server_ids_leave_out_stopped_and_local_machines() {
+    let mut rows = Rows::default();
+    assert_eq!(rows.live_server_ids(), None);
+    rows.refresh(
+        &Scope::All,
+        || {
+            Some(vec![
+                ("srv-off".into(), row_at("srv-off", ProfileState::Stopped, false)),
+                ("srv-run".into(), row_at("srv-run", ProfileState::Running, false)),
+                (
+                    "srv-boot".into(),
+                    row_at("srv-boot", ProfileState::Starting, false),
+                ),
+                (
+                    "local-run".into(),
+                    row_at("local-run", ProfileState::Running, true),
+                ),
+            ])
+        },
+        |_| None,
+    );
+    let live: Vec<String> = rows
+        .live_server_ids()
+        .unwrap()
+        .into_iter()
+        .map(|id| id.to_string())
+        .collect();
+    assert_eq!(live, ["srv-boot", "srv-run"]);
 }

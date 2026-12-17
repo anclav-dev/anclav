@@ -47,13 +47,15 @@ fn socket_has_0600_mode_rejects_symlinks_and_cleans_up_on_drop() {
     let target = run_dir.join("outside");
     fs::write(&target, b"keep").unwrap();
     std::os::unix::fs::symlink(&target, &sock_path).unwrap();
-    let err = DebugConsole::start(run_dir).unwrap_err().to_string();
+    let err = DebugConsole::start(run_dir, &run_dir.join(CONSOLE_LOG))
+        .unwrap_err()
+        .to_string();
     assert!(err.contains("symlink"), "{err}");
     assert_eq!(fs::read(&target).unwrap(), b"keep");
     fs::remove_file(&sock_path).unwrap();
 
     // Normal start creates 0o600 socket, removes staging dir, and cleans up on Drop.
-    let console = DebugConsole::start(run_dir).unwrap();
+    let console = DebugConsole::start(run_dir, &run_dir.join(CONSOLE_LOG)).unwrap();
     assert_eq!(console.socket_path(), sock_path);
     assert!(
         !run_dir.join(".c").exists(),
@@ -72,7 +74,7 @@ fn streams_console_log_and_catches_up_late_clients_from_ring() {
     let run_dir = dir.path();
     let log_path = run_dir.join(CONSOLE_LOG);
 
-    let console = DebugConsole::start(run_dir).unwrap();
+    let console = DebugConsole::start(run_dir, &run_dir.join(CONSOLE_LOG)).unwrap();
 
     // Write boot lines before any client connects.
     {
@@ -102,7 +104,7 @@ fn streams_console_log_and_catches_up_late_clients_from_ring() {
 #[test]
 fn tee_writes_to_both_log_and_connected_debug_client() {
     let dir = tempfile::tempdir().unwrap();
-    let console = DebugConsole::start(dir.path()).unwrap();
+    let console = DebugConsole::start(dir.path(), &dir.path().join(CONSOLE_LOG)).unwrap();
 
     let mut client = UnixStream::connect(console.socket_path()).unwrap();
     // Ensure client subscription is registered before publishing.
@@ -121,7 +123,7 @@ fn tee_writes_to_both_log_and_connected_debug_client() {
 #[test]
 fn publishing_never_blocks_with_no_clients_or_stalled_client() {
     let dir = tempfile::tempdir().unwrap();
-    let console = DebugConsole::start(dir.path()).unwrap();
+    let console = DebugConsole::start(dir.path(), &dir.path().join(CONSOLE_LOG)).unwrap();
 
     let big_chunk = vec![b'A'; 4096];
 
@@ -177,7 +179,7 @@ fn tailer_refuses_symlink_console_log_via_o_nofollow() {
     fs::write(&secret, "TOP_SECRET_LINE\n").unwrap();
     std::os::unix::fs::symlink(&secret, run_dir.join(CONSOLE_LOG)).unwrap();
 
-    let console = DebugConsole::start(run_dir).unwrap();
+    let console = DebugConsole::start(run_dir, &run_dir.join(CONSOLE_LOG)).unwrap();
     thread::sleep(Duration::from_millis(100));
 
     let mut client = UnixStream::connect(console.socket_path()).unwrap();
@@ -191,7 +193,7 @@ fn tailer_refuses_symlink_console_log_via_o_nofollow() {
 #[test]
 fn disconnected_clients_release_slots_during_quiet_console_periods() {
     let dir = tempfile::tempdir().unwrap();
-    let console = DebugConsole::start(dir.path()).unwrap();
+    let console = DebugConsole::start(dir.path(), &dir.path().join(CONSOLE_LOG)).unwrap();
 
     // Saturate MAX_CLIENTS with zero console output, then disconnect all of them.
     {

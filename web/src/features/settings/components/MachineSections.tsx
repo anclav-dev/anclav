@@ -87,7 +87,8 @@ export function MachineSettings({ value, updates, onChange }: {
   )
 }
 
-/** Newer agents installed after each start; off, their rows offer «Update». */
+/** Newer agents installed after a start and while the machine runs, never
+ *  during a session; off, their rows offer «Update». */
 function AgentUpdatesRow({ value, onChange }: { value: boolean; onChange: (s: AppSettings) => void }) {
   const [on, setOn] = useState(value)
   const toggle = (next: boolean) => {
@@ -96,7 +97,7 @@ function AgentUpdatesRow({ value, onChange }: { value: boolean; onChange: (s: Ap
   }
   return (
     <SettingsRow title={t('Update AI agents automatically')} icon={<RefreshCwIcon />}
-      description={t('When a machine starts, newer AI agents install through its network; one in use waits for the next start.')}
+      description={t('Newer AI agents install through the machine\'s network when it starts and while it runs, never while a session uses them. New versions come with app updates.')}
       control={<Switch aria-label={t('Update AI agents automatically')} checked={on}
         onCheckedChange={v => toggle(Boolean(v))} />} />
   )

@@ -27,8 +27,9 @@ export const ruErrors: Record<string, string> = {
   'The machine is stopped: start it first.': 'Машина остановлена: сначала запустите её.',
   'The machine did not answer in time.': 'Машина не ответила вовремя.',
   'The machine is already starting or stopping.': 'Машина уже запускается или останавливается.',
-  'The machine was started by an older version of anclav: restart it.':
-    'Машина запущена старой версией anclav — перезапустите её.',
+  'The machine takes this change only when it starts again. Nothing was changed.': 'Машина примет это изменение только после нового запуска. Ничего не изменено.',
+  'The machine was started by an older version of anclav: it can do this once it starts again (on a server, once its server part is updated in Settings → Servers).':
+    'Машина запущена старой версией anclav: это заработает после её следующего запуска (на сервере — после обновления серверной части в Настройках → Серверы).',
   'The browser is not installed in this profile: install it in its Browser tab.':
     'В этом профиле браузер не установлен: установите его на вкладке «Браузер».',
   'The machine started without the browser: restart it to use the browser.':
@@ -40,6 +41,14 @@ export const ruErrors: Record<string, string> = {
   'The machine did not start.': 'Машина не запустилась.',
   'The last sync of {projects} did not finish: its newest changes are only on the machine’s disk. Start and stop the machine to sync them.':
     'Последняя синхронизация {projects} не закончилась: самые новые изменения есть только на диске машины. Запустите и остановите машину, чтобы их синхронизировать.',
+  'anclav cannot tell whether this profile’s last project sync finished: its disk is encrypted and locked. Start the machine and stop it to sync, then delete it. To delete it anyway, run «anclav rm {id} --force» in a terminal: changes not yet synced to this computer are lost.':
+    'anclav не может узнать, закончилась ли последняя синхронизация проектов этого профиля: его диск зашифрован и закрыт. Запустите и остановите машину, чтобы синхронизировать, затем удалите профиль. Чтобы удалить его всё равно, выполните «anclav rm {id} --force» в терминале: изменения, ещё не синхронизированные на этот компьютер, будут потеряны.',
+  'This data was changed by a newer anclav (data format {format}; this one knows up to {own}), so nothing was changed. Update anclav. To go back to this version on purpose, run «anclav doctor --downgrade-data» in a terminal: what only the newer version knows is then lost.':
+    'Эти данные изменила более новая версия anclav (формат данных {format}; эта знает до {own}), поэтому ничего не изменено. Обновите anclav. Чтобы намеренно вернуться к этой версии, выполните «anclav doctor --downgrade-data» в терминале: то, что знает только новая версия, будет потеряно.',
+  'anclav cannot read its settings file ({file}), so machines are not started and their routes are not checked. Fix the file (a copy is kept beside it), or update anclav if a newer version wrote it. Removing it instead turns the global entry hop and every other setting back to the defaults.':
+    'anclav не может прочитать файл настроек ({file}), поэтому машины не запускаются и их маршруты не проверяются. Исправьте файл (рядом сохранена копия) или обновите anclav, если его записала более новая версия. Если удалить файл, общий входной узел и все остальные настройки вернутся к значениям по умолчанию.',
+  'Another anclav is moving your secrets or changing how they are kept. Try again when it finishes.':
+    'Другой процесс anclav переносит ваши секреты или меняет способ их хранения. Повторите, когда он закончит.',
   'Some profile folders cannot be read ({folders}), so nothing was removed.':
     'Некоторые папки профилей не читаются ({folders}), поэтому ничего не удалено.',
   'There is no project «{name}» any more.': 'Проекта «{name}» больше нет.',
@@ -123,6 +132,36 @@ export const ruErrors: Record<string, string> = {
   'The sync cannot reach the machine; it tries again.': 'Синхронизация не может достучаться до машины; она пробует снова.',
   'The sync with the machine broke off; it tries again.': 'Синхронизация с машиной прервалась; она пробует снова.',
   'The sync stopped working. Restart the machine.': 'Синхронизация перестала работать. Перезапустите машину.',
+  'The project folder on this computer is missing or empty: nothing is synced, and nothing in the machine is deleted, until it is back.':
+    'Папки проекта на этом компьютере нет или она пуста: ничего не синхронизируется и ничего в машине не удаляется, пока она не вернётся.',
+  'Another folder, without most of the project’s files, is where the project folder was on this computer: nothing is synced, and nothing in the machine is deleted, until the project folder is back.':
+    'Где была папка проекта на этом компьютере, теперь другая папка, без большинства файлов проекта: ничего не синхронизируется и ничего в машине не удаляется, пока папка проекта не вернётся.',
+  '«{path}» from this computer is not in the machine yet, so the git objects it replaces are kept there until it is.':
+    '«{path}» с этого компьютера ещё не в машине, поэтому git-объекты, которые он заменяет, остаются там, пока он не появится.',
+  '«{path}» from the machine is not on this computer yet, so the git objects it replaces are kept here until it is.':
+    '«{path}» из машины ещё не на этом компьютере, поэтому git-объекты, которые он заменяет, остаются здесь, пока он не появится.',
+  '{n} file deleted on this computer is not deleted in the machine yet: so much at once may be a folder not fully there. If it stays deleted for 10 minutes, the machine follows.|{n} files deleted on this computer are not deleted in the machine yet: so many at once may be a folder not fully there. If they stay deleted for 10 minutes, the machine follows.':
+    '{n} файл, удалённый на этом компьютере, ещё не удалён в машине: столько сразу может значить, что папка видна не целиком. Если он останется удалённым 10 минут, машина последует.|{n} файла, удалённых на этом компьютере, ещё не удалены в машине: столько сразу может значить, что папка видна не целиком. Если они останутся удалёнными 10 минут, машина последует.|{n} файлов, удалённых на этом компьютере, ещё не удалены в машине: столько сразу может значить, что папка видна не целиком. Если они останутся удалёнными 10 минут, машина последует.',
+  '{n} file the machine deleted is not deleted on this computer yet: so much at once may be a project being cloned again. If it stays deleted for 10 minutes, this computer follows, keeping a copy in the project’s recovery folder.|{n} files the machine deleted are not deleted on this computer yet: so many at once may be a project being cloned again. If they stay deleted for 10 minutes, this computer follows, keeping copies in the project’s recovery folder.':
+    '{n} файл, удалённый машиной, ещё не удалён на этом компьютере: столько сразу может значить, что проект клонируют заново. Если он останется удалённым 10 минут, этот компьютер последует, сохранив копию в папке восстановления проекта.|{n} файла, удалённых машиной, ещё не удалены на этом компьютере: столько сразу может значить, что проект клонируют заново. Если они останутся удалёнными 10 минут, этот компьютер последует, сохранив копии в папке восстановления проекта.|{n} файлов, удалённых машиной, ещё не удалены на этом компьютере: столько сразу может значить, что проект клонируют заново. Если они останутся удалёнными 10 минут, этот компьютер последует, сохранив копии в папке восстановления проекта.',
+  '«{path}» could not be synced: the machine’s disk is full. It is tried again later.':
+    '«{path}» не синхронизирован: диск машины заполнен. Попытка будет повторена позже.',
+  '«{path}» could not be synced: this computer’s disk is full. It is tried again later.':
+    '«{path}» не синхронизирован: диск этого компьютера заполнен. Попытка будет повторена позже.',
+  '«{path}» could not be synced: its name is too long for the machine. Rename it on this computer.':
+    '«{path}» не синхронизирован: имя слишком длинное для машины. Переименуйте его на этом компьютере.',
+  '«{path}» could not be synced: its name is too long for this computer. Rename it in the machine.':
+    '«{path}» не синхронизирован: имя слишком длинное для этого компьютера. Переименуйте его в машине.',
+  '«{path}» could not be synced: the machine may not write there.':
+    '«{path}» не синхронизирован: машине нельзя писать в это место.',
+  '«{path}» could not be synced: this computer does not allow writing there.':
+    '«{path}» не синхронизирован: этот компьютер не разрешает писать в это место.',
+  '«{path}» was not deleted or replaced on this computer: the copies kept of what the machine changed in the last day are full. Look at them in the project’s recovery folder.':
+    '«{path}» не удалён и не заменён на этом компьютере: место для копий того, что машина изменила за последние сутки, закончилось. Посмотрите их в папке восстановления проекта.',
+  '«{path}» was not deleted or replaced on this computer: it is larger than the copies kept of what the machine changes may be, so it could not be kept. If that is what you meant, delete or replace it on this computer yourself.':
+    '«{path}» не удалён и не заменён на этом компьютере: он больше, чем может занимать место для копий того, что меняет машина, поэтому его копию сохранить нельзя. Если так и задумано, удалите или замените его на этом компьютере сами.',
+  '«{path}» could not be synced; it is tried again later.':
+    '«{path}» не синхронизирован; попытка будет повторена позже.',
   'Your account on this computer could not be read, so nothing is synced.':
     'Не удалось прочитать вашу учётную запись на этом компьютере, поэтому ничего не синхронизируется.',
   'A name is 1–32 lower-case letters, digits and «-», starting with a letter.':
@@ -167,9 +206,9 @@ export const ruErrors: Record<string, string> = {
   'You can keep at most {max} templates.': 'Можно сохранить не больше {max} шаблонов.',
   'The pinned IP must be a valid IPv4 or IPv6 address.': 'Привязанный IP должен быть корректным адресом IPv4 или IPv6.',
   'The pinned country must be a two-letter country code.': 'Привязанная страна должна быть двухбуквенным кодом страны.',
-  'The host build trust digest must be 64 lowercase hexadecimal characters.': 'Контрольная сумма доверия сборки должна состоять из 64 строчных шестнадцатеричных символов.',
+  'The computer bridge trust digest must be 64 lowercase hexadecimal characters.': 'Контрольная сумма доверия моста к компьютеру должна состоять из 64 строчных шестнадцатеричных символов.',
   'Build scripts changed since the last scan. Review the updated scripts and approve again.': 'Скрипты сборки изменились с момента последней проверки. Проверьте обновлённые скрипты и одобрите их снова.',
-  'The build tool «{tool}» is not supported.': 'Инструмент сборки «{tool}» не поддерживается.',
+  '«{tool}» is not a program name.': '«{tool}» — не имя программы.',
   'The target address must be an http or https address.': 'Целевой адрес должен начинаться с http или https.',
   'Too many cookies in the session transfer.': 'Слишком много cookie в переносе сессии.',
   'The session transfer payload is too large.': 'Размер данных переноса сессии слишком велик.',
@@ -198,12 +237,12 @@ export const ruErrors: Record<string, string> = {
     'Не удалось создать пользователя anclav на «{name}».',
   'The project contains a symlink pointing outside the project folder. Remove or replace it, then try again.':
     'В проекте есть символическая ссылка, указывающая за пределы папки проекта. Удалите или замените её и попробуйте снова.',
-  'The project contains a hard-linked file, which cannot be approved for host builds. Replace it with a regular copy, then try again.':
-    'В проекте есть файл с жёсткой ссылкой, который нельзя одобрить для сборок на этом компьютере. Замените его обычной копией и попробуйте снова.',
+  'The project contains a hard-linked file, which cannot be approved for the computer bridge. Replace it with a regular copy, then try again.':
+    'В проекте есть файл с жёсткой ссылкой, который нельзя одобрить для моста к компьютеру. Замените его обычной копией и попробуйте снова.',
   'The project contains a special file such as a socket or device node. Remove it from the project folder, then try again.':
     'В проекте есть специальный файл, например сокет или файл устройства. Удалите его из папки проекта и попробуйте снова.',
-  'The project folder path is not valid for host builds. Re-add the project folder and try again.':
-    'Путь к папке проекта не подходит для сборок на этом компьютере. Добавьте папку проекта заново и попробуйте снова.',
+  'The project folder path is not valid for the computer bridge. Re-add the project folder and try again.':
+    'Путь к папке проекта не подходит для моста к компьютеру. Добавьте папку проекта заново и попробуйте снова.',
   'The project’s build scripts could not be read. Check that the project folder exists and is accessible, then try again.':
     'Не удалось прочитать скрипты сборки проекта. Проверьте, что папка проекта существует и доступна, и попробуйте снова.',
   'This external app is not supported.': 'Это внешнее приложение не поддерживается.',
@@ -211,6 +250,12 @@ export const ruErrors: Record<string, string> = {
   'The folder path inside the machine is not valid.': 'Недопустимый путь к папке внутри машины.',
   'Move anclav.app to Applications before connecting external apps over SSH.':
     'Переместите anclav.app в папку «Программы» перед подключением внешних приложений по SSH.',
+  'Move the anclav AppImage to a folder of your own before connecting other apps.':
+    'Переместите AppImage anclav в свою папку перед подключением других приложений.',
+  'Start anclav from its AppImage file before connecting other apps.':
+    'Запустите anclav из файла AppImage перед подключением других приложений.',
+  'anclav could not write its launcher in its data folder. Make sure the folder can be written, then restart anclav.':
+    'anclav не смог записать свой запускатель в папку данных. Проверьте, что в эту папку можно писать, и перезапустите anclav.',
   'Could not open {name}.': 'Не удалось открыть {name}.',
   'Could not open the external app.': 'Не удалось открыть внешнее приложение.',
   'A Hardware ID is a 32-bit hex value whose architecture digit is f, such as 0x413fd0c1.': 'Аппаратный ID — 32-битное шестнадцатеричное число с цифрой архитектуры f, например 0x413fd0c1.',
@@ -219,9 +264,10 @@ export const ruErrors: Record<string, string> = {
   'This machine’s VM runtime has no Browser component: import the new VM runtime in Settings → Machines, then restart the machine.': 'В образе системы этой машины нет компонента браузера: импортируйте новый образ в Настройках → Машины и перезапустите машину.',
   'The downloaded VM runtime failed its check and was not used. Try again later.': 'Загруженный образ системы не прошёл проверку и не был использован. Попробуйте позже.',
   'Not enough free disk space for the VM runtime: {need} needed, {free} free.': 'Недостаточно свободного места для образа системы: нужно {need}, свободно {free}.',
-  'Isolated Browser releases could not be found on GitHub.': 'Не удалось найти релизы изолированного браузера на GitHub.',
-  'The Isolated Browser download exceeded the allowed size limit.': 'Загрузка изолированного браузера превысила допустимый предел размера.',
-  'The downloaded Isolated Browser package failed its checksum check and was not used.': 'Загруженный пакет изолированного браузера не прошёл проверку контрольной суммы и не был использован.',
-  'The downloaded Isolated Browser file is not a valid archive.': 'Загруженный файл изолированного браузера не является корректным архивом.',
+  'Browser releases could not be found on GitHub.': 'Не удалось найти релизы браузера на GitHub.',
+  'The browser download exceeded the allowed size limit.': 'Загрузка браузера превысила допустимый предел размера.',
+  'The downloaded browser package failed its checksum check and was not used.': 'Загруженный пакет браузера не прошёл проверку контрольной суммы и не был использован.',
+  'The downloaded browser file is not a valid archive.': 'Загруженный файл браузера не является корректным архивом.',
   'This name belongs to a provider or an AI agent: choose another.': 'Это имя занято провайдером или ИИ-агентом: выберите другое.',
+  '{folder} holds files already: choose another place.': 'В {folder} уже есть файлы: выберите другое место.',
 }

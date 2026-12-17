@@ -139,7 +139,15 @@ fn local_crypt_roundtrip_create_mount_write_detach_wrong_key_remount_and_cleanup
 
     // Mount and write payload inside the encrypted volume.
     let mnt = crypt.mount(&id, &right_key).unwrap();
-    assert_eq!(mnt, layout.vault_mount(&id));
+    if cfg!(target_os = "macos") {
+        // A place that names neither the person (their home) nor the profile.
+        let shown = mnt.to_string_lossy().into_owned();
+        assert!(mnt.starts_with("/private/tmp"), "{shown}");
+        assert!(!shown.contains(id.as_str()), "{shown}");
+        assert!(!mnt.starts_with(dir.path()), "{shown}");
+    } else {
+        assert_eq!(mnt, layout.vault_mount(&id));
+    }
     assert!(crypt.is_mounted(&id));
     // Refuses to remove a container while mounted.
     assert!(crypt.remove_container(&id).is_err());
@@ -177,12 +185,17 @@ fn local_crypt_roundtrip_create_mount_write_detach_wrong_key_remount_and_cleanup
 
     // Right key remounts and reads exact payload back.
     let remounted = crypt.mount(&id, &right_key).unwrap();
-    assert_eq!(remounted, mnt);
+    if cfg!(target_os = "macos") {
+        assert!(!mnt.exists(), "the old place went with the detach");
+    } else {
+        assert_eq!(remounted, mnt);
+    }
     assert!(crypt.is_mounted(&id));
     assert_eq!(fs::read(remounted.join("data.img")).unwrap(), payload);
 
-    // Detach is idempotent.
+    // Detach is idempotent and leaves no place behind.
     crypt.detach(&id).unwrap();
     assert!(!crypt.is_mounted(&id));
+    assert!(!remounted.exists() || !cfg!(target_os = "macos"));
     crypt.detach(&id).unwrap();
 }

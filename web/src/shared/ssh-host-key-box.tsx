@@ -3,8 +3,8 @@
 import { ShieldAlertIcon } from 'lucide-react'
 
 import { t } from '~/shared/i18n'
-import { isSshHostKeyVerified, type SshExitFormState } from '~/shared/ssh-exit-form'
-import { Button } from '~/shared/ui/button'
+import { isSshHostKeyVerified, type RoutedServer, type SshExitFormState } from '~/shared/ssh-exit-form'
+import { Button, InlineButton } from '~/shared/ui/button'
 import { Dot } from '~/shared/ui/dot'
 import { VisibleText } from '~/shared/ui/visible-text'
 
@@ -14,19 +14,29 @@ export function SshHostKeyStatus({
   matchNote,
   disabled,
   onTrust,
+  routed,
+  onUseServer,
 }: {
   form: SshExitFormState
   error: string
   matchNote: boolean
   disabled?: boolean
   onTrust: () => void
+  /** The refusal named one of the person's servers: «Use» fills from it. */
+  routed?: RoutedServer | null
+  onUseServer?: (id: string) => void
 }) {
   const verified = isSshHostKeyVerified(form)
 
   if (error) {
     return (
-      <p className="text-xs text-destructive-foreground">
+      <p className="flex flex-wrap items-center gap-x-2 text-xs text-destructive-foreground">
         <VisibleText text={error} />
+        {routed && onUseServer ? (
+          <InlineButton disabled={disabled} onClick={() => onUseServer(routed.id)}>
+            <VisibleText text={t('Use «{name}»', { name: routed.name })} />
+          </InlineButton>
+        ) : null}
       </p>
     )
   }

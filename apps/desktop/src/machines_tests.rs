@@ -1,15 +1,17 @@
+use anclav_app::MachinePhase;
+
 use super::*;
 
 #[test]
 fn one_start_or_stop_at_a_time_per_machine() {
     let m = Machines::default();
-    m.begin("work", Doing::Starting).unwrap();
+    let work = m.begin("work", Doing::Starting).unwrap();
     assert!(m.begin("work", Doing::Stopping).is_err());
-    m.begin("other", Doing::Stopping).unwrap();
+    let _other = m.begin("other", Doing::Stopping).unwrap();
     assert_eq!(m.doing("work"), Some(Doing::Starting));
-    m.end("work");
+    drop(work);
     assert_eq!(m.doing("work"), None);
-    m.begin("work", Doing::Stopping).unwrap();
+    let _work = m.begin("work", Doing::Stopping).unwrap();
 }
 
 #[test]
@@ -97,4 +99,104 @@ fn track_grace_edge_triggers_once_until_profile_leaves_grace() {
         m.track_grace("work", true),
         "re-entered Grace after snooze/activity"
     );
+}
+
+fn test_core(dir: &std::path::Path) -> Core {
+    let layout = anclav_store_fs::Layout::new(dir);
+    let vault = anclav_store_fs::Vault::for_tests(&layout, anclav_store_fs::ProgramDirs::only(Vec::new()));
+    Core::new(
+        layout,
+        vault,
+        std::path::PathBuf::new(),
+        std::path::PathBuf::new(),
+    )
+}
+
+#[test]
+fn auto_stopped_cache_applies_low_battery_and_clears_on_running_or_manual_clear() {
+    let tmp = tempfile::tempdir().unwrap();
+    let core = test_core(tmp.path());
+    let profile = views::tests::profile("work");
+    let stopped = RuntimeStatus::Stopped {
+        last: Some(MachinePhase::Stopping),
+        applied_revision: Some(1),
+        error: None,
+        idle: false,
+    };
+    let m = Machines::default();
+    m.set_auto_stopped(
+        "work",
+        views::AutoStop {
+            reason: views::StopReason::LowBattery,
+            battery_percent: Some(15),
+        },
+    );
+    let mut sum = views::summary(&profile, &stopped, None);
+    m.apply_stop_reason(&core, &profile.id, &mut sum);
+    assert_eq!(sum.stop_reason, Some(views::StopReason::LowBattery));
+    assert_eq!(sum.stop_battery_percent, Some(15));
+    assert!(!sum.stopped_idle);
+
+    // Transition to Running clears the cached auto-stop reason.
+    sum.state = views::ProfileState::Running;
+    m.apply_stop_reason(&core, &profile.id, &mut sum);
+    assert_eq!(sum.stop_reason, None);
+    assert_eq!(sum.stop_battery_percent, None);
+
+    // Subsequent manual stop stays clean (no stale lowBattery reason).
+    let mut manual = views::summary(&profile, &stopped, None);
+    m.apply_stop_reason(&core, &profile.id, &mut manual);
+    assert_eq!(manual.stop_reason, None);
+    assert_eq!(manual.stop_battery_percent, None);
+}
+
+#[test]
+fn auto_stopped_cold_start_reads_latest_event_once() {
+    let tmp = tempfile::tempdir().unwrap();
+    let core = test_core(tmp.path());
+    let profile = views::tests::profile("work");
+    std::fs::create_dir_all(core.layout.profile(&profile.id)).unwrap();
+    core.events
+        .person(&profile.id, anclav_app::PersonDid::AutoStoppedLowBattery(12))
+        .unwrap();
+    let stopped = RuntimeStatus::Stopped {
+        last: Some(MachinePhase::Stopping),
+        applied_revision: Some(1),
+        error: None,
+        idle: false,
+    };
+    let m = Machines::default();
+    let mut sum = views::summary(&profile, &stopped, None);
+    m.apply_stop_reason(&core, &profile.id, &mut sum);
+    assert_eq!(sum.stop_reason, Some(views::StopReason::LowBattery));
+    assert_eq!(sum.stop_battery_percent, Some(12));
+}
+
+#[test]
+fn auto_stopped_prunes_deleted_profiles_and_forgets_explicitly() {
+    let m = Machines::default();
+    let keep = views::tests::profile("keep");
+    let drop_a = views::tests::profile("drop-a");
+    let drop_b = views::tests::profile("drop-b");
+    let low = views::AutoStop {
+        reason: views::StopReason::LowBattery,
+        battery_percent: Some(10),
+    };
+    m.set_auto_stopped(keep.id.as_str(), low);
+    m.set_auto_stopped(drop_a.id.as_str(), low);
+    m.set_auto_stopped(drop_b.id.as_str(), low);
+
+    m.forget_auto_stopped(drop_a.id.as_str());
+    assert!(!locked(&m.auto_stopped).contains_key("drop-a"));
+
+    let stopped = RuntimeStatus::Stopped {
+        last: None,
+        applied_revision: None,
+        error: None,
+        idle: false,
+    };
+    let live = vec![views::summary(&keep, &stopped, None)];
+    m.prune_auto_stopped(&live);
+    assert!(locked(&m.auto_stopped).contains_key("keep"));
+    assert!(!locked(&m.auto_stopped).contains_key("drop-b"));
 }

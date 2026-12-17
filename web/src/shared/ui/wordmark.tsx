@@ -2,6 +2,8 @@
    «anclav» in Geist SemiBold (-0.04em, #ededed). In collapsed rail mode
    (`markOnly`), renders only the SVG mark. */
 import { cn } from '~/shared/lib/cn'
+import { withHint } from './hint'
+import { t } from '~/shared/i18n'
 
 const DEFAULT_MARK_SIZE = 18
 const LARGE_MARK_SIZE = 44
@@ -70,7 +72,7 @@ export function WordmarkButton({
   markOnly?: boolean
   size?: number
 }) {
-  return (
+  return withHint(
     <button
       type="button"
       onClick={onClick}
@@ -78,6 +80,7 @@ export function WordmarkButton({
       className="inline-flex shrink-0 cursor-pointer items-center rounded-md py-1 outline-none transition-opacity duration-hover will-change-transform hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring"
     >
       <Wordmark markOnly={markOnly} size={size} />
-    </button>
+    </button>,
+    t('All your profiles and their machines at a glance'), { side: 'bottom' },
   )
 }

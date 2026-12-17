@@ -1,7 +1,8 @@
 //! Provisioning and boot execution for [`MachineService`].
 
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use anclav_domain::{EntryRoute, HostBuildMode, Profile, ProfileId};
 
@@ -12,7 +13,7 @@ use crate::entry::{EntryTunnel, check_entry_ready, resolve_boot_entry};
 use crate::error::{AppError, StepExt};
 use crate::ports::{
     BaseImage, ImageCatalog, MachineDisks, MachinePhase, MachineRuntime, MachineState, ProfileStore,
-    ProxyStore, ProxyVault, RuntimeStatus, SecretVault, SshKeys,
+    ProxyStore, ProxyVault, RECORDS_IN_CONTAINER, RuntimeStatus, SecretVault, SshKeys,
 };
 use crate::profiles::local_disk_key;
 use crate::since_boot::fonts_for;
@@ -23,10 +24,8 @@ use super::{
     failed,
 };
 
-/// Provisioning grows the disk and writes a few files; it takes 2–4 s.
-const PROVISION_TIMEOUT: Duration = Duration::from_secs(90);
-/// After reporting the device applied, the guest powers itself off.
-const POWER_OFF_TIMEOUT: Duration = Duration::from_secs(30);
+#[path = "machines_provision.rs"]
+mod provision;
 
 impl<S, I, D, K, R, V, P> MachineService<'_, S, I, D, K, R, V, P>
 where
@@ -38,6 +37,8 @@ where
     V: SecretVault + ProxyVault,
     P: ProxyStore,
 {
+    /// Starts the machine: one start or restart of it at a time (its machine
+    /// lock); one that finds a boot in flight waits for it instead of failing.
     pub fn start_with_host_build(
         &self,
         id: &ProfileId,
@@ -45,21 +46,29 @@ where
         tunnel: &dyn EntryTunnel,
         host_build: Option<&super::HostBuildPlanProvider>,
     ) -> Result<StartOutcome, AppError> {
+        let _machine = self
+            .store
+            .machine_lock(id)
+            .step("wait for the machine's other start")?;
+        self.start_holding_machine(id, default_entry, tunnel, host_build)
+    }
+
+    /// The start, with the machine's lock held by the caller. A failed start
+    /// stops the machine (locking what it unlocked) unless another start
+    /// brought one up meanwhile: that one is never stopped.
+    pub(super) fn start_holding_machine(
+        &self,
+        id: &ProfileId,
+        default_entry: &EntryRoute,
+        tunnel: &dyn EntryTunnel,
+        host_build: Option<&super::HostBuildPlanProvider>,
+    ) -> Result<StartOutcome, AppError> {
+        if let Some(running) = self.up_already(id)? {
+            return Ok(running);
+        }
         let mut locked = Locked::take(self.store, id)?;
         let profile = locked.load()?;
-        match self.status(id)? {
-            status @ RuntimeStatus::Running {
-                phase: MachinePhase::Ready,
-                ..
-            } => {
-                let changed = self.since_boot(&profile, &status)?;
-                return Ok(StartOutcome::AlreadyRunning { changed });
-            }
-            RuntimeStatus::Running { phase, .. } => {
-                return Err(failed(id, "start", format!("it is already running ({phase:?})")));
-            }
-            RuntimeStatus::Stopped { .. } => {}
-        }
+        super::util::refuse_unfinished(self.store, id)?;
         if profile.is_direct_host() {
             return self.start_direct_host(id, locked, &profile);
         }
@@ -81,6 +90,7 @@ where
         } else {
             None
         };
+        let launched = Cell::new(false);
         let started: Result<StartOutcome, AppError> = (|| {
             let disk = self.prepare_disk(&profile, &image, mounted_dir.as_deref(), plain_disk)?;
             let key = self.keys.ensure(id).step("prepare the ssh key")?;
@@ -93,7 +103,7 @@ where
                 // Validate exit secrets before spending time provisioning, but pass Exit::None
                 // so the offline provisioning boot never probes the exit proxy directly.
                 let _ = resolve_exit(&profile, self.vault, self.proxies)?;
-                let plan = BootPlan::new(
+                let mut plan = BootPlan::new(
                     BootMode::Provision,
                     &profile,
                     anclav_domain::Exit::None,
@@ -102,7 +112,8 @@ where
                     key.clone(),
                     &root_uuid()?,
                 );
-                locked = match self.provision(id, locked, local_encrypted, &plan)? {
+                plan.records = records_in(mounted_dir.as_deref());
+                locked = match self.provision(id, locked, local_encrypted, &plan, &launched)? {
                     Some(kept_lock) => kept_lock,
                     None => Locked::take(self.store, id)?,
                 };
@@ -123,7 +134,7 @@ where
                 return Err(failed(id, "start", "encryption state changed during startup"));
             }
             let uuid = root_uuid()?;
-            let plan = self.build_run_plan(
+            let mut plan = self.build_run_plan(
                 &now,
                 &image,
                 disk,
@@ -134,14 +145,18 @@ where
                 tunnel,
                 host_build,
             )?;
+            plan.records = records_in(mounted_dir.as_deref());
             self.store.set_state(id, &state).step("save machine state")?;
             self.runtime.start(id, &plan).step("start the machine")?;
+            launched.set(true);
             drop(locked);
             self.await_ready(id, &state, provisioned, provision_s, t)
         })();
-        if started.is_err() {
-            let _ = self.runtime.stop(id, STOP_TIMEOUT);
+        // What a running machine of another caller uses stays: its SSH entry
+        // tunnel and its container.
+        if started.is_err() && self.stop_unless_someone_elses(id, launched.get()) {
             let _ = tunnel.stop_ssh_entry(id);
+            let _ = tunnel.stop_exit_link(id);
             if local_encrypted {
                 let _ = self.detach_local_if_stopped(id);
             }
@@ -172,8 +187,10 @@ where
             keep_awake: false,
             browser_sleep_after: self.idle.browser_sleep_after,
         };
+        let launched = Cell::new(false);
         let started: Result<StartOutcome, AppError> = (|| {
             self.runtime.start(id, &plan).step("start the machine")?;
+            launched.set(true);
             drop(locked);
             let outcome = self.await_ready(id, &state, false, 0.0, t)?;
             if plan.idle.browser_sleep_after.is_some() {
@@ -182,9 +199,21 @@ where
             Ok(outcome)
         })();
         if started.is_err() {
-            let _ = self.runtime.stop(id, STOP_TIMEOUT);
+            let _ = self.stop_unless_someone_elses(id, launched.get());
         }
         started
+    }
+
+    /// After a failed start: stops the machine, which also locks what the start
+    /// unlocked (a server's container), unless a machine this start did not
+    /// launch is up: another start's, never stopped from here.
+    /// True when it stopped (what the start set up may go too).
+    fn stop_unless_someone_elses(&self, id: &ProfileId, launched: bool) -> bool {
+        if !launched && matches!(self.runtime.status(id), Ok(RuntimeStatus::Running { .. })) {
+            return false;
+        }
+        let _ = self.runtime.stop(id, STOP_TIMEOUT);
+        true
     }
 
     fn mount_local_if_encrypted(&self, profile: &Profile) -> Result<Option<PathBuf>, AppError> {
@@ -242,9 +271,20 @@ where
     ) -> Result<BootPlan, AppError> {
         let secrets = kept(self.vault, now)?;
         let sessions = secrets.sessions();
-        let exit = resolve_exit_with(now, secrets.exit, self.vault, self.proxies)?;
+        let mut exit = resolve_exit_with(now, secrets.exit, self.vault, self.proxies)?;
+        // An SSH exit to a kept server goes through the machine's exit link,
+        // which reaches the server the way it is kept (ADR 0034).
+        let mut exit_link = false;
+        if now.location.is_local()
+            && let anclav_domain::Exit::Ssh(ssh) = &mut exit
+        {
+            exit_link = tunnel
+                .start_exit_link(&now.id, ssh)
+                .step("reach the SSH exit's server")?;
+        }
         let mut plan =
             BootPlan::new(BootMode::Run, now, exit, image, disk, key, root_uuid).with_secrets(sessions);
+        plan.network.exit_link = exit_link;
         plan.idle = self.idle.for_profile(now.keep_awake);
         plan = attach_host_build(plan, now, host_build)?;
         let fonts = fonts_for(now, self.disks)?;
@@ -321,49 +361,10 @@ where
         state.forget_browser_data = false;
         self.store.set_state(id, &state).step("save machine state")
     }
+}
 
-    /// Boots `plan` to apply the device; returns once the guest applied it and powered
-    /// off. The agent's report decides: a failure stops the machine at once instead
-    /// of waiting out the timeout. When `keep_lock` is true (local encrypted profiles),
-    /// the profile lock stays held across provisioning so the mounted container is
-    /// never left unlocked and unguarded between Provision and Run boots.
-    fn provision<'a>(
-        &self,
-        id: &ProfileId,
-        locked: Locked<'a, S>,
-        keep_lock: bool,
-        plan: &BootPlan,
-    ) -> Result<Option<Locked<'a, S>>, AppError> {
-        self.runtime.start(id, plan).step("start the provisioning boot")?;
-        let kept_lock = if keep_lock {
-            Some(locked)
-        } else {
-            drop(locked);
-            None
-        };
-        let applied = |r: Option<u32>| r == Some(plan.guest.revision);
-        let settled = self
-            .runtime
-            .wait_settled(id, PROVISION_TIMEOUT)
-            .step("wait for provisioning")?;
-        let outcome = match settled {
-            RuntimeStatus::Running {
-                phase: MachinePhase::Applied,
-                applied_revision,
-                ..
-            } if applied(applied_revision) => self
-                .runtime
-                .wait_stopped(id, POWER_OFF_TIMEOUT)
-                .step("wait for the power-off")?,
-            other => other,
-        };
-        match outcome {
-            RuntimeStatus::Stopped {
-                last: Some(MachinePhase::Applied),
-                applied_revision,
-                ..
-            } if applied(applied_revision) => Ok(kept_lock),
-            other => Err(ended_as(id, "apply its device", &other)),
-        }
-    }
+/// Where a machine keeps its records: in its encrypted container when it has
+/// one mounted (W21-04); else its run folder (`None`).
+fn records_in(mounted_dir: Option<&Path>) -> Option<PathBuf> {
+    mounted_dir.map(|mnt| mnt.join(RECORDS_IN_CONTAINER))
 }

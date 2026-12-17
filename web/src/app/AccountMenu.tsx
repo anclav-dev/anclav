@@ -11,6 +11,7 @@ import { SidebarMenuButton } from '~/shared/ui/sidebar'
 import { Tooltip, TooltipPopup, TooltipTrigger } from '~/shared/ui/tooltip'
 
 import type { Tab, TabItem } from './tabs'
+import { ActionKeys, Hint } from '~/shared/ui/hint'
 
 export function AccountMenu({ items, selectedTab, onPick, compact = false }: {
   items: TabItem[]
@@ -41,13 +42,16 @@ export function AccountMenu({ items, selectedTab, onPick, compact = false }: {
             }>
               <item.icon aria-hidden />
             </TooltipTrigger>
-            <TooltipPopup side="right">{item.label}</TooltipPopup>
+            <TooltipPopup side="right" hint={item.hint} shortcut={item.action ? <ActionKeys action={item.action} /> : undefined}>
+              {item.label}
+            </TooltipPopup>
           </Tooltip>
           {item.id === 'settings' ? <ShortcutHint action="settings.open" placement="overlay-top-right" /> : null}
         </span>
       )
     }
     return (
+      <Hint side="right" text={item.hint}>
       <SidebarMenuButton
         id={`tab-${item.id}`}
         data-account-menu
@@ -60,6 +64,7 @@ export function AccountMenu({ items, selectedTab, onPick, compact = false }: {
         <span className="min-w-0 flex-1 truncate">{item.label}</span>
         {item.id === 'settings' ? <ShortcutHint action="settings.open" placement="overlay-right" /> : null}
       </SidebarMenuButton>
+      </Hint>
     )
   }
 

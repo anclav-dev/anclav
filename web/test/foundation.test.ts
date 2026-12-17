@@ -144,6 +144,8 @@ describe('keyboard shortcuts', () => {
     assert.deepEqual(keys.rebind({}, 'machine.toggle', 'mod+g'), { refused: false, overrides: { 'machine.toggle': 'mod+g' }, swapped: [] })
     assert.deepEqual(keys.rebind({}, 'terminal.open', 'mod+3'), { refused: true, by: 'profile.nth' })
     assert.deepEqual(keys.rebind({}, 'profile.new', 'mod+w'), { refused: true, by: 'pane.close' })
+    assert.deepEqual(keys.rebind({}, 'profile.new', 'mod+shift+w', false), { refused: true, by: 'pane.close' })
+    assert.equal(keys.rebind({}, 'profile.new', 'mod+w', false).refused, false, 'off a Mac Ctrl+W is free')
     assert.equal(keys.rebind({}, 'terminal.open', 'mod+shift+3').refused, false)
   })
   it('keeps a rebinding, reports a clash and warns about what the system keeps', () => {
@@ -236,6 +238,8 @@ describe('interface language', () => {
   it('computes pluralIndex for all six languages', () => {
     assert.deepEqual([0, 1, 2, 5].map(n => pluralIndex('en', n)), [1, 0, 1, 1])
     assert.deepEqual([0, 1, 2, 5, 21, 22, 25].map(n => pluralIndex('ru', n)), [2, 0, 1, 2, 0, 1, 2])
+    // A fraction takes the `few` form: «1,5 файла», «0,5 файла».
+    assert.deepEqual([1.5, 0.5, 2.5].map(n => pluralIndex('ru', n)), [1, 1, 1])
     assert.deepEqual([0, 1, 2, 5].map(n => pluralIndex('zh', n)), [0, 0, 0, 0])
     assert.deepEqual([0, 1, 2, 5].map(n => pluralIndex('ja', n)), [0, 0, 0, 0])
     assert.deepEqual([0, 1, 2, 5].map(n => pluralIndex('ko', n)), [0, 0, 0, 0])

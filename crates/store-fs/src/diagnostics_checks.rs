@@ -133,9 +133,28 @@ pub(super) fn check_disk_space(layout: &Layout) -> DoctorCheck {
     )
 }
 
-pub(super) fn check_network(settings: &Settings, offline: bool) -> DoctorCheck {
+/// Why the host network was not probed, as the check says it: `anclav doctor
+/// --offline` (and the app's doctor) skip it; a bug report never probes.
+pub(super) const SKIPPED_OFFLINE: &str = "skipped (offline)";
+pub(super) const NOT_IN_BUG_REPORTS: &str = "not checked in bug reports";
+
+/// `not_probed`: why reachability is not checked this time (`None`: probe it).
+pub(super) fn check_network(settings: Option<&Settings>, not_probed: Option<&str>) -> DoctorCheck {
     const ID: &str = "network";
     const LABEL: &str = "Host network / proxy";
+    let Some(settings) = settings else {
+        return mk(
+            ID,
+            LABEL,
+            CheckStatus::Fail,
+            "settings.json cannot be read: no machine starts and no route is checked until it is fixed"
+                .to_owned(),
+            Some(
+                "removing it instead turns the global entry hop and every other setting back to the defaults"
+                    .to_owned(),
+            ),
+        );
+    };
     let proxy = host::detect_host_proxy();
     let proxy_label = proxy
         .as_ref()
@@ -151,12 +170,12 @@ pub(super) fn check_network(settings: &Settings, offline: bool) -> DoctorCheck {
         Some(e) => format!("{proxy_label}, {e}"),
         None => proxy_label,
     };
-    if offline {
+    if let Some(why) = not_probed {
         return mk(
             ID,
             LABEL,
             CheckStatus::Ok,
-            format!("{prefix}; reachability skipped (offline)"),
+            format!("{prefix}; reachability {why}"),
             None,
         );
     }

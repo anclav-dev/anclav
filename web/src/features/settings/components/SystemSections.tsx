@@ -2,17 +2,17 @@
    the core's) and Connection log (kept in the data directory). */
 import { useEffect, useState } from 'react'
 import {
-  Columns2Icon, DatabaseIcon, EraserIcon, FolderTreeIcon, GlobeIcon, HistoryIcon, KeyboardIcon,
+  Columns2Icon, CompassIcon, DatabaseIcon, EraserIcon, FolderTreeIcon, HistoryIcon, KeyboardIcon,
   ListOrderedIcon, LockIcon, Maximize2Icon, PanelLeftIcon, PanelRightIcon, PlusIcon, PowerIcon, SearchIcon,
-  SettingsIcon, ShieldCheckIcon, SquareTerminalIcon, TerminalIcon, XIcon, type LucideIcon,
+  Settings2Icon, SettingsIcon, ShieldCheckIcon, SquareTerminalIcon, TerminalIcon, XIcon, type LucideIcon,
 } from 'lucide-react'
 
 import { api, type AppSettings } from '~/shared/api'
-import { num, t, tn } from '~/shared/i18n'
+import { t, tn } from '~/shared/i18n'
 import { useProfiles } from '~/shared/profiles-store'
 import { panicLockSummary } from '~/shared/secret-store-words'
 import {
-  KEY_ACTIONS, SCOPE_LABEL, conflicts, isMacPlatform, rebind, reservedBySystem, shortcutLabel, shortcutOfEvent, withBinding,
+  KEY_ACTIONS, SCOPE_LABEL, conflicts, fixedKeysOf, isMacPlatform, rebind, reservedBySystem, shortcutLabel, shortcutOfEvent, withBinding,
 } from '~/shared/lib/keybindings'
 import { requestSpotlight } from '~/shared/lib/spotlight'
 import { useKeybindings } from '~/shared/lib/use-keybindings'
@@ -27,6 +27,8 @@ import { Spinner } from '~/shared/ui/spinner'
 import { Switch } from '~/shared/ui/switch'
 import { showToast } from '~/shared/ui/toast'
 import { showError } from '~/shared/ui/error-toast'
+import { Hint } from '~/shared/ui/hint'
+import { MIB, sizeText } from '~/shared/format'
 
 /** Each action's icon, as its row leads with one (DESIGN §7). */
 const ICON: Record<string, LucideIcon> = {
@@ -37,13 +39,14 @@ const ICON: Record<string, LucideIcon> = {
   'app.lockAll': LockIcon,
   'profile.nth': ListOrderedIcon,
   'machine.toggle': PowerIcon,
+  'profile.settings': Settings2Icon,
   'panel.toggle': PanelRightIcon,
   'panel.expand': Maximize2Icon,
   'panes.split': Columns2Icon,
   'terminal.show': TerminalIcon,
   'terminal.open': SquareTerminalIcon,
   'files.show': FolderTreeIcon,
-  'browser.show': GlobeIcon,
+  'browser.show': CompassIcon,
   'pane.close': XIcon,
 }
 
@@ -75,7 +78,7 @@ export function KeyboardSettings() {
       }
       const value = shortcutOfEvent(e, mac)
       if (!value) return
-      const done = rebind(overrides, capture, value)
+      const done = rebind(overrides, capture, value, mac)
       if (done.refused) {
         showToast(t('{mac} is kept for «{name}»', { mac: shortcutLabel(value, mac), name: name(done.by) }))
         return
@@ -118,7 +121,11 @@ export function KeyboardSettings() {
                 tooltip={t('Default: {mac}', { mac: shortcutLabel(action.default, mac) || t('no shortcut') })}
                 onClick={() => save(withBinding(overrides, action.id, null))} />
             ) : null}
-            control={action.fixed ? <Kbd className="min-w-10 justify-center">{fixedLabel(action.fixed, mac)}</Kbd> : (
+            control={action.fixed ? (
+              <Hint wrap text={t('This shortcut is fixed and can\'t be changed')}>
+                <Kbd className="min-w-10 justify-center">{fixedLabel(fixedKeysOf(action, mac), mac)}</Kbd>
+              </Hint>
+            ) : (
               <>
                 {value ? <Kbd className="min-w-10 justify-center">{shortcutLabel(value, mac)}</Kbd>
                   : <span className="text-xs text-muted-foreground">{t('Not set')}</span>}
@@ -218,11 +225,11 @@ export function PrivacySettings({ value, onChange, onOpenShortcut }: {
       <SettingsRow title={t('Log size limit')} icon={<DatabaseIcon />}
         description={t('The oldest entries go first when the log reaches it.')}
         control={<span className="text-xs text-muted-foreground tabular-nums">
-          {t('{n} MB per machine', { n: value.fileMib * 2 })}
+          {t('{size} per machine', { size: sizeText(value.fileMib * 2 * MIB) })}
         </span>} />
       <SettingsFooter>
         <span className="text-xs text-muted-foreground">
-          {t('{used} MB used', { used: num(value.usedMib) })}
+          {t('{used} used', { used: sizeText(value.usedMib * MIB) })}
         </span>
         <Button size="xs" variant="destructive-outline" onClick={() => setClearing(true)}>{t('Clear logs…')}</Button>
       </SettingsFooter>

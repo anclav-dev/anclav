@@ -11,6 +11,9 @@
    - `direct invoke`: Tauri's `invoke` (or the whole `core` module) imported
      outside `src/shared/api.ts`. The UI reaches the core only through the
      typed `api` module; `isTauri` alone is fine.
+   - `emoji`: an emoji in a text the app shows (a string, a template, JSX
+     text), flags included. Icons come from the icon set (lucide), words
+     from the translations; comments do not count.
 
        npm run check:conventions                 # check
        npm run check:conventions -- --update     # lock in improvements */
@@ -30,6 +33,9 @@ export const API_MODULE = 'src/shared/api.ts'
 const DISABLE = /(?:eslint|oxlint)-disable(?:-next-line|-line)?\b([^\n]*)/g
 const DOUBLE_CAST = /\bas\s+unknown\s+as\b/g
 const STORAGE_NAMES = new Set(['localStorage', 'sessionStorage'])
+/** Pictographs, flags (regional indicators), symbols and dingbats, or the emoji style selector. */
+const EMOJI = /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}]|\u{FE0F}/u
+const TEXT_NODES = new Set(['StringLiteral', 'JSXText'])
 
 type Node = { type?: string; value?: unknown; [key: string]: unknown }
 
@@ -71,6 +77,8 @@ export function measureSource(path: string, text: string): Record<string, number
   add('as unknown as', text.match(DOUBLE_CAST)?.length ?? 0)
   const module = parseSync(text, { syntax: 'typescript', tsx: path.endsWith('.tsx'), comments: false })
   walk(module, n => {
+    const shown = TEXT_NODES.has(String(n.type)) ? n.value : n.type === 'TemplateElement' ? n.cooked ?? n.raw : null
+    if (typeof shown === 'string' && EMOJI.test(shown)) add('emoji')
     if (path !== STORAGE_MODULE && n.type === 'Identifier' && STORAGE_NAMES.has(String(n.value))) add('direct storage')
     if (path !== API_MODULE && n.type === 'ImportDeclaration' && String((n.source as Node | undefined)?.value) === '@tauri-apps/api/core') {
       const names = ((n.specifiers as Node[] | undefined) ?? []).map(s => String((s.imported as Node | undefined)?.value ?? (s.local as Node | undefined)?.value))

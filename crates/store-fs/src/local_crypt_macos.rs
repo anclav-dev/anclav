@@ -14,7 +14,8 @@ use anclav_domain::{DiskKey, EncryptionError, ProfileId};
 
 use crate::json::{PRIVATE_DIR, PRIVATE_FILE, private_dir};
 use crate::layout::Layout;
-use crate::local_crypt::{crypt_err, ensure_mount_dir, reject_symlink, safe_volname};
+use crate::local_crypt::{crypt_err, reject_symlink, safe_volname};
+use crate::local_crypt_place as place;
 
 /// Absolute path to macOS `hdiutil` (never resolved via `PATH`).
 const HDIUTIL_BIN: &str = "/usr/bin/hdiutil";
@@ -150,28 +151,31 @@ pub(crate) fn create(
     Ok(())
 }
 
+/// Mounts profile `id`'s container at a fresh place ([`place`]), or says where it
+/// is mounted already (`mounted_at`).
 pub(crate) fn mount(
     layout: &Layout,
     id: &ProfileId,
     key: &DiskKey,
-    is_mounted: impl Fn() -> bool,
+    mounted_at: impl Fn() -> Option<PathBuf>,
 ) -> Result<PathBuf, AppError> {
     available()?;
     let profile_dir = layout.profile(id);
     let bundle = layout.vault_bundle(id);
-    let mnt = layout.vault_mount(id);
     reject_symlink(&profile_dir)?;
     reject_symlink(&bundle)?;
-    reject_symlink(&mnt)?;
+    reject_symlink(&layout.vault_mount(id))?;
     let bundle_meta =
         fs::symlink_metadata(&bundle).map_err(|_| crypt_err("encrypted container is missing"))?;
     if bundle_meta.file_type().is_symlink() || !bundle_meta.is_dir() {
         return Err(crypt_err("encrypted container is not a valid bundle"));
     }
-    if is_mounted() {
-        return Ok(mnt);
+    if let Some(at) = mounted_at() {
+        return Ok(at);
     }
-    ensure_mount_dir(&mnt)?;
+    // A record left by a mount the Mac's restart ended.
+    place::forget(layout, id).map_err(|e| crypt_err(format!("cannot clear old mountpoint: {}", e.kind())))?;
+    let mnt = place::fresh(layout, id)?;
     let args = [
         OsStr::new("attach"),
         OsStr::new("-stdinpass"),
@@ -184,31 +188,40 @@ pub(crate) fn mount(
         bundle.as_os_str(),
     ];
     if let Err(err) = run_hdiutil(&args, Some(key), "attach") {
-        let _ = fs::remove_dir(&mnt);
+        let _ = place::forget(layout, id);
         return Err(err);
     }
     reject_symlink(&mnt)?;
-    if !is_mounted() {
+    if mounted_at().as_ref() != Some(&mnt) {
         return Err(crypt_err("encrypted container did not mount at mountpoint"));
     }
     let _ = fs::set_permissions(&mnt, fs::Permissions::from_mode(PRIVATE_DIR));
     Ok(mnt)
 }
 
-pub(crate) fn detach(layout: &Layout, id: &ProfileId, is_mounted: impl Fn() -> bool) -> Result<(), AppError> {
+/// Detaches profile `id`'s container wherever it is mounted (`mounted_at`: its
+/// recorded place, or the old one inside the profile folder), and removes the
+/// mount point and its record.
+pub(crate) fn detach(
+    layout: &Layout,
+    id: &ProfileId,
+    mounted_at: impl Fn() -> Option<PathBuf>,
+) -> Result<(), AppError> {
     let profile_dir = layout.profile(id);
-    let mnt = layout.vault_mount(id);
+    let legacy = layout.vault_mount(id);
     reject_symlink(&profile_dir)?;
-    reject_symlink(&mnt)?;
-    if !is_mounted() {
-        let _ = fs::remove_dir(&mnt);
-        return Ok(());
-    }
+    reject_symlink(&legacy)?;
+    let forget = || {
+        let _ = fs::remove_dir(&legacy);
+        place::forget(layout, id).map_err(|e| crypt_err(format!("cannot clear mountpoint: {}", e.kind())))
+    };
+    let Some(mnt) = mounted_at() else {
+        return forget();
+    };
     for attempt in 0..DETACH_RETRY_ATTEMPTS {
         let _ = run_hdiutil(&[OsStr::new("detach"), mnt.as_os_str()], None, "detach");
-        if !is_mounted() {
-            let _ = fs::remove_dir(&mnt);
-            return Ok(());
+        if mounted_at().is_none() {
+            return forget();
         }
         if attempt + 1 < DETACH_RETRY_ATTEMPTS {
             sleep(DETACH_RETRY_DELAY);

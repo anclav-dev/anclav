@@ -6,7 +6,8 @@ import tailwindcss from '@tailwindcss/vite'
 // The desktop app (apps/desktop) loads `dist/` in release builds and this dev
 // server (`devUrl` in tauri.conf.json) under `tauri dev`: `index.html` in its
 // main window, `browser.html` in each profile's browser window, `terminal.html` in
-// each profile's terminal window, `tray.html` in the menu bar window. Tailwind has no
+// each profile's terminal window, `tray.html` in the menu bar window, `processes.html`
+// in each profile's process window. Tailwind has no
 // config file: the theme lives in CSS (`src/styles/theme.css`).
 export default defineConfig({
   plugins: [react(), tailwindcss()],
@@ -26,6 +27,7 @@ export default defineConfig({
         browser: fileURLToPath(new URL('./browser.html', import.meta.url)),
         terminal: fileURLToPath(new URL('./terminal.html', import.meta.url)),
         tray: fileURLToPath(new URL('./tray.html', import.meta.url)),
+        processes: fileURLToPath(new URL('./processes.html', import.meta.url)),
       },
     },
   },

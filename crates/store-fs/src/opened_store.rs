@@ -128,17 +128,32 @@ impl SecretStore for Store {
 #[derive(Debug)]
 pub struct Opener {
     pub home: PathBuf,
-    pub shared_scope: bool,
     pub files: Option<PathBuf>,
     pub dirs: ProgramDirs,
     pub session: BwSession,
+    /// Where the local vault's master keys are kept, in place of the system's
+    /// storages: for tests.
+    #[cfg(test)]
+    pub keys: Option<std::sync::Arc<dyn crate::vault_crypto::MasterKeyProvider>>,
 }
 
 impl Opener {
-    pub fn open(&self, scope: &str, chosen: &SecretStoreSettings) -> Store {
+    /// The store `chosen` names for `scope`; `shared_scope`: the data directory
+    /// is a copy that still shares the scope's items with its original.
+    pub fn open(&self, scope: &str, shared_scope: bool, chosen: &SecretStoreSettings) -> Store {
         let scope = scope.to_owned();
         match chosen.kind {
             StoreKind::Keychain => {
+                #[cfg(test)]
+                if let Some(keys) = &self.keys {
+                    return Store::Keychain(LocalVault::with_backends(
+                        self.home.clone(),
+                        scope,
+                        shared_scope,
+                        keys.clone(),
+                        std::sync::Arc::new(crate::local_vault::tests::NoLegacy),
+                    ));
+                }
                 if let Some(dir) = &self.files {
                     Store::Files(FileVault::new(dir))
                 } else {
@@ -146,7 +161,7 @@ impl Opener {
                     Store::Keychain(LocalVault::open_local(
                         self.home.clone(),
                         scope,
-                        self.shared_scope,
+                        shared_scope,
                         backend,
                     ))
                 }

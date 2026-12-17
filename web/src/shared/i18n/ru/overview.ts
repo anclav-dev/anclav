@@ -191,7 +191,7 @@ export const ruOverview: Record<string, string> = {
     'Создайте или откройте рабочее пространство на {host} (не Local) и выберите {path}. При первом подключении Orca установит удалённый демон.',
   'Pick your agent in Orca. Claude Code, Codex, and OpenCode reuse /usr/local/bin and credentials from anclav. Antigravity (agy) uses Orca\'s own antigravity-acp session inside the machine and signs in once through this profile\'s browser.':
     'Выберите агента в Orca. Claude Code, Codex и OpenCode используют /usr/local/bin и учётные данные из anclav. Antigravity (agy) использует собственную сессию antigravity-acp внутри машины и один раз входит через браузер этого профиля.',
-  'Install your agent CLIs and add API keys or sign in under anclav → AI Agents. API keys stay on the host and never touch the machine disk.':
+  'Install your agent CLIs and add API keys or sign in under anclav → AI Agents. API keys stay on this computer and never touch the machine disk.':
     'Установите CLI агентов и добавьте API-ключи или выполните вход в anclav → ИИ-агенты. API-ключи остаются на этом компьютере и не попадают на диск машины.',
   'Click Open above, open Settings → Machines (or Add machine in the sidebar), and pick {host} from ~/.ssh/config, or run the CLI command above.':
     'Нажмите «Открыть» выше, откройте Settings → Machines (или Add machine на боковой панели) и выберите {host} из ~/.ssh/config, либо выполните команду CLI выше.',
@@ -205,7 +205,7 @@ export const ruOverview: Record<string, string> = {
     'Нажмите «Открыть» выше, нажмите ⌘⇧P (или откройте Server Settings) → Add SSH Server и выберите {host} из ~/.ssh/config.',
   'Open {path} on {host} (not Local), or run ssh {host} and start opencode inside {path}.':
     'Откройте {path} на {host} (не Local), либо выполните ssh {host} и запустите opencode в {path}.',
-  'OpenCode uses the models and config inside this machine while provider keys stay on the host. Any sign-in link opens in this profile\'s browser.':
+  'OpenCode uses the models and config inside this machine while provider keys stay on this computer. Any sign-in link opens in this profile\'s browser.':
     'OpenCode использует модели и конфиг внутри этой машины, а ключи провайдеров остаются на этом компьютере. Любые ссылки для входа открываются в браузере этого профиля.',
   'Install Claude Code and sign in, or add an API key or custom endpoint, under anclav → AI Agents.':
     'Установите Claude Code и выполните вход либо добавьте API-ключ или свой эндпоинт в anclav → ИИ-агенты.',
@@ -253,13 +253,8 @@ export const ruOverview: Record<string, string> = {
   'Direct': 'Напрямую',
   'Isolated': 'Изолировано',
   'Attention': 'Внимание',
-  'VM isolated · Zero host leaks': 'ВМ изолирована · утечек хоста нет',
-  'No internet access': 'Без выхода в интернет',
-  'Connects on start': 'Подключится при запуске',
   'Pinned exit mismatch': 'Несовпадение закреплённого выхода',
-  '{cores} vCPU · {ram}': '{cores} vCPU · {ram}',
   'Synced folders': 'Синхронизируемые папки',
-  'Passwords & 2FA': 'Пароли и 2FA',
   'No saved items': 'Нет сохранённых записей',
   '{n} item|{n} items': '{n} запись|{n} записи|{n} записей',
   '{n} 2FA|{n} 2FA': '{n} 2FA|{n} 2FA|{n} 2FA',
@@ -271,24 +266,17 @@ export const ruOverview: Record<string, string> = {
   'Restart to enable': 'Перезапустите для включения',
   'Unavailable on server': 'Недоступно на сервере',
   'Page waiting': 'Ожидает страница',
-  'No active ports': 'Нет активных портов',
-  '{n} listening|{n} listening': 'Слушает {n}|Слушают {n}|Слушают {n}',
-  '{n} pinned|{n} pinned': 'Закреплён {n}|Закреплены {n}|Закреплено {n}',
-  'Optional modules like AI Agents, Isolated Browser, Vault, and Device Identity are off.': 'Дополнительные модули (ИИ-агенты, Изолированный браузер, Сейф и Идентичность устройства) выключены.',
+  'Optional modules like AI Agents, Browser, Vault, and Device Identity are off.': 'Дополнительные модули (ИИ-агенты, Браузер, Сейф и Идентичность устройства) выключены.',
   'Back to hub': 'К панели',
   'Expand': 'Развернуть',
-  'Dock as drawer': 'Свернуть в панель',
-  'Host build': 'Сборка на компьютере',
+  'Minimize': 'Свернуть',
+  'Collapse to the side panel': 'Свернуть в боковую панель',
   'Profile settings': 'Настройки профиля',
   'No servers listening': 'Нет запущенных серверов',
   'Start a web server inside the machine and it appears here as a one-way 127.0.0.1 bridge.': 'Запустите веб-сервер внутри машины — он появится здесь как односторонний мост на 127.0.0.1.',
-  '{n} checks · 0 leaks': '{n} проверок · 0 утечек',
-  'Check host values': 'Проверьте данные хоста',
   'Open Browser': 'Открыть браузер',
   'Customize hub': 'Настройка панели',
   'Customize hub…': 'Настроить панель…',
-  '1-click IDE & AI manager launch strip': 'Панель запуска IDE и ИИ-менеджеров в один клик',
-  'Synced folders and host build bridge': 'Синхронизируемые папки и мост сборки хоста',
   'Quick launch, Vault & session transfer bar': 'Быстрый запуск, Сейф и перенос сессии',
   'Active module status list': 'Список статусов активных модулей',
   'Saved proxies': 'Сохранённые прокси',
@@ -326,4 +314,5 @@ export const ruOverview: Record<string, string> = {
     'CLI {name} ещё не установлен в этом профиле. Установите его, чтобы запускать прямо в терминале.',
   'Could not check whether {name} CLI is installed in this profile.':
     'Не удалось проверить, установлен ли CLI {name} в этом профиле.',
+  'Synced folders and the bridge to this computer': 'Синхронизируемые папки и мост к компьютеру',
 }

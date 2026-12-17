@@ -1,7 +1,7 @@
 /* The browser's screen as noVNC wants it: an object that behaves like an open
    WebSocket (noVNC's `RFB` takes one in place of a URL), carried by the app's
-   `view_open` channel. Nothing listens on a network: the bytes go
-   page → Tauri command → the machine's `view.sock`. */
+   `view_open` channel. Nothing listens on a network: the bytes go, raw,
+   page → Tauri command → the machine's `view.sock` and back. */
 import { api, type ViewHandle } from '~/shared/api'
 
 const OPEN = 1
@@ -9,21 +9,20 @@ const CLOSED = 3
 
 type MessageListener = ((e: { data: ArrayBuffer }) => void) | null
 
-function fromBase64(data: string): ArrayBuffer {
-  const bin = atob(data)
-  const out = new Uint8Array(bin.length)
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i)
-  return out.buffer
-}
-
 function bytesOf(data: ArrayBuffer | ArrayBufferView): Uint8Array {
   return data instanceof ArrayBuffer ? new Uint8Array(data) : new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
 }
 
-function toBase64(parts: Uint8Array[]): string {
-  let bin = ''
-  for (const bytes of parts) for (const b of bytes) bin += String.fromCharCode(b)
-  return btoa(bin)
+/** The parts as one message, in order. */
+function joined(parts: Uint8Array[]): Uint8Array {
+  if (parts.length === 1) return parts[0]!
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0))
+  let at = 0
+  for (const p of parts) {
+    out.set(p, at)
+    at += p.length
+  }
+  return out
 }
 
 /** WebSocket's shape, as much of it as noVNC reads. */
@@ -65,7 +64,7 @@ export class ViewChannel {
     const ch = new ViewChannel()
     ch.handle = await api.openView(e => {
       if (e.kind === 'data') {
-        const data = fromBase64(e.data)
+        const data = e.data
         // Behind the bytes that wait, in order.
         if (ch.listener && ch.early.length === 0) ch.listener({ data })
         else ch.early.push(data)
@@ -87,7 +86,7 @@ export class ViewChannel {
   private flush() {
     if (this.writing || this.pending.length === 0 || this.readyState !== OPEN || !this.handle) return
     this.writing = true
-    const data = toBase64(this.pending.splice(0))
+    const data = joined(this.pending.splice(0))
     this.handle.write(data).then(
       () => {
         this.writing = false

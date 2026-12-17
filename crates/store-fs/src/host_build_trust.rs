@@ -80,6 +80,7 @@ impl FsHostBuildTrustStore {
     }
 
     fn write_table(&self, table: &TrustTable) -> Result<()> {
+        crate::data_format::admit(self.layout.home())?;
         Ok(json::write(&self.file(), table)?)
     }
 }

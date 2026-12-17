@@ -51,7 +51,7 @@ fn hex_id(n: u8) -> String {
 }
 
 fn test_key(seed: u8) -> StagedTransferKey {
-    StagedTransferKey::derive_from_master(&[seed; 32], "test-scope-0001")
+    StagedTransferKey::derive_from_master(&[seed; 32], "test-scope-0001").unwrap()
 }
 
 #[derive(Debug)]

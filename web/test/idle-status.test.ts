@@ -47,7 +47,7 @@ describe('idle-status helpers', () => {
       ['sync', 'file sync'],
       ['install', 'installing'],
       ['port_forward', 'port traffic'],
-      ['host_build', 'host build'],
+      ['host_build', 'bridge to this computer'],
       ['snooze', 'snoozed'],
     ]
     for (const [reason, expected] of cases) {

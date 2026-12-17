@@ -98,6 +98,7 @@ static GUARD: std::sync::LazyLock<anclav_domain::FolderGuard> =
     std::sync::LazyLock::new(|| anclav_domain::FolderGuard {
         home: "/Users/me".into(),
         data_dir: "/Users/me/Library/Application Support/Anclav".into(),
+        personal: Vec::new(),
     });
 
 fn options(name: Option<&str>, ignore: Vec<String>) -> crate::profiles::ProjectOptions<'_> {

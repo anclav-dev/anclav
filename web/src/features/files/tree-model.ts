@@ -90,3 +90,56 @@ export function foldersTo(root: string, path: string): string[] {
 export function nameOf(path: string): string {
   return names(path).at(-1) ?? '/'
 }
+
+/** `/`, `/tmp` and the home: never renamed, deleted or moved. */
+export function isProtectedRoot(path: string, homePath: string): boolean {
+  const normHome = homePath.length > 1 && homePath.endsWith('/') ? homePath.slice(0, -1) : homePath
+  return path === '/' || path === '/tmp' || path === normHome
+}
+
+/** `~/work` of the home. */
+function workOf(homePath: string): string {
+  return `${homePath.replace(/\/$/, '')}/work`
+}
+
+/** Where projects live: `~/work`, what holds it, or a synced project's folder
+ *  (`~/work/<one of projects>`). */
+function isProjectRoot(path: string, work: string, projects: readonly string[]): boolean {
+  return within(path, work) || (parent(path) === work && projects.includes(nameOf(path)))
+}
+
+/** Whether `from` or a folder it is in is a link, up to `~/work` or what holds
+ *  it: links on the way to `~/work` are the projects' own way. */
+function linkOnTheWay(from: string, work: string, read: ReadonlyMap<string, Read>): boolean {
+  for (let at = from, up = parent(at); up && !within(at, work); at = up, up = parent(at)) {
+    const got = read.get(up)
+    const name = nameOf(at)
+    if (got && !('error' in got) && got.entries.some(e => e.name === name && e.link)) return true
+  }
+  return false
+}
+
+/** A folder that can become a project (the core refuses the rest as well):
+ *  not a root, not a project root, not a folder inside one of `~/work`'s, and
+ *  not a link or a folder reached through one (it may lead into a project). */
+export function canSyncFolder(path: string, homePath: string, projects: readonly string[],
+  read: ReadonlyMap<string, Read>): boolean {
+  const work = workOf(homePath)
+  const insideAProject = within(work, path) && parent(path) !== work
+  if (isProtectedRoot(path, homePath) || isProjectRoot(path, work, projects) || insideAProject) return false
+  return !linkOnTheWay(path, work, read)
+}
+
+/** An entry that can be renamed or deleted here (the core refuses the rest as
+ *  well): not a root, not a project root, and not one of a root's names reached
+ *  through a link (it may really be that root). Sync would carry the loss to
+ *  this computer; a project goes only by stopping its sync. */
+export function canChangeEntry(path: string, homePath: string, projects: readonly string[],
+  read: ReadonlyMap<string, Read>): boolean {
+  const work = workOf(homePath)
+  if (isProtectedRoot(path, homePath) || isProjectRoot(path, work, projects)) return false
+  const name = nameOf(path)
+  const namedAsARoot = names(work).includes(name) || projects.includes(name)
+  const above = parent(path)
+  return !(namedAsARoot && above !== null && linkOnTheWay(above, work, read))
+}

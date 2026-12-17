@@ -36,6 +36,7 @@ import { SidebarImageUpdateButton, SidebarImageUpdateRailButton } from './Sideba
 import { SidebarToggle } from './SidebarToggle'
 import { SidebarUpdateButton, SidebarUpdateRailButton } from './SidebarUpdateButton'
 import type { Tab, TabItem } from './tabs'
+import { Hint } from '~/shared/ui/hint'
 
 export function AppSidebar({ tab, selectedTab, mainTabs, bottomTabs, list, onPick, onStep, onHome,
   onNewProfile, onSwitcher, onSelectProfile, pendingTransferCount = 0, onOpenTransfer, collapsed = false, peek = false,
@@ -88,7 +89,7 @@ export function AppSidebar({ tab, selectedTab, mainTabs, bottomTabs, list, onPic
   if (look === 'rail') {
     return (
       <FoldedSidebar
-        {...{ mainTabs, bottomTabs, selectedTab, onPick, onHome, onSwitcher, onSelectProfile, pendingTransferCount, onOpenTransfer, searchKey }}
+        {...{ mainTabs, bottomTabs, selectedTab, onPick, onHome, onSwitcher, onSelectProfile, pendingTransferCount, onOpenTransfer }}
         onUnfold={unfold}
       />
     )
@@ -117,9 +118,9 @@ export function AppSidebar({ tab, selectedTab, mainTabs, bottomTabs, list, onPic
           'narrow:fixed narrow:inset-y-0 narrow:start-0 narrow:z-dialog narrow:h-dvh narrow:w-[min(18rem,85vw)] narrow:overflow-y-auto narrow:border-e narrow:border-sidebar-border narrow:bg-sidebar narrow:pt-3 narrow:transition-transform narrow:duration-popup narrow:ease-out motion-reduce:narrow:transition-none',
           menu ? 'narrow:translate-x-0' : 'narrow:-translate-x-full narrow:invisible')}>
         <div className="hidden justify-end pb-1 narrow:flex">
-          <Button variant="ghost" size="icon-sm" aria-label={t('Close the menu')} onClick={() => setMenu(false)}>
+          <IconButton variant="ghost" size="icon-sm" label={t('Close the menu')} onClick={() => setMenu(false)}>
             <XIcon aria-hidden="true" />
-          </Button>
+          </IconButton>
         </div>
         <SidebarHeader
           collapsed={collapsed}
@@ -171,7 +172,8 @@ function SidebarHeader({
       </div>
       <div data-desktop-titlebar-actions className="flex shrink-0 items-center gap-0.5">
         {onNewProfile ? (
-          <IconButton label={t('New profile')} size="icon-xs" variant="ghost-muted" onClick={onNewProfile}>
+          <IconButton label={t('New profile')} hint={t('A new profile with its own isolated machine')} action="profile.new"
+            size="icon-xs" variant="ghost-muted" onClick={onNewProfile}>
             <PlusIcon aria-hidden />
             <ShortcutHint action="profile.new" placement="overlay-bottom-end" />
           </IconButton>
@@ -236,23 +238,27 @@ function SidebarFooter({
       <SidebarUpdateButton />
       <SidebarImageUpdateButton />
       {onSwitcher ? (
-        <SidebarMenuButton className="relative" onClick={onSwitcher}>
-          <SearchIcon aria-hidden />
-          <span className="min-w-0 flex-1 truncate">{t('Search')}</span>
-          <span aria-hidden className="shrink-0 font-mono text-2xs text-sidebar-muted-foreground/80">
-            {searchKey}
-          </span>
-        </SidebarMenuButton>
+        <Hint side="right" text={t('Find a profile by name, folder or tag')}>
+          <SidebarMenuButton className="relative" onClick={onSwitcher}>
+            <SearchIcon aria-hidden />
+            <span className="min-w-0 flex-1 truncate">{t('Search')}</span>
+            <span aria-hidden className="shrink-0 font-mono text-2xs text-sidebar-muted-foreground/80">
+              {searchKey}
+            </span>
+          </SidebarMenuButton>
+        </Hint>
       ) : null}
       {pendingTransferCount > 0 && onOpenTransfer ? (
-        <SidebarMenuButton data-pending-transfer onClick={onOpenTransfer}>
-          <Dot tone="attention" aria-hidden />
-          <ArrowRightLeftIcon aria-hidden />
-          <span className="min-w-0 flex-1 truncate">{t('Session transfer')}</span>
-          <Badge size="sm" variant="secondary" className="shrink-0 tabular-nums">
-            {pendingTransferCount}
-          </Badge>
-        </SidebarMenuButton>
+        <Hint side="right" text={t('Logins from your own browser wait to be imported')}>
+          <SidebarMenuButton data-pending-transfer onClick={onOpenTransfer}>
+            <Dot tone="attention" aria-hidden />
+            <ArrowRightLeftIcon aria-hidden />
+            <span className="min-w-0 flex-1 truncate">{t('Session transfer')}</span>
+            <Badge size="sm" variant="secondary" className="shrink-0 tabular-nums">
+              {pendingTransferCount}
+            </Badge>
+          </SidebarMenuButton>
+        </Hint>
       ) : null}
       <AccountMenu items={bottomTabs} selectedTab={selectedTab} onPick={onPick} />
     </div>
@@ -270,7 +276,8 @@ function MainNav({ tab, selectedTab, mainTabs, onPick, onStep }: {
   return (
     <nav role="tablist" aria-label={t('Sections')} className="flex flex-col gap-1">
       {mainTabs.map(item => (
-        <SidebarMenuButton key={item.id} id={`tab-${item.id}`} role="tab" aria-selected={tab === item.id}
+        <Hint key={item.id} side="right" text={item.hint} action={item.action}>
+        <SidebarMenuButton id={`tab-${item.id}`} role="tab" aria-selected={tab === item.id}
           tabIndex={tab === item.id ? 0 : -1}
           isActive={selectedTab === item.id}
           onClick={() => onPick(item)}
@@ -287,6 +294,7 @@ function MainNav({ tab, selectedTab, mainTabs, onPick, onStep }: {
           <item.icon aria-hidden />
           <span>{item.label}</span>
         </SidebarMenuButton>
+        </Hint>
       ))}
     </nav>
   )
@@ -295,7 +303,7 @@ function MainNav({ tab, selectedTab, mainTabs, onPick, onStep }: {
 /** The sidebar folded to icons (`features/sidebar-rail`): Settings on a window
  *  up to ~1440 px. The App frame gives it a 56 px column (`data-sidebar-look`). */
 function FoldedSidebar({ mainTabs, bottomTabs, selectedTab, onPick, onHome, onSwitcher, onSelectProfile, pendingTransferCount,
-  onOpenTransfer, searchKey, onUnfold }: {
+  onOpenTransfer, onUnfold }: {
   mainTabs: TabItem[]
   bottomTabs: TabItem[]
   selectedTab: Tab | null
@@ -305,19 +313,19 @@ function FoldedSidebar({ mainTabs, bottomTabs, selectedTab, onPick, onHome, onSw
   onSelectProfile?: (id: string) => void
   pendingTransferCount: number
   onOpenTransfer?: () => void
-  searchKey: string
   onUnfold: () => void
 }) {
   const items: RailItem[] = mainTabs.map(item => ({
     id: `tab-${item.id}`, label: item.label, icon: <item.icon aria-hidden />, active: selectedTab === item.id,
-    onClick: () => onPick(item),
+    hint: item.hint, action: item.action, onClick: () => onPick(item),
   }))
   const searchItem: RailItem | undefined = onSwitcher
-    ? { label: `${t('Search')} (${searchKey})`, icon: <SearchIcon aria-hidden />, onClick: onSwitcher }
+    ? { label: t('Search'), hint: t('Find a profile by name, folder or tag'), action: 'switcher.open', icon: <SearchIcon aria-hidden />, onClick: onSwitcher }
     : undefined
   const transferItem: RailItem | undefined = pendingTransferCount > 0 && onOpenTransfer
     ? {
         label: `${t('Session transfer')} (${pendingTransferCount})`,
+        hint: t('Logins from your own browser wait to be imported'),
         icon: (
           <span className="relative inline-flex items-center justify-center">
             <ArrowRightLeftIcon aria-hidden />

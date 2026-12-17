@@ -89,6 +89,8 @@ impl MachineDisks for FsDisks {
     fn ensure(&self, id: &ProfileId, image: &BaseImage, size_mib: u32) -> Result<PathBuf> {
         let dir = self.layout.profile(id);
         crate::json::private_dir(&dir)?;
+        // A restore cut short left the disk aside: it goes back, never a fresh one.
+        crate::snapshots::undo_interrupted_restore(&dir)?;
         ensure_disk_file(&dir, DISK_FILE, image, size_mib, true)
     }
 

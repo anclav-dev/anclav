@@ -7,9 +7,7 @@ use std::sync::{Mutex, PoisonError};
 use anclav_app::ProfileStore;
 use anclav_domain::{Profile, ProfileId};
 use anclav_ssh::{HostEntries, IncludeLine};
-use tauri::{AppHandle, Manager};
 
-use crate::Shared;
 use crate::core::Core;
 use crate::error::{Code, CommandError, CommandResult};
 
@@ -57,6 +55,9 @@ fn write_entries(core: &Core) -> CommandResult<()> {
     if !core.cli.exists() {
         return Err(CommandError::new(Code::CliMissing).with("path", core.cli.display()));
     }
+    // The command line writes the same file: the list is read under the
+    // file's lock, so a write made from an older list never lands last.
+    let _held = anclav_store_fs::hold_ssh_entries(&core.layout)?;
     let profiles = core.profiles.list()?;
     // Pure config generation: never triggers synchronous remote SSH probes under SSH_LOCK.
     let logins = collect_logins(&profiles, |p| core.login_config(p));
@@ -73,10 +74,8 @@ pub fn refresh(core: &Core) {
     if !on {
         return;
     }
-    if core.app_translocated {
-        eprintln!(
-            "anclav: skipping ssh_config refresh while running from /AppTranslocation/ — move anclav.app to /Applications"
-        );
+    if let Err(e) = core.ensure_lasting_cli() {
+        eprintln!("anclav: ssh entries not refreshed while anclav runs from a temporary place: {e}");
         return;
     }
     if let Err(e) = write_entries(core) {
@@ -87,12 +86,26 @@ pub fn refresh(core: &Core) {
     }
 }
 
-/// [`refresh`] at the app's start, off the main thread: moving or updating the app
-/// bundle refreshes `ProxyCommand` paths immediately without blocking UI startup.
-pub fn refresh_soon(app: AppHandle) {
-    let _ = std::thread::Builder::new()
-        .name("ssh entries".into())
-        .spawn(move || refresh(&app.state::<Shared>().core));
+/// Takes the entries file out when a `ProxyCommand` in it names a command
+/// line that is gone or died with its run (`is_dead_cli`), for a run that has
+/// no lasting one to write instead; the `Include` line stays and finds nothing.
+/// `true` when it was taken out.
+pub fn take_out_dead(core: &Core) -> bool {
+    let _guard = SSH_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    let entries = entries(core);
+    let dead = entries
+        .proxy_programs()
+        .is_ok_and(|programs| programs.iter().any(|p| anclav_store_fs::is_dead_cli(p)));
+    if !dead {
+        return false;
+    }
+    match entries.remove() {
+        Ok(()) => true,
+        Err(e) => {
+            eprintln!("anclav: ssh entries naming a dead command line not removed: {e}");
+            false
+        }
+    }
 }
 
 /// Turns the setting on or off: the entries and the one line in the person's
@@ -113,9 +126,7 @@ pub fn set(core: &Core, on: bool) -> CommandResult<()> {
 
 fn ensure_enabled_with_config(core: &Core, user_ssh_config: std::path::PathBuf) -> CommandResult<()> {
     let _guard = SSH_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
-    if core.app_translocated {
-        return Err(CommandError::new(Code::ExternalApp).with("why", "appTranslocated"));
-    }
+    core.ensure_lasting_cli()?;
     let include = IncludeLine::new(user_ssh_config, &entries(core))?;
     write_entries(core)?;
     include.install()?;
@@ -127,7 +138,7 @@ fn ensure_enabled_with_config(core: &Core, user_ssh_config: std::path::PathBuf) 
 
 /// Ensures SSH host entries and `~/.ssh/config`'s `Include` line exist and are
 /// up to date, flipping `settings.ssh_config` on if currently off. Refuses
-/// while running from macOS `/AppTranslocation/`.
+/// while the command line's path is gone when this run ends.
 pub fn ensure_enabled(core: &Core) -> CommandResult<()> {
     ensure_enabled_with_config(core, IncludeLine::user_config())
 }

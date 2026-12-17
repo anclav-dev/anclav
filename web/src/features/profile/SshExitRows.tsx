@@ -11,11 +11,12 @@ import {
   api, errorMessage, type ExitInput, type ProfileDetail, type ProxyNames, type ServerView,
 } from '~/shared/api'
 import { t } from '~/shared/i18n'
+import { visibleText } from '~/shared/lib/hidden-chars'
 import { SshHostKeyStatus } from '~/shared/ssh-host-key-box'
 import {
   applyProbedHostKey, applyServerPrefill, buildSshExitInput, isSshExitFormDirty, isSshExitFormValid,
   isSshHostKeyVerified, keepsSavedSshKey, keepsSavedSshPassphrase, parseSshPort, sshEndpointKey, sshExitFormOf,
-  trustProbedHostKey, updateSshHost, updateSshPort, updateSshPrivateKey, type SshExitFormState,
+  trustProbedHostKey, updateSshHost, updateSshPort, updateSshPrivateKey, withSshKeyFile, isExpiredKeyPick, withoutKeyPick, routedServerOf, type RoutedServer, type SshExitFormState,
 } from '~/shared/ssh-exit-form'
 import { Badge } from '~/shared/ui/badge'
 import { Button } from '~/shared/ui/button'
@@ -30,8 +31,8 @@ import { VisibleText } from '~/shared/ui/visible-text'
 
 function dnsOptions(): SelectOption<ProxyNames>[] {
   return [
-    { value: 'proxy', label: t('Resolve via SSH tunnel') },
-    { value: 'host', label: t('Resolve locally') },
+    { value: 'proxy', label: t('Resolve via SSH tunnel'), tip: t('Site names are looked up on your server; your provider doesn\'t see them') },
+    { value: 'host', label: t('Resolve locally'), tip: t('Faster, but your provider sees the names of the sites') },
   ]
 }
 
@@ -104,7 +105,8 @@ function SshPrivateKeyRow({ form, keepsSaved, busy, pickingFile, onPrivateKey, o
   onPickFile: () => void
 }) {
   const placeholder = form.fromServerId
-    ? t('Using key from saved server (paste to replace)')
+    ? t('A key for tunnels only is made on save (paste to replace)')
+    : form.pickedKey ? t('Key loaded from {file} (paste to replace)', { file: visibleText(form.pickedKey.label) })
     : keepsSaved ? t('Saved key kept (paste to replace)') : '-----BEGIN OPENSSH PRIVATE KEY-----'
 
   return (
@@ -122,7 +124,7 @@ function SshPrivateKeyRow({ form, keepsSaved, busy, pickingFile, onPrivateKey, o
       {form.fromServerId && form.fromServerName ? (
         <Badge variant="quiet" className="max-w-full self-start">
           <span className="truncate">
-            <VisibleText text={t('Using key from {server} ({source})', { server: form.fromServerName, source: form.keySourceLabel ?? '' })} />
+            <VisibleText text={t('A new key for tunnels only will be allowed on {server}', { server: form.fromServerName })} />
           </span>
         </Badge>
       ) : null}
@@ -167,7 +169,7 @@ function SshPassphraseRow({ form, keepsPass, busy, setForm }: {
   )
 }
 
-function useSshExitRowsState(profile: ProfileDetail) {
+function useSshExitRowsState(profile: ProfileDetail, failure: unknown) {
   const syncKey = `${profile.id}\u0000${JSON.stringify(profile.exitView)}`
   const [syncedFor, setSyncedFor] = useState(syncKey)
   const [form, setForm] = useState<SshExitFormState>(() => sshExitFormOf(profile.exitView))
@@ -176,6 +178,7 @@ function useSshExitRowsState(profile: ProfileDetail) {
   const [prefilling, setPrefilling] = useState(false)
   const [pickingFile, setPickingFile] = useState(false)
   const [probeError, setProbeError] = useState('')
+  const [routed, setRouted] = useState<RoutedServer | null>(null)
   const [matchNote, setMatchNote] = useState(false)
   const [askLocalDns, setAskLocalDns] = useState(false)
 
@@ -184,6 +187,12 @@ function useSshExitRowsState(profile: ProfileDetail) {
     setForm(sshExitFormOf(profile.exitView))
     setProbeError('')
     setMatchNote(false)
+  }
+  // A save refused because the picked key file expired: ask for the file again.
+  const [seenFailure, setSeenFailure] = useState<unknown>(null)
+  if (failure !== seenFailure) {
+    setSeenFailure(failure)
+    if (isExpiredKeyPick(failure)) setForm(withoutKeyPick)
   }
 
   useEffect(() => {
@@ -213,8 +222,8 @@ function useSshExitRowsState(profile: ProfileDetail) {
     setPickingFile(true)
     setProbeError('')
     try {
-      const content = await api.pickSshExitKeyFile()
-      if (content !== null) setForm(curr => updateSshPrivateKey(curr, content))
+      const picked = await api.pickSshExitKeyFile()
+      if (picked !== null) setForm(curr => withSshKeyFile(curr, picked))
     } catch (e: unknown) {
       setProbeError(errorMessage(e))
     } finally {
@@ -230,13 +239,14 @@ function useSshExitRowsState(profile: ProfileDetail) {
     setProbeError('')
     setMatchNote(false)
     try {
-      const probed = await api.probeSshExitHostKey(form.host.trim(), port)
+      const probed = await api.probeSshExitHostKey(form.host.trim(), port, { profileId: profile.id })
       setForm(curr => {
         const res = applyProbedHostKey(curr, probed, probedFor)
         if (res.alreadyMatched) setMatchNote(true)
         return res.form
       })
     } catch (e: unknown) {
+      setRouted(routedServerOf(e))
       setProbeError(errorMessage(e))
     } finally {
       setProbing(false)
@@ -244,17 +254,19 @@ function useSshExitRowsState(profile: ProfileDetail) {
   }
 
   return {
-    form, setForm, servers, probing, prefilling, pickingFile, probeError, setProbeError,
+    form, setForm, servers, probing, prefilling, pickingFile, probeError, setProbeError, routed,
     matchNote, setMatchNote, askLocalDns, setAskLocalDns, pickServer, pickKeyFile, probeHostKey,
   }
 }
 
-export function SshExitRows({ profile, busy, onSave }: {
+export function SshExitRows({ profile, busy, failure, onSave }: {
   profile: ProfileDetail
   busy: boolean
+  /** The section's last failure: an expired key pick clears the pick. */
+  failure: unknown
   onSave: (input: ExitInput) => void
 }) {
-  const st = useSshExitRowsState(profile)
+  const st = useSshExitRowsState(profile, failure)
   const saved = profile.exitView
   const canProbe = Boolean(st.form.host.trim() && parseSshPort(st.form.port) !== null)
   const verified = isSshHostKeyVerified(st.form)
@@ -283,6 +295,7 @@ export function SshExitRows({ profile, busy, onSave }: {
       <SettingsRow title={t('Host key')} icon={<ShieldCheckIcon />}
         status={(
           <SshHostKeyStatus form={st.form} error={st.probeError} matchNote={st.matchNote} disabled={busy}
+            routed={st.routed} onUseServer={id => { void st.pickServer(id) }}
             onTrust={() => { st.setMatchNote(false); st.setForm(c => trustProbedHostKey(c)) }} />
         )}
         control={(

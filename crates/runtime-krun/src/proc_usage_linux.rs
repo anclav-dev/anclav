@@ -1,9 +1,10 @@
 //! Linux process resource usage from `/proc/<pid>/stat`, `/proc/<pid>/status`,
-//! and `/proc/stat`: resident set size (`VmRSS`), CPU time (`utime + stime`),
-//! and process start time (`btime + starttime`). Zero `unsafe`.
+//! and `/proc/uptime`: resident set size (`VmRSS`), CPU time (`utime + stime`),
+//! and process start time (now less the time since `starttime`, to a tick: the
+//! boot time `/proc/stat` gives is whole seconds). Zero `unsafe`.
 
 use std::fs;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime};
 
 /// Linux userspace clock ticks per second (`USER_HZ` on Linux `aarch64`/`x86_64`).
 const USER_HZ: u64 = 100;
@@ -27,11 +28,10 @@ pub fn of(pid: u32) -> Option<ProcessUsage> {
     let (cpu_ticks, start_ticks) = parse_stat_ticks(&stat)?;
     let status = fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
     let footprint = parse_vm_rss_bytes(&status).unwrap_or(0);
-    let started = boot_time_secs().map(|btime| {
-        let start_secs = start_ticks / USER_HZ;
-        let rem_nanos = (start_ticks % USER_HZ).saturating_mul(NANOS_PER_TICK);
-        UNIX_EPOCH + Duration::from_secs(btime.saturating_add(start_secs)) + Duration::from_nanos(rem_nanos)
-    });
+    let since_boot = Duration::from_nanos(start_ticks.saturating_mul(NANOS_PER_TICK));
+    let started = uptime()
+        .and_then(|up| up.checked_sub(since_boot))
+        .and_then(|running| SystemTime::now().checked_sub(running));
     Some(ProcessUsage {
         footprint,
         cpu: Duration::from_nanos(cpu_ticks.saturating_mul(NANOS_PER_TICK)),
@@ -63,14 +63,16 @@ fn parse_vm_rss_bytes(status: &str) -> Option<u64> {
         .map(|kib| kib.saturating_mul(KIB))
 }
 
-fn boot_time_secs() -> Option<u64> {
-    let stat = fs::read_to_string("/proc/stat").ok()?;
-    stat.lines()
-        .find(|line| line.starts_with("btime "))?
-        .split_whitespace()
-        .nth(1)?
-        .parse()
-        .ok()
+/// Time since boot, to the hundredth of a second `/proc/uptime` gives.
+fn uptime() -> Option<Duration> {
+    let text = fs::read_to_string("/proc/uptime").ok()?;
+    parse_uptime(&text)
+}
+
+fn parse_uptime(text: &str) -> Option<Duration> {
+    let (secs, frac) = text.split_whitespace().next()?.split_once('.')?;
+    let hundredths: u64 = frac.get(..2)?.parse().ok()?;
+    Some(Duration::from_secs(secs.parse().ok()?) + Duration::from_millis(hundredths * 10))
 }
 
 #[cfg(test)]
@@ -81,6 +83,15 @@ mod tests {
     fn parses_stat_with_parens_and_spaces_in_comm() {
         let line = "42 (anclav (vmm) 1) S 1 42 42 0 -1 4194304 10 0 0 0 120 35 0 0 20 0 4 0 98765 0 0\n";
         assert_eq!(parse_stat_ticks(line), Some((155, 98765)));
+    }
+
+    #[test]
+    fn parses_uptime_to_the_hundredth() {
+        assert_eq!(
+            parse_uptime("350735.47 234388.90\n"),
+            Some(Duration::from_millis(350_735_470))
+        );
+        assert_eq!(parse_uptime("garbage"), None);
     }
 
     #[test]

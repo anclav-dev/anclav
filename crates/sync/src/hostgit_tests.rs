@@ -156,3 +156,16 @@ fn ask_drains_large_git_config_output_without_pipe_deadlock() {
     let settings = ask(&g, &project.join(".git"));
     assert!(settings.len() >= 1000, "got {} settings", settings.len());
 }
+
+#[test]
+fn git_is_looked_for_in_fixed_places_only_never_on_the_path() {
+    let fixed = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"];
+    for dir in ProgramDirs::fixed().dirs() {
+        assert!(dir.is_absolute(), "{}", dir.display());
+        assert!(
+            fixed.iter().any(|f| dir == Path::new(f)) || dir.ends_with("usr/bin"),
+            "{}",
+            dir.display()
+        );
+    }
+}

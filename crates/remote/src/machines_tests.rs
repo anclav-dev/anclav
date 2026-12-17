@@ -6,14 +6,10 @@ use std::os::unix::net::UnixListener;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use anclav_app::{
-    AdapterError, JournalPage, MachineReach, MachineRuntime, MachineState, ProfileLock, ProfileStore,
-    RequestJournal, RuntimeStatus, SecretVault, ServerStore, ServerVault, UnreadableProfile,
-};
+use anclav_app::{JournalPage, MachineReach, MachineRuntime, RequestJournal, RuntimeStatus};
 use anclav_domain::{
-    Device, JournalBody, JournalEntry, JournalRow, KeyName, Location, Outcome, Profile, ProfileId,
-    ProfileSecrets, Server, ServerHost, ServerId, ServerKey, ServerName, ServerSecrets, ServerUser, Usage,
-    VaultId,
+    Device, JournalBody, JournalEntry, JournalRow, KeyName, Location, Outcome, Profile, ProfileId, Server,
+    ServerHost, ServerId, ServerKey, ServerName, ServerUser, Usage,
 };
 use anclav_vmm_protocol::{
     CONTROL_SOCKET, CONTROL_VERSION, ControlRequest, ControlResponse, Phase, SSH_SOCKET, SYNC_SOCKET,
@@ -24,76 +20,9 @@ use rand::SeedableRng;
 use super::{FORWARDED, RemoteMachines};
 use crate::SshRemote;
 
-type PortResult<T> = Result<T, AdapterError>;
+pub(crate) use super::fakes::{EmptyVault, OneProfile, OneServer, TestMachines};
 
-struct OneProfile(Profile);
-impl ProfileStore for OneProfile {
-    fn list(&self) -> PortResult<Vec<Profile>> {
-        Ok(vec![self.0.clone()])
-    }
-    fn unreadable(&self) -> PortResult<Vec<UnreadableProfile>> {
-        Ok(Vec::new())
-    }
-    fn load(&self, id: &ProfileId) -> PortResult<Option<Profile>> {
-        Ok((id == &self.0.id).then(|| self.0.clone()))
-    }
-    fn save(&self, _: &Profile) -> PortResult<()> {
-        unreachable!()
-    }
-    fn create(&self, _: &Profile) -> PortResult<bool> {
-        unreachable!()
-    }
-    fn lock(&self, _: &ProfileId) -> PortResult<ProfileLock> {
-        Ok(ProfileLock::new(()))
-    }
-    fn delete(&self, _: &ProfileId) -> PortResult<()> {
-        unreachable!()
-    }
-    fn state(&self, _: &ProfileId) -> PortResult<MachineState> {
-        Ok(MachineState::default())
-    }
-    fn set_state(&self, _: &ProfileId, _: &MachineState) -> PortResult<()> {
-        Ok(())
-    }
-}
-
-struct OneServer(Server);
-impl ServerStore for OneServer {
-    fn list(&self) -> PortResult<Vec<Server>> {
-        Ok(vec![self.0.clone()])
-    }
-    fn save(&self, _: &Server) -> PortResult<()> {
-        unreachable!()
-    }
-    fn delete(&self, _: &ServerId) -> PortResult<()> {
-        unreachable!()
-    }
-}
-
-struct EmptyVault;
-impl ServerVault for EmptyVault {
-    fn get(&self, _: &ServerId) -> PortResult<ServerSecrets> {
-        Ok(ServerSecrets::default())
-    }
-    fn set(&self, _: &ServerId, _: &ServerSecrets) -> PortResult<()> {
-        unreachable!()
-    }
-}
-impl SecretVault for EmptyVault {
-    fn get(&self, _: &VaultId) -> PortResult<ProfileSecrets> {
-        Ok(ProfileSecrets::default())
-    }
-    fn set(&self, _: &VaultId, _: &ProfileSecrets) -> PortResult<()> {
-        unreachable!()
-    }
-    fn keys(&self) -> PortResult<Vec<VaultId>> {
-        Ok(Vec::new())
-    }
-}
-
-type TestMachines = RemoteMachines<OneProfile, OneServer, EmptyVault>;
-
-fn fixture(
+pub(crate) fn fixture(
     seed: u64,
     customize: impl FnOnce(&mut Profile),
 ) -> (tempfile::TempDir, ServerId, ProfileId, TestMachines) {
@@ -107,7 +36,7 @@ fn fixture(
         ServerUser::try_from("u").unwrap(),
         ServerKey::Own(KeyName::try_from("id_ed25519").unwrap()),
     );
-    let device = Device::generate(&mut rand::rngs::StdRng::seed_from_u64(seed));
+    let device = Device::generate(&mut rand::rngs::StdRng::seed_from_u64(seed), "");
     let mut profile: Profile = serde_json::from_value(serde_json::json!({
         "id": "work", "name": "Work", "device": device,
         "resources": anclav_domain::Resources::default(), "device_revision": 1,
@@ -180,6 +109,8 @@ fn status_fast_path_reads_control_socket_without_invoking_ssh() {
                 memory_given_back: 0,
                 ports: vec![],
                 idle: None,
+                browser_tabs: 0,
+                browser_unused_ms: None,
             },
         };
         let mut out = serde_json::to_vec(&answer).unwrap();
@@ -275,6 +206,8 @@ fn cli_with_state_root_never_spawns_sync_on_status_and_reads_unsynced_state() {
                 memory_given_back: 0,
                 ports: vec![],
                 idle: None,
+                browser_tabs: 0,
+                browser_unused_ms: None,
             },
         };
         let mut out = serde_json::to_vec(&answer).unwrap();

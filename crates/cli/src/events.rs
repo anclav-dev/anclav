@@ -1,7 +1,7 @@
 //! `anclav events <profile> [--limit N]`: reads the profile's machine lifecycle
 //! and security events (ADR 0026) newest-first.
 
-use anclav_domain::{EventKind, MachineEvent, ProfileId, redact};
+use anclav_domain::{EventKind, MachineEvent, ProfileId, UtcDateTime, redacted_shown};
 use anyhow::Result;
 use clap::Args;
 
@@ -9,9 +9,6 @@ use crate::ctx::Ctx;
 
 /// Default number of recent events printed when `--limit` is omitted.
 const DEFAULT_LIMIT: usize = 30;
-const SECS_PER_DAY: i64 = 86_400;
-const SECS_PER_HOUR: i64 = 3_600;
-const SECS_PER_MIN: i64 = 60;
 
 #[derive(Args, Debug)]
 pub struct EventsArgs {
@@ -41,12 +38,17 @@ pub(crate) fn format_event(event: &MachineEvent) -> String {
     let kind = kind_str(event.kind);
     let mut summary = Vec::new();
     for (k, v) in &event.facts {
-        summary.push(format!("{}={}", sanitize(k), sanitize(v)));
+        summary.push(format!("{}={}", redacted_shown(k), redacted_shown(v)));
     }
     if event.count > 1 {
         summary.push(format!("x{}", event.count));
     }
-    if let Some(detail) = event.detail.as_deref().map(sanitize).filter(|s| !s.is_empty()) {
+    if let Some(detail) = event
+        .detail
+        .as_deref()
+        .map(redacted_shown)
+        .filter(|s| !s.is_empty())
+    {
         summary.push(detail);
     }
     if summary.is_empty() {
@@ -89,43 +91,13 @@ pub(crate) const fn kind_str(kind: EventKind) -> &'static str {
     }
 }
 
-/// Formats Unix epoch seconds as `YYYY-MM-DD HH:MM:SSZ` (UTC) using Howard
-/// Hinnant's civil-from-days algorithm without external date-time crates.
+/// Formats Unix epoch seconds as `YYYY-MM-DD HH:MM:SSZ` (UTC).
 pub(crate) fn format_utc_timestamp(epoch_secs: u64) -> String {
-    let secs = i64::try_from(epoch_secs).unwrap_or(i64::MAX);
-    let days = secs.div_euclid(SECS_PER_DAY);
-    let tod = secs.rem_euclid(SECS_PER_DAY);
-    let hour = tod / SECS_PER_HOUR;
-    let minute = (tod % SECS_PER_HOUR) / SECS_PER_MIN;
-    let second = tod % SECS_PER_MIN;
-
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = y + i64::from(month <= 2);
-
-    format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}:{second:02}Z")
-}
-
-fn sanitize(text: &str) -> String {
-    redact(text)
-        .chars()
-        .map(|c| {
-            if c.is_control() || matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}') {
-                ' '
-            } else {
-                c
-            }
-        })
-        .collect::<String>()
-        .trim()
-        .to_owned()
+    let dt = UtcDateTime::from_unix_u64(epoch_secs);
+    format!(
+        "{:04}-{:02}-{:02} {:02}:{:02}:{:02}Z",
+        dt.year, dt.month, dt.day, dt.hour, dt.minute, dt.second
+    )
 }
 
 #[cfg(test)]

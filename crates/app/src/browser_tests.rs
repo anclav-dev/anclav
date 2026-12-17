@@ -5,7 +5,7 @@ use rand::SeedableRng;
 use rand::rngs::StdRng;
 
 use super::*;
-use crate::fakes::{FakeDisks, FakeHost, FakeImages, FakeKeys, FakeRuntime, FakeStore, FakeVault};
+use crate::fakes::{FakeDisks, FakeHost, FakeImages, FakeKeys, FakeRuntime, FakeStore, FakeVault, running};
 use crate::machines::MachineService;
 use crate::ports::BaseImage;
 use crate::profiles::ProfileService;
@@ -62,6 +62,7 @@ fn the_browser_opens_with_the_profiles_device_and_an_old_profile_gets_one_once()
         font_disk,
         udp,
         tab_discard_minutes,
+        ..
     }) = runtime.last_browser(&p.id)
     else {
         panic!("no open");
@@ -100,7 +101,7 @@ fn a_setting_is_kept_and_waits_for_the_browsers_next_start() {
     let svc = BrowserService::new(&store, &runtime, &FakeImages);
     let mut rng = StdRng::seed_from_u64(2);
     svc.open(&p.id, None, &mut rng).unwrap();
-    runtime.set_browser(Some(BrowserStatus::Running { opened: 0, run: 1 }));
+    runtime.set_browser(Some(running(1)));
     assert!(!svc.changed_since_start(&p.id).unwrap());
     let before = p.browser.clone().unwrap();
     let other = *SCREENS.iter().find(|s| **s != before.screen()).unwrap();
@@ -163,7 +164,7 @@ fn cookies_go_out_to_a_file_and_back_in_and_only_with_the_browser_closed() {
     svc.clear_data(&p.id, &ClearKind::ALL).unwrap();
     assert_eq!(svc.export_cookies(&p.id, CookieFormat::Json).unwrap().cookies, 0);
     svc.import_cookies(&p.id, file).unwrap();
-    runtime.set_browser(Some(BrowserStatus::Running { opened: 0, run: 1 }));
+    runtime.set_browser(Some(running(1)));
     assert_eq!(
         svc.export_cookies(&p.id, CookieFormat::Json).unwrap().cookies,
         1,

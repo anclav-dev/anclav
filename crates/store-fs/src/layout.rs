@@ -61,12 +61,19 @@ impl Layout {
     }
 
     /// Where no project folder may be (see [`FolderGuard`]): the person's home from
-    /// the user database and this data directory, wherever `ANCLAV_HOME` put it.
+    /// the user database, this data directory, wherever `ANCLAV_HOME` put it, and
+    /// the person's own folders as their system names them.
     pub fn folder_guard(&self) -> io::Result<FolderGuard> {
         let canonical = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_owned());
+        let home = canonical(&database_home()?);
+        let personal = crate::user_dirs::personal_folders(&home)
+            .iter()
+            .map(|p| canonical(p))
+            .collect();
         Ok(FolderGuard {
-            home: canonical(&database_home()?),
             data_dir: canonical(&self.home),
+            home,
+            personal,
         })
     }
 
@@ -128,7 +135,8 @@ impl Layout {
     pub fn vault_bundle(&self, id: &ProfileId) -> PathBuf {
         self.profile(id).join(crate::local_crypt::VAULT_BUNDLE)
     }
-    /// Mountpoint for an encrypted local profile's sparsebundle while its VM runs.
+    /// Mountpoint for an encrypted local profile's container while its VM runs (on
+    /// macOS only that of a machine an older version started: see `local_crypt_place`).
     pub fn vault_mount(&self, id: &ProfileId) -> PathBuf {
         self.profile(id).join(crate::local_crypt::MOUNT_DIR)
     }
@@ -148,6 +156,19 @@ impl Layout {
     pub fn lock(&self, id: &ProfileId) -> PathBuf {
         self.locks().join(format!("{}.lock", id.as_str()))
     }
+    /// Held while the machine of profile `id` starts (ids have no dots, so it
+    /// never names another profile's lock).
+    pub fn machine_lock(&self, id: &ProfileId) -> PathBuf {
+        self.locks().join(format!("{}.machine.lock", id.as_str()))
+    }
+    /// Held while profile `id`'s events change, and while its folder goes.
+    pub fn events_lock(&self, id: &ProfileId) -> PathBuf {
+        self.locks().join(format!("{}.events.lock", id.as_str()))
+    }
+    /// Held by the session that made disposable profile `id`.
+    pub fn lease(&self, id: &ProfileId) -> PathBuf {
+        self.locks().join(format!("{}.session.lock", id.as_str()))
+    }
     pub fn runs(&self) -> PathBuf {
         self.home.join("run")
     }
@@ -158,6 +179,11 @@ impl Layout {
     /// The ssh `Host` entries for agent apps (Settings → SSH for agent apps).
     pub fn ssh_entries(&self) -> PathBuf {
         self.home.join("ssh_config")
+    }
+    /// The launcher other programs keep for the command line when this run's own
+    /// path is gone when it ends (an `AppImage`'s mount): see `stable_cli`.
+    pub fn cli_launcher(&self) -> PathBuf {
+        self.home.join("cli")
     }
     /// The scripts (and greetings) the system's Terminal runs for «Open in Terminal».
     pub fn terminal_scripts(&self) -> PathBuf {
@@ -173,13 +199,15 @@ impl Layout {
         self.runs().join(short_name(id.as_str()))
     }
 
-    /// A folder to bind as a project, as its real path (links resolved): it must
+    /// A folder to bind as a project, as its real path (links resolved, each name
+    /// as the disk spells it, so one folder reads alike however it was typed): it must
     /// exist, be a folder, neither lie inside the data directory nor hold it, and pass
     /// the general rule ([`FolderGuard`]: not the home or above, not in its hidden
     /// folders or `~/Library`).
     pub fn project_folder(&self, folder: &Path) -> Result<PathBuf, ProjectFolderError> {
         let real = folder
             .canonicalize()
+            .map(|real| crate::disk_names::as_on_disk(&real))
             .map_err(|e| ProjectFolderError::Missing(folder.to_owned(), e))?;
         if !real.is_dir() {
             return Err(ProjectFolderError::NotAFolder(real));
@@ -246,6 +274,12 @@ mod tests {
         std::fs::write(code.join("file"), "").unwrap();
         let l = Layout::new(&data);
         assert_eq!(l.project_folder(&code.join("../code")).unwrap(), code);
+        // Typed in another case on a volume that ignores it: the same folder,
+        // spelled alike, so two projects cannot share it.
+        let other = root.join("CODE");
+        if other.exists() {
+            assert_eq!(l.project_folder(&other).unwrap(), code);
+        }
         for refused in [
             data.join("inside"),
             root.clone(),

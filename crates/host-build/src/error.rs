@@ -36,8 +36,8 @@ pub enum HostBuildError {
     #[error("invalid sandbox path {path}: {reason}")]
     InvalidSandboxPath { path: PathBuf, reason: &'static str },
 
-    /// Requested build tool is not on the host allowlist or could not be found.
-    #[error("unsupported or missing build tool: {tool}")]
+    /// The program is not one of the computer's developer tools.
+    #[error("not a developer tool on this computer: {tool}")]
     UnsupportedTool { tool: String },
 
     /// A build argument or project name violated input validation rules.
@@ -58,6 +58,10 @@ pub enum HostBuildError {
         digest: String,
         changed_scripts: Vec<String>,
     },
+
+    /// The run was ended by [`crate::BuildRequest::stop`].
+    #[error("stopped: host builds were turned off")]
+    Stopped,
 
     /// Requested operation requires Full host bridge mode.
     #[error("{reason}")]

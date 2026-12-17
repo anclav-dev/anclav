@@ -68,6 +68,7 @@ fn live_wal_snapshot_reads_uncheckpointed_cookies_without_copying_shm_and_cleans
             }])
             .to_string()
         )
+        .unwrap()
     );
     let Some(_) = run_sqlite(&db, &["-bail"], &setup) else {
         eprintln!("no sqlite3 here: skipped");
@@ -94,6 +95,7 @@ fn live_wal_snapshot_reads_uncheckpointed_cookies_without_copying_shm_and_cleans
             }])
             .to_string()
         )
+        .unwrap()
     );
     writer_in.write_all(second.as_bytes()).unwrap();
     writer_in.flush().unwrap();
@@ -160,6 +162,7 @@ fn wal_snapshot_succeeds_when_source_has_wal_but_no_shm() {
             }])
             .to_string()
         )
+        .unwrap()
     );
     let Some(_) = run_sqlite(&db, &["-bail"], &setup) else {
         eprintln!("no sqlite3 here: skipped");

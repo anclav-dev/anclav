@@ -12,10 +12,6 @@ use serde::Serialize;
 use crate::error::{Code, CommandError};
 use crate::error_codes::fault;
 
-/// Finder's «reveal»: `open -R` selects the target in its folder and never
-/// opens it, so a folder named `*.app` does not launch.
-const OPEN: &str = "/usr/bin/open";
-
 /// Where a project's sync is, in the words the page shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -209,11 +205,31 @@ pub fn reveal_target(
     Ok(target)
 }
 
-/// Shows `target` selected in Finder.
+/// Shows `target` in the system's file manager and never opens it. macOS:
+/// Finder's «reveal» (`open -R` selects it in its folder, so a folder named
+/// `*.app` does not launch). Elsewhere: the folder that holds it, through
+/// `xdg-open`, so a file is never handed to the application for its type.
 pub fn reveal_command(target: &Path) -> Command {
-    let mut open = Command::new(OPEN);
-    open.arg("-R").arg(target);
-    open
+    #[cfg(target_os = "macos")]
+    {
+        let mut open = Command::new("/usr/bin/open");
+        open.arg("-R").arg(target);
+        open
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let mut open = crate::host_program::command("xdg-open");
+        open.arg(target.parent().unwrap_or(target));
+        open
+    }
+}
+
+/// [`reveal_command`] started for the person, without waiting for a file
+/// manager to close ([`crate::host_program::launch`]).
+pub fn reveal(target: &Path) -> Result<(), CommandError> {
+    crate::host_program::launch(reveal_command(target), || {
+        CommandError::new(Code::FinderFailed).with("detail", format!("could not show {}", target.display()))
+    })
 }
 
 #[cfg(test)]

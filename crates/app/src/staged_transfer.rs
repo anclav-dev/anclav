@@ -3,7 +3,6 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::fmt::Write as _;
 
 use anclav_domain::{BrowserOs, LanguageTag, Languages, Timezone, screens_of, zone_place};
 use rand::Rng;
@@ -72,19 +71,14 @@ impl fmt::Debug for StagedTransfer {
 
 /// Returns true iff `id` is a strict 32-char lowercase hex transfer identifier.
 pub fn is_valid_transfer_id(id: &str) -> bool {
-    id.len() == STAGED_TRANSFER_ID_HEX_LEN
-        && id.bytes().all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
+    id.len() == STAGED_TRANSFER_ID_HEX_LEN && anclav_domain::is_lower_hex(id)
 }
 
 /// Draws a 128-bit CSPRNG lowercase hex identifier for a staged transfer.
 pub fn generate_transfer_id(rng: &mut impl Rng) -> String {
     let mut bytes = [0u8; TRANSFER_ID_BYTES];
     rng.fill_bytes(&mut bytes);
-    let mut out = String::with_capacity(STAGED_TRANSFER_ID_HEX_LEN);
-    for b in bytes {
-        let _ = write!(out, "{b:02x}");
-    }
-    out
+    anclav_domain::hex_encode(&bytes)
 }
 
 /// Returns true once a staged transfer has passed its 15-minute TTL.

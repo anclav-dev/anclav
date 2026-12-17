@@ -96,3 +96,41 @@ fn rejects_zipslip_and_unsafe_archive_paths() {
         Err(AddonError::UnsafeArchive)
     );
 }
+
+#[test]
+fn the_gecko_id_is_read_as_the_browser_knows_it_and_never_as_a_pattern() {
+    let id = |json: &str| manifest_gecko_id(json.as_bytes());
+    let named = r#"{"browser_specific_settings": {"gecko": {"id": "uBlock0@raymondhill.net"}}}"#;
+    assert_eq!(id(named).as_deref(), Some("uBlock0@raymondhill.net"));
+    let older = r#"{"applications": {"gecko": {"id": "{d10d0bf8-f5b5-c8b4-a8b2-2b9879e08c5d}"}}}"#;
+    assert_eq!(
+        id(older).as_deref(),
+        Some("{d10d0bf8-f5b5-c8b4-a8b2-2b9879e08c5d}")
+    );
+    for refused in [
+        r#"{"name": "no id"}"#,
+        r#"{"browser_specific_settings": {"gecko": {"id": "*"}}}"#,
+        r#"{"browser_specific_settings": {"gecko": {"id": "a@b\"c"}}}"#,
+        r#"{"browser_specific_settings": {"gecko": {"id": "plain"}}}"#,
+        r#"{"browser_specific_settings": {"gecko": {"id": "{not-a-uuid}"}}}"#,
+        "not json",
+    ] {
+        assert_eq!(id(refused), None, "{refused}");
+    }
+}
+
+#[test]
+fn our_own_extensions_ids_are_refused_for_an_add_on() {
+    for id in [
+        crate::TAB_LIST_ID,
+        "Tab-List@localhost",
+        "tab-sleeper@localhost",
+        "TAB-SLEEPER@LOCALHOST",
+    ] {
+        let manifest = format!(
+            r#"{{"name":"x","version":"1","browser_specific_settings":{{"gecko":{{"id":"{id}"}}}}}}"#
+        );
+        let parsed = parse_manifest(manifest.as_bytes(), None, &"a".repeat(64));
+        assert!(matches!(parsed, Err(AddonError::BadId)), "{id}");
+    }
+}

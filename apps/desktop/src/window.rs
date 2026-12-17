@@ -144,22 +144,34 @@ fn own_page(url: &Url) -> bool {
 }
 
 /// Keeps the page's full-screen mark in step with the window; the browser and
-/// terminal windows go with the main one.
+/// terminal windows go with the main one. The main window or the tray coming
+/// to the front asks the servers about their machines again.
 pub fn on_window_event(window: &Window, event: &WindowEvent) {
+    if let WindowEvent::Focused(true) = event
+        && (window.label() == MAIN || window.label() == crate::tray::LABEL)
+    {
+        crate::server_poll::on_focus(window.app_handle());
+    }
     if window.label() == crate::tray::LABEL {
         crate::tray::on_window_event(window, event);
         return;
     }
     if window.label() != MAIN {
-        if !crate::terminal_window::on_window_event(window, event) {
+        if !crate::terminal_window::on_window_event(window, event)
+            && !crate::process_window::on_window_event(window, event)
+        {
             crate::browser_window::on_window_event(window, event);
         }
         return;
     }
     if let WindowEvent::Destroyed = event {
-        crate::browser_window::close_all(window.app_handle());
+        // The menu bar window is kept hidden between opens; with the main
+        // window gone it goes too, so the app quits as it did.
+        crate::tray::free(window.app_handle());
+        crate::browser_window::end_all(window.app_handle());
         crate::browser_window::close_embedded(window.app_handle());
         crate::terminal_window::close_all(window.app_handle());
+        crate::process_window::close_all(window.app_handle());
     }
     if let WindowEvent::Resized(_) = event
         && let (Ok(full), Some(webview)) = (
@@ -172,7 +184,7 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
 }
 
 /// The script that sets or clears the page's full-screen mark.
-fn fullscreen_js(full: bool) -> &'static str {
+pub(crate) fn fullscreen_js(full: bool) -> &'static str {
     if full {
         "document.documentElement.setAttribute('data-fullscreen', '')"
     } else {
@@ -180,12 +192,16 @@ fn fullscreen_js(full: bool) -> &'static str {
     }
 }
 
+/// macOS: the window buttons' offset from the window's top-left corner,
+/// centred in a page's 44 px header row (the main window's, a browser
+/// window's title bar).
+#[cfg(target_os = "macos")]
+pub const TRAFFIC_LIGHTS: tauri::LogicalPosition<f64> = tauri::LogicalPosition::new(16.0, 22.0);
+
 /// macOS: no title bar and no title; the window buttons centred in the page's
 /// 44 px header row.
 #[cfg(target_os = "macos")]
 fn frame(builder: WebviewWindowBuilder<'_, Wry, AppHandle>) -> WebviewWindowBuilder<'_, Wry, AppHandle> {
-    /// The buttons' offset from the window's top-left corner.
-    const TRAFFIC_LIGHTS: tauri::LogicalPosition<f64> = tauri::LogicalPosition::new(16.0, 22.0);
     builder
         .title_bar_style(tauri::TitleBarStyle::Overlay)
         .hidden_title(true)

@@ -76,14 +76,14 @@ export function ContextMenuHost({ openLink }: { openLink?: (url: string) => void
     }
     if (item.checked !== undefined) {
       return (
-        <MenuCheckboxItem key={`${i}:${item.label}`} checked={item.checked} disabled={item.disabled}
+        <MenuCheckboxItem key={`${i}:${item.label}`} checked={item.checked} disabled={item.disabled} hint={item.hint}
           onCheckedChange={() => { setOpen(null); item.run() }}>
           <span className="block truncate">{item.label}</span>
         </MenuCheckboxItem>
       )
     }
     return (
-      <MenuItem key={`${i}:${item.label}`} disabled={item.disabled}
+      <MenuItem key={`${i}:${item.label}`} disabled={item.disabled} hint={item.hint}
         variant={item.danger ? 'destructive' : 'default'}
         onClick={() => { setOpen(null); item.run() }}>
         <span className="min-w-0 flex-1 truncate">{item.label}</span>

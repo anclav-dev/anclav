@@ -3,9 +3,14 @@
 //!
 //! Pure domain module: no clock, no I/O, no `unsafe`. Callers pass `unix_secs`.
 
+use data_encoding::BASE32_NOPAD;
+use hmac::Hmac;
+use sha1::Sha1;
+use sha2::{Sha256, Sha512};
 use zeroize::Zeroizing;
 
-use crate::crypto_primitives::{hmac_sha1, hmac_sha256, hmac_sha512};
+use crate::crypto::hmac_digest;
+use crate::hex_util::strict_percent_decode_zeroizing;
 use crate::profile_vault::{ProfileVaultError, VAULT_TOTP_MAX};
 
 /// Default TOTP code length (6 digits).
@@ -79,14 +84,18 @@ pub fn parse_totp(raw: &str) -> Result<TotpConfig, ProfileVaultError> {
 }
 
 /// Computes the RFC 6238 TOTP code for `config` at `unix_secs`.
-pub fn generate_totp(config: &TotpConfig, unix_secs: u64) -> TotpCode {
+///
+/// HMAC takes a key of any length, so the error never happens in practice;
+/// it is there so a failure can never read as a valid-looking `000000`.
+pub fn generate_totp(config: &TotpConfig, unix_secs: u64) -> Result<TotpCode, ProfileVaultError> {
     let period = config.period.max(1);
     let counter = (unix_secs / period).to_be_bytes();
-    let truncated = match config.algorithm {
-        TotpAlgorithm::Sha1 => dynamic_truncate(&hmac_sha1(&config.secret, &counter)),
-        TotpAlgorithm::Sha256 => dynamic_truncate(&hmac_sha256(&config.secret, &counter)),
-        TotpAlgorithm::Sha512 => dynamic_truncate(&hmac_sha512(&config.secret, &counter)),
+    let mac = match config.algorithm {
+        TotpAlgorithm::Sha1 => hmac_digest::<Hmac<Sha1>>(&config.secret, &counter),
+        TotpAlgorithm::Sha256 => hmac_digest::<Hmac<Sha256>>(&config.secret, &counter),
+        TotpAlgorithm::Sha512 => hmac_digest::<Hmac<Sha512>>(&config.secret, &counter),
     };
+    let truncated = dynamic_truncate(&mac.ok_or(ProfileVaultError::InvalidTotp)?);
     let digits = usize::from(if config.digits == 8 {
         8
     } else {
@@ -96,11 +105,11 @@ pub fn generate_totp(config: &TotpConfig, unix_secs: u64) -> TotpCode {
     let value = truncated % modulo;
     let code = format!("{value:0digits$}");
     let remaining_secs = period - (unix_secs % period);
-    TotpCode {
+    Ok(TotpCode {
         code,
         remaining_secs,
         period,
-    }
+    })
 }
 
 fn dynamic_truncate(mac: &[u8]) -> u32 {
@@ -170,48 +179,13 @@ fn parse_otpauth_uri(uri: &str) -> Result<TotpConfig, ProfileVaultError> {
 }
 
 fn percent_decode(s: &str) -> Result<Zeroizing<String>, ProfileVaultError> {
-    let bytes = s.as_bytes();
-    let mut out = Zeroizing::new(Vec::with_capacity(bytes.len()));
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%' {
-            if i + 2 >= bytes.len() {
-                return Err(ProfileVaultError::InvalidTotp);
-            }
-            let hi = hex_nibble(bytes[i + 1]).ok_or(ProfileVaultError::InvalidTotp)?;
-            let lo = hex_nibble(bytes[i + 2]).ok_or(ProfileVaultError::InvalidTotp)?;
-            out.push((hi << 4) | lo);
-            i += 3;
-        } else {
-            out.push(bytes[i]);
-            i += 1;
-        }
-    }
-    match String::from_utf8(std::mem::take(&mut *out)) {
-        Ok(text) => Ok(Zeroizing::new(text)),
-        Err(err) => {
-            let _scrub = Zeroizing::new(err.into_bytes());
-            Err(ProfileVaultError::InvalidTotp)
-        }
-    }
-}
-
-const fn hex_nibble(b: u8) -> Option<u8> {
-    match b {
-        b'0'..=b'9' => Some(b - b'0'),
-        b'a'..=b'f' => Some(b - b'a' + 10),
-        b'A'..=b'F' => Some(b - b'A' + 10),
-        _ => None,
-    }
+    strict_percent_decode_zeroizing(s).map_err(|_| ProfileVaultError::InvalidTotp)
 }
 
 /// Decodes an RFC 4648 Base32 secret (ignoring spaces, hyphens, and trailing `=`).
 pub(crate) fn decode_base32(input: &str) -> Result<Zeroizing<Vec<u8>>, ProfileVaultError> {
-    let mut out = Zeroizing::new(Vec::new());
-    let mut buffer: u32 = 0;
-    let mut bits: u32 = 0;
+    let mut normalized = Zeroizing::new(Vec::with_capacity(input.len()));
     let mut seen_pad = false;
-
     for b in input.bytes() {
         if b == b' ' || b == b'-' {
             continue;
@@ -223,26 +197,20 @@ pub(crate) fn decode_base32(input: &str) -> Result<Zeroizing<Vec<u8>>, ProfileVa
         if seen_pad {
             return Err(ProfileVaultError::InvalidTotp);
         }
-        let val = match b {
-            b'A'..=b'Z' => u32::from(b - b'A'),
-            b'a'..=b'z' => u32::from(b - b'a'),
-            b'2'..=b'7' => u32::from(b - b'2' + 26),
-            _ => return Err(ProfileVaultError::InvalidTotp),
-        };
-        buffer = (buffer << 5) | val;
-        bits += 5;
-        if bits >= 8 {
-            bits -= 8;
-            out.push(((buffer >> bits) & 0xff) as u8);
-            if out.len() > MAX_SECRET_BYTES {
-                return Err(ProfileVaultError::InvalidTotp);
-            }
-        }
+        normalized.push(b.to_ascii_uppercase());
     }
-    if out.is_empty() {
+    if normalized.is_empty() {
         return Err(ProfileVaultError::InvalidTotp);
     }
-    Ok(out)
+    let decoded = Zeroizing::new(
+        BASE32_NOPAD
+            .decode(&normalized)
+            .map_err(|_| ProfileVaultError::InvalidTotp)?,
+    );
+    if decoded.is_empty() || decoded.len() > MAX_SECRET_BYTES {
+        return Err(ProfileVaultError::InvalidTotp);
+    }
+    Ok(decoded)
 }
 
 #[cfg(test)]
@@ -274,13 +242,20 @@ mod tests {
         ];
 
         for &(ts, exp1, exp256, exp512) in vectors {
-            assert_eq!(generate_totp(&rfc_cfg(s1, TotpAlgorithm::Sha1), ts).code, exp1);
             assert_eq!(
-                generate_totp(&rfc_cfg(s256, TotpAlgorithm::Sha256), ts).code,
+                generate_totp(&rfc_cfg(s1, TotpAlgorithm::Sha1), ts).unwrap().code,
+                exp1
+            );
+            assert_eq!(
+                generate_totp(&rfc_cfg(s256, TotpAlgorithm::Sha256), ts)
+                    .unwrap()
+                    .code,
                 exp256
             );
             assert_eq!(
-                generate_totp(&rfc_cfg(s512, TotpAlgorithm::Sha512), ts).code,
+                generate_totp(&rfc_cfg(s512, TotpAlgorithm::Sha512), ts)
+                    .unwrap()
+                    .code,
                 exp512
             );
         }
@@ -289,7 +264,7 @@ mod tests {
     #[test]
     fn parses_base32_and_otpauth_uris_and_rejects_invalid_inputs() {
         let raw = parse_totp("gezd gnbv gy3t qojq gezd gnbv gy3t qojq").unwrap();
-        let code = generate_totp(&raw, 59);
+        let code = generate_totp(&raw, 59).unwrap();
         assert_eq!(code.code, "287082");
         assert_eq!(code.remaining_secs, 1);
         assert_eq!(code.period, 30);
@@ -307,7 +282,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(mixed.period, 60);
-        assert_eq!(generate_totp(&mixed, 60).code, "287082");
+        assert_eq!(generate_totp(&mixed, 60).unwrap().code, "287082");
 
         for bad in [
             "",

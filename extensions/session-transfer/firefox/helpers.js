@@ -3,9 +3,11 @@
 // Pure, zero-dependency helpers shared by background.js, popup.js, and Node tests.
 // Loaded via importScripts('helpers.js') in MV3 service workers, background.scripts
 // in Firefox, <script src="helpers.js"> in popup.html, and require() in Node tests.
+// Host names are grouped into sites with the Public Suffix List (psl.js, loaded
+// before this file where sites are needed: the background).
 
 (function initAnclavHelpers(root) {
-  const EXT_PROTOCOL_VERSION = 2;
+  const EXT_PROTOCOL_VERSION = 3;
   const CHAIN_TTL_MS = 10 * 60 * 1000;
   const MAX_CHAIN_DOMAINS = 12;
   const MAX_TRACKED_TABS = 128;
@@ -20,19 +22,6 @@
     '알 수 없는 작업입니다.',
   ]);
 
-  // Generic second-level labels under any 2-letter ccTLD (require 3 labels for eTLD+1).
-  const GENERIC_CC_SLDS = new Set([
-    'co', 'com', 'org', 'net', 'gov', 'edu', 'ac', 'mil', 'or', 'ne',
-    'go', 'me', 'gob', 'ltd', 'plc', 'sch', 'nic',
-  ]);
-
-  // Multi-tenant hosting & private public suffixes where each subdomain is a distinct site.
-  const MULTI_TENANT_SUFFIXES = new Set([
-    'github.io', 'gitlab.io', 'vercel.app', 'netlify.app', 'pages.dev',
-    'workers.dev', 'appspot.com', 'web.app', 'firebaseapp.com',
-    'herokuapp.com', 'fly.dev', 'azurewebsites.net', 'cloudfront.net',
-    'eu.com', 'uk.com', 'us.com',
-  ]);
 
   const utf8Encoder = new TextEncoder();
 
@@ -78,33 +67,72 @@
     return clean === 'localhost' || isIpv4(clean) || isIpv6(clean);
   }
 
-  function isTwoLevelPublicSuffix(sld, tld) {
-    return MULTI_TENANT_SUFFIXES.has(`${sld}.${tld}`) || (tld.length === 2 && GENERIC_CC_SLDS.has(sld));
+  // The Public Suffix List (psl.js), read into sets the first time it is needed.
+  let suffixRules = null;
+
+  function loadSuffixRules() {
+    if (suffixRules) return suffixRules;
+    let text = root && typeof root.AnclavPublicSuffixes === 'string' ? root.AnclavPublicSuffixes : '';
+    if (!text && typeof require === 'function') text = require('./psl.js');
+    if (!text) throw new Error('The public suffix list (psl.js) is not loaded.');
+    const exact = new Set();
+    const wild = new Set();
+    const except = new Set();
+    for (const line of text.split('\n')) {
+      const colon = line.indexOf(':');
+      if (colon <= 0) continue;
+      const tld = line.slice(0, colon);
+      for (const rest of line.slice(colon + 1).split(' ')) {
+        if (!rest) continue;
+        if (rest.startsWith('!')) except.add(`${rest.slice(1)}.${tld}`);
+        else if (rest === '*') wild.add(tld);
+        else if (rest.startsWith('*.')) wild.add(`${rest.slice(2)}.${tld}`);
+        else exact.add(`${rest}.${tld}`);
+      }
+    }
+    suffixRules = { exact, wild, except };
+    return suffixRules;
+  }
+
+  /** How many trailing labels of a host are its public suffix: the longest
+   *  matching rule wins, an exception rule over all, and with no rule the
+   *  top label alone (the list's default rule `*`). */
+  function publicSuffixLabels(labels) {
+    const { exact, wild, except } = loadSuffixRules();
+    for (let i = 0; i < labels.length; i += 1) {
+      const name = labels.slice(i).join('.');
+      if (except.has(name)) return labels.length - i - 1;
+      if (exact.has(name)) return labels.length - i;
+      if (i + 1 < labels.length && wild.has(labels.slice(i + 1).join('.'))) return labels.length - i;
+    }
+    return 1;
+  }
+
+  function hostLabels(clean) {
+    if (clean.includes(':')) return null;
+    const labels = clean.split('.');
+    return labels.length < 2 || labels.some((label) => label.length === 0) ? null : labels;
   }
 
   function isPublicSuffix(domain) {
     const clean = normalizeDomain(domain);
     if (!clean) return true;
     if (isIpOrLocalhost(clean)) return false;
-    if (clean.includes(':')) return true;
-    const labels = clean.split('.');
-    if (labels.length < 2 || labels.some((label) => label.length === 0)) return true;
-    return labels.length === 2 && isTwoLevelPublicSuffix(labels[0], labels[1]);
+    const labels = hostLabels(clean);
+    return !labels || publicSuffixLabels(labels) >= labels.length;
   }
 
+  /** The site a host belongs to (its public suffix and one label more):
+   *  `store-a.myshopify.com` for `www.store-a.myshopify.com`; `null` for a
+   *  public suffix itself or a malformed host. */
   function registrableDomain(hostname) {
     const clean = normalizeDomain(hostname);
     if (!clean) return null;
     if (isIpOrLocalhost(clean)) return clean;
-    if (clean.includes(':')) return null;
-    const labels = clean.split('.');
-    if (labels.length < 2 || labels.some((label) => label.length === 0)) return null;
-    const sld = labels[labels.length - 2];
-    const tld = labels[labels.length - 1];
-    if (isTwoLevelPublicSuffix(sld, tld)) {
-      return labels.length >= 3 ? labels.slice(-3).join('.') : null;
-    }
-    return `${sld}.${tld}`;
+    const labels = hostLabels(clean);
+    if (!labels) return null;
+    const suffix = publicSuffixLabels(labels);
+    return labels.length > suffix ? labels.slice(-(suffix + 1)).join('.') : null;
   }
 
   function cookieMatchesDomain(cookieDomain, targetDomain) {
@@ -157,68 +185,6 @@
     const trimmed = originalCount - bestK;
     const fits = bestK > 0 && serializedUtf8Bytes(request) <= budget;
     return { fits, trimmed };
-  }
-
-  /**
-   * Drops expired, malformed, and public-suffix entries from serialized tab
-   * navigation chains, enforcing both per-tab and total-tab entry caps.
-   */
-  function pruneMap(
-    rawObj,
-    cutoff,
-    maxEntries = MAX_CHAIN_DOMAINS,
-    maxTabs = MAX_TRACKED_TABS
-  ) {
-    const out = new Map();
-    if (!rawObj || typeof rawObj !== 'object') {
-      return out;
-    }
-    const domainCap =
-      Number.isInteger(maxEntries) && maxEntries > 0 ? maxEntries : MAX_CHAIN_DOMAINS;
-    const tabCap =
-      Number.isInteger(maxTabs) && maxTabs > 0 ? maxTabs : MAX_TRACKED_TABS;
-
-    const retained = [];
-    for (const [key, list] of Object.entries(rawObj)) {
-      const tabId = Number(key);
-      if (!Number.isInteger(tabId) || tabId < 0 || !Array.isArray(list)) {
-        continue;
-      }
-      const fresh = [];
-      for (const entry of list) {
-        if (
-          !entry ||
-          typeof entry.domain !== 'string' ||
-          typeof entry.ts !== 'number' ||
-          !Number.isFinite(entry.ts) ||
-          entry.ts < cutoff
-        ) {
-          continue;
-        }
-        const cleanDomain = normalizeDomain(entry.domain);
-        if (!cleanDomain || isPublicSuffix(cleanDomain)) {
-          continue;
-        }
-        fresh.push({ domain: cleanDomain, ts: entry.ts });
-      }
-      if (fresh.length > 0) {
-        const capped = fresh.slice(-domainCap);
-        const latestTs = capped.reduce((maxTs, e) => (e.ts > maxTs ? e.ts : maxTs), -Infinity);
-        retained.push({ tabId, list: capped, latestTs });
-      }
-    }
-
-    const bounded =
-      retained.length > tabCap
-        ? retained
-            .sort((a, b) => a.latestTs - b.latestTs)
-            .slice(-tabCap)
-        : retained;
-
-    for (const item of bounded) {
-      out.set(item.tabId, item.list);
-    }
-    return out;
   }
 
   /**
@@ -367,13 +333,48 @@
     return { total, known };
   }
 
+  /**
+   * The browser this extension runs in, as the app's Settings names it
+   * (`firefox`, `brave`, `chrome`, `chromium`), or null for another one.
+   * `runtime` is the extension API's: only Firefox's has `getBrowserInfo`
+   * (Chromium has a `browser` namespace too, so that tells nothing).
+   */
+  function detectBrowser(nav, runtime) {
+    if (typeof runtime?.getBrowserInfo === 'function' || /\bFirefox\//.test(String(nav?.userAgent || ''))) {
+      return 'firefox';
+    }
+    if (nav && typeof nav.brave === 'object' && nav.brave !== null) return 'brave';
+    const brands = Array.isArray(nav?.userAgentData?.brands)
+      ? nav.userAgentData.brands.map((b) => String(b?.brand || ''))
+      : [];
+    if (brands.some((b) => /brave/i.test(b))) return 'brave';
+    if (brands.includes('Google Chrome')) return 'chrome';
+    // Plain Chromium names no other brand (only the GREASE «Not A Brand» one).
+    if (brands.includes('Chromium') && brands.every((b) => b === 'Chromium' || /not.?a.?brand/i.test(b))) {
+      return 'chromium';
+    }
+    return null;
+  }
+
+  /**
+   * The version to reload into, or null: the app keeps the folder this
+   * extension was loaded from at `appVersion`; this one runs `ownVersion`; a
+   * reload already tried for a version (`tried`) is never tried again, so a
+   * folder the app does not keep cannot make it reload over and over.
+   */
+  function selfUpdateTarget(ownVersion, appVersion, tried) {
+    if (typeof appVersion !== 'string' || !/^\d{1,5}(\.\d{1,5}){0,3}$/.test(appVersion)) return null;
+    if (appVersion === ownVersion || appVersion === tried) return null;
+    return appVersion;
+  }
+
   const exported = {
     EXT_PROTOCOL_VERSION, CHAIN_TTL_MS, MAX_CHAIN_DOMAINS, MAX_TRACKED_TABS, MAX_COOKIES,
-    MAX_NATIVE_BYTES, GENERIC_CC_SLDS, MULTI_TENANT_SUFFIXES, normalizeDomain, isIpOrLocalhost,
+    MAX_NATIVE_BYTES, normalizeDomain, isIpOrLocalhost,
     isPublicSuffix, registrableDomain, cookieMatchesDomain, serializedUtf8Bytes,
-    fitRequestToBudget, pruneMap, selectPreferredProfile, translateMessage, callWebExtApi,
+    fitRequestToBudget, selectPreferredProfile, translateMessage, callWebExtApi,
     detectOsHint, formatHintItems, formatHintsSummary, isProtocolMismatch, isStaleWorkerError,
-    sumSelectedCookies,
+    sumSelectedCookies, detectBrowser, selfUpdateTarget,
   };
 
   if (root && typeof root === 'object') {

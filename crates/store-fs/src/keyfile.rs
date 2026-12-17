@@ -5,14 +5,17 @@
 //! - Master keys are 32 random bytes stored base64-encoded and zeroized in memory.
 //! - Keyfiles live outside `ANCLAV_HOME`, in a `0o700` directory with `0o600`
 //!   regular files, written atomically via temp file + `fsync` + `rename`.
-//! - All reads and existence checks refuse symlinks (`O_NOFOLLOW` / `symlink_metadata`).
+//! - All reads and existence checks refuse symlinks (`O_NOFOLLOW` / `symlink_metadata`),
+//!   for the key directory as for the key; both must be this user's, and a key or
+//!   directory others could read (restored from a dotfiles repository, a synced
+//!   folder) is made private again before it is used.
 //! - On macOS, newly written keyfiles are marked excluded from Time Machine backups
 //!   before `rename` so the keyfile is never backed up alongside `vault.enc`.
 //! - Zero `unsafe`.
 
 use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{self, Read, Write};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -102,7 +105,34 @@ pub(crate) fn decode_base64_master_key(encoded: &str) -> PortResult<MasterKey> {
     decode_master_key(&bytes)
 }
 
+/// Something in the key directory that is not this user's alone.
+fn not_private(what: &str) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::PermissionDenied,
+        format!("the master key {what} must be a real one owned by this user"),
+    )
+}
+
+/// `dir` (when it exists) is a real directory, this user's, private (`0700`).
+fn check_key_dir(dir: &Path) -> io::Result<()> {
+    let meta = match fs::symlink_metadata(dir) {
+        Ok(meta) => meta,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    if meta.file_type().is_symlink() || !meta.is_dir() || meta.uid() != nix::unistd::geteuid().as_raw() {
+        return Err(not_private("directory"));
+    }
+    if meta.mode() & 0o077 != 0 {
+        fs::set_permissions(dir, fs::Permissions::from_mode(KEY_DIR_MODE))?;
+    }
+    Ok(())
+}
+
 pub(crate) fn read_keyfile(path: &Path) -> PortResult<Option<MasterKey>> {
+    if let Some(dir) = path.parent() {
+        check_key_dir(dir)?;
+    }
     let file = match OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW)
@@ -115,6 +145,12 @@ pub(crate) fn read_keyfile(path: &Path) -> PortResult<Option<MasterKey>> {
     let meta = file.metadata()?;
     if !meta.is_file() {
         return Err(Box::new(VaultError::InvalidMasterKey));
+    }
+    if meta.uid() != nix::unistd::geteuid().as_raw() {
+        return Err(not_private("file").into());
+    }
+    if meta.mode() & 0o077 != 0 {
+        file.set_permissions(fs::Permissions::from_mode(KEY_FILE_MODE))?;
     }
     let mut raw = Zeroizing::new(String::new());
     file.take(MAX_KEY_FILE_BYTES).read_to_string(&mut raw)?;
@@ -130,15 +166,7 @@ pub(crate) fn write_keyfile(dir: &Path, path: &Path, encoded: &str) -> PortResul
         .into());
     }
     DirBuilder::new().recursive(true).mode(KEY_DIR_MODE).create(dir)?;
-    let dir_meta = fs::symlink_metadata(dir)?;
-    if dir_meta.file_type().is_symlink() || !dir_meta.is_dir() {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "master key directory must be a real directory, not a symlink",
-        )
-        .into());
-    }
-    fs::set_permissions(dir, fs::Permissions::from_mode(KEY_DIR_MODE))?;
+    check_key_dir(dir)?;
     let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
     let mut nonce = [0u8; 8];
     rand::rng().fill_bytes(&mut nonce);
@@ -181,7 +209,6 @@ pub(crate) fn delete_keyfile(dir: &Path, service: &str, account: &str) -> PortRe
 }
 
 /// Returns `true` when a regular (non-symlink) keyfile exists for `(service, account)` in `dir`.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) fn keyfile_exists_in(dir: &Path, service: &str, account: &str) -> bool {
     key_file_path(dir, service, account)
         .ok()
@@ -276,5 +303,36 @@ impl MasterKeyProvider for KeyfileMasterKey {
         let account = sanitize_account(account)?;
         let dir = self.require_key_dir()?;
         delete_keyfile(dir, VAULT_KEY_SERVICE, account)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::fs::symlink;
+
+    use super::*;
+    use crate::vault_crypto::generate_master_key;
+
+    const ACCOUNT: &str = "0123456789abcdef.master";
+
+    #[test]
+    fn keys_others_could_read_are_made_private_and_symlinked_key_dirs_refused() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path().join("keys");
+        let store = KeyfileMasterKey::in_dir(dir.clone());
+        let key = generate_master_key();
+        store.store(ACCOUNT, &key).unwrap();
+        let path = key_file_path(&dir, VAULT_KEY_SERVICE, ACCOUNT).unwrap();
+        // As restored from a dotfiles repository.
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+        assert_eq!(store.load(ACCOUNT).unwrap(), Some(key.clone()));
+        let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!((mode(&dir), mode(&path)), (KEY_DIR_MODE, KEY_FILE_MODE));
+
+        // A key directory that is a symlink (to wherever) is never read.
+        let linked = d.path().join("linked");
+        symlink(&dir, &linked).unwrap();
+        assert!(KeyfileMasterKey::in_dir(linked).load(ACCOUNT).is_err());
     }
 }

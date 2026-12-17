@@ -42,23 +42,33 @@ export interface ProbedSshHostKeyView {
   fingerprint: string
 }
 
-/** Public connection metadata prefilled from a saved remote server; private key stays inside Rust. */
+/** Public connection metadata prefilled from a saved remote server. The exit's key is made for it
+ *  and allowed on that server for tunnels only when it is saved; no key crosses IPC. */
 export interface ServerSshPrefillView {
   serverId: string
   host: string
   port: number
   user: string
-  hostKey?: string
-  fingerprint?: string
-  keySourceLabel: string
+  hostKey?: string | null
+  fingerprint?: string | null
 }
+
+/** A private key picked from a file for an SSH exit: it stays in Rust; the
+ *  page holds the token a save sends for it and the file's name. */
+export type PickedSshKey = { token: string; label: string }
+
+/** Whose SSH exit a host key is probed for: an existing profile, or a new one's server. */
+export type SshProbeFrom = { profileId?: string, serverId?: string }
 
 /** Native SSH proxy exit helper commands (`apps/desktop/src/exits.rs`). */
 export type SshExitApi = {
-  /** Probes an SSH host's public host key for explicit TOFU confirmation before saving. */
-  probeSshExitHostKey(host: string, port: number): Promise<ProbedSshHostKeyView>
-  /** Opens a native file dialog to pick an OpenSSH/PEM private key file; `null` if cancelled. */
-  pickSshExitKeyFile(): Promise<string | null>
+  /** Probes an SSH host's public host key for explicit TOFU confirmation before saving,
+   *  from where the exit's tunnel will connect: the profile's (`profileId`), or a new
+   *  profile's server (`serverId`); refused while the profile's entry hop is on. */
+  probeSshExitHostKey(host: string, port: number, from?: SshProbeFrom): Promise<ProbedSshHostKeyView>
+  /** Opens a native file dialog to pick an OpenSSH/PEM private key file, kept
+   *  in Rust behind a token; `null` if cancelled. */
+  pickSshExitKeyFile(): Promise<PickedSshKey | null>
   /** Returns public SSH connection fields from a saved server so its key stays inside Rust. */
   serverSshExitPrefill(serverId: string): Promise<ServerSshPrefillView>
 }
@@ -96,13 +106,20 @@ export type ExitInput = {
   port?: number
   hostKey?: string
   privateKey?: string
+  /** A key picked from a file (`pickSshExitKeyFile`). */
+  privateKeyToken?: string
   passphrase?: string
   clearPassphrase?: boolean
   fromServerId?: string
 }
 
 /** A pasted proxy line read: no `kind` when it names no type (the chosen one stays). */
-export type ProxyLineParts = { kind?: 'http' | 'socks5'; endpoint: string; user?: string; password?: string }
+export type ProxyLineParts = {
+  kind?: 'http' | 'socks5' | null
+  endpoint: string
+  user?: string | null
+  password?: string | null
+}
 
 /** How the exit answered for one host the agents need (ADR 0022). */
 export type ReachOutcome = 'open' | 'refused' | 'unreachable' | 'timedOut' | 'notResolved' | 'exitDown'
@@ -239,12 +256,14 @@ export type EntryRouteView = {
 
 /** Entry hop route sent to the core; an empty password keeps the saved one for the same user. */
 export type EntryRouteInput = {
-  kind: Exclude<EntryKind, 'wireguard'>
+  /** `saved`: a proxy of the person's list (`proxyId`), copied into the hop. */
+  kind: Exclude<EntryKind, 'wireguard'> | 'saved'
   endpoint?: string
   user?: string
   password?: string
   port?: number
   serverId?: string
+  proxyId?: string
 }
 
 export type EntryOverrideMode = 'inherit' | 'off' | 'custom'

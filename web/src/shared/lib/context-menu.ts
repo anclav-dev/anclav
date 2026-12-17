@@ -11,6 +11,7 @@
    The look is `components/ContextMenuHost.tsx`. Here is the logic
    without React: `npm test` runs it. */
 import { t } from '~/shared/i18n'
+import { isWebPage } from '~/shared/lib/web-url'
 
 export type MenuAction = {
   label: string
@@ -18,6 +19,8 @@ export type MenuAction = {
   shortcut?: string
   disabled?: boolean
   danger?: boolean
+  /** What it does, when its words do not say it: shown to the side on hover. */
+  hint?: string
   /** When set, reserves a trailing check slot and shows a check mark when true. */
   checked?: boolean
   run: () => void
@@ -145,7 +148,7 @@ export function genericItems(target: Element | null, clip: Clipboard,
   if (field && isTextField(field)) return fieldItems(field, clip)
   const link = target?.closest('a[href]') as HTMLAnchorElement | null
   const out: MenuEntry[] = []
-  if (link && /^https?:/i.test(link.href)) {
+  if (link && isWebPage(link.href)) {
     if (openLink) out.push({ label: t('Open the link'), run: () => openLink(link.href) })
     out.push({ label: t('Copy the link', undefined, 'ru2'), run: () => { void clip.write(link.href).catch(() => {}) } })
   }

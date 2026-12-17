@@ -26,6 +26,10 @@ pub struct State {
     /// running, or never stopped through a stop that syncs).
     #[serde(default)]
     pub last_sync_complete: Option<bool>,
+    /// The project folder the base was read from (device, inode): another one at
+    /// its path is taken for the project only when it holds the project's files.
+    #[serde(default)]
+    pub folder: Option<(u64, u64)>,
 }
 
 impl State {
@@ -51,6 +55,7 @@ impl State {
             base: &'a Tree,
             host_cache: &'a HashMap<String, Cached>,
             last_sync_complete: Option<bool>,
+            folder: Option<(u64, u64)>,
         }
         let tmp = path.with_extension("tmp");
         let f = OpenOptions::new()
@@ -65,9 +70,12 @@ impl State {
             base: &self.base,
             host_cache: cache,
             last_sync_complete: self.last_sync_complete,
+            folder: self.folder,
         };
         serde_json::to_writer(&mut w, &saved)?;
         w.flush()?;
+        // On the disk before it replaces the old one: a power cut leaves one whole.
+        w.get_ref().sync_all()?;
         drop(w);
         fs::rename(tmp, path)
     }

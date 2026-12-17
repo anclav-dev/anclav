@@ -35,22 +35,39 @@ const ALLOWED: &[(&str, &[&str])] = &[
             "anclav-vmm-client",
         ],
     ),
-    ("anclav-store-fs", &["anclav-app", "anclav-domain"]),
+    (
+        "anclav-store-fs",
+        &["anclav-app", "anclav-domain", "anclav-host-program"],
+    ),
     // The servers over ssh; a route uses the exits' proxy clients.
     (
         "anclav-remote",
         &[
             "anclav-app",
             "anclav-domain",
+            "anclav-host-program",
             "anclav-net",
             "anclav-sync",
             "anclav-vmm-protocol",
             "anclav-vmm-client",
         ],
     ),
-    ("anclav-ssh", &["anclav-app", "anclav-domain"]),
-    // The helper in a server's remote part: runs there, knows nothing of ours.
-    ("anclav-remote-helper", &[]),
+    (
+        "anclav-ssh",
+        &["anclav-app", "anclav-domain", "anclav-host-program"],
+    ),
+    // The helper in a server's remote part. Its Direct VPS daemon (ADR 0032) stands in
+    // for the VMM and the guest agent, so it speaks their protocols and serves sync.
+    (
+        "anclav-remote-helper",
+        &[
+            "anclav-domain",
+            "anclav-guest-protocol",
+            "anclav-vmm-protocol",
+            "anclav-sync",
+            "anclav-proc-detail",
+        ],
+    ),
     // Whether an exit lets the agents through, asked with the exits' clients.
     ("anclav-reach", &["anclav-app", "anclav-domain", "anclav-net"]),
     (
@@ -65,16 +82,30 @@ const ALLOWED: &[(&str, &[&str])] = &[
         ],
     ),
     // The host side of the guest's network; knows nothing of profiles or VMs.
-    ("anclav-net", &[]),
+    ("anclav-net", &["anclav-domain", "anclav-host-program"]),
+    // The host's own programs from absolute folders only; knows nothing of ours.
+    ("anclav-host-program", &[]),
     // The image's releases: their manifest, signature and download (ADR 0027).
-    ("anclav-release", &["anclav-app", "anclav-domain"]),
-    // Project sync, both sides; knows nothing of profiles or VMs.
-    ("anclav-sync", &[]),
+    (
+        "anclav-release",
+        &["anclav-app", "anclav-domain", "anclav-host-program"],
+    ),
+    // Project sync, both sides; knows nothing of profiles or VMs. The host's git
+    // is found where the host's programs are.
+    ("anclav-sync", &["anclav-domain", "anclav-host-program"]),
     // Sandboxed macOS host build bridge engine (ADR 0030); knows nothing of profiles or VMs.
     ("anclav-host-build", &[]),
+    // A Linux machine's numbers per process (ADR 0024), read the same way by
+    // the guest agent and the Direct VPS helper; knows nothing of profiles or VMs.
+    ("anclav-proc-detail", &["anclav-domain"]),
     (
         "anclav-guest-agent",
-        &["anclav-guest-protocol", "anclav-domain", "anclav-sync"],
+        &[
+            "anclav-guest-protocol",
+            "anclav-domain",
+            "anclav-sync",
+            "anclav-proc-detail",
+        ],
     ),
 ];
 const COMPOSITION_ROOTS: &[&str] = &["anclav-cli", "anclav-desktop", "xtask"];

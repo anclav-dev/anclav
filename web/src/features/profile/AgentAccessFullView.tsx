@@ -1,9 +1,9 @@
 /* Full-workspace «Agent access» view inside the profile Network section:
-   clean «← Back» header with «Check now», search by host/detail, status filter
+   a header with «Check now», closed by «✕» or Esc (`SubviewHeader`), search by host/detail, status filter
    pills with live counts, provider filter when multiple harnesses are checked,
    structured host list with badges, and 20-row Geist pagination. */
 import { useState } from 'react'
-import { ArrowLeftIcon, BotIcon, ServerIcon } from 'lucide-react'
+import { BotIcon, ServerIcon } from 'lucide-react'
 
 import type { ExitKind, ProfileDetail, ReachHost } from '~/shared/api'
 import { t } from '~/shared/i18n'
@@ -26,13 +26,14 @@ import {
   type ReachStatusFilter,
 } from './network-views-model'
 import { reachReason, reachSummary } from './reach-words'
+import { SubviewHeader } from './SubviewHeader'
 import { useExitReach } from './useExitReach'
 
 const STATUS_OPTIONS: readonly ReachStatusFilter[] = ['all', 'reachable', 'unreachable']
 
-export function AgentAccessFullView({ profile, onBack }: {
+export function AgentAccessFullView({ profile, onClose }: {
   profile: ProfileDetail
-  onBack: () => void
+  onClose: () => void
 }) {
   const { reach, again } = useExitReach(profile.id)
   const [query, setQuery] = useState('')
@@ -67,21 +68,16 @@ export function AgentAccessFullView({ profile, onBack }: {
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex items-center justify-between gap-3 border-b border-border/60 pb-3">
-        <div className="flex min-w-0 items-center gap-2">
-          <Button size="xs" variant="ghost" onClick={onBack}>
-            <ArrowLeftIcon aria-hidden />
-            {t('Back')}
-          </Button>
-          <span aria-hidden className="text-muted-foreground">/</span>
-          <BotIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-          <h2 className="truncate text-sm font-medium text-foreground">{t('Agent access')}</h2>
-        </div>
+      <SubviewHeader
+        icon={<BotIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />}
+        title={t('Agent access')}
+        onClose={onClose}
+      >
         <Button size="xs" variant="outline" disabled={checking} onClick={again}>
           {checking ? <Spinner /> : null}
           {t('Check now')}
         </Button>
-      </div>
+      </SubviewHeader>
 
       <SettingsSection>
         {reach?.state !== 'checked' || hosts.length === 0 ? (

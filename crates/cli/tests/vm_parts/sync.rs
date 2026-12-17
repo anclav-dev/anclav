@@ -137,7 +137,7 @@ fn a_project_syncs_both_ways_and_keeps_the_host_out() {
     let inside = e.in_project(&format!(
         "find . -type f | wc -l; stat -c %U src/d00/f0.txt; cat .git/config; \
          grep -rlF -e '{host_path}' -e '{home}' . | wc -l; \
-         grep Groups /proc/$(pgrep -n -x -f '/run/guest-agent/system/guest-agent sync')/status; ls ~"
+         grep Groups /proc/$(pgrep -n -x -f '/run/guest-agent/system/guest-agent sync')/status; echo $(ls ~)"
     ));
     let lines: Vec<&str> = inside.lines().collect();
     assert_eq!(lines[0], (FILES + 1).to_string(), "{inside}");
@@ -154,8 +154,8 @@ fn a_project_syncs_both_ways_and_keeps_the_host_out() {
     );
     assert_eq!(
         lines[lines.len() - 1],
-        "work",
-        "nothing else in the home: {inside}"
+        "Downloads work",
+        "nothing else in the home but its Downloads: {inside}"
     );
 
     // Edits go both ways while the machine runs.

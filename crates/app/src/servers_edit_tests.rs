@@ -9,6 +9,7 @@ use crate::fakes::{FakeHost, FakeRemote, FakeSecrets, FakeServers, FakeStore, Fa
 use crate::ports::PortResult;
 use crate::profiles::ProfileService;
 use crate::servers::NewServer;
+use anclav_domain::EntryRoute;
 
 const GOOD: &str = "os=Linux\nmachine=x86_64\nkernel=6.8.0\nkvm=usable\nfree_kib=209715200\n\
                     systemd_user=yes\ngocryptfs=yes\nlinger=yes\n";
@@ -49,6 +50,7 @@ impl World {
             user: "deploy".into(),
             key,
             route,
+            via: None,
         };
         let added = self.svc().add(new, &mut StdRng::seed_from_u64(7)).unwrap();
         *self.remote.probe.borrow_mut() = GOOD.into();
@@ -82,6 +84,7 @@ fn rename_only_and_same_own_key_preserve_health_arch_connection_and_host_key() {
         .update(
             &checked.id,
             req("  eu-west-1  ", "box.example.com", 22, "deploy", None),
+            &EntryRoute::Off,
         )
         .unwrap();
     assert_eq!(renamed.name.as_str(), "eu-west-1");
@@ -103,6 +106,7 @@ fn rename_only_and_same_own_key_preserve_health_arch_connection_and_host_key() {
                 "deploy",
                 Some(KeyChoice::Own("id_ed25519".into())),
             ),
+            &EntryRoute::Off,
         )
         .unwrap();
     assert_eq!(same_key.name.as_str(), "box.example.com");
@@ -116,14 +120,26 @@ fn rename_only_and_same_own_key_preserve_health_arch_connection_and_host_key() {
 fn host_or_port_change_disconnects_forgets_host_key_and_resets_arch_and_health() {
     let w = World::default();
     let checked = w.add_checked(KeyChoice::Own("id_ed25519".into()), Exit::System);
+    let confirmed = Some("SHA256:pinned".to_owned());
+    w.svc()
+        .change(&checked.id, |s| s.host_key_confirmed.clone_from(&confirmed))
+        .unwrap();
 
     let moved_host = w
         .svc()
-        .update(&checked.id, req("prod", "new.example.com", 22, "deploy", None))
+        .update(
+            &checked.id,
+            req("prod", "new.example.com", 22, "deploy", None),
+            &EntryRoute::Off,
+        )
         .unwrap();
     assert_eq!(moved_host.host.as_str(), "new.example.com");
     assert_eq!(moved_host.health, ServerHealth::Unchecked);
     assert_eq!(moved_host.arch, None);
+    assert_eq!(
+        moved_host.host_key_confirmed, None,
+        "a new address is confirmed anew"
+    );
     assert_eq!(*w.remote.closed.borrow(), vec![checked.id.clone()]);
     assert_eq!(*w.remote.forgotten_host_keys.borrow(), vec![checked.id.clone()]);
 
@@ -131,7 +147,11 @@ fn host_or_port_change_disconnects_forgets_host_key_and_resets_arch_and_health()
     assert_eq!(rechecked.arch, Some(Arch::X86_64));
     let moved_port = w
         .svc()
-        .update(&checked.id, req("prod", "new.example.com", 2222, "deploy", None))
+        .update(
+            &checked.id,
+            req("prod", "new.example.com", 2222, "deploy", None),
+            &EntryRoute::Off,
+        )
         .unwrap();
     assert_eq!(moved_port.port.get(), 2222);
     assert_eq!(moved_port.health, ServerHealth::Unchecked);
@@ -147,7 +167,11 @@ fn user_change_disconnects_and_resets_health_without_forgetting_host_key() {
 
     let updated = w
         .svc()
-        .update(&checked.id, req("prod", "box.example.com", 22, "anclav", None))
+        .update(
+            &checked.id,
+            req("prod", "box.example.com", 22, "anclav", None),
+            &EntryRoute::Off,
+        )
         .unwrap();
     assert_eq!(updated.user.as_str(), "anclav");
     assert_eq!(updated.health, ServerHealth::Unchecked);
@@ -167,7 +191,10 @@ fn endpoint_or_user_change_is_refused_while_profiles_live_there_but_rename_and_k
         req("prod", "box.example.com", 2222, "deploy", None),
         req("prod", "box.example.com", 22, "anclav", None),
     ] {
-        let err = w.svc().update(&checked.id, attempt).unwrap_err();
+        let err = w
+            .svc()
+            .update(&checked.id, attempt, &EntryRoute::Off)
+            .unwrap_err();
         assert!(
             matches!(&err, AppError::ServerInUse { profiles, .. } if profiles == &["Night".to_owned()]),
             "{err:?}"
@@ -181,6 +208,7 @@ fn endpoint_or_user_change_is_refused_while_profiles_live_there_but_rename_and_k
         .update(
             &checked.id,
             req("prod-renamed", "box.example.com", 22, "deploy", None),
+            &EntryRoute::Off,
         )
         .unwrap();
     assert_eq!(renamed.name.as_str(), "prod-renamed");
@@ -196,6 +224,7 @@ fn endpoint_or_user_change_is_refused_while_profiles_live_there_but_rename_and_k
                 "deploy",
                 Some(KeyChoice::Generate),
             ),
+            &EntryRoute::Off,
         )
         .unwrap();
     assert!(matches!(rotated.key, ServerKey::Keychain(_)));
@@ -213,6 +242,7 @@ fn key_switch_updates_vault_while_preserving_route_secrets() {
         .update(
             &checked.id,
             req("prod", "box.example.com", 22, "deploy", Some(KeyChoice::Generate)),
+            &EntryRoute::Off,
         )
         .unwrap();
     assert!(matches!(generated.key, ServerKey::Keychain(_)));
@@ -235,6 +265,7 @@ fn key_switch_updates_vault_while_preserving_route_secrets() {
                 "deploy",
                 Some(KeyChoice::Own("id_rsa".into())),
             ),
+            &EntryRoute::Off,
         )
         .unwrap();
     assert_eq!(
@@ -255,6 +286,9 @@ fn save_failure_rolls_back_vault_and_preserves_connection_and_host_key() {
             self.0.list()
         }
         fn save(&self, _: &Server) -> PortResult<()> {
+            Err("simulated disk full".into())
+        }
+        fn update(&self, _: &ServerId, _: &mut dyn FnMut(&mut Server)) -> PortResult<Option<Server>> {
             Err("simulated disk full".into())
         }
         fn delete(&self, id: &ServerId) -> PortResult<()> {
@@ -284,6 +318,7 @@ fn save_failure_rolls_back_vault_and_preserves_connection_and_host_key() {
                 "deploy",
                 Some(KeyChoice::Generate),
             ),
+            &EntryRoute::Off,
         )
         .unwrap_err();
     assert!(
@@ -315,13 +350,17 @@ fn invalid_inputs_fail_before_disconnecting_or_mutating() {
     assert!(matches!(
         w.svc().update(
             &checked.id,
-            req("prod", "-oProxyCommand=evil", 22, "deploy", None)
+            req("prod", "-oProxyCommand=evil", 22, "deploy", None),
+            &EntryRoute::Off
         ),
         Err(AppError::Server(ServerError::Host))
     ));
     assert!(matches!(
-        w.svc()
-            .update(&checked.id, req("prod", "box.example.com", 0, "deploy", None)),
+        w.svc().update(
+            &checked.id,
+            req("prod", "box.example.com", 0, "deploy", None),
+            &EntryRoute::Off
+        ),
         Err(AppError::Server(ServerError::Port))
     ));
     assert!(matches!(
@@ -333,7 +372,8 @@ fn invalid_inputs_fail_before_disconnecting_or_mutating() {
                 22,
                 "deploy",
                 Some(KeyChoice::Own("../bad".into()))
-            )
+            ),
+            &EntryRoute::Off
         ),
         Err(AppError::Server(ServerError::KeyName))
     ));

@@ -10,7 +10,6 @@ export const ruResources: Record<string, string> = {
   'Freed {size}': 'Освобождено {size}',
   'Resources': 'Ресурсы',
   // Machines nobody uses (Settings → Machines, a row's state).
-  'Stopped while unused': 'Остановлен без дела',
   'Machines': 'Машины',
   'Stop unused machines': 'Останавливать машины без дела',
   'Stops machines automatically after inactivity. Tracks real network, CPU, terminal and SSH I/O, file sync, and installs — idle open terminals or background IDE connections do not keep a machine awake.':
@@ -42,7 +41,6 @@ export const ruResources: Record<string, string> = {
   'file sync': 'синхронизация файлов',
   'installing': 'установка',
   'port traffic': 'трафик портов',
-  'host build': 'сборка на хосте',
   'snoozed': 'отложено',
   '{n}s': '{n}с',
   '{n}m': '{n}м',
@@ -86,7 +84,7 @@ export const ruResources: Record<string, string> = {
     'Настоящий предел: сколько ядер этого компьютера может занять машина.',
   'A real limit: the most of this computer’s memory the machine may take.':
     'Настоящий предел: сколько памяти этого компьютера машина может занять самое большее.',
-  'Host: {host} free · Recommended: {recommended}': 'Компьютер: {host} свободно · Рекомендуется: {recommended}',
+  'This computer: {host} free · Recommended: {recommended}': 'Компьютер: {host} свободно · Рекомендуется: {recommended}',
   'Use recommended': 'Рекомендуемые',
   'Recommended: {specs}': 'Рекомендуется: {specs}',
   // In-place local disk encryption (Resources → Environment encryption).
@@ -178,16 +176,47 @@ export const ruResources: Record<string, string> = {
     'На диске этого компьютера свободно только {free}. Освободите место или остановите неиспользуемые машины, чтобы избежать ошибок записи.',
   'This computer’s disk is nearly full. Free up space or stop unused machines to avoid write errors.':
     'Диск этого компьютера почти заполнен. Освободите место или остановите неиспользуемые машины, чтобы избежать ошибок записи.',
-  'This computer is running low on memory. Stop a heavy machine to free RAM.':
-    'На этом компьютере заканчивается оперативная память. Остановите тяжёлую машину, чтобы освободить ОЗУ.',
-  'This computer’s processor is under sustained heavy load. Stop a busy machine to restore responsiveness.':
-    'Процессор этого компьютера длительно нагружен. Остановите активную машину, чтобы вернуть отзывчивость.',
-  'This computer is under heavy load ({free} free on disk). Stop an unused machine to relieve pressure.':
-    'Компьютер работает под высокой нагрузкой (на диске свободно {free}). Остановите неиспользуемую машину, чтобы снизить нагрузку.',
-  'This computer is under heavy system load. Stop an unused machine to relieve pressure.':
-    'Компьютер работает под высокой нагрузкой. Остановите неиспользуемую машину, чтобы снизить нагрузку.',
+  'anclav machines are loading the processor': 'Машины anclav нагружают процессор',
+  'Processor busy with other programs': 'Процессор занят другими программами',
+  'anclav machines are using a lot of memory': 'Машины anclav занимают много памяти',
+  'Memory taken by other programs': 'Память занята другими программами',
+  'This computer’s processor is under sustained heavy load.':
+    'Процессор этого компьютера длительно нагружен.',
+  'anclav machines are using {part} of this computer’s processor. Stop one you don’t need to restore responsiveness.':
+    'Машины anclav занимают {part} процессора этого компьютера. Остановите ненужную, чтобы вернуть отзывчивость.',
+  'The processor is loaded both by anclav machines ({part} of it) and by other programs. Stopping a machine you don’t need will help only partly.':
+    'Процессор нагружают и машины anclav ({part} от него), и другие программы. Остановка ненужной машины поможет лишь частично.',
+  'This computer is loaded by other programs: anclav machines use {part} of the processor. Close programs you don’t need.':
+    'Компьютер загружен другими программами: машины anclav занимают {part} процессора. Закройте ненужные программы.',
+  'This computer is running low on memory.':
+    'На этом компьютере заканчивается оперативная память.',
+  'anclav machines are holding {part} of this computer’s memory. Stop one you don’t need to free memory.':
+    'Машины anclav занимают {part} памяти этого компьютера. Остановите ненужную, чтобы освободить память.',
+  'Memory is taken both by anclav machines ({part} of it) and by other programs. Stopping a machine you don’t need will help only partly.':
+    'Память занимают и машины anclav ({part} от неё), и другие программы. Остановка ненужной машины поможет лишь частично.',
+  'Memory is taken by other programs: anclav machines hold {part} of it. Close programs you don’t need.':
+    'Память занята другими программами: машины anclav занимают {part} от неё. Закройте ненужные программы.',
+  'less than 1%': 'меньше 1%',
+  '{n}%': '{n}%',
+  '{memory} of memory': '{memory} памяти',
+  '{memory} of memory · processor {cpu}': '{memory} памяти · процессор {cpu}',
   'Dismiss notice': 'Скрыть уведомление',
   'Until it clears': 'Пока не спадёт',
   'For 1 hour': 'На 1 час',
   'Until tomorrow': 'До завтра',
+  'bridge to this computer': 'мост к компьютеру',
+  // Automatic stop reasons, persistent stop notice, and profile resource cards.
+  'Stopped due to inactivity': 'Остановлена из-за бездействия',
+  'Stopped due to low battery': 'Остановлена из-за низкого заряда батареи',
+  'Stopped due to low battery ({percent}%)': 'Остановлена из-за низкого заряда батареи ({percent}%)',
+  'Stopped with an error': 'Остановлена с ошибкой',
+  'Stopped due to inactivity; its disk and files are kept': 'Остановлена из-за бездействия; диск и файлы сохранены',
+  'Stopped due to low battery; its disk and files are kept': 'Остановлена из-за низкого заряда батареи; диск и файлы сохранены',
+  'Stopped due to low battery ({percent}%); its disk and files are kept': 'Остановлена из-за низкого заряда батареи ({percent}%); диск и файлы сохранены',
+  'Hide this notice': 'Скрыть это уведомление',
+  'It was stopped due to low battery; start it again': 'Остановлена из-за низкого заряда батареи; запустить снова',
+  'Processor use of this machine over the last 5 minutes': 'Загрузка процессора этой машины за последние 5 минут',
+  'Memory this machine takes from this computer over the last 5 minutes': 'Память, которую эта машина занимает на компьютере за последние 5 минут',
+  'Space this profile takes on disk out of its limit': 'Место, которое этот профиль занимает на диске из заданного предела',
+  'This profile runs directly on your server': 'Этот профиль работает напрямую на вашем сервере',
 }

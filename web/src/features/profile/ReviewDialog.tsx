@@ -13,7 +13,7 @@ import { DiffView } from '~/shared/ui/diff-view'
 import {
   Dialog, DialogClose, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle,
 } from '~/shared/ui/dialog'
-import { RowsSkeleton } from '~/shared/ui/skeleton'
+import { CodeLinesSkeleton } from '~/shared/ui/surface-skeletons'
 import { Spinner } from '~/shared/ui/spinner'
 import { VisibleText } from '~/shared/ui/visible-text'
 
@@ -68,7 +68,7 @@ export function ReviewDialog({ profileId, target, onClose }: {
         <DialogPanel className="flex min-h-0 flex-col">
           {error ? <span className="text-xs text-destructive-foreground">{error}</span>
             : review && target ? <Diff review={review} path={target.path} />
-              : <RowsSkeleton rows={SKELETON_LINES} label={t('Loading the machine’s version')} />}
+              : <CodeLinesSkeleton withHeader lines={SKELETON_LINES} label={t('Loading the machine’s version')} />}
         </DialogPanel>
         <DialogFooter>
           <DialogClose render={<Button variant="ghost" />}>{t('Cancel')}</DialogClose>

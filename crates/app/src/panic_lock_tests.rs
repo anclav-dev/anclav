@@ -17,7 +17,9 @@ use crate::fakes::{FakeHost, FakeStore, FakeVault};
 use crate::ports::{MachinePhase, MachineReach, MachineState, ProfileLock, UnreadableProfile};
 use crate::{AdapterError, ProfileService};
 
-struct SyncProfiles(Mutex<Vec<Profile>>);
+/// Profiles, with the ids whose lock another process holds for long (an
+/// encryption): a try is refused, and a wait for it fails the test.
+struct SyncProfiles(Mutex<Vec<Profile>>, Mutex<HashSet<ProfileId>>);
 
 impl ProfileStore for SyncProfiles {
     fn list(&self) -> Result<Vec<Profile>, AdapterError> {
@@ -35,8 +37,24 @@ impl ProfileStore for SyncProfiles {
     fn create(&self, _: &Profile) -> Result<bool, AdapterError> {
         Ok(true)
     }
-    fn lock(&self, _: &ProfileId) -> Result<ProfileLock, AdapterError> {
+    fn lock(&self, id: &ProfileId) -> Result<ProfileLock, AdapterError> {
+        assert!(
+            !self.1.lock().unwrap().contains(id),
+            "waited for {id}'s busy lock"
+        );
         Ok(ProfileLock::new(()))
+    }
+    fn try_lock(&self, id: &ProfileId) -> Result<Option<ProfileLock>, AdapterError> {
+        Ok((!self.1.lock().unwrap().contains(id)).then(|| ProfileLock::new(())))
+    }
+    fn machine_lock(&self, _: &ProfileId) -> Result<ProfileLock, AdapterError> {
+        Ok(ProfileLock::new(()))
+    }
+    fn claims_lock(&self) -> Result<ProfileLock, AdapterError> {
+        Ok(ProfileLock::new(()))
+    }
+    fn try_lease(&self, _: &ProfileId) -> Result<Option<ProfileLock>, AdapterError> {
+        Ok(Some(ProfileLock::new(())))
     }
     fn delete(&self, _: &ProfileId) -> Result<(), AdapterError> {
         Ok(())
@@ -193,6 +211,9 @@ impl LocalCrypt for SyncCrypt {
     fn disk_usage_bytes(&self, _: &ProfileId) -> u64 {
         0
     }
+    fn has_container(&self, _: &ProfileId) -> bool {
+        false
+    }
     fn remove_container(&self, _: &ProfileId) -> Result<(), AppError> {
         Ok(())
     }
@@ -218,12 +239,15 @@ fn stops_running_local_vms_detaches_all_encrypted_containers_and_skips_remote() 
     let p_plain = make_profile("Running Plain", false, Location::Local, 3);
     let p_remote = make_profile("Remote Box", true, Location::Server(sid), 4);
 
-    let profiles = SyncProfiles(Mutex::new(vec![
-        p_run.clone(),
-        p_stopped_enc.clone(),
-        p_plain.clone(),
-        p_remote.clone(),
-    ]));
+    let profiles = SyncProfiles(
+        Mutex::new(vec![
+            p_run.clone(),
+            p_stopped_enc.clone(),
+            p_plain.clone(),
+            p_remote.clone(),
+        ]),
+        Mutex::default(),
+    );
     let runtime = SyncRuntime {
         running: Mutex::new(HashSet::from([
             p_run.id.clone(),
@@ -253,7 +277,7 @@ fn stops_running_local_vms_detaches_all_encrypted_containers_and_skips_remote() 
 fn continues_and_reports_errors_when_one_stop_or_detach_fails() {
     let p_stuck = make_profile("Stuck VM", true, Location::Local, 5);
     let p_ok = make_profile("Good VM", true, Location::Local, 6);
-    let profiles = SyncProfiles(Mutex::new(vec![p_stuck.clone(), p_ok.clone()]));
+    let profiles = SyncProfiles(Mutex::new(vec![p_stuck.clone(), p_ok.clone()]), Mutex::default());
     let runtime = SyncRuntime {
         running: Mutex::new(HashSet::from([p_stuck.id.clone(), p_ok.id.clone()])),
         fail_stop: HashSet::from([p_stuck.id.clone()]),
@@ -272,4 +296,61 @@ fn continues_and_reports_errors_when_one_stop_or_detach_fails() {
     // Stuck VM container must NOT be detached while VM is still running.
     assert!(crypt.is_mounted(&p_stuck.id));
     assert!(!crypt.is_mounted(&p_ok.id));
+}
+
+#[test]
+fn the_container_an_encryption_cut_short_left_attached_is_locked_too() {
+    // Not marked encrypted yet: the encryption died while copying its disk.
+    let p_half = make_profile("Half Encrypted", false, Location::Local, 7);
+    let profiles = SyncProfiles(Mutex::new(vec![p_half.clone()]), Mutex::default());
+    let runtime = SyncRuntime {
+        running: Mutex::new(HashSet::new()),
+        fail_stop: HashSet::new(),
+        stopped: Mutex::new(Vec::new()),
+    };
+    let crypt = SyncCrypt {
+        mounted: Mutex::new(HashSet::from([p_half.id.clone()])),
+        fail_detach: HashSet::new(),
+        detached: Mutex::new(BTreeMap::new()),
+    };
+    let out = panic_lock_local(&profiles, &runtime, &crypt).unwrap();
+    assert_eq!(out.locked_containers, 1);
+    assert!(!crypt.is_mounted(&p_half.id), "its plaintext stays readable");
+}
+
+#[test]
+fn busy_profiles_are_never_waited_for_and_a_busy_plain_ones_container_is_detached_last() {
+    // Listed first: an encryption copying its disk, a start of an encrypted
+    // profile; then a stopped encrypted profile no one holds.
+    let p_encrypting = make_profile("Encrypting", false, Location::Local, 8);
+    let p_starting = make_profile("Starting Enc", true, Location::Local, 9);
+    let p_idle = make_profile("Idle Enc", true, Location::Local, 10);
+    let profiles = SyncProfiles(
+        Mutex::new(vec![p_encrypting.clone(), p_starting.clone(), p_idle.clone()]),
+        Mutex::new(HashSet::from([p_encrypting.id.clone(), p_starting.id.clone()])),
+    );
+    let runtime = SyncRuntime {
+        running: Mutex::new(HashSet::new()),
+        fail_stop: HashSet::new(),
+        stopped: Mutex::new(Vec::new()),
+    };
+    let all = [&p_encrypting, &p_starting, &p_idle].map(|p| p.id.clone());
+    let crypt = SyncCrypt {
+        mounted: Mutex::new(HashSet::from(all)),
+        fail_detach: HashSet::new(),
+        detached: Mutex::new(BTreeMap::new()),
+    };
+
+    let out = panic_lock_local(&profiles, &runtime, &crypt).unwrap();
+    assert!(!crypt.is_mounted(&p_idle.id));
+    assert!(
+        !crypt.is_mounted(&p_encrypting.id),
+        "the encryption's copy fails, the plain disk stays"
+    );
+    assert!(crypt.is_mounted(&p_starting.id), "the start uses its container");
+    assert_eq!(out.locked_containers, 2);
+    assert_eq!(out.errors.len(), 1, "{:?}", out.errors);
+    assert!(out.errors[0].contains("Starting Enc"), "{:?}", out.errors);
+    let order: Vec<_> = crypt.detached.lock().unwrap().keys().cloned().collect();
+    assert_eq!(order.len(), 2);
 }

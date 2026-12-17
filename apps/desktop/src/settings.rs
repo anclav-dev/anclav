@@ -43,7 +43,12 @@ pub struct SshView {
     pub write_config: bool,
     pub config_path: String,
     pub include_line: String,
-    pub app_translocated: bool,
+    /// Why the app's path is gone when it quits (`TemporaryPlace::why`), if it is.
+    pub temporary_place: Option<&'static str>,
+    /// Connections that named a path that no longer works were taken out at start.
+    pub integrations_off: bool,
+    /// Programs whose connection names such a path in a config anclav does not write.
+    pub integrations_by_hand: Vec<&'static str>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -128,7 +133,13 @@ pub fn view(core: &Core) -> CommandResult<AppSettingsView> {
             write_config: s.ssh_config && ssh_include.installed().unwrap_or(false),
             config_path: shown,
             include_line: ssh_include.line().to_owned(),
-            app_translocated: core.app_translocated,
+            temporary_place: core.temporary.map(crate::core::TemporaryPlace::why),
+            integrations_off: core.integrations_off.load(std::sync::atomic::Ordering::Acquire),
+            integrations_by_hand: core
+                .integrations_by_hand
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone(),
         },
         mcp_enabled: s.mcp_enabled,
         mcp_cli_path: core.cli.to_string_lossy().into_owned(),
@@ -157,12 +168,16 @@ pub async fn app_settings(app: AppHandle) -> CommandResult<AppSettingsView> {
 /// Removes logs older than the setting and prunes expired disposable VMs;
 /// run at start, hourly, and when the log retention setting changes.
 pub fn prune_logs(core: &Core) {
-    if let Ok(s) = core.settings() {
-        let age = Duration::from_secs(u64::from(s.connection_log_days) * SECONDS_PER_DAY);
-        if let Err(e) = core.logs.prune(age) {
-            eprintln!("anclav: old connection logs not removed: {e}");
-        }
+    // Unreadable settings: the default retention, never logs kept on and on.
+    let days = core.settings().map_or_else(
+        |_| anclav_store_fs::Settings::default().connection_log_days,
+        |s| s.connection_log_days,
+    );
+    let age = Duration::from_secs(u64::from(days) * SECONDS_PER_DAY);
+    if let Err(e) = core.logs.prune(age) {
+        eprintln!("anclav: old connection logs not removed: {e}");
     }
+    crate::recovery::recover_interrupted(core);
     match core.profile_service().prune_expired_ephemeral_now(
         &core.runtime,
         &core.disks,
@@ -280,120 +295,5 @@ pub async fn import_image(app: AppHandle) -> CommandResult<Option<AppSettingsVie
 }
 
 #[cfg(test)]
-mod tests {
-    use std::fs;
-    use std::path::PathBuf;
-
-    use anclav_domain::{IMAGE_BROWSER_LAYER, IMAGE_FILES, IMAGE_MANIFEST};
-    use anclav_store_fs::{ImageManifest, Layout, ProgramDirs, Vault};
-
-    use super::*;
-
-    fn import_image_with_browser(core: &Core, built_at: &str, browser_version: &str) {
-        let dir = tempfile::tempdir().unwrap();
-        for f in IMAGE_FILES {
-            fs::write(dir.path().join(f), f).unwrap();
-        }
-        fs::write(dir.path().join(IMAGE_BROWSER_LAYER), "browser").unwrap();
-        let manifest = ImageManifest {
-            os: "Debian".into(),
-            kernel_release: "6.12.48".into(),
-            kernel_format: "raw".into(),
-            root_partition: 1,
-            base_fs_uuid: "u1".into(),
-            base_part_uuid: "u2".into(),
-            built_at: built_at.into(),
-            packages: 10,
-            guest_protocol: Some(core.runtime.guest_protocol()),
-            browser_version: Some(browser_version.into()),
-        };
-        fs::write(
-            dir.path().join(IMAGE_MANIFEST),
-            serde_json::to_vec(&manifest).unwrap(),
-        )
-        .unwrap();
-        core.images.import(dir.path()).unwrap();
-    }
-
-    fn install_override(layout: &Layout, tag: &str) {
-        let staged = anclav_store_fs::browser_override_staging_zip(layout).unwrap();
-        let bytes = b"PK\x03\x04camoufox-test-archive";
-        fs::write(&staged, bytes).unwrap();
-        anclav_store_fs::install_browser_override(layout, &staged, tag, &"a".repeat(64), bytes.len() as u64)
-            .unwrap();
-    }
-
-    #[test]
-    fn older_override_never_shadows_newer_image_and_prune_removes_stale_overrides() {
-        let dir = tempfile::tempdir().unwrap();
-        let layout = Layout::new(dir.path());
-        let vault = Vault::for_tests(&layout, ProgramDirs::only(Vec::new()));
-        let core = Core::new(layout.clone(), vault, PathBuf::new(), PathBuf::new());
-
-        import_image_with_browser(&core, "2026-12-12T03:00:00Z", "v159.0-beta.45");
-        install_override(&layout, "v159.0-beta.44");
-
-        // Older override must never shadow the newer image in settings::view.
-        let shown = view(&core).unwrap();
-        assert_eq!(shown.current_browser_version, "v159.0-beta.45");
-        assert_eq!(shown.image.unwrap().browser_version, "v159.0-beta.45");
-
-        // Pruning removes the stale older override.
-        prune_stale_browser_override(&core);
-        assert_eq!(
-            anclav_store_fs::installed_browser_override(&layout).unwrap(),
-            None
-        );
-
-        // Equal override is also pruned.
-        install_override(&layout, "v159.0-beta.45");
-        prune_stale_browser_override(&core);
-        assert_eq!(
-            anclav_store_fs::installed_browser_override(&layout).unwrap(),
-            None
-        );
-
-        // Strictly newer override IS active and is preserved by prune.
-        install_override(&layout, "v159.0-beta.46");
-        let shown = view(&core).unwrap();
-        assert_eq!(shown.current_browser_version, "v159.0-beta.46");
-        assert_eq!(shown.image.unwrap().browser_version, "v159.0-beta.46");
-        prune_stale_browser_override(&core);
-        assert_eq!(
-            anclav_store_fs::installed_browser_override(&layout)
-                .unwrap()
-                .map(|o| o.tag),
-            Some("v159.0-beta.46".into())
-        );
-    }
-
-    #[test]
-    fn mcp_settings_defaults_off_and_reports_cli_path() {
-        let dir = tempfile::tempdir().unwrap();
-        let layout = Layout::new(dir.path());
-        let vault = Vault::for_tests(&layout, ProgramDirs::only(Vec::new()));
-        let cli = PathBuf::from("/Applications/anclav.app/Contents/MacOS/anclav");
-        let core = Core::new(layout, vault, PathBuf::new(), cli);
-
-        let before = view(&core).unwrap();
-        assert!(!before.mcp_enabled);
-        assert_eq!(
-            before.mcp_cli_path,
-            "/Applications/anclav.app/Contents/MacOS/anclav"
-        );
-
-        core.settings.update(|s| s.mcp_enabled = true).unwrap();
-        let after = view(&core).unwrap();
-        assert!(after.mcp_enabled);
-        assert!(!after.ssh.app_translocated);
-
-        let dir2 = tempfile::tempdir().unwrap();
-        let layout2 = Layout::new(dir2.path());
-        let vault2 = Vault::for_tests(&layout2, ProgramDirs::only(Vec::new()));
-        let translocated = PathBuf::from(
-            "/private/var/folders/xx/yy/T/AppTranslocation/12345/d/anclav.app/Contents/MacOS/anclav",
-        );
-        let core2 = Core::new(layout2, vault2, PathBuf::new(), translocated);
-        assert!(view(&core2).unwrap().ssh.app_translocated);
-    }
-}
+#[path = "settings_tests.rs"]
+mod tests;

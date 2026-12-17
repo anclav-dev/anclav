@@ -17,12 +17,13 @@ import { SearchInput } from '~/shared/ui/input-group'
 import { ListRowButton } from '~/shared/ui/list-row'
 import { OptionSelect, type SelectOption } from '~/shared/ui/option-select'
 import { SettingsNote, SettingsRow, SettingsSection } from '~/shared/ui/settings/settings-layout'
-import { RowsSkeleton } from '~/shared/ui/skeleton'
+import { TableRowsSkeleton } from '~/shared/ui/skeleton'
 import { Switch } from '~/shared/ui/switch'
 import { VisibleText } from '~/shared/ui/visible-text'
+import { clockText, spanText } from '~/shared/format'
 
 import { JournalEntryDialog } from './JournalEntryDialog'
-import { clock, duration, matches, statusOf, statusWord, tokenWords, tone, type StatusFilter } from './journal-words'
+import { matches, statusOf, statusWord, tokenWords, tone, type StatusFilter } from './journal-words'
 
 /** How often the open section asks for new rows. */
 const EVERY_MS = 2000
@@ -149,7 +150,7 @@ export function JournalSection({ profileId, running, onRestart }: {
         </div>
         {view ? <Notice view={view} onRestart={onRestart} /> : null}
         {state && 'error' in state ? <SettingsNote><VisibleText text={state.error} /></SettingsNote>
-          : !view ? <RowsSkeleton rows={SKELETON_ROWS} label={t('Loading the journal')} />
+          : !view ? <TableRowsSkeleton rows={SKELETON_ROWS} columns={3} label={t('Loading the journal')} />
             : filtered.length === 0 ? (
               <SettingsNote>{rows.length ? t('Nothing matches.') : t('No requests yet.')}</SettingsNote>
             ) : (
@@ -194,7 +195,7 @@ function Notice({ view, onRestart }: { view: JournalView; onRestart?: () => void
     return (
       <SettingsNote>
         <span className="flex flex-wrap items-center gap-x-2">
-          <span>{t('Restart the machine to apply')}</span>
+          <span>{t('Reading starts when the machine starts again')}</span>
           {onRestart ? <InlineButton onClick={onRestart}>{t('Restart now')}</InlineButton> : null}
         </span>
       </SettingsNote>
@@ -204,13 +205,13 @@ function Notice({ view, onRestart }: { view: JournalView; onRestart?: () => void
 }
 
 function Row({ row, onOpen }: { row: JournalRow; onOpen: () => void }) {
-  const summary = [row.tool, row.provider, tokenWords(row), duration(row.durationMs), statusWord(row)]
+  const summary = [row.tool, row.provider, tokenWords(row), spanText(row.durationMs), statusWord(row)]
     .filter(Boolean).join(' · ')
   return (
     <ListRowButton size="dense" flush onClick={onOpen}
       leading={<Dot tone={tone(row)} aria-label={statusWord(row)} />}
       label={<span className="font-medium"><VisibleText text={row.model ?? row.host} /></span>}
       note={<span className="truncate"><VisibleText text={summary} /></span>}
-      trailing={<span className="font-mono text-muted-foreground tabular-nums">{clock(row.atMs)}</span>} />
+      trailing={<span className="font-mono text-muted-foreground tabular-nums">{clockText(row.atMs, { seconds: true })}</span>} />
   )
 }

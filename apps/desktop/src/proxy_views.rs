@@ -8,6 +8,7 @@ use anclav_app::AppError;
 use anclav_domain::{
     Profile, ProxyCheck, ProxyId, ProxyKind, ProxyLibraryError, ProxyNames, PublicExit, SavedProxy,
 };
+use anclav_net::ProxyProtocolProbe;
 use serde::{Deserialize, Serialize};
 
 use crate::error::{Code, CommandError};
@@ -159,6 +160,42 @@ pub struct ProxyCheckEvent {
     pub check: ProxyCheckView,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProbeProxyProtocolView {
+    pub result: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
+    pub from_scheme: bool,
+}
+
+impl From<ProxyProtocolProbe> for ProbeProxyProtocolView {
+    fn from(probe: ProxyProtocolProbe) -> Self {
+        match probe {
+            ProxyProtocolProbe::Socks5 => Self {
+                result: "socks5",
+                why: None,
+                from_scheme: false,
+            },
+            ProxyProtocolProbe::Http => Self {
+                result: "http",
+                why: None,
+                from_scheme: false,
+            },
+            ProxyProtocolProbe::Unreachable { why } => Self {
+                result: "unreachable",
+                why: Some(why.code().to_owned()),
+                from_scheme: false,
+            },
+            ProxyProtocolProbe::EntryDown { why } => Self {
+                result: "entryDown",
+                why: Some(why.code().to_owned()),
+                from_scheme: false,
+            },
+        }
+    }
+}
+
 pub(crate) fn command_error(e: &AppError) -> CommandError {
     match e {
         AppError::Proxy(ProxyLibraryError::Id) | AppError::ProxyNotFound(_) => {
@@ -274,5 +311,21 @@ mod tests {
         let shown = format!("{input:?}");
         assert!(!shown.contains("s3cretpw"), "{shown}");
         assert!(shown.contains("***"), "{shown}");
+    }
+
+    #[test]
+    fn probe_proxy_protocol_view_serializes_expected_camel_case_wire_shape() {
+        let socks = ProbeProxyProtocolView::from(ProxyProtocolProbe::Socks5);
+        assert_eq!(
+            serde_json::to_value(&socks).unwrap(),
+            serde_json::json!({ "result": "socks5", "fromScheme": false })
+        );
+        let entry_down = ProbeProxyProtocolView::from(ProxyProtocolProbe::EntryDown {
+            why: anclav_net::Why::EntryUnreachable,
+        });
+        assert_eq!(
+            serde_json::to_value(&entry_down).unwrap(),
+            serde_json::json!({ "result": "entryDown", "why": "entryUnreachable", "fromScheme": false })
+        );
     }
 }

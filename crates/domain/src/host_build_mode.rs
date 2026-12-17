@@ -34,6 +34,18 @@ impl HostBuildMode {
         !self.is_off()
     }
 
+    /// Whether this mode lets a build do less than `than` (off < Safe < Unrestricted).
+    pub const fn is_stricter_than(self, than: Self) -> bool {
+        const fn reach(mode: HostBuildMode) -> u8 {
+            match mode {
+                HostBuildMode::Off => 0,
+                HostBuildMode::Restricted => 1,
+                HostBuildMode::Full => 2,
+            }
+        }
+        reach(self) < reach(than)
+    }
+
     /// Returns the canonical lowercase string for this mode.
     pub const fn as_str(self) -> &'static str {
         match self {

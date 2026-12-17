@@ -8,7 +8,7 @@ use std::time::Duration;
 use anclav_domain::{
     AccountAnswer, AccountAsk, AddonAnswer, AddonAsk, DataAnswer, DataAsk, DataRefusal, Endpoint, EnvVar,
     FileAnswer, FileAsk, FileRefusal, FontSystem, GuestVersion, Install, ModelId, ModelsAsk, PlainName,
-    ProcessSignal, ProfileId, SecretVar, SignalRefusal,
+    ProcessDetail, ProcessSignal, ProfileId, SecretVar, SignalRefusal,
 };
 
 use crate::boot::{BootPlan, IdlePolicy, ProjectPlan};
@@ -126,7 +126,11 @@ impl HarnessAccounts for ServerPending {
 }
 
 impl MachineProcesses for ServerPending {
-    fn watch_processes(&self, id: &ProfileId) -> PortResult<Box<dyn ProcessFeed>> {
+    fn watch_processes(
+        &self,
+        id: &ProfileId,
+        _details: &[ProcessDetail],
+    ) -> PortResult<Box<dyn ProcessFeed>> {
         not_yet(id)
     }
     fn signal_process(

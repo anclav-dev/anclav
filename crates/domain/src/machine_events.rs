@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-pub use crate::event_text::redact;
+pub use crate::event_text::{redact, redacted_shown};
 
 /// Events a profile keeps at most.
 pub const KEPT_EVENTS: usize = 1000;

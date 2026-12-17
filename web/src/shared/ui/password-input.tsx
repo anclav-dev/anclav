@@ -64,7 +64,8 @@ export function PasswordInput({
       <InputGroupInput {...props} type={shown ? 'text' : 'password'} value={value} />
       <InputGroupAddon align="inline-end">
         {showCopySaved ? (
-          <IconButton size={btnSize} label={t('Copy password')} disabled={copying} onClick={copySaved}>
+          <IconButton size={btnSize} label={t('Copy password')} hint={t('Copy the saved password; the clipboard clears itself in 30 seconds')}
+            disabled={copying} onClick={copySaved}>
             {copying ? <Spinner /> : <CopyIcon aria-hidden />}
           </IconButton>
         ) : (

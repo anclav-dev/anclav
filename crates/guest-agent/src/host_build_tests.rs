@@ -5,8 +5,8 @@ use std::path::Path;
 use std::thread;
 
 use anclav_guest_protocol::host_build::{
-    HostBuildWireRequest, HostBuildWireResponse, MAX_REQUEST_BYTES, MAX_RESPONSE_BYTES, read_frame,
-    write_frame,
+    HostBuildRun, HostBuildWireRequest, HostBuildWireResponse, MAX_REQUEST_BYTES, MAX_RESPONSE_BYTES,
+    read_frame, write_frame,
 };
 use tempfile::TempDir;
 
@@ -14,6 +14,70 @@ use super::*;
 
 fn strings(items: &[&str]) -> Vec<String> {
     items.iter().map(|s| (*s).to_owned()).collect()
+}
+
+fn run(project: &str, program: &str, args: &[&str], cwd_rel: Option<&str>) -> HostBuildRun {
+    HostBuildRun {
+        project: project.into(),
+        program: program.into(),
+        args: strings(args),
+        cwd_rel: cwd_rel.map(Into::into),
+    }
+}
+
+/// Debian's commands beside `fallback`, as the image's index lists them.
+const DEBIAN_INDEX: &str = "cc\t\nmake\tmake\nmake\tmake-guile\npip3\tpython3-pip\n";
+
+/// Writes the index [`invoke`] reads with fallback folder `dir/fallback`.
+fn write_index(dir: &Path) {
+    std::fs::write(dir.join("linux-commands"), DEBIAN_INDEX).unwrap();
+}
+
+/// Runs the CLI against `sock` from `cwd` under `/home/dev`, remembering in
+/// `fallback`, with the index beside it.
+fn invoke(args: &[&str], cwd: &str, sock: Option<&Path>, fallback: &Path) -> (i32, String, String) {
+    let index = fallback.with_file_name("linux-commands");
+    let inv = Invocation {
+        cwd: Some(Path::new(cwd)),
+        home: Some(Path::new("/home/dev")),
+        socket: sock,
+        fallback_dir: fallback,
+        linux_commands: &index,
+    };
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let code = run_cli(&strings(args), &inv, &mut out, &mut err);
+    (
+        code,
+        String::from_utf8(out).unwrap(),
+        String::from_utf8(err).unwrap(),
+    )
+}
+
+/// A bridge answering each connection with the next of `responses`; returns what it was asked.
+fn serve(
+    sock: &Path,
+    responses: Vec<HostBuildWireResponse>,
+) -> thread::JoinHandle<Vec<HostBuildWireRequest>> {
+    let listener = UnixListener::bind(sock).unwrap();
+    thread::spawn(move || {
+        let mut asked = Vec::new();
+        for resp in responses {
+            let (mut conn, _) = listener.accept().unwrap();
+            asked.push(read_frame(&mut conn, MAX_REQUEST_BYTES).unwrap());
+            write_frame(&mut conn, &resp, MAX_RESPONSE_BYTES).unwrap();
+        }
+        asked
+    })
+}
+
+fn completed(stdout: &str) -> HostBuildWireResponse {
+    HostBuildWireResponse::Completed {
+        exit_code: 0,
+        timed_out: false,
+        stdout: stdout.into(),
+        stderr: String::new(),
+        duration_ms: 5,
+    }
 }
 
 fn assert_neutral(text: &str) {
@@ -77,99 +141,190 @@ fn infer_project_handles_symlinked_home_and_work_directories() {
 }
 
 #[test]
-fn cli_arg_parsing_handles_inferred_explicit_and_tool_flags() {
+fn cli_arg_parsing_handles_inferred_explicit_and_program_flags() {
     let home = Path::new("/home/dev");
     let cwd = Path::new("/home/dev/work/my-app/crates/core");
+    let parse = |args: &[&str], cwd: Option<&Path>| parse_cli_args(&strings(args), cwd, Some(home));
 
-    // Inferred project; `-p` after `cargo` belongs to cargo, NOT host-build!
-    let parsed = parse_cli_args(
-        &strings(&["cargo", "test", "-p", "core", "--", "--nocapture"]),
-        Some(cwd),
-        Some(home),
-    )
-    .unwrap();
+    // Inferred project; `-p` after the program belongs to it, not to host-build.
     assert_eq!(
-        parsed,
-        CliAction::Run(HostBuildWireRequest {
-            project: "my-app".into(),
-            tool: "cargo".into(),
-            args: strings(&["test", "-p", "core", "--", "--nocapture"]),
-            cwd_rel: Some("crates/core".into()),
-        })
+        parse(&["cargo", "test", "-p", "core", "--", "--nocapture"], Some(cwd)).unwrap(),
+        CliAction::Run(run(
+            "my-app",
+            "cargo",
+            &["test", "-p", "core", "--", "--nocapture"],
+            Some("crates/core")
+        ))
     );
-
-    // Explicit `--project` overrides cwd inference and works outside ~/work.
-    let parsed = parse_cli_args(
-        &strings(&["--project", "ios-app", "swift", "build"]),
-        Some(Path::new("/tmp")),
-        Some(home),
-    )
-    .unwrap();
+    // Explicit `--project`, `--project=` and `--` forms.
     assert_eq!(
-        parsed,
-        CliAction::Run(HostBuildWireRequest {
-            project: "ios-app".into(),
-            tool: "swift".into(),
-            args: strings(&["build"]),
-            cwd_rel: None,
-        })
+        parse(
+            &["--project", "ios-app", "swift", "build"],
+            Some(Path::new("/tmp"))
+        )
+        .unwrap(),
+        CliAction::Run(run("ios-app", "swift", &["build"], None))
     );
-
-    // `--project=name` and `-p name` forms.
-    let parsed = parse_cli_args(&strings(&["--project=mac-ui", "npm", "run", "build"]), None, None).unwrap();
     assert_eq!(
-        parsed,
-        CliAction::Run(HostBuildWireRequest {
-            project: "mac-ui".into(),
-            tool: "npm".into(),
-            args: strings(&["run", "build"]),
-            cwd_rel: None,
-        })
+        parse(&["--project=mac-ui", "--", "xcodebuild", "-list"], None).unwrap(),
+        CliAction::Run(run("mac-ui", "xcodebuild", &["-list"], None))
     );
+    assert_eq!(parse(&["--help"], Some(cwd)).unwrap(), CliAction::Help);
 
-    assert_eq!(
-        parse_cli_args(&strings(&["--help"]), Some(cwd), Some(home)).unwrap(),
-        CliAction::Help
-    );
-
-    // Errors: missing project context, path traversal in --project, empty --project=, missing tool, unknown option.
-    assert!(parse_cli_args(&strings(&["cargo", "check"]), Some(Path::new("/tmp")), Some(home)).is_err());
-    assert!(parse_cli_args(&strings(&["--project", "../etc", "cargo", "check"]), None, None).is_err());
-    assert!(parse_cli_args(&strings(&["--project=", "cargo", "check"]), None, None).is_err());
-    assert!(parse_cli_args(&strings(&[]), Some(cwd), Some(home)).is_err());
-    assert!(parse_cli_args(&strings(&["--unknown", "cargo"]), Some(cwd), Some(home)).is_err());
-
-    // `strip_prefix` removes only one `--project=` prefix.
-    let parsed = parse_cli_args(
-        &strings(&["--project=--project=app", "cargo", "check"]),
-        None,
-        None,
-    )
-    .unwrap();
-    assert_eq!(
-        parsed,
-        CliAction::Run(HostBuildWireRequest {
-            project: "--project=app".into(),
-            tool: "cargo".into(),
-            args: strings(&["check"]),
-            cwd_rel: None,
-        })
-    );
+    // Errors: no project context, traversal in --project, empty --project=, no program,
+    // unknown option, a program given as a path.
+    assert!(parse(&["cargo", "check"], Some(Path::new("/tmp"))).is_err());
+    assert!(parse(&["--project", "../etc", "cargo", "check"], None).is_err());
+    assert!(parse(&["--project=", "cargo", "check"], None).is_err());
+    assert!(parse(&[], Some(cwd)).is_err());
+    assert!(parse(&["--unknown", "cargo"], Some(cwd)).is_err());
+    assert!(parse(&["/usr/bin/xcrun", "--show-sdk-path"], Some(cwd)).is_err());
 }
 
 #[test]
-fn mock_unix_socket_round_trips_completed_approval_and_refused_responses() {
+fn a_missing_command_is_asked_about_then_run_on_the_computer_and_remembered() {
     let tmp = TempDir::new().unwrap();
-    let sock = tmp.path().join("host-build.sock");
-    let listener = UnixListener::bind(&sock).unwrap();
+    write_index(tmp.path());
+    let sock = tmp.path().join("bridge.sock");
+    let fallback = tmp.path().join("fallback");
+    std::fs::create_dir_all(&fallback).unwrap();
+    let server = serve(
+        &sock,
+        vec![
+            HostBuildWireResponse::Lookup { found: true },
+            completed("Build Succeeded\n"),
+        ],
+    );
+    let (code, out, err) = invoke(
+        &["--missing", "xcodebuild", "-scheme", "App", "build"],
+        "/home/dev/work/ios-app/App",
+        Some(&sock),
+        &fallback,
+    );
+    assert_eq!((code, out.as_str(), err.as_str()), (0, "Build Succeeded\n", ""));
+    let asked = server.join().unwrap();
+    assert_eq!(
+        asked,
+        vec![
+            HostBuildWireRequest::Lookup {
+                name: "xcodebuild".into()
+            },
+            HostBuildWireRequest::Run(run(
+                "ios-app",
+                "xcodebuild",
+                &["-scheme", "App", "build"],
+                Some("App")
+            )),
+        ]
+    );
+    let launcher = std::fs::read_to_string(fallback.join("xcodebuild")).unwrap();
+    assert!(launcher.contains("host-build -- xcodebuild"), "{launcher}");
+    assert_neutral(&launcher);
+}
 
-    let server = thread::spawn(move || {
-        let responses = [
+#[test]
+fn a_command_the_computer_lacks_stays_not_found_and_outside_a_project_nothing_is_asked() {
+    let tmp = TempDir::new().unwrap();
+    write_index(tmp.path());
+    let sock = tmp.path().join("bridge.sock");
+    let fallback = tmp.path().join("fallback");
+    let server = serve(&sock, vec![HostBuildWireResponse::Lookup { found: false }]);
+    let (code, out, err) = invoke(
+        &["--missing", "pbpaste"],
+        "/home/dev/work/app",
+        Some(&sock),
+        &fallback,
+    );
+    assert_eq!((code, out.as_str()), (EXIT_NOT_FOUND, ""));
+    assert_eq!(err, "pbpaste: command not found\n");
+    assert_eq!(server.join().unwrap().len(), 1, "one question, no run");
+    assert!(!fallback.join("pbpaste").exists());
+
+    // Outside ~/work, or with the bridge gone: plain «not found», no question.
+    let gone = tmp.path().join("gone.sock");
+    for (cwd, sock) in [("/tmp", None), ("/home/dev/work/app", Some(gone.as_path()))] {
+        let (code, _, err) = invoke(&["--missing", "xcodebuild"], cwd, sock, &fallback);
+        assert_eq!(
+            (code, err.as_str()),
+            (EXIT_NOT_FOUND, "xcodebuild: command not found\n")
+        );
+    }
+    let (code, _, err) = invoke(
+        &["--missing", "../x"],
+        "/home/dev/work/app",
+        Some(&gone),
+        &fallback,
+    );
+    assert_eq!(
+        (code, err.as_str()),
+        (EXIT_NOT_FOUND, "../x: command not found\n")
+    );
+}
+
+/// A bridge that would say yes to anything, for `wait`: how many times it was asked.
+fn watch(sock: &Path, wait: Duration) -> thread::JoinHandle<usize> {
+    let listener = UnixListener::bind(sock).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let yes = HostBuildWireResponse::Lookup { found: true };
+    thread::spawn(move || {
+        let (mut asked, until) = (0, std::time::Instant::now() + wait);
+        while std::time::Instant::now() < until {
+            if let Ok((mut conn, _)) = listener.accept() {
+                conn.set_nonblocking(false).unwrap();
+                let _: HostBuildWireRequest = read_frame(&mut conn, MAX_REQUEST_BYTES).unwrap();
+                write_frame(&mut conn, &yes, MAX_RESPONSE_BYTES).unwrap();
+                asked += 1;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        asked
+    })
+}
+
+#[test]
+fn a_command_debian_provides_is_the_machines_to_install_and_never_asked() {
+    let tmp = TempDir::new().unwrap();
+    write_index(tmp.path());
+    let sock = tmp.path().join("bridge.sock");
+    let fallback = tmp.path().join("fallback");
+    std::fs::create_dir_all(&fallback).unwrap();
+    let asked = watch(&sock, Duration::from_millis(800));
+    let here = "/home/dev/work/app";
+    let (code, out, err) = invoke(&["--missing", "make", "-j4"], here, Some(&sock), &fallback);
+    assert_eq!((code, out.as_str()), (EXIT_NOT_FOUND, ""));
+    assert_eq!(
+        err,
+        "Command 'make' not found, but can be installed with:\n\
+         sudo apt install make\nsudo apt install make-guile\n"
+    );
+    // Debian has `cc` only through an alternative: no package to name, still not asked.
+    let (code, _, err) = invoke(&["--missing", "cc", "x.c"], here, Some(&sock), &fallback);
+    assert_eq!((code, err.as_str()), (EXIT_NOT_FOUND, "cc: command not found\n"));
+    // Without the index nothing can be told apart: nothing is asked.
+    std::fs::remove_file(tmp.path().join("linux-commands")).unwrap();
+    let (code, _, err) = invoke(&["--missing", "xcodebuild"], here, Some(&sock), &fallback);
+    assert_eq!(
+        (code, err.as_str()),
+        (EXIT_NOT_FOUND, "xcodebuild: command not found\n")
+    );
+    assert_eq!(asked.join().unwrap(), 0, "the computer was never asked");
+    let launchers = std::fs::read_dir(&fallback).unwrap().count();
+    assert_eq!(launchers, 0, "no launcher for any of them");
+}
+
+#[test]
+fn responses_render_as_if_the_program_ran_here() {
+    let tmp = TempDir::new().unwrap();
+    let sock = tmp.path().join("bridge.sock");
+    let fallback = tmp.path().join("fallback");
+    let server = serve(
+        &sock,
+        vec![
             HostBuildWireResponse::Completed {
-                exit_code: 0,
+                exit_code: 3,
                 timed_out: false,
-                stdout: "Finished dev\n".into(),
-                stderr: "warning: unused\n".into(),
+                stdout: "partial\n".into(),
+                stderr: "error: failed\n".into(),
                 duration_ms: 120,
             },
             HostBuildWireResponse::NeedsApproval {
@@ -179,175 +334,62 @@ fn mock_unix_socket_round_trips_completed_approval_and_refused_responses() {
             HostBuildWireResponse::Refused {
                 reason: "a build is already running".into(),
             },
-        ];
-        for resp in responses {
-            let (mut conn, _) = listener.accept().unwrap();
-            let req: HostBuildWireRequest = read_frame(&mut conn, MAX_REQUEST_BYTES).unwrap();
-            assert_eq!(req.project, "my-app");
-            assert_eq!(req.tool, "cargo");
-            assert_eq!(req.args, vec!["check".to_owned()]);
-            write_frame(&mut conn, &resp, MAX_RESPONSE_BYTES).unwrap();
-        }
-    });
-
-    let home = Path::new("/home/dev");
-    let cwd = Path::new("/home/dev/work/my-app/sub");
-
-    // 1. Completed
-    let (mut out, mut err) = (Vec::new(), Vec::new());
-    let code = run_cli_with_socket(
-        &strings(&["cargo", "check"]),
-        Some(cwd),
-        Some(home),
-        Some(&sock),
-        &mut out,
-        &mut err,
+        ],
     );
-    assert_eq!(code, 0);
-    assert_eq!(String::from_utf8(out).unwrap(), "Finished dev\n");
-    assert_eq!(String::from_utf8(err).unwrap(), "warning: unused\n");
-
-    // 2. NeedsApproval
-    let (mut out, mut err) = (Vec::new(), Vec::new());
-    let code = run_cli_with_socket(
-        &strings(&["cargo", "check"]),
-        Some(cwd),
-        Some(home),
-        Some(&sock),
-        &mut out,
-        &mut err,
+    let here = "/home/dev/work/my-app/sub";
+    let (code, out, err) = invoke(&["cargo", "check"], here, Some(&sock), &fallback);
+    assert_eq!(
+        (code, out.as_str(), err.as_str()),
+        (3, "partial\n", "error: failed\n")
     );
+
+    let (code, out, err) = invoke(&["cargo", "check"], here, Some(&sock), &fallback);
     assert_eq!(code, EXIT_NEEDS_APPROVAL);
     assert!(out.is_empty());
-    let err_text = String::from_utf8(err).unwrap();
-    assert!(err_text.contains("host approval"));
-    assert!(err_text.contains("Cargo.toml"));
-    assert!(err_text.contains(&"a".repeat(64)));
-    assert_neutral(&err_text);
+    assert!(err.contains("host approval") && err.contains("Cargo.toml") && err.contains(&"a".repeat(64)));
+    assert_neutral(&err);
 
-    // 3. Refused
-    let (mut out, mut err) = (Vec::new(), Vec::new());
-    let code = run_cli_with_socket(
-        &strings(&["cargo", "check"]),
-        Some(cwd),
-        Some(home),
-        Some(&sock),
-        &mut out,
-        &mut err,
-    );
+    let (code, _, err) = invoke(&["cargo", "check"], here, Some(&sock), &fallback);
     assert_eq!(code, EXIT_REFUSED);
-    let err_text = String::from_utf8(err).unwrap();
-    assert!(err_text.contains("a build is already running"));
-    assert_neutral(&err_text);
-
-    server.join().unwrap();
+    assert!(err.contains("a build is already running"));
+    assert_neutral(&err);
+    let asked = server.join().unwrap();
+    assert!(
+        asked
+            .iter()
+            .all(|r| *r == HostBuildWireRequest::Run(run("my-app", "cargo", &["check"], Some("sub"))))
+    );
 }
 
 #[test]
 fn disabled_bridge_and_all_cli_strings_stay_strictly_neutral() {
     let tmp = TempDir::new().unwrap();
     let missing_sock = tmp.path().join("not-listening.sock");
-    let home = Path::new("/home/dev");
-    let cwd = Path::new("/home/dev/work/my-app");
-
-    // Missing socket -> clean neutral disabled message.
-    let (mut out, mut err) = (Vec::new(), Vec::new());
-    let code = run_cli_with_socket(
-        &strings(&["cargo", "check"]),
-        Some(cwd),
-        Some(home),
+    let fallback = tmp.path().join("fallback");
+    let (code, _, err) = invoke(
+        &["cargo", "check"],
+        "/home/dev/work/my-app",
         Some(&missing_sock),
-        &mut out,
-        &mut err,
+        &fallback,
     );
     assert_eq!(code, EXIT_REFUSED);
-    let disabled_err = String::from_utf8(err).unwrap();
-    assert!(disabled_err.contains(BRIDGE_DISABLED_MSG));
-    assert_neutral(&disabled_err);
+    assert!(err.contains(BRIDGE_DISABLED_MSG), "{err}");
+    assert_neutral(&err);
 
-    // Help text and CLI name.
     assert!(is_invoked_as_cli("/usr/local/bin/host-build"));
     assert!(is_invoked_as_cli("host-build"));
     assert!(!is_invoked_as_cli("/usr/local/bin/guest-agent"));
-    assert_neutral(CLI_NAME);
-    assert_neutral(USAGE);
-    assert_neutral(BRIDGE_DISABLED_MSG);
-
-    // Help command output.
-    let (mut out, mut err) = (Vec::new(), Vec::new());
-    let code = run_cli_with_socket(&strings(&["--help"]), None, None, None, &mut out, &mut err);
-    assert_eq!(code, 0);
-    assert_neutral(&String::from_utf8(out).unwrap());
-    assert!(err.is_empty());
-
-    // Usage error output.
-    let (mut out, mut err) = (Vec::new(), Vec::new());
-    let code = run_cli_with_socket(&strings(&[]), None, None, None, &mut out, &mut err);
-    assert_eq!(code, EXIT_USAGE);
-    assert_neutral(&String::from_utf8(err).unwrap());
-}
-
-#[test]
-fn multicall_argv0_dispatches_transparent_shims_and_preserves_all_args() {
-    let home = Path::new("/home/dev");
-    let cwd = Path::new("/home/dev/work/ios-app/App");
-
-    for (argv0, tool, args) in [
-        ("/usr/local/bin/swift", "swift", &["build", "-c", "release"][..]),
-        (
-            "/usr/local/bin/xcodebuild",
-            "xcodebuild",
-            &["-project", "App.xcodeproj", "-scheme", "App", "build"][..],
-        ),
-        ("xcrun", "xcrun", &["simctl", "list", "devices"][..]),
-        ("codesign", "codesign", &["-s", "-", "--force", "MyApp.app"][..]),
-        ("/usr/local/bin/open", "open", &["-n", "build/MyApp.app"][..]),
-    ] {
-        assert!(is_invoked_as_cli(argv0), "expected shim recognition for {argv0}");
-        let action = parse_invoked_args(argv0, &strings(args), Some(cwd), Some(home)).unwrap();
-        assert_eq!(
-            action,
-            CliAction::Run(HostBuildWireRequest {
-                project: "ios-app".into(),
-                tool: tool.into(),
-                args: strings(args),
-                cwd_rel: Some("App".into()),
-            })
-        );
+    assert!(
+        !is_invoked_as_cli("xcodebuild"),
+        "launchers name the program to host-build instead"
+    );
+    for text in [CLI_NAME, USAGE, BRIDGE_DISABLED_MSG] {
+        assert_neutral(text);
     }
-
-    // Shim outside ~/work/<project> fails with neutral message.
-    let (mut out, mut err) = (Vec::new(), Vec::new());
-    let code = run_invoked_with_socket(
-        "/usr/local/bin/swift",
-        &strings(&["build"]),
-        Some(Path::new("/tmp")),
-        Some(home),
-        None,
-        &mut out,
-        &mut err,
-    );
+    let (code, out, err) = invoke(&["--help"], "/tmp", None, &fallback);
+    assert_eq!((code, err.as_str()), (0, ""));
+    assert_neutral(&out);
+    let (code, _, err) = invoke(&[], "/tmp", None, &fallback);
     assert_eq!(code, EXIT_USAGE);
-    let msg = String::from_utf8(err).unwrap();
-    assert!(msg.contains("swift:"));
-    assert_neutral(&msg);
-
-    // Shim invocation with missing bridge uses shim label (`swift:`), not `host-build:`.
-    let tmp = TempDir::new().unwrap();
-    let missing_sock = tmp.path().join("missing.sock");
-    let (mut out, mut err) = (Vec::new(), Vec::new());
-    let code = run_invoked_with_socket(
-        "/usr/local/bin/swift",
-        &strings(&["build"]),
-        Some(cwd),
-        Some(home),
-        Some(&missing_sock),
-        &mut out,
-        &mut err,
-    );
-    assert_eq!(code, EXIT_REFUSED);
-    let msg = String::from_utf8(err).unwrap();
-    assert!(msg.starts_with("swift: "), "expected shim label prefix: {msg}");
-    assert!(!msg.starts_with("host-build:"));
-    assert_neutral(&msg);
+    assert_neutral(&err);
 }

@@ -91,6 +91,9 @@ impl LocalCrypt for FakeLocalCrypt {
     fn disk_usage_bytes(&self, id: &ProfileId) -> u64 {
         self.usage.borrow().get(id).copied().unwrap_or(0)
     }
+    fn has_container(&self, id: &ProfileId) -> bool {
+        self.disk_usage_bytes(id) > 0
+    }
 
     fn remove_container(&self, id: &ProfileId) -> Result<(), AppError> {
         self.events.borrow_mut().push(format!("remove:{id}"));
@@ -205,6 +208,10 @@ fn start_mounts_container_uses_data_img_and_stop_detaches() {
     let expected_disk = PathBuf::from(format!("/crypt/{}/mnt/data.img", p.id));
     assert_eq!(plans[0].disk, expected_disk);
     assert_eq!(plans[1].disk, expected_disk);
+    // Its records (logs, journal, sync state) are kept in the container too (W21-04).
+    let sealed = PathBuf::from(format!("/crypt/{}/mnt/run", p.id));
+    assert_eq!(plans[0].records.as_ref(), Some(&sealed));
+    assert_eq!(plans[1].records.as_ref(), Some(&sealed));
 
     machines.stop(&p.id).unwrap();
     assert!(!crypt.is_mounted(&p.id));
@@ -290,6 +297,36 @@ fn delete_detaches_container_before_removing_profile_and_vault_key() {
     assert!(crypt.events().iter().any(|e| e == &format!("detach:{}", p.id)));
     assert!(store.load(&p.id).unwrap().is_none());
     assert!(vault.keys().unwrap().is_empty());
+}
+
+#[test]
+fn a_locked_profile_whose_sync_state_cannot_be_read_is_not_deleted_without_force() {
+    let (store, vault, disks) = (FakeStore::default(), FakeVault::default(), FakeDisks::default());
+    let runtime = FakeRuntime::on(&disks);
+    let crypt = FakeLocalCrypt::default();
+    let profiles = ProfileService::new(&store, &FakeHost, &vault);
+    let device = profiles.draw(&mut StdRng::seed_from_u64(6));
+    let p = profiles
+        .create_local_encrypted("Sealed", device, profiles.new_resources(), None, &crypt)
+        .unwrap();
+    // Stopped, container closed: its sync state cannot be read.
+    *runtime.sync_sealed.borrow_mut() = true;
+    let err = profiles
+        .delete_with_crypt(&p.id, &runtime, &disks, &FakeKeys, &crypt, false)
+        .unwrap_err();
+    assert!(
+        matches!(&err, AppError::UnsyncedUnknown(id) if *id == p.id),
+        "{err:?}"
+    );
+    assert!(store.load(&p.id).unwrap().is_some(), "nothing removed");
+    // Forced, with a secret store that cannot be written (its key lost): the
+    // profile and its disk still go together; its secrets are best effort.
+    *vault.fail_set.borrow_mut() = true;
+    profiles
+        .delete_with_crypt(&p.id, &runtime, &disks, &FakeKeys, &crypt, true)
+        .unwrap();
+    assert!(store.load(&p.id).unwrap().is_none());
+    assert!(crypt.events().iter().any(|e| e == &format!("detach:{}", p.id)));
 }
 
 #[test]

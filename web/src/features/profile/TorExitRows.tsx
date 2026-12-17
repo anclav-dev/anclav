@@ -1,12 +1,13 @@
 /* Tor exit controls inside Profile -> Network (`ExitSection.tsx`):
-   live «New Tor circuit» rotation (with refreshed exit country/flag) and
+   live «New Tor circuit» rotation (with the refreshed exit country) and
    collapsible Bridges (obfs4 / Snowflake / WebTunnel) configuration. */
 import { useEffect, useState } from 'react'
 import { RefreshCwIcon, ShieldIcon, WaypointsIcon } from 'lucide-react'
 
 import { api, type ExitAddress, type ProfileDetail } from '~/shared/api'
+import { Flag } from '~/shared/ui/flag'
 import { t, tn } from '~/shared/i18n'
-import { countryFlag, countryName } from '~/shared/profile-words'
+import { countryName } from '~/shared/profile-words'
 import { Button } from '~/shared/ui/button'
 import { showError } from '~/shared/ui/error-toast'
 import { FoldRow } from '~/shared/ui/fold-row'
@@ -15,6 +16,7 @@ import { SettingsFooter, SettingsRow } from '~/shared/ui/settings/settings-layou
 import { Spinner } from '~/shared/ui/spinner'
 import { Textarea } from '~/shared/ui/textarea'
 import { showToast } from '~/shared/ui/toast'
+import { Hint } from '~/shared/ui/hint'
 
 function parseBridgeLines(text: string): string[] {
   return text
@@ -25,9 +27,7 @@ function parseBridgeLines(text: string): string[] {
 
 function exitLocationLabel(addr: ExitAddress | null | undefined): string | null {
   if (!addr?.ip) return null
-  const flag = countryFlag(addr.country)
-  const place = addr.country ? countryName(addr.country) : null
-  return flag && place ? `${flag} ${place}` : place
+  return addr.country ? countryName(addr.country) : null
 }
 
 function TorBridgesFold({ savedBridges, profileId, busy, onSaveBridges }: {
@@ -140,7 +140,7 @@ export function TorExitRows({ profile, savedHere, busy, onSaveBridges }: {
         description={
           canRotate && exitAddr?.ip ? (
             <span className="inline-flex flex-wrap items-center gap-1.5">
-              {location ? <span>{location}</span> : null}
+              {location ? <span className="inline-flex items-center gap-1.5"><Flag code={exitAddr.country} />{location}</span> : null}
               <SecretText text={exitAddr.ip} showLabel={t('Show the address')} />
             </span>
           ) : (
@@ -149,10 +149,12 @@ export function TorExitRows({ profile, savedHere, busy, onSaveBridges }: {
         }
         control={
           canRotate ? (
-            <Button size="xs" variant="outline" disabled={busy || rotating} onClick={() => { void rotateCircuit() }}>
-              {rotating ? <Spinner /> : <RefreshCwIcon aria-hidden />}
-              {t('New Tor circuit')}
-            </Button>
+            <Hint wrap text={t('Take a new route through Tor; sites see a different address')}>
+              <Button size="xs" variant="outline" disabled={busy || rotating} onClick={() => { void rotateCircuit() }}>
+                {rotating ? <Spinner /> : <RefreshCwIcon aria-hidden />}
+                {t('New Tor circuit')}
+              </Button>
+            </Hint>
           ) : null
         }
       />

@@ -47,7 +47,7 @@ pub const TOR_PROVIDER_TIMEOUT: Duration = Duration::from_secs(20);
 /// The most of the answer read: trace and JSON pages are a few hundred bytes.
 pub(crate) const ANSWER_MAX: usize = 4096;
 
-static TRUSTED_TLS: OnceLock<Arc<ClientConfig>> = OnceLock::new();
+pub(crate) static TRUSTED_TLS: OnceLock<Arc<ClientConfig>> = OnceLock::new();
 
 /// The certificates the page's is checked against: Mozilla's, compiled in.
 /// Cached process-wide so repeated probes never rebuild the 140-cert root store.
@@ -110,6 +110,12 @@ async fn ensure_exit_ready(
 /// automatically falls back to independent HTTPS providers on provider errors.
 pub async fn through(exit: &Exit, echo: &Echo) -> Location {
     through_via(exit, &EntryRuntime::Direct, echo).await
+}
+
+/// Asks through `entry -> exit`, as the profile's own connections would go: a check
+/// of an exit never shows it this computer's address while an entry hop is on.
+pub async fn through_entry(entry: &crate::Entry, exit: &Exit, echo: &Echo) -> Location {
+    through_via(exit, &EntryRuntime::new(entry), echo).await
 }
 
 /// Asks through a stream exit (the system's, a proxy), optionally via an entry hop.

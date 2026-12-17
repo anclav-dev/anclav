@@ -351,9 +351,9 @@ fn watched_hosts_excludes_public_ip_literal_endpoints() {
     };
     let endpoints = [
         ep("by-name", "https://api.custom.example/v1"),
-        ep("by-ip", "https://203.0.113.10/v1"),
+        ep("by-ip", "https://93.184.215.14/v1"),
     ];
     let list = watched_hosts(&endpoints);
     assert!(list.iter().any(|w| w.host == "api.custom.example" && w.open));
-    assert!(!list.iter().any(|w| w.host == "203.0.113.10"));
+    assert!(!list.iter().any(|w| w.host == "93.184.215.14"));
 }

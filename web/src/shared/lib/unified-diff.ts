@@ -43,11 +43,37 @@ export type SplitRow =
   | { kind: 'noNewline'; text: string }
 
 const HUNK_RE = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(?:\s?(.*))?$/
-const WORD_TOKEN_RE = /[A-Za-z0-9_]+|\s+|[^\sA-Za-z0-9_]/g
-/** Guard against quadratic LCS on huge minified lines. */
+/** Guard against quadratic LCS and slow main-thread segmentation on huge or minified lines. */
 const MAX_WORD_TOKENS = 180
+const MAX_WORD_DIFF_CHARS = 4096
 
 const stripSpace = (line: string) => line.replace(/\s+/g, '')
+
+let wordSegmenter: Intl.Segmenter | null = null
+
+/** Pieces of a word the segmenter keeps whole but code reads apart: letters,
+ *  digits and `_` runs, the marks between them one by one (`console.log`,
+ *  `a:b`). */
+const WORD_PART_RE = /[\p{L}\p{M}\p{N}_]+|[^\p{L}\p{M}\p{N}_]/gu
+
+/** A line as the words of its own language: Cyrillic, CJK (by dictionary) and
+ *  Latin words whole, runs of spaces whole, every other mark alone. Stops early
+ *  and returns `null` when the line is empty or exceeds the word-diff bounds. */
+function wordTokens(text: string): string[] | null {
+  if (text.length === 0 || text.length > MAX_WORD_DIFF_CHARS) return null
+  wordSegmenter ??= new Intl.Segmenter(undefined, { granularity: 'word' })
+  const out: string[] = []
+  for (const { segment } of wordSegmenter.segment(text)) {
+    if (/^\s+$/u.test(segment)) {
+      out.push(segment)
+    } else {
+      const parts = segment.match(WORD_PART_RE)
+      if (parts) out.push(...parts)
+    }
+    if (out.length > MAX_WORD_TOKENS) return null
+  }
+  return out.length === 0 ? null : out
+}
 
 function isGitMetaLine(line: string): boolean {
   return line.startsWith('diff --git ')
@@ -122,9 +148,12 @@ export function withoutWhitespaceChanges(patch: string): string {
 /** Word-level LCS diff between one removed and one added line. Returns `null`
  *  when the lines are too long or too dissimilar (< 28% shared characters). */
 export function computeWordDiff(oldText: string, newText: string): { oldSegs: WordSegment[]; newSegs: WordSegment[] } | null {
-  const a = oldText.match(WORD_TOKEN_RE) ?? []
-  const b = newText.match(WORD_TOKEN_RE) ?? []
-  if (a.length === 0 || b.length === 0 || a.length > MAX_WORD_TOKENS || b.length > MAX_WORD_TOKENS) return null
+  if (oldText.length === 0 || newText.length === 0
+    || oldText.length > MAX_WORD_DIFF_CHARS || newText.length > MAX_WORD_DIFF_CHARS) return null
+  const a = wordTokens(oldText)
+  if (!a) return null
+  const b = wordTokens(newText)
+  if (!b) return null
 
   const n = a.length
   const m = b.length

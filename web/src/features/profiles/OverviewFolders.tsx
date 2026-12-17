@@ -25,6 +25,7 @@ import { Tabs, TabsCount, TabsList, TabsTab } from '~/shared/ui/tabs'
 import { VisibleText } from '~/shared/ui/visible-text'
 
 import { isProfileDeletable, moveProfileToFolder } from './folder-menu'
+import { Hint } from '~/shared/ui/hint'
 
 export const ALL_FOLDER_TAB = 'all'
 const NO_FOLDER_VALUE = '__none__'
@@ -47,7 +48,7 @@ export function FolderTabsBar({ profiles, folders, activeTab, onSelect, onEdit, 
     if (!folder) return null
     return [
       { label: t('Rename'), run: () => onEdit(folder) },
-      { label: t('Delete…'), danger: true, run: () => onDelete(folder) },
+      { label: t('Delete…'), danger: true, run: () => onDelete(folder), hint: t('Removes the folder only; its profiles stay, under All') },
     ]
   })
 
@@ -76,13 +77,14 @@ export function FolderTabsBar({ profiles, folders, activeTab, onSelect, onEdit, 
       {activeFolder ? (
         <Menu>
           <MenuTrigger render={
-            <IconButton label={t('Folder actions')}>
+            <IconButton label={t('Folder actions')} hint={t('Rename or delete this folder')}>
               <EllipsisIcon aria-hidden />
             </IconButton>
           } />
           <MenuPopup align="start">
             <MenuItem onClick={() => onEdit(activeFolder)}>{t('Rename')}</MenuItem>
-            <MenuItem variant="destructive" onClick={() => onDelete(activeFolder)}>{t('Delete…')}</MenuItem>
+            <MenuItem variant="destructive" onClick={() => onDelete(activeFolder)}
+              hint={t('Removes the folder only; its profiles stay, under All')}>{t('Delete…')}</MenuItem>
           </MenuPopup>
         </Menu>
       ) : null}
@@ -112,19 +114,19 @@ export function RowFolderMenu({
   return (
     <Menu>
       <MenuTrigger render={
-        <IconButton ref={triggerRef} label={t('Profile actions')}>
+        <IconButton ref={triggerRef} label={t('Profile actions')} hint={t('Pin, rename, clone, move or delete this profile')}>
           <EllipsisIcon aria-hidden />
         </IconButton>
       } />
       <MenuPopup align="end">
         {onSelectMultiple ? (
-          <MenuItem onClick={onSelectMultiple}>
+          <MenuItem onClick={onSelectMultiple} hint={t('Pick several profiles to act on them together')}>
             <CheckSquareIcon aria-hidden />
             <span>{t('Select')}</span>
           </MenuItem>
         ) : null}
         {onTogglePin ? (
-          <MenuItem onClick={onTogglePin}>
+          <MenuItem onClick={onTogglePin} hint={pinned ? t('Sort it with the others again') : t('Keep it at the top of the list')}>
             {pinned ? <PinOffIcon aria-hidden /> : <PinIcon aria-hidden />}
             <span>{pinned ? t('Unpin') : t('Pin')}</span>
           </MenuItem>
@@ -136,7 +138,8 @@ export function RowFolderMenu({
           </MenuItem>
         ) : null}
         {onClone ? (
-          <MenuItem disabled={!cloneable} onClick={onClone}>
+          <MenuItem disabled={!cloneable} onClick={onClone}
+            hint={t('A copy with a new identity; saved passwords and keys are not copied')}>
             <CopyPlusIcon aria-hidden />
             <span>{cloneMenuLabel(profile)}</span>
           </MenuItem>
@@ -178,7 +181,8 @@ export function RowFolderMenu({
         {onDelete ? (
           <>
             <MenuSeparator />
-            <MenuItem variant="destructive" disabled={!stopped} onClick={onDelete}>
+            <MenuItem variant="destructive" disabled={!stopped} onClick={onDelete}
+              hint={t('Removes its machine and disk for good; project folders on this computer stay')}>
               <Trash2Icon aria-hidden />
               <span>{stopped ? t('Delete…') : t('Delete (stop it first)')}</span>
             </MenuItem>
@@ -202,8 +206,8 @@ export function TagFilterBar({ tags, activeTag, onSelect }: {
       {tags.map(tag => {
         const selected = activeTag === tag
         return (
+          <Hint key={tag} text={selected ? t('Show all profiles again') : t('Show only profiles with this tag')}>
           <Button
-            key={tag}
             size="xs"
             variant={selected ? 'secondary' : 'ghost'}
             aria-pressed={selected}
@@ -211,10 +215,11 @@ export function TagFilterBar({ tags, activeTag, onSelect }: {
           >
             <VisibleText text={tag} />
           </Button>
+          </Hint>
         )
       })}
       {activeTag ? (
-        <IconButton label={t('Clear tag filter')} onClick={() => onSelect(null)}>
+        <IconButton label={t('Clear tag filter')} hint={t('Show all profiles again')} onClick={() => onSelect(null)}>
           <XIcon aria-hidden />
         </IconButton>
       ) : null}

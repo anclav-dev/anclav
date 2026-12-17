@@ -14,7 +14,7 @@ import {
 } from '~/shared/ui/dialog'
 import { FailureNote } from '~/shared/ui/failure-note'
 import { OptionSelect } from '~/shared/ui/option-select'
-import { RowsSkeleton } from '~/shared/ui/skeleton'
+import { RowsSkeleton, Skeleton } from '~/shared/ui/skeleton'
 import { Spinner } from '~/shared/ui/spinner'
 import { showToast } from '~/shared/ui/toast'
 
@@ -27,6 +27,20 @@ type LoadState =
   | { status: 'ready'; data: CookieExportPreview }
 
 type ExportBusy = 'copy-info' | 'copy-export' | 'save' | null
+
+function CookieExportLoading() {
+  return (
+    <div role="status" aria-busy="true" aria-label={t('Loading browser cookies')} className="flex flex-col gap-3">
+      <div className="flex items-center justify-between gap-3">
+        <Skeleton className="h-3.5 w-24" />
+        <Skeleton shape="control" className="h-7 w-40" />
+      </div>
+      <div className="overflow-hidden rounded-md border border-border/60 py-1">
+        <RowsSkeleton rows={4} size="picker" decorative />
+      </div>
+    </div>
+  )
+}
 
 function useCookieExportLoader(profileId: string, open: boolean) {
   const [loadId, setLoadId] = useState(0)
@@ -154,7 +168,7 @@ export function CookieExportDialog({ profileId, open, onClose }: {
         </DialogHeader>
         <DialogPanel>
           {state.status === 'loading' ? (
-            <RowsSkeleton rows={4} size="picker" label={t('Loading browser cookies')} />
+            <CookieExportLoading />
           ) : state.status === 'error' ? (
             <div className="flex items-center justify-between gap-3 py-2">
               <FailureNote error={state.error} />

@@ -1,80 +1,70 @@
-/* Settings → Browser extension: single unified section for loading the local
-   extension, connecting the Native Messaging helper, and viewing browser
-   connection status across Chrome, Brave, Chromium, and Firefox. */
-import { useEffect, useRef, useState } from 'react'
-import { AlertCircleIcon, ChevronRightIcon, FolderOpenIcon, GlobeIcon, PuzzleIcon } from 'lucide-react'
+/* Settings → Browser extension: one row per browser installed on this
+   computer, each in one plain state (works, updating by itself, needs
+   repair, not added) with the one action it needs. «Add» sets the local
+   helper up, opens the browser at its extensions page (or, when the browser
+   cannot be sent there, only the browser with the page's address on the
+   clipboard), puts the path to load on the clipboard and shows the browser's
+   few steps; the row turns to
+   «Works» by itself once the extension talks to anclav. Once added, the
+   extension updates itself whenever anclav does. Developer details sit
+   under a quiet «More». */
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { AlertCircleIcon, CompassIcon, PuzzleIcon } from 'lucide-react'
 
 import {
-  api, errorDetail, errorMessage, type BrowserHostStatus, type CoreApi, type NativeHostStatus,
+  api, errorDetail, errorMessage, type AllowedExtensionId, type AppSettings, type BrowserHostStatus, type CoreApi,
+  type NativeHostStatus,
 } from '~/shared/api'
 import { t } from '~/shared/i18n'
 import { Alert, AlertDescription } from '~/shared/ui/alert'
-import { Badge } from '~/shared/ui/badge'
-import { Button, InlineButton } from '~/shared/ui/button'
-import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '~/shared/ui/collapsible'
-import { Dot } from '~/shared/ui/dot'
+import { InlineButton } from '~/shared/ui/button'
 import { showError } from '~/shared/ui/error-toast'
-import { Input } from '~/shared/ui/input'
 import { SettingsFooter, SettingsNote, SettingsRow, SettingsSection } from '~/shared/ui/settings/settings-layout'
-import { Skeleton } from '~/shared/ui/skeleton'
-import { Spinner } from '~/shared/ui/spinner'
+import { SettingsGroupSkeleton } from '~/shared/ui/skeleton'
 import { Spotlight } from '~/shared/ui/spotlight'
 import { showToast } from '~/shared/ui/toast'
-import { VisibleText } from '~/shared/ui/visible-text'
 
 import {
-  browserDotTone,
-  initialChromeExtensionId,
-  isValidChromeExtensionId,
-  normalizeChromeExtensionId,
-  shortBrowserLabel,
+  extensionState, initialChromeExtensionId, isValidChromeExtensionId, normalizeChromeExtensionId, pathToLoad,
+  shortBrowserLabel, shownBrowsers,
 } from './browser-extension'
+import { BrowserExtensionDetails } from './BrowserExtensionDetails'
+import { BrowserExtensionRow } from './BrowserExtensionRow'
+import type { AddGuide } from './BrowserExtensionSteps'
+import { TemporaryPlaceNote } from './TemporaryPlaceNote'
 
 export type BrowserExtensionOps = Pick<
   CoreApi,
-  'nativeHostStatus' | 'installNativeHost' | 'uninstallNativeHost' | 'revealExtensionFolder'
+  | 'nativeHostStatus' | 'installNativeHost' | 'uninstallNativeHost' | 'revealExtensionFolder' | 'openBrowserExtensions'
+  | 'browserIcons' | 'clipboardWrite'
 >
 
-function StepBadge({ step }: { step: number }) {
-  return (
-    <span className="inline-flex size-4 items-center justify-center rounded-xs bg-accent font-sans text-3xs font-medium text-foreground tabular-nums">
-      {step}
-    </span>
-  )
+/** The browsers' icons by their `browserIcons`, kept for the app's run: they
+ *  are drawn from the installed apps once. */
+const ICONS = new WeakMap<BrowserExtensionOps['browserIcons'], Promise<Map<string, string>>>()
+
+function iconsOf(ops: BrowserExtensionOps): Promise<Map<string, string>> {
+  let icons = ICONS.get(ops.browserIcons)
+  if (!icons) {
+    icons = ops.browserIcons().then(list => new Map(list.map(i => [i.id, i.iconDataUrl])), () => new Map())
+    ICONS.set(ops.browserIcons, icons)
+  }
+  return icons
 }
 
-function BrowserStatusStrip({ browsers }: { browsers: BrowserHostStatus[] }) {
-  return (
-    <div
-      role="list"
-      aria-label={t('Browser helper status')}
-      className="flex flex-wrap items-center gap-2 ps-6 pt-1 pb-2"
-    >
-      {browsers.map(browser => {
-        const label = shortBrowserLabel(browser)
-        const stateText = browser.installed
-          ? (browser.validWrapper ? t('Connected', undefined, 'extension') : t('Needs update'))
-          : t('Not installed')
-        return (
-          <div
-            key={browser.id}
-            role="listitem"
-            aria-label={`${label}: ${stateText}`}
-            className="inline-flex h-6 items-center gap-1.5 rounded-sm bg-secondary px-2 text-xs"
-          >
-            <Dot tone={browserDotTone(browser)} />
-            <span className={browser.installed ? 'text-foreground' : 'text-muted-foreground'}>
-              {label}
-            </span>
-            {browser.installed && !browser.validWrapper ? (
-              <span className="text-2xs text-warning-foreground">{t('Needs update')}</span>
-            ) : null}
-          </div>
-        )
-      })}
-    </div>
-  )
+/** The installed browsers' icons; `null` while they load. */
+function useBrowserIcons(ops: BrowserExtensionOps): Map<string, string> | null {
+  const [icons, setIcons] = useState<Map<string, string> | null>(null)
+  useEffect(() => {
+    let cancelled = false
+    void iconsOf(ops).then(found => { if (!cancelled) setIcons(found) })
+    return () => { cancelled = true }
+  }, [ops])
+  return icons
 }
+
+/** How often the page looks whether the extension being added has talked to anclav yet. */
+export const ADD_WATCH_MS = 2000
 
 function ExtensionErrorNote({ actionError }: { actionError: unknown }) {
   const detail = errorDetail(actionError)
@@ -97,20 +87,14 @@ function ExtensionErrorNote({ actionError }: { actionError: unknown }) {
   )
 }
 
-function ExtensionFooter({ cliReady, anyInstalled }: { cliReady: boolean; anyInstalled: boolean }) {
+function ExtensionFooter({ cliReady, anyWorking }: { cliReady: boolean; anyWorking: boolean }) {
+  if (cliReady && !anyWorking) return null
   return (
     <SettingsFooter>
       {cliReady ? (
-        <div className="flex flex-col gap-0.5 text-xs">
-          {anyInstalled ? (
-            <span className="text-foreground">
-              {t('Click the anclav icon in your browser toolbar to transfer a session.')}
-            </span>
-          ) : null}
-          <span className="text-muted-foreground">
-            {t('Connects locally via browser Native Messaging — no open ports.')}
-          </span>
-        </div>
+        <span className="text-xs text-muted-foreground">
+          {t('Click the anclav icon in your browser toolbar to transfer a session.')}
+        </span>
       ) : (
         <span className="text-xs text-warning-foreground">
           {t('The anclav CLI binary is missing. Reinstall the app before installing the helper.')}
@@ -120,240 +104,208 @@ function ExtensionFooter({ cliReady, anyInstalled }: { cliReady: boolean; anyIns
   )
 }
 
-function ExtensionCard({
-  status,
-  chromeId,
-  busy,
-  revealing,
-  actionError,
-  onChromeIdChange,
-  onReveal,
-  onInstall,
-  onUninstall,
-}: {
-  status: NativeHostStatus
-  chromeId: string
-  busy: 'install' | 'uninstall' | null
-  revealing: boolean
-  actionError: unknown
-  onChromeIdChange: (value: string) => void
-  onReveal: () => void
-  onInstall: () => void
-  onUninstall: () => void
-}) {
-  const [customIdOpen, setCustomIdOpen] = useState(false)
-  const anyInstalled = status.browsers.some(b => b.installed)
-  const chromeIdInvalid = !isValidChromeExtensionId(chromeId)
-
+function NoBrowserRow() {
   return (
-    <SettingsSection
-      title={t('Browser extension')}
-      icon={<PuzzleIcon aria-hidden />}
-      titleAction={<Badge size="sm" variant="secondary" className="ms-1.5">{t('Preview')}</Badge>}
-    >
-      <SettingsRow
-        icon={<StepBadge step={1} />}
-        title={t('Load the extension in your browser')}
-        description={status.extensionAvailable
-          ? t('Open chrome://extensions (Developer mode → Load unpacked). For Firefox, load firefox/manifest.json directly in about:debugging.')
-          : t('Extension folder is not available in this build.')}
-        status={status.extensionAvailable && status.extensionDisplayPath ? (
-          <span className="block max-w-md truncate font-mono text-2xs text-muted-foreground">
-            <VisibleText text={status.extensionDisplayPath} />
-          </span>
-        ) : undefined}
-        control={status.extensionAvailable ? (
-          <Button size="sm" variant="outline" disabled={revealing} onClick={onReveal}>
-            {revealing ? <Spinner /> : <FolderOpenIcon aria-hidden />}
-            {t('Reveal folder')}
-          </Button>
-        ) : null}
-      />
-      <SettingsRow
-        icon={<StepBadge step={2} />}
-        title={t('Connect the local helper')}
-        description={t('Registers Chrome, Brave, Chromium, and Firefox automatically using the bundled extension ID.')}
-        status={chromeIdInvalid ? (
-          <span role="alert" className="text-destructive-foreground">
-            {t('Enter 32 lowercase letters from a to p, or leave empty.')}
-          </span>
-        ) : undefined}
-        control={(
-          <Button
-            size="sm"
-            variant="default"
-            disabled={busy !== null || !status.cliReady || chromeIdInvalid}
-            onClick={onInstall}
-          >
-            {busy === 'install' ? <Spinner /> : null}
-            {anyInstalled ? t('Reconnect') : t('Install helper')}
-          </Button>
-        )}
-      >
-        <div className="ps-6 pt-1 pb-2">
-          <Collapsible open={customIdOpen || chromeIdInvalid} onOpenChange={setCustomIdOpen}>
-            <CollapsibleTrigger className="group/fold flex items-center gap-1.5 rounded-md text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
-              <ChevronRightIcon aria-hidden
-                className="size-3.5 shrink-0 transition-transform duration-hover motion-reduce:transition-none group-data-panel-open/fold:rotate-90" />
-              <span>{t('Custom extension ID')}</span>
-            </CollapsibleTrigger>
-            <CollapsiblePanel>
-              <div className="flex flex-col gap-1.5 pt-2">
-                <Input
-                  font="mono"
-                  size="compact"
-                  maxLength={64}
-                  spellCheck={false}
-                  value={chromeId}
-                  disabled={busy !== null}
-                  aria-label={t('Chrome / Brave extension ID')}
-                  aria-invalid={chromeIdInvalid || undefined}
-                  placeholder={status.defaultExtensionId ?? 'abcdefghijklmnopabcdefghijklmnop'}
-                  className="max-w-72"
-                  onChange={e => onChromeIdChange(e.currentTarget.value)}
-                  onKeyDown={e => { if (e.key === 'Enter') onInstall() }}
-                />
-                <span className="text-2xs text-muted-foreground">
-                  {t('Only needed if you repackaged the extension with a different key (leave empty for Firefox only).')}
-                </span>
-              </div>
-            </CollapsiblePanel>
-          </Collapsible>
-        </div>
-      </SettingsRow>
-      <SettingsRow
-        icon={<GlobeIcon />}
-        title={t('Connected browsers')}
-        control={anyInstalled ? (
-          <Button size="xs" variant="destructive-outline" disabled={busy !== null} onClick={onUninstall}>
-            {busy === 'uninstall' ? <Spinner /> : null}
-            {t('Disconnect')}
-          </Button>
-        ) : null}
-      >
-        <BrowserStatusStrip browsers={status.browsers} />
-      </SettingsRow>
-      {actionError !== null ? <ExtensionErrorNote actionError={actionError} /> : null}
-      <ExtensionFooter cliReady={status.cliReady} anyInstalled={anyInstalled} />
-    </SettingsSection>
+    <SettingsRow
+      icon={<CompassIcon />}
+      title={t('No supported browser found')}
+      description={t('The extension works in Chrome, Brave, Chromium and Firefox.')}
+    />
   )
 }
 
-export function BrowserExtensionSection({ ops = api, layoutReady = true }: {
-  ops?: BrowserExtensionOps
-  /** True once sibling sections above this card have settled, so spotlight scroll lands cleanly. */
-  layoutReady?: boolean
-}) {
+/** Why no browser's extension can be added or repaired now; null when it can. */
+function blockedReason(status: NativeHostStatus, chromeId: string): string | null {
+  if (!status.cliReady) return t('The anclav command line is missing: reinstall the app')
+  if (!status.extensionAvailable) return t('The extension’s files are missing: reinstall the app')
+  if (!isValidChromeExtensionId(chromeId)) return t('Fix the Chrome extension ID under «More» first')
+  return null
+}
+
+/** Copies `text` through the core (it works while another app is in front);
+ *  `true` when it is on the clipboard. */
+function copyText(ops: BrowserExtensionOps, text: string): Promise<boolean> {
+  return ops.clipboardWrite(text).then(() => true, () => false)
+}
+
+/** Watches, while the person adds the extension, until it has talked to anclav. */
+function useAddWatch(ops: BrowserExtensionOps, guide: AddGuide | null, onStatus: (next: NativeHostStatus) => void, onDone: () => void) {
+  useEffect(() => {
+    if (guide === null) return
+    const timer = window.setInterval(() => {
+      ops.nativeHostStatus().then(next => {
+        onStatus(next)
+        const browser = next.browsers.find(b => b.id === guide.browser)
+        const state = browser ? extensionState(browser, next) : 'notAdded'
+        if (browser && (state === 'working' || state === 'updating')) {
+          onDone()
+          showToast(t('The extension is in {browser}', { browser: shortBrowserLabel(browser) }), 'success')
+        }
+      }, () => {})
+    }, ADD_WATCH_MS)
+    return () => window.clearInterval(timer)
+  }, [ops, guide, onStatus, onDone])
+}
+
+/** The section's state and what it does, kept apart from how it looks. */
+function useExtensionSetup(ops: BrowserExtensionOps) {
   const [status, setStatus] = useState<NativeHostStatus | null>(null)
   const [loadError, setLoadError] = useState<unknown>(null)
-  const [loading, setLoading] = useState(true)
   const [reloadTick, setReloadTick] = useState(0)
   const [chromeId, setChromeId] = useState('')
-  const chromeIdEditedRef = useRef(false)
-  const [busy, setBusy] = useState<'install' | 'uninstall' | null>(null)
+  const chromeIdSet = useRef(false)
+  const [busy, setBusy] = useState<string | null>(null)
   const [actionError, setActionError] = useState<unknown>(null)
   const [revealing, setRevealing] = useState(false)
+  const [guide, setGuide] = useState<AddGuide | null>(null)
+  const endGuide = useCallback(() => setGuide(null), [])
 
   useEffect(() => {
     let cancelled = false
-    ops.nativeHostStatus().then(
-      next => {
-        if (cancelled) return
-        setStatus(next)
-        if (!chromeIdEditedRef.current) {
-          setChromeId(initialChromeExtensionId(next))
-          chromeIdEditedRef.current = true
-        }
-        setLoading(false)
-      },
-      err => {
-        if (cancelled) return
-        setLoadError(err)
-        setLoading(false)
-      },
-    )
+    ops.nativeHostStatus().then(next => {
+      if (cancelled) return
+      setStatus(next)
+      if (!chromeIdSet.current) {
+        setChromeId(initialChromeExtensionId(next))
+        chromeIdSet.current = true
+      }
+    }, err => { if (!cancelled) setLoadError(err) })
     return () => { cancelled = true }
   }, [ops, reloadTick])
+  useAddWatch(ops, guide, setStatus, endGuide)
 
-  const retry = () => {
-    setLoading(true)
-    setLoadError(null)
-    setReloadTick(n => n + 1)
-  }
-
-  const onInstall = () => {
-    if (!status || !status.cliReady || busy !== null || !isValidChromeExtensionId(chromeId)) return
-    setBusy('install')
-    setActionError(null)
-    ops.installNativeHost(normalizeChromeExtensionId(chromeId), null)
-      .then(
-        next => {
-          setStatus(next)
-          showToast(t('Browser extension helper installed'), 'success')
-        },
-        err => { setActionError(err) },
-      )
-      .finally(() => setBusy(null))
-  }
-
-  const onUninstall = () => {
+  const run = async (key: string, work: () => Promise<void>) => {
     if (busy !== null) return
-    setBusy('uninstall')
+    setBusy(key)
     setActionError(null)
-    ops.uninstallNativeHost()
-      .then(
-        next => {
-          setStatus(next)
-          showToast(t('Browser extension helper uninstalled'), 'success')
-        },
-        err => { setActionError(err) },
-      )
-      .finally(() => setBusy(null))
+    try { await work() } catch (err) { setActionError(err) } finally { setBusy(null) }
+  }
+  /** Opens `browser` at its page and shows the steps for how far it got. At
+   *  the page the path is what the person pastes next; otherwise the page's
+   *  address is. */
+  const openAndGuide = async (browser: BrowserHostStatus, next: NativeHostStatus) => {
+    setGuide({ browser: browser.id, opened: 'opening', copied: null })
+    const opened = await ops.openBrowserExtensions(browser.id).catch(() => 'failed' as const)
+    const path = pathToLoad(browser, next)
+    const copied = opened === 'page'
+      ? (path !== null && await copyText(ops, path) ? 'path' : null)
+      : (await copyText(ops, browser.extensionsPage) ? 'page' : null)
+    setGuide({ browser: browser.id, opened, copied })
+  }
+  const install = async () => {
+    const next = await ops.installNativeHost(normalizeChromeExtensionId(chromeId), null)
+    setStatus(next)
+    return next
   }
 
-  const onReveal = () => {
-    setRevealing(true)
-    ops.revealExtensionFolder()
-      .catch(err => { showError(err) })
-      .finally(() => setRevealing(false))
+  return {
+    status, loadError, chromeId, busy, actionError, revealing, guide,
+    retry: () => { setLoadError(null); setReloadTick(n => n + 1) },
+    setChromeId: (value: string) => { chromeIdSet.current = true; setChromeId(value); setActionError(null) },
+    add: (browser: BrowserHostStatus) => run(browser.id, async () => {
+      await openAndGuide(browser, await install())
+    }),
+    repair: (browser: BrowserHostStatus) => run(browser.id, async () => {
+      await install()
+      showToast(t('{browser} can reach anclav again', { browser: shortBrowserLabel(browser) }), 'success')
+    }),
+    applyChromeId: () => run('chromeId', async () => {
+      await install()
+      showToast(t('Browser extension helper installed'), 'success')
+    }),
+    /** Writes the manifests again without `entry`: a Chrome id goes back to
+     *  anclav's own, a Firefox id set from the command line is not asked for. */
+    removeId: (entry: AllowedExtensionId) => run('removeId', async () => {
+      const chrome = entry.kind === 'chrome' && normalizeChromeExtensionId(chromeId) === entry.id ? null : normalizeChromeExtensionId(chromeId)
+      if (chrome === null) setChromeId(status?.defaultExtensionId ?? '')
+      setStatus(await ops.installNativeHost(chrome, null))
+      showToast(t('Extension ID removed'), 'success')
+    }),
+    remove: () => run('remove', async () => {
+      setStatus(await ops.uninstallNativeHost())
+      setGuide(null)
+      showToast(t('Browser extension helper uninstalled'), 'success')
+    }),
+    copyPath: (path: string) => {
+      void copyText(ops, path).then(ok => { if (ok) showToast(t('Path copied'), 'success') })
+    },
+    copyPage: (browser: BrowserHostStatus) => {
+      void copyText(ops, browser.extensionsPage).then(ok => { if (ok) showToast(t('Address copied'), 'success') })
+    },
+    openPage: (browser: BrowserHostStatus) => {
+      if (status) void openAndGuide(browser, status)
+    },
+    reveal: () => {
+      setRevealing(true)
+      ops.revealExtensionFolder().catch(showError).finally(() => setRevealing(false))
+    },
   }
+}
 
-  if (loading) {
-    return (
-      <div className="flex flex-col gap-2.5" aria-busy="true" aria-label={t('Loading the settings')}>
-        <Skeleton className="ms-4 h-5 w-48" />
-        <Skeleton shape="card" className="h-56 w-full" />
-      </div>
-    )
+export function BrowserExtensionSection({ ops = api, layoutReady = true, ssh }: {
+  ops?: BrowserExtensionOps
+  /** True once sibling sections above this card have settled, so spotlight scroll lands cleanly. */
+  layoutReady?: boolean
+  ssh?: AppSettings['ssh']
+}) {
+  const s = useExtensionSetup(ops)
+  const icons = useBrowserIcons(ops)
+  const { status } = s
+
+  if (status === null && s.loadError === null) {
+    return <SettingsGroupSkeleton rows={2} title description control="button" label={t('Loading the settings')} />
   }
-
-  if (!status) {
+  if (status === null) {
     return (
       <div className="flex flex-col items-start gap-2 text-sm">
         <span className="text-foreground">{t("Couldn't load the settings")}</span>
-        <span className="text-xs text-muted-foreground">{errorMessage(loadError)}</span>
-        <InlineButton tone="muted" onClick={retry}>{t('Retry')}</InlineButton>
+        <span className="text-xs text-muted-foreground">{errorMessage(s.loadError)}</span>
+        <InlineButton tone="muted" onClick={s.retry}>{t('Retry')}</InlineButton>
       </div>
     )
   }
 
+  const blocked = blockedReason(status, s.chromeId)
+  const browsers = shownBrowsers(status)
+  const anyWorking = browsers.some(b => extensionState(b, status) === 'working')
+  const rows: ReactNode = browsers.length === 0 ? <NoBrowserRow /> : browsers.map(browser => (
+    <BrowserExtensionRow
+      key={browser.id}
+      browser={browser}
+      icon={icons === null ? undefined : (icons.get(browser.id) ?? null)}
+      state={extensionState(browser, status)}
+      busy={s.busy === browser.id}
+      disabled={s.busy !== null || blocked !== null}
+      blocked={blocked}
+      guide={s.guide?.browser === browser.id ? s.guide : null}
+      path={pathToLoad(browser, status)}
+      onAdd={() => { void s.add(browser) }}
+      onRepair={() => { void s.repair(browser) }}
+      onCopy={() => { const path = pathToLoad(browser, status); if (path) s.copyPath(path) }}
+      onCopyPage={() => s.copyPage(browser)}
+      onOpen={() => s.openPage(browser)}
+    />
+  ))
+
   return (
     <Spotlight target="settings:browser-extension" ready={layoutReady}>
-      <ExtensionCard
-        status={status}
-        chromeId={chromeId}
-        busy={busy}
-        revealing={revealing}
-        actionError={actionError}
-        onChromeIdChange={value => {
-          chromeIdEditedRef.current = true
-          setChromeId(value)
-          if (actionError !== null) setActionError(null)
-        }}
-        onReveal={onReveal}
-        onInstall={onInstall}
-        onUninstall={onUninstall}
-      />
+      <SettingsSection title={t('Browser extension')} icon={<PuzzleIcon aria-hidden />}>
+        {rows}
+        <TemporaryPlaceNote ssh={ssh} />
+        {s.actionError !== null ? <ExtensionErrorNote actionError={s.actionError} /> : null}
+        <ExtensionFooter cliReady={status.cliReady} anyWorking={anyWorking} />
+        <BrowserExtensionDetails
+          status={status}
+          chromeId={s.chromeId}
+          busy={s.busy !== null}
+          revealing={s.revealing}
+          onChromeIdChange={s.setChromeId}
+          onApplyChromeId={() => { void s.applyChromeId() }}
+          onRemoveId={entry => { void s.removeId(entry) }}
+          onReveal={s.reveal}
+          onRemove={() => { void s.remove() }}
+        />
+      </SettingsSection>
     </Spotlight>
   )
 }

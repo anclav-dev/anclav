@@ -88,19 +88,19 @@ function BrowserModuleRow({
     ? browserUnavailableSubtitle(imageState)
     : agentsEnabled
       ? t('For OAuth login and web in the same network')
-      : t('Isolated Browser inside the VM network — isolated fingerprint, zero host leaks')
+      : t('Browser in the machine’s network, with its own fingerprint: nothing leaks from this computer')
   return (
     <div className="flex flex-col">
       <div className="flex items-center justify-between gap-3 py-2.5">
         <div className="flex min-w-0 items-start gap-2">
           <CompassIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
           <div className="flex min-w-0 flex-col gap-0.5">
-            <span className="text-sm font-medium text-foreground">{t('Isolated Browser')}</span>
+            <span className="text-sm font-medium text-foreground">{t('Browser')}</span>
             <span className="truncate text-xs text-muted-foreground">{subtitle}</span>
           </div>
         </div>
         <Switch
-          aria-label={t('Isolated Browser')}
+          aria-label={t('Browser')}
           checked={checked}
           disabled={!isDirectHost && imageState !== 'ready'}
           onCheckedChange={v => onChecked(Boolean(v))}
@@ -175,14 +175,14 @@ function PersonaModuleRow({
         <div className="flex min-w-0 items-start gap-2">
           <CpuIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
           <div className="flex min-w-0 flex-col gap-0.5">
-            <span className="text-sm font-medium text-foreground">{t('Device Identity')}</span>
+            <span className="text-sm font-medium text-foreground">{t('Device')}</span>
             <span className="truncate text-xs text-muted-foreground">
               {t('Unique per-VM hardware and OS identity instead of this computer')}
             </span>
           </div>
         </div>
         <Switch
-          aria-label={t('Device Identity')}
+          aria-label={t('Device')}
           checked={enabled}
           onCheckedChange={v => onEnabled(Boolean(v))}
         />

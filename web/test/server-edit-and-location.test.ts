@@ -59,7 +59,7 @@ function makeServer(overrides: Partial<ServerView> = {}): ServerView {
         os: 'Linux',
         machine: 'x86_64',
         kernel: '6.12.48',
-        supportsCpuSpoof: false,
+        supportsCpuIdentity: false,
         kvm: 'missing',
         freeGib: 80,
         systemdUser: true,
@@ -86,6 +86,7 @@ describe('Remote Servers: no Beta badge, calm root tip, and Edit server flow', (
     api.serverRestarts = async () => []
     api.onServerRestarts = () => () => {}
     api.onServerInstall = () => () => {}
+    api.checkServer = async id => (await api.listServers()).find(s => s.id === id) ?? makeServer()
     api.updateServer = async (id, payload) => {
       updates.push({ id, payload })
       return makeServer({ id, name: payload.name || payload.host })
@@ -96,6 +97,8 @@ describe('Remote Servers: no Beta badge, calm root tip, and Edit server flow', (
     assert.equal(screen.queryByText('Beta'), null)
 
     await userClick(rowBtn)
+    // Root onboarding is under the server's quiet «More».
+    await userClick(await screen.findByRole('button', { name: /System, fixes/ }))
     await waitFor(() => assert.ok(screen.getByText('Connected as root')))
     assert.ok(screen.getByText('Machines can run as root, or you can create a dedicated non-root anclav user without sudo.'))
     assert.equal((screen.getByRole('button', { name: 'Create anclav user' }) as HTMLButtonElement).disabled, true)
@@ -224,6 +227,7 @@ describe('Remote Servers: no Beta badge, calm root tip, and Edit server flow', (
       extensionAvailable: true,
       extensionDisplayPath: '/app/extension',
       defaultFirefoxId: 'transfer@anclav.dev',
+      allowedIds: [],
       browsers: [],
     })
     renderUi(h(IntegrationsSection, { value: null, error: null, onRetry: () => {}, onChange: () => {} }))

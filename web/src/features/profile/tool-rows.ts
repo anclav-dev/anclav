@@ -1,13 +1,14 @@
 /* The rows of «Providers» (ADR 0011, ADR 0007): one per coding tool Anclav
    installs, with its status dot, its one summary line and its one action. */
 import type {
-  EndpointRow, HarnessAccount, HarnessRow, InstallProgress, PresetView, ProviderRow,
+  EndpointRow, HarnessRow, InstallProgress, PresetView, ProviderRow,
 } from '~/shared/api'
 import { CoreError } from '~/shared/core-errors'
 import { t, tn } from '~/shared/i18n'
 import type { DotTone } from '~/shared/ui/dot'
+import { sizeText } from '~/shared/format'
 
-import { accountLine, signInState } from './account-words'
+import { type AccountsCheck, accountLine, activeAccountLine, signInState } from './account-words'
 
 export type HarnessExtras = {
   endpoints?: readonly EndpointRow[]
@@ -92,16 +93,17 @@ export function keysOf(h: HarnessRow, providers: ProviderRow[]): ProviderRow[] {
 export function toolTone(
   { harness: h, extras: rowExtra }: ToolRow,
   providers: ProviderRow[],
-  accounts: readonly HarnessAccount[] | null = null,
+  accounts: AccountsCheck = { status: 'loading' },
   extras?: HarnessExtras,
 ): DotTone {
   if (!h.installed) return 'off'
   const effectiveExtras = extras ?? rowExtra
+  const state = h.signsIn ? signInState(h, accounts) : null
   if (
     h.outdated
     || h.updateFailed
     || (h.signsIn
-      ? signInState(h, accounts) === 'needed'
+      ? state === 'needed' || state === 'unreadable'
       : configuredKeyLabels(h, providers, effectiveExtras).length === 0)
   ) {
     return 'attention'
@@ -148,15 +150,16 @@ function access(h: HarnessRow, providers: ProviderRow[], extras?: HarnessExtras)
 export function toolStatusBadge(
   h: HarnessRow,
   providers: ProviderRow[],
-  accounts: readonly HarnessAccount[] | null,
+  accounts: AccountsCheck,
   extras?: HarnessExtras,
 ): ToolBadge {
   if (!h.installed) return { label: t('Not installed'), variant: 'quiet' }
   if (h.outdated || h.updateFailed) return { label: t('Update available'), variant: 'warning' }
   if (h.signsIn) {
     const state = signInState(h, accounts)
-    if (state !== null && state !== 'needed') return { label: t('Signed in'), variant: 'success' }
+    if (typeof state === 'object' && state !== null) return { label: t('Signed in'), variant: 'success' }
     if (state === 'needed') return { label: t('Needs a sign-in'), variant: 'warning' }
+    if (state === 'unreadable') return { label: t('Could not check'), variant: 'warning' }
     return { label: t('Installed'), variant: 'quiet' }
   }
   const kept = configuredKeyLabels(h, providers, extras)
@@ -169,7 +172,7 @@ export function toolStatusBadge(
 export function toolSubtitle(
   { harness: h, extras: rowExtra }: ToolRow,
   providers: ProviderRow[],
-  accounts: readonly HarnessAccount[] | null,
+  accounts: AccountsCheck,
   extras?: HarnessExtras,
 ): string | null {
   if (!h.installed) {
@@ -185,10 +188,19 @@ export function toolSubtitle(
   }
   if (h.signsIn) {
     const state = signInState(h, accounts)
-    if (state !== null && state !== 'needed') {
-      return state.signedIn.who || state.signedIn.plan ? accountLine(state.signedIn) : null
+    if (typeof state === 'object' && state !== null) {
+      const told = state.signedIn.who || state.signedIn.plan ? accountLine(state.signedIn) : null
+      // With several accounts, which one is in use comes first (ADR 0037).
+      return h.accountsApart ? activeAccountLine(h.accounts ?? null, told) : told
     }
-    return t('Signs in to its account')
+    if (state === 'unreadable') {
+      return h.accountsApart && h.accounts
+        ? activeAccountLine(h.accounts, t('Could not check'))
+        : t('Could not check sign-in')
+    }
+    return h.accountsApart && h.accounts
+      ? activeAccountLine(h.accounts, t('Signs in to its account'))
+      : t('Signs in to its account')
   }
   const kept = configuredKeyLabels(h, providers, extras ?? rowExtra)
   return kept.length > 0 ? kept.join(' · ') : null
@@ -197,16 +209,15 @@ export function toolSubtitle(
 /** An install's progress as its row shows it: how far (null: no known end)
  *  and what it does now. */
 export function installLine(p: InstallProgress): { value: number | null; text: string } {
-  const mb = (bytes: number) => Math.round(bytes / 1_000_000)
   switch (p.step) {
     case 'downloading':
       return p.total
-        ? { value: p.done / p.total, text: t('Downloading · {done} of {total} MB', { done: mb(p.done), total: mb(p.total) }) }
-        : { value: null, text: t('Downloading · {done} MB', { done: mb(p.done) }) }
+        ? { value: p.done / p.total, text: t('Downloading · {done} of {total}', { done: sizeText(p.done), total: sizeText(p.total) }) }
+        : { value: null, text: t('Downloading · {done}', { done: sizeText(p.done) }) }
     case 'from_cache':
       return {
         value: p.total ? p.done / p.total : null,
-        text: t('Installing from local cache · {done} of {total} MB', { done: mb(p.done), total: mb(p.total) }),
+        text: t('Installing from local cache · {done} of {total}', { done: sizeText(p.done), total: sizeText(p.total) }),
       }
     case 'verifying': return { value: null, text: t('Checking the download') }
     case 'unpacking': return { value: null, text: t('Unpacking') }

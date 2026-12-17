@@ -1,7 +1,7 @@
 //! CLI commands for the one-way port bridge and pinned ports (ADR 0023).
 
 use anclav_app::RuntimeStatus;
-use anclav_domain::{ProfileId, merge_ports};
+use anclav_domain::{PortStatus, ProfileId, merge_ports, shown};
 use anyhow::Result;
 use clap::Args;
 
@@ -45,19 +45,25 @@ pub fn list(ctx: &Ctx, raw_id: &str) -> Result<()> {
         println!("no servers listening");
         return Ok(());
     }
-    for row in merged {
-        let proc_name = if row.process.is_empty() {
-            "-"
-        } else {
-            row.process.as_str()
-        };
-        let addr = row
-            .host_port
-            .map_or_else(|| "-".to_owned(), |hp| format!("127.0.0.1:{hp}"));
-        let pin = if row.pinned { "pinned" } else { "-" };
-        println!(":{:<5} {:<20} {:<20} {pin}", row.guest_port, proc_name, addr);
+    for row in &merged {
+        println!("{}", port_row(row));
     }
     Ok(())
+}
+
+/// One row of `anclav ports`: the process name is the machine's word, shown
+/// with anything that could steer the terminal escaped.
+fn port_row(row: &PortStatus) -> String {
+    let proc_name = if row.process.is_empty() {
+        "-".to_owned()
+    } else {
+        shown(&row.process)
+    };
+    let addr = row
+        .host_port
+        .map_or_else(|| "-".to_owned(), |hp| format!("127.0.0.1:{hp}"));
+    let pin = if row.pinned { "pinned" } else { "-" };
+    format!(":{:<5} {:<20} {:<20} {pin}", row.guest_port, proc_name, addr)
 }
 
 pub fn open(ctx: &Ctx, args: &PortArgs) -> Result<()> {
@@ -116,7 +122,15 @@ mod tests {
             name,
             svc.draw(&mut rng),
             svc.new_resources(),
-            Location::Server(ServerId::try_from("0123456789abcdef").unwrap()),
+            // A Direct VPS server hosts its one profile only (ADR 0032): a server of its own.
+            Location::Server(
+                ServerId::try_from(if mode.is_direct_host() {
+                    "0123456789abcdef"
+                } else {
+                    "fedcba9876543210"
+                })
+                .unwrap(),
+            ),
             None,
             NewProfileOptions {
                 runtime_mode: mode,
@@ -125,6 +139,23 @@ mod tests {
         )
         .unwrap()
         .id
+    }
+
+    #[test]
+    fn a_process_name_from_the_machine_never_steers_the_terminal() {
+        let row = PortStatus {
+            guest_port: 8000,
+            process: "\u{1b}]52;c;aGk=\u{7}node".to_owned(),
+            host_port: Some(40_000),
+            pinned: false,
+            listening: true,
+        };
+        let line = port_row(&row);
+        assert!(!line.chars().any(char::is_control), "{line:?}");
+        assert!(
+            line.contains("node") && line.contains("127.0.0.1:40000"),
+            "{line}"
+        );
     }
 
     #[test]

@@ -193,7 +193,7 @@ impl Journal {
                 own: Mutex::new(OwnSecrets::default()),
             });
         }
-        Arc::new(Self::new(run_dir, spec.journal.keep, own))
+        Arc::new(Self::new(&spec.records_in(run_dir), spec.journal.keep, own))
     }
 
     fn with_own(self, own: &[SecretVar]) -> Self {
@@ -260,7 +260,7 @@ impl Journal {
             && let Some(latest) = rows.back()
             && let Err(err) = file.append(latest)
         {
-            eprintln!("anclav-vmm: keep the journal: {err}");
+            crate::diag::diag!("keep the journal: {err}");
         }
     }
 

@@ -7,7 +7,7 @@ pub(crate) fn profile(id: &str) -> Profile {
     Profile {
         id: ProfileId::try_from(id).unwrap(),
         name: id.into(),
-        device: Device::generate(&mut StdRng::seed_from_u64(1)),
+        device: Device::generate(&mut StdRng::seed_from_u64(1), ""),
         resources: Resources::default(),
         device_revision: 1,
         exit: PublicExit::System,
@@ -21,6 +21,8 @@ pub(crate) fn profile(id: &str) -> Profile {
         harnesses: std::collections::BTreeMap::new(),
         providers: std::collections::BTreeSet::new(),
         signs_in: std::collections::BTreeSet::new(),
+        accounts: std::collections::BTreeMap::new(),
+        forget_other_accounts: false,
         endpoints: Vec::new(),
         claude_code_endpoint: None,
         endpoint_keys: std::collections::BTreeSet::new(),
@@ -135,6 +137,24 @@ fn changes_from_many_threads_wait_for_each_other_and_none_is_lost() {
     assert!(store.unreadable().unwrap().is_empty());
     let left = fs::read_dir(dir.path().join("locks")).unwrap().count();
     assert_eq!(left, 0, "a lock file stays only while it is held");
+}
+
+#[test]
+fn a_deleted_profiles_id_is_never_made_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = FsProfiles::new(Layout::new(dir.path()));
+    let old = profile("work");
+    assert!(store.create(&old).unwrap());
+    store.delete(&old.id).unwrap();
+    assert!(
+        !store.create(&profile("work")).unwrap(),
+        "a new «Work» takes the next id, never the deleted one's"
+    );
+    assert!(!dir.path().join("profiles/work").exists());
+    assert!(store.create(&profile("work-2")).unwrap());
+    // A rollback of a creation retires its id as well: it may have left traces.
+    store.delete(&ProfileId::try_from("never-made").unwrap()).unwrap();
+    assert!(!store.create(&profile("never-made")).unwrap());
 }
 
 #[test]
@@ -271,4 +291,73 @@ fn a_profile_from_before_components_keeps_its_browser_and_a_new_one_has_none() {
     let read = store.load(&p.id).unwrap().unwrap();
     assert!(read.has_browser(), "stored before components: the browser stays");
     assert!(read.components.has(Component::Browser));
+}
+
+#[test]
+fn a_machine_start_waits_for_the_one_in_flight_but_not_for_profile_edits() {
+    const SETTLE: std::time::Duration = std::time::Duration::from_millis(20);
+    let dir = tempfile::tempdir().unwrap();
+    let store = FsProfiles::new(Layout::new(dir.path()));
+    let p = profile("work");
+    store.save(&p).unwrap();
+    let booting = store.machine_lock(&p.id).unwrap();
+    // A profile edit goes on while a boot holds the machine's lock.
+    drop(store.lock(&p.id).unwrap());
+    let (got, wait) = std::sync::mpsc::channel();
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            let other = FsProfiles::new(Layout::new(dir.path()));
+            let _second = other.machine_lock(&p.id).unwrap();
+            got.send(()).unwrap();
+        });
+        assert_eq!(
+            wait.recv_timeout(SETTLE),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout),
+            "a second start waits for the boot in flight"
+        );
+        drop(booting);
+        wait.recv().unwrap();
+    });
+    let left = fs::read_dir(dir.path().join("locks")).unwrap().count();
+    assert_eq!(left, 0, "a lock file stays only while it is held");
+}
+
+#[test]
+fn a_held_lease_is_never_taken_from_another_process_and_goes_with_its_holder() {
+    let dir = tempfile::tempdir().unwrap();
+    let session = FsProfiles::new(Layout::new(dir.path()));
+    let pruner = FsProfiles::new(Layout::new(dir.path()));
+    let id = ProfileId::try_from("disp-0a1b2c3d").unwrap();
+    let lease = session.try_lease(&id).unwrap().expect("free at first");
+    assert!(pruner.try_lease(&id).unwrap().is_none(), "held by the session");
+    assert!(
+        pruner.try_lease(&id).unwrap().is_none(),
+        "still held, and not removed by a try"
+    );
+    drop(lease);
+    let again = pruner.try_lease(&id).unwrap();
+    assert!(again.is_some(), "a session that ended let it go");
+    drop(again);
+    let left = fs::read_dir(dir.path().join("locks")).unwrap().count();
+    assert_eq!(left, 0, "a lock file stays only while it is held");
+}
+
+#[test]
+fn try_lock_never_waits_for_a_held_lock() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = FsProfiles::new(Layout::new(dir.path()));
+    let p = profile("work");
+    store.save(&p).unwrap();
+    let held = store.lock(&p.id).unwrap();
+    assert!(
+        store.try_lock(&p.id).unwrap().is_none(),
+        "held elsewhere: not taken"
+    );
+    drop(held);
+    let taken = store.try_lock(&p.id).unwrap();
+    assert!(taken.is_some(), "free: taken");
+    assert!(store.try_lock(&p.id).unwrap().is_none());
+    drop(taken);
+    let left = fs::read_dir(dir.path().join("locks")).unwrap().count();
+    assert_eq!(left, 0, "a lock file stays only while it is held");
 }

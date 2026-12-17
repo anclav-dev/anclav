@@ -13,6 +13,7 @@ import { ConnectCliPanel, CopyRow } from './ConnectCliPanel'
 import { appGuide } from './connect-editor-model'
 import { ExternalAppGlyph } from './ExternalAppGlyph'
 import { GuideStepText } from './GuideStepText'
+import { Hint } from '~/shared/ui/hint'
 
 const PNG_DATA_URL_PREFIX = 'data:image/png;base64,'
 
@@ -165,8 +166,8 @@ export function ConnectHandoffBox({
             if (picked === 'cli' || picked === 'desktop') setModeState({ appId: app.id, mode: picked })
           }}
         >
-          <Toggle value="cli">{t('CLI')}</Toggle>
-          <Toggle value="desktop">{t('Desktop')}</Toggle>
+          <Hint text={t('Run the agent in the machine\'s command line')}><Toggle value="cli">{t('CLI')}</Toggle></Hint>
+          <Hint text={t('Use the app on this computer, connected to the machine')}><Toggle value="desktop">{t('Desktop')}</Toggle></Hint>
         </ToggleGroup>
       ) : null}
       {agent && mode === 'cli' ? (

@@ -11,6 +11,7 @@ use tempfile::TempDir;
 
 use super::*;
 use crate::runner::{LocalSandboxedMac, LocalSandboxedMacConfig};
+use crate::runner_proc::TIMEOUT_EXIT_CODE;
 
 fn write_exec(dir: &Path, name: &str, body: &str) -> PathBuf {
     let path = dir.join(name);
@@ -25,7 +26,7 @@ fn full_runner(tool_bin: &Path, fake_home: &Path) -> LocalFullMac {
         "aliceuser".to_owned(),
         "Alice-Workstation.local".to_owned(),
     );
-    cfg.tool_search_path = format!("{}:/usr/bin:/bin", tool_bin.display());
+    cfg.tool_dirs = vec![tool_bin.to_path_buf()];
     LocalFullMac::new(cfg)
 }
 
@@ -49,7 +50,7 @@ fn local_full_mac_executes_directly_in_project_and_cwd_rel_with_redaction() {
     let mut req = BuildRequest::new(
         "proj",
         &project,
-        BuildTool::Swift,
+        "swift",
         vec!["build".into(), "-c".into(), "release".into()],
     );
     req.cwd_rel = Some(PathBuf::from("ios"));
@@ -84,14 +85,14 @@ fn local_full_mac_rejects_symlink_project_root_and_escaping_cwd_rel() {
     let runner = full_runner(&tool_bin, &fake_home);
 
     // Symlinked project root is rejected.
-    let req_link = BuildRequest::new("proj", &link_proj, BuildTool::Swift, vec!["build".into()]);
+    let req_link = BuildRequest::new("proj", &link_proj, "swift", vec!["build".into()]);
     assert!(matches!(
         runner.run(&req_link),
         Err(HostBuildError::SymlinkEscape { .. })
     ));
 
     // `..` in cwd_rel is rejected.
-    let mut req_dotdot = BuildRequest::new("proj", &real_proj, BuildTool::Swift, vec!["build".into()]);
+    let mut req_dotdot = BuildRequest::new("proj", &real_proj, "swift", vec!["build".into()]);
     req_dotdot.cwd_rel = Some(PathBuf::from("../outside"));
     assert!(matches!(
         runner.run(&req_dotdot),
@@ -99,7 +100,7 @@ fn local_full_mac_rejects_symlink_project_root_and_escaping_cwd_rel() {
     ));
 
     // Symlinked cwd_rel escaping project root is rejected.
-    let mut req_escape = BuildRequest::new("proj", &real_proj, BuildTool::Swift, vec!["build".into()]);
+    let mut req_escape = BuildRequest::new("proj", &real_proj, "swift", vec!["build".into()]);
     req_escape.cwd_rel = Some(PathBuf::from("escape-dir"));
     assert!(matches!(
         runner.run(&req_escape),
@@ -115,7 +116,7 @@ fn local_full_mac_rejects_symlink_project_root_and_escaping_cwd_rel() {
         "web/node_modules/pkg",
     ] {
         fs::create_dir_all(real_proj.join(skipped)).unwrap();
-        let mut req_skip = BuildRequest::new("proj", &real_proj, BuildTool::Swift, vec!["build".into()]);
+        let mut req_skip = BuildRequest::new("proj", &real_proj, "swift", vec!["build".into()]);
         req_skip.cwd_rel = Some(PathBuf::from(skipped));
         assert!(
             matches!(runner.run(&req_skip), Err(HostBuildError::InvalidPath { .. })),
@@ -123,7 +124,7 @@ fn local_full_mac_rejects_symlink_project_root_and_escaping_cwd_rel() {
         );
     }
     symlink(".git/hooks", real_proj.join("sneaky")).unwrap();
-    let mut req_link_skip = BuildRequest::new("proj", &real_proj, BuildTool::Swift, vec!["build".into()]);
+    let mut req_link_skip = BuildRequest::new("proj", &real_proj, "swift", vec!["build".into()]);
     req_link_skip.cwd_rel = Some(PathBuf::from("sneaky"));
     assert!(matches!(
         runner.run(&req_link_skip),
@@ -132,62 +133,44 @@ fn local_full_mac_rejects_symlink_project_root_and_escaping_cwd_rel() {
 }
 
 #[test]
-fn local_full_mac_validates_open_targets_inside_project_and_rejects_escapes() {
+fn local_full_mac_runs_only_developer_tools_and_keeps_paths_inside_the_project() {
     let tmp = TempDir::new().unwrap();
     let fake_home = tmp.path().join("home");
     let project = tmp.path().join("proj");
-    let app_bundle = project.join("build/MyApp.app");
-    let outside_app = tmp.path().join("Other.app");
     let tool_bin = tmp.path().join("bin");
+    let other_bin = tmp.path().join("other-bin");
     fs::create_dir_all(&fake_home).unwrap();
-    fs::create_dir_all(&app_bundle).unwrap();
-    fs::create_dir_all(&outside_app).unwrap();
+    fs::create_dir_all(&project).unwrap();
     fs::create_dir_all(&tool_bin).unwrap();
-    symlink(&outside_app, project.join("build/Escape.app")).unwrap();
+    fs::create_dir_all(&other_bin).unwrap();
+    write_exec(&tool_bin, "tool", "#!/bin/sh\necho \"RAN=$*\"\n");
+    write_exec(&other_bin, "pbpaste", "#!/bin/sh\necho CLIPBOARD\n");
 
-    write_exec(&tool_bin, "open", "#!/bin/sh\necho \"OPENED=$*\"\n");
+    let mut runner = full_runner(&tool_bin, &fake_home);
+    runner.config.tool_search_path = format!("{}:/usr/bin:/bin", other_bin.display());
+    let ok = runner
+        .run(&BuildRequest::new(
+            "proj",
+            &project,
+            "tool",
+            vec!["build/App.app".into()],
+        ))
+        .unwrap();
+    assert!(ok.redacted_stdout.contains("RAN=build/App.app"));
 
-    let runner = full_runner(&tool_bin, &fake_home);
-
-    // Valid target inside project succeeds and receives verified canonical path (redacted back to /work/proj/...).
-    let ok_req = BuildRequest::new(
-        "proj",
-        &project,
-        BuildTool::Open,
-        vec!["-n".into(), "build/MyApp.app".into()],
-    );
-    let out = runner.run(&ok_req).unwrap();
-    assert_eq!(out.exit_code, 0);
-    assert!(
-        out.redacted_stdout
-            .contains("OPENED=-n /work/proj/build/MyApp.app"),
-        "stdout: {}",
-        out.redacted_stdout
-    );
-
-    // Symlink pointing outside project is rejected.
-    let escape_req = BuildRequest::new("proj", &project, BuildTool::Open, vec!["build/Escape.app".into()]);
-    assert!(matches!(
-        runner.run(&escape_req),
-        Err(HostBuildError::SymlinkEscape { .. })
-    ));
-
-    // `..`, absolute paths, URLs (including non-`://` and uppercase schemes), and `-a` are rejected.
-    for bad in [
-        vec!["../Other.app".into()],
-        vec!["/System/Applications/Calculator.app".into()],
-        vec!["https://example.com".into()],
-        vec!["file:///etc/passwd".into()],
-        vec!["MAILTO:a@b".into()],
-        vec!["tel:123".into()],
-        vec!["javascript:alert(1)".into()],
-        vec!["-a".into(), "Terminal".into(), "build/MyApp.app".into()],
-        vec!["build/MyApp.app\n".into()],
-    ] {
-        let req = BuildRequest::new("proj", &project, BuildTool::Open, bad.clone());
+    // On the search path is not among the developer tools; neither is a path.
+    for name in ["pbpaste", "/usr/bin/true", "../bin/tool"] {
+        let req = BuildRequest::new("proj", &project, name, Vec::new());
+        assert!(
+            matches!(runner.run(&req), Err(HostBuildError::UnsupportedTool { .. })),
+            "{name}"
+        );
+    }
+    for bad in ["../Other.app", "/System/Applications/Calculator.app", "--out=~/x"] {
+        let req = BuildRequest::new("proj", &project, "tool", vec![bad.to_owned()]);
         assert!(
             matches!(runner.run(&req), Err(HostBuildError::InvalidArgument { .. })),
-            "expected open rejection for {bad:?}"
+            "{bad}"
         );
     }
 }
@@ -210,7 +193,7 @@ fn local_full_mac_kills_process_group_on_timeout_and_caps_output() {
     );
 
     let runner = full_runner(&tool_bin, &fake_home);
-    let mut req = BuildRequest::new("proj", &project, BuildTool::Xcodebuild, vec!["-version".into()]);
+    let mut req = BuildRequest::new("proj", &project, "xcodebuild", vec!["-version".into()]);
     req.timeout = Duration::from_secs(1);
 
     let started = Instant::now();
@@ -230,7 +213,7 @@ fn local_full_mac_kills_process_group_on_timeout_and_caps_output() {
         "xcrun",
         "#!/bin/sh\n/usr/bin/yes 0123456789abcdef0123456789abcdef | /usr/bin/head -c 700000\n",
     );
-    let mut cap_req = BuildRequest::new("proj", &project, BuildTool::Xcrun, vec!["--show-sdk-path".into()]);
+    let mut cap_req = BuildRequest::new("proj", &project, "xcrun", vec!["--show-sdk-path".into()]);
     cap_req.timeout = Duration::from_secs(10);
     let cap_out = runner.run(&cap_req).unwrap();
     assert!(cap_out.stdout_truncated);
@@ -238,19 +221,20 @@ fn local_full_mac_kills_process_group_on_timeout_and_caps_output() {
 }
 
 #[test]
-fn restricted_runner_refuses_open_with_typed_requires_full_mode_error() {
+fn restricted_runner_refuses_a_program_that_is_not_a_developer_tool_before_copying() {
     let tmp = TempDir::new().unwrap();
+    let scratch = tmp.path().join("scratch");
     let cfg = LocalSandboxedMacConfig::new(
-        tmp.path().join("scratch"),
+        scratch.clone(),
         tmp.path().join("home"),
         "alice".to_owned(),
         "host".to_owned(),
     );
     let runner = LocalSandboxedMac::new(cfg);
-    let req = BuildRequest::new("proj", tmp.path(), BuildTool::Open, vec!["MyApp.app".into()]);
+    let req = BuildRequest::new("proj", tmp.path(), "open", vec!["MyApp.app".into()]);
     let err = runner.run(&req).unwrap_err();
-    assert!(matches!(err, HostBuildError::RequiresFullMode { .. }));
-    assert_eq!(err.to_string(), "opening apps requires Full host bridge mode");
+    assert!(matches!(err, HostBuildError::UnsupportedTool { .. }), "{err}");
+    assert!(!scratch.exists(), "nothing copied");
 }
 
 #[test]

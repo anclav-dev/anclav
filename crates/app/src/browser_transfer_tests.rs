@@ -32,7 +32,13 @@ fn transfers_cookies_closes_open_browser_aligns_fingerprint_and_opens_url() {
     let (store, runtime) = (FakeStore::default(), FakeRuntime::default());
     let p = made(&store);
     runtime.set_ready(&p.id);
-    runtime.set_browser(Some(BrowserStatus::Running { opened: 0, run: 1 }));
+    runtime.set_browser(Some(BrowserStatus::Running {
+        opened: 0,
+        run: 1,
+        limited: false,
+        dialog: false,
+        tabs: 0,
+    }));
 
     let svc = BrowserTransferService::new(BrowserService::new(&store, &runtime, &FakeImages));
     let mut rng = StdRng::seed_from_u64(42);
@@ -316,7 +322,13 @@ fn times_out_when_open_browser_refuses_to_close_without_mutating_persona() {
     let p = made(&store);
     let before = store.load(&p.id).unwrap().unwrap().browser;
     runtime.set_ready(&p.id);
-    runtime.set_browser(Some(BrowserStatus::Running { opened: 0, run: 1 }));
+    runtime.set_browser(Some(BrowserStatus::Running {
+        opened: 0,
+        run: 1,
+        limited: false,
+        dialog: false,
+        tabs: 0,
+    }));
     *runtime.ignore_browser_close.borrow_mut() = true;
 
     let svc = BrowserTransferService::new(BrowserService::new(&store, &runtime, &FakeImages))

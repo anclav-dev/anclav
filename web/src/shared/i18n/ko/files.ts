@@ -1,6 +1,6 @@
 /* Korean for the profile's "Files" tab (ADR 0017). */
 export const koFiles: Record<string, string> = {
-  'Files': '파일',
+  'Explorer': '탐색기',
   'Machine is stopped': '머신이 중지됨',
   'Reveal in tree': '트리에서 보기',
   'The machine is off: start it to see its files.': '머신이 꺼져 있습니다. 파일을 보려면 머신을 시작하세요.',
@@ -12,10 +12,10 @@ export const koFiles: Record<string, string> = {
   'New name': '새 이름',
   'Open': '열기',
   'Delete': '삭제',
-  'Download to this computer': '이 컴퓨터로 다운로드',
-  'Download to this computer…': '이 컴퓨터로 다운로드…',
-  'Upload into the machine': '머신으로 업로드',
-  'Upload into the machine…': '머신으로 업로드…',
+  'Copy to this computer': '이 컴퓨터로 복사',
+  'Copy to this computer…': '이 컴퓨터로 복사…',
+  'Add files from this computer': '이 컴퓨터에서 파일 추가',
+  'Add files from this computer…': '이 컴퓨터에서 파일 추가…',
   'No files or image in the clipboard': '클립보드에 파일이나 이미지가 없습니다',
   'File': '파일',
   'Other': '기타',
@@ -67,4 +67,8 @@ export const koFiles: Record<string, string> = {
   'More for the tree': '트리 추가 옵션',
   'Close “{name}”': '“{name}” 닫기',
   'Empty': '비어 있음',
+  'Sync with this computer…': '이 컴퓨터와 동기화…',
+  'The machine’s image is too old for that: update it.': '머신 이미지가 너무 오래되어 할 수 없습니다. 업데이트하세요.',
+  'Close Explorer': '탐색기 닫기',
+  'Back to the profile\'s page; open files stay open': '프로필 페이지로 돌아갑니다. 열린 파일은 그대로 열려 있습니다',
 }

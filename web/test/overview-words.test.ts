@@ -8,7 +8,7 @@ import { setLangForTests } from '../src/shared/i18n/index.ts'
 import { ru } from '../src/shared/i18n/ru.ts'
 import type { ProjectView } from '../src/shared/api-types.ts'
 import {
-  addressWords, blockedWords, flagOf, machineFacts, projectsWords, providersWords, todayStart,
+  addressWords, blockedWords, machineFacts, projectsWords, providersWords, todayStart,
 } from '../src/features/profile/overview-words.ts'
 import { uptimeWords } from '../src/shared/profile-words.ts'
 
@@ -27,9 +27,9 @@ describe('overview words', () => {
     assert.equal(uptimeWords(30), 'under a minute')
     assert.equal(uptimeWords(7_500), '2 h 5 min')
     assert.equal(uptimeWords(3 * 86_400 + 4 * 3600), '3 d 4 h')
-    const use = { memory: 485_000_000, cpu: 0.2, up: 300 }
+    const use = { memory: 485 * 1024 ** 2, cpu: 0.2, up: 300 }
     assert.equal(machineFacts(use, 1_240_000_000).join(' · '), 'CPU 0.2 % · RAM 485 MB · Disk 1.2 GB · up 5 min')
-    assert.equal(machineFacts({ memory: 485_000_000 }, null).join(' · '), 'RAM 485 MB', 'no CPU reading yet, no disk yet')
+    assert.equal(machineFacts({ memory: 485 * 1024 ** 2 }, null).join(' · '), 'RAM 485 MB', 'no CPU reading yet, no disk yet')
     assert.equal(machineFacts(undefined, 1_240_000_000).join(' · '), 'Disk 1.2 GB', 'stopped: only the disk')
     setLangForTests('ru', ru)
     assert.equal(machineFacts({ ...use, up: 7_500 }, 1_240_000_000).join(' · '),
@@ -44,12 +44,6 @@ describe('overview words', () => {
     assert.equal(addressWords({ ip: '203.0.113.7', country: 'NL' }).summary, 'Нидерланды')
   })
 
-  it('a country is its flag, from the two letters', () => {
-    assert.equal(flagOf('NL'), '\u{1F1F3}\u{1F1F1}')
-    assert.equal(flagOf('nl'), flagOf('NL'))
-    assert.equal(flagOf('X1'), null)
-    assert.equal(flagOf(undefined), null)
-  })
 
   it('what was blocked today, and what blocked the most', () => {
     assert.equal(blockedWords({ count: 0 }), 'Nothing blocked today')

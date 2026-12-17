@@ -6,10 +6,12 @@ import { DownloadIcon, HardDriveIcon } from 'lucide-react'
 import { errorMessage, type ImageOffer } from '~/shared/api'
 import { t } from '~/shared/i18n'
 import { useImageUpdate, type ImageCheckedResult, type ImageUpdateState } from '~/shared/image-update-store'
-import { bytesWord } from '~/shared/profile-words'
+
 import { Button, InlineButton } from '~/shared/ui/button'
 import { SettingsRow } from '~/shared/ui/settings/settings-layout'
 import { Spinner } from '~/shared/ui/spinner'
+import { Hint } from '~/shared/ui/hint'
+import { sizeText } from '~/shared/format'
 
 function updatePercent(done: number, total: number): number {
   return total <= 0 ? 0 : Math.max(0, Math.min(100, Math.round((done / total) * 100)))
@@ -67,7 +69,7 @@ function systemImageStatus({
     return (
       <span>
         {state.bytes
-          ? t('New system image ready ({size}). Restart profiles after downloading to apply.', { size: bytesWord(state.bytes) })
+          ? t('New system image ready ({size}). Restart profiles after downloading to apply.', { size: sizeText(state.bytes) })
           : t('New system image ready. Restart profiles after downloading to apply.')}
       </span>
     )
@@ -108,12 +110,18 @@ export function SystemImageUpdateRow({
       })}
       control={(
         <div className="flex flex-wrap items-center gap-2">
-          {shownId ? <span className="font-mono text-xs text-muted-foreground">{shownId}</span> : null}
+          {shownId ? (
+            <Hint text={t('The system every machine starts from')}>
+              <span className="font-mono text-xs text-muted-foreground">{shownId}</span>
+            </Hint>
+          ) : null}
           {canDownload ? (
-            <Button size="xs" disabled={busy} onClick={() => { void startDownload() }}>
-              <DownloadIcon aria-hidden />
-              {t('Download update')}
-            </Button>
+            <Hint wrap text={t('Download the new system; restart a profile to use it')}>
+              <Button size="xs" disabled={busy} onClick={() => { void startDownload() }}>
+                <DownloadIcon aria-hidden />
+                {t('Download update')}
+              </Button>
+            </Hint>
           ) : (
             <Button
               size="xs"

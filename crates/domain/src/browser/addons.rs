@@ -2,8 +2,6 @@
 //! identifiers (`AddonId`), `manifest.json` inspection, Mozilla Add-ons slug/URL
 //! parsing, anti-ZipSlip path validation, and guest wire requests (`AddonAsk`).
 
-use std::fmt::Write as _;
-
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
@@ -34,6 +32,8 @@ const SLUG_MAX: usize = 100;
 const NAME_MAX: usize = 120;
 const VERSION_MAX: usize = 64;
 const PERMS_MAX: usize = 128;
+/// The ids of the extensions anclav puts into the browser itself.
+const RESERVED_IDS: [&str; 2] = [super::tab_list::TAB_LIST_ID, "tab-sleeper@localhost"];
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum AddonError {
@@ -189,19 +189,12 @@ pub enum AddonAnswer {
 
 /// Lowercase hex SHA-256 of `bytes`.
 pub fn sha256_hex(bytes: &[u8]) -> String {
-    let digest = Sha256::digest(bytes);
-    let mut out = String::with_capacity(64);
-    for b in digest {
-        let _ = write!(out, "{b:02x}");
-    }
-    out
+    crate::hex_util::hex_encode(&Sha256::digest(bytes))
 }
 
 /// Checks that `s` is a valid 64-char lowercase hex SHA-256 digest.
 pub fn is_sha256_hex(s: &str) -> bool {
-    s.len() == 64
-        && s.bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    s.len() == 64 && crate::hex_util::is_lower_hex(s)
 }
 
 /// Parses either a Firefox Add-ons URL (`https://addons.mozilla.org/.../addon/<slug>/...`)
@@ -264,6 +257,43 @@ pub fn validate_archive_entry_path(raw: &str) -> Result<String, AddonError> {
     Ok(path.to_owned())
 }
 
+/// The extension's own id (`browser_specific_settings.gecko.id`, or the older
+/// `applications.gecko.id`) as the browser knows it, from `manifest.json` bytes:
+/// `None` when it names none, or one the browser would not take as an id
+/// (`{uuid}` or `name@domain`, so never a pattern such as `*`).
+pub fn manifest_gecko_id(manifest_json: &[u8]) -> Option<String> {
+    let clean = manifest_json
+        .strip_prefix(&[0xEF, 0xBB, 0xBF])
+        .unwrap_or(manifest_json);
+    let val: serde_json::Value = serde_json::from_slice(clean).ok()?;
+    gecko_id_of(&val).filter(|id| is_gecko_id(id)).map(str::to_owned)
+}
+
+fn gecko_id_of(manifest: &serde_json::Value) -> Option<&str> {
+    manifest
+        .get("browser_specific_settings")
+        .or_else(|| manifest.get("applications"))
+        .and_then(|v| v.get("gecko"))
+        .and_then(|v| v.get("id"))
+        .and_then(serde_json::Value::as_str)
+}
+
+/// The browser's own rule for an extension id: a `{uuid}` or `name@domain`
+/// of letters, digits, `-`, `.`, `_`.
+fn is_gecko_id(id: &str) -> bool {
+    let plain = |s: &str| {
+        s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_'))
+    };
+    if let Some(uuid) = id.strip_prefix('{').and_then(|r| r.strip_suffix('}')) {
+        return uuid.len() == 36 && uuid.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-');
+    }
+    id.len() <= ADDON_ID_MAX
+        && id
+            .split_once('@')
+            .is_some_and(|(name, domain)| plain(name) && !domain.is_empty() && plain(domain))
+}
+
 /// Parses `manifest.json` bytes (optionally resolving `__MSG_key__` against
 /// `messages_json` from `_locales/en/messages.json`).
 pub fn parse_manifest(
@@ -292,13 +322,12 @@ pub fn parse_manifest(
     let resolved_name = resolve_msg(raw_name, messages_json).unwrap_or_else(|| raw_name.to_owned());
     let name: String = resolved_name.trim().chars().take(NAME_MAX).collect();
     let version: String = version.chars().take(VERSION_MAX).collect();
-    let gecko_id = obj
-        .get("browser_specific_settings")
-        .or_else(|| obj.get("applications"))
-        .and_then(|v| v.get("gecko"))
-        .and_then(|v| v.get("id"))
-        .and_then(serde_json::Value::as_str);
-    let id = AddonId::from_manifest_or_hash(gecko_id, sha256);
+    // Our own extensions' ids are ours: one of the person's by that id would
+    // stand in for them (and the tab list's native messaging host).
+    if gecko_id_of(&val).is_some_and(|id| RESERVED_IDS.iter().any(|r| id.trim().eq_ignore_ascii_case(r))) {
+        return Err(AddonError::BadId);
+    }
+    let id = AddonId::from_manifest_or_hash(gecko_id_of(&val), sha256);
     let mut permissions = Vec::new();
     let mut host_permissions = Vec::new();
     for entry in str_array(obj.get("permissions")) {

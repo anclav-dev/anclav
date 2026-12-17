@@ -147,11 +147,13 @@ fn falls_back_to_highest_published_release_when_no_arm64_asset_present() {
 
 #[test]
 fn classifies_http_rate_limit_not_found_unreachable_and_malformed_errors() {
-    for status in ["403 Forbidden", "429 Too Many Requests"] {
-        let srv = MockServer::start(status, b"{}".to_vec());
-        let checker = CamoufoxReleaseCheck::with_url(&srv.url).unwrap();
-        assert_eq!(checker.check().unwrap_err(), BrowserUpdateError::RateLimited);
-    }
+    let srv_429 = MockServer::start("429 Too Many Requests", b"{}".to_vec());
+    let checker_429 = CamoufoxReleaseCheck::with_url(&srv_429.url).unwrap();
+    assert_eq!(checker_429.check().unwrap_err(), BrowserUpdateError::RateLimited);
+    // A 403 without GitHub's `x-ratelimit-remaining: 0` is a filter on the way.
+    let srv_403 = MockServer::start("403 Forbidden", b"{}".to_vec());
+    let checker_403 = CamoufoxReleaseCheck::with_url(&srv_403.url).unwrap();
+    assert_eq!(checker_403.check().unwrap_err(), BrowserUpdateError::Blocked);
 
     let srv_404 = MockServer::start("404 Not Found", b"{}".to_vec());
     let checker_404 = CamoufoxReleaseCheck::with_url(&srv_404.url).unwrap();

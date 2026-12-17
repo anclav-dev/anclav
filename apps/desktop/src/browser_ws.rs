@@ -5,7 +5,11 @@
 //! on both macOS (`WKWebView`) and Linux (`WebKitGTK`). Security properties:
 //! - Loopback-only (`127.0.0.1:0`, random ephemeral port).
 //! - Single-use 256-bit random path token verified in constant time.
-//! - Listener closes immediately upon first accepted connection (or 10s timeout).
+//! - Listener closes as soon as one connection presents the token (or after
+//!   10 s). Connections are read side by side, at most [`MAX_PENDING`] at once
+//!   and each for [`HANDSHAKE_BUDGET`] in all, so no other connection (a page
+//!   in the person's own browser probing loopback ports, a silent or trickling
+//!   one) keeps the view's own from being heard; those get 403 or are dropped.
 //! - Tracked in `shared.views` so dock/popout/reload/close/panic-lock severs
 //!   both the `TcpStream` and guest `UnixStream` synchronously.
 //! - `TCP_NODELAY` enabled for instant pointer/scroll/keyboard delivery.
@@ -14,8 +18,8 @@ use std::io::{self, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -33,7 +37,10 @@ use crate::browser_lease::ViewerLeaseGuard;
 use crate::error::{CommandError, CommandResult};
 
 const ACCEPT_TIMEOUT: Duration = Duration::from_secs(10);
-const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
+/// Connections read at once; more wait in the listener's queue.
+const MAX_PENDING: usize = 16;
+/// The whole request must arrive in this long; the webview sends it at once.
+const HANDSHAKE_BUDGET: Duration = Duration::from_secs(2);
 const READ_CHUNK: usize = 64 * 1024;
 
 type LeaseStart = Box<dyn FnOnce() -> ViewerLeaseGuard + Send>;
@@ -78,10 +85,15 @@ impl PendingViewWs {
                 cancelled,
                 tcp,
             } = self;
-            if let Some(stream) = accept_single(listener, &cancelled) {
-                let _ = serve_ws(stream, unix, &token, &cancelled, &tcp, lease_start);
-            } else {
-                let _ = unix.shutdown(Shutdown::Both);
+            let view = accept_view(&listener, &token, &cancelled);
+            drop(listener);
+            match view.map(|stream| keep_for_close(stream, &tcp, &cancelled)) {
+                Some(Ok(stream)) => {
+                    let _ = bridge(stream, unix, &cancelled, lease_start);
+                }
+                _ => {
+                    let _ = unix.shutdown(Shutdown::Both);
+                }
             }
             *tcp.lock().unwrap_or_else(PoisonError::into_inner) = None;
             on_done();
@@ -98,11 +110,7 @@ fn prepare_view_ws(view_socket: &Path) -> io::Result<(String, ViewWsHandle, Pend
 
     let mut raw = [0u8; 32];
     rand::rng().fill_bytes(&mut raw);
-    let mut token = String::with_capacity(64);
-    for b in raw {
-        use std::fmt::Write as _;
-        let _ = write!(&mut token, "{b:02x}");
-    }
+    let token = anclav_domain::hex_encode(&raw);
     let url = format!("ws://127.0.0.1:{port}/{token}");
     let cancelled = Arc::new(AtomicBool::new(false));
     let tcp = Arc::new(Mutex::new(None));
@@ -168,56 +176,89 @@ pub(crate) fn open_tracked(
     })
 }
 
-fn accept_single(listener: TcpListener, cancelled: &AtomicBool) -> Option<TcpStream> {
+/// The first connection that presents `token` within [`ACCEPT_TIMEOUT`].
+/// Each connection is read on a thread of its own, so strays never hold up
+/// the view's; when [`MAX_PENDING`] are being read, new ones wait queued.
+fn accept_view(listener: &TcpListener, token: &str, cancelled: &Arc<AtomicBool>) -> Option<TcpStream> {
     let deadline = Instant::now() + ACCEPT_TIMEOUT;
+    let token: Arc<str> = Arc::from(token);
+    let pending = Arc::new(AtomicUsize::new(0));
+    let (heard, view) = mpsc::channel();
     loop {
-        if cancelled.load(Ordering::Acquire) {
+        if cancelled.load(Ordering::Acquire) || Instant::now() >= deadline {
             return None;
+        }
+        if let Ok(stream) = view.try_recv() {
+            return Some(stream);
+        }
+        if pending.load(Ordering::Acquire) >= MAX_PENDING {
+            thread::sleep(Duration::from_millis(10));
+            continue;
         }
         match listener.accept() {
             Ok((stream, _)) => {
-                drop(listener);
-                return Some(stream);
-            }
-            Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
-                if Instant::now() >= deadline {
-                    return None;
+                pending.fetch_add(1, Ordering::AcqRel);
+                let (token, cancelled, in_flight, heard) = (
+                    Arc::clone(&token),
+                    Arc::clone(cancelled),
+                    Arc::clone(&pending),
+                    heard.clone(),
+                );
+                let budget = deadline.min(Instant::now() + HANDSHAKE_BUDGET);
+                let started = thread::Builder::new()
+                    .name("view-ws-handshake".into())
+                    .spawn(move || {
+                        if let Ok(Some(stream)) = handshake(stream, &token, &cancelled, budget) {
+                            let _ = heard.send(stream);
+                        }
+                        in_flight.fetch_sub(1, Ordering::AcqRel);
+                    });
+                if started.is_err() {
+                    pending.fetch_sub(1, Ordering::AcqRel);
                 }
-                thread::sleep(Duration::from_millis(10));
             }
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => thread::sleep(Duration::from_millis(10)),
             Err(_) => return None,
         }
     }
 }
 
-fn serve_ws(
-    mut tcp: TcpStream,
-    unix: UnixStream,
-    expected_token: &str,
-    cancelled: &Arc<AtomicBool>,
+/// Puts the view's connection where a close severs it.
+fn keep_for_close(
+    stream: TcpStream,
     tcp_slot: &Mutex<Option<TcpStream>>,
-    lease_start: Option<LeaseStart>,
-) -> io::Result<()> {
-    {
-        let mut guard = tcp_slot.lock().unwrap_or_else(PoisonError::into_inner);
-        *guard = Some(tcp.try_clone()?);
+    cancelled: &AtomicBool,
+) -> io::Result<TcpStream> {
+    *tcp_slot.lock().unwrap_or_else(PoisonError::into_inner) = Some(stream.try_clone()?);
+    if cancelled.load(Ordering::Acquire) {
+        let _ = stream.shutdown(Shutdown::Both);
+        return Err(io::ErrorKind::Interrupted.into());
     }
+    Ok(stream)
+}
+
+/// Reads one connection's request by `deadline`: `Some` (switched to
+/// `WebSocket`) when it presents `expected_token`, else answered 403 and `None`.
+fn handshake(
+    mut tcp: TcpStream,
+    expected_token: &str,
+    cancelled: &AtomicBool,
+    deadline: Instant,
+) -> io::Result<Option<TcpStream>> {
     if cancelled.load(Ordering::Acquire) {
         let _ = tcp.shutdown(Shutdown::Both);
-        let _ = unix.shutdown(Shutdown::Both);
-        return Ok(());
+        return Ok(None);
     }
-
     tcp.set_nonblocking(false)?;
     tcp.set_nodelay(true)?;
-    tcp.set_read_timeout(Some(HANDSHAKE_TIMEOUT))?;
-    tcp.set_write_timeout(Some(HANDSHAKE_TIMEOUT))?;
+    tcp.set_write_timeout(Some(HANDSHAKE_BUDGET))?;
 
-    let req = read_http_request(&mut tcp)?;
+    let req = read_http_request(&mut tcp, deadline)?;
     let Some((key, subprotocol)) = validate_handshake(&req, expected_token) else {
         let _ = tcp.write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
         let _ = tcp.flush();
-        return Ok(());
+        let _ = tcp.shutdown(Shutdown::Both);
+        return Ok(None);
     };
 
     let accept = compute_accept_key(&key);
@@ -231,7 +272,16 @@ fn serve_ws(
     resp.push_str("\r\n");
     tcp.write_all(resp.as_bytes())?;
     tcp.flush()?;
+    Ok(Some(tcp))
+}
 
+/// Relays the switched connection and the screen's socket until either ends.
+fn bridge(
+    tcp: TcpStream,
+    unix: UnixStream,
+    cancelled: &Arc<AtomicBool>,
+    lease_start: Option<LeaseStart>,
+) -> io::Result<()> {
     let _lease = lease_start.map(|start| start());
 
     tcp.set_read_timeout(None)?;

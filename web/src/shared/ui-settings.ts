@@ -6,6 +6,7 @@
 import { api, type UiSettings } from './api'
 import { syncUiSizeFromCore } from './appearance'
 import { initLang, isLang } from './i18n'
+import { publishKeyOverrides } from './lib/live-keys'
 import { STORAGE_KEYS, readStored, removeStored, type StorageLike } from './storage'
 
 let kept: Record<string, string> = {}
@@ -28,6 +29,7 @@ export async function loadUiSettings(): Promise<void> {
   }
   initLang(ui.language)
   kept = ui.keybindings
+  publishKeyOverrides(kept)
   syncUiSizeFromCore(ui.uiSize)
   if (!watchingUiSize) {
     watchingUiSize = true

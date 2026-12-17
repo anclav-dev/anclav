@@ -12,7 +12,8 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use thiserror::Error;
 
 pub use names::{
-    EntryName, FileRoot, GuestPath, NAME_MAX, PATH_MAX, TMP_PATH, is_hidden, shown, suggested_name,
+    EntryName, FileRoot, GuestPath, NAME_MAX, PATH_MAX, TMP_PATH, is_hidden, shown, shown_lines, shown_text,
+    suggested_name,
 };
 pub use preview::{ImageType, Preview, sniff, text_prefix};
 
@@ -89,6 +90,13 @@ pub enum FileAsk {
         path: GuestPath,
         to: EntryName,
     },
+    /// Moves the entry to `to`, a new path in another folder of the same disk;
+    /// an existing one is refused. An agent that did not say it `moves_files`
+    /// is never sent this ask.
+    Move {
+        path: GuestPath,
+        to: GuestPath,
+    },
     /// Removes a file or a link, or a folder with everything in it.
     Delete {
         path: GuestPath,
@@ -131,6 +139,7 @@ impl FileAsk {
             Self::Peek { .. } => "files peek",
             Self::MakeFolder { .. } => "files make folder",
             Self::Rename { .. } => "files rename",
+            Self::Move { .. } => "files move",
             Self::Delete { .. } => "files delete",
             Self::Download { .. } => "files download",
             Self::Upload { .. } => "files upload",
@@ -225,6 +234,10 @@ pub enum FileRefusal {
     NoTransfer,
     #[error("the machine could not do it")]
     Failed,
+    /// Said by the host, never by an agent: the machine's agent is older than
+    /// the ask (a newer image has it).
+    #[error("the machine's image is too old for that")]
+    OlderImage,
 }
 
 impl FileRefusal {
@@ -240,6 +253,7 @@ impl FileRefusal {
             Self::Busy => "busy",
             Self::NoTransfer => "noTransfer",
             Self::Failed => "failed",
+            Self::OlderImage => "olderImage",
         }
     }
 }

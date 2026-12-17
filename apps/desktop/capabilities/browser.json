@@ -7,7 +7,6 @@
     "allow-browser-open",
     "allow-browser-dock",
     "allow-browser-hide",
-    "allow-browser-close-window",
     "allow-browser-state",
     "allow-browser-paste",
     "allow-browser-copy",

@@ -3,6 +3,7 @@
 use std::io::{self, Read, Write};
 
 use crate::fsops::{Refusal, Root};
+use crate::landing::Landing;
 use crate::rules::MAX_REWRITE;
 use crate::scan::{Rules, is_git_path_file};
 use crate::tree::{Entry, Hash};
@@ -110,6 +111,15 @@ pub fn receive_file(
             let mut hashing = HashingWriter::new(&mut data);
             let got = recv_content(r, &mut hashing, cap).map(|whole| (hashing.finish(), whole));
             got.map(|(hash, whole)| (hash, whole, Some(rules.to_host(path, data))))
+        } else if rules.is_some() {
+            // The host: what lands on the Mac is checked as it is written.
+            let mut landing = Landing::new(path, expect.is_some(), max_file, f);
+            let mut hashing = HashingWriter::new(&mut landing);
+            let got = recv_content(r, &mut hashing, cap).map(|whole| (hashing.finish(), whole, None));
+            if got.is_ok() {
+                landing.verdict(path)?;
+            }
+            got
         } else {
             let mut hashing = HashingWriter::new(f);
             recv_content(r, &mut hashing, cap).map(|whole| (hashing.finish(), whole, None))
@@ -137,7 +147,11 @@ pub fn receive_file(
         // Refused before the content was read: it is still on the stream.
         recv_content(r, &mut io::sink(), cap)?;
     }
-    Ok(result)
+    // The host: a pack is taken only with the index the Mac's git builds for it.
+    Ok(match rules {
+        Some(_) => crate::gitpack::after_landing(root, path, result),
+        None => result,
+    })
 }
 
 /// Sends `path`'s content as the other side should get it (with `rules`, the host's

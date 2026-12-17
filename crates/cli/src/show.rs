@@ -2,7 +2,7 @@
 //! presets; the profiles as `anclav list` does.
 
 use anclav_app::RuntimeStatus;
-use anclav_domain::{ExitPin, Profile, ProxyNames, PublicExit};
+use anclav_domain::{ExitPin, Profile, ProxyNames, PublicExit, shown};
 use anyhow::Result;
 
 use crate::ctx::Ctx;
@@ -198,7 +198,9 @@ pub fn list(ctx: &Ctx) -> Result<()> {
                 ..
             } => {
                 let exit = exit.map_or_else(|| "unknown".into(), |e| e.to_string());
-                let network = network.map(|n| format!(", {}", n.text)).unwrap_or_default();
+                let network = network
+                    .map(|n| format!(", {}", shown(&n.text)))
+                    .unwrap_or_default();
                 let projects = match project::summary(&projects) {
                     s if s.is_empty() => s,
                     s => format!(", projects: {s}"),
@@ -210,8 +212,20 @@ pub fn list(ctx: &Ctx) -> Result<()> {
                 };
                 format!("running ({phase:?}), exit {exit}{network}{projects}{outdated}")
             }
-            RuntimeStatus::Stopped { idle: true, .. } => "stopped while unused".into(),
-            RuntimeStatus::Stopped { .. } => "stopped".into(),
+            RuntimeStatus::Stopped { idle, .. } => {
+                // A machine that ended with no one to clean up after it (its own
+                // idle stop, a power-off in the guest) leaves its container attached.
+                if p.location.is_local()
+                    && let Err(e) = ctx.profile_service().lock_stopped_container(
+                        &p.id,
+                        &ctx.runtime,
+                        ctx.local_crypt.as_ref(),
+                    )
+                {
+                    eprintln!("anclav: the encrypted disk of {} stays unlocked: {e}", p.id);
+                }
+                if idle { "stopped while unused" } else { "stopped" }.into()
+            }
         };
         let enc = if p.encrypted { " [encrypted]" } else { "" };
         println!("{:<24} {:<20} {state}{enc}", p.id.as_str(), p.name);

@@ -172,7 +172,7 @@ pub fn start(writer: Arc<std::sync::Mutex<vsock::VsockStream>>) -> anyhow::Resul
     use anyhow::Context;
     use vsock::{VMADDR_CID_ANY, VsockListener};
 
-    use crate::ports_scan::scan_proc;
+    use crate::ports_scan::{PortScanner, ports_now};
 
     let detected: Arc<Mutex<BTreeSet<u16>>> = Arc::new(Mutex::new(BTreeSet::new()));
     let listener = VsockListener::bind_with_cid_port(VMADDR_CID_ANY, PORT_FORWARD_PORT)
@@ -184,8 +184,9 @@ pub fn start(writer: Arc<std::sync::Mutex<vsock::VsockStream>>) -> anyhow::Resul
         .spawn(move || {
             let proc_root = Path::new("/proc");
             let mut last: Vec<GuestPort> = Vec::new();
+            let mut scanner = PortScanner::default();
             loop {
-                let current = scan_proc(proc_root);
+                let current = scanner.scan(proc_root);
                 {
                     let mut set = scanner_detected.lock().unwrap_or_else(PoisonError::into_inner);
                     set.clear();
@@ -234,7 +235,7 @@ pub fn start(writer: Arc<std::sync::Mutex<vsock::VsockStream>>) -> anyhow::Resul
                                     return true;
                                 }
                                 // Fast rescan on miss so connections right after server start succeed.
-                                let fresh = scan_proc(Path::new("/proc"));
+                                let fresh = ports_now(Path::new("/proc"));
                                 let mut set = allowed_set.lock().unwrap_or_else(PoisonError::into_inner);
                                 set.clear();
                                 set.extend(fresh.iter().map(|p| p.port));

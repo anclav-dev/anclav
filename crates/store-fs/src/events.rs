@@ -1,15 +1,19 @@
 //! A profile's machine events (ADR 0026): `profiles/<id>/events.json`, a JSON
 //! list replaced whole on each change (temporary file and rename), readable by
-//! the person only. It goes with the profile's folder.
+//! the person only. It goes with the profile's folder. Each change reads and
+//! writes it under `locks/<id>.events.lock`, which the profile's deletion takes
+//! too, so a change never loses another process's events nor brings back the
+//! folder of a profile deleted meanwhile.
 
 use std::io;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use anclav_app::{AdapterError, EventLog};
+use anclav_app::{AdapterError, EventLog, ProfileLock};
 use anclav_domain::{MachineEvent, ProfileId};
 
 use crate::Layout;
 use crate::json;
+use crate::profile_locks;
 
 const EVENTS_FILE: &str = "events.json";
 
@@ -48,14 +52,26 @@ impl EventLog for FsEvents {
         }
     }
 
-    fn write(&self, id: &ProfileId, events: &[MachineEvent]) -> Result<(), AdapterError> {
+    fn update(
+        &self,
+        id: &ProfileId,
+        change: &mut dyn FnMut(&mut Vec<MachineEvent>),
+    ) -> Result<(), AdapterError> {
+        let _held = hold(&self.layout, id)?;
         let folder = self.layout.profile(id);
-        // A profile deleted meanwhile gets no folder back.
         if !folder.is_dir() {
             return Ok(());
         }
+        let mut events = self.read(id)?;
+        change(&mut events);
         Ok(json::write(&folder.join(EVENTS_FILE), &events)?)
     }
+}
+
+/// The lock of profile `id`'s events: taken by each change of them and by the
+/// profile's deletion (inside the profile's own lock, never around it).
+pub(crate) fn hold(layout: &Layout, id: &ProfileId) -> io::Result<ProfileLock> {
+    profile_locks::wait_for(&layout.locks(), &layout.events_lock(id))
 }
 
 #[cfg(test)]
@@ -77,7 +93,7 @@ mod tests {
         let (log, id) = profile(home.path());
         assert!(log.read(&id).unwrap().is_empty());
         let events = [MachineEvent::new(EventKind::Started).fact("by", "you")];
-        log.write(&id, &events).unwrap();
+        log.update(&id, &mut |all| all.extend(events.clone())).unwrap();
         assert_eq!(log.read(&id).unwrap(), events);
         let file = home.path().join("profiles/work/events.json");
         let mode = std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(&file).unwrap().permissions());
@@ -89,8 +105,31 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let (log, id) = profile(home.path());
         std::fs::remove_dir_all(home.path().join("profiles/work")).unwrap();
-        log.write(&id, &[MachineEvent::new(EventKind::Started)]).unwrap();
+        log.update(&id, &mut |all| all.push(MachineEvent::new(EventKind::Started)))
+            .unwrap();
         assert!(!home.path().join("profiles/work").exists());
+    }
+
+    #[test]
+    fn two_writers_at_once_keep_each_others_events() {
+        const EACH: usize = 100;
+        let home = tempfile::tempdir().unwrap();
+        let (_, id) = profile(home.path());
+        std::thread::scope(|s| {
+            for _ in 0..2 {
+                // A log of its own, as another process has.
+                let log = FsEvents::new(Layout::new(home.path()));
+                let id = &id;
+                s.spawn(move || {
+                    for _ in 0..EACH {
+                        log.update(id, &mut |all| all.push(MachineEvent::new(EventKind::Started)))
+                            .unwrap();
+                    }
+                });
+            }
+        });
+        let log = FsEvents::new(Layout::new(home.path()));
+        assert_eq!(log.read(&id).unwrap().len(), 2 * EACH, "events were written over");
     }
 
     #[test]

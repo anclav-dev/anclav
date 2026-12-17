@@ -1,66 +1,65 @@
-/* The running machine's processes while the «Processes» section is shown and
-   the window is seen: a watch is opened then and closed the moment either
-   ends (the machine reads nothing without one). The last minute of the
-   machine's CPU and memory is kept for the charts, from the watch's start
-   only: a gap is never drawn over. */
+/* The running machine's processes while the «Processes» section (or the
+   profile's process window) is shown and the window is seen: a watch is
+   opened then, with the views shown, and closed the moment either ends (the
+   machine reads nothing without one). Another view is another watch; what
+   came is kept across it. The samples' own processor and memory shares are
+   kept too, as the charts' points where the app keeps no history of the
+   machine (a Direct VPS), from the first watch's start only. */
 import { useEffect, useState } from 'react'
 
-import { api, type ProcessSample } from '~/shared/api'
-import type { LivePoint } from '~/shared/ui/live-area'
+import { api, type ProcessDetail, type ProcessSample } from '~/shared/api'
+import { usePageVisible } from '~/shared/hooks/usePageVisible'
+import { CHART_SPAN_MS, type TimePoint } from '~/shared/time-chart-model'
 
-import { machineCpuShare } from './process-table'
-
-/** A minute of samples, one a second. */
-export const HISTORY = 60
+import { machineCpuShare, memoryShare } from './process-table'
 
 export type Processes = {
   /** None until the first sample comes. */
   sample: ProcessSample | null
-  /** The machine's share of its processor (0..1). */
-  cpu: LivePoint[]
-  /** The memory in use, in bytes. */
-  memory: LivePoint[]
+  /** The machine's share of its processor and of its memory, as they came. */
+  cpu: TimePoint[]
+  memory: TimePoint[]
+  /** When the last sample came (ms since 1970). */
+  at: number
   /** The watch could not open (the machine stopped meanwhile, or is too old). */
   error: unknown
 }
 
-const EMPTY: Processes = { sample: null, cpu: [], memory: [], error: null }
+const EMPTY: Processes = { sample: null, cpu: [], memory: [], at: 0, error: null }
 
-/** `history` with `point` at its end, a minute long at most. */
-export function pushPoint(history: LivePoint[], point: LivePoint): LivePoint[] {
-  const next = history.length >= HISTORY ? history.slice(history.length - HISTORY + 1) : history.slice()
-  next.push(point)
-  return next
+/** `points` with `point` at their end, only as far back as a chart shows. */
+export function pushPoint(points: readonly TimePoint[], point: TimePoint): TimePoint[] {
+  const since = point.at - CHART_SPAN_MS
+  return [...points.filter(p => p.at > since), point]
 }
 
-function useVisible(): boolean {
-  const [visible, setVisible] = useState(() => !document.hidden)
-  useEffect(() => {
-    const on = () => setVisible(!document.hidden)
-    document.addEventListener('visibilitychange', on)
-    return () => document.removeEventListener('visibilitychange', on)
-  }, [])
-  return visible
-}
-
-export function useProcesses(id: string, running: boolean): Processes {
-  const visible = useVisible()
+export function useProcesses(id: string, running: boolean, details: readonly ProcessDetail[]): Processes {
+  const visible = usePageVisible()
   const [state, setState] = useState<Processes>(EMPTY)
   const watching = running && visible
+  const views = details.join(',')
+  // Another machine, or a watch begun anew, starts from nothing: no stale
+  // numbers, no gap drawn over. Another view keeps what came.
+  const run = `${id}:${watching}`
+  const [shownRun, setShownRun] = useState(run)
+  if (shownRun !== run) {
+    setShownRun(run)
+    setState(EMPTY)
+  }
   useEffect(() => {
     if (!watching) return
     let live = true
-    let seq = 0
     let close: (() => Promise<void>) | null = null
-    api.watchProcesses(id, e => {
-      if (!live) return
-      if (e.kind === 'ended') return
-      seq += 1
+    const asked = views ? (views.split(',') as ProcessDetail[]) : []
+    api.watchProcesses(id, asked, e => {
+      if (!live || e.kind === 'ended') return
       const s = e.sample
+      const at = Date.now()
       setState(prev => ({
         sample: s,
-        cpu: pushPoint(prev.cpu, { seq, value: machineCpuShare(s) }),
-        memory: pushPoint(prev.memory, { seq, value: s.memoryUsed }),
+        cpu: pushPoint(prev.cpu, { at, value: machineCpuShare(s) }),
+        memory: pushPoint(prev.memory, { at, value: memoryShare(s) }),
+        at,
         error: null,
       }))
     }).then(w => {
@@ -70,9 +69,7 @@ export function useProcesses(id: string, running: boolean): Processes {
     return () => {
       live = false
       void close?.()
-      // The next watch starts from nothing: no stale numbers, no gap drawn over.
-      setState(EMPTY)
     }
-  }, [id, watching])
+  }, [id, watching, views])
   return watching ? state : EMPTY
 }

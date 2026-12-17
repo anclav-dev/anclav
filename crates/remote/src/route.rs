@@ -1,20 +1,68 @@
 //! A server's route (ADR 0019): a UNIX socket in the app's private run folder,
 //! which ssh reaches through its `ProxyCommand`; each connection to it is opened
-//! to the server through the route's proxy or WireGuard tunnel, with the route's
+//! to the server through the route's proxy, WireGuard tunnel, the app's own Tor
+//! client or another of the person's servers (`route_jump`), with the route's
 //! secrets held in this process only. When the route fails, the connection fails:
 //! nothing ever tries the server directly. Which part failed is kept for the error.
 
 use std::io;
+use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
+use std::time::Duration;
 
-use anclav_domain::{Credentials, Exit, Proxy, ProxyNames, ServerHop, WireGuard};
-use anclav_net::{ExitError, Host, Target, Upstream, WgClient, WgConfig, WgKeys, Why};
+use anclav_domain::{Credentials, Exit, Proxy, ProxyNames, ServerHop, ServerId, WireGuard};
+use anclav_net::{
+    ExitError, Host, TOR_BOOTSTRAP_TIMEOUT, Target, TorConfig, TorExit, Upstream, WgClient, WgConfig, WgKeys,
+    Why,
+};
 use tokio::net::UnixListener;
 use tokio::sync::oneshot;
 
 use crate::agent::remove;
+use crate::command::Call;
+use crate::route_jump;
+
+/// How a server is reached, as a relay is made for it: another key needs
+/// another relay.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum RouteKey {
+    /// No route of its own: only a machine's server link dials such a server
+    /// itself (so a later route cuts what it carried).
+    Direct,
+    /// A proxy, a WireGuard tunnel or the app's Tor client, with its secrets.
+    Exit(Exit),
+    /// Another of the person's servers (`id`); its `ssh -W` is built afresh
+    /// at every connection from that server as kept then (`JumpCall`).
+    Via { id: ServerId },
+}
+
+/// How a server's running connection was opened.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum OpenedWith {
+    Directly,
+    Route(RouteKey),
+}
+
+impl OpenedWith {
+    pub(crate) fn of(key: Option<&RouteKey>) -> Self {
+        key.map_or(Self::Directly, |k| Self::Route(k.clone()))
+    }
+}
+
+/// Builds the `ssh -W` call to the server gone through, from the store, at each
+/// connection: a route it took since is always the one used, and one that
+/// cannot be built (the server gone, or now itself going through another)
+/// fails the connection.
+#[derive(Clone)]
+pub(crate) struct JumpCall(pub(crate) Arc<dyn Fn() -> io::Result<Call> + Send + Sync>);
+
+impl std::fmt::Debug for JumpCall {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("JumpCall")
+    }
+}
 
 /// The last connection's failure: which part, and why.
 type Failure = Arc<Mutex<Option<(ServerHop, String)>>>;
@@ -23,13 +71,15 @@ type Failure = Arc<Mutex<Option<(ServerHop, String)>>>;
 pub struct Relay {
     socket: PathBuf,
     /// The route it was made for: another one needs another relay.
-    route: Exit,
+    route: RouteKey,
     /// The server endpoint this relay forwards to.
     host: String,
     port: u16,
     failure: Failure,
     stop: Option<oneshot::Sender<()>>,
     thread: Option<JoinHandle<()>>,
+    /// Another relay listens at its socket now: it is not removed.
+    replaced: bool,
 }
 
 /// The guest exits' proxy as the network's (the same rule as the VMM's).
@@ -68,11 +118,37 @@ fn net_wireguard(w: &WireGuard) -> io::Result<WgConfig> {
 
 #[derive(Debug)]
 pub(crate) enum RouteDialer {
+    /// The server itself, from this computer (a server kept «directly»).
+    Direct,
     Proxy(anclav_net::Exit),
     WireGuard(WgClient),
+    /// The app's own Tor client, its state in a folder of this server's.
+    Tor(anclav_net::Exit),
+    /// Another of the person's servers: its `ssh -W`, built at each connection.
+    Via(JumpCall),
 }
 
 impl RouteDialer {
+    /// The dialer for a route of the server's own (not through another server);
+    /// the Tor client keeps its state in `tor_dir`.
+    pub(crate) fn for_exit(route: &Exit, tor_dir: Option<&Path>) -> io::Result<Self> {
+        match route {
+            Exit::Tor(cfg) => {
+                let tor_dir = tor_dir.ok_or_else(|| io::Error::other("no place for Tor's state here"))?;
+                std::fs::DirBuilder::new()
+                    .recursive(true)
+                    .mode(0o700)
+                    .create(tor_dir)?;
+                Ok(Self::Tor(anclav_net::Exit::Tor(TorExit::new(TorConfig {
+                    state_dir: tor_dir.join("state"),
+                    cache_dir: tor_dir.join("cache"),
+                    bridges: cfg.bridges.clone(),
+                }))))
+            }
+            route => Self::from_route(route),
+        }
+    }
+
     pub(crate) fn from_route(route: &Exit) -> io::Result<Self> {
         match route {
             Exit::Http(p) => Ok(Self::Proxy(anclav_net::Exit::Http(net_proxy(p)?))),
@@ -88,13 +164,52 @@ impl RouteDialer {
 
     pub(crate) async fn connect(&self, target: &Target) -> Result<Upstream, ExitError> {
         match self {
-            Self::Proxy(exit) => exit.connect(target).await,
+            Self::Direct => {
+                let io = match &target.host {
+                    Host::Ip(ip) => tokio::net::TcpStream::connect((*ip, target.port)).await,
+                    Host::Name(name) => tokio::net::TcpStream::connect((name.as_str(), target.port)).await,
+                }
+                .map_err(|e| ExitError::Down {
+                    why: Why::ProxyUnreachable,
+                    detail: Some(e.to_string()),
+                })?;
+                Ok(Upstream {
+                    io: Box::new(io),
+                    socket: None,
+                })
+            }
+            Self::Proxy(exit) | Self::Tor(exit) => exit.connect(target).await,
             Self::WireGuard(wg) => wg.connect_tcp(target).await,
+            Self::Via(JumpCall(make)) => match make() {
+                Ok(call) => route_jump::connect(&call).await,
+                Err(e) => Err(ExitError::Down {
+                    why: Why::ProxyUnreachable,
+                    detail: Some(e.to_string()),
+                }),
+            },
+        }
+    }
+
+    /// Readies what takes long before the first connection (Tor's first
+    /// directory download), so ssh's own wait for the server is not spent on it.
+    async fn warm(&self) {
+        if let Self::Tor(exit) = self {
+            let _ = exit.probe().await;
         }
     }
 
     fn classify_error(&self, e: &ExitError) -> (ServerHop, String) {
         match self {
+            Self::Direct => (ServerHop::Server, format!("the server: {e}")),
+            Self::Tor(_) => {
+                let hop = if e.exit_down() {
+                    ServerHop::Route
+                } else {
+                    ServerHop::Server
+                };
+                (hop, format!("through Tor: {e}"))
+            }
+            Self::Via(_) => route_jump::classify(e),
             Self::Proxy(_) => {
                 // The proxy itself (unreachable, login refused) or what
                 // it said of the server behind it.
@@ -131,10 +246,21 @@ impl RouteDialer {
     }
 }
 
+/// How long a relay waits for Tor to be ready before ssh is started anyway.
+const WARM_WAIT: Duration = TOR_BOOTSTRAP_TIMEOUT.saturating_add(Duration::from_secs(5));
+
 impl Relay {
-    /// Listens on `socket` for connections to `host`:`port` through `route`.
-    pub fn start(socket: &Path, route: &Exit, host: &str, port: u16) -> io::Result<Self> {
-        let dialer = Arc::new(RouteDialer::from_route(route)?);
+    /// Listens on `socket` for connections to `host`:`port` through `dialer`,
+    /// made for `key`. Returns once the route is ready to carry the first
+    /// connection (Tor bootstrapped, or failed to).
+    pub(crate) fn start(
+        socket: &Path,
+        key: RouteKey,
+        dialer: RouteDialer,
+        host: &str,
+        port: u16,
+    ) -> io::Result<Self> {
+        let dialer = Arc::new(dialer);
         let target = Target {
             host: host
                 .parse()
@@ -146,6 +272,7 @@ impl Relay {
         std_listener.set_nonblocking(true)?;
         let failure: Failure = Arc::default();
         let (stop, stopped) = oneshot::channel();
+        let (ready, warmed) = std::sync::mpsc::channel();
         let seen = failure.clone();
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_io()
@@ -153,20 +280,38 @@ impl Relay {
             .build()?;
         let thread = std::thread::Builder::new()
             .name("server-route".into())
-            .spawn(move || runtime.block_on(serve(std_listener, dialer, target, seen, stopped)))?;
-        Ok(Self {
+            .spawn(move || runtime.block_on(serve(std_listener, dialer, target, seen, stopped, ready)))?;
+        let relay = Self {
             socket: socket.to_owned(),
-            route: route.clone(),
+            route: key,
             host: host.to_owned(),
             port,
             failure,
             stop: Some(stop),
             thread: Some(thread),
-        })
+            replaced: false,
+        };
+        let _ = warmed.recv_timeout(WARM_WAIT);
+        Ok(relay)
     }
 
-    pub fn serves(&self, route: &Exit, host: &str, port: u16) -> bool {
-        &self.route == route && self.host == host && self.port == port
+    pub(crate) fn serves(&self, key: &RouteKey, host: &str, port: u16) -> bool {
+        &self.route == key && self.host == host && self.port == port
+    }
+
+    /// What it was made for.
+    pub(crate) fn key(&self) -> &RouteKey {
+        &self.route
+    }
+
+    /// Whether it goes through server `id`.
+    pub(crate) fn goes_through(&self, id: &ServerId) -> bool {
+        matches!(&self.route, RouteKey::Via { id: via } if via == id)
+    }
+
+    /// Leaves its socket to the relay that listens there now.
+    pub(crate) fn replaced(&mut self) {
+        self.replaced = true;
     }
 
     /// Forgets what failed before, for the next attempt's own answer.
@@ -191,7 +336,9 @@ impl Drop for Relay {
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
-        let _ = remove(&self.socket);
+        if !self.replaced {
+            let _ = remove(&self.socket);
+        }
     }
 }
 
@@ -201,10 +348,16 @@ async fn serve(
     target: Target,
     failure: Failure,
     mut stopped: oneshot::Receiver<()>,
+    ready: std::sync::mpsc::Sender<()>,
 ) {
     let Ok(listener) = UnixListener::from_std(listener) else {
         return;
     };
+    tokio::select! {
+        _ = &mut stopped => return,
+        () = dialer.warm() => {}
+    }
+    let _ = ready.send(());
     loop {
         tokio::select! {
             _ = &mut stopped => return,
@@ -228,107 +381,5 @@ async fn serve(
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, reason = "unit tests fail by panicking")]
-mod tests {
-    use super::*;
-
-    const PRIVATE: &str = "yAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk=";
-    const PUBLIC: &str = "xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=";
-
-    fn sample_wg() -> Exit {
-        let conf = format!(
-            "[Interface]\nPrivateKey = {PRIVATE}\nAddress = 10.66.0.2/32\nDNS = 10.66.0.1\n\
-             [Peer]\nPublicKey = {PUBLIC}\nEndpoint = 127.0.0.1:51820\nAllowedIPs = 0.0.0.0/0\n"
-        );
-        Exit::WireGuard(Box::new(WireGuard::from_conf(&conf).unwrap()))
-    }
-
-    #[test]
-    fn dialer_classifies_route_vs_server_hops_for_proxy_and_wireguard() {
-        let wg = RouteDialer::from_route(&sample_wg()).unwrap();
-        let tunnel_detail = ExitError::EntryDown {
-            why: Why::EntryTunnelDown,
-            detail: Some("no answer".into()),
-        };
-        assert_eq!(
-            wg.classify_error(&tunnel_detail),
-            (ServerHop::Route, "the WireGuard tunnel: no answer".into())
-        );
-        let tunnel_timeout = ExitError::EntryDown {
-            why: Why::EntryTimedOut,
-            detail: None,
-        };
-        assert_eq!(
-            wg.classify_error(&tunnel_timeout),
-            (ServerHop::Route, "the WireGuard tunnel: timed out".into())
-        );
-        let tunnel_down = ExitError::EntryDown {
-            why: Why::EntryTunnelDown,
-            detail: None,
-        };
-        assert_eq!(
-            wg.classify_error(&tunnel_down),
-            (ServerHop::Route, "the WireGuard tunnel is down".into())
-        );
-
-        let target_unreachable = ExitError::Down {
-            why: Why::ProxyUnreachable,
-            detail: Some("refused".into()),
-        };
-        assert_eq!(
-            wg.classify_error(&target_unreachable),
-            (ServerHop::Server, "via WireGuard: cannot reach the server".into())
-        );
-        let target_timeout = ExitError::Down {
-            why: Why::ProxyTimedOut,
-            detail: None,
-        };
-        assert_eq!(
-            wg.classify_error(&target_timeout),
-            (
-                ServerHop::Server,
-                "via WireGuard: timed out reaching the server".into()
-            )
-        );
-        for err in [
-            &tunnel_detail,
-            &tunnel_timeout,
-            &tunnel_down,
-            &target_unreachable,
-            &target_timeout,
-        ] {
-            let (_, msg) = wg.classify_error(err);
-            assert!(
-                !msg.to_ascii_lowercase().contains("proxy") && !msg.to_ascii_lowercase().contains("entry"),
-                "WireGuard server error must not leak proxy/entry wording: {msg}"
-            );
-        }
-
-        let proxy_exit: Exit = "socks5://127.0.0.1:1080".parse().unwrap();
-        let proxy = RouteDialer::from_route(&proxy_exit).unwrap();
-        let (hop, msg) = proxy.classify_error(&target_unreachable);
-        assert_eq!(hop, ServerHop::Route);
-        assert!(msg.starts_with("the proxy: "), "{msg}");
-
-        let refused = ExitError::Answered(anclav_net::ProxyAnswer::Socks5(5));
-        let (hop, msg) = proxy.classify_error(&refused);
-        assert_eq!(hop, ServerHop::Server);
-        assert!(msg.starts_with("the proxy: "), "{msg}");
-    }
-
-    #[tokio::test]
-    async fn wireguard_dialer_rejects_ipv6_literals_cleanly() {
-        let dialer = RouteDialer::from_route(&sample_wg()).unwrap();
-        for host in ["fe80::1", "::1", "[2001:db8::1]"] {
-            let target = Target {
-                host: Host::Name(host.into()),
-                port: 22,
-            };
-            let err = dialer.connect(&target).await.unwrap_err();
-            assert_eq!(err.why(), Why::NoAddress, "{host}: {err}");
-            let (hop, msg) = dialer.classify_error(&err);
-            assert_eq!(hop, ServerHop::Server);
-            assert!(msg.starts_with("via WireGuard: "), "{msg}");
-        }
-    }
-}
+#[path = "route_tests.rs"]
+mod tests;

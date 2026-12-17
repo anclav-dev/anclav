@@ -80,10 +80,19 @@ fn dir_is_writable(dir: &Path) -> bool {
     }
 }
 
+/// How long the update helper waits for this app to end its exit work, in
+/// tenths of a second (5 min). The swap and relaunch wait for the app to be
+/// gone: past this, while it still runs, the update is given up (offered again
+/// later), so two copies never run side by side.
+pub(crate) const RELAUNCH_WAIT_TICKS: u32 = 3000;
+
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) const MACOS_RELAUNCH_SCRIPT: &str = concat!(
-    "pid=\"$1\"; target=\"$2\"; next=\"$3\"; staged_dir=\"$4\"; prev=\"${target}.prev\"; ",
-    "i=0; while kill -0 \"$pid\" 2>/dev/null && [ \"$i\" -lt 150 ]; do sleep 0.1; i=$((i+1)); done; ",
+    "pid=\"$1\"; target=\"$2\"; next=\"$3\"; staged_dir=\"$4\"; ticks=\"$5\"; prev=\"${target}.prev\"; ",
+    "i=0; while kill -0 \"$pid\" 2>/dev/null; do ",
+    "  if [ \"$i\" -ge \"$ticks\" ]; then rm -rf \"$next\"; exit 0; fi; ",
+    "  sleep 0.1; i=$((i+1)); ",
+    "done; ",
     "rm -rf \"$prev\"; ",
     "if mv \"$target\" \"$prev\"; then ",
     "  if mv \"$next\" \"$target\"; then ",
@@ -102,8 +111,11 @@ pub(crate) const MACOS_RELAUNCH_SCRIPT: &str = concat!(
 
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) const LINUX_RELAUNCH_SCRIPT: &str = concat!(
-    "pid=\"$1\"; target=\"$2\"; next=\"$3\"; staged_dir=\"$4\"; prev=\"${target}.prev\"; ",
-    "i=0; while kill -0 \"$pid\" 2>/dev/null && [ \"$i\" -lt 150 ]; do sleep 0.1; i=$((i+1)); done; ",
+    "pid=\"$1\"; target=\"$2\"; next=\"$3\"; staged_dir=\"$4\"; ticks=\"$5\"; prev=\"${target}.prev\"; ",
+    "i=0; while kill -0 \"$pid\" 2>/dev/null; do ",
+    "  if [ \"$i\" -ge \"$ticks\" ]; then rm -f \"$next\"; exit 0; fi; ",
+    "  sleep 0.1; i=$((i+1)); ",
+    "done; ",
     "rm -f \"$prev\"; ",
     "if mv \"$target\" \"$prev\" && mv \"$next\" \"$target\"; then ",
     "  rm -f \"$prev\"; ",
@@ -229,8 +241,9 @@ fn verify_macos_bundle_signature(app: &Path) -> CommandResult<()> {
 }
 
 /// Copies `staged_app` onto the same filesystem as `current_app` and spawns a
-/// detached helper that waits for this process to exit, atomically swaps the
-/// bundle, clears any quarantine xattr, and reopens `current_app`.
+/// detached helper that waits for this process to exit (see
+/// [`RELAUNCH_WAIT_TICKS`]), atomically swaps the bundle, clears any
+/// quarantine xattr, and reopens `current_app`.
 #[cfg(target_os = "macos")]
 pub fn spawn_replace_and_relaunch(current_app: &Path, staged_app: &Path) -> CommandResult<()> {
     use std::os::unix::process::CommandExt;
@@ -257,6 +270,7 @@ pub fn spawn_replace_and_relaunch(current_app: &Path, staged_app: &Path) -> Comm
         .arg(current_app)
         .arg(&sibling)
         .arg(staged_dir)
+        .arg(RELAUNCH_WAIT_TICKS.to_string())
         .process_group(0)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -286,6 +300,7 @@ pub fn spawn_replace_and_relaunch(current_app: &Path, staged_app: &Path) -> Comm
         .arg(current_app)
         .arg(&sibling)
         .arg(staged_dir)
+        .arg(RELAUNCH_WAIT_TICKS.to_string())
         .process_group(0)
         .stdin(Stdio::null())
         .stdout(Stdio::null())

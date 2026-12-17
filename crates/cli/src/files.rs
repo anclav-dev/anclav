@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use crate::ctx::Runtime;
 use anclav_app::{FileService, HostFiles, MachineRuntime};
-use anclav_domain::{EntryKind, EntryName, GuestPath, ProfileId, shown};
+use anclav_domain::{EntryKind, EntryName, GuestPath, ProfileId, ProjectName, shown};
 use anclav_store_fs::{FsHostFiles, FsSettings};
 use anyhow::{Context, Result};
 use clap::Subcommand;
@@ -54,6 +54,12 @@ fn name(n: &str) -> Result<EntryName> {
     EntryName::try_from(n).with_context(|| format!("{:?}", shown(n)))
 }
 
+/// The profile's projects: their roots in the machine are never renamed or removed here.
+fn bound(ctx: &Ctx, id: &ProfileId) -> Result<Vec<ProjectName>> {
+    let profile = ctx.profile_service().get(id)?;
+    Ok(profile.projects.into_iter().map(|p| p.name).collect())
+}
+
 fn put_file<R: MachineRuntime, H: HostFiles>(
     files: &FileService<'_, R, H>,
     settings: &FsSettings,
@@ -65,7 +71,11 @@ fn put_file<R: MachineRuntime, H: HostFiles>(
 ) -> Result<Option<u64>> {
     let own = from.file_name().and_then(|n| n.to_str()).unwrap_or_default();
     let as_name = name(given.unwrap_or(own))?;
-    let strip = settings.load().is_ok_and(|s| s.strip_upload_metadata);
+    // Unreadable settings never mean "keep the metadata" (W24-01).
+    let strip = settings
+        .load()
+        .map_err(anyhow::Error::from_boxed)?
+        .strip_upload_metadata;
     Ok(files.upload_with_strip(id, from, folder, as_name, overwrite, strip, &|_| true)?)
 }
 
@@ -119,8 +129,14 @@ pub fn run(ctx: &Ctx, cmd: FilesCmd) -> Result<()> {
             println!("{} bytes", bytes.unwrap_or_default());
         }
         FilesCmd::Mkdir { id: i, path } => files.make_folder(&id(&i)?, guest_path(&path)?)?,
-        FilesCmd::Mv { id: i, path, name: n } => files.rename(&id(&i)?, guest_path(&path)?, name(&n)?)?,
-        FilesCmd::Rm { id: i, path } => files.delete(&id(&i)?, guest_path(&path)?)?,
+        FilesCmd::Mv { id: i, path, name: n } => {
+            let i = id(&i)?;
+            files.rename(&i, guest_path(&path)?, name(&n)?, &bound(ctx, &i)?)?;
+        }
+        FilesCmd::Rm { id: i, path } => {
+            let i = id(&i)?;
+            files.delete(&i, guest_path(&path)?, &bound(ctx, &i)?)?;
+        }
     }
     Ok(())
 }

@@ -48,8 +48,8 @@ pub struct Machine {
     pub book: Arc<crate::activity::Book>,
     /// The agents' request journal (ADR 0025).
     pub journal: Arc<crate::journal::Journal>,
-    /// Live project allowlist for the opt-in host build bridge (ADR 0030).
-    pub host_build_projects: Option<crate::host_build::ProjectAllowlist>,
+    /// The opt-in host build bridge's live projects and mode (ADR 0030).
+    pub host_build: Option<crate::host_build::Live>,
     /// Host-side one-way loopback port bridge manager (ADR 0023).
     pub ports: Arc<crate::port_forward::PortManager>,
 }
@@ -160,9 +160,12 @@ fn stop_machine(machine: &Machine, shutdown: Option<&File>, idle: bool) -> std::
     crate::network::stop_exit();
     machine.book.finish();
     anclav_vmm_protocol::cleanup_entry_ssh(&machine.run_dir);
+    anclav_vmm_protocol::cleanup_links(&machine.run_dir);
     anclav_vmm_protocol::cleanup_host_build(&machine.run_dir);
     stop(&machine.link, shutdown)?;
     machine.board.set(Phase::Stopping, |s| s.stopped_idle = idle);
+    // The guest powers off next, and the process with it.
+    machine.board.flush();
     Ok(())
 }
 
@@ -210,6 +213,7 @@ fn browser(machine: &Machine, command: BrowserCommand) -> ControlResponse {
         machine.board.forget_browser_failure();
     }
     if machine.link.browser(command) {
+        machine.board.wake_browser();
         if is_open {
             machine.idle.note_browser_open();
         }
@@ -283,7 +287,9 @@ fn handle(conn: &UnixStream, machine: &Machine, shutdown: Option<&File>) {
     while let Ok(req) = recv::<ControlRequest>(&mut reader) {
         let resp = match req {
             // The connection is the watch's from now on.
-            ControlRequest::WatchProcesses => return crate::processes::stream(conn, reader, link),
+            ControlRequest::WatchProcesses { details } => {
+                return crate::processes::stream(conn, reader, details, link);
+            }
             ControlRequest::Signal { pid, started, signal } => {
                 match link.ask_signal((pid, started, signal), SIGNAL_WAIT) {
                     Ok(result) => ControlResponse::Signalled { result },
@@ -308,10 +314,16 @@ fn handle(conn: &UnixStream, machine: &Machine, shutdown: Option<&File>) {
                 Err(message) => ControlResponse::Error { message },
             },
             ControlRequest::Projects { projects } => {
-                if let Some(ref allowlist) = machine.host_build_projects {
-                    crate::host_build::replace_projects(allowlist, &projects);
+                if let Some(ref live) = machine.host_build {
+                    crate::host_build::replace_projects(&live.projects, &projects);
                 }
                 machine.projects.set(projects);
+                ControlResponse::Status { status: board.get() }
+            }
+            ControlRequest::HostBuildMode { mode } => {
+                if let Some(ref live) = machine.host_build {
+                    crate::host_build::set_mode(live, mode);
+                }
                 ControlResponse::Status { status: board.get() }
             }
             ControlRequest::CheckExit => {
@@ -326,6 +338,7 @@ fn handle(conn: &UnixStream, machine: &Machine, shutdown: Option<&File>) {
                 report: board.project_report(&name),
             },
             ControlRequest::Browser { command } => browser(machine, command),
+            ControlRequest::BrowserTabs => ControlResponse::BrowserTabs { tabs: board.tabs() },
             ControlRequest::Endpoints { endpoints } => {
                 machine.routes.set(local_routes(&endpoints));
                 // Kept for the agent's next connection as the keys are.

@@ -4,6 +4,8 @@
 //! presets of the same harnesses are in `privacy` (ADR 0007).
 
 mod account;
+mod account_launch;
+mod account_sets;
 mod cache;
 mod catalog;
 mod launch;
@@ -20,6 +22,10 @@ use serde::{Deserialize, Deserializer, Serialize};
 pub use account::{
     ACCOUNT_TEXT_MAX, Account, AccountAnswer, AccountAsk, AccountText, AccountTextError, plan_title,
 };
+pub use account_sets::{
+    ACCOUNT_POINTER, ACCOUNTS_DIR, ACCOUNTS_MAX, AccountSet, AccountSetError, AccountSlot, BootAccounts,
+    SLOT_ID_MAX, SLOT_NAME_MAX, SettledSet, SlotId, SlotName,
+};
 pub use cache::{
     CachedHarnessEntry, CachedHarnessManifest, DigestHasher, HARNESS_ARTIFACT_MAX_BYTES, HARNESS_CACHE_ARCH,
     HARNESS_CACHE_MANIFEST_MAX_BYTES, HARNESS_CHUNK_BYTES, HarnessCacheError, HarnessCacheKey,
@@ -31,8 +37,11 @@ pub use plan::{
     Digest, HttpsUrl, InnerPath, Install, LAUNCHER_START, Packing, PlainName, PlanError, VarName,
 };
 pub use progress::{InstallProgress, InstallStep, PROGRESS_EVERY, content_length, progress_due};
-pub use sign_in::SignIn;
-pub use update::{HARNESS_ROOT, due_updates, in_use_script, parse_in_use, version_order};
+pub use sign_in::{SignIn, SignInFolder};
+pub use update::{
+    DIRECT_HARNESS_DIR, HARNESS_ROOT, UpdateCheck, due_updates, harness_of_program, in_use_script,
+    parse_in_use, version_order,
+};
 
 use crate::endpoint::{Endpoint, claude_code_launch};
 use crate::privacy::EnvVar;
@@ -111,6 +120,22 @@ pub(crate) fn known_installs<'de, D: Deserializer<'de>>(d: D) -> Result<BTreeMap
         .collect())
 }
 
+/// The accounts of each harness a stored profile keeps (ADR 0037): one of a
+/// tool the catalog no longer has, of a tool without accounts apart, or that
+/// does not fit together is skipped, so the profile still loads.
+pub(crate) fn known_account_sets<'de, D: Deserializer<'de>>(
+    d: D,
+) -> Result<BTreeMap<Harness, AccountSet>, D::Error> {
+    let kept = BTreeMap::<String, serde_json::Value>::deserialize(d)?;
+    Ok(kept
+        .into_iter()
+        .filter_map(|(id, set)| {
+            let h = Harness::from_id(&id).filter(|h| h.accounts_apart())?;
+            Some((h, serde_json::from_value(set).ok()?))
+        })
+        .collect())
+}
+
 /// A harness as the catalog installs it.
 #[derive(Debug)]
 pub struct Package {
@@ -125,7 +150,8 @@ pub struct Package {
     /// preset refuses; a provider's API comes with its key (`Provider::api_host`).
     pub needs: &'static [&'static str],
     /// Variables of every session while it is installed: its own updater off (its
-    /// files are root's, so it could not replace itself anyway).
+    /// files are root's, so it could not replace itself anyway), and where it
+    /// keeps its sign-in when it would guess.
     pub env: &'static [(&'static str, &'static str)],
     /// How it signs in to its own account, and where it keeps its token.
     pub sign_in: SignIn,
@@ -210,6 +236,7 @@ impl Package {
             without: Vec::new(),
             with: Vec::new(),
             permission_mode: PermissionMode::Ask,
+            accounts: false,
         })
     }
 
@@ -288,6 +315,7 @@ pub fn install_plan_for_version(
     if let Some(ver) = installed_version {
         own.version = PlainName::try_from(ver.to_owned())?;
     }
+    own.accounts = credential == Credential::SignIn && harness.accounts_apart();
     match (credential, via) {
         (Credential::SignIn, _) => {
             own.without = p

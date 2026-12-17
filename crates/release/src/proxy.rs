@@ -6,14 +6,10 @@
 //! 2. `ANCLAV_HOST_PROXY` environment variable.
 //! 3. Standard environment variables (`HTTPS_PROXY`, `https_proxy`,
 //!    `ALL_PROXY`, `all_proxy`, `HTTP_PROXY`, `http_proxy`).
-//! 4. On macOS, the system HTTPS / SOCKS / HTTP proxy read via `scutil --proxy`
-//!    (read-only, bounded timeout, short TTL cache, fail-safe direct fallback).
+//! 4. On macOS, the system HTTPS / SOCKS / HTTP proxy (`system_proxy`), with a
+//!    fail-safe direct fallback.
 
 use std::sync::Arc;
-#[cfg(target_os = "macos")]
-use std::sync::Mutex;
-#[cfg(any(target_os = "macos", all(unix, test)))]
-use std::time::{Duration, Instant};
 
 use thiserror::Error;
 use ureq::Proxy;
@@ -34,17 +30,6 @@ const STANDARD_PROXY_ENVS: [&str; 6] = [
 
 /// Proxy URL schemes permitted for host-side downloads.
 const ALLOWED_SCHEMES: [&str; 5] = ["http", "https", "socks4", "socks5", "socks5h"];
-
-#[cfg(target_os = "macos")]
-const SCUTIL_PATH: &str = "/usr/sbin/scutil";
-#[cfg(target_os = "macos")]
-const SCUTIL_TIMEOUT: Duration = Duration::from_secs(2);
-#[cfg(any(target_os = "macos", all(unix, test)))]
-const SCUTIL_POLL_INTERVAL: Duration = Duration::from_millis(20);
-#[cfg(any(target_os = "macos", all(unix, test)))]
-const SCUTIL_MAX_OUTPUT_BYTES: u64 = 256 * 1024;
-#[cfg(target_os = "macos")]
-const SYSTEM_PROXY_CACHE_TTL: Duration = Duration::from_secs(30);
 
 /// Typed host proxy configuration errors. Messages are strictly static so
 /// embedded proxy credentials (`user:pass@`) can never leak into logs or errors.
@@ -206,179 +191,8 @@ fn validate_host_port(host_port: &str) -> Result<(), ProxyConfigError> {
     Ok(())
 }
 
-/// Parses `scutil --proxy` output into a proxy URL (`HTTPS` > `SOCKS` > `HTTP`).
-///
-/// Only top-level dictionary entries are inspected; nested blocks such as
-/// `ExceptionsList : <array> { ... }` are skipped.
-#[cfg(any(target_os = "macos", test))]
-pub(crate) fn parse_scutil_proxy(output: &str) -> Option<String> {
-    #[derive(Default)]
-    struct ScutilEntry<'a> {
-        enabled: bool,
-        host: Option<&'a str>,
-        port: Option<u16>,
-    }
-
-    let mut plain = ScutilEntry::default();
-    let mut secure = ScutilEntry::default();
-    let mut socks = ScutilEntry::default();
-
-    let mut depth: usize = 0;
-    for raw_line in output.lines() {
-        let line = raw_line.trim();
-        let opens = line.bytes().filter(|&b| b == b'{').count();
-        let closes = line.bytes().filter(|&b| b == b'}').count();
-        if depth == 1
-            && opens == 0
-            && closes == 0
-            && let Some((key, val)) = line.split_once(':')
-        {
-            let key = key.trim();
-            let val = val.trim();
-            match key {
-                "HTTPSEnable" => secure.enabled = val == "1",
-                "HTTPSProxy" => secure.host = valid_scutil_host(val),
-                "HTTPSPort" => secure.port = parse_nonzero_port(val),
-                "SOCKSEnable" => socks.enabled = val == "1",
-                "SOCKSProxy" => socks.host = valid_scutil_host(val),
-                "SOCKSPort" => socks.port = parse_nonzero_port(val),
-                "HTTPEnable" => plain.enabled = val == "1",
-                "HTTPProxy" => plain.host = valid_scutil_host(val),
-                "HTTPPort" => plain.port = parse_nonzero_port(val),
-                _ => {}
-            }
-        }
-        depth = depth.saturating_add(opens).saturating_sub(closes);
-    }
-
-    if secure.enabled
-        && let (Some(host), Some(port)) = (secure.host, secure.port)
-    {
-        return Some(format_proxy_endpoint("http", host, port));
-    }
-    if socks.enabled
-        && let (Some(host), Some(port)) = (socks.host, socks.port)
-    {
-        return Some(format_proxy_endpoint("socks5h", host, port));
-    }
-    if plain.enabled
-        && let (Some(host), Some(port)) = (plain.host, plain.port)
-    {
-        return Some(format_proxy_endpoint("http", host, port));
-    }
-    None
-}
-
-#[cfg(any(target_os = "macos", test))]
-fn valid_scutil_host(raw: &str) -> Option<&str> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty()
-        || trimmed
-            .bytes()
-            .any(|b| b.is_ascii_control() || b.is_ascii_whitespace() || b == b'/' || b == b'@')
-    {
-        return None;
-    }
-    Some(trimmed)
-}
-
-#[cfg(any(target_os = "macos", test))]
-fn parse_nonzero_port(raw: &str) -> Option<u16> {
-    raw.trim().parse::<u16>().ok().filter(|&p| p > 0)
-}
-
-#[cfg(any(target_os = "macos", test))]
-fn format_proxy_endpoint(scheme: &str, host: &str, port: u16) -> String {
-    if host.contains(':') && !host.starts_with('[') {
-        format!("{scheme}://[{host}]:{port}")
-    } else {
-        format!("{scheme}://{host}:{port}")
-    }
-}
-
-#[cfg(target_os = "macos")]
 fn read_system_proxy() -> Option<String> {
-    static CACHE: Mutex<Option<(Instant, Option<String>)>> = Mutex::new(None);
-    let now = Instant::now();
-    if let Ok(guard) = CACHE.lock()
-        && let Some((captured, cached)) = guard.as_ref()
-        && now.saturating_duration_since(*captured) < SYSTEM_PROXY_CACHE_TTL
-    {
-        return cached.clone();
-    }
-    let fresh = query_scutil_proxy();
-    if let Ok(mut guard) = CACHE.lock() {
-        *guard = Some((Instant::now(), fresh.clone()));
-    }
-    fresh
-}
-
-#[cfg(target_os = "macos")]
-fn query_scutil_proxy() -> Option<String> {
-    let text = run_bounded_stdout(SCUTIL_PATH, &["--proxy"], SCUTIL_TIMEOUT, SCUTIL_MAX_OUTPUT_BYTES)?;
-    parse_scutil_proxy(&text)
-}
-
-/// Runs `program` with `args`, draining stdout concurrently so outputs larger
-/// than the 64 KiB OS pipe buffer (e.g. a large `scutil` `ExceptionsList`)
-/// cannot stall the child before `wait`. Retains at most `max_bytes`.
-#[cfg(any(target_os = "macos", all(unix, test)))]
-pub(crate) fn run_bounded_stdout(
-    program: &str,
-    args: &[&str],
-    timeout: Duration,
-    max_bytes: u64,
-) -> Option<String> {
-    use std::io::Read as _;
-    use std::process::{Command, Stdio};
-
-    let mut child = Command::new(program)
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
-    let mut stdout = child.stdout.take()?;
-    let reader = std::thread::Builder::new()
-        .name("scutil-proxy-read".into())
-        .spawn(move || -> std::io::Result<Vec<u8>> {
-            let mut buf = Vec::new();
-            stdout.by_ref().take(max_bytes).read_to_end(&mut buf)?;
-            // Drain any remaining bytes so the child never stalls on a full pipe.
-            let _ = std::io::copy(&mut stdout, &mut std::io::sink());
-            Ok(buf)
-        })
-        .ok()?;
-    let deadline = Instant::now() + timeout;
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) if Instant::now() >= deadline => {
-                let _ = child.kill();
-                let _ = child.wait();
-                let _ = reader.join();
-                return None;
-            }
-            Ok(None) => std::thread::sleep(SCUTIL_POLL_INTERVAL),
-            Err(_) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                let _ = reader.join();
-                return None;
-            }
-        }
-    };
-    let buf = reader.join().ok()?.ok()?;
-    if !status.success() {
-        return None;
-    }
-    String::from_utf8(buf).ok()
-}
-
-#[cfg(not(target_os = "macos"))]
-fn read_system_proxy() -> Option<String> {
-    None
+    crate::system_proxy::read().url
 }
 
 #[cfg(test)]

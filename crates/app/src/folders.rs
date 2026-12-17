@@ -37,6 +37,7 @@ impl std::fmt::Debug for FolderLock {
 /// Where the person's profile folders are persisted.
 pub trait FolderStore {
     fn list(&self) -> PortResult<Vec<ProfileFolder>>;
+    /// Made under the folders' lock only: the store checks the data's format there.
     fn save_all(&self, folders: &[ProfileFolder]) -> PortResult<()>;
     /// Waits for, then holds, exclusive access to the folders list so concurrent
     /// edits cannot lose updates or race with profile folder assignment.

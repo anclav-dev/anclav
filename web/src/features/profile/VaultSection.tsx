@@ -21,7 +21,7 @@ import { showError } from '~/shared/ui/error-toast'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '~/shared/ui/input-group'
 import { PaginationBar } from '~/shared/ui/pagination'
 import { SettingsFooter, SettingsNote, SettingsSection } from '~/shared/ui/settings/settings-layout'
-import { RowsSkeleton } from '~/shared/ui/skeleton'
+import { SettingsRowsSkeleton } from '~/shared/ui/skeleton'
 import { StoreIcon } from '~/shared/ui/store-icons'
 import { showToast } from '~/shared/ui/toast'
 import { VisibleText } from '~/shared/ui/visible-text'
@@ -204,9 +204,7 @@ function VaultEntriesBody({
 }) {
   if (loading) {
     return (
-      <SettingsNote>
-        <RowsSkeleton rows={3} label={t('Loading vault…')} />
-      </SettingsNote>
+      <SettingsRowsSkeleton rows={3} icon={false} description control="actions" label={t('Loading vault…')} />
     )
   }
   if (totalCount === 0) {

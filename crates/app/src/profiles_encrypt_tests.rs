@@ -89,6 +89,9 @@ impl LocalCrypt for EncryptFakeCrypt {
     fn disk_usage_bytes(&self, id: &ProfileId) -> u64 {
         u64::from(self.created.borrow().contains_key(id)) * 16 * 1024 * 1024
     }
+    fn has_container(&self, id: &ProfileId) -> bool {
+        self.disk_usage_bytes(id) > 0
+    }
 
     fn remove_container(&self, id: &ProfileId) -> Result<(), AppError> {
         self.events.borrow_mut().push(format!("remove:{id}"));
@@ -192,6 +195,11 @@ fn encrypt_existing_profile_migrates_disk_preserves_all_secrets_and_removes_raw_
 
     // Persisted profile reflects encrypted = true.
     assert!(store.load(&p.id).unwrap().unwrap().encrypted);
+    // What earlier runs recorded moved into the container with the disk (W21-04).
+    assert_eq!(
+        *runtime.calls.borrow(),
+        [format!("seal records of {} into /crypt/{}/mnt/run", p.id, p.id)]
+    );
 }
 
 #[test]
@@ -313,7 +321,7 @@ fn encrypt_rolls_back_container_and_key_preserving_secrets_and_raw_disk_on_copy_
 }
 
 #[test]
-fn rollback_preserves_preexisting_container_when_create_fails_and_skips_remove_when_detach_fails() {
+fn a_leftover_container_goes_and_a_failed_create_or_detach_keeps_disk_and_secrets() {
     let store = FakeStore::default();
     let vault = FakeVault::default();
     let disks = FakeDisks::default();
@@ -332,26 +340,25 @@ fn rollback_preserves_preexisting_container_when_create_fails_and_skips_remove_w
         .borrow_mut()
         .insert(p.id.clone(), raw_bytes.clone());
 
-    // Pre-existing container + fail_create: rollback must NOT remove the pre-existing container.
+    // A container beside a profile not encrypted yet is what an interrupted
+    // encryption left (W23-03): it goes before this run creates its own; that
+    // create fails, and the plain disk and the secrets stay as they were.
     let existing_key = DiskKey::generate(&mut rng);
     crypt
         .created
         .borrow_mut()
-        .insert(p.id.clone(), (existing_key.clone(), 64));
+        .insert(p.id.clone(), (existing_key, 64));
     *crypt.fail_create.borrow_mut() = true;
     let err = profiles
         .encrypt_local_profile(&p.id, &runtime, &disks, &crypt, &NoopSnapshots)
         .unwrap_err();
     assert!(matches!(err, AppError::Encryption(EncryptionError::Container(_))));
-    assert_eq!(
-        crypt.created.borrow().get(&p.id),
-        Some(&(existing_key, 64)),
-        "pre-existing container must survive create failure"
-    );
-    assert!(
-        !crypt.events.borrow().iter().any(|e| e.starts_with("remove:")),
-        "remove_container must not be called when create failed"
-    );
+    assert!(!crypt.created.borrow().contains_key(&p.id));
+    let events = crypt.events.borrow().clone();
+    let removed_at = events.iter().position(|e| e.starts_with("remove:")).unwrap();
+    let created_at = events.iter().position(|e| e.starts_with("create:")).unwrap();
+    assert!(removed_at < created_at, "{events:?}");
+    assert_eq!(events.iter().filter(|e| e.starts_with("remove:")).count(), 1);
     assert_eq!(vault.get(&vid).unwrap(), original);
     assert_eq!(disks.raw_disks.borrow().get(&p.id), Some(&raw_bytes));
 

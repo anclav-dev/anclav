@@ -3,6 +3,7 @@
    `one|other`, single Japanese form. Keep keys exactly as written in code;
    grouped by screen; the larger groups have files of their own in `ja/`. */
 import { jaBrowser } from './ja/browser'
+import { jaAccounts } from './ja/accounts'
 import { jaBundle } from './ja/bundle'
 import { jaDashboard } from './ja/dashboard'
 import { jaErrors } from './ja/errors'
@@ -15,12 +16,15 @@ import { jaProjects } from './ja/projects'
 import { jaProviders } from './ja/providers'
 import { jaResources } from './ja/resources'
 import { jaServers } from './ja/servers'
+import { jaServerPage } from './ja/server-page'
 import { jaSecrets } from './ja/secrets'
 import { jaSettings } from './ja/settings'
 import { jaTabs } from './ja/tabs'
 import { jaTerminal } from './ja/terminal'
 import { jaTransfer } from './ja/transfer'
 import { jaVault } from './ja/vault'
+import { jaBrowserBlock } from './ja/browser-block'
+import { jaHints } from './ja/hints'
 
 export const ja: Record<string, string> = {
   ...jaProjects,
@@ -38,14 +42,17 @@ export const ja: Record<string, string> = {
   ...jaImage,
   ...jaResources,
   ...jaServers,
+  ...jaServerPage,
   ...jaSecrets,
   ...jaSettings,
   ...jaTransfer,
   ...jaVault,
+  ...jaBrowserBlock,
+  ...jaHints,
+  ...jaAccounts,
   // The shell: sidebar, menus, sections.
   'Sidebar': 'サイドバー',
   'Sidebar width': 'サイドバーの幅',
-  'Tools panel width': 'ツールパネルの幅',
   'Menu': 'メニュー',
   'Close the menu': 'メニューを閉じる',
   'Sections': 'セクション',
@@ -90,11 +97,8 @@ export const ja: Record<string, string> = {
   'Stop': '停止',
   'Start': '起動',
   '{size} disk': 'ディスク {size}',
+  '{size} on disk': 'ディスク上で {size}',
   'Own CPU': '固有 CPU',
-  '{n} GB': '{n} GB',
-  '{n} MB': '{n} MB',
-  '{n} KB': '{n} KB',
-  '{n} B': '{n} B',
   "this computer's name": 'このコンピュータの名前',
   "this computer's user": 'このコンピュータのユーザー',
   "this computer's home folder": 'このコンピュータのホームフォルダ',
@@ -115,7 +119,7 @@ export const ja: Record<string, string> = {
   'IPv6 is on in the machine': 'マシンで IPv6 が有効になっています',
   'Changed since it started: stop and start to apply.': '起動後に変更されました。適用するには停止して再起動してください。',
   'Started by an older version of anclav.': '古いバージョンの anclav で起動されました。',
-  'A machine update is available: restart it.': 'マシンの更新があります。再起動してください。',
+  'A machine update is available.': 'マシンの更新があります。',
   'Machine update available': 'マシンの更新があります',
   'The browser is updated in the new image — restart the machine now?': '新しいイメージでブラウザが更新されています。マシンを今すぐ再起動しますか？',
   'The machine runs the image it started with: a restart brings the new one.': 'マシンは起動時のイメージで動作しています。再起動すると新しいイメージが適用されます。',
@@ -139,13 +143,8 @@ export const ja: Record<string, string> = {
   'Password': 'パスワード',
   'Show the password': 'パスワードを表示',
   'Hide the password': 'パスワードを隠す',
-  'The line is read': 'プロキシ行を読み取りました',
   'Paste a proxy line': 'プロキシ行を貼り付け',
-  'For example: socks5://user:pass@1.2.3.4:1080 or 1.2.3.4:1080:user:pass':
-    '例：socks5://user:pass@1.2.3.4:1080 または 1.2.3.4:1080:user:pass',
   'Site names': '名前解決 (DNS)',
-  'The proxy looks the sites up itself: your provider and this computer do not see where the machine goes.':
-    'プロキシ側で名前解決します。回線事業者やこのコンピュータにはマシンの接続先が見えません。',
   'This computer looks the sites up: faster, but its DNS sees the site names.':
     'このコンピュータで名前解決します。高速ですが、その DNS から接続先サイト名が見えます。',
   'By the proxy': 'プロキシ側で解決',
@@ -183,7 +182,7 @@ export const ja: Record<string, string> = {
   'Nothing leaves this machine until you pick an exit.': '出口を選択するまで、このマシンから外部へ通信しません。',
   "Sites see this computer's IP address and its provider.": 'サイトにはこのコンピュータの IP アドレスと回線事業者が見えます。',
   'Device': 'デバイス',
-  'Host name': 'ホスト名',
+  'Computer name': 'コンピューター名',
   'CPU': 'CPU',
   'Cores': 'コア数',
   'Memory': 'メモリ',
@@ -203,8 +202,8 @@ export const ja: Record<string, string> = {
   'No such language': '該当する言語がありません',
   'Make a new device?': '新しいデバイスを生成しますか？',
   'Generate': '生成',
-  'Host name, user, CPU model, MAC, machine-id and serials change; the limits in Resources stay.':
-    'ホスト名、ユーザー、CPU モデル、MAC、machine-id、シリアル番号が変更されます。「リソース」の上限設定は維持されます。',
+  'Computer name, user, CPU model, MAC, machine-id and serials change; the limits in Resources stay.':
+    'コンピューター名、ユーザー、CPU モデル、MAC、machine-id、シリアル番号が変更されます。「リソース」の上限設定は維持されます。',
   'It applies at the next start. Sites may take it for a new device and ask you to sign in again.':
     '次回の起動時に適用されます。サイトから新しいデバイスと見なされ、再サインインを求められる場合があります。',
   '{n} core|{n} cores': '{n} コア',
@@ -245,7 +244,6 @@ export const ja: Record<string, string> = {
   // Settings → Guest image, SSH.
   'Kernel': 'Linux カーネル',
   'Built': 'ビルド日時',
-  '{built} · {size} MB': '{built} · {size} MB',
   'Import…': 'インポート…',
   'Add Host entries': 'Host エントリを追加',
   'ssh config': 'ssh config',
@@ -358,13 +356,12 @@ export const ja: Record<string, string> = {
   'ssh ended{code}': 'ssh が終了しました{code}',
 
   // Settings wired to the core.
-  '{n} MB per machine': 'マシンあたり {n} MB',
-  '{used} MB used': '{used} MB 使用中',
+  '{size} per machine': 'マシンあたり {size}',
+  '{used} used': '{used} 使用中',
 
   // Examples in `shared/i18n`'s own description.
   '{n} file|{n} files': '{n} 件のファイル',
   'Save': '保存',
-  '{n} files left': '残り {n} 件のファイル',
 
   // Diff viewer (ReviewDialog & Files).
   'Stacked': 'ユニファイド',
@@ -388,4 +385,5 @@ export const ja: Record<string, string> = {
     'パスワードはシークレットストアから直接コピーされ、30秒後にクリップボードから消去されます。',
   'Checks': 'チェック',
   'Copied password · clears in 30s': 'パスワードをコピーしました · 30秒後に消去',
+  '{n} files left': '残り {n} 件のファイル',
 }

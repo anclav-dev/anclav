@@ -80,10 +80,18 @@ function notify(s: TerminalSession) {
 /** The session's screen, made the first time it is needed. */
 function viewOf(s: TerminalSession): TerminalView {
   if (s.view) return s.view
-  // Keys go in order: the next write leaves when the one before arrived.
+  // Keys go in order: the next write leaves when the one before arrived. Only
+  // a shell that runs here, or opens, takes them: keys typed into an ended,
+  // failed or moved-away screen are dropped, never replayed into a later shell.
   let queue = ''
   let sending = false
+  const takesKeys = () => s.state === 'live' || s.state === 'opening'
+  const enqueue = (text: string) => {
+    if (takesKeys()) queue += text
+    void flush()
+  }
   const flush = async () => {
+    if (!takesKeys()) queue = ''
     if (sending || !queue || !s.handle || s.state !== 'live') return
     sending = true
     const chunk = queue
@@ -99,7 +107,7 @@ function viewOf(s: TerminalSession): TerminalView {
     }
   }
   const view = createView({
-    onData: data => { queue += data; void flush() },
+    onData: enqueue,
     onResize: (cols, rows) => { if (s.state === 'live') void s.handle?.resize(cols, rows).catch(() => { /* the next size catches up */ }) },
     onLink: uri => {
       const profile = profileSummary(s.profileId)
@@ -112,10 +120,7 @@ function viewOf(s: TerminalSession): TerminalView {
       notify(s)
     },
   })
-  s.type = text => {
-    queue += text
-    void flush()
-  }
+  s.type = enqueue
   s.output = shellOutput(view.term)
   s.view = view
   return view
@@ -145,6 +150,9 @@ function ended(s: TerminalSession, code: number | null) {
 /** Shows the terminal's shell here: the one that runs (its recent output comes
  *  first, on a clean screen), or a new one. */
 function connect(s: TerminalSession) {
+  // Whatever waited from before (typed while it was live, never sent) belongs
+  // to the shell that is gone.
+  s.type?.('')
   s.state = 'opening'
   s.error = ''
   notify(s)

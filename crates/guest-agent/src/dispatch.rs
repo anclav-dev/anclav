@@ -12,7 +12,7 @@ use vsock::VsockStream;
 
 use crate::activity::Activity;
 use crate::as_user::AsUser;
-use crate::work::Lane;
+use crate::work::{Deadline, Lane};
 use crate::{browser, browser_addons, browser_data, endpoints, harness, harness_stage, reclaim, session_env};
 
 /// Cookies go out or in within this: one small database.
@@ -20,8 +20,9 @@ const COOKIES_LIMIT: Duration = Duration::from_secs(60);
 /// Data is cleared within this (a large cache removed): the host waits five
 /// minutes for any work on the browser's data.
 const CLEAR_LIMIT: Duration = Duration::from_secs(4 * 60 + 30);
-/// An install or a removal starts within this, or is not done: the host waits
-/// thirty minutes for it to finish. Its downloads end on a stalled transfer.
+/// An install or a removal ends within this, or is not done: the host waits
+/// thirty minutes for it to finish, so the machine always answers first. Its
+/// downloads end on a stalled transfer, and at this limit on a slow one.
 const HARNESS_LIMIT: Duration = Duration::from_secs(29 * 60);
 
 /// The harnesses' files for the endpoints (and Codex telemetry opt-out when active).
@@ -34,20 +35,23 @@ pub(super) fn write_endpoints(list: &[anclav_domain::Endpoint], codex_no_telemet
 }
 
 /// Runs `work` on `lane` and sends its outcome as `request`'s answer; one that
-/// waited past its limit is not started and says so. The machine is in use
-/// meanwhile, waiting included.
+/// waited past its limit is not started and says so, and `work` keeps to the
+/// deadline it is given. The machine is in use meanwhile, waiting included.
 pub(super) fn answer(
     lane: &Lane,
     what: &'static str,
     writer: &Arc<Mutex<VsockStream>>,
     request: u64,
     activity: &Arc<Activity>,
-    work: impl FnOnce() -> Result<u64> + Send + 'static,
+    work: impl FnOnce(&Deadline) -> Result<u64> + Send + 'static,
 ) {
     let writer = Arc::clone(writer);
     let working = activity.work();
     lane.push(what, HARNESS_LIMIT, move |deadline| {
-        let done = deadline.left().map_err(anyhow::Error::from).and_then(|_| work());
+        let done = deadline
+            .left()
+            .map_err(anyhow::Error::from)
+            .and_then(|_| work(deadline));
         drop(working);
         let result = done.as_ref().map(|b| *b).map_err(|e| format!("{e:#}"));
         let mut w = writer.lock().unwrap_or_else(PoisonError::into_inner);
@@ -175,6 +179,14 @@ pub(super) fn push_harness_stage(
     endpoints_state: &Arc<Mutex<Vec<anclav_domain::Endpoint>>>,
     codex_no_telemetry: bool,
 ) {
+    if let HarnessStageAsk::Cancel { transfer } = ask {
+        // Only drops a staged file: answered at once, never queued behind an
+        // install that is still running on the lane.
+        let result = Ok(stages.cancel(transfer));
+        let mut w = writer.lock().unwrap_or_else(PoisonError::into_inner);
+        let _ = send(&mut *w, &GuestMessage::HarnessStage { request, result });
+        return;
+    }
     let stages = Arc::clone(stages);
     let writer = Arc::clone(writer);
     let endpoints_state = Arc::clone(endpoints_state);
@@ -212,7 +224,7 @@ pub(super) fn push_harness_stage(
                     let pkg_id = install.id.clone();
                     send_progress(pkg_id.clone(), anclav_domain::InstallStep::Verifying);
                     let verified = stages.finish_verified(transfer, &install)?;
-                    let bytes = harness::install_from_staged(&install, verified, &|step| {
+                    let bytes = harness::install_from_staged(&install, verified, deadline, &|step| {
                         send_progress(pkg_id.clone(), step);
                     })?;
                     session_env::apply(&environment)?;
@@ -252,8 +264,8 @@ pub(super) fn push_harness_install(
     let to_host = Arc::clone(writer);
     let endpoints_state = Arc::clone(endpoints_state);
     let user = user.to_owned();
-    answer(lane, "install", writer, request, activity, move || {
-        let bytes = harness::install(&packages, &|package, step| {
+    answer(lane, "install", writer, request, activity, move |deadline| {
+        let bytes = harness::install(&packages, deadline, &|package, step| {
             let progress = InstallProgress {
                 package: package.clone(),
                 step,

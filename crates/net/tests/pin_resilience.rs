@@ -148,7 +148,11 @@ fn transient_429_does_not_rst_live_stream_while_mismatch_aborts_immediately() {
     let (guest_end, host_end) = UnixStream::pair().unwrap();
     let log_dir = tempfile::tempdir().unwrap();
     let cfg = Config {
-        exit: Exit::Socks5(Proxy::new("127.0.0.1", upstream.port, None).unwrap()),
+        exit: Exit::Socks5(
+            Proxy::new("127.0.0.1", upstream.port, None)
+                .unwrap()
+                .as_if_remote(),
+        ),
         entry: anclav_net::Entry::Direct,
         guest_mac: support::GUEST_MAC,
         guest: support::GUEST,

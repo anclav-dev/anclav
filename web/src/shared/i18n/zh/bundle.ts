@@ -24,7 +24,7 @@ export const zhBundle: Record<string, string> = {
   'Exported «{name}» ({size})': '已导出“{name}” ({size})',
   'Exporting…': '正在导出…',
   'Choose location & export': '选择位置并导出',
-  'Exports an encrypted .anclav package with this profile’s settings, network exit, modules and device identity. Host project paths are excluded.':
+  'Exports an encrypted .anclav package with this profile’s settings, network exit, modules and device identity. Project paths on this computer are excluded.':
     '导出加密的 .anclav 包，包含此配置文件的设置、网络出口、模块和设备身份。不包含此电脑上的项目路径。',
   'Only available for profiles on this computer.': '仅适用于此电脑上的配置文件。',
   'Stop the machine first to include its disk safely.': '请先停止机器以安全包含其磁盘。',

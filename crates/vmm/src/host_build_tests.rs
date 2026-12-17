@@ -1,197 +1,15 @@
 #![allow(clippy::unwrap_used, clippy::panic, reason = "tests fail by panicking")]
 
-use std::collections::BTreeMap;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
-use std::os::unix::net::UnixStream;
-use std::path::{Path, PathBuf};
 use std::sync::{Arc, Barrier};
 use std::thread;
 
-use anclav_domain::{HostBuildMode, SyncLimits};
-use anclav_guest_protocol::host_build::{
-    HostBuildWireRequest, HostBuildWireResponse, MAX_REQUEST_BYTES, MAX_RESPONSE_BYTES, read_frame,
-    write_frame,
-};
-use anclav_host_build::{
-    BuildOutcome, BuildRequest, BuildRunner, HostBuildError, LogRedactor, RedactConfig, TrustDecision,
-    evaluate_directory,
-};
-use anclav_vmm_protocol::{HostBuildSpec, ProjectSpec};
-use serde_json::json;
+use anclav_guest_protocol::host_build::HostBuildWireResponse;
+use anclav_vmm_protocol::host_build::{HostBuildResult, read_last_build};
 use tempfile::TempDir;
 
-use super::*;
-
-const SECRET_USER: &str = "tester_real_user";
-const SECRET_HOST: &str = "MacStudio-PrivateHost";
-
-fn send_request(sock: &Path, req: &HostBuildWireRequest) -> HostBuildWireResponse {
-    let mut stream = UnixStream::connect(sock).unwrap();
-    write_frame(&mut stream, req, MAX_REQUEST_BYTES).unwrap();
-    read_frame(&mut stream, MAX_RESPONSE_BYTES).unwrap()
-}
-
-fn send_check(sock: &Path, project: &str) -> HostBuildWireResponse {
-    send_request(
-        sock,
-        &HostBuildWireRequest {
-            project: project.into(),
-            tool: "cargo".into(),
-            args: vec!["check".into()],
-            cwd_rel: None,
-        },
-    )
-}
-
-fn assert_no_host_leak(resp: &HostBuildWireResponse, home: &Path, project_dir: &Path) {
-    let serialized = serde_json::to_string(resp).unwrap();
-    let home_str = home.to_string_lossy();
-    let proj_str = project_dir.to_string_lossy();
-    assert!(
-        !serialized.contains(SECRET_USER),
-        "response leaked host username: {serialized}"
-    );
-    assert!(
-        !serialized.contains(SECRET_HOST),
-        "response leaked host hostname: {serialized}"
-    );
-    assert!(
-        !serialized.contains(home_str.as_ref()),
-        "response leaked host home path: {serialized}"
-    );
-    assert!(
-        !serialized.contains(proj_str.as_ref()),
-        "response leaked host project path: {serialized}"
-    );
-}
-
-fn make_test_spec(tmp: &Path, project_dir: &Path) -> HostBuildSpec {
-    let fake_home = tmp.join(format!("Users/{SECRET_USER}"));
-    let anclav_home = tmp.join("anclav-home");
-    let scratch_root = tmp.join("scratch");
-    fs::create_dir_all(&fake_home).unwrap();
-    fs::create_dir_all(&anclav_home).unwrap();
-    fs::create_dir_all(&scratch_root).unwrap();
-
-    HostBuildSpec {
-        enabled: true,
-        mode: HostBuildMode::Restricted,
-        profile_id: "mac-dev".into(),
-        projects: BTreeMap::from([("demo".into(), project_dir.to_path_buf())]),
-        trust_store_path: anclav_home.join("host-build-trust.json"),
-        anclav_home,
-        scratch_root,
-        host_home: fake_home,
-        host_username: SECRET_USER.into(),
-        host_hostname: SECRET_HOST.into(),
-        extra_readonly_roots: Vec::new(),
-        developer_dir: None,
-        cargo_home_readonly: None,
-        rustup_home_readonly: None,
-        tool_search_path: None,
-    }
-}
-
-fn make_project_spec(name: &str, host_path: PathBuf) -> ProjectSpec {
-    ProjectSpec {
-        name: name.to_owned(),
-        host_path,
-        guest_path: format!("/home/dev/work/{name}"),
-        ignore: Vec::new(),
-        binding: "b1".into(),
-        allow_private_keys: false,
-        limits: SyncLimits::default(),
-        keep_git_identity: false,
-    }
-}
-
-/// Deterministic `BuildRunner` that runs real `Script-Gated` policy evaluation and real
-/// `LogRedactor` without requiring macOS `sandbox-exec`, plus optional barrier for concurrency tests.
-struct PolicyAndRedactRunner {
-    spec: HostBuildSpec,
-    barrier: Option<Arc<Barrier>>,
-}
-
-impl BuildRunner for PolicyAndRedactRunner {
-    fn run(&self, req: &BuildRequest) -> Result<BuildOutcome, HostBuildError> {
-        if let Some(ref b) = self.barrier {
-            b.wait();
-            b.wait();
-        }
-        let (_, decision) = evaluate_directory(&req.project_dir, req.approved_baseline.as_ref())?;
-        if let TrustDecision::NeedsApproval {
-            changed_scripts,
-            digest,
-        } = decision
-        {
-            return Err(HostBuildError::PolicyDenied {
-                digest: digest.into_string(),
-                changed_scripts,
-            });
-        }
-
-        let canonical_project = fs::canonicalize(&req.project_dir).unwrap();
-        let canonical_home = fs::canonicalize(&self.spec.host_home).unwrap();
-        let redactor = LogRedactor::new(&RedactConfig {
-            project_name: req.project_name.clone(),
-            host_project_dir: canonical_project.clone(),
-            snapshot_dir: None,
-            scratch_home: None,
-            scratch_tmp: None,
-            work_root: None,
-            scratch_root: None,
-            host_home: canonical_home.clone(),
-            host_username: self.spec.host_username.clone(),
-            host_hostname: self.spec.host_hostname.clone(),
-        });
-        let raw_out = format!(
-            "Compiling {} on {} by {} in {}",
-            canonical_project.display(),
-            self.spec.host_hostname,
-            self.spec.host_username,
-            canonical_home.display()
-        );
-        Ok(BuildOutcome {
-            exit_code: 0,
-            timed_out: false,
-            redacted_stdout: redactor.redact_captured_output(raw_out.as_bytes(), false),
-            redacted_stderr: String::new(),
-            duration_ms: 42,
-            stdout_truncated: false,
-            stderr_truncated: false,
-        })
-    }
-}
-
-fn spawn_listener(
-    sock: &Path,
-    spec: HostBuildSpec,
-    runner: Arc<dyn BuildRunner>,
-    flusher: Option<SyncFlusher>,
-) -> ProjectAllowlist {
-    let listener = bind_socket(sock).unwrap();
-    let mode = fs::metadata(sock).unwrap().permissions().mode() & 0o777;
-    assert_eq!(mode, 0o600, "host-build.sock must be 0600");
-    let allowlist = new_project_allowlist(spec.projects.clone());
-    let shared = Arc::clone(&allowlist);
-    let spec = Arc::new(spec);
-    thread::spawn(move || serve_with_runner(&listener, &spec, &shared, &runner, flusher.as_ref(), None));
-    allowlist
-}
-
-fn write_trust_approval(path: &Path, profile: &str, project: &str, digest: &str) {
-    let table = json!({
-        profile: {
-            project: {
-                "digest": digest,
-                "approved_at": 1_733_976_500u64,
-                "scripts": {}
-            }
-        }
-    });
-    fs::write(path, serde_json::to_vec(&table).unwrap()).unwrap();
-}
+use super::fixtures::*;
+use super::{SyncFlusher, replace_projects};
 
 #[test]
 fn listener_refuses_unknown_project_enforces_approval_and_redacts_output() {
@@ -216,7 +34,7 @@ fn listener_refuses_unknown_project_enforces_approval_and_redacts_output() {
     let sync_hook: SyncFlusher = Arc::new(move |project, _| {
         flushed_log.lock().unwrap().push(project.to_owned());
     });
-    let _allowlist = spawn_listener(&sock, spec.clone(), runner, Some(sync_hook));
+    let _live = spawn_listener(&sock, spec.clone(), runner, Some(sync_hook));
 
     // 1. Unknown project is strictly refused (guest cannot pass a host path).
     let resp = send_check(&sock, &project_dir.to_string_lossy());
@@ -228,21 +46,18 @@ fn listener_refuses_unknown_project_enforces_approval_and_redacts_output() {
     );
     assert_no_host_leak(&resp, &spec.host_home, &project_dir);
 
-    // 2. Unsupported tool is refused.
-    let resp = send_request(
-        &sock,
-        &HostBuildWireRequest {
-            project: "demo".into(),
-            tool: "sh".into(),
-            args: vec!["-c".into(), "id".into()],
-            cwd_rel: None,
-        },
-    );
+    // 2. A program that is not a developer tool is refused, and recorded as not started.
+    let resp = send_request(&sock, &run_request("demo", "sh", &["-c", "id"]));
     assert_eq!(
         resp,
         HostBuildWireResponse::Refused {
-            reason: "unsupported build tool".into()
+            reason: "not a developer tool on this computer".into()
         }
+    );
+    let last = read_last_build(tmp.path()).unwrap();
+    assert_eq!(
+        (last.project.as_str(), last.result),
+        ("demo", HostBuildResult::Refused)
     );
 
     // 3. Unapproved build scripts return NeedsApproval with digest and relative script paths.
@@ -260,6 +75,10 @@ fn listener_refuses_unknown_project_enforces_approval_and_redacts_output() {
         other => panic!("expected NeedsApproval, got {other:?}"),
     };
     assert_no_host_leak(&resp, &spec.host_home, &project_dir);
+    assert_eq!(
+        read_last_build(tmp.path()).unwrap().result,
+        HostBuildResult::NeedsApproval
+    );
 
     // 4. Write approval to trust store JSON (matching FsHostBuildTrustStore schema) -> Completed!
     write_trust_approval(&spec.trust_store_path, "mac-dev", "demo", &digest);
@@ -287,10 +106,45 @@ fn listener_refuses_unknown_project_enforces_approval_and_redacts_output() {
         flushed.lock().unwrap().iter().any(|p| p == "demo"),
         "target project sync must flush before build runs"
     );
+    assert_eq!(
+        read_last_build(tmp.path()).unwrap().result,
+        HostBuildResult::Succeeded
+    );
 }
 
 #[test]
-fn overlapping_concurrent_build_is_refused_immediately() {
+fn the_machine_asks_one_name_at_a_time_and_learns_only_yes_or_no() {
+    let tmp = TempDir::new().unwrap();
+    let project_dir = tmp.path().join("demo");
+    fs::create_dir_all(&project_dir).unwrap();
+    let spec = make_test_spec(tmp.path(), &project_dir);
+    let sock = tmp.path().join("host-build.sock");
+    let runner = Arc::new(PolicyAndRedactRunner {
+        spec: spec.clone(),
+        barrier: None,
+    });
+    let _live = spawn_listener(&sock, spec, runner, None);
+    assert_eq!(
+        lookup(&sock, "cargo"),
+        HostBuildWireResponse::Lookup { found: true }
+    );
+    for name in ["pbpaste", "../developer-tools/cargo", "/bin/sh", ""] {
+        assert_eq!(
+            lookup(&sock, name),
+            HostBuildWireResponse::Lookup { found: false },
+            "{name}"
+        );
+    }
+    // Neither a question nor an unknown project's run is a build of the person's: no record.
+    assert!(matches!(
+        send_check(&sock, "elsewhere"),
+        HostBuildWireResponse::Refused { .. }
+    ));
+    assert_eq!(read_last_build(tmp.path()), None);
+}
+
+#[test]
+fn a_second_build_at_the_same_time_waits_its_turn() {
     let tmp = TempDir::new().unwrap();
     let project_dir = tmp.path().join("demo");
     fs::create_dir_all(&project_dir).unwrap();
@@ -302,26 +156,60 @@ fn overlapping_concurrent_build_is_refused_immediately() {
         spec: spec.clone(),
         barrier: Some(Arc::clone(&barrier)),
     });
-    let _allowlist = spawn_listener(&sock, spec, runner, None);
+    let _live = spawn_listener(&sock, spec, runner, None);
 
     let sock_first = sock.clone();
     let first = thread::spawn(move || send_check(&sock_first, "demo"));
-
-    // Wait until the first request has entered runner.run() and holds the single build slot.
+    // The first request has entered runner.run() and holds the turn.
     barrier.wait();
+    let sock_second = sock.clone();
+    let second = thread::spawn(move || send_check(&sock_second, "demo"));
+    thread::sleep(std::time::Duration::from_millis(200));
+    assert!(!second.is_finished(), "the second waits instead of failing");
 
-    let overlap = send_check(&sock, "demo");
+    // The first ends; the second takes its turn and runs too.
+    barrier.wait();
+    barrier.wait();
+    barrier.wait();
+    for build in [first, second] {
+        assert!(matches!(
+            build.join().unwrap(),
+            HostBuildWireResponse::Completed { exit_code: 0, .. }
+        ));
+    }
+}
+
+#[test]
+fn a_mode_changed_while_running_stops_the_bridge_until_it_is_changed_back() {
+    let tmp = TempDir::new().unwrap();
+    let project_dir = tmp.path().join("demo");
+    fs::create_dir_all(&project_dir).unwrap();
+    let spec = make_test_spec(tmp.path(), &project_dir);
+    let booted = spec.effective_mode();
+    let sock = tmp.path().join("host-build.sock");
+    let runner = Arc::new(PolicyAndRedactRunner {
+        spec: spec.clone(),
+        barrier: None,
+    });
+    let live = spawn_listener(&sock, spec, runner, None);
+
+    super::set_mode(&live, anclav_domain::HostBuildMode::Off);
     assert_eq!(
-        overlap,
-        HostBuildWireResponse::Refused {
-            reason: "a build is already running".into()
-        }
+        lookup(&sock, "cargo"),
+        HostBuildWireResponse::Lookup { found: false }
     );
-
-    // Release the first build so it finishes cleanly.
-    barrier.wait();
     assert!(matches!(
-        first.join().unwrap(),
+        send_check(&sock, "demo"),
+        HostBuildWireResponse::Refused { reason } if reason.contains("restart the machine")
+    ));
+
+    super::set_mode(&live, booted);
+    assert_eq!(
+        lookup(&sock, "cargo"),
+        HostBuildWireResponse::Lookup { found: true }
+    );
+    assert!(matches!(
+        send_check(&sock, "demo"),
         HostBuildWireResponse::Completed { exit_code: 0, .. }
     ));
 }
@@ -340,7 +228,7 @@ fn live_project_detach_and_attach_updates_allowlist_immediately() {
         spec: spec.clone(),
         barrier: None,
     });
-    let allowlist = spawn_listener(&sock, spec, runner, None);
+    let live = spawn_listener(&sock, spec, runner, None);
 
     // Initially `demo` is allowed and `extra` is unknown.
     assert!(matches!(
@@ -355,7 +243,7 @@ fn live_project_detach_and_attach_updates_allowlist_immediately() {
     );
 
     // Live control update: detach `demo` and attach `extra`.
-    replace_projects(&allowlist, &[make_project_spec("extra", extra_dir)]);
+    replace_projects(&live.projects, &[make_project_spec("extra", extra_dir)]);
 
     // Detached project is refused immediately; newly attached project runs without VM restart.
     assert_eq!(
@@ -368,4 +256,48 @@ fn live_project_detach_and_attach_updates_allowlist_immediately() {
         send_check(&sock, "extra"),
         HostBuildWireResponse::Completed { exit_code: 0, .. }
     ));
+}
+
+#[test]
+fn an_older_agents_build_is_told_to_update_the_image_and_shown_in_the_settings() {
+    use std::os::unix::net::UnixStream;
+
+    use anclav_guest_protocol::host_build::{
+        MAX_REQUEST_BYTES, MAX_RESPONSE_BYTES, OLDER_IMAGE_REASON, read_frame, write_frame,
+    };
+
+    let tmp = TempDir::new().unwrap();
+    let project_dir = tmp.path().join("demo");
+    fs::create_dir_all(&project_dir).unwrap();
+    let spec = make_test_spec(tmp.path(), &project_dir);
+    let sock = tmp.path().join("host-build.sock");
+    let runner = Arc::new(PolicyAndRedactRunner {
+        spec: spec.clone(),
+        barrier: None,
+    });
+    let _live = spawn_listener(&sock, spec, runner, None);
+    // The request of guest agents before the missing-command bridge: no `type`, a fixed `tool`.
+    let older = |project: &str| {
+        let mut stream = UnixStream::connect(&sock).unwrap();
+        let req = serde_json::json!({ "project": project, "tool": "xcodebuild", "args": ["-scheme", "App"] });
+        write_frame(&mut stream, &req, MAX_REQUEST_BYTES).unwrap();
+        read_frame::<HostBuildWireResponse>(&mut stream, MAX_RESPONSE_BYTES).unwrap()
+    };
+    let told = HostBuildWireResponse::Refused {
+        reason: OLDER_IMAGE_REASON.into(),
+    };
+
+    assert_eq!(older("elsewhere"), told);
+    assert_eq!(
+        read_last_build(tmp.path()),
+        None,
+        "an unknown project leaves no record"
+    );
+
+    assert_eq!(older("demo"), told);
+    let last = read_last_build(tmp.path()).unwrap();
+    assert_eq!(
+        (last.project.as_str(), last.result),
+        ("demo", HostBuildResult::OlderImage)
+    );
 }

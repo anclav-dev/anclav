@@ -324,12 +324,14 @@ pub async fn files_upload(
 ) -> CommandResult<bool> {
     off_main::run(app, move |_, shared| {
         let folder: GuestPath = guest_path(&folder)?;
+        // Unreadable settings never mean "keep the metadata" (W24-01); read
+        // before the chosen files are taken, so a retry still has them.
+        let strip = shared.core.settings()?.strip_upload_metadata;
         let Some(from) = shared.transfers.take(&token) else {
             return Err(CommandError::new(Code::ChooseFilesAgain));
         };
         let name = entry_name(from.path.file_name().and_then(|n| n.to_str()).unwrap_or_default())?;
         let pid = profile_id(&id)?;
-        let strip = shared.core.settings().is_ok_and(|s| s.strip_upload_metadata);
         let running = shared.transfers.start(&transfer);
         if running.is_cancelled() {
             return Ok(false);

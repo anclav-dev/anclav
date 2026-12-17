@@ -4,6 +4,8 @@
 //! [`BuildRunner`] so callers and the `vsock:7003` protocol stay backend-agnostic.
 
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -20,69 +22,24 @@ pub const DEFAULT_MAX_OUTPUT_BYTES: usize = 2 * 1024 * 1024;
 /// Hard upper bound on per-stream output capture cap (16 MiB).
 pub const MAX_OUTPUT_BYTES_LIMIT: usize = 16 * 1024 * 1024;
 
-/// Allowlisted host build tools callable across `vsock:7003`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum BuildTool {
-    Cargo,
-    Swift,
-    Xcodebuild,
-    Xcrun,
-    Codesign,
-    Open,
-    Npm,
-    Pnpm,
-}
-
-impl BuildTool {
-    /// Returns the exact executable name on disk for this allowlisted tool.
-    pub fn as_binary_name(self) -> &'static str {
-        match self {
-            Self::Cargo => "cargo",
-            Self::Swift => "swift",
-            Self::Xcodebuild => "xcodebuild",
-            Self::Xcrun => "xcrun",
-            Self::Codesign => "codesign",
-            Self::Open => "open",
-            Self::Npm => "npm",
-            Self::Pnpm => "pnpm",
-        }
-    }
-}
-
-impl TryFrom<&str> for BuildTool {
-    type Error = HostBuildError;
-
-    fn try_from(value: &str) -> Result<Self, Self::Error> {
-        match value {
-            "cargo" => Ok(Self::Cargo),
-            "swift" => Ok(Self::Swift),
-            "xcodebuild" => Ok(Self::Xcodebuild),
-            "xcrun" => Ok(Self::Xcrun),
-            "codesign" => Ok(Self::Codesign),
-            "open" => Ok(Self::Open),
-            "npm" => Ok(Self::Npm),
-            "pnpm" => Ok(Self::Pnpm),
-            other => Err(HostBuildError::UnsupportedTool {
-                tool: other.to_owned(),
-            }),
-        }
-    }
-}
-
-/// Request to execute one allowlisted macOS build over a synced project folder.
+/// Request to run one of the computer's developer tools ([`crate::DeveloperTools`]) over a synced project folder.
 #[derive(Debug, Clone)]
 pub struct BuildRequest {
     pub project_name: String,
     pub project_dir: PathBuf,
     /// Optional relative subdirectory inside `project_dir` where the command runs.
     pub cwd_rel: Option<PathBuf>,
-    pub tool: BuildTool,
+    /// The program's plain name; the runner finds it among the developer tools.
+    pub program: String,
     pub args: Vec<String>,
     pub timeout: Duration,
     pub max_output_bytes: usize,
     /// Previously user-approved build-script baseline for `Script-Gated` enforcement.
     pub approved_baseline: Option<TrustBaseline>,
+    /// Ends the run at once when set (the person turned the bridge off): the
+    /// program and everything it started are killed and the run ends with
+    /// [`HostBuildError::Stopped`].
+    pub stop: Option<Arc<AtomicBool>>,
 }
 
 impl BuildRequest {
@@ -90,18 +47,19 @@ impl BuildRequest {
     pub fn new(
         project_name: impl Into<String>,
         project_dir: impl Into<PathBuf>,
-        tool: BuildTool,
+        program: impl Into<String>,
         args: Vec<String>,
     ) -> Self {
         Self {
             project_name: project_name.into(),
             project_dir: project_dir.into(),
             cwd_rel: None,
-            tool,
+            program: program.into(),
             args,
             timeout: DEFAULT_TIMEOUT,
             max_output_bytes: DEFAULT_MAX_OUTPUT_BYTES,
             approved_baseline: None,
+            stop: None,
         }
     }
 }

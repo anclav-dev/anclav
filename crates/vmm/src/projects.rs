@@ -11,7 +11,7 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use anclav_domain::{Failure, Fault, GuestVersion, SyncReport, ToReview};
-use anclav_sync::{Limits, Project, Status, Stop, Wake};
+use anclav_sync::{Limits, Project, Status, Wake};
 use anclav_vmm_protocol::{Phase, ProjectSpec, ProjectStatus, SYNC_SOCKET};
 
 use crate::idle::Idle;
@@ -90,6 +90,7 @@ struct RunningProject {
 #[derive(Debug)]
 pub struct Projects {
     run_dir: PathBuf,
+    records: PathBuf, // where each project's sync state is kept
     markers: Vec<String>,
     board: Arc<StatusBoard>,
     /// Told when a sync moved files: the machine is in use.
@@ -98,14 +99,22 @@ pub struct Projects {
 }
 
 impl Projects {
+    /// Records in a container: an unfinished last sync stays readable once it is closed.
+    fn unsynced_marker(&self, name: &str) -> Option<PathBuf> {
+        let dir = self.run_dir.join(anclav_vmm_protocol::UNSYNCED_DIR);
+        (self.records != self.run_dir).then(|| dir.join(name))
+    }
+
     pub fn new(
         run_dir: PathBuf,
+        records: PathBuf,
         markers: Vec<String>,
         board: Arc<StatusBoard>,
         idle: Arc<Idle>,
     ) -> Arc<Self> {
         Arc::new(Self {
             run_dir,
+            records,
             markers,
             board,
             idle,
@@ -193,7 +202,9 @@ impl Projects {
             guest_dir: spec.guest_path,
             ignore: spec.ignore,
             markers,
-            state_file: self.run_dir.join(format!("sync-{}.json", spec.name)),
+            state_file: self
+                .records
+                .join(anclav_vmm_protocol::sync_state_file(&spec.name)),
             binding: spec.binding,
             limits: Limits {
                 max_file: spec.limits.max_file,
@@ -201,6 +212,7 @@ impl Projects {
                 min_free: spec.limits.min_free,
             },
             keep_git_identity: spec.keep_git_identity,
+            unsynced_marker: self.unsynced_marker(&spec.name),
         };
         let socket = self.run_dir.join(SYNC_SOCKET);
         let board = Arc::clone(&self.board);
@@ -266,14 +278,7 @@ impl Projects {
     /// The guest's version of a project's file waiting for review.
     pub fn look(&self, project: &str, path: &str) -> Result<GuestVersion, String> {
         let seen = self.ask(project, |done| Wake::Look(path.to_owned(), done))?;
-        let text = (seen.size <= seen.head.len() as u64)
-            .then(|| String::from_utf8(seen.head).ok())
-            .flatten();
-        Ok(GuestVersion {
-            hash: seen.hash.to_string(),
-            size: seen.size,
-            text,
-        })
+        Ok(GuestVersion::seen(seen.hash.to_string(), seen.size, seen.head))
     }
 
     /// Sends a project's sync loop an ask and waits for its answer.
@@ -350,19 +355,6 @@ fn reported(name: &str, s: &Status) -> ProjectStatus {
     }
 }
 
-/// A sync's stop as the code the app words.
-fn fault(stop: &Stop) -> Fault {
-    match stop {
-        Stop::TooLarge { limit_gib } => Fault::TooLarge {
-            limit_gib: *limit_gib,
-        },
-        Stop::DiskNearlyFull => Fault::DiskNearlyFull,
-        Stop::BothChanged { path } => Fault::BothChanged { path: path.clone() },
-        Stop::Unreachable(_) => Fault::SyncUnreachable,
-        Stop::Broke(_) => Fault::SyncBroke,
-    }
-}
-
 /// A project whose sync does not run at all; `detail`: the log's English.
 fn failed(name: &str, fault: Fault, detail: &str) -> ProjectStatus {
     let mut status = reported(name, &Status::default());
@@ -382,6 +374,10 @@ fn starting(name: &str) -> ProjectStatus {
         report: None,
     }
 }
+
+#[path = "projects_fault.rs"]
+mod fault;
+use fault::fault;
 
 #[cfg(test)]
 #[path = "projects_tests.rs"]

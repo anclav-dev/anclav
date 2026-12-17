@@ -133,7 +133,9 @@ describe('dynamic exit label localization', () => {
     assert.equal(trigger.textContent?.trim(), 'Офлайн')
 
     await userClick(trigger)
-    for (const expected of Object.values(EXPECTED.ru)) {
+    // HTTP and SOCKS5 are one «Proxy» there, picked from the proxy list.
+    const shown = Object.entries(EXPECTED.ru).filter(([kind]) => kind !== 'socks5' && kind !== 'http').map(([, word]) => word)
+    for (const expected of [...shown, 'Прокси (HTTP / SOCKS5)']) {
       assert.ok(screen.getAllByText(expected).length >= 1, `dropdown should show ${expected}`)
     }
   })

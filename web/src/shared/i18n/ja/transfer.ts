@@ -57,7 +57,7 @@ export const jaTransfer: Record<string, string> = {
   'Offline (configure network later)': 'オフライン（後でネットワーク設定）',
   'Defaults to the primary domain if left blank.': '空欄の場合はメインドメインが使用されます。',
   'Pick a saved proxy from your Proxy Library or start offline.': 'プロキシライブラリから保存済みプロキシを選ぶか、オフラインで開始してください。',
-  'Isolated Browser ON': '隔離ブラウザ ON',
+  'Browser ON': 'ブラウザ ON',
   'Device Identity ON': 'デバイスアイデンティティ ON',
   'Matched browser settings': '一致するブラウザ設定',
   'Creates the profile, starts its machine, and imports the selected cookies once ready.': 'プロファイルを作成してマシンを起動し、準備ができ次第選択した Cookie をインポートします。',

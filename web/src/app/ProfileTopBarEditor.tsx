@@ -8,6 +8,7 @@ import { api, type ProfileDetail } from '~/shared/api'
 import { t } from '~/shared/i18n'
 import { Button } from '~/shared/ui/button'
 import { showError } from '~/shared/ui/error-toast'
+import { Hint } from '~/shared/ui/hint'
 
 /** Lazy `ProfileDetail` loader fetched only when opening `ConnectEditorDialog`. */
 export function ConnectDialogHost({ profileId, open, onClose, onOpenProviders }: {
@@ -51,6 +52,7 @@ export function EditorPrimaryButton({ onOpenConnectDialog }: {
   onOpenConnectDialog: () => void
 }) {
   return (
+    <Hint side="bottom" text={t('Open this machine\'s projects in an editor or AI app on your computer')}>
     <Button
       data-editor-cta
       size="xs"
@@ -61,5 +63,6 @@ export function EditorPrimaryButton({ onOpenConnectDialog }: {
       <UnplugIcon aria-hidden />
       <span>{t('Connect app')}</span>
     </Button>
+    </Hint>
   )
 }

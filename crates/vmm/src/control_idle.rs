@@ -27,15 +27,19 @@ impl OnIdle for Unused {
         }
     }
 
-    fn sleep_browser(&self) {
-        let _ = self.machine.link.browser(BrowserCommand::Close);
+    fn sleep_browser(&self, unused: Duration) {
+        // Closed for going unused only when it was asked to close; the guest's
+        // «stopped» keeps the reason.
+        if self.machine.link.browser(BrowserCommand::Close) {
+            self.machine.board.set_browser_asleep(unused);
+        }
     }
 
     fn stop(&self) -> bool {
         match stop_machine(&self.machine, self.shutdown.as_deref(), true) {
             Ok(()) => true,
             Err(e) => {
-                eprintln!("anclav-vmm: stop an unused machine: {e}");
+                crate::diag::diag!("stop an unused machine: {e}");
                 false
             }
         }
@@ -47,6 +51,10 @@ impl OnIdle for Unused {
 
     fn activity_changed(&self, active: bool) {
         self.machine.book.busy(active);
+    }
+
+    fn host_slept(&self) {
+        self.machine.link.set_clock();
     }
 }
 

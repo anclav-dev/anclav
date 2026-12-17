@@ -6,16 +6,16 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, TryLockE
 use std::time::{Duration, Instant};
 
 use anclav_domain::{
-    ExitAddress, Fault, IdleStatus, InstallProgress, PinMismatch, PinMode, PortStatus, SyncReport,
+    ExitAddress, Fault, IdleStatus, InstallProgress, PROGRESS_EVERY, PinMismatch, PinMode, PortStatus,
+    SyncReport,
 };
-use anclav_guest_protocol::BrowserState;
 use anclav_net::ExitReport;
 use anclav_vmm_protocol::{CONTROL_VERSION, Phase, ProjectStatus, VmStatus, write_json_atomic};
 
 #[derive(Debug)]
 pub struct StatusBoard {
     started: Instant,
-    file: PathBuf,
+    file: Mirror,
     state: Mutex<VmStatus>,
     changed: Condvar,
     /// Each project's last report with every path.
@@ -24,6 +24,24 @@ pub struct StatusBoard {
     /// status file (the exit's public address stays off the disk).
     located: Mutex<Option<ExitAddress>>,
     found: Condvar,
+    /// When an install's progress last reached the status file.
+    progress_mirrored: Mutex<Option<Instant>>,
+    /// The browser's open tabs: in memory only (`status_browser`).
+    tabs: Mutex<browser::TabsKept>,
+}
+
+/// A text the guest wrote (a failure's reason) is cut to this many bytes before
+/// the status keeps it: the status file is rewritten whole on every change, and
+/// the control socket's answer must stay far below a line's limit.
+pub const GUEST_TEXT_MAX: usize = 4 * 1024;
+
+/// `text` cut to [`GUEST_TEXT_MAX`] on a character boundary.
+fn guest_text(text: &str) -> String {
+    let mut end = text.len().min(GUEST_TEXT_MAX);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    text[..end].to_owned()
 }
 
 impl StatusBoard {
@@ -47,16 +65,20 @@ impl StatusBoard {
             memory_given_back: 0,
             ports: vec![],
             idle: None,
+            browser_tabs: 0,
+            browser_unused_ms: None,
         };
         let _ = write_json_atomic(&file, &status);
         Self {
             started: Instant::now(),
-            file,
+            file: Mirror::new(file),
             state: Mutex::new(status),
             changed: Condvar::new(),
             reports: Mutex::new(HashMap::new()),
             located: Mutex::new(None),
             found: Condvar::new(),
+            progress_mirrored: Mutex::new(None),
+            tabs: Mutex::default(),
         }
     }
 
@@ -90,9 +112,9 @@ impl StatusBoard {
         if s.pin_mismatch.is_some() {
             let mut disk = s.clone();
             disk.pin_mismatch = None;
-            let _ = write_json_atomic(&self.file, &disk);
+            self.file.write(&disk);
         } else {
-            let _ = write_json_atomic(&self.file, s);
+            self.file.write(s);
         }
     }
 
@@ -146,11 +168,26 @@ impl StatusBoard {
         self.mirror(&s);
     }
 
-    /// The browser's state, without changing the phase.
-    /// How the install that runs stands (`None`: it ended).
+    /// How the install that runs stands (`None`: it ended). The guest says it a
+    /// few times a second at most, but nothing makes it: progress within one
+    /// install reaches the status file at most every [`PROGRESS_EVERY`] (its start
+    /// and end always do; the control socket always has the latest).
     pub fn set_install(&self, progress: Option<InstallProgress>) {
         let mut s = self.lock();
+        if s.install == progress {
+            return;
+        }
+        let tick = s.install.is_some() && progress.is_some();
         s.install = progress;
+        let mut mirrored = self
+            .progress_mirrored
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let now = Instant::now();
+        if tick && mirrored.is_some_and(|at| now.duration_since(at) < PROGRESS_EVERY) {
+            return;
+        }
+        *mirrored = Some(now);
         self.mirror(&s);
     }
 
@@ -158,12 +195,6 @@ impl StatusBoard {
     pub fn count_given_back(&self) {
         let mut s = self.lock();
         s.memory_given_back = s.memory_given_back.saturating_add(1);
-        self.mirror(&s);
-    }
-
-    pub fn set_browser(&self, state: BrowserState) {
-        let mut s = self.lock();
-        s.browser = Some(state);
         self.mirror(&s);
     }
 
@@ -187,16 +218,6 @@ impl StatusBoard {
         }
         s.idle = idle;
         self.mirror(&s);
-    }
-
-    /// A failure the browser reported before is not this ask's: until the agent
-    /// says how it stands now, nothing is known.
-    pub fn forget_browser_failure(&self) {
-        let mut s = self.lock();
-        if matches!(s.browser, Some(BrowserState::Failed { .. })) {
-            s.browser = None;
-            self.mirror(&s);
-        }
     }
 
     /// A project's sync state (added, or replaced); `None` forgets the project.
@@ -237,6 +258,12 @@ impl StatusBoard {
         self.set(Phase::Failed, |s| failed(s, fault, detail));
     }
 
+    /// Writes the latest status now: the process is about to end (a stop, a
+    /// failed start), and a paced write would end with it.
+    pub fn flush(&self) {
+        self.file.flush();
+    }
+
     /// For the panic hook: never waits, since the panicking thread may hold the lock.
     fn try_fail(&self, detail: &str) {
         let mut s = match self.state.try_lock() {
@@ -248,6 +275,8 @@ impl StatusBoard {
             failed(s, Fault::Crashed, detail);
         });
         self.mirror(&s);
+        // The panic may end the process.
+        self.file.try_flush();
         self.changed.notify_all();
     }
 
@@ -295,7 +324,7 @@ const fn stop_at_shifted(a: Option<u64>, b: Option<u64>) -> bool {
 }
 
 fn failed(s: &mut VmStatus, fault: Fault, detail: &str) {
-    s.error = Some(detail.to_owned());
+    s.error = Some(guest_text(detail));
     s.fault = Some(fault);
 }
 
@@ -327,6 +356,12 @@ pub fn report_panics(board: &Arc<StatusBoard>) {
         previous(info);
     }));
 }
+
+#[path = "status_browser.rs"]
+mod browser;
+#[path = "status_mirror.rs"]
+mod mirror;
+use mirror::Mirror;
 
 #[cfg(test)]
 #[path = "status_tests.rs"]

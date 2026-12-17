@@ -1,38 +1,43 @@
-//! Hardened read-only `sqlite3` queries for `OpenCode` v2.2+ `opencode.db`.
+//! Read-only queries on `OpenCode` v2.2+ `opencode.db` with the `SQLite` built
+//! into the app (`rusqlite`, the same build arti uses), never a `sqlite3`
+//! program from the system.
 //!
-//! Verifies the database path is a regular file with `O_NOFOLLOW`, opens it
-//! via read-only `SQLite` URI (`?mode=ro`) with `PRAGMA trusted_schema = OFF;`,
-//! `PRAGMA query_only = ON;`, and `.timeout 500`, enforces a strict 3-second
-//! wall-clock deadline and 512 KiB stdout cap, wipes stdout buffers with
-//! `Zeroizing`, and validates all integration IDs against a strict ASCII
-//! allowlist before constructing any catalog lookup.
+//! The path must be a regular file, not a link to one (`O_NOFOLLOW`). It is
+//! opened read-only through a `mode=ro` URI with
+//! `trusted_schema = OFF` and `query_only = ON`, so nothing is ever written
+//! to the person's database. Not `immutable=1`: `OpenCode` keeps it in WAL
+//! mode, and an immutable open would skip what is still in `-wal` (recently
+//! added keys); a WAL reader takes no lock a writer waits on. A lock held by
+//! another program is waited out for at most 500 ms, and every query is cut
+//! off after 3 seconds. Ids are bound as parameters and checked against an
+//! ASCII allowlist; rows, models and field sizes are capped.
 
 use std::collections::BTreeMap;
 use std::fs::File;
-use std::io::{Read, Write};
+use std::os::unix::fs::MetadataExt as _;
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
-use std::sync::mpsc;
-use std::thread;
 use std::time::{Duration, Instant};
 
 use anclav_domain::ModelId;
+use rusqlite::{Connection, OpenFlags, Row, params};
 use rustix::fs::{Mode, OFlags, open as open_fd};
 use serde_json::Value;
 use zeroize::Zeroizing;
 
-/// Maximum stdout bytes accepted from a single read-only `sqlite3` query (512 KiB).
-const MAX_SQLITE_STDOUT_BYTES: usize = 512 * 1024;
-/// Strict wall-clock deadline for a single read-only `sqlite3` query.
+/// How long a lock held by another program (`OpenCode` writing) is waited out.
+const SQLITE_BUSY_TIMEOUT: Duration = Duration::from_millis(500);
+/// Strict wall-clock deadline for a single read-only query.
 const SQLITE_WALL_TIMEOUT: Duration = Duration::from_secs(3);
-/// Poll interval while waiting for the child process to exit after stdout EOF.
-const CHILD_WAIT_POLL: Duration = Duration::from_millis(10);
+/// `SQLite` virtual-machine steps between deadline checks.
+const DEADLINE_CHECK_STEPS: i32 = 10_000;
 /// Maximum number of active credentials inspected from `opencode.db`.
 const MAX_CREDENTIALS: usize = 64;
 /// Maximum integration id length accepted in catalog lookups.
 const MAX_INTEGRATION_ID_LEN: usize = 64;
 /// Maximum model preview count per provider.
 const MAX_MODELS_PREVIEW: usize = 64;
+/// Largest text value taken from a row (a credential's JSON, a model list).
+const MAX_FIELD_BYTES: usize = 64 * 1024;
 
 #[derive(Debug, Default)]
 pub(super) struct CatalogEntry {
@@ -83,36 +88,55 @@ pub(super) fn extract_credential_key(val: &Value) -> Option<Zeroizing<String>> {
 }
 
 pub(super) fn read_opencode_db_credentials(db_path: &Path) -> Vec<CredentialRow> {
-    let sql = format!(
-        "SELECT integration_id, label, value FROM credential WHERE active = 1 LIMIT {MAX_CREDENTIALS};"
-    );
-    let Some(stdout) = run_sqlite_readonly_json(db_path, &sql) else {
+    let Some(conn) = open_readonly(db_path) else {
         return Vec::new();
     };
-    let Ok(Value::Array(rows)) = serde_json::from_str::<Value>(stdout.trim()) else {
-        return Vec::new();
-    };
-    let mut out = Vec::new();
-    for row in rows {
-        let Some(obj) = row.as_object() else { continue };
-        let Some(integration_id) = obj.get("integration_id").and_then(Value::as_str) else {
-            continue;
-        };
-        if !is_valid_integration_id(integration_id) {
-            continue;
-        }
-        let label = obj.get("label").and_then(Value::as_str).map(ToOwned::to_owned);
-        let Some(raw_key) = obj.get("value").and_then(extract_credential_key) else {
-            continue;
-        };
-        out.push(CredentialRow {
-            integration_id: integration_id.to_owned(),
-            label,
-            raw_key,
-        });
-    }
-    out
+    let limit = i64::try_from(MAX_CREDENTIALS).unwrap_or(i64::MAX);
+    query_rows(
+        &conn,
+        "SELECT integration_id, label, value FROM credential WHERE active = 1 LIMIT ?1",
+        params![limit],
+        |row| {
+            let integration_id = text_column(row, 0)?;
+            if !is_valid_integration_id(&integration_id) {
+                return None;
+            }
+            let value = Zeroizing::new(text_column(row, 2)?);
+            let parsed = serde_json::from_str::<Value>(&value).ok()?;
+            Some(CredentialRow {
+                raw_key: extract_credential_key(&parsed)?,
+                label: text_column(row, 1),
+                integration_id,
+            })
+        },
+    )
 }
+
+/// The newest models.dev catalog `OpenCode` cached, one row per known id.
+const CATALOG_SQL: &str = "\
+    WITH catalog(body) AS (\
+      SELECT CASE \
+        WHEN json_type(value, '$.body') = 'text' THEN json(json_extract(value, '$.body')) \
+        ELSE json_extract(value, '$.body') \
+      END \
+      FROM kv WHERE key LIKE 'models-dev:%:catalog' ORDER BY key DESC LIMIT 1\
+    ), \
+    ids(id) AS (SELECT value FROM json_each(?1)), \
+    entries(id, p) AS (\
+      SELECT ids.id, json_extract(catalog.body, '$.\"' || ids.id || '\"') FROM ids, catalog\
+    ) \
+    SELECT id, \
+      json_extract(p, '$.name'), \
+      json_extract(p, '$.env'), \
+      json_extract(p, '$.api'), \
+      CASE \
+        WHEN json_type(p, '$.models') = 'object' THEN (\
+          SELECT json_group_array(key) FROM (SELECT key FROM json_each(p, '$.models') LIMIT ?2)) \
+        WHEN json_type(p, '$.models') = 'array' THEN (\
+          SELECT json_group_array(value) FROM (SELECT value FROM json_each(p, '$.models') LIMIT ?2)) \
+        ELSE '[]' \
+      END \
+    FROM entries WHERE p IS NOT NULL";
 
 pub(super) fn query_models_dev_catalog(db_path: &Path, ids: &[String]) -> BTreeMap<String, CatalogEntry> {
     let valid_ids: Vec<&str> = ids
@@ -124,192 +148,99 @@ pub(super) fn query_models_dev_catalog(db_path: &Path, ids: &[String]) -> BTreeM
     if valid_ids.is_empty() {
         return BTreeMap::new();
     }
-    let values_clause = valid_ids
-        .iter()
-        .map(|id| format!("('{id}')"))
-        .collect::<Vec<_>>()
-        .join(", ");
-    let sql = format!(
-        "WITH catalog(body) AS (\
-           SELECT CASE \
-             WHEN json_type(value, '$.body') = 'text' THEN json(json_extract(value, '$.body')) \
-             ELSE json_extract(value, '$.body') \
-           END \
-           FROM kv WHERE key LIKE 'models-dev:%:catalog' ORDER BY key DESC LIMIT 1\
-         ), \
-         ids(id) AS (VALUES {values_clause}), \
-         entries(id, p) AS (\
-           SELECT ids.id, json_extract(catalog.body, '$.\"' || ids.id || '\"') \
-           FROM ids, catalog\
-         ) \
-         SELECT \
-           id, \
-           json_extract(p, '$.name') AS name, \
-           json_extract(p, '$.env') AS env, \
-           json_extract(p, '$.api') AS api, \
-           CASE \
-             WHEN json_type(p, '$.models') = 'object' THEN (\
-               SELECT json_group_array(key) FROM (SELECT key FROM json_each(p, '$.models') LIMIT {MAX_MODELS_PREVIEW})\
-             ) \
-             WHEN json_type(p, '$.models') = 'array' THEN (\
-               SELECT json_group_array(value) FROM (SELECT value FROM json_each(p, '$.models') LIMIT {MAX_MODELS_PREVIEW})\
-             ) \
-             ELSE '[]' \
-           END AS models \
-         FROM entries WHERE p IS NOT NULL;"
-    );
-    let Some(stdout) = run_sqlite_readonly_json(db_path, &sql) else {
+    let Some(conn) = open_readonly(db_path) else {
         return BTreeMap::new();
     };
-    let Ok(Value::Array(rows)) = serde_json::from_str::<Value>(stdout.trim()) else {
+    let Ok(ids_json) = serde_json::to_string(&valid_ids) else {
         return BTreeMap::new();
     };
-    let mut map = BTreeMap::new();
-    for row in rows {
-        let Some(obj) = row.as_object() else { continue };
-        let Some(id) = obj.get("id").and_then(Value::as_str) else {
-            continue;
-        };
-        let name = obj.get("name").and_then(Value::as_str).map(ToOwned::to_owned);
-        let api = obj.get("api").and_then(Value::as_str).map(ToOwned::to_owned);
-        let env = parse_string_list_field(obj.get("env"));
-        let models = parse_string_list_field(obj.get("models"))
+    let models_limit = i64::try_from(MAX_MODELS_PREVIEW).unwrap_or(i64::MAX);
+    let rows = query_rows(&conn, CATALOG_SQL, params![ids_json, models_limit], |row| {
+        let id = text_column(row, 0)?;
+        let models = string_list(text_column(row, 4).as_deref())
             .into_iter()
             .filter_map(|m| ModelId::try_from(m.trim().to_owned()).ok())
             .map(|m| m.as_str().to_owned())
             .take(MAX_MODELS_PREVIEW)
             .collect();
-        map.insert(
-            id.to_owned(),
-            CatalogEntry {
-                name,
-                env,
-                api,
-                models,
-            },
-        );
-    }
-    map
+        let entry = CatalogEntry {
+            name: text_column(row, 1),
+            env: string_list(text_column(row, 2).as_deref()),
+            api: text_column(row, 3),
+            models,
+        };
+        Some((id, entry))
+    });
+    rows.into_iter().collect()
 }
 
-fn parse_string_list_field(val: Option<&Value>) -> Vec<String> {
-    let parsed_owned;
-    let arr = match val {
-        Some(Value::Array(a)) => a,
-        Some(Value::String(s)) => {
-            let Ok(v) = serde_json::from_str::<Value>(s) else {
-                return Vec::new();
-            };
-            parsed_owned = v;
-            let Some(a) = parsed_owned.as_array() else {
-                return Vec::new();
-            };
-            a
-        }
-        _ => return Vec::new(),
+/// A JSON array of strings (as `json_extract` returns one) as its strings.
+fn string_list(json_text: Option<&str>) -> Vec<String> {
+    let Some(Value::Array(items)) = json_text.and_then(|t| serde_json::from_str(t).ok()) else {
+        return Vec::new();
     };
-    arr.iter()
+    items
+        .iter()
         .filter_map(Value::as_str)
         .map(ToOwned::to_owned)
         .collect()
 }
 
-fn kill_and_reap(child: &mut Child) {
-    let _ = child.kill();
-    let _ = child.wait();
+/// A text column, `None` when it is NULL, another type, or over the size cap.
+fn text_column(row: &Row<'_>, idx: usize) -> Option<String> {
+    let text = row.get_ref(idx).ok()?.as_str().ok()?;
+    (text.len() <= MAX_FIELD_BYTES).then(|| text.to_owned())
 }
 
-/// Verifies `db_path` is a regular file (refusing symlinks/FIFOs via `O_NOFOLLOW`),
-/// then spawns read-only `sqlite3` with WAL-safe URI mode, `trusted_schema = OFF`,
-/// a 3-second wall-clock timeout, bounded stdout, and zeroized byte handling.
-fn run_sqlite_readonly_json(db_path: &Path, sql: &str) -> Option<Zeroizing<String>> {
+/// Runs `sql` and keeps the rows `read` takes; a failed query reads as none.
+fn query_rows<T>(
+    conn: &Connection,
+    sql: &str,
+    params: impl rusqlite::Params,
+    mut read: impl FnMut(&Row<'_>) -> Option<T>,
+) -> Vec<T> {
+    let Ok(mut stmt) = conn.prepare(sql) else {
+        return Vec::new();
+    };
+    let Ok(mut rows) = stmt.query(params) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    while let Ok(Some(row)) = rows.next() {
+        if let Some(item) = read(row) {
+            out.push(item);
+        }
+    }
+    out
+}
+
+/// Opens `db_path` read-only once it is known to be a regular file (refusing
+/// symlinks and FIFOs), with the guards described in the module docs. `SQLite`
+/// opens the path again, so the file there afterwards must still be the one
+/// checked (same device and inode): a link swapped in meanwhile is refused.
+fn open_readonly(db_path: &Path) -> Option<Connection> {
     let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
-    let fd = open_fd(db_path, flags, Mode::empty()).ok()?;
-    let file = File::from(fd);
-    if !file.metadata().ok()?.is_file() {
+    let checked_file = File::from(open_fd(db_path, flags, Mode::empty()).ok()?);
+    let checked = checked_file.metadata().ok()?;
+    if !checked.is_file() {
         return None;
     }
-    drop(file);
-
     let uri = sqlite_readonly_uri(db_path)?;
-    let bin = if Path::new("/usr/bin/sqlite3").is_file() {
-        "/usr/bin/sqlite3"
-    } else {
-        "sqlite3"
-    };
-    let mut child = Command::new(bin)
-        .args(["-bail", "-readonly", "-json"])
-        .arg(&uri)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
-
-    let script = format!(".timeout 500\nPRAGMA trusted_schema = OFF;\nPRAGMA query_only = ON;\n{sql}\n");
-    if let Some(mut stdin) = child.stdin.take()
-        && stdin.write_all(script.as_bytes()).is_err()
-    {
-        kill_and_reap(&mut child);
+    let open =
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+    let conn = Connection::open_with_flags(uri, open).ok()?;
+    let now = std::fs::symlink_metadata(db_path).ok()?;
+    drop(checked_file);
+    if !now.is_file() || (now.dev(), now.ino()) != (checked.dev(), checked.ino()) {
         return None;
     }
-
-    let Some(stdout) = child.stdout.take() else {
-        kill_and_reap(&mut child);
-        return None;
-    };
-    let (tx, rx) = mpsc::channel();
-    let reader = thread::spawn(move || {
-        let mut buf = Zeroizing::new(Vec::new());
-        let limit = (MAX_SQLITE_STDOUT_BYTES + 1) as u64;
-        let res = stdout.take(limit).read_to_end(&mut buf).map(|_| buf);
-        let _ = tx.send(res);
-    });
-
+    conn.busy_timeout(SQLITE_BUSY_TIMEOUT).ok()?;
+    conn.pragma_update(None, "trusted_schema", false).ok()?;
+    conn.pragma_update(None, "query_only", true).ok()?;
     let deadline = Instant::now() + SQLITE_WALL_TIMEOUT;
-    let Ok(Ok(mut buf)) = rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) else {
-        kill_and_reap(&mut child);
-        let _ = reader.join();
-        return None;
-    };
-    let _ = reader.join();
-
-    if buf.len() > MAX_SQLITE_STDOUT_BYTES {
-        kill_and_reap(&mut child);
-        return None;
-    }
-    let status = wait_child_until(&mut child, deadline)?;
-    if !status.success() {
-        return None;
-    }
-
-    let raw = std::mem::take(&mut *buf);
-    match String::from_utf8(raw) {
-        Ok(text) => Some(Zeroizing::new(text)),
-        Err(err) => {
-            let _wipe = Zeroizing::new(err.into_bytes());
-            None
-        }
-    }
-}
-
-fn wait_child_until(child: &mut Child, deadline: Instant) -> Option<std::process::ExitStatus> {
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => return Some(status),
-            Ok(None) => {
-                if Instant::now() >= deadline {
-                    kill_and_reap(child);
-                    return None;
-                }
-                thread::sleep(CHILD_WAIT_POLL);
-            }
-            Err(_) => {
-                kill_and_reap(child);
-                return None;
-            }
-        }
-    }
+    conn.progress_handler(DEADLINE_CHECK_STEPS, Some(move || Instant::now() >= deadline))
+        .ok()?;
+    Some(conn)
 }
 
 pub(crate) fn sqlite_readonly_uri(path: &Path) -> Option<String> {

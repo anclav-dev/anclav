@@ -1,6 +1,7 @@
 //! Emergency "Panic Lock All" use case: immediately stops all running local VMs
 //! and detaches every mounted local encrypted container (including containers
-//! left mounted for already-stopped profiles).
+//! left mounted for already-stopped profiles, and one an interrupted encryption
+//! left attached to a profile not marked encrypted yet).
 
 use std::collections::HashSet;
 use std::sync::Mutex;
@@ -46,7 +47,7 @@ where
 
     let was_mounted: HashSet<ProfileId> = local
         .iter()
-        .filter(|p| p.encrypted && crypt.is_mounted(&p.id))
+        .filter(|p| crypt.is_mounted(&p.id))
         .map(|p| p.id.clone())
         .collect();
 
@@ -88,33 +89,64 @@ where
         }
     }
 
-    for profile in local.iter().filter(|p| p.encrypted) {
-        if crypt.is_mounted(&profile.id) {
-            let _lock = match profiles.lock(&profile.id) {
-                Ok(lock) => lock,
-                Err(e) => {
-                    outcome.errors.push(format!("{}: {e}", profile.name));
-                    continue;
-                }
-            };
-            match runtime.status(&profile.id) {
-                Ok(RuntimeStatus::Stopped { .. }) => match crypt.detach(&profile.id) {
-                    Ok(()) => outcome.locked_containers += 1,
-                    Err(e) => outcome.errors.push(format!("{}: {e}", profile.name)),
-                },
-                Ok(RuntimeStatus::Running { .. }) => outcome.errors.push(format!(
-                    "{}: machine is still running; encrypted container kept mounted",
-                    profile.name
-                )),
-                Err(e) => outcome.errors.push(format!("{}: {e}", profile.name)),
+    // Every attached container, its profile's flag aside: one an encryption cut
+    // short left attached belongs to a profile not marked encrypted yet. Never
+    // waiting for a profile's lock, the free ones first: a profile a step holds
+    // (an encryption, a clone, a start) may keep it for minutes.
+    let mut busy: Vec<&Profile> = Vec::new();
+    for profile in &local {
+        if !crypt.is_mounted(&profile.id) {
+            if was_mounted.contains(&profile.id) {
+                // Detached during VM shutdown (e.g. by the runtime exit hook).
+                outcome.locked_containers += 1;
             }
-        } else if was_mounted.contains(&profile.id) {
-            // Detached during VM shutdown (e.g. by the runtime exit hook).
-            outcome.locked_containers += 1;
+            continue;
+        }
+        match profiles.try_lock(&profile.id) {
+            Ok(Some(_lock)) => detach_stopped(profile, runtime, crypt, &mut outcome),
+            Ok(None) => busy.push(profile),
+            Err(e) => outcome.errors.push(format!("{}: {e}", profile.name)),
+        }
+    }
+    for profile in busy {
+        if profile.encrypted {
+            outcome.errors.push(format!(
+                "{}: busy (starting or being copied); its encrypted container stays mounted",
+                profile.name
+            ));
+        } else {
+            // An encryption under way: its copy fails and is undone, and the
+            // plain disk it copies from is untouched.
+            detach_stopped(profile, runtime, crypt, &mut outcome);
         }
     }
 
     Ok(outcome)
+}
+
+/// Detaches `profile`'s container when its machine is stopped (and it is still
+/// attached: a step that let it go meanwhile counts as locked).
+fn detach_stopped(
+    profile: &Profile,
+    runtime: &impl MachineRuntime,
+    crypt: &dyn LocalCrypt,
+    outcome: &mut PanicLockOutcome,
+) {
+    if !crypt.is_mounted(&profile.id) {
+        outcome.locked_containers += 1;
+        return;
+    }
+    match runtime.status(&profile.id) {
+        Ok(RuntimeStatus::Stopped { .. }) => match crypt.detach(&profile.id) {
+            Ok(()) => outcome.locked_containers += 1,
+            Err(e) => outcome.errors.push(format!("{}: {e}", profile.name)),
+        },
+        Ok(RuntimeStatus::Running { .. }) => outcome.errors.push(format!(
+            "{}: machine is still running; encrypted container kept mounted",
+            profile.name
+        )),
+        Err(e) => outcome.errors.push(format!("{}: {e}", profile.name)),
+    }
 }
 
 #[cfg(test)]

@@ -8,6 +8,7 @@ import { useCallback, useSyncExternalStore } from 'react'
 import { api, CoreError, errorMessage, type MachineError, type ProfileState, type ProfileSummary } from './api'
 import { t } from './i18n'
 import { showFailure } from './failure-toast'
+import { clearStopNoticesForActive } from './stop-notice-store'
 import { showError } from './ui/error-toast'
 
 export type ProfilesState =
@@ -38,6 +39,7 @@ function sameValue(a: unknown, b: unknown): boolean {
 
 function set(next: ProfilesState) {
   if (next.status === 'ready') {
+    clearStopNoticesForActive(next.profiles)
     const nextById = new Map<string, ProfileSummary>()
     const nextProfiles = next.profiles.map(p => {
       const prev = byId.get(p.id)

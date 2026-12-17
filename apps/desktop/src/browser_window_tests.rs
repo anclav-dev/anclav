@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use super::close::{AfterClose, after_close};
 use super::{BrowserWindows, label, profile_of};
 
 #[test]
@@ -104,4 +105,17 @@ fn concurrent_closes_for_the_same_profile_are_refcounted() {
     windows.closed("work");
     waited.recv_timeout(Duration::from_secs(5)).unwrap();
     assert!(!windows.has_closing());
+}
+
+#[test]
+fn closing_a_standalone_browser_window_docks_a_running_browser_back_and_nothing_else() {
+    // The person's close (its «✕», the system's close button, ⌘W) of a running browser: back into the app.
+    assert_eq!(after_close(false, true, true), AfterClose::Redock);
+    // A browser that no longer runs (quit inside, crashed, machine stopped): it just goes.
+    assert_eq!(after_close(false, true, false), AfterClose::End);
+    // Put away with «–», docked on purpose, or ended on purpose: nothing more to do.
+    assert_eq!(after_close(true, true, true), AfterClose::Keep);
+    assert_eq!(after_close(true, false, true), AfterClose::Keep);
+    // Nothing to dock into: it closes in its machine rather than run unseen.
+    assert_eq!(after_close(false, false, true), AfterClose::End);
 }

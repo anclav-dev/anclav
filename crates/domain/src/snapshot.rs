@@ -8,6 +8,9 @@ use rand::Rng;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::civil_time::UtcDateTime;
+use crate::hex_util::random_hex;
+
 /// Maximum length in bytes of a validated [`SnapshotId`].
 pub const SNAPSHOT_ID_MAX_LEN: usize = 64;
 /// Maximum length in Unicode scalar values of a snapshot's display name.
@@ -16,12 +19,6 @@ pub const SNAPSHOT_NAME_MAX_LEN: usize = 80;
 pub const SNAPSHOTS_MAX_PER_PROFILE: usize = 20;
 /// Random hex suffix length for generated snapshot identifiers.
 const GENERATED_SUFFIX_HEX_LEN: usize = 8;
-/// Seconds in one UTC calendar day.
-const SECS_PER_DAY: u64 = 86_400;
-/// Seconds in one hour.
-const SECS_PER_HOUR: u64 = 3_600;
-/// Seconds in one minute.
-const SECS_PER_MIN: u64 = 60;
 
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
 pub enum SnapshotError {
@@ -56,11 +53,7 @@ pub struct SnapshotId(String);
 impl SnapshotId {
     /// Generates a unique timestamp-prefixed ASCII snapshot identifier.
     pub fn generate(created_at_secs: u64, rng: &mut impl Rng) -> Self {
-        const HEX: &[u8; 16] = b"0123456789abcdef";
-        let mut suffix = String::with_capacity(GENERATED_SUFFIX_HEX_LEN);
-        for _ in 0..GENERATED_SUFFIX_HEX_LEN {
-            suffix.push(char::from(HEX[rng.random_range(0..HEX.len())]));
-        }
+        let suffix = random_hex(rng, GENERATED_SUFFIX_HEX_LEN);
         Self(format!("s-{created_at_secs}-{suffix}"))
     }
 
@@ -127,28 +120,11 @@ pub fn validate_snapshot_name(raw: &str) -> Result<String, SnapshotError> {
 /// Produces a clean UTC timestamp label when the caller omits an explicit snapshot name.
 #[must_use]
 pub fn default_snapshot_name(unix_secs: u64) -> String {
-    let days = (unix_secs / SECS_PER_DAY).cast_signed();
-    let rem = unix_secs % SECS_PER_DAY;
-    let hour = rem / SECS_PER_HOUR;
-    let minute = (rem % SECS_PER_HOUR) / SECS_PER_MIN;
-    let (year, month, day) = civil_from_days(days);
-    format!("Snapshot {year:04}-{month:02}-{day:02} {hour:02}:{minute:02}")
-}
-
-/// Converts days since 1970-01-01 to `(year, month, day)` in the proleptic Gregorian calendar
-/// (Howard Hinnant's civil-from-days algorithm).
-fn civil_from_days(days: i64) -> (i64, u32, u32) {
-    let z = days + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = (z - era * 146_097).cast_unsigned();
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = yoe.cast_signed() + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = y + i64::from(m <= 2);
-    (year, u32::try_from(m).unwrap_or(1), u32::try_from(d).unwrap_or(1))
+    let dt = UtcDateTime::from_unix_u64(unix_secs);
+    format!(
+        "Snapshot {:04}-{:02}-{:02} {:02}:{:02}",
+        dt.year, dt.month, dt.day, dt.hour, dt.minute
+    )
 }
 
 /// Persisted metadata for a single local profile disk snapshot (`meta.json`).

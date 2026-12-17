@@ -4,17 +4,16 @@
 use std::num::NonZeroU16;
 
 use anclav_domain::{
-    EncryptionError, Exit, KeyName, Location, ProfileSecrets, Server, ServerError, ServerFacts, ServerHealth,
-    ServerHop, ServerHost, ServerId, ServerKey, ServerMode, ServerName, ServerSecrets, ServerUser, VaultId,
-    check_route, probe,
+    EncryptionError, EntryRoute, Exit, ExitSecrets, KeyName, Location, ProfileSecrets, PublicExit, Server,
+    ServerError, ServerHealth, ServerHost, ServerId, ServerKey, ServerMode, ServerName, ServerSecrets,
+    ServerUser, VaultId, check_route, check_via,
 };
 use rand::Rng;
 
 use crate::error::{AppError, StepExt};
-use crate::ports::{
-    HostKey, PortResult, ProfileStore, RemoteHost, SecretVault, ServerStore, ServerVault, Unreached,
-};
+use crate::ports::{HostKey, PortResult, ProfileStore, RemoteHost, SecretVault, ServerStore, ServerVault};
 use crate::profiles::{NewProfileOptions, ProfileService};
+use crate::server_claims::server_taken;
 
 /// Shared, as a composition root hands one secret store to several adapters.
 impl<T: SecretVault + ?Sized> SecretVault for std::sync::Arc<T> {
@@ -154,6 +153,8 @@ pub struct NewServer {
     /// How to reach it, chosen before the first connection: `System` is
     /// directly.
     pub route: Exit,
+    /// Another kept server to reach it through, in place of `route`.
+    pub via: Option<ServerId>,
 }
 
 #[derive(Debug)]
@@ -198,9 +199,13 @@ impl<P: ProfileStore, S: ServerStore, R: RemoteHost, K: ServerVault> ServersServ
         let name = ServerName::try_from(name)?;
         let user = ServerUser::try_from(new.user.trim())?;
         let port = NonZeroU16::new(new.port).ok_or(ServerError::Port)?;
-        let (route, route_secrets) = new.route.split();
+        let (mut route, mut route_secrets) = new.route.split();
         check_route(&route)?;
         let id = ServerId::generate(rng);
+        if let Some(via) = &new.via {
+            check_via(&id, via, &self.list()?)?;
+            (route, route_secrets) = (PublicExit::None, ExitSecrets::default());
+        }
         let mut secrets = ServerSecrets {
             key: None,
             route: route_secrets,
@@ -218,6 +223,7 @@ impl<P: ProfileStore, S: ServerStore, R: RemoteHost, K: ServerVault> ServersServ
             .step("keep the server's secrets in the Keychain")?;
         let mut server = Server::new(id, name, host, port, user, key);
         server.route = route;
+        server.via = new.via;
         self.servers.save(&server).step("save the server")?;
         Ok(server)
     }
@@ -236,62 +242,33 @@ impl<P: ProfileStore, S: ServerStore, R: RemoteHost, K: ServerVault> ServersServ
             })
     }
 
-    /// Another way to reach the server: its connection closes, the next one
-    /// goes the new way. The server is to be checked again.
+    /// Another way to reach the server (no longer through another server): it
+    /// is kept first, then the connection closes (and those of the servers
+    /// going through it), so the next one goes the new way. The server is to
+    /// be checked again.
     pub fn set_route(&self, id: &ServerId, route: &Exit) -> Result<Server, AppError> {
-        let mut server = self.get(id)?;
+        self.get(id)?;
         let (public, route_secrets) = route.split();
         check_route(&public)?;
-        self.remote.disconnect(id).step("close the connection")?;
         let mut secrets = self.vault.get(id).step("read the server's secrets")?;
         secrets.route = route_secrets;
         self.vault
             .set(id, &secrets)
             .step("keep the server's secrets in the Keychain")?;
-        server.route = public;
-        server.health = ServerHealth::Unchecked;
-        self.servers.save(&server).step("save the server")?;
-        Ok(server)
-    }
-
-    /// Logs in and reads what the server can do; the result is kept with it.
-    /// Not getting in is a result too (its health says why), not an error.
-    pub fn check(&self, id: &ServerId) -> Result<Server, AppError> {
-        let mut server = self.get(id)?;
-        let secrets = self.vault.get(id).step("read the server's secrets")?;
-        let probed = self.remote.connect(&server, &secrets).and_then(|()| {
-            self.remote
-                .exec(&server, "sh -s", probe(server.folder.as_ref()).as_bytes())
-        });
-        server.health = match probed {
-            Ok(ran) if ran.code == Some(0) => ServerHealth::Checked {
-                facts: ServerFacts::parse(&String::from_utf8_lossy(&ran.stdout)),
-            },
-            Ok(ran) => ServerHealth::Unreachable {
-                hop: ServerHop::Server,
-                reason: ran.stderr.trim().to_owned(),
-            },
-            Err(e) => match e.downcast::<Unreached>() {
-                Ok(why) => ServerHealth::Unreachable {
-                    hop: why.hop,
-                    reason: why.reason,
-                },
-                Err(e) => return Err(e).step("check the server"),
-            },
-        };
-        if let ServerHealth::Checked { facts } = &server.health {
-            server.arch = facts.arch();
-        }
-        self.servers.save(&server).step("save the server")?;
-        Ok(server)
+        let changed = self.change(id, |server| {
+            server.route = public.clone();
+            server.via = None;
+            server.health = ServerHealth::Unchecked;
+        })?;
+        // Only once the new route is kept: a connection opened meanwhile went the
+        // old way and is closed here (with those going through this server).
+        self.remote.disconnect(id).step("close the connection")?;
+        Ok(changed)
     }
 
     /// Whether machines that ran start again after the server rebooted.
     pub fn set_auto_start(&self, id: &ServerId, on: bool) -> Result<Server, AppError> {
-        let mut server = self.get(id)?;
-        server.auto_start = on;
-        self.servers.save(&server).step("save the server")?;
-        Ok(server)
+        self.change(id, |server| server.auto_start = on)
     }
 
     /// Where a new profile on server `id` lives using its default mode (`MicroVm`
@@ -323,24 +300,11 @@ impl<P: ProfileStore, S: ServerStore, R: RemoteHost, K: ServerVault> ServersServ
                 .default_mode()
                 .ok_or_else(|| AppError::ServerUnusable(server.name.to_string()))?,
         };
-        let existing: Vec<_> = self
-            .profiles
-            .list()
-            .step("read the profiles")?
-            .into_iter()
-            .filter(|p| p.location.server() == Some(&server.id))
-            .collect();
-        if mode.is_direct_host() {
-            if let Some(first) = existing.first() {
-                return Err(AppError::ServerDirectHostLimit {
-                    server: server.name.to_string(),
-                    existing: first.name.clone(),
-                });
-            }
-        } else if let Some(direct) = existing.iter().find(|p| p.is_direct_host()) {
+        let profiles = self.profiles.list().step("read the profiles")?;
+        if let Some(existing) = server_taken(&profiles, &server.id, mode.is_direct_host()) {
             return Err(AppError::ServerDirectHostLimit {
                 server: server.name.to_string(),
-                existing: direct.name.clone(),
+                existing: existing.name.clone(),
             });
         }
         Ok((Location::Server(server.id), mode))
@@ -356,10 +320,13 @@ impl<P: ProfileStore, S: ServerStore, R: RemoteHost, K: ServerVault> ServersServ
     }
 
     /// Forgets the server: its connection, its secrets, its record. Refused
-    /// while profiles live there.
-    pub fn remove(&self, id: &ServerId) -> Result<(), AppError> {
+    /// while profiles live there or use it as their entry hop (`default_entry`:
+    /// the settings' default entry).
+    pub fn remove(&self, id: &ServerId, default_entry: &EntryRoute) -> Result<(), AppError> {
         let server = self.get(id)?;
         self.refuse_in_use(&server)?;
+        self.refuse_entry_use(&server, default_entry)?;
+        self.refuse_via_use(&server)?;
         self.remote.disconnect(id).step("close the connection")?;
         self.vault
             .set(id, &ServerSecrets::default())

@@ -1,6 +1,6 @@
 /* Simplified Chinese for the profile's «Files» tab (ADR 0017). */
 export const zhFiles: Record<string, string> = {
-  'Files': '文件',
+  'Explorer': '资源管理器',
   'Machine is stopped': '虚拟机已停止',
   'Reveal in tree': '在文件树中定位',
   'The machine is off: start it to see its files.': '虚拟机未运行：启动后即可查看其中的文件。',
@@ -12,10 +12,10 @@ export const zhFiles: Record<string, string> = {
   'New name': '新名称',
   'Open': '打开',
   'Delete': '删除',
-  'Download to this computer': '下载到此电脑',
-  'Download to this computer…': '下载到此电脑…',
-  'Upload into the machine': '上传到虚拟机',
-  'Upload into the machine…': '上传到虚拟机…',
+  'Copy to this computer': '复制到此电脑',
+  'Copy to this computer…': '复制到此电脑…',
+  'Add files from this computer': '从此电脑添加文件',
+  'Add files from this computer…': '从此电脑添加文件…',
   'No files or image in the clipboard': '剪贴板中没有文件或图片',
   'File': '文件',
   'Other': '其他',
@@ -67,4 +67,8 @@ export const zhFiles: Record<string, string> = {
   'More for the tree': '更多文件树操作',
   'Close “{name}”': '关闭“{name}”',
   'Empty': '空',
+  'Sync with this computer…': '与这台电脑同步…',
+  'The machine’s image is too old for that: update it.': '机器的镜像太旧，无法执行此操作：请更新它。',
+  'Close Explorer': '关闭资源管理器',
+  'Back to the profile\'s page; open files stay open': '返回配置页面；已打开的文件保持打开',
 }

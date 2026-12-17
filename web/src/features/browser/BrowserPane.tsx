@@ -40,10 +40,11 @@ export function BrowserPane({
             onFocusBrowser={() => surfaceRef.current?.focus()}
             onSuppressClipboard={on => surfaceRef.current?.suppressClipboard(on)}
           />
-          <IconButton label={t('Switch browser window')} onClick={() => surfaceRef.current?.switchWindow()}>
+          <IconButton label={t('Switch browser window')} hint={t('Flip between the browser\'s windows, such as a private one')}
+            onClick={() => surfaceRef.current?.switchWindow()}>
             <LayersIcon aria-hidden />
           </IconButton>
-          <IconButton label={t('Open in a separate window')} onClick={onPopOut}>
+          <IconButton label={t('Open in a separate window')} hint={t('Move this browser into its own window; it keeps running')} onClick={onPopOut}>
             <ExternalLinkIcon aria-hidden />
           </IconButton>
         </>

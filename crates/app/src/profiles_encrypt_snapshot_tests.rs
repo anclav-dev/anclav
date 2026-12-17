@@ -40,6 +40,9 @@ impl LocalCrypt for SimpleCrypt {
     fn disk_usage_bytes(&self, _: &ProfileId) -> u64 {
         0
     }
+    fn has_container(&self, _: &ProfileId) -> bool {
+        false
+    }
     fn remove_container(&self, _: &ProfileId) -> Result<(), AppError> {
         Ok(())
     }

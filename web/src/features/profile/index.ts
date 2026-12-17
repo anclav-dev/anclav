@@ -1,6 +1,7 @@
 import { lazy } from 'react'
 
 export const ProfilePage = lazy(() => import('./ProfilePage').then(m => ({ default: m.ProfilePage })))
+export const ProcessWindow = lazy(() => import('./ProcessWindow').then(m => ({ default: m.ProcessWindow })))
 export { TerminalPage } from './TerminalPage'
 export { useMachine } from './useMachine'
 export { isProfileView, rememberView, rememberedView, sidebarViewOf, type ProfileView } from './profile-view'
@@ -13,5 +14,6 @@ export { BrowserUpdateDialog } from './BrowserUpdateDialog'
 export { ConnectEditorDialog } from './ConnectEditorDialog'
 export { ExternalAppIcon } from './ConnectHandoffBox'
 export { ProfileMenu } from './ProfileMenu'
+export { SaveToComputerDialog } from './SaveToComputerDialog'
 export { useEndingGuard } from './useEndingGuard'
-export { flagOf } from './overview-words'
+export { useProjects } from './useProjects'

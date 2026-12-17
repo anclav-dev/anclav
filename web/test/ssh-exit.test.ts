@@ -184,7 +184,6 @@ describe('ssh-exit-form pure helpers', () => {
       user: 'ubuntu',
       hostKey: PROBED_A.hostKey,
       fingerprint: PROBED_A.fingerprint,
-      keySourceLabel: '~/.ssh/id_ed25519',
     }, 'eu-jump')
 
     assert.equal(prefilled.fromServerId, 'srv-jump-1')
@@ -274,7 +273,6 @@ describe('ExitSection SSH Proxy UI & local proxy hint', () => {
       user: SAMPLE_SERVER.user,
       hostKey: PROBED_A.hostKey,
       fingerprint: PROBED_A.fingerprint,
-      keySourceLabel: '~/.ssh/id_ed25519',
     })
     const sent: ExitInput[] = []
     api.setExit = async (_id, exit) => {
@@ -318,7 +316,7 @@ describe('ExitSection SSH Proxy UI & local proxy hint', () => {
 
     // Fill from saved server restores pinned key and sets fromServerId without pasting private key.
     await pickOption('Fill from saved server', 'eu-jump ubuntu@203.0.113.10:2222')
-    assert.ok(await screen.findByText('Using key from eu-jump (~/.ssh/id_ed25519)'))
+    assert.ok(await screen.findByText('A new key for tunnels only will be allowed on eu-jump'))
     assert.equal(saveBtn.disabled, false)
 
     await userClick(saveBtn)
@@ -327,6 +325,7 @@ describe('ExitSection SSH Proxy UI & local proxy hint', () => {
     assert.equal(sent[0].fromServerId, 'srv-jump-1')
     assert.equal(sent[0].hostKey, PROBED_A.hostKey)
   })
+
 })
 
 describe('NewProfileDialog SSH Proxy flow', () => {

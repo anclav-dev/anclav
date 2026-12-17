@@ -4,43 +4,67 @@
 //! a route is reached only through it.
 
 mod agent;
+mod askpass;
+mod bounded;
+mod caller;
 mod command;
+mod command_login;
+mod direct_ports;
+mod direct_vault;
 mod entry;
+mod entry_files;
+mod entry_supervise;
+mod exit_check;
+mod held_files;
 mod host_key;
 mod keygen;
+mod link;
+mod link_serve;
 mod machine_direct;
 mod machine_files;
 mod machine_runtime;
 mod machines;
 mod machines_status;
 mod master;
+mod once;
+mod own_key_lock;
+mod owner;
+mod part_check;
 mod parts;
 mod reconnect;
 mod route;
+mod route_jump;
+mod route_setup;
 mod run_dir;
 mod sync;
 mod vault_dial;
 mod vault_journal;
 mod vault_proxy;
+mod vault_routes;
 
 use std::collections::HashMap;
-use std::ffi::OsString;
-use std::io::{self, Write};
+use std::io;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
-use anclav_app::{AdapterError, HostKey, NewKey, Ran, RemoteHost};
-use anclav_domain::{Exit, KeyName, PublicExit, Server, ServerId, ServerKey, ServerSecrets};
+use anclav_app::{AdapterError, HostKey, NewKey, OnceLogin, Ran, RemoteHost};
+use anclav_domain::{Exit, KeyName, Server, ServerId, ServerKey, ServerSecrets};
 
 use crate::agent::Agent;
-use crate::command::{Call, Paths, call, plain_remote, ran, remote, send};
+use crate::bounded::upload_limits;
+use crate::caller::{Caller, PerServer};
+use crate::command::{Call, Paths, plain_remote, ran, remote, send};
 use crate::reconnect::Link;
-use crate::route::Relay;
+use crate::route::{OpenedWith, Relay};
 
+pub use askpass::askpass_reply;
+pub use bounded::TooSlow;
 pub use command::Call as SshCall;
 pub use entry::{SshEntryTunnel, entry_call};
 pub use host_key::pinned_raw;
+pub use link_serve::{GivenSecrets, machine_alive, serve_link};
 pub use machines::RemoteMachines;
 pub use parts::{LocalParts, MANIFEST};
 pub use run_dir::short_run_dir;
@@ -53,20 +77,27 @@ pub(crate) struct Open {
     pub(crate) agent: Option<Agent>,
     pub(crate) relay: Option<Relay>,
     pub(crate) link: Link,
+    /// How the running connection was opened; another route closes it rather
+    /// than reusing it.
+    pub(crate) opened_with: Option<OpenedWith>,
 }
 
-/// Where a server's host key is pinned (the store's place for it).
-type KnownHosts = Box<dyn Fn(&ServerId) -> PathBuf + Send + Sync>;
-
 pub struct SshRemote {
-    /// Joins ssh to a route's socket: `<pipe> proxy <socket>` (the command line).
-    pipe: PathBuf,
+    /// How ssh is called for a server: the pipe to a route's socket, the private
+    /// run folder, the person's home and where host keys are pinned.
+    caller: Caller,
+    /// ssh's askpass for a one-time password login (`anclav` itself, as `pipe`).
+    askpass: PathBuf,
     /// The app's private run folder (0700), for sockets.
     run: PathBuf,
     /// The person's home, for their keys in `~/.ssh`.
     home: PathBuf,
     /// Where each server's host key is pinned, in the app's data.
-    known_hosts: KnownHosts,
+    known_hosts: PerServer,
+    /// Where a server's route keeps Tor's state (the store's place for it).
+    tor_state: Option<PerServer>,
+    /// Another kept server and its secrets, for one reached through it.
+    servers: Option<route_setup::ServersReader>,
     open: Mutex<HashMap<ServerId, Open>>,
     /// Per-server lock serializing `master()`, `set_forwards()`, `unforward_dir()` and `disconnect()`.
     gates: Mutex<HashMap<ServerId, Arc<Mutex<()>>>>,
@@ -89,14 +120,30 @@ impl SshRemote {
         home: PathBuf,
         known_hosts: impl Fn(&ServerId) -> PathBuf + Send + Sync + 'static,
     ) -> Self {
+        let known_hosts: PerServer = Arc::new(known_hosts);
         Self {
-            pipe,
+            caller: Caller {
+                pipe: pipe.clone(),
+                run: run.clone(),
+                home: home.clone(),
+                known_hosts: Arc::clone(&known_hosts),
+            },
+            askpass: pipe,
             run,
             home,
-            known_hosts: Box::new(known_hosts),
+            known_hosts,
+            tor_state: None,
+            servers: None,
             open: Mutex::default(),
             gates: Mutex::default(),
         }
+    }
+
+    /// Another askpass program for a one-time password login (a test's).
+    #[must_use]
+    pub fn with_askpass(mut self, askpass: PathBuf) -> Self {
+        self.askpass = askpass;
+        self
     }
 
     /// Per-server gate; always acquired before `self.open`.
@@ -110,77 +157,38 @@ impl SshRemote {
     }
 
     fn paths(&self, server: &Server, routed: bool) -> Paths {
-        let id = &server.id;
-        Paths {
-            control: self.run.join(format!("s-{id}.ctl")),
-            agent: self.run.join(format!("s-{id}.agent")),
-            public: self.run.join(format!("s-{id}.pub")),
-            route: routed.then(|| self.run.join(format!("s-{id}.route"))),
-            known_hosts: (self.known_hosts)(id),
-            own_key: match &server.key {
-                ServerKey::Own(name) => Some(self.home.join(".ssh").join(name.as_str())),
-                ServerKey::Keychain(_) => None,
-            },
-        }
+        self.caller.paths(server, routed)
     }
 
     /// The ssh call for `server` with `extra` options before it.
     pub fn call(&self, server: &Server, extra: &[&str]) -> Call {
-        let routed = !matches!(server.route, PublicExit::System);
-        let own_agent: Option<OsString> = std::env::var_os("SSH_AUTH_SOCK");
-        call(
-            server,
-            &self.paths(server, routed),
-            &self.pipe,
-            own_agent.as_ref(),
-            extra,
-        )
+        self.caller.call(server, extra)
     }
 
     pub(crate) fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<ServerId, Open>> {
         self.open.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The route's relay, made anew when the route changed.
-    fn relay(&self, open: &mut Open, server: &Server, route: &Exit) -> Result<()> {
-        if matches!(route, Exit::System) {
-            open.relay = None;
-            return Ok(());
-        }
-        if open
-            .relay
-            .as_ref()
-            .is_some_and(|r| r.serves(route, server.host.as_str(), server.port.get()))
-        {
-            return Ok(());
-        }
-        open.relay = None;
-        let socket = self.paths(server, true).route.ok_or("no route socket")?;
-        open.relay = Some(Relay::start(
-            &socket,
-            route,
-            server.host.as_str(),
-            server.port.get(),
-        )?);
-        Ok(())
-    }
-
     pub(crate) fn pipe(&self) -> &Path {
-        &self.pipe
+        &self.caller.pipe
     }
 
-    /// Ensures the server's private agent (for Keychain keys) and route relay (if any)
-    /// are running, returning its [`Paths`] for a standalone SSH entry tunnel.
-    pub(crate) fn prepare_entry(&self, server: &Server, secrets: &ServerSecrets) -> Result<Paths> {
+    /// Ensures the server's private agent (for Keychain keys), returning its
+    /// [`Paths`] for a standalone `ssh` of a machine's server link: it reaches
+    /// the server only `through` the link's socket.
+    pub(crate) fn prepare_link_login(
+        &self,
+        server: &Server,
+        secrets: &ServerSecrets,
+        through: &Path,
+    ) -> Result<Paths> {
         let gate = self.gate(&server.id);
         let _guard = gate.lock().unwrap_or_else(PoisonError::into_inner);
         self.private_dirs(&server.id)?;
-        let route = server.route.clone().join(secrets.route.clone())?;
-        let paths = self.paths(server, !matches!(route, Exit::System));
+        let mut paths = self.paths(server, false);
+        paths.route = Some(through.to_owned());
         run_dir::check_socket_path(&paths.agent)?;
-        if let Some(r) = &paths.route {
-            run_dir::check_socket_path(r)?;
-        }
+        run_dir::check_socket_path(through)?;
         let mut all = self.lock();
         let open = all.entry(server.id.clone()).or_default();
         if let (ServerKey::Keychain(public), None) = (&server.key, &open.agent) {
@@ -191,7 +199,6 @@ impl SshRemote {
             std::fs::write(&paths.public, format!("{}\n", public.as_str()))?;
             open.agent = Some(Agent::start(&paths.agent, key)?);
         }
-        self.relay(open, server, &route)?;
         Ok(paths)
     }
 
@@ -214,38 +221,21 @@ impl SshRemote {
     }
 
     fn private_dirs(&self, id: &ServerId) -> io::Result<()> {
-        use std::os::unix::fs::PermissionsExt;
-        let known = (self.known_hosts)(id);
-        for dir in [Some(self.run.as_path()), known.parent()].into_iter().flatten() {
-            std::fs::create_dir_all(dir)?;
-            std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
-        }
-        Ok(())
+        run_dir::private_dirs(&self.run, &(self.known_hosts)(id))
     }
 }
 
 impl RemoteHost for SshRemote {
     fn own_keys(&self) -> Result<Vec<KeyName>> {
-        let dir = self.home.join(".ssh");
-        let Ok(entries) = std::fs::read_dir(&dir) else {
-            return Ok(Vec::new());
-        };
-        let mut names: Vec<KeyName> = entries
-            .flatten()
-            .filter_map(|e| {
-                let name = e.file_name().to_string_lossy().into_owned();
-                let private = name.strip_suffix(".pub")?;
-                dir.join(private)
-                    .is_file()
-                    .then(|| KeyName::try_from(private).ok())?
-            })
-            .collect();
-        names.sort();
-        Ok(names)
+        Ok(keygen::own_keys(&self.home))
     }
 
     fn own_public_key(&self, name: &KeyName) -> Result<String> {
         keygen::own_public_key(&self.home, name)
+    }
+
+    fn own_key_infos(&self) -> Result<Vec<anclav_app::OwnKeyInfo>> {
+        Ok(keygen::own_key_infos(&self.home))
     }
 
     fn new_key(&self) -> Result<NewKey> {
@@ -263,6 +253,7 @@ impl RemoteHost for SshRemote {
         if let Some(r) = &paths.route {
             run_dir::check_socket_path(r)?;
         }
+        self.ensure_relay(server, &route)?;
         {
             let mut all = self.lock();
             let open = all.entry(server.id.clone()).or_default();
@@ -274,31 +265,25 @@ impl RemoteHost for SshRemote {
                 std::fs::write(&paths.public, format!("{}\n", public.as_str()))?;
                 open.agent = Some(Agent::start(&paths.agent, key)?);
             }
-            self.relay(open, server, &route)?;
             // Asked for now (a check, a start): not held back by the back-off.
             open.link.try_now();
         }
         self.master_locked(server)
     }
 
-    fn exec(&self, server: &Server, command: &str, stdin: &[u8]) -> Result<Ran> {
+    fn exec(&self, server: &Server, command: &str, stdin: &[u8], limit: Duration) -> Result<Ran> {
         self.master(server)?;
-        let mut child = self
+        let wrapped = bounded::on_server(&remote(command), limit)?;
+        let child = self
             .call(server, &[])
             .command()
-            .arg(remote(command))
+            .arg(wrapped)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()?;
-        if let Some(mut input) = child.stdin.take()
-            && let Err(e) = input.write_all(stdin)
-        {
-            drop(input);
-            let _ = child.wait();
-            return Err(e.into());
-        }
-        Ok(ran(child.wait_with_output()?))
+        let input = zeroize::Zeroizing::new(stdin.to_vec());
+        Ok(ran(bounded::finish_on_server(child, limit, input)?))
     }
 
     fn upload(
@@ -319,7 +304,9 @@ impl RemoteHost for SshRemote {
             "sh -c 'umask 077; cat > {part} && s=$( (sha256sum || shasum -a 256) < {part} | cut -d\" \" -f1) \
              && [ \"$s\" = {sha256} ] && mv {part} {remote_path} || {{ rm -f {part}; exit 3; }}'"
         );
-        let mut child = self
+        let mut file = std::fs::File::open(local)?;
+        let size = file.metadata()?.len();
+        let child = self
             .call(server, &[])
             .command()
             .arg(remote(&script))
@@ -327,20 +314,8 @@ impl RemoteHost for SshRemote {
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
             .spawn()?;
-        if let Some(input) = child.stdin.take() {
-            let write_res = match std::fs::File::open(local) {
-                Ok(mut f) => send(&mut f, input, sent),
-                Err(e) => {
-                    drop(input);
-                    Err(e)
-                }
-            };
-            if let Err(e) = write_res {
-                let _ = child.wait();
-                return Err(e.into());
-            }
-        }
-        let out = child.wait_with_output()?;
+        let feed: bounded::Feed = Box::new(move |input, told| send(&mut file, input, told));
+        let out = bounded::finish(child, upload_limits(size), feed, sent)?;
         match out.status.code() {
             Some(0) => Ok(()),
             Some(3) => Err(format!("{remote_path}: the copy on the server differs; removed").into()),
@@ -359,30 +334,42 @@ impl RemoteHost for SshRemote {
         self.master_locked(server)
     }
 
+    /// Closes the server's connection, and those of the servers reached
+    /// through it, so none of them reconnects the way it no longer goes.
     fn disconnect(&self, id: &ServerId) -> Result<()> {
-        let gate = self.gate(id);
-        let _guard = gate.lock().unwrap_or_else(PoisonError::into_inner);
-        let control = self.run.join(format!("s-{id}.ctl"));
-        if control.exists() {
-            let _ = Command::new("ssh")
-                .env_clear()
-                .args(["-F", "none", "-o"])
-                .arg(format!("ControlPath=\"{}\"", control.display()))
-                .args(["-O", "exit", "--", "server"])
-                .stdin(Stdio::null())
-                .output();
-        }
-        if let Some(open) = self.lock().remove(id) {
-            for (local, _) in open.link.forwards {
-                let _ = agent::remove(&local);
+        let through = {
+            let gate = self.gate(id);
+            let _guard = gate.lock().unwrap_or_else(PoisonError::into_inner);
+            self.exit_master(id);
+            if let Some(open) = self.lock().remove(id) {
+                for (local, _) in open.link.forwards {
+                    let _ = agent::remove(&local);
+                }
             }
+            agent::remove(&self.run.join(format!("s-{id}.pub")))?;
+            self.going_through(id)
+        };
+        // Outside this server's gate: theirs are taken one by one.
+        for other in through {
+            self.disconnect(&other)?;
         }
-        agent::remove(&self.run.join(format!("s-{id}.pub")))?;
         Ok(())
     }
 
     fn host_key(&self, id: &ServerId) -> Result<Option<HostKey>> {
         Ok(host_key::pinned(&(self.known_hosts)(id))?)
+    }
+
+    fn login_once(
+        &self,
+        server: &Server,
+        secrets: &ServerSecrets,
+        login: OnceLogin<'_>,
+        command: &str,
+        stdin: &[u8],
+        limit: Duration,
+    ) -> Result<Ran> {
+        SshRemote::login_once(self, server, secrets, login, command, stdin, limit)
     }
 
     fn forget_host_key(&self, id: &ServerId) -> Result<()> {

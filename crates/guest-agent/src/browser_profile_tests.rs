@@ -1,6 +1,8 @@
 use std::fs;
 use std::path::Path;
 
+use anclav_domain::LEGACY_TAB_SLEEPER_REL_DIR;
+
 use super::*;
 
 /// Our own ids, which chown to needs no root.
@@ -181,8 +183,66 @@ fn prepare_tab_sleeper_writes_extension_clears_when_disabled_and_refuses_symlink
 
     // Symlink at tab-sleeper dir is refused.
     let h2 = tempfile::tempdir().unwrap();
-    fs::create_dir_all(h2.path().join(".local/share/anclav")).unwrap();
+    fs::create_dir_all(h2.path().join(".local/share")).unwrap();
     std::os::unix::fs::symlink(outside.path(), h2.path().join(TAB_SLEEPER_REL_DIR)).unwrap();
     assert!(prepare_tab_sleeper(h2.path(), uid, gid, 10).is_err());
     assert!(!outside.path().join("manifest.json").exists());
+}
+
+#[test]
+fn the_tab_sleeper_of_an_earlier_version_goes_and_never_through_a_link() {
+    let home = tempfile::tempdir().unwrap();
+    let (uid, gid) = me(home.path());
+    let legacy = home.path().join(LEGACY_TAB_SLEEPER_REL_DIR);
+    fs::create_dir_all(&legacy).unwrap();
+    let old_folder = legacy.parent().unwrap().file_name().unwrap().to_str().unwrap();
+    let old_manifest = format!(
+        "{{\"browser_specific_settings\": {{\"gecko\": {{\"id\": \"tab-sleeper@{old_folder}.local\"}}}}}}"
+    );
+    fs::write(legacy.join("manifest.json"), &old_manifest).unwrap();
+    fs::write(legacy.join("background.js"), "old").unwrap();
+    // Another program's folder of the same shape, its manifest naming another
+    // folder: it stays.
+    let other = home.path().join(".local/share/other-app/tab-sleeper");
+    fs::create_dir_all(&other).unwrap();
+    fs::write(other.join("manifest.json"), &old_manifest).unwrap();
+    fs::write(other.join("background.js"), "theirs").unwrap();
+    prepare_tab_sleeper(home.path(), uid, gid, 15).unwrap();
+    assert!(
+        !legacy.parent().unwrap().exists(),
+        "the folder named after the project is gone"
+    );
+    assert!(
+        home.path().join(".local/share").exists(),
+        "the shared folders stay"
+    );
+    assert_eq!(fs::read_to_string(other.join("background.js")).unwrap(), "theirs");
+
+    // A link where the old folder was: nothing behind it is touched.
+    let outside = tempfile::tempdir().unwrap();
+    let kept = outside.path().join("tab-sleeper");
+    fs::create_dir_all(&kept).unwrap();
+    fs::write(kept.join("manifest.json"), &old_manifest).unwrap();
+    let h2 = tempfile::tempdir().unwrap();
+    fs::create_dir_all(h2.path().join(".local/share")).unwrap();
+    let old_parent = h2.path().join(LEGACY_TAB_SLEEPER_REL_DIR);
+    std::os::unix::fs::symlink(outside.path(), old_parent.parent().unwrap()).unwrap();
+    prepare_tab_sleeper(h2.path(), uid, gid, 15).unwrap();
+    assert_eq!(
+        fs::read_to_string(kept.join("manifest.json")).unwrap(),
+        old_manifest
+    );
+    assert!(
+        h2.path().join(TAB_SLEEPER_REL_DIR).join("manifest.json").exists(),
+        "the browser's own is made"
+    );
+
+    // A file where the old folder was: the browser still gets its tab sleeper.
+    let h3 = tempfile::tempdir().unwrap();
+    let legacy_parent = h3.path().join(LEGACY_TAB_SLEEPER_REL_DIR);
+    let legacy_parent = legacy_parent.parent().unwrap();
+    fs::create_dir_all(legacy_parent.parent().unwrap()).unwrap();
+    fs::write(legacy_parent, "not a folder").unwrap();
+    prepare_tab_sleeper(h3.path(), uid, gid, 15).unwrap();
+    assert_eq!(fs::read_to_string(legacy_parent).unwrap(), "not a folder");
 }

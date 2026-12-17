@@ -15,6 +15,7 @@ import { showError } from '~/shared/ui/error-toast'
 import { SettingsRow, SettingsSection } from '~/shared/ui/settings/settings-layout'
 import { Switch } from '~/shared/ui/switch'
 import { useLiveNow } from '~/shared/use-live-now'
+import { Hint } from '~/shared/ui/hint'
 
 const IDLE_TICK_MS = 15_000
 const GRACE_TICK_MS = 1_000
@@ -32,6 +33,7 @@ function RunningIdleStatus({ idle }: { idle: IdleStatus | undefined }) {
 
   const status = describeIdleStatus(idle, nowMs)
   return (
+    <Hint text={idleHint(idle?.state)}>
     <span className="inline-flex items-center gap-1.5 tabular-nums">
       <Dot tone={dotTone(status.tone)} />
       <span className={cn(
@@ -41,7 +43,20 @@ function RunningIdleStatus({ idle }: { idle: IdleStatus | undefined }) {
         {status.label}
       </span>
     </span>
+    </Hint>
   )
+}
+
+/** What the idle state means for the machine. */
+function idleHint(state: string | undefined): string {
+  switch (state) {
+    case 'grace': return t('About to stop for being unused: +30 min keeps it on')
+    case 'idle': return t('Unused: it stops by itself when the time runs out')
+    case 'keep_awake': return t('Never stops by itself for being unused')
+    case 'active': return t('Something is working in it, so the timer waits')
+    case 'disabled': return t('Stopping unused machines is off in Settings')
+    default: return t('When the machine stops by itself for being unused')
+  }
 }
 
 export function IdleStatusCard({
@@ -90,9 +105,11 @@ export function IdleStatusCard({
           )
         }
         control={inGrace ? (
-          <Button size="xs" variant="outline" disabled={snoozing} onClick={snooze}>
-            {t('+30 min')}
-          </Button>
+          <Hint wrap text={t('Put off the automatic stop by 30 minutes')}>
+            <Button size="xs" variant="outline" disabled={snoozing} onClick={snooze}>
+              {t('+30 min')}
+            </Button>
+          </Hint>
         ) : undefined}
       />
       <SettingsRow

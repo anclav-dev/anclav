@@ -2,6 +2,7 @@
 //! (u32 little-endian length prefix + UTF-8 JSON body, strictly capped at 1 MiB)
 //! and `install`/`uninstall` subcommands for managing host manifests.
 
+use std::cell::OnceCell;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -13,13 +14,15 @@ use anclav_app::{
     summarize_staged_domains, validate_transfer_parts,
 };
 use anclav_domain::Profile;
+use anclav_store_fs::native_host::{extension_copy_version, record_extension_contact};
 use anclav_store_fs::{FsStagedTransferStore, Layout};
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 
 use crate::ctx::Ctx;
-use crate::native_host_install::{install_in, uninstall_in};
 
+#[path = "native_host_caller.rs"]
+mod caller;
 #[path = "native_host_parse.rs"]
 mod parse;
 
@@ -49,7 +52,8 @@ pub enum NativeHostCmd {
         /// 32-character Chromium extension ID (required to register Chrome/Brave/Chromium).
         #[arg(long)]
         chrome_id: Option<String>,
-        /// Firefox add-on ID (defaults to `transfer@anclav.dev`).
+        /// Firefox add-on ID to let in (defaults to this computer's own random id,
+        /// kept in the data directory; set it as the add-on's `gecko.id`).
         #[arg(long)]
         firefox_id: Option<String>,
     },
@@ -79,6 +83,12 @@ pub(crate) trait HostBackend {
     fn list_profiles(&self) -> Result<Vec<ProfileSummary>>;
     fn transfer(&self, request: &SessionTransferRequest) -> Result<SessionTransferResult>;
     fn stage_transfer(&self, request: &StageTransferRequest) -> Result<StageTransferResult>;
+    /// The version of the extension's copy the app keeps (what a reload of an
+    /// extension loaded from it would bring).
+    fn extension_version(&self) -> Option<String>;
+    /// Keeps that the extension talked in `version` from the browser that
+    /// started this host (`named`: the one the extension names itself).
+    fn record_contact(&self, named: Option<&str>, version: &str);
 }
 
 /// Builds minimal, secret-free profile summaries for `list_profiles`.
@@ -151,26 +161,42 @@ fn bring_desktop_app_to_front() {
 #[cfg(not(target_os = "macos"))]
 fn bring_desktop_app_to_front() {}
 
-struct CtxBackend<'a>(&'a Ctx);
+/// The host's backend: the data directory at once, the rest of the app (the
+/// vault, the profiles) opened only for an operation that needs it, so a
+/// version check never opens the vault.
+struct LazyBackend {
+    layout: Layout,
+    ctx: OnceCell<Ctx>,
+}
 
-impl HostBackend for CtxBackend<'_> {
+impl LazyBackend {
+    fn ctx(&self) -> Result<&Ctx> {
+        if let Some(ctx) = self.ctx.get() {
+            return Ok(ctx);
+        }
+        let ctx = Ctx::new()?;
+        Ok(self.ctx.get_or_init(|| ctx))
+    }
+}
+
+impl HostBackend for LazyBackend {
     fn list_profiles(&self) -> Result<Vec<ProfileSummary>> {
-        let profiles = self
-            .0
+        let ctx = self.ctx()?;
+        let profiles = ctx
             .profiles
             .list()
             .map_err(anyhow::Error::from_boxed)
             .context("list profiles")?;
-        let browser = self.0.browser();
+        let browser = ctx.browser();
         Ok(profile_summaries(&profiles, |p| {
-            self.0.runtime.status(&p.id).map_or((false, false), |status| {
+            ctx.runtime.status(&p.id).map_or((false, false), |status| {
                 transfer_readiness(browser.capability(p, &status), &status)
             })
         }))
     }
 
     fn transfer(&self, request: &SessionTransferRequest) -> Result<SessionTransferResult> {
-        let browser = self.0.browser();
+        let browser = self.ctx()?.browser();
         let svc = BrowserTransferService::new(browser);
         Ok(svc.transfer(request, &mut rand::rng())?)
     }
@@ -192,7 +218,8 @@ impl HostBackend for CtxBackend<'_> {
             hints: request.hints.clone().unwrap_or_default(),
             preferred_profile_id: request.preferred_profile_id.clone(),
         };
-        let store = FsStagedTransferStore::new(self.0.layout.pending_transfers(), Arc::clone(&self.0.vault));
+        let ctx = self.ctx()?;
+        let store = FsStagedTransferStore::new(ctx.layout.pending_transfers(), Arc::clone(&ctx.vault));
         store.save(&staged).context("save staged session transfer")?;
         bring_desktop_app_to_front();
         Ok(StageTransferResult {
@@ -201,54 +228,29 @@ impl HostBackend for CtxBackend<'_> {
             domain_count: domains.len(),
         })
     }
-}
 
-/// Runs `install` or `uninstall` without opening the profile vault.
-pub fn run_manage(cmd: &NativeHostCmd) -> Result<()> {
-    let user_home = Layout::user_home().context("find user home directory")?;
-    let layout = Layout::from_env();
-    match cmd {
-        NativeHostCmd::Install {
-            chrome_id,
-            firefox_id,
-        } => {
-            let exe = crate::ctx::canonical_exe(std::env::current_exe().context("locate anclav binary")?);
-            let report = install_in(
-                &user_home,
-                layout.home(),
-                &exe,
-                chrome_id.as_deref(),
-                firefox_id.as_deref(),
-            )?;
-            println!("installed wrapper: {}", report.wrapper.display());
-            for m in &report.manifests {
-                println!("installed manifest: {}", m.display());
-            }
-            if chrome_id.is_none() {
-                println!("note: pass --chrome-id <32-char-id> to also register Chrome, Brave and Chromium");
-            }
-        }
-        NativeHostCmd::Uninstall => {
-            let report = uninstall_in(&user_home, layout.home())?;
-            if report.removed.is_empty() {
-                println!("no native messaging host manifests installed");
-            } else {
-                for p in &report.removed {
-                    println!("removed {}", p.display());
-                }
-            }
+    fn extension_version(&self) -> Option<String> {
+        extension_copy_version(self.layout.home())
+    }
+
+    fn record_contact(&self, named: Option<&str>, version: &str) {
+        // Only a hint for Settings: a failure never fails the request.
+        if let Some(browser) = caller::parent_browser().or(named) {
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs());
+            let _ = record_extension_contact(self.layout.home(), browser, version, now);
         }
     }
-    Ok(())
 }
 
 /// Serves Native Messaging requests on stdin/stdout until clean EOF.
-pub fn serve_stdio(ctx: &Ctx) -> Result<()> {
-    serve(
-        &mut io::stdin().lock(),
-        &mut io::stdout().lock(),
-        &CtxBackend(ctx),
-    )
+pub fn serve_stdio() -> Result<()> {
+    let backend = LazyBackend {
+        layout: Layout::from_env(),
+        ctx: OnceCell::new(),
+    };
+    serve(&mut io::stdin().lock(), &mut io::stdout().lock(), &backend)
 }
 
 /// Reads a single length-prefixed frame. Returns `Ok(None)` on clean EOF.
@@ -318,15 +320,24 @@ pub(crate) fn dispatch<B: HostBackend>(msg: &Value, backend: &B) -> Value {
     let Some(op) = msg.get("op").and_then(Value::as_str) else {
         return error_json("missing \"op\" field");
     };
+    if matches!(op, "ping" | "list_profiles")
+        && let Some(version) = msg.get("extVersion").and_then(Value::as_str)
+    {
+        backend.record_contact(msg.get("browser").and_then(Value::as_str), version);
+    }
     match op {
-        "ping" => json!({ "ok": true, "version": env!("CARGO_PKG_VERSION") }),
+        "ping" => json!({
+            "ok": true,
+            "version": env!("CARGO_PKG_VERSION"),
+            "extensionVersion": backend.extension_version(),
+        }),
         "list_profiles" => match backend.list_profiles() {
             Ok(profiles) => {
                 let list: Vec<Value> = profiles
                     .into_iter()
                     .map(|p| json!({ "id": p.id, "name": p.name, "hasBrowser": p.has_browser, "running": p.running }))
                     .collect();
-                json!({ "ok": true, "profiles": list })
+                json!({ "ok": true, "profiles": list, "extensionVersion": backend.extension_version() })
             }
             Err(e) => error_json(&e.to_string()),
         },

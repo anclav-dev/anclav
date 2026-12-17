@@ -233,6 +233,32 @@ pub fn shown(text: &str) -> String {
     out
 }
 
+/// [`shown`] for text of several lines: each line written out, the line
+/// breaks kept.
+pub fn shown_lines(text: &str) -> String {
+    text.split('\n').map(shown).collect::<Vec<_>>().join("\n")
+}
+
+/// Text of several lines as it reads, for a person to review (a diff):
+/// backslashes and every visible character as they are, a carriage return
+/// before a line break as nothing (a Windows line end), and any other hidden
+/// character as `⟨U+1B⟩`, which cannot steer a terminal.
+pub fn shown_text(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\r' if chars.peek() == Some(&'\n') => {}
+            '\n' => out.push(c),
+            c if is_hidden(c) => {
+                let _ = write!(out, "⟨U+{:X}⟩", u32::from(c));
+            }
+            c => out.push(c),
+        }
+    }
+    out
+}
+
 /// What the save panel of this computer suggests for a file named `name` in the
 /// machine: hidden characters, `/` and `:` become `_`, a leading dot goes (a
 /// hidden file would not show where it was saved), never empty.

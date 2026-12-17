@@ -4,31 +4,44 @@
 //! field is left empty for the same user, and WireGuard configs come from a `.conf` file.
 
 use anclav_app::{
-    ProfileEntryChoice, default_entry_config, profile_entry_config, save_default_entry,
-    set_profile_entry as apply_profile_entry,
+    ProfileEntryChoice, default_entry_config, effective_entry_route, profile_entry_config,
+    save_default_entry, set_profile_entry as apply_profile_entry,
 };
-use anclav_domain::{
-    Credentials, DEFAULT_TOR_PORT, EntryConfig, EntryError, EntryOverride, EntryRoute, Proxy, ProxyKind,
-    ProxyNames, ServerId, WireGuard,
-};
+use anclav_domain::{EntryConfig, EntryError, EntryOverride, EntryRoute, Profile, ProxyKind, WireGuard};
 use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
 
 use crate::core::Core;
 use crate::dialogs;
+use crate::entry_config::config_from;
 use crate::error::{Code, CommandError, CommandResult};
 use crate::off_main;
-use crate::proxy_views::parse_endpoint;
 use crate::views;
 
 impl Core {
+    /// What a check of a proxy goes through (ADR 0029): the default entry hop, or
+    /// the hop of a profile using the proxy, with where its SSH tunnel's socket is.
+    pub fn check_route(&self) -> Result<anclav_app::CheckRoute, CommandError> {
+        let layout = self.layout.clone();
+        Ok(anclav_app::CheckRoute {
+            ssh_socket: Some(std::sync::Arc::new(move |id: &anclav_domain::ProfileId| {
+                layout.run(id).join(anclav_vmm_protocol::ENTRY_SSH_SOCKET)
+            })),
+            ..anclav_app::CheckRoute::by_default(self.settings()?.default_entry)
+        })
+    }
+
     /// Checks exit reachability through the profile's effective fail-closed entry hop (ADR 0029).
     pub fn check_reach(
         &self,
         id: &anclav_domain::ProfileId,
     ) -> Result<anclav_domain::ExitReach, anclav_app::AppError> {
         self.prepare_secrets();
-        let default_entry = self.settings.load().unwrap_or_default().default_entry;
+        let default_entry = self
+            .settings
+            .load()
+            .map_err(|e| anclav_app::AppError::at("read the settings", e))?
+            .default_entry;
         let ssh_sock = self.layout.run(id).join(anclav_vmm_protocol::ENTRY_SSH_SOCKET);
         self.reach().check_with_entry(id, &default_entry, Some(&ssh_sock))
     }
@@ -79,6 +92,9 @@ pub struct EntryRouteInput {
     pub port: Option<u16>,
     #[serde(default)]
     pub server_id: Option<String>,
+    /// `saved`: a proxy of the person's list.
+    #[serde(default)]
+    pub proxy_id: Option<String>,
 }
 
 impl std::fmt::Debug for EntryRouteInput {
@@ -90,6 +106,7 @@ impl std::fmt::Debug for EntryRouteInput {
             .field("password", &self.password.as_ref().map(|_| "***"))
             .field("port", &self.port)
             .field("server_id", &self.server_id)
+            .field("proxy_id", &self.proxy_id)
             .finish()
     }
 }
@@ -141,21 +158,16 @@ pub fn route_view(route: &EntryRoute) -> EntryRouteView {
     }
 }
 
-pub fn override_view(ov: &EntryOverride, default_entry: &EntryRoute) -> EntryOverrideView {
-    let (mode, custom) = match ov {
+pub fn override_view(profile: &Profile, default_entry: &EntryRoute) -> EntryOverrideView {
+    let (mode, custom) = match &profile.entry {
         EntryOverride::Inherit => ("inherit", None),
         EntryOverride::Off => ("off", None),
         EntryOverride::Custom(r) => ("custom", Some(route_view(r))),
     };
-    let effective = match ov {
-        EntryOverride::Inherit => route_view(default_entry),
-        EntryOverride::Off => route_view(&EntryRoute::Off),
-        EntryOverride::Custom(r) => route_view(r),
-    };
     EntryOverrideView {
         mode,
         custom,
-        effective,
+        effective: route_view(&effective_entry_route(profile, default_entry)),
     }
 }
 
@@ -182,65 +194,6 @@ pub(crate) fn entry_error(e: &EntryError) -> CommandError {
     }
 }
 
-fn non_empty(s: Option<&String>) -> Option<&str> {
-    s.map(|v| v.trim()).filter(|v| !v.is_empty())
-}
-
-fn saved_entry_password<'a>(current: &'a EntryConfig, user: &str) -> Option<&'a str> {
-    match current {
-        EntryConfig::Http(p) | EntryConfig::Socks5(p) => {
-            p.auth().filter(|c| c.user == user).map(|c| c.password.as_str())
-        }
-        _ => None,
-    }
-}
-
-fn config_from(input: &EntryRouteInput, current: &EntryConfig) -> Result<EntryConfig, CommandError> {
-    let build_proxy = || -> Result<Proxy, CommandError> {
-        let text = non_empty(input.endpoint.as_ref()).ok_or_else(|| CommandError::new(Code::ProxyAddress))?;
-        let (host, port) = parse_endpoint(text)?;
-        let auth = match non_empty(input.user.as_ref()) {
-            None => None,
-            Some(user) => {
-                let password = match non_empty(input.password.as_ref()) {
-                    Some(p) => p.to_owned(),
-                    None => saved_entry_password(current, user)
-                        .ok_or_else(|| CommandError::new(Code::ProxyPassword))?
-                        .to_owned(),
-                };
-                Some(Credentials {
-                    user: user.to_owned(),
-                    password,
-                })
-            }
-        };
-        Ok(Proxy::new(&host, port, auth)?.with_names(ProxyNames::Proxy))
-    };
-    match input.kind.as_str() {
-        "off" => Ok(EntryConfig::Off),
-        "http" => Ok(EntryConfig::Http(build_proxy()?)),
-        "socks5" => Ok(EntryConfig::Socks5(build_proxy()?)),
-        "tor" => {
-            let port = input.port.unwrap_or(DEFAULT_TOR_PORT);
-            if port == 0 {
-                return Err(CommandError::new(Code::ProxyPort));
-            }
-            Ok(EntryConfig::Tor { port })
-        }
-        "sshServer" => {
-            let raw = non_empty(input.server_id.as_ref())
-                .ok_or_else(|| CommandError::internal("missing entry SSH server id"))?;
-            let id = ServerId::try_from(raw)
-                .map_err(|_| CommandError::internal(format!("bad server id: {raw}")))?;
-            Ok(EntryConfig::SshServer(id))
-        }
-        "wireguard" => Err(CommandError::internal(
-            "a WireGuard entry comes from its .conf file",
-        )),
-        other => Err(CommandError::internal(format!("unknown entry kind {other}"))),
-    }
-}
-
 #[tauri::command]
 pub async fn get_default_entry(app: AppHandle) -> CommandResult<EntryRouteView> {
     off_main::run(app, |_, shared| {
@@ -256,7 +209,7 @@ pub async fn set_default_entry(app: AppHandle, entry: EntryRouteInput) -> Comman
         shared.core.prepare_secrets();
         let current_route = shared.core.settings()?.default_entry;
         let current_cfg = default_entry_config(&current_route, &*shared.core.vault).unwrap_or_default();
-        let next_cfg = config_from(&entry, &current_cfg)?;
+        let next_cfg = config_from(&shared.core, &entry, &current_cfg)?;
         let route = save_default_entry(&next_cfg, &*shared.core.vault)?;
         shared
             .core
@@ -293,7 +246,7 @@ pub async fn get_profile_entry(app: AppHandle, id: String) -> CommandResult<Entr
     off_main::run(app, move |_, shared| {
         let profile = shared.core.profile(&id)?;
         let default_entry = shared.core.settings()?.default_entry;
-        Ok(override_view(&profile.entry, &default_entry))
+        Ok(override_view(&profile, &default_entry))
     })
     .await
 }
@@ -320,14 +273,14 @@ pub async fn set_profile_entry(
                     .custom
                     .as_ref()
                     .ok_or_else(|| CommandError::internal("missing custom entry"))?;
-                ProfileEntryChoice::Custom(config_from(custom, &current)?)
+                ProfileEntryChoice::Custom(config_from(&shared.core, custom, &current)?)
             }
             other => return Err(CommandError::internal(format!("unknown entry mode {other}"))),
         };
         let saved = apply_profile_entry(&shared.core.profiles, &*shared.core.vault, &pid, choice)?;
         crate::profiles::changed(app, shared, &saved.id);
         let default_entry = shared.core.settings()?.default_entry;
-        Ok(override_view(&saved.entry, &default_entry))
+        Ok(override_view(&saved, &default_entry))
     })
     .await
 }
@@ -353,7 +306,7 @@ pub async fn choose_profile_entry_wireguard(
         )?;
         crate::profiles::changed(app, shared, &saved.id);
         let default_entry = shared.core.settings()?.default_entry;
-        Ok(Some(override_view(&saved.entry, &default_entry)))
+        Ok(Some(override_view(&saved, &default_entry)))
     })
     .await
 }
@@ -371,6 +324,7 @@ mod tests {
             password: Some("super-secret-pw".into()),
             port: None,
             server_id: None,
+            proxy_id: None,
         };
         let dbg = format!("{input:?}");
         assert!(!dbg.contains("super-secret-pw"), "{dbg}");

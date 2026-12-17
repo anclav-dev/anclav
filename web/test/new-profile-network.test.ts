@@ -6,7 +6,8 @@ import { afterEach, describe, it } from 'node:test'
 
 import { act, fireEvent, h, renderUi, screen, userClick, userPress, waitFor } from './render.ts'
 import { NewProfileDialog } from '../src/features/profiles/NewProfileDialog.tsx'
-import { api, type AppSettings, type DrawnDevice, type ProfileSummary, type SavedProxyView } from '../src/shared/api.ts'
+import { NetworkStepError, submitNewProfile } from '../src/features/profiles/new-profile-submit.ts'
+import { api, type AppSettings, type DrawnDevice, type ExitInput, type ProfileSummary, type SavedProxyView } from '../src/shared/api.ts'
 import { recommendedResources } from '../src/shared/device-sizes.ts'
 
 const DRAWN: DrawnDevice = {
@@ -40,6 +41,7 @@ const saved = {
   listTemplates: api.listTemplates, cpuModels: api.cpuModels, appSettings: api.appSettings,
   createProfile: api.createProfile, parseProxyLine: api.parseProxyLine, saveProxy: api.saveProxy,
   deleteProxy: api.deleteProxy, bindSavedProxy: api.bindSavedProxy, setBrowserInstalled: api.setBrowserInstalled,
+  setExit: api.setExit, deleteProfile: api.deleteProfile,
   pickServerWireguard: api.pickServerWireguard, listProfiles: api.listProfiles, listFolders: api.listFolders,
   startMachine: api.startMachine, checkStartResources: api.checkStartResources,
 }
@@ -72,20 +74,23 @@ async function pickOption(label: string, optionName: string) {
 }
 
 describe('NewProfileDialog unified Network selector and recommended resources', () => {
-  it('auto-saves and binds a pasted proxy line directly on Create without pressing Add', async () => {
+  it('saves a pasted proxy line as the new profile\'s exit once the profile exists', async () => {
     setup()
-    const bound: [string, string][] = []
+    const order: string[] = []
+    const exits: ExitInput[] = []
     api.parseProxyLine = async () => ({ kind: 'socks5', endpoint: '1.2.3.4:1080', user: 'u', password: 'p' })
-    api.saveProxy = async (): Promise<SavedProxyView> => ({
-      id: 'px-auto', kind: 'socks5', endpoint: '1.2.3.4:1080', hasPassword: true, names: 'proxy', profileCount: 0, profiles: [],
-    })
-    api.createProfile = async (name, _d, resources, exit) => ({
-      id: 'p-px', name, state: 'stopped', exit, projects: 0, browserCap: 'notInstalled',
-      hardware: { cpu: 'Neoverse-N1', cores: resources.cores, memoryMib: resources.memoryMib },
-    }) as ProfileSummary
-    api.bindSavedProxy = async (pid, pxId) => {
-      bound.push([pid, pxId])
-      return {} as Awaited<ReturnType<typeof api.bindSavedProxy>>
+    api.saveProxy = async () => { throw new Error('the library is written through setExit') }
+    api.createProfile = async (name, _d, resources, exit) => {
+      order.push('create')
+      return {
+        id: 'p-px', name, state: 'stopped', exit, projects: 0, browserCap: 'notInstalled',
+        hardware: { cpu: 'Neoverse-N1', cores: resources.cores, memoryMib: resources.memoryMib },
+      } as ProfileSummary
+    }
+    api.setExit = async (id, exit) => {
+      order.push(`exit:${id}`)
+      exits.push(exit)
+      return { exit: 'socks5' } as Awaited<ReturnType<typeof api.setExit>>
     }
 
     let createdId = ''
@@ -103,7 +108,9 @@ describe('NewProfileDialog unified Network selector and recommended resources', 
 
     await userClick(createBtn)
     await waitFor(() => assert.equal(createdId, 'p-px'))
-    assert.deepEqual(bound, [['p-px', 'px-auto']])
+    assert.deepEqual(order, ['create', 'exit:p-px'])
+    assert.deepEqual(exits, [{ kind: 'socks5', endpoint: '1.2.3.4:1080', user: 'u', password: 'p' }],
+      'the pasted password reaches the library entry as a normal exit save does')
   })
 
   it('picks a WireGuard .conf file inline and passes its opaque token to createProfile', async () => {
@@ -137,14 +144,13 @@ describe('NewProfileDialog unified Network selector and recommended resources', 
     assert.equal(receivedToken, 'wg-tok-123')
   })
 
-  it('rolls back newly saved inline proxy and routes createProfile errors to the Name field', async () => {
+  it('touches no saved proxy when the profile is not made, and routes the error to the Name field', async () => {
     setup()
-    const deleted: [string, boolean][] = []
+    const touched: string[] = []
     api.parseProxyLine = async () => ({ kind: 'socks5', endpoint: '1.2.3.4:1080', user: 'u', password: 'p' })
-    api.saveProxy = async (): Promise<SavedProxyView> => ({
-      id: 'px-temp', kind: 'socks5', endpoint: '1.2.3.4:1080', hasPassword: true, names: 'proxy', profileCount: 0, profiles: [],
-    })
-    api.deleteProxy = async (id, detach) => { deleted.push([id, detach]) }
+    api.saveProxy = async () => { touched.push('save'); throw new Error('unexpected') }
+    api.deleteProxy = async () => { touched.push('delete') }
+    api.setExit = async () => { touched.push('exit'); throw new Error('unexpected') }
     api.createProfile = async () => { throw new Error('Profile name already exists') }
 
     await act(async () => {
@@ -157,10 +163,33 @@ describe('NewProfileDialog unified Network selector and recommended resources', 
     fireEvent.change(proxyInput, { target: { value: 'socks5://u:p@1.2.3.4:1080' } })
     await userClick(screen.getByRole('button', { name: 'Create & Start' }))
 
-    await waitFor(() => assert.deepEqual(deleted, [['px-temp', true]]))
     assert.ok(await screen.findByText('Profile name already exists'))
+    assert.deepEqual(touched, [], 'the Proxy Library is never written for a profile that was not made')
     assert.equal(screen.getByRole('textbox', { name: 'Name' }).getAttribute('aria-invalid'), 'true')
     assert.equal(proxyInput.getAttribute('aria-invalid'), null, 'createProfile errors do not mark proxy invalid')
+  })
+
+  it('drops the new profile and keeps the dialog on the network field when the proxy cannot be saved', async () => {
+    setup()
+    const deletedProfiles: string[] = []
+    api.parseProxyLine = async () => ({ kind: 'socks5', endpoint: '1.2.3.4:1080', user: 'u', password: 'p' })
+    api.createProfile = async (name, _d, resources, exit) => ({
+      id: 'p-bad-px', name, state: 'stopped', exit, projects: 0, browserCap: 'notInstalled',
+      hardware: { cpu: 'Neoverse-N1', cores: resources.cores, memoryMib: resources.memoryMib },
+    }) as ProfileSummary
+    api.setExit = async () => { throw new Error('The secret store is locked') }
+    api.deleteProfile = async id => { deletedProfiles.push(id) }
+
+    await act(async () => {
+      renderUi(h(NewProfileDialog, { open: true, onOpenChange: () => {}, onCreated: () => {} }))
+    })
+    assert.ok(await screen.findByText('Auto (4 GB · 4 cores · 64 GB)'))
+    await pickOption('Network', 'Proxy (HTTP / SOCKS5)')
+    fireEvent.change(screen.getByLabelText('Paste a proxy line'), { target: { value: 'socks5://u:p@1.2.3.4:1080' } })
+    await userClick(screen.getByRole('button', { name: 'Create & Start' }))
+
+    assert.ok((await screen.findAllByText('The secret store is locked')).length >= 1)
+    assert.deepEqual(deletedProfiles, ['p-bad-px'])
   })
 
   it('computes hardware-aware recommendedResources without exceeding comfortable limits', () => {
@@ -176,7 +205,7 @@ describe('NewProfileDialog unified Network selector and recommended resources', 
     assert.deepEqual(rec, { cores: 6, memoryMib: 8192, diskMib: 128 * 1024 })
   })
 
-  it('offers a searchable bounded saved-proxies picker when >4 proxies exist without bloating ExitSelect', async () => {
+  it('picks a saved proxy with the app\'s one proxy picker without bloating ExitSelect', async () => {
     setup()
     const proxies: SavedProxyView[] = Array.from({ length: 6 }, (_, i) => ({
       id: `px-${i + 1}`,
@@ -206,17 +235,83 @@ describe('NewProfileDialog unified Network selector and recommended resources', 
     assert.ok(await screen.findByText('Auto (4 GB · 4 cores · 64 GB)'))
 
     await pickOption('Network', 'Proxy (HTTP / SOCKS5)')
-    const search = await screen.findByRole('textbox', { name: 'Search saved proxies…' })
-    fireEvent.change(search, { target: { value: 'tokyo' } })
-    const tokyoRow = screen.getByRole('button', { name: /Tokyo Residential/ })
-    assert.equal(screen.queryByRole('button', { name: /Node 1/ }), null)
-
-    await userClick(tokyoRow)
-    assert.equal(tokyoRow.getAttribute('aria-pressed'), 'true')
+    await waitFor(() => assert.equal((screen.getByRole('combobox', { name: 'Proxy' }) as HTMLButtonElement).disabled, false))
+    await pickOption('Proxy', 'Tokyo Residential SOCKS5 · 203.0.113.14:1080')
     assert.ok(screen.getByRole('combobox', { name: 'Network' }).textContent?.includes('Tokyo Residential'))
 
     await userClick(screen.getByRole('button', { name: 'Create & Start' }))
     await waitFor(() => assert.equal(createdId, 'p-saved-px'))
     assert.deepEqual(bound, [['p-saved-px', 'px-5']])
+  })
+
+  it('switches from a saved proxy to Add new…, disables Create while empty, and binds the new proxy on submit', async () => {
+    setup()
+    const proxies: SavedProxyView[] = [{
+      id: 'p1', name: 'Old Proxy', kind: 'socks5', endpoint: '203.0.113.10:1080',
+      hasPassword: false, names: 'proxy', profileCount: 0, profiles: [],
+    }]
+    api.listProxies = async () => proxies
+    const bound: [string, string][] = []
+    const exits: ExitInput[] = []
+    api.parseProxyLine = async () => ({ kind: 'http', endpoint: '198.51.100.7:8080', user: 'u2', password: 'p2' })
+    api.createProfile = async (name, _d, resources, exit) => ({
+      id: 'p-switch-px', name, state: 'stopped', exit, projects: 0, browserCap: 'notInstalled',
+      hardware: { cpu: 'Neoverse-N1', cores: resources.cores, memoryMib: resources.memoryMib },
+    }) as ProfileSummary
+    api.bindSavedProxy = async (pid, pxId) => {
+      bound.push([pid, pxId])
+      return { exit: 'socks5' } as Awaited<ReturnType<typeof api.bindSavedProxy>>
+    }
+    api.setExit = async (_id, exit) => {
+      exits.push(exit)
+      return { exit: exit.kind } as Awaited<ReturnType<typeof api.setExit>>
+    }
+
+    let createdId = ''
+    await act(async () => {
+      renderUi(h(NewProfileDialog, { open: true, onOpenChange: () => {}, onCreated: id => { createdId = id } }))
+    })
+    assert.ok(await screen.findByText('Auto (4 GB · 4 cores · 64 GB)'))
+
+    await pickOption('Network', 'Proxy (HTTP / SOCKS5)')
+    await waitFor(() => assert.equal((screen.getByRole('combobox', { name: 'Proxy' }) as HTMLButtonElement).disabled, false))
+    await pickOption('Proxy', 'Old Proxy SOCKS5 · 203.0.113.10:1080')
+    const createBtn = screen.getByRole('button', { name: 'Create' }) as HTMLButtonElement
+    assert.equal(createBtn.disabled, false)
+
+    await pickOption('Proxy', 'Add new…')
+    assert.equal(createBtn.disabled, true, 'switching to Add new… clears saved proxy and disables Create until a line is entered')
+
+    fireEvent.change(screen.getByLabelText('Paste a proxy line'), { target: { value: 'http://u2:p2@198.51.100.7:8080' } })
+    assert.equal(createBtn.disabled, false)
+
+    await userClick(createBtn)
+    await waitFor(() => assert.equal(createdId, 'p-switch-px'))
+    assert.deepEqual(bound, [], 'old saved proxy must not be bound')
+    assert.deepEqual(exits, [{ kind: 'http', endpoint: '198.51.100.7:8080', user: 'u2', password: 'p2' }])
+  })
+
+  it('rolls back the created profile and throws NetworkStepError when bindSavedProxy fails, and keeps updated exit on success', async () => {
+    setup()
+    const deleted: string[] = []
+    api.createProfile = async (name, _d, resources, exit) => ({
+      id: 'p-bind-fail', name, state: 'stopped', exit, projects: 0, browserCap: 'notInstalled',
+      hardware: { cpu: 'Neoverse-N1', cores: resources.cores, memoryMib: resources.memoryMib },
+    }) as ProfileSummary
+    api.deleteProfile = async id => { deleted.push(id) }
+    api.bindSavedProxy = async () => { throw new Error('Proxy not found') }
+
+    const baseOpts = {
+      name: 'demo', drawn: DRAWN, resources: DRAWN.resources, exitChoice: 'proxy:px-1' as const,
+      proxyLine: '', pickedWg: null, place: 'here' as const, server: '', folder: '', encrypted: false,
+      installBrowser: false, browserOs: 'linux' as const, browserMatchDevice: false,
+      personaEnabled: false, agentsEnabled: false, vaultEnabled: false, cpuKey: null,
+    }
+    await assert.rejects(() => submitNewProfile(baseOpts), err => err instanceof NetworkStepError && err.message === 'Proxy not found')
+    assert.deepEqual(deleted, ['p-bind-fail'])
+
+    api.bindSavedProxy = async () => ({ exit: 'socks5' }) as Awaited<ReturnType<typeof api.bindSavedProxy>>
+    const ok = await submitNewProfile(baseOpts)
+    assert.equal(ok.exit, 'socks5', 'returned summary keeps the bound proxy exit kind')
   })
 })

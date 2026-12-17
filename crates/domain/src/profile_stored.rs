@@ -12,7 +12,7 @@ use crate::endpoint::{Endpoint, EndpointName};
 use crate::entry::EntryOverride;
 use crate::exit_pin::ExitPin;
 use crate::folder::FolderId;
-use crate::harness::{Harness, known_ids, known_installs};
+use crate::harness::{AccountSet, Harness, known_account_sets, known_ids, known_installs};
 use crate::host_build_mode::HostBuildMode;
 use crate::ids::VaultId;
 use crate::journal::JournalSettings;
@@ -57,6 +57,10 @@ pub(super) struct StoredProfile {
     harnesses: BTreeMap<Harness, String>,
     #[serde(default, deserialize_with = "known_ids")]
     signs_in: BTreeSet<Harness>,
+    #[serde(default, deserialize_with = "known_account_sets")]
+    accounts: BTreeMap<Harness, AccountSet>,
+    #[serde(default)]
+    forget_other_accounts: bool,
     #[serde(default)]
     providers: BTreeSet<Provider>,
     #[serde(default)]
@@ -130,6 +134,8 @@ impl From<StoredProfile> for Profile {
             vault_id: s.vault_id,
             harnesses: s.harnesses,
             signs_in: s.signs_in,
+            accounts: s.accounts,
+            forget_other_accounts: s.forget_other_accounts,
             providers: s.providers,
             endpoints: s.endpoints,
             endpoint_keys: s.endpoint_keys,

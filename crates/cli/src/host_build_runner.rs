@@ -1,13 +1,10 @@
 //! Composition-root runner adapters bridging `anclav-app`'s [`HostBuildRunner`]
 //! port to `anclav-host-build`'s [`LocalSandboxedMac`] and [`LocalFullMac`].
 
-use anclav_app::{
-    AdapterError, HostBuildApproval, HostBuildOutcome, HostBuildRequest, HostBuildRunner, HostBuildTool,
-};
+use anclav_app::{AdapterError, HostBuildApproval, HostBuildOutcome, HostBuildRequest, HostBuildRunner};
 use anclav_host_build::env::HostEnv;
 use anclav_host_build::{
-    BuildRequest, BuildRunner, BuildTool, HostBuildError, LocalFullMac, LocalSandboxedMac, TrustBaseline,
-    TrustDigest,
+    BuildRequest, BuildRunner, HostBuildError, LocalFullMac, LocalSandboxedMac, TrustBaseline, TrustDigest,
 };
 use anclav_store_fs::Layout;
 use anyhow::{Context, Result};
@@ -74,7 +71,7 @@ fn run_with_engine(
     let mut engine_req = BuildRequest::new(
         request.project_name.as_str(),
         &request.host_project_dir,
-        to_engine_tool(request.tool),
+        request.program.as_str(),
         request.args.clone(),
     );
     if with_approval && let Some(ref approved) = request.approved {
@@ -99,19 +96,6 @@ fn run_with_engine(
             digest,
         }),
         Err(err) => Err(Box::new(err)),
-    }
-}
-
-pub(super) fn to_engine_tool(tool: HostBuildTool) -> BuildTool {
-    match tool {
-        HostBuildTool::Cargo => BuildTool::Cargo,
-        HostBuildTool::Swift => BuildTool::Swift,
-        HostBuildTool::Xcodebuild => BuildTool::Xcodebuild,
-        HostBuildTool::Xcrun => BuildTool::Xcrun,
-        HostBuildTool::Codesign => BuildTool::Codesign,
-        HostBuildTool::Open => BuildTool::Open,
-        HostBuildTool::Npm => BuildTool::Npm,
-        HostBuildTool::Pnpm => BuildTool::Pnpm,
     }
 }
 

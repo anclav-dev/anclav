@@ -1,9 +1,11 @@
 //! Local Camoufox browser override store under `<ANCLAV_HOME>/browser-override/`:
 //! packs a verified upstream `camoufox-<tag>-lin.arm64.zip` together with
 //! `VERSION.TXT` (`<tag>\n<sha256>\n`) into a read-only ISO 9660 disk
-//! (`camoufox-override.iso`, Volume ID `"CAMOUFOX"`) and records `state.json`
-//! atomically. All directories are `0o700`, all files `0o600`, and symlinks are
-//! never followed.
+//! (`camoufox-override-<sha>.iso`, Volume ID `"CAMOUFOX"`) and records
+//! `state.json`, which names that ISO. The ISO is in place (synced) before
+//! `state.json` names it, and an old one is removed only after: a crash at any
+//! point leaves `state.json` naming an ISO that is there and is what it says.
+//! All directories are `0o700`, all files `0o600`, and symlinks are never followed.
 
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
@@ -24,8 +26,12 @@ type Result<T> = std::result::Result<T, AdapterError>;
 
 /// ISO 9660 Primary Volume Descriptor Volume ID identifying the browser override disk.
 pub const OVERRIDE_VOLUME_ID: &str = "CAMOUFOX";
-/// Read-only ISO disk attached to local VMs when `browser.img` is present.
+/// The override ISO's name before each install had its own (a `state.json`
+/// written then names no ISO).
 pub const OVERRIDE_ISO_FILE: &str = "camoufox-override.iso";
+/// Each install's ISO: `camoufox-override-<first 16 hex of its zip's SHA-256>.iso`.
+const ISO_PREFIX: &str = "camoufox-override-";
+const ISO_HASH_LEN: usize = 16;
 /// Atomic JSON state describing the currently installed browser override.
 pub const OVERRIDE_STATE_FILE: &str = "state.json";
 
@@ -40,6 +46,26 @@ pub struct BrowserOverrideState {
     pub sha256: String,
     pub bytes: u64,
     pub installed_at: u64,
+    /// The ISO this install is in, under `browser-override/`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub iso: Option<String>,
+}
+
+impl BrowserOverrideState {
+    /// The file name of this install's ISO.
+    #[must_use]
+    pub fn iso_name(&self) -> &str {
+        self.iso.as_deref().unwrap_or(OVERRIDE_ISO_FILE)
+    }
+}
+
+/// A name `state.json` may give its ISO: never a path, only one of ours.
+fn valid_iso_name(name: &str) -> bool {
+    name == OVERRIDE_ISO_FILE
+        || name
+            .strip_prefix(ISO_PREFIX)
+            .and_then(|rest| rest.strip_suffix(".iso"))
+            .is_some_and(|hash| hash.len() == ISO_HASH_LEN && hash.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
 fn ensure_override_dir(layout: &Layout) -> io::Result<PathBuf> {
@@ -142,21 +168,44 @@ pub fn install_from_zip(
         let _ = fs::remove_file(&iso_making);
         return Err(err.into());
     }
-    fs::set_permissions(&iso_making, fs::Permissions::from_mode(PRIVATE_FILE))?;
-
-    let iso_path = dir.join(OVERRIDE_ISO_FILE);
-    fs::rename(&iso_making, &iso_path)?;
-    let _ = crate::backup::exclude(&iso_path);
+    let iso_name = format!("{ISO_PREFIX}{}.iso", &sha[..ISO_HASH_LEN]);
+    let placed = fs::set_permissions(&iso_making, fs::Permissions::from_mode(PRIVATE_FILE))
+        .and_then(|()| fs::File::open(&iso_making)?.sync_all())
+        .and_then(|()| fs::rename(&iso_making, dir.join(&iso_name)))
+        .and_then(|()| json::sync_dir(&dir));
+    if let Err(err) = placed {
+        let _ = fs::remove_file(&iso_making);
+        return Err(err.into());
+    }
+    let _ = crate::backup::exclude(&dir.join(&iso_name));
 
     let state = BrowserOverrideState {
         tag: tag.to_owned(),
         sha256: sha,
         bytes: actual_zip_len,
         installed_at: now,
+        iso: Some(iso_name),
     };
+    // The switch: from here on `state.json` names the new ISO.
     json::write(&dir.join(OVERRIDE_STATE_FILE), &state)?;
+    remove_isos_but(&dir, state.iso_name());
     let _ = fs::remove_file(zip_path);
     Ok(state)
+}
+
+/// Removes every ISO in `dir` but `keep` (those of earlier installs, or of one
+/// that stopped before `state.json` named it).
+fn remove_isos_but(dir: &Path, keep: &str) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name != keep && valid_iso_name(&name) && entry.file_type().is_ok_and(|t| t.is_file()) {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
 }
 
 /// Returns the currently installed Camoufox override state, if both `state.json`
@@ -176,19 +225,21 @@ pub fn installed(layout: &Layout) -> Result<Option<BrowserOverrideState>> {
     let Some(state) = json::read::<BrowserOverrideState>(&state_path)? else {
         return Ok(None);
     };
-    if !is_valid_camoufox_tag(&state.tag) || !is_sha256_hex(&state.sha256) {
+    if !is_valid_camoufox_tag(&state.tag)
+        || !is_sha256_hex(&state.sha256)
+        || !valid_iso_name(state.iso_name())
+    {
         return Ok(None);
     }
-    let iso_path = dir.join(OVERRIDE_ISO_FILE);
-    if ensure_regular_file(&iso_path).is_err() {
+    if ensure_regular_file(&dir.join(state.iso_name())).is_err() {
         return Ok(None);
     }
     Ok(Some(state))
 }
 
-/// Returns the path to `camoufox-override.iso` when a valid override is installed.
+/// Returns the path to the installed override's ISO when a valid override is installed.
 pub fn disk_path(layout: &Layout) -> Result<Option<PathBuf>> {
-    Ok(installed(layout)?.map(|_| layout.browser_override().join(OVERRIDE_ISO_FILE)))
+    Ok(installed(layout)?.map(|s| layout.browser_override().join(s.iso_name())))
 }
 
 /// Removes any installed Camoufox override and staging files (reverts to the
@@ -240,7 +291,7 @@ mod tests {
 
         assert_eq!(installed(&layout).unwrap(), Some(state));
         let iso = disk_path(&layout).unwrap().unwrap();
-        assert!(iso.ends_with("browser-override/camoufox-override.iso"));
+        assert!(iso.ends_with(format!("browser-override/camoufox-override-{}.iso", &sha[..16])));
 
         // Verify ISO 9660 volume id is strictly "CAMOUFOX" and distinct from "FONTS".
         let vol_id = read_volume_id(&iso).unwrap();
@@ -278,6 +329,38 @@ mod tests {
         remove(&layout).unwrap();
         assert_eq!(installed(&layout).unwrap(), None);
         assert_eq!(disk_path(&layout).unwrap(), None);
+    }
+
+    #[test]
+    fn an_install_that_stops_before_its_state_leaves_the_previous_one_whole() {
+        let home = tempfile::tempdir().unwrap();
+        let layout = Layout::new(home.path());
+        let dir = layout.browser_override();
+        let zip = |body: &[u8]| {
+            let staged = staging_zip_path(&layout).unwrap();
+            fs::write(&staged, body).unwrap();
+            staged
+        };
+        // An install from before each one had its own ISO.
+        let (old_sha, new_sha) = ("b".repeat(64), "c".repeat(64));
+        let old = install_from_zip(&layout, &zip(b"PK\x03\x04old"), "v159.0-beta.43", &old_sha, 7).unwrap();
+        fs::rename(dir.join(old.iso_name()), dir.join(OVERRIDE_ISO_FILE)).unwrap();
+        let legacy = BrowserOverrideState { iso: None, ..old };
+        json::write(&dir.join(OVERRIDE_STATE_FILE), &legacy).unwrap();
+        assert_eq!(installed(&layout).unwrap(), Some(legacy.clone()));
+
+        // A newer one whose ISO got in place, then the process died.
+        let stray = dir.join(format!("{ISO_PREFIX}{}.iso", &new_sha[..ISO_HASH_LEN]));
+        fs::write(&stray, b"half of an install").unwrap();
+        assert_eq!(installed(&layout).unwrap(), Some(legacy));
+        assert_eq!(disk_path(&layout).unwrap(), Some(dir.join(OVERRIDE_ISO_FILE)));
+
+        // Installed again: `state.json` names the new ISO, the others are gone.
+        let new = install_from_zip(&layout, &zip(b"PK\x03\x04new"), "v159.0-beta.44", &new_sha, 7).unwrap();
+        assert_eq!(disk_path(&layout).unwrap(), Some(stray.clone()));
+        assert_eq!(read_back(&stray).unwrap()[0].1, b"PK\x03\x04new");
+        assert!(!dir.join(OVERRIDE_ISO_FILE).exists());
+        assert_eq!(installed(&layout).unwrap(), Some(new));
     }
 
     #[test]

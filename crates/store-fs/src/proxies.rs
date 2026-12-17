@@ -57,6 +57,7 @@ impl ProxyStore for FsProxyStore {
     }
 
     fn save(&self, proxy: &SavedProxy) -> Result<()> {
+        crate::data_format::admit(self.layout.home())?;
         let mut all = self.read_unlocked()?;
         match all.iter_mut().find(|p| p.id == proxy.id) {
             Some(kept) => *kept = proxy.clone(),
@@ -66,10 +67,12 @@ impl ProxyStore for FsProxyStore {
     }
 
     fn save_all(&self, proxies: &[SavedProxy]) -> Result<()> {
+        crate::data_format::admit(self.layout.home())?;
         Ok(json::write(&self.file(), &proxies)?)
     }
 
     fn delete(&self, id: &ProxyId) -> Result<()> {
+        crate::data_format::admit(self.layout.home())?;
         let mut all = self.read_unlocked()?;
         all.retain(|p| &p.id != id);
         Ok(json::write(&self.file(), &all)?)

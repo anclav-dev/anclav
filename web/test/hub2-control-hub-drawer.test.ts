@@ -80,20 +80,21 @@ function makeProfile(overrides: Partial<ProfileDetail> = {}): ProfileDetail {
   }
 }
 
-describe('Hub Stage 2: Control Hub strictly 2 status blocks, alerts, work section & modules', () => {
-  it('always renders strictly 2 wide status blocks (Network and System) with zero Ports block or onPorts polling', async () => {
+describe('Hub Stage 2: Control Hub collapsible 3-card metrics, alerts, work section & modules', () => {
+  it('renders 3 collapsible CPU/RAM/Disk cards with zero Ports block or onPorts polling and no usage polling when stopped', async () => {
     let portSubscriptions = 0
-    api.exitAddress = async () => ({ ip: '198.51.100.42', country: 'DE' })
+    const now = Date.now()
     api.usage = async () => ({
       app: { memory: 64_000_000 },
       total: { memory: 1_500_000_000 },
-      machines: { 'hub2-dev': { memory: 1_200_000_000, cpu: 4.5 } },
+      cores: 8,
+      machines: { 'hub2-dev': { memory: 1_200_000_000, cpu: 4.5, up: 600 } },
     })
-    api.diskUsage = async () => 2_500_000_000
+    api.usageHistory = async () => [{ at: now - 4000, cpu: 4.5, memory: 1_200_000_000 }]
+    api.diskUse = async () => 2_500_000_000
     api.onPorts = () => { portSubscriptions += 1; return noop }
 
     const opened: ProfileView[] = []
-    let networkClicks = 0
     const aiRunning = makeProfile({
       state: 'running',
       exit: 'socks5',
@@ -108,28 +109,23 @@ describe('Hub Stage 2: Control Hub strictly 2 status blocks, alerts, work sectio
       profile: aiRunning,
       running: true,
       onOpen: v => opened.push(v),
-      onOpenNetwork: () => { networkClicks += 1 },
     }))
 
-    assert.equal(aiView.container.querySelectorAll('[data-status-block]').length, 2, 'strictly 2 top status blocks')
     assert.equal(aiView.container.querySelector('[data-status-block="ports"]'), null, 'no Ports block in ControlHubStatusGrid')
     assert.equal(aiView.container.querySelector('[data-status-block="sync"]'), null, 'no redundant Sync block')
     assert.equal(portSubscriptions, 0, 'ControlHubStatusGrid never subscribes to api.onPorts')
-    assert.ok(aiView.container.querySelector('[data-control-hub-status]')?.className.includes('sm:grid-cols-2'))
+    assert.ok(aiView.container.querySelector('[data-slot="stat-strip"]')?.className.includes('sm:grid-cols-3'))
+    assert.ok(within(aiView.container).getByText('CPU'))
+    assert.ok(within(aiView.container).getByText('RAM'))
+    assert.ok(within(aiView.container).getByText('Disk'))
+    await waitFor(() => assert.ok(aiView.container.textContent?.includes('2.5 GB')))
+    assert.ok(aiView.container.textContent?.includes('Encrypted'))
 
-    const netBlock = aiView.container.querySelector('[data-status-block="network"]') as HTMLElement
-    await waitFor(() => assert.ok(netBlock.textContent?.includes('🇩🇪')))
-    assert.ok(netBlock.textContent?.includes('198.51.100.42'))
-    assert.ok(netBlock.textContent?.includes('0 leaks'))
-    assert.ok(aiView.container.querySelector('[data-status-block="system"]')?.textContent?.includes('Encrypted'))
-
-    await userClick(netBlock)
-    await userClick(aiView.container.querySelector('[data-status-block="system"]') as HTMLElement)
-    assert.equal(networkClicks, 1)
+    await userClick(aiView.container.querySelector('[data-metrics-system-link]') as HTMLElement)
     assert.deepEqual(opened, ['system'])
     aiView.unmount()
 
-    // Stopped remote profile also renders strictly 2 blocks (with server name inside System) and must NOT poll api.usage().
+    // Stopped remote profile renders 3 static cards (with server name) and must NOT poll api.usage().
     let usageCalls = 0
     api.usage = async () => { usageCalls += 1; return { app: { memory: 1 }, total: { memory: 1 }, machines: {} } }
     opened.length = 0
@@ -137,14 +133,12 @@ describe('Hub Stage 2: Control Hub strictly 2 status blocks, alerts, work sectio
       id: 'remote-1', location: 'server', serverName: 'eu-west-1', state: 'stopped',
     })
     const remoteView = renderUi(h(ControlHubStatusGrid, {
-      profile: remoteStopped, running: false, onOpen: v => opened.push(v), onOpenNetwork: noop,
+      profile: remoteStopped, running: false, onOpen: v => opened.push(v),
     }))
     assert.equal(usageCalls, 0, 'stopped ControlHubStatusGrid must not subscribe to api.usage()')
-    assert.equal(remoteView.container.querySelectorAll('[data-status-block]').length, 2)
-    assert.equal(remoteView.container.querySelector('[data-status-block="ports"]'), null)
-    const sysBlock = remoteView.container.querySelector('[data-status-block="system"]') as HTMLElement
-    assert.ok(sysBlock.textContent?.includes('eu-west-1'))
-    await userClick(sysBlock)
+    assert.ok(remoteView.container.querySelector('[data-slot="stat-strip"]'))
+    assert.ok(remoteView.container.textContent?.includes('eu-west-1'))
+    await userClick(remoteView.container.querySelector('[data-metrics-system-link]') as HTMLElement)
     assert.deepEqual(opened, ['system'])
     remoteView.unmount()
   })
@@ -218,15 +212,14 @@ describe('Hub Stage 2: Control Hub strictly 2 status blocks, alerts, work sectio
     const cleanView = renderUi(h(ControlHubModules, { profile: cleanProfile, running: false, onOpen: noop }))
     assert.equal(within(cleanView.container).queryByRole('button', { name: /Ports/ }), null)
     assert.equal(within(cleanView.container).queryByRole('button', { name: /AI Agents/ }), null)
-    assert.equal(within(cleanView.container).queryByRole('button', { name: /Isolated Browser/ }), null)
+    assert.equal(within(cleanView.container).queryByRole('button', { name: /^Browser/ }), null)
     assert.ok(cleanView.container.textContent?.includes('Optional modules'))
   })
 })
 
-describe('Unified Profile Settings: Slide-Over Drawer -> Full Screen top tabs, Escape guard & deep-links', () => {
-  it('removes ProfileDrawer & vertical ProfileSettingsNav, toggles Expand <-> Dock without unmounting children, switches full-screen top tabs, and guards Escape', async () => {
+describe('Unified Profile Settings: Slide-Over Drawer -> Full Screen section list, Escape guard & deep-links', () => {
+  it('removes ProfileDrawer, toggles Expand <-> Dock without unmounting children, switches sections in the full-screen list, and guards Escape', async () => {
     assert.equal(existsSync(new URL('../src/features/profile/ProfileDrawer.tsx', import.meta.url)), false)
-    assert.equal(existsSync(new URL('../src/features/profile/ProfileSettingsNav.tsx', import.meta.url)), false)
     assert.equal(existsSync(new URL('../src/features/profile/ProfileSectionTabs.tsx', import.meta.url)), false)
     assert.equal(isWideProfileSettingsView('providers'), true)
     assert.equal(isWideProfileSettingsView('browser'), true)
@@ -286,7 +279,7 @@ describe('Unified Profile Settings: Slide-Over Drawer -> Full Screen top tabs, E
     assert.equal(mounts, 1)
     assert.equal(container.querySelector('[data-profile-settings]')?.getAttribute('data-settings-mode'), 'drawer')
     assert.ok(container.querySelector('[data-profile-settings-backdrop]'))
-    assert.equal(container.querySelector('[data-profile-settings-tabs]'), null, 'compact header only in peek drawer mode')
+    assert.equal(container.querySelector('[data-profile-settings-nav]'), null, 'the section list shows only when expanded')
 
     // Docked drawer section switcher lets user jump to any applicable section without leaving the drawer.
     const switcher = container.querySelector('[data-profile-settings-switcher]') as HTMLElement
@@ -304,40 +297,40 @@ describe('Unified Profile Settings: Slide-Over Drawer -> Full Screen top tabs, E
     assert.equal(picked.at(-1), 'vault')
     assert.equal(container.querySelector('[data-profile-settings]')?.getAttribute('data-settings-mode'), 'drawer')
 
-    // Expand -> full screen with compact horizontal top tab strip; child NEVER remounts.
+    // Expand -> full screen with the section list on the left; child NEVER remounts.
     await userClick(screen.getByRole('button', { name: 'Expand' }))
     assert.equal(container.querySelector('[data-profile-settings]')?.getAttribute('data-settings-mode'), 'full')
     assert.equal(container.querySelector('[data-profile-settings-backdrop]'), null)
     assert.equal(mounts, 1, 'toggling Expand must never unmount children')
 
-    const tabs = container.querySelector('[data-profile-settings-tabs]') as HTMLElement
+    const tabs = container.querySelector('[data-profile-settings-nav]') as HTMLElement
     assert.ok(tabs)
-    assert.equal(tabs.querySelector('[data-profile-settings-tab="network"]')?.getAttribute('aria-current'), 'page')
+    assert.equal(tabs.querySelector('[data-profile-settings-nav-item="network"]')?.getAttribute('aria-current'), 'page')
 
-    // 1-click navigation across all applicable Profile & active Module tabs + Modules.
+    // 1-click navigation across all applicable Profile & active Module tabs + Modules (Computer bridge hidden while redesigned).
+    assert.equal(within(tabs).queryByRole('button', { name: 'Computer bridge' }), null)
     for (const [id, label] of [
       ['system', 'System'],
       ['ports', 'Ports'],
-      ['host-build', 'Host build'],
       ['providers', 'AI Agents'],
       ['browser', 'Browser'],
       ['vault', 'Vault'],
-      ['device', 'Device Identity'],
+      ['device', 'Device'],
       ['modules', 'Modules'],
     ] as const) {
       await userClick(within(tabs).getByRole('button', { name: label }))
       assert.equal(picked.at(-1), id)
     }
 
-    // Back to hub button returns to Control Hub.
-    await userClick(screen.getByRole('button', { name: 'Back to hub' }))
+    // «✕» returns to Control Hub.
+    await userClick(screen.getByRole('button', { name: 'Close' }))
     assert.equal(closes, 1)
 
-    // Dock as drawer shrinks back to ~544 px Slide-Over Drawer without unmounting children.
-    await userClick(screen.getByRole('button', { name: 'Dock as drawer' }))
+    // «⤡» shrinks back to ~544 px Slide-Over Drawer without unmounting children.
+    await userClick(screen.getByRole('button', { name: 'Collapse to the side panel' }))
     assert.equal(container.querySelector('[data-profile-settings]')?.getAttribute('data-settings-mode'), 'drawer')
     assert.ok(container.querySelector('[data-profile-settings-backdrop]'))
-    assert.equal(mounts, 1, 'toggling Dock as drawer must never unmount children')
+    assert.equal(mounts, 1, 'collapsing to the side panel must never unmount children')
 
     // Escape does NOT close while a nested dialog or combobox popup is open.
     for (const slot of ['dialog-popup', 'combobox-popup']) {
@@ -413,7 +406,7 @@ describe('Unified Profile Settings: Slide-Over Drawer -> Full Screen top tabs, E
     await userClick(within(modDrawer).getByRole('button', { name: 'Close' }))
     await waitFor(() => assert.equal(page.container.querySelector('[data-profile-settings]'), null))
 
-    // Clicking Vault row opens Peek Drawer directly WITHOUT redundant ModuleDetailHeader («← Modules»).
+    // Clicking Vault row opens Peek Drawer directly WITHOUT the module's own subview header.
     await userClick(within(page.container).getByRole('button', { name: /Vault/ }))
     const settings = await waitFor(() => {
       const el = page.container.querySelector('[data-profile-settings]') as HTMLElement | null
@@ -423,14 +416,15 @@ describe('Unified Profile Settings: Slide-Over Drawer -> Full Screen top tabs, E
     assert.equal(settings.getAttribute('data-settings-mode'), 'drawer')
     assert.equal(within(settings).queryByRole('button', { name: 'Modules' }), null, 'redundant ModuleDetailHeader hidden in direct drawer')
 
-    // Expand to Full Screen -> compact horizontal top tab strip switches to Host build & Modules cleanly.
+    // Expand to Full Screen -> the left section list switches to Host build & Modules cleanly.
     await userClick(within(settings).getByRole('button', { name: 'Expand' }))
     assert.equal(settings.getAttribute('data-settings-mode'), 'full')
-    const tabBar = settings.querySelector('[data-profile-settings-tabs]') as HTMLElement
-    assert.equal(within(tabBar).queryByRole('button', { name: 'Device Identity' }), null, 'inactive module omitted from top tabs')
+    const tabBar = settings.querySelector('[data-profile-settings-nav]') as HTMLElement
+    assert.equal(within(tabBar).queryByRole('button', { name: 'Device' }), null, 'inactive module omitted from the section list')
+    assert.equal(within(tabBar).queryByRole('button', { name: 'Computer bridge' }), null, 'Computer bridge hidden while redesigned')
 
-    await userClick(within(tabBar).getByRole('button', { name: 'Host build' }))
-    assert.ok(await within(settings).findByText('Run builds on this computer'))
+    await userClick(within(tabBar).getByRole('button', { name: 'Ports' }))
+    assert.equal(settings.getAttribute('data-profile-settings-section'), 'ports')
 
     // Spotlight jump inside Profile Settings highlights Network exit when switching back to Network.
     requestSpotlight('profile:exit')
@@ -440,13 +434,14 @@ describe('Unified Profile Settings: Slide-Over Drawer -> Full Screen top tabs, E
       assert.equal(spot?.getAttribute('data-spotlight'), 'active')
     })
 
-    // Back to hub closes Full-Screen Settings and returns cleanly to Control Hub.
-    await userClick(within(settings).getByRole('button', { name: 'Back to hub' }))
+    // «✕» closes Full-Screen Settings and returns cleanly to Control Hub.
+    await userClick(within(settings.querySelector('[data-profile-settings-header]') as HTMLElement).getByRole('button', { name: 'Close' }))
     await waitFor(() => assert.equal(page.container.querySelector('[data-profile-settings]'), null))
     assert.ok(page.container.querySelector('[data-control-hub]'))
     page.unmount()
 
-    // Drilling in from Modules catalog preserves ← Modules back path & switch, even for disabled AI Agents.
+    // A card's «Configure» goes straight to the module's own section; AI agents
+    // that are off have nothing to configure until they are turned on.
     const disabledAgents = makeProfile({ id: 'p-agents-off', agentsEnabled: false, components: [], browserCap: 'notInstalled' })
     api.getProfile = async () => disabledAgents
     function ModHarness() {
@@ -455,14 +450,9 @@ describe('Unified Profile Settings: Slide-Over Drawer -> Full Screen top tabs, E
     }
     const modPage = renderUi(h(ModHarness))
     const agentsCard = await waitFor(() => within(modPage.container).getByRole('article', { name: 'AI Agents' }))
-    await userClick(within(agentsCard).getByRole('button', { name: 'Configure' }))
-    assert.ok(await within(modPage.container).findByText('AI Agents are off'))
-    await userClick(within(modPage.container).getByRole('button', { name: 'Modules' }))
-    assert.ok(await within(modPage.container).findByRole('article', { name: 'Isolated Browser' }))
+    assert.equal(within(agentsCard).getByRole('button', { name: 'Configure' }).hasAttribute('disabled'), true)
     modPage.unmount()
 
-    // Switching to a module via Full-Screen top tab strip clears `fromModules` (no stale «← Modules» header),
-    // whether coming from Modules or after drilling into a module card.
     const multiMod = makeProfile({
       id: 'p-multi-mod',
       agentsEnabled: true,
@@ -504,23 +494,21 @@ describe('Unified Profile Settings: Slide-Over Drawer -> Full Screen top tabs, E
     }
     const tabPage = renderUi(h(TabSwitchHarness))
     const tabsEl = await waitFor(() => {
-      const el = tabPage.container.querySelector('[data-profile-settings-tabs]') as HTMLElement | null
+      const el = tabPage.container.querySelector('[data-profile-settings-nav]') as HTMLElement | null
       assert.ok(el)
       return el
     })
     const bodyEl = tabPage.container.querySelector('[data-profile-settings-body]') as HTMLElement
-    // 1. Clicking Vault directly in Full-Screen top tabs from Modules hides ModuleDetailHeader.
-    await userClick(within(tabsEl).getByRole('button', { name: 'Vault' }))
-    await waitFor(() => assert.equal(tabPage.container.querySelector('[data-profile-settings]')?.getAttribute('data-profile-settings-section'), 'vault'))
-    assert.equal(within(bodyEl).queryByRole('button', { name: 'Modules' }), null, 'direct top-tab pick from Modules hides ← Modules header')
-    // 2. Drilling into Vault via Modules card shows ← Modules, then clicking Browser in top tabs clears it.
-    await userClick(within(tabsEl).getByRole('button', { name: 'Modules' }))
-    const vaultCard = await waitFor(() => within(bodyEl).getByRole('article', { name: 'Vault' }))
-    await userClick(within(vaultCard).getByRole('button', { name: 'Configure' }))
-    assert.ok(await within(bodyEl).findByRole('button', { name: 'Modules' }), 'card drill-down shows ← Modules header')
-    await userClick(within(tabsEl).getByRole('button', { name: 'Browser' }))
-    await waitFor(() => assert.equal(tabPage.container.querySelector('[data-profile-settings]')?.getAttribute('data-profile-settings-section'), 'browser'))
-    assert.equal(within(bodyEl).queryByRole('button', { name: 'Modules' }), null, 'top-tab switch after drill-down clears ← Modules header')
+    const section = () => tabPage.container.querySelector('[data-profile-settings]')?.getAttribute('data-profile-settings-section')
+    for (const [card, target] of [['Vault', 'vault'], ['Device', 'device'], ['Browser', 'browser'], ['AI Agents', 'providers']] as const) {
+      await userClick(within(tabsEl).getByRole('button', { name: 'Modules' }))
+      const moduleCard = await waitFor(() => within(bodyEl).getByRole('article', { name: card }))
+      await userClick(within(moduleCard).getByRole('button', { name: 'Configure' }))
+      await waitFor(() => assert.equal(section(), target, `«Configure» on ${card} opens its own section`))
+      assert.equal(bodyEl.querySelector('[data-subview-header]'), null, 'no page in between, no header of its own')
+      assert.equal(within(tabsEl).getByRole('button', { name: card }).getAttribute('aria-current'), 'page',
+        'the list marks the module\'s own section')
+    }
     tabPage.unmount()
 
     // Deep-linking `#profile/<id>/host-build` on a local Private Browser (0 projects, host build off) redirects to overview.

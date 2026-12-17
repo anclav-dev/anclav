@@ -5,7 +5,7 @@ use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 use anclav_app::{AppError, BrowserService};
-use anclav_domain::{ADDON_BYTES_MAX, AddonError, AddonId, BrowserAddon, ProfileId};
+use anclav_domain::{ADDON_BYTES_MAX, AddonError, AddonId, BrowserAddon, ProfileId, shown};
 use anclav_store_fs::{FsImages, FsProfiles};
 use anyhow::{Context, Result};
 use clap::{Args, Subcommand};
@@ -81,8 +81,8 @@ pub(crate) fn format_addon_row(addon: &BrowserAddon) -> String {
         "{:<32} {:<9} {:<12} {}",
         addon.id.as_str(),
         state,
-        sanitize(&addon.version),
-        sanitize(&addon.name),
+        shown(addon.version.trim()),
+        shown(addon.name.trim()),
     )
 }
 
@@ -95,8 +95,8 @@ fn install(ctx: &Ctx, pid: &ProfileId, path: &Path) -> Result<()> {
     println!(
         "installed extension {} ({} {})",
         addon.id.as_str(),
-        sanitize(&addon.name),
-        sanitize(&addon.version),
+        shown(addon.name.trim()),
+        shown(addon.version.trim()),
     );
     Ok(())
 }
@@ -135,20 +135,6 @@ pub(crate) fn read_xpi_bounded(path: &Path) -> Result<Vec<u8>> {
         return Err(AppError::Addon(AddonError::TooLarge).into());
     }
     Ok(bytes)
-}
-
-fn sanitize(text: &str) -> String {
-    text.chars()
-        .map(|c| {
-            if c.is_control() || matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}') {
-                ' '
-            } else {
-                c
-            }
-        })
-        .collect::<String>()
-        .trim()
-        .to_owned()
 }
 
 #[cfg(test)]

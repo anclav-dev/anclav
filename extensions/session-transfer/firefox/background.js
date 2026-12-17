@@ -4,18 +4,25 @@
 // Zero network requests are ever made by this extension.
 
 if (typeof globalThis.AnclavHelpers === 'undefined' && typeof importScripts === 'function') {
-  importScripts('helpers.js');
+  importScripts('psl.js', 'helpers.js', 'chain.js', 'update.js');
 }
 
 const {
-  EXT_PROTOCOL_VERSION, CHAIN_TTL_MS, MAX_CHAIN_DOMAINS, MAX_COOKIES, normalizeDomain, isPublicSuffix,
-  registrableDomain, cookieMatchesDomain, fitRequestToBudget, pruneMap, translateMessage, callWebExtApi,
+  EXT_PROTOCOL_VERSION, CHAIN_TTL_MS, MAX_COOKIES, normalizeDomain, isPublicSuffix, registrableDomain,
+  cookieMatchesDomain, fitRequestToBudget, translateMessage, callWebExtApi, detectBrowser, selfUpdateTarget,
 } = globalThis.AnclavHelpers;
+const { navigationKind, chainStarted, chainCommitted, chainDomains, pruneMap } = globalThis.AnclavChain;
 
 const isBrowserApi = typeof globalThis.browser !== 'undefined';
 const api = isBrowserApi ? globalThis.browser : globalThis.chrome;
 const NATIVE_HOST = 'app.anclav.transfer';
 const SESSION_KEY = 'tabChains';
+/** Names this browser and version to the native host (the app's Settings shows it). */
+const CONTACT = {
+  browser: detectBrowser(globalThis.navigator, api?.runtime),
+  extVersion: api?.runtime?.getManifest?.()?.version ?? '',
+};
+const UPDATE_RELOAD_DELAY_MS = 1500;
 
 /** In-memory fallback when `storage.session` is unavailable. */
 const memoryChains = new Map();
@@ -33,6 +40,8 @@ function callApi(fn, ...args) {
 function sendNative(message) {
   return callApi(api.runtime.sendNativeMessage.bind(api.runtime), NATIVE_HOST, message);
 }
+
+const selfUpdate = globalThis.AnclavUpdate.createSelfUpdate({ api, callApi, sendNative, contact: CONTACT, selfUpdateTarget });
 
 function queryActiveTab() {
   return callApi(api.tabs.query.bind(api.tabs), { active: true, currentWindow: true });
@@ -111,7 +120,9 @@ function enqueueChainOp(task) {
   return chainQueue;
 }
 
-function recordTopLevelNavigation(tabId, rawUrl) {
+/** Applies `step(record, domain, now)` to the tab's record for a top-level
+ *  navigation to `rawUrl`. */
+function recordTopLevelNavigation(tabId, rawUrl, step) {
   if (typeof tabId !== 'number' || tabId < 0) {
     return Promise.resolve();
   }
@@ -122,9 +133,7 @@ function recordTopLevelNavigation(tabId, rawUrl) {
   }
   return enqueueChainOp(async () => {
     const chains = await loadChains();
-    const existing = (chains.get(tabId) ?? []).filter((entry) => entry.domain !== domain);
-    existing.push({ domain, ts: Date.now() });
-    chains.set(tabId, existing.slice(-MAX_CHAIN_DOMAINS));
+    chains.set(tabId, step(chains.get(tabId), domain, Date.now()));
     await saveChains(chains);
   });
 }
@@ -141,16 +150,25 @@ function removeTabChain(tabId) {
   });
 }
 
-// Track top-level navigation and login redirect chains ONLY (frameId === 0).
-// Third-party iframes and subresource trackers are strictly ignored.
+// Track top-level navigations ONLY (frameId === 0); third-party iframes and
+// subresource trackers are strictly ignored. Each committed navigation either
+// continues the tab's sign-in flow (a redirect or a sent form) or starts a new
+// one (`navigationKind`): the popup ticks the current site and the sites of
+// its flow where a form was sent, never a site only redirected through.
 if (api?.webNavigation) {
-  const onTopLevelNav = (details) => {
+  api.webNavigation.onBeforeNavigate.addListener((details) => {
     if (details && details.frameId === 0) {
-      recordTopLevelNavigation(details.tabId, details.url);
+      recordTopLevelNavigation(details.tabId, details.url, chainStarted);
     }
-  };
-  api.webNavigation.onBeforeNavigate.addListener(onTopLevelNav);
-  api.webNavigation.onCommitted.addListener(onTopLevelNav);
+  });
+  api.webNavigation.onCommitted.addListener((details) => {
+    if (details && details.frameId === 0) {
+      const kind = navigationKind(details);
+      recordTopLevelNavigation(details.tabId, details.url, (chain, domain, now) =>
+        chainCommitted(chain, domain, kind, now)
+      );
+    }
+  });
 }
 
 if (api?.tabs?.onRemoved) {
@@ -159,29 +177,17 @@ if (api?.tabs?.onRemoved) {
   });
 }
 
+/** The tab's sites as `{ domain, chain }`: the current one first; `chain`
+ *  marks what the popup ticks (`chainDomains`). */
 async function domainsForTab(tab) {
-  const seen = new Set();
-  const ordered = [];
   const parsed = parseHttpUrl(tab?.url);
-  if (parsed) {
-    const current = registrableDomain(parsed.hostname);
-    if (current) {
-      seen.add(current);
-      ordered.push(current);
-    }
-  }
+  const current = parsed ? registrableDomain(parsed.hostname) : null;
+  let chain = null;
   if (typeof tab?.id === 'number') {
     const chains = await enqueueChainOp(() => loadChains());
-    const chain = chains.get(tab.id) ?? [];
-    for (let i = chain.length - 1; i >= 0; i -= 1) {
-      const d = chain[i].domain;
-      if (!seen.has(d) && !isPublicSuffix(d)) {
-        seen.add(d);
-        ordered.push(d);
-      }
-    }
+    chain = chains.get(tab.id) ?? null;
   }
-  return ordered.slice(0, MAX_CHAIN_DOMAINS);
+  return chainDomains(chain, current);
 }
 
 function cookieDedupKey(cookie) {
@@ -211,7 +217,8 @@ async function handleGetState() {
   const activeTab = Array.isArray(tabs) ? tabs[0] : null;
   const parsed = parseHttpUrl(activeTab?.url);
   const tabUrl = parsed ? parsed.href : null;
-  const domains = await domainsForTab(activeTab);
+  const tabDomains = await domainsForTab(activeTab);
+  const domains = tabDomains.map((d) => d.domain);
 
   let domainCounts;
   if (domains.length === 0) {
@@ -226,18 +233,21 @@ async function handleGetState() {
     }
     domainCounts = storeOk
       ? await Promise.all(
-          domains.map(async (domain) => ({
+          tabDomains.map(async ({ domain, chain }) => ({
             domain,
+            chain,
             count: await countCookiesForDomain(domain, storeId),
           }))
         )
-      : domains.map((domain) => ({ domain, count: null }));
+      : tabDomains.map(({ domain, chain }) => ({ domain, chain, count: null }));
   }
 
   let profiles = [];
   let nativeError = null;
+  let updating = false;
   try {
-    const resp = await sendNative({ op: 'list_profiles' });
+    const resp = await sendNative({ op: 'list_profiles', ...CONTACT });
+    updating = await selfUpdate.updateFrom(resp, UPDATE_RELOAD_DELAY_MS);
     if (resp && resp.ok && Array.isArray(resp.profiles)) {
       profiles = resp.profiles;
     } else {
@@ -247,7 +257,7 @@ async function handleGetState() {
     nativeError = err instanceof Error ? err.message : String(err);
   }
 
-  return { protocolVersion: EXT_PROTOCOL_VERSION, tabUrl, domains, domainCounts, profiles, nativeError };
+  return { protocolVersion: EXT_PROTOCOL_VERSION, tabUrl, domains, domainCounts, profiles, nativeError, updating };
 }
 
 function serializeCookie(c) {
@@ -275,7 +285,7 @@ async function collectCookiesForRequest(domains) {
 
   const tabs = await queryActiveTab();
   const activeTab = Array.isArray(tabs) ? tabs[0] : null;
-  const allowedDomains = new Set(await domainsForTab(activeTab));
+  const allowedDomains = new Set((await domainsForTab(activeTab)).map((d) => d.domain));
   for (const domain of checkedDomains) {
     if (isPublicSuffix(domain) || !allowedDomains.has(domain)) {
       return {
@@ -366,9 +376,9 @@ if (api?.runtime?.onMessage) {
       message.type === 'getState'
         ? handleGetState()
         : message.type === 'stageTransfer'
-          ? handleStageTransfer(message)
+          ? selfUpdate.transferring(() => handleStageTransfer(message))
           : message.type === 'transfer'
-            ? handleTransfer(message)
+            ? selfUpdate.transferring(() => handleTransfer(message))
             : Promise.resolve({ ok: false, error: t('errUnknownAction', 'Unknown action.') });
 
     if (isBrowserApi) {
@@ -385,3 +395,5 @@ if (api?.runtime?.onMessage) {
     return true;
   });
 }
+
+selfUpdate.watch();

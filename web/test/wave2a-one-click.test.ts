@@ -186,7 +186,7 @@ describe('Wave 2A — Create & Start, NoImageScreen, and Browser automation', ()
 })
 
 describe('Wave 2A — Live Restart now CTAs, ExitDown recovery & ReadyCheckRow Open Network', () => {
-  it('renders live Restart now in ProfileHeader, ExitSection, JournalSection, HostBuildSection, OverviewSection and ExitDown actions', async () => {
+  it('renders live Restart now in ProfileHeader, JournalSection and OverviewSection and ExitDown actions, and asks in ExitSection and HostBuildSection', async () => {
     const proxies: SavedProxyView[] = [{
       id: 'px-eu', name: 'EU Residential', kind: 'socks5', endpoint: 'eu.example:1080',
       hasPassword: false, names: 'proxy', profileCount: 0, profiles: [],
@@ -225,8 +225,10 @@ describe('Wave 2A — Live Restart now CTAs, ExitDown recovery & ReadyCheckRow O
       setExitProfile = setProf
       return h(ExitSection, { profile: prof, onChange: setProf, onRestart })
     }))
+    // A running machine is asked first («Restart the machine?»), then restarts itself.
     await pickOption('Exit', 'This computer')
-    await userClick(await screen.findByRole('button', { name: 'Restart now' }))
+    await userClick(await screen.findByRole('button', { name: 'Restart' }))
+    await waitFor(() => assert.equal(sectionRestarts, 1))
     await act(async () => { setExitProfile(sampleProfile({ state: 'stopped', exitChanged: false })) })
     await act(async () => { setExitProfile(sampleProfile({ state: 'running', exitChanged: false })) })
     assert.equal(screen.queryByRole('button', { name: 'Restart now' }), null)
@@ -235,31 +237,28 @@ describe('Wave 2A — Live Restart now CTAs, ExitDown recovery & ReadyCheckRow O
     const jView = renderUi(h(JournalSection, { profileId: 'w2a', running: true, onRestart }))
     await userClick(await screen.findByRole('button', { name: 'Restart now' }))
     jView.unmount()
+    // A mode change asks before a restart in the section itself (host-build.test.ts):
+    // no «Restart now» note there.
     api.setHostBuildMode = async (_id, mode) => sampleProfile({ hostBuildMode: mode, state: 'running' })
-    let setHbProfile: (next: ProfileDetail) => void = () => {}
     const hbView = renderUi(h(function HbHarness() {
       const [prof, setProf] = useState(() => sampleProfile({ hostBuildMode: 'full', state: 'running' }))
-      setHbProfile = setProf
-      return h(HostBuildSection, { profile: prof, onChange: setProf, onRestart })
+      return h(HostBuildSection, { profile: prof, onChange: setProf })
     }))
     await userClick(screen.getByRole('button', { name: 'Off' }))
     await waitFor(() => assert.equal(screen.getByRole('button', { name: 'Off' }).getAttribute('aria-pressed'), 'true'))
-    await userClick(await screen.findByRole('button', { name: 'Restart now' }))
-    await act(async () => { setHbProfile(sampleProfile({ hostBuildMode: 'off', state: 'stopped' })) })
-    await act(async () => { setHbProfile(sampleProfile({ hostBuildMode: 'off', state: 'running' })) })
     assert.equal(screen.queryByRole('button', { name: 'Restart now' }), null)
     hbView.unmount()
     api.exitAddress = async () => ({ ip: '1.2.3.4', country: 'DE' })
     api.blockedSince = async () => ({ total: 0, byHost: [] })
     api.onConnections = () => () => {}
     api.harnesses = async () => ({ harnesses: [], providers: [], endpoints: [], variables: [] })
-    api.harnessAccounts = async () => []
+    api.harnessAccounts = async () => ({ stopped: false, accounts: [], unreadable: [] })
     api.onHarnesses = () => () => {}
     api.listProjects = async () => []
     api.onProjects = () => () => {}
     const oView = renderUi(h(OverviewSection, { profile: p, onRestart }))
     await userClick(screen.getByRole('button', { name: 'Restart now' }))
-    assert.equal(sectionRestarts, 4)
+    assert.equal(sectionRestarts, 3)
     oView.unmount()
   })
 
@@ -293,7 +292,7 @@ describe('Wave 2A — 1-Click IDE, FIFO Agent Queue, ProjectRow, HarnessAccess &
     const resolvers: Array<() => void> = []
     const order: string[] = []
     api.harnesses = async () => cur
-    api.harnessAccounts = async () => []
+    api.harnessAccounts = async () => ({ stopped: false, accounts: [], unreadable: [] })
     api.onHarnesses = () => () => {}
     api.listExternalApps = async () => []
     api.listProjects = async () => []

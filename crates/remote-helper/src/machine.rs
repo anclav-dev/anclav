@@ -241,7 +241,14 @@ fn feed(fifo: &Path, secrets: &[u8], units: &impl Units, name: &str) -> Result<(
 
 /// Starts a non-KVM `DirectHost` workspace daemon with non-secret JSON config on `input`
 /// (ADR 0032: no `/dev/kvm`, no disk image, real API keys remain strictly on the host).
-pub fn start_direct(places: &Places, id: &str, units: &impl Units, input: &mut impl Read) -> Result<()> {
+/// `home`: the server user's home (none: nothing there is checked).
+pub fn start_direct(
+    places: &Places,
+    id: &str,
+    units: &impl Units,
+    input: &mut impl Read,
+    home: Option<&Path>,
+) -> Result<()> {
     let vm_name = unit(id);
     let direct_name = direct_unit(id);
     if is_running(&units.state(&vm_name)?) || is_running(&units.state(&direct_name)?) {
@@ -251,6 +258,9 @@ pub fn start_direct(places: &Places, id: &str, units: &impl Units, input: &mut i
     input.read_to_end(&mut cfg)?;
     if cfg.first() != Some(&b'{') {
         bail!("the direct config is not JSON");
+    }
+    if let Some(home) = home.filter(|_| !places.profile(id).exists()) {
+        crate::direct_forget::check_new(places, id, home)?;
     }
     private_dir(&places.profile(id))?;
     let run = places.run(id);
@@ -360,26 +370,6 @@ pub fn forget(places: &Places, id: &str, units: &impl Units, crypt: &impl Crypt)
             Err(e) if e.kind() != ErrorKind::NotFound => return Err(e.into()),
             _ => {}
         }
-    }
-    Ok(())
-}
-
-/// Safely removes ONLY `anclav`-owned service state for a `DirectHost` profile
-/// (`<data>/profiles/<id>`, `<run>/<id>`, and `~/.config/anclav/env-<id>.sh`),
-/// never touching `~`, `~/work`, `~/.ssh`, or any user files on the VPS.
-pub fn forget_direct(places: &Places, id: &str, units: &impl Units) -> Result<()> {
-    let direct_name = direct_unit(id);
-    if is_running(&units.state(&direct_name)?) {
-        bail!("the machine is running");
-    }
-    for dir in [places.profile(id), places.run(id)] {
-        match fs::remove_dir_all(&dir) {
-            Err(e) if e.kind() != ErrorKind::NotFound => return Err(e.into()),
-            _ => {}
-        }
-    }
-    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
-        crate::direct_env::cleanup_env_file(&home, id);
     }
     Ok(())
 }

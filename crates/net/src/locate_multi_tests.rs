@@ -151,6 +151,16 @@ fn json_provider_answers_are_parsed_and_bad_ones_refused() {
     assert_eq!(loc.country.as_deref(), Some("SG"));
     assert_eq!(loc.timezone.as_deref(), Some("Asia/Singapore"));
     assert_eq!(loc.coords, Some((1_289_700, 103_850_100)));
+    assert_eq!(loc.city, None, "no city named");
+
+    // `ipinfo.io` names the city: kept, trimmed; a name with control characters is dropped.
+    let city = b"HTTP/1.1 200 OK\r\n\r\n{\"ip\":\"203.0.113.24\",\"country\":\"US\",\"city\":\" New York \"}";
+    assert_eq!(
+        answer_for(city, EchoFormat::Json).unwrap().city.as_deref(),
+        Some("New York")
+    );
+    let odd = b"HTTP/1.1 200 OK\r\n\r\n{\"ip\":\"203.0.113.24\",\"city\":\"New\\u0007York\"}";
+    assert_eq!(answer_for(odd, EchoFormat::Json).unwrap().city, None);
 
     let chunked = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n15\r\n{\"ip\":\"198.51.100.9\",\r\n10\r\n\"country\":\"US\"}\n\r\n0\r\n\r\n";
     let c_loc = answer_for(chunked, EchoFormat::Json).unwrap();

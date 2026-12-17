@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 anclav-app.workspace = true
+anclav-host-program.workspace = true
 anclav-domain.workspace = true
 argon2.workspace = true
 chacha20poly1305.workspace = true
@@ -16,6 +17,8 @@ flate2 = { version = "=1.1.11", default-features = false, features = ["rust_back
 libc.workspace = true
 rand.workspace = true
 sha2 = "=0.10.9"
+# Staged transfer keys from the vault's master key (RFC 5869).
+hkdf = "=0.12.4"
 # The person's home from the user database (not `$HOME`), for the project folder rule.
 nix = { version = "0.31", default-features = false, features = ["user"] }
 serde.workspace = true
@@ -25,6 +28,12 @@ thiserror.workspace = true
 base64 = { version = "=0.22.1", default-features = false, features = ["alloc"] }
 # What a password manager's program prints (secrets) is wiped when dropped.
 zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
+# The person's `opencode.db`, read-only, with the SQLite the app already has
+# built in (arti's `static-sqlite`): same version, and `hooks` for the query
+# deadline.
+rusqlite = { version = "=0.39.0", default-features = false, features = ["bundled", "hooks"] }
+# Codex and Kimi settings (`config.toml`) found on this computer.
+toml = { version = "=0.8.2", default-features = false, features = ["parse"] }
 # Safe O_NOFOLLOW file opens and macOS backup exclusion extended attributes.
 rustix = { workspace = true, features = ["fs"] }
 

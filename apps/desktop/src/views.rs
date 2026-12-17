@@ -22,7 +22,8 @@ pub use crate::device_views::{
 use crate::error::{Code, CommandError};
 pub use crate::ssh_exit::SshExitView;
 pub use check_views::{CheckView, FindingView, check, finding};
-pub use idle_views::IdleStatusView;
+pub(crate) use idle_views::{AutoStop, auto_stop_from_events};
+pub use idle_views::{IdleStatusView, StopReason};
 
 /// Where a profile's machine is in its life.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -114,6 +115,10 @@ pub struct ProfileSummary {
     /// Stopped by itself: nothing in it was used for the idle time.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub stopped_idle: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stop_reason: Option<StopReason>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stop_battery_percent: Option<u8>,
     pub exit: &'static str,
     pub hardware: Hardware,
     /// How many projects the profile syncs.
@@ -134,16 +139,13 @@ pub struct ProfileSummary {
     /// How a harness install in the machine stands while it runs.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub install: Option<InstallProgress>,
-    /// Its running machine booted from an image other than the current one:
-    /// a restart brings it onto the newer.
+    /// Booted from an older image; a restart updates it.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub image_older: bool,
-    /// Whether a running machine on a server is reached (`connected` or
-    /// `unreachable`); omitted for local or stopped machines.
+    /// Server reach (`connected` or `unreachable`); omitted for local or stopped.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reach: Option<&'static str>,
-    /// On a server that has not answered since then (seconds since 1970):
-    /// the machine keeps running there.
+    /// Unreachable server timestamp (Unix seconds); machine keeps running there.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unreachable_since: Option<u64>,
     /// Single-level folder id this profile belongs to, if any.
@@ -170,27 +172,32 @@ pub struct ProfileSummary {
     /// Last active timestamp (seconds since the Unix epoch), if any.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_used: Option<u64>,
-    /// Whether the optional isolated device-identity module is enabled.
+    /// Profile's optional device-identity, AI agents, and Vault modules.
     pub persona_enabled: bool,
-    /// Whether the AI agents module is enabled (`Providers`, `Journal`, `Connect`, `Host Build Bridge`).
     pub agents_enabled: bool,
-    /// Whether the optional per-profile encrypted credentials Vault module is enabled.
     pub vault_enabled: bool,
-    /// The optional components it has (ADR 0018): `["browser"]` or none.
+    /// Whether its disk is encrypted at rest (local AES-256 or server `gocryptfs`).
+    pub encrypted: bool,
+    /// Optional components (ADR 0018): `["browser"]` or none.
     pub components: Components,
     /// Keeps the machine from stopping automatically when idle.
     pub keep_awake: bool,
-    /// Live smart idle state while the machine is running.
+    /// Live smart idle state while running.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub idle: Option<IdleStatusView>,
 }
 
 pub fn summary(profile: &Profile, status: &RuntimeStatus, doing: Option<Doing>) -> ProfileSummary {
+    let state = state(status, doing);
+    let stopped_idle =
+        state == ProfileState::Stopped && matches!(status, RuntimeStatus::Stopped { idle: true, .. });
     ProfileSummary {
         id: profile.id.to_string(),
         name: profile.name.clone(),
-        state: state(status, doing),
-        stopped_idle: doing.is_none() && matches!(status, RuntimeStatus::Stopped { idle: true, .. }),
+        state,
+        stopped_idle,
+        stop_reason: stopped_idle.then_some(StopReason::Idle),
+        stop_battery_percent: None,
         exit: exit_kind(&profile.exit),
         hardware: hardware(&profile.device, &profile.resources, profile.persona_enabled),
         projects: profile.projects.len(),
@@ -205,15 +212,12 @@ pub fn summary(profile: &Profile, status: &RuntimeStatus, doing: Option<Doing>) 
         },
         image_older: false,
         reach: match status {
-            RuntimeStatus::Running {
-                reach: MachineReach::Connected,
-                ..
-            } => Some("connected"),
-            RuntimeStatus::Running {
-                reach: MachineReach::Unreachable { .. },
-                ..
-            } => Some("unreachable"),
-            _ => None,
+            RuntimeStatus::Running { reach, .. } => match reach {
+                MachineReach::Connected => Some("connected"),
+                MachineReach::Unreachable { .. } => Some("unreachable"),
+                MachineReach::Local => None,
+            },
+            RuntimeStatus::Stopped { .. } => None,
         },
         unreachable_since: match status {
             RuntimeStatus::Running {
@@ -238,6 +242,7 @@ pub fn summary(profile: &Profile, status: &RuntimeStatus, doing: Option<Doing>) 
         persona_enabled: profile.persona_enabled,
         agents_enabled: profile.agents_enabled,
         vault_enabled: profile.vault_enabled,
+        encrypted: profile.encrypted,
         components: profile.components.clone(),
         keep_awake: profile.keep_awake,
         idle: idle_views::idle_status(status, doing),
@@ -360,8 +365,6 @@ pub struct ProfileDetail {
     pub ssh_alias: String,
     /// Whether Anclav manages `~/.ssh/config` host entries.
     pub ssh_config_enabled: bool,
-    /// Whether this profile's disk is encrypted at rest (local AES-256 container or server `gocryptfs`).
-    pub encrypted: bool,
     /// Whether this local profile opts into the host build bridge (ADR 0030).
     pub host_build_enabled: bool,
     /// Host build bridge execution mode (`off`, `restricted`, or `full`, ADR 0030).

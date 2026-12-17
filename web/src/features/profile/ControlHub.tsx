@@ -1,7 +1,7 @@
 /* Control Hub main canvas for an active profile (T3/OpenCode Carbon):
    1. Active alerts only (`ProfileHeader` with `alertsOnly` — zero noise when healthy)
-   2. 2 clickable VM status blocks (`Network`, `System`)
-   3. Configurable work blocks (`Isolated Browser`, `Projects`)
+   2. Collapsible 3-card resource strip (`CPU`, `RAM`, `Disk`)
+   3. Configurable work blocks (`Browser`, `Projects`)
    4. Connected optional modules 1-line hairline list + «+ Manage modules». */
 import type { ProfileDetail } from '~/shared/api'
 import { useHubLayout } from '~/shared/hub-layout-store'
@@ -19,6 +19,7 @@ export function ControlHub({
   profile,
   machine,
   guard,
+  visible = true,
   hiddenFromAssistive = false,
   onChange,
   onOpen,
@@ -31,6 +32,8 @@ export function ControlHub({
   profile: ProfileDetail
   machine: ReturnType<typeof useMachine>
   guard: ReturnType<typeof useEndingGuard>
+  /** False while covered by Files/Browser, maximized terminal, or full-screen settings. */
+  visible?: boolean
   /** True while Profile Settings (drawer or full-screen) covers Control Hub. */
   hiddenFromAssistive?: boolean
   onChange: (next: ProfileDetail) => void
@@ -62,14 +65,15 @@ export function ControlHub({
         <ControlHubStatusGrid
           profile={profile}
           running={running}
+          visible={visible}
           onOpen={onOpen}
-          onOpenNetwork={onOpenNetwork}
         />
         {layout.isolatedBrowser ? (
           <ControlHubBrowserSection
             profile={profile}
             running={running}
             onOpen={onOpen}
+            onStart={machine.act}
             onRestart={onRestart}
             onOpenTransfer={onOpenTransfer}
             onOpenExtensionSettings={onOpenExtensionSettings}
@@ -82,7 +86,6 @@ export function ControlHub({
           onChange={onChange}
           onOpenProviders={onOpenProviders}
           onOpenHostBuild={() => onOpen('host-build')}
-          onRestart={onRestart}
         />
         {layout.connectedModules ? (
           <ControlHubModules

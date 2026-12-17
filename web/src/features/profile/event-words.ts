@@ -3,9 +3,12 @@
    yellow or red, docs/DESIGN.md §6), and its time — the clock today, «yesterday»
    and the clock, else the date. */
 import type { ExitKind, MachineEventRow } from '~/shared/api'
-import { locale, t, tn } from '~/shared/i18n'
+import { t, tn } from '~/shared/i18n'
 import { exitDownWords } from '~/shared/network-words'
 import { EXIT_KINDS, exitLabel } from '~/shared/profile-words'
+import { clockText, dayText } from '~/shared/format'
+
+import { hostBuildModeLabel } from './host-build-words'
 
 export type EventTone = 'plain' | 'warning' | 'destructive'
 
@@ -23,9 +26,15 @@ function started(by: string): string {
   return by === 'outside' ? t('Machine started from the command line') : t('Machine started')
 }
 
-function stopped(by: string): string {
-  switch (by) {
+function stopped(e: MachineEventRow): string {
+  switch (fact(e, 'by')) {
     case 'idle': return t('Machine stopped: nothing in it was used for a while')
+    case 'low_battery': {
+      const percent = fact(e, 'percent')
+      return percent
+        ? t('Machine stopped due to low battery ({percent}%)', { percent })
+        : t('Machine stopped due to low battery')
+    }
     case 'crash': return t('Machine stopped after a crash')
     case 'outside': return t('Machine stopped from the command line or from inside')
     default: return t('Machine stopped')
@@ -42,10 +51,8 @@ function exitChanged(e: MachineEventRow): string {
 
 function hostBuildChanged(e: MachineEventRow): string {
   const raw = fact(e, 'mode')
-  const mode = raw === 'full' ? t('Full') : raw === 'restricted' ? t('Restricted') : t('Off')
-  return fact(e, 'later')
-    ? t('Host build bridge changed to {mode}: applies after a restart', { mode })
-    : t('Host build bridge changed to {mode}', { mode })
+  const mode = hostBuildModeLabel(raw === 'full' || raw === 'restricted' ? raw : 'off')
+  return t('Computer bridge changed to {mode}', { mode })
 }
 
 function reach(e: MachineEventRow): string {
@@ -101,7 +108,7 @@ function privacy(e: MachineEventRow): string {
 export function eventWords(e: MachineEventRow): string {
   switch (e.kind) {
     case 'started': return started(fact(e, 'by'))
-    case 'stopped': return stopped(fact(e, 'by'))
+    case 'stopped': return stopped(e)
     case 'restarted': return t('Machine restarted')
     case 'start_failed': return t('Machine did not start')
     case 'failed': return t('The machine reported a problem')
@@ -144,7 +151,12 @@ export function eventTone(e: MachineEventRow): EventTone {
     case 'failed':
     case 'browser_failed':
     case 'harness_failed': return 'destructive'
-    case 'stopped': return fact(e, 'by') === 'crash' ? 'destructive' : 'plain'
+    case 'stopped': {
+      const by = fact(e, 'by')
+      if (by === 'crash') return 'destructive'
+      if (by === 'low_battery') return 'warning'
+      return 'plain'
+    }
     case 'exit_down':
     case 'image_older':
     case 'sync_conflict':
@@ -158,11 +170,9 @@ export function eventTone(e: MachineEventRow): EventTone {
 
 /** When: the clock today, «yesterday» and the clock, else the date and the clock. */
 export function eventTime(at: number, now: Date): string {
-  const when = new Date(at * 1000)
-  const clock = when.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit', hour12: false })
+  const when = at * 1000
   const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
-  if (when.getTime() >= midnight) return clock
-  if (when.getTime() >= midnight - DAY_MS) return t('yesterday {time}', { time: clock })
-  const date = when.toLocaleDateString(locale(), { day: 'numeric', month: 'short' })
-  return `${date}, ${clock}`
+  if (when >= midnight) return clockText(when)
+  if (when >= midnight - DAY_MS) return t('yesterday {time}', { time: clockText(when) })
+  return dayText(when, { clock: true })
 }

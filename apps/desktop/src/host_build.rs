@@ -8,6 +8,7 @@ use anclav_domain::{HostBuildMode, Profile, ProjectError};
 use anclav_host_build::env::HostEnv;
 use anclav_host_build::{HostBuildError, TrustBaseline, TrustDecision, TrustDigest, evaluate_directory};
 use anclav_store_fs::{HOST_BUILD_TRUST_FILE, Layout};
+use anclav_vmm_protocol::host_build::{HostBuildLast, HostBuildResult, read_last_build};
 use serde::Serialize;
 use tauri::AppHandle;
 
@@ -15,7 +16,13 @@ use crate::core::Core;
 use crate::error::{Code, CommandError, CommandResult};
 use crate::off_main;
 use crate::profiles;
-use crate::views::{ProfileDetail, profile_id};
+use crate::views::ProfileDetail;
+
+#[path = "host_build_mode.rs"]
+mod mode;
+#[cfg(test)]
+use mode::restart_to_apply;
+use mode::{after_failed_restart, set_mode_in_core};
 
 /// Per-project script-approval state shown in the profile's Host Build card.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -40,13 +47,35 @@ pub struct HostBuildProjectView {
     pub changed_scripts: Vec<String>,
 }
 
-/// Profile-level opt-in flag plus per-project script trust status.
+/// The machine's last host build for the live status: which project, when
+/// (Unix seconds), how it ended.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HostBuildLastView {
+    pub project: String,
+    pub finished_at: u64,
+    pub result: HostBuildResult,
+}
+
+impl From<HostBuildLast> for HostBuildLastView {
+    fn from(last: HostBuildLast) -> Self {
+        Self {
+            project: last.project,
+            finished_at: last.finished_at,
+            result: last.result,
+        }
+    }
+}
+
+/// Profile-level opt-in flag, per-project script trust status (scanned only in
+/// `Restricted` mode, the one that asks for approval) and the last build.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HostBuildStatusView {
     pub enabled: bool,
     pub mode: HostBuildMode,
     pub projects: Vec<HostBuildProjectView>,
+    pub last_build: Option<HostBuildLastView>,
 }
 
 /// Stand-in runner for trust-store-only operations (`approve`, `revoke`).
@@ -90,11 +119,42 @@ pub fn plan_for_profile(layout: &Layout, profile: &Profile) -> Result<Option<Hos
     }))
 }
 
-fn status_in_core(core: &Core, id: &str) -> CommandResult<HostBuildStatusView> {
+/// A local profile by `id`; host builds run only on this computer.
+fn local_profile(core: &Core, id: &str) -> CommandResult<Profile> {
     let profile = core.profile(id)?;
     if !profile.location.is_local() {
         return Err(AppError::OnServer(profile.id).into());
     }
+    Ok(profile)
+}
+
+/// The machine's last host build from its run directory (cheap: one small file).
+fn last_build_of(core: &Core, profile: &Profile) -> Option<HostBuildLastView> {
+    read_last_build(&core.layout.run(&profile.id)).map(HostBuildLastView::from)
+}
+
+fn last_in_core(core: &Core, id: &str) -> CommandResult<Option<HostBuildLastView>> {
+    let profile = local_profile(core, id)?;
+    Ok(last_build_of(core, &profile))
+}
+
+fn status_in_core(core: &Core, id: &str) -> CommandResult<HostBuildStatusView> {
+    let profile = local_profile(core, id)?;
+    let projects = if profile.host_build_mode == HostBuildMode::Restricted {
+        project_views(core, &profile)?
+    } else {
+        Vec::new()
+    };
+    Ok(HostBuildStatusView {
+        enabled: profile.host_build_mode.is_enabled(),
+        mode: profile.host_build_mode,
+        projects,
+        last_build: last_build_of(core, &profile),
+    })
+}
+
+/// Scans every attached project's build scripts against its stored approval.
+fn project_views(core: &Core, profile: &Profile) -> CommandResult<Vec<HostBuildProjectView>> {
     let mut projects = Vec::with_capacity(profile.projects.len());
     for project in &profile.projects {
         let approval = core
@@ -150,11 +210,7 @@ fn status_in_core(core: &Core, id: &str) -> CommandResult<HostBuildStatusView> {
         };
         projects.push(view);
     }
-    Ok(HostBuildStatusView {
-        enabled: profile.host_build_mode.is_enabled(),
-        mode: profile.host_build_mode,
-        projects,
-    })
+    Ok(projects)
 }
 
 fn approve_in_core(
@@ -166,10 +222,7 @@ fn approve_in_core(
     if !is_valid_trust_digest(expected_digest) {
         return Err(AppError::InvalidTrustDigest.into());
     }
-    let profile = core.profile(id)?;
-    if !profile.location.is_local() {
-        return Err(AppError::OnServer(profile.id).into());
-    }
+    let profile = local_profile(core, id)?;
     let project = profile
         .projects
         .iter()
@@ -201,25 +254,27 @@ const fn scan_error_why(err: &HostBuildError) -> &'static str {
         | HostBuildError::SnapshotFailed { .. }
         | HostBuildError::SandboxNotAvailable { .. }
         | HostBuildError::RequiresFullMode { .. }
+        | HostBuildError::Stopped
         | HostBuildError::PolicyDenied { .. } => "unreadable",
     }
 }
 
 fn revoke_in_core(core: &Core, id: &str, project_name: &str) -> CommandResult<HostBuildStatusView> {
-    let profile = core.profile(id)?;
-    if !profile.location.is_local() {
-        return Err(AppError::OnServer(profile.id).into());
-    }
+    let profile = local_profile(core, id)?;
     let svc = HostBuildService::new(&core.profiles, &core.host_build_trust, &NoopRunner);
     svc.revoke(&profile.id, project_name)?;
     status_in_core(core, id)
 }
 
-fn set_mode_in_core(core: &Core, id: &str, mode: HostBuildMode) -> CommandResult<(Profile, bool)> {
-    let pid = profile_id(id)?;
-    let prev = core.profile_service().get(&pid).ok().map(|p| p.host_build_mode);
-    let profile = core.profile_service().set_host_build_mode(&pid, mode)?;
-    Ok((profile, prev != Some(mode)))
+/// Removes, off the window's thread, the Safe-mode bridge folders a crashed VMM
+/// left in `/private/tmp`: only those this app recorded and no living VMM holds.
+pub fn sweep_stale_places_soon(data: std::path::PathBuf) {
+    std::thread::spawn(move || {
+        anclav_host_build::sweep_stale_places(
+            &data.join(anclav_host_build::PLACE_RECORDS),
+            std::path::Path::new(anclav_host_build::env::SCRATCH_BASE),
+        );
+    });
 }
 
 #[tauri::command]
@@ -233,19 +288,38 @@ pub async fn set_host_build_enabled(
     } else {
         HostBuildMode::Off
     };
-    set_host_build_mode(app, id, mode).await
+    set_host_build_mode(app, id, mode, None).await
 }
 
+/// Sets the mode; `restart`: the person agreed to restart a running machine that
+/// takes it only that way (asked after a [`Code::RestartNeeded`] answer).
 #[tauri::command]
 pub async fn set_host_build_mode(
     app: AppHandle,
     id: String,
     mode: HostBuildMode,
+    restart: Option<bool>,
 ) -> CommandResult<ProfileDetail> {
     off_main::run(app, move |app, shared| {
-        let (profile, changed) = set_mode_in_core(&shared.core, &id, mode)?;
-        if changed {
+        let restart = restart.unwrap_or(false);
+        let (profile, set) = set_mode_in_core(&shared.core, &id, mode, restart)?;
+        if set.changed {
             crate::events::host_build_changed(app, &shared.core, &profile);
+        }
+        if set.restart {
+            // The page shows it restarting (projects synced first); it boots
+            // with the saved mode, and says so only if the restart fails.
+            let (pid, prev) = (profile.id.clone(), set.prev);
+            crate::machines::restart_background_then(
+                app,
+                shared,
+                profile.id.to_string(),
+                move |app, shared| {
+                    if after_failed_restart(&shared.core, &pid, prev, mode) {
+                        profiles::changed(app, shared, &pid);
+                    }
+                },
+            )?;
         }
         profiles::changed(app, shared, &profile.id);
         profiles::detail(shared, &profile)
@@ -256,6 +330,12 @@ pub async fn set_host_build_mode(
 #[tauri::command]
 pub async fn host_build_status(app: AppHandle, id: String) -> CommandResult<HostBuildStatusView> {
     off_main::run(app, move |_, shared| status_in_core(&shared.core, &id)).await
+}
+
+/// The light poll for the live status: only the last build, no project scan.
+#[tauri::command]
+pub async fn host_build_last(app: AppHandle, id: String) -> CommandResult<Option<HostBuildLastView>> {
+    off_main::run(app, move |_, shared| last_in_core(&shared.core, &id)).await
 }
 
 #[tauri::command]

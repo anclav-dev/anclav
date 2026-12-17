@@ -18,9 +18,11 @@ mod proc_usage;
 #[path = "proc_usage_linux.rs"]
 mod proc_usage;
 mod processes;
+mod records;
 mod sync_files;
 mod tail;
 mod tally;
+mod vmm_kill;
 mod vmm_process;
 mod watch;
 
@@ -42,7 +44,7 @@ use anclav_app::{
     BootMode, BootPlan, BrowserRequest, IdlePolicy, MachineRuntime, ProjectPlan, RuntimeStatus,
 };
 use anclav_domain::{
-    Endpoint, EnvVar, ExitAddress, ExitPin, FileAnswer, FileAsk, FileRefusal, GuestVersion,
+    BrowserTabs, Endpoint, EnvVar, ExitAddress, ExitPin, FileAnswer, FileAsk, FileRefusal, GuestVersion,
     HarnessStageAnswer, HarnessStageAsk, IdleReason, Install, ModelId, ModelsAsk, PlainName, ProfileId,
     SecretVar, SyncReport,
 };
@@ -61,8 +63,6 @@ type Result<T> = std::result::Result<T, anclav_app::AdapterError>;
 
 /// How long the VMM may take to open its control socket.
 const SPAWN_TIMEOUT: Duration = Duration::from_secs(5);
-/// Lines of the VMM's log shown when it died without saying why.
-const LOG_TAIL_LINES: usize = 5;
 const POLL: Duration = Duration::from_millis(10);
 const PRIVATE_DIR: u32 = 0o700;
 
@@ -112,8 +112,9 @@ impl KrunRuntime {
     /// as the error, since it could not write one itself.
     fn stopped_status(&self, id: &ProfileId) -> RuntimeStatus {
         let dir = self.dir(id);
+        anclav_vmm_protocol::entry_ssh::cleanup_orphan_entry_ssh(&dir);
         status::stopped(read_json::<VmStatus>(&dir.join(STATUS_FILE)).ok(), || {
-            log_tail(&dir)
+            vmm_process::log_tail_of(&dir.join(VMM_LOG))
         })
     }
 }
@@ -122,16 +123,6 @@ impl KrunRuntime {
 fn unique() -> u64 {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-}
-
-fn log_tail(dir: &Path) -> String {
-    log_tail_of(&dir.join(VMM_LOG))
-}
-
-fn log_tail_of(path: &Path) -> String {
-    let log = fs::read_to_string(path).unwrap_or_default();
-    let lines: Vec<&str> = log.lines().filter(|l| !l.trim().is_empty()).collect();
-    lines[lines.len().saturating_sub(LOG_TAIL_LINES)..].join("\n")
 }
 
 /// Whether the VMM `pid` has started and opened its control socket.
@@ -186,6 +177,7 @@ impl MachineRuntime for KrunRuntime {
         if self.alive(id)? {
             return Err(format!("{id} is already running").into());
         }
+        records::prepare(&dir, plan.records.as_deref())?;
         Self::cleanup_mux_socket(&dir);
         Self::reap_orphan_ssh_tunnel(&dir);
         // This start's own spec and log: another start racing this one cannot
@@ -219,7 +211,7 @@ impl MachineRuntime for KrunRuntime {
         }
         let t = Instant::now();
         let failed = |why: String| -> anclav_app::AdapterError {
-            let tail = log_tail_of(&log_path);
+            let tail = vmm_process::log_tail_of(&log_path);
             let _ = fs::remove_file(&log_path);
             let _ = fs::remove_file(dir.join(&spec_name));
             format!("{why}: {tail}").into()
@@ -299,6 +291,10 @@ impl MachineRuntime for KrunRuntime {
         self.machine(id).set_projects(projects)
     }
 
+    fn set_host_build_mode(&self, id: &ProfileId, mode: anclav_domain::HostBuildMode) -> Result<()> {
+        self.machine(id).set_host_build_mode(mode)
+    }
+
     fn accept_file(&self, id: &ProfileId, project: &str, path: &str, hash: &str) -> Result<()> {
         self.machine(id).accept_file(project, path, hash)
     }
@@ -368,7 +364,7 @@ impl MachineRuntime for KrunRuntime {
     }
 
     fn unsynced_projects(&self, id: &ProfileId) -> Result<Vec<String>> {
-        Ok(sync_files::unsynced(&self.dir(id)))
+        Ok(sync_files::unsynced(&self.dir(id))?)
     }
 
     fn project_report(&self, id: &ProfileId, name: &str) -> Result<Option<SyncReport>> {
@@ -378,8 +374,15 @@ impl MachineRuntime for KrunRuntime {
     fn exit_address(&self, id: &ProfileId, again: bool) -> Result<Option<ExitAddress>> {
         self.machine(id).exit_address(again)
     }
+    fn browser_tabs(&self, id: &ProfileId) -> Result<BrowserTabs> {
+        self.machine(id).browser_tabs()
+    }
     fn new_tor_circuit(&self, id: &ProfileId) -> Result<()> {
         self.machine(id).new_tor_circuit()
+    }
+
+    fn seal_records(&self, id: &ProfileId, into: &Path) -> Result<()> {
+        Ok(records::seal(&self.dir(id), into)?)
     }
 
     fn remove(&self, id: &ProfileId) -> Result<()> {

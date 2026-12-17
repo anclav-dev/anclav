@@ -1,7 +1,9 @@
 //! What the machines and the app use of this computer now: each running
 //! machine's memory (its VMM's physical footprint, the number Activity Monitor
 //! shows) and CPU, and the app's own. The page asks while it shows them (every
-//! few seconds, never while hidden); nothing here runs on its own.
+//! few seconds, never while hidden); a light sampler also reads the running
+//! machines every 2 s (`start_sampler`) so each one's history is kept whether
+//! a page shows it or not — nothing with no machine running.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Mutex, PoisonError};
@@ -10,7 +12,12 @@ use std::time::{Duration, Instant, SystemTime};
 use anclav_domain::ProfileId;
 use anclav_runtime_krun::{ProcessUsage, process_usage};
 use serde::Serialize;
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
+
+#[path = "usage_history.rs"]
+mod history;
+
+pub use self::history::UsageSample;
 
 use crate::core::Core;
 use crate::error::CommandResult;
@@ -21,11 +28,16 @@ use crate::off_main;
 const PERCENT: f64 = 100.0;
 
 /// Host logical CPU core count, at least one.
-pub(crate) fn logical_cores() -> f64 {
+pub(crate) fn logical_core_count() -> u32 {
     let cores = std::thread::available_parallelism()
         .map(std::num::NonZeroUsize::get)
         .unwrap_or(1);
-    f64::from(u32::try_from(cores).unwrap_or(u32::MAX))
+    u32::try_from(cores).unwrap_or(u32::MAX)
+}
+
+/// [`logical_core_count`] as the meter's scale.
+pub(crate) fn logical_cores() -> f64 {
+    f64::from(logical_core_count())
 }
 
 /// Normalizes `cpu_delta` over `wall_secs` by `cores` logical CPUs, returning
@@ -48,7 +60,15 @@ fn finite_cpu(cpu: Option<f64>) -> Option<f64> {
 #[derive(Debug)]
 pub struct UsageMeter {
     last: Mutex<HashMap<u32, (Instant, Duration)>>,
+    /// The app's own last reading, kept separate so VMM PID pruning never drops it.
+    own_last: Mutex<Option<(Instant, Duration)>>,
+    /// Serializes machine fleet reads and caches the last result for [`history::MIN_STEP`].
+    sampled: Mutex<Option<(Instant, BTreeMap<String, UseView>)>>,
+    /// Each running machine's recent use, for charts (`usage_history`).
+    history: history::Histories,
     cores: f64,
+    /// A share averaged over longer than this says nothing of now: none.
+    max_window: Option<Duration>,
 }
 
 impl Default for UsageMeter {
@@ -92,6 +112,9 @@ pub struct UsageView {
     pub machines: BTreeMap<String, UseView>,
     pub app: UseView,
     pub total: UseView,
+    /// This computer's logical cores: each `cpu` is a share of all of them
+    /// (the page cannot count them itself: its engine caps what it reports).
+    pub cores: u32,
 }
 
 impl UsageMeter {
@@ -105,27 +128,70 @@ impl UsageMeter {
         };
         Self {
             last: Mutex::new(HashMap::new()),
+            own_last: Mutex::new(None),
+            sampled: Mutex::new(None),
+            history: history::Histories::default(),
             cores,
+            max_window: None,
+        }
+    }
+
+    /// A meter whose share is none when its last read of a process is more
+    /// than `window` ago (the page was hidden meanwhile): a long average is
+    /// not the share now.
+    pub(crate) fn with_max_window(window: Duration) -> Self {
+        Self {
+            max_window: Some(window),
+            ..Self::default()
+        }
+    }
+
+    fn cpu_since(&self, prev: Option<(Instant, Duration)>, now: Instant, cpu: Duration) -> Option<f64> {
+        prev.and_then(|(at, had)| {
+            let window = now.duration_since(at);
+            if self.max_window.is_some_and(|max| window > max) {
+                return None;
+            }
+            cpu_percent(cpu.saturating_sub(had), window.as_secs_f64(), self.cores)
+        })
+    }
+
+    fn use_view(&self, prev: Option<(Instant, Duration)>, now: Instant, usage: ProcessUsage) -> UseView {
+        UseView {
+            memory: usage.footprint,
+            cpu: self.cpu_since(prev, now, usage.cpu),
+            up: usage
+                .started
+                .and_then(|at| SystemTime::now().duration_since(at).ok())
+                .map(|d| d.as_secs()),
         }
     }
 
     /// `usage` of process `pid` now, its total-CPU share since this meter last
     /// read it.
     pub fn view(&self, pid: u32, usage: ProcessUsage) -> UseView {
+        self.view_at(pid, usage, Instant::now())
+    }
+
+    fn view_at(&self, pid: u32, usage: ProcessUsage, now: Instant) -> UseView {
+        let prev = self
+            .last
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(pid, (now, usage.cpu));
+        self.use_view(prev, now, usage)
+    }
+
+    /// `usage` of the desktop app's own process, tracked apart from VMM PIDs so
+    /// [`Self::keep_only`] never forgets it.
+    fn view_own(&self, usage: ProcessUsage) -> UseView {
         let now = Instant::now();
-        let mut last = self.last.lock().unwrap_or_else(PoisonError::into_inner);
-        let cpu = last.insert(pid, (now, usage.cpu)).and_then(|(at, had)| {
-            let wall = now.duration_since(at).as_secs_f64();
-            cpu_percent(usage.cpu.saturating_sub(had), wall, self.cores)
-        });
-        UseView {
-            memory: usage.footprint,
-            cpu,
-            up: usage
-                .started
-                .and_then(|at| SystemTime::now().duration_since(at).ok())
-                .map(|d| d.as_secs()),
-        }
+        let prev = self
+            .own_last
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .replace((now, usage.cpu));
+        self.use_view(prev, now, usage)
     }
 
     /// Forgets the processes not read this time (ended machines).
@@ -153,27 +219,160 @@ fn local_profile_ids(core: &Core, machines: &Machines) -> CommandResult<Vec<Prof
         .collect())
 }
 
+/// Reads each running machine's use now (its VMM process, nothing in the
+/// guest) and keeps it: what the page's `usage` and the background sampler
+/// both do. Serialized and cached for [`history::MIN_STEP`] so concurrent
+/// callers never alias on micro-windows or roll back `UsageMeter::last`.
+fn read_machines(shared: &crate::Shared) -> CommandResult<BTreeMap<String, UseView>> {
+    let core = &shared.core;
+    let clock = || history::When {
+        mono: Instant::now(),
+        wall_ms: now_ms(),
+    };
+    shared.usage.sample_with(clock, || {
+        let mut found = Vec::new();
+        for id in local_profile_ids(core, &shared.machines)? {
+            // Skip transient errors for individual machines starting or stopping.
+            if let Ok(Some((pid, u))) = core.runtime.local().usage(&id) {
+                found.push((id.to_string(), pid, u));
+            }
+        }
+        Ok(found)
+    })
+}
+
+impl UsageMeter {
+    /// Serializes reading all running machines and caches the result for
+    /// [`history::MIN_STEP`], preventing micro-window aliasing across callers.
+    fn sample_with<C, F>(&self, clock: C, read_now: F) -> CommandResult<BTreeMap<String, UseView>>
+    where
+        C: FnOnce() -> history::When,
+        F: FnOnce() -> CommandResult<Vec<(String, u32, ProcessUsage)>>,
+    {
+        let mut sampled = self.sampled.lock().unwrap_or_else(PoisonError::into_inner);
+        let at = clock();
+        if let Some((prev_at, prev_view)) = sampled.as_ref()
+            && at.mono.saturating_duration_since(*prev_at) < history::MIN_STEP
+        {
+            return Ok(prev_view.clone());
+        }
+        let found = read_now()?;
+        let view = self.keep(found, at);
+        *sampled = Some((at.mono, view.clone()));
+        Ok(view)
+    }
+
+    /// The running machines' readings now, `(profile id, VMM pid, usage)`:
+    /// each one's share, added to its history and to their sum, the machines
+    /// and VMM PIDs not among them forgotten.
+    fn keep(&self, found: Vec<(String, u32, ProcessUsage)>, at: history::When) -> BTreeMap<String, UseView> {
+        let mut machines = BTreeMap::new();
+        let mut sum = UseView::default();
+        let mut pids = Vec::with_capacity(found.len());
+        for (id, pid, u) in found {
+            let one = self.view_at(pid, u, at.mono);
+            self.history.record(&id, pid, one, at);
+            sum = sum.add(one);
+            machines.insert(id, one);
+            pids.push(pid);
+        }
+        self.keep_only(&pids);
+        let running: Vec<String> = machines.keys().cloned().collect();
+        self.history.keep_only(&running);
+        self.history.record_totals(sum, running.len(), at);
+        machines
+    }
+}
+
+/// How often the background sampler reads the running machines.
+const SAMPLE_EVERY: Duration = Duration::from_secs(2);
+
+/// One tick of the background sampler: reads while machines run, and records a
+/// final zero sample once the last machine stops with no UI open.
+fn sampler_step(
+    had_running: &mut bool,
+    running_now: bool,
+    read: impl FnOnce() -> CommandResult<BTreeMap<String, UseView>>,
+) {
+    if running_now {
+        *had_running = true;
+        let _ = read();
+    } else if *had_running
+        && let Ok(machines) = read()
+        && machines.is_empty()
+    {
+        *had_running = false;
+    }
+}
+
+/// Keeps every running machine's history whether or not a page shows it, so
+/// any chart opened later is full at once: every [`SAMPLE_EVERY`] it reads
+/// what `usage` reads — each VMM process's footprint and CPU time, a syscall
+/// per machine, no work in the guest. With no machine running it reads
+/// nothing (the cached list says so, no disk, no process), recording one final
+/// zero sample when the last machine stops.
+pub fn start_sampler(app: AppHandle) {
+    std::thread::spawn(move || {
+        let mut had_running = false;
+        loop {
+            std::thread::sleep(SAMPLE_EVERY);
+            let shared = app.state::<crate::Shared>();
+            let running_now = shared
+                .machines
+                .running_local_ids()
+                .is_some_and(|ids| !ids.is_empty());
+            sampler_step(&mut had_running, running_now, || read_machines(&shared));
+        }
+    });
+}
+
 #[tauri::command]
 pub async fn usage(app: AppHandle) -> CommandResult<UsageView> {
     off_main::run(app, |_, shared| {
-        let core = &shared.core;
-        let mut view = UsageView::default();
+        let mut view = UsageView {
+            cores: logical_core_count(),
+            ..UsageView::default()
+        };
         let own = std::process::id();
-        let mut read = vec![own];
         if let Some(u) = process_usage(own) {
-            view.app = shared.usage.view(own, u);
+            view.app = shared.usage.view_own(u);
         }
-        for id in local_profile_ids(core, &shared.machines)? {
-            if let Some((pid, u)) = core.runtime.local().usage(&id)? {
-                read.push(pid);
-                let one = shared.usage.view(pid, u);
-                view.total = view.total.add(one);
-                view.machines.insert(id.to_string(), one);
-            }
+        let machines = read_machines(shared)?;
+        for one in machines.values() {
+            view.total = view.total.add(*one);
         }
+        view.machines = machines;
         view.total = view.total.add(view.app);
-        shared.usage.keep_only(&read);
         Ok(view)
+    })
+    .await
+}
+
+/// Milliseconds since 1970: the time a chart draws.
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+}
+
+/// A running machine's use over the last minutes (`usage_history`), or with
+/// no `id` all running machines together, oldest first: what the charts show
+/// as they open.
+#[tauri::command]
+pub async fn usage_history(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    id: Option<String>,
+) -> CommandResult<Vec<UsageSample>> {
+    // A process window reads its own machine's history only (never the fleet sum or another profile).
+    if crate::process_window::profile_of(window.label()).is_some() {
+        let Some(ref target) = id else {
+            return Err(crate::error::CommandError::new(crate::error::Code::Internal));
+        };
+        crate::process_window::may_watch(window.label(), target)?;
+    }
+    off_main::run(app, move |_, shared| {
+        Ok(shared.usage.history.of(id.as_deref(), Instant::now(), now_ms()))
     })
     .await
 }
@@ -190,158 +389,5 @@ pub async fn disk_use(app: AppHandle, id: String) -> CommandResult<Option<u64>> 
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn cpu_is_normalized_across_logical_cores_and_clamped() {
-        // 20 % of 1 core on a 10-core host is 2.0 % of total CPU.
-        let ten_core = cpu_percent(Duration::from_millis(10), 0.05, 10.0).unwrap();
-        assert!((ten_core - 2.0).abs() < 1e-9, "{ten_core}");
-
-        // 100 % of 1 core on a 10-core host is 10.0 % of total CPU.
-        let full_one_core = cpu_percent(Duration::from_millis(50), 0.05, 10.0).unwrap();
-        assert!((full_one_core - 10.0).abs() < 1e-9, "{full_one_core}");
-
-        // Oversubscribed spikes clamp cleanly at 100.0 %.
-        let clamped = cpu_percent(Duration::from_millis(1200), 0.1, 10.0).unwrap();
-        assert!((clamped - 100.0).abs() < 1e-9, "{clamped}");
-
-        // Zero, negative, or non-finite inputs return None (never leak NaN/inf).
-        assert_eq!(cpu_percent(Duration::from_millis(10), 0.0, 10.0), None);
-        assert_eq!(cpu_percent(Duration::from_millis(10), f64::NAN, 10.0), None);
-        assert_eq!(cpu_percent(Duration::from_millis(10), f64::INFINITY, 10.0), None);
-        assert_eq!(cpu_percent(Duration::from_millis(10), 0.05, f64::NAN), None);
-        assert_eq!(cpu_percent(Duration::from_millis(10), 0.05, f64::INFINITY), None);
-        assert_eq!(cpu_percent(Duration::from_millis(10), 0.05, 0.0), None);
-
-        // Non-finite cores in UsageMeter::with_cores fall back cleanly to 1.0.
-        assert!((UsageMeter::with_cores(f64::NAN).cores - 1.0).abs() < 1e-9);
-        assert!((UsageMeter::with_cores(f64::INFINITY).cores - 1.0).abs() < 1e-9);
-        assert!((UsageMeter::with_cores(0.0).cores - 1.0).abs() < 1e-9);
-
-        // Live meter on a 10-core host normalizes elapsed CPU time and forgets ended pids.
-        let meter = UsageMeter::with_cores(10.0);
-        let at = |cpu_ms| ProcessUsage {
-            footprint: 7,
-            cpu: Duration::from_millis(cpu_ms),
-            started: Some(SystemTime::now()),
-        };
-        let first = meter.view(1, at(100));
-        assert_eq!((first.memory, first.cpu), (7, None));
-        std::thread::sleep(Duration::from_millis(50));
-        let second = meter.view(1, at(125)).cpu.unwrap();
-        assert!(second > 1.0 && second <= 5.0, "{second}");
-        meter.keep_only(&[]);
-        assert_eq!(meter.view(1, at(200)).cpu, None, "forgotten");
-    }
-
-    #[test]
-    fn a_sum_has_a_cpu_share_when_any_part_has_one_and_clamps_to_hundred() {
-        let a = UseView {
-            memory: 1,
-            cpu: Some(2.0),
-            up: Some(5),
-        };
-        let b = UseView {
-            memory: 3,
-            ..UseView::default()
-        };
-        assert_eq!(
-            a.add(b),
-            UseView {
-                memory: 4,
-                cpu: Some(2.0),
-                up: None,
-            }
-        );
-        let hot = UseView {
-            memory: 10,
-            cpu: Some(70.0),
-            up: None,
-        };
-        assert_eq!(hot.add(hot).cpu, Some(100.0));
-        let nan = UseView {
-            memory: 5,
-            cpu: Some(f64::NAN),
-            up: None,
-        };
-        assert_eq!(nan.add(a).cpu, Some(2.0));
-        assert_eq!(nan.add(nan).cpu, None);
-    }
-
-    #[test]
-    fn usage_reads_running_local_ids_from_initialized_machines_cache_without_disk_scan() {
-        use anclav_app::RuntimeStatus;
-        use anclav_domain::{Location, ServerId};
-        use anclav_store_fs::{Layout, ProgramDirs, Vault};
-        use rand::SeedableRng;
-        use rand::rngs::StdRng;
-
-        let dir = tempfile::tempdir().unwrap();
-        let layout = Layout::new(dir.path());
-        let vault = Vault::for_tests(&layout, ProgramDirs::only(Vec::new()));
-        let core = Core::new(
-            layout,
-            vault,
-            std::path::PathBuf::new(),
-            std::path::PathBuf::new(),
-        );
-        let mut rng = StdRng::seed_from_u64(11);
-        let disk_profile = core.profile_service().create("OnDisk", &mut rng).unwrap();
-
-        let machines = Machines::default();
-        // Before rows are initialized, falls back to profile_service().list().
-        assert_eq!(
-            local_profile_ids(&core, &machines).unwrap(),
-            vec![disk_profile.id.clone()]
-        );
-
-        // Once rows are initialized, usage reads strictly from the in-memory cache
-        // and filters out stopped and server profiles without scanning disk.
-        let running_local = crate::views::tests::profile("cached-run");
-        let stopped_local = crate::views::tests::profile("cached-stop");
-        let mut running_server = crate::views::tests::profile("cached-srv");
-        running_server.location = Location::Server(ServerId::generate(&mut rng));
-        let running_status = RuntimeStatus::Running {
-            phase: anclav_app::MachinePhase::Ready,
-            applied_revision: Some(1),
-            error: None,
-            exit: None,
-            identity: None,
-            network: None,
-            projects: Vec::new(),
-            browser: None,
-            install: None,
-            outdated: false,
-            memory_given_back: 0,
-            reach: anclav_app::MachineReach::Local,
-            ports: vec![],
-            idle: None,
-        };
-        let stopped_status = RuntimeStatus::Stopped {
-            last: None,
-            applied_revision: None,
-            error: None,
-            idle: false,
-        };
-        machines.seed_rows_for_tests(vec![
-            (
-                running_local.id.to_string(),
-                machines.row_for_tests(&running_local, Ok(running_status.clone())),
-            ),
-            (
-                stopped_local.id.to_string(),
-                machines.row_for_tests(&stopped_local, Ok(stopped_status)),
-            ),
-            (
-                running_server.id.to_string(),
-                machines.row_for_tests(&running_server, Ok(running_status)),
-            ),
-        ]);
-        assert_eq!(
-            local_profile_ids(&core, &machines).unwrap(),
-            vec![running_local.id]
-        );
-    }
-}
+#[path = "usage_tests.rs"]
+mod tests;

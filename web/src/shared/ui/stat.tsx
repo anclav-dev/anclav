@@ -10,6 +10,7 @@ import { cn } from '~/shared/lib/cn'
 
 import { Panel, PanelHeader } from './panel'
 import { Skeleton } from './skeleton'
+import { withHint } from './hint'
 
 export function StatStrip({ cols = 3, children }: { cols?: 3 | 4; children: ReactNode }) {
   return (
@@ -35,14 +36,16 @@ const isStringList = (v: unknown): v is readonly string[] => Array.isArray(v) &&
 /** `value` null while it comes; `note` one line, a list of facts joined with
  *  « · », or custom inline metadata (e.g. status dot + count); `visual` a
  *  quiet bottom micro-chart band. */
-export function Stat({ icon, label, value, note, visual }: {
+export function Stat({ icon, label, value, note, visual, hint }: {
   icon: ReactNode
   label: string
-  value: string | null
+  value: ReactNode | null
   note?: ReactNode | readonly string[]
   visual?: ReactNode
+  /** What the number counts, on hover over the card. */
+  hint?: string
 }) {
-  return (
+  return withHint(
     <div className="flex min-w-0 flex-col gap-1.5 rounded-2xl stage-panel px-4 py-3">
       <span className="flex items-center justify-between gap-2 text-xs text-muted-foreground [&>svg]:size-3.5 [&>svg]:shrink-0">
         <span className="truncate">{label}</span>
@@ -65,7 +68,8 @@ export function Stat({ icon, label, value, note, visual }: {
           {visual}
         </div>
       ) : null}
-    </div>
+    </div>,
+    hint,
   )
 }
 

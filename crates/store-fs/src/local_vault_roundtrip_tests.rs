@@ -144,6 +144,8 @@ fn cached_vault_reloads_rotated_master_key_after_external_round_trip() {
     let cli = LocalVault::with_backends(dir.path().to_owned(), scope.into(), false, keys.clone(), legacy);
     SecretVault::set(&cli, &k, &ProfileSecrets::default()).unwrap();
     cli.finish_move_out().unwrap();
+    // The master key outlives a move out (copies need it): rotate it by hand.
+    keys.delete(&master_account(scope)).unwrap();
     SecretVault::set(&cli, &k, &profile_secret("v2")).unwrap();
     let loads_before = keys.loads.load(Ordering::SeqCst);
     assert_eq!(SecretVault::get(&desktop, &k).unwrap(), profile_secret("v2"));

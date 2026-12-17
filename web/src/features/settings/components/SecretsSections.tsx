@@ -16,7 +16,7 @@ import { Button, InlineButton } from '~/shared/ui/button'
 import { showError } from '~/shared/ui/error-toast'
 import { ListRowButton } from '~/shared/ui/list-row'
 import { SettingsNote, SettingsRow, SettingsSection } from '~/shared/ui/settings/settings-layout'
-import { Skeleton } from '~/shared/ui/skeleton'
+import { SettingsGroupSkeleton } from '~/shared/ui/skeleton'
 import { Spinner } from '~/shared/ui/spinner'
 import { Spotlight } from '~/shared/ui/spotlight'
 import { StatusLine } from '~/shared/ui/status-line'
@@ -28,6 +28,7 @@ import { MoveSecretsDialog } from './MoveSecretsDialog'
 import { RestoreRecoveryKeyDialog, ShowRecoveryKeyDialog } from './RecoveryKeyDialogs'
 import { stateWords } from './store-state'
 import { StoreHint } from './StoreStatus'
+import { Hint } from '~/shared/ui/hint'
 
 const KINDS: StoreKind[] = ['keychain', '1password', 'bitwarden']
 
@@ -68,8 +69,12 @@ function MasterKeyStorageRow({ backend, switching, onSwitch }: {
               if (picked === 'keyfile' || picked === 'keychain') onSwitch(picked)
             }}
           >
-            <Toggle value="keyfile">{t('Local key file')}</Toggle>
-            <Toggle value="keychain">{keychainLabel}</Toggle>
+            <Hint text={t('The key lives in a private file; no system prompts after updates')}>
+              <Toggle value="keyfile">{t('Local key file')}</Toggle>
+            </Hint>
+            <Hint text={t('The key lives in the system keychain; it may ask again after updates')}>
+              <Toggle value="keychain">{keychainLabel}</Toggle>
+            </Hint>
           </ToggleGroup>
         </>
       )}
@@ -144,9 +149,7 @@ export function SecretsSettings() {
         <InlineButton tone="muted" onClick={reload}>{t('Retry')}</InlineButton>
       </div>
     ) : (
-      <div className="flex flex-col gap-2.5" aria-busy="true" aria-label={t('Loading the secret stores')}>
-        <Skeleton shape="card" className="h-40 w-full" />
-      </div>
+      <SettingsGroupSkeleton rows={4} title headerAction description control="button" label={t('Loading the secret stores')} />
     )
   }
   const inUse = view.chosen.kind
@@ -179,7 +182,7 @@ export function SecretsSettings() {
                 description={describe(kind)}
                 trailing={selected ? (
                   <span className="inline-flex items-center gap-1.5">
-                    <Badge size="sm" variant="success">{t('Active')}</Badge>
+                    <Hint text={t('Your secrets are kept here now')}><Badge size="sm" variant="success">{t('Active')}</Badge></Hint>
                     <CheckIcon aria-hidden className="size-4 text-foreground" />
                   </span>
                 ) : undefined}

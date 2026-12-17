@@ -4,7 +4,7 @@
 use anclav_app::{
     IsolationCheck, MachinePhase, MachineReach, NetworkCheck, ProfileReadyReport, ReadyService, RuntimeStatus,
 };
-use anclav_domain::{HostOutcome, HostReach, NeededBy, ProfileId, redact};
+use anclav_domain::{HostOutcome, HostReach, NeededBy, ProfileId, redacted_shown};
 use anclav_reach::ThroughExit;
 use anclav_runtime_krun::HostMarkers;
 use anclav_ssh::SshShell;
@@ -47,7 +47,11 @@ pub fn run(ctx: &Ctx, args: &ReadyArgs) -> Result<bool> {
     {
         ctx.prepare_secrets();
     }
-    let default_entry = ctx.settings.load().unwrap_or_default().default_entry;
+    let default_entry = ctx
+        .settings
+        .load()
+        .map_err(anyhow::Error::from_boxed)?
+        .default_entry;
     let ssh_sock = ctx.layout.run(&pid).join(anclav_vmm_protocol::ENTRY_SSH_SOCKET);
     let shell = SshShell {
         ssh: &ctx.ssh,
@@ -97,7 +101,7 @@ pub(crate) fn format_summary(report: &ProfileReadyReport) -> String {
         NetworkCheck::Tunnel => Some("wireguard tunnel".to_owned()),
         NetworkCheck::Tor => Some("tor network".to_owned()),
         NetworkCheck::Elsewhere => Some("remote server".to_owned()),
-        NetworkCheck::ExitDown { why } => Some(format!("exit down ({})", sanitize(why))),
+        NetworkCheck::ExitDown { why } => Some(format!("exit down ({})", redacted_shown(why))),
         NetworkCheck::Endpoints(hosts) if hosts.is_empty() => Some("no agent endpoints".to_owned()),
         NetworkCheck::Endpoints(hosts) => {
             let open = hosts
@@ -117,7 +121,7 @@ pub(crate) fn format_lines(report: &ProfileReadyReport) -> Vec<String> {
     let mut lines = vec![format_summary(report)];
     if let IsolationCheck::Checked(privacy) = &report.isolation {
         for finding in &privacy.findings {
-            lines.push(format!("  leak: {}", sanitize(&finding.to_string())));
+            lines.push(format!("  leak: {}", redacted_shown(&finding.to_string())));
         }
     }
     if let NetworkCheck::Endpoints(hosts) = &report.network {
@@ -132,14 +136,20 @@ fn format_host(h: &HostReach) -> String {
     let endpoint = format!("{}:{}", h.needed.host, h.needed.port);
     let outcome = h.reached.outcome.code();
     let mut notes = Vec::new();
-    if let Some(why) = h.reached.why.as_deref().map(sanitize).filter(|s| !s.is_empty()) {
+    if let Some(why) = h
+        .reached
+        .why
+        .as_deref()
+        .map(redacted_shown)
+        .filter(|s| !s.is_empty())
+    {
         notes.push(why);
     }
     if let Some(detail) = h
         .reached
         .detail
         .as_deref()
-        .map(sanitize)
+        .map(redacted_shown)
         .filter(|s| !s.is_empty())
         && notes.last().map(String::as_str) != Some(detail.as_str())
     {
@@ -179,7 +189,7 @@ pub(crate) fn to_json(id: &ProfileId, report: &ProfileReadyReport) -> Value {
             "state": if privacy.ok() { "ok" } else { "fail" },
             "leaks": privacy.findings.len(),
             "markersChecked": privacy.markers_checked,
-            "findings": privacy.findings.iter().map(|f| sanitize(&f.to_string())).collect::<Vec<_>>(),
+            "findings": privacy.findings.iter().map(|f| redacted_shown(&f.to_string())).collect::<Vec<_>>(),
         }),
     };
     let network = match &report.network {
@@ -189,7 +199,7 @@ pub(crate) fn to_json(id: &ProfileId, report: &ProfileReadyReport) -> Value {
         NetworkCheck::Tunnel => simple_net("tunnel", None),
         NetworkCheck::Tor => simple_net("tor", None),
         NetworkCheck::Elsewhere => simple_net("elsewhere", None),
-        NetworkCheck::ExitDown { why } => simple_net("exitDown", Some(sanitize(why))),
+        NetworkCheck::ExitDown { why } => simple_net("exitDown", Some(redacted_shown(why))),
         NetworkCheck::Endpoints(hosts) => {
             let reachable = hosts
                 .iter()
@@ -247,14 +257,20 @@ fn host_json(h: &HostReach) -> Value {
     obj.insert("host".into(), Value::String(h.needed.host.clone()));
     obj.insert("port".into(), Value::from(h.needed.port));
     obj.insert("outcome".into(), Value::String(h.reached.outcome.code().into()));
-    if let Some(why) = h.reached.why.as_deref().map(sanitize).filter(|s| !s.is_empty()) {
+    if let Some(why) = h
+        .reached
+        .why
+        .as_deref()
+        .map(redacted_shown)
+        .filter(|s| !s.is_empty())
+    {
         obj.insert("why".into(), Value::String(why));
     }
     if let Some(detail) = h
         .reached
         .detail
         .as_deref()
-        .map(sanitize)
+        .map(redacted_shown)
         .filter(|s| !s.is_empty())
     {
         obj.insert("detail".into(), Value::String(detail));
@@ -262,21 +278,6 @@ fn host_json(h: &HostReach) -> Value {
     obj.insert("harnesses".into(), json!(harnesses));
     obj.insert("endpoints".into(), json!(endpoints));
     Value::Object(obj)
-}
-
-fn sanitize(text: &str) -> String {
-    redact(text)
-        .chars()
-        .map(|c| {
-            if c.is_control() || matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}') {
-                ' '
-            } else {
-                c
-            }
-        })
-        .collect::<String>()
-        .trim()
-        .to_owned()
 }
 
 #[cfg(test)]

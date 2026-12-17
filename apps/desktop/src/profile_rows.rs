@@ -300,6 +300,14 @@ impl Rows {
         news
     }
 
+    /// Whether the profile's browser runs, as the page was last told.
+    pub fn browser_runs(&self, id: &str) -> bool {
+        self.told
+            .as_ref()
+            .and_then(|told| told.get(id))
+            .is_some_and(|row| row.summary.browser.run.is_some())
+    }
+
     /// The list as the page was last told it.
     pub fn list(&self) -> Vec<ProfileSummary> {
         self.told.as_ref().map(summaries).unwrap_or_default()
@@ -327,6 +335,18 @@ impl Rows {
                         .ok()
                         .map(|pid| (pid, row.summary.name.clone()))
                 })
+                .collect(),
+        )
+    }
+
+    /// Server profile ids whose machine is not stopped, from the cache; `None`
+    /// before the first full listing.
+    pub fn live_server_ids(&self) -> Option<Vec<ProfileId>> {
+        let told = self.told.as_ref()?;
+        Some(
+            told.iter()
+                .filter(|(_, row)| !row.local && row.summary.state != ProfileState::Stopped)
+                .filter_map(|(id, _)| ProfileId::try_from(id.as_str()).ok())
                 .collect(),
         )
     }

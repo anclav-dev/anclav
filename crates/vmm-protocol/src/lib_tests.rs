@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn control_messages_use_tagged_json() {
-    assert_eq!(CONTROL_VERSION, 16);
+    assert_eq!(CONTROL_VERSION, 18);
     let json = serde_json::to_string(&ControlRequest::WaitSettled { timeout_ms: 5 }).unwrap();
     assert_eq!(json, r#"{"type":"wait_settled","timeout_ms":5}"#);
     let addon_req = ControlRequest::BrowserAddon {
@@ -35,6 +35,7 @@ fn control_messages_use_tagged_json() {
         },
         ControlRequest::Snooze { duration_ms: 900_000 },
         ControlRequest::BrowserViewer { active: true },
+        ControlRequest::BrowserTabs,
         ControlRequest::Idle {
             policy: IdlePolicy {
                 reclaim_after_ms: Some(180_000),
@@ -123,6 +124,7 @@ fn vm_spec_midr_and_id_caps_are_optional_in_serde() {
         },
         network: NetworkSpec {
             exit: PublicExit::None,
+            exit_link: false,
             entry: NetworkEntrySpec::Direct,
             exit_pin: ExitPin::Off,
             addressing: GuestAddressing::QEMU_USER,
@@ -137,6 +139,8 @@ fn vm_spec_midr_and_id_caps_are_optional_in_serde() {
         journal: JournalSpec::default(),
         host_build: None,
         pinned_ports: Vec::new(),
+        accounts: BootAccounts::default(),
+        records: None,
     };
     let json = serde_json::to_string(&base).unwrap();
     assert!(!json.contains("\"midr\""), "{json}");
@@ -177,7 +181,65 @@ fn vm_secrets_and_network_spec_round_trip_ssh_exit() {
         host_key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl".into(),
         names: anclav_domain::ProxyNames::Proxy,
         has_passphrase: true,
+        server: None,
     }));
     let exit_json = serde_json::to_string(&ssh_exit).unwrap();
     assert_eq!(serde_json::from_str::<PublicExit>(&exit_json).unwrap(), ssh_exit);
 }
+
+#[test]
+fn the_tabs_answer_and_the_status_marks_round_trip_and_stay_out_when_unset() {
+    let tabs: anclav_domain::BrowserTabs = serde_json::from_value(serde_json::json!({
+        "tabs": [{ "title": "Docs", "url": "https://docs.example/", "sleeping": true }],
+    }))
+    .unwrap();
+    let answer = ControlResponse::BrowserTabs { tabs };
+    let json = serde_json::to_string(&answer).unwrap();
+    assert_eq!(serde_json::from_str::<ControlResponse>(&json).unwrap(), answer);
+    assert_eq!(
+        serde_json::to_string(&ControlRequest::BrowserTabs).unwrap(),
+        r#"{"type":"browser_tabs"}"#
+    );
+    let older =
+        r#"{"version":16,"phase":"ready","pid":1,"phase_at_ms":0,"applied_revision":null,"error":null}"#;
+    let status: VmStatus = serde_json::from_str(older).unwrap();
+    assert_eq!((status.browser_tabs, status.browser_unused_ms), (0, None));
+    let marked = VmStatus {
+        browser_tabs: 3,
+        browser_unused_ms: Some(1_200_000),
+        ..status.clone()
+    };
+    let json = serde_json::to_string(&marked).unwrap();
+    assert!(json.contains(r#""browser_tabs":3"#) && json.contains(r#""browser_unused_ms":1200000"#));
+    assert!(!serde_json::to_string(&status).unwrap().contains("browser_"));
+    assert_eq!(serde_json::from_str::<VmStatus>(&json).unwrap(), marked);
+}
+
+#[test]
+fn a_processes_watch_names_its_views_and_a_vmm_from_before_still_reads_it() {
+    #[derive(Debug, serde::Deserialize)]
+    #[serde(tag = "type", rename_all = "snake_case")]
+    enum Before {
+        WatchProcesses,
+    }
+    let watch = ControlRequest::WatchProcesses {
+        details: vec![anclav_domain::ProcessDetail::Network],
+    };
+    let json = serde_json::to_string(&watch).unwrap();
+    assert_eq!(json, r#"{"type":"watch_processes","details":["network"]}"#);
+    assert_eq!(serde_json::from_str::<ControlRequest>(&json).unwrap(), watch);
+    assert_eq!(
+        serde_json::from_str::<ControlRequest>(r#"{"type":"watch_processes"}"#).unwrap(),
+        ControlRequest::WatchProcesses { details: vec![] }
+    );
+    // A VMM of control version 16 knew the watch without views: it still
+    // serves it (without the costlier numbers), so an older machine shows fewer
+    // columns instead of failing.
+    assert!(matches!(
+        serde_json::from_str::<Before>(&json),
+        Ok(Before::WatchProcesses)
+    ));
+}
+
+#[path = "protocol_pin_tests.rs"]
+mod protocol_pin;

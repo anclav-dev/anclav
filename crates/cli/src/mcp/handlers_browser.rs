@@ -1,11 +1,10 @@
 //! MCP handler for the consolidated `browser` tool (ADR 0031): zero-footprint
 //! inspection and native RFB/X11 input on a profile's existing Camoufox window.
 
-use std::path::PathBuf;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use anclav_app::{BrowserStatus, MachineRuntime, ProfileStore, RuntimeStatus};
+use anclav_app::{BrowserStatus, MachineRuntime, RuntimeStatus};
 use anclav_domain::{BrowserPage, BrowserUrl, ProfileId};
 use anclav_vmm_client::agent_browser::{RfbSessionPool, read_state, record_action};
 use anclav_vmm_client::rfb::{CapturedScreenshot, MouseButton};
@@ -16,7 +15,11 @@ use base64::engine::general_purpose::STANDARD;
 use serde_json::{Map, Value, json};
 
 use crate::ctx::Ctx;
+use crate::mcp::browser_guard::{check_key, check_limited, check_text};
 use crate::mcp::browser_lease::renew_browser_viewer;
+use crate::mcp::browser_target::{
+    Target, inspect_profile, inspect_target, load_profile, require_input, require_ready,
+};
 use crate::mcp::protocol::{ToolOutput, opt_bool, opt_i64, opt_str, opt_str_vec, opt_u64, req_str};
 
 const OPEN_TIMEOUT: Duration = Duration::from_secs(45);
@@ -59,72 +62,15 @@ pub(crate) fn handle_browser(
     }
 }
 
-struct Target {
-    socket: PathBuf,
-    enabled: bool,
-    vm_running: bool,
-    browser_running: bool,
-}
-
-fn inspect_target(ctx: &Ctx, id: &ProfileId) -> Result<Target> {
-    let profile = ctx
-        .profiles
-        .load(id)
-        .map_err(anyhow::Error::from_boxed)?
-        .ok_or_else(|| anyhow::anyhow!("profile '{id}' not found"))?;
-    let enabled = profile
-        .browser
-        .as_ref()
-        .is_some_and(anclav_domain::BrowserPersona::agent_control);
-    if !profile.location.is_local() {
-        ctx.prepare_secrets_noninteractive()?;
-    }
-    let status = ctx
-        .runtime
-        .status_for(&profile)
-        .map_err(anyhow::Error::from_boxed)?;
-    let (vm_running, browser_running) = match status {
-        RuntimeStatus::Running { browser, .. } => {
-            (true, matches!(browser, Some(BrowserStatus::Running { .. })))
-        }
-        RuntimeStatus::Stopped { .. } => (false, false),
-    };
-    let socket = ctx.runtime.view_socket(id);
-    Ok(Target {
-        socket,
-        enabled,
-        vm_running,
-        browser_running,
-    })
-}
-
-fn require_ready(ctx: &Ctx, pool: &mut RfbSessionPool, id: &ProfileId) -> Result<Target> {
-    let target = inspect_target(ctx, id)?;
-    if !target.enabled {
-        pool.drop_profile(id);
-        bail!(
-            "Agent browser control is disabled for profile '{id}'. Enable it in Profile → Browser → Allow AI agent control."
-        );
-    }
-    if !target.vm_running {
-        pool.drop_profile(id);
-        bail!("Profile '{id}' is stopped. Start it before controlling the browser.");
-    }
-    if !target.browser_running {
-        pool.drop_profile(id);
-        bail!("Browser is not running in profile '{id}'. Call browser action 'open' first.");
-    }
-    renew_browser_viewer(ctx, id);
-    Ok(target)
-}
-
 fn status(ctx: &Ctx, id: &ProfileId) -> Result<Value> {
     let target = inspect_target(ctx, id)?;
     let runtime_status = read_state(&target.socket).into_status(target.enabled);
     Ok(json!({
         "id": id.as_str(),
-        "running": target.vm_running,
-        "browser_running": target.browser_running,
+        "running": target.vm_running(),
+        "browser_running": target.browser_running(),
+        "limited": target.limited(),
+        "dialog": target.dialog(),
         "agent_control": runtime_status.enabled,
         "paused": runtime_status.paused,
         "active": runtime_status.active,
@@ -134,15 +80,24 @@ fn status(ctx: &Ctx, id: &ProfileId) -> Result<Value> {
 }
 
 fn open(c: &mut Call<'_>) -> Result<ToolOutput> {
-    let target = inspect_target(c.ctx, c.id)?;
-    if !target.enabled {
+    let profile = load_profile(c.ctx, c.id)?;
+    let enabled = profile
+        .browser
+        .as_ref()
+        .is_some_and(anclav_domain::BrowserPersona::agent_control);
+    if !enabled {
         c.pool.drop_profile(c.id);
         bail!(
             "Agent browser control is disabled for profile '{}'. Enable it in Profile → Browser → Allow AI agent control.",
             c.id
         );
     }
-    if !target.vm_running {
+    // A Direct VPS server has no machine to limit a browser in: never start one.
+    if profile.is_direct_host() {
+        check_limited(c.id, false)?;
+    }
+    let target = inspect_profile(c.ctx, &profile)?;
+    if !target.vm_running() {
         bail!(
             "Profile '{}' is stopped. Start it before opening the browser.",
             c.id
@@ -154,26 +109,24 @@ fn open(c: &mut Call<'_>) -> Result<ToolOutput> {
         .map(|u| BrowserUrl::try_from(u.to_owned()).map(BrowserPage::Web))
         .transpose()?;
     let svc = c.ctx.browser();
-    svc.open(c.id, page, &mut rand::rng())?;
-    renew_browser_viewer(c.ctx, c.id);
-
-    let deadline = Instant::now();
-    loop {
-        match c.ctx.runtime.status(c.id).map_err(anyhow::Error::from_boxed)? {
-            RuntimeStatus::Running {
-                browser: Some(BrowserStatus::Running { .. }),
-                ..
-            } => break,
-            RuntimeStatus::Running {
-                browser: Some(BrowserStatus::Failed { error, .. }),
-                ..
-            } => bail!("browser failed to start: {error}"),
-            _ if deadline.elapsed() > OPEN_TIMEOUT => {
-                bail!("browser did not become ready within {} s", OPEN_TIMEOUT.as_secs())
-            }
-            _ => thread::sleep(OPEN_POLL),
+    if target.browser_running() {
+        check_limited(c.id, target.limited())?;
+        svc.open(c.id, page, &mut rand::rng())?;
+    } else {
+        // Started without the agent's page: only a browser that says it is
+        // limited is then given it; one that is not is closed again.
+        svc.open(c.id, None, &mut rand::rng())?;
+        if let Err(e) = check_limited(c.id, wait_running(c)?) {
+            return Err(match svc.close(c.id) {
+                Ok(()) => e,
+                Err(closed) => anyhow::anyhow!("{e} Closing it again failed: {closed}"),
+            });
+        }
+        if page.is_some() {
+            svc.open(c.id, page, &mut rand::rng())?;
         }
     }
+    renew_browser_viewer(c.ctx, c.id);
     if opt_bool(c.args, "screenshot")?.unwrap_or(false) {
         let cap = capture(c, &target)?;
         return Ok(to_image_output(c.id, "open", &cap, json!({ "url": url })));
@@ -185,6 +138,27 @@ fn open(c: &mut Call<'_>) -> Result<ToolOutput> {
     })))
 }
 
+/// Waits for the profile's browser to run; whether it started limited.
+fn wait_running(c: &Call<'_>) -> Result<bool> {
+    let started = Instant::now();
+    loop {
+        match c.ctx.runtime.status(c.id).map_err(anyhow::Error::from_boxed)? {
+            RuntimeStatus::Running {
+                browser: Some(BrowserStatus::Running { limited, .. }),
+                ..
+            } => return Ok(limited),
+            RuntimeStatus::Running {
+                browser: Some(BrowserStatus::Failed { error, .. }),
+                ..
+            } => bail!("browser failed to start: {error}"),
+            _ if started.elapsed() > OPEN_TIMEOUT => {
+                bail!("browser did not become ready within {} s", OPEN_TIMEOUT.as_secs())
+            }
+            _ => thread::sleep(OPEN_POLL),
+        }
+    }
+}
+
 fn screenshot(c: &mut Call<'_>) -> Result<ToolOutput> {
     let target = require_ready(c.ctx, c.pool, c.id)?;
     let cap = capture(c, &target)?;
@@ -192,7 +166,7 @@ fn screenshot(c: &mut Call<'_>) -> Result<ToolOutput> {
 }
 
 fn move_pointer(c: &mut Call<'_>) -> Result<ToolOutput> {
-    let target = require_ready(c.ctx, c.pool, c.id)?;
+    let target = require_input(c.ctx, c.pool, c.id)?;
     let (x, y) = req_xy(c.args)?;
     let space = parse_space(c.args)?;
     let steps = parse_u8(c.args, "steps", 6, 0, 24)?;
@@ -207,7 +181,7 @@ fn move_pointer(c: &mut Call<'_>) -> Result<ToolOutput> {
 }
 
 fn click(c: &mut Call<'_>) -> Result<ToolOutput> {
-    let target = require_ready(c.ctx, c.pool, c.id)?;
+    let target = require_input(c.ctx, c.pool, c.id)?;
     let (x, y) = req_xy(c.args)?;
     let space = parse_space(c.args)?;
     let button = match opt_str(c.args, "button")?.unwrap_or("left") {
@@ -235,7 +209,7 @@ fn click(c: &mut Call<'_>) -> Result<ToolOutput> {
 }
 
 fn scroll(c: &mut Call<'_>) -> Result<ToolOutput> {
-    let target = require_ready(c.ctx, c.pool, c.id)?;
+    let target = require_input(c.ctx, c.pool, c.id)?;
     let (x, y) = req_xy(c.args)?;
     let space = parse_space(c.args)?;
     let dx = parse_delta(c.args, "delta_x")?;
@@ -256,8 +230,9 @@ fn scroll(c: &mut Call<'_>) -> Result<ToolOutput> {
 }
 
 fn type_text(c: &mut Call<'_>) -> Result<ToolOutput> {
-    let target = require_ready(c.ctx, c.pool, c.id)?;
+    let target = require_input(c.ctx, c.pool, c.id)?;
     let text = req_str(c.args, "text")?;
+    check_text(text)?;
     let via_clipboard = opt_bool(c.args, "via_clipboard")?;
     let delay_ms = u16::from(parse_u8(c.args, "delay_ms", 12, 0, 100)?);
     c.pool
@@ -268,8 +243,9 @@ fn type_text(c: &mut Call<'_>) -> Result<ToolOutput> {
 }
 
 fn press_key(c: &mut Call<'_>) -> Result<ToolOutput> {
-    let target = require_ready(c.ctx, c.pool, c.id)?;
+    let target = require_input(c.ctx, c.pool, c.id)?;
     let key = req_str(c.args, "key")?;
+    check_key(key)?;
     c.pool
         .with_session(c.id, &target.socket, target.enabled, "key", |rfb| {
             rfb.press_key(key)
@@ -278,8 +254,9 @@ fn press_key(c: &mut Call<'_>) -> Result<ToolOutput> {
 }
 
 fn clipboard_set(c: &mut Call<'_>) -> Result<ToolOutput> {
-    let target = require_ready(c.ctx, c.pool, c.id)?;
+    let target = require_input(c.ctx, c.pool, c.id)?;
     let text = req_str(c.args, "text")?;
+    check_text(text)?;
     c.pool
         .with_session(c.id, &target.socket, target.enabled, "clipboard_set", |rfb| {
             rfb.clipboard_set(text)

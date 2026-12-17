@@ -1,4 +1,5 @@
 use super::*;
+use crate::browser_wm::{OPENBOX_RC, OPENBOX_RC_XML};
 
 #[test]
 fn values_go_as_arguments_and_the_page_last() {
@@ -12,10 +13,14 @@ fn values_go_as_arguments_and_the_page_last() {
         (1440, 900),
         "{\"a\":1}",
         &fonts,
-        Some("/var/cache/browser/abc"),
+        Laid {
+            update: Some("/var/cache/browser/abc"),
+            limits: Some(crate::browser_limits::LIMITS_DIR),
+            tab_host: Some("/run/guest-agent/system/guest-agent"),
+        },
         Some("https://x.example/"),
     );
-    assert_eq!(args.len(), 12);
+    assert_eq!(args.len(), 14);
     assert_eq!(
         &args[3..],
         [
@@ -27,6 +32,8 @@ fn values_go_as_arguments_and_the_page_last() {
             "/dev/vdd",
             FONTS_CONF_SEEN,
             "/var/cache/browser/abc",
+            "/run/browser/limits",
+            "/run/guest-agent/system/guest-agent",
             "https://x.example/"
         ]
     );
@@ -39,14 +46,25 @@ fn values_go_as_arguments_and_the_page_last() {
             disk: None,
             conf: Some(FONTS_CONF_SEEN.into()),
         },
-        None,
+        Laid::default(),
         None,
     );
     assert_eq!(
         &linux[8..],
-        ["", FONTS_CONF_SEEN, ""],
-        "Linux: no disk, its own fontconfig, no override"
+        ["", FONTS_CONF_SEEN, "", "", ""],
+        "Linux: no disk, its own fontconfig, no override, no agent's limits, no tab list"
     );
+    assert!(SCRIPT.contains("limits=${12} tabhost=${13}\nshift 13\n"));
+    assert!(
+        SCRIPT.contains(crate::browser_tab_host::tab_host!()),
+        "the tab list's host is laid in"
+    );
+    assert!(SCRIPT.contains("for d in sys dev; do"));
+    assert!(
+        SCRIPT.contains("if [ -z \"$limits\" ]; then\n  for d in tmp home; do mount --rbind"),
+        "the whole /home and /tmp are the browser's unless an agent may drive it"
+    );
+    assert!(DATA_SCRIPT.contains("for d in tmp home; do mount --rbind \"/$d\" \"$root/$d\"; done"));
     assert_eq!(
         SCRIPT.matches("$1").count(),
         1,

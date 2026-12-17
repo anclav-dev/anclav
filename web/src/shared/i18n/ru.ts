@@ -3,6 +3,7 @@
    `one|other`, value `one|few|many`. Keep keys exactly as written in code;
    grouped by screen; the larger groups have files of their own in `ru/`. */
 import { ruBrowser } from './ru/browser'
+import { ruAccounts } from './ru/accounts'
 import { ruBundle } from './ru/bundle'
 import { ruDashboard } from './ru/dashboard'
 import { ruErrors } from './ru/errors'
@@ -15,12 +16,15 @@ import { ruProjects } from './ru/projects'
 import { ruProviders } from './ru/providers'
 import { ruResources } from './ru/resources'
 import { ruServers } from './ru/servers'
+import { ruServerPage } from './ru/server-page'
 import { ruSecrets } from './ru/secrets'
 import { ruSettings } from './ru/settings'
 import { ruTabs } from './ru/tabs'
 import { ruTerminal } from './ru/terminal'
 import { ruTransfer } from './ru/transfer'
 import { ruVault } from './ru/vault'
+import { ruBrowserBlock } from './ru/browser-block'
+import { ruHints } from './ru/hints'
 
 export const ru: Record<string, string> = {
   ...ruProjects,
@@ -38,14 +42,17 @@ export const ru: Record<string, string> = {
   ...ruImage,
   ...ruResources,
   ...ruServers,
+  ...ruServerPage,
   ...ruSecrets,
   ...ruSettings,
   ...ruTransfer,
   ...ruVault,
+  ...ruBrowserBlock,
+  ...ruHints,
+  ...ruAccounts,
   // The shell: sidebar, menus, sections.
   'Sidebar': 'Боковая панель',
   'Sidebar width': 'Ширина боковой панели',
-  'Tools panel width': 'Ширина панели инструментов',
   'Menu': 'Меню',
   'Close the menu': 'Закрыть меню',
   'Sections': 'Разделы',
@@ -90,11 +97,8 @@ export const ru: Record<string, string> = {
   'Stop': 'Остановить',
   'Start': 'Запустить',
   '{size} disk': 'диск {size}',
+  '{size} on disk': '{size} на диске',
   'Own CPU': 'Свой процессор',
-  '{n} GB': '{n} ГБ',
-  '{n} MB': '{n} МБ',
-  '{n} KB': '{n} КБ',
-  '{n} B': '{n} Б',
   "this computer's name": 'имя этого компьютера',
   "this computer's user": 'пользователь этого компьютера',
   "this computer's home folder": 'домашняя папка этого компьютера',
@@ -115,7 +119,7 @@ export const ru: Record<string, string> = {
   'IPv6 is on in the machine': 'В машине включён IPv6',
   'Changed since it started: stop and start to apply.': 'Изменено после запуска: остановите и запустите снова.',
   'Started by an older version of anclav.': 'Машина запущена старой версией anclav.',
-  'A machine update is available: restart it.': 'Доступно обновление машины — перезапустите её.',
+  'A machine update is available.': 'Доступно обновление машины.',
   'Machine update available': 'Доступно обновление машины',
   'The browser is updated in the new image — restart the machine now?': 'Браузер обновлён в новом образе — перезапустить машину сейчас?',
   'The machine runs the image it started with: a restart brings the new one.': 'Машина работает на образе, с которым запустилась: перезапуск подключит новый.',
@@ -139,13 +143,8 @@ export const ru: Record<string, string> = {
   'Password': 'Пароль',
   'Show the password': 'Показать пароль',
   'Hide the password': 'Скрыть пароль',
-  'The line is read': 'Строка прочитана',
   'Paste a proxy line': 'Вставить строку прокси',
-  'For example: socks5://user:pass@1.2.3.4:1080 or 1.2.3.4:1080:user:pass':
-    'Например: socks5://user:pass@1.2.3.4:1080 или 1.2.3.4:1080:user:pass',
   'Site names': 'Имена сайтов',
-  'The proxy looks the sites up itself: your provider and this computer do not see where the machine goes.':
-    'Адреса сайтов ищет сам прокси: твой интернет-провайдер и этот компьютер не видят, куда ходит машина.',
   'This computer looks the sites up: faster, but its DNS sees the site names.':
     'Адреса ищет этот компьютер: так быстрее, но его DNS видит имена сайтов.',
   'By the proxy': 'Через прокси',
@@ -183,7 +182,7 @@ export const ru: Record<string, string> = {
   'Nothing leaves this machine until you pick an exit.': 'Пока выход не выбран, ничего не покидает машину.',
   "Sites see this computer's IP address and its provider.": 'Сайты видят IP-адрес этого компьютера и его провайдера.',
   'Device': 'Устройство',
-  'Host name': 'Имя хоста',
+  'Computer name': 'Имя компьютера',
   'CPU': 'Процессор',
   'Cores': 'Ядра',
   'Memory': 'Память',
@@ -203,8 +202,8 @@ export const ru: Record<string, string> = {
   'No such language': 'Такого языка нет',
   'Make a new device?': 'Сгенерировать новое устройство?',
   'Generate': 'Сгенерировать',
-  'Host name, user, CPU model, MAC, machine-id and serials change; the limits in Resources stay.':
-    'Изменятся имя хоста, пользователь, модель процессора, MAC, machine-id и серийные номера; лимиты в «Ресурсах» останутся.',
+  'Computer name, user, CPU model, MAC, machine-id and serials change; the limits in Resources stay.':
+    'Изменятся имя компьютера, пользователь, модель процессора, MAC, machine-id и серийные номера; лимиты в «Ресурсах» останутся.',
   'It applies at the next start. Sites may take it for a new device and ask you to sign in again.':
     'Сработает со следующего запуска. Сайты могут принять машину за новое устройство и попросить войти заново.',
   '{n} core|{n} cores': '{n} ядро|{n} ядра|{n} ядер',
@@ -245,7 +244,6 @@ export const ru: Record<string, string> = {
   // Settings → Guest image, SSH.
   'Kernel': 'Ядро Linux',
   'Built': 'Собран',
-  '{built} · {size} MB': '{built} · {size} МБ',
   'Import…': 'Импорт…',
   'Add Host entries': 'Добавлять записи Host',
   'ssh config': 'ssh config',
@@ -358,13 +356,12 @@ export const ru: Record<string, string> = {
   'ssh ended{code}': 'ssh завершился{code}',
 
   // Settings wired to the core.
-  '{n} MB per machine': '{n} МБ на машину',
-  '{used} MB used': 'Занято {used} МБ',
+  '{size} per machine': '{size} на машину',
+  '{used} used': 'Занято {used}',
 
   // Examples in `shared/i18n`'s own description.
   '{n} file|{n} files': '{n} файл|{n} файла|{n} файлов',
   'Save': 'Сохранить',
-  '{n} files left': 'Осталось файлов: {n}',
 
   // Diff viewer (ReviewDialog & Files).
   'Stacked': 'Одной колонкой',
@@ -388,4 +385,5 @@ export const ru: Record<string, string> = {
     'Пароль копируется напрямую из хранилища секретов и очищается из буфера через 30 с.',
   'Checks': 'Проверки',
   'Copied password · clears in 30s': 'Пароль скопирован · очистится через 30 с',
+  '{n} files left': 'Осталось файлов: {n}',
 }

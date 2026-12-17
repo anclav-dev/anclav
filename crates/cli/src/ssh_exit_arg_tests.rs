@@ -235,8 +235,35 @@ fn confirm_probed_host_key_requires_explicit_tty_yes_or_trust_flag() {
     }
 }
 
+const EXIT_KEY: &str =
+    "-----BEGIN OPENSSH PRIVATE KEY-----\nEXIT-ONLY-KEY\n-----END OPENSSH PRIVATE KEY-----\n";
+
+/// Stands in for the server allowing a tunnel-only key.
+const FAKE_EXIT_KEY: ExitKeyMaker<'static> = &|_, _, _| {
+    Ok(ExitKey {
+        user: anclav_domain::TUNNEL_USER.to_owned(),
+        key: PrivateKey(EXIT_KEY.to_owned()),
+    })
+};
+
+fn saved_server_opts(sid: &str) -> SshExitResolve<'_> {
+    SshExitResolve {
+        endpoint_override: None,
+        ssh_server: Some(sid),
+        ssh_key: None,
+        ssh_passphrase_file: None,
+        ssh_host_key: None,
+        trust_host_key: false,
+        names: ProxyNames::Proxy,
+        interactive: false,
+        for_profile: ForProfile::HERE,
+        exit_key: FAKE_EXIT_KEY,
+        probe_for: None,
+    }
+}
+
 #[test]
-fn ssh_server_reuses_saved_keychain_and_own_keys_with_pinned_host_key() {
+fn an_exit_via_a_saved_server_gets_its_own_key_never_the_servers_login_key() {
     let dir = tempfile::tempdir().unwrap();
     let ctx = Ctx::for_tests(dir.path());
     let mut rng = StdRng::seed_from_u64(71);
@@ -268,23 +295,26 @@ fn ssh_server_reuses_saved_keychain_and_own_keys_with_pinned_host_key() {
     )
     .unwrap();
 
-    let args = ExitArgs {
-        ssh_server: Some(sid.as_str().to_owned()),
-        ..ExitArgs::default()
-    };
-    let Some(Exit::Ssh(ssh)) = args.exit_with_ctx(Some(&ctx), &PublicExit::None).unwrap() else {
+    let Exit::Ssh(ssh) = resolve_ssh_exit(Some(&ctx), &saved_server_opts(sid.as_str())).unwrap() else {
         unreachable!("expected Exit::Ssh");
     };
     assert_eq!(ssh.host, "198.51.100.10");
     assert_eq!(ssh.port, 2222);
-    assert_eq!(ssh.user, "anclav");
+    assert_eq!(
+        ssh.user,
+        anclav_domain::TUNNEL_USER,
+        "the exit key's own user, not the login"
+    );
     assert_eq!(ssh.host_key, SAMPLE_HOST_KEY);
-    assert_eq!(ssh.private_key, SAMPLE_PRIV_KEY);
+    assert_eq!(ssh.private_key, EXIT_KEY);
+    assert_ne!(ssh.private_key, SAMPLE_PRIV_KEY, "never the Keychain login key");
+    assert_eq!(
+        ssh.server.as_ref(),
+        Some(&sid),
+        "the exit names its server, so its route is used"
+    );
 
-    // 2. Saved server with ServerKey::Own resolves from <home>/.ssh/<key_name>.
-    let fake_home = dir.path().join("home");
-    std::fs::create_dir_all(fake_home.join(".ssh")).unwrap();
-    std::fs::write(fake_home.join(".ssh/id_custom"), SAMPLE_PRIV_KEY).unwrap();
+    // 2. A saved server with the person's own key: ~/.ssh is never read.
     let sid_own = ServerId::generate(&mut rng);
     let srv_own = Server::new(
         sid_own.clone(),
@@ -300,23 +330,20 @@ fn ssh_server_reuses_saved_keychain_and_own_keys_with_pinned_host_key() {
         format!("198.51.100.20 {SAMPLE_HOST_KEY}\n"),
     )
     .unwrap();
-
-    let opts = SshExitResolve {
-        endpoint_override: None,
-        ssh_server: Some(sid_own.as_str()),
-        ssh_key: None,
-        ssh_passphrase_file: None,
-        ssh_host_key: None,
-        trust_host_key: false,
-        names: ProxyNames::Proxy,
-        interactive: false,
-        home_override: Some(&fake_home),
-    };
-    let Exit::Ssh(own_ssh) = resolve_ssh_exit(Some(&ctx), &opts).unwrap() else {
+    let Exit::Ssh(own_ssh) = resolve_ssh_exit(Some(&ctx), &saved_server_opts(sid_own.as_str())).unwrap()
+    else {
         unreachable!("expected Exit::Ssh");
     };
     assert_eq!(own_ssh.host, "198.51.100.20");
     assert_eq!(own_ssh.port, 22);
-    assert_eq!(own_ssh.user, "deploy");
+    assert_eq!(own_ssh.user, anclav_domain::TUNNEL_USER);
     assert_eq!(own_ssh.host_key, SAMPLE_HOST_KEY);
+    assert_eq!(own_ssh.private_key, EXIT_KEY);
+
+    // 3. The exit's key is allowed on the saved server only: another endpoint needs a key.
+    let mut elsewhere = saved_server_opts(sid_own.as_str());
+    elsewhere.endpoint_override = Some(("deploy".into(), "203.0.113.9".into(), 22));
+    elsewhere.ssh_host_key = Some(SAMPLE_HOST_KEY);
+    let err = resolve_ssh_exit(Some(&ctx), &elsewhere).unwrap_err().to_string();
+    assert!(err.contains("--ssh-key"), "{err}");
 }

@@ -18,12 +18,17 @@ import {
 } from '~/shared/ui/dialog'
 import { Dot, type DotTone } from '~/shared/ui/dot'
 import { showError } from '~/shared/ui/error-toast'
-import { RowsSkeleton } from '~/shared/ui/skeleton'
+import { SettingsRowsSkeleton } from '~/shared/ui/skeleton'
 import { Spinner } from '~/shared/ui/spinner'
 import { showToast } from '~/shared/ui/toast'
 import { VisibleText } from '~/shared/ui/visible-text'
 
 import { hashOfSection, type SettingsSectionId } from '../model'
+
+function healthHint(status: DoctorCheckStatus): string {
+  if (status === 'ok') return t('Fine: nothing to do')
+  return status === 'warn' ? t('Works, but could be better') : t('Needs fixing: see what it says')
+}
 
 const STATUS_TONE: Record<DoctorCheckStatus, DotTone> = {
   ok: 'ok',
@@ -60,7 +65,7 @@ function CheckRow({ check, busy, disabled, onFix }: {
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 py-2.5">
       <div className="flex min-w-0 flex-1 items-start gap-2.5">
-        <Dot tone={STATUS_TONE[check.status]} aria-label={statusWord(check.status)} className="mt-1.5 shrink-0" />
+        <Dot tone={STATUS_TONE[check.status]} hint={healthHint(check.status)} aria-label={statusWord(check.status)} className="mt-1.5 shrink-0" />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="text-sm font-medium text-foreground">
             <VisibleText text={check.title} />
@@ -184,7 +189,7 @@ export function SystemHealthDialog({
               <Button size="xs" variant="outline" onClick={rerun}>{t('Retry')}</Button>
             </div>
           ) : loading && !report ? (
-            <RowsSkeleton rows={5} size="dense" label={t('Running system health checks')} />
+            <SettingsRowsSkeleton rows={5} icon={false} dot description control="none" rowClassName="px-0" label={t('Running system health checks')} />
           ) : report ? (
             <div className="divide-y divide-border/60">
               {report.checks.map(check => (

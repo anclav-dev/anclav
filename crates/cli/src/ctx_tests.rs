@@ -9,16 +9,18 @@ use super::*;
 #[test]
 fn constructs_with_remote_machines_and_entry_tunnel() {
     let dir = tempfile::tempdir().unwrap();
-    let mut ctx = Ctx::for_tests(dir.path());
-    assert_eq!(Arc::strong_count(&ctx.vault), 3);
+    let ctx = Ctx::for_tests(dir.path());
+    // The context, the remote machines and the ssh adapter (for a server
+    // reached through another one) share the vault.
+    assert_eq!(Arc::strong_count(&ctx.vault), 4);
 
     let tunnel: SshEntryTunnel<FsServers, Arc<Vault>> = ctx.entry_tunnel();
-    assert_eq!(Arc::strong_count(&ctx.vault), 4);
+    assert_eq!(Arc::strong_count(&ctx.vault), 5);
     drop(tunnel);
-    assert_eq!(Arc::strong_count(&ctx.vault), 3);
+    assert_eq!(Arc::strong_count(&ctx.vault), 4);
 
     ctx.new_scope(&[], &[], &[]).unwrap();
-    assert_eq!(Arc::strong_count(&ctx.vault), 3);
+    assert_eq!(Arc::strong_count(&ctx.vault), 4);
 }
 
 #[test]
@@ -63,7 +65,7 @@ fn delete_offline_ephemeral_skips_prepare_secrets() {
     let dir = tempfile::tempdir().unwrap();
     let ctx = Ctx::for_tests(dir.path());
     let mut rng = StdRng::seed_from_u64(29);
-    let disp = ctx.profile_service().create_ephemeral(None, &mut rng).unwrap();
+    let (disp, _lease) = ctx.profile_service().create_ephemeral(None, &mut rng).unwrap();
     assert!(disp.vault_id.is_none());
     ctx.delete_profile(&disp.id, true).unwrap();
     assert!(
@@ -99,4 +101,24 @@ fn canonical_exe_resolves_homebrew_symlink_for_vmm_and_server_parts() {
     assert_eq!(resolved, std::fs::canonicalize(&real_cli).unwrap());
     assert_eq!(vmm_path_for(&resolved), std::fs::canonicalize(&real_vmm).unwrap());
     assert_eq!(parts_dir(&resolved), Some(std::fs::canonicalize(&parts).unwrap()));
+}
+
+#[test]
+fn a_damaged_settings_file_starts_nothing_and_checks_no_route() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = Ctx::for_tests(dir.path());
+    let mut rng = StdRng::seed_from_u64(31);
+    let profile = ctx.profile_service().create("work", &mut rng).unwrap();
+    // Written by a newer app (an entry hop kind this one does not know): its
+    // defaults would have no entry hop, so the machine would leave directly.
+    std::fs::write(ctx.settings.path(), r#"{"default_entry":{"kind":"future_kind"}}"#).unwrap();
+    let err = ctx.start(&profile.id).unwrap_err();
+    let said = format!("{err:#}");
+    assert!(
+        said.contains("settings file") && said.contains("refused"),
+        "{said}"
+    );
+    assert!(!ctx.secrets_prepared(), "nothing was prepared for a start");
+    let reach = ctx.check_reach(&profile.id).unwrap_err();
+    assert!(reach.to_string().contains("settings"), "{reach}");
 }

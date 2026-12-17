@@ -5,7 +5,9 @@
 //! straight to the Keychain.
 
 use anclav_app::HarnessView;
-use anclav_domain::{ApiKey, Credential, EventKind, Harness, PermissionMode, ProfileId, Provider};
+use anclav_domain::{
+    ApiKey, Credential, EventKind, Harness, PermissionMode, ProfileId, Provider, UpdateCheck,
+};
 use serde::Serialize;
 use tauri::AppHandle;
 
@@ -27,6 +29,9 @@ pub struct HarnessRow {
     pub version: &'static str,
     pub installed: Option<String>,
     pub outdated: bool,
+    /// What the app's catalog says of the installed version (`available`,
+    /// `latest`, `unknown`); none when it is not installed.
+    pub update: Option<&'static str>,
     /// Whether this harness's current catalog version is cached on the host.
     pub cached: bool,
     /// The providers whose keys it reads (none: it only signs in), and whether
@@ -42,6 +47,11 @@ pub struct HarnessRow {
     pub permission_mode: &'static str,
     /// Why the last automatic update of it failed, until it installs.
     pub update_failed: Option<CommandError>,
+    /// Whether it can have several accounts in this profile (ADR 0037).
+    pub accounts_apart: bool,
+    /// Its accounts by the person's names, and the one in use; none while it
+    /// has only the one in the tool's own place.
+    pub accounts: Option<crate::accounts::AccountSetRow>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -71,6 +81,10 @@ fn row(v: &HarnessView, update_failed: Option<CommandError>) -> HarnessRow {
         version: v.version,
         installed: v.installed.clone(),
         outdated: v.outdated(),
+        update: v
+            .installed
+            .as_deref()
+            .map(|i| update_word(v.harness.update_check(i))),
         cached: v.cached,
         providers: v.providers.iter().map(|p| p.id()).collect(),
         signs_in: v.credential == Credential::SignIn,
@@ -79,6 +93,16 @@ fn row(v: &HarnessView, update_failed: Option<CommandError>) -> HarnessRow {
         tells_sign_in: v.harness.sign_in().token.is_some(),
         permission_mode: v.permission_mode.id(),
         update_failed,
+        accounts_apart: v.accounts_apart,
+        accounts: v.accounts.as_ref().map(crate::accounts::set_row),
+    }
+}
+
+fn update_word(check: UpdateCheck) -> &'static str {
+    match check {
+        UpdateCheck::Available => "available",
+        UpdateCheck::Latest => "latest",
+        UpdateCheck::Unknown => "unknown",
     }
 }
 

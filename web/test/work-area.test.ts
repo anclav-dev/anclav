@@ -48,7 +48,7 @@ describe('FilesWorkspace, TerminalDrawer, and CloseGuard', () => {
     await act(async () => { fireEvent.click(document.querySelector(`[data-tree-path="${HOME}/main.rs"]`)!) })
     await waitFor(() => assert.ok(screen.getByRole('tab', { name: 'main.rs' })), { timeout: 5000 })
     await waitFor(() => assert.ok(screen.getByRole('button', { name: 'Reveal in tree' })), { timeout: 5000 })
-    assert.ok(screen.getByRole('button', { name: 'Download to this computer…' }))
+    assert.ok(screen.getByRole('button', { name: 'Copy to this computer…' }))
     assert.ok(document.querySelector(`[data-file-tab="${HOME}/main.rs"] .italic`))
 
     await act(async () => { fireEvent.doubleClick(screen.getByRole('tab', { name: 'main.rs' })) })
@@ -115,7 +115,7 @@ describe('FilesWorkspace, TerminalDrawer, and CloseGuard', () => {
     const picked: string[] = []
     const modView = renderUi(h(ControlHubModules, { profile: detail, running: true, onOpen: s => picked.push(s) }))
     assert.equal(screen.queryByRole('button', { name: 'Terminal' }), null)
-    assert.equal(screen.queryByRole('button', { name: 'Files' }), null)
+    assert.equal(screen.queryByRole('button', { name: 'Explorer' }), null)
     await userClick(within(modView.container).getByRole('button', { name: /AI Agents/ }))
     assert.deepEqual(picked, ['providers'])
     modView.unmount()
@@ -129,7 +129,7 @@ describe('FilesWorkspace, TerminalDrawer, and CloseGuard', () => {
       onTerminal: () => {},
     }))
     assert.equal(within(pBar.container).queryByRole('group', { name: 'Open tabs' }), null, 'no background tab pills in ProfileTopBar')
-    assert.equal(within(pBar.container).getByRole('button', { name: 'Files' }).getAttribute('aria-pressed'), 'true')
+    assert.equal(within(pBar.container).getByRole('button', { name: 'Explorer' }).getAttribute('aria-pressed'), 'true')
     assert.equal(within(pBar.container).getByRole('button', { name: /Terminal/ }).getAttribute('aria-pressed'), 'true')
     pBar.unmount()
   })

@@ -1,5 +1,11 @@
 use super::*;
 
+impl SqliteDb<'_> {
+    fn parse(data: &[u8]) -> Option<SqliteDb<'_>> {
+        SqliteDb::open(data, None)
+    }
+}
+
 fn encode_varint(mut v: u64) -> Vec<u8> {
     if v == 0 {
         return vec![0];
@@ -95,9 +101,9 @@ fn build_aliased_blob_db(page_size: usize, blob_len: usize, cell_count: u16) -> 
 
 #[test]
 fn parses_create_table_columns_including_constraints_and_quotes() {
-    let cols = parse_create_table_columns(
-        "CREATE TABLE nssPrivate (id PRIMARY KEY, a11 BLOB, \"a102\" BLOB, UNIQUE(id))",
-    );
+    let cols =
+        parse_create_table("CREATE TABLE nssPrivate (id PRIMARY KEY, a11 BLOB, \"a102\" BLOB, UNIQUE(id))")
+            .columns;
     assert_eq!(cols, vec!["id", "a11", "a102"]);
 }
 
@@ -115,7 +121,7 @@ fn parses_create_table_columns_with_sql_comments_and_check_constraints() {
         /* Constraints */
         CHECK(is_deleted = 0 OR secFields IS NULL)
     )";
-    let cols = parse_create_table_columns(sql);
+    let cols = parse_create_table(sql).columns;
     assert_eq!(
         cols,
         vec![
@@ -141,6 +147,7 @@ fn sql_value_as_i64_preserves_64bit_timestamps_and_negatives() {
 fn rejects_non_sqlite_input_cleanly() {
     assert!(read_table(b"not sqlite", "metadata").is_none());
     assert!(read_table(&[], "metadata").is_none());
+    assert!(has_table_in(&b"not sqlite"[..], None, "metadata").is_none());
 }
 
 #[test]
@@ -170,8 +177,9 @@ fn rejects_aliased_cells_exceeding_cumulative_payload_budget() {
     // Valid baseline: 2 aliased 40 KiB rows (~80 KiB) stay well within 4 MiB.
     let small = build_aliased_blob_db(4096, 40_000, 2);
     let ctx = SqliteDb::parse(&small).unwrap();
-    let rows = ctx.read_btree_table(1).unwrap();
+    let (rows, truncated) = ctx.read_btree_table(1).unwrap();
     assert_eq!(rows.len(), 2);
+    assert!(!truncated);
 
     // Amplification: 150 aliased pointers to the same 40 KiB cell (~6 MiB > 4 MiB cap).
     let amplified = build_aliased_blob_db(4096, 40_000, 150);

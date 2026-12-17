@@ -1,0 +1,34 @@
+# The stored types' shape (ADR 0021): `cargo xtask data-format --accept` writes it.
+format 2
+Settings crates/store-fs/src/settings.rs 7c4d7efeff254443
+Language crates/store-fs/src/settings.rs 591b54e959e8d7eb
+ImageSource crates/store-fs/src/settings.rs 998cfc0409e0384c
+WindowSize crates/store-fs/src/settings.rs bf308dca027b779b
+IdleSettings crates/store-fs/src/settings_idle.rs 23b4020338164b78
+TerminalSettings crates/store-fs/src/terminal_settings.rs 16c464d1689252a2
+SecretStoreSettings crates/store-fs/src/store_settings.rs 0f5e36cc30991f10
+MasterKeyBackend crates/store-fs/src/store_settings.rs 238dad0902312536
+VaultBlob crates/store-fs/src/vault_crypto.rs 835d3d140dfeaf43
+StateFile crates/store-fs/src/profiles.rs 585a4f6082ca269e
+AutoStartTable crates/store-fs/src/server_autostart.rs 7b5943cc749520f9
+TrustTable crates/store-fs/src/host_build_trust.rs 6cb67bff38e91569
+ExitSecrets crates/domain/src/secrets.rs 1a6854e241521e18
+ProfileSecrets crates/domain/src/secrets.rs 0a9e5663cda64bbb
+PublicExit crates/domain/src/secrets.rs 042d67b9f09a441c
+ServerSecrets crates/domain/src/server_secrets.rs 88d69be3bf241fb1
+ProxySecrets crates/domain/src/proxy_library.rs 7b376c6522a5017f
+SavedProxy crates/domain/src/proxy_library.rs 8e8e1ec43890be8a
+StoredProfile crates/domain/src/profile_stored.rs ca43f89d6f42301a
+EntryRoute crates/domain/src/entry.rs c076c18ba4d3557a
+EntryOverride crates/domain/src/entry.rs 23053a092343a2cc
+Server crates/domain/src/server.rs b2bf786940bb876c
+ServerKey crates/domain/src/server.rs 7b5dd538eaba2bbf
+Location crates/domain/src/server.rs 8da262700346093c
+ServerHealth crates/domain/src/server_health.rs fad51f1eff46c31b
+ProfileFolder crates/domain/src/folder.rs 6ccf5e1775ad8e6b
+ProfileTemplate crates/domain/src/template.rs 5d150995af0e75c3
+HarnessPermissions crates/domain/src/harness/permission.rs 7f4c1fa76fc917ce
+Resources crates/domain/src/resources.rs dd7a1e2c194c5d73
+Device crates/domain/src/device.rs 733a3da8460c7047
+ExitPin crates/domain/src/exit_pin.rs 03496e6bd1345a42
+JournalSettings crates/domain/src/journal/mod.rs 4295e5ee4294be60

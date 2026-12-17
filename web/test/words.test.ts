@@ -8,7 +8,8 @@ import { ru } from '../src/shared/i18n/ru.ts'
 import {
   coreOptions, diskAboveFree, diskOptions, isAllCores, memoryAboveComfort, memoryOptions,
 } from '../src/shared/device-sizes.ts'
-import { bytesWord, findingText, formatBytes, hardwareLine } from '../src/shared/profile-words.ts'
+import { findingText, hardwareLine } from '../src/shared/profile-words.ts'
+import { sizeText } from '../src/shared/format.ts'
 
 describe('words from the core\'s data', () => {
   afterEach(() => setLangForTests('en'))
@@ -30,13 +31,13 @@ describe('words from the core\'s data', () => {
   })
 
   it('numbers are written as the language writes them', () => {
-    assert.equal(bytesWord(999_499_999), '999 MB')
-    assert.equal(bytesWord(999_500_000), '1 GB')
-    assert.equal(bytesWord(1_500_000_000), '1.5 GB')
+    assert.equal(sizeText(999_499_999), '999 MB')
+    assert.equal(sizeText(999_500_000), '1 GB')
+    assert.equal(sizeText(1_500_000_000), '1.5 GB')
     setLangForTests('ru', ru)
     assert.equal(hardwareLine({ cpu: '', cores: 1, memoryMib: 1536 }), 'Свой процессор · 1 ядро · 1,5 ГБ')
-    assert.equal(formatBytes(3.25 * 1024 ** 2), '3,3 МБ')
-    assert.equal(bytesWord(999_500_000), '1 ГБ')
+    assert.equal(sizeText(3_250_000), '3,3 МБ')
+    assert.equal(sizeText(999_500_000), '1 ГБ')
   })
 
   it('a device is offered every size the core accepts, and only those', () => {

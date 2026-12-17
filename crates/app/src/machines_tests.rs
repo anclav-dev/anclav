@@ -123,7 +123,7 @@ fn applying_identifiers_drops_the_recorded_host_keys() {
     svc.stop(&p.id).unwrap();
     svc.start(&p.id).unwrap();
     assert_eq!(keys.0.get(), 1, "nothing applied anew");
-    let device = p.device.renewed(&mut StdRng::seed_from_u64(4));
+    let device = p.device.renewed(&mut StdRng::seed_from_u64(4), "");
     w.profiles().update_device(&p.id, device, &FakeHost).unwrap();
     svc.stop(&p.id).unwrap();
     svc.start(&p.id).unwrap();
@@ -234,6 +234,106 @@ fn an_image_without_a_system_this_app_speaks_to_is_refused_before_booting() {
     assert_eq!(w.runtime.stops(), 0);
     w.svc().restart(&p.id).unwrap();
     assert_eq!(w.runtime.stops(), 1);
+}
+
+#[test]
+fn a_restart_holds_the_machine_lock_from_its_stop_to_the_end_of_the_boot() {
+    let w = World::new();
+    let p = w.work(6);
+    w.svc().start(&p.id).unwrap();
+    // Change the device so the restart provisions: the profile's own lock is
+    // let go then, the machine's must not be.
+    let device = p.device.renewed(&mut StdRng::seed_from_u64(7), "");
+    w.profiles().update_device(&p.id, device, &FakeHost).unwrap();
+    let log = w.store.machine.clone();
+    let held_while_provisioning = std::rc::Rc::new(std::cell::Cell::new(false));
+    let seen = held_while_provisioning.clone();
+    w.runtime.while_provisioning.push(move || seen.set(log.held()));
+    w.svc().restart(&p.id).unwrap();
+    assert!(
+        held_while_provisioning.get(),
+        "another start could come in mid-restart"
+    );
+    assert_eq!(
+        w.store.machine.taken(),
+        2,
+        "one start, one restart: each took it once"
+    );
+    assert!(!w.store.machine.held());
+}
+
+#[test]
+fn a_restart_that_could_not_start_again_leaves_the_machine_running() {
+    let w = World::new();
+    let p = w.work(9);
+    w.svc().start(&p.id).unwrap();
+    *w.runtime.cannot_start.borrow_mut() = Some("the server part is another release's".into());
+    let err = w.svc().restart(&p.id).unwrap_err();
+    assert!(err.to_string().contains("another release"), "{err}");
+    assert_eq!(w.runtime.stops(), 0, "refused before the stop");
+    assert!(matches!(
+        w.runtime.status(&p.id).unwrap(),
+        RuntimeStatus::Running { .. }
+    ));
+}
+
+#[test]
+fn a_start_that_finds_a_boot_in_flight_waits_for_it_instead_of_failing() {
+    let w = World::new();
+    let p = w.work(8);
+    w.runtime.set_phase(MachinePhase::Booting);
+    *w.runtime.settles_to.borrow_mut() = Some(MachinePhase::Ready);
+    let out = w.svc().start(&p.id).unwrap();
+    assert!(matches!(out, StartOutcome::AlreadyRunning { .. }), "{out:?}");
+    assert!(w.runtime.plans().is_empty(), "no second boot");
+    assert_eq!(w.runtime.stops(), 0);
+}
+
+/// Counts the SSH entry tunnels stopped.
+#[derive(Default)]
+struct CountedTunnel(std::cell::Cell<u32>);
+
+impl EntryTunnel for CountedTunnel {
+    fn start_ssh_entry(
+        &self,
+        _: &ProfileId,
+        _: &anclav_domain::ServerId,
+    ) -> crate::ports::PortResult<crate::SshEntry> {
+        Err("no SSH entry here".into())
+    }
+    fn stop_ssh_entry(&self, _: &ProfileId) -> crate::ports::PortResult<()> {
+        self.0.set(self.0.get() + 1);
+        Ok(())
+    }
+}
+
+#[test]
+fn a_start_the_runtime_refuses_never_stops_a_machine_it_did_not_launch() {
+    let w = World::new();
+    let p = w.work(9);
+    let tunnel = CountedTunnel::default();
+    let start = |w: &World| {
+        w.svc()
+            .start_with_host_build(&p.id, &EntryRoute::Off, &tunnel, None)
+    };
+    *w.runtime.start_fails.borrow_mut() = Some(format!("{} is already running", p.id));
+    assert!(start(&w).is_err());
+    assert_eq!(w.runtime.stops(), 0, "the other caller's machine was stopped");
+    assert_eq!(
+        tunnel.0.get(),
+        0,
+        "the other caller's SSH entry tunnel was stopped"
+    );
+    assert!(matches!(
+        w.svc().status(&p.id).unwrap(),
+        RuntimeStatus::Running { .. }
+    ));
+    *w.runtime.start_fails.borrow_mut() = None;
+    w.svc().stop(&p.id).unwrap();
+    w.runtime.fail_provisioning();
+    assert!(start(&w).is_err());
+    assert_eq!(w.runtime.stops(), 2, "its own failed boot is stopped");
+    assert_eq!(tunnel.0.get(), 1, "with its own SSH entry tunnel");
 }
 
 #[path = "machines_project_tests.rs"]

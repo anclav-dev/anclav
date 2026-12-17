@@ -234,7 +234,7 @@ fn codex_and_kimi_toml_updates_handle_comments_single_quotes_multiline_and_array
             .is_none()
     );
 
-    // Kimi: multi-line array with trailing comma and comments -> valid single array without `, ,`.
+    // Kimi: a multi-line array keeps its comments and gains the path.
     let kimi_multiline = "[workspace] # comment\ntrusted_paths = [\n  \"/home/dev/work/old\", # old\n]\n\n[[tools]]\nname = \"rg\"\n";
     let updated_kimi = String::from_utf8(
         update_kimi_toml(Some(kimi_multiline.as_bytes()), p)
@@ -242,11 +242,12 @@ fn codex_and_kimi_toml_updates_handle_comments_single_quotes_multiline_and_array
             .unwrap(),
     )
     .unwrap();
-    assert!(
-        updated_kimi.contains(&format!("trusted_paths = [\"/home/dev/work/old\", \"{p}\"]")),
+    assert_eq!(
+        kimi_paths(&updated_kimi),
+        ["/home/dev/work/old", p],
         "{updated_kimi}"
     );
-    assert!(!updated_kimi.contains(", ,"));
+    assert!(updated_kimi.contains("# old") && updated_kimi.contains("# comment"));
     assert!(updated_kimi.contains("[[tools]]"));
     // Already present -> no-op.
     assert!(
@@ -263,16 +264,63 @@ fn codex_and_kimi_toml_updates_handle_comments_single_quotes_multiline_and_array
             .unwrap(),
     )
     .unwrap();
-    assert_eq!(
-        updated_trailing,
-        format!("[workspace]\ntrusted_paths = [\"/home/dev/work/a\", \"{p}\"]\n")
-    );
+    assert_eq!(kimi_paths(&updated_trailing), ["/home/dev/work/a", p]);
+    assert!(updated_trailing.ends_with("# trailing\n"), "{updated_trailing}");
 
-    // Kimi: malformed/unclosed trusted_paths fails safe (no-op, no duplicate key).
+    // Kimi: a `trusted_paths` that is not an array is left alone.
     let kimi_malformed = "[workspace]\ntrusted_paths = \"not-an-array\"\n";
     assert!(
         update_kimi_toml(Some(kimi_malformed.as_bytes()), p)
             .unwrap()
             .is_none()
     );
+}
+
+/// `[workspace] trusted_paths` of a Kimi config, as read back.
+fn kimi_paths(text: &str) -> Vec<String> {
+    let doc: toml_edit::DocumentMut = text.parse().unwrap();
+    doc["workspace"]["trusted_paths"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn toml_updates_escape_odd_paths_and_leave_invalid_files_alone() {
+    let odd = r#"/home/dev/work/say "hi" \ there"#;
+    let codex = String::from_utf8(
+        update_codex_toml(Some(b"model = \"o3\"\n"), odd)
+            .unwrap()
+            .unwrap(),
+    )
+    .unwrap();
+    let doc: toml_edit::DocumentMut = codex.parse().unwrap();
+    assert_eq!(
+        doc["projects"][odd]["trust_level"].as_str(),
+        Some("trusted"),
+        "{codex}"
+    );
+    assert_eq!(doc["model"].as_str(), Some("o3"));
+    let kimi = String::from_utf8(update_kimi_toml(None, odd).unwrap().unwrap()).unwrap();
+    assert_eq!(kimi_paths(&kimi), [odd]);
+
+    // Whatever trust the person set stays; a file that is not TOML is not touched.
+    let untrusted = format!("[projects.'{odd}']\ntrust_level = \"untrusted\"\n");
+    assert!(
+        update_codex_toml(Some(untrusted.as_bytes()), odd)
+            .unwrap()
+            .is_none()
+    );
+    for broken in ["[projects\n", "trusted_paths = [\n", "a = 1\na = 2\n"] {
+        assert!(
+            update_codex_toml(Some(broken.as_bytes()), odd).unwrap().is_none(),
+            "{broken}"
+        );
+        assert!(
+            update_kimi_toml(Some(broken.as_bytes()), odd).unwrap().is_none(),
+            "{broken}"
+        );
+    }
 }

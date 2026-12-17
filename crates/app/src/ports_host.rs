@@ -7,6 +7,9 @@ use crate::ports::PortResult;
 
 pub trait HostInfo {
     fn limits(&self) -> ResourceLimits;
+    /// The person's login name on this computer, which a drawn device's user
+    /// never is (empty when unknown).
+    fn login_name(&self) -> String;
 }
 
 /// What a value of the host is, for the check's report.

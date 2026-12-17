@@ -10,7 +10,6 @@ export const koResources: Record<string, string> = {
   'Freed {size}': '{size} 확보됨',
   'Resources': '리소스',
   // Machines nobody uses (Settings → Machines, a row's state).
-  'Stopped while unused': '미사용으로 중지됨',
   'Machines': '머신',
   'Stop unused machines': '미사용 머신 자동 중지',
   'Stops machines automatically after inactivity. Tracks real network, CPU, terminal and SSH I/O, file sync, and installs — idle open terminals or background IDE connections do not keep a machine awake.':
@@ -42,7 +41,6 @@ export const koResources: Record<string, string> = {
   'file sync': '파일 동기화',
   'installing': '설치 중',
   'port traffic': '포트 트래픽',
-  'host build': '호스트 빌드',
   'snoozed': '연장됨',
   '{n}s': '{n}초',
   '{n}m': '{n}분',
@@ -86,7 +84,7 @@ export const koResources: Record<string, string> = {
     '실제 제한: 머신이 사용할 수 있는 이 컴퓨터의 코어 수입니다.',
   'A real limit: the most of this computer’s memory the machine may take.':
     '실제 제한: 머신이 사용할 수 있는 이 컴퓨터의 최대 메모리입니다.',
-  'Host: {host} free · Recommended: {recommended}': '호스트: {host} 여유 · 권장: {recommended}',
+  'This computer: {host} free · Recommended: {recommended}': '이 컴퓨터: {host} 여유 · 권장: {recommended}',
   'Use recommended': '권장값 사용',
   'Recommended: {specs}': '권장: {specs}',
   // In-place local disk encryption (Resources → Environment encryption).
@@ -178,16 +176,45 @@ export const koResources: Record<string, string> = {
     '이 컴퓨터 디스크의 남은 공간이 {free}뿐입니다. 쓰기 오류를 막으려면 공간을 확보하거나 사용하지 않는 머신을 중지하세요.',
   'This computer’s disk is nearly full. Free up space or stop unused machines to avoid write errors.':
     '이 컴퓨터의 디스크가 거의 가득 찼습니다. 쓰기 오류를 막으려면 공간을 확보하거나 사용하지 않는 머신을 중지하세요.',
-  'This computer is running low on memory. Stop a heavy machine to free RAM.':
-    '이 컴퓨터의 메모리가 부족합니다. 사용량이 큰 머신을 중지해 메모리를 확보하세요.',
-  'This computer’s processor is under sustained heavy load. Stop a busy machine to restore responsiveness.':
-    '이 컴퓨터의 프로세서에 높은 부하가 계속되고 있습니다. 바쁜 머신을 중지해 반응 속도를 되찾으세요.',
-  'This computer is under heavy load ({free} free on disk). Stop an unused machine to relieve pressure.':
-    '이 컴퓨터에 높은 부하가 걸려 있습니다(디스크 여유 {free}). 사용하지 않는 머신을 중지해 부담을 줄이세요.',
-  'This computer is under heavy system load. Stop an unused machine to relieve pressure.':
-    '이 컴퓨터의 시스템 부하가 높습니다. 사용하지 않는 머신을 중지해 부담을 줄이세요.',
+  'anclav machines are loading the processor': 'anclav 머신이 프로세서에 부하를 주고 있음',
+  'Processor busy with other programs': '다른 프로그램이 프로세서를 사용 중',
+  'anclav machines are using a lot of memory': 'anclav 머신이 메모리를 많이 사용 중',
+  'Memory taken by other programs': '다른 프로그램이 메모리를 사용 중',
+  'This computer’s processor is under sustained heavy load.': '이 컴퓨터의 프로세서에 높은 부하가 계속되고 있습니다.',
+  'anclav machines are using {part} of this computer’s processor. Stop one you don’t need to restore responsiveness.':
+    'anclav 머신이 이 컴퓨터 프로세서의 {part}를 사용하고 있습니다. 반응 속도를 되찾으려면 필요 없는 머신을 중지하세요.',
+  'The processor is loaded both by anclav machines ({part} of it) and by other programs. Stopping a machine you don’t need will help only partly.':
+    '프로세서에 anclav 머신({part})과 다른 프로그램이 함께 부하를 주고 있습니다. 필요 없는 머신을 중지해도 일부만 나아집니다.',
+  'This computer is loaded by other programs: anclav machines use {part} of the processor. Close programs you don’t need.':
+    '이 컴퓨터는 다른 프로그램 때문에 바쁩니다. anclav 머신은 프로세서의 {part}를 사용합니다. 필요 없는 프로그램을 닫으세요.',
+  'This computer is running low on memory.': '이 컴퓨터의 메모리가 부족합니다.',
+  'anclav machines are holding {part} of this computer’s memory. Stop one you don’t need to free memory.':
+    'anclav 머신이 이 컴퓨터 메모리의 {part}를 사용하고 있습니다. 메모리를 확보하려면 필요 없는 머신을 중지하세요.',
+  'Memory is taken both by anclav machines ({part} of it) and by other programs. Stopping a machine you don’t need will help only partly.':
+    '메모리를 anclav 머신({part})과 다른 프로그램이 함께 사용하고 있습니다. 필요 없는 머신을 중지해도 일부만 나아집니다.',
+  'Memory is taken by other programs: anclav machines hold {part} of it. Close programs you don’t need.':
+    '다른 프로그램이 메모리를 사용하고 있습니다. anclav 머신은 그중 {part}를 사용합니다. 필요 없는 프로그램을 닫으세요.',
+  'less than 1%': '1% 미만',
+  '{n}%': '{n}%',
+  '{memory} of memory': '메모리 {memory}',
+  '{memory} of memory · processor {cpu}': '메모리 {memory} · 프로세서 {cpu}',
   'Dismiss notice': '알림 숨기기',
   'Until it clears': '해소될 때까지',
   'For 1 hour': '1시간 동안',
   'Until tomorrow': '내일까지',
+  'bridge to this computer': '이 컴퓨터로의 브리지',
+  // Automatic stop reasons, persistent stop notice, and profile resource cards.
+  'Stopped due to inactivity': '비활성 상태로 중지됨',
+  'Stopped due to low battery': '배터리 부족으로 중지됨',
+  'Stopped due to low battery ({percent}%)': '배터리 부족으로 중지됨 ({percent}%)',
+  'Stopped with an error': '오류로 중지됨',
+  'Stopped due to inactivity; its disk and files are kept': '비활성 상태로 중지되었습니다. 디스크와 파일은 보관됩니다',
+  'Stopped due to low battery; its disk and files are kept': '배터리 부족으로 중지되었습니다. 디스크와 파일은 보관됩니다',
+  'Stopped due to low battery ({percent}%); its disk and files are kept': '배터리 부족으로 중지되었습니다 ({percent}%). 디스크와 파일은 보관됩니다',
+  'Hide this notice': '이 알림 숨기기',
+  'It was stopped due to low battery; start it again': '배터리 부족으로 중지되었습니다. 다시 시작합니다',
+  'Processor use of this machine over the last 5 minutes': '지난 5분 동안 이 머신의 프로세서 사용량',
+  'Memory this machine takes from this computer over the last 5 minutes': '지난 5분 동안 이 머신이 이 컴퓨터에서 사용한 메모리',
+  'Space this profile takes on disk out of its limit': '제한 용량 대비 이 프로필이 디스크에서 사용하는 공간',
+  'This profile runs directly on your server': '이 프로필은 서버에서 직접 실행됩니다',
 }

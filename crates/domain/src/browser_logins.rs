@@ -11,9 +11,12 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use serde::Deserialize;
 use zeroize::Zeroizing;
 
-use crate::crypto_primitives::{hmac_sha1, pbkdf2_hmac_sha256, sha1};
-use crate::nss_aes::aes256_cbc_decrypt;
-use crate::nss_des3::des3_ede_cbc_decrypt;
+use hmac::Hmac;
+use sha1::Sha1;
+
+use crate::crypto::{
+    SHA1_LEN, aes256_cbc_decrypt, des3_ede_cbc_decrypt, hmac_digest, pbkdf2_hmac_sha256, sha1,
+};
 use crate::profile_vault::VaultSecret;
 use crate::sqlite_read::{SqlValue, read_table};
 
@@ -287,32 +290,31 @@ fn decrypt_legacy_sha1_3des(
     let (pbe_seq, _) = der_expect(TAG_SEQUENCE, params_rest)?;
     let (entry_salt, _) = der_expect(TAG_OCTET_STRING, pbe_seq)?;
     let hp = Zeroizing::new(sha1(global_salt));
-    let mut pes = [0u8; 20];
-    let copy_len = entry_salt.len().min(20);
+    let mut pes = [0u8; SHA1_LEN];
+    let copy_len = entry_salt.len().min(SHA1_LEN);
     pes[..copy_len].copy_from_slice(&entry_salt[..copy_len]);
-    let mut chp_in = Zeroizing::new(Vec::with_capacity(20 + entry_salt.len()));
+    let mut chp_in = Zeroizing::new(Vec::with_capacity(SHA1_LEN + entry_salt.len()));
     chp_in.extend_from_slice(&*hp);
     chp_in.extend_from_slice(entry_salt);
     let chp = Zeroizing::new(sha1(&chp_in));
 
-    let mut k1_in = Zeroizing::new(Vec::with_capacity(20 + entry_salt.len()));
+    let mut k1_in = Zeroizing::new(Vec::with_capacity(SHA1_LEN + entry_salt.len()));
     k1_in.extend_from_slice(&pes);
     k1_in.extend_from_slice(entry_salt);
-    let k1 = Zeroizing::new(hmac_sha1(&*chp, &k1_in));
+    let k1 = hmac_digest::<Hmac<Sha1>>(&*chp, &k1_in)?;
 
-    let tk = Zeroizing::new(hmac_sha1(&*chp, &pes));
-    let mut k2_in = Zeroizing::new(Vec::with_capacity(20 + entry_salt.len()));
-    k2_in.extend_from_slice(&*tk);
+    let tk = hmac_digest::<Hmac<Sha1>>(&*chp, &pes)?;
+    let mut k2_in = Zeroizing::new(Vec::with_capacity(SHA1_LEN + entry_salt.len()));
+    k2_in.extend_from_slice(&tk);
     k2_in.extend_from_slice(entry_salt);
-    let k2 = Zeroizing::new(hmac_sha1(&*chp, &k2_in));
+    let k2 = hmac_digest::<Hmac<Sha1>>(&*chp, &k2_in)?;
 
-    let mut k_all = Zeroizing::new([0u8; 40]);
-    k_all[..20].copy_from_slice(&*k1);
-    k_all[20..].copy_from_slice(&*k2);
-    let mut key24 = Zeroizing::new([0u8; 24]);
-    key24.copy_from_slice(&k_all[..24]);
-    let mut iv8 = [0u8; 8];
-    iv8.copy_from_slice(&k_all[32..40]);
+    // k1 || k2 (40 bytes): the 3DES key is the first 24, the IV the last 8.
+    let mut k_all = Zeroizing::new(Vec::with_capacity(2 * SHA1_LEN));
+    k_all.extend_from_slice(&k1);
+    k_all.extend_from_slice(&k2);
+    let key24 = Zeroizing::new(<[u8; 24]>::try_from(k_all.get(..24)?).ok()?);
+    let iv8 = <[u8; 8]>::try_from(k_all.get(32..40)?).ok()?;
     des3_ede_cbc_decrypt(&key24, iv8, ciphertext)
 }
 

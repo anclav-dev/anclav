@@ -5,7 +5,6 @@
 //! restarting to install an update leaves active machines running untouched.
 
 use std::fs;
-use std::process::Command;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
@@ -65,6 +64,9 @@ pub const fn app_update_error_why(err: AppUpdateError) -> &'static str {
     match err {
         AppUpdateError::NotPublished => "notPublished",
         AppUpdateError::RateLimited => "rateLimited",
+        AppUpdateError::Blocked => "blockedByNetwork",
+        AppUpdateError::UntrustedCertificate => "untrustedCertificate",
+        AppUpdateError::AutomaticProxy => "automaticProxy",
         AppUpdateError::TimedOut => "timedOut",
         AppUpdateError::Unreachable => "unreachable",
         AppUpdateError::Malformed => "malformed",
@@ -81,6 +83,7 @@ fn map_release_error(err: &ReleaseError) -> CommandError {
     let why = match err {
         ReleaseError::NotPublished(_) => "notPublished",
         ReleaseError::Network(_) => "unreachable",
+        ReleaseError::Host(f) => f.code(),
         ReleaseError::BadSignature
         | ReleaseError::NotPinned
         | ReleaseError::Malformed(_)
@@ -141,13 +144,18 @@ fn check_for_current(current: &str) -> CommandResult<AppUpdateView> {
 
 fn open_system_url(url: &str) -> CommandResult<()> {
     #[cfg(target_os = "macos")]
-    let status = Command::new("/usr/bin/open").arg("--").arg(url).status()?;
+    let open = {
+        let mut open = crate::host_program::command("/usr/bin/open");
+        open.arg("--").arg(url);
+        open
+    };
     #[cfg(not(target_os = "macos"))]
-    let status = Command::new("xdg-open").arg(url).status()?;
-    if !status.success() {
-        return Err(CommandError::failed(format!("failed to open {url}")));
-    }
-    Ok(())
+    let open = {
+        let mut open = crate::host_program::command("xdg-open");
+        open.arg(url);
+        open
+    };
+    crate::host_program::launch(open, || CommandError::failed(format!("failed to open {url}")))
 }
 
 fn open_verified_release_url(raw_url: &str) -> CommandResult<()> {

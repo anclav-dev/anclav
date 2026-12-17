@@ -33,6 +33,9 @@ fn main() {
     println!("cargo:rerun-if-changed={}", dir.display());
     println!("cargo:rustc-link-search=native={}", dir.display());
     println!("cargo:rustc-link-lib=dylib=krun");
+    // Where it was linked from: a test that runs this build's VMM on Linux
+    // (where only `$ORIGIN` is searched) names it to the loader.
+    println!("cargo:rustc-env=ANCLAV_LIBKRUN_LINKED={}", dir.display());
     // A server's VMM (ADR 0019) finds libkrun beside it in its version's
     // folder, and names no folder of the build.
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {

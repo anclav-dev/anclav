@@ -2,11 +2,14 @@
 //! Strictly opt-in (`settings.mcp_enabled`), never exposed inside guest VMs,
 //! never leaks secrets, and never performs destructive deletions.
 
+mod browser_guard;
 mod browser_lease;
+mod browser_target;
 mod handlers_browser;
 mod handlers_net;
 mod handlers_profiles;
 mod handlers_system;
+mod own_exe;
 mod protocol;
 mod tools;
 
@@ -15,11 +18,15 @@ mod tests;
 #[cfg(test)]
 mod tests_browser;
 #[cfg(test)]
+mod tests_host_reach;
+#[cfg(test)]
 mod tests_lists;
 #[cfg(test)]
 mod tests_security;
 #[cfg(test)]
 mod tests_ssh_exit;
+#[cfg(test)]
+mod tests_untrusted;
 
 use std::io::{BufRead, Write};
 
@@ -44,6 +51,7 @@ pub fn serve_stdio(ctx: &Ctx) -> Result<()> {
 
 pub(crate) fn serve_io<R: BufRead, W: Write>(ctx: &Ctx, mut reader: R, mut writer: W) -> Result<()> {
     let mut rfb_pool = RfbSessionPool::new();
+    let own = own_exe::OwnExe::now();
     loop {
         let line = match read_bounded_line(&mut reader, MAX_MCP_LINE_BYTES) {
             Ok(LineRead::Eof) => break,
@@ -64,6 +72,17 @@ pub(crate) fn serve_io<R: BufRead, W: Write>(ctx: &Ctx, mut reader: R, mut write
         };
         if line.trim().is_empty() {
             continue;
+        }
+        if own.replaced() {
+            let id = serde_json::from_str::<Value>(&line)
+                .ok()
+                .and_then(|v| v.get("id").cloned())
+                .unwrap_or(Value::Null);
+            write_json_line(
+                &mut writer,
+                &err_response(id, own_exe::ERR_REPLACED, own_exe::REPLACED_MSG),
+            )?;
+            break;
         }
         if let Some(resp) = handle_line_with_pool(ctx, &mut rfb_pool, &line) {
             write_json_line(&mut writer, &resp)?;
@@ -144,7 +163,8 @@ fn handle_initialize(id: Value, params: Option<&Value>) -> Value {
             "serverInfo": {
                 "name": "anclav",
                 "version": env!("CARGO_PKG_VERSION"),
-            }
+            },
+            "instructions": tools::INSTRUCTIONS,
         }),
     )
 }

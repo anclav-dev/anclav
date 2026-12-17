@@ -34,7 +34,7 @@ export const zhJournal: Record<string, string> = {
   'Turn on': '开启',
   'On the next start, the machine trusts a local per-boot CA on this computer to inspect TLS traffic to model API hosts. Traffic stays local and can be turned off anytime.':
     '下次启动时，虚拟机会信任此电脑生成的本次启动专用本地 CA，用于本地查看访问模型 API 主机的 TLS 流量。流量仅保留在本地，可随时关闭。',
-  'Restart the machine to apply': '重启虚拟机以应用',
+  'Reading starts when the machine starts again': '虚拟机重新启动后开始读取',
   'Done': '完成',
   'Cut off': '已中断',
   'WebSocket': 'WebSocket',

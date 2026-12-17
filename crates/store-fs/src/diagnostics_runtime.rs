@@ -2,9 +2,9 @@
 
 use std::path::{Path, PathBuf};
 #[cfg(target_os = "macos")]
-use std::process::{Command, Stdio};
+use std::process::Command;
 #[cfg(target_os = "macos")]
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 #[cfg(target_os = "macos")]
 use super::host;
@@ -17,7 +17,7 @@ const HYPERVISOR_ENTITLEMENT: &str = "com.apple.security.hypervisor";
 #[cfg(target_os = "macos")]
 const INSPECT_CMD_TIMEOUT: Duration = Duration::from_secs(3);
 #[cfg(target_os = "macos")]
-const INSPECT_POLL: Duration = Duration::from_millis(20);
+const INSPECT_OUTPUT_CAP: usize = 2 * 1024 * 1024;
 
 fn mk(
     id: &'static str,
@@ -131,53 +131,14 @@ fn run_with_timeout(
     args: &[&std::ffi::OsStr],
     timeout: Duration,
 ) -> Result<(bool, Vec<u8>, Vec<u8>), String> {
-    use std::io::Read;
-
-    let mut child = Command::new(program)
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| e.to_string())?;
-    let stdout = child.stdout.take();
-    let stderr = child.stderr.take();
-    let out_thread = std::thread::spawn(move || {
-        let mut buf = Vec::new();
-        if let Some(mut r) = stdout {
-            let _ = r.read_to_end(&mut buf);
-        }
-        buf
-    });
-    let err_thread = std::thread::spawn(move || {
-        let mut buf = Vec::new();
-        if let Some(mut r) = stderr {
-            let _ = r.read_to_end(&mut buf);
-        }
-        buf
-    });
-    let deadline = Instant::now() + timeout;
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) if Instant::now() < deadline => std::thread::sleep(INSPECT_POLL),
-            Ok(None) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                let _ = out_thread.join();
-                let _ = err_thread.join();
-                return Err(format!("{program} timed out"));
-            }
-            Err(err) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(err.to_string());
-            }
-        }
-    };
-    let out_bytes = out_thread.join().unwrap_or_default();
-    let err_bytes = err_thread.join().unwrap_or_default();
-    Ok((status.success(), out_bytes, err_bytes))
+    let mut cmd = Command::new(program);
+    cmd.args(args);
+    let limits = anclav_host_program::RunLimits::new(timeout, INSPECT_OUTPUT_CAP, INSPECT_OUTPUT_CAP);
+    match anclav_host_program::run_bounded(&mut cmd, limits) {
+        Ok(out) => Ok((out.status.success(), out.stdout, out.stderr)),
+        Err(anclav_host_program::RunError::TimedOut) => Err(format!("{program} timed out")),
+        Err(err) => Err(err.to_string()),
+    }
 }
 
 #[cfg(target_os = "macos")]

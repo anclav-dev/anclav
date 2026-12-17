@@ -10,7 +10,7 @@ import { AppWindowIcon, ExternalLinkIcon } from 'lucide-react'
 import { t } from '~/shared/i18n'
 import { Button, IconButton } from '~/shared/ui/button'
 import { PaneFrame, type PaneControls } from '~/shared/ui/pane-frame'
-import { Skeleton } from '~/shared/ui/skeleton'
+import { TerminalLinesSkeleton } from '~/shared/ui/surface-skeletons'
 import { Spinner } from '~/shared/ui/spinner'
 
 import {
@@ -18,6 +18,8 @@ import {
   type TerminalSession,
 } from './sessions'
 import { TerminalSurface } from './TerminalSurface'
+import { FullText, Hint } from '~/shared/ui/hint'
+import { StartButton } from '~/shared/ui/start-button'
 
 export function TerminalPane({ profileId, slot, title, running, starting = false, controls, onStart, onOpenOutside }: {
   profileId: string
@@ -41,11 +43,12 @@ export function TerminalPane({ profileId, slot, title, running, starting = false
       actions={running ? (
         <>
           {first ? (
-            <IconButton label={t('Open in a separate window')} onClick={() => showInWindow(profileId)}>
+            <IconButton label={t('Open in a separate window')} hint={t('Move this shell into its own window; closing it brings it back')}
+              onClick={() => showInWindow(profileId)}>
               <AppWindowIcon aria-hidden />
             </IconButton>
           ) : null}
-          <IconButton label={t('Open in Terminal')} onClick={onOpenOutside}><ExternalLinkIcon aria-hidden /></IconButton>
+          <IconButton label={t('Open in Terminal')} hint={t('Open this machine in your computer\'s own Terminal app')} onClick={onOpenOutside}><ExternalLinkIcon aria-hidden /></IconButton>
         </>
       ) : null}>
       {!running ? (
@@ -57,7 +60,7 @@ export function TerminalPane({ profileId, slot, title, running, starting = false
         ) : (
           <Quiet>
             <span>{t('The machine is off: start it to open a shell.')}</span>
-            <Button size="xs" variant="outline" onClick={onStart}>{t('Start')}</Button>
+            <StartButton size="xs" variant="outline" onClick={onStart} />
           </Quiet>
         )
       ) : closed ? (
@@ -66,19 +69,24 @@ export function TerminalPane({ profileId, slot, title, running, starting = false
           <Button size="xs" variant="outline" onClick={() => reopen(profileId, slot)}>{t('Open a shell')}</Button>
         </Quiet>
       ) : !session ? (
-        <Skeleton className="m-2 min-h-0 flex-1" />
+        <TerminalLinesSkeleton lines={4} className="min-h-0 flex-1" />
       ) : state === 'away' ? (
         <Quiet>
           <span className="min-w-0 truncate">{t('The terminal is open in a separate window')}</span>
           <Button size="xs" variant="outline" onClick={() => showInWindow(profileId)}>{t('Show')}</Button>
-          <Button size="xs" variant="ghost" onClick={() => bringBack(profileId)}>{t('Bring back here')}</Button>
+          <Hint text={t('Close the separate window and go on with the shell here')}>
+            <Button size="xs" variant="ghost" onClick={() => bringBack(profileId)}>{t('Bring back here')}</Button>
+          </Hint>
         </Quiet>
       ) : (
         <TerminalSurface flush className="min-h-0 flex-1" view={session.view} writable={state === 'live'} bells={session.bells} autoFocus={controls.focused}
           items={[
-            ...(first ? [{ label: t('Open in a separate window'), run: () => showInWindow(profileId) }] : []),
-            { label: t('Open in Terminal'), run: onOpenOutside },
-            ...(alive ? [] : [{ label: t('Reopen'), run: () => reopen(profileId, slot) }]),
+            ...(first ? [{
+              label: t('Open in a separate window'), run: () => showInWindow(profileId),
+              hint: t('Move this shell into its own window; closing it brings it back'),
+            }] : []),
+            { label: t('Open in Terminal'), run: onOpenOutside, hint: t('Open this machine in your computer\'s own Terminal app') },
+            ...(alive ? [] : [{ label: t('Reopen'), run: () => reopen(profileId, slot), hint: t('Start a new shell in this tab') }]),
           ]}>
           <Status session={session} />
         </TerminalSurface>
@@ -95,7 +103,7 @@ function Status({ session }: { session: TerminalSession }) {
   return (
     <div role="status" className="absolute right-3 bottom-3 z-raised flex max-w-full items-center gap-2 text-xs text-muted-foreground">
       {session.state === 'opening' ? <><Spinner className="size-3.5" />{t('Connecting…')}</> : null}
-      {session.state === 'failed' ? <span className="min-w-0 truncate">{t('The terminal did not open: {error}', { error: session.error })}</span> : null}
+      {session.state === 'failed' ? <FullText text={t('The terminal did not open: {error}', { error: session.error })} /> : null}
       {session.state === 'ended' ? <span>{t('The shell ended')}</span> : null}
       {session.state === 'opening' ? null : again}
     </div>

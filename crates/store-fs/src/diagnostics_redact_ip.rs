@@ -4,8 +4,10 @@
 //! non-local IPv6 addresses to `<ip>` while preserving version numbers such as
 //! `6.15.0`, `2.12.5`, or `v1.2.3.4`.
 
-use std::net::{Ipv4Addr, Ipv6Addr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::str::FromStr;
+
+use anclav_domain::{IpClass, classify_ip};
 
 const REDACTED: &str = "<redacted>";
 const REDACTED_IP: &str = "<ip>";
@@ -60,6 +62,14 @@ fn find_ascii_ci(haystack: &str, needle_lower: &str) -> Option<usize> {
     })
 }
 
+/// Redacts the userinfo of every `scheme://userinfo@host` in `line`. The URL
+/// runs to the next whitespace: a password, as people paste it, may hold any of
+/// `, ' ) ] " / ? # @ %` unencoded. Its userinfo ends at the LAST `@` in the
+/// URL that a host can follow (a letter, a digit, `[`, `_`): an `@` in a path
+/// or a query then redacts more than needed, which hides nothing secret;
+/// stopping at an earlier character would print the password. A password with
+/// a space (`user:pa ss@host`) leaves `user:pa` with no `@` before the space:
+/// the URL then runs on to the next such `@` in the same value.
 pub(super) fn redact_url_creds(line: &str) -> String {
     let mut out = String::with_capacity(line.len());
     let mut rest = line;
@@ -67,20 +77,61 @@ pub(super) fn redact_url_creds(line: &str) -> String {
         let after_scheme = idx + 3;
         out.push_str(&rest[..after_scheme]);
         let tail = &rest[after_scheme..];
-        let auth_end = tail
-            .find(|c: char| c.is_whitespace() || matches!(c, '/' | '?' | '#' | '"' | '\'' | ')' | ']' | ','))
-            .unwrap_or(tail.len());
-        let authority = &tail[..auth_end];
-        if let Some(at) = authority.rfind('@') {
+        let url_end = url_end(tail);
+        let url = &tail[..url_end];
+        if let Some(at) = userinfo_end(url) {
             out.push_str(REDACTED);
-            out.push_str(&authority[at..]);
+            out.push_str(&url[at..]);
         } else {
-            out.push_str(authority);
+            out.push_str(url);
         }
-        rest = &tail[auth_end..];
+        rest = &tail[url_end..];
     }
     out.push_str(rest);
     out
+}
+
+/// Where the URL that `tail` (what follows `://`) starts ends: at the next
+/// whitespace, unless what comes before it looks like `user:pass` cut short by
+/// a space; then at the whitespace after the last host-like `@` in the same
+/// value (before a quote, a line's end or another `://`).
+fn url_end(tail: &str) -> usize {
+    let word = tail.find(char::is_whitespace).unwrap_or(tail.len());
+    let first = &tail[..word];
+    // `user:pass` cut short, not `host:port` (nor a path, nor whole userinfo).
+    let cut_short = first
+        .rsplit_once(':')
+        .is_some_and(|(_, after)| !after.is_empty() && !after.bytes().all(|b| b.is_ascii_digit()));
+    if word == tail.len() || userinfo_end(first).is_some() || !cut_short || first.contains('/') {
+        return word;
+    }
+    let value_end = ['"', '\'', '\n']
+        .iter()
+        .filter_map(|c| tail.find(*c))
+        .chain(tail.find("://"))
+        .min()
+        .unwrap_or(tail.len());
+    let Some(at) = userinfo_end(&tail[..value_end]) else {
+        return word;
+    };
+    tail[at..]
+        .find(char::is_whitespace)
+        .map_or(tail.len(), |end| at + end)
+}
+
+/// Where the userinfo of `url` (what follows `://`) ends: its last `@` that a
+/// host can follow.
+fn userinfo_end(url: &str) -> Option<usize> {
+    url.char_indices()
+        .rev()
+        .filter(|&(_, c)| c == '@')
+        .map(|(at, _)| at)
+        .find(|&at| {
+            url[at + 1..]
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_alphanumeric() || c == '[' || c == '_')
+        })
 }
 
 /// Redacts bare proxy credentials (`user:pass@host:port` or `host:port:user:pass`).
@@ -118,7 +169,7 @@ pub(super) fn redact_public_ipv4(line: &str) -> String {
             && let Some((end, ip)) = parse_ipv4_at(line, i)
             && next_allows_ip(line, end)
         {
-            if is_public_ipv4(ip) {
+            if should_redact_ip(IpAddr::V4(ip)) {
                 out.push_str(REDACTED_IP);
             } else {
                 out.push_str(&line[i..end]);
@@ -155,7 +206,7 @@ pub(super) fn redact_public_ipv6(line: &str) -> String {
             if next_allows_ip(line, trimmed_end)
                 && let Some((v6, ip_len)) = parse_ipv6_cand(cand)
             {
-                if is_public_ipv6(v6) {
+                if should_redact_ip(IpAddr::V6(v6)) {
                     out.push_str(REDACTED_IP);
                 } else {
                     out.push_str(&cand[..ip_len]);
@@ -247,30 +298,14 @@ fn parse_ipv4_at(s: &str, start: usize) -> Option<(usize, Ipv4Addr)> {
     Some((pos, Ipv4Addr::from(octets)))
 }
 
-const fn is_public_ipv4(ip: Ipv4Addr) -> bool {
-    let [a, b, _, _] = ip.octets();
-    let is_private = a == 10
-        || (a == 172 && matches!(b, 16..=31))
-        || (a == 192 && b == 168)
-        || a == 127
-        || (a == 169 && b == 254)
-        || ip.is_unspecified();
-    !is_private
-}
-
-const fn is_public_ipv6(ip: Ipv6Addr) -> bool {
-    if ip.is_loopback() || ip.is_unspecified() {
-        return false;
-    }
-    let segs = ip.segments();
-    // Unique local (`fc00::/7`) and link-local (`fe80::/10`).
-    if (segs[0] & 0xfe00) == 0xfc00 || (segs[0] & 0xffc0) == 0xfe80 {
-        return false;
-    }
-    if let Some(v4) = ip.to_ipv4_mapped() {
-        return is_public_ipv4(v4);
-    }
-    true
+/// Policy over the shared IANA IP classification table: preserve loopback,
+/// private/ULA, link-local, and unspecified addresses in diagnostic logs while
+/// redacting globally routable and other non-local addresses to `<ip>`.
+const fn should_redact_ip(ip: IpAddr) -> bool {
+    !matches!(
+        classify_ip(ip),
+        IpClass::Loopback | IpClass::Private | IpClass::LinkLocal | IpClass::Unspecified
+    )
 }
 
 /// Boundary scan catching standalone `prefixes` tokens inside any wrapper

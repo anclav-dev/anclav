@@ -1,6 +1,7 @@
 //! `anclav`: the developer command line for profiles and their machines.
 #![allow(clippy::print_stdout, reason = "a command line prints its results")]
 
+mod before_data;
 mod bench;
 mod browser;
 mod browser_addons;
@@ -8,6 +9,7 @@ mod browser_set;
 mod browser_update;
 mod bug_report;
 mod bundle;
+mod clone_args;
 #[cfg(debug_assertions)]
 mod console_cmd;
 mod ctx;
@@ -18,6 +20,7 @@ mod events;
 mod exit_arg;
 mod files;
 mod folder;
+mod harness_accounts;
 mod harness_cache;
 mod harnesses;
 mod host_build;
@@ -36,12 +39,15 @@ mod proxy_cmd;
 mod proxy_lib;
 mod reach;
 mod ready;
+mod rm_cmd;
 mod run_cmd;
 mod safe_file;
 mod secret_input;
 mod secrets;
 mod server;
 mod server_fmt;
+mod server_key;
+mod server_link_cmd;
 mod set;
 mod show;
 mod snapshot;
@@ -53,7 +59,6 @@ mod uninstall;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use anclav_app::ServerAutoStartStore;
 use anclav_domain::ProfileId;
 use anyhow::Result;
 use clap::{Parser, Subcommand};
@@ -97,18 +102,17 @@ pub(crate) enum Cmd {
     #[command(subcommand)]
     Snapshot(snapshot::SnapshotCmd),
     /// Clone a stopped local profile (copy-on-write disk clone) with a fresh device and SSH identity.
-    Clone {
-        /// Source profile id.
-        id: String,
-        /// Optional display name for the clone (defaults to "<source> copy").
-        name: Option<String>,
-    },
+    Clone(clone_args::CloneArgs),
     /// Delete a profile with its disk and keys.
     Rm {
         id: String,
         /// Delete even if a project's last sync did not finish.
         #[arg(long)]
         force: bool,
+        /// A profile on a server that is gone for good: remove it from this computer only
+        /// (what it kept on the server stays there).
+        #[arg(long, conflicts_with = "force")]
+        forget_here: bool,
     },
     /// Start a profile's machine (provisions a changed device first).
     Start { id: String },
@@ -142,6 +146,9 @@ pub(crate) enum Cmd {
         #[arg(long)]
         profile: Option<String>,
     },
+    /// A machine's server link (made by a start): `server` the way it is kept.
+    #[command(hide = true, name = "server-link")]
+    ServerLink(server_link_cmd::ServerLinkArgs),
     /// Open, show a page in, or close the profile's browser in its running
     /// machine; its cookies and data (`browser cookies …`).
     Browser(browser::BrowserArgs),
@@ -249,7 +256,7 @@ fn main() -> ExitCode {
     match try_main() {
         Ok(code) => code,
         Err(err) => {
-            eprintln!("Error: {err:?}");
+            eprintln!("Error: {}", anclav_domain::shown_lines(&format!("{err:?}")));
             ExitCode::FAILURE
         }
     }
@@ -257,23 +264,13 @@ fn main() -> ExitCode {
 
 fn try_main() -> Result<ExitCode> {
     anclav_vmm_protocol::disable_core_dumps();
+    // ssh's askpass for a one-time password login to a server (ADR 0019).
+    if let Some(code) = anclav_remote::askpass_reply() {
+        return Ok(ExitCode::from(code));
+    }
     let cli = Cli::parse();
-    // ssh's ProxyCommand: a pipe to the socket, nothing of the data directory on the fast path.
-    if let Cmd::Proxy { socket, profile } = &cli.cmd {
-        if let Err(err) = proxy_cmd::run(socket, profile.as_deref()) {
-            eprintln!("{err}");
-            return Ok(ExitCode::FAILURE);
-        }
-        return Ok(ExitCode::SUCCESS);
-    }
-    // Nothing of a data directory is made before it is known to be Anclav's.
-    if let Cmd::Uninstall(args) = &cli.cmd {
-        uninstall::run(args)?;
-        return Ok(ExitCode::SUCCESS);
-    }
-    if let Cmd::NativeHost(native_host::NativeHostArgs { cmd: Some(cmd), .. }) = &cli.cmd {
-        native_host::run_manage(cmd)?;
-        return Ok(ExitCode::SUCCESS);
+    if let Some(code) = before_data::run(&cli.cmd)? {
+        return Ok(code);
     }
     let mut ctx = Ctx::new()?;
     let mut exit_code = ExitCode::SUCCESS;
@@ -295,11 +292,15 @@ fn try_main() -> Result<ExitCode> {
         }
         Cmd::Encrypt { id: i } => show::show_encrypted(&ctx.encrypt_profile(&id(&i)?)?),
         Cmd::Snapshot(cmd) => snapshot::run(&ctx, cmd)?,
-        Cmd::Clone { id: i, name } => {
-            show(&ctx.clone_profile(&id(&i)?, name.as_deref())?);
+        Cmd::Clone(a) => {
+            show(&ctx.clone_profile(&id(&a.id)?, a.name.as_deref(), a.with_accounts)?);
             ctx.refresh_ssh_config_if_enabled();
         }
-        Cmd::Rm { id: i, force } => remove_profile(&ctx, &i, force)?,
+        Cmd::Rm {
+            id: i,
+            force,
+            forget_here,
+        } => rm_cmd::run(&ctx, &i, force, forget_here)?,
         Cmd::Start { id: i } => start::run(&ctx, &id(&i)?)?,
         Cmd::Stop { id: i } => ctx.stop(&id(&i)?)?,
         Cmd::Run(args) => exit_code = run_cmd::run(&ctx, &args)?,
@@ -318,7 +319,7 @@ fn try_main() -> Result<ExitCode> {
         Cmd::PortClose(args) => ports::close(&ctx, &args)?,
         Cmd::PortPin(args) => ports::pin(&ctx, &args)?,
         Cmd::Provider(cmd) => harnesses::run_provider(&mut ctx, cmd)?,
-        Cmd::Proxy { .. } | Cmd::Uninstall(_) => {}
+        Cmd::Proxy { .. } | Cmd::ServerLink(_) | Cmd::Uninstall(_) | Cmd::NativeHost(_) => {}
         Cmd::Secrets(cmd) => secrets::run(&ctx, cmd)?,
         Cmd::Journal(a) => journal::run(&ctx, &a)?,
         Cmd::Doctor(args) => {
@@ -333,7 +334,6 @@ fn try_main() -> Result<ExitCode> {
         Cmd::BrowserUpdate(cmd) => browser_update::run(&ctx, cmd)?,
         Cmd::BrowserAddons(args) => browser_addons::run(&ctx, args)?,
         Cmd::Mcp => mcp::serve_stdio(&ctx)?,
-        Cmd::NativeHost(_) => native_host::serve_stdio(&ctx)?,
         Cmd::Server(cmd) => server::run(&ctx, cmd)?,
         Cmd::ProxyLib(cmd) => proxy_lib::run(&ctx, cmd)?,
         Cmd::Folder(cmd) => folder::run(&ctx, cmd)?,
@@ -358,15 +358,6 @@ fn try_main() -> Result<ExitCode> {
         }
     }
     Ok(exit_code)
-}
-
-fn remove_profile(ctx: &Ctx, raw_id: &str, force: bool) -> Result<()> {
-    let pid = id(raw_id)?;
-    ctx.delete_profile(&pid, force)?;
-    let _ = ctx.server_autostart.forget_profile(&pid);
-    let res = host_build::revoke_profile(ctx, &pid);
-    ctx.refresh_ssh_config_if_enabled();
-    res
 }
 
 fn run_lock_all(ctx: &Ctx) -> Result<ExitCode> {

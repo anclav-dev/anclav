@@ -9,10 +9,9 @@ import { ProfilePage, type ProfileView } from '~/features/profile'
 import { OverviewPage } from '~/features/profiles'
 import { SettingsPage } from '~/features/settings'
 import { SessionTransferPage } from '~/features/transfer'
-import { t } from '~/shared/i18n'
 import { cn } from '~/shared/lib/cn'
-import { Skeleton } from '~/shared/ui/skeleton'
-import { Spinner } from '~/shared/ui/spinner'
+import { ProfilePageSkeleton, SettingsPageSkeleton } from '~/shared/ui/page-skeletons'
+import { SettingsGroupSkeleton } from '~/shared/ui/skeleton'
 
 import type { Tab } from './tabs'
 
@@ -24,7 +23,7 @@ const ComponentsPage = import.meta.env.DEV ? lazy(() => import('~/features/galle
 export const GALLERY = ComponentsPage !== null
 
 export function PageView({
-  tab, profile, view, settingsExpanded, onSettingsExpandedChange, transfer, transferProfile, hidden,
+  tab, profile, view, settingsExpanded, onSettingsExpandedChange, transfer, transferProfile, hidden, visible = !hidden,
   onProfile, onView, onDeleted, onNewProfile, onSwitcher, onTransfer,
   onOpenExtensionSettings, onOpenSecretsSettings, onOverview, onSetupImage, imageRev,
 }: {
@@ -40,6 +39,8 @@ export function PageView({
   transferProfile: string | null
   /** The work area's tabs cover it: kept, not drawn. */
   hidden: boolean
+  /** False while hidden behind another workspace surface or maximized terminal. */
+  visible?: boolean
   onProfile: (id: string, view?: ProfileView) => void
   onView: (id: string, view: ProfileView, opts?: { replace?: boolean }) => void
   onDeleted: (id: string) => void
@@ -67,11 +68,11 @@ export function PageView({
               ? 'relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden'
               : 'mx-auto flex min-h-full w-full max-w-280 flex-col px-8 pt-6 pb-16 narrow:px-4 narrow:pt-6 narrow:pb-14')}>
         {tab === 'components' && ComponentsPage ? (
-          <Suspense fallback={<CenteredSpinner />}>
+          <Suspense fallback={<SettingsGroupSkeleton rows={4} title />}>
             <ComponentsPage />
           </Suspense>
         ) : isSettings ? (
-          <Suspense fallback={<CenteredSpinner />}>
+          <Suspense fallback={<SettingsPageSkeleton />}>
             <SettingsPage />
           </Suspense>
         ) : transfer ? (
@@ -84,6 +85,7 @@ export function PageView({
         ) : profile ? (
           <Suspense fallback={<ProfilePageSkeleton />}>
             <ProfilePage id={profile} view={view ?? 'overview'}
+              visible={visible && !hidden}
               settingsExpanded={settingsExpanded}
               onSettingsExpandedChange={onSettingsExpandedChange}
               onView={(next, opts) => onView(profile, next, opts)}
@@ -98,24 +100,6 @@ export function PageView({
             onSetupImage={onSetupImage} imageRev={imageRev} />
         )}
       </main>
-    </div>
-  )
-}
-
-function ProfilePageSkeleton() {
-  return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-8 py-6 narrow:px-4" aria-busy="true" aria-label={t('Loading the profile')}>
-      <Skeleton className="h-20 w-full rounded-lg" />
-      <Skeleton className="h-32 w-full" />
-      <Skeleton className="h-48 w-full" />
-    </div>
-  )
-}
-
-function CenteredSpinner() {
-  return (
-    <div className="flex justify-center py-16">
-      <Spinner size="lg" tone="muted" />
     </div>
   )
 }

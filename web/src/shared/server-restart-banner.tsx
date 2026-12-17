@@ -9,7 +9,7 @@ import { dismissServerRestartNotice, startServerRestartWanted } from './server-r
 import { Alert, AlertAction, AlertDescription } from './ui/alert'
 import { Button } from './ui/button'
 import { showError } from './ui/error-toast'
-import { Spinner } from './ui/spinner'
+import { StartButton } from './ui/start-button'
 import { VisibleText } from './ui/visible-text'
 
 export function ServerRestartBanner({ notice }: { notice: ServerRestartNotice }) {
@@ -43,10 +43,9 @@ export function ServerRestartBanner({ notice }: { notice: ServerRestartNotice })
         <VisibleText text={message} />
       </AlertDescription>
       <AlertAction>
-        <Button size="xs" variant="default" disabled={busy} onClick={startAll}>
-          {action === 'starting' ? <Spinner /> : null}
+        <StartButton size="xs" variant="default" busy={action === 'starting'} disabled={busy} onClick={startAll}>
           {count === 1 ? t('Start') : t('Start them')}
-        </Button>
+        </StartButton>
         <Button size="xs" variant="ghost" disabled={busy} onClick={dismiss}>
           {t('Dismiss')}
         </Button>

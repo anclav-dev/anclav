@@ -2,7 +2,7 @@
    - no autoFocus on open; optional name with auto-generated short name
    - 3 flagship presets (`AI Agent` [default], `Private Browser`, `Clean Linux`),
      user templates, Browser OS vs Match this VM reconciliation
-   - compact collapsible Hardware & Modules rows; clean terminology (`Isolated Browser`, `Device Identity`) */
+   - compact collapsible Hardware & Modules rows; clean terminology (`Browser`, `Device Identity`) */
 import { strict as assert } from 'node:assert'
 import { afterEach, describe, it } from 'node:test'
 
@@ -56,14 +56,14 @@ describe('NewProfileDialog', () => {
 
     assert.equal(screen.getByRole('button', { name: 'AI Agent' }).getAttribute('aria-pressed'), 'true')
     assert.equal(screen.queryByRole('group', { name: 'AI harnesses' }), null)
-    assert.ok(screen.getByText('AI Agents · Isolated Browser'))
+    assert.ok(screen.getByText('AI Agents · Browser'))
     assert.equal(screen.queryByRole('switch', { name: 'AI Agents' }), null, 'raw module switches stay collapsed by default')
 
     await userClick(screen.getByRole('button', { name: 'Customize modules' }))
     assert.equal(screen.getByRole('switch', { name: 'AI Agents' }).getAttribute('aria-checked'), 'true')
-    assert.equal(screen.getByRole('switch', { name: 'Isolated Browser' }).getAttribute('aria-checked'), 'true')
+    assert.equal(screen.getByRole('switch', { name: 'Browser' }).getAttribute('aria-checked'), 'true')
     assert.ok(screen.getByText('For OAuth login and web in the same network'))
-    assert.equal(screen.getByRole('switch', { name: 'Device Identity' }).getAttribute('aria-checked'), 'false')
+    assert.equal(screen.getByRole('switch', { name: 'Device' }).getAttribute('aria-checked'), 'false')
     assert.equal(screen.getByRole('switch', { name: 'Vault' }).getAttribute('aria-checked'), 'false')
     assert.equal(screen.getByRole('switch', { name: 'Encrypt environment' }).getAttribute('aria-checked'), 'false')
 
@@ -131,13 +131,13 @@ describe('NewProfileDialog', () => {
     assert.ok(await screen.findByText('Auto (4 GB · 4 cores · 64 GB)'))
 
     await userClick(screen.getByRole('button', { name: 'Private Browser' }))
-    assert.ok(screen.getByText('Isolated Browser · Device Identity · Vault'))
+    assert.ok(screen.getByText('Browser · Device · Vault'))
 
     await userClick(screen.getByRole('button', { name: 'Customize modules' }))
     assert.equal(screen.getByRole('switch', { name: 'AI Agents' }).getAttribute('aria-checked'), 'false')
-    assert.equal(screen.getByRole('switch', { name: 'Isolated Browser' }).getAttribute('aria-checked'), 'true')
+    assert.equal(screen.getByRole('switch', { name: 'Browser' }).getAttribute('aria-checked'), 'true')
     assert.equal(screen.getByRole('switch', { name: 'Match this VM' }).getAttribute('aria-checked'), 'true')
-    assert.equal(screen.getByRole('switch', { name: 'Device Identity' }).getAttribute('aria-checked'), 'true')
+    assert.equal(screen.getByRole('switch', { name: 'Device' }).getAttribute('aria-checked'), 'true')
     assert.equal(screen.getByRole('switch', { name: 'Vault' }).getAttribute('aria-checked'), 'true')
     assert.ok(screen.getByText('sam@debian-4f1c'))
 
@@ -158,15 +158,15 @@ describe('NewProfileDialog', () => {
 
     await userClick(screen.getByRole('button', { name: 'Clean Linux' }))
     assert.equal(screen.getByRole('switch', { name: 'AI Agents' }).getAttribute('aria-checked'), 'false')
-    assert.equal(screen.getByRole('switch', { name: 'Isolated Browser' }).getAttribute('aria-checked'), 'false')
-    assert.equal(screen.getByRole('switch', { name: 'Device Identity' }).getAttribute('aria-checked'), 'false')
+    assert.equal(screen.getByRole('switch', { name: 'Browser' }).getAttribute('aria-checked'), 'false')
+    assert.equal(screen.getByRole('switch', { name: 'Device' }).getAttribute('aria-checked'), 'false')
     assert.equal(screen.getByRole('switch', { name: 'Vault' }).getAttribute('aria-checked'), 'false')
     assert.equal(screen.queryByText('admin@vm-9b2e'), null)
 
     await userClick(screen.getByRole('button', { name: 'Templates' }))
     await userClick(await screen.findByRole('menuitem', { name: 'EU Win' }))
     assert.equal(screen.getByRole('switch', { name: 'AI Agents' }).getAttribute('aria-checked'), 'false')
-    assert.equal(screen.getByRole('switch', { name: 'Device Identity' }).getAttribute('aria-checked'), 'true')
+    assert.equal(screen.getByRole('switch', { name: 'Device' }).getAttribute('aria-checked'), 'true')
     assert.ok(screen.getByText('8 GB · 4 cores · 64 GB'))
 
     await userClick(screen.getByRole('button', { name: 'Create & Start' }))

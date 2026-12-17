@@ -7,8 +7,9 @@ use std::fmt::Write as _;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use super::Harness;
 use super::launch::LaunchVar;
-use super::permission::{PermissionMode, append_launcher_exec, needs_launcher};
+use super::permission::{PermissionMode, append_launcher_exec_with_account, needs_launcher};
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum PlanError {
@@ -191,6 +192,10 @@ pub struct Install {
     /// Default permission mode applied by this command's launcher inside the VM.
     #[serde(default, skip_serializing_if = "PermissionMode::is_ask")]
     pub permission_mode: PermissionMode,
+    /// Whether its launcher points it at the account in use (ADR 0037): a
+    /// harness signed in to, of those whose folder moves by a variable.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub accounts: bool,
 }
 
 /// The first line of a command's launcher: how one is told from a plain link.
@@ -202,8 +207,13 @@ impl Install {
     /// are plain (checked when decoded), so single quotes are all the quoting
     /// needed.
     pub fn launcher(&self, target: &str) -> Option<String> {
+        let account = self
+            .accounts
+            .then(|| Harness::from_id(self.id.as_str()).and_then(Harness::account_launch))
+            .flatten();
         if self.without.is_empty()
             && self.with.is_empty()
+            && account.is_none()
             && !needs_launcher(self.id.as_str(), self.permission_mode)
         {
             return None;
@@ -216,7 +226,15 @@ impl Install {
         for v in &self.with {
             let _ = writeln!(s, "export {}={}", v.name.as_str(), v.value.shell());
         }
-        append_launcher_exec(&mut s, self.id.as_str(), self.permission_mode, target);
+        s.push_str(account.as_deref().unwrap_or_default());
+        let agy_account = self.accounts && self.id.as_str() == "antigravity";
+        append_launcher_exec_with_account(
+            &mut s,
+            self.id.as_str(),
+            self.permission_mode,
+            target,
+            agy_account,
+        );
         Some(s)
     }
 }

@@ -18,9 +18,9 @@ import { Button, InlineButton } from '~/shared/ui/button'
 import { Collapsible, CollapsiblePanel } from '~/shared/ui/collapsible'
 import { ListRowButton } from '~/shared/ui/list-row'
 import { OptionSelect, type SelectOption } from '~/shared/ui/option-select'
+import { TerminalSettingsSkeleton } from '~/shared/ui/page-skeletons'
 import { SettingsGroup } from '~/shared/ui/settings/settings-group'
 import { SettingsRow, SettingsSection } from '~/shared/ui/settings/settings-layout'
-import { Skeleton } from '~/shared/ui/skeleton'
 import { Switch } from '~/shared/ui/switch'
 import { showError } from '~/shared/ui/error-toast'
 import { showToast } from '~/shared/ui/toast'
@@ -54,13 +54,13 @@ const CURSORS: SelectOption<TerminalSettings['cursorStyle']>[] = [
   { value: 'underline', label: t('Underline') },
 ]
 const RIGHT_CLICK: SelectOption<TerminalSettings['rightClick']>[] = [
-  { value: 'menu', label: t('Menu') },
-  { value: 'paste', label: t('Paste') },
-  { value: 'copy-or-paste', label: t('Copy, or paste') },
+  { value: 'menu', label: t('Menu'), tip: t('Show a menu with copy, paste and more') },
+  { value: 'paste', label: t('Paste'), tip: t('Paste the clipboard at once') },
+  { value: 'copy-or-paste', label: t('Copy, or paste'), tip: t('Copy the selected text; with nothing selected, paste') },
 ]
 const BELLS: SelectOption<TerminalSettings['bell']>[] = [
-  { value: 'none', label: t('Off') },
-  { value: 'visual', label: t('Flash') },
+  { value: 'none', label: t('Off'), tip: t('Ignore a program\'s bell') },
+  { value: 'visual', label: t('Flash'), tip: t('The terminal blinks when a program rings its bell') },
 ]
 
 export function TerminalSettingsSection() {
@@ -78,11 +78,7 @@ export function TerminalSettingsSection() {
     )
   }
   if (state.status !== 'ready') {
-    return (
-      <div className="flex flex-col gap-2.5" aria-busy="true" aria-label={t('Loading the settings')}>
-        <Skeleton shape="card" className="h-96 w-full" />
-      </div>
-    )
+    return <TerminalSettingsSkeleton label={t('Loading the settings')} />
   }
   const [loaded, fonts] = state.value
   const value = changed ?? loaded

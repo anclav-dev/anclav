@@ -1,7 +1,7 @@
 //! Project validation, advisory lockfile (`sync.lock`), thread spawning, and
 //! bounded exit waiting for `RemoteSync`.
 
-use std::fs::{File, OpenOptions, TryLockError};
+use std::fs::OpenOptions;
 use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::net::UnixStream;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -13,8 +13,10 @@ use std::time::{Duration, Instant};
 
 use anclav_domain::{Failure, Fault, ProfileId};
 use anclav_sync::{Limits, Project, Status, Wake};
+use anclav_vmm_protocol::lock::FileLock;
 use anclav_vmm_protocol::{ProjectSpec, SYNC_SOCKET};
 
+use super::activity::{SyncActivity, TOUCH_COOLDOWN, touch};
 use super::report::{failed, reported, starting, update_status};
 use super::{RemoteSync, Running, State};
 use crate::machines::private_dir;
@@ -29,7 +31,7 @@ pub(super) type StopEntry = (String, Sender<Wake>, Receiver<()>);
 
 /// Acquires a non-blocking exclusive flock on `<state_dir>/sync.lock` (`0o600`).
 /// Returns `Ok(None)` when another process already supervises this profile (`WouldBlock`).
-pub(super) fn try_lock_sync(state_dir: &Path) -> std::io::Result<Option<File>> {
+pub(super) fn try_lock_sync(state_dir: &Path) -> std::io::Result<Option<FileLock>> {
     private_dir(state_dir)?;
     let f = OpenOptions::new()
         .create(true)
@@ -37,11 +39,7 @@ pub(super) fn try_lock_sync(state_dir: &Path) -> std::io::Result<Option<File>> {
         .write(true)
         .mode(PRIVATE_FILE)
         .open(state_dir.join(SYNC_LOCK))?;
-    match f.try_lock() {
-        Ok(()) => Ok(Some(f)),
-        Err(TryLockError::WouldBlock) => Ok(None),
-        Err(TryLockError::Error(e)) => Err(e),
-    }
+    FileLock::try_exclusive(f)
 }
 
 /// Sends `Wake::Stop` to each entry and optionally waits up to `STOP_WAIT` for exit.
@@ -97,6 +95,7 @@ fn build_project(host_markers: &[String], state_dir: &Path, spec: ProjectSpec) -
             min_free: spec.limits.min_free,
         },
         keep_git_identity: spec.keep_git_identity,
+        unsynced_marker: None,
     })
 }
 
@@ -172,11 +171,16 @@ impl RemoteSync {
         let (tx, rx) = mpsc::channel();
         let (done_tx, done_rx) = mpsc::channel();
         let wake = tx.clone();
+        let control_dir = socket_dir.to_path_buf();
         std::thread::Builder::new()
             .name(format!("sync-{name}"))
             .spawn(move || {
                 let _done = done_tx;
+                let activity = SyncActivity::new(TOUCH_COOLDOWN);
                 let report = |s: &Status| {
+                    if activity.moved(s.made, Instant::now()) {
+                        touch(&control_dir, &profile_id);
+                    }
                     let (capped, full) = reported(&name, s);
                     me.record_status(&profile_id, &name, run_id, capped, Some(full));
                 };

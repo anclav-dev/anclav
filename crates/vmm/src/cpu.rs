@@ -29,11 +29,11 @@ pub fn apply_overrides(krun: &Krun, spec: &VmSpec) -> Result<()> {
 
 fn apply_overrides_with(
     spec: &VmSpec,
-    require_cpu_spoof: bool,
+    require_cpu_identity: bool,
     mut on_midr: impl FnMut(u64) -> Result<()>,
     mut on_id_caps: impl FnMut(&[u64; 6]) -> Result<()>,
 ) -> Result<()> {
-    if require_cpu_spoof {
+    if require_cpu_identity {
         let midr = spec
             .midr
             .context("VmSpec.midr is required on macOS to hide the host CPU")?;
@@ -96,6 +96,7 @@ mod tests {
             },
             network: NetworkSpec {
                 exit: PublicExit::None,
+                exit_link: false,
                 entry: NetworkEntrySpec::Direct,
                 exit_pin: ExitPin::Off,
                 addressing: GuestAddressing::QEMU_USER,
@@ -110,6 +111,8 @@ mod tests {
             journal: JournalSpec::default(),
             host_build: None,
             pinned_ports: Vec::new(),
+            accounts: anclav_domain::BootAccounts::default(),
+            records: None,
         }
     }
 
@@ -164,11 +167,11 @@ mod tests {
         assert_eq!(midr_calls, 0);
         assert_eq!(caps_calls, 0);
 
-        let spoofed = sample_spec(Some(0x481f_d010), Some([9, 8, 7, 6, 5, 4]));
+        let custom = sample_spec(Some(0x481f_d010), Some([9, 8, 7, 6, 5, 4]));
         let mut got_midr = None;
         let mut got_caps = None;
         apply_overrides_with(
-            &spoofed,
+            &custom,
             false,
             |m| {
                 got_midr = Some(m);

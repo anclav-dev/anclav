@@ -136,6 +136,7 @@ impl Releases {
                 release.image
             )));
         }
+        release.check_arch(std::env::consts::ARCH)?;
         Ok(release)
     }
 

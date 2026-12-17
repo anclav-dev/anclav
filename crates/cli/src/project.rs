@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use anclav_app::{ProjectOptions, ProjectSync, RuntimeStatus};
-use anclav_domain::{Profile, ProfileId};
+use anclav_domain::{Profile, ProfileId, shown};
 use anclav_store_fs::Layout;
 use anyhow::{Context, Result};
 use clap::Subcommand;
@@ -81,7 +81,7 @@ fn id(s: &str) -> Result<ProfileId> {
 pub fn summary(states: &[ProjectSync]) -> String {
     states
         .iter()
-        .map(|p| format!("{} {}", p.name, p.state))
+        .map(|p| format!("{} {}", p.name, shown(&p.state)))
         .collect::<Vec<_>>()
         .join("; ")
 }
@@ -99,7 +99,10 @@ fn list(ctx: &Ctx, profile: &Profile) -> Result<()> {
     }
     for p in &profile.projects {
         let sync = syncs.iter().find(|s| s.name == p.name.as_str());
-        let state = sync.map_or("not syncing (the machine is stopped)", |s| s.state.as_str());
+        let state = sync.map_or_else(
+            || "not syncing (the machine is stopped)".to_owned(),
+            |s| shown(&s.state),
+        );
         let guest = p.guest_path(user.as_str());
         println!(
             "{:<20} {} <-> {guest}  {state}",
@@ -184,7 +187,10 @@ pub fn run(ctx: &Ctx, cmd: ProjectCmd) -> Result<()> {
             hash,
         } => {
             ctx.review().accept(&id(&i)?, &name, &path, &hash)?;
-            println!("{path} from the machine is applied on this computer with the next sync");
+            println!(
+                "{} from the machine is applied on this computer with the next sync",
+                shown(&path)
+            );
             Ok(())
         }
     }

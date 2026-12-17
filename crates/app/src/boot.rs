@@ -5,9 +5,9 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use anclav_domain::{
-    BROWSER_OPENER, BlockedBy, BlockedHost, CpuChoice, CpuModelId, DiskSerial, Endpoint, EndpointKind,
-    EnvVar, Exit, ExitPin, GuestAddressing, HostBuildMode, Hostname, JournalSettings, Locale, MacAddr,
-    MachineId, Profile, Project, SecretVar, Timezone, UserName, Uuid, harness_environment,
+    BROWSER_OPENER, BlockedBy, BlockedHost, BootAccounts, CpuChoice, CpuModelId, DiskSerial, Endpoint,
+    EndpointKind, EnvVar, Exit, ExitPin, GuestAddressing, HostBuildMode, Hostname, JournalSettings, Locale,
+    MacAddr, MachineId, Profile, Project, SecretVar, Timezone, UserName, Uuid, harness_environment,
 };
 
 use crate::entry::BootEntry;
@@ -32,20 +32,23 @@ pub struct GuestSettings {
     pub part_uuid: Uuid,
     pub timezone: Timezone,
     pub locale: Locale,
-    /// Set in every login and ssh session (the profile's presets, the installed
-    /// harnesses' updaters off), on every boot.
+    /// Set in every login and ssh session on every boot (presets, updaters off).
     pub environment: Vec<EnvVar>,
-    /// The providers' keys, for the sessions of a running machine only; never
-    /// written anywhere (ADR 0011).
+    /// The providers' keys, for a running machine's sessions only (ADR 0011).
     pub secrets: Vec<SecretVar>,
     /// The person's own model endpoints, for the harnesses' files (ADR 0016).
     pub endpoints: Vec<Endpoint>,
+    /// The harnesses' accounts, numbers only (ADR 0037).
+    pub accounts: BootAccounts,
 }
 
 /// The machine's network: the exit on the host side, the addresses on the guest side.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NetworkPlan {
     pub exit: Exit,
+    /// The SSH exit reaches its kept server through the machine's server link
+    /// (ADR 0034), started with the machine.
+    pub exit_link: bool,
     /// Optional fail-closed first hop before `exit` (ADR 0029); `Direct` by default.
     pub entry: BootEntry,
     /// Optional fail-closed lock on the observed exit IP or country.
@@ -161,6 +164,9 @@ pub struct BootPlan {
     pub host_build: Option<HostBuildPlan>,
     /// Guest TCP ports pinned to auto-forward to `127.0.0.1` whenever they listen (ADR 0023).
     pub pinned_ports: Vec<u16>,
+    /// Where the machine keeps its records (connections, journal, console, days,
+    /// sync state): inside an encrypted local profile's container; none: its run folder.
+    pub records: Option<PathBuf>,
 }
 
 /// The command line an ordinary Debian install boots with. `root_fs_uuid` is read from
@@ -224,10 +230,12 @@ impl BootPlan {
                 environment: environment(profile, image),
                 secrets: Vec::new(),
                 endpoints: profile.endpoints.clone(),
+                accounts: profile.boot_accounts(),
             },
             network: NetworkPlan {
                 addressing: GuestAddressing::QEMU_USER.with_mtu(exit.guest_mtu()),
                 exit,
+                exit_link: false,
                 entry: BootEntry::Direct,
                 exit_pin: if mode == BootMode::Run {
                     profile.exit_pin.clone()
@@ -257,6 +265,7 @@ impl BootPlan {
             } else {
                 Vec::new()
             },
+            records: None,
         }
     }
 
@@ -294,10 +303,12 @@ impl BootPlan {
                 environment,
                 secrets,
                 endpoints: profile.endpoints.clone(),
+                accounts: BootAccounts::default(),
             },
             network: NetworkPlan {
                 addressing: GuestAddressing::QEMU_USER,
                 exit: Exit::System,
+                exit_link: false,
                 entry: BootEntry::Direct,
                 exit_pin: ExitPin::Off,
                 log_keep_days: DEFAULT_LOG_KEEP_DAYS,
@@ -315,6 +326,7 @@ impl BootPlan {
             },
             host_build: None,
             pinned_ports: profile.pinned_ports.clone(),
+            records: None,
         }
     }
 }
@@ -340,8 +352,7 @@ fn cpu_override_for(profile: &Profile) -> (Option<u64>, Option<[u64; 6]>) {
     (None, None)
 }
 
-/// The browser's layer the machine gets: the image's, when the profile has the
-/// browser on.
+/// The browser's layer the machine gets: the image's, when the profile has it on.
 fn browser_layer(profile: &Profile, image: &BaseImage) -> Option<PathBuf> {
     image.browser_layer.clone().filter(|_| profile.has_browser())
 }
@@ -377,18 +388,5 @@ pub(crate) fn environment(profile: &Profile, _image: &BaseImage) -> Vec<EnvVar> 
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn cmdline_looks_like_a_debian_install() {
-        assert_eq!(
-            kernel_cmdline(
-                "6.12.117+deb13-cloud-arm64",
-                "5b1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f"
-            ),
-            "BOOT_IMAGE=/boot/vmlinuz-6.12.117+deb13-cloud-arm64 \
-             root=UUID=5b1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f ro console=hvc0 quiet"
-        );
-    }
-}
+#[path = "boot_tests.rs"]
+mod tests;

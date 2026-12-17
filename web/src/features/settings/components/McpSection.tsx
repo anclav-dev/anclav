@@ -20,8 +20,10 @@ import { Toggle, ToggleGroup } from '~/shared/ui/toggle-group'
 import { VisibleText } from '~/shared/ui/visible-text'
 
 import { MCP_CLIENTS, buildMcpSnippet, type McpClient } from './mcp-snippets'
+import { TemporaryPlaceNote } from './TemporaryPlaceNote'
+import { Hint } from '~/shared/ui/hint'
 
-const MCP_TOOLS = ['profiles', 'network', 'modules', 'folders', 'servers', 'system'] as const
+const MCP_TOOLS = ['profiles', 'network', 'modules', 'folders', 'servers', 'system', 'browser'] as const
 const COPIED_RESET_MS = 1800
 
 function clientHint(client: McpClient): string {
@@ -38,9 +40,13 @@ function clientHint(client: McpClient): string {
 }
 
 function McpClientStatusBadge({ client }: { client: McpClientView }) {
-  if (client.installed) return <Badge size="sm" variant="success">{t('Installed')}</Badge>
-  if (client.detected) return <Badge size="sm" variant="secondary">{t('Detected')}</Badge>
-  return <Badge size="sm" variant="outline">{t('Not detected')}</Badge>
+  if (client.installed) {
+    return <Hint text={t('anclav is added to this app')}><Badge size="sm" variant="success">{t('Installed')}</Badge></Hint>
+  }
+  if (client.detected) {
+    return <Hint text={t('The app is on this computer; anclav is not added to it yet')}><Badge size="sm" variant="secondary">{t('Detected')}</Badge></Hint>
+  }
+  return <Hint text={t('The app was not found on this computer')}><Badge size="sm" variant="outline">{t('Not detected')}</Badge></Hint>
 }
 
 function McpClientRow({ client, busy, onInstall, onUninstall }: {
@@ -136,9 +142,11 @@ function ManualConfigBlock({ cliPath }: { cliPath: string }) {
   )
 }
 
-export function McpSection({ enabled, cliPath, onChange }: {
+export function McpSection({ enabled, cliPath, ssh, onChange }: {
   enabled: boolean
   cliPath: string
+  /** While the app runs from a temporary place, the path is not offered to copy. */
+  ssh?: AppSettings['ssh']
   onChange: (next: AppSettings) => void
 }) {
   const [busy, setBusy] = useState(false)
@@ -185,12 +193,12 @@ export function McpSection({ enabled, cliPath, onChange }: {
   return (
     <SettingsSection title={t('MCP')} icon={<PlugIcon aria-hidden />}>
       <SettingsRow
-        title={t('Host MCP server')}
+        title={t('MCP server on this computer')}
         icon={<PlugIcon />}
         description={t('Runs only on this computer over stdio, never inside VMs, and never exposes Vault secrets, browser passwords, or cookies.')}
         control={(
           <Switch
-            aria-label={t('Host MCP server')}
+            aria-label={t('MCP server on this computer')}
             checked={enabled}
             disabled={busy}
             onCheckedChange={v => toggle(Boolean(v))}
@@ -206,11 +214,12 @@ export function McpSection({ enabled, cliPath, onChange }: {
           onUninstall={() => uninstallClient(client)}
         />
       ))}
-      <ManualConfigBlock cliPath={cliPath} />
+      <TemporaryPlaceNote ssh={ssh} />
+      {ssh?.temporaryPlace ? null : <ManualConfigBlock cliPath={cliPath} />}
       <SettingsRow
         title={t('Exposed tools')}
         icon={<WrenchIcon />}
-        description={t('Six compact tools with no destructive delete actions and no secret access.')}
+        description={t('Seven compact tools with no destructive delete actions and no secret access (browser is opt-in per profile).')}
       >
         <div className="flex flex-wrap gap-1.5 ps-6 pt-1 pb-2">
           {MCP_TOOLS.map(name => (

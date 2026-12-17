@@ -22,9 +22,10 @@ use crate::direct_browser_x11::{
     encode_xauthority, pick_display_in, write_tab_sleeper, write_user_js, write_xauthority,
 };
 use crate::direct_daemon::{ControlCtx, DIRECT_PROXY_TOKEN_VAR, DirectConfig, dispatch_control};
-use crate::direct_env::{API_PROXY_PATH_FILE, cleanup_env_file, spawn_api_proxy_bridge, write_env_file};
+use crate::direct_env::{API_PROXY_PATH_FILE, spawn_api_proxy_bridge, write_env_file};
 use crate::direct_files::DirectFiles;
-use crate::machine::{Places, Units, forget_direct};
+use crate::direct_forget::forget_direct;
+use crate::machine::{Places, Units};
 
 struct StoppedUnits;
 
@@ -119,8 +120,7 @@ fn forget_direct_removes_only_anclav_service_files_and_keeps_user_work_intact() 
     fs::create_dir_all(places.profile("p1")).unwrap();
     fs::create_dir_all(places.run("p1")).unwrap();
 
-    forget_direct(&places, "p1", &StoppedUnits).unwrap();
-    cleanup_env_file(&home, "p1");
+    forget_direct(&places, "p1", &StoppedUnits, Some(&home)).unwrap();
 
     assert!(!places.profile("p1").exists(), "anclav profile dir removed");
     assert!(!places.run("p1").exists(), "anclav run dir removed");
@@ -167,7 +167,8 @@ fn xauthority_binary_record_format_and_permissions_are_valid() {
 #[test]
 fn write_user_js_uses_http3_enable_and_hardened_privacy_prefs() {
     let dir = tempfile::tempdir().unwrap();
-    write_user_js(dir.path(), "user_pref(\"custom.pref\", 1);\n", false, false);
+    let egress = dir.path().join("browser-egress.sock");
+    write_user_js(dir.path(), "user_pref(\"custom.pref\", 1);\n", false, &egress).unwrap();
     let body = fs::read_to_string(dir.path().join("user.js")).unwrap();
     assert!(
         body.contains("user_pref(\"network.http.http3.enable\", false);"),
@@ -185,15 +186,43 @@ fn write_user_js_uses_http3_enable_and_hardened_privacy_prefs() {
     assert!(body.contains("user_pref(\"browser.safebrowsing.malware.enabled\", false);"));
     assert!(body.contains("user_pref(\"custom.pref\", 1);"));
 
-    write_user_js(dir.path(), "", true, true);
-    let udp_body = fs::read_to_string(dir.path().join("user.js")).unwrap();
-    assert!(udp_body.contains("user_pref(\"network.http.http3.enable\", true);"));
-    assert!(udp_body.contains(anclav_domain::TAB_SLEEPER_USER_CHROME_PREF));
+    // The way out comes last, after the person's own preferences, and never
+    // lets anything go straight out or carry UDP.
+    let way_out = body.rfind("network.proxy.type").unwrap();
+    assert!(way_out > body.find("custom.pref").unwrap(), "{body}");
+    assert!(body.contains(&format!(
+        "user_pref(\"network.proxy.socks\", \"file://{}\");",
+        egress.display()
+    )));
+    assert!(body.contains("user_pref(\"network.proxy.failover_direct\", false);"));
+    assert!(body.contains("user_pref(\"network.proxy.allow_hijacking_localhost\", true);"));
+    assert!(body.contains("user_pref(\"media.peerconnection.ice.proxy_only\", true);"));
+    // A preference of the person's that would go straight out is overridden.
+    write_user_js(
+        dir.path(),
+        "user_pref(\"network.proxy.type\", 0);\n",
+        true,
+        &egress,
+    )
+    .unwrap();
+    // A profile folder it cannot write to: an error, so the browser is not started.
+    assert!(write_user_js(&dir.path().join("missing"), "", false, &egress).is_err());
+    let sleeper = fs::read_to_string(dir.path().join("user.js")).unwrap();
+    assert!(
+        sleeper.rfind("\"network.proxy.type\", 1").unwrap()
+            > sleeper.find("\"network.proxy.type\", 0").unwrap()
+    );
+    assert!(sleeper.contains(anclav_domain::TAB_SLEEPER_USER_CHROME_PREF));
 
     let home = dir.path().join("home");
     let profile = home.join(anclav_domain::BROWSER_DATA_DIR);
     fs::create_dir_all(&profile).unwrap();
+    // An install from before: its folder named after this project goes.
+    let legacy = home.join(anclav_domain::LEGACY_TAB_SLEEPER_REL_DIR);
+    fs::create_dir_all(&legacy).unwrap();
+    fs::write(legacy.join("manifest.json"), "{}").unwrap();
     write_tab_sleeper(&home, &profile, 15);
+    assert!(!legacy.parent().unwrap().exists(), "the old folder is gone");
     assert_eq!(
         fs::read_to_string(
             home.join(anclav_domain::TAB_SLEEPER_REL_DIR)
@@ -271,6 +300,7 @@ fn direct_daemon_handles_idle_session_secrets_uninstall_symlinks_and_env_path() 
         id: "p1".into(),
         started: Instant::now(),
         proxy_port: 18080,
+        processes: Arc::default(),
     };
 
     // 1. Idle policy and BrowserViewer update the sleep tracker and return Ok.

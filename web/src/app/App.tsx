@@ -25,7 +25,9 @@ import { useProfiles, useProfileSummary } from '~/shared/profiles-store'
 import { onUnlockAsked, type UnlockAsk } from '~/shared/secret-unlock'
 import { STORAGE_KEYS, readStored, writeStored } from '~/shared/storage'
 import { ContextMenuHost } from '~/shared/ui/context-menu'
-import { Spinner } from '~/shared/ui/spinner'
+import {
+  BrowserWorkspaceSkeleton, FilesWorkspaceSkeleton, TerminalDrawerSkeleton,
+} from '~/shared/ui/page-skeletons'
 
 import { AppSidebar } from './AppSidebar'
 import { useBrowserPages } from './browser-pages'
@@ -192,7 +194,7 @@ function CollapsedSidebarRescue({
 
 function MainTopBar({
   profile, isSettings, folded, surface, terminalOpen, configuring,
-  onConfigure, onModules, onCustomizeHub, onOpenProviders, onDeleted, onCloned,
+  onConfigure, onOpenView, onOpenSettings, onHome, onDeleted, onCloned,
 }: {
   profile: string | null
   isSettings: boolean
@@ -201,9 +203,10 @@ function MainTopBar({
   terminalOpen: boolean
   configuring: boolean
   onConfigure: (id: string) => void
-  onModules: (id: string) => void
-  onCustomizeHub: (id: string) => void
-  onOpenProviders: (id: string) => void
+  /** Shows a view of the profile's page with its settings docked at the side. */
+  onOpenView: (id: string, view: ProfileView) => void
+  onOpenSettings: (id: string, view: ProfileView) => void
+  onHome: (id: string) => void
   onDeleted: (id: string) => void
   onCloned: (id: string) => void
 }) {
@@ -222,10 +225,11 @@ function MainTopBar({
         onBrowser={() => workspaces.toggleBrowser(profile)}
         onTerminal={() => workspaces.toggleTerminal(profile)}
         onConfigure={() => onConfigure(profile)}
-        onReturnToHub={() => workspaces.showHub(profile)}
-        onModules={() => onModules(profile)}
-        onCustomizeHub={() => onCustomizeHub(profile)}
-        onOpenProviders={() => onOpenProviders(profile)}
+        onReturnToHub={() => onHome(profile)}
+        onOpenSettings={view => onOpenSettings(profile, view)}
+        onModules={() => onOpenView(profile, 'modules')}
+        onCustomizeHub={() => onOpenView(profile, 'overview')}
+        onOpenProviders={() => onOpenView(profile, 'providers')}
         onDeleted={() => onDeleted(profile)}
         onCloned={onCloned}
       />
@@ -237,10 +241,6 @@ function MainTopBar({
   return !isSettings
     ? <div data-tauri-drag-region aria-hidden className="h-8 shrink-0 narrow:hidden" />
     : null
-}
-
-function WorkspaceSpinner() {
-  return <div className="flex min-h-0 min-w-0 flex-1 items-center justify-center"><Spinner size="lg" tone="muted" /></div>
 }
 
 function ProfileWorkspaceBody({
@@ -258,18 +258,18 @@ function ProfileWorkspaceBody({
       <div hidden={terminalMaximized} className={cn('relative flex min-h-0 flex-1', terminalMaximized && 'hidden')}>
         {page}
         {profile && surface === 'files' ? (
-          <Suspense fallback={<WorkspaceSpinner />}>
+          <Suspense fallback={<FilesWorkspaceSkeleton />}>
             <FilesWorkspace key={profile} profile={profile} files={workspace.files} />
           </Suspense>
         ) : null}
         {profile && surface === 'browser' ? (
-          <Suspense fallback={<WorkspaceSpinner />}>
+          <Suspense fallback={<BrowserWorkspaceSkeleton />}>
             <BrowserWorkspace key={profile} profile={profile} browser={workspace.browser} />
           </Suspense>
         ) : null}
       </div>
       {profile && terminalOpen ? (
-        <Suspense fallback={<div className={cn('flex items-center justify-center border-t border-border/60 bg-background', terminalMaximized ? 'flex-1' : 'h-64 shrink-0')}><Spinner size="md" tone="muted" /></div>}>
+        <Suspense fallback={<TerminalDrawerSkeleton maximized={terminalMaximized} />}>
           <TerminalDrawer key={profile} profile={profile} terminal={workspace.terminal} />
         </Suspense>
       ) : null}
@@ -301,7 +301,7 @@ export function App() {
   const terminalOpen = profile !== null && workspace.terminal.open
   const terminalMaximized = terminalOpen && workspace.terminal.maximized
   const surface = profile !== null ? workspace.surface : 'hub'
-  const { configuring, settingsExpanded, toggleConfigure } = useProfileConfigure(
+  const { configuring, settingsExpanded, toggleConfigure, openSettingsAt } = useProfileConfigure(
     profile, view, surface, terminalMaximized, showView, workspaces.showHub,
   )
   const openProfile = useCallback((id: string | null, shown?: ProfileView) => {
@@ -326,7 +326,7 @@ export function App() {
   }, [profile, view, openPage, showView])
   const handleDeleted = useCallback((id: string) => { dropProfile(id); openProfile(null) }, [openProfile])
   useBrowserPages(enterProfile)
-  useAppKeys({ profile, onToggleSidebar: toggle, onSettings: openSettings, onProfile: pickProfile, onNewProfile: newProfile, onSwitcher: openSwitcher })
+  useAppKeys({ profile, onToggleSidebar: toggle, onSettings: openSettings, onProfileSettings: toggleConfigure, onProfile: pickProfile, onNewProfile: newProfile, onSwitcher: openSwitcher })
   useShortcutHints()
   useEffect(() => watchSidebarWidth(), [])
 
@@ -366,10 +366,8 @@ export function App() {
           <MainTopBar
             profile={profile} isSettings={isSettings} folded={folded}
             surface={surface} terminalOpen={terminalOpen} configuring={configuring}
-            onConfigure={toggleConfigure}
-            onModules={id => { setProfileSettingsExpanded(id, false); workspaces.showHub(id); showView(id, 'modules') }}
-            onCustomizeHub={id => { setProfileSettingsExpanded(id, false); workspaces.showHub(id); showView(id, 'overview') }}
-            onOpenProviders={id => { setProfileSettingsExpanded(id, false); workspaces.showHub(id); showView(id, 'providers') }}
+            onConfigure={toggleConfigure} onOpenSettings={openSettingsAt} onHome={pickProfile}
+            onOpenView={(id, v) => { setProfileSettingsExpanded(id, false); workspaces.showHub(id); showView(id, v) }}
             onDeleted={handleDeleted}
             onCloned={id => openProfile(id, 'overview')}
           />
@@ -382,7 +380,7 @@ export function App() {
                 settingsExpanded={settingsExpanded}
                 onSettingsExpandedChange={expanded => { if (profile) setProfileSettingsExpanded(profile, expanded) }}
                 transfer={transfer} transferProfile={transferProfile}
-                hidden={profile !== null && surface !== 'hub'} onProfile={openProfile} onView={showView}
+                hidden={profile !== null && surface !== 'hub'} visible={!terminalMaximized && !(profile !== null && surface !== 'hub')} onProfile={openProfile} onView={showView}
                 onNewProfile={newProfile} onSwitcher={openSwitcher} onTransfer={openTransfer}
                 onOpenExtensionSettings={openExtensionSettings} onOpenSecretsSettings={openSecretsSettings}
                 onOverview={() => openProfile(null)} onSetupImage={reopenSetup} imageRev={imageRev}

@@ -6,6 +6,7 @@
 
 use std::io::Read;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use anclav_domain::{
     Bytes, CHUNK_BYTES, EntryName, FileAnswer, FileAsk, FileRefusal, GuestPath, Listing,
@@ -16,6 +17,12 @@ use anclav_domain::{
 use crate::error::{AdapterError, AppError, StepExt};
 use crate::harnesses::require_running;
 use crate::ports::{HostFiles, MachineRuntime};
+
+/// A download that brings less than [`STALL_BYTES`] in [`STALL_WINDOW`] ends: a
+/// guest answering a byte at a time would keep it (and the CLI, which has no
+/// cancel) going for weeks within every size limit.
+const STALL_BYTES: u64 = 64 * 1024;
+const STALL_WINDOW: Duration = Duration::from_secs(30);
 
 /// How far a transfer is: bytes moved, of `total` when known (as stated).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,14 +66,6 @@ impl<R: MachineRuntime, H: HostFiles> FileService<'_, R, H> {
         self.done(id, FileAsk::MakeFolder { path })
     }
 
-    pub fn rename(&self, id: &ProfileId, path: GuestPath, to: EntryName) -> Result<(), AppError> {
-        self.done(id, FileAsk::Rename { path, to })
-    }
-
-    pub fn delete(&self, id: &ProfileId, path: GuestPath) -> Result<(), AppError> {
-        self.done(id, FileAsk::Delete { path })
-    }
-
     /// Copies a file (or a folder, as a tar) of the machine to `to`, a place the
     /// person chose. `go_on` hears the progress before each chunk; false
     /// cancels: `None` then, and nothing is left.
@@ -77,6 +76,18 @@ impl<R: MachineRuntime, H: HostFiles> FileService<'_, R, H> {
         to: &Path,
         go_on: &dyn Fn(Progress) -> bool,
     ) -> Result<Option<u64>, AppError> {
+        self.download_paced(id, path, to, go_on, STALL_WINDOW)
+    }
+
+    /// [`Self::download`], ended when less than [`STALL_BYTES`] come in `window`.
+    fn download_paced(
+        &self,
+        id: &ProfileId,
+        path: GuestPath,
+        to: &Path,
+        go_on: &dyn Fn(Progress) -> bool,
+        window: Duration,
+    ) -> Result<Option<u64>, AppError> {
         require_running(self.runtime, id)?;
         let FileAnswer::Opened { transfer, size } = self.ask(id, FileAsk::Download { path })? else {
             return Err(unexpected());
@@ -85,13 +96,25 @@ impl<R: MachineRuntime, H: HostFiles> FileService<'_, R, H> {
         let mut file = self.host.create(to).step("create the downloaded file")?;
         let total = size.map(|s| s.min(TRANSFER_MAX));
         let mut done = 0u64;
+        let (mut window_at, mut window_done) = (Instant::now(), 0u64);
         loop {
+            if window_at.elapsed() >= window {
+                if done - window_done < STALL_BYTES {
+                    return Err(unexpected());
+                }
+                (window_at, window_done) = (Instant::now(), done);
+            }
             if !go_on(Progress { done, total }) {
                 return Ok(None);
             }
             let FileAnswer::Chunk { bytes, end } = self.ask(id, FileAsk::Read { transfer })? else {
                 return Err(unexpected());
             };
+            // A chunk that brings nothing and does not end the file would keep the
+            // transfer going forever: only the last chunk may be empty.
+            if bytes.0.is_empty() && !end {
+                return Err(unexpected());
+            }
             done += bytes.0.len() as u64;
             if done > TRANSFER_MAX || bytes.0.len() > CHUNK_BYTES {
                 return Err(FileRefusal::TooLarge.into());
@@ -342,6 +365,9 @@ impl<R: MachineRuntime, H: HostFiles> Drop for Open<'_, '_, R, H> {
         }
     }
 }
+
+#[path = "files_change.rs"]
+mod change;
 
 #[cfg(test)]
 #[path = "files_tests.rs"]

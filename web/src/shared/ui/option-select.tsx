@@ -8,6 +8,7 @@ import {
 } from '~/shared/ui/select'
 import { VisibleText } from '~/shared/ui/visible-text'
 import { cn } from '~/shared/lib/cn'
+import { withHint } from '~/shared/ui/hint'
 
 /** `icon` — an icon before the label. */
 export type SelectOption<T extends string> = { value: T; label: string; icon?: ReactNode
@@ -31,7 +32,9 @@ export type SelectOption<T extends string> = { value: T; label: string; icon?: R
   /** A quiet line under the label in the list only (why it cannot be
    *  chosen): the list keeps a bounded width, the line wraps and ends with
    *  an ellipsis past two lines. */
-  hint?: string }
+  hint?: string
+  /** What choosing it does, as a hover hint beside the list (§15). */
+  tip?: string }
 
 function OptionIcon({ icon }: { icon: ReactNode }) {
   return (
@@ -75,6 +78,8 @@ function ListLabel({ option }: { option: SelectOption<string> }) {
   )
 }
 
+const TIP = { side: 'inline-end', align: 'center' } as const
+
 type OptionRun<T extends string> = { group?: string; items: SelectOption<T>[] }
 
 function groupOptions<T extends string>(options: readonly SelectOption<T>[]): OptionRun<T>[] {
@@ -114,18 +119,16 @@ export function OptionSelect<T extends string>({ value, options, onChange, label
               <SelectGroup>
                 <SelectGroupLabel>{run.group}</SelectGroupLabel>
                 {run.items.map(o => (
-                  <SelectItem key={o.value} value={o.value} disabled={o.disabled}>
-                    <ListLabel option={o} />
-                  </SelectItem>
+                  <Fragment key={o.value}>
+                    {withHint(<SelectItem value={o.value} disabled={o.disabled}><ListLabel option={o} /></SelectItem>, o.tip, TIP)}
+                  </Fragment>
                 ))}
               </SelectGroup>
             ) : (
               run.items.map(o => (
                 <Fragment key={o.value}>
                   {o.separatorBefore ? <SelectSeparator /> : null}
-                  <SelectItem value={o.value} disabled={o.disabled}>
-                    <ListLabel option={o} />
-                  </SelectItem>
+                  {withHint(<SelectItem value={o.value} disabled={o.disabled}><ListLabel option={o} /></SelectItem>, o.tip, TIP)}
                 </Fragment>
               ))
             )}

@@ -89,7 +89,7 @@ fn server_route_updates_without_leaking_secrets() {
     .unwrap();
     let after_proxy = ctx.servers_service().get(&sid).unwrap();
     assert!(matches!(after_proxy.route, PublicExit::Socks5(_)));
-    let rendered = route_summary(&after_proxy.route);
+    let rendered = route_summary(&after_proxy);
     assert!(!rendered.contains("top-secret-pw"), "{rendered}");
     assert!(rendered.contains("alice:***@192.0.2.5:1080"), "{rendered}");
 
@@ -116,7 +116,7 @@ fn server_route_updates_without_leaking_secrets() {
     .unwrap();
     let after_wg = ctx.servers_service().get(&sid).unwrap();
     assert!(matches!(after_wg.route, PublicExit::WireGuard(_)));
-    assert!(!route_summary(&after_wg.route).contains(priv_key));
+    assert!(!route_summary(&after_wg).contains(priv_key));
 
     // Direct restores System route.
     route(
@@ -130,7 +130,7 @@ fn server_route_updates_without_leaking_secrets() {
     .unwrap();
     let after_direct = ctx.servers_service().get(&sid).unwrap();
     assert_eq!(after_direct.route, PublicExit::System);
-    assert_eq!(route_summary(&after_direct.route), "direct");
+    assert_eq!(route_summary(&after_direct), "direct");
 }
 
 #[test]
@@ -140,4 +140,120 @@ fn server_setup_user_refuses_non_root_without_connecting() {
     let sid = save_test_server(&ctx, 80, "deploy");
     assert!(setup_user(&ctx, sid.as_str()).is_err());
     assert_eq!(ctx.servers_service().get(&sid).unwrap().user.as_str(), "deploy");
+}
+
+#[test]
+fn check_asks_for_the_password_only_when_told() {
+    use clap::Parser;
+
+    #[derive(Parser)]
+    struct Wrap {
+        #[command(subcommand)]
+        cmd: ServerCmd,
+    }
+    let parse = |args: &[&str]| Wrap::try_parse_from(args).unwrap().cmd;
+    assert!(matches!(
+        parse(&["server", "check", "0123456789abcdef"]),
+        ServerCmd::Check { add_key, .. } if !add_key.password
+    ));
+    assert!(matches!(
+        parse(&["server", "check", "0123456789abcdef", "--password"]),
+        ServerCmd::Check { add_key, .. } if add_key.password
+    ));
+}
+
+#[test]
+fn server_route_reads_via() {
+    use clap::Parser;
+    let parsed = crate::Cli::try_parse_from([
+        "anclav",
+        "server",
+        "route",
+        "0123456789abcdef",
+        "--via",
+        "00112233445566aa",
+    ]);
+    assert!(matches!(
+        parsed.unwrap().cmd,
+        crate::Cmd::Server(ServerCmd::Route { id, via: Some(via), .. })
+            if id == "0123456789abcdef" && via == "00112233445566aa"
+    ));
+    let both = [
+        "anclav",
+        "server",
+        "route",
+        "0123456789abcdef",
+        "--via",
+        "00112233445566aa",
+        "--exit",
+        "tor",
+    ];
+    assert!(
+        crate::Cli::try_parse_from(both).is_err(),
+        "one or the other, before anything runs"
+    );
+}
+
+#[test]
+fn server_route_goes_through_another_server_and_tor() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = Ctx::for_tests(dir.path());
+    let (far, near) = (
+        save_test_server(&ctx, 81, "anclav"),
+        save_test_server(&ctx, 82, "anclav"),
+    );
+    let tor = ExitArgs {
+        exit: Some("tor".into()),
+        ..ExitArgs::default()
+    };
+    route_via(&ctx, far.as_str(), near.as_str()).unwrap();
+    let kept = ctx.servers_service().get(&far).unwrap();
+    assert_eq!(kept.via.as_ref(), Some(&near));
+    assert_eq!(kept.route, PublicExit::None);
+    assert_eq!(route_summary(&kept), format!("through server {near}"));
+    assert!(route_via(&ctx, near.as_str(), far.as_str()).is_err(), "no loop");
+
+    route(&ctx, far.as_str(), &tor).unwrap();
+    let kept = ctx.servers_service().get(&far).unwrap();
+    assert!(matches!(kept.route, PublicExit::Tor(_)), "{:?}", kept.route);
+    assert_eq!(kept.via, None);
+}
+
+#[test]
+fn server_route_takes_a_proxy_of_the_list() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = Ctx::for_tests(dir.path());
+    let sid = save_test_server(&ctx, 83, "anclav");
+    let (saved, _) = ctx
+        .proxy_library()
+        .save_or_find(
+            anclav_app::SaveProxyInput {
+                name: None,
+                kind: anclav_domain::ProxyKind::Socks5,
+                host: "192.0.2.9".into(),
+                port: 1080,
+                user: None,
+                password: None,
+                names: anclav_domain::ProxyNames::Proxy,
+                last_check: None,
+            },
+            &mut StdRng::seed_from_u64(84),
+        )
+        .unwrap();
+    let pick = ExitArgs {
+        saved_proxy: Some(saved.id.to_string()),
+        ..ExitArgs::default()
+    };
+    route(&ctx, sid.as_str(), &pick).unwrap();
+    let kept = ctx.servers_service().get(&sid).unwrap();
+    assert!(
+        matches!(&kept.route, PublicExit::Socks5(p) if p.host == "192.0.2.9" && p.port == 1080),
+        "{:?}",
+        kept.route
+    );
+    let missing = ExitArgs {
+        saved_proxy: Some("abcdef012345".into()),
+        ..ExitArgs::default()
+    };
+    assert!(route(&ctx, sid.as_str(), &missing).is_err());
 }

@@ -3,39 +3,30 @@
 //! profile user's addons folder). Enforces anti-ZipSlip, no-symlink, CRC-32,
 //! entry count, and unpacked size limits.
 
-use std::collections::HashSet;
-use std::io::Read;
-
-use flate2::read::DeflateDecoder;
-
 use super::addons::{
     ADDON_BYTES_MAX, ADDON_FILES_MAX, ADDON_UNPACKED_MAX, AddonError, AddonManifest, parse_manifest,
     sha256_hex, validate_archive_entry_path,
 };
+#[cfg(test)]
+use crate::zip_read::{
+    ZIP_CD_SIG as CD_SIG, ZIP_EOCD_SIG as EOCD_SIG, ZIP_LFH_SIG as LFH_SIG,
+    ZIP_METHOD_DEFLATE as METHOD_DEFLATE, ZIP_METHOD_STORED as METHOD_STORED,
+};
+use crate::zip_read::{
+    ZIP_UNIX_IFDIR, ZIP_UNIX_IFREG, ZIP_UNIX_MODE_MASK, ZipEntrySpec, ZipError, ZipPathTracker, find_eocd,
+    parse_cd_entries, read_entry_bytes_from_slice,
+};
 
 /// Maximum uncompressed size of `manifest.json` or `_locales/*/messages.json` (2 MiB).
 pub const MANIFEST_BYTES_MAX: usize = 2 * 1024 * 1024;
-
-const EOCD_SIG: u32 = 0x0605_4b50;
-const CD_SIG: u32 = 0x0201_4b50;
-const LFH_SIG: u32 = 0x0403_4b50;
-const METHOD_STORED: u16 = 0;
-const METHOD_DEFLATE: u16 = 8;
-/// Unix `S_IFMT` mask and allowed file types in the upper 16 bits of external attributes.
-const UNIX_MODE_MASK: u32 = 0o170_000;
-const UNIX_IFREG: u32 = 0o100_000;
-const UNIX_IFDIR: u32 = 0o040_000;
 const MADE_BY_UNIX: u8 = 3;
 
 /// One validated entry from the ZIP central directory.
 struct Entry {
     path: String,
     is_dir: bool,
-    method: u16,
-    crc32: u32,
-    comp_size: usize,
+    spec: ZipEntrySpec,
     uncomp_size: usize,
-    local_offset: usize,
 }
 
 /// Inspects an `.xpi` archive in memory: validates every entry (anti-ZipSlip,
@@ -107,51 +98,36 @@ pub fn extract_xpi<E>(
 
 fn parse_entries(archive: &[u8]) -> Result<Vec<Entry>, AddonError> {
     let eocd = find_eocd(archive).ok_or(AddonError::BadManifest)?;
-    let count = usize::from(u16_le(archive, eocd + 10)?);
+    let count = usize::from(eocd.total_entries);
     if count == 0 || count > ADDON_FILES_MAX {
         return Err(AddonError::UnsafeArchive);
     }
-    let cd_size = u32_le(archive, eocd + 12)? as usize;
-    let cd_offset = u32_le(archive, eocd + 16)? as usize;
+    let cd_size = eocd.cd_size as usize;
+    let cd_offset = eocd.cd_offset as usize;
     let cd_end = cd_offset
         .checked_add(cd_size)
         .filter(|end| *end <= archive.len())
         .ok_or(AddonError::BadManifest)?;
-    let mut at = cd_offset;
+    let (records, _) =
+        parse_cd_entries(&archive[cd_offset..cd_end], count).map_err(|_| AddonError::BadManifest)?;
+
     let mut entries = Vec::with_capacity(count);
-    let mut seen_files: HashSet<String> = HashSet::with_capacity(count);
-    let mut seen_dirs: HashSet<String> = HashSet::new();
-    let mut explicit_dirs: HashSet<String> = HashSet::new();
+    let mut paths = ZipPathTracker::with_capacity(count);
     let mut total_declared: usize = 0;
-    for _ in 0..count {
-        if at + 46 > cd_end || u32_le(archive, at)? != CD_SIG {
-            return Err(AddonError::BadManifest);
-        }
-        let made_by = archive[at + 5];
-        let method = u16_le(archive, at + 10)?;
-        let crc32 = u32_le(archive, at + 16)?;
-        let comp_size = u32_le(archive, at + 20)? as usize;
-        let uncomp_size = u32_le(archive, at + 24)? as usize;
-        let name_len = usize::from(u16_le(archive, at + 28)?);
-        let extra_len = usize::from(u16_le(archive, at + 30)?);
-        let comment_len = usize::from(u16_le(archive, at + 32)?);
-        let ext_attrs = u32_le(archive, at + 38)?;
-        let local_offset = u32_le(archive, at + 42)? as usize;
-        let name_end = at + 46 + name_len;
-        let next = name_end + extra_len + comment_len;
-        if next > cd_end {
-            return Err(AddonError::BadManifest);
-        }
-        let raw_name =
-            std::str::from_utf8(&archive[at + 46..name_end]).map_err(|_| AddonError::UnsafeArchive)?;
-        check_unix_mode(made_by, ext_attrs)?;
+    for rec in records {
+        let raw_name = std::str::from_utf8(rec.name).map_err(|_| AddonError::UnsafeArchive)?;
+        let made_by = (rec.version_made_by >> 8) as u8;
+        check_unix_mode(made_by, rec.ext_attrs)?;
         let is_dir = raw_name.ends_with('/');
         let path = if is_dir && raw_name == "/" {
             return Err(AddonError::UnsafeArchive);
         } else {
             validate_archive_entry_path(raw_name)?
         };
-        record_unique_path(&path, is_dir, &mut seen_files, &mut seen_dirs, &mut explicit_dirs)?;
+        paths
+            .record(&path, is_dir)
+            .map_err(|_| AddonError::UnsafeArchive)?;
+        let uncomp_size = rec.uncomp_size as usize;
         if !is_dir {
             total_declared = total_declared
                 .checked_add(uncomp_size)
@@ -161,136 +137,28 @@ fn parse_entries(archive: &[u8]) -> Result<Vec<Entry>, AddonError> {
         entries.push(Entry {
             path,
             is_dir,
-            method,
-            crc32,
-            comp_size,
+            spec: ZipEntrySpec::from(rec),
             uncomp_size,
-            local_offset,
         });
-        at = next;
     }
     Ok(entries)
 }
 
-/// Rejects duplicate entries and file/directory prefix collisions inside an archive.
-fn record_unique_path(
-    path: &str,
-    is_dir: bool,
-    seen_files: &mut HashSet<String>,
-    seen_dirs: &mut HashSet<String>,
-    explicit_dirs: &mut HashSet<String>,
-) -> Result<(), AddonError> {
-    let mut prefix = String::new();
-    let mut parts = path.split('/').peekable();
-    while let Some(part) = parts.next() {
-        if parts.peek().is_none() {
-            break;
-        }
-        if !prefix.is_empty() {
-            prefix.push('/');
-        }
-        prefix.push_str(part);
-        if seen_files.contains(&prefix) {
-            return Err(AddonError::UnsafeArchive);
-        }
-        seen_dirs.insert(prefix.clone());
-    }
-    if is_dir {
-        if seen_files.contains(path) || !explicit_dirs.insert(path.to_owned()) {
-            return Err(AddonError::UnsafeArchive);
-        }
-        seen_dirs.insert(path.to_owned());
-    } else if seen_dirs.contains(path) || !seen_files.insert(path.to_owned()) {
-        return Err(AddonError::UnsafeArchive);
-    }
-    Ok(())
-}
-
 /// Rejects Unix symlinks and special device/FIFO/socket entries in ZIP headers.
 fn check_unix_mode(made_by: u8, ext_attrs: u32) -> Result<(), AddonError> {
-    let mode = (ext_attrs >> 16) & UNIX_MODE_MASK;
-    if mode != 0 && mode != UNIX_IFREG && mode != UNIX_IFDIR {
+    let mode = (ext_attrs >> 16) & ZIP_UNIX_MODE_MASK;
+    if mode != 0 && mode != ZIP_UNIX_IFREG && mode != ZIP_UNIX_IFDIR {
         return Err(AddonError::UnsafeArchive);
     }
-    // Even if `made_by` claims Unix with explicit non-regular/non-dir mode, already caught above.
     let _ = made_by == MADE_BY_UNIX;
     Ok(())
 }
 
 fn read_entry(archive: &[u8], e: &Entry) -> Result<Vec<u8>, AddonError> {
-    let off = e.local_offset;
-    if off + 30 > archive.len() || u32_le(archive, off)? != LFH_SIG {
-        return Err(AddonError::BadManifest);
-    }
-    let name_len = usize::from(u16_le(archive, off + 26)?);
-    let extra_len = usize::from(u16_le(archive, off + 28)?);
-    let data_start = off + 30 + name_len + extra_len;
-    let data_end = data_start
-        .checked_add(e.comp_size)
-        .filter(|end| *end <= archive.len())
-        .ok_or(AddonError::BadManifest)?;
-    let raw = &archive[data_start..data_end];
-    let out = match e.method {
-        METHOD_STORED => {
-            if raw.len() != e.uncomp_size {
-                return Err(AddonError::BadManifest);
-            }
-            raw.to_vec()
-        }
-        METHOD_DEFLATE => {
-            let cap = (e.uncomp_size as u64).min(ADDON_UNPACKED_MAX as u64);
-            let mut dec = DeflateDecoder::new(raw).take(cap + 1);
-            let mut buf = Vec::with_capacity(e.uncomp_size.min(1024 * 1024));
-            dec.read_to_end(&mut buf).map_err(|_| AddonError::BadManifest)?;
-            if buf.len() != e.uncomp_size {
-                return Err(AddonError::UnsafeArchive);
-            }
-            buf
-        }
-        _ => return Err(AddonError::BadManifest),
-    };
-    if crc32fast::hash(&out) != e.crc32 {
-        return Err(AddonError::BadManifest);
-    }
-    Ok(out)
-}
-
-fn find_eocd(archive: &[u8]) -> Option<usize> {
-    if archive.len() < 22 {
-        return None;
-    }
-    let min = archive.len().saturating_sub(22 + 65_535);
-    let mut i = archive.len() - 22;
-    loop {
-        if u32_le(archive, i).ok() == Some(EOCD_SIG) {
-            let comment_len = usize::from(u16_le(archive, i + 20).ok()?);
-            if i + 22 + comment_len == archive.len() {
-                return Some(i);
-            }
-        }
-        if i == min {
-            return None;
-        }
-        i -= 1;
-    }
-}
-
-fn u16_le(buf: &[u8], at: usize) -> Result<u16, AddonError> {
-    let slice: [u8; 2] = buf
-        .get(at..at + 2)
-        .ok_or(AddonError::BadManifest)?
-        .try_into()
-        .map_err(|_| AddonError::BadManifest)?;
-    Ok(u16::from_le_bytes(slice))
-}
-
-fn u32_le(buf: &[u8], at: usize) -> Result<u32, AddonError> {
-    let slice: [u8; 4] = buf
-        .get(at..at + 4)
-        .ok_or(AddonError::BadManifest)?
-        .try_into()
-        .map_err(|_| AddonError::BadManifest)?;
-    Ok(u32::from_le_bytes(slice))
+    read_entry_bytes_from_slice(archive, e.spec, ADDON_UNPACKED_MAX).map_err(|err| match err {
+        ZipError::SizeMismatch => AddonError::UnsafeArchive,
+        _ => AddonError::BadManifest,
+    })
 }
 
 #[cfg(test)]

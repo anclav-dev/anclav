@@ -12,8 +12,8 @@ use anclav_app::{
     ServerVault,
 };
 use anclav_domain::{
-    AccountAnswer, AccountAsk, CryptState, FontSystem, JournalEntry, MachineCommand, ProcessSignal, Profile,
-    ProfileId, ServerId, SignalRefusal,
+    AccountAnswer, AccountAsk, CryptState, FontSystem, JournalEntry, MachineCommand, ProcessDetail,
+    ProcessSignal, Profile, ProfileId, ServerId, SignalRefusal,
 };
 use anclav_vmm_client::status;
 use anclav_vmm_protocol::{ControlRequest, ControlResponse};
@@ -111,17 +111,23 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> RemoteMachin
     /// Fast-path status read over an already-forwarded local `control.sock`:
     /// avoids spawning SSH or running `systemctl` on the server while all
     /// forwarded sockets are live. Returns `None` when any forwarded socket is
-    /// absent or `control.sock` does not answer, falling back to [`Self::read`].
+    /// absent or `control.sock` does not answer, or a Direct VPS machine's keys
+    /// are to be served from here, falling back to [`Self::read`].
     pub(crate) fn fast_status(&self, id: &ProfileId) -> Option<RuntimeStatus> {
         let dir = self.dir(id);
         let profile = self.profiles.load(id).ok().flatten();
         let is_direct = profile.as_ref().is_some_and(Profile::is_direct_host);
+        // A Direct VPS machine no process serves goes the long way, where this
+        // one takes serving over; so does one this process serves for a run
+        // that ended, to let it go. One another process serves is only read.
         if is_direct
-            && !self
-                .vault_proxies
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .contains_key(id)
+            && (self.serves_old_run(id)
+                || (!self
+                    .vault_proxies
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .contains_key(id)
+                    && self.could_serve(id)))
         {
             return None;
         }
@@ -222,8 +228,8 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> HarnessAccou
 impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> MachineProcesses
     for RemoteMachines<P, S, K>
 {
-    fn watch_processes(&self, id: &ProfileId) -> Result<Box<dyn ProcessFeed>> {
-        self.machine(id).watch_processes()
+    fn watch_processes(&self, id: &ProfileId, details: &[ProcessDetail]) -> Result<Box<dyn ProcessFeed>> {
+        self.machine(id).watch_processes(details)
     }
     fn signal_process(
         &self,

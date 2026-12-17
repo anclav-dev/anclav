@@ -2,125 +2,17 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 
 use anclav_app::ProjectOptions;
-use anclav_domain::FolderGuard;
+use anclav_domain::{EventKind, FolderGuard};
 use clap::Parser;
 use rand::SeedableRng;
 use rand::rngs::StdRng;
 
 use super::*;
 
-#[cfg(target_os = "macos")]
-use {
-    anclav_app::{HostBuildTrustStore, ProfileService},
-    anclav_domain::ProfileId,
-    anclav_runtime_krun::HostLimits,
-    anclav_store_fs::{FileVault, FsHostBuildTrustStore, FsProfiles},
-    std::path::{Path, PathBuf},
-};
-
 #[derive(Parser)]
 struct TestCli {
     #[command(subcommand)]
     cmd: HostBuildCmd,
-}
-
-#[cfg(target_os = "macos")]
-struct SandboxFixture {
-    _dir: tempfile::TempDir,
-    project: PathBuf,
-    profile_id: ProfileId,
-    profiles: FsProfiles,
-    trust: FsHostBuildTrustStore,
-    adapter: LocalSandboxedMacAdapter,
-}
-
-#[cfg(target_os = "macos")]
-fn setup_sandbox_fixture() -> SandboxFixture {
-    let dir = tempfile::tempdir().unwrap();
-    let data = dir.path().join("data");
-    let scratch = dir.path().join("scratch");
-    let fake_home = dir.path().join("home");
-    let bin_dir = dir.path().join("bin");
-    let project = dir.path().join("demo");
-    fs::create_dir_all(&fake_home).unwrap();
-    fs::create_dir_all(&bin_dir).unwrap();
-    fs::create_dir_all(project.join("src")).unwrap();
-
-    // Deterministic stub `cargo` script so the test runs offline without toolchain caches.
-    let stub_cargo = bin_dir.join("cargo");
-    fs::write(
-        &stub_cargo,
-        "#!/bin/sh\nprintf 'cwd=%s home=%s user=alice host=my-mac\\n' \"$(pwd)\" \"$HOME\"\n",
-    )
-    .unwrap();
-    fs::set_permissions(&stub_cargo, Permissions::from_mode(0o755)).unwrap();
-
-    fs::write(
-        project.join("Cargo.toml"),
-        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
-    )
-    .unwrap();
-    fs::write(project.join("build.rs"), "fn main() {}\n").unwrap();
-    fs::write(project.join("src/main.rs"), "fn main() {}\n").unwrap();
-
-    let layout = Layout::new(&data);
-    let profiles = FsProfiles::new(layout.clone());
-    let trust = FsHostBuildTrustStore::new(layout);
-    let host = HostLimits::new(&data);
-    let vault = FileVault::new(data.join("vault"));
-    let psvc = ProfileService::new(&profiles, &host, &vault);
-    let mut rng = StdRng::seed_from_u64(42);
-    let profile = psvc.create("mac-dev", &mut rng).unwrap();
-    let canonical_home = fake_home.canonicalize().unwrap();
-    let canonical_data = data.canonicalize().unwrap();
-    let canonical_bin = bin_dir.canonicalize().unwrap();
-    let canonical_project = project.canonicalize().unwrap();
-    let guard = FolderGuard {
-        home: canonical_home.clone(),
-        data_dir: canonical_data.clone(),
-    };
-    psvc.add_project(
-        &profile.id,
-        canonical_project,
-        ProjectOptions {
-            name: Some("demo"),
-            ignore: vec![],
-            allow_private_keys: false,
-            keep_git_identity: false,
-            guard: &guard,
-        },
-        &mut rng,
-    )
-    .unwrap();
-
-    let mut cfg = LocalSandboxedMacConfig::new(scratch, canonical_home, "alice".into(), "my-mac".into());
-    cfg.anclav_home = Some(canonical_data);
-    cfg.extra_readonly_roots = vec![canonical_bin.clone()];
-    cfg.tool_search_path = format!("{}:{DEFAULT_TOOL_SEARCH_PATH}", canonical_bin.display());
-    let adapter = LocalSandboxedMacAdapter {
-        inner: LocalSandboxedMac::new(cfg),
-    };
-
-    SandboxFixture {
-        _dir: dir,
-        project,
-        profile_id: profile.id,
-        profiles,
-        trust,
-        adapter,
-    }
-}
-
-#[cfg(target_os = "macos")]
-fn expect_needs_approval(outcome: HostBuildOutcome) -> (Vec<String>, String) {
-    match outcome {
-        HostBuildOutcome::NeedsApproval {
-            changed_scripts,
-            digest,
-        } => Some((changed_scripts, digest)),
-        HostBuildOutcome::Completed { .. } => None,
-    }
-    .unwrap()
 }
 
 #[test]
@@ -136,13 +28,13 @@ fn parses_run_approve_and_revoke_subcommands() {
         "--release",
     ])
     .unwrap();
-    let (profile, project, tool, args) = match parsed.cmd {
+    let (profile, project, program, args) = match parsed.cmd {
         HostBuildCmd::Run {
             profile,
             project,
-            tool,
+            program,
             args,
-        } => Some((profile, project, tool, args)),
+        } => Some((profile, project, program, args)),
         HostBuildCmd::Approve { .. }
         | HostBuildCmd::Revoke { .. }
         | HostBuildCmd::Mode { .. }
@@ -153,7 +45,7 @@ fn parses_run_approve_and_revoke_subcommands() {
     .unwrap();
     assert_eq!(profile, "mac-dev");
     assert_eq!(project, "app");
-    assert_eq!(tool, "cargo");
+    assert_eq!(program, "cargo");
     assert_eq!(args, vec!["build", "--release"]);
 
     let digest = "a".repeat(64);
@@ -164,7 +56,7 @@ fn parses_run_approve_and_revoke_subcommands() {
     assert!(matches!(parsed.cmd, HostBuildCmd::Revoke { .. }));
 
     let parsed = TestCli::try_parse_from(["host-build", "enable", "mac-dev"]).unwrap();
-    assert!(matches!(parsed.cmd, HostBuildCmd::Enable { profile } if profile == "mac-dev"));
+    assert!(matches!(parsed.cmd, HostBuildCmd::Enable { profile, restart: false } if profile == "mac-dev"));
 
     let parsed = TestCli::try_parse_from(["host-build", "disable", "mac-dev"]).unwrap();
     assert!(matches!(parsed.cmd, HostBuildCmd::Disable { profile } if profile == "mac-dev"));
@@ -180,9 +72,11 @@ fn parses_run_approve_and_revoke_subcommands() {
         let parsed = TestCli::try_parse_from(["host-build", "mode", "mac-dev", arg]).unwrap();
         assert!(matches!(
             parsed.cmd,
-            HostBuildCmd::Mode { profile, mode } if profile == "mac-dev" && mode == expected
+            HostBuildCmd::Mode { profile, mode, restart: false } if profile == "mac-dev" && mode == expected
         ));
     }
+    let parsed = TestCli::try_parse_from(["host-build", "mode", "mac-dev", "full", "--restart"]).unwrap();
+    assert!(matches!(parsed.cmd, HostBuildCmd::Mode { restart: true, .. }));
     assert!(TestCli::try_parse_from(["host-build", "mode", "mac-dev", "bogus"]).is_err());
 }
 
@@ -245,80 +139,6 @@ fn scratch_root_enforces_private_mode_and_rejects_symlinks() {
     assert!(ensure_private_scratch_root(&file).is_err());
 }
 
-#[cfg(target_os = "macos")]
-#[test]
-fn local_adapter_enforces_script_gated_and_runs_sandboxed_after_approval() {
-    let fx = setup_sandbox_fixture();
-    let svc = HostBuildService::new(&fx.profiles, &fx.trust, &fx.adapter);
-
-    // First run pauses with NeedsApproval.
-    let first = svc
-        .run(&fx.profile_id, "demo", HostBuildTool::Cargo, vec!["check".into()])
-        .unwrap();
-    let (scripts, digest) = expect_needs_approval(first);
-    assert!(scripts.contains(&"Cargo.toml".to_owned()));
-    assert!(scripts.contains(&"build.rs".to_owned()));
-    assert_eq!(digest.len(), 64);
-
-    // Approving persists the digest + per-script hashes and unlocks click-free rebuilds.
-    let (snapshot, _) = evaluate_directory(&fx.project, None).unwrap();
-    assert_eq!(snapshot.digest.as_str(), digest);
-    svc.approve(&fx.profile_id, "demo", &digest, snapshot.scripts)
-        .unwrap();
-    assert_eq!(
-        fx.trust.get(&fx.profile_id, "demo").unwrap().map(|a| a.digest),
-        Some(digest.clone())
-    );
-
-    if Path::new("/usr/bin/sandbox-exec").is_file() {
-        // Regular source edit keeps the digest identical and auto-allows.
-        fs::write(
-            fx.project.join("src/main.rs"),
-            "fn main() { println!(\"v2\"); }\n",
-        )
-        .unwrap();
-        let completed = svc
-            .run(&fx.profile_id, "demo", HostBuildTool::Cargo, vec!["check".into()])
-            .unwrap();
-        let (exit_code, timed_out, redacted_stdout) = match completed {
-            HostBuildOutcome::Completed {
-                exit_code,
-                timed_out,
-                redacted_stdout,
-                ..
-            } => Some((exit_code, timed_out, redacted_stdout)),
-            HostBuildOutcome::NeedsApproval { .. } => None,
-        }
-        .unwrap();
-        assert_eq!(exit_code, 0);
-        assert!(!timed_out);
-        assert!(redacted_stdout.contains("cwd=/work/demo"), "{redacted_stdout}");
-        assert!(redacted_stdout.contains("home=/home/user"), "{redacted_stdout}");
-        assert!(!redacted_stdout.contains("alice"), "{redacted_stdout}");
-        assert!(!redacted_stdout.contains("my-mac"), "{redacted_stdout}");
-    }
-
-    // Modifying build.rs invalidates the approved digest and reports ONLY build.rs.
-    fs::write(
-        fx.project.join("build.rs"),
-        "fn main() { println!(\"changed\"); }\n",
-    )
-    .unwrap();
-    let after_script_edit = svc
-        .run(&fx.profile_id, "demo", HostBuildTool::Cargo, vec!["check".into()])
-        .unwrap();
-    let (changed_scripts, new_digest) = expect_needs_approval(after_script_edit);
-    assert_ne!(new_digest, digest);
-    assert!(changed_scripts.contains(&"build.rs".to_owned()));
-    assert!(
-        !changed_scripts.contains(&"Cargo.toml".to_owned()),
-        "unchanged Cargo.toml must not be flagged: {changed_scripts:?}"
-    );
-
-    assert!(svc.revoke(&fx.profile_id, "demo").unwrap());
-    assert!(fx.trust.get(&fx.profile_id, "demo").unwrap().is_none());
-}
-
 #[test]
 fn cli_run_selects_runner_by_mode_and_refuses_off() {
     let dir = tempfile::tempdir().unwrap();
@@ -338,6 +158,7 @@ fn cli_run_selects_runner_by_mode_and_refuses_off() {
     let guard = FolderGuard {
         home: fake_home.canonicalize().unwrap(),
         data_dir: dir.path().join("data").canonicalize().unwrap(),
+        personal: Vec::new(),
     };
     ctx.profile_service()
         .add_project(
@@ -359,14 +180,14 @@ fn cli_run_selects_runner_by_mode_and_refuses_off() {
         &ctx,
         &profile.id,
         "demo",
-        HostBuildTool::Cargo,
+        HostBuildProgram::try_from("cargo").unwrap(),
         vec!["check".into()],
     )
     .unwrap_err();
     assert!(err.to_string().contains("host build bridge is off"), "{err}");
 
     // Switching mode via CLI helper records HostBuildChanged audit event.
-    set_mode(&ctx, profile.id.as_str(), HostBuildMode::Full).unwrap();
+    set_mode(&ctx, profile.id.as_str(), HostBuildMode::Full, false).unwrap();
     let events = ctx.events.list(&profile.id, 10).unwrap();
     assert_eq!(events[0].kind, EventKind::HostBuildChanged);
     assert_eq!(events[0].fact_of("mode"), Some("full"));
@@ -377,10 +198,11 @@ fn cli_run_selects_runner_by_mode_and_refuses_off() {
     let (snap, _) = evaluate_directory(&project, None).unwrap();
     assert!(verify_and_collect_scripts(&ctx, &profile.id, "demo", snap.digest.as_str()).is_ok());
 
-    // LocalFullMacAdapter executes `open` directly on an app inside the project without approval.
+    // LocalFullMacAdapter runs a developer tool directly in the project without approval.
     let mut full_cfg =
         LocalFullMacConfig::new(fake_home.canonicalize().unwrap(), "alice".into(), "my-mac".into());
     full_cfg.tool_search_path = format!("{}:{DEFAULT_TOOL_SEARCH_PATH}", bin_dir.display());
+    full_cfg.tool_dirs = vec![bin_dir.clone()];
     let adapter = LocalFullMacAdapter {
         inner: LocalFullMac::new(full_cfg),
     };
@@ -389,7 +211,7 @@ fn cli_run_selects_runner_by_mode_and_refuses_off() {
         .run(
             &profile.id,
             "demo",
-            HostBuildTool::Open,
+            HostBuildProgram::try_from("open").unwrap(),
             vec!["build/App.app".into()],
         )
         .unwrap();

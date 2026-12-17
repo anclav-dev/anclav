@@ -3,8 +3,8 @@ use std::collections::BTreeMap;
 use std::io::{Cursor, Read};
 
 use anclav_domain::{
-    CachedHarnessEntry, CachedHarnessManifest, Digest, Exit, Harness, HarnessCacheKey, HarnessCacheSummary,
-    HttpsUrl, Location, ServerId, sha256_hex,
+    CachedHarnessEntry, CachedHarnessManifest, Digest, EntryRoute, Exit, Harness, HarnessCacheKey,
+    HarnessCacheSummary, HttpsUrl, Location, ServerId, sha256_hex,
 };
 
 use super::*;
@@ -154,12 +154,22 @@ fn service<'a>(
     cache: &'a MemCache,
     downloader: &'a FakeDownloader,
 ) -> HarnessService<'a, FakeStore, FakeImages, FakeRuntime> {
+    with_default_entry(w, cache, downloader, Some(EntryRoute::Off))
+}
+
+fn with_default_entry<'a>(
+    w: &'a World,
+    cache: &'a MemCache,
+    downloader: &'a FakeDownloader,
+    default_entry: Option<EntryRoute>,
+) -> HarnessService<'a, FakeStore, FakeImages, FakeRuntime> {
     HarnessService {
         store: &w.store,
         images: &FakeImages,
         runtime: &w.runtime,
         cache: Some(cache),
         downloader: Some(downloader),
+        default_entry,
     }
 }
 
@@ -314,6 +324,41 @@ fn proxy_wireguard_and_remote_profiles_never_leak_host_ip_on_cache_miss() {
         "remote server profile still benefits from local cache hit"
     );
     assert_eq!(*dl.downloads.borrow(), 0);
+}
+
+#[test]
+fn a_system_exit_behind_an_entry_hop_never_downloads_from_this_computer() {
+    let tor = EntryRoute::Tor { port: 9050 };
+    // The default hop, the profile's own hop, and an unreadable default all keep
+    // the download in the machine.
+    for (default, own) in [
+        (Some(tor.clone()), None),
+        (Some(EntryRoute::Off), Some(tor.clone())),
+        (None, None),
+    ] {
+        let w = World::new();
+        let id = w.profile();
+        if let Some(route) = own.clone() {
+            let mut profile = crate::ports::ProfileStore::load(&w.store, &id).unwrap().unwrap();
+            profile.entry = anclav_domain::EntryOverride::Custom(route);
+            crate::ports::ProfileStore::save(&w.store, &profile).unwrap();
+        }
+        w.start(&id);
+        let cache = MemCache::default();
+        let dl = FakeDownloader::new(b"payload");
+        let done = with_default_entry(&w, &cache, &dl, default.clone())
+            .install(&id, Harness::Codex)
+            .unwrap();
+        assert!(!done.from_cache);
+        assert_eq!(*dl.downloads.borrow(), 0, "default {default:?}, own {own:?}");
+        assert!(
+            w.runtime
+                .calls
+                .borrow()
+                .iter()
+                .any(|c| c.starts_with("install codex@"))
+        );
+    }
 }
 
 #[test]

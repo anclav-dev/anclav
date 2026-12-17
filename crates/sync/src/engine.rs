@@ -13,15 +13,21 @@ use crate::fsops::Root;
 use crate::gitpolicy::{EntryKind, GitKind};
 use crate::ignore::Ignore;
 use crate::merge::{self, Action};
-use crate::names::is_conflict_copy;
+use crate::recovery::Recovery;
+use crate::retry::Retries;
 use crate::scan::{Rules, Scanner};
 use crate::state::State;
 pub use crate::status::{Changes, Status, Stop, ToReview};
 use crate::tree::{Entry, Hash, Tree};
 use crate::wire::WireError;
 
-/// How often a changed base is written at most while cycles run.
-const SAVE_EVERY: Duration = Duration::from_secs(5);
+/// How often a cycle looks for a project folder that went.
+const FOLDER_RECHECK: Duration = Duration::from_secs(2);
+/// How often a changed base is written at most while cycles run. The state is the
+/// whole base and hash cache (megabytes for a large project) and only a cache: one
+/// that is behind after a crash costs rehashing and comparisons, never a copy, so
+/// it is written rarely while an agent works, and always when the sync ends.
+const SAVE_EVERY: Duration = Duration::from_secs(5 * 60);
 
 /// A project as the host's engine sees it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,6 +41,8 @@ pub struct Project {
     /// A file whose content contains one of these stays on the host (the host's
     /// home and user, a private key's header).
     pub markers: Vec<String>,
+    /// Its folder is private: the project's recovery folder
+    /// ([`Project::recovery_dir`]) is made beside it.
     pub state_file: PathBuf,
     /// Changes when the project is removed and added again.
     pub binding: String,
@@ -42,6 +50,19 @@ pub struct Project {
     /// The person's `[user]` of the repository's config goes to the guest (by
     /// default its agents commit as the guest's own identity).
     pub keep_git_identity: bool,
+    /// A content-free file kept while the last sync before a stop did not
+    /// finish, where it stays readable when `state_file` is not (an encrypted
+    /// container closed after the stop); none: the state file says it.
+    pub unsynced_marker: Option<PathBuf>,
+}
+
+impl Project {
+    /// Where the files the guest's changes remove or replace on the Mac are kept
+    /// ([`crate::recovery`]): beside the project's sync state, never in its folder.
+    pub fn recovery_dir(&self) -> PathBuf {
+        self.state_file
+            .with_file_name(format!("{}{}", crate::recovery::FOLDER_PREFIX, self.name))
+    }
 }
 
 /// What one cycle did.
@@ -68,8 +89,8 @@ pub struct Engine {
     pub(crate) marks: Marks,
     pub(crate) state: State,
     status: Status,
-    /// Paths whose change was refused: looked at again next cycle.
-    pub(crate) retry: BTreeSet<String>,
+    /// Changes that were refused, and when to try them again.
+    pub(crate) retries: Retries,
     /// What the Mac's own git config names inside the project, and its hooks.
     host_git: crate::hostgit::Watched,
     /// Guest versions of files to review that the person accepted, by content.
@@ -82,6 +103,12 @@ pub struct Engine {
     pub(crate) read: bool,
     pub(crate) dirty: bool,
     saved: Instant,
+    /// Another folder at the project's path, refused or just taken for it.
+    other: folder::OtherFolder,
+    /// Many deletions at once on a side, waiting ([`crate::mass`]).
+    pub(crate) mass: crate::mass::Guard,
+    /// Git object deletions waiting for their replacements ([`crate::objects_hold`]).
+    pub(crate) objects: crate::objects_hold::ObjectsHold,
 }
 
 impl Engine {
@@ -96,14 +123,21 @@ impl Engine {
             keep_git_identity: project.keep_git_identity,
         };
         let ignore = Ignore::with(&project.ignore);
+        if let Some(state_dir) = project.state_file.parent() {
+            crate::recovery::age_out_all(state_dir);
+        }
         // What an interrupted write left on the Mac.
         crate::fsops::remove_leftovers(&project.host_dir, &ignore);
         let mut scanner = Scanner::new(project.host_dir.clone(), ignore, rules.clone());
         let mut state = state;
         // The scanner keeps the cache from now on; the state does not hold a copy.
         scanner.set_cache(std::mem::take(&mut state.host_cache));
+        scanner.expect_folder(state.folder);
         Self {
-            root: Root::host(&project.host_dir),
+            root: Root::host(
+                &project.host_dir,
+                Recovery::open(project.recovery_dir(), project.limits.min_free),
+            ),
             rules,
             scanner,
             guest: Tree::new(),
@@ -113,7 +147,7 @@ impl Engine {
             marks: Marks::default(),
             state,
             status: Status::default(),
-            retry: BTreeSet::new(),
+            retries: Retries::default(),
             host_git: crate::hostgit::Watched::default(),
             accepted: HashMap::new(),
             kept: BTreeSet::new(),
@@ -122,6 +156,9 @@ impl Engine {
             read: false,
             dirty: false,
             saved: Instant::now(),
+            other: folder::OtherFolder::default(),
+            mass: crate::mass::Guard::default(),
+            objects: crate::objects_hold::ObjectsHold::default(),
             project,
         }
     }
@@ -134,9 +171,17 @@ impl Engine {
         &self.status
     }
 
-    /// Whether a cycle is due without a watcher's notice (changes were refused).
-    pub fn wants_retry(&self) -> bool {
-        !self.retry.is_empty()
+    /// How soon a cycle is due without a watcher's notice: refused changes to
+    /// try again, or a project folder that went to look for.
+    pub fn next_try(&self) -> Option<Duration> {
+        if matches!(self.status.error, Some(Stop::FolderGone | Stop::FolderReplaced)) {
+            return Some(FOLDER_RECHECK);
+        }
+        let now = Instant::now();
+        [self.retries.next(now), self.mass.next(now), self.objects.next()]
+            .into_iter()
+            .flatten()
+            .min()
     }
 
     /// A new stream to the guest: its next scan is whole.
@@ -144,10 +189,10 @@ impl Engine {
         self.read = false;
     }
 
-    /// Writes the base and the hash cache if they changed. A large project's state
-    /// is megabytes, so cycles save at most every few seconds; the runner saves when
-    /// it ends. A base that is behind is safe: what both sides hold the same counts
-    /// as agreed, so it costs comparisons, at worst a needless conflict copy.
+    /// Writes the base and the hash cache if they changed: at most every
+    /// [`SAVE_EVERY`] while cycles run, and when the runner ends. A base that is
+    /// behind is safe: what both sides hold the same counts as agreed, so it costs
+    /// comparisons, at worst a needless conflict copy.
     pub fn save(&mut self) {
         if self.dirty
             && self
@@ -165,6 +210,13 @@ impl Engine {
         self.state.last_sync_complete = Some(complete);
         self.dirty = true;
         self.save();
+        if let Some(marker) = &self.project.unsynced_marker {
+            let _ = if complete {
+                std::fs::remove_file(marker)
+            } else {
+                std::fs::write(marker, b"")
+            };
+        }
     }
 
     pub fn set_error(&mut self, error: Option<Stop>) {
@@ -185,14 +237,20 @@ impl Engine {
         host: Changes,
         guest: Changes,
     ) -> Result<Cycle, WireError> {
+        if !self.folder_at_its_path() {
+            return Ok(Cycle::default());
+        }
         let only = self.read(conn, host, guest)?;
+        if !self.folder_there() {
+            return Ok(Cycle::default());
+        }
         let (phases, agree, conflicts_settled) = self.plan(only.as_ref(), now_s);
         let changes = phases.iter().map(Vec::len).sum();
         self.status.pending = changes;
         self.status.made += u64::try_from(changes).unwrap_or(u64::MAX);
         let too_big = [self.scanner.tree(), &self.guest]
             .iter()
-            .any(|t| total(t) > self.project.limits.max_total);
+            .any(|t| total(t, self.project.limits.max_file) > self.project.limits.max_total);
         self.low_space = self
             .available_space()
             .is_some_and(|free| free < self.project.limits.min_free);
@@ -287,8 +345,12 @@ impl Engine {
         );
         skip.extend(self.scanner.held().iter().chain(self.scanner.errors()).cloned());
         skip.extend(self.guest_errors.iter().cloned());
+        skip.extend(self.retries.waiting(Instant::now()).cloned());
         let ref_path = |p: &str| sides.kind(p, EntryKind::File) == GitKind::Ref;
         let mut plan = merge::plan_some(base, host_tree, &self.guest, &skip, now_s, only, &ref_path);
+        self.mass.hold(&mut plan.deletes, base, Instant::now());
+        self.objects
+            .hold(&mut plan.deletes, &plan.files, host_tree, &self.guest);
         for p in paths {
             self.unresolved.remove(p);
         }
@@ -324,46 +386,9 @@ impl Engine {
         let phases = vec![plan.renames, dirs, files, refs, plan.deletes, plan.copies];
         (phases, plan.agree, settled)
     }
-
-    fn report(&mut self, refused: usize, too_big: bool) {
-        let s = &mut self.status;
-        s.pending = refused;
-        // Files waiting for review are listed apart (`review`), with their reason.
-        s.held = self.scanner.held().iter().cloned().collect();
-        s.guest_kept = self.marks.guest_held.iter().cloned().collect();
-        s.review = self
-            .marks
-            .review
-            .iter()
-            .filter_map(|p| {
-                let hash = self.guest.get(p).and_then(Entry::hash)?;
-                Some(ToReview {
-                    path: p.clone(),
-                    hash,
-                })
-            })
-            .collect();
-        s.mac_hooks.clone_from(&self.host_git.now.hooks);
-        let (guest, base) = (&self.guest, &self.state.base);
-        self.accepted.retain(|p, _| guest.get(p) != base.get(p));
-        s.skipped = self.scanner.errors().len() + self.guest_errors.len();
-        s.too_large = self.marks.too_large.len();
-        s.clashes = self.marks.clash.len();
-        s.put_back = self.marks.put_back.len();
-        s.kept = self.kept.len();
-        let base = &self.state.base;
-        s.conflicts = base.keys().filter(|p| is_conflict_copy(p)).cloned().collect();
-        s.files = base.values().filter(|e| matches!(e, Entry::File { .. })).count();
-        s.error = if too_big {
-            Some(Stop::TooLarge {
-                limit_gib: self.project.limits.max_total >> 30,
-            })
-        } else if self.low_space && refused > 0 {
-            Some(Stop::DiskNearlyFull)
-        } else {
-            self.unresolved
-                .first()
-                .map(|p| Stop::BothChanged { path: p.clone() })
-        };
-    }
 }
+
+#[path = "engine_folder.rs"]
+mod folder;
+#[path = "engine_report.rs"]
+mod report;

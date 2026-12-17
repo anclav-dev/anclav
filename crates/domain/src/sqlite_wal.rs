@@ -6,6 +6,7 @@
 
 use std::collections::BTreeMap;
 
+use super::pages::WalPages;
 use super::{HEADER_SIZE, SQLITE_MAGIC};
 
 const WAL_MAGIC_LE: u32 = 0x377f_0682;
@@ -24,6 +25,42 @@ const MAX_MERGED_DB_BYTES: usize = 16 * 1024 * 1024;
 /// not match `db`'s page size (callers should fall back to `db` as-is).
 #[must_use]
 pub fn apply_wal(db: &[u8], wal: &[u8]) -> Option<Vec<u8>> {
+    let db_page_size = if db.is_empty() {
+        None
+    } else {
+        if db.len() < HEADER_SIZE || &db[..16] != SQLITE_MAGIC {
+            return None;
+        }
+        let raw_ps = u16::from_be_bytes([db[16], db[17]]);
+        Some(if raw_ps == 1 { 65_536 } else { usize::from(raw_ps) })
+    };
+    let (frames, target_pages) = committed_pages(wal, db_page_size)?;
+    let page_size = frames.page_size;
+    let target_pages = usize::try_from(target_pages).ok()?;
+    let target_len = target_pages.checked_mul(page_size)?;
+    if target_len > MAX_MERGED_DB_BYTES {
+        return None;
+    }
+
+    let mut out = vec![0u8; target_len];
+    let copy_len = db.len().min(target_len);
+    out[..copy_len].copy_from_slice(&db[..copy_len]);
+    for (pno, page_data) in frames.pages {
+        let idx = usize::try_from(pno).ok()?.checked_sub(1)?;
+        let start = idx.checked_mul(page_size)?;
+        let end = start.checked_add(page_size)?;
+        out.get_mut(start..end)?.copy_from_slice(page_data);
+    }
+    if out.len() < HEADER_SIZE || &out[..16] != SQLITE_MAGIC {
+        return None;
+    }
+    Some(out)
+}
+
+/// The committed pages of `wal` and the database's page count after them;
+/// `None` when it is empty, corrupt, has nothing committed, or its page size
+/// is not `db_page_size` (when the database has one).
+pub(super) fn committed_pages(wal: &[u8], db_page_size: Option<usize>) -> Option<(WalPages<'_>, u32)> {
     if wal.len() < WAL_HEADER_SIZE {
         return None;
     }
@@ -39,15 +76,8 @@ pub fn apply_wal(db: &[u8], wal: &[u8]) -> Option<Vec<u8>> {
     if !(512..=65_536).contains(&page_size) || !page_size.is_power_of_two() {
         return None;
     }
-    if !db.is_empty() {
-        if db.len() < HEADER_SIZE || &db[..16] != SQLITE_MAGIC {
-            return None;
-        }
-        let raw_ps = u16::from_be_bytes([db[16], db[17]]);
-        let db_page_size = if raw_ps == 1 { 65_536 } else { usize::from(raw_ps) };
-        if db_page_size != page_size {
-            return None;
-        }
+    if db_page_size.is_some_and(|db| db != page_size) {
+        return None;
     }
 
     let hdr_salt1 = read_be_u32(wal, 16)?;
@@ -102,28 +132,17 @@ pub fn apply_wal(db: &[u8], wal: &[u8]) -> Option<Vec<u8>> {
         off = page_end;
     }
 
-    let target_pages = usize::try_from(committed_db_pages?).ok()?;
+    let target_pages = committed_db_pages?;
     if committed.is_empty() || target_pages == 0 {
         return None;
     }
-    let target_len = target_pages.checked_mul(page_size)?;
-    if target_len > MAX_MERGED_DB_BYTES {
-        return None;
-    }
-
-    let mut out = vec![0u8; target_len];
-    let copy_len = db.len().min(target_len);
-    out[..copy_len].copy_from_slice(&db[..copy_len]);
-    for (pno, page_data) in committed {
-        let idx = usize::try_from(pno).ok()?.checked_sub(1)?;
-        let start = idx.checked_mul(page_size)?;
-        let end = start.checked_add(page_size)?;
-        out.get_mut(start..end)?.copy_from_slice(page_data);
-    }
-    if out.len() < HEADER_SIZE || &out[..16] != SQLITE_MAGIC {
-        return None;
-    }
-    Some(out)
+    Some((
+        WalPages {
+            page_size,
+            pages: committed,
+        },
+        target_pages,
+    ))
 }
 
 fn wal_checksum(data: &[u8], big_endian: bool, init: (u32, u32)) -> (u32, u32) {

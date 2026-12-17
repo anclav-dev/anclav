@@ -3,6 +3,7 @@
 import { useCallback, useSyncExternalStore } from 'react'
 
 import type { Glance, Overview, ProfileFolder, ProfileSummary } from './api-types'
+import { MIB } from './format'
 import { locale, t } from './i18n'
 import { STORAGE_KEYS, readStored, writeStored, writeStoredJson, type StorageLike } from './storage'
 
@@ -15,7 +16,6 @@ export const PROFILE_SORT_BY: readonly ProfileSortBy[] = ['name', 'recent', 'sta
 export const DEFAULT_GROUP_BY: ProfileGroupBy = 'folders'
 export const DEFAULT_SORT_BY: ProfileSortBy = 'name'
 
-const MIB_BYTES = 1024 * 1024
 
 export function isProfileGroupBy(value: unknown): value is ProfileGroupBy {
   return value === 'folders' || value === 'status' || value === 'location' || value === 'none'
@@ -93,7 +93,7 @@ function recentRank(p: ProfileSummary, metrics?: ProfileSortMetrics): number {
 
 function diskRank(p: ProfileSummary, metrics?: ProfileSortMetrics): number {
   if (metrics?.diskBytes !== undefined) return metrics.diskBytes
-  return (p.diskMib ?? 0) * MIB_BYTES
+  return (p.diskMib ?? 0) * MIB
 }
 
 /** Returns a newly sorted array of profiles without mutating the input.

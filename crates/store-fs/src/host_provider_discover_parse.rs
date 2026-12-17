@@ -4,8 +4,6 @@
 
 #[path = "host_provider_discover_claude.rs"]
 mod claude;
-#[path = "host_provider_discover_jsonc.rs"]
-mod jsonc;
 
 pub(crate) use claude::parse_claude;
 
@@ -191,8 +189,7 @@ fn collect_models(val: Option<&Value>) -> Vec<String> {
 
 /// Parses `OpenCode` `opencode.json` / `opencode.jsonc` / `config.json`.
 pub(crate) fn parse_opencode(raw: &str) -> Vec<ResolvedHostConfig> {
-    let cleaned = jsonc::strip_jsonc(raw);
-    let Ok(Value::Object(root)) = serde_json::from_str::<Value>(&cleaned) else {
+    let Some(Value::Object(root)) = anclav_domain::from_jsonc::<Value>(raw) else {
         return Vec::new();
     };
     let mut out = Vec::new();

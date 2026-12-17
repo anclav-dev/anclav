@@ -3,33 +3,37 @@
    profiles in use with ⌘K switcher on the right, and a unified Machines card
    with folder tabs and quick actions. With no profiles yet the strip stays
    hidden and the Machines card offers a clean zero-state. */
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   BoxesIcon, CpuIcon, HardDriveDownloadIcon, HardDriveIcon, MemoryStickIcon, SearchIcon,
 } from 'lucide-react'
 
 import { ImportProfileDialog } from '~/features/bundle'
-import { api, type Overview, type ProfileSummary } from '~/shared/api'
+import { api, type Overview, type ProfileSummary, type UsageSample } from '~/shared/api'
 import { num, t, tn } from '~/shared/i18n'
 import { useFolders } from '~/shared/folders-store'
 import { requestSpotlight } from '~/shared/lib/spotlight'
-import { useUsage, useUsageHistory } from '~/shared/lib/use-usage'
+import { machinesSum, useKeptHistory } from '~/shared/kept-history'
+import { useUsage } from '~/shared/lib/use-usage'
 import { useProfileOrgPrefs } from '~/shared/profile-org'
-import { bytesWord, stateTone } from '~/shared/profile-words'
+import { stateHint, stateTone } from '~/shared/profile-words'
 import { Button, InlineButton } from '~/shared/ui/button'
 import { Dot } from '~/shared/ui/dot'
 import { Panel } from '~/shared/ui/panel'
 import { ProfileGlyph } from '~/shared/ui/profile-glyph'
 import { ShortcutHint } from '~/shared/ui/shortcut-hint'
-import { ProportionBar, Sparkline, StatusSegments } from '~/shared/ui/sparkline'
+import { binaryCeil, niceCeil } from '~/shared/time-chart-model'
+import { ProportionBar, StatusSegments } from '~/shared/ui/sparkline'
+import { TimeChart } from '~/shared/ui/time-chart'
 import { Stat, StatStrip } from '~/shared/ui/stat'
-import { VisibleText } from '~/shared/ui/visible-text'
 
 import { MachinesSection } from './OverviewMachines'
 import { type Open, byRecentUse } from './overview-stats'
 import { useExitAddresses } from './useExitAddress'
 import { useOverview } from './useOverview'
 import { useProfiles } from './useProfiles'
+import { FullText } from '~/shared/ui/hint'
+import { memoryText, sizeText } from '~/shared/format'
 
 /** Last used profiles shown in the one-line «Continue» strip. */
 const CONTINUE_MAX = 3
@@ -120,16 +124,36 @@ export function OverviewPage({ onOpen, onNew, onSwitcher, onSetupImage, imageRev
   )
 }
 
+/** The least a card's scale goes up to: 5 % of the computer, 256 MB. */
+const CPU_FLOOR = 5
+const MEMORY_FLOOR = 256 * 1024 * 1024
+
+/** A KPI card's chart of all running machines over the last 5 minutes (the
+ *  shared `TimeChart`, compact), on a scale just above the highest in it. */
+function TotalsChart({ kept, pick, label }: {
+  kept: { samples: UsageSample[]; now: number }
+  pick: 'cpu' | 'memory'
+  label: string
+}) {
+  const points = kept.samples.flatMap(s => {
+    const v = pick === 'cpu' ? s.cpu : s.memory
+    return v === undefined ? [] : [{ at: s.at, value: v }]
+  })
+  const most = Math.max(pick === 'cpu' ? CPU_FLOOR : MEMORY_FLOOR, ...points.map(p => p.value))
+  const top = pick === 'cpu' ? niceCeil(most) : binaryCeil(most)
+  return <TimeChart points={points} now={kept.now} value={pick === 'cpu' ? 'max' : 'last'} top={top} size="sm" label={label} className="w-full" />
+}
+
 /** Four equal KPI cards: Profiles, CPU, RAM, and Disk. */
 function KpiStrip({ profiles, disk }: {
   profiles: ProfileSummary[] | null
   disk: { profiles: number; images: number } | null
 }) {
   const usage = useUsage()
-  const history = useUsageHistory()
-  const machines = usage ? Object.values(usage.machines) : []
-  const memory = machines.reduce((n, m) => n + m.memory, 0)
-  const cpu = machines.reduce((n, m) => n + (m.cpu ?? 0), 0)
+  const sum = useMemo(() => (usage ? machinesSum(usage) : undefined), [usage])
+  const kept = useKeptHistory(null, sum)
+  const memory = sum?.memory ?? 0
+  const cpu = sum?.cpu ?? 0
   const running = profiles?.filter(p => p.state === 'running').length ?? 0
   const cpuNote = profiles === null
     ? undefined
@@ -143,7 +167,7 @@ function KpiStrip({ profiles, disk }: {
       : t('Machines')
   return (
     <StatStrip cols={4}>
-      <Stat icon={<BoxesIcon aria-hidden />} label={t('Profiles')}
+      <Stat icon={<BoxesIcon aria-hidden />} label={t('Profiles')} hint={t('All your profiles; active ones have their machine on')}
         value={profiles ? num(profiles.length, 0) : null}
         note={profiles ? (
           <span className="inline-flex min-w-0 items-center gap-1.5">
@@ -152,17 +176,17 @@ function KpiStrip({ profiles, disk }: {
           </span>
         ) : undefined}
         visual={<StatusSegments active={running} total={profiles?.length ?? 0} />} />
-      <Stat icon={<CpuIcon aria-hidden />} label={t('CPU')}
+      <Stat icon={<CpuIcon aria-hidden />} label={t('CPU')} hint={t('Processor use of all running machines together, over the last 5 minutes')}
         value={usage ? (running === 0 ? '0 %' : `${num(cpu, 1)} %`) : null}
         note={cpuNote}
-        visual={<Sparkline values={history.map(h => h.machineCpu)} tone="accent" />} />
-      <Stat icon={<MemoryStickIcon aria-hidden />} label={t('RAM')}
-        value={usage ? bytesWord(memory) : null}
+        visual={<TotalsChart kept={kept} pick="cpu" label={t('Processor over the last 5 minutes')} />} />
+      <Stat icon={<MemoryStickIcon aria-hidden />} label={t('RAM')} hint={t('Memory all running machines take from this computer')}
+        value={usage ? memoryText(memory) : null}
         note={ramNote}
-        visual={<Sparkline values={history.map(h => h.machineMem)} tone="ok" />} />
-      <Stat icon={<HardDriveIcon aria-hidden />} label={t('Disk')}
-        value={disk ? bytesWord(disk.profiles + disk.images) : null}
-        note={disk ? [t('profiles {size}', { size: bytesWord(disk.profiles) }), t('images {size}', { size: bytesWord(disk.images) })] : undefined}
+        visual={<TotalsChart kept={kept} pick="memory" label={t('Memory over the last 5 minutes')} />} />
+      <Stat icon={<HardDriveIcon aria-hidden />} label={t('Disk')} hint={t('Space on this computer: profile disks plus kept system images')}
+        value={disk ? sizeText(disk.profiles + disk.images) : null}
+        note={disk ? [t('profiles {size}', { size: sizeText(disk.profiles) }), t('images {size}', { size: sizeText(disk.images) })] : undefined}
         visual={<ProportionBar primary={disk?.profiles ?? 0} secondary={disk?.images ?? 0} />} />
     </StatStrip>
   )
@@ -184,9 +208,10 @@ function ContinueStrip({ profiles, overview, onOpen, onSwitcher }: {
           <Button key={p.id} variant="surface" size="compact" onClick={() => onOpen(p.id)}>
             <span className="relative flex shrink-0">
               <ProfileGlyph icon={p.icon} color={p.color} className="size-3.5" />
-              <Dot tone={stateTone(p.state, p.exitDown, p.imageOlder)} className="absolute -right-0.5 -bottom-0.5" />
+              <Dot tone={stateTone(p.state, p.exitDown, p.imageOlder)} hint={stateHint(p.state, p.exitDown, p.imageOlder, p)}
+                className="absolute -right-0.5 -bottom-0.5" />
             </span>
-            <span className="max-w-44 truncate"><VisibleText text={p.name} /></span>
+            <FullText text={p.name} className="max-w-44" />
           </Button>
         ))}
       </div>

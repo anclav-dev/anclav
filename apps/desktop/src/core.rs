@@ -3,7 +3,8 @@
 //! start and stop machines, so everything in it is `Send + Sync`.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Once};
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex, Once};
 
 use anclav_app::{ByLocation, EventJournal, LocalCrypt, MachineRuntime, ProfileStore};
 use anclav_domain::ProfileId;
@@ -12,9 +13,9 @@ use anclav_remote::{LocalParts, RemoteMachines, SshRemote};
 use anclav_runtime_krun::{HostLimits, KrunRuntime, RunLogs};
 use anclav_ssh::Ssh;
 use anclav_store_fs::{
-    FsBundles, FsDisks, FsEvents, FsFolderStore, FsHarnessCache, FsHostBuildTrustStore, FsImages, FsKeys,
-    FsProfiles, FsProxyStore, FsServerAutoStartStore, FsServers, FsSettings, FsSnapshots, FsTemplateStore,
-    HdiutilLocalCrypt, Layout, Vault,
+    AppImageRun, FsBundles, FsDisks, FsEvents, FsFolderStore, FsHarnessCache, FsHostBuildTrustStore,
+    FsImages, FsKeys, FsProfiles, FsProxyStore, FsServerAutoStartStore, FsServers, FsSettings, FsSnapshots,
+    FsTemplateStore, HdiutilLocalCrypt, Layout, TemporaryCause, Vault,
 };
 
 /// The two programs the app runs. In the app bundle both sit next to it in
@@ -53,6 +54,29 @@ pub fn is_app_translocated(path: &Path) -> bool {
     path.to_string_lossy().contains("/AppTranslocation/")
 }
 
+/// Why the command line has no path that outlives this run, so nothing that
+/// other programs keep (ssh entries, MCP configs, the native host) may name it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TemporaryPlace {
+    /// macOS App Translocation: a read-only copy made for this launch.
+    Translocated,
+    /// A Linux `AppImage` run with no launcher that stays, and why.
+    AppImage(TemporaryCause),
+}
+
+impl TemporaryPlace {
+    /// The page's word for it (`why` of the refusal).
+    #[must_use]
+    pub fn why(self) -> &'static str {
+        match self {
+            Self::Translocated => "appTranslocated",
+            Self::AppImage(TemporaryCause::SharedFolder) => "appImageShared",
+            Self::AppImage(TemporaryCause::NoAppImage) => "appImageMissing",
+            Self::AppImage(TemporaryCause::LauncherNotWritten) => "cliLauncherNotWritten",
+        }
+    }
+}
+
 /// Machines here or on a server, by the profile's location (ADR 0019).
 pub type Runtime = ByLocation<KrunRuntime, Servers, FsProfiles>;
 pub type Disks = ByLocation<FsDisks, Servers, FsProfiles>;
@@ -88,9 +112,17 @@ pub struct Core {
     pub logs: RunLogs,
     pub ssh: Ssh,
     pub vmm: PathBuf,
+    /// The command line by a path that outlives this run (an `AppImage`'s
+    /// launcher in the data directory, not its mount), unless `temporary`.
     pub cli: PathBuf,
-    /// `true` when running from an ephemeral macOS `/AppTranslocation/` path.
-    pub app_translocated: bool,
+    /// Set when `cli` is gone when this run ends.
+    pub temporary: Option<TemporaryPlace>,
+    /// Connections other programs kept to a path that no longer works were
+    /// taken out at start (`integrations::refresh`); the page says so.
+    pub integrations_off: AtomicBool,
+    /// Programs whose connection names a path that no longer works in a
+    /// config anclav does not write (`integrations::refresh`); the page says so.
+    pub integrations_by_hand: Mutex<Vec<&'static str>>,
     secrets_ready: Once,
 }
 
@@ -115,8 +147,13 @@ impl Core {
         if let Err(e) = anclav_store_fs::exclude_from_backups(&layout) {
             eprintln!("anclav: could not keep the images and disks out of backups: {e}");
         }
-        let mut core = Self::new(layout, vault, locate(VMM, &exe), locate(CLI, &exe));
-        core.app_translocated |= is_app_translocated(&exe);
+        let cli = anclav_store_fs::stable_cli(&layout, &locate(CLI, &exe), &AppImageRun::from_env());
+        let mut core = Self::new(layout, vault, locate(VMM, &exe), cli.path().to_path_buf());
+        if is_app_translocated(&exe) {
+            core.temporary = Some(TemporaryPlace::Translocated);
+        } else if let Some(cause) = cli.temporary() {
+            core.temporary = Some(TemporaryPlace::AppImage(cause));
+        }
         Ok(core)
     }
 
@@ -125,6 +162,7 @@ impl Core {
         let homes = layout.clone();
         let servers = FsServers::new(layout.clone());
         let pinned = servers.clone();
+        let tor_state = servers.clone();
         let local_crypt = Arc::new(HdiutilLocalCrypt::new(layout.clone()));
         let local = local_runtime(vmm.clone(), &layout, Arc::clone(&local_crypt));
         let person = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
@@ -132,10 +170,14 @@ impl Core {
         // Short `/tmp/anclav-<uid>-<hash>` dir keeps macOS `ControlPath` + 17-char
         // OpenSSH temp suffix under the 104-byte `sun_path` limit for any username.
         let srv_run = anclav_remote::short_run_dir(&srv_scope).unwrap_or_else(|_| srv_scope.clone());
-        let remote = Arc::new(SshRemote::new(cli.clone(), srv_run.clone(), person, move |id| {
-            pinned.known_hosts(id)
-        }));
         let vault = Arc::new(vault);
+        let remote = Arc::new(
+            SshRemote::new(cli.clone(), srv_run.clone(), person, move |id| {
+                pinned.known_hosts(id)
+            })
+            .with_tor_state(move |id| tor_state.tor_state(id))
+            .with_servers(servers.clone(), vault.clone()),
+        );
         let on_servers = RemoteMachines::new(
             remote.clone(),
             FsProfiles::new(layout.clone()),
@@ -144,7 +186,14 @@ impl Core {
             srv_run,
             local.guest_protocol(),
         )
-        .with_sync_supervisor(srv_scope, anclav_runtime_krun::host_markers());
+        .with_sync_supervisor(srv_scope, anclav_runtime_krun::host_markers())
+        .with_parts(LocalParts::new(crate::servers::parts_dir()));
+        // Names this install to the servers (ADR 0019); a secret that cannot be
+        // read sends nothing to any server and says why, never "no owner".
+        let on_servers = match anclav_store_fs::server_owner_secret(layout.home()) {
+            Ok(secret) => on_servers.with_owner(secret),
+            Err(e) => on_servers.with_owner_unreadable(&e.to_string()),
+        };
         Self {
             vault,
             profiles: FsProfiles::new(layout.clone()),
@@ -174,7 +223,10 @@ impl Core {
             events: EventJournal::new(FsEvents::new(layout.clone())),
             logs: RunLogs::new(layout.runs(), move |id| logs.run(id)),
             ssh: Ssh::new(cli.clone(), move |id| homes.known_hosts(id)),
-            app_translocated: is_app_translocated(&cli) || is_app_translocated(&vmm),
+            temporary: (is_app_translocated(&cli) || is_app_translocated(&vmm))
+                .then_some(TemporaryPlace::Translocated),
+            integrations_off: AtomicBool::new(false),
+            integrations_by_hand: Mutex::new(Vec::new()),
             layout,
             vmm,
             cli,

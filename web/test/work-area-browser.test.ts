@@ -103,7 +103,7 @@ describe('BrowserWorkspace and pop-out/dock handoffs', () => {
     assert.equal(workspaceNow('client-a').surface, 'hub')
     assert.deepEqual(closedIds, [], 'returning to Control Hub keeps guest browser running')
 
-    // Re-enter, click Hide browser (keeps running), then re-enter and Close browser via confirmation dialog.
+    // Re-enter, click «–» (keeps running), then re-enter and «✕» closes at once: its tabs come back at its next start.
     await act(async () => { workspaces.openBrowser('client-a') })
     await waitFor(() => assert.ok(screen.getByRole('button', { name: 'Hide browser (keeps running)' })))
     await userClick(screen.getByRole('button', { name: 'Hide browser (keeps running)' }))
@@ -113,9 +113,7 @@ describe('BrowserWorkspace and pop-out/dock handoffs', () => {
     await act(async () => { workspaces.openBrowser('client-a') })
     await waitFor(() => assert.ok(screen.getByRole('button', { name: 'Close browser' })))
     await userClick(screen.getByRole('button', { name: 'Close browser' }))
-    assert.ok(await screen.findByText('Close browser?'))
-    const closeButtons = screen.getAllByRole('button', { name: 'Close browser' })
-    await userClick(closeButtons.at(-1)!)
+    assert.equal(screen.queryByRole('dialog'), null, 'closing the browser asks nothing')
     await waitFor(() => assert.equal(workspaceNow('client-a').surface, 'hub'))
     assert.deepEqual(closedIds, ['client-a'])
   })
@@ -136,9 +134,10 @@ describe('BrowserWorkspace and pop-out/dock handoffs', () => {
     assert.deepEqual(shownWindows, [{ id: 'client-a', url: 'https://example.org' }])
   })
 
-  it('offers 1-click Dock in right panel in standalone BrowserWindow', async () => {
+  it('returns the standalone BrowserWindow\'s browser to the app with its «✕»', async () => {
     renderUi(h(BrowserWindow, { screenWithin: 60_000 }))
-    await userClick(screen.getByRole('button', { name: 'Dock in right panel' }))
+    assert.equal(screen.queryByRole('button', { name: 'Dock in right panel' }), null, 'one control for it: «✕»')
+    await userClick(screen.getByRole('button', { name: 'Return the browser to the app' }))
     assert.equal(dockedCount, 1)
   })
 
@@ -261,6 +260,44 @@ describe('embedded browser focus isolation and aspect-fit scaling', () => {
       assert.deepEqual(workspaceNow('client-a').terminal.tabs, beforeTabs, 'terminal tabs must remain intact')
     } finally {
       surface.remove()
+      dropProfile('client-a')
+      if (origPlatform) Object.defineProperty(navigator, 'platform', origPlatform)
+      else Reflect.deleteProperty(navigator, 'platform')
+    }
+  })
+
+  it('on Linux leaves Ctrl+W to the shell in a terminal and closes the tab on Ctrl+Shift+W', async () => {
+    const origPlatform = Object.getOwnPropertyDescriptor(navigator, 'platform')
+    Object.defineProperty(navigator, 'platform', { value: 'Linux x86_64', configurable: true })
+    dropProfile('client-a')
+    await act(async () => { workspaces.newTerminal('client-a') })
+    const appEvents: string[] = []
+    renderUi(h(AppKeysHarness, { profile: 'client-a', events: appEvents }))
+    const drawer = document.body.appendChild(document.createElement('div'))
+    drawer.setAttribute('data-terminal-drawer', '')
+    // As xterm's input: it hears the keys in the target phase.
+    const input = drawer.appendChild(document.createElement('textarea'))
+    const shellSaw: string[] = []
+    input.addEventListener('keydown', e => { shellSaw.push(`${e.shiftKey ? 'shift+' : ''}${e.code}`) })
+    input.focus()
+    const press = (shiftKey: boolean) => {
+      const e = new KeyboardEvent('keydown', { key: 'w', code: 'KeyW', ctrlKey: true, shiftKey, bubbles: true, cancelable: true })
+      input.dispatchEvent(e)
+      return e
+    }
+    try {
+      const tabs = [...workspaceNow('client-a').terminal.tabs]
+      assert.equal(tabs.length, 1)
+      let e = press(false)
+      assert.equal(e.defaultPrevented, false, 'Ctrl+W is the shell\'s «delete the word before»')
+      assert.deepEqual(shellSaw, ['KeyW'], 'Ctrl+W reaches the terminal')
+      assert.deepEqual(workspaceNow('client-a').terminal.tabs, tabs, 'the tab stays open')
+      await act(async () => { e = press(true) })
+      assert.equal(e.defaultPrevented, true)
+      assert.deepEqual(shellSaw, ['KeyW'], 'Ctrl+Shift+W is the app\'s, not the shell\'s')
+      assert.deepEqual(workspaceNow('client-a').terminal.tabs, [], 'Ctrl+Shift+W closes the focused tab')
+    } finally {
+      drawer.remove()
       dropProfile('client-a')
       if (origPlatform) Object.defineProperty(navigator, 'platform', origPlatform)
       else Reflect.deleteProperty(navigator, 'platform')

@@ -3,7 +3,7 @@
    revealed, copy with 30s auto-clear, or save to the profile's encrypted Vault. */
 import { useCallback, useEffect, useState } from 'react'
 import {
-  BookmarkPlusIcon, CompassIcon, CopyIcon, DownloadIcon, EllipsisIcon, EyeIcon, EyeOffIcon, LockIcon, PlayIcon, RefreshCwIcon,
+  BookmarkPlusIcon, CompassIcon, CopyIcon, DownloadIcon, EllipsisIcon, EyeIcon, EyeOffIcon, LockIcon, RefreshCwIcon,
 } from 'lucide-react'
 
 import {
@@ -12,19 +12,23 @@ import {
 } from '~/shared/api'
 import { t } from '~/shared/i18n'
 import { INLINE_PAGE_SIZE, slicePage } from '~/shared/lib/pagination'
+import { webHost } from '~/shared/lib/web-url'
 import { startMachineWithCheck } from '~/shared/start-resources'
 import { Button, IconButton } from '~/shared/ui/button'
 import { showError } from '~/shared/ui/error-toast'
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from '~/shared/ui/menu'
 import { PaginationBar } from '~/shared/ui/pagination'
 import { SettingsSection } from '~/shared/ui/settings/settings-layout'
+import { SettingsRowsSkeleton } from '~/shared/ui/skeleton'
 import { Spinner } from '~/shared/ui/spinner'
+import { StartButton } from '~/shared/ui/start-button'
 import { showToast } from '~/shared/ui/toast'
 import { VisibleText } from '~/shared/ui/visible-text'
 
-function hostOf(hostname: string): string {
-  const stripped = hostname.replace(/^https?:\/\//i, '').split('/')[0] ?? hostname
-  return stripped.replace(/^www\./i, '') || hostname
+/** The site a login is for, as its row names it: the host of its address
+ *  without «www.»; the address itself when it is not a web page's. */
+function hostOf(origin: string): string {
+  return webHost(origin)?.replace(/^www\./, '') || origin
 }
 
 function BrowserLoginRow({
@@ -105,7 +109,7 @@ function showImportOutcomeToast(res: BrowserLoginsImportResult): void {
   } else if (res.imported === 0 && res.duplicates > 0) {
     showToast(t('All logins are already in Vault'))
   } else if (res.imported === 0) {
-    showToast(t('No saved logins found in Isolated Browser.'))
+    showToast(t('No saved logins found in the browser.'))
   } else if (res.limitReached > 0 && res.duplicates > 0) {
     showToast(
       t('Imported {n}, {duplicates} already in Vault, {limit} skipped (vault limit reached)', {
@@ -251,17 +255,13 @@ export function BrowserLoginsCard({
       )}
     >
       {!data || loading ? (
-        <div className="flex items-center gap-2 px-4 py-4 text-xs text-muted-foreground">
-          <Spinner />
-          {t('Reading saved browser logins…')}
-        </div>
+        <SettingsRowsSkeleton rows={2} icon={false} description control="actions" label={t('Reading saved browser logins…')} />
       ) : data.status === 'machineStopped' ? (
         <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-4 text-xs text-muted-foreground">
           <span>{t("Start this profile's machine to view saved browser logins.")}</span>
-          <Button size="xs" variant="outline" disabled={starting} onClick={startMachine}>
-            {starting ? <Spinner /> : <PlayIcon aria-hidden />}
+          <StartButton size="xs" variant="outline" busy={starting} disabled={starting} onClick={startMachine}>
             {t('Start machine')}
-          </Button>
+          </StartButton>
         </div>
       ) : data.status === 'primaryPassword' ? (
         <div className="flex items-start gap-2 px-4 py-4 text-xs text-muted-foreground">
@@ -272,7 +272,7 @@ export function BrowserLoginsCard({
         </div>
       ) : logins.length === 0 ? (
         <p className="px-4 py-4 text-xs text-muted-foreground">
-          {t('No saved logins found in Isolated Browser.')}
+          {t('No saved logins found in the browser.')}
         </p>
       ) : (
         <div className="flex flex-col">

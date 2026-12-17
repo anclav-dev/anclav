@@ -3,25 +3,29 @@
      `TerminalDrawer` when open).
    - Reuses `BrowserPane` (preserving `BrowserVaultPopover`, guest window
      switching, pop-out to standalone window, and `url`/`requestSeq` navigation).
-   - Switching back to `Control Hub` or `Files` keeps the guest browser running
-     so returning is instant; only explicit `Close browser` or VM stop ends it. */
+   - Its bar ends with the window controls (`HeaderControls`): «–» goes back
+     to `Control Hub` keeping the guest browser running, so returning is
+     instant; «✕» closes it at once — its tabs come back at its next start
+     (the profile's «Restore session», on by default) — and asks first only
+     when that setting is off (`useBrowserClose`). Only «✕» or a machine stop
+     ends it. */
 import { Suspense, useState } from 'react'
-import { GlobeIcon, MinusIcon, XIcon } from 'lucide-react'
+import { CompassIcon } from 'lucide-react'
 
-import { BrowserPane } from '~/features/browser'
-import { readBrowserCloseBehavior } from '~/shared/browser-close-pref'
+import { BrowserPane, useBrowserClose } from '~/features/browser'
 import { showInBrowserWindow } from '~/shared/browser-pages'
 import { t } from '~/shared/i18n'
-import { useProfileState, useProfileSummary } from '~/shared/profiles-store'
+import { effectiveStopReason, stateWord } from '~/shared/profile-words'
+import { useProfileSummary } from '~/shared/profiles-store'
 import { startMachineWithCheck } from '~/shared/start-resources'
-import { BrowserCloseDialog } from '~/shared/ui/browser-close-dialog'
-import { Button, IconButton } from '~/shared/ui/button'
 import { showError } from '~/shared/ui/error-toast'
-import { Skeleton } from '~/shared/ui/skeleton'
-import { VisibleText } from '~/shared/ui/visible-text'
+import { HeaderControls } from '~/shared/ui/header-controls'
+import { BrowserCanvasSkeleton } from '~/shared/ui/surface-skeletons'
 
 import type { BrowserNavState } from './workspace-mode-model'
 import { closeBrowser, workspaces } from './workspace-mode-store'
+import { FullText } from '~/shared/ui/hint'
+import { StartButton } from '~/shared/ui/start-button'
 
 const noop = () => {}
 
@@ -30,25 +34,18 @@ export function BrowserWorkspace({ profile, browser }: {
   browser: BrowserNavState
 }) {
   const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null)
-  const [closeOpen, setCloseOpen] = useState(false)
-  const state = useProfileState(profile)
   const summary = useProfileSummary(profile)
-  const title = summary?.name ? t('{name} — Browser', { name: summary.name }) : t('Browser')
+  const state = summary?.state
+  // The profile's name is in the top bar right above: the bar says only what it is.
+  const title = t('Browser')
   const stopped = state === 'stopped' || state === 'failed'
   const transitioning = state === 'stopping' || state === 'starting'
+  const stoppedText = state === 'failed' || (state === 'stopped' && effectiveStopReason(summary))
+    ? stateWord(state, summary)
+    : t('Machine is stopped')
   const hide = () => workspaces.showHub(profile)
+  const closing = useBrowserClose({ profileId: profile, close: () => closeBrowser(profile) })
   const showTools = !stopped && !transitioning
-  const onCloseClick = () => {
-    if (stopped) {
-      closeBrowser(profile)
-      return
-    }
-    const behavior = readBrowserCloseBehavior()
-    if (behavior === 'close') closeBrowser(profile)
-    else if (behavior === 'hide') hide()
-    else setCloseOpen(true)
-  }
-
   return (
     <section
       aria-label={title}
@@ -60,38 +57,30 @@ export function BrowserWorkspace({ profile, browser }: {
         className="flex h-8.5 shrink-0 items-center justify-between gap-2 border-b border-border/60 bg-sidebar px-3"
       >
         <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-          <GlobeIcon aria-hidden className="size-3.5 shrink-0" />
-          <span className="truncate font-medium text-foreground">
-            <VisibleText text={title} />
-          </span>
+          <CompassIcon aria-hidden className="size-3.5 shrink-0" />
+          <FullText text={title} className="font-medium text-foreground" />
         </div>
-        <div className="flex shrink-0 items-center gap-1">
+        <HeaderControls
+          hintSide="bottom"
+          divided={showTools}
+          minimize={{ onMinimize: hide, label: t('Hide browser (keeps running)'), action: 'browser.show' }}
+          closeLabel={t('Close browser')}
+          closeHint={t('Quit this browser')}
+          onClose={closing.request}
+        >
           <div ref={setToolbar} className="flex items-center gap-1" />
-          <div className={showTools ? 'ml-1.5 flex items-center gap-1 border-l border-border/60 pl-2.5' : 'flex items-center gap-1'}>
-            <IconButton label={t('Hide browser (keeps running)')} onClick={hide}>
-              <MinusIcon aria-hidden />
-            </IconButton>
-            <IconButton label={t('Close browser')} onClick={onCloseClick}>
-              <XIcon aria-hidden />
-            </IconButton>
-          </div>
-        </div>
+        </HeaderControls>
       </div>
       {stopped ? (
         <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2.5 px-6 text-center">
-          <GlobeIcon aria-hidden className="size-5 text-muted-foreground" />
-          <p className="text-xs text-muted-foreground">{t('Machine is stopped')}</p>
-          <Button size="xs" variant="outline" onClick={() => { startMachineWithCheck(profile).catch(showError) }}>
-            {t('Start')}
-          </Button>
+          <CompassIcon aria-hidden className="size-5 text-muted-foreground" />
+          <p className="text-xs text-muted-foreground">{stoppedText}</p>
+          <StartButton size="xs" variant="outline" onClick={() => { startMachineWithCheck(profile).catch(showError) }} />
         </div>
       ) : transitioning ? (
-        <div className="flex min-h-0 flex-1 flex-col gap-2 p-4" aria-busy="true" aria-label={t('Starting the browser')}>
-          <Skeleton className="h-6 w-full" />
-          <Skeleton className="w-full flex-1" />
-        </div>
+        <BrowserCanvasSkeleton label={t('Starting the browser')} />
       ) : (
-        <Suspense fallback={<Skeleton className="m-4 min-h-0 flex-1" />}>
+        <Suspense fallback={<BrowserCanvasSkeleton label={t('Starting the browser')} />}>
           <BrowserPane
             key={profile}
             profileId={profile}
@@ -103,12 +92,7 @@ export function BrowserWorkspace({ profile, browser }: {
           />
         </Suspense>
       )}
-      <BrowserCloseDialog
-        open={closeOpen}
-        onOpenChange={setCloseOpen}
-        onConfirmClose={() => closeBrowser(profile)}
-        onHideInstead={hide}
-      />
+      {closing.dialog}
     </section>
   )
 }

@@ -19,7 +19,7 @@ const MACHINE: Resources = Resources {
 };
 
 fn device() -> Device {
-    let mut d = Device::generate(&mut StdRng::seed_from_u64(1));
+    let mut d = Device::generate(&mut StdRng::seed_from_u64(1), "");
     d.timezone = Timezone::try_from("Europe/Berlin").unwrap();
     d.locale = Locale::try_from("de_DE.UTF-8").unwrap();
     d

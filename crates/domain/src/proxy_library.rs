@@ -29,11 +29,6 @@ pub enum ProxyLibraryError {
     Name { max: usize },
 }
 
-fn is_lower_hex(s: &str) -> bool {
-    s.bytes()
-        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-}
-
 /// Stable 12-char lowercase hex identifier for a saved proxy in the library.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
@@ -41,11 +36,7 @@ pub struct ProxyId(String);
 
 impl ProxyId {
     pub fn generate(rng: &mut impl Rng) -> Self {
-        const HEX: &[u8; 16] = b"0123456789abcdef";
-        let s: String = (0..PROXY_ID_LEN)
-            .map(|_| char::from(HEX[rng.random_range(0..16)]))
-            .collect();
-        Self(s)
+        Self(crate::hex_util::random_hex(rng, PROXY_ID_LEN))
     }
 
     pub fn as_str(&self) -> &str {
@@ -57,7 +48,7 @@ impl TryFrom<String> for ProxyId {
     type Error = ProxyLibraryError;
 
     fn try_from(s: String) -> Result<Self, Self::Error> {
-        if s.len() == PROXY_ID_LEN && is_lower_hex(&s) {
+        if s.len() == PROXY_ID_LEN && crate::hex_util::is_lower_hex(&s) {
             Ok(Self(s))
         } else {
             Err(ProxyLibraryError::Id)

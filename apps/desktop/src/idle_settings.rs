@@ -163,7 +163,7 @@ pub async fn set_profile_keep_awake(
         if !existing.location.is_local() {
             core.prepare_secrets();
         }
-        let settings = core.settings.load().unwrap_or_default();
+        let settings = core.settings()?;
         let on_battery = existing.location.is_local() && shared.power.on_battery();
         let profile = core
             .machines_with_idle(settings.idle.policy_for(on_battery))
@@ -186,7 +186,7 @@ pub async fn snooze_profile_idle(app: AppHandle, id: String, minutes: u32) -> Co
         if !profile.location.is_local() {
             core.prepare_secrets();
         }
-        let settings = core.settings.load().unwrap_or_default();
+        let settings = core.settings()?;
         let on_battery = profile.location.is_local() && shared.power.on_battery();
         let mins = clamp_snooze_minutes(minutes);
         let duration = Duration::from_secs(u64::from(mins) * u64::from(SECONDS_PER_MINUTE));

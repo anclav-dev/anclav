@@ -107,3 +107,78 @@ fn grandchild_holding_pipe_open_times_out_at_deadline() {
         t.elapsed()
     );
 }
+
+#[test]
+fn a_download_past_its_deadline_is_killed_with_its_children_and_frees_its_lane() {
+    let lane = Lane::new("test-harness").unwrap();
+    let (done, finished) = mpsc::channel();
+    let d = done.clone();
+    let dir = tempfile::tempdir().unwrap();
+    let pid_file = dir.path().join("child");
+    let script = format!("sleep 30 & echo $! > '{}'; sleep 30", pid_file.display());
+    let t = Instant::now();
+    lane.push("install", SHORT, move |deadline| {
+        let mut ticks = 0;
+        // A transfer that never ends, with a child of its own (as curl's resolver).
+        let mut slow = Command::new("sh");
+        slow.args(["-c", &script]);
+        let r = run_ticking(&mut slow, deadline, Duration::from_millis(20), || ticks += 1);
+        d.send((
+            "install",
+            r.map(drop).map_err(|e| e.downcast::<TimedOut>().ok()),
+            ticks > 0,
+        ))
+        .unwrap();
+        Ok(())
+    });
+    lane.push("remove", SURELY, move |_| {
+        done.send(("remove", Ok(()), false)).unwrap();
+        Ok(())
+    });
+    let first = finished.recv_timeout(SURELY).unwrap();
+    assert_eq!(first.0, "install");
+    assert_eq!(first.1, Err(Some(TimedOut { limit: SHORT })));
+    assert!(first.2, "progress was told while it ran");
+    let second = finished.recv_timeout(SURELY).unwrap();
+    assert_eq!(second, ("remove", Ok(()), false));
+    assert!(t.elapsed() < SURELY, "{:?}", t.elapsed());
+    // The child went with it (reaped by whoever inherited it a moment later).
+    let child = std::fs::read_to_string(&pid_file).unwrap();
+    let gone = (0..100).any(|_| {
+        let alive = Command::new("kill").args(["-0", child.trim()]).status().unwrap();
+        thread::sleep(Duration::from_millis(20));
+        !alive.success()
+    });
+    assert!(gone, "the transfer's child {child} still runs");
+}
+
+#[test]
+fn a_step_brought_forward_ends_at_its_own_time_and_never_past_the_job() {
+    let job = Deadline::after(SURELY);
+    let step = job.within(SHORT);
+    let t = Instant::now();
+    let e = run_ticking(
+        Command::new("sleep").arg("30"),
+        &step,
+        Duration::from_millis(20),
+        || {},
+    )
+    .unwrap_err();
+    assert!(e.downcast_ref::<TimedOut>().is_some(), "{e}");
+    assert!(t.elapsed() < SURELY / 2, "{:?}", t.elapsed());
+    assert!(job.left().is_ok(), "the job keeps its own time");
+    let late = Deadline::after(SHORT).within(SURELY);
+    assert!(late.left().unwrap() <= SHORT);
+}
+
+#[test]
+fn a_program_that_ends_in_time_gives_its_status() {
+    let status = run_ticking(
+        Command::new("sh").args(["-c", "exit 3"]),
+        &Deadline::after(SURELY),
+        Duration::from_millis(10),
+        || {},
+    )
+    .unwrap();
+    assert_eq!(status.code(), Some(3));
+}

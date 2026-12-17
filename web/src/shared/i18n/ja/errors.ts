@@ -27,8 +27,9 @@ export const jaErrors: Record<string, string> = {
   'The machine is stopped: start it first.': 'マシンは停止中です。先に起動してください。',
   'The machine did not answer in time.': 'マシンが時間内に応答しませんでした。',
   'The machine is already starting or stopping.': 'マシンはすでに起動中または停止中です。',
-  'The machine was started by an older version of anclav: restart it.':
-    'マシンは古いバージョンの anclav で起動されました。再起動してください。',
+  'The machine takes this change only when it starts again. Nothing was changed.': 'この変更はマシンを次に起動したときにのみ反映されます。何も変更されていません。',
+  'The machine was started by an older version of anclav: it can do this once it starts again (on a server, once its server part is updated in Settings → Servers).':
+    'このマシンは古いバージョンの anclav で起動されました。次に起動したときにこの操作ができます（サーバーでは、設定 → サーバー でサーバー部分を更新した後）。',
   'The browser is not installed in this profile: install it in its Browser tab.':
     'このプロファイルにブラウザがインストールされていません。「ブラウザ」タブからインストールしてください。',
   'The machine started without the browser: restart it to use the browser.':
@@ -40,6 +41,14 @@ export const jaErrors: Record<string, string> = {
   'The machine did not start.': 'マシンを起動できませんでした。',
   'The last sync of {projects} did not finish: its newest changes are only on the machine’s disk. Start and stop the machine to sync them.':
     '{projects} の前回の同期が完了していません。最新の変更はマシンのディスクにのみあります。マシンを起動して停止すると同期されます。',
+  'anclav cannot tell whether this profile’s last project sync finished: its disk is encrypted and locked. Start the machine and stop it to sync, then delete it. To delete it anyway, run «anclav rm {id} --force» in a terminal: changes not yet synced to this computer are lost.':
+    'このプロファイルのディスクは暗号化されてロックされているため、前回のプロジェクト同期が完了したか anclav には分かりません。マシンを起動して停止し同期してから削除してください。それでも削除するには、ターミナルで「anclav rm {id} --force」を実行してください。このコンピューターにまだ同期されていない変更は失われます。',
+  'This data was changed by a newer anclav (data format {format}; this one knows up to {own}), so nothing was changed. Update anclav. To go back to this version on purpose, run «anclav doctor --downgrade-data» in a terminal: what only the newer version knows is then lost.':
+    'このデータは新しい anclav によって変更されました（データ形式 {format}、このバージョンは {own} まで対応）。そのため何も変更していません。anclav を更新してください。意図的にこのバージョンへ戻す場合は、ターミナルで「anclav doctor --downgrade-data」を実行してください。新しいバージョンだけが知る内容は失われます。',
+  'anclav cannot read its settings file ({file}), so machines are not started and their routes are not checked. Fix the file (a copy is kept beside it), or update anclav if a newer version wrote it. Removing it instead turns the global entry hop and every other setting back to the defaults.':
+    'anclav が設定ファイル（{file}）を読み込めないため、マシンを起動せず、経路も確認しません。ファイルを修正するか（隣にコピーを保存済み）、新しいバージョンが書き込んだ場合は anclav を更新してください。ファイルを削除すると、グローバルの入口ホップとその他すべての設定が既定値に戻ります。',
+  'Another anclav is moving your secrets or changing how they are kept. Try again when it finishes.':
+    '別の anclav プロセスがシークレットを移動しているか、保存方法を変更しています。完了してからもう一度お試しください。',
   'Some profile folders cannot be read ({folders}), so nothing was removed.':
     '一部のプロファイルフォルダを読み取れないため（{folders}）、何も削除されませんでした。',
   'There is no project «{name}» any more.': 'プロジェクト「{name}」はもう存在しません。',
@@ -123,6 +132,36 @@ export const jaErrors: Record<string, string> = {
   'The sync cannot reach the machine; it tries again.': '同期処理がマシンへ到達できません。再試行しています。',
   'The sync with the machine broke off; it tries again.': 'マシンとの同期が途切れました。再試行しています。',
   'The sync stopped working. Restart the machine.': '同期が停止しました。マシンを再起動してください。',
+  'The project folder on this computer is missing or empty: nothing is synced, and nothing in the machine is deleted, until it is back.':
+    'このコンピュータのプロジェクトフォルダが見つからないか空です。戻るまで何も同期されず、マシン内のものも削除されません。',
+  'Another folder, without most of the project’s files, is where the project folder was on this computer: nothing is synced, and nothing in the machine is deleted, until the project folder is back.':
+    'このコンピュータのプロジェクトフォルダがあった場所に、プロジェクトのファイルの大半がない別のフォルダがあります。プロジェクトフォルダが戻るまで何も同期されず、マシン内のものも削除されません。',
+  '«{path}» from this computer is not in the machine yet, so the git objects it replaces are kept there until it is.':
+    'このコンピュータの «{path}» はまだマシンにないため、それが置き換える git オブジェクトは届くまでマシンに残ります。',
+  '«{path}» from the machine is not on this computer yet, so the git objects it replaces are kept here until it is.':
+    'マシンの «{path}» はまだこのコンピュータにないため、それが置き換える git オブジェクトは届くまでこのコンピュータに残ります。',
+  '{n} file deleted on this computer is not deleted in the machine yet: so much at once may be a folder not fully there. If it stays deleted for 10 minutes, the machine follows.|{n} files deleted on this computer are not deleted in the machine yet: so many at once may be a folder not fully there. If they stay deleted for 10 minutes, the machine follows.':
+    'このコンピュータで削除された {n} 個のファイルは、まだマシン内では削除されていません。一度にこれほど多いのは、フォルダが完全に見えていないためかもしれません。10 分間削除されたままなら、マシンでも削除されます。',
+  '{n} file the machine deleted is not deleted on this computer yet: so much at once may be a project being cloned again. If it stays deleted for 10 minutes, this computer follows, keeping a copy in the project’s recovery folder.|{n} files the machine deleted are not deleted on this computer yet: so many at once may be a project being cloned again. If they stay deleted for 10 minutes, this computer follows, keeping copies in the project’s recovery folder.':
+    'マシンが削除した {n} 個のファイルは、まだこのコンピュータでは削除されていません。一度にこれほど多いのは、プロジェクトをクローンし直しているためかもしれません。10 分間削除されたままなら、このコンピュータでも削除され、控えはプロジェクトの復元フォルダに残ります。',
+  '«{path}» could not be synced: the machine’s disk is full. It is tried again later.':
+    '«{path}» を同期できませんでした：マシンのディスクがいっぱいです。後で再試行します。',
+  '«{path}» could not be synced: this computer’s disk is full. It is tried again later.':
+    '«{path}» を同期できませんでした：このコンピュータのディスクがいっぱいです。後で再試行します。',
+  '«{path}» could not be synced: its name is too long for the machine. Rename it on this computer.':
+    '«{path}» を同期できませんでした：名前がマシンには長すぎます。このコンピュータで名前を変更してください。',
+  '«{path}» could not be synced: its name is too long for this computer. Rename it in the machine.':
+    '«{path}» を同期できませんでした：名前がこのコンピュータには長すぎます。マシン内で名前を変更してください。',
+  '«{path}» could not be synced: the machine may not write there.':
+    '«{path}» を同期できませんでした：マシンはその場所に書き込めません。',
+  '«{path}» could not be synced: this computer does not allow writing there.':
+    '«{path}» を同期できませんでした：このコンピュータはその場所への書き込みを許可していません。',
+  '«{path}» was not deleted or replaced on this computer: the copies kept of what the machine changed in the last day are full. Look at them in the project’s recovery folder.':
+    '«{path}» はこのコンピュータで削除・置換されませんでした：マシンが直近 1 日に変更したものの控えがいっぱいです。プロジェクトの復元フォルダで確認してください。',
+  '«{path}» was not deleted or replaced on this computer: it is larger than the copies kept of what the machine changes may be, so it could not be kept. If that is what you meant, delete or replace it on this computer yourself.':
+    '«{path}» はこのコンピュータで削除・置換されませんでした：マシンの変更の控えに使える容量より大きいため、控えを残せません。意図したことであれば、このコンピュータでご自身で削除または置換してください。',
+  '«{path}» could not be synced; it is tried again later.':
+    '«{path}» を同期できませんでした。後で再試行します。',
   'Your account on this computer could not be read, so nothing is synced.':
     'このコンピュータ上のアカウント情報を読み取れないため、同期は行われません。',
   'A name is 1–32 lower-case letters, digits and «-», starting with a letter.':
@@ -167,9 +206,9 @@ export const jaErrors: Record<string, string> = {
   'You can keep at most {max} templates.': '保存できるテンプレートは最大 {max} 個です。',
   'The pinned IP must be a valid IPv4 or IPv6 address.': '固定 IP には有効な IPv4 または IPv6 アドレスを指定してください。',
   'The pinned country must be a two-letter country code.': '固定する国には 2 文字の国コードを指定してください。',
-  'The host build trust digest must be 64 lowercase hexadecimal characters.': 'ホストビルドの信頼ダイジェストは 64 文字の小文字 16 進数である必要があります。',
+  'The computer bridge trust digest must be 64 lowercase hexadecimal characters.': '本機ブリッジの信頼ダイジェストは 64 文字の小文字 16 進数である必要があります。',
   'Build scripts changed since the last scan. Review the updated scripts and approve again.': '前回のスキャン以降にビルドスクリプトが変更されました。更新されたスクリプトを確認して再度承認してください。',
-  'The build tool «{tool}» is not supported.': 'ビルドツール「{tool}」はサポートされていません。',
+  '«{tool}» is not a program name.': '「{tool}」はプログラム名ではありません。',
   'The target address must be an http or https address.': '対象アドレスは http または https で始まる必要があります。',
   'Too many cookies in the session transfer.': 'セッション転送に含まれる Cookie が多すぎます。',
   'The session transfer payload is too large.': 'セッション転送のデータサイズが大きすぎます。',
@@ -198,12 +237,12 @@ export const jaErrors: Record<string, string> = {
     '「{name}」に anclav ユーザーを作成できませんでした。',
   'The project contains a symlink pointing outside the project folder. Remove or replace it, then try again.':
     'プロジェクトにプロジェクトフォルダ外を指すシンボリックリンクが含まれています。削除または置き換えてから再試行してください。',
-  'The project contains a hard-linked file, which cannot be approved for host builds. Replace it with a regular copy, then try again.':
-    'プロジェクトにハードリンクされたファイルが含まれているため、ホストビルドの承認ができません。通常のコピーに置き換えてから再試行してください。',
+  'The project contains a hard-linked file, which cannot be approved for the computer bridge. Replace it with a regular copy, then try again.':
+    'プロジェクトにハードリンクされたファイルが含まれているため、本機ブリッジに承認できません。通常のコピーに置き換えてから再試行してください。',
   'The project contains a special file such as a socket or device node. Remove it from the project folder, then try again.':
     'プロジェクトにソケットやデバイスノードなどの特殊ファイルが含まれています。プロジェクトフォルダから削除して再試行してください。',
-  'The project folder path is not valid for host builds. Re-add the project folder and try again.':
-    'プロジェクトフォルダのパスはホストビルドに使用できません。プロジェクトフォルダを追加し直して再試行してください。',
+  'The project folder path is not valid for the computer bridge. Re-add the project folder and try again.':
+    'プロジェクトフォルダのパスは本機ブリッジに使用できません。プロジェクトフォルダを追加し直して再試行してください。',
   'The project’s build scripts could not be read. Check that the project folder exists and is accessible, then try again.':
     'プロジェクトのビルドスクリプトを読み取れませんでした。プロジェクトフォルダが存在しアクセス可能か確認して再試行してください。',
   'This external app is not supported.': 'この外部アプリには対応していません。',
@@ -211,6 +250,12 @@ export const jaErrors: Record<string, string> = {
   'The folder path inside the machine is not valid.': 'マシン内のフォルダパスが無効です。',
   'Move anclav.app to Applications before connecting external apps over SSH.':
     '外部アプリを SSH で接続する前に、anclav.app をアプリケーションフォルダへ移動してください。',
+  'Move the anclav AppImage to a folder of your own before connecting other apps.':
+    '他のアプリを接続する前に、anclav の AppImage を自分専用のフォルダに移動してください。',
+  'Start anclav from its AppImage file before connecting other apps.':
+    '他のアプリを接続する前に、AppImage ファイルから anclav を起動してください。',
+  'anclav could not write its launcher in its data folder. Make sure the folder can be written, then restart anclav.':
+    'anclav はデータフォルダにランチャーを書き込めませんでした。フォルダに書き込めることを確認してから anclav を再起動してください。',
   'Could not open {name}.': '{name} を開けませんでした。',
   'Could not open the external app.': '外部アプリを開けませんでした。',
   'A Hardware ID is a 32-bit hex value whose architecture digit is f, such as 0x413fd0c1.': 'ハードウェア ID はアーキテクチャ桁が f の 32 ビット 16 進値です（例: 0x413fd0c1）。',
@@ -219,9 +264,10 @@ export const jaErrors: Record<string, string> = {
   'This machine’s VM runtime has no Browser component: import the new VM runtime in Settings → Machines, then restart the machine.': 'このマシンの VM ランタイムにはブラウザコンポーネントが含まれていません。設定 → マシンで新しい VM ランタイムを読み込み、マシンを再起動してください。',
   'The downloaded VM runtime failed its check and was not used. Try again later.': 'ダウンロードした VM ランタイムは検証に失敗したため使用されませんでした。後でもう一度お試しください。',
   'Not enough free disk space for the VM runtime: {need} needed, {free} free.': 'VM ランタイム用の空きディスク容量が不足しています（必要: {need}、空き: {free}）。',
-  'Isolated Browser releases could not be found on GitHub.': 'GitHub で隔離ブラウザのリリースが見つかりませんでした。',
-  'The Isolated Browser download exceeded the allowed size limit.': '隔離ブラウザのダウンロードが許容サイズ上限を超えました。',
-  'The downloaded Isolated Browser package failed its checksum check and was not used.': 'ダウンロードした隔離ブラウザパッケージはチェックサム検証に失敗したため使用されませんでした。',
-  'The downloaded Isolated Browser file is not a valid archive.': 'ダウンロードした隔離ブラウザファイルは有効なアーカイブではありません。',
+  'Browser releases could not be found on GitHub.': 'GitHub でブラウザのリリースが見つかりませんでした。',
+  'The browser download exceeded the allowed size limit.': 'ブラウザのダウンロードが許容サイズ上限を超えました。',
+  'The downloaded browser package failed its checksum check and was not used.': 'ダウンロードしたブラウザパッケージはチェックサム検証に失敗したため使用されませんでした。',
+  'The downloaded browser file is not a valid archive.': 'ダウンロードしたブラウザファイルは有効なアーカイブではありません。',
   'This name belongs to a provider or an AI agent: choose another.': 'この名前はプロバイダーまたは AI エージェントに予約されています。別の名前を選んでください。',
+  '{folder} holds files already: choose another place.': '{folder} にはすでにファイルがあります。別の場所を選んでください。',
 }

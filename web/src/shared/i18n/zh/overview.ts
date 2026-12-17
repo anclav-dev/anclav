@@ -191,8 +191,8 @@ export const zhOverview: Record<string, string> = {
     '在 {host}（不要选 Local）上新建或打开工作区并选择 {path}。首次连接时 Orca 会安装远程守护进程。',
   'Pick your agent in Orca. Claude Code, Codex, and OpenCode reuse /usr/local/bin and credentials from anclav. Antigravity (agy) uses Orca\'s own antigravity-acp session inside the machine and signs in once through this profile\'s browser.':
     '在 Orca 中选择代理。Claude Code、Codex 和 OpenCode 会复用 /usr/local/bin 和 anclav 的凭据。Antigravity (agy) 使用 Orca 在机器内自带的 antigravity-acp 会话，通过此配置的浏览器登录一次即可。',
-  'Install your agent CLIs and add API keys or sign in under anclav → AI Agents. API keys stay on the host and never touch the machine disk.':
-    '在 anclav → AI 代理中安装代理 CLI 并添加 API 密钥或登录。API 密钥只留在宿主机，不会写入机器磁盘。',
+  'Install your agent CLIs and add API keys or sign in under anclav → AI Agents. API keys stay on this computer and never touch the machine disk.':
+    '在 anclav → AI 代理中安装代理 CLI 并添加 API 密钥或登录。API 密钥只留在此电脑，不会写入机器磁盘。',
   'Click Open above, open Settings → Machines (or Add machine in the sidebar), and pick {host} from ~/.ssh/config, or run the CLI command above.':
     '点击上方的「打开」，打开 Settings → Machines（或侧边栏的 Add machine），从 ~/.ssh/config 选择 {host}，或运行上面的 CLI 命令。',
   'Open {path} on {host} (not Local). herdr keeps agent sessions running in the background over SSH.':
@@ -205,8 +205,8 @@ export const zhOverview: Record<string, string> = {
     '点击上方的「打开」，按 ⌘⇧P（或打开 Server Settings）→ Add SSH Server，从 ~/.ssh/config 选择 {host}。',
   'Open {path} on {host} (not Local), or run ssh {host} and start opencode inside {path}.':
     '在 {host}（不要选 Local）上打开 {path}，或运行 ssh {host} 并在 {path} 中启动 opencode。',
-  'OpenCode uses the models and config inside this machine while provider keys stay on the host. Any sign-in link opens in this profile\'s browser.':
-    'OpenCode 使用此机器内的模型和配置，提供商密钥则保留在宿主机上。所有登录链接都会在此配置的浏览器中打开。',
+  'OpenCode uses the models and config inside this machine while provider keys stay on this computer. Any sign-in link opens in this profile\'s browser.':
+    'OpenCode 使用此机器内的模型和配置，提供商密钥则保留在此电脑上。所有登录链接都会在此配置的浏览器中打开。',
   'Install Claude Code and sign in, or add an API key or custom endpoint, under anclav → AI Agents.':
     '在 anclav → AI 代理中安装 Claude Code 并登录，或添加 API 密钥或自定义端点。',
   'Click Open above, switch to the Code tab, and click the Environment selector below the prompt (Local) → Add SSH Connection.':
@@ -253,13 +253,8 @@ export const zhOverview: Record<string, string> = {
   'Direct': '直连',
   'Isolated': '已隔离',
   'Attention': '注意',
-  'VM isolated · Zero host leaks': '虚拟机已隔离 · 零主机泄漏',
-  'No internet access': '无互联网访问',
-  'Connects on start': '启动后连接',
   'Pinned exit mismatch': '固定出口不匹配',
-  '{cores} vCPU · {ram}': '{cores} vCPU · {ram}',
   'Synced folders': '同步文件夹',
-  'Passwords & 2FA': '密码与 2FA',
   'No saved items': '无已保存项',
   '{n} item|{n} items': '{n} 项',
   '{n} 2FA|{n} 2FA': '{n} 个 2FA',
@@ -271,24 +266,17 @@ export const zhOverview: Record<string, string> = {
   'Restart to enable': '重启以启用',
   'Unavailable on server': '服务器上不可用',
   'Page waiting': '有页面等待打开',
-  'No active ports': '无活动端口',
-  '{n} listening|{n} listening': '{n} 个监听中',
-  '{n} pinned|{n} pinned': '{n} 个已固定',
-  'Optional modules like AI Agents, Isolated Browser, Vault, and Device Identity are off.': '可选模块（AI 代理、隔离浏览器、保险库和设备身份）已关闭。',
+  'Optional modules like AI Agents, Browser, Vault, and Device Identity are off.': '可选模块（AI 代理、浏览器、保险库和设备身份）已关闭。',
   'Back to hub': '返回控制中心',
   'Expand': '展开',
-  'Dock as drawer': '收起为抽屉',
-  'Host build': '本机构建',
+  'Minimize': '最小化',
+  'Collapse to the side panel': '收回到侧边面板',
   'Profile settings': '配置设置',
   'No servers listening': '暂无监听中的服务',
   'Start a web server inside the machine and it appears here as a one-way 127.0.0.1 bridge.': '在机器内启动 Web 服务器后，它会作为单向 127.0.0.1 桥接显示在这里。',
-  '{n} checks · 0 leaks': '{n} 项检查 · 0 泄漏',
-  'Check host values': '检查主机信息',
   'Open Browser': '打开浏览器',
   'Customize hub': '自定义控制中心',
   'Customize hub…': '自定义控制中心…',
-  '1-click IDE & AI manager launch strip': 'IDE 与 AI 管理器一键启动栏',
-  'Synced folders and host build bridge': '同步文件夹与主机编译桥接',
   'Quick launch, Vault & session transfer bar': '快速启动、保险库与会话迁移栏',
   'Active module status list': '已启用模块的状态列表',
   'Saved proxies': '已保存的代理',
@@ -326,4 +314,5 @@ export const zhOverview: Record<string, string> = {
     '此配置尚未安装 {name} CLI。安装后即可直接在终端中启动。',
   'Could not check whether {name} CLI is installed in this profile.':
     '无法检查此配置是否已安装 {name} CLI。',
+  'Synced folders and the bridge to this computer': '同步文件夹和连接本机的桥',
 }

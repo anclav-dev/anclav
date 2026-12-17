@@ -5,6 +5,7 @@ use std::fmt;
 
 use anclav_domain::{Exit, ProxyCheck, ProxyId, ProxyKind, ProxyNames, ProxySecrets, SavedProxy};
 
+use crate::entry::BootEntry;
 use crate::ports::PortResult;
 
 /// Exclusive lock on the proxy library (`proxies.lock`), held until dropped.
@@ -93,6 +94,8 @@ pub struct BulkImportReport {
 pub trait ProxyStore {
     fn list(&self) -> PortResult<Vec<SavedProxy>>;
     fn load(&self, id: &ProxyId) -> PortResult<Option<SavedProxy>>;
+    /// The writes (`save`, `save_all`, `delete`) are made under [`ProxyStore::lock`]
+    /// only: the store checks the data's format there.
     fn save(&self, proxy: &SavedProxy) -> PortResult<()>;
     fn save_all(&self, proxies: &[SavedProxy]) -> PortResult<()>;
     fn delete(&self, id: &ProxyId) -> PortResult<()>;
@@ -106,10 +109,12 @@ pub trait ProxyVault {
     fn set(&self, id: &ProxyId, secrets: &ProxySecrets) -> PortResult<()>;
 }
 
-/// Bounded-parallel reachability and exit-location check for multiple proxies.
+/// Bounded-parallel reachability and exit-location check for multiple proxies,
+/// each asked through `entry` (ADR 0029), never from this computer while it is a hop.
 pub trait ProxyBatchCheck {
     fn check_many(
         &self,
+        entry: &BootEntry,
         proxies: &[(String, Exit)],
         on_result: &mut dyn FnMut(String, ProxyCheck),
     ) -> PortResult<Vec<(String, ProxyCheck)>>;

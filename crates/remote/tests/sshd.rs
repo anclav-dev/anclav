@@ -8,6 +8,7 @@
 mod support;
 
 use std::num::NonZeroU16;
+use std::time::{Duration, Instant};
 
 use anclav_app::{RemoteHost, Unreached};
 use anclav_domain::{
@@ -16,8 +17,11 @@ use anclav_domain::{
     part_scripts, probe, tarball_path,
 };
 use anclav_net::test_peer::TestPeer;
-use anclav_remote::SshRemote;
+use anclav_remote::{SshRemote, TooSlow};
 use support::{Socks, Sshd, free_port, pipe, user};
+
+/// What a command here may take: far more than any of them needs.
+const LIMIT: Duration = Duration::from_secs(60);
 
 struct World {
     dir: tempfile::TempDir,
@@ -103,13 +107,13 @@ fn a_key_from_memory_logs_in_and_a_server_without_kvm_says_so() {
         .unwrap()
         .expect("pinned at first connect");
     assert!(pinned.fingerprint.starts_with("SHA256:"), "{pinned:?}");
-    let ran = w.remote.exec(&s, "sh -s", probe(None).as_bytes()).unwrap();
+    let ran = w.remote.exec(&s, "sh -s", probe(None).as_bytes(), LIMIT).unwrap();
     assert_eq!(ran.code, Some(0), "{}", ran.stderr);
     let facts = ServerFacts::parse(&String::from_utf8_lossy(&ran.stdout));
     let problems = facts.problems();
     assert!(problems.contains(&ServerProblem::NoKvm), "{problems:?}");
     assert!(problems.contains(&ServerProblem::NotLinux), "{problems:?}");
-    let utc = w.remote.exec(&s, "sh -c 'echo $TZ'", b"").unwrap();
+    let utc = w.remote.exec(&s, "sh -c 'echo $TZ'", b"", LIMIT).unwrap();
     assert_eq!(
         String::from_utf8_lossy(&utc.stdout).trim(),
         "UTC",
@@ -119,12 +123,57 @@ fn a_key_from_memory_logs_in_and_a_server_without_kvm_says_so() {
 }
 
 #[test]
+fn a_connection_comes_back_after_the_temporary_folders_cleaner_took_the_keys_files() {
+    let Some(w) = world() else { return };
+    let s = server(&w, "00000000000000a2", PublicExit::System);
+    w.remote.connect(&s, &w.secrets).unwrap();
+    assert_eq!(w.remote.exec(&s, "true", b"", LIMIT).unwrap().code, Some(0));
+    // Weeks later: the cleaner removed the public key and the agent's socket,
+    // then the connection dropped (sleep, a network change).
+    let run = w.dir.path().join("r");
+    for gone in [format!("s-{}.pub", s.id), format!("s-{}.agent", s.id)] {
+        std::fs::remove_file(run.join(gone)).unwrap();
+    }
+    let exited = w.remote.call(&s, &["-O", "exit"]).command().output().unwrap();
+    assert!(exited.status.success());
+    let ran = w.remote.exec(&s, "echo back", b"", LIMIT).unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&ran.stdout).trim(),
+        "back",
+        "{}",
+        ran.stderr
+    );
+    assert!(run.join(format!("s-{}.pub", s.id)).exists());
+    w.remote.disconnect(&s.id).unwrap();
+}
+
+#[test]
+fn a_command_that_hangs_on_the_server_is_stopped_at_its_limit_and_the_next_one_runs() {
+    let Some(w) = world() else { return };
+    let s = server(&w, "00000000000000a2", PublicExit::System);
+    w.remote.connect(&s, &w.secrets).unwrap();
+    let t = Instant::now();
+    let limit = Duration::from_secs(2);
+    let e = w.remote.exec(&s, "sleep 120", b"", limit).unwrap_err();
+    // macOS has no `timeout`: this computer stops waiting, and says only that.
+    let slow = e
+        .downcast_ref::<TooSlow>()
+        .copied()
+        .map(|s| (s.limit, s.on_server));
+    assert_eq!(slow, Some((limit, false)), "{e}");
+    assert!(t.elapsed() < Duration::from_secs(20), "{:?}", t.elapsed());
+    let ran = w.remote.exec(&s, "echo after", b"", LIMIT).unwrap();
+    assert_eq!(String::from_utf8_lossy(&ran.stdout).trim(), "after");
+    w.remote.disconnect(&s.id).unwrap();
+}
+
+#[test]
 fn a_routed_server_is_reached_only_through_the_proxy_and_never_directly_after_it_drops() {
     let Some(w) = world() else { return };
     let proxy = Socks::start(w.sshd.port);
     let s = server(&w, "00000000000000b2", socks(proxy.port));
     w.remote.connect(&s, &w.secrets).unwrap();
-    let ran = w.remote.exec(&s, "echo through", b"").unwrap();
+    let ran = w.remote.exec(&s, "echo through", b"", LIMIT).unwrap();
     assert_eq!(String::from_utf8_lossy(&ran.stdout).trim(), "through");
     let through = proxy.upstream.load(std::sync::atomic::Ordering::SeqCst);
     assert!(through >= 1);
@@ -161,7 +210,7 @@ fn a_routed_server_is_reached_only_through_the_proxy_and_never_directly_after_it
     assert_eq!(&ping(&local_sock), b"ping");
     let exited = w.remote.call(&s, &["-O", "exit"]).command().output().unwrap();
     assert!(exited.status.success());
-    let ran = w.remote.exec(&s, "echo back", b"").unwrap();
+    let ran = w.remote.exec(&s, "echo back", b"", LIMIT).unwrap();
     assert_eq!(String::from_utf8_lossy(&ran.stdout).trim(), "back");
     assert_eq!(
         &ping(&local_sock),
@@ -176,7 +225,7 @@ fn a_routed_server_is_reached_only_through_the_proxy_and_never_directly_after_it
     );
 
     proxy.kill();
-    let failed = w.remote.exec(&s, "echo again", b"").unwrap_err();
+    let failed = w.remote.exec(&s, "echo again", b"", LIMIT).unwrap_err();
     assert_eq!(hop(&failed), ServerHop::Route, "{failed}");
     assert_eq!(
         w.sshd.connections(),
@@ -210,7 +259,7 @@ fn a_wireguard_routed_server_uses_in_tunnel_dns_and_fails_closed_when_dark() {
     // 1. SSH connects through the real WireGuard TestPeer using in-tunnel DNS
     // ("server.example.com" is never resolved via host DNS).
     w.remote.connect(&s, &secrets).unwrap();
-    let ran = w.remote.exec(&s, "echo through-wg", b"").unwrap();
+    let ran = w.remote.exec(&s, "echo through-wg", b"", LIMIT).unwrap();
     assert_eq!(String::from_utf8_lossy(&ran.stdout).trim(), "through-wg");
     let seen = peer.seen();
     assert!(
@@ -227,7 +276,7 @@ fn a_wireguard_routed_server_uses_in_tunnel_dns_and_fails_closed_when_dark() {
     // 2. Reconnecting after ControlMaster exits reuses the shared WgClient inside Relay.
     let exited = w.remote.call(&s, &["-O", "exit"]).command().output().unwrap();
     assert!(exited.status.success());
-    let ran = w.remote.exec(&s, "echo again-wg", b"").unwrap();
+    let ran = w.remote.exec(&s, "echo again-wg", b"", LIMIT).unwrap();
     assert_eq!(String::from_utf8_lossy(&ran.stdout).trim(), "again-wg");
     let after_reconnect = w.sshd.connections();
     assert!(after_reconnect > after_first);
@@ -237,7 +286,7 @@ fn a_wireguard_routed_server_uses_in_tunnel_dns_and_fails_closed_when_dark() {
     let exited = w.remote.call(&s, &["-O", "exit"]).command().output().unwrap();
     assert!(exited.status.success());
     peer.go_dark(true);
-    let live_failed = w.remote.exec(&s, "echo while-dark", b"").unwrap_err();
+    let live_failed = w.remote.exec(&s, "echo while-dark", b"", LIMIT).unwrap_err();
     assert_eq!(hop(&live_failed), ServerHop::Route, "{live_failed}");
     assert!(
         !live_failed.to_string().to_ascii_lowercase().contains("proxy"),
@@ -307,7 +356,7 @@ fn the_remote_part_goes_up_checked_unpacks_and_is_not_sent_twice() {
     let (tarball, sha) = test_part(place.path(), version.as_str());
     w.remote.connect(&s, &w.secrets).unwrap();
     let sh = |script: String| {
-        let ran = w.remote.exec(&s, "sh -s", script.as_bytes()).unwrap();
+        let ran = w.remote.exec(&s, "sh -s", script.as_bytes(), LIMIT).unwrap();
         assert_eq!(ran.code, Some(0), "{}", ran.stderr);
         String::from_utf8_lossy(&ran.stdout).into_owned()
     };

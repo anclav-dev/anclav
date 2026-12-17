@@ -17,8 +17,10 @@ mod resolve_place;
 mod resolve_system;
 mod settings;
 mod systems;
+mod tab_list;
 mod tab_sleeper;
 mod tables;
+mod tabs;
 mod webgl;
 mod xpi;
 
@@ -30,7 +32,8 @@ use crate::files::{FileError, GuestPath};
 pub use addons::{
     ADDON_BYTES_MAX, ADDON_CHUNK_BYTES, ADDON_FILES_MAX, ADDON_UNPACKED_MAX, ADDONS_MAX, AddonAnswer,
     AddonAsk, AddonError, AddonId, AddonManifest, BROWSER_ADDONS_DIR, BUNDLED_UBLOCK_DIR, BrowserAddon,
-    is_sha256_hex, parse_amo_slug, parse_manifest, sha256_hex, validate_archive_entry_path,
+    is_sha256_hex, manifest_gecko_id, parse_amo_slug, parse_manifest, sha256_hex,
+    validate_archive_entry_path,
 };
 pub use cookie_bundle::{
     BrowserDeviceSnapshot, COOKIE_DOMAINS_SUMMARY_MAX, CookieDomainCount, CookieExportFormat,
@@ -46,7 +49,9 @@ pub use cookies::{
 pub use data::{ClearKind, DataAnswer, DataAsk, DataRefusal};
 pub use fonts::{FontStatus, font_families, shown_on};
 pub use geometry::{Density, Desktop, Geometry};
-pub use persona::{BrowserChange, BrowserPersona, PersonaError, SCREENS, ScreenError, screens_of};
+pub use persona::{
+    BrowserChange, BrowserPersona, PERSONA_RESOLVER, PersonaError, SCREENS, ScreenError, screens_of,
+};
 pub use place::{
     GEO_JITTER_MAX_KM, jitter_place, place_for_country, primary_locale_for_country,
     primary_timezone_for_country,
@@ -57,11 +62,19 @@ pub use settings::{
     Languages, MEDIA_MAX, Media, Noise, NoisePreset, START_PAGES_MAX, Setting, SettingError, Voices,
     WebGlPair, WebRtc,
 };
+pub use tab_list::{
+    TAB_LIST_FILES, TAB_LIST_HOST, TAB_LIST_HOST_DIRS, TAB_LIST_HOST_FILE, TAB_LIST_HOST_PATH, TAB_LIST_ID,
+    TAB_LIST_REL_DIR, tab_list_background_js, tab_list_host_json, tab_list_manifest_json,
+};
 pub use tab_sleeper::{
-    DISCARDED_TAB_USER_CHROME_CSS, TAB_SLEEPER_REL_DIR, TAB_SLEEPER_USER_CHROME_PREF,
-    tab_sleeper_background_js, tab_sleeper_manifest_json,
+    DISCARDED_TAB_USER_CHROME_CSS, LEGACY_TAB_SLEEPER_REL_DIR, TAB_SLEEPER_FILES, TAB_SLEEPER_REL_DIR,
+    TAB_SLEEPER_USER_CHROME_PREF, tab_sleeper_background_js, tab_sleeper_manifest_json,
 };
 pub use tables::{WEBGL_PAIRS, webgl_pairs, zone_place};
+pub use tabs::{
+    BrowserTab, BrowserTabs, ICON_KEY_LEN, IconKey, SentTab, TAB_ICON_MAX, TAB_ICONS_MAX, TAB_TITLE_MAX,
+    TAB_URL_MAX, TABS_MAX, TABS_TOTAL_MAX, TabIcon, TabIconError, TabsReceiver, TabsSender, TabsUpdate,
+};
 pub use xpi::{extract_xpi, inspect_xpi};
 
 #[derive(Debug, Error, PartialEq, Eq)]

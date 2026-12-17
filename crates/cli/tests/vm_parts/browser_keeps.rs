@@ -125,11 +125,13 @@ fn both_tabs_kept(e: &Anclav, when: &str) -> String {
 }
 
 /// The browser opened again (`browser keep-test`, then `more`) right after it
-/// quit: both tabs it brings back load from the site, which finds what it kept.
+/// quit: the tab it shows loads from the site, which finds what it kept. The
+/// others it brings back load when chosen (restore on demand, which keeps its
+/// memory low); `both_tabs_kept` shows they are there.
 fn tabs_come_back(e: &Anclav, site: &support::Site, more: &[&str], when: &str) {
     let from = site.posted.all().len();
     e.ok(&[&["browser", "keep-test"], more].concat());
-    let got = loaded(site, from, &["keep", "other.example"], when);
+    let got = loaded(site, from, &["keep"], when);
     let kept = &got[0];
     assert_eq!(
         (&kept["cookie"], &kept["ls"], &kept["idb"]),

@@ -237,7 +237,7 @@ describe('Wave 1 audit regression fixes', () => {
         components: [],
         browserCap: 'notInstalled',
       }))
-      return h(ModulesSection, { profile, onChange: setProfile, onResources: () => {}, initialFocus: 'browser' })
+      return h(ModulesSection, { profile, onChange: setProfile, onResources: () => {}, module: 'browser' })
     }
 
     renderUi(h(DirectModulesHarness))
@@ -305,9 +305,9 @@ describe('Wave 1 audit regression fixes', () => {
 
     await userClick(screen.getByRole('button', { name: 'Customize modules' }))
     assert.equal(screen.getByRole('switch', { name: 'AI Agents' }).getAttribute('aria-checked'), 'true')
-    assert.equal(screen.getByRole('switch', { name: 'Isolated Browser' }).getAttribute('aria-checked'), 'true')
-    assert.equal(screen.getByRole('switch', { name: 'Isolated Browser' }).getAttribute('aria-disabled'), null)
-    assert.equal(screen.queryByRole('switch', { name: 'Device Identity' }), null)
+    assert.equal(screen.getByRole('switch', { name: 'Browser' }).getAttribute('aria-checked'), 'true')
+    assert.equal(screen.getByRole('switch', { name: 'Browser' }).getAttribute('aria-disabled'), null)
+    assert.equal(screen.queryByRole('switch', { name: 'Device' }), null)
     assert.ok(screen.getByRole('switch', { name: 'Vault' }))
 
     await userClick(screen.getByRole('button', { name: 'Templates' }))

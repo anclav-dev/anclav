@@ -27,8 +27,9 @@ export const koErrors: Record<string, string> = {
   'The machine is stopped: start it first.': '머신이 중지되어 있습니다. 먼저 시작하세요.',
   'The machine did not answer in time.': '머신이 제시간에 응답하지 않았습니다.',
   'The machine is already starting or stopping.': '머신이 이미 시작 중이거나 중지 중입니다.',
-  'The machine was started by an older version of anclav: restart it.':
-    '이전 버전의 anclav로 시작된 머신입니다. 재시작하세요.',
+  'The machine takes this change only when it starts again. Nothing was changed.': '이 변경은 머신이 다시 시작될 때만 적용됩니다. 아무것도 바뀌지 않았습니다.',
+  'The machine was started by an older version of anclav: it can do this once it starts again (on a server, once its server part is updated in Settings → Servers).':
+    '이 머신은 이전 버전의 anclav로 시작되었습니다. 다시 시작하면 이 작업을 할 수 있습니다(서버에서는 설정 → 서버에서 서버 구성 요소를 업데이트한 뒤).',
   'The browser is not installed in this profile: install it in its Browser tab.':
     '이 프로필에 브라우저가 설치되어 있지 않습니다. 브라우저 탭에서 설치하세요.',
   'The machine started without the browser: restart it to use the browser.':
@@ -40,6 +41,14 @@ export const koErrors: Record<string, string> = {
   'The machine did not start.': '머신이 시작되지 않았습니다.',
   'The last sync of {projects} did not finish: its newest changes are only on the machine’s disk. Start and stop the machine to sync them.':
     '{projects}의 마지막 동기화가 완료되지 않았습니다. 최신 변경 사항은 머신 디스크에만 있습니다. 머신을 시작했다가 중지하여 동기화하세요.',
+  'anclav cannot tell whether this profile’s last project sync finished: its disk is encrypted and locked. Start the machine and stop it to sync, then delete it. To delete it anyway, run «anclav rm {id} --force» in a terminal: changes not yet synced to this computer are lost.':
+    '이 프로필의 디스크가 암호화되어 잠겨 있어 마지막 프로젝트 동기화가 끝났는지 anclav가 알 수 없습니다. 머신을 시작했다가 중지해 동기화한 뒤 삭제하세요. 그래도 삭제하려면 터미널에서 «anclav rm {id} --force»를 실행하세요. 이 컴퓨터로 아직 동기화되지 않은 변경 사항은 사라집니다.',
+  'This data was changed by a newer anclav (data format {format}; this one knows up to {own}), so nothing was changed. Update anclav. To go back to this version on purpose, run «anclav doctor --downgrade-data» in a terminal: what only the newer version knows is then lost.':
+    '이 데이터는 더 새로운 anclav가 변경했습니다(데이터 형식 {format}, 이 버전은 {own}까지 지원). 그래서 아무것도 변경하지 않았습니다. anclav를 업데이트하세요. 이 버전으로 일부러 되돌리려면 터미널에서 «anclav doctor --downgrade-data»를 실행하세요. 새 버전만 아는 내용은 사라집니다.',
+  'anclav cannot read its settings file ({file}), so machines are not started and their routes are not checked. Fix the file (a copy is kept beside it), or update anclav if a newer version wrote it. Removing it instead turns the global entry hop and every other setting back to the defaults.':
+    'anclav가 설정 파일({file})을 읽을 수 없어 머신을 시작하지 않고 경로도 확인하지 않습니다. 파일을 고치거나(옆에 사본이 보관됨), 더 새로운 버전이 쓴 경우 anclav를 업데이트하세요. 대신 파일을 삭제하면 전역 진입 홉과 다른 모든 설정이 기본값으로 돌아갑니다.',
+  'Another anclav is moving your secrets or changing how they are kept. Try again when it finishes.':
+    '다른 anclav 프로세스가 비밀 정보를 옮기거나 보관 방식을 바꾸고 있습니다. 끝난 뒤 다시 시도하세요.',
   'Some profile folders cannot be read ({folders}), so nothing was removed.':
     '일부 프로필 폴더({folders})를 읽을 수 없어 아무것도 제거하지 않았습니다.',
   'There is no project «{name}» any more.': '프로젝트 “{name}”이(가) 더 이상 존재하지 않습니다.',
@@ -123,6 +132,36 @@ export const koErrors: Record<string, string> = {
   'The sync cannot reach the machine; it tries again.': '동기화가 머신에 연결할 수 없어 다시 시도합니다.',
   'The sync with the machine broke off; it tries again.': '머신과의 동기화가 끊어져 다시 시도합니다.',
   'The sync stopped working. Restart the machine.': '동기화가 작동하지 않습니다. 머신을 재시작하세요.',
+  'The project folder on this computer is missing or empty: nothing is synced, and nothing in the machine is deleted, until it is back.':
+    '이 컴퓨터의 프로젝트 폴더가 없거나 비어 있습니다. 돌아올 때까지 아무것도 동기화되지 않고 머신의 파일도 삭제되지 않습니다.',
+  'Another folder, without most of the project’s files, is where the project folder was on this computer: nothing is synced, and nothing in the machine is deleted, until the project folder is back.':
+    '이 컴퓨터에서 프로젝트 폴더가 있던 자리에 프로젝트 파일 대부분이 없는 다른 폴더가 있습니다. 프로젝트 폴더가 돌아올 때까지 아무것도 동기화되지 않고 머신의 파일도 삭제되지 않습니다.',
+  '«{path}» from this computer is not in the machine yet, so the git objects it replaces are kept there until it is.':
+    '이 컴퓨터의 «{path}»이(가) 아직 머신에 없어서, 그것이 대체하는 git 객체는 도착할 때까지 머신에 남습니다.',
+  '«{path}» from the machine is not on this computer yet, so the git objects it replaces are kept here until it is.':
+    '머신의 «{path}»이(가) 아직 이 컴퓨터에 없어서, 그것이 대체하는 git 객체는 도착할 때까지 이 컴퓨터에 남습니다.',
+  '{n} file deleted on this computer is not deleted in the machine yet: so much at once may be a folder not fully there. If it stays deleted for 10 minutes, the machine follows.|{n} files deleted on this computer are not deleted in the machine yet: so many at once may be a folder not fully there. If they stay deleted for 10 minutes, the machine follows.':
+    '이 컴퓨터에서 삭제한 파일 {n}개가 아직 머신에서는 삭제되지 않았습니다. 한 번에 이렇게 많으면 폴더가 다 보이지 않는 것일 수 있습니다. 10분 동안 삭제된 상태로 남으면 머신도 따라갑니다.',
+  '{n} file the machine deleted is not deleted on this computer yet: so much at once may be a project being cloned again. If it stays deleted for 10 minutes, this computer follows, keeping a copy in the project’s recovery folder.|{n} files the machine deleted are not deleted on this computer yet: so many at once may be a project being cloned again. If they stay deleted for 10 minutes, this computer follows, keeping copies in the project’s recovery folder.':
+    '머신이 삭제한 파일 {n}개가 아직 이 컴퓨터에서는 삭제되지 않았습니다. 한 번에 이렇게 많으면 프로젝트를 다시 클론하는 중일 수 있습니다. 10분 동안 삭제된 상태로 남으면 이 컴퓨터도 따라가며, 사본은 프로젝트의 복구 폴더에 남습니다.',
+  '«{path}» could not be synced: the machine’s disk is full. It is tried again later.':
+    '«{path}»을(를) 동기화하지 못했습니다: 머신의 디스크가 가득 찼습니다. 나중에 다시 시도합니다.',
+  '«{path}» could not be synced: this computer’s disk is full. It is tried again later.':
+    '«{path}»을(를) 동기화하지 못했습니다: 이 컴퓨터의 디스크가 가득 찼습니다. 나중에 다시 시도합니다.',
+  '«{path}» could not be synced: its name is too long for the machine. Rename it on this computer.':
+    '«{path}»을(를) 동기화하지 못했습니다: 이름이 머신에 비해 너무 깁니다. 이 컴퓨터에서 이름을 바꾸세요.',
+  '«{path}» could not be synced: its name is too long for this computer. Rename it in the machine.':
+    '«{path}»을(를) 동기화하지 못했습니다: 이름이 이 컴퓨터에 비해 너무 깁니다. 머신에서 이름을 바꾸세요.',
+  '«{path}» could not be synced: the machine may not write there.':
+    '«{path}»을(를) 동기화하지 못했습니다: 머신이 그 위치에 쓸 수 없습니다.',
+  '«{path}» could not be synced: this computer does not allow writing there.':
+    '«{path}»을(를) 동기화하지 못했습니다: 이 컴퓨터가 그 위치에 쓰기를 허용하지 않습니다.',
+  '«{path}» was not deleted or replaced on this computer: the copies kept of what the machine changed in the last day are full. Look at them in the project’s recovery folder.':
+    '«{path}»이(가) 이 컴퓨터에서 삭제되거나 교체되지 않았습니다: 머신이 지난 하루 동안 바꾼 것의 사본 공간이 가득 찼습니다. 프로젝트의 복구 폴더에서 확인하세요.',
+  '«{path}» was not deleted or replaced on this computer: it is larger than the copies kept of what the machine changes may be, so it could not be kept. If that is what you meant, delete or replace it on this computer yourself.':
+    '«{path}»이(가) 이 컴퓨터에서 삭제되거나 교체되지 않았습니다: 머신이 바꾸는 것의 사본이 차지할 수 있는 공간보다 커서 사본을 남길 수 없습니다. 의도한 것이라면 이 컴퓨터에서 직접 삭제하거나 교체하세요.',
+  '«{path}» could not be synced; it is tried again later.':
+    '«{path}»을(를) 동기화하지 못했습니다. 나중에 다시 시도합니다.',
   'Your account on this computer could not be read, so nothing is synced.':
     '이 컴퓨터의 사용자 계정을 읽을 수 없어 동기화되지 않습니다.',
   'A name is 1–32 lower-case letters, digits and «-», starting with a letter.':
@@ -167,9 +206,9 @@ export const koErrors: Record<string, string> = {
   'You can keep at most {max} templates.': '템플릿은 최대 {max}개까지 저장할 수 있습니다.',
   'The pinned IP must be a valid IPv4 or IPv6 address.': '고정할 IP는 유효한 IPv4 또는 IPv6 주소여야 합니다.',
   'The pinned country must be a two-letter country code.': '고정할 국가는 두 글자 국가 코드여야 합니다.',
-  'The host build trust digest must be 64 lowercase hexadecimal characters.': '호스트 빌드 신뢰 다이제스트는 64자의 소문자 16진수여야 합니다.',
+  'The computer bridge trust digest must be 64 lowercase hexadecimal characters.': '컴퓨터 브리지 신뢰 다이제스트는 64자의 소문자 16진수여야 합니다.',
   'Build scripts changed since the last scan. Review the updated scripts and approve again.': '마지막 스캔 이후 빌드 스크립트가 변경되었습니다. 업데이트된 스크립트를 확인한 뒤 다시 승인하세요.',
-  'The build tool «{tool}» is not supported.': '빌드 도구 «{tool}»은(는) 지원되지 않습니다.',
+  '«{tool}» is not a program name.': '«{tool}»은(는) 프로그램 이름이 아닙니다.',
   'The target address must be an http or https address.': '대상 주소는 http 또는 https 주소여야 합니다.',
   'Too many cookies in the session transfer.': '세션 전송에 포함된 쿠키가 너무 많습니다.',
   'The session transfer payload is too large.': '세션 전송 데이터가 너무 큽니다.',
@@ -198,12 +237,12 @@ export const koErrors: Record<string, string> = {
     '“{name}”에 anclav 사용자를 만들 수 없습니다.',
   'The project contains a symlink pointing outside the project folder. Remove or replace it, then try again.':
     '프로젝트에 프로젝트 폴더 외부를 가리키는 심볼릭 링크가 포함되어 있습니다. 제거하거나 교체한 뒤 다시 시도하세요.',
-  'The project contains a hard-linked file, which cannot be approved for host builds. Replace it with a regular copy, then try again.':
-    '프로젝트에 하드 링크된 파일이 포함되어 있어 호스트 빌드로 승인할 수 없습니다. 일반 복사본으로 교체한 뒤 다시 시도하세요.',
+  'The project contains a hard-linked file, which cannot be approved for the computer bridge. Replace it with a regular copy, then try again.':
+    '프로젝트에 하드 링크된 파일이 포함되어 있어 컴퓨터 브리지로 승인할 수 없습니다. 일반 복사본으로 교체한 뒤 다시 시도하세요.',
   'The project contains a special file such as a socket or device node. Remove it from the project folder, then try again.':
     '프로젝트에 소켓이나 장치 노드 같은 특수 파일이 포함되어 있습니다. 프로젝트 폴더에서 제거한 뒤 다시 시도하세요.',
-  'The project folder path is not valid for host builds. Re-add the project folder and try again.':
-    '프로젝트 폴더 경로가 호스트 빌드에 유효하지 않습니다. 프로젝트 폴더를 다시 추가한 뒤 시도하세요.',
+  'The project folder path is not valid for the computer bridge. Re-add the project folder and try again.':
+    '프로젝트 폴더 경로가 컴퓨터 브리지에 유효하지 않습니다. 프로젝트 폴더를 다시 추가한 뒤 시도하세요.',
   'The project’s build scripts could not be read. Check that the project folder exists and is accessible, then try again.':
     '프로젝트의 빌드 스크립트를 읽을 수 없습니다. 프로젝트 폴더가 존재하고 접근 가능한지 확인한 뒤 다시 시도하세요.',
   'This external app is not supported.': '지원되지 않는 외부 앱입니다.',
@@ -211,6 +250,12 @@ export const koErrors: Record<string, string> = {
   'The folder path inside the machine is not valid.': '머신 내부의 폴더 경로가 올바르지 않습니다.',
   'Move anclav.app to Applications before connecting external apps over SSH.':
     '외부 앱을 SSH로 연결하기 전에 anclav.app을 응용 프로그램 폴더로 옮기세요.',
+  'Move the anclav AppImage to a folder of your own before connecting other apps.':
+    '다른 앱을 연결하기 전에 anclav AppImage를 본인 전용 폴더로 옮기세요.',
+  'Start anclav from its AppImage file before connecting other apps.':
+    '다른 앱을 연결하기 전에 AppImage 파일에서 anclav를 실행하세요.',
+  'anclav could not write its launcher in its data folder. Make sure the folder can be written, then restart anclav.':
+    'anclav가 데이터 폴더에 실행기를 쓰지 못했습니다. 폴더에 쓸 수 있는지 확인한 뒤 anclav를 다시 시작하세요.',
   'Could not open {name}.': '{name}을(를) 열 수 없습니다.',
   'Could not open the external app.': '외부 앱을 열 수 없습니다.',
   'A Hardware ID is a 32-bit hex value whose architecture digit is f, such as 0x413fd0c1.': '하드웨어 ID는 아키텍처 자릿수가 f인 32비트 16진수 값입니다(예: 0x413fd0c1).',
@@ -219,9 +264,10 @@ export const koErrors: Record<string, string> = {
   'This machine’s VM runtime has no Browser component: import the new VM runtime in Settings → Machines, then restart the machine.': '이 머신의 VM 런타임에는 브라우저 구성 요소가 없습니다. 설정 → 머신에서 새 VM 런타임을 가져온 뒤 머신을 재시작하세요.',
   'The downloaded VM runtime failed its check and was not used. Try again later.': '다운로드한 VM 런타임이 검증에 실패하여 사용되지 않았습니다. 나중에 다시 시도하세요.',
   'Not enough free disk space for the VM runtime: {need} needed, {free} free.': 'VM 런타임을 위한 디스크 여유 공간이 부족합니다(필요: {need}, 여유: {free}).',
-  'Isolated Browser releases could not be found on GitHub.': 'GitHub에서 격리된 브라우저 릴리스를 찾을 수 없습니다.',
-  'The Isolated Browser download exceeded the allowed size limit.': '격리된 브라우저 다운로드가 허용된 크기 제한을 초과했습니다.',
-  'The downloaded Isolated Browser package failed its checksum check and was not used.': '다운로드한 격리된 브라우저 패키지가 체크섬 검증에 실패하여 사용되지 않았습니다.',
-  'The downloaded Isolated Browser file is not a valid archive.': '다운로드한 격리된 브라우저 파일은 올바른 아카이브가 아닙니다.',
+  'Browser releases could not be found on GitHub.': 'GitHub에서 브라우저 릴리스를 찾을 수 없습니다.',
+  'The browser download exceeded the allowed size limit.': '브라우저 다운로드가 허용된 크기 제한을 초과했습니다.',
+  'The downloaded browser package failed its checksum check and was not used.': '다운로드한 브라우저 패키지가 체크섬 검증에 실패하여 사용되지 않았습니다.',
+  'The downloaded browser file is not a valid archive.': '다운로드한 브라우저 파일은 올바른 아카이브가 아닙니다.',
   'This name belongs to a provider or an AI agent: choose another.': '이 이름은 공급자 또는 AI 에이전트가 사용 중입니다. 다른 이름을 선택하세요.',
+  '{folder} holds files already: choose another place.': '{folder}에 이미 파일이 있습니다. 다른 위치를 선택하세요.',
 }

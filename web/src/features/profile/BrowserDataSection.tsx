@@ -3,7 +3,7 @@
    fingerprint alignment, host-side browser & device fingerprint copy (works
    even while stopped), data clearing, and the fingerprint check page. */
 import { useEffect, useState, type ReactNode } from 'react'
-import { CookieIcon, CopyIcon, DatabaseIcon, EraserIcon, PlayIcon, ScanSearchIcon } from 'lucide-react'
+import { CookieIcon, CopyIcon, DatabaseIcon, EraserIcon, ScanSearchIcon } from 'lucide-react'
 
 import {
   api, type BrowserSettingsView, type ClearKind, type CookieImportPreview,
@@ -17,16 +17,17 @@ import { showError } from '~/shared/ui/error-toast'
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from '~/shared/ui/menu'
 import { SettingsRow, SettingsSection } from '~/shared/ui/settings/settings-layout'
 import { Spinner } from '~/shared/ui/spinner'
+import { StartButton } from '~/shared/ui/start-button'
 import { showToast } from '~/shared/ui/toast'
 
 import { CookieExportDialog } from './CookieExportDialog'
 import { CookieImportDialog } from './CookieImportDialog'
 
-const CLEAR: { kinds: ClearKind[]; label: () => string }[] = [
-  { kinds: ['cookies'], label: () => t('Cookies') },
-  { kinds: ['cache'], label: () => t('Cache') },
-  { kinds: ['site_data'], label: () => t('Site data') },
-  { kinds: ['history'], label: () => t('History and tabs') },
+const CLEAR: { kinds: ClearKind[]; label: () => string; hint: () => string }[] = [
+  { kinds: ['cookies'], label: () => t('Cookies'), hint: () => t('Signs you out of sites') },
+  { kinds: ['cache'], label: () => t('Cache'), hint: () => t('Saved copies of pages; sign-ins stay') },
+  { kinds: ['site_data'], label: () => t('Site data'), hint: () => t('What sites keep besides cookies, such as settings') },
+  { kinds: ['history'], label: () => t('History and tabs'), hint: () => t('Visited pages and the tabs that are open') },
 ]
 
 function useLiveBrowserRunning(id: string, initial: boolean): boolean {
@@ -91,10 +92,9 @@ export function BrowserDataSection({ id, running, browserRunning, onView }: {
       title={t('Data')}
       icon={<DatabaseIcon aria-hidden />}
       headerAction={!running ? (
-        <Button size="xs" variant="outline" disabled={starting} onClick={startMachine}>
-          {starting ? <Spinner /> : <PlayIcon aria-hidden />}
+        <StartButton size="xs" variant="outline" busy={starting} disabled={starting} onClick={startMachine}>
           {t('Start machine')}
-        </Button>
+        </StartButton>
       ) : undefined}
     >
       <SettingsRow
@@ -174,7 +174,7 @@ function ClearDataMenu({ disabled, spinner, onPick }: {
       </MenuTrigger>
       <MenuPopup align="end">
         {CLEAR.map(c => (
-          <MenuItem key={c.kinds[0]} onClick={() => onPick({ kinds: c.kinds, label: c.label() })}>
+          <MenuItem key={c.kinds[0]} hint={c.hint()} onClick={() => onPick({ kinds: c.kinds, label: c.label() })}>
             {c.label()}
           </MenuItem>
         ))}

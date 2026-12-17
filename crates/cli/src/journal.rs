@@ -2,7 +2,7 @@
 //! 0025), one line each; `--entry N` one with its bodies as JSON; `--clear`;
 //! `--set on|off|keep` the settings for the next start.
 
-use anclav_domain::{JournalSettings, ProfileId};
+use anclav_domain::{JournalSettings, ProfileId, shown};
 use anyhow::{Result, bail};
 use clap::Args;
 
@@ -80,23 +80,6 @@ pub fn run(ctx: &Ctx, a: &JournalArgs) -> Result<()> {
         );
     }
     Ok(())
-}
-
-/// Text from the machine as a terminal may show it: control characters (an
-/// escape sequence a request carried) and bidirectional marks written out,
-/// never sent to the terminal.
-fn shown(text: &str) -> String {
-    text.chars()
-        .flat_map(|c| {
-            let written = c.is_control() || matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}');
-            let s: String = if written {
-                c.escape_unicode().collect()
-            } else {
-                c.to_string()
-            };
-            s.chars().collect::<Vec<_>>()
-        })
-        .collect()
 }
 
 #[cfg(test)]

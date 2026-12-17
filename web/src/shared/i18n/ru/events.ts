@@ -14,6 +14,8 @@ export const ruEvents: Record<string, string> = {
   'Machine started from the command line': 'Машина запущена из командной строки',
   'Machine stopped': 'Машина остановлена',
   'Machine stopped: nothing in it was used for a while': 'Машина остановлена: ею давно не пользовались',
+  'Machine stopped due to low battery': 'Машина остановлена из-за низкого заряда батареи',
+  'Machine stopped due to low battery ({percent}%)': 'Машина остановлена из-за низкого заряда батареи ({percent}%)',
   'Machine stopped after a crash': 'Машина остановлена после сбоя',
   'Machine stopped from the command line or from inside': 'Машина остановлена из командной строки или изнутри',
   'Machine restarted': 'Машина перезапущена',

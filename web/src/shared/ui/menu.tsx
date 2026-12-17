@@ -1,12 +1,12 @@
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
-import { CheckIcon, ChevronRightIcon, SearchIcon } from "lucide-react";
+import { CheckIcon, ChevronRightIcon } from "lucide-react";
 import type * as React from "react";
 import { cn } from '~/shared/lib/cn';
 import { buttonVariants } from "./button";
 import { switchThumbClassName, switchTrackClassName } from "./switch";
 import { renderClosingPositioner } from "./closing-positioner";
-import { Input, type InputProps } from "./input";
-import { Spinner } from "./spinner";
+import { withHint } from "./hint";
+import { MenuSearchInput } from "./menu-search-input";
 
 const Menu = MenuPrimitive.Root;
 
@@ -70,60 +70,28 @@ function MenuPopup({
   );
 }
 
-/** A menu's filter field, drawn like `ComboboxSearchInput` so every searchable popup matches. */
-function MenuSearchInput({
-  busy = false,
-  onKeyDown,
-  ...props
-}: Omit<InputProps, "className" | "size" | "unstyled" | "nativeInput"> & { busy?: boolean }) {
-  return (
-    <div className="min-w-0 shrink-0 px-2 pt-1.5 pb-1">
-      <div className="relative -translate-y-px border-b border-border/60 pb-1.5 transition-colors focus-within:border-foreground/50">
-        {busy ? (
-          <Spinner
-            aria-hidden="true"
-            size="md"
-            tone="muted"
-            className="pointer-events-none absolute top-1.5 left-0"
-          />
-        ) : (
-          <SearchIcon
-            aria-hidden="true"
-            className="pointer-events-none absolute top-1.5 left-0 size-4 shrink-0 text-muted-foreground/60"
-          />
-        )}
-        <Input
-          {...props}
-          className="rounded-none bg-transparent text-sm [&_input]:ps-5 [&_input]:font-sans"
-          size="sm"
-          unstyled
-          onKeyDown={(event) => {
-            // Menu typeahead would otherwise take the letters; arrows still reach the items.
-            if (event.key !== "ArrowDown" && event.key !== "Escape") event.stopPropagation();
-            onKeyDown?.(event);
-          }}
-        />
-      </div>
-    </div>
-  );
-}
-
 function MenuGroup(props: MenuPrimitive.Group.Props) {
   return <MenuPrimitive.Group data-slot="menu-group" {...props} />;
 }
+
+/** A row's `hint` (what it does, when its words do not say it) opens to the
+ *  side of the menu, never over the next row. */
+type Hinted = { hint?: React.ReactNode };
+const ROW_HINT = { side: "inline-end", align: "center" } as const;
 
 function MenuItem({
   className,
   inset,
   density = "default",
   variant = "default",
+  hint,
   ...props
-}: MenuPrimitive.Item.Props & {
+}: MenuPrimitive.Item.Props & Hinted & {
   inset?: boolean;
   density?: "default" | "touch";
   variant?: "default" | "destructive" | "ghost";
 }) {
-  return (
+  return withHint(
     <MenuPrimitive.Item
       className={cn(
         "[&>svg]:-mx-0.5 flex min-h-8 cursor-pointer select-none items-center gap-2 rounded-sm px-2 py-1 text-base text-foreground outline-none data-disabled:pointer-events-none data-disabled:cursor-not-allowed data-highlighted:bg-accent data-inset:ps-8 data-[variant=destructive]:text-destructive-foreground data-highlighted:text-accent-foreground data-disabled:opacity-64 sm:min-h-7 sm:text-sm [&>svg:not([class*='opacity-'])]:opacity-80 [&>svg:not([class*='size-'])]:size-4.5 sm:[&>svg:not([class*='size-'])]:size-4 [&>svg:not([class*='text-'])]:text-muted-foreground data-[variant=destructive]:[&>svg:not([class*='text-'])]:text-current [&>svg]:pointer-events-none [&>svg]:shrink-0",
@@ -134,6 +102,8 @@ function MenuItem({
             className: "h-auto min-h-7 w-full sm:text-xs",
           }),
         density === "touch" && "min-h-10 sm:min-h-10",
+        // A disabled row with a hint still takes the pointer: its hint says why.
+        hint ? "data-disabled:pointer-events-auto" : null,
         className,
       )}
       data-density={density}
@@ -141,7 +111,8 @@ function MenuItem({
       data-slot="menu-item"
       data-variant={variant}
       {...props}
-    />
+    />,
+    hint, ROW_HINT,
   );
 }
 
@@ -163,13 +134,14 @@ function MenuCheckboxItem({
   children,
   checked,
   variant = "default",
+  hint,
   ...props
-}: MenuPrimitive.CheckboxItem.Props & {
+}: MenuPrimitive.CheckboxItem.Props & Hinted & {
   /** `default` — a check at the row's right end when on, as every chosen
    *  row in a popup; `switch` — a small switch there. */
   variant?: "default" | "switch";
 }) {
-  return (
+  return withHint(
     <MenuPrimitive.CheckboxItem
       checked={checked}
       className={cn(
@@ -203,7 +175,8 @@ function MenuCheckboxItem({
           </MenuPrimitive.CheckboxItemIndicator>
         </>
       )}
-    </MenuPrimitive.CheckboxItem>
+    </MenuPrimitive.CheckboxItem>,
+    hint, ROW_HINT,
   );
 }
 
@@ -215,11 +188,12 @@ function MenuRadioItem({
   className,
   children,
   hideIndicator = false,
+  hint,
   ...props
-}: MenuPrimitive.RadioItem.Props & {
+}: MenuPrimitive.RadioItem.Props & Hinted & {
   hideIndicator?: boolean;
 }) {
-  return (
+  return withHint(
     <MenuPrimitive.RadioItem
       className={cn(
         "flex min-h-8 in-data-[side=none]:min-w-[calc(var(--anchor-width)+1.25rem)] cursor-pointer items-center gap-2 rounded-sm px-2 py-1 text-base text-foreground outline-none data-disabled:pointer-events-none data-disabled:cursor-not-allowed data-highlighted:bg-accent data-highlighted:text-accent-foreground data-disabled:opacity-64 sm:min-h-7 sm:text-sm [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0",
@@ -234,7 +208,8 @@ function MenuRadioItem({
           <MenuRadioItemIndicator />
         </span>
       )}
-    </MenuPrimitive.RadioItem>
+    </MenuPrimitive.RadioItem>,
+    hint, ROW_HINT,
   );
 }
 

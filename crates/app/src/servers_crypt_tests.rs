@@ -130,6 +130,18 @@ fn failed_encrypted_profile_creation_cleans_up_vault_key() {
         fn lock(&self, id: &anclav_domain::ProfileId) -> PortResult<crate::ports::ProfileLock> {
             self.0.lock(id)
         }
+        fn try_lock(&self, id: &anclav_domain::ProfileId) -> PortResult<Option<crate::ports::ProfileLock>> {
+            self.0.try_lock(id)
+        }
+        fn machine_lock(&self, id: &anclav_domain::ProfileId) -> PortResult<crate::ports::ProfileLock> {
+            self.0.machine_lock(id)
+        }
+        fn claims_lock(&self) -> PortResult<crate::ports::ProfileLock> {
+            self.0.claims_lock()
+        }
+        fn try_lease(&self, id: &anclav_domain::ProfileId) -> PortResult<Option<crate::ports::ProfileLock>> {
+            self.0.try_lease(id)
+        }
         fn delete(&self, id: &anclav_domain::ProfileId) -> PortResult<()> {
             self.0.delete(id)
         }

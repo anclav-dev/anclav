@@ -123,7 +123,10 @@ impl PowerMonitor {
 
 fn poll_once(app: &AppHandle) {
     let shared = app.state::<Shared>();
-    let settings = shared.core.settings.load().unwrap_or_default();
+    // Unreadable settings change nothing: the machines keep the policy they run with.
+    let Ok(settings) = shared.core.settings.load() else {
+        return;
+    };
     if !settings.idle.battery_shorter_idle && settings.idle.low_battery_stop_percent == 0 {
         shared.power.reset_when_disabled();
         return;
@@ -162,7 +165,7 @@ fn stop_local_machines_for_low_battery(app: &AppHandle, shared: &Shared, percent
         if !running {
             continue;
         }
-        if crate::machines::stop_background(app, shared, profile.id.to_string()).is_ok() {
+        if crate::machines::stop_for_low_battery(app, shared, profile.id.to_string(), percent).is_ok() {
             stopped += 1;
         }
     }

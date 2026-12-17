@@ -58,10 +58,7 @@ impl ProfileId {
 }
 
 fn random_id(rng: &mut impl Rng) -> String {
-    let digits: String = (0..RANDOM_ID_DIGITS)
-        .map(|_| char::from(b"0123456789abcdef"[rng.random_range(0..16)]))
-        .collect();
-    format!("profile-{digits}")
+    format!("profile-{}", crate::hex_util::random_hex(rng, RANDOM_ID_DIGITS))
 }
 
 fn valid(id: &str) -> ProfileId {

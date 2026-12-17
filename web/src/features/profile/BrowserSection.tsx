@@ -15,8 +15,8 @@ import { InlineButton } from '~/shared/ui/button'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '~/shared/ui/collapsible'
 import { ConfirmDialog } from '~/shared/ui/confirm-dialog'
 import { showError } from '~/shared/ui/error-toast'
+import { BrowserSettingsSkeleton } from '~/shared/ui/page-skeletons'
 import { SettingsRow, SettingsSection } from '~/shared/ui/settings/settings-layout'
-import { RowsSkeleton } from '~/shared/ui/skeleton'
 import { Spinner } from '~/shared/ui/spinner'
 import { Switch } from '~/shared/ui/switch'
 import { Tabs, TabsCount, TabsList, TabsPanel, TabsTab } from '~/shared/ui/tabs'
@@ -118,7 +118,7 @@ function BrowserSettings({
   if (!shown) {
     return state.status === 'error'
       ? <p className="text-sm text-destructive-foreground"><VisibleText text={state.message} /></p>
-      : <RowsSkeleton rows={8} />
+      : <BrowserSettingsSkeleton />
   }
   const isLocal = profile.location === 'local'
   const takeFonts = (system: FontSystem, opts?: { auto?: boolean }) => {

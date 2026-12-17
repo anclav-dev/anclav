@@ -11,7 +11,8 @@ pub(crate) mod ssh;
 use std::path::{Path, PathBuf};
 
 use anclav_domain::{
-    Credentials, Exit, Proxy, ProxyKind, ProxyLine, ProxyNames, PublicExit, TorConfig, UrlPassword, WireGuard,
+    Credentials, Exit, Proxy, ProxyId, ProxyKind, ProxyLine, ProxyNames, PublicExit, TorConfig, UrlPassword,
+    WireGuard,
 };
 use anyhow::{Context, Result, bail};
 
@@ -64,9 +65,24 @@ pub struct ExitArgs {
     /// Reuse a saved remote server's endpoint, pinned host key, and SSH key (standalone or with `--exit ssh://...`).
     #[arg(long = "ssh-server", value_name = "SERVER_ID", conflicts_with_all = ["proxy", "wg"])]
     pub ssh_server: Option<String>,
+    /// A proxy of your saved list (`anclav proxies list`), by its id; a new one is
+    /// added with `anclav proxies add`.
+    #[arg(long = "saved-proxy", value_name = "PROXY_ID", conflicts_with_all = ["exit", "proxy", "wg", "ssh_server", "tor_bridge", "password_file"])]
+    pub saved_proxy: Option<String>,
 }
 
 /// Printed as `WARNING: …` when `--names host` is given.
+/// Said when a profile's exit becomes Tor (as the app asks before it).
+pub(crate) const TOR_AGENTS_WARNING: &str = "Tor is not recommended for AI agents: many AI agent services block or \
+     flag sign-ins through Tor, and the account may be limited. Working through Tor is also much slower. \
+     For agents, a proxy or WireGuard is better.";
+
+/// The warning for a profile whose exit becomes `next`, `current` now: only
+/// when it becomes Tor, not when it already went out through Tor.
+pub(crate) fn tor_warning(next: &Exit, current: &PublicExit) -> Option<&'static str> {
+    (matches!(next, Exit::Tor(_)) && !matches!(current, PublicExit::Tor(_))).then_some(TOR_AGENTS_WARNING)
+}
+
 pub(crate) const HOST_NAMES_WARNING: &str = "with --names host this computer's DNS and your internet provider \
 see every site name the machine visits, leaking visited domains outside the proxy exit; the default, proxy, keeps DNS inside the proxy";
 
@@ -86,20 +102,85 @@ impl ExitArgs {
             || self.trust_host_key
     }
 
-    /// The exit a new profile gets, with `ctx` available for `--ssh-server`.
-    pub fn exit_for_new_with_ctx(&self, ctx: &Ctx) -> Result<Option<Exit>> {
-        self.exit_with_ctx(Some(ctx), &PublicExit::None)
+    /// A new exit (a server's route), with `ctx` available for `--ssh-server`; an
+    /// SSH exit's host key is probed from here.
+    pub fn exit_for_new_with_ctx(&self, ctx: &Ctx, exit_for: anclav_app::ExitFor) -> Result<Option<Exit>> {
+        let profile = ssh::ForProfile {
+            exit_for,
+            current: &Exit::None,
+        };
+        self.exit_with_ctx(Some(ctx), &PublicExit::None, profile)
+    }
+
+    /// The exit of `whose` profile (exit now: `current`; `profile`: where its
+    /// machine runs and its exit with secrets): an SSH exit's host key is probed
+    /// from where its tunnel will connect, never past its entry hop.
+    pub(crate) fn exit_for(
+        &self,
+        ctx: &Ctx,
+        current: &PublicExit,
+        profile: ssh::ForProfile<'_>,
+        whose: ssh::ProbeFor,
+    ) -> Result<Option<Exit>> {
+        let exit = self.exit_at(Some(ctx), current, profile, Some(whose))?;
+        if let Some(warning) = exit.as_ref().and_then(|next| tor_warning(next, current)) {
+            eprintln!("WARNING: {warning}");
+        }
+        Ok(exit)
     }
 
     /// The exit these arguments describe, if any. `current`: the profile's exit now;
     /// a `--proxy` line without a scheme keeps its type of proxy.
     #[cfg(test)]
     pub fn exit(&self, current: &PublicExit) -> Result<Option<Exit>> {
-        self.exit_with_ctx(None, current)
+        self.exit_with_ctx(None, current, ssh::ForProfile::HERE)
     }
 
-    /// The exit these arguments describe, with `ctx` available for `--ssh-server`.
-    pub fn exit_with_ctx(&self, ctx: Option<&Ctx>, current: &PublicExit) -> Result<Option<Exit>> {
+    /// Whether these arguments name an exit through a saved server.
+    pub(crate) fn wants_saved_server(&self) -> bool {
+        self.ssh_server.is_some()
+    }
+
+    /// The saved proxy these arguments name, if any.
+    pub(crate) fn saved_proxy(&self) -> Result<Option<ProxyId>> {
+        Ok(self.saved_proxy.as_deref().map(ProxyId::try_from).transpose()?)
+    }
+
+    /// Whether these arguments name any exit.
+    pub(crate) fn names_an_exit(&self) -> bool {
+        self.saved_proxy.is_some()
+            || self.exit.is_some()
+            || self.proxy.is_some()
+            || self.wg.is_some()
+            || self.ssh_server.is_some()
+            || !self.tor_bridge.is_empty()
+    }
+
+    /// The exit these arguments describe, with `ctx` available for `--ssh-server`;
+    /// `profile`: the profile it is for (where its machine runs, its exit now).
+    pub(crate) fn exit_with_ctx(
+        &self,
+        ctx: Option<&Ctx>,
+        current: &PublicExit,
+        profile: ssh::ForProfile<'_>,
+    ) -> Result<Option<Exit>> {
+        self.exit_at(ctx, current, profile, None)
+    }
+
+    /// The same, for the exit of `probe_for` (`None`: a server's own route).
+    fn exit_at(
+        &self,
+        ctx: Option<&Ctx>,
+        current: &PublicExit,
+        profile: ssh::ForProfile<'_>,
+        probe_for: Option<ssh::ProbeFor>,
+    ) -> Result<Option<Exit>> {
+        // A proxy of the list, copied (a server's route; a profile binds it).
+        if let Some(id) = self.saved_proxy()? {
+            let ctx = ctx.context("--saved-proxy needs the app's data")?;
+            ctx.prepare_secrets();
+            return Ok(Some(ctx.proxy_library().resolve(&id)?));
+        }
         let is_ssh = self.ssh_server.is_some() || self.exit.as_deref().is_some_and(ssh::is_ssh_exit_url);
         if !is_ssh && self.has_ssh_companion_flags() {
             bail!(
@@ -111,7 +192,7 @@ impl ExitArgs {
             if self.proxy.is_some() || self.wg.is_some() {
                 bail!("SSH exit flags cannot be combined with --proxy or --wg");
             }
-            ssh::resolve_cli_ssh_exit(self, ctx, ProxyNames::Proxy)?
+            ssh::resolve_cli_ssh_exit(self, ctx, ProxyNames::Proxy, profile, probe_for)?
         } else {
             match (&self.exit, &self.proxy, &self.wg) {
                 (Some(url), _, _) => parse(url, self.password_file.as_ref())?,
@@ -218,159 +299,5 @@ fn password(file: Option<&PathBuf>) -> Result<String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn args(exit: &str) -> ExitArgs {
-        ExitArgs {
-            exit: Some(exit.into()),
-            ..ExitArgs::default()
-        }
-    }
-
-    #[test]
-    fn a_password_in_the_url_is_refused_without_repeating_it() {
-        let err = args("socks5://alice:s3cret@127.0.0.1:1080")
-            .exit(&PublicExit::None)
-            .unwrap_err()
-            .to_string();
-        assert!(err.contains("leave the password out"), "{err}");
-        assert!(!err.contains("s3cret"));
-        assert_eq!(
-            args("system").exit(&PublicExit::None).unwrap(),
-            Some(Exit::System)
-        );
-        assert_eq!(
-            args("direct").exit(&PublicExit::None).unwrap(),
-            Some(Exit::System)
-        );
-        assert_eq!(args("none").exit(&PublicExit::None).unwrap(), Some(Exit::None));
-        assert_eq!(
-            args("tor").exit(&PublicExit::None).unwrap(),
-            Some(Exit::Tor(TorConfig::default()))
-        );
-    }
-
-    #[test]
-    fn tor_bridge_flag_configures_tor_exit_and_rejects_other_exits() {
-        let bridge = "obfs4 192.0.2.1:443 0123456789ABCDEF0123456789ABCDEF01234567 cert=abcd iat-mode=0";
-        let a = ExitArgs {
-            tor_bridge: vec![bridge.into()],
-            ..ExitArgs::default()
-        };
-        assert_eq!(
-            a.exit(&PublicExit::None).unwrap(),
-            Some(Exit::Tor(TorConfig::new(vec![bridge.into()]).unwrap()))
-        );
-        let conflict = ExitArgs {
-            exit: Some("system".into()),
-            tor_bridge: vec![bridge.into()],
-            ..ExitArgs::default()
-        };
-        assert!(conflict.exit(&PublicExit::None).is_err());
-    }
-
-    #[test]
-    fn wg_flag_loads_wireguard_conf_without_leaking_keys() {
-        let dir = tempfile::tempdir().unwrap();
-        let conf = dir.path().join("wg0.conf");
-        let priv_key = "yAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk=";
-        let pub_key = "xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=";
-        std::fs::write(
-            &conf,
-            format!(
-                "[Interface]\nPrivateKey = {priv_key}\nAddress = 10.66.0.2/32\n\
-                 [Peer]\nPublicKey = {pub_key}\nEndpoint = vpn.example.com:51820\nAllowedIPs = 0.0.0.0/0\n"
-            ),
-        )
-        .unwrap();
-        let parsed = ExitArgs {
-            wg: Some(conf),
-            ..ExitArgs::default()
-        }
-        .exit(&PublicExit::None)
-        .unwrap();
-        let Some(Exit::WireGuard(wg)) = parsed else {
-            unreachable!("a WireGuard exit");
-        };
-        assert_eq!(wg.endpoint.host, "vpn.example.com");
-        assert!(!Exit::WireGuard(wg).public().to_string().contains(priv_key));
-    }
-
-    #[test]
-    fn the_password_comes_from_a_file_and_names_from_a_flag() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("pw");
-        std::fs::write(&file, "s3cret\nignored\n").unwrap();
-        let a = ExitArgs {
-            exit: Some("socks5://alice@127.0.0.1:1080".into()),
-            password_file: Some(file),
-            names: Some(ProxyNames::Host),
-            ..ExitArgs::default()
-        };
-        let Some(Exit::Socks5(p)) = a.exit(&PublicExit::None).unwrap() else {
-            unreachable!("a SOCKS5 exit");
-        };
-        assert_eq!(p.auth().unwrap().password, "s3cret");
-        assert_eq!(p.names(), ProxyNames::Host);
-    }
-
-    #[test]
-    fn names_go_through_the_proxy_unless_the_host_is_asked_for() {
-        let Some(Exit::Socks5(p)) = args("socks5://127.0.0.1:1080").exit(&PublicExit::None).unwrap() else {
-            unreachable!("a SOCKS5 exit");
-        };
-        assert_eq!(p.names(), ProxyNames::Proxy);
-        let Some(Exit::Http(p)) = line("1.2.3.4:3128").exit(&http_exit()).unwrap() else {
-            unreachable!("an HTTP exit");
-        };
-        assert_eq!(p.names(), ProxyNames::Proxy, "a line names no resolver");
-        assert!(HOST_NAMES_WARNING.contains("DNS") && HOST_NAMES_WARNING.contains("internet provider"));
-    }
-
-    fn http_exit() -> PublicExit {
-        "http://h.example:3128".parse::<Exit>().unwrap().public()
-    }
-
-    fn line(text: &str) -> ExitArgs {
-        ExitArgs {
-            proxy: Some(text.into()),
-            ..ExitArgs::default()
-        }
-    }
-
-    #[test]
-    fn a_proxy_line_sets_the_type_and_keeps_the_current_one_without_a_scheme() {
-        let Some(Exit::Socks5(p)) = line("socks5h://1.2.3.4:1080").exit(&PublicExit::None).unwrap() else {
-            unreachable!("a SOCKS5 exit");
-        };
-        assert_eq!((p.host(), p.port()), ("1.2.3.4", 1080));
-        let kept = line("1.2.3.4:3128").exit(&http_exit()).unwrap();
-        assert!(matches!(kept, Some(Exit::Http(_))), "the profile's type is kept");
-        let err = line("1.2.3.4:3128")
-            .exit(&PublicExit::None)
-            .unwrap_err()
-            .to_string();
-        assert!(err.contains("names no type"), "{err}");
-    }
-
-    #[test]
-    fn a_line_with_a_password_is_refused_on_the_command_line() {
-        for with_password in ["socks5://u:s3cret@1.2.3.4:1080", "1.2.3.4:3128:u:s3cret"] {
-            let err = line(with_password).exit(&http_exit()).unwrap_err().to_string();
-            assert!(err.contains("--proxy -") && !err.contains("s3cret"), "{err}");
-        }
-    }
-
-    #[test]
-    fn a_bad_line_is_refused_without_repeating_it() {
-        for bad in [
-            "https://u:s3cret@1.2.3.4:443",
-            "u:s3cret@1.2.3.4",
-            "u:s3cret%zz@1.2.3.4:1",
-        ] {
-            let err = line(bad).exit(&PublicExit::None).unwrap_err().to_string();
-            assert!(!err.contains("s3cret"), "{bad}: {err}");
-        }
-    }
-}
+#[path = "exit_arg_tests.rs"]
+mod tests;

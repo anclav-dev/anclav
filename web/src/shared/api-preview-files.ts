@@ -19,7 +19,11 @@ const tree = new Map<string, FileEntry[]>([
     file('main.rs', 260), file('config.json', 120), file('deploy', 90), file('icon.svg', 140),
     file('evil\n‮gpj.exe', 12), { ...file('latest', 0), kind: 'folder', link: true },
   ]],
-  [`${HOME}/work`, Array.from({ length: 400 }, (_, i) => file(`file-${String(i).padStart(3, '0')}.txt`, i * 97))],
+  [`${HOME}/work`, [
+    folder('app'), folder('scratch'),
+    ...Array.from({ length: 400 }, (_, i) => file(`file-${String(i).padStart(3, '0')}.txt`, i * 97)),
+  ]],
+  [`${HOME}/work/app`, [file('README.md', 512)]],
 ])
 
 function folder(name: string): FileEntry {

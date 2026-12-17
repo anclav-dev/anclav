@@ -5,7 +5,7 @@
    one asks «Restart now» or «Later» (a disk cannot be added while it runs).
    Removing asks whether the browser's data in the machine goes too. */
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { EllipsisIcon, GlobeIcon, HardDriveIcon, ServerIcon, Trash2Icon } from 'lucide-react'
+import { CompassIcon, EllipsisIcon, HardDriveIcon, ServerIcon, Trash2Icon } from 'lucide-react'
 
 import { api, errorMessage, type ImageInfo, type ProfileDetail } from '~/shared/api'
 import { showFailure } from '~/shared/failure-toast'
@@ -27,6 +27,7 @@ import { Spinner } from '~/shared/ui/spinner'
 
 import { useEndingGuard } from './useEndingGuard'
 import { useMachine } from './useMachine'
+import { Hint } from '~/shared/ui/hint'
 
 const IMAGE_SETTINGS_HASH = '#settings/machines'
 
@@ -120,9 +121,9 @@ function BrowserInstallCard({ profile: p, onChange, onInstalledRunning }: {
       <Panel flush>
         <Empty size="compact">
           <EmptyHeader>
-            <EmptyMedia variant="icon"><GlobeIcon /></EmptyMedia>
+            <EmptyMedia variant="icon"><CompassIcon /></EmptyMedia>
             <EmptyTitle>{t('The browser is not installed')}</EmptyTitle>
-            <EmptyDescription>{t('Isolated Browser inside the VM network — isolated fingerprint, zero host leaks')}</EmptyDescription>
+            <EmptyDescription>{t('Browser in the machine’s network, with its own fingerprint: nothing leaks from this computer')}</EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
             <Button disabled={busy} onClick={install}>
@@ -226,7 +227,7 @@ function BrowserNeedsImage({ profile, onChange, onInstalledRunning, imageOverrid
   const copy = image === null
     ? {
         title: t('Install a VM runtime first'),
-        description: t('The Isolated Browser comes with the VM runtime. Download or import one in Settings first.'),
+        description: t('The browser comes with the VM runtime. Download or import one in Settings first.'),
       }
     : image.outdated
       ? {
@@ -291,8 +292,12 @@ export function BrowserTabMenu({ profile: p, onChange }: {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogClose render={<Button variant="outline" />}>{t('Cancel')}</AlertDialogClose>
-            <Button variant="outline" onClick={() => remove(false)}>{t('Keep its data')}</Button>
-            <Button variant="destructive" onClick={() => remove(true)}>{t('Delete its data')}</Button>
+            <Hint text={t('Remove the browser; sign-ins, cookies and history stay for later')}>
+              <Button variant="outline" onClick={() => remove(false)}>{t('Keep its data')}</Button>
+            </Hint>
+            <Hint text={t('Remove the browser and erase its sign-ins, cookies and history')}>
+              <Button variant="destructive" onClick={() => remove(true)}>{t('Delete its data')}</Button>
+            </Hint>
           </AlertDialogFooter>
         </AlertDialogPopup>
       </AlertDialog>

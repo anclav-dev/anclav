@@ -1,5 +1,5 @@
 //! Starting, watching and stopping a browser run (ADR 0009): spawns the
-//! mount namespace with the profile's user, tracks readiness and startup
+//! namespace (a PID namespace too under agent control, ADR 0031) with the profile's user, tracks readiness and startup
 //! timeout, and shuts the process group down cleanly on close.
 
 use std::fs;
@@ -7,7 +7,7 @@ use std::io::{BufRead, BufReader};
 use std::os::unix::fs::{PermissionsExt, chown};
 use std::os::unix::process::CommandExt;
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, ChildStdout, Command, Stdio};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, PoisonError};
 use std::time::{Duration, Instant};
@@ -16,32 +16,24 @@ use anclav_domain::{BrowserFault, BrowserPage, TAB_SLEEPER_USER_CHROME_PREF};
 use anclav_guest_protocol::{BrowserCommand, BrowserState};
 use anyhow::{Context, Result, bail};
 
-use super::{ASK_LIMIT, Browser, QUIT_LIMIT, Run, START_LIMIT};
-use crate::browser_fit::FIT_DISPLAY_ARG;
-use crate::browser_layer::{self, mount_layer};
+use super::guards::{ChildGuard, FitGuard};
+use super::{ASK_LIMIT, Browser, QUIT_LIMIT, Run, START_LIMIT, Screen, Started};
+use crate::browser_fit::{DIALOG_LINE, FIT_DISPLAY_ARG};
+use crate::browser_layer::{self, mount_layer, read_seen};
+use crate::browser_limits::{self, Laid, MANIFEST_MAX, X11_SOCKET};
 use crate::browser_outcome::{ended_how, last_lines};
 use crate::browser_override;
 use crate::browser_plan::{
-    CHECK_FILE, CHECK_URL, OPENBOX_RC, OPENBOX_RC_XML, PROFILE_SUBDIR, READY_LINE, SCRIPT, VIEW_DIR,
-    VIEW_SOCKET, http3_pref, script_args,
+    CHECK_FILE, CHECK_URL, PROFILE_SUBDIR, READY_LINE, SCRIPT, VIEW_DIR, VIEW_SOCKET, http3_pref, script_args,
 };
 use crate::system::cmd;
 use crate::work::{Deadline, TimedOut, kill_group};
-use crate::{browser_cache, browser_check, browser_profile, browser_screen};
+use crate::{browser_cache, browser_check, browser_profile, browser_screen, browser_wm};
 
 /// A browser asked to close has ended well within this; a start waits for it.
 const CLOSE_LIMIT: Duration = Duration::from_secs(10);
-/// Starts a browser mount namespace with `SCRIPT`.
-const UNSHARE: [&str; 8] = [
-    "--mount",
-    "--propagation",
-    "private",
-    "--",
-    "sh",
-    "-c",
-    SCRIPT,
-    "sh",
-];
+/// After `unshare`'s own arguments (`browser_limits::unshare_args`): `SCRIPT`.
+const RUN_SCRIPT: [&str; 5] = ["--", "sh", "-c", SCRIPT, "sh"];
 const OVERRIDE_PREPARE_LIMIT: Duration = Duration::from_secs(120);
 
 impl Browser {
@@ -55,6 +47,7 @@ impl Browser {
             font_disk,
             udp,
             tab_discard_minutes,
+            agent_control,
         } = command
         else {
             return Ok(());
@@ -67,7 +60,7 @@ impl Browser {
             ""
         };
         let prefs = format!("{}{chrome_pref}{prefs}", http3_pref(udp));
-        let (config, url) = (config.as_str(), url.as_ref());
+        let url = url.as_ref();
         // Wait for an in-flight close before starting fresh.
         let limit = deadline.left()?.min(CLOSE_LIMIT);
         let (run, waited) = self
@@ -79,7 +72,7 @@ impl Browser {
             bail!("the browser did not close");
         }
         if let Some(r) = run.as_ref() {
-            let started = r.config.clone();
+            let started = r.started.config.clone();
             drop(run);
             return url.map_or(Ok(()), |u| self.page(target(u, &started)?).map(drop));
         }
@@ -87,16 +80,34 @@ impl Browser {
         mount_layer(deadline).context("the browser's layer")?;
         self.prepare(&prefs, tab_discard_minutes)
             .context("the browser's folders")?;
+        let (config, tabs_on) = self.with_tabs(config);
+        let config = config.as_str();
         let ov_dir = browser_override::prepare_override(&Deadline::after(OVERRIDE_PREPARE_LIMIT))
             .context("the browser's update")?;
         let fonts = browser_layer::fonts(system, font_disk, ov_dir.as_deref(), &Deadline::after(ASK_LIMIT))
             .context("the browser's fonts")?;
+        let ids = if agent_control {
+            let read = |path: &str| read_seen(&self.home, ov_dir.as_deref(), path, MANIFEST_MAX);
+            browser_limits::addon_ids(config, read)
+        } else {
+            Vec::new()
+        };
+        let limits = browser_limits::prepare(agent_control, &ids).context("the agent's limits")?;
         let page = url.map(|u| target(u, config)).transpose()?;
         let home = self.home.to_string_lossy().into_owned();
-        let ov = ov_dir.as_deref().and_then(Path::to_str);
-        let args = script_args(&self.user, &home, screen, config, &fonts, ov, page.as_deref());
+        let update = ov_dir.as_deref().and_then(Path::to_str);
+        let exe = tabs_on.then(|| std::env::current_exe().ok()).flatten();
+        let tab_host = exe.as_deref().and_then(Path::to_str);
+        let laid = Laid {
+            update,
+            limits,
+            tab_host,
+        };
+        self.forget_tabs();
+        let args = script_args(&self.user, &home, screen, config, &fonts, laid, page.as_deref());
         let child = Command::new("unshare")
-            .args(UNSHARE)
+            .args(browser_limits::unshare_args(limits.is_some()))
+            .args(RUN_SCRIPT)
             .args(&args)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
@@ -105,8 +116,10 @@ impl Browser {
             .spawn()
             .context("start the browser")?;
         let (pid, id) = (child.id(), self.runs.fetch_add(1, Ordering::Relaxed) + 1);
-        let fit = self.spawn_fit_watcher();
+        let limited = limits.is_some();
+        let mut fit = self.spawn_fit_watcher(limited);
         let fit_pid = fit.pid();
+        let windows = fit.0.as_mut().and_then(|c| c.stdout.take());
         *self.run() = Some(Run {
             pid,
             id,
@@ -115,8 +128,16 @@ impl Browser {
             waiting: Vec::new(),
             stopping: false,
             timed_out: false,
-            config: config.to_owned(),
+            // Limited, no watcher means no dialog can be ruled out.
+            screen: Screen::of(limited && windows.is_none()),
+            started: Started {
+                config: config.to_owned(),
+                limited,
+            },
         });
+        if let Some(out) = windows {
+            self.watch_dialogs(id, limited, out);
+        }
         eprintln!("guest-agent: browser run {id}: started");
         self.watch_run(id, pid, child, fit)
     }
@@ -172,8 +193,31 @@ impl Browser {
         Ok(())
     }
 
-    /// Spawns the unprivileged X11 fit watcher (`fit-display`) as the profile user.
-    fn spawn_fit_watcher(&self) -> FitGuard {
+    /// Follows what run `id`'s window watcher says of dialog windows. When it
+    /// ends while a limited run goes on, no dialog can be ruled out any more.
+    fn watch_dialogs(self: &Arc<Self>, id: u32, limited: bool, out: ChildStdout) {
+        let me = Arc::clone(self);
+        let watching = std::thread::Builder::new()
+            .name("browser-dialogs".into())
+            .spawn(move || {
+                for line in BufReader::new(out).lines().map_while(Result::ok) {
+                    me.set_dialog(id, line == DIALOG_LINE);
+                }
+                if limited {
+                    me.set_dialog(id, true);
+                }
+            });
+        if let Err(e) = watching {
+            eprintln!("guest-agent: watch the browser's dialogs: {e:#}");
+            if limited {
+                self.set_dialog(id, true);
+            }
+        }
+    }
+
+    /// Spawns the unprivileged X11 fit watcher (`fit-display`) as the profile
+    /// user, on the display's socket where a `limited` start puts it.
+    fn spawn_fit_watcher(&self, limited: bool) -> FitGuard {
         let exe = match std::env::current_exe() {
             Ok(p) => p,
             Err(e) => {
@@ -191,12 +235,13 @@ impl Browser {
             ])
             .arg(exe)
             .arg(FIT_DISPLAY_ARG)
+            .arg(if limited { X11_SOCKET } else { "" })
             .env_clear()
             .env("HOME", &self.home)
             .env("PATH", "/usr/bin:/bin")
             .current_dir("/")
             .stdin(Stdio::null())
-            .stdout(Stdio::null())
+            .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
         {
@@ -216,6 +261,7 @@ impl Browser {
         // Clear `self.run()` (and `fit_pid`) before killing/reaping `fit`, so a
         // concurrent `close()` can never signal an already-reaped PID.
         let timed_out = self.run().take().is_some_and(|r| r.timed_out);
+        self.forget_tabs();
         fit.stop();
         self.changed.notify_all();
         let words = if said.is_empty() {
@@ -323,68 +369,11 @@ impl Browser {
         fs::create_dir_all(VIEW_DIR)?;
         chown(VIEW_DIR, Some(self.uid), Some(self.gid))?;
         fs::set_permissions(VIEW_DIR, fs::Permissions::from_mode(0o700))?;
-        fs::write(OPENBOX_RC, OPENBOX_RC_XML)?;
-        chown(OPENBOX_RC, Some(self.uid), Some(self.gid))?;
-        fs::set_permissions(OPENBOX_RC, fs::Permissions::from_mode(0o644))?;
+        browser_wm::write_config(self.uid, self.gid)?;
         browser_profile::prepare(&self.home, self.uid, self.gid, prefs)?;
         browser_profile::prepare_tab_sleeper(&self.home, self.uid, self.gid, tab_discard_minutes)?;
         browser_cache::forget_post_answers(&self.home.join(PROFILE_SUBDIR));
         Ok(())
-    }
-}
-
-/// Owns the browser process group until the exit-watcher thread takes over; kills and
-/// reaps the child on drop if any watcher thread spawn fails in `watch_run`.
-struct ChildGuard {
-    pid: u32,
-    child: Option<Child>,
-}
-
-impl ChildGuard {
-    fn new(pid: u32, child: Child) -> Self {
-        Self {
-            pid,
-            child: Some(child),
-        }
-    }
-
-    fn take_stdout(&mut self) -> Option<std::process::ChildStdout> {
-        self.child.as_mut().and_then(|c| c.stdout.take())
-    }
-
-    fn into_inner(mut self) -> Option<Child> {
-        self.child.take()
-    }
-}
-
-impl Drop for ChildGuard {
-    fn drop(&mut self) {
-        if let Some(mut child) = self.child.take() {
-            kill_group(self.pid);
-            let _ = child.wait();
-        }
-    }
-}
-
-/// Owns the per-run X11 fit watcher child and cleanly terminates/reaps it on drop.
-struct FitGuard(Option<Child>);
-
-impl FitGuard {
-    fn pid(&self) -> Option<u32> {
-        self.0.as_ref().map(Child::id)
-    }
-
-    fn stop(&mut self) {
-        if let Some(mut child) = self.0.take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-    }
-}
-
-impl Drop for FitGuard {
-    fn drop(&mut self) {
-        self.stop();
     }
 }
 

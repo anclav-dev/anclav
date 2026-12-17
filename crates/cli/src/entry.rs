@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use anclav_app::{ProfileEntryChoice, effective_entry_route, save_default_entry, set_profile_entry};
 use anclav_domain::{
-    DEFAULT_TOR_PORT, EntryConfig, EntryOverride, EntryRoute, Exit, ProfileId, ProxyKind, ServerId,
+    DEFAULT_TOR_PORT, EntryConfig, EntryOverride, EntryRoute, Exit, ProfileId, ProxyId, ProxyKind, ServerId,
     UrlPassword, WireGuard,
 };
 use anyhow::{Context, Result, bail};
@@ -16,8 +16,8 @@ use crate::secret_input::{first_line, read_secret};
 
 #[derive(Args, Debug)]
 pub struct EntryTargetArgs {
-    /// Entry hop target: `off` | `direct` | `tor[:port]` | `http://[user@]host:port` |
-    /// `socks5://[user@]host:port` | `wireguard:<wg-quick .conf>` | `ssh:<server-id>`.
+    /// Entry hop target: `off` | `direct` | `tor[:port]` | `proxy:<saved-proxy-id>` |
+    /// `http://[user@]host:port` | `socks5://[user@]host:port` | `wireguard:<wg-quick .conf>` | `ssh:<server-id>`.
     /// For per-profile `entry set`, `inherit` also restores inheriting the global default.
     pub target: String,
     /// File whose first line holds the entry proxy's password (when the URL names a user).
@@ -169,6 +169,15 @@ fn parse_entry_config(ctx: &Ctx, target: &str, password_file: Option<&PathBuf>) 
         let text = std::fs::read_to_string(path).with_context(|| format!("read {path}"))?;
         return Ok(EntryConfig::WireGuard(Box::new(WireGuard::from_conf(&text)?)));
     }
+    // A proxy of the saved list, copied into the hop.
+    if let Some(raw) = trimmed.strip_prefix("proxy:") {
+        ctx.prepare_secrets();
+        return match ctx.proxy_library().resolve(&ProxyId::try_from(raw)?)? {
+            Exit::Http(p) => Ok(EntryConfig::Http(p)),
+            Exit::Socks5(p) => Ok(EntryConfig::Socks5(p)),
+            _ => bail!("not a proxy of the list"),
+        };
+    }
     if let Some(sid_raw) = trimmed
         .strip_prefix("ssh:")
         .or_else(|| trimmed.strip_prefix("ssh-server:"))
@@ -197,7 +206,7 @@ fn parse_entry_config(ctx: &Ctx, target: &str, password_file: Option<&PathBuf>) 
         };
     }
     bail!(
-        "unsupported entry target: use off, direct, tor[:port], http://..., socks5://..., wireguard:<file>, or ssh:<server-id>"
+        "unsupported entry target: use off, direct, tor[:port], proxy:<saved-proxy-id>, http://..., socks5://..., wireguard:<file>, or ssh:<server-id>"
     )
 }
 
@@ -322,5 +331,24 @@ mod tests {
             parse_entry_config(&ctx, "HTTP://10.0.0.6:8080", None).unwrap(),
             EntryConfig::Http(_)
         ));
+        let (saved, _) = ctx
+            .proxy_library()
+            .save_or_find(
+                anclav_app::SaveProxyInput {
+                    name: None,
+                    kind: ProxyKind::Http,
+                    host: "10.0.0.7".into(),
+                    port: 3128,
+                    user: None,
+                    password: None,
+                    names: anclav_domain::ProxyNames::Proxy,
+                    last_check: None,
+                },
+                &mut rand::rng(),
+            )
+            .unwrap();
+        let hop = parse_entry_config(&ctx, &format!("proxy:{}", saved.id), None).unwrap();
+        assert!(matches!(hop, EntryConfig::Http(p) if p.host() == "10.0.0.7"));
+        assert!(parse_entry_config(&ctx, "proxy:abcdef012345", None).is_err());
     }
 }

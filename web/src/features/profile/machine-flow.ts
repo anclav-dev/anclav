@@ -6,7 +6,7 @@
    no React. */
 import type { ProfileState } from '~/shared/api'
 import { t } from '~/shared/i18n'
-import { stateWord } from '~/shared/profile-words'
+import { stateWord, type StopMeta } from '~/shared/profile-words'
 
 export type Pending = { action: 'start' | 'stop'; from: ProfileState } | null
 
@@ -44,8 +44,8 @@ export function machineView(state: ProfileState, pending: Pending, restarting = 
 }
 
 /** The state as the badge and the busy button say it. */
-export function machineWord(view: MachineView, stoppedIdle?: boolean): string {
-  return view.restarting ? t('Restarting') : stateWord(view.shown, stoppedIdle)
+export function machineWord(view: MachineView, meta?: boolean | StopMeta): string {
+  return view.restarting ? t('Restarting') : stateWord(view.shown, meta)
 }
 
 /** The click is spent once the machine left the state it was made in: a

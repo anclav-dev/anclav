@@ -1,4 +1,4 @@
-import { CopyIcon, EllipsisIcon, PencilIcon, TrashIcon } from 'lucide-react'
+import { CopyIcon, EllipsisIcon, LayersIcon, PencilIcon, TrashIcon } from 'lucide-react'
 
 import { Button, IconButton } from '~/shared/ui/button'
 import {
@@ -12,6 +12,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '~/shared/ui/dialog'
+import { HeaderControls } from '~/shared/ui/header-controls'
 import { Input } from '~/shared/ui/input'
 import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from '~/shared/ui/menu'
 
@@ -91,6 +92,29 @@ export function MenuSection() {
             <MenuItem>Second</MenuItem>
           </MenuPopup>
         </Menu>
+      </Specimen>
+    </Section>
+  )
+}
+
+const noop = () => {}
+
+export function HeaderControlsSection() {
+  return (
+    <Section title="Window and panel controls" hint="Minimize keeps a window running, Expand and Collapse resize a panel, Close closes it and is always last">
+      <Specimen label="window">
+        <HeaderControls divided minimize={{ onMinimize: noop }} onClose={noop}>
+          <IconButton label="Switch browser window"><LayersIcon aria-hidden /></IconButton>
+        </HeaderControls>
+      </Specimen>
+      <Specimen label="panel">
+        <HeaderControls expand={{ expanded: false, onToggle: noop }} onClose={noop} />
+        <HeaderControls expand={{ expanded: true, onToggle: noop }} onClose={noop} />
+      </Specimen>
+      <Specimen label="full view">
+        <HeaderControls onClose={noop}>
+          <Button size="xs" variant="outline">Check now</Button>
+        </HeaderControls>
       </Specimen>
     </Section>
   )

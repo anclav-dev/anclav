@@ -30,15 +30,24 @@ pub enum ReleaseError {
     Cancelled,
     #[error("{0}")]
     Network(String),
+    /// A request failed in a way the person can act on (a filter, an
+    /// intercepting proxy, an automatic proxy configuration).
+    #[error("{}", .0.words())]
+    Host(crate::HostFailure),
     #[error(transparent)]
     Io(#[from] std::io::Error),
 }
 
 impl From<ureq::Error> for ReleaseError {
     fn from(e: ureq::Error) -> Self {
-        match e {
-            ureq::Error::Io(io) => Self::Io(io),
-            other => Self::Network(other.to_string()),
+        match crate::host_failure::of_error(&e, true) {
+            f @ (crate::HostFailure::Blocked
+            | crate::HostFailure::UntrustedCertificate
+            | crate::HostFailure::AutomaticProxy) => Self::Host(f),
+            _ => match e {
+                ureq::Error::Io(io) => Self::Io(io),
+                other => Self::Network(other.to_string()),
+            },
         }
     }
 }

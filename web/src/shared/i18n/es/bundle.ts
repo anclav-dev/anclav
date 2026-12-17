@@ -24,7 +24,7 @@ export const esBundle: Record<string, string> = {
   'Exported «{name}» ({size})': 'Exportado «{name}» ({size})',
   'Exporting…': 'Exportando…',
   'Choose location & export': 'Elegir ubicación y exportar',
-  'Exports an encrypted .anclav package with this profile’s settings, network exit, modules and device identity. Host project paths are excluded.':
+  'Exports an encrypted .anclav package with this profile’s settings, network exit, modules and device identity. Project paths on this computer are excluded.':
     'Exporta un paquete .anclav cifrado con la configuración, salida de red, módulos e identidad de dispositivo de este perfil. Se excluyen las rutas de proyectos de este ordenador.',
   'Only available for profiles on this computer.': 'Solo disponible para perfiles en este ordenador.',
   'Stop the machine first to include its disk safely.': 'Detén la máquina primero para incluir su disco de forma segura.',

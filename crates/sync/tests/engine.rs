@@ -203,6 +203,8 @@ fn a_refs_conflict_is_an_error_not_a_copy() {
 fn a_folder_with_unsynced_files_is_kept_and_counted() {
     let p = Pair::new();
     write(&p.host.join("build/out.txt"), "x");
+    // (Not the only thing in the project: a folder emptied whole deletes nothing.)
+    write(&p.host.join("README"), "r");
     let mut engine = Engine::new(p.project.clone());
     let mut conn = p.conn();
     Pair::settle(&mut engine, &mut conn);
@@ -256,4 +258,33 @@ fn a_cycle_reads_only_the_paths_it_is_told() {
     engine.cycle(&mut conn, 0, only_a, Changes::Nothing).unwrap();
     assert_eq!(read(&p.guest().join("a.txt")), "a2");
     assert_eq!(read(&p.guest().join("b.txt")), "b", "not named, not read");
+}
+
+#[test]
+fn cycles_while_an_agent_works_do_not_rewrite_the_state_and_a_crash_copies_nothing_again() {
+    let p = Pair::new();
+    for i in 0..200 {
+        write(&p.host.join(format!("src/f{i}.rs")), "x");
+    }
+    let mut engine = Engine::new(p.project.clone());
+    let mut conn = p.conn();
+    Pair::settle(&mut engine, &mut conn);
+    engine.save();
+    let written = fs::metadata(&p.project.state_file).unwrap().modified().unwrap();
+    for i in 0..50 {
+        write(&p.guest().join(format!("src/f{i}.rs")), &format!("edit {i}"));
+        Pair::settle(&mut engine, &mut conn);
+    }
+    assert_eq!(
+        fs::metadata(&p.project.state_file).unwrap().modified().unwrap(),
+        written,
+        "fifty cycles, no rewrite of the whole state"
+    );
+    // The machine's process dies: no save. The next run finds both sides the same.
+    drop((engine, conn));
+    let mut engine = Engine::new(p.project.clone());
+    let mut conn = p.conn();
+    let c = engine.cycle(&mut conn, 0, Changes::All, Changes::All).unwrap();
+    assert_eq!(c.changes, 0, "a base that is behind copies nothing again");
+    assert_eq!(read(&p.host.join("src/f49.rs")), "edit 49");
 }

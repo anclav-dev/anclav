@@ -8,7 +8,8 @@ import { ArrowLeftIcon, CookieIcon, GlobeIcon, XIcon } from 'lucide-react'
 import {
   api, errorMessage, type PendingTransferDetail, type SavedProxyView, type TransferProfileSnapshot,
 } from '~/shared/api'
-import { isWebPage, showInProfileBrowser } from '~/shared/browser-pages'
+import { showInProfileBrowser } from '~/shared/browser-pages'
+import { isWebPage } from '~/shared/lib/web-url'
 import { t, tn } from '~/shared/i18n'
 import { refreshProfiles, useProfiles } from '~/shared/profiles-store'
 import { Alert, AlertDescription } from '~/shared/ui/alert'
@@ -16,8 +17,8 @@ import { Badge } from '~/shared/ui/badge'
 import { Button, InlineButton } from '~/shared/ui/button'
 import { Checkbox } from '~/shared/ui/checkbox'
 import { showError } from '~/shared/ui/error-toast'
+import { SessionTransferSkeleton } from '~/shared/ui/page-skeletons'
 import { SettingsSection } from '~/shared/ui/settings/settings-layout'
-import { RowsSkeleton } from '~/shared/ui/skeleton'
 import { Spinner } from '~/shared/ui/spinner'
 import { showToast } from '~/shared/ui/toast'
 import { Toggle, ToggleGroup } from '~/shared/ui/toggle-group'
@@ -27,6 +28,7 @@ import { refreshPendingTransfers } from './pending-store'
 import { formatExpiryRemaining, pickInitialProfileId } from './transfer-compare'
 import { TransferExistingPanel } from './TransferExistingPanel'
 import { TransferNewProfilePanel } from './TransferNewProfilePanel'
+import { Hint } from '~/shared/ui/hint'
 
 type DestinationMode = 'existing' | 'new'
 type PendingCreate = { profileId: string; profileName: string; domains: string[]; failed: string | null }
@@ -279,7 +281,7 @@ export function SessionTransferPage({
   useAutoImportEffect(pendingCreate, createdLive, busy, autoAttemptedRef, applyToProfile)
 
   if (data.loading) {
-    return <div className="flex flex-col gap-6" aria-busy="true" aria-label={t('Loading session transfer')}><RowsSkeleton rows={6} /></div>
+    return <SessionTransferSkeleton />
   }
   if (!data.transfer || data.loadError) {
     return (
@@ -330,8 +332,10 @@ export function SessionTransferPage({
       <div className="flex items-center justify-between gap-3">
         <span className="text-xs font-medium text-muted-foreground">{t('Destination')}</span>
         <ToggleGroup value={[data.mode]} onValueChange={v => { if (v[0] === 'existing' || v[0] === 'new') data.setMode(v[0]) }}>
-          <Toggle value="existing">{t('Existing profile')}</Toggle>
-          <Toggle value="new">{t('New matched profile')}</Toggle>
+          <Hint text={t('Import into a profile you already have')}><Toggle value="existing">{t('Existing profile')}</Toggle></Hint>
+          <Hint text={t('Create a profile set up like the browser the logins came from')}>
+            <Toggle value="new">{t('New matched profile')}</Toggle>
+          </Hint>
         </ToggleGroup>
       </div>
       {data.mode === 'existing' ? (

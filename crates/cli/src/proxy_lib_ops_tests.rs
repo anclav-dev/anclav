@@ -1,7 +1,7 @@
 use std::fs;
 use std::net::{IpAddr, Ipv4Addr};
 
-use anclav_app::{AdapterError, SaveProxyInput};
+use anclav_app::{AdapterError, BootEntry, SaveProxyInput};
 use anclav_domain::{Exit, ProxyCheck, ProxyNames};
 use rand::SeedableRng;
 use rand::rngs::StdRng;
@@ -17,6 +17,7 @@ struct FakeChecker {
 impl ProxyBatchCheck for FakeChecker {
     fn check_many(
         &self,
+        _entry: &BootEntry,
         targets: &[(String, Exit)],
         on_result: &mut dyn FnMut(String, ProxyCheck),
     ) -> std::result::Result<Vec<(String, ProxyCheck)>, AdapterError> {

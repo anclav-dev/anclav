@@ -32,6 +32,17 @@ pub use proxies::FakeProxies;
 pub use servers::{FAKE_FOLDER, FAKE_PART_SHA, FakeParts, FakeRemote, FakeSecrets, FakeServers};
 pub use store::{FakeStore, FakeVault, Waiting};
 
+/// A browser that runs without an agent's limits, start `run`.
+pub fn running(run: u32) -> crate::browser::BrowserStatus {
+    crate::browser::BrowserStatus::Running {
+        opened: 0,
+        run,
+        limited: false,
+        dialog: false,
+        tabs: 0,
+    }
+}
+
 /// The root filesystem UUID on the fake disk; the fake guest renames it when it
 /// provisions, as the real one does.
 pub type DiskUuid = Rc<RefCell<Option<String>>>;
@@ -92,6 +103,8 @@ pub struct FakeRuntime {
     pub disk_uuid: DiskUuid,
     pub(crate) projects: RefCell<Vec<crate::boot::ProjectPlan>>,
     pub unsynced: RefCell<Vec<String>>,
+    /// Set: the sync state is in a closed encrypted container.
+    pub sync_sealed: RefCell<bool>,
     /// What was asked of the running machine (installs, removals).
     pub calls: RefCell<Vec<String>>,
     /// Every session's variables, as last set.
@@ -113,10 +126,14 @@ pub struct FakeRuntime {
     pub addons: RefCell<std::collections::BTreeMap<String, Vec<u8>>>,
     pub exit_addr: RefCell<Option<anclav_domain::ExitAddress>>,
     browser_status: RefCell<Option<crate::browser::BrowserStatus>>,
+    /// The browser's open tabs, as the machine would tell them.
+    pub tabs: RefCell<anclav_domain::BrowserTabs>,
     /// Set: `BrowserRequest::Close` leaves the browser running (timeout tests).
     pub ignore_browser_close: RefCell<bool>,
     /// Set: the machine runs on an older VMM.
     pub outdated: RefCell<bool>,
+    /// Set: the running VMM closes a host build mode request unanswered (built before it).
+    pub host_build_mode_unknown: RefCell<bool>,
     /// How often the machine gave memory back since it booted.
     pub given_back: RefCell<u32>,
     /// Why the running machine's exit is down, as it last said; and what a
@@ -142,12 +159,26 @@ pub struct FakeRuntime {
     pub idle_snoozes: RefCell<Vec<std::time::Duration>>,
     pub browser_viewers: RefCell<Vec<(ProfileId, bool)>>,
     pub fail_idle_for: RefCell<Option<ProfileId>>,
+    /// Set: another start wins the race: its machine is up and `start` refuses with this.
+    pub start_fails: RefCell<Option<String>>,
+    /// Set: a machine still on its way up reaches this phase once waited for.
+    pub settles_to: RefCell<Option<MachinePhase>>,
+    /// Set: any start is refused before it begins (a server whose part is
+    /// another release's), with these words.
+    pub cannot_start: RefCell<Option<String>>,
+    /// Set: the machine cannot be asked (its server is gone), with these words.
+    pub status_fails: RefCell<Option<String>>,
 }
 
 impl FakeRuntime {
     /// A machine that is up and accepts logins.
     pub fn set_ready(&self, _: &ProfileId) {
         *self.running.borrow_mut() = Some(MachinePhase::Ready);
+    }
+
+    /// A machine in `phase`, as one another start left on its way up.
+    pub fn set_phase(&self, phase: MachinePhase) {
+        *self.running.borrow_mut() = Some(phase);
     }
 
     pub fn set_browser(&self, status: Option<crate::browser::BrowserStatus>) {

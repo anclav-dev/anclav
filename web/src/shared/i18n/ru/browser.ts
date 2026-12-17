@@ -223,8 +223,6 @@ export const ruBrowser: Record<string, string> = {
     'Этот вход перенаправляет на localhost:{port} внутри машины, поэтому открытие снаружи не вернёт ответ автоматически. Вставьте код вручную, если он предлагается, используйте --device-auth или API-ключ.',
   "This machine has no browser. Opening this link outside uses this computer's network, not the profile's exit.":
     'У этой машины нет браузера. Открытие ссылки снаружи использует сеть этого компьютера, а не выход профиля.',
-  'Open browser': 'Открыть браузер',
-  'Dock in right panel': 'Закрепить в правой панели',
   // Cookie preview, live export & fingerprint copy.
   'Start the machine to import or export browser cookies.':
     'Запустите машину, чтобы импортировать или экспортировать куки браузера.',
@@ -265,11 +263,11 @@ export const ruBrowser: Record<string, string> = {
     'Ещё {n} домен включён (не показан в списке)|Ещё {n} домена включены (не показаны в списке)|Ещё {n} доменов включены (не показаны в списке)',
   '+{n} more domain excluded (not listed)|+{n} more domains excluded (not listed)':
     'Ещё {n} домен исключён (не показан в списке)|Ещё {n} домена исключены (не показаны в списке)|Ещё {n} доменов исключены (не показаны в списке)',
-  'Isolated Browser inside the VM network — isolated fingerprint, zero host leaks': 'Изолированный браузер в сети ВМ — отдельный отпечаток, без утечек хоста',
+  'Browser in the machine’s network, with its own fingerprint: nothing leaks from this computer': 'Браузер в сети машины со своим отпечатком: с этого компьютера ничего не утекает',
   'Checking VM runtime…': 'Проверяем образ системы…',
   'Could not check the VM runtime': 'Не удалось проверить образ системы',
   'Install a VM runtime first': 'Сначала установите образ системы',
-  'The Isolated Browser comes with the VM runtime. Download or import one in Settings first.': 'Изолированный браузер входит в образ системы. Сначала скачайте или импортируйте его в Настройках.',
+  'The browser comes with the VM runtime. Download or import one in Settings first.': 'Браузер входит в образ системы. Сначала скачайте или импортируйте его в Настройках.',
   'Update the VM runtime first': 'Сначала обновите образ системы',
   'The installed VM runtime is for another version of anclav. Download or import a matching one in Settings.': 'Установленный образ системы предназначен для другой версии anclav. Скачайте или импортируйте подходящий в Настройках.',
   'The VM runtime has no Browser component': 'В образе системы нет компонента браузера',
@@ -290,10 +288,9 @@ export const ruBrowser: Record<string, string> = {
   'Agent paused': 'Агент на паузе',
   'Stop agent': 'Остановить агента',
   'Resume agent': 'Возобновить агента',
+  'Close the browser?': 'Закрыть браузер?',
+  '«Restore the last session» is off for this profile: its open tabs will not come back.': 'У этого профиля выключено «Восстанавливать прошлую сессию»: открытые вкладки не вернутся.',
   'Hide browser (keeps running)': 'Скрыть браузер (остаётся в фоне)',
-  'Close browser?': 'Закрыть браузер?',
-  'Closing stops the browser process inside this profile. Hiding keeps all open tabs running in the background.':
-    'Закрытие остановит процесс браузера в этом профиле. Скрытие оставит все открытые вкладки работать в фоне.',
-  'Remember my choice': 'Запомнить мой выбор',
-  'Hide instead': 'Скрыть',
+  'Return the browser to the app': 'Вернуть браузер в приложение',
+  'It keeps running, with the same tabs': 'Он продолжит работать, с теми же вкладками',
 }

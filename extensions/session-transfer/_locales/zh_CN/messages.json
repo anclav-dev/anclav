@@ -20,6 +20,9 @@
   "statusReloadNeeded": {
     "message": "需要重新加载"
   },
+  "statusUpdating": {
+    "message": "正在更新..."
+  },
   "refreshButton": {
     "message": "刷新"
   },
@@ -214,5 +217,8 @@
   },
   "errUnknownAction": {
     "message": "未知操作。"
+  },
+  "updatingExtension": {
+    "message": "正在更新到新版本。请稍后再次打开 anclav。"
   }
 }

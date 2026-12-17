@@ -223,8 +223,6 @@ export const zhBrowser: Record<string, string> = {
     '此登录会回调至虚拟机内的 localhost:{port}，在外部打开无法自动回调。如有授权码可手动粘贴，或改用 --device-auth / API 密钥。',
   "This machine has no browser. Opening this link outside uses this computer's network, not the profile's exit.":
     '此虚拟机没有浏览器。在外部打开此链接将使用此电脑的网络，而非此配置的网络出口。',
-  'Open browser': '打开浏览器',
-  'Dock in right panel': '停靠到右侧面板',
   // Cookie preview, live export & fingerprint copy.
   'Start the machine to import or export browser cookies.': '启动虚拟机后即可导入或导出浏览器 Cookie。',
   'Start the machine to clear browser data.': '启动虚拟机后即可清除浏览器数据。',
@@ -262,11 +260,11 @@ export const zhBrowser: Record<string, string> = {
     '另有 {n} 个未列出的域名已包含',
   '+{n} more domain excluded (not listed)|+{n} more domains excluded (not listed)':
     '另有 {n} 个未列出的域名已排除',
-  'Isolated Browser inside the VM network — isolated fingerprint, zero host leaks': '虚拟机网络内的隔离浏览器 — 独立指纹，零宿主机泄漏',
+  'Browser in the machine’s network, with its own fingerprint: nothing leaks from this computer': '在机器网络中运行的浏览器，拥有独立指纹：此电脑的信息不会泄露',
   'Checking VM runtime…': '正在检查 VM 运行时…',
   'Could not check the VM runtime': '无法检查 VM 运行时',
   'Install a VM runtime first': '请先安装 VM 运行时',
-  'The Isolated Browser comes with the VM runtime. Download or import one in Settings first.': '隔离浏览器随 VM 运行时提供。请先在设置中下载或导入。',
+  'The browser comes with the VM runtime. Download or import one in Settings first.': '浏览器随 VM 运行时提供。请先在设置中下载或导入。',
   'Update the VM runtime first': '请先更新 VM 运行时',
   'The installed VM runtime is for another version of anclav. Download or import a matching one in Settings.': '已安装的 VM 运行时适用于其他版本的 anclav。请在设置中下载或导入匹配的版本。',
   'The VM runtime has no Browser component': 'VM 运行时不包含浏览器组件',
@@ -287,10 +285,9 @@ export const zhBrowser: Record<string, string> = {
   'Agent paused': '代理已暂停',
   'Stop agent': '停止代理',
   'Resume agent': '恢复代理',
+  'Close the browser?': '关闭浏览器？',
+  '«Restore the last session» is off for this profile: its open tabs will not come back.': '此配置文件已关闭“恢复上次会话”：打开的标签页将不会恢复。',
   'Hide browser (keeps running)': '隐藏浏览器（保持后台运行）',
-  'Close browser?': '关闭浏览器？',
-  'Closing stops the browser process inside this profile. Hiding keeps all open tabs running in the background.':
-    '关闭会停止此配置内的浏览器进程。隐藏则会让所有已打开的标签页在后台继续运行。',
-  'Remember my choice': '记住我的选择',
-  'Hide instead': '改为隐藏',
+  'Return the browser to the app': '将浏览器放回应用',
+  'It keeps running, with the same tabs': '它会继续运行，标签页不变',
 }

@@ -3,6 +3,7 @@
    a stopped one whose project waits, and one without projects. A project syncs
    only while its sample machine runs. Never used by the app with its core. */
 import type { CoreApi, HostDirEntry, HostDirListing, ProfileState, ProjectView, ProjectsChanged } from './api-types'
+import { previewMachineProjectsApi } from './api-preview-machine-projects'
 import { CoreError } from './core-errors'
 
 type Live = Omit<ProjectView, 'state' | 'conflictCount' | 'heldBackCount' | 'guestKeptCount' | 'toReviewCount'> & {
@@ -136,7 +137,11 @@ export function machineChanged(id: string, machine: ProfileState) {
 
 type ProjectsApi = Pick<CoreApi,
   'listProjects' | 'listHostDirs' | 'chooseHostDir' | 'chooseProjectFolder' | 'addProject' | 'removeProject'
-  | 'revealProject' | 'projectFiles' | 'projectReview' | 'projectAccept' | 'onProjects'>
+  | 'revealProject' | 'projectFiles' | 'projectReview' | 'projectAccept' | 'onProjects'
+  | 'machineFolders' | 'planMachineProject' | 'saveMachineProject'>
+
+/** How long a sample project saved from the machine takes its first copy. */
+const FIRST_COPY_MS = 6000
 
 /** Realistic multi-hunk sample diffs for local preview inspection. */
 const SAMPLE_MCP_DIFF = [
@@ -204,7 +209,24 @@ export function previewProjectsApi(
     onCount()
     return later(sampleProjects(id, stateOf(id)))
   }
+  const notify = (id: string) => {
+    const change = { id, projects: sampleProjects(id, stateOf(id)) }
+    for (const l of listeners) l(change)
+  }
+  const fromMachine = (id: string, name: string, parent: string | null) => {
+    const place = parent ? chosenTokens.get(parent) : `/Users/you/anclav/${id}`
+    if (!place) return Promise.reject(new CoreError({ kind: 'invalid', code: 'chooseFolderAgain' }))
+    if (parent) chosenTokens.delete(parent)
+    const copying = project(id, name, 'syncing', { hostPath: `${place}/${name}`, files: 0, pending: 1480 })
+    bound[id] = [...(bound[id] ?? []), copying]
+    setTimeout(() => {
+      Object.assign(copying, { live: 'synced', files: 1480, pending: 0 })
+      notify(id)
+    }, FIRST_COPY_MS)
+    return changed(id)
+  }
   return {
+    ...previewMachineProjectsApi(stateOf, later, fromMachine),
     listProjects: id => later(sampleProjects(id, stateOf(id))),
     listHostDirs(path, showHidden) {
       const listing = sampleListing(path, showHidden)
@@ -252,8 +274,7 @@ export function previewProjectsApi(
     projectAccept(id, name, path) {
       const p = (bound[id] ?? []).find(q => q.name === name)
       if (p) p.toReview = p.toReview.filter(f => f !== path)
-      const change = { id, projects: sampleProjects(id, stateOf(id)) }
-      for (const l of listeners) l(change)
+      notify(id)
       return later(undefined)
     },
     onProjects(listener) {

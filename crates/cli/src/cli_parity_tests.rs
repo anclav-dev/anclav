@@ -346,6 +346,16 @@ fn doctor_and_bug_report_parse() {
             new_scope: true,
             json: true,
             offline: true,
+            downgrade_data: false,
+        })
+    ));
+    assert!(matches!(
+        Cli::try_parse_from(["anclav", "doctor", "--downgrade-data"])
+            .unwrap()
+            .cmd,
+        Cmd::Doctor(doctor::DoctorArgs {
+            downgrade_data: true,
+            ..
         })
     ));
     assert!(matches!(

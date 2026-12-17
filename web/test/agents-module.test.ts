@@ -1,7 +1,7 @@
 /* AI agents official 3rd module (`Profile::agents_enabled`):
    - `profileNavGroups` & `ProfileNav` hide Providers & Journal when agents are off
    - `ModulesSection` renders the 3rd AI agents card, toggles cleanly without restart,
-     and opens its detail view with «Open Providers» (when on) or «Enable AI agents» (when off)
+     and its «Configure» goes straight to the «AI Agents» section
    - `OverviewSection` hides Connect and Providers rows when agents are off
    - `ProfilePage` hides Host Build Bridge on Overview and redirects Providers/Journal
      deep-links cleanly to Overview when agents are off. */
@@ -98,15 +98,15 @@ describe('AI agents module adaptive navigation and UI', () => {
     renderUi(h(ControlHubModules, { profile: summary, running: false, onOpen: () => {} }))
 
     assert.equal(screen.queryByRole('button', { name: /AI Agents/ }), null)
-    assert.equal(screen.queryByRole('button', { name: /Isolated Browser/ }), null)
-    assert.equal(screen.queryByRole('button', { name: /Device Identity/ }), null)
+    assert.equal(screen.queryByRole('button', { name: /^Browser/ }), null)
+    assert.equal(screen.queryByRole('button', { name: /^Device/ }), null)
     assert.equal(screen.queryByRole('button', { name: /Ports/ }), null)
     assert.ok(screen.getAllByRole('button', { name: /Manage modules/ }).length >= 1)
   })
 
-  it('renders AI agents as the 3rd module card, toggles it without restart, and opens Providers from its detail view', async () => {
+  it('renders AI agents as the 3rd module card, toggles it without restart, and opens its own section on Configure', async () => {
     const calls: { id: string; enabled: boolean }[] = []
-    const openedProviders: number[] = []
+    const opened: string[] = []
     api.listProfiles = async () => []
     api.setAgentsEnabled = async (id, enabled) => {
       calls.push({ id, enabled })
@@ -119,33 +119,32 @@ describe('AI agents module adaptive navigation and UI', () => {
         profile,
         onChange: setProfile,
         onResources: () => {},
-        onProviders: () => { openedProviders.push(1) },
+        onOpen: v => { opened.push(v) },
       })
     }
 
     renderUi(h(Harness))
 
     const agentsCard = screen.getByRole('article', { name: 'AI Agents' })
-    assert.ok(screen.getByRole('article', { name: 'Isolated Browser' }))
-    assert.ok(screen.getByRole('article', { name: 'Device Identity' }))
+    assert.ok(screen.getByRole('article', { name: 'Browser' }))
+    assert.ok(screen.getByRole('article', { name: 'Device' }))
     assert.ok(within(agentsCard).getByText('Enabled'))
 
     await userClick(within(agentsCard).getByRole('button', { name: 'Configure' }))
-    assert.ok(screen.getByText('AI Agents are enabled'))
-    await userClick(screen.getByRole('button', { name: 'Open AI Agents' }))
-    assert.equal(openedProviders.length, 1)
+    assert.deepEqual(opened, ['providers'], 'straight to «AI Agents», no page in between')
+    assert.equal(screen.queryByText('AI Agents are enabled'), null)
 
-    await userClick(screen.getByRole('switch', { name: 'AI Agents' }))
+    await userClick(within(agentsCard).getByRole('switch', { name: 'AI Agents' }))
     await waitFor(() => assert.deepEqual(calls, [{ id: 'safe-1', enabled: false }]))
-    assert.ok(await screen.findByText('AI Agents are off'))
+    await waitFor(() => assert.ok(within(agentsCard).getByText('Off')))
     assert.equal(screen.queryByText('Restart the machine now?'), null)
 
-    await userClick(screen.getByRole('button', { name: 'Enable AI Agents' }))
+    await userClick(within(agentsCard).getByRole('switch', { name: 'AI Agents' }))
     await waitFor(() => assert.deepEqual(calls, [
       { id: 'safe-1', enabled: false },
       { id: 'safe-1', enabled: true },
     ]))
-    assert.ok(await screen.findByText('AI Agents are enabled'))
+    await waitFor(() => assert.ok(within(agentsCard).getByText('Enabled')))
   })
 
   it('hides Connect, Providers, and empty Projects on OverviewSection when agentsEnabled is false, keeping Projects when projects exist', async () => {
@@ -191,8 +190,8 @@ describe('AI agents module adaptive navigation and UI', () => {
 
     renderUi(h(Harness))
     await waitFor(() => assert.deepEqual(views, [{ view: 'overview', replace: true }]))
-    assert.ok(await screen.findByText('Network'))
-    assert.equal(screen.queryByText('Host build bridge'), null)
+    assert.ok(await screen.findByText('Resources'))
+    assert.equal(screen.queryByText('Computer bridge'), null)
     assert.equal(screen.queryByText('Quick editors'), null)
     assert.equal(screen.queryByText('No projects yet'), null)
     assert.equal(screen.queryByRole('button', { name: 'Add project' }), null)

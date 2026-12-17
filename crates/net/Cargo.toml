@@ -8,6 +8,8 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+anclav-domain.workspace = true
+anclav-host-program.workspace = true
 smoltcp = { version = "=0.12.0", default-features = false, features = ["std", "medium-ethernet", "medium-ip", "proto-ipv4", "socket-tcp", "socket-udp"] }
 tokio = { version = "1", features = ["rt", "net", "io-util", "sync", "time", "macros"] }
 # The host's interface addresses, without unsafe code of our own.
@@ -48,6 +50,8 @@ test-peer = []
 # Its own tests use the test peer.
 anclav-net = { path = ".", features = ["test-peer"] }
 tempfile.workspace = true
+# Paused clocks for the tests of waits (`start_paused`).
+tokio = { version = "1", features = ["test-util"] }
 
 [[example]]
 name = "wg_test_peer"

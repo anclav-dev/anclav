@@ -36,9 +36,24 @@ pub fn is_valid_camoufox_tag(tag: &str) -> bool {
 /// Why checking or downloading an upstream Camoufox release failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum BrowserUpdateError {
-    /// GitHub API returned 403 or 429 (rate-limited).
+    /// GitHub API returned 429, or 403 with no requests left (rate-limited).
     #[error("GitHub Releases rate limit reached: try again later")]
     RateLimited,
+    /// A proxy or filter of the network refused the request.
+    #[error("a proxy or filter of this network refused the request")]
+    Blocked,
+    /// The secure connection's certificate is not trusted: something on the
+    /// network or the computer intercepts it.
+    #[error("a proxy or security software on this network intercepts secure connections")]
+    UntrustedCertificate,
+    /// Going straight out failed while the computer's proxy is set by an
+    /// automatic configuration the app does not use.
+    #[error(
+        "This computer finds its proxy through an automatic configuration, which anclav does not use. \
+         In Terminal, run: launchctl setenv ANCLAV_HOST_PROXY http://<proxy>:<port> with the address of \
+         your proxy, then quit and reopen anclav."
+    )]
+    AutomaticProxy,
     /// GitHub Releases endpoint returned 404.
     #[error("Camoufox releases were not found on GitHub")]
     NotFound,
@@ -57,7 +72,8 @@ pub enum BrowserUpdateError {
     /// The download exceeded the allowed size cap.
     #[error("the Camoufox download exceeded the allowed size limit")]
     TooLarge,
-    /// The downloaded archive's SHA-256 digest did not match GitHub's digest.
+    /// The downloaded archive's SHA-256 digest did not match GitHub's digest, or
+    /// GitHub gave none to check it against (it is then never downloaded).
     #[error("the downloaded Camoufox archive failed its SHA-256 check")]
     ChecksumMismatch,
     /// The downloaded bytes do not start with a valid ZIP header.

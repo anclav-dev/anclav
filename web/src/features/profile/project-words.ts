@@ -3,29 +3,52 @@
    «2 conflicts · …», «Failed · <reason>». */
 import type { ProjectView } from '~/shared/api'
 import { CoreError } from '~/shared/core-errors'
-import { locale, t, tn } from '~/shared/i18n'
+import { num, t, tn } from '~/shared/i18n'
 import type { DotTone } from '~/shared/ui/dot'
+
+/** A folder's own name: the last part of its path in the machine. */
+export function folderName(path: string): string {
+  return path.slice(path.lastIndexOf('/') + 1)
+}
 
 /** The folder in the machine as the person types it. */
 export function guestShort(p: ProjectView): string {
   return `~/work/${p.name}`
 }
 
-/** Green while it syncs, yellow while it starts or has conflicts or files to
- *  look at, red when it failed, grey while the machine is stopped. */
-export function projectTone(p: ProjectView): DotTone {
+/** A project saved from the machine whose first copy still runs. */
+function copyingNow(p: ProjectView, firstCopy: boolean): boolean {
+  return firstCopy && (p.state === 'starting' || p.state === 'syncing')
+}
+
+/** Green while it syncs (or its first copy runs), yellow while it starts or
+ *  has conflicts or files to look at, red when it failed, grey while the
+ *  machine is stopped. */
+export function projectTone(p: ProjectView, firstCopy = false): DotTone {
   if (p.state === 'off') return 'off'
   if (p.state === 'error') return 'broken'
+  if (copyingNow(p, firstCopy)) return 'ok'
   if (p.state === 'starting' || p.conflictCount > 0 || p.toReviewCount > 0) return 'attention'
   return 'ok'
 }
 
-function count(n: number): string {
-  return n.toLocaleString(locale())
+/** The project waits for the person: an error, a conflict, a change to review. */
+export function needsAttention(p: ProjectView): boolean {
+  return p.state === 'error' || p.conflictCount > 0 || p.toReviewCount > 0
+}
+
+/** What the project's dot means. */
+export function projectToneHint(tone: DotTone): string {
+  switch (tone) {
+    case 'off': return t('The machine is off: nothing syncs now')
+    case 'broken': return t('Syncing stopped with an error: open it to see why')
+    case 'attention': return t('Starting, or a change waits for your review')
+    default: return t('In step with this computer')
+  }
 }
 
 export function conflictsWord(n: number): string {
-  return tn(n, { one: '{count} conflict', other: '{count} conflicts' }, { count: count(n) })
+  return tn(n, { one: '{n} conflict', other: '{n} conflicts' })
 }
 
 function lead(p: ProjectView): string {
@@ -33,17 +56,18 @@ function lead(p: ProjectView): string {
     case 'off': return t('Not syncing')
     case 'starting': return t('Starting')
     case 'error': return t('Failed')
-    case 'syncing': return t('Syncing {n}', { n: count(p.pending) })
+    case 'syncing': return t('Syncing {n}', { n: num(p.pending, 0) })
     case 'synced': return p.conflictCount > 0 ? conflictsWord(p.conflictCount) : t('Synced')
   }
 }
 
-export function projectSummary(p: ProjectView): string {
+export function projectSummary(p: ProjectView, firstCopy = false): string {
   if (p.state === 'error') return [lead(p), p.error ? new CoreError(p.error).message : ''].filter(Boolean).join(' · ')
+  if (copyingNow(p, firstCopy)) return [t('Copying to this computer…'), guestShort(p)].join(' · ')
   const facts = [lead(p), guestShort(p)]
   if (p.state === 'syncing' && p.conflictCount > 0) facts.push(conflictsWord(p.conflictCount))
   if (p.state === 'synced' || p.state === 'syncing') {
-    facts.push(tn(p.files, { one: '{count} file', other: '{count} files' }, { count: count(p.files) }))
+    facts.push(tn(p.files, { one: '{n} file', other: '{n} files' }))
   }
   if (p.state !== 'off' && p.toReviewCount > 0) {
     facts.push(tn(p.toReviewCount, { one: '{n} to review', other: '{n} to review' }))

@@ -10,6 +10,7 @@ fn v4(octets: [u8; 4], country: Option<&str>) -> Located {
     Located {
         ip: IpAddr::from(octets),
         country: country.map(str::to_owned),
+        city: None,
         timezone: None,
         coords: None,
     }
@@ -19,6 +20,7 @@ fn v6(ip: Ipv6Addr, country: Option<&str>) -> Located {
     Located {
         ip: IpAddr::V6(ip),
         country: country.map(str::to_owned),
+        city: None,
         timezone: None,
         coords: None,
     }

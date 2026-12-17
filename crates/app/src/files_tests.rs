@@ -131,6 +131,29 @@ fn a_guest_that_sends_more_than_a_chunk_is_cut_off() {
 }
 
 #[test]
+fn a_guest_that_answers_with_empty_chunks_ends_the_download() {
+    let (runtime, host) = (running(), FakeLocal::default());
+    {
+        let mut f = runtime.files.borrow_mut();
+        f.files.insert("/f".into(), vec![1; 10]);
+        f.chunk = Some(0);
+    }
+    let files = FileService {
+        runtime: &runtime,
+        host: &host,
+    };
+    let asked = Cell::new(0);
+    let down = files.download(&id(), path("/f"), Path::new("/host/f"), &|_| {
+        asked.set(asked.get() + 1);
+        // Without the check the transfer never ends: give up well after one ask.
+        asked.get() < 1000
+    });
+    assert!(down.is_err(), "{down:?}");
+    assert_eq!(asked.get(), 1, "the first empty chunk ends it");
+    assert_eq!(host.kept("/host/f"), None);
+}
+
+#[test]
 fn nothing_is_asked_of_a_stopped_machine() {
     let (runtime, host) = (FakeRuntime::default(), FakeLocal::default());
     let files = FileService {
@@ -157,11 +180,11 @@ fn renames_and_deletes_reach_the_machine() {
         host: &host,
     };
     files
-        .rename(&id(), path("/home/dev/a"), EntryName::try_from("b").unwrap())
+        .rename(&id(), path("/home/dev/a"), EntryName::try_from("b").unwrap(), &[])
         .unwrap();
     let listing = files.list(&id(), path("/home/dev")).unwrap();
     assert_eq!(listing.entries[0].name.as_str(), "b");
-    files.delete(&id(), path("/home/dev/b")).unwrap();
+    files.delete(&id(), path("/home/dev/b"), &[]).unwrap();
     assert!(files.list(&id(), path("/home/dev")).unwrap().entries.is_empty());
     let (head, size) = files
         .peek(&id(), path("/home/dev/b"), 0)
@@ -248,4 +271,27 @@ fn upload_with_strip_scrubs_metadata_in_memory_and_keeps_source_untouched() {
         jpg,
         "host source untouched"
     );
+}
+
+#[test]
+fn a_guest_that_trickles_a_download_a_byte_at_a_time_is_cut_off() {
+    let (runtime, host) = (running(), FakeLocal::default());
+    {
+        let mut f = runtime.files.borrow_mut();
+        f.files.insert("/slow".into(), vec![1; 10 << 20]);
+        f.chunk = Some(1);
+    }
+    let files = FileService {
+        runtime: &runtime,
+        host: &host,
+    };
+    let down = files.download_paced(
+        &id(),
+        path("/slow"),
+        Path::new("/host/slow"),
+        &|_| true,
+        Duration::from_millis(1),
+    );
+    assert!(down.is_err(), "{down:?}");
+    assert_eq!(host.kept("/host/slow"), None);
 }

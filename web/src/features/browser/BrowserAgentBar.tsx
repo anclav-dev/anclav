@@ -8,28 +8,69 @@ import { t } from '~/shared/i18n'
 import { Button } from '~/shared/ui/button'
 import { Dot } from '~/shared/ui/dot'
 import { showError } from '~/shared/ui/error-toast'
+import { Hint } from '~/shared/ui/hint'
 
-const POLL_MS = 2_500
+/** While the agent can act and the person is in this window. */
+const FAST_POLL_MS = 2_500
+/** Any other time the window is shown: agent control turned on elsewhere
+ *  (the main window) shows its bar and Stop button without a click here. */
+const SLOW_POLL_MS = 10_000
 
-export function BrowserAgentBar({ profileId }: { profileId?: string }) {
+/** The agent's status for the bar: asked at once, then every `FAST_POLL_MS`
+ *  while agent control is on and this window has focus, every `SLOW_POLL_MS`
+ *  while it is only shown, and not at all while it is hidden. Focus, showing
+ *  the window and a profiles change ask at once. */
+function useAgentStatus(profileId: string | undefined) {
   const [status, setStatus] = useState<AgentBrowserStatus | null>(null)
-  const [busy, setBusy] = useState(false)
-
   useEffect(() => {
     let gone = false
-    const refresh = () => {
+    let enabled = false
+    let timer: number | null = null
+    let every = 0
+    const schedule = () => {
+      const next = document.hidden ? 0 : enabled && document.hasFocus() ? FAST_POLL_MS : SLOW_POLL_MS
+      if (next === every) return
+      if (timer !== null) window.clearInterval(timer)
+      every = next
+      timer = next ? window.setInterval(refresh, next) : null
+    }
+    function refresh() {
+      if (document.hidden) return
       api.browserAgentStatus(profileId).then(
-        next => { if (!gone) setStatus(next) },
+        next => {
+          if (gone) return
+          setStatus(next)
+          enabled = next.enabled
+          schedule()
+        },
         () => { /* browser window closing or stopped */ },
       )
     }
+    const wake = () => {
+      schedule()
+      refresh()
+    }
     refresh()
-    const timer = window.setInterval(refresh, POLL_MS)
+    schedule()
+    document.addEventListener('visibilitychange', wake)
+    window.addEventListener('focus', wake)
+    window.addEventListener('blur', schedule)
+    const offProfiles = api.onProfiles(refresh)
     return () => {
       gone = true
-      window.clearInterval(timer)
+      if (timer !== null) window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', wake)
+      window.removeEventListener('focus', wake)
+      window.removeEventListener('blur', schedule)
+      offProfiles()
     }
   }, [profileId])
+  return [status, setStatus] as const
+}
+
+export function BrowserAgentBar({ profileId }: { profileId?: string }) {
+  const [status, setStatus] = useAgentStatus(profileId)
+  const [busy, setBusy] = useState(false)
 
   if (!status?.enabled) return null
 
@@ -52,10 +93,12 @@ export function BrowserAgentBar({ profileId }: { profileId?: string }) {
   if (status.paused) {
     return (
       <div className="flex items-center gap-1.5 pr-1">
-        <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-          <BotIcon aria-hidden className="size-3.5" />
-          <span>{t('Agent paused')}</span>
-        </span>
+        <Hint text={t('The AI agent can\'t use this browser until you resume it')}>
+          <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+            <BotIcon aria-hidden className="size-3.5" />
+            <span>{t('Agent paused')}</span>
+          </span>
+        </Hint>
         <Button size="xs" variant="outline" disabled={busy} onClick={resume}>
           <PlayIcon aria-hidden />
           {t('Resume agent')}
@@ -66,16 +109,20 @@ export function BrowserAgentBar({ profileId }: { profileId?: string }) {
 
   return (
     <div className="flex items-center gap-1.5 pr-1">
+      <Hint text={status.active ? t('An AI agent is using this browser now') : t('An AI agent may use this browser when it needs to')}>
       <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
         {status.active ? <Dot tone="active" /> : <BotIcon aria-hidden className="size-3.5" />}
         <span className={status.active ? 'text-foreground' : undefined}>
           {status.active ? t('Agent active') : t('Agent ready')}
         </span>
       </span>
+      </Hint>
+      <Hint wrap text={t('Take the browser back from the AI agent right away')}>
       <Button size="xs" variant="outline" disabled={busy} onClick={stop}>
         <SquareIcon aria-hidden />
         {t('Stop agent')}
       </Button>
+      </Hint>
     </div>
   )
 }

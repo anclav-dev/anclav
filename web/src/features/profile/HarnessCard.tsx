@@ -3,12 +3,12 @@
    right-aligned status pill and 1-click Install/Update. Expanding reveals a
    unified layout across all providers: Access, API keys (`ProviderKeysPanel`),
    Claude endpoint (when applicable), and one compact footer strip combining
-   version, telemetry toggle and subtle Remove. */
+   version, telemetry toggle, subtle Remove and «Check for updates». */
 import { useState } from 'react'
 import { EyeOffIcon, PackageIcon, RouteIcon, ShieldIcon } from 'lucide-react'
 
 import {
-  api, type BrowserCap, type HarnessAccount, type HarnessRow, type HarnessesView, type InstallProgress,
+  api, type BrowserCap, type HarnessAccountsView, type HarnessRow, type HarnessesView, type InstallProgress,
   type PermissionMode, type PresetView, type ProfileDetail,
 } from '~/shared/api'
 import { t } from '~/shared/i18n'
@@ -27,25 +27,32 @@ import { Switch } from '~/shared/ui/switch'
 import { Toggle, ToggleGroup } from '~/shared/ui/toggle-group'
 import { VisibleText } from '~/shared/ui/visible-text'
 
+import type { AccountsCheck } from './account-words'
 import { HarnessAccess } from './HarnessAccess'
+import { HarnessUpdateCheck } from './HarnessUpdateCheck'
 import { ProviderKeysPanel } from './ProviderKeysPanel'
 import type { Work } from './providers-work'
 import {
   installLine, keysOf, toolAction, toolStatusBadge, toolSubtitle, toolTone, versionLine, type ToolRow,
 } from './tool-rows'
+import { Hint } from '~/shared/ui/hint'
 
 export function HarnessCard({
-  row, view, work, profileId, browserCap, accounts, onAccounts, onSignIn, onNetwork, onProfileChange, onRestart, closed,
+  row, view, work, profileId, browserCap, accounts, onAccounts, onRetryAccounts, onSignIn, onNetwork, onSessions,
+  onProfileChange, onRestart, closed,
 }: {
   row: ToolRow
   view: HarnessesView
   work: Work
   profileId: string
   browserCap: BrowserCap
-  accounts: HarnessAccount[] | null
-  onAccounts: (accounts: HarnessAccount[]) => void
+  accounts: AccountsCheck
+  onAccounts: (accounts: HarnessAccountsView) => void
+  onRetryAccounts: () => void
   onSignIn: (login: string) => void
   onNetwork?: () => void
+  /** Shows the machine's sessions: the way out while the agent runs. */
+  onSessions?: () => void
   onProfileChange?: (p: ProfileDetail) => void
   onRestart?: () => void
   /** A host it needs that the exit did not let through at the last check. */
@@ -73,6 +80,8 @@ export function HarnessCard({
       open={open}
       onOpenChange={setOpen}
       tone={closed ? 'attention' : toolTone(row, view.providers, accounts)}
+      toneHint={(closed ? 'attention' : toolTone(row, view.providers, accounts)) === 'ok' ? t('Ready to work')
+        : t('Needs a key, a sign-in or an update, or the exit blocks its sites')}
       title={row.title}
       badge={h.installed ? (
         <Badge size="sm" variant="quiet" className="font-mono tabular-nums">
@@ -83,7 +92,7 @@ export function HarnessCard({
       summary={summary}
       meta={!installing ? (
         isQueued
-          ? <Badge size="sm" variant="quiet">{t('Queued')}</Badge>
+          ? <Hint text={t('Waits for the install in progress to finish')}><Badge size="sm" variant="quiet">{t('Queued')}</Badge></Hint>
           : <Badge size="sm" variant={statusBadge.variant}>{statusBadge.label}</Badge>
       ) : null}
       actions={needed ? (
@@ -99,7 +108,8 @@ export function HarnessCard({
       <SettingsGroup variant="fold">
         {h.installed && (h.providers.length > 0 || h.signsIn) ? (
           <HarnessAccess h={h} work={work} profileId={profileId} browserCap={browserCap} accounts={accounts}
-            onAccounts={onAccounts} onSignIn={onSignIn} onProfileChange={onProfileChange} onRestart={onRestart} />
+            onAccounts={onAccounts} onRetryAccounts={onRetryAccounts} onSignIn={onSignIn}
+            onProfileChange={onProfileChange} onRestart={onRestart} onSessions={onSessions} />
         ) : null}
         {h.installed && !h.signsIn ? (
           <ProviderKeysPanel harnessId={h.id} providers={providerKeys} work={work} />
@@ -108,7 +118,7 @@ export function HarnessCard({
           <ClaudeEndpoint view={view} work={work} profileId={profileId} />
         ) : null}
         <HarnessPermissionsRow h={h} work={work} profileId={profileId} />
-        <HarnessFooterBar h={h} title={row.title} preset={row.preset} work={work}
+        <HarnessFooterBar h={h} title={row.title} preset={row.preset} work={work} profileId={profileId}
           isRunningThis={isRunningThis} isQueuedRemove={isQueuedRemove} isQueued={isQueued} />
       </SettingsGroup>
     </FoldRow>
@@ -153,9 +163,15 @@ function HarnessPermissionsRow({ h, work, profileId }: { h: HarnessRow; work: Wo
               void work.change(part, () => api.setHarnessPermissionMode(profileId, h.id, picked))
             }
           }}>
-          <Toggle value="ask" disabled={work.busy !== null}>{t('Ask')}</Toggle>
-          <Toggle value="auto" disabled={work.busy !== null}>{t('Auto')}</Toggle>
-          <Toggle value="full-access" disabled={work.busy !== null}>{t('Full Access')}</Toggle>
+          <Hint text={t('Asks before it edits files, runs commands or opens links')}>
+            <Toggle value="ask" disabled={work.busy !== null}>{t('Ask')}</Toggle>
+          </Hint>
+          <Hint text={t('Works on its own inside the project, asks outside it')}>
+            <Toggle value="auto" disabled={work.busy !== null}>{t('Auto')}</Toggle>
+          </Hint>
+          <Hint text={t('Never asks; still kept inside this machine')}>
+            <Toggle value="full-access" disabled={work.busy !== null}>{t('Full Access')}</Toggle>
+          </Hint>
         </ToggleGroup>
       } />
   )
@@ -163,11 +179,12 @@ function HarnessPermissionsRow({ h, work, profileId }: { h: HarnessRow; work: Wo
 
 /** Compact bottom strip inside every expanded harness: version on the left,
  *  no-telemetry switch and subtle destructive-hover Remove on the right. */
-function HarnessFooterBar({ h, title, preset, work, isRunningThis, isQueuedRemove, isQueued }: {
+function HarnessFooterBar({ h, title, preset, work, profileId, isRunningThis, isQueuedRemove, isQueued }: {
   h: HarnessRow
   title: string
   preset?: PresetView
   work: Work
+  profileId: string
   isRunningThis: boolean
   isQueuedRemove: boolean
   isQueued: boolean
@@ -207,6 +224,7 @@ function HarnessFooterBar({ h, title, preset, work, isRunningThis, isQueuedRemov
           ) : null}
         </div>
       </div>
+      {h.installed ? <HarnessUpdateCheck h={h} work={work} profileId={profileId} /> : null}
       {versionFailure ? <div className="text-xs">{versionFailure}</div> : null}
       {telemetryFailure ? <div className="text-xs">{telemetryFailure}</div> : null}
     </div>
@@ -245,7 +263,7 @@ function InstallLine({ progress }: { progress: InstallProgress }) {
 function ClosedLine({ host, onNetwork }: { host: string; onNetwork?: () => void }) {
   return (
     <span className="inline-flex flex-wrap items-center gap-x-2 text-warning-foreground">
-      <span>{t('The exit does not let it reach {host}: the agent cannot work', { host })}</span>
+      <span><VisibleText text={t('The exit does not let it reach {host}: the agent cannot work', { host })} /></span>
       {onNetwork ? (
         <InlineButton onClick={e => { e.stopPropagation(); onNetwork() }}>
           {t('Network')}

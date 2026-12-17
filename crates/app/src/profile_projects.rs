@@ -6,7 +6,7 @@ use anclav_domain::{FolderGuard, Profile, ProfileId, Project, ProjectError, Proj
 use rand::Rng;
 
 use super::{ProfileService, changed};
-use crate::error::AppError;
+use crate::error::{AppError, StepExt};
 use crate::ports::{HostInfo, ProfileStore, SecretVault};
 use crate::stored::update;
 
@@ -41,7 +41,12 @@ impl<S: ProfileStore, H: HostInfo, V: SecretVault> ProfileService<'_, S, H, V> {
         } = options;
         guard.check(&host_path)?;
         // A folder belongs to one profile: two machines writing it would undo each
-        // other.
+        // other. Checked and bound under the claims' lock, so of two bindings of
+        // one folder made at once (`anclav run <dir>` twice) only one is made.
+        let _claiming = self
+            .store
+            .claims_lock()
+            .step("wait for other profiles' changes")?;
         for other in self.list()?.iter().filter(|p| &p.id != id) {
             if let Some(p) = other.projects.iter().find(|p| p.overlaps(&host_path)) {
                 return Err(ProjectError::Overlaps(

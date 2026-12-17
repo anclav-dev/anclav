@@ -27,11 +27,15 @@ export function VariablesSection({ profileId, view, work }: { profileId: string;
   const [name, setName] = useState('')
   const [value, setValue] = useState('')
   const set = (n: string, v: string | null, part = `var:${n}`) => work.change(part, () => api.setVariable(profileId, n, v))
-  const add = () => {
+  // The typed value is cleared only once it is kept: a failed save leaves it
+  // in the field to try again.
+  const add = async () => {
     if (!name.trim() || !value.trim() || work.busy !== null) return
-    set(name.trim(), value.trim(), 'var:new')
-    setName('')
-    setValue('')
+    const [savedName, savedValue] = [name, value]
+    const ok = await set(name.trim(), value.trim(), 'var:new')
+    if (ok === false) return
+    setName(curr => (curr === savedName ? '' : curr))
+    setValue(curr => (curr === savedValue ? '' : curr))
   }
   return (
     <SettingsSection title={t('Variables')} icon={<VariableIcon aria-hidden />}>
@@ -65,8 +69,8 @@ export function VariablesSection({ profileId, view, work }: { profileId: string;
             <PasswordInput font="mono" size="sm" spellCheck={false} className="w-44" autoComplete="off" aria-label={t('Value')}
               showLabel={t('Show the value')} hideLabel={t('Hide the value')}
               value={value} onChange={e => setValue(e.currentTarget.value)}
-              onKeyDown={e => { if (e.key === 'Enter') add() }} />
-            <Button size="xs" variant="outline" disabled={work.busy !== null || !name.trim() || !value.trim()} onClick={add}>
+              onKeyDown={e => { if (e.key === 'Enter') void add() }} />
+            <Button size="xs" variant="outline" disabled={work.busy !== null || !name.trim() || !value.trim()} onClick={() => void add()}>
               {t('Save')}
             </Button>
           </>

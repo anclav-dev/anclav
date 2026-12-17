@@ -27,7 +27,13 @@ fn start_refuses_symlink_or_non_directory_host_path() {
 
     let board = Arc::new(StatusBoard::new(dir.path().join("status.json")));
     let idle = Arc::new(Idle::new(IdlePolicy::default()));
-    let projects = Projects::new(dir.path().to_owned(), vec!["/Users/me".into()], board, idle);
+    let projects = Projects::new(
+        dir.path().to_owned(),
+        dir.path().to_owned(),
+        vec!["/Users/me".into()],
+        board,
+        idle,
+    );
 
     let err_link = projects.start(make_spec(link)).unwrap_err();
     assert_eq!(err_link.fault, Fault::SyncFailed);

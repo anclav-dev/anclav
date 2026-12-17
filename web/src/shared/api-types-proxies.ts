@@ -6,6 +6,14 @@ import type { ProxyNames } from './api-types-network'
 
 export type ProxyKind = 'http' | 'socks5'
 
+export type ProxyProtocolChoice = 'auto' | ProxyKind
+
+export type ProbeProxyProtocolResult = {
+  result: 'socks5' | 'http' | 'unreachable' | 'entryDown'
+  why?: string
+  fromScheme: boolean
+}
+
 export type ProxyCheckView = {
   ip?: string
   country?: string
@@ -93,7 +101,10 @@ export type ProxiesApi = {
   listProxies(): Promise<SavedProxyView[]>
   saveProxy(input: SaveProxyInput): Promise<SavedProxyView>
   deleteProxy(id: string, detach: boolean): Promise<void>
-  checkProxies(ids: string[]): Promise<SavedProxyView[]>
+  /** Checked through the entry hop: `profileId`'s own when the check is for its exit, else the default. */
+  checkProxies(ids: string[], profileId?: string): Promise<SavedProxyView[]>
+  /** Probes SOCKS5 vs HTTP CONNECT through the effective entry hop (fail-closed, zero credentials). */
+  probeProxyProtocol(line: string, profileId?: string): Promise<ProbeProxyProtocolResult>
   parseProxyList(text: string, defaultKind: ProxyKind): Promise<BulkParseView>
   checkProxyList(text: string, defaultKind: ProxyKind): Promise<ProxyCheckEvent[]>
   importProxyList(

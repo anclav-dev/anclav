@@ -242,7 +242,7 @@ describe('Hub Stage 1: Persistent profile sidebar & monochrome folders', () => {
 })
 
 describe('Hub Stage 1: Unified 40 px ProfileTopBar, slim ProfileHeader & ControlHubModules', () => {
-  it('shows live status, exit flag, RAM, Files/Browser/Terminal, Open in <Editor> ▾ CTA, and unified ⋯ menu with non-orange Stop', async () => {
+  it('shows live status, exit country, RAM, Files/Browser/Terminal, Open in <Editor> ▾ CTA, and unified ⋯ menu with non-orange Stop', async () => {
     const devProfile = makeProfile({ id: 'dev-1', name: 'Dev Box', state: 'running', exit: 'socks5', agentsEnabled: true })
     const editors: ExternalAppView[] = [
       { id: 'cursor', title: 'Cursor', kind: 'editor', installed: true, directRemote: true },
@@ -257,8 +257,8 @@ describe('Hub Stage 1: Unified 40 px ProfileTopBar, slim ProfileHeader & Control
     api.exitAddress = async () => ({ ip: '198.51.100.7', country: 'NL' })
     api.usage = async () => ({
       app: { memory: 64_000_000 },
-      total: { memory: 1_500_000_000 },
-      machines: { 'dev-1': { memory: 1_400_000_000, cpu: 5 } },
+      total: { memory: Math.round(1.5 * 1024 ** 3) },
+      machines: { 'dev-1': { memory: Math.round(1.4 * 1024 ** 3), cpu: 5 } },
     })
     api.getProfile = async () => devProfile
     api.onPorts = () => noop
@@ -279,7 +279,7 @@ describe('Hub Stage 1: Unified 40 px ProfileTopBar, slim ProfileHeader & Control
     const bar = container.querySelector('[data-profile-topbar]') as HTMLElement
     assert.ok(bar && bar.hasAttribute('data-tauri-drag-region') && bar.hasAttribute('data-rescue-inset'))
     assert.ok(within(bar).getByText('Dev Box'))
-    await waitFor(() => assert.ok(bar.querySelector('[data-profile-exit]')?.textContent?.includes('🇳🇱')))
+    await waitFor(() => assert.ok(bar.querySelector('[data-profile-exit]')?.textContent === 'NL'))
     await waitFor(() => assert.ok(bar.querySelector('[data-profile-ram]')?.textContent?.includes('1.4 GB')))
 
     // Primary orange CTA is single «Connect app» button (no chevron dropdown, opens dialog directly).
@@ -297,8 +297,8 @@ describe('Hub Stage 1: Unified 40 px ProfileTopBar, slim ProfileHeader & Control
     assert.equal(readStored(STORAGE_KEYS.lastExternalEditor), 'cursor')
     await userClick(screen.getAllByRole('button', { name: 'Close' })[0]!)
 
-    // Workspace buttons: Files, Browser, Terminal ⌃~.
-    await userClick(screen.getByRole('button', { name: 'Files' }))
+    // Workspace buttons: Explorer, Terminal ⌃~, Browser.
+    await userClick(screen.getByRole('button', { name: 'Explorer' }))
     await userClick(screen.getByRole('button', { name: /Terminal/ }))
     assert.equal(filesToggled, 1)
     assert.equal(terminalClicks, 1)
@@ -355,7 +355,7 @@ describe('Hub Stage 1: Unified 40 px ProfileTopBar, slim ProfileHeader & Control
     const modView = renderUi(h(ControlHubModules, { profile: clean, running: false, onOpen: noop }))
     assert.equal(within(modView.container).queryByRole('button', { name: /Ports/ }), null)
     assert.equal(within(modView.container).queryByRole('button', { name: /AI Agents/ }), null)
-    assert.equal(within(modView.container).queryByRole('button', { name: /Isolated Browser/ }), null)
+    assert.equal(within(modView.container).queryByRole('button', { name: /^Browser/ }), null)
     assert.ok(modView.container.textContent?.includes('Optional modules'))
   })
 })
@@ -374,10 +374,10 @@ describe('Hub Stage 1: Review regression guards', () => {
     const nameEl = bar.querySelector('[data-profile-name]') as HTMLElement
     const exitEl = bar.querySelector('[data-profile-exit]') as HTMLElement
     assert.ok(nameEl.className.includes('min-w-16'))
-    assert.equal(exitEl.className.includes('shrink-0'), false, 'exit label shrinks before crushing profile name')
+    assert.equal(exitEl.classList.contains('shrink-0'), false, 'exit label shrinks before crushing profile name')
     assert.ok(exitEl.className.includes('@max-[680px]/topbar:hidden'))
-    const filesBtn = screen.getByRole('button', { name: 'Files' })
-    assert.equal(filesBtn.getAttribute('aria-label'), 'Files')
+    const filesBtn = screen.getByRole('button', { name: 'Explorer' })
+    assert.equal(filesBtn.getAttribute('aria-label'), 'Explorer')
     assert.ok(filesBtn.querySelector('span')?.className.includes('@max-[720px]/topbar:hidden'))
     barView.unmount()
 

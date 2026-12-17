@@ -17,7 +17,19 @@ impl MachineRuntime for FakeRuntime {
     fn guest_protocol(&self) -> u32 {
         FAKE_PROTOCOL
     }
+    fn set_host_build_mode(&self, id: &ProfileId, mode: anclav_domain::HostBuildMode) -> PortResult<()> {
+        if *self.host_build_mode_unknown.borrow() {
+            return Err(Box::new(crate::VmmTooOld(id.clone())));
+        }
+        self.calls
+            .borrow_mut()
+            .push(format!("host build mode {}", mode.as_str()));
+        Ok(())
+    }
     fn status(&self, _: &ProfileId) -> PortResult<RuntimeStatus> {
+        if let Some(why) = self.status_fails.borrow().clone() {
+            return Err(why.into());
+        }
         let running = *self.running.borrow();
         if let Some(phase) = running {
             return Ok(RuntimeStatus::Running {
@@ -67,7 +79,17 @@ impl MachineRuntime for FakeRuntime {
             idle: false,
         })
     }
+    fn can_start(&self, _: &ProfileId) -> PortResult<()> {
+        match self.cannot_start.borrow().clone() {
+            Some(why) => Err(why.into()),
+            None => Ok(()),
+        }
+    }
     fn start(&self, _: &ProfileId, plan: &BootPlan) -> PortResult<()> {
+        if let Some(why) = self.start_fails.borrow().clone() {
+            *self.running.borrow_mut() = Some(MachinePhase::Ready);
+            return Err(why.into());
+        }
         self.plans.borrow_mut().push(plan.clone());
         match plan.mode {
             BootMode::Provision => {
@@ -136,6 +158,9 @@ impl MachineRuntime for FakeRuntime {
         let last = self.plans.borrow().last().map(|p| p.mode);
         if last == Some(BootMode::Provision) {
             self.while_provisioning.run();
+        }
+        if let Some(phase) = self.settles_to.borrow_mut().take() {
+            *self.running.borrow_mut() = Some(phase);
         }
         self.status(id)
     }
@@ -256,6 +281,9 @@ impl MachineRuntime for FakeRuntime {
         Ok(())
     }
     fn unsynced_projects(&self, _: &ProfileId) -> PortResult<Vec<String>> {
+        if *self.sync_sealed.borrow() {
+            return Err(Box::new(crate::error::SyncStateSealed));
+        }
         Ok(self.unsynced.borrow().clone())
     }
     fn exit_address(&self, _: &ProfileId, _: bool) -> PortResult<Option<anclav_domain::ExitAddress>> {
@@ -267,9 +295,15 @@ impl MachineRuntime for FakeRuntime {
         Ok(())
     }
 
+    fn browser_tabs(&self, id: &ProfileId) -> PortResult<anclav_domain::BrowserTabs> {
+        self.running(id)?;
+        self.calls.borrow_mut().push("tabs".into());
+        Ok(self.tabs.borrow().clone())
+    }
     fn browser(&self, _: &ProfileId, request: &crate::browser::BrowserRequest) -> PortResult<()> {
         if matches!(request, crate::browser::BrowserRequest::Close) && !*self.ignore_browser_close.borrow() {
-            *self.browser_status.borrow_mut() = Some(crate::browser::BrowserStatus::Stopped);
+            *self.browser_status.borrow_mut() =
+                Some(crate::browser::BrowserStatus::Stopped { closed_unused: None });
         }
         *self.browser.borrow_mut() = Some(request.clone());
         Ok(())
@@ -331,6 +365,12 @@ impl MachineRuntime for FakeRuntime {
 
     fn remove(&self, _: &ProfileId) -> PortResult<()> {
         *self.last.borrow_mut() = None;
+        Ok(())
+    }
+    fn seal_records(&self, id: &ProfileId, into: &std::path::Path) -> PortResult<()> {
+        self.calls
+            .borrow_mut()
+            .push(format!("seal records of {id} into {}", into.display()));
         Ok(())
     }
 }

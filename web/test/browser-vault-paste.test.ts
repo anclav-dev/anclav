@@ -105,7 +105,8 @@ describe('BrowserVaultPopover direct RFB paste & live TOTP', () => {
       const gate = new CopyGate()
       const stop = keysFor(fakeRfb as never, screenEl, { copy: gate })
 
-      // 1. User clicks password input in guest browser -> arms CopyGate for 3s.
+      // 1. User clicks password input in guest browser -> arms CopyGate for one copy.
+      screenEl.dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true }))
       screenEl.dispatchEvent(new MouseEvent('click', { button: 0, bubbles: true }))
       // 2. Focus leaves screen (clicking Vault toolbar button) -> clears CopyGate.
       screenEl.dispatchEvent(new FocusEvent('focusout', { relatedTarget: document.body }))

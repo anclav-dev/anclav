@@ -1,7 +1,6 @@
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::Path;
-use std::process::Command;
 
 use anclav_domain::{EndpointKind, Provider};
 
@@ -9,17 +8,10 @@ use super::opencode_db::{is_safe_api_key_env_var, sqlite_readonly_uri};
 use super::*;
 
 fn run_sqlite_fixture(db_path: &Path, sql: &str) {
-    let bin = if Path::new("/usr/bin/sqlite3").is_file() {
-        "/usr/bin/sqlite3"
-    } else {
-        "sqlite3"
-    };
-    let status = Command::new(bin)
-        .arg(db_path)
-        .arg(sql)
-        .status()
-        .expect("sqlite3 fixture execution");
-    assert!(status.success(), "sqlite3 fixture command failed");
+    rusqlite::Connection::open(db_path)
+        .unwrap()
+        .execute_batch(sql)
+        .unwrap();
 }
 
 fn assert_no_secrets_leaked(found: &[ResolvedHostConfig], secrets: &[&str]) {
@@ -300,4 +292,34 @@ fn queries_latest_models_dev_catalog_version_dynamically() {
         .unwrap();
     assert_eq!(near.preview.label, "NEAR AI v5");
     assert_eq!(near.preview.models, vec!["new-model"]);
+}
+
+#[test]
+fn reads_keys_still_in_the_wal_and_never_writes_the_database() {
+    let dir = tempfile::tempdir().unwrap();
+    let share = dir.path().join(".local/share/opencode");
+    fs::create_dir_all(&share).unwrap();
+    let db_path = share.join("opencode.db");
+    // OpenCode's own connection stays open, so the row lives only in `-wal`.
+    let writer = rusqlite::Connection::open(&db_path).unwrap();
+    writer
+        .execute_batch(
+            "PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0;
+             CREATE TABLE credential(id TEXT, integration_id TEXT, label TEXT, value TEXT, active INTEGER);
+             INSERT INTO credential VALUES ('1','nearai','NEAR','{\"type\":\"key\",\"key\":\"sk-wal-12345678\"}',1);",
+        )
+        .unwrap();
+    let before = fs::read(&db_path).unwrap();
+
+    let found = discover_host_provider_configs(dir.path());
+    assert!(
+        found.iter().any(|i| i.preview.id == "opencode-cred:nearai"),
+        "{found:?}"
+    );
+    assert_eq!(
+        fs::read(&db_path).unwrap(),
+        before,
+        "the main database file is untouched"
+    );
+    drop(writer);
 }

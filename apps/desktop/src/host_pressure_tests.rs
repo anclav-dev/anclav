@@ -6,10 +6,8 @@ use super::probe::{
     parse_linux_loadavg, parse_linux_meminfo, parse_linux_memory_psi, parse_macos_loadavg,
     parse_macos_vm_pressure, select_heaviest_profiles,
 };
-use super::{
-    GIB, HeavyMachineView, HostPressureView, MIB, PressureLevel, PressureState, SevereSinceView,
-    cache_wall_fresh, classify_disk, classify_linux_memory,
-};
+use super::view::{HeavyMachineView, PressureLevel, SevereSinceView};
+use super::{GIB, MIB, PressureState, cache_wall_fresh, classify_disk, classify_linux_memory};
 
 fn machine(id: &str, name: &str, mem_mib: u64, cpu_percent: Option<f64>) -> HeavyMachineView {
     HeavyMachineView {
@@ -367,34 +365,4 @@ fn heaviest_profiles_sorts_by_ram_or_cpu_and_caps_at_three() {
     let by_cpu = select_heaviest_profiles(PressureLevel::Elevated, PressureLevel::Severe, profiles);
     let cpu_ids: Vec<&str> = by_cpu.iter().map(|m| m.id.as_str()).collect();
     assert_eq!(cpu_ids, vec!["p1", "p3", "p2"]);
-}
-
-#[test]
-fn json_contract_matches_exact_camel_case_and_snake_case_schema() {
-    let view = HostPressureView {
-        memory: PressureLevel::Elevated,
-        cpu: PressureLevel::None,
-        disk: PressureLevel::Severe,
-        disk_free_bytes: Some(3 * GIB),
-        heaviest_profiles: vec![
-            machine("a", "Work", 2048, Some(12.5)),
-            machine("b", "Build", 1024, None),
-        ],
-        severe_since: SevereSinceView {
-            memory: None,
-            cpu: None,
-            disk: Some(1_700_000_000_000),
-        },
-    };
-    let json = serde_json::to_value(&view).unwrap();
-    assert_eq!(json["memory"], "elevated");
-    assert_eq!(json["cpu"], "none");
-    assert_eq!(json["disk"], "severe");
-    assert_eq!(json["diskFreeBytes"], 3 * GIB);
-    assert_eq!(json["heaviestProfiles"][0]["memoryBytes"], 2048 * MIB);
-    assert_eq!(json["heaviestProfiles"][0]["cpuPercent"], 12.5);
-    assert!(json["heaviestProfiles"][1].get("cpuPercent").is_none());
-    assert!(json["severeSince"].get("memory").is_none());
-    assert!(json["severeSince"].get("cpu").is_none());
-    assert_eq!(json["severeSince"]["disk"], 1_700_000_000_000_u64);
 }

@@ -1,40 +1,45 @@
 /* Settings → Proxies: the shared proxy library. One card of collapsible rows
    split by hairlines (docs/DESIGN.md §13), with live reachability + country +
-   RTT checks, inline edit, safe delete (copying inline exits to referencing
-   profiles when requested), and bulk import. */
+   RTT checks, inline add with protocol auto-detect, inline edit, safe delete
+   (copying inline exits to referencing profiles when requested), and bulk import. */
 import { useEffect, useState } from 'react'
 import {
-  DownloadIcon, EllipsisIcon, GlobeIcon, ListPlusIcon, NetworkIcon, PencilIcon,
-  RadarIcon, RefreshCwIcon, Trash2Icon,
+  DownloadIcon, EllipsisIcon, GlobeIcon, NetworkIcon, PencilIcon, RadarIcon, RefreshCwIcon, Trash2Icon,
 } from 'lucide-react'
 
 import { api, CoreError, type SavedProxyView } from '~/shared/api'
+import { hasFlag } from '~/shared/flag-svgs'
 import { t, tn } from '~/shared/i18n'
-import { IpQualityModal } from '~/shared/ip-quality/IpQualityModal'
 import { useLoad } from '~/shared/lib/use-load'
 import { whyWords } from '~/shared/network-words'
-import { countryFlag, countryName } from '~/shared/profile-words'
-import { BulkImportDialog } from '~/shared/proxy-bulk-import'
+import { countryName } from '~/shared/profile-words'
 import { Button, IconButton, InlineButton } from '~/shared/ui/button'
-import { ConfirmDialog } from '~/shared/ui/confirm-dialog'
 import { type DotTone } from '~/shared/ui/dot'
 import { showError } from '~/shared/ui/error-toast'
+import { Flag } from '~/shared/ui/flag'
 import { FoldRow } from '~/shared/ui/fold-row'
-import { SearchInput } from '~/shared/ui/input-group'
+import { Hint } from '~/shared/ui/hint'
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from '~/shared/ui/menu'
-import { OptionSelect, type SelectOption } from '~/shared/ui/option-select'
 import { SettingsNote, SettingsSection } from '~/shared/ui/settings/settings-layout'
-import { RowsSkeleton } from '~/shared/ui/skeleton'
+import { SettingsGroupSkeleton } from '~/shared/ui/skeleton'
 import { Spinner } from '~/shared/ui/spinner'
 import { showToast } from '~/shared/ui/toast'
 import { VisibleText } from '~/shared/ui/visible-text'
 
 import { ProxyEditForm } from './ProxyEditForm'
-import { ProxyExportDialog } from './ProxyExportDialog'
+import {
+  ProxyLibraryAddRow, ProxyLibraryDialogs, ProxyLibraryFilterBar, ProxyLibraryHeaderActions,
+  type ProxyStatusFilter,
+} from './ProxyLibraryParts'
 
 function proxyTone(p: SavedProxyView): DotTone {
   if (!p.lastCheck) return 'off'
   return p.lastCheck.ok ? 'ok' : 'broken'
+}
+
+function proxyToneHint(p: SavedProxyView): string {
+  if (!p.lastCheck) return t('Not checked yet')
+  return p.lastCheck.ok ? t('Worked at the last check') : t('Failed at the last check')
 }
 
 function proxySummary(p: SavedProxyView): string {
@@ -56,18 +61,7 @@ function proxySummary(p: SavedProxyView): string {
   return parts.join(' · ')
 }
 
-type ProxyStatusFilter = 'all' | 'working' | 'failed' | 'unchecked'
-
 const FILTER_THRESHOLD = 5
-
-function statusFilterOptions(): SelectOption<ProxyStatusFilter>[] {
-  return [
-    { value: 'all', label: t('All') },
-    { value: 'working', label: t('Working') },
-    { value: 'failed', label: t('Failed') },
-    { value: 'unchecked', label: t('Unchecked') },
-  ]
-}
 
 function matchesLibraryFilter(p: SavedProxyView, needle: string, status: ProxyStatusFilter): boolean {
   if (status === 'working' && !p.lastCheck?.ok) return false
@@ -95,52 +89,41 @@ function ProxyLibraryRow({ proxy, checking, open, onOpenChange, onCheck, onQuali
   onSaved: (next: SavedProxyView) => void
   onDelete: () => void
 }) {
-  const flag = countryFlag(proxy.lastCheck?.country)
   return (
     <FoldRow open={open} onOpenChange={onOpenChange}
-      icon={flag ? <span className="text-sm leading-none">{flag}</span> : <GlobeIcon className="size-4" aria-hidden />}
+      icon={hasFlag(proxy.lastCheck?.country) ? <Flag code={proxy.lastCheck?.country} /> : <GlobeIcon className="size-4" aria-hidden />}
       tone={proxyTone(proxy)}
+      toneHint={proxyToneHint(proxy)}
       title={<VisibleText text={proxy.name ?? proxy.endpoint} />}
       label={proxy.name ?? proxy.endpoint}
-      summary={<span className="tabular-nums"><VisibleText text={proxySummary(proxy)} /></span>}
+      summary={(
+        <Hint align="start" text={t('Type, the address sites see, response time and profiles using it')}>
+          <span className="tabular-nums"><VisibleText text={proxySummary(proxy)} /></span>
+        </Hint>
+      )}
       actions={
         <>
-          <Button size="xs" variant="outline" disabled={checking} onClick={onCheck}>
-            {checking ? <Spinner /> : <RefreshCwIcon />}
-            {t('Check')}
-          </Button>
+          <Hint wrap text={t('Test it now: does it answer, its address, country and speed')}>
+            <Button size="xs" variant="outline" disabled={checking} onClick={onCheck}>
+              {checking ? <Spinner /> : <RefreshCwIcon />}
+              {t('Check')}
+            </Button>
+          </Hint>
           <Menu>
-            <MenuTrigger render={<IconButton label={t('Proxy actions')}><EllipsisIcon aria-hidden /></IconButton>} />
+            <MenuTrigger render={<IconButton label={t('Proxy actions')} hint={t('Edit, check, export or delete this proxy')}><EllipsisIcon aria-hidden /></IconButton>} />
             <MenuPopup align="end">
               <MenuItem onClick={() => onOpenChange(!open)}><PencilIcon />{t('Edit')}</MenuItem>
-              <MenuItem onClick={onCheck}><RefreshCwIcon />{t('Check')}</MenuItem>
-              <MenuItem onClick={onQuality}><RadarIcon />{t('Check IP quality')}</MenuItem>
-              <MenuItem onClick={onExport}><DownloadIcon />{t('Export…')}</MenuItem>
+              <MenuItem onClick={onCheck} hint={t('Test it now: does it answer, its address, country and speed')}><RefreshCwIcon />{t('Check')}</MenuItem>
+              <MenuItem onClick={onQuality} hint={t('Ask reputation services whether sites may flag its address')}><RadarIcon />{t('Check IP quality')}</MenuItem>
+              <MenuItem onClick={onExport} hint={t('Copy it in a format other apps understand')}><DownloadIcon />{t('Export…')}</MenuItem>
               <MenuSeparator />
-              <MenuItem variant="destructive" onClick={onDelete}><Trash2Icon />{t('Delete')}</MenuItem>
+              <MenuItem variant="destructive" onClick={onDelete} hint={t('Remove it from the list; profiles using it keep their copy')}><Trash2Icon />{t('Delete')}</MenuItem>
             </MenuPopup>
           </Menu>
         </>
       }>
       <ProxyEditForm proxy={proxy} onSaved={onSaved} />
     </FoldRow>
-  )
-}
-
-function ProxyLibraryFilterBar({ query, statusFilter, onQuery, onStatus }: {
-  query: string
-  statusFilter: ProxyStatusFilter
-  onQuery: (next: string) => void
-  onStatus: (next: ProxyStatusFilter) => void
-}) {
-  return (
-    <div className="flex flex-wrap items-center gap-2 px-3 py-2.5 sm:px-4">
-      <SearchInput size="compact" className="min-w-44 flex-1" value={query}
-        aria-label={t('Filter proxies')} placeholder={t('Filter proxies')}
-        onChange={e => onQuery(e.currentTarget.value)} />
-      <OptionSelect label={t('Status')} className="w-36" value={statusFilter}
-        options={statusFilterOptions()} onChange={onStatus} />
-    </div>
   )
 }
 
@@ -157,89 +140,6 @@ async function deleteFailedProxies(targets: readonly SavedProxyView[]): Promise<
     else if (res.status === 'rejected' && firstErr === null) firstErr = res.reason
   })
   return { deletedIds, firstErr }
-}
-
-function ProxyLibraryHeaderActions({
-  totalCount,
-  failedCount,
-  checking,
-  removingFailed,
-  onRemoveFailed,
-  onCheckAll,
-  onImport,
-}: {
-  totalCount: number
-  failedCount: number
-  checking: boolean
-  removingFailed: boolean
-  onRemoveFailed: () => void
-  onCheckAll: () => void
-  onImport: () => void
-}) {
-  return (
-    <div className="flex items-center gap-2">
-      {failedCount > 0 ? (
-        <Button size="xs" variant="destructive-outline" disabled={removingFailed || checking} onClick={onRemoveFailed}>
-          {removingFailed ? <Spinner /> : <Trash2Icon aria-hidden />}
-          {t('Remove failed ({n})', { n: failedCount })}
-        </Button>
-      ) : null}
-      {totalCount > 0 ? (
-        <Button size="xs" variant="outline" disabled={checking || removingFailed} onClick={onCheckAll}>
-          {checking ? <Spinner /> : <RefreshCwIcon />}
-          {t('Check all')}
-        </Button>
-      ) : null}
-      <Button size="xs" variant="outline" onClick={onImport}>
-        <ListPlusIcon />
-        {t('Import list…')}
-      </Button>
-    </div>
-  )
-}
-
-function ProxyDeleteDialog({ deleting, onClose, onConfirm }: {
-  deleting: SavedProxyView | null
-  onClose: () => void
-  onConfirm: () => void
-}) {
-  return (
-    <ConfirmDialog open={deleting !== null} destructive
-      title={deleting ? <VisibleText text={t('Delete proxy «{name}»?', { name: deleting.name ?? deleting.endpoint })} /> : ''}
-      action={deleting && deleting.profileCount > 0 ? t('Copy to profiles & delete') : t('Delete')}
-      onClose={onClose} onConfirm={onConfirm}>
-      {deleting && deleting.profileCount > 0
-        ? <VisibleText text={t('Used by {profiles}. Its settings and password will be copied into each profile before deleting it from the library.', { profiles: deleting.profiles.join(', ') })} />
-        : t('This proxy and its password will be removed from the library.')}
-    </ConfirmDialog>
-  )
-}
-
-function ProxyLibraryDialogs({
-  importing, onImportingChange, onImported, deleting, onCloseDelete, onConfirmDelete,
-  qualityProxy, onCloseQuality, exportProxy, onCloseExport,
-}: {
-  importing: boolean
-  onImportingChange: (open: boolean) => void
-  onImported: (added: SavedProxyView[]) => void
-  deleting: SavedProxyView | null
-  onCloseDelete: () => void
-  onConfirmDelete: () => void
-  qualityProxy: SavedProxyView | null
-  onCloseQuality: () => void
-  exportProxy: SavedProxyView | null
-  onCloseExport: () => void
-}) {
-  return (
-    <>
-      <BulkImportDialog open={importing} onOpenChange={onImportingChange} onImported={onImported} />
-      <ProxyDeleteDialog deleting={deleting} onClose={onCloseDelete} onConfirm={onConfirmDelete} />
-      <ProxyExportDialog proxy={exportProxy} onClose={onCloseExport} />
-      {qualityProxy ? (
-        <IpQualityModal open target={{ kind: 'savedProxy', proxyId: qualityProxy.id, label: qualityProxy.name ?? qualityProxy.endpoint }} onClose={onCloseQuality} />
-      ) : null}
-    </>
-  )
 }
 
 function ProxyLibraryBody({
@@ -270,18 +170,12 @@ function ProxyLibraryBody({
   ))
 }
 
-export function ProxyLibrarySection() {
+function useProxyLibraryState() {
   const { state, reload } = useLoad(() => api.listProxies(), 'proxies')
   const [changed, setChanged] = useState<SavedProxyView[] | null>(null)
-  const [openId, setOpenId] = useState<string | null>(null)
   const [checkingIds, setCheckingIds] = useState<Set<string>>(() => new Set())
-  const [importing, setImporting] = useState(false)
   const [deleting, setDeleting] = useState<SavedProxyView | null>(null)
-  const [qualityProxy, setQualityProxy] = useState<SavedProxyView | null>(null)
-  const [exportProxy, setExportProxy] = useState<SavedProxyView | null>(null)
   const [removingFailed, setRemovingFailed] = useState(false)
-  const [query, setQuery] = useState('')
-  const [statusFilter, setStatusFilter] = useState<ProxyStatusFilter>('all')
   const list = changed ?? (state.status === 'ready' ? state.value : null)
 
   useEffect(() => api.onProxyCheck(ev => {
@@ -334,6 +228,25 @@ export function ProxyLibrarySection() {
     }
   }
 
+  return {
+    state, reload, list, setChanged, checkingIds, deleting, setDeleting,
+    removingFailed, checkIds, confirmDelete, removeFailed,
+  }
+}
+
+export function ProxyLibrarySection() {
+  const {
+    state, reload, list, setChanged, checkingIds, deleting, setDeleting,
+    removingFailed, checkIds, confirmDelete, removeFailed,
+  } = useProxyLibraryState()
+  const [openId, setOpenId] = useState<string | null>(null)
+  const [adding, setAdding] = useState(false)
+  const [importing, setImporting] = useState(false)
+  const [qualityProxy, setQualityProxy] = useState<SavedProxyView | null>(null)
+  const [exportProxy, setExportProxy] = useState<SavedProxyView | null>(null)
+  const [query, setQuery] = useState('')
+  const [statusFilter, setStatusFilter] = useState<ProxyStatusFilter>('all')
+
   if (!list) {
     return state.status === 'error' ? (
       <div className="flex flex-col items-start gap-2 text-sm">
@@ -341,7 +254,7 @@ export function ProxyLibrarySection() {
         <span className="text-xs text-muted-foreground">{state.message}</span>
         <InlineButton tone="muted" onClick={reload}>{t('Retry')}</InlineButton>
       </div>
-    ) : <RowsSkeleton rows={3} />
+    ) : <SettingsGroupSkeleton rows={3} title headerAction description control="actions" label={t('Loading')} />
   }
 
   const failedProxies = list.filter(p => p.lastCheck && !p.lastCheck.ok)
@@ -359,9 +272,22 @@ export function ProxyLibrarySection() {
           removingFailed={removingFailed}
           onRemoveFailed={() => { void removeFailed(failedProxies) }}
           onCheckAll={() => checkIds(list.map(p => p.id))}
+          onAdd={() => setAdding(v => !v)}
           onImport={() => setImporting(true)}
         />
       )}>
+      {adding ? (
+        <ProxyLibraryAddRow
+          onClose={() => setAdding(false)}
+          onSaved={saved => {
+            setAdding(false)
+            setChanged(prev => {
+              const base = prev ?? list
+              return base.some(p => p.id === saved.id) ? base : [...base, saved]
+            })
+          }}
+        />
+      ) : null}
       {showFilter ? (
         <ProxyLibraryFilterBar query={query} statusFilter={statusFilter}
           onQuery={setQuery} onStatus={setStatusFilter} />

@@ -1,15 +1,16 @@
-//! The machine's processes as the kernel tells them in `/proc`: read directly
-//! (a few small files a process, no library), parsed by the functions below
-//! and turned into a sample from two readings a second apart.
+//! The machine's processes as the kernel tells them in `/proc`: a few small
+//! files a process (a process's `stat` parsed by `procfs-core`), turned into
+//! a sample from two readings a second apart.
 
 use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
 
 use anclav_domain::{
-    MachineProcess, ONE_CORE, PROCESS_ARGS_MAX, PROCESS_NAME_MAX, PROCESSES_MAX, ProcessKind, ProcessSample,
-    process_text,
+    MachineProcess, ONE_CORE, PROCESS_ARGS_MAX, PROCESS_NAME_MAX, PROCESSES_MAX, ProcessKind, ProcessNumbers,
+    ProcessReads, ProcessSample, process_text,
 };
+use procfs_core::FromRead;
 
 /// `PF_KTHREAD` in a process's flags: one of the kernel's own threads.
 pub const KERNEL_THREAD: u64 = 0x0020_0000;
@@ -21,35 +22,52 @@ const COMM_MAX: usize = 15;
 const KIB: u64 = 1024;
 /// `/proc/uptime` in hundredths of a second.
 const CENTIS: u64 = 100;
+const MILLIS: u64 = 1000;
 
 /// One process's line of `/proc/<pid>/stat`, the fields wanted.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Stat {
     pub comm: String,
+    /// The process that started it (its parent's pid).
+    pub parent: u32,
     pub flags: u64,
     /// User and system time, in clock ticks.
     pub ticks: u64,
+    pub threads: u32,
     /// Since boot, in clock ticks.
     pub started: u64,
     pub rss_pages: u64,
 }
 
-/// Fields 1-based as in proc(5); after the name, which may hold spaces and
-/// parentheses, so the line is split at its last `)`.
+/// One `/proc/<pid>/stat` line, parsed by `procfs-core` (the name may hold
+/// spaces and parentheses).
 pub fn parse_stat(line: &str) -> Option<Stat> {
-    let open = line.find('(')?;
-    let close = line.rfind(')')?;
-    let comm = line.get(open + 1..close)?.to_owned();
-    // Field 3 (state) is the first after the name.
-    let rest: Vec<&str> = line.get(close + 1..)?.split_whitespace().collect();
-    let field = |n: usize| rest.get(n - 3).and_then(|v| v.parse::<u64>().ok());
+    let s = procfs_core::process::Stat::from_read(line.as_bytes()).ok()?;
     Some(Stat {
-        comm,
-        flags: field(9)?,
-        ticks: field(14)?.checked_add(field(15)?)?,
-        started: field(22)?,
-        rss_pages: field(24)?,
+        comm: s.comm,
+        parent: u32::try_from(s.ppid).ok()?,
+        flags: u64::from(s.flags),
+        ticks: s.utime.checked_add(s.stime)?,
+        threads: u32::try_from(s.num_threads).ok()?,
+        started: s.starttime,
+        rss_pages: s.rss,
     })
+}
+
+/// The processes `parent` started, from the procfs at `root`; one that ends
+/// meanwhile is not there.
+pub fn children_of(root: &Path, parent: u32) -> Vec<u32> {
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .filter_map(|entry| {
+            let pid = entry.file_name().to_str()?.parse::<u32>().ok()?;
+            let line = std::fs::read_to_string(entry.path().join("stat")).ok()?;
+            (parse_stat(&line)?.parent == parent).then_some(pid)
+        })
+        .collect()
 }
 
 /// The whole machine's CPU from `/proc/stat`: all ticks, the idle ones, and
@@ -288,6 +306,11 @@ pub fn sample(before: &Reading, now: &Reading, units: &Units) -> ProcessSample {
                 memory: p.stat.rss_pages * units.page_bytes,
                 up: seconds.saturating_sub(p.stat.started / units.ticks_per_second.max(1)),
                 kind: kind(p, units.own_pid),
+                more: ProcessNumbers {
+                    cpu_time: Some(p.stat.ticks.saturating_mul(MILLIS) / units.ticks_per_second.max(1)),
+                    threads: Some(p.stat.threads),
+                    ..ProcessNumbers::default()
+                },
             }
         })
         .collect();
@@ -302,6 +325,10 @@ pub fn sample(before: &Reading, now: &Reading, units: &Units) -> ProcessSample {
         memory_used: now.memory_total.saturating_sub(now.memory_available),
         memory_total: now.memory_total,
         processes,
+        reads: ProcessReads {
+            times: true,
+            ..ProcessReads::default()
+        },
     }
 }
 

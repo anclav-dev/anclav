@@ -4,11 +4,17 @@
 //! the live process's full argv with `/bin/ps -ww` before sending `SIGTERM`.
 
 use std::path::Path;
+use std::time::Duration;
+
+use crate::{LOCK_FILE, lock};
 
 /// Local SOCKS5 Unix socket created by `ssh -N -D` when SSH server entry is active (ADR 0029).
 pub const ENTRY_SSH_SOCKET: &str = "entry-ssh.sock";
 /// PID file of the `ssh -N -D` process for SSH server entry, cleaned up when the VM stops.
 pub const ENTRY_SSH_PID: &str = "entry-ssh.pid";
+/// What the `ssh -N -D` process for SSH server entry says (its stderr): a file
+/// rather than a pipe to the process that started it, which may end first.
+pub const ENTRY_SSH_LOG: &str = "entry-ssh.log";
 
 /// Checks that `needle` appears in `args` bounded on both sides by start/end or whitespace
 /// so a socket path cannot match a longer prefix path (e.g. `entry-ssh.sock.bak`).
@@ -70,6 +76,26 @@ pub fn cleanup_entry_ssh(run_dir: &Path) {
     }
     let _ = std::fs::remove_file(pid_path);
     let _ = std::fs::remove_file(sock_path);
+    let _ = std::fs::remove_file(run_dir.join(ENTRY_SSH_LOG));
+}
+
+/// How long a start's entry tunnel waits for its machine's VMM to appear; the
+/// start's supervisor stops it past that.
+pub const ENTRY_BOOT_GRACE: Duration = Duration::from_secs(120);
+
+/// Ends `run_dir`'s entry tunnel when no VMM holds the directory and the tunnel
+/// is older than [`ENTRY_BOOT_GRACE`]: a start that ended before its VMM was
+/// spawned left it, and its supervisor went with it. A younger one is a start's
+/// under way; one a VMM holds is the running machine's.
+pub fn cleanup_orphan_entry_ssh(run_dir: &Path) {
+    let old = std::fs::metadata(run_dir.join(ENTRY_SSH_PID))
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.elapsed().ok())
+        .is_some_and(|age| age >= ENTRY_BOOT_GRACE);
+    if old && !lock::is_held(&run_dir.join(LOCK_FILE)).unwrap_or(true) {
+        cleanup_entry_ssh(run_dir);
+    }
 }
 
 #[cfg(test)]
@@ -128,10 +154,12 @@ mod tests {
 
         let sock = dir.join(ENTRY_SSH_SOCKET);
         let pad = "a".repeat(160);
+        // The stand-in says «ready» once it runs as itself (its argv is in place
+        // from then on) and waits on its stdin: no fixed wait, nothing left behind.
         let mut child = Command::new(&fake_ssh)
             .args([
                 "-c",
-                "sleep 30",
+                "echo ready; read _",
                 "ssh",
                 "-F",
                 "none",
@@ -142,24 +170,22 @@ mod tests {
                 &sock.to_string_lossy(),
                 "tunnel@example.com",
             ])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
             .unwrap();
+        let mut ready = String::new();
+        std::io::BufRead::read_line(
+            &mut std::io::BufReader::new(child.stdout.take().unwrap()),
+            &mut ready,
+        )
+        .unwrap();
+        assert_eq!(ready, "ready\n");
 
         let pid = child.id();
-        // Give the kernel a brief moment to finish exec of the child's argv.
-        let mut matched = false;
-        for _ in 0..40 {
-            if is_our_entry_ssh(pid, &sock) {
-                matched = true;
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
         assert!(
-            matched,
+            is_our_entry_ssh(pid, &sock),
             "ps -ww must read >160-char argv without truncating -D <sock>"
         );
         assert!(!is_our_entry_ssh(pid, &dir.join("entry-ssh.soc")));
@@ -177,5 +203,34 @@ mod tests {
         let _ = child.kill();
         let _ = child.wait();
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn only_an_old_tunnel_no_vmm_holds_is_an_orphan() {
+        let dir = tempfile::tempdir().unwrap();
+        let pid_file = dir.path().join(ENTRY_SSH_PID);
+        let sock = dir.path().join(ENTRY_SSH_SOCKET);
+        let tunnel = |age: Duration| {
+            // A pid no process has: nothing is signalled, the files still go.
+            std::fs::write(&pid_file, "2147483000").unwrap();
+            std::fs::write(&sock, b"").unwrap();
+            let then = std::time::SystemTime::now() - age;
+            std::fs::File::options()
+                .write(true)
+                .open(&pid_file)
+                .unwrap()
+                .set_modified(then)
+                .unwrap();
+        };
+        tunnel(Duration::from_secs(5));
+        cleanup_orphan_entry_ssh(dir.path());
+        assert!(pid_file.exists(), "a start's tunnel under way went");
+        tunnel(ENTRY_BOOT_GRACE * 2);
+        let vmm = lock::try_lock(&dir.path().join(LOCK_FILE)).unwrap().unwrap();
+        cleanup_orphan_entry_ssh(dir.path());
+        assert!(pid_file.exists(), "a running machine's tunnel went");
+        drop(vmm);
+        cleanup_orphan_entry_ssh(dir.path());
+        assert!(!pid_file.exists() && !sock.exists(), "the orphan stayed");
     }
 }

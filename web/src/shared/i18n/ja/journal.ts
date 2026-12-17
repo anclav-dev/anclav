@@ -34,7 +34,7 @@ export const jaJournal: Record<string, string> = {
   'Turn on': 'オンにする',
   'On the next start, the machine trusts a local per-boot CA on this computer to inspect TLS traffic to model API hosts. Traffic stays local and can be turned off anytime.':
     '次回の起動時、モデル API ホストへの TLS トラフィックを確認するため、このコンピュータ上の起動ごとのローカル CA を信頼します。トラフィックはローカルに留まり、いつでもオフにできます。',
-  'Restart the machine to apply': '適用するにはマシンを再起動してください',
+  'Reading starts when the machine starts again': 'マシンが次に起動したときに読み取りを始めます',
   'Done': '完了',
   'Cut off': '中断',
   'WebSocket': 'WebSocket',

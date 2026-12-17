@@ -22,7 +22,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use anclav_domain::{Endpoint, EnvVar};
+use anclav_domain::{DIRECT_HARNESS_DIR, Endpoint, EnvVar};
 use anclav_guest_protocol::BrowserCommand;
 use anclav_vmm_protocol::{
     CONTROL_SOCKET, CONTROL_VERSION, ControlRequest, ControlResponse, Phase, STATUS_FILE, SYNC_SOCKET,
@@ -34,13 +34,13 @@ use serde::{Deserialize, Serialize};
 use crate::direct_browser::DirectBrowser;
 use crate::direct_browser_sleep::{BrowserSleepTracker, spawn_sweeper};
 use crate::direct_env::{
-    cleanup_env_file, install_authorized_key, serve_sync_loop, spawn_api_proxy_bridge, spawn_ssh_relay,
-    write_env_file,
+    cleanup_env_file, serve_sync_loop, spawn_api_proxy_bridge, spawn_ssh_relay, write_env_file,
 };
 use crate::direct_files::DirectFiles;
 use crate::direct_harness::{remove_harness_symlinks, run_harness_installs, spawn_signal_watcher};
 use crate::direct_ports::{merge_ports, scan_proc};
-use crate::direct_proc::{DirectProcSampler, signal_own_process};
+use crate::direct_proc::signal_own_process;
+use crate::direct_tagged::install_authorized_key;
 use crate::machine::{DIRECT_CONFIG, Places, private_dir};
 
 const PRIVATE_FILE: u32 = 0o600;
@@ -98,6 +98,7 @@ pub fn run(places: &Places, id: &str) -> Result<()> {
     install_authorized_key(&home, id, &cfg.ssh_public_key)?;
 
     let ssh_path = spawn_ssh_relay(&run_dir, cfg.ssh_port, Arc::clone(&stop))?;
+    let egress_path = crate::direct_egress::spawn(&run_dir, Arc::clone(&stop))?;
     let sync_path = run_dir.join(SYNC_SOCKET);
     let _ = fs::remove_file(&sync_path);
     let sync_listener = UnixListener::bind(&sync_path).context("bind sync.sock")?;
@@ -126,6 +127,7 @@ pub fn run(places: &Places, id: &str) -> Result<()> {
     let ctrl_listener = UnixListener::bind(&ctrl_path).context("bind control.sock")?;
     fs::set_permissions(&ctrl_path, fs::Permissions::from_mode(PRIVATE_FILE))?;
     ctrl_listener.set_nonblocking(true)?;
+    let processes = Arc::new(crate::direct_watch::Watchers::default());
 
     while !stop.load(Ordering::Relaxed) {
         match ctrl_listener.accept() {
@@ -144,6 +146,7 @@ pub fn run(places: &Places, id: &str) -> Result<()> {
                     id: id.to_owned(),
                     started,
                     proxy_port,
+                    processes: Arc::clone(&processes),
                 };
                 thread::spawn(move || {
                     let _ = handle_control(stream, &ctx);
@@ -160,6 +163,7 @@ pub fn run(places: &Places, id: &str) -> Result<()> {
     let _ = fs::remove_file(&ctrl_path);
     let _ = fs::remove_file(&sync_path);
     let _ = fs::remove_file(&ssh_path);
+    let _ = fs::remove_file(&egress_path);
     cleanup_env_file(&home, id);
     Ok(())
 }
@@ -175,6 +179,7 @@ pub(crate) struct ControlCtx {
     pub(crate) id: String,
     pub(crate) started: Instant,
     pub(crate) proxy_port: u16,
+    pub(crate) processes: Arc<crate::direct_watch::Watchers>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -201,28 +206,12 @@ pub(crate) fn handle_control(stream: UnixStream, ctx: &ControlCtx) -> Result<()>
             return Ok(());
         }
     };
-    if matches!(req, ControlRequest::WatchProcesses) {
-        stream_processes(&mut writer, &ctx.stop);
+    if let ControlRequest::WatchProcesses { details } = &req {
+        crate::direct_watch::stream(&mut writer, &ctx.stop, details, &ctx.processes);
         return Ok(());
     }
     let resp = dispatch_control(req, ctx);
     write_resp(&mut writer, &resp)
-}
-
-fn stream_processes(writer: &mut UnixStream, stop: &AtomicBool) {
-    let mut sampler = DirectProcSampler::new();
-    let _ = sampler.next_sample();
-    while !stop.load(Ordering::Relaxed) {
-        thread::sleep(Duration::from_secs(1));
-        if stop.load(Ordering::Relaxed) {
-            break;
-        }
-        if let Some(sample) = sampler.next_sample()
-            && write_resp(writer, &ControlResponse::Processes { sample }).is_err()
-        {
-            break;
-        }
-    }
 }
 
 pub(crate) fn dispatch_control(req: ControlRequest, ctx: &ControlCtx) -> ControlResponse {
@@ -340,7 +329,7 @@ fn handle_uninstall(
 ) -> ControlResponse {
     for pkg in packages {
         remove_harness_symlinks(&ctx.home, pkg.as_str());
-        let _ = fs::remove_dir_all(ctx.home.join(".local/share/anclav/harnesses").join(pkg.as_str()));
+        let _ = fs::remove_dir_all(ctx.home.join(DIRECT_HARNESS_DIR).join(pkg.as_str()));
     }
     let mut cfg = ctx.cfg.lock().unwrap_or_else(PoisonError::into_inner);
     cfg.environment = environment;
@@ -354,7 +343,7 @@ fn err(message: impl Into<String>) -> ControlResponse {
     }
 }
 
-fn write_resp(writer: &mut impl Write, resp: &ControlResponse) -> Result<()> {
+pub(crate) fn write_resp(writer: &mut impl Write, resp: &ControlResponse) -> Result<()> {
     let encoded = serde_json::to_string(resp)?;
     writer.write_all(encoded.as_bytes())?;
     writer.write_all(b"\n")?;
@@ -390,5 +379,7 @@ fn build_status(
         memory_given_back: 0,
         ports: merge_ports(&scanned, &pinned),
         idle: None,
+        browser_tabs: 0,
+        browser_unused_ms: None,
     }
 }

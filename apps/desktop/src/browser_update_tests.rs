@@ -49,6 +49,9 @@ fn serializes_browser_update_view_with_expected_camel_case_fields() {
 fn maps_all_browser_update_errors_to_typed_command_error_codes() {
     let cases = [
         (BrowserUpdateError::RateLimited, "rateLimited"),
+        (BrowserUpdateError::Blocked, "blockedByNetwork"),
+        (BrowserUpdateError::UntrustedCertificate, "untrustedCertificate"),
+        (BrowserUpdateError::AutomaticProxy, "automaticProxy"),
         (BrowserUpdateError::NotFound, "notFound"),
         (BrowserUpdateError::TimedOut, "timedOut"),
         (BrowserUpdateError::Unreachable, "unreachable"),

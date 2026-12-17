@@ -1,6 +1,9 @@
 //! VMM spec and run-dir socket constants for the opt-in host build bridge (`vsock:7003`, ADR 0030).
 
 use std::collections::BTreeMap;
+use std::fs;
+use std::io::{self, Read, Write};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 use anclav_domain::HostBuildMode;
@@ -11,11 +14,66 @@ use serde::{Deserialize, Serialize};
 /// explicitly enabled for the profile.
 pub const HOST_BUILD_SOCKET: &str = "host-build.sock";
 
+/// The machine's last host build, in its run directory: what the settings show
+/// as the live status. Written by `anclav-vmm`, read by the app.
+pub const HOST_BUILD_LAST_FILE: &str = "host-build-last.json";
+/// A record larger than this is not read.
+const LAST_MAX_BYTES: u64 = 4 * 1024;
+
+/// How the last host build ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum HostBuildResult {
+    Succeeded,
+    Failed,
+    /// Paused: the project's build scripts changed and wait for the person's «yes».
+    NeedsApproval,
+    /// Not started (unknown project, a rule refused it, the bridge was busy).
+    Refused,
+    /// Not started: the machine's image is too old for builds on this
+    /// computer (its guest agent still asks in the older way) and needs updating.
+    OlderImage,
+}
+
+/// The last host build of a machine: which project, when (Unix seconds), how it ended.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HostBuildLast {
+    pub project: String,
+    pub finished_at: u64,
+    pub result: HostBuildResult,
+}
+
+/// Reads the last build's record from `run_dir`; `None` when there is none or it
+/// is unreadable.
+pub fn read_last_build(run_dir: &Path) -> Option<HostBuildLast> {
+    let file = fs::File::open(run_dir.join(HOST_BUILD_LAST_FILE)).ok()?;
+    let mut bytes = Vec::new();
+    file.take(LAST_MAX_BYTES).read_to_end(&mut bytes).ok()?;
+    serde_json::from_slice(&bytes).ok()
+}
+
+/// Replaces the last build's record in `run_dir` whole (owner-only file, renamed into place).
+pub fn write_last_build(run_dir: &Path, last: &HostBuildLast) -> io::Result<()> {
+    let bytes = serde_json::to_vec(last).map_err(io::Error::other)?;
+    let tmp = run_dir.join(format!(".{HOST_BUILD_LAST_FILE}.tmp"));
+    let _ = fs::remove_file(&tmp);
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&tmp)?;
+    file.write_all(&bytes)?;
+    file.sync_all()?;
+    fs::rename(&tmp, run_dir.join(HOST_BUILD_LAST_FILE))
+}
+
 /// Opt-in configuration for the sandboxed macOS host build bridge (`vsock:7003`).
 ///
 /// OFF by default (`VmSpec::host_build == None`). When `enabled` is `true`,
 /// `anclav-vmm` binds `run_dir/host-build.sock` (`0o600`), exposes `vsock:7003`,
-/// and executes allowlisted build tools for projects listed in [`Self::projects`].
+/// answers the machine's «do you have this one?» about the computer's developer
+/// tools, and runs them for projects listed in [`Self::projects`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HostBuildSpec {
     #[serde(default)]
@@ -52,9 +110,13 @@ pub struct HostBuildSpec {
     /// Optional read-only `RUSTUP_HOME`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rustup_home_readonly: Option<PathBuf>,
-    /// Optional scrubbed `PATH` searched for allowlisted build tools.
+    /// Optional scrubbed `PATH` a build's own programs search.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_search_path: Option<String>,
+    /// More folders whose programs count as developer tools besides the developer
+    /// directory, `xcrun` and rustup's (none unless the person configured one).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tool_dirs: Vec<PathBuf>,
 }
 
 impl HostBuildSpec {
@@ -70,7 +132,7 @@ impl HostBuildSpec {
 
 /// Removes `host-build.sock` from `run_dir` if present. Safe to call repeatedly.
 pub fn cleanup_host_build(run_dir: &Path) {
-    let _ = std::fs::remove_file(run_dir.join(HOST_BUILD_SOCKET));
+    let _ = fs::remove_file(run_dir.join(HOST_BUILD_SOCKET));
 }
 
 #[cfg(test)]
@@ -96,6 +158,7 @@ mod tests {
             cargo_home_readonly: None,
             rustup_home_readonly: None,
             tool_search_path: None,
+            tool_dirs: Vec::new(),
         };
         let json = serde_json::to_string(&spec).unwrap();
         assert!(!json.contains("extra_readonly_roots"));
@@ -115,9 +178,27 @@ mod tests {
     fn cleanup_host_build_removes_socket_and_is_idempotent() {
         let dir = tempfile::tempdir().unwrap();
         let sock = dir.path().join(HOST_BUILD_SOCKET);
-        std::fs::write(&sock, b"").unwrap();
+        fs::write(&sock, b"").unwrap();
         cleanup_host_build(dir.path());
         assert!(!sock.exists());
         cleanup_host_build(dir.path());
+    }
+
+    #[test]
+    fn the_last_build_record_round_trips_and_a_broken_one_reads_as_none() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(read_last_build(dir.path()), None);
+        let last = HostBuildLast {
+            project: "app".into(),
+            finished_at: 1_765_000_000,
+            result: HostBuildResult::NeedsApproval,
+        };
+        write_last_build(dir.path(), &last).unwrap();
+        write_last_build(dir.path(), &last).unwrap();
+        assert_eq!(read_last_build(dir.path()), Some(last));
+        let text = fs::read_to_string(dir.path().join(HOST_BUILD_LAST_FILE)).unwrap();
+        assert!(text.contains("\"needsApproval\""), "{text}");
+        fs::write(dir.path().join(HOST_BUILD_LAST_FILE), b"{").unwrap();
+        assert_eq!(read_last_build(dir.path()), None);
     }
 }

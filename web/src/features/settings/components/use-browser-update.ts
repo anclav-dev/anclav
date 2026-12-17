@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 
 import { api, CoreError, errorMessage, type BrowserUpdateProgress } from '~/shared/api'
 import { t } from '~/shared/i18n'
-import { bytesWord } from '~/shared/profile-words'
+import { sizeText } from '~/shared/format'
 
 export type BrowserUpdateDownloadApi = {
   downloadUpdate?: (expectedTag?: string) => Promise<void>
@@ -102,16 +102,16 @@ export function browserDownloadLine(progress: Extract<BrowserUpdateProgress, { s
   const version = progress.tag.trim()
   if (!version) return t('Downloading…')
   if (progress.total > 0 && progress.done >= progress.total) {
-    return t('Installing Isolated Browser {version}…', { version })
+    return t('Installing Browser {version}…', { version })
   }
   if (progress.total > 0) {
-    return t('Downloading Isolated Browser {version}… {done} of {total}', {
+    return t('Downloading Browser {version}… {done} of {total}', {
       version,
-      done: bytesWord(progress.done),
-      total: bytesWord(progress.total),
+      done: sizeText(progress.done),
+      total: sizeText(progress.total),
     })
   }
-  return t('Downloading Isolated Browser {version}…', { version })
+  return t('Downloading Browser {version}…', { version })
 }
 
 /** Human-readable error message from a browser download failure. */

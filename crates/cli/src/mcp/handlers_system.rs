@@ -24,6 +24,12 @@ const SENSITIVE_SYSTEM_ROOTS: &[&str] = &[
     "system", "library", "private", "etc", "var", "usr", "bin", "sbin", "dev", "proc", "sys", "boot", "root",
 ];
 
+/// The one refusal `project_add` gives for any folder it does not take.
+pub(crate) const PROJECT_PATH_REFUSED: &str = "this path cannot be added as a project over MCP: it must be an \
+     existing folder inside the home folder, not a hidden folder or inside one, not apps' data (~/snap, \
+     ~/Library) and not a personal folder (Desktop, Documents, Downloads, Pictures, Movies, Music); \
+     the person can add other folders in the anclav app";
+
 pub(crate) fn handle_modules(ctx: &Ctx, args: &Map<String, Value>) -> Result<Value> {
     let pid = ProfileId::try_from(req_str(args, "id")?)?;
     match req_str(args, "action")? {
@@ -54,6 +60,13 @@ fn modules_set(ctx: &Ctx, pid: &ProfileId, args: &Map<String, Value>) -> Result<
         bail!("specify at least one of agents, browser, persona, or vault");
     }
     let svc = ctx.profile_service();
+    // The device identity keeps the profile apart from this computer: an agent
+    // never turns it off (the person can, in the app).
+    if persona == Some(false) && svc.get(pid)?.persona_enabled {
+        bail!(
+            "over MCP a profile's device identity (persona) is never turned off; the person can change it in the app"
+        );
+    }
     if let Some(on) = agents {
         svc.set_agents_enabled(pid, on)?;
     }
@@ -179,12 +192,15 @@ pub(crate) fn check_allowed_project_dir(canonical: &Path, guard: &FolderGuard) -
 
 fn modules_project_add(ctx: &Ctx, pid: &ProfileId, args: &Map<String, Value>) -> Result<Value> {
     let raw_path = validate_project_path_input(req_str(args, "path")?)?;
+    let guard = ctx.layout.folder_guard()?;
+    // One answer for a missing path, a file and a refused folder: the agent
+    // learns nothing about this computer's files from it.
     let folder = ctx
         .layout
         .project_folder(&raw_path)
-        .with_context(|| format!("use {} as a project", raw_path.display()))?;
-    let guard = ctx.layout.folder_guard()?;
-    check_allowed_project_dir(&folder, &guard)?;
+        .ok()
+        .filter(|folder| check_allowed_project_dir(folder, &guard).is_ok())
+        .ok_or_else(|| anyhow::anyhow!(PROJECT_PATH_REFUSED))?;
     let name = opt_str(args, "name")?;
     let ignore = opt_str_vec(args, "ignore")?;
     let options = ProjectOptions {

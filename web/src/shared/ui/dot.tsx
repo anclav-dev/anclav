@@ -10,6 +10,7 @@
      track alone, for a bar of several segments. */
 import type { ComponentProps, CSSProperties, ReactNode } from 'react'
 import { cn } from '~/shared/lib/cn'
+import { withHint } from './hint'
 
 const DOT_SIZE = { xs: 'size-1.5', sm: 'size-2', md: 'size-2.5', lg: 'size-4' } as const
 
@@ -23,14 +24,19 @@ const DOT_TONE: Record<DotTone, string> = {
   active: 'bg-primary',
 }
 
-export function Dot({ size = 'xs', tone, className, ...props }: ComponentProps<'span'> & {
+export function Dot({ size = 'xs', tone, hint, className, ...props }: ComponentProps<'span'> & {
   size?: keyof typeof DOT_SIZE
   tone?: DotTone
+  /** What this colour means here and what to do about it; the dot then takes
+   *  the pointer a little around itself, so it is easy to hover. */
+  hint?: string
 }) {
-  return (
-    <span data-slot="dot" className={cn('inline-block shrink-0 rounded-full', DOT_SIZE[size], tone && DOT_TONE[tone], className)}
+  const dot = (
+    <span data-slot="dot" className={cn('inline-block shrink-0 rounded-full', DOT_SIZE[size], tone && DOT_TONE[tone],
+      hint && 'relative before:absolute before:-inset-1.5', className)}
       {...props} />
   )
+  return withHint(dot, hint)
 }
 
 export function Avatar({ className, children, ...props }: ComponentProps<'span'> & { children: ReactNode }) {

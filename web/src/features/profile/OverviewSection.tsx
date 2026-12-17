@@ -8,13 +8,15 @@ import {
 } from 'lucide-react'
 
 import { api, type BlockedCount, type ExitAddress, type HarnessesView, type ProfileDetail } from '~/shared/api'
+import { hasFlag } from '~/shared/flag-svgs'
+import { Flag } from '~/shared/ui/flag'
 import { t } from '~/shared/i18n'
 import { useLoad } from '~/shared/lib/use-load'
 import { subscribeHarnesses, usePendingHarness } from '~/shared/machine-work'
 import { useUsage } from '~/shared/lib/use-usage'
 import { isAgentsEnabled, showsProjectsAndConnect } from '~/shared/profile-modes'
 import { useProfileSummary } from '~/shared/profiles-store'
-import { stateTone } from '~/shared/profile-words'
+import { stateHint, stateTone } from '~/shared/profile-words'
 import { Button, InlineButton } from '~/shared/ui/button'
 import { Dot } from '~/shared/ui/dot'
 import { SecretText } from '~/shared/ui/secret-text'
@@ -29,12 +31,13 @@ import { ConnectEditorDialog } from './ConnectEditorDialog'
 import { NotesTagsRow } from './NotesTagsRow'
 import { ReadyCheckRow } from './ReadyCheckRow'
 import {
-  SEP, addressWords, blockedWords, flagOf, machineFacts, projectsWords, providersWords, todayStart,
+  SEP, addressWords, blockedWords, machineFacts, projectsWords, providersWords, todayStart,
 } from './overview-words'
 import { useDiskUse } from './useDiskUse'
 import { machineWord } from './machine-flow'
 import { useMachine } from './useMachine'
 import { useProjects } from './useProjects'
+import { Hint } from '~/shared/ui/hint'
 
 export function OverviewSection({ profile, onChange, onOpenProviders, onNetwork, onRestart }: {
   profile: ProfileDetail
@@ -105,12 +108,12 @@ function MachineRow({ profile: p, view }: {
   view: ReturnType<typeof useMachine>['view']
 }) {
   const use = useUsage()?.machines[p.id]
-  const state = machineWord(view, p.stoppedIdle)
+  const state = machineWord(view, p)
   const running = view.shown === 'running'
   const disk = useDiskUse(p.id, running)
   return (
     <SummaryRow icon={<BoxIcon />} title={t('Machine')}
-      dot={<Dot tone={stateTone(view.shown, p.exitDown)} />}
+      dot={<Dot tone={stateTone(view.shown, p.exitDown)} hint={stateHint(view.shown, p.exitDown, p.imageOlder, p)} />}
       summary={running && !use ? null : [state, ...machineFacts(running ? use : undefined, disk)].join(SEP)} />
   )
 }
@@ -168,9 +171,8 @@ function AddressRow({ profile, running, onRestart }: {
     : !running ? t('Found out when the machine starts')
       : address === undefined || checking || rotating ? null
         : address === null ? t('Not found') : found?.summary ?? null
-  const flag = running && !none ? flagOf(address?.country) : null
   return (
-    <SummaryRow icon={flag ? <span className="text-sm leading-none">{flag}</span> : <MapPinIcon />}
+    <SummaryRow icon={running && !none && hasFlag(address?.country) ? <Flag code={address?.country} /> : <MapPinIcon />}
       title={t('Where you are online')} summary={summary}
       after={running && !none && !checking && !rotating ? addressAfter(address, found?.ip) : null}
       hint={changed ? (
@@ -182,15 +184,19 @@ function AddressRow({ profile, running, onRestart }: {
       control={
         <div className="flex items-center gap-1.5">
           {isTor ? (
-            <Button size="xs" variant="outline" disabled={checking || rotating} onClick={newCircuit}>
-              {rotating ? <Spinner /> : <RefreshCwIcon aria-hidden />}
-              {t('New Tor circuit')}
-            </Button>
+            <Hint wrap text={t('Take a new route through Tor; sites see a different address')}>
+              <Button size="xs" variant="outline" disabled={checking || rotating} onClick={newCircuit}>
+                {rotating ? <Spinner /> : <RefreshCwIcon aria-hidden />}
+                {t('New Tor circuit')}
+              </Button>
+            </Hint>
           ) : null}
-          <Button size="xs" variant="outline" disabled={!running || none || checking || rotating} onClick={again}>
-            {checking ? <Spinner /> : null}
-            {t('Check now')}
-          </Button>
+          <Hint wrap text={!running || none ? t('Start the machine with a network exit first') : t('Ask again which address sites see')}>
+            <Button size="xs" variant="outline" disabled={!running || none || checking || rotating} onClick={again}>
+              {checking ? <Spinner /> : null}
+              {t('Check now')}
+            </Button>
+          </Hint>
         </div>
       } />
   )
@@ -259,10 +265,13 @@ function ProvidersRow({ id, running }: { id: string; running: boolean }) {
   const pendingHarness = usePendingHarness(id)
   const profileSummary = useProfileSummary(id)
   // Only a running machine can tell who signed in.
-  const signIns = useLoad(() => (running ? api.harnessAccounts(id) : Promise.resolve([])), `${id}:${running}`)
+  const signIns = useLoad(
+    () => (running ? api.harnessAccounts(id) : Promise.resolve({ stopped: true, accounts: [], unreadable: [] })),
+    `${id}:${running}`,
+  )
   const view = live?.id === id ? live.view : harnesses.state.status === 'ready' ? harnesses.state.value : null
   const installed = view ? view.harnesses.filter(h => h.installed !== null) : null
-  const signedIn = signIns.state.status === 'ready' ? signIns.state.value.map(a => a.id) : []
+  const signedIn = signIns.state.status === 'ready' ? signIns.state.value.accounts.map(a => a.id) : []
   const activeInstallId = pendingHarness ?? profileSummary?.install?.package ?? null
   const activeTitle = activeInstallId
     ? (view?.harnesses.find(h => h.id === activeInstallId)?.title ?? activeInstallId)

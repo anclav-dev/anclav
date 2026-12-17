@@ -26,6 +26,8 @@ use crate::gitpolicy::GitKind;
 enum Hold {
     HostOnly,
     Review,
+    /// Not synced either way: the file runs code and may hold a login too.
+    Never,
 }
 
 const RULES: &[(&str, Hold)] = &[
@@ -98,6 +100,28 @@ const RULES: &[(&str, Hold)] = &[
     // Cargo: project config can set `build.rustc-wrapper`, `target.*.runner` and linker.
     (".cargo/config.toml", Hold::Review),
     (".cargo/config", Hold::Review),
+    // rustup: a toolchain file's `path` makes every cargo and rustc started in the
+    // folder (rust-analyzer's on opening it too) run that toolchain's binaries
+    // (rust-lang.github.io/rustup/overrides.html).
+    ("rust-toolchain", Hold::Review),
+    ("rust-toolchain.toml", Hold::Review),
+    // Mercurial runs the hooks and extensions a repository's `.hg/hgrc` names on any
+    // `hg` command; jj its repository config's aliases and fix tools. Both can hold
+    // a login (paths with a password, `[auth]`), so neither crosses.
+    (".hg/hgrc", Hold::Never),
+    (".jj/repo/config.toml", Hold::Never),
+    // Yarn: `yarnPath` in `.yarnrc.yml` is the JavaScript every `yarn` runs, and its
+    // plugins load with it (yarnpkg.com/configuration/yarnrc).
+    (".yarnrc.yml", Hold::Review),
+    (".yarn/releases/**", Hold::Review),
+    (".yarn/plugins/**", Hold::Review),
+    // npm: a project `.npmrc` sets `script-shell` and `node-options` for every script
+    // (docs.npmjs.com/cli/configuring-npm/npmrc).
+    (".npmrc", Hold::Review),
+    // Fleet runs its run configurations' commands; Sublime Text a project's build
+    // systems.
+    (".fleet/**", Hold::Review),
+    ("*.sublime-project", Hold::Review),
 ];
 
 /// The patterns split into names, once.
@@ -117,6 +141,7 @@ pub fn kind(folded: &[String], is_dir: bool) -> Option<GitKind> {
         applies.then_some(match hold {
             Hold::HostOnly => GitKind::HostOnly,
             Hold::Review => GitKind::Review,
+            Hold::Never => GitKind::Never,
         })
     })
 }
@@ -207,8 +232,19 @@ mod tests {
             ".hu\u{17f}ky/pre-push",
             ".CARGO/Config.TOML",
             ".GitHub/Hooks/run.sh",
+            "rust-toolchain",
+            "sub/Rust-Toolchain.TOML",
+            ".yarnrc.yml",
+            ".yarn/releases/yarn-4.5.0.cjs",
+            ".yarn/plugins/@yarnpkg/plugin-x.cjs",
+            ".npmrc",
+            ".fleet/run.json",
+            "app.sublime-project",
         ] {
             assert_eq!(kind_of(p), Some(GitKind::Review), "{p}");
+        }
+        for p in [".hg/hgrc", "sub/.HG/hgrc", ".jj/repo/config.toml"] {
+            assert_eq!(kind_of(p), Some(GitKind::Never), "{p}");
         }
         assert_eq!(kind_of(".vſcode/tasks.json"), Some(GitKind::HostOnly));
         assert_eq!(kind_of("sub/.idea/workspace.xml"), Some(GitKind::HostOnly));
@@ -220,6 +256,8 @@ mod tests {
             ".husky",
             ".cargo/other.toml",
             ".github/workflows/ci.yml",
+            ".yarn/cache/x.zip",
+            ".hg/store/data/x.i",
         ] {
             assert_eq!(kind_of(p), None, "{p}");
         }

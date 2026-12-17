@@ -4,15 +4,17 @@
 import { useEffect, useState } from 'react'
 import { RouteIcon, ShieldIcon } from 'lucide-react'
 
-import { api, type EntryKind, type EntryRouteView } from '~/shared/api'
+import { api, type EntryRouteView } from '~/shared/api'
 import { EntryRouteFields } from '~/shared/entry-fields'
-import { draftOf, entryKindOptions, parseTorPort, toEntryInput, type EntryDraft } from '~/shared/entry-form'
+import {
+  draftOf, entryDraftReady, entryKindOptions, toEntryInput, type EntryDraft, type EntryDraftKind,
+} from '~/shared/entry-form'
 import { t } from '~/shared/i18n'
 import { Button } from '~/shared/ui/button'
 import { FailureNote } from '~/shared/ui/failure-note'
 import { OptionSelect } from '~/shared/ui/option-select'
-import { SettingsFooter, SettingsNote, SettingsRow, SettingsSection } from '~/shared/ui/settings/settings-layout'
-import { RowsSkeleton } from '~/shared/ui/skeleton'
+import { SettingsFooter, SettingsRow, SettingsSection } from '~/shared/ui/settings/settings-layout'
+import { SettingsRowsSkeleton } from '~/shared/ui/skeleton'
 import { Spinner } from '~/shared/ui/spinner'
 import { showToast } from '~/shared/ui/toast'
 
@@ -54,7 +56,7 @@ export function EntryDefaultSection() {
     }, (e: unknown) => setFailure(e)).finally(() => setBusy(false))
   }
 
-  const pickKind = (kind: EntryKind) => {
+  const pickKind = (kind: EntryDraftKind) => {
     const next = { ...draft, kind }
     setDraft(next)
     setFailure(null)
@@ -89,16 +91,12 @@ export function EntryDefaultSection() {
   }
 
   const needsSave = draft.kind !== 'off' && draft.kind !== 'wireguard'
-  const canSave = (draft.kind === 'tor' && parseTorPort(draft.port) !== null)
-    || (draft.kind === 'sshServer' && Boolean(draft.serverId))
-    || ((draft.kind === 'http' || draft.kind === 'socks5') && Boolean(draft.endpoint.trim()))
+  const canSave = entryDraftReady(draft)
 
   return (
     <SettingsSection title={t('Entry hop')} icon={<ShieldIcon aria-hidden />}>
       {loading ? (
-        <SettingsNote>
-          <RowsSkeleton rows={2} label={t('Loading entry hop')} />
-        </SettingsNote>
+        <SettingsRowsSkeleton rows={1} description control="select" label={t('Loading entry hop')} />
       ) : loadError !== null ? (
         <SettingsRow title={t('Hide connection to proxy by default')} icon={<RouteIcon />}
           status={<FailureNote error={loadError} />}

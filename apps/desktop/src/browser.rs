@@ -11,10 +11,8 @@ use std::os::unix::net::UnixStream;
 use anclav_app::{BrowserStatus, MachineRuntime, RuntimeStatus};
 use anclav_domain::{BrowserChange, BrowserPage};
 use anclav_vmm_client::agent_browser::{AgentBrowserStatus, pause_agent, read_state, resume_agent};
-use base64::Engine;
-use base64::engine::general_purpose::STANDARD;
 use serde::Serialize;
-use tauri::ipc::Channel;
+use tauri::ipc::{Channel, InvokeBody, Request};
 use tauri::{AppHandle, Manager, WebviewWindow};
 
 #[path = "browser_remote.rs"]
@@ -33,6 +31,10 @@ use crate::off_main;
 use crate::views::profile_id as parse_profile_id;
 
 const READ_CHUNK: usize = 64 * 1024;
+/// `view_write`'s headers (its body is the bytes): the view, and the profile
+/// the main window names.
+const VIEW_HEADER: &str = "anclav-view";
+const PROFILE_HEADER: &str = "anclav-profile";
 
 /// Resolves which profile a browser command acts on and whether the caller is
 /// the trusted `main` window.
@@ -189,11 +191,19 @@ pub async fn browser_state(
             .reported_status_for(&profile)
             .map_err(|e| anclav_app::AppError::at("machine status", e))?;
         let view = BrowserView::of(&status);
+        let restore_session = shared
+            .core
+            .browser()
+            .persona(&profile.id, &mut rand::rng())
+            .ok()
+            .map(|(_, settings)| settings.restore_session());
         Ok(BrowserState {
             id,
             name: profile.name,
             run: view.run,
             failed: view.failed,
+            restore_session,
+            closed_idle: view.closed_idle,
         })
     })
     .await
@@ -206,7 +216,7 @@ pub async fn browser_state(
 pub async fn view_open(
     app: AppHandle,
     window: WebviewWindow,
-    events: Channel<ViewEvent>,
+    events: Channel,
     profile_id: Option<String>,
 ) -> CommandResult<u64> {
     let (id, _) = resolve_profile(window.label(), profile_id.as_deref())?;
@@ -230,13 +240,9 @@ pub async fn view_open(
         std::thread::spawn(move || {
             let _lease = lease;
             bridge::pump(reader, READ_CHUNK, |data| {
-                events
-                    .send(ViewEvent::Data {
-                        data: bridge::encode(data),
-                    })
-                    .is_ok()
+                bridge::send_bytes(&events, data.to_vec())
             });
-            let _ = events.send(ViewEvent::Closed);
+            bridge::send_event(&events, ViewEvent::Closed);
             Manager::state::<Shared>(&app).views.forget(key);
         });
         Ok(key)
@@ -244,20 +250,22 @@ pub async fn view_open(
     .await
 }
 
-/// The page's bytes (keys, pointer, screen requests), base64, to a view owned by
-/// the calling window and profile.
+/// The page's bytes (keys, pointer, screen requests) as the request's raw body,
+/// to a view owned by the calling window and profile: the view in the
+/// `anclav-view` header, the profile (main window) in `anclav-profile`.
 #[tauri::command]
-pub async fn view_write(
-    app: AppHandle,
-    window: WebviewWindow,
-    view: u64,
-    data: String,
-    profile_id: Option<String>,
-) -> CommandResult<()> {
-    let (id, _) = resolve_profile(window.label(), profile_id.as_deref())?;
+pub async fn view_write(app: AppHandle, window: WebviewWindow, request: Request<'_>) -> CommandResult<()> {
+    let header = |name: &str| request.headers().get(name).and_then(|v| v.to_str().ok());
+    let view = header(VIEW_HEADER)
+        .and_then(|v| v.parse::<u64>().ok())
+        .ok_or_else(|| CommandError::new(Code::Internal))?;
+    let InvokeBody::Raw(bytes) = request.body() else {
+        return Err(CommandError::new(Code::Internal));
+    };
+    let (id, _) = resolve_profile(window.label(), header(PROFILE_HEADER))?;
     let owner = view_owner(window.label(), &id);
+    let bytes = bytes.clone();
     off_main::run(app, move |_, shared| {
-        let bytes = STANDARD.decode(data).map_err(CommandError::failed)?;
         shared.views.send_as(&owner, view, Input::Bytes(bytes))
     })
     .await
@@ -371,9 +379,7 @@ pub async fn browser_agent_resume(
     .await
 }
 
-/// Ends the browser of a window or embedded tab that closed. Asking the machine
-/// can take a while (its control socket's timeout): never on the window's thread.
-/// Marked at once, so an open that comes after waits for it.
+/// Ends the browser of a window or embedded tab that closed, off the UI thread.
 pub fn close_in_machine(app: &AppHandle, id: String) {
     Manager::state::<Shared>(app).browsers.closing(&id);
     let app = app.clone();

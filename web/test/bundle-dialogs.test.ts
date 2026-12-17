@@ -55,6 +55,23 @@ describe('profile bundle dialogs', () => {
     await waitFor(() => assert.ok(importedId !== null))
   })
 
+  it('says an SSH exit’s server is picked again after the import', async () => {
+    const was = api.inspectProfileBundle
+    api.inspectProfileBundle = async (...args) => ({ ...(await was(...args)), exitKind: 'ssh', exitEndpoint: 'ssh://tunnel@box.example.net' })
+    try {
+      renderUi(h(ImportProfileDialog, { open: true, onOpenChange: () => {}, onImported: () => {} }))
+      await userClick(screen.getByRole('button', { name: 'Choose file…' }))
+      await waitFor(() => assert.ok(screen.getByText('client-a.anclav')))
+      const passInput = document.querySelector<HTMLInputElement>('input[type="password"]')
+      assert.ok(passInput)
+      fireEvent.change(passInput, { target: { value: 'strong-passphrase' } })
+      await userClick(screen.getByRole('button', { name: 'Unlock package' }))
+      await waitFor(() => assert.ok(screen.getByText(/The SSH exit’s server stays with the computer it came from/)))
+    } finally {
+      api.inspectProfileBundle = was
+    }
+  })
+
   it('clears passphrase when picking a new file in import dialog', async () => {
     renderUi(h(ImportProfileDialog, {
       open: true,

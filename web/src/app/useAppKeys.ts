@@ -1,8 +1,10 @@
 /* The app's shortcuts (`shared/lib/keybindings`, Settings → Keyboard): the
    sidebar, Settings, a new profile, the profile switcher, ⌘1…⌘9 for the
-   profiles in the sidebar's order, and, on a profile's page, its workspace
-   modes (`Files`, `Browser`, bottom `Terminal` drawer, split & maximize).
-   ⌘W closes the focused terminal or file tab. */
+   profiles in the sidebar's order, and, on a profile's page, its full settings
+   (⌥⌘,) and its workspace modes (Explorer, Browser, bottom Terminal drawer,
+   split & maximize). The app menu's «Settings…» and «Profile Settings…» do
+   the same (`api.onMenuAction`).
+   ⌘W (Ctrl+Shift+W off a Mac) closes the focused terminal or file tab. */
 import { useCallback, useEffect, useRef } from 'react'
 
 import { api } from '~/shared/api'
@@ -53,15 +55,19 @@ const PROFILE_KEYS: Record<string, (profile: string) => void> = {
  *  an embedded browser surface, so noVNC's canvas never eats them. */
 const BROWSER_NAV_GLOBAL = new Set(['switcher.open', 'sidebar.toggle', 'settings.open', 'app.lockAll'])
 const BROWSER_NAV_PROFILE = new Set([
-  'panes.split', 'panel.toggle', 'panel.expand', 'terminal.show', 'files.show', 'browser.show',
+  'panes.split', 'panel.toggle', 'panel.expand', 'terminal.show', 'files.show', 'browser.show', 'profile.settings',
 ])
 
 const isBackquoteFallback = (e: KeyboardEvent) =>
   e.ctrlKey && !e.metaKey && !e.altKey && e.code === 'Backquote'
 
-export function useAppKeys({ profile, onToggleSidebar, onSettings, onProfile, onNewProfile, onSwitcher, onLockAll }: {
+export function useAppKeys({
+  profile, onToggleSidebar, onSettings, onProfileSettings, onProfile, onNewProfile, onSwitcher, onLockAll,
+}: {
   /** The profile whose page is shown. */
   profile: string | null
+  /** The shown profile's full settings (⌥⌘,, the ⚙ of its top bar). */
+  onProfileSettings?: (profile: string) => void
   onToggleSidebar: () => void
   onSettings: () => void
   onProfile: (id: string) => void
@@ -82,10 +88,22 @@ export function useAppKeys({ profile, onToggleSidebar, onSettings, onProfile, on
       .finally(() => { lockingAllRef.current = false })
   }, [onLockAll])
   useEffect(() => api.onClosePane(() => closeFocused(profile)), [profile])
+  const profileKeys = useCallback((own: string) => (
+    own === 'profile.settings' ? onProfileSettings : PROFILE_KEYS[own]
+  ), [onProfileSettings])
+  useEffect(() => api.onMenuAction(({ action, profile: from }) => {
+    if (action === 'settings.open') onSettings()
+    // From a profile's browser window: that window's profile; else the shown one.
+    else if (action === 'profile.settings' && (from ?? profile)) onProfileSettings?.(from ?? profile ?? '')
+  }), [onSettings, onProfileSettings, profile])
+  // The app menu's «Profile Settings…» is for the shown profile, and off without one.
+  useEffect(() => { void api.setShownProfile(profile).catch(() => {}) }, [profile])
   useEffect(() => {
     const mac = isMacPlatform()
-    // Before anything in the page: a terminal would take ⌘W, and noVNC's
-    // canvas would swallow app navigation chords before bubble phase.
+    // Before anything in the page: a terminal would take the close chord, and
+    // noVNC's canvas would swallow app navigation chords before bubble phase.
+    // On a Mac ⌘W comes through the menu (`onClosePane`); elsewhere it is
+    // Ctrl+Shift+W, so Ctrl+W stays the shell's.
     const onFirst = (e: KeyboardEvent) => {
       if (e.isComposing) return
       if (e.target instanceof Element && e.target.closest('[data-browser-surface]')) {
@@ -100,10 +118,11 @@ export function useAppKeys({ profile, onToggleSidebar, onSettings, onProfile, on
           return
         }
         const own = profile ? actionFor(e, bindings, 'profile', mac) : ''
-        if (profile && BROWSER_NAV_PROFILE.has(own) && PROFILE_KEYS[own]) {
+        const run = profileKeys(own)
+        if (profile && BROWSER_NAV_PROFILE.has(own) && run) {
           e.preventDefault()
           e.stopPropagation()
-          PROFILE_KEYS[own](profile)
+          run(profile)
           return
         }
         if (profile && !action && !own && isBackquoteFallback(e)) {
@@ -131,7 +150,7 @@ export function useAppKeys({ profile, onToggleSidebar, onSettings, onProfile, on
       else if (action === 'profile.new') { e.preventDefault(); onNewProfile() }
       else if (action === 'switcher.open') { e.preventDefault(); onSwitcher() }
       else if (action === 'app.lockAll') { e.preventDefault(); triggerLockAll() }
-      else if (profile && PROFILE_KEYS[own]) { e.preventDefault(); PROFILE_KEYS[own](profile) }
+      else if (profile && profileKeys(own)) { e.preventDefault(); profileKeys(own)?.(profile) }
       else if (profile && !action && !own && isBackquoteFallback(e)) {
         e.preventDefault()
         toggleTerminalAction(profile)
@@ -143,5 +162,5 @@ export function useAppKeys({ profile, onToggleSidebar, onSettings, onProfile, on
       window.removeEventListener('keydown', onFirst, true)
       window.removeEventListener('keydown', onKey)
     }
-  }, [bindings, profile, onToggleSidebar, onSettings, onProfile, onNewProfile, onSwitcher, triggerLockAll])
+  }, [bindings, profile, onToggleSidebar, onSettings, onProfile, onNewProfile, onSwitcher, triggerLockAll, profileKeys])
 }

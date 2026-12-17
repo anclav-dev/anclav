@@ -1,54 +1,112 @@
 //! `FreeDesktop` Secret Service CLI (`secret-tool`) subprocess helpers for Linux.
+//! The program is found in absolute folders only and runs with a fixed `PATH`
+//! and only the session's bus in its environment (ADR 0021); the master key goes
+//! in on its stdin and comes out on its stdout, held in memory wiped on drop. Its
+//! error output is only ever looked at for being there, never shown (it may
+//! quote an item).
 
-use std::io::Write;
-use std::process::{Command, Stdio};
+use std::io::{self, Write};
+use std::process::{Command, Output, Stdio};
 
 use zeroize::Zeroizing;
 
+use crate::manager_program::host_command;
+
 const SECRET_TOOL_BIN: &str = "secret-tool";
+/// What `secret-tool` needs of the session: its bus.
+const SESSION_ENV: [&str; 3] = ["DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR", "HOME"];
+
+fn command() -> Option<Command> {
+    host_command(SECRET_TOOL_BIN, &SESSION_ENV)
+}
 
 /// Returns whether a `FreeDesktop` Secret Service session appears usable.
 pub(crate) fn available() -> bool {
     let has_dbus = std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_some_and(|v| !v.is_empty());
-    if !has_dbus {
-        return false;
-    }
-    Command::new(SECRET_TOOL_BIN)
-        .arg("--version")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok()
+    has_dbus
+        && command().is_some_and(|mut c| {
+            c.arg("--version")
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .is_ok()
+        })
 }
 
-pub(super) fn lookup(service: &str, account: &str) -> Option<Zeroizing<String>> {
+fn run(args: &[&str]) -> io::Result<Output> {
+    let mut command = command().ok_or_else(|| io::Error::other("secret-tool is not installed"))?;
+    command.args(args).stdin(Stdio::null()).output()
+}
+
+fn failed() -> io::Error {
+    io::Error::other("the Secret Service could not be asked for the vault master key")
+}
+
+/// The item stored for `account`. `Ok(None)` only when the keyring answered
+/// that there is none, or when no keyring is reachable in this session at all;
+/// any other failure (a locked keyring, a dismissed unlock prompt, D-Bus timing
+/// out) is an error, so that no key is ever made anew over one that exists.
+pub(super) fn lookup(service: &str, account: &str) -> io::Result<Option<Zeroizing<String>>> {
     if !available() {
-        return None;
+        return Ok(None);
     }
-    let out = Command::new(SECRET_TOOL_BIN)
-        .args(["lookup", "service", service, "account", account])
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .ok()?;
-    if !out.status.success() {
-        return None;
+    let out = run(&["lookup", "service", service, "account", account])?;
+    read_lookup(out, || exists(service, account))
+}
+
+/// What `secret-tool lookup` answered; `exists` asks whether an item is
+/// stored at all (locked or not) when nothing was printed.
+fn read_lookup(
+    out: Output,
+    exists: impl FnOnce() -> io::Result<bool>,
+) -> io::Result<Option<Zeroizing<String>>> {
+    let stdout = Zeroizing::new(out.stdout);
+    if out.status.success() {
+        let text = std::str::from_utf8(&stdout).map_err(|_| failed())?.trim();
+        return Ok((!text.is_empty()).then(|| Zeroizing::new(text.to_owned())));
     }
-    let text = String::from_utf8(out.stdout).ok()?;
-    let trimmed = text.trim();
-    if trimmed.is_empty() {
-        return None;
+    // `secret-tool lookup` exits with 1 both when nothing matches and on an
+    // error; only an error prints.
+    if !out.stderr.is_empty() {
+        return Err(failed());
     }
-    Some(Zeroizing::new(trimmed.to_owned()))
+    // Nothing printed: no unlocked item matches. A locked one would not be
+    // returned either, so make sure there is none at all.
+    if exists()? {
+        return Err(io::Error::other(
+            "the keyring holding the vault master key is locked",
+        ));
+    }
+    Ok(None)
+}
+
+/// Whether any item (locked or not) is stored for `account`.
+fn exists(service: &str, account: &str) -> io::Result<bool> {
+    let out = run(&["search", "--all", "service", service, "account", account])?;
+    read_search(out, account)
+}
+
+/// Whether `secret-tool search --all` listed an item of `account`.
+fn read_search(out: Output, account: &str) -> io::Result<bool> {
+    // `search` prints the secrets of unlocked items too.
+    let stdout = Zeroizing::new(out.stdout);
+    if !out.status.success() && !out.stderr.is_empty() {
+        return Err(failed());
+    }
+    Ok(std::str::from_utf8(&stdout)
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("attribute.account = "))
+        .any(|found| found.trim() == account))
 }
 
 pub(super) fn store(service: &str, account: &str, encoded: &str) -> bool {
     if !available() {
         return false;
     }
-    let Ok(mut child) = Command::new(SECRET_TOOL_BIN)
-        .args([
+    let Some(Ok(mut child)) = command().map(|mut c| {
+        c.args([
             "store",
             "--label=anclav vault master key",
             "service",
@@ -60,7 +118,7 @@ pub(super) fn store(service: &str, account: &str, encoded: &str) -> bool {
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
-    else {
+    }) else {
         return false;
     };
     let written = child
@@ -76,34 +134,78 @@ pub(super) fn clear(service: &str, account: &str) {
     if !available() {
         return;
     }
-    let _ = Command::new(SECRET_TOOL_BIN)
-        .args(["clear", "service", service, "account", account])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
+    if let Some(mut c) = command() {
+        let _ = c
+            .args(["clear", "service", service, "account", account])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
 }
 
 pub(super) fn accounts(service: &str) -> Vec<String> {
     if !available() {
         return Vec::new();
     }
-    let Ok(out) = Command::new(SECRET_TOOL_BIN)
-        .args(["search", "--all", "service", service])
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-    else {
+    let Ok(out) = run(&["search", "--all", "service", service]) else {
         return Vec::new();
     };
+    // `search` prints the secrets of unlocked items too.
+    let stdout = Zeroizing::new(out.stdout);
     if !out.status.success() {
         return Vec::new();
     }
-    String::from_utf8_lossy(&out.stdout)
+    std::str::from_utf8(&stdout)
+        .unwrap_or_default()
         .lines()
         .filter_map(|line| line.trim().strip_prefix("attribute.account = "))
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_owned)
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::process::ExitStatusExt;
+    use std::process::ExitStatus;
+
+    use super::*;
+
+    const ACCOUNT: &str = "0123456789abcdef.master";
+
+    fn said(code: i32, stdout: &str, stderr: &str) -> Output {
+        Output {
+            status: ExitStatus::from_raw(code << 8),
+            stdout: stdout.as_bytes().to_vec(),
+            stderr: stderr.as_bytes().to_vec(),
+        }
+    }
+
+    fn listed(account: &str) -> String {
+        format!(
+            "[/org/freedesktop/secrets/collection/login/1]\nlabel = anclav\nattribute.account = {account}\n"
+        )
+    }
+
+    #[test]
+    fn a_missing_key_is_told_from_a_locked_one_and_from_a_failure() {
+        let unasked = || -> io::Result<bool> { unreachable!("a printed answer settles it") };
+        // Found.
+        let found = read_lookup(said(0, "a2V5\n", ""), unasked).unwrap();
+        assert_eq!(found.as_deref().map(String::as_str), Some("a2V5"));
+        // An error is printed: a failure, never "none".
+        assert!(read_lookup(said(1, "", "Cannot autolaunch D-Bus"), unasked).is_err());
+        // Silent exit 1: none, once `search --all` lists no item for it.
+        let none = read_search(said(0, &listed("another.master"), ""), ACCOUNT).unwrap();
+        assert!(read_lookup(said(1, "", ""), || Ok(none)).unwrap().is_none());
+        // Silent exit 1 with a locked item listed: an error, never a new key.
+        let locked = read_search(said(0, &listed(ACCOUNT), ""), ACCOUNT).unwrap();
+        let err = read_lookup(said(1, "", ""), || Ok(locked)).unwrap_err();
+        assert!(err.to_string().contains("locked"), "{err}");
+        // A search that fails is a failure.
+        assert!(read_search(said(1, "", "No such interface"), ACCOUNT).is_err());
+        assert!(!read_search(said(1, "", ""), ACCOUNT).unwrap(), "nothing stored");
+    }
 }

@@ -76,10 +76,13 @@ impl Engine {
         self.read = true;
         if let (Some(mut h), Some(g)) = (host_changed, guest_changed) {
             h.extend(g);
-            h.extend(std::mem::take(&mut self.retry));
+            self.retries.changed(&h);
+            h.extend(self.retries.take_due(std::time::Instant::now()));
+            h.extend(self.mass.held_paths().cloned());
+            h.extend(self.objects.held_paths().cloned());
             return Ok(Some(h));
         }
-        self.retry.clear();
+        self.retries.read_whole(self.scanner.tree(), &self.guest);
         Ok(None)
     }
 }

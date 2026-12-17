@@ -9,7 +9,8 @@ fn test_ctx(dir: &Path) -> Ctx {
     let vault = Vault::for_tests(&layout, ProgramDirs::only(Vec::new()));
     let cli = dir.join("anclav");
     std::fs::write(&cli, "").unwrap();
-    Ctx::from_parts(layout, vault, dir.join("anclav-vmm"), cli)
+    let exe = cli.clone();
+    Ctx::from_parts(layout, vault, dir.join("anclav-vmm"), &exe, cli)
 }
 
 #[test]
@@ -130,6 +131,8 @@ fn local_dir_is_ready_rejects_booting_applied_and_unlocked_states() {
             install: None,
             ports: vec![],
             idle: None,
+            browser_tabs: 0,
+            browser_unused_ms: None,
         };
         anclav_vmm_protocol::write_json_atomic(&dir.path().join(STATUS_FILE), &status).unwrap();
     };

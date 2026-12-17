@@ -159,16 +159,25 @@ fn decodes_chunked_http_responses_and_redacts_api_keys_in_debug() {
 
 #[tokio::test]
 async fn fails_closed_on_no_exit_and_dead_proxy_without_host_fallback() {
-    let no_exit = check_ip_quality(&Entry::Direct, &Exit::None, &ReputationApiKeys::default()).await;
+    let no_exit = Box::pin(check_ip_quality(
+        &Entry::Direct,
+        &Exit::None,
+        &ReputationApiKeys::default(),
+    ))
+    .await;
     assert_eq!(no_exit, Err(IpQualityError::NoExit));
 
     let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = closed.local_addr().unwrap().port();
     drop(closed);
     let dead = Exit::Socks5(Proxy::new("127.0.0.1", port, None).unwrap());
-    let err = check_ip_quality(&Entry::Direct, &dead, &ReputationApiKeys::default())
-        .await
-        .unwrap_err();
+    let err = Box::pin(check_ip_quality(
+        &Entry::Direct,
+        &dead,
+        &ReputationApiKeys::default(),
+    ))
+    .await
+    .unwrap_err();
     assert!(
         matches!(err, IpQualityError::ExitUnreachable { .. }),
         "expected fail-closed ExitUnreachable, got {err:?}"

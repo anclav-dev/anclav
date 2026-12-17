@@ -5,10 +5,10 @@ use std::collections::BTreeMap;
 use std::fs::Permissions;
 
 use anclav_app::{
-    AppError, HostBuildApproval, HostBuildOutcome, HostBuildPlan, HostBuildService, HostBuildTool,
-    RuntimeStatus, is_valid_trust_digest,
+    AppError, HostBuildApproval, HostBuildOutcome, HostBuildPlan, HostBuildProgram, HostBuildService,
+    is_valid_trust_digest,
 };
-use anclav_domain::{EventKind, HostBuildMode, MachineEvent, Profile, ProfileId, ProjectError};
+use anclav_domain::{HostBuildMode, Profile, ProfileId, ProjectError, shown};
 #[cfg(all(test, target_os = "macos"))]
 use anclav_host_build::LocalSandboxedMac;
 #[cfg(all(test, target_os = "macos"))]
@@ -25,8 +25,11 @@ use anclav_store_fs::{HOST_BUILD_TRUST_FILE, Layout};
 use anyhow::{Result, anyhow};
 use clap::Subcommand;
 
+#[path = "host_build_mode.rs"]
+mod mode;
 #[path = "host_build_runner.rs"]
 mod runner;
+use mode::set_mode;
 use runner::{LocalFullMacAdapter, LocalSandboxedMacAdapter, NoopRunner, approval_to_baseline};
 
 use crate::ctx::Ctx;
@@ -41,9 +44,18 @@ pub enum HostBuildCmd {
         profile: String,
         /// Mode: `off`, `restricted`, or `full`.
         mode: HostBuildMode,
+        /// Restart the running machine when it takes the mode only that way
+        /// (otherwise asked at a terminal; refused without one).
+        #[arg(long)]
+        restart: bool,
     },
     /// Enable the opt-in sandboxed host build bridge (`restricted` mode) for a local profile.
-    Enable { profile: String },
+    Enable {
+        profile: String,
+        /// As for `mode`.
+        #[arg(long)]
+        restart: bool,
+    },
     /// Disable the host build bridge (`off` mode) for a local profile.
     Disable { profile: String },
     /// Show the host build bridge mode and each project's script approval status.
@@ -52,9 +64,10 @@ pub enum HostBuildCmd {
     Run {
         profile: String,
         project: String,
-        /// Allowlisted build tool (`cargo`, `swift`, `xcodebuild`, `xcrun`, `codesign`, `open`, `npm`, `pnpm`).
-        tool: String,
-        /// Arguments passed to the build tool (put `--` before flags).
+        /// A program among this computer's developer tools (the developer directory's,
+        /// `xcrun`, or rustup's), by its plain name.
+        program: String,
+        /// Arguments passed to the program (put `--` before flags).
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
     },
@@ -105,9 +118,15 @@ pub fn plan_for_profile(
 
 pub fn run(ctx: &Ctx, cmd: HostBuildCmd) -> Result<()> {
     match cmd {
-        HostBuildCmd::Mode { profile, mode } => set_mode(ctx, &profile, mode),
-        HostBuildCmd::Enable { profile } => set_mode(ctx, &profile, HostBuildMode::Restricted),
-        HostBuildCmd::Disable { profile } => set_mode(ctx, &profile, HostBuildMode::Off),
+        HostBuildCmd::Mode {
+            profile,
+            mode,
+            restart,
+        } => set_mode(ctx, &profile, mode, restart),
+        HostBuildCmd::Enable { profile, restart } => {
+            set_mode(ctx, &profile, HostBuildMode::Restricted, restart)
+        }
+        HostBuildCmd::Disable { profile } => set_mode(ctx, &profile, HostBuildMode::Off, false),
         HostBuildCmd::Status { profile } => {
             let pid = ProfileId::try_from(profile.as_str())?;
             print_status(ctx, &pid)
@@ -115,12 +134,12 @@ pub fn run(ctx: &Ctx, cmd: HostBuildCmd) -> Result<()> {
         HostBuildCmd::Run {
             profile,
             project,
-            tool,
+            program,
             args,
         } => {
             let pid = ProfileId::try_from(profile.as_str())?;
-            let tool = HostBuildTool::try_from(tool.as_str())?;
-            let outcome = run_for_profile_mode(ctx, &pid, &project, tool, args)?;
+            let program = HostBuildProgram::try_from(program.as_str())?;
+            let outcome = run_for_profile_mode(ctx, &pid, &project, program, args)?;
             report_outcome(&pid, &project, outcome)
         }
         HostBuildCmd::Approve {
@@ -150,35 +169,11 @@ pub fn run(ctx: &Ctx, cmd: HostBuildCmd) -> Result<()> {
     }
 }
 
-fn set_mode(ctx: &Ctx, profile: &str, mode: HostBuildMode) -> Result<()> {
-    let pid = ProfileId::try_from(profile)?;
-    let prev = ctx.profile_service().get(&pid).ok().map(|p| p.host_build_mode);
-    let updated = ctx.profile_service().set_host_build_mode(&pid, mode)?;
-    let running = matches!(
-        ctx.runtime.reported_status_for(&updated),
-        Ok(RuntimeStatus::Running { .. })
-    );
-    if prev != Some(mode) {
-        let event = MachineEvent::new(EventKind::HostBuildChanged).fact("mode", mode.as_str());
-        let event = if running {
-            event.fact("later", "yes")
-        } else {
-            event
-        };
-        let _ = ctx.events.record(&pid, event);
-    }
-    println!("host build bridge mode set to {mode} for {pid}");
-    if running && prev != Some(mode) {
-        println!("note: {pid} is running; restart it for the new host build bridge mode to take effect");
-    }
-    Ok(())
-}
-
 fn run_for_profile_mode(
     ctx: &Ctx,
     pid: &ProfileId,
     project: &str,
-    tool: HostBuildTool,
+    program: HostBuildProgram,
     args: Vec<String>,
 ) -> Result<HostBuildOutcome> {
     let profile = ctx.profile_service().get(pid)?;
@@ -192,12 +187,12 @@ fn run_for_profile_mode(
         HostBuildMode::Restricted => {
             let runner = LocalSandboxedMacAdapter::from_layout(&ctx.layout)?;
             let svc = HostBuildService::new(&ctx.profiles, &ctx.host_build_trust, &runner);
-            Ok(svc.run(pid, project, tool, args)?)
+            Ok(svc.run(pid, project, program, args)?)
         }
         HostBuildMode::Full => {
             let runner = LocalFullMacAdapter::from_layout(&ctx.layout)?;
             let svc = HostBuildService::new(&ctx.profiles, &ctx.host_build_trust, &runner);
-            Ok(svc.run(pid, project, tool, args)?)
+            Ok(svc.run(pid, project, program, args)?)
         }
     }
 }
@@ -256,7 +251,7 @@ fn report_outcome(profile: &ProfileId, project: &str, outcome: HostBuildOutcome)
         } => {
             eprintln!("host build paused (Script-Gated): build-affecting files changed");
             for script in &changed_scripts {
-                eprintln!("  - {script}");
+                eprintln!("  - {}", shown(script));
             }
             eprintln!("digest: {digest}");
             eprintln!("approve with:");
@@ -343,3 +338,7 @@ fn project_status_line(host_path: &std::path::Path, approval: Option<&HostBuildA
 #[cfg(test)]
 #[path = "host_build_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "host_build_sandbox_tests.rs"]
+mod sandbox_tests;

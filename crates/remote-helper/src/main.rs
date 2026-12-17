@@ -9,6 +9,8 @@
 //! - `version`: the version this binary came with;
 //! - `start|stop|status|forget <profile> --data <folder>`: a profile's machine
 //!   (its spec and secrets on stdin for a start, see `machine`);
+//! - `adopt <profile> --data <folder>`: hands the profile's folder to the
+//!   asking install (see `owner`);
 //! - `disk <profile> <image> <size MiB> --data <folder>`: its disk, made from
 //!   the image's root once and grown.
 
@@ -16,15 +18,23 @@ mod crypt;
 mod direct_browser;
 mod direct_browser_addons;
 mod direct_browser_data;
+mod direct_browser_jail;
+mod direct_browser_setup;
 mod direct_browser_sleep;
 mod direct_browser_x11;
 mod direct_daemon;
+mod direct_egress;
+mod direct_egress_rules;
 mod direct_env;
 mod direct_files;
+mod direct_forget;
 mod direct_harness;
 mod direct_ports;
 mod direct_proc;
+mod direct_tagged;
+mod direct_watch;
 mod machine;
+mod owner;
 mod place;
 mod rootfs;
 mod system;
@@ -41,7 +51,7 @@ use anyhow::{Context, Result, bail};
 use crate::place::{Layout, VERSION_FILE};
 
 const USAGE: &str = "usage: anclav-remote install|uninstall --data <folder> | version \
-                     | start|stop|status|forget|init-crypt|unlock|lock <profile> --data <folder> \
+                     | start|stop|status|adopt|forget|init-crypt|unlock|lock <profile> --data <folder> \
                      | disk <profile> <image> <size MiB> --data <folder>";
 
 /// The data folder: absolute, as the app sends it.
@@ -99,8 +109,8 @@ fn main() -> Result<()> {
             place::uninstall(&layout, &sys)?;
             writeln!(out, "uninstalled")?;
         }
-        "start" | "start-direct" | "stop" | "status" | "forget" | "forget-direct" | "direct-daemon"
-        | "disk" | "init-crypt" | "unlock" | "lock" => {
+        "start" | "start-direct" | "stop" | "status" | "adopt" | "forget" | "forget-direct"
+        | "direct-daemon" | "disk" | "init-crypt" | "unlock" | "lock" => {
             machine_command(command, rest, &mut out)?;
         }
         _ => bail!("{USAGE}"),
@@ -119,16 +129,31 @@ fn machine_command(command: &str, rest: &[String], out: &mut impl Write) -> Resu
         runs: system::runtime_dir()?.join("anclav/run"),
     };
     let sys = system::Linux;
+    if command != "direct-daemon" {
+        // The unit runs the daemon; every command from the app says whose it is.
+        let owner = std::env::var(owner::OWNER_VAR).ok();
+        let used_before = std::env::var(owner::USED_BEFORE_VAR).ok();
+        let how = owner::Claim::of(command, used_before.as_deref());
+        owner::claim(&places, id, owner::token(owner.as_deref())?, how)?;
+    }
     match (command, args) {
         ("start", []) => machine::start(&places, id, &sys, &sys, &mut std::io::stdin().lock())?,
         ("start-direct", []) => {
-            machine::start_direct(&places, id, &sys, &mut std::io::stdin().lock())?;
+            let home = std::env::var_os("HOME").map(PathBuf::from);
+            machine::start_direct(&places, id, &sys, &mut std::io::stdin().lock(), home.as_deref())?;
         }
         ("direct-daemon", []) => return direct_daemon::run(&places, id),
         ("stop", []) => machine::stop(&places, id, &sys, &sys)?,
-        ("status", []) => {}
-        ("forget", []) => machine::forget(&places, id, &sys, &sys)?,
-        ("forget-direct", []) => machine::forget_direct(&places, id, &sys)?,
+        ("status" | "adopt", []) => {}
+        ("forget", []) => {
+            machine::forget(&places, id, &sys, &sys)?;
+            owner::release(&places, id)?;
+        }
+        ("forget-direct", []) => {
+            let home = std::env::var_os("HOME").map(PathBuf::from);
+            direct_forget::forget_direct(&places, id, &sys, home.as_deref())?;
+            owner::release(&places, id)?;
+        }
         ("disk", [image, size]) => {
             let size = size.parse().context("a size in MiB")?;
             machine::disk(&places, id, image, size, &sys)?;

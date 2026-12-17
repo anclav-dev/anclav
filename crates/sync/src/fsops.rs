@@ -7,14 +7,18 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt, symlink};
 use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::ignore::TEMP_PREFIX;
+use crate::recovery::Recovery;
 use crate::scan::mtime_ns;
 use crate::tree::{Entry, Hash};
 
 #[path = "fsops_link.rs"]
 mod link;
+
+pub use link::link_stays_inside;
 
 const FILE_MODE: u32 = 0o644;
 const EXEC_MODE: u32 = 0o755;
@@ -64,6 +68,8 @@ pub struct Root {
     /// The Mac's side: everything written here came from the guest and is marked as
     /// downloaded (`com.apple.quarantine`), so Gatekeeper asks before anything runs.
     from_guest: bool,
+    /// The Mac's side: a file a change removes or replaces goes here first.
+    recovery: Option<Arc<Recovery>>,
 }
 
 /// Marks a path written from the guest's content, without following a link.
@@ -84,32 +90,6 @@ fn quarantine(path: &Path) {
 #[cfg(not(target_os = "macos"))]
 fn quarantine(_: &Path) {}
 
-/// Whether a link's target stays inside the project, seen from the link's folder:
-/// relative, its `..` only at the start (after a name, `..` would climb from wherever
-/// that name leads if it is itself a link), and not above the project.
-pub fn link_stays_inside(path: &str, target: &str) -> bool {
-    if target.is_empty() || target.starts_with('/') {
-        return false;
-    }
-    let mut depth = path.matches('/').count();
-    let mut named = false;
-    for part in target.split('/') {
-        match part {
-            "" | "." => {}
-            ".." if named => return false,
-            ".." => match depth.checked_sub(1) {
-                Some(d) => depth = d,
-                None => return false,
-            },
-            _ => {
-                named = true;
-                depth += 1;
-            }
-        }
-    }
-    true
-}
-
 fn system_time(ns: i64) -> SystemTime {
     UNIX_EPOCH + Duration::from_nanos(u64::try_from(ns).unwrap_or(0))
 }
@@ -119,14 +99,26 @@ impl Root {
         Self {
             dir: dir.into(),
             from_guest: false,
+            recovery: None,
         }
     }
 
-    /// The Mac's folder: what is written here is marked as downloaded.
-    pub fn host(dir: impl Into<PathBuf>) -> Self {
+    /// The Mac's folder: what is written here is marked as downloaded, and the
+    /// files changes remove or replace are kept in `recovery`.
+    pub fn host(dir: impl Into<PathBuf>, recovery: Recovery) -> Self {
         Self {
             dir: dir.into(),
             from_guest: true,
+            recovery: Some(Arc::new(recovery)),
+        }
+    }
+
+    /// Keeps the file at `full` before something takes its place (`expect` says a
+    /// file is there); on the guest's side, nothing to do.
+    fn keep_replaced(&self, full: &Path, rel: &str, expect: Option<&Entry>) -> Result<()> {
+        match &self.recovery {
+            Some(r) if matches!(expect, Some(Entry::File { .. })) => Ok(r.keep(full, rel)?),
+            _ => Ok(()),
         }
     }
 
@@ -196,7 +188,7 @@ impl Root {
     /// Removes what is at `full` so something else can take its place. A folder only
     /// when empty: never recursively, so what the plan did not name (ignored files,
     /// files made after the scan) is never lost; such a folder stays and is reported.
-    fn clear(full: &Path, rel: &str) -> Result<()> {
+    fn clear(&self, full: &Path, rel: &str) -> Result<()> {
         match full.symlink_metadata() {
             Ok(m) if m.is_dir() => match fs::remove_dir(full) {
                 Ok(()) => Ok(()),
@@ -205,7 +197,10 @@ impl Root {
                 }
                 Err(e) => Err(e.into()),
             },
-            Ok(_) => Ok(fs::remove_file(full)?),
+            Ok(m) => match &self.recovery {
+                Some(r) if m.is_file() => Ok(r.take(full, rel)?),
+                _ => Ok(fs::remove_file(full)?),
+            },
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
             Err(e) => Err(e.into()),
         }
@@ -268,8 +263,9 @@ impl Root {
             }
             Self::check(full, rel, expect)?;
             if expect.is_some_and(|e| !matches!(e, Entry::File { .. })) {
-                Self::clear(full, rel)?;
+                self.clear(full, rel)?;
             }
+            self.keep_replaced(full, rel, expect)?;
             fs::rename(&tmp, full)?;
             Ok(Entry::File {
                 size: meta.len(),
@@ -289,7 +285,7 @@ impl Root {
         let full = self.resolve(rel)?;
         Self::check(&full, rel, expect)?;
         if expect != Some(&Entry::Dir) {
-            Self::clear(&full, rel)?;
+            self.clear(&full, rel)?;
             fs::DirBuilder::new().mode(EXEC_MODE).create(&full)?;
             self.mark(&full);
         }
@@ -310,9 +306,12 @@ impl Root {
         let tmp = Self::temp_beside(&full);
         symlink(target, &tmp)?;
         self.mark(&tmp);
-        if matches!(expect, Some(Entry::Dir))
-            && let Err(e) = Self::clear(&full, rel)
-        {
+        let cleared = if matches!(expect, Some(Entry::Dir)) {
+            self.clear(&full, rel)
+        } else {
+            self.keep_replaced(&full, rel, expect)
+        };
+        if let Err(e) = cleared {
             let _ = fs::remove_file(&tmp);
             return Err(e);
         }
@@ -334,7 +333,7 @@ impl Root {
             return Ok(());
         }
         Self::check(&full, rel, Some(expect))?;
-        Self::clear(&full, rel)
+        self.clear(&full, rel)
     }
 
     /// Moves `from` aside to `to`, which must not exist.

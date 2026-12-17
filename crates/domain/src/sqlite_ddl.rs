@@ -1,23 +1,71 @@
-//! Minimal `CREATE TABLE` column-name parser for `SQLite3` `sqlite_master` DDL.
+//! Minimal `CREATE TABLE` parser for `SQLite3` `sqlite_master` DDL: column
+//! names and which one, if any, is the rowid.
 //!
 //! Strips `-- ...` and `/* ... */` SQL comments and respects quoted identifiers
 //! and string literals so schemas with inline comments (such as Firefox's
 //! `loginsL`/`loginsM`) yield exact column positions.
 
-/// Extracts top-level column names from a `CREATE TABLE ... (col1 ..., col2 ...)` statement.
-pub(crate) fn parse_create_table_columns(sql: &str) -> Vec<String> {
+/// What a `CREATE TABLE` statement says that reading its rows needs.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct TableDdl {
+    /// Column names, in record order.
+    pub columns: Vec<String>,
+    /// The column that is an alias for the rowid (`INTEGER PRIMARY KEY`): its
+    /// value is the cell's rowid, and the record holds NULL in its place.
+    pub rowid_alias: Option<usize>,
+}
+
+/// Reads the top-level column definitions of `CREATE TABLE ... (col1 ..., ...)`.
+pub(crate) fn parse_create_table(sql: &str) -> TableDdl {
     let clean = strip_sql_comments(sql);
-    let Some(open) = clean.find('(') else {
-        return Vec::new();
-    };
-    let Some(close) = clean.rfind(')') else {
-        return Vec::new();
+    let (Some(open), Some(close)) = (clean.find('('), clean.rfind(')')) else {
+        return TableDdl::default();
     };
     if close <= open {
-        return Vec::new();
+        return TableDdl::default();
     }
-    let body = &clean[open + 1..close];
-    let mut cols = Vec::new();
+    let without_rowid = words(&clean[close + 1..])
+        .windows(2)
+        .any(|w| w == ["WITHOUT", "ROWID"]);
+    let mut ddl = TableDdl::default();
+    let mut integer_columns = Vec::new();
+    let mut table_key: Option<Vec<String>> = None;
+    for segment in top_level_segments(&clean[open + 1..close]) {
+        let segment_words = words(segment);
+        if let Some(name) = extract_col_name(segment) {
+            // `INTEGER PRIMARY KEY` (declared type exactly INTEGER) aliases the
+            // rowid; `INTEGER PRIMARY KEY DESC` is SQLite's documented exception.
+            let integer = segment_words.get(1).is_some_and(|t| t == "INTEGER")
+                && segment_words.get(2).is_none_or(|t| !is_type_word(t));
+            if integer {
+                integer_columns.push(ddl.columns.len());
+                if let Some(key) = segment_words.windows(2).position(|w| w == ["PRIMARY", "KEY"])
+                    && segment_words.get(key + 2).is_none_or(|t| t != "DESC")
+                {
+                    ddl.rowid_alias = Some(ddl.columns.len());
+                }
+            }
+            ddl.columns.push(name);
+        } else if segment_words.windows(2).any(|w| w == ["PRIMARY", "KEY"]) {
+            table_key = Some(key_columns(segment));
+        }
+    }
+    if let Some(key) = table_key.filter(|k| k.len() == 1) {
+        ddl.rowid_alias = ddl
+            .columns
+            .iter()
+            .position(|c| c.eq_ignore_ascii_case(&key[0]))
+            .filter(|i| integer_columns.contains(i));
+    }
+    if without_rowid {
+        ddl.rowid_alias = None;
+    }
+    ddl
+}
+
+/// The comma-separated pieces of a column list, outside parentheses and quotes.
+fn top_level_segments(body: &str) -> Vec<&str> {
+    let mut segments = Vec::new();
     let mut depth = 0usize;
     let mut quote: Option<char> = None;
     let mut start = 0usize;
@@ -29,22 +77,58 @@ pub(crate) fn parse_create_table_columns(sql: &str) -> Vec<String> {
             continue;
         }
         match ch {
-            '\'' | '"' => quote = Some(ch),
+            '\'' | '"' | '`' => quote = Some(ch),
+            '[' => quote = Some(']'),
             '(' => depth += 1,
             ')' => depth = depth.saturating_sub(1),
             ',' if depth == 0 => {
-                if let Some(name) = extract_col_name(&body[start..idx]) {
-                    cols.push(name);
-                }
+                segments.push(&body[start..idx]);
                 start = idx + 1;
             }
             _ => {}
         }
     }
-    if let Some(name) = extract_col_name(&body[start..]) {
-        cols.push(name);
-    }
-    cols
+    segments.push(&body[start..]);
+    segments
+}
+
+/// Upper-cased words, parentheses and commas taken as separators.
+fn words(text: &str) -> Vec<String> {
+    text.split(|c: char| c.is_whitespace() || matches!(c, '(' | ')' | ','))
+        .filter(|w| !w.is_empty())
+        .map(str::to_ascii_uppercase)
+        .collect()
+}
+
+/// Whether `word` continues a type name (`INTEGER UNSIGNED`) rather than
+/// starting a column constraint.
+fn is_type_word(word: &str) -> bool {
+    !matches!(
+        word,
+        "PRIMARY"
+            | "NOT"
+            | "NULL"
+            | "UNIQUE"
+            | "CHECK"
+            | "DEFAULT"
+            | "COLLATE"
+            | "REFERENCES"
+            | "GENERATED"
+            | "AS"
+            | "CONSTRAINT"
+    )
+}
+
+/// The column names of a `PRIMARY KEY (a, b)` table constraint.
+fn key_columns(segment: &str) -> Vec<String> {
+    let inner = match (segment.find('('), segment.rfind(')')) {
+        (Some(open), Some(close)) if open < close => &segment[open + 1..close],
+        _ => "",
+    };
+    top_level_segments(inner)
+        .into_iter()
+        .filter_map(extract_col_name)
+        .collect()
 }
 
 /// Strips SQL `-- ...` and `/* ... */` comments outside quoted strings/identifiers.

@@ -133,13 +133,15 @@ fn sync_fixture(projects: Vec<Project>) -> SyncFixture {
         ServerKey::Keychain(key.public.clone()),
     );
     server.folder = Some(RemoteFolder::try_from(data.to_str().unwrap()).unwrap());
-    let device = Device::generate(&mut rand::rngs::StdRng::seed_from_u64(13));
+    let device = Device::generate(&mut rand::rngs::StdRng::seed_from_u64(13), "");
     let mut profile: Profile = serde_json::from_value(serde_json::json!({
         "id": "work", "name": "Work", "device": device,
         "resources": anclav_domain::Resources::default(), "device_revision": 1,
     }))
     .unwrap();
     profile.location = Location::Server(server.id.clone());
+    // An unchecked server gives no custom CPU identity (see `fixture_with`).
+    profile.persona_enabled = false;
     profile.projects = projects;
 
     let machines = RemoteMachines::new(

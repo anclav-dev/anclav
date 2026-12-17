@@ -167,17 +167,17 @@ impl Driver {
                     });
                 }
             },
-            Cmd::Connect { target, reply } => {
+            Cmd::Connect { target, guest, reply } => {
                 if let TunnelState::Down { text, .. } = self.tunnel.state(now) {
                     self.tunnel.wants_out(now);
                     let _ = reply.send(Err(tunnel_down(text)));
                     return;
                 }
                 match target.host {
-                    Host::Ip(ip) => self.open_tcp(ip, target.port, reply, now),
+                    Host::Ip(ip) => self.open_tcp(ip, (target.port, guest), reply, now),
                     Host::Name(name) => match name.parse::<Ipv4Addr>() {
-                        Ok(ip) => self.open_tcp(ip, target.port, reply, now),
-                        Err(_) => self.start_dns(&name, target.port, reply, now),
+                        Ok(ip) => self.open_tcp(ip, (target.port, guest), reply, now),
+                        Err(_) => self.start_dns(&name, (target.port, guest), reply, now),
                     },
                 }
             }
@@ -187,7 +187,7 @@ impl Driver {
     fn start_dns(
         &mut self,
         name: &str,
-        port: u16,
+        (port, guest): (u16, bool),
         reply: oneshot::Sender<Result<Upstream, ExitError>>,
         now: StdInstant,
     ) {
@@ -202,6 +202,7 @@ impl Driver {
                 tx_id,
                 name,
                 port,
+                guest,
                 reply,
                 now,
             },
@@ -213,10 +214,14 @@ impl Driver {
     fn open_tcp(
         &mut self,
         ip: Ipv4Addr,
-        port: u16,
+        (port, guest): (u16, bool),
         reply: oneshot::Sender<Result<Upstream, ExitError>>,
         now: StdInstant,
     ) {
+        if guest && let Some(why) = crate::policy::check_v4(ip) {
+            let _ = reply.send(Err(ExitError::Refused(Why::Policy(why))));
+            return;
+        }
         if !self.cfg.allows(ip) {
             let _ = reply.send(Err(ExitError::EntryDown {
                 why: Why::EntryTunnelDown,

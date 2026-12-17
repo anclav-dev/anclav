@@ -4,6 +4,9 @@
 
 export type IdleState = 'active' | 'idle' | 'grace' | 'keep_awake' | 'disabled'
 
+/** Why a stopped machine was stopped automatically (`views.rs` `StopReason`). */
+export type StopReason = 'idle' | 'lowBattery'
+
 export type IdleReason =
   | 'network' | 'cpu' | 'ssh' | 'terminal' | 'browser'
   | 'sync' | 'install' | 'port_forward' | 'host_build' | 'snooze'

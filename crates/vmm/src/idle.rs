@@ -54,14 +54,17 @@ impl Clock for SystemClock {
 pub trait OnIdle {
     /// Asks the guest to give the host back what it can of its memory.
     fn give_back_memory(&self);
-    /// Gracefully closes an unviewed idle browser to reclaim guest RAM (ADR 0033).
-    fn sleep_browser(&self) {}
+    /// Gracefully closes an unviewed idle browser to reclaim guest RAM (ADR 0033);
+    /// `unused`: how long nothing used it.
+    fn sleep_browser(&self, _unused: Duration) {}
     /// Stops the machine the orderly way; returns `false` to retry after backoff.
     fn stop(&self) -> bool;
     /// Publishes the latest idle monitor snapshot to `StatusBoard`.
     fn status_changed(&self, _status: Option<IdleStatus>) {}
     /// Updates daily activity tracking (`Book::busy`) on active/idle transitions.
     fn activity_changed(&self, _active: bool) {}
+    /// This computer woke from sleep: the machine's clock stood still meanwhile.
+    fn host_slept(&self) {}
 }
 
 /// RAII busy guard held during host-coordinated operations (`Install`, `HostBuild`, etc.).
@@ -288,10 +291,20 @@ impl Idle {
         let (mono, wall) = (self.clock.now_mono(), self.clock.now_wall());
         let mut s = self.lock();
         s.advance_time(mono, wall, self.grace_duration);
+        let slept = s.sleep_gen != *seen_sleep_gen;
+        if slept {
+            *seen_sleep_gen = s.sleep_gen;
+            drop(s);
+            on.host_slept();
+            s = self.lock();
+        }
         if s.lifecycle == Lifecycle::Running
             && let Some(p) = probe.as_mut()
         {
-            if s.sleep_gen == *seen_sleep_gen {
+            if slept {
+                p.reset(mono);
+                *next_probe = Some(mono + PROBE_INTERVAL);
+            } else {
                 match *next_probe {
                     None => {
                         p.reset(mono);
@@ -303,10 +316,6 @@ impl Idle {
                     }
                     Some(_) => {}
                 }
-            } else {
-                *seen_sleep_gen = s.sleep_gen;
-                p.reset(mono);
-                *next_probe = Some(mono + PROBE_INTERVAL);
             }
         }
         let (next, status, active) = s.evaluate(mono, wall, self.grace_duration);
@@ -333,9 +342,10 @@ impl Idle {
             }
             Next::SleepBrowser => {
                 s.browser_slept = true;
+                let unused = s.browser_idle_elapsed;
                 drop(s);
                 emit_updates(on, status, activity_changed, active);
-                on.sleep_browser();
+                on.sleep_browser(unused);
                 Tick::SleptBrowser
             }
             Next::Stop => {

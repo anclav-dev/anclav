@@ -8,6 +8,7 @@ import { PanelLeftOpenIcon } from 'lucide-react'
 import { t } from '~/shared/i18n'
 import { SidebarMenuButton } from '~/shared/ui/sidebar'
 import { Tooltip, TooltipPopup, TooltipTrigger } from '~/shared/ui/tooltip'
+import { ActionKeys } from '~/shared/ui/hint'
 
 export type RailItem = {
   /** The element id (the sections keep `tab-<id>`, the pages are labelled by it). */
@@ -15,6 +16,10 @@ export type RailItem = {
   label: string
   icon: ReactNode
   active?: boolean
+  /** A grey line under the name: what it does, when the name does not say it. */
+  hint?: string
+  /** The keys that do the same (`KEY_ACTIONS`). */
+  action?: string
   onClick: () => void
 }
 
@@ -27,7 +32,9 @@ function RailButton({ item }: { item: RailItem }) {
       }>
         {item.icon}
       </TooltipTrigger>
-      <TooltipPopup side="right">{item.label}</TooltipPopup>
+      <TooltipPopup side="right" hint={item.hint} shortcut={item.action ? <ActionKeys action={item.action} /> : undefined}>
+        {item.label}
+      </TooltipPopup>
     </Tooltip>
   )
 }
@@ -51,11 +58,11 @@ export function SidebarRail({ home, items, list, update, search, transfer, accou
   return (
     <nav aria-label={t('Sidebar')} data-sidebar-rail data-tauri-drag-region
       className="sticky top-0 flex h-full w-14 flex-col items-center gap-1.5 py-3">
-      <RailButton item={{ label: t('Expand the sidebar'), icon: <PanelLeftOpenIcon aria-hidden />, onClick: onUnfold }} />
+      <RailButton item={{ label: t('Expand the sidebar'), icon: <PanelLeftOpenIcon aria-hidden />, action: 'sidebar.toggle', onClick: onUnfold }} />
       <div className="flex h-10 items-center">{home}</div>
       {items.map(item => <RailButton key={item.id || item.label} item={item} />)}
       <span aria-hidden className="my-1.5 h-px w-6 bg-border" />
-      <RailButton item={{ label: list.label, icon: list.icon, onClick: onUnfold }} />
+      <RailButton item={{ label: list.label, icon: list.icon, hint: t('Expand the sidebar to see your profiles'), onClick: onUnfold }} />
       <div className="mt-auto flex flex-col items-center gap-1.5">
         {update}
         {search ? <RailButton item={search} /> : null}

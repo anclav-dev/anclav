@@ -1,30 +1,26 @@
-//! Upstream TCP / routed dialer and connection-concurrency guard for
-//! host-side `vault_proxy` (ADR 0032).
-//!
-//! When a `DirectHost` server has a configured proxy or WireGuard route
-//! (`!matches!(server.route, PublicExit::System)`), every upstream API request
-//! dials strictly through [`RouteDialer`] with zero host DNS resolution and
-//! zero fallback to direct host TCP.
+//! Upstream dialer and connection-concurrency guard for host-side
+//! `vault_proxy` (ADR 0032): every upstream API connection is opened from the
+//! `DirectHost` server itself ([`UpstreamDialer`]), never from this computer.
 
-use std::fmt::Write as _;
 use std::io::{self, BufRead, Read, Write};
+#[cfg(test)]
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
+use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
+use std::process::Stdio;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::thread::{self, JoinHandle};
+use std::thread;
 use std::time::Duration;
 
-use anclav_domain::Exit;
-use anclav_net::{Host, Target};
 use ring::rand::{SecureRandom, SystemRandom};
 use rustls::{ClientConfig, RootCertStore};
-use tokio::sync::oneshot;
 use zeroize::Zeroizing;
 
-use crate::route::RouteDialer;
+use crate::command::Call;
 
-pub(crate) const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
+#[cfg(test)]
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 pub(crate) const STREAM_IO_TIMEOUT: Duration = Duration::from_secs(120);
 pub(crate) const MAX_CONCURRENT_CONNS: usize = 64;
 
@@ -82,17 +78,20 @@ impl Drop for ConnGuard {
     }
 }
 
-/// Blocking upstream byte stream (either direct TCP or bridged through [`RouteDialer`]).
+/// Blocking upstream byte stream: a TCP connection opened from the server
+/// (`ssh -W`), or, in tests, straight from here.
 pub(crate) enum UpstreamIo {
+    #[cfg(test)]
     Tcp(TcpStream),
-    Routed(UnixStream),
+    Server(UnixStream),
 }
 
 impl Read for UpstreamIo {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         match self {
+            #[cfg(test)]
             Self::Tcp(s) => s.read(buf),
-            Self::Routed(s) => s.read(buf),
+            Self::Server(s) => s.read(buf),
         }
     }
 }
@@ -100,83 +99,87 @@ impl Read for UpstreamIo {
 impl Write for UpstreamIo {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         match self {
+            #[cfg(test)]
             Self::Tcp(s) => s.write(buf),
-            Self::Routed(s) => s.write(buf),
+            Self::Server(s) => s.write(buf),
         }
     }
 
     fn flush(&mut self) -> io::Result<()> {
         match self {
+            #[cfg(test)]
             Self::Tcp(s) => s.flush(),
-            Self::Routed(s) => s.flush(),
+            Self::Server(s) => s.flush(),
         }
     }
 }
 
-pub(crate) struct RoutedRuntime {
-    dialer: Arc<RouteDialer>,
-    rt_handle: tokio::runtime::Handle,
-    stop: Option<oneshot::Sender<()>>,
-    thread: Option<JoinHandle<()>>,
-}
+/// The ssh call that opens a TCP connection to `host:port` from the server
+/// (`-W`, over the server's own connection and route).
+pub(crate) type ServerCall = Arc<dyn Fn(&str, u16) -> Call + Send + Sync>;
 
-impl Drop for RoutedRuntime {
-    fn drop(&mut self) {
-        if let Some(stop) = self.stop.take() {
-            let _ = stop.send(());
-        }
-        if let Some(handle) = self.thread.take() {
-            let _ = handle.join();
-        }
-    }
-}
-
-/// Dials upstream LLM hosts either directly (with timeout) or strictly through
-/// the server's configured route (fail-closed, zero host DNS/direct fallback).
+/// Where the model APIs are dialed from: the server a `DirectHost` profile runs
+/// on (ADR 0032 §3), so its requests leave from the VPS like the rest of its
+/// traffic, never from this computer's address or resolver. TLS still ends here,
+/// where the real key is added: the server carries only ciphertext. No fallback:
+/// when the server cannot open the connection (`AllowTcpForwarding no`, the
+/// server unreachable), the request fails.
 #[derive(Clone)]
 pub(crate) enum UpstreamDialer {
+    /// Straight from here, for tests against a local upstream only.
+    #[cfg(test)]
     Direct,
-    Routed(Arc<RoutedRuntime>),
+    Server(ServerCall),
 }
 
 impl UpstreamDialer {
-    pub(crate) fn new(route: Option<&Exit>) -> io::Result<Self> {
-        let Some(exit) = route else {
-            return Ok(Self::Direct);
-        };
-        if matches!(exit, Exit::System) {
-            return Ok(Self::Direct);
-        }
-        let dialer = Arc::new(RouteDialer::from_route(exit)?);
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_io()
-            .enable_time()
-            .build()?;
-        let rt_handle = runtime.handle().clone();
-        let (stop_tx, stop_rx) = oneshot::channel::<()>();
-        let thread = thread::Builder::new()
-            .name("vault-proxy-route".into())
-            .spawn(move || {
-                runtime.block_on(async move {
-                    let _ = stop_rx.await;
-                });
-            })?;
-        Ok(Self::Routed(Arc::new(RoutedRuntime {
-            dialer,
-            rt_handle,
-            stop: Some(stop_tx),
-            thread: Some(thread),
-        })))
-    }
-
     pub(crate) fn connect(&self, host: &str, port: u16) -> io::Result<UpstreamIo> {
         match self {
+            #[cfg(test)]
             Self::Direct => connect_direct(host, port),
-            Self::Routed(rt) => connect_routed(rt, host, port),
+            Self::Server(call) => connect_from_server(&call(plain_host(host)?, port)),
         }
     }
 }
 
+/// `host` when it is a plain DNS name (it goes on ssh's command line).
+fn plain_host(host: &str) -> io::Result<&str> {
+    let plain = !host.is_empty()
+        && !host.starts_with(['-', '.'])
+        && host
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-'));
+    if plain {
+        Ok(host)
+    } else {
+        Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "not a plain upstream host",
+        ))
+    }
+}
+
+/// Runs `call` (`ssh … -W host:port …`) with one end of a socket pair as its
+/// input and output; the other end is the stream. ssh ends when the stream is
+/// dropped; a thread waits for it so it never stays a zombie.
+fn connect_from_server(call: &Call) -> io::Result<UpstreamIo> {
+    let (local, relay) = UnixStream::pair()?;
+    let output = OwnedFd::from(relay.try_clone()?);
+    let mut child = call
+        .command()
+        .stdin(Stdio::from(OwnedFd::from(relay)))
+        .stdout(Stdio::from(output))
+        .stderr(Stdio::null())
+        .spawn()?;
+    thread::Builder::new()
+        .name("vault-proxy-upstream".into())
+        .spawn(move || child.wait())?;
+    local.set_read_timeout(Some(STREAM_IO_TIMEOUT))?;
+    local.set_write_timeout(Some(STREAM_IO_TIMEOUT))?;
+    Ok(UpstreamIo::Server(local))
+}
+
+#[cfg(test)]
 fn connect_direct(host: &str, port: u16) -> io::Result<UpstreamIo> {
     let addrs: Vec<SocketAddr> = (host, port).to_socket_addrs()?.collect();
     if addrs.is_empty() {
@@ -197,58 +200,12 @@ fn connect_direct(host: &str, port: u16) -> io::Result<UpstreamIo> {
     Err(last_err.unwrap_or_else(|| io::Error::other("upstream connect failed")))
 }
 
-fn connect_routed(rt: &RoutedRuntime, host: &str, port: u16) -> io::Result<UpstreamIo> {
-    let target = Target {
-        host: host
-            .parse()
-            .map_or_else(|_| Host::Name(host.to_owned()), Host::Ip),
-        port,
-    };
-    let (local, relay) = UnixStream::pair()?;
-    local.set_nonblocking(false)?;
-    local.set_read_timeout(Some(STREAM_IO_TIMEOUT))?;
-    local.set_write_timeout(Some(STREAM_IO_TIMEOUT))?;
-    relay.set_nonblocking(true)?;
-
-    let (tx, rx) = std::sync::mpsc::sync_channel::<io::Result<()>>(1);
-    let dialer = Arc::clone(&rt.dialer);
-    rt.rt_handle.spawn(async move {
-        let connected = tokio::time::timeout(CONNECT_TIMEOUT, dialer.connect(&target)).await;
-        match connected {
-            Ok(Ok(mut up)) => {
-                let Ok(mut unix) = tokio::net::UnixStream::from_std(relay) else {
-                    let _ = tx.send(Err(io::Error::other("routed relay stream failed")));
-                    return;
-                };
-                let _ = tx.send(Ok(()));
-                let _ = tokio::io::copy_bidirectional(&mut unix, &mut up.io).await;
-            }
-            Ok(Err(e)) => {
-                let _ = tx.send(Err(io::Error::other(format!("routed connect failed: {e}"))));
-            }
-            Err(_) => {
-                let _ = tx.send(Err(io::Error::new(
-                    io::ErrorKind::TimedOut,
-                    "routed upstream connect timed out",
-                )));
-            }
-        }
-    });
-    rx.recv()
-        .map_err(|_| io::Error::other("routed dialer closed"))??;
-    Ok(UpstreamIo::Routed(local))
-}
-
 pub(crate) fn generate_token() -> io::Result<Zeroizing<String>> {
     let mut raw = [0u8; 32];
     SystemRandom::new()
         .fill(&mut raw)
         .map_err(|_| io::Error::other("CSPRNG failure"))?;
-    let mut hex = String::with_capacity(64);
-    for b in raw {
-        let _ = write!(hex, "{b:02x}");
-    }
-    Ok(Zeroizing::new(hex))
+    Ok(Zeroizing::new(anclav_domain::hex_encode(&raw)))
 }
 
 #[expect(deprecated, reason = "ring is the workspace-wide rustls provider")]

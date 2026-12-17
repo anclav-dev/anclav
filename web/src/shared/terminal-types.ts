@@ -1,9 +1,9 @@
 /* A profile's terminals as the core hands them, and what the page asks of it (apps/desktop/src:
    `terminal.rs`, `terminal_window.rs`; crates/store-fs `terminal_settings.rs`). */
 
-/** What a terminal receives, in order: output (base64), the shell moving to
- *  its own window, its end. */
-export type TerminalEvent = { kind: 'output'; data: string } | { kind: 'away' } | { kind: 'exit'; code: number | null }
+/** What a terminal receives, in order: output (the shell's raw bytes), the
+ *  shell moving to its own window, its end. */
+export type TerminalEvent = { kind: 'output'; data: Uint8Array } | { kind: 'away' } | { kind: 'exit'; code: number | null }
 
 /** The terminal's settings (Settings → Terminal, `settings.json`). */
 export type TerminalSettings = {

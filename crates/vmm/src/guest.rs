@@ -5,18 +5,18 @@
 use std::collections::HashMap;
 use std::io::BufReader;
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use anclav_domain::{
-    AccountAnswer, AddonAnswer, DataAnswer, DataRefusal, Endpoint, Fault, FileAnswer, FileRefusal,
-    HarnessStageAnswer, ModelId, SecretVar, SignalRefusal,
+    AccountAnswer, AddonAnswer, BootAccounts, DataAnswer, DataRefusal, Endpoint, Fault, FileAnswer,
+    FileRefusal, HarnessStageAnswer, ModelId, SecretVar, SignalRefusal, TabsReceiver,
 };
 use anclav_guest_protocol::{
     BootMode, BrowserCommand, BrowserState, GuestMessage, HostMessage, PROTOCOL_VERSION, WireError, recv,
-    send,
+    recv_guest, send,
 };
 use anclav_vmm_protocol::{Phase, VmSpec};
 
@@ -31,7 +31,7 @@ pub struct Use {
     pub book: Arc<Book>,
     /// Whether the agent trusts the machine's authority (ADR 0025): the journal
     /// reads connections only then.
-    pub trusted: Arc<std::sync::atomic::AtomicBool>,
+    pub trusted: Arc<AtomicBool>,
     /// Host-side port bridge updated whenever the guest reports listening servers.
     pub ports: Arc<crate::port_forward::PortManager>,
 }
@@ -45,6 +45,10 @@ pub struct AgentLink {
     next: AtomicU64,
     /// Who watches the guest's processes.
     pub processes: crate::processes::Watchers,
+    /// The connected agent sets the machine's clock when told (its hello said so).
+    sets_clock: AtomicBool,
+    /// The connected agent moves files between folders (its hello said so).
+    moves_files: AtomicBool,
 }
 
 /// What the agent answers a request with.
@@ -167,8 +171,8 @@ impl AgentLink {
         match answer {
             Ok(answer) => Ok(answer),
             Err(RecvTimeoutError::Timeout) => {
-                eprintln!(
-                    "anclav-vmm: the guest did not answer request {request} within {} s",
+                crate::diag::diag!(
+                    "the guest did not answer request {request} within {} s",
                     timeout.as_secs()
                 );
                 Err(Unanswered::Late)
@@ -205,6 +209,8 @@ impl AgentLink {
     }
 
     fn gone(&self) {
+        self.sets_clock.store(false, Ordering::Release);
+        self.moves_files.store(false, Ordering::Release);
         self.conn().writer = None;
         // Whoever waits hears that the agent went away.
         self.waiting().clear();
@@ -240,7 +246,7 @@ pub fn configure(
     authority: Option<String>,
 ) -> HostMessage {
     let runs = spec.boot == BootMode::Run;
-    let host_build_shims = runs
+    let host_build = runs
         && spec
             .host_build
             .as_ref()
@@ -260,14 +266,20 @@ pub fn configure(
         secrets: if runs { secrets } else { Vec::new() },
         endpoints: if runs { endpoints } else { Vec::new() },
         authority: authority.filter(|_| runs),
-        host_build_shims,
+        host_build,
         codex_no_telemetry,
+        accounts: if runs {
+            spec.accounts.clone()
+        } else {
+            BootAccounts::default()
+        },
+        browser_tabs: runs,
     }
 }
 
 pub fn serve(
     listener: &UnixListener,
-    board: &StatusBoard,
+    board: &Arc<StatusBoard>,
     link: &AgentLink,
     used: &Use,
     configure: &Configure,
@@ -278,10 +290,9 @@ pub fn serve(
         used.ports.close_all();
         // An install the agent did not finish is over.
         board.set_install(None);
-        // The agent goes away as the guest shuts down; libkrun ends the process soon
-        // after, so the connection log is written out now.
+        // Flush the connection log as the guest shuts down; the exit stays for
+        // reconnects until orderly stop / VMM exit / runtime reaper (ADR 0035).
         crate::network::flush_log();
-        crate::network::stop_exit();
         // What ran in the machine ended with its agent; its days are written now.
         used.book.finish();
         if let Err(e) = result
@@ -294,7 +305,7 @@ pub fn serve(
 
 fn session(
     conn: &UnixStream,
-    board: &StatusBoard,
+    board: &Arc<StatusBoard>,
     link: &AgentLink,
     used: &Use,
     configure: &Configure,
@@ -304,6 +315,8 @@ fn session(
     let GuestMessage::Hello {
         protocol,
         applied_revision,
+        sets_clock,
+        moves_files,
         ..
     } = recv(&mut reader)?
     else {
@@ -321,21 +334,29 @@ fn session(
     // A new agent trusts nothing until it says so.
     used.trusted.store(false, Ordering::Release);
     link.connected(writer, configure)?;
+    link.sets_clock.store(sets_clock, Ordering::Release);
+    link.moves_files.store(moves_files, Ordering::Release);
     // Watched before this agent connected: it samples from now on.
-    if link.processes.wanted() {
-        link.tell(&HostMessage::Processes { watch: true });
+    if let Some(ask) = link.processes.wanted() {
+        link.tell(&ask);
     }
+    // This connection's pictures of the browser's tabs.
+    let mut tabs = TabsReceiver::default();
     loop {
-        match recv::<GuestMessage>(&mut reader)? {
+        let Some(message) = recv_guest(&mut reader)? else {
+            continue;
+        };
+        match message {
             GuestMessage::Applied { revision } => {
                 board.set(Phase::Applied, |s| s.applied_revision = Some(revision));
             }
+            // Sent on `Ready` so a right clock is not stepped back by start-up time.
             GuestMessage::Ready => {
                 board.set(Phase::Ready, |_| {});
                 used.idle.ready();
+                link.set_clock();
             }
-            // Legacy binary guest busy signal (and duplicate Hello) are decoded for
-            // wire compatibility only; host-driven probes drive Idle and Book (ADR 0033).
+            // Legacy binary busy / duplicate Hello: decoded for wire compatibility only.
             GuestMessage::Activity { .. } | GuestMessage::Hello { .. } => {}
             GuestMessage::Trusted => used.trusted.store(true, Ordering::Release),
             // The guest's words: the log's only, never the person's.
@@ -361,9 +382,10 @@ fn session(
             GuestMessage::Models { request, result } => link.answered(request, Answer::Models(result)),
             GuestMessage::Files { request, result } => link.answered(request, Answer::Files(result)),
             GuestMessage::Accounts { request, result } => link.answered(request, Answer::Accounts(result)),
-            GuestMessage::Processes { sample } => link.processes.sample(&sample),
+            GuestMessage::Processes { sample } => link.processes.sample(sample),
             GuestMessage::Signalled { request, result } => link.answered(request, Answer::Signalled(result)),
             GuestMessage::Ports { ports } => used.ports.update_detected(ports),
+            GuestMessage::Tabs { update } => board.set_tabs(tabs.take(update)),
         }
     }
 }

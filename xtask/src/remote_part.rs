@@ -37,7 +37,7 @@ fn version(root: &Path) -> Result<String> {
     Ok(format!("{}+{commit}", env!("CARGO_PKG_VERSION")))
 }
 
-fn sha256(path: &Path) -> Result<String> {
+pub fn sha256(path: &Path) -> Result<String> {
     let out = Command::new("shasum").args(["-a", "256"]).arg(path).output()?;
     let text = String::from_utf8_lossy(&out.stdout);
     text.split_whitespace()
@@ -73,7 +73,10 @@ pub fn build(root: &Path) -> Result<Vec<String>> {
         problems.extend(scan_for_host_values(&files, Markers::ServerPart)?);
         let name = format!("anclav-remote-{version}-{arch}.tar.gz");
         let tarball = to.join(&name);
+        // No AppleDouble `._*` entries for the files' extended attributes (macOS
+        // tar adds them; `com.apple.provenance` is on any file a tool fetched).
         let packed = Command::new("tar")
+            .env("COPYFILE_DISABLE", "1")
             .args([
                 "--uid", "0", "--gid", "0", "--uname", "root", "--gname", "root", "-czf",
             ])

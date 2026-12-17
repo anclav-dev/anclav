@@ -68,6 +68,7 @@ fn choose_refuses_root_system_dirs_case_insensitively_dot_secrets_and_anclav_hom
     let guard = FolderGuard {
         home: PathBuf::from("/Users/me"),
         data_dir: PathBuf::from(data),
+        personal: Vec::new(),
     };
     let refused = [
         ("/", Code::ProjectHome),

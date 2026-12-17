@@ -78,10 +78,47 @@ impl HostEntries {
         write_private(&self.path, &text)
     }
 
+    /// The programs the entries' `ProxyCommand`s run (absent file: none), so a
+    /// caller can tell whether they still name a path that works.
+    pub fn proxy_programs(&self) -> io::Result<Vec<PathBuf>> {
+        let text = match fs::read_to_string(&self.path) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+            other => other?,
+        };
+        Ok(text
+            .lines()
+            .filter_map(|l| l.trim_start().strip_prefix("ProxyCommand "))
+            .filter_map(first_shell_word)
+            .map(|w| PathBuf::from(w.replace("%%", "%")))
+            .collect())
+    }
+
     pub fn remove(&self) -> io::Result<()> {
         match fs::remove_file(&self.path) {
             Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
             _ => Ok(()),
+        }
+    }
+}
+
+/// The first word of `line` as the shell reads it, for the words
+/// `login::shell_quote` writes: plain, or single-quoted with `'\''` inside.
+fn first_shell_word(line: &str) -> Option<String> {
+    let line = line.trim_start();
+    let Some(mut rest) = line.strip_prefix('\'') else {
+        return line.split_whitespace().next().map(str::to_owned);
+    };
+    let mut word = String::new();
+    loop {
+        let end = rest.find('\'')?;
+        word.push_str(&rest[..end]);
+        rest = &rest[end + 1..];
+        match rest.strip_prefix("\\''") {
+            Some(after) => {
+                word.push('\'');
+                rest = after;
+            }
+            None => return Some(word),
         }
     }
 }

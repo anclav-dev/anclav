@@ -5,13 +5,14 @@
 
 use std::fs;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anclav_app::{AdapterError, ServerStore, ServerVault};
 use anclav_domain::{Server, ServerId, ServerSecrets};
 
 use crate::json;
 use crate::layout::Layout;
+use crate::locked;
 use crate::vault::FileVault;
 #[cfg(target_os = "macos")]
 use crate::vault::KeychainVault;
@@ -29,6 +30,9 @@ pub struct FsServers {
     layout: Layout,
 }
 
+/// The folder of a machine's run folder where its server links keep Tor's state.
+const LINK_TOR: &str = "link-tor";
+
 impl FsServers {
     pub fn new(layout: Layout) -> Self {
         Self { layout }
@@ -43,6 +47,18 @@ impl FsServers {
     }
 
     /// The server's pinned host key, in the app's data, never `~/.ssh`.
+    /// Where a server's Tor route keeps Tor's state; removed with the server.
+    pub fn tor_state(&self, id: &ServerId) -> PathBuf {
+        self.known_hosts(id).with_extension("tor")
+    }
+
+    /// Where machine `run_dir`'s server link keeps Tor's state for server `id`
+    /// (ADR 0034 §4): in the machine's run folder, so it goes with the machine,
+    /// and with the server ([`ServerStore::delete`]).
+    pub fn link_tor_state(run_dir: &Path, id: &ServerId) -> PathBuf {
+        run_dir.join(LINK_TOR).join(id.as_str())
+    }
+
     pub fn known_hosts(&self, id: &ServerId) -> PathBuf {
         self.layout
             .home()
@@ -57,22 +73,69 @@ impl ServerStore for FsServers {
     }
 
     fn save(&self, server: &Server) -> Result<()> {
-        let _held = json::hold(&self.lock_file(), false)?;
-        let mut all = self.list()?;
-        match all.iter_mut().find(|s| s.id == server.id) {
-            Some(kept) => *kept = server.clone(),
-            None => all.push(server.clone()),
-        }
         json::private_dir(&self.layout.home().join(SERVERS_DIR))?;
-        Ok(json::write(&self.file(), &all)?)
+        locked::update(
+            self.layout.home(),
+            &self.lock_file(),
+            &self.file(),
+            |all: &mut Vec<Server>| {
+                match all.iter_mut().find(|s| s.id == server.id) {
+                    Some(kept) => *kept = server.clone(),
+                    None => all.push(server.clone()),
+                }
+                ((), true)
+            },
+        )?;
+        Ok(())
+    }
+
+    fn update(&self, id: &ServerId, change: &mut dyn FnMut(&mut Server)) -> Result<Option<Server>> {
+        Ok(locked::update(
+            self.layout.home(),
+            &self.lock_file(),
+            &self.file(),
+            |all: &mut Vec<Server>| match all.iter_mut().find(|s| &s.id == id) {
+                Some(kept) => {
+                    change(kept);
+                    (Some(kept.clone()), true)
+                }
+                None => (None, false),
+            },
+        )?)
+    }
+
+    fn update_all(&self, change: &mut dyn FnMut(&mut Vec<Server>) -> bool) -> Result<()> {
+        locked::update(
+            self.layout.home(),
+            &self.lock_file(),
+            &self.file(),
+            |all: &mut Vec<Server>| ((), change(all)),
+        )?;
+        Ok(())
     }
 
     fn delete(&self, id: &ServerId) -> Result<()> {
-        let _held = json::hold(&self.lock_file(), false)?;
-        let mut all = self.list()?;
-        all.retain(|s| &s.id != id);
-        json::write(&self.file(), &all)?;
+        locked::update(
+            self.layout.home(),
+            &self.lock_file(),
+            &self.file(),
+            |all: &mut Vec<Server>| {
+                all.retain(|s| &s.id != id);
+                ((), true)
+            },
+        )?;
         match fs::remove_file(self.known_hosts(id)) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.into()),
+            _ => {}
+        }
+        // The machines' links' Tor state for it.
+        if let Ok(runs) = fs::read_dir(self.layout.runs()) {
+            for run in runs.flatten() {
+                let _ = fs::remove_dir_all(Self::link_tor_state(&run.path(), id));
+            }
+        }
+        // The Tor state of its route, when it had one.
+        match fs::remove_dir_all(self.tor_state(id)) {
             Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e.into()),
             _ => Ok(()),
         }
@@ -144,9 +207,15 @@ mod tests {
         store.save(&b).unwrap();
         assert_eq!(store.list().unwrap(), vec![a.clone(), b.clone()]);
         fs::write(store.known_hosts(&a.id), "host key").unwrap();
+        fs::create_dir_all(store.tor_state(&a.id).join("state")).unwrap();
+        let machine = dir.path().join("run").join("0123456789ab");
+        let link_tor = FsServers::link_tor_state(&machine, &a.id);
+        fs::create_dir_all(&link_tor).unwrap();
         store.delete(&a.id).unwrap();
         assert_eq!(store.list().unwrap(), vec![b]);
         assert!(!store.known_hosts(&a.id).exists());
+        assert!(!store.tor_state(&a.id).exists(), "its Tor state goes too");
+        assert!(!link_tor.exists(), "and its machines' links' Tor state for it");
     }
 
     #[test]

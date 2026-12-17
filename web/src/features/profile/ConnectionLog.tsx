@@ -10,21 +10,21 @@ import type { ConnectionRow, ProfileDetail } from '~/shared/api'
 import { t } from '~/shared/i18n'
 import { clampPage, INLINE_PAGE_SIZE, slicePage } from '~/shared/lib/pagination'
 import { whyWords } from '~/shared/network-words'
-import { formatBytes } from '~/shared/profile-words'
+
 import { Button } from '~/shared/ui/button'
 import { Dot } from '~/shared/ui/dot'
 import { PaginationBar } from '~/shared/ui/pagination'
 import { SettingsSection } from '~/shared/ui/settings/settings-layout'
-import { RowsSkeleton } from '~/shared/ui/skeleton'
+import { TableRowsSkeleton } from '~/shared/ui/skeleton'
 import { Spinner } from '~/shared/ui/spinner'
 import { VisibleText } from '~/shared/ui/visible-text'
 
 import { grouped } from './connection-groups'
-import {
-  CONNECTION_TONE, connectionClock, connectionHostName, connectionVerdictWord,
-} from './network-views-model'
+import { blockHint, CONNECTION_TONE, connectionClock, connectionHostName, connectionVerdictHint, connectionVerdictWord } from './network-views-model'
 import { normalizeConnectionHost, useConnectionHostBlock } from './useConnectionHostBlock'
 import { useConnections } from './useConnections'
+import { Hint } from '~/shared/ui/hint'
+import { sizeText } from '~/shared/format'
 
 /** Rows shown in the inline loading skeleton. */
 const SKELETON_ROWS = 4
@@ -65,7 +65,7 @@ export function ConnectionLogSection({ profileId, blockedHosts, onProfileChange,
       {error !== null ? (
         <QuietLine text={error} />
       ) : groups === null || sliced === null ? (
-        <RowsSkeleton rows={SKELETON_ROWS} size="dense" label={t('Loading connections')} className="px-4 py-2" />
+        <TableRowsSkeleton rows={SKELETON_ROWS} columns={4} label={t('Loading connections')} />
       ) : groups.length === 0 ? (
         <QuietLine text={t('No connections yet.')} />
       ) : (
@@ -116,22 +116,28 @@ function InlineConnectionRow({ row, count, blocked, busy, anyBusy, onToggleBlock
   const canToggle = Boolean(normalizeConnectionHost(row.host))
   return (
     <div className="flex min-h-7 items-center gap-3 px-4 py-1 text-xs">
-      <Dot tone={CONNECTION_TONE[row.verdict]} aria-label={connectionVerdictWord(row.verdict)} />
+      <Dot tone={CONNECTION_TONE[row.verdict]} hint={connectionVerdictHint(row.verdict)} aria-label={connectionVerdictWord(row.verdict)} />
       <span className="w-16 shrink-0 font-mono text-2xs text-muted-foreground tabular-nums">
         {connectionClock(row.at)}
       </span>
       <span className="min-w-0 flex-1 truncate font-mono text-foreground">
         <VisibleText text={connectionHostName(row)} />
       </span>
-      {count > 1 ? <span className="shrink-0 text-muted-foreground tabular-nums">×{count}</span> : null}
+      {count > 1 ? (
+          <Hint text={t('The same connection, this many times in a row')}>
+            <span className="shrink-0 text-muted-foreground tabular-nums">×{count}</span>
+          </Hint>
+        ) : null}
       <span className="shrink-0 text-muted-foreground tabular-nums">
-        {row.verdict === 'allowed' ? formatBytes(row.bytes) : <VisibleText text={whyWords(row.why ?? '', row.preset)} />}
+        {row.verdict === 'allowed' ? sizeText(row.bytes) : <VisibleText text={whyWords(row.why ?? '', row.preset)} />}
       </span>
       {canToggle ? (
+        <Hint wrap text={blockHint(blocked)}>
         <Button size="micro" variant="outline" disabled={anyBusy} onClick={onToggleBlock}>
           {busy ? <Spinner size="xs" /> : null}
           {blocked ? t('Unblock') : t('Block')}
         </Button>
+        </Hint>
       ) : null}
     </div>
   )

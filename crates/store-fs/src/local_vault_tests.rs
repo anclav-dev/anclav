@@ -15,6 +15,8 @@ use rand::SeedableRng;
 use super::*;
 use crate::vault_migrate::LegacySource;
 
+#[path = "local_vault_copies_tests.rs"]
+mod copies;
 #[path = "local_vault_roundtrip_tests.rs"]
 mod roundtrip;
 
@@ -22,8 +24,8 @@ mod roundtrip;
 pub(crate) struct MockKeys {
     items: Mutex<BTreeMap<String, MasterKey>>,
     pub(crate) legacy_items: Mutex<BTreeMap<String, MasterKey>>,
-    loads: AtomicUsize,
-    stores: AtomicUsize,
+    pub(crate) loads: AtomicUsize,
+    pub(crate) stores: AtomicUsize,
     pub(crate) fail_store: AtomicBool,
 }
 
@@ -76,7 +78,7 @@ impl LegacySource for NoLegacy {
     }
 }
 
-fn profile_secret(pw: &str) -> ProfileSecrets {
+pub(crate) fn profile_secret(pw: &str) -> ProfileSecrets {
     let exit = format!("socks5://alice:{pw}@127.0.0.1:1080")
         .parse::<Exit>()
         .unwrap()
@@ -95,7 +97,7 @@ fn server_secret(key: &str) -> ServerSecrets {
     }
 }
 
-fn vault_id(seed: u64) -> VaultId {
+pub(crate) fn vault_id(seed: u64) -> VaultId {
     VaultId::generate(&mut rand::rngs::StdRng::seed_from_u64(seed))
 }
 
@@ -162,7 +164,7 @@ impl SecretStore for StoreWrap {
 }
 
 #[test]
-fn move_out_removes_vault_and_master_key_only_after_verified_move() {
+fn move_out_removes_vault_only_after_verified_move_and_keeps_master_key() {
     let dir_from = tempfile::tempdir().unwrap();
     let dir_to = tempfile::tempdir().unwrap();
     let keys = Arc::new(MockKeys::default());
@@ -198,7 +200,8 @@ fn move_out_removes_vault_and_master_key_only_after_verified_move() {
     assert!(dir_from.path().join(VAULT_FILE).exists());
     assert!(keys.has(&master_account(scope_from)));
 
-    // Full move_secrets verifies read-back in `to`, empties `from`, and deletes `vault.enc` + master key.
+    // Full move_secrets verifies read-back in `to`, empties `from` and deletes
+    // `vault.enc`; the master key stays for copies of the data directory (A-04).
     let items = vec![MoveItem {
         key: MoveKey::Profile(k.clone()),
         name: Some("dev".into()),
@@ -207,7 +210,7 @@ fn move_out_removes_vault_and_master_key_only_after_verified_move() {
     assert_eq!(done.moved, 1);
     assert_eq!(SecretVault::get(&to, &k).unwrap(), profile_secret("moved-pw"));
     assert!(!dir_from.path().join(VAULT_FILE).exists());
-    assert!(!keys.has(&master_account(scope_from)));
+    assert!(keys.has(&master_account(scope_from)));
     assert!(keys.has(&master_account(scope_to)));
 }
 
@@ -331,6 +334,8 @@ fn concurrent_cold_and_rotated_reads_load_master_key_only_once() {
     let cli = LocalVault::with_backends(dir.path().to_owned(), scope.into(), false, keys.clone(), legacy);
     SecretVault::set(&cli, &k, &ProfileSecrets::default()).unwrap();
     cli.finish_move_out().unwrap();
+    // The master key outlives a move out (copies need it): rotate it by hand.
+    keys.delete(&master_account(scope)).unwrap();
     SecretVault::set(&cli, &k, &profile_secret("rotated-pw")).unwrap();
 
     let loads_before_retry = keys.loads.load(Ordering::SeqCst);

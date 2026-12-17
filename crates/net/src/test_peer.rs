@@ -1,6 +1,6 @@
 //! A WireGuard server for tests (feature `test-peer`): a userspace peer on the host
 //! loopback that answers through the tunnel itself — DNS (every name is
-//! [`SERVER_IP`]), HTTP on port 80 (`GET /bytes/<n>` sends n bytes; the address
+//! [`SERVER_IP`], but names under `lan.` are [`LAN_IP`]), HTTP on port 80 (`GET /bytes/<n>` sends n bytes; the address
 //! service's page, as for any address), UDP echo on
 //! port 7, pings — so tests need no root, no real VPN and no internet.
 #![allow(
@@ -25,6 +25,10 @@ use smoltcp::time::Instant;
 #[path = "test_provider.rs"]
 pub mod provider;
 
+/// The location services and public resolvers, for the VM tests.
+#[path = "test_world.rs"]
+pub mod world;
+
 #[path = "test_peer_tcp.rs"]
 mod tcp_forward;
 
@@ -39,6 +43,8 @@ use wire::{Arrivals, Http, answer_udp, base64, http, listen, make_iface, take_ar
 
 /// The address every name resolves to, and where the servers listen.
 pub const SERVER_IP: Ipv4Addr = Ipv4Addr::new(203, 0, 113, 80);
+/// What the tunnel's resolver answers for names under `lan.`: a private address.
+pub const LAN_IP: Ipv4Addr = Ipv4Addr::new(10, 99, 0, 9);
 /// The tunnel's resolver: a private address, as many providers use.
 pub const PEER_DNS: Ipv4Addr = Ipv4Addr::new(10, 99, 0, 1);
 pub const CLIENT_ADDRESS: Ipv4Addr = Ipv4Addr::new(10, 99, 0, 2);

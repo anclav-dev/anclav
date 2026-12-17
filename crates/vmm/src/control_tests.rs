@@ -13,6 +13,7 @@ fn status_and_stop_without_an_agent_use_the_power_key() {
         run_dir: dir.path().to_owned(),
         projects: Projects::new(
             dir.path().to_owned(),
+            dir.path().to_owned(),
             vec![],
             Arc::clone(&board),
             Arc::clone(&idle),
@@ -27,7 +28,7 @@ fn status_and_stop_without_an_agent_use_the_power_key() {
             jiff::tz::TimeZone::UTC,
         )),
         journal: Arc::new(crate::journal::Journal::new(dir.path(), false, &[])),
-        host_build_projects: None,
+        host_build: None,
         ports,
     };
     let key_path = dir.path().join("power-key");
@@ -85,6 +86,7 @@ fn touch_activity_and_snooze_update_idle_status_and_clamp_duration() {
         run_dir: dir.path().to_owned(),
         projects: Projects::new(
             dir.path().to_owned(),
+            dir.path().to_owned(),
             vec![],
             Arc::clone(&board),
             Arc::clone(&idle),
@@ -99,7 +101,7 @@ fn touch_activity_and_snooze_update_idle_status_and_clamp_duration() {
             jiff::tz::TimeZone::UTC,
         )),
         journal: Arc::new(crate::journal::Journal::new(dir.path(), false, &[])),
-        host_build_projects: None,
+        host_build: None,
         ports,
     };
     let (host, client) = UnixStream::pair().unwrap();

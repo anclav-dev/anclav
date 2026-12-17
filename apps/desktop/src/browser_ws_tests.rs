@@ -162,3 +162,82 @@ fn closing_handle_severs_active_ws_bridge_promptly() {
         started.elapsed()
     );
 }
+
+#[test]
+fn strays_with_a_wrong_token_or_none_do_not_take_the_view_s_place() {
+    let dir = tempfile::tempdir().unwrap();
+    let sock_path = dir.path().join("view-strays.sock");
+    let u_listener = UnixListener::bind(&sock_path).unwrap();
+    let server = thread::spawn(move || {
+        let (mut s, _) = u_listener.accept().unwrap();
+        s.write_all(b"RFB").unwrap();
+        thread::sleep(Duration::from_millis(200));
+    });
+
+    let (ws_url, _handle) = spawn_view_ws(&sock_path).unwrap();
+    let addr = ws_url
+        .strip_prefix("ws://")
+        .unwrap()
+        .split_once('/')
+        .unwrap()
+        .0
+        .to_owned();
+
+    // A page probing loopback ports: a wrong path, then a connection that says nothing.
+    let mut prober = TcpStream::connect(&addr).unwrap();
+    prober
+        .write_all(b"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+        .unwrap();
+    let mut reply = String::new();
+    prober.read_to_string(&mut reply).unwrap();
+    assert!(reply.contains("403 Forbidden"), "{reply}");
+    drop(TcpStream::connect(&addr).unwrap());
+
+    let (mut client, resp) = ws_handshake(&ws_url);
+    assert!(resp.contains("101 Switching Protocols"), "{resp}");
+    let mut out = Vec::new();
+    let (op, data) = read_ws_frame(&mut client, &mut out).unwrap().unwrap();
+    assert_eq!((op, data), (0x2, &b"RFB"[..]));
+    server.join().unwrap();
+
+    // Once the view is connected, the port is gone.
+    assert!(TcpStream::connect(&addr).is_err());
+}
+
+#[test]
+fn silent_and_trickling_strays_do_not_hold_up_the_view() {
+    let dir = tempfile::tempdir().unwrap();
+    let sock_path = dir.path().join("view-trickle.sock");
+    let _u_listener = UnixListener::bind(&sock_path).unwrap();
+    let (ws_url, _handle) = spawn_view_ws(&sock_path).unwrap();
+    let addr = ws_url
+        .strip_prefix("ws://")
+        .unwrap()
+        .split_once('/')
+        .unwrap()
+        .0
+        .to_owned();
+
+    // Another local account holds two connections open: one says nothing, one
+    // sends a byte now and then and never ends its request.
+    let _silent = TcpStream::connect(&addr).unwrap();
+    let mut trickle = TcpStream::connect(&addr).unwrap();
+    let trickler = thread::spawn(move || {
+        for b in b"GET /xxxxxxxxxxxx" {
+            if trickle.write_all(&[*b]).is_err() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(300));
+        }
+    });
+
+    let started = Instant::now();
+    let (_client, resp) = ws_handshake(&ws_url);
+    assert!(resp.contains("101 Switching Protocols"), "{resp}");
+    assert!(
+        started.elapsed() < Duration::from_secs(1),
+        "the view waited behind strays: {:?}",
+        started.elapsed()
+    );
+    trickler.join().unwrap();
+}

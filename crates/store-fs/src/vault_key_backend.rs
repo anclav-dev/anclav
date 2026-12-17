@@ -11,9 +11,7 @@ use anclav_app::{AdapterError, StoreKind};
 
 use crate::json;
 use crate::keyfile::KeyfileMasterKey;
-#[cfg(any(target_os = "macos", test))]
-use crate::local_vault::VAULT_KEY_SERVICE;
-use crate::local_vault::{VAULT_FILE, VAULT_LOCK_FILE};
+use crate::local_vault::{VAULT_FILE, VAULT_KEY_SERVICE, VAULT_LOCK_FILE};
 use crate::store_settings::{MasterKeyBackend, SecretStoreSettings};
 use crate::vault_choice::Vault;
 use crate::vault_crypto::{MasterKeyProvider, VaultError, decrypt_blob, master_account};
@@ -31,13 +29,54 @@ fn has_legacy_data(home: &Path) -> bool {
         .is_some()
 }
 
+/// Whether a keyfile already holds `scope`'s master key: then it stays there,
+/// whichever session (desktop, ssh, cron) opens the vault.
+fn has_keyfile(key_dir: Option<&Path>, scope: &str) -> bool {
+    key_dir
+        .is_some_and(|dir| crate::keyfile::keyfile_exists_in(dir, VAULT_KEY_SERVICE, &master_account(scope)))
+}
+
+/// Beside the key files: a note (no secret) that `scope`'s master key is in
+/// the desktop keyring, so a session that cannot reach the keyring (ssh, cron)
+/// says so instead of making a second key in a file.
+#[cfg(any(not(target_os = "macos"), test))]
+pub(crate) const KEYRING_MARK_SERVICE: &str = "anclav.keyring-mark";
+
+/// Whether the desktop keyring was noted as holding `scope`'s master key.
+#[cfg(any(not(target_os = "macos"), test))]
+pub(crate) fn has_keyring_mark(key_dir: Option<&Path>, scope: &str) -> bool {
+    key_dir.is_some_and(|dir| {
+        crate::keyfile::keyfile_exists_in(dir, KEYRING_MARK_SERVICE, &master_account(scope))
+    })
+}
+
 #[cfg(any(target_os = "macos", test))]
 pub(crate) fn resolve_macos_auto_in(key_dir: Option<&Path>, home: &Path, scope: &str) -> MasterKeyBackend {
-    let account = master_account(scope);
-    if key_dir.is_some_and(|dir| crate::keyfile::keyfile_exists_in(dir, VAULT_KEY_SERVICE, &account)) {
+    if has_keyfile(key_dir, scope) {
         return MasterKeyBackend::Keyfile;
     }
     if home.join(VAULT_FILE).exists() || has_legacy_data(home) {
+        MasterKeyBackend::Keychain
+    } else {
+        MasterKeyBackend::Keyfile
+    }
+}
+
+/// Linux `Auto`: an existing keyfile for `scope` first (a session without the
+/// desktop keyring made it, or the person chose it); then the Secret Service
+/// when it was noted as holding the key (even from a session that cannot reach
+/// it: that is then an error, never a second key) or when this session reaches
+/// one; else a keyfile. A key the other storage holds is still found,
+/// read-only, when the chosen one has none (`WithFallback`).
+#[cfg(any(not(target_os = "macos"), test))]
+pub(crate) fn resolve_linux_auto_in(
+    key_dir: Option<&Path>,
+    scope: &str,
+    secret_service: impl FnOnce() -> bool,
+) -> MasterKeyBackend {
+    if has_keyfile(key_dir, scope) {
+        MasterKeyBackend::Keyfile
+    } else if has_keyring_mark(key_dir, scope) || secret_service() {
         MasterKeyBackend::Keychain
     } else {
         MasterKeyBackend::Keyfile
@@ -51,8 +90,8 @@ pub(crate) fn resolve_macos_auto_in(key_dir: Option<&Path>, home: &Path, scope: 
 /// - On macOS: uses `Keyfile` if a keyfile already exists for `scope`; else
 ///   keeps existing installs that already have `vault.enc` on `Keychain`; else
 ///   uses `Keyfile` for fresh installs (zero Keychain prompts from day 1).
-/// - On Linux: uses `Keychain` (`FreeDesktop` Secret Service) when available,
-///   falling back to `Keyfile`.
+/// - On Linux: uses `Keyfile` if a keyfile already exists for `scope`; else
+///   `Keychain` (`FreeDesktop` Secret Service) when available; else `Keyfile`.
 #[must_use]
 pub fn resolve_master_key_backend(
     configured: MasterKeyBackend,
@@ -69,12 +108,12 @@ pub fn resolve_master_key_backend(
             }
             #[cfg(not(target_os = "macos"))]
             {
-                let _ = (home, scope);
-                if crate::linux_keyring::secret_service_available() {
-                    MasterKeyBackend::Keychain
-                } else {
-                    MasterKeyBackend::Keyfile
-                }
+                let _ = home;
+                resolve_linux_auto_in(
+                    crate::keyfile::default_key_dir().as_deref(),
+                    scope,
+                    crate::linux_keyring::secret_service_available,
+                )
             }
         }
     }
@@ -90,7 +129,7 @@ fn provider_for(backend: MasterKeyBackend) -> Arc<dyn MasterKeyProvider> {
             }
             #[cfg(not(target_os = "macos"))]
             {
-                Arc::new(crate::linux_keyring::SecretServiceOnly)
+                Arc::new(crate::linux_keyring::SecretServiceOnly::default())
             }
         }
     }
@@ -169,7 +208,7 @@ impl Vault {
             .load()
             .map(|s| s.secrets.master_key_backend)
             .unwrap_or_default();
-        resolve_master_key_backend(configured, &self.opener.home, self.scope())
+        resolve_master_key_backend(configured, &self.opener.home, &self.scope())
     }
 
     /// Human-readable label for the active local `vault.enc` master-key backend.
@@ -198,11 +237,15 @@ impl Vault {
             return Err("master key storage target must be \"keyfile\" or \"keychain\"".into());
         }
         let _held = self.hold_writes()?;
+        // The scope written on disk, not one remembered from before another
+        // process committed a new one (`anclav doctor --new-scope`).
+        self.current()?;
         let mut secrets = self.settings.load()?.secrets;
         if secrets.kind != StoreKind::Keychain {
             return Err("Master key storage only applies to the local encrypted vault".into());
         }
-        let current = resolve_master_key_backend(secrets.master_key_backend, &self.opener.home, self.scope());
+        let current =
+            resolve_master_key_backend(secrets.master_key_backend, &self.opener.home, &self.scope());
         let commit = |updated: &SecretStoreSettings| -> PortResult<()> {
             let prev = self.current().ok();
             let next_store = Arc::new(self.open(updated));
@@ -225,10 +268,10 @@ impl Vault {
         secrets.master_key_backend = target;
         migrate_master_key(
             &vault_path,
-            self.scope(),
+            &self.scope(),
             source_provider.as_ref(),
             target_provider.as_ref(),
-            !self.opener.shared_scope,
+            self.copied_from().is_none(),
             || commit(&secrets),
         )
     }
@@ -237,3 +280,7 @@ impl Vault {
 #[cfg(test)]
 #[path = "vault_key_backend_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "vault_key_backend_auto_tests.rs"]
+mod auto_tests;

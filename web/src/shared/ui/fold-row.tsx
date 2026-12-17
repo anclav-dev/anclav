@@ -13,10 +13,12 @@ import { Collapsible, CollapsiblePanel } from '~/shared/ui/collapsible'
 import { Dot, type DotTone } from '~/shared/ui/dot'
 import { SettingsRow } from '~/shared/ui/settings/settings-layout'
 
-export function FoldRow({ icon, tone, title, badge, summary, meta, actions, open, onOpenChange, label, children }: {
+export function FoldRow({ icon, tone, toneHint, title, badge, summary, meta, actions, open, onOpenChange, label, children }: {
   /** 16 px, plain colour (a provider's mark keeps its own). */
   icon: ReactNode
   tone: DotTone
+  /** What the dot's colour means here (its hover hint). */
+  toneHint?: string
   title: ReactNode
   /** Optional quiet badge next to the title (e.g. an installed version). */
   badge?: ReactNode
@@ -39,7 +41,7 @@ export function FoldRow({ icon, tone, title, badge, summary, meta, actions, open
         icon={
           <span className="relative flex">
             {icon}
-            <Dot tone={tone} className="absolute -right-0.5 -bottom-0.5 ring-2 ring-card" />
+            <Dot tone={tone} hint={toneHint} className="absolute -right-0.5 -bottom-0.5 ring-2 ring-card" />
           </span>
         }
         description={summary}

@@ -26,6 +26,20 @@ impl ServerStore for FakeServers {
         all.push(server.clone());
         Ok(())
     }
+    fn update(&self, id: &ServerId, change: &mut dyn FnMut(&mut Server)) -> PortResult<Option<Server>> {
+        let mut all = self.0.borrow_mut();
+        Ok(all.iter_mut().find(|s| &s.id == id).map(|kept| {
+            change(kept);
+            kept.clone()
+        }))
+    }
+    fn update_all(&self, change: &mut dyn FnMut(&mut Vec<Server>) -> bool) -> PortResult<()> {
+        let mut all = self.0.borrow().clone();
+        if change(&mut all) {
+            *self.0.borrow_mut() = all;
+        }
+        Ok(())
+    }
     fn delete(&self, id: &ServerId) -> PortResult<()> {
         self.0.borrow_mut().retain(|s| &s.id != id);
         Ok(())
@@ -66,6 +80,10 @@ pub struct FakeRemote {
     pub fails: RefCell<Option<(String, String)>>,
     /// (remote path, sha256) of each upload.
     pub uploads: RefCell<Vec<(String, String)>>,
+    /// (command, stdin) of each command that is not a script on `sh -s`.
+    pub commands: RefCell<Vec<(String, String)>>,
+    /// What the exit key's probe prints (`EXIT_KEY_PROBE`).
+    pub exit_probe: RefCell<String>,
 }
 
 /// Where the fake server keeps the app's files.
@@ -87,18 +105,22 @@ impl RemoteHost for FakeRemote {
             None => Ok(()),
         }
     }
-    fn exec(&self, _: &Server, command: &str, stdin: &[u8]) -> PortResult<Ran> {
-        assert_eq!(command, "sh -s");
+    fn exec(&self, _: &Server, command: &str, stdin: &[u8], _: std::time::Duration) -> PortResult<Ran> {
         let script = String::from_utf8_lossy(stdin).into_owned();
         let ok = |out: String| Ran {
             code: Some(0),
             stdout: out.into_bytes(),
             stderr: String::new(),
         };
-        if script.ends_with(PROBE) {
+        if command != "sh -s" {
+            self.commands
+                .borrow_mut()
+                .push((command.to_owned(), script.clone()));
+        } else if script.ends_with(PROBE) {
             return Ok(ok(self.probe.borrow().clone()));
+        } else {
+            self.scripts.borrow_mut().push(script.clone());
         }
-        self.scripts.borrow_mut().push(script.clone());
         if let Some((text, said)) = self.fails.borrow().as_ref()
             && script.contains(text.as_str())
         {
@@ -107,6 +129,12 @@ impl RemoteHost for FakeRemote {
                 stdout: Vec::new(),
                 stderr: said.clone(),
             });
+        }
+        if command == anclav_domain::EXIT_KEY_PROBE {
+            return Ok(ok(self.exit_probe.borrow().clone()));
+        }
+        if command != "sh -s" {
+            return Ok(ok(String::new()));
         }
         if script.contains("pwd -P") {
             let unpacked = self.unpacked.borrow().as_ref().map(|s| format!("unpacked={s}\n"));

@@ -190,6 +190,10 @@ impl HostInfo for HostLimits {
             comfortable_disk_mib,
         }
     }
+
+    fn login_name(&self) -> String {
+        std::env::var("USER").unwrap_or_default()
+    }
 }
 
 /// What names the person (their home folder, their account name): a file holding one

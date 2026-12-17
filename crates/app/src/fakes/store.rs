@@ -20,6 +20,56 @@ pub struct FakeStore {
     /// What other threads wait for the lock to do: each goes once the lock is
     /// next let go.
     pub waiting: Waiting,
+    /// The machine's lock: how often it was taken, and whether it is held now.
+    pub machine: MachineLockLog,
+    /// The disposable profiles whose session holds their lease.
+    pub leased: Leases,
+    /// Set: saving a profile fails (a full disk).
+    pub fail_save: RefCell<bool>,
+    /// Profiles marked made but not whole yet.
+    pub unfinished: RefCell<std::collections::BTreeSet<ProfileId>>,
+    /// Profiles whose lock another process holds for long (an encryption): a
+    /// try is refused, and a wait for it fails the test.
+    pub busy: RefCell<std::collections::BTreeSet<ProfileId>>,
+}
+
+/// Leases held now, shared with each held lease, which gives itself up when dropped.
+#[derive(Debug, Clone, Default)]
+pub struct Leases(Rc<RefCell<std::collections::BTreeSet<ProfileId>>>);
+
+impl Leases {
+    pub fn held(&self, id: &ProfileId) -> bool {
+        self.0.borrow().contains(id)
+    }
+}
+
+struct LeaseHeld(Leases, ProfileId);
+
+impl Drop for LeaseHeld {
+    fn drop(&mut self) {
+        (self.0).0.borrow_mut().remove(&self.1);
+    }
+}
+
+/// Shared with the held machine lock, which clears `held` when dropped.
+#[derive(Debug, Clone, Default)]
+pub struct MachineLockLog(Rc<RefCell<(u32, bool)>>);
+
+impl MachineLockLog {
+    pub fn taken(&self) -> u32 {
+        self.0.borrow().0
+    }
+    pub fn held(&self) -> bool {
+        self.0.borrow().1
+    }
+}
+
+struct MachineHeld(MachineLockLog);
+
+impl Drop for MachineHeld {
+    fn drop(&mut self) {
+        (self.0).0.borrow_mut().1 = false;
+    }
 }
 
 /// What other threads wait to do, at a moment the fakes choose: once a profile's
@@ -71,6 +121,9 @@ impl ProfileStore for FakeStore {
         Ok(self.profiles.borrow().get(id).cloned())
     }
     fn save(&self, profile: &Profile) -> PortResult<()> {
+        if *self.fail_save.borrow() {
+            return Err("no space left on device".into());
+        }
         self.profiles
             .borrow_mut()
             .insert(profile.id.clone(), profile.clone());
@@ -90,14 +143,54 @@ impl ProfileStore for FakeStore {
     }
     /// One thread: nothing to wait for, but another writer's change may land,
     /// and what waits for the lock goes when it is let go.
-    fn lock(&self, _id: &ProfileId) -> PortResult<ProfileLock> {
+    fn lock(&self, id: &ProfileId) -> PortResult<ProfileLock> {
+        assert!(
+            !self.busy.borrow().contains(id),
+            "waited for {id}'s lock, which another process holds for long"
+        );
         if let Some(p) = self.saved_meanwhile.take() {
             self.profiles.borrow_mut().insert(p.id.clone(), p);
         }
         Ok(ProfileLock::new(Released(self.waiting.clone())))
     }
+    fn try_lock(&self, id: &ProfileId) -> PortResult<Option<ProfileLock>> {
+        if self.busy.borrow().contains(id) {
+            return Ok(None);
+        }
+        self.lock(id).map(Some)
+    }
+    /// Taken again while held, the real lock would wait for itself forever.
+    fn machine_lock(&self, _id: &ProfileId) -> PortResult<ProfileLock> {
+        let mut log = self.machine.0.borrow_mut();
+        assert!(!log.1, "the machine's lock is taken while this thread holds it");
+        *log = (log.0 + 1, true);
+        Ok(ProfileLock::new(MachineHeld(self.machine.clone())))
+    }
+    /// One thread: nothing to wait for.
+    fn claims_lock(&self) -> PortResult<ProfileLock> {
+        Ok(ProfileLock::new(()))
+    }
+    fn try_lease(&self, id: &ProfileId) -> PortResult<Option<ProfileLock>> {
+        if !self.leased.0.borrow_mut().insert(id.clone()) {
+            return Ok(None);
+        }
+        Ok(Some(ProfileLock::new(LeaseHeld(self.leased.clone(), id.clone()))))
+    }
+    fn set_unfinished(&self, id: &ProfileId, unfinished: bool) -> PortResult<()> {
+        let mut marks = self.unfinished.borrow_mut();
+        if unfinished {
+            marks.insert(id.clone());
+        } else {
+            marks.remove(id);
+        }
+        Ok(())
+    }
+    fn unfinished(&self) -> PortResult<Vec<ProfileId>> {
+        Ok(self.unfinished.borrow().iter().cloned().collect())
+    }
     fn delete(&self, id: &ProfileId) -> PortResult<()> {
         self.profiles.borrow_mut().remove(id);
+        self.unfinished.borrow_mut().remove(id);
         Ok(())
     }
     fn state(&self, id: &ProfileId) -> PortResult<MachineState> {
@@ -122,6 +215,8 @@ impl ProfileStore for FakeStore {
 pub struct FakeVault {
     kept: RefCell<BTreeMap<VaultId, ProfileSecrets>>,
     proxies: RefCell<BTreeMap<ProxyId, ProxySecrets>>,
+    /// Set: profile secrets cannot be written (a locked store, a lost key).
+    pub fail_set: RefCell<bool>,
 }
 
 impl SecretVault for FakeVault {
@@ -129,6 +224,9 @@ impl SecretVault for FakeVault {
         Ok(self.kept.borrow().get(key).cloned().unwrap_or_default())
     }
     fn set(&self, key: &VaultId, secrets: &ProfileSecrets) -> PortResult<()> {
+        if *self.fail_set.borrow() {
+            return Err("the secret store cannot be written".into());
+        }
         if secrets.is_empty() {
             self.kept.borrow_mut().remove(key);
         } else {

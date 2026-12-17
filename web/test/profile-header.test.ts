@@ -27,16 +27,16 @@ describe('profile header', () => {
     assert.equal((terminal as HTMLButtonElement).disabled, true, 'terminal is disabled while the machine is off')
 
     await userClick(screen.getByRole('button', { name: 'Start' }))
-    await waitFor(() => assert.ok(screen.getByRole('button', { name: /Starting/ })))
-    assert.equal((screen.getByRole('button', { name: /Starting/ }) as HTMLButtonElement).disabled, true, 'busy')
+    await waitFor(() => assert.ok(screen.getByRole('button', { name: /Starting$/ })))
+    assert.equal((screen.getByRole('button', { name: /Starting$/ }) as HTMLButtonElement).disabled, true, 'busy')
 
-    await waitFor(() => assert.ok(screen.getByRole('img', { name: 'Running' })), SETTLE)
+    await waitFor(() => assert.ok(screen.getByRole('button', { name: /\(Running\): the profile's home page/ })), SETTLE)
     assert.equal((terminal as HTMLButtonElement).disabled, false, 'terminal enables once running')
 
     await userClick(screen.getByRole('button', { name: `More for ${profile.name}` }))
     assert.equal((await screen.findByRole('menuitem', { name: 'Copy the ssh command' })).getAttribute('aria-disabled'), null)
     await userClick(screen.getByRole('menuitem', { name: 'Stop' }))
-    await waitFor(() => assert.ok(screen.getByRole('button', { name: /Stopping/ })))
+    await waitFor(() => assert.ok(screen.getByRole('button', { name: /Stopping$/ })))
     await waitFor(() => assert.ok(screen.getByRole('button', { name: 'Start' })), SETTLE)
   })
 
@@ -52,13 +52,13 @@ describe('profile header', () => {
     })
     const field = document.body.appendChild(document.createElement('input'))
     press(field)
-    assert.ok(screen.getByRole('img', { name: 'Running' }), 'typing in a field never stops it')
+    assert.ok(screen.getByRole('button', { name: /\(Running\): the profile's home page/ }), 'typing in a field never stops it')
 
     runningShells.add('client-a')
     press(document.body)
     await waitFor(() => assert.ok(screen.getByText('The shell in the terminal ends with it.')))
     await userClick(screen.getByRole('button', { name: 'Cancel' }))
-    assert.ok(screen.getByRole('img', { name: 'Running' }), 'kept running')
+    assert.ok(screen.getByRole('button', { name: /\(Running\): the profile's home page/ }), 'kept running')
     runningShells.delete('client-a')
 
     const done = beginWork('client-a')
@@ -66,7 +66,7 @@ describe('profile header', () => {
     await userClick(await screen.findByRole('menuitem', { name: 'Stop' }))
     await waitFor(() => assert.ok(screen.getByText('The install that runs ends with it.')))
     await userClick(screen.getByRole('button', { name: 'Stop the machine' }))
-    await waitFor(() => assert.ok(screen.getByRole('button', { name: /Stopping/ })))
+    await waitFor(() => assert.ok(screen.getByRole('button', { name: /Stopping$/ })))
     done()
     await waitFor(() => assert.ok(screen.getByRole('button', { name: 'Start' })), SETTLE)
   })
@@ -102,6 +102,9 @@ describe('profile header', () => {
       assert.equal(profileNumberOf(key('Digit1', target)), 1)
       assert.ok(isCloseKey(key('KeyW', target)))
       assert.ok(!isCloseKey(key('KeyW', target, true)), '⇧⌘W closes the window')
+      const ctrl = (shiftKey: boolean) => ({ ...key('KeyW', target, shiftKey), metaKey: false, ctrlKey: true })
+      assert.ok(!isCloseKey(ctrl(false), false), 'off a Mac Ctrl+W stays the shell\'s')
+      assert.ok(isCloseKey(ctrl(true), false), 'off a Mac Ctrl+Shift+W closes the tab')
     }
     const page = document.createElement('div')
     assert.equal(actionFor(key('KeyN', page), bindings, 'global'), 'profile.new')

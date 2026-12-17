@@ -4,26 +4,26 @@ import { type Dispatch, type SetStateAction, useEffect, useState } from 'react'
 import { RouteIcon, ShieldIcon } from 'lucide-react'
 
 import {
-  api, type EntryKind, type EntryOverrideMode, type EntryOverrideView, type ProfileDetail,
+  api, type EntryOverrideMode, type EntryOverrideView, type ProfileDetail,
 } from '~/shared/api'
 import { EntryRouteFields } from '~/shared/entry-fields'
 import {
-  draftOf, entryKindOptions, entrySummary, parseTorPort, toEntryInput, type EntryDraft,
+  draftOf, entryDraftReady, entryKindOptions, entrySummary, toEntryInput, type EntryDraft, type EntryDraftKind,
 } from '~/shared/entry-form'
 import { t } from '~/shared/i18n'
 import { Button } from '~/shared/ui/button'
 import { FailureNote } from '~/shared/ui/failure-note'
 import { OptionSelect, type SelectOption } from '~/shared/ui/option-select'
-import { SettingsFooter, SettingsNote, SettingsRow, SettingsSection } from '~/shared/ui/settings/settings-layout'
-import { RowsSkeleton } from '~/shared/ui/skeleton'
+import { SettingsFooter, SettingsRow, SettingsSection } from '~/shared/ui/settings/settings-layout'
+import { SettingsRowsSkeleton } from '~/shared/ui/skeleton'
 import { Spinner } from '~/shared/ui/spinner'
 import { showToast } from '~/shared/ui/toast'
 
 function modeOptions(wireguardExit: boolean): SelectOption<EntryOverrideMode>[] {
   return [
-    { value: 'inherit', label: t('Inherit default') },
-    { value: 'off', label: t('Off') },
-    { value: 'custom', label: t('Custom'), disabled: wireguardExit },
+    { value: 'inherit', label: t('Inherit default'), tip: t('Use the first hop set for the whole app') },
+    { value: 'off', label: t('Off'), tip: t('Connect to the exit directly, with no first hop') },
+    { value: 'custom', label: t('Custom'), disabled: wireguardExit, tip: t('A first hop just for this profile, before the exit') },
   ]
 }
 
@@ -33,7 +33,7 @@ function useProfileEntryHop(profileId: string) {
     effective: { kind: 'off', hasPassword: false },
   })
   const [mode, setMode] = useState<EntryOverrideMode>('inherit')
-  const [draft, setDraft] = useState<EntryDraft>(() => ({ ...draftOf(), kind: 'socks5' }))
+  const [draft, setDraft] = useState<EntryDraft>(() => ({ ...draftOf(), kind: 'proxy' }))
   const [attempt, setAttempt] = useState(0)
   const [settled, setSettled] = useState<{ ask: string; error: unknown } | null>(null)
   const [busy, setBusy] = useState(false)
@@ -50,7 +50,7 @@ function useProfileEntryHop(profileId: string) {
       if (!active) return
       setSaved(view)
       setMode(view.mode)
-      setDraft(view.custom ? draftOf(view.custom) : { ...draftOf(), kind: 'socks5' })
+      setDraft(view.custom ? draftOf(view.custom) : { ...draftOf(), kind: 'proxy' })
       setFailure(null)
       setSettled({ ask, error: null })
     }, (e: unknown) => {
@@ -117,7 +117,7 @@ export function EntryHopSection({ profile }: { profile: ProfileDetail }) {
     if (next !== 'custom' && next !== saved.mode) saveMode(next)
   }
 
-  const pickKind = (kind: EntryKind) => {
+  const pickKind = (kind: EntryDraftKind) => {
     setDraft(d => ({ ...d, kind }))
     setFailure(null)
   }
@@ -127,13 +127,15 @@ export function EntryHopSection({ profile }: { profile: ProfileDetail }) {
   const isSshExit = profile.exit === 'ssh'
   const entryUnsupported = isWireguardExit || isTorExit || isSshExit
   const isRemote = profile.location === 'server'
-  const activeDraft = isRemote && draft.kind === 'sshServer' ? { ...draft, kind: 'socks5' as const } : draft
+  const activeDraft = isRemote && draft.kind === 'sshServer' ? { ...draft, kind: 'proxy' as const } : draft
   const description = isWireguardExit
     ? t('Entry hops apply to HTTP and SOCKS5 proxy exits; a WireGuard exit cannot be chained over a TCP entry hop.')
     : isTorExit
       ? t('Entry hops cannot be combined with a Tor exit. Configure Tor bridges in the Network exit card instead.')
       : isSshExit
         ? t('Entry hops apply to HTTP and SOCKS5 proxy exits; an SSH Proxy exit connects through its SSH server directly.')
+        : mode === 'inherit' && isRemote
+          ? t('The default entry hop applies only to profiles on this computer; this profile connects from its server. Choose Custom to give it an entry hop of its own.')
         : mode === 'inherit'
           ? t('Your proxy provider will not see your real IP when an entry hop is active. Current default: {current}.', { current: entrySummary(saved.effective) })
           : t('Routes this profile’s proxy connection through a first hop so the proxy provider does not see your real IP. Applies on the next start.')
@@ -143,9 +145,7 @@ export function EntryHopSection({ profile }: { profile: ProfileDetail }) {
   return (
     <SettingsSection title={t('Hide connection to proxy')} icon={<ShieldIcon aria-hidden />}>
       {loading ? (
-        <SettingsNote>
-          <RowsSkeleton rows={2} label={t('Loading entry hop')} />
-        </SettingsNote>
+        <SettingsRowsSkeleton rows={1} description control="select" label={t('Loading entry hop')} />
       ) : loadError !== null ? (
         <SettingsRow title={t('Entry hop')} icon={<ShieldIcon />}
           status={<FailureNote error={loadError} />}
@@ -176,16 +176,14 @@ function CustomEntryRows({ draft, saved, isRemote, busy, onPickKind, onChange, o
   saved: EntryOverrideView['custom']
   isRemote: boolean
   busy: boolean
-  onPickKind: (kind: EntryKind) => void
+  onPickKind: (kind: EntryDraftKind) => void
   onChange: Dispatch<SetStateAction<EntryDraft>>
   onPickWireguard: () => void
   onPasteWireguard: (text: string) => Promise<void>
   onSave: () => void
 }) {
   const needsSave = draft.kind !== 'wireguard'
-  const canSave = (draft.kind === 'tor' && parseTorPort(draft.port) !== null)
-    || (draft.kind === 'sshServer' && Boolean(draft.serverId))
-    || ((draft.kind === 'http' || draft.kind === 'socks5') && Boolean(draft.endpoint.trim()))
+  const canSave = entryDraftReady(draft)
   return (
     <>
       <SettingsRow title={t('Entry type')} icon={<RouteIcon />}

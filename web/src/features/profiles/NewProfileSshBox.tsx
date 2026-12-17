@@ -7,10 +7,11 @@ import { FolderOpenIcon } from 'lucide-react'
 
 import { api, errorMessage, type ServerView } from '~/shared/api'
 import { t } from '~/shared/i18n'
+import { visibleText } from '~/shared/lib/hidden-chars'
 import { SshHostKeyStatus } from '~/shared/ssh-host-key-box'
 import {
   applyProbedHostKey, applyServerPrefill, isSshHostKeyVerified, parseSshPort, sshEndpointKey, trustProbedHostKey,
-  updateSshHost, updateSshPort, updateSshPrivateKey, type SshExitFormState,
+  updateSshHost, updateSshPort, updateSshPrivateKey, withSshKeyFile, routedServerOf, type RoutedServer, type SshExitFormState,
 } from '~/shared/ssh-exit-form'
 import { Badge } from '~/shared/ui/badge'
 import { Button } from '~/shared/ui/button'
@@ -77,9 +78,8 @@ function SshKeyFields({
           <Badge variant="quiet" className="max-w-full self-start">
             <span className="truncate">
               <VisibleText
-                text={t('Using key from {server} ({source})', {
+                text={t('A new key for tunnels only will be allowed on {server}', {
                   server: form.fromServerName,
-                  source: form.keySourceLabel ?? '',
                 })}
               />
             </span>
@@ -92,8 +92,10 @@ function SshKeyFields({
           aria-label={t('Private key')}
           placeholder={
             form.fromServerId
-              ? t('Using key from saved server (paste to replace)')
-              : '-----BEGIN OPENSSH PRIVATE KEY-----'
+              ? t('A key for tunnels only is made on save (paste to replace)')
+              : form.pickedKey
+                ? t('Key loaded from {file} (paste to replace)', { file: visibleText(form.pickedKey.label) })
+                : '-----BEGIN OPENSSH PRIVATE KEY-----'
           }
           value={form.privateKey}
           onChange={e => onPrivateKey(e.currentTarget.value)}
@@ -114,9 +116,11 @@ function SshKeyFields({
 }
 
 export function NewProfileSshBox({
-  servers, form, error, onChange, onError,
+  servers, form, error, onChange, onError, placedOn,
 }: {
   servers: readonly ServerView[]
+  /** The server the new profile goes on, if any: its exit's host key is probed from there. */
+  placedOn?: string
   form: SshExitFormState
   error: string
   /** Functional updates: answers that arrive later never overwrite newer edits. */
@@ -127,6 +131,7 @@ export function NewProfileSshBox({
   const [prefilling, setPrefilling] = useState(false)
   const [pickingFile, setPickingFile] = useState(false)
   const [matchNote, setMatchNote] = useState(false)
+  const [routed, setRouted] = useState<RoutedServer | null>(null)
 
   const canProbe = Boolean(form.host.trim() && parseSshPort(form.port) !== null)
   const verified = isSshHostKeyVerified(form)
@@ -152,8 +157,8 @@ export function NewProfileSshBox({
     setPickingFile(true)
     onError('')
     try {
-      const content = await api.pickSshExitKeyFile()
-      if (content !== null) onChange(curr => updateSshPrivateKey(curr, content))
+      const picked = await api.pickSshExitKeyFile()
+      if (picked !== null) onChange(curr => withSshKeyFile(curr, picked))
     } catch (e: unknown) {
       onError(errorMessage(e))
     } finally {
@@ -169,13 +174,14 @@ export function NewProfileSshBox({
     onError('')
     setMatchNote(false)
     try {
-      const probed = await api.probeSshExitHostKey(form.host.trim(), port)
+      const probed = await api.probeSshExitHostKey(form.host.trim(), port, { serverId: placedOn })
       onChange(curr => {
         const res = applyProbedHostKey(curr, probed, probedFor)
         if (res.alreadyMatched) setMatchNote(true)
         return res.form
       })
     } catch (e: unknown) {
+      setRouted(routedServerOf(e))
       onError(errorMessage(e))
     } finally {
       setProbing(false)
@@ -217,6 +223,7 @@ export function NewProfileSshBox({
           </Button>
         </div>
         <SshHostKeyStatus form={form} error={error} matchNote={matchNote}
+          routed={routed} onUseServer={id => { void pickServer(id) }}
           onTrust={() => { setMatchNote(false); onChange(trustProbedHostKey) }} />
       </div>
     </div>

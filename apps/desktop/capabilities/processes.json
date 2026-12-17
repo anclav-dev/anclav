@@ -1,0 +1,22 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "processes",
+  "description": "A profile's process monitor window: its own profile's processes watched and ended and its machine's kept history (each of these acts on the window's own profile only), the machines' use now (for its charts), its own closing, dragging and zooming by its title bar, the clipboard for «Copy» and «Paste» in its menu, the interface language, and its own profile's events (the machine starting or stopping).",
+  "windows": ["processes-*"],
+  "permissions": [
+    "allow-process-window-profile",
+    "allow-process-window-close",
+    "allow-processes-watch",
+    "allow-processes-unwatch",
+    "allow-process-signal",
+    "allow-usage",
+    "allow-usage-history",
+    "allow-ui-settings",
+    "allow-clipboard-text",
+    "allow-clipboard-write",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:window:allow-start-dragging",
+    "core:window:allow-internal-toggle-maximize"
+  ]
+}

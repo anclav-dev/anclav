@@ -20,8 +20,6 @@ export const jaSettings: Record<string, string> = {
   'Every machine’s connection log is deleted. Machines keep running.':
     'すべてのマシンの接続ログが削除されます。マシンの稼働は継続します。',
   'Browser extension': 'ブラウザ拡張機能',
-  'Browser helper status': 'ブラウザヘルパーの状態',
-  'Needs update': '更新が必要',
   'Chrome / Brave extension ID': 'Chrome / Brave 拡張機能 ID',
   'Enter 32 lowercase letters from a to p, or leave empty.':
     'a〜p の小文字 32 文字を入力するか、空のままにしてください。',
@@ -30,17 +28,12 @@ export const jaSettings: Record<string, string> = {
   'Install helper': 'ヘルパーをインストール',
   'Browser extension helper installed': 'ブラウザ拡張機能ヘルパーをインストールしました',
   'Browser extension helper uninstalled': 'ブラウザ拡張機能ヘルパーをアンインストールしました',
-  'Extension folder is not available in this build.': 'このビルドでは拡張機能フォルダを利用できません。',
   'Reveal in Finder': 'Finder で表示',
   'Load the extension in your browser': 'ブラウザに拡張機能を読み込む',
   'Reveal folder': 'フォルダを表示',
   'Connect the local helper': 'ローカルヘルパーを接続',
-  'Reconnect': '再接続',
-  'Connected browsers': '接続済みのブラウザ',
   'Connected\u0004extension': '接続済み',
   'Disconnect': '接続解除',
-  'Connects locally via browser Native Messaging — no open ports.':
-    'ブラウザの Native Messaging でローカル接続され、ポートは一切開きません。',
   'Click the anclav icon in your browser toolbar to transfer a session.':
     'ブラウザのツールバーにある anclav アイコンをクリックしてセッションを転送します。',
 
@@ -121,7 +114,7 @@ export const jaSettings: Record<string, string> = {
 
   // Settings → MCP.
   'MCP': 'MCP',
-  'Host MCP server': 'ホスト MCP サーバー',
+  'MCP server on this computer': 'このコンピューターの MCP サーバー',
   'Runs only on this computer over stdio, never inside VMs, and never exposes Vault secrets, browser passwords, or cookies.':
     'このコンピュータ上の stdio でのみ動作し、VM 内では実行されず、Vault のシークレット、ブラウザのパスワード、Cookie を一切公開しません。',
   'MCP client': 'MCP クライアント',
@@ -131,6 +124,16 @@ export const jaSettings: Record<string, string> = {
     'Orca、T3 Code、OpenCode、herdr 向けに anclav-<id> SSH ホストを追加します。停止中のローカルマシンは接続時に自動起動します。',
   'anclav.app is running from a temporary App Translocation path. Move anclav.app to /Applications so SSH and MCP paths stay valid.':
     'anclav.app は一時的な App Translocation パスから実行されています。SSH と MCP のパスを有効に保つため、anclav.app を /Applications に移動してください。',
+  'The anclav AppImage is in a folder other people on this computer can change. Move it to a folder of your own so SSH, MCP and browser extension paths stay valid.':
+    'anclav の AppImage が、このコンピュータの他のユーザーも変更できるフォルダにあります。SSH、MCP、ブラウザ拡張機能のパスが有効なままになるよう、自分専用のフォルダに移動してください。',
+  'anclav cannot find the AppImage file it was started from. Start anclav from its AppImage so SSH, MCP and browser extension paths stay valid.':
+    'anclav は起動元の AppImage ファイルを見つけられません。SSH、MCP、ブラウザ拡張機能のパスが有効なままになるよう、AppImage から anclav を起動してください。',
+  'anclav could not write its launcher in its data folder. Make sure that folder can be written and restart anclav so SSH, MCP and browser extension paths stay valid.':
+    'anclav はデータフォルダにランチャーを書き込めませんでした。そのフォルダに書き込めることを確認し、SSH、MCP、ブラウザ拡張機能のパスが有効なままになるよう anclav を再起動してください。',
+  'Connections that named a path that no longer works were turned off.':
+    'もう使えないパスを指していた接続はオフにしました。',
+  'The anclav connection in {apps} names a path that no longer works, in a file anclav does not change (it has comments). Remove it there.':
+    '{apps} の設定ファイルに、もう使えないパスがまだ残っています。コメントを含むため anclav はこのファイルを変更しません。そこにある anclav の項目を削除してください。',
   'Merge into ~/.config/opencode/opencode.json on this computer and restart OpenCode.':
     'このコンピュータの ~/.config/opencode/opencode.json にマージして OpenCode を再起動してください。',
   'Paste into ~/Library/Application Support/Claude/claude_desktop_config.json and restart Claude Desktop.':
@@ -141,8 +144,8 @@ export const jaSettings: Record<string, string> = {
   'MCP command copied': 'MCP コマンドをコピーしました',
   'MCP config copied': 'MCP 設定をコピーしました',
   'Exposed tools': '公開ツール',
-  'Six compact tools with no destructive delete actions and no secret access.':
-    '破壊的な削除操作やシークレットへのアクセスを含まない 6 つのコンパクトなツールです。',
+  'Seven compact tools with no destructive delete actions and no secret access (browser is opt-in per profile).':
+    '破壊的な削除操作やシークレットへのアクセスを含まない 7 つのコンパクトなツールです（browser はプロファイルごとに個別に有効化します）。',
   'Diagnostics': '診断',
   'Copy sanitized diagnostics': '診断情報をコピー',
   'Up to date (v{version})': '最新です (v{version})',
@@ -163,11 +166,11 @@ export const jaSettings: Record<string, string> = {
   'Low memory and disk space': 'メモリとディスク容量が不足しています',
   'Low memory': 'メモリ不足',
   'Low disk space': 'ディスク容量不足',
-  'Starting this machine brings allocated VM memory to {projected} GB of {total} GB on this computer.':
-    'このマシンを起動すると、このコンピュータの VM 割り当てメモリが {total} GB 中 {projected} GB になります。',
-  '{available} GB of memory is currently available.': '現在利用可能なメモリは {available} GB です。',
-  'Only {free} GB of free disk space remains on this computer (below {threshold} GB recommended).':
-    'このコンピュータの空きディスク容量は {free} GB です（推奨 {threshold} GB 未満）。',
+  'Starting this machine brings allocated VM memory to {projected} of {total} on this computer.':
+    'このマシンを起動すると、このコンピュータの VM 割り当てメモリが {total} 中 {projected} になります。',
+  '{available} of memory is currently available.': '現在利用可能なメモリは {available} です。',
+  'Only {free} of free disk space remains on this computer (below {threshold} recommended).':
+    'このコンピュータの空きディスク容量は {free} です（推奨 {threshold} 未満）。',
   'Start anyway': 'そのまま起動',
   'Advanced': '詳細設定',
   'Custom hex colours for background, panels, text and accent': '背景、パネル、文字、アクセントのカスタム HEX カラー',
@@ -175,9 +178,8 @@ export const jaSettings: Record<string, string> = {
   'Preview': 'プレビュー',
   'Labs': 'Labs',
   'Remote Servers': 'リモートサーバー',
-  'Run profiles around the clock on remote Linux servers with KVM.': 'KVM 対応のリモート Linux サーバー上でプロファイルを常時稼働させます。',
   'Update AI agents automatically': 'AI エージェントを自動更新',
-  'When a machine starts, newer AI agents install through its network; one in use waits for the next start.': 'マシン起動時に新しい AI エージェントがそのネットワーク経由でインストールされます。使用中のものは次回起動時に更新されます。',
+  'Newer AI agents install through the machine\'s network when it starts and while it runs, never while a session uses them. New versions come with app updates.': '新しい AI エージェントは、マシンの起動時と稼働中にそのネットワーク経由でインストールされます。セッションで使用中のときは更新しません。新しいバージョンはアプリの更新で届きます。',
   'Environment': '環境',
   'Agent installers cache cleared': 'エージェントインストーラーのキャッシュを消去しました',
   'Agent installers cache': 'エージェントインストーラーのキャッシュ',
@@ -194,10 +196,6 @@ export const jaSettings: Record<string, string> = {
   'Clear caches & start': 'キャッシュを削除して起動',
   'Check system health or copy a sanitized system and log report for bug reports.': 'システム診断を実行するか、バグ報告用にマスク済みのシステム・ログレポートをコピーします。',
   'System health': 'システム診断',
-  'Open chrome://extensions (Developer mode → Load unpacked). For Firefox, load firefox/manifest.json directly in about:debugging.': 'chrome://extensions を開きます（デベロッパーモード → パッケージ化されていない拡張機能を読み込む）。Firefox は about:debugging で firefox/manifest.json を直接読み込んでください。',
-  'Registers Chrome, Brave, Chromium, and Firefox automatically using the bundled extension ID.': '同梱の拡張機能 ID を使用して Chrome、Brave、Chromium、Firefox を自動登録します。',
-  'Custom extension ID': 'カスタム拡張機能 ID',
-  'Only needed if you repackaged the extension with a different key (leave empty for Firefox only).': '別のキーで拡張機能を再パッケージした場合のみ必要です（Firefox のみの場合は空欄）。',
   'Detected': '検出済み',
   'Not detected': '未検出',
   'Manual config': '手動設定',
@@ -221,8 +219,59 @@ export const jaSettings: Record<string, string> = {
   'Editors': 'エディタ',
   'Run profiles around the clock on remote Linux KVM servers or standard Linux VPS (Direct VPS mode).':
     'リモートの Linux KVM サーバーや通常の Linux VPS（Direct VPS モード）でプロファイルを常時稼働させます。',
-  'Browser close button': 'ブラウザを閉じるボタン',
-  'What happens when you click Close in the browser toolbar.': 'ブラウザツールバーの「閉じる」をクリックしたときの動作。',
-  'Ask every time': '毎回確認する',
-  'Hide (keep running)': '非表示（バックグラウンド実行を維持）',
+  // Browser extension: one row per browser, the steps of adding it.
+  'Works\u0004extension': '動作中',
+  'Updating\u0004extension': '更新中',
+  'Not responding\u0004extension': '応答なし',
+  'Not used lately\u0004extension': '最近未使用',
+  '{browser} is open, but its extension has not talked to anclav. If it was removed, add it again.': '{browser} は開いていますが、拡張機能から anclav への連絡がありません。削除した場合はもう一度追加してください。',
+  'Not heard from for over a day, most likely because {browser} has not been open since. It checks in again when it starts.': '1 日以上連絡がありません。おそらく {browser} がその後開かれていないためです。起動すると再び連絡します。',
+  'Needs repair': '修復が必要',
+  'Add again\u0004state': '追加し直してください',
+  'Not added\u0004extension': '未追加',
+  '{browser} removes it when it closes: add it again after a restart.': '{browser} は終了時にこれを外します。再起動したらもう一度追加してください。',
+  'Updates itself together with anclav.': 'anclav と一緒に自動で更新されます。',
+  'Moves to the new version by itself within an hour.': '1 時間以内に自動で新しいバージョンに切り替わります。',
+  'The extension is in the browser but cannot reach anclav.': '拡張機能はブラウザにありますが、anclav に接続できません。',
+  'It was added from an older place and cannot update itself. Add it again: it takes the old one’s place.': '古い場所から追加されたため、自動で更新できません。追加し直すと古いものと置き換わります。',
+  '{browser} keeps it only until it closes.': '{browser} は終了するまでしか保持しません。',
+  'Moves a signed-in site from this browser into a profile.': 'このブラウザでログイン済みのサイトをプロファイルに移します。',
+  'Load Temporary Add-on…\u0004firefox': '一時的なアドオンを読み込む…',
+  'Open\u0004file picker': '開く',
+  'Click «{button}».': '「{button}」をクリックします。',
+  'Press {go}, paste the path with {paste} and press Return, then click «{button}».': '{go} を押し、{paste} でパスを貼り付けて Return を押してから「{button}」をクリックします。',
+  'Developer mode\u0004chrome': 'デベロッパー モード',
+  'Load unpacked\u0004chrome': 'パッケージ化されていない拡張機能を読み込む',
+  'Select\u0004file picker': '選択',
+  'Turn on «{toggle}» in the top right corner.': '右上の「{toggle}」をオンにします。',
+  '{browser} is open at its extensions page.': '{browser} で拡張機能のページを開きました。',
+  'The path is copied.': 'パスはコピー済みです。',
+  'Opening {browser}…': '{browser} を開いています…',
+  'If macOS asks whether anclav may control {browser}, allow it: anclav then opens its extensions page there.': 'anclav に {browser} の制御を許可するか macOS に尋ねられたら、許可してください。anclav がそこで拡張機能のページを開きます。',
+  '{browser} is open but cannot be sent to its extensions page: its address is copied.': '{browser} を開きましたが、拡張機能のページは外から開けません。そのアドレスをコピーしました。',
+  '{browser} is open but cannot be sent to its extensions page.': '{browser} を開きましたが、拡張機能のページは外から開けません。',
+  'Open {browser}: the address of its extensions page is copied.': '{browser} を開いてください。拡張機能のページのアドレスをコピーしました。',
+  'Open {browser} and its extensions page.': '{browser} とその拡張機能のページを開いてください。',
+  'Click the address bar, paste the address with {paste} and press Return.': 'アドレスバーをクリックし、{paste} でアドレスを貼り付けて Return を押します。',
+  'Click «{copy}», press {go}, paste the path with {paste} and press Return, then click «{button}».': '「{copy}」をクリックし、{go} を押し、{paste} でパスを貼り付けて Return を押してから「{button}」をクリックします。',
+  'Copy address': 'アドレスをコピー',
+  'Address copied': 'アドレスをコピーしました',
+  'Copy path': 'パスをコピー',
+  'Open the page again': 'ページをもう一度開く',
+  'anclav notices the extension by itself once it is in.': '拡張機能が追加されると anclav が自動で検出します。',
+  'Add to {browser}': '{browser} に追加',
+  'Add again': 'もう一度追加',
+  'Repair': '修復',
+  'The extension talks to anclav only on this computer, through the browser’s channel for local apps (Native Messaging): no network ports are opened.': '拡張機能は、このコンピュータ上でのみ、ローカルアプリ向けのブラウザのチャネル（Native Messaging）を通じて anclav と通信します。ネットワークポートは開きません。',
+  'Extensions the browsers let reach anclav:': 'ブラウザが anclav との通信を許可している拡張機能:',
+  'anclav’s own': 'anclav 自身のもの',
+  'Extension ID removed': '拡張機能 ID を削除しました',
+  'Firefox add-on ID': 'Firefox アドオン ID',
+  'Chrome extension ID, only for a copy you packed with your own key:': 'Chrome 拡張機能 ID（自分の鍵でパッケージしたコピーの場合のみ）:',
+  'Disconnect all browsers': 'すべてのブラウザを切断',
+  'No supported browser found': '対応するブラウザが見つかりません',
+  'The extension works in Chrome, Brave, Chromium and Firefox.': '拡張機能は Chrome、Brave、Chromium、Firefox で動作します。',
+  'The extension is in {browser}': '拡張機能を {browser} に追加しました',
+  '{browser} can reach anclav again': '{browser} から再び anclav に接続できます',
+  'Path copied': 'パスをコピーしました',
 }

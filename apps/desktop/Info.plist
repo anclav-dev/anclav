@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Shown when macOS asks whether anclav may control a Chromium browser:
+	     Settings → Browser extension opens a tab at the browser's extensions
+	     page through its scripting dictionary (apps/desktop/src/browser_page.rs). -->
+	<key>NSAppleEventsUsageDescription</key>
+	<string>anclav opens your browser at its extensions page so you can add the anclav extension.</string>
+</dict>
+</plist>

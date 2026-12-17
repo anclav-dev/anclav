@@ -60,8 +60,7 @@
   function renderHints(container, hints, formatHintItems, createIcon) {
     const chips = formatHintItems(hints).map(({ kind, label }) => {
       const chip = document.createElement('span');
-      chip.className = kind === 'os' ? 'hint-chip hint-chip-sans' : 'hint-chip';
-      chip.title = label;
+      chip.className = 'hint-chip';
       const text = document.createElement('span');
       text.textContent = label;
       chip.append(createIcon(HINT_ICONS[kind] || 'globe', 12), text);
@@ -70,14 +69,16 @@
     container.replaceChildren(...chips);
   }
 
-  function buildDomainRow(domain, count, t, createIcon, onToggle) {
+  // Only the tab's current site and its sign-in flow start ticked; other
+  // sites visited in the tab are listed for the person to add.
+  function buildDomainRow(domain, count, checked, t, createIcon, onToggle) {
     const label = document.createElement('label');
-    label.className = 'domain-row';
+    label.className = checked ? 'domain-row' : 'domain-row is-unchecked';
     const input = document.createElement('input');
     input.className = 'sr-only';
     input.type = 'checkbox';
     input.value = domain;
-    input.checked = true;
+    input.checked = checked;
     input.addEventListener('change', () => {
       label.classList.toggle('is-unchecked', !input.checked);
       onToggle();
@@ -86,11 +87,10 @@
     const box = document.createElement('span');
     box.className = 'check-box';
     box.setAttribute('aria-hidden', 'true');
-    box.appendChild(createIcon('check', 10, '', '3'));
+    box.appendChild(createIcon('check', 12, '', '3'));
 
     const text = document.createElement('span');
     text.className = 'domain-name';
-    text.title = domain;
     text.textContent = domain;
     label.append(input, box, text);
 
@@ -103,7 +103,7 @@
       badge.setAttribute('aria-label', aria);
       const num = document.createElement('span');
       num.textContent = String(count);
-      badge.append(createIcon('cookie', 11), num);
+      badge.append(createIcon('cookie', 12), num);
       label.append(badge);
     }
     return label;
@@ -116,7 +116,8 @@
       if (typeof domain !== 'string' || !domain) continue;
       const count = typeof entry === 'object' && entry !== null && typeof entry.count === 'number'
         ? entry.count : null;
-      items.push({ domain, count });
+      const checked = typeof entry === 'object' && entry !== null && entry.chain === true;
+      items.push({ domain, count, checked });
     }
     if (items.length === 0) {
       container.replaceChildren();
@@ -124,8 +125,8 @@
       return items;
     }
     emptyEl.classList.add('hidden');
-    container.replaceChildren(...items.map(({ domain, count }) => (
-      buildDomainRow(domain, count, t, createIcon, onToggle)
+    container.replaceChildren(...items.map(({ domain, count, checked }) => (
+      buildDomainRow(domain, count, checked, t, createIcon, onToggle)
     )));
     return items;
   }
@@ -166,7 +167,6 @@
 
       const name = document.createElement('span');
       name.className = 'profile-name';
-      name.title = p.name;
       name.textContent = p.name;
 
       const state = document.createElement('span');
@@ -189,7 +189,7 @@
 
   function renderStatusBox(container, kind, title, details, createIcon) {
     container.className = `status-box ${kind}`;
-    const icon = createIcon(kind === 'ok' ? 'checkCircle' : 'alertCircle', 15, 'status-icon');
+    const icon = createIcon(kind === 'ok' ? 'checkCircle' : 'alertCircle', 16, 'status-icon');
     const body = document.createElement('div');
     body.className = 'status-body';
     const main = document.createElement('div');

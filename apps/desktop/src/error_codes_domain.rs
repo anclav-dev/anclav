@@ -67,6 +67,7 @@ impl From<&DeviceError> for CommandError {
         match e {
             DeviceError::Timezone(_) => Self::new(Code::Timezone),
             DeviceError::Locale(_) => Self::new(Code::Locale),
+            DeviceError::RootUser => Self::new(Code::RootUser),
         }
     }
 }
@@ -146,6 +147,18 @@ impl From<&ProviderError> for CommandError {
             ProviderError::Unknown(id) => Self::internal(format!("unknown provider {id}")),
             ProviderError::BadKey => Self::new(Code::ApiKey),
         }
+    }
+}
+
+pub(super) const fn sync_refusal(why: anclav_domain::SyncRefusal) -> &'static str {
+    use anclav_domain::SyncRefusal as R;
+    match why {
+        R::DiskFull => "diskFull",
+        R::NameTooLong => "nameTooLong",
+        R::NotWritable => "notWritable",
+        R::RecoveryFull => "recoveryFull",
+        R::TooLargeToKeep => "tooLargeToKeep",
+        R::Other => "other",
     }
 }
 

@@ -126,7 +126,7 @@ impl<S: ProfileStore, V: SecretVault> ProfileVaultService<'_, S, V> {
             return Err(ProfileVaultError::NoTotp.into());
         };
         let cfg = parse_totp(raw.as_str())?;
-        Ok(generate_totp(&cfg, now_unix))
+        Ok(generate_totp(&cfg, now_unix)?)
     }
 
     /// Adds a new entry to `id`'s vault under the profile lock.

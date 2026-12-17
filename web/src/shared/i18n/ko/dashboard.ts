@@ -2,7 +2,6 @@
    part of `../ko.ts`). */
 export const koDashboard: Record<string, string> = {
   '{n} active|{n} active': '{n}개 활성',
-  '{size} RAM': '{size} RAM',
   'Navigate': '이동',
   'profiles {size}': '프로필 {size}',
   'images {size}': '이미지 {size}',
@@ -30,8 +29,7 @@ export const koDashboard: Record<string, string> = {
   'Work': '업무',
   'Profile or folder': '프로필 또는 폴더',
   "This computer's network": '이 컴퓨터의 네트워크',
-  'Device Identity': '기기 신원',
-  'Isolated Browser': '격리 브라우저',
+  'Isolated Browser': '브라우저',
   'For OAuth login and web in the same network': '동일 네트워크 내 OAuth 로그인 및 웹 사용',
   'Enabled': '활성화됨',
   'Unique per-VM hardware and OS identity instead of this computer':
@@ -51,7 +49,7 @@ export const koDashboard: Record<string, string> = {
   'Presets': '프리셋',
   'AI Agent': 'AI 에이전트',
   'Private Browser': '프라이빗 브라우저',
-  'Isolated Browser, Device Identity, Vault': '격리 브라우저, 기기 신원, 볼트',
+  'Browser, Device Identity, Vault': '브라우저, 기기 신원, 볼트',
   'Clean Linux': '클린 Linux',
   'Bare Debian 13 VM without agents or browser': '에이전트와 브라우저 없는 순수 Debian 13 VM',
   'Customize modules': '모듈 사용자 지정',
@@ -64,13 +62,9 @@ export const koDashboard: Record<string, string> = {
   'Auto ({specs})': '자동 ({specs})',
   'Configure': '구성',
   'Enable to configure': '활성화하여 구성',
-  'Device Identity is off': '기기 신원이 꺼져 있습니다',
-  'Enable Device Identity': '기기 신원 활성화',
   "Uses this VM's Linux OS and cores, with timezone and language from the exit":
     '이 VM의 Linux와 코어를 사용하며 시간대와 언어는 출구에 맞춥니다',
   'Proxy (HTTP / SOCKS5)': '프록시 (HTTP / SOCKS5)',
-  'Paste a proxy URL or host:port:user:pass; saved automatically when you create the profile.':
-    '프록시 URL 또는 host:port:user:pass를 붙여넣으세요. 프로필을 만들 때 자동으로 저장됩니다.',
   'Choose a WireGuard .conf file': 'WireGuard .conf 파일 선택',
   "Encrypts only this environment's files; key kept in this computer's secret store.":
     '이 환경의 파일만 암호화하며 키는 이 컴퓨터의 비밀 저장소에 보관됩니다.',

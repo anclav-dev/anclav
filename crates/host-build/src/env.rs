@@ -14,13 +14,16 @@ use std::process::Command;
 use crate::full_runner::LocalFullMacConfig;
 use crate::runner::{DEFAULT_TOOL_SEARCH_PATH, LocalSandboxedMacConfig};
 
-/// Subdirectory under the host temp directory for ephemeral copy-on-write build snapshots.
-/// Kept outside `real_home` and `ANCLAV_HOME` (both denied by Seatbelt).
-pub const SCRATCH_SUBDIR: &str = "anclav-host-build";
+/// Where each Safe-mode bridge makes its own folder, named by random hex
+/// (`runner_place`): the per-user temporary folder (`/var/folders/<token>/…`) would
+/// show every build a token stable for this user on this computer, shared by all
+/// profiles. Kept outside `real_home` and `ANCLAV_HOME` (both denied by Seatbelt).
+pub const SCRATCH_BASE: &str = "/private/tmp";
 /// Owner-only permissions enforced on `scratch_root` (also fails with `EPERM`
 /// if a pre-existing directory is owned by another user).
 const SCRATCH_DIR_MODE: u32 = 0o700;
 const USR_LOCAL_BIN: &str = "/usr/local/bin";
+const XCODE_SELECT: &str = "/usr/bin/xcode-select";
 
 /// Discovered host build environment ready to construct [`LocalSandboxedMacConfig`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,8 +40,7 @@ pub struct HostEnv {
 
 impl HostEnv {
     /// Discovers host user identity, hostname, read-only toolchain cache locations,
-    /// scrubbed tool search `PATH`, and ensures the private `0o700` scratch root exists
-    /// outside `anclav_home`.
+    /// scrubbed tool search `PATH`, and the scratch base (outside `anclav_home`).
     pub fn discover(anclav_home: &Path) -> io::Result<Self> {
         if anclav_home.as_os_str().is_empty() {
             return Err(io::Error::new(
@@ -48,24 +50,16 @@ impl HostEnv {
         }
         let (host_username, host_home) = discover_host_user()?;
         let host_hostname = read_host_hostname();
-        let temp_dir = std::env::temp_dir();
-        let scratch_root = temp_dir.join(SCRATCH_SUBDIR);
-
-        // Verify scratch_root will not overlap anclav_home BEFORE creating anything.
-        let anclav_canon = canonicalize_best_effort(anclav_home);
-        let pre_scratch = canonicalize_best_effort(&temp_dir).join(SCRATCH_SUBDIR);
-        ensure_scratch_disjoint(&pre_scratch, &anclav_canon)?;
-
-        ensure_private_scratch_root(&scratch_root)?;
-
-        // Defense-in-depth canonical check after creation.
-        let scratch_canon = canonicalize_best_effort(&scratch_root);
-        let post_anclav = canonicalize_best_effort(anclav_home);
-        ensure_scratch_disjoint(&scratch_canon, &post_anclav)?;
+        let scratch_root = PathBuf::from(SCRATCH_BASE);
+        // The bridge's own folder is made under it at its first run, never here.
+        ensure_scratch_disjoint(
+            &canonicalize_best_effort(&scratch_root),
+            &canonicalize_best_effort(anclav_home),
+        )?;
 
         let cargo_home_readonly = env_dir("CARGO_HOME").or_else(|| existing_dir(host_home.join(".cargo")));
         let rustup_home_readonly = env_dir("RUSTUP_HOME").or_else(|| existing_dir(host_home.join(".rustup")));
-        let developer_dir = env_dir("DEVELOPER_DIR");
+        let developer_dir = env_dir("DEVELOPER_DIR").or_else(selected_developer_dir);
         let tool_search_path = build_tool_search_path(cargo_home_readonly.as_deref());
 
         Ok(Self {
@@ -112,9 +106,18 @@ impl HostEnv {
             self.host_hostname.clone(),
         );
         cfg.developer_dir.clone_from(&self.developer_dir);
+        cfg.cargo_home.clone_from(&self.cargo_home_readonly);
         cfg.tool_search_path.clone_from(&self.tool_search_path);
         cfg
     }
+}
+
+/// The developer directory the person selected (`xcode-select -p`): Xcode's or the
+/// Command Line Tools'.
+fn selected_developer_dir() -> Option<PathBuf> {
+    read_command_trimmed(XCODE_SELECT, &["-p"])
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute() && p.is_dir())
 }
 
 /// Ensures `path` exists as a real private directory (`0o700`), rejecting symlinks and regular files.

@@ -13,7 +13,7 @@ fn sample_profile(rng: &mut rand::rngs::StdRng) -> Profile {
     Profile {
         id: ProfileId::try_from("client-a").unwrap(),
         name: "Client A".into(),
-        device: Device::generate(rng),
+        device: Device::generate(rng, ""),
         resources: Resources::default(),
         device_revision: 1,
         exit: PublicExit::None,
@@ -26,6 +26,8 @@ fn sample_profile(rng: &mut rand::rngs::StdRng) -> Profile {
         vault_id: None,
         harnesses: BTreeMap::new(),
         signs_in: BTreeSet::new(),
+        accounts: BTreeMap::new(),
+        forget_other_accounts: false,
         providers: BTreeSet::new(),
         endpoints: vec![],
         endpoint_keys: BTreeSet::new(),
@@ -169,5 +171,67 @@ fn profile_host_build_mode_dual_field_precedence() {
             .unwrap()
             .host_build_mode,
         HostBuildMode::Off
+    );
+}
+
+#[test]
+fn a_boot_settles_only_the_sets_it_has_and_a_copy_forgets_the_others() {
+    use crate::harness::{AccountSet, SlotName};
+    let mut rng = rand::rngs::StdRng::seed_from_u64(7);
+    let mut p = sample_profile(&mut rng);
+    let name = |s: &str| SlotName::try_from(s.to_owned()).unwrap();
+    let (set, _) = AccountSet::begin(name("Personal"), name("Work")).unwrap();
+    p.accounts.insert(Harness::Codex, set);
+    let boot = p.boot_accounts();
+    assert!(!boot.forget, "an ordinary boot removes nothing");
+    assert_eq!(boot.sets[0].harness, Harness::Codex);
+    // The others fall back to the tool's own place, nothing named to go.
+    assert!(
+        boot.sets[1..]
+            .iter()
+            .all(|s| s.slots.is_empty() && s.remove.is_empty())
+    );
+    p.forget_other_accounts = true;
+    let copy = p.boot_accounts();
+    assert!(copy.forget);
+    let harnesses: Vec<Harness> = copy.sets.iter().map(|s| s.harness).collect();
+    assert_eq!(
+        harnesses,
+        [
+            Harness::Codex,
+            Harness::ClaudeCode,
+            Harness::Antigravity,
+            Harness::Copilot,
+            Harness::Cursor,
+            Harness::Kimi,
+            Harness::OpenCode,
+        ]
+    );
+    assert!(copy.sets[1..].iter().all(|s| s.slots.is_empty()));
+    let json = serde_json::to_string(&p).unwrap();
+    assert!(json.contains("\"Work\""), "kept with the profile: {json}");
+    let back: Profile = serde_json::from_str(&json).unwrap();
+    assert_eq!(back.accounts, p.accounts);
+    assert!(back.forget_other_accounts);
+    assert!(!serde_json::to_string(&copy).unwrap().contains("Work"));
+}
+
+#[test]
+fn a_set_that_cannot_be_read_is_left_out_of_every_boot() {
+    let mut rng = rand::rngs::StdRng::seed_from_u64(8);
+    let p = sample_profile(&mut rng);
+    let mut json: serde_json::Value = serde_json::to_value(&p).unwrap();
+    json["accounts"] = serde_json::json!({"codex": {"slots": [], "active": 7}});
+    let read: Profile = serde_json::from_value(json).unwrap();
+    assert!(read.accounts.is_empty(), "the profile still loads");
+    let boot = read.boot_accounts();
+    assert!(
+        !boot.forget,
+        "its folders are left alone: only the pointer falls back"
+    );
+    assert!(
+        boot.sets
+            .iter()
+            .all(|s| s.slots.is_empty() && s.remove.is_empty())
     );
 }

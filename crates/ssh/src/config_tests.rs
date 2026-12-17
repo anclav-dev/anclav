@@ -205,3 +205,24 @@ fn previous_anclav_marker_upgrades_and_uninstalls_cleanly() {
         assert_eq!(inc.removed_from(&old), "Host work\n");
     }
 }
+
+#[test]
+fn the_entries_tell_which_programs_their_proxy_commands_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let entries = HostEntries {
+        path: dir.path().join("ssh_config"),
+    };
+    assert!(entries.proxy_programs().unwrap().is_empty(), "no file");
+    let text = format!(
+        "{ENTRIES_HEADER}\nHost anclav-a\n  ProxyCommand /usr/bin/anclav proxy /r/a --profile a\n\
+         Host anclav-b\n  ProxyCommand '/tmp/.mount_x/it'\\''s 100%%/anclav' proxy '/r/b' --profile b\n"
+    );
+    fs::write(&entries.path, text).unwrap();
+    assert_eq!(
+        entries.proxy_programs().unwrap(),
+        [
+            PathBuf::from("/usr/bin/anclav"),
+            PathBuf::from("/tmp/.mount_x/it's 100%/anclav")
+        ]
+    );
+}

@@ -5,7 +5,7 @@ use anclav_domain::{Device, ServerId, WireGuard};
 use rand::SeedableRng;
 
 fn device() -> Device {
-    Device::generate(&mut rand::rngs::StdRng::seed_from_u64(3))
+    Device::generate(&mut rand::rngs::StdRng::seed_from_u64(3), "")
 }
 
 #[test]
@@ -57,12 +57,9 @@ fn an_own_cpu_identity_is_checked_as_the_command_line_checks_it() {
     let apple = apply(midr("0x611f0490"), device()).unwrap_err();
     assert_eq!(
         (apple.code, apple.field),
-        (crate::error::Code::MidrApple, Some(crate::error::Field::Midr))
+        (Code::MidrApple, Some(crate::error::Field::Midr))
     );
-    assert_eq!(
-        apply(midr("zz"), device()).unwrap_err().code,
-        crate::error::Code::Midr
-    );
+    assert_eq!(apply(midr("zz"), device()).unwrap_err().code, Code::Midr);
 }
 
 fn test_core(dir: &std::path::Path) -> Core {
@@ -158,6 +155,7 @@ fn checked_server(name: &str, seed: u64, gocryptfs: bool) -> anclav_domain::Serv
             gocryptfs,
             linger: true,
             swap: false,
+            swap_wipe: false,
             part: None,
             boot_id: None,
         },
@@ -195,7 +193,7 @@ fn create_profile_supports_local_encryption_on_macos_and_refuses_otherwise() {
         assert!(secrets.disk_key.is_some());
     } else {
         let err = res.unwrap_err();
-        assert_eq!(err.code, crate::error::Code::Encryption);
+        assert_eq!(err.code, Code::Encryption);
         assert_eq!(err.params["why"], "localUnsupported");
     }
 }
@@ -224,7 +222,7 @@ fn create_profile_rejects_encryption_on_server_without_gocryptfs() {
         },
     )
     .unwrap_err();
-    assert_eq!(err.code, crate::error::Code::Encryption);
+    assert_eq!(err.code, Code::Encryption);
     assert_eq!(err.params["why"], "serverNoGocryptfs");
     assert_eq!(err.params["name"], "plain-box");
 }

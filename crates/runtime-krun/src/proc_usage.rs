@@ -71,7 +71,9 @@ fn started(pid: libc::c_int) -> Option<SystemTime> {
             size,
         )
     };
-    (filled == size).then(|| UNIX_EPOCH + Duration::from_secs(info.pbi_start_tvsec))
+    (filled == size).then(|| {
+        UNIX_EPOCH + Duration::from_secs(info.pbi_start_tvsec) + Duration::from_micros(info.pbi_start_tvusec)
+    })
 }
 
 /// The CPU times come in the machine's time units (24 MHz ticks on Apple

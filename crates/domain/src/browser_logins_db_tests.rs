@@ -2,9 +2,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 
 use super::*;
-use crate::crypto_primitives::{pbkdf2_hmac_sha256, sha1};
-use crate::nss_aes::aes256_cbc_encrypt;
-use crate::nss_gcm::aes256_gcm_encrypt;
+use crate::crypto::{aes256_cbc_encrypt, aes256_gcm_encrypt, pbkdf2_hmac_sha256, sha1};
 
 const OID_PBES2: &[u8] = &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x05, 0x0d];
 const OID_PBKDF2: &[u8] = &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x05, 0x0c];

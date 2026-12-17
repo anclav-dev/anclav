@@ -1,0 +1,70 @@
+# `cargo audit` configuration: advisories reviewed and accepted.
+#
+# Every entry below names the crate, the path that pulls it in and why the flaw
+# does not reach anclav. Revisit each one whenever the crate that pulls it in
+# moves (arti-client, smoltcp, Tauri); drop the entry as soon as a lockfile
+# update removes the affected version.
+
+[advisories]
+ignore = [
+    # rsa 0.9 (Marvin attack, timing of RSA private-key operations), via arti's
+    # tor-llcrypto / tor-key-forge / ssh-key-fork-arti. A Tor client holds no RSA
+    # private key: relay identity keys are RSA public keys used only to check
+    # signatures on directory documents, and no RSA decryption happens anywhere.
+    # Fixed only in rsa 0.10, which no arti release uses yet.
+    "RUSTSEC-2023-0071",
+
+    # curve25519-dalek 4.1.3 (wrong results in the AVX-512 backend), via arti's
+    # ed25519-dalek / x25519-dalek. In 4.x that backend exists only in nightly
+    # builds; anclav is built with the pinned stable toolchain and ships for
+    # aarch64, so the serial / NEON code is what runs. Fixed in 5.1, which needs
+    # arti >= 0.47 and Rust 1.92.
+    "RUSTSEC-2026-0620",
+
+    # libsqlite3-sys 0.37 (bundled SQLite < 3.54 can return stale page-cache
+    # memory for a crafted database + `-wal` pair), via arti's tor-dirmgr
+    # (rusqlite < 0.40). The only database is Tor's directory cache, which the
+    # app itself writes in a 0700 per-profile run directory on the host; the
+    # guest has no access to it. A party able to plant files there already runs
+    # as the user. Fixed in libsqlite3-sys 0.39, which needs arti >= 0.47.
+    "RUSTSEC-2026-0459",
+
+    # crypto-bigint 0.5.5 (non-constant-time arithmetic). Present in Cargo.lock
+    # only as an optional dependency of elliptic-curve that no enabled feature
+    # turns on: `cargo tree --workspace --target all -e all -i crypto-bigint`
+    # prints nothing, so it is not compiled into any binary.
+    "RUSTSEC-2026-0387",
+
+    # heapless 0.8.0 unsoundness (Deque, SortedLinkedList, IndexMap, pool,
+    # spsc, unwinding in generic drops), via smoltcp 0.12 (pinned, the per-VM
+    # network stack). smoltcp 0.12 uses only heapless::Vec and LinearMap, over
+    # Copy element types that cannot panic on drop; none of the affected types
+    # or paths are used. Fixed in heapless 0.9.4, which needs smoltcp >= 0.13
+    # (a TCP behaviour change to be qualified on its own).
+    "RUSTSEC-2026-0574",
+    "RUSTSEC-2026-0575",
+    "RUSTSEC-2026-0576",
+    "RUSTSEC-2026-0577",
+    "RUSTSEC-2026-0578",
+    "RUSTSEC-2026-0579",
+    "RUSTSEC-2026-0580",
+    "RUSTSEC-2026-0581",
+    "RUSTSEC-2026-0582",
+
+    # glib 0.18 (unsound VariantStrIter), Linux desktop build only, via Tauri's
+    # GTK / WebKitGTK stack (gtk-rs 0.18). anclav never iterates GVariant string
+    # arrays. Fixed in glib 0.20, which Tauri 2 does not use yet.
+    "RUSTSEC-2024-0429",
+
+    # Unmaintained, no known flaw; no direct dependency of ours pulls them.
+    # bincode 2 and chrono: in Cargo.lock only as optional dependencies of
+    # typed-index-collections and serde_with that no enabled feature turns on
+    # (not compiled).
+    "RUSTSEC-2025-0141",
+    "RUSTSEC-2026-0543",
+    # humantime and paste (a build-time macro): via arti.
+    "RUSTSEC-2026-0542",
+    "RUSTSEC-2024-0436",
+    # proc-macro-error (a build-time macro): via glib-macros 0.18, Linux desktop.
+    "RUSTSEC-2024-0370",
+]

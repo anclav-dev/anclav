@@ -3,7 +3,6 @@
 //! reading as `anclav-store-fs`'s `rootfs` (tested there), repeated because
 //! the helper depends on nothing of ours.
 
-use std::fmt::Write as _;
 use std::io::{self, ErrorKind, Read, Seek, SeekFrom};
 
 const SECTOR: u64 = 512;
@@ -76,14 +75,15 @@ pub fn root_fs_uuid(disk: &mut (impl Read + Seek)) -> io::Result<Option<String>>
     let Some(u) = read_at::<16>(disk, uuid_off)? else {
         return Ok(None);
     };
-    let mut out = String::with_capacity(36);
-    for (i, b) in u.iter().enumerate() {
-        if matches!(i, 4 | 6 | 8 | 10) {
-            out.push('-');
-        }
-        let _ = write!(out, "{b:02x}");
-    }
-    Ok(Some(out))
+    let h = anclav_domain::hex_encode(&u);
+    Ok(Some(format!(
+        "{}-{}-{}-{}-{}",
+        &h[0..8],
+        &h[8..12],
+        &h[12..16],
+        &h[16..20],
+        &h[20..32]
+    )))
 }
 
 #[cfg(test)]

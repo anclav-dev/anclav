@@ -20,21 +20,25 @@ import { Spinner } from '~/shared/ui/spinner'
 import { VisibleText } from '~/shared/ui/visible-text'
 
 import type { ProfileView } from './profile-view'
+import { Hint, withHint } from '~/shared/ui/hint'
 
 function ModuleRow({
   moduleKey,
   icon,
   label,
   summary,
+  hint,
   onClick,
 }: {
   moduleKey: string
   icon: ReactNode
   label: string
   summary: ReactNode
+  /** What the module is for, or what its state means. */
+  hint: string
   onClick: () => void
 }) {
-  return (
+  return withHint(
     <ListRowButton
       flush
       size="picker"
@@ -50,7 +54,8 @@ function ModuleRow({
       )}
       className="group px-4 first:rounded-t-2xl last:rounded-b-2xl transition-[background-color,scale,transform] duration-press ease-out active:scale-[0.99] motion-reduce:transition-none motion-reduce:transform-none motion-reduce:active:scale-100"
       onClick={onClick}
-    />
+    />,
+    hint,
   )
 }
 
@@ -85,6 +90,7 @@ function AgentsModuleRow({ id, onOpen }: { id: string; onOpen: () => void }) {
       icon={<BotIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />}
       label={t('AI Agents')}
       summary={summary}
+      hint={t('Coding agents in this machine, their keys and sign-ins')}
       onClick={onOpen}
     />
   )
@@ -96,6 +102,14 @@ function browserSummary(profile: ProfileDetail, running: boolean): string {
   if (profile.browserCap === 'needsRestart') return t('Restart to enable')
   if (running && profile.browserWaiting) return t('Page waiting')
   return running ? t('Ready') : t('Ready on start')
+}
+
+function browserHint(profile: ProfileDetail, running: boolean): string {
+  if (profile.browserCap === 'noLayer') return t('The machine\'s system has no browser; get a newer one in Settings')
+  if (profile.browserCap === 'onServer') return t('Only profiles on this computer have a browser')
+  if (profile.browserCap === 'needsRestart') return t('It is installed: restart the machine to use it')
+  if (running && profile.browserWaiting) return t('A page waits to open in it')
+  return t('A separate browser that goes out through this profile\'s exit')
 }
 
 function VaultModuleRow({ id, onOpen }: { id: string; onOpen: () => void }) {
@@ -122,6 +136,7 @@ function VaultModuleRow({ id, onOpen }: { id: string; onOpen: () => void }) {
   return (
     <ModuleRow
       moduleKey="vault"
+      hint={t('Saved passwords and one-time codes; 2FA entries make the codes')}
       icon={<KeyRoundIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />}
       label={t('Vault')}
       summary={summary}
@@ -153,10 +168,12 @@ export function ControlHubModules({
       data-control-hub-modules
       title={t('Connected modules')}
       headerAction={(
-        <Button size="xs" variant="outline" onClick={() => onOpen('modules')}>
-          <PlusIcon aria-hidden />
-          <span>{t('Manage modules')}</span>
-        </Button>
+        <Hint text={t('Turn optional parts on or off: agents, browser, vault, identity')}>
+          <Button size="xs" variant="outline" onClick={() => onOpen('modules')}>
+            <PlusIcon aria-hidden />
+            <span>{t('Manage modules')}</span>
+          </Button>
+        </Hint>
       )}
     >
       {hasAnyOptionalModule ? (
@@ -168,8 +185,9 @@ export function ControlHubModules({
             <ModuleRow
               moduleKey="browser"
               icon={<CompassIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />}
-              label={t('Isolated Browser')}
+              label={t('Browser')}
               summary={browserSummary(profile, running)}
+              hint={browserHint(profile, running)}
               onClick={() => onOpen('browser')}
             />
           ) : null}
@@ -180,15 +198,16 @@ export function ControlHubModules({
             <ModuleRow
               moduleKey="device"
               icon={<CpuIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />}
-              label={t('Device Identity')}
+              label={t('Device')}
               summary={<VisibleText text={deviceSummary} />}
+              hint={t('The hardware and system details programs in the machine see')}
               onClick={() => onOpen('device')}
             />
           ) : null}
         </>
       ) : (
         <p className="px-4 py-3 text-xs text-muted-foreground">
-          {t('Optional modules like AI Agents, Isolated Browser, Vault, and Device Identity are off.')}{' '}
+          {t('Optional modules like AI Agents, Browser, Vault, and Device Identity are off.')}{' '}
           <InlineButton tone="muted" onClick={() => onOpen('modules')}>
             {t('Manage modules')}
           </InlineButton>

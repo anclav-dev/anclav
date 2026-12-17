@@ -26,8 +26,10 @@ export function errorMessage(error: unknown): string {
 
 const LOG_COMMAND = 'log_error'
 
-function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
-  return invoke<T>(command, args).catch((e: unknown) => {
+/** A command; bytes (a `Uint8Array`) go as its raw request body, with what
+ *  else it needs in `headers`. */
+function call<T>(command: string, args?: Record<string, unknown> | Uint8Array, headers?: Record<string, string>): Promise<T> {
+  return invoke<T>(command, args, headers && { headers }).catch((e: unknown) => {
     const raw = e as Partial<CoreErrorData> | string
     const error = typeof raw === 'object' && raw && raw.kind && raw.code
       ? new CoreError(raw as CoreErrorData)
@@ -51,6 +53,14 @@ function subscribe<T>(event: string, listener: (payload: T) => void): () => void
     stopped = true
     stop?.()
   }
+}
+
+/** A stream from the core: raw bytes come as `ArrayBuffer`s (`bridge::send_bytes`),
+ *  its other events as objects, all in the order they were sent. */
+function byteStream<E extends object>(onBytes: (bytes: ArrayBuffer) => void, onEvent: (e: E) => void): Channel<ArrayBuffer | E> {
+  const events = new Channel<ArrayBuffer | E>()
+  events.onmessage = m => { if (m instanceof ArrayBuffer) onBytes(m); else onEvent(m) }
+  return events
 }
 
 function progress(onProgress: (e: TransferEvent) => void): Channel<TransferEvent> {
@@ -94,9 +104,14 @@ const coreApi: CoreApi = {
   listServers: () => call('list_servers'),
   discoverSshServers: () => call('discover_ssh_servers'),
   ownKeys: () => call('own_keys'),
+  ownKeyInfos: () => call('own_key_infos'),
   addServer: server => call('add_server', { server }),
   updateServer: (id, server) => call('update_server', { id, server }),
   checkServer: id => call('check_server', { id }),
+  confirmServerHostKey: (id, fingerprint) => call('confirm_server_host_key', { id, fingerprint }),
+  addServerKey: (id, way) => call('add_server_key', {
+    id, password: 'password' in way ? way.password : null, key: 'key' in way ? way.key : null,
+  }),
   removeServer: id => call('remove_server', { id }),
   setServerAutoStart: (id, on) => call('set_server_auto_start', { id, on }),
   setServerRoute: (id, route) => call('set_server_route', { id, route }),
@@ -106,6 +121,7 @@ const coreApi: CoreApi = {
   installServer: id => call('install_server', { id }),
   uninstallServer: id => call('uninstall_server', { id }),
   setupServerUser: id => call('setup_server_user', { id }),
+  turnOffServerSwap: id => call('turn_off_server_swap', { id }),
   onServerInstall: listener => subscribe('server-install', listener),
   serverRestarts: () => call('server_restarts'),
   startServerWanted: serverId => call('start_server_wanted', { serverId }),
@@ -114,7 +130,7 @@ const coreApi: CoreApi = {
   renameProfile: (id, name) => call('rename_profile', { id, name }),
   setProfileAppearance: (id, icon, color) => call('set_profile_appearance', { id, icon, color }),
   setProfileMeta: (id, notes, tags) => call('set_profile_meta', { id, notes, tags }),
-  cloneProfile: (id, name = null) => call('clone_profile', { id, name }),
+  cloneProfile: (id, name = null, accounts = false) => call('clone_profile', { id, name, accounts }),
   updateDevice: (id, change) => call('update_device', { id, change }),
   updateResources: (id, resources) => call('update_resources', { id, resources }),
   encryptProfile: id => call('encrypt_profile', { id }),
@@ -130,7 +146,8 @@ const coreApi: CoreApi = {
   saveProxy: input => call('save_proxy', { input }),
   deleteProxy: (id, detach) => call('delete_proxy', { id, detach }),
   bindSavedProxy: (profileId, proxyId) => call('bind_saved_proxy', { profileId, proxyId }),
-  checkProxies: ids => call('check_proxies', { ids }),
+  checkProxies: (ids, profileId) => call('check_proxies', { ids, profileId: profileId ?? null }),
+  probeProxyProtocol: (line, profileId) => call('probe_proxy_protocol', { line, profileId: profileId ?? null }),
   parseProxyList: (text, defaultKind) => call('parse_proxy_list', { text, defaultKind }),
   checkProxyList: (text, defaultKind) => call('check_proxy_list', { text, defaultKind }),
   importProxyList: (text, defaultKind, onlyKeys, checks) =>
@@ -149,7 +166,9 @@ const coreApi: CoreApi = {
   parseProxyLine: line => call('parse_proxy_line', { line }),
   chooseWireguard: id => call('choose_wireguard', { id }),
   setWireguardExitText: (id, text) => call('set_wireguard_exit_text', { id, text }),
-  probeSshExitHostKey: (host, port) => call('probe_ssh_exit_host_key', { host, port }),
+  probeSshExitHostKey: (host, port, from) => call('probe_ssh_exit_host_key', {
+    host, port, profileId: from?.profileId ?? null, serverId: from?.serverId ?? null,
+  }),
   pickSshExitKeyFile: () => call('pick_ssh_exit_key_file'),
   serverSshExitPrefill: serverId => call('server_ssh_exit_prefill', { serverId }),
   deleteProfile: id => call('delete_profile', { id }),
@@ -168,13 +187,13 @@ const coreApi: CoreApi = {
   browserClose: profileId => call('browser_close', { profileId }),
   browserDock: profileId => call('browser_dock', { profileId: profileId ?? null }),
   browserHide: () => call('browser_hide'),
-  browserCloseWindow: () => call('browser_close_window'),
   setBrowserInstalled: (id, on, forgetData) => call('set_browser_installed', { id, on, forgetData }),
   setHostBuildEnabled: (id, enabled) => call('set_host_build_enabled', { id, enabled }),
-  setHostBuildMode: (id, mode) => call('set_host_build_mode', { id, mode }),
+  setHostBuildMode: (id, mode, restart) => call('set_host_build_mode', { id, mode, restart: restart ?? null }),
   setProfileKeepAwake: (id, keepAwake) => call('set_profile_keep_awake', { id, keepAwake }),
   snoozeProfileIdle: (id, minutes) => call('snooze_profile_idle', { id, minutes }),
   hostBuildStatus: id => call('host_build_status', { id }),
+  hostBuildLast: id => call('host_build_last', { id }),
   hostPressure: () => call('host_pressure'),
   approveHostBuild: (id, project, digest) => call('approve_host_build', { id, project, digest }),
   revokeHostBuild: (id, project) => call('revoke_host_build', { id, project }),
@@ -210,15 +229,16 @@ const coreApi: CoreApi = {
   removeBrowserAddon: (id, addonId, closeBrowserIfOpen) =>
     call('remove_browser_addon', { id, addonId, closeBrowserIfOpen: closeBrowserIfOpen ?? false }),
   browserState: profileId => call('browser_state', { profileId: profileId ?? null }),
+  browserTabs: id => call('browser_tabs', { id }),
   browserPaste: () => call('browser_paste'),
   browserCopy: text => call('browser_copy', { text }),
   async openView(onEvent, profileId) {
-    const events = new Channel<ViewEvent>()
-    events.onmessage = onEvent
+    const events = byteStream<ViewEvent>(data => onEvent({ kind: 'data', data }), onEvent)
     const id = profileId ?? null
     const view = await call<number>('view_open', { events, profileId: id })
+    const headers = { 'anclav-view': String(view), ...(id ? { 'anclav-profile': id } : {}) }
     return {
-      write: data => call('view_write', { view, data, profileId: id }),
+      write: data => call('view_write', data, headers),
       close: () => call('view_close', { view, profileId: id }),
     }
   },
@@ -233,6 +253,7 @@ const coreApi: CoreApi = {
   setProviderKey: (id, provider, key) => call('set_provider_key', { id, provider, key }),
   harnessAccounts: id => call('harness_accounts', { id }),
   harnessSignOut: (id, harness) => call('harness_sign_out', { id, harness }),
+  changeHarnessAccounts: (id, harness, change) => call('harness_accounts_change', { id, harness, change }),
   addEndpoint: (id, e) => call('add_endpoint', {
     id, name: e.name, kind: e.kind, url: e.url, models: e.models, key: e.key, headers: e.headers ?? [],
   }),
@@ -254,6 +275,9 @@ const coreApi: CoreApi = {
   removeProject: (id, name) => call('remove_project', { id, name }),
   revealProject: (id, name, file) => call('reveal_project', { id, name, file: file ?? null }),
   projectFiles: (id, name) => call('project_files', { id, name }),
+  machineFolders: id => call('machine_folders', { id }),
+  planMachineProject: (id, path) => call('plan_machine_project', { id, path }),
+  saveMachineProject: (id, path, parent) => call('save_machine_project', { id, path, parent }),
   projectReview: (id, name, path) => call('project_review', { id, name, path }),
   projectAccept: (id, name, path, hash) => call('project_accept', { id, name, path, hash }),
   checkStartResources: id => call('check_start_resources', { id }),
@@ -279,6 +303,8 @@ const coreApi: CoreApi = {
   installNativeHost: (chromeId, firefoxId) => call('install_native_host', { chromeId, firefoxId }),
   uninstallNativeHost: () => call('uninstall_native_host'),
   revealExtensionFolder: () => call('reveal_extension_folder'),
+  openBrowserExtensions: browser => call('open_browser_extensions', { browser }),
+  browserIcons: () => call('browser_icons'),
   listPendingTransfers: () => call('list_pending_transfers'),
   getPendingTransfer: id => call('get_pending_transfer', { id }),
   discardPendingTransfer: id => call('discard_pending_transfer', { id }),
@@ -312,18 +338,22 @@ const coreApi: CoreApi = {
   filesUpload: (id, folder, token, overwrite, transfer, onProgress) =>
     call('files_upload', { id, folder, token, overwrite, transfer, events: progress(onProgress) }),
   filesCancel: transfer => call('files_cancel', { transfer }),
-  async watchProcesses(id, onEvent) {
+  async watchProcesses(id, details, onEvent) {
     const events = new Channel<ProcessEvent>()
     events.onmessage = onEvent
-    const watch = await call<number>('processes_watch', { id, events })
+    const watch = await call<number>('processes_watch', { id, details, events })
     return { close: () => call('processes_unwatch', { watch }) }
   },
+  processWindowShow: id => call('process_window_show', { id }),
+  processWindowProfile: () => call('process_window_profile'),
+  processWindowClose: () => call('process_window_close'),
   signalProcess: (id, pid, started, force) => call('process_signal', { id, pid, started, force }),
   portOpen: (id, guestPort) => call('port_open', { id, guestPort }),
   openForwardedPort: (id, guestPort) => call('open_forwarded_port', { id, guestPort }),
   portClose: (id, guestPort) => call('port_close', { id, guestPort }),
   setPortPinned: (id, guestPort, pinned) => call('set_port_pinned', { id, guestPort, pinned }),
   trayFit: height => call('tray_fit', { height }),
+  trayClose: () => call('tray_close'),
   trayOpenMain: () => call('tray_open_main'),
   trayOpenSettings: () => call('tray_open_settings'),
   trayOpenProfile: id => call('tray_open_profile', { id }),
@@ -338,18 +368,15 @@ const coreApi: CoreApi = {
   listExternalApps: () => call('list_external_apps'),
   connectExternalApp: (profileId, appId, guestPath = null) => call('connect_external_app', { profileId, appId, guestPath }),
   async openTerminal(id, cols, rows, onEvent, slot) {
-    const events = new Channel<TerminalEvent>()
-    events.onmessage = onEvent
+    const events = byteStream<TerminalEvent>(data => onEvent({ kind: 'output', data: new Uint8Array(data) }), onEvent)
     const { terminal, away } = await call<{ terminal: number; away: boolean }>('terminal_open', { id, slot, cols, rows, events })
-    return {
-      away,
-      handle: {
-        write: data => call('terminal_write', { terminal, data }),
-        drawn: bytes => call('terminal_drawn', { terminal, bytes }),
-        resize: (c, r) => call('terminal_resize', { terminal, cols: c, rows: r }),
-        close: () => call('terminal_close', { terminal }),
-      },
+    const handle = {
+      write: (data: string) => call<void>('terminal_write', { terminal, data }),
+      drawn: (bytes: number) => call<void>('terminal_drawn', { terminal, bytes }),
+      resize: (cols: number, rows: number) => call<void>('terminal_resize', { terminal, cols, rows }),
+      close: () => call<void>('terminal_close', { terminal }),
     }
+    return { away, handle }
   },
   terminalType: (id, text) => call('terminal_type', { id, text }),
   terminalGreeting: (id, text, slot) => call('terminal_greeting', { id, slot, text }),
@@ -362,14 +389,9 @@ const coreApi: CoreApi = {
   ...coreHostApi(call, subscribe),
 }
 
-/** Builds that carry sample data (dev server and `VITE_PREVIEW=1`); dropped in release. */
 const SAMPLES = import.meta.env.DEV || import.meta.env.VITE_PREVIEW === '1'
-/** In the app the core, unless this is a review build; in a browser the samples. */
 const USE_CORE = !SAMPLES || (isTauri() && import.meta.env.VITE_PREVIEW !== '1')
-/** A review build in the app still sizes its own menu bar window via the core. */
-const OWN_WINDOW: Partial<CoreApi> = isTauri() ? { trayFit: coreApi.trayFit } : {}
-
+const OWN_WINDOW: Partial<CoreApi> = isTauri() ? { trayFit: coreApi.trayFit, trayClose: coreApi.trayClose } : {}
 /** True when running inside the real Tauri desktop app (not browser preview). */
 export const isDesktopCore = USE_CORE
-
 export const api: CoreApi = USE_CORE ? coreApi : { ...(await import('./api-preview')).previewApi, ...OWN_WINDOW }

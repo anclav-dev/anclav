@@ -6,6 +6,15 @@ use serde_json::{Value, json};
 
 use super::*;
 
+/// The status of the four targets every install writes (the others need
+/// their browser here).
+fn core_status(home: &Path, data: &Path) -> Vec<BrowserHostStatus> {
+    status_in(home, data)
+        .into_iter()
+        .filter(|s| TARGETS.iter().any(|t| t.id == s.id && t.always))
+        .collect()
+}
+
 #[test]
 fn manifest_install_and_uninstall_work_in_temp_dirs_and_reject_wildcards() {
     for bad in [
@@ -43,7 +52,7 @@ fn manifest_install_and_uninstall_work_in_temp_dirs_and_reject_wildcards() {
     let valid_chrome = "abcdefghijklmnopabcdefghijklmnop";
     validate_chrome_id(valid_chrome).unwrap();
     validate_chrome_id(DEFAULT_CHROME_ID).unwrap();
-    validate_firefox_id(DEFAULT_FIREFOX_ID).unwrap();
+    validate_firefox_id("transfer@anclav.dev").unwrap();
     validate_firefox_id("{12345678-1234-1234-1234-1234567890ab}").unwrap();
 
     let tmp = tempfile::tempdir().unwrap();
@@ -65,7 +74,9 @@ fn manifest_install_and_uninstall_work_in_temp_dirs_and_reject_wildcards() {
     let ff_json: Value = serde_json::from_str(&fs::read_to_string(&ff_only.manifests[0]).unwrap()).unwrap();
     assert_eq!(ff_json["name"], json!(HOST_NAME));
     assert_eq!(ff_json["type"], json!("stdio"));
-    assert_eq!(ff_json["allowed_extensions"], json!([DEFAULT_FIREFOX_ID]));
+    let own = firefox_addon_id(&data).unwrap();
+    assert_eq!(ff_json["allowed_extensions"], json!([own]));
+    assert_ne!(own, "transfer@anclav.dev", "never a fixed id anyone could claim");
     assert!(ff_json.get("allowed_origins").is_none());
 
     // With --chrome-id: Chrome, Brave, Chromium and Firefox manifests are installed.
@@ -86,8 +97,10 @@ fn manifest_install_and_uninstall_work_in_temp_dirs_and_reject_wildcards() {
         assert!(!text.contains("\"*\""), "never allow wildcard origins");
         let parsed: Value = serde_json::from_str(&text).unwrap();
         assert_eq!(parsed["path"], json!(both.wrapper.to_str().unwrap()));
+        // The id asked for, and the one anclav's own copy carries.
+        let ours = [valid_chrome, DEFAULT_CHROME_ID].map(|i| format!("chrome-extension://{i}/"));
         if let Some(origins) = parsed.get("allowed_origins") {
-            assert_eq!(origins, &json!([format!("chrome-extension://{valid_chrome}/")]));
+            assert_eq!(origins, &json!(ours));
         }
     }
 
@@ -119,7 +132,7 @@ fn install_replaces_symlinks_without_following_and_owned_manifests_respects_cust
     fs::create_dir_all(&data_a).unwrap();
     symlink(&sentinel_wrapper, data_a.join(WRAPPER_FILE)).unwrap();
 
-    let ff_dir = home.join(TARGETS.last().unwrap().rel_dir);
+    let ff_dir = home.join(TARGETS[3].rel_dir);
     fs::create_dir_all(&ff_dir).unwrap();
     let ff_manifest = ff_dir.join(MANIFEST_FILE);
     symlink(&sentinel_manifest, &ff_manifest).unwrap();
@@ -163,7 +176,7 @@ fn status_in_reports_none_firefox_only_and_all_installed() {
     fs::write(&fake_bin, "#!/bin/sh\n").unwrap();
 
     // None installed.
-    let empty = status_in(&home, &data);
+    let empty = core_status(&home, &data);
     assert_eq!(empty.len(), 4);
     assert_eq!(
         empty.iter().map(|s| s.id).collect::<Vec<_>>(),
@@ -181,7 +194,7 @@ fn status_in_reports_none_firefox_only_and_all_installed() {
 
     // Firefox-only installed.
     install_in(&home, &data, &fake_bin, None, None).unwrap();
-    let ff_only = status_in(&home, &data);
+    let ff_only = core_status(&home, &data);
     for s in &ff_only {
         match s.kind {
             BrowserKind::Chrome => {
@@ -192,7 +205,7 @@ fn status_in_reports_none_firefox_only_and_all_installed() {
             BrowserKind::Firefox => {
                 assert!(s.installed);
                 assert!(s.valid_wrapper);
-                assert_eq!(s.allowed_id.as_deref(), Some(DEFAULT_FIREFOX_ID));
+                assert_eq!(s.allowed_id, Some(firefox_addon_id(&data).unwrap()));
             }
         }
     }
@@ -201,7 +214,7 @@ fn status_in_reports_none_firefox_only_and_all_installed() {
     let chrome_id = "abcdefghijklmnopabcdefghijklmnop";
     let custom_ff = "{12345678-1234-1234-1234-1234567890ab}";
     install_in(&home, &data, &fake_bin, Some(chrome_id), Some(custom_ff)).unwrap();
-    let all = status_in(&home, &data);
+    let all = core_status(&home, &data);
     for s in &all {
         assert!(s.installed, "browser {} should be installed", s.id);
         assert!(s.valid_wrapper, "browser {} wrapper should be valid", s.id);
@@ -226,7 +239,7 @@ fn status_in_detects_stale_wrapper_and_handles_malformed_manifest() {
     let report = install_in(&home, &data_a, &fake_bin, Some(chrome_id), None).unwrap();
 
     // Checking status against a different data_dir treats the manifest wrapper path as stale.
-    let stale_other = status_in(&home, &data_b);
+    let stale_other = core_status(&home, &data_b);
     for s in &stale_other {
         assert!(s.installed);
         assert!(!s.valid_wrapper);
@@ -234,15 +247,15 @@ fn status_in_detects_stale_wrapper_and_handles_malformed_manifest() {
 
     // Removing execute permission on the wrapper invalidates valid_wrapper.
     fs::set_permissions(&report.wrapper, fs::Permissions::from_mode(0o600)).unwrap();
-    let non_exec = status_in(&home, &data_a);
+    let non_exec = core_status(&home, &data_a);
     assert!(non_exec.iter().all(|s| s.installed && !s.valid_wrapper));
 
     // Restoring execute bit makes it valid again; removing the wrapper invalidates it.
     fs::set_permissions(&report.wrapper, fs::Permissions::from_mode(0o700)).unwrap();
-    assert!(status_in(&home, &data_a).iter().all(|s| s.valid_wrapper));
+    assert!(core_status(&home, &data_a).iter().all(|s| s.valid_wrapper));
     fs::remove_file(&report.wrapper).unwrap();
     assert!(
-        status_in(&home, &data_a)
+        core_status(&home, &data_a)
             .iter()
             .all(|s| s.installed && !s.valid_wrapper)
     );
@@ -252,7 +265,7 @@ fn status_in_detects_stale_wrapper_and_handles_malformed_manifest() {
     let chrome_manifest = home.join(TARGETS[0].rel_dir).join(MANIFEST_FILE);
     fs::write(&chrome_manifest, "{not valid json").unwrap();
 
-    let after_corrupt = status_in(&home, &data_a);
+    let after_corrupt = core_status(&home, &data_a);
     let chrome = &after_corrupt[0];
     assert_eq!(chrome.id, "chrome");
     assert!(chrome.installed);
@@ -263,7 +276,10 @@ fn status_in_detects_stale_wrapper_and_handles_malformed_manifest() {
     assert!(after_corrupt[1].valid_wrapper);
     assert_eq!(after_corrupt[1].allowed_id.as_deref(), Some(chrome_id));
     assert!(after_corrupt[3].valid_wrapper);
-    assert_eq!(after_corrupt[3].allowed_id.as_deref(), Some(DEFAULT_FIREFOX_ID));
+    assert_eq!(
+        after_corrupt[3].allowed_id,
+        Some(firefox_addon_id(&data_a).unwrap())
+    );
 }
 
 #[test]
@@ -286,7 +302,7 @@ fn status_in_rejects_oversized_manifest_and_unsafe_wrapper_and_mismatched_host_f
         report.wrapper.display()
     );
     fs::write(&chrome_manifest, huge).unwrap();
-    let after_huge = status_in(&home, &data);
+    let after_huge = core_status(&home, &data);
     assert!(after_huge[0].installed);
     assert!(!after_huge[0].valid_wrapper);
     assert!(after_huge[0].allowed_id.is_none());
@@ -316,20 +332,20 @@ fn status_in_rejects_oversized_manifest_and_unsafe_wrapper_and_mismatched_host_f
         .to_string(),
     )
     .unwrap();
-    let after_mismatch = status_in(&home, &data);
+    let after_mismatch = core_status(&home, &data);
     assert!(after_mismatch[1].installed && !after_mismatch[1].valid_wrapper);
     assert!(after_mismatch[2].installed && !after_mismatch[2].valid_wrapper);
     assert!(after_mismatch[3].valid_wrapper);
 
     // 3. Non-owner-executable (0o601) and world-writable (0o777) wrappers are rejected.
     fs::set_permissions(&report.wrapper, fs::Permissions::from_mode(0o601)).unwrap();
-    assert!(!status_in(&home, &data)[3].valid_wrapper);
+    assert!(!core_status(&home, &data)[3].valid_wrapper);
 
     fs::set_permissions(&report.wrapper, fs::Permissions::from_mode(0o777)).unwrap();
-    assert!(!status_in(&home, &data)[3].valid_wrapper);
+    assert!(!core_status(&home, &data)[3].valid_wrapper);
 
     fs::set_permissions(&report.wrapper, fs::Permissions::from_mode(0o750)).unwrap();
-    assert!(status_in(&home, &data)[3].valid_wrapper);
+    assert!(core_status(&home, &data)[3].valid_wrapper);
 
     // 4. Symlink wrapper is rejected even when targeting an executable 0o700 file.
     let real_target = tmp.path().join("real-wrapper");
@@ -337,11 +353,45 @@ fn status_in_rejects_oversized_manifest_and_unsafe_wrapper_and_mismatched_host_f
     fs::set_permissions(&real_target, fs::Permissions::from_mode(0o700)).unwrap();
     fs::remove_file(&report.wrapper).unwrap();
     symlink(&real_target, &report.wrapper).unwrap();
-    assert!(!status_in(&home, &data)[3].valid_wrapper);
+    assert!(!core_status(&home, &data)[3].valid_wrapper);
 
     // 5. Directory at wrapper path is rejected.
     fs::remove_file(&report.wrapper).unwrap();
     fs::create_dir(&report.wrapper).unwrap();
     fs::set_permissions(&report.wrapper, fs::Permissions::from_mode(0o700)).unwrap();
-    assert!(!status_in(&home, &data)[3].valid_wrapper);
+    assert!(!core_status(&home, &data)[3].valid_wrapper);
+}
+
+#[test]
+fn the_wrapper_names_its_command_line_and_is_rewritten_or_removed_only_when_installed() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data = tmp.path().join("data");
+    let home = tmp.path().join("home");
+    fs::create_dir_all(&home).unwrap();
+    let old_exe = tmp.path().join("it's old/anclav");
+    let new_exe = tmp.path().join("new/anclav");
+    for exe in [&old_exe, &new_exe] {
+        fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        fs::write(exe, "bin").unwrap();
+    }
+
+    assert_eq!(wrapper_target(&data), None);
+    assert!(!rewrite_wrapper(&data, &new_exe).unwrap(), "nothing installed");
+    assert!(!data.join(WRAPPER_FILE).exists());
+
+    install_in(&home, &data, &old_exe, None, None).unwrap();
+    assert_eq!(wrapper_target(&data), Some(old_exe.canonicalize().unwrap()));
+    assert!(rewrite_wrapper(&data, &new_exe).unwrap());
+    assert_eq!(wrapper_target(&data), Some(new_exe.canonicalize().unwrap()));
+    let mode = fs::metadata(data.join(WRAPPER_FILE))
+        .unwrap()
+        .permissions()
+        .mode()
+        & 0o777;
+    assert_eq!(mode, WRAPPER_MODE);
+
+    fs::write(data.join(WRAPPER_FILE), "#!/bin/sh\nexec my-own-host\n").unwrap();
+    assert_eq!(wrapper_target(&data), None, "not one anclav wrote");
+    assert!(remove_wrapper(&data).unwrap());
+    assert!(!remove_wrapper(&data).unwrap());
 }

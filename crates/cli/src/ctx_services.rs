@@ -104,7 +104,11 @@ impl Ctx {
     /// Checks exit reachability through the profile's effective fail-closed entry hop (ADR 0029).
     pub fn check_reach(&self, id: &ProfileId) -> Result<ExitReach, AppError> {
         let profile = self.profile_service().get(id)?;
-        let default_entry = self.settings.load().unwrap_or_default().default_entry;
+        let default_entry = self
+            .settings
+            .load()
+            .map_err(|e| AppError::at("read the settings", e))?
+            .default_entry;
         let ssh_sock = self.layout.run(id).join(anclav_vmm_protocol::ENTRY_SSH_SOCKET);
         if profile.location.is_local() {
             self.prepare_secrets();
@@ -143,6 +147,7 @@ impl Ctx {
             runtime: &self.runtime,
             cache: Some(&self.harness_cache),
             downloader: Some(&self.harness_downloader),
+            default_entry: self.settings.load().ok().map(|s| s.default_entry),
         }
     }
 
@@ -186,12 +191,23 @@ impl Ctx {
     }
 
     /// SSH entry tunnel launcher for profiles whose effective entry is an SSH server (ADR 0029).
+    /// Running machines' links that reach server `id` (or go through it) go
+    /// its new way now; its old way's connections end (ADR 0034).
+    pub(crate) fn relink_server(&self, id: &anclav_domain::ServerId) {
+        if let Err(e) = anclav_app::EntryTunnel::relink(&self.entry_tunnel(), id) {
+            eprintln!(
+                "warning: a running machine reaching {id} reaches nothing until it is started again: {e}"
+            );
+        }
+    }
+
     pub fn entry_tunnel(&self) -> SshEntryTunnel<FsServers, Arc<Vault>> {
         let layout = self.layout.clone();
         SshEntryTunnel::new(
             Arc::clone(&self.remote),
             self.servers.clone(),
             Arc::clone(&self.vault),
+            self.layout.runs(),
             move |id| layout.run(id),
         )
     }
@@ -212,7 +228,21 @@ impl Ctx {
 
     /// Starts a machine; its exit's secrets are made ready first when needed.
     pub fn start(&self, id: &ProfileId) -> Result<StartOutcome> {
-        let default_entry = self.settings.load().unwrap_or_default().default_entry;
+        self.boot(id, false)
+    }
+
+    /// Stops a running machine (its projects synced first) and starts it again.
+    pub fn restart(&self, id: &ProfileId) -> Result<StartOutcome> {
+        self.boot(id, true)
+    }
+
+    fn boot(&self, id: &ProfileId, restart: bool) -> Result<StartOutcome> {
+        // Never the defaults: they have no entry hop (W24-01).
+        let default_entry = self
+            .settings
+            .load()
+            .map_err(anyhow::Error::from_boxed)?
+            .default_entry;
         let needs_secrets = self.profiles.load(id).ok().flatten().is_none_or(|p| {
             p.vault_id.is_some()
                 || p.encrypted
@@ -227,9 +257,12 @@ impl Ctx {
         let layout = self.layout.clone();
         let provider = move |profile: &Profile| crate::host_build::plan_for_profile(&layout, profile);
         let tunnel = self.entry_tunnel();
-        let outcome = self
-            .machines()
-            .start_with_host_build(id, &default_entry, &tunnel, Some(&provider))?;
+        let machines = self.machines();
+        let outcome = if restart {
+            machines.restart_with_host_build(id, &default_entry, &tunnel, Some(&provider))?
+        } else {
+            machines.start_with_host_build(id, &default_entry, &tunnel, Some(&provider))?
+        };
         self.sync_server_autostart(id, true);
         Ok(outcome)
     }
@@ -284,15 +317,16 @@ impl Ctx {
     }
 
     /// Clones a stopped local profile (APFS `CoW` or fresh encrypted container) with a fresh identity.
-    pub fn clone_profile(&self, src_id: &ProfileId, name: Option<&str>) -> Result<Profile> {
+    pub fn clone_profile(&self, src_id: &ProfileId, name: Option<&str>, accounts: bool) -> Result<Profile> {
         if let Ok(Some(profile)) = self.profiles.load(src_id)
             && profile.encrypted
         {
             self.prepare_secrets();
         }
-        Ok(self.profile_service().clone_local_profile(
+        Ok(self.profile_service().clone_with_accounts(
             src_id,
             name,
+            accounts,
             &self.runtime,
             &self.disks,
             self.local_crypt.as_ref(),
@@ -331,29 +365,6 @@ impl Ctx {
         self.ssh
             .login(profile, &self.runtime, &self.keys)
             .map_err(anyhow::Error::from_boxed)
-    }
-
-    /// Rewrites Anclav's managed `ssh_config` entries file when the user has enabled
-    /// SSH config integration in Settings. Best-effort; never touches `~/.ssh/config`.
-    pub fn refresh_ssh_config_if_enabled(&self) {
-        if !self.settings.load().is_ok_and(|s| s.ssh_config) {
-            return;
-        }
-        let Ok(profiles) = self.profile_service().list() else {
-            return;
-        };
-        let mut logins = Vec::new();
-        for profile in &profiles {
-            if let Ok(entry) = self.ssh.login(profile, &self.runtime, &self.keys) {
-                logins.push((profile.id.clone(), entry));
-            }
-        }
-        let entries = anclav_ssh::HostEntries {
-            path: self.layout.ssh_entries(),
-        };
-        if let Err(err) = entries.write(&logins) {
-            eprintln!("anclav: ssh config entries not refreshed: {err}");
-        }
     }
 
     /// Stops (if running) and deletes any expired disposable profiles left by

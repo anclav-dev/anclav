@@ -3,6 +3,8 @@
 
 #[path = "ctx_services.rs"]
 mod services;
+#[path = "ctx_ssh_config.rs"]
+mod ssh_config;
 
 use std::cell::Cell;
 use std::path::PathBuf;
@@ -15,9 +17,9 @@ use anclav_remote::{LocalParts, RemoteMachines, SshRemote};
 use anclav_runtime_krun::{HostLimits, KrunRuntime};
 use anclav_ssh::Ssh;
 use anclav_store_fs::{
-    FsBundles, FsDisks, FsEvents, FsFolderStore, FsHarnessCache, FsHostBuildTrustStore, FsImages, FsKeys,
-    FsProfiles, FsProxyStore, FsServerAutoStartStore, FsServers, FsSettings, FsSnapshots, FsTemplateStore,
-    HdiutilLocalCrypt, Layout, ProgramDirs, Vault,
+    AppImageRun, FsBundles, FsDisks, FsEvents, FsFolderStore, FsHarnessCache, FsHostBuildTrustStore,
+    FsImages, FsKeys, FsProfiles, FsProxyStore, FsServerAutoStartStore, FsServers, FsSettings, FsSnapshots,
+    FsTemplateStore, HdiutilLocalCrypt, Layout, Vault,
 };
 use anyhow::{Context, Result};
 
@@ -56,8 +58,10 @@ pub struct Ctx {
     pub ssh: Ssh,
     pub layout: Layout,
     vmm: PathBuf,
-    srv_run: PathBuf,
     secrets_ready: Cell<bool>,
+    /// This binary's only path is gone when the run ends (an `AppImage`'s mount
+    /// with no launcher that stays): nothing that outlives the run may name it.
+    pub(crate) cli_temporary: bool,
 }
 
 /// Builds the local `KrunRuntime` with an exit hook that locks a stopped
@@ -127,16 +131,36 @@ impl Ctx {
         if let Err(e) = anclav_store_fs::exclude_from_backups(&layout) {
             eprintln!("warning: could not keep the images and disks out of backups: {e}");
         }
-        // ssh runs this binary again as its ProxyCommand (`anclav proxy <socket>`).
+        // ssh runs this binary again as its ProxyCommand (`anclav proxy <socket>`),
+        // by a path that outlives this run (an AppImage's mount does not).
         let exe = canonical_exe(std::env::current_exe().context("locate this binary")?);
         let vmm = vmm_path_for(&exe);
-        Ok(Self::from_parts(layout, vault, vmm, exe))
+        let cli = anclav_store_fs::stable_cli(&layout, &exe, &AppImageRun::from_env());
+        let mut ctx = Self::from_parts(layout, vault, vmm, &exe, cli.path().to_path_buf());
+        ctx.cli_temporary = cli.temporary().is_some();
+        // SSH exits kept from before an exit named its server learn it, once
+        // (ADR 0034); a start finds an unnamed one by itself too.
+        if let Err(e) = anclav_store_fs::run_once(&ctx.layout, anclav_app::SSH_EXIT_SERVERS_CHANGE, || {
+            ctx.servers_service().link_ssh_exits().map(|_| ())
+        }) {
+            eprintln!("warning: could not link SSH exits to their servers: {e}");
+        }
+        Ok(ctx)
     }
 
-    pub(crate) fn from_parts(layout: Layout, vault: Vault, vmm: PathBuf, cli: PathBuf) -> Self {
+    /// `exe` is this binary (its parts beside it); `cli` the path other programs
+    /// run it by later.
+    pub(crate) fn from_parts(
+        layout: Layout,
+        vault: Vault,
+        vmm: PathBuf,
+        exe: &std::path::Path,
+        cli: PathBuf,
+    ) -> Self {
         let homes = layout.clone();
         let servers = FsServers::new(layout.clone());
         let pinned = servers.clone();
+        let tor_state = servers.clone();
         let local_crypt = Arc::new(HdiutilLocalCrypt::new(layout.clone()));
         let local = local_runtime(vmm.clone(), &layout, Arc::clone(&local_crypt));
         let person = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
@@ -144,20 +168,26 @@ impl Ctx {
         // Short `/tmp/anclav-<uid>-<hash>` dir keeps macOS `ControlPath` + 17-char
         // OpenSSH temp suffix under the 104-byte `sun_path` limit for any username.
         let srv_run = anclav_remote::short_run_dir(&srv_scope).unwrap_or_else(|_| srv_scope.clone());
-        let remote = Arc::new(SshRemote::new(cli.clone(), srv_run.clone(), person, move |id| {
-            pinned.known_hosts(id)
-        }));
         let vault = Arc::new(vault);
+        let remote = Arc::new(
+            SshRemote::new(cli.clone(), srv_run.clone(), person, move |id| {
+                pinned.known_hosts(id)
+            })
+            .with_tor_state(move |id| tor_state.tor_state(id))
+            .with_servers(servers.clone(), Arc::clone(&vault)),
+        );
         let on_servers = RemoteMachines::new(
             Arc::clone(&remote),
             FsProfiles::new(layout.clone()),
             servers.clone(),
             Arc::clone(&vault),
-            srv_run.clone(),
+            srv_run,
             local.guest_protocol(),
         )
-        .with_state_root(srv_scope);
-        let parts = LocalParts::new(parts_dir(&cli));
+        .with_state_root(srv_scope)
+        .with_parts(LocalParts::new(parts_dir(exe)));
+        let on_servers = with_owner(on_servers, &layout);
+        let parts = LocalParts::new(parts_dir(exe));
         Self {
             profiles: FsProfiles::new(layout.clone()),
             bundles: FsBundles::new(layout.clone()),
@@ -188,29 +218,9 @@ impl Ctx {
             ssh: Ssh::new(cli, move |id| homes.known_hosts(id)),
             layout,
             vmm,
-            srv_run,
             secrets_ready: Cell::new(false),
+            cli_temporary: false,
         }
-    }
-
-    fn rewire_remote(&mut self, vault: Arc<Vault>) {
-        let srv_scope = self.layout.runs().join("srv");
-        let local = local_runtime(self.vmm.clone(), &self.layout, Arc::clone(&self.local_crypt));
-        let on_servers = RemoteMachines::new(
-            Arc::clone(&self.remote),
-            FsProfiles::new(self.layout.clone()),
-            self.servers.clone(),
-            vault,
-            self.srv_run.clone(),
-            local.guest_protocol(),
-        )
-        .with_state_root(srv_scope);
-        self.disks = ByLocation::new(
-            FsDisks::new(self.layout.clone()),
-            on_servers.clone(),
-            FsProfiles::new(self.layout.clone()),
-        );
-        self.runtime = ByLocation::new(local, on_servers, FsProfiles::new(self.layout.clone()));
     }
 
     pub fn vmm_path(&self) -> &std::path::Path {
@@ -257,22 +267,10 @@ impl Ctx {
 
     /// Gives this data directory secret store items of its own, copying `keys`,
     /// `server_ids`, and `proxy_ids` secrets to the new scope.
-    pub fn new_scope(
-        &mut self,
-        keys: &[VaultId],
-        server_ids: &[ServerId],
-        proxy_ids: &[ProxyId],
-    ) -> Result<()> {
-        let scratch = Vault::for_tests(&self.layout, ProgramDirs::only(Vec::new()));
-        self.rewire_remote(Arc::new(scratch));
-        let res = match Arc::get_mut(&mut self.vault) {
-            Some(vault) => vault
-                .new_scope(&self.layout, keys, server_ids, proxy_ids)
-                .map_err(anyhow::Error::from_boxed),
-            None => Err(anyhow::anyhow!("vault is still in use")),
-        };
-        self.rewire_remote(Arc::clone(&self.vault));
-        res
+    pub fn new_scope(&self, keys: &[VaultId], server_ids: &[ServerId], proxy_ids: &[ProxyId]) -> Result<()> {
+        self.vault
+            .new_scope(&self.layout, keys, server_ids, proxy_ids)
+            .map_err(anyhow::Error::from_boxed)
     }
 
     #[cfg(test)]
@@ -283,11 +281,21 @@ impl Ctx {
     #[cfg(test)]
     pub(crate) fn for_tests(dir: &std::path::Path) -> Self {
         let layout = Layout::new(dir);
-        let vault = Vault::for_tests(&layout, ProgramDirs::only(Vec::new()));
+        let vault = Vault::for_tests(&layout, anclav_store_fs::ProgramDirs::only(Vec::new()));
         let vmm = dir.join(VMM_BINARY);
         let cli = dir.join("anclav");
         let _ = std::fs::write(&cli, "");
-        Self::from_parts(layout, vault, vmm, cli)
+        let exe = cli.clone();
+        Self::from_parts(layout, vault, vmm, &exe, cli)
+    }
+}
+
+/// Names this install to the servers (ADR 0019). A secret that cannot be read
+/// sends nothing to any server and says why, never "no owner".
+fn with_owner<P, S, K>(machines: RemoteMachines<P, S, K>, layout: &Layout) -> RemoteMachines<P, S, K> {
+    match anclav_store_fs::server_owner_secret(layout.home()) {
+        Ok(secret) => machines.with_owner(secret),
+        Err(e) => machines.with_owner_unreadable(&e.to_string()),
     }
 }
 

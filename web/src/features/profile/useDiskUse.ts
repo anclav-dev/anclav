@@ -6,15 +6,16 @@ import { useEffect, useState } from 'react'
 
 import { api } from '~/shared/api'
 
-export function useDiskUse(id: string, running: boolean): number | null {
+export function useDiskUse(id: string, running: boolean, enabled = true): number | null {
   const [found, setFound] = useState<{ id: string; bytes: number | null } | null>(null)
   useEffect(() => {
+    if (!enabled) return
     let live = true
     api.diskUse(id).then(
       bytes => { if (live) setFound({ id, bytes }) },
       () => { /* the next start or stop asks again */ },
     )
     return () => { live = false }
-  }, [id, running])
-  return found?.id === id ? found.bytes : null
+  }, [id, running, enabled])
+  return enabled && found?.id === id ? found.bytes : null
 }

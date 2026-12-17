@@ -123,7 +123,13 @@ fn removing_it_from_a_running_machine_closes_it_and_deletes_its_data_when_asked(
     browser.set_installed(&p.id, false, false).unwrap();
     assert!(runtime.files.borrow().files.contains_key(DATA), "kept");
     browser.set_installed(&p.id, true, false).unwrap();
-    runtime.set_browser(Some(BrowserStatus::Running { opened: 0, run: 1 }));
+    runtime.set_browser(Some(BrowserStatus::Running {
+        opened: 0,
+        run: 1,
+        limited: false,
+        dialog: false,
+        tabs: 0,
+    }));
     let off = browser.set_installed(&p.id, false, true).unwrap();
     assert!(!off.has_browser());
     assert_eq!(runtime.last_browser(&p.id), Some(BrowserRequest::Close));

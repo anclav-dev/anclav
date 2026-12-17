@@ -3,13 +3,15 @@
 import { useEffect, useRef, useState } from 'react'
 
 import {
-  api, errorMessage, type BrowserOs, type CpuModelOption, type DrawnDevice,
-  type PickedWireGuardView, type ProfileSummary, type ProfileTemplateView, type Resources,
-  type SavedProxyView, type ServerMode, type ServerView, type Sizes,
+  api, CoreError, errorMessage, type BrowserOs, type CpuModelOption, type DrawnDevice,
+  type PickedWireGuardView, type ProfileSummary, type ProfileTemplateView, type ProxyProtocolChoice,
+  type Resources, type SavedProxyView, type ServerMode, type ServerView, type Sizes,
 } from '~/shared/api'
 import { t } from '~/shared/i18n'
 import { refreshProfiles } from '~/shared/profiles-store'
-import { buildSshExitInput, emptySshExitForm, isSshExitFormValid, type SshExitFormState } from '~/shared/ssh-exit-form'
+import {
+  buildSshExitInput, emptySshExitForm, isExpiredKeyPick, isSshExitFormValid, withoutKeyPick, type SshExitFormState,
+} from '~/shared/ssh-exit-form'
 import { readStored, STORAGE_KEYS } from '~/shared/storage'
 import { showError } from '~/shared/ui/error-toast'
 
@@ -19,8 +21,8 @@ import {
   type NewProfileDraft, type Place, type QuickPresetId,
 } from './new-profile-model'
 import {
-  isNetworkSubmitError, launchCreatedProfile, NetworkStepError, postCreateView, submitNewProfile,
-  type CreatedProfileMeta,
+  isNetworkSubmitError, launchCreatedProfile, NetworkStepError, postCreateView, SubmitCancelledError,
+  submitNewProfile, type CreatedProfileMeta,
 } from './new-profile-submit'
 
 export type NewProfileImageState = 'missing' | 'outdated' | 'noBrowser' | 'ready'
@@ -123,6 +125,7 @@ export function useNewProfileForm(
   const [folder, setFolder] = useState('')
   const [exitChoice, setExitChoice] = useState<ExitChoice>('none')
   const [proxyLine, setProxyLine] = useState('')
+  const [proxyProtocol, setProxyProtocol] = useState<ProxyProtocolChoice>('auto')
   const [proxyError, setProxyError] = useState('')
   const [pickedWg, setPickedWg] = useState<PickedWireGuardView | null>(null)
   const [sshForm, setSshForm] = useState<SshExitFormState>(() => emptySshExitForm())
@@ -138,29 +141,30 @@ export function useNewProfileForm(
   const [cpuKey, setCpuKey] = useState<string | null>(null)
   const [encryptDisk, setEncryptDisk] = useState(false)
   const [directHostOptIn, setDirectHostOptIn] = useState(false)
+  // What the server picked cannot do for this profile, shown beside it.
+  const [serverError, setServerError] = useState<{ server: string; message: string } | null>(null)
   const [activePreset, setActivePreset] = useState<QuickPresetId | null>('ai-agent')
   const [activeTemplateId, setActiveTemplateId] = useState<string | null>(null)
   const [copyingProfile, setCopyingProfile] = useState(false)
   const [openSeq, setOpenSeq] = useState(0)
+  const sessionRef = useRef({ open, seq: 0 })
+  useEffect(() => {
+    sessionRef.current = { open, seq: sessionRef.current.seq + 1 }
+    return () => { sessionRef.current = { open: false, seq: sessionRef.current.seq + 1 } }
+  }, [open])
 
   const applyDraft = (draft: NewProfileDraft, presetId: QuickPresetId | null, tplId: string | null) => {
     const nextServer = draft.place === 'server' && draft.server ? draft.server : src.server
     setPlace(draft.place)
     if (draft.place === 'server' && draft.server) src.setServer(draft.server)
-    setEncryptDisk(draft.encryptDisk)
-    setExitChoice(draft.exitChoice)
-    setProxyLine(''); setProxyError(''); setPickedWg(null); setSshForm(emptySshExitForm())
-    setCustomResources(draft.resources)
-    setAgentsEnabled(draft.agentsEnabled)
+    setEncryptDisk(draft.encryptDisk); setExitChoice(draft.exitChoice)
+    setProxyLine(''); setProxyProtocol('auto'); setProxyError(''); setPickedWg(null); setSshForm(emptySshExitForm())
+    setCustomResources(draft.resources); setAgentsEnabled(draft.agentsEnabled)
     const draftDirect = isServerDirect(src.servers, draft.place, nextServer, false)
     setBrowserEnabled(!draftDirect && src.imageState !== null && src.imageState !== 'ready' ? false : draft.browserEnabled)
-    setBrowserOs(draft.browserMatchDevice ? 'linux' : draft.browserOs)
-    setBrowserMatchDevice(draft.browserMatchDevice)
-    setPersonaEnabled(draft.personaEnabled)
-    setVaultEnabled(draft.vaultEnabled)
-    setCpuKey(draft.cpuKey)
-    setActivePreset(presetId)
-    setActiveTemplateId(tplId)
+    setBrowserOs(draft.browserMatchDevice ? 'linux' : draft.browserOs); setBrowserMatchDevice(draft.browserMatchDevice)
+    setPersonaEnabled(draft.personaEnabled); setVaultEnabled(draft.vaultEnabled); setCpuKey(draft.cpuKey)
+    setActivePreset(presetId); setActiveTemplateId(tplId)
   }
 
   const [wasOpen, setWasOpen] = useState(open)
@@ -175,7 +179,7 @@ export function useNewProfileForm(
     } else {
       // Clear plaintext proxy/SSH credentials & pending WG state immediately on close
       // because the dialog stays mounted via `useLazyMount`.
-      setProxyLine(''); setProxyError(''); setPickedWg(null); setSshForm(emptySshExitForm())
+      setProxyLine(''); setProxyProtocol('auto'); setProxyError(''); setPickedWg(null); setSshForm(emptySshExitForm())
     }
   }
 
@@ -211,14 +215,16 @@ export function useNewProfileForm(
 
   return {
     name, setName, suggestedName, creating, creatingMode, creatingRef, setCreatingMode, place, changePlace, changeServer,
-    folder, setFolder, exitChoice, setExitChoice, proxyLine, setProxyLine, proxyError, setProxyError,
+    folder, setFolder, exitChoice, setExitChoice, proxyLine, setProxyLine, proxyProtocol, setProxyProtocol,
+    proxyError, setProxyError,
     pickedWg, setPickedWg, sshForm, setSshForm, customResources, setCustomResources,
     hardwareOpen, setHardwareOpen, modulesOpen, setModulesOpen, agentsEnabled, setAgentsEnabled,
     browserEnabled, setBrowserEnabled, browserOs, setBrowserOs,
     browserMatchDevice, setBrowserMatchDevice, personaEnabled, setPersonaEnabled,
     vaultEnabled, setVaultEnabled,
     cpuKey, setCpuKey, encryptDisk, setEncryptDisk, directHostOptIn, setDirectHostOptIn, activePreset, setActivePreset,
-    activeTemplateId, setActiveTemplateId, copyingProfile, setCopyingProfile, openSeq, applyDraft,
+    serverError: serverError?.server === src.server ? serverError.message : '', setServerError,
+    activeTemplateId, setActiveTemplateId, copyingProfile, setCopyingProfile, openSeq, sessionRef, applyDraft,
   }
 }
 
@@ -248,18 +254,22 @@ async function runCreateProfile(opts: NewProfileActionsOpts, browserPending: boo
   form.setCreatingMode(start ? 'start' : 'stopped')
   setError('')
   form.setProxyError('')
+  const submitSeq = form.sessionRef.current.seq
+  const isStale = () => !form.sessionRef.current.open || form.sessionRef.current.seq !== submitSeq
   try {
     const created = await submitNewProfile({
       name: form.name.trim() || form.suggestedName,
       drawn: src.drawn, resources, exitChoice: isDirect ? 'system' : form.exitChoice,
-      proxyLine: form.proxyLine, pickedWg: form.pickedWg, sshExit,
+      proxyLine: form.proxyLine, proxyProtocol: form.proxyProtocol, pickedWg: form.pickedWg, sshExit,
       place: form.place, server: src.server, runtimeMode, folder: form.folder,
       encrypted: isDirect ? false : encrypted,
       installBrowser: canInstallBrowser && form.browserEnabled,
       browserOs: form.browserOs, browserMatchDevice: form.browserMatchDevice,
       personaEnabled: isDirect ? false : form.personaEnabled, agentsEnabled: form.agentsEnabled,
       vaultEnabled: form.vaultEnabled, cpuKey: isDirect ? null : form.cpuKey,
+      shouldAbort: isStale,
     })
+    if (isStale()) return
     refreshProfiles()
     const canStart = form.place === 'server' || (src.imageState !== 'missing' && src.imageState !== 'outdated')
     const shouldStart = start && canStart
@@ -268,9 +278,16 @@ async function runCreateProfile(opts: NewProfileActionsOpts, browserPending: boo
     onCreated(created.id, { start: shouldStart, view, profile: created })
     if (shouldStart) launchCreatedProfile(created)
   } catch (e: unknown) {
+    if (e instanceof SubmitCancelledError || isStale()) return
     const msg = e instanceof NetworkStepError ? e.message : errorMessage(e)
-    if (isNetworkSubmitError(e)) form.setProxyError(msg)
-    else setError(msg)
+    if (isNetworkSubmitError(e)) {
+      form.setProxyError(msg)
+      if (e instanceof NetworkStepError && isExpiredKeyPick(e.original)) form.setSshForm(withoutKeyPick)
+    } else if (e instanceof CoreError && e.code === 'directHostUser') {
+      form.setServerError({ server: src.server, message: msg })
+    } else {
+      setError(msg)
+    }
   } finally {
     form.creatingRef.current = false
     form.setCreatingMode(null)

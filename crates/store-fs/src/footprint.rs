@@ -12,16 +12,24 @@ use std::path::{Path, PathBuf};
 use crate::backup::NEVER_INDEX;
 use crate::images::{CURRENT as IMAGES_CURRENT, MANIFEST as IMAGE_MANIFEST};
 use crate::layout::{IMAGE_DOWNLOADS, Layout, RUN_NAME_HEX};
+use crate::native_host::{CONTACTS_FILE, EXTENSION_COPY_DIR, FIREFOX_ID_FILE};
 use crate::profiles::PROFILE_FILE;
 
 /// The data directory's files Anclav writes, by name.
-const DATA_FILES: [&str; 25] = [
+const DATA_FILES: [&str; 35] = [
+    "data-format.json",
+    "data-format.lock",
     "settings.json",
+    "settings.json.damaged",
     "settings.lock",
     "secrets.lock",
     "vault-scope",
     "vault-scope.origin",
+    "server-owner",
+    "retired-ids",
     "vault.enc",
+    "vault.enc.next",
+    "vault.enc.next.damaged",
     "vault.lock",
     "servers.json",
     "servers.lock",
@@ -39,6 +47,9 @@ const DATA_FILES: [&str; 25] = [
     "app.log.1",
     "ssh_config",
     "native-host",
+    "cli",
+    FIREFOX_ID_FILE,
+    CONTACTS_FILE,
     ".backup-exclusions",
     FINDER_NOTES,
 ];
@@ -46,7 +57,7 @@ const DATA_FILES: [&str; 25] = [
 /// The data directory's folders Anclav makes, each ours only when all in it
 /// is what Anclav puts there (a folder of the person's of the same name, in
 /// a data directory shared with other things, is not).
-const DATA_FOLDERS: [(&str, Holds); 11] = [
+const DATA_FOLDERS: [(&str, Holds); 13] = [
     ("images", Holds::Images),
     ("cache", Holds::Cache),
     ("profiles", Holds::Profiles),
@@ -57,10 +68,12 @@ const DATA_FOLDERS: [(&str, Holds); 11] = [
         "browser-override",
         Holds::Files(&[".iso", ".json", ".part", ".tmp", ".making"]),
     ),
-    ("servers", Holds::Files(&[".known_hosts"])),
+    ("servers", Holds::Servers),
+    ("done", Holds::Files(&[crate::once::DONE])),
     ("terminal", Holds::Files(&[".command", ".greeting"])),
     ("vault", Holds::Files(&[".json", ".key"])),
     ("pending-transfers", Holds::Files(&[".enc", ".json", ".tmp"])),
+    (EXTENSION_COPY_DIR, Holds::Extension),
 ];
 
 /// What one of Anclav's folders holds.
@@ -77,7 +90,16 @@ enum Holds {
     RunDirs,
     /// Files with these endings.
     Files(&'static [&'static str]),
+    /// The servers' pinned host keys (`<id>.known_hosts`) and their Tor state
+    /// folders (`<id>.tor`).
+    Servers,
+    /// The browser extension as the person loads it: its files and folders.
+    Extension,
 }
+
+/// What the browser extension is made of, at its top.
+const EXTENSION_FOLDERS: [&str; 4] = ["_locales", "icons", "firefox", "fonts"];
+const EXTENSION_FILES: [&str; 5] = [".js", ".json", ".css", ".html", ".md"];
 
 /// An image being imported: `.<id>.importing`.
 const IMPORTING: &str = ".importing";
@@ -113,6 +135,14 @@ impl Holds {
                         && path.is_dir()
             }
             Self::Files(ends) => ends.iter().any(|e| name.ends_with(e)) && path.is_file(),
+            Self::Servers => {
+                (name.ends_with(".known_hosts") && path.is_file())
+                    || (path.extension().is_some_and(|e| e == "tor") && !path.is_symlink() && path.is_dir())
+            }
+            Self::Extension => {
+                (EXTENSION_FOLDERS.contains(&name.as_str()) && !path.is_symlink() && path.is_dir())
+                    || (EXTENSION_FILES.iter().any(|e| name.ends_with(e)) && path.is_file())
+            }
         }
     }
 

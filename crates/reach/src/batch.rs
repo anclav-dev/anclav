@@ -1,15 +1,16 @@
 //! Bounded-parallel reachability + exit IP/country/RTT check for batches of
-//! proxies, reusing [`anclav_net::locate::through`] with a concurrency cap of
+//! proxies, through the entry hop the caller resolved (ADR 0029), reusing
+//! [`anclav_net::locate::through_entry`] with a concurrency cap of
 //! [`MAX_PARALLEL`] and a per-proxy timeout of [`PROXY_CHECK_TIMEOUT`].
 
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use anclav_app::{AdapterError, ProxyBatchCheck};
+use anclav_app::{AdapterError, BootEntry, ProxyBatchCheck};
 use anclav_domain::{Exit, ProxyCheck};
 use tokio::sync::{Semaphore, mpsc};
 
-use crate::{ActiveExit, ThroughExit, net_exit, start_ssh_exit};
+use crate::{ActiveExit, ThroughExit, net_entry, net_exit, start_ssh_exit};
 
 /// Maximum number of proxies checked concurrently in one batch.
 pub const MAX_PARALLEL: usize = 8;
@@ -20,42 +21,50 @@ pub const PROXY_CHECK_TIMEOUT: Duration = Duration::from_secs(10);
 impl ProxyBatchCheck for ThroughExit {
     fn check_many(
         &self,
+        entry: &BootEntry,
         proxies: &[(String, Exit)],
         on_result: &mut dyn FnMut(String, ProxyCheck),
     ) -> Result<Vec<(String, ProxyCheck)>, AdapterError> {
-        check_proxies_with(proxies, anclav_net::ECHO, PROXY_CHECK_TIMEOUT, on_result)
+        check_proxies(entry, proxies, on_result)
     }
 }
 
-/// Checks each `(key, exit)` in bounded parallel (at most [`MAX_PARALLEL`] in
-/// flight), emitting each [`ProxyCheck`] via `on_result` as soon as it finishes,
-/// and returns all results in input order.
+/// Checks each `(key, exit)` through `entry` in bounded parallel (at most
+/// [`MAX_PARALLEL`] in flight), emitting each [`ProxyCheck`] via `on_result` as
+/// soon as it finishes, and returns all results in input order. Nothing reaches
+/// a proxy from this computer directly while `entry` is a hop.
 pub fn check_proxies(
+    entry: &BootEntry,
     proxies: &[(String, Exit)],
     on_result: &mut dyn FnMut(String, ProxyCheck),
 ) -> Result<Vec<(String, ProxyCheck)>, AdapterError> {
-    check_proxies_with(proxies, anclav_net::ECHO, PROXY_CHECK_TIMEOUT, on_result)
+    check_proxies_with(entry, proxies, (anclav_net::ECHO, PROXY_CHECK_TIMEOUT), on_result)
 }
 
 fn check_proxies_with(
+    entry: &BootEntry,
     proxies: &[(String, Exit)],
-    echo: anclav_net::Echo,
-    timeout: Duration,
+    (echo, timeout): (anclav_net::Echo, Duration),
     on_result: &mut dyn FnMut(String, ProxyCheck),
 ) -> Result<Vec<(String, ProxyCheck)>, AdapterError> {
     if proxies.is_empty() {
         return Ok(Vec::new());
     }
+    let entry = Arc::new(net_entry(entry)?);
     let items: Vec<(String, Exit)> = proxies.to_vec();
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
-    let ordered = runtime.block_on(run_batch(items, echo, timeout, on_result));
+    let ordered = runtime.block_on(run_batch(entry, items, (echo, timeout), on_result));
     Ok(ordered)
 }
 
-async fn open_batch_exit(exit: Exit) -> Result<ActiveExit, anclav_net::Why> {
+async fn open_batch_exit(entry: &anclav_net::Entry, exit: Exit) -> Result<ActiveExit, anclav_net::Why> {
     if let Exit::Ssh(ssh) = exit {
+        // The tunnel itself goes from this computer: never while an entry hop is on.
+        if !entry.is_direct() {
+            return Err(anclav_net::Why::IncompatibleEntry);
+        }
         return tokio::task::spawn_blocking(move || start_ssh_exit(&ssh))
             .await
             .map_err(|_| anclav_net::Why::ProxyUnreachable)?
@@ -68,9 +77,9 @@ async fn open_batch_exit(exit: Exit) -> Result<ActiveExit, anclav_net::Why> {
 }
 
 async fn run_batch(
+    entry: Arc<anclav_net::Entry>,
     proxies: Vec<(String, Exit)>,
-    echo: anclav_net::Echo,
-    timeout: Duration,
+    (echo, timeout): (anclav_net::Echo, Duration),
     on_result: &mut dyn FnMut(String, ProxyCheck),
 ) -> Vec<(String, ProxyCheck)> {
     let total = proxies.len();
@@ -80,12 +89,13 @@ async fn run_batch(
     for (idx, (key, exit)) in proxies.into_iter().enumerate() {
         let sem = Arc::clone(&sem);
         let tx = tx.clone();
+        let entry = Arc::clone(&entry);
         tokio::spawn(async move {
             let Ok(_permit) = sem.acquire_owned().await else {
                 return;
             };
-            let check = match open_batch_exit(exit).await {
-                Ok(active) => check_one(&active.exit, &echo, timeout).await,
+            let check = match open_batch_exit(&entry, exit).await {
+                Ok(active) => check_one(&entry, &active.exit, &echo, timeout).await,
                 Err(why) => ProxyCheck {
                     ip: None,
                     country: None,
@@ -108,9 +118,14 @@ async fn run_batch(
     slots.into_iter().flatten().collect()
 }
 
-async fn check_one(exit: &anclav_net::Exit, echo: &anclav_net::Echo, timeout: Duration) -> ProxyCheck {
+async fn check_one(
+    entry: &anclav_net::Entry,
+    exit: &anclav_net::Exit,
+    echo: &anclav_net::Echo,
+    timeout: Duration,
+) -> ProxyCheck {
     let start = Instant::now();
-    let res = tokio::time::timeout(timeout, anclav_net::locate::through(exit, echo)).await;
+    let res = tokio::time::timeout(timeout, anclav_net::locate::through_entry(entry, exit, echo)).await;
     let rtt_ms = u32::try_from(start.elapsed().as_millis()).unwrap_or(u32::MAX);
     let checked_at = unix_now();
     match res {
@@ -162,7 +177,9 @@ mod tests {
         let batch = vec![("p1".to_owned(), exit.clone()), ("p2".to_owned(), exit)];
         let mut streamed = Vec::new();
         let results = ThroughExit
-            .check_many(&batch, &mut |id, check| streamed.push((id, check)))
+            .check_many(&BootEntry::Direct, &batch, &mut |id, check| {
+                streamed.push((id, check));
+            })
             .unwrap();
         assert_eq!(results.len(), 2);
         assert_eq!(streamed.len(), 2);
@@ -177,8 +194,58 @@ mod tests {
     #[test]
     fn empty_batch_returns_immediately() {
         let mut called = 0;
-        let results = ThroughExit.check_many(&[], &mut |_, _| called += 1).unwrap();
+        let results = ThroughExit
+            .check_many(&BootEntry::Direct, &[], &mut |_, _| called += 1)
+            .unwrap();
         assert!(results.is_empty());
         assert_eq!(called, 0);
+    }
+
+    /// A listener that counts the connections it gets and drops them.
+    fn counting() -> (u16, Arc<std::sync::atomic::AtomicUsize>) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let hits = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let seen = Arc::clone(&hits);
+        std::thread::spawn(move || {
+            for conn in listener.incoming() {
+                seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                drop(conn);
+            }
+        });
+        (port, hits)
+    }
+
+    #[test]
+    fn a_saved_proxy_is_checked_through_the_entry_hop_never_from_this_computer() {
+        use std::sync::atomic::Ordering;
+
+        let (entry_port, entry_hits) = counting();
+        let (exit_port, exit_hits) = counting();
+        let entry = BootEntry::Socks5(anclav_domain::Proxy::new("127.0.0.1", entry_port, None).unwrap());
+        let exit: Exit = format!("socks5://127.0.0.1:{exit_port}").parse().unwrap();
+        let results = ThroughExit
+            .check_many(&entry, &[("p".to_owned(), exit)], &mut |_, _| {})
+            .unwrap();
+        assert!(!results[0].1.ok);
+        assert!(
+            entry_hits.load(Ordering::SeqCst) > 0,
+            "the check went to the entry hop"
+        );
+        assert_eq!(exit_hits.load(Ordering::SeqCst), 0, "never to the proxy directly");
+    }
+
+    #[test]
+    fn an_ssh_exit_is_not_started_behind_an_entry_hop() {
+        let (entry_port, _) = counting();
+        let entry = BootEntry::Socks5(anclav_domain::Proxy::new("127.0.0.1", entry_port, None).unwrap());
+        let (ssh_port, ssh_hits) = counting();
+        let exit = crate::tests::sample_ssh_exit(ssh_port, None);
+        let results = ThroughExit
+            .check_many(&entry, &[("s".to_owned(), exit)], &mut |_, _| {})
+            .unwrap();
+        assert!(!results[0].1.ok);
+        assert_eq!(results[0].1.why.as_deref(), Some("incompatibleEntry"));
+        assert_eq!(ssh_hits.load(std::sync::atomic::Ordering::SeqCst), 0);
     }
 }

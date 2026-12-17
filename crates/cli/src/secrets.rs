@@ -3,7 +3,9 @@
 
 use std::sync::Arc;
 
-use anclav_app::{MoveKey, MoveStep, SecretStore, StoreKind, StoreState, move_secrets, secrets_to_move};
+use anclav_app::{
+    MoveItem, MoveKey, MoveStep, SecretStore, StoreKind, StoreState, move_secrets, secrets_to_move,
+};
 use anclav_store_fs::{FsServers, MasterKeyBackend, SecretStoreSettings, Store};
 use anyhow::{Result, bail};
 
@@ -71,6 +73,9 @@ pub fn run(ctx: &Ctx, cmd: SecretsCmd) -> Result<()> {
                 .vault
                 .pinned(chosen(ctx, kind, place)?)
                 .map_err(anyhow::Error::from_boxed)?;
+            let store = Arc::new(ctx.vault.open(&chosen));
+            // A prompt is answered before the lock: every process's secret writes wait on it.
+            unlock(&*store)?;
             let _held = ctx.vault.hold_writes()?;
             let from = in_use(ctx)?;
             let items = secrets_to_move(&ctx.profiles, &servers(ctx), &ctx.proxies, &*from)?;
@@ -82,8 +87,6 @@ pub fn run(ctx: &Ctx, cmd: SecretsCmd) -> Result<()> {
                     from.kind().title()
                 );
             }
-            let store = Arc::new(ctx.vault.open(&chosen));
-            unlock(&*store)?;
             ctx.vault
                 .switch(&chosen, store)
                 .map_err(anyhow::Error::from_boxed)?;
@@ -283,6 +286,20 @@ pub fn check_unlocked_noninteractive(ctx: &Ctx) -> Result<()> {
     }
 }
 
+/// Under the move's lock: the store in use and what it keeps are still what was
+/// listed (and unlocked) before it was taken; else nothing moves.
+fn unchanged_since_listed(ctx: &Ctx, from: &Arc<Store>, listed: &[MoveItem], kind: StoreKind) -> Result<()> {
+    let now = in_use(ctx)?;
+    let items = secrets_to_move(&ctx.profiles, &servers(ctx), &ctx.proxies, &*now)?;
+    let keys = |items: &[MoveItem]| items.iter().map(|i| i.key.clone()).collect::<Vec<_>>();
+    if !Arc::ptr_eq(&now, from) || keys(&items) != keys(listed) {
+        bail!(
+            "the secrets changed meanwhile; nothing was moved: run `anclav secrets move {kind} --yes` again"
+        );
+    }
+    Ok(())
+}
+
 /// The store in use now.
 fn in_use(ctx: &Ctx) -> Result<Arc<Store>> {
     ctx.vault.current().map_err(anyhow::Error::from_boxed)
@@ -290,8 +307,6 @@ fn in_use(ctx: &Ctx) -> Result<Arc<Store>> {
 
 fn move_to(ctx: &Ctx, kind: StoreKind, place: PlaceArgs, yes: bool) -> Result<()> {
     let chosen = chosen(ctx, kind, place)?;
-    // Held from before what is moved is listed: no process writes meanwhile.
-    let held = yes.then(|| ctx.vault.hold_writes()).transpose()?;
     let from = in_use(ctx)?;
     let items = secrets_to_move(&ctx.profiles, &servers(ctx), &ctx.proxies, &*from)?;
     let name = |key: &MoveKey| {
@@ -316,11 +331,15 @@ fn move_to(ctx: &Ctx, kind: StoreKind, place: PlaceArgs, yes: bool) -> Result<()
         println!("`anclav secrets move {kind} --yes` moves them");
         return Ok(());
     }
+    // Everything that may wait on the person (a password, an app's approval)
+    // happens before the lock: every process's secret writes wait while it is held.
     unlock(&*from)?;
     let to = Arc::new(ctx.vault.open(&chosen));
     unlock(&*to)?;
     let chosen = ctx.vault.pinned(chosen).map_err(anyhow::Error::from_boxed)?;
     let to = Arc::new(ctx.vault.open(&chosen));
+    let held = ctx.vault.hold_writes()?;
+    unchanged_since_listed(ctx, &from, &items, kind)?;
     let done = move_secrets(
         &*from,
         &*to,
@@ -364,3 +383,7 @@ fn move_to(ctx: &Ctx, kind: StoreKind, place: PlaceArgs, yes: bool) -> Result<()
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "secrets_tests.rs"]
+mod tests;

@@ -25,10 +25,9 @@ describe('processes section', () => {
     assert.ok(screen.getByLabelText('Loading processes'), 'a skeleton until the first sample')
     await waitFor(() => assert.ok(rowOf(1502)), { timeout: 4000 })
     assert.ok(screen.getByText('of 4 cores'))
-    // The charts draw from the first sample, their scale said under them.
-    const chart = screen.getByRole('img', { name: 'Processor over the last minute' })
-    assert.equal(chart.querySelectorAll('path').length, 2)
-    assert.match(chart.textContent ?? '', /^up to \d+ %$/)
+    // The shared chart of the last 5 minutes, drawn from the first sample on.
+    const chart = screen.getByRole('img', { name: 'Processor over the last 5 minutes' })
+    assert.ok(chart.querySelectorAll('rect').length >= 2)
     assert.ok(within(rowOf(1) as HTMLElement).getByLabelText('Keeps the machine running'))
     assert.ok(within(rowOf(1) as HTMLElement).queryByRole('button', { name: 'End process' }) === null)
 
@@ -39,6 +38,22 @@ describe('processes section', () => {
     await userClick(within(rowOf(1502) as HTMLElement).getByRole('button', { name: 'End process' }))
     await userClick(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'End process' }))
     await waitFor(() => assert.ok(rowOf(1502) === null, 'still listed'), { timeout: 4000 })
+  })
+
+  it('shows each view\'s own columns, hides one from the view menu, and opens the window', async () => {
+    renderUi(h(ProcessesSection, { profile }))
+    // 1231 lives on (the test before ended 1502 in the sample machine).
+    await waitFor(() => assert.ok(rowOf(1231)), { timeout: 4000 })
+    assert.ok(screen.getByRole('columnheader', { name: /Wakeups/ }))
+    await userClick(screen.getByRole('tab', { name: 'Disk' }))
+    await waitFor(() => assert.ok(screen.getByRole('columnheader', { name: /Bytes Written/ })), { timeout: 4000 })
+    assert.equal(screen.queryByRole('columnheader', { name: /Wakeups/ }), null, 'the CPU view\'s columns are its own')
+    await userClick(screen.getByRole('button', { name: 'Columns' }))
+    await userClick(await screen.findByRole('menuitemcheckbox', { name: 'Bytes Read' }))
+    await waitFor(() => assert.equal(screen.queryByRole('columnheader', { name: /Bytes Read/ }), null))
+    assert.ok(screen.getByRole('button', { name: 'Open in a window' }))
+    await userClick(screen.getByRole('tab', { name: 'Network' }))
+    assert.ok(await screen.findByText(/UDP \(DNS lookups, for one\) is not counted/))
   })
 
   it('says a stopped machine has nothing running, with a way to start it', () => {
@@ -52,7 +67,8 @@ describe('menu bar window', () => {
   it('lists the running machines with their numbers, the others to start, and the app’s actions', async () => {
     renderUi(h(TrayWindow))
     await waitFor(() => assert.ok(screen.getByRole('button', { name: 'Open Client A' })), { timeout: 4000 })
-    await waitFor(() => assert.ok(screen.getAllByText('444 MB').length >= 1), { timeout: 4000 })
+    // The preview's machines take a few hundred MB, varying with time.
+    await waitFor(() => assert.ok(screen.getAllByText(/^\d{3} MB$/).length >= 2), { timeout: 4000 })
     assert.equal(screen.getAllByRole('button', { name: 'Stop' }).length, 2, 'the two running profiles')
     assert.equal(screen.getAllByRole('button', { name: 'Start' }).length, 2, 'the two stopped profiles')
     assert.ok(screen.getByRole('button', { name: 'Open anclav' }))

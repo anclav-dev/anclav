@@ -6,8 +6,8 @@
 //! the machine stops; traffic and refusals at most every [`WRITE_AFTER`] while
 //! they come, by a thread that sleeps while nothing does.
 
-use std::path::PathBuf;
-use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use anclav_domain::{Activity, DayNumber, Refuser};
@@ -67,6 +67,20 @@ fn refuser(why: &Why, dest: &str) -> Option<Refuser> {
 }
 
 impl Book {
+    /// The machine's days kept in `records`, counted in this computer's time
+    /// zone, with the thread that writes them as they change.
+    pub fn start(records: &Path) -> std::io::Result<Arc<Self>> {
+        let book = Arc::new(Self::open(
+            records.join(anclav_vmm_protocol::ACTIVITY_FILE),
+            TimeZone::system(),
+        ));
+        let writes = Arc::clone(&book);
+        std::thread::Builder::new()
+            .name("activity".into())
+            .spawn(move || writes.run())?;
+        Ok(book)
+    }
+
     /// The days kept in `file`, counted on in `zone`. A stretch of use the last
     /// run never ended (its process was killed) is dropped: its end is unknown.
     pub fn open(file: PathBuf, zone: TimeZone) -> Self {
@@ -188,7 +202,7 @@ impl Book {
             s.activity.clone()
         };
         if let Err(e) = write_json_atomic(&self.file, &copy) {
-            eprintln!("anclav-vmm: write the machine's days: {e}");
+            crate::diag::diag!("write the machine's days: {e}");
         }
     }
 }

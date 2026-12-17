@@ -14,6 +14,8 @@ export const koEvents: Record<string, string> = {
   'Machine started from the command line': '명령줄에서 머신 시작됨',
   'Machine stopped': '머신 중지됨',
   'Machine stopped: nothing in it was used for a while': '머신 중지됨: 일정 시간 동안 사용되지 않음',
+  'Machine stopped due to low battery': '배터리 부족으로 머신이 중지됨',
+  'Machine stopped due to low battery ({percent}%)': '배터리 부족으로 머신이 중지됨 ({percent}%)',
   'Machine stopped after a crash': '충돌 후 머신 중지됨',
   'Machine stopped from the command line or from inside': '명령줄 또는 내부에서 머신 중지됨',
   'Machine restarted': '머신 재시작됨',

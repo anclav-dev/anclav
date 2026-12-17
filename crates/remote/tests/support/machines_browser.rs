@@ -117,6 +117,21 @@ fn read_view_banner(socket: &Path) -> String {
     banner
 }
 
+/// A browser start as the app asks for it, with the person's macOS fonts.
+fn open_request() -> BrowserRequest {
+    BrowserRequest::Open {
+        config: "{}".into(),
+        prefs: String::new(),
+        screen: (1280, 720),
+        url: None,
+        fonts: Some(FontSystem::MacOs),
+        font_disk: false,
+        udp: false,
+        tab_discard_minutes: 0,
+        agent_control: false,
+    }
+}
+
 #[test]
 fn remote_machine_forwards_view_socket_delegates_browser_rpcs_and_never_uploads_host_fonts() {
     if !Path::new(support::SSHD).exists() {
@@ -187,21 +202,7 @@ fn remote_machine_forwards_view_socket_delegates_browser_rpcs_and_never_uploads_
     assert_eq!(read_view_banner(&f.machines.view_socket(&id)), "RFB 003.008\n");
 
     // Verify browser, browser_data, and browser_addon delegate over the forwarded control socket.
-    f.machines
-        .browser(
-            &id,
-            &BrowserRequest::Open {
-                config: "{}".into(),
-                prefs: String::new(),
-                screen: (1280, 720),
-                url: None,
-                fonts: Some(FontSystem::MacOs),
-                font_disk: false,
-                udp: false,
-                tab_discard_minutes: 0,
-            },
-        )
-        .unwrap();
+    f.machines.browser(&id, &open_request()).unwrap();
     f.machines.browser(&id, &BrowserRequest::Close).unwrap();
     let data = f
         .machines

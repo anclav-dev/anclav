@@ -19,12 +19,16 @@ installTabFocus()
 
 void loadUiSettings()
   .then(loadCatalog)
-  .then(() => Promise.all([import('./features/terminal'), import('./shared/ui/boundary')]))
-  .then(([{ TerminalWindow }, { Boundary }]) => {
+  .then(() => Promise.all([
+    import('./features/terminal'),
+    import('./shared/ui/boundary'),
+    import('./shared/ui/surface-skeletons'),
+  ]))
+  .then(([{ TerminalWindow }, { Boundary }, { TerminalLinesSkeleton }]) => {
     createRoot(mount).render(
       <StrictMode>
         <Boundary>
-          <Suspense>
+          <Suspense fallback={<TerminalLinesSkeleton lines={5} className="h-dvh bg-background p-4" />}>
             <TerminalWindow />
           </Suspense>
         </Boundary>

@@ -1,7 +1,7 @@
 //! `anclav reach <profile>`: checks whether a profile's exit lets its agents'
 //! needed endpoints through (ADR 0022 & ADR 0029), never leaking credentials.
 
-use anclav_domain::{ExitReach, HostOutcome, HostReach, NeededBy, ProfileId, redact};
+use anclav_domain::{ExitReach, HostOutcome, HostReach, NeededBy, ProfileId, redacted_shown};
 use anyhow::Result;
 
 use crate::ctx::Ctx;
@@ -31,7 +31,11 @@ pub(crate) fn check_with(
     id: &ProfileId,
     exits: &impl anclav_app::ExitReachability,
 ) -> Result<ExitReach> {
-    let default_entry = ctx.settings.load().unwrap_or_default().default_entry;
+    let default_entry = ctx
+        .settings
+        .load()
+        .map_err(anyhow::Error::from_boxed)?
+        .default_entry;
     let ssh_sock = ctx.layout.run(id).join(anclav_vmm_protocol::ENTRY_SSH_SOCKET);
     let svc = anclav_app::ReachService {
         store: &ctx.profiles,
@@ -71,14 +75,20 @@ fn format_host(h: &HostReach) -> String {
         other => other.code(),
     };
     let mut notes = Vec::new();
-    if let Some(why) = h.reached.why.as_deref().map(sanitize).filter(|s| !s.is_empty()) {
+    if let Some(why) = h
+        .reached
+        .why
+        .as_deref()
+        .map(redacted_shown)
+        .filter(|s| !s.is_empty())
+    {
         notes.push(why);
     }
     if let Some(detail) = h
         .reached
         .detail
         .as_deref()
-        .map(sanitize)
+        .map(redacted_shown)
         .filter(|s| !s.is_empty())
         && notes.last().map(String::as_str) != Some(detail.as_str())
     {
@@ -104,21 +114,6 @@ fn format_host(h: &HostReach) -> String {
         format!("  {}", notes.join(": "))
     };
     format!("{endpoint:<32} {status:<12}{reason}{by}")
-}
-
-fn sanitize(text: &str) -> String {
-    redact(text)
-        .chars()
-        .map(|c| {
-            if c.is_control() || matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}') {
-                ' '
-            } else {
-                c
-            }
-        })
-        .collect::<String>()
-        .trim()
-        .to_owned()
 }
 
 #[cfg(test)]

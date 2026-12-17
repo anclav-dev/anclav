@@ -7,7 +7,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use super::Harness;
+use super::{Harness, SettledSet, SlotId};
 use crate::files::is_hidden;
 
 /// The longest text the machine may tell of an account, in characters.
@@ -74,19 +74,51 @@ pub struct Account {
 pub enum AccountAsk {
     /// Which of `harnesses` are signed in, and to whom.
     Read { harnesses: Vec<Harness> },
-    /// Signs `harness` out: its sign-in is forgotten in the machine.
-    SignOut { harness: Harness },
+    /// Signs `harness` out of the account in use: its sign-in is forgotten in
+    /// the machine; refused while a session runs it.
+    SignOut {
+        harness: Harness,
+        /// The account whose sign-in goes (ADR 0037); none: the one the
+        /// launcher uses now.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        slot: Option<SlotId>,
+    },
+    /// Makes the accounts of the harnesses in `sets` the machine's (ADR 0037):
+    /// their folders made and the pointer set (a set with no accounts: the
+    /// tool's own place). Harnesses not in `sets` are left as they are.
+    Settle {
+        sets: Vec<SettledSet>,
+        /// Whether folders of accounts not in `sets` go (a sign-out of an
+        /// account, or a copy's first start); without it nothing is removed.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        forget: bool,
+    },
+    /// Wipes what earlier removals left to wipe; asked by the machine itself.
+    Sweep,
 }
 
 /// The machine's answer to an [`AccountAsk`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "answer", rename_all = "snake_case")]
 pub enum AccountAnswer {
-    /// The ones signed in; the others are not.
+    /// The ones signed in, and any whose sign-in files could not be checked;
+    /// the others are confirmed signed out.
     Accounts {
         accounts: Vec<Account>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        unreadable: Vec<Harness>,
     },
     SignedOut,
+    Settled,
+    /// Refused: the person set `harness`'s folder variable in the machine,
+    /// so another account would not be used.
+    OwnFolder {
+        harness: Harness,
+    },
+    /// Refused: a session runs `harness`, which could write its sign-in back.
+    InUse {
+        harness: Harness,
+    },
 }
 
 /// The first letter of a plan the tool keeps as a word (`max`, `plus`,

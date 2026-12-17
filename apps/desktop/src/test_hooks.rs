@@ -20,7 +20,8 @@
 //!   `anclavDrive.report(value)` in it appends `value` as one JSON line to
 //!   `drive.log` in the data directory, `anclavDrive.browsers()` appends the
 //!   profiles whose browser window is open (`{"browsers":[…]}`), and
-//!   `anclavDrive.closeBrowser(id)` closes one, as the person would.
+//!   `anclavDrive.closeBrowser(id)` closes one's window, as the person would
+//!   (the browser docks back into the main window, still running).
 
 use std::io::Write;
 use std::path::Path;
@@ -261,25 +262,19 @@ fn every_space(_title: &str) -> Option<isize> {
     None
 }
 
-/// The menu bar window of a test copy: under a made-up icon, then moved all
-/// but a sliver off the screen, never focused.
+/// The menu bar window of a test copy: all but a sliver off the screen,
+/// never focused.
 fn open_tray(app: &AppHandle) {
     let Some(screen) = app.primary_monitor().ok().flatten() else {
         return;
     };
-    let icon = tauri::Rect {
-        position: tauri::PhysicalPosition::new(0, 0).into(),
-        size: tauri::PhysicalSize::new(1, 1).into(),
-    };
-    if let Err(e) = crate::tray::open(app, icon) {
-        eprintln!("anclav: the test copy's menu bar window: {e}");
-        return;
-    }
     let scale = screen.scale_factor();
     let origin: LogicalPosition<f64> = screen.position().to_logical(scale);
     let size = screen.size().to_logical::<f64>(scale);
     let at = sliver_position(origin, (size.width, size.height), MENU_BAR_HEIGHT);
-    crate::tray::place_corner(app, at.to_physical(scale));
+    if let Err(e) = crate::tray::open_at(app, at) {
+        eprintln!("anclav: the test copy's menu bar window: {e}");
+    }
 }
 
 /// What the menu bar window is placed for, in points.

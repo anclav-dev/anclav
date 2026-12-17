@@ -11,17 +11,17 @@ use std::fs::File;
 use std::io;
 use std::path::PathBuf;
 use std::sync::{Arc, PoisonError, RwLock};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
-use anclav_app::{AdapterError, ProxyVault, SecretVault, ServerVault};
-use anclav_domain::{ProfileSecrets, ProxyId, ProxySecrets, ServerId, ServerSecrets, VaultId};
+use anclav_app::AdapterError;
+use anclav_domain::ProfileSecrets;
 
 use crate::bitwarden::BwSession;
 use crate::json;
 use crate::layout::Layout;
 use crate::manager_program::ProgramDirs;
 use crate::opened_store::{Opener, Store};
-use crate::scope::{random_scope, scope_of, set_scope};
+use crate::scope::{Scope, scope_of};
 use crate::settings::FsSettings;
 use crate::staged_transfers_crypto::StagedTransferKey;
 #[cfg(target_os = "macos")]
@@ -30,6 +30,8 @@ use crate::store_settings::SecretStoreSettings;
 #[cfg(target_os = "macos")]
 use crate::vault::KeychainVault;
 
+#[path = "vault_scope_change.rs"]
+mod scope_change;
 #[path = "vault_staged_key.rs"]
 mod staged_key;
 
@@ -37,6 +39,17 @@ type PortResult<T> = Result<T, AdapterError>;
 
 /// Held by each secret write (shared) and by a move (alone), across processes.
 const LOCK_FILE: &str = "secrets.lock";
+/// How long a secret write waits for a move (or a re-keying) another process
+/// runs before it says so: it never hangs, holding the locks it took, behind one.
+const WRITE_WAIT: Duration = Duration::from_secs(10);
+
+/// A secret write found the secrets being moved (or re-keyed) by another
+/// process for longer than it waits.
+#[derive(Debug, thiserror::Error)]
+#[error(
+    "the secrets are being moved to another store (or re-keyed) by another anclav process: try again when it finishes"
+)]
+pub struct SecretsBusy;
 /// The scope of a test build's items (its data directory is its own).
 const TEST_SCOPE: &str = "0000000000000000";
 
@@ -53,12 +66,17 @@ struct InUse {
 /// The store in use, and what opens the others.
 #[derive(Debug)]
 pub struct Vault {
-    scope: String,
-    /// Where the data directory was copied from (its items are shared).
-    copied_from: Option<PathBuf>,
+    /// The data directory's part of its items' names, and where it was copied
+    /// from (its items are shared then).
+    scope: RwLock<Scope>,
+    /// Whether `scope` is the data directory's own (`vault-scope`), followed when
+    /// another process changes it; not for tests' fixed scopes.
+    follows_scope: bool,
     pub(crate) opener: Opener,
     pub(crate) settings: FsSettings,
     lock: PathBuf,
+    /// How long a write waits for a move ([`WRITE_WAIT`]).
+    write_wait: Duration,
     in_use: RwLock<InUse>,
     /// Cached key for staged transfers when an external manager (1Password/Bitwarden) is active.
     staged_key: RwLock<Option<(String, StagedTransferKey)>>,
@@ -99,13 +117,11 @@ impl Vault {
         let scope = scope_of(layout.home())?;
         if let Some((dir, warning)) = test_files(layout) {
             // A test build's data directory knows it was copied as any other does.
-            let vault = Self::with(
-                layout,
-                TEST_SCOPE.into(),
-                scope.copied_from,
-                Some(dir),
-                ProgramDirs::from_env(),
-            );
+            let scope = Scope {
+                id: TEST_SCOPE.into(),
+                copied_from: scope.copied_from,
+            };
+            let vault = Self::with(layout, scope, false, Some(dir), ProgramDirs::from_env());
             return Ok((vault, Some(warning)));
         }
         let warning = scope.copied_from.as_ref().map(|from| {
@@ -116,47 +132,87 @@ impl Vault {
                 from.display()
             )
         });
-        let vault = Self::with(layout, scope.id, scope.copied_from, None, ProgramDirs::from_env());
+        let vault = Self::with(layout, scope, true, None, ProgramDirs::from_env());
         Ok((vault, warning))
     }
 
     /// Where this data directory was copied (or restored) from: then its
     /// secret store items are the original's too.
-    pub fn copied_from(&self) -> Option<&std::path::Path> {
-        self.copied_from.as_deref()
+    pub fn copied_from(&self) -> Option<PathBuf> {
+        self.scope
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .copied_from
+            .clone()
     }
 
     /// Files under `layout` for the Keychain, managers' programs looked for in
     /// `dirs` only: for tests.
     pub fn for_tests(layout: &Layout, dirs: ProgramDirs) -> Self {
-        Self::with(layout, TEST_SCOPE.into(), None, Some(files_of(layout)), dirs)
+        Self::with(
+            layout,
+            Scope::own(TEST_SCOPE),
+            false,
+            Some(files_of(layout)),
+            dirs,
+        )
     }
 
     #[cfg(test)]
     pub(crate) fn for_external_tests(layout: &Layout, scope: &str, dirs: ProgramDirs) -> Self {
-        Self::with(layout, scope.to_owned(), None, None, dirs)
+        Self::with(layout, Scope::own(scope), false, None, dirs)
+    }
+
+    /// As the app opens it (its scope from the data directory, followed), with
+    /// managers' programs looked for in `dirs` only: for tests.
+    #[cfg(test)]
+    pub(crate) fn following_for_tests(layout: &Layout, dirs: ProgramDirs) -> io::Result<Self> {
+        Ok(Self::with(layout, scope_of(layout.home())?, true, None, dirs))
+    }
+
+    /// As the app opens it, its local vault's master keys kept by `keys`: for tests.
+    #[cfg(test)]
+    pub(crate) fn local_for_tests(
+        layout: &Layout,
+        keys: Arc<dyn crate::vault_crypto::MasterKeyProvider>,
+    ) -> io::Result<Self> {
+        let mut vault = Self::with(
+            layout,
+            scope_of(layout.home())?,
+            true,
+            None,
+            ProgramDirs::only(vec![]),
+        );
+        vault.opener.keys = Some(keys);
+        {
+            let mut in_use = vault.in_use.write().unwrap_or_else(PoisonError::into_inner);
+            in_use.store = None;
+            in_use.chosen = None;
+        }
+        Ok(vault)
     }
 
     fn with(
         layout: &Layout,
-        scope: String,
-        copied_from: Option<PathBuf>,
+        scope: Scope,
+        follows_scope: bool,
         files: Option<PathBuf>,
         dirs: ProgramDirs,
     ) -> Self {
-        let shared_scope = copied_from.is_some();
         let vault = Self {
-            scope,
-            copied_from,
+            scope: RwLock::new(scope),
+            follows_scope,
             opener: Opener {
                 home: layout.home().to_owned(),
-                shared_scope,
                 files,
                 dirs,
                 session: BwSession::default(),
+                #[cfg(test)]
+                keys: None,
             },
             settings: FsSettings::new(layout.clone()),
             lock: layout.home().join(LOCK_FILE),
+            write_wait: WRITE_WAIT,
             in_use: RwLock::new(InUse {
                 store: None,
                 chosen: None,
@@ -194,8 +250,12 @@ impl Vault {
     }
 
     /// The data directory's part of its items' names.
-    pub(crate) fn scope(&self) -> &str {
-        &self.scope
+    pub(crate) fn scope(&self) -> String {
+        self.scope
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .id
+            .clone()
     }
 
     /// The folder of files that stand in for the Keychain (a test build).
@@ -205,12 +265,14 @@ impl Vault {
 
     /// The store `chosen` names, opened (not yet in use).
     pub fn open(&self, chosen: &SecretStoreSettings) -> Store {
-        self.opener.open(&self.scope, chosen)
+        let scope = self.scope.read().unwrap_or_else(PoisonError::into_inner);
+        self.opener.open(&scope.id, scope.copied_from.is_some(), chosen)
     }
 
     /// The store in use now, as the settings say (another process may have
     /// moved the secrets meanwhile).
     pub fn current(&self) -> PortResult<Arc<Store>> {
+        self.follow_scope();
         let seen = modified(&self.settings);
         let changed = {
             let in_use = self.in_use.read().unwrap_or_else(PoisonError::into_inner);
@@ -229,8 +291,12 @@ impl Vault {
 
     /// Keeps every secret write out, in every process, until dropped: a move
     /// holds it.
+    /// Refused when a newer anclav changed the data (a move or a re-keying
+    /// would rewrite every secret in this version's types).
     pub fn hold_writes(&self) -> io::Result<File> {
-        json::hold(&self.lock, false)
+        let held = json::hold(&self.lock, false)?;
+        crate::data_format::admit(&self.opener.home).map_err(io::Error::other)?;
+        Ok(held)
     }
 
     /// `chosen` with what must be learnt before the secrets go there: the
@@ -253,60 +319,6 @@ impl Vault {
         Ok(())
     }
 
-    /// Gives the data directory items of its own (after a copy): the secrets of
-    /// `keys`, `server_ids`, and `proxy_ids` are copied to a new scope, while
-    /// the original's stay as they are.
-    pub fn new_scope(
-        &mut self,
-        layout: &Layout,
-        keys: &[VaultId],
-        server_ids: &[ServerId],
-        proxy_ids: &[ProxyId],
-    ) -> Result<(), AdapterError> {
-        if self.opener.files.is_some() {
-            return Ok(());
-        }
-        let _held = self.hold_writes()?;
-        let chosen = self.settings.load()?.secrets;
-        let id = random_scope();
-        let old = self.current()?;
-        let fresh = if let Store::Keychain(local) = &*old {
-            Store::Keychain(local.rekey(&id, || set_scope(layout.home(), &id))?)
-        } else {
-            let fresh = self.opener.open(&id, &chosen);
-            for key in keys {
-                SecretVault::set(&fresh, key, &SecretVault::get(&*old, key)?)?;
-            }
-            for server_id in server_ids {
-                let secrets = ServerVault::get(&*old, server_id)?;
-                if !secrets.is_empty() {
-                    ServerVault::set(&fresh, server_id, &secrets)?;
-                }
-            }
-            for proxy_id in proxy_ids {
-                let secrets = ProxyVault::get(&*old, proxy_id)?;
-                if !secrets.is_empty() {
-                    ProxyVault::set(&fresh, proxy_id, &secrets)?;
-                }
-            }
-            // Only now that the new items exist does the directory name them.
-            set_scope(layout.home(), &id)?;
-            fresh
-        };
-        // Only wipe Keychain's cached master key on `old`: Bitwarden shares
-        // `self.opener.session` with `fresh`, so clearing it would lock `fresh`.
-        if let Store::Keychain(local) = &*old {
-            local.clear_cache();
-        }
-        self.scope = id;
-        self.copied_from = None;
-        self.opener.shared_scope = false;
-        let mut in_use = self.in_use.write().unwrap_or_else(PoisonError::into_inner);
-        in_use.store = Some(Arc::new(fresh));
-        *self.staged_key.write().unwrap_or_else(PoisonError::into_inner) = None;
-        Ok(())
-    }
-
     /// Secrets an earlier version kept in the Keychain under the profile's id alone.
     pub fn unscoped(&self, profile_id: &str) -> Result<ProfileSecrets, AdapterError> {
         #[cfg(target_os = "macos")]
@@ -314,7 +326,7 @@ impl Vault {
             if self.opener.files.is_some() || self.active_master_key_backend() == MasterKeyBackend::Keyfile {
                 return Ok(ProfileSecrets::default());
             }
-            KeychainVault::new(self.scope.clone()).unscoped(profile_id)
+            KeychainVault::new(self.scope()).unscoped(profile_id)
         }
         #[cfg(not(target_os = "macos"))]
         {
@@ -329,7 +341,7 @@ impl Vault {
             if self.opener.files.is_some() || self.active_master_key_backend() == MasterKeyBackend::Keyfile {
                 return Ok(());
             }
-            KeychainVault::new(self.scope.clone()).forget_unscoped(profile_id)
+            KeychainVault::new(self.scope()).forget_unscoped(profile_id)
         }
         #[cfg(not(target_os = "macos"))]
         {
@@ -354,39 +366,20 @@ impl Vault {
         *self.staged_key.write().unwrap_or_else(PoisonError::into_inner) = None;
     }
 
-    /// A write, while no move runs (in any process), to the store in use after it.
-    fn writing<T>(&self, write: impl FnOnce(&Store) -> PortResult<T>) -> PortResult<T> {
-        let _held = json::hold(&self.lock, true)?;
-        write(&*self.current()?)
+    /// A write, while no move runs (in any process), to the store in use after
+    /// it; [`SecretsBusy`] when a move outlasts [`WRITE_WAIT`].
+    fn writing<T>(&self, write: impl Fn(&Store) -> PortResult<T>) -> PortResult<T> {
+        let Some(_held) = json::hold_within(&self.lock, true, self.write_wait)? else {
+            return Err(Box::new(SecretsBusy));
+        };
+        crate::data_format::admit(&self.opener.home)?;
+        self.on_store(write)
     }
-}
 
-impl SecretVault for Vault {
-    fn get(&self, key: &VaultId) -> PortResult<ProfileSecrets> {
-        SecretVault::get(&*self.current()?, key)
-    }
-    fn set(&self, key: &VaultId, secrets: &ProfileSecrets) -> PortResult<()> {
-        self.writing(|store| SecretVault::set(store, key, secrets))
-    }
-    fn keys(&self) -> PortResult<Vec<VaultId>> {
-        self.current()?.keys()
-    }
-}
-
-impl ServerVault for Vault {
-    fn get(&self, id: &ServerId) -> PortResult<ServerSecrets> {
-        ServerVault::get(&*self.current()?, id)
-    }
-    fn set(&self, id: &ServerId, secrets: &ServerSecrets) -> PortResult<()> {
-        self.writing(|store| ServerVault::set(store, id, secrets))
-    }
-}
-
-impl ProxyVault for Vault {
-    fn get(&self, id: &ProxyId) -> PortResult<ProxySecrets> {
-        ProxyVault::get(&*self.current()?, id)
-    }
-    fn set(&self, id: &ProxyId, secrets: &ProxySecrets) -> PortResult<()> {
-        self.writing(|store| ProxyVault::set(store, id, secrets))
+    /// The same vault with writes waiting at most `wait` for a move: for tests.
+    #[cfg(test)]
+    pub(crate) fn waiting_at_most(mut self, wait: Duration) -> Self {
+        self.write_wait = wait;
+        self
     }
 }

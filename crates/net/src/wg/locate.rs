@@ -12,7 +12,7 @@ use std::collections::VecDeque;
 use std::net::Ipv4Addr;
 use std::ops::RangeInclusive;
 use std::sync::Arc;
-use std::time::Instant as StdInstant;
+use std::time::{Duration, Instant as StdInstant};
 
 use rustls::ClientConfig;
 use smoltcp::iface::{Config, Interface, PollResult, SocketSet};
@@ -104,6 +104,12 @@ pub struct TunnelLookup {
     port_cursor: u64,
     next_tx_id: u16,
     until: StdInstant,
+    /// Time the tunnel was not up while this lookup ran. The probes' own clock
+    /// is the real one minus it: their DNS and provider timeouts measure the
+    /// providers, never a handshake WireGuard retries only every 5 s (packets
+    /// wait in boringtun meanwhile). [`Self::until`] stays on the real clock.
+    held: Duration,
+    last_poll: StdInstant,
 }
 
 impl std::fmt::Debug for TunnelLookup {
@@ -176,6 +182,8 @@ impl TunnelLookup {
             port_cursor: seed,
             next_tx_id: tx_seed,
             until: now + LOCATE_TIMEOUT,
+            held: Duration::ZERO,
+            last_poll: now,
         };
         let initial = lookup.providers.len().min(2);
         for _ in 0..initial {
@@ -233,20 +241,27 @@ impl TunnelLookup {
         self.dev.rx.push_back(packet.to_vec());
     }
 
-    /// Moves the lookup on; its packets for the tunnel go to `send`.
+    /// Moves the lookup on; its packets for the tunnel go to `send`. While
+    /// `tunnel_up` is false the probes' clock stands still.
     /// Returns `Some(Ok(Verified))` with `cross_checked: true` once at least
     /// two independent HTTPS providers agree, or `Some(Err(NotFound))` on failure.
     pub fn poll(
         &mut self,
         now: StdInstant,
+        tunnel_up: bool,
         mut send: impl FnMut(&[u8]),
     ) -> Option<Result<Verified, NotFound>> {
+        if !tunnel_up {
+            self.held += now.saturating_duration_since(self.last_poll);
+        }
+        self.last_poll = now;
+        let probe_now = now.checked_sub(self.held).unwrap_or(now);
         self.iface.poll(Instant::now(), &mut self.dev, &mut self.sockets);
 
         let active = std::mem::take(&mut self.active);
         let mut remaining = Vec::with_capacity(active.len());
         for mut probe in active {
-            match probe.poll(&mut self.iface, &mut self.sockets, now) {
+            match probe.poll(&mut self.iface, &mut self.sockets, probe_now) {
                 Some(Ok(loc)) => self.observations.push(loc),
                 Some(Err(nf)) => {
                     if !probe.retried && nf.is_transient_http() {
@@ -269,16 +284,16 @@ impl TunnelLookup {
             if self.next_provider < self.providers.len() && self.observations.len() < 3 {
                 let echo = self.providers[self.next_provider];
                 self.next_provider += 1;
-                self.launch(echo, false, now);
+                self.launch(echo, false, probe_now);
             } else if !self.retry_queue.is_empty()
                 && (self.observations.len() < 2 || self.observations.iter().all(|o| o.country.is_none()))
             {
-                let due = *self.retry_at.get_or_insert(now + TRANSIENT_RETRY_BACKOFF);
-                if now >= due {
+                let due = *self.retry_at.get_or_insert(probe_now + TRANSIENT_RETRY_BACKOFF);
+                if probe_now >= due {
                     self.retry_at = None;
                     let retries = std::mem::take(&mut self.retry_queue);
                     for echo in retries {
-                        self.launch(echo, true, now);
+                        self.launch(echo, true, probe_now);
                     }
                 }
             } else {

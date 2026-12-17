@@ -27,8 +27,9 @@ export const esErrors: Record<string, string> = {
   'The machine is stopped: start it first.': 'La máquina está detenida: iníciala primero.',
   'The machine did not answer in time.': 'La máquina no respondió a tiempo.',
   'The machine is already starting or stopping.': 'La máquina ya está arrancando o deteniéndose.',
-  'The machine was started by an older version of anclav: restart it.':
-    'La máquina fue iniciada por una versión anterior de anclav: reiníciala.',
+  'The machine takes this change only when it starts again. Nothing was changed.': 'La máquina aplica este cambio solo al volver a iniciarse. No se cambió nada.',
+  'The machine was started by an older version of anclav: it can do this once it starts again (on a server, once its server part is updated in Settings → Servers).':
+    'La máquina la inició una versión anterior de anclav: podrá hacerlo cuando vuelva a arrancar (en un servidor, cuando su parte de servidor esté actualizada en Ajustes → Servidores).',
   'The browser is not installed in this profile: install it in its Browser tab.':
     'El navegador no está instalado en este perfil: instálalo en su pestaña Navegador.',
   'The machine started without the browser: restart it to use the browser.':
@@ -40,6 +41,14 @@ export const esErrors: Record<string, string> = {
   'The machine did not start.': 'La máquina no pudo arrancar.',
   'The last sync of {projects} did not finish: its newest changes are only on the machine’s disk. Start and stop the machine to sync them.':
     'La última sincronización de {projects} no terminó: sus cambios más recientes solo están en el disco de la máquina. Inicia y detén la máquina para sincronizarlos.',
+  'anclav cannot tell whether this profile’s last project sync finished: its disk is encrypted and locked. Start the machine and stop it to sync, then delete it. To delete it anyway, run «anclav rm {id} --force» in a terminal: changes not yet synced to this computer are lost.':
+    'anclav no puede saber si terminó la última sincronización de proyectos de este perfil: su disco está cifrado y bloqueado. Inicia la máquina y detenla para sincronizar y luego elimínalo. Para eliminarlo de todos modos, ejecuta «anclav rm {id} --force» en una terminal: se pierden los cambios que aún no se sincronizaron con este equipo.',
+  'This data was changed by a newer anclav (data format {format}; this one knows up to {own}), so nothing was changed. Update anclav. To go back to this version on purpose, run «anclav doctor --downgrade-data» in a terminal: what only the newer version knows is then lost.':
+    'Una versión más reciente de anclav cambió estos datos (formato de datos {format}; esta conoce hasta {own}), así que no se cambió nada. Actualiza anclav. Para volver a esta versión a propósito, ejecuta «anclav doctor --downgrade-data» en una terminal: se perderá lo que solo conoce la versión más reciente.',
+  'anclav cannot read its settings file ({file}), so machines are not started and their routes are not checked. Fix the file (a copy is kept beside it), or update anclav if a newer version wrote it. Removing it instead turns the global entry hop and every other setting back to the defaults.':
+    'anclav no puede leer su archivo de ajustes ({file}), así que no inicia máquinas ni comprueba sus rutas. Corrige el archivo (se guardó una copia a su lado) o actualiza anclav si lo escribió una versión más reciente. Si en cambio lo eliminas, el salto de entrada global y todos los demás ajustes vuelven a sus valores predeterminados.',
+  'Another anclav is moving your secrets or changing how they are kept. Try again when it finishes.':
+    'Otro proceso de anclav está moviendo tus secretos o cambiando cómo se guardan. Vuelve a intentarlo cuando termine.',
   'Some profile folders cannot be read ({folders}), so nothing was removed.':
     'No se pueden leer algunas carpetas de perfiles ({folders}), así que no se eliminó nada.',
   'There is no project «{name}» any more.': 'El proyecto «{name}» ya no existe.',
@@ -123,6 +132,36 @@ export const esErrors: Record<string, string> = {
   'The sync cannot reach the machine; it tries again.': 'La sincronización no puede contactar con la máquina; volverá a intentarlo.',
   'The sync with the machine broke off; it tries again.': 'La sincronización con la máquina se interrumpió; volverá a intentarlo.',
   'The sync stopped working. Restart the machine.': 'La sincronización dejó de funcionar. Reinicia la máquina.',
+  'The project folder on this computer is missing or empty: nothing is synced, and nothing in the machine is deleted, until it is back.':
+    'La carpeta del proyecto en este equipo no está o está vacía: no se sincroniza nada ni se borra nada en la máquina hasta que vuelva.',
+  'Another folder, without most of the project’s files, is where the project folder was on this computer: nothing is synced, and nothing in the machine is deleted, until the project folder is back.':
+    'Donde estaba la carpeta del proyecto en este equipo hay otra carpeta, sin la mayoría de los archivos del proyecto: no se sincroniza nada ni se borra nada en la máquina hasta que vuelva la carpeta del proyecto.',
+  '«{path}» from this computer is not in the machine yet, so the git objects it replaces are kept there until it is.':
+    '«{path}» de este equipo aún no está en la máquina, así que los objetos de git que sustituye se quedan allí hasta que llegue.',
+  '«{path}» from the machine is not on this computer yet, so the git objects it replaces are kept here until it is.':
+    '«{path}» de la máquina aún no está en este equipo, así que los objetos de git que sustituye se quedan aquí hasta que llegue.',
+  '{n} file deleted on this computer is not deleted in the machine yet: so much at once may be a folder not fully there. If it stays deleted for 10 minutes, the machine follows.|{n} files deleted on this computer are not deleted in the machine yet: so many at once may be a folder not fully there. If they stay deleted for 10 minutes, the machine follows.':
+    '{n} archivo borrado en este equipo aún no se borró en la máquina: tanto a la vez puede ser una carpeta que no se ve entera. Si sigue borrado 10 minutos, la máquina hará lo mismo.|{n} archivos borrados en este equipo aún no se borraron en la máquina: tantos a la vez pueden ser una carpeta que no se ve entera. Si siguen borrados 10 minutos, la máquina hará lo mismo.',
+  '{n} file the machine deleted is not deleted on this computer yet: so much at once may be a project being cloned again. If it stays deleted for 10 minutes, this computer follows, keeping a copy in the project’s recovery folder.|{n} files the machine deleted are not deleted on this computer yet: so many at once may be a project being cloned again. If they stay deleted for 10 minutes, this computer follows, keeping copies in the project’s recovery folder.':
+    '{n} archivo que borró la máquina aún no se borró en este equipo: tanto a la vez puede ser un proyecto que se clona de nuevo. Si sigue borrado 10 minutos, este equipo hará lo mismo y guardará una copia en la carpeta de recuperación del proyecto.|{n} archivos que borró la máquina aún no se borraron en este equipo: tantos a la vez pueden ser un proyecto que se clona de nuevo. Si siguen borrados 10 minutos, este equipo hará lo mismo y guardará copias en la carpeta de recuperación del proyecto.',
+  '«{path}» could not be synced: the machine’s disk is full. It is tried again later.':
+    '«{path}» no se pudo sincronizar: el disco de la máquina está lleno. Se volverá a intentar más tarde.',
+  '«{path}» could not be synced: this computer’s disk is full. It is tried again later.':
+    '«{path}» no se pudo sincronizar: el disco de este equipo está lleno. Se volverá a intentar más tarde.',
+  '«{path}» could not be synced: its name is too long for the machine. Rename it on this computer.':
+    '«{path}» no se pudo sincronizar: su nombre es demasiado largo para la máquina. Cámbiale el nombre en este equipo.',
+  '«{path}» could not be synced: its name is too long for this computer. Rename it in the machine.':
+    '«{path}» no se pudo sincronizar: su nombre es demasiado largo para este equipo. Cámbiale el nombre en la máquina.',
+  '«{path}» could not be synced: the machine may not write there.':
+    '«{path}» no se pudo sincronizar: la máquina no puede escribir ahí.',
+  '«{path}» could not be synced: this computer does not allow writing there.':
+    '«{path}» no se pudo sincronizar: este equipo no permite escribir ahí.',
+  '«{path}» was not deleted or replaced on this computer: the copies kept of what the machine changed in the last day are full. Look at them in the project’s recovery folder.':
+    '«{path}» no se borró ni se sustituyó en este equipo: las copias de lo que la máquina cambió en el último día están llenas. Revísalas en la carpeta de recuperación del proyecto.',
+  '«{path}» was not deleted or replaced on this computer: it is larger than the copies kept of what the machine changes may be, so it could not be kept. If that is what you meant, delete or replace it on this computer yourself.':
+    '«{path}» no se borró ni se sustituyó en este equipo: es más grande de lo que pueden ocupar las copias de lo que cambia la máquina, así que no se pudo guardar. Si es lo que querías, bórralo o sustitúyelo tú en este equipo.',
+  '«{path}» could not be synced; it is tried again later.':
+    '«{path}» no se pudo sincronizar; se volverá a intentar más tarde.',
   'Your account on this computer could not be read, so nothing is synced.':
     'No se pudo leer tu cuenta en este equipo, así que no se sincroniza nada.',
   'A name is 1–32 lower-case letters, digits and «-», starting with a letter.':
@@ -167,9 +206,9 @@ export const esErrors: Record<string, string> = {
   'You can keep at most {max} templates.': 'Puedes guardar como máximo {max} plantillas.',
   'The pinned IP must be a valid IPv4 or IPv6 address.': 'La IP fijada debe ser una dirección IPv4 o IPv6 válida.',
   'The pinned country must be a two-letter country code.': 'El país fijado debe ser un código de país de dos letras.',
-  'The host build trust digest must be 64 lowercase hexadecimal characters.': 'El resumen de confianza de compilación debe tener 64 caracteres hexadecimales en minúsculas.',
+  'The computer bridge trust digest must be 64 lowercase hexadecimal characters.': 'El resumen de confianza del puente al equipo debe tener 64 caracteres hexadecimales en minúsculas.',
   'Build scripts changed since the last scan. Review the updated scripts and approve again.': 'Los scripts de compilación cambiaron desde el último análisis. Revisa los scripts actualizados y apruébalos de nuevo.',
-  'The build tool «{tool}» is not supported.': 'La herramienta de compilación «{tool}» no es compatible.',
+  '«{tool}» is not a program name.': '«{tool}» no es un nombre de programa.',
   'The target address must be an http or https address.': 'La dirección de destino debe ser una dirección http o https.',
   'Too many cookies in the session transfer.': 'Demasiadas cookies en la transferencia de sesión.',
   'The session transfer payload is too large.': 'El tamaño de la transferencia de sesión es demasiado grande.',
@@ -198,12 +237,12 @@ export const esErrors: Record<string, string> = {
     'No se pudo crear el usuario anclav en «{name}».',
   'The project contains a symlink pointing outside the project folder. Remove or replace it, then try again.':
     'El proyecto contiene un enlace simbólico que apunta fuera de la carpeta del proyecto. Elimínalo o reemplázalo e inténtalo de nuevo.',
-  'The project contains a hard-linked file, which cannot be approved for host builds. Replace it with a regular copy, then try again.':
-    'El proyecto contiene un archivo con enlace duro que no se puede aprobar para compilaciones locales. Reemplázalo por una copia normal e inténtalo de nuevo.',
+  'The project contains a hard-linked file, which cannot be approved for the computer bridge. Replace it with a regular copy, then try again.':
+    'El proyecto contiene un archivo con enlace duro que no se puede aprobar para el puente al equipo. Reemplázalo por una copia normal e inténtalo de nuevo.',
   'The project contains a special file such as a socket or device node. Remove it from the project folder, then try again.':
     'El proyecto contiene un archivo especial, como un socket o un nodo de dispositivo. Elimínalo de la carpeta del proyecto e inténtalo de nuevo.',
-  'The project folder path is not valid for host builds. Re-add the project folder and try again.':
-    'La ruta de la carpeta del proyecto no es válida para compilaciones locales. Vuelve a añadir la carpeta del proyecto e inténtalo de nuevo.',
+  'The project folder path is not valid for the computer bridge. Re-add the project folder and try again.':
+    'La ruta de la carpeta del proyecto no es válida para el puente al equipo. Vuelve a añadir la carpeta del proyecto e inténtalo de nuevo.',
   'The project’s build scripts could not be read. Check that the project folder exists and is accessible, then try again.':
     'No se pudieron leer los scripts de compilación del proyecto. Comprueba que la carpeta del proyecto existe y es accesible e inténtalo de nuevo.',
   'This external app is not supported.': 'Esta aplicación externa no es compatible.',
@@ -211,6 +250,12 @@ export const esErrors: Record<string, string> = {
   'The folder path inside the machine is not valid.': 'La ruta de la carpeta dentro de la máquina no es válida.',
   'Move anclav.app to Applications before connecting external apps over SSH.':
     'Mueve anclav.app a la carpeta Aplicaciones antes de conectar aplicaciones externas por SSH.',
+  'Move the anclav AppImage to a folder of your own before connecting other apps.':
+    'Mueve el AppImage de anclav a una carpeta tuya antes de conectar otras aplicaciones.',
+  'Start anclav from its AppImage file before connecting other apps.':
+    'Inicia anclav desde su archivo AppImage antes de conectar otras aplicaciones.',
+  'anclav could not write its launcher in its data folder. Make sure the folder can be written, then restart anclav.':
+    'anclav no pudo escribir su lanzador en su carpeta de datos. Comprueba que se puede escribir en la carpeta y luego reinicia anclav.',
   'Could not open {name}.': 'No se pudo abrir {name}.',
   'Could not open the external app.': 'No se pudo abrir la aplicación externa.',
   'A Hardware ID is a 32-bit hex value whose architecture digit is f, such as 0x413fd0c1.': 'Un ID de hardware es un valor hexadecimal de 32 bits cuyo dígito de arquitectura es f, como 0x413fd0c1.',
@@ -219,9 +264,10 @@ export const esErrors: Record<string, string> = {
   'This machine’s VM runtime has no Browser component: import the new VM runtime in Settings → Machines, then restart the machine.': 'El entorno de VM de esta máquina no tiene el componente de navegador: importa el nuevo entorno de VM en Configuración → Máquinas y reinicia la máquina.',
   'The downloaded VM runtime failed its check and was not used. Try again later.': 'El entorno de VM descargado no superó la verificación y no se usó. Inténtalo de nuevo más tarde.',
   'Not enough free disk space for the VM runtime: {need} needed, {free} free.': 'No hay suficiente espacio libre en disco para el entorno de VM: se necesitan {need}, hay {free} libres.',
-  'Isolated Browser releases could not be found on GitHub.': 'No se encontraron lanzamientos del Navegador aislado en GitHub.',
-  'The Isolated Browser download exceeded the allowed size limit.': 'La descarga del Navegador aislado superó el límite de tamaño permitido.',
-  'The downloaded Isolated Browser package failed its checksum check and was not used.': 'El paquete descargado del Navegador aislado no superó la verificación de suma de comprobación y no se usó.',
-  'The downloaded Isolated Browser file is not a valid archive.': 'El archivo descargado del Navegador aislado no es un archivo comprimido válido.',
+  'Browser releases could not be found on GitHub.': 'No se encontraron lanzamientos del Navegador en GitHub.',
+  'The browser download exceeded the allowed size limit.': 'La descarga del Navegador superó el límite de tamaño permitido.',
+  'The downloaded browser package failed its checksum check and was not used.': 'El paquete descargado del Navegador no superó la verificación de suma de comprobación y no se usó.',
+  'The downloaded browser file is not a valid archive.': 'El archivo descargado del Navegador no es un archivo comprimido válido.',
   'This name belongs to a provider or an AI agent: choose another.': 'Este nombre pertenece a un proveedor o a un agente de IA: elige otro.',
+  '{folder} holds files already: choose another place.': '{folder} ya contiene archivos: elige otro lugar.',
 }

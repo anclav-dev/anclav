@@ -1,6 +1,7 @@
 /* The words a profile's state, exit and machine are shown with, in one place. */
-import type { ExitKind, Finding, Hardware, HostValueKind, ProfileState, Use } from './api-types'
+import type { ExitKind, Finding, Hardware, HostValueKind, ProfileState, StopReason, Use } from './api-types'
 import { locale, num, t, tn } from './i18n'
+import { memoryText } from './format'
 import { sizeWords } from './size-words'
 import type { DotTone } from './ui/dot'
 
@@ -22,9 +23,39 @@ export const STATE_WORD: Record<ProfileState, string> = {
   get failed() { return stateLabel('failed') },
 }
 
-/** The state's word; a machine that stopped itself while unused says so. */
-export function stateWord(shown: ProfileState, stoppedIdle?: boolean): string {
-  return shown === 'stopped' && stoppedIdle ? t('Stopped while unused') : stateLabel(shown)
+/** Automatic stop metadata carried by `ProfileSummary` / `ProfileDetail`. */
+export type StopMeta = {
+  stoppedIdle?: boolean
+  stopReason?: StopReason
+  stopBatteryPercent?: number
+}
+
+/** Resolves the active automatic stop reason from either a boolean or profile metadata. */
+export function effectiveStopReason(meta?: boolean | StopMeta): StopReason | undefined {
+  if (typeof meta === 'boolean') return meta ? 'idle' : undefined
+  if (!meta) return undefined
+  return meta.stopReason ?? (meta.stoppedIdle ? 'idle' : undefined)
+}
+
+/** Notice text for a machine stopped automatically (idle or low battery). */
+export function autoStopNoticeText(reason: StopReason, batteryPercent?: number): string {
+  if (reason === 'lowBattery') {
+    return batteryPercent !== undefined
+      ? t('Stopped due to low battery ({percent}%)', { percent: batteryPercent })
+      : t('Stopped due to low battery')
+  }
+  return t('Stopped due to inactivity')
+}
+
+/** The state's word; a machine that stopped automatically or with an error says why. */
+export function stateWord(shown: ProfileState, meta?: boolean | StopMeta): string {
+  if (shown === 'failed') return t('Stopped with an error')
+  if (shown === 'stopped') {
+    const reason = effectiveStopReason(meta)
+    if (reason === 'idle') return t('Stopped due to inactivity')
+    if (reason === 'lowBattery') return t('Stopped due to low battery')
+  }
+  return stateLabel(shown)
 }
 
 export const STATE_TONE: Record<ProfileState, DotTone> = {
@@ -41,6 +72,35 @@ export function stateTone(shown: ProfileState, exitDown?: string, imageOlder?: b
   return shown === 'running' && (exitDown || imageOlder) ? 'attention' : STATE_TONE[shown]
 }
 
+/** What the state's dot means (its hover hint), with what to do when it
+ *  needs attention. */
+export function stateHint(
+  shown: ProfileState,
+  exitDown?: string,
+  imageOlder?: boolean,
+  meta?: boolean | StopMeta,
+): string {
+  switch (shown) {
+    case 'running':
+      if (exitDown) return t('Running, but its network exit is down: no internet now')
+      return imageOlder ? t('Running an older system; a restart updates it') : t('The machine is on')
+    case 'starting': return t('The machine is starting up')
+    case 'stopping': return t('The machine is shutting down')
+    case 'stopped': {
+      const reason = effectiveStopReason(meta)
+      if (reason === 'idle') return t('Stopped due to inactivity; its disk and files are kept')
+      if (reason === 'lowBattery') {
+        const pct = typeof meta === 'object' ? meta.stopBatteryPercent : undefined
+        return pct !== undefined
+          ? t('Stopped due to low battery ({percent}%); its disk and files are kept', { percent: pct })
+          : t('Stopped due to low battery; its disk and files are kept')
+      }
+      return t('The machine is off; its disk and files are kept')
+    }
+    case 'failed': return t('The machine stopped with an error: open the profile to see why')
+  }
+}
+
 /** The exits in the order they are offered. */
 export const EXIT_KINDS: readonly ExitKind[] = ['none', 'tor', 'socks5', 'http', 'ssh', 'wireguard', 'system']
 
@@ -54,6 +114,19 @@ export function exitLabel(kind: ExitKind): string {
     case 'ssh': return t('SSH Proxy')
     case 'wireguard': return t('WireGuard')
     case 'tor': return t('Tor')
+  }
+}
+
+/** What choosing an exit means for the person (a hover hint in the list). */
+export function exitTip(kind: ExitKind): string {
+  switch (kind) {
+    case 'none': return t('No internet at all inside the machine')
+    case 'system': return t('Goes out like your own computer: sites see your address')
+    case 'http': return t('Goes out through an HTTP proxy server you have')
+    case 'socks5': return t('Goes out through a SOCKS5 proxy server you have')
+    case 'ssh': return t('Goes out through your own server, over SSH')
+    case 'wireguard': return t('Goes out through a WireGuard VPN, from its config file')
+    case 'tor': return t('Hides where you are; slower, and some sites block it')
   }
 }
 
@@ -73,28 +146,10 @@ export function hardwareLine(h: Hardware): string {
     .join(' · ')
 }
 
-/** «4 GB», «1.5 GB» in the interface language. */
-export function gb(n: number): string {
-  return t('{n} GB', { n: num(n) })
-}
-
-const BYTES_PER_MB = 1_000_000
-const BYTES_PER_GB = 1_000_000_000
-const MB_PER_GB = 1000
-
 /** Memory and CPU now: «444 MB · CPU 0.1 %». */
 export function usageWords(u: Use): string {
-  const memory = bytesWord(u.memory)
+  const memory = memoryText(u.memory)
   return u.cpu === undefined ? memory : t('{memory} · CPU {cpu} %', { memory, cpu: num(u.cpu) })
-}
-
-/** A size on the disk or in memory, as the system's own tools count it
- *  (decimal units): «840 MB», «1.5 GB». Switches to GB once rounded MB would
- *  otherwise print «1,000 MB». */
-export function bytesWord(bytes: number): string {
-  return Math.round(bytes / BYTES_PER_MB) < MB_PER_GB
-    ? t('{n} MB', { n: num(bytes / BYTES_PER_MB, 0) })
-    : gb(Math.round(bytes / BYTES_PER_GB * 10) / 10)
 }
 
 function hostValueLabel(what: HostValueKind): string {
@@ -128,13 +183,6 @@ export function findingText(f: Finding): string {
   }
 }
 
-export function formatBytes(n: number): string {
-  if (n < 1024) return t('{n} B', { n })
-  if (n < 1024 ** 2) return t('{n} KB', { n: num(n / 1024, 0) })
-  if (n < 1024 ** 3) return t('{n} MB', { n: num(n / 1024 ** 2) })
-  return t('{n} GB', { n: num(n / 1024 ** 3) })
-}
-
 const MINUTE_S = 60
 const HOUR_M = 60
 const DAY_M = 24 * HOUR_M
@@ -157,12 +205,6 @@ export function countryName(code: string): string {
   } catch {
     return code
   }
-}
-
-/** A country's flag emoji from its two-letter ISO 3166 code. */
-export function countryFlag(code: string | undefined): string | null {
-  if (!code || !/^[A-Z]{2}$/.test(code)) return null
-  return String.fromCodePoint(...[...code].map(c => 0x1f1e6 + c.charCodeAt(0) - 65))
 }
 
 const HOUR_S = 60 * MINUTE_S
@@ -197,6 +239,9 @@ export function externalAppErrorWords(p: Record<string, string>): string {
     case 'notInstalled': return t('{name} is not installed on this computer.', p)
     case 'invalidPath': return t('The folder path inside the machine is not valid.')
     case 'appTranslocated': return t('Move anclav.app to Applications before connecting external apps over SSH.')
+    case 'appImageShared': return t('Move the anclav AppImage to a folder of your own before connecting other apps.')
+    case 'appImageMissing': return t('Start anclav from its AppImage file before connecting other apps.')
+    case 'cliLauncherNotWritten': return t('anclav could not write its launcher in its data folder. Make sure the folder can be written, then restart anclav.')
     case 'launchFailed': return t('Could not open {name}.', p)
     default: return t('Could not open the external app.')
   }

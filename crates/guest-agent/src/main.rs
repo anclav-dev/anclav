@@ -8,12 +8,18 @@
 //! it carries one ssh connection to sshd (`ssh_relay`); with `files`,
 //! `files-out` or `files-in` it works on the machine's files as the user
 //! (`files_user`, `files_stream`); with `accounts` it reads who is signed in
-//! to the harnesses, or signs one out, as the user (`accounts`).
+//! to the harnesses, signs one out or settles their several accounts, as the
+//! user (`accounts`, `account_sets`); started by the browser as its tab
+//! list's host it carries the list to the agent (`browser_tab_host`).
 
+mod account_sets;
 mod accounts;
 #[cfg(target_os = "linux")]
 mod accounts_ask;
+mod accounts_opencode;
 mod accounts_parse;
+mod accounts_places;
+mod accounts_read;
 #[cfg(target_os = "linux")]
 mod activity;
 #[cfg(target_os = "linux")]
@@ -32,6 +38,7 @@ mod browser_fit_conn;
 mod browser_fit_proto;
 #[cfg(target_os = "linux")]
 mod browser_layer;
+mod browser_limits;
 mod browser_outcome;
 mod browser_override;
 mod browser_plan;
@@ -39,8 +46,13 @@ mod browser_profile;
 mod browser_rows;
 mod browser_screen;
 mod browser_snapshot;
+mod browser_tab_host;
+mod browser_wm;
+mod clock;
 #[cfg(target_os = "linux")]
 mod endpoints;
+mod fd_files;
+mod fd_wipe;
 #[cfg(target_os = "linux")]
 mod files;
 #[cfg(target_os = "linux")]
@@ -52,7 +64,9 @@ mod files_user;
 mod harness;
 mod harness_stage;
 mod host_build;
-mod host_build_shims;
+mod host_build_hook;
+mod host_build_linux;
+mod host_build_project;
 #[cfg(target_os = "linux")]
 mod network;
 mod pipe;
@@ -98,12 +112,16 @@ const PROTOCOL_ARG: &str = "--protocol";
 fn main() -> anyhow::Result<()> {
     // Installed as `x-www-browser` and `xdg-open` too: programs hand it a page.
     let name = std::env::args().next().unwrap_or_default();
+    // The browser's tab list starts it as its host (`browser_tab_host`).
+    if browser_tab_host::is_host(&name) {
+        return browser_tab_host::serve_host();
+    }
     if name.ends_with("x-www-browser") || name.ends_with("xdg-open") {
         let url = std::env::args().nth(1).unwrap_or_default();
         return browser::ask_to_open(&url);
     }
     if host_build::is_invoked_as_cli(&name) {
-        std::process::exit(host_build::cli_main(&name));
+        std::process::exit(host_build::cli_main());
     }
     let shell = name
         .rsplit('/')
@@ -120,7 +138,7 @@ fn main() -> anyhow::Result<()> {
         Some(accounts::ACCOUNTS_ARG) => return accounts::serve(),
         Some(browser_addons::ADDON_UNPACK_ARG) => return browser_addons::serve_unpack(&arg(2)),
         Some(browser_addons::ADDON_REMOVE_ARG) => return browser_addons::serve_remove(&arg(2)),
-        Some(browser_fit::FIT_DISPLAY_ARG) => return browser_fit::serve(),
+        Some(browser_fit::FIT_DISPLAY_ARG) => return browser_fit::serve(&arg(2)),
         Some(files_stream::OUT_ARG) => return files_stream::serve_out(&arg(2)),
         Some(files_stream::IN_ARG) => return files_stream::serve_in(&arg(2), &arg(3), &arg(4)),
         // The image builder writes it into the image's manifest (ADR 0012).
@@ -129,6 +147,12 @@ fn main() -> anyhow::Result<()> {
             return std::io::Write::write_all(&mut std::io::stdout(), line.as_bytes()).map_err(Into::into);
         }
         _ => {}
+    }
+    // Only the agent's own name starts the agent: any other (a link an earlier
+    // image left) is not a command of this machine.
+    if !rules::starts_agent(&name) {
+        eprintln!("{name}: not a command of this machine");
+        std::process::exit(2);
     }
     system_layer::settle();
     reclaim::report_small_pieces();

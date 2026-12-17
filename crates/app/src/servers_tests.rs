@@ -1,8 +1,8 @@
 use super::*;
 use crate::fakes::{FakeHost, FakeRemote, FakeSecrets, FakeServers, FakeStore, FakeVault};
 use crate::profiles::ProfileService;
-use anclav_domain::PublicExit;
 use anclav_domain::{Kvm, ServerProblem};
+use anclav_domain::{PublicExit, ServerHop};
 use rand::SeedableRng;
 use rand::rngs::StdRng;
 
@@ -35,6 +35,7 @@ impl World {
             user: "deploy".into(),
             key,
             route: Exit::System,
+            via: None,
         };
         self.svc().add(new, &mut StdRng::seed_from_u64(3)).unwrap()
     }
@@ -64,7 +65,7 @@ fn a_key_made_for_a_server_is_kept_only_in_the_secret_store() {
         !stored.contains("PRIVATE"),
         "the private half never reaches the server list"
     );
-    w.svc().remove(&s.id).unwrap();
+    w.svc().remove(&s.id, &EntryRoute::Off).unwrap();
     assert!(w.secrets.0.borrow().is_empty() && w.servers.0.borrow().is_empty());
     assert_eq!(*w.remote.closed.borrow(), vec![s.id]);
 }
@@ -123,12 +124,48 @@ fn a_server_with_profiles_is_not_removed() {
             Location::Server(s.id.clone()),
         )
         .unwrap();
-    let refused = w.svc().remove(&s.id).unwrap_err();
+    let refused = w.svc().remove(&s.id, &EntryRoute::Off).unwrap_err();
     assert!(
         matches!(&refused, AppError::ServerInUse { profiles, .. } if profiles == &["Night".to_owned()]),
         "{refused:?}"
     );
     assert!(w.svc().set_auto_start(&s.id, false).is_ok_and(|s| !s.auto_start));
+}
+
+#[test]
+fn a_server_that_is_an_entry_hop_is_neither_removed_nor_moved() {
+    let w = World::default();
+    let s = w.add(KeyChoice::Own("id_ed25519".into()));
+    let hop = EntryRoute::SshServer {
+        server_id: s.id.clone(),
+    };
+    let refused = w.svc().remove(&s.id, &hop).unwrap_err();
+    assert!(
+        matches!(&refused, AppError::ServerIsEntry { profiles, default: true, .. } if profiles.is_empty()),
+        "{refused:?}"
+    );
+    let vault = FakeVault::default();
+    let profiles = ProfileService::new(&w.profiles, &FakeHost, &vault);
+    let mut p = profiles.create("Hopper", &mut StdRng::seed_from_u64(2)).unwrap();
+    p.entry = anclav_domain::EntryOverride::Custom(hop);
+    w.profiles.save(&p).unwrap();
+    let refused = w.svc().remove(&s.id, &EntryRoute::Off).unwrap_err();
+    assert!(
+        matches!(&refused, AppError::ServerIsEntry { profiles, default: false, .. } if profiles == &["Hopper".to_owned()]),
+        "{refused:?}"
+    );
+    let moved = crate::servers_edit::UpdateServer {
+        name: String::new(),
+        host: "elsewhere.example.com".into(),
+        port: 22,
+        user: "deploy".into(),
+        key: None,
+    };
+    assert!(matches!(
+        w.svc().update(&s.id, moved, &EntryRoute::Off),
+        Err(AppError::ServerIsEntry { .. })
+    ));
+    assert!(w.svc().get(&s.id).is_ok(), "still there");
 }
 
 #[test]
@@ -141,6 +178,7 @@ fn what_reaches_ssh_is_checked_before_anything_is_kept() {
         user: "me".into(),
         key: KeyChoice::Generate,
         route: Exit::System,
+        via: None,
     };
     assert!(matches!(
         w.svc().add(new, &mut StdRng::seed_from_u64(1)),
@@ -214,6 +252,7 @@ fn a_wireguard_route_keeps_its_keys_in_the_vault_and_never_in_the_record() {
                 user: "deploy".into(),
                 key: KeyChoice::Own("id_ed25519".into()),
                 route: wg.clone(),
+                via: None,
             },
             &mut StdRng::seed_from_u64(9),
         )

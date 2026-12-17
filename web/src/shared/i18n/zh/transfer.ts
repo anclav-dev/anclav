@@ -57,7 +57,7 @@ export const zhTransfer: Record<string, string> = {
   'Offline (configure network later)': '离线（稍后配置网络）',
   'Defaults to the primary domain if left blank.': '留空时默认使用主域名。',
   'Pick a saved proxy from your Proxy Library or start offline.': '从代理库中选择已保存的代理，或以离线方式启动。',
-  'Isolated Browser ON': '隔离浏览器已开启',
+  'Browser ON': '浏览器已开启',
   'Device Identity ON': '设备身份已开启',
   'Matched browser settings': '已匹配的浏览器设置',
   'Creates the profile, starts its machine, and imports the selected cookies once ready.': '创建配置、启动虚拟机，并在就绪后自动导入所选 Cookie。',

@@ -64,10 +64,6 @@ export const esNetwork: Record<string, string> = {
   'The exit does not let it reach {host}: the agent cannot work': 'La salida no le permite llegar a {host}: el agente no puede trabajar',
   // Shared proxy library, quick-paste bar, and bulk import.
   'Proxies': 'Proxies',
-  'Quick proxy': 'Proxy rápido',
-  'Paste a proxy or pick from saved…': 'Pega un proxy o elige uno guardado…',
-  'Paste one line to apply immediately, paste a list to bulk import, or pick a saved proxy.':
-    'Pega una línea para aplicarlo al instante, pega una lista para importar en lote o elige un proxy guardado.',
   'Proxy saved': 'Proxy guardado',
   'No saved proxies yet': 'Aún no hay proxies guardados',
   'No matching saved proxies': 'No hay proxies guardados que coincidan',
@@ -117,7 +113,6 @@ export const esNetwork: Record<string, string> = {
   'Entry hop': 'Salto de entrada',
   'Loading entry hop': 'Cargando salto de entrada',
   'Entry type': 'Tipo de entrada',
-  'Entry address': 'Dirección de entrada',
   'Inherit default': 'Heredar predeterminado',
   'Choose .conf…': 'Elegir .conf…',
   'SSH server': 'Servidor SSH',
@@ -136,6 +131,8 @@ export const esNetwork: Record<string, string> = {
     'Enruta la conexión al proxy de cada perfil por un primer salto para que el proveedor de proxy no vea tu IP real. Se cierra en fail-closed si cae la entrada.',
   'Entry hops apply to HTTP and SOCKS5 proxy exits; a WireGuard exit cannot be chained over a TCP entry hop.':
     'Los saltos de entrada se aplican a salidas HTTP y SOCKS5; una salida WireGuard no puede encadenarse sobre una entrada TCP.',
+  'The default entry hop applies only to profiles on this computer; this profile connects from its server. Choose Custom to give it an entry hop of its own.':
+    'El salto de entrada predeterminado solo se aplica a los perfiles de este ordenador; este perfil se conecta desde su servidor. Elige Personalizado para darle un salto de entrada propio.',
   'Your proxy provider will not see your real IP when an entry hop is active. Current default: {current}.':
     'Tu proveedor de proxy no verá tu IP real mientras un salto de entrada esté activo. Predeterminado actual: {current}.',
   'Routes this profile’s proxy connection through a first hop so the proxy provider does not see your real IP. Applies on the next start.':
@@ -151,6 +148,7 @@ export const esNetwork: Record<string, string> = {
     'Pausa la red si la IP o el país de salida cambian inesperadamente.',
   'Exit changed — network paused': 'Salida cambiada — red pausada',
   'Verifying pinned exit': 'Verificando salida fijada',
+  'Finding the exit’s address': 'Buscando la dirección de la salida',
   'Exit IP changed — network paused': 'IP de salida cambiada — red pausada',
   'Exit country changed — network paused': 'País de salida cambiado — red pausada',
   'Accept new exit': 'Aceptar nueva salida',
@@ -216,7 +214,6 @@ export const esNetwork: Record<string, string> = {
   'Blocked {host}': '{host} bloqueado',
   'Unblocked {host}': '{host} desbloqueado',
   'Forwarded ports': 'Puertos reenviados',
-  'Copy URL': 'Copiar URL',
   '{n} port|{n} ports': '{n} puerto|{n} puertos',
   'Remove failed ({n})': 'Quitar fallidos ({n})',
   'Removed {n} failed proxy|Removed {n} failed proxies': 'Se quitó {n} proxy fallido|Se quitaron {n} proxies fallidos',
@@ -274,8 +271,6 @@ export const esNetwork: Record<string, string> = {
   'Run check': 'Ejecutar comprobación',
   // Native SSH Proxy exit (ADR 0034).
   'SSH Proxy': 'Proxy SSH',
-  'Local proxies on 127.0.0.1 (for example, ssh -D or a local proxy client) are also supported.':
-    'También se admiten proxies locales en 127.0.0.1 (por ejemplo, ssh -D o un cliente proxy local).',
   'Traffic tunnels through an SSH server using an isolated local SOCKS5 forward.':
     'El tráfico pasa por un servidor SSH mediante un reenvío SOCKS5 local aislado.',
   'Entry hops apply to HTTP and SOCKS5 proxy exits; an SSH Proxy exit connects through its SSH server directly.':
@@ -291,9 +286,10 @@ export const esNetwork: Record<string, string> = {
     'Copia el host, el usuario y la clave de host fijada; la clave privada del servidor permanece dentro de anclav.',
   'Private key': 'Clave privada',
   'Load from file': 'Cargar desde archivo',
-  'Using key from {server} ({source})': 'Usando la clave de {server} ({source})',
-  'Using key from saved server (paste to replace)': 'Usando la clave del servidor guardado (pega para reemplazar)',
+  'A new key for tunnels only will be allowed on {server}': 'Se autorizará en {server} una clave nueva solo para túneles',
+  'A key for tunnels only is made on save (paste to replace)': 'Al guardar se crea una clave solo para túneles (pega para reemplazar)',
   'Saved key kept (paste to replace)': 'Se conserva la clave guardada (pega para reemplazar)',
+  'Key loaded from {file} (paste to replace)': 'Clave cargada desde {file} (pega para reemplazar)',
   'Passphrase (optional)': 'Frase de paso (opcional)',
   'Saved passphrase kept': 'Se conserva la frase de paso guardada',
   'Saved passphrase will be cleared on save.': 'La frase de paso guardada se borrará al guardar.',
@@ -327,5 +323,24 @@ export const esNetwork: Record<string, string> = {
   'The SSH address format is not valid.': 'El formato de la dirección SSH no es válido.',
   'Could not fetch the SSH host key from this server. Check the host, port, and network.':
     'No se pudo obtener la clave de host SSH de este servidor. Comprueba el host, el puerto y la red.',
+  'The key file you picked is no longer kept. Load it from the file again.': 'El archivo de clave que elegiste ya no se conserva. Cárgalo de nuevo desde el archivo.',
   'The SSH Proxy configuration is not valid.': 'La configuración del proxy SSH no es válida.',
+  'Tor is not recommended for AI agents':
+    'Tor no se recomienda para agentes de IA',
+  'Choose Tor': 'Elegir Tor',
+  'Many AI agent services block or flag sign-ins through Tor, and the account may be limited. Working through Tor is also much slower. For agents, a proxy or WireGuard is better.':
+    'Muchos servicios de agentes de IA bloquean o marcan los inicios de sesión a través de Tor, y la cuenta puede quedar limitada. Además, trabajar a través de Tor es mucho más lento. Para los agentes es mejor un proxy o WireGuard.',
+  'The machine takes the new exit when it starts again. Projects are kept.':
+    'La máquina usará la nueva salida cuando vuelva a iniciarse. Los proyectos se conservan.',
+  'The SSH exit’s server stays with the computer it came from: if it is one of your servers here, pick it again in the profile’s Network after the import.':
+    'El servidor de la salida SSH se queda en el equipo de origen: si también es uno de tus servidores aquí, vuelve a elegirlo en Red del perfil tras importar.',
+  'Proxy protocol': 'Protocolo del proxy',
+  'Detecting…': 'Detectando…',
+  'From URL ({kind})': 'De la URL ({kind})',
+  'Choose SOCKS5 or HTTP above to save it anyway.': 'Elige SOCKS5 o HTTP arriba para guardarlo de todos modos.',
+  'Could not detect proxy protocol ({reason}). {action}': 'No se pudo detectar el protocolo del proxy ({reason}). {action}',
+  'Could not detect proxy protocol. {action}': 'No se pudo detectar el protocolo del proxy. {action}',
+  'Local proxies cannot be auto-detected here. {action}': 'Los proxies locales no se pueden detectar automáticamente aquí. {action}',
+  '{reason}. {action}': '{reason}. {action}',
+  'Add proxy': 'Añadir proxy',
 }

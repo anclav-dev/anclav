@@ -6,8 +6,8 @@ import { useEffect, useRef, useState } from 'react'
 import { FolderOpenIcon, LockOpenIcon, UploadIcon } from 'lucide-react'
 
 import { api, errorMessage, type BundleManifest, type BundlePathChoice, type ExitKind } from '~/shared/api'
-import { locale, t, tn } from '~/shared/i18n'
-import { bytesWord, EXIT_KINDS, exitLabel } from '~/shared/profile-words'
+import { t, tn } from '~/shared/i18n'
+import { EXIT_KINDS, exitLabel } from '~/shared/profile-words'
 import { refreshProfiles } from '~/shared/profiles-store'
 import { sizeWords } from '~/shared/size-words'
 import { Button } from '~/shared/ui/button'
@@ -29,6 +29,7 @@ import { SettingsField } from '~/shared/ui/settings/settings-layout'
 import { Spinner } from '~/shared/ui/spinner'
 import { showToast } from '~/shared/ui/toast'
 import { VisibleText } from '~/shared/ui/visible-text'
+import { dayText, sizeText } from '~/shared/format'
 
 function useMountedRef() {
   const mountedRef = useRef(true)
@@ -228,7 +229,7 @@ function UnlockStep({ picked, passphrase, error, disabled, onChoose, onPassphras
 function moduleLabel(id: string): string {
   switch (id) {
     case 'browser': return t('Browser')
-    case 'persona': return t('Device Identity')
+    case 'persona': return t('Device')
     case 'vault': return t('Vault')
     default: return id
   }
@@ -249,13 +250,13 @@ function PreviewStep({ manifest, name, error, disabled, onName, onSubmit }: {
     ? manifest.modules.map(moduleLabel).join(', ')
     : t('None')
   const exportedAt = manifest.exportedAtUnix > 0
-    ? new Date(manifest.exportedAtUnix * 1000).toLocaleDateString(locale(), { year: 'numeric', month: 'short', day: 'numeric' })
+    ? dayText(manifest.exportedAtUnix * 1000, { year: true })
     : null
   const secretsText = manifest.includesSecrets
     ? tn(manifest.secretCount, { one: 'Included ({n} item)', other: 'Included ({n} items)' })
     : t('Not included')
   const diskText = manifest.includesDisk
-    ? t('Included ({size})', { size: bytesWord(manifest.diskAllocatedBytes || manifest.diskLogicalBytes) })
+    ? t('Included ({size})', { size: sizeText(manifest.diskAllocatedBytes || manifest.diskLogicalBytes) })
     : t('Not included')
 
   return (
@@ -278,6 +279,11 @@ function PreviewStep({ manifest, name, error, disabled, onName, onSubmit }: {
             </span>
           ) : <VisibleText text={exitText} />}
         </FactRow>
+        {manifest.exitKind === 'ssh' ? (
+          <p className="text-xs text-muted-foreground">
+            {t('The SSH exit’s server stays with the computer it came from: if it is one of your servers here, pick it again in the profile’s Network after the import.')}
+          </p>
+        ) : null}
         <FactRow label={t('Modules')}><VisibleText text={modulesText} /></FactRow>
         <FactRow label={t('Saved credentials')}>{secretsText}</FactRow>
         <FactRow label={t('Machine disk')}>{diskText}</FactRow>

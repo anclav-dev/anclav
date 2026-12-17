@@ -1,6 +1,6 @@
 //! The machine's processes, as the guest would tell them.
 
-use anclav_domain::{ProcessSample, ProcessSignal, ProfileId, SignalRefusal};
+use anclav_domain::{ProcessDetail, ProcessReads, ProcessSample, ProcessSignal, ProfileId, SignalRefusal};
 
 use super::FakeRuntime;
 use crate::ports::{MachineProcesses, PortResult, ProcessFeed};
@@ -11,6 +11,8 @@ pub struct FakeProcesses {
     pub protected: Vec<u32>,
     /// Every signal asked, in order.
     pub signals: Vec<(u32, u64, ProcessSignal)>,
+    /// The views each watch asked for, in order.
+    pub watched: Vec<Vec<ProcessDetail>>,
 }
 
 struct OneSample(Option<ProcessSample>);
@@ -25,14 +27,16 @@ impl ProcessFeed for OneSample {
 }
 
 impl MachineProcesses for FakeRuntime {
-    fn watch_processes(&self, id: &ProfileId) -> PortResult<Box<dyn ProcessFeed>> {
+    fn watch_processes(&self, id: &ProfileId, details: &[ProcessDetail]) -> PortResult<Box<dyn ProcessFeed>> {
         self.running(id)?;
+        self.processes.borrow_mut().watched.push(details.to_vec());
         Ok(Box::new(OneSample(Some(ProcessSample {
             cpu: 0,
             cores: 1,
             memory_used: 0,
             memory_total: 0,
             processes: vec![],
+            reads: ProcessReads::default(),
         }))))
     }
 

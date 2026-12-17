@@ -14,6 +14,7 @@ use serde::Serialize;
 use tauri::AppHandle;
 
 use crate::error::{Code, CommandError, CommandResult};
+use crate::machine_projects::bound;
 use crate::off_main;
 use crate::views::profile_id;
 
@@ -209,9 +210,13 @@ pub async fn files_rename(
     root: Option<FileRoot>,
 ) -> CommandResult<()> {
     off_main::run(app, move |_, shared| {
-        let pid = profile_id(&id)?;
-        let target = resolve_path(shared, &pid, &path, root, true)?;
-        Ok(shared.core.files().rename(&pid, target, entry_name(&name)?)?)
+        let profile = shared.core.profile(&id)?;
+        let target = resolve_path(shared, &profile.id, &path, root, true)?;
+        let to = entry_name(&name)?;
+        Ok(shared
+            .core
+            .files()
+            .rename(&profile.id, target, to, &bound(&profile))?)
     })
     .await
 }
@@ -224,9 +229,12 @@ pub async fn files_delete(
     root: Option<FileRoot>,
 ) -> CommandResult<()> {
     off_main::run(app, move |_, shared| {
-        let pid = profile_id(&id)?;
-        let target = resolve_path(shared, &pid, &path, root, true)?;
-        Ok(shared.core.files().delete(&pid, target)?)
+        let profile = shared.core.profile(&id)?;
+        let target = resolve_path(shared, &profile.id, &path, root, true)?;
+        Ok(shared
+            .core
+            .files()
+            .delete(&profile.id, target, &bound(&profile))?)
     })
     .await
 }

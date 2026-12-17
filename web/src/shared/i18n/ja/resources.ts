@@ -10,7 +10,6 @@ export const jaResources: Record<string, string> = {
   'Freed {size}': '{size} を解放しました',
   'Resources': 'リソース',
   // Machines nobody uses (Settings → Machines, a row's state).
-  'Stopped while unused': '未使用のため停止',
   'Machines': 'マシン',
   'Stop unused machines': '未使用のマシンを自動停止',
   'Stops machines automatically after inactivity. Tracks real network, CPU, terminal and SSH I/O, file sync, and installs — idle open terminals or background IDE connections do not keep a machine awake.':
@@ -42,7 +41,6 @@ export const jaResources: Record<string, string> = {
   'file sync': 'ファイル同期',
   'installing': 'インストール中',
   'port traffic': 'ポート通信',
-  'host build': 'ホストビルド',
   'snoozed': '延長中',
   '{n}s': '{n}秒',
   '{n}m': '{n}分',
@@ -86,7 +84,7 @@ export const jaResources: Record<string, string> = {
     '実際の上限：マシンが使用できるこのコンピュータのコア数。',
   'A real limit: the most of this computer’s memory the machine may take.':
     '実際の上限：マシンが使用できるこのコンピュータの最大メモリ量。',
-  'Host: {host} free · Recommended: {recommended}': 'ホスト: {host} 空き · 推奨: {recommended}',
+  'This computer: {host} free · Recommended: {recommended}': 'このコンピューター: {host} 空き · 推奨: {recommended}',
   'Use recommended': '推奨値を使う',
   'Recommended: {specs}': '推奨: {specs}',
   // In-place local disk encryption (Resources → Environment encryption).
@@ -178,16 +176,45 @@ export const jaResources: Record<string, string> = {
     'このコンピュータのディスク空き容量は残り {free} です。書き込みエラーを防ぐため、空き容量を確保するか未使用のマシンを停止してください。',
   'This computer’s disk is nearly full. Free up space or stop unused machines to avoid write errors.':
     'このコンピュータのディスクがほぼ満杯です。書き込みエラーを防ぐため、空き容量を確保するか未使用のマシンを停止してください。',
-  'This computer is running low on memory. Stop a heavy machine to free RAM.':
-    'このコンピュータの空きメモリが不足しています。重いマシンを停止してメモリを解放してください。',
-  'This computer’s processor is under sustained heavy load. Stop a busy machine to restore responsiveness.':
-    'このコンピュータの CPU に高い負荷が続いています。負荷の高いマシンを停止して応答性を取り戻してください。',
-  'This computer is under heavy load ({free} free on disk). Stop an unused machine to relieve pressure.':
-    'このコンピュータに高い負荷がかかっています（ディスク空き {free}）。未使用のマシンを停止して負荷を下げてください。',
-  'This computer is under heavy system load. Stop an unused machine to relieve pressure.':
-    'このコンピュータのシステム負荷が高くなっています。未使用のマシンを停止して負荷を下げてください。',
+  'anclav machines are loading the processor': 'anclav のマシンがプロセッサに負荷をかけています',
+  'Processor busy with other programs': 'プロセッサがほかのプログラムで使われています',
+  'anclav machines are using a lot of memory': 'anclav のマシンがメモリを多く使っています',
+  'Memory taken by other programs': 'メモリがほかのプログラムで使われています',
+  'This computer’s processor is under sustained heavy load.': 'このコンピュータのプロセッサに高い負荷が続いています。',
+  'anclav machines are using {part} of this computer’s processor. Stop one you don’t need to restore responsiveness.':
+    'anclav のマシンがこのコンピュータのプロセッサの {part} を使っています。応答性を取り戻すには、不要なマシンを停止してください。',
+  'The processor is loaded both by anclav machines ({part} of it) and by other programs. Stopping a machine you don’t need will help only partly.':
+    'プロセッサには anclav のマシン（{part}）とほかのプログラムの両方が負荷をかけています。不要なマシンを停止しても一部しか改善しません。',
+  'This computer is loaded by other programs: anclav machines use {part} of the processor. Close programs you don’t need.':
+    'このコンピュータはほかのプログラムで混み合っています。anclav のマシンが使っているのはプロセッサの {part} です。不要なプログラムを閉じてください。',
+  'This computer is running low on memory.': 'このコンピュータの空きメモリが不足しています。',
+  'anclav machines are holding {part} of this computer’s memory. Stop one you don’t need to free memory.':
+    'anclav のマシンがこのコンピュータのメモリの {part} を使っています。メモリを空けるには、不要なマシンを停止してください。',
+  'Memory is taken both by anclav machines ({part} of it) and by other programs. Stopping a machine you don’t need will help only partly.':
+    'メモリは anclav のマシン（{part}）とほかのプログラムの両方が使っています。不要なマシンを停止しても一部しか改善しません。',
+  'Memory is taken by other programs: anclav machines hold {part} of it. Close programs you don’t need.':
+    'メモリはほかのプログラムで使われています。anclav のマシンが使っているのは {part} です。不要なプログラムを閉じてください。',
+  'less than 1%': '1% 未満',
+  '{n}%': '{n}%',
+  '{memory} of memory': 'メモリ {memory}',
+  '{memory} of memory · processor {cpu}': 'メモリ {memory} · プロセッサ {cpu}',
   'Dismiss notice': '通知を非表示',
   'Until it clears': '解消まで',
   'For 1 hour': '1 時間',
   'Until tomorrow': '明日まで',
+  'bridge to this computer': 'このコンピューターへのブリッジ',
+  // Automatic stop reasons, persistent stop notice, and profile resource cards.
+  'Stopped due to inactivity': '無操作のため停止',
+  'Stopped due to low battery': 'バッテリー残量低下のため停止',
+  'Stopped due to low battery ({percent}%)': 'バッテリー残量低下のため停止（{percent}%）',
+  'Stopped with an error': 'エラーで停止',
+  'Stopped due to inactivity; its disk and files are kept': '無操作のため停止しました。ディスクとファイルは保持されています',
+  'Stopped due to low battery; its disk and files are kept': 'バッテリー残量低下のため停止しました。ディスクとファイルは保持されています',
+  'Stopped due to low battery ({percent}%); its disk and files are kept': 'バッテリー残量低下のため停止しました（{percent}%）。ディスクとファイルは保持されています',
+  'Hide this notice': 'この通知を非表示',
+  'It was stopped due to low battery; start it again': 'バッテリー残量低下のため停止しました。再度起動します',
+  'Processor use of this machine over the last 5 minutes': 'このマシンの過去 5 分間のプロセッサ使用率',
+  'Memory this machine takes from this computer over the last 5 minutes': 'このマシンが過去 5 分間にこのコンピューターから使用したメモリ',
+  'Space this profile takes on disk out of its limit': '上限に対するこのプロファイルのディスク使用量',
+  'This profile runs directly on your server': 'このプロファイルはサーバー上で直接実行されます',
 }

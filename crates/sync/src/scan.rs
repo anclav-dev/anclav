@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use crate::fsops::link_stays_inside;
 use crate::ignore::Ignore;
 pub use crate::rules::{Rules, is_git_path_file};
-use crate::tree::{Entry, Hash, Tree, parent};
+use crate::tree::{Entry, Hash, Tree, parent, take_under, take_under_set};
 
 #[path = "scan_content.rs"]
 mod content;
@@ -49,6 +49,12 @@ pub struct Scanner {
     /// Paths that could not be read (or are not UTF-8, or links out of the
     /// project), left out.
     errors: BTreeSet<String>,
+    /// The project folder the tree was read from (device, inode): a folder of
+    /// another identity at the same path (an empty mount point, a share mounted
+    /// again, a new folder after a rename) is not taken for it unasked.
+    folder: Option<(u64, u64)>,
+    /// What the last read found at the project's path.
+    seen: Folder,
 }
 
 pub fn mtime_ns(m: &fs::Metadata) -> i64 {
@@ -63,40 +69,27 @@ fn ctime_ns(m: &fs::Metadata) -> i64 {
         .saturating_add(m.ctime_nsec())
 }
 
-fn under(path: &str, top: &str) -> bool {
+pub(crate) fn under(path: &str, top: &str) -> bool {
     top.is_empty() || path == top || path.strip_prefix(top).is_some_and(|r| r.starts_with('/'))
 }
 
-/// Removes and returns the entries at `top` and under it (all when empty).
-fn take_under(tree: &mut Tree, top: &str) -> Tree {
-    if top.is_empty() {
-        return std::mem::take(tree);
-    }
-    let keys: Vec<String> = tree
-        .range(top.to_owned()..)
-        .take_while(|(p, _)| p.starts_with(top))
-        .filter(|(p, _)| under(p, top))
-        .map(|(p, _)| p.clone())
-        .collect();
-    keys.into_iter().filter_map(|k| tree.remove_entry(&k)).collect()
-}
-
-fn take_under_set(set: &mut BTreeSet<String>, top: &str) -> Vec<String> {
-    let keys: Vec<String> = set
-        .range(top.to_owned()..)
-        .take_while(|p| p.starts_with(top))
-        .filter(|p| under(p, top))
-        .cloned()
-        .collect();
-    for k in &keys {
-        set.remove(k);
-    }
-    keys
+/// What is at the project's path, against the folder the tree was read from.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Folder {
+    /// That folder (or none was read yet).
+    #[default]
+    Same,
+    /// Nothing readable: gone, renamed, unmounted, not a folder.
+    Gone,
+    /// Another folder: what it holds is not read into the tree.
+    Other,
 }
 
 /// What one walk found, to be merged into the scanner's state.
 #[derive(Default)]
 struct Found {
+    /// The walk could not read the project folder itself.
+    root_unreadable: bool,
     tree: Tree,
     held: BTreeSet<String>,
     errors: BTreeSet<String>,
@@ -115,7 +108,40 @@ impl Scanner {
             tree: Tree::new(),
             held: BTreeSet::new(),
             errors: BTreeSet::new(),
+            folder: None,
+            seen: Folder::Same,
         }
+    }
+
+    /// The project folder's identity now: a readable folder's (device, inode).
+    pub fn identity(&self) -> Option<(u64, u64)> {
+        let meta = self.root.symlink_metadata().ok()?;
+        (meta.is_dir() && fs::read_dir(&self.root).is_ok()).then(|| (meta.dev(), meta.ino()))
+    }
+
+    /// What is at the project's path now, without reading it.
+    pub fn look(&self) -> Folder {
+        match self.identity() {
+            None => Folder::Gone,
+            Some(id) if self.folder.is_some_and(|f| f != id) => Folder::Other,
+            Some(_) => Folder::Same,
+        }
+    }
+
+    /// What the last read found; anything but [`Folder::Same`] left the tree as
+    /// it was (a folder that went is not a folder whose files were all deleted).
+    pub fn seen(&self) -> Folder {
+        self.seen
+    }
+
+    /// The folder the tree was read from, or is to be (`None`: whatever is there).
+    pub fn folder(&self) -> Option<(u64, u64)> {
+        self.folder
+    }
+
+    /// Reads only the folder of identity `id` from now on.
+    pub fn expect_folder(&mut self, id: Option<(u64, u64)>) {
+        self.folder = id;
     }
 
     pub fn root(&self) -> &Path {
@@ -169,9 +195,28 @@ impl Scanner {
 
     fn replace(&mut self, tops: &[String]) -> Changed {
         let mut changed = Changed::new();
+        self.seen = self.look();
+        let Some(id) = self.identity().filter(|_| self.seen == Folder::Same) else {
+            return changed;
+        };
+        let mut read = Vec::with_capacity(tops.len());
         for top in tops {
             let mut found = Found::default();
             self.read_top(top, &mut found);
+            if found.root_unreadable {
+                self.seen = Folder::Gone;
+                return changed;
+            }
+            read.push((top, found));
+        }
+        // Moved away (and maybe another made in its place) while it was read: what
+        // was read is no one folder's.
+        if self.identity() != Some(id) {
+            self.seen = Folder::Gone;
+            return changed;
+        }
+        self.folder = Some(id);
+        for (top, found) in read {
             let old: Tree = take_under(&mut self.tree, top);
             if top.is_empty() {
                 // Entries of files no longer there go with a full scan.
@@ -264,7 +309,9 @@ impl Scanner {
         let mut dirs = vec![(dir.to_owned(), rel.to_owned())];
         while let Some((dir, rel)) = dirs.pop() {
             let Ok(entries) = fs::read_dir(&dir) else {
-                if !rel.is_empty() {
+                if rel.is_empty() {
+                    out.root_unreadable = true;
+                } else {
                     out.errors.insert(rel);
                 }
                 continue;

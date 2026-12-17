@@ -9,7 +9,7 @@ use anclav_domain::{GuestPort, is_reserved_port};
 use anclav_guest_protocol::{read_connect_ack, write_target_port};
 
 use crate::ports::{ConnGuard, MAX_FORWARD_CONNS, PeerStream, connect_loopback, serve_one_stream};
-use crate::ports_scan::{parse_proc_tcp, parse_proc_tcp6, scan_proc};
+use crate::ports_scan::{PortScanner, parse_proc_tcp, parse_proc_tcp6, ports_now, scan_proc};
 
 impl PeerStream for UnixStream {
     fn clone_stream(&self) -> std::io::Result<Self> {
@@ -106,6 +106,15 @@ fn scans_proc_fixture_resolving_process_names_and_deduplicating_dual_stack() {
             GuestPort::new(5173, "vite-dev").unwrap(),
         ]
     );
+
+    // Scanned again with nothing new listening: no process's files are walked
+    // (here they are gone, yet the names stay).
+    let mut scanner = PortScanner::default();
+    let first = scanner.scan(root);
+    std::fs::remove_dir_all(&pid_dir).unwrap();
+    std::fs::remove_dir_all(&pid_dir2).unwrap();
+    assert_eq!(scanner.scan(root), first);
+    assert_eq!(ports_now(root).len(), 2, "the ports alone, without a walk");
 }
 
 #[test]

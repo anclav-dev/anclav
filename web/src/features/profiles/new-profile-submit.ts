@@ -1,10 +1,11 @@
 /* Sequential profile creation & post-create wiring for «New profile». */
 import {
   api, CoreError, errorMessage, type BrowserOs, type DrawnDevice, type ExitInput, type PickedWireGuardView,
-  type ProfileSummary, type Resources, type ServerMode,
+  type ProfileSummary, type ProxyProtocolChoice, type Resources, type ServerMode,
 } from '~/shared/api'
 import { showInProfileBrowser } from '~/shared/browser-pages'
 import { isAgentsEnabled, isBrowserOnlyProfile } from '~/shared/profile-modes'
+import { resolveProxyLine } from '~/shared/proxy-protocol'
 import { startMachineWithCheck } from '~/shared/start-resources'
 import { showError } from '~/shared/ui/error-toast'
 
@@ -44,9 +45,40 @@ export class NetworkStepError extends Error {
   }
 }
 
+/** Thrown internally when «New profile» closes/reopens while an async probe is in flight. */
+export class SubmitCancelledError extends Error {
+  constructor() {
+    super('profile creation cancelled')
+  }
+}
+
 export function isNetworkSubmitError(err: unknown): boolean {
   if (err instanceof NetworkStepError) return true
   return err instanceof CoreError && (err.code === 'wireGuard' || err.code === 'sshExit')
+}
+
+async function applyCreatedExit(
+  profileId: string,
+  initialExit: ProfileSummary['exit'],
+  savedProxyId: string | null,
+  typedExit: ExitInput | null,
+): Promise<ProfileSummary['exit']> {
+  try {
+    if (savedProxyId) {
+      const updated = await api.bindSavedProxy(profileId, savedProxyId)
+      return updated?.exit ?? initialExit
+    }
+    if (typedExit) {
+      const updated = await api.setExit(profileId, typedExit)
+      return updated?.exit ?? typedExit.kind
+    }
+    return initialExit
+  } catch (e: unknown) {
+    // Never leave (or start) an offline profile the person did not ask for:
+    // drop it and keep the dialog open on the network field.
+    await api.deleteProfile(profileId).catch(() => {})
+    throw new NetworkStepError(e)
+  }
 }
 
 export async function submitNewProfile(opts: {
@@ -55,6 +87,7 @@ export async function submitNewProfile(opts: {
   resources: Resources
   exitChoice: ExitChoice
   proxyLine: string
+  proxyProtocol?: ProxyProtocolChoice
   pickedWg: PickedWireGuardView | null
   sshExit?: ExitInput | null
   place: Place
@@ -69,69 +102,49 @@ export async function submitNewProfile(opts: {
   agentsEnabled: boolean
   vaultEnabled: boolean
   cpuKey: string | null
+  shouldAbort?: () => boolean
 }): Promise<ProfileSummary> {
-  // Parse & save an inline pasted proxy BEFORE creating the profile so an
-  // invalid proxy line fails cleanly without creating an empty profile.
-  let savedProxyId: string | null = opts.exitChoice.startsWith('proxy:')
+  // Read an inline pasted proxy line BEFORE creating the profile so an invalid
+  // line fails cleanly without creating an empty profile. It is saved only
+  // once the profile exists, the way a profile's exit is saved (`setExit`):
+  // a failed profile never touches the Proxy Library.
+  const savedProxyId: string | null = opts.exitChoice.startsWith('proxy:')
     ? opts.exitChoice.slice('proxy:'.length)
     : null
-  let newlySavedProxyId: string | null = null
+  let pastedProxy: ExitInput | null = null
   if (opts.exitChoice === 'new-proxy') {
     try {
-      const parts = await api.parseProxyLine(opts.proxyLine.trim())
-      const saved = await api.saveProxy({
-        kind: parts.kind ?? 'socks5',
-        endpoint: parts.endpoint,
-        user: parts.user,
-        password: parts.password,
-        names: 'proxy',
-      })
-      savedProxyId = saved.id
-      newlySavedProxyId = saved.id
+      const resolved = await resolveProxyLine(opts.proxyLine, opts.proxyProtocol ?? 'auto')
+      if (opts.shouldAbort?.()) throw new SubmitCancelledError()
+      pastedProxy = {
+        kind: resolved.kind,
+        endpoint: resolved.endpoint,
+        user: resolved.user ?? '',
+        password: resolved.password ?? '',
+      }
     } catch (e: unknown) {
+      if (e instanceof SubmitCancelledError) throw e
       throw new NetworkStepError(e)
     }
   }
+  if (opts.shouldAbort?.()) throw new SubmitCancelledError()
   const wgToken = opts.exitChoice === 'wireguard' ? (opts.pickedWg?.token ?? null) : null
-  let created: ProfileSummary
-  try {
-    created = await api.createProfile(
-      opts.name,
-      opts.drawn.device,
-      opts.resources,
-      opts.exitChoice === 'system' ? 'system' : opts.exitChoice === 'tor' ? 'tor' : 'none',
-      opts.place === 'server' ? opts.server : null,
-      opts.folder || null,
-      opts.encrypted,
-      opts.personaEnabled,
-      opts.agentsEnabled,
-      wgToken,
-      opts.vaultEnabled,
-      opts.place === 'server' ? (opts.runtimeMode ?? null) : null,
-    )
-  } catch (e: unknown) {
-    if (newlySavedProxyId) await api.deleteProxy(newlySavedProxyId, true).catch(() => {})
-    throw e
-  }
-  if (savedProxyId) {
-    try {
-      await api.bindSavedProxy(created.id, savedProxyId)
-    } catch (e: unknown) {
-      showError(e)
-    }
-  }
-  let exitKind = created.exit
-  if (opts.exitChoice === 'ssh' && opts.sshExit) {
-    try {
-      const updated = await api.setExit(created.id, opts.sshExit)
-      exitKind = updated?.exit ?? 'ssh'
-    } catch (e: unknown) {
-      // Never leave (or start) an offline profile the person did not ask for:
-      // drop it and keep the dialog open on the network field.
-      await api.deleteProfile(created.id).catch(() => {})
-      throw new NetworkStepError(e)
-    }
-  }
+  const created = await api.createProfile(
+    opts.name,
+    opts.drawn.device,
+    opts.resources,
+    opts.exitChoice === 'system' ? 'system' : opts.exitChoice === 'tor' ? 'tor' : 'none',
+    opts.place === 'server' ? opts.server : null,
+    opts.folder || null,
+    opts.encrypted,
+    opts.personaEnabled,
+    opts.agentsEnabled,
+    wgToken,
+    opts.vaultEnabled,
+    opts.place === 'server' ? (opts.runtimeMode ?? null) : null,
+  )
+  const typedExit = opts.exitChoice === 'ssh' ? (opts.sshExit ?? null) : pastedProxy
+  const exitKind = await applyCreatedExit(created.id, created.exit, savedProxyId, typedExit)
   if (opts.personaEnabled && opts.cpuKey && opts.cpuKey !== opts.drawn.view.cpu) {
     try {
       await api.updateDevice(created.id, { cpu: opts.cpuKey })

@@ -64,10 +64,6 @@ export const zhNetwork: Record<string, string> = {
   'The exit does not let it reach {host}: the agent cannot work': '出口无法访问 {host}，Agent 将无法正常工作',
   // Shared proxy library, quick-paste bar, and bulk import.
   'Proxies': '代理库',
-  'Quick proxy': '快速代理',
-  'Paste a proxy or pick from saved…': '粘贴代理地址或从已保存列表中选择…',
-  'Paste one line to apply immediately, paste a list to bulk import, or pick a saved proxy.':
-    '粘贴单行可立即应用，粘贴多行可批量导入，或直接选择已保存的代理。',
   'Proxy saved': '代理已保存',
   'No saved proxies yet': '暂无已保存的代理',
   'No matching saved proxies': '没有匹配的已保存代理',
@@ -117,7 +113,6 @@ export const zhNetwork: Record<string, string> = {
   'Entry hop': '入口节点',
   'Loading entry hop': '正在加载入口节点',
   'Entry type': '入口类型',
-  'Entry address': '入口代理地址',
   'Inherit default': '跟随默认设置',
   'Choose .conf…': '选择 .conf…',
   'SSH server': 'SSH 服务器',
@@ -137,6 +132,8 @@ export const zhNetwork: Record<string, string> = {
     '将每个配置的代理连接经由前置入口节点转发，避免代理服务商看到你的真实 IP。入口断开时严格断线阻断。',
   'Entry hops apply to HTTP and SOCKS5 proxy exits; a WireGuard exit cannot be chained over a TCP entry hop.':
     '入口节点适用于 HTTP 与 SOCKS5 代理出口；WireGuard 出口无法通过 TCP 入口节点串联。',
+  'The default entry hop applies only to profiles on this computer; this profile connects from its server. Choose Custom to give it an entry hop of its own.':
+    '默认入口节点只用于本机上的配置文件；此配置文件从其服务器连接。选择“自定义”可为它单独设置入口节点。',
   'Your proxy provider will not see your real IP when an entry hop is active. Current default: {current}.':
     '启用入口节点后，代理服务商无法看到你的真实 IP。当前默认：{current}。',
   'Routes this profile’s proxy connection through a first hop so the proxy provider does not see your real IP. Applies on the next start.':
@@ -152,6 +149,7 @@ export const zhNetwork: Record<string, string> = {
     '若出口 IP 或所属国家/地区意外变化，立即暂停网络。',
   'Exit changed — network paused': '出口已变更 — 网络已暂停',
   'Verifying pinned exit': '正在验证锁定出口',
+  'Finding the exit’s address': '正在确定出口地址',
   'Exit IP changed — network paused': '出口 IP 已变更 — 网络已暂停',
   'Exit country changed — network paused': '出口国家/地区已变更 — 网络已暂停',
   'Accept new exit': '接受新出口',
@@ -217,7 +215,6 @@ export const zhNetwork: Record<string, string> = {
   'Blocked {host}': '已拦截 {host}',
   'Unblocked {host}': '已取消拦截 {host}',
   'Forwarded ports': '已转发端口',
-  'Copy URL': '复制 URL',
   '{n} port|{n} ports': '{n} 个端口',
   'Remove failed ({n})': '删除失败项 ({n})',
   'Removed {n} failed proxy|Removed {n} failed proxies': '已删除 {n} 个失败代理',
@@ -275,8 +272,6 @@ export const zhNetwork: Record<string, string> = {
   'Run check': '开始检测',
   // Native SSH Proxy exit (ADR 0034).
   'SSH Proxy': 'SSH 代理',
-  'Local proxies on 127.0.0.1 (for example, ssh -D or a local proxy client) are also supported.':
-    '同样支持 127.0.0.1 上的本地代理（例如 ssh -D 或本地代理客户端）。',
   'Traffic tunnels through an SSH server using an isolated local SOCKS5 forward.':
     '流量通过隔离的本地 SOCKS5 转发经由 SSH 服务器出站。',
   'Entry hops apply to HTTP and SOCKS5 proxy exits; an SSH Proxy exit connects through its SSH server directly.':
@@ -292,9 +287,10 @@ export const zhNetwork: Record<string, string> = {
     '填充主机、用户名与固定的主机密钥；服务器私钥始终留在 anclav 内。',
   'Private key': '私钥',
   'Load from file': '从文件加载',
-  'Using key from {server} ({source})': '使用来自 {server} 的密钥（{source}）',
-  'Using key from saved server (paste to replace)': '正在使用已保存服务器的密钥（粘贴以替换）',
+  'A new key for tunnels only will be allowed on {server}': '将在 {server} 上允许一把仅用于隧道的新密钥',
+  'A key for tunnels only is made on save (paste to replace)': '保存时会生成仅用于隧道的密钥（粘贴以替换）',
   'Saved key kept (paste to replace)': '保留已保存的密钥（粘贴以替换）',
+  'Key loaded from {file} (paste to replace)': '已从 {file} 加载密钥（粘贴以替换）',
   'Passphrase (optional)': '密钥口令（可选）',
   'Saved passphrase kept': '保留已保存的口令',
   'Saved passphrase will be cleared on save.': '保存后将清除已保存的口令。',
@@ -328,5 +324,24 @@ export const zhNetwork: Record<string, string> = {
   'The SSH address format is not valid.': 'SSH 地址格式无效。',
   'Could not fetch the SSH host key from this server. Check the host, port, and network.':
     '无法从此服务器获取 SSH 主机密钥。请检查主机、端口和网络。',
+  'The key file you picked is no longer kept. Load it from the file again.': '你选择的密钥文件已不再保留。请重新从文件加载。',
   'The SSH Proxy configuration is not valid.': 'SSH 代理配置无效。',
+  'Tor is not recommended for AI agents':
+    '不建议 AI 代理使用 Tor',
+  'Choose Tor': '选择 Tor',
+  'Many AI agent services block or flag sign-ins through Tor, and the account may be limited. Working through Tor is also much slower. For agents, a proxy or WireGuard is better.':
+    '许多 AI 代理服务会阻止或标记通过 Tor 的登录，账户可能会受到限制。通过 Tor 工作也会慢很多。对代理来说，使用代理服务器或 WireGuard 更好。',
+  'The machine takes the new exit when it starts again. Projects are kept.':
+    '机器再次启动时将使用新的出口。项目会保留。',
+  'The SSH exit’s server stays with the computer it came from: if it is one of your servers here, pick it again in the profile’s Network after the import.':
+    'SSH 出口的服务器留在原来的电脑上：如果它在这里也是你的服务器，请在导入后在配置文件的“网络”中重新选择。',
+  'Proxy protocol': '代理协议',
+  'Detecting…': '检测中…',
+  'From URL ({kind})': '来自地址（{kind}）',
+  'Choose SOCKS5 or HTTP above to save it anyway.': '在上方选择 SOCKS5 或 HTTP 即可继续保存。',
+  'Could not detect proxy protocol ({reason}). {action}': '无法检测代理协议（{reason}）。{action}',
+  'Could not detect proxy protocol. {action}': '无法检测代理协议。{action}',
+  'Local proxies cannot be auto-detected here. {action}': '此处无法自动检测本地代理。{action}',
+  '{reason}. {action}': '{reason}。{action}',
+  'Add proxy': '添加代理',
 }

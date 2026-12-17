@@ -1,10 +1,16 @@
 //! End to end with a real VM (`cargo xtask vm-test`: build/image, signed binaries).
 #![allow(clippy::unwrap_used, reason = "test helpers fail the test on purpose")]
 
+#[path = "vm_parts/account_sets.rs"]
+mod account_sets;
 #[path = "vm_parts/accounts.rs"]
 mod accounts;
+#[path = "vm_parts/accounts_every.rs"]
+mod accounts_every;
 #[path = "vm_parts/browser.rs"]
 mod browser;
+#[path = "vm_parts/browser_agent.rs"]
+mod browser_agent;
 #[path = "vm_parts/browser_geometry.rs"]
 mod browser_geometry;
 #[path = "vm_parts/browser_install.rs"]
@@ -17,6 +23,8 @@ mod browser_old_disk;
 mod browser_settings;
 #[path = "vm_parts/browser_systems.rs"]
 mod browser_systems;
+#[path = "vm_parts/browser_tabs.rs"]
+mod browser_tabs;
 #[path = "vm_parts/device.rs"]
 mod device;
 #[path = "vm_parts/disk_space.rs"]
@@ -27,6 +35,8 @@ mod endpoints;
 mod files;
 #[path = "vm_parts/harness.rs"]
 mod harness;
+#[path = "vm_parts/host_build.rs"]
+mod host_build;
 #[path = "vm_parts/idle.rs"]
 mod idle;
 #[path = "vm_parts/journal.rs"]
@@ -40,6 +50,8 @@ mod support;
 mod sync;
 #[path = "vm_parts/system_layer.rs"]
 mod system_layer;
+#[path = "vm_parts/wireguard.rs"]
+mod wireguard;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -80,6 +92,7 @@ impl Anclav {
             id,
         };
         e.ok(&["image-import", root().join("build/image").to_str().unwrap()]);
+        std::fs::write(e.data().join("test-locate-ca.pem"), &support::world().pem).unwrap();
         e.ok(&[&["new", name], more].concat());
         e
     }
@@ -217,10 +230,21 @@ impl Anclav {
         assert!(files.iter().any(|p| p.ends_with("profile.json")));
     }
 
-    /// What a test proxy saw: the machine's own lookup of where its exit is, then
-    /// the guest's one request, both by the name the proxy resolves.
+    /// What a test proxy saw: the machine's own lookup of where its exit is and
+    /// the guest's name asked of a public resolver through it (ADR 0035), then
+    /// the guest's one request, by the name the proxy resolves.
     fn one_named_request(seen: &[String]) {
-        assert_eq!(seen, ["cloudflare.com:443", "example.com:443"]);
+        use anclav_net::test_peer::world::{ADDRESSES, NAMES};
+        let (last, before) = seen.split_last().unwrap();
+        assert_eq!(last, "example.com:443", "{seen:?}");
+        let ours = |s: &String| {
+            let host = s.strip_suffix(":443").unwrap_or_default();
+            NAMES.contains(&host) || ADDRESSES.iter().any(|a| a.to_string() == host)
+        };
+        assert!(
+            before.iter().all(ours),
+            "only the machine's own lookups: {seen:?}"
+        );
     }
 }
 
@@ -309,66 +333,4 @@ fn a_machine_reaches_the_internet_only_through_its_exit() {
 
     e.ok(&["stop", "net-test"]);
     e.ok(&["rm", "net-test"]);
-}
-
-/// Runs inside the guest through the WireGuard test peer; `name=result` lines.
-const THROUGH_THE_TUNNEL: &str = r#"
-echo "dns=$(getent hosts anything.example.test | awk '{print $1}')"
-echo "bytes=$(curl -sS -m 30 -o /dev/null -w '%{size_download}' http://anything.example.test/bytes/1000000)"
-curl -sS -m 1 -o /dev/null http://192.168.1.1/ 2>/dev/null; echo "lan=$?"
-echo "mtu=$(cat /sys/class/net/eth0/mtu)"
-ping -c1 -W3 203.0.113.80 >/dev/null 2>&1; echo "ping=$?"
-python3 - <<'PY'
-import socket
-s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-s.settimeout(5)
-s.sendto(b"q" * 1200, ("203.0.113.80", 7))
-print("udp=%d" % len(s.recvfrom(2048)[0]))
-PY
-"#;
-
-#[test]
-#[ignore = "boots a VM; run with cargo xtask vm-test"]
-fn a_machine_goes_out_through_wireguard() {
-    use anclav_net::test_peer::TestPeer;
-    let _one = one_vm();
-    let peer = TestPeer::start();
-    let conf = tempfile::NamedTempFile::new().unwrap();
-    std::fs::write(conf.path(), peer.conf()).unwrap();
-    let arg = format!("wireguard:{}", conf.path().display());
-    let e = Anclav::new("WG Test", "wg-test", &["--exit", &arg]);
-    let private_key = peer
-        .conf()
-        .lines()
-        .find_map(|l| l.strip_prefix("PrivateKey = "))
-        .unwrap()
-        .to_owned();
-    let shown = e.ok(&["show", "wg-test"]);
-    assert!(
-        shown.contains("wireguard 127.0.0.1:") && !shown.contains(&private_key),
-        "{shown}"
-    );
-    e.ok(&["start", "wg-test"]);
-
-    let f = facts(&e.ok(&["ssh", "wg-test", THROUGH_THE_TUNNEL]));
-    assert_eq!(f["dns"], "203.0.113.80", "DNS through the tunnel: {f:?}");
-    assert_eq!(f["bytes"], "1000000", "{f:?}");
-    assert_eq!(f["lan"], "7", "{f:?}");
-    assert_eq!(f["mtu"], "1420", "{f:?}");
-    assert_eq!(f["ping"], "0", "{f:?}");
-    assert_eq!(f["udp"], "1200", "{f:?}");
-    let seen = peer.seen();
-    assert!(seen.contains(&"dns anything.example.test".to_owned()), "{seen:?}");
-    assert!(seen.contains(&"http /bytes/1000000".to_owned()), "{seen:?}");
-    let asked_where_the_exit_is = seen.iter().filter(|s| *s == "http /cdn-cgi/trace").count();
-    assert_eq!(asked_where_the_exit_is, 1, "once, from the host's side: {seen:?}");
-    assert!(e.ok(&["list"]).contains("tunnel up"));
-    let log = e.net_log();
-    assert!(
-        log.contains(r#""proto":"udp""#) && !log.contains(&private_key),
-        "{log}"
-    );
-
-    e.ok(&["stop", "wg-test"]);
-    e.ok(&["rm", "wg-test"]);
 }

@@ -5,11 +5,10 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anclav_domain::{
-    AddonAnswer, AddonAsk, BrowserPersona, Components, DataAnswer, DataAsk, DataRefusal, Endpoint, EnvVar,
-    ExitAddress, ExitPin, FileAnswer, FileAsk, FileRefusal, FontSystem, GuestVersion, HarnessPermissions,
-    HarnessStageAnswer, HarnessStageAsk, HostBuildMode, IdleReason, Install, JournalSettings, ModelId,
-    ModelsAsk, PlainName, Presets, Profile, ProfileId, ProfileSecrets, Resources, SecretVar, SyncReport,
-    VaultId,
+    AddonAnswer, AddonAsk, BrowserTabs, DataAnswer, DataAsk, DataRefusal, Endpoint, EnvVar, ExitAddress,
+    ExitPin, FileAnswer, FileAsk, FileRefusal, FontSystem, GuestVersion, HarnessPermissions,
+    HarnessStageAnswer, HarnessStageAsk, IdleReason, Install, ModelId, ModelsAsk, PlainName, Profile,
+    ProfileId, ProfileSecrets, SecretVar, SyncReport, VaultId,
 };
 
 use crate::boot::{BootPlan, IdlePolicy, ProjectPlan};
@@ -26,7 +25,7 @@ mod connections;
 pub use connections::{ActivityLog, Blocked, Connection, ConnectionLog, ConnectionOutcome, NotOut, Refuser};
 #[path = "ports_crypt.rs"]
 mod crypt;
-pub use crypt::{LocalCrypt, NoopLocalCrypt};
+pub use crypt::{LocalCrypt, NoopLocalCrypt, RECORDS_IN_CONTAINER};
 #[path = "ports_files.rs"]
 mod files;
 pub use files::{HostFile, HostFiles};
@@ -39,6 +38,9 @@ pub use proxies::{
     BulkImportItem, BulkImportReport, NoProxies, ProxyBatchCheck, ProxyLock, ProxyStore, ProxyVault,
     SaveProxyInput,
 };
+#[path = "ports_lock.rs"]
+mod lock;
+pub use lock::ProfileLock;
 #[path = "ports_servers.rs"]
 mod servers;
 #[path = "ports_snapshots.rs"]
@@ -51,49 +53,14 @@ pub use crate::ports_harness_cache::{
     NoHarnessCache,
 };
 pub use servers::{
-    HostKey, LocalPart, NewKey, Ran, RemoteHost, ServerParts, ServerStore, ServerVault, Unreached,
+    HostKey, LocalPart, NewKey, OnceLogin, OwnKeyInfo, Ran, RemoteHost, ServerParts, ServerStore,
+    ServerVault, Unreached,
 };
 pub use snapshots::SnapshotStore;
 pub use status::{ExitState, MachinePhase, MachineReach, ProjectSync, RuntimeStatus};
-
-/// What is known about a profile's machine between runs.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct MachineState {
-    /// Device revision the guest has applied; `None` before the first provisioning.
-    pub applied_revision: Option<u32>,
-    /// The image the machine last booted (its kernel and layers: the current one
-    /// at that start, ADR 0012); `None` before its disk was made.
-    pub image: Option<String>,
-    /// The presets the machine last started with: it keeps them until it starts
-    /// again, whatever the profile says meanwhile.
-    pub presets: Option<Presets>,
-    /// The persona the running browser started with (a change waits for its next start).
-    pub browser: Option<BrowserPersona>,
-    /// The cores and memory the machine last started with, likewise.
-    pub resources: Option<Resources>,
-    /// The components the machine last started with (ADR 0018); `None`: it
-    /// started before they existed, with the browser.
-    pub components: Option<Components>,
-    /// The browser was removed with its data while the machine was stopped:
-    /// its data goes at the next start.
-    pub forget_browser_data: bool,
-    /// The system whose font disk the machine started with (ADR 0013); `None`:
-    /// none was attached.
-    pub fonts: Option<FontSystem>,
-    /// SHA-256 digest of the Camoufox override ISO attached on boot; `None`:
-    /// none was attached.
-    pub browser_override: Option<String>,
-    /// Host build bridge mode the machine booted with (ADR 0030).
-    pub host_build_mode: Option<HostBuildMode>,
-    /// Whether the optional isolated device-identity module was enabled on boot.
-    pub persona_enabled: Option<bool>,
-    /// Whether the optional AI agents module was enabled on boot.
-    pub agents_enabled: Option<bool>,
-    /// Request journal settings the machine booted with (ADR 0025).
-    pub journal: Option<JournalSettings>,
-    /// Per-harness permission modes currently linked inside the machine's disk.
-    pub harness_permissions: Option<HarnessPermissions>,
-}
+#[path = "ports_state.rs"]
+mod state;
+pub use state::MachineState;
 
 /// A profile folder whose `profile.json` cannot be read (a newer version wrote it,
 /// or it broke): shown, never changed or removed on its own.
@@ -101,27 +68,6 @@ pub struct MachineState {
 pub struct UnreadableProfile {
     pub folder: String,
     pub reason: String,
-}
-
-/// A profile's lock, held until dropped ([`ProfileStore::lock`]).
-#[must_use = "the lock is released when this is dropped"]
-pub struct ProfileLock {
-    _guard: Box<dyn std::any::Any>,
-}
-
-impl ProfileLock {
-    /// Holds `guard` (whatever keeps the adapter's lock) until dropped.
-    pub fn new(guard: impl std::any::Any) -> Self {
-        Self {
-            _guard: Box::new(guard),
-        }
-    }
-}
-
-impl std::fmt::Debug for ProfileLock {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("ProfileLock")
-    }
 }
 
 pub trait ProfileStore {
@@ -140,8 +86,39 @@ pub trait ProfileStore {
     /// change is saved and writes over that change. Use cases change a profile
     /// only through `stored::update`, which holds it. Deleting the profile under
     /// its lock keeps the others waiting until it is gone; it never removes the
-    /// lock they wait for.
+    /// lock they wait for. `save`, `set_state` and `set_harness_permissions` are
+    /// called under it only (the store checks the data's format there).
     fn lock(&self, id: &ProfileId) -> PortResult<ProfileLock>;
+    /// Holds profile `id`'s lock ([`ProfileStore::lock`]) when no one holds it,
+    /// without waiting; `None` while someone does (a start, an encryption or a
+    /// clone may hold it for minutes).
+    fn try_lock(&self, id: &ProfileId) -> PortResult<Option<ProfileLock>>;
+    /// Waits for, then holds, the right to start profile `id`'s machine: one start
+    /// or restart at a time across threads and processes, boot included. Apart
+    /// from [`ProfileStore::lock`], so a long boot never holds up profile edits;
+    /// always taken before that lock, never while it is held.
+    fn machine_lock(&self, id: &ProfileId) -> PortResult<ProfileLock>;
+    /// Holds the lease of disposable profile `id` when no one holds it, without
+    /// waiting; `None` while its session holds it. The session that made the
+    /// profile holds it to the end; a session that died let it go with its process.
+    fn try_lease(&self, id: &ProfileId) -> PortResult<Option<ProfileLock>>;
+    /// Waits for, then holds, the right to check and make a claim a profile
+    /// makes on something profiles share (a host folder bound as a project, a
+    /// Direct VPS server), so of two claims made at once by two threads or
+    /// processes only one sees the thing free. Taken before a profile's lock,
+    /// never while one is held.
+    fn claims_lock(&self) -> PortResult<ProfileLock>;
+    /// Marks profile `id` as made but not whole yet (a clone whose disk is
+    /// still being copied), or no longer: a mark a crash left behind names a
+    /// profile to remove (see `ProfileService::recover_interrupted`). A store
+    /// whose writes cannot be cut short (in memory) keeps no marks.
+    fn set_unfinished(&self, _id: &ProfileId, _unfinished: bool) -> PortResult<()> {
+        Ok(())
+    }
+    /// The profiles marked unfinished (see [`ProfileStore::set_unfinished`]).
+    fn unfinished(&self) -> PortResult<Vec<ProfileId>> {
+        Ok(Vec::new())
+    }
     fn delete(&self, id: &ProfileId) -> PortResult<()>;
     fn state(&self, id: &ProfileId) -> PortResult<MachineState>;
     fn set_state(&self, id: &ProfileId, state: &MachineState) -> PortResult<()>;
@@ -272,6 +249,12 @@ pub trait MachineRuntime {
     fn check_exit(&self, id: &ProfileId) -> PortResult<RuntimeStatus> {
         self.status(id)
     }
+    /// Refuses, without changing anything, a start this runtime would refuse
+    /// for a reason known before it (a server whose part is another
+    /// release's): a restart asks before it stops the machine.
+    fn can_start(&self, _id: &ProfileId) -> PortResult<()> {
+        Ok(())
+    }
     /// Starts the machine and returns at once.
     fn start(&self, id: &ProfileId, plan: &BootPlan) -> PortResult<()>;
     /// Waits until the machine leaves `Booting` or stops, at most `timeout`.
@@ -284,6 +267,13 @@ pub trait MachineRuntime {
     fn ssh_socket(&self, id: &ProfileId) -> PathBuf;
     /// Replaces the projects a running machine keeps in sync.
     fn set_projects(&self, id: &ProfileId, projects: &[ProjectPlan]) -> PortResult<()>;
+    /// Tells a running machine the host build bridge's mode the person set (ADR 0030):
+    /// one it did not start with stops the bridge at once. Only machines of this
+    /// computer have a bridge; the others have nothing to stop.
+    fn set_host_build_mode(&self, id: &ProfileId, mode: anclav_domain::HostBuildMode) -> PortResult<()> {
+        let _ = (id, mode);
+        Ok(())
+    }
     /// Applies the guest's version of a running machine's project file waiting for
     /// review, if its content still has `hash` (the version the person looked at).
     fn accept_file(&self, id: &ProfileId, project: &str, path: &str, hash: &str) -> PortResult<()>;
@@ -371,6 +361,12 @@ pub trait MachineRuntime {
     }
     /// Asks a running machine to open, show a page in, or close its browser.
     fn browser(&self, id: &ProfileId, request: &BrowserRequest) -> PortResult<()>;
+    /// The browser's open tabs as a running machine last told them (ADR 0009);
+    /// none from a runtime that cannot tell.
+    fn browser_tabs(&self, id: &ProfileId) -> PortResult<BrowserTabs> {
+        let _ = id;
+        Ok(BrowserTabs::default())
+    }
     /// Works on a running machine's browser data while the browser is closed.
     fn browser_data(&self, id: &ProfileId, ask: DataAsk) -> PortResult<Result<DataAnswer, DataRefusal>>;
     /// Installs or removes a browser extension while the browser is closed.
@@ -384,6 +380,12 @@ pub trait MachineRuntime {
     fn view_socket(&self, id: &ProfileId) -> PathBuf;
     /// Removes what the machine's runs left behind (logs, status). It must be stopped.
     fn remove(&self, id: &ProfileId) -> PortResult<()>;
+    /// Moves the records a stopped machine's runs left on this computer into
+    /// `into` (an encrypted profile's container): none stays readable without its key.
+    fn seal_records(&self, id: &ProfileId, into: &Path) -> PortResult<()> {
+        let _ = (id, into);
+        Ok(())
+    }
 }
 
 /// Runs a script inside a running machine (over its ssh, as the profile's user).

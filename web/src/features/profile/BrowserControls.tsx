@@ -13,6 +13,7 @@ import { showError } from '~/shared/ui/error-toast'
 import { Input } from '~/shared/ui/input'
 import { Spinner } from '~/shared/ui/spinner'
 import { showToast } from '~/shared/ui/toast'
+import { Hint } from '~/shared/ui/hint'
 
 /** Top actions on the Browser tab: «Transfer account», plus «Match this VM» and
  *  «New fingerprint» when fingerprint controls are surfaced up front. */
@@ -61,21 +62,27 @@ export function BrowserHeaderActions({
   return (
     <div className="flex flex-wrap items-center gap-1.5">
       {showTransferAction ? (
-        <Button size="xs" variant="outline" onClick={() => setTransferring(true)}>
-          <ArrowRightLeftIcon aria-hidden />
-          {t('Transfer account')}
-        </Button>
+        <Hint text={t('Bring a signed-in site from your own browser into this one')}>
+          <Button size="xs" variant="outline" onClick={() => setTransferring(true)}>
+            <ArrowRightLeftIcon aria-hidden />
+            {t('Transfer account')}
+          </Button>
+        </Hint>
       ) : null}
       {showFingerprintActions ? (
         <>
-          <Button size="xs" variant="outline" disabled={matching || drawing} onClick={match}>
-            {matching ? <Spinner /> : <MonitorCheckIcon aria-hidden />}
-            {t('Match this VM')}
-          </Button>
-          <Button size="xs" variant="outline" disabled={drawing || matching} onClick={() => setAsking(true)}>
-            {drawing ? <Spinner /> : <FingerprintIcon aria-hidden />}
-            {t('New fingerprint')}
-          </Button>
+          <Hint wrap text={t('Set the browser\'s time zone and language to fit this machine\'s exit')}>
+            <Button size="xs" variant="outline" disabled={matching || drawing} onClick={match}>
+              {matching ? <Spinner /> : <MonitorCheckIcon aria-hidden />}
+              {t('Match this VM')}
+            </Button>
+          </Hint>
+          <Hint wrap text={t('Make the browser look like a different device from its next start')}>
+            <Button size="xs" variant="outline" disabled={drawing || matching} onClick={() => setAsking(true)}>
+              {drawing ? <Spinner /> : <FingerprintIcon aria-hidden />}
+              {t('New fingerprint')}
+            </Button>
+          </Hint>
           <ConfirmDialog open={asking} title={t('Make a new fingerprint?')} action={t('Generate')}
             onClose={() => setAsking(false)} onConfirm={renew}>
             <span className="block">{t('Screen, WebGL, cores, fonts, media devices, voices and noise seeds are randomized for the active OS.')}</span>

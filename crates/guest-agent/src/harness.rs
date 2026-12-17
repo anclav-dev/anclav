@@ -6,21 +6,24 @@
 //! here. One install or removal at a time.
 
 use std::fs::{self, File};
-use std::io::{self, Read};
+use std::io;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use anclav_domain::{
-    Digest, Install, InstallStep, LAUNCHER_START, PROGRESS_EVERY, Packing, PlainName, content_length,
-    progress_due,
+    Install, InstallStep, LAUNCHER_START, PROGRESS_EVERY, PlainName, content_length, progress_due,
 };
 use anyhow::{Context, Result, bail};
-use sha2::{Digest as _, Sha256, Sha512};
 
 use crate::harness_stage::VerifiedStage;
+use crate::work::{Deadline, run_ticking};
+
+#[path = "harness_unpack.rs"]
+mod unpack;
+use unpack::{unpack, unpack_verified_fd};
 
 /// The folder the host looks in for the harnesses in use (`in_use_script`).
 const ROOT: &str = anclav_domain::HARNESS_ROOT;
@@ -28,16 +31,24 @@ const BIN: &str = "/usr/local/bin";
 const EXECUTABLE: u32 = 0o755;
 
 static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+/// Kept from a download's time for what follows it: the digest of a few
+/// hundred MiB and its unpacking on the machine's disk.
+const AFTER_DOWNLOAD: Duration = Duration::from_secs(3 * 60);
 
 /// Installs `packages` in order, telling how each stands as it goes; the bytes
-/// their folders take.
-pub fn install(packages: &[Install], report: &dyn Fn(&PlainName, InstallStep)) -> Result<u64> {
+/// their folders take. A download still running at `deadline` is ended there
+/// (the host stops waiting just after it), so the lane is free for what comes next.
+pub fn install(
+    packages: &[Install],
+    deadline: &Deadline,
+    report: &dyn Fn(&PlainName, InstallStep),
+) -> Result<u64> {
     let _one = ONE_AT_A_TIME
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut bytes = 0;
     for p in packages {
-        bytes += install_one(p, None, &|step| report(&p.id, step))
+        bytes += install_one(p, None, deadline, &|step| report(&p.id, step))
             .with_context(|| format!("{} {}", p.id.as_str(), p.version.as_str()))?;
     }
     Ok(bytes)
@@ -46,12 +57,18 @@ pub fn install(packages: &[Install], report: &dyn Fn(&PlainName, InstallStep)) -
 /// Installs one package directly from an already-verified open staging FD
 /// without touching the network or re-opening by path. The staging file is
 /// unlinked automatically when `staged` drops.
-pub fn install_from_staged(p: &Install, staged: VerifiedStage, report: &dyn Fn(InstallStep)) -> Result<u64> {
+pub fn install_from_staged(
+    p: &Install,
+    staged: VerifiedStage,
+    deadline: &Deadline,
+    report: &dyn Fn(InstallStep),
+) -> Result<u64> {
     let _one = ONE_AT_A_TIME
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let VerifiedStage { file, .. } = staged;
-    install_one(p, Some(file), report).with_context(|| format!("{} {}", p.id.as_str(), p.version.as_str()))
+    install_one(p, Some(file), deadline, report)
+        .with_context(|| format!("{} {}", p.id.as_str(), p.version.as_str()))
 }
 
 /// Removes packages: their command links and their folders.
@@ -72,7 +89,12 @@ pub fn remove(ids: &[PlainName]) -> Result<()> {
     Ok(())
 }
 
-fn install_one(p: &Install, verified_fd: Option<File>, report: &dyn Fn(InstallStep)) -> Result<u64> {
+fn install_one(
+    p: &Install,
+    verified_fd: Option<File>,
+    deadline: &Deadline,
+    report: &dyn Fn(InstallStep),
+) -> Result<u64> {
     let home = Path::new(ROOT).join(p.id.as_str());
     fs::create_dir_all(&home)?;
     fs::set_permissions(ROOT, fs::Permissions::from_mode(EXECUTABLE))?;
@@ -82,12 +104,12 @@ fn install_one(p: &Install, verified_fd: Option<File>, report: &dyn Fn(InstallSt
         let staging = home.join(format!(".{}.new", p.version.as_str()));
         let _ = fs::remove_dir_all(&staging);
         let unpacked = if let Some(file) = verified_fd {
-            unpack_verified_fd(p, file, &staging, report)
+            unpack_verified_fd(p, file, &staging, deadline, report)
         } else {
             let part = home.join(format!(".{}.part", p.version.as_str()));
             let _ = fs::remove_file(&part);
-            let res =
-                download(p.url.as_str(), &part, report).and_then(|()| unpack(p, &part, &staging, report));
+            let res = download(p.url.as_str(), &part, deadline, report)
+                .and_then(|()| unpack(p, &part, &staging, deadline, report));
             let _ = fs::remove_file(&part);
             res
         };
@@ -95,9 +117,16 @@ fn install_one(p: &Install, verified_fd: Option<File>, report: &dyn Fn(InstallSt
             let _ = fs::remove_dir_all(&staging);
             return Err(e);
         }
+        // Past the deadline the host stopped waiting: nothing is put in place
+        // that it would not know of.
+        if let Err(e) = deadline.left() {
+            let _ = fs::remove_dir_all(&staging);
+            return Err(e.into());
+        }
         fs::set_permissions(&staging, fs::Permissions::from_mode(EXECUTABLE))?;
         fs::rename(&staging, &dir)?;
     }
+    deadline.left()?;
     report(InstallStep::Linking);
     for (name, target) in &p.commands {
         link(p, &dir, name, target.as_str())?;
@@ -113,44 +142,47 @@ fn install_one(p: &Install, verified_fd: Option<File>, report: &dyn Fn(InstallSt
 
 /// curl through the machine's network; https only, redirects included. While it
 /// runs, the bytes it wrote and the size the server gave (from the headers it
-/// writes beside the download) are told a few times a second.
-fn download(url: &str, to: &Path, report: &dyn Fn(InstallStep)) -> Result<()> {
+/// writes beside the download) are told a few times a second. A transfer slow
+/// enough to pass its share of the job's time (an exit moving a few KiB/s) is
+/// ended there, curl and all it started, with a timeout as the answer: the rest
+/// is kept for checking and unpacking what came ([`download_time`]).
+fn download(url: &str, to: &Path, deadline: &Deadline, report: &dyn Fn(InstallStep)) -> Result<()> {
     let headers = to.with_extension("headers");
     let _ = fs::remove_file(&headers);
-    let mut child = Command::new("curl")
-        .args([
-            "--proto",
-            "=https",
-            "--proto-redir",
-            "=https",
-            "--tlsv1.2",
-            "-fsSL",
-        ])
-        .args([
-            "--retry",
-            "3",
-            "--connect-timeout",
-            "30",
-            "--speed-limit",
-            "1024",
-            "--speed-time",
-            "60",
-        ])
-        .arg("-D")
-        .arg(&headers)
-        .arg("-o")
-        .arg(to)
-        .arg(url)
-        .env_clear()
-        .env("PATH", "/usr/bin:/bin")
-        .stdin(Stdio::null())
-        .spawn()
-        .context("run curl")?;
+    let share = download_time(deadline.left()?);
+    let max_time = share.as_secs().max(1).to_string();
+    let deadline = &deadline.within(share);
+    let mut curl = Command::new("curl");
+    curl.args([
+        "--proto",
+        "=https",
+        "--proto-redir",
+        "=https",
+        "--tlsv1.2",
+        "-fsSL",
+    ])
+    .args([
+        "--retry",
+        "3",
+        "--connect-timeout",
+        "30",
+        "--speed-limit",
+        "1024",
+        "--speed-time",
+        "60",
+        "--max-time",
+        &max_time,
+    ])
+    .arg("-D")
+    .arg(&headers)
+    .arg("-o")
+    .arg(to)
+    .arg(url)
+    .env_clear()
+    .env("PATH", "/usr/bin:/bin")
+    .stdin(Stdio::null());
     let mut told = None;
-    let status = loop {
-        if let Some(status) = child.try_wait()? {
-            break status;
-        }
+    let status = run_ticking(&mut curl, deadline, PROGRESS_EVERY / 4, || {
         let now = Instant::now();
         if progress_due(told, now) {
             told = Some(now);
@@ -158,133 +190,19 @@ fn download(url: &str, to: &Path, report: &dyn Fn(InstallStep)) -> Result<()> {
             let done = fs::metadata(to).map_or(0, |m| m.len());
             report(InstallStep::Downloading { done, total });
         }
-        std::thread::sleep(PROGRESS_EVERY / 4);
-    };
+    })
+    .context("download");
     let _ = fs::remove_file(&headers);
+    let status = status?;
     if !status.success() {
         bail!("download of {url} failed ({status})");
     }
     Ok(())
 }
 
-fn unpack(p: &Install, part: &Path, staging: &Path, report: &dyn Fn(InstallStep)) -> Result<()> {
-    report(InstallStep::Verifying);
-    check(part, &p.digest)?;
-    report(InstallStep::Unpacking);
-    fs::create_dir(staging)?;
-    match &p.packing {
-        Packing::File { name } => place(part, &staging.join(name.as_str())),
-        Packing::Zstd { name } => {
-            let out = staging.join(name.as_str());
-            run(Command::new("zstd").args(["-d", "-q", "-o"]).arg(&out).arg(part))?;
-            fs::set_permissions(&out, fs::Permissions::from_mode(EXECUTABLE))?;
-            Ok(())
-        }
-        Packing::TarGz => {
-            // Root unpacks: no owner or set-id bits from the archive.
-            run(Command::new("tar")
-                .args(["-xzf"])
-                .arg(part)
-                .arg("-C")
-                .arg(staging)
-                .args(["--no-same-owner", "--no-same-permissions"]))
-        }
-    }
-}
-
-/// Unpacks an already-verified open staging FD directly via stdin / `io::copy`,
-/// avoiding any path re-open (TOCTOU) or duplicate digest pass.
-fn unpack_verified_fd(
-    p: &Install,
-    mut file: File,
-    staging: &Path,
-    report: &dyn Fn(InstallStep),
-) -> Result<()> {
-    report(InstallStep::Unpacking);
-    fs::create_dir(staging)?;
-    match &p.packing {
-        Packing::File { name } => {
-            let out_path = staging.join(name.as_str());
-            let mut out = File::create(&out_path)?;
-            io::copy(&mut file, &mut out)?;
-            out.sync_all()?;
-            fs::set_permissions(&out_path, fs::Permissions::from_mode(EXECUTABLE))?;
-            Ok(())
-        }
-        Packing::Zstd { name } => {
-            let out = staging.join(name.as_str());
-            run_with_stdin(
-                Command::new("zstd").args(["-d", "-q", "-o"]).arg(&out),
-                Stdio::from(file),
-            )?;
-            fs::set_permissions(&out, fs::Permissions::from_mode(EXECUTABLE))?;
-            Ok(())
-        }
-        Packing::TarGz => run_with_stdin(
-            Command::new("tar")
-                .args(["-xz", "-C"])
-                .arg(staging)
-                .args(["--no-same-owner", "--no-same-permissions"]),
-            Stdio::from(file),
-        ),
-    }
-}
-
-fn place(from: &Path, to: &Path) -> Result<()> {
-    fs::rename(from, to)?;
-    fs::set_permissions(to, fs::Permissions::from_mode(EXECUTABLE))?;
-    Ok(())
-}
-
-fn run(cmd: &mut Command) -> Result<()> {
-    run_with_stdin(cmd, Stdio::null())
-}
-
-fn run_with_stdin(cmd: &mut Command, stdin: Stdio) -> Result<()> {
-    let status = cmd
-        .env_clear()
-        .env("PATH", "/usr/bin:/bin")
-        .stdin(stdin)
-        .status()?;
-    if !status.success() {
-        bail!("{} failed ({status})", cmd.get_program().display());
-    }
-    Ok(())
-}
-
-/// Refuses a file whose digest is not the vendor's.
-fn check(file: &Path, want: &Digest) -> Result<()> {
-    let mut f = File::open(file)?;
-    let mut buf = vec![0u8; 1 << 20];
-    let (mut s256, mut s512) = (Sha256::new(), Sha512::new());
-    loop {
-        let n = f.read(&mut buf)?;
-        if n == 0 {
-            break;
-        }
-        match want {
-            Digest::Sha256(_) => s256.update(&buf[..n]),
-            Digest::Sha512(_) => s512.update(&buf[..n]),
-        }
-    }
-    let (got, expected) = match want {
-        Digest::Sha256(hex) => (hex_of(&s256.finalize()), hex.clone()),
-        Digest::Sha512(hex) => (hex_of(&s512.finalize()), hex.clone()),
-    };
-    if got != expected {
-        bail!("the download is not the published one (digest {got}, published {expected}); not installed");
-    }
-    Ok(())
-}
-
-fn hex_of(bytes: &[u8]) -> String {
-    use std::fmt::Write as _;
-    bytes
-        .iter()
-        .fold(String::with_capacity(bytes.len() * 2), |mut s, b| {
-            let _ = write!(s, "{b:02x}");
-            s
-        })
+/// A download's share of `left`: all but [`AFTER_DOWNLOAD`], and at least half.
+fn download_time(left: Duration) -> Duration {
+    left.saturating_sub(AFTER_DOWNLOAD).max(left / 2)
 }
 
 /// `/usr/local/bin/<name>` → the target inside `dir`, replaced in one step: a link,
@@ -343,4 +261,17 @@ fn size(dir: &Path) -> u64 {
         }
     }
     total
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_download_leaves_time_for_its_check_and_unpacking() {
+        let min = |m: u64| Duration::from_secs(m * 60);
+        assert_eq!(download_time(min(29)), min(26));
+        assert_eq!(download_time(min(4)), min(2));
+        assert_eq!(download_time(Duration::ZERO), Duration::ZERO);
+    }
 }

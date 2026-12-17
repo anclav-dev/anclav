@@ -2,6 +2,8 @@
 
 use std::fmt;
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use serde::{Deserialize, Serialize};
 
 use super::WireGuardError;
@@ -11,7 +13,6 @@ use super::WireGuardError;
 #[serde(try_from = "String", into = "String")]
 pub struct WgKey([u8; 32]);
 
-const BASE64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 const KEY_BASE64_LEN: usize = 44;
 
 impl WgKey {
@@ -20,45 +21,18 @@ impl WgKey {
     }
 
     pub(super) fn parse(s: &str) -> Option<Self> {
-        let s = s.trim().as_bytes();
-        if s.len() != KEY_BASE64_LEN || s[43] != b'=' {
+        let s = s.trim();
+        if s.len() != KEY_BASE64_LEN || !s.ends_with('=') {
             return None;
         }
-        let mut bits: u32 = 0;
-        let mut nbits = 0;
-        let mut out = Vec::with_capacity(33);
-        for &c in &s[..43] {
-            let v = u32::try_from(BASE64.iter().position(|&b| b == c)?).ok()?;
-            bits = (bits << 6) | v;
-            nbits += 6;
-            if nbits >= 8 {
-                nbits -= 8;
-                out.push(u8::try_from((bits >> nbits) & 0xFF).ok()?);
-            }
-        }
-        // 43 characters carry 258 bits: 32 bytes and two zero bits.
-        if bits & ((1 << nbits) - 1) != 0 {
-            return None;
-        }
-        Some(Self(out.try_into().ok()?))
+        let decoded = STANDARD.decode(s).ok()?;
+        Some(Self(decoded.try_into().ok()?))
     }
 }
 
 impl fmt::Display for WgKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let mut out = String::with_capacity(KEY_BASE64_LEN);
-        for chunk in self.0.chunks(3) {
-            let b = [chunk[0], *chunk.get(1).unwrap_or(&0), *chunk.get(2).unwrap_or(&0)];
-            let n = (u32::from(b[0]) << 16) | (u32::from(b[1]) << 8) | u32::from(b[2]);
-            for i in 0..4 {
-                if i <= chunk.len() {
-                    out.push(char::from(BASE64[((n >> (18 - 6 * i)) & 63) as usize]));
-                } else {
-                    out.push('=');
-                }
-            }
-        }
-        f.write_str(&out)
+        f.write_str(&STANDARD.encode(self.0))
     }
 }
 

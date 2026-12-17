@@ -20,6 +20,7 @@ struct StubBackend {
     profiles: Vec<ProfileSummary>,
     last_transfer: RefCell<Option<SessionTransferRequest>>,
     last_staged: RefCell<Option<StageTransferRequest>>,
+    contacts: RefCell<Vec<(String, String)>>,
 }
 
 impl HostBackend for StubBackend {
@@ -48,6 +49,14 @@ impl HostBackend for StubBackend {
             cookie_count: request.cookies.len(),
             domain_count: domains.len(),
         })
+    }
+    fn extension_version(&self) -> Option<String> {
+        Some("0.2.0.7".to_owned())
+    }
+    fn record_contact(&self, named: Option<&str>, version: &str) {
+        self.contacts
+            .borrow_mut()
+            .push((named.unwrap_or("?").to_owned(), version.to_owned()));
     }
 }
 
@@ -103,11 +112,14 @@ fn serve_round_trips_ping_list_transfer_and_errors() {
         }],
         last_transfer: RefCell::new(None),
         last_staged: RefCell::new(None),
+        contacts: RefCell::new(Vec::new()),
     };
 
     let mut input = Vec::new();
-    input.extend_from_slice(&frame_bytes(br#"{"op":"ping"}"#));
-    input.extend_from_slice(&frame_bytes(br#"{"op":"list_profiles"}"#));
+    input.extend_from_slice(&frame_bytes(
+        br#"{"op":"ping","browser":"brave","extVersion":"0.2.0.1"}"#,
+    ));
+    input.extend_from_slice(&frame_bytes(br#"{"op":"list_profiles","extVersion":"0.2.0.1"}"#));
     input.extend_from_slice(&frame_bytes(
         br#"{
             "op":"transfer",
@@ -143,6 +155,16 @@ fn serve_round_trips_ping_list_transfer_and_errors() {
     assert_eq!(responses.len(), 5);
     assert_eq!(responses[0]["ok"], json!(true));
     assert_eq!(responses[0]["version"], json!(env!("CARGO_PKG_VERSION")));
+    assert_eq!(responses[0]["extensionVersion"], json!("0.2.0.7"));
+    assert_eq!(responses[1]["extensionVersion"], json!("0.2.0.7"));
+    assert_eq!(
+        *backend.contacts.borrow(),
+        vec![
+            ("brave".to_owned(), "0.2.0.1".to_owned()),
+            ("?".to_owned(), "0.2.0.1".to_owned())
+        ],
+        "kept from a message naming its version, the browser told by the host"
+    );
 
     assert_eq!(responses[1]["ok"], json!(true));
     assert_eq!(
@@ -170,7 +192,7 @@ fn sample_profile(id: &str, name: &str, rng: &mut StdRng) -> Profile {
     Profile {
         id: ProfileId::try_from(id).unwrap(),
         name: name.to_owned(),
-        device: Device::generate(rng),
+        device: Device::generate(rng, ""),
         resources: Resources::default(),
         device_revision: 1,
         exit: PublicExit::None,
@@ -183,6 +205,8 @@ fn sample_profile(id: &str, name: &str, rng: &mut StdRng) -> Profile {
         vault_id: Some(VaultId::generate(rng)),
         harnesses: BTreeMap::new(),
         signs_in: BTreeSet::new(),
+        accounts: BTreeMap::new(),
+        forget_other_accounts: false,
         providers: BTreeSet::new(),
         endpoints: Vec::new(),
         endpoint_keys: BTreeSet::new(),
@@ -280,6 +304,7 @@ fn list_profiles_exposes_only_minimal_metadata_and_never_secrets_or_host_paths()
         profiles: summaries,
         last_transfer: RefCell::new(None),
         last_staged: RefCell::new(None),
+        contacts: RefCell::new(Vec::new()),
     };
     let resp = dispatch(&json!({"op": "list_profiles"}), &backend);
     let serialized = resp.to_string();
@@ -303,6 +328,7 @@ fn stage_transfer_validates_and_returns_counts_and_bundle_detection_works() {
         profiles: Vec::new(),
         last_transfer: RefCell::new(None),
         last_staged: RefCell::new(None),
+        contacts: RefCell::new(Vec::new()),
     };
     let ok_resp = dispatch(
         &json!({

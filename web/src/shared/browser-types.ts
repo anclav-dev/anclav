@@ -235,14 +235,19 @@ export type BrowserWindowState = {
   /** Why the browser did not start, as the machine last said; a failure from
    *  before the window asked is forgotten as it asks. */
   failed: CoreErrorData | null
+  /** The profile's «Restore the last session», on the page's own request only
+   *  (not on state events): off means closing loses its tabs. */
+  restoreSession?: boolean
+  /** Minutes unused before the machine closed the browser automatically. */
+  closedIdle?: number
 }
 
 /** What the browser's screen view receives, in order. */
-export type ViewEvent = { kind: 'data'; data: string } | { kind: 'closed' }
+export type ViewEvent = { kind: 'data'; data: ArrayBuffer } | { kind: 'closed' }
 
-/** A browser screen opened by `openView`: bytes to it (base64), and closing it. */
+/** A browser screen opened by `openView`: bytes to it (raw), and closing it. */
 export type ViewHandle = {
-  write(data: string): Promise<void>
+  write(data: Uint8Array): Promise<void>
   close(): Promise<void>
 }
 
@@ -269,7 +274,23 @@ export type BrowserHostStatus = {
   installed: boolean
   validWrapper: boolean
   allowedId: string | null
+  /** The browser is installed on this computer. */
+  present: boolean
+  /** What the extension last said to anclav from this browser: its version,
+   *  whether it talked within the last day (not: the browser was not open
+   *  since, or it was removed), and whether it is `silent`: the browser runs
+   *  and it has not talked when due (removed); `null`: never. */
+  seen: { version: string; lately: boolean; silent: boolean } | null
+  /** Its extensions page (`chrome://extensions`, `edge://extensions`, `about:debugging#…`). */
+  extensionsPage: string
 }
+
+/** How far `openBrowserExtensions` opened a browser (`browser_page.rs`): at its
+ *  extensions page, or only the browser (it cannot be sent there). */
+export type OpenedBrowser = 'page' | 'browser'
+
+/** An installed browser's own icon (`browser_apps.rs`). */
+export type BrowserIcon = { id: string; iconDataUrl: string }
 
 /** Native Messaging host installation status and bundled extension location (`browser_transfer.rs`). */
 export type NativeHostStatus = {
@@ -277,7 +298,53 @@ export type NativeHostStatus = {
   wrapperInstalled: boolean
   extensionAvailable: boolean
   extensionDisplayPath: string | null
+  /** The extension's folder in full, for Chromium browsers' folder picker. */
+  extensionPath: string | null
+  /** The extension's Firefox manifest in full, for Firefox's file picker. */
+  firefoxManifestPath: string | null
+  /** The version of the extension the app keeps now (null: not made yet). */
+  extensionVersion: string | null
   browsers: BrowserHostStatus[]
   defaultExtensionId?: string
   defaultFirefoxId: string
+  /** Every extension id the browsers let reach anclav, Chrome's first. */
+  allowedIds: AllowedExtensionId[]
+}
+
+/** One extension id a browser lets reach anclav; `own`: anclav's own copy carries it, so it stays. */
+export type AllowedExtensionId = { id: string; kind: 'chrome' | 'firefox'; own: boolean }
+
+/** How a profile's browser stands, as its row in the list says (ADR 0009). */
+export type BrowserSummary = {
+  /** A program in the machine asked for a page while its browser was closed. */
+  browserWaiting?: boolean
+  /** The page that waits, and how many pages programs in the machine asked for since boot. */
+  browserPage?: string
+  browserOpened?: number
+  /** The browser runs in the machine. */
+  browserOpen?: boolean
+  /** The machine closed it, not the person, after nothing used it for this
+   *  many minutes; null when it did not. */
+  browserClosedIdle?: number | null
+  /** It ended with an error (or did not start), until it is opened again. */
+  browserFailed?: boolean
+  /** How many times its open tabs changed; `browserTabs` is asked again when it moves. */
+  browserTabs?: number
+}
+
+/** One of the browser's open tabs: its icon is the one the browser shows for
+ *  it (a small `data:` picture), none when the page has none. */
+export type BrowserTab = {
+  title: string
+  url: string
+  icon?: string
+  active: boolean
+  sleeping: boolean
+}
+
+/** The browser's open tabs in its order; `total` counts them all, those
+ *  past the list's cap included. */
+export type BrowserTabs = {
+  tabs: BrowserTab[]
+  total: number
 }

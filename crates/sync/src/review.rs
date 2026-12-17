@@ -33,7 +33,7 @@ impl Engine {
             ));
         }
         self.accepted.insert(path.to_owned(), now);
-        self.retry.insert(path.to_owned());
+        self.retries.soon(path);
         Ok(())
     }
 

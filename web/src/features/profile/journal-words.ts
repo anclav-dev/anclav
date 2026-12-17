@@ -3,23 +3,7 @@
 import type { JournalNote, JournalOutcome, JournalRow } from '~/shared/api'
 import { t } from '~/shared/i18n'
 import type { DotTone } from '~/shared/ui/dot'
-
-/** 1 234 → «1.2k», 2 300 000 → «2.3M». */
-export function tokens(n: number): string {
-  if (n < 1000) return String(n)
-  if (n < 1_000_000) return `${(n / 1000).toFixed(n < 10_000 ? 1 : 0)}k`
-  return `${(n / 1_000_000).toFixed(1)}M`
-}
-
-export function duration(ms: number): string {
-  if (ms < 1000) return `${ms} ms`
-  if (ms < 60_000) return `${(ms / 1000).toFixed(1)} s`
-  return `${Math.floor(ms / 60_000)} min ${Math.round((ms % 60_000) / 1000)} s`
-}
-
-export function clock(atMs: number): string {
-  return new Date(atMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
-}
+import { compactCount } from '~/shared/format'
 
 /** The row's status as the list filters it. */
 export type StatusFilter = 'all' | 'ok' | 'failed' | 'unread'
@@ -64,10 +48,10 @@ export function statusWord(r: JournalRow): string {
 /** «12 in · 48k cache · 1.8k out», only what the provider counted. */
 export function tokenWords(r: JournalRow): string | null {
   const parts: string[] = []
-  if (r.input !== null) parts.push(t('{n} in', { n: tokens(r.input) }))
+  if (r.input !== null) parts.push(t('{n} in', { n: compactCount(r.input) }))
   const cache = (r.cacheRead ?? 0) + (r.cacheWrite ?? 0)
-  if (cache > 0) parts.push(t('{n} cache', { n: tokens(cache) }))
-  if (r.output !== null) parts.push(t('{n} out', { n: tokens(r.output) }))
+  if (cache > 0) parts.push(t('{n} cache', { n: compactCount(cache) }))
+  if (r.output !== null) parts.push(t('{n} out', { n: compactCount(r.output) }))
   return parts.length ? parts.join(' · ') : null
 }
 

@@ -88,9 +88,9 @@ function DirectVpsNetworkView({
         )}
       />
       <SettingsRow
-        title={t('Host Vault proxy')}
+        title={t('Vault proxy on this computer')}
         icon={<KeyRoundIcon />}
-        description={t('API keys stay strictly in host RAM and are injected over an authenticated SSH reverse tunnel.')}
+        description={t('API keys stay only in this computer’s memory and are passed in over an authenticated SSH reverse tunnel.')}
       />
       {onOpenPorts ? (
         <SettingsRow
@@ -148,7 +148,7 @@ export function NetworkSection({ profile, agentsEnabled, onChange, onRestart, on
 
   const blockedHosts = profile.privacy.blocked.map(b => b.name)
   if (activeSubview === 'agent-access') {
-    return <AgentAccessFullView profile={profile} onBack={() => setSubview(null)} />
+    return <AgentAccessFullView profile={profile} onClose={() => setSubview(null)} />
   }
   if (activeSubview === 'connections') {
     return (
@@ -156,7 +156,7 @@ export function NetworkSection({ profile, agentsEnabled, onChange, onRestart, on
         profileId={profile.id}
         blockedHosts={blockedHosts}
         onProfileChange={onChange}
-        onBack={() => setSubview(null)}
+        onClose={() => setSubview(null)}
       />
     )
   }

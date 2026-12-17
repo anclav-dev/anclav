@@ -31,6 +31,7 @@ import { enableProfileBrowser, restartProfileMachine } from './browser-pages'
 import {
   ARM_MS, armed, asking, headlessLoginHints, hostOf, localhostCallbackPort, pagesToAsk, type PageAsk,
 } from './program-pages'
+import { Hint } from '~/shared/ui/hint'
 
 export type ProgramPageActions = {
   openBrowser?: (profileId: string, url: string) => void
@@ -308,21 +309,33 @@ function PageFooterActions({ cap, armKey, armMs, enabling, onOpen, onCopy, onEna
   onRestart: () => void
 }) {
   if (cap === 'ready') {
-    return <ArmedButton key={armKey} armMs={armMs} onConfirm={onOpen}>{t("Open in the profile's browser")}</ArmedButton>
+    return (
+      <Hint wrap text={t('Opens inside this profile, through its own network exit')}>
+        <ArmedButton key={armKey} armMs={armMs} onConfirm={onOpen}>{t("Open in the profile's browser")}</ArmedButton>
+      </Hint>
+    )
   }
   if (cap === 'notInstalled') {
     return (
       <>
-        <Button variant="outline" onClick={onCopy}>{t('Copy link')}</Button>
-        <ArmedButton key={armKey} armMs={armMs} busy={enabling} onConfirm={onEnable}>{t('Enable browser')}</ArmedButton>
+        <Hint text={t('Opening the link outside the profile uses your computer\'s network')}>
+          <Button variant="outline" onClick={onCopy}>{t('Copy link')}</Button>
+        </Hint>
+        <Hint wrap text={t('Add a browser to this profile; a running machine needs a restart')}>
+          <ArmedButton key={armKey} armMs={armMs} busy={enabling} onConfirm={onEnable}>{t('Enable browser')}</ArmedButton>
+        </Hint>
       </>
     )
   }
   if (cap === 'needsRestart') {
     return (
       <>
-        <Button variant="outline" onClick={onCopy}>{t('Copy link')}</Button>
-        <ArmedButton key={armKey} armMs={armMs} onConfirm={onRestart}>{t('Restart machine')}</ArmedButton>
+        <Hint text={t('Opening the link outside the profile uses your computer\'s network')}>
+          <Button variant="outline" onClick={onCopy}>{t('Copy link')}</Button>
+        </Hint>
+        <Hint wrap text={t('Restart so the browser starts; programs open in the machine close')}>
+          <ArmedButton key={armKey} armMs={armMs} onConfirm={onRestart}>{t('Restart machine')}</ArmedButton>
+        </Hint>
       </>
     )
   }

@@ -3,7 +3,6 @@
 //! remote-part` writes. Each tarball is checked against the manifest here
 //! before it goes anywhere, and the server checks it again after the upload.
 
-use std::fmt::Write as _;
 use std::fs::File;
 use std::io::Read;
 use std::path::PathBuf;
@@ -52,15 +51,12 @@ fn sha256_of(path: &std::path::Path) -> std::io::Result<String> {
         }
         ctx.update(&buf[..n]);
     }
-    let mut hex = String::with_capacity(64);
-    for b in ctx.finish().as_ref() {
-        let _ = write!(hex, "{b:02x}");
-    }
-    Ok(hex)
+    Ok(anclav_domain::hex_encode(ctx.finish().as_ref()))
 }
 
-impl ServerParts for LocalParts {
-    fn part(&self, arch: Arch) -> Result<Option<LocalPart>, AdapterError> {
+impl LocalParts {
+    /// The manifest's entry for `arch`; `None` without parts or one for it.
+    fn entry(&self, arch: Arch) -> Result<Option<Entry>, AdapterError> {
         let Some(dir) = &self.dir else {
             return Ok(None);
         };
@@ -70,7 +66,17 @@ impl ServerParts for LocalParts {
             Err(e) => return Err(e.into()),
         };
         let manifest: Manifest = serde_json::from_slice(&manifest)?;
-        let Some(entry) = manifest.parts.into_iter().find(|p| p.arch == arch) else {
+        Ok(manifest.parts.into_iter().find(|p| p.arch == arch))
+    }
+}
+
+impl ServerParts for LocalParts {
+    fn version(&self, arch: Arch) -> Result<Option<PartVersion>, AdapterError> {
+        Ok(self.entry(arch)?.map(|e| e.version))
+    }
+
+    fn part(&self, arch: Arch) -> Result<Option<LocalPart>, AdapterError> {
+        let (Some(dir), Some(entry)) = (&self.dir, self.entry(arch)?) else {
             return Ok(None);
         };
         let plain_name = !entry.file.starts_with('.')
@@ -118,6 +124,7 @@ mod tests {
         let parts = LocalParts::new(Some(dir.path().to_owned()));
         let part = parts.part(Arch::Arm64).unwrap().unwrap();
         assert_eq!(part.version.as_str(), "0.1.0+abc");
+        assert_eq!(parts.version(Arch::Arm64).unwrap(), Some(part.version.clone()));
         assert_eq!(part.size, 3);
         assert!(parts.part(Arch::X86_64).unwrap().is_none());
         assert!(LocalParts::new(None).part(Arch::Arm64).unwrap().is_none());

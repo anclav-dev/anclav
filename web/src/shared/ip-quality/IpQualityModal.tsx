@@ -10,9 +10,9 @@ import {
   api, errorMessage, type ExitKind, type IpQualityKeysStatus, type IpQualityProviderObservation,
   type IpQualityReport,
 } from '~/shared/api'
+import { Flag } from '~/shared/ui/flag'
 import { showInProfileBrowser } from '~/shared/browser-pages'
 import { t } from '~/shared/i18n'
-import { countryFlag } from '~/shared/profile-words'
 import { readStored, STORAGE_KEYS, writeStored } from '~/shared/storage'
 import { Badge } from '~/shared/ui/badge'
 import { Button, InlineButton } from '~/shared/ui/button'
@@ -22,6 +22,7 @@ import {
   Dialog, DialogClose, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle,
 } from '~/shared/ui/dialog'
 import { Dot } from '~/shared/ui/dot'
+import { Skeleton } from '~/shared/ui/skeleton'
 import { Spinner } from '~/shared/ui/spinner'
 import { VisibleText } from '~/shared/ui/visible-text'
 
@@ -98,7 +99,6 @@ function ReportBody({
 }) {
   const [providersOpen, setProvidersOpen] = useState(false)
   const flags = activeFlagLabels(report.flags)
-  const flagEmoji = countryFlag(report.country)
   const locationText = [report.country, report.timezone].filter(Boolean).join(' · ')
   const asnOrg = [report.asn, report.org].filter(Boolean).join(' ')
   const scamUrl = scamalyticsLookupUrl(report.ip)
@@ -131,7 +131,7 @@ function ReportBody({
       <dl className="grid grid-cols-[minmax(6rem,auto)_1fr] gap-x-4 gap-y-2 py-3 text-xs">
         <dt className="text-muted-foreground">{t('Location')}</dt>
         <dd className="min-w-0 truncate text-foreground">
-          {flagEmoji ? <span className="me-1.5">{flagEmoji}</span> : null}
+          <Flag code={report.country} className="me-1.5 align-[-2px]" />
           {locationText ? <VisibleText text={locationText} /> : '—'}
         </dd>
         <dt className="text-muted-foreground">{t('ASN / Org')}</dt>
@@ -278,9 +278,25 @@ function IpQualityModalBody({
               onRememberChange={setRemember}
             />
           ) : loading ? (
-            <div className="flex items-center gap-2.5 py-6 text-sm text-muted-foreground">
-              <Spinner />
-              <span>{t('Checking IP reputation through exit…')}</span>
+            <div role="status" aria-busy="true" aria-label={t('Checking IP reputation through exit…')} className="flex flex-col divide-y divide-border">
+              <div className="flex items-center justify-between gap-3 pb-3.5">
+                <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <Spinner size="xs" />
+                  <span>{t('Checking IP reputation through exit…')}</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <Skeleton shape="control" className="h-5 w-16" />
+                  <Skeleton shape="control" className="h-5 w-16" />
+                </div>
+              </div>
+              <div className="grid grid-cols-[minmax(6rem,auto)_1fr] gap-x-4 gap-y-2.5 py-3">
+                <Skeleton className="h-3 w-16" />
+                <Skeleton className="h-3 w-40" />
+                <Skeleton className="h-3 w-20" />
+                <Skeleton className="h-3 w-48" />
+                <Skeleton className="h-3 w-14" />
+                <Skeleton className="h-3 w-28" />
+              </div>
             </div>
           ) : loadError ? (
             <div className="flex flex-col gap-2 py-2 text-sm">

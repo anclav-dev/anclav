@@ -90,7 +90,7 @@ impl Vault {
             return file_items(dir);
         }
         let scope = format!("{}.", self.scope());
-        let master = master_account(self.scope());
+        let master = master_account(&self.scope());
         let mut items = Vec::new();
         for account in platform_accounts(VAULT_KEY_SERVICE)? {
             if account == master {

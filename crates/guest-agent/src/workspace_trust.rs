@@ -9,18 +9,19 @@
     allow(dead_code, reason = "called from Linux-only agent paths")
 )]
 
+#[path = "workspace_trust_accounts.rs"]
+mod accounts;
 #[path = "workspace_trust_formats.rs"]
 mod formats;
 
-use std::fs::{self, File};
-use std::io::{Read, Write};
+use std::fs;
 use std::os::fd::OwnedFd;
 use std::path::{Component, Path};
 
 use anyhow::{Context, Result, bail};
-use rustix::fs::{
-    AtFlags, Gid, Mode, OFlags, Uid, fchmod, fchown, mkdirat, open, openat, renameat, unlinkat,
-};
+use rustix::fs::{Gid, Mode, OFlags, Uid, fchown, mkdirat, openat};
+
+use crate::fd_files::{open_dir_nofollow, update_fd_file};
 
 use formats::{update_claude_json, update_codex_toml, update_copilot_json, update_kimi_toml};
 
@@ -35,7 +36,6 @@ const CLAUDE_CONFIG_MAX: u64 = 4 << 20;
 /// Maximum config file size read for smaller TOML/JSON harness configs.
 const SMALL_CONFIG_MAX: u64 = 256 * 1024;
 const DIR_MODE: Mode = Mode::RWXU;
-const FILE_MODE: Mode = Mode::RUSR.union(Mode::WUSR);
 
 /// Which harnesses are installed and should receive workspace trust entries.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -259,15 +259,11 @@ fn trust_validated(
             }),
         );
     }
+    accounts::trust_in_accounts(home, &home_fd, project_path, owner, targets, &mut record);
     match first_err {
         Some(e) => Err(e),
         None => Ok(()),
     }
-}
-
-fn open_dir_nofollow(path: &Path) -> Result<OwnedFd> {
-    let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
-    open(path, flags, Mode::empty()).with_context(|| format!("open directory {}", path.display()))
 }
 
 fn ensure_subdir_nofollow(parent: &OwnedFd, name: &str, owner: Option<(u32, u32)>) -> Result<OwnedFd> {
@@ -281,57 +277,6 @@ fn ensure_subdir_nofollow(parent: &OwnedFd, name: &str, owner: Option<(u32, u32)
         let _ = fchown(&fd, Some(Uid::from_raw(uid)), Some(Gid::from_raw(gid)));
     }
     Ok(fd)
-}
-
-fn read_fd_bounded(dir: &OwnedFd, name: &str, max_bytes: u64) -> Result<Option<Vec<u8>>> {
-    let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
-    let fd = match openat(dir, name, flags, Mode::empty()) {
-        Ok(fd) => fd,
-        Err(rustix::io::Errno::NOENT) => return Ok(None),
-        Err(e) => return Err(e).with_context(|| format!("open {name}")),
-    };
-    let file = File::from(fd);
-    let meta = file.metadata().with_context(|| format!("stat {name}"))?;
-    if !meta.is_file() {
-        bail!("{name} is not a regular file");
-    }
-    if meta.len() > max_bytes {
-        bail!("{name} exceeds size limit");
-    }
-    let mut buf = Vec::new();
-    file.take(max_bytes + 1).read_to_end(&mut buf)?;
-    if buf.len() as u64 > max_bytes {
-        bail!("{name} exceeds size limit");
-    }
-    Ok(Some(buf))
-}
-
-fn update_fd_file(
-    dir: &OwnedFd,
-    name: &str,
-    max_bytes: u64,
-    owner: Option<(u32, u32)>,
-    transform: impl FnOnce(Option<&[u8]>) -> Result<Option<Vec<u8>>>,
-) -> Result<()> {
-    let existing = read_fd_bounded(dir, name, max_bytes)?;
-    let Some(next) = transform(existing.as_deref())? else {
-        return Ok(());
-    };
-    let tmp = format!(".{name}.tmp.{}", std::process::id());
-    let _ = unlinkat(dir, &tmp, AtFlags::empty());
-    let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC;
-    let fd = openat(dir, &tmp, flags, FILE_MODE).with_context(|| format!("create {tmp}"))?;
-    fchmod(&fd, FILE_MODE).with_context(|| format!("chmod {tmp}"))?;
-    if let Some((uid, gid)) = owner {
-        fchown(&fd, Some(Uid::from_raw(uid)), Some(Gid::from_raw(gid)))
-            .with_context(|| format!("fchown {tmp}"))?;
-    }
-    let mut file = File::from(fd);
-    file.write_all(&next)?;
-    file.sync_all()?;
-    drop(file);
-    renameat(dir, &tmp, dir, name).with_context(|| format!("replace {name}"))?;
-    Ok(())
 }
 
 #[cfg(test)]

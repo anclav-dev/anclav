@@ -78,12 +78,16 @@ enum Transfer {
 pub struct FakeFiles {
     pub files: BTreeMap<String, Vec<u8>>,
     pub folders: BTreeSet<String>,
+    /// Of `folders`, the ones that are links.
+    pub links: BTreeSet<String>,
     transfers: HashMap<u64, Transfer>,
     next: u64,
     /// Transfers the host cancelled.
     pub cancelled: Vec<u64>,
     /// Set: a download's chunks are this long, whatever the host can take.
     pub chunk: Option<usize>,
+    /// What the host asked, in order, as [`FileAsk::what`] names it.
+    pub asked: Vec<&'static str>,
 }
 
 impl FakeFiles {
@@ -91,7 +95,32 @@ impl FakeFiles {
         self.transfers.len()
     }
 
+    /// A folder (with what is under it) or a file to `to`, never over an entry.
+    fn move_to(&mut self, from: &str, to: &str) -> Result<FileAnswer, FileRefusal> {
+        if self.files.contains_key(to) || self.folders.contains(to) {
+            return Err(FileRefusal::Exists);
+        }
+        let under = |p: &str| p == from || p.starts_with(&format!("{from}/"));
+        let moved = |p: &str| format!("{to}{}", &p[from.len()..]);
+        let files: Vec<String> = self.files.keys().filter(|p| under(p)).cloned().collect();
+        let folders: Vec<String> = self.folders.iter().filter(|p| under(p)).cloned().collect();
+        if files.is_empty() && folders.is_empty() {
+            return Err(FileRefusal::NotFound);
+        }
+        for p in files {
+            if let Some(bytes) = self.files.remove(&p) {
+                self.files.insert(moved(&p), bytes);
+            }
+        }
+        for p in folders {
+            self.folders.remove(&p);
+            self.folders.insert(moved(&p));
+        }
+        Ok(FileAnswer::Done)
+    }
+
     pub fn ask(&mut self, ask: FileAsk) -> Result<FileAnswer, FileRefusal> {
+        self.asked.push(ask.what());
         Ok(match ask {
             FileAsk::Home => FileAnswer::Home {
                 path: GuestPath::try_from("/home/dev").map_err(|_| FileRefusal::Failed)?,
@@ -150,14 +179,19 @@ impl FakeFiles {
                 FileAnswer::Done
             }
             FileAsk::Rename { path, to } => {
-                let bytes = self.files.remove(path.as_str()).ok_or(FileRefusal::NotFound)?;
                 let parent = path.parent().ok_or(FileRefusal::Failed)?;
                 let to = parent.join(&to).map_err(|_| FileRefusal::Failed)?;
-                self.files.insert(to.into(), bytes);
-                FileAnswer::Done
+                self.move_to(path.as_str(), to.as_str())?
             }
+            FileAsk::Move { path, to } => self.move_to(path.as_str(), to.as_str())?,
             FileAsk::Delete { path } => {
-                self.files.remove(path.as_str()).ok_or(FileRefusal::NotFound)?;
+                let (p, count) = (path.as_str(), self.files.len() + self.folders.len());
+                let under = |q: &str| q == p || q.starts_with(&format!("{p}/"));
+                self.files.retain(|q, _| !under(q));
+                self.folders.retain(|q| !under(q));
+                if self.files.len() + self.folders.len() == count {
+                    return Err(FileRefusal::NotFound);
+                }
                 FileAnswer::Done
             }
             FileAsk::MakeFolder { path } => {
@@ -201,20 +235,26 @@ impl FakeFiles {
 
     fn list(&self, path: &GuestPath) -> Listing {
         let prefix = format!("{}/", path.as_str().trim_end_matches('/'));
-        let entries = self
-            .files
-            .iter()
-            .filter_map(|(p, bytes)| {
-                let name = p.strip_prefix(&prefix)?;
-                Some(Entry {
-                    name: name.try_into().ok()?,
-                    kind: EntryKind::File,
-                    link: false,
-                    size: bytes.len() as u64,
-                    modified: None,
-                })
+        let folders = self.folders.iter().filter_map(|p| {
+            Some(Entry {
+                name: p.strip_prefix(&prefix)?.try_into().ok()?,
+                kind: EntryKind::Folder,
+                link: self.links.contains(p),
+                size: 0,
+                modified: None,
             })
-            .collect();
+        });
+        let files = self.files.iter().filter_map(|(p, bytes)| {
+            let name = p.strip_prefix(&prefix)?;
+            Some(Entry {
+                name: name.try_into().ok()?,
+                kind: EntryKind::File,
+                link: false,
+                size: bytes.len() as u64,
+                modified: None,
+            })
+        });
+        let entries = folders.chain(files).collect();
         Listing {
             entries,
             ..Listing::default()

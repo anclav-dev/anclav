@@ -199,7 +199,14 @@ pub fn classify<'p>(
         } else {
             EntryKind::File
         };
-        match sides.kind(p, entry_kind) {
+        let kind = sides.kind(p, entry_kind);
+        // A git object the Mac has is never replaced by the guest's: the guest
+        // gets the Mac's back, as for what only the Mac gives.
+        let replaced_object = kind == GitKind::Object
+            && matches!(h, Some(Entry::File { .. }))
+            && g.is_some()
+            && !Entry::same(h, g);
+        match if replaced_object { GitKind::HostOnly } else { kind } {
             GitKind::Never => {
                 skip.insert(p.clone());
                 continue;
@@ -222,7 +229,8 @@ pub fn classify<'p>(
                     (Some(h), Some(_)) => {
                         marks.given.insert(p.clone(), h.clone());
                     }
-                    (None, Some(_)) => {
+                    // Pack indexes and the like: each side's git makes its own.
+                    (None, Some(_)) if !crate::gitobject::is_companion_path(p) => {
                         marks.guest_held.insert(p.clone());
                     }
                     _ => {}
@@ -241,7 +249,7 @@ pub fn classify<'p>(
                     continue;
                 }
             }
-            GitKind::Both | GitKind::Ref => {}
+            GitKind::Both | GitKind::Ref | GitKind::Object => {}
         }
         let large =
             |e: Option<&Entry>| matches!(e, Some(Entry::File { size, .. }) if *size > limits.max_file);
@@ -256,14 +264,16 @@ pub fn classify<'p>(
     (skip, to_guest)
 }
 
-/// The files' total size of a tree.
-pub fn total(tree: &Tree) -> u64 {
+/// The total size of a tree's files that sync (a file over `max_file` does not).
+/// The guest states its sizes: summed without wrapping, so no list of sizes can
+/// make a tree too large for `max_total` look small (or panic a debug build).
+pub fn total(tree: &Tree, max_file: u64) -> u64 {
     tree.values()
-        .map(|e| match e {
-            Entry::File { size, .. } => *size,
-            _ => 0,
+        .filter_map(|e| match e {
+            Entry::File { size, .. } if *size <= max_file => Some(*size),
+            _ => None,
         })
-        .sum()
+        .fold(0, u64::saturating_add)
 }
 
 #[cfg(test)]

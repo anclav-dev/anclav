@@ -191,8 +191,8 @@ export const jaOverview: Record<string, string> = {
     'Local ではなく {host} でワークスペースを作成または開き、{path} を選びます。初回接続時に Orca のリモートデーモンがインストールされます。',
   'Pick your agent in Orca. Claude Code, Codex, and OpenCode reuse /usr/local/bin and credentials from anclav. Antigravity (agy) uses Orca\'s own antigravity-acp session inside the machine and signs in once through this profile\'s browser.':
     'Orca でエージェントを選びます。Claude Code、Codex、OpenCode は /usr/local/bin と anclav の認証情報をそのまま使います。Antigravity (agy) はマシン内で Orca 独自の antigravity-acp セッションを使い、このプロファイルのブラウザから一度ログインします。',
-  'Install your agent CLIs and add API keys or sign in under anclav → AI Agents. API keys stay on the host and never touch the machine disk.':
-    'anclav → AI エージェントでエージェント CLI をインストールし、API キーを追加またはログインします。API キーはホスト側に留まり、マシンのディスクには書き込まれません。',
+  'Install your agent CLIs and add API keys or sign in under anclav → AI Agents. API keys stay on this computer and never touch the machine disk.':
+    'anclav → AI エージェントでエージェント CLI をインストールし、API キーを追加またはログインします。API キーはこのコンピューターに留まり、マシンのディスクには書き込まれません。',
   'Click Open above, open Settings → Machines (or Add machine in the sidebar), and pick {host} from ~/.ssh/config, or run the CLI command above.':
     '上の「開く」をクリックし、Settings → Machines（またはサイドバーの Add machine）を開いて ~/.ssh/config から {host} を選ぶか、上の CLI コマンドを実行します。',
   'Open {path} on {host} (not Local). herdr keeps agent sessions running in the background over SSH.':
@@ -205,8 +205,8 @@ export const jaOverview: Record<string, string> = {
     '上の「開く」をクリックし、⌘⇧P（または Server Settings）→ Add SSH Server を開いて ~/.ssh/config から {host} を選びます。',
   'Open {path} on {host} (not Local), or run ssh {host} and start opencode inside {path}.':
     'Local ではなく {host} で {path} を開くか、ssh {host} を実行して {path} 内で opencode を起動します。',
-  'OpenCode uses the models and config inside this machine while provider keys stay on the host. Any sign-in link opens in this profile\'s browser.':
-    'OpenCode はこのマシン内のモデルと設定を使い、プロバイダーキーはホスト側に留まります。ログインリンクはこのプロファイルのブラウザで開きます。',
+  'OpenCode uses the models and config inside this machine while provider keys stay on this computer. Any sign-in link opens in this profile\'s browser.':
+    'OpenCode はこのマシン内のモデルと設定を使い、プロバイダーキーはこのコンピューターに留まります。ログインリンクはこのプロファイルのブラウザで開きます。',
   'Install Claude Code and sign in, or add an API key or custom endpoint, under anclav → AI Agents.':
     'anclav → AI エージェントで Claude Code をインストールしてログインするか、API キーまたはカスタムエンドポイントを追加します。',
   'Click Open above, switch to the Code tab, and click the Environment selector below the prompt (Local) → Add SSH Connection.':
@@ -253,13 +253,8 @@ export const jaOverview: Record<string, string> = {
   'Direct': '直接接続',
   'Isolated': '分離済み',
   'Attention': '注意',
-  'VM isolated · Zero host leaks': 'VM 分離済み · ホスト漏洩なし',
-  'No internet access': 'インターネット接続なし',
-  'Connects on start': '起動時に接続',
   'Pinned exit mismatch': '固定出口が一致しません',
-  '{cores} vCPU · {ram}': '{cores} vCPU · {ram}',
   'Synced folders': '同期フォルダ',
-  'Passwords & 2FA': 'パスワードと 2FA',
   'No saved items': '保存済み項目なし',
   '{n} item|{n} items': '{n} 件',
   '{n} 2FA|{n} 2FA': '2FA {n} 件',
@@ -271,24 +266,17 @@ export const jaOverview: Record<string, string> = {
   'Restart to enable': '再起動して有効化',
   'Unavailable on server': 'サーバーでは利用不可',
   'Page waiting': 'ページ待機中',
-  'No active ports': 'アクティブなポートなし',
-  '{n} listening|{n} listening': '{n} 件待機中',
-  '{n} pinned|{n} pinned': '{n} 件固定',
-  'Optional modules like AI Agents, Isolated Browser, Vault, and Device Identity are off.': 'AI エージェント、分離ブラウザ、ボールト、デバイス ID などのオプションモジュールはオフです。',
+  'Optional modules like AI Agents, Browser, Vault, and Device Identity are off.': 'AI エージェント、ブラウザ、ボールト、デバイス ID などのオプションモジュールはオフです。',
   'Back to hub': 'ハブに戻る',
   'Expand': '拡大',
-  'Dock as drawer': 'ドロワーに戻す',
-  'Host build': 'ホストビルド',
+  'Minimize': '最小化',
+  'Collapse to the side panel': 'サイドパネルに戻す',
   'Profile settings': 'プロファイル設定',
   'No servers listening': '待機中のサーバーはありません',
   'Start a web server inside the machine and it appears here as a one-way 127.0.0.1 bridge.': 'マシン内で Web サーバーを起動すると、127.0.0.1 への片方向ブリッジとしてここに表示されます。',
-  '{n} checks · 0 leaks': '{n} 件チェック済み · 漏洩 0',
-  'Check host values': 'ホスト値を確認',
   'Open Browser': 'ブラウザを開く',
   'Customize hub': 'ハブをカスタマイズ',
   'Customize hub…': 'ハブをカスタマイズ…',
-  '1-click IDE & AI manager launch strip': 'IDE と AI マネージャーのワンクリック起動バー',
-  'Synced folders and host build bridge': '同期フォルダとホストビルドブリッジ',
   'Quick launch, Vault & session transfer bar': 'クイック起動・ボールト・セッション転送バー',
   'Active module status list': '有効なモジュールのステータス一覧',
   'Saved proxies': '保存済みプロキシ',
@@ -326,4 +314,5 @@ export const jaOverview: Record<string, string> = {
     'このプロファイルにはまだ {name} CLI がインストールされていません。インストールするとターミナルで直接起動できます。',
   'Could not check whether {name} CLI is installed in this profile.':
     'このプロファイルに {name} CLI がインストールされているか確認できませんでした。',
+  'Synced folders and the bridge to this computer': '同期フォルダーとこのコンピューターへのブリッジ',
 }

@@ -114,3 +114,16 @@ html[data-desktop="mac"]:not([data-fullscreen]) [data-desktop-collapsed-toggle] 
     padding-inline-start: 0.75rem;
   }
 }
+
+/* A browser or process window's title bar (`features/browser/BrowserWindow.tsx`,
+   `features/profile/ProcessWindow.tsx`, macOS): room for the system's buttons
+   over its left end, given back in full screen, where they hide. */
+[data-browser-window-titlebar],
+[data-process-window-titlebar] {
+  padding-inline-start: 84px;
+}
+
+html[data-fullscreen] [data-browser-window-titlebar],
+html[data-fullscreen] [data-process-window-titlebar] {
+  padding-inline-start: 10px;
+}

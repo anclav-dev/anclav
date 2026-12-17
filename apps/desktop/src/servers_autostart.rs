@@ -11,7 +11,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use anclav_app::{
-    AutoStartOutcome, BootIdResult, ProfileAutoStart, ProfileStore, ServerAutoStartService,
+    AppError, AutoStartOutcome, BootIdResult, ProfileAutoStart, ProfileStore, ServerAutoStartService,
     ServerAutoStartStore,
 };
 use anclav_domain::{Location, ProfileId, Server, ServerHealth, ServerId, parse_boot_id};
@@ -128,7 +128,7 @@ pub async fn start_server_wanted(app: AppHandle, server_id: String) -> CommandRe
             active: true,
         };
         shared.core.prepare_secrets();
-        let settings = shared.core.settings.load().unwrap_or_default();
+        let settings = shared.core.settings()?;
         let machines = shared.core.machines_with_idle(settings.idle.policy_for(false));
         let tunnel = shared.core.entry_tunnel();
         let svc = ServerAutoStartService::new(&shared.core.server_autostart);
@@ -285,43 +285,57 @@ fn run_worker(app: AppHandle, sid: ServerId, mut boot_id: String) {
         let Ok(server) = shared.core.servers().get(&sid) else {
             return;
         };
-        let settings = shared.core.settings.load().unwrap_or_default();
-        let machines = shared.core.machines_with_idle(settings.idle.policy_for(false));
-        let tunnel = shared.core.entry_tunnel();
-        let svc = ServerAutoStartService::new(&shared.core.server_autostart);
-        let handled = match svc.handle_boot_id(&server, &boot_id, &machines, &settings.default_entry, &tunnel)
-        {
-            Ok(BootIdResult::NoAction) => Some(boot_id),
-            Ok(BootIdResult::AutoStarted(outcomes)) => {
-                log_start_failures(&shared.core.layout.app_log(), &outcomes);
-                if shared.server_autostarts.dismiss_manual(&sid) {
-                    publish_restarts(&app, &shared);
-                }
-                if !outcomes.is_empty() {
-                    shared.machines.publish(&app, &shared.core, &Scope::All);
-                }
-                Some(boot_id)
-            }
-            Ok(BootIdResult::ManualRestartNeeded { wanted }) => {
-                if shared.server_autostarts.set_manual(&sid, wanted) {
-                    publish_restarts(&app, &shared);
-                }
-                Some(boot_id)
-            }
-            Err(e) => {
-                let _ = crate::app_log::append(
-                    &shared.core.layout.app_log(),
-                    "server-autostart",
-                    &format!("{sid}: {e}"),
-                );
-                None
-            }
-        };
+        let handled = handle_reboot(&app, &shared, &server, boot_id);
         let Some(next_boot) = shared.server_autostarts.complete_step(&sid, handled) else {
             guard.active = false;
             return;
         };
         boot_id = next_boot;
+    }
+}
+
+/// One observed boot of `server`: its machines started again (or a manual
+/// restart asked for); `None` leaves it unhandled, to be looked at again.
+fn handle_reboot(app: &AppHandle, shared: &Shared, server: &Server, boot_id: String) -> Option<String> {
+    let sid = &server.id;
+    // Never the defaults: they have no entry hop, so nothing starts (W24-01).
+    let settings = shared
+        .core
+        .settings
+        .load()
+        .map_err(|e| AppError::at("read the settings", e));
+    let started = settings.and_then(|settings| {
+        let machines = shared.core.machines_with_idle(settings.idle.policy_for(false));
+        let tunnel = shared.core.entry_tunnel();
+        let svc = ServerAutoStartService::new(&shared.core.server_autostart);
+        svc.handle_boot_id(server, &boot_id, &machines, &settings.default_entry, &tunnel)
+    });
+    match started {
+        Ok(BootIdResult::NoAction) => Some(boot_id),
+        Ok(BootIdResult::AutoStarted(outcomes)) => {
+            log_start_failures(&shared.core.layout.app_log(), &outcomes);
+            if shared.server_autostarts.dismiss_manual(sid) {
+                publish_restarts(app, shared);
+            }
+            if !outcomes.is_empty() {
+                shared.machines.publish(app, &shared.core, &Scope::All);
+            }
+            Some(boot_id)
+        }
+        Ok(BootIdResult::ManualRestartNeeded { wanted }) => {
+            if shared.server_autostarts.set_manual(sid, wanted) {
+                publish_restarts(app, shared);
+            }
+            Some(boot_id)
+        }
+        Err(e) => {
+            let _ = crate::app_log::append(
+                &shared.core.layout.app_log(),
+                "server-autostart",
+                &format!("{sid}: {e}"),
+            );
+            None
+        }
     }
 }
 
@@ -345,24 +359,4 @@ pub fn refresh_server_profile(app: &AppHandle, pid: &ProfileId, key: &str) {
         check_observed_boot_ids(app, &shared.core);
     }
     shared.machines.publish(app, &shared.core, &Scope::one(key));
-}
-
-/// Refreshes status for every known server profile off-thread so periodic ticks
-/// observe new `MachineReport.boot_id` values after a server reboot.
-pub fn poll_server_profiles(app: &AppHandle, shared: &Shared) {
-    let server_ids = match shared.machines.cached_list() {
-        Some((_, ids)) => ids,
-        None => shared
-            .core
-            .profiles
-            .list()
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|p| !p.location.is_local())
-            .map(|p| p.id)
-            .collect(),
-    };
-    if !server_ids.is_empty() {
-        shared.machines.refresh_server_ids(app, server_ids);
-    }
 }

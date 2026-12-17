@@ -4,8 +4,8 @@
      Processes, Journal | Modules) — neither Browser nor Device in top-level sidebar
    - backward-compatible deep-links (`browser` / `device` highlight `Modules`)
    - default Modules view renders only module cards (zero inline stacked settings)
-   - «Configure» opens a single module's dedicated settings view with «← Modules» back
-   - deep-links (`initialFocus`) open directly in that module and reset to cards when cleared
+   - «Configure» goes straight to the module's own settings section (no page in between)
+   - `module` shows that module's settings alone: no header, switch or «✕» of its own
    - installing Browser on a running VM keeps the restart confirmation dialog mounted */
 import { strict as assert } from 'node:assert'
 import { afterEach, describe, it } from 'node:test'
@@ -13,7 +13,8 @@ import { afterEach, describe, it } from 'node:test'
 import { useState } from 'react'
 import { act, h, renderUi, screen, userClick, waitFor, within } from './render.ts'
 import { ControlHubModules } from '../src/features/profile/ControlHubModules.tsx'
-import { ModulesSection, type ModuleId } from '../src/features/profile/ModulesSection.tsx'
+import { ModulesSection } from '../src/features/profile/ModulesSection.tsx'
+import type { ProfileView } from '../src/features/profile/profile-view.ts'
 import { PROFILE_NAV, PROFILE_NAV_GROUPS } from '../src/features/profile/sections.ts'
 import { api, type AppSettings, type BrowserSettingsView, type ProfileDetail } from '../src/shared/api.ts'
 
@@ -133,10 +134,10 @@ describe('Profile module nav layout and ControlHubModules', () => {
     const opened: string[] = []
     const { container } = renderUi(h(ControlHubModules, { profile: allEnabled, running: false, onOpen: v => opened.push(v) }))
     assert.ok(within(container).getByRole('button', { name: /AI Agents/ }))
-    assert.ok(within(container).getByRole('button', { name: /Isolated Browser/ }))
-    assert.ok(within(container).getByRole('button', { name: /Device Identity/ }))
+    assert.ok(within(container).getByRole('button', { name: /^Browser/ }))
+    assert.ok(within(container).getByRole('button', { name: /^Device/ }))
     assert.equal(within(container).queryByRole('button', { name: /Ports/ }), null)
-    await userClick(within(container).getByRole('button', { name: /Isolated Browser/ }))
+    await userClick(within(container).getByRole('button', { name: /^Browser/ }))
     assert.deepEqual(opened, ['browser'])
   })
 })
@@ -156,8 +157,8 @@ describe('ModulesSection', () => {
     })
     renderUi(h(ModulesSection, { profile: bothEnabled, onChange: () => {}, onResources: () => {} }))
 
-    const browserCard = screen.getByRole('article', { name: 'Isolated Browser' })
-    const deviceCard = screen.getByRole('article', { name: 'Device Identity' })
+    const browserCard = screen.getByRole('article', { name: 'Browser' })
+    const deviceCard = screen.getByRole('article', { name: 'Device' })
     assert.ok(within(browserCard).getByText('Enabled'))
     assert.ok(within(deviceCard).getByText('Enabled'))
     assert.equal(within(browserCard).getByRole('button', { name: 'Configure' }).hasAttribute('disabled'), false)
@@ -169,30 +170,24 @@ describe('ModulesSection', () => {
     assert.equal(cpuFetched, 0)
   })
 
-  it('opens dedicated Browser config on Configure, keeps single removal control, and returns on ← Modules', async () => {
+  it('goes straight to the browser\'s own settings on Configure, with no page in between', async () => {
     api.browserSettings = async () => SAMPLE_BROWSER_VIEW
     api.deviceChoices = async () => ({ zones: ['UTC'], locales: ['en_US.UTF-8'] })
 
     const installed = sampleProfile({ components: ['browser'], browserCap: 'ready', personaEnabled: true })
-    renderUi(h(ModulesSection, { profile: installed, onChange: () => {}, onResources: () => {} }))
+    const opened: ProfileView[] = []
+    const cards = renderUi(h(ModulesSection, { profile: installed, onChange: () => {}, onResources: () => {}, onOpen: v => opened.push(v) }))
+    await userClick(within(screen.getByRole('article', { name: 'Browser' })).getByRole('button', { name: 'Configure' }))
+    assert.deepEqual(opened, ['browser'], 'the settings open at the Browser section')
+    assert.equal(screen.queryByText('New fingerprint'), null, 'nothing opens inside «Modules»')
+    cards.unmount()
 
-    const browserCard = screen.getByRole('article', { name: 'Isolated Browser' })
-    await userClick(within(browserCard).getByRole('button', { name: 'Configure' }))
-
-    assert.ok(await screen.findByText('New fingerprint'), 'BrowserSection mounts inside Browser detail view')
-    assert.equal(screen.queryByText('New device'), null, 'DeviceSection stays unmounted in Browser detail view')
-    assert.equal(screen.queryByRole('article', { name: 'Device Identity' }), null)
-    assert.equal(screen.queryByRole('button', { name: 'More for the browser' }), null)
-    assert.equal(screen.queryByText('Remove browser…'), null)
-
-    await userClick(screen.getByRole('switch', { name: 'Isolated Browser' }))
-    assert.ok(await screen.findByText('Remove the browser?'))
-    await userClick(screen.getByRole('button', { name: 'Cancel' }))
-
-    await userClick(screen.getByRole('button', { name: 'Modules' }))
-    assert.ok(screen.getByRole('article', { name: 'Isolated Browser' }))
-    assert.ok(screen.getByRole('article', { name: 'Device Identity' }))
-    assert.equal(screen.queryByText('New fingerprint'), null)
+    renderUi(h(ModulesSection, { profile: installed, module: 'browser', onChange: () => {}, onResources: () => {} }))
+    assert.ok(await screen.findByText('New fingerprint'), 'the Browser section shows its settings')
+    assert.equal(screen.queryByRole('article', { name: 'Device' }), null)
+    assert.equal(screen.queryByRole('switch', { name: 'Browser' }), null, 'no switch of an in-between page')
+    assert.equal(screen.queryByRole('button', { name: 'Close' }), null, 'no «✕» of an in-between page')
+    assert.equal(screen.queryByText('Remove browser…'), null, 'removal stays on the card\'s switch')
   })
 
   it('toggles Device Identity on from its card, unlocks Configure, and opens DeviceSection', async () => {
@@ -208,94 +203,64 @@ describe('ModulesSection', () => {
 
     function Harness() {
       const [profile, setProfile] = useState(() => sampleProfile({ personaEnabled: false }))
-      return h(ModulesSection, { profile, onChange: setProfile, onResources: () => {} })
+      return h(ModulesSection, { profile, onChange: setProfile, onResources: () => {}, onOpen: v => opened.push(v) })
     }
+    const opened: ProfileView[] = []
 
     renderUi(h(Harness))
 
-    const deviceCard = screen.getByRole('article', { name: 'Device Identity' })
+    const deviceCard = screen.getByRole('article', { name: 'Device' })
     const configureBtn = within(deviceCard).getByRole('button', { name: 'Configure' })
     assert.equal(configureBtn.hasAttribute('disabled'), true, 'Configure is disabled while Device Identity is off')
     assert.equal(screen.queryByText('New device'), null)
 
-    await userClick(within(deviceCard).getByRole('switch', { name: 'Device Identity' }))
+    await userClick(within(deviceCard).getByRole('switch', { name: 'Device' }))
     await waitFor(() => assert.deepEqual(toggled, { id: 'work', enabled: true }))
     await waitFor(() => assert.equal(configureBtn.hasAttribute('disabled'), false))
     assert.equal(screen.queryByText('New device'), null, 'Enabling on the card keeps the cards grid clean')
 
     await userClick(configureBtn)
-    assert.ok(await screen.findByText('New device'), 'DeviceSection renders after clicking Configure')
+    assert.deepEqual(opened, ['device'], 'Configure opens the Device section of the settings')
   })
 
-  it('opens directly into browser or device detail on initialFocus and resets to cards when cleared', async () => {
+  it('shows the device or browser settings for `module` and the cards without it', async () => {
     api.cpuModels = async () => [{ key: 'neoverse-n1', name: 'Neoverse-N1', seenIn: 'AWS Graviton2', midr: '0x413fd0c1' }]
     api.deviceChoices = async () => ({ zones: ['UTC'], locales: ['en_US.UTF-8'] })
     api.browserSettings = async () => SAMPLE_BROWSER_VIEW
 
     const profile = sampleProfile({ components: ['browser'], browserCap: 'ready', personaEnabled: true })
-    const focusChanges: (ModuleId | null)[] = []
+    const shown = (module?: 'browser' | 'device') => h(ModulesSection, { profile, module, onChange: () => {}, onResources: () => {} })
+    const view = renderUi(shown('device'))
+    assert.ok(await screen.findByText('New device'), 'the Device section shows DeviceSection')
+    assert.equal(screen.queryByRole('article', { name: 'Browser' }), null)
 
-    const view = renderUi(
-      h(ModulesSection, {
-        profile,
-        onChange: () => {},
-        onResources: () => {},
-        initialFocus: 'device',
-        onFocusChange: next => focusChanges.push(next),
-      }),
-    )
-
-    assert.ok(await screen.findByText('New device'), 'initialFocus="device" opens DeviceSection directly')
-    assert.equal(screen.queryByRole('article', { name: 'Isolated Browser' }), null)
-
-    // Simulates clicking «Modules» in ProfileNav: initialFocus resets to undefined.
-    await act(async () => {
-      view.rerender(
-        h(ModulesSection, {
-          profile,
-          onChange: () => {},
-          onResources: () => {},
-          initialFocus: undefined,
-          onFocusChange: next => focusChanges.push(next),
-        }),
-      )
-    })
-    assert.ok(screen.getByRole('article', { name: 'Isolated Browser' }), 'Clearing initialFocus returns to the cards grid')
+    await act(async () => { view.rerender(shown()) })
+    assert.ok(screen.getByRole('article', { name: 'Browser' }), '«Modules» shows the cards')
     assert.equal(screen.queryByText('New device'), null)
 
-    // Deep-linking to browser opens BrowserSection directly.
-    await act(async () => {
-      view.rerender(
-        h(ModulesSection, {
-          profile,
-          onChange: () => {},
-          onResources: () => {},
-          initialFocus: 'browser',
-          onFocusChange: next => focusChanges.push(next),
-        }),
-      )
-    })
-    assert.ok(await screen.findByText('New fingerprint'), 'initialFocus="browser" opens BrowserSection directly')
-
-    await userClick(screen.getByRole('button', { name: 'Modules' }))
-    assert.deepEqual(focusChanges, [null])
-    assert.ok(screen.getByRole('article', { name: 'Isolated Browser' }))
+    await act(async () => { view.rerender(shown('browser')) })
+    assert.ok(await screen.findByText('New fingerprint'), 'the Browser section shows BrowserSection')
+    assert.equal(screen.queryByRole('button', { name: 'Close' }), null)
   })
 
   it('keeps Configure enabled on a blocked Browser card to show image setup guidance', async () => {
     api.appSettings = async () => APP_SETTINGS_WITHOUT_BROWSER
 
     const blocked = sampleProfile({ browserCap: 'noLayer', components: [] })
-    renderUi(h(ModulesSection, { profile: blocked, onChange: () => {}, onResources: () => {} }))
+    const opened: ProfileView[] = []
+    const cards = renderUi(h(ModulesSection, { profile: blocked, onChange: () => {}, onResources: () => {}, onOpen: v => opened.push(v) }))
 
-    const browserCard = screen.getByRole('article', { name: 'Isolated Browser' })
+    const browserCard = screen.getByRole('article', { name: 'Browser' })
     assert.ok(within(browserCard).getByText('Needs Browser component'))
-    assert.equal(within(browserCard).getByRole('switch', { name: 'Isolated Browser' }).getAttribute('aria-disabled'), 'true')
+    assert.equal(within(browserCard).getByRole('switch', { name: 'Browser' }).getAttribute('aria-disabled'), 'true')
 
     const configureBtn = within(browserCard).getByRole('button', { name: 'Configure' })
     assert.equal(configureBtn.hasAttribute('disabled'), false)
 
     await userClick(configureBtn)
+    assert.deepEqual(opened, ['browser'])
+    cards.unmount()
+    renderUi(h(ModulesSection, { profile: blocked, module: 'browser', onChange: () => {}, onResources: () => {} }))
     assert.ok(await screen.findByText('The VM runtime has no Browser component'))
   })
 
@@ -303,10 +268,10 @@ describe('ModulesSection', () => {
     const onServer = sampleProfile({ location: 'server', browserCap: 'onServer', components: [] })
     renderUi(h(ModulesSection, { profile: onServer, onChange: () => {}, onResources: () => {} }))
 
-    const browserCard = screen.getByRole('article', { name: 'Isolated Browser' })
+    const browserCard = screen.getByRole('article', { name: 'Browser' })
     assert.ok(within(browserCard).getByText('Unavailable'))
     assert.ok(within(browserCard).getByText('Browser is not available on a server'))
-    assert.equal(within(browserCard).getByRole('switch', { name: 'Isolated Browser' }).getAttribute('aria-disabled'), 'true')
+    assert.equal(within(browserCard).getByRole('switch', { name: 'Browser' }).getAttribute('aria-disabled'), 'true')
     assert.equal(within(browserCard).getByRole('button', { name: 'Configure' }).hasAttribute('disabled'), true)
   })
 
@@ -332,30 +297,31 @@ describe('ModulesSection', () => {
         profile,
         onChange: setProfile,
         onResources: () => {},
-        initialFocus: 'browser',
+        module: 'browser',
       })
     }
 
     renderUi(h(Harness))
 
-    // Both the Switch and the Install browser card unlock when the on-disk image carries browser.img.
+    // The Install browser card unlocks when the on-disk image carries browser.img.
     const installBtn = await screen.findByRole('button', { name: 'Install browser' })
-    const browserSwitch = screen.getByRole('switch', { name: 'Isolated Browser' })
-    await waitFor(() => assert.notEqual(browserSwitch.getAttribute('aria-disabled'), 'true'))
+    await waitFor(() => assert.equal(installBtn.hasAttribute('disabled'), false))
 
     await userClick(installBtn)
     assert.ok(await screen.findByText('Restart the machine now?'), 'Restart dialog must survive BrowserInstallCard unmount')
     assert.ok(refreshed >= 1, 'Installing via BrowserInstallCard must refresh profile summaries')
 
     await userClick(screen.getByRole('button', { name: 'Later' }))
-    await waitFor(() => assert.equal(screen.getByRole('switch', { name: 'Isolated Browser' }).getAttribute('aria-checked'), 'true'))
+    await waitFor(() => assert.equal(screen.queryByText('Restart the machine now?'), null))
+    assert.equal(screen.queryByRole('button', { name: 'Install browser' }), null, 'the installed browser shows its settings')
   })
 
   it('renders bare size-5 SVG icons in ModuleCards without decorative bordered square boxes', async () => {
     const profile = sampleProfile({ agentsEnabled: true, components: ['browser'], browserCap: 'ready', personaEnabled: true })
-    renderUi(h(ModulesSection, { profile, onChange: () => {}, onResources: () => {} }))
+    const opened: ProfileView[] = []
+    renderUi(h(ModulesSection, { profile, onChange: () => {}, onResources: () => {}, onOpen: v => opened.push(v) }))
 
-    for (const name of ['AI Agents', 'Isolated Browser', 'Device Identity']) {
+    for (const name of ['AI Agents', 'Browser', 'Device']) {
       const card = screen.getByRole('article', { name })
       const icon = card.querySelector('svg.size-5')
       assert.ok(icon, `${name} card renders a bare size-5 icon`)
@@ -365,13 +331,9 @@ describe('ModulesSection', () => {
       assert.equal(parent.className.includes('border'), false, `${name} icon has no decorative square border`)
     }
 
-    // Open AI Agents detail card and verify its bare icon too.
+    // AI agents' «Configure» goes straight to their own section, «AI Agents».
     await userClick(within(screen.getByRole('article', { name: 'AI Agents' })).getByRole('button', { name: 'Configure' }))
-    const heading = await screen.findByText('AI Agents are enabled')
-    const cardRoot = heading.closest('[data-slot="panel"]')
-    assert.ok(cardRoot)
-    const detailIcon = cardRoot.querySelector('svg.size-5')
-    assert.ok(detailIcon, 'AgentsDetailCard renders a bare size-5 icon')
-    assert.equal(detailIcon.parentElement?.className.includes('bg-secondary'), false)
+    assert.deepEqual(opened, ['providers'])
+    assert.equal(screen.queryByText('AI Agents are enabled'), null, 'no page in between')
   })
 })

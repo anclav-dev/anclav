@@ -23,12 +23,13 @@ fn sample_cookie(host: &str, name: &str, expiry: Option<i64>) -> Cookie {
 #[test]
 fn bundle_round_trip_preserves_cookies_and_fingerprint_and_redacts_debug() {
     let mut rng = StdRng::seed_from_u64(42);
-    let device = Device::generate(&mut rng);
+    let device = Device::generate(&mut rng, "");
     let persona = BrowserPersona::generate(&mut rng);
     let resources = Resources::default();
     let exit = ExitAddress::Found {
         ip: "198.51.100.10".parse().unwrap(),
         country: Some("DE".into()),
+        city: None,
         timezone: None,
         coords: None,
     };
@@ -112,7 +113,7 @@ fn device_snapshot_json_contains_no_cookies_field() {
     let mut rng = StdRng::seed_from_u64(7);
     let snap = BrowserDeviceSnapshot::from_profile(
         &BrowserPersona::generate(&mut rng),
-        &Device::generate(&mut rng),
+        &Device::generate(&mut rng, ""),
         &Resources::default(),
         None,
     );

@@ -2,15 +2,16 @@
 //! for host-side server project sync (ADR 0019, Phase 7b).
 
 use std::collections::{BTreeMap, HashMap};
-use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anclav_app::{MachinePhase, ProjectPlan, ProjectSync, RuntimeStatus};
-use anclav_domain::{Fault, Profile, ProfileId, SyncReport, ToReview};
+use anclav_domain::{Fault, Profile, ProfileId, SyncRefusal, SyncReport, ToReview};
+use anclav_sync::retry::Refused;
 use anclav_sync::{Status, Stop};
 use anclav_vmm_client::spec;
 use anclav_vmm_protocol::ProjectSpec;
+use anclav_vmm_protocol::lock::FileLock;
 
 use super::spawn::StopEntry;
 use super::{RemoteSync, State};
@@ -80,6 +81,28 @@ fn fault(stop: &Stop) -> Fault {
         Stop::BothChanged { path } => Fault::BothChanged { path: path.clone() },
         Stop::Unreachable(_) => Fault::SyncUnreachable,
         Stop::Broke(_) => Fault::SyncBroke,
+        Stop::FolderGone => Fault::ProjectFolderGone,
+        Stop::FolderReplaced => Fault::ProjectFolderReplaced,
+        Stop::ObjectsWaiting(o) => Fault::GitObjectsWaiting {
+            path: o.path.clone(),
+            on_machine: o.on_guest,
+        },
+        Stop::MassDeletion(m) => Fault::MassDeletion {
+            files: u64::try_from(m.files).unwrap_or(u64::MAX),
+            on_machine: m.on_guest,
+        },
+        Stop::Refused(t) => Fault::SyncRefused {
+            path: t.path.clone(),
+            why: match t.kind {
+                Refused::DiskFull => SyncRefusal::DiskFull,
+                Refused::NameTooLong => SyncRefusal::NameTooLong,
+                Refused::NotWritable => SyncRefusal::NotWritable,
+                Refused::RecoveryFull => SyncRefusal::RecoveryFull,
+                Refused::TooLargeToKeep => SyncRefusal::TooLargeToKeep,
+                Refused::Other => SyncRefusal::Other,
+            },
+            on_machine: t.on_guest,
+        },
     }
 }
 
@@ -193,7 +216,7 @@ pub(super) fn update_status(
     }
 }
 
-pub(super) fn release_unused_lock(state: &mut State, id: &ProfileId) -> Option<File> {
+pub(super) fn release_unused_lock(state: &mut State, id: &ProfileId) -> Option<FileLock> {
     state
         .running
         .get(id)
@@ -211,11 +234,13 @@ pub(crate) fn remove_if_exists(dir: &Path) -> crate::machines::Result<()> {
 
 impl<P, S, K> RemoteMachines<P, S, K> {
     /// Sets persistent sync state root without enabling background sync supervision
-    /// (for short-lived CLI processes so they never compete with the desktop app).
+    /// (for short-lived CLI processes so they never compete with the desktop app):
+    /// nor do they take over serving a Direct VPS profile's API keys.
     #[must_use]
     pub fn with_state_root(mut self, state_root: PathBuf) -> Self {
         self.state_root = state_root;
         self.sync = Arc::new(RemoteSync::inactive());
+        self.serves_vault = false;
         self
     }
 

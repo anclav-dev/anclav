@@ -67,3 +67,22 @@ fn resolve_key_dir_prefers_absolute_xdg_home_passwd_and_rejects_relative() {
         None
     );
 }
+
+#[test]
+fn a_session_without_the_keyring_refuses_a_key_the_keyring_was_noted_holding() {
+    let err = unreachable_with_mark(false, true).unwrap_err();
+    assert!(err.to_string().contains("key-storage keyfile"), "{err}");
+    unreachable_with_mark(false, false).unwrap();
+    unreachable_with_mark(true, true).unwrap();
+    // The mark lives beside the key files, never as a key of the vault's service.
+    let dir = tempfile::tempdir().unwrap();
+    let only = SecretServiceOnly {
+        key_dir: Some(dir.path().to_owned()),
+    };
+    let (_, mark) = only.mark("0123456789abcdef.master").unwrap();
+    assert!(mark.starts_with(dir.path()));
+    assert_ne!(
+        mark,
+        key_file_path(dir.path(), VAULT_KEY_SERVICE, "0123456789abcdef.master").unwrap()
+    );
+}

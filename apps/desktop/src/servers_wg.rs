@@ -137,8 +137,10 @@ pub struct PickedWireGuardView {
     pub address: String,
 }
 
-/// A server route sent from the UI: `system`, `http`, `socks5`, or `wireguard`
-/// referencing a host-side token returned by [`pick_server_wireguard`].
+/// A server route sent from the UI: `system`, `tor`, `http`, `socks5`,
+/// `wireguard` referencing a host-side token returned by
+/// [`pick_server_wireguard`], `saved` (a proxy of the library, `proxyId`) or
+/// `server` (another kept server to go through, `serverId`).
 #[derive(Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RouteInput {
@@ -153,6 +155,10 @@ pub struct RouteInput {
     pub names: Option<String>,
     #[serde(default)]
     pub token: Option<String>,
+    #[serde(default)]
+    pub proxy_id: Option<String>,
+    #[serde(default)]
+    pub server_id: Option<String>,
 }
 
 impl fmt::Debug for RouteInput {
@@ -164,6 +170,8 @@ impl fmt::Debug for RouteInput {
             .field("password", &self.password.as_ref().map(|_| "[redacted]"))
             .field("names", &self.names)
             .field("token", &self.token.as_ref().map(|_| "[token]"))
+            .field("proxy_id", &self.proxy_id)
+            .field("server_id", &self.server_id)
             .finish()
     }
 }
@@ -274,6 +282,7 @@ pub async fn choose_server_wireguard(app: AppHandle, id: String) -> CommandResul
             .core
             .servers()
             .set_route(&sid, &Exit::WireGuard(Box::new(wg)))?;
+        shared.core.relink_server(&sid);
         Ok(Some(view_keyed(&shared.core, &server)))
     })
     .await

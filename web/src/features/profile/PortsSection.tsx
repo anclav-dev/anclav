@@ -16,6 +16,7 @@ import { SettingsNote, SettingsRow, SettingsSection } from '~/shared/ui/settings
 import { Spinner } from '~/shared/ui/spinner'
 import { showToast } from '~/shared/ui/toast'
 import { VisibleText } from '~/shared/ui/visible-text'
+import { Hint } from '~/shared/ui/hint'
 
 export function PortsSection({ profile, running, showEmpty = false, hideTitle = false }: {
   profile: ProfileDetail
@@ -134,18 +135,24 @@ function PortRow({ profileId, row, running, busy, onBusy, onPorts }: {
           ) : null}
           {address ? (
             <>
-              <Button
-                variant="outline"
-                size="micro"
-                onClick={copyAddress}
-                aria-label={t('Copy {address}', { address })}
-              >
-                <span className="font-mono tabular-nums">{address}</span>
-              </Button>
+              <Hint text={t('Copy this address to open it in any browser on this computer')}>
+                <Button
+                  variant="outline"
+                  size="micro"
+                  onClick={copyAddress}
+                  aria-label={t('Copy {address}', { address })}
+                >
+                  <span className="font-mono tabular-nums">{address}</span>
+                </Button>
+              </Hint>
               {listening ? (
-                <Badge variant="success" size="sm">{t('Active')}</Badge>
+                <Hint text={t('Answers at this address on this computer now')}>
+                  <Badge variant="success" size="sm">{t('Active')}</Badge>
+                </Hint>
               ) : (
-                <Badge variant="secondary" size="sm">{t('Waiting for server…')}</Badge>
+                <Hint text={t('The address is kept; it works again once the program starts')}>
+                  <Badge variant="secondary" size="sm">{t('Waiting for server…')}</Badge>
+                </Hint>
               )}
             </>
           ) : null}
@@ -153,12 +160,15 @@ function PortRow({ profileId, row, running, busy, onBusy, onPorts }: {
       }
       control={
         <>
-          <Button size="xs" variant="outline" disabled={!listening || busy} onClick={openPort}>
-            {busy ? <Spinner /> : <ExternalLinkIcon aria-hidden />}
-            {t('Open')}
-          </Button>
+          <Hint wrap text={listening ? t('Open in your browser on this computer') : t('Nothing answers on this port yet')}>
+            <Button size="xs" variant="outline" disabled={!listening || busy} onClick={openPort}>
+              {busy ? <Spinner /> : <ExternalLinkIcon aria-hidden />}
+              {t('Open')}
+            </Button>
+          </Hint>
           <IconButton
             label={row.pinned ? t('Unpin') : t('Pin')}
+            hint={row.pinned ? t('Stop opening it here by itself') : t('Open it here whenever the program starts listening')}
             variant={row.pinned ? 'secondary' : 'ghost'}
             aria-pressed={row.pinned}
             disabled={busy}
@@ -167,7 +177,7 @@ function PortRow({ profileId, row, running, busy, onBusy, onPorts }: {
             <PinIcon aria-hidden />
           </IconButton>
           {address && (!row.pinned || !listening) ? (
-            <IconButton label={t('Close')} disabled={busy} onClick={closePort}>
+            <IconButton label={t('Close')} hint={t('Stop sharing this port with this computer')} disabled={busy} onClick={closePort}>
               <XIcon aria-hidden />
             </IconButton>
           ) : null}

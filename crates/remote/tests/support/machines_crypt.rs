@@ -20,8 +20,20 @@ impl ProfileStore for Profiles {
     fn create(&self, _: &Profile) -> PortResult<bool> {
         unreachable!()
     }
+    fn try_lock(&self, id: &ProfileId) -> PortResult<Option<ProfileLock>> {
+        self.lock(id).map(Some)
+    }
     fn lock(&self, _: &ProfileId) -> PortResult<ProfileLock> {
         Ok(ProfileLock::new(()))
+    }
+    fn machine_lock(&self, _: &ProfileId) -> PortResult<ProfileLock> {
+        Ok(ProfileLock::new(()))
+    }
+    fn claims_lock(&self) -> PortResult<ProfileLock> {
+        Ok(ProfileLock::new(()))
+    }
+    fn try_lease(&self, _: &ProfileId) -> PortResult<Option<ProfileLock>> {
+        Ok(Some(ProfileLock::new(())))
     }
     fn delete(&self, _: &ProfileId) -> PortResult<()> {
         unreachable!()
@@ -41,6 +53,9 @@ impl ServerStore for Servers {
         Ok(vec![self.0.clone()])
     }
     fn save(&self, _: &Server) -> PortResult<()> {
+        unreachable!()
+    }
+    fn update(&self, _: &ServerId, _: &mut dyn FnMut(&mut Server)) -> PortResult<Option<Server>> {
         unreachable!()
     }
     fn delete(&self, _: &ServerId) -> PortResult<()> {

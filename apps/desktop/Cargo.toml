@@ -19,6 +19,7 @@ anclav-vmm-protocol.workspace = true
 anclav-app.workspace = true
 anclav-domain.workspace = true
 anclav-host-build.workspace = true
+anclav-host-program.workspace = true
 anclav-net.workspace = true
 anclav-runtime-krun.workspace = true
 anclav-ssh.workspace = true
@@ -29,12 +30,15 @@ anclav-release.workspace = true
 # The menu bar icon (`src/tray.rs`).
 tauri = { version = "=2.12.5", features = ["tray-icon"] }
 serde.workspace = true
-serde_json.workspace = true
+# `raw_value`: a person's config is rewritten member by member, the rest as
+# written (`src/mcp_clients_doc.rs`). Tauri enables it already.
+serde_json = { workspace = true, features = ["raw_value"] }
 # A master password typed into the page is wiped once used.
 zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
 rand.workspace = true
 # The terminal's output reaches the page as text.
 base64 = "=0.22.1"
+percent-encoding.workspace = true
 # RFC 6455 Sec-WebSocket-Accept handshake for the ephemeral loopback VNC bridge.
 sha1 = "=0.10.7"
 # The embedded terminal: a pseudo-terminal for ssh into the machine.
@@ -61,11 +65,17 @@ libc.workspace = true
 # A browser window keeps its screen's shape (`src/browser_window.rs`); in
 # development and test builds the test copy's window joins every space and
 # says its number (`src/test_hooks.rs`); trackpad swipe phases are observed via
-# an AppKit local event monitor (`src/macos_swipe.rs`). Versions match Tauri.
+# an AppKit local event monitor (`src/macos_swipe.rs`); a browser's running
+# copy and its start are read from the workspace (`src/browser_running.rs`).
+# Versions match Tauri.
 block2 = "=0.6.2"
 objc2 = "=0.6.5"
 objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSArray", "NSData", "NSGeometry", "NSString", "NSURL"] }
-objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "block2", "NSApplication", "NSButton", "NSControl", "NSEvent", "NSFont", "NSFontManager", "NSPasteboard", "NSPasteboardItem", "NSResponder", "NSView", "NSWindow"] }
+objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "block2", "NSApplication", "NSButton", "NSControl", "NSEvent", "NSFont", "NSFontManager", "NSPasteboard", "NSPanel", "NSPasteboardItem", "NSResponder", "NSRunningApplication", "NSView", "NSWindow", "NSWorkspace"] }
+# The menu bar window is a non-activating panel (`src/tray_panel.rs`): it opens
+# over any Space and full-screen app without activating the app. The crate
+# holds the Objective-C class change; it needs Tauri 2.8.5+ and objc2 0.6.
+tauri-nspanel = "=2.1.1"
 
 [dev-dependencies]
 tempfile.workspace = true

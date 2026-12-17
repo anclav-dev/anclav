@@ -5,8 +5,8 @@
 //! image that carries its layer.
 
 use anclav_domain::{
-    BrowserFault, BrowserPage, BrowserPersona, BrowserUrl, Component, Components, ExitAddress, FileAnswer,
-    FileAsk, FontSystem, Geometry, Profile, ProfileId, PublicExit, TAB_SLEEPER_REL_DIR,
+    BrowserFault, BrowserPage, BrowserPersona, BrowserTabs, BrowserUrl, Component, Components, ExitAddress,
+    FileAnswer, FileAsk, FontSystem, Geometry, Profile, ProfileId, PublicExit, TAB_SLEEPER_REL_DIR,
     TAB_SLEEPER_USER_CHROME_PREF,
 };
 use rand::Rng;
@@ -36,6 +36,8 @@ pub enum BrowserRequest {
         udp: bool,
         /// Inactive background tab discard timeout in minutes (`0` = disabled, ADR 0033).
         tab_discard_minutes: u32,
+        /// An agent on this computer may drive it: it starts limited (ADR 0031).
+        agent_control: bool,
     },
     Close,
 }
@@ -47,22 +49,29 @@ pub enum BrowserStatus {
     /// asked for since it booted. A new count is a page just shown in it: the
     /// app asks for the person's attention, never their focus (ADR 0010).
     /// `run` tells this start of the browser from the ones before.
+    /// `limited`: it started with the limits for an agent's control (ADR 0031).
+    /// `dialog`: a dialog window (a file chooser…) is open on its screen, or
+    /// the machine can no longer tell; an agent's input waits for it to close.
+    /// `tabs`: how many times its open tabs changed since the machine booted
+    /// (0: never told, as by an older machine); the list is asked for
+    /// ([`BrowserService::tabs`]) when it moves.
     Running {
         opened: u32,
         run: u32,
+        limited: bool,
+        dialog: bool,
+        tabs: u32,
     },
-    Stopped,
+    /// `closed_unused`: the machine closed it (ADR 0033), not the person,
+    /// after nothing used it for this long.
+    Stopped {
+        closed_unused: Option<std::time::Duration>,
+    },
     /// `error`: the machine's words, the log's and «Copy details»' only;
     /// `why`: as a code.
-    Failed {
-        error: String,
-        why: BrowserFault,
-    },
+    Failed { error: String, why: BrowserFault },
     /// A program in the machine asked for `url` while the browser was closed.
-    Wanted {
-        url: BrowserUrl,
-        opened: u32,
-    },
+    Wanted { url: BrowserUrl, opened: u32 },
 }
 
 impl BrowserStatus {
@@ -70,7 +79,7 @@ impl BrowserStatus {
     pub const fn opened(&self) -> u32 {
         match self {
             Self::Running { opened, .. } | Self::Wanted { opened, .. } => *opened,
-            Self::Stopped | Self::Failed { .. } => 0,
+            Self::Stopped { .. } | Self::Failed { .. } => 0,
         }
     }
 }
@@ -266,6 +275,7 @@ impl<'a, S: ProfileStore, R: MachineRuntime, I: ImageCatalog> BrowserService<'a,
             font_disk: profile.location.is_local() && fonts.is_some() && booted == fonts,
             udp: profile.exit.supports_udp(),
             tab_discard_minutes: self.tab_discard_minutes,
+            agent_control: persona.agent_control(),
         };
         self.asked(id, &request, "open the browser")?;
         let shown = if starts {
@@ -313,6 +323,20 @@ impl<'a, S: ProfileStore, R: MachineRuntime, I: ImageCatalog> BrowserService<'a,
         self.asked(id, &BrowserRequest::Close, "close the browser")
     }
 
+    /// The browser's open tabs as its machine last told them: none while it
+    /// is closed, on a machine that is not ready, or on one too old to tell.
+    pub fn tabs(&self, id: &ProfileId) -> Result<BrowserTabs, AppError> {
+        match self.runtime.status(id).step("read the machine's state")? {
+            RuntimeStatus::Running {
+                outdated: false,
+                phase: MachinePhase::Ready,
+                browser: Some(BrowserStatus::Running { tabs: 1.., .. }),
+                ..
+            } => self.runtime.browser_tabs(id).step("read the browser's tabs"),
+            _ => Ok(BrowserTabs::default()),
+        }
+    }
+
     /// Best-effort exit address for a running machine with a configured exit.
     pub(crate) fn exit_address_for(&self, id: &ProfileId, exit: &PublicExit) -> Option<ExitAddress> {
         if matches!(exit, PublicExit::None) {
@@ -327,7 +351,7 @@ impl<'a, S: ProfileStore, R: MachineRuntime, I: ImageCatalog> BrowserService<'a,
         {
             return path.as_str().trim_end_matches('/').to_owned();
         }
-        format!("/home/{}", profile.device.user.as_str())
+        profile.device.user.home()
     }
 
     /// The machine runs and is ready; whether its browser runs too.
@@ -347,3 +371,7 @@ impl<'a, S: ProfileStore, R: MachineRuntime, I: ImageCatalog> BrowserService<'a,
 #[cfg(test)]
 #[path = "browser_tests.rs"]
 pub(crate) mod tests;
+
+#[cfg(test)]
+#[path = "browser_tabs_tests.rs"]
+mod tabs_tests;

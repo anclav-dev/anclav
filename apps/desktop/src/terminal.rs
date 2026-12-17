@@ -20,28 +20,15 @@ use crate::terminal_window;
 /// The most output one message carries.
 const READ_CHUNK: usize = 64 * 1024;
 
-/// What the page's terminal receives, in order.
+/// What the page's terminal receives besides its output, which comes as raw
+/// bytes on the same channel, in order with these ([`bridge::send_bytes`]).
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum TerminalEvent {
-    /// Output bytes, base64.
-    Output { data: String },
     /// The profile's terminal window took the shell over.
     Away,
     /// ssh ended; its exit code when it has one.
     Exit { code: Option<u32> },
-}
-
-impl From<Shown> for TerminalEvent {
-    fn from(shown: Shown) -> Self {
-        match shown {
-            Shown::Output(bytes) => Self::Output {
-                data: bridge::encode(&bytes),
-            },
-            Shown::Away => Self::Away,
-            Shown::Exit(code) => Self::Exit { code },
-        }
-    }
 }
 
 /// The shell a window asked for.
@@ -62,8 +49,12 @@ fn size(cols: u16, rows: u16) -> PtySize {
     }
 }
 
-fn sink(events: Channel<TerminalEvent>) -> Sink {
-    Box::new(move |shown| events.send(shown.into()).is_ok())
+fn sink(events: Channel) -> Sink {
+    Box::new(move |shown| match shown {
+        Shown::Output(bytes) => bridge::send_bytes(&events, bytes),
+        Shown::Away => bridge::send_event(&events, TerminalEvent::Away),
+        Shown::Exit(code) => bridge::send_event(&events, TerminalEvent::Exit { code }),
+    })
 }
 
 /// Names a profile's shell: `<id>` for the first, `<id>#<slot>` for further tabs.
@@ -83,7 +74,7 @@ pub async fn terminal_open(
     slot: Option<u32>,
     cols: u16,
     rows: u16,
-    events: Channel<TerminalEvent>,
+    events: Channel,
 ) -> CommandResult<Opened> {
     let main = terminal_window::may_reach(window.label(), &id)?;
     let screen = screen_of(&id, slot);

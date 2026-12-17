@@ -23,6 +23,8 @@ use crate::json;
 use crate::layout::Layout;
 
 const TEMP_NONCE_LEN: usize = 8;
+/// The name an import's staged disk starts with, in `profiles/`.
+const STAGED_DISK_PREFIX: &str = ".bundle-disk";
 const IO_BUF_BYTES: usize = 64 * 1024;
 
 type PortResult<T> = Result<T, anclav_app::AdapterError>;
@@ -48,14 +50,21 @@ impl FsBundles {
     }
 }
 
-/// Staged disk unpacked during import; removes the temp file on drop unless committed.
+/// Staged disk unpacked during import; removes the temp file on drop unless
+/// committed. It holds a lock on the file (`flock`) while the import runs: one
+/// the kernel let go of is an import that died midway (see
+/// [`FsBundles::remove_abandoned_staging`]).
 struct StagedDiskFile {
     path: Option<PathBuf>,
+    _held: File,
 }
 
 impl StagedDiskFile {
-    fn new(path: PathBuf) -> Self {
-        Self { path: Some(path) }
+    fn new(path: PathBuf, held: File) -> Self {
+        Self {
+            path: Some(path),
+            _held: held,
+        }
     }
 
     fn take_path(&mut self) -> Option<PathBuf> {
@@ -68,6 +77,37 @@ impl Drop for StagedDiskFile {
         if let Some(path) = self.path.take() {
             let _ = fs::remove_file(path);
         }
+    }
+}
+
+impl FsBundles {
+    /// Removes the disks imports staged and never finished (a kill, a crash or
+    /// a power loss midway): a whole decrypted disk each, in the data
+    /// directory. One a running import holds stays. How many went.
+    pub fn remove_abandoned_staging(&self) -> io::Result<usize> {
+        let entries = match fs::read_dir(self.layout.profiles()) {
+            Ok(e) => e,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(0),
+            Err(e) => return Err(e),
+        };
+        let mut removed = 0;
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else { continue };
+            if !(name.starts_with(STAGED_DISK_PREFIX)
+                && Path::new(name).extension().is_some_and(|e| e == "tmp"))
+            {
+                continue;
+            }
+            let Ok(file) = open_no_follow_read(&entry.path()) else {
+                continue;
+            };
+            if file.try_lock().is_ok() {
+                fs::remove_file(entry.path())?;
+                removed += 1;
+            }
+        }
+        Ok(removed)
     }
 }
 
@@ -281,14 +321,26 @@ impl FsBundles {
     fn unpack_disk_entry(&self, reader: &mut impl io::Read) -> PortResult<(StagedDiskFile, u64)> {
         let profiles_dir = self.layout.profiles();
         json::private_dir(&profiles_dir)?;
-        let staging_path = unique_temp_path(&profiles_dir.join(".bundle-disk"), "raw");
+        let staging_path = unique_temp_path(&profiles_dir.join(STAGED_DISK_PREFIX), "raw");
+        // Made under a name the sweep of abandoned imports passes over, and
+        // given the staged name only once locked: a sweep in between would
+        // take an unlocked staged file for a dead import's.
+        let making = staging_path.with_extension("new");
         let mut out_file = OpenOptions::new()
             .write(true)
             .create_new(true)
             .mode(json::PRIVATE_FILE)
             .custom_flags(libc::O_NOFOLLOW)
-            .open(&staging_path)?;
-        let staged = StagedDiskFile::new(staging_path);
+            .open(&making)?;
+        if let Err(e) = out_file
+            .try_lock()
+            .map_err(io::Error::from)
+            .and_then(|()| fs::rename(&making, &staging_path))
+        {
+            let _ = fs::remove_file(&making);
+            return Err(e.into());
+        }
+        let staged = StagedDiskFile::new(staging_path, out_file.try_clone()?);
         let logical_bytes = read_entry_to_sparse_file(reader, MAX_DISK_BYTES, &mut out_file)
             .map_err(StreamError::into_adapter_error)?;
         out_file.sync_all()?;

@@ -5,11 +5,10 @@
 //! sending gigabytes again.
 
 use std::collections::HashMap;
-use std::fmt::Write as _;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use anclav_app::{AdapterError, RemoteHost};
 use anclav_domain::{RemoteFolder, Server};
@@ -23,6 +22,8 @@ type Result<T> = std::result::Result<T, AdapterError>;
 pub struct Sums(Mutex<HashMap<PathBuf, (SystemTime, u64, String)>>);
 
 const HASH_CHUNK: usize = 1024 * 1024;
+/// A small file read or written on the server, or a folder made there.
+const NOTE_LIMIT: Duration = Duration::from_secs(60);
 
 impl Sums {
     fn sha256(&self, path: &Path) -> Result<String> {
@@ -44,14 +45,7 @@ impl Sums {
             }
             ctx.update(&buf[..n]);
         }
-        let sum = ctx
-            .finish()
-            .as_ref()
-            .iter()
-            .fold(String::with_capacity(64), |mut s, b| {
-                let _ = write!(s, "{b:02x}");
-                s
-            });
+        let sum = anclav_domain::hex_encode(ctx.finish().as_ref());
         known.insert(path.to_owned(), (key.0, key.1, sum.clone()));
         Ok(sum)
     }
@@ -87,17 +81,27 @@ pub fn put(
 ) -> Result<String> {
     let there = on_server(data, local)?;
     let sum = sums.sha256(local)?;
-    let said = remote.exec(server, &format!("cat {there}.sha256"), &[])?;
+    let said = remote.exec(server, &format!("cat {there}.sha256"), &[], NOTE_LIMIT)?;
     if String::from_utf8_lossy(&said.stdout).trim() == sum {
         return Ok(there);
     }
     let folder = there.rsplit_once('/').map_or(there.as_str(), |(dir, _)| dir);
-    let made = remote.exec(server, &format!("sh -c 'umask 077 && mkdir -p {folder}'"), &[])?;
+    let made = remote.exec(
+        server,
+        &format!("sh -c 'umask 077 && mkdir -p {folder}'"),
+        &[],
+        NOTE_LIMIT,
+    )?;
     if made.code != Some(0) {
         return Err(format!("make {folder} on the server: {}", made.stderr.trim()).into());
     }
     remote.upload(server, local, &there, &sum, &mut |_| {})?;
-    let noted = remote.exec(server, &format!("sh -c 'cat > {there}.sha256'"), sum.as_bytes())?;
+    let noted = remote.exec(
+        server,
+        &format!("sh -c 'cat > {there}.sha256'"),
+        sum.as_bytes(),
+        NOTE_LIMIT,
+    )?;
     if noted.code != Some(0) {
         return Err(format!("note the sha256 of {there}: {}", noted.stderr.trim()).into());
     }

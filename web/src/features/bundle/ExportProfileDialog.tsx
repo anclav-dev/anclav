@@ -6,8 +6,9 @@ import { DownloadIcon } from 'lucide-react'
 
 import { api, errorMessage, type BundleExportInfo, type ProfileSummary } from '~/shared/api'
 import { t } from '~/shared/i18n'
-import { bytesWord } from '~/shared/profile-words'
+
 import { Button } from '~/shared/ui/button'
+import { AccountsCopyCheckbox } from '~/shared/ui/accounts-copy-checkbox'
 import { Checkbox } from '~/shared/ui/checkbox'
 import {
   Dialog,
@@ -27,6 +28,7 @@ import { Skeleton } from '~/shared/ui/skeleton'
 import { Spinner } from '~/shared/ui/spinner'
 import { showToast } from '~/shared/ui/toast'
 import { VisibleText } from '~/shared/ui/visible-text'
+import { sizeText } from '~/shared/format'
 
 const MIN_PASSPHRASE_LEN = 8
 const REVEAL_TOAST_MS = 8000
@@ -56,7 +58,7 @@ function useMountedRef() {
 
 function showExportSuccessToast(res: { fileName: string; outputBytes: number; revealToken: string }) {
   showToast(
-    t('Exported «{name}» ({size})', { name: res.fileName, size: bytesWord(res.outputBytes) }),
+    t('Exported «{name}» ({size})', { name: res.fileName, size: sizeText(res.outputBytes) }),
     'success',
     {
       label: t('Reveal in Finder'),
@@ -162,6 +164,9 @@ export function ExportProfileDialog({ open, profile, onOpenChange }: {
               onSecretsChange={setIncludeSecrets}
               onDiskChange={setIncludeDisk}
             />
+            {effectiveIncludeDisk ? (
+              <AccountsCopyCheckbox checked disabled note={t('The machine\'s disk holds every account, also those a copy does not take: those go at its first start.')} onChange={() => {}} />
+            ) : null}
             <PassphraseFields
               passphrase={passphrase}
               confirm={confirm}
@@ -201,7 +206,7 @@ function ExportSummary() {
   return (
     <Panel>
       <p className="text-xs text-muted-foreground">
-        {t('Exports an encrypted .anclav package with this profile’s settings, network exit, modules and device identity. Host project paths are excluded.')}
+        {t('Exports an encrypted .anclav package with this profile’s settings, network exit, modules and device identity. Project paths on this computer are excluded.')}
       </p>
     </Panel>
   )
@@ -230,7 +235,7 @@ function ExportOptions({ info, stopped, encrypted, isLocal, diskAllowed, include
           ? null
           : !info.diskExists
             ? t('No disk image has been created for this profile yet.')
-            : t('{size} on disk (compressed inside the package).', { size: bytesWord(info.diskAllocatedBytes) })
+            : t('{size} on disk (compressed inside the package).', { size: sizeText(info.diskAllocatedBytes) })
 
   return (
     <div className="flex flex-col gap-3">

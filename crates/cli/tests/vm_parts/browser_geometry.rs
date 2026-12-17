@@ -180,10 +180,17 @@ fn the_page_sees_and_lays_out_at_the_personas_geometry() {
         "--password-file",
         file.to_str().unwrap(),
     ]);
-    // Maximized under a panel; a smaller window placed on X11 at the normal
-    // density; one small enough for the compact one; and one as tall as
-    // Firefox's own choice would leave at either.
-    renew_until(&e, |g| g.outer.0 == g.screen.0 && g.outer.1 < g.screen.1);
+    // One the panels' free area clamps (windows are drawn around 1280×800, never
+    // maximized); a smaller window placed on X11 at the normal density; one
+    // small enough for the compact one; and one as tall as Firefox's own choice
+    // would leave at either.
+    renew_until(&e, |g| {
+        let free = (
+            g.screen.0 - g.desktop.left,
+            g.screen.1 - g.desktop.top - g.desktop.bottom,
+        );
+        g.outer.0 == free.0 || g.outer.1 == free.1
+    });
     e.ok(&["start", ID]);
     check(&e, &site);
     renew_until(&e, |g| {

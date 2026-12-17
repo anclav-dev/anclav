@@ -3,6 +3,7 @@
 
 use std::io::{self, Read, Write};
 use std::net::TcpStream;
+use std::time::Instant;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -12,10 +13,17 @@ const WS_GUID: &str = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 const MAX_HANDSHAKE_BYTES: usize = 8 * 1024;
 const MAX_FRAME_BYTES: usize = 16 * 1024 * 1024;
 
-pub(super) fn read_http_request(stream: &mut TcpStream) -> io::Result<String> {
+/// The request's head, read by `deadline` as a whole: a peer that sends a
+/// byte now and then gets no more time than a silent one.
+pub(super) fn read_http_request(stream: &mut TcpStream, deadline: Instant) -> io::Result<String> {
     let mut buf = Vec::with_capacity(1024);
     let mut chunk = [0u8; 512];
     while buf.len() < MAX_HANDSHAKE_BYTES {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        stream.set_read_timeout(Some(left))?;
         let n = stream.read(&mut chunk)?;
         if n == 0 {
             break;

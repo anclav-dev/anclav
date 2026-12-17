@@ -25,10 +25,12 @@ import { showError } from '~/shared/ui/error-toast'
 import { FolderSwatch } from '~/shared/ui/folder-tag'
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from '~/shared/ui/menu'
 import { Spinner } from '~/shared/ui/spinner'
+import { StartButton } from '~/shared/ui/start-button'
 import { showToast } from '~/shared/ui/toast'
 import { VisibleText } from '~/shared/ui/visible-text'
 
 import { isProfileDeletable } from './folder-menu'
+import { Hint } from '~/shared/ui/hint'
 
 type BusyKind = 'move' | 'start' | 'stop' | 'delete' | null
 
@@ -232,12 +234,13 @@ function SidebarBulkBar(p: BarViewProps) {
       <div className="flex items-center gap-0.5">
         {p.folderMenu}
         {p.canStart ? (
-          <IconButton label={t('Start selected')} disabled={p.busy !== null} onClick={p.onStart}>
+          <IconButton label={t('Start selected')} hint={t('Turns on the selected machines that are off')} disabled={p.busy !== null} onClick={p.onStart}>
             {p.busy === 'start' ? <Spinner size="xs" /> : <PlayIcon aria-hidden />}
           </IconButton>
         ) : null}
         {p.canStop ? (
-          <IconButton label={t('Stop selected')} disabled={p.busy !== null} onClick={p.onStop}>
+          <IconButton label={t('Stop selected')} hint={t('Turns off the running ones among the selected, without asking')}
+            disabled={p.busy !== null} onClick={p.onStop}>
             {p.busy === 'stop' ? <Spinner size="xs" /> : <SquareIcon aria-hidden />}
           </IconButton>
         ) : null}
@@ -246,6 +249,7 @@ function SidebarBulkBar(p: BarViewProps) {
         </IconButton>
         <IconButton
           label={p.canDelete ? t('Delete…') : t('Delete (stop running first)')}
+          hint={t('Deletes the stopped ones for good; running ones are skipped')}
           variant="ghost-destructive"
           disabled={p.busy !== null || !p.canDelete}
           className="ms-auto"
@@ -274,30 +278,33 @@ function ToolbarBulkBar(p: BarViewProps) {
       <div className="ms-auto flex flex-wrap items-center gap-1.5">
         {p.folderMenu}
         {p.canStart ? (
-          <Button size="xs" variant="outline" disabled={p.busy !== null} onClick={p.onStart}>
-            {p.busy === 'start' ? <Spinner size="xs" /> : <PlayIcon aria-hidden />}
-            {t('Start')}
-          </Button>
+          <Hint wrap text={t('Turns on the selected machines that are off')}>
+            <StartButton size="xs" variant="outline" busy={p.busy === 'start'} disabled={p.busy !== null} onClick={p.onStart} />
+          </Hint>
         ) : null}
         {p.canStop ? (
-          <Button size="xs" variant="outline" disabled={p.busy !== null} onClick={p.onStop}>
-            {p.busy === 'stop' ? <Spinner size="xs" /> : <SquareIcon aria-hidden />}
-            {t('Stop')}
-          </Button>
+          <Hint wrap text={t('Turns off the running ones among the selected, without asking')}>
+            <Button size="xs" variant="outline" disabled={p.busy !== null} onClick={p.onStop}>
+              {p.busy === 'stop' ? <Spinner size="xs" /> : <SquareIcon aria-hidden />}
+              {t('Stop')}
+            </Button>
+          </Hint>
         ) : null}
         <Button size="xs" variant="outline" disabled={p.busy !== null} onClick={p.onTogglePin}>
           {p.allPinned ? <PinOffIcon aria-hidden /> : <PinIcon aria-hidden />}
           {p.allPinned ? t('Unpin') : t('Pin')}
         </Button>
-        <Button
-          size="xs"
-          variant="ghost-destructive"
-          disabled={p.busy !== null || !p.canDelete}
-          onClick={p.onDelete}
-        >
-          {p.busy === 'delete' ? <Spinner size="xs" /> : <Trash2Icon aria-hidden />}
-          {p.canDelete ? t('Delete…') : t('Delete (stop running first)')}
-        </Button>
+        <Hint wrap text={t('Deletes the stopped ones for good; running ones are skipped')}>
+          <Button
+            size="xs"
+            variant="ghost-destructive"
+            disabled={p.busy !== null || !p.canDelete}
+            onClick={p.onDelete}
+          >
+            {p.busy === 'delete' ? <Spinner size="xs" /> : <Trash2Icon aria-hidden />}
+            {p.canDelete ? t('Delete…') : t('Delete (stop running first)')}
+          </Button>
+        </Hint>
         <IconButton label={t('Clear selection')} onClick={p.onClear}>
           <XIcon aria-hidden />
         </IconButton>

@@ -1,14 +1,19 @@
-//! Harnesses updated on their own after a machine the app started is up
-//! (ADR 0011), while Settings → Machines keeps «Update agents automatically» on.
-//! On a thread of its own: the start and the person's sessions never wait for
-//! it. Nothing is tried where nothing leaves the machine, nor for a harness
-//! whose download host the exit is known to refuse. What failed stays here, in memory, for the Providers row's quiet line
-//! until that harness installs; the page hears when a run changed something.
+//! Harnesses updated on their own (ADR 0011), while Settings → Machines keeps
+//! «Update AI agents automatically» on: after a machine the app started is up,
+//! and again every while for each running machine, so one that was in use
+//! installs once no session runs from it, and machines that kept running while
+//! the app updated meet the newer catalog it brought. On threads of their own:
+//! the start and the person's sessions never wait for them. Nothing is tried
+//! where nothing leaves the machine, nor for a harness whose download host the
+//! exit is known to refuse, nor for one a session runs from. What failed stays
+//! here, in memory, for the Providers row's quiet line until that harness
+//! installs; the page hears when a run changed something.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Mutex, PoisonError};
+use std::time::Duration;
 
-use anclav_app::{StartOutcome, UpdateOutcome};
+use anclav_app::{ProfileStore, RuntimeStatus, StartOutcome, UpdateOutcome};
 use anclav_domain::{Harness, ProfileId};
 use anclav_ssh::SshShell;
 use serde::Serialize;
@@ -22,6 +27,10 @@ use crate::settings::{AppSettingsView, view};
 
 /// A run of updates ended having changed something; carries [`Updated`].
 pub const HARNESSES_EVENT: &str = "harnesses";
+/// The first look at the running machines after the app starts.
+const FIRST_SWEEP: Duration = Duration::from_secs(2 * 60);
+/// How often the running machines are looked at again.
+const SWEEP_EVERY: Duration = Duration::from_secs(30 * 60);
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Updated {
@@ -29,18 +38,44 @@ pub struct Updated {
     pub view: HarnessesView,
 }
 
-/// The last automatic update's failure per profile and harness.
+/// The last automatic update's failure per profile and harness, and the
+/// profiles a run of updates is under way for.
 #[derive(Debug, Default)]
-pub struct UpdateFailures(Mutex<HashMap<String, BTreeMap<Harness, CommandError>>>);
+pub struct UpdateFailures {
+    failed: Mutex<HashMap<String, BTreeMap<Harness, CommandError>>>,
+    running: Mutex<HashSet<String>>,
+}
+
+/// One profile's run of updates; the next may start once it is dropped.
+struct Turn<'a> {
+    of: &'a UpdateFailures,
+    id: String,
+}
+
+impl Drop for Turn<'_> {
+    fn drop(&mut self) {
+        let mut running = self.of.running.lock().unwrap_or_else(PoisonError::into_inner);
+        running.remove(&self.id);
+    }
+}
 
 impl UpdateFailures {
     pub fn get(&self, id: &str, harness: Harness) -> Option<CommandError> {
-        let all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let all = self.failed.lock().unwrap_or_else(PoisonError::into_inner);
         all.get(id).and_then(|m| m.get(&harness)).cloned()
     }
 
+    /// `id`'s turn, unless a run for it is under way already.
+    fn begin(&self, id: &str) -> Option<Turn<'_>> {
+        let mut running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
+        running.insert(id.to_owned()).then(|| Turn {
+            of: self,
+            id: id.to_owned(),
+        })
+    }
+
     fn set(&self, id: &str, harness: Harness, failure: Option<CommandError>) {
-        let mut all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut all = self.failed.lock().unwrap_or_else(PoisonError::into_inner);
         let of_profile = all.entry(id.to_owned()).or_default();
         match failure {
             Some(e) => of_profile.insert(harness, e),
@@ -66,7 +101,49 @@ pub fn after_start(app: &AppHandle, id: &ProfileId, outcome: &StartOutcome) {
         .spawn(move || run(&app, &app.state::<Shared>(), &id));
 }
 
+/// Looks at the running machines every [`SWEEP_EVERY`], the first time
+/// [`FIRST_SWEEP`] after the app starts. Skipped in test copies.
+pub fn start_sweep(app: AppHandle) {
+    if crate::window::test_copy() {
+        return;
+    }
+    let spawned = std::thread::Builder::new()
+        .name("harness update sweep".into())
+        .spawn(move || {
+            std::thread::sleep(FIRST_SWEEP);
+            loop {
+                sweep(&app);
+                std::thread::sleep(SWEEP_EVERY);
+            }
+        });
+    if let Err(e) = spawned {
+        eprintln!("anclav: harness update sweep did not start: {e}");
+    }
+}
+
+fn sweep(app: &AppHandle) {
+    let shared = app.state::<Shared>();
+    if !shared.core.settings().is_ok_and(|s| s.update_harnesses) {
+        return;
+    }
+    let Ok(profiles) = shared.core.profiles.list() else {
+        return;
+    };
+    for profile in profiles {
+        let running = matches!(
+            shared.core.runtime.reported_status_for(&profile),
+            Ok(RuntimeStatus::Running { .. })
+        );
+        if running && !profile.harnesses.is_empty() {
+            run(app, &shared, &profile.id);
+        }
+    }
+}
+
 fn run(app: &AppHandle, shared: &Shared, id: &ProfileId) {
+    let Some(_turn) = shared.harness_updates.begin(id.as_str()) else {
+        return;
+    };
     let core = &shared.core;
     let on = core.settings().is_ok_and(|s| s.update_harnesses);
     let shell = SshShell {
@@ -120,4 +197,25 @@ pub async fn set_update_harnesses(app: AppHandle, on: bool) -> CommandResult<App
         view(core)
     })
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_run_of_updates_per_profile_at_a_time() {
+        let updates = UpdateFailures::default();
+        let turn = updates.begin("shop").unwrap();
+        assert!(
+            updates.begin("shop").is_none(),
+            "the sweep waits for the start's run"
+        );
+        assert!(
+            updates.begin("research").is_some(),
+            "another profile runs beside it"
+        );
+        drop(turn);
+        assert!(updates.begin("shop").is_some(), "the next run may start");
+    }
 }

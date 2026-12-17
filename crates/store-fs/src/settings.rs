@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::json;
 use crate::layout::Layout;
+pub use crate::settings_file::SettingsUnreadable;
 pub use crate::settings_idle::IdleSettings;
 use crate::store_settings::SecretStoreSettings;
 use crate::terminal_settings::TerminalSettings;
@@ -119,6 +120,15 @@ pub struct WindowSize {
     pub height: u32,
 }
 
+/// A window's size and where its top left corner is on the screens, in points.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WindowFrame {
+    pub width: u32,
+    pub height: u32,
+    pub x: i32,
+    pub y: i32,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 #[allow(
@@ -152,6 +162,9 @@ pub struct Settings {
     /// The size the person last gave a profile's terminal window.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub terminal_window: Option<WindowSize>,
+    /// Where the person last left a profile's process monitor window, and its size.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub process_window: Option<WindowFrame>,
     /// Where the profiles' secrets are kept (ADR 0021).
     pub secrets: SecretStoreSettings,
     /// After a machine starts, its harnesses the catalog has newer are updated
@@ -186,6 +199,7 @@ impl Default for Settings {
             browser_window: None,
             terminal: TerminalSettings::default(),
             terminal_window: None,
+            process_window: None,
             secrets: SecretStoreSettings::default(),
             update_harnesses: true,
             menu_bar_icon: true,
@@ -234,6 +248,8 @@ impl FsSettings {
     /// The saved settings, or the defaults before anything was saved.
     /// Reuses an in-memory copy while `(dev, ino, len, mtime)` is unchanged,
     /// so external writes (e.g. from the CLI) are observed immediately.
+    /// A file that exists but cannot be read or parsed is
+    /// [`SettingsUnreadable`], never the defaults (which have no entry hop).
     pub fn load(&self) -> Result<Settings> {
         let path = self.path();
         let meta = match std::fs::metadata(&path) {
@@ -244,7 +260,7 @@ impl FsSettings {
                 s.terminal = s.terminal.normalized();
                 return Ok(s);
             }
-            Err(e) => return Err(e.into()),
+            Err(e) => return Err(Box::new(SettingsUnreadable::io(&path, &e))),
         };
         let stamp = FileStamp::of(&meta);
         if let Some((cached_stamp, cached)) =
@@ -253,7 +269,16 @@ impl FsSettings {
         {
             return Ok(cached.clone());
         }
-        let mut s: Settings = json::read(&path)?.unwrap_or_default();
+        let bytes = std::fs::read(&path).map_err(|e| SettingsUnreadable::io(&path, &e))?;
+        let mut s: Settings = match serde_json::from_slice(&bytes) {
+            Ok(s) => s,
+            // A newer anclav's settings (a value this copy does not know) are
+            // not damaged: say so, never suggest removing them.
+            Err(e) => match crate::data_format::newer(self.layout.home()) {
+                Some(newer) => return Err(Box::new(newer)),
+                None => return Err(Box::new(SettingsUnreadable::damaged(&path, &bytes, &e))),
+            },
+        };
         s.terminal = s.terminal.normalized();
         s.ui_size = normalize_ui_size(s.ui_size);
         *self.cache.lock().unwrap_or_else(PoisonError::into_inner) = Some((stamp, s.clone()));
@@ -270,6 +295,8 @@ impl FsSettings {
     pub fn update(&self, change: impl FnOnce(&mut Settings)) -> Result<Settings> {
         let _held = json::hold(&self.layout.home().join(LOCK_FILE), false)?;
         let mut s = self.load()?;
+        crate::data_format::admit(self.layout.home())?;
+
         change(&mut s);
         s.ui_size = normalize_ui_size(s.ui_size);
         let path = self.path();

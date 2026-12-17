@@ -8,6 +8,7 @@ import { ActivityIcon, GaugeIcon, LockIcon } from 'lucide-react'
 
 import { api, type ProfileDetail, type Resources } from '~/shared/api'
 import { recommendedResources } from '~/shared/device-sizes'
+import { MIB, sizeText } from '~/shared/format'
 import { t, tn } from '~/shared/i18n'
 import { useUsage } from '~/shared/lib/use-usage'
 import { usageWords } from '~/shared/profile-words'
@@ -103,7 +104,7 @@ export function ResourcesSection({ profile, onChange }: { profile: ProfileDetail
     setApplying(true)
     save(recommended).catch(showError).finally(() => setApplying(false))
   }
-  const hostLine = `${roundedSizeWords(sizes.maxMemoryMib)} · ${tn(sizes.maxCores, { one: '{n} core', other: '{n} cores' })} · ${roundedSizeWords(sizes.comfortableDiskMib)}`
+  const hostLine = `${roundedSizeWords(sizes.maxMemoryMib)} · ${tn(sizes.maxCores, { one: '{n} core', other: '{n} cores' })} · ${sizeText(sizes.comfortableDiskMib * MIB)}`
   const recommendedLine = `${roundedSizeWords(recommended.memoryMib)} · ${tn(recommended.cores, { one: '{n} core', other: '{n} cores' })} · ${roundedSizeWords(recommended.diskMib)}`
   return (
     <>
@@ -119,7 +120,7 @@ export function ResourcesSection({ profile, onChange }: { profile: ProfileDetail
           {profile.location === 'local' && profile.state === 'running' ? <UseRow id={profile.id} /> : null}
           <SettingsFooter>
             <span className="text-xs text-muted-foreground tabular-nums">
-              {t('Host: {host} free · Recommended: {recommended}', { host: hostLine, recommended: recommendedLine })}
+              {t('This computer: {host} free · Recommended: {recommended}', { host: hostLine, recommended: recommendedLine })}
             </span>
             {!matchesRecommended ? (
               <InlineButton tone="muted" className="text-xs" disabled={applying} onClick={applyRecommended}>

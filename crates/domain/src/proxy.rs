@@ -6,6 +6,7 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 use serde::{Deserialize, Serialize};
 
+use crate::ip_class::{IpClass, classify_ip};
 use crate::network::ExitError;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -168,8 +169,10 @@ impl fmt::Display for Proxy {
 /// Whether a proxy's host is this machine or a private network.
 pub(crate) fn is_local_host(host: &str) -> bool {
     match host.parse::<IpAddr>() {
-        Ok(IpAddr::V4(ip)) => ip.is_loopback() || ip.is_private() || ip.is_link_local(),
-        Ok(IpAddr::V6(ip)) => ip.is_loopback() || (ip.segments()[0] & 0xFE00) == 0xFC00,
+        Ok(ip) => matches!(
+            classify_ip(ip),
+            IpClass::Loopback | IpClass::Private | IpClass::LinkLocal
+        ),
         Err(_) => host == "localhost" || host.rsplit('.').next() == Some("local"),
     }
 }
@@ -188,5 +191,32 @@ mod tests {
         assert_eq!(stored.names(), ProxyNames::Proxy);
         let chosen = proxy.with_names(ProxyNames::Host);
         assert_eq!(chosen.names(), ProxyNames::Host);
+    }
+
+    #[test]
+    fn local_host_classifies_loopback_private_link_local_and_mapped_ipv6() {
+        for local in [
+            "127.0.0.1",
+            "10.0.0.5",
+            "192.168.1.1",
+            "169.254.1.1",
+            "::1",
+            "fd00::1",
+            "fe80::1",
+            "::ffff:127.0.0.1",
+            "::ffff:10.0.0.1",
+            "localhost",
+            "proxy.local",
+        ] {
+            assert!(is_local_host(local), "expected local: {local}");
+        }
+        for remote in [
+            "1.1.1.1",
+            "93.184.215.14",
+            "2606:4700::1111",
+            "::ffff:93.184.215.14",
+        ] {
+            assert!(!is_local_host(remote), "expected remote: {remote}");
+        }
     }
 }

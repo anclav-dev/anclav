@@ -1,6 +1,6 @@
 /* JournalSection UX safety: confirmation dialog before enabling local CA
    inspection, normalizing `keep: false` when turning off, and clear
-   "Restart the machine to apply" notice. */
+   "Reading starts when the machine starts again" notice. */
 import { strict as assert } from 'node:assert'
 import { describe, it } from 'node:test'
 
@@ -37,10 +37,10 @@ describe('JournalSection confirmation, normalization, and restart notice', () =>
       assert.ok(await screen.findByText('Turn on the request journal?'))
       assert.equal(saved.length, 0)
 
-      // Confirming enables the journal and surfaces "Restart the machine to apply".
+      // Confirming enables the journal and surfaces "Reading starts when the machine starts again".
       await userClick(screen.getByRole('button', { name: 'Turn on' }))
       await waitFor(() => assert.deepEqual(saved, [{ on: true, keep: false }]))
-      assert.ok(await screen.findByText('Restart the machine to apply'))
+      assert.ok(await screen.findByText('Reading starts when the machine starts again'))
 
       // Turning off while keep is true normalizes keep to false.
       currentView = { ...currentView, settings: { on: true, keep: true } }

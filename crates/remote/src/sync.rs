@@ -3,13 +3,14 @@
 //! forwarded `sync.sock`, keeping host paths, usernames, and privacy markers
 //! off the remote server.
 
+#[path = "sync_activity.rs"]
+mod activity;
 #[path = "sync_report.rs"]
 mod report;
 #[path = "sync_spawn.rs"]
 mod spawn;
 
 use std::collections::{BTreeMap, HashMap};
-use std::fs::File;
 use std::path::Path;
 use std::sync::atomic::AtomicU64;
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -20,6 +21,7 @@ use anclav_app::ProjectSync;
 use anclav_domain::{GuestVersion, ProfileId, SyncReport};
 use anclav_sync::Wake;
 use anclav_vmm_protocol::ProjectSpec;
+use anclav_vmm_protocol::lock::FileLock;
 
 use report::{prune_removed, release_unused_lock, running_matches, update_status};
 pub(crate) use report::{remove_if_exists, unsynced};
@@ -45,7 +47,7 @@ struct State {
     running: HashMap<ProfileId, HashMap<String, Running>>,
     statuses: HashMap<ProfileId, BTreeMap<String, ProjectSync>>,
     reports: HashMap<(ProfileId, String), SyncReport>,
-    locks: HashMap<ProfileId, File>,
+    locks: HashMap<ProfileId, FileLock>,
     stopping: HashMap<ProfileId, usize>,
     observer: Option<SyncObserver>,
 }
@@ -248,14 +250,7 @@ impl RemoteSync {
 
     pub(crate) fn look(&self, id: &ProfileId, project: &str, path: &str) -> Result<GuestVersion, String> {
         let seen = self.ask(id, project, |done| Wake::Look(path.to_owned(), done))?;
-        let text = (seen.size <= seen.head.len() as u64)
-            .then(|| String::from_utf8(seen.head).ok())
-            .flatten();
-        Ok(GuestVersion {
-            hash: seen.hash.to_string(),
-            size: seen.size,
-            text,
-        })
+        Ok(GuestVersion::seen(seen.hash.to_string(), seen.size, seen.head))
     }
 
     fn ask<T>(
@@ -325,7 +320,7 @@ impl RemoteSync {
                 .drain()
                 .flat_map(|(_, m)| m.into_values().map(|r| r.wake))
                 .collect();
-            let locks: Vec<File> = state.locks.drain().map(|(_, f)| f).collect();
+            let locks: Vec<FileLock> = state.locks.drain().map(|(_, f)| f).collect();
             state.statuses.clear();
             state.reports.clear();
             state.observer = None;
@@ -337,7 +332,7 @@ impl RemoteSync {
         drop(locks);
     }
 
-    fn take_profile(&self, id: &ProfileId) -> (Vec<StopEntry>, Option<File>, Option<SyncObserver>) {
+    fn take_profile(&self, id: &ProfileId) -> (Vec<StopEntry>, Option<FileLock>, Option<SyncObserver>) {
         let mut state = self.lock();
         let entries = state
             .running

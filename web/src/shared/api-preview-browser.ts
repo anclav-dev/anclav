@@ -1,8 +1,8 @@
 /* The browser preview's settings (ADR 0013): one persona per profile, kept in
    memory, resolved roughly as the core does it. */
 import type {
-  AddonPreview, BrowserChange, BrowserFinding, BrowserSettingsView, CoreApi, FontStatus, FontSystem,
-  NativeHostStatus, TakenFonts,
+  AddonPreview, BrowserChange, BrowserFinding, BrowserSettingsView, BrowserSummary, BrowserTabs, CoreApi, FontStatus,
+  FontSystem, NativeHostStatus, ProfileState, TakenFonts,
 } from './api-types'
 import { CoreError } from './core-errors'
 
@@ -10,21 +10,32 @@ const kept = new Map<string, BrowserSettingsView>()
 const agentPaused = new Map<string, boolean>()
 const pending = new Map<string, AddonPreview>()
 const DEFAULT_EXTENSION_ID = 'cldmgddemipohbgefdbgjdemdgcoedcc'
-const DEFAULT_FIREFOX_ID = 'transfer@anclav.dev'
+const DEFAULT_FIREFOX_ID = '{3f2a9c1e-7b4d-4e8a-9c21-5d6e7f8a9b0c}'
+
+const PREVIEW_EXTENSION_VERSION = '0.2.0.41733'
+const PREVIEW_COPY = '/Users/you/Library/Application Support/Anclav/browser-extension'
 
 let nativeHost: NativeHostStatus = {
   cliReady: true,
   wrapperInstalled: false,
   extensionAvailable: true,
-  extensionDisplayPath: '~/anclav/extensions/session-transfer',
+  extensionDisplayPath: '~/Library/Application Support/Anclav/browser-extension',
+  extensionPath: PREVIEW_COPY,
+  firefoxManifestPath: `${PREVIEW_COPY}/firefox/manifest.json`,
+  extensionVersion: null,
   defaultExtensionId: DEFAULT_EXTENSION_ID,
   defaultFirefoxId: DEFAULT_FIREFOX_ID,
+  allowedIds: [],
   browsers: [
-    { id: 'chrome', label: 'Google Chrome', kind: 'chrome', installed: false, validWrapper: false, allowedId: null },
-    { id: 'brave', label: 'Brave', kind: 'chrome', installed: false, validWrapper: false, allowedId: null },
-    { id: 'chromium', label: 'Chromium', kind: 'chrome', installed: false, validWrapper: false, allowedId: null },
-    { id: 'firefox', label: 'Firefox', kind: 'firefox', installed: false, validWrapper: false, allowedId: null },
+    { id: 'chrome', label: 'Google Chrome', kind: 'chrome', installed: false, validWrapper: false, allowedId: null, present: true, seen: null, extensionsPage: 'chrome://extensions' },
+    { id: 'brave', label: 'Brave', kind: 'chrome', installed: false, validWrapper: false, allowedId: null, present: false, seen: null, extensionsPage: 'brave://extensions' },
+    { id: 'chromium', label: 'Chromium', kind: 'chrome', installed: false, validWrapper: false, allowedId: null, present: false, seen: null, extensionsPage: 'chrome://extensions' },
+    { id: 'firefox', label: 'Firefox', kind: 'firefox', installed: false, validWrapper: false, allowedId: null, present: true, seen: null, extensionsPage: 'about:debugging#/runtime/this-firefox' },
   ],
+}
+
+function nativeHostCopy(): NativeHostStatus {
+  return { ...nativeHost, browsers: nativeHost.browsers.map(b => ({ ...b })) }
 }
 
 function of(id: string): BrowserSettingsView {
@@ -170,14 +181,41 @@ function sampleCookieExportPreview(id: string) {
   }
 }
 
+/** Small pictures as the browser hands its tabs' icons over. */
+const ICON = {
+  code: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAMElEQVR42mNgoDZ49uzZf3yYIs14DSFWM1ZDSNWMYcioAcPCAIoTElWSMlUyEzkAAOXFews7FcX3AAAAAElFTkSuQmCC',
+  shop: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAI0lEQVR42mNgoBY45sXwnxRMkWYMQ0YNGDVgmBhAcWaiBAAA6K6LUKx4QHAAAAAASUVORK5CYII=',
+  docs: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAQ0lEQVR42mNgoCUwLVr6H4Qp0kyWIeiaSTIEl2aiDCGkGa8hxGrGagipmjEModgAir1AlUCkSjRSJSFRJSlTJTMRCwA5XwDgwsACsQAAAABJRU5ErkJggg==',
+}
+
+/** The running sample profile's browser: open, with more tabs than the list shows at first. */
+const PREVIEW_TABS: BrowserTabs = {
+  tabs: [
+    { title: 'antigravity / web-shop', url: 'https://github.com/antigravity/web-shop', icon: ICON.code, active: true, sleeping: false },
+    { title: 'Shop front — local build', url: 'http://localhost:5173/', icon: ICON.shop, active: false, sleeping: false },
+    { title: 'asyncio — Asynchronous I/O', url: 'https://docs.python.org/3/library/asyncio.html', icon: ICON.docs, active: false, sleeping: true },
+    { title: 'Example Domain', url: 'https://example.org/', active: false, sleeping: false },
+    { title: 'Pull requests', url: 'https://github.com/pulls', icon: ICON.code, active: false, sleeping: true },
+    { title: 'Release notes', url: 'https://docs.python.org/3/whatsnew/3.13.html', icon: ICON.docs, active: false, sleeping: true },
+    { title: 'Checkout — local build', url: 'http://localhost:5173/checkout', icon: ICON.shop, active: false, sleeping: false },
+  ],
+  total: 7,
+}
+
+/** How a sample profile's browser stands in the list. */
+export function previewBrowserSummary(id: string, state: ProfileState): BrowserSummary {
+  return id === 'client-a' && state === 'running' ? { browserOpen: true, browserTabs: 1 } : {}
+}
+
 export function previewBrowserApi(later: <T>(value: T) => Promise<T>): Pick<CoreApi,
-  'browserSettings' | 'changeBrowser' | 'newFingerprint' | 'matchBrowserDevice' | 'importCookies' | 'exportCookies'
+  'browserTabs' | 'browserSettings' | 'changeBrowser' | 'newFingerprint' | 'matchBrowserDevice' | 'importCookies' | 'exportCookies'
   | 'previewCookieImport' | 'commitCookieImport' | 'discardCookieSession' | 'prepareCookieExport'
   | 'saveCookieExport' | 'copyBrowserExport' | 'clearBrowserData' | 'takeBrowserFonts' | 'pickBrowserAddon'
   | 'fetchBrowserAddon' | 'installBrowserAddon' | 'setBrowserAddonEnabled' | 'removeBrowserAddon'
-  | 'nativeHostStatus' | 'installNativeHost' | 'uninstallNativeHost' | 'revealExtensionFolder'
-  | 'openViewWs' | 'browserAgentStatus' | 'browserAgentStop' | 'browserAgentResume'> {
+  | 'nativeHostStatus' | 'installNativeHost' | 'uninstallNativeHost' | 'revealExtensionFolder' | 'openBrowserExtensions'
+  | 'browserIcons' | 'openViewWs' | 'browserAgentStatus' | 'browserAgentStop' | 'browserAgentResume'> {
   return {
+    browserTabs: id => later(id === 'client-a' ? PREVIEW_TABS : { tabs: [], total: 0 }),
     openViewWs: () => Promise.reject(new CoreError({ kind: 'notRunning', code: 'notRunning' })),
     browserAgentStatus: id => {
       const pid = id ?? 'work'
@@ -256,7 +294,17 @@ export function previewBrowserApi(later: <T>(value: T) => Promise<T>): Pick<Core
       kept.set(id, next)
       return later(next)
     },
-    nativeHostStatus: () => later({ ...nativeHost, browsers: nativeHost.browsers.map(b => ({ ...b })) }),
+    ...previewNativeHostApi(later),
+  }
+}
+
+/** The preview's helper for the browser extension: installs, removes, and an
+ *  extension that «talks» a few seconds after its browser's page opens. */
+function previewNativeHostApi(later: <T>(value: T) => Promise<T>): Pick<CoreApi,
+  'nativeHostStatus' | 'installNativeHost' | 'uninstallNativeHost' | 'revealExtensionFolder' | 'openBrowserExtensions'
+  | 'browserIcons'> {
+  return {
+    nativeHostStatus: () => later(nativeHostCopy()),
     installNativeHost: (chromeId, firefoxId) => {
       const cid = chromeId?.trim() || null
       const fid = firefoxId?.trim() || DEFAULT_FIREFOX_ID
@@ -266,22 +314,34 @@ export function previewBrowserApi(later: <T>(value: T) => Promise<T>): Pick<Core
       nativeHost = {
         ...nativeHost,
         wrapperInstalled: true,
+        extensionVersion: PREVIEW_EXTENSION_VERSION,
         browsers: nativeHost.browsers.map(b => (b.kind === 'firefox'
           ? { ...b, installed: true, validWrapper: true, allowedId: fid }
           : cid
             ? { ...b, installed: true, validWrapper: true, allowedId: cid }
             : { ...b })),
       }
-      return later({ ...nativeHost, browsers: nativeHost.browsers.map(b => ({ ...b })) })
+      return later(nativeHostCopy())
     },
     uninstallNativeHost: () => {
       nativeHost = {
         ...nativeHost,
         wrapperInstalled: false,
-        browsers: nativeHost.browsers.map(b => ({ ...b, installed: false, validWrapper: false, allowedId: null })),
+        browsers: nativeHost.browsers.map(b => ({ ...b, installed: false, validWrapper: false, allowedId: null, seen: null })),
       }
-      return later({ ...nativeHost, browsers: nativeHost.browsers.map(b => ({ ...b })) })
+      return later(nativeHostCopy())
     },
     revealExtensionFolder: () => later(undefined),
+    // The preview has no installed apps to take icons from: plain ones show.
+    browserIcons: () => later([]),
+    openBrowserExtensions: browser => {
+      window.setTimeout(() => {
+        nativeHost = {
+          ...nativeHost,
+          browsers: nativeHost.browsers.map(b => (b.id === browser ? { ...b, seen: { version: PREVIEW_EXTENSION_VERSION, lately: true, silent: false } } : b)),
+        }
+      }, 4000)
+      return later('page' as const)
+    },
   }
 }

@@ -36,6 +36,7 @@ fn the_home_its_parents_the_data_and_key_folders_are_refused() {
     let g = FolderGuard {
         home: "/Users/me".into(),
         data_dir: "/Users/me/Library/Application Support/Anclav".into(),
+        personal: Vec::new(),
     };
     for bad in [
         "/",
@@ -93,6 +94,7 @@ fn mcp_guard_restricts_to_home_and_blocks_personal_folders() {
     let g = FolderGuard {
         home: "/Users/me".into(),
         data_dir: "/Users/me/Library/Application Support/Anclav".into(),
+        personal: Vec::new(),
     };
     for outside in [
         "/Volumes/Work/app",
@@ -140,6 +142,39 @@ fn mcp_guard_restricts_to_home_and_blocks_personal_folders() {
 }
 
 #[test]
+fn mcp_guard_refuses_hidden_folders_at_any_depth_and_app_data_outside_dot_folders() {
+    let g = FolderGuard {
+        home: "/home/u".into(),
+        data_dir: "/home/u/.local/share/anclav".into(),
+        personal: Vec::new(),
+    };
+    for secret in [
+        "/home/u/snap/firefox/common/.mozilla/firefox",
+        "/home/u/snap/thunderbird/common/.thunderbird",
+        "/home/u/snap/chromium/common/chromium",
+        "/home/u/snap",
+        "/home/u/Snap/x",
+        "/home/u/Code/x/.aws",
+        "/home/u/Code/x/.git/hooks",
+        "/home/u/work/.secret/app",
+    ] {
+        assert_eq!(
+            g.check_mcp(Path::new(secret)),
+            Err(ProjectError::Forbidden(
+                secret.to_owned(),
+                Forbidden::KeysOrSystem
+            )),
+            "{secret}"
+        );
+    }
+    for ok in ["/home/u/Code/x", "/home/u/snapshots/app", "/home/u/Code/x.y/src"] {
+        assert!(g.check_mcp(Path::new(ok)).is_ok(), "{ok}");
+    }
+    // The app's own add (the person picks the folder) keeps its rule.
+    assert!(g.check(Path::new("/home/u/Code/x/.aws")).is_ok());
+}
+
+#[test]
 fn a_folder_in_any_script_gives_a_readable_unique_name() {
     let name = |folder: &str, taken: &[&str]| {
         ProjectName::from_folder(Path::new(folder), |n| taken.contains(&n.as_str())).to_string()
@@ -167,4 +202,50 @@ fn names_and_folders_do_not_overlap() {
     assert!(add_project(&mut all, project("outer", "/Users/me")).is_err());
     add_project(&mut all, project("webby", "/Users/me/webby")).unwrap();
     assert_eq!(all.len(), 2);
+}
+
+#[test]
+fn mcp_guard_refuses_a_localized_systems_personal_folders_and_sync_roots() {
+    let g = FolderGuard {
+        home: "/home/u".into(),
+        data_dir: "/home/u/.local/share/anclav".into(),
+        personal: vec![
+            "/home/u/Документы".into(),
+            "/home/u/stuff/Загрузки".into(),
+            "/home/u".into(),
+        ],
+    };
+    for personal in [
+        "/home/u/Документы",
+        "/home/u/Документы/налоги",
+        "/home/u/stuff",
+        "/home/u/stuff/Загрузки/x",
+        "/home/u/Videos/clips",
+        "/home/u/Public",
+        "/home/u/Templates",
+        "/home/u/Dropbox/x",
+        "/home/u/Dropbox (Work)/x",
+        "/home/u/OneDrive - Contoso/plans",
+        "/home/u/nextcloud",
+        "/home/u/Yandex.Disk/photos",
+        "/home/u/Sync/notes",
+    ] {
+        assert_eq!(
+            g.check_mcp(Path::new(personal)),
+            Err(ProjectError::Forbidden(
+                personal.to_owned(),
+                Forbidden::PersonalFolder
+            )),
+            "{personal}"
+        );
+    }
+    // The home itself as a "personal" folder (an unset one) refuses nothing more.
+    for ok in [
+        "/home/u/Code/x",
+        "/home/u/Dropboxer",
+        "/home/u/megaproject",
+        "/home/u/stuff2",
+    ] {
+        assert!(g.check_mcp(Path::new(ok)).is_ok(), "{ok}");
+    }
 }

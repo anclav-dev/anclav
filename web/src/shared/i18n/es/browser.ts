@@ -223,8 +223,6 @@ export const esBrowser: Record<string, string> = {
     'Este inicio de sesión redirige a localhost:{port} dentro de la máquina, así que abrirlo fuera no devolverá la respuesta automáticamente. Pega el código manualmente si se ofrece, usa --device-auth o usa una clave de API.',
   "This machine has no browser. Opening this link outside uses this computer's network, not the profile's exit.":
     'Esta máquina no tiene navegador. Abrir este enlace fuera usa la red de este equipo, no la salida del perfil.',
-  'Open browser': 'Abrir navegador',
-  'Dock in right panel': 'Acoplar en el panel derecho',
   // Cookie preview, live export & fingerprint copy.
   'Start the machine to import or export browser cookies.':
     'Inicia la máquina para importar o exportar las cookies del navegador.',
@@ -265,11 +263,11 @@ export const esBrowser: Record<string, string> = {
     '+{n} dominio más incluido (no listado)|+{n} dominios más incluidos (no listados)',
   '+{n} more domain excluded (not listed)|+{n} more domains excluded (not listed)':
     '+{n} dominio más excluido (no listado)|+{n} dominios más excluidos (no listados)',
-  'Isolated Browser inside the VM network — isolated fingerprint, zero host leaks': 'Navegador aislado dentro de la red de la VM — huella aislada, cero fugas del host',
+  'Browser in the machine’s network, with its own fingerprint: nothing leaks from this computer': 'Navegador en la red de la máquina, con su propia huella: nada se filtra de este ordenador',
   'Checking VM runtime…': 'Comprobando el entorno de VM…',
   'Could not check the VM runtime': 'No se pudo comprobar el entorno de VM',
   'Install a VM runtime first': 'Instala primero un entorno de VM',
-  'The Isolated Browser comes with the VM runtime. Download or import one in Settings first.': 'El Navegador aislado viene con el entorno de VM. Descárgalo o impórtalo primero en Configuración.',
+  'The browser comes with the VM runtime. Download or import one in Settings first.': 'El Navegador viene con el entorno de VM. Descárgalo o impórtalo primero en Configuración.',
   'Update the VM runtime first': 'Actualiza primero el entorno de VM',
   'The installed VM runtime is for another version of anclav. Download or import a matching one in Settings.': 'El entorno de VM instalado es para otra versión de anclav. Descarga o importa uno compatible en Configuración.',
   'The VM runtime has no Browser component': 'El entorno de VM no tiene el componente de navegador',
@@ -290,10 +288,9 @@ export const esBrowser: Record<string, string> = {
   'Agent paused': 'Agente en pausa',
   'Stop agent': 'Detener agente',
   'Resume agent': 'Reanudar agente',
+  'Close the browser?': '¿Cerrar el navegador?',
+  '«Restore the last session» is off for this profile: its open tabs will not come back.': '«Restaurar la última sesión» está desactivado en este perfil: sus pestañas abiertas no volverán.',
   'Hide browser (keeps running)': 'Ocultar navegador (sigue ejecutándose)',
-  'Close browser?': '¿Cerrar navegador?',
-  'Closing stops the browser process inside this profile. Hiding keeps all open tabs running in the background.':
-    'Cerrar detiene el proceso del navegador dentro de este perfil. Ocultarlo mantiene todas las pestañas abiertas funcionando en segundo plano.',
-  'Remember my choice': 'Recordar mi elección',
-  'Hide instead': 'Ocultar en su lugar',
+  'Return the browser to the app': 'Devolver el navegador a la aplicación',
+  'It keeps running, with the same tabs': 'Sigue funcionando, con las mismas pestañas',
 }

@@ -10,7 +10,8 @@ use anclav_domain::{
 };
 use zeroize::Zeroizing;
 
-use crate::entry::{BootEntry, resolve_entry_config};
+use crate::check_entry::{CheckRoute, check_entry};
+use crate::entry::{BootEntry, resolve_entry_config_here};
 use crate::error::{AppError, StepExt};
 use crate::ports::{ProfileStore, ProxyStore, ProxyVault, SecretVault};
 use crate::stored::{load, resolve_exit};
@@ -162,7 +163,7 @@ pub fn resolve_profile_ip_quality_route(
 ) -> Result<(BootEntry, Exit), AppError> {
     let profile = load(profiles, id)?;
     let exit = resolve_exit(&profile, vault, proxies)?;
-    let entry = match resolve_entry_config(&profile, default_entry, vault)? {
+    let entry = match resolve_entry_config_here(&profile, default_entry, vault)? {
         EntryConfig::Off => BootEntry::Direct,
         EntryConfig::Http(p) => BootEntry::Http(p),
         EntryConfig::Socks5(p) => BootEntry::Socks5(p),
@@ -172,7 +173,7 @@ pub fn resolve_profile_ip_quality_route(
         },
         EntryConfig::WireGuard(w) => BootEntry::WireGuard(w),
         EntryConfig::SshServer(_) => match ssh_socket {
-            Some(sock) => BootEntry::UnixSocks5(sock.to_owned()),
+            Some(sock) => BootEntry::ssh_socket(sock.to_owned()),
             None => {
                 return Err(AppError::at(
                     "resolve SSH entry hop",
@@ -184,11 +185,16 @@ pub fn resolve_profile_ip_quality_route(
     Ok((entry, exit))
 }
 
-/// Resolves a saved proxy's [`Exit`] (including encrypted password from `ProxyVault`).
+/// Resolves a saved proxy's [`Exit`] (including encrypted password from `ProxyVault`)
+/// and the entry hop its check goes through (`route`, ADR 0029): a profile using
+/// it that has an entry hop lends it; never straight from this computer while an
+/// entry hop is on.
 pub fn resolve_saved_proxy_ip_quality_route(
     proxy_id: &ProxyId,
+    route: &CheckRoute,
+    profiles: &impl ProfileStore,
     proxies: &impl ProxyStore,
-    vault: &impl ProxyVault,
+    vault: &(impl SecretVault + ProxyVault),
 ) -> Result<(BootEntry, Exit), AppError> {
     let saved = proxies
         .load(proxy_id)
@@ -205,7 +211,8 @@ pub fn resolve_saved_proxy_ip_quality_route(
             id: proxy_id.clone(),
             source,
         })?;
-    Ok((BootEntry::Direct, exit))
+    let route = route.for_saved(proxy_id, profiles)?;
+    Ok((check_entry(&route, profiles, vault)?, exit))
 }
 
 #[cfg(test)]

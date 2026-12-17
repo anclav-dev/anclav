@@ -9,7 +9,7 @@ use std::fs;
 use anclav_sync::Engine;
 
 mod common;
-use common::{Pair, read, write};
+use common::{Pair, git, read, repository_and_a_planted_blob, write};
 
 #[cfg(target_os = "macos")]
 fn quarantined(path: &std::path::Path) -> bool {
@@ -223,4 +223,76 @@ fn directory_symlinks_cannot_bypass_review_queue_or_git_policy() {
     let s = engine.status();
     assert!(s.guest_kept.contains(&".claude".to_owned()), "{s}");
     assert!(s.guest_kept.contains(&".git/objects".to_owned()), "{s}");
+}
+
+#[test]
+fn replace_refs_and_shallow_from_the_guest_never_reach_the_macs_repository() {
+    let p = Pair::new();
+    write(&p.host.join(".git/HEAD"), "ref: refs/heads/main\n");
+    write(
+        &p.host.join(".git/packed-refs"),
+        "# pack-refs with: peeled\n1111 refs/heads/main\n",
+    );
+    let mut engine = Engine::new(p.project.clone());
+    let mut conn = p.conn();
+    Pair::settle(&mut engine, &mut conn);
+
+    let replace = ".git/refs/replace/0123456789abcdef0123456789abcdef01234567";
+    write(
+        &p.guest().join(replace),
+        "fedcba9876543210fedcba9876543210fedcba98\n",
+    );
+    write(&p.guest().join(".git/shallow"), "2222\n");
+    write(
+        &p.guest().join(".git/packed-refs"),
+        "# pack-refs with: peeled\n1111 refs/heads/main\n3333 refs/replace/4444\n",
+    );
+    write(&p.guest().join(".git/refs/heads/feature"), "5555\n");
+    Pair::settle(&mut engine, &mut conn);
+
+    assert_eq!(
+        read(&p.host.join(".git/refs/heads/feature")),
+        "5555\n",
+        "other refs still sync"
+    );
+    assert!(!p.host.join(replace).exists());
+    assert!(!p.host.join(".git/shallow").exists());
+    let packed = read(&p.host.join(".git/packed-refs"));
+    assert!(!packed.contains("refs/replace/"), "{packed}");
+}
+
+#[test]
+fn a_repository_the_guest_fakes_inside_refs_replace_carries_no_replace_ref_to_the_mac() {
+    let (p, mut engine, mut conn, original, planted) = repository_and_a_planted_blob();
+    let g = p.guest();
+    // `refs/replace` dressed up as a repository of its own, then a replace ref git
+    // registers by its last component.
+    write(&g.join(".git/refs/replace/HEAD"), "ref: refs/heads/x\n");
+    write(&g.join(".git/refs/replace/objects/k"), "k");
+    write(&g.join(".git/refs/replace/refs/k"), "k");
+    for under in ["logs", "objects", "refs"] {
+        let r = format!(".git/refs/replace/{under}/{original}");
+        write(&g.join(r), &format!("{planted}\n"));
+    }
+    Pair::settle(&mut engine, &mut conn);
+    assert_eq!(git(&p.host, &["show", "HEAD:f"], ""), "original\n");
+    assert!(!p.host.join(".git/refs/replace").exists());
+}
+
+#[test]
+fn a_packed_refs_naming_a_replace_ref_never_lands_by_a_local_copy() {
+    let (p, mut engine, mut conn, original, planted) = repository_and_a_planted_blob();
+    let g = p.guest();
+    let head = git(&p.host, &["rev-parse", "HEAD"], "").trim().to_owned();
+    let packed =
+        format!("# pack-refs with: peeled\n{head} refs/heads/main\n{planted} refs/replace/{original}\n");
+    // First as an ordinary file, so the Mac has these bytes already.
+    write(&g.join("notes/x.txt"), &packed);
+    Pair::settle(&mut engine, &mut conn);
+    assert_eq!(read(&p.host.join("notes/x.txt")), packed);
+    write(&g.join(".git/packed-refs"), &packed);
+    Pair::settle(&mut engine, &mut conn);
+    let on_mac = fs::read_to_string(p.host.join(".git/packed-refs")).unwrap_or_default();
+    assert!(!on_mac.contains("refs/replace/"), "{on_mac}");
+    assert_eq!(git(&p.host, &["show", "HEAD:f"], ""), "original\n");
 }

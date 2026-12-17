@@ -39,6 +39,7 @@ impl Pair {
                 ..Limits::default()
             },
             keep_git_identity: false,
+            unsynced_marker: None,
         };
         Self {
             _dirs: dirs,
@@ -98,4 +99,48 @@ pub fn touch(path: &Path, secs: u64) {
         .unwrap()
         .set_modified(t)
         .unwrap();
+}
+
+/// Runs git in `dir` with none of this computer's own config.
+pub fn git(dir: &Path, args: &[&str], stdin: &str) -> String {
+    use std::io::Write as _;
+    let mut child = std::process::Command::new("git")
+        .args([
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.com",
+            "-c",
+            "commit.gpgsign=false",
+        ])
+        .args(args)
+        .current_dir(dir)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(stdin.as_bytes()).unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success(), "git {args:?} failed");
+    String::from_utf8(out.stdout).unwrap()
+}
+
+/// A Mac repository with one commit of `f`, synced; the blob of `f` and of the
+/// content the guest wants git on the Mac to show instead (in the guest's objects).
+pub fn repository_and_a_planted_blob() -> (Pair, Engine, Conn, String, String) {
+    let p = Pair::new();
+    git(&p.host, &["init", "-q", "-b", "main"], "");
+    write(&p.host.join("f"), "original\n");
+    git(&p.host, &["add", "f"], "");
+    git(&p.host, &["commit", "-q", "-m", "one"], "");
+    let mut engine = Engine::new(p.project.clone());
+    let mut conn = p.conn();
+    Pair::settle(&mut engine, &mut conn);
+    let original = git(&p.host, &["rev-parse", "HEAD:f"], "").trim().to_owned();
+    let planted = git(&p.guest(), &["hash-object", "-w", "--stdin"], "planted\n")
+        .trim()
+        .to_owned();
+    (p, engine, conn, original, planted)
 }

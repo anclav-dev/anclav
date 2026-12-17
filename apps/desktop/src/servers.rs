@@ -12,7 +12,8 @@ use tauri::{AppHandle, Emitter};
 
 use crate::error::{CommandError, CommandResult};
 use crate::off_main;
-use crate::servers_wg::{RouteInput, resolve_route};
+use crate::server_route::{Picked, picked_route};
+use crate::servers_wg::RouteInput;
 
 pub use server_views::{DiscoveredSshHostView, ServerView, command_error};
 use server_views::{discovered_view, view_keyed_with_profiles};
@@ -100,13 +101,21 @@ pub struct NewServerInput {
     pub route: RouteInput,
 }
 
-/// Keeps the server; the page checks it next (after the person put a new key
-/// in its `authorized_keys`).
+/// Keeps the server; the page checks it next, which adds the app's key there
+/// when the server does not take it yet.
 #[tauri::command]
 pub async fn add_server(app: AppHandle, server: NewServerInput) -> CommandResult<ServerView> {
     off_main::run(app, move |_, shared| {
         shared.core.prepare_secrets();
-        let (route, restore) = resolve_route(&server.route, &Exit::None, &shared.pending_server_wg)?;
+        let (route, restore, via) = match picked_route(
+            &shared.core,
+            &server.route,
+            &Exit::None,
+            &shared.pending_server_wg,
+        )? {
+            Picked::Route(picked) => (picked.route, picked.restore, None),
+            Picked::Via(via) => (Exit::System, None, Some(via)),
+        };
         let new = NewServer {
             name: server.name,
             host: server.host,
@@ -114,6 +123,7 @@ pub async fn add_server(app: AppHandle, server: NewServerInput) -> CommandResult
             user: server.user,
             key: server.own_key.map_or(KeyChoice::Generate, KeyChoice::Own),
             route,
+            via,
         };
         let result = shared.core.servers().add(new, &mut rng());
         if result.is_err()
@@ -168,7 +178,9 @@ pub async fn update_server(
             user: server.user,
             key,
         };
-        let updated = shared.core.servers().update(&sid, update)?;
+        let default_entry = shared.core.settings()?.default_entry;
+        let updated = shared.core.servers().update(&sid, update, &default_entry)?;
+        shared.core.relink_server(&sid);
         if prev_name.as_ref() != Some(&updated.name) {
             shared
                 .machines
@@ -179,6 +191,9 @@ pub async fn update_server(
     .await
 }
 
+/// Checks the server with the app's key only. One that turns it away says
+/// so in its health; the page then asks how to add the key
+/// (`servers_key::add_server_key`), nothing else is tried on its own.
 #[tauri::command]
 pub async fn check_server(app: AppHandle, id: String) -> CommandResult<ServerView> {
     off_main::run(app, move |app, shared| {
@@ -194,7 +209,9 @@ pub async fn check_server(app: AppHandle, id: String) -> CommandResult<ServerVie
 pub async fn remove_server(app: AppHandle, id: String) -> CommandResult<()> {
     off_main::run(app, move |app, shared| {
         let sid = server_id(&id)?;
-        shared.core.servers().remove(&sid)?;
+        let default_entry = shared.core.settings()?.default_entry;
+        shared.core.servers().remove(&sid, &default_entry)?;
+        shared.core.relink_server(&sid);
         crate::servers_autostart::forget_server(app, shared, &sid);
         Ok(())
     })
@@ -210,7 +227,8 @@ pub async fn set_server_auto_start(app: AppHandle, id: String, on: bool) -> Comm
     .await
 }
 
-/// Another route; an empty password field keeps the kept one.
+/// Another route, or another server to go through; an empty password field
+/// keeps the kept one.
 #[tauri::command]
 pub async fn set_server_route(app: AppHandle, id: String, route: RouteInput) -> CommandResult<ServerView> {
     off_main::run(app, move |_, shared| {
@@ -218,8 +236,19 @@ pub async fn set_server_route(app: AppHandle, id: String, route: RouteInput) -> 
         let svc = shared.core.servers();
         let id = server_id(&id)?;
         let current = svc.route(&id).unwrap_or(Exit::None);
-        let (route, restore) = resolve_route(&route, &current, &shared.pending_server_wg)?;
+        let (route, restore) = match picked_route(&shared.core, &route, &current, &shared.pending_server_wg)?
+        {
+            Picked::Route(picked) => (picked.route, picked.restore),
+            Picked::Via(via) => {
+                let set = svc.set_via(&id, &via)?;
+                shared.core.relink_server(&id);
+                return Ok(view_keyed(&shared.core, &set));
+            }
+        };
         let result = svc.set_route(&id, &route);
+        if result.is_ok() {
+            shared.core.relink_server(&id);
+        }
         if result.is_err()
             && let Some(entry) = restore
         {
@@ -281,6 +310,30 @@ pub async fn setup_server_user(app: AppHandle, id: String) -> CommandResult<Serv
         let server = shared.core.servers().setup_dedicated_user(&server_id(&id)?)?;
         crate::servers_autostart::observe_server(app, &server);
         Ok(view_keyed(&shared.core, &server))
+    })
+    .await
+}
+
+/// Swap turned off: the server as checked again, and the swap partitions
+/// whose old contents are still on its disk.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SwapOffView {
+    pub server: ServerView,
+    pub partitions: Vec<String>,
+}
+
+/// Turns swap off on the server now and after restarts (as root or with
+/// `sudo -n`), then checks it; a login without either is told, nothing changes.
+#[tauri::command]
+pub async fn turn_off_server_swap(app: AppHandle, id: String) -> CommandResult<SwapOffView> {
+    off_main::run(app, move |_, shared| {
+        shared.core.prepare_secrets();
+        let off = shared.core.servers().turn_off_swap(&server_id(&id)?)?;
+        Ok(SwapOffView {
+            server: view_keyed(&shared.core, &off.server),
+            partitions: off.partitions,
+        })
     })
     .await
 }

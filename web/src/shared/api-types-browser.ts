@@ -1,9 +1,10 @@
 /* The profile's «Browser» tab as the core serves it (apps/desktop/src/
    browser_settings.rs; ADR 0013); part of `api-types.ts`. */
 import type {
-  AddonPreview, AgentBrowserStatus, BrowserChange, BrowserSettingsView, BrowserWindowState, ClearKind,
+  AddonPreview, AgentBrowserStatus, BrowserChange, BrowserIcon, BrowserSettingsView, BrowserTabs, BrowserWindowState,
+  ClearKind,
   CommitCookieImportResult, CookieExportFormat, CookieExportPreview, CookieFormat, CookieImportPreview,
-  FontSystem, ImportedCookies, NativeHostStatus, ShownWindow, TakenFonts, ViewEvent, ViewHandle, ViewWsInfo,
+  FontSystem, ImportedCookies, NativeHostStatus, OpenedBrowser, ShownWindow, TakenFonts, ViewEvent, ViewHandle, ViewWsInfo,
 } from './browser-types'
 
 export type BrowserSettingsApi = {
@@ -15,12 +16,13 @@ export type BrowserSettingsApi = {
   browserOpen(profileId?: string, url?: string): Promise<ShownWindow>
   /** Closes an embedded profile browser in the machine when its tab closes. */
   browserClose(profileId: string): Promise<void>
-  /** Docks a standalone browser window back into the main window's right panel. */
+  /** Docks a standalone browser window back into the main window's work area (its «✕»). */
   browserDock(profileId?: string): Promise<void>
   /** Closes a standalone browser window while keeping the guest browser running. */
   browserHide(): Promise<void>
-  /** Stops the guest browser and closes its standalone browser window. */
-  browserCloseWindow(): Promise<void>
+  /** The browser's open tabs; none while it is closed. Asked again when the
+   *  profile's `browserTabs` moves. */
+  browserTabs(id: string): Promise<BrowserTabs>
   /** The profile's browser state; changes come by `onBrowserState`. */
   browserState(profileId?: string): Promise<BrowserWindowState>
   /** On ⌘V in a browser view: the computer's clipboard text for its browser. */
@@ -109,6 +111,11 @@ export type BrowserSettingsApi = {
   installNativeHost(chromeId: string | null, firefoxId: string | null): Promise<NativeHostStatus>
   /** Removes all installed Native Messaging manifests and the wrapper script. */
   uninstallNativeHost(): Promise<NativeHostStatus>
-  /** Reveals the bundled session-transfer extension folder in Finder. */
+  /** Reveals the session-transfer extension's folder (brought up to date first) in Finder. */
   revealExtensionFolder(): Promise<void>
+  /** Opens an installed browser (`chrome`, `brave`, `firefox`…) at its extensions page when it can be
+   *  sent there, else only the browser; says which. */
+  openBrowserExtensions(browser: string): Promise<OpenedBrowser>
+  /** The own icons of the browsers installed here (one without an icon is left out). */
+  browserIcons(): Promise<BrowserIcon[]>
 }

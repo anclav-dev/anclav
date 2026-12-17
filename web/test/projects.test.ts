@@ -1,16 +1,20 @@
 /* A profile's projects: each sync state reads as its dot and one summary line,
    the row folds out the details (both folders, what is skipped, conflicts with
    «Show in Finder»), and the section over the sample core lists them or says
-   there are none. */
+   there are none; folders only in the machine are saved on this computer. */
 import { strict as assert } from 'node:assert'
-import { describe, it } from 'node:test'
+import { afterEach, describe, it } from 'node:test'
 
 import { h, renderUi, screen, userClick, waitFor, within } from './render.ts'
 import type { ProjectFiles, ProjectView } from '../src/shared/api.ts'
+import { setLangForTests } from '../src/shared/i18n/index.ts'
+import { ru } from '../src/shared/i18n/ru.ts'
 import { clipboard } from '../src/shared/ui/context-menu.tsx'
 import { ProjectRow, type ProjectActions } from '../src/features/profile/ProjectRow.tsx'
 import { ProjectsSection } from '../src/features/profile/ProjectsSection.tsx'
-import { cdLine, splitPatterns } from '../src/features/profile/project-words.ts'
+import { cdLine, projectSummary, projectTone, splitPatterns } from '../src/features/profile/project-words.ts'
+import { SaveToComputerDialog } from '../src/features/profile/SaveToComputerDialog.tsx'
+import { canChangeEntry, canSyncFolder } from '../src/features/files/tree-model.ts'
 
 const base: ProjectView = {
   name: 'app', hostPath: '/Users/you/code/app', guestPath: '/home/admin/work/app', ignore: [],
@@ -52,6 +56,8 @@ function dot(button: HTMLElement): string {
 }
 
 describe('project rows', () => {
+  afterEach(() => setLangForTests('en'))
+
   it('a synced project says so, with its folder in the machine and its files', () => {
     const { button } = row(base)
     assert.ok(within(button).getByText('Synced · ~/work/app · 1,234 files'))
@@ -145,6 +151,17 @@ describe('project rows', () => {
     assert.equal(screen.queryByRole('button', { name: /^Show all/ }), null)
   })
 
+  it('formats project counts through shared i18n num/{n} in Russian too', async () => {
+    setLangForTests('ru', ru)
+    const conflicts = Array.from({ length: 1201 }, (_, i) => `f${i}.conflict`)
+    const proj = { ...base, state: 'syncing' as const, pending: 1500, files: 1234, conflicts: conflicts.slice(0, 20), conflictCount: 1201 }
+    assert.equal(projectSummary(proj), 'Синхронизация: 1\u00a0500 · ~/work/app · 1\u00a0201 конфликт · 1\u00a0234 файла')
+    const { button } = row(proj)
+    assert.ok(within(button).getByText('Синхронизация: 1\u00a0500 · ~/work/app · 1\u00a0201 конфликт · 1\u00a0234 файла', { normalizer: s => s }))
+    await userClick(button)
+    assert.ok(screen.getByRole('button', { name: 'Показать все: 1\u00a0201' }))
+  })
+
   it('the terminal goes to the folder in the machine; patterns split on spaces and commas', () => {
     assert.equal(cdLine(base), 'cd ~/work/app\r')
     assert.deepEqual(splitPatterns(' *.log, dist  tmp*'), ['*.log', 'dist', 'tmp*'])
@@ -165,5 +182,81 @@ describe('projects section', () => {
     renderUi(h(ProjectsSection, { profileId: 'scratch', running: false, onTerminal: () => {} }))
     await waitFor(() => assert.ok(screen.getByText('No projects yet.')))
     assert.ok(screen.getByRole('button', { name: 'Add project' }))
+  })
+})
+
+describe('projects that start in the machine', () => {
+  it('a folder only in the machine is listed with one action, and a save starts its first copy', async () => {
+    renderUi(h(ProjectsSection, { profileId: 'client-a', running: true, onTerminal: () => {} }))
+    // More than five rows fold behind «N more projects».
+    await waitFor(() => assert.ok(screen.queryByText('landing-page') || screen.queryByRole('button', { name: /more projects?$/ })))
+    const more = screen.queryByRole('button', { name: /more projects?$/ })
+    if (more) await userClick(more)
+    await waitFor(() => assert.ok(screen.getByText('landing-page')))
+    assert.ok(screen.getByText('Only in the machine · ~/work/landing-page'))
+    const row = document.querySelector<HTMLElement>('[data-machine-folder="/home/admin/work/landing-page"]')
+    assert.ok(row, 'its own row')
+    await userClick(within(row).getByRole('button', { name: 'Save on this computer' }))
+    await waitFor(() => assert.ok(screen.getByText('~/anclav/client-a/landing-page')))
+    assert.equal(screen.queryByText(/moves to/), null, 'a folder of ~/work stays where it is')
+    await userClick(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => assert.ok(screen.getByText('Copying to this computer… · ~/work/landing-page')))
+    await waitFor(() => assert.ok(!document.querySelector('[data-machine-folder="/home/admin/work/landing-page"]'), 'saved: no longer only in the machine'))
+  })
+
+  it('a folder elsewhere says where it moves in the machine first', async () => {
+    renderUi(h(SaveToComputerDialog, {
+      profileId: 'client-a', path: '/home/admin/code/scraper', onClose: () => {}, onSaved: () => {},
+    }))
+    await waitFor(() => assert.ok(screen.getByText('In the machine it moves to ~/work/scraper first: only what is there syncs.')))
+    assert.ok(screen.getByText('~/anclav/client-a/scraper'))
+    await userClick(screen.getByRole('button', { name: 'Another place…' }))
+    assert.equal(screen.getByRole('button', { name: 'Save' }).hasAttribute('disabled'), true, 'a place is picked first')
+    assert.ok(screen.getByRole('button', { name: 'Back to ~/anclav/client-a' }))
+  })
+
+  it('the first copy reads as such, then as synced', () => {
+    const copying = { ...base, state: 'syncing' as const, pending: 900, files: 0 }
+    assert.equal(projectSummary(copying, true), 'Copying to this computer… · ~/work/app')
+    assert.equal(projectTone(copying, true), 'ok')
+    assert.equal(projectSummary(base, true), 'Synced · ~/work/app · 1,234 files')
+    assert.equal(projectSummary(copying), 'Syncing 900 · ~/work/app · 0 files')
+  })
+
+  it('only a folder that can become a project is offered in the file tree', () => {
+    const home = '/home/admin'
+    const folder = (name: string, link = false) => ({ name, kind: 'folder' as const, link, size: 0, modified: null })
+    const read = new Map([
+      ['/home/admin', { entries: [folder('code'), folder('work'), folder('latest', true)], more: 0, unnamed: 0 }],
+      ['/home/admin/latest', { entries: [folder('src')], more: 0, unnamed: 0 }],
+    ])
+    const can = (path: string) => canSyncFolder(path, home, ['site'], read)
+    for (const path of ['/home/admin/code/app', '/home/admin/work/app', '/srv/site']) assert.ok(can(path), path)
+    for (const path of [
+      '/', '/tmp', home, '/home', '/home/admin/work', '/home/admin/work/app/src', '/home/admin/work/site',
+      '/home/admin/latest', '/home/admin/latest/src',
+    ]) {
+      assert.equal(can(path), false, path)
+    }
+  })
+
+  it('a project root, ~/work and what holds it, or such a name reached through a link, is never renamed or deleted', () => {
+    const home = '/home/admin'
+    const folder = (name: string, link = false) => ({ name, kind: 'folder' as const, link, size: 0, modified: null })
+    const read = new Map([
+      ['/home/admin', { entries: [folder('code'), folder('work'), folder('latest', true)], more: 0, unnamed: 0 }],
+      ['/home/admin/latest', { entries: [folder('site'), folder('notes')], more: 0, unnamed: 0 }],
+      ['/home/admin/work/site', { entries: [folder('site')], more: 0, unnamed: 0 }],
+    ])
+    const can = (path: string) => canChangeEntry(path, home, ['site'], read)
+    for (const path of [
+      '/home/admin/work/site/main.rs', '/home/admin/work/site/site', '/home/admin/work/scratch', '/home/admin/latest',
+      '/home/admin/latest/notes', '/home/admin/code/app', '/etc/hosts',
+    ]) assert.ok(can(path), path)
+    for (const path of [
+      '/', '/tmp', home, '/home', '/home/admin/work', '/home/admin/work/site', '/home/admin/latest/site',
+    ]) {
+      assert.equal(can(path), false, path)
+    }
   })
 })

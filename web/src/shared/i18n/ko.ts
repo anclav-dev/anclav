@@ -3,6 +3,7 @@
    `one|other`, value single Korean form (`other`). Keep keys exactly as
    written in code; grouped by screen; larger groups live in `ko/`. */
 import { koBrowser } from './ko/browser'
+import { koAccounts } from './ko/accounts'
 import { koBundle } from './ko/bundle'
 import { koDashboard } from './ko/dashboard'
 import { koErrors } from './ko/errors'
@@ -15,12 +16,15 @@ import { koProjects } from './ko/projects'
 import { koProviders } from './ko/providers'
 import { koResources } from './ko/resources'
 import { koServers } from './ko/servers'
+import { koServerPage } from './ko/server-page'
 import { koSecrets } from './ko/secrets'
 import { koSettings } from './ko/settings'
 import { koTabs } from './ko/tabs'
 import { koTerminal } from './ko/terminal'
 import { koTransfer } from './ko/transfer'
 import { koVault } from './ko/vault'
+import { koBrowserBlock } from './ko/browser-block'
+import { koHints } from './ko/hints'
 
 export const ko: Record<string, string> = {
   ...koProjects,
@@ -38,14 +42,17 @@ export const ko: Record<string, string> = {
   ...koImage,
   ...koResources,
   ...koServers,
+  ...koServerPage,
   ...koSecrets,
   ...koSettings,
   ...koTransfer,
   ...koVault,
+  ...koBrowserBlock,
+  ...koHints,
+  ...koAccounts,
   // The shell: sidebar, menus, sections.
   'Sidebar': '사이드바',
   'Sidebar width': '사이드바 너비',
-  'Tools panel width': '도구 패널 너비',
   'Menu': '메뉴',
   'Close the menu': '메뉴 닫기',
   'Sections': '섹션',
@@ -90,11 +97,8 @@ export const ko: Record<string, string> = {
   'Stop': '중지',
   'Start': '시작',
   '{size} disk': '{size} 디스크',
+  '{size} on disk': '디스크 사용량 {size}',
   'Own CPU': '고유 CPU',
-  '{n} GB': '{n} GB',
-  '{n} MB': '{n} MB',
-  '{n} KB': '{n} KB',
-  '{n} B': '{n} B',
   "this computer's name": '이 컴퓨터의 이름',
   "this computer's user": '이 컴퓨터의 사용자',
   "this computer's home folder": '이 컴퓨터의 홈 폴더',
@@ -115,7 +119,7 @@ export const ko: Record<string, string> = {
   'IPv6 is on in the machine': '머신에서 IPv6가 켜져 있습니다',
   'Changed since it started: stop and start to apply.': '시작 이후 변경됨: 적용하려면 중지 후 다시 시작하세요.',
   'Started by an older version of anclav.': '이전 버전의 anclav로 시작되었습니다.',
-  'A machine update is available: restart it.': '머신 업데이트를 사용할 수 있습니다. 재시작하세요.',
+  'A machine update is available.': '머신 업데이트가 있습니다.',
   'Machine update available': '머신 업데이트 가능',
   'The browser is updated in the new image — restart the machine now?': '새 이미지에서 브라우저가 업데이트되었습니다. 지금 머신을 재시작할까요?',
   'The machine runs the image it started with: a restart brings the new one.': '머신은 시작 시점의 이미지로 실행됩니다. 재시작하면 새 이미지가 적용됩니다.',
@@ -139,13 +143,8 @@ export const ko: Record<string, string> = {
   'Password': '비밀번호',
   'Show the password': '비밀번호 표시',
   'Hide the password': '비밀번호 숨기기',
-  'The line is read': '문자열을 읽었습니다',
   'Paste a proxy line': '프록시 문자열 붙여넣기',
-  'For example: socks5://user:pass@1.2.3.4:1080 or 1.2.3.4:1080:user:pass':
-    '예: socks5://user:pass@1.2.3.4:1080 또는 1.2.3.4:1080:user:pass',
   'Site names': '사이트 이름 (DNS)',
-  'The proxy looks the sites up itself: your provider and this computer do not see where the machine goes.':
-    '프록시가 직접 사이트 주소를 조회합니다. 인터넷 제공업체와 이 컴퓨터는 머신의 접속 대상을 볼 수 없습니다.',
   'This computer looks the sites up: faster, but its DNS sees the site names.':
     '이 컴퓨터가 사이트 주소를 조회합니다. 더 빠르지만 이 컴퓨터의 DNS에 사이트 이름이 노출됩니다.',
   'By the proxy': '프록시 경유',
@@ -183,7 +182,7 @@ export const ko: Record<string, string> = {
   'Nothing leaves this machine until you pick an exit.': '출구를 선택하기 전까지 머신 밖으로 아무 트래픽도 나가지 않습니다.',
   "Sites see this computer's IP address and its provider.": '사이트에 이 컴퓨터의 IP 주소와 인터넷 제공업체가 보입니다.',
   'Device': '기기',
-  'Host name': '호스트명',
+  'Computer name': '컴퓨터 이름',
   'CPU': 'CPU',
   'Cores': '코어',
   'Memory': '메모리',
@@ -203,8 +202,8 @@ export const ko: Record<string, string> = {
   'No such language': '해당 언어가 없습니다',
   'Make a new device?': '새 기기 식별을 생성할까요?',
   'Generate': '생성',
-  'Host name, user, CPU model, MAC, machine-id and serials change; the limits in Resources stay.':
-    '호스트명, 사용자, CPU 모델, MAC, machine-id, 일련번호가 변경됩니다. 리소스 제한은 유지됩니다.',
+  'Computer name, user, CPU model, MAC, machine-id and serials change; the limits in Resources stay.':
+    '컴퓨터 이름, 사용자, CPU 모델, MAC, machine-id, 일련번호가 변경됩니다. 리소스 제한은 유지됩니다.',
   'It applies at the next start. Sites may take it for a new device and ask you to sign in again.':
     '다음 시작 시 적용됩니다. 사이트가 새 기기로 인식해 재로그인을 요청할 수 있습니다.',
   '{n} core|{n} cores': '{n}코어',
@@ -245,7 +244,6 @@ export const ko: Record<string, string> = {
   // Settings → Guest image, SSH.
   'Kernel': '커널',
   'Built': '빌드 시각',
-  '{built} · {size} MB': '{built} · {size} MB',
   'Import…': '가져오기…',
   'Add Host entries': 'Host 항목 추가',
   'ssh config': 'ssh config',
@@ -358,13 +356,12 @@ export const ko: Record<string, string> = {
   'ssh ended{code}': 'ssh 종료됨{code}',
 
   // Settings wired to the core.
-  '{n} MB per machine': '머신당 {n} MB',
-  '{used} MB used': '{used} MB 사용 중',
+  '{size} per machine': '머신당 {size}',
+  '{used} used': '{used} 사용 중',
 
   // Examples in `shared/i18n`'s own description.
   '{n} file|{n} files': '파일 {n}개',
   'Save': '저장',
-  '{n} files left': '파일 {n}개 남음',
 
   // Diff viewer (ReviewDialog & Files).
   'Stacked': '통합 보기',
@@ -388,4 +385,5 @@ export const ko: Record<string, string> = {
     '비밀번호는 비밀 저장소에서 직접 복사되며 30초 후 클립보드에서 자동으로 지워집니다.',
   'Checks': '확인',
   'Copied password · clears in 30s': '비밀번호를 복사했습니다 · 30초 후 삭제',
+  '{n} files left': '파일 {n}개 남음',
 }

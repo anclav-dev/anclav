@@ -16,12 +16,14 @@ use std::os::unix::fs::{MetadataExt, fchown};
 use std::path::{Component, Path, PathBuf};
 
 use anclav_domain::{
-    DISCARDED_TAB_USER_CHROME_CSS, TAB_SLEEPER_REL_DIR, tab_sleeper_background_js, tab_sleeper_manifest_json,
+    DISCARDED_TAB_USER_CHROME_CSS, TAB_SLEEPER_FILES, TAB_SLEEPER_REL_DIR, tab_sleeper_background_js,
+    tab_sleeper_manifest_json,
 };
 use anyhow::{Result, bail};
-use rustix::fs::{CWD, Mode, OFlags, fstat, mkdirat, openat};
+use rustix::fs::{AtFlags, CWD, Mode, OFlags, fstat, mkdirat, openat, unlinkat};
 use rustix::io::Errno;
 
+use crate::browser_limits::FONT_CACHE_DIR;
 use crate::browser_plan::{
     KEPT_MARK, KEPT_PREFS, PREFS, PROFILE_SUBDIR, XDG_USER_DIRS, XDG_USER_DIRS_CONF, download_dir_prefs,
 };
@@ -33,6 +35,10 @@ const DIR_MODE: Mode = Mode::RWXU
     .union(Mode::XOTH);
 const FILE_MODE: Mode = Mode::RUSR.union(Mode::WUSR).union(Mode::RGRP).union(Mode::ROTH);
 const MAX_COMPARE_BYTES: usize = 64 * 1024;
+/// The earlier tab sleeper's own folder, inside the folder named after us.
+const LEGACY_SLEEPER_DIR: &str = "tab-sleeper";
+/// Its manifest was a few hundred bytes.
+const LEGACY_MANIFEST_MAX: u64 = 4096;
 
 fn open_home_dir(home: &Path) -> Result<OwnedFd> {
     Ok(openat(
@@ -191,12 +197,53 @@ fn mark_exists_at(dir: &OwnedFd, name: &str) -> Result<bool> {
     }
 }
 
+/// At most `max` bytes of the plain file `rel` under `home`, opened without
+/// following a link anywhere on the way (the user owns the home; this runs as
+/// root); `None` when it is not there or not a plain file.
+pub fn read_in_home(home: &Path, rel: &Path, max: u64) -> Option<Vec<u8>> {
+    let names: Vec<&str> = rel
+        .components()
+        .map(|c| match c {
+            Component::Normal(name) => name.to_str(),
+            _ => None,
+        })
+        .collect::<Option<_>>()?;
+    let (file, dirs) = names.split_last()?;
+    let mut dir = open_home_dir(home).ok()?;
+    for name in dirs {
+        dir = open_existing_dir_at(&dir, name).ok()??;
+    }
+    read_file_at(&dir, file, max)
+}
+
+/// At most `max` bytes of the plain file `name` in `dir`, not through a link;
+/// `None` when it is not there or not a plain file.
+fn read_file_at(dir: &OwnedFd, name: &str, max: u64) -> Option<Vec<u8>> {
+    let fd = openat(
+        dir,
+        name,
+        OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
+        Mode::empty(),
+    )
+    .ok()?;
+    let file = File::from(fd);
+    if !file.metadata().ok()?.is_file() {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    file.take(max).read_to_end(&mut bytes).ok()?;
+    Some(bytes)
+}
+
 /// Makes `home`'s browser profile ready for a start, owned by `uid`:`gid`, with
 /// the persona's preferences (`user.js` lines) forced beside ours. Every step
 /// pins directory and file descriptors with `openat`/`O_NOFOLLOW` + `fchown`.
 pub fn prepare(home: &Path, uid: u32, gid: u32, persona: &str) -> Result<()> {
     let home_fd = open_home_dir(home)?;
     ensure_xdg_dirs_at(&home_fd, uid, gid)?;
+    // The browser's font cache: kept between its starts (while an agent may
+    // drive it, it sees no other hidden folder of the home, `browser_limits`).
+    ensure_rel_dir_at(&home_fd, FONT_CACHE_DIR, uid, gid)?;
     let profile_fd = ensure_rel_dir_at(&home_fd, PROFILE_SUBDIR, uid, gid)?;
     let downloads = download_dir_prefs(home);
     let enforced = format!("{PREFS}{downloads}{persona}");
@@ -215,6 +262,7 @@ pub fn prepare(home: &Path, uid: u32, gid: u32, persona: &str) -> Result<()> {
 /// + `fchown` (ADR 0033).
 pub fn prepare_tab_sleeper(home: &Path, uid: u32, gid: u32, discard_minutes: u32) -> Result<()> {
     let home_fd = open_home_dir(home)?;
+    remove_legacy_tab_sleeper(&home_fd);
     let profile_fd = ensure_rel_dir_at(&home_fd, PROFILE_SUBDIR, uid, gid)?;
     if discard_minutes > 0 {
         let ext_fd = ensure_rel_dir_at(&home_fd, TAB_SLEEPER_REL_DIR, uid, gid)?;
@@ -235,6 +283,61 @@ pub fn prepare_tab_sleeper(home: &Path, uid: u32, gid: u32, discard_minutes: u32
         write_owned_file_at(&chrome_fd, "userChrome.css", "", uid, gid)?;
     }
     Ok(())
+}
+
+/// Writes `files` (name, text) into the folder `rel` under `home`, each folder
+/// on the way and each file owned by `uid`:`gid`, never through a link.
+pub fn write_in_home(home: &Path, rel: &str, files: &[(&str, &str)], uid: u32, gid: u32) -> Result<()> {
+    let home_fd = open_home_dir(home)?;
+    let dir_fd = ensure_rel_dir_at(&home_fd, rel, uid, gid)?;
+    for (name, content) in files {
+        write_owned_file_at(&dir_fd, name, content, uid, gid)?;
+    }
+    Ok(())
+}
+
+/// Removes the tab sleeper where earlier versions put it:
+/// `~/.local/share/<folder>/tab-sleeper`, the folder named after this project.
+/// The machine is told no name of ours, so that folder is known by what it
+/// holds: its tab sleeper's manifest gives the id `tab-sleeper@<folder>.local`.
+/// Its own files go, then the two folders when empty (one still holding
+/// something stays), never through a link (the user owns the home; this runs as
+/// root). Best effort: whatever the user left there only ends the cleanup, never
+/// the browser's start.
+fn remove_legacy_tab_sleeper(home_fd: &OwnedFd) {
+    let Ok(Some(local)) = open_existing_dir_at(home_fd, ".local") else {
+        return;
+    };
+    let Ok(Some(share)) = open_existing_dir_at(&local, "share") else {
+        return;
+    };
+    let Ok(entries) = rustix::fs::Dir::read_from(&share) else {
+        return;
+    };
+    let names: Vec<String> = entries
+        .filter_map(Result::ok)
+        .filter_map(|entry| entry.file_name().to_str().ok().map(str::to_owned))
+        .filter(|name| name != "." && name != "..")
+        .collect();
+    for name in names {
+        let Ok(Some(folder)) = open_existing_dir_at(&share, &name) else {
+            continue;
+        };
+        let Ok(Some(sleeper)) = open_existing_dir_at(&folder, LEGACY_SLEEPER_DIR) else {
+            continue;
+        };
+        let id = format!("\"tab-sleeper@{name}.local\"");
+        let ours = read_file_at(&sleeper, "manifest.json", LEGACY_MANIFEST_MAX)
+            .is_some_and(|manifest| String::from_utf8_lossy(&manifest).contains(&id));
+        if !ours {
+            continue;
+        }
+        for file in TAB_SLEEPER_FILES {
+            let _ = unlinkat(&sleeper, file, AtFlags::empty());
+        }
+        let _ = unlinkat(&folder, LEGACY_SLEEPER_DIR, AtFlags::REMOVEDIR);
+        let _ = unlinkat(&share, name.as_str(), AtFlags::REMOVEDIR);
+    }
 }
 
 #[cfg(test)]

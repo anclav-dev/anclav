@@ -15,26 +15,32 @@ path = "src/main.rs"
 anclav-domain.workspace = true
 anclav-guest-protocol.workspace = true
 anclav-sync.workspace = true
+anclav-proc-detail.workspace = true
+procfs-core.workspace = true
 anyhow.workspace = true
+# Pure-Rust base64url decoding for JWT claims (ADR 0010).
+base64 = { version = "=0.22.1", default-features = false, features = ["alloc"] }
 # The harnesses' own files read for the fields wanted only (ADR 0010).
 serde.workspace = true
 serde_json.workspace = true
 # Pipes waited on, files renamed without replacing (ADR 0017).
 rustix = { workspace = true, features = ["event", "fs"] }
-# Pure-Rust deflate and CRC-32 for streaming extraction of browser override archives.
-crc32fast = "=1.5.6"
-flate2 = { version = "=1.1.11", default-features = false, features = ["rust_backend"] }
+# Codex's and Kimi's `config.toml` edited in place, comments and order kept
+# (pure Rust; the same version the build already uses).
+toml_edit = { version = "=0.25.21", default-features = false, features = ["parse", "display"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 vsock = "0.5"
 # A session's end heard on its pidfd; its pid from the socket it asked on.
-rustix = { workspace = true, features = ["event", "net", "param", "process"] }
+rustix = { workspace = true, features = ["event", "net", "param", "process", "time"] }
 # Checking downloads against their vendors' digests.
 sha2 = "=0.10.9"
 # The sync's hashing in portable Rust: the guest is cross-built without a C toolchain.
 blake3 = { version = "=1.8.7", default-features = false, features = ["pure"] }
 
 [dev-dependencies]
+crc32fast = "=1.5.6"
+flate2 = { version = "=1.1.11", default-features = false, features = ["rust_backend"] }
 tempfile.workspace = true
 
 [lints]

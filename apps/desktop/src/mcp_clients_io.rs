@@ -8,17 +8,19 @@ use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use serde_json::{Map, Value};
-
 use crate::error::{CommandError, CommandResult};
 
-const MAX_CONFIG_BYTES: u64 = 1024 * 1024;
+/// Claude Code keeps every project's history in `~/.claude.json`: several megabytes
+/// is common. Still bounded.
+const MAX_CONFIG_BYTES: u64 = 32 * 1024 * 1024;
 const CONFIG_FILE_MODE: u32 = 0o600;
 const TEMP_ATTEMPTS: usize = 16;
 static TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 /// Walks every existing path prefix from `home` down to `home/rel_config` and
-/// rejects any symlink that is dangling or resolves outside `home`.
+/// rejects any symlink that is dangling or resolves outside `home`. Returns the
+/// file to read and write: the link's target when the config itself is a link
+/// (a dotfiles checkout), so a write replaces the target, never the link.
 pub(super) fn reject_escaping_symlinks(home: &Path, rel_config: &str) -> CommandResult<PathBuf> {
     let canon_home = home
         .canonicalize()
@@ -42,11 +44,14 @@ pub(super) fn reject_escaping_symlinks(home: &Path, rel_config: &str) -> Command
                             cur.display()
                         )));
                     }
-                    if is_last && !resolved.is_file() {
-                        return Err(CommandError::failed(format!(
-                            "config path is not a regular file: {}",
-                            cur.display()
-                        )));
+                    if is_last {
+                        if !resolved.is_file() {
+                            return Err(CommandError::failed(format!(
+                                "config path is not a regular file: {}",
+                                cur.display()
+                            )));
+                        }
+                        return Ok(resolved);
                     }
                 } else if !is_last && !meta.file_type().is_dir() {
                     return Err(CommandError::failed(format!(
@@ -65,9 +70,8 @@ pub(super) fn reject_escaping_symlinks(home: &Path, rel_config: &str) -> Command
     Ok(home.join(rel_config))
 }
 
-/// Reads and parses a JSON object from `path`, returning `Ok(None)` when absent.
-/// Rejects oversized files, invalid JSON, and non-object roots without modifying `path`.
-pub(super) fn read_json_object(path: &Path) -> CommandResult<Option<Map<String, Value>>> {
+/// Reads `path` as text, `Ok(None)` when absent; refuses an oversized file.
+pub(super) fn read_text(path: &Path) -> CommandResult<Option<String>> {
     let file = match File::open(path) {
         Ok(f) => f,
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
@@ -84,32 +88,19 @@ pub(super) fn read_json_object(path: &Path) -> CommandResult<Option<Map<String, 
             path.display()
         )));
     }
-    if bytes.iter().all(u8::is_ascii_whitespace) {
-        return Ok(Some(Map::new()));
-    }
-    let value: Value = serde_json::from_slice(&bytes)
-        .map_err(|e| CommandError::failed(format!("invalid JSON in {}: {e}", path.display())))?;
-    match value {
-        Value::Object(map) => Ok(Some(map)),
-        _ => Err(CommandError::failed(format!(
-            "config root must be a JSON object: {}",
-            path.display()
-        ))),
-    }
+    String::from_utf8(bytes)
+        .map(Some)
+        .map_err(|_| CommandError::failed(format!("config file is not UTF-8: {}", path.display())))
 }
 
-/// Writes `root` to a unique `0o600` sibling temp file (`O_CREAT | O_EXCL`),
+/// Writes `payload` to a unique `0o600` sibling temp file (`O_CREAT | O_EXCL`),
 /// syncs it, and atomically renames it onto `target`.
-pub(super) fn atomic_write_json(target: &Path, root: &Map<String, Value>) -> CommandResult<()> {
+pub(super) fn atomic_write_text(target: &Path, payload: &str) -> CommandResult<()> {
     let parent = target
         .parent()
         .ok_or_else(|| CommandError::failed(format!("no parent directory for {}", target.display())))?;
     fs::create_dir_all(parent)
         .map_err(|e| CommandError::failed(format!("create {}: {e}", parent.display())))?;
-    let mut payload = serde_json::to_string_pretty(&Value::Object(root.clone()))
-        .map_err(|e| CommandError::failed(format!("serialize JSON: {e}")))?;
-    payload.push('\n');
-
     let stem = target.file_name().and_then(|n| n.to_str()).unwrap_or("mcp");
     let pid = std::process::id();
     let mut opts = OpenOptions::new();

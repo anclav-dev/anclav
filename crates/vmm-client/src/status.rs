@@ -1,6 +1,7 @@
 //! The VMM's status as the use cases see it, and the browser's messages both ways.
 
 use std::path::Path;
+use std::time::Duration;
 
 use anclav_app::{
     BrowserRequest, BrowserStatus, ExitState, MachinePhase, MachineReach, ProjectSync, RuntimeStatus,
@@ -47,7 +48,9 @@ pub fn running(s: VmStatus, dir: &Path) -> RuntimeStatus {
                 report: p.report,
             })
             .collect(),
-        browser: s.browser.map(browser_status),
+        browser: s
+            .browser
+            .map(|b| browser_status(b, s.browser_tabs, s.browser_unused_ms)),
         install: s.install,
         ports: s.ports,
         idle: s.idle,
@@ -134,6 +137,7 @@ pub fn browser_command(r: &BrowserRequest) -> BrowserCommand {
             font_disk,
             udp,
             tab_discard_minutes,
+            agent_control,
         } => BrowserCommand::Open {
             config: config.clone(),
             prefs: prefs.clone(),
@@ -143,15 +147,31 @@ pub fn browser_command(r: &BrowserRequest) -> BrowserCommand {
             font_disk: *font_disk,
             udp: *udp,
             tab_discard_minutes: *tab_discard_minutes,
+            agent_control: *agent_control,
         },
         BrowserRequest::Close => BrowserCommand::Close,
     }
 }
 
-fn browser_status(s: BrowserState) -> BrowserStatus {
+/// The browser as the use cases see it, with how many times its tabs changed
+/// and whether the idle policy closed it.
+fn browser_status(s: BrowserState, tabs: u32, unused_ms: Option<u64>) -> BrowserStatus {
     match s {
-        BrowserState::Running { opened, run } => BrowserStatus::Running { opened, run },
-        BrowserState::Stopped => BrowserStatus::Stopped,
+        BrowserState::Running {
+            opened,
+            run,
+            limited,
+            dialog,
+        } => BrowserStatus::Running {
+            opened,
+            run,
+            limited,
+            dialog,
+            tabs,
+        },
+        BrowserState::Stopped => BrowserStatus::Stopped {
+            closed_unused: unused_ms.map(Duration::from_millis),
+        },
         BrowserState::Failed { error, why } => BrowserStatus::Failed { error, why },
         BrowserState::Wanted { url, opened } => BrowserStatus::Wanted { url, opened },
     }

@@ -10,9 +10,8 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 
 use crate::terminal_greeting::Greetings;
+use crate::terminal_past;
 
-/// Recent output kept for window handoff.
-pub const PAST_BYTES: usize = 1024 * 1024;
 /// Maximum undrawn bytes before pausing PTY reads.
 pub const AHEAD: usize = 4 * 1024 * 1024;
 /// Undrawn byte threshold to resume PTY reads after pausing.
@@ -155,17 +154,7 @@ impl Screens {
             return;
         };
         screen.past.extend(bytes);
-        let over = screen.past.len().saturating_sub(PAST_BYTES);
-        if over > 0 {
-            // From a line's start: a cut sequence would show as garbage.
-            let cut = screen
-                .past
-                .iter()
-                .skip(over)
-                .position(|b| *b == b'\n')
-                .map_or(over, |at| over + at + 1);
-            screen.past.drain(..cut.min(screen.past.len()));
-        }
+        terminal_past::trim(&mut screen.past);
         if screen.sink.is_some() {
             screen.undrawn += bytes.len();
         }
@@ -279,118 +268,5 @@ impl Screens {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::sync::Arc;
-
-    use super::*;
-
-    fn sink() -> (Sink, Arc<Mutex<Vec<Shown>>>) {
-        let seen = Arc::new(Mutex::new(Vec::new()));
-        let into = Arc::clone(&seen);
-        (
-            Box::new(move |s| {
-                into.lock().unwrap().push(s);
-                true
-            }),
-            seen,
-        )
-    }
-
-    #[test]
-    fn a_window_that_takes_a_shell_over_sees_its_past_and_the_other_is_told() {
-        let screens = Screens::default();
-        let (main, _) = sink();
-        assert_eq!(screens.attach("p", "main", true, main), Attach::Missing);
-        let (main, main_seen2) = sink();
-        screens.add("p", 7, "main", main);
-        screens.output("p", 7, b"hello\n");
-        let (window, window_seen) = sink();
-        assert_eq!(screens.attach("p", "terminal-p", false, window), Attach::Shown(7));
-        assert_eq!(
-            *main_seen2.lock().unwrap(),
-            [Shown::Output(b"hello\n".to_vec()), Shown::Away]
-        );
-        assert_eq!(*window_seen.lock().unwrap(), [Shown::Output(b"hello\n".to_vec())]);
-        let (again, _) = sink();
-        assert_eq!(screens.attach("p", "main", true, again), Attach::Away(7));
-        screens.leave("terminal-p");
-        let (back, back_seen) = sink();
-        assert_eq!(screens.attach("p", "main", true, back), Attach::Shown(7));
-        assert_eq!(*back_seen.lock().unwrap(), [Shown::Output(b"hello\n".to_vec())]);
-    }
-
-    #[test]
-    fn the_past_is_kept_from_a_lines_start_and_bounded() {
-        let screens = Screens::default();
-        let (s, _) = sink();
-        screens.add("p", 1, "main", s);
-        let line = [b'x'; 1023].iter().copied().chain([b'\n']).collect::<Vec<u8>>();
-        for _ in 0..(PAST_BYTES / line.len() + 3) {
-            screens.output("p", 1, &line);
-        }
-        let all = locked(&screens.all);
-        let past = &all["p"].past;
-        assert!(past.len() <= PAST_BYTES);
-        assert_eq!(past.front(), Some(&b'x'));
-    }
-
-    /// Whether `wait_drawn` returns within a moment, run on its own thread.
-    fn reads_on(screens: &Arc<Screens>) -> std::sync::mpsc::Receiver<()> {
-        let (done, rx) = std::sync::mpsc::channel();
-        let screens = Arc::clone(screens);
-        std::thread::spawn(move || {
-            screens.wait_drawn("p", 1);
-            let _ = done.send(());
-        });
-        rx
-    }
-
-    #[test]
-    fn output_waits_for_its_window_to_draw_it() {
-        let moment = std::time::Duration::from_millis(200);
-        let screens = Arc::new(Screens::default());
-        let (s, _) = sink();
-        screens.add("p", 1, "main", s);
-        screens.output("p", 1, &vec![b'y'; AHEAD]);
-        reads_on(&screens).recv_timeout(moment).expect("not ahead yet");
-        screens.output("p", 1, b"y");
-        let held = reads_on(&screens);
-        assert!(held.recv_timeout(moment).is_err(), "held back");
-        screens.drawn("terminal-p", 1, AHEAD);
-        assert!(
-            held.recv_timeout(moment).is_err(),
-            "another window's word changes nothing"
-        );
-        screens.drawn("main", 1, AHEAD - RESUME);
-        assert!(held.recv_timeout(moment).is_err(), "not yet close enough");
-        screens.drawn("main", 1, 2);
-        held.recv_timeout(moment).expect("caught up");
-
-        // A window that goes away, or an ending shell, holds nothing back.
-        screens.output("p", 1, &vec![b'y'; AHEAD + 1]);
-        let held = reads_on(&screens);
-        screens.leave("main");
-        held.recv_timeout(moment).expect("shown nowhere");
-        let (s, _) = sink();
-        assert_eq!(screens.attach("p", "main", true, s), Attach::Shown(1));
-        // Its past is drawn first: counted, within the bound.
-        screens.output("p", 1, &vec![b'y'; AHEAD - PAST_BYTES + 1]);
-        let held = reads_on(&screens);
-        assert!(held.recv_timeout(moment).is_err(), "the past and what follows");
-        screens.ending(1);
-        held.recv_timeout(moment).expect("ending");
-    }
-
-    #[test]
-    fn an_ended_shell_is_forgotten_and_a_gone_window_is_dropped() {
-        let screens = Screens::default();
-        screens.add("p", 1, "main", Box::new(|_| false));
-        screens.output("p", 1, b"x");
-        assert_eq!(screens.unseen_or_shown_in("main"), [1], "shown nowhere now");
-        assert!(screens.unseen_or_shown_in("terminal-q").contains(&1));
-        screens.ended("p", 2, None);
-        assert_eq!(locked(&screens.all).get("p").map(|s| s.key), Some(1));
-        screens.ended("p", 1, Some(0));
-        assert!(locked(&screens.all).get("p").is_none());
-    }
-}
+#[path = "terminal_screen_tests.rs"]
+mod tests;

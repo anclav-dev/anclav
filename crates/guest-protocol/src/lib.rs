@@ -6,13 +6,14 @@
 //! from the domain, so a malformed value is rejected while decoding, before the agent
 //! writes anything to disk.
 
-use std::io::{BufRead, Read, Write};
+use std::io::{BufRead, Write};
 
 use anclav_domain::{
-    AccountAnswer, AccountAsk, AddonAnswer, AddonAsk, BrowserFault, BrowserPage, BrowserUrl, DataAnswer,
-    DataAsk, DataRefusal, Endpoint, EnvVar, FileAnswer, FileAsk, FileRefusal, FontSystem, GuestAddressing,
-    HarnessStageAnswer, HarnessStageAsk, Hostname, Install, InstallProgress, Locale, MachineId, ModelId,
-    ModelsAsk, PlainName, ProcessSample, ProcessSignal, SecretVar, SignalRefusal, Timezone, UserName, Uuid,
+    AccountAnswer, AccountAsk, AddonAnswer, AddonAsk, BootAccounts, BrowserFault, BrowserPage, BrowserUrl,
+    DataAnswer, DataAsk, DataRefusal, Endpoint, EnvVar, FileAnswer, FileAsk, FileRefusal, FontSystem,
+    GuestAddressing, HarnessStageAnswer, HarnessStageAsk, Hostname, Install, InstallProgress, Locale,
+    MachineId, ModelId, ModelsAsk, PlainName, ProcessDetail, ProcessSample, ProcessSignal, SecretVar,
+    SignalRefusal, TabsUpdate, Timezone, UserName, Uuid,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -22,8 +23,10 @@ pub mod host_build;
 pub mod ports;
 
 pub use host_build::{
-    HOST_BUILD_PORT, HostBuildFrameError, HostBuildWireRequest, HostBuildWireResponse,
-    MAX_REQUEST_BYTES as MAX_HOST_BUILD_REQUEST_BYTES, MAX_RESPONSE_BYTES as MAX_HOST_BUILD_RESPONSE_BYTES,
+    HOST_BUILD_PORT, HostBuildArrival, HostBuildFrameError, HostBuildRun, HostBuildWireRequest,
+    HostBuildWireResponse, MAX_PROGRAM_NAME_BYTES, MAX_REQUEST_BYTES as MAX_HOST_BUILD_REQUEST_BYTES,
+    MAX_RESPONSE_BYTES as MAX_HOST_BUILD_RESPONSE_BYTES, OLDER_IMAGE_REASON, OlderBuildRequest,
+    is_program_name,
 };
 pub use ports::{
     GuestPort, PORT_ACK_OK, PORT_ACK_REFUSED, PORT_FORWARD_PORT, read_connect_ack, read_target_port,
@@ -33,7 +36,7 @@ pub use ports::{
 /// vsock port on the host side that the agent connects to.
 pub const HOST_PORT: u32 = 7000;
 /// Bumped on any incompatible change to the messages below.
-pub const PROTOCOL_VERSION: u32 = 11;
+pub const PROTOCOL_VERSION: u32 = 12;
 /// Longest line either side accepts: a browser's cookies (at most
 /// [`anclav_domain::COOKIE_BYTES_MAX`] of them, escaped as JSON); every other
 /// message is a few kilobytes.
@@ -91,14 +94,23 @@ pub enum HostMessage {
         /// with `Provision`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         authority: Option<String>,
-        /// Whether transparent PATH shims for the host build bridge should be
-        /// installed in `/usr/local/bin` on this run boot (never on `Provision`).
+        /// Whether the host build bridge is on for this run boot (never on
+        /// `Provision`): a command the machine lacks is asked of the computer.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        host_build_shims: bool,
+        host_build: bool,
         /// Whether Codex CLI telemetry and startup update checks should be disabled
         /// in `/etc/codex/config.toml` whenever Codex is installed (never on `Provision`).
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         codex_no_telemetry: bool,
+        /// The harnesses' accounts as the profile keeps them (ADR 0037),
+        /// numbers only: made so in the machine before its sessions start.
+        /// Never sent with `Provision`.
+        #[serde(default, skip_serializing_if = "BootAccounts::is_empty")]
+        accounts: BootAccounts,
+        /// The host takes [`GuestMessage::Tabs`] (never on `Provision`): an
+        /// older one never says so and is never sent them.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        browser_tabs: bool,
     },
     /// The keys of new sessions from now on, in place of the ones before.
     Secrets { secrets: Vec<SecretVar> },
@@ -146,8 +158,20 @@ pub enum HostMessage {
     /// machine's user (ADR 0010); answered with [`GuestMessage::Accounts`].
     Accounts { request: u64, ask: AccountAsk },
     /// Whether the host wants [`GuestMessage::Processes`] from now on: a
-    /// sample a second while on, nothing read while off.
-    Processes { watch: bool },
+    /// sample a second while on, nothing read while off. Sent again while on
+    /// when the views shown change: `details` are the costlier numbers to
+    /// read with each sample (an older agent never reads them and ignores
+    /// the field).
+    Processes {
+        watch: bool,
+        #[serde(default)]
+        details: Vec<ProcessDetail>,
+    },
+    /// This computer's wall clock now, in milliseconds since the Unix epoch:
+    /// the machine's clock is set to it (at each connection, and when this
+    /// computer wakes from sleep, which the machine's clock never sees). Sent
+    /// only to an agent whose hello says it `sets_clock`.
+    Clock { unix_ms: u64 },
     /// Signals the process `pid` that started at `started` (its pid may have
     /// been used again since); answered with [`GuestMessage::Signalled`].
     Signal {
@@ -186,6 +210,11 @@ pub enum BrowserCommand {
         /// Inactive background tab discard timeout in minutes (`0` disables `anclav-tab-sleeper`).
         #[serde(default)]
         tab_discard_minutes: u32,
+        /// An agent on the host may drive it (ADR 0031): it starts with the
+        /// limits that asks for. Unknown to an older guest, which starts it
+        /// without them and says so (`Running::limited` false).
+        #[serde(default)]
+        agent_control: bool,
     },
     Close,
 }
@@ -203,6 +232,15 @@ pub enum BrowserState {
         opened: u32,
         #[serde(default)]
         run: u32,
+        /// It started with the limits for an agent's control (ADR 0031); an
+        /// older guest never says so.
+        #[serde(default)]
+        limited: bool,
+        /// A dialog window (a file chooser, a print or bookmark dialog) is open
+        /// on its screen, or, for a limited start, the guest can no longer
+        /// tell: an agent's input is refused meanwhile (ADR 0031 § 5).
+        #[serde(default)]
+        dialog: bool,
     },
     Stopped,
     /// `error`: the guest's words, the log's only; `why`: as a code.
@@ -228,6 +266,14 @@ pub enum GuestMessage {
         protocol: u32,
         agent_version: String,
         applied_revision: Option<u32>,
+        /// The agent sets the machine's clock when told ([`HostMessage::Clock`]);
+        /// an older one never says so and is never told.
+        #[serde(default)]
+        sets_clock: bool,
+        /// The agent moves files between folders (`FileAsk::Move`); an older one
+        /// never says so and is never asked (it could not read the ask).
+        #[serde(default)]
+        moves_files: bool,
     },
     /// Provisioning finished; the guest powers off next.
     Applied {
@@ -303,6 +349,12 @@ pub enum GuestMessage {
     Ports {
         ports: Vec<GuestPort>,
     },
+    /// The browser's open tabs, each time they change while it runs (ADR
+    /// 0009), each picture once a connection; only to a host whose
+    /// `Configure` said it takes them. At most [`TABS_LINE_MAX`] a line.
+    Tabs {
+        update: TabsUpdate,
+    },
 }
 
 #[derive(Debug, Error)]
@@ -328,16 +380,11 @@ pub fn send<T: Serialize>(w: &mut impl Write, msg: &T) -> Result<(), WireError> 
 
 /// Reads one JSON line.
 pub fn recv<T: DeserializeOwned>(r: &mut (impl BufRead + ?Sized)) -> Result<T, WireError> {
-    let mut line = Vec::new();
-    let n = Read::take(&mut *r, MAX_LINE as u64 + 1).read_until(b'\n', &mut line)?;
-    if n == 0 {
-        return Err(WireError::Closed);
-    }
-    if n > MAX_LINE {
-        return Err(WireError::TooLong);
-    }
-    Ok(serde_json::from_slice(&line)?)
+    Ok(serde_json::from_slice(&limits::recv_line(r)?)?)
 }
+
+mod limits;
+pub use limits::{TABS_LINE_MAX, recv_guest};
 
 #[cfg(test)]
 #[path = "lib_tests.rs"]

@@ -7,7 +7,8 @@
    whole window (`global`) or on a profile's page, for that profile
    (`profile`); a conflict is two actions on the same shortcut: we show it,
    and the first in the list fires. ⌘1…⌘9 (the profiles in the sidebar's
-   order) and ⌘W (the focused tab) are fixed:
+   order) and ⌘W (the focused tab; Ctrl+Shift+W off a Mac, as in GNOME
+   Terminal, since Ctrl+W deletes a word in a shell) are fixed:
    shown, not rebound.
 
    While the person types (a field, an editable area, the terminal) only the
@@ -27,6 +28,8 @@ export type KeyAction = {
   hint?: string
   /** Keys that are not rebound, as shown («mod+1…9»). */
   fixed?: string
+  /** The fixed keys off a Mac, when they differ there (`fixedKeysOf`). */
+  fixedOffMac?: string
   /** It acts while the person types too: it only moves around the app. */
   whileTyping?: boolean
 }
@@ -39,14 +42,15 @@ export const KEY_ACTIONS: KeyAction[] = [
   { id: 'app.lockAll', label: t('Lock all machines'), scope: 'global', default: '', whileTyping: true },
   { id: 'profile.nth', label: t('Profiles 1–9 in the sidebar'), scope: 'global', default: '', fixed: 'mod+1…9', whileTyping: true },
   { id: 'machine.toggle', label: t('Start or stop the machine'), scope: 'profile', default: 'mod+shift+s' },
+  { id: 'profile.settings', label: t('Profile settings'), scope: 'profile', default: 'mod+alt+,', whileTyping: true },
   { id: 'panel.toggle', label: t('Tools panel'), scope: 'profile', default: 'mod+alt+b', whileTyping: true },
   { id: 'panel.expand', label: t('Maximize pane'), scope: 'profile', default: 'mod+shift+enter', whileTyping: true },
   { id: 'panes.split', label: t('Split the work area'), scope: 'profile', default: 'mod+\\', whileTyping: true },
   { id: 'terminal.show', label: t('Terminal'), scope: 'profile', default: 'mod+j', whileTyping: true },
   { id: 'terminal.open', label: t('New terminal tab'), scope: 'profile', default: 'mod+t', whileTyping: true },
-  { id: 'files.show', label: t('Files'), scope: 'profile', default: 'mod+shift+f', whileTyping: true },
+  { id: 'files.show', label: t('Explorer'), scope: 'profile', default: 'mod+shift+f', whileTyping: true },
   { id: 'browser.show', label: t('Browser'), scope: 'profile', default: 'mod+shift+b', whileTyping: true },
-  { id: 'pane.close', label: t('Close the tab'), scope: 'global', default: '', fixed: 'mod+w', whileTyping: true },
+  { id: 'pane.close', label: t('Close the tab'), scope: 'global', default: '', fixed: 'mod+w', fixedOffMac: 'mod+shift+w', whileTyping: true },
 ]
 
 export const SCOPE_LABEL: Record<KeyScope, string> = {
@@ -63,10 +67,17 @@ export function profileNumberOf(e: KeyEventLike, isMac = true): number | null {
   return Number.isInteger(n) && n >= 1 && n <= 9 ? n : null
 }
 
-/** ⌘W (Ctrl+W elsewhere) with nothing else held: closes the focused pane. */
+/** The keys an action keeps on this platform; empty — it has none. */
+export function fixedKeysOf(action: KeyAction, isMac = true): string {
+  return (isMac ? action.fixed : (action.fixedOffMac ?? action.fixed)) ?? ''
+}
+
+/** ⌘W on a Mac, Ctrl+Shift+W elsewhere (Ctrl+W is the shell's «delete the
+ *  word before» in a terminal, so it stays the terminal's): closes the
+ *  focused pane. */
 export function isCloseKey(e: KeyEventLike, isMac = true): boolean {
-  const mod = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey
-  return mod && !e.altKey && !e.shiftKey && keyOf(e) === 'w'
+  if (isMac) return e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && keyOf(e) === 'w'
+  return e.ctrlKey && !e.metaKey && !e.altKey && e.shiftKey && keyOf(e) === 'w'
 }
 
 /** A signal within the tab: rebindings changed. */
@@ -203,9 +214,9 @@ export type Rebinding =
   | { refused: true; by: string }
   | { refused: false; overrides: Overrides; swapped: string[] }
 
-export function rebind(overrides: Overrides, id: string, value: string): Rebinding {
+export function rebind(overrides: Overrides, id: string, value: string, isMac = true): Rebinding {
   const action = KEY_ACTIONS.find(a => a.id === id)
-  const fixed = action && KEY_ACTIONS.find(b => b.fixed && overlap(action, b) && fixedHas(b.fixed, value))
+  const fixed = action && KEY_ACTIONS.find(b => b.fixed && overlap(action, b) && fixedHas(fixedKeysOf(b, isMac), value))
   if (fixed) return { refused: true, by: fixed.id }
   const bindings = resolveBindings(overrides)
   const old = bindings[id] ?? ''

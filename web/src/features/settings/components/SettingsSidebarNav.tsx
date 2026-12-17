@@ -12,13 +12,14 @@ import {
   ShieldIcon, SlidersHorizontalIcon, TerminalIcon, XIcon,
 } from 'lucide-react'
 
-import { Button } from '~/shared/ui/button'
+import { IconButton } from '~/shared/ui/button'
 import { Input } from '~/shared/ui/input'
 import { SidebarMenuButton } from '~/shared/ui/sidebar'
 import { SETTINGS_GROUPS, matchedWords, searchSections, sectionLabel, type SettingsSectionId } from '../model'
 import { cn } from '~/shared/lib/cn'
 import { isTyping } from '~/shared/lib/keybindings'
 import { t } from '~/shared/i18n'
+import { Hint } from '~/shared/ui/hint'
 
 const ICONS: Record<SettingsSectionId, ComponentType<{ className?: string }>> = {
   general: SlidersHorizontalIcon,
@@ -124,10 +125,10 @@ export function SettingsSidebarNav({ active, onPick }: { // budget: veil's navig
             aria-controls={searching && results.length ? 'settings-search-results' : undefined}
             className="min-w-0 flex-1" />
           {searching ? (
-            <Button type="button" size="icon-micro" variant="ghost-muted" className="shrink-0"
-              aria-label={t('Clear search')} onClick={() => { clear(); input.current?.focus() }}>
+            <IconButton size="icon-micro" variant="ghost-muted" className="shrink-0"
+              label={t('Clear search')} onClick={() => { clear(); input.current?.focus() }}>
               <XIcon className="size-3" />
-            </Button>
+            </IconButton>
           ) : null}
         </div>
         {searching && !results.length ? (
@@ -174,12 +175,13 @@ export function SettingsSidebarNav({ active, onPick }: { // budget: veil's navig
                   {group.items.map(item => {
                     const on = item.id === active
                     return (
-                      <SidebarMenuButton key={item.id} data-settings-section={item.id}
-                        aria-current={on ? 'page' : undefined} isActive={on}
-                        title={iconsOnly ? sectionLabel(item.id) : undefined} onClick={() => pick(item.id)}>
-                        <SettingsSectionIcon id={item.id} />
-                        <span className={cn('truncate', !compactOpen && 'narrow:sr-only')}>{item.label}</span>
-                      </SidebarMenuButton>
+                      <Hint key={item.id} side="right" text={iconsOnly ? sectionLabel(item.id) : ''}>
+                        <SidebarMenuButton data-settings-section={item.id}
+                          aria-current={on ? 'page' : undefined} isActive={on} onClick={() => pick(item.id)}>
+                          <SettingsSectionIcon id={item.id} />
+                          <span className={cn('truncate', !compactOpen && 'narrow:sr-only')}>{item.label}</span>
+                        </SidebarMenuButton>
+                      </Hint>
                     )
                   })}
                 </div>

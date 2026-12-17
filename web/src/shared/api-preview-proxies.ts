@@ -1,8 +1,8 @@
 /* Sample saved proxies and live check simulation for browser preview
    (`npm run dev` / `VITE_PREVIEW=1`). Never shipped in release builds. */
 import type {
-  BulkEntryView, BulkInvalidView, BulkParseView, ProfileDetail, ProxiesApi, ProxyCheckEvent,
-  ProxyCheckView, ProxyExportFormat, ProxyKind, SavedProxyView,
+  BulkEntryView, BulkInvalidView, BulkParseView, EntryRouteInput, EntryRouteView, ProbeProxyProtocolResult,
+  ProfileDetail, ProxiesApi, ProxyCheckEvent, ProxyCheckView, ProxyExportFormat, ProxyKind, SavedProxyView,
 } from './api-types'
 import { CoreError } from './core-errors'
 import { formatProxyPreview } from './proxy-export-format'
@@ -11,6 +11,11 @@ const FLAG_COUNTRIES = ['DE', 'NL', 'GB', 'US', 'SG', 'JP'] as const
 const CHECK_STEP_MS = 180
 
 const checkListeners = new Set<(event: ProxyCheckEvent) => void>()
+
+/** A sample library proxy, for a server route picked from the library. */
+export function previewSavedProxy(id: string): SavedProxyView | undefined {
+  return savedProxies.find(p => p.id === id)
+}
 
 let savedProxies: SavedProxyView[] = [
   {
@@ -128,6 +133,22 @@ async function copyPreviewText(text: string): Promise<void> {
   }
 }
 
+function probePreviewProxyProtocol(line: string): ProbeProxyProtocolResult {
+  const trimmed = line.trim()
+  const scheme = /^(http|socks5h?|socks):\/\//i.exec(trimmed)
+  if (scheme) {
+    return { result: scheme[1].toLowerCase() === 'http' ? 'http' : 'socks5', fromScheme: true }
+  }
+  const lower = trimmed.toLowerCase()
+  if (lower.includes('dead') || lower.includes('fail')) {
+    return { result: 'unreachable', why: 'proxyUnreachable', fromScheme: false }
+  }
+  if (lower.includes('http') || /:(8080|3128|8000|8888)(?:$|:)/.test(lower)) {
+    return { result: 'http', fromScheme: false }
+  }
+  return { result: 'socks5', fromScheme: false }
+}
+
 export function previewProxiesApi(
   later: <T>(value: T) => Promise<T>,
   bindOnProfile: (profileId: string, proxy: SavedProxyView) => Promise<ProfileDetail>,
@@ -183,6 +204,7 @@ export function previewProxiesApi(
       }
       return updated
     },
+    probeProxyProtocol: line => later(probePreviewProxyProtocol(line)),
     parseProxyList: (text, defaultKind) => later(parsePreviewLines(text, defaultKind)),
     async checkProxyList(text, defaultKind) {
       const parsed = parsePreviewLines(text, defaultKind)
@@ -238,5 +260,18 @@ export function previewProxiesApi(
       checkListeners.add(listener)
       return () => { checkListeners.delete(listener) }
     },
+  }
+}
+
+/** An entry hop as the core keeps it: a proxy of the list is copied in. */
+export function previewEntryViewOf(entry: EntryRouteInput): EntryRouteView {
+  if (entry.kind === 'saved') {
+    const saved = previewSavedProxy(entry.proxyId ?? '')
+    if (!saved) throw new CoreError({ kind: 'notFound', code: 'proxyNotFound', params: {} })
+    return { kind: saved.kind, endpoint: saved.endpoint, user: saved.user, hasPassword: saved.hasPassword }
+  }
+  return {
+    kind: entry.kind, endpoint: entry.endpoint, user: entry.user, hasPassword: Boolean(entry.password),
+    port: entry.port, serverId: entry.serverId,
   }
 }

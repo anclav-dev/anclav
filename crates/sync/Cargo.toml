@@ -8,6 +8,8 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+anclav-domain.workspace = true
+anclav-host-program.workspace = true
 # The guest agent turns on its `pure` feature (no C) for the guest's build.
 blake3 = { version = "=1.8.7", default-features = false, features = ["std"] }
 # FSEvents on the host, inotify in the guest.
@@ -21,6 +23,11 @@ thiserror.workspace = true
 # Names that differ only by case or Unicode form are one name on the Mac: full case
 # folding (Unicode 16) between canonical decompositions, as APFS compares them.
 caseless = "=0.2.2"
+# Git's objects from the guest are checked on the Mac: inflated and hashed
+# (SHA-1 or SHA-256 repositories), pure Rust for the guest's build too.
+flate2 = { version = "=1.1.11", default-features = false, features = ["rust_backend"] }
+sha1 = "=0.10.7"
+sha2 = "=0.10.9"
 unicode-normalization = "=0.1.25"
 
 [dev-dependencies]

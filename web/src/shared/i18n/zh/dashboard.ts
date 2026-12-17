@@ -2,7 +2,6 @@
    part of `../zh.ts`). */
 export const zhDashboard: Record<string, string> = {
   '{n} active|{n} active': '{n} 台运行中',
-  '{size} RAM': '{size} 内存',
   'Navigate': '导航',
   'profiles {size}': '配置 {size}',
   'images {size}': '镜像 {size}',
@@ -30,8 +29,7 @@ export const zhDashboard: Record<string, string> = {
   'Work': '工作',
   'Profile or folder': '配置或文件夹',
   "This computer's network": '此电脑网络',
-  'Device Identity': '设备身份',
-  'Isolated Browser': '隔离浏览器',
+  'Isolated Browser': '浏览器',
   'For OAuth login and web in the same network': '用于同一网络内的 OAuth 登录和网页访问',
   'Enabled': '已启用',
   'Unique per-VM hardware and OS identity instead of this computer':
@@ -51,7 +49,7 @@ export const zhDashboard: Record<string, string> = {
   'Presets': '预设',
   'AI Agent': 'AI 智能体',
   'Private Browser': '隐私浏览器',
-  'Isolated Browser, Device Identity, Vault': '隔离浏览器、设备身份、保险库',
+  'Browser, Device Identity, Vault': '浏览器、设备身份、保险库',
   'Clean Linux': '纯净 Linux',
   'Bare Debian 13 VM without agents or browser': '不含智能体和浏览器的纯净 Debian 13 虚拟机',
   'Customize modules': '自定义模块',
@@ -64,13 +62,9 @@ export const zhDashboard: Record<string, string> = {
   'Auto ({specs})': '自动（{specs}）',
   'Configure': '配置',
   'Enable to configure': '启用后可配置',
-  'Device Identity is off': '设备身份已关闭',
-  'Enable Device Identity': '启用设备身份',
   "Uses this VM's Linux OS and cores, with timezone and language from the exit":
     '使用此虚拟机的 Linux 系统和核心数，时区与语言跟随出口',
   'Proxy (HTTP / SOCKS5)': '代理 (HTTP / SOCKS5)',
-  'Paste a proxy URL or host:port:user:pass; saved automatically when you create the profile.':
-    '粘贴代理 URL 或 host:port:user:pass；创建配置文件时会自动保存。',
   'Choose a WireGuard .conf file': '选择 WireGuard .conf 文件',
   "Encrypts only this environment's files; key kept in this computer's secret store.":
     '仅加密此环境的文件；密钥保存在此电脑的密钥存储中。',

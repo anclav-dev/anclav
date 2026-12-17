@@ -7,7 +7,7 @@ use crate::device::Device;
 
 /// A stored profile with these harnesses, provider keys and endpoints.
 fn profile(harnesses: &[&str], providers: &[&str], endpoints: &serde_json::Value) -> Profile {
-    let device = Device::generate(&mut StdRng::seed_from_u64(1));
+    let device = Device::generate(&mut StdRng::seed_from_u64(1), "");
     let harnesses: serde_json::Map<_, _> = harnesses.iter().map(|h| ((*h).to_owned(), json!("1"))).collect();
     serde_json::from_value(json!({
         "id": "work",

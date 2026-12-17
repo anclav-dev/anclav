@@ -18,6 +18,23 @@ pub fn pinned(known_hosts: &Path) -> std::io::Result<Option<HostKey>> {
     Ok(text.lines().find_map(of_line))
 }
 
+/// Every key pinned in `known_hosts`, in order; empty before the first
+/// connection pinned one.
+pub fn pinned_all(known_hosts: &Path) -> std::io::Result<Vec<HostKey>> {
+    match std::fs::read_to_string(known_hosts) {
+        Ok(text) => Ok(text.lines().filter_map(of_line).collect()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(e),
+    }
+}
+
+/// A key's fingerprint as OpenSSH shows it: `SHA256:` and the digest of its
+/// wire form (`blob`) in unpadded base64.
+pub fn fingerprint(blob: &[u8]) -> String {
+    let digest = ring::digest::digest(&ring::digest::SHA256, blob);
+    format!("SHA256:{}", STANDARD_NO_PAD.encode(digest.as_ref()))
+}
+
 /// Reads the first valid non-comment `<host> <key-type> <base64>` entry from
 /// `known_hosts` and returns `<key-type> <base64>` (matching
 /// `anclav_domain::SshExit::host_key`); `None` before a host key is pinned.
@@ -52,10 +69,9 @@ fn of_line(line: &str) -> Option<HostKey> {
     let mut words = line.split_whitespace();
     let (_host, kind, blob) = (words.next()?, words.next()?, words.next()?);
     let blob = STANDARD.decode(blob).ok()?;
-    let digest = ring::digest::digest(&ring::digest::SHA256, &blob);
     Some(HostKey {
         kind: kind.to_owned(),
-        fingerprint: format!("SHA256:{}", STANDARD_NO_PAD.encode(digest.as_ref())),
+        fingerprint: fingerprint(&blob),
     })
 }
 
@@ -78,6 +94,10 @@ mod tests {
         );
         let dir = tempfile::tempdir().unwrap();
         assert!(pinned(&dir.path().join("none")).unwrap().is_none());
+        assert!(pinned_all(&dir.path().join("none")).unwrap().is_empty());
+        let two = dir.path().join("two");
+        std::fs::write(&two, format!("# c\n{line}\n{line}\n")).unwrap();
+        assert_eq!(pinned_all(&two).unwrap(), vec![key.clone(), key]);
     }
 
     #[test]

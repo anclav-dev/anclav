@@ -27,7 +27,19 @@ pub enum PersonaError {
     Screen(#[from] ScreenError),
     #[error(transparent)]
     Setting(#[from] SettingError),
+    /// The persona was made by a newer anclav: this one cannot show the same device.
+    #[error("the browser's device was made by a newer anclav (resolver {0}): update anclav")]
+    Resolver(u32),
 }
+
+/// What «Auto» resolves to is this build's resolver's, numbered. A persona
+/// keeps the number it was made with, so an update that changes what «Auto»
+/// gives (a new table, another draw, another salt) takes a new number and
+/// keeps the older ones' results for the personas that have them: sites that
+/// remember a profile never see its device change because the app was updated.
+/// «New fingerprint» takes the current one. One stored before numbers reads as
+/// 1: the results it has shown since.
+pub const PERSONA_RESOLVER: u32 = 1;
 
 /// Screens common on Linux desktops and laptops, most common first; the first is
 /// drawn most often. Linux shows them at a ratio of 1.
@@ -65,6 +77,8 @@ pub fn screens_of(os: BrowserOs) -> Vec<(u16, u16, f64)> {
 #[serde(try_from = "RawPersona")]
 #[allow(clippy::struct_excessive_bools, reason = "independent browser settings")]
 pub struct BrowserPersona {
+    /// The resolver «Auto» is resolved by ([`PERSONA_RESOLVER`]).
+    pub(super) resolver: u32,
     pub(super) width: u16,
     pub(super) height: u16,
     /// What the browser says it runs on; «Auto» is Linux, the machine's own.
@@ -105,6 +119,8 @@ pub struct BrowserPersona {
 #[derive(Deserialize)]
 #[allow(clippy::struct_excessive_bools, reason = "mirrors BrowserPersona fields")]
 struct RawPersona {
+    #[serde(default = "first_resolver")]
+    resolver: u32,
     width: u16,
     height: u16,
     seed: u64,
@@ -152,15 +168,23 @@ const fn on() -> bool {
     true
 }
 
+const fn first_resolver() -> u32 {
+    1
+}
+
 impl TryFrom<RawPersona> for BrowserPersona {
     type Error = PersonaError;
     fn try_from(r: RawPersona) -> Result<Self, PersonaError> {
+        if r.resolver == 0 || r.resolver > PERSONA_RESOLVER {
+            return Err(PersonaError::Resolver(r.resolver));
+        }
         let base = Self::on(
             r.os.custom().copied().unwrap_or_default(),
             (r.width, r.height),
             r.seed,
         )?;
         let mut p = Self {
+            resolver: r.resolver,
             os: r.os,
             languages: r.languages,
             timezone: r.timezone,
@@ -229,6 +253,7 @@ impl BrowserPersona {
             return Err(ScreenError(os));
         }
         Ok(Self {
+            resolver: PERSONA_RESOLVER,
             width: screen.0,
             height: screen.1,
             os: Setting::Auto,
@@ -268,6 +293,10 @@ impl BrowserPersona {
         self.renewed_for(crate::resources::Resources::default().cores, rng)
     }
 
+    /// The resolver this persona's «Auto» is resolved by.
+    pub const fn resolver(&self) -> u32 {
+        self.resolver
+    }
     pub const fn screen(&self) -> (u16, u16) {
         (self.width, self.height)
     }
@@ -343,3 +372,7 @@ impl BrowserPersona {
         &self.addons
     }
 }
+
+#[cfg(test)]
+#[path = "persona_resolver_tests.rs"]
+mod resolver_tests;

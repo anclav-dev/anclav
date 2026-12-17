@@ -1,5 +1,5 @@
 /* Settings → MCP: opt-in toggle, 4 client formats (Claude Code, OpenCode,
-   Claude Desktop, JSON) with shell-safe quoting, copy action, and 6-tool list. */
+   Claude Desktop, JSON) with shell-safe quoting, copy action, and 7-tool list. */
 import { strict as assert } from 'node:assert'
 import { afterEach, describe, it } from 'node:test'
 
@@ -54,14 +54,15 @@ describe('SettingsPage MCP section', () => {
 
     renderUi(h(SettingsPage))
 
-    const toggle = await screen.findByRole('switch', { name: 'Host MCP server' })
+    const toggle = await screen.findByRole('switch', { name: 'MCP server on this computer' })
     assert.equal(toggle.getAttribute('aria-checked'), 'false')
     assert.equal(screen.queryByRole('button', { name: 'Copy command' }), null)
     assert.equal(screen.queryByRole('button', { name: 'Copy config' }), null)
 
-    for (const tool of ['profiles', 'network', 'modules', 'folders', 'servers', 'system']) {
+    for (const tool of ['profiles', 'network', 'modules', 'folders', 'servers', 'system', 'browser']) {
       assert.ok(screen.getByText(tool), `expected tool badge ${tool}`)
     }
+    assert.ok(screen.getByText(/Seven compact tools.*browser is opt-in per profile/))
 
     await userClick(toggle)
     await waitFor(() => assert.deepEqual(calls, [true]))

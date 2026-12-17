@@ -134,7 +134,7 @@ describe('Wave 1A: 3 presets & compact sidebar', () => {
       ['overview', 'Overview'],
       ['browser', 'Browser'],
       ['vault', 'Vault'],
-      ['device', 'Identity'],
+      ['device', 'Device'],
       ['network', 'Network'],
       ['system', 'System'],
     ])
@@ -168,7 +168,7 @@ describe('Wave 1A: 3 presets & compact sidebar', () => {
     assert.ok(await screen.findByRole('button', { name: 'Add project' }))
     assert.equal(screen.queryByText('Quick editors'), null, 'Quick editors removed from ControlHub')
     assert.equal(screen.queryByText('Events'), null, 'Events moved off Overview')
-    assert.equal(screen.queryByText('Host build bridge'), null, 'Host build hidden when agents off')
+    assert.equal(screen.queryByText('Computer bridge'), null, 'Host build hidden when agents off')
 
     // Overview MachineRow has no duplicate Start/Stop/Restart buttons.
     const overviewView = renderUi(h(OverviewSection, { profile: cleanLinux }))
@@ -230,7 +230,7 @@ describe('Wave 1A: System & Providers tabs, deep links, and deduplication', () =
     api.listSnapshots = async () => []
     api.machineEvents = async () => [{ at: 1_765_000_000, kind: 'started', facts: { by: 'you' } }]
     api.harnesses = async () => ({ harnesses: [], providers: [], endpoints: [], claudeCode: null, variables: [] })
-    api.harnessAccounts = async () => []
+    api.harnessAccounts = async () => ({ stopped: false, accounts: [], unreadable: [] })
     api.journalRows = async () => ({
       running: false, reading: false, tunnel: false, settings: { on: false, keep: false }, rows: [],
     })
@@ -265,7 +265,7 @@ describe('Wave 1A: System & Providers tabs, deep links, and deduplication', () =
     assert.ok(screen.getByRole('tab', { name: 'Request journal' }))
   })
 
-  it('tucks Host build bridge inside Projects, hides EntryHop for Offline/Tor/WireGuard, and trims Dashboard KPIs to 3', async () => {
+  it('tucks «Computer bridge» inside Projects, hides EntryHop for Offline/Tor/WireGuard, and trims Dashboard KPIs to 3', async () => {
     const aiProfile = makeProfile({
       id: 'ai-1', agentsEnabled: true, location: 'local', exit: 'none', exitView: { kind: 'none', hasPassword: false },
     })
@@ -277,17 +277,15 @@ describe('Wave 1A: System & Providers tabs, deep links, and deduplication', () =
       mode: 'inherit', effective: { kind: 'off', hasPassword: false },
     })
 
-    // Overview has Host build bridge row inside Projects linking straight to Unified Profile Settings (`host-build`).
+    // Overview hides «Computer bridge» while it is redesigned as «Computer tools».
     function HostBuildHarness() {
       const [view, setView] = useState<ProfileView>('overview')
       return h(ProfilePage, { id: aiProfile.id, view, onView: setView, onDeleted: noop })
     }
     const page = renderUi(h(HostBuildHarness))
-    const hbLink = await screen.findByRole('button', { name: /Host build bridge/ })
-    assert.equal(screen.queryByText('Run builds on this computer'), null)
-    await userClick(hbLink)
-    assert.ok(await screen.findByText('Run builds on this computer'))
-    assert.equal(page.container.querySelector('[data-profile-settings]')?.getAttribute('data-profile-settings-section'), 'host-build')
+    await waitFor(() => assert.ok(page.container.querySelector('[data-control-hub-work]')))
+    assert.equal(screen.queryByRole('button', { name: /Computer bridge/ }), null)
+    assert.equal(screen.queryByText(/An agent in the machine can run programs of this computer/), null)
     page.unmount()
 
     // NetworkSection hides Advanced routing when exit is Offline, Tor, or WireGuard; shows collapsible for SOCKS5.

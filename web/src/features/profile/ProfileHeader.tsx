@@ -3,24 +3,29 @@
    update restart prompt) plus a quiet 1-line hardware/location subtitle.
    The profile name, status, primary CTA, workspace tools, and unified `⋯` menu
    live in the 40 px `ProfileTopBar` above. */
-import { LockIcon, ServerIcon } from 'lucide-react'
+import { LockIcon, ServerIcon, TriangleAlertIcon, XIcon } from 'lucide-react'
 
 import { CoreError, type ProfileDetail } from '~/shared/api'
 import { t } from '~/shared/i18n'
-import { hardwareLine } from '~/shared/profile-words'
+import { autoStopNoticeText, effectiveStopReason, hardwareLine } from '~/shared/profile-words'
 import { useProfileSummary } from '~/shared/profiles-store'
 import { ServerRestartBanner } from '~/shared/server-restart-banner'
 import { useServerRestartForProfile } from '~/shared/server-restarts-store'
 import { sizeWords } from '~/shared/size-words'
+import { dismissStopNotice, useStopNoticeDismissed } from '~/shared/stop-notice-store'
+import { Alert, AlertAction, AlertTitle } from '~/shared/ui/alert'
 import { Badge } from '~/shared/ui/badge'
-import { InlineButton } from '~/shared/ui/button'
+import { IconButton, InlineButton } from '~/shared/ui/button'
 import { Dot } from '~/shared/ui/dot'
 import { FailureNote } from '~/shared/ui/failure-note'
+import { StartButton } from '~/shared/ui/start-button'
 import { VisibleText } from '~/shared/ui/visible-text'
 
 import { ExitStatusNote } from './ProfileExitBanner'
 import { useEndingGuard } from './useEndingGuard'
 import { useMachine } from './useMachine'
+import { Hint } from '~/shared/ui/hint'
+import { clockText } from '~/shared/format'
 
 type ProfileHeaderProps = {
   profile: ProfileDetail
@@ -72,6 +77,9 @@ function ProfileHeaderInner({
   const summary = useProfileSummary(p.id)
   const serverRestart = useServerRestartForProfile(p.id)
   const live = summary ?? p
+  const stopReason = view.shown === 'stopped' ? effectiveStopReason(live) : undefined
+  const stopNoticeDismissed = useStopNoticeDismissed(p.id)
+  const autoStopAlert = Boolean(stopReason && !stopNoticeDismissed)
   const imageOlder = live.imageOlder === true && view.shown === 'running'
   const exitAlert = view.shown === 'running' && Boolean(live.exitDown || live.pinMismatch)
   const failedAlert = p.state === 'failed' && Boolean(p.error)
@@ -80,7 +88,7 @@ function ProfileHeaderInner({
   const hostFullAlert = p.location === 'local' && p.hostBuildMode === 'full'
   const unreachableAlert = live.reach === 'unreachable' && live.unreachableSince !== undefined
   const hasAlerts = Boolean(
-    serverRestart || exitAlert || failedAlert || staleAlert || updateAlert || hostFullAlert || unreachableAlert,
+    autoStopAlert || serverRestart || exitAlert || failedAlert || staleAlert || updateAlert || hostFullAlert || unreachableAlert,
   )
 
   if (alertsOnly && !hasAlerts) {
@@ -91,6 +99,7 @@ function ProfileHeaderInner({
     <header data-profile-alerts className="flex flex-col gap-2">
       {!alertsOnly ? (
         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground tabular-nums">
+          <Hint align="start" text={t('User and name inside the machine, its processor, memory and disk')}>
           <p className="min-w-0 truncate">
             <span className="font-mono text-foreground/80">
               <VisibleText text={`${p.device.user}@${p.device.hostname}`} />
@@ -100,11 +109,14 @@ function ProfileHeaderInner({
             {' · '}
             {t('{size} disk', { size: sizeWords(p.resources.diskMib) })}
           </p>
+          </Hint>
           {p.encrypted ? (
-            <Badge variant="quiet" className="gap-1 text-2xs sm:text-2xs">
-              <LockIcon aria-hidden className="size-3" />
-              {t('Encrypted')}
-            </Badge>
+            <Hint text={t('Its files are encrypted; the key stays on this computer')}>
+              <Badge variant="quiet" className="gap-1 text-2xs sm:text-2xs">
+                <LockIcon aria-hidden className="size-3" />
+                {t('Encrypted')}
+              </Badge>
+            </Hint>
           ) : null}
           <ServerStatusBadges
             location={p.location}
@@ -117,13 +129,32 @@ function ProfileHeaderInner({
       ) : (hostFullAlert || unreachableAlert) ? (
         <div className="flex flex-wrap items-center gap-2 text-xs">
           {hostFullAlert ? (
-            <Badge variant="warning" className="gap-1.5">
-              <Dot tone="attention" />
-              {t('Host access: Full')}
-            </Badge>
+            <Hint text={t('What agents run on this computer has full access to it')}>
+              <Badge variant="warning" className="gap-1.5">
+                <Dot tone="attention" />
+                {t('Computer bridge: unrestricted')}
+              </Badge>
+            </Hint>
           ) : null}
           {unreachableAlert ? <ReachBadge reach={live.reach} unreachableSince={live.unreachableSince} /> : null}
         </div>
+      ) : null}
+      {autoStopAlert && stopReason ? (
+        <Alert variant="warning" data-auto-stop-notice>
+          <TriangleAlertIcon aria-hidden />
+          <AlertTitle>{autoStopNoticeText(stopReason, live.stopBatteryPercent)}</AlertTitle>
+          <AlertAction>
+            <StartButton size="xs" variant="outline" busy={view.busy} disabled={view.busy} onClick={machine.act} />
+            <IconButton
+              size="icon-xs"
+              label={t('Dismiss notice')}
+              hint={t('Hide this notice')}
+              onClick={() => dismissStopNotice(p.id)}
+            >
+              <XIcon aria-hidden />
+            </IconButton>
+          </AlertAction>
+        </Alert>
       ) : null}
       {serverRestart ? <ServerRestartBanner notice={serverRestart} /> : null}
       {view.shown === 'running' ? (
@@ -159,16 +190,20 @@ function ServerStatusBadges({ location, serverName, reach, unreachableSince, hos
   return (
     <>
       {location === 'local' && hostBuildMode === 'full' ? (
-        <Badge variant="warning" className="gap-1.5">
-          <Dot tone="attention" />
-          {t('Host access: Full')}
-        </Badge>
+        <Hint text={t('What agents run on this computer has full access to it')}>
+          <Badge variant="warning" className="gap-1.5">
+            <Dot tone="attention" />
+            {t('Computer bridge: unrestricted')}
+          </Badge>
+        </Hint>
       ) : null}
       {location === 'server' && serverName ? (
+        <Hint text={t('This machine runs on your server, not on this computer')}>
         <Badge variant="quiet" className="gap-1.5 text-muted-foreground">
           <ServerIcon aria-hidden className="size-3" />
           <VisibleText text={t('On {server}', { server: serverName })} />
         </Badge>
+        </Hint>
       ) : null}
       <ReachBadge reach={reach} unreachableSince={unreachableSince} />
     </>
@@ -182,17 +217,19 @@ function ReachBadge({ reach, unreachableSince }: { reach?: 'connected' | 'unreac
       <Badge variant="quiet" className="gap-1.5">
         <Dot tone="attention" />
         {t('Server not reachable since {time}: the machine keeps running', {
-          time: new Date(unreachableSince * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          time: clockText(unreachableSince * 1000),
         })}
       </Badge>
     )
   }
   if (reach === 'connected') {
     return (
-      <Badge variant="quiet" className="gap-1.5">
-        <Dot tone="ok" />
-        {t('Connected')}
-      </Badge>
+      <Hint text={t('anclav reaches the server this machine runs on')}>
+        <Badge variant="quiet" className="gap-1.5">
+          <Dot tone="ok" />
+          {t('Connected')}
+        </Badge>
+      </Hint>
     )
   }
   return null
@@ -203,10 +240,12 @@ function ReachBadge({ reach, unreachableSince }: { reach?: 'connected' | 'unreac
 function UpdateNote({ newImage, busy, onRestart }: { newImage: boolean; busy: boolean; onRestart: () => void }) {
   return (
     <p className="flex flex-wrap items-center gap-x-2 text-xs text-warning-foreground">
-      {newImage ? t('A machine update is available: restart it.') : t('Started by an older version of anclav.')}
-      <InlineButton disabled={busy} onClick={onRestart}>
-        {t('Restart now')}
-      </InlineButton>
+      {newImage ? t('A machine update is available.') : t('Started by an older version of anclav.')}
+      <Hint wrap text={newImage ? t('Restart to run the newer machine version') : t('Restart under this version of anclav')}>
+        <InlineButton disabled={busy} onClick={onRestart}>
+          {t('Restart now')}
+        </InlineButton>
+      </Hint>
     </p>
   )
 }

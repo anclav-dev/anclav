@@ -9,7 +9,7 @@ import { lazy, Suspense, type ComponentType } from 'react'
 import type { TerminalSettings } from '~/shared/api'
 import { t } from '~/shared/i18n'
 import { cn } from '~/shared/lib/cn'
-import { Skeleton } from '~/shared/ui/skeleton'
+import { TerminalLinesSkeleton } from '~/shared/ui/surface-skeletons'
 
 import { previewHeight } from './preview-sample'
 import { TerminalFrame } from './TerminalFrame'
@@ -24,12 +24,8 @@ export function TerminalPreview({ settings, className }: { settings: TerminalSet
   return (
     <TerminalFrame theme={settings.theme} className={cn('shrink-0 overflow-x-auto', className)}>
       <Suspense fallback={
-        <div className="flex flex-col gap-2" style={{ height: previewHeight(settings) }} aria-busy="true"
-          aria-label={t('Loading the preview')}>
-          <Skeleton className="h-3 w-2/5" />
-          <Skeleton className="h-3 w-3/5" />
-          <Skeleton className="h-3 w-1/2" />
-        </div>}>
+        <TerminalLinesSkeleton lines={3} style={{ height: previewHeight(settings) }} label={t('Loading the preview')} className="p-0" />
+      }>
         <PreviewScreen settings={settings} />
       </Suspense>
     </TerminalFrame>

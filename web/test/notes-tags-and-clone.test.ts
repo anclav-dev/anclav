@@ -170,6 +170,13 @@ describe('profile notes & tags UI', () => {
   })
 })
 
+/** «Clone» stays off until the agents' accounts are known. */
+async function enabledClone(): Promise<HTMLButtonElement> {
+  const button = screen.getByRole('button', { name: 'Clone' }) as HTMLButtonElement
+  await waitFor(() => assert.equal(button.disabled, false))
+  return button
+}
+
 describe('1-click profile clone dialog', () => {
   it('computes cloneability and menu labels for stopped, running, and remote profiles', () => {
     assert.equal(isProfileCloneable({ state: 'stopped', location: 'local' }), true)
@@ -203,7 +210,7 @@ describe('1-click profile clone dialog', () => {
       const input = (await screen.findByRole('textbox')) as HTMLInputElement
       assert.equal(input.value, 'Work copy')
 
-      await userClick(screen.getByRole('button', { name: 'Clone' }))
+      await userClick(await enabledClone())
       await waitFor(() => assert.equal(calls.length, 1))
       assert.deepEqual(calls[0], ['work', 'Work copy'])
       assert.equal(clonedOut.length, 1)
@@ -240,7 +247,7 @@ describe('1-click profile clone dialog', () => {
       assert.equal(input.value, `${'a'.repeat(59)} copy`)
       assert.equal(input.maxLength, 64)
 
-      await userClick(screen.getByRole('button', { name: 'Clone' }))
+      await userClick(await enabledClone())
       const beforeList = listCalls
       view.unmount()
 

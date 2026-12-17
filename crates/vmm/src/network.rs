@@ -6,24 +6,24 @@ use std::os::unix::net::UnixStream;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::sync::atomic::AtomicU64;
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use zeroize::Zeroizing;
 
 use anclav_domain::{
     Credentials, Endpoint, EntryConfig, EntryRoute, Exit, ExitAddress, ExitPin, ExitSecrets, Fault, Proxy,
-    ProxyKind, ProxyNames, PublicExit, SshExit, WireGuard, watched_hosts,
+    ProxyKind, ProxyNames, PublicExit, WireGuard, watched_hosts,
 };
 use anclav_guest_protocol::BootMode;
 use anclav_net::Why;
 use anclav_vmm_protocol::{NET_LOG, NetworkEntrySpec, VmSpec};
 
+use crate::network_ssh::ssh_exit;
+pub use crate::network_ssh::{exit_guard, stop_exit};
 use crate::status::StatusBoard;
 
 static LOG: OnceLock<anclav_net::LogFlush> = OnceLock::new();
-static SSH_TUNNEL: OnceLock<Mutex<Option<anclav_net::SshTunnel>>> = OnceLock::new();
 /// The guest is going away and libkrun ends the process with it: the log gets this
 /// long to be written out.
 const FLUSH_TIMEOUT: Duration = Duration::from_millis(200);
@@ -33,34 +33,6 @@ pub fn flush_log() {
     if let Some(f) = LOG.get() {
         f.flush(FLUSH_TIMEOUT);
     }
-}
-
-fn ssh_tunnel_slot() -> &'static Mutex<Option<anclav_net::SshTunnel>> {
-    SSH_TUNNEL.get_or_init(|| Mutex::new(None))
-}
-
-/// Stops any active host-side SSH exit tunnel and removes its PID/work files.
-pub fn stop_exit() {
-    if let Some(slot) = SSH_TUNNEL.get()
-        && let Some(mut tunnel) = slot.lock().unwrap_or_else(PoisonError::into_inner).take()
-    {
-        tunnel.stop();
-    }
-}
-
-/// Drop guard that ensures any started SSH exit tunnel is torn down on early VMM exit.
-#[derive(Debug)]
-pub struct ExitGuard;
-
-impl Drop for ExitGuard {
-    fn drop(&mut self) {
-        stop_exit();
-    }
-}
-
-/// Returns a guard that stops any active SSH exit tunnel when dropped.
-pub const fn exit_guard() -> ExitGuard {
-    ExitGuard
 }
 
 fn proxy(p: &Proxy) -> Result<anclav_net::Proxy> {
@@ -92,36 +64,7 @@ fn wireguard(w: &WireGuard) -> Result<anclav_net::WgConfig> {
     )?)
 }
 
-fn ssh_exit(ssh: &SshExit, run_dir: &Path) -> Result<anclav_net::Proxy> {
-    let pid_file = run_dir.join(anclav_net::SSH_EXIT_PID_FILE);
-    anclav_net::reap_orphan_ssh_tunnel(&pid_file);
-    let cfg = anclav_net::SshTunnelConfig {
-        host: ssh.host.clone(),
-        port: ssh.port,
-        user: ssh.user.clone(),
-        known_hosts_line: ssh.known_hosts_line(),
-        private_key: Zeroizing::new(ssh.private_key.clone()),
-        passphrase: ssh.passphrase.clone().map(Zeroizing::new),
-    };
-    let tunnel =
-        anclav_net::SshTunnel::start(run_dir, &cfg, Some(&pid_file)).context("start SSH exit tunnel")?;
-    let local_port = tunnel.local_port();
-    let names = match ssh.names {
-        ProxyNames::Proxy => anclav_net::Names::Proxy,
-        ProxyNames::Host => anclav_net::Names::Host,
-    };
-    let proxy = anclav_net::Proxy::new("127.0.0.1", local_port, None)?.names(names);
-    let prev = ssh_tunnel_slot()
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .replace(tunnel);
-    if let Some(mut old) = prev {
-        old.stop();
-    }
-    Ok(proxy)
-}
-
-fn exit(e: &Exit, run_dir: &Path) -> Result<anclav_net::Exit> {
+fn exit(e: &Exit, run_dir: &Path, link: bool) -> Result<anclav_net::Exit> {
     Ok(match e {
         Exit::None => anclav_net::Exit::None,
         Exit::System => anclav_net::Exit::System,
@@ -133,7 +76,7 @@ fn exit(e: &Exit, run_dir: &Path) -> Result<anclav_net::Exit> {
             cache_dir: run_dir.join("tor-cache"),
             bridges: cfg.bridges.clone(),
         })),
-        Exit::Ssh(ssh) => anclav_net::Exit::Socks5(ssh_exit(ssh, run_dir)?),
+        Exit::Ssh(ssh) => anclav_net::Exit::Ssh(ssh_exit(ssh, run_dir, link)?),
     })
 }
 
@@ -167,7 +110,10 @@ fn entry(spec: &NetworkEntrySpec, secrets: ExitSecrets) -> Result<anclav_net::En
             });
             anclav_net::Entry::tor(*port, auth)?
         }
-        NetworkEntrySpec::UnixSocks5 { path } => anclav_net::Entry::UnixSocks5(path.clone()),
+        NetworkEntrySpec::UnixSocks5 { path, server } => anclav_net::Entry::UnixSocks5 {
+            socket: path.clone(),
+            server: server.clone(),
+        },
         NetworkEntrySpec::WireGuard(w) => {
             let EntryConfig::WireGuard(joined) = EntryRoute::WireGuard(w.clone()).join(secrets)? else {
                 unreachable!("wireguard entry route joins to WireGuard");
@@ -203,14 +149,14 @@ pub fn config(
     let whole = spec.network.exit.clone().join(secrets)?;
     let entry = entry(&spec.network.entry, entry_secrets)?;
     Ok(anclav_net::Config {
-        exit: exit(&whole, run_dir)?,
+        exit: exit(&whole, run_dir, spec.network.exit_link)?,
         entry,
         guest_mac: spec.mac,
         guest: a.address,
         prefix_len: a.prefix_len,
         gateway: a.gateway,
         dns: a.dns,
-        log: run_dir.join(NET_LOG),
+        log: spec.records_in(run_dir).join(NET_LOG),
         log_keep_days: spec.network.log_keep_days,
         local,
         // A provisioning boot runs nothing of the person's and powers off: no lookup.
@@ -313,6 +259,19 @@ fn test_upstream(net: anclav_net::Journal, run_dir: &Path) -> Result<anclav_net:
     }
 }
 
+/// The VM tests' build only: the location services those tests serve on this
+/// computer are trusted too, their certificates in the data directory
+/// (`test-locate-ca.pem`).
+#[cfg(feature = "test-hooks")]
+fn test_locate(net: &mut anclav_net::Network, run_dir: &Path) {
+    let Some(home) = run_dir.parent().and_then(Path::parent) else {
+        return;
+    };
+    if let Ok(pem) = std::fs::read_to_string(home.join("test-locate-ca.pem")) {
+        net.with_test_locate_ca_pem(&pem);
+    }
+}
+
 /// The servers of the host's side the endpoints open, each at its one address
 /// and port (ADR 0016).
 pub fn local_routes(endpoints: &[Endpoint]) -> Vec<anclav_net::LocalRoute> {
@@ -345,6 +304,7 @@ fn address(found: &anclav_net::Location) -> ExitAddress {
         Ok(l) => ExitAddress::Found {
             ip: l.ip,
             country: l.country.clone(),
+            city: l.city.clone(),
             timezone: l.timezone.clone(),
             coords: l.coords,
         },
@@ -362,10 +322,15 @@ fn address(found: &anclav_net::Location) -> ExitAddress {
 pub fn start(
     nic: UnixStream,
     cfg: &anclav_net::Config,
+    run_dir: &Path,
     board: &Arc<StatusBoard>,
     book: &Arc<crate::activity::Book>,
 ) -> Result<NetAsks> {
     let mut net = anclav_net::Network::new(nic, cfg).context("set up the network")?;
+    #[cfg(feature = "test-hooks")]
+    test_locate(&mut net, run_dir);
+    #[cfg(not(feature = "test-hooks"))]
+    let _ = run_dir;
     if let Some(f) = net.log_flusher() {
         let _ = LOG.set(f);
     }
@@ -391,7 +356,7 @@ pub fn start(
                 Ok(Err(e)) => format!("network stopped: {e}"),
                 Err(_) => "network stopped: it panicked".to_owned(),
             };
-            eprintln!("anclav-vmm: {why}");
+            crate::diag::diag!("{why}");
             board.fail(Fault::NetworkStopped, &why);
         })
         .context("start the network thread")?;

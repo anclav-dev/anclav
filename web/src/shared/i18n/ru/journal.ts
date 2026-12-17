@@ -34,7 +34,7 @@ export const ruJournal: Record<string, string> = {
   'Turn on': 'Включить',
   'On the next start, the machine trusts a local per-boot CA on this computer to inspect TLS traffic to model API hosts. Traffic stays local and can be turned off anytime.':
     'При следующем запуске машина начнёт доверять локальному сертификату УЦ на один запуск на этом компьютере для просмотра TLS-трафика к хостам API моделей. Трафик остаётся локальным, функцию можно отключить в любой момент.',
-  'Restart the machine to apply': 'Перезапустите машину, чтобы применить',
+  'Reading starts when the machine starts again': 'Чтение начнётся, когда машина запустится снова',
   'Done': 'Готово',
   'Cut off': 'Оборван',
   'WebSocket': 'WebSocket',

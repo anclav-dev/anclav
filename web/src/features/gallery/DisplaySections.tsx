@@ -5,12 +5,11 @@ import { Badge } from '~/shared/ui/badge'
 import { Button } from '~/shared/ui/button'
 import { Dot } from '~/shared/ui/dot'
 import { ListRow, ListRowButton } from '~/shared/ui/list-row'
-import { LiveArea } from '~/shared/ui/live-area'
-import { LiveBars } from '~/shared/ui/live-bars'
+import { TimeChart } from '~/shared/ui/time-chart'
 import { Panel, PanelHeader } from '~/shared/ui/panel'
 import { SidebarHeaderIconButton, SidebarListHeader, SidebarMenuButton } from '~/shared/ui/sidebar'
 import { SecretText } from '~/shared/ui/secret-text'
-import { RowsSkeleton, Skeleton } from '~/shared/ui/skeleton'
+import { RowsSkeleton, SettingsGroupSkeleton, Skeleton, StatStripSkeleton } from '~/shared/ui/skeleton'
 import { SortHead } from '~/shared/ui/sort-head'
 import { Spinner } from '~/shared/ui/spinner'
 
@@ -60,6 +59,12 @@ export function LoadingSection() {
       </Specimen>
       <Specimen label="rows">
         <RowsSkeleton rows={3} className="w-60" />
+      </Specimen>
+      <Specimen label="stat strip">
+        <StatStripSkeleton cols={3} className="w-full max-w-xl" />
+      </Specimen>
+      <Specimen label="settings group">
+        <SettingsGroupSkeleton rows={2} title description control="select" className="w-full max-w-xl" />
       </Specimen>
     </Section>
   )
@@ -176,6 +181,9 @@ function StatusIcon({ tone }: { tone: 'ok' | 'attention' }) {
 }
 
 const LIVE = [0.12, 0.3, 0.22, 0.48, 0.35, 0.6, 0.41, 0.18, 0.05, 0, 0.27, 0.52].map((share, i) => ({ seq: i, share }))
+/** A fixed moment, so the gallery draws the same every time. */
+const TIMED_NOW = 1_700_000_300_000
+const TIMED = Array.from({ length: 240 }, (_, i) => ({ at: TIMED_NOW - (240 - i) * 1000, value: LIVE[i % LIVE.length].share }))
 
 export function LiveSection() {
   const [sort, setSort] = useState<{ key: string; direction: 'asc' | 'desc' }>({ key: 'cpu', direction: 'desc' })
@@ -185,16 +193,11 @@ export function LiveSection() {
   )
   return (
     <Section title="Live charts and sort heads">
-      <Specimen label="live bars md (filling)">
-        <LiveBars bars={LIVE} slots={20} label="Processor over the last minute" className="w-60" />
+      <Specimen label="time chart (last 5 minutes, max per column)">
+        <TimeChart points={TIMED} now={TIMED_NOW} label="Processor over the last 5 minutes" className="w-60" />
       </Specimen>
-      <Specimen label="live area (low load, scaled to it)">
-        <LiveArea points={LIVE.map(b => ({ seq: b.seq, value: b.share / 10 }))} slots={60} floor={0.05}
-          scaleLabel={top => `up to ${Math.round(top * 100)} %`} label="Processor over the last minute" className="w-60" />
-      </Specimen>
-      <Specimen label="live bars sm">
-        <LiveBars size="sm" bars={LIVE} slots={20} label="Processor" className="w-12" />
-        <LiveBars size="sm" bars={[]} slots={20} label="Nothing yet" className="w-12" />
+      <Specimen label="time chart, nothing yet">
+        <TimeChart points={[]} now={TIMED_NOW} label="Nothing yet" className="w-60" />
       </Specimen>
       <Specimen label="sort heads">
         <div className="grid w-80 grid-cols-3 gap-3">

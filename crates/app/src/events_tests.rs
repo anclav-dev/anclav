@@ -21,8 +21,8 @@ impl EventLog for &FakeLog {
     fn read(&self, id: &ProfileId) -> PortResult<Vec<MachineEvent>> {
         Ok(self.files.borrow().get(id).cloned().unwrap_or_default())
     }
-    fn write(&self, id: &ProfileId, events: &[MachineEvent]) -> PortResult<()> {
-        self.files.borrow_mut().insert(id.clone(), events.to_vec());
+    fn update(&self, id: &ProfileId, change: &mut dyn FnMut(&mut Vec<MachineEvent>)) -> PortResult<()> {
+        change(self.files.borrow_mut().entry(id.clone()).or_default());
         Ok(())
     }
 }
@@ -168,7 +168,15 @@ fn the_exit_the_browser_and_memory_while_it_runs() {
     let log = FakeLog::default();
     let j = EventJournal::new(&log);
     j.look(&id(), &up(Up::default()), false, false).unwrap();
-    let browser = |run| Some(BrowserStatus::Running { opened: 0, run });
+    let browser = |run| {
+        Some(BrowserStatus::Running {
+            opened: 0,
+            run,
+            limited: false,
+            dialog: false,
+            tabs: 0,
+        })
+    };
     let steps = [
         Up {
             down: Some("refused"),

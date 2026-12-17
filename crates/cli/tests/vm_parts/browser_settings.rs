@@ -163,11 +163,12 @@ fn settings_reach_the_page(first: &serde_json::Value) {
     );
     assert_eq!(first["voices"], 0, "no voices of speech-dispatcher: {first}");
     assert_eq!(first["dark"], false, "light, as chosen: {first}");
-    let (vendor, renderer) = anclav_domain::WEBGL_PAIRS[0];
-    assert_eq!(
-        first["renderer"],
-        format!("{vendor} / {renderer}"),
-        "the one real pair: {first}"
+    // The persona's pair, drawn from those of real Linux machines.
+    assert!(
+        anclav_domain::WEBGL_PAIRS
+            .iter()
+            .any(|(vendor, renderer)| first["renderer"] == format!("{vendor} / {renderer}")),
+        "a real pair: {first}"
     );
     assert_eq!(first["cookie"], "", "{first}");
 }

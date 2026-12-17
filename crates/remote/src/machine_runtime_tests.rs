@@ -4,88 +4,16 @@ use std::num::NonZeroU16;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use anclav_app::{
-    AdapterError, BaseImage, BootMode, BootPlan, CpuSpoofUnsupported, MachineRuntime, MachineState,
-    ProfileLock, ProfileStore, SecretVault, ServerStore, ServerVault, UnreadableProfile,
-};
+use anclav_app::{BaseImage, BootMode, BootPlan, CpuIdentityUnsupported, MachineRuntime};
 use anclav_domain::{
-    Device, Exit, KeyName, Location, Profile, ProfileId, ProfileSecrets, Server, ServerFacts, ServerHealth,
-    ServerHost, ServerId, ServerKey, ServerName, ServerSecrets, ServerUser, VaultId,
+    Device, Exit, KeyName, Location, Profile, Server, ServerFacts, ServerHealth, ServerHost, ServerId,
+    ServerKey, ServerName, ServerUser,
 };
 use anclav_vmm_client::spec;
 use rand::SeedableRng;
 
-use super::RemoteMachines;
+use super::fakes::{EmptyVault, OneProfile, OneServer, TestMachines};
 use crate::SshRemote;
-
-type PortResult<T> = Result<T, AdapterError>;
-
-struct OneProfile(Profile);
-impl ProfileStore for OneProfile {
-    fn list(&self) -> PortResult<Vec<Profile>> {
-        Ok(vec![self.0.clone()])
-    }
-    fn unreadable(&self) -> PortResult<Vec<UnreadableProfile>> {
-        Ok(Vec::new())
-    }
-    fn load(&self, id: &ProfileId) -> PortResult<Option<Profile>> {
-        Ok((id == &self.0.id).then(|| self.0.clone()))
-    }
-    fn save(&self, _: &Profile) -> PortResult<()> {
-        unreachable!()
-    }
-    fn create(&self, _: &Profile) -> PortResult<bool> {
-        unreachable!()
-    }
-    fn lock(&self, _: &ProfileId) -> PortResult<ProfileLock> {
-        Ok(ProfileLock::new(()))
-    }
-    fn delete(&self, _: &ProfileId) -> PortResult<()> {
-        unreachable!()
-    }
-    fn state(&self, _: &ProfileId) -> PortResult<MachineState> {
-        Ok(MachineState::default())
-    }
-    fn set_state(&self, _: &ProfileId, _: &MachineState) -> PortResult<()> {
-        Ok(())
-    }
-}
-
-struct OneServer(Server);
-impl ServerStore for OneServer {
-    fn list(&self) -> PortResult<Vec<Server>> {
-        Ok(vec![self.0.clone()])
-    }
-    fn save(&self, _: &Server) -> PortResult<()> {
-        unreachable!()
-    }
-    fn delete(&self, _: &ServerId) -> PortResult<()> {
-        unreachable!()
-    }
-}
-
-struct EmptyVault;
-impl ServerVault for EmptyVault {
-    fn get(&self, _: &ServerId) -> PortResult<ServerSecrets> {
-        Ok(ServerSecrets::default())
-    }
-    fn set(&self, _: &ServerId, _: &ServerSecrets) -> PortResult<()> {
-        unreachable!()
-    }
-}
-impl SecretVault for EmptyVault {
-    fn get(&self, _: &VaultId) -> PortResult<ProfileSecrets> {
-        Ok(ProfileSecrets::default())
-    }
-    fn set(&self, _: &VaultId, _: &ProfileSecrets) -> PortResult<()> {
-        unreachable!()
-    }
-    fn keys(&self) -> PortResult<Vec<VaultId>> {
-        Ok(Vec::new())
-    }
-}
-
-type TestMachines = RemoteMachines<OneProfile, OneServer, EmptyVault>;
 
 fn server_with_health(machine: &str, kernel: &str) -> Server {
     let mut server = Server::new(
@@ -107,7 +35,7 @@ fn server_with_health(machine: &str, kernel: &str) -> Server {
 }
 
 fn remote_profile(sid: &ServerId, persona_enabled: bool) -> Profile {
-    let device = Device::generate(&mut rand::rngs::StdRng::seed_from_u64(99));
+    let device = Device::generate(&mut rand::rngs::StdRng::seed_from_u64(99), "");
     let mut profile: Profile = serde_json::from_value(serde_json::json!({
         "id": "work", "name": "Work", "device": device,
         "resources": anclav_domain::Resources::default(), "device_revision": 1,
@@ -147,7 +75,7 @@ fn start_rejects_persona_on_lts_or_x86_64_servers_before_ssh() {
         let dir = tempfile::Builder::new().tempdir_in("/tmp").unwrap();
         let run = dir.path().join("r");
         let server = server_with_health(machine, kernel);
-        assert!(!server.health.supports_cpu_spoof());
+        assert!(!server.health.supports_cpu_identity());
         let profile = remote_profile(&server.id, true);
         let plan = sample_plan(&profile);
         let id = profile.id.clone();
@@ -161,8 +89,8 @@ fn start_rejects_persona_on_lts_or_x86_64_servers_before_ssh() {
 
         let err = machines.start(&id, &plan).unwrap_err();
         let typed = err
-            .downcast_ref::<CpuSpoofUnsupported>()
-            .expect("must return typed CpuSpoofUnsupported");
+            .downcast_ref::<CpuIdentityUnsupported>()
+            .expect("must return typed CpuIdentityUnsupported");
         assert_eq!(typed.server, "linux-box");
         assert!(typed.to_string().contains("6.15"), "{typed}");
     }
@@ -185,15 +113,15 @@ fn check_start_allowed_permits_arm64_6_15_with_persona_and_lts_without_persona()
     assert_eq!(spec.id_caps, None);
 
     let modern_arm64 = server_with_health("aarch64", "6.15.2-arm64");
-    assert!(modern_arm64.health.supports_cpu_spoof());
+    assert!(modern_arm64.health.supports_cpu_identity());
     let with_persona = remote_profile(&modern_arm64.id, true);
     assert!(TestMachines::check_start_allowed(&with_persona.id, &with_persona, &modern_arm64).is_ok());
 
-    let spoof_plan = sample_plan(&with_persona);
-    let spoof_spec = spec::vm_spec(&spoof_plan, Vec::new());
-    assert_eq!(spoof_spec.midr, Some(with_persona.device.cpu.midr()));
+    let identity_plan = sample_plan(&with_persona);
+    let identity_spec = spec::vm_spec(&identity_plan, Vec::new());
+    assert_eq!(identity_spec.midr, Some(with_persona.device.cpu.midr()));
     assert_eq!(
-        spoof_spec.id_caps,
+        identity_spec.id_caps,
         Some(with_persona.device.cpu.features_model().caps.as_array())
     );
 }

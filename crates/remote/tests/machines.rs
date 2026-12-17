@@ -13,6 +13,8 @@
 mod browser_tests;
 #[path = "support/machines_crypt.rs"]
 mod crypt_tests;
+#[path = "support/machines_direct.rs"]
+mod direct_tests;
 mod support;
 #[path = "support/machines_sync.rs"]
 mod sync_tests;
@@ -64,6 +66,7 @@ case $cmd in
          IFS= read -r spec; printf '%s' "$spec" > "$R/offered.json"
          mkfifo -m 600 "$R/secrets"; echo active > "$R/state"; cat > "$R/secrets"; rm -f "$R/secrets"
          i=0; while [ ! -S "$R/control.sock" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done ;;
+  start-direct) IFS= read -r spec; printf '%s' "$spec" > "$R/offered.json"; echo active > "$R/state" ;;
   stop) echo inactive > "$R/state"; rm -f "$M" ;;
   forget) [ -f "$M" ] && { echo "mounted" >&2; exit 1; }; rm -rf "$P" "$C" "$R" ;;
   disk) locked && { echo "locked" >&2; exit 1; }
@@ -98,6 +101,8 @@ fn status(phase: Phase) -> VmStatus {
         memory_given_back: 0,
         ports: vec![],
         idle: None,
+        browser_tabs: 0,
+        browser_unused_ms: None,
     }
 }
 
@@ -190,6 +195,7 @@ struct Fixture {
     secrets: Arc<Mutex<HashMap<VaultId, ProfileSecrets>>>,
     image: BaseImage,
     profile: Profile,
+    server_secrets: ServerSecrets,
 }
 
 fn fixture() -> Fixture {
@@ -224,13 +230,18 @@ fn fixture_with(encrypted: bool, disk_key: Option<&str>) -> Fixture {
         ServerKey::Keychain(key.public.clone()),
     );
     server.folder = Some(RemoteFolder::try_from(data.to_str().unwrap()).unwrap());
-    let device = Device::generate(&mut rand::rngs::StdRng::seed_from_u64(7));
+    let device = Device::generate(&mut rand::rngs::StdRng::seed_from_u64(7), "");
     let mut profile: Profile = serde_json::from_value(serde_json::json!({
         "id": "work", "name": "Work", "device": device,
         "resources": anclav_domain::Resources::default(), "device_revision": 1,
     }))
     .unwrap();
     profile.location = Location::Server(server.id.clone());
+    // This "server" (the Mac's own sshd) is never checked, so it cannot give a
+    // machine a custom CPU identity: a profile there boots without the device
+    // identity (one that asks for it is refused at start, `CpuIdentityUnsupported`).
+    // Spelled out, as a stored profile without the field means it is on.
+    profile.persona_enabled = false;
     profile.encrypted = encrypted;
     let secrets = Arc::new(Mutex::new(HashMap::new()));
     if encrypted {
@@ -246,15 +257,16 @@ fn fixture_with(encrypted: bool, disk_key: Option<&str>) -> Fixture {
         }
         profile.vault_id = Some(vid);
     }
+    let server_secrets = ServerSecrets {
+        key: Some(key.private),
+        ..ServerSecrets::default()
+    };
     let machines = RemoteMachines::new(
         remote.clone(),
         Profiles(profile.clone()),
         Servers(server.clone()),
         Vault {
-            server: ServerSecrets {
-                key: Some(key.private),
-                ..ServerSecrets::default()
-            },
+            server: server_secrets.clone(),
             profiles: secrets.clone(),
         },
         here.join("r"),
@@ -282,6 +294,7 @@ fn fixture_with(encrypted: bool, disk_key: Option<&str>) -> Fixture {
         secrets,
         image,
         profile,
+        server_secrets,
     }
 }
 

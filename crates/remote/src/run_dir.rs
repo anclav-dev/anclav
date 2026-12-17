@@ -9,7 +9,6 @@
 //! owned and not a symlink) keeps every socket path well within the limit
 //! without colliding across separate data directories or tests.
 
-use std::fmt::Write as _;
 use std::fs::{self, DirBuilder};
 use std::io;
 use std::os::unix::ffi::OsStrExt;
@@ -77,15 +76,7 @@ pub fn short_run_dir(scope: &Path) -> io::Result<PathBuf> {
     let uid = rustix::process::getuid().as_raw();
     let canonical = canonicalize_best_effort(scope);
     let digest = ring::digest::digest(&ring::digest::SHA256, canonical.as_os_str().as_bytes());
-    let hex =
-        digest
-            .as_ref()
-            .iter()
-            .take(SCOPE_HEX / 2)
-            .fold(String::with_capacity(SCOPE_HEX), |mut s, b| {
-                let _ = write!(s, "{b:02x}");
-                s
-            });
+    let hex = anclav_domain::hex_encode(&digest.as_ref()[..SCOPE_HEX / 2]);
     let dir = PathBuf::from(format!("/tmp/anclav-{uid}-{hex}"));
     ensure_private_owned(&dir, uid)?;
     Ok(dir)
@@ -115,6 +106,16 @@ fn ensure_private_owned(dir: &Path, uid: u32) -> io::Result<()> {
         }
         Err(e) => Err(e),
     }
+}
+
+/// The run folder and the folder of a server's pinned host key, made and
+/// kept private (0700).
+pub fn private_dirs(run: &Path, known_hosts: &Path) -> io::Result<()> {
+    for dir in [Some(run), known_hosts.parent()].into_iter().flatten() {
+        fs::create_dir_all(dir)?;
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(())
 }
 
 /// Checks that a Unix socket path fits within `SUN_PATH_MAX` bytes.

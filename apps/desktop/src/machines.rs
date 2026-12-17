@@ -5,7 +5,7 @@
 mod actions;
 
 use std::collections::{HashMap, HashSet};
-use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
@@ -17,7 +17,8 @@ use anclav_domain::{IdleState, IdleStatus, Profile, ProfileId};
 
 use crate::Shared;
 use crate::core::Core;
-use crate::error::{Code, CommandError, CommandResult};
+use crate::error::{CommandError, CommandResult};
+use crate::machine_busy::{Busy, BusyMarks};
 use crate::ports::PortView;
 use crate::profile_rows::{self, PublishBatch, Row, Rows, Scope, machines_moved};
 use crate::project_views::ProjectView;
@@ -62,8 +63,7 @@ pub struct PortsChanged {
 
 #[derive(Debug, Default)]
 pub struct Machines {
-    doing: Mutex<HashMap<String, Doing>>,
-    done: Condvar,
+    busy: BusyMarks,
     /// Serializes `publish` writers without holding `rows` during disk I/O.
     publishing: Mutex<()>,
     /// What the page was last told, so it hears only of changes.
@@ -76,6 +76,10 @@ pub struct Machines {
     detaching: Mutex<HashSet<String>>,
     /// Profiles currently in `IdleState::Grace` so OS grace notifications edge-trigger once.
     grace_notified: Mutex<HashSet<String>>,
+    /// Host-tracked auto-stop reason per profile (`None` = confirmed manual/none; absent = cold start).
+    auto_stopped: Mutex<HashMap<String, Option<views::AutoStop>>>,
+    /// When every server profile was last asked about its machine.
+    pub(crate) server_sweep: crate::server_poll::ServerSweep,
 }
 
 fn main_window_focused(app: &AppHandle) -> bool {
@@ -90,30 +94,18 @@ fn locked<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 
 impl Machines {
     pub fn doing(&self, id: &str) -> Option<Doing> {
-        locked(&self.doing).get(id).copied()
+        self.busy.doing(id)
     }
 
     /// Marks the machine as being started or stopped by the app; one at a time.
-    pub(super) fn begin(&self, id: &str, doing: Doing) -> CommandResult<()> {
-        let mut all = locked(&self.doing);
-        if all.contains_key(id) {
-            return Err(CommandError::new(Code::Busy));
-        }
-        all.insert(id.to_owned(), doing);
-        Ok(())
-    }
-
-    pub(super) fn end(&self, id: &str) {
-        locked(&self.doing).remove(id);
-        self.done.notify_all();
+    /// The mark goes with the returned guard.
+    pub(super) fn begin(&self, id: &str, doing: Doing) -> CommandResult<Busy> {
+        self.busy.begin(id, doing)
     }
 
     /// Waits until a start or stop the app is making of the machine ends.
     pub(super) fn wait_idle(&self, id: &str) {
-        let mut all = locked(&self.doing);
-        while all.contains_key(id) {
-            all = self.done.wait(all).unwrap_or_else(PoisonError::into_inner);
-        }
+        self.busy.wait_idle(id);
     }
 
     pub fn check(&self, id: &str) -> Option<CheckView> {
@@ -136,6 +128,17 @@ impl Machines {
         locked(&self.rows).running_local_profiles()
     }
 
+    /// Server profiles whose machine is not stopped, from the cache; `None`
+    /// before the first full listing.
+    pub fn live_server_ids(&self) -> Option<Vec<ProfileId>> {
+        locked(&self.rows).live_server_ids()
+    }
+
+    /// Whether the profile's browser runs, from the cache (its row as last told).
+    pub fn browser_runs(&self, id: &str) -> bool {
+        locked(&self.rows).browser_runs(id)
+    }
+
     /// Cached summaries and server ids once the cache is initialized.
     pub fn cached_list(&self) -> Option<(Vec<ProfileSummary>, Vec<ProfileId>)> {
         let rows = locked(&self.rows);
@@ -152,6 +155,27 @@ impl Machines {
             set.remove(id);
             false
         }
+    }
+
+    pub(crate) fn set_auto_stopped(&self, id: &str, stop: views::AutoStop) {
+        locked(&self.auto_stopped).insert(id.to_owned(), Some(stop));
+    }
+
+    pub(crate) fn clear_auto_stopped(&self, id: &str) {
+        locked(&self.auto_stopped).insert(id.to_owned(), None);
+    }
+
+    pub(crate) fn forget_auto_stopped(&self, id: &str) {
+        locked(&self.auto_stopped).remove(id);
+    }
+
+    pub(crate) fn prune_auto_stopped(&self, live: &[ProfileSummary]) {
+        locked(&self.auto_stopped).retain(|id, _| live.iter().any(|p| p.id == *id));
+    }
+
+    /// Populates `stop_reason`, `stop_battery_percent`, and `stopped_idle` on `summary`.
+    pub(crate) fn apply_stop_reason(&self, core: &Core, id: &ProfileId, summary: &mut ProfileSummary) {
+        apply_stop_reason(&self.auto_stopped, core, id, summary);
     }
 
     /// A profile's row from its last reported status (never waking a VMM or
@@ -214,6 +238,7 @@ impl Machines {
         row.summary.browser_cap = browser_cap;
         row.summary.server_name = batch.server_name(core, &profile.location);
         row.summary.last_used = core.logs.activity(&profile.id).ok().and_then(|a| a.last_used);
+        self.apply_stop_reason(core, &profile.id, &mut row.summary);
         let log = core.layout.app_log();
         let id = profile.id.as_str();
         self.failures.note(&log, id, row.failure.as_deref());
@@ -300,9 +325,11 @@ impl Machines {
                 now.iter()
                     .any(|p| p.id == *id && p.idle.is_some_and(|i| i.state == IdleState::Grace))
             });
+            self.prune_auto_stopped(&now);
             let _ = app.emit_to(crate::window::MAIN, PROFILES_EVENT, &now);
             let _ = app.emit_to(crate::tray::LABEL, PROFILES_EVENT, &now);
             crate::browser_window::after_publish(app, &now);
+            crate::process_window::after_publish(app, &now);
         }
         current
     }

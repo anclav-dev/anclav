@@ -13,7 +13,7 @@ use smoltcp::socket::{tcp, udp};
 use smoltcp::time::Instant;
 use smoltcp::wire::{HardwareAddress, IpAddress, IpCidr, IpListenEndpoint};
 
-use super::{CLIENT_ADDRESS, COUNTRY, HTTP_PORT, MTU, SERVER_IP};
+use super::{CLIENT_ADDRESS, COUNTRY, HTTP_PORT, LAN_IP, MTU, SERVER_IP};
 use crate::wg::locate::IpQueues;
 
 /// One HTTP connection: the request read so far, then the bytes still to send.
@@ -57,7 +57,12 @@ fn dns_answer(q: &[u8], seen: &Mutex<Vec<String>>) -> Option<Vec<u8>> {
     r[8..12].fill(0);
     if qtype == 1 {
         r.extend_from_slice(&[0xC0, 0x0C, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4]);
-        r.extend_from_slice(&SERVER_IP.octets());
+        let ip = if labels.first().is_some_and(|l| l == "lan") {
+            LAN_IP
+        } else {
+            SERVER_IP
+        };
+        r.extend_from_slice(&ip.octets());
     }
     Some(r)
 }

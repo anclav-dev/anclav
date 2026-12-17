@@ -172,6 +172,7 @@ impl LocalVault {
     pub fn restore_from_recovery_key(&self, key_str: &str) -> PortResult<()> {
         let key: MasterKey = decode_recovery_key(key_str).map_err(|e| Box::new(e) as AdapterError)?;
         let _excl = json::hold(&self.lock_path, false)?;
+        self.settle_pending_locked()?;
         match fs::read(&self.vault_path) {
             Ok(bytes) => match decrypt_blob(&key, self.scope(), &bytes) {
                 Ok(_) => {}

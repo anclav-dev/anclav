@@ -140,7 +140,7 @@ function managerGuide(app: Pick<ExternalAppView, 'id'>, host: string, path: stri
       return {
         command: { label: t('CLI command'), value: `hc machine add ${host}` },
         steps: [
-          t('Install your agent CLIs and add API keys or sign in under anclav → AI Agents. API keys stay on the host and never touch the machine disk.'),
+          t('Install your agent CLIs and add API keys or sign in under anclav → AI Agents. API keys stay on this computer and never touch the machine disk.'),
           t('Click Open above, open Settings → Machines (or Add machine in the sidebar), and pick {host} from ~/.ssh/config, or run the CLI command above.', { host }),
           t('Open {path} on {host} (not Local). herdr keeps agent sessions running in the background over SSH.', { host, path }),
           t('Run claude, codex, or opencode in the workspace. They use /usr/local/bin and your anclav credentials, and sign-in links open in this profile\'s browser.'),
@@ -153,7 +153,7 @@ function managerGuide(app: Pick<ExternalAppView, 'id'>, host: string, path: stri
           t('Install OpenCode and add API keys or custom endpoints (or import them from this computer) under anclav → AI Agents.'),
           t('Click Open above, press ⌘⇧P (or open Server Settings) → Add SSH Server, and select {host} from ~/.ssh/config.', { host }),
           t('Open {path} on {host} (not Local), or run ssh {host} and start opencode inside {path}.', { host, path }),
-          t('OpenCode uses the models and config inside this machine while provider keys stay on the host. Any sign-in link opens in this profile\'s browser.'),
+          t('OpenCode uses the models and config inside this machine while provider keys stay on this computer. Any sign-in link opens in this profile\'s browser.'),
         ],
       }
     case 'claude':
@@ -178,7 +178,7 @@ function managerGuide(app: Pick<ExternalAppView, 'id'>, host: string, path: stri
       return {
         command: { label: t('CLI command'), value: `cmux ssh ${host}` },
         steps: [
-          t('Install your agent CLIs and add API keys or sign in under anclav → AI Agents. API keys stay on the host and never touch the machine disk.'),
+          t('Install your agent CLIs and add API keys or sign in under anclav → AI Agents. API keys stay on this computer and never touch the machine disk.'),
           t('Click Open above, then run cmux ssh {host} to open a remote workspace on {host}.', { host }),
           t('Run cd {path} inside the workspace and start claude, codex, or opencode from /usr/local/bin.', { path }),
           t('Credentials, forwarded ports, file drag-and-drop, and notifications work over SSH, and sign-in links open in this profile\'s browser.'),
@@ -196,7 +196,7 @@ function managerGuide(app: Pick<ExternalAppView, 'id'>, host: string, path: stri
     case 'superset':
       return {
         steps: [
-          t('Install your agent CLIs and add API keys or sign in under anclav → AI Agents. API keys stay on the host and never touch the machine disk.'),
+          t('Install your agent CLIs and add API keys or sign in under anclav → AI Agents. API keys stay on this computer and never touch the machine disk.'),
           t('Click Open above, open Settings → Remote Hosts, and add {host} from ~/.ssh/config.', { host }),
           t('Create a task or workspace on {host} (not Local) and point it to {path}.', { host, path }),
           t('Superset runs agents inside this machine using /usr/local/bin and your anclav credentials. Sign-in links open in this profile\'s browser.'),
@@ -205,7 +205,7 @@ function managerGuide(app: Pick<ExternalAppView, 'id'>, host: string, path: stri
     default:
       return {
         steps: [
-          t('Install your agent CLIs and add API keys or sign in under anclav → AI Agents. API keys stay on the host and never touch the machine disk.'),
+          t('Install your agent CLIs and add API keys or sign in under anclav → AI Agents. API keys stay on this computer and never touch the machine disk.'),
           t('Click Open above, add an SSH host or environment for {host} (not Local), and open {path}.', {
             host, path,
           }),

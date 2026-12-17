@@ -5,7 +5,9 @@
 use rand::Rng;
 
 use super::addons::{ADDONS_MAX, AddonError, AddonId, BrowserAddon};
-use super::persona::{BrowserChange, BrowserPersona, PersonaError, drawn_screen, screens_of};
+use super::persona::{
+    BrowserChange, BrowserPersona, PERSONA_RESOLVER, PersonaError, drawn_screen, screens_of,
+};
 use super::resolve::COMMON_CORES;
 use super::settings::{
     BrowserOs, FontGroups, Media, Noise, START_PAGES_MAX, Setting, SettingError, Voices, WebGlPair, WebRtc,
@@ -97,6 +99,7 @@ impl BrowserPersona {
         let media = pick_media(self.media.custom().copied(), rng);
         let voices = pick_voices(os, rng);
         Self {
+            resolver: PERSONA_RESOLVER,
             width,
             height,
             seed,
@@ -258,7 +261,7 @@ mod tests {
     #[test]
     fn renewed_for_randomizes_device_traits_and_preserves_place_settings() {
         let mut rng = StdRng::seed_from_u64(3);
-        let device = Device::generate(&mut StdRng::seed_from_u64(7));
+        let device = Device::generate(&mut StdRng::seed_from_u64(7), "");
         let langs = Setting::Custom(
             Languages::try_from(vec![
                 LanguageTag::try_from("fr-FR".to_owned()).unwrap(),

@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
+use super::retired::allows_retired;
 use super::{
     BrowserKind, CHROME_ORIGIN_PREFIX, HOST_NAME, MANIFEST_FILE, TARGETS, WRAPPER_FILE, existing_manifests,
     validate_chrome_id, validate_firefox_id,
@@ -28,6 +29,9 @@ pub struct BrowserHostStatus {
     pub installed: bool,
     pub valid_wrapper: bool,
     pub allowed_id: Option<String>,
+    /// Every id the manifest lets in, when it runs this data directory's
+    /// helper (another one's lets in nothing through it).
+    pub allowed_ids: Vec<String>,
     pub manifest_path: PathBuf,
 }
 
@@ -58,12 +62,16 @@ pub fn status_in(user_home: &Path, data_dir: &Path) -> Vec<BrowserHostStatus> {
         .map(|t| {
             let manifest_path = user_home.join(t.rel_dir).join(MANIFEST_FILE);
             let installed = fs::symlink_metadata(&manifest_path).is_ok();
-            let (valid_wrapper, allowed_id) =
-                read_regular_manifest(&manifest_path).map_or((false, None), |v| {
+            let (valid_wrapper, allowed_id, allowed_ids) =
+                read_regular_manifest(&manifest_path).map_or((false, None, Vec::new()), |v| {
+                    let ours = manifest_points_to(&v, &expected, canon.as_deref());
+                    // A manifest that still lets in a retired id needs an update.
                     let valid = wrapper_ok
                         && manifest_is_valid_host(&v)
-                        && manifest_points_to(&v, &expected, canon.as_deref());
-                    (valid, extract_allowed_id(&v, t.kind))
+                        && ours
+                        && !(t.kind == BrowserKind::Firefox && allows_retired(&v));
+                    let ids = allowed_ids(&v, t.kind);
+                    (valid, ids.first().cloned(), if ours { ids } else { Vec::new() })
                 });
             BrowserHostStatus {
                 id: t.id,
@@ -72,6 +80,7 @@ pub fn status_in(user_home: &Path, data_dir: &Path) -> Vec<BrowserHostStatus> {
                 installed,
                 valid_wrapper,
                 allowed_id,
+                allowed_ids,
                 manifest_path,
             }
         })
@@ -85,7 +94,7 @@ fn is_safe_executable_wrapper(path: &Path) -> bool {
     })
 }
 
-fn read_regular_manifest(path: &Path) -> Option<Value> {
+pub(super) fn read_regular_manifest(path: &Path) -> Option<Value> {
     let lmeta = fs::symlink_metadata(path).ok()?;
     if !lmeta.file_type().is_file() || lmeta.len() > MAX_MANIFEST_BYTES {
         return None;
@@ -113,7 +122,7 @@ fn manifest_is_valid_host(val: &Value) -> bool {
         && val.get("type").and_then(Value::as_str) == Some("stdio")
 }
 
-fn manifest_points_to(val: &Value, expected: &Path, expected_canon: Option<&Path>) -> bool {
+pub(super) fn manifest_points_to(val: &Value, expected: &Path, expected_canon: Option<&Path>) -> bool {
     let Some(p) = val.get("path").and_then(Value::as_str).map(Path::new) else {
         return false;
     };
@@ -123,21 +132,24 @@ fn manifest_points_to(val: &Value, expected: &Path, expected_canon: Option<&Path
             .is_some_and(|(a, b)| a == b)
 }
 
-fn extract_allowed_id(val: &Value, kind: BrowserKind) -> Option<String> {
+/// The valid ids the manifest `val` lets in, in its order.
+fn allowed_ids(val: &Value, kind: BrowserKind) -> Vec<String> {
     let key = if kind == BrowserKind::Chrome {
         "allowed_origins"
     } else {
         "allowed_extensions"
     };
-    val.get(key)?
-        .as_array()?
-        .iter()
+    val.get(key)
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
         .filter_map(Value::as_str)
-        .find_map(|e| match kind {
+        .filter_map(|e| match kind {
             BrowserKind::Chrome => {
                 let id = e.strip_prefix(CHROME_ORIGIN_PREFIX)?.strip_suffix('/')?;
                 validate_chrome_id(id).is_ok().then(|| id.to_owned())
             }
             BrowserKind::Firefox => validate_firefox_id(e).is_ok().then(|| e.to_owned()),
         })
+        .collect()
 }

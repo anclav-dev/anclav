@@ -117,6 +117,8 @@ impl TorControl {
 #[derive(Debug, Default)]
 pub(crate) struct Lookup {
     generation: u64,
+    /// The host networks' generation when the current lookup started.
+    networks: u64,
     waiting: Option<Vec<Done>>,
     tunnel_generation: Option<u64>,
 }
@@ -213,6 +215,7 @@ impl Lookup {
     ) {
         self.generation = self.generation.wrapping_add(1);
         let generation = self.generation;
+        self.networks = stack.guard().moves_now();
         let Some(echo) = echo else {
             for d in waiters {
                 let _ = d.send(());
@@ -246,7 +249,7 @@ impl Lookup {
             return;
         }
         let (exit, entry, found) = (stack.exit(), stack.entry(), found.clone());
-        let verify = stack.pin_active();
+        let (verify, guard) = (stack.pin_active(), stack.guard());
         tokio::spawn(async move {
             let outcome = run_stream_lookup(
                 &exit,
@@ -257,6 +260,7 @@ impl Lookup {
                 test_tls,
             )
             .await;
+            crate::locate_v4::learn(&exit, &entry, &outcome, &guard).await;
             let _ = found.send((generation, outcome));
         });
     }
@@ -290,7 +294,7 @@ impl Lookup {
         let location: Location = match outcome {
             Ok(verified) => {
                 let located = verified.located.clone();
-                stack.observe_location(verified);
+                stack.observe_location_from(verified, self.networks);
                 Ok(located)
             }
             Err(nf) => {

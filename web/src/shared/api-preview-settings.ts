@@ -5,7 +5,10 @@ import type {
   ProfileSummary, TerminalSettings, UiSettings,
 } from './api-types'
 import { previewOverview } from './api-preview-overview'
+import { previewUsage, previewUsageHistory } from './api-preview-usage'
+import { previewEntryViewOf as entryViewOf } from './api-preview-proxies'
 import { CoreError } from './core-errors'
+import { GIB } from './format'
 import { STORAGE_KEYS, readStored, writeStoredJson } from './storage'
 
 import { DEFAULT_UI_SIZE, normalizeUiSize } from './appearance'
@@ -53,16 +56,19 @@ export function previewHostPressure(profiles: ProfileSummary[]): HostPressure {
   const mem = all || tokens.has('1') || tokens.has('true') || tokens.has('memory')
   const cpu = all || tokens.has('cpu')
   const disk = all || tokens.has('disk')
+  // `others`: the computer is loaded by other programs, not by the machines.
+  const cause = tokens.has('others') ? 'other_programs' : 'machines'
+  const share = { cause, machinesPercent: cause === 'machines' ? 62 : 1 } as const
   const running = profiles.filter(p => p.state === 'running' && p.location !== 'server')
   const weights = [
-    { memoryBytes: 3_650_000_000, cpuPercent: 84 },
-    { memoryBytes: 2_180_000_000, cpuPercent: 31 },
+    { memoryBytes: Math.round(3.4 * GIB), cpuPercent: 84 },
+    { memoryBytes: Math.round(2 * GIB), cpuPercent: 31 },
   ]
   const heaviestProfiles = mem || cpu
     ? running.slice(0, 2).map((p, i) => ({
       id: p.id,
       name: p.name,
-      memoryBytes: weights[i]?.memoryBytes ?? 1_200_000_000,
+      memoryBytes: weights[i]?.memoryBytes ?? Math.round(1.1 * GIB),
       cpuPercent: weights[i]?.cpuPercent ?? 12,
     }))
     : []
@@ -71,7 +77,9 @@ export function previewHostPressure(profiles: ProfileSummary[]): HostPressure {
     cpu: cpu ? 'severe' : 'none',
     disk: disk ? 'severe' : 'none',
     ...(disk ? { diskFreeBytes: 3_800_000_000 } : {}),
-    heaviestProfiles,
+    ...(cpu ? { cpuShare: share } : {}),
+    ...(mem ? { memoryShare: share } : {}),
+    heaviestProfiles: cause === 'machines' ? heaviestProfiles : [],
     severeSince: {
       ...(mem ? { memory: PREVIEW_SEVERE_SINCE } : {}),
       ...(cpu ? { cpu: PREVIEW_SEVERE_SINCE } : {}),
@@ -177,9 +185,9 @@ type SettingsPreviewKeys =
   | 'sshCommand' | 'openInTerminal' | 'openTerminal' | 'terminalType' | 'terminalGreeting'
   | 'terminalWindowShow' | 'terminalWindowClose' | 'terminalProfile' | 'terminalSettings'
   | 'setTerminalSettings' | 'terminalFonts' | 'onTerminalSettings' | 'onTerminalMoved'
-  | 'onTerminalEnded' | 'onClosePane' | 'onSwipePhase'
-  | 'appSettings' | 'usage' | 'diskUse' | 'overview' | 'uiSettings' | 'setLanguage' | 'setKeybindings'
-  | 'setUiSize' | 'onUiSize'
+  | 'onTerminalEnded' | 'onClosePane' | 'onMenuAction' | 'onSwipePhase'
+  | 'appSettings' | 'usage' | 'usageHistory' | 'setShownProfile' | 'diskUse' | 'overview' | 'uiSettings' | 'setLanguage' | 'setKeybindings'
+  | 'setUiSize' | 'onUiSize' | 'onLanguage'
   | 'setLogDays' | 'clearLogs' | 'setStripUploadMetadata' | 'setSshConfig' | 'setMcpEnabled'
   | 'listMcpClients' | 'installMcpClient' | 'uninstallMcpClient' | 'runDoctor'
   | 'importImage'
@@ -194,17 +202,12 @@ type SettingsPreviewKeys =
 function previewEntryApi(later: <T>(value: T) => Promise<T>) {
   return {
     getDefaultEntry: () => later(DEFAULT_ENTRY),
-    setDefaultEntry: (entry: Parameters<CoreApi['setDefaultEntry']>[0]) => later({
-      kind: entry.kind, endpoint: entry.endpoint, user: entry.user, hasPassword: Boolean(entry.password),
-      port: entry.port, serverId: entry.serverId,
-    }),
+    setDefaultEntry: (entry: Parameters<CoreApi['setDefaultEntry']>[0]) => later(entryViewOf(entry)),
     chooseDefaultEntryWireguard: () => later(null),
     setDefaultEntryWireguardText: () => later({ kind: 'wireguard' as const, endpoint: '198.51.100.10:51820', address: '10.66.66.2/32', hasPassword: false }),
     getProfileEntry: () => later(DEFAULT_OVERRIDE),
     setProfileEntry: (_id: string, entry: Parameters<CoreApi['setProfileEntry']>[1]) => {
-      const custom: EntryRouteView | undefined = entry.custom
-        ? { kind: entry.custom.kind, endpoint: entry.custom.endpoint, user: entry.custom.user, hasPassword: Boolean(entry.custom.password), port: entry.custom.port, serverId: entry.custom.serverId }
-        : undefined
+      const custom: EntryRouteView | undefined = entry.custom ? entryViewOf(entry.custom) : undefined
       return later({ mode: entry.mode, custom, effective: custom ?? DEFAULT_ENTRY })
     },
     chooseProfileEntryWireguard: () => later(null),
@@ -281,6 +284,7 @@ export function previewSettingsApi(
   stateOf: (id: string) => ProfileSummary['state'],
 ): Pick<CoreApi, SettingsPreviewKeys> {
   const nothing = () => later(undefined)
+  const runningIds = () => listed().filter(p => p.state === 'running').map(p => p.id)
   return {
     sshCommand: id => later(`TERM=xterm-256color ssh -F /dev/null … ${id}`),
     openInTerminal: nothing,
@@ -316,13 +320,12 @@ export function previewSettingsApi(
     onTerminalMoved: () => () => {},
     onTerminalEnded: () => () => {},
     onClosePane: () => () => {},
+    onMenuAction: () => () => {},
     onSwipePhase: () => () => {},
     appSettings: () => later(settings),
-    usage: () => later({
-      machines: Object.fromEntries(listed().filter(p => p.state === 'running').map(p => [p.id, { memory: 444_000_000, cpu: 0.1, up: 7_500 }])),
-      app: { memory: 23_000_000, cpu: 0 },
-      total: { memory: 467_000_000, cpu: 0.1 },
-    }),
+    usageHistory: id => later(previewUsageHistory(id, runningIds(), Date.now())),
+    setShownProfile: () => later(undefined),
+    usage: () => later(previewUsage(runningIds(), Date.now())),
     diskUse: () => later(1_240_000_000),
     overview: from => later(previewOverview(from, id => stateOf(id) === 'running')),
     uiSettings: () => later(readUi()),
@@ -338,6 +341,8 @@ export function previewSettingsApi(
       uiSizeListeners.add(listener)
       return () => { uiSizeListeners.delete(listener) }
     },
+    // The preview has one page: nothing else to tell.
+    onLanguage: () => () => {},
     setLogDays: () => later(settings),
     clearLogs: () => later(settings),
     setStripUploadMetadata(on) {

@@ -8,7 +8,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
-use std::net::{Ipv4Addr, Shutdown, TcpListener};
+use std::net::{Ipv4Addr, Ipv6Addr, Shutdown, SocketAddr, SocketAddrV4, TcpListener};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -19,6 +19,7 @@ use anclav_domain::{
     GUEST_PORTS_MAX, GuestPort, PINNED_PORTS_MAX, PortStatus, is_reserved_port, sanitize_process_name,
     validate_port,
 };
+use socket2::{Domain, Protocol, Socket, Type};
 
 use crate::port_forward_io::{LiveConns, accept_loop};
 use crate::status::StatusBoard;
@@ -34,6 +35,8 @@ struct ActiveForward {
     wake_tx: UnixStream,
     live_conns: Arc<LiveConns>,
     handle: Option<JoinHandle<()>>,
+    /// The wildcard addresses of the same port, held unused ([`reserve_wildcards`]).
+    _reserved: Vec<Socket>,
 }
 
 impl Drop for ActiveForward {
@@ -185,7 +188,7 @@ impl PortManager {
             .collect();
         for (port, process) in to_open {
             if st.forwards.len() >= MAX_ACTIVE_FORWARDS {
-                eprintln!("anclav-vmm: auto-forward pinned port {port} skipped: forward limit reached");
+                crate::diag::diag!("auto-forward pinned port {port} skipped: forward limit reached");
                 break;
             }
             match self.spawn_forward(port, process) {
@@ -193,7 +196,7 @@ impl PortManager {
                     st.forwards.insert(port, fwd);
                 }
                 Err(e) => {
-                    eprintln!("anclav-vmm: auto-forward pinned port {port} failed: {e}");
+                    crate::diag::diag!("auto-forward pinned port {port} failed: {e}");
                 }
             }
         }
@@ -221,9 +224,8 @@ impl PortManager {
     }
 
     fn spawn_forward(&self, guest_port: u16, last_process: String) -> Result<ActiveForward, String> {
-        // Strictly 127.0.0.1 only: never expose guest servers on LAN interfaces.
-        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, guest_port))
-            .or_else(|_| TcpListener::bind((Ipv4Addr::LOCALHOST, 0)))
+        let listener = bind_loopback(guest_port)
+            .or_else(|_| bind_loopback(0))
             .map_err(|e| format!("bind 127.0.0.1 for port {guest_port}: {e}"))?;
         listener
             .set_nonblocking(true)
@@ -232,6 +234,7 @@ impl PortManager {
             .local_addr()
             .map_err(|e| format!("read bound port: {e}"))?
             .port();
+        let reserved = reserve_wildcards(host_port);
         let (wake_rx, wake_tx) =
             UnixStream::pair().map_err(|e| format!("create wake channel for port {guest_port}: {e}"))?;
         wake_rx
@@ -264,6 +267,7 @@ impl PortManager {
             wake_tx,
             live_conns,
             handle: Some(handle),
+            _reserved: reserved,
         })
     }
 }
@@ -272,6 +276,48 @@ impl Drop for PortManager {
     fn drop(&mut self) {
         self.close_all();
     }
+}
+
+/// Connections a forward's listener queues before it accepts them.
+const LISTEN_BACKLOG: i32 = 128;
+
+/// A listener on `127.0.0.1:port` only (never a LAN interface), without
+/// `SO_REUSEADDR`, which std's `TcpListener::bind` sets: with it, macOS lets a bind
+/// to `127.0.0.1:port` succeed while a program of the Mac listens on `*:port` or
+/// `[::]:port`, and the more specific listener then takes every connection to
+/// localhost — the guest would silently receive what the Mac's own clients send to
+/// their service. Without it the bind fails and the forward takes another port. The
+/// cost: a port this forward used is free again only once its closed connections
+/// leave `TIME_WAIT`, so reopening it at once takes another port too.
+fn bind_loopback(port: u16) -> std::io::Result<TcpListener> {
+    let socket = Socket::new(Domain::IPV4, Type::STREAM, Some(Protocol::TCP))?;
+    socket.bind(&SocketAddrV4::new(Ipv4Addr::LOCALHOST, port).into())?;
+    socket.listen(LISTEN_BACKLOG)?;
+    Ok(socket.into())
+}
+
+/// Binds (never listens on) `0.0.0.0:port` and `[::]:port` for as long as a
+/// forward holds `127.0.0.1:port`. On macOS a program of the Mac that starts
+/// later on `*:port` with `SO_REUSEADDR` (most servers) would bind beside the
+/// forward and silently lose every localhost connection to it; with these held,
+/// its bind fails with "address in use" and the person sees why. Where the system
+/// refuses them (Linux already refuses such a bind), nothing is held.
+fn reserve_wildcards(port: u16) -> Vec<Socket> {
+    let any4 = SocketAddr::from((Ipv4Addr::UNSPECIFIED, port));
+    let any6 = SocketAddr::from((Ipv6Addr::UNSPECIFIED, port));
+    [(Domain::IPV4, any4), (Domain::IPV6, any6)]
+        .into_iter()
+        .filter_map(|(domain, addr)| {
+            let socket = Socket::new(domain, Type::STREAM, Some(Protocol::TCP)).ok()?;
+            // Beside our own 127.0.0.1 listener, not beside anyone else's.
+            socket.set_reuse_address(true).ok()?;
+            if domain == Domain::IPV6 {
+                socket.set_only_v6(false).ok()?;
+            }
+            socket.bind(&addr.into()).ok()?;
+            Some(socket)
+        })
+        .collect()
 }
 
 fn sanitize_pinned(ports: impl IntoIterator<Item = u16>) -> BTreeSet<u16> {

@@ -196,7 +196,7 @@ impl Data<'_> {
                 })
             })
             .collect();
-        let rows = quoted(&serde_json::to_string(&rows)?);
+        let rows = quoted(&serde_json::to_string(&rows)?)?;
         self.sql(
             "cookies.sqlite",
             &format!("{IMPORT_HEAD}{rows}{IMPORT_TAIL}"),

@@ -3,7 +3,7 @@
    live progress and cooperative cancel right from the row or the changelog
    dialog, and renders untrusted remote text through `VisibleText`. */
 import { useCallback, useState } from 'react'
-import { GlobeIcon } from 'lucide-react'
+import { CompassIcon } from 'lucide-react'
 
 import { api, errorMessage, type BrowserUpdateCheck } from '~/shared/api'
 import { t } from '~/shared/i18n'
@@ -105,8 +105,8 @@ export function BrowserUpdateRow({
   return (
     <>
       <SettingsRow
-        title={t('Isolated Browser')}
-        icon={<GlobeIcon />}
+        title={t('Browser')}
+        icon={<CompassIcon />}
         description={describeRow(result, failure, installedTag, hasBrowserLayer, browserDownload)}
         status={renderRowStatus(result, updateAvailable, running, () => setChangelogOpen(true))}
         control={renderRowControls({
@@ -156,7 +156,7 @@ function renderRowStatus(
         <span className="text-xs text-muted-foreground">{browserDownloadLine(running)}</span>
         <Progress
           value={running.total > 0 && running.done < running.total ? running.done / running.total : null}
-          label={t('Isolated Browser download')}
+          label={t('Browser download')}
         />
       </div>
     )
@@ -246,13 +246,13 @@ function describeRow(
     return <span className="text-destructive-foreground">{errorMessage(failure)}</span>
   }
   if (browserDownload.progress?.state === 'cancelled') {
-    return t('The Isolated Browser download was cancelled.')
+    return t('The browser download was cancelled.')
   }
   if (installedTag) {
     const base = t('Up to date · {version}', { version: installedTag })
     const note = hasBrowserLayer
-      ? t('Isolated Browser {version} is installed and will be used the next time a machine starts.', { version: installedTag })
-      : t('Isolated Browser {version} is downloaded and will be used once a VM runtime with the Browser component is installed.', { version: installedTag })
+      ? t('Browser {version} is installed and will be used the next time a machine starts.', { version: installedTag })
+      : t('Browser {version} is downloaded and will be used once a VM runtime with the Browser component is installed.', { version: installedTag })
     return `${base} · ${note}`
   }
   if (result && !result.updateAvailable) {

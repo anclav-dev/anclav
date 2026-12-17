@@ -220,7 +220,7 @@ mod tests {
         let mut p = Profile {
             id: ephemeral_profile_id(&mut rng),
             name: "disp-test".into(),
-            device: Device::generate(&mut rng),
+            device: Device::generate(&mut rng, ""),
             resources: Resources::default(),
             device_revision: 1,
             exit: PublicExit::None,
@@ -233,6 +233,8 @@ mod tests {
             vault_id: None,
             harnesses: std::collections::BTreeMap::new(),
             signs_in: std::collections::BTreeSet::new(),
+            accounts: std::collections::BTreeMap::new(),
+            forget_other_accounts: false,
             providers: std::collections::BTreeSet::new(),
             endpoints: vec![],
             endpoint_keys: std::collections::BTreeSet::new(),

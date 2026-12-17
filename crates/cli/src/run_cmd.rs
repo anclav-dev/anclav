@@ -97,20 +97,20 @@ pub(crate) fn ready_status_line(id: &ProfileId, exit: &RunExit, ttl: Option<Dura
 }
 
 /// Builds the guest shell command executed over SSH inside `guest_dir`.
-pub(crate) fn build_remote_script(guest_dir: &str, command: &[String]) -> String {
-    let dir = shell_quote(guest_dir);
+pub(crate) fn build_remote_script(guest_dir: &str, command: &[String]) -> Result<String> {
+    let dir = shell_quote(guest_dir)?;
     let wait = format!(
         "i=0; while [ ! -d {dir} ] && [ \"$i\" -lt {SYNC_DIR_WAIT_STEPS} ]; do sleep 0.1; i=$((i+1)); done; cd -- {dir}"
     );
     if command.is_empty() {
-        format!("{wait} && exec \"${{SHELL:-/bin/bash}}\" -l")
+        Ok(format!("{wait} && exec \"${{SHELL:-/bin/bash}}\" -l"))
     } else {
         let quoted = command
             .iter()
             .map(|a| shell_quote(a))
-            .collect::<Vec<_>>()
+            .collect::<std::result::Result<Vec<_>, _>>()?
             .join(" ");
-        format!("{wait} && exec -- {quoted}")
+        Ok(format!("{wait} && exec -- {quoted}"))
     }
 }
 
@@ -209,7 +209,9 @@ pub(crate) fn run(ctx: &Ctx, args: &RunArgs) -> Result<ExitCode> {
 
     let svc = ctx.profile_service();
     let mut r = rng();
-    let profile = svc.create_ephemeral(expires_at, &mut r)?;
+    // Held until this session is done (dropped after `guard`): housekeeping in
+    // another `anclav run`, `anclav doctor` or the app leaves this one alone.
+    let (profile, _lease) = svc.create_ephemeral(expires_at, &mut r)?;
     let mut guard = EphemeralGuard::new(ctx, profile.id.clone());
     let watchdog = SessionWatchdog::start(ttl)?;
 
@@ -265,7 +267,7 @@ pub(crate) fn run(ctx: &Ctx, args: &RunArgs) -> Result<ExitCode> {
         .first()
         .context("disposable vm missing synced project")?;
     let guest_dir = project.guest_path(profile.device.user.as_str());
-    let remote_script = build_remote_script(&guest_dir, &args.command);
+    let remote_script = build_remote_script(&guest_dir, &args.command)?;
     let force_tty = args.command.is_empty() && std::io::stdin().is_terminal();
 
     let mut child = ctx

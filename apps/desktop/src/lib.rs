@@ -16,12 +16,16 @@ mod app_update_install;
 mod bridge;
 mod browser;
 mod browser_addons;
+mod browser_apps;
 mod browser_attention;
 mod browser_cookies;
 mod browser_lease;
 mod browser_logins;
+mod browser_page;
+mod browser_running;
 mod browser_settings;
 mod browser_shape;
+mod browser_tabs;
 mod browser_transfer;
 mod browser_update;
 mod browser_vault_paste;
@@ -42,6 +46,7 @@ mod dir_picker;
 mod display_tests;
 mod endpoints;
 mod entry;
+mod entry_config;
 mod error;
 mod error_codes;
 mod events;
@@ -58,11 +63,15 @@ mod harnesses;
 mod host_build;
 mod host_import;
 mod host_pressure;
+mod host_program;
 mod idle_settings;
 mod image_download;
+mod integrations;
 mod ip_quality;
 mod journal;
 mod local_image;
+mod machine_busy;
+mod machine_projects;
 mod machines;
 mod macos_swipe;
 mod mcp_clients;
@@ -76,8 +85,10 @@ mod panic_lock;
 mod ports;
 mod power;
 mod privacy;
+mod process_window;
 mod processes;
 mod profile_create;
+mod profile_library_exit;
 mod profile_rows;
 mod profile_vault;
 mod profiles;
@@ -89,19 +100,27 @@ mod proxy_export;
 mod proxy_views;
 mod reach;
 mod ready;
+mod recovery;
 mod remote_sync;
 mod secret_store;
+mod server_poll;
+mod server_route;
 mod servers;
 mod servers_autostart;
+mod servers_key;
 mod servers_wg;
 mod settings;
 mod snapshots;
 mod ssh_exit;
+mod ssh_exit_files;
+mod ssh_key_picks;
 mod start_resources;
 mod templates;
 mod terminal;
 mod terminal_activity;
+mod terminal_app;
 mod terminal_greeting;
+mod terminal_past;
 mod terminal_screen;
 mod terminal_script;
 mod terminal_settings;
@@ -115,6 +134,11 @@ mod transfer;
 mod transfer_views;
 mod tray;
 mod tray_icon;
+#[cfg(target_os = "linux")]
+mod tray_menu;
+#[cfg(target_os = "macos")]
+mod tray_panel;
+mod tray_popover;
 mod tray_window;
 mod ui_settings;
 mod usage;
@@ -145,6 +169,8 @@ pub struct Shared {
     /// The profiles' shells: where each is shown, and its output's recent past.
     screens: terminal_screen::Screens,
     terminal_windows: terminal_window::TerminalWindows,
+    /// The size and place of the profiles' process windows.
+    process_windows: process_window::ProcessWindows,
     /// Screens of the profiles' browsers shown in their windows.
     views: Bridges,
     /// Refcounted browser viewer leases shared across WS and channel view streams.
@@ -197,6 +223,7 @@ impl Shared {
             terminal_activity: terminal_activity::TerminalActivity::default(),
             screens: terminal_screen::Screens::default(),
             terminal_windows: terminal_window::TerminalWindows::default(),
+            process_windows: process_window::ProcessWindows::default(),
             views: Bridges::new(Code::ViewClosed),
             viewer_leases: browser_lease::ViewerLeases::default(),
             browsers: browser_window::BrowserWindows::default(),
@@ -231,11 +258,14 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(any(debug_assertions, feature = "test-hooks"))]
     test_hooks::setup(app.handle());
     follow::start(app.handle().clone());
+    usage::start_sampler(app.handle().clone());
     power::PowerMonitor::start(app.handle().clone());
+    harness_updates::start_sweep(app.handle().clone());
     remote_sync::start(app.handle().clone());
     old_images::tidy_soon(app.handle().clone());
     clipboard_files::sweep_stale_paste_dirs_soon();
-    agent_ssh::refresh_soon(app.handle().clone());
+    host_build::sweep_stale_places_soon(app.state::<Shared>().core.layout.home().to_path_buf());
+    integrations::refresh_soon(app.handle().clone());
     settings::prune_logs_soon(app.handle().clone());
     terminate::quit_on_terminate(app.handle());
     let menu_bar_icon = app
@@ -253,6 +283,11 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 /// keep running when the app quits; its terminals end.
 pub fn run() -> tauri::Result<()> {
     let core = Core::from_env()?;
+    // SSH exits kept from before an exit named its server name it now, once
+    // (best effort: a start finds an unnamed one by itself too).
+    let _ = anclav_store_fs::run_once(&core.layout, anclav_app::SSH_EXIT_SERVERS_CHANGE, || {
+        core.servers().link_ssh_exits().map(|_| ())
+    });
     let builder = tauri::Builder::default()
         .manage(Shared::new(core))
         .setup(setup)
@@ -260,6 +295,7 @@ pub fn run() -> tauri::Result<()> {
         .invoke_handler(commands::handler());
     #[cfg(target_os = "macos")]
     let builder = builder
+        .plugin(tauri_nspanel::init())
         .activate_ignoring_other_apps(!window::test_copy())
         .menu(menu::build)
         .on_menu_event(menu::on_menu_event);

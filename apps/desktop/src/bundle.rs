@@ -308,10 +308,7 @@ pub async fn export_profile_bundle(
 pub async fn reveal_bundle_file(app: AppHandle, token: String) -> CommandResult<()> {
     off_main::run(app, move |_, shared| {
         let path = BundlePaths::peek(&shared.bundle_paths.reveal_targets, &token).ok_or_else(choose_again)?;
-        if !crate::project_views::reveal_command(&path).status()?.success() {
-            return Err(CommandError::new(Code::FinderFailed)
-                .with("detail", format!("Finder could not show {}", path.display())));
-        }
+        crate::project_views::reveal(&path)?;
         Ok(())
     })
     .await

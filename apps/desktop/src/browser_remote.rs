@@ -136,7 +136,7 @@ fn step(state: &mut PollState, status: Option<&RuntimeStatus>, elapsed: Duration
             }
         }
         RuntimeStatus::Running {
-            browser: None | Some(BrowserStatus::Stopped | BrowserStatus::Wanted { .. }),
+            browser: None | Some(BrowserStatus::Stopped { .. } | BrowserStatus::Wanted { .. }),
             ..
         } => {
             if state.saw_running {

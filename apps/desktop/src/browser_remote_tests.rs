@@ -34,7 +34,10 @@ fn stopped() -> RuntimeStatus {
 #[test]
 fn startup_then_live_dedups_publish_and_exits_when_browser_closes() {
     let mut state = PollState::default();
-    let launching = running(MachineReach::Connected, Some(BrowserStatus::Stopped));
+    let launching = running(
+        MachineReach::Connected,
+        Some(BrowserStatus::Stopped { closed_unused: None }),
+    );
     assert_eq!(
         step(&mut state, Some(&launching), Duration::from_secs(1)),
         PollAction::Wait {
@@ -61,7 +64,13 @@ fn startup_then_live_dedups_publish_and_exits_when_browser_closes() {
 
     let live = running(
         MachineReach::Connected,
-        Some(BrowserStatus::Running { opened: 0, run: 1 }),
+        Some(BrowserStatus::Running {
+            opened: 0,
+            run: 1,
+            limited: false,
+            dialog: false,
+            tabs: 0,
+        }),
     );
     assert_eq!(
         step(&mut state, Some(&live), Duration::from_secs(3)),

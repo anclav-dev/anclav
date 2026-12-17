@@ -16,6 +16,11 @@ if ! command -v mksquashfs >/dev/null; then
 fi
 
 KVER=$(ls "$ROOT/usr/lib/modules" | sort -V | tail -1)
+case "$(printf '%s' "$KVER" | tr '[:upper:]' '[:lower:]')" in
+  *anclav*|*nclave*) # nclave: enclave and the former name
+    echo "build-system.sh: kernel release '$KVER' names the project; the guest must not" >&2
+    exit 1 ;;
+esac
 IMG_ARCH="${ARCH:-$(dpkg --print-architecture)}"
 if [ "$IMG_ARCH" = "amd64" ]; then
   KERNEL_FORMAT="elf"
@@ -70,6 +75,10 @@ install -m 755 "$OUT/guest-agent.bin" "$STAGE/guest-agent"
 mkdir "$STAGE/units" "$STAGE/modules"
 install -m 644 "$SRC"/system/units/* "$STAGE/units/"
 cp -a "$ROOT/usr/lib/modules/$KVER" "$STAGE/modules/"
+# Which commands Debian provides for this image's apt sources (ADR 0030): a
+# missing one of these is the machine's to install, never asked of the computer.
+bash "$SRC/builder/linux-commands.sh" "$ROOT" "$IMG_ARCH" "$PROXY" > "$STAGE/linux-commands"
+chmod 644 "$STAGE/linux-commands"
 # Fixed times and owners: two builds of the same files are the same layer, and
 # nothing of the builder is in it.
 rm -f "$OUT/system.img"

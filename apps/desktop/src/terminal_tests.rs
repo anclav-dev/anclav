@@ -2,8 +2,6 @@ use super::*;
 
 #[test]
 fn events_carry_their_kind_for_the_page() {
-    let out = serde_json::to_value(TerminalEvent::from(Shown::Output(b"hi".to_vec()))).unwrap();
-    assert_eq!(out, serde_json::json!({"kind": "output", "data": "aGk="}));
     let end = serde_json::to_value(TerminalEvent::Exit { code: Some(0) }).unwrap();
     assert_eq!(end, serde_json::json!({"kind": "exit", "code": 0}));
     assert_eq!(

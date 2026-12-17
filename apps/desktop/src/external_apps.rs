@@ -7,7 +7,6 @@
 //! bundle CLIs directly with explicit argument arrays and zero shell
 //! interpolation.
 
-use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
@@ -215,17 +214,17 @@ fn resolve_guest_path(guest_path: Option<&str>, default_user: &str) -> Result<St
     }
 }
 
+/// RFC 3986 percent-encoding set for POSIX paths, preserving `/`.
+const RFC3986_PATH: &percent_encoding::AsciiSet = &percent_encoding::NON_ALPHANUMERIC
+    .remove(b'/')
+    .remove(b'-')
+    .remove(b'.')
+    .remove(b'_')
+    .remove(b'~');
+
 /// Percent-encodes every path segment per RFC 3986 while preserving `/`.
 fn percent_encode_path(path: &str) -> String {
-    let mut out = String::with_capacity(path.len());
-    for byte in path.bytes() {
-        if byte == b'/' || byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
-            out.push(char::from(byte));
-        } else {
-            let _ = write!(out, "%{byte:02X}");
-        }
-    }
-    out
+    percent_encoding::utf8_percent_encode(path, RFC3986_PATH).to_string()
 }
 
 fn build_remote_uri(

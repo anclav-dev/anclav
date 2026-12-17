@@ -41,6 +41,12 @@ export const ruImage: Record<string, string> = {
   'Check image update': 'Проверить обновление образа',
   'GitHub Releases rate limit reached. Try again in a few minutes.':
     'Превышен лимит запросов GitHub Releases. Попробуйте снова через несколько минут.',
+  'A proxy or filter on this network blocked the request to GitHub Releases.':
+    'Прокси или фильтр в этой сети заблокировал запрос к GitHub Releases.',
+  'A proxy or security software on this network intercepts secure connections, so GitHub Releases could not be verified.':
+    'Прокси или защитная программа в этой сети перехватывает защищённые соединения, поэтому GitHub Releases не удалось проверить.',
+  'This computer finds its proxy through an automatic configuration, which anclav does not use. In Terminal, run: launchctl setenv ANCLAV_HOST_PROXY http://<proxy>:<port> with the address of your proxy, then quit and reopen anclav.':
+    'Этот компьютер находит прокси через автоматическую настройку, которую anclav не использует. В Терминале выполните: launchctl setenv ANCLAV_HOST_PROXY http://<proxy>:<port> с адресом вашего прокси, затем закройте и снова откройте anclav.',
   'Checking GitHub Releases timed out. Try again later.':
     'Истекло время ожидания ответа GitHub Releases. Попробуйте позже.',
   'Could not reach GitHub Releases from this computer. Check your internet connection.':
@@ -76,16 +82,16 @@ export const ruImage: Record<string, string> = {
   'Every machine boots this VM runtime; its disk keeps what you install.': 'Каждая машина запускается на этом образе системы; её диск сохраняет всё установленное.',
   'No VM runtime yet': 'Образ системы не установлен',
   'Machines need one to start: import the folder of a built VM runtime.': 'Он нужен для запуска машин: импортируйте папку собранного образа системы.',
-  'Isolated Browser {version} is installed and will be used the next time a machine starts.': 'Изолированный браузер {version} установлен и будет использоваться при следующем запуске машины.',
-  'Isolated Browser {version} is downloaded and will be used once a VM runtime with the Browser component is installed.': 'Изолированный браузер {version} загружен и заработает после установки образа системы с компонентом браузера.',
-  'Isolated Browser download': 'Загрузка изолированного браузера',
+  'Browser {version} is installed and will be used the next time a machine starts.': 'Браузер {version} установлен и будет использоваться при следующем запуске машины.',
+  'Browser {version} is downloaded and will be used once a VM runtime with the Browser component is installed.': 'Браузер {version} загружен и заработает после установки образа системы с компонентом браузера.',
+  'Browser download': 'Загрузка браузера',
   'No newer signed VM runtime is published yet. Build or import an updated runtime when ready.': 'Более новый подписанный образ системы ещё не опубликован. Соберите или импортируйте его, когда будет готов.',
   'Browser updates are delivered inside signed VM runtimes. Checks GitHub Releases directly from this computer.': 'Обновления браузера выходят в подписанных образах системы. Проверяет GitHub Releases напрямую с этого компьютера.',
-  'The Isolated Browser download was cancelled.': 'Загрузка изолированного браузера отменена.',
+  'The browser download was cancelled.': 'Загрузка браузера отменена.',
   'No Browser component in the current VM runtime.': 'В текущем образе системы нет компонента браузера.',
-  'Installing Isolated Browser {version}…': 'Устанавливаем изолированный браузер {version}…',
-  'Downloading Isolated Browser {version}… {done} of {total}': 'Загружаем изолированный браузер {version}… {done} из {total}',
-  'Downloading Isolated Browser {version}…': 'Загружаем изолированный браузер {version}…',
+  'Installing Browser {version}…': 'Устанавливаем браузер {version}…',
+  'Downloading Browser {version}… {done} of {total}': 'Загружаем браузер {version}… {done} из {total}',
+  'Downloading Browser {version}…': 'Загружаем браузер {version}…',
   'Create first profile': 'Создать первый профиль',
   'Automatic updates': 'Автоматические обновления',
   'Check for app and system image updates on startup; download signed app updates in the background.':

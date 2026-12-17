@@ -1,25 +1,22 @@
 //! MCP tool handlers for `network` (exits, proxy library, reachability, ports, journal).
 //! Security invariant: never exposes proxy passwords or raw credentials, and never deletes data.
 
-use std::path::PathBuf;
-
-use anclav_app::{AppError, RuntimeStatus};
+use anclav_app::{AppError, ExitAsker, ExitFor, RuntimeStatus};
 use anclav_domain::{
-    DEFAULT_SSH_PORT, Exit, ExitReach, HostOutcome, ProfileId, ProxyId, ProxyKind, ProxyNames, PublicExit,
-    PublicSshExit, SavedProxy, TorConfig, merge_ports, parse_ssh_exit_url, validate_ssh_host,
+    Exit, ExitPin, ExitReach, HostOutcome, ProfileId, ProxyId, ProxyKind, ProxyNames, PublicExit,
+    PublicSshExit, SavedProxy, TorConfig, merge_ports,
 };
 use anyhow::{Context, Result, bail};
 use serde_json::{Map, Value, json};
 
 use crate::ctx::Ctx;
-use crate::exit_arg::ssh::{SshExitResolve, is_ssh_exit_url, resolve_ssh_exit};
+use crate::exit_arg::ssh::{ForProfile, SshExitResolve, is_ssh_exit_url, resolve_ssh_exit, server_exit_key};
 
 use super::protocol::{opt_limit, opt_str, opt_u64, req_str, sanitize_text};
 
 pub(crate) fn handle_network(ctx: &Ctx, args: &Map<String, Value>) -> Result<Value> {
     match req_str(args, "action")? {
         "set_exit" => network_set_exit(ctx, args),
-        "probe_ssh_host_key" => network_probe_ssh_host_key(args),
         "list_proxies" => network_list_proxies(ctx, opt_limit(args)?),
         "check_reach" => network_check_reach(ctx, req_str(args, "id")?),
         "ports" => network_ports(ctx, req_str(args, "id")?, opt_limit(args)?),
@@ -67,18 +64,6 @@ fn req_port(args: &Map<String, Value>) -> Result<u16> {
     opt_port(args, "port")?.context("missing required parameter 'port'")
 }
 
-fn network_probe_ssh_host_key(args: &Map<String, Value>) -> Result<Value> {
-    let host = req_str(args, "host")?;
-    validate_ssh_host(host)?;
-    let port = opt_port(args, "port")?.unwrap_or(DEFAULT_SSH_PORT);
-    let probed = anclav_net::probe_ssh_host_key(host, port)?;
-    Ok(json!({
-        "key_type": probed.key_type,
-        "host_key": probed.host_key,
-        "fingerprint": probed.fingerprint,
-    }))
-}
-
 fn network_set_exit(ctx: &Ctx, args: &Map<String, Value>) -> Result<Value> {
     let pid = ProfileId::try_from(req_str(args, "id")?)?;
     let exit_spec = match opt_str(args, "exit")? {
@@ -86,30 +71,57 @@ fn network_set_exit(ctx: &Ctx, args: &Map<String, Value>) -> Result<Value> {
         None if opt_str(args, "ssh_server")?.is_some() => "ssh",
         None => bail!("missing required parameter 'exit'"),
     };
-    let updated = if exit_spec == "none" {
-        ctx.prepare_secrets_noninteractive()?;
-        ctx.profile_service().set_exit(&pid, &Exit::None)?
-    } else if exit_spec == "system" {
-        ctx.prepare_secrets_noninteractive()?;
-        ctx.profile_service().set_exit(&pid, &Exit::System)?
-    } else if exit_spec == "tor" {
-        ctx.prepare_secrets_noninteractive()?;
-        ctx.profile_service()
-            .set_exit(&pid, &Exit::Tor(TorConfig::default()))?
-    } else if let Some(raw_proxy) = exit_spec.strip_prefix("saved:") {
+    // The rule is the app's, checked under the profile's lock
+    // (`ExitAsker::Agent`); a pinned profile is refused here as well before an
+    // SSH exit makes a key on the person's server.
+    let mut retired: Option<Exit> = None;
+    let updated = if let Some(raw_proxy) = exit_spec.strip_prefix("saved:") {
         let proxy_id = ProxyId::try_from(raw_proxy)?;
         ctx.prepare_secrets_noninteractive()?;
         ctx.profile_service()
-            .set_saved_exit(&pid, &proxy_id, &ctx.proxies)?
-    } else if exit_spec.eq_ignore_ascii_case("ssh") || is_ssh_exit_url(exit_spec) {
-        let exit = build_mcp_ssh_exit(ctx, exit_spec, args)?;
-        ctx.prepare_secrets_noninteractive()?;
-        ctx.profile_service().set_exit(&pid, &exit)?
+            .set_saved_exit_as(&pid, &proxy_id, &ctx.proxies, ExitAsker::Agent)?
     } else {
-        bail!(
-            "exit must be 'none', 'system', 'tor', 'saved:<proxy_id>', 'ssh', or 'ssh://user@host[:port]' \
-             (raw proxy credentials are not accepted via MCP)"
-        );
+        let exit = match exit_spec {
+            "none" => Exit::None,
+            "system" => Exit::System,
+            "tor" => Exit::Tor(TorConfig::default()),
+            spec if spec.eq_ignore_ascii_case("ssh") || is_ssh_exit_url(spec) => {
+                let current = ctx.profile_service().get(&pid)?;
+                if current.exit_pin != ExitPin::Off {
+                    return Err(AppError::AgentExitPinned(pid).into());
+                }
+                // Secrets first: the exit now (its key may serve again) and the server's key.
+                ctx.prepare_secrets_noninteractive()?;
+                // A broken saved proxy never keeps the profile from another exit.
+                let saved = ctx
+                    .profile_service()
+                    .exit_with(&current, &ctx.proxies)
+                    .unwrap_or(Exit::None);
+                let exit_for = if current.location.is_local() {
+                    ExitFor::ThisComputer
+                } else {
+                    ExitFor::Server
+                };
+                let for_profile = ForProfile {
+                    exit_for,
+                    current: &saved,
+                };
+                let exit = build_mcp_ssh_exit(ctx, spec, args, for_profile)?;
+                retired = Some(saved);
+                exit
+            }
+            _ => bail!(
+                "exit must be 'none', 'system', 'tor', 'saved:<proxy_id>', or 'ssh' with 'ssh_server' \
+                 (raw proxy credentials are not accepted via MCP)"
+            ),
+        };
+        ctx.prepare_secrets_noninteractive()?;
+        let updated = ctx.profile_service().set_exit_as(&pid, &exit, ExitAsker::Agent)?;
+        if let Some(old) = retired {
+            // One out of reach keeps its line until the person removes it.
+            let _ = ctx.servers_service().retire_exit_key(&old, &exit);
+        }
+        updated
     };
     let mut out = Map::new();
     out.insert("id".into(), json!(updated.id.as_str()));
@@ -120,76 +132,61 @@ fn network_set_exit(ctx: &Ctx, args: &Map<String, Value>) -> Result<Value> {
     Ok(Value::Object(out))
 }
 
-fn build_mcp_ssh_exit(ctx: &Ctx, exit_spec: &str, args: &Map<String, Value>) -> Result<Exit> {
-    let ssh_server = opt_str(args, "ssh_server")?;
-    let ssh_host = opt_str(args, "ssh_host")?;
-    let ssh_user = opt_str(args, "ssh_user")?;
-    let ssh_port = opt_port(args, "ssh_port")?;
-    let ssh_host_key = opt_str(args, "ssh_host_key")?;
-    let ssh_key_file = opt_str(args, "ssh_key_file")?
-        .map(validate_mcp_file_path)
-        .transpose()?;
-    let ssh_passphrase_file = opt_str(args, "ssh_passphrase_file")?
-        .map(validate_mcp_file_path)
-        .transpose()?;
+/// Parameters that would name an SSH endpoint, key file or host key directly.
+const RAW_SSH_PARAMS: &[&str] = &[
+    "ssh_host",
+    "ssh_user",
+    "ssh_port",
+    "ssh_host_key",
+    "ssh_key_file",
+    "ssh_passphrase_file",
+];
+
+/// Over MCP an SSH exit is only a server the person added, with the key they
+/// gave it and the host key pinned when it was first reached: an agent can
+/// neither have a file of this computer read as a key nor vouch for a host key.
+fn build_mcp_ssh_exit(
+    ctx: &Ctx,
+    exit_spec: &str,
+    args: &Map<String, Value>,
+    for_profile: ForProfile<'_>,
+) -> Result<Exit> {
+    resolve_ssh_exit(Some(ctx), &mcp_ssh_exit_opts(exit_spec, args, for_profile)?)
+}
+
+/// What an agent may ask for an SSH exit (see [`build_mcp_ssh_exit`]).
+pub(super) fn mcp_ssh_exit_opts<'a>(
+    exit_spec: &str,
+    args: &'a Map<String, Value>,
+    for_profile: ForProfile<'a>,
+) -> Result<SshExitResolve<'a>> {
+    if is_ssh_exit_url(exit_spec) || RAW_SSH_PARAMS.iter().any(|k| args.contains_key(*k)) {
+        bail!(
+            "over MCP an SSH exit is a saved server only: pass 'ssh_server' and nothing else \
+             (the person adds servers, or sets another SSH exit, in the app)"
+        );
+    }
+    let ssh_server = opt_str(args, "ssh_server")?
+        .context("missing required parameter 'ssh_server' (over MCP an SSH exit is a saved server)")?;
     let names = match opt_str(args, "names")? {
         None | Some("proxy") => ProxyNames::Proxy,
         Some("host") => ProxyNames::Host,
         Some(other) => bail!("'names' must be 'proxy' or 'host', got '{other}'"),
     };
-    // A saved server's key only ever goes to that server's own endpoint and
-    // pinned host key: an agent cannot point it at another host.
-    if ssh_server.is_some()
-        && (is_ssh_exit_url(exit_spec)
-            || ssh_host.is_some()
-            || ssh_user.is_some()
-            || ssh_port.is_some()
-            || ssh_host_key.is_some()
-            || ssh_key_file.is_some()
-            || ssh_passphrase_file.is_some())
-    {
-        bail!(
-            "ssh_server uses the saved server's own endpoint, host key, and key: \
-             do not combine it with an ssh:// URL, ssh_host, ssh_user, ssh_port, ssh_host_key, \
-             ssh_key_file, or ssh_passphrase_file"
-        );
-    }
-    let endpoint_override = if is_ssh_exit_url(exit_spec) {
-        if ssh_host.is_some() || ssh_user.is_some() || ssh_port.is_some() {
-            bail!("do not combine an ssh:// URL with ssh_host, ssh_user, or ssh_port");
-        }
-        Some(parse_ssh_exit_url(exit_spec)?)
-    } else if ssh_server.is_some() {
-        None
-    } else {
-        let host = ssh_host.context("missing required parameter 'ssh_host'")?;
-        let user = ssh_user.context("missing required parameter 'ssh_user'")?;
-        let port = ssh_port.unwrap_or(DEFAULT_SSH_PORT);
-        Some((user.to_owned(), host.to_owned(), port))
-    };
     let opts = SshExitResolve {
-        endpoint_override,
-        ssh_server,
-        ssh_key: ssh_key_file.as_deref(),
-        ssh_passphrase_file: ssh_passphrase_file.as_deref(),
-        ssh_host_key,
+        endpoint_override: None,
+        ssh_server: Some(ssh_server),
+        ssh_key: None,
+        ssh_passphrase_file: None,
+        ssh_host_key: None,
         trust_host_key: false,
         names,
         interactive: false,
-        home_override: None,
+        for_profile,
+        exit_key: &server_exit_key,
+        probe_for: None,
     };
-    resolve_ssh_exit(Some(ctx), &opts)
-}
-
-fn validate_mcp_file_path(raw: &str) -> Result<PathBuf> {
-    if raw.is_empty() || raw.chars().any(char::is_control) {
-        bail!("file path must not be empty or contain control characters");
-    }
-    let path = PathBuf::from(raw);
-    if !path.is_absolute() {
-        bail!("file path must be an absolute host path");
-    }
-    Ok(path)
+    Ok(opts)
 }
 
 fn network_list_proxies(ctx: &Ctx, limit: usize) -> Result<Value> {

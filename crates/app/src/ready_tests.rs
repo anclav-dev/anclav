@@ -171,7 +171,7 @@ fn offline_exit_reports_ready_without_touching_network() {
 }
 
 #[test]
-fn non_agent_profile_verifies_exit_or_skips_endpoints_without_probing_ai_hosts() {
+fn non_agent_profile_is_ready_only_with_an_exit_verified_now() {
     let (store, vault, runtime) = (FakeStore::default(), FakeVault::default(), FakeRuntime::default());
     let p = make_profile(&store, &vault, "system", false, true);
     runtime.set_ready(&p.id);
@@ -187,16 +187,37 @@ fn non_agent_profile_verifies_exit_or_skips_endpoints_without_probing_ai_hosts()
         host: &TestHost,
     };
 
-    // Without observed exit address: skipped cleanly, still Ready.
-    let skipped = svc.check(&p.id, &EntryRoute::Off, None).unwrap();
-    assert_eq!(skipped.status, ReadyStatus::Ready);
-    assert_eq!(skipped.network, NetworkCheck::Skipped);
+    // No address found through the exit: nothing shows it carries traffic.
+    let unverified = svc.check(&p.id, &EntryRoute::Off, None).unwrap();
+    assert_eq!(unverified.status, ReadyStatus::Warn);
+    assert_eq!(
+        unverified.network,
+        NetworkCheck::ExitDown {
+            why: "exitUnverified".into()
+        }
+    );
     assert!(exits.asked.borrow().is_empty());
+
+    // A proxy that takes connections but refuses every request (a used-up plan):
+    // the lookup through it fails, and the profile is not ready.
+    *runtime.exit_addr.borrow_mut() = Some(ExitAddress::Unknown {
+        why: "proxyFailed".into(),
+        detail: None,
+    });
+    let refusing = svc.check(&p.id, &EntryRoute::Off, None).unwrap();
+    assert_eq!(refusing.status, ReadyStatus::Warn);
+    assert_eq!(
+        refusing.network,
+        NetworkCheck::ExitDown {
+            why: "proxyFailed".into()
+        }
+    );
 
     // With observed exit address: ExitVerified (no raw IP exposed in report).
     *runtime.exit_addr.borrow_mut() = Some(ExitAddress::Found {
         ip: IpAddr::V4(Ipv4Addr::new(203, 0, 113, 9)),
         country: Some("NL".into()),
+        city: None,
         timezone: None,
         coords: None,
     });

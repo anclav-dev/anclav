@@ -188,3 +188,19 @@ fn guest_symlinks_at_review_and_git_ancestors_are_held_not_synced() {
     assert!(sends.is_empty());
     assert!(!skip.contains("x/settings.json"));
 }
+
+#[test]
+fn stated_sizes_add_up_without_wrapping_and_skipped_files_do_not_count() {
+    let mut tree = Tree::new();
+    tree.insert("a".into(), file(u64::MAX - 10));
+    tree.insert("b".into(), file(100));
+    assert_eq!(
+        total(&tree, u64::MAX),
+        u64::MAX,
+        "saturates, never wraps to small"
+    );
+    tree.insert("huge".into(), file(u64::MAX - 1024));
+    assert_eq!(total(&tree, 1 << 30), 100, "only what syncs counts");
+    let limits = Limits::default();
+    assert!(total(&tree, u64::MAX) > limits.max_total);
+}

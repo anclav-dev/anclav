@@ -150,5 +150,13 @@ export function useProfileConfigure(
     showView(id, next)
   }, [configuring, showHub, showView, summary, surface, view])
 
-  return { configuring, settingsExpanded, toggleConfigure }
+  /** Opens the expanded settings right at `next` (a top bar popover's button);
+   *  a section the profile does not have falls back to Network. */
+  const openSettingsAt = useCallback((id: string, next: ProfileView) => {
+    setProfileSettingsExpanded(id, true)
+    showHub(id)
+    showView(id, isAccessibleSettingsView(next, summary) ? next : 'network')
+  }, [showHub, showView, summary])
+
+  return { configuring, settingsExpanded, toggleConfigure, openSettingsAt }
 }

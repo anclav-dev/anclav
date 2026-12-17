@@ -18,7 +18,7 @@ fn profile() -> Profile {
     Profile {
         id: ProfileId::try_from("work").unwrap(),
         name: "Work".into(),
-        device: Device::generate(&mut StdRng::seed_from_u64(1)),
+        device: Device::generate(&mut StdRng::seed_from_u64(1), ""),
         resources: anclav_domain::Resources::default(),
         device_revision: 1,
         exit: PublicExit::None,
@@ -32,6 +32,8 @@ fn profile() -> Profile {
         harnesses: std::collections::BTreeMap::new(),
         providers: std::collections::BTreeSet::new(),
         signs_in: std::collections::BTreeSet::new(),
+        accounts: std::collections::BTreeMap::new(),
+        forget_other_accounts: false,
         endpoints: Vec::new(),
         claude_code_endpoint: None,
         endpoint_keys: std::collections::BTreeSet::new(),
@@ -234,6 +236,7 @@ fn finder_shows_the_folder_or_a_reported_file_inside_it_and_nothing_else() {
     assert!(find(&profile(), "nope").is_err());
 }
 
+#[cfg(target_os = "macos")]
 #[test]
 fn finder_only_ever_reveals_never_opens() {
     // A folder named like an app would launch with a plain `open`.
@@ -241,6 +244,20 @@ fn finder_only_ever_reveals_never_opens() {
     assert_eq!(cmd.get_program(), "/usr/bin/open");
     let args: Vec<_> = cmd.get_args().collect();
     assert_eq!(args, ["-R", "/Users/me/code/Tool.app"]);
+}
+
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn the_file_manager_is_shown_the_holding_folder_never_the_file() {
+    let cmd = reveal_command(Path::new("/home/me/code/run.sh"));
+    assert_eq!(cmd.get_program(), "xdg-open");
+    let args: Vec<_> = cmd.get_args().collect();
+    assert_eq!(args, ["/home/me/code"]);
+    let root: Vec<_> = reveal_command(Path::new("/"))
+        .get_args()
+        .map(ToOwned::to_owned)
+        .collect();
+    assert_eq!(root, ["/"]);
 }
 
 #[test]

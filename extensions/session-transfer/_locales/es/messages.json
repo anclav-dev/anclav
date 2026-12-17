@@ -20,6 +20,9 @@
   "statusReloadNeeded": {
     "message": "Recarga necesaria"
   },
+  "statusUpdating": {
+    "message": "Actualizando..."
+  },
   "refreshButton": {
     "message": "Actualizar"
   },
@@ -214,5 +217,8 @@
   },
   "errUnknownAction": {
     "message": "Acción desconocida."
+  },
+  "updatingExtension": {
+    "message": "Actualizando a la nueva versión. Vuelve a abrir anclav en un momento."
   }
 }

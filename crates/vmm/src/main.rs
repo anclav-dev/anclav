@@ -5,12 +5,18 @@
 //! The process holds the run directory's lock and a lock on each writable disk for
 //! its whole life: a second VMM for the same machine or disk refuses to start.
 
+#[cfg(all(feature = "test-hooks", not(anclav_test_build)))]
+compile_error!("the test-hooks feature is for `cargo xtask vm-test` only");
+
 mod activity;
 mod activity_probe;
+mod bounded_log;
+mod console;
 mod control;
 mod cpu;
 #[cfg(debug_assertions)]
 mod debug_console;
+mod diag;
 mod guest;
 #[cfg(target_os = "macos")]
 mod host_build;
@@ -18,15 +24,21 @@ mod host_build;
 #[path = "host_build_stub.rs"]
 mod host_build;
 #[cfg(target_os = "macos")]
+mod host_build_gate;
+#[cfg(target_os = "macos")]
 mod host_build_io;
 mod idle;
 mod journal;
 mod krun;
+mod limits;
+mod link_pipe;
 mod network;
+mod network_ssh;
 mod port_forward;
 mod port_forward_io;
 mod processes;
 mod projects;
+mod settle;
 mod ssh_bridge;
 mod status;
 
@@ -38,44 +50,35 @@ use std::sync::Arc;
 
 use anclav_guest_protocol::{BootMode, HOST_BUILD_PORT, HOST_PORT, PORT_FORWARD_PORT};
 use anclav_vmm_protocol::{
-    ACTIVITY_FILE, CONSOLE_LOG, CONTROL_SOCKET, GUEST_SOCKET, GUEST_SSH_PORT, HOST_BUILD_SOCKET, IdlePolicy,
-    KernelFormat, LOCK_FILE, PID_FILE, PORT_FORWARD_SOCKET, SPEC_FILE, STATUS_FILE, SYNC_SOCKET, VIEW_SOCKET,
-    VmSecrets, VmSpec, lock, read_json,
+    CONTROL_SOCKET, GUEST_SOCKET, GUEST_SSH_PORT, HOST_BUILD_SOCKET, IdlePolicy, KernelFormat, LOCK_FILE,
+    PID_FILE, PORT_FORWARD_SOCKET, SPEC_FILE, STATUS_FILE, SYNC_SOCKET, VIEW_SOCKET, VmSecrets, VmSpec, lock,
+    read_json,
 };
 use anyhow::{Context, Result, bail};
 
 use crate::krun::Krun;
 use crate::status::StatusBoard;
 
-/// Desired soft `RLIMIT_NOFILE` floor for `anclav-vmm` (macOS defaults to 256).
-const TARGET_NOFILE_SOFT: u64 = 4096;
-
 fn main() {
     anclav_vmm_protocol::disable_core_dumps();
-    raise_nofile_soft_limit();
-    if let Err(e) = run() {
-        eprintln!("anclav-vmm: {e:#}");
-        std::process::exit(1);
-    }
-}
-
-/// Softly raises `RLIMIT_NOFILE` (clamped to the current hard limit) so port-forward
-/// listeners, splices, sync sockets, and vsock streams do not hit macOS's 256 FD default.
-fn raise_nofile_soft_limit() {
-    let lim = rustix::process::getrlimit(rustix::process::Resource::Nofile);
-    let desired = lim
-        .maximum
-        .map_or(TARGET_NOFILE_SOFT, |max| TARGET_NOFILE_SOFT.min(max));
-    if lim.current.is_some_and(|cur| cur >= desired) {
+    // The exit ssh's ProxyCommand: a plain pipe, nothing of the VMM's own setup.
+    let mut args = std::env::args_os().skip(1);
+    if args
+        .next()
+        .is_some_and(|a| a == anclav_vmm_protocol::server_link::PIPE_FLAG)
+    {
+        if let Err(e) = link_pipe::run(args) {
+            eprintln!("anclav-vmm: {e:#}");
+            std::process::exit(1);
+        }
         return;
     }
-    let _ = rustix::process::setrlimit(
-        rustix::process::Resource::Nofile,
-        rustix::process::Rlimit {
-            current: Some(desired),
-            maximum: lim.maximum,
-        },
-    );
+    limits::raise_nofile_soft_limit();
+    diag::capture();
+    if let Err(e) = run() {
+        diag::diag!("{e:#}");
+        std::process::exit(1);
+    }
 }
 
 /// Removes what a previous VMM of this machine left; only called with the lock held,
@@ -86,7 +89,7 @@ fn bind_fresh(path: &Path) -> Result<UnixListener> {
 }
 
 /// The machine's lock, then each writable disk's. Kept until the process ends.
-fn lock_machine(run_dir: &Path, spec: &VmSpec) -> Result<Vec<File>> {
+fn lock_machine(run_dir: &Path, spec: &VmSpec) -> Result<Vec<lock::FileLock>> {
     let Some(machine) = lock::lock_for_life(&run_dir.join(LOCK_FILE)).context("lock the run directory")?
     else {
         bail!("this machine is already running (another anclav-vmm holds its lock)");
@@ -104,7 +107,11 @@ fn lock_machine(run_dir: &Path, spec: &VmSpec) -> Result<Vec<File>> {
 fn run() -> Result<()> {
     let mut args = std::env::args_os().skip(1);
     let usage = "usage: anclav-vmm <run-dir> <spec file in it>";
-    let run_dir = PathBuf::from(args.next().context(usage)?);
+    let first = args.next().context(usage)?;
+    if first == settle::FLAG {
+        return settle::run(args);
+    }
+    let run_dir = PathBuf::from(first);
     // Each start writes its own spec file; only the VMM that gets the lock makes it
     // the machine's spec.json, so a start that loses never changes the running one.
     let offered = run_dir.join(args.next().context(usage)?);
@@ -118,19 +125,27 @@ fn run() -> Result<()> {
             return Err(e);
         }
     };
-    let _exit_guard = network::exit_guard();
-    anclav_net::reap_orphan_ssh_tunnel(&run_dir.join(anclav_net::SSH_EXIT_PID_FILE));
-    fs::rename(&offered, run_dir.join(SPEC_FILE)).context("keep the spec")?;
+    // Before anything slow: until these name this process, they name the VMM
+    // before it, whose pid a stop must not trust (the runtime signals only a
+    // process that started before the pid file was written).
     fs::write(run_dir.join(PID_FILE), std::process::id().to_string())?;
     let board = Arc::new(StatusBoard::new(run_dir.join(STATUS_FILE)));
+    let _exit_guard = network::exit_guard();
+    // Cleanup only: a machine that cannot have one still starts.
+    let _settler = settle::spawn(&run_dir)
+        .map_err(|e| diag::diag!("no settler, its tunnels outlive a crash: {e:#}"))
+        .ok();
+    anclav_net::reap_orphan_ssh_tunnel(&run_dir.join(anclav_net::SSH_EXIT_PID_FILE));
+    fs::rename(&offered, run_dir.join(SPEC_FILE)).context("keep the spec")?;
     status::report_panics(&board);
     // Returns only when the VM could not start; the reason goes where the host looks.
     let e = boot(&run_dir, &spec, secrets, &board);
     anclav_vmm_protocol::cleanup_entry_ssh(&run_dir);
-    anclav_vmm_protocol::cleanup_host_build(&run_dir);
-    #[cfg(debug_assertions)]
-    anclav_vmm_protocol::cleanup_debug_console(&run_dir);
+    anclav_vmm_protocol::cleanup_links(&run_dir);
+    settle::leftovers(&run_dir);
     board.fail(anclav_domain::Fault::Setup, &format!("{e:#}"));
+    // The process ends next: the reason must be on disk, not waiting for its pace.
+    board.flush();
     Err(e)
 }
 
@@ -148,17 +163,12 @@ fn read_secrets() -> Result<VmSecrets> {
 /// entry hop's and the sessions' secrets.
 const SECRETS_MAX: u64 = 256 * 1024;
 
-#[cfg(debug_assertions)]
-type ConfiguredVm = (Krun, Option<debug_console::DebugConsole>);
-#[cfg(not(debug_assertions))]
-type ConfiguredVm = Krun;
+/// The machine to start, with its console kept for the machine's life.
+type ConfiguredVm = (Krun, console::Console);
 
 fn boot(run_dir: &Path, spec: &VmSpec, secrets: VmSecrets, board: &Arc<StatusBoard>) -> anyhow::Error {
     match configure(run_dir, spec, secrets, board) {
-        #[cfg(debug_assertions)]
-        Ok((krun, _debug_console)) => krun.start(),
-        #[cfg(not(debug_assertions))]
-        Ok(krun) => krun.start(),
+        Ok((krun, _console)) => krun.start(),
         Err(e) => e,
     }
 }
@@ -187,14 +197,14 @@ fn setup_krun_machine(spec: &VmSpec) -> Result<Krun> {
     Ok(krun)
 }
 
+/// The host build bridge's socket, its spec and the machine's run directory.
+type HostBuildListener = (UnixListener, anclav_vmm_protocol::HostBuildSpec, PathBuf);
+
 fn setup_vsock_ports(
     krun: &Krun,
     run_dir: &Path,
     spec: &VmSpec,
-) -> Result<(
-    UnixListener,
-    Option<(UnixListener, anclav_vmm_protocol::HostBuildSpec)>,
-)> {
+) -> Result<(UnixListener, Option<HostBuildListener>)> {
     krun.vsock_without_tsi()?;
     let guest_listener = bind_fresh(&run_dir.join(GUEST_SOCKET))?;
     krun.vsock_port(HOST_PORT, &run_dir.join(GUEST_SOCKET), false)?;
@@ -218,38 +228,11 @@ fn setup_vsock_ports(
         let hb_path = run_dir.join(HOST_BUILD_SOCKET);
         let listener = host_build::bind_socket(&hb_path)?;
         krun.vsock_port(HOST_BUILD_PORT, &hb_path, false)?;
-        Some((listener, hb_spec.clone()))
+        Some((listener, hb_spec.clone(), run_dir.to_path_buf()))
     } else {
         None
     };
     Ok((guest_listener, host_build_listener))
-}
-
-#[cfg(debug_assertions)]
-fn setup_console(krun: &Krun, run_dir: &Path) -> Result<Option<debug_console::DebugConsole>> {
-    let console_log = run_dir.join(CONSOLE_LOG);
-    if let Ok(meta) = fs::symlink_metadata(&console_log)
-        && meta.file_type().is_file()
-    {
-        // Clear stale prior-boot console output before libkrun opens console.log and the tailer starts.
-        let _ = fs::remove_file(&console_log);
-    }
-    krun.console_to(&console_log)?;
-    if !debug_console::is_enabled() {
-        return Ok(None);
-    }
-    match debug_console::DebugConsole::start(run_dir) {
-        Ok(c) => Ok(Some(c)),
-        Err(e) => {
-            eprintln!("anclav-vmm: debug console socket disabled: {e:#}");
-            Ok(None)
-        }
-    }
-}
-
-#[cfg(not(debug_assertions))]
-fn setup_console(krun: &Krun, run_dir: &Path) -> Result<()> {
-    krun.console_to(&run_dir.join(CONSOLE_LOG))
 }
 
 fn spawn_control_threads(
@@ -257,8 +240,8 @@ fn spawn_control_threads(
     machine: control::Machine,
     probe: Option<activity_probe::ActivityProbe>,
     shutdown: Option<Arc<File>>,
-    host_build_listener: Option<(UnixListener, anclav_vmm_protocol::HostBuildSpec)>,
-    host_build_projects: Option<host_build::ProjectAllowlist>,
+    host_build_listener: Option<HostBuildListener>,
+    host_build_live: Option<host_build::Live>,
 ) -> Result<()> {
     let sync_projects = Arc::clone(&machine.projects);
     let idle = Arc::clone(&machine.idle);
@@ -273,11 +256,18 @@ fn spawn_control_threads(
     std::thread::Builder::new()
         .name("control".into())
         .spawn(move || control::serve(&control_listener, &machine, shutdown.as_ref()))?;
-    if let (Some((hb_listener, hb_spec)), Some(allowlist)) = (host_build_listener, host_build_projects) {
+    if let (Some((hb_listener, hb_spec, run_dir)), Some(live)) = (host_build_listener, host_build_live) {
         std::thread::Builder::new()
             .name("host-build".into())
             .spawn(move || {
-                host_build::serve(&hb_listener, hb_spec, &allowlist, sync_projects, &host_build_idle);
+                host_build::serve(
+                    &hb_listener,
+                    hb_spec,
+                    &live,
+                    sync_projects,
+                    &host_build_idle,
+                    &run_dir,
+                );
             })?;
     }
     Ok(())
@@ -304,14 +294,8 @@ fn configure(
     } else {
         vec![]
     });
-    let book = Arc::new(activity::Book::open(
-        run_dir.join(ACTIVITY_FILE),
-        jiff::tz::TimeZone::system(),
-    ));
-    let writes = Arc::clone(&book);
-    std::thread::Builder::new()
-        .name("activity".into())
-        .spawn(move || writes.run())?;
+    let records = spec.records_in(run_dir);
+    let book = activity::Book::start(&records)?;
     // A provisioning boot powers off by itself: nothing to time.
     let idle = Arc::new(idle::Idle::new(if runs {
         spec.idle
@@ -329,11 +313,8 @@ fn configure(
         &journal,
         &idle,
     )?;
-    let net = network::start(nic_host, &cfg, board, &book)?;
-    #[cfg(debug_assertions)]
-    let debug_console = setup_console(&krun, run_dir)?;
-    #[cfg(not(debug_assertions))]
-    setup_console(&krun, run_dir)?;
+    let net = network::start(nic_host, &cfg, run_dir, board, &book)?;
+    let console = console::setup(&krun, run_dir, &records)?;
     krun.return_free_memory()?;
     let shutdown = krun.shutdown_fd()?.map(|fd| Arc::new(File::from(fd)));
 
@@ -359,6 +340,7 @@ fn configure(
     })?;
     let projects = projects::Projects::new(
         run_dir.to_owned(),
+        records,
         spec.host_markers.clone(),
         Arc::clone(board),
         Arc::clone(&idle),
@@ -366,9 +348,9 @@ fn configure(
     if runs {
         projects.start_when_ready(spec.projects.clone())?;
     }
-    let host_build_projects = host_build_listener
+    let host_build_live = host_build_listener
         .as_ref()
-        .map(|(_, hb_spec)| host_build::new_project_allowlist(hb_spec.projects.clone()));
+        .map(|(_, hb_spec, _)| host_build::Live::new(hb_spec));
     let machine = control::Machine {
         run_dir: run_dir.to_owned(),
         board: Arc::clone(board),
@@ -379,7 +361,7 @@ fn configure(
         routes,
         book,
         journal,
-        host_build_projects: host_build_projects.clone(),
+        host_build: host_build_live.clone(),
         ports,
     };
     spawn_control_threads(
@@ -388,12 +370,7 @@ fn configure(
         probe,
         shutdown,
         host_build_listener,
-        host_build_projects,
+        host_build_live,
     )?;
-    #[cfg(debug_assertions)]
-    {
-        Ok((krun, debug_console))
-    }
-    #[cfg(not(debug_assertions))]
-    Ok(krun)
+    Ok((krun, console))
 }

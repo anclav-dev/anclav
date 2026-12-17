@@ -4,13 +4,16 @@
 //! `host_pressure` (cached for 5 seconds so rapid calls never spawn duplicate
 //! `sysctl` subprocesses) — no background polling thread and zero `unsafe`.
 
+#[path = "host_pressure_cause.rs"]
+mod cause;
 #[path = "host_pressure_probe.rs"]
 mod probe;
+#[path = "host_pressure_view.rs"]
+mod view;
 
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use serde::Serialize;
 use tauri::AppHandle;
 
 use crate::core::Core;
@@ -20,10 +23,16 @@ use crate::off_main;
 use crate::usage::UsageMeter;
 
 use probe::{CpuSample, DiskSpace, MemInfo, MemoryPsi, MemorySample, PressureSample};
+use view::{HostPressureView, LoadShareView, PressureLevel, SevereSinceView};
 
 const CACHE_TTL: Duration = Duration::from_secs(5);
 const CACHE_TTL_MS: u64 = 5_000;
 const CPU_STREAK_MAX_GAP_MS: u64 = 60_000;
+/// About two of the page's polls (15 s each) and some slack: a machines' CPU
+/// share averaged over longer (the window was hidden meanwhile) is not the
+/// share now, so no cause is shown until the next fresh reading.
+const CPU_SHARE_WINDOW: Duration = Duration::from_secs(35);
+const CPU_SHARE_WINDOW_MS: u64 = 35_000;
 const CPU_SEVERE_CONFIRM_SAMPLES: u8 = 2;
 
 const MIB: u64 = 1 << 20;
@@ -75,58 +84,14 @@ fn band<T: Copy>(active: bool, clear: T, enter: T) -> T {
     if active { clear } else { enter }
 }
 
-/// Host pressure severity for a single resource dimension.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum PressureLevel {
-    #[default]
-    None,
-    Elevated,
-    Severe,
-}
-
-/// One running local machine contributing to current host pressure.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct HeavyMachineView {
-    pub id: String,
-    pub name: String,
-    pub memory_bytes: u64,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub cpu_percent: Option<f64>,
-}
-
-/// Unix-millisecond timestamps when each resource dimension entered `Severe`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SevereSinceView {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub memory: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub cpu: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub disk: Option<u64>,
-}
-
-/// Snapshot of current host resource pressure returned by `host_pressure`.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct HostPressureView {
-    pub memory: PressureLevel,
-    pub cpu: PressureLevel,
-    pub disk: PressureLevel,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub disk_free_bytes: Option<u64>,
-    pub heaviest_profiles: Vec<HeavyMachineView>,
-    pub severe_since: SevereSinceView,
-}
-
 /// Pure hysteresis and `severe_since` state machine for host pressure samples.
 #[derive(Debug, Default)]
 pub(crate) struct PressureState {
     memory: PressureLevel,
     cpu: PressureLevel,
     disk: PressureLevel,
+    cpu_share: Option<LoadShareView>,
+    memory_share: Option<LoadShareView>,
     cpu_severe_streak: u8,
     last_sample_ms: Option<u64>,
     severe_since: SevereSinceView,
@@ -134,12 +99,13 @@ pub(crate) struct PressureState {
 
 impl PressureState {
     pub(crate) fn apply(&mut self, sample: PressureSample, now_ms: u64) -> HostPressureView {
-        if let Some(last_ms) = self.last_sample_ms
-            && now_ms
-                .checked_sub(last_ms)
-                .is_none_or(|gap| gap > CPU_STREAK_MAX_GAP_MS)
-        {
+        let gap = self.last_sample_ms.map(|last_ms| now_ms.checked_sub(last_ms));
+        if gap.is_some_and(|gap| gap.is_none_or(|gap| gap > CPU_STREAK_MAX_GAP_MS)) {
             self.cpu_severe_streak = 0;
+        }
+        if gap.is_some_and(|gap| gap.is_none_or(|gap| gap > CPU_SHARE_WINDOW_MS)) {
+            // The share before the pause is stale; the meter has none for it now.
+            self.cpu_share = None;
         }
         self.last_sample_ms = Some(now_ms);
 
@@ -161,6 +127,9 @@ impl PressureState {
         self.memory = memory;
         self.cpu = cpu;
         self.disk = disk;
+        self.cpu_share = cause::CPU_CAUSE.track(cpu, self.cpu_share, sample.machines.cpu_percent);
+        self.memory_share =
+            cause::MEMORY_CAUSE.track(memory, self.memory_share, sample.machines.memory_percent);
         self.severe_since.memory = update_severe_since(self.severe_since.memory, memory, now_ms);
         self.severe_since.cpu = update_severe_since(self.severe_since.cpu, cpu, now_ms);
         self.severe_since.disk = update_severe_since(self.severe_since.disk, disk, now_ms);
@@ -170,13 +139,19 @@ impl PressureState {
         } else {
             sample.disk.map(|d| round_coarse_bytes(d.free_bytes))
         };
-        let heaviest_profiles = probe::select_heaviest_profiles(memory, cpu, sample.profiles);
+        let heaviest_profiles = probe::select_heaviest_profiles(
+            cause::ranking_level(memory, self.memory_share),
+            cause::ranking_level(cpu, self.cpu_share),
+            sample.profiles,
+        );
 
         HostPressureView {
             memory,
             cpu,
             disk,
             disk_free_bytes,
+            cpu_share: self.cpu_share,
+            memory_share: self.memory_share,
             heaviest_profiles,
             severe_since: self.severe_since.clone(),
         }
@@ -198,12 +173,22 @@ struct TrackerInner {
 }
 
 /// On-demand host pressure tracker stored in `Shared`.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct PressureTracker {
     /// Serializes OS sampling so concurrent requests share one cache fill.
     sampling: Mutex<()>,
     inner: Mutex<TrackerInner>,
     meter: UsageMeter,
+}
+
+impl Default for PressureTracker {
+    fn default() -> Self {
+        Self {
+            sampling: Mutex::default(),
+            inner: Mutex::default(),
+            meter: UsageMeter::with_max_window(CPU_SHARE_WINDOW),
+        }
+    }
 }
 
 impl PressureTracker {

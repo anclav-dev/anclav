@@ -10,14 +10,14 @@ fn a_linux_server_with_kvm_and_room_can_run_machines() {
     assert_eq!(facts.kernel, "6.15.2-arm64");
     assert_eq!(facts.kernel_version().as_deref(), Some("6.15.2-arm64"));
     assert_eq!(facts.parsed_kernel_version(), Some((6, 15)));
-    assert!(facts.supports_cpu_spoof());
+    assert!(facts.supports_cpu_identity());
     assert!(facts.problems().is_empty(), "{:?}", facts.problems());
     assert!(!facts.gocryptfs);
     assert!(!facts.swap);
     assert_eq!(facts.part, None);
     let health = ServerHealth::Checked { facts };
     assert!(health.usable());
-    assert!(health.supports_cpu_spoof());
+    assert!(health.supports_cpu_identity());
     assert_eq!(health.kernel_version().as_deref(), Some("6.15.2-arm64"));
     let installed = ServerFacts::parse(&format!("{GOOD}part=0.1.0+abc\n"));
     assert_eq!(installed.part.unwrap().as_str(), "0.1.0+abc");
@@ -36,7 +36,7 @@ fn a_vps_without_kvm_uses_direct_host_mode_and_reports_kvm_gap() {
     assert!(!facts.supports(ServerMode::MicroVm));
     assert!(facts.supports(ServerMode::DirectHost));
     assert!(facts.installable());
-    assert!(!facts.supports_cpu_spoof());
+    assert!(!facts.supports_cpu_identity());
     let health = ServerHealth::Checked { facts };
     assert!(health.usable());
     assert_eq!(health.default_mode(), Some(ServerMode::DirectHost));
@@ -44,7 +44,7 @@ fn a_vps_without_kvm_uses_direct_host_mode_and_reports_kvm_gap() {
     let denied = ServerFacts::parse(&GOOD.replace("kvm=usable", "kvm=denied"));
     assert_eq!(denied.problems(), vec![ServerProblem::KvmDenied]);
     assert_eq!(denied.default_mode(), Some(ServerMode::DirectHost));
-    assert!(!denied.supports_cpu_spoof());
+    assert!(!denied.supports_cpu_identity());
 }
 
 #[test]
@@ -63,14 +63,14 @@ fn an_odd_answer_is_refused_not_taken_for_good() {
     assert!(!ServerHealth::Checked { facts }.usable());
     assert!(!ServerHealth::Unchecked.usable());
     assert_eq!(ServerHealth::Unchecked.kernel_version(), None);
-    assert!(!ServerHealth::Unchecked.supports_cpu_spoof());
+    assert!(!ServerHealth::Unchecked.supports_cpu_identity());
     let away = ServerHealth::Unreachable {
         hop: ServerHop::Server,
         reason: "timeout".into(),
     };
     assert!(!away.usable());
     assert_eq!(away.kernel_version(), None);
-    assert!(!away.supports_cpu_spoof());
+    assert!(!away.supports_cpu_identity());
     assert_eq!(ServerFacts::parse("").problems().len(), 6);
 }
 
@@ -161,8 +161,8 @@ fn kernel_version_parser_covers_debian_ubuntu_alpine_and_malformed_releases() {
 }
 
 #[test]
-fn lts_kernels_stay_usable_while_honestly_reporting_cpu_spoof_support() {
-    for (kernel, arch, expected_spoof) in [
+fn lts_kernels_stay_usable_while_honestly_reporting_cpu_identity_support() {
+    for (kernel, arch, expected_identity) in [
         ("6.1.0-28-arm64", "aarch64", false),
         ("6.6.72-0-virt", "aarch64", false),
         ("6.12.117+deb13-cloud-arm64", "aarch64", false),
@@ -179,13 +179,59 @@ fn lts_kernels_stay_usable_while_honestly_reporting_cpu_spoof_support() {
             "kernel {kernel} on {arch} must remain usable for neutral KVM"
         );
         assert_eq!(
-            facts.supports_cpu_spoof(),
-            expected_spoof,
+            facts.supports_cpu_identity(),
+            expected_identity,
             "kernel={kernel} arch={arch}"
         );
         let health = ServerHealth::Checked { facts };
         assert!(health.usable());
-        assert_eq!(health.supports_cpu_spoof(), expected_spoof);
+        assert_eq!(health.supports_cpu_identity(), expected_identity);
         assert_eq!(health.kernel_version().as_deref(), Some(kernel));
     }
+}
+
+#[test]
+fn a_server_short_of_room_for_machines_still_takes_an_update_that_fits() {
+    let probe = |free_kib: u64, part: &str| {
+        ServerFacts::parse(&format!(
+            "os=Linux\nmachine=x86_64\nkernel=6.1.0\nkvm=usable\nfree_kib={free_kib}\n\
+             systemd_user=yes\nlinger=yes\n{part}"
+        ))
+    };
+    let tight = probe(1024 * 1024, "part=0.3.7+abc\n");
+    assert!(!tight.installable(), "1 GiB is too little for machines");
+    assert!(tight.updatable(50 * 1024 * 1024), "a 50 MiB part fits");
+    assert!(
+        !tight.updatable(400 * 1024 * 1024),
+        "a part that does not fit is refused"
+    );
+    assert!(
+        !probe(1024 * 1024, "").updatable(1024),
+        "a first install still needs the room machines need"
+    );
+}
+
+#[test]
+fn a_swap_off_cut_short_before_its_files_were_wiped_is_told() {
+    let cut = ServerFacts::parse(&GOOD.replace("swap=off", "swap=wipe"));
+    assert!(!cut.swap && cut.swap_wipe);
+    assert!(!ServerFacts::parse(GOOD).swap_wipe);
+    // The check looks for a non-empty list where the swap-off script writes it down.
+    assert!(PROBE.contains(&format!("elif [ -s {} ]", crate::server_swap::WIPE_LIST)));
+    // An empty wipe list file must report swap=off; a non-empty one reports swap=wipe.
+    let dir = tempfile::tempdir().unwrap();
+    let list = dir.path().join("swap-off.wipe");
+    std::fs::write(&list, b"").unwrap();
+    let check = "if [ -s \"$1\" ]; then echo swap=wipe; else echo swap=off; fi";
+    let empty_out = std::process::Command::new("sh")
+        .args(["-c", check, "sh", &list.to_string_lossy()])
+        .output()
+        .unwrap();
+    assert_eq!(String::from_utf8_lossy(&empty_out.stdout).trim(), "swap=off");
+    std::fs::write(&list, b"/swapfile\n").unwrap();
+    let filled_out = std::process::Command::new("sh")
+        .args(["-c", check, "sh", &list.to_string_lossy()])
+        .output()
+        .unwrap();
+    assert_eq!(String::from_utf8_lossy(&filled_out.stdout).trim(), "swap=wipe");
 }

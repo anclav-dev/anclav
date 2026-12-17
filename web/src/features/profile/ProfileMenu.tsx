@@ -177,28 +177,30 @@ function ProfileMenuItems({
   return (
     <MenuPopup align="end">
       {canRestart && onRestart ? (
-        <MenuItem disabled={busy} onClick={onRestart}>
+        <MenuItem disabled={busy} onClick={onRestart} hint={t('Turn the machine off and on again; open programs close')}>
           {restarting ? <Spinner size="xs" /> : <RestartIcon aria-hidden />}
           {restarting ? t('Restarting') : t('Restart')}
         </MenuItem>
       ) : null}
       {canStop && onStop ? (
-        <MenuItem variant="destructive" disabled={busy} onClick={onStop}>
+        <MenuItem variant="destructive" disabled={busy} onClick={onStop} hint={t('Turn the machine off; its disk and files stay')}>
           <CircleStopIcon aria-hidden />
           {t('Stop')}
         </MenuItem>
       ) : null}
-      <MenuItem disabled={!canConnect} onClick={() => { void copySshCommand(p.id) }}>
+      <MenuItem disabled={!canConnect} onClick={() => { void copySshCommand(p.id) }}
+        hint={canConnect ? t('A command that opens this machine from any terminal') : t('Start the machine first')}>
         <CopyIcon aria-hidden />
         {t('Copy the ssh command')}
       </MenuItem>
       {browserOnly && onTerminal ? (
-        <MenuItem disabled={!canTerminal} onClick={onTerminal}>
+        <MenuItem disabled={!canTerminal} onClick={onTerminal} hint={t('The command line built into anclav')}>
           <SquareTerminalIcon aria-hidden />
           {t('Terminal')}
         </MenuItem>
       ) : null}
-      <MenuItem disabled={!canConnect} onClick={() => openInTerminal(p.id)}>
+      <MenuItem disabled={!canConnect} onClick={() => openInTerminal(p.id)}
+        hint={canConnect ? t('Open this machine in your computer\'s own Terminal app') : t('Start the machine first')}>
         <SquareArrowOutUpRightIcon aria-hidden />
         {t('Open in Terminal')}
       </MenuItem>
@@ -225,26 +227,27 @@ function ProfileMenuItems({
         onMoveFolder={onMoveFolder}
         onCreateFolder={onCreateFolder}
       />
-      <MenuItem disabled={!cloneable} onClick={onClone}>
+      <MenuItem disabled={!cloneable} onClick={onClone} hint={t('A copy with a new identity; saved passwords and keys are not copied')}>
         <CopyPlusIcon aria-hidden />
         {cloneMenuLabel(p)}
       </MenuItem>
-      <MenuItem onClick={onExport}>
+      <MenuItem onClick={onExport} hint={t('Save the profile as one encrypted file, to back it up or move it')}>
         <DownloadIcon aria-hidden />
         {t('Export…')}
       </MenuItem>
       {onModules ? (
-        <MenuItem onClick={onModules}>
+        <MenuItem onClick={onModules} hint={t('Turn optional parts on or off: agents, browser, vault, identity')}>
           <BlocksIcon aria-hidden />
           {t('Manage modules…')}
         </MenuItem>
       ) : null}
-      <MenuItem onClick={onCustomizeHub}>
+      <MenuItem onClick={onCustomizeHub} hint={t('Choose which blocks this page shows')}>
         <SlidersHorizontalIcon aria-hidden />
         {t('Customize hub…')}
       </MenuItem>
       <MenuSeparator />
-      <MenuItem variant="destructive" disabled={!stopped} onClick={onDelete}>
+      <MenuItem variant="destructive" disabled={!stopped} onClick={onDelete}
+        hint={t('Removes its machine and disk for good; project folders on this computer stay')}>
         <Trash2Icon aria-hidden />
         {stopped ? t('Delete…') : t('Delete (stop it first)')}
       </MenuItem>
@@ -309,7 +312,8 @@ export function ProfileMenu({
   return (
     <>
       <Menu>
-        <MenuTrigger render={<IconButton label={t('More for {name}', { name: p.name })} size="icon-xs" variant="ghost-muted" />}>
+        <MenuTrigger render={<IconButton label={t('More for {name}', { name: p.name })}
+          hint={t('Power, connect, organize, export or delete')} size="icon-xs" variant="ghost-muted" />}>
           <EllipsisIcon aria-hidden />
         </MenuTrigger>
         <ProfileMenuItems

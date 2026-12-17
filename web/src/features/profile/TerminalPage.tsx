@@ -8,7 +8,7 @@ import { startMachineWithCheck } from '~/shared/start-resources'
 import { useProfileState } from '~/shared/profiles-store'
 import { showError } from '~/shared/ui/error-toast'
 import { PaneFrame, type PaneControls } from '~/shared/ui/pane-frame'
-import { Skeleton } from '~/shared/ui/skeleton'
+import { TerminalLinesSkeleton } from '~/shared/ui/surface-skeletons'
 
 import { openInTerminal } from './connect'
 
@@ -21,7 +21,7 @@ export function TerminalPage({ profileId, slot, title, controls }: {
   const state = useProfileState(profileId)
   const loading = (
     <PaneFrame title={title} controls={controls}>
-      <Skeleton className="m-2 min-h-0 flex-1" />
+      <TerminalLinesSkeleton lines={5} className="min-h-0 flex-1" />
     </PaneFrame>
   )
   if (state === undefined) return loading

@@ -37,8 +37,11 @@ pub enum ServerError {
     PublicKey,
     #[error("the port must be 1–65535")]
     Port,
-    #[error("a server is reached directly or through an HTTP proxy, SOCKS5 proxy, or WireGuard tunnel")]
+    #[error("a server is reached directly, through Tor, an HTTP or SOCKS5 proxy, or a WireGuard tunnel")]
     Route,
+    /// The server to go through is missing, is this one, or goes through another.
+    #[error("a server goes through another one of yours that is reached without a further server")]
+    Via,
 }
 
 /// The longest server name the page shows whole.
@@ -170,12 +173,7 @@ checked_string!(
 
 impl ServerId {
     pub fn generate(rng: &mut impl Rng) -> Self {
-        const HEX: &[u8; 16] = b"0123456789abcdef";
-        Self(
-            (0..SERVER_ID_LEN)
-                .map(|_| char::from(HEX[rng.random_range(0..16)]))
-                .collect(),
-        )
+        Self(crate::hex_util::random_hex(rng, SERVER_ID_LEN))
     }
 }
 
@@ -226,6 +224,10 @@ pub struct Server {
     /// the server. Never passed by for a direct connection when it fails.
     #[serde(default = "direct")]
     pub route: PublicExit,
+    /// Reached through another of the person's servers (ADR 0019): `route` is
+    /// then `None`, so an app that does not know this field reaches nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub via: Option<ServerId>,
     /// What its last check found; `None` before the first.
     pub arch: Option<Arch>,
     /// Starts again the machines that ran when the server rebooted, once the
@@ -237,6 +239,10 @@ pub struct Server {
     /// Where the app keeps its files there; `None`: `~/.local/share/anclav`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder: Option<RemoteFolder>,
+    /// The pinned host key (`SHA256:…`) the person confirmed is their server's:
+    /// a one-time login that hands it a password or their own key goes only there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_key_confirmed: Option<String>,
 }
 
 const fn auto_start_default() -> bool {
@@ -265,10 +271,12 @@ impl Server {
             user,
             key,
             route: direct(),
+            via: None,
             arch: None,
             auto_start: auto_start_default(),
             health: ServerHealth::Unchecked,
             folder: None,
+            host_key_confirmed: None,
         }
     }
 
@@ -313,78 +321,5 @@ impl Location {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use rand::SeedableRng;
-
-    #[test]
-    fn nothing_that_reaches_ssh_can_read_as_an_option() {
-        for bad in ["-oProxyCommand=x", "", "a b", "a;b", "a/b", "[::1]"] {
-            assert_eq!(ServerHost::try_from(bad), Err(ServerError::Host), "{bad}");
-        }
-        for good in ["example.com", "10.0.0.1", "fe80::1", "my-box"] {
-            assert!(ServerHost::try_from(good).is_ok(), "{good}");
-        }
-        for bad in ["-root", "Root", "", "a b", &"a".repeat(33)] {
-            assert_eq!(ServerUser::try_from(bad), Err(ServerError::User), "{bad}");
-        }
-        assert!(ServerUser::try_from("deploy_1").is_ok());
-        for bad in ["../id", ".hidden", "a/b", "-i", ""] {
-            assert_eq!(KeyName::try_from(bad), Err(ServerError::KeyName), "{bad}");
-        }
-        assert!(KeyName::try_from("id_ed25519").is_ok());
-    }
-
-    #[test]
-    fn a_public_key_is_one_ed25519_line() {
-        assert!(PublicKey::try_from("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA+/=").is_ok());
-        for bad in [
-            "ssh-rsa AAAA",
-            "ssh-ed25519",
-            "ssh-ed25519 AAAA me@mac",
-            "ssh-ed25519 AA\nAA",
-        ] {
-            assert_eq!(PublicKey::try_from(bad), Err(ServerError::PublicKey), "{bad}");
-        }
-    }
-
-    #[test]
-    fn a_profile_stored_before_servers_lives_here() {
-        #[derive(Deserialize)]
-        struct Old {
-            #[serde(default)]
-            location: Location,
-        }
-        let old: Old = serde_json::from_str("{}").unwrap();
-        assert_eq!(old.location, Location::Local);
-        let id = ServerId::generate(&mut rand::rngs::StdRng::seed_from_u64(1));
-        let there = serde_json::to_string(&Location::Server(id.clone())).unwrap();
-        assert_eq!(there, format!("{{\"server\":\"{id}\"}}"));
-        assert_eq!(
-            serde_json::from_str::<Location>(&there).unwrap(),
-            Location::Server(id)
-        );
-    }
-
-    #[test]
-    fn a_server_reads_with_auto_start_on_and_unchecked() {
-        let server = Server::new(
-            ServerId::generate(&mut rand::rngs::StdRng::seed_from_u64(2)),
-            ServerName::try_from("box").unwrap(),
-            ServerHost::try_from("example.com").unwrap(),
-            SSH_PORT,
-            ServerUser::try_from("me").unwrap(),
-            ServerKey::Own(KeyName::try_from("id_ed25519").unwrap()),
-        );
-        let mut json = serde_json::to_value(&server).unwrap();
-        let fields = json.as_object_mut().unwrap();
-        fields.remove("auto_start");
-        fields.remove("health");
-        fields.remove("route");
-        let read: Server = serde_json::from_value(json).unwrap();
-        assert!(read.auto_start && !read.usable());
-        assert_eq!(read, server);
-        assert_eq!(Arch::from_uname("aarch64"), Some(Arch::Arm64));
-        assert_eq!(Arch::from_uname("riscv64"), None);
-    }
-}
+#[path = "server_tests.rs"]
+mod tests;

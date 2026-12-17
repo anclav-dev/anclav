@@ -57,26 +57,7 @@ fn fake_vmm_entry() {
     std::thread::sleep(Duration::from_millis(100));
     let pid = std::process::id();
     std::fs::write(dir.join(PID_FILE), pid.to_string()).unwrap();
-    let status = VmStatus {
-        version: if mode == "old" { 0 } else { CONTROL_VERSION },
-        phase: Phase::Ready,
-        pid,
-        phase_at_ms: 0,
-        applied_revision: Some(1),
-        error: None,
-        fault: None,
-        network: None,
-        exit_why: None,
-        exit_hop: None,
-        pin_mismatch: None,
-        projects: vec![],
-        browser: None,
-        stopped_idle: false,
-        install: None,
-        memory_given_back: 0,
-        ports: vec![],
-        idle: None,
-    };
+    let status = ready_status(pid, if mode == "old" { 0 } else { CONTROL_VERSION });
     write_json_atomic(&dir.join(STATUS_FILE), &status).unwrap();
     let _ = std::fs::remove_file(dir.join(CONTROL_SOCKET));
     let listener = UnixListener::bind(dir.join(CONTROL_SOCKET)).unwrap();
@@ -145,7 +126,7 @@ impl Machine {
         let profile = Profile {
             id: self.id.clone(),
             name: "Fake".into(),
-            device: Device::generate(&mut StdRng::seed_from_u64(1)),
+            device: Device::generate(&mut StdRng::seed_from_u64(1), ""),
             resources: anclav_domain::Resources::default(),
             device_revision: 1,
             exit: exit.public(),
@@ -159,6 +140,8 @@ impl Machine {
             harnesses: std::collections::BTreeMap::new(),
             providers: std::collections::BTreeSet::new(),
             signs_in: std::collections::BTreeSet::new(),
+            accounts: std::collections::BTreeMap::new(),
+            forget_other_accounts: false,
             endpoints: Vec::new(),
             claude_code_endpoint: None,
             endpoint_keys: std::collections::BTreeSet::new(),
@@ -227,10 +210,16 @@ fn leave_stale_files(dir: &Path) {
     std::fs::create_dir_all(dir).unwrap();
     drop(UnixListener::bind(dir.join(CONTROL_SOCKET)).unwrap());
     std::fs::write(dir.join(PID_FILE), "1").unwrap();
-    let old = VmStatus {
-        version: CONTROL_VERSION,
+    let old = ready_status(1, CONTROL_VERSION);
+    write_json_atomic(&dir.join(STATUS_FILE), &old).unwrap();
+}
+
+/// A ready machine's status as a VMM of `version` writes it.
+fn ready_status(pid: u32, version: u32) -> VmStatus {
+    VmStatus {
+        version,
         phase: Phase::Ready,
-        pid: 1,
+        pid,
         phase_at_ms: 0,
         applied_revision: Some(1),
         error: None,
@@ -246,8 +235,9 @@ fn leave_stale_files(dir: &Path) {
         memory_given_back: 0,
         ports: vec![],
         idle: None,
-    };
-    write_json_atomic(&dir.join(STATUS_FILE), &old).unwrap();
+        browser_tabs: 0,
+        browser_unused_ms: None,
+    }
 }
 
 fn is_ready(s: &RuntimeStatus) -> bool {

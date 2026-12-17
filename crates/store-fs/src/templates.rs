@@ -60,6 +60,7 @@ impl TemplateStore for FsTemplateStore {
     }
 
     fn save_all(&self, templates: &[ProfileTemplate]) -> Result<()> {
+        crate::data_format::admit(self.layout.home())?;
         Ok(json::write(&self.file(), &templates)?)
     }
 

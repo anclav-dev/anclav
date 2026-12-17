@@ -230,7 +230,7 @@ pub async fn check_profile_ip_quality(app: AppHandle, id: String) -> CommandResu
     off_main::run(app, move |_, shared| {
         shared.core.prepare_secrets();
         let pid = ProfileId::try_from(id.as_str()).map_err(|_| CommandError::new(Code::ProfileNotFound))?;
-        let default_entry = shared.core.settings.load().unwrap_or_default().default_entry;
+        let default_entry = shared.core.settings()?.default_entry;
         let ssh_sock = shared
             .core
             .layout
@@ -261,8 +261,14 @@ pub async fn check_saved_proxy_ip_quality(
     off_main::run(app, move |_, shared| {
         shared.core.prepare_secrets();
         let pid = parse_proxy_id(&proxy_id)?;
-        let (entry, exit) =
-            resolve_saved_proxy_ip_quality_route(&pid, &shared.core.proxies, &*shared.core.vault)?;
+        let route = shared.core.check_route()?;
+        let (entry, exit) = resolve_saved_proxy_ip_quality_route(
+            &pid,
+            &route,
+            &shared.core.profiles,
+            &shared.core.proxies,
+            &*shared.core.vault,
+        )?;
         let keys = to_net_keys(load_reputation_keys(&*shared.core.vault)?);
         let tor_dir = shared.core.layout.home().join("cache/tor-reputation");
         let report = check_ip_quality(&entry, &exit, &tor_dir, &keys).map_err(map_error)?;

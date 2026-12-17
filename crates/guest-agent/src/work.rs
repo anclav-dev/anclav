@@ -44,6 +44,16 @@ impl Deadline {
         }
     }
 
+    /// This deadline brought forward to `left` from now, when that is sooner
+    /// (a step that must leave time for the ones after it).
+    #[must_use]
+    pub fn within(&self, left: Duration) -> Self {
+        Self {
+            at: self.at.min(Instant::now() + left),
+            limit: self.limit,
+        }
+    }
+
     /// The time left; [`TimedOut`] once it passed.
     pub fn left(&self) -> Result<Duration, TimedOut> {
         let left = self.at.saturating_duration_since(Instant::now());
@@ -253,6 +263,36 @@ pub fn wait_by(mut child: Child, deadline: &Deadline) -> Result<ExitStatus> {
         limit: deadline.limit,
     }
     .into())
+}
+
+/// Runs `cmd` in a process group of its own to its end or the deadline, calling
+/// `tick` about every `every` while it runs (a download telling its progress).
+/// At the deadline the whole group is killed and it fails with [`TimedOut`]:
+/// nothing it started outlives the job that asked for it.
+pub fn run_ticking(
+    cmd: &mut Command,
+    deadline: &Deadline,
+    every: Duration,
+    mut tick: impl FnMut(),
+) -> Result<ExitStatus> {
+    deadline.left()?;
+    let mut child = cmd.process_group(0).spawn().context("start the program")?;
+    loop {
+        if let Some(status) = child.try_wait()? {
+            return Ok(status);
+        }
+        let Ok(left) = deadline.left() else {
+            // Not reaped yet (`try_wait` saw it running): its id is still its own.
+            kill_group(child.id());
+            let _ = child.wait();
+            return Err(TimedOut {
+                limit: deadline.limit,
+            }
+            .into());
+        };
+        tick();
+        thread::sleep(every.min(left));
+    }
 }
 
 /// Kills the process group `leader` leads, stopped members too.

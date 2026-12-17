@@ -1,10 +1,13 @@
 /* TrayWindow: popup surface token, profiles load error state with Retry (no
    stuck skeleton when usage also fails), isolated startMachine error toast,
-   and compact ToastProvider without narrow-window bottom lift. */
+   compact ToastProvider without narrow-window bottom lift, Esc closing, and
+   the kept-hidden window: its height told only when it changes, and a fresh
+   menu (no focus left on a control) after hiding, and a reload when the
+   interface language changes. */
 import { strict as assert } from 'node:assert'
 import { afterEach, describe, it } from 'node:test'
 
-import { act, h, renderUi, screen, userClick, waitFor } from './render.ts'
+import { act, fireEvent, h, renderUi, screen, userClick, waitFor } from './render.ts'
 import { render } from '@testing-library/react'
 import { TrayWindow } from '../src/features/tray/TrayWindow.tsx'
 import { api, type ProfileSummary } from '../src/shared/api.ts'
@@ -19,10 +22,12 @@ const saved = {
   onMachineError: api.onMachineError,
   usage: api.usage,
   trayFit: api.trayFit,
+  trayClose: api.trayClose,
   trayOpenMain: api.trayOpenMain,
   trayOpenSettings: api.trayOpenSettings,
   trayQuit: api.trayQuit,
   startMachine: api.startMachine,
+  onLanguage: api.onLanguage,
 }
 
 afterEach(() => {
@@ -129,5 +134,76 @@ describe('TrayWindow', () => {
 
     assert.deepEqual(calls, ['main', 'settings', 'quit', 'quit-stop'])
     assert.ok(screen.getByRole('button', { name: 'Stopping machines…' }).hasAttribute('disabled'))
+  })
+
+  it('closes the window on Esc, but not while text is being composed', async () => {
+    let closes = 0
+    api.listProfiles = async () => [sampleProfile()]
+    api.onProfiles = () => () => {}
+    api.onMachineError = () => () => {}
+    api.usage = async () => ({ app: { cpu: 1, memory: 1 }, total: { cpu: 1, memory: 1 }, machines: {} })
+    api.trayFit = async () => {}
+    api.trayClose = async () => { closes += 1 }
+
+    renderUi(h(TrayWindow))
+    await act(async () => { fireEvent.keyDown(window, { key: 'Escape', isComposing: true }) })
+    await act(async () => { fireEvent.keyDown(window, { key: 'Enter' }) })
+    assert.equal(closes, 0)
+    await act(async () => { fireEvent.keyDown(window, { key: 'Escape' }) })
+    assert.equal(closes, 1)
+  })
+
+  it('reloads when the interface language changes, so the kept page follows it', async () => {
+    let language: (() => void) | null = null
+    let unsubscribed = 0
+    let reloads = 0
+    api.listProfiles = async () => [sampleProfile()]
+    api.onProfiles = () => () => {}
+    api.onMachineError = () => () => {}
+    api.usage = async () => ({ app: { cpu: 1, memory: 1 }, total: { cpu: 1, memory: 1 }, machines: {} })
+    api.trayFit = async () => {}
+    api.onLanguage = listener => { language = listener; return () => { unsubscribed += 1 } }
+
+    const view = renderUi(h(TrayWindow, { reloadPage: () => { reloads += 1 } }))
+    await waitFor(() => assert.ok(language))
+    assert.equal(reloads, 0)
+    await act(async () => { language?.() })
+    assert.equal(reloads, 1)
+    view.unmount()
+    assert.equal(unsubscribed, 1)
+  })
+
+  it('tells its height, then again only when it changes, and drops focus when hidden', async () => {
+    const told: number[] = []
+    api.listProfiles = async () => [sampleProfile()]
+    api.onProfiles = () => () => {}
+    api.onMachineError = () => () => {}
+    api.usage = async () => ({ app: { cpu: 1, memory: 1 }, total: { cpu: 1, memory: 1 }, machines: {} })
+    api.trayFit = async height => { told.push(height) }
+    let height = 180
+    const measure = HTMLElement.prototype.getBoundingClientRect
+    HTMLElement.prototype.getBoundingClientRect = () =>
+      ({ x: 0, y: 0, top: 0, left: 0, width: 320, right: 320, height, bottom: height, toJSON: () => ({}) }) as DOMRect
+    let hidden = false
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden })
+    try {
+      const { rerender } = renderUi(h(TrayWindow))
+      await waitFor(() => assert.deepEqual(told, [180]))
+      rerender(h(TooltipProvider, null, h(ToastProvider, null, h(TrayWindow))))
+      assert.deepEqual(told, [180], 'the same height is not told again')
+      height = 204
+      rerender(h(TooltipProvider, null, h(ToastProvider, null, h(TrayWindow))))
+      assert.deepEqual(told, [180, 204])
+
+      const open = screen.getByRole('button', { name: 'Open anclav' })
+      open.focus()
+      assert.ok(document.activeElement === open)
+      hidden = true
+      await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+      assert.ok(document.activeElement !== open, 'focus left the control')
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = measure
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => false })
+    }
   })
 })

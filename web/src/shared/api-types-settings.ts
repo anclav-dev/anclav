@@ -30,7 +30,12 @@ export type StartResourceCheck = {
 }
 
 /** The running machines' use by profile id, the app's, and both together. */
-export type Usage = { machines: Record<string, Use>; app: Use; total: Use }
+/** One reading of a machine's use: when (ms since 1970), its share of all of
+ *  this computer's cores (percent), its memory (bytes). */
+export type UsageSample = { at: number; cpu?: number; memory: number }
+
+/** `cores`: this computer's logical cores; each `cpu` is a share of all of them. */
+export type Usage = { machines: Record<string, Use>; app: Use; total: Use; cores?: number }
 
 /** The page's own settings, kept by the core: the interface language (none:
  *  English, not picked), the shortcuts the person rebound, and the root
@@ -118,8 +123,13 @@ export type AppSettings = {
     configPath: string
     /** The line the ssh config includes our file with. */
     includeLine: string
-    /** True when the app is running from a temporary `/AppTranslocation/` path. */
-    appTranslocated?: boolean
+    /** Why the app runs from a place gone when it quits, if it does: a macOS
+     * `/AppTranslocation/` copy, or a Linux AppImage others can replace. */
+    temporaryPlace?: 'appTranslocated' | 'appImageShared' | 'appImageMissing' | 'cliLauncherNotWritten' | null
+    /** Connections other apps kept to a path that no longer works were turned off at start. */
+    integrationsOff?: boolean
+    /** Apps whose connection names such a path in a config anclav does not write (it has comments). */
+    integrationsByHand?: string[]
   }
   /** Host-side MCP server (`anclav mcp`) over stdio; opt-in, off by default. */
   mcpEnabled?: boolean
@@ -187,6 +197,10 @@ export type AppSettingsApi = {
   appSettings(): Promise<AppSettings>
   /** What the running machines and the app use of this computer now. */
   usage(): Promise<Usage>
+  /** A running machine's use over the last 15 minutes (no `id`: all running machines together), oldest first, kept by the app for charts. */
+  usageHistory(id: string | null): Promise<UsageSample[]>
+  /** The profile the main window shows (none: no profile), for the app menu's «Profile Settings…». */
+  setShownProfile(id: string | null): Promise<void>
   /** What the profile's disk really takes on this computer, in bytes (a stopped machine's too); none before the disk was made. */
   diskUse(id: string): Promise<number | null>
   /** Every profile at a glance, its days from `from` (a local day number) on. */
@@ -199,6 +213,8 @@ export type AppSettingsApi = {
   /** Persists the root interface font size (`14..=20` px) and broadcasts to all windows. */
   setUiSize(uiSize: number): Promise<number>
   onUiSize(listener: (uiSize: number) => void): () => void
+  /** The interface language was changed (in any window). */
+  onLanguage(listener: () => void): () => void
   setLogDays(days: number): Promise<AppSettings>
   clearLogs(): Promise<AppSettings>
   setStripUploadMetadata(on: boolean): Promise<AppSettings>

@@ -14,10 +14,11 @@ fn populate_tree(dir: &Path, files: &[&str]) {
         )
         .unwrap();
     }
-    let icons_dir = dir.join(EXTENSION_ICONS_DIR);
-    fs::create_dir_all(&icons_dir).unwrap();
-    for icon in EXTENSION_ICONS {
-        fs::write(icons_dir.join(icon), format!("png:{icon}")).unwrap();
+    for (sub, names) in EXTENSION_ASSETS {
+        fs::create_dir_all(dir.join(sub)).unwrap();
+        for name in names {
+            fs::write(dir.join(sub).join(name), format!("asset:{name}")).unwrap();
+        }
     }
 }
 
@@ -63,11 +64,13 @@ fn stage_extension_copies_allowlisted_files_and_locales_excluding_tests() {
             format!(r#"{{"lang":{{"message":"{lang}"}}}}"#)
         );
     }
-    for icon in EXTENSION_ICONS {
-        assert_eq!(
-            fs::read_to_string(dst.join(EXTENSION_ICONS_DIR).join(icon)).unwrap(),
-            format!("png:{icon}")
-        );
+    for (sub, names) in EXTENSION_ASSETS {
+        for name in names {
+            assert_eq!(
+                fs::read_to_string(dst.join(sub).join(name)).unwrap(),
+                format!("asset:{name}")
+            );
+        }
     }
     let ff_dst = dst.join(EXTENSION_FIREFOX_DIR);
     for name in EXTENSION_FIREFOX_FILES {
@@ -99,11 +102,10 @@ fn stage_extension_stages_real_repo_extension_without_tests() {
             "missing staged locale {lang}"
         );
     }
-    for icon in EXTENSION_ICONS {
-        assert!(
-            dst.join(EXTENSION_ICONS_DIR).join(icon).is_file(),
-            "missing staged icon {icon}"
-        );
+    for (sub, names) in EXTENSION_ASSETS {
+        for name in names {
+            assert!(dst.join(sub).join(name).is_file(), "missing staged {sub}/{name}");
+        }
     }
     let ff_dst = dst.join(EXTENSION_FIREFOX_DIR);
     for name in EXTENSION_FIREFOX_FILES {
@@ -117,6 +119,12 @@ fn stage_extension_stages_real_repo_extension_without_tests() {
             .is_file()
     );
     assert!(ff_dst.join(EXTENSION_ICONS_DIR).join("icon-128.png").is_file());
+    assert!(
+        ff_dst
+            .join(EXTENSION_FONTS_DIR)
+            .join("Geist-Medium.woff2")
+            .is_file()
+    );
 }
 
 #[test]
@@ -212,19 +220,54 @@ fn stage_server_parts_copies_manifest_and_allowlisted_tarballs() {
     let stage = tmp.path().join(STAGE);
     let dst = stage.join(SERVER_PARTS_SUBPATH);
     fs::create_dir_all(&src).unwrap();
-    let tarball = "anclav-remote-0.1.0+abc123-arm64.tar.gz";
-    fs::write(src.join(tarball), b"tarball-bytes").unwrap();
+    let version = concat!(env!("CARGO_PKG_VERSION"), "+abc123");
+    let tarball = format!("anclav-remote-{version}-arm64.tar.gz");
+    fs::write(src.join(&tarball), b"tarball-bytes").unwrap();
     fs::write(src.join("stray.tmp"), b"ignored").unwrap();
     let manifest = format!(
-        r#"{{"parts":[{{"arch":"arm64","version":"0.1.0+abc123","file":"{tarball}","sha256":"{}"}}]}}"#,
+        r#"{{"parts":[{{"arch":"arm64","version":"{version}","file":"{tarball}","sha256":"{}"}}]}}"#,
         "a".repeat(64)
     );
     fs::write(src.join(PARTS_MANIFEST), &manifest).unwrap();
 
     stage_server_parts(tmp.path(), &stage).unwrap();
     assert_eq!(fs::read_to_string(dst.join(PARTS_MANIFEST)).unwrap(), manifest);
-    assert_eq!(fs::read(dst.join(tarball)).unwrap(), b"tarball-bytes");
+    assert_eq!(fs::read(dst.join(&tarball)).unwrap(), b"tarball-bytes");
     assert!(!dst.join("stray.tmp").exists());
+}
+
+#[test]
+fn stage_server_parts_refuses_parts_of_another_release() {
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join(REMOTE_PARTS_SRC);
+    let stage = tmp.path().join(STAGE);
+    fs::create_dir_all(&src).unwrap();
+    let this = concat!(env!("CARGO_PKG_VERSION"), "+abc123");
+    let this_file = concat!(
+        "anclav-remote-",
+        env!("CARGO_PKG_VERSION"),
+        "+abc123-arm64.tar.gz"
+    );
+    let stale_file = "anclav-remote-0.0.1+88a95d9d82-arm64.tar.gz";
+    let bare_file = concat!("anclav-remote-", env!("CARGO_PKG_VERSION"), "-arm64.tar.gz");
+    let cases = [
+        // Another release; this release without a build; a file of another
+        // release; the file of another architecture.
+        ("0.0.1+88a95d9d82", stale_file, "arm64"),
+        (env!("CARGO_PKG_VERSION"), bare_file, "arm64"),
+        (this, stale_file, "arm64"),
+        (this, this_file, "x86_64"),
+    ];
+    for (version, file, arch) in cases {
+        fs::write(src.join(file), b"tarball-bytes").unwrap();
+        let manifest = format!(r#"{{"parts":[{{"arch":"{arch}","version":"{version}","file":"{file}"}}]}}"#);
+        fs::write(src.join(PARTS_MANIFEST), manifest).unwrap();
+        assert!(
+            stage_server_parts(tmp.path(), &stage).is_err(),
+            "{version} {file} {arch}"
+        );
+        assert!(!stage.join(SERVER_PARTS_SUBPATH).join(file).exists());
+    }
 }
 
 #[cfg(unix)]

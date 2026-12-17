@@ -1,6 +1,7 @@
 //! The host's requests the agent answers, each with its answer's kind.
 
-use std::time::Duration;
+use std::sync::atomic::Ordering;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anclav_domain::{
     AccountAnswer, AccountAsk, AddonAnswer, AddonAsk, DataAnswer, DataAsk, DataRefusal, FileAnswer, FileAsk,
@@ -11,6 +12,17 @@ use anclav_guest_protocol::HostMessage;
 use super::{ANOTHER, AgentLink, Answer, Unanswered};
 
 impl AgentLink {
+    /// Tells an agent that sets the machine's clock this computer's time: at
+    /// each connection, and when this computer woke from sleep (the machine's
+    /// clock stood still meanwhile). False when no such agent is connected.
+    pub fn set_clock(&self) -> bool {
+        let Ok(now) = SystemTime::now().duration_since(UNIX_EPOCH) else {
+            return false;
+        };
+        let unix_ms = u64::try_from(now.as_millis()).unwrap_or(u64::MAX);
+        self.sets_clock.load(Ordering::Acquire) && self.tell(&HostMessage::Clock { unix_ms })
+    }
+
     /// An install or a removal: the bytes the packages take.
     pub fn ask(&self, make: impl FnOnce(u64) -> HostMessage, timeout: Duration) -> Result<u64, Unanswered> {
         match self.request(make, timeout)? {
@@ -74,12 +86,16 @@ impl AgentLink {
         }
     }
 
-    /// Work on the guest's files as its user (ADR 0017).
+    /// Work on the guest's files as its user (ADR 0017). A move is never sent
+    /// to an agent that did not say it moves files: it could not read it.
     pub fn ask_files(
         &self,
         ask: FileAsk,
         timeout: Duration,
     ) -> Result<Result<FileAnswer, FileRefusal>, Unanswered> {
+        if matches!(ask, FileAsk::Move { .. }) && !self.moves_files.load(Ordering::Acquire) {
+            return Ok(Err(FileRefusal::OlderImage));
+        }
         match self.request(|request| HostMessage::Files { request, ask }, timeout)? {
             Answer::Files(result) => Ok(result),
             _ => Err(Unanswered::Said(ANOTHER.into())),

@@ -6,11 +6,12 @@
 //!
 //! Asked again only when one of the files it read (or could read) changed.
 
-use std::io::Read;
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use anclav_host_program::{ProgramDirs, RunLimits, run_bounded};
 
 use crate::gitconfig::{Setting, expand, inside, is_include, named_paths, parse_answer, parse_file};
 
@@ -21,7 +22,7 @@ const GIT_TIMEOUT: Duration = Duration::from_secs(5);
 /// Gits asked at most (Homebrew's, the Xcode tools', one more on the PATH).
 const MAX_GITS: usize = 3;
 /// Cap on `git config --get-regexp` stdout so a huge config cannot blow RAM or deadlock pipes.
-const MAX_ASK_BYTES: u64 = 4 * 1024 * 1024;
+const MAX_ASK_BYTES: usize = 4 * 1024 * 1024;
 /// Bound recursion when walking `.git/modules/**` for nested submodules.
 const MAX_MODULE_DEPTH: usize = 32;
 
@@ -35,28 +36,11 @@ pub struct HostGit {
     pub hooks: Vec<String>,
 }
 
-/// The gits on this Mac (not `/usr/bin/git`, which may ask to install the Xcode
-/// tools: the one it runs is found directly).
+/// The gits on this computer, from fixed places only, never the inherited
+/// `PATH`: a shell's `PATH` may name a folder of a synced project, where the
+/// guest could have put a `git` of its own ([`ProgramDirs::fixed`]).
 pub fn gits() -> Vec<PathBuf> {
-    let developer = std::fs::read_link("/var/db/xcode_select_link")
-        .unwrap_or_else(|_| PathBuf::from("/Library/Developer/CommandLineTools"));
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    let mut found: Vec<PathBuf> = Vec::new();
-    let dirs = std::env::split_paths(&path)
-        .chain(["/opt/homebrew/bin".into(), "/usr/local/bin".into()])
-        .chain([developer.join("usr/bin")])
-        .filter(|d| d != Path::new("/usr/bin"));
-    for dir in dirs {
-        let git = dir.join("git");
-        let runs = git
-            .metadata()
-            .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0);
-        let real = git.canonicalize().unwrap_or_else(|_| git.clone());
-        if runs && !found.contains(&real) && found.len() < MAX_GITS {
-            found.push(real);
-        }
-    }
-    found
+    ProgramDirs::fixed().find_all("git", MAX_GITS)
 }
 
 /// The gits older than 2.45.1, which run hooks from a repository's submodules when
@@ -133,36 +117,16 @@ fn ask(git: &Path, git_dir: &Path) -> Vec<Setting> {
         .env_clear()
         .env("PATH", "/usr/bin:/bin")
         .env("GIT_TERMINAL_PROMPT", "0")
-        .current_dir("/")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
+        .current_dir("/");
     for var in ["HOME", "XDG_CONFIG_HOME"] {
         if let Some(v) = std::env::var_os(var) {
             cmd.env(var, v);
         }
     }
-    let Ok(mut child) = cmd.spawn() else {
+    let Ok(out) = run_bounded(&mut cmd, RunLimits::new(GIT_TIMEOUT, MAX_ASK_BYTES, 0)) else {
         return Vec::new();
     };
-    let reader = child.stdout.take().map(|stdout| {
-        std::thread::spawn(move || {
-            let mut out = Vec::new();
-            let _ = stdout.take(MAX_ASK_BYTES).read_to_end(&mut out);
-            out
-        })
-    });
-    let deadline = Instant::now() + GIT_TIMEOUT;
-    while child.try_wait().ok().flatten().is_none() {
-        if Instant::now() >= deadline {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Vec::new();
-        }
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    let out = reader.and_then(|h| h.join().ok()).unwrap_or_default();
-    parse_answer(&String::from_utf8_lossy(&out))
+    parse_answer(&String::from_utf8_lossy(&out.stdout))
 }
 
 /// Asks every git on the Mac about `project`.

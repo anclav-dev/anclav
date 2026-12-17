@@ -3,6 +3,7 @@ import { strict as assert } from 'node:assert'
 import { afterEach, describe, it } from 'node:test'
 
 import { h, renderUi, screen, userClick, waitFor } from './render.ts'
+import { McpSection } from '../src/features/settings/components/McpSection.tsx'
 import { SshSettings } from '../src/features/settings/components/ProfileSections.tsx'
 import { SettingsPage } from '../src/features/settings/components/SettingsPage.tsx'
 import { KeyboardSettings } from '../src/features/settings/components/SystemSections.tsx'
@@ -20,6 +21,7 @@ const saved = {
   listProxies: api.listProxies,
   getDefaultEntry: api.getDefaultEntry,
   secretStore: api.secretStore,
+  listMcpClients: api.listMcpClients,
 }
 
 afterEach(() => {
@@ -88,12 +90,30 @@ describe('Integrations search & SshSettings', () => {
         writeConfig: false,
         configPath: '~/.ssh/config',
         includeLine: 'Include ~/.anclav/ssh_config',
-        appTranslocated: true,
+        temporaryPlace: 'appTranslocated',
       },
       onChange: () => {},
     }))
     assert.ok(screen.getByText(/anclav-<id> SSH hosts/))
     assert.ok(screen.getByText(/App Translocation/))
+  })
+
+  it('offers no path to copy for MCP while the app runs from a temporary place, and says why', async () => {
+    api.listMcpClients = async () => []
+    const ssh = (temporaryPlace: AppSettings['ssh']['temporaryPlace']): AppSettings['ssh'] => ({
+      writeConfig: false, configPath: '~/.ssh/config', includeLine: '', temporaryPlace, integrationsOff: true,
+      integrationsByHand: ['OpenCode'],
+    })
+    const view = renderUi(h(McpSection, { enabled: false, cliPath: '/tmp/.mount_x/usr/bin/anclav', ssh: ssh('appImageShared'), onChange: () => {} }))
+    await waitFor(() => assert.ok(screen.getByText(/folder other people on this computer can change/)))
+    assert.ok(screen.getByText(/were turned off/))
+    assert.ok(screen.getByText(/anclav connection in OpenCode names a path that no longer works/))
+    assert.equal(screen.queryByText('Manual config'), null)
+    view.unmount()
+
+    renderUi(h(McpSection, { enabled: false, cliPath: '/home/me/.local/share/anclav/cli', ssh: ssh(null), onChange: () => {} }))
+    assert.ok(screen.getByText('Manual config'))
+    assert.equal(screen.queryByText(/were turned off/), null)
   })
 })
 
@@ -141,7 +161,7 @@ describe('Settings 8-section single-word nav & Advanced flows', () => {
     assert.ok(await screen.findByRole('heading', { name: 'Entry hop' }))
   })
 
-  it('shows Preview on Browser extension, defaults Remote Servers off when empty, auto-enables with existing servers, and auto-expands on spotlight', async () => {
+  it('shows Browser extension without a Preview mark, defaults Remote Servers off when empty, auto-enables with existing servers, and auto-expands on spotlight', async () => {
     api.appSettings = async () => sampleSettings()
     api.discoverSshServers = async () => []
     api.nativeHostStatus = async () => ({
@@ -150,6 +170,7 @@ describe('Settings 8-section single-word nav & Advanced flows', () => {
       extensionAvailable: true,
       extensionDisplayPath: '/app/extension',
       defaultFirefoxId: 'transfer@anclav.dev',
+      allowedIds: [],
       browsers: [],
     })
 
@@ -157,7 +178,8 @@ describe('Settings 8-section single-word nav & Advanced flows', () => {
     api.listServers = async () => []
     window.location.hash = '#settings/integrations'
     const empty = renderUi(h(SettingsPage))
-    assert.ok(await screen.findByText('Preview'))
+    assert.ok(await screen.findByRole('heading', { level: 2, name: 'Browser extension' }))
+    assert.equal(screen.queryByText('Preview'), null, 'the extension is no preview: it updates itself')
     const labSwitch = screen.getByRole('switch', { name: 'Remote Servers' })
     assert.equal(labSwitch.getAttribute('aria-checked'), 'false')
     assert.equal(screen.queryByRole('heading', { name: 'Servers' }), null)

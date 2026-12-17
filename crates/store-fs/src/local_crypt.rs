@@ -11,14 +11,13 @@
 
 use std::fs;
 use std::io;
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 use anclav_app::{AppError, LocalCrypt};
 use anclav_domain::{DiskKey, EncryptionError, ProfileId};
 
 use crate::disks::allocated_bytes;
-use crate::json::PRIVATE_DIR;
 use crate::layout::Layout;
 
 /// Encrypted container directory name inside `<profile_dir>/`.
@@ -81,24 +80,6 @@ pub(crate) fn safe_volname(id: &ProfileId) -> String {
     format!("{VOLNAME_PREFIX}{}", &hex[..VOLNAME_HASH_HEX])
 }
 
-/// Ensures `mnt` exists as a private `0o700` directory and is not a symlink.
-pub(crate) fn ensure_mount_dir(mnt: &Path) -> Result<(), AppError> {
-    reject_symlink(mnt)?;
-    match fs::DirBuilder::new().mode(PRIVATE_DIR).create(mnt) {
-        Ok(()) => {}
-        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
-        Err(e) => return Err(crypt_err(format!("cannot create mountpoint: {}", e.kind()))),
-    }
-    let meta = fs::symlink_metadata(mnt)
-        .map_err(|e| crypt_err(format!("cannot inspect mountpoint: {}", e.kind())))?;
-    if meta.file_type().is_symlink() || !meta.is_dir() {
-        return Err(crypt_err("mountpoint is not a regular directory"));
-    }
-    fs::set_permissions(mnt, fs::Permissions::from_mode(PRIVATE_DIR))
-        .map_err(|e| crypt_err(format!("cannot set mountpoint permissions: {}", e.kind())))?;
-    Ok(())
-}
-
 /// Sums actual on-disk allocated bytes of files inside `bundle` without following symlinks.
 pub(crate) fn bundle_allocated_bytes(bundle: &Path) -> io::Result<u64> {
     fn walk(dir: &Path, depth: usize) -> io::Result<u64> {
@@ -135,6 +116,19 @@ pub(crate) fn bundle_allocated_bytes(bundle: &Path) -> io::Result<u64> {
     }
 }
 
+#[cfg(target_os = "macos")]
+impl HdiutilLocalCrypt {
+    /// Where profile `id`'s container is mounted: its recorded place
+    /// ([`crate::local_crypt_place`]), or the old one in its folder (a machine an
+    /// older version started).
+    fn mounted_at(&self, id: &ProfileId) -> Option<PathBuf> {
+        crate::local_crypt_place::recorded(&self.layout, id).or_else(|| {
+            let legacy = self.layout.vault_mount(id);
+            self.is_mounted(id).then_some(legacy)
+        })
+    }
+}
+
 impl LocalCrypt for HdiutilLocalCrypt {
     fn available(&self) -> Result<(), AppError> {
         #[cfg(target_os = "macos")]
@@ -162,7 +156,7 @@ impl LocalCrypt for HdiutilLocalCrypt {
     fn mount(&self, id: &ProfileId, key: &DiskKey) -> Result<PathBuf, AppError> {
         #[cfg(target_os = "macos")]
         {
-            crate::local_crypt_macos::mount(&self.layout, id, key, || self.is_mounted(id))
+            crate::local_crypt_macos::mount(&self.layout, id, key, || self.mounted_at(id))
         }
         #[cfg(not(target_os = "macos"))]
         {
@@ -173,7 +167,7 @@ impl LocalCrypt for HdiutilLocalCrypt {
     fn detach(&self, id: &ProfileId) -> Result<(), AppError> {
         #[cfg(target_os = "macos")]
         {
-            crate::local_crypt_macos::detach(&self.layout, id, || self.is_mounted(id))
+            crate::local_crypt_macos::detach(&self.layout, id, || self.mounted_at(id))
         }
         #[cfg(not(target_os = "macos"))]
         {
@@ -182,6 +176,10 @@ impl LocalCrypt for HdiutilLocalCrypt {
     }
 
     fn is_mounted(&self, id: &ProfileId) -> bool {
+        #[cfg(target_os = "macos")]
+        if crate::local_crypt_place::recorded(&self.layout, id).is_some() {
+            return true;
+        }
         let mnt = self.layout.vault_mount(id);
         let Some(parent) = mnt.parent() else {
             return false;
@@ -203,6 +201,10 @@ impl LocalCrypt for HdiutilLocalCrypt {
 
     fn disk_usage_bytes(&self, id: &ProfileId) -> u64 {
         bundle_allocated_bytes(&self.layout.vault_bundle(id)).unwrap_or(0)
+    }
+
+    fn has_container(&self, id: &ProfileId) -> bool {
+        fs::symlink_metadata(self.layout.vault_bundle(id)).is_ok()
     }
 
     fn remove_container(&self, id: &ProfileId) -> Result<(), AppError> {

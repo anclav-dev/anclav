@@ -354,7 +354,8 @@ fn enabled_network_calls_prepare_secrets_and_never_leak_passwords() {
         "network",
         &json!({ "action": "set_exit", "id": pid, "exit": "system" }),
     );
-    assert!(!is_err, "{sys_exit}");
+    assert!(is_err, "{sys_exit}");
+    assert!(sys_exit.as_str().unwrap().contains("own address"), "{sys_exit}");
     assert!(ctx.secrets_prepared());
 
     let (tor_exit, is_err) = call_tool(

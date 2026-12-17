@@ -4,17 +4,16 @@
    what this build is. */
 import { useState } from 'react'
 import {
-  ActivityIcon, CheckIcon, CopyIcon, DownloadIcon, ExternalLinkIcon, GlobeIcon, HashIcon, HeartPulseIcon, InfoIcon, LanguagesIcon,
+  ActivityIcon, CheckIcon, CopyIcon, DownloadIcon, ExternalLinkIcon, HashIcon, HeartPulseIcon, InfoIcon, LanguagesIcon,
   PanelTopIcon, RefreshCwIcon, RotateCwIcon, StethoscopeIcon,
 } from 'lucide-react'
 
 import { api, errorMessage, type AppSettings, type AppUpdateCheck, type AppUpdateProgress } from '~/shared/api'
 import { appUpdateProgressError, useAppUpdate } from '~/shared/app-update-store'
-import { useBrowserCloseBehavior, type BrowserCloseBehavior } from '~/shared/browser-close-pref'
 import { LANGS, lang, setLang, t, type Lang } from '~/shared/i18n'
 import type { SpotlightTarget } from '~/shared/lib/spotlight'
 import { useUsage } from '~/shared/lib/use-usage'
-import { bytesWord, usageWords } from '~/shared/profile-words'
+import { usageWords } from '~/shared/profile-words'
 import { Button, InlineButton } from '~/shared/ui/button'
 import { OptionSelect } from '~/shared/ui/option-select'
 import { SettingsRow, SettingsSection } from '~/shared/ui/settings/settings-layout'
@@ -26,6 +25,8 @@ import type { SettingsSectionId } from '../model'
 import { isSafeAppReleaseUrl } from './app-update'
 import { SystemHealthDialog } from './SystemHealthDialog'
 import { SystemImageUpdateRow } from './SystemImageUpdateRow'
+import { Hint } from '~/shared/ui/hint'
+import { memoryText } from '~/shared/format'
 
 /** `value` null while the settings come or if loading failed (`error` non-null). */
 export function GeneralSettings({ value, error = null, onRetry, onChange }: {
@@ -43,32 +44,7 @@ export function GeneralSettings({ value, error = null, onRetry, onChange }: {
             if (next !== lang()) api.setLanguage(next).then(() => setLang(next), (e: unknown) => showError(e))
           }} />} />
       <MenuBarRow value={value?.menuBarIcon ?? null} error={error} onRetry={onRetry} onChange={onChange} />
-      <BrowserCloseRow />
     </SettingsSection>
-  )
-}
-
-function BrowserCloseRow() {
-  const [behavior, setBehavior] = useBrowserCloseBehavior()
-  return (
-    <SettingsRow
-      title={t('Browser close button')}
-      icon={<GlobeIcon />}
-      description={t('What happens when you click Close in the browser toolbar.')}
-      control={(
-        <OptionSelect<BrowserCloseBehavior>
-          label={t('Browser close button')}
-          className="w-48"
-          value={behavior}
-          options={[
-            { value: 'ask', label: t('Ask every time') },
-            { value: 'close', label: t('Close browser') },
-            { value: 'hide', label: t('Hide (keep running)') },
-          ]}
-          onChange={setBehavior}
-        />
-      )}
-    />
   )
 }
 
@@ -261,17 +237,21 @@ export function VersionRow({
       status={versionUpdateStatus({ progress, result, failure, openRelease, onCancel: () => { void store.cancel() } })}
       control={(
         <div className="flex flex-wrap items-center gap-2">
-          <Mono>{version}</Mono>
+          <Hint wrap text={t('The anclav version installed now')}><Mono>{version}</Mono></Hint>
           {progress.state === 'ready' ? (
-            <Button size="xs" disabled={store.installing} onClick={() => { void store.install() }}>
-              {store.installing ? <Spinner size="xs" /> : <RotateCwIcon aria-hidden />}
-              {t('Restart to update')}
-            </Button>
+            <Hint wrap text={t('Running machines stay running.')}>
+              <Button size="xs" disabled={store.installing} onClick={() => { void store.install() }}>
+                {store.installing ? <Spinner size="xs" /> : <RotateCwIcon aria-hidden />}
+                {t('Restart to update')}
+              </Button>
+            </Hint>
           ) : canDownload ? (
-            <Button size="xs" disabled={busy} onClick={() => { void store.download() }}>
-              <DownloadIcon aria-hidden />
-              {t('Download update')}
-            </Button>
+            <Hint wrap text={t('Downloads in the background; you restart when it suits you')}>
+              <Button size="xs" disabled={busy} onClick={() => { void store.download() }}>
+                <DownloadIcon aria-hidden />
+                {t('Download update')}
+              </Button>
+            </Hint>
           ) : (
             <Button size="xs" variant="ghost" disabled={busy} onClick={check}>
               {checking ? <Spinner /> : null}
@@ -358,7 +338,7 @@ function UseRow() {
   return (
     <SettingsRow title={t('Uses now')} icon={<ActivityIcon />}
       description={usage
-        ? t('The app {app} · machines {machines}', { app: bytesWord(usage.app.memory), machines: bytesWord(machines) })
+        ? t('The app {app} · machines {machines}', { app: memoryText(usage.app.memory), machines: memoryText(machines) })
         : undefined}
       control={usage
         ? <span className="text-sm text-muted-foreground tabular-nums">{usageWords(usage.total)}</span>

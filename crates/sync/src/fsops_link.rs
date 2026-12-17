@@ -1,5 +1,6 @@
-//! Symlink chain resolution inside a project root, including dangling tails,
-//! before a link is renamed into place.
+//! Whether a link stays inside the project: lexically, and along the whole
+//! symlink chain inside a project root (dangling tails included) before a link is
+//! renamed into place.
 
 use std::collections::VecDeque;
 use std::ffi::OsString;
@@ -9,6 +10,32 @@ use std::path::{Component, Path, PathBuf};
 
 /// Maximum symlink indirections followed before refusing as a loop (matches POSIX `SYMLOOP_MAX`).
 const MAX_SYMLINK_HOPS: usize = 40;
+
+/// Whether a link's target stays inside the project, seen from the link's folder:
+/// relative, its `..` only at the start (after a name, `..` would climb from wherever
+/// that name leads if it is itself a link), and not above the project.
+pub fn link_stays_inside(path: &str, target: &str) -> bool {
+    if target.is_empty() || target.starts_with('/') {
+        return false;
+    }
+    let mut depth = path.matches('/').count();
+    let mut named = false;
+    for part in target.split('/') {
+        match part {
+            "" | "." => {}
+            ".." if named => return false,
+            ".." => match depth.checked_sub(1) {
+                Some(d) => depth = d,
+                None => return false,
+            },
+            _ => {
+                named = true;
+                depth += 1;
+            }
+        }
+    }
+    true
+}
 
 /// Whether installing a symlink at `full` pointing to `target` stays strictly
 /// inside `root` after following every existing symlink along the chain

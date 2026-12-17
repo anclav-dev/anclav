@@ -11,9 +11,10 @@ use std::sync::Arc;
 use anclav_app::AdapterError;
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
+use hkdf::Hkdf;
 use rand::RngCore;
-use sha2::{Digest, Sha256};
-use zeroize::Zeroizing;
+use sha2::Sha256;
+use zeroize::{Zeroize as _, Zeroizing};
 
 use crate::local_vault::LocalVault;
 
@@ -25,7 +26,6 @@ const STAGED_TRANSFER_HKDF_INFO: &[u8] = b"anclav-staged-transfer-v1";
 const KEY_LEN: usize = 32;
 const NONCE_LEN: usize = 24;
 const TAG_LEN: usize = 16;
-const HMAC_BLOCK_LEN: usize = 64;
 
 /// Fixed binary header size: `magic (8) || version (1) || nonce (24)`.
 pub(crate) const HEADER_LEN: usize = STAGED_TRANSFER_MAGIC.len() + 1 + NONCE_LEN;
@@ -45,19 +45,18 @@ impl fmt::Debug for StagedTransferKey {
 impl StagedTransferKey {
     /// Derives a domain-separated 256-bit staged-transfer key from `master_key`
     /// and `scope` using RFC 5869 HKDF-SHA256 (`info = "anclav-staged-transfer-v1"`).
-    pub fn derive_from_master(master_key: &[u8; KEY_LEN], scope: &str) -> Self {
-        let zero_salt = [0u8; KEY_LEN];
-        let salt = if scope.is_empty() {
-            &zero_salt[..]
-        } else {
-            scope.as_bytes()
-        };
-        let prk = Zeroizing::new(hmac_sha256(salt, master_key));
-        let mut info_block = Vec::with_capacity(STAGED_TRANSFER_HKDF_INFO.len() + 1);
-        info_block.extend_from_slice(STAGED_TRANSFER_HKDF_INFO);
-        info_block.push(1);
-        let okm = Zeroizing::new(hmac_sha256(&*prk, &info_block));
-        Self(okm)
+    pub fn derive_from_master(master_key: &[u8; KEY_LEN], scope: &str) -> Result<Self, AdapterError> {
+        // An empty salt is HKDF's default, `HashLen` zero bytes; a scope salts it.
+        let salt = (!scope.is_empty()).then_some(scope.as_bytes());
+        // The PRK alone re-derives the key: wipe our copy immediately after
+        // extract. (hkdf/hmac 0.12 do not wipe their own HMAC state on drop;
+        // see `anclav_domain`'s crypto notes.)
+        let (mut prk, hk) = Hkdf::<Sha256>::extract(salt, master_key);
+        prk.as_mut_slice().zeroize();
+        let mut okm = Zeroizing::new([0u8; KEY_LEN]);
+        hk.expand(STAGED_TRANSFER_HKDF_INFO, &mut *okm)
+            .map_err(|_| AdapterError::from("staged transfer key: HKDF output length out of range"))?;
+        Ok(Self(okm))
     }
 
     /// Constructs a key directly from raw 32-byte key material (for tests).
@@ -105,12 +104,12 @@ impl<T: StagedTransferKeyProvider + ?Sized> StagedTransferKeyProvider for Arc<T>
 impl StagedTransferKeyProvider for LocalVault {
     fn staged_transfer_key(&self) -> Result<StagedTransferKey, AdapterError> {
         let master = self.master_key()?;
-        Ok(StagedTransferKey::derive_from_master(&master, self.scope()))
+        StagedTransferKey::derive_from_master(&master, self.scope())
     }
 
     fn reload_staged_transfer_key(&self) -> Result<Option<StagedTransferKey>, AdapterError> {
         let master = self.reload_master_key()?;
-        Ok(Some(StagedTransferKey::derive_from_master(&master, self.scope())))
+        StagedTransferKey::derive_from_master(&master, self.scope()).map(Some)
     }
 }
 
@@ -212,31 +211,6 @@ pub(crate) fn decrypt_transfer(
     Ok(Zeroizing::new(plaintext))
 }
 
-/// RFC 2104 HMAC-SHA256 with key padding wiped on drop.
-fn hmac_sha256(key: &[u8], msg: &[u8]) -> [u8; KEY_LEN] {
-    let mut block_key = Zeroizing::new([0u8; HMAC_BLOCK_LEN]);
-    if key.len() > HMAC_BLOCK_LEN {
-        let digest = Sha256::digest(key);
-        block_key[..KEY_LEN].copy_from_slice(&digest);
-    } else {
-        block_key[..key.len()].copy_from_slice(key);
-    }
-    let mut ipad = Zeroizing::new([0x36u8; HMAC_BLOCK_LEN]);
-    let mut opad = Zeroizing::new([0x5cu8; HMAC_BLOCK_LEN]);
-    for i in 0..HMAC_BLOCK_LEN {
-        ipad[i] ^= block_key[i];
-        opad[i] ^= block_key[i];
-    }
-    let mut inner = Sha256::new();
-    inner.update(*ipad);
-    inner.update(msg);
-    let inner_hash: Zeroizing<[u8; KEY_LEN]> = Zeroizing::new(inner.finalize().into());
-    let mut outer = Sha256::new();
-    outer.update(*opad);
-    outer.update(*inner_hash);
-    outer.finalize().into()
-}
-
 /// Loads or creates the 32-byte key file used only by test-build `FileVault` instances.
 pub(crate) fn load_or_create_file_master_key(
     dir: &std::path::Path,
@@ -329,9 +303,9 @@ mod tests {
     #[test]
     fn hkdf_derivation_is_deterministic_domain_separated_and_never_echoes_raw_key() {
         let master = [0x42u8; KEY_LEN];
-        let k1 = StagedTransferKey::derive_from_master(&master, "scope-a");
-        let k2 = StagedTransferKey::derive_from_master(&master, "scope-a");
-        let k_other_scope = StagedTransferKey::derive_from_master(&master, "scope-b");
+        let k1 = StagedTransferKey::derive_from_master(&master, "scope-a").unwrap();
+        let k2 = StagedTransferKey::derive_from_master(&master, "scope-a").unwrap();
+        let k_other_scope = StagedTransferKey::derive_from_master(&master, "scope-b").unwrap();
         assert_eq!(k1.as_bytes(), k2.as_bytes());
         assert_ne!(k1.as_bytes(), &master);
         assert_ne!(k1.as_bytes(), k_other_scope.as_bytes());
@@ -339,17 +313,28 @@ mod tests {
     }
 
     #[test]
-    fn hmac_sha256_matches_rfc_4231_vector() {
-        use std::fmt::Write as _;
-
-        let mac = hmac_sha256(b"Jefe", b"what do ya want for nothing?");
-        let mut hex = String::with_capacity(mac.len() * 2);
-        for b in mac {
-            let _ = write!(&mut hex, "{b:02x}");
+    fn derived_keys_stay_what_earlier_versions_derived() {
+        // Known answers from the RFC 5869 derivation this replaced: staged
+        // files written before must still open.
+        fn hex(bytes: &[u8]) -> String {
+            use std::fmt::Write as _;
+            bytes.iter().fold(String::new(), |mut s, b| {
+                let _ = write!(s, "{b:02x}");
+                s
+            })
         }
+        let master = [0x42u8; KEY_LEN];
         assert_eq!(
-            hex,
-            "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
+            hex(StagedTransferKey::derive_from_master(&master, "scope-a")
+                .unwrap()
+                .as_bytes()),
+            "b83401d2ee01185b33b0ffd256a00b4f7099ed52969ff104957739ed1fefe805"
+        );
+        assert_eq!(
+            hex(StagedTransferKey::derive_from_master(&master, "")
+                .unwrap()
+                .as_bytes()),
+            "da6c052e260456f3b26f410297ce1830b439b45566018d56c80649ae8946b2be"
         );
     }
 }

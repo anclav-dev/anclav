@@ -12,8 +12,8 @@ use std::time::Duration;
 
 use anclav_domain::HostBuildMode;
 use anclav_guest_protocol::host_build::{
-    HostBuildWireRequest, HostBuildWireResponse, MAX_REQUEST_BYTES, MAX_RESPONSE_BYTES, read_frame,
-    write_frame,
+    HostBuildRun, HostBuildWireRequest, HostBuildWireResponse, MAX_REQUEST_BYTES, MAX_RESPONSE_BYTES,
+    read_frame, write_frame,
 };
 use anclav_host_build::HostBuildError;
 use anclav_vmm_protocol::HostBuildSpec;
@@ -210,15 +210,14 @@ fn full_mode_skips_script_approval_while_enforcing_project_allowlist() {
         cargo_home_readonly: None,
         rustup_home_readonly: None,
         tool_search_path: Some(format!("{}:/usr/bin:/bin", tool_bin.display())),
+        tool_dirs: vec![tool_bin.clone()],
     };
     let sock = tmp.path().join("host-build-full.sock");
     let listener = crate::host_build::bind_socket(&sock).unwrap();
-    let allowlist = new_project_allowlist(spec.projects.clone());
+    let live = Live::new(&spec);
     let runner = crate::host_build::make_runner(&spec);
-    let shared_spec = Arc::new(spec);
-    thread::spawn(move || {
-        crate::host_build::serve_with_runner(&listener, &shared_spec, &allowlist, &runner, None, None);
-    });
+    let bridge = Arc::new(crate::host_build::Bridge::new(spec, live, runner));
+    thread::spawn(move || crate::host_build::serve_bridge(&listener, &bridge));
 
     let send = |req: &HostBuildWireRequest| -> HostBuildWireResponse {
         let mut s = UnixStream::connect(&sock).unwrap();
@@ -227,27 +226,42 @@ fn full_mode_skips_script_approval_while_enforcing_project_allowlist() {
     };
 
     assert_eq!(
-        send(&HostBuildWireRequest {
+        send(&HostBuildWireRequest::Run(HostBuildRun {
             project: "other".into(),
-            tool: "swift".into(),
+            program: "swift".into(),
             args: vec!["build".into()],
             cwd_rel: None,
-        }),
+        })),
         HostBuildWireResponse::Refused {
             reason: "unknown project".into()
         }
     );
     assert!(matches!(
-        send(&HostBuildWireRequest {
+        send(&HostBuildWireRequest::Run(HostBuildRun {
             project: "demo".into(),
-            tool: "swift".into(),
+            program: "swift".into(),
             args: vec!["build".into()],
             cwd_rel: None,
-        }),
+        })),
         HostBuildWireResponse::Completed {
             exit_code: 0,
             ref stdout,
             ..
         } if stdout.contains("FULL_OK")
     ));
+}
+
+#[test]
+fn a_refused_argument_is_logged_by_its_reason_only() {
+    let err = HostBuildError::InvalidArgument {
+        arg: "--token=/secret-value".into(),
+        reason: "absolute or home paths are not allowed: use a path inside the project",
+    };
+    let _ = map_error_to_response(&err);
+    let lines = crate::diag::written();
+    assert!(
+        lines.iter().any(|l| l.contains("host-build refused")),
+        "{lines:?}"
+    );
+    assert!(lines.iter().all(|l| !l.contains("secret-value")), "{lines:?}");
 }

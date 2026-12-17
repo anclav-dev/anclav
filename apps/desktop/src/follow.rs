@@ -24,9 +24,8 @@ use crate::{
 /// A profile's connection logs changed; carries [`ConnectionsChanged`].
 pub const CONNECTIONS_EVENT: &str = "connections";
 const PRUNE_EVERY: Duration = Duration::from_secs(60 * 60);
-/// Periodic remote server status check so reboots are noticed via `MachineReport.boot_id`
-/// even while the user is not manually refreshing the profile list (ADR 0019, Phase 6).
-const SERVER_POLL_EVERY: Duration = Duration::from_secs(30);
+/// Server machines' periodic status check ([`crate::server_poll`]).
+const SERVER_POLL_EVERY: Duration = crate::server_poll::TICK_EVERY;
 /// Only without kqueue: often enough that a machine started from a terminal
 /// shows within a breath.
 const POLL_EVERY: Duration = Duration::from_millis(1500);
@@ -182,7 +181,7 @@ impl Follower {
                 });
             changes = self.watch.wait(Some(wait));
             if server_polled.elapsed() >= SERVER_POLL_EVERY {
-                crate::servers_autostart::poll_server_profiles(app, &shared);
+                crate::server_poll::tick(app, &shared);
                 server_polled = Instant::now();
             }
             if pruned.elapsed() >= PRUNE_EVERY {
@@ -310,7 +309,7 @@ fn poll(app: &AppHandle) {
             );
         }
         if server_polled.elapsed() >= SERVER_POLL_EVERY {
-            crate::servers_autostart::poll_server_profiles(app, &shared);
+            crate::server_poll::tick(app, &shared);
             server_polled = Instant::now();
         }
         if pruned.elapsed() > PRUNE_EVERY {

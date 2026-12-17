@@ -4,5 +4,9 @@
 <dict>
 	<key>com.apple.security.hypervisor</key>
 	<true/>
+	<!-- Hardened runtime + ad-hoc/self-signed builds: lets the VMM load the
+	     bundled libkrun signed without a team ID. DYLD_* variables stay ignored. -->
+	<key>com.apple.security.cs.disable-library-validation</key>
+	<true/>
 </dict>
 </plist>

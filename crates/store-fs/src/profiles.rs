@@ -1,9 +1,8 @@
 //! Profiles and their machine state as JSON files.
 
-use std::fs::{self, File};
+use std::fs;
 use std::io;
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
-use std::path::PathBuf;
+use std::os::unix::fs::DirBuilderExt;
 
 use anclav_app::{MachineState, ProfileLock, ProfileStore, UnreadableProfile};
 use anclav_domain::{
@@ -15,25 +14,18 @@ use serde::{Deserialize, Serialize};
 use crate::json;
 use crate::layout::Layout;
 use crate::profile_file;
+use crate::profile_locks;
+use crate::retired_ids;
 
 type Result<T> = std::result::Result<T, anclav_app::AdapterError>;
 
 pub(crate) const PROFILE_FILE: &str = "profile.json";
 const STATE_FILE: &str = "state.json";
 const HARNESS_PERMISSIONS_FILE: &str = "harness-permissions.json";
-
-/// A held profile lock: its file goes first, then the lock with the file's
-/// closing.
-struct Held {
-    path: PathBuf,
-    _file: File,
-}
-
-impl Drop for Held {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(&self.path);
-    }
-}
+/// Held while a claim on what profiles share is checked and made (`ProfileStore::claims_lock`).
+const CLAIMS_LOCK: &str = "claims.lock";
+/// Beside a profile's folder while it is made but not whole yet.
+const UNFINISHED_MARK: &str = ".unfinished";
 
 #[derive(Debug, Clone)]
 pub struct FsProfiles {
@@ -91,6 +83,12 @@ impl FsProfiles {
     pub fn new(layout: Layout) -> Self {
         Self { layout }
     }
+
+    fn unfinished_mark(&self, id: &ProfileId) -> std::path::PathBuf {
+        self.layout
+            .profiles()
+            .join(format!("{}{UNFINISHED_MARK}", id.as_str()))
+    }
 }
 
 impl ProfileStore for FsProfiles {
@@ -143,6 +141,7 @@ impl ProfileStore for FsProfiles {
     }
 
     fn save(&self, profile: &Profile) -> Result<()> {
+        crate::data_format::admit(self.layout.home())?;
         Ok(json::write(
             &self.layout.profile(&profile.id).join(PROFILE_FILE),
             profile,
@@ -150,8 +149,14 @@ impl ProfileStore for FsProfiles {
     }
 
     /// The profile's folder is made exclusively: of two creations of one id
-    /// (two windows, the app and the command line) only one gets it.
+    /// (two windows, the app and the command line) only one gets it. A deleted
+    /// profile's id is never made again (see `retired_ids`): the caller takes
+    /// the next one.
     fn create(&self, profile: &Profile) -> Result<bool> {
+        crate::data_format::admit(self.layout.home())?;
+        if retired_ids::is_retired(self.layout.home(), &profile.id)? {
+            return Ok(false);
+        }
         let dir = self.layout.profile(&profile.id);
         if let Some(all) = dir.parent() {
             json::private_dir(all)?;
@@ -169,40 +174,88 @@ impl ProfileStore for FsProfiles {
         Ok(true)
     }
 
-    /// `locks/<id>.lock`, locked (`flock`): threads of one process wait for each
-    /// other as the app and the command line do. Whoever waits makes the file and
-    /// whoever lets go removes it, so it is there only while it is held or waited
-    /// for. Who gets the lock checks that its file is still the one there: if not,
-    /// the holder before was done and removed it, and the lock is taken again on
-    /// the file there now.
+    /// `locks/<id>.lock` (see `profile_locks`).
     fn lock(&self, id: &ProfileId) -> Result<ProfileLock> {
-        let path = self.layout.lock(id);
-        json::private_dir(&self.layout.locks())?;
-        loop {
-            let file = fs::OpenOptions::new()
-                .create(true)
-                .truncate(false)
-                .write(true)
-                .mode(json::PRIVATE_FILE)
-                .open(&path)?;
-            file.lock()?;
-            let held = file.metadata()?;
-            match fs::metadata(&path) {
-                Ok(now) if (now.dev(), now.ino()) == (held.dev(), held.ino()) => {
-                    return Ok(ProfileLock::new(Held { path, _file: file }));
-                }
-                Ok(_) => {}
-                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-                Err(e) => return Err(e.into()),
-            }
-        }
+        Ok(profile_locks::wait_for(
+            &self.layout.locks(),
+            &self.layout.lock(id),
+        )?)
     }
 
-    fn delete(&self, id: &ProfileId) -> Result<()> {
-        match fs::remove_dir_all(self.layout.profile(id)) {
+    fn try_lock(&self, id: &ProfileId) -> Result<Option<ProfileLock>> {
+        Ok(profile_locks::try_take(
+            &self.layout.locks(),
+            &self.layout.lock(id),
+        )?)
+    }
+
+    /// `locks/<id>.machine.lock` (see `profile_locks`).
+    fn machine_lock(&self, id: &ProfileId) -> Result<ProfileLock> {
+        Ok(profile_locks::wait_for(
+            &self.layout.locks(),
+            &self.layout.machine_lock(id),
+        )?)
+    }
+
+    /// `claims.lock` in the data directory (a file that stays, like `proxies.lock`).
+    fn claims_lock(&self) -> Result<ProfileLock> {
+        Ok(ProfileLock::new(json::hold(
+            &self.layout.home().join(CLAIMS_LOCK),
+            false,
+        )?))
+    }
+
+    /// `locks/<id>.session.lock` (see `profile_locks`).
+    fn try_lease(&self, id: &ProfileId) -> Result<Option<ProfileLock>> {
+        Ok(profile_locks::try_take(
+            &self.layout.locks(),
+            &self.layout.lease(id),
+        )?)
+    }
+
+    /// `profiles/<id>.unfinished`: beside the folder, so it is there before the
+    /// folder is made and after it is gone; `list` skips it (not a folder).
+    fn set_unfinished(&self, id: &ProfileId, unfinished: bool) -> Result<()> {
+        let mark = self.unfinished_mark(id);
+        if unfinished {
+            json::private_dir(&self.layout.profiles())?;
+            return Ok(json::write(&mark, &id)?);
+        }
+        match fs::remove_file(mark) {
             Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e.into()),
             _ => Ok(()),
         }
+    }
+
+    fn unfinished(&self) -> Result<Vec<ProfileId>> {
+        let entries = match fs::read_dir(self.layout.profiles()) {
+            Ok(e) => e,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(e) => return Err(e.into()),
+        };
+        let mut out: Vec<ProfileId> = entries
+            .flatten()
+            .filter_map(|e| {
+                let name = e.file_name();
+                let id = name.to_str()?.strip_suffix(UNFINISHED_MARK)?;
+                ProfileId::try_from(id).ok()
+            })
+            .collect();
+        out.sort();
+        Ok(out)
+    }
+
+    /// The id is retired first: a new profile never gets it, even when the
+    /// folder could not be removed whole. Under the events' lock, so no event
+    /// recorded meanwhile makes the folder again.
+    fn delete(&self, id: &ProfileId) -> Result<()> {
+        retired_ids::retire(self.layout.home(), id)?;
+        let _events = crate::events::hold(&self.layout, id)?;
+        match fs::remove_dir_all(self.layout.profile(id)) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.into()),
+            _ => {}
+        }
+        self.set_unfinished(id, false)
     }
 
     fn state(&self, id: &ProfileId) -> Result<MachineState> {
@@ -251,6 +304,7 @@ impl ProfileStore for FsProfiles {
             journal: state.journal,
             harness_permissions: state.harness_permissions.clone(),
         };
+        crate::data_format::admit(self.layout.home())?;
         Ok(json::write(&self.layout.profile(id).join(STATE_FILE), &s)?)
     }
 
@@ -259,6 +313,7 @@ impl ProfileStore for FsProfiles {
     }
 
     fn set_harness_permissions(&self, id: &ProfileId, permissions: &HarnessPermissions) -> Result<()> {
+        crate::data_format::admit(self.layout.home())?;
         let path = self.layout.profile(id).join(HARNESS_PERMISSIONS_FILE);
         if permissions.is_empty() {
             match fs::remove_file(&path) {

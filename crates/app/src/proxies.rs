@@ -11,10 +11,16 @@ use rand::Rng;
 
 #[path = "proxy_helpers.rs"]
 mod helpers;
+#[path = "proxies_list_check.rs"]
+mod list_check;
 
 use self::helpers::{
-    clean_name, clean_opt, fresh_id, missing_secret_check, resolve_password, validate_proxy, write_secret,
+    clean_name, clean_opt, failed_check, fresh_id, missing_secret_check, resolve_password, validate_proxy,
+    write_secret,
 };
+pub use self::list_check::ListedProxy;
+use crate::check_entry::{CheckRoute, check_entry};
+use crate::entry::BootEntry;
 use crate::error::{AppError, StepExt};
 pub use crate::ports::{BulkImportItem, BulkImportReport, SaveProxyInput};
 use crate::ports::{ProfileStore, ProxyBatchCheck, ProxyStore, ProxyVault, SecretVault};
@@ -288,20 +294,37 @@ where
         Ok(report)
     }
 
-    /// Runs reachability + IP/country/RTT checks for saved proxies. Network I/O
-    /// runs outside the proxy lock; missing secrets record `ok: false` instead
-    /// of aborting the batch; results merge by id under the lock.
+    /// Runs reachability + IP/country/RTT checks for saved proxies through the
+    /// entry hop `route` resolves to (ADR 0029). Network I/O runs outside the
+    /// proxy lock; missing secrets record `ok: false` instead of aborting the
+    /// batch; results merge by id under the lock.
     pub fn check_saved(
         &self,
         ids: &[ProxyId],
+        route: &CheckRoute,
         checker: &impl ProxyBatchCheck,
         on_progress: &mut dyn FnMut(ProxyId, ProxyCheck),
     ) -> Result<Vec<SavedProxy>, AppError> {
-        let mut targets = Vec::with_capacity(ids.len());
+        // Each proxy goes through the entry hop its users hide behind (ADR 0029);
+        // proxies with the same hop are checked together.
+        let mut batches: Vec<(BootEntry, Vec<(String, Exit)>)> = Vec::new();
         let mut by_id: HashMap<String, ProxyCheck> = HashMap::new();
         for id in ids {
             match self.resolve(id) {
-                Ok(exit) => targets.push((id.as_str().to_owned(), exit)),
+                Ok(exit) => match self.check_hop(route, id) {
+                    Ok(entry) => {
+                        let target = (id.as_str().to_owned(), exit);
+                        match batches.iter_mut().find(|(e, _)| *e == entry) {
+                            Some((_, batch)) => batch.push(target),
+                            None => batches.push((entry, vec![target])),
+                        }
+                    }
+                    Err(why) => {
+                        let check = failed_check(why);
+                        on_progress(id.clone(), check.clone());
+                        by_id.insert(id.as_str().to_owned(), check);
+                    }
+                },
                 Err(AppError::ProxyExit {
                     source: ExitError::SecretMissing(_),
                     ..
@@ -314,14 +337,14 @@ where
                 Err(e) => return Err(e),
             }
         }
-        if !targets.is_empty() {
-            let mut forward = |key: String, check: ProxyCheck| {
-                if let Ok(id) = ProxyId::try_from(key) {
-                    on_progress(id, check);
-                }
-            };
+        let mut forward = |key: String, check: ProxyCheck| {
+            if let Ok(id) = ProxyId::try_from(key) {
+                on_progress(id, check);
+            }
+        };
+        for (entry, targets) in &batches {
             for (k, v) in checker
-                .check_many(&targets, &mut forward)
+                .check_many(entry, targets, &mut forward)
                 .step("check saved proxies")?
             {
                 by_id.insert(k, v);
@@ -343,6 +366,24 @@ where
             self.proxies.save_all(&all).step("save proxy checks")?;
         }
         Ok(updated)
+    }
+}
+
+impl<P, S, V> ProxyLibraryService<'_, P, S, V>
+where
+    S: ProfileStore,
+    V: SecretVault,
+{
+    /// The entry hop saved proxy `id` is checked through; the reason code when it
+    /// cannot be (an SSH entry whose tunnel does not run, a hop that cannot carry it).
+    fn check_hop(&self, route: &CheckRoute, id: &ProxyId) -> Result<BootEntry, &'static str> {
+        let route = route
+            .for_saved(id, self.profiles)
+            .map_err(|_| "incompatibleEntry")?;
+        check_entry(&route, self.profiles, self.vault).map_err(|e| match e {
+            AppError::Entry { .. } => "incompatibleEntry",
+            _ => "entrySshDown",
+        })
     }
 }
 

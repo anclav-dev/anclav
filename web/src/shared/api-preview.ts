@@ -3,7 +3,7 @@ import type {
   ConnectionRow, CoreApi, CpuModelOption, ExitKind, ExitPin, ExitView,
   ProfileDetail, ProfileSummary, ReachOutcome, Sizes,
 } from './api-types'
-import { previewBrowserApi } from './api-preview-browser'
+import { previewBrowserApi, previewBrowserSummary } from './api-preview-browser'
 import { previewBundleApi } from './api-preview-bundle'
 import { previewFilesApi } from './api-preview-files'
 import { previewFolderExists, previewFoldersApi } from './api-preview-folders'
@@ -11,7 +11,7 @@ import { previewProcessesApi } from './api-preview-processes'
 import { previewPortsApi, previewPortsOf } from './api-preview-ports'
 import { previewHarnessesApi } from './api-preview-harnesses'
 import { isHostBuildEnabled, previewHostBuildApi, previewHostBuildMode } from './api-preview-host-build'
-import { previewIdleApi, previewIdleOf, previewIdleOnState, previewKeepAwake } from './api-preview-idle'
+import { previewIdleApi, previewIdleOf, previewIdleOnState, previewKeepAwake, previewStopOf } from './api-preview-idle'
 import { previewEventsApi } from './api-preview-events'
 import { previewImageApi } from './api-preview-image'
 import { previewIpQualityApi } from './api-preview-ip-quality'
@@ -39,10 +39,10 @@ function later<T>(value: T, ms = DELAY_MS): Promise<T> {
 }
 
 let profiles: ProfileSummary[] = [
-  { id: 'client-a', name: 'Client A', state: 'running', exit: 'socks5', hardware: { cpu: 'Neoverse-N1', cores: 4, memoryMib: 4096 }, projects: 0, browserCap: 'ready', folder: 'a1b2c3d4e501', location: 'local', diskMib: 64 * 1024, personaEnabled: true, agentsEnabled: true },
-  { id: 'hetzner-direct', name: 'Hetzner VPS', state: 'running', exit: 'system', hardware: { cpu: 'x86_64', cores: 4, memoryMib: 8192 }, projects: 0, browserCap: 'ready', location: 'server', serverName: 'hetzner-vps', runtimeMode: 'direct_host', diskMib: 80 * 1024, personaEnabled: false, agentsEnabled: true, vaultEnabled: true },
-  { id: 'personal', name: 'Personal', state: 'stopped', exit: 'wireguard', hardware: { cpu: 'Cortex-A76', cores: 4, memoryMib: 8192 }, projects: 0, browserCap: 'notInstalled', folder: 'a1b2c3d4e502', location: 'local', diskMib: 48 * 1024, personaEnabled: true, agentsEnabled: true },
-  { id: 'scratch', name: 'Scratch', state: 'stopped', exit: 'none', hardware: { cpu: 'Neoverse-N1', cores: 2, memoryMib: 2048 }, projects: 0, browserCap: 'notInstalled', location: 'local', diskMib: 16 * 1024, personaEnabled: false, agentsEnabled: true },
+  { id: 'client-a', name: 'Client A', state: 'running', exit: 'socks5', hardware: { cpu: 'Neoverse-N1', cores: 4, memoryMib: 4096 }, projects: 0, browserCap: 'ready', folder: 'a1b2c3d4e501', location: 'local', diskMib: 64 * 1024, personaEnabled: true, agentsEnabled: true , encrypted: false },
+  { id: 'hetzner-direct', name: 'Hetzner VPS', state: 'running', exit: 'system', hardware: { cpu: 'x86_64', cores: 4, memoryMib: 8192 }, projects: 0, browserCap: 'ready', location: 'server', serverName: 'hetzner-vps', runtimeMode: 'direct_host', diskMib: 80 * 1024, personaEnabled: false, agentsEnabled: true, vaultEnabled: true , encrypted: false },
+  { id: 'personal', name: 'Personal', state: 'stopped', exit: 'wireguard', hardware: { cpu: 'Cortex-A76', cores: 4, memoryMib: 8192 }, projects: 0, browserCap: 'notInstalled', folder: 'a1b2c3d4e502', location: 'local', diskMib: 48 * 1024, personaEnabled: true, agentsEnabled: true , encrypted: false },
+  { id: 'scratch', name: 'Scratch', state: 'stopped', exit: 'none', hardware: { cpu: 'Neoverse-N1', cores: 2, memoryMib: 2048 }, projects: 0, browserCap: 'notInstalled', location: 'local', diskMib: 16 * 1024, personaEnabled: false, agentsEnabled: true , encrypted: false },
 ]
 
 /** The list as the core sends it: each profile with its project count and live idle state. */
@@ -50,9 +50,9 @@ function listed(): ProfileSummary[] {
   return profiles.map(p => {
     const idle = previewIdleOf(p.id, p.state, directIds.has(p.id))
     return {
-      ...p, keepAwake: previewKeepAwake(p.id), ...(idle ? { idle } : {}), projects: projectCount(p.id),
-      browserCap: !withBrowser.has(p.id) ? 'notInstalled' : browserNeedsRestart.has(p.id) ? 'needsRestart' : 'ready',
-      personaEnabled: withPersona.has(p.id), agentsEnabled: withAgents.has(p.id), vaultEnabled: withVault.has(p.id),
+      ...p, ...previewStopOf(p.id, p.state), keepAwake: previewKeepAwake(p.id), ...(idle ? { idle } : {}), projects: projectCount(p.id),
+      browserCap: !withBrowser.has(p.id) ? 'notInstalled' : browserNeedsRestart.has(p.id) ? 'needsRestart' : 'ready', ...previewBrowserSummary(p.id, p.state),
+      personaEnabled: withPersona.has(p.id), agentsEnabled: withAgents.has(p.id), vaultEnabled: withVault.has(p.id), encrypted: encryptedIds.has(p.id),
     }
   })
 }
@@ -181,6 +181,7 @@ export const previewApi: CoreApi = {
     const created: ProfileSummary = {
       id, name, state: 'stopped', exit: direct ? 'system' : 'none', hardware: { cpu: 'Neoverse-N1', cores: 4, memoryMib: 4096 }, projects: 0, browserCap: 'notInstalled',
       location: server ? 'server' : 'local', runtimeMode: direct ? 'direct_host' : 'micro_vm', personaEnabled: personaEnabled && !direct, agentsEnabled, vaultEnabled,
+      encrypted: encrypted && !direct,
       ...(folder ? { folder } : {}),
     }
     profiles = [...profiles, created]
@@ -213,7 +214,7 @@ export const previewApi: CoreApi = {
     withPersona.add(id)
     const created: ProfileSummary = {
       id, name, state: 'starting', exit: 'none', hardware: { cpu: 'Neoverse-N1', cores: 4, memoryMib: 4096 },
-      projects: 0, browserCap: 'ready', personaEnabled: true,
+      projects: 0, browserCap: 'ready', personaEnabled: true, encrypted: false,
     }
     profiles = [...profiles, created]
     for (const l of listeners) l(listed())
@@ -281,7 +282,7 @@ export const previewApi: CoreApi = {
   ...previewBundleApi(value => later(value), name => {
     const id = `${name.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'imported'}-${profiles.length + 1}`
     const created: ProfileSummary = {
-      id, name, state: 'stopped', exit: 'socks5', hardware: { cpu: 'Neoverse-N1', cores: 4, memoryMib: 4096 }, projects: 0, browserCap: 'ready', personaEnabled: true,
+      id, name, state: 'stopped', exit: 'socks5', hardware: { cpu: 'Neoverse-N1', cores: 4, memoryMib: 4096 }, projects: 0, browserCap: 'ready', personaEnabled: true, encrypted: false,
     }
     profiles = [...profiles, created]
     for (const l of listeners) l(listed())
@@ -292,7 +293,6 @@ export const previewApi: CoreApi = {
   browserClose: nothing,
   browserDock: nothing,
   browserHide: nothing,
-  browserCloseWindow: nothing,
   ...previewBrowserApi(value => later(value)),
   setBrowserInstalled(id, on) {
     if (on) { withBrowser.add(id); if (stateOf(id) === 'running' && !directIds.has(id)) browserNeedsRestart.add(id) }

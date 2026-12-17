@@ -78,6 +78,31 @@ fn a_move_in_one_process_holds_back_the_writes_of_another() {
 }
 
 #[test]
+fn a_write_behind_a_move_that_outlasts_its_wait_says_so_instead_of_hanging() {
+    let dir = tempfile::tempdir().unwrap();
+    let layout = Layout::new(dir.path());
+    let mover = Vault::for_tests(&layout, ProgramDirs::only(vec![]));
+    let writer =
+        Vault::for_tests(&layout, ProgramDirs::only(vec![])).waiting_at_most(Duration::from_millis(200));
+    let held = mover.hold_writes().unwrap();
+    let started = std::time::Instant::now();
+    let err = SecretVault::set(&writer, &key(), &secrets()).unwrap_err();
+    assert!(
+        err.downcast_ref::<crate::vault_choice::SecretsBusy>().is_some(),
+        "{err}"
+    );
+    assert!(started.elapsed() < Duration::from_secs(5), "bounded");
+    assert_eq!(
+        SecretVault::get(&mover, &key()).unwrap(),
+        ProfileSecrets::default(),
+        "nothing written"
+    );
+    drop(held);
+    SecretVault::set(&writer, &key(), &secrets()).unwrap();
+    assert_eq!(SecretVault::get(&mover, &key()).unwrap(), secrets());
+}
+
+#[test]
 fn nothing_secret_is_printed_and_relative_folders_are_never_searched() {
     let dir = tempfile::tempdir().unwrap();
     let fake = manager_fakes::bw(dir.path());
@@ -200,7 +225,9 @@ fn new_scope_copies_profile_server_and_proxy_secrets_for_external_stores() {
         .update(|s| s.secrets.kind = StoreKind::OnePassword)
         .unwrap();
 
-    let mut vault = Vault::for_external_tests(&layout, "0011223344556677", dirs_of(&fake.bin));
+    let vault = Vault::for_external_tests(&layout, "0011223344556677", dirs_of(&fake.bin));
+    // Another process (the app) with the same data directory open meanwhile.
+    let other = Vault::following_for_tests(&layout, dirs_of(&fake.bin)).unwrap();
     let mut rng = rand::rngs::StdRng::seed_from_u64(42);
     let profile_key = VaultId::generate(&mut rng);
     let server_id = ServerId::generate(&mut rng);
@@ -218,7 +245,7 @@ fn new_scope_copies_profile_server_and_proxy_secrets_for_external_stores() {
     ServerVault::set(&vault, &server_id, &server_sec).unwrap();
     ProxyVault::set(&vault, &proxy_id, &proxy_sec).unwrap();
 
-    let old_scope = vault.scope().to_owned();
+    let old_scope = vault.scope();
     vault
         .new_scope(
             &layout,
@@ -231,4 +258,36 @@ fn new_scope_copies_profile_server_and_proxy_secrets_for_external_stores() {
     assert_eq!(SecretVault::get(&vault, &profile_key).unwrap(), profile_sec);
     assert_eq!(ServerVault::get(&vault, &server_id).unwrap(), server_sec);
     assert_eq!(ProxyVault::get(&vault, &proxy_id).unwrap(), proxy_sec);
+    // The other process follows the new scope rather than keep the old one (A-03).
+    assert_eq!(SecretVault::get(&other, &profile_key).unwrap(), profile_sec);
+    assert_eq!(other.scope(), vault.scope());
+}
+
+#[test]
+fn a_running_app_follows_a_local_vault_the_command_line_re_keyed() {
+    use std::sync::Arc;
+
+    use crate::local_vault::tests::MockKeys;
+    use crate::vault_crypto::master_account;
+
+    let dir = tempfile::tempdir().unwrap();
+    let layout = Layout::new(dir.path());
+    let keys = Arc::new(MockKeys::default());
+    let app = Vault::local_for_tests(&layout, keys.clone()).unwrap();
+    let cli = Vault::local_for_tests(&layout, keys.clone()).unwrap();
+    SecretVault::set(&app, &key(), &secrets()).unwrap();
+    let old_scope = app.scope();
+
+    // `anclav doctor --new-scope` while the app runs.
+    cli.new_scope(&layout, &[key()], &[], &[]).unwrap();
+    assert_ne!(cli.scope(), old_scope);
+    // The app reads and writes under the new scope from its next use on.
+    assert_eq!(SecretVault::get(&app, &key()).unwrap(), secrets());
+    assert_eq!(app.scope(), cli.scope());
+    let added = VaultId::generate(&mut rand::rngs::StdRng::seed_from_u64(2));
+    SecretVault::set(&app, &added, &secrets()).unwrap();
+    assert_eq!(SecretVault::get(&cli, &added).unwrap(), secrets());
+    // The original data directory's key is never touched.
+    assert!(keys.has(&master_account(&old_scope)));
+    assert!(keys.has(&master_account(&cli.scope())));
 }

@@ -11,6 +11,7 @@ import { peekSpotlight, subscribeSpotlight } from '~/shared/lib/spotlight'
 import { SettingsNote, SettingsRow, SettingsSection } from '~/shared/ui/settings/settings-layout'
 import { Tabs, TabsList, TabsPanel, TabsTab } from '~/shared/ui/tabs'
 import { VisibleText } from '~/shared/ui/visible-text'
+import { GIB, sizeText } from '~/shared/format'
 
 import { EventsSection } from './EventsSection'
 import { IdleStatusCard } from './IdleStatusCard'
@@ -36,7 +37,7 @@ function DirectVpsServerCard({ profile }: { profile: ProfileDetail }) {
 
   const facts = server?.health.facts
   const specs = facts
-    ? `${facts.machine} · ${t('kernel {v}', { v: facts.kernel })}${facts.freeGib !== null ? ` · ${t('{n} GB free', { n: String(facts.freeGib) })}` : ''}`
+    ? `${facts.machine} · ${t('kernel {v}', { v: facts.kernel })}${facts.freeGib !== null ? ` · ${t('{size} free', { size: sizeText(facts.freeGib * GIB) })}` : ''}`
     : t('Direct VPS · 1 profile')
 
   return (
@@ -47,7 +48,7 @@ function DirectVpsServerCard({ profile }: { profile: ProfileDetail }) {
         description={server ? <VisibleText text={`${server.user}@${server.host}:${server.port}`} /> : t('1 profile per VPS')}
       />
       <SettingsRow
-        title={t('Host hardware')}
+        title={t('Server hardware')}
         icon={<HardDriveIcon />}
         description={<VisibleText text={specs} />}
       />

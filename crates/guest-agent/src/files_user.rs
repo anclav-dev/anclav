@@ -66,6 +66,19 @@ fn answer_with_home(ask: FileAsk, home: Option<&GuestPath>) -> Result<FileAnswer
                     .map_err(Into::into),
             )
         }
+        FileAsk::Move { path, to } => {
+            if is_protected(&path, home) || is_protected(&to, home) {
+                return Err(FileRefusal::Denied);
+            }
+            // A folder into itself would vanish from every path that leads to it.
+            if to.as_str().starts_with(&format!("{}/", path.as_str())) {
+                return Err(FileRefusal::Denied);
+            }
+            done(
+                renameat_with(CWD, path.as_str(), CWD, to.as_str(), RenameFlags::NOREPLACE)
+                    .map_err(Into::into),
+            )
+        }
         FileAsk::Delete { path } => {
             if is_protected(&path, home) {
                 return Err(FileRefusal::Denied);
@@ -260,6 +273,25 @@ mod tests {
             outside.path().join("keep").exists(),
             "the link went, not its folder"
         );
+    }
+
+    #[test]
+    fn a_move_goes_to_another_folder_never_replaces_and_never_into_itself() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("src/app")).unwrap();
+        fs::write(dir.path().join("src/app/main.rs"), "fn main() {}").unwrap();
+        fs::create_dir_all(dir.path().join("work/taken")).unwrap();
+        let mv = |from: &str, to: &str| {
+            answer(FileAsk::Move {
+                path: path(&dir.path().join(from)),
+                to: path(&dir.path().join(to)),
+            })
+        };
+        assert_eq!(mv("src/app", "work/taken"), Err(FileRefusal::Exists));
+        assert_eq!(mv("src/app", "src/app/inner"), Err(FileRefusal::Denied));
+        assert_eq!(mv("src/app", "work/app"), Ok(FileAnswer::Done));
+        assert!(dir.path().join("work/app/main.rs").exists());
+        assert!(!dir.path().join("src/app").exists());
     }
 
     #[test]

@@ -292,6 +292,7 @@ fn exit_ssh_split_join_roundtrip_redacts_secrets_and_rejects_missing_secrets() {
         host_key: SAMPLE_ED25519.into(),
         names: ProxyNames::Proxy,
         has_passphrase: false,
+        server: None,
     };
     assert!(expected.is_local());
     assert_eq!(parsed, PublicExit::Ssh(Box::new(expected)));
@@ -306,4 +307,60 @@ fn exit_ssh_split_join_roundtrip_redacts_secrets_and_rejects_missing_secrets() {
         crate::server_secrets::check_route(&public),
         Err(crate::ServerError::Route)
     );
+}
+
+#[test]
+fn an_exit_keeps_its_server_and_never_a_way_to_reach_it() {
+    let id = ServerId::try_from("00112233445566aa").unwrap();
+    let ssh = sample_ssh(None).at_server(Some(id.clone()));
+    let (public, secrets) = Exit::Ssh(Box::new(ssh)).split();
+    let PublicExit::Ssh(kept) = &public else {
+        unreachable!("an SSH exit splits to an SSH exit")
+    };
+    assert_eq!(kept.server.as_ref(), Some(&id));
+    let Exit::Ssh(back) = public.clone().join(secrets).unwrap() else {
+        unreachable!("an SSH exit joins to an SSH exit")
+    };
+    assert_eq!(back.server.as_ref(), Some(&id));
+    let text = serde_json::to_string(&public).unwrap();
+    assert!(
+        text.contains("00112233445566aa") && !text.contains("route"),
+        "{text}"
+    );
+    // A program to run, slipped into a profile or a bundle, is not read.
+    let planted = format!(
+        r#"{{"kind":"ssh","host":"10.0.0.5","user":"ops","host_key":"{SAMPLE_ED25519}","route":{{"pipe":"/tmp/x","socket":"/tmp/s"}}}}"#
+    );
+    let PublicExit::Ssh(read) = serde_json::from_str::<PublicExit>(&planted).unwrap() else {
+        unreachable!("an SSH exit")
+    };
+    assert!(!serde_json::to_string(&read).unwrap().contains("/tmp/x"));
+    let old = format!(r#"{{"kind":"ssh","host":"10.0.0.5","user":"ops","host_key":"{SAMPLE_ED25519}"}}"#);
+    let PublicExit::Ssh(old) = serde_json::from_str::<PublicExit>(&old).unwrap() else {
+        unreachable!("an old SSH exit still loads")
+    };
+    assert_eq!(old.server, None);
+}
+
+#[test]
+fn an_exit_on_this_computer_is_accepted() {
+    for host in ["127.0.0.1", "localhost", "::1"] {
+        let ssh = SshExit::new(
+            host,
+            2222,
+            "ops",
+            SAMPLE_ED25519,
+            ProxyNames::Proxy,
+            SAMPLE_PRIVATE_KEY.into(),
+            None,
+        );
+        assert!(ssh.is_ok(), "{host}: {ssh:?}");
+    }
+    for line in [
+        "socks5://127.0.0.1:1080",
+        "http://localhost:3128",
+        "socks5://[::1]:1080",
+    ] {
+        assert!(line.parse::<Exit>().is_ok(), "{line}");
+    }
 }

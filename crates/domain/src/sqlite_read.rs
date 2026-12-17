@@ -1,13 +1,21 @@
 //! Minimal pure-Rust, zero-unsafe, read-only `SQLite3` B-tree reader for
 //! inspecting Firefox/Camoufox `key4.db` and `logins.db` completely in memory.
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 
-use crate::sqlite_ddl::parse_create_table_columns;
+use crate::sqlite_ddl::{TableDdl, parse_create_table};
 
+#[path = "sqlite_pages.rs"]
+mod pages;
+#[path = "sqlite_record.rs"]
+mod record;
 #[path = "sqlite_wal.rs"]
 mod wal;
 
+pub use pages::SqlitePages;
+use pages::{WalPages, header_page_size};
+use record::{be_u16, be_u32, parse_record, read_varint};
 pub use wal::apply_wal;
 
 const SQLITE_MAGIC: &[u8; 16] = b"SQLite format 3\0";
@@ -69,6 +77,9 @@ impl SqlValue {
 pub struct SqlTable {
     pub columns: Vec<String>,
     pub rows: Vec<Vec<SqlValue>>,
+    /// The table has more rows than the reader takes (`MAX_ROWS_PER_TABLE`):
+    /// `rows` is the first part of it, not all of it.
+    pub truncated: bool,
 }
 
 impl SqlTable {
@@ -85,76 +96,137 @@ pub fn read_table(db: &[u8], table_name: &str) -> Option<SqlTable> {
 }
 
 /// Reads all rows and declared column names of `table_name` from `db` bytes,
-/// replaying committed frames from an optional `-wal` sidecar in memory first.
+/// with the committed frames of an optional `-wal` sidecar over its pages.
 #[must_use]
 pub fn read_table_with_wal(db: &[u8], wal: Option<&[u8]>, table_name: &str) -> Option<SqlTable> {
-    let merged = wal.and_then(|w| apply_wal(db, w));
-    let effective = merged.as_deref().unwrap_or(db);
-    let ctx = SqliteDb::parse(effective)?;
-    let master_rows = ctx.read_btree_table(1)?;
-    for row in master_rows {
-        let kind = row.first().and_then(SqlValue::as_text)?;
-        let name = row.get(1).and_then(SqlValue::as_text)?;
-        if kind.eq_ignore_ascii_case("table") && name.eq_ignore_ascii_case(table_name) {
-            let root = row.get(3).and_then(SqlValue::as_u32)?;
-            let sql = row.get(4).and_then(SqlValue::as_text).unwrap_or_default();
-            let columns = parse_create_table_columns(sql);
-            let rows = ctx.read_btree_table(root)?;
-            return Some(SqlTable { columns, rows });
-        }
-    }
-    None
+    read_table_in(db, wal, table_name)
 }
 
-struct SqliteDb<'a> {
-    data: &'a [u8],
+/// [`read_table_with_wal`] over pages from anywhere: a database's file is
+/// read a page at a time, never whole.
+#[must_use]
+pub fn read_table_in<S: SqlitePages + ?Sized>(
+    db: &S,
+    wal: Option<&[u8]>,
+    table_name: &str,
+) -> Option<SqlTable> {
+    let ctx = SqliteDb::open(db, wal)?;
+    let Schema::Has(root, sql) = ctx.table(table_name)? else {
+        return None;
+    };
+    let TableDdl { columns, rowid_alias } = parse_create_table(&sql);
+    let (cells, truncated) = ctx.read_btree_table(root)?;
+    let rows = cells
+        .into_iter()
+        .map(|(rowid, mut row)| {
+            // An `INTEGER PRIMARY KEY` column is the rowid: its record holds NULL.
+            if let Some(cell) = rowid_alias.and_then(|i| row.get_mut(i))
+                && *cell == SqlValue::Null
+            {
+                *cell = SqlValue::Int(rowid);
+            }
+            row
+        })
+        .collect();
+    Some(SqlTable {
+        columns,
+        rows,
+        truncated,
+    })
+}
+
+/// Whether the database (its `-wal` laid over it) has a table named
+/// `table_name`; `None` when it is not a database this reads.
+#[must_use]
+pub fn has_table_in<S: SqlitePages + ?Sized>(db: &S, wal: Option<&[u8]>, table_name: &str) -> Option<bool> {
+    Some(matches!(
+        SqliteDb::open(db, wal)?.table(table_name)?,
+        Schema::Has(..)
+    ))
+}
+
+/// A table row as stored: its rowid and its record's values.
+type Cell = (i64, Vec<SqlValue>);
+
+/// A table in a schema: its root page and `CREATE TABLE`, or not there.
+enum Schema {
+    Has(u32, String),
+    Lacks,
+}
+
+struct SqliteDb<'a, S: ?Sized = [u8]> {
+    src: &'a S,
+    wal: Option<WalPages<'a>>,
     page_size: usize,
     usable: usize,
 }
 
-impl<'a> SqliteDb<'a> {
-    fn parse(data: &'a [u8]) -> Option<Self> {
-        if data.len() < HEADER_SIZE || &data[..16] != SQLITE_MAGIC {
-            return None;
-        }
-        let raw_ps = u16::from_be_bytes([data[16], data[17]]);
-        let page_size = if raw_ps == 1 { 65_536 } else { usize::from(raw_ps) };
-        if !(512..=65_536).contains(&page_size) || !page_size.is_power_of_two() {
-            return None;
-        }
-        let reserved = usize::from(data[20]);
+impl<'a, S: SqlitePages + ?Sized> SqliteDb<'a, S> {
+    /// The database in `src`, the committed pages of `wal` over it; its
+    /// header from the sidecar's first page when that has it.
+    fn open(src: &'a S, wal: Option<&'a [u8]>) -> Option<Self> {
+        let head = src.bytes_at(0, HEADER_SIZE);
+        let db_page_size = head.as_deref().and_then(header_page_size);
+        let wal = wal
+            .and_then(|w| wal::committed_pages(w, db_page_size))
+            .map(|(pages, _)| pages);
+        let header: Cow<'_, [u8]> = match wal.as_ref().and_then(|w| w.page(1)) {
+            Some(first) => Cow::Borrowed(first),
+            None => head?,
+        };
+        let page_size = header_page_size(&header)?;
+        let reserved = usize::from(*header.get(20)?);
         let usable = page_size.checked_sub(reserved)?;
         if usable < 480 {
             return None;
         }
         Some(Self {
-            data,
+            src,
+            wal,
             page_size,
             usable,
         })
     }
 
-    fn page(&self, page_num: u32) -> Option<&'a [u8]> {
-        let idx = usize::try_from(page_num).ok()?.checked_sub(1)?;
-        let start = idx.checked_mul(self.page_size)?;
-        let end = start.checked_add(self.page_size)?;
-        self.data.get(start..end)
+    fn page(&self, page_num: u32) -> Option<Cow<'a, [u8]>> {
+        if let Some(page) = self.wal.as_ref().and_then(|w| w.page(page_num)) {
+            return Some(Cow::Borrowed(page));
+        }
+        let idx = u64::from(page_num).checked_sub(1)?;
+        let start = idx.checked_mul(u64::try_from(self.page_size).ok()?)?;
+        self.src.bytes_at(start, self.page_size)
     }
 
-    fn read_btree_table(&self, root_page: u32) -> Option<Vec<Vec<SqlValue>>> {
+    /// What the schema says of `table_name`; `None` when it cannot be read
+    /// (or has more entries than are read, and the table is not among them).
+    fn table(&self, table_name: &str) -> Option<Schema> {
+        let (schema, truncated) = self.read_btree_table(1)?;
+        for (_, row) in schema {
+            let kind = row.first().and_then(SqlValue::as_text)?;
+            let name = row.get(1).and_then(SqlValue::as_text)?;
+            if kind.eq_ignore_ascii_case("table") && name.eq_ignore_ascii_case(table_name) {
+                let root = row.get(3).and_then(SqlValue::as_u32)?;
+                let sql = row.get(4).and_then(SqlValue::as_text).unwrap_or_default();
+                return Some(Schema::Has(root, sql.to_owned()));
+            }
+        }
+        (!truncated).then_some(Schema::Lacks)
+    }
+
+    /// The table's rows with their rowids, left to right, and whether rows
+    /// were left unread at `MAX_ROWS_PER_TABLE`.
+    fn read_btree_table(&self, root_page: u32) -> Option<(Vec<Cell>, bool)> {
         let mut out = Vec::new();
         let mut visited = BTreeSet::new();
         let mut stack = vec![root_page];
         let mut total_payload_bytes = 0usize;
 
         while let Some(page_num) = stack.pop() {
-            if out.len() >= MAX_ROWS_PER_TABLE {
-                break;
-            }
             if !visited.insert(page_num) || visited.len() > MAX_PAGES_VISITED {
                 return None;
             }
             let page = self.page(page_num)?;
+            let page = &page[..];
             let hdr_off = if page_num == 1 { HEADER_SIZE } else { 0 };
             let page_type = *page.get(hdr_off)?;
             let cell_count = usize::from(be_u16(page, hdr_off + 3)?);
@@ -163,20 +235,17 @@ impl<'a> SqliteDb<'a> {
                 PAGE_TABLE_LEAF => {
                     let ptrs_off = hdr_off + 8;
                     for i in 0..cell_count {
-                        if out.len() >= MAX_ROWS_PER_TABLE {
-                            break;
+                        if out.len() == MAX_ROWS_PER_TABLE {
+                            return Some((out, true));
                         }
                         let cell_off = usize::from(be_u16(page, ptrs_off + i * 2)?);
                         let remaining = MAX_TOTAL_PAYLOAD_BYTES.saturating_sub(total_payload_bytes);
-                        let payload = self.read_leaf_cell(page_num, page, cell_off, remaining)?;
+                        let (rowid, payload) = self.read_leaf_cell(page_num, page, cell_off, remaining)?;
                         total_payload_bytes = total_payload_bytes.checked_add(payload.len())?;
                         if total_payload_bytes > MAX_TOTAL_PAYLOAD_BYTES {
                             return None;
                         }
-                        out.push(parse_record(&payload)?);
-                    }
-                    if out.len() >= MAX_ROWS_PER_TABLE {
-                        break;
+                        out.push((rowid, parse_record(&payload)?));
                     }
                 }
                 PAGE_TABLE_INTERIOR => {
@@ -195,7 +264,7 @@ impl<'a> SqliteDb<'a> {
                 _ => return None,
             }
         }
-        Some(out)
+        Some((out, false))
     }
 
     fn read_leaf_cell(
@@ -204,13 +273,14 @@ impl<'a> SqliteDb<'a> {
         page: &[u8],
         cell_off: usize,
         remaining_budget: usize,
-    ) -> Option<Vec<u8>> {
+    ) -> Option<(i64, Vec<u8>)> {
         let mut cursor = cell_off;
         let payload_len = usize::try_from(read_varint(page, &mut cursor)?).ok()?;
         if payload_len > MAX_PAYLOAD_BYTES || payload_len > remaining_budget {
             return None;
         }
-        let _rowid = read_varint(page, &mut cursor)?;
+        // A rowid is a 64-bit two's-complement integer stored as a varint.
+        let rowid = read_varint(page, &mut cursor)?.cast_signed();
 
         let max_local = self.usable.checked_sub(35)?;
         let min_local = ((self.usable - 12) * 32 / 255).checked_sub(23)?;
@@ -240,107 +310,20 @@ impl<'a> SqliteDb<'a> {
                     return None;
                 }
                 let ov = self.page(next_page)?;
-                next_page = u32::from_be_bytes([ov[0], ov[1], ov[2], ov[3]]);
+                let ov = &ov[..];
+                next_page = be_u32(ov, 0)?;
                 let take = (payload_len - payload.len()).min(self.usable - 4);
                 payload.extend_from_slice(ov.get(4..4 + take)?);
             }
         }
-        if payload.len() == payload_len {
-            Some(payload)
-        } else {
-            None
-        }
+        (payload.len() == payload_len).then_some((rowid, payload))
     }
-}
-
-fn read_varint(buf: &[u8], pos: &mut usize) -> Option<u64> {
-    let mut val = 0u64;
-    for i in 0..9 {
-        let b = *buf.get(*pos)?;
-        *pos += 1;
-        if i == 8 {
-            val = (val << 8) | u64::from(b);
-            return Some(val);
-        }
-        val = (val << 7) | u64::from(b & 0x7f);
-        if b & 0x80 == 0 {
-            return Some(val);
-        }
-    }
-    Some(val)
-}
-
-fn parse_record(payload: &[u8]) -> Option<Vec<SqlValue>> {
-    let mut hdr_pos = 0;
-    let hdr_len = usize::try_from(read_varint(payload, &mut hdr_pos)?).ok()?;
-    if hdr_len > payload.len() || hdr_len < hdr_pos {
-        return None;
-    }
-    let mut serials = Vec::new();
-    while hdr_pos < hdr_len {
-        serials.push(read_varint(payload, &mut hdr_pos)?);
-    }
-
-    let mut body_pos = hdr_len;
-    let mut cols = Vec::with_capacity(serials.len());
-    for st in serials {
-        let val = match st {
-            0 => SqlValue::Null,
-            1 => SqlValue::Int(read_signed_be(payload, &mut body_pos, 1)?),
-            2 => SqlValue::Int(read_signed_be(payload, &mut body_pos, 2)?),
-            3 => SqlValue::Int(read_signed_be(payload, &mut body_pos, 3)?),
-            4 => SqlValue::Int(read_signed_be(payload, &mut body_pos, 4)?),
-            5 => SqlValue::Int(read_signed_be(payload, &mut body_pos, 6)?),
-            6 => SqlValue::Int(read_signed_be(payload, &mut body_pos, 8)?),
-            7 => {
-                body_pos = body_pos.checked_add(8)?;
-                if body_pos > payload.len() {
-                    return None;
-                }
-                SqlValue::Other
-            }
-            8 => SqlValue::Int(0),
-            9 => SqlValue::Int(1),
-            n if n >= 12 && n % 2 == 0 => {
-                let len = usize::try_from((n - 12) / 2).ok()?;
-                let slice = payload.get(body_pos..body_pos.checked_add(len)?)?;
-                body_pos += len;
-                SqlValue::Blob(slice.to_vec())
-            }
-            n if n >= 13 && n % 2 == 1 => {
-                let len = usize::try_from((n - 13) / 2).ok()?;
-                let slice = payload.get(body_pos..body_pos.checked_add(len)?)?;
-                body_pos += len;
-                SqlValue::Text(String::from_utf8_lossy(slice).into_owned())
-            }
-            _ => return None,
-        };
-        cols.push(val);
-    }
-    Some(cols)
-}
-
-fn read_signed_be(buf: &[u8], pos: &mut usize, width: usize) -> Option<i64> {
-    let slice = buf.get(*pos..pos.checked_add(width)?)?;
-    *pos += width;
-    let sign_extend = (slice[0] & 0x80) != 0;
-    let mut acc: u64 = if sign_extend { u64::MAX } else { 0 };
-    for &b in slice {
-        acc = (acc << 8) | u64::from(b);
-    }
-    Some(acc.cast_signed())
-}
-
-fn be_u16(buf: &[u8], off: usize) -> Option<u16> {
-    let s = buf.get(off..off.checked_add(2)?)?;
-    Some(u16::from_be_bytes([s[0], s[1]]))
-}
-
-fn be_u32(buf: &[u8], off: usize) -> Option<u32> {
-    let s = buf.get(off..off.checked_add(4)?)?;
-    Some(u32::from_be_bytes([s[0], s[1], s[2], s[3]]))
 }
 
 #[cfg(test)]
 #[path = "sqlite_read_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "sqlite_read_rowid_tests.rs"]
+mod rowid_tests;

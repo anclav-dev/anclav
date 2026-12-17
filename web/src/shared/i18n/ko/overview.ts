@@ -191,8 +191,8 @@ export const koOverview: Record<string, string> = {
     'Local이 아닌 {host}에서 워크스페이스를 만들거나 열고 {path}을(를) 선택하세요. 첫 연결 시 Orca가 원격 데몬을 설치합니다.',
   'Pick your agent in Orca. Claude Code, Codex, and OpenCode reuse /usr/local/bin and credentials from anclav. Antigravity (agy) uses Orca\'s own antigravity-acp session inside the machine and signs in once through this profile\'s browser.':
     'Orca에서 에이전트를 선택하세요. Claude Code, Codex, OpenCode는 /usr/local/bin과 anclav 자격 증명을 그대로 씁니다. Antigravity(agy)는 머신 안에서 Orca 자체 antigravity-acp 세션을 사용하며 이 프로필의 브라우저로 한 번 로그인합니다.',
-  'Install your agent CLIs and add API keys or sign in under anclav → AI Agents. API keys stay on the host and never touch the machine disk.':
-    'anclav → AI 에이전트에서 에이전트 CLI를 설치하고 API 키를 추가하거나 로그인하세요. API 키는 호스트에만 남고 머신 디스크에 저장되지 않습니다.',
+  'Install your agent CLIs and add API keys or sign in under anclav → AI Agents. API keys stay on this computer and never touch the machine disk.':
+    'anclav → AI 에이전트에서 에이전트 CLI를 설치하고 API 키를 추가하거나 로그인하세요. API 키는 이 컴퓨터에만 남고 머신 디스크에 저장되지 않습니다.',
   'Click Open above, open Settings → Machines (or Add machine in the sidebar), and pick {host} from ~/.ssh/config, or run the CLI command above.':
     '위의 «열기»를 클릭한 뒤 Settings → Machines(또는 사이드바의 Add machine)를 열어 ~/.ssh/config에서 {host}을(를) 선택하거나 위의 CLI 명령을 실행하세요.',
   'Open {path} on {host} (not Local). herdr keeps agent sessions running in the background over SSH.':
@@ -205,8 +205,8 @@ export const koOverview: Record<string, string> = {
     '위의 «열기»를 클릭한 뒤 ⌘⇧P(또는 Server Settings) → Add SSH Server를 열어 ~/.ssh/config에서 {host}을(를) 선택하세요.',
   'Open {path} on {host} (not Local), or run ssh {host} and start opencode inside {path}.':
     'Local이 아닌 {host}에서 {path}을(를) 열거나, ssh {host}를 실행해 {path} 안에서 opencode를 시작하세요.',
-  'OpenCode uses the models and config inside this machine while provider keys stay on the host. Any sign-in link opens in this profile\'s browser.':
-    'OpenCode는 이 머신 안의 모델과 설정을 쓰고 공급자 키는 호스트에 남습니다. 로그인 링크는 이 프로필의 브라우저에서 열립니다.',
+  'OpenCode uses the models and config inside this machine while provider keys stay on this computer. Any sign-in link opens in this profile\'s browser.':
+    'OpenCode는 이 머신 안의 모델과 설정을 쓰고 공급자 키는 이 컴퓨터에 남습니다. 로그인 링크는 이 프로필의 브라우저에서 열립니다.',
   'Install Claude Code and sign in, or add an API key or custom endpoint, under anclav → AI Agents.':
     'anclav → AI 에이전트에서 Claude Code를 설치해 로그인하거나 API 키 또는 사용자 지정 엔드포인트를 추가하세요.',
   'Click Open above, switch to the Code tab, and click the Environment selector below the prompt (Local) → Add SSH Connection.':
@@ -253,13 +253,8 @@ export const koOverview: Record<string, string> = {
   'Direct': '직접 연결',
   'Isolated': '격리됨',
   'Attention': '주의',
-  'VM isolated · Zero host leaks': 'VM 격리됨 · 호스트 유출 없음',
-  'No internet access': '인터넷 연결 없음',
-  'Connects on start': '시작 시 연결',
   'Pinned exit mismatch': '고정 출구 불일치',
-  '{cores} vCPU · {ram}': '{cores} vCPU · {ram}',
   'Synced folders': '동기화된 폴더',
-  'Passwords & 2FA': '비밀번호 및 2FA',
   'No saved items': '저장된 항목 없음',
   '{n} item|{n} items': '{n}개 항목',
   '{n} 2FA|{n} 2FA': '2FA {n}개',
@@ -271,24 +266,17 @@ export const koOverview: Record<string, string> = {
   'Restart to enable': '재시작하여 활성화',
   'Unavailable on server': '서버에서 사용 불가',
   'Page waiting': '대기 중인 페이지',
-  'No active ports': '활성 포트 없음',
-  '{n} listening|{n} listening': '{n}개 수신 중',
-  '{n} pinned|{n} pinned': '{n}개 고정됨',
-  'Optional modules like AI Agents, Isolated Browser, Vault, and Device Identity are off.': 'AI 에이전트, 격리 브라우저, 보관함, 기기 식별 등의 선택 모듈이 꺼져 있습니다.',
+  'Optional modules like AI Agents, Browser, Vault, and Device Identity are off.': 'AI 에이전트, 브라우저, 보관함, 기기 식별 등의 선택 모듈이 꺼져 있습니다.',
   'Back to hub': '허브로 돌아가기',
   'Expand': '확장',
-  'Dock as drawer': '드로어로 도킹',
-  'Host build': '호스트 빌드',
+  'Minimize': '최소화',
+  'Collapse to the side panel': '사이드 패널로 접기',
   'Profile settings': '프로필 설정',
   'No servers listening': '수신 중인 서버가 없습니다',
   'Start a web server inside the machine and it appears here as a one-way 127.0.0.1 bridge.': '머신 안에서 웹 서버를 시작하면 127.0.0.1 단방향 브리지로 여기에 표시됩니다.',
-  '{n} checks · 0 leaks': '{n}개 확인 · 유출 0건',
-  'Check host values': '호스트 값 확인',
   'Open Browser': '브라우저 열기',
   'Customize hub': '허브 사용자 지정',
   'Customize hub…': '허브 사용자 지정…',
-  '1-click IDE & AI manager launch strip': 'IDE 및 AI 관리자 원클릭 실행 바',
-  'Synced folders and host build bridge': '동기화된 폴더 및 호스트 빌드 브리지',
   'Quick launch, Vault & session transfer bar': '빠른 실행, 보관함 및 세션 전송 바',
   'Active module status list': '활성 모듈 상태 목록',
   'Saved proxies': '저장된 프록시',
@@ -326,4 +314,5 @@ export const koOverview: Record<string, string> = {
     '이 프로필에 {name} CLI가 아직 설치되어 있지 않습니다. 설치하면 터미널에서 바로 실행할 수 있습니다.',
   'Could not check whether {name} CLI is installed in this profile.':
     '이 프로필에 {name} CLI가 설치되어 있는지 확인할 수 없었습니다.',
+  'Synced folders and the bridge to this computer': '동기화 폴더와 이 컴퓨터로의 브리지',
 }

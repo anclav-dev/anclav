@@ -41,6 +41,12 @@ export const koImage: Record<string, string> = {
   'Check image update': '이미지 업데이트 확인',
   'GitHub Releases rate limit reached. Try again in a few minutes.':
     'GitHub Releases 요청 한도에 도달했습니다. 몇 분 후 다시 시도하세요.',
+  'A proxy or filter on this network blocked the request to GitHub Releases.':
+    '이 네트워크의 프록시 또는 필터가 GitHub Releases 요청을 차단했습니다.',
+  'A proxy or security software on this network intercepts secure connections, so GitHub Releases could not be verified.':
+    '이 네트워크의 프록시 또는 보안 소프트웨어가 보안 연결을 가로채고 있어 GitHub Releases를 확인할 수 없습니다.',
+  'This computer finds its proxy through an automatic configuration, which anclav does not use. In Terminal, run: launchctl setenv ANCLAV_HOST_PROXY http://<proxy>:<port> with the address of your proxy, then quit and reopen anclav.':
+    '이 컴퓨터는 자동 구성으로 프록시를 찾지만 anclav는 이를 사용하지 않습니다. 터미널에서 launchctl setenv ANCLAV_HOST_PROXY http://<proxy>:<port> 를 프록시 주소로 바꿔 실행한 뒤 anclav를 종료하고 다시 여세요.',
   'Checking GitHub Releases timed out. Try again later.':
     'GitHub Releases 확인 시간이 초과되었습니다. 나중에 다시 시도하세요.',
   'Could not reach GitHub Releases from this computer. Check your internet connection.':
@@ -76,16 +82,16 @@ export const koImage: Record<string, string> = {
   'Every machine boots this VM runtime; its disk keeps what you install.': '모든 머신은 이 VM 런타임으로 부팅되며 설치한 내용은 디스크에 유지됩니다.',
   'No VM runtime yet': '아직 VM 런타임이 없습니다',
   'Machines need one to start: import the folder of a built VM runtime.': '머신을 시작하려면 필요합니다. 빌드된 VM 런타임 폴더를 가져오세요.',
-  'Isolated Browser {version} is installed and will be used the next time a machine starts.': '격리된 브라우저 {version}이(가) 설치되었으며 다음 머신 시작 시 사용됩니다.',
-  'Isolated Browser {version} is downloaded and will be used once a VM runtime with the Browser component is installed.': '격리된 브라우저 {version}이(가) 다운로드되었으며 브라우저 구성 요소가 포함된 VM 런타임을 설치하면 사용됩니다.',
-  'Isolated Browser download': '격리된 브라우저 다운로드',
+  'Browser {version} is installed and will be used the next time a machine starts.': '브라우저 {version}이(가) 설치되었으며 다음 머신 시작 시 사용됩니다.',
+  'Browser {version} is downloaded and will be used once a VM runtime with the Browser component is installed.': '브라우저 {version}이(가) 다운로드되었으며 브라우저 구성 요소가 포함된 VM 런타임을 설치하면 사용됩니다.',
+  'Browser download': '브라우저 다운로드',
   'No newer signed VM runtime is published yet. Build or import an updated runtime when ready.': '더 새로운 서명된 VM 런타임이 아직 게시되지 않았습니다. 준비되면 빌드하거나 가져오세요.',
   'Browser updates are delivered inside signed VM runtimes. Checks GitHub Releases directly from this computer.': '브라우저 업데이트는 서명된 VM 런타임에 포함되어 제공됩니다. 이 컴퓨터에서 직접 GitHub Releases를 확인합니다.',
-  'The Isolated Browser download was cancelled.': '격리된 브라우저 다운로드가 취소되었습니다.',
+  'The browser download was cancelled.': '브라우저 다운로드가 취소되었습니다.',
   'No Browser component in the current VM runtime.': '현재 VM 런타임에 브라우저 구성 요소가 없습니다.',
-  'Installing Isolated Browser {version}…': '격리된 브라우저 {version} 설치 중…',
-  'Downloading Isolated Browser {version}… {done} of {total}': '격리된 브라우저 {version} 다운로드 중… {done} / {total}',
-  'Downloading Isolated Browser {version}…': '격리된 브라우저 {version} 다운로드 중…',
+  'Installing Browser {version}…': '브라우저 {version} 설치 중…',
+  'Downloading Browser {version}… {done} of {total}': '브라우저 {version} 다운로드 중… {done} / {total}',
+  'Downloading Browser {version}…': '브라우저 {version} 다운로드 중…',
   'Create first profile': '첫 번째 프로필 만들기',
   'Automatic updates': '자동 업데이트',
   'Check for app and system image updates on startup; download signed app updates in the background.':

@@ -26,13 +26,23 @@ fn nothing_git_runs_comes_from_the_guest() {
         assert_eq!(kind(p), GitKind::HostOnly, "{p}");
     }
     assert_eq!(kind("sub/.git"), GitKind::HostOnly, "a gitdir file");
+    for p in [".git/logs/HEAD", "src/refs.ts"] {
+        assert_eq!(kind(p), GitKind::Both, "{p}");
+    }
+    for p in [
+        ".git/objects/01/23456789abcdef0123456789abcdef01234567",
+        ".git/modules/lib/objects/01/23456789abcdef0123456789abcdef01234567",
+        ".git/objects/pack/pack-0123456789abcdef0123456789abcdef01234567.pack",
+    ] {
+        assert_eq!(kind(p), GitKind::Object, "{p}");
+    }
     for p in [
         ".git/objects/ab/cdef",
-        ".git/logs/HEAD",
         ".git/modules/lib/objects/x",
-        "src/refs.ts",
+        ".git/objects/pack/pack-0123456789abcdef0123456789abcdef01234567.idx",
+        ".git/objects/pack/multi-pack-index",
     ] {
-        assert_eq!(kind(p), GitKind::Both, "{p}");
+        assert_eq!(kind(p), GitKind::HostOnly, "{p}");
     }
     for p in [
         ".git/refs/heads/main",
@@ -95,8 +105,12 @@ fn any_folder_git_takes_for_a_repository_is_one() {
         GitKind::HostOnly
     );
     assert_eq!(
-        git_kind("tools/bare.git/objects/ab/cd", EntryKind::File, &ctx),
-        GitKind::Both
+        git_kind(
+            "tools/bare.git/objects/01/23456789abcdef0123456789abcdef01234567",
+            EntryKind::File,
+            &ctx
+        ),
+        GitKind::Object
     );
     assert_eq!(
         git_kind("tools/bare.git/objects", EntryKind::Symlink, &ctx),
@@ -254,12 +268,12 @@ fn multi_segment_submodules_keep_config_hooks_info_and_worktrees_host_only() {
     ] {
         assert_eq!(kind(p), GitKind::HostOnly, "{p}");
     }
+    assert_eq!(kind(".git/modules/libs/foo/logs/HEAD"), GitKind::Both);
     for p in [
-        ".git/modules/libs/foo/objects/ab/cdef",
-        ".git/modules/a/b/modules/c/d/objects/ab/cdef",
-        ".git/modules/libs/foo/logs/HEAD",
+        ".git/modules/libs/foo/objects/01/23456789abcdef0123456789abcdef01234567",
+        ".git/modules/a/b/modules/c/d/objects/01/23456789abcdef0123456789abcdef01234567",
     ] {
-        assert_eq!(kind(p), GitKind::Both, "{p}");
+        assert_eq!(kind(p), GitKind::Object, "{p}");
     }
     for p in [
         ".git/modules/libs/foo/HEAD",
@@ -309,4 +323,30 @@ fn single_line_http_extra_header_is_stripped() {
     assert!(clean.contains("sslVerify = true"), "{clean}");
     assert!(clean.contains("[http \"https://github.com/\"]\n"), "{clean}");
     assert!(clean.contains("postBuffer = 524288000"), "{clean}");
+}
+
+#[test]
+fn replace_refs_and_shallow_are_the_macs_only() {
+    for p in [
+        ".git/refs/replace/0123456789abcdef0123456789abcdef01234567",
+        ".git/Refs/Replace/abc",
+        ".git/shallow",
+        ".git/info/grafts",
+        ".git/modules/lib/refs/replace/abc",
+        ".git/modules/libs/foo/shallow",
+        // Git registers a replace ref by its last component, at any depth.
+        ".git/refs/replace/logs/0123456789abcdef0123456789abcdef01234567",
+        ".git/modules/lib/refs/replace/logs/0123456789abcdef0123456789abcdef01234567",
+        ".git/modules/lib/refs/replace/refs/0123456789abcdef0123456789abcdef01234567",
+        ".git/modules/lib/refs/replace/objects/ab",
+    ] {
+        assert_eq!(kind(p), GitKind::HostOnly, "{p}");
+    }
+    for p in [
+        ".git/refs/heads/main",
+        ".git/modules/lib/refs/heads/x",
+        ".git/packed-refs",
+    ] {
+        assert_eq!(kind(p), GitKind::Ref, "{p}");
+    }
 }

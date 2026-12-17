@@ -3,6 +3,9 @@
 use std::collections::BTreeSet;
 use std::fmt;
 
+use crate::mass::MassDeletion;
+use crate::objects_hold::ObjectsWaiting;
+use crate::retry::Told;
 use crate::tree::Hash;
 
 /// What changed on a side since the last cycle, as its watcher said.
@@ -76,6 +79,21 @@ pub enum Stop {
     Unreachable(String),
     /// The guest's sync broke off mid-cycle.
     Broke(String),
+    /// The project folder on this computer is gone, unreadable or empty while
+    /// the machine still has its files (emptied on purpose too: removing the
+    /// project is how everything goes): nothing is synced (nor deleted) until
+    /// it is back.
+    FolderGone,
+    /// Another folder, holding few of the project's files, is at the project's
+    /// path: nothing is synced (nor deleted) until the project's folder is back.
+    FolderReplaced,
+    /// Many deletions at once on one side, made only once they stood a while.
+    MassDeletion(MassDeletion),
+    /// Git objects deleted on one side, kept on the other until the objects that
+    /// replace them are there.
+    ObjectsWaiting(ObjectsWaiting),
+    /// A change one side cannot make, waiting to be tried again.
+    Refused(Told),
 }
 
 impl fmt::Display for Stop {
@@ -93,6 +111,48 @@ impl fmt::Display for Stop {
             }
             Self::Unreachable(e) => write!(f, "cannot reach the guest: {e}"),
             Self::Broke(e) => write!(f, "the guest's sync stopped: {e}"),
+            Self::FolderGone => f.write_str(
+                "the project folder on this computer is missing, unreadable or empty; \
+                 nothing is synced or deleted in the machine until it is back",
+            ),
+            Self::FolderReplaced => f.write_str(
+                "another folder, without most of the project's files, is at the project's path on this \
+                 computer; nothing is synced or deleted in the machine until the project's folder is back",
+            ),
+            Self::MassDeletion(m) => {
+                let (deleted, waits) = if m.on_guest {
+                    ("on this computer", "the machine")
+                } else {
+                    ("in the machine", "this computer")
+                };
+                write!(
+                    f,
+                    "{} files deleted {deleted} at once are not deleted on {waits} yet; they are if they \
+                     stay deleted for {} minutes",
+                    m.files,
+                    crate::mass::MASS_WAIT.as_secs() / 60
+                )
+            }
+            Self::ObjectsWaiting(o) => {
+                let (from, here) = if o.on_guest {
+                    ("this computer", "in the machine")
+                } else {
+                    ("the machine", "on this computer")
+                };
+                write!(
+                    f,
+                    "{} from {from} is not {here} yet, so the git objects it replaces are kept {here} until it is",
+                    o.path
+                )
+            }
+            Self::Refused(t) => {
+                let side = if t.on_guest {
+                    "the machine"
+                } else {
+                    "this computer"
+                };
+                write!(f, "{} could not be synced to {side}: {}", t.path, t.why)
+            }
         }
     }
 }

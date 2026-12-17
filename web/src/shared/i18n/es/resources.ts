@@ -10,7 +10,6 @@ export const esResources: Record<string, string> = {
   'Freed {size}': 'Liberado: {size}',
   'Resources': 'Recursos',
   // Machines nobody uses (Settings → Machines, a row's state).
-  'Stopped while unused': 'Detenida por inactividad',
   'Machines': 'Máquinas',
   'Stop unused machines': 'Detener máquinas sin uso',
   'Stops machines automatically after inactivity. Tracks real network, CPU, terminal and SSH I/O, file sync, and installs — idle open terminals or background IDE connections do not keep a machine awake.':
@@ -42,7 +41,6 @@ export const esResources: Record<string, string> = {
   'file sync': 'sincronización de archivos',
   'installing': 'instalando',
   'port traffic': 'tráfico de puertos',
-  'host build': 'compilación en el equipo',
   'snoozed': 'pospuesta',
   '{n}s': '{n}s',
   '{n}m': '{n}m',
@@ -86,7 +84,7 @@ export const esResources: Record<string, string> = {
     'Límite real: núcleos de este equipo que puede usar la máquina.',
   'A real limit: the most of this computer’s memory the machine may take.':
     'Límite real: máximo de memoria de este equipo que puede ocupar la máquina.',
-  'Host: {host} free · Recommended: {recommended}': 'Equipo: {host} libre · Recomendado: {recommended}',
+  'This computer: {host} free · Recommended: {recommended}': 'Equipo: {host} libre · Recomendado: {recommended}',
   'Use recommended': 'Usar recomendado',
   'Recommended: {specs}': 'Recomendado: {specs}',
   // In-place local disk encryption (Resources → Environment encryption).
@@ -178,16 +176,46 @@ export const esResources: Record<string, string> = {
     'Solo quedan {free} libres en el disco de este equipo. Libera espacio o detén máquinas sin uso para evitar errores de escritura.',
   'This computer’s disk is nearly full. Free up space or stop unused machines to avoid write errors.':
     'El disco de este equipo está casi lleno. Libera espacio o detén máquinas sin uso para evitar errores de escritura.',
-  'This computer is running low on memory. Stop a heavy machine to free RAM.':
-    'Este equipo se está quedando sin memoria. Detén una máquina pesada para liberar RAM.',
-  'This computer’s processor is under sustained heavy load. Stop a busy machine to restore responsiveness.':
-    'El procesador de este equipo tiene una carga alta sostenida. Detén una máquina ocupada para recuperar fluidez.',
-  'This computer is under heavy load ({free} free on disk). Stop an unused machine to relieve pressure.':
-    'Este equipo tiene una carga alta ({free} libres en disco). Detén una máquina sin uso para aliviarla.',
-  'This computer is under heavy system load. Stop an unused machine to relieve pressure.':
-    'Este equipo tiene una carga alta del sistema. Detén una máquina sin uso para aliviarla.',
+  'anclav machines are loading the processor': 'Las máquinas de anclav cargan el procesador',
+  'Processor busy with other programs': 'Procesador ocupado por otros programas',
+  'anclav machines are using a lot of memory': 'Las máquinas de anclav usan mucha memoria',
+  'Memory taken by other programs': 'Memoria ocupada por otros programas',
+  'This computer’s processor is under sustained heavy load.':
+    'El procesador de este equipo tiene una carga alta sostenida.',
+  'anclav machines are using {part} of this computer’s processor. Stop one you don’t need to restore responsiveness.':
+    'Las máquinas de anclav usan {part} del procesador de este equipo. Detén una que no necesites para recuperar fluidez.',
+  'The processor is loaded both by anclav machines ({part} of it) and by other programs. Stopping a machine you don’t need will help only partly.':
+    'El procesador lo cargan tanto las máquinas de anclav ({part} de él) como otros programas. Detener una máquina que no necesitas solo ayudará en parte.',
+  'This computer is loaded by other programs: anclav machines use {part} of the processor. Close programs you don’t need.':
+    'Este equipo está cargado por otros programas: las máquinas de anclav usan {part} del procesador. Cierra los programas que no necesites.',
+  'This computer is running low on memory.': 'Este equipo se está quedando sin memoria.',
+  'anclav machines are holding {part} of this computer’s memory. Stop one you don’t need to free memory.':
+    'Las máquinas de anclav ocupan {part} de la memoria de este equipo. Detén una que no necesites para liberar memoria.',
+  'Memory is taken both by anclav machines ({part} of it) and by other programs. Stopping a machine you don’t need will help only partly.':
+    'La memoria la ocupan tanto las máquinas de anclav ({part} de ella) como otros programas. Detener una máquina que no necesitas solo ayudará en parte.',
+  'Memory is taken by other programs: anclav machines hold {part} of it. Close programs you don’t need.':
+    'La memoria está ocupada por otros programas: las máquinas de anclav ocupan {part} de ella. Cierra los programas que no necesites.',
+  'less than 1%': 'menos del 1%',
+  '{n}%': '{n}%',
+  '{memory} of memory': '{memory} de memoria',
+  '{memory} of memory · processor {cpu}': '{memory} de memoria · procesador {cpu}',
   'Dismiss notice': 'Ocultar aviso',
   'Until it clears': 'Hasta que pase',
   'For 1 hour': 'Durante 1 hora',
   'Until tomorrow': 'Hasta mañana',
+  'bridge to this computer': 'puente a este ordenador',
+  // Automatic stop reasons, persistent stop notice, and profile resource cards.
+  'Stopped due to inactivity': 'Detenida por inactividad',
+  'Stopped due to low battery': 'Detenida por batería baja',
+  'Stopped due to low battery ({percent}%)': 'Detenida por batería baja ({percent}%)',
+  'Stopped with an error': 'Detenida con un error',
+  'Stopped due to inactivity; its disk and files are kept': 'Detenida por inactividad; su disco y archivos se conservan',
+  'Stopped due to low battery; its disk and files are kept': 'Detenida por batería baja; su disco y archivos se conservan',
+  'Stopped due to low battery ({percent}%); its disk and files are kept': 'Detenida por batería baja ({percent}%); su disco y archivos se conservan',
+  'Hide this notice': 'Ocultar este aviso',
+  'It was stopped due to low battery; start it again': 'Se detuvo por batería baja; iníciala de nuevo',
+  'Processor use of this machine over the last 5 minutes': 'Uso de procesador de esta máquina en los últimos 5 minutos',
+  'Memory this machine takes from this computer over the last 5 minutes': 'Memoria que esta máquina toma de este ordenador en los últimos 5 minutos',
+  'Space this profile takes on disk out of its limit': 'Espacio que ocupa este perfil en disco respecto a su límite',
+  'This profile runs directly on your server': 'Este perfil se ejecuta directamente en tu servidor',
 }

@@ -1,9 +1,8 @@
 //! Reaping an `SSH` exit tunnel left behind by a `VMM` that died with `SIGKILL`.
 //!
-//! A tunnel is ours only when its `ps` line is `ssh ... -D 127.0.0.1:...` and
-//! names a work directory inside the same run directory as the PID file
-//! (`<run_dir>/ssh-exit-*`), so a reused PID never hits another profile's
-//! tunnel or the person's own `ssh -D`.
+//! A tunnel is ours only when its `ps` line is `ssh ... -D <run_dir>/ssh-exit-*`,
+//! its socket in a work directory inside the same run directory as the PID file,
+//! so a reused PID never hits another profile's tunnel or the person's own `ssh -D`.
 
 use std::ffi::OsStr;
 use std::fs::{self, OpenOptions};
@@ -21,14 +20,18 @@ const STOP_GRACE: Duration = Duration::from_millis(500);
 const STOP_POLL: Duration = Duration::from_millis(25);
 pub(super) const WORK_PREFIX: &str = "ssh-exit-";
 
-/// Whether a `ps -o args=` line is our tunnel with its work directory in `run_dir`.
+/// Whether a `ps -o args=` line is our tunnel's `ssh` (`-D <socket>`) or its
+/// `ssh-agent` (`-a <socket>`), its socket in a work directory in `run_dir`.
 pub(super) fn is_ssh_tunnel_args(args: &str, run_dir: &Path) -> bool {
     let Some(program) = args.split_whitespace().next() else {
         return false;
     };
-    let is_ssh = Path::new(program).file_name().is_some_and(|n| n == "ssh");
-    let scope = format!("{}/{WORK_PREFIX}", run_dir.to_string_lossy().replace('%', "%%"));
-    is_ssh && args.contains("-D 127.0.0.1:") && args.contains(&scope)
+    let dir = format!("{}/{WORK_PREFIX}", run_dir.to_string_lossy());
+    match Path::new(program).file_name().and_then(|n| n.to_str()) {
+        Some("ssh") => args.contains(&format!("-D {dir}")),
+        Some("ssh-agent") => args.contains(&format!("-a {dir}")),
+        _ => false,
+    }
 }
 
 pub(super) fn is_ssh_tunnel_process(raw_pid: u32, run_dir: &Path) -> bool {
@@ -42,15 +45,21 @@ pub(super) fn is_ssh_tunnel_process(raw_pid: u32, run_dir: &Path) -> bool {
     out.status.success() && is_ssh_tunnel_args(&String::from_utf8_lossy(&out.stdout), run_dir)
 }
 
-fn read_pid(pid_file: &Path) -> Option<u32> {
+/// The PIDs in `pid_file`: `ssh`'s, and its agent's while it starts.
+fn read_pids(pid_file: &Path) -> Vec<u32> {
     let mut text = String::new();
-    let file = OpenOptions::new()
+    let Ok(file) = OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW)
         .open(pid_file)
-        .ok()?;
+    else {
+        return Vec::new();
+    };
     let _ = file.take(64).read_to_string(&mut text);
-    text.lines().next()?.trim().parse::<u32>().ok().filter(|p| *p > 1)
+    text.lines()
+        .take(2)
+        .filter_map(|l| l.trim().parse::<u32>().ok().filter(|p| *p > 1))
+        .collect()
 }
 
 fn terminate(raw_pid: u32, run_dir: &Path) {
@@ -91,14 +100,15 @@ fn remove_stale_work_dirs(run_dir: &Path) {
     }
 }
 
-/// Reaps an orphaned `ssh` exit tunnel tracked by `pid_file` if and only if the
-/// live PID still belongs to our `ssh -D 127.0.0.1:...` with its work directory
-/// next to `pid_file`, then removes `pid_file` and stale `ssh-exit-*` directories.
+/// Reaps an orphaned `ssh` exit tunnel (and the agent of a start in progress)
+/// tracked by `pid_file` if and only if each live PID still belongs to our
+/// `ssh -D <run_dir>/ssh-exit-*` or `ssh-agent -a <run_dir>/ssh-exit-*` next to
+/// `pid_file`, then removes `pid_file` and stale `ssh-exit-*` directories.
 ///
 /// Call only while no tunnel of this run directory is running.
 pub fn reap_orphan_ssh_tunnel(pid_file: &Path) {
     let run_dir = pid_file.parent().unwrap_or_else(|| Path::new("."));
-    if let Some(raw_pid) = read_pid(pid_file) {
+    for raw_pid in read_pids(pid_file) {
         terminate(raw_pid, run_dir);
     }
     let _ = fs::remove_file(pid_file);

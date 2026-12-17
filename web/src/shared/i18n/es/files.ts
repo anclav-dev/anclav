@@ -1,6 +1,6 @@
 /* Spanish for the profile's «Files» tab (ADR 0017). */
 export const esFiles: Record<string, string> = {
-  'Files': 'Archivos',
+  'Explorer': 'Explorador',
   'Machine is stopped': 'La máquina está detenida',
   'Reveal in tree': 'Mostrar en el árbol',
   'The machine is off: start it to see its files.': 'La máquina está apagada: iníciala para ver sus archivos.',
@@ -12,10 +12,10 @@ export const esFiles: Record<string, string> = {
   'New name': 'Nuevo nombre',
   'Open': 'Abrir',
   'Delete': 'Eliminar',
-  'Download to this computer': 'Descargar a este equipo',
-  'Download to this computer…': 'Descargar a este equipo…',
-  'Upload into the machine': 'Subir a la máquina',
-  'Upload into the machine…': 'Subir a la máquina…',
+  'Copy to this computer': 'Copiar a este equipo',
+  'Copy to this computer…': 'Copiar a este equipo…',
+  'Add files from this computer': 'Añadir archivos de este equipo',
+  'Add files from this computer…': 'Añadir archivos de este equipo…',
   'No files or image in the clipboard': 'No hay archivos ni imágenes en el portapapeles',
   'File': 'Archivo',
   'Other': 'Otro',
@@ -68,4 +68,9 @@ export const esFiles: Record<string, string> = {
   'More for the tree': 'Más opciones del árbol',
   'Close “{name}”': 'Cerrar «{name}»',
   'Empty': 'Vacío',
+  'Sync with this computer…': 'Sincronizar con este ordenador…',
+  'The machine’s image is too old for that: update it.': 'La imagen de la máquina es demasiado antigua para eso: actualízala.',
+  'Close Explorer': 'Cerrar el explorador',
+  'Back to the profile\'s page; open files stay open':
+    'Volver a la página del perfil; los archivos abiertos siguen abiertos',
 }

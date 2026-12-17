@@ -20,8 +20,6 @@ export const ruSettings: Record<string, string> = {
   'Every machine’s connection log is deleted. Machines keep running.':
     'Журналы соединений всех машин удаляются. Машины продолжают работать.',
   'Browser extension': 'Расширение браузера',
-  'Browser helper status': 'Состояние помощника браузера',
-  'Needs update': 'Требует обновления',
   'Chrome / Brave extension ID': 'ID расширения Chrome / Brave',
   'Enter 32 lowercase letters from a to p, or leave empty.':
     'Введите 32 строчные буквы от a до p или оставьте поле пустым.',
@@ -30,17 +28,12 @@ export const ruSettings: Record<string, string> = {
   'Install helper': 'Установить помощник',
   'Browser extension helper installed': 'Помощник расширения браузера установлен',
   'Browser extension helper uninstalled': 'Помощник расширения браузера удалён',
-  'Extension folder is not available in this build.': 'Папка расширения недоступна в этой сборке.',
   'Reveal in Finder': 'Показать в Finder',
   'Load the extension in your browser': 'Загрузите расширение в браузер',
   'Reveal folder': 'Показать папку',
   'Connect the local helper': 'Подключите локальный помощник',
-  'Reconnect': 'Переподключить',
-  'Connected browsers': 'Подключённые браузеры',
   'Connected\u0004extension': 'Подключён',
   'Disconnect': 'Отключить',
-  'Connects locally via browser Native Messaging — no open ports.':
-    'Подключается локально через Native Messaging браузера — без открытых портов.',
   'Click the anclav icon in your browser toolbar to transfer a session.':
     'Нажмите значок anclav на панели браузера, чтобы перенести сессию.',
 
@@ -121,7 +114,7 @@ export const ruSettings: Record<string, string> = {
 
   // Settings → MCP.
   'MCP': 'MCP',
-  'Host MCP server': 'Локальный MCP-сервер',
+  'MCP server on this computer': 'MCP-сервер на этом компьютере',
   'Runs only on this computer over stdio, never inside VMs, and never exposes Vault secrets, browser passwords, or cookies.':
     'Работает только на этом компьютере через stdio, никогда внутри ВМ, и никогда не раскрывает секреты Сейфа, пароли браузера или cookie.',
   'MCP client': 'MCP-клиент',
@@ -131,6 +124,16 @@ export const ruSettings: Record<string, string> = {
     'Добавляет SSH-хосты anclav-<id> для Orca, T3 Code, OpenCode и herdr. Остановленные локальные машины запускаются автоматически при подключении.',
   'anclav.app is running from a temporary App Translocation path. Move anclav.app to /Applications so SSH and MCP paths stay valid.':
     'anclav.app запущено из временного пути App Translocation. Переместите anclav.app в /Applications, чтобы пути SSH и MCP оставались рабочими.',
+  'The anclav AppImage is in a folder other people on this computer can change. Move it to a folder of your own so SSH, MCP and browser extension paths stay valid.':
+    'AppImage anclav лежит в папке, которую могут менять другие люди на этом компьютере. Переместите его в свою папку, чтобы пути SSH, MCP и расширения браузера оставались рабочими.',
+  'anclav cannot find the AppImage file it was started from. Start anclav from its AppImage so SSH, MCP and browser extension paths stay valid.':
+    'anclav не находит файл AppImage, из которого был запущен. Запустите anclav из его AppImage, чтобы пути SSH, MCP и расширения браузера оставались рабочими.',
+  'anclav could not write its launcher in its data folder. Make sure that folder can be written and restart anclav so SSH, MCP and browser extension paths stay valid.':
+    'anclav не смог записать свой запускатель в папку данных. Проверьте, что в эту папку можно писать, и перезапустите anclav, чтобы пути SSH, MCP и расширения браузера оставались рабочими.',
+  'Connections that named a path that no longer works were turned off.':
+    'Подключения, которые указывали на уже нерабочий путь, отключены.',
+  'The anclav connection in {apps} names a path that no longer works, in a file anclav does not change (it has comments). Remove it there.':
+    '{apps}: в файле с комментариями, который anclav не меняет, осталось подключение к уже нерабочему пути. Удалите там запись anclav.',
   'Merge into ~/.config/opencode/opencode.json on this computer and restart OpenCode.':
     'Добавьте в ~/.config/opencode/opencode.json на этом компьютере и перезапустите OpenCode.',
   'Paste into ~/Library/Application Support/Claude/claude_desktop_config.json and restart Claude Desktop.':
@@ -141,8 +144,8 @@ export const ruSettings: Record<string, string> = {
   'MCP command copied': 'Команда MCP скопирована',
   'MCP config copied': 'Конфигурация MCP скопирована',
   'Exposed tools': 'Доступные инструменты',
-  'Six compact tools with no destructive delete actions and no secret access.':
-    'Шесть компактных инструментов без действий удаления и без доступа к секретам.',
+  'Seven compact tools with no destructive delete actions and no secret access (browser is opt-in per profile).':
+    'Семь компактных инструментов без действий удаления и без доступа к секретам (browser включается отдельно для профиля).',
   'Diagnostics': 'Диагностика',
   'Copy sanitized diagnostics': 'Скопировать очищенную диагностику',
   'Up to date (v{version})': 'Актуальная версия (v{version})',
@@ -163,11 +166,11 @@ export const ruSettings: Record<string, string> = {
   'Low memory and disk space': 'Мало памяти и места на диске',
   'Low memory': 'Мало памяти',
   'Low disk space': 'Мало места на диске',
-  'Starting this machine brings allocated VM memory to {projected} GB of {total} GB on this computer.':
-    'Запуск этой машины доведёт выделенную память ВМ до {projected} ГБ из {total} ГБ на этом компьютере.',
-  '{available} GB of memory is currently available.': 'Сейчас доступно {available} ГБ памяти.',
-  'Only {free} GB of free disk space remains on this computer (below {threshold} GB recommended).':
-    'На этом компьютере осталось {free} ГБ свободного места на диске (меньше рекомендуемых {threshold} ГБ).',
+  'Starting this machine brings allocated VM memory to {projected} of {total} on this computer.':
+    'Запуск этой машины доведёт выделенную память ВМ до {projected} из {total} на этом компьютере.',
+  '{available} of memory is currently available.': 'Сейчас доступно {available} памяти.',
+  'Only {free} of free disk space remains on this computer (below {threshold} recommended).':
+    'На этом компьютере осталось {free} свободного места на диске (меньше рекомендуемых {threshold}).',
   'Start anyway': 'Всё равно запустить',
   'Advanced': 'Расширенные',
   'Custom hex colours for background, panels, text and accent': 'Свои hex-цвета фона, панелей, текста и акцента',
@@ -175,9 +178,8 @@ export const ruSettings: Record<string, string> = {
   'Preview': 'Превью',
   'Labs': 'Labs',
   'Remote Servers': 'Удалённые серверы',
-  'Run profiles around the clock on remote Linux servers with KVM.': 'Запускайте профили круглосуточно на удалённых серверах Linux с KVM.',
   'Update AI agents automatically': 'Обновлять ИИ-агентов автоматически',
-  'When a machine starts, newer AI agents install through its network; one in use waits for the next start.': 'При запуске машины новые версии ИИ-агентов ставятся через её сеть; работающий агент обновится при следующем запуске.',
+  'Newer AI agents install through the machine\'s network when it starts and while it runs, never while a session uses them. New versions come with app updates.': 'Новые версии ИИ-агентов ставятся через сеть машины при её запуске и пока она работает, но никогда во время сессии агента. Новые версии приходят с обновлениями приложения.',
   'Environment': 'Среда',
   'Agent installers cache cleared': 'Кэш установщиков агентов очищен',
   'Agent installers cache': 'Кэш установщиков агентов',
@@ -194,10 +196,6 @@ export const ruSettings: Record<string, string> = {
   'Clear caches & start': 'Очистить кэши и запустить',
   'Check system health or copy a sanitized system and log report for bug reports.': 'Проверьте состояние системы или скопируйте очищенный отчёт для баг-репорта.',
   'System health': 'Диагностика системы',
-  'Open chrome://extensions (Developer mode → Load unpacked). For Firefox, load firefox/manifest.json directly in about:debugging.': 'Откройте chrome://extensions (Режим разработчика → Загрузить распакованное). Для Firefox откройте firefox/manifest.json напрямую в about:debugging.',
-  'Registers Chrome, Brave, Chromium, and Firefox automatically using the bundled extension ID.': 'Автоматически регистрирует Chrome, Brave, Chromium и Firefox с встроенным ID расширения.',
-  'Custom extension ID': 'Свой ID расширения',
-  'Only needed if you repackaged the extension with a different key (leave empty for Firefox only).': 'Нужно только если вы пересобрали расширение с другим ключом (оставьте пустым только для Firefox).',
   'Detected': 'Обнаружен',
   'Not detected': 'Не найден',
   'Manual config': 'Ручная настройка',
@@ -221,8 +219,59 @@ export const ruSettings: Record<string, string> = {
   'Editors': 'Редакторы',
   'Run profiles around the clock on remote Linux KVM servers or standard Linux VPS (Direct VPS mode).':
     'Запускайте профили круглосуточно на удалённых серверах Linux с KVM или обычных Linux VPS (режим Direct VPS).',
-  'Browser close button': 'Кнопка закрытия браузера',
-  'What happens when you click Close in the browser toolbar.': 'Что происходит при нажатии кнопки «Закрыть» на панели браузера.',
-  'Ask every time': 'Спрашивать каждый раз',
-  'Hide (keep running)': 'Скрывать (оставить в фоне)',
+  // Browser extension: one row per browser, the steps of adding it.
+  'Works\u0004extension': 'Работает',
+  'Updating\u0004extension': 'Обновляется',
+  'Not responding\u0004extension': 'Не отвечает',
+  'Not used lately\u0004extension': 'Давно не открывался',
+  '{browser} is open, but its extension has not talked to anclav. If it was removed, add it again.': '{browser} открыт, но расширение не связывается с anclav. Если его удалили, добавьте снова.',
+  'Not heard from for over a day, most likely because {browser} has not been open since. It checks in again when it starts.': 'Больше суток без связи — скорее всего, {browser} с тех пор не открывали. При запуске браузера расширение снова выйдет на связь.',
+  'Needs repair': 'Нужно починить',
+  'Add again\u0004state': 'Добавьте заново',
+  'Not added\u0004extension': 'Не добавлено',
+  '{browser} removes it when it closes: add it again after a restart.': '{browser} убирает его при закрытии — после перезапуска добавьте снова.',
+  'Updates itself together with anclav.': 'Обновляется само вместе с anclav.',
+  'Moves to the new version by itself within an hour.': 'Перейдёт на новую версию само в течение часа.',
+  'The extension is in the browser but cannot reach anclav.': 'Расширение есть в браузере, но не может связаться с anclav.',
+  'It was added from an older place and cannot update itself. Add it again: it takes the old one’s place.': 'Оно добавлено из старого места и не может обновляться само. Добавьте его заново — новое заменит старое.',
+  '{browser} keeps it only until it closes.': '{browser} хранит его только до закрытия.',
+  'Moves a signed-in site from this browser into a profile.': 'Переносит сайт, где вы вошли, из этого браузера в профиль.',
+  'Load Temporary Add-on…\u0004firefox': 'Загрузить временное дополнение…',
+  'Open\u0004file picker': 'Открыть',
+  'Click «{button}».': 'Нажмите «{button}».',
+  'Press {go}, paste the path with {paste} and press Return, then click «{button}».': 'Нажмите {go}, вставьте путь ({paste}) и нажмите Return, затем «{button}».',
+  'Developer mode\u0004chrome': 'Режим разработчика',
+  'Load unpacked\u0004chrome': 'Загрузить распакованное расширение',
+  'Select\u0004file picker': 'Выбрать',
+  'Turn on «{toggle}» in the top right corner.': 'Включите «{toggle}» справа вверху.',
+  '{browser} is open at its extensions page.': '{browser} открыт на странице расширений.',
+  'The path is copied.': 'Путь скопирован.',
+  'Opening {browser}…': 'Открываем {browser}…',
+  'If macOS asks whether anclav may control {browser}, allow it: anclav then opens its extensions page there.': 'Если macOS спросит, можно ли anclav управлять {browser}, разрешите: тогда anclav откроет в нём страницу расширений.',
+  '{browser} is open but cannot be sent to its extensions page: its address is copied.': '{browser} открыт, но страницу расширений в нём не открыть снаружи: её адрес скопирован.',
+  '{browser} is open but cannot be sent to its extensions page.': '{browser} открыт, но страницу расширений в нём не открыть снаружи.',
+  'Open {browser}: the address of its extensions page is copied.': 'Откройте {browser}: адрес его страницы расширений скопирован.',
+  'Open {browser} and its extensions page.': 'Откройте {browser} и его страницу расширений.',
+  'Click the address bar, paste the address with {paste} and press Return.': 'Щёлкните в адресной строке, вставьте адрес ({paste}) и нажмите Return.',
+  'Click «{copy}», press {go}, paste the path with {paste} and press Return, then click «{button}».': 'Нажмите «{copy}», затем {go}, вставьте путь ({paste}) и нажмите Return, затем «{button}».',
+  'Copy address': 'Скопировать адрес',
+  'Address copied': 'Адрес скопирован',
+  'Copy path': 'Скопировать путь',
+  'Open the page again': 'Открыть страницу ещё раз',
+  'anclav notices the extension by itself once it is in.': 'anclav сам заметит расширение, как только оно появится.',
+  'Add to {browser}': 'Добавить в {browser}',
+  'Add again': 'Добавить снова',
+  'Repair': 'Починить',
+  'The extension talks to anclav only on this computer, through the browser’s channel for local apps (Native Messaging): no network ports are opened.': 'Расширение связывается с anclav только на этом компьютере, через канал браузера для локальных приложений (Native Messaging): сетевые порты не открываются.',
+  'Extensions the browsers let reach anclav:': 'Расширения, которым браузеры разрешают связь с anclav:',
+  'anclav’s own': 'своё, anclav',
+  'Extension ID removed': 'ID расширения удалён',
+  'Firefox add-on ID': 'ID дополнения Firefox',
+  'Chrome extension ID, only for a copy you packed with your own key:': 'ID расширения Chrome — только для копии, упакованной вашим ключом:',
+  'Disconnect all browsers': 'Отключить все браузеры',
+  'No supported browser found': 'Подходящий браузер не найден',
+  'The extension works in Chrome, Brave, Chromium and Firefox.': 'Расширение работает в Chrome, Brave, Chromium и Firefox.',
+  'The extension is in {browser}': 'Расширение добавлено в {browser}',
+  '{browser} can reach anclav again': '{browser} снова связывается с anclav',
+  'Path copied': 'Путь скопирован',
 }

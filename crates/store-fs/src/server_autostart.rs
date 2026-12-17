@@ -77,6 +77,7 @@ impl FsServerAutoStartStore {
     }
 
     fn write_table(&self, table: &AutoStartTable) -> Result<()> {
+        crate::data_format::admit(self.layout.home())?;
         Ok(json::write(&self.file(), table)?)
     }
 

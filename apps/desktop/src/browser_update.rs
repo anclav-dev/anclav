@@ -193,6 +193,9 @@ impl Drop for ClearOnDrop<'_> {
 pub const fn update_error_why(err: BrowserUpdateError) -> &'static str {
     match err {
         BrowserUpdateError::RateLimited => "rateLimited",
+        BrowserUpdateError::Blocked => "blockedByNetwork",
+        BrowserUpdateError::UntrustedCertificate => "untrustedCertificate",
+        BrowserUpdateError::AutomaticProxy => "automaticProxy",
         BrowserUpdateError::NotFound => "notFound",
         BrowserUpdateError::TimedOut => "timedOut",
         BrowserUpdateError::Unreachable => "unreachable",

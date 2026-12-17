@@ -48,7 +48,7 @@ export function describeIdleReason(reason: IdleReason, cpuPercent?: number): str
     case 'sync': return t('file sync')
     case 'install': return t('installing')
     case 'port_forward': return t('port traffic')
-    case 'host_build': return t('host build')
+    case 'host_build': return t('bridge to this computer')
     case 'snooze': return t('snoozed')
   }
 }

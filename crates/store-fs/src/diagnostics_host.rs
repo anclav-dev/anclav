@@ -5,11 +5,11 @@ use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::mpsc;
 use std::time::{Duration, SystemTime};
 
 use super::redact::redact_proxy_url;
+use crate::manager_program::host_command;
 
 const MIB: u64 = 1 << 20;
 const KIB: u64 = 1024;
@@ -156,8 +156,10 @@ fn host_cpu_brand() -> String {
     }
 }
 
+/// A host tool's output when it succeeds; the tool is found in absolute folders
+/// only and runs with a fixed `PATH` and an empty environment.
 pub(crate) fn run_stdout(cmd: &str, args: &[&str]) -> Option<String> {
-    let out = Command::new(cmd).args(args).output().ok()?;
+    let out = host_command(cmd, &[])?.args(args).output().ok()?;
     out.status
         .success()
         .then(|| String::from_utf8_lossy(&out.stdout).into_owned())

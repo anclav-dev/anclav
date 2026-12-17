@@ -164,6 +164,16 @@ fn answer_dns(q: &[u8]) -> Option<Vec<u8>> {
 }
 
 fn run_lookup(lookup: &mut TunnelLookup, mode: &Mode) -> (Result<Verified, NotFound>, Vec<u16>) {
+    run_lookup_down_for(lookup, mode, Duration::ZERO)
+}
+
+/// Runs `lookup` against the mock providers; for the first `down` the tunnel is
+/// not up and its packets wait (as boringtun queues them for a session).
+fn run_lookup_down_for(
+    lookup: &mut TunnelLookup,
+    mode: &Mode,
+    down: Duration,
+) -> (Result<Verified, NotFound>, Vec<u16>) {
     let mut dev = IpQueues::new(1420);
     let mut iface = Interface::new(IfaceConfig::new(HardwareAddress::Ip), &mut dev, Instant::now());
     iface.update_ip_addrs(|a| {
@@ -196,14 +206,19 @@ fn run_lookup(lookup: &mut TunnelLookup, mode: &Mode) -> (Result<Verified, NotFo
     let mut tcp_dst_ports = Vec::new();
     let mut settled = None;
     let base = StdInstant::now();
-    for step in 0..400u64 {
+    let mut waiting = Vec::new();
+    let down_steps = u64::try_from(down.as_millis() / 10).unwrap();
+    for step in 0..400 + down_steps {
         let now = base + Duration::from_millis(step * 10);
-        let mut to_peer = Vec::new();
-        if let Some(outcome) = lookup.poll(now, |p| to_peer.push(p.to_vec())) {
+        let up = step >= down_steps;
+        if let Some(outcome) = lookup.poll(now, up, |p| waiting.push(p.to_vec())) {
             settled = Some(outcome);
             break;
         }
-        for pkt in to_peer {
+        if !up {
+            continue;
+        }
+        for pkt in std::mem::take(&mut waiting) {
             if let Some(h) = nat::headers(&pkt)
                 && h.proto == TCP
                 && let Some((_, dst_port)) = h.ports
@@ -351,4 +366,29 @@ fn tunnel_lookup_falls_back_cleanly_on_single_provider_429() {
     assert_eq!(verified.located.ip, IpAddr::from([198, 51, 100, 42]));
     assert_eq!(verified.located.country.as_deref(), Some("DE"));
     assert!(tcp_ports.iter().all(|&p| p == TLS_PORT));
+}
+
+#[test]
+fn a_tunnel_slow_to_come_up_spends_none_of_the_providers_time() {
+    let (client, server) = make_tls_pair();
+    let responses = HashMap::from([
+        (
+            "ipinfo.io",
+            "HTTP/1.0 200 OK\r\n\r\n{\"ip\":\"203.0.113.7\",\"country\":\"NL\"}",
+        ),
+        (
+            "api.country.is",
+            "HTTP/1.0 200 OK\r\n\r\n{\"ip\":\"203.0.113.7\",\"country\":\"NL\"}",
+        ),
+    ]);
+    let mut lookup = TunnelLookup::new(CLIENT_IP, DNS_IP, 1420, ECHO, client, 23);
+    // Longer than the DNS and provider timeouts: a first handshake WireGuard retried.
+    let down = Duration::from_secs(6);
+    let (outcome, _) = run_lookup_down_for(&mut lookup, &Mode::Tls { server, responses }, down);
+    let verified = outcome.unwrap();
+    assert!(
+        verified.cross_checked,
+        "both first providers answer once it is up"
+    );
+    assert_eq!(verified.observations.len(), 2);
 }

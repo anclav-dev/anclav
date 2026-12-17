@@ -45,6 +45,12 @@ export const zhImage: Record<string, string> = {
   'Check image update': '检查镜像更新',
   'GitHub Releases rate limit reached. Try again in a few minutes.':
     '已触发 GitHub Releases 请求频率限制，请几分钟后再试。',
+  'A proxy or filter on this network blocked the request to GitHub Releases.':
+    '此网络上的代理或过滤器拦截了对 GitHub Releases 的请求。',
+  'A proxy or security software on this network intercepts secure connections, so GitHub Releases could not be verified.':
+    '此网络上的代理或安全软件拦截了安全连接，因此无法验证 GitHub Releases。',
+  'This computer finds its proxy through an automatic configuration, which anclav does not use. In Terminal, run: launchctl setenv ANCLAV_HOST_PROXY http://<proxy>:<port> with the address of your proxy, then quit and reopen anclav.':
+    '此电脑通过自动配置获取代理，而 anclav 不使用该配置。请在终端中运行：launchctl setenv ANCLAV_HOST_PROXY http://<proxy>:<port>（填入你的代理地址），然后退出并重新打开 anclav。',
   'Checking GitHub Releases timed out. Try again later.': '检查 GitHub Releases 超时，请稍后重试。',
   'Could not reach GitHub Releases from this computer. Check your internet connection.':
     '无法从此电脑访问 GitHub Releases，请检查网络连接。',
@@ -78,16 +84,16 @@ export const zhImage: Record<string, string> = {
   'Every machine boots this VM runtime; its disk keeps what you install.': '每台机器都从此 VM 运行时启动；其磁盘会保留您安装的内容。',
   'No VM runtime yet': '尚未安装 VM 运行时',
   'Machines need one to start: import the folder of a built VM runtime.': '机器启动需要运行时：请导入已构建的 VM 运行时文件夹。',
-  'Isolated Browser {version} is installed and will be used the next time a machine starts.': '隔离浏览器 {version} 已安装，将在下次启动机器时使用。',
-  'Isolated Browser {version} is downloaded and will be used once a VM runtime with the Browser component is installed.': '隔离浏览器 {version} 已下载，在安装包含浏览器组件的 VM 运行时后即可使用。',
-  'Isolated Browser download': '隔离浏览器下载',
+  'Browser {version} is installed and will be used the next time a machine starts.': '浏览器 {version} 已安装，将在下次启动机器时使用。',
+  'Browser {version} is downloaded and will be used once a VM runtime with the Browser component is installed.': '浏览器 {version} 已下载，在安装包含浏览器组件的 VM 运行时后即可使用。',
+  'Browser download': '浏览器下载',
   'No newer signed VM runtime is published yet. Build or import an updated runtime when ready.': '尚未发布更新的已签名 VM 运行时。准备好后可自行构建或导入。',
   'Browser updates are delivered inside signed VM runtimes. Checks GitHub Releases directly from this computer.': '浏览器更新随已签名的 VM 运行时发布。直接从此电脑检查 GitHub Releases。',
-  'The Isolated Browser download was cancelled.': '已取消隔离浏览器下载。',
+  'The browser download was cancelled.': '已取消浏览器下载。',
   'No Browser component in the current VM runtime.': '当前 VM 运行时不包含浏览器组件。',
-  'Installing Isolated Browser {version}…': '正在安装隔离浏览器 {version}…',
-  'Downloading Isolated Browser {version}… {done} of {total}': '正在下载隔离浏览器 {version}… {done} / {total}',
-  'Downloading Isolated Browser {version}…': '正在下载隔离浏览器 {version}…',
+  'Installing Browser {version}…': '正在安装浏览器 {version}…',
+  'Downloading Browser {version}… {done} of {total}': '正在下载浏览器 {version}… {done} / {total}',
+  'Downloading Browser {version}…': '正在下载浏览器 {version}…',
   'Create first profile': '创建第一个配置文件',
   'Automatic updates': '自动更新',
   'Check for app and system image updates on startup; download signed app updates in the background.':

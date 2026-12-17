@@ -105,11 +105,13 @@ fn presets_turn_telemetry_off_in_the_guest_and_at_the_exit() {
     let off = facts(&e.ok(&["ssh", "preset-test", INSIDE]));
     assert_eq!(off["ssh_claude"], "unset", "{off:?}");
     assert_eq!(off["login_kimi"], "unset", "{off:?}");
-    assert_eq!(off["ssh_dnt"], "unset", "{off:?}");
+    // The agent tools' own opt-out stays whatever the presets (`FRONTEND_ENV`).
+    assert_eq!(off["ssh_dnt"], "1", "{off:?}");
     assert_ne!(off["custom"], COULD_NOT_RESOLVE, "{off:?}");
 
-    // All off: the files hold nothing of the presets, only the browser's opener
-    // (and the roots the request journal's authority is read from, ADR 0025).
+    // All off: the files hold nothing of the presets, only the browser's opener,
+    // the agent tools' own opt-outs (always on) and the roots the request
+    // journal's authority is read from (ADR 0025).
     let all_off: Vec<String> = ["claude-code", "codex", "copilot", "cursor", "kimi", "opencode"]
         .iter()
         .flat_map(|p| ["--preset".to_owned(), format!("{p}=off")])
@@ -125,13 +127,21 @@ fn presets_turn_telemetry_off_in_the_guest_and_at_the_exit() {
         "REQUESTS_CA_BUNDLE",
         "CODEX_CA_CERTIFICATE",
     ];
-    let rest: Vec<&str> = files
+    let mut rest: Vec<&str> = files
         .lines()
-        .filter(|l| !roots.iter().any(|r| l.starts_with(&format!("export {r}="))))
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !roots.iter().any(|r| l.starts_with(&format!("export {r}="))))
         .collect();
+    rest.sort_unstable();
     assert_eq!(
-        rest.join("\n").trim(),
-        "export BROWSER=/usr/local/bin/x-www-browser"
+        rest,
+        [
+            "export BROWSER=/usr/local/bin/x-www-browser",
+            "export DO_NOT_TRACK=1",
+            "export ORCA_TELEMETRY_DISABLED=1",
+            "export T3CODE_TELEMETRY_ENABLED=false",
+        ],
+        "{files}"
     );
     eprintln!("start with presets {with_presets:?}, without {without:?}");
     e.ok(&["stop", "preset-test"]);

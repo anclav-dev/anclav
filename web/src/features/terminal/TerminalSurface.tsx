@@ -87,7 +87,7 @@ export function TerminalSurface({ view, writable, bells, autoFocus = true, items
       { label: t('Paste'), disabled: !writable, run: paste },
       { label: t('Select all'), run: after(() => term.selectAll()) },
       'sep',
-      { label: t('Clear the screen'), run: after(() => term.clear()) },
+      { label: t('Clear the screen'), run: after(() => term.clear()), hint: t('Wipe what is shown; programs keep running') },
       ...(items?.length ? ['sep' as const, ...items] : []),
     ]
   })

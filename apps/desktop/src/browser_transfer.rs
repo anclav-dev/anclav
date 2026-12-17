@@ -1,18 +1,26 @@
 //! Desktop IPC commands for the 1-click Browser Session Transfer helper:
 //! inspects, installs, and removes Native Messaging host manifests via
-//! `anclav_store_fs::native_host`, and reveals the bundled extension folder.
+//! `anclav_store_fs::native_host`, and keeps and reveals the extension's copy
+//! in the data directory (its Firefox manifests carry this computer's own
+//! add-on id; it is updated in place, so a browser never loses it). Each
+//! browser's state says whether it is installed here and which version of the
+//! extension last talked from it.
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use anclav_store_fs::Layout;
 use anclav_store_fs::native_host::{
-    BrowserHostStatus, BrowserKind, DEFAULT_CHROME_ID, DEFAULT_FIREFOX_ID, NativeHostError, WRAPPER_FILE,
-    install_in, status_in, uninstall_in,
+    BROWSER_APPS, BrowserApp, BrowserHostStatus, BrowserKind, DEFAULT_CHROME_ID, EXTENSION_COPY_DIR,
+    ExtensionContact, NativeHostError, WRAPPER_FILE, extension_contacts, extension_copy_version,
+    firefox_addon_id, install_for, status_in, sync_extension_copy, uninstall_in,
 };
 use serde::Serialize;
 use tauri::AppHandle;
 
+use crate::browser_apps::Places;
+use crate::browser_running::{Found, silent_while_open};
 use crate::error::{Code, CommandError, CommandResult};
 use crate::off_main;
 
@@ -21,6 +29,26 @@ const EXTENSION_MANIFEST: &str = "manifest.json";
 const BUNDLED_RESOURCES: &str = "Resources";
 const REPO_MARKER: &str = "Cargo.toml";
 const MAX_EXE_ANCESTORS: usize = 6;
+/// The Firefox manifest inside the copy, the file Firefox's page asks for.
+const FIREFOX_MANIFEST: &str = "firefox/manifest.json";
+/// After this long without a word from a browser's extension it is no longer
+/// taken to be there: it talks at least hourly while its browser runs, and at
+/// the browser's start.
+const QUIET_AFTER_SECS: u64 = 24 * 60 * 60;
+
+/// What a browser's extension last said.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SeenView {
+    /// The version it named.
+    pub version: String,
+    /// It talked within [`QUIET_AFTER_SECS`]; not: it was removed, or the
+    /// browser was not opened since.
+    pub lately: bool,
+    /// The browser runs and has a while without a word from it (at its start,
+    /// hourly since): it was removed, and the row offers to add it again.
+    pub silent: bool,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -31,6 +59,22 @@ pub struct BrowserHostStatusView {
     pub installed: bool,
     pub valid_wrapper: bool,
     pub allowed_id: Option<String>,
+    /// The browser is installed on this computer.
+    pub present: bool,
+    /// What the extension last said from this browser (`None`: never).
+    pub seen: Option<SeenView>,
+    /// Its extensions page (`chrome://extensions`, `about:debugging#…`).
+    pub extensions_page: &'static str,
+}
+
+/// One extension id a browser lets reach anclav.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AllowedIdView {
+    pub id: String,
+    pub kind: &'static str,
+    /// anclav's own copy of the extension carries it: it stays let in.
+    pub own: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -40,9 +84,18 @@ pub struct NativeHostStatusView {
     pub wrapper_installed: bool,
     pub extension_available: bool,
     pub extension_display_path: Option<String>,
+    /// The copy's folder in full (for Chromium browsers' folder picker).
+    pub extension_path: Option<String>,
+    /// The copy's Firefox manifest in full (for Firefox's file picker).
+    pub firefox_manifest_path: Option<String>,
+    /// The version the copy carries now (`None`: no copy made yet).
+    pub extension_version: Option<String>,
     pub browsers: Vec<BrowserHostStatusView>,
     pub default_extension_id: &'static str,
-    pub default_firefox_id: &'static str,
+    /// This computer's own Firefox add-on id (empty when it cannot be read).
+    pub default_firefox_id: String,
+    /// Every extension id this data directory's manifests let in, Chrome's first.
+    pub allowed_ids: Vec<AllowedIdView>,
 }
 
 fn is_valid_extension_dir(dir: &Path) -> bool {
@@ -95,42 +148,137 @@ fn display_path(path: &Path, home: &Path) -> String {
     path.display().to_string()
 }
 
-fn browser_status_view(status: BrowserHostStatus) -> BrowserHostStatusView {
-    BrowserHostStatusView {
-        id: status.id,
-        label: status.label,
-        kind: match status.kind {
-            BrowserKind::Chrome => "chrome",
-            BrowserKind::Firefox => "firefox",
-        },
-        installed: status.installed,
-        valid_wrapper: status.valid_wrapper,
-        allowed_id: status.allowed_id,
+fn kind_name(kind: BrowserKind) -> &'static str {
+    match kind {
+        BrowserKind::Chrome => "chrome",
+        BrowserKind::Firefox => "firefox",
     }
 }
 
+/// The ids the manifests in `targets` let in, each once, Chrome's first; `own`
+/// for the default Chrome id and this computer's Firefox id.
+fn allowed_id_views(targets: &[BrowserHostStatus], own_firefox: &str) -> Vec<AllowedIdView> {
+    let mut views: Vec<AllowedIdView> = Vec::new();
+    for kind in [BrowserKind::Chrome, BrowserKind::Firefox] {
+        for id in targets
+            .iter()
+            .filter(|t| t.kind == kind)
+            .flat_map(|t| &t.allowed_ids)
+        {
+            let kind = kind_name(kind);
+            if views.iter().any(|v| v.kind == kind && &v.id == id) {
+                continue;
+            }
+            let own_id = if kind == "chrome" {
+                DEFAULT_CHROME_ID
+            } else {
+                own_firefox
+            };
+            let own = id == own_id;
+            views.push(AllowedIdView {
+                id: id.clone(),
+                kind,
+                own,
+            });
+        }
+    }
+    views
+}
+
+/// One browser's view: its own name and page, its target's registration.
+fn browser_status_view(
+    app: &'static BrowserApp,
+    target: &BrowserHostStatus,
+    found: Found,
+    (seen, now_unix): (Option<ExtensionContact>, u64),
+) -> BrowserHostStatusView {
+    let seen = seen.map(|c| SeenView {
+        lately: now_unix.saturating_sub(c.seen_unix) < QUIET_AFTER_SECS,
+        silent: silent_while_open(c.seen_unix, found.started_unix, now_unix),
+        version: c.version,
+    });
+    BrowserHostStatusView {
+        id: app.id,
+        label: app.label,
+        kind: kind_name(target.kind),
+        installed: target.installed,
+        valid_wrapper: target.valid_wrapper,
+        allowed_id: target.allowed_id.clone(),
+        present: found.installed,
+        seen,
+        extensions_page: app.page,
+    }
+}
+
+/// Every browser that runs on this system, `found` telling which are
+/// installed and running, at `now_unix`.
 fn status_view(
-    user_home: &Path,
-    data_dir: &Path,
+    (user_home, data_dir): (&Path, &Path),
     cli: &Path,
     ext_dir: Option<&Path>,
+    found: &dyn Fn(&BrowserApp) -> Found,
+    now_unix: u64,
 ) -> NativeHostStatusView {
-    let browsers = status_in(user_home, data_dir)
-        .into_iter()
-        .map(browser_status_view)
+    let mut seen = extension_contacts(data_dir);
+    let targets = status_in(user_home, data_dir);
+    let browsers = BROWSER_APPS
+        .iter()
+        .filter_map(|app| {
+            let target = app.target().and_then(|t| targets.iter().find(|s| s.id == t.id))?;
+            Some(browser_status_view(
+                app,
+                target,
+                found(app),
+                (seen.remove(app.id), now_unix),
+            ))
+        })
         .collect();
     let wrapper_installed =
         fs::symlink_metadata(data_dir.join(WRAPPER_FILE)).is_ok_and(|meta| meta.file_type().is_file());
-    let extension_display_path = ext_dir.map(|p| display_path(p, user_home));
+    // The person loads the copy in the data directory: its Firefox manifests
+    // carry this computer's id, the only one the native host lets in.
+    let copy = data_dir.join(EXTENSION_COPY_DIR);
+    let full = |p: &Path| p.to_str().map(str::to_owned);
+    let default_firefox_id = firefox_addon_id(data_dir).unwrap_or_default();
     NativeHostStatusView {
+        allowed_ids: allowed_id_views(&targets, &default_firefox_id),
         cli_ready: cli.exists(),
         wrapper_installed,
-        extension_available: extension_display_path.is_some(),
-        extension_display_path,
+        extension_available: ext_dir.is_some(),
+        extension_display_path: ext_dir.map(|_| display_path(&copy, user_home)),
+        extension_path: ext_dir.and_then(|_| full(&copy)),
+        firefox_manifest_path: ext_dir.and_then(|_| full(&copy.join(FIREFOX_MANIFEST))),
+        extension_version: extension_copy_version(data_dir),
         browsers,
         default_extension_id: DEFAULT_CHROME_ID,
-        default_firefox_id: DEFAULT_FIREFOX_ID,
+        default_firefox_id,
     }
+}
+
+/// [`status_view`] with the browsers installed on this computer.
+fn status_here(user_home: &Path, data_dir: &Path, cli: &Path) -> NativeHostStatusView {
+    let places = Places::of_this_computer(user_home);
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    status_view(
+        (user_home, data_dir),
+        cli,
+        extension_dir().as_deref(),
+        &|app| {
+            places
+                .find(app)
+                .map_or_else(Found::default, |path| Found::at(&path))
+        },
+        now,
+    )
+}
+
+/// Brings the copy in `data_dir` up to date with the shipped extension at
+/// `source` (made when missing).
+pub(crate) fn sync_copy_from(source: &Path, data_dir: &Path) -> Result<PathBuf, NativeHostError> {
+    let id = firefox_addon_id(data_dir)?;
+    Ok(sync_extension_copy(source, data_dir, &id)?.dir)
 }
 
 fn map_native_host_error(err: NativeHostError) -> CommandError {
@@ -140,6 +288,8 @@ fn map_native_host_error(err: NativeHostError) -> CommandError {
             CommandError::new(Code::NativeHostValue).with("why", "firefoxId")
         }
         NativeHostError::InvalidPath(detail) => CommandError::failed(detail),
+        // The person typed no id: the file is named, so it can be removed.
+        damaged @ NativeHostError::DamagedIdFile(_) => CommandError::failed(damaged),
         NativeHostError::Io(io) => CommandError::failed(io),
     }
 }
@@ -156,11 +306,10 @@ fn resolve_chrome_id(chrome_id: Option<String>) -> String {
 pub async fn native_host_status(app: AppHandle) -> CommandResult<NativeHostStatusView> {
     off_main::run(app, move |_, shared| {
         let user_home = Layout::user_home()?;
-        Ok(status_view(
+        Ok(status_here(
             &user_home,
             shared.core.layout.home(),
             &shared.core.cli,
-            extension_dir().as_deref(),
         ))
     })
     .await
@@ -173,27 +322,35 @@ pub async fn install_native_host(
     firefox_id: Option<String>,
 ) -> CommandResult<NativeHostStatusView> {
     off_main::run(app, move |_, shared| {
+        shared.core.ensure_lasting_cli()?;
         if !shared.core.cli.exists() {
             return Err(CommandError::new(Code::CliMissing).with("path", shared.core.cli.display()));
         }
         let user_home = Layout::user_home()?;
         let data_dir = shared.core.layout.home();
         let chrome = resolve_chrome_id(chrome_id);
-        let firefox = trim_opt(firefox_id);
-        install_in(
+        let firefox = match trim_opt(firefox_id) {
+            Some(id) => id,
+            None => firefox_addon_id(data_dir).map_err(map_native_host_error)?,
+        };
+        // The browsers installed here get their folder even before they made one.
+        let installed: Vec<&str> = Places::of_this_computer(&user_home)
+            .installed()
+            .into_iter()
+            .filter_map(|(app, _)| app.target().map(|t| t.id))
+            .collect();
+        install_for(
             &user_home,
             data_dir,
             &shared.core.cli,
-            Some(chrome.as_str()),
-            firefox.as_deref(),
+            (Some(chrome.as_str()), Some(firefox.as_str())),
+            &installed,
         )
         .map_err(map_native_host_error)?;
-        Ok(status_view(
-            &user_home,
-            data_dir,
-            &shared.core.cli,
-            extension_dir().as_deref(),
-        ))
+        if let Some(source) = extension_dir() {
+            sync_extension_copy(&source, data_dir, &firefox).map_err(map_native_host_error)?;
+        }
+        Ok(status_here(&user_home, data_dir, &shared.core.cli))
     })
     .await
 }
@@ -204,172 +361,24 @@ pub async fn uninstall_native_host(app: AppHandle) -> CommandResult<NativeHostSt
         let user_home = Layout::user_home()?;
         let data_dir = shared.core.layout.home();
         uninstall_in(&user_home, data_dir).map_err(map_native_host_error)?;
-        Ok(status_view(
-            &user_home,
-            data_dir,
-            &shared.core.cli,
-            extension_dir().as_deref(),
-        ))
+        Ok(status_here(&user_home, data_dir, &shared.core.cli))
     })
     .await
 }
 
 #[tauri::command]
 pub async fn reveal_extension_folder(app: AppHandle) -> CommandResult<()> {
-    off_main::run(app, move |_, _| {
-        let Some(dir) = extension_dir() else {
+    off_main::run(app, move |_, shared| {
+        let Some(source) = extension_dir() else {
             return Err(CommandError::new(Code::Missing).with("path", EXTENSION_SUBPATH));
         };
-        if !crate::project_views::reveal_command(&dir).status()?.success() {
-            return Err(CommandError::new(Code::FinderFailed)
-                .with("detail", format!("Finder could not show {}", dir.display())));
-        }
+        let dir = sync_copy_from(&source, shared.core.layout.home()).map_err(map_native_host_error)?;
+        crate::project_views::reveal(&dir)?;
         Ok(())
     })
     .await
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::error::ErrorKind;
-
-    #[test]
-    fn maps_native_host_errors_to_typed_codes() {
-        let chrome = map_native_host_error(NativeHostError::InvalidChromeId);
-        assert_eq!(
-            (chrome.kind, chrome.code),
-            (ErrorKind::Invalid, Code::NativeHostValue)
-        );
-        assert_eq!(chrome.params.get("why").map(String::as_str), Some("chromeId"));
-
-        let firefox = map_native_host_error(NativeHostError::InvalidFirefoxId);
-        assert_eq!(
-            (firefox.kind, firefox.code),
-            (ErrorKind::Invalid, Code::NativeHostValue)
-        );
-        assert_eq!(firefox.params.get("why").map(String::as_str), Some("firefoxId"));
-
-        let invalid_path = map_native_host_error(NativeHostError::InvalidPath("bad".into()));
-        assert_eq!(
-            (invalid_path.kind, invalid_path.code),
-            (ErrorKind::Failed, Code::Failed)
-        );
-        assert_eq!(invalid_path.params.get("detail").map(String::as_str), Some("bad"));
-
-        let io = map_native_host_error(NativeHostError::Io(std::io::Error::other("disk full")));
-        assert_eq!((io.kind, io.code), (ErrorKind::Failed, Code::Failed));
-        assert!(io.params.get("detail").is_some_and(|d| d.contains("disk full")));
-    }
-
-    #[test]
-    fn status_view_tracks_wrapper_browsers_and_shortens_home_path() {
-        let tmp = tempfile::tempdir().unwrap();
-        let home = tmp.path().join("home");
-        let data = tmp.path().join("data");
-        let cli = tmp.path().join("anclav");
-        let ext = home.join(EXTENSION_SUBPATH);
-        fs::create_dir_all(&home).unwrap();
-        fs::create_dir_all(&ext).unwrap();
-        fs::write(&cli, "#!/bin/sh\n").unwrap();
-
-        let before = status_view(&home, &data, &cli, Some(&ext));
-        assert!(before.cli_ready);
-        assert!(!before.wrapper_installed);
-        assert!(before.extension_available);
-        assert_eq!(
-            before.extension_display_path.as_deref(),
-            Some("~/extensions/session-transfer")
-        );
-        assert_eq!(before.default_extension_id, DEFAULT_CHROME_ID);
-        assert_eq!(before.default_firefox_id, DEFAULT_FIREFOX_ID);
-        assert_eq!(before.browsers.len(), 4);
-        assert!(before.browsers.iter().all(|b| !b.installed && !b.valid_wrapper));
-
-        let chrome_id = "abcdefghijklmnopabcdefghijklmnop";
-        install_in(&home, &data, &cli, Some(chrome_id), None).unwrap();
-
-        let installed = status_view(&home, &data, &cli, None);
-        assert!(installed.wrapper_installed);
-        assert!(!installed.extension_available);
-        assert!(installed.extension_display_path.is_none());
-        let chrome = installed.browsers.iter().find(|b| b.id == "chrome").unwrap();
-        assert_eq!(chrome.kind, "chrome");
-        assert!(chrome.installed && chrome.valid_wrapper);
-        assert_eq!(chrome.allowed_id.as_deref(), Some(chrome_id));
-        let firefox = installed.browsers.iter().find(|b| b.id == "firefox").unwrap();
-        assert_eq!(firefox.kind, "firefox");
-        assert!(firefox.installed && firefox.valid_wrapper);
-        assert_eq!(firefox.allowed_id.as_deref(), Some(DEFAULT_FIREFOX_ID));
-
-        uninstall_in(&home, &data).unwrap();
-        let after = status_view(&home, &data, &tmp.path().join("missing-cli"), Some(&ext));
-        assert!(!after.cli_ready);
-        assert!(!after.wrapper_installed);
-        assert!(after.browsers.iter().all(|b| !b.installed));
-
-        // Component-safe prefix shortening: /Users/al does not strip /Users/alice/ext.
-        assert_eq!(
-            display_path(Path::new("/Users/alice/ext"), Path::new("/Users/al")),
-            "/Users/alice/ext"
-        );
-        assert_eq!(
-            display_path(Path::new("/Users/al/ext"), Path::new("/Users/al")),
-            "~/ext"
-        );
-    }
-
-    #[test]
-    fn extension_dir_finds_bundled_and_repo_checkouts_only() {
-        let tmp = tempfile::tempdir().unwrap();
-
-        // Non-repo ancestor without Cargo.toml is ignored.
-        let downloads = tmp.path().join("Downloads");
-        let app_exe = downloads.join("anclav.app/Contents/MacOS/anclav-desktop");
-        fs::create_dir_all(app_exe.parent().unwrap()).unwrap();
-        fs::write(&app_exe, "bin").unwrap();
-        let stray_ext = downloads.join(EXTENSION_SUBPATH);
-        fs::create_dir_all(&stray_ext).unwrap();
-        fs::write(stray_ext.join(EXTENSION_MANIFEST), "{}").unwrap();
-        assert!(extension_dir_from(&app_exe).is_none());
-
-        // Bundled Contents/Resources/extensions/session-transfer is found when manifest.json exists.
-        let bundled = downloads
-            .join("anclav.app/Contents/Resources")
-            .join(EXTENSION_SUBPATH);
-        fs::create_dir_all(&bundled).unwrap();
-        assert!(extension_dir_from(&app_exe).is_none());
-        fs::write(bundled.join(EXTENSION_MANIFEST), "{}").unwrap();
-        assert_eq!(
-            extension_dir_from(&app_exe),
-            Some(bundled.canonicalize().unwrap())
-        );
-
-        // Dev checkout ancestor with Cargo.toml and manifest.json is found.
-        let repo = tmp.path().join("repo");
-        let dev_exe = repo.join("target/debug/anclav-desktop");
-        fs::create_dir_all(dev_exe.parent().unwrap()).unwrap();
-        fs::write(&dev_exe, "bin").unwrap();
-        fs::write(repo.join(REPO_MARKER), "[workspace]\n").unwrap();
-        let repo_ext = repo.join(EXTENSION_SUBPATH);
-        fs::create_dir_all(&repo_ext).unwrap();
-        fs::write(repo_ext.join(EXTENSION_MANIFEST), "{}").unwrap();
-        assert_eq!(
-            extension_dir_from(&dev_exe),
-            Some(repo_ext.canonicalize().unwrap())
-        );
-    }
-
-    #[test]
-    fn trim_opt_drops_blank_values_and_resolve_chrome_id_defaults_to_pinned_id() {
-        assert_eq!(trim_opt(None), None);
-        assert_eq!(trim_opt(Some("   ".into())), None);
-        assert_eq!(trim_opt(Some(" abc ".into())), Some("abc".into()));
-        assert_eq!(resolve_chrome_id(None), DEFAULT_CHROME_ID);
-        assert_eq!(resolve_chrome_id(Some("   ".into())), DEFAULT_CHROME_ID);
-        assert_eq!(
-            resolve_chrome_id(Some(" abcdefghijklmnopabcdefghijklmnop ".into())),
-            "abcdefghijklmnopabcdefghijklmnop"
-        );
-    }
-}
+#[path = "browser_transfer_tests.rs"]
+mod tests;

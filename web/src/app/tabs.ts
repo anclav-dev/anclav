@@ -12,10 +12,22 @@ import { t } from '~/shared/i18n'
 
 export type Tab = 'overview' | 'settings' | 'components'
 
-export type TabItem = { id: Tab; label: string; icon: ComponentType<{ className?: string; 'aria-hidden'?: boolean }> }
+export type TabItem = {
+  id: Tab
+  label: string
+  icon: ComponentType<{ className?: string; 'aria-hidden'?: boolean }>
+  /** Its hover hint, and the keys that open it (`KEY_ACTIONS`). */
+  hint?: string
+  action?: string
+}
 
-export const OVERVIEW: TabItem = { id: 'overview', label: t('Overview'), icon: HouseIcon }
-export const SETTINGS: TabItem = { id: 'settings', label: t('Settings'), icon: SettingsIcon }
+export const OVERVIEW: TabItem = {
+  id: 'overview', label: t('Overview'), icon: HouseIcon, hint: t('All your profiles and their machines at a glance'),
+}
+export const SETTINGS: TabItem = {
+  id: 'settings', label: t('Settings'), icon: SettingsIcon,
+  hint: t('Settings of the whole app: keys, security, servers, updates'), action: 'settings.open',
+}
 /** The component gallery: development builds only. */
 export const COMPONENTS: TabItem = { id: 'components', label: t('Components'), icon: ShapesIcon }
 

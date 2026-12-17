@@ -68,6 +68,7 @@ struct Recorder {
     stops: AtomicUsize,
     statuses: Mutex<Vec<Option<IdleStatus>>>,
     activities: Mutex<Vec<bool>>,
+    wakes: AtomicUsize,
 }
 
 impl Recorder {
@@ -94,7 +95,7 @@ impl OnIdle for Recorder {
         self.give_backs.fetch_add(1, Ordering::Relaxed);
     }
 
-    fn sleep_browser(&self) {
+    fn sleep_browser(&self, _unused: Duration) {
         self.browser_sleeps.fetch_add(1, Ordering::Relaxed);
     }
 
@@ -109,6 +110,10 @@ impl OnIdle for Recorder {
 
     fn activity_changed(&self, active: bool) {
         self.activities.lock().unwrap().push(active);
+    }
+
+    fn host_slept(&self) {
+        self.wakes.fetch_add(1, Ordering::Relaxed);
     }
 }
 

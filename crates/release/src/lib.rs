@@ -19,16 +19,19 @@
 mod amo;
 mod app_update;
 mod app_update_bundle;
+mod app_update_http;
 mod camoufox;
 mod camoufox_download;
 mod download;
 mod error;
 mod fetch;
 mod harness;
+mod host_failure;
 mod manifest;
 mod proxy;
 mod semver;
 mod source;
+mod system_proxy;
 mod trust;
 mod unpack;
 
@@ -49,12 +52,13 @@ pub use camoufox_download::{CamoufoxDownloader, DownloadedCamoufox, MAX_CAMOUFOX
 pub use error::ReleaseError;
 pub use fetch::Releases;
 pub use harness::HttpHarnessDownloader;
+pub use host_failure::HostFailure;
 pub use manifest::{
     Artifact, FORMAT, Packing, PublicKey, RELEASE_FILE, Release, SIGNATURE_FILE, SigningKey, Unpacked,
     sha256_hex, sha256_of_file,
 };
 pub use proxy::{HOST_PROXY_ENV, ProxyConfigError, parse_proxy_url};
-pub use semver::{PreId, SemVer, is_newer_version, parse_semver};
+pub use semver::{SemVer, is_newer_version, parse_semver};
 pub use source::ReleaseSource;
 pub use trust::{BUILT_IN, BuiltIn, Pin, Trust};
 

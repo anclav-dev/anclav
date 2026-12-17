@@ -5,7 +5,7 @@
    bar underneath when more than one page exists. */
 import { useState, type ComponentType } from 'react'
 import {
-  AppWindowIcon, ArchiveIcon, BotIcon, CircleStopIcon, FileSearchIcon,
+  ArchiveIcon, BotIcon, CircleStopIcon, CompassIcon, FileSearchIcon,
   FolderSyncIcon, GlobeIcon, HammerIcon, HistoryIcon, LayersIcon, LogInIcon, LogOutIcon, MemoryStickIcon,
   PlayIcon, RouteIcon, ShieldCheckIcon, TriangleAlertIcon,
 } from 'lucide-react'
@@ -17,7 +17,7 @@ import { InlineButton } from '~/shared/ui/button'
 import { PaginationBar } from '~/shared/ui/pagination'
 import { RestartIcon } from '~/shared/ui/restart-icon'
 import { SettingsSection } from '~/shared/ui/settings/settings-layout'
-import { RowsSkeleton } from '~/shared/ui/skeleton'
+import { TableRowsSkeleton } from '~/shared/ui/skeleton'
 
 import { eventTime, eventTone, eventWords, type EventTone } from './event-words'
 import { clampPage, PAGE_SIZE, slicePage } from './events-pagination'
@@ -40,10 +40,10 @@ const ICON: Record<MachineEventKind, Icon> = {
   exit_down: GlobeIcon,
   exit_back: GlobeIcon,
   reach_changed: RouteIcon,
-  browser_installed: AppWindowIcon,
-  browser_removed: AppWindowIcon,
-  browser_opened: AppWindowIcon,
-  browser_failed: AppWindowIcon,
+  browser_installed: CompassIcon,
+  browser_removed: CompassIcon,
+  browser_opened: CompassIcon,
+  browser_failed: CompassIcon,
   harness_installed: BotIcon,
   harness_updated: BotIcon,
   harness_removed: BotIcon,
@@ -107,7 +107,7 @@ function EventRows({ rows, offset, now, error, skeleton }: {
   skeleton: number
 }) {
   if (error !== null) return <Quiet text={error} />
-  if (rows === null) return <RowsSkeleton rows={skeleton} size="dense" label={t('Loading events')} className="px-4 py-2" />
+  if (rows === null) return <TableRowsSkeleton rows={skeleton} columns={2} label={t('Loading events')} />
   if (rows.length === 0) return <Quiet text={t('Nothing has happened yet.')} />
   return rows.map((row, i) => <EventRow key={`${row.at}-${row.kind}-${offset + i}`} event={row} now={now} />)
 }

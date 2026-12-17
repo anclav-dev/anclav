@@ -1,10 +1,11 @@
 //! The control socket's messages: what the core asks a VMM and what it answers.
 
 use anclav_domain::{
-    AccountAnswer, AccountAsk, AddonAnswer, AddonAsk, DataAnswer, DataAsk, DataRefusal, Endpoint, EnvVar,
-    ExitAddress, ExitPin, FileAnswer, FileAsk, FileRefusal, GuestVersion, HarnessStageAnswer,
-    HarnessStageAsk, IdleReason, Install, JournalEntry, JournalRow, ModelId, ModelsAsk, PlainName,
-    ProcessSample, ProcessSignal, SecretVar, SignalRefusal, SyncReport,
+    AccountAnswer, AccountAsk, AddonAnswer, AddonAsk, BrowserTabs, DataAnswer, DataAsk, DataRefusal,
+    Endpoint, EnvVar, ExitAddress, ExitPin, FileAnswer, FileAsk, FileRefusal, GuestVersion,
+    HarnessStageAnswer, HarnessStageAsk, HostBuildMode, IdleReason, Install, JournalEntry, JournalRow,
+    ModelId, ModelsAsk, PlainName, ProcessDetail, ProcessSample, ProcessSignal, SecretVar, SignalRefusal,
+    SyncReport,
 };
 use anclav_guest_protocol::BrowserCommand;
 use serde::{Deserialize, Serialize};
@@ -24,6 +25,12 @@ pub enum ControlRequest {
     /// Replaces the projects kept in sync.
     Projects {
         projects: Vec<ProjectSpec>,
+    },
+    /// The person set the host build bridge's mode (ADR 0030): one other than the
+    /// machine started with stops the bridge at once (its runs killed) until the
+    /// machine starts again; the one it started with resumes it.
+    HostBuildMode {
+        mode: HostBuildMode,
     },
     /// The guest's version of a project's file waiting for review.
     Look {
@@ -96,6 +103,9 @@ pub enum ControlRequest {
     Snooze {
         duration_ms: u64,
     },
+    /// The browser's open tabs as it last told them (empty while it is
+    /// closed); answered with [`ControlResponse::BrowserTabs`].
+    BrowserTabs,
     /// Tracks whether a host browser viewer is attached; answered with [`ControlResponse::Ok`].
     BrowserViewer {
         active: bool,
@@ -131,8 +141,13 @@ pub enum ControlRequest {
     },
     /// The guest's processes: this connection then carries
     /// [`ControlResponse::Processes`] each second until the client closes it
-    /// (the guest reads nothing while no connection watches).
-    WatchProcesses,
+    /// (the guest reads nothing while no connection watches), with the
+    /// costlier numbers of `details` (the views shown) as long as it is open.
+    /// A client that needs other views opens another watch.
+    WatchProcesses {
+        #[serde(default)]
+        details: Vec<ProcessDetail>,
+    },
     /// Signals a process of the guest (`started`: which one, as its sample
     /// said); answered with [`ControlResponse::Signalled`].
     Signal {
@@ -223,6 +238,10 @@ pub enum ControlResponse {
     /// To [`ControlRequest::BrowserAddon`].
     BrowserAddon {
         result: Result<AddonAnswer, DataRefusal>,
+    },
+    /// To [`ControlRequest::BrowserTabs`].
+    BrowserTabs {
+        tabs: BrowserTabs,
     },
     /// To [`ControlRequest::ExitAddress`]; none while the lookup has not ended.
     ExitAddress {

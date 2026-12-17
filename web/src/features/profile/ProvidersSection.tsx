@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { BotIcon, DownloadIcon, PlugIcon } from 'lucide-react'
 
 import {
-  api, errorDetail, errorKind, errorMessage, type ExitKind, type HarnessAccount, type HarnessesView,
+  api, errorDetail, errorKind, errorMessage, type ExitKind, type HarnessAccountsView, type HarnessesView,
   type ProfileDetail,
 } from '~/shared/api'
 import { t, tn } from '~/shared/i18n'
@@ -16,11 +16,12 @@ import { Badge } from '~/shared/ui/badge'
 import { Button, InlineButton } from '~/shared/ui/button'
 import { FailureNote, type WayOut } from '~/shared/ui/failure-note'
 import { SettingsSection } from '~/shared/ui/settings/settings-layout'
-import { RowsSkeleton } from '~/shared/ui/skeleton'
+import { SettingsRowsSkeleton } from '~/shared/ui/skeleton'
 import { Spotlight } from '~/shared/ui/spotlight'
 import { Tabs, TabsList, TabsPanel, TabsTab } from '~/shared/ui/tabs'
 import { VisibleText } from '~/shared/ui/visible-text'
 
+import { accountsCheck, runningWayOut } from './account-words'
 import { ConnectEditorDialog } from './ConnectEditorDialog'
 import { EndpointsSection } from './EndpointsSection'
 import { HarnessCard } from './HarnessCard'
@@ -41,11 +42,13 @@ const SKELETON_ROWS = 7
 export type ProvidersTab = 'tools' | 'journal'
 
 export function ProvidersSection({
-  profile, onChange, onNetwork, onSignIn, onRestart, initialTab = 'tools', tab: controlledTab, onTabChange,
+  profile, onChange, onNetwork, onSessions, onSignIn, onRestart, initialTab = 'tools', tab: controlledTab, onTabChange,
 }: {
   profile: ProfileDetail
   onChange: (p: ProfileDetail) => void
   onNetwork: () => void
+  /** Shows the machine's sessions (its processes): the way out while an agent runs. */
+  onSessions?: () => void
   /** Runs a harness's login in the profile's terminal. */
   onSignIn: (login: string) => void
   /** Restarts the machine (guarded if shells/installs are active). */
@@ -91,6 +94,7 @@ export function ProvidersSection({
               profile={profile}
               onChange={onChange}
               onNetwork={onNetwork}
+              onSessions={onSessions}
               onSignIn={onSignIn}
               onRestart={onRestart}
             />
@@ -125,12 +129,13 @@ function networkFailureHint(exitKind: ExitKind): string {
 }
 
 function useProvidersWork({
-  profileId, exitKind, onChange, onNetwork, onView,
+  profileId, exitKind, onChange, onNetwork, onSessions, onView,
 }: {
   profileId: string
   exitKind: ExitKind
   onChange: (p: ProfileDetail) => void
   onNetwork: () => void
+  onSessions?: () => void
   onView: (next: HarnessesView) => void
 }): Work {
   const [busy, setBusy] = useState<string | null>(null)
@@ -171,7 +176,7 @@ function useProvidersWork({
       const networkErr = isDownloadNetworkError(err)
       const wayOut: WayOut | undefined = networkErr
         ? { label: t('Network'), run: onNetwork }
-        : undefined
+        : runningWayOut(err, onSessions)
       const hint = networkErr && errorKind(err) !== 'offline' ? networkFailureHint(exitKind) : undefined
       return <FailureNote error={err} hint={hint} wayOut={wayOut} />
     },
@@ -192,34 +197,63 @@ function useProvidersWork({
   }
 }
 
-function ProvidersToolsPanel({ profile, onChange, onNetwork, onSignIn, onRestart }: {
+/** Loads who is signed in for a running profile, resetting cleanly whenever
+ *  `profileId` or `running` changes and exposing a retry handler. */
+function useHarnessAccounts(profileId: string, running: boolean) {
+  const key = `${profileId}:${running}`
+  const [loaded, setLoaded] = useState<{ key: string; value: HarnessAccountsView } | null>(null)
+  const [failed, setFailed] = useState<{ key: string; error: unknown } | null>(null)
+  const [retrySeq, setRetrySeq] = useState(0)
+
+  useEffect(() => {
+    if (!running) return
+    let live = true
+    api.harnessAccounts(profileId).then(
+      found => { if (live) { setLoaded({ key, value: found }); setFailed(null) } },
+      e => { if (live) setFailed({ key, error: e }) },
+    )
+    return () => { live = false }
+  }, [profileId, running, key, retrySeq])
+
+  const value = loaded?.key === key ? loaded.value : null
+  const failure = failed?.key === key ? failed.error : null
+  const setAccounts = useCallback((next: HarnessAccountsView) => {
+    setLoaded({ key, value: next })
+    setFailed(null)
+  }, [key])
+  const retry = useCallback(() => {
+    setFailed(null)
+    setRetrySeq(n => n + 1)
+  }, [])
+  return {
+    check: accountsCheck(value, failure !== null, running),
+    failure,
+    setAccounts,
+    retry,
+  }
+}
+
+function ProvidersToolsPanel({ profile, onChange, onNetwork, onSessions, onSignIn, onRestart }: {
   profile: ProfileDetail
   onChange: (p: ProfileDetail) => void
   onNetwork: () => void
+  onSessions?: () => void
   onSignIn: (login: string) => void
   onRestart?: () => void
 }) {
   const { state, reload } = useLoad(() => api.harnesses(profile.id), profile.id)
   const [view, setView] = useState<{ id: string; value: HarnessesView } | null>(null)
-  const [accounts, setAccounts] = useState<HarnessAccount[] | null>(null)
+  const accounts = useHarnessAccounts(profile.id, profile.state === 'running')
   const [importing, setImporting] = useState(false)
   const [connectOpen, setConnectOpen] = useState(false)
   const shown = view?.id === profile.id ? view.value : (state.status === 'ready' ? state.value : null)
   const setProfileView = useCallback((next: HarnessesView) => setView({ id: profile.id, value: next }), [profile.id])
   const work = useProvidersWork({
-    profileId: profile.id, exitKind: profile.exit, onChange, onNetwork, onView: setProfileView,
+    profileId: profile.id, exitKind: profile.exit, onChange, onNetwork, onSessions, onView: setProfileView,
   })
   const { reach } = useExitReach(profile.id)
   useAutoUpdates(profile.id, setProfileView)
   useEffect(() => subscribeHarnesses(profile.id, setProfileView), [profile.id, setProfileView])
-
-  // Who is signed in: asked each time the tab is shown (back from the terminal
-  // where a login ran, too); never on a timer.
-  useEffect(() => {
-    let live = true
-    api.harnessAccounts(profile.id).then(found => { if (live) setAccounts(found) }, () => {})
-    return () => { live = false }
-  }, [profile.id])
 
   const installedCount = shown ? shown.harnesses.filter(h => h.installed !== null).length : 0
 
@@ -247,9 +281,7 @@ function ProvidersToolsPanel({ profile, onChange, onNetwork, onSignIn, onRestart
             </div>
           )}>
           {!shown && state.status === 'loading' ? (
-            <div className="px-3 py-2 sm:px-4">
-              <RowsSkeleton rows={SKELETON_ROWS} size="picker" label={t('Loading AI Agents')} />
-            </div>
+            <SettingsRowsSkeleton rows={SKELETON_ROWS} description control="actions" label={t('Loading AI Agents')} />
           ) : null}
           {!shown && state.status === 'error' ? (
             <div className="flex items-center gap-3 px-3 py-3 text-xs sm:px-4">
@@ -257,11 +289,17 @@ function ProvidersToolsPanel({ profile, onChange, onNetwork, onSignIn, onRestart
               <InlineButton tone="muted" onClick={reload}>{t('Retry')}</InlineButton>
             </div>
           ) : null}
+          {accounts.failure ? (
+            <div className="px-3 py-2 text-xs sm:px-4">
+              <FailureNote error={accounts.failure} wayOut={runningWayOut(accounts.failure, onSessions)} />
+            </div>
+          ) : null}
           {shown ? toolRows(shown.harnesses, profile.privacy.presets, shown).map(row => (
             <HarnessCard key={row.id} row={row} view={shown} work={work} profileId={profile.id}
               browserCap={profile.browserCap}
-              accounts={accounts} onAccounts={setAccounts} onSignIn={onSignIn}
-              onNetwork={onNetwork} onProfileChange={onChange} onRestart={onRestart}
+              accounts={accounts.check} onAccounts={accounts.setAccounts} onRetryAccounts={accounts.retry}
+              onSignIn={onSignIn}
+              onNetwork={onNetwork} onSessions={onSessions} onProfileChange={onChange} onRestart={onRestart}
               closed={failingFor(reach, row.id)[0]?.host} />
           )) : null}
         </SettingsSection>

@@ -194,13 +194,13 @@ fn check_app_update_reports_available_up_to_date_and_errors() {
     assert!(!up_to_date.update_available);
     assert_eq!(up_to_date.latest_version, "0.1.0");
 
-    let spoofed_url = spawn_single_response(
+    let forged_url = spawn_single_response(
         "200 OK",
         "",
         r#"{"tag_name":"v0.9.0","html_url":"https://evil.example/releases/v0.9.0","draft":false}"#,
     );
     assert_eq!(
-        check_app_update_at(&spoofed_url, "0.1.0"),
+        check_app_update_at(&forged_url, "0.1.0"),
         Err(AppUpdateError::Malformed)
     );
 
@@ -210,11 +210,20 @@ fn check_app_update_reports_available_up_to_date_and_errors() {
         Err(AppUpdateError::NotPublished)
     );
 
-    let rate_limit_url =
-        spawn_single_response("403 Forbidden", "", r#"{"message":"API rate limit exceeded"}"#);
+    let rate_limit_url = spawn_single_response(
+        "403 Forbidden",
+        "x-ratelimit-remaining: 0\r\n",
+        r#"{"message":"API rate limit exceeded"}"#,
+    );
     assert_eq!(
         check_app_update_at(&rate_limit_url, "0.1.0"),
         Err(AppUpdateError::RateLimited)
+    );
+    // A 403 without GitHub's rate-limit word is the network's filter, not GitHub.
+    let filtered_url = spawn_single_response("403 Forbidden", "", "<html>Blocked by policy</html>");
+    assert_eq!(
+        check_app_update_at(&filtered_url, "0.1.0"),
+        Err(AppUpdateError::Blocked)
     );
 
     let draft_url = spawn_single_response(

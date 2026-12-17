@@ -34,7 +34,7 @@ export const esJournal: Record<string, string> = {
   'Turn on': 'Activar',
   'On the next start, the machine trusts a local per-boot CA on this computer to inspect TLS traffic to model API hosts. Traffic stays local and can be turned off anytime.':
     'En el próximo inicio, la máquina confiará en una CA local por arranque en este equipo para inspeccionar el tráfico TLS hacia los hosts de API de modelos. El tráfico permanece local y puede desactivarse en cualquier momento.',
-  'Restart the machine to apply': 'Reinicia la máquina para aplicar',
+  'Reading starts when the machine starts again': 'La lectura empieza cuando la máquina vuelva a arrancar',
   'Done': 'Listo',
   'Cut off': 'Cortada',
   'WebSocket': 'WebSocket',

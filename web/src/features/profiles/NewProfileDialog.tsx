@@ -10,7 +10,7 @@ import { useState } from 'react'
 import { HardDriveDownloadIcon } from 'lucide-react'
 
 import { hashOfSection } from '~/features/settings'
-import type { ServerMode } from '~/shared/api'
+import type { ServerMode, ServerView } from '~/shared/api'
 import { useFolders } from '~/shared/folders-store'
 import { t } from '~/shared/i18n'
 import { requestSpotlight } from '~/shared/lib/spotlight'
@@ -24,9 +24,10 @@ import {
 import { Spinner } from '~/shared/ui/spinner'
 
 import {
-  DirectHostModeSection, EncryptDiskRow, FolderField, HardwareRow, LocationField, NameField, ServerPickerField,
+  EncryptDiskRow, FolderField, HardwareRow, LocationField, NameField, ServerPickerField,
 } from './NewProfileFields'
 import { ModulesSection } from './NewProfileModules'
+import { DirectHostModeSection } from './NewProfileDirectHost'
 import { ExitInlineDetails, ExitSelect } from './NewProfileNetworkField'
 import { NewProfileTemplatesMenu, QuickStartBar } from './NewProfileQuickStart'
 import { clampResources, fallbackSizes, sameResources, sizesForServer } from './new-profile-model'
@@ -80,6 +81,18 @@ function deriveDialogState(
   }
 }
 
+/** A server changed here (its user made): every list shows the new one. */
+function replaceServer(
+  src: ReturnType<typeof useNewProfileSources>,
+  form: ReturnType<typeof useNewProfileForm>,
+  changed: ServerView,
+) {
+  const swap = (list: ServerView[]) => list.map(s => (s.id === changed.id ? changed : s))
+  src.setServers(swap)
+  src.setAllServers(swap)
+  form.setServerError(null)
+}
+
 function CoreFieldsZone({
   src, form, derived, actions, folders, error, onAddServer,
 }: {
@@ -116,10 +129,13 @@ function CoreFieldsZone({
     <ExitInlineDetails
       key={`exit-${form.openSeq}`}
       value={form.exitChoice}
+      disabled={form.creating}
       proxies={src.proxies}
       servers={src.allServers}
       proxyLine={form.proxyLine}
       onProxyLine={form.setProxyLine}
+      proxyProtocol={form.proxyProtocol}
+      onProxyProtocol={form.setProxyProtocol}
       proxyError={form.proxyError}
       onProxyError={form.setProxyError}
       pickedWg={form.pickedWg}
@@ -128,20 +144,17 @@ function CoreFieldsZone({
       onSshForm={form.setSshForm}
       onChange={onExitChange}
       onProxyAdded={proxy => src.setProxies(prev => prev.some(p => p.id === proxy.id) ? prev : [...prev, proxy])}
+      placedOn={form.place === 'server' ? src.server || undefined : undefined}
     />
   )
   const locationField = <LocationField place={form.place} onPlace={form.changePlace} />
   const serverField = form.place === 'server' ? (
-    <ServerPickerField
-      servers={src.servers} serversLoaded={src.serversLoaded}
-      server={src.server} onServer={form.changeServer} onAddServer={onAddServer}
-    />
+    <ServerPickerField servers={src.servers} serversLoaded={src.serversLoaded}
+      server={src.server} onServer={form.changeServer} onAddServer={onAddServer} />
   ) : null
   const encryptUnavailable = derived.isDirectHost
     ? t('Requires KVM microVM (unavailable in Direct VPS mode).')
-    : !derived.canEncrypt && form.place === 'server'
-      ? t('Requires gocryptfs on this server.')
-      : undefined
+    : !derived.canEncrypt && form.place === 'server' ? t('Requires gocryptfs on this server.') : undefined
 
   return (
     <div className="flex flex-col gap-3.5">
@@ -182,7 +195,9 @@ function CoreFieldsZone({
         isDirectHost={derived.isDirectHost}
         directLimitReached={derived.directLimitReached}
         directHostOptIn={form.directHostOptIn}
+        serverError={form.serverError}
         onDirectHostOptIn={form.setDirectHostOptIn}
+        onServerChanged={changed => replaceServer(src, form, changed)}
       />
 
       <EncryptDiskRow

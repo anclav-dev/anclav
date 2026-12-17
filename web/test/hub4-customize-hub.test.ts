@@ -1,4 +1,4 @@
-/* Stage 4 tests — Customize hub, Compact Isolated Browser work block,
+/* Stage 4 tests — Customize hub, the Browser work block,
    per-profile hub layout persistence, ProfileMenu spotlight jump, grouped
    saved proxies in NewProfileNetworkField, and 4-card Overview KPI strip. */
 import { strict as assert } from 'node:assert'
@@ -27,21 +27,12 @@ import { STORAGE_KEYS, readStored, removeStored, writeStored } from '../src/shar
 const noop = () => {}
 
 const saved = {
-  listProjects: api.listProjects,
-  listExternalApps: api.listExternalApps,
-  harnesses: api.harnesses,
-  listVaultEntries: api.listVaultEntries,
-  exitAddress: api.exitAddress,
-  usage: api.usage,
-  diskUsage: api.diskUsage,
-  onPorts: api.onPorts,
-  onHarnesses: api.onHarnesses,
-  startMachine: api.startMachine,
-  checkStartResources: api.checkStartResources,
-  nativeHostStatus: api.nativeHostStatus,
-  appSettings: api.appSettings,
-  listFolders: api.listFolders,
-  listProfiles: api.listProfiles,
+  listProjects: api.listProjects, listExternalApps: api.listExternalApps,
+  harnesses: api.harnesses, listVaultEntries: api.listVaultEntries,
+  exitAddress: api.exitAddress, usage: api.usage, diskUsage: api.diskUsage,
+  onPorts: api.onPorts, onHarnesses: api.onHarnesses, startMachine: api.startMachine,
+  checkStartResources: api.checkStartResources, nativeHostStatus: api.nativeHostStatus,
+  appSettings: api.appSettings, listFolders: api.listFolders, listProfiles: api.listProfiles,
 }
 
 afterEach(() => {
@@ -54,50 +45,25 @@ afterEach(() => {
 
 function makeProfile(overrides: Partial<ProfileDetail> = {}): ProfileDetail {
   return {
-    id: 'hub4-dev',
-    name: 'Dev Box',
-    state: 'stopped',
-    exit: 'none',
+    id: 'hub4-dev', name: 'Dev Box', state: 'stopped', exit: 'none',
     hardware: { cpu: 'Neoverse-N1', cores: 4, memoryMib: 4096 },
-    projects: 0,
-    browserCap: 'ready',
-    agentsEnabled: true,
-    personaEnabled: false,
-    vaultEnabled: false,
-    components: ['browser'],
+    projects: 0, browserCap: 'ready', agentsEnabled: true,
+    personaEnabled: false, vaultEnabled: false, components: ['browser'],
     device: {
-      hostname: 'workstation-7',
-      user: 'dev',
-      cpu: 'neoverse-n1',
-      timezone: 'Europe/Berlin',
-      locale: 'de_DE.UTF-8',
-      mac: '52:54:00:11:22:33',
-      machineId: '11223344556677889900aabbccddeeff',
-      diskSerial: 'hub4disk01',
+      hostname: 'workstation-7', user: 'dev', cpu: 'neoverse-n1',
+      timezone: 'Europe/Berlin', locale: 'de_DE.UTF-8', mac: '52:54:00:11:22:33',
+      machineId: '11223344556677889900aabbccddeeff', diskSerial: 'hub4disk01',
     },
     resources: { cores: 4, memoryMib: 4096, diskMib: 65536 },
     sizes: {
-      maxCores: 8,
-      minMemoryMib: 512,
-      maxMemoryMib: 16384,
-      comfortableMemoryMib: 12288,
-      minDiskMib: 8192,
-      comfortableDiskMib: 262144,
-      maxDiskMib: 524288,
+      maxCores: 8, minMemoryMib: 512, maxMemoryMib: 16384, comfortableMemoryMib: 12288,
+      minDiskMib: 8192, comfortableDiskMib: 262144, maxDiskMib: 524288,
     },
-    exitView: { kind: 'none', hasPassword: false },
-    exitPin: { mode: 'off' },
-    sshAlias: 'anclav-hub4-dev',
-    sshConfigEnabled: true,
-    location: 'local',
-    encrypted: false,
-    hostBuildEnabled: false,
-    hostBuildMode: 'off',
-    stale: false,
-    exitChanged: false,
-    outdated: false,
-    privacy: { presets: [], blocked: [] },
-    ports: [],
+    exitView: { kind: 'none', hasPassword: false }, exitPin: { mode: 'off' },
+    sshAlias: 'anclav-hub4-dev', sshConfigEnabled: true, location: 'local',
+    encrypted: false, hostBuildEnabled: false, hostBuildMode: 'off',
+    stale: false, exitChanged: false, outdated: false,
+    privacy: { presets: [], blocked: [] }, ports: [],
     ...overrides,
   }
 }
@@ -105,16 +71,10 @@ function makeProfile(overrides: Partial<ProfileDetail> = {}): ProfileDetail {
 function makeMachineStub(running: boolean): ReturnType<typeof useMachine> {
   return {
     view: {
-      shown: running ? 'running' : 'stopped',
-      action: running ? 'stop' : 'start',
-      busy: false,
-      restarting: false,
-      canConnect: running,
-      canBrowse: running,
+      shown: running ? 'running' : 'stopped', action: running ? 'stop' : 'start',
+      busy: false, restarting: false, canConnect: running, canBrowse: running,
     },
-    act: noop,
-    restart: noop,
-    error: null,
+    act: noop, restart: noop, error: null,
   } as unknown as ReturnType<typeof useMachine>
 }
 
@@ -125,37 +85,21 @@ function makeGuardStub(): ReturnType<typeof useEndingGuard> {
 describe('Hub Stage 4: Preset defaults & per-profile hub layout store', () => {
   it('computes natural preset defaults for AI Agent, Private Browser, and Clean Linux', () => {
     const ai = makeProfile({ agentsEnabled: true, components: ['browser'], browserCap: 'ready', projects: 0 })
-    assert.deepEqual(defaultHubLayout(ai), {
-      projects: true,
-      isolatedBrowser: false,
-      connectedModules: true,
-    })
+    assert.deepEqual(defaultHubLayout(ai), { projects: true, isolatedBrowser: false, connectedModules: true })
 
     const pbEmpty = makeProfile({ agentsEnabled: false, components: ['browser'], browserCap: 'ready', projects: 0 })
-    assert.deepEqual(defaultHubLayout(pbEmpty), {
-      projects: false,
-      isolatedBrowser: true,
-      connectedModules: true,
-    })
+    assert.deepEqual(defaultHubLayout(pbEmpty), { projects: false, isolatedBrowser: true, connectedModules: true })
 
     const pbWithProjects = makeProfile({ agentsEnabled: false, components: ['browser'], browserCap: 'ready', projects: 2 })
-    assert.deepEqual(defaultHubLayout(pbWithProjects), {
-      projects: true,
-      isolatedBrowser: true,
-      connectedModules: true,
-    })
+    assert.deepEqual(defaultHubLayout(pbWithProjects), { projects: true, isolatedBrowser: true, connectedModules: true })
 
     const cleanLinux = makeProfile({ agentsEnabled: false, components: [], browserCap: 'notInstalled', projects: 0 })
-    assert.deepEqual(defaultHubLayout(cleanLinux), {
-      projects: true,
-      isolatedBrowser: false,
-      connectedModules: true,
-    })
+    assert.deepEqual(defaultHubLayout(cleanLinux), { projects: true, isolatedBrowser: false, connectedModules: true })
   })
 })
 
-describe('Hub Stage 4: Compact Isolated Browser work block', () => {
-  it('renders persona/status summary and handles Open Browser, Vault, Session transfer, Identity, and Settings', async () => {
+describe('Hub Stage 4: the Browser work block', () => {
+  it('states the browser in plain words and handles Open, Vault, Session transfer, Identity and its settings', async () => {
     const browserOpens: string[] = []
     const unsubBrowser = onProfileBrowserPage(id => browserOpens.push(id))
     const openedViews: ProfileView[] = []
@@ -166,6 +110,7 @@ describe('Hub Stage 4: Compact Isolated Browser work block', () => {
       extensionDisplayPath: '/Applications/anclav.app/Contents/Resources/extension',
       browsers: [],
       defaultFirefoxId: 'anclav@local',
+      allowedIds: [],
     })
 
     const runningPb = makeProfile({
@@ -176,6 +121,7 @@ describe('Hub Stage 4: Compact Isolated Browser work block', () => {
       browserCap: 'ready',
       personaEnabled: true,
       vaultEnabled: true,
+      browserOpen: true,
     })
 
     const view = renderUi(h(ControlHubBrowserSection, {
@@ -184,35 +130,38 @@ describe('Hub Stage 4: Compact Isolated Browser work block', () => {
       onOpen: v => openedViews.push(v),
     }))
 
-    const summary = view.container.querySelector('[data-browser-summary]')?.textContent ?? ''
-    assert.ok(summary.includes('Ready'))
-    assert.ok(summary.includes('workstation-7'))
-    assert.ok(summary.includes('de-DE'))
-    assert.ok(summary.includes('Europe/Berlin'))
+    const state = view.container.querySelector('[data-browser-state]')?.textContent ?? ''
+    assert.equal(state, 'Running')
+    assert.ok(!view.container.textContent?.includes('Ready'), 'never «Ready»')
+    assert.ok(!view.container.textContent?.includes('workstation-7'), 'what sites see is told in Identity only')
 
-    await userClick(within(view.container).getByRole('button', { name: 'Open Browser' }))
+    await userClick(within(view.container).getByRole('button', { name: 'Open' }))
     assert.deepEqual(browserOpens, ['pb-1'])
 
     await userClick(within(view.container).getByRole('button', { name: 'Vault' }))
     await userClick(within(view.container).getByRole('button', { name: 'Identity' }))
-    await userClick(within(view.container).getByRole('button', { name: 'Settings' }))
+    await userClick(within(view.container).getByRole('button', { name: 'Browser settings' }))
     assert.deepEqual(openedViews, ['vault', 'device', 'browser'])
 
     await userClick(within(view.container).getByRole('button', { name: 'Session transfer' }))
     assert.ok(await screen.findByText('Transfer account'))
     view.unmount()
 
-    // Stopped profile grays out Open Browser (requires starting the machine first).
+    // A machine that is off: «Start» in place of «Open».
+    const starts: string[] = []
     const stoppedPb = makeProfile({ id: 'pb-stopped', state: 'stopped', agentsEnabled: false, components: ['browser'], browserCap: 'ready' })
     const stoppedView = renderUi(h(ControlHubBrowserSection, {
       profile: stoppedPb,
       running: false,
       onOpen: noop,
+      onStart: () => starts.push('start'),
     }))
     assert.equal(within(stoppedView.container).queryByRole('button', { name: 'Vault' }), null)
     assert.equal(within(stoppedView.container).queryByRole('button', { name: 'Identity' }), null)
-    const stoppedBrowserBtn = within(stoppedView.container).getByRole('button', { name: 'Open Browser' }) as HTMLButtonElement
-    assert.equal(stoppedBrowserBtn.disabled, true, 'Open Browser is disabled while the machine is off')
+    assert.equal(stoppedView.container.querySelector('[data-browser-state]')?.textContent, 'The machine is off')
+    assert.equal(within(stoppedView.container).queryByRole('button', { name: 'Open' }), null)
+    await userClick(within(stoppedView.container).getByRole('button', { name: 'Start' }))
+    assert.deepEqual(starts, ['start'])
     stoppedView.unmount()
 
     // Missing browser layer shows Install browser CTA opening the browser drawer.
@@ -269,7 +218,7 @@ describe('Hub Stage 4: Customize hub dialog, live ControlHub effect, Reset, dele
     assert.equal(resetBtn.disabled, true, 'Reset disabled when at preset defaults')
 
     // Enable Isolated Browser; disable Projects.
-    await userClick(within(customizer).getByRole('switch', { name: 'Isolated Browser' }))
+    await userClick(within(customizer).getByRole('switch', { name: 'Browser' }))
     await userClick(within(customizer).getByRole('switch', { name: 'Projects' }))
 
     assert.ok(hub.querySelector('[data-control-hub-browser]'), 'Isolated Browser appears live')
@@ -365,7 +314,7 @@ describe('Hub Stage 4: Customize hub dialog, live ControlHub effect, Reset, dele
     })
     const hub = view.container.querySelector('[data-control-hub]') as HTMLElement
     assert.equal(hub.querySelector('[data-control-hub-browser]'), null)
-    await userClick(within(customizer).getByRole('switch', { name: 'Isolated Browser' }))
+    await userClick(within(customizer).getByRole('switch', { name: 'Browser' }))
     assert.ok(hub.querySelector('[data-control-hub-browser]'), 'dialog switch updates ControlHub live')
     await userClick(screen.getByRole('button', { name: 'Done' }))
     await waitFor(() => assert.equal(document.querySelector('[data-customize-hub]'), null))
@@ -373,18 +322,11 @@ describe('Hub Stage 4: Customize hub dialog, live ControlHub effect, Reset, dele
   })
 
   it('keeps ExitSelect concise (5 modes) and renders saved proxies in ExitInlineDetails with VisibleText and truncating endpoint', async () => {
-    const proxies: SavedProxyView[] = [
-      {
-        id: 'px-1',
-        name: 'Frankfurt\u202EResidential',
-        kind: 'socks5',
-        endpoint: '203.0.113.10:1080',
-        hasPassword: true,
-        names: 'proxy',
-        profileCount: 0,
-        profiles: [],
-      },
-    ]
+    const proxies: SavedProxyView[] = [{
+      id: 'px-1', name: 'Frankfurt\u202EResidential', kind: 'socks5',
+      endpoint: '203.0.113.10:1080', hasPassword: true, names: 'proxy',
+      profileCount: 0, profiles: [],
+    }]
     renderUi(h('div', null,
       h(ExitSelect, { value: 'new-proxy', proxies, onChange: noop, onClearError: noop }),
       h(ExitInlineDetails, {
@@ -408,11 +350,10 @@ describe('Hub Stage 4: Customize hub dialog, live ControlHub effect, Reset, dele
     })
     assert.equal(screen.getAllByRole('option').length, 6, 'ExitSelect stays concise with only 6 core modes')
 
-    assert.ok(screen.getByText('Saved proxies'))
-    const rowBtn = screen.getByRole('button', { name: /Frankfurt/ })
-    assert.ok(rowBtn.textContent?.includes('203.0.113.10:1080'))
-    assert.ok(rowBtn.querySelector('[data-slot="hidden-char"]'), 'untrusted proxy name is wrapped in VisibleText')
-    const spans = [...rowBtn.querySelectorAll('span')]
-    assert.ok(spans.some(s => s.className.includes('min-w-0 truncate') && s.textContent?.includes('Frankfurt')))
+    const proxyTrigger = screen.getByRole('combobox', { name: 'Proxy' })
+    await act(async () => { fireEvent.pointerDown(proxyTrigger, { pointerType: 'mouse', button: 0 }); fireEvent.mouseDown(proxyTrigger, { button: 0 }); fireEvent.click(proxyTrigger) })
+    const row = await screen.findByRole('option', { name: /Frankfurt/ })
+    assert.ok(row.textContent?.includes('203.0.113.10:1080'))
+    assert.ok(row.querySelector('[data-slot="hidden-char"]'), 'untrusted proxy name is wrapped in VisibleText')
   })
 })

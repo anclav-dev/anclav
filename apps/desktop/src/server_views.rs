@@ -1,15 +1,18 @@
 //! Wire shapes and error mappings for Settings → Servers (`servers.rs`).
 
-use anclav_app::{AppError, DiscoveredSshHost, ProfileStore};
+use anclav_app::{AppError, DiscoveredSshHost, ProfileStore, ServerParts};
 use anclav_domain::{
-    Profile, Server, ServerError, ServerFacts, ServerHealth, ServerHop, ServerKey, ServerMode, ServerProblem,
+    KeySetupError, PartSkew, PartVersion, Profile, Server, ServerError, ServerHealth, ServerHop, ServerKey,
+    ServerMode, ServerProblem, SshRefusal, part_skew,
 };
 use serde::Serialize;
 
 use crate::error::{Code, CommandError};
 use crate::views::{self, ExitView};
 
-const GIB: u64 = 1024 * 1024 * 1024;
+#[path = "server_facts_view.rs"]
+mod facts_view;
+use facts_view::{FactsView, facts};
 
 #[expect(clippy::struct_excessive_bools, reason = "serialized UI view fields")]
 #[derive(Debug, Serialize)]
@@ -20,8 +23,7 @@ pub struct ServerView {
     pub host: String,
     pub port: u16,
     pub user: String,
-    /// Whether this server is configured to log in as `root` (offers optional
-    /// 1-click onboarding to the dedicated `anclav` user).
+    /// It logs in as `root` (offers onboarding to the dedicated `anclav` user).
     pub is_root: bool,
     /// Names of profiles hosted on this server.
     pub profiles: Vec<String>,
@@ -40,6 +42,8 @@ pub struct ServerView {
     /// The public half of a key in the Keychain, for `authorized_keys`.
     pub public_key: Option<String>,
     pub route: ExitView,
+    /// The id of the server it is reached through; none when it is not.
+    pub via: Option<String>,
     pub auto_start: bool,
     pub health: HealthView,
     /// New profiles may live there.
@@ -49,6 +53,10 @@ pub struct ServerView {
     /// The host key pinned at the first connection (`SHA256:…`, as `ssh-keygen
     /// -lf` prints it on the server); none before it.
     pub host_key: Option<String>,
+    /// The person confirmed that pinned host key is their server's.
+    pub host_key_confirmed: bool,
+    /// The server part this app carries, when it is newer than the one there.
+    pub part_update: Option<String>,
 }
 
 /// A remote SSH host discovered from the person's `~/.ssh/config`.
@@ -77,33 +85,15 @@ pub struct HealthView {
     pub state: &'static str,
     /// route or server: which part of the way failed.
     pub hop: Option<&'static str>,
-    /// ssh's (or the proxy's) words.
+    /// Why the server turned the app away, as a code the page words:
+    /// keyRefused (a password may add the app's key), keysOnly (it takes keys
+    /// only), hostKeyChanged or noAnswer; none for other reasons.
+    pub refusal: Option<&'static str>,
+    /// ssh's (or the proxy's) words, when the app has no words of its own for them.
     pub reason: Option<String>,
     pub facts: Option<FactsView>,
     /// What keeps machines from running there, as codes the page words.
     pub problems: Vec<&'static str>,
-}
-
-#[expect(clippy::struct_excessive_bools, reason = "serialized UI view fields")]
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FactsView {
-    pub os: String,
-    pub machine: String,
-    pub kernel: String,
-    /// Trimmed kernel release string (`uname -r`), or `None` when absent.
-    pub kernel_version: Option<String>,
-    /// Whether this server supports custom ARM64 KVM `MIDR_EL1` identity (`Linux >= 6.15` on `arm64`).
-    pub supports_cpu_spoof: bool,
-    /// usable, denied or missing.
-    pub kvm: &'static str,
-    pub free_gib: Option<u64>,
-    pub systemd_user: bool,
-    pub gocryptfs: bool,
-    /// Swap is on there: a warning, not a problem.
-    pub swap: bool,
-    /// The remote part's version in place there.
-    pub part: Option<String>,
 }
 
 const fn problem(p: ServerProblem) -> &'static str {
@@ -118,24 +108,17 @@ const fn problem(p: ServerProblem) -> &'static str {
     }
 }
 
-fn facts(f: &ServerFacts) -> FactsView {
-    FactsView {
-        os: f.os.clone(),
-        machine: f.machine.clone(),
-        kernel: f.kernel.clone(),
-        kernel_version: f.kernel_version(),
-        supports_cpu_spoof: f.supports_cpu_spoof(),
-        kvm: match f.kvm {
-            anclav_domain::Kvm::Usable => "usable",
-            anclav_domain::Kvm::Denied => "denied",
-            anclav_domain::Kvm::Missing => "missing",
-        },
-        free_gib: f.free_bytes.map(|b| b / GIB),
-        systemd_user: f.systemd_user,
-        gocryptfs: f.gocryptfs,
-        swap: f.swap,
-        part: f.part.as_ref().map(ToString::to_string),
+/// Why ssh did not get in, as the page's code (`HealthView::refusal`).
+fn refusal(hop: ServerHop, reason: &str) -> Option<&'static str> {
+    if hop == ServerHop::Route {
+        return None;
     }
+    Some(match SshRefusal::read(reason)? {
+        SshRefusal::Denied { keys_only: false } => "keyRefused",
+        SshRefusal::Denied { keys_only: true } => "keysOnly",
+        SshRefusal::HostKeyChanged => "hostKeyChanged",
+        SshRefusal::NoAnswer => "noAnswer",
+    })
 }
 
 fn health(h: &ServerHealth) -> HealthView {
@@ -143,23 +126,29 @@ fn health(h: &ServerHealth) -> HealthView {
         ServerHealth::Unchecked => HealthView {
             state: "unchecked",
             hop: None,
+            refusal: None,
             reason: None,
             facts: None,
             problems: Vec::new(),
         },
-        ServerHealth::Unreachable { hop, reason } => HealthView {
-            state: "unreachable",
-            hop: Some(match hop {
-                ServerHop::Route => "route",
-                ServerHop::Server => "server",
-            }),
-            reason: Some(reason.clone()),
-            facts: None,
-            problems: Vec::new(),
-        },
+        ServerHealth::Unreachable { hop, reason } => {
+            let refusal = refusal(*hop, reason);
+            HealthView {
+                state: "unreachable",
+                hop: Some(match hop {
+                    ServerHop::Route => "route",
+                    ServerHop::Server => "server",
+                }),
+                refusal,
+                reason: refusal.is_none().then(|| reason.clone()),
+                facts: None,
+                problems: Vec::new(),
+            }
+        }
         ServerHealth::Checked { facts: f } => HealthView {
             state: "checked",
             hop: None,
+            refusal: None,
             reason: None,
             facts: Some(facts(f)),
             problems: f.problems().into_iter().map(problem).collect(),
@@ -193,12 +182,29 @@ pub fn view(s: &Server) -> ServerView {
             ServerKey::Own(_) => None,
         },
         route: views::exit(&s.route),
+        via: s.via.as_ref().map(ToString::to_string),
         auto_start: s.auto_start,
         health: health(&s.health),
         usable: s.usable(),
         installable: matches!(&s.health, ServerHealth::Checked { facts } if facts.installable()),
         host_key: None,
+        host_key_confirmed: false,
+        part_update: None,
     }
+}
+
+/// The version `carried` (the server part this app has for the server's
+/// architecture) when the part on the server is older: «Update to …».
+pub(super) fn part_update(
+    s: &Server,
+    carried: impl FnOnce(anclav_domain::Arch) -> Option<PartVersion>,
+) -> Option<String> {
+    let ServerHealth::Checked { facts } = &s.health else {
+        return None;
+    };
+    let installed = facts.part.as_ref()?;
+    let carried = carried(s.arch.or_else(|| facts.arch())?)?;
+    (part_skew(installed, &carried) == PartSkew::Older).then(|| carried.to_string())
 }
 
 /// The view with its pinned host key and hosted profiles.
@@ -215,12 +221,14 @@ pub(super) fn view_keyed_with_profiles(
 ) -> ServerView {
     let mut v = view(s);
     // A key that cannot be read shows as none yet; the next check pins it.
-    v.host_key = core
-        .servers()
-        .host_key(&s.id)
-        .ok()
-        .flatten()
-        .map(|k| format!("{} {}", k.kind, k.fingerprint));
+    let pinned = core.servers().host_key(&s.id).ok().flatten();
+    v.host_key_confirmed = matches!(
+        (&pinned, &s.host_key_confirmed),
+        (Some(pin), Some(confirmed)) if &pin.fingerprint == confirmed
+    );
+    v.host_key = pinned.map(|k| format!("{} {}", k.kind, k.fingerprint));
+    let parts = anclav_remote::LocalParts::new(crate::servers::parts_dir());
+    v.part_update = part_update(s, |arch| parts.version(arch).ok().flatten());
     let hosted_profiles: Vec<&Profile> = profiles
         .iter()
         .filter(|p| p.location.server() == Some(&s.id))
@@ -243,6 +251,7 @@ const fn server_why(e: &ServerError) -> &'static str {
         ServerError::PublicKey => "publicKey",
         ServerError::Port => "port",
         ServerError::Route => "route",
+        ServerError::Via => "via",
     }
 }
 
@@ -254,22 +263,66 @@ fn server_part_step(step: &str) -> &'static str {
         "unpacking" => "unpacking",
         "uninstalling" | "removing the server part" => "uninstalling",
         "creating the anclav user" => "creatingUser",
+        "adding the key" => "addingKey",
+        "turning swap off" => "swapOff",
         _ => "installing",
     }
+}
+
+/// Why the app's key could not be added, as the page's code; ssh's own words
+/// only when the app has none for them.
+fn key_setup_error(server: &str, why: &KeySetupError) -> CommandError {
+    let code = match why {
+        KeySetupError::WrongPassword => "wrongPassword",
+        KeySetupError::NoPasswords => "noPasswords",
+        KeySetupError::HostKeyChanged => "hostKeyChanged",
+        KeySetupError::NoAnswer => "noAnswer",
+        KeySetupError::Route => "route",
+        KeySetupError::StillRefused => "stillRefused",
+        KeySetupError::PasswordLine => "passwordLine",
+        KeySetupError::HostKeyUnconfirmed => "hostKeyUnconfirmed",
+        KeySetupError::KeyRefused => "keyRefused",
+        KeySetupError::KeyHasPassphrase => "keyHasPassphrase",
+        KeySetupError::Other(said) => {
+            return CommandError::new(Code::ServerKeySetup)
+                .with("name", server)
+                .with("why", "other")
+                .detail(said);
+        }
+    };
+    CommandError::new(Code::ServerKeySetup)
+        .with("name", server)
+        .with("why", code)
 }
 
 /// The servers' errors as the page's codes (`error_codes.rs` passes them here).
 pub fn command_error(e: &AppError) -> CommandError {
     match e {
         AppError::OnServer(_) => CommandError::new(Code::OnServer),
-        AppError::ServerCpuSpoofUnsupported(err) => {
-            CommandError::new(Code::ServerCpuSpoofUnsupported).with("name", &err.server)
+        AppError::ServerCpuIdentityUnsupported(err) => {
+            CommandError::new(Code::ServerCpuIdentityUnsupported).with("name", &err.server)
         }
+        AppError::ServerPartSkew(skew) => CommandError::new(Code::ServerPartSkew)
+            .with("name", &skew.server)
+            .with("installed", &skew.installed)
+            .with("app", &skew.app)
+            .with("newer", skew.newer.to_string()),
         AppError::ServerNotFound(_) => CommandError::new(Code::ServerNotFound),
         AppError::ServerUnusable(name) => CommandError::new(Code::ServerUnusable).with("name", name),
+        AppError::ServerIsVia { servers, .. } => {
+            CommandError::new(Code::ServerIsVia).with("servers", servers.join(", "))
+        }
         AppError::ServerInUse { profiles, .. } => {
             CommandError::new(Code::ServerInUse).with("profiles", profiles.join(", "))
         }
+        AppError::ExitKeyStaysHere { server } => {
+            CommandError::new(Code::ExitKeyStaysHere).with("name", server)
+        }
+        AppError::ServerIsEntry {
+            profiles, default, ..
+        } => CommandError::new(Code::ServerIsEntry)
+            .with("profiles", profiles.join(", "))
+            .with("default", if *default { "true" } else { "false" }),
         AppError::ServerDirectHostLimit { server, existing } => {
             CommandError::new(Code::ServerDirectHostLimit)
                 .with("name", server)
@@ -285,6 +338,16 @@ pub fn command_error(e: &AppError) -> CommandError {
                 .with("step", server_part_step(step));
             if said.is_empty() { err } else { err.detail(said) }
         }
+        AppError::ServerKeySetup { server, why } => key_setup_error(server, why),
+        AppError::ServerNeedsRoot { server } => CommandError::new(Code::ServerNeedsRoot).with("name", server),
+        AppError::ServerSwapNoRoom {
+            server,
+            in_swap_mib,
+            free_mib,
+        } => CommandError::new(Code::ServerSwapNoRoom)
+            .with("name", server)
+            .with("inSwap", in_swap_mib)
+            .with("free", free_mib),
         AppError::Server(why) => CommandError::new(Code::ServerValue).with("why", server_why(why)),
         AppError::Route { source, .. } => source.into(),
         other => CommandError::failed(other),
@@ -292,81 +355,5 @@ pub fn command_error(e: &AppError) -> CommandError {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn server_part_failed_moves_stderr_into_detail_and_normalizes_steps() {
-        for (raw, normalized) in [
-            ("preparing the folder", "checking"),
-            ("checking", "checking"),
-            ("uploading", "uploading"),
-            ("unpacking", "unpacking"),
-            ("installing", "installing"),
-            ("removing the server part", "uninstalling"),
-            ("creating the anclav user", "creatingUser"),
-        ] {
-            let err = command_error(&AppError::ServerPartFailed {
-                server: "box-1".into(),
-                step: raw,
-                said: "tar: unexpected EOF".into(),
-            });
-            assert_eq!(err.code, Code::ServerPartFailed);
-            assert_eq!(err.params.get("name").map(String::as_str), Some("box-1"));
-            assert_eq!(err.params.get("step").map(String::as_str), Some(normalized));
-            assert_eq!(
-                err.params.get("detail").map(String::as_str),
-                Some("tar: unexpected EOF")
-            );
-            assert!(!err.params.contains_key("said"));
-        }
-    }
-
-    #[test]
-    fn server_value_maps_id_and_public_key_reasons() {
-        let id_err = command_error(&AppError::Server(ServerError::Id));
-        assert_eq!(id_err.code, Code::ServerValue);
-        assert_eq!(id_err.params.get("why").map(String::as_str), Some("id"));
-
-        let key_err = command_error(&AppError::Server(ServerError::PublicKey));
-        assert_eq!(key_err.code, Code::ServerValue);
-        assert_eq!(key_err.params.get("why").map(String::as_str), Some("publicKey"));
-    }
-
-    #[test]
-    fn root_server_view_marks_is_root_without_blocking_usable_or_installable() {
-        use anclav_domain::{KeyName, SSH_PORT, ServerHost, ServerId, ServerName, ServerUser};
-        let facts = ServerFacts::parse(
-            "os=Linux\nmachine=aarch64\nkernel=6.15.0\nkvm=usable\n\
-             free_kib=209715200\nsystemd_user=yes\ngocryptfs=yes\nlinger=yes\n",
-        );
-        let make = |user: &str| {
-            let mut s = Server::new(
-                ServerId::try_from("0123456789abcdef").unwrap(),
-                ServerName::try_from("box").unwrap(),
-                ServerHost::try_from("box.example.com").unwrap(),
-                SSH_PORT,
-                ServerUser::try_from(user).unwrap(),
-                ServerKey::Own(KeyName::try_from("id_ed25519").unwrap()),
-            );
-            s.health = ServerHealth::Checked { facts: facts.clone() };
-            view(&s)
-        };
-        let root_view = make("root");
-        assert!(root_view.is_root);
-        assert!(root_view.usable);
-        assert!(root_view.installable);
-        assert_eq!(root_view.default_mode, Some(ServerMode::MicroVm));
-        assert!(root_view.supports_micro_vm);
-        assert!(root_view.supports_direct_host);
-        assert!(root_view.profiles.is_empty());
-
-        let user_view = make("anclav");
-        assert!(!user_view.is_root);
-        assert!(user_view.usable);
-        assert!(user_view.installable);
-        let facts_view = user_view.health.facts.as_ref().unwrap();
-        assert_eq!(facts_view.kernel_version.as_deref(), Some("6.15.0"));
-        assert!(facts_view.supports_cpu_spoof);
-    }
-}
+#[path = "server_views_tests.rs"]
+mod tests;

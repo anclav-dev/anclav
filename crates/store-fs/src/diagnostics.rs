@@ -17,7 +17,7 @@ use serde::Serialize;
 
 use crate::images::FsImages;
 use crate::layout::Layout;
-use crate::settings::FsSettings;
+use crate::settings::{FsSettings, Settings};
 
 pub use host::{
     HostSnapshot, dir_size_bytes, format_bytes, host_available_memory_bytes, host_memory_bytes,
@@ -112,14 +112,20 @@ pub struct BugReportInput<'a> {
 /// Runs all 8 structured system health checks and sanitizes their text fields.
 #[must_use]
 pub fn run_checks(input: &DoctorInput<'_>) -> DoctorReport {
-    let settings = FsSettings::new(input.layout.clone()).load().unwrap_or_default();
+    checks_with(input, input.offline.then_some(checks::SKIPPED_OFFLINE))
+}
+
+fn checks_with(input: &DoctorInput<'_>, network_not_probed: Option<&str>) -> DoctorReport {
+    let loaded = FsSettings::new(input.layout.clone()).load();
+    // Unreadable settings are reported as such, never as "no entry hop".
+    let settings = loaded.as_ref().map_or_else(|_| Settings::default(), Clone::clone);
     DoctorReport {
         checks: vec![
             runtime::check_hypervisor(input.vmm_path),
             runtime::check_runtime(input.vmm_path),
             checks::check_guest_image(input.layout, input.expected_guest_protocol),
             checks::check_disk_space(input.layout),
-            checks::check_network(&settings, input.offline),
+            checks::check_network(loaded.as_ref().ok(), network_not_probed),
             checks::check_secret_store(input.layout, &input.secret_store),
             checks::check_browser_extension(input.layout, input.user_home),
             checks::check_ssh_config(input.layout, settings.ssh_config, input.ssh_include_installed),
@@ -131,9 +137,8 @@ pub fn run_checks(input: &DoctorInput<'_>) -> DoctorReport {
 /// the desktop «Copy sanitized diagnostics» button.
 #[must_use]
 pub fn build_bug_report(input: &BugReportInput<'_>) -> String {
-    let mut offline_doctor = input.doctor.clone();
-    offline_doctor.offline = true;
-    let report = run_checks(&offline_doctor);
+    // A bug report never probes the network (it is made to be shared).
+    let report = checks_with(&input.doctor, Some(checks::NOT_IN_BUG_REPORTS));
     let snap = host_snapshot(input.doctor.layout.home());
     let image = FsImages::new(input.doctor.layout.clone())
         .current_info()

@@ -12,8 +12,8 @@ use anclav_app::{
     RuntimeStatus, SecretVault, ServerStore, ServerVault,
 };
 use anclav_domain::{
-    AddonAnswer, AddonAsk, DataAnswer, DataAsk, DataRefusal, Endpoint, EnvVar, ExitAddress, FileAnswer,
-    FileAsk, FileRefusal, GuestVersion, HarnessStageAnswer, HarnessStageAsk, IdleReason, Install,
+    AddonAnswer, AddonAsk, BrowserTabs, DataAnswer, DataAsk, DataRefusal, Endpoint, EnvVar, ExitAddress,
+    FileAnswer, FileAsk, FileRefusal, GuestVersion, HarnessStageAnswer, HarnessStageAsk, IdleReason, Install,
     MachineCommand, ModelId, ModelsAsk, PlainName, Profile, ProfileId, SecretVar, SyncReport, UnitState,
 };
 use anclav_vmm_client::{spec, status};
@@ -68,12 +68,17 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> MachineRunti
             None => self.status(id),
         }
     }
+    fn can_start(&self, id: &ProfileId) -> Result<()> {
+        self.check_part(&self.server_of(id)?)
+    }
     fn start(&self, id: &ProfileId, plan: &BootPlan) -> Result<()> {
         let (profile, server) = self.profile_and_server(id)?;
         if profile.is_direct_host() {
             return self.start_direct(&profile, &server, plan);
         }
         Self::check_start_allowed(id, &profile, &server)?;
+        self.check_part(&server)?;
+        crate::exit_check::refuse_login_exit(&self.servers, &server, &plan.network.exit)?;
         let target_arch = Self::target_arch(&server, plan)?;
         let report = self.helper(&server, id, &MachineCommand::Status, &[])?;
         if report.state == UnitState::Running {
@@ -349,5 +354,8 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> MachineRunti
     }
     fn new_tor_circuit(&self, id: &ProfileId) -> Result<()> {
         self.machine(id).new_tor_circuit()
+    }
+    fn browser_tabs(&self, id: &ProfileId) -> Result<BrowserTabs> {
+        self.machine(id).browser_tabs()
     }
 }

@@ -71,10 +71,9 @@ pub fn files(kind: ClearKind) -> &'static [&'static str] {
 }
 
 /// `text` as one SQL string: quotes doubled, the only character a string
-/// literal treats apart. JSON text has no raw line breaks, so it stays one line
-/// and never reads as a shell command.
-pub fn quoted(text: &str) -> String {
-    format!("'{}'", text.replace('\'', "''"))
+/// literal treats apart; rejects embedded NUL bytes.
+pub fn quoted(text: &str) -> Result<String, anclav_domain::NulByteError> {
+    anclav_domain::sql_quote_literal(text)
 }
 
 pub const fn same_site_code(s: SameSite) -> i64 {
@@ -127,7 +126,7 @@ mod tests {
         )
         .unwrap();
         let json = serde_json::to_string(&json!([{"value": c.value()}])).unwrap();
-        let q = quoted(&json);
+        let q = quoted(&json).unwrap();
         assert!(!q.contains('\n'));
         let inner = &q[1..q.len() - 1];
         assert!(
@@ -165,7 +164,7 @@ mod tests {
         let rows = json!([{"host": ".a.example", "path": "/", "name": "n", "value": "v",
             "expiry": 1_893_456_000_000_i64, "secure": 1, "http_only": 0, "same_site": 1,
             "scheme": SCHEME_HTTPS, "now": 1}]);
-        let import = format!("{IMPORT_HEAD}{}{IMPORT_TAIL}", quoted(&rows.to_string()));
+        let import = format!("{IMPORT_HEAD}{}{IMPORT_TAIL}", quoted(&rows.to_string()).unwrap());
         sqlite(&db, &import).unwrap();
         sqlite(&db, &import).unwrap();
         let out: Vec<Value> = serde_json::from_str(&sqlite(&db, EXPORT_SQL).unwrap()).unwrap();

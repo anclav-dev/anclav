@@ -12,7 +12,7 @@ use crate::endpoint::{Endpoint, EndpointName};
 use crate::entry::EntryOverride;
 use crate::exit_pin::ExitPin;
 use crate::folder::FolderId;
-use crate::harness::Harness;
+use crate::harness::{AccountSet, BootAccounts, Harness, SettledSet};
 use crate::host_build_mode::HostBuildMode;
 use crate::ids::VaultId;
 use crate::journal::JournalSettings;
@@ -127,6 +127,14 @@ pub struct Profile {
     /// Harnesses the person signs in to instead of giving them keys (ADR 0011).
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub signs_in: BTreeSet<Harness>,
+    /// Several accounts of a harness (ADR 0037): the person's names for them
+    /// and the one in use. The tokens stay in the machine.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub accounts: BTreeMap<Harness, AccountSet>,
+    /// A copy that took none of the other accounts: until its machine says
+    /// it removed their folders, each start does it again (ADR 0037).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub forget_other_accounts: bool,
     /// Providers whose keys the vault keeps for it; the keys are only there.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub providers: BTreeSet<Provider>,
@@ -221,6 +229,35 @@ impl Profile {
             .as_ref()
             .filter(|_| harness == Harness::ClaudeCode)?;
         self.endpoints.iter().find(|e| &e.name == name)
+    }
+
+    /// Its accounts as the machine keeps them, numbers only (ADR 0037): the
+    /// harnesses it has several of.
+    pub fn settled_accounts(&self) -> Vec<SettledSet> {
+        self.accounts.iter().map(|(h, set)| set.settled(*h)).collect()
+    }
+
+    /// What its run boots make of the machine's accounts: its sets, and the
+    /// tool's own place for every other harness that can have accounts apart
+    /// (a pointer the profile does not know of goes; no folder does). For a
+    /// copy that took none of the other accounts, their folders go too.
+    pub fn boot_accounts(&self) -> BootAccounts {
+        let mut sets = self.settled_accounts();
+        sets.extend(self.forgotten_accounts());
+        BootAccounts {
+            sets,
+            forget: self.forget_other_accounts,
+        }
+    }
+
+    /// What a copy that took none of the other accounts forgets of them:
+    /// every harness that can have accounts apart and has no set here.
+    pub fn forgotten_accounts(&self) -> Vec<SettledSet> {
+        Harness::ALL
+            .into_iter()
+            .filter(|h| h.accounts_apart() && !self.accounts.contains_key(h))
+            .map(SettledSet::none)
+            .collect()
     }
 
     /// Whether its machine gets the browser.

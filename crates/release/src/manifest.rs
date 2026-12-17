@@ -27,14 +27,22 @@ const NAME_MAX: usize = 64;
 /// What `sha256_of_file` reads at a time.
 const HASH_CHUNK: usize = 1 << 20;
 
-/// One release: the image it is, the guest protocol its agent speaks and its
-/// files.
+/// The architectures an image is built for, as Rust names them.
+const ARCHES: [&str; 2] = ["aarch64", "x86_64"];
+
+/// One release: the image it is, the guest protocol its agent speaks, the
+/// architecture it runs on and its files.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Release {
     pub format: u32,
     /// The image's id (`anclav_domain::image_id` of its build time).
     pub image: String,
     pub guest_protocol: u32,
+    /// The architecture, signed with the rest. Optional so that releases
+    /// published before it was written still verify; one that names it must
+    /// name this computer's (`Release::check_arch`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arch: Option<String>,
     pub artifacts: Vec<Artifact>,
 }
 
@@ -121,6 +129,18 @@ impl Release {
             .fold(0u64, |acc, a| acc.saturating_add(a.bytes))
     }
 
+    /// Refuses a release built for another architecture than `host` (a signed
+    /// aarch64 image offered as `latest-x86_64`, or the other way round).
+    pub fn check_arch(&self, host: &str) -> Result<(), ReleaseError> {
+        match self.arch.as_deref() {
+            Some(arch) if arch != host => Err(ReleaseError::Malformed(format!(
+                "release {} is for {arch}, this computer is {host}",
+                self.image
+            ))),
+            _ => Ok(()),
+        }
+    }
+
     /// The manifest's bytes as published: what is signed and pinned.
     pub fn to_bytes(&self) -> Result<Vec<u8>, ReleaseError> {
         let mut out = serde_json::to_vec_pretty(self).map_err(|e| ReleaseError::Malformed(e.to_string()))?;
@@ -139,6 +159,9 @@ impl Release {
         }
         if !anclav_domain::is_image_id(&r.image) {
             return Err(bad(format!("image {:?}", r.image)));
+        }
+        if r.arch.as_deref().is_some_and(|a| !ARCHES.contains(&a)) {
+            return Err(bad(format!("arch {:?}", r.arch)));
         }
         if r.artifacts.is_empty() {
             return Err(bad("no files".into()));
@@ -298,11 +321,7 @@ impl Sha256 {
 }
 
 fn hex(bytes: &[u8]) -> String {
-    use std::fmt::Write;
-    bytes.iter().fold(String::new(), |mut s, b| {
-        let _ = write!(s, "{b:02x}");
-        s
-    })
+    anclav_domain::hex_encode(bytes)
 }
 
 #[cfg(test)]

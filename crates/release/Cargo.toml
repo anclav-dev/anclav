@@ -11,6 +11,7 @@ publish.workspace = true
 # Signatures (Ed25519) and SHA-256, on the ring rustls already brings.
 anclav-app.workspace = true
 anclav-domain.workspace = true
+anclav-host-program.workspace = true
 ring = "0.17"
 # HTTPS for the downloads: rustls on that ring, the Mozilla roots built in.
 ureq = { version = "=3.5.2", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots", "socks-proxy"] }
@@ -20,6 +21,7 @@ ruzstd = { version = "=0.9.1", default-features = false, features = ["std"] }
 # statvfs: the free space the download needs, without our own `unsafe`.
 rustix = { workspace = true, features = ["fs"] }
 base64 = "=0.22.1"
+semver.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

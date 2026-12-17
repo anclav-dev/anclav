@@ -1,8 +1,8 @@
 //! The page's byte streams to something on this computer: a terminal's shell (ssh
 //! in a pseudo-terminal) and a browser's screen (the machine's `view.sock`). What
-//! the peer sends is pumped to the page on a thread of its own ([`pump`], base64
-//! over a channel); what the page sends is written by another thread, fed through
-//! a short queue. A peer that stops reading holds up its own stream only, never
+//! the peer sends is pumped to the page on a thread of its own ([`pump`], raw
+//! bytes over a channel, [`send_bytes`]); what the page sends is written by
+//! another thread, fed through a short queue. A peer that stops reading holds up its own stream only, never
 //! the window, another stream, or the list of streams.
 
 use std::collections::HashMap;
@@ -14,6 +14,8 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use portable_pty::PtySize;
+use serde::Serialize;
+use tauri::ipc::{Channel, InvokeResponseBody, IpcResponse};
 
 use crate::error::{Code, CommandError, CommandResult};
 
@@ -297,7 +299,20 @@ pub fn pump_merged(
     false
 }
 
-/// Bytes as the page receives them: base64.
+/// Bytes to the page's stream as they are: an `ArrayBuffer` there, no text
+/// encoding on either side. In order with the stream's events
+/// ([`send_event`]). False once the page is gone.
+pub fn send_bytes(events: &Channel, bytes: Vec<u8>) -> bool {
+    events.send(InvokeResponseBody::Raw(bytes)).is_ok()
+}
+
+/// One of the stream's other events (its end, a move), as JSON. False once
+/// the page is gone.
+pub fn send_event(events: &Channel, event: impl Serialize) -> bool {
+    event.body().and_then(|body| events.send(body)).is_ok()
+}
+
+/// Bytes as a `data:` address carries them: base64.
 pub fn encode(bytes: &[u8]) -> String {
     STANDARD.encode(bytes)
 }

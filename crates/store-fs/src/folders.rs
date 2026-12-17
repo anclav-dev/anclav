@@ -45,6 +45,7 @@ impl FolderStore for FsFolderStore {
     }
 
     fn save_all(&self, folders: &[ProfileFolder]) -> Result<()> {
+        crate::data_format::admit(self.layout.home())?;
         Ok(json::write(&self.file(), &folders)?)
     }
 

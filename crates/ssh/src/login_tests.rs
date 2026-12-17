@@ -143,11 +143,12 @@ pub(crate) fn login() -> Login {
     login_to(&Machines(None))
 }
 
-fn login_to(machines: &Machines) -> Login {
-    let profile = Profile {
+/// The profile «work» with device `seed`, at `location`.
+fn work_profile(seed: u64, location: Location) -> Profile {
+    Profile {
         id: ProfileId::try_from("work").unwrap(),
         name: "Work".into(),
-        device: Device::generate(&mut rand::rngs::StdRng::seed_from_u64(1)),
+        device: Device::generate(&mut rand::rngs::StdRng::seed_from_u64(seed), ""),
         resources: anclav_domain::Resources::default(),
         device_revision: 1,
         exit: PublicExit::None,
@@ -161,11 +162,13 @@ fn login_to(machines: &Machines) -> Login {
         harnesses: std::collections::BTreeMap::new(),
         providers: std::collections::BTreeSet::new(),
         signs_in: std::collections::BTreeSet::new(),
+        accounts: std::collections::BTreeMap::new(),
+        forget_other_accounts: false,
         endpoints: Vec::new(),
         claude_code_endpoint: None,
         endpoint_keys: std::collections::BTreeSet::new(),
         variables: std::collections::BTreeSet::new(),
-        location: Location::Local,
+        location,
         runtime_mode: anclav_domain::ServerMode::MicroVm,
         encrypted: false,
         journal: anclav_domain::JournalSettings::default(),
@@ -182,7 +185,11 @@ fn login_to(machines: &Machines) -> Login {
         notes: None,
         tags: vec![],
         keep_awake: false,
-    };
+    }
+}
+
+fn login_to(machines: &Machines) -> Login {
+    let profile = work_profile(1, Location::Local);
     let ssh = Ssh::new(PathBuf::from("/Apps/anclav.app/Contents/MacOS/anclav"), |id| {
         PathBuf::from(format!("/data dir/profiles/{id}/known_hosts"))
     });
@@ -258,8 +265,9 @@ fn paths_with_spaces_quotes_and_percent_survive_ssh() {
         shell_word(Path::new("/opt/it's here/anclav")).unwrap(),
         "'/opt/it'\\''s here/anclav'"
     );
-    assert_eq!(shell_quote("-o"), "-o");
-    assert_eq!(shell_quote("a b"), "'a b'");
+    assert_eq!(shell_quote("-o").unwrap(), "-o");
+    assert_eq!(shell_quote("a b").unwrap(), "'a b'");
+    assert!(shell_quote("a\0b").is_err());
 }
 
 #[test]
@@ -314,45 +322,10 @@ fn local_and_server_proxy_commands_both_include_profile_flag() {
         "{local_block}"
     );
 
-    let mut server_profile = Profile {
-        id: ProfileId::try_from("work").unwrap(),
-        name: "Work".into(),
-        device: Device::generate(&mut rand::rngs::StdRng::seed_from_u64(2)),
-        resources: anclav_domain::Resources::default(),
-        device_revision: 1,
-        exit: PublicExit::None,
-        entry: anclav_domain::EntryOverride::Inherit,
-        exit_pin: anclav_domain::ExitPin::Off,
-        projects: vec![],
-        presets: anclav_domain::Presets::default(),
-        browser: None,
-        components: anclav_domain::Components::default(),
-        vault_id: None,
-        harnesses: std::collections::BTreeMap::new(),
-        providers: std::collections::BTreeSet::new(),
-        signs_in: std::collections::BTreeSet::new(),
-        endpoints: Vec::new(),
-        claude_code_endpoint: None,
-        endpoint_keys: std::collections::BTreeSet::new(),
-        variables: std::collections::BTreeSet::new(),
-        location: Location::Server(ServerId::try_from("0123456789abcdef").unwrap()),
-        runtime_mode: anclav_domain::ServerMode::MicroVm,
-        encrypted: false,
-        journal: anclav_domain::JournalSettings::default(),
-        folder: None,
-        icon: None,
-        color: None,
-        host_build_mode: anclav_domain::HostBuildMode::Off,
-        persona_enabled: false,
-        agents_enabled: true,
-        vault_enabled: false,
-        pinned_ports: vec![],
-        ephemeral: false,
-        ephemeral_expires_at: None,
-        notes: None,
-        tags: vec![],
-        keep_awake: false,
-    };
+    let mut server_profile = work_profile(
+        2,
+        Location::Server(ServerId::try_from("0123456789abcdef").unwrap()),
+    );
     let ssh = Ssh::new(PathBuf::from("/Apps/anclav.app/Contents/MacOS/anclav"), |id| {
         PathBuf::from(format!("/data dir/profiles/{id}/known_hosts"))
     });
@@ -374,4 +347,25 @@ fn local_and_server_proxy_commands_both_include_profile_flag() {
             .unwrap()
             .contains("--profile work\n")
     );
+}
+
+#[test]
+fn ssh_is_never_taken_from_a_relative_path_entry() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("ssh"), "#!/bin/sh\n").unwrap();
+    let program = <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o755);
+    std::fs::set_permissions(dir.path().join("ssh"), program).unwrap();
+    // A relative entry naming a folder with an `ssh` in it is skipped.
+    let relative = dir.path().strip_prefix("/").unwrap();
+    let path = std::env::join_paths([relative.to_path_buf(), PathBuf::from(".")]).unwrap();
+    let found = system_ssh_in(&path);
+    assert!(found.is_absolute(), "{}", found.display());
+    assert!(
+        found.starts_with("/usr/bin") || found.starts_with("/bin"),
+        "{}",
+        found.display()
+    );
+    // An absolute one is taken as named.
+    let path = std::env::join_paths([dir.path()]).unwrap();
+    assert_eq!(system_ssh_in(&path), dir.path().join("ssh"));
 }

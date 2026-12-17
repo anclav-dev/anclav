@@ -26,6 +26,7 @@ import {
   MenuTrigger,
 } from '~/shared/ui/menu'
 import { SidebarHeaderIconButton } from '~/shared/ui/sidebar'
+import { withHint } from '~/shared/ui/hint'
 
 export function ProfileOrgMenu({
   groupBy,
@@ -54,13 +55,14 @@ export function ProfileOrgMenu({
 
   return (
     <Menu>
-      <MenuTrigger render={trigger} />
+      {triggerLook === 'sidebar' ? <MenuTrigger render={trigger} />
+        : withHint(<MenuTrigger render={trigger} />, t('Choose how profiles are grouped and ordered'))}
       <MenuPopup align="end">
         <MenuGroup>
           <MenuGroupLabel>{t('Group by')}</MenuGroupLabel>
           <MenuRadioGroup value={groupBy} onValueChange={v => { if (isProfileGroupBy(v)) onGroupBy(v) }}>
             {PROFILE_GROUP_BY.map(option => (
-              <MenuRadioItem key={option} value={option}>{groupByLabel(option)}</MenuRadioItem>
+              <MenuRadioItem key={option} value={option} hint={groupByHint(option)}>{groupByLabel(option)}</MenuRadioItem>
             ))}
           </MenuRadioGroup>
         </MenuGroup>
@@ -69,11 +71,30 @@ export function ProfileOrgMenu({
           <MenuGroupLabel>{t('Sort by')}</MenuGroupLabel>
           <MenuRadioGroup value={sortBy} onValueChange={v => { if (isProfileSortBy(v)) onSortBy(v) }}>
             {PROFILE_SORT_BY.map(option => (
-              <MenuRadioItem key={option} value={option}>{sortByLabel(option)}</MenuRadioItem>
+              <MenuRadioItem key={option} value={option} hint={sortByHint(option)}>{sortByLabel(option)}</MenuRadioItem>
             ))}
           </MenuRadioGroup>
         </MenuGroup>
       </MenuPopup>
     </Menu>
   )
+}
+
+function groupByHint(groupBy: ProfileGroupBy): string {
+  switch (groupBy) {
+    case 'folders': return t('Under your folders')
+    case 'status': return t('Running apart from stopped')
+    case 'location': return t('This computer apart from each server')
+    case 'none': return t('One list, no groups')
+  }
+}
+
+/** Pinned profiles stay first whatever the order. */
+function sortByHint(sortBy: ProfileSortBy): string {
+  switch (sortBy) {
+    case 'name': return t('A to Z')
+    case 'recent': return t('Last used first')
+    case 'status': return t('Running first')
+    case 'disk': return t('Biggest disk first')
+  }
 }

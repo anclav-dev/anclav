@@ -22,8 +22,8 @@ const RAM_WARN_SHARE_PERCENT: u64 = 75;
 const MIN_HOST_OS_HEADROOM_MIB: u64 = 2048;
 /// Warn when live available RAM cannot cover the new VM plus 1 GiB headroom.
 const MIN_LIVE_AVAIL_HEADROOM_MIB: u64 = 1024;
-/// Warn when free space on the data volume drops below 4 GiB.
-const LOW_DISK_WARN_MIB: u64 = 4096;
+/// Warn when free space on the data volume drops below 4 GB (decimal, matching Finder).
+const LOW_DISK_WARN_MIB: u64 = 4_000_000_000_u64.div_ceil(MIB);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -261,7 +261,7 @@ mod tests {
 
         let machines = Machines::default();
         assert_eq!(active_local_vm_mib(&core, &machines, &b.id).unwrap(), 0);
-        machines.begin(a.id.as_str(), Doing::Starting).unwrap();
+        let _starting = machines.begin(a.id.as_str(), Doing::Starting).unwrap();
         assert_eq!(active_local_vm_mib(&core, &machines, &b.id).unwrap(), 4096);
     }
 }

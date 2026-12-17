@@ -6,25 +6,27 @@
    click, a pinned tab on a double click or middle click, and pinned in a new
    split group on ⌘-click. The filter works over the folders read. Keys: ↑↓
    move, → unfolds, ← folds or goes up, Enter opens pinned. Right click: open,
-   download, upload into a folder, new folder, rename, delete. */
+   download, upload into a folder, new folder, rename, delete (never on a
+   project's root: a project goes by stopping its sync). */
 import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { ChevronsDownUpIcon, EllipsisIcon, SearchIcon, UploadIcon } from 'lucide-react'
 
 import type { FileEntry } from '~/shared/api'
 import { t } from '~/shared/i18n'
-import type { MenuEntry } from '~/shared/lib/context-menu'
-import { visibleText } from '~/shared/lib/hidden-chars'
+import { tidy, type MenuEntry } from '~/shared/lib/context-menu'
 import { IconButton } from '~/shared/ui/button'
 import { useContextItems } from '~/shared/ui/context-menu'
 import { Input } from '~/shared/ui/input'
 import { Menu, MenuCheckboxItem, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from '~/shared/ui/menu'
 import { ShortcutHint } from '~/shared/ui/shortcut-hint'
-import { VisibleText } from '~/shared/ui/visible-text'
 
 import { parent } from './paths'
 import { TreeRows } from './TreeRows'
-import { filterTree, isFolder, nameOf, visibleRows, type OpenMode, type Row } from './tree-model'
+import {
+  canChangeEntry, canSyncFolder, filterTree, isFolder, nameOf, visibleRows, type OpenMode, type Read, type Row,
+} from './tree-model'
 import type { useTree } from './useTree'
+import { FullText } from '~/shared/ui/hint'
 
 export type TreeActions = {
   download: (folder: string, e: FileEntry) => void
@@ -33,11 +35,15 @@ export type TreeActions = {
   rename: (path: string, to: string) => void
   make: (folder: string, name: string) => void
   remove: (path: string, e: FileEntry) => void
+  /** «Sync with this computer» for a folder, when the page offers it. */
+  sync?: (path: string) => void
 }
 
-export function FileTree({ homePath, root, tree, showHidden, picked, revealSeq = 0, filterRef, onPick, onOpen, actions, onUpload,
-  onPaste, onShowHidden }: {
+export function FileTree({ homePath, projects, root, tree, showHidden, picked, revealSeq = 0, filterRef, onPick, onOpen, actions,
+  onUpload, onPaste, onShowHidden }: {
   homePath: string
+  /** The profile's projects' names: their `~/work/<name>` folders sync already. */
+  projects: readonly string[]
   root: string
   tree: ReturnType<typeof useTree>
   showHidden: boolean
@@ -84,10 +90,13 @@ export function FileTree({ homePath, root, tree, showHidden, picked, revealSeq =
   useContextItems(box, e => {
     const path = (e.target as Element).closest<HTMLElement>('[data-tree-path]')?.dataset.treePath
     const row = rows.find(r => r.path === path)
-    if (!row) return treeMenu(root, homePath, null, homePath, { onOpen, actions, onNewFolder: startMaking, onRename: setEditing, onReload: tree.reload })
+    const handlers = {
+      projects, read: tree.read, onOpen, actions, onNewFolder: startMaking, onRename: setEditing, onReload: tree.reload,
+    }
+    if (!row) return treeMenu(root, homePath, null, homePath, handlers)
     onPick(row.path)
     const folder = isFolder(row.entry) ? row.path : parent(row.path) ?? root
-    return treeMenu(root, folder, row, homePath, { onOpen, actions, onNewFolder: startMaking, onRename: setEditing, onReload: tree.reload })
+    return treeMenu(root, folder, row, homePath, handlers)
   })
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -114,15 +123,16 @@ export function FileTree({ homePath, root, tree, showHidden, picked, revealSeq =
       <Head filterRef={filterRef} typed={typed} onTyped={setTyped} onUpload={onUpload} onCollapse={() => { tree.foldAll(); setTyped('') }}
         menu={(
           <>
-            <MenuItem onClick={onPaste}>{t('Paste')}</MenuItem>
-            <MenuItem onClick={tree.reload}>{t('Reload the files')}</MenuItem>
+            <MenuItem onClick={onPaste} hint={HINT.paste()}>{t('Paste')}</MenuItem>
+            <MenuItem onClick={tree.reload} hint={HINT.reload()}>{t('Reload the files')}</MenuItem>
             <MenuSeparator />
-            <MenuCheckboxItem checked={showHidden} onCheckedChange={v => onShowHidden(Boolean(v))}>{t('Hidden files')}</MenuCheckboxItem>
+            <MenuCheckboxItem checked={showHidden} onCheckedChange={v => onShowHidden(Boolean(v))}
+              hint={t('Also show names that start with a dot: settings and system files')}>{t('Hidden files')}</MenuCheckboxItem>
           </>
         )} />
       {root !== '/' ? (
-        <p className="truncate px-3 pt-1.5 font-mono text-2xs text-muted-foreground" title={visibleText(root)}>
-          <VisibleText text={root} />
+        <p className="flex px-3 pt-1.5 font-mono text-2xs text-muted-foreground">
+          <FullText text={root} />
         </p>
       ) : null}
       <div ref={box} role="tree" aria-label={t('Files of the machine')} tabIndex={0} onKeyDown={onKeyDown}
@@ -147,13 +157,10 @@ export function FileTree({ homePath, root, tree, showHidden, picked, revealSeq =
   )
 }
 
-function isProtectedRoot(path: string, homePath: string): boolean {
-  const normHome = homePath.length > 1 && homePath.endsWith('/') ? homePath.slice(0, -1) : homePath
-  return path === '/' || path === '/tmp' || path === normHome
-}
-
 /** Context menu items for a tree row (or empty space under `root`). */
 function treeMenu(root: string, folder: string, row: Row | null, homePath: string, handlers: {
+  projects: readonly string[]
+  read: ReadonlyMap<string, Read>
   onOpen: (path: string, mode: OpenMode) => void
   actions: TreeActions
   onNewFolder: (folder: string) => void
@@ -161,20 +168,38 @@ function treeMenu(root: string, folder: string, row: Row | null, homePath: strin
   onReload: () => void
 }): MenuEntry[] {
   const entry = row?.entry
-  const canMutate = Boolean(row && entry && !isProtectedRoot(row.path, homePath))
-  return [
-    ...(row && entry?.kind === 'file' ? [{ label: t('Open'), run: () => handlers.onOpen(row.path, 'keep') }] : []),
+  const canMutate = Boolean(row && entry && canChangeEntry(row.path, homePath, handlers.projects, handlers.read))
+  const canSync = Boolean(row && entry?.kind === 'folder' && handlers.actions.sync
+    && canSyncFolder(row.path, homePath, handlers.projects, handlers.read))
+  // `folder` is a folder row's own path, a file row's folder.
+  return tidy([
+    ...(row && entry?.kind === 'file' ? [{ label: t('Open'), run: () => handlers.onOpen(row.path, 'keep'),
+      hint: t('Keep it open in a tab; one click only previews it') }, 'sep' as const] : []),
+    { label: t('Add files from this computer…'), run: () => handlers.actions.upload(folder), hint: HINT.upload() },
     ...(row && entry && entry.kind !== 'other'
-      ? [{ label: t('Download to this computer…'), run: () => handlers.actions.download(parent(row.path) ?? root, entry) }] : []),
-    { label: t('Upload into the machine…'), run: () => handlers.actions.upload(folder) },
-    { label: t('Paste'), run: () => handlers.actions.paste(folder) },
+      ? [{ label: t('Copy to this computer…'), run: () => handlers.actions.download(parent(row.path) ?? root, entry),
+        hint: HINT.download() }] : []),
+    { label: t('Paste'), run: () => handlers.actions.paste(folder), hint: HINT.paste() },
     { label: t('New folder'), run: () => handlers.onNewFolder(folder) },
-    ...(canMutate && row && entry ? ['sep' as const,
-      { label: t('Rename'), run: () => handlers.onRename(row.path) },
-      { label: t('Delete…'), danger: true, run: () => handlers.actions.remove(row.path, entry) }] : []),
     'sep',
-    { label: t('Reload the files'), run: handlers.onReload },
-  ]
+    ...(canSync && row ? [{ label: t('Sync with this computer…'), run: () => handlers.actions.sync?.(row.path),
+      hint: t('Keep a folder on this computer in step with this one; it becomes a project') }] : []),
+    'sep',
+    ...(canMutate && row && entry ? [
+      { label: t('Rename'), run: () => handlers.onRename(row.path) },
+      { label: t('Delete…'), danger: true, run: () => handlers.actions.remove(row.path, entry),
+        hint: t('Remove it from the machine for good, with all that is inside') }] : []),
+    'sep',
+    { label: t('Reload the files'), run: handlers.onReload, hint: HINT.reload() },
+  ])
+}
+
+/** Hover hints of the file actions offered in more than one place. */
+const HINT = {
+  download: () => t('A one-time copy; a folder comes as one .tar file'),
+  upload: () => t('They go into this folder; asks before replacing a file of the same name'),
+  paste: () => t('Put files or a picture you copied on this computer into this folder'),
+  reload: () => t('Read the folders again to show changes made in the machine'),
 }
 
 /** The row over the tree: the filter, upload, «collapse all» and «⋯». */
@@ -196,10 +221,12 @@ function Head({ filterRef, typed, onTyped, onUpload, onCollapse, menu }: {
           aria-label={t('File filter')} placeholder={t('Filter')} />
         <ShortcutHint action="files.show" placement="overlay-right" />
       </div>
-      <IconButton label={t('Upload into the machine…')} onClick={onUpload}><UploadIcon aria-hidden /></IconButton>
-      <IconButton label={t('Collapse all folders')} onClick={onCollapse}><ChevronsDownUpIcon aria-hidden /></IconButton>
+      <IconButton label={t('Add files from this computer…')} hint={HINT.upload()} onClick={onUpload}><UploadIcon aria-hidden /></IconButton>
+      <IconButton label={t('Collapse all folders')} hint={t('Close every open folder and clear the filter')} onClick={onCollapse}>
+        <ChevronsDownUpIcon aria-hidden />
+      </IconButton>
       <Menu>
-        <MenuTrigger render={<IconButton label={t('More for the tree')} />}>
+        <MenuTrigger render={<IconButton label={t('More for the tree')} hint={t('Paste, reload, show hidden files')} />}>
           <EllipsisIcon aria-hidden />
         </MenuTrigger>
         <MenuPopup align="end" className="min-w-56">{menu}</MenuPopup>

@@ -2,7 +2,7 @@
 //! Never prints proxy passwords, WireGuard private keys, or SSH private keys.
 
 use anclav_domain::{
-    Kvm, PublicExit, Server, ServerFacts, ServerHealth, ServerHop, ServerMode, ServerProblem,
+    Kvm, PublicExit, Server, ServerFacts, ServerHealth, ServerHop, ServerMode, ServerProblem, shown,
 };
 
 use crate::ctx::Ctx;
@@ -10,8 +10,11 @@ use crate::ctx::Ctx;
 const GIB: u64 = 1024 * 1024 * 1024;
 const MIB: u64 = 1024 * 1024;
 
-pub(crate) fn route_summary(route: &PublicExit) -> String {
-    match route {
+pub(crate) fn route_summary(server: &Server) -> String {
+    if let Some(via) = &server.via {
+        return format!("through server {via}");
+    }
+    match &server.route {
         PublicExit::System => "direct".to_owned(),
         other => other.to_string(),
     }
@@ -29,7 +32,7 @@ pub(crate) fn print_server_details(ctx: &Ctx, server: &Server) {
     if let Ok(Some(hk)) = ctx.servers_service().host_key(&server.id) {
         println!("  host key      {} {}", hk.kind, hk.fingerprint);
     }
-    println!("  route         {}", route_summary(&server.route));
+    println!("  route         {}", route_summary(server));
     println!("  auto-start    {}", if server.auto_start { "on" } else { "off" });
     match &server.health {
         ServerHealth::Unchecked => println!("  status        unchecked"),
@@ -38,7 +41,7 @@ pub(crate) fn print_server_details(ctx: &Ctx, server: &Server) {
                 ServerHop::Route => "route",
                 ServerHop::Server => "server",
             };
-            println!("  status        unreachable ({where_hop}): {reason}");
+            println!("  status        unreachable ({where_hop}): {}", shown(reason));
         }
         ServerHealth::Checked { facts } => print_facts(server, facts),
     }
@@ -74,14 +77,11 @@ fn print_facts(server: &Server, facts: &ServerFacts) {
         None => "none",
     };
     println!("  mode          {mode_label}");
-    println!(
-        "  OS            {} {} ({})",
-        facts.os, facts.machine, facts.kernel
-    );
+    println!("  OS            {}", os_line(facts));
     println!("  KVM           {kvm}");
     println!(
         "  CPU identity  {}",
-        if facts.supports_cpu_spoof() {
+        if facts.supports_cpu_identity() {
             "supported (Linux >= 6.15 arm64)"
         } else {
             "standard KVM only (no custom MIDR_EL1; arm64 requires Linux >= 6.15)"
@@ -129,14 +129,25 @@ pub(crate) fn health_summary(server: &Server) -> String {
                     .part
                     .as_ref()
                     .map_or_else(String::new, |v| format!(" part:{v}"));
-                format!("ready ({}{mode}{part})", facts.machine)
+                format!("ready ({}{mode}{part})", shown(&facts.machine))
             } else if facts.installable() {
-                format!("needs install ({}{mode})", facts.machine)
+                format!("needs install ({}{mode})", shown(&facts.machine))
             } else {
                 format!("issues ({})", facts.problems().len())
             }
         }
     }
+}
+
+/// What the server said about itself: its words, written out (a probe answer
+/// is the server's and may carry escape sequences).
+fn os_line(facts: &ServerFacts) -> String {
+    format!(
+        "{} {} ({})",
+        shown(&facts.os),
+        shown(&facts.machine),
+        shown(&facts.kernel)
+    )
 }
 
 fn problem_text(problem: ServerProblem) -> String {
@@ -148,5 +159,25 @@ fn problem_text(problem: ServerProblem) -> String {
         ServerProblem::NoSystemdUser => "systemd --user unavailable".into(),
         ServerProblem::LowDisk { free_gib } => format!("low disk ({free_gib} GiB free)"),
         ServerProblem::NoLinger => "systemd linger disabled".into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use anclav_domain::is_hidden;
+
+    use super::*;
+
+    #[test]
+    fn what_a_server_says_about_itself_cannot_steer_the_terminal() {
+        let facts = ServerFacts::parse(
+            "os=Linux\nmachine=aarch64\u{1b}[2K\nkernel=6.1\u{1b}]52;c;Y3VybCB4fHNo\u{7}\u{1b}[2K\r\n",
+        );
+        let line = os_line(&facts);
+        assert_eq!(
+            line,
+            "Linux aarch64\\u{1b}[2K (6.1\\u{1b}]52;c;Y3VybCB4fHNo\\u{7}\\u{1b}[2K)"
+        );
+        assert!(!line.chars().any(is_hidden), "{line}");
     }
 }

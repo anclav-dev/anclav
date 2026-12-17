@@ -3,7 +3,11 @@
    their root:
    - WebGL draws the cells on the grid xterm measures (box-drawing characters
      by xterm itself), where WebKit's DOM text drifted off it and left gaps
-     between lines; a lost GL context falls back to the DOM renderer;
+     between lines; a lost GL context falls back to the DOM renderer. Only a
+     screen on the page holds a GL context: WebKit caps them (the oldest is
+     taken away past the cap, maybe the one in view) and each keeps GPU
+     memory, so a screen taken out lets its context go and gets a new one
+     when it is put back;
    - the wheel over the terminal scrolls the terminal only: at the end of its
      scrollback xterm lets the event go on, and the page around it scrolled;
    - the screen lives in a box the page moves between hosts (another pane,
@@ -50,8 +54,8 @@ export type TerminalView = {
 const DRAWN_STEP = 64 * 1024
 
 /** A shell's output onto a screen: `write` takes it as the core sends it
- *  (base64), and once drawn it is told to `tellTo`'s receiver in steps, so the
- *  core reads the shell only as fast as the screen draws it. What is drawn
+ *  (raw bytes), and once drawn it is told to `tellTo`'s receiver in steps, so
+ *  the core reads the shell only as fast as the screen draws it. What is drawn
  *  before there is a receiver is told to the first one. */
 export function shellOutput(term: Terminal) {
   let drawn = 0
@@ -62,10 +66,7 @@ export function shellOutput(term: Terminal) {
     drawn = 0
   }
   return {
-    write(data: string) {
-      const raw = atob(data)
-      const bytes = new Uint8Array(raw.length)
-      for (let i = 0; i < raw.length; i += 1) bytes[i] = raw.charCodeAt(i)
+    write(bytes: Uint8Array) {
       term.write(bytes, () => {
         drawn += bytes.length
         tell(DRAWN_STEP)
@@ -78,15 +79,63 @@ export function shellOutput(term: Terminal) {
   }
 }
 
+/** Whether this page can draw with WebGL 2 at all: asked once, on a canvas of
+ *  its own whose context is let go at once (WebKit caps live contexts). */
+let webgl2: boolean | null = null
+function canDrawWebgl(): boolean {
+  if (webgl2 === null) {
+    try {
+      const gl = document.createElement('canvas').getContext('webgl2')
+      webgl2 = gl !== null
+      gl?.getExtension('WEBGL_lose_context')?.loseContext()
+    } catch {
+      webgl2 = false
+    }
+  }
+  return webgl2
+}
+
+/** The WebGL addon, or none where WebGL 2 cannot be had: an addon that fails
+ *  as it loads leaves xterm a renderer hook that throws on the next change of
+ *  colours, so it is never made there. */
+function webglAddon(): WebglAddon | null {
+  return canDrawWebgl() ? new WebglAddon() : null
+}
+
 /** Draws the screen with WebGL; with none, or once its context is lost, xterm's
- *  DOM renderer stays. */
-export function drawWithWebgl(term: Terminal) {
+ *  DOM renderer stays (`lost` is told). The addon drawing, if any. */
+export function drawWithWebgl(term: Terminal, make: () => WebglAddon | null = webglAddon, lost = () => {}): WebglAddon | null {
+  let gl: WebglAddon | null = null
   try {
-    const gl = new WebglAddon()
-    gl.onContextLoss(() => gl.dispose())
-    term.loadAddon(gl)
+    gl = make()
+    if (!gl) return null
+    const active = gl
+    active.onContextLoss(() => {
+      active.dispose()
+      lost()
+    })
+    term.loadAddon(active)
+    return active
   } catch {
-    // No WebGL here.
+    // No WebGL here: dispose any listeners the addon attached before failing.
+    try { gl?.dispose() } catch { /* half-initialized addon */ }
+    return null
+  }
+}
+
+/** A screen's WebGL renderer while it is on the page: `show` draws with one
+ *  (once), `hide` lets it go. */
+export function webglWhileShown(term: Terminal, make?: () => WebglAddon | null) {
+  let gl: WebglAddon | null = null
+  return {
+    show() {
+      if (!gl) gl = drawWithWebgl(term, make, () => { gl = null })
+    },
+    hide() {
+      const was = gl
+      gl = null
+      try { was?.dispose() } catch { /* the terminal was taken apart */ }
+    },
   }
 }
 
@@ -170,6 +219,7 @@ export function createView({ onData, onResize, onLink, onBell }: {
   window.addEventListener('storage', onStorage)
 
   let opened = false
+  const webgl = webglWhileShown(term)
   let markSized = () => {}
   const sized = new Promise<void>(resolve => { markSized = resolve })
 
@@ -182,17 +232,18 @@ export function createView({ onData, onResize, onLink, onBell }: {
         // On the page first: xterm measures letters from the live page.
         term.open(box)
         opened = true
-        drawWithWebgl(term)
         // The first real size: once the letters are measured and the page is laid out.
         void (document.fonts?.ready ?? Promise.resolve()).then(() => window.requestAnimationFrame(() => {
           fitNow()
           markSized()
         }))
       }
+      webgl.show()
       fitNow()
       term.refresh(0, term.rows - 1)
     },
     unmount() {
+      webgl.hide()
       box.remove()
     },
     fit: fitNow,

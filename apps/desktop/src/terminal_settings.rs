@@ -37,15 +37,22 @@ pub async fn set_terminal_settings(
 /// The families of the monospaced fonts installed, by name.
 #[tauri::command]
 pub async fn terminal_fonts(app: AppHandle) -> CommandResult<Vec<String>> {
-    let (tx, rx) = std::sync::mpsc::channel();
-    // The font manager lives on the main thread.
-    app.run_on_main_thread(move || {
-        let _ = tx.send(monospaced());
-    })
-    .map_err(crate::error::CommandError::failed)?;
-    tauri::async_runtime::spawn_blocking(move || rx.recv().unwrap_or_default())
-        .await
-        .map_err(crate::error::CommandError::failed)
+    #[cfg(target_os = "macos")]
+    {
+        let (tx, rx) = std::sync::mpsc::channel();
+        // `AppKit`'s font manager lives on the main thread.
+        app.run_on_main_thread(move || {
+            let _ = tx.send(monospaced());
+        })
+        .map_err(crate::error::CommandError::failed)?;
+        tauri::async_runtime::spawn_blocking(move || rx.recv().unwrap_or_default())
+            .await
+            .map_err(crate::error::CommandError::failed)
+    }
+    // `fc-list` is a program to wait for: never on the main thread, where it
+    // would hold every window (seconds with a cold font cache).
+    #[cfg(not(target_os = "macos"))]
+    off_main::run(app, |_, _| Ok(monospaced())).await
 }
 
 #[cfg(target_os = "macos")]

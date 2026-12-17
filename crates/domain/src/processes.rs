@@ -5,6 +5,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::process_numbers::{ProcessNumbers, ProcessReads};
+
 /// A process's name is cut to this many characters.
 pub const PROCESS_NAME_MAX: usize = 64;
 /// A process's arguments are cut to this many characters.
@@ -26,6 +28,10 @@ pub struct ProcessSample {
     pub memory_used: u64,
     pub memory_total: u64,
     pub processes: Vec<MachineProcess>,
+    /// Which of the processes' further numbers were read for this sample
+    /// (none from an agent that predates them).
+    #[serde(default)]
+    pub reads: ProcessReads,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -45,6 +51,9 @@ pub struct MachineProcess {
     /// Seconds since it started.
     pub up: u64,
     pub kind: ProcessKind,
+    /// Its numbers beyond CPU and memory, as far as they were read.
+    #[serde(default, skip_serializing_if = "ProcessNumbers::is_empty")]
+    pub more: ProcessNumbers,
 }
 
 /// Who a process is to the person.
@@ -81,6 +90,21 @@ pub enum SignalRefusal {
     Failed,
 }
 
+impl ProcessSample {
+    /// The sample as the host keeps it whatever the guest sent: at most
+    /// [`PROCESSES_MAX`] processes, their texts plain and cut to their limits.
+    #[must_use]
+    pub fn bounded(mut self) -> Self {
+        self.processes.truncate(PROCESSES_MAX);
+        for p in &mut self.processes {
+            p.name = process_text(&p.name, PROCESS_NAME_MAX);
+            p.args = process_text(&p.args, PROCESS_ARGS_MAX);
+            p.user = process_text(&p.user, PROCESS_NAME_MAX);
+        }
+        self
+    }
+}
+
 /// `text` with control characters as spaces, cut to `max` characters: what a
 /// process calls itself reaches the person as plain text.
 pub fn process_text(text: &str, max: usize) -> String {
@@ -104,6 +128,40 @@ mod tests {
     }
 
     #[test]
+    fn a_sample_the_host_keeps_is_bounded_whatever_the_guest_sent() {
+        let one = MachineProcess {
+            pid: 1,
+            started: 0,
+            name: "n\u{1b}".repeat(100),
+            args: "a".repeat(10_000),
+            user: "u".repeat(1000),
+            cpu: 0,
+            memory: 0,
+            up: 0,
+            kind: ProcessKind::User,
+            more: ProcessNumbers::default(),
+        };
+        let sample = ProcessSample {
+            cpu: 0,
+            cores: 1,
+            memory_used: 0,
+            memory_total: 0,
+            processes: vec![one; PROCESSES_MAX + 10],
+            reads: ProcessReads::default(),
+        }
+        .bounded();
+        assert_eq!(sample.processes.len(), PROCESSES_MAX);
+        let p = &sample.processes[0];
+        assert_eq!(
+            p.name.chars().count(),
+            PROCESS_NAME_MAX - 1,
+            "control characters gone, cut"
+        );
+        assert_eq!(p.args.chars().count(), PROCESS_ARGS_MAX);
+        assert_eq!(p.user.chars().count(), PROCESS_NAME_MAX);
+    }
+
+    #[test]
     fn a_sample_reads_back_as_written() {
         let sample = ProcessSample {
             cpu: 1500,
@@ -120,10 +178,22 @@ mod tests {
                 memory: 4096,
                 up: 3,
                 kind: ProcessKind::User,
+                more: ProcessNumbers {
+                    threads: Some(2),
+                    ..ProcessNumbers::default()
+                },
             }],
+            reads: ProcessReads {
+                times: true,
+                ..ProcessReads::default()
+            },
         };
         let json = serde_json::to_string(&sample).unwrap();
         assert_eq!(serde_json::from_str::<ProcessSample>(&json).unwrap(), sample);
+        // An older agent's sample, without the further numbers, still reads.
+        let old = r#"{"cpu":0,"cores":1,"memory_used":0,"memory_total":0,"processes":[{"pid":1,"started":0,"name":"init","args":"","user":"root","cpu":0,"memory":0,"up":0,"kind":"protected"}]}"#;
+        let old: ProcessSample = serde_json::from_str(old).unwrap();
+        assert_eq!((old.reads, old.processes[0].more), Default::default());
         assert_eq!(
             serde_json::to_string(&SignalRefusal::Protected).unwrap(),
             "\"protected\""

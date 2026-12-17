@@ -7,6 +7,9 @@ use std::thread;
 
 use super::*;
 
+/// A digest for downloads that fail before it is checked.
+const NO_DIGEST: &str = "0000000000000000000000000000000000000000000000000000000000000000";
+
 fn sample_zip_bytes(size: usize) -> Vec<u8> {
     let mut data = vec![b'A'; size.max(4)];
     data[..4].copy_from_slice(ZIP_LOCAL_HEADER_MAGIC);
@@ -59,7 +62,7 @@ fn downloads_verified_zip_reports_progress_and_checks_sha256() {
             "v159.0-beta.44",
             &url,
             Some(body.len() as u64),
-            Some(&expected_sha),
+            &expected_sha,
             &dest,
             &mut |done, total| events.push((done, total)),
             &cancel,
@@ -96,7 +99,7 @@ fn follows_allowlisted_redirect_and_rejects_disallowed_redirect_host() {
             "v159.0-beta.44",
             &start_url,
             None,
-            Some(&expected_sha),
+            &expected_sha,
             &dest,
             &mut |_, _| {},
             &cancel,
@@ -112,7 +115,7 @@ fn follows_allowlisted_redirect_and_rejects_disallowed_redirect_host() {
             "v159.0-beta.44",
             &evil_start,
             None,
-            None,
+            NO_DIGEST,
             &dir.path().join("evil.part"),
             &mut |_, _| {},
             &cancel,
@@ -134,7 +137,7 @@ fn rejects_sha256_mismatch_invalid_zip_magic_and_removes_partial_file() {
             "v159.0-beta.44",
             &url,
             None,
-            Some(&"0".repeat(64)),
+            &"0".repeat(64),
             &dest,
             &mut |_, _| {},
             &cancel,
@@ -151,7 +154,7 @@ fn rejects_sha256_mismatch_invalid_zip_magic_and_removes_partial_file() {
             "v159.0-beta.44",
             &html_url,
             None,
-            None,
+            NO_DIGEST,
             &html_dest,
             &mut |_, _| {},
             &cancel,
@@ -170,7 +173,15 @@ fn enforces_size_cap_and_cooperative_cancellation() {
     let cancel = AtomicBool::new(false);
 
     let err = CamoufoxDownloader::with_max_bytes(1024)
-        .download_url("v159.0-beta.44", &url, None, None, &dest, &mut |_, _| {}, &cancel)
+        .download_url(
+            "v159.0-beta.44",
+            &url,
+            None,
+            NO_DIGEST,
+            &dest,
+            &mut |_, _| {},
+            &cancel,
+        )
         .unwrap_err();
     assert_eq!(err, BrowserUpdateError::TooLarge);
     assert!(!dest.exists());
@@ -183,7 +194,7 @@ fn enforces_size_cap_and_cooperative_cancellation() {
             "v159.0-beta.44",
             "https://github.com/daijro/camoufox/releases/download/v159.0-beta.44/camoufox.zip",
             None,
-            None,
+            NO_DIGEST,
             &cancel_dest,
             &mut |_, _| {},
             &cancel_now,
@@ -215,4 +226,29 @@ fn enforces_strict_host_allowlist_and_https_only_for_remote_urls() {
             "{bad}"
         );
     }
+}
+
+#[test]
+fn a_release_without_a_digest_is_never_downloaded() {
+    let release = CamoufoxRelease {
+        tag_name: "v159.0-beta.44".into(),
+        name: None,
+        published_at: None,
+        html_url: None,
+        release_notes: String::new(),
+        prerelease: true,
+        has_arm64_asset: true,
+        asset_name: Some("camoufox-lin.arm64.zip".into()),
+        // Never asked: refused before any request.
+        asset_url: Some("https://github.com/daijro/camoufox/releases/download/v159.0-beta.44/x.zip".into()),
+        asset_bytes: Some(1),
+        asset_sha256: None,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let dest = dir.path().join("no-digest.part");
+    let err = CamoufoxDownloader::new()
+        .download(&release, &dest, &mut |_, _| {}, &AtomicBool::new(false))
+        .unwrap_err();
+    assert_eq!(err, BrowserUpdateError::ChecksumMismatch);
+    assert!(!dest.exists());
 }

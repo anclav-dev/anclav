@@ -1,11 +1,14 @@
 /* Sample idle status & per-profile `keep_awake` / `snooze` for browser preview. */
-import type { IdleApi, IdleStatus, ProfileDetail, ProfileState } from './api-types'
+import type { IdleApi, IdleStatus, ProfileDetail, ProfileState, StopReason } from './api-types'
 
 const DEFAULT_STOP_MINUTES = 30
 const PREVIEW_IDLE_MINUTES = 18
 
 const keepAwakeIds = new Set<string>()
 const idleById = new Map<string, IdleStatus>()
+const stopReasonById = new Map<string, { reason: StopReason; batteryPercent?: number }>([
+  ['personal', { reason: 'idle' }],
+])
 
 function nowSec(): number {
   return Math.floor(Date.now() / 1000)
@@ -27,7 +30,25 @@ export function previewIdleOf(id: string, state: ProfileState, isDirect: boolean
   return idleById.get(id) ?? { state: 'active', lastReason: 'network' }
 }
 
+export function previewStopOf(id: string, state: ProfileState): {
+  stoppedIdle?: boolean
+  stopReason?: StopReason
+  stopBatteryPercent?: number
+} {
+  if (state !== 'stopped') return {}
+  const stop = stopReasonById.get(id)
+  if (!stop) return {}
+  return {
+    ...(stop.reason === 'idle' ? { stoppedIdle: true } : {}),
+    stopReason: stop.reason,
+    ...(stop.batteryPercent !== undefined ? { stopBatteryPercent: stop.batteryPercent } : {}),
+  }
+}
+
 export function previewIdleOnState(id: string, state: ProfileState, isDirect: boolean): void {
+  if (state === 'starting' || state === 'running' || state === 'stopping') {
+    stopReasonById.delete(id)
+  }
   if (isDirect || state !== 'running') {
     idleById.delete(id)
     return

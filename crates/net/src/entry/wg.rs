@@ -32,6 +32,9 @@ const IDLE_TICK: Duration = Duration::from_secs(1);
 enum Cmd {
     Connect {
         target: Target,
+        /// A guest's destination (the system exit behind this hop): its address,
+        /// the tunnel's own answer included, is checked like the WireGuard exit's.
+        guest: bool,
         reply: oneshot::Sender<Result<Upstream, ExitError>>,
     },
     Probe {
@@ -93,6 +96,17 @@ impl WgClient {
     }
 
     pub async fn connect_tcp(&self, target: &Target) -> Result<Upstream, ExitError> {
+        self.connect(target, false).await
+    }
+
+    /// A guest's destination, for the system exit behind this hop: an address that
+    /// `policy::check_v4` refuses is never connected to, whether the guest named it
+    /// or the tunnel's resolver answered it.
+    pub(crate) async fn connect_guest(&self, target: &Target) -> Result<Upstream, ExitError> {
+        self.connect(target, true).await
+    }
+
+    async fn connect(&self, target: &Target, guest: bool) -> Result<Upstream, ExitError> {
         if let Host::Name(name) = &target.host
             && is_ipv6_literal(name)
         {
@@ -101,6 +115,7 @@ impl WgClient {
         let (reply, rx) = oneshot::channel();
         let cmd = Cmd::Connect {
             target: target.clone(),
+            guest,
             reply,
         };
         self.ask(cmd, rx).await

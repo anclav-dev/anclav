@@ -1,81 +1,37 @@
 /* Unified Profile Settings («Slide-Over Drawer (~544px) → Full Screen»):
    - Every section opened from `ControlHub` opens uniformly in the right-side
-     Peek Slide-Over Drawer (`w-[min(34rem,100%)]`, subtle click-away scrim).
-   - Clicking `Expand` (or `Configure` in `ProfileTopBar`) expands the panel to
-     100% width with a compact horizontal top tab strip (`← Back to hub`,
-     applicable Profile & active Module tabs, `Dock as drawer`, `Close`) — zero
-     double vertical sidebars.
+     Peek Slide-Over Drawer (`w-[min(34rem,100%)]`, subtle click-away scrim),
+     its header a menu of the sections.
+   - «⤢» (or `Configure` in `ProfileTopBar`) expands the panel to 100% width:
+     the sections become a list on the left inside the panel
+     (`ProfileSettingsNav`, as the Explorer's file tree), the content on the
+     right under a header with only «⤡» and «✕» — the profile's name is in the
+     top bar already. «⤡» collapses it back to the side; «✕», always last, and
+     Esc close it (`HeaderControls`, `usePanelEscape`; docs/DESIGN.md §17).
    - Keeps one stable DOM tree across Expand ↔ Dock so `{children}` never
      unmount or lose local form state.
-   - Synchronously resets scroll position on section switch before Spotlight,
-     and guards Escape against `[hidden]`, `TerminalDrawer`, and open popups. */
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import {
-  ArrowLeftIcon, BlocksIcon, BotIcon, CableIcon, CheckIcon, ChevronDownIcon, CompassIcon, GaugeIcon,
-  HammerIcon, KeyRoundIcon, Maximize2Icon, Minimize2Icon, MonitorIcon, RouteIcon, XIcon,
-} from 'lucide-react'
+   - Synchronously resets scroll position on section switch before Spotlight. */
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { CheckIcon, ChevronDownIcon } from 'lucide-react'
 
 import type { ProfileDetail } from '~/shared/api'
 import { t } from '~/shared/i18n'
 import { cn } from '~/shared/lib/cn'
-import { Button, IconButton } from '~/shared/ui/button'
+import { Button } from '~/shared/ui/button'
+import { HeaderControls } from '~/shared/ui/header-controls'
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from '~/shared/ui/menu'
+import { usePanelEscape } from '~/shared/ui/panel-escape'
 
 import { isWideProfileSettingsView, sidebarViewOf, type ProfileView } from './profile-view'
-import {
-  profileModulesOf, SECTION_ICON, SECTION_LABEL, showsHostBuildSetting, type SectionIcon,
-} from './sections'
-
-type TabItem = {
-  id: ProfileView
-  label: string
-  icon: SectionIcon
-}
-
-const NESTED_POPUP_SELECTOR = [
-  '[data-slot="dialog-popup"]',
-  '[data-slot="alert-dialog-popup"]',
-  '[data-slot="menu-popup"]',
-  '[data-slot="popover-popup"]',
-  '[data-slot="select-popup"]',
-  '[data-slot="combobox-popup"]',
-].join(', ')
-
-function hasOpenNestedPopup(): boolean {
-  if (typeof document === 'undefined') return false
-  const nodes = document.querySelectorAll(NESTED_POPUP_SELECTOR)
-  for (const el of nodes) {
-    if (!el.hasAttribute('data-closed') && !el.hasAttribute('hidden')) return true
-  }
-  return false
-}
+import { ProfileSettingsNav } from './ProfileSettingsNav'
+import { settingsSections, type SettingsSectionItem } from './settings-sections'
+import { profileModulesOf, SECTION_ICON, SECTION_LABEL, type SectionIcon } from './sections'
 
 function settingsHeaderTitle(view: ProfileView): string {
-  if (view === 'browser') return t('Isolated Browser')
-  if (view === 'device') return t('Device Identity')
+  if (view === 'browser') return t('Browser')
+  if (view === 'device') return t('Device')
   if (view === 'modules') return t('Manage modules')
   return SECTION_LABEL[view]
-}
-
-function fullScreenTabs(profile: ProfileDetail): readonly TabItem[] {
-  const modules = profileModulesOf(profile)
-  const isDirectHost = profile.runtimeMode === 'direct_host'
-  const items: TabItem[] = [
-    { id: 'network', label: t('Network'), icon: RouteIcon },
-    { id: 'system', label: t('System'), icon: GaugeIcon },
-  ]
-  if (profile.location === 'local' || isDirectHost) {
-    items.push({ id: 'ports', label: t('Ports'), icon: CableIcon })
-  }
-  if (!isDirectHost && showsHostBuildSetting(profile)) {
-    items.push({ id: 'host-build', label: t('Host build'), icon: HammerIcon })
-  }
-  if (modules.agentsEnabled) items.push({ id: 'providers', label: t('AI Agents'), icon: BotIcon })
-  if (modules.browserEnabled) items.push({ id: 'browser', label: t('Browser'), icon: CompassIcon })
-  if (modules.vaultEnabled) items.push({ id: 'vault', label: t('Vault'), icon: KeyRoundIcon })
-  if (!isDirectHost && modules.personaEnabled) items.push({ id: 'device', label: t('Device Identity'), icon: MonitorIcon })
-  items.push({ id: 'modules', label: t('Modules'), icon: BlocksIcon })
-  return items
 }
 
 function DrawerSectionSwitcher({
@@ -87,7 +43,7 @@ function DrawerSectionSwitcher({
 }: {
   icon: SectionIcon
   title: string
-  sections: readonly TabItem[]
+  sections: readonly SettingsSectionItem[]
   highlighted: ProfileView | null
   onSelect: (next: ProfileView) => void
 }) {
@@ -131,91 +87,42 @@ function DrawerSectionSwitcher({
 }
 
 function ProfileSettingsHeader({
-  profile,
   view,
   expanded,
+  sections,
+  highlighted,
   onSelect,
   onToggleExpand,
   onClose,
 }: {
-  profile: ProfileDetail
   view: ProfileView
   expanded: boolean
+  sections: readonly SettingsSectionItem[]
+  highlighted: ProfileView | null
   onSelect: (next: ProfileView) => void
   onToggleExpand: () => void
   onClose: () => void
 }) {
-  const Icon = SECTION_ICON[view]
-  const title = settingsHeaderTitle(view)
-  const sections = fullScreenTabs(profile)
-  const highlighted = sidebarViewOf(view, profileModulesOf(profile))
-
   return (
     <header
       data-profile-settings-header
-      className="flex min-h-11 shrink-0 items-center justify-between gap-2 border-b border-border/60 px-4"
+      className={cn(
+        'flex shrink-0 items-center justify-between gap-2 border-b border-border/60',
+        expanded ? 'h-9 px-2' : 'min-h-11 px-4',
+      )}
     >
-      {expanded ? (
-        <div className="flex min-w-0 flex-1 items-center gap-2">
-          <Button
-            data-profile-settings-back
-            size="xs"
-            variant="ghost-muted"
-            onClick={onClose}
-            className="-ms-1.5 shrink-0"
-          >
-            <ArrowLeftIcon aria-hidden />
-            <span className="narrow:sr-only">{t('Back to hub')}</span>
-          </Button>
-          <span aria-hidden className="h-4 w-px shrink-0 bg-border/60" />
-          <nav
-            aria-label={t('Profile settings')}
-            data-profile-settings-tabs
-            className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto py-1"
-          >
-            {sections.map(item => {
-              const ItemIcon = item.icon
-              const active = item.id === highlighted
-              return (
-                <Button
-                  key={item.id}
-                  size="xs"
-                  variant={active ? 'ghost' : 'ghost-muted'}
-                  data-profile-settings-tab={item.id}
-                  aria-current={active ? 'page' : undefined}
-                  data-pressed={active ? '' : undefined}
-                  onClick={() => onSelect(item.id)}
-                  className="shrink-0"
-                >
-                  <ItemIcon aria-hidden />
-                  <span>{item.label}</span>
-                </Button>
-              )
-            })}
-          </nav>
-        </div>
-      ) : (
+      {expanded ? <span aria-hidden className="flex-1" /> : (
         <div className="flex min-w-0 flex-1 items-center">
           <DrawerSectionSwitcher
-            icon={Icon}
-            title={title}
+            icon={SECTION_ICON[view]}
+            title={settingsHeaderTitle(view)}
             sections={sections}
             highlighted={highlighted}
             onSelect={onSelect}
           />
         </div>
       )}
-      <div className="flex shrink-0 items-center gap-1">
-        <IconButton
-          label={expanded ? t('Dock as drawer') : t('Expand')}
-          onClick={onToggleExpand}
-        >
-          {expanded ? <Minimize2Icon aria-hidden /> : <Maximize2Icon aria-hidden />}
-        </IconButton>
-        <IconButton label={t('Close')} onClick={onClose}>
-          <XIcon aria-hidden />
-        </IconButton>
-      </div>
+      <HeaderControls expand={{ expanded, onToggle: onToggleExpand }} onClose={onClose} />
     </header>
   )
 }
@@ -254,20 +161,11 @@ export function ProfileSettingsView({
     if (scrollRef.current) scrollRef.current.scrollTop = 0
   }, [view])
 
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return
-      if (rootRef.current?.closest('[hidden]')) return
-      if (e.target instanceof Element && e.target.closest('[data-terminal-drawer]')) return
-      if (hasOpenNestedPopup()) return
-      e.preventDefault()
-      onClose()
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [onClose])
+  usePanelEscape(rootRef, onClose)
 
   const title = settingsHeaderTitle(view)
+  const sections = settingsSections(profile)
+  const highlighted = sidebarViewOf(view, profileModulesOf(profile))
 
   return (
     <div
@@ -290,38 +188,42 @@ export function ProfileSettingsView({
         aria-label={title}
         data-profile-settings-panel
         className={cn(
-          'relative z-1 flex h-full flex-col bg-background motion-reduce:animate-none',
+          'relative z-1 flex h-full bg-background motion-reduce:animate-none',
           openedExpanded ? 'animate-enter' : 'animate-drawer-in',
           expanded
             ? 'w-full'
             : 'w-[min(34rem,100%)] border-l border-border/60 shadow-popup',
         )}
       >
-        <ProfileSettingsHeader
-          profile={profile}
-          view={view}
-          expanded={expanded}
-          onSelect={onSelect}
-          onToggleExpand={toggleExpand}
-          onClose={onClose}
-        />
-        <div
-          ref={scrollRef}
-          data-profile-settings-body
-          className={cn(
-            'min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-gutter:stable]',
-            expanded ? 'px-8 py-6 narrow:px-4' : 'px-6 py-5',
-          )}
-        >
+        {expanded ? <ProfileSettingsNav sections={sections} selected={highlighted} onSelect={onSelect} /> : null}
+        <div data-profile-settings-main className="flex min-w-0 flex-1 flex-col">
+          <ProfileSettingsHeader
+            view={view}
+            expanded={expanded}
+            sections={sections}
+            highlighted={highlighted}
+            onSelect={onSelect}
+            onToggleExpand={toggleExpand}
+            onClose={onClose}
+          />
           <div
-            key={view}
-            data-profile-settings-content
+            ref={scrollRef}
+            data-profile-settings-body
             className={cn(
-              'flex flex-col gap-8 animate-section-in motion-reduce:animate-none',
-              expanded && (isWideProfileSettingsView(view) ? 'mx-auto w-full max-w-4xl' : 'mx-auto w-full max-w-3xl'),
+              'min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-gutter:stable]',
+              expanded ? 'px-8 py-6 narrow:px-4' : 'px-6 py-5',
             )}
           >
-            {children}
+            <div
+              key={view}
+              data-profile-settings-content
+              className={cn(
+                'flex flex-col gap-8 animate-section-in motion-reduce:animate-none',
+                expanded && (isWideProfileSettingsView(view) ? 'mx-auto w-full max-w-4xl' : 'mx-auto w-full max-w-3xl'),
+              )}
+            >
+              {children}
+            </div>
           </div>
         </div>
       </aside>

@@ -17,7 +17,6 @@ export function ControlHubWorkSection({
   onChange,
   onOpenProviders,
   onOpenHostBuild,
-  onRestart,
 }: {
   profile: ProfileDetail
   running: boolean
@@ -25,7 +24,6 @@ export function ControlHubWorkSection({
   onChange: (next: ProfileDetail) => void
   onOpenProviders?: () => void
   onOpenHostBuild?: () => void
-  onRestart?: () => void
 }) {
   const layout = useHubLayout(profile)
   const projectsVisible = showProjects ?? layout.projects
@@ -40,7 +38,6 @@ export function ControlHubWorkSection({
         onProfileChange={onChange}
         onOpenProviders={onOpenProviders}
         onOpenHostBuild={onOpenHostBuild}
-        onRestart={onRestart}
         onTerminal={project => {
           typeInTerminal(profile.id, cdLine(project))
           showTerminal(profile.id)

@@ -1,6 +1,7 @@
 //! A profile's «Processes» section: what runs in its machine, a sample a
 //! second, only while the section is shown (the page opens a watch when it
-//! shows and closes it when it hides; the guest reads nothing otherwise), and
+//! shows and closes it when it hides; the guest reads nothing otherwise), with
+//! the costlier numbers of the view shown (a view changed is a new watch), and
 //! a process ended on the person's ask. A page that reloads or goes away
 //! has its watches closed with it.
 
@@ -10,8 +11,8 @@ use std::sync::{Mutex, PoisonError};
 
 use anclav_app::AppError;
 use anclav_domain::{
-    MachineProcess, PROCESS_ARGS_MAX, PROCESS_NAME_MAX, ProcessKind, ProcessSample, ProcessSignal,
-    SignalRefusal, process_text,
+    MachineProcess, PROCESS_ARGS_MAX, PROCESS_NAME_MAX, ProcessDetail, ProcessKind, ProcessReads,
+    ProcessSample, ProcessSignal, SignalRefusal, process_text,
 };
 use serde::Serialize;
 use tauri::ipc::Channel;
@@ -49,6 +50,18 @@ impl Watches {
         }
     }
 
+    /// Closes watch `watch` if the window `label` opened it (the main window
+    /// any): a process window ends only its own.
+    fn close_by(&self, watch: u64, label: &str) {
+        let mine = self
+            .open()
+            .get(&watch)
+            .is_some_and(|(l, _)| l == label || label == crate::window::MAIN);
+        if mine {
+            self.close(watch);
+        }
+    }
+
     /// Closes every watch of the window `label`.
     fn close_of(&self, label: &str) {
         let of: Vec<u64> = self
@@ -68,6 +81,11 @@ pub fn page_loaded(window: &WebviewWindow) {
     window.state::<Shared>().processes.close_of(window.label());
 }
 
+/// A window that went has no watch any more.
+pub fn window_gone(app: &AppHandle, label: &str) {
+    app.state::<Shared>().processes.close_of(label);
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProcessView {
@@ -81,6 +99,33 @@ pub struct ProcessView {
     pub memory: u64,
     pub up: u64,
     pub kind: ProcessKind,
+    /// Processor time since it started, in milliseconds; `null`: not read
+    /// (as every number below).
+    pub cpu_time: Option<u64>,
+    pub threads: Option<u32>,
+    /// Times a second its threads went to sleep and woke up.
+    pub wakeups: Option<u32>,
+    pub open_files: Option<u32>,
+    pub disk_read: Option<u64>,
+    pub disk_written: Option<u64>,
+    /// TCP bytes and packets.
+    pub net_sent: Option<u64>,
+    pub net_received: Option<u64>,
+    pub packets_out: Option<u64>,
+    pub packets_in: Option<u64>,
+}
+
+/// Which further numbers the sample carries: the page offers their columns
+/// only on a machine that reads them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReadsView {
+    /// CPU time and threads.
+    pub times: bool,
+    /// The views whose costlier numbers were read.
+    pub details: Vec<ProcessDetail>,
+    /// The kernel keeps no per-connection counters (a Direct VPS on an old kernel).
+    pub network_unsupported: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -92,6 +137,7 @@ pub struct SampleView {
     pub memory_used: u64,
     pub memory_total: u64,
     pub processes: Vec<ProcessView>,
+    pub reads: ReadsView,
 }
 
 /// What a watch's channel carries: a sample, or that the watch ended (the
@@ -105,6 +151,7 @@ pub enum ProcessEvent {
 
 /// What the guest calls a process is shown as plain text, whatever it says.
 fn process_view(p: MachineProcess) -> ProcessView {
+    let more = p.more;
     ProcessView {
         pid: p.pid,
         started: p.started,
@@ -115,6 +162,24 @@ fn process_view(p: MachineProcess) -> ProcessView {
         memory: p.memory,
         up: p.up,
         kind: p.kind,
+        cpu_time: more.cpu_time,
+        threads: more.threads,
+        wakeups: more.wakeups,
+        open_files: more.open_files,
+        disk_read: more.disk_read,
+        disk_written: more.disk_written,
+        net_sent: more.net.map(|n| n.sent),
+        net_received: more.net.map(|n| n.received),
+        packets_out: more.net.map(|n| n.packets_out),
+        packets_in: more.net.map(|n| n.packets_in),
+    }
+}
+
+fn reads_view(r: ProcessReads) -> ReadsView {
+    ReadsView {
+        times: r.times,
+        details: ProcessDetail::union(r.details),
+        network_unsupported: r.network_unsupported,
     }
 }
 
@@ -125,22 +190,26 @@ pub fn sample_view(s: ProcessSample) -> SampleView {
         memory_used: s.memory_used,
         memory_total: s.memory_total,
         processes: s.processes.into_iter().map(process_view).collect(),
+        reads: reads_view(s.reads),
     }
 }
 
-/// Starts watching the running machine's processes; answers the watch's
-/// number for [`processes_unwatch`]. A stopped machine has none to watch.
+/// Starts watching the running machine's processes, with the costlier
+/// numbers of `details` (the views shown); answers the watch's number for
+/// [`processes_unwatch`]. A stopped machine has none to watch.
 #[tauri::command]
 pub async fn processes_watch(
     app: AppHandle,
     window: WebviewWindow,
     id: String,
+    details: Vec<ProcessDetail>,
     events: Channel<ProcessEvent>,
 ) -> CommandResult<u64> {
     let label = window.label().to_owned();
+    crate::process_window::may_watch(&label, &id)?;
     off_main::run(app, move |app, shared| {
         let id = profile_id(&id)?;
-        let mut feed = shared.core.processes().watch(&id)?;
+        let mut feed = shared.core.processes().watch(&id, &details)?;
         let watch = shared.processes.next.fetch_add(1, Ordering::Relaxed) + 1;
         shared.processes.open().insert(watch, (label, feed.closer()));
         let app = app.clone();
@@ -164,9 +233,10 @@ pub async fn processes_watch(
 
 /// Ends a watch: the guest stops reading once no watch of its machine is left.
 #[tauri::command]
-pub async fn processes_unwatch(app: AppHandle, watch: u64) -> CommandResult<()> {
+pub async fn processes_unwatch(app: AppHandle, window: WebviewWindow, watch: u64) -> CommandResult<()> {
+    let label = window.label().to_owned();
     off_main::run(app, move |_, shared| {
-        shared.processes.close(watch);
+        shared.processes.close_by(watch, &label);
         Ok(())
     })
     .await
@@ -189,11 +259,13 @@ pub enum Signalled {
 #[tauri::command]
 pub async fn process_signal(
     app: AppHandle,
+    window: WebviewWindow,
     id: String,
     pid: u32,
     started: u64,
     force: bool,
 ) -> CommandResult<Signalled> {
+    crate::process_window::may_watch(window.label(), &id)?;
     off_main::run(app, move |_, shared| {
         let id = profile_id(&id)?;
         let signal = if force {
@@ -228,9 +300,17 @@ mod tests {
             memory: 1,
             up: 2,
             kind: ProcessKind::User,
+            more: anclav_domain::ProcessNumbers {
+                net: Some(anclav_domain::NetUse {
+                    sent: 5,
+                    ..anclav_domain::NetUse::default()
+                }),
+                ..anclav_domain::ProcessNumbers::default()
+            },
         };
         let v = process_view(p);
         assert_eq!((v.name.as_str(), v.args.as_str()), ("evil [2J", "a b"));
+        assert_eq!((v.net_sent, v.net_received, v.threads), (Some(5), Some(0), None));
     }
 
     #[test]
@@ -247,12 +327,20 @@ mod tests {
         watches
             .open()
             .insert(2, ("main".into(), Box::new(closer.clone())));
-        watches.open().insert(3, ("tray".into(), Box::new(closer)));
+        watches.open().insert(3, ("processes-a".into(), Box::new(closer)));
         watches.close(1);
         watches.close(1);
         assert_eq!(count.load(Ordering::SeqCst), 1);
+        watches.close_by(2, "processes-a");
+        assert_eq!(
+            count.load(Ordering::SeqCst),
+            1,
+            "a process window closes only its own"
+        );
+        watches.close_by(3, "processes-a");
+        assert_eq!(count.load(Ordering::SeqCst), 2);
         watches.close_of("main");
-        assert_eq!(count.load(Ordering::SeqCst), 2, "the reloaded window's only");
-        assert_eq!(watches.open().len(), 1);
+        assert_eq!(count.load(Ordering::SeqCst), 3, "the reloaded window's only");
+        assert!(watches.open().is_empty());
     }
 }

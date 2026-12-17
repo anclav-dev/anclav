@@ -1,15 +1,16 @@
 /* Shared entry hop controls for Settings → Network and Profile → Network (ADR 0029).
    Hides this computer's real IP from the exit proxy provider, strictly fail-closed. */
 import { type Dispatch, type SetStateAction, useEffect, useState } from 'react'
-import { FileKey2Icon, GlobeIcon, KeyRoundIcon, ServerIcon, ShieldIcon, UserRoundIcon } from 'lucide-react'
+import { FileKey2Icon, GlobeIcon, ServerIcon, ShieldIcon } from 'lucide-react'
 
 import { api, type EntryRouteView, type ServerView } from './api'
 import { DEFAULT_TOR_PORT, parseTorPort, type EntryDraft } from './entry-form'
 import { t } from './i18n'
+import { libraryProxyOf, useProxyLibrary } from './proxy-library'
+import { ProxyPicker } from './proxy-pick'
 import { Button } from './ui/button'
 import { Input } from './ui/input'
 import { OptionSelect, type SelectOption } from './ui/option-select'
-import { PasswordInput } from './ui/password-input'
 import { SettingsRow } from './ui/settings/settings-layout'
 import { Spinner } from './ui/spinner'
 import { PasteWireGuardButton } from './wireguard-paste'
@@ -37,7 +38,6 @@ export function EntryRouteFields({ draft, saved, busy, onChange, onPickWireguard
     return () => { active = false }
   }, [draft.kind, onChange])
 
-  const keepsPassword = Boolean(saved?.hasPassword && draft.user === (saved.user ?? ''))
   if (draft.kind === 'off') return null
 
   if (draft.kind === 'wireguard') {
@@ -91,26 +91,25 @@ export function EntryRouteFields({ draft, saved, busy, onChange, onPickWireguard
     )
   }
 
+  return <EntryProxyRow draft={draft} saved={saved} busy={busy} onChange={onChange} />
+}
+
+/** The entry hop's proxy, with the app's one proxy picker; a hop typed in by
+ *  hand before shows as «typed in» until another is picked. */
+function EntryProxyRow({ draft, saved, busy, onChange }: {
+  draft: EntryDraft
+  saved?: EntryRouteView
+  busy: boolean
+  onChange: Dispatch<SetStateAction<EntryDraft>>
+}) {
+  const library = useProxyLibrary(true)
+  const kept = saved && (saved.kind === 'http' || saved.kind === 'socks5') ? saved : null
+  const matched = kept && library.proxies ? libraryProxyOf(kept, library.proxies) : null
+  const typed = kept && !matched && library.proxies ? (kept.endpoint ?? null) : null
   return (
-    <>
-      <SettingsRow title={t('Entry address')} icon={<GlobeIcon />}
-        control={
-          <Input font="mono" aria-label={t('Entry address')} value={draft.endpoint} placeholder="host:port"
-            className="w-64" onChange={e => onChange({ ...draft, endpoint: e.currentTarget.value })} />
-        } />
-      <SettingsRow title={t('User')} icon={<UserRoundIcon />}
-        control={
-          <Input aria-label={t('User')} value={draft.user} placeholder={t('none')} className="w-64"
-            onChange={e => onChange({ ...draft, user: e.currentTarget.value })} />
-        } />
-      <SettingsRow title={t('Password')} icon={<KeyRoundIcon />}
-        description={keepsPassword && draft.password === '' ? t('Saved in the secret store') : undefined}
-        control={
-          <PasswordInput aria-label={t('Password')} value={draft.password}
-            placeholder={keepsPassword ? '••••••••' : t('none')} className="w-64" autoComplete="off"
-            showLabel={t('Show the password')} hideLabel={t('Hide the password')}
-            onChange={e => onChange({ ...draft, password: e.currentTarget.value })} />
-        } />
-    </>
+    <SettingsRow title={t('Proxy')} icon={<GlobeIcon />}>
+      <ProxyPicker proxies={library.proxies} value={draft.proxyId || matched} typed={draft.proxyId ? null : typed}
+        forEntryHop disabled={busy} onAdded={library.add} onPick={p => onChange(d => ({ ...d, proxyId: p.id }))} />
+    </SettingsRow>
   )
 }

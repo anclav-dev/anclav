@@ -2,8 +2,8 @@
    and files are panes of the right panel), and the one last open per profile
    (remembered in this browser, a view preference).
    `resources`, `processes`, `journal`, and `agents` remain accepted as
-   backward-compatible deep-links that map cleanly into `system`, `providers`,
-   or `modules`. */
+   backward-compatible deep-links that map into `system` or `providers` (or
+   `modules` while AI agents are off). */
 import { STORAGE_KEYS, readStored, writeStoredJson } from '~/shared/storage'
 
 export type ProfileView =
@@ -46,14 +46,14 @@ export function isWideProfileSettingsView(view: ProfileView): boolean {
  *  - `resources` / `processes` highlight `system`
  *  - `journal` highlights `providers` (when agents enabled)
  *  - active modules (`browser`, `device`, `vault`) highlight directly at level 1
- *  - `modules` / `agents` highlight the quiet bottom Customize… button. */
+ *  - `agents` (the old deep-link) highlights AI agents' own section. */
 export function sidebarViewOf(
   view: ProfileView | null,
   modules?: { agentsEnabled?: boolean; browserEnabled?: boolean; personaEnabled?: boolean; vaultEnabled?: boolean },
 ): ProfileView | null {
   if (view === 'resources' || view === 'processes') return 'system'
   if (view === 'journal') return modules?.agentsEnabled === false ? 'overview' : 'providers'
-  if (view === 'agents') return 'modules'
+  if (view === 'agents') return modules?.agentsEnabled === false ? 'modules' : 'providers'
   if (view === 'browser') return modules?.browserEnabled ? 'browser' : 'modules'
   if (view === 'device') return modules?.personaEnabled ? 'device' : 'modules'
   if (view === 'vault') return modules?.vaultEnabled ? 'vault' : 'modules'

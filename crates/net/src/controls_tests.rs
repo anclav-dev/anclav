@@ -39,6 +39,7 @@ fn verified(ip: [u8; 4], country: &str) -> Verified {
     let loc = Located {
         ip: IpAddr::from(ip),
         country: Some(country.to_owned()),
+        city: None,
         timezone: None,
         coords: None,
     };

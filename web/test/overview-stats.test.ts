@@ -8,7 +8,7 @@ import { setLangForTests } from '../src/shared/i18n/index.ts'
 import { ru } from '../src/shared/i18n/ru.ts'
 import type { DayTotals, Glance, Overview, ProfileSummary } from '../src/shared/api-types.ts'
 import {
-  activeOn, byRecentUse, dayNumber, dayStart, durationWords, isMachineSort, lastActiveWords, machineNotes, overviewStats, sortMachines, trafficWords, weekDays,
+  activeOn, byRecentUse, dayNumber, dayStart, durationWords, isMachineSort, lastActiveWords, machineNotes, overviewStats, sortMachines, weekDays,
 } from '../src/features/profiles/overview-stats.ts'
 
 const NOW = new Date(2026, 11, 10, 15, 0)
@@ -88,7 +88,11 @@ describe('overview stats', () => {
       { kind: 'behind' }, { kind: 'updates', count: 2 }, { kind: 'exitDown', why: 'refused' }, { kind: 'leak' },
     ])
     assert.deepEqual(machineNotes(profile('b', { imageOlder: true, exitDown: 'refused' }), glance('b')), [], 'a stopped machine has no old image or exit to mind')
-    assert.deepEqual(machineNotes(profile('c', { stoppedIdle: true }), undefined), [{ kind: 'stoppedIdle' }])
+    assert.deepEqual(machineNotes(profile('c', { stoppedIdle: true }), undefined), [{ kind: 'autoStopped', reason: 'idle' }])
+    assert.deepEqual(
+      machineNotes(profile('e', { stopReason: 'lowBattery', stopBatteryPercent: 15 }), undefined),
+      [{ kind: 'autoStopped', reason: 'lowBattery', batteryPercent: 15 }],
+    )
     assert.deepEqual(
       machineNotes(profile('d', { state: 'running', agentsEnabled: false, imageOlder: true }), glance('d', { updates: 2, leak: true })),
       [{ kind: 'behind' }, { kind: 'leak' }],
@@ -127,8 +131,6 @@ describe('overview stats', () => {
 
   it('words times in either language', () => {
     assert.equal(durationWords(0), '0 min')
-    assert.equal(trafficWords(8_390), '8 KB')
-    assert.equal(trafficWords(1_500_000_000), '1.5 GB')
     assert.equal(durationWords(3 * HOUR + 20 * 60), '3 h 20 min')
     assert.equal(lastActiveWords(glance('a', { busySince: now - 60 }), now), 'In use now')
     assert.equal(lastActiveWords(glance('a', { lastUsed: now - 2 * HOUR }), now), '2 h ago')

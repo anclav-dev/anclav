@@ -40,14 +40,14 @@ pub fn root_fs_uuid(disk: &mut (impl Read + Seek)) -> io::Result<Option<String>>
         return Ok(None);
     }
     let u: [u8; 16] = read_at(disk, superblock + EXT4_UUID_AT)?;
-    let hex: Vec<String> = u.iter().map(|b| format!("{b:02x}")).collect();
+    let h = anclav_domain::hex_encode(&u);
     Ok(Some(format!(
         "{}-{}-{}-{}-{}",
-        hex[0..4].concat(),
-        hex[4..6].concat(),
-        hex[6..8].concat(),
-        hex[8..10].concat(),
-        hex[10..16].concat()
+        &h[0..8],
+        &h[8..12],
+        &h[12..16],
+        &h[16..20],
+        &h[20..32]
     )))
 }
 

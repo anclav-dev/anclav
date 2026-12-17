@@ -3,7 +3,7 @@
 
 use std::fmt;
 
-use anclav_app::MachineRuntime;
+use anclav_app::{ExitFor, MachineRuntime};
 use anclav_domain::{
     Credentials, Exit, ExitError, ExitPin, ParsedProxy, Proxy, ProxyKind, ProxyLine, ProxyLineError,
     ProxyNames, TorConfig, TorError, WireGuardError,
@@ -49,6 +49,9 @@ pub struct ExitInput {
     /// Inline PEM/OpenSSH private key; empty keeps saved or resolves `from_server_id`.
     #[serde(default)]
     pub private_key: Option<String>,
+    /// A private key picked from a file (`pick_ssh_exit_key_file`), kept in Rust.
+    #[serde(default)]
+    pub private_key_token: Option<String>,
     /// Optional SSH key passphrase; empty keeps saved unless `clear_passphrase` is true.
     #[serde(default)]
     pub passphrase: Option<String>,
@@ -73,6 +76,10 @@ impl fmt::Debug for ExitInput {
             .field("port", &self.port)
             .field("host_key", &self.host_key)
             .field("private_key", &self.private_key.as_ref().map(|_| "[redacted]"))
+            .field(
+                "private_key_token",
+                &self.private_key_token.as_ref().map(|_| "[redacted]"),
+            )
             .field("passphrase", &self.passphrase.as_ref().map(|_| "[redacted]"))
             .field("clear_passphrase", &self.clear_passphrase)
             .field("from_server_id", &self.from_server_id)
@@ -93,14 +100,25 @@ fn saved_password<'a>(current: &'a Exit, user: &str) -> Option<&'a str> {
 }
 
 pub fn exit_from(input: &ExitInput, current: &Exit) -> Result<Exit, CommandError> {
-    exit_from_inner(None, input, current)
+    exit_from_inner(None, input, current, ExitFor::ThisComputer)
 }
 
-pub fn exit_from_core(core: &Core, input: &ExitInput, current: &Exit) -> Result<Exit, CommandError> {
-    exit_from_inner(Some(core), input, current)
+/// `exit_for`: where the machine of the profile the exit is for runs.
+pub fn exit_from_core(
+    core: &Core,
+    input: &ExitInput,
+    current: &Exit,
+    exit_for: ExitFor,
+) -> Result<Exit, CommandError> {
+    exit_from_inner(Some(core), input, current, exit_for)
 }
 
-fn exit_from_inner(core: Option<&Core>, input: &ExitInput, current: &Exit) -> Result<Exit, CommandError> {
+fn exit_from_inner(
+    core: Option<&Core>,
+    input: &ExitInput,
+    current: &Exit,
+    exit_for: ExitFor,
+) -> Result<Exit, CommandError> {
     let proxy = |input: &ExitInput| -> Result<Proxy, CommandError> {
         let text = non_empty(input.endpoint.as_ref()).ok_or_else(|| CommandError::new(Code::ProxyAddress))?;
         let (host, port) = parse_endpoint(text)?;
@@ -133,7 +151,7 @@ fn exit_from_inner(core: Option<&Core>, input: &ExitInput, current: &Exit) -> Re
         )?)),
         "http" => Ok(Exit::Http(proxy(input)?)),
         "socks5" => Ok(Exit::Socks5(proxy(input)?)),
-        "ssh" => ssh_exit::resolve_ssh_exit(core, input, current),
+        "ssh" => ssh_exit::resolve_ssh_exit(core, input, current, exit_for),
         "wireguard" => Err(CommandError::internal(
             "a WireGuard exit comes from its .conf file",
         )),

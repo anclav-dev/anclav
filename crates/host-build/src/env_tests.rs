@@ -129,13 +129,14 @@ fn host_env_discover_and_into_local_sandbox_config_populate_fields() {
 
     assert!(HostEnv::discover(Path::new("")).is_err());
 
-    // Passing temp_dir itself as anclav_home must fail before creating scratch inside it.
-    let temp_overlap_err = HostEnv::discover(&std::env::temp_dir()).unwrap_err();
-    assert_eq!(temp_overlap_err.kind(), io::ErrorKind::InvalidInput);
+    // The scratch base itself as anclav_home must fail.
+    let overlap_err = HostEnv::discover(Path::new(SCRATCH_BASE)).unwrap_err();
+    assert_eq!(overlap_err.kind(), io::ErrorKind::InvalidInput);
 
     let env = HostEnv::discover(&anclav_home).unwrap();
     assert!(env.host_home.is_absolute());
-    assert!(env.scratch_root.is_dir());
+    // Not the per-user temporary folder: its path is a token stable per user.
+    assert_eq!(env.scratch_root, Path::new(SCRATCH_BASE));
     assert!(!env.tool_search_path.is_empty());
 
     let cfg = env.into_local_sandbox_config(&anclav_home);

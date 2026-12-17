@@ -19,11 +19,14 @@ use crate::reach::ReachService;
 use crate::stored::load;
 
 const PIN_MISMATCH_CODE: &str = "exitPinMismatch";
+/// The exit gave no address when asked: nothing shows it carries traffic.
+const EXIT_UNVERIFIED_CODE: &str = "exitUnverified";
 
 /// Overall outcome of a profile ready check.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReadyStatus {
-    /// Isolation passed with zero leaks and network/exit checks succeeded (or offline by design).
+    /// Isolation passed with zero leaks and the exit was verified to carry traffic
+    /// (or the profile is offline by design).
     Ready,
     /// Isolation passed with zero leaks, but an endpoint or exit needs attention.
     Warn,
@@ -78,7 +81,7 @@ impl IsolationCheck {
 pub enum NetworkCheck {
     /// Profile has `Exit::None` (intentionally offline).
     Offline,
-    /// Endpoint check was skipped (machine stopped, or agents disabled without a verified exit address).
+    /// Endpoint check was skipped: the machine is stopped.
     Skipped,
     /// Running machine's exit connectivity was already verified without probing agent endpoints.
     ExitVerified,
@@ -90,7 +93,8 @@ pub enum NetworkCheck {
     Elsewhere,
     /// Agent endpoints checked through `ReachService` along the profile's `Entry -> Exit` path.
     Endpoints(Vec<HostReach>),
-    /// Running machine's exit is down or paused by an exit pin mismatch.
+    /// Running machine's exit is down, paused by an exit pin mismatch, or could not
+    /// be verified just now (its address lookup through the exit failed).
     ExitDown { why: String },
 }
 
@@ -132,7 +136,6 @@ pub fn compute_status(isolation: &IsolationCheck, network: &NetworkCheck) -> Rea
         IsolationCheck::Checked(report) if !report.ok() => ReadyStatus::Fail,
         IsolationCheck::Checked(_) => match network {
             NetworkCheck::Offline
-            | NetworkCheck::Skipped
             | NetworkCheck::ExitVerified
             | NetworkCheck::Tunnel
             | NetworkCheck::Tor
@@ -144,7 +147,7 @@ pub fn compute_status(isolation: &IsolationCheck, network: &NetworkCheck) -> Rea
                     ReadyStatus::Warn
                 }
             }
-            NetworkCheck::ExitDown { .. } => ReadyStatus::Warn,
+            NetworkCheck::Skipped | NetworkCheck::ExitDown { .. } => ReadyStatus::Warn,
         },
     }
 }
@@ -267,15 +270,11 @@ where
         .check_with_entry(&profile.id, default_entry, ssh_socket)?;
         Ok(match reach {
             ExitReach::NoExit => NetworkCheck::Offline,
-            ExitReach::Tunnel => NetworkCheck::Tunnel,
-            ExitReach::Tor => NetworkCheck::Tor,
+            ExitReach::Tunnel => self.verify_exit(&profile.id, NetworkCheck::Tunnel),
+            ExitReach::Tor => self.verify_exit(&profile.id, NetworkCheck::Tor),
             ExitReach::Elsewhere => NetworkCheck::Elsewhere,
             ExitReach::Checked(hosts) if hosts.is_empty() => {
-                if self.exit_verified(&profile.id) {
-                    NetworkCheck::ExitVerified
-                } else {
-                    NetworkCheck::Endpoints(Vec::new())
-                }
+                self.verify_exit(&profile.id, NetworkCheck::ExitVerified)
             }
             ExitReach::Checked(hosts) => NetworkCheck::Endpoints(hosts),
         })
@@ -287,27 +286,29 @@ where
         }
         match profile.exit {
             PublicExit::None => NetworkCheck::Offline,
-            PublicExit::WireGuard(_) => NetworkCheck::Tunnel,
-            PublicExit::Tor(_) => NetworkCheck::Tor,
+            PublicExit::WireGuard(_) => self.verify_exit(&profile.id, NetworkCheck::Tunnel),
+            PublicExit::Tor(_) => self.verify_exit(&profile.id, NetworkCheck::Tor),
             PublicExit::System
             | PublicExit::Http(_)
             | PublicExit::Socks5(_)
             | PublicExit::Saved { .. }
-            | PublicExit::Ssh(_) => {
-                if self.exit_verified(&profile.id) {
-                    NetworkCheck::ExitVerified
-                } else {
-                    NetworkCheck::Skipped
-                }
-            }
+            | PublicExit::Ssh(_) => self.verify_exit(&profile.id, NetworkCheck::ExitVerified),
         }
     }
 
-    fn exit_verified(&self, id: &ProfileId) -> bool {
-        matches!(
-            self.runtime.exit_address(id, false),
-            Ok(Some(ExitAddress::Found { .. }))
-        )
+    /// Whether the exit carries traffic now: its address is looked up through it
+    /// again (the person asked whether the profile is ready). A proxy that takes the
+    /// connection but refuses every request (a used-up plan) fails the lookup, so
+    /// anything short of an address found is not ready; `verified` is what a found
+    /// address reads as.
+    fn verify_exit(&self, id: &ProfileId, verified: NetworkCheck) -> NetworkCheck {
+        match self.runtime.exit_address(id, true) {
+            Ok(Some(ExitAddress::Found { .. })) => verified,
+            Ok(Some(ExitAddress::Unknown { why, .. })) => NetworkCheck::ExitDown { why },
+            Ok(None) | Err(_) => NetworkCheck::ExitDown {
+                why: EXIT_UNVERIFIED_CODE.to_owned(),
+            },
+        }
     }
 }
 

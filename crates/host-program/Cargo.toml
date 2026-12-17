@@ -1,0 +1,19 @@
+[package]
+name = "anclav-host-program"
+description = "The host's own programs (ssh, ssh-agent, secret-tool, password managers' command lines) found in absolute folders only and run with a fixed environment."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+rustix = { workspace = true, features = ["process"] }
+# Scrubbing secret stdout/stderr buffers from password manager CLIs on every drop path.
+zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

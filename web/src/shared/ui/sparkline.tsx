@@ -1,125 +1,14 @@
 /* Quiet micro-visualizations for KPI cards (docs/DESIGN.md §14):
-   `Sparkline` (smooth hairline SVG + vertical currentColor fade),
-   `ProportionBar` (thin two-segment ratio bar), and `StatusSegments`
-   (capped row of active/inactive profile pills). All visuals are purely
-   decorative (`aria-hidden`) and use only existing semantic tokens. */
-import { useId } from 'react'
-
+   `ProportionBar` (thin two-segment ratio bar) and `StatusSegments`
+   (capped row of active/inactive profile pills). A number over time is the
+   shared `TimeChart` (`time-chart.tsx`). All visuals are purely decorative
+   (`aria-hidden`) and use only existing semantic tokens. */
 import { cn } from '~/shared/lib/cn'
 
-export const SPARKLINE_WIDTH = 120
-export const SPARKLINE_HEIGHT = 28
 export const MAX_STATUS_SEGMENTS = 16
 
-const STROKE_WIDTH = 1.5
-const STROKE_PAD_TOP = 2
-const BASELINE_Y = SPARKLINE_HEIGHT - STROKE_WIDTH
-const FLAT_ACTIVE_Y = 20
-const FILL_TOP_OPACITY = 0.14
-const FILL_BOTTOM_OPACITY = 0
-
-export type SparklinePaths = {
-  line: string
-  area: string
-  idle: boolean
-}
-
-const fmt = (n: number) => Number(n.toFixed(2)).toString()
 const clampPositive = (v: number) => (Number.isFinite(v) && v > 0 ? v : 0)
 
-/** Computes the smooth stroke and closed area SVG paths for a sparkline series. */
-export function buildSparklinePaths(values: readonly number[]): SparklinePaths {
-  const clean = values.map(clampPositive)
-  if (clean.length === 0) {
-    return {
-      line: `M0,${fmt(BASELINE_Y)} L${SPARKLINE_WIDTH},${fmt(BASELINE_Y)}`,
-      area: '',
-      idle: true,
-    }
-  }
-
-  let min = clean[0]
-  let max = clean[0]
-  for (const v of clean) {
-    if (v < min) min = v
-    if (v > max) max = v
-  }
-
-  if (max === 0) {
-    return {
-      line: `M0,${fmt(BASELINE_Y)} L${SPARKLINE_WIDTH},${fmt(BASELINE_Y)}`,
-      area: '',
-      idle: true,
-    }
-  }
-
-  if (clean.length === 1 || min === max) {
-    const line = `M0,${FLAT_ACTIVE_Y} L${SPARKLINE_WIDTH},${FLAT_ACTIVE_Y}`
-    return {
-      line,
-      area: `${line} L${SPARKLINE_WIDTH},${SPARKLINE_HEIGHT} L0,${SPARKLINE_HEIGHT} Z`,
-      idle: false,
-    }
-  }
-
-  const spanY = BASELINE_Y - STROKE_PAD_TOP
-  const stepX = SPARKLINE_WIDTH / (clean.length - 1)
-  const points = clean.map((v, i) => ({
-    x: i * stepX,
-    y: BASELINE_Y - (v / max) * spanY,
-  }))
-
-  let line = `M${fmt(points[0].x)},${fmt(points[0].y)}`
-  for (let i = 1; i < points.length; i++) {
-    const prev = points[i - 1]
-    const curr = points[i]
-    const midX = fmt((prev.x + curr.x) / 2)
-    line += ` C${midX},${fmt(prev.y)} ${midX},${fmt(curr.y)} ${fmt(curr.x)},${fmt(curr.y)}`
-  }
-
-  return {
-    line,
-    area: `${line} L${SPARKLINE_WIDTH},${SPARKLINE_HEIGHT} L0,${SPARKLINE_HEIGHT} Z`,
-    idle: false,
-  }
-}
-
-export type SparklineTone = 'accent' | 'ok' | 'muted'
-
-const SPARKLINE_TONE: Record<SparklineTone, string> = {
-  accent: 'text-primary/70',
-  ok: 'text-success opacity-80',
-  muted: 'text-foreground/32',
-}
-
-/** Crisp responsive hairline sparkline with subtle currentColor vertical fade. */
-export function Sparkline({ values, tone = 'muted', className }: {
-  values: readonly number[]
-  tone?: SparklineTone
-  className?: string
-}) {
-  const gradId = useId()
-  const { line, area, idle } = buildSparklinePaths(values)
-  return (
-    <svg aria-hidden="true" data-slot="sparkline"
-      viewBox={`0 0 ${SPARKLINE_WIDTH} ${SPARKLINE_HEIGHT}`}
-      preserveAspectRatio="none"
-      className={cn('block h-7 w-full', SPARKLINE_TONE[tone], className)}>
-      <defs>
-        <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="currentColor" stopOpacity={FILL_TOP_OPACITY} />
-          <stop offset="100%" stopColor="currentColor" stopOpacity={FILL_BOTTOM_OPACITY} />
-        </linearGradient>
-      </defs>
-      {area ? <path d={area} fill={`url(#${gradId})`} /> : null}
-      <path d={line} fill="none" stroke="currentColor" strokeWidth={STROKE_WIDTH}
-        strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke"
-        className={idle ? 'opacity-40' : undefined} />
-    </svg>
-  )
-}
-
-/** Percentage widths of a 2-segment proportional bar, safe for zero/invalid totals. */
 export function proportionWidths(primary: number, secondary: number): {
   primaryPct: number
   secondaryPct: number

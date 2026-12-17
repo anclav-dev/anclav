@@ -64,10 +64,6 @@ export const koNetwork: Record<string, string> = {
   'The exit does not let it reach {host}: the agent cannot work': '출구가 {host} 연결을 허용하지 않아 에이전트가 작동할 수 없습니다',
   // Shared proxy library, quick-paste bar, and bulk import.
   'Proxies': '프록시',
-  'Quick proxy': '빠른 프록시',
-  'Paste a proxy or pick from saved…': '프록시를 붙여 넣거나 저장된 항목 선택…',
-  'Paste one line to apply immediately, paste a list to bulk import, or pick a saved proxy.':
-    '한 줄을 붙여 넣으면 즉시 적용되고, 목록을 붙여 넣으면 일괄 가져오기되며, 저장된 프록시를 선택할 수도 있습니다.',
   'Proxy saved': '프록시 저장됨',
   'No saved proxies yet': '저장된 프록시가 아직 없습니다',
   'No matching saved proxies': '일치하는 저장된 프록시가 없습니다',
@@ -117,7 +113,6 @@ export const koNetwork: Record<string, string> = {
   'Entry hop': '진입 홉',
   'Loading entry hop': '진입 홉 불러오는 중',
   'Entry type': '진입 유형',
-  'Entry address': '진입 주소',
   'Inherit default': '기본값 사용',
   'Choose .conf…': '.conf 선택…',
   'SSH server': 'SSH 서버',
@@ -136,6 +131,8 @@ export const koNetwork: Record<string, string> = {
     '프록시 제공업체가 실제 IP를 볼 수 없도록 각 프로필의 프록시 연결을 첫 번째 홉으로 경유합니다. 진입 연결이 끊기면 페일클로즈로 차단됩니다.',
   'Entry hops apply to HTTP and SOCKS5 proxy exits; a WireGuard exit cannot be chained over a TCP entry hop.':
     '진입 홉은 HTTP 및 SOCKS5 프록시 출구에 적용됩니다. WireGuard 출구는 TCP 진입 홉 위로 체이닝할 수 없습니다.',
+  'The default entry hop applies only to profiles on this computer; this profile connects from its server. Choose Custom to give it an entry hop of its own.':
+    '기본 진입 홉은 이 컴퓨터의 프로필에만 적용됩니다. 이 프로필은 서버에서 연결합니다. 자체 진입 홉을 쓰려면 사용자 지정을 선택하세요.',
   'Your proxy provider will not see your real IP when an entry hop is active. Current default: {current}.':
     '진입 홉이 활성화되면 프록시 제공업체에 실제 IP가 노출되지 않습니다. 현재 기본값: {current}.',
   'Routes this profile’s proxy connection through a first hop so the proxy provider does not see your real IP. Applies on the next start.':
@@ -151,6 +148,7 @@ export const koNetwork: Record<string, string> = {
     '출구 IP나 국가가 예기치 않게 변경되면 네트워크를 일시 중지합니다.',
   'Exit changed — network paused': '출구 변경됨 — 네트워크 일시 중지됨',
   'Verifying pinned exit': '고정된 출구 확인 중',
+  'Finding the exit’s address': '출구 주소 확인 중',
   'Exit IP changed — network paused': '출구 IP 변경됨 — 네트워크 일시 중지됨',
   'Exit country changed — network paused': '출구 국가 변경됨 — 네트워크 일시 중지됨',
   'Accept new exit': '새 출구 수락',
@@ -216,7 +214,6 @@ export const koNetwork: Record<string, string> = {
   'Blocked {host}': '{host} 차단됨',
   'Unblocked {host}': '{host} 차단 해제됨',
   'Forwarded ports': '포워딩된 포트',
-  'Copy URL': 'URL 복사',
   '{n} port|{n} ports': '포트 {n}개',
   'Remove failed ({n})': '실패 항목 제거 ({n})',
   'Removed {n} failed proxy|Removed {n} failed proxies': '실패한 프록시 {n}개를 제거했습니다',
@@ -274,8 +271,6 @@ export const koNetwork: Record<string, string> = {
   'Run check': '확인 실행',
   // Native SSH Proxy exit (ADR 0034).
   'SSH Proxy': 'SSH 프록시',
-  'Local proxies on 127.0.0.1 (for example, ssh -D or a local proxy client) are also supported.':
-    '127.0.0.1의 로컬 프록시(예: ssh -D 또는 로컬 프록시 클라이언트)도 지원됩니다.',
   'Traffic tunnels through an SSH server using an isolated local SOCKS5 forward.':
     '격리된 로컬 SOCKS5 포워딩으로 SSH 서버를 통해 트래픽을 터널링합니다.',
   'Entry hops apply to HTTP and SOCKS5 proxy exits; an SSH Proxy exit connects through its SSH server directly.':
@@ -291,9 +286,10 @@ export const koNetwork: Record<string, string> = {
     '호스트, 사용자, 고정된 호스트 키를 불러옵니다. 서버의 개인 키는 anclav 내부에만 남습니다.',
   'Private key': '개인 키',
   'Load from file': '파일에서 불러오기',
-  'Using key from {server} ({source})': '{server}의 키 사용 중 ({source})',
-  'Using key from saved server (paste to replace)': '저장된 서버의 키 사용 중(붙여넣어 교체)',
+  'A new key for tunnels only will be allowed on {server}': '{server}에 터널 전용 새 키가 허용됩니다',
+  'A key for tunnels only is made on save (paste to replace)': '저장할 때 터널 전용 키를 만듭니다(붙여넣어 교체)',
   'Saved key kept (paste to replace)': '저장된 키 유지(붙여넣어 교체)',
+  'Key loaded from {file} (paste to replace)': '{file}에서 키를 불러옴(붙여넣어 교체)',
   'Passphrase (optional)': '암호 구문(선택)',
   'Saved passphrase kept': '저장된 암호 구문 유지',
   'Saved passphrase will be cleared on save.': '저장 시 기존 암호 구문이 삭제됩니다.',
@@ -327,5 +323,24 @@ export const koNetwork: Record<string, string> = {
   'The SSH address format is not valid.': 'SSH 주소 형식이 올바르지 않습니다.',
   'Could not fetch the SSH host key from this server. Check the host, port, and network.':
     '이 서버에서 SSH 호스트 키를 가져오지 못했습니다. 호스트, 포트, 네트워크를 확인하세요.',
+  'The key file you picked is no longer kept. Load it from the file again.': '선택한 키 파일이 더 이상 보관되지 않습니다. 파일에서 다시 불러오세요.',
   'The SSH Proxy configuration is not valid.': 'SSH 프록시 구성이 올바르지 않습니다.',
+  'Tor is not recommended for AI agents':
+    'AI 에이전트에는 Tor를 권장하지 않습니다',
+  'Choose Tor': 'Tor 선택',
+  'Many AI agent services block or flag sign-ins through Tor, and the account may be limited. Working through Tor is also much slower. For agents, a proxy or WireGuard is better.':
+    '많은 AI 에이전트 서비스가 Tor를 통한 로그인을 차단하거나 표시하므로 계정이 제한될 수 있습니다. Tor를 통한 작업은 훨씬 느리기도 합니다. 에이전트에는 프록시나 WireGuard가 더 좋습니다.',
+  'The machine takes the new exit when it starts again. Projects are kept.':
+    '머신은 다시 시작될 때 새 출구를 사용합니다. 프로젝트는 그대로 유지됩니다.',
+  'The SSH exit’s server stays with the computer it came from: if it is one of your servers here, pick it again in the profile’s Network after the import.':
+    'SSH 출구의 서버는 원래 컴퓨터에 남습니다. 여기에서도 내 서버라면 가져온 뒤 프로필의 네트워크에서 다시 선택하세요.',
+  'Proxy protocol': '프록시 프로토콜',
+  'Detecting…': '감지 중…',
+  'From URL ({kind})': 'URL에서 지정됨 ({kind})',
+  'Choose SOCKS5 or HTTP above to save it anyway.': '그대로 저장하려면 위에서 SOCKS5 또는 HTTP를 선택하세요.',
+  'Could not detect proxy protocol ({reason}). {action}': '프록시 프로토콜을 감지하지 못했습니다 ({reason}). {action}',
+  'Could not detect proxy protocol. {action}': '프록시 프로토콜을 감지하지 못했습니다. {action}',
+  'Local proxies cannot be auto-detected here. {action}': '여기서는 로컬 프록시를 자동 감지할 수 없습니다. {action}',
+  '{reason}. {action}': '{reason}. {action}',
+  'Add proxy': '프록시 추가',
 }

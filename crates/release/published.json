@@ -1,7 +1,7 @@
 {
   "pin": {
-    "image": "debian-13-20261215t131053z",
-    "sha256": "838d2c396135ad32e39a623886a9d55deac4abb65c63e97783cf900adf9941d1"
+    "image": "debian-13-20261217t100821z",
+    "sha256": "ec3ca1d443591e8cf678b89e31347d30122222489034e9be0e333478b4b16715"
   },
   "pin_x86_64": {
     "image": "debian-13-20261215t132536z",

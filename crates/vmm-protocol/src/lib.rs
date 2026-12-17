@@ -7,61 +7,54 @@
 //! pid in [`PID_FILE`] means the guest powered off).
 
 mod control;
-mod entry_ssh;
+pub mod entry_ssh;
 mod files;
-mod host_build;
+mod hardening;
+pub mod host_build;
 pub mod lock;
+mod records;
+pub mod server_link;
+mod status;
 
 use std::path::PathBuf;
 
+use anclav_domain::BootAccounts;
 use anclav_domain::{
-    Endpoint, EnvVar, ExitPin, ExitSecrets, Fault, GuestAddressing, IdleStatus, InstallProgress, PinMismatch,
-    PortStatus, PublicExit, PublicProxy, PublicWireGuard, SecretVar, SyncLimits, SyncReport,
+    Endpoint, EnvVar, ExitPin, ExitSecrets, GuestAddressing, PublicExit, PublicProxy, PublicWireGuard,
+    SecretVar, SyncLimits, SyncReport,
 };
-use anclav_guest_protocol::{BootMode, BrowserState, GuestDevice};
+use anclav_guest_protocol::{BootMode, GuestDevice};
 use serde::{Deserialize, Serialize};
 
 pub use control::{
     ACCOUNTS_WAIT, ControlRequest, ControlResponse, EXIT_CHECK, FILES_WAIT, HARNESS_STAGE_STEP_WAIT,
     LOCATE_WAIT, MODELS_WAIT, SIGNAL_WAIT, TOR_CIRCUIT_WAIT,
 };
-pub use entry_ssh::{ENTRY_SSH_PID, ENTRY_SSH_SOCKET, cleanup_entry_ssh};
+pub use entry_ssh::{ENTRY_SSH_LOG, ENTRY_SSH_PID, ENTRY_SSH_SOCKET, cleanup_entry_ssh};
 pub use files::{
     JOURNAL_ROWS, older_journal, read_journal, read_journal_entry, read_journal_rows, read_json,
     write_json_atomic,
 };
+pub use hardening::disable_core_dumps;
 pub use host_build::{HOST_BUILD_SOCKET, HostBuildSpec, cleanup_host_build};
-
-/// No core dumps for this process: a crash must not write the keys and passwords in
-/// its memory to disk. Every binary of ours calls it first.
-pub fn disable_core_dumps() {
-    let none = rustix::process::Rlimit {
-        current: Some(0),
-        maximum: Some(0),
-    };
-    let _ = rustix::process::setrlimit(rustix::process::Resource::Core, none);
-}
+pub use records::{
+    ACTIVITY_FILE, CONSOLE_LOG, JOURNAL_FILE, NET_LOG, NET_REFUSED_LOG, UNSYNCED_DIR, records_dir,
+    sync_state_file,
+};
+pub use server_link::{EXIT_LINK_SOCKET, LinkRole, cleanup_links};
+pub use status::{Phase, VmStatus};
 
 /// What this VMM's control socket, spec and status mean. Bumped whenever a
-/// request, an answer or a field changes so that a VMM built before cannot serve
-/// the app: a machine started by such a VMM keeps running it until it stops, and
-/// the app tells the person to restart it instead of failing on a request.
-pub const CONTROL_VERSION: u32 = 16;
+/// request, an answer or a field changes (pinned: `protocol_pin_tests.rs`): a
+/// machine started by an older VMM keeps running it until it stops, and the app
+/// restarts it instead of failing on a request.
+pub const CONTROL_VERSION: u32 = 18;
 
-/// Files inside a machine's run directory.
+/// Files inside a machine's run directory (its records: [`records_dir`]).
 pub const SPEC_FILE: &str = "spec.json";
 pub const STATUS_FILE: &str = "status.json";
 pub const PID_FILE: &str = "vmm.pid";
-pub const CONSOLE_LOG: &str = "console.log";
 pub const VMM_LOG: &str = "vmm.log";
-/// One JSON line per connection the guest opened or was refused; never payloads.
-pub const NET_LOG: &str = "net.log";
-/// The agents' request journal, one JSON row per line, while it is kept (ADR 0025).
-pub const JOURNAL_FILE: &str = "journal.jsonl";
-/// Refusals, beside [`NET_LOG`] (the network writes it: `anclav_net::REFUSALS_FILE`).
-pub const NET_REFUSED_LOG: &str = "net-refused.log";
-/// The machine's days (`anclav_domain::Activity`), kept across its runs (ADR 0020).
-pub const ACTIVITY_FILE: &str = "activity.json";
 /// What a full log file moves to before a new one starts.
 pub const ROTATED_SUFFIX: &str = ".1";
 /// Locked by the machine's `anclav-vmm` for its whole life (see [`lock`]).
@@ -79,7 +72,7 @@ pub const GUEST_SSH_PORT: u32 = 22;
 /// ([`anclav_guest_protocol::VIEW_PORT`]).
 pub const VIEW_SOCKET: &str = "view.sock";
 /// Connecting here reaches the guest's sync server (its vsock port is the sync
-/// crate's); a project's sync state is kept beside it, in `sync-<name>.json`.
+/// crate's); a project's sync state is kept with the records ([`sync_state_file`]).
 pub const SYNC_SOCKET: &str = "sync.sock";
 /// Connecting here reaches the guest's port-forward listener
 /// ([`anclav_guest_protocol::PORT_FORWARD_PORT`], ADR 0023).
@@ -137,13 +130,11 @@ pub struct VmSpec {
     pub disks: Vec<DiskSpec>,
     /// The NIC's MAC address.
     pub mac: [u8; 6],
-    /// `MIDR_EL1` the vCPUs report. Required on macOS (local Apple Silicon); optional
-    /// on remote Linux KVM servers when custom device identity is disabled.
+    /// `MIDR_EL1` the vCPUs report: required on macOS, optional on Linux servers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub midr: Option<u64>,
-    /// Caps of the feature ID registers (ISAR0, ISAR1, PFR0, PFR1, MMFR1, MMFR2), so
-    /// the guest lists the model's features rather than the host's. Required on macOS;
-    /// optional on remote Linux KVM servers when custom device identity is disabled.
+    /// Caps of the feature ID registers (ISAR0, ISAR1, PFR0, PFR1, MMFR1, MMFR2), so the
+    /// guest lists the model's features, not the host's; required as `midr` is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id_caps: Option<[u64; 6]>,
     pub boot: BootMode,
@@ -174,6 +165,12 @@ pub struct VmSpec {
     /// Guest TCP ports pinned to auto-forward to `127.0.0.1` whenever they listen (ADR 0023).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pinned_ports: Vec<u16>,
+    #[serde(default, skip_serializing_if = "BootAccounts::is_empty")]
+    pub accounts: BootAccounts,
+    /// Where the machine's records go ([`records_dir`]); none: its run directory. Optional both
+    /// ways (an older VMM writes them where readers look): no [`CONTROL_VERSION`] change.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub records: Option<PathBuf>,
 }
 
 /// Whether the VMM reads the model APIs' requests, and where it keeps them.
@@ -273,6 +270,9 @@ pub enum NetworkEntrySpec {
     },
     UnixSocks5 {
         path: PathBuf,
+        /// The SSH server's own addresses, refused to the guest from the start.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        server: Vec<std::net::IpAddr>,
     },
     #[serde(rename = "wireguard")]
     WireGuard(Box<PublicWireGuard>),
@@ -293,6 +293,12 @@ pub struct NetworkSpec {
     /// Optional fail-closed first hop before `exit`; defaults to `Direct` (OFF).
     #[serde(default, skip_serializing_if = "NetworkEntrySpec::is_direct")]
     pub entry: NetworkEntrySpec,
+    /// The SSH exit reaches its server through the machine's server link
+    /// ([`server_link`]): its `ssh` connects to [`EXIT_LINK_SOCKET`] in the run
+    /// folder by this VMM's own pipe, never to the server's address. Set only
+    /// by a start here; nothing in it names a program or a path.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub exit_link: bool,
     /// Optional fail-closed lock on the observed exit IP or country.
     #[serde(default, skip_serializing_if = "ExitPin::is_off")]
     pub exit_pin: ExitPin,
@@ -316,79 +322,6 @@ pub struct BlockedName {
 
 fn default_log_keep_days() -> u32 {
     7
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Phase {
-    /// The VM runs; the agent has not reported yet.
-    Booting,
-    /// Provisioning applied the device; the guest powers off.
-    Applied,
-    /// Logins over SSH are accepted.
-    Ready,
-    Failed,
-    Stopping,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct VmStatus {
-    /// The [`CONTROL_VERSION`] of the VMM that writes it; 0 from one made before
-    /// it was written.
-    #[serde(default)]
-    pub version: u32,
-    pub phase: Phase,
-    pub pid: u32,
-    /// Milliseconds since the VMM process started, when the phase was reached.
-    pub phase_at_ms: u64,
-    pub applied_revision: Option<u32>,
-    /// Why the machine failed, in the log's English.
-    pub error: Option<String>,
-    /// The same as a code the app words.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub fault: Option<Fault>,
-    /// How the exit stands when it has a state of its own ("tunnel up", ...).
-    #[serde(default)]
-    pub network: Option<String>,
-    /// Why the exit does not work, while it does not: a code the app words
-    /// (`anclav_net::Why::code`).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub exit_why: Option<String>,
-    /// Which hop (`"entry"` or `"exit"`) failed when `exit_why` is set (ADR 0029).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub exit_hop: Option<String>,
-    /// Active exit pin mismatch while the network is paused fail-closed.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pin_mismatch: Option<PinMismatch>,
-    #[serde(default)]
-    pub projects: Vec<ProjectStatus>,
-    /// The browser's last reported state; none before it was ever asked for.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub browser: Option<BrowserState>,
-    /// It stopped itself after nothing in it was used for the idle policy's time.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub stopped_idle: bool,
-    /// How the install that runs stands; none when none runs.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub install: Option<InstallProgress>,
-    /// Times the guest gave memory back after the machine went unused (ADR
-    /// 0015), since it booted; 0 from a VMM made before it was counted.
-    #[serde(default, skip_serializing_if = "is_zero")]
-    pub memory_given_back: u32,
-    /// Detected and forwarded guest TCP servers (ADR 0023).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub ports: Vec<PortStatus>,
-    /// Live idle monitor snapshot for this running machine.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub idle: Option<IdleStatus>,
-}
-
-#[expect(
-    clippy::trivially_copy_pass_by_ref,
-    reason = "serde passes the field by reference"
-)]
-const fn is_zero(n: &u32) -> bool {
-    *n == 0
 }
 
 #[cfg(test)]

@@ -7,8 +7,8 @@ type CallFn = <T>(command: string, args?: Record<string, unknown>) => Promise<T>
 type SubscribeFn = <T>(event: string, listener: (payload: T) => void) => () => void
 
 type HostApiKeys =
-  | 'appSettings' | 'usage' | 'diskUse' | 'overview' | 'uiSettings' | 'setLanguage' | 'setKeybindings'
-  | 'setUiSize' | 'onUiSize' | 'setLogDays' | 'clearLogs' | 'setStripUploadMetadata' | 'setSshConfig'
+  | 'appSettings' | 'usage' | 'usageHistory' | 'setShownProfile' | 'diskUse' | 'overview' | 'uiSettings' | 'setLanguage' | 'setKeybindings'
+  | 'setUiSize' | 'onUiSize' | 'onLanguage' | 'setLogDays' | 'clearLogs' | 'setStripUploadMetadata' | 'setSshConfig'
   | 'setMcpEnabled' | 'listMcpClients' | 'installMcpClient' | 'uninstallMcpClient' | 'runDoctor'
   | 'importImage' | 'importImageFrom' | 'removeOldImages' | 'setRemoveOldImages'
   | 'harnessCacheStatus' | 'clearHarnessCache' | 'setIdle' | 'setUpdateHarnesses'
@@ -19,12 +19,14 @@ type HostApiKeys =
   | 'onSecretsMove' | 'onProfiles' | 'onFolders' | 'onMachineError' | 'onProjects' | 'onPorts'
   | 'onHarnesses' | 'onConnections' | 'onMachineEvents' | 'onExitReach' | 'onBrowserState'
   | 'onBrowserPage' | 'onBrowserPoppedOut' | 'onBrowserDock' | 'onTerminalSettings'
-  | 'onTerminalMoved' | 'onTerminalEnded' | 'onClosePane' | 'onSwipePhase'
+  | 'onTerminalMoved' | 'onTerminalEnded' | 'onClosePane' | 'onMenuAction' | 'onSwipePhase'
 
 export function coreHostApi(call: CallFn, subscribe: SubscribeFn): Pick<CoreApi, HostApiKeys> {
   return {
     appSettings: () => call('app_settings'),
     usage: () => call('usage'),
+    usageHistory: id => call('usage_history', { id }),
+    setShownProfile: id => call('set_shown_profile', { id }),
     diskUse: id => call('disk_use', { id }),
     overview: from => call('overview', { from }),
     uiSettings: () => call('ui_settings'),
@@ -32,6 +34,7 @@ export function coreHostApi(call: CallFn, subscribe: SubscribeFn): Pick<CoreApi,
     setKeybindings: keybindings => call('set_keybindings', { keybindings }),
     setUiSize: uiSize => call('set_ui_size', { uiSize }),
     onUiSize: listener => subscribe<number>('ui-size', listener),
+    onLanguage: listener => subscribe<null>('language', () => listener()),
     setLogDays: days => call('set_log_days', { days }),
     clearLogs: () => call('clear_logs'),
     setStripUploadMetadata: on => call('set_strip_upload_metadata', { on }),
@@ -87,6 +90,7 @@ export function coreHostApi(call: CallFn, subscribe: SubscribeFn): Pick<CoreApi,
     onTerminalMoved: listener => subscribe('terminal-moved', listener),
     onTerminalEnded: listener => subscribe('terminal-ended', listener),
     onClosePane: listener => subscribe('close-pane', listener),
+    onMenuAction: listener => subscribe('menu-action', listener),
     onSwipePhase: listener => subscribe('swipe-phase', listener),
   }
 }

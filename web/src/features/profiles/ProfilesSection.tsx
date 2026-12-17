@@ -87,7 +87,7 @@ function useProfilesContextMenu(
       const folder = actions.folders.find(f => f.id === folderId)
       return folder ? [
         { label: t('Rename'), run: () => actions.onEditFolder(folder) },
-        { label: t('Delete…'), danger: true, run: () => actions.onDeleteFolder(folder) },
+        { label: t('Delete…'), danger: true, run: () => actions.onDeleteFolder(folder), hint: t('Removes the folder only; its profiles stay, under All') },
       ] : null
     }
     const rowEl = target?.closest<HTMLElement>('[data-profile-id]')
@@ -96,13 +96,16 @@ function useProfilesContextMenu(
     const stopped = isProfileDeletable(profile)
     const cloneable = isProfileCloneable(profile)
     return [
-      ...(actions.onSelectMultiple ? [{ label: t('Select'), run: () => actions.onSelectMultiple?.(profile.id) }] : []),
+      ...(actions.onSelectMultiple ? [{
+        label: t('Select'), run: () => actions.onSelectMultiple?.(profile.id), hint: t('Pick several profiles to act on them together'),
+      }] : []),
       { label: actions.pinned.has(profile.id) ? t('Unpin') : t('Pin'), run: () => actions.onTogglePin(profile.id) },
       { label: t('Rename…'), run: () => actions.onRenameProfile(profile) },
       ...(actions.onCloneProfile ? [{
         label: cloneMenuLabel(profile),
         disabled: !cloneable,
         run: () => actions.onCloneProfile?.(profile),
+        hint: t('A copy with a new identity; saved passwords and keys are not copied'),
       }] : []),
       ...moveToFolderContextItems(
         profile,
@@ -116,6 +119,7 @@ function useProfilesContextMenu(
         danger: true,
         disabled: !stopped,
         run: () => actions.onDeleteProfile(profile),
+        hint: t('Removes its machine and disk for good; project folders on this computer stay'),
       },
     ]
   })

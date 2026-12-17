@@ -45,11 +45,7 @@ pub struct FolderId(String);
 impl FolderId {
     /// Draws a fresh random id from `rng`.
     pub fn generate(rng: &mut impl Rng) -> Self {
-        const HEX: &[u8; 16] = b"0123456789abcdef";
-        let s: String = (0..FOLDER_ID_LEN)
-            .map(|_| char::from(HEX[rng.random_range(0..HEX.len())]))
-            .collect();
-        Self(s)
+        Self(crate::hex_util::random_hex(rng, FOLDER_ID_LEN))
     }
 
     #[must_use]
@@ -62,10 +58,7 @@ impl TryFrom<String> for FolderId {
     type Error = FolderError;
 
     fn try_from(s: String) -> Result<Self, FolderError> {
-        let hex = s
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
-        if s.len() == FOLDER_ID_LEN && hex {
+        if s.len() == FOLDER_ID_LEN && crate::hex_util::is_lower_hex(&s) {
             Ok(Self(s))
         } else {
             Err(FolderError::Id)

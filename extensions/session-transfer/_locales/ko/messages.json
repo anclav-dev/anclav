@@ -20,6 +20,9 @@
   "statusReloadNeeded": {
     "message": "새로고침 필요"
   },
+  "statusUpdating": {
+    "message": "업데이트 중..."
+  },
   "refreshButton": {
     "message": "새로고침"
   },
@@ -214,5 +217,8 @@
   },
   "errUnknownAction": {
     "message": "알 수 없는 작업입니다."
+  },
+  "updatingExtension": {
+    "message": "새 버전으로 업데이트하는 중입니다. 잠시 후 anclav를 다시 여세요."
   }
 }

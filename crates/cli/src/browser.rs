@@ -1,8 +1,8 @@
 //! `anclav browser <id> [--url <page>] [--check] [--close]`: the profile's
 //! browser in its running machine (ADR 0009). The app shows its screen; here it
 //! is started, given a page (or its check page), or closed, and its state is
-//! waited for. `anclav browser cookies import|export|clear`: its data, with the
-//! browser closed (ADR 0013). `anclav browser fonts windows|macos`: the fonts
+//! waited for. `anclav browser tabs <id>`: its open tabs. `anclav browser
+//! cookies import|export|clear`: its data, with the browser closed (ADR 0013). `anclav browser fonts windows|macos`: the fonts
 //! of a Windows or macOS persona, taken from the person's own.
 
 use std::path::PathBuf;
@@ -59,6 +59,9 @@ enum BrowserCmd {
         #[arg(long, conflicts_with = "from")]
         status: bool,
     },
+    /// The browser's open tabs as JSON: titles, addresses, the icons it
+    /// shows, which is shown and which sleep (none while it is closed).
+    Tabs { id: String },
     #[command(flatten)]
     Ctl(ctl::CtlCmd),
 }
@@ -114,6 +117,11 @@ pub fn run(ctx: &Ctx, a: BrowserArgs) -> Result<()> {
         Some(BrowserCmd::Cookies { cmd }) => return cookies(&svc, cmd),
         Some(BrowserCmd::Fonts { system, from, status }) => return fonts(ctx, system, from, status),
         Some(BrowserCmd::Ctl(cmd)) => return ctl::run(ctx, cmd),
+        Some(BrowserCmd::Tabs { id }) => {
+            let tabs = svc.tabs(&ProfileId::try_from(id.as_str())?)?;
+            println!("{}", serde_json::to_string_pretty(&tabs)?);
+            return Ok(());
+        }
         None => {}
     }
     let id = ProfileId::try_from(a.id.unwrap_or_default().as_str())?;
@@ -135,7 +143,7 @@ pub fn run(ctx: &Ctx, a: BrowserArgs) -> Result<()> {
                 println!("browser running");
                 return Ok(());
             }
-            Some(BrowserStatus::Stopped) if !want_running => {
+            Some(BrowserStatus::Stopped { .. }) if !want_running => {
                 println!("browser closed");
                 return Ok(());
             }
@@ -234,6 +242,16 @@ fn cookies(svc: &Service<'_>, cmd: CookiesCmd) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tabs_is_a_command_of_its_own() {
+        let cli =
+            <crate::Cli as clap::Parser>::try_parse_from(["anclav", "browser", "tabs", "work"]).unwrap();
+        assert!(matches!(
+            cli.cmd,
+            crate::Cmd::Browser(BrowserArgs { cmd: Some(BrowserCmd::Tabs { ref id }), .. }) if id == "work"
+        ));
+    }
 
     #[test]
     fn kinds_parse_and_all_is_every_kind() {

@@ -235,3 +235,120 @@ fn detects_clients_via_app_bundles_and_fixed_bins() {
     assert!(!after.iter().find(|c| c.id == "claude_desktop").unwrap().detected);
     assert!(!after.iter().find(|c| c.id == "opencode").unwrap().detected);
 }
+
+fn core_with_cli(tmp: &Path, cli: PathBuf) -> crate::core::Core {
+    let layout = Layout::new(tmp.join("data"));
+    let vault = anclav_store_fs::Vault::for_tests(&layout, anclav_store_fs::ProgramDirs::only(Vec::new()));
+    crate::core::Core::new(layout, vault, PathBuf::new(), cli)
+}
+
+#[test]
+fn install_refuses_a_temporary_cli_and_writes_nothing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let roots = test_roots(tmp.path());
+    let translocated =
+        PathBuf::from("/private/var/folders/xx/yy/T/AppTranslocation/1/d/anclav.app/Contents/MacOS/anclav");
+    let core = core_with_cli(tmp.path(), translocated);
+    let err = install_for(&core, &roots, "claude_code").unwrap_err();
+    assert_eq!(err.code, Code::ExternalApp);
+    assert_eq!(err.params.get("why").map(String::as_str), Some("appTranslocated"));
+    assert!(!roots.home.join(".claude.json").exists());
+    assert!(!core.settings().unwrap().mcp_enabled);
+
+    let mut core = core_with_cli(tmp.path(), tmp.path().join("cli"));
+    fs::write(&core.cli, "").unwrap();
+    core.temporary = Some(crate::core::TemporaryPlace::AppImage(
+        anclav_store_fs::TemporaryCause::SharedFolder,
+    ));
+    let err = install_for(&core, &roots, "cursor").unwrap_err();
+    assert_eq!(err.params.get("why").map(String::as_str), Some("appImageShared"));
+    assert!(!roots.home.join(".cursor/mcp.json").exists());
+    core.temporary = None;
+    install_for(&core, &roots, "cursor").unwrap();
+    assert!(core.settings().unwrap().mcp_enabled);
+}
+
+#[test]
+fn a_large_claude_code_config_installs() {
+    let tmp = tempfile::tempdir().unwrap();
+    let roots = test_roots(tmp.path());
+    let history = "x".repeat(2 * 1024 * 1024);
+    let path = roots.home.join(".claude.json");
+    fs::write(
+        &path,
+        json!({ "projects": { "/p": { "history": history } } }).to_string(),
+    )
+    .unwrap();
+    install_in(&roots, "claude_code", "/usr/local/bin/anclav").unwrap();
+    let root: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(root["mcpServers"]["anclav"]["command"], "/usr/local/bin/anclav");
+    assert_eq!(
+        root["projects"]["/p"]["history"].as_str().map(str::len),
+        Some(2 * 1024 * 1024)
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_symlinked_config_stays_a_link_and_its_target_gets_the_entry() {
+    let tmp = tempfile::tempdir().unwrap();
+    let roots = test_roots(tmp.path());
+    let dotfiles = roots.home.join("dotfiles/cursor-mcp.json");
+    fs::create_dir_all(dotfiles.parent().unwrap()).unwrap();
+    fs::write(&dotfiles, r#"{"mcpServers":{"other":{"command":"x"}}}"#).unwrap();
+    fs::create_dir_all(roots.home.join(".cursor")).unwrap();
+    let link = roots.home.join(".cursor/mcp.json");
+    symlink(&dotfiles, &link).unwrap();
+
+    install_in(&roots, "cursor", "/usr/local/bin/anclav").unwrap();
+    assert!(fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
+    let root: Value = serde_json::from_str(&fs::read_to_string(&dotfiles).unwrap()).unwrap();
+    assert_eq!(root["mcpServers"]["anclav"]["command"], "/usr/local/bin/anclav");
+    assert_eq!(root["mcpServers"]["other"]["command"], "x");
+    assert!(
+        list_in(&roots)
+            .iter()
+            .find(|c| c.id == "cursor")
+            .unwrap()
+            .installed
+    );
+}
+
+#[test]
+fn refresh_repoints_only_installed_entries_and_keeps_their_other_fields() {
+    let tmp = tempfile::tempdir().unwrap();
+    let roots = test_roots(tmp.path());
+    let stale = "/tmp/.mount_anclavAbC/usr/bin/anclav";
+    install_in(&roots, "claude_code", stale).unwrap();
+    install_in(&roots, "opencode", stale).unwrap();
+    let claude = roots.home.join(".claude.json");
+    let mut root: Value = serde_json::from_str(&fs::read_to_string(&claude).unwrap()).unwrap();
+    root["mcpServers"]["anclav"]["env"] = json!({ "K": "v" });
+    fs::write(&claude, root.to_string()).unwrap();
+
+    let lasting = PathBuf::from("/home/me/.local/share/anclav/cli");
+    let fix = |command: &Path| crate::integrations::fix_for(command, Some(&lasting));
+    assert!(refresh_in(&roots.home, &fix).changed);
+    assert!(
+        !refresh_in(&roots.home, &fix).changed,
+        "nothing stale left: nothing written"
+    );
+    let root: Value = serde_json::from_str(&fs::read_to_string(&claude).unwrap()).unwrap();
+    assert_eq!(
+        root["mcpServers"]["anclav"]["command"],
+        "/home/me/.local/share/anclav/cli"
+    );
+    assert_eq!(root["mcpServers"]["anclav"]["env"]["K"], "v");
+    assert_eq!(root["mcpServers"]["anclav"]["args"], json!(["mcp"]));
+    let opencode: Value =
+        serde_json::from_str(&fs::read_to_string(roots.home.join(".config/opencode/opencode.json")).unwrap())
+            .unwrap();
+    assert_eq!(
+        opencode["mcp"]["anclav"]["command"],
+        json!(["/home/me/.local/share/anclav/cli", "mcp"])
+    );
+    assert!(
+        !roots.home.join(".cursor/mcp.json").exists(),
+        "not installed: untouched"
+    );
+}

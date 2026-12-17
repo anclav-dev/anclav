@@ -145,6 +145,7 @@ mod tests {
         let guard = anclav_domain::FolderGuard {
             home: "/Users/me".into(),
             data_dir: "/Users/me/Library/Application Support/Anclav".into(),
+            personal: Vec::new(),
         };
         let options = ProjectOptions {
             name: Some("app"),
@@ -200,6 +201,7 @@ mod tests {
         let guard = anclav_domain::FolderGuard {
             home: home.clone(),
             data_dir: home.join("Library/Application Support/Anclav"),
+            personal: Vec::new(),
         };
         let options = ProjectOptions {
             name: Some("app"),

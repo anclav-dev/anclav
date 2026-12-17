@@ -59,10 +59,11 @@ const SEVERE_MEM: HostPressure = {
   memory: 'severe',
   cpu: 'none',
   disk: 'none',
+  memoryShare: { cause: 'mixed', machinesPercent: 46 },
   heaviestProfiles: [
-    { id: 'alpha', name: 'Alpha\u202EWorker', memoryBytes: 3_600_000_000, cpuPercent: 84.4 },
+    { id: 'alpha', name: 'Alpha\u202EWorker', memoryBytes: Math.round(3.6 * 1024 ** 3), cpuPercent: 84.4 },
     { id: 'beta', name: 'Beta Build', memoryBytes: 2_100_000_000, cpuPercent: 22.1 },
-    { id: 'gamma', name: 'Gamma Box', memoryBytes: 1_200_000_000 },
+    { id: 'gamma', name: 'Gamma Box', memoryBytes: Math.round(1.2 * 1024 ** 3) },
     { id: 'delta', name: 'Delta Ignored', memoryBytes: 500_000_000, cpuPercent: 5 },
   ],
   severeSince: { memory: 1_700_000_000_000 },
@@ -246,14 +247,14 @@ describe('SidebarHostPressure (expanded sidebar)', () => {
     renderUi(h(SidebarHostPressure, { onSelectProfile: id => { selected.push(id) } }))
 
     await userClick(screen.getByRole('button', { name: 'High memory usage' }))
-    await waitFor(() => assert.ok(screen.getByText(/running low on memory/)))
+    await waitFor(() => assert.ok(screen.getByText(/Memory is taken both by anclav machines \(46% of it\)/)))
 
     const alphaBtn = screen.getByRole('button', { name: /Alpha/ })
     assert.ok(!alphaBtn.textContent?.includes('\u202E'), 'VisibleText must strip bidi controls')
     assert.ok(screen.getByText('Beta Build'))
     assert.ok(screen.getByText('Gamma Box'))
     assert.equal(screen.queryByText('Delta Ignored'), null, 'caps list at top 3 heaviest profiles')
-    assert.ok(screen.getByText('3.6 GB · 84%'))
+    assert.ok(screen.getByText('3.6 GB of memory · processor 84%'))
 
     const stopButtons = screen.getAllByRole('button', { name: 'Stop' })
     assert.equal(stopButtons.length, 3)

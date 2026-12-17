@@ -1,4 +1,4 @@
-//! Built-in `anclav-tab-sleeper` `WebExtension` and Chrome Memory Saver-style
+//! Built-in tab sleeper `WebExtension` and Chrome Memory Saver-style
 //! browser chrome CSS for discarding inactive background tabs (ADR 0033).
 //!
 //! Strictly background-only (`permissions: ["tabs", "alarms"]`): zero
@@ -6,7 +6,17 @@
 //! web pages observe no injected DOM, scripts, or extension fingerprint.
 
 /// Subdirectory under the profile user's home holding the generated extension.
-pub const TAB_SLEEPER_REL_DIR: &str = ".local/share/anclav/tab-sleeper";
+/// Like everything in the machine, named after nothing of ours.
+pub const TAB_SLEEPER_REL_DIR: &str = ".local/share/tab-sleeper";
+
+/// Where earlier versions put it, under a folder named after this project: its
+/// files ([`TAB_SLEEPER_FILES`]) and the folders, when then empty, are removed.
+/// Only for code outside the machine (a server's browser): the guest agent must
+/// carry no name of ours and finds that folder by its manifest instead.
+pub const LEGACY_TAB_SLEEPER_REL_DIR: &str = ".local/share/anclav/tab-sleeper";
+
+/// The files the extension's folder holds.
+pub const TAB_SLEEPER_FILES: [&str; 2] = ["manifest.json", "background.js"];
 
 /// Firefox `user.js` preference enabling `chrome/userChrome.css` for discarded-tab styling.
 pub const TAB_SLEEPER_USER_CHROME_PREF: &str =
@@ -30,11 +40,11 @@ pub const DISCARDED_TAB_USER_CHROME_CSS: &str = r#"/* Chrome Memory Saver cue fo
 
 const MANIFEST_JSON: &str = r#"{
   "manifest_version": 2,
-  "name": "anclav tab sleeper",
+  "name": "Tab sleeper",
   "version": "1.0.0",
   "browser_specific_settings": {
     "gecko": {
-      "id": "tab-sleeper@anclav.local"
+      "id": "tab-sleeper@localhost"
     }
   },
   "permissions": ["tabs", "alarms"],
@@ -44,7 +54,7 @@ const MANIFEST_JSON: &str = r#"{
 }
 "#;
 
-/// Returns the Manifest V2 JSON for `anclav-tab-sleeper` (background-only).
+/// Returns the tab sleeper's Manifest V2 JSON (background-only).
 pub const fn tab_sleeper_manifest_json() -> &'static str {
     MANIFEST_JSON
 }
@@ -55,7 +65,7 @@ pub fn tab_sleeper_background_js(discard_minutes: u32) -> String {
     format!(
         r#""use strict";
 const DISCARD_MS = {discard_minutes} * 60 * 1000;
-const ALARM_NAME = "anclav-tab-sleeper-sweep";
+const ALARM_NAME = "tab-sleeper-sweep";
 const INTERNAL = ["about:", "moz-extension:", "chrome:", "resource:"];
 const lastActive = new Map();
 
@@ -125,11 +135,11 @@ mod tests {
     fn manifest_is_valid_mv2_background_only_without_host_or_content_scripts() {
         let val: serde_json::Value = serde_json::from_str(tab_sleeper_manifest_json()).unwrap();
         assert_eq!(val["manifest_version"], 2);
-        assert_eq!(val["name"], "anclav tab sleeper");
+        assert_eq!(val["name"], "Tab sleeper");
         assert_eq!(val["version"], "1.0.0");
         assert_eq!(
             val["browser_specific_settings"]["gecko"]["id"],
-            "tab-sleeper@anclav.local"
+            "tab-sleeper@localhost"
         );
         assert_eq!(val["background"]["scripts"], serde_json::json!(["background.js"]));
         assert_eq!(val["permissions"], serde_json::json!(["tabs", "alarms"]));
@@ -185,6 +195,23 @@ mod tests {
             TAB_SLEEPER_USER_CHROME_PREF,
             "user_pref(\"toolkit.legacyUserProfileCustomizations.stylesheets\", true);\n"
         );
-        assert_eq!(TAB_SLEEPER_REL_DIR, ".local/share/anclav/tab-sleeper");
+        assert_eq!(TAB_SLEEPER_REL_DIR, ".local/share/tab-sleeper");
+    }
+
+    #[test]
+    fn nothing_the_guest_gets_is_named_after_this_project() {
+        let shown = [
+            TAB_SLEEPER_REL_DIR.to_owned(),
+            tab_sleeper_manifest_json().to_owned(),
+            tab_sleeper_background_js(15),
+            DISCARDED_TAB_USER_CHROME_CSS.to_owned(),
+        ];
+        for text in shown {
+            let lower = text.to_lowercase();
+            // `nclave` also covers `enclave` and the former project name.
+            for name in ["anclav", "nclave"] {
+                assert!(!lower.contains(name), "{name} in {text}");
+            }
+        }
     }
 }

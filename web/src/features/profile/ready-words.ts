@@ -16,6 +16,16 @@ export function readyTone(report: ReadyCheckView | null, checking: boolean): Dot
   }
 }
 
+/** What the ready check's dot means. */
+export function readyToneHint(tone: DotTone): string {
+  switch (tone) {
+    case 'ok': return t('Passed: the machine is isolated and agents reach what they need')
+    case 'attention': return t('Passed with warnings: open it to see them')
+    case 'broken': return t('Problems found: open it to see what to fix')
+    default: return t('Not checked yet')
+  }
+}
+
 function statusWord(status: ReadyCheckView['status']): string {
   switch (status) {
     case 'ready': return t('Ready')

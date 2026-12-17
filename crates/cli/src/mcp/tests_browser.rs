@@ -131,6 +131,46 @@ fn browser_inspect_target_uses_live_status_for_remote_profiles() {
 }
 
 #[test]
+fn open_never_starts_a_browser_on_a_direct_vps_server() {
+    use anclav_app::NewProfileOptions;
+    use anclav_domain::{Location, ServerId, ServerMode};
+
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = Ctx::for_tests(dir.path());
+    enable_mcp(&ctx);
+    let mut rng = StdRng::seed_from_u64(108);
+    let svc = ctx.profile_service();
+    let direct = svc
+        .create_in_folder_with_options(
+            "DirectAgent",
+            svc.draw(&mut rng),
+            svc.new_resources(),
+            Location::Server(ServerId::try_from("0123456789abcdef").unwrap()),
+            None,
+            NewProfileOptions {
+                runtime_mode: ServerMode::DirectHost,
+                ..NewProfileOptions::default()
+            },
+        )
+        .unwrap();
+    let browser = BrowserService::new(&ctx.profiles, &ctx.runtime, &ctx.images);
+    browser
+        .change(&direct.id, BrowserChange::AgentControl(true), &mut rng)
+        .unwrap();
+
+    // Refused before the server is asked anything: no browser starts there.
+    let (msg, is_err) = call_tool(
+        &ctx,
+        1,
+        "browser",
+        &json!({ "action": "open", "id": direct.id.as_str(), "url": "https://agent.example/" }),
+    );
+    assert!(is_err, "{msg}");
+    assert!(msg.as_str().unwrap().contains("Direct VPS"), "{msg}");
+    assert!(!ctx.secrets_prepared(), "the server was never reached");
+}
+
+#[test]
 fn mcp_profiles_create_rejects_encrypted_with_direct_mode() {
     let dir = tempfile::tempdir().unwrap();
     let ctx = Ctx::for_tests(dir.path());

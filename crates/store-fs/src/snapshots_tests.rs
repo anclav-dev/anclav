@@ -314,17 +314,19 @@ fn purge_stale_temp_dirs_scrubs_restore_and_conditional_pre_restore_backups() {
     fs::create_dir_all(&profile_dir).unwrap();
     let snapshots = FsSnapshots::new(layout);
 
-    // Without a live disk, `.restore-*` is removed but `.pre-restore-backup-*` is preserved.
+    // A restore cut short between its renames: no live disk, the old one
+    // aside. It goes back in place; the partial copy goes.
     let stale_restore = profile_dir.join(".restore-s1-dead");
     let backup = profile_dir.join(".pre-restore-backup-beef");
     fs::write(&stale_restore, b"partial-restore").unwrap();
     fs::write(&backup, b"only-live-copy").unwrap();
     snapshots.purge_stale_temp_dirs(&id).unwrap();
     assert!(!stale_restore.exists());
-    assert!(backup.exists(), "must keep backup when live disk is missing");
+    assert!(!backup.exists());
+    assert_eq!(fs::read(profile_dir.join(DISK_FILE)).unwrap(), b"only-live-copy");
 
-    // Once a live disk exists, `.pre-restore-backup-*` is also scrubbed.
-    fs::write(profile_dir.join(DISK_FILE), b"live-disk").unwrap();
+    // With a live disk, a `.pre-restore-backup-*` is only a leftover.
+    fs::write(&backup, b"older").unwrap();
     let stale_restore_dir = profile_dir.join(".restore-s2-cafe");
     fs::create_dir_all(&stale_restore_dir).unwrap();
     snapshots.purge_stale_temp_dirs(&id).unwrap();
@@ -354,4 +356,38 @@ fn cow_clone_file_preserves_sparse_holes() {
         "sparse clone unexpectedly allocated {} bytes",
         meta.blocks() * 512
     );
+}
+
+#[test]
+fn a_start_after_a_restore_cut_short_boots_the_old_disk_not_a_fresh_one() {
+    use anclav_app::{BaseImage, MachineDisks};
+
+    let dir = tempfile::tempdir().unwrap();
+    let layout = Layout::new(dir.path());
+    let id = profile_id("restore-crash");
+    let profile_dir = layout.profile(&id);
+    fs::create_dir_all(&profile_dir).unwrap();
+    fs::write(
+        profile_dir.join(".pre-restore-backup-1-2-3"),
+        b"the person's disk",
+    )
+    .unwrap();
+    fs::write(profile_dir.join(".restore-s1-1-2-3"), b"half a snapshot").unwrap();
+    let image_dir = dir.path().join("image");
+    fs::create_dir_all(&image_dir).unwrap();
+    fs::write(image_dir.join("rootfs.raw"), b"a fresh image").unwrap();
+    let image = BaseImage {
+        id: "img".into(),
+        rootfs: image_dir.join("rootfs.raw"),
+        kernel: std::path::PathBuf::new(),
+        initrd: std::path::PathBuf::new(),
+        kernel_release: String::new(),
+        base_fs_uuid: String::new(),
+        system_layer: None,
+        browser_layer: None,
+        guest_protocol: None,
+    };
+    let disk = crate::FsDisks::new(layout).ensure(&id, &image, 1).unwrap();
+    let kept = fs::read(&disk).unwrap();
+    assert!(kept.starts_with(b"the person's disk"), "a fresh disk was made");
 }

@@ -5,13 +5,15 @@
 use std::fs;
 use std::io::{self, BufReader, BufWriter, Read, Write};
 use std::path::Path;
+use std::sync::mpsc::RecvTimeoutError;
+use std::time::Duration;
 
 use crate::fsops::{Refusal, Root, remove_leftovers};
 use crate::ignore::Ignore;
-use crate::scan::{Rules, Scanner};
+use crate::scan::{Folder, Rules, Scanner};
 use crate::transfer::{Arriving, HashingWriter, receive_file, send_file};
 use crate::tree::{Entry, Hash, Tree};
-use crate::watch::Watch;
+use crate::watch::{POLL_INSTEAD, Watch};
 use crate::wire::{PROTOCOL, Reply, Request, WireError, recv, send};
 
 /// The folder that holds the projects, under the user's home.
@@ -72,7 +74,11 @@ pub fn serve_with_ready(
     send(&mut w, &Reply::Hello { protocol: PROTOCOL })?;
     w.flush()?;
     if watch {
-        let watch = Watch::new(&dir).map_err(io::Error::other)?;
+        let Ok(watch) = Watch::new(&dir, &ignore) else {
+            // No watch (the system's limit is reached): a full read now and then,
+            // so the sync carries on instead of ending its notices.
+            return poll_instead(r, &mut w, POLL_INSTEAD);
+        };
         let stopper = watch.stopper();
         std::thread::scope(|s| {
             // The host closing the stream ends the watch.
@@ -102,6 +108,22 @@ pub fn serve_with_ready(
             w.flush()?;
         }
     }
+}
+
+/// Asks the host for a full read `every` while it keeps the stream open.
+fn poll_instead(mut r: impl Read + Send, w: &mut impl Write, every: Duration) -> Result<(), WireError> {
+    let (closed_tx, closed) = std::sync::mpsc::channel::<()>();
+    std::thread::scope(|s| {
+        s.spawn(move || {
+            let _ = io::copy(&mut r, &mut io::sink());
+            let _ = closed_tx.send(());
+        });
+        while let Err(RecvTimeoutError::Timeout) = closed.recv_timeout(every) {
+            send(w, &Reply::Changed { paths: None })?;
+            w.flush()?;
+        }
+        Ok(())
+    })
 }
 
 fn fail(w: &mut impl Write, message: &str) -> Result<(), WireError> {
@@ -137,6 +159,12 @@ impl Side {
     }
 
     fn scan(&mut self, paths: Option<&[String]>) -> Reply {
+        // Another folder at the project's path inside the machine (cloned again,
+        // moved away and made anew) is the project now: the host gets it whole.
+        if self.scanner.look() == Folder::Other {
+            self.scanner.expect_folder(None);
+            self.scanned = false;
+        }
         let changed = match paths {
             Some(p) if self.scanned => self.scanner.rescan(p),
             _ => self.scanner.scan(),
@@ -282,5 +310,29 @@ impl Side {
             let got = hashing.finish();
             Ok((got, got == hash))
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::net::UnixStream;
+
+    use super::*;
+
+    #[test]
+    fn without_a_watch_the_guest_asks_for_full_reads_until_the_host_closes() {
+        let (host, guest) = UnixStream::pair().unwrap();
+        let reader = guest.try_clone().unwrap();
+        let polling = std::thread::spawn(move || {
+            let mut out = guest;
+            poll_instead(reader, &mut out, Duration::from_millis(20))
+        });
+        let mut from_guest = BufReader::new(host.try_clone().unwrap());
+        for _ in 0..3 {
+            let reply: Reply = recv(&mut from_guest).unwrap();
+            assert_eq!(reply, Reply::Changed { paths: None });
+        }
+        host.shutdown(std::net::Shutdown::Write).unwrap();
+        polling.join().unwrap().unwrap();
     }
 }

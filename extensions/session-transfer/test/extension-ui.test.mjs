@@ -14,8 +14,8 @@ const require = createRequire(import.meta.url);
 const { ICON_SPECS } = require('../popup-icons.js');
 
 const EXPECTED_LOCALES = ['en', 'ru', 'es', 'zh_CN', 'ja', 'ko'];
-const ALLOWED_PERMISSIONS = ['cookies', 'nativeMessaging', 'storage', 'tabs', 'webNavigation'];
-const EXTENSION_JS_FILES = ['helpers.js', 'background.js', 'popup-icons.js', 'popup-ui.js', 'popup.js'];
+const ALLOWED_PERMISSIONS = ['alarms', 'cookies', 'nativeMessaging', 'storage', 'tabs', 'webNavigation'];
+const EXTENSION_JS_FILES = ['psl.js', 'helpers.js', 'chain.js', 'update.js', 'background.js', 'popup-icons.js', 'popup-ui.js', 'popup.js'];
 const PINNED_CHROME_EXTENSION_ID = 'cldmgddemipohbgefdbgjdemdgcoedcc';
 
 function chromeExtensionIdFromKey(base64Der) {

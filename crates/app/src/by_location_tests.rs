@@ -104,6 +104,7 @@ fn projects_and_browser_install_work_on_a_server_profile_with_guard_and_overlap_
     let guard = anclav_domain::FolderGuard {
         home: "/Users/me".into(),
         data_dir: "/Users/me/.anclav".into(),
+        personal: Vec::new(),
     };
     let options = || crate::profiles::ProjectOptions {
         name: None,

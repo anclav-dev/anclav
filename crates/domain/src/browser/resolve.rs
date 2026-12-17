@@ -275,8 +275,8 @@ impl BrowserPersona {
         for addon in self.addons() {
             if addon.enabled {
                 dirs.push(format!(
-                    "/home/{}/{BROWSER_ADDONS_DIR}/{}",
-                    device.user.as_str(),
+                    "{}/{BROWSER_ADDONS_DIR}/{}",
+                    device.user.home(),
                     addon.id.as_str()
                 ));
             }

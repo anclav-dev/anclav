@@ -28,6 +28,22 @@ impl<'a, S: ProfileStore> Locked<'a, S> {
         })
     }
 
+    /// Holds the profile's lock when no one holds it, without waiting; `None`
+    /// while someone does.
+    pub(crate) fn try_take(store: &'a S, id: &'a ProfileId) -> Result<Option<Self>, AppError> {
+        let lock = store.try_lock(id).step("lock the profile")?;
+        Ok(lock.map(|lock| Self {
+            store,
+            id,
+            _lock: lock,
+        }))
+    }
+
+    /// The profile whose lock this is.
+    pub(crate) fn id(&self) -> &'a ProfileId {
+        self.id
+    }
+
     /// The stored profile, as no one changes it while this is held.
     pub(crate) fn load(&self) -> Result<Profile, AppError> {
         load(self.store, self.id)
@@ -47,6 +63,24 @@ impl<'a, S: ProfileStore> Locked<'a, S> {
         }
         Ok((profile, out))
     }
+
+    /// As [`Self::update`], for a change that also writes the profile's vault item
+    /// through [`VaultWrites`]: when the change fails or the profile is not saved,
+    /// the item is put back as it was while this lock is held, so the old profile
+    /// is never paired with the new secrets and no other writer of the item (a
+    /// provider's key, another exit) comes between the write and its undo.
+    pub(crate) fn update_with_vault<T, V: SecretVault>(
+        &self,
+        vault: &V,
+        change: impl FnOnce(&mut Profile, &mut VaultWrites<'_, V>) -> Result<T, AppError>,
+    ) -> Result<(Profile, T), AppError> {
+        let mut writes = VaultWrites { vault, before: None };
+        let done = self.update(|profile| change(profile, &mut writes));
+        if done.is_err() {
+            writes.undo();
+        }
+        done
+    }
 }
 
 /// Changes the stored profile `id` under its lock ([`Locked::update`]). Two
@@ -59,6 +93,51 @@ pub(crate) fn update<T>(
     change: impl FnOnce(&mut Profile) -> Result<T, AppError>,
 ) -> Result<(Profile, T), AppError> {
     Locked::take(store, id)?.update(change)
+}
+
+/// [`Locked::update_with_vault`] on profile `id`.
+pub(crate) fn update_with_vault<T, V: SecretVault>(
+    store: &impl ProfileStore,
+    vault: &V,
+    id: &ProfileId,
+    change: impl FnOnce(&mut Profile, &mut VaultWrites<'_, V>) -> Result<T, AppError>,
+) -> Result<(Profile, T), AppError> {
+    Locked::take(store, id)?.update_with_vault(vault, change)
+}
+
+/// The vault writes of one [`Locked::update_with_vault`] change, remembered so they can be
+/// put back.
+pub(crate) struct VaultWrites<'a, V> {
+    vault: &'a V,
+    before: Option<(VaultId, ProfileSecrets)>,
+}
+
+impl<V: SecretVault> VaultWrites<'_, V> {
+    /// What the vault keeps under `key`.
+    pub(crate) fn get(&self, key: &VaultId) -> Result<ProfileSecrets, AppError> {
+        self.vault.get(key).step("read the profile's secrets")
+    }
+
+    /// Keeps `next` under `key`; `before` is what it held, put back on undo.
+    pub(crate) fn set(
+        &mut self,
+        key: &VaultId,
+        before: ProfileSecrets,
+        next: &ProfileSecrets,
+        step: &'static str,
+    ) -> Result<(), AppError> {
+        self.vault.set(key, next).step(step)?;
+        if self.before.is_none() {
+            self.before = Some((key.clone(), before));
+        }
+        Ok(())
+    }
+
+    fn undo(self) {
+        if let Some((key, before)) = self.before {
+            let _ = self.vault.set(&key, &before);
+        }
+    }
 }
 
 /// The stored profile `id`.

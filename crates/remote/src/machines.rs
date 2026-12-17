@@ -7,7 +7,6 @@
 //! What waits for later phases: the person's fonts.
 
 use std::collections::HashMap;
-use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -25,10 +24,12 @@ use anclav_vmm_client::status;
 use anclav_vmm_protocol::{CONTROL_SOCKET, ControlRequest, SSH_SOCKET, SYNC_SOCKET, VIEW_SOCKET, VmStatus};
 
 use crate::SshRemote;
+use crate::direct_vault::Served;
 use crate::machine_files::Sums;
 use crate::machines_status::Known;
+use crate::owner::Owner;
+use crate::parts::LocalParts;
 use crate::sync::RemoteSync;
-use crate::vault_proxy::VaultProxyHandle;
 
 pub(crate) type Result<T> = std::result::Result<T, AdapterError>;
 
@@ -44,7 +45,7 @@ const SHORT: usize = 12;
 pub struct RemoteMachines<P, S, K> {
     pub(crate) remote: Arc<SshRemote>,
     pub(crate) profiles: P,
-    servers: S,
+    pub(crate) servers: S,
     pub(crate) vault: K,
     /// The local run folders of the forwarded sockets.
     run: PathBuf,
@@ -57,10 +58,22 @@ pub struct RemoteMachines<P, S, K> {
     pub(crate) boot_ids: Arc<Mutex<HashMap<ServerId, String>>>,
     /// Host-side project sync supervisor for server machines (ADR 0019, Phase 7b).
     pub(crate) sync: Arc<RemoteSync>,
-    /// Host-side API key proxies for running `DirectHost` VPS profiles (ADR 0032).
-    pub(crate) vault_proxies: Arc<Mutex<HashMap<ProfileId, VaultProxyHandle>>>,
-    /// Active loopback TCP port forwards (`(profile_id, guest_port) -> host_port`) for `DirectHost`.
-    pub(crate) tcp_ports: Arc<Mutex<HashMap<(ProfileId, u16), u16>>>,
+    /// Host-side API key proxies for running `DirectHost` VPS profiles this
+    /// process serves (ADR 0032, see `direct_vault`).
+    pub(crate) vault_proxies: Arc<Mutex<HashMap<ProfileId, Served>>>,
+    /// Whether this process takes over serving a running `DirectHost` profile's
+    /// API keys when no process does: not a short-lived command (see
+    /// [`Self::with_state_root`]), whose proxy would end with it.
+    pub(crate) serves_vault: bool,
+    /// Per `DirectHost` profile: held while its vault proxy is made, forwarded and
+    /// handed its token, so two status reads never attach two.
+    pub(crate) direct_attach: Arc<Mutex<HashMap<ProfileId, Arc<Mutex<()>>>>>,
+    /// The remote parts this app carries, to compare with a server's before a
+    /// start ([`Self::with_parts`]); `None`: not compared.
+    pub(crate) parts: Option<LocalParts>,
+    /// This install's secret its token for each server is derived from
+    /// ([`Self::with_owner`]), or why it cannot be read.
+    pub(crate) owner: Owner,
 }
 
 impl<P: Clone, S: Clone, K: Clone> Clone for RemoteMachines<P, S, K> {
@@ -78,7 +91,10 @@ impl<P: Clone, S: Clone, K: Clone> Clone for RemoteMachines<P, S, K> {
             boot_ids: self.boot_ids.clone(),
             sync: self.sync.clone(),
             vault_proxies: self.vault_proxies.clone(),
-            tcp_ports: self.tcp_ports.clone(),
+            direct_attach: self.direct_attach.clone(),
+            serves_vault: self.serves_vault,
+            parts: self.parts.clone(),
+            owner: self.owner.clone(),
         }
     }
 }
@@ -93,13 +109,7 @@ impl<P, S, K> std::fmt::Debug for RemoteMachines<P, S, K> {
 
 pub(crate) fn short_dir_name(id: &ProfileId) -> String {
     let digest = ring::digest::digest(&ring::digest::SHA256, id.as_str().as_bytes());
-    let hex = digest
-        .as_ref()
-        .iter()
-        .fold(String::with_capacity(64), |mut s, b| {
-            let _ = write!(s, "{b:02x}");
-            s
-        });
+    let hex = anclav_domain::hex_encode(digest.as_ref());
     format!("m-{}", &hex[..SHORT])
 }
 
@@ -135,7 +145,10 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> RemoteMachin
             boot_ids: Arc::default(),
             sync: Arc::new(RemoteSync::inactive()),
             vault_proxies: Arc::default(),
-            tcp_ports: Arc::default(),
+            direct_attach: Arc::default(),
+            serves_vault: true,
+            parts: None,
+            owner: Owner::Unnamed,
         }
     }
 
@@ -236,14 +249,20 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> RemoteMachin
             self.remote
                 .reach(server, || ServerVault::get(&self.vault, &server.id))?;
         }
-        let line = machine_command(server.folder.as_ref(), id, command)?;
-        let ran = self.remote.exec(server, &line, stdin)?;
+        let line = self.owned(
+            server,
+            id,
+            command,
+            machine_command(server.folder.as_ref(), id, command)?,
+        )?;
+        let ran = self.remote.exec(server, &line, stdin, command.limit())?;
         if ran.code != Some(0) {
             let said = ran.stderr.trim();
             let said = said.strip_prefix("Error: ").unwrap_or(said);
             return Err(format!("the server: {said}").into());
         }
         let report = MachineReport::parse(&String::from_utf8_lossy(&ran.stdout))?;
+        self.note_used(id, command);
         if let Some(boot_id) = &report.boot_id {
             self.boot_ids
                 .lock()
@@ -306,8 +325,8 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> RemoteMachin
     }
 
     pub(crate) fn check_start_allowed(_id: &ProfileId, profile: &Profile, server: &Server) -> Result<()> {
-        if profile.persona_enabled && !server.health.supports_cpu_spoof() {
-            return Err(Box::new(anclav_app::CpuSpoofUnsupported {
+        if profile.persona_enabled && !server.health.supports_cpu_identity() {
+            return Err(Box::new(anclav_app::CpuIdentityUnsupported {
                 server: server.name.to_string(),
             }));
         }
@@ -364,9 +383,11 @@ pub(crate) fn is_unreached(e: &AdapterError) -> bool {
 }
 
 #[cfg(test)]
-#[path = "machines_tests.rs"]
-mod tests;
-
+#[path = "machines_test_fakes.rs"]
+mod fakes;
 #[cfg(test)]
 #[path = "machine_runtime_tests.rs"]
 mod runtime_tests;
+#[cfg(test)]
+#[path = "machines_tests.rs"]
+pub(crate) mod tests;

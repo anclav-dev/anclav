@@ -12,6 +12,9 @@ const STOP_AFTER: Duration = Duration::from_secs(8);
 const GIVE_BACK_AFTER: Duration = Duration::from_secs(3);
 /// How often the test looks: the machine itself times its idle.
 const LOOK: Duration = Duration::from_secs(1);
+/// After its last use a machine counts as in use for 30 s more, then warns for
+/// 60 s before it stops (ADR 0033); its activity is probed every 15 s.
+const ACTIVE_THEN_WARNED: Duration = Duration::from_secs(30 + 60 + 15);
 
 impl Anclav {
     fn state(&self) -> String {
@@ -59,7 +62,7 @@ fn an_unused_machine_stops_by_itself_and_an_open_session_keeps_it_running() {
     );
 
     let ended = Instant::now();
-    let deadline = ended + STOP_AFTER * 4;
+    let deadline = ended + ACTIVE_THEN_WARNED + STOP_AFTER * 4;
     let stopped = loop {
         let state = e.state();
         if !state.contains("running") {

@@ -2,9 +2,14 @@ import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
 import { cva, type VariantProps } from "class-variance-authority";
 import type * as React from "react";
+import { useId } from "react";
 
 import { cn } from '~/shared/lib/cn';
+import { visibleText } from '~/shared/lib/hidden-chars';
+import { isMacPlatform, shortcutLabel } from '~/shared/lib/keybindings';
+import { ActionKeys, HintDescription } from "./hint";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "./tooltip";
+import { VisibleText } from "./visible-text";
 
 const buttonVariants = cva(
   // Shape (docs/DESIGN.md): radius 6 (4 at 24 px and below), one
@@ -99,24 +104,60 @@ function Button({ className, variant, size, render, ...props }: ButtonProps) {
 export { Button, buttonVariants, type ButtonSize, type ButtonVariant };
 
 /** A button that is only an icon (docs/DESIGN.md §7): its words are the
- *  accessible name and the tooltip, the same words in both. Quiet and
- *  24 px by default, like the icons of an action row. */
+ *  accessible name and the hint's title, the same words in both; `hint` adds
+ *  a grey line with what it does, `action`/`shortcut` the keys that do the
+ *  same. Quiet and 24 px by default, like the icons of an action row. A label
+ *  may hold a machine's text: it shows with its hidden characters marked. The
+ *  grey line (or the disabled reason) is also its accessible description, and
+ *  a disabled one's box takes keyboard focus, which opens the reason. */
 export function IconButton({
   label,
+  hint,
+  action,
+  shortcut,
+  disabledHint,
+  hintSide = "top",
   size = "icon-xs",
   variant = "ghost-muted",
   children,
   ...props
-}: Omit<ButtonProps, "aria-label" | "title" | "render"> & { label: string }) {
+}: Omit<ButtonProps, "aria-label" | "title" | "render"> & {
+  label: string;
+  hint?: React.ReactNode;
+  /** An action id from `KEY_ACTIONS`: the person's own keys, live. */
+  action?: string;
+  /** Fixed keys, written as in `keybindings` («mod+w»). */
+  shortcut?: string;
+  /** Why it is disabled, shown while it is: the hint then sits on a box
+   *  around the button, since a disabled button takes no pointer. */
+  disabledHint?: string;
+  /** Where the hint opens: above, or below for a control in a top bar
+   *  (docs/DESIGN.md §15), right under it. */
+  hintSide?: "top" | "bottom";
+}) {
+  const id = useId();
+  const why = props.disabled ? disabledHint : undefined;
+  const described = (why ?? hint) ? id : undefined;
+  const button = (
+    <Button {...props} size={size} variant={variant} aria-label={visibleText(label)} aria-describedby={described}>
+      {children}
+    </Button>
+  );
+  const keys = action ? <ActionKeys action={action} /> : shortcut ? shortcutLabel(shortcut, isMacPlatform()) : undefined;
+  const trigger = disabledHint === undefined ? button : (
+    <span data-slot="hint-box" className="inline-flex rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring" tabIndex={why ? 0 : undefined}
+      aria-describedby={why ? described : undefined}>
+      {button}
+    </span>
+  );
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={<Button {...props} size={size} variant={variant} aria-label={label} />}
-      >
-        {children}
-      </TooltipTrigger>
-      <TooltipPopup side="top">{label}</TooltipPopup>
-    </Tooltip>
+    <>
+      <Tooltip>
+        <TooltipTrigger render={trigger}>{trigger.props.children}</TooltipTrigger>
+        <TooltipPopup side={hintSide} align={hintSide === "bottom" ? "end" : "center"} hint={why ?? hint} shortcut={why ? undefined : keys}><VisibleText text={label} /></TooltipPopup>
+      </Tooltip>
+      {described ? <HintDescription id={described}>{why ?? hint}</HintDescription> : null}
+    </>
   );
 }
 

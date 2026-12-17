@@ -83,7 +83,8 @@ fn server_subcommands_parse() {
         Cli::try_parse_from(["anclav", "server", "check", "0123456789abcdef"])
             .unwrap()
             .cmd,
-        Cmd::Server(server::ServerCmd::Check { id }) if id == "0123456789abcdef"
+        Cmd::Server(server::ServerCmd::Check { id, add_key })
+            if id == "0123456789abcdef" && add_key == server_key::AddKeyArgs::default()
     ));
     assert!(matches!(
         Cli::try_parse_from(["anclav", "server", "install", "0123456789abcdef"])
@@ -113,21 +114,21 @@ fn server_subcommands_parse() {
         Cli::try_parse_from(["anclav", "server", "route", "0123456789abcdef", "--exit", "direct"])
             .unwrap()
             .cmd,
-        Cmd::Server(server::ServerCmd::Route { id, route })
+        Cmd::Server(server::ServerCmd::Route { id, route, via: None })
             if id == "0123456789abcdef" && route.exit.as_deref() == Some("direct")
     ));
     assert!(matches!(
         Cli::try_parse_from(["anclav", "server", "route", "0123456789abcdef", "--proxy", "-"])
             .unwrap()
             .cmd,
-        Cmd::Server(server::ServerCmd::Route { id, route })
+        Cmd::Server(server::ServerCmd::Route { id, route, via: None })
             if id == "0123456789abcdef" && route.proxy.as_deref() == Some("-")
     ));
     assert!(matches!(
         Cli::try_parse_from(["anclav", "server", "route", "0123456789abcdef", "--wg", "/tmp/wg0.conf"])
             .unwrap()
             .cmd,
-        Cmd::Server(server::ServerCmd::Route { id, route })
+        Cmd::Server(server::ServerCmd::Route { id, route, via: None })
             if id == "0123456789abcdef" && route.wg.as_deref() == Some(Path::new("/tmp/wg0.conf"))
     ));
     assert!(matches!(
@@ -370,12 +371,12 @@ fn new_creates_profile_in_folder_and_encrypted_on_server_end_to_end() {
             gocryptfs: true,
             linger: true,
             swap: false,
+            swap_wipe: false,
             part: Some(PartVersion::try_from("0.1.0").unwrap()),
             boot_id: Some("550e8400-e29b-41d4-a716-446655440000".into()),
         },
     };
     ctx.servers.save(&srv).unwrap();
-
     new_cmd::run(
         &ctx,
         &new_cmd::NewArgs {

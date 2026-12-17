@@ -27,6 +27,7 @@ use crate::keyfile::{
 };
 use crate::local_vault::VAULT_KEY_SERVICE;
 use crate::vault_crypto::{MasterKey, MasterKeyProvider};
+use crate::vault_key_backend::KEYRING_MARK_SERVICE;
 
 type PortResult<T> = Result<T, AdapterError>;
 
@@ -89,7 +90,7 @@ impl MasterKeyProvider for LinuxMasterKey {
     fn load(&self, account: &str) -> PortResult<Option<MasterKey>> {
         let account = sanitize_account(account)?;
         if self.use_secret_service
-            && let Some(encoded) = secret_tool::lookup(VAULT_KEY_SERVICE, account)
+            && let Some(encoded) = secret_tool::lookup(VAULT_KEY_SERVICE, account)?
         {
             return decode_base64_master_key(&encoded).map(Some);
         }
@@ -130,16 +131,65 @@ impl MasterKeyProvider for LinuxMasterKey {
 
 /// Strict `FreeDesktop` Secret Service provider used during explicit backend
 /// migration so switching between Secret Service and local keyfile never falls
-/// back to or deletes the keyfile by accident.
-#[derive(Debug, Default)]
-pub(crate) struct SecretServiceOnly;
+/// back to or deletes the keyfile by accident. A key it stores is noted beside
+/// the key files ([`KEYRING_MARK_SERVICE`]), so a session that cannot reach the
+/// keyring later refuses instead of making a second key.
+#[derive(Debug)]
+pub(crate) struct SecretServiceOnly {
+    key_dir: Option<PathBuf>,
+}
+
+impl Default for SecretServiceOnly {
+    fn default() -> Self {
+        Self {
+            key_dir: default_key_dir(),
+        }
+    }
+}
+
+/// What the note says (no secret).
+const KEYRING_MARK_TEXT: &str = "the desktop keyring holds this key";
+
+/// The key is in a keyring this session cannot reach (ssh, cron, no D-Bus).
+const UNREACHABLE: &str = "the vault master key is kept in the desktop keyring (Secret Service), which this \
+     session cannot reach: use anclav from the desktop session, or there move the key to a file \
+     (`anclav secrets key-storage keyfile`) to use it from ssh or cron too";
+
+impl SecretServiceOnly {
+    /// The mark's file for `account`, when the key directory is known.
+    fn mark(&self, account: &str) -> Option<(PathBuf, PathBuf)> {
+        let dir = self.key_dir.clone()?;
+        let path = key_file_path(&dir, KEYRING_MARK_SERVICE, account).ok()?;
+        Some((dir, path))
+    }
+}
+
+/// `Ok(None)` (nothing there) from a keyring that cannot be reached is only
+/// believed when the keyring was never noted as holding the key.
+fn unreachable_with_mark(reachable: bool, marked: bool) -> PortResult<()> {
+    if !reachable && marked {
+        return Err(UNREACHABLE.into());
+    }
+    Ok(())
+}
 
 impl MasterKeyProvider for SecretServiceOnly {
     fn load(&self, account: &str) -> PortResult<Option<MasterKey>> {
         let account = sanitize_account(account)?;
-        secret_tool::lookup(VAULT_KEY_SERVICE, account)
+        let marked = self.mark(account).is_some_and(|(_, path)| path.is_file());
+        unreachable_with_mark(secret_service_available(), marked)?;
+        let found = secret_tool::lookup(VAULT_KEY_SERVICE, account)?
             .map(|encoded| decode_base64_master_key(&encoded))
-            .transpose()
+            .transpose()?;
+        // A key stored before the note existed (0.3.7) gets it now: best
+        // effort, the key itself is read either way.
+        if found.is_some()
+            && !marked
+            && let Some((dir, path)) = self.mark(account)
+        {
+            let _ = write_keyfile(&dir, &path, KEYRING_MARK_TEXT);
+        }
+        Ok(found)
     }
 
     fn store(&self, account: &str, key: &MasterKey) -> PortResult<()> {
@@ -148,12 +198,18 @@ impl MasterKeyProvider for SecretServiceOnly {
         if !secret_tool::store(VAULT_KEY_SERVICE, account, &encoded) {
             return Err("Linux Secret Service (secret-tool) is not available".into());
         }
+        if let Some((dir, path)) = self.mark(account) {
+            write_keyfile(&dir, &path, KEYRING_MARK_TEXT)?;
+        }
         Ok(())
     }
 
     fn delete(&self, account: &str) -> PortResult<()> {
         let account = sanitize_account(account)?;
         secret_tool::clear(VAULT_KEY_SERVICE, account);
+        if let Some(dir) = self.key_dir.as_deref() {
+            delete_keyfile(dir, KEYRING_MARK_SERVICE, account)?;
+        }
         Ok(())
     }
 }

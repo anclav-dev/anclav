@@ -1,7 +1,8 @@
 //! `anclav doctor`: structured system health checks (hypervisor, libkrun,
 //! guest image, cache/disk space, host network/proxy, secret store, browser
 //! extension, `~/.ssh/config` integration), git version/hooks checks, orphan
-//! secret cleanup (`--yes`), and copied data directory re-scoping (`--new-scope`).
+//! secret cleanup (`--yes`), copied data directory re-scoping (`--new-scope`),
+//! and going back to an older anclav on purpose (`--downgrade-data`).
 
 use anclav_app::{MachineRuntime, ProxyStore, SecretStore, SecretVault, ServerStore, StoreState};
 use anclav_domain::{ProxyId, ServerId, VaultId};
@@ -29,6 +30,27 @@ pub struct DoctorArgs {
     /// Skip live host network / proxy reachability probes.
     #[arg(long)]
     pub offline: bool,
+    /// Let this copy change data a newer anclav wrote (going back to an older
+    /// version on purpose): what only the newer version knows is then lost.
+    #[arg(long)]
+    pub downgrade_data: bool,
+}
+
+/// `--downgrade-data`: says what it costs, then marks the data with this
+/// copy's format.
+fn downgrade_data(ctx: &Ctx) -> Result<()> {
+    match anclav_store_fs::downgrade_data(ctx.layout.home())? {
+        Some(format) => println!(
+            "WARNING: this data was written by a newer anclav (data format {format}; this copy knows up to {}). \
+             This copy may change it now, and what only the newer version knows is lost: the first secret saved \
+             rewrites the secrets of every profile, server and proxy at once; any settings change rewrites all \
+             settings; each profile when it is next saved. Quit every newer anclav first (the app, `anclav mcp`): \
+             one still running marks the data as its own again on its next change, and this copy is refused again.",
+            anclav_store_fs::DATA_FORMAT
+        ),
+        None => println!("the data is in a format this copy of anclav knows: nothing changed"),
+    }
+    Ok(())
 }
 
 fn apply_new_scope(ctx: &mut Ctx) -> Result<usize> {
@@ -42,7 +64,7 @@ fn apply_new_scope(ctx: &mut Ctx) -> Result<usize> {
     if ctx
         .settings
         .load()
-        .unwrap_or_default()
+        .map_err(anyhow::Error::from_boxed)?
         .default_entry
         .has_secrets()
     {
@@ -69,15 +91,41 @@ fn apply_new_scope(ctx: &mut Ctx) -> Result<usize> {
     Ok(profile_count)
 }
 
+/// Puts right what a crash or a killed command left half done (ADR 0036).
+fn recover_interrupted(ctx: &Ctx) {
+    let recovered = ctx
+        .profile_service()
+        .recover_interrupted(&anclav_app::RecoverWith {
+            runtime: &ctx.runtime,
+            disks: &ctx.disks,
+            keys: &ctx.keys,
+            crypt: ctx.local_crypt.as_ref(),
+            snapshots: &ctx.snapshots,
+        });
+    for id in &recovered.removed {
+        eprintln!("anclav: removed {id}, a clone cut short before its disk was copied");
+    }
+    for failed in &recovered.failed {
+        eprintln!("anclav: not put right after an interruption: {failed}");
+    }
+    if let Err(e) = ctx.bundles.remove_abandoned_staging() {
+        eprintln!("anclav: an interrupted import's disk stays in the data folder: {e}");
+    }
+}
+
 /// Runs all doctor checks and prints human or JSON output.
 /// Returns `Ok(true)` when no check failed, or `Ok(false)` when any check is `[fail]`.
 pub fn run(ctx: &mut Ctx, args: &DoctorArgs) -> Result<bool> {
+    if args.downgrade_data {
+        downgrade_data(ctx)?;
+    }
     ctx.prepare_secrets();
     if let Ok(pruned) = ctx.prune_expired_ephemeral() {
         for (pid, err) in &pruned.failed {
             eprintln!("anclav: expired disposable vm {pid} not pruned: {err}");
         }
     }
+    recover_interrupted(ctx);
     let new_scope_copied = if args.new_scope {
         Some(apply_new_scope(ctx)?)
     } else {
@@ -290,61 +338,5 @@ pub(crate) fn ssh_include_installed(ctx: &Ctx) -> Option<bool> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn doctor_completes_all_checks_and_returns_false_on_failures_even_when_vault_unreadable() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut ctx = Ctx::for_tests(dir.path());
-        // Corrupt settings.json so vault.current() / orphan_secrets fails.
-        std::fs::write(ctx.settings.path(), "{not valid json").unwrap();
-        let ok = run(
-            &mut ctx,
-            &DoctorArgs {
-                yes: false,
-                new_scope: false,
-                json: true,
-                offline: true,
-            },
-        )
-        .unwrap();
-        assert!(
-            !ok,
-            "missing vmm/image and broken vault must report non-zero status"
-        );
-    }
-
-    #[test]
-    fn json_ok_field_matches_exit_status_even_with_advisory_warnings() {
-        use anclav_store_fs::diagnostics::{CheckStatus, DoctorCheck};
-
-        let warn_report = DoctorReport {
-            checks: vec![DoctorCheck {
-                id: "ssh",
-                label: "SSH config",
-                status: CheckStatus::Warn,
-                summary: "advisory".into(),
-                detail: None,
-            }],
-        };
-        let git_warnings = vec!["WARNING: git is older than 2.45.1".to_owned()];
-        let payload = json_payload(&warn_report, &git_warnings, &[], Some(0), false, None);
-        assert_eq!(payload["ok"], json!(!warn_report.has_failures()));
-        assert_eq!(payload["ok"], json!(true));
-        assert_eq!(payload["gitWarnings"], json!(git_warnings));
-
-        let fail_report = DoctorReport {
-            checks: vec![DoctorCheck {
-                id: "runtime",
-                label: "Runtime",
-                status: CheckStatus::Fail,
-                summary: "missing".into(),
-                detail: None,
-            }],
-        };
-        let fail_payload = json_payload(&fail_report, &[], &[], Some(0), false, None);
-        assert_eq!(fail_payload["ok"], json!(!fail_report.has_failures()));
-        assert_eq!(fail_payload["ok"], json!(false));
-    }
-}
+#[path = "doctor_tests.rs"]
+mod tests;

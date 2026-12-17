@@ -130,7 +130,7 @@ pub async fn profile_ready_check(app: AppHandle, id: String) -> CommandResult<Re
             // A missing command line is reported before ssh tries to run it, without re-querying status.
             core.login_config(&profile)?;
         }
-        let default_entry = core.settings.load().unwrap_or_default().default_entry;
+        let default_entry = core.settings()?.default_entry;
         let ssh_sock = core
             .layout
             .run(&profile.id)

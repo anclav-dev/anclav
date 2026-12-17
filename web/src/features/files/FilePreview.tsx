@@ -13,14 +13,14 @@ import { codeLanguage, type CodeLanguage } from '~/shared/lib/code-language'
 import { visibleText } from '~/shared/lib/hidden-chars'
 import { useHighlight } from '~/shared/lib/use-highlight'
 import { useLoad } from '~/shared/lib/use-load'
-import { formatBytes } from '~/shared/profile-words'
+
 import { Button, InlineButton } from '~/shared/ui/button'
 import { CodeLines } from '~/shared/ui/code-lines'
 import { clipboard } from '~/shared/ui/context-menu'
 import { DiffView } from '~/shared/ui/diff-view'
 import { showError } from '~/shared/ui/error-toast'
 import { FileGlyph } from '~/shared/ui/file-glyph'
-import { Skeleton } from '~/shared/ui/skeleton'
+import { CodeLinesSkeleton } from '~/shared/ui/surface-skeletons'
 import { Spinner } from '~/shared/ui/spinner'
 import { showToast } from '~/shared/ui/toast'
 import { Toggle } from '~/shared/ui/toggle'
@@ -30,6 +30,8 @@ import { VisibleText } from '~/shared/ui/visible-text'
 
 import { names } from './paths'
 import { useWrapLines } from './view-prefs'
+import { Hint } from '~/shared/ui/hint'
+import { sizeText } from '~/shared/format'
 
 /** How far «Show more» goes: the core stops there too. */
 const PREVIEW_MAX = 16 * 1024 * 1024
@@ -92,22 +94,16 @@ function FilePreview({ profileId, path, onDownload }: {
     <div className="flex flex-wrap items-center gap-3 p-4 text-xs text-muted-foreground">
       <span>
         {p.kind === 'tooLarge'
-          ? t('An image of {size} is too large to show.', { size: formatBytes(p.size) })
-          : t('Nothing to show: not text or an image ({size}).', { size: formatBytes(p.size) })}
+          ? t('An image of {size} is too large to show.', { size: sizeText(p.size) })
+          : t('Nothing to show: not text or an image ({size}).', { size: sizeText(p.size) })}
       </span>
-      <Button size="xs" variant="outline" onClick={onDownload}>{t('Download to this computer…')}</Button>
+      <Button size="xs" variant="outline" onClick={onDownload}>{t('Copy to this computer…')}</Button>
     </div>
   )
 }
 
-function Loading() {
-  return (
-    <div className="flex flex-col gap-2 p-4" aria-busy="true" aria-label={t('Loading the file')}>
-      <Skeleton className="h-4 w-2/3" />
-      <Skeleton className="h-4 w-1/2" />
-      <Skeleton className="h-4 w-3/5" />
-    </div>
-  )
+function Loading({ withHeader = true }: { withHeader?: boolean }) {
+  return <CodeLinesSkeleton withHeader={withHeader} lines={withHeader ? 8 : 6} label={t('Loading the file')} />
 }
 
 function TextView({ profileId, path, first }: {
@@ -143,7 +139,7 @@ function TextView({ profileId, path, first }: {
   }
   const copy = () => {
     clipboard.write(text).then(
-      () => showToast(more ? t('Copied the part shown: {shown}', { shown: formatBytes(next) }) : t('Copied')),
+      () => showToast(more ? t('Copied the part shown: {shown}', { shown: sizeText(next) }) : t('Copied')),
       showError,
     )
   }
@@ -153,12 +149,12 @@ function TextView({ profileId, path, first }: {
         page={canPage || canDiff ? page : null} pageLabel={canDiff ? t('Diff') : t('View')} onPage={setPage}
         wrap={asPage || asDiff ? null : wrap} onWrap={setWrap} />
       <div className="min-h-0 flex-1 overflow-auto">
-        {asPage ? <Suspense fallback={<Loading />}><MarkdownView source={text} /></Suspense>
+        {asPage ? <Suspense fallback={<Loading withHeader={false} />}><MarkdownView source={text} /></Suspense>
           : asDiff ? <div className="p-3"><DiffView patch={text} path={name} defaultWrap={wrap} /></div>
             : <CodeLines lines={lines} painted={painted} wrap={wrap} />}
         {more ? (
           <div className="flex items-center gap-2 px-4 pb-3 text-xs text-muted-foreground">
-            <span>{t('Shown {shown} of {size}', { shown: formatBytes(next), size: formatBytes(first.size) })}</span>
+            <span>{t('Shown {shown} of {size}', { shown: sizeText(next), size: sizeText(first.size) })}</span>
             <InlineButton tone="quiet" disabled={loading} onClick={showMore}>{t('Show more')}</InlineButton>
             {loading ? <Spinner className="size-3.5" /> : null}
           </div>
@@ -184,23 +180,28 @@ function TextHead({ path, name, size, language, onCopy, page, pageLabel, onPage,
 }) {
   const wrapLabel = t('Wrap lines')
   const copyLabel = t('Copy', undefined, 'ru2')
+  const pageHint = pageLabel === t('Diff') ? t('The changes, as added and removed lines') : t('The formatted page, as it reads')
   const dir = path.length > name.length ? path.slice(0, path.length - name.length) : ''
   return (
     <div className="flex h-9 min-w-0 shrink-0 items-center gap-2 overflow-hidden border-b border-border/60 px-3 text-xs">
       <FileGlyph name={name} />
-      <span className="hidden min-w-0 truncate @[380px]:inline" title={visibleText(path)}>
-        {dir ? <span className="font-mono text-muted-foreground"><VisibleText text={dir} /></span> : null}
-        <span className="font-medium text-foreground"><VisibleText text={name} /></span>
-      </span>
-      <span className="min-w-0 truncate text-muted-foreground tabular-nums">
-        {formatBytes(size)} · {language?.label ?? t('Plain text')}
-      </span>
+      <Hint align="start" text={visibleText(path)}>
+        <span className="hidden min-w-0 truncate @[380px]:inline">
+          {dir ? <span className="font-mono text-muted-foreground"><VisibleText text={dir} /></span> : null}
+          <span className="font-medium text-foreground"><VisibleText text={name} /></span>
+        </span>
+      </Hint>
+      <Hint text={t('File size, and the language its text is coloured as')}>
+        <span className="min-w-0 truncate text-muted-foreground tabular-nums">
+          {sizeText(size)} · {language?.label ?? t('Plain text')}
+        </span>
+      </Hint>
       <div className="ms-auto flex shrink-0 items-center gap-1">
         {page !== null ? (
           <ToggleGroup aria-label={t('Show as')} value={[page ? 'page' : 'text']}
             onValueChange={v => { if (v[0]) onPage(v[0] === 'page') }}>
-            <Segment value="text">{t('Text')}</Segment>
-            <Segment value="page">{pageLabel}</Segment>
+            <Hint text={t('The raw text, with line numbers')}><Segment value="text">{t('Text')}</Segment></Hint>
+            <Hint text={pageHint}><Segment value="page">{pageLabel}</Segment></Hint>
           </ToggleGroup>
         ) : null}
         {wrap !== null ? (
@@ -211,7 +212,7 @@ function TextHead({ path, name, size, language, onCopy, page, pageLabel, onPage,
               <WrapTextIcon aria-hidden />
               <span className="hidden @[320px]:inline">{wrapLabel}</span>
             </TooltipTrigger>
-            <TooltipPopup side="top">{wrapLabel}</TooltipPopup>
+            <TooltipPopup side="top" hint={t('Break long lines to fit, instead of scrolling sideways')}>{wrapLabel}</TooltipPopup>
           </Tooltip>
         ) : null}
         <Tooltip>
@@ -221,7 +222,7 @@ function TextHead({ path, name, size, language, onCopy, page, pageLabel, onPage,
             <CopyIcon aria-hidden />
             <span className="hidden @[320px]:inline">{copyLabel}</span>
           </TooltipTrigger>
-          <TooltipPopup side="top">{copyLabel}</TooltipPopup>
+          <TooltipPopup side="top" hint={t('Copy the text; only the loaded part of a long file')}>{copyLabel}</TooltipPopup>
         </Tooltip>
       </div>
     </div>

@@ -22,6 +22,19 @@ const MUX_PERSIST: &str = "10m";
 /// the guest which terminal the person uses.
 pub const GUEST_TERM: &str = "xterm-256color";
 
+/// The system's ssh, looked for in absolute folders only: a relative `PATH`
+/// entry (`.`, a project's `node_modules/.bin`) never stands in for it.
+fn system_ssh() -> PathBuf {
+    system_ssh_in(&std::env::var_os("PATH").unwrap_or_default())
+}
+
+fn system_ssh_in(path: &std::ffi::OsStr) -> PathBuf {
+    anclav_host_program::ProgramDirs::only(std::env::split_paths(path).collect())
+        .with_host_dirs()
+        .find("ssh")
+        .unwrap_or_else(|| PathBuf::from("/usr/bin/ssh"))
+}
+
 /// Builds logins: knows the program ssh runs as `ProxyCommand` (`<program> proxy
 /// <socket>`, the `anclav` command line) and where each profile's known hosts are.
 pub struct Ssh {
@@ -108,7 +121,7 @@ fn proxy_command(proxy: &Path, socket: &Path, profile: &Profile) -> Result<Strin
         "ProxyCommand={} proxy {} --profile {}",
         shell_word(proxy)?,
         shell_word(socket)?,
-        shell_quote(&id.replace('%', "%%"))
+        shell_quote(&id.replace('%', "%%"))?
     ))
 }
 
@@ -168,7 +181,7 @@ impl Login {
 
     /// ssh, optionally forcing PTY allocation (`-t`) when running a remote interactive shell command.
     pub fn command_with_tty(&self, remote: &[String], force_tty: bool) -> Result<Command> {
-        let mut cmd = Command::new("ssh");
+        let mut cmd = Command::new(system_ssh());
         cmd.args(self.args_with_tty(remote, force_tty)?)
             .env("TERM", GUEST_TERM);
         Ok(cmd)
@@ -176,7 +189,11 @@ impl Login {
 
     /// One line to paste into any terminal (sh, bash, zsh, fish).
     pub fn shell_line(&self) -> Result<String> {
-        let words: Vec<String> = self.args(&[])?.iter().map(|a| shell_quote(a)).collect();
+        let words: Vec<String> = self
+            .args(&[])?
+            .iter()
+            .map(|a| shell_quote(a))
+            .collect::<std::result::Result<_, _>>()?;
         Ok(format!("TERM={GUEST_TERM} ssh {}", words.join(" ")))
     }
 
@@ -220,20 +237,12 @@ fn shell_word(p: &Path) -> Result<String> {
     if s.chars().any(char::is_control) {
         return Err(format!("ssh cannot take a path with control characters: {s:?}").into());
     }
-    Ok(shell_quote(&s.replace('%', "%%")))
+    Ok(shell_quote(&s.replace('%', "%%"))?)
 }
 
-/// One shell word: as it is when nothing in it is special, else single-quoted.
-pub fn shell_quote(s: &str) -> String {
-    let plain = !s.is_empty()
-        && s.chars()
-            .all(|c| c.is_ascii_alphanumeric() || "-_./=:@,+".contains(c));
-    if plain {
-        s.to_owned()
-    } else {
-        format!("'{}'", s.replace('\'', "'\\''"))
-    }
-}
+/// One shell word: as it is when nothing in it is special, else single-quoted;
+/// rejects embedded NUL bytes.
+pub use anclav_domain::shell_quote;
 
 #[cfg(test)]
 #[path = "login_tests.rs"]

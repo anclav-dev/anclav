@@ -56,9 +56,84 @@ macro_rules! string_newtype {
 }
 
 string_newtype!(Hostname, check_hostname);
-string_newtype!(UserName, check_user);
 string_newtype!(Timezone, check_timezone);
 string_newtype!(Locale, check_locale);
+
+/// The profile's user. A typed or drawn name follows the guest's rules
+/// (`TryFrom`: no system account, as the machine makes it with `useradd`). A
+/// Direct VPS profile runs as the server's login user, which may be `root`
+/// ([`UserName::direct_host_login`], ADR 0032 §6), so a stored `root` loads.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "StoredUser", into = "String")]
+pub struct UserName(String);
+
+/// A user name as kept in a profile (see [`UserName`]).
+#[derive(Deserialize)]
+#[serde(transparent)]
+struct StoredUser(String);
+
+const ROOT_USER: &str = "root";
+
+impl UserName {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    /// The login user of a Direct VPS server: the guest's rules, but `root` too.
+    pub fn direct_host_login(s: &str) -> Result<Self, NameError> {
+        if s == ROOT_USER {
+            Ok(Self(ROOT_USER.to_owned()))
+        } else {
+            Self::try_from(s)
+        }
+    }
+
+    pub fn is_root(&self) -> bool {
+        self.0 == ROOT_USER
+    }
+
+    /// The user's home folder: `/root` for root, else `/home/<user>`.
+    pub fn home(&self) -> String {
+        home_dir(&self.0)
+    }
+}
+
+/// The home folder of Linux user `user`: `/root` for root, else `/home/<user>`.
+pub fn home_dir(user: &str) -> String {
+    if user == ROOT_USER {
+        "/root".to_owned()
+    } else {
+        format!("/home/{user}")
+    }
+}
+
+impl TryFrom<StoredUser> for UserName {
+    type Error = NameError;
+    fn try_from(s: StoredUser) -> Result<Self, NameError> {
+        Self::direct_host_login(&s.0)
+    }
+}
+
+impl TryFrom<String> for UserName {
+    type Error = NameError;
+    fn try_from(s: String) -> Result<Self, NameError> {
+        check_user(&s)?;
+        Ok(Self(s))
+    }
+}
+
+impl TryFrom<&str> for UserName {
+    type Error = NameError;
+    fn try_from(s: &str) -> Result<Self, NameError> {
+        Self::try_from(s.to_owned())
+    }
+}
+
+impl From<UserName> for String {
+    fn from(v: UserName) -> Self {
+        v.0
+    }
+}
 
 const HOSTNAME_MAX: usize = 63;
 const USER_MAX: usize = 32;
@@ -216,9 +291,25 @@ mod tests {
             UserName::try_from("root"),
             Err(NameError::ReservedUser("root".into()))
         );
+        assert_eq!(
+            UserName::direct_host_login("operator"),
+            Err(NameError::ReservedUser("operator".into()))
+        );
         assert_eq!(Timezone::try_from("../etc/passwd"), Err(NameError::Timezone));
         assert_eq!(Timezone::try_from("Europe//Berlin"), Err(NameError::Timezone));
         assert_eq!(Locale::try_from("de_DE"), Err(NameError::Locale));
         assert_eq!(Locale::try_from("de_DE.UTF-8;rm"), Err(NameError::Locale));
+    }
+
+    #[test]
+    fn a_direct_vps_profile_may_run_as_root_and_its_home_is_root() {
+        let root = UserName::direct_host_login("root").unwrap();
+        assert!(root.is_root());
+        assert_eq!(root.home(), "/root");
+        assert_eq!(UserName::try_from("dev").unwrap().home(), "/home/dev");
+        let stored: UserName = serde_json::from_str("\"root\"").unwrap();
+        assert_eq!(stored, root, "a stored root loads");
+        assert!(serde_json::from_str::<UserName>("\"daemon\"").is_err());
+        assert_eq!(serde_json::to_string(&root).unwrap(), "\"root\"");
     }
 }

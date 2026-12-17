@@ -11,6 +11,7 @@ use crate::ports::{
     HostInfo, LocalCrypt, MachineDisks, MachineRuntime, ProfileStore, RuntimeStatus, SecretVault, SshKeys,
 };
 use crate::profiles::ProfileService;
+use crate::server_claims::server_taken;
 use crate::stored::Locked;
 
 const MIB_PER_GIB: u32 = 1024;
@@ -86,6 +87,26 @@ impl<S: ProfileStore, H: HostInfo, V: SecretVault> ProfileService<'_, S, H, V> {
             options,
         );
         let saved: Result<(), AppError> = (|| {
+            // A server's «1 VPS = 1 profile» is checked again where the profile
+            // is made, under the claims' lock: another creation on the same
+            // server may have passed its placement check at the same moment.
+            let _claiming = match &profile.location {
+                Location::Server(server) => {
+                    let claiming = self
+                        .store
+                        .claims_lock()
+                        .step("wait for other profiles' changes")?;
+                    let profiles = self.store.list().step("read the profiles")?;
+                    if let Some(existing) = server_taken(&profiles, server, profile.is_direct_host()) {
+                        return Err(AppError::ServerDirectHostLimit {
+                            server: server.to_string(),
+                            existing: existing.name.clone(),
+                        });
+                    }
+                    Some(claiming)
+                }
+                Location::Local => None,
+            };
             while !self.store.create(&profile).step("save profile")? {
                 lost.push(profile.id.clone());
                 (profile.name, profile.id) = self.free_name_and_id(name, &lost)?;
@@ -181,25 +202,58 @@ impl<S: ProfileStore, H: HostInfo, V: SecretVault> ProfileService<'_, S, H, V> {
     ) -> Result<(), AppError> {
         // No change may be saved into the folder while it goes.
         let locked = Locked::take(self.store, id)?;
+        self.delete_locked(&locked, runtime, disks, keys, crypt, force)
+    }
+
+    /// [`Self::delete_with_crypt`] with the profile's lock held already.
+    pub(crate) fn delete_locked(
+        &self,
+        locked: &Locked<'_, S>,
+        runtime: &impl MachineRuntime,
+        disks: &impl MachineDisks,
+        keys: &impl SshKeys,
+        crypt: &impl LocalCrypt,
+        force: bool,
+    ) -> Result<(), AppError> {
+        let id = locked.id();
         if let RuntimeStatus::Running { .. } = runtime.status(id).step("machine status")? {
             return Err(AppError::Running(id.clone()));
         }
-        let unsynced = runtime.unsynced_projects(id).step("read the projects' sync")?;
+        let unsynced = match runtime.unsynced_projects(id) {
+            Ok(names) => names,
+            // Unknown is not "all synced" (W21-04 keeps the state in the container).
+            Err(e) if e.is::<crate::error::SyncStateSealed>() && !force => {
+                return Err(AppError::UnsyncedUnknown(id.clone()));
+            }
+            Err(e) if e.is::<crate::error::SyncStateSealed>() => Vec::new(),
+            Err(e) => return Err(AppError::at("read the projects' sync", e)),
+        };
         if !force && !unsynced.is_empty() {
             return Err(AppError::Unsynced(id.clone(), unsynced));
         }
         let profile = locked.load()?;
+        // The secret store is asked first, while nothing is gone yet: one that
+        // cannot be reached refuses the delete, unless it is forced.
+        if let Some(key) = &profile.vault_id
+            && !force
+        {
+            self.vault.get(key).step("read the profile's secrets")?;
+        }
         if profile.location.is_local() && profile.encrypted {
             crypt.detach(id)?;
         }
         runtime.remove(id).step("remove the machine's run files")?;
         disks.delete(id).step("delete disk")?;
         keys.delete(id).step("delete keys")?;
+        // The record goes with its disk: never a profile left without one.
+        self.store.delete(id).step("delete profile")?;
         if let Some(key) = profile.vault_id {
-            self.vault
-                .set(&key, &ProfileSecrets::default())
-                .step("forget the profile's secrets")?;
+            let forgotten = self.vault.set(&key, &ProfileSecrets::default());
+            // Forced: best effort; what stays is an orphan `anclav doctor --yes` removes.
+            if !force {
+                forgotten.step("forget the profile's secrets (the profile is deleted; `anclav doctor --yes` removes them)")?;
+            }
         }
-        self.store.delete(id).step("delete profile")
+        Ok(())
     }
 }

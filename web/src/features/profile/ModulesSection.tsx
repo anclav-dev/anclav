@@ -1,11 +1,10 @@
-/* Profile «Modules» section: shows available optional modules as a clean card
-   grid (AI agents, Isolated Browser, Device Identity, and Vault) and drills into a single
-   module's dedicated configuration view on «Configure» (or via deep-links
-   `#profile/<id>/agents`, `#profile/<id>/browser`, and `#profile/<id>/device`).
-   Dialogs stay mounted at the section root so toggling a module never unmounts
-   an open confirmation. */
+/* Profile «Modules» section: the optional modules as a card grid (AI agents,
+   Browser, Device, and Vault), each with its switch; a card's «Configure» goes
+   straight to that module's own settings section (`providers`, `browser`,
+   `device`, `vault`), with no page in between. The same component shows the
+   browser's, device's and vault's sections, so the restart and remove dialogs
+   stay mounted at its root and toggling never unmounts an open confirmation. */
 import { useEffect, useState } from 'react'
-import { BotIcon, CompassIcon, CpuIcon, KeyRoundIcon } from 'lucide-react'
 
 import { api, errorMessage, type ProfileDetail } from '~/shared/api'
 import { showFailure } from '~/shared/failure-toast'
@@ -23,14 +22,17 @@ import { showError } from '~/shared/ui/error-toast'
 import { BrowserNotInstalled } from './BrowserInstall'
 import { BrowserSection } from './BrowserSection'
 import { DeviceSection } from './DeviceSection'
-import {
-  AgentsDetailCard, ModuleCardsGrid, ModuleDetailHeader, PersonaDisabledCard, VaultDisabledCard, type ModuleId,
-} from './ModuleCards'
+import { ModuleCardsGrid, type ModuleId } from './ModuleCards'
+import type { ProfileView } from './profile-view'
+import { moduleSection } from './sections'
 import { VaultSection } from './VaultSection'
 import { useEndingGuard } from './useEndingGuard'
 import { useMachine } from './useMachine'
 
 export type { ModuleId } from './ModuleCards'
+
+/** The modules with a settings section of their own here (AI agents' is «AI Agents»). */
+export type ShownModule = Exclude<ModuleId, 'agents'>
 
 function RemoveBrowserDialog({
   open,
@@ -162,111 +164,36 @@ function useModuleActions(profile: ProfileDetail, onChange: (p: ProfileDetail) =
   }
 }
 
-type ModuleDetailProps = {
-  activeModule: ModuleId
+type ModuleSettingsProps = {
+  module: ShownModule
   profile: ProfileDetail
   onChange: (p: ProfileDetail) => void
   onResources: () => void
-  onProviders?: () => void
-  agentsEnabled: boolean
   browserInstalled: boolean
-  browserBlocked: boolean
-  personaEnabled: boolean
-  vaultEnabled: boolean
-  actions: ReturnType<typeof useModuleActions>
-  onBack: () => void
-  hideDetailHeader?: boolean
+  onBrowserInstalledRunning: () => void
   onOpenTransfer?: (transferId: string, profileId?: string | null) => void
   onOpenExtensionSettings?: () => void
   onOpenSecretsSettings?: () => void
 }
 
-function ModuleDetailView({
-  activeModule, profile, onChange, onResources, onProviders, agentsEnabled, browserInstalled,
-  browserBlocked, personaEnabled, vaultEnabled, actions, onBack, hideDetailHeader = false, onOpenTransfer,
+/** A module's own settings, the section the person opened: no page in
+ *  between, the switch stays on its card in «Modules». */
+function ModuleSettings({
+  module, profile, onChange, onResources, browserInstalled, onBrowserInstalledRunning, onOpenTransfer,
   onOpenExtensionSettings, onOpenSecretsSettings,
-}: ModuleDetailProps) {
-  const headerConfig = activeModule === 'agents'
-    ? {
-        icon: <BotIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />,
-        title: t('AI Agents'),
-        checked: agentsEnabled,
-        disabled: actions.agentsBusy,
-        onToggle: actions.toggleAgents,
-      }
-    : activeModule === 'browser'
-      ? {
-          icon: <CompassIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />,
-          title: t('Isolated Browser'),
-          checked: browserInstalled,
-          disabled: actions.browserBusy || browserBlocked,
-          onToggle: actions.toggleBrowser,
-        }
-      : activeModule === 'vault'
-        ? {
-            icon: <KeyRoundIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />,
-            title: t('Vault'),
-            checked: vaultEnabled,
-            disabled: actions.vaultBusy,
-            onToggle: actions.toggleVault,
-          }
-        : {
-            icon: <CpuIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />,
-            title: t('Device Identity'),
-            checked: personaEnabled,
-            disabled: actions.personaBusy,
-            onToggle: actions.togglePersona,
-          }
-
-  return (
-    <>
-      {!hideDetailHeader ? (
-        <ModuleDetailHeader
-          icon={headerConfig.icon}
-          title={headerConfig.title}
-          checked={headerConfig.checked}
-          switchDisabled={headerConfig.disabled}
-          onCheckedChange={headerConfig.onToggle}
-          onBack={onBack}
-        />
-      ) : null}
-      {activeModule === 'agents' ? (
-        <AgentsDetailCard
-          enabled={agentsEnabled}
-          busy={actions.agentsBusy}
-          onEnable={() => actions.toggleAgents(true)}
-          onOpenProviders={onProviders}
-        />
-      ) : activeModule === 'browser' ? (
-        <div className="flex flex-col gap-6">
-          {browserInstalled ? (
-            <BrowserSection
-              profile={profile}
-              onChange={onChange}
-              hideRemoveMenu
-              onOpenTransfer={onOpenTransfer}
-              onOpenExtensionSettings={onOpenExtensionSettings}
-            />
-          ) : (
-            <BrowserNotInstalled
-              profile={profile}
-              onChange={onChange}
-              onInstalledRunning={() => actions.promptRestart('browser')}
-            />
-          )}
-        </div>
-      ) : activeModule === 'vault' ? (
-        vaultEnabled ? (
-          <VaultSection profile={profile} onOpenSecretsSettings={onOpenSecretsSettings} hideTitle />
-        ) : (
-          <VaultDisabledCard busy={actions.vaultBusy} onEnable={() => actions.toggleVault(true)} />
-        )
-      ) : personaEnabled ? (
-        <DeviceSection profile={profile} onChange={onChange} onResources={onResources} hideTitle />
-      ) : (
-        <PersonaDisabledCard busy={actions.personaBusy} onEnable={() => actions.togglePersona(true)} />
-      )}
-    </>
+}: ModuleSettingsProps) {
+  if (module === 'vault') return <VaultSection profile={profile} onOpenSecretsSettings={onOpenSecretsSettings} hideTitle />
+  if (module === 'device') return <DeviceSection profile={profile} onChange={onChange} onResources={onResources} hideTitle />
+  return browserInstalled ? (
+    <BrowserSection
+      profile={profile}
+      onChange={onChange}
+      hideRemoveMenu
+      onOpenTransfer={onOpenTransfer}
+      onOpenExtensionSettings={onOpenExtensionSettings}
+    />
+  ) : (
+    <BrowserNotInstalled profile={profile} onChange={onChange} onInstalledRunning={onBrowserInstalledRunning} />
   )
 }
 
@@ -274,10 +201,8 @@ export function ModulesSection({
   profile,
   onChange,
   onResources,
-  onProviders,
-  initialFocus,
-  onFocusChange,
-  hideDetailHeader = false,
+  module,
+  onOpen,
   onOpenTransfer,
   onOpenExtensionSettings,
   onOpenSecretsSettings,
@@ -285,11 +210,10 @@ export function ModulesSection({
   profile: ProfileDetail
   onChange: (p: ProfileDetail) => void
   onResources: () => void
-  onProviders?: () => void
-  initialFocus?: ModuleId
-  onFocusChange?: (module: ModuleId | null) => void
-  /** Hide the redundant ModuleDetailHeader back bar when hosted in `ProfileSettingsView`. */
-  hideDetailHeader?: boolean
+  /** The module whose settings are open; none shows the cards. */
+  module?: ShownModule
+  /** Opens a section of the settings: a card's «Configure» goes straight to its module's. */
+  onOpen?: (view: ProfileView) => void
   onOpenTransfer?: (transferId: string, profileId?: string | null) => void
   onOpenExtensionSettings?: () => void
   onOpenSecretsSettings?: () => void
@@ -297,18 +221,6 @@ export function ModulesSection({
   const machine = useMachine(profile.id, profile.state)
   const guard = useEndingGuard(profile.id, machine.act, machine.restart)
   const actions = useModuleActions(profile, onChange)
-
-  const [activeModule, setActiveModule] = useState<ModuleId | null>(() => initialFocus ?? null)
-  const [prevInitialFocus, setPrevInitialFocus] = useState(initialFocus)
-  if (initialFocus !== prevInitialFocus) {
-    setPrevInitialFocus(initialFocus)
-    setActiveModule(initialFocus ?? null)
-  }
-
-  const selectModule = (next: ModuleId | null) => {
-    setActiveModule(next)
-    onFocusChange?.(next)
-  }
 
   const isDirectHost = profile.runtimeMode === 'direct_host'
   const agentsEnabled = isAgentsEnabled(profile)
@@ -322,7 +234,7 @@ export function ModulesSection({
 
   return (
     <section className="flex flex-col gap-6">
-      {activeModule === null ? (
+      {!module ? (
         <ModuleCardsGrid
           isDirectHost={isDirectHost}
           agentsEnabled={agentsEnabled}
@@ -340,23 +252,16 @@ export function ModulesSection({
           onToggleBrowser={actions.toggleBrowser}
           onTogglePersona={actions.togglePersona}
           onToggleVault={actions.toggleVault}
-          onSelect={selectModule}
+          onSelect={id => onOpen?.(moduleSection(id))}
         />
       ) : (
-        <ModuleDetailView
-          activeModule={activeModule}
+        <ModuleSettings
+          module={module}
           profile={profile}
           onChange={onChange}
           onResources={onResources}
-          onProviders={onProviders}
-          agentsEnabled={agentsEnabled}
           browserInstalled={browserInstalled}
-          browserBlocked={browserBlocked}
-          personaEnabled={personaEnabled}
-          vaultEnabled={vaultEnabled}
-          actions={actions}
-          onBack={() => selectModule(null)}
-          hideDetailHeader={hideDetailHeader}
+          onBrowserInstalledRunning={() => actions.promptRestart('browser')}
           onOpenTransfer={onOpenTransfer}
           onOpenExtensionSettings={onOpenExtensionSettings}
           onOpenSecretsSettings={onOpenSecretsSettings}

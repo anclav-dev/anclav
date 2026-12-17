@@ -310,8 +310,8 @@ pub fn run(
             match engine.cycle(c, now_s(), host, guest) {
                 Ok(done) => {
                     complete = done.refused == 0 && engine.status().error.is_none();
-                    if engine.wants_retry() {
-                        wait = SOON;
+                    if let Some(next) = engine.next_try() {
+                        wait = next.max(SOON);
                     }
                 }
                 Err(e) => {

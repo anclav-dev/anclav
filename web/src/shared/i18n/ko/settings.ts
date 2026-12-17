@@ -20,8 +20,6 @@ export const koSettings: Record<string, string> = {
   'Every machine’s connection log is deleted. Machines keep running.':
     '모든 머신의 연결 로그가 삭제됩니다. 머신은 계속 실행됩니다.',
   'Browser extension': '브라우저 확장 프로그램',
-  'Browser helper status': '브라우저 도우미 상태',
-  'Needs update': '업데이트 필요',
   'Chrome / Brave extension ID': 'Chrome / Brave 확장 프로그램 ID',
   'Enter 32 lowercase letters from a to p, or leave empty.':
     'a부터 p까지의 소문자 32자를 입력하거나 비워 두세요.',
@@ -30,17 +28,12 @@ export const koSettings: Record<string, string> = {
   'Install helper': '도우미 설치',
   'Browser extension helper installed': '브라우저 확장 프로그램 도우미가 설치되었습니다',
   'Browser extension helper uninstalled': '브라우저 확장 프로그램 도우미가 제거되었습니다',
-  'Extension folder is not available in this build.': '이 빌드에서는 확장 프로그램 폴더를 사용할 수 없습니다.',
   'Reveal in Finder': 'Finder에서 보기',
   'Load the extension in your browser': '브라우저에 확장 프로그램 로드',
   'Reveal folder': '폴더 보기',
   'Connect the local helper': '로컬 도우미 연결',
-  'Reconnect': '다시 연결',
-  'Connected browsers': '연결된 브라우저',
   'Connected\u0004extension': '연결됨',
   'Disconnect': '연결 해제',
-  'Connects locally via browser Native Messaging — no open ports.':
-    '브라우저 Native Messaging을 통해 로컬로 연결되며 열린 포트가 없습니다.',
   'Click the anclav icon in your browser toolbar to transfer a session.':
     '브라우저 도구 모음의 anclav 아이콘을 클릭하여 세션을 전송하세요.',
 
@@ -121,7 +114,7 @@ export const koSettings: Record<string, string> = {
 
   // Settings → MCP.
   'MCP': 'MCP',
-  'Host MCP server': '호스트 MCP 서버',
+  'MCP server on this computer': '이 컴퓨터의 MCP 서버',
   'Runs only on this computer over stdio, never inside VMs, and never exposes Vault secrets, browser passwords, or cookies.':
     '이 컴퓨터의 stdio에서만 실행되며 VM 내부에서는 실행되지 않고, 보관함 시크릿, 브라우저 비밀번호, 쿠키를 절대 노출하지 않습니다.',
   'MCP client': 'MCP 클라이언트',
@@ -131,6 +124,16 @@ export const koSettings: Record<string, string> = {
     'Orca, T3 Code, OpenCode, herdr용 anclav-<id> SSH 호스트를 추가합니다. 중지된 로컬 머신은 연결 시 자동으로 깨어납니다.',
   'anclav.app is running from a temporary App Translocation path. Move anclav.app to /Applications so SSH and MCP paths stay valid.':
     'anclav.app이 임시 App Translocation 경로에서 실행 중입니다. SSH 및 MCP 경로가 유지되도록 anclav.app을 /Applications로 이동하세요.',
+  'The anclav AppImage is in a folder other people on this computer can change. Move it to a folder of your own so SSH, MCP and browser extension paths stay valid.':
+    'anclav AppImage가 이 컴퓨터의 다른 사용자도 변경할 수 있는 폴더에 있습니다. SSH, MCP, 브라우저 확장 경로가 계속 유효하도록 본인 전용 폴더로 옮기세요.',
+  'anclav cannot find the AppImage file it was started from. Start anclav from its AppImage so SSH, MCP and browser extension paths stay valid.':
+    'anclav가 실행된 AppImage 파일을 찾을 수 없습니다. SSH, MCP, 브라우저 확장 경로가 계속 유효하도록 AppImage에서 anclav를 실행하세요.',
+  'anclav could not write its launcher in its data folder. Make sure that folder can be written and restart anclav so SSH, MCP and browser extension paths stay valid.':
+    'anclav가 데이터 폴더에 실행기를 쓰지 못했습니다. 그 폴더에 쓸 수 있는지 확인하고 SSH, MCP, 브라우저 확장 경로가 계속 유효하도록 anclav를 다시 시작하세요.',
+  'Connections that named a path that no longer works were turned off.':
+    '더 이상 작동하지 않는 경로를 가리키던 연결을 껐습니다.',
+  'The anclav connection in {apps} names a path that no longer works, in a file anclav does not change (it has comments). Remove it there.':
+    '{apps}의 설정 파일에 더 이상 작동하지 않는 경로가 아직 남아 있습니다. 주석이 있어 anclav가 이 파일을 바꾸지 않습니다. 그곳의 anclav 항목을 삭제하세요.',
   'Merge into ~/.config/opencode/opencode.json on this computer and restart OpenCode.':
     '이 컴퓨터의 ~/.config/opencode/opencode.json에 병합하고 OpenCode를 다시 시작하세요.',
   'Paste into ~/Library/Application Support/Claude/claude_desktop_config.json and restart Claude Desktop.':
@@ -141,8 +144,8 @@ export const koSettings: Record<string, string> = {
   'MCP command copied': 'MCP 명령을 복사했습니다',
   'MCP config copied': 'MCP 구성을 복사했습니다',
   'Exposed tools': '제공되는 도구',
-  'Six compact tools with no destructive delete actions and no secret access.':
-    '삭제 작업이나 시크릿 접근이 없는 6개의 간결한 도구입니다.',
+  'Seven compact tools with no destructive delete actions and no secret access (browser is opt-in per profile).':
+    '삭제 작업이나 시크릿 접근이 없는 7개의 간결한 도구입니다(browser는 프로필별로 직접 켜야 합니다).',
   'Diagnostics': '진단',
   'Copy sanitized diagnostics': '민감 정보 제거된 진단 복사',
   'Up to date (v{version})': '최신 버전입니다 (v{version})',
@@ -163,11 +166,11 @@ export const koSettings: Record<string, string> = {
   'Low memory and disk space': '메모리 및 디스크 공간 부족',
   'Low memory': '메모리 부족',
   'Low disk space': '디스크 공간 부족',
-  'Starting this machine brings allocated VM memory to {projected} GB of {total} GB on this computer.':
-    '이 머신을 시작하면 이 컴퓨터에 할당된 VM 메모리가 총 {total} GB 중 {projected} GB가 됩니다.',
-  '{available} GB of memory is currently available.': '현재 사용 가능한 메모리는 {available} GB입니다.',
-  'Only {free} GB of free disk space remains on this computer (below {threshold} GB recommended).':
-    '이 컴퓨터에 남은 여유 디스크 공간이 {free} GB입니다(권장 {threshold} GB 미만).',
+  'Starting this machine brings allocated VM memory to {projected} of {total} on this computer.':
+    '이 머신을 시작하면 이 컴퓨터에 할당된 VM 메모리가 총 {total} 중 {projected}가 됩니다.',
+  '{available} of memory is currently available.': '현재 사용 가능한 메모리는 {available}입니다.',
+  'Only {free} of free disk space remains on this computer (below {threshold} recommended).':
+    '이 컴퓨터에 남은 여유 디스크 공간이 {free}입니다(권장 {threshold} 미만).',
   'Start anyway': '그래도 시작',
   'Advanced': '고급',
   'Custom hex colours for background, panels, text and accent': '배경, 패널, 텍스트 및 강조색의 사용자 지정 16진수 색상',
@@ -175,9 +178,8 @@ export const koSettings: Record<string, string> = {
   'Preview': '미리 보기',
   'Labs': '실험실',
   'Remote Servers': '원격 서버',
-  'Run profiles around the clock on remote Linux servers with KVM.': 'KVM이 있는 원격 Linux 서버에서 프로필을 24시간 실행합니다.',
   'Update AI agents automatically': 'AI 에이전트 자동 업데이트',
-  'When a machine starts, newer AI agents install through its network; one in use waits for the next start.': '머신이 시작될 때 네트워크를 통해 새 AI 에이전트가 설치되며, 사용 중인 에이전트는 다음 시작 때 업데이트됩니다.',
+  'Newer AI agents install through the machine\'s network when it starts and while it runs, never while a session uses them. New versions come with app updates.': '새 AI 에이전트는 머신이 시작될 때와 실행 중에 머신의 네트워크를 통해 설치되며, 세션에서 사용 중일 때는 설치되지 않습니다. 새 버전은 앱 업데이트와 함께 제공됩니다.',
   'Environment': '환경',
   'Agent installers cache cleared': '에이전트 설치 프로그램 캐시를 비웠습니다',
   'Agent installers cache': '에이전트 설치 프로그램 캐시',
@@ -194,10 +196,6 @@ export const koSettings: Record<string, string> = {
   'Clear caches & start': '캐시 지우고 시작',
   'Check system health or copy a sanitized system and log report for bug reports.': '시스템 상태를 점검하거나 버그 신고용으로 민감 정보가 제거된 시스템 및 로그 보고서를 복사합니다.',
   'System health': '시스템 상태',
-  'Open chrome://extensions (Developer mode → Load unpacked). For Firefox, load firefox/manifest.json directly in about:debugging.': 'chrome://extensions를 엽니다(개발자 모드 → 압축해제된 확장 프로그램 로드). Firefox에서는 about:debugging에서 firefox/manifest.json을 직접 불러오세요.',
-  'Registers Chrome, Brave, Chromium, and Firefox automatically using the bundled extension ID.': '내장 확장 프로그램 ID를 사용해 Chrome, Brave, Chromium, Firefox를 자동으로 등록합니다.',
-  'Custom extension ID': '사용자 지정 확장 ID',
-  'Only needed if you repackaged the extension with a different key (leave empty for Firefox only).': '다른 키로 확장 프로그램을 다시 패키징한 경우에만 필요합니다(Firefox만 사용할 경우 비워 두세요).',
   'Detected': '감지됨',
   'Not detected': '감지되지 않음',
   'Manual config': '수동 구성',
@@ -221,8 +219,59 @@ export const koSettings: Record<string, string> = {
   'Editors': '편집기',
   'Run profiles around the clock on remote Linux KVM servers or standard Linux VPS (Direct VPS mode).':
     '원격 Linux KVM 서버나 일반 Linux VPS(Direct VPS 모드)에서 프로필을 24시간 실행합니다.',
-  'Browser close button': '브라우저 닫기 버튼',
-  'What happens when you click Close in the browser toolbar.': '브라우저 도구 모음에서 닫기를 클릭했을 때의 동작입니다.',
-  'Ask every time': '매번 묻기',
-  'Hide (keep running)': '숨기기 (백그라운드 유지)',
+  // Browser extension: one row per browser, the steps of adding it.
+  'Works\u0004extension': '작동 중',
+  'Updating\u0004extension': '업데이트 중',
+  'Not responding\u0004extension': '응답 없음',
+  'Not used lately\u0004extension': '최근 사용 안 함',
+  '{browser} is open, but its extension has not talked to anclav. If it was removed, add it again.': '{browser}이(가) 열려 있지만 확장 프로그램이 anclav와 통신하지 않았습니다. 제거했다면 다시 추가하세요.',
+  'Not heard from for over a day, most likely because {browser} has not been open since. It checks in again when it starts.': '하루 넘게 연락이 없습니다. {browser}을(를) 그 뒤로 열지 않았기 때문일 가능성이 큽니다. 시작하면 다시 연락합니다.',
+  'Needs repair': '복구 필요',
+  'Add again\u0004state': '다시 추가 필요',
+  'Not added\u0004extension': '추가 안 됨',
+  '{browser} removes it when it closes: add it again after a restart.': '{browser}는 종료할 때 이것을 제거합니다. 다시 시작한 뒤 다시 추가하세요.',
+  'Updates itself together with anclav.': 'anclav와 함께 스스로 업데이트됩니다.',
+  'Moves to the new version by itself within an hour.': '1시간 안에 스스로 새 버전으로 바뀝니다.',
+  'The extension is in the browser but cannot reach anclav.': '확장 프로그램이 브라우저에 있지만 anclav에 연결할 수 없습니다.',
+  'It was added from an older place and cannot update itself. Add it again: it takes the old one’s place.': '이전 위치에서 추가되어 스스로 업데이트할 수 없습니다. 다시 추가하면 이전 것을 대신합니다.',
+  '{browser} keeps it only until it closes.': '{browser}는 종료할 때까지만 유지합니다.',
+  'Moves a signed-in site from this browser into a profile.': '이 브라우저에서 로그인한 사이트를 프로필로 옮깁니다.',
+  'Load Temporary Add-on…\u0004firefox': '임시 부가 기능 로드…',
+  'Open\u0004file picker': '열기',
+  'Click «{button}».': '‘{button}’을 클릭하세요.',
+  'Press {go}, paste the path with {paste} and press Return, then click «{button}».': '{go}를 누르고 {paste}로 경로를 붙여 넣은 뒤 Return을 누르고 ‘{button}’을 클릭하세요.',
+  'Developer mode\u0004chrome': '개발자 모드',
+  'Load unpacked\u0004chrome': '압축해제된 확장 프로그램을 로드합니다',
+  'Select\u0004file picker': '선택',
+  'Turn on «{toggle}» in the top right corner.': '오른쪽 위의 ‘{toggle}’를 켜세요.',
+  '{browser} is open at its extensions page.': '{browser}에서 확장 프로그램 페이지를 열었습니다.',
+  'The path is copied.': '경로가 복사되었습니다.',
+  'Opening {browser}…': '{browser}을(를) 여는 중…',
+  'If macOS asks whether anclav may control {browser}, allow it: anclav then opens its extensions page there.': 'macOS가 anclav의 {browser} 제어를 허용할지 물으면 허용하세요. 그러면 anclav가 그곳에서 확장 프로그램 페이지를 엽니다.',
+  '{browser} is open but cannot be sent to its extensions page: its address is copied.': '{browser}을(를) 열었지만 확장 프로그램 페이지는 밖에서 열 수 없습니다. 주소를 복사했습니다.',
+  '{browser} is open but cannot be sent to its extensions page.': '{browser}을(를) 열었지만 확장 프로그램 페이지는 밖에서 열 수 없습니다.',
+  'Open {browser}: the address of its extensions page is copied.': '{browser}을(를) 여세요. 확장 프로그램 페이지 주소를 복사했습니다.',
+  'Open {browser} and its extensions page.': '{browser}과(와) 확장 프로그램 페이지를 여세요.',
+  'Click the address bar, paste the address with {paste} and press Return.': '주소 표시줄을 클릭하고 {paste}로 주소를 붙여 넣은 뒤 Return을 누르세요.',
+  'Click «{copy}», press {go}, paste the path with {paste} and press Return, then click «{button}».': '‘{copy}’를 클릭하고 {go}를 누른 뒤 {paste}로 경로를 붙여 넣고 Return을 누른 다음 ‘{button}’을 클릭하세요.',
+  'Copy address': '주소 복사',
+  'Address copied': '주소가 복사되었습니다',
+  'Copy path': '경로 복사',
+  'Open the page again': '페이지 다시 열기',
+  'anclav notices the extension by itself once it is in.': '확장 프로그램이 추가되면 anclav가 스스로 알아챕니다.',
+  'Add to {browser}': '{browser}에 추가',
+  'Add again': '다시 추가',
+  'Repair': '복구',
+  'The extension talks to anclav only on this computer, through the browser’s channel for local apps (Native Messaging): no network ports are opened.': '확장 프로그램은 이 컴퓨터에서만 로컬 앱용 브라우저 채널(Native Messaging)을 통해 anclav와 통신하며, 네트워크 포트는 열지 않습니다.',
+  'Extensions the browsers let reach anclav:': '브라우저가 anclav와 통신을 허용한 확장 프로그램:',
+  'anclav’s own': 'anclav 자체',
+  'Extension ID removed': '확장 프로그램 ID를 제거했습니다',
+  'Firefox add-on ID': 'Firefox 부가 기능 ID',
+  'Chrome extension ID, only for a copy you packed with your own key:': 'Chrome 확장 프로그램 ID(직접 만든 키로 패키징한 사본에만 해당):',
+  'Disconnect all browsers': '모든 브라우저 연결 해제',
+  'No supported browser found': '지원되는 브라우저가 없습니다',
+  'The extension works in Chrome, Brave, Chromium and Firefox.': '확장 프로그램은 Chrome, Brave, Chromium, Firefox에서 작동합니다.',
+  'The extension is in {browser}': '확장 프로그램이 {browser}에 추가되었습니다',
+  '{browser} can reach anclav again': '{browser}가 다시 anclav에 연결됩니다',
+  'Path copied': '경로가 복사되었습니다',
 }

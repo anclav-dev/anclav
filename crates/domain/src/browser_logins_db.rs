@@ -12,7 +12,7 @@ use crate::browser_logins::{
     BROWSER_LOGINS_MAX, BrowserLoginRevealed, BrowserLoginsOutcome, decrypt_nss_pbe,
     verify_key4_empty_password,
 };
-use crate::nss_gcm::aes256_gcm_decrypt;
+use crate::crypto::aes256_gcm_decrypt;
 use crate::profile_vault::VaultSecret;
 use crate::sqlite_read::{SqlTable, SqlValue, read_table};
 

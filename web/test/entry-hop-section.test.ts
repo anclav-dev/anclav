@@ -12,12 +12,11 @@ const saved = {
   getProfileEntry: api.getProfileEntry,
   getDefaultEntry: api.getDefaultEntry,
   listServers: api.listServers,
+  listProxies: api.listProxies,
 }
 
 afterEach(() => {
-  api.getProfileEntry = saved.getProfileEntry
-  api.getDefaultEntry = saved.getDefaultEntry
-  api.listServers = saved.listServers
+  Object.assign(api, saved)
 })
 
 async function sampleProfile(overrides: Partial<ProfileDetail>): Promise<ProfileDetail> {
@@ -33,6 +32,7 @@ describe('EntryHopSection', () => {
       effective: { kind: 'socks5', endpoint: '1.2.3.4:1080', hasPassword: false },
     })
     api.listServers = async () => []
+    api.listProxies = async () => []
 
     const profile = await sampleProfile({ location: 'server', browserCap: 'ready' })
     await act(async () => {
@@ -41,7 +41,7 @@ describe('EntryHopSection', () => {
 
     const typeTrigger = await screen.findByRole('combobox', { name: 'Entry type' })
     await userClick(typeTrigger)
-    await waitFor(() => assert.ok(screen.getByRole('option', { name: 'SOCKS5 proxy' })))
+    await waitFor(() => assert.ok(screen.getByRole('option', { name: 'Proxy (HTTP / SOCKS5)' })))
     assert.equal(screen.queryByRole('option', { name: 'SSH server' }), null)
   })
 
@@ -52,6 +52,7 @@ describe('EntryHopSection', () => {
       effective: { kind: 'socks5', endpoint: '1.2.3.4:1080', hasPassword: false },
     })
     api.listServers = async () => []
+    api.listProxies = async () => []
 
     const profile = await sampleProfile({ location: 'local', browserCap: 'onServer' })
     await act(async () => {

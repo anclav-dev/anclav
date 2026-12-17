@@ -1,35 +1,46 @@
 /* The profile's network exit: the one way its machine reaches the internet.
-   A smart quick-paste & saved-proxy bar sits AT THE VERY TOP, before choosing
-   the exit type: pasting 1 line auto-detects scheme/credentials and saves +
-   binds a shared proxy; pasting 2+ lines opens compact Bulk Import; focusing
-   empty shows saved proxies and «Import list…». */
-import { useCallback, useEffect, useRef, useState } from 'react'
+   A proxy is picked with the app's one proxy picker: one of the saved proxies
+   or «Add new…» (a pasted line saved to the list); the exit then uses that
+   saved proxy. Many at once are added in Settings → proxy list. An exit typed by hand
+   before shows as «typed in» until another is picked. */
+import { useCallback, useState } from 'react'
 import { FileKeyIcon, GlobeIcon, RouteIcon, ServerIcon, WaypointsIcon } from 'lucide-react'
 
-import {
-  api, type ExitKind, type ProfileDetail, type ProxyLineParts, type SavedProxyView,
-} from '~/shared/api'
+import { api, type ExitKind, type ProfileDetail } from '~/shared/api'
 import { t } from '~/shared/i18n'
-import { Button, InlineButton } from '~/shared/ui/button'
+import { EXIT_KINDS, exitLabel, exitTip } from '~/shared/profile-words'
+import { useProxyLibrary } from '~/shared/proxy-library'
+import { ProxyPicker } from '~/shared/proxy-pick'
+import { TorExitWarning } from '~/shared/tor-exit-warning'
+import { Button } from '~/shared/ui/button'
 import { FailureNote } from '~/shared/ui/failure-note'
 import { OptionSelect, type SelectOption } from '~/shared/ui/option-select'
-import { SettingsNote, SettingsRow, SettingsSection } from '~/shared/ui/settings/settings-layout'
+import { SettingsRow, SettingsSection } from '~/shared/ui/settings/settings-layout'
 import { Spinner } from '~/shared/ui/spinner'
 import { VisibleText } from '~/shared/ui/visible-text'
-
-import { EXIT_KINDS, exitLabel } from '~/shared/profile-words'
-import { BulkImportDialog } from '~/shared/proxy-bulk-import'
-import { ProxyFields } from '~/shared/proxy-fields'
-import { proxyFormOf, type ProxyForm } from '~/shared/proxy-form'
-import { ProxyQuickBar } from '~/shared/proxy-picker'
 import { PasteWireGuardButton } from '~/shared/wireguard-paste'
 
 import { ExitPinRow } from './ExitPinRow'
 import { SshExitRows } from './SshExitRows'
 import { TorExitRows } from './TorExitRows'
+import { useRestartAsk } from './useRestartAsk'
 
-function exitKindOptions(): SelectOption<ExitKind>[] {
-  return EXIT_KINDS.map(value => ({ value, label: exitLabel(value) }))
+/** The exit as the list shows it: HTTP and SOCKS5 are one «Proxy». */
+type ShownKind = Exclude<ExitKind, 'http' | 'socks5'> | 'proxy'
+
+function shownKind(kind: ExitKind): ShownKind {
+  return kind === 'http' || kind === 'socks5' ? 'proxy' : kind
+}
+
+function exitKindOptions(): SelectOption<ShownKind>[] {
+  const options: SelectOption<ShownKind>[] = []
+  for (const kind of EXIT_KINDS) {
+    if (kind === 'http') continue
+    options.push(kind === 'socks5'
+      ? { value: 'proxy', label: t('Proxy (HTTP / SOCKS5)'), tip: t('Goes out through a proxy server you have') }
+      : { value: kind, label: exitLabel(kind), tip: exitTip(kind) })
+  }
+  return options
 }
 
 function WireGuardRows({ exit, savedHere, busy, onChoose, onPaste }: {
@@ -64,131 +75,73 @@ function WireGuardRows({ exit, savedHere, busy, onChoose, onPaste }: {
   )
 }
 
-function isAutoSavableProxy(kind: ExitKind, form: ProxyForm, saved: ProfileDetail['exitView']): boolean {
-  if (kind !== 'http' && kind !== 'socks5') return false
-  const endpoint = form.endpoint.trim()
-  if (!/^.+:\d{1,5}$/.test(endpoint)) return false
-  const user = form.user.trim()
-  const keepsPassword = saved.hasPassword && user === (saved.user ?? '')
-  if (user && !form.password && !keepsPassword) return false
-  return kind !== saved.kind
-    || endpoint !== (saved.endpoint ?? '')
-    || user !== (saved.user ?? '')
-    || form.password !== ''
-    || (kind === 'socks5' && form.names !== (saved.names ?? 'proxy'))
-}
+type Work = () => Promise<ProfileDetail | null>
 
-function useSavedProxies(profileId: string) {
-  const [savedProxies, setSavedProxies] = useState<SavedProxyView[]>([])
-  const refreshLibrary = useCallback(() => {
-    void api.listProxies().then(setSavedProxies, () => {})
-  }, [])
-  useEffect(() => {
-    refreshLibrary()
-    return api.onProxyCheck(ev => {
-      setSavedProxies(prev => prev.map(p => (p.id === ev.id ? { ...p, lastCheck: ev.check } : p)))
-    })
-  }, [profileId, refreshLibrary])
-  return { savedProxies, refreshLibrary }
-}
-
-function useExitSectionState(profile: ProfileDetail, onChange: (p: ProfileDetail) => void) {
+function useExitSectionState(profile: ProfileDetail, onChange: (p: ProfileDetail) => void, onRestart?: () => void) {
   const exit = profile.exitView
-  const saved = `${profile.id}\u0000${JSON.stringify(exit)}`
-  const [kind, setKind] = useState<ExitKind>(exit.kind)
-  const [shownFor, setShownFor] = useState(saved)
-  const [proxy, setProxy] = useState<ProxyForm>(() => proxyFormOf(exit))
-  const { savedProxies, refreshLibrary } = useSavedProxies(profile.id)
+  const savedKey = `${profile.id}\u0000${JSON.stringify(exit)}`
+  const [shownFor, setShownFor] = useState(savedKey)
+  const [kind, setKind] = useState<ShownKind>(shownKind(exit.kind))
+  if (shownFor !== savedKey) {
+    setShownFor(savedKey)
+    setKind(shownKind(exit.kind))
+  }
+  const library = useProxyLibrary(kind === 'proxy')
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<unknown>(null)
-  const [changedRunningId, setChangedRunningId] = useState<string | null>(null)
-  const lastCommittedRef = useRef('')
 
-  if (shownFor !== saved) {
-    setShownFor(saved)
-    setKind(exit.kind)
-    setProxy(proxyFormOf(exit))
-  }
-  if (changedRunningId !== null && (profile.state !== 'running' || changedRunningId !== profile.id)) {
-    setChangedRunningId(null)
-  }
-
-  const run = useCallback((work: Promise<ProfileDetail | null>, after?: (p: ProfileDetail) => void) => {
+  const run = useCallback((work: Promise<ProfileDetail | null>, restart = false) => {
     setBusy(true)
     setFailure(null)
-    const wasRunning = profile.state === 'running'
     work.then(p => {
-      if (p) {
-        if (wasRunning) setChangedRunningId(profile.id)
-        onChange(p)
-        after?.(p)
-      }
+      if (!p) return
+      onChange(p)
+      if (restart) onRestart?.()
     }, (e: unknown) => setFailure(e)).finally(() => setBusy(false))
-  }, [profile.id, profile.state, onChange])
+  }, [onChange, onRestart])
 
-  const afterProxySave = useCallback((p: ProfileDetail) => {
-    setProxy(curr => ({ ...curr, password: '' }))
-    refreshLibrary()
-    if (p.exitView.savedProxyId) void api.checkProxies([p.exitView.savedProxyId]).then(refreshLibrary, () => {})
-  }, [refreshLibrary])
-
-  const commitProxy = useCallback((nextKind: ExitKind = kind, nextForm: ProxyForm = proxy) => {
-    if (nextKind !== 'http' && nextKind !== 'socks5') return
-    if (!isAutoSavableProxy(nextKind, nextForm, exit)) return
-    const sig = `${profile.id}:${nextKind}:${nextForm.endpoint.trim()}:${nextForm.user.trim()}:${nextForm.password}:${nextForm.names}`
-    if (lastCommittedRef.current === sig) return
-    lastCommittedRef.current = sig
-    run(
-      api.setExit(profile.id, {
-        kind: nextKind, endpoint: nextForm.endpoint.trim(), user: nextForm.user.trim(),
-        password: nextForm.password, names: nextForm.names,
-      }),
-      afterProxySave,
-    )
-  }, [kind, proxy, exit, profile.id, run, afterProxySave])
-
-  // Debounced auto-save for typed proxy edits (blur / Enter / dropdown still save immediately).
-  useEffect(() => {
-    if (!isAutoSavableProxy(kind, proxy, exit)) return
-    const timer = window.setTimeout(() => commitProxy(kind, proxy), 600)
-    return () => window.clearTimeout(timer)
-  }, [kind, proxy, exit, commitProxy])
-
-  const pick = (next: ExitKind) => {
-    setKind(next)
-    if (next === 'none' || next === 'system') run(api.setExit(profile.id, { kind: next }), refreshLibrary)
-    else if (next === 'tor') run(api.setExit(profile.id, { kind: 'tor', bridges: exit.kind === 'tor' ? (exit.bridges ?? []) : [] }), refreshLibrary)
-    else commitProxy(next, proxy)
+  // A running machine takes another exit only when it starts again: the person
+  // is asked first, and it restarts with it; «Cancel» changes nothing.
+  const restart = useRestartAsk<Work>({
+    onRestart: work => run(work(), true),
+    onCancel: () => setKind(shownKind(exit.kind)),
+  })
+  const change = (work: Work) => {
+    if (profile.state === 'running' && onRestart) restart.ask(work)
+    else run(work())
   }
-  const pasteSingle = async (parts: ProxyLineParts): Promise<boolean> => {
-    const nextKind = parts.kind ?? (kind === 'http' ? 'http' : 'socks5')
-    setKind(nextKind)
-    setProxy(curr => ({ ...curr, endpoint: parts.endpoint, user: parts.user ?? '', password: parts.password ?? '' }))
-    if (parts.user && !parts.password) return false
-    setBusy(true)
-    setFailure(null)
-    try {
-      const wasRunning = profile.state === 'running'
-      const updated = await api.setExit(profile.id, {
-        kind: nextKind, endpoint: parts.endpoint, user: parts.user ?? '', password: parts.password ?? '', names: proxy.names,
-      })
-      if (wasRunning) setChangedRunningId(profile.id)
-      onChange(updated)
-      afterProxySave(updated)
-      return true
-    } finally {
-      setBusy(false)
-    }
+  const restartWarning = restart.dialog(t('The machine takes the new exit when it starts again. Projects are kept.'))
+
+  // Changing the exit to Tor asks first (TorExitWarning); a profile already on Tor is not asked.
+  const [askTor, setAskTor] = useState(false)
+  const apply = (next: ShownKind) => {
+    setKind(next)
+    if (next === 'none' || next === 'system') change(() => api.setExit(profile.id, { kind: next }))
+    else if (next === 'tor') change(() => api.setExit(profile.id, { kind: 'tor', bridges: exit.kind === 'tor' ? (exit.bridges ?? []) : [] }))
+  }
+  const pick = (next: ShownKind) => {
+    if (next === 'tor' && exit.kind !== 'tor') setAskTor(true)
+    else apply(next)
+  }
+  const torWarning = (
+    <TorExitWarning open={askTor} onClose={() => setAskTor(false)} onConfirm={() => apply('tor')} />
+  )
+  const bindProxy = (proxyId: string) => {
+    change(() => api.bindSavedProxy(profile.id, proxyId).then(p => {
+      library.refresh()
+      void api.checkProxies([proxyId], p.id).then(library.refresh, () => {})
+      return p
+    }))
   }
   const pasteWireguard = async (text: string) => {
+    if (profile.state === 'running' && onRestart) {
+      change(() => api.setWireguardExitText(profile.id, text))
+      return
+    }
     setBusy(true)
     setFailure(null)
-    const wasRunning = profile.state === 'running'
     try {
-      const updated = await api.setWireguardExitText(profile.id, text)
-      if (wasRunning) setChangedRunningId(profile.id)
-      onChange(updated)
-      refreshLibrary()
+      onChange(await api.setWireguardExitText(profile.id, text))
     } catch (e: unknown) {
       setFailure(e)
       throw e
@@ -197,9 +150,8 @@ function useExitSectionState(profile: ProfileDetail, onChange: (p: ProfileDetail
     }
   }
   return {
-    exit, kind, setKind, proxy, setProxy, savedProxies, busy, failure, setFailure,
-    restartNeeded: profile.state === 'running' && (profile.exitChanged || changedRunningId === profile.id),
-    refreshLibrary, run, pick, commitProxy, pasteSingle, pasteWireguard,
+    exit, kind, library, busy, failure, setFailure,
+    change, pick, bindProxy, pasteWireguard, torWarning, restartWarning,
   }
 }
 
@@ -209,43 +161,29 @@ export function ExitSection({ profile, onChange, onRestart }: {
   onRestart?: () => void
 }) {
   const {
-    exit, kind, setKind, proxy, setProxy, savedProxies, busy, failure, setFailure,
-    restartNeeded, refreshLibrary, run, pick, commitProxy, pasteSingle, pasteWireguard,
-  } = useExitSectionState(profile, onChange)
-  const [bulkOpen, setBulkOpen] = useState(false)
-  const [bulkInitial, setBulkInitial] = useState('')
-  const isProxy = kind === 'socks5' || kind === 'http'
-  const savedHere = exit.kind === kind
+    exit, kind, library, busy, failure, setFailure, change, pick, bindProxy, pasteWireguard, torWarning, restartWarning,
+  } = useExitSectionState(profile, onChange, onRestart)
+  const savedHere = shownKind(exit.kind) === kind
+  const typed = savedHere && kind === 'proxy' && !exit.savedProxyId ? (exit.endpoint ?? null) : null
 
   return (
     <SettingsSection title={t('Network exit')} icon={<RouteIcon aria-hidden />}>
-      <ProxyQuickBar proxies={savedProxies} activeId={exit.savedProxyId} disabled={busy}
-        onPickSaved={p => run(api.bindSavedProxy(profile.id, p.id), refreshLibrary)}
-        onPasteSingle={pasteSingle}
-        onPasteBulk={text => { setBulkInitial(text); setBulkOpen(true) }}
-        onOpenImport={() => { setBulkInitial(''); setBulkOpen(true) }} />
       <SettingsRow title={t('Exit')} icon={<GlobeIcon />} description={exitDescription(kind, profile.location)}
         status={failure === null ? undefined : <FailureNote error={failure} />}
         control={<OptionSelect label={t('Exit')} className="w-48" value={kind} options={exitKindOptions()} onChange={pick} />} />
       {kind !== 'none' ? <ExitPinRow profile={profile} disabled={busy} onChange={onChange} onFailure={setFailure} /> : null}
-      {isProxy ? (
-        <ProxyFields
-          kind={kind}
-          value={proxy}
-          onChange={setProxy}
-          onKind={setKind}
-          onCommit={next => commitProxy(kind, next)}
-          saved={exit}
-          hidePasteRow
-          onCopySavedPassword={() => api.copyProxyPassword({ kind: 'profile', profileId: profile.id })}
-        />
+      {kind === 'proxy' ? (
+        <SettingsRow title={t('Proxy')} icon={<WaypointsIcon />} status={busy ? <Spinner /> : undefined}>
+          <ProxyPicker key={profile.id} proxies={library.proxies} value={savedHere ? (exit.savedProxyId ?? null) : null}
+            typed={typed} profileId={profile.id} disabled={busy} onAdded={library.add} onPick={p => bindProxy(p.id)} />
+        </SettingsRow>
       ) : null}
       {kind === 'wireguard' ? (
         <WireGuardRows
           exit={exit}
           savedHere={savedHere}
           busy={busy}
-          onChoose={() => run(api.chooseWireguard(profile.id), refreshLibrary)}
+          onChoose={() => change(() => api.chooseWireguard(profile.id))}
           onPaste={pasteWireguard}
         />
       ) : null}
@@ -254,37 +192,24 @@ export function ExitSection({ profile, onChange, onRestart }: {
           profile={profile}
           savedHere={savedHere}
           busy={busy}
-          onSaveBridges={bridges => run(api.setExit(profile.id, { kind: 'tor', bridges }), refreshLibrary)}
+          onSaveBridges={bridges => change(() => api.setExit(profile.id, { kind: 'tor', bridges }))}
         />
       ) : null}
       {kind === 'ssh' ? (
         <SshExitRows
           profile={profile}
           busy={busy}
-          onSave={input => run(api.setExit(profile.id, input), refreshLibrary)}
+          failure={failure}
+          onSave={input => change(() => api.setExit(profile.id, input))}
         />
       ) : null}
-      {restartNeeded ? (
-        <SettingsNote>
-          <span className="flex flex-wrap items-center gap-x-2 text-xs text-warning-foreground">
-            <span>{t('Restart the machine to apply')}</span>
-            {onRestart ? <InlineButton onClick={onRestart}>{t('Restart now')}</InlineButton> : null}
-          </span>
-        </SettingsNote>
-      ) : null}
-      <BulkImportDialog open={bulkOpen} onOpenChange={setBulkOpen} initialText={bulkInitial}
-        defaultKind={kind === 'http' ? 'http' : 'socks5'}
-        onImported={added => {
-          refreshLibrary()
-          if (added.length > 0 && exit.kind === 'none') {
-            run(api.bindSavedProxy(profile.id, added[0].id), refreshLibrary)
-          }
-        }} />
+      {torWarning}
+      {restartWarning}
     </SettingsSection>
   )
 }
 
-function exitDescription(kind: ExitKind, location: ProfileDetail['location']): string | undefined {
+function exitDescription(kind: ShownKind, location: ProfileDetail['location']): string | undefined {
   if (kind === 'none') return t('Nothing leaves this machine until you pick an exit.')
   if (kind === 'tor') return t('All traffic and .onion addresses route through the embedded Tor network.')
   if (kind === 'ssh') return t('Traffic tunnels through an SSH server using an isolated local SOCKS5 forward.')

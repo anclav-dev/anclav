@@ -29,7 +29,7 @@ describe('disk snapshots UI', () => {
         name: 'Clean baseline',
         createdAtSecs: nowSecs - 7200,
         encrypted: false,
-        sizeBytes: 2 * 1024 * 1024 * 1024,
+        sizeBytes: 2_000_000_000,
       },
     ]
 

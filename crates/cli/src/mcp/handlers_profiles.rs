@@ -91,7 +91,7 @@ fn profiles_create(ctx: &Ctx, args: &Map<String, Value>) -> Result<Value> {
                 ServerHealth::Checked { facts } => facts.free_bytes,
                 _ => None,
             });
-            let user = srv.and_then(|s| UserName::try_from(s.user.as_str()).ok());
+            let user = srv.and_then(|s| UserName::direct_host_login(s.user.as_str()).ok());
             (place, mode, free, user)
         }
         None => (Location::Local, ServerMode::MicroVm, None, None),

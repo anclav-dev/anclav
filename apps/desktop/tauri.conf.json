@@ -14,7 +14,7 @@
     "windows": [],
     "security": {
       "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src ipc: http://ipc.localhost ws://127.0.0.1:*; object-src 'none'; base-uri 'none'; form-action 'none'",
-      "capabilities": ["main", "browser", "terminal", "tray"]
+      "capabilities": ["main", "browser", "terminal", "tray", "processes"]
     }
   },
   "bundle": {

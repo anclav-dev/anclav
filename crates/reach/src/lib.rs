@@ -5,9 +5,11 @@
 //! exit's secrets come in memory from the caller and go nowhere else.
 
 mod batch;
+mod probe;
 pub mod reputation;
 
 pub use batch::{MAX_PARALLEL, PROXY_CHECK_TIMEOUT, check_proxies};
+pub use probe::probe_proxy_protocol;
 pub use reputation::{
     GeoConsistency, IpQualityError, IpQualityFlags, IpQualityReport, IpQualityVerdict, NetworkType,
     ProviderId, ProviderObservation, ProviderStatus, ReputationApiKeys, check_ip_quality,
@@ -58,7 +60,7 @@ pub(crate) fn sanitize_ssh_error(err: &SshTunnelError) -> String {
 }
 
 /// Starts an ephemeral host-side `SshTunnel` in a private `0o700` `TempDir`
-/// and wraps its local `127.0.0.1:<port>` listener as an `anclav_net::Exit::Socks5`.
+/// and wraps its private `SOCKS5` socket as an `anclav_net::Exit::Ssh`.
 pub(crate) fn start_ssh_exit(ssh: &SshExit) -> Result<ActiveExit, SshTunnelError> {
     let tmp = tempfile::Builder::new().prefix("anclav-ssh-reach-").tempdir()?;
     fs::set_permissions(tmp.path(), Permissions::from_mode(0o700))?;
@@ -69,17 +71,17 @@ pub(crate) fn start_ssh_exit(ssh: &SshExit) -> Result<ActiveExit, SshTunnelError
         known_hosts_line: ssh.known_hosts_line(),
         private_key: Zeroizing::new(ssh.private_key.clone()),
         passphrase: ssh.passphrase.clone().map(Zeroizing::new),
+        // An exit to a kept server is checked through its running machine,
+        // never here (ADR 0034): this one goes to its server directly.
+        route: None,
     };
     let tunnel = SshTunnel::start(tmp.path(), &cfg, None)?;
     let names = match ssh.names {
         ProxyNames::Proxy => anclav_net::Names::Proxy,
         ProxyNames::Host => anclav_net::Names::Host,
     };
-    let proxy = anclav_net::Proxy::new("127.0.0.1", tunnel.local_port(), None)
-        .map_err(|e| SshTunnelError::InvalidConfig(e.to_string()))?
-        .names(names);
     Ok(ActiveExit {
-        exit: anclav_net::Exit::Socks5(proxy),
+        exit: anclav_net::Exit::Ssh(anclav_net::SshSocks::new(tunnel.socket().to_owned(), names)),
         _tunnel: Some(tunnel),
         _work_dir: Some(tmp),
     })
@@ -132,7 +134,10 @@ pub(crate) fn net_entry(entry: &BootEntry) -> Result<anclav_net::Entry, AdapterE
             });
             anclav_net::Entry::tor(*port, auth)?
         }
-        BootEntry::UnixSocks5(path) => anclav_net::Entry::UnixSocks5(path.clone()),
+        BootEntry::UnixSocks5 { socket, server } => anclav_net::Entry::UnixSocks5 {
+            socket: socket.clone(),
+            server: server.clone(),
+        },
         BootEntry::WireGuard(w) => anclav_net::Entry::WireGuard(Box::new(net_wireguard(w)?)),
     })
 }
@@ -260,7 +265,7 @@ mod tests {
         assert!(ThroughExit.reach(&BootEntry::Direct, &Exit::None, &[]).is_err());
     }
 
-    fn sample_ssh_exit(port: u16, passphrase: Option<&str>) -> Exit {
+    pub(crate) fn sample_ssh_exit(port: u16, passphrase: Option<&str>) -> Exit {
         let host_key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl";
         let private_key = "-----BEGIN OPENSSH PRIVATE KEY-----\n\
             b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW\n\

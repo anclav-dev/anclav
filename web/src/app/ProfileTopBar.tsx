@@ -1,23 +1,30 @@
-/* Unified 40 px draggable top bar for an active profile (`h-(--workspace-topbar-height)`):
-   - Left: live status dot, profile name (click to return to Control Hub when in
-     Files/Browser; double-click to rename), compact exit/flag, live RAM when
-     running, and active forwarded ports chip.
-   - Right: `TopBarActions` (Files, Browser, Terminal ⌃~, Configure, brand-orange
-     Primary CTA, and unified `⋯` menu) — zero background tab pills clutter. */
-import { useCallback, useEffect, useState } from 'react'
+/* Unified 40 px draggable top bar for an active profile (`h-(--workspace-topbar-height)`),
+   the person's layout «N»:
+   ● name ⋯ · US · 2.8 GB · ⎓ 4 ports … [Explorer | Terminal | Browser] … [Connect app] ⚙
+   - Left: the live status dot and the profile name as one target, like a
+     site's logo: a click goes to the profile's main page whatever pane is
+     open (double-click to rename); the `⋯` menu right after it,
+     then the exit as its short country code, live RAM when running and
+     the forwarded ports — none of them outlined, a background only on hover,
+     each opening a popover with a button to its settings section.
+   - The group Explorer | Terminal ⌃~ | Browser sits a third into the free
+     space (spacers 1 : 2, both draggable), not glued to the facts.
+   - Right: the brand-orange primary action, then ⚙ (the full profile
+     settings) last at the far right. */
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 
 import {
-  BrowserUpdateDialog, flagOf, isBrowserOnlyProfile, useEndingGuard, useMachine,
+  BrowserUpdateDialog, isBrowserOnlyProfile, useEndingGuard, useMachine, type ProfileView,
 } from '~/features/profile'
-import { api, type ExitAddress } from '~/shared/api'
+import { api, type ExitAddress, type Use } from '~/shared/api'
 import { requestProgramPage, showInProfileBrowser } from '~/shared/browser-pages'
 import { t } from '~/shared/i18n'
 import { actionFor, isMacPlatform } from '~/shared/lib/keybindings'
 import { useKeybindings } from '~/shared/lib/use-keybindings'
 import { useUsage } from '~/shared/lib/use-usage'
-import { bytesWord, countryName, exitLabel, STATE_WORD, stateTone } from '~/shared/profile-words'
+import { stateHint, stateTone, stateWord } from '~/shared/profile-words'
 import { refreshProfiles, useProfileSummary } from '~/shared/profiles-store'
-import { InlineButton } from '~/shared/ui/button'
+import { Button } from '~/shared/ui/button'
 import { Dot } from '~/shared/ui/dot'
 import { showError } from '~/shared/ui/error-toast'
 import { ProfileAppearancePopover } from '~/shared/ui/profile-appearance-popover'
@@ -25,33 +32,16 @@ import { RenameField } from '~/shared/ui/rename-field'
 import { Skeleton } from '~/shared/ui/skeleton'
 import { VisibleText } from '~/shared/ui/visible-text'
 
-import { TopBarActions, type TopBarProfile } from './ProfileTopBarActions'
+import {
+  TopBarMenu, TopBarModes, TopBarPrimary, TopBarSettingsButton, type TopBarProfile,
+} from './ProfileTopBarActions'
 import { ConnectDialogHost } from './ProfileTopBarEditor'
+import { ExitFact } from './TopBarExitFact'
+import { MemoryFact } from './TopBarMemoryFact'
+import { compactExitLabel } from './topbar-words'
 import type { WorkspaceSurface } from './workspace-mode-model'
 import { WorkspacePortsChip } from './WorkspacePortsChip'
-
-function compactExitLabel(
-  profile: Pick<TopBarProfile, 'exit' | 'runtimeMode' | 'serverName'>,
-  addr: ExitAddress | null,
-  running: boolean,
-): string {
-  if (profile.runtimeMode === 'direct_host') {
-    if (running && addr?.country) {
-      const flag = flagOf(addr.country)
-      const region = countryName(addr.country)
-      return flag ? `${flag} ${region}` : region
-    }
-    return profile.serverName ?? t('Direct VPS')
-  }
-  if (profile.exit === 'none') return exitLabel('none')
-  if (running && addr?.country) {
-    const flag = flagOf(addr.country)
-    if (profile.exit === 'tor') return flag ? `${flag} ${exitLabel('tor')}` : exitLabel('tor')
-    const region = countryName(addr.country)
-    return flag ? `${flag} ${region}` : region
-  }
-  return exitLabel(profile.exit)
-}
+import { Hint } from '~/shared/ui/hint'
 
 function useExitAddress(profileId: string, running: boolean): ExitAddress | null {
   const [found, setFound] = useState<{ id: string; addr: ExitAddress | null } | null>(null)
@@ -82,80 +72,86 @@ function useMachineToggleShortcut(toggle: () => void, busy: boolean) {
 }
 
 function TopBarStatus({
-  profileId, liveProfile, view, exitAddr, ramBytes, renaming, surface, onNameEl,
-  onStartRename, onCommitRename, onCancelRename, onReturnToHub,
+  profileId, liveProfile, view, exitAddr, use, hostCores, renaming, menu, onNameEl,
+  onStartRename, onCommitRename, onCancelRename, onReturnToHub, onOpenSettings,
 }: {
   profileId: string
   liveProfile: TopBarProfile | null
   view: ReturnType<typeof useMachine>['view']
   exitAddr: ExitAddress | null
-  ramBytes: number | undefined
+  use: Use | undefined
+  /** This computer's logical cores, as the meter tells them. */
+  hostCores: number
   renaming: boolean
-  surface: WorkspaceSurface
+  /** The `⋯` menu, right after the name. */
+  menu: ReactNode
   onNameEl: (el: HTMLElement | null) => void
   onStartRename: () => void
   onCommitRename: (next: string) => void
   onCancelRename: () => void
   onReturnToHub?: () => void
+  onOpenSettings?: (view: ProfileView) => void
 }) {
   const running = view.shown === 'running'
-  const canReturn = surface !== 'hub' && Boolean(onReturnToHub)
   return (
-    <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
+    <div data-topbar-status className="flex min-w-0 shrink items-center gap-2 overflow-hidden">
       {liveProfile ? (
         <>
-          <Dot
-            tone={stateTone(view.shown, liveProfile.exitDown, liveProfile.imageOlder)}
-            aria-label={STATE_WORD[view.shown]}
-            role="img"
-            className="shrink-0"
-          />
           {renaming ? (
-            <RenameField
-              initial={liveProfile.name}
-              label={t('Profile name')}
-              blur="commit"
-              className="max-w-44"
-              onCommit={onCommitRename}
-              onCancel={onCancelRename}
-            />
-          ) : canReturn ? (
-            <InlineButton
-              ref={onNameEl}
-              data-profile-name
-              title={t('Back to hub')}
-              onClick={onReturnToHub}
-              onDoubleClick={onStartRename}
-              className="min-w-16 max-w-48 truncate text-sm font-medium"
-            >
-              <span className="truncate"><VisibleText text={liveProfile.name} /></span>
-            </InlineButton>
-          ) : (
-            <span
-              ref={onNameEl}
-              data-profile-name
-              onDoubleClick={onStartRename}
-              className="min-w-16 max-w-48 truncate text-sm font-medium text-foreground"
-            >
-              <VisibleText text={liveProfile.name} />
-            </span>
-          )}
-          <span aria-hidden className="shrink-0 text-xs text-muted-foreground/60 @max-[680px]/topbar:hidden">·</span>
-          <span data-profile-exit className="min-w-0 truncate text-xs text-muted-foreground @max-[680px]/topbar:hidden">
-            <VisibleText text={compactExitLabel(liveProfile, exitAddr, running)} />
-          </span>
-          {running && ramBytes !== undefined ? (
             <>
-              <span aria-hidden className="shrink-0 text-xs text-muted-foreground/60 @max-[760px]/topbar:hidden">·</span>
-              <span data-profile-ram className="shrink-0 text-xs text-muted-foreground tabular-nums @max-[760px]/topbar:hidden">
-                {bytesWord(ramBytes)}
-              </span>
+              <Dot tone={stateTone(view.shown, liveProfile.exitDown, liveProfile.imageOlder)} className="shrink-0" />
+              <RenameField
+                initial={liveProfile.name}
+                label={t('Profile name')}
+                blur="commit"
+                className="max-w-44"
+                onCommit={onCommitRename}
+                onCancel={onCancelRename}
+              />
             </>
-          ) : null}
-          <WorkspacePortsChip profileId={profileId} />
+          ) : (
+            // Like a site's logo: the dot and the name together are one way
+            // home — the profile's main page, whatever pane is open.
+            <Hint
+              side="bottom"
+              text={t('{state}. Back to the profile\'s home page; double-click to rename', {
+                state: stateHint(view.shown, liveProfile.exitDown, liveProfile.imageOlder, liveProfile),
+              })}
+            >
+              <Button
+                ref={onNameEl}
+                data-profile-name
+                size="xs"
+                variant="ghost"
+                aria-label={t('{name} ({state}): the profile\'s home page', { name: liveProfile.name, state: stateWord(view.shown, liveProfile) })}
+                onClick={onReturnToHub}
+                onDoubleClick={onStartRename}
+                className="min-w-16 max-w-56 shrink gap-2"
+              >
+                <Dot tone={stateTone(view.shown, liveProfile.exitDown, liveProfile.imageOlder)} className="shrink-0" />
+                <span className="truncate text-sm font-medium"><VisibleText text={liveProfile.name} /></span>
+              </Button>
+            </Hint>
+          )}
+          {menu}
+          <span data-profile-facts className="flex min-w-0 items-center text-xs text-muted-foreground">
+            <ExitFact profile={liveProfile} addr={exitAddr} running={running}
+              label={compactExitLabel(liveProfile, exitAddr, running)} onOpenSettings={onOpenSettings} />
+            {running && use !== undefined ? (
+              <>
+                <span aria-hidden className="shrink-0 text-muted-foreground/60 @max-[760px]/topbar:hidden">·</span>
+                <MemoryFact profileId={profileId} use={use} hardware={liveProfile.hardware} hostCores={hostCores} onOpenSettings={onOpenSettings} />
+              </>
+            ) : null}
+          </span>
+          <WorkspacePortsChip profileId={profileId} onOpenSettings={onOpenSettings} />
         </>
       ) : (
-        <Skeleton className="h-4 w-32" />
+        <div role="status" aria-busy="true" aria-label={t('Loading the profile')} className="flex items-center gap-2">
+          <Skeleton shape="round" className="size-2 shrink-0" />
+          <Skeleton className="h-3.5 w-24" />
+          <Skeleton className="h-3 w-12" />
+        </div>
       )}
     </div>
   )
@@ -174,6 +170,8 @@ export type ProfileTopBarProps = {
   onBrowser?: () => void
   onConfigure?: () => void
   onReturnToHub?: () => void
+  /** Opens the expanded profile settings at a section (the facts' popovers). */
+  onOpenSettings?: (view: ProfileView) => void
   onModules?: () => void
   onCustomizeHub?: () => void
   onDeleted?: () => void
@@ -183,7 +181,7 @@ export type ProfileTopBarProps = {
 
 export function ProfileTopBar({
   profileId, profile: initialProfile, surface = 'hub', terminalOpen = false, configuring = false, rescue = false,
-  onFiles, onTerminal, onBrowser, onConfigure, onReturnToHub,
+  onFiles, onTerminal, onBrowser, onConfigure, onReturnToHub, onOpenSettings,
   onModules, onCustomizeHub, onDeleted, onCloned, onOpenProviders,
 }: ProfileTopBarProps) {
   const summary = useProfileSummary(profileId)
@@ -193,7 +191,8 @@ export function ProfileTopBar({
   const { view, act } = machine
   const running = view.shown === 'running'
   const exitAddr = useExitAddress(profileId, running)
-  const memUse = useUsage()?.machines[profileId]
+  const usage = useUsage()
+  const memUse = usage?.machines[profileId]
   const [renaming, setRenaming] = useState(false)
   const [appearanceOpen, setAppearanceOpen] = useState(false)
   const [connectOpen, setConnectOpen] = useState(false)
@@ -239,29 +238,51 @@ export function ProfileTopBar({
         data-profile-topbar
         data-tauri-drag-region
         data-rescue-inset={rescue ? '' : undefined}
-        className="@container/topbar flex h-(--workspace-topbar-height) shrink-0 items-center justify-between gap-2 overflow-hidden border-b border-border/60 px-3"
+        className="@container/topbar flex h-(--workspace-topbar-height) shrink-0 items-center gap-1.5 overflow-hidden border-b border-border/60 px-3"
       >
         <TopBarStatus
           profileId={profileId} liveProfile={liveProfile} view={view} exitAddr={exitAddr}
-          ramBytes={memUse?.memory} renaming={renaming} surface={surface} onNameEl={setNameEl}
+          use={memUse} hostCores={usage?.cores ?? 0} renaming={renaming} onNameEl={setNameEl}
           onStartRename={() => setRenaming(true)} onCommitRename={commitRename}
-          onCancelRename={() => setRenaming(false)} onReturnToHub={onReturnToHub}
+          onCancelRename={() => setRenaming(false)} onReturnToHub={onReturnToHub} onOpenSettings={onOpenSettings}
+          menu={liveProfile ? (
+            <TopBarMenu
+              liveProfile={liveProfile} view={view} browserOnly={browserOnly} terminalOpen={terminalOpen}
+              onRestart={guard.restart} onStop={guard.stop} onTerminal={onTerminal}
+              onRename={() => setRenaming(true)} onEditAppearance={() => setAppearanceOpen(true)}
+              onModules={onModules} onCustomizeHub={onCustomizeHub} onDeleted={onDeleted} onCloned={onCloned}
+            />
+          ) : null}
         />
         {liveProfile ? (
           <>
-            <TopBarActions
-              liveProfile={liveProfile} view={view} hasBrowser={hasBrowser}
-              browserOnly={browserOnly} browserPrimary={browserPrimary} pageWaits={pageWaits}
-              surface={surface} terminalOpen={terminalOpen} configuring={configuring}
-              onFiles={onFiles} onBrowser={handleBrowser}
-              onTerminal={onTerminal} onConfigure={onConfigure} onStart={act} onRestart={guard.restart} onStop={guard.stop}
-              onRename={() => setRenaming(true)} onEditAppearance={() => setAppearanceOpen(true)}
-              onOpenConnectDialog={openConnect} onModules={onModules} onCustomizeHub={onCustomizeHub}
-              onDeleted={onDeleted} onCloned={onCloned}
+            <span aria-hidden data-tauri-drag-region className="min-w-0 flex-1" />
+            <TopBarModes
+              view={view} hasBrowser={hasBrowser} browserOnly={browserOnly} browserPrimary={browserPrimary}
+              pageWaits={pageWaits} surface={surface} terminalOpen={terminalOpen}
+              onFiles={onFiles} onBrowser={handleBrowser} onTerminal={onTerminal}
             />
+            <span aria-hidden data-tauri-drag-region className="min-w-0 flex-[2]" />
+            <TopBarPrimary
+              view={view} browserOnly={browserOnly} browserActive={surface === 'browser'} pageWaits={pageWaits}
+              onStart={act} onBrowser={handleBrowser} onOpenConnectDialog={openConnect}
+            />
+            {onConfigure ? <TopBarSettingsButton configuring={configuring} onConfigure={onConfigure} /> : null}
             <ProfileAppearancePopover profile={liveProfile} open={appearanceOpen} anchor={nameEl} onOpenChange={setAppearanceOpen} />
           </>
-        ) : null}
+        ) : (
+          <>
+            <span aria-hidden data-tauri-drag-region className="min-w-0 flex-1" />
+            <div aria-hidden className="flex shrink-0 items-center gap-1">
+              <Skeleton shape="control" className="h-6 w-16 @max-[720px]/topbar:w-6" />
+              <Skeleton shape="control" className="h-6 w-16 @max-[720px]/topbar:w-6" />
+              <Skeleton shape="control" className="h-6 w-16 @max-[720px]/topbar:w-6" />
+            </div>
+            <span aria-hidden data-tauri-drag-region className="min-w-0 flex-[2]" />
+            <Skeleton shape="control" className="h-6 w-20 shrink-0" />
+            {onConfigure ? <Skeleton shape="control" className="size-6 shrink-0" /> : null}
+          </>
+        )}
       </div>
       {guard.dialog}
       <ConnectDialogHost

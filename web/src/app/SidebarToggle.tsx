@@ -8,6 +8,7 @@ import { Dot } from '~/shared/ui/dot'
 import { ShortcutHint } from '~/shared/ui/shortcut-hint'
 import { Tooltip, TooltipPopup, TooltipTrigger } from '~/shared/ui/tooltip'
 import { t } from '~/shared/i18n'
+import { ActionKeys } from '~/shared/ui/hint'
 
 export function SidebarToggle({
   collapsed,
@@ -35,7 +36,10 @@ export function SidebarToggle({
         ) : null}
         <ShortcutHint action="sidebar.toggle" placement="overlay-bottom-start" />
       </TooltipTrigger>
-      <TooltipPopup side="bottom">{label}</TooltipPopup>
+      <TooltipPopup side="bottom" shortcut={<ActionKeys action="sidebar.toggle" />}
+        hint={showAttention ? t('Logins from your own browser wait to be imported') : undefined}>
+        {label}
+      </TooltipPopup>
     </Tooltip>
   )
 }

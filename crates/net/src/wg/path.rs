@@ -250,8 +250,9 @@ impl PacketPath {
 
     /// What the lookup found, once it is done.
     pub fn located(&mut self, now: Instant) -> Option<Result<Verified, NotFound>> {
+        let up = self.tunnel.state(now) == State::Up;
         let tunnel = &mut self.tunnel;
-        let found = self.lookup.as_mut()?.poll(now, |p| tunnel.send(p, now))?;
+        let found = self.lookup.as_mut()?.poll(now, up, |p| tunnel.send(p, now))?;
         self.lookup = None;
         // A tunnel that is down says why better than the time running out.
         Some(match (found, &self.state) {

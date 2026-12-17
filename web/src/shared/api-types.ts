@@ -1,7 +1,7 @@
 /* The shapes the core hands the UI (mirrors of the desktop app's Rust structs in
    apps/desktop/src: `views.rs`, `settings.rs`, `profiles.rs`, `terminal.rs`,
    `error.rs`; `rename_all = "camelCase"`). A field renamed there is renamed here. */
-import type { BrowserCap } from './browser-types'
+import type { BrowserCap, BrowserSummary } from './browser-types'
 import type { BrowserSettingsApi } from './api-types-browser'
 import type { BundleApi } from './api-types-bundle'
 import type { FilesApi } from './api-types-files'
@@ -9,7 +9,7 @@ import type { FoldersApi } from './api-types-folders'
 import type { HarnessesApi, HarnessesChanged, InstallProgress } from './api-types-harnesses'
 import type { HostBuildApi, HostBuildMode } from './api-types-host-build'
 import type { HostPressureApi } from './api-types-pressure'
-import type { IdleApi, IdleStatus } from './api-types-idle'
+import type { IdleApi, IdleStatus, StopReason } from './api-types-idle'
 import type { SecretsApi } from './api-types-secrets'
 import type { JournalApi } from './api-types-journal'
 import type { ConnectionRow, EntryApi, ExitInput, ExitKind, ExitPin, ExitView, PinMismatch, ProxyLineParts, ReachApi, ReachHost, SshExitApi } from './api-types-network'
@@ -71,7 +71,7 @@ export type DeviceView = {
   diskSerial: string
 }
 
-export type ProfileSummary = {
+export type ProfileSummary = BrowserSummary & {
   /** Why its running machine's exit does not work, when it does not. */
   exitDown?: string
   /** Which hop (`entry` or `exit`) failed when `exitDown` is set (ADR 0029). */
@@ -81,8 +81,12 @@ export type ProfileSummary = {
   id: string
   name: string
   state: ProfileState
-  /** Stopped by itself: nothing in it was used for the idle time. */
+  /** Stopped automatically when unused (kept in sync with `stopReason === 'idle'`). */
   stoppedIdle?: boolean
+  /** Automatic stop reason when stopped (`idle` or `lowBattery`). */
+  stopReason?: StopReason
+  /** Host battery percentage when stopped due to low battery. */
+  stopBatteryPercent?: number
   /** Disables automatic idle stop for this profile (persisted, ADR 0033). */
   keepAwake?: boolean
   /** Live idle monitor snapshot while running (`undefined` when stopped or Direct VPS). */
@@ -92,11 +96,6 @@ export type ProfileSummary = {
   hardware: Hardware
   /** How many projects the profile syncs. */
   projects: number
-  /** A program in the machine asked for a page while its browser was closed. */
-  browserWaiting?: boolean
-  /** The page that waits, and how many pages programs in the machine asked for since boot. */
-  browserPage?: string
-  browserOpened?: number
   /** Whether this profile can open pages in its own browser right now. */
   browserCap: BrowserCap
   /** How a harness install in the machine stands while it runs. */
@@ -115,22 +114,18 @@ export type ProfileSummary = {
   color?: ProfileColor
   /** Optional lowercase tags for filtering and organizing profiles. */
   tags?: string[]
-  /** Where the machine runs (`local` or `server`). */
+  /** Where the machine runs (`local` or `server`) and execution runtime (`micro_vm` | `direct_host`). */
   location?: 'local' | 'server'
-  /** Execution runtime (`micro_vm` or `direct_host` for non-KVM VPS). */
   runtimeMode?: ServerMode
-  /** Name of the server hosting this profile when `location === 'server'`. */
+  /** Hosting server name when `location === 'server'`. */
   serverName?: string
-  /** Configured virtual disk size in MiB. */
   diskMib?: number
-  /** Last active timestamp (seconds since the Unix epoch), if any. */
   lastUsed?: number
-  /** Whether the optional isolated device-identity module is enabled. */
   personaEnabled?: boolean
-  /** Whether the AI agents module is enabled (`Providers`, `Journal`, `Connect`, `Host Build Bridge`). */
   agentsEnabled?: boolean
-  /** Whether the optional per-profile encrypted credentials Vault module is enabled. */
   vaultEnabled?: boolean
+  /** Disk encrypted at rest (local AES-256 or server `gocryptfs`). */
+  encrypted: boolean
   /** The optional components it has (ADR 0018): `["browser"]` or none. */
   components?: ComponentId[]
 }
@@ -225,8 +220,6 @@ export type ProfileDetail = ProfileSummary & {
   location: 'local' | 'server'
   /** Name of the server hosting this profile when `location === 'server'`. */
   serverName?: string
-  /** Whether this profile's disk is encrypted at rest (local AES-256 container or server `gocryptfs`). */
-  encrypted: boolean
   /** Whether this local profile opts into the host build bridge (ADR 0030). */
   hostBuildEnabled: boolean
   /** Host build bridge mode for this local profile (`off`, `restricted`, or `full`). */
@@ -287,7 +280,7 @@ export type BlockedCount = { count: number; most?: string }
 
 /** Where the exit is: its address and country, or why that is not known (a
  *  code the page words) with what happened, in English, to copy. */
-export type ExitAddress = { ip?: string; country?: string; why?: string; detail?: string }
+export type ExitAddress = { ip?: string; country?: string; city?: string; why?: string; detail?: string }
 
 /** What the computer really gives a profile's machine. */
 export type Resources = { cores: number; memoryMib: number; diskMib: number }
@@ -335,7 +328,8 @@ export type CoreApi = AppSettingsApi & HarnessesApi & HostBuildApi & HostPressur
   renameProfile(id: string, name: string): Promise<ProfileDetail>
   setProfileAppearance(id: string, icon: ProfileIcon | null, color: ProfileColor | null): Promise<ProfileDetail>
   setProfileMeta(id: string, notes: string | null, tags: string[]): Promise<ProfileDetail>
-  cloneProfile(id: string, name?: string | null): Promise<ProfileSummary>
+  /** `accounts`: the AI agents' other accounts too (ADR 0037). */
+  cloneProfile(id: string, name?: string | null, accounts?: boolean): Promise<ProfileSummary>
   updateDevice(id: string, change: DeviceChange): Promise<ProfileDetail>
   updateResources(id: string, resources: Resources): Promise<ProfileDetail>
   /** Converts an existing stopped local profile to AES-256 disk encryption in place. */
@@ -361,8 +355,9 @@ export type CoreApi = AppSettingsApi & HarnessesApi & HostBuildApi & HostPressur
   setBrowserInstalled(id: string, on: boolean, forgetData: boolean): Promise<ProfileDetail>
   /** Enables or disables the opt-in host build bridge for a local profile (ADR 0030). */
   setHostBuildEnabled(id: string, enabled: boolean): Promise<ProfileDetail>
-  /** Sets the opt-in host build bridge mode (`off`, `restricted`, or `full`) for a local profile. */
-  setHostBuildMode(id: string, mode: HostBuildMode): Promise<ProfileDetail>
+  /** Sets the host build bridge mode of a local profile. A running machine that takes it only
+   *  on a restart answers `restartNeeded`, nothing saved; `restart` (agreed): saved, restarted. */
+  setHostBuildMode(id: string, mode: HostBuildMode, restart?: boolean): Promise<ProfileDetail>
   /** Presets on or off, own hosts added or removed, «seen»; applies on the next start. */
   changePresets(id: string, changes: PresetChange[]): Promise<ProfileDetail>
   /** Checks local host RAM and disk space before starting a local machine. */
@@ -386,6 +381,8 @@ export type CoreApi = AppSettingsApi & HarnessesApi & HostBuildApi & HostPressur
   profileReadyCheck(id: string): Promise<ReadyCheckView>
   /** The menu's «Close» (⌘W): the focused pane of the main window's right panel closes. */
   onClosePane(listener: () => void): () => void
+  /** A menu item that is one of the page's own actions (`settings.open`, `profile.settings`; `profile`: from its browser window). */
+  onMenuAction(listener: (payload: { action: string; profile?: string }) => void): () => void
   /** Native macOS trackpad scroll-wheel phase transitions for 0 ms swipe navigation. */
   onSwipePhase(listener: (phase: NativeSwipePhase) => void): () => void
   /** Every change of the profile list (states included); returns «stop listening». */

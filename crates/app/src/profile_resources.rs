@@ -136,6 +136,8 @@ pub(super) fn new_profile(
         harnesses: std::collections::BTreeMap::new(),
         providers: std::collections::BTreeSet::new(),
         signs_in: std::collections::BTreeSet::new(),
+        accounts: std::collections::BTreeMap::new(),
+        forget_other_accounts: false,
         endpoints: Vec::new(),
         claude_code_endpoint: None,
         endpoint_keys: std::collections::BTreeSet::new(),

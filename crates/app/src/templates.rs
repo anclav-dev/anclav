@@ -59,6 +59,7 @@ impl std::fmt::Debug for TemplateLock {
 /// Where the person's profile templates are persisted.
 pub trait TemplateStore {
     fn list(&self) -> PortResult<Vec<ProfileTemplate>>;
+    /// Made under the templates' lock only: the store checks the data's format there.
     fn save_all(&self, templates: &[ProfileTemplate]) -> PortResult<()>;
     /// Waits for, then holds, exclusive access to the templates list so concurrent
     /// edits cannot lose updates.

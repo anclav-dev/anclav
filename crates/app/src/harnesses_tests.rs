@@ -30,6 +30,7 @@ impl World {
             runtime: &self.runtime,
             cache: None,
             downloader: None,
+            default_entry: None,
         }
     }
     pub fn start(&self, id: &ProfileId) {
@@ -354,6 +355,7 @@ fn direct_host_environment_and_install_work_without_image_and_bypass_host_cache(
         runtime: &w.runtime,
         cache: Some(&PanicOnOpenCache),
         downloader: None,
+        default_entry: None,
     };
     let env = h.environment(&direct.id, &direct).unwrap();
     assert_eq!(env, direct_host_environment(&direct));

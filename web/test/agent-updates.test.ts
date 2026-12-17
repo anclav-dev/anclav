@@ -15,7 +15,7 @@ describe('agent updates', () => {
     renderUi(h(MachineSettings, { value: idle, updates: true, onChange: s => { saved.push(s) } }))
     const toggle = screen.getByRole('switch', { name: 'Update AI agents automatically' })
     assert.equal(toggle.getAttribute('aria-checked'), 'true')
-    assert.ok(screen.getByText(/newer AI agents install through its network/))
+    assert.ok(screen.getByText(/install through the machine's network when it starts and while it runs, never while a session uses them/))
     await userClick(toggle)
     await waitFor(() => assert.equal(saved.at(-1)?.updateHarnesses, false), { timeout: 3000 })
     assert.equal(toggle.getAttribute('aria-checked'), 'false')

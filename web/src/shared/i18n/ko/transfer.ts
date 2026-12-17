@@ -57,7 +57,7 @@ export const koTransfer: Record<string, string> = {
   'Offline (configure network later)': '오프라인(나중에 네트워크 설정)',
   'Defaults to the primary domain if left blank.': '비워 두면 기본 도메인이 사용됩니다.',
   'Pick a saved proxy from your Proxy Library or start offline.': '프록시 라이브러리에서 저장된 프록시를 선택하거나 오프라인으로 시작하세요.',
-  'Isolated Browser ON': '격리 브라우저 켜짐',
+  'Browser ON': '브라우저 켜짐',
   'Device Identity ON': '기기 신원 켜짐',
   'Matched browser settings': '일치하는 브라우저 설정',
   'Creates the profile, starts its machine, and imports the selected cookies once ready.': '프로필을 생성하고 머신을 시작한 뒤 준비되면 선택한 쿠키를 가져옵니다.',

@@ -14,6 +14,8 @@ export const jaEvents: Record<string, string> = {
   'Machine started from the command line': 'コマンドラインからマシンを起動しました',
   'Machine stopped': 'マシンを停止しました',
   'Machine stopped: nothing in it was used for a while': 'マシンを停止しました（しばらく未使用）',
+  'Machine stopped due to low battery': 'バッテリー残量低下のためマシンを停止しました',
+  'Machine stopped due to low battery ({percent}%)': 'バッテリー残量低下のためマシンを停止しました（{percent}%）',
   'Machine stopped after a crash': 'クラッシュ後にマシンが停止しました',
   'Machine stopped from the command line or from inside': 'コマンドラインまたはマシン内部から停止しました',
   'Machine restarted': 'マシンを再起動しました',

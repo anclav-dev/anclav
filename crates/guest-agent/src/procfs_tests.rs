@@ -2,8 +2,10 @@ use super::*;
 
 const STAT_SLEEP: &str = "812 (sleep) S 790 812 790 0 -1 4194304 92 0 0 0 3 2 0 0 20 0 1 0 4500 2240512 132 \
      18446744073709551615 1 1 0 0 0 0 0 0 0 0 0 0 17 1 0 0 0 0 0";
-const STAT_ODD_NAME: &str = "900 (a) b (c)) R 1 900 900 0 -1 4194560 0 0 0 0 150 50 0 0 20 0 3 0 100 1 7 0";
-const STAT_KTHREAD: &str = "2 (kthreadd) S 0 0 0 0 -1 2129984 0 0 0 0 0 0 0 0 20 0 1 0 1 0 0 0";
+const STAT_ODD_NAME: &str = "900 (a) b (c)) R 1 900 900 0 -1 4194560 0 0 0 0 150 50 0 0 20 0 3 0 100 1 7 0 \
+     18446744073709551615 1 1 0 0 0 0 0 0 0 0 0 0 17 1 0 0 0 0 0";
+const STAT_KTHREAD: &str = "2 (kthreadd) S 0 0 0 0 -1 2129984 0 0 0 0 0 0 0 0 20 0 1 0 1 0 0 \
+     18446744073709551615 0 0 0 0 0 0 0 2147483647 0 0 0 0 17 0 0 0 0 0 0";
 const PROC_STAT: &str = "cpu  100 0 50 800 50 0 0 0 0 0\ncpu0 50 0 25 400 25 0 0 0 0 0\n\
      cpu1 50 0 25 400 25 0 0 0 0 0\nintr 1 2 3\nctxt 4\n";
 const MEMINFO: &str =
@@ -16,19 +18,34 @@ fn a_stat_line_gives_its_name_times_start_and_memory() {
         s,
         Stat {
             comm: "sleep".into(),
+            parent: 790,
             flags: 4_194_304,
             ticks: 5,
+            threads: 1,
             started: 4500,
             rss_pages: 132,
         }
     );
     let odd = parse_stat(STAT_ODD_NAME).unwrap();
     assert_eq!(
-        (odd.comm.as_str(), odd.ticks, odd.rss_pages),
-        ("a) b (c)", 200, 7)
+        (odd.comm.as_str(), odd.ticks, odd.threads, odd.rss_pages),
+        ("a) b (c)", 200, 3, 7)
     );
     assert!(parse_stat("12 (cut").is_none());
     assert!(parse_stat(STAT_KTHREAD).unwrap().flags & KERNEL_THREAD != 0);
+}
+
+#[test]
+fn a_process_is_found_by_its_parent() {
+    let proc = tempfile::tempdir().unwrap();
+    for (pid, line) in [("812", STAT_SLEEP), ("900", STAT_ODD_NAME), ("2", STAT_KTHREAD)] {
+        std::fs::create_dir(proc.path().join(pid)).unwrap();
+        std::fs::write(proc.path().join(pid).join("stat"), line).unwrap();
+    }
+    std::fs::create_dir(proc.path().join("self")).unwrap();
+    assert_eq!(children_of(proc.path(), 790), [812]);
+    assert_eq!(children_of(proc.path(), 1), [900]);
+    assert!(children_of(proc.path(), 4242).is_empty());
 }
 
 #[test]
@@ -73,8 +90,10 @@ fn proc(pid: u32, ticks: u64, started: u64, uid: u32, agent: bool) -> Proc {
         pid,
         stat: Stat {
             comm: format!("p{pid}"),
+            parent: 1,
             flags: 0,
             ticks,
+            threads: 2,
             started,
             rss_pages: 10,
         },
@@ -132,6 +151,14 @@ fn a_sample_counts_each_process_and_the_machine_since_the_reading_before() {
     let by = |pid| s.processes.iter().find(|p| p.pid == pid).unwrap();
     assert_eq!((by(500).cpu, by(500).memory, by(500).up), (500, 40_960, 81));
     assert_eq!(by(500).user, "dev");
+    assert_eq!(
+        (by(500).more.cpu_time, by(500).more.threads),
+        (Some(1500), Some(2))
+    );
+    assert!(
+        s.reads.times && s.reads.details.is_empty(),
+        "only the cheap numbers come by themselves"
+    );
     assert_eq!(by(77).cpu, 0, "new since: no time to count from");
     assert_eq!(by(77).user, "33", "no name: its uid");
     let kinds: Vec<ProcessKind> = [1, 300, 301, 500, 77].map(|p| by(p).kind).into();

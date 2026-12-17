@@ -1,43 +1,15 @@
-/* The «Processes» list as plain data: which rows a search keeps, their
-   order by a column, and the numbers as words. CPU is ordered by whole
-   percent, so rows whose use differs by a hair do not trade places every
-   second; ties keep the pid's order. */
+/* The «Processes» list as plain data: which rows a search keeps, the
+   numbers as words, and the rows kept in place under the pointer. Their
+   order by a column is `process-layout.ts`. */
 import type { ProcessRow, ProcessSample } from '~/shared/api'
 import { t } from '~/shared/i18n'
-import { bytesWord } from '~/shared/profile-words'
-
-export type SortKey = 'name' | 'user' | 'cpu' | 'memory' | 'up' | 'pid'
-export type Sort = { key: SortKey; direction: 'asc' | 'desc' }
-
-export const DEFAULT_SORT: Sort = { key: 'cpu', direction: 'desc' }
+import { fixedNumber } from '~/shared/format'
 
 /** One core busy all the time, in a sample's CPU unit. */
 export const ONE_CORE = 1000
 const PERCENT = 100
 /** CPU is compared by this step (one percent of a core). */
-const CPU_STEP = ONE_CORE / PERCENT
-
-const TEXT_KEYS: ReadonlySet<SortKey> = new Set(['name', 'user'])
-
-/** The same column turns the order around; another starts with its natural
- *  one: names A to Z, numbers largest first. */
-export function nextSort(sort: Sort, key: SortKey): Sort {
-  if (sort.key === key) return { key, direction: sort.direction === 'asc' ? 'desc' : 'asc' }
-  return { key, direction: TEXT_KEYS.has(key) ? 'asc' : 'desc' }
-}
-
-const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
-
-function compare(a: ProcessRow, b: ProcessRow, key: SortKey): number {
-  switch (key) {
-    case 'name': return collator.compare(a.name, b.name)
-    case 'user': return collator.compare(a.user, b.user)
-    case 'cpu': return Math.round(a.cpu / CPU_STEP) - Math.round(b.cpu / CPU_STEP)
-    case 'memory': return a.memory - b.memory
-    case 'up': return a.up - b.up
-    case 'pid': return a.pid - b.pid
-  }
-}
+export const CPU_STEP = ONE_CORE / PERCENT
 
 /** Whether `row` matches every word of `query`: in its name, arguments,
  *  user or pid. */
@@ -46,19 +18,15 @@ function matches(row: ProcessRow, words: string[]): boolean {
   return words.every(w => hay.includes(w))
 }
 
-export function shownRows(rows: readonly ProcessRow[], query: string, sort: Sort): ProcessRow[] {
+/** The rows a search keeps, in their order. */
+export function searched(rows: readonly ProcessRow[], query: string): ProcessRow[] {
   const words = query.toLocaleLowerCase().split(/\s+/).filter(Boolean)
-  const sign = sort.direction === 'asc' ? 1 : -1
-  return rows
-    .filter(r => words.length === 0 || matches(r, words))
-    .sort((a, b) => sign * compare(a, b, sort.key) || a.pid - b.pid)
+  return words.length === 0 ? rows.slice() : rows.filter(r => matches(r, words))
 }
-
-const numberFormat = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1, minimumFractionDigits: 1 })
 
 /** A share of one core as a percent with one decimal: «0.0 %», «182.4 %». */
 export function cpuWord(milli: number): string {
-  return t('{n} %', { n: numberFormat.format(milli / CPU_STEP) })
+  return t('{n} %', { n: fixedNumber(milli / CPU_STEP, 1) })
 }
 
 /** The whole machine's CPU as a percent of all its cores, whole. */
@@ -73,8 +41,6 @@ export function memoryShare(s: ProcessSample): number {
 export function percentWord(share: number): string {
   return t('{n} %', { n: Math.round(share * PERCENT) })
 }
-
-export const memoryWord = bytesWord
 
 const MINUTE_S = 60
 const HOUR_M = 60

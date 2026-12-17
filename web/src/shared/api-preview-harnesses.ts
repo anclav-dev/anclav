@@ -1,8 +1,9 @@
 /* The browser preview's harnesses, keys, own endpoints and variables: the
    catalog's shape, kept per profile in memory. */
 import type {
-  CoreApi, CoreErrorData, DiscoveredHostConfig, EndpointRow, HarnessAccount, HarnessAction, HarnessesView,
+  CoreApi, CoreErrorData, DiscoveredHostConfig, EndpointRow, HarnessAccount, HarnessAction, HarnessesView, HarnessUpdate,
 } from './api-types'
+import { ACCOUNTS_APART, changeAccounts } from './api-preview-accounts'
 
 const PROVIDERS: [string, string][] = [
   ['anthropic', 'Anthropic'], ['openai', 'OpenAI'], ['google', 'Google Gemini'], ['xai', 'xAI'],
@@ -13,7 +14,7 @@ const PROVIDERS: [string, string][] = [
 const CATALOG: [string, string, string, string[], string, string | null, boolean][] = [
   ['claude-code', 'Claude Code', '2.1.337', ['anthropic'], 'claude auth login', null, true],
   ['codex', 'Codex CLI', '0.174.0', ['openai'], 'codex login', 'codex login --device-auth', true],
-  ['antigravity', 'Antigravity CLI', '1.5.26', [], 'agy', null, false],
+  ['antigravity', 'Antigravity CLI', '1.5.26', [], 'agy', null, true],
   ['copilot', 'GitHub Copilot CLI', '1.0.122', ['github'], 'copilot login', null, true],
   ['cursor', 'Cursor agent', '2026.12.04-3564be9', [], 'cursor-agent login', null, true],
   ['kimi', 'Kimi Code', '2.9.1', ['moonshot'], 'kimi login', null, true],
@@ -48,16 +49,25 @@ const SAMPLE_UPDATE_FAILURE: CoreErrorData = { kind: 'offline', code: 'noExit', 
 
 const kept = new Map<string, HarnessesView>()
 
+/** The preview's versions are plain numbers, the catalog's never behind them. */
+function updateOf(installed: string | null, version: string): HarnessUpdate | null {
+  if (installed === null) return null
+  return installed === version ? 'latest' : 'available'
+}
+
 function of(id: string): HarnessesView {
   let v = kept.get(id)
   if (!v) {
     v = {
       harnesses: CATALOG.map(([hid, title, version, providers, login, headlessLogin, tellsSignIn]) => ({
         id: hid, title, version, installed: INSTALLED[hid] ?? null, outdated: hid in INSTALLED && INSTALLED[hid] !== version,
+        update: updateOf(INSTALLED[hid] ?? null, version),
         cached: hid === 'claude-code' || hid === 'codex',
         providers, signsIn: providers.length === 0 || hid === 'codex', login, headlessLogin, tellsSignIn,
         permissionMode: 'ask',
         updateFailed: hid === 'codex' ? SAMPLE_UPDATE_FAILURE : null,
+        accountsApart: ACCOUNTS_APART.has(hid),
+        accounts: hid === 'codex' ? { slots: [{ id: 1, name: 'Personal' }, { id: 2, name: 'Work' }], active: 1 } : null,
       })),
       providers: PROVIDERS.map(([pid, title]) => ({ id: pid, title, hasKey: pid === 'anthropic' })),
       endpoints: [{ ...SAMPLE_ENDPOINT }],
@@ -76,6 +86,7 @@ function change(id: string, harness: string, action: HarnessAction): HarnessesVi
     if (action === 'install') { h.installed = h.version; h.cached = true; h.updateFailed = null }
     if (action === 'remove') h.installed = null
     h.outdated = h.installed !== null && h.installed !== h.version
+    h.update = updateOf(h.installed, h.version)
     if (action === 'key') h.signsIn = false
     if (action === 'sign-in') h.signsIn = true
   }
@@ -92,7 +103,7 @@ function endpoints(id: string, edit: (list: EndpointRow[]) => EndpointRow[]): Ha
 let signedIn: HarnessAccount[] = [{ id: 'codex', who: 'chris@example.com', plan: 'Plus' }]
 
 type Preview = Pick<CoreApi, 'harnesses' | 'changeHarness' | 'setHarnessPermissionMode' | 'setProviderKey'
-  | 'harnessAccounts' | 'harnessSignOut' | 'addEndpoint'
+  | 'harnessAccounts' | 'harnessSignOut' | 'changeHarnessAccounts' | 'addEndpoint'
   | 'removeEndpoint' | 'setEndpointKey' | 'setEndpointModels' | 'fetchModels' | 'setClaudeCodeEndpoint'
   | 'setVariable' | 'discoverHostProviderConfigs' | 'importHostProviderConfigs'>
 
@@ -110,10 +121,15 @@ export function previewHarnessesApi(later: <T>(value: T) => Promise<T>): Preview
       for (const p of v.providers) if (p.id === provider) p.hasKey = key !== null
       return later({ ...v })
     },
-    harnessAccounts: () => later(signedIn),
+    harnessAccounts: () => later({ stopped: false, accounts: signedIn, unreadable: [] }),
     harnessSignOut: (_, harness) => {
       signedIn = signedIn.filter(a => a.id !== harness)
-      return later(signedIn)
+      return later({ stopped: false, accounts: signedIn, unreadable: [] })
+    },
+    changeHarnessAccounts: (id, harness, change) => {
+      const v = of(id)
+      for (const h of v.harnesses) if (h.id === harness) changeAccounts(h, change)
+      return later({ ...v })
     },
     addEndpoint: (id, e) => later(endpoints(id, list => [...list, {
       name: e.name, kind: e.kind, url: e.url, models: e.models, headers: e.headers ?? [], hasKey: e.key !== null, blocked: null,

@@ -19,16 +19,10 @@ const USERS: [&str; 16] = [
     "lee", "nik", "dana", "eli",
 ];
 
-fn hex(rng: &mut impl Rng, len: usize) -> String {
-    (0..len)
-        .map(|_| char::from(b"0123456789abcdef"[rng.random_range(0..16)]))
-        .collect()
-}
-
 pub fn hostname(rng: &mut impl Rng) -> Hostname {
     let name = match rng.random_range(0..3) {
-        0 => format!("debian-{}", hex(rng, 4)),
-        1 => format!("vm-{}", hex(rng, 6)),
+        0 => format!("debian-{}", crate::hex_util::random_hex(rng, 4)),
+        1 => format!("vm-{}", crate::hex_util::random_hex(rng, 6)),
         _ => format!(
             "{}-{:02}",
             ROLES.choose(rng).copied().unwrap_or("dev"),
@@ -38,8 +32,16 @@ pub fn hostname(rng: &mut impl Rng) -> Hostname {
     Hostname::try_from(name).unwrap_or_else(|_| unreachable!("every pattern is a valid host name"))
 }
 
-pub fn user(rng: &mut impl Rng) -> UserName {
-    let name = USERS.choose(rng).copied().unwrap_or("debian");
+/// A user name from [`USERS`] that is not `host_user` (the person's login name on
+/// this computer, in any case): everything in the machine reads its user, so a
+/// drawn one must never be the host's.
+pub fn user(rng: &mut impl Rng, host_user: &str) -> UserName {
+    let free: Vec<&str> = USERS
+        .iter()
+        .copied()
+        .filter(|u| !u.eq_ignore_ascii_case(host_user))
+        .collect();
+    let name = free.choose(rng).copied().unwrap_or("alex");
     UserName::try_from(name).unwrap_or_else(|_| unreachable!("every listed user is valid"))
 }
 
@@ -54,9 +56,19 @@ mod tests {
     fn names_vary_between_profiles() {
         let mut rng = StdRng::seed_from_u64(11);
         let hosts: BTreeSet<String> = (0..40).map(|_| hostname(&mut rng).as_str().to_owned()).collect();
-        let users: BTreeSet<String> = (0..40).map(|_| user(&mut rng).as_str().to_owned()).collect();
+        let users: BTreeSet<String> = (0..40).map(|_| user(&mut rng, "").as_str().to_owned()).collect();
         assert!(hosts.len() > 35, "{hosts:?}");
         assert!(users.len() > 5, "{users:?}");
         assert!(hosts.iter().all(|h| !h.starts_with("ip-")), "{hosts:?}");
+    }
+
+    #[test]
+    fn a_drawn_user_is_never_the_hosts() {
+        let mut rng = StdRng::seed_from_u64(3);
+        for host in ["admin", "Debian", "sam"] {
+            for _ in 0..200 {
+                assert!(!user(&mut rng, host).as_str().eq_ignore_ascii_case(host));
+            }
+        }
     }
 }

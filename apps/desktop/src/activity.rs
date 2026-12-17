@@ -88,6 +88,9 @@ pub struct ExitAddressView {
     pub ip: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub country: Option<String>,
+    /// The city, when the echo service named it (asked through the exit).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub city: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub why: Option<String>,
     /// What happened, in English, to copy.
@@ -97,15 +100,19 @@ pub struct ExitAddressView {
 
 fn address(a: &ExitAddress) -> ExitAddressView {
     match a {
-        ExitAddress::Found { ip, country, .. } => ExitAddressView {
+        ExitAddress::Found {
+            ip, country, city, ..
+        } => ExitAddressView {
             ip: Some(ip.to_string()),
             country: country.clone(),
+            city: city.clone(),
             why: None,
             detail: None,
         },
         ExitAddress::Unknown { why, detail } => ExitAddressView {
             ip: None,
             country: None,
+            city: None,
             why: Some(why.clone()),
             detail: detail.clone(),
         },

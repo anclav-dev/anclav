@@ -162,7 +162,7 @@ fn reach_with_entry_resolves_default_custom_and_never_bypasses_ssh_entry() {
     svc.check_with_entry(&p.id, &ssh_default, Some(sock)).unwrap();
     assert_eq!(
         exits.asked.borrow().last().unwrap().0,
-        BootEntry::UnixSocks5(sock.to_owned())
+        BootEntry::ssh_socket(sock.to_owned())
     );
 
     // Profile custom Tor override wins over global default.

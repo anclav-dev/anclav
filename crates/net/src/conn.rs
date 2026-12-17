@@ -97,7 +97,7 @@ pub struct Conn {
 /// Where a connection is opened: through the exit, or to a local route's server.
 #[derive(Debug, Clone)]
 pub enum Via {
-    Exit(Arc<Exit>, Arc<EntryRuntime>),
+    Exit(Arc<Exit>, Arc<EntryRuntime>, crate::guard::Guard),
     Local(std::net::SocketAddr),
 }
 
@@ -118,14 +118,14 @@ pub fn open(
     let task_failed = Arc::clone(&failed);
     let task = tokio::spawn(async move {
         let connect_timeout = match &via {
-            Via::Exit(exit, _) if matches!(exit.as_ref(), Exit::Tor(_)) => {
+            Via::Exit(exit, ..) if matches!(exit.as_ref(), Exit::Tor(_)) => {
                 crate::tor::TOR_BOOTSTRAP_TIMEOUT + crate::tor::TOR_CONNECT_TIMEOUT
             }
             _ => CONNECT_TIMEOUT,
         };
         let connecting = async {
             match &via {
-                Via::Exit(exit, entry) => exit.connect_via(entry, &target).await,
+                Via::Exit(exit, entry, guard) => exit.connect_guarded(entry, guard, &target).await,
                 Via::Local(to) => local::connect(*to).await,
             }
         };

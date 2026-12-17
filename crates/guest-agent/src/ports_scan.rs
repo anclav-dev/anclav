@@ -112,7 +112,44 @@ fn is_loopback_or_any_v6(hex: &str) -> bool {
 
 /// Scans `proc_root` (`/proc`) for user listening TCP sockets and resolves each
 /// socket's process name from `/proc/<pid>/fd` + `/proc/<pid>/comm`.
+#[cfg(test)]
 pub fn scan_proc(proc_root: &Path) -> Vec<GuestPort> {
+    PortScanner::default().scan(proc_root)
+}
+
+/// The listening ports, scanned again and again: a socket's process is looked up
+/// (a walk of every process's open files) only for a socket not seen before, so
+/// a dev server that keeps listening costs two small reads a scan.
+#[derive(Debug, Default)]
+pub struct PortScanner {
+    /// Process names by socket inode, for the sockets of the last scan.
+    names: HashMap<u64, String>,
+}
+
+impl PortScanner {
+    pub fn scan(&mut self, proc_root: &Path) -> Vec<GuestPort> {
+        let sockets = listening(proc_root);
+        let wanted: HashSet<u64> = sockets.iter().map(|s| s.inode).filter(|&i| i != 0).collect();
+        self.names.retain(|inode, _| wanted.contains(inode));
+        let new: HashSet<u64> = wanted
+            .iter()
+            .copied()
+            .filter(|i| !self.names.contains_key(i))
+            .collect();
+        if !new.is_empty() {
+            self.names.extend(resolve_inodes(proc_root, &new));
+        }
+        by_port(sockets, &self.names)
+    }
+}
+
+/// The ports listening now, without their processes (no walk of open files).
+pub fn ports_now(proc_root: &Path) -> Vec<GuestPort> {
+    by_port(listening(proc_root), &HashMap::new())
+}
+
+/// The user listening sockets of `/proc/net/tcp{,6}`.
+fn listening(proc_root: &Path) -> Vec<ListeningSocket> {
     let mut sockets = Vec::new();
     if let Ok(v4) = std::fs::read_to_string(proc_root.join("net/tcp")) {
         sockets.extend(parse_proc_tcp(&v4));
@@ -120,11 +157,11 @@ pub fn scan_proc(proc_root: &Path) -> Vec<GuestPort> {
     if let Ok(v6) = std::fs::read_to_string(proc_root.join("net/tcp6")) {
         sockets.extend(parse_proc_tcp6(&v6));
     }
-    if sockets.is_empty() {
-        return Vec::new();
-    }
-    let wanted: HashSet<u64> = sockets.iter().map(|s| s.inode).filter(|&i| i != 0).collect();
-    let names = resolve_inodes(proc_root, &wanted);
+    sockets
+}
+
+/// The ports with their processes' names, one per port, at most [`GUEST_PORTS_MAX`].
+fn by_port(sockets: Vec<ListeningSocket>, names: &HashMap<u64, String>) -> Vec<GuestPort> {
     let mut by_port: BTreeMap<u16, String> = BTreeMap::new();
     for sock in sockets {
         let name = names.get(&sock.inode).cloned().unwrap_or_default();

@@ -1,14 +1,28 @@
-//! Managed host-side `OpenSSH` dynamic `SOCKS5` tunnel (`Exit::Ssh`, ADR 0034).
+//! Managed host-side `OpenSSH` dynamic `SOCKS5` tunnel (`Exit::Ssh`, ADRs 0034, 0035).
 //!
-//! Spawns a hardened `ssh -F none -N -T -D 127.0.0.1:<port>` process inside a
-//! private `0o700` runtime directory, stages `0o600` + `O_NOFOLLOW` key files
-//! that are unlinked immediately after the local listener becomes ready, and
-//! stops the child with zero `unsafe` (`SIGTERM` -> grace -> `SIGKILL` -> `wait`).
+//! A hardened `ssh -F none -N -T -D <dir>/s` in a private `0o700` directory: its
+//! `SOCKS5` listener is a socket only this user can open, never a TCP port. Each
+//! start loads the key from memory into a private `ssh-agent` (`agent`); no key or
+//! passphrase is ever written to a file. The tunnel keeps `ssh` running while it
+//! lives (`supervise`) and stops it with zero `unsafe` (`SIGTERM` -> grace ->
+//! `SIGKILL` -> `wait`).
 
+#[path = "ssh_tunnel_agent.rs"]
+mod agent;
+#[path = "ssh_tunnel_keyscan.rs"]
+mod keyscan;
 #[path = "ssh_tunnel_ops.rs"]
 mod ops;
+#[path = "ssh_tunnel_pipe.rs"]
+mod pipe;
 #[path = "ssh_tunnel_reap.rs"]
 mod reap;
+#[path = "ssh_tunnel_supervise.rs"]
+mod supervise;
+#[path = "ssh_tunnel_watchdog.rs"]
+mod watchdog;
+
+pub use pipe::ProxyPipe;
 
 use std::ffi::{OsStr, OsString};
 use std::fmt;
@@ -16,22 +30,21 @@ use std::fs;
 use std::io;
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
-use std::process::Child;
-use std::time::{Duration, Instant};
+use std::sync::Arc;
+use std::thread::JoinHandle;
+use std::time::Duration;
 
 use zeroize::Zeroizing;
 
-pub use ops::probe_ssh_host_key;
+pub use keyscan::{host_key_from_keyscan, probe_ssh_host_key};
 pub use reap::reap_orphan_ssh_tunnel;
 
 /// PID file name written for running VM `SSH` exit tunnels so orphans can be reaped.
 pub const SSH_EXIT_PID_FILE: &str = "ssh-exit.pid";
 
-/// Budget for one attempt and for all port-collision retries together; the
-/// runtime waits 25 s for an `Exit::Ssh` VMM's control socket.
+/// Budget for one start; the runtime waits 25 s for an `Exit::Ssh` VMM's control
+/// socket.
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(15);
-const TOTAL_STARTUP_BUDGET: Duration = Duration::from_secs(20);
-const MAX_START_ATTEMPTS: usize = 3;
 
 #[derive(Debug, thiserror::Error)]
 pub enum SshTunnelError {
@@ -39,13 +52,11 @@ pub enum SshTunnelError {
     InvalidConfig(String),
     #[error("SSH tunnel I/O error: {0}")]
     Io(#[from] io::Error),
-    #[error("failed to bind local ephemeral port: {0}")]
-    BindPort(io::Error),
     #[error("failed to spawn ssh process: {0}")]
     SpawnFailed(io::Error),
     #[error("ssh tunnel failed to start: {0}")]
     StartupFailed(String),
-    #[error("ssh tunnel timed out waiting for local SOCKS5 listener")]
+    #[error("ssh tunnel timed out waiting for its SOCKS5 socket")]
     StartupTimeout,
     #[error("ssh-keyscan failed: {0}")]
     KeyscanFailed(String),
@@ -61,6 +72,10 @@ pub struct SshTunnelConfig {
     pub known_hosts_line: String,
     pub private_key: Zeroizing<String>,
     pub passphrase: Option<Zeroizing<String>>,
+    /// The way to the server (`<program> <verb> <socket>` as `ProxyCommand`,
+    /// a pipe to the machine's server link): `ssh` reaches the server only
+    /// through it, never directly.
+    pub route: Option<ProxyPipe>,
 }
 
 impl fmt::Debug for SshTunnelConfig {
@@ -72,6 +87,7 @@ impl fmt::Debug for SshTunnelConfig {
             .field("known_hosts_line", &self.known_hosts_line)
             .field("private_key", &"[REDACTED]")
             .field("passphrase", &self.passphrase.as_ref().map(|_| "[REDACTED]"))
+            .field("route", &self.route)
             .finish()
     }
 }
@@ -84,20 +100,20 @@ pub struct ProbedHostKey {
 }
 
 pub struct SshTunnel {
-    child: Option<Child>,
-    local_port: u16,
+    socket: PathBuf,
     work_dir: PathBuf,
     pid_file: Option<PathBuf>,
+    running: Arc<supervise::Running>,
+    supervisor: Option<JoinHandle<()>>,
 }
 
 impl fmt::Debug for SshTunnel {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("SshTunnel")
-            .field("local_port", &self.local_port)
-            .field("pid", &self.child.as_ref().map(Child::id))
-            .field("work_dir", &self.work_dir)
+            .field("socket", &self.socket)
+            .field("pid", &self.running.pid())
             .field("pid_file", &self.pid_file)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -210,37 +226,34 @@ fn ssh_option_path(path: &Path) -> String {
     }
 }
 
-/// Builds the hardened `OpenSSH` argv for a dynamic `SOCKS5` tunnel.
+/// Builds the hardened `OpenSSH` argv for a dynamic `SOCKS5` tunnel on a Unix
+/// socket, logging in with the agent's key (`-i` names its public half).
 ///
 /// Uses `-F none` to ignore `~/.ssh/config` and `/etc/ssh/ssh_config` instead of
 /// `ClearAllForwardings=yes`, because `OpenSSH` clears CLI `-D` forwards when
 /// `ClearAllForwardings=yes` is set.
-pub fn build_ssh_args(
-    cfg: &SshTunnelConfig,
-    local_port: u16,
-    key_path: &Path,
-    known_hosts_path: &Path,
-) -> Vec<OsString> {
+fn build_ssh_args(cfg: &SshTunnelConfig, files: &ops::Files<'_>) -> Vec<OsString> {
     let mut args = vec![
         OsString::from("-F"),
         OsString::from("none"),
         OsString::from("-N"),
         OsString::from("-T"),
         OsString::from("-D"),
-        OsString::from(format!("127.0.0.1:{local_port}")),
+        // `ops::socket_path` made sure `ssh` takes it as it is.
+        files.socket.as_os_str().to_owned(),
         OsString::from("-p"),
         OsString::from(cfg.port.to_string()),
         OsString::from("-i"),
         // `-i` expands `%` tokens; a standalone argv element needs no quotes.
-        OsString::from(key_path.to_string_lossy().replace('%', "%%")),
+        OsString::from(files.public_key.to_string_lossy().replace('%', "%%")),
     ];
     push_opt(&mut args, "ExitOnForwardFailure", "yes");
     push_opt(&mut args, "IdentitiesOnly", "yes");
-    push_opt(&mut args, "IdentityAgent", "none");
-    if cfg.passphrase.is_none() {
-        push_opt(&mut args, "BatchMode", "yes");
-    }
+    push_opt(&mut args, "IdentityAgent", ssh_option_path(files.agent));
     for (key, value) in [
+        ("BatchMode", "yes"),
+        ("StreamLocalBindMask", "0177"),
+        ("StreamLocalBindUnlink", "yes"),
         ("PubkeyAuthentication", "yes"),
         ("PasswordAuthentication", "no"),
         ("KbdInteractiveAuthentication", "no"),
@@ -260,7 +273,15 @@ pub fn build_ssh_args(
     ] {
         push_opt(&mut args, key, value);
     }
-    push_opt(&mut args, "UserKnownHostsFile", ssh_option_path(known_hosts_path));
+    push_opt(
+        &mut args,
+        "UserKnownHostsFile",
+        ssh_option_path(files.known_hosts),
+    );
+    if let Some(pipe) = &cfg.route {
+        push_opt(&mut args, "ProxyCommand", pipe.command());
+        push_opt(&mut args, "CheckHostIP", "no");
+    }
     args.push(OsString::from("--"));
     args.push(OsString::from(format!("{}@{}", cfg.user, cfg.host)));
     args
@@ -277,14 +298,14 @@ impl Drop for WorkDirGuard {
 }
 
 impl SshTunnel {
-    /// Starts a managed `ssh -N -T -D 127.0.0.1:<port>` tunnel and waits until the
-    /// local `SOCKS5` listener accepts connections.
+    /// Starts a managed `ssh -N -T -D <socket>` tunnel, waits until its `SOCKS5`
+    /// socket takes connections, and keeps it running until stopped.
     pub fn start(
         base_dir: &Path,
         cfg: &SshTunnelConfig,
         pid_file: Option<&Path>,
     ) -> Result<Self, SshTunnelError> {
-        Self::start_inner(base_dir, cfg, pid_file, OsStr::new("ssh"), STARTUP_TIMEOUT, None)
+        Self::start_inner(base_dir, cfg, pid_file, OsStr::new("ssh"), STARTUP_TIMEOUT)
     }
 
     pub(crate) fn start_inner(
@@ -293,7 +314,6 @@ impl SshTunnel {
         pid_file: Option<&Path>,
         ssh_bin: &OsStr,
         timeout: Duration,
-        fixed_port: Option<u16>,
     ) -> Result<Self, SshTunnelError> {
         validate_config(cfg)?;
         if !fs::metadata(base_dir)?.is_dir() {
@@ -303,83 +323,56 @@ impl SshTunnel {
         }
         let work_dir = ops::create_private_work_dir(base_dir)?;
         let mut guard = WorkDirGuard(Some(work_dir.clone()));
-        let known_hosts_path = work_dir.join("known_hosts");
-        let _ = path_utf8(&known_hosts_path)?;
-        ops::stage_secrets(&work_dir, cfg)?;
-
-        let attempts = if fixed_port.is_some() {
-            1
-        } else {
-            MAX_START_ATTEMPTS
+        let socket = ops::socket_path(&work_dir, "s")?;
+        let known_hosts = work_dir.join("known_hosts");
+        let _ = path_utf8(&known_hosts)?;
+        let line = format!("{}\n", cfg.known_hosts_line.trim());
+        ops::write_new_file(&known_hosts, line.as_bytes(), ops::PRIVATE_FILE)?;
+        let launcher = supervise::Launcher {
+            cfg: cfg.clone(),
+            work_dir: work_dir.clone(),
+            socket: socket.clone(),
+            known_hosts,
+            pid_file: pid_file.map(Path::to_path_buf),
+            ssh_bin: ssh_bin.to_owned(),
+            timeout,
         };
-        let deadline = Instant::now() + TOTAL_STARTUP_BUDGET;
-        for attempt in 0..attempts {
-            let local_port = match fixed_port {
-                Some(p) => p,
-                None => ops::reserve_ephemeral_port()?,
-            };
-            let left = deadline.saturating_duration_since(Instant::now());
-            if left.is_zero() {
-                return Err(SshTunnelError::StartupTimeout);
+        let child = launcher.launch(&|| false)?;
+        let (running, supervisor) = supervise::watch(launcher, child).inspect_err(|_| {
+            if let Some(pf) = pid_file {
+                let _ = fs::remove_file(pf);
             }
-            let stderr_path = work_dir.join(format!("ssh-{attempt}.err"));
-            let mut child = ops::spawn_ssh(ssh_bin, cfg, local_port, &work_dir, &stderr_path)?;
-            match ops::wait_for_ready(&mut child, local_port, &stderr_path, timeout.min(left)) {
-                Ok(()) => {
-                    ops::unlink_secrets(&work_dir);
-                    if let Some(pf) = pid_file
-                        && let Err(e) = ops::write_pid_file(pf, child.id())
-                    {
-                        ops::stop_child(&mut child);
-                        return Err(SshTunnelError::Io(e));
-                    }
-                    guard.0 = None;
-                    return Ok(Self {
-                        child: Some(child),
-                        local_port,
-                        work_dir,
-                        pid_file: pid_file.map(Path::to_path_buf),
-                    });
-                }
-                Err(ops::AttemptErr::Exited(detail))
-                    if attempt + 1 < attempts && ops::is_port_bind_race(&detail) => {}
-                Err(ops::AttemptErr::Exited(detail)) => return Err(SshTunnelError::StartupFailed(detail)),
-                Err(ops::AttemptErr::TimedOut) => return Err(SshTunnelError::StartupTimeout),
-                Err(ops::AttemptErr::Io(e)) => {
-                    ops::stop_child(&mut child);
-                    return Err(SshTunnelError::Io(e));
-                }
-            }
-        }
-        Err(SshTunnelError::StartupFailed(
-            "failed to bind local forwarding port after retries".to_owned(),
-        ))
+        })?;
+        guard.0 = None;
+        Ok(Self {
+            socket,
+            work_dir,
+            pid_file: pid_file.map(Path::to_path_buf),
+            running,
+            supervisor: Some(supervisor),
+        })
     }
 
-    pub fn local_port(&self) -> u16 {
-        self.local_port
+    /// The tunnel's `SOCKS5` socket, for `Exit::Ssh`.
+    pub fn socket(&self) -> &Path {
+        &self.socket
     }
 
     pub fn pid(&self) -> Option<u32> {
-        self.child.as_ref().map(Child::id)
+        self.running.pid()
     }
 
-    pub fn is_alive(&mut self) -> bool {
-        let Some(child) = self.child.as_mut() else {
-            return false;
-        };
-        if let Ok(None) = child.try_wait() {
-            true
-        } else {
-            self.child = None;
-            false
-        }
+    /// Whether `ssh` runs right now (between a drop and its restart, it does not).
+    pub fn is_alive(&self) -> bool {
+        self.running.is_alive()
     }
 
     pub fn stop(&mut self) {
-        if let Some(mut child) = self.child.take() {
-            ops::stop_child(&mut child);
+        if let Some(supervisor) = self.supervisor.take() {
+            self.running.stop();
+            let _ = supervisor.join();
         }
+        self.running.kill_child();
         if let Some(pf) = &self.pid_file {
             let _ = fs::remove_file(pf);
         }
@@ -390,3 +383,7 @@ impl SshTunnel {
 #[cfg(test)]
 #[path = "ssh_tunnel_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "ssh_tunnel_run_tests.rs"]
+mod run_tests;

@@ -5,6 +5,7 @@
 //! (`rustix::fs::statvfs`) for disk space, and `UsageMeter` for local VMM usage.
 
 use std::cmp::Ordering;
+use std::sync::OnceLock;
 
 use anclav_domain::ProfileId;
 use anclav_store_fs::diagnostics::volume_space;
@@ -13,7 +14,7 @@ use crate::core::Core;
 use crate::machines::Machines;
 use crate::usage::UsageMeter;
 
-use super::{HeavyMachineView, PressureLevel};
+use super::view::{HeavyMachineView, PressureLevel};
 
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -55,11 +56,21 @@ pub(crate) struct DiskSpace {
     pub free_bytes: u64,
 }
 
+/// What part of this whole computer the running local machines take now.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub(crate) struct MachinesShare {
+    /// Percent of all logical cores; none while any machine's CPU use is unread.
+    pub cpu_percent: Option<f64>,
+    /// Percent of physical memory; none when its size is unknown.
+    pub memory_percent: Option<f64>,
+}
+
 #[derive(Debug, Clone, Default)]
 pub(crate) struct PressureSample {
     pub memory: MemorySample,
     pub cpu: CpuSample,
     pub disk: Option<DiskSpace>,
+    pub machines: MachinesShare,
     pub profiles: Vec<HeavyMachineView>,
 }
 
@@ -101,8 +112,60 @@ pub(crate) fn collect_sample(core: &Core, machines: &Machines, meter: &UsageMete
         memory: read_memory_sample(),
         cpu: read_cpu_sample(vmm_cpu_percent),
         disk: read_disk_space(core),
+        machines: machines_share(&profiles, total_memory_bytes()),
         profiles,
     }
+}
+
+/// Sums the machines' use into shares of the whole computer: CPU only when
+/// every machine's use is known (none running is `0 %`), memory against
+/// `total_memory` physical bytes.
+pub(crate) fn machines_share(profiles: &[HeavyMachineView], total_memory: Option<u64>) -> MachinesShare {
+    let cpu_percent = profiles
+        .iter()
+        .try_fold(0.0, |sum, m| m.cpu_percent.map(|pct| sum + pct))
+        .map(|sum: f64| sum.clamp(0.0, 100.0));
+    let memory = profiles
+        .iter()
+        .fold(0_u64, |sum, m| sum.saturating_add(m.memory_bytes));
+    let memory_percent = total_memory.filter(|&total| total > 0).map(|total| {
+        let permille = (u128::from(memory) * 1000 / u128::from(total)).min(1000);
+        f64::from(u32::try_from(permille).unwrap_or(1000)) / 10.0
+    });
+    MachinesShare {
+        cpu_percent,
+        memory_percent,
+    }
+}
+
+/// This computer's physical memory size, read once it is known.
+fn total_memory_bytes() -> Option<u64> {
+    static TOTAL: OnceLock<u64> = OnceLock::new();
+    if let Some(&total) = TOTAL.get() {
+        return Some(total);
+    }
+    let total = read_total_memory_bytes()?;
+    Some(*TOTAL.get_or_init(|| total))
+}
+
+#[cfg(target_os = "macos")]
+fn read_total_memory_bytes() -> Option<u64> {
+    read_sysctl("hw.memsize")
+        .and_then(|out| out.trim().parse::<u64>().ok())
+        .filter(|&bytes| bytes > 0)
+}
+
+#[cfg(target_os = "linux")]
+fn read_total_memory_bytes() -> Option<u64> {
+    std::fs::read_to_string("/proc/meminfo")
+        .ok()
+        .and_then(|text| parse_linux_meminfo(&text))
+        .map(|info| info.total_kib.saturating_mul(1024))
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+fn read_total_memory_bytes() -> Option<u64> {
+    None
 }
 
 fn sample_running_profiles(

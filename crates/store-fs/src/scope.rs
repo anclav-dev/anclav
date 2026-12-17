@@ -8,8 +8,6 @@ use std::io::{self, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
-use rand::Rng;
-
 use crate::json;
 
 const SCOPE_FILE: &str = "vault-scope";
@@ -24,10 +22,18 @@ pub struct Scope {
     pub copied_from: Option<PathBuf>,
 }
 
+impl Scope {
+    /// A scope made in this directory (not a copy's).
+    pub fn own(id: &str) -> Self {
+        Self {
+            id: id.to_owned(),
+            copied_from: None,
+        }
+    }
+}
+
 pub fn random_scope() -> String {
-    (0..SCOPE_LEN)
-        .map(|_| char::from(b"0123456789abcdef"[rand::rng().random_range(0..16)]))
-        .collect()
+    anclav_domain::random_hex(&mut rand::rng(), SCOPE_LEN)
 }
 
 fn valid(s: &str) -> bool {
@@ -37,7 +43,7 @@ fn valid(s: &str) -> bool {
 /// Writes `content` to `path` only if it does not exist yet; `false` if it did. The
 /// content is written to a file of its own first and linked into place whole, so
 /// another process never reads it half-written.
-fn create_new(path: &Path, content: &str) -> io::Result<bool> {
+pub(crate) fn create_new(path: &Path, content: &str) -> io::Result<bool> {
     let tmp = path.with_extension(format!("{}.tmp", random_scope()));
     let mut f = OpenOptions::new()
         .write(true)
@@ -49,7 +55,12 @@ fn create_new(path: &Path, content: &str) -> io::Result<bool> {
     let linked = written.and_then(|()| fs::hard_link(&tmp, path));
     let _ = fs::remove_file(&tmp);
     match linked {
-        Ok(()) => Ok(true),
+        Ok(()) => {
+            if let Some(dir) = path.parent() {
+                json::sync_dir(dir)?;
+            }
+            Ok(true)
+        }
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok(false),
         Err(e) => Err(e),
     }
@@ -60,23 +71,28 @@ fn identity(home: &Path) -> io::Result<String> {
     Ok(format!("{}\n{}", fs::metadata(&real)?.ino(), real.display()))
 }
 
+/// The scope `vault-scope` names now; `None` before one was made. Cheap enough
+/// to ask before each use of the secrets: another process may have given the
+/// data directory a new scope (`anclav doctor --new-scope`).
+pub fn read_id(home: &Path) -> io::Result<Option<String>> {
+    let path = home.join(SCOPE_FILE);
+    match fs::read_to_string(&path) {
+        Ok(s) if valid(s.trim()) => Ok(Some(s.trim().to_owned())),
+        Ok(_) => Err(io::Error::other(format!("{} is not a scope", path.display()))),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
 /// The data directory's scope, made on first use (two processes starting at once
 /// agree: the file is created only once, then read).
 pub fn scope_of(home: &Path) -> io::Result<Scope> {
     json::private_dir(home)?;
-    let path = home.join(SCOPE_FILE);
-    let id = match fs::read_to_string(&path) {
-        Ok(s) if valid(s.trim()) => s.trim().to_owned(),
-        Ok(_) => return Err(io::Error::other(format!("{} is not a scope", path.display()))),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {
-            create_new(&path, &random_scope())?;
-            let s = fs::read_to_string(&path)?;
-            if !valid(s.trim()) {
-                return Err(io::Error::other(format!("{} is not a scope", path.display())));
-            }
-            s.trim().to_owned()
-        }
-        Err(e) => return Err(e),
+    let id = if let Some(id) = read_id(home)? {
+        id
+    } else {
+        create_new(&home.join(SCOPE_FILE), &random_scope())?;
+        read_id(home)?.ok_or_else(|| io::Error::other("vault-scope vanished while it was made"))?
     };
     let here = identity(home)?;
     let origin = home.join(ORIGIN_FILE);
@@ -105,6 +121,9 @@ pub fn scope_of(home: &Path) -> io::Result<Scope> {
 }
 
 /// Makes `id` the data directory's scope (after a copy, a new one), made here.
+/// Each file is written durably, the scope first: a crash between the two leaves
+/// the new scope still marked as copied, which only keeps shared items longer
+/// (never the other way round, which would delete items the original uses).
 pub fn set_scope(home: &Path, id: &str) -> io::Result<()> {
     json::write_text(&home.join(SCOPE_FILE), id)?;
     json::write_text(&home.join(ORIGIN_FILE), &identity(home)?)

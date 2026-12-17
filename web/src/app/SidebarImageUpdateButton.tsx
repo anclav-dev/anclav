@@ -9,13 +9,15 @@ import { AlertCircleIcon, HardDriveDownloadIcon, XIcon } from 'lucide-react'
 import { errorMessage } from '~/shared/api'
 import { t } from '~/shared/i18n'
 import { useImageUpdate, type ImageUpdateStep } from '~/shared/image-update-store'
-import { bytesWord } from '~/shared/profile-words'
+
 import { Button, IconButton, InlineButton } from '~/shared/ui/button'
 import { Dot } from '~/shared/ui/dot'
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from '~/shared/ui/popover'
 import { SidebarMenuButton } from '~/shared/ui/sidebar'
 import { Spinner } from '~/shared/ui/spinner'
 import { Tooltip, TooltipPopup, TooltipTrigger } from '~/shared/ui/tooltip'
+import { Hint } from '~/shared/ui/hint'
+import { sizeText } from '~/shared/format'
 
 function percentOf(done: number, total: number): number {
   return total <= 0 ? 0 : Math.max(0, Math.min(100, Math.round((done / total) * 100)))
@@ -32,7 +34,9 @@ function DownloadingImageRow({ step, done, total, onCancel }: {
     return (
       <div data-sidebar-image-update={step} className="flex items-center gap-2 px-2 py-1.5 text-xs text-sidebar-muted-foreground">
         <Spinner size="xs" />
-        <span className="min-w-0 flex-1 truncate">{label}</span>
+        <Hint text={t('Getting the new Linux system for your machines ready')}>
+          <span className="min-w-0 flex-1 truncate">{label}</span>
+        </Hint>
       </div>
     )
   }
@@ -40,9 +44,12 @@ function DownloadingImageRow({ step, done, total, onCancel }: {
   return (
     <div data-sidebar-image-update="downloading" className="flex flex-col gap-1.5 px-2 py-1.5">
       <div className="flex items-center gap-1.5 text-xs text-sidebar-foreground">
-        <span className="min-w-0 flex-1 truncate">{t('Downloading image')}</span>
+        <Hint text={t('Downloading the new Linux system for your machines')}>
+          <span className="min-w-0 flex-1 truncate">{t('Downloading image')}</span>
+        </Hint>
         <span className="shrink-0 font-mono text-2xs text-sidebar-muted-foreground tabular-nums">{pct}%</span>
-        <IconButton size="icon-xs" variant="ghost-muted" label={t('Cancel download')} onClick={onCancel}>
+        <IconButton size="icon-xs" variant="ghost-muted" label={t('Cancel download')}
+          hint={t('Stop downloading; you can start again later')} onClick={onCancel}>
           <XIcon aria-hidden />
         </IconButton>
       </div>
@@ -67,16 +74,18 @@ function AvailableImagePopover({ bytes, onDownload, onDismiss }: {
   const [open, setOpen] = useState(false)
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger render={<SidebarMenuButton data-sidebar-image-update="available" data-keep-menu />}>
-        <HardDriveDownloadIcon aria-hidden />
-        <span className="min-w-0 flex-1 truncate">{t('System image update')}</span>
-        <Dot tone="attention" aria-hidden className="shrink-0" />
-      </PopoverTrigger>
+      <Hint side="right" text={t('A newer Linux system for your machines is ready to download')}>
+        <PopoverTrigger render={<SidebarMenuButton data-sidebar-image-update="available" data-keep-menu />}>
+          <HardDriveDownloadIcon aria-hidden />
+          <span className="min-w-0 flex-1 truncate">{t('System image update')}</span>
+          <Dot tone="attention" aria-hidden className="shrink-0" />
+        </PopoverTrigger>
+      </Hint>
       <PopoverPopup side="right" align="end" width="sm" padding="compact" sideOffset={8}>
         <div className="flex flex-col gap-2.5">
           <div className="flex items-baseline justify-between gap-2">
             <PopoverTitle>{t('System image update')}</PopoverTitle>
-            {bytes ? <span className="font-mono text-2xs text-muted-foreground tabular-nums">{bytesWord(bytes)}</span> : null}
+            {bytes ? <span className="font-mono text-2xs text-muted-foreground tabular-nums">{sizeText(bytes)}</span> : null}
           </div>
           <p className="text-xs leading-relaxed text-muted-foreground">
             {t('Restart a profile after updating to apply the new image. Your files, cookies, and settings stay intact.')}
@@ -85,9 +94,11 @@ function AvailableImagePopover({ bytes, onDownload, onDismiss }: {
             <Button size="xs" className="flex-1" onClick={() => { setOpen(false); onDownload() }}>
               {t('Download image')}
             </Button>
-            <Button size="xs" variant="ghost" onClick={() => { setOpen(false); onDismiss() }}>
-              {t('Later')}
-            </Button>
+            <Hint text={t('Hide it until a newer version comes out')}>
+              <Button size="xs" variant="ghost" onClick={() => { setOpen(false); onDismiss() }}>
+                {t('Later')}
+              </Button>
+            </Hint>
           </div>
         </div>
       </PopoverPopup>
@@ -109,11 +120,13 @@ export function SidebarImageUpdateButton() {
     return (
       <div data-sidebar-image-update="failed" className="flex items-center gap-1.5 px-2 py-1.5 text-xs">
         <AlertCircleIcon aria-hidden className="size-3.5 shrink-0 text-destructive-foreground" />
-        <span className="min-w-0 flex-1 truncate text-destructive-foreground" title={errorMessage(state.error)}>
-          {t('Image update failed')}
-        </span>
+        <Hint text={errorMessage(state.error)}>
+          <span tabIndex={0} className="min-w-0 flex-1 truncate rounded-xs text-destructive-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+            {t('Image update failed')}
+          </span>
+        </Hint>
         <InlineButton onClick={() => { void startDownload() }}>{t('Retry')}</InlineButton>
-        <IconButton size="icon-xs" variant="ghost-muted" label={t('Dismiss')} onClick={clearFailure}>
+        <IconButton size="icon-xs" variant="ghost-muted" label={t('Dismiss')} hint={t('Hide this error')} onClick={clearFailure}>
           <XIcon aria-hidden />
         </IconButton>
       </div>
@@ -146,7 +159,7 @@ export function SidebarImageUpdateRailButton({ onUnfold }: { onUnfold: () => voi
       <TooltipTrigger render={<SidebarMenuButton size="icon" aria-label={label} onClick={onUnfold} />}>
         {icon}
       </TooltipTrigger>
-      <TooltipPopup side="right">{label}</TooltipPopup>
+      <TooltipPopup side="right" hint={t('Click to expand the sidebar for details')}>{label}</TooltipPopup>
     </Tooltip>
   )
 }

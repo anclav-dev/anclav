@@ -223,8 +223,6 @@ export const jaBrowser: Record<string, string> = {
     'このサインインはマシン内の localhost:{port} にリダイレクトされるため、外部で開いても自動的に接続されません。コードが表示される場合は手動で貼り付けるか、--device-auth または API キーを使用してください。',
   "This machine has no browser. Opening this link outside uses this computer's network, not the profile's exit.":
     'このマシンにはブラウザがありません。外部でこのリンクを開くと、プロファイルの出口ではなくこのコンピュータのネットワークが使用されます。',
-  'Open browser': 'ブラウザを開く',
-  'Dock in right panel': '右パネルにドック',
   // Cookie preview, live export & fingerprint copy.
   'Start the machine to import or export browser cookies.':
     'ブラウザの Cookie をインポートまたはエクスポートするにはマシンを起動してください。',
@@ -263,11 +261,11 @@ export const jaBrowser: Record<string, string> = {
     '他 {n} 件の未表示ドメインも含まれます',
   '+{n} more domain excluded (not listed)|+{n} more domains excluded (not listed)':
     '他 {n} 件の未表示ドメインは除外されます',
-  'Isolated Browser inside the VM network — isolated fingerprint, zero host leaks': 'VM ネットワーク内の隔離ブラウザ — 独立フィンガープリント、ホスト漏洩ゼロ',
+  'Browser in the machine’s network, with its own fingerprint: nothing leaks from this computer': 'マシンのネットワーク内のブラウザ。独自のフィンガープリントで、このコンピューターの情報は漏れません',
   'Checking VM runtime…': 'VM ランタイムを確認中…',
   'Could not check the VM runtime': 'VM ランタイムを確認できませんでした',
   'Install a VM runtime first': '先に VM ランタイムをインストールしてください',
-  'The Isolated Browser comes with the VM runtime. Download or import one in Settings first.': '隔離ブラウザは VM ランタイムに含まれます。まず設定からダウンロードまたは読み込んでください。',
+  'The browser comes with the VM runtime. Download or import one in Settings first.': 'ブラウザは VM ランタイムに含まれます。まず設定からダウンロードまたは読み込んでください。',
   'Update the VM runtime first': '先に VM ランタイムを更新してください',
   'The installed VM runtime is for another version of anclav. Download or import a matching one in Settings.': 'インストール済みの VM ランタイムは別バージョンの anclav 用です。設定で対応するものをダウンロードまたは読み込んでください。',
   'The VM runtime has no Browser component': 'VM ランタイムにブラウザコンポーネントがありません',
@@ -288,10 +286,9 @@ export const jaBrowser: Record<string, string> = {
   'Agent paused': 'エージェント一時停止',
   'Stop agent': 'エージェントを停止',
   'Resume agent': 'エージェントを再開',
+  'Close the browser?': 'ブラウザを閉じますか？',
+  '«Restore the last session» is off for this profile: its open tabs will not come back.': 'このプロファイルでは「前回のセッションを復元」がオフです。開いているタブは戻りません。',
   'Hide browser (keeps running)': 'ブラウザを隠す（バックグラウンドで継続）',
-  'Close browser?': 'ブラウザを閉じますか？',
-  'Closing stops the browser process inside this profile. Hiding keeps all open tabs running in the background.':
-    '閉じると、このプロファイル内のブラウザプロセスが終了します。隠す場合は、開いているタブがそのままバックグラウンドで動き続けます。',
-  'Remember my choice': 'この選択を記憶する',
-  'Hide instead': '代わりに隠す',
+  'Return the browser to the app': 'ブラウザをアプリに戻す',
+  'It keeps running, with the same tabs': '同じタブのまま動き続けます',
 }

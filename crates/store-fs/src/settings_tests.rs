@@ -205,3 +205,63 @@ fn idle_settings_defaults_power_policy_tab_discard_and_legacy_json() {
     assert_eq!(legacy.idle.battery_stop_after_s, 10 * 60);
     assert_eq!(legacy.idle.low_battery_stop_percent, 0);
 }
+
+#[test]
+fn a_settings_file_that_cannot_be_parsed_is_an_error_kept_as_it_is_never_the_defaults() {
+    let home = tempfile::tempdir().unwrap();
+    let store = FsSettings::new(Layout::new(home.path()));
+    let path = store.path();
+    for damaged in [
+        &br#"{"default_entry":{"kind":"future_kind"}}"#[..],
+        b"",
+        br#"{"default_entry":{"kind":"wireguard","#,
+    ] {
+        std::fs::write(&path, damaged).unwrap();
+        let err = store.load().unwrap_err();
+        let unreadable = err.downcast_ref::<SettingsUnreadable>().expect("typed error");
+        assert_eq!(unreadable.path, path);
+        let kept = unreadable.kept.clone().expect("a copy is kept");
+        assert_eq!(
+            std::fs::read(&kept).unwrap(),
+            damaged,
+            "the copy holds the damaged bytes"
+        );
+        assert!(err.to_string().contains("refused"), "{err}");
+        assert!(
+            store.update(|s| s.ssh_config = true).is_err(),
+            "never overwritten"
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), damaged, "left as it was");
+    }
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(
+        store.load().unwrap(),
+        Settings::default(),
+        "a missing file is a fresh install"
+    );
+}
+
+#[test]
+fn settings_a_newer_format_wrote_are_newer_data_never_damaged() {
+    let home = tempfile::tempdir().unwrap();
+    let store = FsSettings::new(Layout::new(home.path()));
+    let bytes = br#"{"language":"de","default_entry":{"kind":"wireguard_v2"}}"#;
+    std::fs::write(store.path(), bytes).unwrap();
+    // No newer format marked: damaged, and the message says what removing costs.
+    let damaged = store.load().unwrap_err();
+    assert!(damaged.is::<SettingsUnreadable>(), "{damaged}");
+    let said = damaged.to_string();
+    assert!(
+        said.contains("removing it instead turns the global entry hop"),
+        "{said}"
+    );
+    // A newer format marked: newer data, update this copy.
+    crate::data_format::tests::mark_as_written_by(home.path(), crate::data_format::DATA_FORMAT + 1);
+    let newer = store.load().unwrap_err();
+    let newer = newer
+        .downcast_ref::<crate::data_format::DataFormatError>()
+        .expect("newer data");
+    assert!(newer.to_string().contains("update"), "{newer}");
+    assert!(!newer.to_string().contains("remov"), "{newer}");
+    assert_eq!(std::fs::read(store.path()).unwrap(), bytes, "left as it was");
+}

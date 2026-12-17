@@ -13,6 +13,7 @@ use serde::Deserialize;
 use thiserror::Error;
 use ureq::Agent;
 
+use crate::host_failure::{self, HostFailure};
 use crate::proxy::{host_tls_config, resolve_host_proxy};
 use crate::semver::{SemVer, parse_semver};
 
@@ -36,9 +37,21 @@ pub enum AppUpdateError {
     /// GitHub returned 404 (no published release exists yet).
     #[error("no app release is published on GitHub yet")]
     NotPublished,
-    /// GitHub returned 403 or 429 rate-limit status.
+    /// GitHub returned 429, or 403 with no requests left.
     #[error("GitHub Releases rate limit reached")]
     RateLimited,
+    /// A proxy or filter of the network refused the request (403 without
+    /// GitHub's rate-limit word, 407, 451).
+    #[error("a proxy or filter of this network refused the request")]
+    Blocked,
+    /// The secure connection's certificate is not trusted: something on the
+    /// network or the computer intercepts it.
+    #[error("a proxy or security software on this network intercepts secure connections")]
+    UntrustedCertificate,
+    /// Going straight out failed while the computer's proxy is set by an
+    /// automatic configuration the app does not use.
+    #[error("{}", crate::host_failure::AUTOMATIC_PROXY_ADVICE)]
+    AutomaticProxy,
     /// Request exceeded the 5-second timeout.
     #[error("checking for updates timed out")]
     TimedOut,
@@ -48,6 +61,21 @@ pub enum AppUpdateError {
     /// Invalid JSON, semver, proxy config, or disallowed release/redirect URL.
     #[error("GitHub Releases returned an unreadable response")]
     Malformed,
+}
+
+impl From<HostFailure> for AppUpdateError {
+    fn from(f: HostFailure) -> Self {
+        match f {
+            HostFailure::NotFound => Self::NotPublished,
+            HostFailure::RateLimited => Self::RateLimited,
+            HostFailure::Blocked => Self::Blocked,
+            HostFailure::TimedOut => Self::TimedOut,
+            HostFailure::Unreachable => Self::Unreachable,
+            HostFailure::UntrustedCertificate => Self::UntrustedCertificate,
+            HostFailure::AutomaticProxy => Self::AutomaticProxy,
+            HostFailure::Malformed => Self::Malformed,
+        }
+    }
 }
 
 /// Read-only result of checking GitHub Releases for a newer desktop app version.
@@ -171,7 +199,7 @@ fn fetch_with_allowlisted_redirects(
             .header("User-Agent", USER_AGENT)
             .header("Accept", ACCEPT_GITHUB_JSON)
             .call()
-            .map_err(|e| classify_ureq_error(&e))?;
+            .map_err(|e| AppUpdateError::from(host_failure::of_error(&e, current.https_only)))?;
         if resp.status().is_redirection() {
             if hops == MAX_REDIRECTS {
                 return Err(AppUpdateError::Malformed);
@@ -186,7 +214,7 @@ fn fetch_with_allowlisted_redirects(
             continue;
         }
         if resp.status().as_u16() != 200 {
-            return Err(AppUpdateError::Unreachable);
+            return Err(host_failure::of_response(&resp).into());
         }
         return Ok(resp);
     }
@@ -294,22 +322,12 @@ fn build_agent(https_only: bool, timeout: Duration) -> Result<Agent, AppUpdateEr
         .tls_config(host_tls_config())
         .proxy(proxy)
         .https_only(https_only)
+        .http_status_as_error(false)
         .max_redirects(0)
         .timeout_connect(Some(timeout))
         .timeout_global(Some(timeout))
         .build()
         .new_agent())
-}
-
-fn classify_ureq_error(err: &ureq::Error) -> AppUpdateError {
-    match err {
-        ureq::Error::StatusCode(404) => AppUpdateError::NotPublished,
-        ureq::Error::StatusCode(403 | 429) => AppUpdateError::RateLimited,
-        ureq::Error::Timeout(_) => AppUpdateError::TimedOut,
-        ureq::Error::Io(io) => classify_io_error(io),
-        ureq::Error::BadUri(_) | ureq::Error::TooManyRedirects => AppUpdateError::Malformed,
-        _ => AppUpdateError::Unreachable,
-    }
 }
 
 fn classify_io_error(err: &std::io::Error) -> AppUpdateError {

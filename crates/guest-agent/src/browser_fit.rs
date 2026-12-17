@@ -1,24 +1,28 @@
 //! Event-driven X11 display fit enforcer for the profile browser.
 //!
 //! Runs strictly as the unprivileged profile user (`fit-display` subcommand),
-//! connects to `/tmp/.X11-unix/X1`, blocks on the X11 Unix socket (0% CPU when
-//! idle), and sends EWMH `_NET_WM_STATE_ADD` maximize requests whenever a normal
-//! client window is restored or resized away from the root desktop geometry
-//! (for example by Firefox `SessionStore` restoring a pre-window-manager size).
+//! connects to `/tmp/.X11-unix/X1` (or the socket it is given), blocks on the
+//! X11 Unix socket (0% CPU when idle), and sends EWMH `_NET_WM_STATE_ADD`
+//! maximize requests whenever a normal client window is restored or resized
+//! away from the root desktop geometry (for example by Firefox `SessionStore`
+//! restoring a pre-window-manager size). It also says on its output, one line
+//! each time it changes, whether a dialog window (a transient or non-normal
+//! client: a file chooser, a print or bookmark dialog) is open: an agent's
+//! input is refused while one is (ADR 0031 § 5).
 #![cfg_attr(
     not(target_os = "linux"),
     allow(dead_code, reason = "invoked by Linux guest-agent main and browser_run")
 )]
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::{self, ErrorKind};
+use std::io::{self, Write};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 
-use crate::browser_fit_conn::X11Conn;
+use crate::browser_fit_conn::{X11Conn, connect_with_retry, is_eof_error};
 use crate::browser_fit_proto::{
     ATOM_CLIENT_LIST, ATOM_MAX_HORZ, ATOM_MAX_VERT, ATOM_SUPPORTING_WM_CHECK, ATOM_WINDOW_TYPE,
     ATOM_WINDOW_TYPE_NORMAL, ATOM_WM_STATE, ATOM_WM_TRANSIENT_FOR, Atoms, Event, MASK_PROPERTY_CHANGE,
@@ -28,9 +32,16 @@ use crate::browser_fit_proto::{
 
 /// Neutral subcommand argument handled by `guest-agent` as the profile user.
 pub const FIT_DISPLAY_ARG: &str = "fit-display";
+/// What the watcher prints when a dialog window opens, and when none is left.
+pub const DIALOG_LINE: &str = "dialog";
+pub const NO_DIALOG_LINE: &str = "no dialog";
 
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
-const CONNECT_POLL: Duration = Duration::from_millis(50);
+/// Told whether a dialog window is open, each time that changes.
+pub(crate) type Notice = Box<dyn FnMut(bool) + Send>;
+
+/// The display comes up within the browser's own start limit (`START_LIMIT`
+/// of `browser`), or never.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(40);
 
 /// Per-window maximize request rate limits so a misbehaving client can never spin.
 const MIN_REQUEST_INTERVAL: Duration = Duration::from_millis(100);
@@ -38,21 +49,34 @@ const BACKOFF_INTERVAL: Duration = Duration::from_millis(500);
 const FAST_ATTEMPTS: u32 = 4;
 const MAX_CONSECUTIVE_ATTEMPTS: u32 = 8;
 
-/// Connects to `:1` as the unprivileged profile user and keeps normal windows
-/// maximized until the display server disconnects.
-pub fn serve() -> Result<()> {
+/// Connects to `:1` (at `socket`, or its usual place when empty) as the
+/// unprivileged profile user and keeps normal windows maximized until the
+/// display server disconnects.
+pub fn serve(socket: &str) -> Result<()> {
     #[cfg(target_os = "linux")]
     if rustix::process::getuid().is_root() || rustix::process::geteuid().is_root() {
         anyhow::bail!("fit-display never runs as root");
     }
-    let Some(stream) = connect_with_retry(Path::new(X11_DISPLAY_SOCKET), CONNECT_TIMEOUT) else {
+    let socket = if socket.is_empty() {
+        X11_DISPLAY_SOCKET
+    } else {
+        socket
+    };
+    let Some(stream) = connect_with_retry(Path::new(socket), CONNECT_TIMEOUT) else {
         return Ok(());
     };
-    run_on_stream(stream)
+    run_on_stream(
+        stream,
+        Box::new(|open| {
+            let mut out = io::stdout().lock();
+            let _ = writeln!(out, "{}", if open { DIALOG_LINE } else { NO_DIALOG_LINE });
+            let _ = out.flush();
+        }),
+    )
 }
 
-pub(crate) fn run_on_stream(stream: UnixStream) -> Result<()> {
-    let mut enforcer = match FitEnforcer::connect(stream) {
+pub(crate) fn run_on_stream(stream: UnixStream, notice: Notice) -> Result<()> {
+    let mut enforcer = match FitEnforcer::connect(stream, notice) {
         Ok(e) => e,
         Err(e) if is_eof_error(&e) => return Ok(()),
         Err(e) => return Err(e),
@@ -61,20 +85,6 @@ pub(crate) fn run_on_stream(stream: UnixStream) -> Result<()> {
         Ok(()) => Ok(()),
         Err(e) if is_eof_error(&e) => Ok(()),
         Err(e) => Err(e),
-    }
-}
-
-fn connect_with_retry(path: &Path, timeout: Duration) -> Option<UnixStream> {
-    let deadline = Instant::now() + timeout;
-    loop {
-        if let Ok(stream) = UnixStream::connect(path) {
-            return Some(stream);
-        }
-        let now = Instant::now();
-        if now >= deadline {
-            return None;
-        }
-        std::thread::sleep(CONNECT_POLL.min(deadline - now));
     }
 }
 
@@ -102,10 +112,15 @@ struct FitEnforcer {
     clients: BTreeSet<u32>,
     budgets: BTreeMap<u32, WindowBudget>,
     rechecks: BTreeMap<u32, Instant>,
+    /// Client windows that are not normal ones: dialogs.
+    dialogs: BTreeSet<u32>,
+    /// What `notice` was last told.
+    told: bool,
+    notice: Notice,
 }
 
 impl FitEnforcer {
-    fn connect(stream: UnixStream) -> Result<Self> {
+    fn connect(stream: UnixStream, notice: Notice) -> Result<Self> {
         let (mut conn, setup) = X11Conn::handshake(stream).context("X11 handshake")?;
         let atoms = Atoms {
             supporting_wm_check: conn.intern_atom(ATOM_SUPPORTING_WM_CHECK)?,
@@ -126,11 +141,15 @@ impl FitEnforcer {
             clients: BTreeSet::new(),
             budgets: BTreeMap::new(),
             rechecks: BTreeMap::new(),
+            dialogs: BTreeSet::new(),
+            told: false,
+            notice,
         })
     }
 
     fn run(&mut self) -> Result<()> {
         self.sync_clients(Instant::now())?;
+        self.tell();
         loop {
             self.run_due_rechecks(Instant::now())?;
             let timeout = self.next_timeout(Instant::now());
@@ -138,6 +157,16 @@ impl FitEnforcer {
                 continue;
             };
             self.handle_event(decode_event(&packet), Instant::now())?;
+            self.tell();
+        }
+    }
+
+    /// Says whether a dialog window is open, when that changed.
+    fn tell(&mut self) {
+        let open = !self.dialogs.is_empty();
+        if open != self.told {
+            self.told = open;
+            (self.notice)(open);
         }
     }
 
@@ -257,10 +286,12 @@ impl FitEnforcer {
             .get_u32_property(window, ATOM_WM_TRANSIENT_FOR)?
             .unwrap_or_default();
         if !is_normal_window(&types, self.atoms.window_type_normal, &transient) {
+            self.dialogs.insert(window);
             self.budgets.remove(&window);
             self.rechecks.remove(&window);
             return Ok(());
         }
+        self.dialogs.remove(&window);
         self.refresh_root_size()?;
         let Some(state) = self.conn.get_u32_property(window, self.atoms.wm_state)? else {
             self.forget_window(window);
@@ -353,23 +384,10 @@ impl FitEnforcer {
 
     fn forget_window(&mut self, window: u32) {
         self.clients.remove(&window);
+        self.dialogs.remove(&window);
         self.budgets.remove(&window);
         self.rechecks.remove(&window);
     }
-}
-
-fn is_eof_error(err: &anyhow::Error) -> bool {
-    err.chain().any(|cause| {
-        cause.downcast_ref::<io::Error>().is_some_and(|e| {
-            matches!(
-                e.kind(),
-                ErrorKind::UnexpectedEof
-                    | ErrorKind::BrokenPipe
-                    | ErrorKind::ConnectionReset
-                    | ErrorKind::ConnectionAborted
-            )
-        })
-    })
 }
 
 #[cfg(test)]

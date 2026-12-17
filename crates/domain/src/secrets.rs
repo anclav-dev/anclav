@@ -208,6 +208,7 @@ impl Exit {
                     host_key: s.host_key.clone(),
                     names: s.names,
                     has_passphrase,
+                    server: s.server.clone(),
                 }))
             }
         };
@@ -303,7 +304,8 @@ impl PublicExit {
                     s.names,
                     private_key,
                     passphrase,
-                )?;
+                )?
+                .at_server(s.server);
                 Exit::Ssh(Box::new(ssh))
             }
         })

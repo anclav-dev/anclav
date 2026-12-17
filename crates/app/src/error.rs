@@ -1,7 +1,7 @@
 use anclav_domain::{
     AddonError, BrowserFinding, BundleError, CookieFileError, DeviceError, EncryptionError, EndpointError,
-    EntryError, ExitError, ExitPinError, FolderError, FolderId, PersonaError, PlanError, PortError,
-    PresetError, ProfileId, ProfileMetaError, ProfileNameError, ProfileVaultError, ProjectError,
+    EntryError, ExitError, ExitPinError, FolderError, FolderId, KeySetupError, PersonaError, PlanError,
+    PortError, PresetError, ProfileId, ProfileMetaError, ProfileNameError, ProfileVaultError, ProjectError,
     ProviderError, ProxyId, ProxyLibraryError, ResourceError, ServerError, ServerId, SnapshotError,
     TemplateError, TemplateId, VariableError,
 };
@@ -10,26 +10,12 @@ use thiserror::Error;
 /// What an adapter reports; use cases add which step it broke.
 pub type AdapterError = Box<dyn std::error::Error + Send + Sync + 'static>;
 
-/// What an adapter reports when the machine (its VMM, or the agent in it) did
-/// not answer within the request's deadline; the use case's step makes it
-/// [`AppError::Late`]. `0`: the log's English.
-#[derive(Debug, Error)]
-#[error("{0}")]
-pub struct NoAnswer(pub String);
-
-/// What the stand-in for local-only operations answers for server profiles;
-/// the use case's step makes it [`AppError::OnServer`].
-#[derive(Debug, Error)]
-#[error("this action is only available for local profiles (profile {0} runs on a server)")]
-pub struct NotYetOnServer(pub ProfileId);
-
-/// Reported by the remote runtime when a profile with custom device identity enabled
-/// tries to start on a Linux server that cannot set ARM64 `MIDR_EL1` (`arm64` Linux `>= 6.15`).
-#[derive(Debug, Clone, PartialEq, Eq, Error)]
-#[error("server {server:?} does not support custom CPU identity (requires an arm64 Linux >= 6.15 server)")]
-pub struct CpuSpoofUnsupported {
-    pub server: String,
-}
+#[path = "error_adapter.rs"]
+mod adapter;
+pub use adapter::{
+    CpuIdentityUnsupported, ExitOnLoginUser, NoAnswer, NotYetOnServer, ServerPartSkew, SyncStateSealed,
+    VmmTooOld,
+};
 
 #[derive(Debug, Error)]
 pub enum AppError {
@@ -61,14 +47,20 @@ pub enum AppError {
     /// A `Script-Gated` host build digest is not 64 lowercase hex characters.
     #[error("host build trust digest must be 64 lowercase hex characters")]
     InvalidTrustDigest,
-    /// The requested host build tool is not on the allowlist.
-    #[error("unsupported host build tool {0:?} (expected one of: cargo, swift, xcodebuild, npm, pnpm)")]
+    /// A host build names something that is not a plain program name.
+    #[error("{0:?} is not a program name (a plain file name, never a path)")]
     UnsupportedBuildTool(String),
     #[error(
         "the last sync of {1:?} in machine {0} did not finish: its newest changes are only on \
          its disk (start and stop it to sync them, or delete anyway)"
     )]
     Unsynced(ProfileId, Vec<String>),
+    /// The sync state is in the closed container ([`SyncStateSealed`]): unknown, never "all synced".
+    #[error(
+        "the disk of machine {0} is encrypted and locked, so whether its last project sync finished cannot be \
+         read (start and stop it to sync, or delete anyway: `anclav rm {0} --force`)"
+    )]
+    UnsyncedUnknown(ProfileId),
     #[error(transparent)]
     Preset(#[from] PresetError),
     #[error(transparent)]
@@ -108,6 +100,9 @@ pub enum AppError {
     OnlySignIn(&'static str),
     #[error("{0} is not installed in profile {1}")]
     NotInstalled(&'static str, ProfileId),
+    /// Several accounts of a harness (ADR 0037).
+    #[error(transparent)]
+    Accounts(#[from] crate::account_sets::AccountsRefusal),
     #[error(
         "{} profile folder(s) cannot be read ({}), so nothing was removed: their secrets \
          might look like no profile's",
@@ -174,8 +169,15 @@ pub enum AppError {
     #[error(transparent)]
     Bundle(#[from] BundleError),
     /// The machine runs on a VMM older than the app, which cannot do this.
-    #[error("machine {0} was started by an older version of anclav: restart it")]
+    #[error(
+        "machine {0} was started by an older version of anclav: restart it \
+         (on a server, update its server part first)"
+    )]
     MachineOutdated(ProfileId),
+    /// The running machine takes this change only when it starts again, and
+    /// the person has not agreed to restart it: nothing was changed.
+    #[error("the machine of profile {0} takes this change only when it starts again: nothing was changed")]
+    RestartNeeded(ProfileId),
     /// The profile has the browser on, but the machine's image carries no layer
     /// for it.
     #[error(
@@ -208,21 +210,82 @@ pub enum AppError {
         step: &'static str,
         said: String,
     },
+    /// Other servers (`servers`) are reached through server `server`.
+    #[error("servers {servers:?} are reached through server {server:?}")]
+    ServerIsVia { server: String, servers: Vec<String> },
+    /// Turning swap off on server `server` would not fit: `in_swap_mib` is in
+    /// swap and only `free_mib` of memory is free; nothing was changed.
+    #[error("server {server:?}: {in_swap_mib} MB is in swap and only {free_mib} MB of memory is free")]
+    ServerSwapNoRoom {
+        server: String,
+        in_swap_mib: u64,
+        free_mib: u64,
+    },
+    /// Server `server` logs in as a user that is neither root nor allowed
+    /// `sudo` without a password: the change needs root, so nothing was done.
+    #[error("server {server:?} needs root (or sudo without a password) for this")]
+    ServerNeedsRoot { server: String },
+    /// The app could not add its key to server `server` with a one-time login.
+    #[error("adding the app's key to server {server:?}: {why}")]
+    ServerKeySetup { server: String, why: KeySetupError },
+    /// Server `server` cannot make a tunnel-only user (its login is neither
+    /// root nor allowed `sudo` without a password): its exit key is the login
+    /// user's, which never leaves this computer, so it is no exit for a
+    /// profile on a server.
+    #[error(
+        "server {server:?} cannot make a user for tunnels only (its login is neither root nor allowed \
+         sudo without a password), so it is an exit only for profiles on this computer"
+    )]
+    ExitKeyStaysHere { server: String },
+    /// Forgetting on this computer only is for server profiles.
+    #[error("profile {0} is on this computer; delete it the usual way")]
+    NotOnServer(ProfileId),
+    /// The server of the profile answers: the usual delete removes its machine there too.
+    #[error(
+        "the server of profile {0} answers: delete it the usual way, so its machine and disk there go too"
+    )]
+    ServerAnswers(ProfileId),
     /// Profiles live on the server: they go first.
     #[error("profiles {profiles:?} live on server {server:?}: delete them first")]
     ServerInUse { server: String, profiles: Vec<String> },
+    /// The server is the SSH entry hop of `profiles` (by their own entry) or,
+    /// `default`, of every profile that inherits the default entry.
+    #[error(
+        "server {server:?} is the entry hop of {profiles:?} (default entry: {default}): choose another entry first"
+    )]
+    ServerIsEntry {
+        server: String,
+        profiles: Vec<String>,
+        default: bool,
+    },
     /// A Direct VPS server (`DirectHost`) hosts at most one profile (`1 VPS = 1 profile`, ADR 0032).
     #[error("server {server:?} is in Direct VPS mode (1 profile limit) and already hosts {existing:?}")]
     ServerDirectHostLimit { server: String, existing: String },
     /// Action or setting not supported for a `DirectHost` VPS profile (ADR 0032).
     #[error("{feature} is not available in Direct VPS mode")]
     DirectHostUnsupported { feature: &'static str },
+    /// An agent asked to move a profile onto this computer's own address: the
+    /// person changes that themselves.
+    #[error(
+        "over MCP a profile is never moved onto this computer's own address (exit 'system'); \
+         the person can change it in the app"
+    )]
+    AgentExitSystem(ProfileId),
+    /// An agent asked to change a pinned profile's exit (it would make the pin
+    /// learn the new address): the person changes that themselves.
+    #[error(
+        "profile '{0}' has its exit pinned; over MCP its exit is not changed (the person can change it in the app)"
+    )]
+    AgentExitPinned(ProfileId),
     /// This action is only available for local profiles; the profile runs on a server.
     #[error("this action is only available for local profiles (profile {0} runs on a server)")]
     OnServer(ProfileId),
     /// The remote server cannot set custom ARM64 `MIDR_EL1` for a profile with custom device identity enabled.
     #[error(transparent)]
-    ServerCpuSpoofUnsupported(#[from] CpuSpoofUnsupported),
+    ServerCpuIdentityUnsupported(#[from] CpuIdentityUnsupported),
+    /// The server's remote part is not the one this app carries.
+    #[error(transparent)]
+    ServerPartSkew(#[from] ServerPartSkew),
     /// The profile does not have the browser (ADR 0018).
     #[error("the browser is not installed in profile {0}: `anclav browser-set {0} --enable`")]
     BrowserNotInstalled(ProfileId),
@@ -272,40 +335,6 @@ impl<T> StepExt<T> for Result<T, AdapterError> {
     }
 }
 
-impl AppError {
-    /// An adapter's error at `step`, typed: a machine late, a machine on a
-    /// server, a secret store's failure, or the adapter's own words.
-    pub fn at(step: &'static str, source: AdapterError) -> Self {
-        match source.downcast::<NoAnswer>() {
-            Ok(late) => Self::Late { step, reason: late.0 },
-            Err(source) => match source.downcast::<NotYetOnServer>() {
-                Ok(there) => Self::OnServer(there.0),
-                Err(source) => match source.downcast::<crate::secret_store::StoreError>() {
-                    Ok(store) => Self::Store(*store),
-                    Err(source) => match source.downcast::<crate::image_ports::ReleaseRefusal>() {
-                        Ok(refusal) => Self::Release(*refusal),
-                        Err(source) => match source.downcast::<AddonError>() {
-                            Ok(addon) => Self::Addon(*addon),
-                            Err(source) => {
-                                match source.downcast::<crate::browser_update::BrowserUpdateError>() {
-                                    Ok(update) => Self::BrowserUpdate(*update),
-                                    Err(source) => match source.downcast::<BundleError>() {
-                                        Ok(bundle) => Self::Bundle(*bundle),
-                                        Err(source) => match source.downcast::<CpuSpoofUnsupported>() {
-                                            Ok(unsupported) => Self::ServerCpuSpoofUnsupported(*unsupported),
-                                            Err(source) => Self::Adapter { step, source },
-                                        },
-                                    },
-                                }
-                            }
-                        },
-                    },
-                },
-            },
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -323,10 +352,11 @@ mod tests {
         let on_server = there.step("start").unwrap_err();
         assert!(matches!(&on_server, AppError::OnServer(p) if *p == id));
         assert!(on_server.to_string().contains("local profiles"), "{on_server}");
-        let no_spoof: Result<(), AdapterError> = Err(Box::new(CpuSpoofUnsupported { server: "box".into() }));
+        let no_identity: Result<(), AdapterError> =
+            Err(Box::new(CpuIdentityUnsupported { server: "box".into() }));
         assert!(matches!(
-            no_spoof.step("start"),
-            Err(AppError::ServerCpuSpoofUnsupported(CpuSpoofUnsupported { server })) if server == "box"
+            no_identity.step("start"),
+            Err(AppError::ServerCpuIdentityUnsupported(CpuIdentityUnsupported { server })) if server == "box"
         ));
         assert!(AppError::NoImage.to_string().contains("Machines & Storage"));
         assert!(AppError::ImageOutdated.to_string().contains("Machines & Storage"));

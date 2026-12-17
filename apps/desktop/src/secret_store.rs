@@ -230,8 +230,6 @@ pub async fn secrets_to_move_list(app: AppHandle) -> CommandResult<Vec<MoveRow>>
 pub async fn move_secrets_to(app: AppHandle, to: Place) -> CommandResult<MoveDone> {
     off_main::run(app, move |app, shared| {
         let core = &shared.core;
-        // Held before anything is looked at: no process writes a secret meanwhile.
-        let _held = core.vault.hold_writes()?;
         let current = core.settings()?.secrets;
         let chosen = settings_of(to, current.master_key_backend)?;
         if !chosen.elsewhere_than(&current) {
@@ -243,7 +241,14 @@ pub async fn move_secrets_to(app: AppHandle, to: Place) -> CommandResult<MoveDon
                 view: view(core)?,
             });
         }
+        // 1Password may wait for the person's approval here: before the lock,
+        // which keeps every process's secret writes out (W23-11).
         let chosen = core.vault.pinned(chosen).map_err(store_failure)?;
+        let _held = core.vault.hold_writes()?;
+        // Under the lock, what is moved is what was chosen from.
+        if core.settings()?.secrets != current {
+            return Err(CommandError::new(Code::SecretsBusy));
+        }
         let target = Arc::new(core.vault.open(&chosen));
         let from = core.vault.current().map_err(store_failure)?;
         let items = secrets_to_move(&core.profiles, &core.servers, &core.proxies, &*from)?;

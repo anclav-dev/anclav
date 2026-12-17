@@ -8,7 +8,7 @@ import { CameraIcon, HistoryIcon, Trash2Icon } from 'lucide-react'
 import { api, type ProfileDetail, type SnapshotView } from '~/shared/api'
 import { t } from '~/shared/i18n'
 import { beginWork } from '~/shared/machine-work'
-import { agoWords, formatBytes } from '~/shared/profile-words'
+import { agoWords } from '~/shared/profile-words'
 import { refreshProfiles } from '~/shared/profiles-store'
 import { startMachineWithCheck } from '~/shared/start-resources'
 import { stopMachineAndWait } from '~/shared/stop-and-wait'
@@ -17,10 +17,12 @@ import { ConfirmDialog } from '~/shared/ui/confirm-dialog'
 import { showError } from '~/shared/ui/error-toast'
 import { Input } from '~/shared/ui/input'
 import { SettingsNote, SettingsRow, SettingsSection } from '~/shared/ui/settings/settings-layout'
-import { RowsSkeleton } from '~/shared/ui/skeleton'
+import { SettingsRowsSkeleton } from '~/shared/ui/skeleton'
 import { Spinner } from '~/shared/ui/spinner'
 import { showToast } from '~/shared/ui/toast'
 import { VisibleText } from '~/shared/ui/visible-text'
+import { Hint } from '~/shared/ui/hint'
+import { sizeText } from '~/shared/format'
 
 const SNAPSHOT_NAME_MAX = 80
 const SKELETON_ROWS = 2
@@ -56,10 +58,12 @@ function NewSnapshotRow({ running, transitioning, busy, label, onLabelChange, on
             onChange={e => onLabelChange(e.currentTarget.value)}
             onKeyDown={e => { if (e.key === 'Enter' && !disabled) onTake() }}
           />
-          <Button size="sm" disabled={disabled} onClick={onTake}>
-            {creating ? <Spinner /> : null}
-            {creating ? t('Taking…') : running ? t('Stop & take snapshot') : t('Take snapshot')}
-          </Button>
+          <Hint wrap text={running ? t('Stops the machine, then saves its disk as it is now') : t('Save the disk as it is now, to go back to it later')}>
+            <Button size="sm" disabled={disabled} onClick={onTake}>
+              {creating ? <Spinner /> : null}
+              {creating ? t('Taking…') : running ? t('Stop & take snapshot') : t('Take snapshot')}
+            </Button>
+          </Hint>
         </div>
       )}
     />
@@ -76,14 +80,16 @@ function SnapshotRow({ snap, running, transitioning, mismatch, busy, restoringTh
   onRestore: () => void
   onDelete: () => void
 }) {
-  const facts = `${agoWords(snap.createdAtSecs)} · ${formatBytes(snap.sizeBytes)}`
+  const facts = `${agoWords(snap.createdAtSecs)} · ${sizeText(snap.sizeBytes)}`
   return (
     <div className="flex items-center justify-between gap-3 px-3 py-2.5 sm:px-4">
       <div className="min-w-0 flex-1 space-y-0.5">
         <div className="truncate text-sm font-medium text-foreground">
           <VisibleText text={snap.name} />
         </div>
-        <div className="text-xs text-muted-foreground tabular-nums">{facts}</div>
+        <Hint align="start" text={t('When it was taken, and the space it takes')}>
+          <div className="text-xs text-muted-foreground tabular-nums">{facts}</div>
+        </Hint>
         {mismatch ? (
           <div className="text-xs text-muted-foreground">
             {t('Encryption setting changed since this snapshot.')}
@@ -91,12 +97,16 @@ function SnapshotRow({ snap, running, transitioning, mismatch, busy, restoringTh
         ) : null}
       </div>
       <div className="flex shrink-0 items-center gap-1.5">
-        <Button size="xs" variant="outline" disabled={transitioning || mismatch || busy} onClick={onRestore}>
-          {restoringThis ? <Spinner /> : null}
-          {restoringThis ? t('Restoring…') : running ? t('Stop & restore') : t('Restore')}
-        </Button>
+        <Hint wrap text={mismatch ? t('The encryption setting changed since, so it can\'t be restored')
+          : t('Put the disk back as it was then; later changes are lost')}>
+          <Button size="xs" variant="outline" disabled={transitioning || mismatch || busy} onClick={onRestore}>
+            {restoringThis ? <Spinner /> : null}
+            {restoringThis ? t('Restoring…') : running ? t('Stop & restore') : t('Restore')}
+          </Button>
+        </Hint>
         <IconButton
           label={t('Delete snapshot')}
+          hint={t('Delete this saved copy; the machine stays as it is')}
           variant="ghost-destructive"
           disabled={busy}
           onClick={onDelete}
@@ -284,7 +294,7 @@ export function SnapshotsSection({ profile, onChange }: {
         onTake={() => void take()}
       />
       {snapshots === null ? (
-        <RowsSkeleton rows={SKELETON_ROWS} label={t('Loading snapshots')} />
+        <SettingsRowsSkeleton rows={SKELETON_ROWS} icon={false} description control="actions" label={t('Loading snapshots')} />
       ) : snapshots.length === 0 ? (
         <SettingsNote>
           <p className="text-xs text-muted-foreground">

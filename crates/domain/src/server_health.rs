@@ -45,11 +45,15 @@ if command -v systemctl >/dev/null 2>&1 && systemctl --user show-environment >/d
 then echo systemd_user=yes; else echo systemd_user=no; fi
 if command -v gocryptfs >/dev/null 2>&1 && [ -r /dev/fuse ] && [ -w /dev/fuse ] && (command -v fusermount3 >/dev/null 2>&1 || command -v fusermount >/dev/null 2>&1); then echo gocryptfs=yes; else echo gocryptfs=no; fi
 echo "linger=$(loginctl show-user "$(id -u)" -p Linger --value 2>/dev/null)"
-if [ -r /proc/swaps ] && [ "$(wc -l < /proc/swaps)" -gt 1 ]; then echo swap=on; else echo swap=off; fi
+if [ -r /proc/swaps ] && [ "$(wc -l < /proc/swaps)" -gt 1 ]; then echo swap=on; elif [ -s /var/lib/swap-off.wipe ]; then echo swap=wipe; else echo swap=off; fi
 [ -r "$D/current/VERSION" ] && echo "part=$(head -c 64 "$D/current/VERSION")"
 printf 'boot_id=%s\n' "$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || true)"
 exit 0
 "#;
+
+/// How long the check may run on the server before the app stops waiting:
+/// `df` on a home whose NFS server is gone never ends.
+pub const PROBE_LIMIT: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// The check for a server whose app folder is `folder` (none: the default).
 pub fn probe(folder: Option<&RemoteFolder>) -> String {
@@ -57,56 +61,17 @@ pub fn probe(folder: Option<&RemoteFolder>) -> String {
 }
 
 /// Minimum Linux kernel `(major, minor)` on `arm64` supporting custom KVM `MIDR_EL1` identity.
-pub const CPU_SPOOF_MIN_KERNEL: (u32, u32) = (6, 15);
+pub const CPU_IDENTITY_MIN_KERNEL: (u32, u32) = (6, 15);
 /// The least free space a server needs for the image and a first microVM profile.
 pub const FREE_MIN_GIB: u64 = 10;
 /// The least free space a non-KVM VPS needs for a `DirectHost` workspace (ADR 0032).
 pub const DIRECT_FREE_MIN_GIB: u64 = 2;
+/// Room an update needs per byte of the part's tarball: the tarball, what it
+/// unpacks to, and the old version until it goes.
+const PART_ROOM: u64 = 4;
 const KIB: u64 = 1024;
 const GIB: u64 = 1024 * 1024 * 1024;
-/// Longest accepted kernel boot id (`/proc/sys/kernel/random/boot_id`).
-const BOOT_ID_MAX: usize = 64;
-
-/// Parses `(major, minor)` from a Linux `uname -r` release string
-/// (e.g. `"6.12.117+deb13-cloud-arm64"` -> `Some((6, 12))`).
-pub fn parse_kernel_version(raw: &str) -> Option<(u32, u32)> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty()
-        || trimmed
-            .bytes()
-            .any(|b| b.is_ascii_control() || b.is_ascii_whitespace())
-    {
-        return None;
-    }
-    let (major_str, rest) = trimmed.split_once('.')?;
-    if major_str.is_empty() || !major_str.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    let minor_len = rest.bytes().take_while(u8::is_ascii_digit).count();
-    if minor_len == 0 {
-        return None;
-    }
-    let minor_str = &rest[..minor_len];
-    if let Some(next) = rest.as_bytes().get(minor_len)
-        && !matches!(next, b'.' | b'-' | b'+')
-    {
-        return None;
-    }
-    let major = major_str.parse::<u32>().ok()?;
-    let minor = minor_str.parse::<u32>().ok()?;
-    Some((major, minor))
-}
-
-/// Validates a server kernel `boot_id`: 1–64 ASCII alphanumeric or `-` characters,
-/// not starting with `-` (covers standard Linux UUIDs and rejects control/shell bytes).
-pub fn parse_boot_id(raw: &str) -> Option<String> {
-    let trimmed = raw.trim();
-    let valid = !trimmed.is_empty()
-        && trimmed.len() <= BOOT_ID_MAX
-        && !trimmed.starts_with('-')
-        && trimmed.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
-    valid.then(|| trimmed.to_owned())
-}
+pub use crate::server_text::{parse_boot_id, parse_kernel_version};
 
 /// Whether the server's user may run virtual machines.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -146,6 +111,9 @@ pub struct ServerFacts {
     /// Swap is on: the VMM's memory, with the secrets, may be written to disk.
     #[serde(default)]
     pub swap: bool,
+    /// Swap is off, but a swap-off was cut short before its swap files were wiped.
+    #[serde(default)]
+    pub swap_wipe: bool,
     /// The remote part's version in place there; `None` before an install.
     #[serde(default)]
     pub part: Option<PartVersion>,
@@ -235,8 +203,8 @@ impl ServerHealth {
 
     /// Whether the checked server supports custom hardware ARM64 KVM `MIDR_EL1` CPU identity
     /// (Linux kernel `>= 6.15` on `arm64` with usable `/dev/kvm`).
-    pub fn supports_cpu_spoof(&self) -> bool {
-        matches!(self, Self::Checked { facts } if facts.supports_cpu_spoof())
+    pub fn supports_cpu_identity(&self) -> bool {
+        matches!(self, Self::Checked { facts } if facts.supports_cpu_identity())
     }
 }
 
@@ -265,6 +233,7 @@ impl ServerFacts {
             gocryptfs: get("gocryptfs") == "yes",
             linger: get("linger") == "yes",
             swap: get("swap") == "on",
+            swap_wipe: get("swap") == "wipe",
             part: PartVersion::try_from(get("part")).ok(),
             boot_id: parse_boot_id(&get("boot_id")),
         }
@@ -287,13 +256,13 @@ impl ServerFacts {
 
     /// Whether this server supports custom ARM64 KVM `MIDR_EL1` identity (`Linux >= 6.15` on `arm64`).
     /// Standard LTS kernels (6.1 / 6.6 / 6.12) remain usable for neutral KVM isolation.
-    pub fn supports_cpu_spoof(&self) -> bool {
+    pub fn supports_cpu_identity(&self) -> bool {
         self.os == "Linux"
             && self.kvm == Kvm::Usable
             && self.arch() == Some(Arch::Arm64)
             && self
                 .parsed_kernel_version()
-                .is_some_and(|ver| ver >= CPU_SPOOF_MIN_KERNEL)
+                .is_some_and(|ver| ver >= CPU_IDENTITY_MIN_KERNEL)
     }
 
     /// What keeps KVM microVMs from running there; empty: `MicroVm` works.
@@ -373,6 +342,18 @@ impl ServerFacts {
                 .direct_problems()
                 .into_iter()
                 .all(ServerProblem::install_fixes)
+    }
+
+    /// Whether a server that has a part already can take another one of
+    /// `part_bytes` (its tarball and what it unpacks to): an update is never
+    /// held back by the room machines need, or a server short of it could
+    /// neither update nor start.
+    pub fn updatable(&self, part_bytes: u64) -> bool {
+        self.part.is_some()
+            && self.os == "Linux"
+            && self.arch().is_some()
+            && self.systemd_user
+            && self.free_bytes.unwrap_or(0) >= part_bytes.saturating_mul(PART_ROOM)
     }
 }
 

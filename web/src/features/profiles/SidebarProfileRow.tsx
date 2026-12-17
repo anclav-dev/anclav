@@ -7,15 +7,15 @@ import { MoreHorizontalIcon, PinIcon } from 'lucide-react'
 import type { ProfileFolder, ProfileSummary } from '~/shared/api'
 import { t } from '~/shared/i18n'
 import { cn } from '~/shared/lib/cn'
-import { STATE_WORD, stateTone } from '~/shared/profile-words'
+import { stateHint, stateTone, stateWord } from '~/shared/profile-words'
 import { CheckboxMark } from '~/shared/ui/checkbox'
 import { Dot } from '~/shared/ui/dot'
 import { ProfileGlyph } from '~/shared/ui/profile-glyph'
 import { ShortcutHint } from '~/shared/ui/shortcut-hint'
 import { SidebarMenuButton } from '~/shared/ui/sidebar'
-import { VisibleText } from '~/shared/ui/visible-text'
 
 import { ProfileActionMenu } from './ProfileRowMenu'
+import { FullText } from '~/shared/ui/hint'
 
 export type RowDragProps = {
   draggable: boolean
@@ -87,17 +87,18 @@ export function SidebarProfileRow({
         aria-current={!bulkMode && selected ? 'page' : undefined}
         aria-pressed={bulkMode ? bulkSelected : undefined}
         onClick={e => onSelect(profile, e)}
-        aria-label={[profile.name, STATE_WORD[profile.state], profile.browserWaiting ? t('A page waits in its browser') : null,
+        aria-label={[profile.name, stateWord(profile.state, profile), profile.browserWaiting ? t('A page waits in its browser') : null,
           profile.state === 'running' && profile.imageOlder ? t('Machine update available') : null]
           .filter(Boolean).join(', ')}
       >
         {bulkMode ? <CheckboxMark checked={bulkSelected} /> : null}
         <span className="relative flex shrink-0">
           <ProfileGlyph icon={profile.icon} color={profile.color} className="size-4" />
-          <Dot tone={stateTone(profile.state, profile.exitDown, profile.imageOlder)} className="absolute -right-0.5 -bottom-0.5" />
+          <Dot tone={stateTone(profile.state, profile.exitDown, profile.imageOlder)}
+            hint={stateHint(profile.state, profile.exitDown, profile.imageOlder, profile)} className="absolute -right-0.5 -bottom-0.5" />
         </span>
-        <span className="min-w-0 flex-1 truncate"><VisibleText text={profile.name} /></span>
-        {profile.browserWaiting ? <Dot tone="attention" aria-hidden /> : null}
+        <FullText text={profile.name} className="flex-1" side="right" />
+        {profile.browserWaiting ? <Dot tone="attention" aria-hidden hint={t('A page waits for you in this profile\'s browser')} /> : null}
         {!bulkMode && slot !== undefined ? <ShortcutHint shortcut={`mod+${slot}`} placement="overlay-right" /> : null}
       </SidebarMenuButton>
       {!bulkMode && isPinned ? (

@@ -102,6 +102,7 @@ fn match_device_resets_browser_and_aligns_device_to_exit_with_zero_findings() {
     let de = ExitAddress::Found {
         ip: IpAddr::V4(Ipv4Addr::new(203, 0, 113, 7)),
         country: Some("DE".into()),
+        city: None,
         timezone: None,
         coords: None,
     };
@@ -143,6 +144,7 @@ fn open_sets_udp_true_only_for_wireguard_and_passes_exit_address() {
     *runtime.exit_addr.borrow_mut() = Some(ExitAddress::Found {
         ip: IpAddr::V4(Ipv4Addr::new(198, 51, 100, 9)),
         country: Some("NL".into()),
+        city: None,
         timezone: None,
         coords: None,
     });
@@ -238,7 +240,13 @@ fn addons_fetch_inspect_install_toggle_and_remove() {
     assert!(!toggled.browser.as_ref().unwrap().addons()[0].enabled);
 
     // Refused while browser is running.
-    runtime.set_browser(Some(BrowserStatus::Running { opened: 0, run: 1 }));
+    runtime.set_browser(Some(BrowserStatus::Running {
+        opened: 0,
+        run: 1,
+        limited: false,
+        dialog: false,
+        tabs: 0,
+    }));
     assert!(matches!(
         svc.remove_addon(&p.id, &installed.id),
         Err(AppError::BrowserOpen(_))
@@ -262,7 +270,13 @@ fn addons_install_and_remove_close_open_browser_when_requested() {
     let mut rng = StdRng::seed_from_u64(9);
 
     // Refused when browser is open and close_if_open is false.
-    runtime.set_browser(Some(BrowserStatus::Running { opened: 0, run: 1 }));
+    runtime.set_browser(Some(BrowserStatus::Running {
+        opened: 0,
+        run: 1,
+        limited: false,
+        dialog: false,
+        tabs: 0,
+    }));
     assert!(matches!(
         svc.install_addon_with_close(&p.id, &xpi, false, &mut rng),
         Err(AppError::BrowserOpen(_))
@@ -275,7 +289,13 @@ fn addons_install_and_remove_close_open_browser_when_requested() {
     assert!(runtime.addons.borrow().contains_key("close-ext.test"));
 
     // Duplicate install with close_if_open=true must fail BEFORE closing the browser.
-    runtime.set_browser(Some(BrowserStatus::Running { opened: 0, run: 2 }));
+    runtime.set_browser(Some(BrowserStatus::Running {
+        opened: 0,
+        run: 2,
+        limited: false,
+        dialog: false,
+        tabs: 0,
+    }));
     assert!(matches!(
         svc.install_addon_with_close(&p.id, &xpi, true, &mut rng),
         Err(AppError::Addon(AddonError::Duplicate(_)))

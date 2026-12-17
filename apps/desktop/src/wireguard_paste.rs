@@ -89,7 +89,7 @@ pub async fn set_profile_entry_wireguard_text(
         )?;
         changed(app, shared, &saved.id);
         let default_entry = shared.core.settings()?.default_entry;
-        Ok(override_view(&saved.entry, &default_entry))
+        Ok(override_view(&saved, &default_entry))
     })
     .await
 }

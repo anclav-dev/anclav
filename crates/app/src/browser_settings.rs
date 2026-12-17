@@ -140,3 +140,7 @@ impl<S: ProfileStore, R: MachineRuntime, I: ImageCatalog> BrowserService<'_, S, 
         Ok(started.is_some() && started != load(self.store, id)?.browser)
     }
 }
+
+#[cfg(test)]
+#[path = "browser_settings_tests.rs"]
+mod tests;

@@ -34,7 +34,7 @@ export const koJournal: Record<string, string> = {
   'Turn on': '켜기',
   'On the next start, the machine trusts a local per-boot CA on this computer to inspect TLS traffic to model API hosts. Traffic stays local and can be turned off anytime.':
     '다음 시작 시 모델 API 호스트로 가는 TLS 트래픽을 검사하기 위해 이 컴퓨터의 부팅별 로컬 CA를 신뢰합니다. 트래픽은 로컬에만 머물며 언제든지 끌 수 있습니다.',
-  'Restart the machine to apply': '적용하려면 머신을 재시작하세요',
+  'Reading starts when the machine starts again': '머신이 다시 시작되면 읽기를 시작합니다',
   'Done': '완료',
   'Cut off': '중단됨',
   'WebSocket': 'WebSocket',

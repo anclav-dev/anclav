@@ -4,6 +4,7 @@
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
+use zeroize::{Zeroize, ZeroizeOnDrop};
 
 use crate::secrets::{ExitSecrets, PublicExit, PublicWireGuard};
 use crate::server::ServerError;
@@ -12,7 +13,8 @@ const WG_HOST_MAX: usize = 253;
 const WG_MTU_RANGE: std::ops::RangeInclusive<u16> = 1280..=1500;
 const WG_PREFIX_MAX: u8 = 32;
 
-/// A private key in OpenSSH's form; never printed.
+/// A private key in OpenSSH's form; never printed, and wiped from memory
+/// when dropped (every clone too: one is kept as long as a server's agent runs).
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct PrivateKey(pub String);
@@ -22,6 +24,14 @@ impl fmt::Debug for PrivateKey {
         f.write_str("PrivateKey(***)")
     }
 }
+
+impl Drop for PrivateKey {
+    fn drop(&mut self) {
+        self.0.zeroize();
+    }
+}
+
+impl ZeroizeOnDrop for PrivateKey {}
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ServerSecrets {
@@ -39,16 +49,15 @@ impl ServerSecrets {
     }
 }
 
-/// How the app reaches a server: directly (`System`), through an HTTP or SOCKS5
-/// proxy, or through a WireGuard tunnel so the server sees the route's address,
-/// never this computer's. `None` reaches nothing; `Saved` must be resolved first.
+/// How the app reaches a server: directly (`System`), through the app's own Tor
+/// client, an HTTP or SOCKS5 proxy, or a WireGuard tunnel so the server sees the
+/// route's address, never this computer's. `None` reaches nothing; `Saved` must
+/// be resolved first; another server to go through is `Server::via`.
 pub fn check_route(route: &PublicExit) -> Result<(), ServerError> {
     match route {
-        PublicExit::System | PublicExit::Http(_) | PublicExit::Socks5(_) => Ok(()),
+        PublicExit::System | PublicExit::Http(_) | PublicExit::Socks5(_) | PublicExit::Tor(_) => Ok(()),
         PublicExit::WireGuard(w) => check_wireguard(w),
-        PublicExit::None | PublicExit::Saved { .. } | PublicExit::Tor(_) | PublicExit::Ssh(_) => {
-            Err(ServerError::Route)
-        }
+        PublicExit::None | PublicExit::Saved { .. } | PublicExit::Ssh(_) => Err(ServerError::Route),
     }
 }
 
@@ -94,6 +103,15 @@ mod tests {
     }
 
     #[test]
+    fn a_private_key_and_its_clones_are_wiped_when_dropped() {
+        fn wiped_on_drop<T: ZeroizeOnDrop>(_: &T) {}
+        let key = PrivateKey("-----BEGIN OPENSSH PRIVATE KEY-----".into());
+        wiped_on_drop(&key);
+        wiped_on_drop(&key.clone());
+        assert_eq!(format!("{key:?}"), "PrivateKey(***)");
+    }
+
+    #[test]
     fn a_private_key_never_shows() {
         let kept = ServerSecrets {
             key: Some(PrivateKey("-----BEGIN OPENSSH PRIVATE KEY-----".into())),
@@ -107,6 +125,8 @@ mod tests {
             id: ProxyId::try_from("abcdef012345").unwrap(),
         };
         assert_eq!(check_route(&saved), Err(ServerError::Route));
+        let tor = PublicExit::Tor(crate::tor::TorConfig::new(Vec::new()).unwrap());
+        assert_eq!(check_route(&tor), Ok(()), "the app's own Tor client");
     }
 
     #[test]

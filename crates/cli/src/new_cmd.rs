@@ -1,7 +1,7 @@
 //! `anclav new`: create a profile locally or on a remote server.
 
 use anclav_app::NewProfileOptions;
-use anclav_domain::{FolderId, Location, ServerHealth, ServerId, ServerMode, UserName};
+use anclav_domain::{FolderId, Location, PublicExit, ServerHealth, ServerId, ServerMode, UserName};
 use anyhow::Result;
 use clap::ValueEnum;
 use rand::rng;
@@ -58,7 +58,6 @@ pub(crate) fn run(ctx: &Ctx, args: &NewArgs) -> Result<()> {
         }
         .into());
     }
-    let exit = args.exit.exit_for_new_with_ctx(ctx)?;
     let folder_id = args.folder.as_deref().map(FolderId::try_from).transpose()?;
     let (location, runtime_mode, server_free_bytes, server_user) = match args.server.as_deref() {
         Some(raw_sid) => {
@@ -74,10 +73,27 @@ pub(crate) fn run(ctx: &Ctx, args: &NewArgs) -> Result<()> {
                 Some(ServerHealth::Checked { facts }) => facts.free_bytes,
                 _ => None,
             };
-            let user = srv.and_then(|s| UserName::try_from(s.user.as_str()).ok());
+            let user = srv.and_then(|s| UserName::direct_host_login(s.user.as_str()).ok());
             (place, mode, free, user)
         }
         None => (Location::Local, ServerMode::MicroVm, None, None),
+    };
+    // After the place: an SSH exit's host key is probed from where it will connect.
+    let whose = crate::exit_arg::ssh::ProbeFor::NewAt(location.clone());
+    let exit_for = if args.server.is_some() {
+        anclav_app::ExitFor::Server
+    } else {
+        anclav_app::ExitFor::ThisComputer
+    };
+    let for_new = crate::exit_arg::ssh::ForProfile {
+        exit_for,
+        current: &anclav_domain::Exit::None,
+    };
+    // A proxy of the list is bound after the profile is made, never copied.
+    let exit = if args.exit.saved_proxy.is_some() {
+        None
+    } else {
+        args.exit.exit_for(ctx, &PublicExit::None, for_new, whose)?
     };
     if exit.is_some() || args.encrypted {
         ctx.prepare_secrets();
@@ -125,10 +141,12 @@ pub(crate) fn run(ctx: &Ctx, args: &NewArgs) -> Result<()> {
                 svc.create_in_folder_with_options(&args.name, device, resources, location, fid, options)
             }
         })?;
-    if !runtime_mode.is_direct_host()
-        && let Some(exit) = exit
-    {
-        p = svc.set_exit(&p.id, &exit)?;
+    if !runtime_mode.is_direct_host() {
+        if let Some(id) = args.exit.saved_proxy()? {
+            p = svc.set_saved_exit(&p.id, &id, &ctx.proxies)?;
+        } else if let Some(exit) = exit {
+            p = svc.set_exit(&p.id, &exit)?;
+        }
     }
     ctx.refresh_ssh_config_if_enabled();
     show(&p);

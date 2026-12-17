@@ -7,6 +7,7 @@ use std::net::{IpAddr, Ipv4Addr};
 use serde::{Deserialize, Serialize};
 
 use super::EndpointError;
+use crate::ip_class::{IpClass, classify_v4, is_public_v4};
 
 const URL_MAX: usize = 256;
 const LABEL_MAX: usize = 63;
@@ -111,7 +112,10 @@ impl TryFrom<String> for EndpointUrl {
                 host = Ipv4Addr::LOCALHOST.to_string();
             }
             let ok = port.is_some()
-                && matches!(host.parse::<Ipv4Addr>(), Ok(ip) if ip.is_loopback() || ip.is_private());
+                && matches!(
+                    host.parse::<Ipv4Addr>(),
+                    Ok(ip) if matches!(classify_v4(ip), IpClass::Loopback | IpClass::Private)
+                );
             if !ok {
                 return Err(EndpointError::Plain(s.clone()));
             }
@@ -127,17 +131,11 @@ impl TryFrom<String> for EndpointUrl {
     }
 }
 
-/// An address the exit never reaches: the host, its LAN, any IPv6 (the machine
-/// has none).
+/// An address the exit never reaches: any non-public IANA IPv4 range, or any
+/// IPv6 (the machine has none).
 fn not_public(ip: IpAddr) -> bool {
     match ip {
-        IpAddr::V4(v4) => {
-            v4.is_loopback()
-                || v4.is_private()
-                || v4.is_link_local()
-                || v4.is_unspecified()
-                || v4.is_broadcast()
-        }
+        IpAddr::V4(v4) => !is_public_v4(v4),
         IpAddr::V6(_) => true,
     }
 }
@@ -156,5 +154,39 @@ fn dns_name(host: &str) -> bool {
 impl From<EndpointUrl> for String {
     fn from(u: EndpointUrl) -> Self {
         u.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn https_rejects_cgnat_benchmark_reserved_and_special_use_ips() {
+        for bad in [
+            "https://100.64.0.1/v1",
+            "https://100.127.255.254/v1",
+            "https://198.18.0.5/v1",
+            "https://198.19.255.1/v1",
+            "https://240.0.0.1/v1",
+            "https://0.1.2.3/v1",
+            "https://224.0.0.1/v1",
+            "https://192.0.0.170/v1",
+            "https://203.0.113.1/v1",
+            "https://127.0.0.1/v1",
+            "https://10.0.0.1/v1",
+            "https://169.254.169.254/v1",
+        ] {
+            assert!(
+                matches!(
+                    EndpointUrl::try_from(bad.to_owned()),
+                    Err(EndpointError::Local(_))
+                ),
+                "expected Local error for {bad}"
+            );
+        }
+        assert!(EndpointUrl::try_from("https://93.184.215.14/v1".to_owned()).is_ok());
+        assert!(EndpointUrl::try_from("http://127.0.0.1:11434/v1".to_owned()).is_ok());
+        assert!(EndpointUrl::try_from("http://192.168.1.10:8080/v1".to_owned()).is_ok());
     }
 }

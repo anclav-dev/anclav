@@ -80,11 +80,17 @@ required_locales = ("en", "es", "ja", "ko", "ru", "zh_CN")
 required_files = (
     "background.js",
     "helpers.js",
+    "chain.js",
+    "update.js",
+    "psl.js",
     "popup.html",
     "popup.css",
     "popup-icons.js",
     "popup-ui.js",
     "popup.js",
+    "fonts/Geist-Regular.woff2",
+    "fonts/Geist-Medium.woff2",
+    "fonts/Geist-SemiBold.woff2",
 )
 semver_re = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
 msg_ref_re = re.compile(r"__MSG_([A-Za-z0-9_]+)__")
@@ -234,6 +240,9 @@ trap 'rm -rf "$TMP_DIR"' EXIT
 CORE_FILES=(
   "background.js"
   "helpers.js"
+  "chain.js"
+  "update.js"
+  "psl.js"
   "popup.html"
   "popup.css"
   "popup-icons.js"
@@ -245,6 +254,12 @@ ICON_FILES=(
   "icons/icon-32.png"
   "icons/icon-48.png"
   "icons/icon-128.png"
+)
+# Geist (SIL OFL 1.1; the copyright and licence notice live in each font's name table).
+FONT_FILES=(
+  "fonts/Geist-Regular.woff2"
+  "fonts/Geist-Medium.woff2"
+  "fonts/Geist-SemiBold.woff2"
 )
 LOCALE_DIRS=(
   "en"
@@ -261,7 +276,7 @@ build_zip() {
   local out_zip="${OUT_DIR}/anclav-session-transfer-${browser}-${VERSION}.zip"
   local stage="${TMP_DIR}/${browser}"
 
-  mkdir -p "${stage}/icons"
+  mkdir -p "${stage}/icons" "${stage}/fonts"
   cp "${SOURCE_DIR}/${manifest_src}" "${stage}/manifest.json"
   if [[ "$browser" == "chrome" ]]; then
     # Chrome Web Store rejects store uploads whose manifest.json contains "key"
@@ -282,7 +297,7 @@ PY
   for rel in "${CORE_FILES[@]}"; do
     cp "${SOURCE_DIR}/${rel}" "${stage}/${rel}"
   done
-  for rel in "${ICON_FILES[@]}"; do
+  for rel in "${ICON_FILES[@]}" "${FONT_FILES[@]}"; do
     cp "${SOURCE_DIR}/${rel}" "${stage}/${rel}"
   done
   for loc in "${LOCALE_DIRS[@]}"; do

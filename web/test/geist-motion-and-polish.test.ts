@@ -165,7 +165,7 @@ describe('Geist motion keyframes, surfaces, overlays & rounded spotlight', () =>
     assert.match(aside.className, /animate-drawer-in/)
     assert.doesNotMatch(aside.className, /animate-enter/)
     assert.equal(childMounts, 1)
-    await userClick(screen.getByRole('button', { name: 'Dock as drawer' }))
+    await userClick(screen.getByRole('button', { name: 'Collapse to the side panel' }))
     assert.match(aside.className, /animate-drawer-in/)
     assert.equal(childMounts, 1)
     drawer.unmount()
@@ -208,13 +208,10 @@ describe('Geist motion keyframes, surfaces, overlays & rounded spotlight', () =>
       profile,
       running: false,
       onOpen: () => {},
-      onOpenNetwork: () => {},
     }))
-    const networkCell = statusGrid.container.querySelector('[data-status-block="network"]') as HTMLElement
-    assert.match(networkCell.className, /\bgroup\b/)
-    assert.match(networkCell.className, /active:scale-\[0\.99\]/)
-    assert.match(networkCell.innerHTML, /group-hover:translate-x-0\.5/)
-    assert.match(networkCell.innerHTML, /motion-reduce:transform-none/)
+    const toggleBtn = statusGrid.container.querySelector('[data-metrics-toggle]') as HTMLElement
+    assert.equal(toggleBtn.getAttribute('aria-expanded'), 'true')
+    assert.ok(statusGrid.container.querySelector('[data-slot="stat-strip"]'))
     statusGrid.unmount()
 
     const modules = renderUi(h(ControlHubModules, {

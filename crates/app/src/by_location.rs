@@ -6,10 +6,10 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use anclav_domain::{
-    AccountAnswer, AccountAsk, AddonAnswer, AddonAsk, DataAnswer, DataAsk, DataRefusal, Endpoint, EnvVar,
-    ExitAddress, FileAnswer, FileAsk, FileRefusal, FontSystem, GuestVersion, HarnessStageAnswer,
-    HarnessStageAsk, IdleReason, Install, JournalEntry, ModelId, ModelsAsk, PlainName, ProcessSignal,
-    Profile, ProfileId, SecretVar, SignalRefusal, SyncReport,
+    AccountAnswer, AccountAsk, AddonAnswer, AddonAsk, BrowserTabs, DataAnswer, DataAsk, DataRefusal,
+    Endpoint, EnvVar, ExitAddress, FileAnswer, FileAsk, FileRefusal, FontSystem, GuestVersion,
+    HarnessStageAnswer, HarnessStageAsk, IdleReason, Install, JournalEntry, ModelId, ModelsAsk, PlainName,
+    ProcessDetail, ProcessSignal, Profile, ProfileId, SecretVar, SignalRefusal, SyncReport,
 };
 
 use crate::boot::{BootPlan, IdlePolicy, ProjectPlan};
@@ -135,6 +135,9 @@ impl<L: MachineRuntime, R: MachineRuntime, S: ProfileStore> MachineRuntime for B
     fn check_exit(&self, id: &ProfileId) -> PortResult<RuntimeStatus> {
         route!(self, id, check_exit(id))
     }
+    fn can_start(&self, id: &ProfileId) -> PortResult<()> {
+        route!(self, id, can_start(id))
+    }
     fn start(&self, id: &ProfileId, plan: &BootPlan) -> PortResult<()> {
         route!(self, id, start(id, plan))
     }
@@ -152,6 +155,9 @@ impl<L: MachineRuntime, R: MachineRuntime, S: ProfileStore> MachineRuntime for B
     }
     fn set_projects(&self, id: &ProfileId, projects: &[ProjectPlan]) -> PortResult<()> {
         route!(self, id, set_projects(id, projects))
+    }
+    fn set_host_build_mode(&self, id: &ProfileId, mode: anclav_domain::HostBuildMode) -> PortResult<()> {
+        route!(self, id, set_host_build_mode(id, mode))
     }
     fn accept_file(&self, id: &ProfileId, project: &str, path: &str, hash: &str) -> PortResult<()> {
         route!(self, id, accept_file(id, project, path, hash))
@@ -213,6 +219,9 @@ impl<L: MachineRuntime, R: MachineRuntime, S: ProfileStore> MachineRuntime for B
     fn new_tor_circuit(&self, id: &ProfileId) -> PortResult<()> {
         route!(self, id, new_tor_circuit(id))
     }
+    fn browser_tabs(&self, id: &ProfileId) -> PortResult<BrowserTabs> {
+        route!(self, id, browser_tabs(id))
+    }
     fn browser(&self, id: &ProfileId, request: &BrowserRequest) -> PortResult<()> {
         route!(self, id, browser(id, request))
     }
@@ -230,6 +239,9 @@ impl<L: MachineRuntime, R: MachineRuntime, S: ProfileStore> MachineRuntime for B
     }
     fn remove(&self, id: &ProfileId) -> PortResult<()> {
         route!(self, id, remove(id))
+    }
+    fn seal_records(&self, id: &ProfileId, into: &std::path::Path) -> PortResult<()> {
+        route!(self, id, seal_records(id, into))
     }
 }
 
@@ -313,8 +325,8 @@ impl<L: HarnessAccounts, R: HarnessAccounts, S: ProfileStore> HarnessAccounts fo
 }
 
 impl<L: MachineProcesses, R: MachineProcesses, S: ProfileStore> MachineProcesses for ByLocation<L, R, S> {
-    fn watch_processes(&self, id: &ProfileId) -> PortResult<Box<dyn ProcessFeed>> {
-        route!(self, id, watch_processes(id))
+    fn watch_processes(&self, id: &ProfileId, details: &[ProcessDetail]) -> PortResult<Box<dyn ProcessFeed>> {
+        route!(self, id, watch_processes(id, details))
     }
     fn signal_process(
         &self,

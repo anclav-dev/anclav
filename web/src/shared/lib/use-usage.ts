@@ -1,67 +1,34 @@
 /* What the machines and the app use of this computer now, read from the core
    every two seconds while a page that shows it is open and the window is seen;
    nothing at all while the window is hidden or no such page is open. The pages
-   that show it share one reader and a bounded history ring buffer so sparklines
-   stay intact across page switches. */
-import { useSyncExternalStore } from 'react'
+   that show it share one reader; what came before is the app's to keep
+   (`api.usageHistory`, 15 minutes, for the charts). While a place that charts it each second
+   is shown (the top bar's memory popover, `useFastUsage`), it is read every
+   second instead, and back to every two seconds the moment that place goes. */
+import { useEffect, useSyncExternalStore } from 'react'
 
 import { api } from '../api'
 import type { Usage } from '../api-types'
 
 const EVERY_MS = 2000
-
-/** Maximum number of recent usage samples kept in memory for micro-charts. */
-export const MAX_HISTORY = 24
-
-/** One compact point in the shared usage history ring buffer. */
-export type UsageSample = {
-  machineCpu: number
-  machineMem: number
-  appCpu: number
-  appMem: number
-}
-
-const nonNegative = (v: number | undefined) => (v !== undefined && Number.isFinite(v) && v > 0 ? v : 0)
-
-/** Projects a full `Usage` reading into one flat sample for sparklines. */
-export function toUsageSample(usage: Usage): UsageSample {
-  const machines = Object.values(usage.machines)
-  let machineCpu = 0
-  let machineMem = 0
-  for (const m of machines) {
-    machineCpu += nonNegative(m.cpu)
-    machineMem += nonNegative(m.memory)
-  }
-  return {
-    machineCpu,
-    machineMem,
-    appCpu: nonNegative(usage.app.cpu),
-    appMem: nonNegative(usage.app.memory),
-  }
-}
-
-/** Appends `sample` to `prev`, keeping at most `max` oldest-first entries. */
-export function appendUsageHistory(
-  prev: readonly UsageSample[],
-  sample: UsageSample,
-  max = MAX_HISTORY,
-): UsageSample[] {
-  const cap = Number.isFinite(max) ? Math.floor(max) : MAX_HISTORY
-  if (cap <= 0) return []
-  const next = prev.length >= cap ? prev.slice(prev.length - cap + 1) : prev.slice()
-  next.push(sample)
-  return next
-}
+/** While a live chart of each second is shown. */
+export const FAST_EVERY_MS = 1000
 
 let last: Usage | null = null
-let history: readonly UsageSample[] = []
+/** When the last reading came (ms since 1970). */
+let lastAt = 0
 const listeners = new Set<() => void>()
 let timer: ReturnType<typeof setTimeout> | null = null
 let asking = false
+let fast = 0
 
 const wanted = () => listeners.size > 0 && !document.hidden
+
+/** How long until the next reading: each second while a live chart is shown. */
+export function usageEvery(): number {
+  return fast > 0 ? FAST_EVERY_MS : EVERY_MS
+}
 const getUsage = () => last
-const getHistory = () => history
 
 function read() {
   timer = null
@@ -70,12 +37,12 @@ function read() {
   api.usage()
     .then(u => {
       last = u
-      history = appendUsageHistory(history, toUsageSample(u))
+      lastAt = Date.now()
       for (const l of listeners) l()
     }, () => undefined)
     .finally(() => {
       asking = false
-      if (wanted() && timer === null) timer = setTimeout(read, EVERY_MS)
+      if (wanted() && timer === null) timer = setTimeout(read, usageEvery())
     })
 }
 
@@ -104,12 +71,38 @@ function subscribe(listener: () => void): () => void {
   }
 }
 
+/** Reads each second from now on, until the returned release; the next reading
+ *  comes at once when the pace quickens, and a slower pace resumes after the
+ *  last release (the reading already planned keeps its time). */
+export function requestFastUsage(): () => void {
+  fast += 1
+  if (fast === 1 && timer !== null) {
+    clearTimeout(timer)
+    timer = setTimeout(read, FAST_EVERY_MS)
+  }
+  let released = false
+  return () => {
+    if (released) return
+    released = true
+    fast -= 1
+    if (fast === 0 && timer !== null) {
+      clearTimeout(timer)
+      timer = setTimeout(read, EVERY_MS)
+    }
+  }
+}
+
+/** Reads each second while the calling component is mounted (and `on`). */
+export function useFastUsage(on = true): void {
+  useEffect(() => (on ? requestFastUsage() : undefined), [on])
+}
+
+/** When the last reading came (ms since 1970; 0 before the first). */
+export function lastUsageAt(): number {
+  return lastAt
+}
+
 /** The last reading (none before the first), kept fresh while mounted. */
 export function useUsage(): Usage | null {
   return useSyncExternalStore(subscribe, getUsage, getUsage)
-}
-
-/** Recent usage samples (oldest first, capped at `MAX_HISTORY`), preserved across routes. */
-export function useUsageHistory(): readonly UsageSample[] {
-  return useSyncExternalStore(subscribe, getHistory, getHistory)
 }

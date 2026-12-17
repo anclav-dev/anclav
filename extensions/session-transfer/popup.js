@@ -95,6 +95,7 @@ function setStaleWorker(isStale) {
 
 function setRefreshLoading(loading) {
   isLoadingState = loading;
+  document.body.classList.toggle('is-loading', loading);
   refreshBtn.disabled = loading || isBusy;
   refreshBtn.classList.toggle('is-loading', loading);
   refreshBtn.setAttribute('aria-busy', loading ? 'true' : 'false');
@@ -206,6 +207,7 @@ async function runAction(labelEl, busyText, action) {
   transferBtn.disabled = true;
   refreshBtn.disabled = true;
   labelEl.textContent = busyText;
+  labelEl.closest('button')?.classList.add('is-busy');
   clearStatus();
   try {
     await action();
@@ -215,6 +217,7 @@ async function runAction(labelEl, busyText, action) {
     else showStatus('err', msg);
   } finally {
     isBusy = false;
+    labelEl.closest('button')?.classList.remove('is-busy');
     refreshBtn.disabled = isLoadingState;
     updateActionState();
   }
@@ -333,6 +336,13 @@ async function init() {
       throw new Error(state?.error || t('errLoadProfiles', 'Could not load profiles from anclav.'));
     }
     if (isProtocolMismatch(state)) setStaleWorker(true);
+    if (state.updating) {
+      // The extension reloads itself into the app's newer copy in a moment.
+      nativeAvailable = false;
+      setConnectionStatus('loading', t('statusUpdating', 'Updating...'));
+      showStatus('ok', t('updatingExtension', 'Updating to the new version. Open anclav again in a moment.'));
+      return;
+    }
     currentTabUrl = state.tabUrl || null;
     loadedDomainItems = renderDomainRows(
       domainList, domainEmpty, Array.isArray(state.domainCounts) ? state.domainCounts : state.domains || [],

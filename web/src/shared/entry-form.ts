@@ -13,23 +13,28 @@ export function parseTorPort(raw: string): number | null {
   return Number.isInteger(port) && port >= 1 && port <= MAX_PORT ? port : null
 }
 
+/** An entry hop as the page picks it: HTTP and SOCKS5 are one «Proxy», picked
+ *  from the proxy list (`shared/proxy-pick.tsx`). */
+export type EntryDraftKind = Exclude<EntryKind, 'http' | 'socks5'> | 'proxy'
+
 export type EntryDraft = {
-  kind: EntryKind
+  kind: EntryDraftKind
+  /** The kept hop's address (a typed-in proxy shows as such). */
   endpoint: string
-  user: string
-  password: string
   port: string
   serverId: string
+  /** The proxy picked from the list; empty until one is. */
+  proxyId: string
 }
 
 export function draftOf(view?: EntryRouteView): EntryDraft {
+  const kind = view?.kind ?? 'off'
   return {
-    kind: view?.kind ?? 'off',
+    kind: kind === 'http' || kind === 'socks5' ? 'proxy' : kind,
     endpoint: view?.endpoint ?? '',
-    user: view?.user ?? '',
-    password: '',
     port: String(view?.port ?? DEFAULT_TOR_PORT),
     serverId: view?.serverId ?? '',
+    proxyId: '',
   }
 }
 
@@ -50,21 +55,23 @@ export function toEntryInput(draft: EntryDraft): EntryRouteInput | null {
     return port === null ? null : { kind: 'tor', port }
   }
   if (draft.kind === 'sshServer') return { kind: 'sshServer', serverId: draft.serverId }
-  return {
-    kind: draft.kind,
-    endpoint: draft.endpoint.trim(),
-    user: draft.user.trim() || undefined,
-    password: draft.password || undefined,
-  }
+  return draft.proxyId ? { kind: 'saved', proxyId: draft.proxyId } : null
 }
 
-export function entryKindOptions(includeOff: boolean, includeSshServer = true): SelectOption<EntryKind>[] {
-  const opts: SelectOption<EntryKind>[] = [
-    { value: 'wireguard', label: t('WireGuard') },
-    ...(includeSshServer ? [{ value: 'sshServer' as const, label: t('SSH server') }] : []),
-    { value: 'socks5', label: t('SOCKS5 proxy') },
-    { value: 'http', label: t('HTTP proxy') },
-    { value: 'tor', label: t('Tor') },
+/** Whether the draft can be saved as it is. */
+export function entryDraftReady(draft: EntryDraft): boolean {
+  if (draft.kind === 'tor') return parseTorPort(draft.port) !== null
+  if (draft.kind === 'sshServer') return Boolean(draft.serverId)
+  if (draft.kind === 'proxy') return Boolean(draft.proxyId)
+  return true
+}
+
+export function entryKindOptions(includeOff: boolean, includeSshServer = true): SelectOption<EntryDraftKind>[] {
+  const opts: SelectOption<EntryDraftKind>[] = [
+    { value: 'wireguard', label: t('WireGuard'), tip: t('First through a WireGuard VPN, then to the exit') },
+    ...(includeSshServer ? [{ value: 'sshServer' as const, label: t('SSH server'), tip: t('First through one of your servers, then to the exit') }] : []),
+    { value: 'proxy', label: t('Proxy (HTTP / SOCKS5)'), tip: t('First through a proxy of your list, then to the exit') },
+    { value: 'tor', label: t('Tor'), tip: t('First through Tor, then to the exit; slower') },
   ]
-  return includeOff ? [{ value: 'off', label: t('Off') }, ...opts] : opts
+  return includeOff ? [{ value: 'off', label: t('Off'), tip: t('Connect to the exit directly, with no first hop') }, ...opts] : opts
 }

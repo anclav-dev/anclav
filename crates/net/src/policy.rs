@@ -3,6 +3,8 @@
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
+use anclav_domain::{IpClass, classify_v4, classify_v6};
+
 /// Why a destination is refused. Shown in the connection log.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Refusal {
@@ -59,28 +61,16 @@ impl Refusal {
 
 /// `None` when the guest may connect to `ip`.
 pub fn check_v4(ip: Ipv4Addr) -> Option<Refusal> {
-    let o = ip.octets();
-    if ip.is_loopback() {
-        Some(Refusal::Loopback)
-    } else if ip.is_private() {
-        Some(Refusal::PrivateNetwork)
-    } else if ip.is_link_local() {
-        // 169.254/16, which also holds every cloud's metadata service.
-        Some(Refusal::LinkLocal)
-    } else if o[0] == 100 && (o[1] & 0xC0) == 64 {
-        Some(Refusal::SharedAddressSpace)
-    } else if ip.is_multicast() || ip.is_broadcast() {
-        Some(Refusal::Multicast)
-    } else if o[0] == 0
-        || o[0] >= 240
-        // 198.18/15: benchmarking, and the resolver's fake addresses (checked first).
-        || (o[0] == 198 && (o[1] & 0xFE) == 18)
-        // 192.0.0/24: protocol assignments.
-        || (o[0] == 192 && o[1] == 0 && o[2] == 0)
-    {
-        Some(Refusal::Reserved)
-    } else {
-        None
+    match classify_v4(ip) {
+        IpClass::Public | IpClass::Documentation => None,
+        IpClass::Loopback => Some(Refusal::Loopback),
+        IpClass::Private => Some(Refusal::PrivateNetwork),
+        IpClass::LinkLocal => Some(Refusal::LinkLocal),
+        IpClass::SharedAddressSpace => Some(Refusal::SharedAddressSpace),
+        IpClass::Multicast | IpClass::Broadcast => Some(Refusal::Multicast),
+        IpClass::Unspecified | IpClass::Benchmarking | IpClass::ProtocolAssignment | IpClass::Reserved => {
+            Some(Refusal::Reserved)
+        }
     }
 }
 
@@ -93,25 +83,37 @@ pub fn check_ip(ip: IpAddr) -> Option<Refusal> {
     }
 }
 
-fn check_v6(ip: Ipv6Addr) -> Option<Refusal> {
-    if let Some(v4) = ip.to_ipv4_mapped() {
-        return check_v4(v4);
+/// `None` when the guest may connect to `ip`. An IPv6 address that carries an IPv4
+/// one (mapped, compatible, NAT64, 6to4, Teredo) is judged by that one too, since
+/// it reaches it.
+pub fn check_v6(ip: Ipv6Addr) -> Option<Refusal> {
+    if let Some(why) = embedded_v4(ip).into_iter().find_map(check_v4) {
+        return Some(why);
     }
-    let s = ip.segments();
-    if ip.is_loopback() {
-        Some(Refusal::Loopback)
-    } else if (s[0] & 0xFE00) == 0xFC00 {
-        Some(Refusal::PrivateNetwork)
-    } else if (s[0] & 0xFFC0) == 0xFE80 {
-        Some(Refusal::LinkLocal)
-    } else if ip.is_multicast() {
-        Some(Refusal::Multicast)
-    } else if ip.is_unspecified() || (s[0] == 0x2001 && s[1] == 0x0db8) || s[0] == 0x0064 {
-        // Documentation and NAT64 prefixes, which a host may map to its own network.
-        Some(Refusal::Reserved)
-    } else {
-        None
+    if ip.to_ipv4_mapped().is_some() {
+        return None;
     }
+    match classify_v6(ip) {
+        IpClass::Public => None,
+        IpClass::Loopback => Some(Refusal::Loopback),
+        IpClass::Private => Some(Refusal::PrivateNetwork),
+        IpClass::LinkLocal => Some(Refusal::LinkLocal),
+        IpClass::SharedAddressSpace => Some(Refusal::SharedAddressSpace),
+        IpClass::Multicast | IpClass::Broadcast => Some(Refusal::Multicast),
+        IpClass::Unspecified
+        | IpClass::Documentation
+        | IpClass::Benchmarking
+        | IpClass::ProtocolAssignment
+        | IpClass::Reserved => Some(Refusal::Reserved),
+    }
+}
+
+/// The IPv4 addresses an IPv6 address leads to: the one mapped (`::ffff:a.b.c.d`)
+/// or carried (`::a.b.c.d`, NAT64 `64:ff9b::/96` and `64:ff9b:1::/48`), a 6to4
+/// router's (`2002:a.b.c.d::/48`), and a Teredo server's and client's (`2001::/32`,
+/// the client's inverted).
+pub fn embedded_v4(ip: Ipv6Addr) -> Vec<Ipv4Addr> {
+    anclav_domain::embedded_v4(ip)
 }
 
 /// Suffixes that name machines on a local network rather than on the internet.
@@ -269,6 +271,39 @@ mod tests {
         ] {
             assert!(check_ip(ip.parse().unwrap()).is_some(), "{ip}");
         }
+    }
+
+    #[test]
+    fn ipv6_forms_that_carry_a_refused_ipv4_address_are_refused_for_it() {
+        for (ip, why) in [
+            ("::ffff:127.0.0.1", Refusal::Loopback),
+            ("::127.0.0.1", Refusal::Loopback),
+            ("::169.254.169.254", Refusal::LinkLocal),
+            ("64:ff9b::a9fe:a9fe", Refusal::LinkLocal),
+            ("64:ff9b:1::a00:1", Refusal::PrivateNetwork),
+            ("2002:c0a8:0101::1", Refusal::PrivateNetwork),
+            ("2002:7f00:1::1", Refusal::Loopback),
+            // Teredo: server 65.54.227.120, client 127.0.0.1 (inverted 80ff:fffe).
+            ("2001:0:4136:e378:8000:63bf:80ff:fffe", Refusal::Loopback),
+            // Teredo with a private server.
+            ("2001:0:c0a8:101::1", Refusal::PrivateNetwork),
+            ("fd00:ec2::254", Refusal::PrivateNetwork),
+            ("fec0::1", Refusal::PrivateNetwork),
+        ] {
+            assert_eq!(check_ip(ip.parse().unwrap()), Some(why), "{ip}");
+        }
+        // The forms with a public IPv4 address inside: 6to4 and Teredo reach it;
+        // NAT64 and the compatible form stay refused (a gateway of the host's).
+        assert_eq!(check_ip("2002:5db8:d70e::1".parse().unwrap()), None);
+        assert_eq!(
+            check_ip("64:ff9b::5db8:d70e".parse().unwrap()),
+            Some(Refusal::Reserved)
+        );
+        assert_eq!(
+            check_ip("::93.184.215.14".parse().unwrap()),
+            Some(Refusal::Reserved)
+        );
+        assert_eq!(check_ip("::ffff:93.184.215.14".parse().unwrap()), None);
     }
 
     #[test]

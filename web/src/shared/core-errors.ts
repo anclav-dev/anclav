@@ -5,17 +5,20 @@
    and the app's log only. */
 import type { CoreErrorCode, CoreErrorData, CoreErrorField, CoreErrorKind } from './api-types'
 import { t } from './i18n'
+import { accountsErrorWords } from './account-error-words'
 import { browserAddonWords, browserValueWords, cookieFileWords } from './browser-words'
 import { bundleErrorWords } from './bundle-words'
 import { fileWords } from './file-words'
 import { endpointWords, variableWords } from './model-words'
 import { exitDownWords } from './network-words'
-import { bytesWord, externalAppErrorWords, profileMetaErrorWords } from './profile-words'
+import { externalAppErrorWords, profileMetaErrorWords } from './profile-words'
 import { proxyLineWords } from './proxy-line-words'
 import { storeErrorWords } from './secret-store-words'
+import { projectFolderWords, projectPlaceWords, syncRefusedWords } from './sync-words'
 import { serverErrorWords } from './server-words'
 import { sizeWords } from './size-words'
 import { snapshotErrorWords } from './snapshot-words'
+import { sizeText } from './format'
 
 /** A failed command: `kind` says what the page can do about it, `message` is
  *  the sentence to show. */
@@ -73,7 +76,8 @@ export function describe(code: CoreErrorCode, p: Record<string, string>): string
     case 'noImage': return t('There is no VM runtime yet: import one in Settings → Machines.')
     case 'imageOutdated': return t('The VM runtime was built for another version of anclav: import the new one in Settings → Machines.')
     case 'imageRelease': return imageReleaseWords(p.why ?? '', p)
-    case 'machineOutdated': return t('The machine was started by an older version of anclav: restart it.')
+    case 'machineOutdated': return t('The machine was started by an older version of anclav: it can do this once it starts again (on a server, once its server part is updated in Settings → Servers).')
+    case 'restartNeeded': return t('The machine takes this change only when it starts again. Nothing was changed.')
     case 'noBrowser': return t('This machine’s VM runtime has no Browser component: import the new VM runtime in Settings → Machines, then restart the machine.')
     case 'browserNotInstalled': return t('The browser is not installed in this profile: install it in its Browser tab.')
     case 'browserAfterRestart': return t('The machine started without the browser: restart it to use the browser.')
@@ -81,6 +85,7 @@ export function describe(code: CoreErrorCode, p: Record<string, string>): string
     case 'cliMissing': return t('A part of anclav that ssh needs is missing ({path}). Install anclav again.', p)
     case 'machineFailed': return t('The machine did not start.')
     case 'unsynced': return t('The last sync of {projects} did not finish: its newest changes are only on the machine’s disk. Start and stop the machine to sync them.', p)
+    case 'unsyncedUnknown': case 'dataNewer': case 'settingsUnreadable': case 'secretsBusy': return dataErrorWords(code, p)
     case 'unreadable': return t('Some profile folders cannot be read ({folders}), so nothing was removed.', p)
     case 'projectNotFound': return t('There is no project «{name}» any more.', p)
     case 'projectName': return t('A project name is 1–64 letters, digits, «.», «_» or «-», not starting with «.».')
@@ -90,9 +95,7 @@ export function describe(code: CoreErrorCode, p: Record<string, string>): string
     case 'ignorePattern': return t('A name to skip is a name, *.ext or prefix*, without «/».')
     case 'projectExists': return t('The profile has a project named «{name}» already.', p)
     case 'projectOverlaps': return t('{folder} is inside the folder of project «{project}», or holds it.', p)
-    case 'projectHome': return t('{folder} holds your whole home folder: choose a folder inside it.', p)
-    case 'projectOwnData': return t('A project cannot be inside anclav’s own data or hold it.')
-    case 'projectKeys': return t('{folder} holds keys or the system’s data: choose another folder.', p)
+    case 'projectHome': case 'projectOwnData': case 'projectKeys': case 'projectFolderUsed': return projectPlaceWords(code, p)
     case 'chooseFolderAgain': return t('Choose the folder again.')
     case 'notInProject': return t('«{path}» is not a file of the project.', p)
     case 'finderFailed': return t('Finder could not show it.')
@@ -108,8 +111,7 @@ export function describe(code: CoreErrorCode, p: Record<string, string>): string
     case 'proxyLogin': return t('The user and password must be 1–255 characters without control characters.')
     case 'proxyPassword': return t('Type the password for this user.')
     case 'proxyLine': return proxyLineWords(p.why ?? '')
-    case 'proxyNotFound': case 'proxyDuplicate': case 'proxyInUse': case 'proxyName':
-      return proxyLibraryErrorWords(code, p)
+    case 'proxyNotFound': case 'proxyDuplicate': case 'proxyInUse': case 'proxyName': return proxyLibraryErrorWords(code, p)
     case 'passwordTwice': return t('The password was given twice.')
     case 'secretMissing': return t('The exit’s password or keys are missing from the secret store: set the exit again.')
     case 'wireGuard': return t('This WireGuard file cannot be used: {problem}', p)
@@ -124,6 +126,7 @@ export function describe(code: CoreErrorCode, p: Record<string, string>): string
     case 'variableValue': return variableWords(p.why ?? '')
     case 'onlySignIn': return t('{harness} reads no API key: it can only sign in.', p)
     case 'notInstalled': return t('{harness} is not installed in this profile.', p)
+    case 'accounts': return accountsErrorWords(p)
     case 'noExit': return t('The machine has no way out to the network.')
     case 'exitDown': return exitDownWords(p.why ?? '')
     case 'exitPin': case 'entryIncompatible': case 'torBridge': case 'sshExit': case 'hostBuildTrustDigest': case 'hostBuildTool': case 'hostBuildScan': case 'profileMeta':
@@ -146,23 +149,32 @@ export function describe(code: CoreErrorCode, p: Record<string, string>): string
     case 'syncUnreachable': return t('The sync cannot reach the machine; it tries again.')
     case 'syncBroke': return t('The sync with the machine broke off; it tries again.')
     case 'syncFailed': return t('The sync stopped working. Restart the machine.')
+    case 'projectFolderGone': case 'projectFolderReplaced': case 'massDeletion': case 'gitObjectsWaiting': return projectFolderWords(code, p)
+    case 'syncRefused': return syncRefusedWords(p)
     case 'noAccount': return t('Your account on this computer could not be read, so nothing is synced.')
     case 'file': return fileWords(p.why ?? '')
     case 'fileName': return t('A name cannot be empty, «.» or «..», or hold «/».')
     case 'chooseFilesAgain': return t('Choose the files again.')
-    case 'onServer': case 'serverCpuSpoofUnsupported': case 'serverNotFound': case 'serverUnusable':
-    case 'serverInUse': case 'serverDirectHostLimit': case 'directHostUnsupported': case 'serverValue':
-    case 'noServerPart': case 'serverPartFailed':
+    case 'onServer': case 'serverCpuIdentityUnsupported': case 'serverPartSkew': case 'serverNotFound': case 'serverUnusable':
+    case 'serverInUse': case 'serverIsEntry': case 'serverDirectHostLimit': case 'directHostUnsupported': case 'serverValue':
+    case 'noServerPart': case 'serverPartFailed': case 'serverKeySetup': case 'exitKeyStaysHere': case 'serverProfileNotDeleted':
+    case 'directHostUser': case 'rootUser': case 'serverNeedsRoot': case 'serverIsVia': case 'serverSwapNoRoom': case 'sshExitRouted':
       return serverErrorWords(code, p)
     case 'encryption': return encryptionWords(p.why ?? '', p)
-    case 'storeLocked': case 'storePassword': case 'storeSignedOut': case 'storeMissing': case 'storeLate':
-    case 'storeFailed': case 'storePlace': case 'storeSame': case 'recoveryKey':
+    case 'storeLocked': case 'storePassword': case 'storeSignedOut': case 'storeMissing': case 'storeLate': case 'storeFailed': case 'storePlace': case 'storeSame': case 'recoveryKey':
       return storeErrorWords(code, p) ?? t('Something went wrong.')
     case 'folderNotFound': case 'folderExists': case 'folderValue':
     case 'templateNotFound': case 'templateExists': case 'templateValue':
     case 'bundle': case 'vaultNotFound': case 'vaultValue': case 'snapshotNotFound': case 'snapshot':
       return collectionErrorWords(code, p)
   }
+}
+
+function dataErrorWords(code: CoreErrorCode, p: Record<string, string>): string {
+  if (code === 'dataNewer') return t('This data was changed by a newer anclav (data format {format}; this one knows up to {own}), so nothing was changed. Update anclav. To go back to this version on purpose, run «anclav doctor --downgrade-data» in a terminal: what only the newer version knows is then lost.', p)
+  if (code === 'settingsUnreadable') return t('anclav cannot read its settings file ({file}), so machines are not started and their routes are not checked. Fix the file (a copy is kept beside it), or update anclav if a newer version wrote it. Removing it instead turns the global entry hop and every other setting back to the defaults.', p)
+  if (code === 'secretsBusy') return t('Another anclav is moving your secrets or changing how they are kept. Try again when it finishes.')
+  return t('anclav cannot tell whether this profile’s last project sync finished: its disk is encrypted and locked. Start the machine and stop it to sync, then delete it. To delete it anyway, run «anclav rm {id} --force» in a terminal: changes not yet synced to this computer are lost.', p)
 }
 
 function collectionErrorWords(code: CoreErrorCode, p: Record<string, string>): string {
@@ -179,7 +191,7 @@ function imageReleaseWords(why: string, p: Record<string, string>): string {
     case 'notPublished': return t('No VM runtime is published yet: build it yourself and import it.')
     case 'otherVersion': return t('The published VM runtime is for another version of anclav: update the app.')
     case 'untrusted': return t('The downloaded VM runtime failed its check and was not used. Try again later.')
-    case 'noSpace': return t('Not enough free disk space for the VM runtime: {need} needed, {free} free.', { need: bytesWord(Number(p.need)), free: bytesWord(Number(p.free)) })
+    case 'noSpace': return t('Not enough free disk space for the VM runtime: {need} needed, {free} free.', { need: sizeText(Number(p.need)), free: sizeText(Number(p.free)) })
     case 'cancelled': return t('The download was cancelled.')
     default: return t('Something went wrong inside the app.')
   }
@@ -238,15 +250,18 @@ function browserErrorWords(
 function browserUpdateWords(why: string): string {
   switch (why) {
     case 'rateLimited': return t('GitHub Releases rate limit reached. Try again in a few minutes.')
-    case 'notFound': return t('Isolated Browser releases could not be found on GitHub.')
+    case 'blockedByNetwork': return t('A proxy or filter on this network blocked the request to GitHub Releases.')
+    case 'untrustedCertificate': return t('A proxy or security software on this network intercepts secure connections, so GitHub Releases could not be verified.')
+    case 'automaticProxy': return t('This computer finds its proxy through an automatic configuration, which anclav does not use. In Terminal, run: launchctl setenv ANCLAV_HOST_PROXY http://<proxy>:<port> with the address of your proxy, then quit and reopen anclav.')
+    case 'notFound': return t('Browser releases could not be found on GitHub.')
     case 'timedOut': return t('Checking GitHub Releases timed out. Try again later.')
     case 'unreachable': return t('Could not reach GitHub Releases from this computer. Check your internet connection.')
     case 'malformed': return t('GitHub Releases returned an unreadable response.')
     case 'noArm64Asset': return t('A Linux arm64 asset is not attached to this release yet.')
-    case 'tooLarge': return t('The Isolated Browser download exceeded the allowed size limit.')
-    case 'checksumMismatch': return t('The downloaded Isolated Browser package failed its checksum check and was not used.')
-    case 'invalidArchive': return t('The downloaded Isolated Browser file is not a valid archive.')
-    case 'cancelled': return t('The Isolated Browser download was cancelled.')
+    case 'tooLarge': return t('The browser download exceeded the allowed size limit.')
+    case 'checksumMismatch': return t('The downloaded browser package failed its checksum check and was not used.')
+    case 'invalidArchive': return t('The downloaded browser file is not a valid archive.')
+    case 'cancelled': return t('The browser download was cancelled.')
     default: return t('Something went wrong inside the app.')
   }
 }
@@ -331,8 +346,8 @@ function extraDomainErrorWords(
     case 'sshExit': return sshExitErrorWords(p.why ?? '')
     case 'hostBuildTrustDigest': return p.why === 'changed'
       ? t('Build scripts changed since the last scan. Review the updated scripts and approve again.')
-      : t('The host build trust digest must be 64 lowercase hexadecimal characters.')
-    case 'hostBuildTool': return t('The build tool «{tool}» is not supported.', p)
+      : t('The computer bridge trust digest must be 64 lowercase hexadecimal characters.')
+    case 'hostBuildTool': return t('«{tool}» is not a program name.', p)
     case 'hostBuildScan': return hostBuildScanWords(p.why ?? '')
   }
 }
@@ -341,15 +356,14 @@ function extraDomainErrorWords(
 function hostBuildScanWords(why: string): string {
   switch (why) {
     case 'symlink': return t('The project contains a symlink pointing outside the project folder. Remove or replace it, then try again.')
-    case 'hardlink': return t('The project contains a hard-linked file, which cannot be approved for host builds. Replace it with a regular copy, then try again.')
+    case 'hardlink': return t('The project contains a hard-linked file, which cannot be approved for the computer bridge. Replace it with a regular copy, then try again.')
     case 'specialFile': return t('The project contains a special file such as a socket or device node. Remove it from the project folder, then try again.')
-    case 'invalidPath': return t('The project folder path is not valid for host builds. Re-add the project folder and try again.')
-    case 'unreadable':
-    default: return t('The project’s build scripts could not be read. Check that the project folder exists and is accessible, then try again.')
+    case 'invalidPath': return t('The project folder path is not valid for the computer bridge. Re-add the project folder and try again.')
+    case 'unreadable': default:
+      return t('The project’s build scripts could not be read. Check that the project folder exists and is accessible, then try again.')
   }
 }
 
-/** Entry hop incompatibility errors (`entry.rs`). */
 function entryIncompatibleWords(why: string): string {
   switch (why) {
     case 'wireguardExit': return t('A WireGuard exit cannot be chained over a TCP entry hop.')
@@ -371,6 +385,7 @@ function sshExitErrorWords(why: string): string {
     case 'passphrase': return t('The SSH key passphrase cannot contain control characters.')
     case 'url': return t('The SSH address format is not valid.')
     case 'keyscan': return t('Could not fetch the SSH host key from this server. Check the host, port, and network.')
+    case 'keyFileExpired': return t('The key file you picked is no longer kept. Load it from the file again.')
     default: return t('The SSH Proxy configuration is not valid.')
   }
 }

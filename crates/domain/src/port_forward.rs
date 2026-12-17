@@ -42,11 +42,17 @@ pub const fn is_reserved_port(port: u16) -> bool {
         || port == RESERVED_DEVTOOLS
 }
 
-/// One listening TCP server detected inside the guest.
+/// One listening TCP server detected inside the guest. Its process name is
+/// the guest's word: made plain again when the host reads it.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct GuestPort {
     pub port: u16,
+    #[serde(deserialize_with = "plain_process_name")]
     pub process: String,
+}
+
+fn plain_process_name<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    String::deserialize(d).map(|raw| sanitize_process_name(&raw))
 }
 
 impl GuestPort {
@@ -268,6 +274,13 @@ mod tests {
             set_pinned_port(&[], 22, true),
             Err(PortError::ReservedPort { port: 22 })
         );
+    }
+
+    #[test]
+    fn a_guest_process_name_is_made_plain_when_the_host_reads_it() {
+        let json = "{\"port\": 8000, \"process\": \"\\u001b]52;c;aGk=\\u0007node\\u202e\"}";
+        let port: GuestPort = serde_json::from_str(json).unwrap();
+        assert_eq!(port.process, "]52;c;aGk=node");
     }
 
     #[test]

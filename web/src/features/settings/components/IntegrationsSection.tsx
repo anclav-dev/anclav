@@ -12,7 +12,7 @@ import { hasSpotlightFor, peekSpotlight, subscribeSpotlight } from '~/shared/lib
 import { readStored, STORAGE_KEYS, writeStored } from '~/shared/storage'
 import { InlineButton } from '~/shared/ui/button'
 import { SettingsRow, SettingsSection } from '~/shared/ui/settings/settings-layout'
-import { Skeleton } from '~/shared/ui/skeleton'
+import { SettingsGroupSkeleton } from '~/shared/ui/skeleton'
 import { Switch } from '~/shared/ui/switch'
 
 import { BrowserExtensionSection } from './BrowserExtensionSection'
@@ -71,6 +71,7 @@ export function IntegrationsSection({ value, error, onRetry, onChange }: {
           <McpSection
             enabled={Boolean(value.mcpEnabled)}
             cliPath={value.mcpCliPath ?? 'anclav'}
+            ssh={value.ssh}
             onChange={onChange}
           />
         </>
@@ -81,12 +82,12 @@ export function IntegrationsSection({ value, error, onRetry, onChange }: {
           <InlineButton tone="muted" onClick={onRetry}>{t('Retry')}</InlineButton>
         </div>
       ) : (
-        <div className="flex flex-col gap-2.5" aria-busy="true" aria-label={t('Loading the settings')}>
-          <Skeleton className="ms-4 h-5 w-40" />
-          <Skeleton shape="card" className="h-56 w-full" />
+        <div role="status" aria-busy="true" aria-label={t('Loading the settings')} className="flex flex-col gap-8">
+          <SettingsGroupSkeleton rows={2} title description control="switch" decorative />
+          <SettingsGroupSkeleton rows={2} title description control="switch" decorative />
         </div>
       )}
-      <BrowserExtensionSection layoutReady={layoutReady} />
+      <BrowserExtensionSection layoutReady={layoutReady} ssh={value?.ssh} />
       <SettingsSection title={t('Remote Servers')} icon={<ServerIcon aria-hidden />}>
         <SettingsRow
           icon={<ServerIcon />}

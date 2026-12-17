@@ -1,43 +1,35 @@
 //! Full host bridge runner (`LocalFullMac`, ADR 0030).
 //!
-//! Opt-in per local profile: executes allowlisted macOS tools directly in the
-//! profile's synced project directory on this computer without Seatbelt or
-//! `Script-Gated` pauses, enabling Xcode, iOS Simulator, `xcrun`, `codesign`,
-//! and launching built `.app` bundles inside the project.
+//! Opt-in per local profile: runs the computer's developer tools
+//! ([`DeveloperTools`]) directly in the profile's synced project directory on this
+//! computer without Seatbelt or `Script-Gated` pauses.
 //!
-//! Always runs tools directly via `Command::new` (never `sh -c`), isolates each
-//! invocation in its own process group (`process_group(0)`) with hard timeout
-//! and process-group kill on timeout/drop, caps stdout/stderr at 512 KiB per
-//! stream, enforces strict project-root containment on `cwd_rel` and `open`
-//! targets, and redacts host identity before returning output to the guest.
+//! What it runs, runs as the person: with their files, passwords and network
+//! (their real address, outside the profile's exit). The argument rules
+//! ([`crate::args`]) are the same as in the sandbox and only catch mistakes: a
+//! developer tool can start any program (`xcrun sh …`, a build phase). Each run
+//! has its own process group; the group and every descendant still followed
+//! ([`crate::runner_tree`]) are killed at its end, on timeout and when the bridge
+//! is turned off. Output is capped at 512 KiB per stream and redacted of the
+//! host's identity before it goes back to the guest.
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::thread;
-use std::time::Instant;
 
-use crate::args_mac::validate_full_tool_args;
+use crate::args::{validate_args, validate_args_before_cwd};
 use crate::error::HostBuildError;
 use crate::policy::path_enters_skipped_dir;
-use crate::port::{BuildOutcome, BuildRequest, BuildRunner, BuildTool, MAX_TIMEOUT};
+use crate::port::{BuildOutcome, BuildRequest, BuildRunner, MAX_TIMEOUT};
 use crate::redact::{LogRedactor, RedactConfig};
-use crate::runner::DEFAULT_TOOL_SEARCH_PATH;
-use crate::runner_proc::{
-    ProcessGroupGuard, join_reader, kill_child_process_group, read_bounded, wait_with_timeout,
-};
+use crate::runner::{DEFAULT_TOOL_SEARCH_PATH, developer_tools, find_program};
+use crate::runner_proc::{Limits, run_captured_command};
 use crate::snapshot::validate_project_name;
+use crate::tools::DeveloperTools;
 
 /// Hard per-stream output cap for Full host bridge invocations (512 KiB).
 pub const FULL_MAX_OUTPUT_BYTES: usize = 512 * 1024;
-/// Standard exit code reported when a command exceeds its timeout.
-const TIMEOUT_EXIT_CODE: i32 = 124;
-/// Fallback exit code when a process terminates via signal without an exit code.
-const SIGNAL_FALLBACK_EXIT_CODE: i32 = 137;
-/// Executable permission bitmask required on resolved tool binaries.
-const EXEC_BIT_MASK: u32 = 0o111;
 
 /// Configuration for [`LocalFullMac`].
 #[derive(Debug, Clone)]
@@ -47,6 +39,10 @@ pub struct LocalFullMacConfig {
     pub host_hostname: String,
     pub tool_search_path: String,
     pub developer_dir: Option<PathBuf>,
+    /// The person's cargo home, whose rustup programs count as developer tools.
+    pub cargo_home: Option<PathBuf>,
+    /// More folders whose programs count as developer tools.
+    pub tool_dirs: Vec<PathBuf>,
 }
 
 impl LocalFullMacConfig {
@@ -58,7 +54,18 @@ impl LocalFullMacConfig {
             host_hostname,
             tool_search_path: DEFAULT_TOOL_SEARCH_PATH.to_owned(),
             developer_dir: None,
+            cargo_home: None,
+            tool_dirs: Vec::new(),
         }
+    }
+
+    /// The developer tools this configuration lets the machine run.
+    pub fn developer_tools(&self) -> DeveloperTools {
+        developer_tools(
+            self.developer_dir.as_deref(),
+            self.cargo_home.as_deref(),
+            &self.tool_dirs,
+        )
     }
 }
 
@@ -74,9 +81,8 @@ impl LocalFullMac {
         Self { config }
     }
 
-    /// Builds the child [`Command`] with the explicit host environment required
-    /// by `cargo`, `rustup`, `xcodebuild`, `xcrun simctl`, `codesign`, and `npm`
-    /// even when `anclav-vmm` itself starts with a cleared environment.
+    /// Builds the child [`Command`] with the explicit host environment developer
+    /// tools need, even when `anclav-vmm` itself starts with a cleared environment.
     pub(crate) fn build_command(
         &self,
         tool_bin: &Path,
@@ -122,7 +128,7 @@ impl LocalFullMac {
 impl BuildRunner for LocalFullMac {
     fn run(&self, request: &BuildRequest) -> Result<BuildOutcome, HostBuildError> {
         validate_project_name(&request.project_name)?;
-        validate_full_tool_args(request.tool, &request.args)?;
+        validate_args_before_cwd(&request.args)?;
         if request.timeout.is_zero() || request.timeout > MAX_TIMEOUT {
             return Err(HostBuildError::InvalidArgument {
                 arg: format!("{}s", request.timeout.as_secs()),
@@ -132,39 +138,18 @@ impl BuildRunner for LocalFullMac {
 
         let canonical_project = validate_project_root(&request.project_dir)?;
         let effective_cwd = resolve_cwd_inside_root(&canonical_project, request.cwd_rel.as_deref())?;
-        let exec_args = if request.tool == BuildTool::Open {
-            resolve_open_args_on_disk(&canonical_project, &effective_cwd, &request.args)?
-        } else {
-            request.args.clone()
-        };
-
-        let tool_bin = resolve_tool_in_path(&self.config.tool_search_path, request.tool)?;
-        let mut cmd = self.build_command(&tool_bin, &exec_args, &effective_cwd);
-
-        let started = Instant::now();
-        let mut child = cmd
-            .spawn()
-            .map_err(|e| HostBuildError::io("spawn full host build command", e))?;
-        let child_pid = child.id();
-        let mut pg_guard = ProcessGroupGuard::new(child_pid);
+        // The climb rule counts from where the program really runs (links resolved).
+        validate_args(&request.args, effective_cwd.strip_prefix(&canonical_project).ok())?;
+        let program = find_program(&self.config.developer_tools(), &request.program)?;
+        let mut cmd = self.build_command(&program.path, &request.args, &effective_cwd);
 
         let cap = request.max_output_bytes.min(FULL_MAX_OUTPUT_BYTES);
-        let stdout_handle = child
-            .stdout
-            .take()
-            .map(|pipe| thread::spawn(move || read_bounded(pipe, cap)));
-        let stderr_handle = child
-            .stderr
-            .take()
-            .map(|pipe| thread::spawn(move || read_bounded(pipe, cap)));
-
-        let (status, timed_out) = wait_with_timeout(&mut child, child_pid, request.timeout)?;
-        kill_child_process_group(child_pid);
-        pg_guard.disarm();
-        let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-
-        let (raw_stdout, stdout_truncated) = join_reader(stdout_handle);
-        let (raw_stderr, stderr_truncated) = join_reader(stderr_handle);
+        let limits = Limits {
+            timeout: request.timeout,
+            stop: request.stop.as_deref(),
+            note_group: None,
+        };
+        let run = run_captured_command(&mut cmd, &limits, cap)?.unless_stopped()?;
 
         let canonical_home = canonicalize_if_exists(&self.config.host_home);
         let redactor = LogRedactor::new(&RedactConfig {
@@ -180,20 +165,14 @@ impl BuildRunner for LocalFullMac {
             host_hostname: self.config.host_hostname.clone(),
         });
 
-        let exit_code = if timed_out {
-            TIMEOUT_EXIT_CODE
-        } else {
-            status.and_then(|s| s.code()).unwrap_or(SIGNAL_FALLBACK_EXIT_CODE)
-        };
-
         Ok(BuildOutcome {
-            exit_code,
-            timed_out,
-            redacted_stdout: redactor.redact_captured_output(&raw_stdout, stdout_truncated),
-            redacted_stderr: redactor.redact_captured_output(&raw_stderr, stderr_truncated),
-            duration_ms,
-            stdout_truncated,
-            stderr_truncated,
+            exit_code: run.exit_code,
+            timed_out: run.timed_out(),
+            redacted_stdout: redactor.redact_captured_output(&run.stdout, run.stdout_truncated),
+            redacted_stderr: redactor.redact_captured_output(&run.stderr, run.stderr_truncated),
+            duration_ms: run.duration_ms,
+            stdout_truncated: run.stdout_truncated,
+            stderr_truncated: run.stderr_truncated,
         })
     }
 }
@@ -285,58 +264,6 @@ pub(crate) fn resolve_cwd_inside_root(
     Ok(canonical)
 }
 
-/// Resolves every positional target of `open` to its verified canonical absolute path
-/// inside `canonical_root`, so `/usr/bin/open` never interprets a relative filename as a URL.
-fn resolve_open_args_on_disk(
-    canonical_root: &Path,
-    effective_cwd: &Path,
-    args: &[String],
-) -> Result<Vec<String>, HostBuildError> {
-    let mut resolved = Vec::with_capacity(args.len());
-    let mut after_sep = false;
-    for arg in args {
-        if !after_sep && arg == "--" {
-            after_sep = true;
-            resolved.push(arg.clone());
-            continue;
-        }
-        if !after_sep && arg.starts_with('-') {
-            resolved.push(arg.clone());
-            continue;
-        }
-        let candidate = effective_cwd.join(arg);
-        let canonical = fs::canonicalize(&candidate).map_err(|_| HostBuildError::InvalidArgument {
-            arg: arg.clone(),
-            reason: "open target does not exist inside project",
-        })?;
-        if !canonical.starts_with(canonical_root) {
-            return Err(HostBuildError::SymlinkEscape {
-                link: candidate,
-                target: canonical,
-            });
-        }
-        resolved.push(canonical.to_string_lossy().into_owned());
-    }
-    Ok(resolved)
-}
-
-pub(crate) fn resolve_tool_in_path(search_path: &str, tool: BuildTool) -> Result<PathBuf, HostBuildError> {
-    let bin = tool.as_binary_name();
-    for dir in search_path.split(':') {
-        if dir.is_empty() {
-            continue;
-        }
-        let candidate = Path::new(dir).join(bin);
-        if let Ok(meta) = fs::metadata(&candidate)
-            && meta.is_file()
-            && (meta.permissions().mode() & EXEC_BIT_MASK) != 0
-        {
-            return Ok(candidate);
-        }
-    }
-    Err(HostBuildError::UnsupportedTool { tool: bin.to_owned() })
-}
-
 fn canonicalize_if_exists(path: &Path) -> PathBuf {
     fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
@@ -360,3 +287,7 @@ fn resolve_tmpdir() -> PathBuf {
 #[cfg(test)]
 #[path = "full_runner_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "full_runner_end_tests.rs"]
+mod end_tests;

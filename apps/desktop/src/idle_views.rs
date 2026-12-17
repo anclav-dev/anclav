@@ -1,10 +1,51 @@
 //! Machine idle status serialized for the page (`views.rs`).
 
 use anclav_app::RuntimeStatus;
-use anclav_domain::{IdleReason, IdleState, IdleStatus};
+use anclav_domain::{EventKind, IdleReason, IdleState, IdleStatus, MachineEvent};
 use serde::Serialize;
 
 use crate::views::Doing;
+
+/// Why a stopped machine was stopped automatically, when not stopped by the user.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum StopReason {
+    Idle,
+    LowBattery,
+}
+
+/// Host-tracked automatic stop reason and optional battery percentage.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct AutoStop {
+    pub reason: StopReason,
+    pub battery_percent: Option<u8>,
+}
+
+/// Derives an automatic stop reason from the newest lifecycle event in a
+/// profile's journal (events ordered newest first). Used on cold start before
+/// any in-memory action happens.
+pub(crate) fn auto_stop_from_events(events: &[MachineEvent]) -> Option<AutoStop> {
+    let ev = events.iter().find(|e| {
+        matches!(
+            e.kind,
+            EventKind::Started | EventKind::Restarted | EventKind::Stopped | EventKind::StartFailed
+        )
+    })?;
+    if ev.kind != EventKind::Stopped {
+        return None;
+    }
+    match ev.fact_of("by") {
+        Some("low_battery") => Some(AutoStop {
+            reason: StopReason::LowBattery,
+            battery_percent: ev.fact_of("percent").and_then(|s| s.parse::<u8>().ok()),
+        }),
+        Some("idle") => Some(AutoStop {
+            reason: StopReason::Idle,
+            battery_percent: None,
+        }),
+        _ => None,
+    }
+}
 
 /// Snapshot of a running machine's smart idle monitor for the page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -108,5 +149,34 @@ mod tests {
         assert!(idle_status(&running, None).is_some());
         assert_eq!(idle_status(&running, Some(Doing::Starting)), None);
         assert_eq!(idle_status(&running, Some(Doing::Stopping)), None);
+    }
+
+    #[test]
+    fn auto_stop_from_events_reads_newest_lifecycle_event() {
+        let low_batt = MachineEvent::new(EventKind::Stopped)
+            .fact("by", "low_battery")
+            .fact("percent", "15");
+        let started = MachineEvent::new(EventKind::Started).fact("by", "you");
+        let idle = MachineEvent::new(EventKind::Stopped).fact("by", "idle");
+        let manual = MachineEvent::new(EventKind::Stopped).fact("by", "you");
+        let noise = MachineEvent::new(EventKind::PrivacyChecked);
+
+        assert_eq!(
+            auto_stop_from_events(&[noise.clone(), low_batt.clone(), started.clone()]),
+            Some(AutoStop {
+                reason: StopReason::LowBattery,
+                battery_percent: Some(15),
+            })
+        );
+        assert_eq!(
+            auto_stop_from_events(&[idle, started.clone()]),
+            Some(AutoStop {
+                reason: StopReason::Idle,
+                battery_percent: None,
+            })
+        );
+        assert_eq!(auto_stop_from_events(&[manual, low_batt.clone()]), None);
+        assert_eq!(auto_stop_from_events(&[started, low_batt]), None);
+        assert_eq!(auto_stop_from_events(&[noise]), None);
     }
 }

@@ -15,7 +15,6 @@ const {
   cookieMatchesDomain,
   serializedUtf8Bytes,
   fitRequestToBudget,
-  pruneMap,
   selectPreferredProfile,
   translateMessage,
   callWebExtApi,
@@ -75,6 +74,23 @@ describe('registrableDomain & isPublicSuffix', () => {
     assert.equal(registrableDomain('site.netlify.app.'), 'site.netlify.app');
     assert.equal(isPublicSuffix('app.github.io'), false);
     assert.equal(isPublicSuffix('foo.vercel.app'), false);
+  });
+
+  it('reads the Public Suffix List: shared hosting tenants are sites of their own', () => {
+    assert.equal(registrableDomain('a.myshopify.com'), 'a.myshopify.com');
+    assert.equal(registrableDomain('www.store-a.myshopify.com'), 'store-a.myshopify.com');
+    assert.equal(registrableDomain('blog.blogspot.com'), 'blog.blogspot.com');
+    assert.equal(registrableDomain('bucket.s3.amazonaws.com'), 'bucket.s3.amazonaws.com');
+    // Wildcard and exception rules (`*.kobe.jp`, `!city.kobe.jp`).
+    assert.equal(registrableDomain('a.foo.kobe.jp'), 'a.foo.kobe.jp');
+    assert.equal(registrableDomain('www.city.kobe.jp'), 'city.kobe.jp');
+    assert.equal(isPublicSuffix('foo.kobe.jp'), true);
+    // Internationalized suffixes arrive from the browser as punycode.
+    assert.equal(registrableDomain('shop.example.xn--p1ai'), 'example.xn--p1ai');
+    for (const bare of ['myshopify.com', 'blogspot.com', 's3.amazonaws.com', 'ngrok-free.app']) {
+      assert.equal(isPublicSuffix(bare), true, `${bare} is a public suffix`);
+      assert.equal(registrableDomain(bare), null);
+    }
   });
 
   it('rejects bare suffixes, multi-tenant roots, and malformed hosts', () => {
@@ -169,48 +185,6 @@ describe('fitRequestToBudget', () => {
   });
 });
 
-describe('pruneMap', () => {
-  it('expires entries older than cutoff and filters invalid or bare-suffix entries', () => {
-    const raw = {
-      '1': [
-        { domain: 'old.com', ts: 500 },
-        { domain: 'github.com', ts: 1000 },
-        { domain: 'co.uk', ts: 1500 },
-        { domain: 'github.io', ts: 1500 },
-        { domain: 'Example.ORG.', ts: 1600 },
-        { domain: 'bad-ts.com', ts: Number.NaN },
-      ],
-      '2': [{ domain: 'expired.com', ts: 999 }],
-      '-1': [{ domain: 'negative-tab.com', ts: 2000 }],
-      abc: [{ domain: 'non-numeric-tab.com', ts: 2000 }],
-    };
-    const pruned = pruneMap(raw, 1000);
-    assert.equal(pruned.size, 1);
-    assert.deepEqual(pruned.get(1), [
-      { domain: 'github.com', ts: 1000 },
-      { domain: 'example.org', ts: 1600 },
-    ]);
-  });
-
-  it('enforces per-tab domain cap and total tab cap keeping most recent entries', () => {
-    const manyDomains = Array.from({ length: MAX_CHAIN_DOMAINS + 5 }, (_, i) => ({
-      domain: `site${i}.example.com`, ts: 1000 + i,
-    }));
-    const raw = {
-      '1': manyDomains,
-      '2': [{ domain: 'older.example.com', ts: 1000 }],
-      '3': [{ domain: 'newest.example.com', ts: 5000 }],
-      '4': [{ domain: 'middle.example.com', ts: 3000 }],
-    };
-    const pruned = pruneMap(raw, 1000, MAX_CHAIN_DOMAINS, 3);
-    assert.equal(pruned.size, 3);
-    assert.equal(pruned.has(2), false);
-    assert.equal(pruned.get(1).length, MAX_CHAIN_DOMAINS);
-    assert.equal(pruned.get(1)[0].domain, 'site5.example.com');
-    assert.equal(pruned.get(1)[MAX_CHAIN_DOMAINS - 1].domain, `site${MAX_CHAIN_DOMAINS + 4}.example.com`);
-  });
-});
-
 describe('selectPreferredProfile & translateMessage', () => {
   const profiles = [
     { id: 'stopped', name: 'Stopped', hasBrowser: true, running: false },
@@ -275,10 +249,10 @@ describe('callWebExtApi', () => {
 
 describe('protocol self-healing, hints, and cookie totals', () => {
   it('detects stale MV3 background worker via protocolVersion mismatch', () => {
-    assert.equal(EXT_PROTOCOL_VERSION, 2);
+    assert.equal(EXT_PROTOCOL_VERSION, 3);
     assert.equal(isProtocolMismatch({ protocolVersion: EXT_PROTOCOL_VERSION }), false);
     assert.equal(isProtocolMismatch({ tabUrl: 'https://example.com' }), true);
-    assert.equal(isProtocolMismatch({ protocolVersion: 1 }), true);
+    assert.equal(isProtocolMismatch({ protocolVersion: 2 }), true, 'a worker from before the chain ticks');
     assert.equal(isProtocolMismatch(null), true);
   });
 

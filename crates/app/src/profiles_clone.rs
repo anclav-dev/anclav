@@ -2,10 +2,10 @@
 //! (instant APFS `CoW` for unencrypted profiles, fresh AES-256 container + sparse copy
 //! for encrypted profiles, always with a 100% independent device/SSH/vault identity).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use anclav_domain::{
-    DiskKey, EntryOverride, ExitPin, HostBuildMode, Location, PROFILE_NAME_MAX, Profile, ProfileId,
+    Device, DiskKey, EntryOverride, ExitPin, HostBuildMode, Location, PROFILE_NAME_MAX, Profile, ProfileId,
     ProfileSecrets, PublicExit, VaultId, normalize_notes, normalize_tags,
 };
 
@@ -73,8 +73,17 @@ fn clone_entry(entry: &EntryOverride) -> EntryOverride {
 }
 
 /// Builds the cloned profile record with a fresh device identity, renewed browser
-/// fingerprint seed, fresh vault id, and zero copied inline vault secrets.
-fn build_cloned_profile(src: &Profile, id: ProfileId, name: String, vault_id: VaultId) -> Profile {
+/// fingerprint seed, fresh vault id, and zero copied inline vault secrets. The
+/// harnesses' other accounts only with `accounts` (ADR 0037): without them the
+/// copy's first start removes their folders from its disk.
+fn build_cloned_profile(
+    src: &Profile,
+    id: ProfileId,
+    name: String,
+    vault_id: VaultId,
+    host_user: &str,
+    accounts: bool,
+) -> Profile {
     let mut rng = rand::rng();
     let exit = clone_public_exit(&src.exit);
     let entry = clone_entry(&src.entry);
@@ -90,7 +99,7 @@ fn build_cloned_profile(src: &Profile, id: ProfileId, name: String, vault_id: Va
     Profile {
         id,
         name,
-        device: src.device.renewed(&mut rng),
+        device: src.device.renewed(&mut rng, host_user),
         resources: src.resources,
         device_revision: src.device_revision.saturating_add(1).max(1),
         exit,
@@ -103,6 +112,12 @@ fn build_cloned_profile(src: &Profile, id: ProfileId, name: String, vault_id: Va
         vault_id: Some(vault_id),
         harnesses: src.harnesses.clone(),
         signs_in: src.signs_in.clone(),
+        accounts: if accounts {
+            src.accounts.clone()
+        } else {
+            BTreeMap::new()
+        },
+        forget_other_accounts: !accounts || src.forget_other_accounts,
         providers: BTreeSet::new(),
         endpoints: src.endpoints.clone(),
         endpoint_keys: BTreeSet::new(),
@@ -171,6 +186,12 @@ impl<S: ProfileStore, H: HostInfo, V: SecretVault> ProfileService<'_, S, H, V> {
         }))
     }
 
+    /// Another machine for whatever saw `device` (`Device::renewed`), its user
+    /// never this computer's login name.
+    pub fn renewed(&self, device: &Device, rng: &mut impl rand::Rng) -> Device {
+        device.renewed(rng, &self.host.login_name())
+    }
+
     /// Clones a stopped local profile with an APFS `CoW` disk copy (unencrypted) or a
     /// brand-new AES-256 container + sparse disk copy (encrypted), always generating
     /// a fresh `ProfileId`, `VaultId`, `Device`, browser fingerprint seed, and SSH keys
@@ -179,6 +200,20 @@ impl<S: ProfileStore, H: HostInfo, V: SecretVault> ProfileService<'_, S, H, V> {
         &self,
         src_id: &ProfileId,
         name: Option<&str>,
+        runtime: &impl MachineRuntime,
+        disks: &impl MachineDisks,
+        crypt: &impl LocalCrypt,
+    ) -> Result<Profile, AppError> {
+        self.clone_with_accounts(src_id, name, false, runtime, disks, crypt)
+    }
+
+    /// [`Self::clone_local_profile`], with the harnesses' other accounts when
+    /// `accounts` (ADR 0037).
+    pub fn clone_with_accounts(
+        &self,
+        src_id: &ProfileId,
+        name: Option<&str>,
+        accounts: bool,
         runtime: &impl MachineRuntime,
         disks: &impl MachineDisks,
         crypt: &impl LocalCrypt,
@@ -205,7 +240,15 @@ impl<S: ProfileStore, H: HostInfo, V: SecretVault> ProfileService<'_, S, H, V> {
         let mut lost: Vec<ProfileId> = Vec::new();
         let (name_now, clone_id) = self.free_name_and_id(&target_name, &lost)?;
         let clone_vault_id = VaultId::generate(&mut rand::rng());
-        let mut clone = build_cloned_profile(&src, clone_id, name_now, clone_vault_id.clone());
+        let host_user = self.host.login_name();
+        let mut clone = build_cloned_profile(
+            &src,
+            clone_id,
+            name_now,
+            clone_vault_id.clone(),
+            &host_user,
+            accounts,
+        );
 
         let mut state = CloneRollback::new();
         let mut clone_lock: Option<ProfileLock> = None;
@@ -227,10 +270,19 @@ impl<S: ProfileStore, H: HostInfo, V: SecretVault> ProfileService<'_, S, H, V> {
 
             loop {
                 let lock = self.store.lock(&clone.id).step("lock cloned profile")?;
+                // Marked before it exists and until its disk is whole: a crash
+                // midway leaves a mark, and the clone is removed, never started
+                // on a fresh empty disk.
+                self.store
+                    .set_unfinished(&clone.id, true)
+                    .step("mark the clone as being made")?;
                 if self.store.create(&clone).step("save cloned profile")? {
                     clone_lock = Some(lock);
                     break;
                 }
+                self.store
+                    .set_unfinished(&clone.id, false)
+                    .step("unmark a clone not made")?;
                 drop(lock);
                 lost.push(clone.id.clone());
                 (clone.name, clone.id) = self.free_name_and_id(&target_name, &lost)?;
@@ -246,6 +298,9 @@ impl<S: ProfileStore, H: HostInfo, V: SecretVault> ProfileService<'_, S, H, V> {
             if let Ok(perms) = self.store.harness_permissions(&src.id) {
                 let _ = self.store.set_harness_permissions(&clone.id, &perms);
             }
+            self.store
+                .set_unfinished(&clone.id, false)
+                .step("mark the clone as whole")?;
             Ok(clone.clone())
         })();
 
@@ -326,6 +381,10 @@ impl<S: ProfileStore, H: HostInfo, V: SecretVault> ProfileService<'_, S, H, V> {
         if state.profile_created && !dst_mounted {
             let _ = disks.delete(clone_id);
             let _ = self.store.delete(clone_id);
+        }
+        // A clone left in place (its container would not let go) keeps its mark.
+        if !state.profile_created || !dst_mounted {
+            let _ = self.store.set_unfinished(clone_id, false);
         }
         if state.vault_written && (!state.dst_container_created || !dst_mounted) {
             let _ = self.vault.set(clone_vault_id, &ProfileSecrets::default());

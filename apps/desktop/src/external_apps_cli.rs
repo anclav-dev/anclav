@@ -3,12 +3,15 @@
 //! shell `$PATH` and passes explicit argument arrays.
 
 use std::fs;
-use std::io::Read;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::process::Stdio;
+use std::time::Duration;
+#[cfg(target_os = "macos")]
+use std::time::Instant;
+
+use anclav_host_program::{RunLimits, run_bounded};
 
 use crate::error::{Code, CommandError, CommandResult};
 
@@ -21,9 +24,7 @@ const HOMEBREW_BIN: &str = "/opt/homebrew/bin";
 const USR_LOCAL_BIN: &str = "/usr/local/bin";
 const EXEC_BITS: u32 = 0o111;
 const HERDR_TIMEOUT: Duration = Duration::from_secs(10);
-const HERDR_POLL_INTERVAL: Duration = Duration::from_millis(50);
 const MAX_CLI_OUTPUT_BYTES: usize = 64 * 1024;
-const PIPE_CHUNK_BYTES: usize = 4096;
 
 const CMUX_BUNDLE_BINS: &[&str] = &["cmux.app/Contents/MacOS/cmux", "Cmux.app/Contents/MacOS/cmux"];
 
@@ -167,82 +168,19 @@ fn launch_failed(title: &str) -> CommandError {
         .with("name", title)
 }
 
-fn spawn_pipe_drain<R: Read + Send + 'static>(
-    name: &str,
-    pipe: Option<R>,
-) -> std::io::Result<std::thread::JoinHandle<String>> {
-    std::thread::Builder::new().name(name.into()).spawn(move || {
-        let Some(mut reader) = pipe else {
-            return String::new();
-        };
-        let mut out = Vec::new();
-        let mut chunk = [0u8; PIPE_CHUNK_BYTES];
-        loop {
-            match reader.read(&mut chunk) {
-                Ok(0) => break,
-                Ok(n) => {
-                    let room = MAX_CLI_OUTPUT_BYTES.saturating_sub(out.len());
-                    if room > 0 {
-                        out.extend_from_slice(&chunk[..n.min(room)]);
-                    }
-                }
-                Err(err) if err.kind() == std::io::ErrorKind::Interrupted => {}
-                Err(_) => break,
-            }
-        }
-        String::from_utf8_lossy(&out).into_owned()
-    })
-}
-
 pub(super) fn run_herdr_with_timeout(
     cli_path: &Path,
     args: &[String],
     title: &str,
     timeout: Duration,
 ) -> CommandResult<()> {
-    let mut child = Command::new(cli_path)
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|_| launch_failed(title))?;
-
-    let Ok(stdout_drain) = spawn_pipe_drain("herdr-stdout", child.stdout.take()) else {
-        let _ = child.kill();
-        let _ = child.wait();
-        return Err(launch_failed(title));
-    };
-    let Ok(stderr_drain) = spawn_pipe_drain("herdr-stderr", child.stderr.take()) else {
-        let _ = child.kill();
-        let _ = child.wait();
-        return Err(launch_failed(title));
-    };
-
-    let deadline = Instant::now() + timeout;
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) => {
-                let remaining = deadline.saturating_duration_since(Instant::now());
-                if remaining.is_zero() {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return Err(launch_failed(title));
-                }
-                std::thread::sleep(HERDR_POLL_INTERVAL.min(remaining));
-            }
-            Err(_) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(launch_failed(title));
-            }
-        }
-    };
-
-    if !status.success() {
-        let stdout = stdout_drain.join().unwrap_or_default();
-        let stderr = stderr_drain.join().unwrap_or_default();
+    let mut cmd = crate::host_program::command(cli_path);
+    cmd.args(args);
+    let limits = RunLimits::new(timeout, MAX_CLI_OUTPUT_BYTES, MAX_CLI_OUTPUT_BYTES);
+    let out = run_bounded(&mut cmd, limits).map_err(|_| launch_failed(title))?;
+    if !out.status.success() {
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let stderr = String::from_utf8_lossy(&out.stderr);
         let combined = format!("{stdout}\n{stderr}");
         if !is_herdr_already_added(&combined) {
             return Err(launch_failed(title));
@@ -252,7 +190,7 @@ pub(super) fn run_herdr_with_timeout(
 }
 
 fn spawn_detached(bin: &Path, args: &[String], reaper: &str, title: &str) -> CommandResult<()> {
-    let mut child = Command::new(bin)
+    let mut child = crate::host_program::command(bin)
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -319,7 +257,7 @@ pub(super) fn open_uri_args(uri: &str) -> Vec<String> {
 
 #[cfg(target_os = "macos")]
 fn activate_bundle(bundle: &Path) {
-    let _ = Command::new(OPEN_BIN)
+    let _ = std::process::Command::new(OPEN_BIN)
         .arg("-a")
         .arg(bundle)
         .stdin(Stdio::null())
@@ -333,7 +271,7 @@ const CLI_HANDOFF_WAIT: Duration = Duration::from_millis(800);
 
 #[cfg(target_os = "macos")]
 fn spawn_handoff(bin: &Path, args: &[String], title: &str) -> CommandResult<()> {
-    let mut child = Command::new(bin)
+    let mut child = std::process::Command::new(bin)
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -366,7 +304,7 @@ pub(super) fn open_uri(app_id: &str, bundle: &Path, uri: &str, title: &str) -> C
         activate_bundle(bundle);
         return Ok(());
     }
-    let status = Command::new(OPEN_BIN)
+    let status = std::process::Command::new(OPEN_BIN)
         .arg("-a")
         .arg(bundle)
         .arg("--")
@@ -386,8 +324,8 @@ pub(super) fn open_uri(_app_id: &str, bin: &Path, uri: &str, title: &str) -> Com
 
 #[cfg(target_os = "macos")]
 pub(super) fn open_bundle(bundle: &Path, title: &str) -> CommandResult<()> {
-    let status = Command::new(OPEN_BIN).arg("-a").arg(bundle).status()?;
-    if !status.success() {
+    let mut open = std::process::Command::new(OPEN_BIN);
+    if !open.arg("-a").arg(bundle).status()?.success() {
         return Err(launch_failed(title));
     }
     Ok(())

@@ -16,7 +16,7 @@ import {
 import { Button } from '~/shared/ui/button'
 import { t } from '~/shared/i18n'
 
-export function ConfirmDialog({ open, title, children, action, cancel = t('Cancel'), destructive = false, onClose, onConfirm }: {
+export function ConfirmDialog({ open, title, children, action, cancel = t('Cancel'), destructive = false, discouraged = false, onClose, onConfirm }: {
   open: boolean
   title: ReactNode
   children: ReactNode
@@ -26,6 +26,9 @@ export function ConfirmDialog({ open, title, children, action, cancel = t('Cance
    *  is»). */
   cancel?: string
   destructive?: boolean
+  /** The action is advised against: «Cancel» is the main button (and the
+   *  one focused), the action a plain one. */
+  discouraged?: boolean
   onClose: () => void
   onConfirm: () => void
 }) {
@@ -37,10 +40,19 @@ export function ConfirmDialog({ open, title, children, action, cancel = t('Cance
           <AlertDialogDescription>{children}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogClose render={<Button variant="outline" />}>{cancel}</AlertDialogClose>
-          <Button variant={destructive ? 'destructive' : 'default'} onClick={() => { onClose(); onConfirm() }}>
-            {action}
-          </Button>
+          {discouraged ? (
+            <>
+              <Button variant="outline" onClick={() => { onClose(); onConfirm() }}>{action}</Button>
+              <AlertDialogClose render={<Button variant="default" data-slot="dialog-action" />}>{cancel}</AlertDialogClose>
+            </>
+          ) : (
+            <>
+              <AlertDialogClose render={<Button variant="outline" />}>{cancel}</AlertDialogClose>
+              <Button variant={destructive ? 'destructive' : 'default'} onClick={() => { onClose(); onConfirm() }}>
+                {action}
+              </Button>
+            </>
+          )}
         </AlertDialogFooter>
       </AlertDialogPopup>
     </AlertDialog>

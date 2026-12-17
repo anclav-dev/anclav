@@ -17,9 +17,9 @@ import { Spinner } from '~/shared/ui/spinner'
 
 function pinOptions(): SelectOption<ExitPinMode>[] {
   return [
-    { value: 'off', label: t('Off') },
-    { value: 'country', label: t('Same country') },
-    { value: 'ip', label: t('Exact IP') },
+    { value: 'off', label: t('Off'), tip: t('No check: the exit may change its address or country') },
+    { value: 'country', label: t('Same country'), tip: t('Pause the network if the exit\'s country changes') },
+    { value: 'ip', label: t('Exact IP'), tip: t('Pause the network if the exit\'s address changes') },
   ]
 }
 

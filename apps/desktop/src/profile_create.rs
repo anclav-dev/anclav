@@ -96,9 +96,10 @@ pub(crate) fn create_profile_with_wg(
             }
             let user = if mode.is_direct_host() {
                 let server = core.servers().get(&sid)?;
-                Some(UserName::try_from(server.user.as_str()).map_err(|err| {
-                    CommandError::new(crate::error::Code::DirectHostUnsupported)
-                        .with("feature", format!("SSH user {}", server.user.as_str()))
+                Some(UserName::direct_host_login(server.user.as_str()).map_err(|err| {
+                    CommandError::new(crate::error::Code::DirectHostUser)
+                        .with("name", server.name.as_str())
+                        .with("user", server.user.as_str())
                         .detail(err)
                 })?)
             } else {

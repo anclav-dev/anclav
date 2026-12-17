@@ -1,6 +1,8 @@
 //! What the app runs on a server for a profile's machine (ADR 0019, Phase 4):
 //! the installed helper's command line, and what it prints back.
 
+use std::time::Duration;
+
 use crate::profile::ProfileId;
 use crate::server_health::parse_boot_id;
 use crate::server_part::{DEFAULT_FOLDER, HELPER, PartError, RemoteFolder};
@@ -14,6 +16,8 @@ pub enum MachineCommand {
     StartDirect,
     Stop,
     Status,
+    /// Hands the profile's folder there to this install (the person confirmed it).
+    Adopt,
     /// Removes the profile's folder there (refused while it runs).
     Forget,
     /// Removes only anclav service files for a `DirectHost` profile (never touches user files).
@@ -29,6 +33,31 @@ pub enum MachineCommand {
     Unlock,
     /// Unmounts `profiles/<id>` (refused while the machine is running).
     Lock,
+}
+
+/// A status read: a few files and the unit's state.
+const QUICK_LIMIT: Duration = Duration::from_secs(60);
+/// Waits on the machine's unit (systemd gives a stop 90 s) or on gocryptfs.
+const UNIT_LIMIT: Duration = Duration::from_secs(3 * 60);
+/// Copies the image's root into a new disk and grows it.
+const DISK_LIMIT: Duration = Duration::from_secs(15 * 60);
+/// Removes a profile's folder, its disk included.
+const FORGET_LIMIT: Duration = Duration::from_secs(10 * 60);
+
+impl MachineCommand {
+    /// How long the helper may take for this before the app stops waiting for
+    /// it: a command that hangs there (a home on a hung NFS server) never holds
+    /// a check, a start or a profile's status for good.
+    pub const fn limit(&self) -> Duration {
+        match self {
+            Self::Status | Self::Adopt => QUICK_LIMIT,
+            Self::Start | Self::StartDirect | Self::Stop | Self::InitCrypt | Self::Unlock | Self::Lock => {
+                UNIT_LIMIT
+            }
+            Self::Disk { .. } => DISK_LIMIT,
+            Self::Forget | Self::ForgetDirect => FORGET_LIMIT,
+        }
+    }
 }
 
 /// The command line (for the user's own shell, which expands `$HOME`) that
@@ -48,6 +77,7 @@ pub fn machine_command(
         MachineCommand::StartDirect => ("start-direct", String::new()),
         MachineCommand::Stop => ("stop", String::new()),
         MachineCommand::Status => ("status", String::new()),
+        MachineCommand::Adopt => ("adopt", String::new()),
         MachineCommand::Forget => ("forget", String::new()),
         MachineCommand::ForgetDirect => ("forget-direct", String::new()),
         MachineCommand::Disk { image, size_mib } => {
@@ -64,6 +94,45 @@ pub fn machine_command(
         "{data}/current/{HELPER} {verb} {}{rest} --data {data}",
         id.as_str()
     ))
+}
+
+/// Which install a command comes from, as one server knows it: 32 lowercase
+/// hex characters, derived for that server alone (ADR 0019). The helper keeps it
+/// beside each profile's folder it makes and refuses another install's.
+#[derive(Clone, PartialEq, Eq)]
+pub struct OwnerToken(String);
+
+impl TryFrom<String> for OwnerToken {
+    type Error = PartError;
+    fn try_from(s: String) -> Result<Self, PartError> {
+        let ok = s.len() == OWNER_TOKEN_LEN && crate::hex_util::is_lower_hex(&s);
+        ok.then_some(Self(s)).ok_or(PartError::Name)
+    }
+}
+
+impl OwnerToken {
+    /// The token made of the first bytes of `digest` (a keyed hash), in hex.
+    pub fn from_digest(digest: &[u8]) -> Self {
+        let len = digest.len().min(OWNER_TOKEN_LEN / 2);
+        Self(crate::hex_util::hex_encode(&digest[..len]))
+    }
+}
+
+impl std::fmt::Debug for OwnerToken {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OwnerToken(***)")
+    }
+}
+
+const OWNER_TOKEN_LEN: usize = 32;
+
+/// `line` (a [`machine_command`]) run with the install's token in the helper's
+/// environment, for `env …` to set: what the helper reads to tell installs apart.
+/// `used_before`: this install's own records show it used the profile's folder
+/// there, so a folder from before owners may be claimed by a start.
+pub fn owned_command(owner: &OwnerToken, used_before: bool, line: &str) -> String {
+    let used = if used_before { "ANCLAV_USED_BEFORE=1 " } else { "" };
+    format!("ANCLAV_OWNER={} {used}{line}", owner.0)
 }
 
 /// A profile's or an image's id as a name on the server (the helper's rule).
@@ -184,6 +253,34 @@ mod tests {
             size_mib: 1,
         };
         assert!(machine_command(None, &id(), &bad).is_err());
+    }
+
+    #[test]
+    fn a_command_names_its_install_only_with_a_plain_token() {
+        let token = OwnerToken::try_from("0123456789abcdef0123456789abcdef".to_owned()).unwrap();
+        assert_eq!(
+            owned_command(
+                &token,
+                false,
+                "/srv/e/current/anclav-remote status p1 --data /srv/e"
+            ),
+            "ANCLAV_OWNER=0123456789abcdef0123456789abcdef /srv/e/current/anclav-remote status p1 --data /srv/e"
+        );
+        assert_eq!(
+            owned_command(&token, true, "x start p1"),
+            "ANCLAV_OWNER=0123456789abcdef0123456789abcdef ANCLAV_USED_BEFORE=1 x start p1"
+        );
+        for bad in [
+            "",
+            "0123",
+            "0123456789ABCDEF0123456789ABCDEF",
+            "0123456789abcdef0123456789abcde;",
+        ] {
+            assert!(OwnerToken::try_from(bad.to_owned()).is_err(), "{bad}");
+        }
+        assert!(!format!("{token:?}").contains("0123"));
+        let made = OwnerToken::from_digest(&[0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef].repeat(4));
+        assert_eq!(made, token, "only its first 16 bytes, in hex");
     }
 
     #[test]

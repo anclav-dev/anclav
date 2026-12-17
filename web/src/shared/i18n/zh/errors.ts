@@ -27,8 +27,9 @@ export const zhErrors: Record<string, string> = {
   'The machine is stopped: start it first.': '虚拟机已停止：请先启动。',
   'The machine did not answer in time.': '虚拟机响应超时。',
   'The machine is already starting or stopping.': '虚拟机正在启动或停止中。',
-  'The machine was started by an older version of anclav: restart it.':
-    '此虚拟机由旧版 anclav 启动：请重启虚拟机。',
+  'The machine takes this change only when it starts again. Nothing was changed.': '虚拟机只有在重新启动时才会应用此更改。未做任何更改。',
+  'The machine was started by an older version of anclav: it can do this once it starts again (on a server, once its server part is updated in Settings → Servers).':
+    '该虚拟机由旧版 anclav 启动：重新启动后即可执行此操作（在服务器上，需先在 设置 → 服务器 中更新其服务器组件）。',
   'The browser is not installed in this profile: install it in its Browser tab.':
     '此配置尚未安装浏览器：请在“浏览器”标签页中安装。',
   'The machine started without the browser: restart it to use the browser.':
@@ -40,6 +41,14 @@ export const zhErrors: Record<string, string> = {
   'The machine did not start.': '虚拟机未能启动。',
   'The last sync of {projects} did not finish: its newest changes are only on the machine’s disk. Start and stop the machine to sync them.':
     '{projects} 的上次同步未完成：最新更改仅保存在虚拟机磁盘中。请启动后再停止虚拟机以完成同步。',
+  'anclav cannot tell whether this profile’s last project sync finished: its disk is encrypted and locked. Start the machine and stop it to sync, then delete it. To delete it anyway, run «anclav rm {id} --force» in a terminal: changes not yet synced to this computer are lost.':
+    'anclav 无法确定此配置的上次项目同步是否完成：其磁盘已加密并锁定。请启动并停止虚拟机以完成同步，然后再删除。如仍要删除，请在终端运行「anclav rm {id} --force」：尚未同步到本机的更改将会丢失。',
+  'This data was changed by a newer anclav (data format {format}; this one knows up to {own}), so nothing was changed. Update anclav. To go back to this version on purpose, run «anclav doctor --downgrade-data» in a terminal: what only the newer version knows is then lost.':
+    '这些数据已被更新版本的 anclav 修改（数据格式 {format}；此版本最高支持 {own}），因此未做任何更改。请更新 anclav。如需有意退回此版本，请在终端运行「anclav doctor --downgrade-data」：仅新版本知道的内容将会丢失。',
+  'anclav cannot read its settings file ({file}), so machines are not started and their routes are not checked. Fix the file (a copy is kept beside it), or update anclav if a newer version wrote it. Removing it instead turns the global entry hop and every other setting back to the defaults.':
+    'anclav 无法读取其设置文件（{file}），因此不会启动虚拟机，也不会检查其路由。请修复该文件（旁边保留了一份副本），或在由更新版本写入时更新 anclav。若改为删除该文件，全局入口节点及其他所有设置都会恢复为默认值。',
+  'Another anclav is moving your secrets or changing how they are kept. Try again when it finishes.':
+    '另一个 anclav 进程正在移动您的密钥或更改其保存方式。请在其完成后重试。',
   'Some profile folders cannot be read ({folders}), so nothing was removed.':
     '部分配置文件夹无法读取（{folders}），因此未删除任何内容。',
   'There is no project «{name}» any more.': '项目“{name}”已不存在。',
@@ -123,6 +132,36 @@ export const zhErrors: Record<string, string> = {
   'The sync cannot reach the machine; it tries again.': '同步服务无法连接虚拟机，正在重试。',
   'The sync with the machine broke off; it tries again.': '与虚拟机的同步连接已断开，正在重试。',
   'The sync stopped working. Restart the machine.': '同步服务已停止工作。请重启虚拟机。',
+  'The project folder on this computer is missing or empty: nothing is synced, and nothing in the machine is deleted, until it is back.':
+    '此电脑上的项目文件夹不存在或为空：在它恢复之前不会同步任何内容，也不会删除虚拟机中的任何内容。',
+  'Another folder, without most of the project’s files, is where the project folder was on this computer: nothing is synced, and nothing in the machine is deleted, until the project folder is back.':
+    '此电脑上项目文件夹原来的位置现在是另一个文件夹，其中没有项目的大部分文件：在项目文件夹恢复之前不会同步任何内容，也不会删除虚拟机中的任何内容。',
+  '«{path}» from this computer is not in the machine yet, so the git objects it replaces are kept there until it is.':
+    '来自此电脑的 «{path}» 尚未进入虚拟机，因此它所替代的 git 对象会保留在虚拟机中，直到它到达。',
+  '«{path}» from the machine is not on this computer yet, so the git objects it replaces are kept here until it is.':
+    '来自虚拟机的 «{path}» 尚未到达此电脑，因此它所替代的 git 对象会保留在此电脑上，直到它到达。',
+  '{n} file deleted on this computer is not deleted in the machine yet: so much at once may be a folder not fully there. If it stays deleted for 10 minutes, the machine follows.|{n} files deleted on this computer are not deleted in the machine yet: so many at once may be a folder not fully there. If they stay deleted for 10 minutes, the machine follows.':
+    '在此电脑上删除的 {n} 个文件尚未在虚拟机中删除：一次删除这么多，可能是文件夹没有完整显示。如果 10 分钟后仍是删除状态，虚拟机也会删除。',
+  '{n} file the machine deleted is not deleted on this computer yet: so much at once may be a project being cloned again. If it stays deleted for 10 minutes, this computer follows, keeping a copy in the project’s recovery folder.|{n} files the machine deleted are not deleted on this computer yet: so many at once may be a project being cloned again. If they stay deleted for 10 minutes, this computer follows, keeping copies in the project’s recovery folder.':
+    '虚拟机删除的 {n} 个文件尚未在此电脑上删除：一次删除这么多，可能是项目正在重新克隆。如果 10 分钟后仍是删除状态，此电脑也会删除，并在项目的恢复文件夹中保留副本。',
+  '«{path}» could not be synced: the machine’s disk is full. It is tried again later.':
+    '«{path}» 无法同步：虚拟机磁盘已满。稍后会重试。',
+  '«{path}» could not be synced: this computer’s disk is full. It is tried again later.':
+    '«{path}» 无法同步：此电脑磁盘已满。稍后会重试。',
+  '«{path}» could not be synced: its name is too long for the machine. Rename it on this computer.':
+    '«{path}» 无法同步：名称对虚拟机来说过长。请在此电脑上重命名。',
+  '«{path}» could not be synced: its name is too long for this computer. Rename it in the machine.':
+    '«{path}» 无法同步：名称对此电脑来说过长。请在虚拟机中重命名。',
+  '«{path}» could not be synced: the machine may not write there.':
+    '«{path}» 无法同步：虚拟机无权写入该位置。',
+  '«{path}» could not be synced: this computer does not allow writing there.':
+    '«{path}» 无法同步：此电脑不允许写入该位置。',
+  '«{path}» was not deleted or replaced on this computer: the copies kept of what the machine changed in the last day are full. Look at them in the project’s recovery folder.':
+    '«{path}» 未在此电脑上删除或替换：为虚拟机最近一天所做更改保留的副本已满。请在项目的恢复文件夹中查看它们。',
+  '«{path}» was not deleted or replaced on this computer: it is larger than the copies kept of what the machine changes may be, so it could not be kept. If that is what you meant, delete or replace it on this computer yourself.':
+    '«{path}» 未在此电脑上删除或替换：它比为虚拟机所做更改保留的副本所能占用的空间还大，因此无法保留。如果这正是你的本意，请自己在此电脑上删除或替换它。',
+  '«{path}» could not be synced; it is tried again later.':
+    '«{path}» 无法同步；稍后会重试。',
   'Your account on this computer could not be read, so nothing is synced.':
     '无法读取你在此电脑上的用户信息，因此未进行同步。',
   'A name is 1–32 lower-case letters, digits and «-», starting with a letter.':
@@ -167,9 +206,9 @@ export const zhErrors: Record<string, string> = {
   'You can keep at most {max} templates.': '最多可保留 {max} 个模板。',
   'The pinned IP must be a valid IPv4 or IPv6 address.': '锁定的 IP 须为有效的 IPv4 或 IPv6 地址。',
   'The pinned country must be a two-letter country code.': '锁定的国家/地区须为两位字母代码。',
-  'The host build trust digest must be 64 lowercase hexadecimal characters.': '宿主构建信任摘要必须为 64 位小写十六进制字符。',
+  'The computer bridge trust digest must be 64 lowercase hexadecimal characters.': '本机桥接信任摘要必须为 64 位小写十六进制字符。',
   'Build scripts changed since the last scan. Review the updated scripts and approve again.': '自上次扫描以来构建脚本已更改。请检查更新后的脚本并重新批准。',
-  'The build tool «{tool}» is not supported.': '不支持构建工具 «{tool}»。',
+  '«{tool}» is not a program name.': '«{tool}» 不是程序名称。',
   'The target address must be an http or https address.': '目标地址必须为 http 或 https 地址。',
   'Too many cookies in the session transfer.': '会话传输中的 Cookie 数量过多。',
   'The session transfer payload is too large.': '会话传输的数据量过大。',
@@ -198,12 +237,12 @@ export const zhErrors: Record<string, string> = {
     '无法在“{name}”上创建 anclav 用户。',
   'The project contains a symlink pointing outside the project folder. Remove or replace it, then try again.':
     '项目包含指向项目文件夹外部的符号链接。请移除或替换它，然后重试。',
-  'The project contains a hard-linked file, which cannot be approved for host builds. Replace it with a regular copy, then try again.':
-    '项目包含硬链接文件，无法批准用于本机构建。请替换为普通文件副本后重试。',
+  'The project contains a hard-linked file, which cannot be approved for the computer bridge. Replace it with a regular copy, then try again.':
+    '项目包含硬链接文件，无法批准用于本机桥接。请替换为普通文件副本后重试。',
   'The project contains a special file such as a socket or device node. Remove it from the project folder, then try again.':
     '项目包含套接字或设备节点等特殊文件。请将其从项目文件夹中移除后重试。',
-  'The project folder path is not valid for host builds. Re-add the project folder and try again.':
-    '项目文件夹路径无法用于本机构建。请重新添加项目文件夹后重试。',
+  'The project folder path is not valid for the computer bridge. Re-add the project folder and try again.':
+    '项目文件夹路径无法用于本机桥接。请重新添加项目文件夹后重试。',
   'The project’s build scripts could not be read. Check that the project folder exists and is accessible, then try again.':
     '无法读取项目的构建脚本。请确认项目文件夹存在且可访问，然后重试。',
   'This external app is not supported.': '不支持此外部应用。',
@@ -211,6 +250,12 @@ export const zhErrors: Record<string, string> = {
   'The folder path inside the machine is not valid.': '虚拟机内的文件夹路径无效。',
   'Move anclav.app to Applications before connecting external apps over SSH.':
     '通过 SSH 连接外部应用前，请先将 anclav.app 移动到「应用程序」文件夹。',
+  'Move the anclav AppImage to a folder of your own before connecting other apps.':
+    '连接其他应用前，请将 anclav AppImage 移到你自己的文件夹。',
+  'Start anclav from its AppImage file before connecting other apps.':
+    '连接其他应用前，请从 AppImage 文件启动 anclav。',
+  'anclav could not write its launcher in its data folder. Make sure the folder can be written, then restart anclav.':
+    'anclav 无法在其数据文件夹中写入启动器。请确认该文件夹可写，然后重启 anclav。',
   'Could not open {name}.': '无法打开 {name}。',
   'Could not open the external app.': '无法打开外部应用。',
   'A Hardware ID is a 32-bit hex value whose architecture digit is f, such as 0x413fd0c1.': '硬件 ID 是一个架构位为 f 的 32 位十六进制值，例如 0x413fd0c1。',
@@ -219,9 +264,10 @@ export const zhErrors: Record<string, string> = {
   'This machine’s VM runtime has no Browser component: import the new VM runtime in Settings → Machines, then restart the machine.': '此机器的 VM 运行时不含浏览器组件：请在设置 → 机器中导入新的 VM 运行时，然后重启机器。',
   'The downloaded VM runtime failed its check and was not used. Try again later.': '下载的 VM 运行时未通过校验，未被使用。请稍后重试。',
   'Not enough free disk space for the VM runtime: {need} needed, {free} free.': '磁盘可用空间不足以存放 VM 运行时：需要 {need}，可用 {free}。',
-  'Isolated Browser releases could not be found on GitHub.': '在 GitHub 上找不到隔离浏览器的发布版本。',
-  'The Isolated Browser download exceeded the allowed size limit.': '隔离浏览器下载超出了允许的大小限制。',
-  'The downloaded Isolated Browser package failed its checksum check and was not used.': '下载的隔离浏览器安装包未通过校验和验证，未被使用。',
-  'The downloaded Isolated Browser file is not a valid archive.': '下载的隔离浏览器文件不是有效的压缩包。',
+  'Browser releases could not be found on GitHub.': '在 GitHub 上找不到浏览器的发布版本。',
+  'The browser download exceeded the allowed size limit.': '浏览器下载超出了允许的大小限制。',
+  'The downloaded browser package failed its checksum check and was not used.': '下载的浏览器安装包未通过校验和验证，未被使用。',
+  'The downloaded browser file is not a valid archive.': '下载的浏览器文件不是有效的压缩包。',
   'This name belongs to a provider or an AI agent: choose another.': '此名称已被提供商或 AI 代理占用：请选择其他名称。',
+  '{folder} holds files already: choose another place.': '{folder} 中已有文件：请选择其他位置。',
 }

@@ -9,6 +9,7 @@ pub(crate) fn release(artifacts: Vec<Artifact>) -> Release {
         format: FORMAT,
         image: "debian-13-20261210t071538z".into(),
         guest_protocol: 7,
+        arch: None,
         artifacts,
     }
 }
@@ -123,6 +124,33 @@ fn a_signed_release_with_unsafe_names_or_another_format_is_still_refused() {
     let mut outside = release(vec![good]);
     outside.image = "../profiles".into();
     assert!(check(&outside).is_err());
+}
+
+#[test]
+fn a_release_signed_for_another_architecture_is_refused_one_without_is_taken() {
+    let (key, _) = SigningKey::generate().unwrap();
+    let mut r = release(vec![artifact("vmlinuz", b"kernel", Packing::None)]);
+    // Published before the field existed: its exact bytes still verify.
+    let bytes = r.to_bytes().unwrap();
+    assert!(!String::from_utf8_lossy(&bytes).contains("arch"));
+    let old = key.public_key().verify(&bytes, &key.sign(&bytes)).unwrap();
+    assert!(old.check_arch("x86_64").is_ok() && old.check_arch("aarch64").is_ok());
+
+    r.arch = Some("aarch64".into());
+    let bytes = r.to_bytes().unwrap();
+    let signed = key.public_key().verify(&bytes, &key.sign(&bytes)).unwrap();
+    assert!(signed.check_arch("aarch64").is_ok());
+    assert!(matches!(
+        signed.check_arch("x86_64"),
+        Err(ReleaseError::Malformed(_))
+    ));
+
+    r.arch = Some("riscv64".into());
+    let bytes = r.to_bytes().unwrap();
+    assert!(matches!(
+        key.public_key().verify(&bytes, &key.sign(&bytes)),
+        Err(ReleaseError::Malformed(_))
+    ));
 }
 
 #[test]

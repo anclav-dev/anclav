@@ -6,7 +6,7 @@ import {
   AlertsSection, ChipsSection, EmptyAndToastSection, FactsSection, PopupsSection, RailSection, TableSection,
 } from './FeedbackSections'
 import { ChecksSection, ChoicesSection, SettingsLayoutSection, TextareaSection } from './FormSections'
-import { DialogSection, MenuSection } from './OverlaySections'
+import { DialogSection, HeaderControlsSection, MenuSection } from './OverlaySections'
 
 export function ComponentsPage() {
   return (
@@ -34,6 +34,7 @@ export function ComponentsPage() {
       <FactsSection />
       <TableSection />
       <DialogSection />
+      <HeaderControlsSection />
       <MenuSection />
       <PopupsSection />
       <RailSection />

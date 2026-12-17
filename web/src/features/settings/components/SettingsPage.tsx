@@ -12,7 +12,7 @@ import { hasSpotlightFor, requestSpotlight, type SpotlightTarget } from '~/share
 import { useLoad } from '~/shared/lib/use-load'
 import { InlineButton } from '~/shared/ui/button'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '~/shared/ui/collapsible'
-import { Skeleton } from '~/shared/ui/skeleton'
+import { SettingsGroupSkeleton } from '~/shared/ui/skeleton'
 import { Spotlight } from '~/shared/ui/spotlight'
 
 import { hashOfSection, sectionFromHash, type SettingsSectionId } from '../model'
@@ -147,6 +147,8 @@ function SettingsSectionContent({
             onNavigateSection={(nextSection, target) => onNavigateSection(nextSection, target)}
             onSettingsChange={onChange}
           />
+        ) : !error ? (
+          <SettingsGroupSkeleton rows={3} title description control="button" label={t('Loading the settings')} />
         ) : null}
       </>
     )
@@ -225,12 +227,7 @@ function SettingsLoadError({ message, onRetry }: { message: string; onRetry: () 
 }
 
 function SettingsLoadingCard() {
-  return (
-    <div className="flex flex-col gap-2.5" aria-busy="true" aria-label={t('Loading the settings')}>
-      <Skeleton className="ms-4 h-5 w-40" />
-      <Skeleton shape="card" className="h-56 w-full" />
-    </div>
-  )
+  return <SettingsGroupSkeleton rows={3} title description control="select" label={t('Loading the settings')} />
 }
 
 function MachinesSettingsSection({ value, onChange }: {

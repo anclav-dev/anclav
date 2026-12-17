@@ -18,10 +18,11 @@ import { Switch } from '~/shared/ui/switch'
 import { showToast } from '~/shared/ui/toast'
 import { showError } from '~/shared/ui/error-toast'
 
-import { bytesWord } from '~/shared/profile-words'
 import { ImageUpdateRow, useImageDownload } from '~/features/image'
 import { Mono } from './AppSections'
 import { BrowserUpdateRow } from './BrowserUpdateRow'
+import { TemporaryPlaceNote } from './TemporaryPlaceNote'
+import { MIB, sizeText } from '~/shared/format'
 
 const failed = (e: unknown) => showError(e)
 
@@ -67,7 +68,7 @@ export function ImageSettings({ value, currentBrowserVersion, old, onChange }: {
             control={<Mono>{value.id}</Mono>} />
           <SettingsRow title={t('Kernel')} icon={<MicrochipIcon />} control={<Mono>{value.kernel}</Mono>} />
           <SettingsRow title={t('Built')} icon={<CalendarClockIcon />}
-            control={<Mono>{t('{built} · {size} MB', { built: value.built, size: num(value.sizeMib) })}</Mono>} />
+            control={<Mono>{`${value.built} · ${sizeText(value.sizeMib * MIB)}`}</Mono>} />
           <OldImageRows value={old} onChange={onChange} />
         </>
       ) : (
@@ -115,8 +116,8 @@ function OldImageRows({ value, onChange }: { value: AppSettings['oldImages']; on
       .finally(() => setBusy(false))
   }
   const state = value.count > 0
-    ? `${num(value.count)} · ${bytesWord(value.bytes)}`
-    : freed !== null ? t('Freed {size}', { size: bytesWord(freed) }) : t('None')
+    ? `${num(value.count)} · ${sizeText(value.bytes)}`
+    : freed !== null ? t('Freed {size}', { size: sizeText(freed) }) : t('None')
   return (
     <>
       <SettingsRow title={t('Delete old images automatically')} icon={<Trash2Icon />}
@@ -146,11 +147,7 @@ export function SshSettings({ value, onChange }: { value: AppSettings['ssh']; on
         description={t('Adds anclav-<id> SSH hosts for Orca, T3 Code, OpenCode, and herdr. Stopped local machines wake automatically on connect.')}
         control={<Switch aria-label={t('Add Host entries')} checked={value.writeConfig} disabled={busy}
           onCheckedChange={v => toggle(Boolean(v))} />}>
-        {value.appTranslocated ? (
-          <p className="ps-6 pt-1 pb-2 text-xs text-warning-foreground">
-            {t('anclav.app is running from a temporary App Translocation path. Move anclav.app to /Applications so SSH and MCP paths stay valid.')}
-          </p>
-        ) : null}
+        <TemporaryPlaceNote ssh={value} />
         {value.writeConfig ? (
           <div className="ps-6 pt-1 pb-2">
             <CommandBlock command={value.includeLine} />

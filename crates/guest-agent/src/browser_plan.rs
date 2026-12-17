@@ -11,6 +11,9 @@ use std::path::Path;
 
 use anclav_domain::BrowserOs;
 
+use crate::browser_limits::{Laid, browser_places};
+use crate::browser_tab_host::tab_host;
+
 /// Where the shared layer is mounted, the browser's root is put together, and the
 /// screen's socket lives. Plain names.
 pub const LAYER_DIR: &str = "/run/browser/layer";
@@ -50,43 +53,6 @@ pub const FONTS_DIR: &str = "/usr/share/fonts";
 /// and as the browser's root sees it.
 pub const FONTS_CONF: &str = "/run/browser/view/fonts.conf";
 pub const FONTS_CONF_SEEN: &str = "/run/view/fonts.conf";
-/// Window manager config, in the screen's folder (memory, seen as `/run/view/openbox-rc.xml`).
-pub const OPENBOX_RC: &str = "/run/browser/view/openbox-rc.xml";
-/// Minimal window manager config: borderless maximized normal windows so the
-/// browser fills `Xvnc` edge-to-edge on every dynamic resize while keeping
-/// dialogs usable and `Alt+Tab` / `Alt+Shift+Tab` window switching active.
-pub const OPENBOX_RC_XML: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
-<openbox_config xmlns="http://openbox.org/3.4/rc">
-  <resistance><strength>0</strength><screen_edge_strength>0</screen_edge_strength></resistance>
-  <focus><focusNew>yes</focusNew><followMouse>no</followMouse></focus>
-  <placement><policy>Smart</policy><center>yes</center><monitor>Primary</monitor></placement>
-  <theme><keepBorder>no</keepBorder></theme>
-  <desktops><number>1</number><firstdesk>1</firstdesk><popupTime>0</popupTime></desktops>
-  <margins><top>0</top><bottom>0</bottom><left>0</left><right>0</right></margins>
-  <keyboard>
-    <keybind key="A-Tab">
-      <action name="NextWindow"><dialog>none</dialog><bar>no</bar>
-        <finalactions><action name="Focus"/><action name="Raise"/><action name="Unshade"/></finalactions>
-      </action>
-    </keybind>
-    <keybind key="A-S-Tab">
-      <action name="PreviousWindow"><dialog>none</dialog><bar>no</bar>
-        <finalactions><action name="Focus"/><action name="Raise"/><action name="Unshade"/></finalactions>
-      </action>
-    </keybind>
-  </keyboard>
-  <mouse>
-    <context name="Client">
-      <mousebind button="Left" action="Press"><action name="Focus"/><action name="Raise"/></mousebind>
-      <mousebind button="Middle" action="Press"><action name="Focus"/><action name="Raise"/></mousebind>
-      <mousebind button="Right" action="Press"><action name="Focus"/><action name="Raise"/></mousebind>
-    </context>
-  </mouse>
-  <applications>
-    <application type="normal"><decor>no</decor><maximized>yes</maximized></application>
-  </applications>
-</openbox_config>
-"#;
 /// Camoufox's fontconfig per system, its font groups and which systems read
 /// each (`groups.json`), in the layer.
 pub const FONTCONFIG_DIR: &str = "/opt/browser/fontconfig";
@@ -122,36 +88,37 @@ pub fn font_groups(groups_json: &str, os: BrowserOs) -> Option<Vec<String>> {
         .collect()
 }
 
-/// The browser's root as the scripts below make it, in their own mount
-/// namespace: the layer over the machine's root, read-only, with the machine's
-/// own `/proc`, `/sys`, `/dev`, `/tmp` and `/home`.
+/// The browser's root as the scripts below make it, in their own namespace: the
+/// layer over the machine's root, read-only, with a `/proc` of its PID namespace
+/// and the machine's `/sys` and `/dev` (`/tmp` and `/home` are each script's own).
 macro_rules! over_layer {
     () => {
         r#"mount -t overlay overlay -o "lowerdir=$layer:/" "$root"
 mount -t proc proc "$root/proc"
-for d in sys dev tmp home; do mount --rbind "/$d" "$root/$d"; done
+for d in sys dev; do mount --rbind "/$d" "$root/$d"; done
 "#
     };
 }
 
-/// Runs as root under `unshare --mount --propagation private`: the layer over the
-/// machine's root, read-only, with the machine's own `/proc`, `/sys`, `/dev`,
-/// `/tmp` and `/home`, and the screen's folder; then, as the user, a session bus
-/// of its own, the display server on a Unix socket only (no TCP, no X over TCP)
-/// and the browser; it prints [`READY_LINE`] once the browser takes pages from a
-/// second start (its remote is on the bus). When the browser ends, the display
-/// server and the bus watch go too. The persona's fonts (ADR 0013): its
-/// fontconfig file, and for Windows or macOS the disk of the person's fonts
-/// mounted read-only at [`FONTS_DIR`] of the root, seen by nothing else in the
-/// machine.
+/// Runs as root under `unshare` (`browser_limits::unshare_args`): the layer over
+/// the machine's root, read-only, with its `/proc`, the machine's `/sys`, `/dev`,
+/// what the browser sees of `/tmp` and the home and its limits (`browser_limits`),
+/// and the screen's folder; then, as the user, a session bus of its own, the
+/// display server on a Unix socket only (no TCP, no X over TCP) and the browser;
+/// it prints [`READY_LINE`] once the browser takes pages from a second start
+/// (its remote is on the bus). When the browser ends, the display server and the
+/// bus watch go too. The persona's fonts (ADR 0013): its fontconfig file, and
+/// for Windows or macOS the disk of the person's fonts mounted read-only at
+/// [`FONTS_DIR`] of the root, seen by nothing else in the machine.
 /// Arguments: layer, root, view folder, user, home, width, height, the
-/// browser's configuration, the fonts' disk, the fontconfig file, and an
-/// optional extracted browser override dir (each empty for none), then an
-/// optional page.
+/// browser's configuration, the fonts' disk, the fontconfig file, an optional
+/// extracted browser override dir, the agent's limits and the tab list's host
+/// (each empty for none), then an optional page.
 pub const SCRIPT: &str = concat!(
     r#"set -eu
 layer=$1 root=$2 view=$3 user=$4 home=$5 width=$6 height=$7 config=$8 fonts=$9 fontconf=${10} override_dir=${11}
-shift 11
+limits=${12} tabhost=${13}
+shift 13
 "#,
     over_layer!(),
     r#"mount -t tmpfs -o mode=0755 tmpfs "$root/run"
@@ -164,7 +131,10 @@ fi
 if [ -n "$fonts" ]; then
   mount -t iso9660 -o ro,nodev,nosuid,noexec "$fonts" "$root/usr/share/fonts"
 fi
-exec chroot "$root" setpriv --reuid="$user" --regid="$user" --init-groups --reset-env \
+"#,
+    browser_places!(),
+    tab_host!(),
+    r#"exec chroot "$root" setpriv --reuid="$user" --regid="$user" --init-groups --reset-env \
   env HOME="$home" USER="$user" PATH=/usr/bin:/bin DISPLAY=:1 GTK_OVERLAY_SCROLLING=1 CAMOU_CONFIG="$config" \
   ${fontconf:+"FONTCONFIG_FILE=$fontconf"} \
   dbus-run-session -- sh -c '
@@ -207,16 +177,17 @@ exec chroot "$root" setpriv --reuid="$user" --regid="$user" --init-groups --rese
 );
 
 /// Runs a command of the browser's root as the user, for work on the browser's
-/// data while it is closed (`sqlite3`, `rm`): under `unshare --mount
-/// --propagation private`, the root as [`SCRIPT`] makes it, with an empty
-/// `/run`. Arguments: layer, root, user, home, then the command.
+/// data while it is closed (`sqlite3`, `rm`): under `unshare --mount --propagation
+/// private`, the layer's root with an empty `/run`, the machine's `/tmp` and
+/// `/home`. Arguments: layer, root, user, home, then the command.
 pub const DATA_SCRIPT: &str = concat!(
     r#"set -eu
 layer=$1 root=$2 user=$3 home=$4
 shift 4
 "#,
     over_layer!(),
-    r#"mount -t tmpfs -o mode=0755 tmpfs "$root/run"
+    r#"for d in tmp home; do mount --rbind "/$d" "$root/$d"; done
+mount -t tmpfs -o mode=0755 tmpfs "$root/run"
 exec chroot "$root" setpriv --reuid="$user" --regid="$user" --init-groups --reset-env \
   env HOME="$home" USER="$user" PATH=/usr/bin:/bin "$@"
 "#
@@ -368,7 +339,7 @@ pub fn script_args(
     screen: (u16, u16),
     config: &str,
     fonts: &BrowserFonts,
-    override_dir: Option<&str>,
+    laid: Laid<'_>,
     url: Option<&str>,
 ) -> Vec<String> {
     let mut args = vec![
@@ -382,7 +353,9 @@ pub fn script_args(
         config.to_owned(),
         fonts.disk.clone().unwrap_or_default(),
         fonts.conf.clone().unwrap_or_default(),
-        override_dir.unwrap_or_default().to_owned(),
+        laid.update.unwrap_or_default().to_owned(),
+        laid.limits.unwrap_or_default().to_owned(),
+        laid.tab_host.unwrap_or_default().to_owned(),
     ];
     args.extend(url.map(str::to_owned));
     args

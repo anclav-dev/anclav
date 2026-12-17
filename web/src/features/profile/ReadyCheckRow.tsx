@@ -19,7 +19,8 @@ import { VisibleText } from '~/shared/ui/visible-text'
 
 import { reachHostName } from './network-views-model'
 import { reachOk, reachReason } from './reach-words'
-import { hasReadyDetails, readySummary, readyTone } from './ready-words'
+import { hasReadyDetails, readySummary, readyTone, readyToneHint } from './ready-words'
+import { Hint } from '~/shared/ui/hint'
 
 export function ReadyCheckRow({ profile, running, onNetwork }: {
   profile: ProfileDetail
@@ -89,17 +90,19 @@ export function ReadyCheckRow({ profile, running, onNetwork }: {
     <SummaryRow
       icon={<ShieldCheckIcon />}
       title={t('Ready check')}
-      dot={<Dot tone={readyTone(report, checking)} />}
+      dot={<Dot tone={readyTone(report, checking)} hint={readyToneHint(readyTone(report, checking))} />}
       summary={summary}
       after={networkIssue && !showDetails && openNetwork ? (
         <InlineButton onClick={openNetwork}>{t('Open Network')}</InlineButton>
       ) : null}
       hint={hint}
       control={
-        <Button size="xs" variant="outline" disabled={!running || checking} onClick={runCheck}>
-          {checking ? <Spinner /> : null}
-          {checking ? t('Checking…') : report ? t('Re-check') : t('Check')}
-        </Button>
+        <Hint wrap text={running ? t('Test that traffic leaves only through the exit, and agents\' sites answer') : t('Start the machine first')}>
+          <Button size="xs" variant="outline" disabled={!running || checking} onClick={runCheck}>
+            {checking ? <Spinner /> : null}
+            {checking ? t('Checking…') : report ? t('Re-check') : t('Check')}
+          </Button>
+        </Hint>
       }
     >
       {report && showDetails ? (

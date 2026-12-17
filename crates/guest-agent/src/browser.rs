@@ -20,11 +20,16 @@ use crate::system::account;
 use crate::work::Deadline;
 use crate::{browser_profile, browser_screen};
 
+#[path = "browser_guards.rs"]
+mod guards;
 #[path = "browser_pages.rs"]
 mod pages;
 #[path = "browser_run.rs"]
 mod run;
+#[path = "browser_tabs.rs"]
+mod tabs;
 pub use pages::ask_to_open;
+pub use tabs::TabsReport;
 
 /// A page handed to the running browser is there in well under this (seconds).
 const HAND_OVER_LIMIT: &str = "15";
@@ -55,8 +60,32 @@ struct Run {
     stopping: bool,
     /// It took no pages within [`START_LIMIT`] and was ended.
     timed_out: bool,
-    /// What it started with: its check page lays it beside what it shows.
+    /// What its window watcher last said of its screen.
+    screen: Screen,
+    started: Started,
+}
+
+/// A run's screen: with a dialog window open on it (or, limited, with the
+/// watcher of its windows ended, so none can be ruled out), an agent's input
+/// waits (ADR 0031 § 5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Screen {
+    Plain,
+    Dialog,
+}
+
+impl Screen {
+    const fn of(dialog: bool) -> Self {
+        if dialog { Self::Dialog } else { Self::Plain }
+    }
+}
+
+/// What a run started with.
+struct Started {
+    /// Its device: its check page lays it beside what it shows.
     config: String,
+    /// The limits for an agent's control (ADR 0031).
+    limited: bool,
 }
 
 /// The profile's browser and who runs it.
@@ -73,11 +102,14 @@ pub struct Browser {
     /// Pages programs in the machine asked for since it booted.
     opened: AtomicU32,
     report: Report,
+    /// Its open tabs to the host, when the host takes them.
+    tabs: Option<tabs::Relay>,
 }
 
 impl Browser {
-    /// Ready to start on request; serves its screen and the page requests from now.
-    pub fn new(user: &str, report: Report) -> Result<Arc<Self>> {
+    /// Ready to start on request; serves its screen, the page requests and,
+    /// when the host takes them (`tabs`), its tab list from now.
+    pub fn new(user: &str, report: Report, tabs: Option<TabsReport>) -> Result<Arc<Self>> {
         let (uid, gid, home) = account(user)?;
         if uid == 0 {
             bail!("the browser never runs as root");
@@ -92,9 +124,14 @@ impl Browser {
             runs: AtomicU32::new(0),
             opened: AtomicU32::new(0),
             report,
+            tabs: tabs.map(tabs::Relay::new),
         });
         browser_screen::serve()?;
         Arc::clone(&b).serve_requests()?;
+        // Optional: without it the browser runs, only its tabs go untold.
+        if let Err(e) = b.serve_tabs() {
+            eprintln!("guest-agent: no tab list: {e:#}");
+        }
         Ok(b)
     }
 
@@ -109,7 +146,7 @@ impl Browser {
         let Some(r) = run.as_mut() else { return };
         r.ready = true;
         for url in std::mem::take(&mut r.waiting) {
-            if let Err(e) = self.show(r.pid, url) {
+            if let Err(e) = self.show(r.pid, r.started.limited, url) {
                 eprintln!("guest-agent: open a page: {e:#}");
             }
         }
@@ -118,13 +155,45 @@ impl Browser {
         self.changed.notify_all();
         eprintln!("guest-agent: browser run {id}: takes pages");
         self.report_running(id);
+        self.tell_tabs();
     }
 
     fn report_running(&self, run: u32) {
+        let (limited, dialog) = self
+            .run()
+            .as_ref()
+            .filter(|r| r.id == run)
+            .map_or((false, false), |r| {
+                (r.started.limited, r.screen == Screen::Dialog)
+            });
         (self.report)(BrowserState::Running {
             opened: self.opened.load(Ordering::Relaxed),
             run,
+            limited,
+            dialog,
         });
+    }
+
+    /// Whether a dialog window is open on run `id`'s screen, told to the host
+    /// once it takes pages. Reported under the run's lock, so it never follows
+    /// the report of the run's end.
+    fn set_dialog(&self, id: u32, dialog: bool) {
+        let mut run = self.run();
+        let Some(r) = run.as_mut().filter(|r| r.id == id && !r.stopping) else {
+            return;
+        };
+        if r.screen == Screen::of(dialog) {
+            return;
+        }
+        r.screen = Screen::of(dialog);
+        if r.ready {
+            (self.report)(BrowserState::Running {
+                opened: self.opened.load(Ordering::Relaxed),
+                run: id,
+                limited: r.started.limited,
+                dialog,
+            });
+        }
     }
 
     /// Does what the host asked, on the browser's lane; what fails is reported

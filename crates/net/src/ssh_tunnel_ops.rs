@@ -1,58 +1,69 @@
-//! Low-level `SSH` tunnel filesystem staging, process teardown, orphan reaping,
-//! and `ssh-keyscan` host key probing helpers for [`super::SshTunnel`].
+//! Low-level `SSH` tunnel helpers for [`super::SshTunnel`]: its private directory,
+//! spawning `ssh`, waiting for its socket, and stopping it.
 
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsStr;
 use std::fs::{self, DirBuilder, OpenOptions, Permissions};
 use std::io::{self, Read, Write};
-use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, FileTypeExt as _, MetadataExt as _, OpenOptionsExt, PermissionsExt};
+use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
-use base64::Engine as _;
-use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD};
-use rustix::process::{Pid, Signal, kill_process};
-use sha2::{Digest as _, Sha256};
-use zeroize::Zeroizing;
+use rustix::process::{Pid, Signal, getuid, kill_process};
 
-use super::{ProbedHostKey, SshTunnelConfig, SshTunnelError, build_ssh_args, path_utf8, validate_host_port};
+use super::{SshTunnelConfig, SshTunnelError, build_ssh_args};
 
 const STARTUP_POLL: Duration = Duration::from_millis(40);
-const CONNECT_PROBE_TIMEOUT: Duration = Duration::from_millis(100);
 const SOCKS_GREET_TIMEOUT: Duration = Duration::from_millis(250);
 const STOP_GRACE: Duration = Duration::from_millis(500);
 const STOP_POLL: Duration = Duration::from_millis(25);
 const MAX_STDERR_BYTES: u64 = 4096;
-const PRIVATE_DIR: u32 = 0o700;
-const PRIVATE_FILE: u32 = 0o600;
-const FALLBACK_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
+pub(super) const PRIVATE_DIR: u32 = 0o700;
+pub(super) const PRIVATE_FILE: u32 = 0o600;
+/// Where a host program that is not installed is said to be missing from.
+const MISSING_DIR: &str = "/usr/bin";
+/// The longest socket path both systems take (`sun_path` is 104 bytes on macOS).
+const SOCKET_PATH_MAX: usize = 100;
 
 static SEQ: AtomicU64 = AtomicU64::new(0);
 
 pub(super) enum AttemptErr {
     Exited(String),
     TimedOut,
+    Cancelled,
     Io(io::Error),
 }
 
-fn sh_single_quote(s: &str) -> String {
-    format!("'{}'", s.replace('\'', r"'\''"))
-}
-
+/// The tunnel's private directory, `<base>/ssh-exit-<pid>-<n>`: short, since the
+/// tunnel's sockets live in it.
 pub(super) fn create_private_work_dir(base_dir: &Path) -> io::Result<PathBuf> {
     let seq = SEQ.fetch_add(1, Ordering::Relaxed);
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos());
-    let dir = base_dir.join(format!("ssh-exit-{}-{seq}-{nanos}", std::process::id()));
+    let dir = base_dir.join(format!(
+        "{}{}-{seq}",
+        super::reap::WORK_PREFIX,
+        std::process::id()
+    ));
     DirBuilder::new().mode(PRIVATE_DIR).create(&dir)?;
     fs::set_permissions(&dir, Permissions::from_mode(PRIVATE_DIR))?;
     Ok(dir)
 }
 
-fn write_new_file(path: &Path, data: &[u8], mode: u32) -> io::Result<()> {
+/// A socket path `ssh` takes as it is: short enough, and nothing it would read as
+/// a `host:port` separator or a `%` token.
+pub(super) fn socket_path(dir: &Path, name: &str) -> Result<PathBuf, SshTunnelError> {
+    let path = dir.join(name);
+    let text = super::path_utf8(&path)?;
+    if text.len() > SOCKET_PATH_MAX || text.contains([':', '%']) {
+        return Err(SshTunnelError::InvalidConfig(format!(
+            "the tunnel's socket path is not usable: {text}"
+        )));
+    }
+    Ok(path)
+}
+
+pub(super) fn write_new_file(path: &Path, data: &[u8], mode: u32) -> io::Result<()> {
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -70,31 +81,8 @@ fn write_new_file(path: &Path, data: &[u8], mode: u32) -> io::Result<()> {
     Ok(())
 }
 
-pub(super) fn stage_secrets(work_dir: &Path, cfg: &SshTunnelConfig) -> Result<(), SshTunnelError> {
-    let mut key = Zeroizing::new(cfg.private_key.as_str().to_owned());
-    if !key.ends_with('\n') {
-        key.push('\n');
-    }
-    write_new_file(&work_dir.join("id_key"), key.as_bytes(), PRIVATE_FILE)?;
-    let kh_data = format!("{}\n", cfg.known_hosts_line.trim());
-    write_new_file(&work_dir.join("known_hosts"), kh_data.as_bytes(), PRIVATE_FILE)?;
-    if let Some(pass) = &cfg.passphrase {
-        let pass_path = work_dir.join("pass");
-        let pass_utf8 = path_utf8(&pass_path)?;
-        write_new_file(&pass_path, pass.as_bytes(), PRIVATE_FILE)?;
-        let script = format!("#!/bin/sh\nexec cat {}\n", sh_single_quote(pass_utf8));
-        write_new_file(&work_dir.join("askpass"), script.as_bytes(), PRIVATE_DIR)?;
-    }
-    Ok(())
-}
-
-pub(super) fn unlink_secrets(work_dir: &Path) {
-    for name in ["id_key", "pass", "askpass"] {
-        let _ = fs::remove_file(work_dir.join(name));
-    }
-}
-
-pub(super) fn write_pid_file(path: &Path, pid: u32) -> io::Result<()> {
+/// Writes `pids` (`ssh`'s first) to `path` atomically, for the orphan reapers.
+pub(super) fn write_pid_file(path: &Path, pids: &[u32]) -> io::Result<()> {
     if let Ok(meta) = fs::symlink_metadata(path)
         && meta.file_type().is_symlink()
     {
@@ -107,7 +95,9 @@ pub(super) fn write_pid_file(path: &Path, pid: u32) -> io::Result<()> {
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(format!(".tmp.{}.{seq}", std::process::id()));
     let tmp_path = PathBuf::from(tmp);
-    write_new_file(&tmp_path, format!("{pid}\n").as_bytes(), PRIVATE_FILE)?;
+    let mut text = pids.iter().map(u32::to_string).collect::<Vec<_>>().join("\n");
+    text.push('\n');
+    write_new_file(&tmp_path, text.as_bytes(), PRIVATE_FILE)?;
     if let Err(e) = fs::rename(&tmp_path, path) {
         let _ = fs::remove_file(&tmp_path);
         return Err(e);
@@ -115,71 +105,80 @@ pub(super) fn write_pid_file(path: &Path, pid: u32) -> io::Result<()> {
     Ok(())
 }
 
-pub(super) fn reserve_ephemeral_port() -> Result<u16, SshTunnelError> {
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(SshTunnelError::BindPort)?;
-    let port = listener.local_addr().map_err(SshTunnelError::BindPort)?.port();
-    drop(listener);
-    Ok(port)
+/// `bin` with a cleared environment and a fixed `PATH`: as given when it is an
+/// absolute path, else the host's program of that name from absolute folders
+/// only (never from a folder the caller's `PATH` names relatively, A-05).
+pub(super) fn clean_command(bin: &OsStr) -> Command {
+    let named = Path::new(bin);
+    let program = if named.is_absolute() {
+        named.to_owned()
+    } else {
+        // Not installed: a path that fails to start, with the program's name in the error.
+        anclav_host_program::host_program(&bin.to_string_lossy())
+            .unwrap_or_else(|| Path::new(MISSING_DIR).join(named))
+    };
+    anclav_host_program::command_at(&program, &[])
 }
 
-pub(super) fn clean_command(bin: &OsStr) -> Command {
-    let mut cmd = Command::new(bin);
-    cmd.env_clear();
-    let path = std::env::var_os("PATH").unwrap_or_else(|| OsString::from(FALLBACK_PATH));
-    cmd.env("PATH", path);
-    cmd
+/// A new file for a child's stderr, replacing an old one of the same name.
+pub(super) fn stderr_file(path: &Path) -> io::Result<fs::File> {
+    let _ = fs::remove_file(path);
+    let file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(PRIVATE_FILE)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(path)?;
+    file.set_permissions(Permissions::from_mode(PRIVATE_FILE))?;
+    Ok(file)
+}
+
+/// Where `ssh` finds what it needs in the tunnel's directory.
+pub(super) struct Files<'a> {
+    pub socket: &'a Path,
+    pub public_key: &'a Path,
+    pub agent: &'a Path,
+    pub known_hosts: &'a Path,
 }
 
 pub(super) fn spawn_ssh(
     ssh_bin: &OsStr,
     cfg: &SshTunnelConfig,
-    local_port: u16,
-    work_dir: &Path,
+    files: &Files<'_>,
     stderr_path: &Path,
 ) -> Result<Child, SshTunnelError> {
-    let stderr_file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(PRIVATE_FILE)
-        .custom_flags(libc::O_NOFOLLOW)
-        .open(stderr_path)?;
-    stderr_file.set_permissions(Permissions::from_mode(PRIVATE_FILE))?;
-    let mut cmd = clean_command(ssh_bin);
-    if cfg.passphrase.is_some() {
-        cmd.env("SSH_ASKPASS", work_dir.join("askpass"))
-            .env("SSH_ASKPASS_REQUIRE", "force")
-            .env("DISPLAY", "none");
-    }
-    cmd.args(build_ssh_args(
-        cfg,
-        local_port,
-        &work_dir.join("id_key"),
-        &work_dir.join("known_hosts"),
-    ))
-    .stdin(Stdio::null())
-    .stdout(Stdio::null())
-    .stderr(Stdio::from(stderr_file))
-    .spawn()
-    .map_err(SshTunnelError::SpawnFailed)
+    let stderr = stderr_file(stderr_path)?;
+    clean_command(ssh_bin)
+        .args(build_ssh_args(cfg, files))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::from(stderr))
+        .spawn()
+        .map_err(SshTunnelError::SpawnFailed)
 }
 
+/// Waits until `ssh` listens on its socket, which it does only once logged in.
 pub(super) fn wait_for_ready(
     child: &mut Child,
-    local_port: u16,
+    socket: &Path,
     stderr_path: &Path,
     timeout: Duration,
+    cancelled: &dyn Fn() -> bool,
 ) -> Result<(), AttemptErr> {
-    let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, local_port));
     let deadline = Instant::now() + timeout;
     loop {
         if let Some(status) = child.try_wait().map_err(AttemptErr::Io)? {
             return Err(AttemptErr::Exited(read_stderr_summary(stderr_path, status)));
         }
-        if TcpStream::connect_timeout(&addr, CONNECT_PROBE_TIMEOUT).is_ok_and(socks5_greets) {
+        if socket_ready(socket) {
             if let Some(status) = child.try_wait().map_err(AttemptErr::Io)? {
                 return Err(AttemptErr::Exited(read_stderr_summary(stderr_path, status)));
             }
             return Ok(());
+        }
+        if cancelled() {
+            stop_child(child);
+            return Err(AttemptErr::Cancelled);
         }
         if Instant::now() >= deadline {
             stop_child(child);
@@ -189,9 +188,19 @@ pub(super) fn wait_for_ready(
     }
 }
 
-/// Whether the listener speaks `SOCKS5` with no authentication (what `ssh -D`
-/// answers), so a stranger that grabbed the port is never taken for the tunnel.
-fn socks5_greets(mut stream: TcpStream) -> bool {
+/// Whether `socket` is ours (a socket of this user that only it can open) and
+/// speaks `SOCKS5` with no authentication, as `ssh -D` does.
+pub(super) fn socket_ready(socket: &Path) -> bool {
+    let Ok(meta) = fs::symlink_metadata(socket) else {
+        return false;
+    };
+    meta.file_type().is_socket()
+        && meta.uid() == getuid().as_raw()
+        && meta.mode() & 0o777 == 0o600
+        && UnixStream::connect(socket).is_ok_and(socks5_greets)
+}
+
+fn socks5_greets(mut stream: UnixStream) -> bool {
     let _ = stream.set_read_timeout(Some(SOCKS_GREET_TIMEOUT));
     let _ = stream.set_write_timeout(Some(SOCKS_GREET_TIMEOUT));
     let mut reply = [0_u8; 2];
@@ -220,7 +229,7 @@ pub(super) fn stop_child(child: &mut Child) {
     let _ = child.wait();
 }
 
-fn sanitize_diagnostic(raw: &str) -> String {
+pub(super) fn sanitize_diagnostic(raw: &str) -> String {
     raw.lines()
         .filter_map(|line| {
             let clean: String = line.chars().filter(|c| !c.is_control() || *c == '\t').collect();
@@ -231,7 +240,7 @@ fn sanitize_diagnostic(raw: &str) -> String {
         .join("; ")
 }
 
-fn read_stderr_summary(path: &Path, status: ExitStatus) -> String {
+pub(super) fn read_stderr_summary(path: &Path, status: ExitStatus) -> String {
     let mut buf = Vec::new();
     if let Ok(file) = OpenOptions::new()
         .read(true)
@@ -242,100 +251,26 @@ fn read_stderr_summary(path: &Path, status: ExitStatus) -> String {
     }
     let text = sanitize_diagnostic(&String::from_utf8_lossy(&buf));
     if text.is_empty() {
-        format!("ssh exited with status {status}")
+        format!("exited with status {status}")
     } else {
         text
     }
 }
 
-pub(super) fn is_port_bind_race(detail: &str) -> bool {
-    let lower = detail.to_ascii_lowercase();
-    lower.contains("address already in use")
-        || lower.contains("could not request local forwarding")
-        || lower.contains("cannot listen to port")
-        || lower.contains("port forwarding failed")
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-fn key_type_rank(key_type: &str) -> Option<u8> {
-    match key_type {
-        "ssh-ed25519" => Some(0),
-        "ecdsa-sha2-nistp256" => Some(1),
-        "ecdsa-sha2-nistp384" => Some(2),
-        "ecdsa-sha2-nistp521" => Some(3),
-        "ssh-rsa" => Some(4),
-        _ => None,
-    }
-}
-
-pub(super) fn parse_keyscan_output(stdout: &str) -> Result<ProbedHostKey, SshTunnelError> {
-    let mut best: Option<(u8, ProbedHostKey)> = None;
-    for raw_line in stdout.lines() {
-        let line = raw_line.trim();
-        if line.is_empty() || line.starts_with('#') {
-            continue;
+    #[test]
+    fn host_programs_are_taken_from_absolute_folders_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let given = dir.path().join("ssh");
+        assert_eq!(clean_command(given.as_os_str()).get_program(), given.as_os_str());
+        for name in ["ssh", "ssh-keyscan", "ps"] {
+            let cmd = clean_command(OsStr::new(name));
+            assert!(Path::new(cmd.get_program()).is_absolute(), "{name}");
+            let envs: Vec<_> = cmd.get_envs().map(|(k, _)| k.to_owned()).collect();
+            assert_eq!(envs, ["PATH"], "nothing of the caller's environment");
         }
-        let mut parts = line.split_whitespace();
-        let (Some(_host), Some(key_type), Some(blob_b64)) = (parts.next(), parts.next(), parts.next()) else {
-            continue;
-        };
-        let Some(rank) = key_type_rank(key_type) else {
-            continue;
-        };
-        let Ok(decoded) = STANDARD.decode(blob_b64) else {
-            continue;
-        };
-        if decoded.is_empty() || best.as_ref().is_some_and(|(best_rank, _)| rank >= *best_rank) {
-            continue;
-        }
-        let digest = Sha256::digest(&decoded);
-        let fingerprint = format!("SHA256:{}", STANDARD_NO_PAD.encode(digest));
-        best = Some((
-            rank,
-            ProbedHostKey {
-                key_type: key_type.to_owned(),
-                host_key: format!("{key_type} {blob_b64}"),
-                fingerprint,
-            },
-        ));
     }
-    best.map(|(_, key)| key).ok_or_else(|| {
-        SshTunnelError::InvalidHostKey("no valid supported host key in ssh-keyscan output".to_owned())
-    })
-}
-
-/// Probes an `SSH` server's public host key via `ssh-keyscan` and computes its
-/// `OpenSSH` `SHA256:<base64>` fingerprint for explicit TOFU confirmation.
-pub fn probe_ssh_host_key(host: &str, port: u16) -> Result<ProbedHostKey, SshTunnelError> {
-    validate_host_port(host, port)?;
-    let out = clean_command(OsStr::new("ssh-keyscan"))
-        .args([
-            "-T",
-            "10",
-            "-p",
-            &port.to_string(),
-            "-t",
-            "ed25519,ecdsa,rsa",
-            "--",
-            host,
-        ])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .output()
-        .map_err(|e| SshTunnelError::KeyscanFailed(format!("failed to run ssh-keyscan: {e}")))?;
-    let stdout = String::from_utf8_lossy(&out.stdout);
-    let has_key_lines = stdout
-        .lines()
-        .map(str::trim)
-        .any(|l| !l.is_empty() && !l.starts_with('#'));
-    if has_key_lines {
-        return parse_keyscan_output(&stdout);
-    }
-    let stderr = sanitize_diagnostic(&String::from_utf8_lossy(&out.stderr));
-    let detail = if stderr.is_empty() {
-        "no host keys returned by ssh-keyscan".to_owned()
-    } else {
-        stderr
-    };
-    Err(SshTunnelError::KeyscanFailed(detail))
 }

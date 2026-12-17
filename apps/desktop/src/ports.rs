@@ -1,7 +1,5 @@
 //! Desktop IPC commands for the one-way host port bridge and pinned ports (ADR 0023).
 
-use std::process::Command;
-
 use anclav_app::RuntimeStatus;
 use anclav_domain::{PortStatus, Profile, merge_ports};
 use serde::Serialize;
@@ -59,14 +57,13 @@ pub fn localhost_url(host_port: u16) -> String {
 
 fn open_in_host_browser(host_port: u16) -> CommandResult<()> {
     let url = localhost_url(host_port);
-    #[cfg(target_os = "macos")]
-    let status = Command::new("/usr/bin/open").arg(&url).status()?;
-    #[cfg(not(target_os = "macos"))]
-    let status = Command::new("xdg-open").arg(&url).status()?;
-    if !status.success() {
-        return Err(CommandError::failed(format!("failed to open {url}")));
-    }
-    Ok(())
+    let mut open = crate::host_program::command(if cfg!(target_os = "macos") {
+        "/usr/bin/open"
+    } else {
+        "xdg-open"
+    });
+    open.arg(&url);
+    crate::host_program::launch(open, || CommandError::failed(format!("failed to open {url}")))
 }
 
 /// Opens a one-way `127.0.0.1` bridge to `guest_port` and returns the host port bound.

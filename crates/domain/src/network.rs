@@ -7,6 +7,7 @@ use std::str::FromStr;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::hex_util::strict_percent_decode;
 use crate::proxy::{Credentials, Proxy};
 use crate::ssh_exit::{SshExit, SshExitError};
 use crate::tor::{TorConfig, TorError};
@@ -63,24 +64,7 @@ pub enum Exit {
 
 /// `%XX` escapes in the user and password of a URL.
 pub(crate) fn percent_decode(s: &str) -> Result<String, ExitError> {
-    let mut out = Vec::with_capacity(s.len());
-    let mut bytes = s.bytes();
-    while let Some(b) = bytes.next() {
-        if b == b'%' {
-            let hex = [bytes.next(), bytes.next()];
-            let [Some(h), Some(l)] = hex else {
-                return Err(ExitError::Syntax);
-            };
-            let pair = std::str::from_utf8(&[h, l])
-                .ok()
-                .and_then(|p| u8::from_str_radix(p, 16).ok())
-                .ok_or(ExitError::Syntax)?;
-            out.push(pair);
-        } else {
-            out.push(b);
-        }
-    }
-    String::from_utf8(out).map_err(|_| ExitError::Syntax)
+    strict_percent_decode(s).map_err(|_| ExitError::Syntax)
 }
 
 fn parse_proxy(rest: &str, password: Option<&str>) -> Result<Proxy, ExitError> {
@@ -212,9 +196,13 @@ mod tests {
             "http://bad host:1",
             "socks5://user@h:1:2",
             "http://u:%zz@h:1",
+            "http://u:%+f@h:1",
+            "http://u:%+a@h:1",
+            "http://u:%2@h:1",
         ] {
             let err = bad.parse::<Exit>().unwrap_err();
             assert!(!err.to_string().contains("%zz"), "{bad}: {err}");
+            assert!(!err.to_string().contains("%+f"), "{bad}: {err}");
         }
     }
 

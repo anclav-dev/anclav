@@ -21,6 +21,7 @@ import { showToast } from '~/shared/ui/toast'
 import { VisibleText } from '~/shared/ui/visible-text'
 
 import { BrowserVaultAddForm } from './BrowserVaultAddForm'
+import { FullText, Hint } from '~/shared/ui/hint'
 
 const COPIED_FEEDBACK_MS = 1600
 
@@ -49,18 +50,19 @@ function VaultTotpBadge({
   const totp = useLiveTotp(profileId, entryId, updatedAtUnix)
   if (!totp) return null
   return (
+    <Hint wrap text={t('Copy this one-time code; the seconds show how long it stays valid')}>
     <Button
       size="micro"
       variant="outline"
       disabled={disabled}
       onClick={onCopy}
-      title={t('Copy TOTP')}
       className="font-mono tabular-nums"
     >
       {copied ? <CheckIcon aria-hidden /> : <ShieldCheckIcon aria-hidden />}
       <span>{formatTotpCode(totp.code)}</span>
       <span className="text-muted-foreground">{totp.remainingSecs}s</span>
     </Button>
+    </Hint>
   )
 }
 
@@ -90,17 +92,11 @@ function VaultEntryRow({
     <div className="flex flex-col gap-1.5 border-t border-border/60 px-3 py-2.5 first:border-t-0">
       <div className="flex items-start justify-between gap-2">
         <div className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate text-xs font-medium text-foreground">
-            <VisibleText text={entry.label} />
-          </span>
+          <FullText text={entry.label} className="text-xs font-medium text-foreground" />
           {entry.username ? (
-            <span className="truncate font-mono text-2xs text-muted-foreground">
-              <VisibleText text={entry.username} />
-            </span>
+            <FullText text={entry.username} className="font-mono text-2xs text-muted-foreground" />
           ) : entry.url ? (
-            <span className="truncate font-mono text-2xs text-muted-foreground">
-              <VisibleText text={entry.url} />
-            </span>
+            <FullText text={entry.url} className="font-mono text-2xs text-muted-foreground" />
           ) : null}
         </div>
         {entry.hasTotp ? (
@@ -118,8 +114,8 @@ function VaultEntryRow({
         <div className="flex flex-col gap-1">
           <div className="flex flex-wrap items-center gap-1">
             {fields.map(({ field, pasteLabel }) => (
+              <Hint wrap key={`paste:${field}`} text={t('Type it into the chosen field on the page, without the clipboard')}>
               <Button
-                key={`paste:${field}`}
                 size="micro"
                 variant="secondary"
                 disabled={busyKey !== null}
@@ -128,12 +124,14 @@ function VaultEntryRow({
                 {busyKey === keyOf(`paste:${field}`) ? <Spinner size="xs" /> : <ClipboardPasteIcon aria-hidden />}
                 {pasteLabel}
               </Button>
+              </Hint>
             ))}
           </div>
           <div className="flex flex-wrap items-center gap-1">
             {fields.map(({ field, copyLabel }) => (
+              <Hint wrap key={`copy:${field}`}
+                text={field === 'username' ? t('Copy to your clipboard') : t('Copy to your clipboard; it clears itself in 30 seconds')}>
               <Button
-                key={`copy:${field}`}
                 size="micro"
                 variant="outline"
                 disabled={busyKey !== null}
@@ -142,6 +140,7 @@ function VaultEntryRow({
                 {copiedKey === keyOf(field) ? <CheckIcon aria-hidden /> : <CopyIcon aria-hidden />}
                 {copyLabel}
               </Button>
+              </Hint>
             ))}
           </div>
         </div>
@@ -315,7 +314,7 @@ export function BrowserVaultPopover({
 
   return (
     <Popover open={open} onOpenChange={handleOpenChange}>
-      <PopoverTrigger render={<IconButton label={t('Vault')} aria-expanded={open} />}>
+      <PopoverTrigger render={<IconButton label={t('Vault')} hint={t('Saved logins and one-time codes of this profile')} aria-expanded={open} />}>
         <KeyRoundIcon aria-hidden />
       </PopoverTrigger>
       <PopoverPopup align="end" width="md" padding="none" finalFocus={false}>
@@ -323,7 +322,7 @@ export function BrowserVaultPopover({
           <div className="flex items-center justify-between gap-2 border-b border-border/60 px-3 py-2">
             <div className="flex items-center gap-1.5">
               {adding ? (
-                <IconButton label={t('Back')} onClick={() => setAdding(false)}>
+                <IconButton label={t('Back')} hint={t('Back to the list without saving')} onClick={() => setAdding(false)}>
                   <ArrowLeftIcon aria-hidden />
                 </IconButton>
               ) : null}
@@ -335,7 +334,7 @@ export function BrowserVaultPopover({
               ) : null}
             </div>
             {!adding ? (
-              <IconButton label={t('Add entry')} onClick={() => setAdding(true)}>
+              <IconButton label={t('Add entry')} hint={t('Save a new login for this profile')} onClick={() => setAdding(true)}>
                 <PlusIcon aria-hidden />
               </IconButton>
             ) : null}

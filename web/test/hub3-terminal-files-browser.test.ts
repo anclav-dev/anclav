@@ -349,7 +349,7 @@ describe('Hub Stage 3: Full FilesWorkspace & 100% BrowserWorkspace', () => {
     }
 
     renderUi(h(Harness))
-    const filesBtn = screen.getByRole('button', { name: 'Files' })
+    const filesBtn = screen.getByRole('button', { name: 'Explorer' })
     assert.equal(filesBtn.getAttribute('aria-pressed'), 'false')
     assert.ok(document.querySelector('[data-hub]'))
 
@@ -577,7 +577,7 @@ describe('Hub Stage 3: Live-preview polish (15 brand SVG icons, micro desktop bu
     api.usage = async () => ({
       app: { memory: 50_000_000 },
       total: { memory: 500_000_000 },
-      machines: { 'hub3-dev': { memory: 444_000_000, cpu: 3.4 } },
+      machines: { 'hub3-dev': { memory: 444 * 1024 ** 2, cpu: 3.4 } },
     })
     refreshProfiles()
 
@@ -640,7 +640,7 @@ describe('Hub Stage 3: Review regression guards', () => {
     }
     renderUi(h(Harness))
 
-    const treeToggle = screen.getByRole('button', { name: 'Files' })
+    const treeToggle = screen.getByRole('button', { name: 'Explorer' })
     const treeAside = document.querySelector('[data-files-tree-column]') as HTMLElement
     assert.equal(treeToggle.getAttribute('aria-expanded'), 'true')
 
@@ -678,7 +678,7 @@ describe('Hub Stage 3: Review regression guards', () => {
     assert.equal(isAccessibleSettingsView('host-build', pbNoProjects), false, 'Private Browser (0 projects) rejects host-build')
     assert.equal(isAccessibleSettingsView('ports', remoteProf), false, 'remote server rejects local ports')
     assert.equal(isAccessibleSettingsView('browser', dev), true)
-    assert.equal(isAccessibleSettingsView('host-build', dev), true)
+    assert.equal(isAccessibleSettingsView('host-build', dev), false, 'Computer bridge hidden in UI while redesigned')
 
     assert.equal(resolveConfigureView({ configuring: false, view: 'overview', surface: 'hub', profile: dev }), 'network')
     assert.equal(resolveConfigureView({ configuring: false, view: 'overview', surface: 'hub', lastSection: 'system', profile: dev }), 'system')
@@ -731,10 +731,10 @@ describe('Hub Stage 3: Review regression guards', () => {
 
     const { container } = renderUi(h(ConfigureHarness))
     // WorkspacePortsChip is rendered unconditionally on Control Hub too (`2 ports`).
-    const portsChip = await screen.findByRole('button', { name: 'Forwarded ports' })
+    const portsChip = await screen.findByRole('button', { name: /^Forwarded ports: / })
     assert.ok(portsChip.textContent?.includes('2 ports'))
 
-    const cfgBtn = screen.getByRole('button', { name: 'Configure' })
+    const cfgBtn = screen.getByRole('button', { name: 'Profile settings' })
     assert.equal(cfgBtn.getAttribute('aria-pressed'), 'false')
 
     // Control Hub -> Configure opens Full-Screen Network directly; clicking Configure again returns to Control Hub.
@@ -749,7 +749,7 @@ describe('Hub Stage 3: Review regression guards', () => {
     assert.equal(isProfileSettingsExpanded(dev.id), false)
 
     // From Files -> Configure returns to hub and opens Full-Screen Profile Settings directly.
-    await userClick(screen.getByRole('button', { name: 'Files' }))
+    await userClick(screen.getByRole('button', { name: 'Explorer' }))
     assert.equal(container.querySelector('[data-state]')?.getAttribute('data-state'), 'files:overview:drawer')
     await userClick(cfgBtn)
     assert.equal(container.querySelector('[data-state]')?.getAttribute('data-state'), 'hub:network:full')

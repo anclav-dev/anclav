@@ -3,6 +3,7 @@
    `one|other`, value `one|other`. Keep keys exactly as written in code;
    grouped by screen; the larger groups have files of their own in `es/`. */
 import { esBrowser } from './es/browser'
+import { esAccounts } from './es/accounts'
 import { esBundle } from './es/bundle'
 import { esDashboard } from './es/dashboard'
 import { esErrors } from './es/errors'
@@ -16,11 +17,14 @@ import { esProviders } from './es/providers'
 import { esResources } from './es/resources'
 import { esSecrets } from './es/secrets'
 import { esServers } from './es/servers'
+import { esServerPage } from './es/server-page'
 import { esSettings } from './es/settings'
 import { esTabs } from './es/tabs'
 import { esTerminal } from './es/terminal'
 import { esTransfer } from './es/transfer'
 import { esVault } from './es/vault'
+import { esBrowserBlock } from './es/browser-block'
+import { esHints } from './es/hints'
 
 export const es: Record<string, string> = {
   ...esProjects,
@@ -38,14 +42,17 @@ export const es: Record<string, string> = {
   ...esImage,
   ...esResources,
   ...esServers,
+  ...esServerPage,
   ...esSecrets,
   ...esSettings,
   ...esTransfer,
   ...esVault,
+  ...esBrowserBlock,
+  ...esHints,
+  ...esAccounts,
   // The shell: sidebar, menus, sections.
   'Sidebar': 'Barra lateral',
   'Sidebar width': 'Ancho de la barra lateral',
-  'Tools panel width': 'Ancho del panel de herramientas',
   'Menu': 'Menú',
   'Close the menu': 'Cerrar menú',
   'Sections': 'Secciones',
@@ -90,11 +97,8 @@ export const es: Record<string, string> = {
   'Stop': 'Detener',
   'Start': 'Iniciar',
   '{size} disk': 'disco de {size}',
+  '{size} on disk': '{size} en disco',
   'Own CPU': 'CPU propia',
-  '{n} GB': '{n} GB',
-  '{n} MB': '{n} MB',
-  '{n} KB': '{n} KB',
-  '{n} B': '{n} B',
   "this computer's name": 'el nombre de este equipo',
   "this computer's user": 'el usuario de este equipo',
   "this computer's home folder": 'la carpeta personal de este equipo',
@@ -115,7 +119,7 @@ export const es: Record<string, string> = {
   'IPv6 is on in the machine': 'IPv6 está activado en la máquina',
   'Changed since it started: stop and start to apply.': 'Modificado desde el arranque: detén e inicia para aplicar.',
   'Started by an older version of anclav.': 'Iniciada por una versión anterior de anclav.',
-  'A machine update is available: restart it.': 'Hay una actualización de la máquina disponible: reiníciala.',
+  'A machine update is available.': 'Hay una actualización de la máquina.',
   'Machine update available': 'Actualización de máquina disponible',
   'The browser is updated in the new image — restart the machine now?': 'El navegador está actualizado en la nueva imagen — ¿reiniciar la máquina ahora?',
   'The machine runs the image it started with: a restart brings the new one.': 'La máquina usa la imagen con la que arrancó: reiniciar aplicará la nueva.',
@@ -139,13 +143,8 @@ export const es: Record<string, string> = {
   'Password': 'Contraseña',
   'Show the password': 'Mostrar contraseña',
   'Hide the password': 'Ocultar contraseña',
-  'The line is read': 'Línea leída',
   'Paste a proxy line': 'Pegar una línea de proxy',
-  'For example: socks5://user:pass@1.2.3.4:1080 or 1.2.3.4:1080:user:pass':
-    'Por ejemplo: socks5://user:pass@1.2.3.4:1080 o 1.2.3.4:1080:user:pass',
   'Site names': 'Nombres de sitios',
-  'The proxy looks the sites up itself: your provider and this computer do not see where the machine goes.':
-    'El propio proxy resuelve los sitios: tu proveedor y este equipo no ven a dónde se conecta la máquina.',
   'This computer looks the sites up: faster, but its DNS sees the site names.':
     'Este equipo resuelve los sitios: es más rápido, pero su DNS ve los nombres de los sitios.',
   'By the proxy': 'Por el proxy',
@@ -183,7 +182,7 @@ export const es: Record<string, string> = {
   'Nothing leaves this machine until you pick an exit.': 'Nada sale de esta máquina hasta que elijas una salida.',
   "Sites see this computer's IP address and its provider.": 'Los sitios ven la dirección IP de este equipo y su proveedor.',
   'Device': 'Dispositivo',
-  'Host name': 'Nombre de host',
+  'Computer name': 'Nombre del equipo',
   'CPU': 'CPU',
   'Cores': 'Núcleos',
   'Memory': 'Memoria',
@@ -203,8 +202,8 @@ export const es: Record<string, string> = {
   'No such language': 'Ese idioma no existe',
   'Make a new device?': '¿Generar un nuevo dispositivo?',
   'Generate': 'Generar',
-  'Host name, user, CPU model, MAC, machine-id and serials change; the limits in Resources stay.':
-    'Cambian el nombre de host, usuario, modelo de CPU, MAC, machine-id y números de serie; se conservan los límites en Recursos.',
+  'Computer name, user, CPU model, MAC, machine-id and serials change; the limits in Resources stay.':
+    'Cambian el nombre del equipo, usuario, modelo de CPU, MAC, machine-id y números de serie; se conservan los límites en Recursos.',
   'It applies at the next start. Sites may take it for a new device and ask you to sign in again.':
     'Se aplicará en el próximo arranque. Los sitios pueden verlo como un dispositivo nuevo y pedirte iniciar sesión de nuevo.',
   '{n} core|{n} cores': '{n} núcleo|{n} núcleos',
@@ -245,7 +244,6 @@ export const es: Record<string, string> = {
   // Settings → Guest image, SSH.
   'Kernel': 'Kernel',
   'Built': 'Compilada',
-  '{built} · {size} MB': '{built} · {size} MB',
   'Import…': 'Importar…',
   'Add Host entries': 'Añadir entradas Host',
   'ssh config': 'ssh config',
@@ -358,13 +356,12 @@ export const es: Record<string, string> = {
   'ssh ended{code}': 'ssh finalizó{code}',
 
   // Settings wired to the core.
-  '{n} MB per machine': '{n} MB por máquina',
-  '{used} MB used': '{used} MB usados',
+  '{size} per machine': '{size} por máquina',
+  '{used} used': '{used} usados',
 
   // Examples in `shared/i18n`'s own description.
   '{n} file|{n} files': '{n} archivo|{n} archivos',
   'Save': 'Guardar',
-  '{n} files left': 'Quedan {n} archivos',
 
   // Diff viewer (ReviewDialog & Files).
   'Stacked': 'Apilado',
@@ -388,4 +385,5 @@ export const es: Record<string, string> = {
     'La contraseña se copia directamente desde el almacén de secretos y se borra del portapapeles tras 30 s.',
   'Checks': 'Comprobaciones',
   'Copied password · clears in 30s': 'Contraseña copiada · se borrará en 30 s',
+  '{n} files left': 'Quedan {n} archivos',
 }

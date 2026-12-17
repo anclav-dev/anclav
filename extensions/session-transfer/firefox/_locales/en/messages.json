@@ -20,6 +20,9 @@
   "statusReloadNeeded": {
     "message": "Reload needed"
   },
+  "statusUpdating": {
+    "message": "Updating..."
+  },
   "refreshButton": {
     "message": "Refresh"
   },
@@ -214,5 +217,8 @@
   },
   "errUnknownAction": {
     "message": "Unknown action."
+  },
+  "updatingExtension": {
+    "message": "Updating to the new version. Open anclav again in a moment."
   }
 }

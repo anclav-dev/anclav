@@ -2,7 +2,7 @@
 //! the device or the exit, new identifiers, delete. Each is a thin call into the
 //! same use cases the command line runs.
 
-use anclav_app::{ActivityLog, HostBuildTrustStore, RuntimeStatus, SaveProxyInput, ServerAutoStartStore};
+use anclav_app::{ActivityLog, AppError, ExitFor, HostBuildTrustStore, RuntimeStatus, ServerAutoStartStore};
 use anclav_domain::{
     Exit, HostBuildMode, Location, Profile, ProfileColor, ProfileIcon, ProfileId, ProxyKind, WireGuard,
 };
@@ -15,9 +15,10 @@ use crate::agent_ssh;
 use crate::core::Core;
 pub use crate::device_views::{DeviceChange, apply};
 use crate::dialogs;
-use crate::error::{CommandError, CommandResult};
+use crate::error::{Code, CommandError, CommandResult};
 use crate::exits::{ExitInput, exit_from_core};
 use crate::off_main;
+use crate::profile_library_exit::set_library_exit;
 use crate::profile_rows::Scope;
 use crate::views::{self, CpuModelOption, ProfileDetail, ProfileSummary, ResourcesView};
 
@@ -42,6 +43,7 @@ pub(crate) fn detail(shared: &Shared, profile: &Profile) -> CommandResult<Profil
         .and_then(|sid| core.servers().get(sid).ok())
         .map(|s| s.name.to_string());
     summary.last_used = core.logs.activity(&profile.id).ok().and_then(|a| a.last_used);
+    shared.machines.apply_stop_reason(core, &profile.id, &mut summary);
     Ok(ProfileDetail {
         summary,
         device: views::device(&profile.device),
@@ -51,7 +53,6 @@ pub(crate) fn detail(shared: &Shared, profile: &Profile) -> CommandResult<Profil
         exit_pin: profile.exit_pin.clone(),
         ssh_alias: anclav_ssh::ssh_alias(&profile.id),
         ssh_config_enabled: agent_ssh::is_enabled(core),
-        encrypted: profile.encrypted,
         host_build_enabled: profile.location.is_local() && profile.host_build_mode.is_enabled(),
         host_build_mode: if profile.location.is_local() {
             profile.host_build_mode
@@ -143,25 +144,28 @@ pub async fn set_profile_meta(
     .await
 }
 
-/// Clones a stopped local profile (APFS `CoW` or fresh encrypted container) with a fresh identity.
+/// Clones a stopped local profile (APFS `CoW` or fresh encrypted container) with a fresh identity;
+/// the harnesses' other accounts only with `accounts` (ADR 0037).
 #[tauri::command]
 pub async fn clone_profile(
     app: AppHandle,
     id: String,
     name: Option<String>,
+    accounts: bool,
 ) -> CommandResult<ProfileSummary> {
     off_main::run(app, move |app, shared| {
         let id = views::profile_id(&id)?;
         if shared.machines.doing(id.as_str()).is_some() {
-            return Err(CommandError::new(crate::error::Code::Busy));
+            return Err(CommandError::new(Code::Busy));
         }
         let src = shared.core.profile_service().get(&id)?;
         if src.encrypted {
             shared.core.prepare_secrets();
         }
-        let cloned = shared.core.profile_service().clone_local_profile(
+        let cloned = shared.core.profile_service().clone_with_accounts(
             &id,
             name.as_deref(),
+            accounts,
             &shared.core.runtime,
             &shared.core.disks,
             shared.core.local_crypt.as_ref(),
@@ -214,7 +218,7 @@ pub async fn encrypt_profile(app: AppHandle, id: String) -> CommandResult<Profil
     off_main::run(app, move |app, shared| {
         let id = views::profile_id(&id)?;
         if shared.machines.doing(id.as_str()).is_some() {
-            return Err(CommandError::new(crate::error::Code::Busy));
+            return Err(CommandError::new(Code::Busy));
         }
         shared.core.prepare_secrets();
         let outcome = shared.core.profile_service().encrypt_local_profile(
@@ -241,12 +245,9 @@ pub async fn encrypt_profile(app: AppHandle, id: String) -> CommandResult<Profil
 pub async fn new_device(app: AppHandle, id: String) -> CommandResult<ProfileDetail> {
     off_main::run(app, move |app, shared| {
         let profile = shared.core.profile(&id)?;
-        let device = profile.device.renewed(&mut rng());
-        let profile = shared
-            .core
-            .profile_service()
-            .update_device(&profile.id, device, &HostMarkers)?
-            .profile;
+        let service = shared.core.profile_service();
+        let device = service.renewed(&profile.device, &mut rng());
+        let profile = service.update_device(&profile.id, device, &HostMarkers)?.profile;
         changed(app, shared, &profile.id);
         detail(shared, &profile)
     })
@@ -257,6 +258,7 @@ pub async fn new_device(app: AppHandle, id: String) -> CommandResult<ProfileDeta
 pub async fn set_exit(app: AppHandle, id: String, exit: ExitInput) -> CommandResult<ProfileDetail> {
     off_main::run(app, move |app, shared| {
         shared.core.prepare_secrets();
+        let picked_key = exit.private_key_token.clone();
         let svc = shared.core.profile_service();
         let profile = shared.core.profile(&id)?;
         // The saved exit with its secrets: an empty password field keeps the saved one.
@@ -265,31 +267,23 @@ pub async fn set_exit(app: AppHandle, id: String, exit: ExitInput) -> CommandRes
         let saved = svc
             .exit_with(&profile, &shared.core.proxies)
             .unwrap_or(Exit::None);
-        let exit = exit_from_core(&shared.core, &exit, &saved)?;
+        let exit_for = if profile.location.is_local() {
+            ExitFor::ThisComputer
+        } else {
+            ExitFor::Server
+        };
+        let exit = exit_from_core(&shared.core, &exit, &saved, exit_for)?;
         let profile = match &exit {
-            Exit::Http(p) | Exit::Socks5(p) => {
-                let kind = if matches!(exit, Exit::Http(_)) {
-                    ProxyKind::Http
-                } else {
-                    ProxyKind::Socks5
-                };
-                let (saved_proxy, _) = shared.core.proxy_library().save_or_find(
-                    SaveProxyInput {
-                        name: None,
-                        kind,
-                        host: p.host().to_owned(),
-                        port: p.port(),
-                        user: p.auth().map(|c| c.user.clone()),
-                        password: p.auth().map(|c| c.password.clone()),
-                        names: p.names(),
-                        last_check: None,
-                    },
-                    &mut rng(),
-                )?;
-                svc.set_saved_exit(&profile.id, &saved_proxy.id, &shared.core.proxies)?
-            }
+            Exit::Http(p) => set_library_exit(&shared.core, &profile.id, ProxyKind::Http, p)?,
+            Exit::Socks5(p) => set_library_exit(&shared.core, &profile.id, ProxyKind::Socks5, p)?,
             _ => svc.set_exit(&profile.id, &exit)?,
         };
+        // The old exit's key line goes from its server; one out of reach keeps it.
+        let _ = shared.core.servers().retire_exit_key(&saved, &exit);
+        // A key picked from a file is kept in the exit now: drop the pick.
+        if let Some(token) = &picked_key {
+            crate::ssh_key_picks::forget(token);
+        }
         changed(app, shared, &profile.id);
         crate::events::exit_changed(app, &shared.core, &profile);
         crate::reach::refresh(app, &profile.id);
@@ -332,24 +326,44 @@ fn revoke_profile_host_build_trust(core: &Core, id: &ProfileId) -> CommandResult
 fn delete_profile_in_core(core: &Core, id: &str) -> CommandResult<(ProfileId, CommandResult<()>)> {
     core.prepare_secrets();
     let profile = core.profile(id)?;
-    core.profile_service().delete_with_crypt(
+    let deleted = core.profile_service().delete_with_crypt(
         &profile.id,
         &core.runtime,
         &core.disks,
         &core.keys,
         core.local_crypt.as_ref(),
         false,
-    )?;
+    );
+    if let Err(e) = deleted {
+        return Err(not_deleted(&profile, e));
+    }
     core.events.forget(&profile.id);
     let _ = core.server_autostart.forget_profile(&profile.id);
+    let _ = crate::terminal_script::Files::new(&core.layout.terminal_scripts(), profile.id.as_str()).remove();
     let trust_result = revoke_profile_host_build_trust(core, &profile.id);
     Ok((profile.id, trust_result))
+}
+
+/// A server profile its server could not delete says how to forget it here
+/// when the server is gone for good; any other failure is its own.
+fn not_deleted(profile: &Profile, e: AppError) -> CommandError {
+    let own = matches!(
+        e,
+        AppError::Running(_) | AppError::Unsynced(..) | AppError::Store(_) | AppError::NotFound(_)
+    );
+    if profile.location.is_local() || own {
+        return e.into();
+    }
+    CommandError::new(Code::ServerProfileNotDeleted)
+        .with("id", profile.id.as_str())
+        .detail(e)
 }
 
 #[tauri::command]
 pub async fn delete_profile(app: AppHandle, id: String) -> CommandResult<()> {
     off_main::run(app, move |app, shared| {
         let (profile_id, trust_result) = delete_profile_in_core(&shared.core, &id)?;
+        shared.machines.forget_auto_stopped(profile_id.as_str());
         crate::servers_autostart::forget_profile(app, &profile_id);
         changed(app, shared, &profile_id);
         trust_result
@@ -360,3 +374,7 @@ pub async fn delete_profile(app: AppHandle, id: String) -> CommandResult<()> {
 #[cfg(test)]
 #[path = "profiles_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "profiles_exit_tests.rs"]
+mod exit_tests;

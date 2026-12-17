@@ -64,10 +64,6 @@ export const ruNetwork: Record<string, string> = {
   'The exit does not let it reach {host}: the agent cannot work': 'Выход не пускает к {host} — агент не сможет работать',
   // Shared proxy library, quick-paste bar, and bulk import.
   'Proxies': 'Прокси',
-  'Quick proxy': 'Быстрый прокси',
-  'Paste a proxy or pick from saved…': 'Вставьте прокси или выберите из сохранённых…',
-  'Paste one line to apply immediately, paste a list to bulk import, or pick a saved proxy.':
-    'Вставьте одну строку для немедленного применения, список — для массового импорта, или выберите сохранённый.',
   'Proxy saved': 'Прокси сохранён',
   'No saved proxies yet': 'Сохранённых прокси пока нет',
   'No matching saved proxies': 'Подходящих сохранённых прокси нет',
@@ -117,7 +113,6 @@ export const ruNetwork: Record<string, string> = {
   'Entry hop': 'Входной узел',
   'Loading entry hop': 'Загружаю входной узел',
   'Entry type': 'Тип входного узла',
-  'Entry address': 'Адрес входного прокси',
   'Inherit default': 'По умолчанию',
   'Choose .conf…': 'Выбрать .conf…',
   'SSH server': 'SSH-сервер',
@@ -136,6 +131,8 @@ export const ruNetwork: Record<string, string> = {
     'Направляет подключение каждого профиля к прокси через входной узел, чтобы провайдер прокси не видел ваш реальный IP. При обрыве входного узла трафик блокируется.',
   'Entry hops apply to HTTP and SOCKS5 proxy exits; a WireGuard exit cannot be chained over a TCP entry hop.':
     'Входной узел работает с HTTP- и SOCKS5-прокси; выход WireGuard нельзя пустить поверх TCP-входа.',
+  'The default entry hop applies only to profiles on this computer; this profile connects from its server. Choose Custom to give it an entry hop of its own.':
+    'Входной узел по умолчанию действует только для профилей на этом компьютере; этот профиль подключается со своего сервера. Выберите «Свои настройки», чтобы задать ему собственный входной узел.',
   'Your proxy provider will not see your real IP when an entry hop is active. Current default: {current}.':
     'Провайдер прокси не увидит ваш реальный IP при активном входном узле. Сейчас по умолчанию: {current}.',
   'Routes this profile’s proxy connection through a first hop so the proxy provider does not see your real IP. Applies on the next start.':
@@ -151,6 +148,7 @@ export const ruNetwork: Record<string, string> = {
     'Приостанавливает сеть, если IP или страна выхода неожиданно изменились.',
   'Exit changed — network paused': 'Выход изменился — сеть приостановлена',
   'Verifying pinned exit': 'Проверка привязки выхода',
+  'Finding the exit’s address': 'Определяется адрес выхода',
   'Exit IP changed — network paused': 'IP выхода изменился — сеть приостановлена',
   'Exit country changed — network paused': 'Страна выхода изменилась — сеть приостановлена',
   'Accept new exit': 'Принять новый выход',
@@ -216,7 +214,6 @@ export const ruNetwork: Record<string, string> = {
   'Blocked {host}': 'Заблокирован {host}',
   'Unblocked {host}': 'Разблокирован {host}',
   'Forwarded ports': 'Проброшенные порты',
-  'Copy URL': 'Копировать URL',
   '{n} port|{n} ports': '{n} порт|{n} порта|{n} портов',
   'Remove failed ({n})': 'Удалить нерабочие ({n})',
   'Removed {n} failed proxy|Removed {n} failed proxies': 'Удалён {n} нерабочий прокси|Удалено {n} нерабочих прокси|Удалено {n} нерабочих прокси',
@@ -274,8 +271,6 @@ export const ruNetwork: Record<string, string> = {
   'Run check': 'Запустить проверку',
   // Native SSH Proxy exit (ADR 0034).
   'SSH Proxy': 'SSH-прокси',
-  'Local proxies on 127.0.0.1 (for example, ssh -D or a local proxy client) are also supported.':
-    'Также поддерживаются локальные прокси на 127.0.0.1 (например, ssh -D или локальный прокси-клиент).',
   'Traffic tunnels through an SSH server using an isolated local SOCKS5 forward.':
     'Трафик идёт через SSH-сервер по изолированному локальному SOCKS5-туннелю.',
   'Entry hops apply to HTTP and SOCKS5 proxy exits; an SSH Proxy exit connects through its SSH server directly.':
@@ -291,9 +286,10 @@ export const ruNetwork: Record<string, string> = {
     'Подставит хост, пользователя и ключ хоста; приватный ключ сервера останется внутри anclav.',
   'Private key': 'Приватный ключ',
   'Load from file': 'Загрузить из файла',
-  'Using key from {server} ({source})': 'Используется ключ сервера {server} ({source})',
-  'Using key from saved server (paste to replace)': 'Используется ключ сохранённого сервера (вставьте, чтобы заменить)',
+  'A new key for tunnels only will be allowed on {server}': 'На {server} будет разрешён новый ключ только для туннелей',
+  'A key for tunnels only is made on save (paste to replace)': 'Ключ только для туннелей создаётся при сохранении (вставьте, чтобы заменить)',
   'Saved key kept (paste to replace)': 'Сохранённый ключ остаётся (вставьте, чтобы заменить)',
+  'Key loaded from {file} (paste to replace)': 'Ключ загружен из {file} (вставьте, чтобы заменить)',
   'Passphrase (optional)': 'Пароль ключа (необязательно)',
   'Saved passphrase kept': 'Сохранённый пароль ключа остаётся',
   'Saved passphrase will be cleared on save.': 'Сохранённый пароль ключа будет удалён при сохранении.',
@@ -327,5 +323,24 @@ export const ruNetwork: Record<string, string> = {
   'The SSH address format is not valid.': 'Некорректный формат адреса SSH.',
   'Could not fetch the SSH host key from this server. Check the host, port, and network.':
     'Не удалось получить ключ хоста с этого SSH-сервера. Проверьте хост, порт и сеть.',
+  'The key file you picked is no longer kept. Load it from the file again.': 'Выбранный файл ключа больше не хранится. Загрузите его из файла ещё раз.',
   'The SSH Proxy configuration is not valid.': 'Настройки SSH-прокси некорректны.',
+  'Tor is not recommended for AI agents':
+    'Tor не рекомендуется для ИИ-агентов',
+  'Choose Tor': 'Выбрать Tor',
+  'Many AI agent services block or flag sign-ins through Tor, and the account may be limited. Working through Tor is also much slower. For agents, a proxy or WireGuard is better.':
+    'Многие сервисы ИИ-агентов блокируют или помечают вход через Tor — аккаунт могут ограничить. Работа через Tor также заметно медленнее. Для агентов лучше прокси или WireGuard.',
+  'The machine takes the new exit when it starts again. Projects are kept.':
+    'Машина возьмёт новый выход, когда запустится снова. Проекты сохранятся.',
+  'The SSH exit’s server stays with the computer it came from: if it is one of your servers here, pick it again in the profile’s Network after the import.':
+    'Сервер SSH-выхода остаётся на том компьютере, откуда пакет: если это и ваш сервер здесь, выберите его снова в разделе «Сеть» профиля после импорта.',
+  'Proxy protocol': 'Протокол прокси',
+  'Detecting…': 'Определение…',
+  'From URL ({kind})': 'Из адреса ({kind})',
+  'Choose SOCKS5 or HTTP above to save it anyway.': 'Выберите SOCKS5 или HTTP выше, чтобы сохранить всё равно.',
+  'Could not detect proxy protocol ({reason}). {action}': 'Не удалось определить протокол прокси ({reason}). {action}',
+  'Could not detect proxy protocol. {action}': 'Не удалось определить протокол прокси. {action}',
+  'Local proxies cannot be auto-detected here. {action}': 'Локальные прокси здесь не определяются автоматически. {action}',
+  '{reason}. {action}': '{reason}. {action}',
+  'Add proxy': 'Добавить прокси',
 }

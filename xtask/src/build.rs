@@ -11,8 +11,6 @@ use std::process::Command;
 
 use anyhow::{Result, bail};
 
-use crate::run;
-
 /// Where the VM tests' build goes: with the test-only switches, never in
 /// `target/release`, which people run.
 pub const VM_TEST_TARGET: &str = "target/vm-test";
@@ -111,9 +109,13 @@ fn has_signing_identity(name: &str) -> bool {
 }
 
 /// Signs `binary` with `identity`, attaching `entitlements` when provided.
+///
+/// Always with the hardened runtime: without it any program the person runs can
+/// inject code into our binaries through `DYLD_INSERT_LIBRARIES` and act as them
+/// towards the Keychain. Libraries signed the same way are a dylib's business.
 pub fn codesign(binary: &Path, identity: &str, entitlements: Option<&Path>) -> Result<()> {
     let mut cmd = Command::new("codesign");
-    cmd.args(["--force", "-s", identity]);
+    cmd.args(["--force", "--options", "runtime", "-s", identity]);
     if let Some(plist) = entitlements {
         cmd.arg("--entitlements").arg(plist);
     }
@@ -139,17 +141,42 @@ pub fn vm_test_cmd(root: &Path, args: &[&str]) -> Command {
     cmd
 }
 
+/// Cargo's target directory for builds run in `root`: `CARGO_TARGET_DIR` when set
+/// (relative to `root` unless absolute; the Mac mini's build slots set it), else
+/// `root/target`.
+pub fn target_dir(root: &Path) -> PathBuf {
+    target_dir_from(
+        root,
+        std::env::var_os("CARGO_TARGET_DIR").map(PathBuf::from).as_deref(),
+    )
+}
+
+/// [`target_dir`] for a given `CARGO_TARGET_DIR` value.
+pub fn target_dir_from(root: &Path, env: Option<&Path>) -> PathBuf {
+    env.filter(|dir| !dir.as_os_str().is_empty())
+        .map_or_else(|| root.join("target"), |dir| root.join(dir))
+}
+
 pub fn build(root: &Path, flavour: Flavour) -> Result<PathBuf> {
     let identity = resolve_sign_identity(flavour)?;
     let packages = ["-q", "-p", "anclav-vmm", "-p", "anclav-cli"];
     let dir = match flavour {
         Flavour::Release => {
-            run(root, "cargo", &[&["build", "--release"][..], &packages].concat())?;
-            root.join("target/release")
+            // A build for people names no folder of the machine that made it.
+            let status = Command::new("cargo")
+                .args([&["build", "--release"][..], &packages].concat())
+                .envs(crate::remap::release_vars(root, &[])?)
+                .current_dir(root)
+                .status()?;
+            if !status.success() {
+                bail!("the release build failed");
+            }
+            target_dir(root).join("release")
         }
         Flavour::VmTest => {
             let args = [&["build", "--profile", VM_TEST_PROFILE][..], &packages].concat();
-            if !vm_test_cmd(root, &args).status()?.success() {
+            let vmm_hooks = ["--features", "anclav-vmm/test-hooks"];
+            if !vm_test_cmd(root, &args).args(vmm_hooks).status()?.success() {
                 bail!("the VM tests' build failed");
             }
             root.join(VM_TEST_TARGET).join(VM_TEST_PROFILE)
@@ -162,7 +189,7 @@ pub fn build(root: &Path, flavour: Flavour) -> Result<PathBuf> {
     codesign(&vmm, &identity, Some(&entitlements))?;
     if flavour == Flavour::Release {
         no_test_hooks(&cli, &["ANCLAV_VAULT", "ANCLAV_VMM"])?;
-        no_test_hooks(&vmm, &["test-upstream-ca"])?;
+        no_test_hooks(&vmm, &["test-upstream-ca", "test-locate-ca"])?;
     }
     eprintln!(
         "built anclav and anclav-vmm (signed with {identity:?}) in {}",

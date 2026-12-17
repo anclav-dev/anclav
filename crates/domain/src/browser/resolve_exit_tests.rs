@@ -24,13 +24,14 @@ const MACHINE: Resources = Resources {
 };
 
 fn utc_device() -> Device {
-    Device::generate(&mut StdRng::seed_from_u64(10))
+    Device::generate(&mut StdRng::seed_from_u64(10), "")
 }
 
 fn de_exit() -> ExitAddress {
     ExitAddress::Found {
         ip: IpAddr::V4(Ipv4Addr::new(198, 51, 100, 42)),
         country: Some("DE".into()),
+        city: None,
         timezone: None,
         coords: None,
     }
@@ -86,6 +87,7 @@ fn exit_address_populates_webrtc_ipv4_and_jittered_auto_geo_with_ask() {
     let la_exit = ExitAddress::Found {
         ip: IpAddr::V4(Ipv4Addr::new(198, 51, 100, 77)),
         country: Some("US".into()),
+        city: None,
         timezone: Some("America/Los_Angeles".into()),
         coords: Some((34_052_200, -118_243_700)),
     };

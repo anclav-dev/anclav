@@ -1,6 +1,7 @@
 //! One boot of the agent: hello, configure, apply or report ready.
 
 use std::io::BufReader;
+use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::sleep;
 use std::time::Duration;
@@ -18,8 +19,8 @@ use crate::session::Keys;
 use crate::user_asks::UserAsks;
 use crate::work::Lane;
 use crate::{
-    apply, browser, browser_addons, endpoints, harness, harness_stage, host_build_shims, network, ports,
-    processes, reclaim, session, session_env, sync, system, trust, workspace_trust, zram,
+    accounts_ask, apply, browser, browser_addons, clock, endpoints, harness, harness_stage, host_build_hook,
+    network, ports, processes, reclaim, session, session_env, sync, system, trust, workspace_trust, zram,
 };
 
 #[path = "dispatch.rs"]
@@ -44,18 +45,23 @@ fn connect() -> Result<VsockStream> {
     Err(last.map_or_else(|| anyhow::anyhow!("no attempt made"), Into::into)).context("connect to host")
 }
 
+/// What the agent says first: the protocol it speaks, its version, the device
+/// applied, that it sets the machine's clock when told and moves files.
+fn hello() -> GuestMessage {
+    GuestMessage::Hello {
+        protocol: PROTOCOL_VERSION,
+        agent_version: env!("CARGO_PKG_VERSION").to_owned(),
+        applied_revision: apply::applied_revision(),
+        sets_clock: true,
+        moves_files: true,
+    }
+}
+
 pub fn run() -> Result<()> {
     let stream = connect()?;
     let mut reader = BufReader::new(stream.try_clone().context("clone vsock stream")?);
     let mut writer = stream;
-    send(
-        &mut writer,
-        &GuestMessage::Hello {
-            protocol: PROTOCOL_VERSION,
-            agent_version: env!("CARGO_PKG_VERSION").to_owned(),
-            applied_revision: apply::applied_revision(),
-        },
-    )?;
+    send(&mut writer, &hello())?;
     let HostMessage::Configure {
         mode,
         device,
@@ -64,8 +70,10 @@ pub fn run() -> Result<()> {
         secrets,
         endpoints: endpoint_list,
         authority,
-        host_build_shims,
+        host_build,
         codex_no_telemetry,
+        accounts,
+        browser_tabs,
     } = recv(&mut reader)?
     else {
         anyhow::bail!("host did not send the configuration first");
@@ -85,6 +93,9 @@ pub fn run() -> Result<()> {
             }
             // Before the sessions' variables, which name it once it is trusted.
             trust::apply_and_tell(&mut writer, authority.as_deref())?;
+            // Every non-interactive bash reads the bridge's hook ([`host_build_hook`]).
+            let mut environment = environment;
+            environment.extend(host_build_hook::bash_env().filter(|_| host_build));
             if let Err(e) = session_env::apply(&environment) {
                 let error = format!("session environment: {e:#}");
                 send(&mut writer, &GuestMessage::Failed { error })?;
@@ -92,10 +103,13 @@ pub fn run() -> Result<()> {
             }
             write_endpoints(&endpoint_list, codex_no_telemetry);
             let endpoints_state = Arc::new(Mutex::new(endpoint_list));
-            if let Err(e) = host_build_shims::sync(host_build_shims) {
-                eprintln!("guest-agent: host build shims: {e:#}");
-            }
             let user = device.user.as_str();
+            let owner = system::account(user).ok().map(|(uid, gid, _)| (uid, gid));
+            if let Err(e) = host_build_hook::sync_in(Path::new("/"), host_build, owner) {
+                eprintln!("guest-agent: host build hook: {e:#}");
+            }
+            // Before any session: a tool launches the account the profile has.
+            accounts_ask::settle_at_boot(user, accounts);
             let keys = Keys::new(secrets);
             // Sessions, the browser and installs report from their own threads:
             // the writer is shared from here.
@@ -116,21 +130,10 @@ pub fn run() -> Result<()> {
             if let Err(e) = ports::start(Arc::clone(&writer)) {
                 eprintln!("guest-agent: ports: {e:#}");
             }
-            let to_host = tell(&writer, |state| GuestMessage::Browser { state });
-            let in_use = Arc::clone(&activity);
-            let report: browser::Report = Arc::new(move |state| {
-                in_use.browser(matches!(state, BrowserState::Running { .. }));
-                to_host(state);
-            });
-            let browser = match browser::Browser::new(device.user.as_str(), report) {
-                Ok(b) => Some(b),
-                Err(e) => {
-                    eprintln!("guest-agent: no browser: {e:#}");
-                    None
-                }
-            };
+            let browser = start_browser(user, &writer, &activity, browser_tabs);
             let addon_user = Arc::new(AsUser::new(user)?);
             let as_user = UserAsks::new(user, &writer, &activity);
+            as_user.sweep_accounts();
             send(
                 &mut *writer.lock().unwrap_or_else(PoisonError::into_inner),
                 &GuestMessage::Ready,
@@ -149,6 +152,26 @@ pub fn run() -> Result<()> {
             serve_host(&mut reader, &writer, &around)
         }
     }
+}
+
+/// The profile's browser, reporting its state (and its tabs when the host
+/// takes them) to the host; none when the machine has no browser.
+fn start_browser(
+    user: &str,
+    writer: &Arc<Mutex<VsockStream>>,
+    activity: &Arc<Activity>,
+    with_tabs: bool,
+) -> Option<Arc<browser::Browser>> {
+    let to_host = tell(writer, |state| GuestMessage::Browser { state });
+    let in_use = Arc::clone(activity);
+    let report: browser::Report = Arc::new(move |state| {
+        in_use.browser(matches!(state, BrowserState::Running { .. }));
+        to_host(state);
+    });
+    let tabs = with_tabs.then(|| tell(writer, |update| GuestMessage::Tabs { update }));
+    browser::Browser::new(user, report, tabs)
+        .inspect_err(|e| eprintln!("guest-agent: no browser: {e:#}"))
+        .ok()
 }
 
 /// Provisions the profile's device and powers off; failures are reported to the
@@ -202,7 +225,7 @@ fn push_harness_remove(
         writer,
         request,
         around.activity,
-        move || {
+        move |_| {
             harness::remove(&packages)?;
             session_env::apply(&environment)?;
             let current = endpoints_state
@@ -276,6 +299,7 @@ fn serve_host(
             }
             ask @ (HostMessage::Files { .. } | HostMessage::Accounts { .. }) => as_user.ask(ask)?,
             HostMessage::Reclaim => reclaim::soon(),
+            HostMessage::Clock { unix_ms } => clock::set(unix_ms),
             ask @ (HostMessage::Processes { .. } | HostMessage::Signal { .. }) => {
                 processes::ask(&watch, &ask, writer)?;
             }

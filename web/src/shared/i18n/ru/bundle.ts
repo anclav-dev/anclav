@@ -24,7 +24,7 @@ export const ruBundle: Record<string, string> = {
   'Exported «{name}» ({size})': 'Экспортировано «{name}» ({size})',
   'Exporting…': 'Экспортирую…',
   'Choose location & export': 'Выбрать место и экспортировать',
-  'Exports an encrypted .anclav package with this profile’s settings, network exit, modules and device identity. Host project paths are excluded.':
+  'Exports an encrypted .anclav package with this profile’s settings, network exit, modules and device identity. Project paths on this computer are excluded.':
     'Экспортирует зашифрованный пакет .anclav с настройками профиля, сетевым выходом, модулями и данными устройства. Пути к папкам проектов на этом компьютере не включаются.',
   'Only available for profiles on this computer.': 'Доступно только для профилей на этом компьютере.',
   'Stop the machine first to include its disk safely.': 'Сначала остановите машину, чтобы безопасно включить её диск.',

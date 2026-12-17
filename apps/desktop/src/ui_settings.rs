@@ -20,6 +20,10 @@ const KEYBINDING_TEXT_MAX: usize = 64;
 
 /// Every window hears interface font size updates immediately.
 pub const UI_SIZE_CHANGED_EVENT: &str = "ui-size";
+/// The interface language changed: a page kept between uses (the menu bar
+/// window's) reloads to read its strings anew; the page that changed it
+/// reloads by itself.
+pub const LANGUAGE_CHANGED_EVENT: &str = "language";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -46,8 +50,11 @@ pub async fn ui_settings(app: AppHandle) -> CommandResult<UiSettingsView> {
 
 #[tauri::command]
 pub async fn set_language(app: AppHandle, language: Language) -> CommandResult<()> {
-    off_main::run(app, move |_, shared| {
+    off_main::run(app, move |app, shared| {
         shared.core.settings.update(|s| s.language = Some(language))?;
+        #[cfg(target_os = "linux")]
+        crate::tray_menu::relabel(app);
+        let _ = app.emit(LANGUAGE_CHANGED_EVENT, ());
         Ok(())
     })
     .await
@@ -57,11 +64,26 @@ pub async fn set_language(app: AppHandle, language: Language) -> CommandResult<(
 #[tauri::command]
 pub async fn set_keybindings(app: AppHandle, keybindings: BTreeMap<String, String>) -> CommandResult<()> {
     check(&keybindings)?;
-    off_main::run(app, move |_, shared| {
+    off_main::run(app, move |app, shared| {
         shared.core.settings.update(|s| s.keybindings = keybindings)?;
+        // The menu shows and takes the new keys.
+        #[cfg(target_os = "macos")]
+        crate::menu::refresh(app);
+        #[cfg(not(target_os = "macos"))]
+        let _ = app;
         Ok(())
     })
     .await
+}
+
+/// The page shows profile `id` (none: no profile): the menu's «Profile
+/// Settings…» is for it, and disabled without one.
+#[tauri::command]
+pub fn set_shown_profile(id: Option<String>) {
+    #[cfg(target_os = "macos")]
+    crate::menu::set_shown_profile(id);
+    #[cfg(not(target_os = "macos"))]
+    let _ = id;
 }
 
 /// Persists the root interface font size (`14..=20` px) and notifies every window.

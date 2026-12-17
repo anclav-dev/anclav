@@ -27,7 +27,8 @@ impl<S: ProfileStore, H: HostInfo, V: SecretVault> ProfileService<'_, S, H, V> {
     /// - Serialized under the profile's lock against concurrent edits, starts, and deletes.
     /// - Preserves every existing secret in `ProfileSecrets` (API keys, proxy credentials, vault
     ///   entries, TOTP) when storing the new `DiskKey` and restores them cleanly on rollback.
-    /// - Copies `disk.raw` sparsely into `<mnt>/data.img` (`0o600`), syncs, and detaches BEFORE
+    /// - Copies `disk.raw` sparsely into `<mnt>/data.img` (`0o600`), syncs, moves the machine's
+    ///   records (logs, journal, sync state) into `<mnt>/run`, and detaches BEFORE
     ///   saving `profile.encrypted = true`.
     /// - Never touches `disk.raw` or plaintext snapshots on rollback; removes `disk.raw`,
     ///   pre-encryption plaintext snapshots, and stale snapshot temp dirs ONLY AFTER
@@ -56,13 +57,28 @@ impl<S: ProfileStore, H: HostInfo, V: SecretVault> ProfileService<'_, S, H, V> {
             return Err(AppError::Running(id.clone()));
         }
         crypt.available()?;
+        // A container of a profile not encrypted yet is what an encryption cut
+        // short (Ctrl+C, a quit, a crash) left, maybe still attached with part
+        // of the disk: this run starts over from the plain disk, which that
+        // run never touched.
+        drop_interrupted_container(id, crypt)?;
 
-        let vault_id = profile
-            .vault_id
-            .clone()
-            .unwrap_or_else(|| VaultId::generate(&mut rand::rng()));
+        // Kept with the profile before any key is: a run cut short leaves its
+        // key where the next run finds (and replaces) it, never an orphan.
+        let vault_id = if let Some(kept) = &profile.vault_id {
+            kept.clone()
+        } else {
+            let made = VaultId::generate(&mut rand::rng());
+            locked.update(|p| {
+                p.vault_id = Some(made.clone());
+                Ok(())
+            })?;
+            made
+        };
 
-        let original_secrets = self.vault.get(&vault_id).step("read the profile's secrets")?;
+        let mut original_secrets = self.vault.get(&vault_id).step("read the profile's secrets")?;
+        // A plain profile has no disk key: one there is an interrupted run's.
+        original_secrets.disk_key = None;
         let key = DiskKey::generate(&mut rand::rng());
         let mut next_secrets = original_secrets.clone();
         next_secrets.disk_key = Some(key.clone());
@@ -78,7 +94,15 @@ impl<S: ProfileStore, H: HostInfo, V: SecretVault> ProfileService<'_, S, H, V> {
             let mnt = crypt.mount(id, &key)?;
             let copy_res = disks
                 .copy_to_encrypted_dir(id, &mnt)
-                .step("copy disk into encrypted container");
+                .step("copy disk into encrypted container")
+                .and_then(|copied| {
+                    // What earlier runs recorded stays readable with the key only (W21-04).
+                    let records = mnt.join(crate::ports::RECORDS_IN_CONTAINER);
+                    runtime
+                        .seal_records(id, &records)
+                        .step("move the machine's records into the container")?;
+                    Ok(copied)
+                });
             let detach_res = crypt.detach(id);
             let copied = copy_res?;
             detach_res?;
@@ -136,3 +160,16 @@ impl<S: ProfileStore, H: HostInfo, V: SecretVault> ProfileService<'_, S, H, V> {
 #[cfg(test)]
 #[path = "profiles_encrypt_snapshot_tests.rs"]
 mod snapshot_tests;
+
+/// Detaches and removes the container an interrupted encryption of profile `id`
+/// (not encrypted, so no container is its own) left; nothing when there is none.
+pub(crate) fn drop_interrupted_container(id: &ProfileId, crypt: &impl LocalCrypt) -> Result<(), AppError> {
+    let mounted = crypt.is_mounted(id);
+    if mounted {
+        crypt.detach(id)?;
+    }
+    if mounted || crypt.has_container(id) {
+        crypt.remove_container(id)?;
+    }
+    Ok(())
+}

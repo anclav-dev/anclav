@@ -223,8 +223,6 @@ export const koBrowser: Record<string, string> = {
     '이 로그인은 머신 내부의 localhost:{port}(으)로 리디렉션되므로 외부에서 열면 자동으로 연결되지 않습니다. 제공된 코드를 직접 붙여 넣거나 --device-auth 또는 API 키를 사용하세요.',
   "This machine has no browser. Opening this link outside uses this computer's network, not the profile's exit.":
     '이 머신에는 브라우저가 없습니다. 외부에서 이 링크를 열면 프로필 출구가 아닌 이 컴퓨터의 네트워크를 사용합니다.',
-  'Open browser': '브라우저 열기',
-  'Dock in right panel': '오른쪽 패널에 도킹',
   // Cookie preview, live export & fingerprint copy.
   'Start the machine to import or export browser cookies.':
     '브라우저 쿠키를 가져오거나 내보내려면 머신을 시작하세요.',
@@ -263,11 +261,11 @@ export const koBrowser: Record<string, string> = {
     '목록에 없는 도메인 {n}개 추가 포함됨',
   '+{n} more domain excluded (not listed)|+{n} more domains excluded (not listed)':
     '목록에 없는 도메인 {n}개 추가 제외됨',
-  'Isolated Browser inside the VM network — isolated fingerprint, zero host leaks': 'VM 네트워크 내 격리된 브라우저 — 독립 지문, 호스트 유출 없음',
+  'Browser in the machine’s network, with its own fingerprint: nothing leaks from this computer': '머신 네트워크 안의 브라우저, 고유한 지문으로 이 컴퓨터의 정보가 새지 않습니다',
   'Checking VM runtime…': 'VM 런타임 확인 중…',
   'Could not check the VM runtime': 'VM 런타임을 확인할 수 없습니다',
   'Install a VM runtime first': '먼저 VM 런타임을 설치하세요',
-  'The Isolated Browser comes with the VM runtime. Download or import one in Settings first.': '격리된 브라우저는 VM 런타임과 함께 제공됩니다. 먼저 설정에서 다운로드하거나 가져오세요.',
+  'The browser comes with the VM runtime. Download or import one in Settings first.': '브라우저는 VM 런타임과 함께 제공됩니다. 먼저 설정에서 다운로드하거나 가져오세요.',
   'Update the VM runtime first': '먼저 VM 런타임을 업데이트하세요',
   'The installed VM runtime is for another version of anclav. Download or import a matching one in Settings.': '설치된 VM 런타임은 다른 버전의 anclav용입니다. 설정에서 일치하는 버전을 다운로드하거나 가져오세요.',
   'The VM runtime has no Browser component': 'VM 런타임에 브라우저 구성 요소가 없습니다',
@@ -288,10 +286,9 @@ export const koBrowser: Record<string, string> = {
   'Agent paused': '에이전트 일시 중지',
   'Stop agent': '에이전트 중지',
   'Resume agent': '에이전트 재개',
+  'Close the browser?': '브라우저를 닫을까요?',
+  '«Restore the last session» is off for this profile: its open tabs will not come back.': '이 프로필은 ‘이전 세션 복원’이 꺼져 있어 열린 탭이 돌아오지 않습니다.',
   'Hide browser (keeps running)': '브라우저 숨기기 (백그라운드 유지)',
-  'Close browser?': '브라우저를 닫을까요?',
-  'Closing stops the browser process inside this profile. Hiding keeps all open tabs running in the background.':
-    '닫으면 이 프로필 내부의 브라우저 프로세스가 종료됩니다. 숨기면 열려 있는 모든 탭이 백그라운드에서 계속 실행됩니다.',
-  'Remember my choice': '내 선택 기억하기',
-  'Hide instead': '대신 숨기기',
+  'Return the browser to the app': '브라우저를 앱으로 되돌리기',
+  'It keeps running, with the same tabs': '같은 탭 그대로 계속 실행됩니다',
 }

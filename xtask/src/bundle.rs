@@ -6,7 +6,7 @@
 //! - `anclav-vmm`, signed with the hypervisor entitlement (macOS refuses to make
 //!   a VM otherwise), next to the app in `Contents/MacOS`;
 //! - the patched `libkrun.1.dylib` for `Contents/Frameworks` (the VMM's rpath
-//!   looks there);
+//!   looks there), only with a `libkrun.stamp` of this tree (`libkrun_stamp.rs`);
 //! - `extensions/session-transfer`, the zero-build browser extension (with its
 //!   `_locales/*/messages.json` catalogs) for `Contents/Resources/extensions/session-transfer`;
 //! - `server-parts`, the Linux remote parts (`parts.json` + `anclav-remote-*.tar.gz`)
@@ -19,7 +19,12 @@ use std::process::Command;
 
 use anyhow::{Context, Result, bail};
 
-use crate::build::{Flavour, codesign, resolve_sign_identity};
+use crate::build::{Flavour, codesign, resolve_sign_identity, target_dir};
+use crate::libkrun_stamp;
+use extension::stage_extension;
+
+#[path = "bundle_extension.rs"]
+mod extension;
 
 /// Where the parts are staged; `tauri.conf.json` reads them from here.
 pub const STAGE: &str = "build/app";
@@ -29,16 +34,14 @@ const LIB_DIR: &str = "build/libkrun/lib";
 const BINARIES: [&str; 2] = ["anclav", "anclav-vmm"];
 const VMM_ENTITLEMENTS: &str = "crates/vmm/hvf-entitlements.plist";
 const EXTENSION_SUBPATH: &str = "extensions/session-transfer";
-const REMOTE_PARTS_SRC: &str = "build/remote";
-const SERVER_PARTS_SUBPATH: &str = "server-parts";
-const PARTS_MANIFEST: &str = "parts.json";
-const REMOTE_PART_PREFIX: &str = "anclav-remote-";
-const REMOTE_PART_SUFFIX: &str = ".tar.gz";
-const EXTENSION_FILES: [&str; 10] = [
+const EXTENSION_FILES: [&str; 13] = [
     "manifest.json",
     "manifest.firefox.json",
     "background.js",
     "helpers.js",
+    "chain.js",
+    "update.js",
+    "psl.js",
     "popup.html",
     "popup.css",
     "popup-icons.js",
@@ -47,10 +50,13 @@ const EXTENSION_FILES: [&str; 10] = [
     "README.md",
 ];
 const EXTENSION_FIREFOX_DIR: &str = "firefox";
-const EXTENSION_FIREFOX_FILES: [&str; 8] = [
+const EXTENSION_FIREFOX_FILES: [&str; 11] = [
     "manifest.json",
     "background.js",
     "helpers.js",
+    "chain.js",
+    "update.js",
+    "psl.js",
     "popup.html",
     "popup.css",
     "popup-icons.js",
@@ -62,6 +68,24 @@ const EXTENSION_LOCALES: [&str; 6] = ["en", "ru", "es", "zh_CN", "ja", "ko"];
 const EXTENSION_LOCALE_FILE: &str = "messages.json";
 const EXTENSION_ICONS_DIR: &str = "icons";
 const EXTENSION_ICONS: [&str; 4] = ["icon-16.png", "icon-32.png", "icon-48.png", "icon-128.png"];
+/// The popup's Geist faces (SIL OFL 1.1, the notice in each font's name table): a
+/// popup cannot load the app's own copies.
+const EXTENSION_FONTS_DIR: &str = "fonts";
+const EXTENSION_FONTS: [&str; 3] = [
+    "Geist-Regular.woff2",
+    "Geist-Medium.woff2",
+    "Geist-SemiBold.woff2",
+];
+/// The asset folders of each extension tree and the files in each.
+const EXTENSION_ASSETS: [(&str, &[&str]); 2] = [
+    (EXTENSION_ICONS_DIR, &EXTENSION_ICONS),
+    (EXTENSION_FONTS_DIR, &EXTENSION_FONTS),
+];
+const REMOTE_PARTS_SRC: &str = "build/remote";
+const SERVER_PARTS_SUBPATH: &str = "server-parts";
+const PARTS_MANIFEST: &str = "parts.json";
+const REMOTE_PART_PREFIX: &str = "anclav-remote-";
+const REMOTE_PART_SUFFIX: &str = ".tar.gz";
 
 /// The patched libkrun: `LIBKRUN_DIR`, this checkout's build, or (a `git worktree`)
 /// the main checkout's, as `crates/vmm/build.rs` finds it.
@@ -99,89 +123,6 @@ fn require_regular_file(path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn validate_extension_tree(dir: &Path, files: &[&str]) -> Result<()> {
-    require_regular_dir(dir)?;
-    for name in files {
-        require_regular_file(&dir.join(name))?;
-    }
-    let locales = dir.join(EXTENSION_LOCALES_DIR);
-    require_regular_dir(&locales)?;
-    for lang in EXTENSION_LOCALES {
-        let lang_dir = locales.join(lang);
-        require_regular_dir(&lang_dir)?;
-        require_regular_file(&lang_dir.join(EXTENSION_LOCALE_FILE))?;
-    }
-    let icons = dir.join(EXTENSION_ICONS_DIR);
-    require_regular_dir(&icons)?;
-    for icon in EXTENSION_ICONS {
-        require_regular_file(&icons.join(icon))?;
-    }
-    Ok(())
-}
-
-fn copy_extension_tree(src: &Path, dst: &Path, files: &[&str]) -> Result<()> {
-    fs::create_dir_all(dst).with_context(|| format!("create {}", dst.display()))?;
-    for name in files {
-        let from = src.join(name);
-        fs::copy(&from, dst.join(name)).with_context(|| format!("copy {}", from.display()))?;
-    }
-    let locales_src = src.join(EXTENSION_LOCALES_DIR);
-    let locales_dst = dst.join(EXTENSION_LOCALES_DIR);
-    for lang in EXTENSION_LOCALES {
-        let from = locales_src.join(lang).join(EXTENSION_LOCALE_FILE);
-        let to_dir = locales_dst.join(lang);
-        fs::create_dir_all(&to_dir).with_context(|| format!("create {}", to_dir.display()))?;
-        fs::copy(&from, to_dir.join(EXTENSION_LOCALE_FILE))
-            .with_context(|| format!("copy {}", from.display()))?;
-    }
-    let icons_src = src.join(EXTENSION_ICONS_DIR);
-    let icons_dst = dst.join(EXTENSION_ICONS_DIR);
-    fs::create_dir_all(&icons_dst).with_context(|| format!("create {}", icons_dst.display()))?;
-    for icon in EXTENSION_ICONS {
-        let from = icons_src.join(icon);
-        fs::copy(&from, icons_dst.join(icon)).with_context(|| format!("copy {}", from.display()))?;
-    }
-    Ok(())
-}
-
-/// Copies the zero-build browser session-transfer extension files (including the
-/// ready-to-load `firefox/` subfolder) and locale catalogs into
-/// `build/app/extensions/session-transfer`, replacing any stale directory so no
-/// stray or test files enter the release bundle. Rejects symlinked source or
-/// stage paths.
-fn stage_extension(root: &Path, stage: &Path) -> Result<()> {
-    if let Ok(meta) = fs::symlink_metadata(stage)
-        && !meta.file_type().is_dir()
-    {
-        bail!("{} must be a regular directory (not a symlink)", stage.display());
-    }
-    let src = root.join(EXTENSION_SUBPATH);
-    validate_extension_tree(&src, &EXTENSION_FILES)?;
-    let firefox_src = src.join(EXTENSION_FIREFOX_DIR);
-    validate_extension_tree(&firefox_src, &EXTENSION_FIREFOX_FILES)?;
-    let dst = stage.join(EXTENSION_SUBPATH);
-    if let Some(parent) = dst.parent()
-        && let Ok(meta) = fs::symlink_metadata(parent)
-        && !meta.file_type().is_dir()
-    {
-        bail!("{} must be a regular directory (not a symlink)", parent.display());
-    }
-    if let Ok(meta) = fs::symlink_metadata(&dst) {
-        if meta.file_type().is_dir() {
-            fs::remove_dir_all(&dst).with_context(|| format!("remove stale {}", dst.display()))?;
-        } else {
-            fs::remove_file(&dst).with_context(|| format!("remove stale {}", dst.display()))?;
-        }
-    }
-    copy_extension_tree(&src, &dst, &EXTENSION_FILES)?;
-    copy_extension_tree(
-        &firefox_src,
-        &dst.join(EXTENSION_FIREFOX_DIR),
-        &EXTENSION_FIREFOX_FILES,
-    )?;
-    Ok(())
-}
-
 fn is_allowed_part_name(name: &str) -> bool {
     name.starts_with(REMOTE_PART_PREFIX)
         && name.ends_with(REMOTE_PART_SUFFIX)
@@ -206,10 +147,44 @@ fn reset_regular_dir(dir: &Path) -> Result<()> {
     fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))
 }
 
+/// Whether `version` (`<release>+<commit>`, `cargo xtask remote-part`) is a build
+/// of this release.
+fn is_this_release(version: &str) -> bool {
+    version
+        .strip_prefix(env!("CARGO_PKG_VERSION"))
+        .and_then(|rest| rest.strip_prefix('+'))
+        .is_some_and(|commit| !commit.is_empty())
+}
+
+/// Refuses a manifest entry from another release, or one whose file is not the
+/// tarball `remote-part` names for its version and architecture: servers get the
+/// part the app carries and are checked against it, so a stale one would put another
+/// release's VMM and helper on them.
+fn require_this_release(entry: &serde_json::Value, name: &str) -> Result<()> {
+    let field = |key: &str| {
+        entry
+            .get(key)
+            .and_then(serde_json::Value::as_str)
+            .with_context(|| format!("{PARTS_MANIFEST} entry {name:?} missing {key} string"))
+    };
+    let (version, arch) = (field("version")?, field("arch")?);
+    if !is_this_release(version) {
+        bail!(
+            "{name}: remote part {version:?} is not a build of release {}: rebuild it \
+             (image/builder/run-builder.sh remote, then cargo xtask remote-part)",
+            env!("CARGO_PKG_VERSION")
+        );
+    }
+    if name != format!("{REMOTE_PART_PREFIX}{version}-{arch}{REMOTE_PART_SUFFIX}") {
+        bail!("{PARTS_MANIFEST} names {name:?} for the {arch} part {version:?}");
+    }
+    Ok(())
+}
+
 /// Stages Linux remote parts (`parts.json` and its allowlisted `anclav-remote-*.tar.gz`
 /// tarballs) from `build/remote/` into `build/app/server-parts/`, always leaving a clean
 /// directory even when remote parts have not been built yet. Rejects symlinks and path
-/// traversal in both source and stage paths.
+/// traversal in both source and stage paths, and parts from another release.
 fn stage_server_parts(root: &Path, stage: &Path) -> Result<()> {
     if let Ok(meta) = fs::symlink_metadata(stage)
         && !meta.file_type().is_dir()
@@ -260,6 +235,7 @@ fn stage_server_parts(root: &Path, stage: &Path) -> Result<()> {
             bail!("disallowed remote part file name in {PARTS_MANIFEST}: {name:?}");
         }
         require_regular_file(&src.join(name))?;
+        require_this_release(entry, name)?;
         files.push(name.to_owned());
     }
     reset_regular_dir(&dst)?;
@@ -355,12 +331,16 @@ pub fn stage(root: &Path) -> Result<()> {
     let stage = root.join(STAGE);
     fs::create_dir_all(&stage)?;
     for name in BINARIES {
-        let from = root.join("target/release").join(name);
+        let from = target_dir(root).join("release").join(name);
         fs::copy(&from, stage.join(name)).with_context(|| format!("copy {}", from.display()))?;
     }
     let lib = libkrun_dir(root)?.join(LIBKRUN);
+    let stamp = libkrun_stamp::verify(root, &lib, &stage)?;
     let staged_lib = stage.join(LIBKRUN);
     fs::copy(&lib, &staged_lib).with_context(|| format!("copy {}", lib.display()))?;
+    // Beside the parts, for the release check; not bundled.
+    fs::copy(&stamp, stage.join(libkrun_stamp::STAMP))
+        .with_context(|| format!("copy {}", stamp.display()))?;
     stage_extension(root, &stage)?;
     stage_server_parts(root, &stage)?;
     let staged_vmm = stage.join("anclav-vmm");

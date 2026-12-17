@@ -55,12 +55,15 @@ describe('providers', () => {
   it('tells who is signed in only for a tool that signs in and whose sign-in the machine can see', () => {
     const signed = { ...claude, signsIn: true }
     const me = { id: 'claude-code', who: 'chris@example.com', plan: 'Max' }
-    assert.deepEqual(signInState(signed, [me]), { signedIn: me })
-    assert.equal(signInState(signed, []), 'needed')
-    assert.equal(signInState(signed, null), null, 'not asked yet')
-    assert.equal(signInState(claude, [me]), null, 'it uses a key')
-    assert.equal(signInState({ ...signed, tellsSignIn: false }, []), null)
-    assert.equal(signInState({ ...signed, installed: null }, []), null)
+    assert.deepEqual(signInState(signed, { status: 'ready', accounts: [me], unreadable: [] }), { signedIn: me })
+    assert.equal(signInState(signed, { status: 'ready', accounts: [], unreadable: [] }), 'needed')
+    assert.equal(signInState(signed, { status: 'ready', accounts: [], unreadable: ['claude-code'] }), 'unreadable')
+    assert.equal(signInState(signed, { status: 'failed' }), 'unreadable')
+    assert.equal(signInState(signed, { status: 'stopped' }), 'stopped')
+    assert.equal(signInState(signed, { status: 'loading' }), 'loading')
+    assert.equal(signInState(claude, { status: 'ready', accounts: [me], unreadable: [] }), null, 'it uses a key')
+    assert.equal(signInState({ ...signed, tellsSignIn: false }, { status: 'ready', accounts: [], unreadable: [] }), null)
+    assert.equal(signInState({ ...signed, installed: null }, { status: 'ready', accounts: [], unreadable: [] }), null)
   })
 
   it('names the account and its plan, or only that it is signed in', () => {
@@ -94,7 +97,7 @@ describe('providers', () => {
 
   it('shows an install as it goes: the bytes against the size, then the steps', () => {
     assert.deepEqual(installLine({ package: 'kimi', step: 'downloading', done: 50_000_000, total: 200_000_000 }),
-      { value: 0.25, text: 'Downloading · 50 of 200 MB' })
+      { value: 0.25, text: 'Downloading · 50 MB of 200 MB' })
     assert.deepEqual(installLine({ package: 'kimi', step: 'downloading', done: 3_000_000, total: null }),
       { value: null, text: 'Downloading · 3 MB' })
     assert.equal(installLine({ package: 'kimi', step: 'verifying' }).value, null)

@@ -15,9 +15,11 @@ path = "src/main.rs"
 anclav-domain.workspace = true
 anclav-guest-protocol.workspace = true
 anclav-sync.workspace = true
+anclav-proc-detail.workspace = true
+procfs-core.workspace = true
 anclav-vmm-protocol.workspace = true
 anyhow.workspace = true
-rustix = { workspace = true, features = ["param", "process"] }
+rustix = { workspace = true, features = ["fs", "param", "process"] }
 serde.workspace = true
 serde_json.workspace = true
 # Clean SIGTERM/SIGINT handling for `direct-daemon` without `unsafe`.

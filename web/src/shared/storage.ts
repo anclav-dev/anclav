@@ -88,8 +88,18 @@ export const STORAGE_KEYS = {
   starPromptDismissed: local('anclav.starPrompt.dismissed'),
   /** Dismissed host resource pressure notices (`shared/host-pressure.ts`). */
   hostPressureDismissed: local('anclav.hostPressure.dismissed'),
-  /** Browser toolbar Close button behavior (`ask` | `close` | `hide`). */
-  browserCloseBehavior: local('anclav.browser.closeBehavior'),
+  /** «Processes»: each view's columns, their order, widths and sort
+   *  (`features/profile/process-layout.ts`). */
+  processColumns: local('anclav.processes.columns'),
+  /** «Processes»: the view last shown (`cpu` | `memory` | `disk` | `network`). */
+  processTab: local('anclav.processes.tab'),
+  /** «Processes»: where the charts are hidden, `panel:<profile id>` or
+   *  `window:<profile id>` (JSON string[]). */
+  processChartsHidden: local('anclav.processes.chartsHidden'),
+  /** Profile home page 3-card metrics block collapsed (`1` | `0`, default expanded). */
+  profileMetricsCollapsed: local('anclav.profile.metrics.collapsed'),
+  /** Profile ids whose current automatic-stop notice was dismissed (`shared/stop-notice-store.ts`). */
+  dismissedStopNotices: local('anclav.profile.stopNotice.dismissed'),
 
   // The preview's stand-in for the core's settings (`api-preview.ts`): it
   // outlives the reload a language change makes.

@@ -1,149 +1,68 @@
-/* A profile's «Processes» (IDEAS.md, the machine's task manager): on top
-   the machine's processor and memory now with their last minute as live
-   charts scaled to what the minute held (docs/DESIGN.md §14), then every process in one card — searched,
-   sorted by any column, ended on the person's ask. Read only while the
-   section is shown (`useProcesses`). Ending asks first; a process still
-   there a few seconds after it was asked to end is offered to be ended at
-   once. A stopped machine shows one quiet row with «Start». */
-import { useEffect, useState } from 'react'
-import { CpuIcon, ListTreeIcon, MemoryStickIcon } from 'lucide-react'
+/* A profile's «Processes» (IDEAS.md, the machine's task manager, laid out as
+   Activity Monitor): on top the machine's processor and memory now with the
+   last 5 minutes (`ProcessCharts`, which the person may hide), then every
+   process in one card with its views CPU · Memory · Disk · Network
+   (`ProcessMonitor`) — searched, sorted, its columns arranged, ended on the
+   person's ask, or opened in a window of its own. Read only while the
+   section is shown (`useProcesses`), with the shown view's costlier numbers
+   only. A stopped machine shows one quiet row with «Start». */
+import { useState } from 'react'
 
-import { api, errorMessage, type ProcessRow, type ProcessSample, type ProfileDetail } from '~/shared/api'
+import { api, type ProfileDetail } from '~/shared/api'
 import { startMachineWithCheck } from '~/shared/start-resources'
-import { t, tn } from '~/shared/i18n'
-import { Button } from '~/shared/ui/button'
-import { ConfirmDialog } from '~/shared/ui/confirm-dialog'
+import { t } from '~/shared/i18n'
 import { showError } from '~/shared/ui/error-toast'
-import { SearchInput } from '~/shared/ui/input-group'
-import { LiveArea } from '~/shared/ui/live-area'
-import { Panel, PanelHeader } from '~/shared/ui/panel'
-import { RowsSkeleton } from '~/shared/ui/skeleton'
-import { StatCard } from '~/shared/ui/stat'
-import { SEP } from '~/shared/ui/summary-row'
-import { VisibleText } from '~/shared/ui/visible-text'
+import { Panel } from '~/shared/ui/panel'
+import { StartButton } from '~/shared/ui/start-button'
 
-import { ProcessList } from './ProcessList'
-import {
-  DEFAULT_SORT, type Sort, busiest, cpuWord, machineCpuShare, memoryShare, memoryWord, percentWord, shownRows,
-} from './process-table'
-import { HISTORY, useProcesses } from './useProcesses'
+import { ProcessCharts } from './ProcessCharts'
+import { EndingDialogs } from './ProcessEnding'
+import { useEnding } from './useEnding'
+import { detailsOf, readChartsShown, readTab, writeChartsShown, writeTab, type MonitorPlace } from './process-layout'
+import { useProcessLayouts } from './useProcessLayouts'
+import type { ProcessTab } from './process-columns'
+import { ProcessMonitor } from './ProcessMonitor'
+import { useProcesses } from './useProcesses'
 
-/** How long a process asked to end has before «End at once» is offered. */
-const GRACE_MS = 3000
-const SKELETON_ROWS = 8
-/** The least the charts' scales go up to: a machine this idle reads as idle. */
-const CPU_FLOOR = 0.05
-const MEMORY_FLOOR = 256 * 1024 * 1024
-
-type Ending = { row: ProcessRow; stage: 'ask' | 'stuck' }
-
-export function ProcessesSection({ profile }: { profile: ProfileDetail }) {
-  const running = profile.state === 'running'
-  const { sample, cpu, memory, error } = useProcesses(profile.id, running)
-  const [query, setQuery] = useState('')
-  const [sort, setSort] = useState<Sort>(DEFAULT_SORT)
-  const { ending, ask, kill, close } = useEnding(profile.id, sample)
-  if (!running) return <StoppedRow id={profile.id} />
-  const rows = sample ? shownRows(sample.processes, query, sort) : null
-  const total = sample?.processes.length ?? 0
+/** The monitor with its charts, for `place`: the profile's page or its window. */
+export function ProcessesView({ profileId, hardware, running, place }: {
+  profileId: string
+  /** What the machine has; `null` for a Direct VPS, which has no machine. */
+  hardware: ProfileDetail['hardware'] | null
+  running: boolean
+  place: MonitorPlace
+}) {
+  const [tab, setTab] = useState<ProcessTab>(() => readTab())
+  const [charts, setCharts] = useState(() => readChartsShown(place, profileId))
+  const { layouts, change } = useProcessLayouts()
+  // Only the costlier numbers of the columns shown are read.
+  const processes = useProcesses(profileId, running, detailsOf(layouts[tab]))
+  const endings = useEnding(profileId, processes.sample)
+  const pick = (next: ProcessTab) => {
+    setTab(next)
+    writeTab(next)
+  }
+  const toggleCharts = () => {
+    writeChartsShown(place, profileId, !charts)
+    setCharts(!charts)
+  }
   return (
     <div className="flex flex-col gap-6">
-      <div className="grid gap-4 sm:grid-cols-2">
-        <StatCard icon={<CpuIcon aria-hidden />} title={t('Processor')}
-          value={sample ? percentWord(machineCpuShare(sample)) : null}
-          unit={sample ? tn(sample.cores, { one: 'of {n} core', other: 'of {n} cores' }) : undefined}
-          note={sample ? <VisibleText text={cpuNote(sample)} /> : null}>
-          <LiveArea points={cpu} slots={HISTORY} floor={CPU_FLOOR} label={t('Processor over the last minute')}
-            scaleLabel={top => t('up to {value}', { value: percentWord(top) })} />
-        </StatCard>
-        <StatCard icon={<MemoryStickIcon aria-hidden />} title={t('Memory')}
-          value={sample ? memoryWord(sample.memoryUsed) : null}
-          unit={sample ? t('of {total}', { total: memoryWord(sample.memoryTotal) }) : undefined}
-          note={sample ? <VisibleText text={memoryNote(sample)} /> : null}>
-          <LiveArea points={memory} slots={HISTORY} floor={MEMORY_FLOOR} rounding="binary" label={t('Memory over the last minute')}
-            scaleLabel={top => t('up to {value}', { value: memoryWord(top) })} />
-        </StatCard>
-      </div>
-      <Panel flush>
-        <PanelHeader className="mb-0 px-4 py-3" icon={<ListTreeIcon aria-hidden />} title={t('Processes')}
-          hint={sample ? countWords(rows?.length ?? 0, total, query) : null}
-          actions={<SearchInput size="sm" className="w-56" value={query} placeholder={t('Search processes')}
-            aria-label={t('Search processes')} onChange={e => setQuery(e.target.value)} />} />
-        {error ? (
-          <div className="flex min-h-11 items-center gap-2 stage-panel-border-t px-4 text-xs text-muted-foreground">
-            {errorMessage(error)}
-          </div>
-        ) : !rows ? (
-          <div className="stage-panel-border-t px-4 py-2"><RowsSkeleton rows={SKELETON_ROWS} label={t('Loading processes')} /></div>
-        ) : rows.length === 0 ? (
-          <div className="flex min-h-11 items-center stage-panel-border-t px-4 text-xs text-muted-foreground">
-            <VisibleText text={t('No process matches «{q}»', { q: query.trim() })} />
-          </div>
-        ) : (
-          <ProcessList rows={rows} sort={sort} onSort={setSort} onEnd={ask} onKill={row => kill(row)} />
-        )}
-      </Panel>
-      <ConfirmDialog open={ending?.stage === 'ask'} destructive
-        title={<VisibleText text={t('End «{name}»?', { name: ending?.row.name ?? '' })} />}
-        action={t('End process')} onClose={close} onConfirm={() => { if (ending) kill(ending.row, false) }}>
-        {t('The process is asked to end and can save its work first.')}
-      </ConfirmDialog>
-      <ConfirmDialog open={ending?.stage === 'stuck'} destructive cancel={t('Wait')}
-        title={<VisibleText text={t('«{name}» is still running', { name: ending?.row.name ?? '' })} />}
-        action={t('End at once')} onClose={close} onConfirm={() => { if (ending) kill(ending.row, true) }}>
-        {t('It did not end when asked. Ended at once, it loses what it has not saved.')}
-      </ConfirmDialog>
+      {charts ? <ProcessCharts profileId={profileId} hardware={hardware} processes={processes} /> : null}
+      <ProcessMonitor tab={tab} onTab={pick} layouts={layouts} change={change}
+        sample={processes.sample} error={processes.error} direct={hardware === null}
+        charts={{ shown: charts, onToggle: toggleCharts }}
+        onOpenWindow={place === 'panel' ? () => { api.processWindowShow(profileId).catch(showError) } : undefined}
+        onEnd={endings.ask} onKill={row => endings.kill(row)} />
+      <EndingDialogs endings={endings} />
     </div>
   )
 }
 
-/** Asking a process to end, and offering to end it at once when it stays. */
-function useEnding(profileId: string, sample: ProcessSample | null) {
-  const [ending, setEnding] = useState<Ending | null>(null)
-  const [waiting, setWaiting] = useState<{ row: ProcessRow; since: number } | null>(null)
-  const alive = (row: ProcessRow) => sample?.processes.some(p => p.pid === row.pid && p.started === row.started) ?? false
-  const stillThere = waiting !== null && alive(waiting.row)
-  useEffect(() => {
-    if (!waiting || !stillThere) return
-    const left = Math.max(0, waiting.since + GRACE_MS - Date.now())
-    const timer = setTimeout(() => {
-      setWaiting(null)
-      setEnding(e => e ?? { row: waiting.row, stage: 'stuck' })
-    }, left)
-    return () => clearTimeout(timer)
-  }, [waiting, stillThere])
-  const kill = (row: ProcessRow, force = true) => {
-    setEnding(null)
-    api.signalProcess(profileId, row.pid, row.started, force).then(outcome => {
-      if (outcome === 'protected') showError(new Error(t('This process keeps the machine running and cannot be ended.')))
-      else if (outcome === 'failed') showError(new Error(t('The process could not be ended.')))
-      else if (outcome === 'sent' && !force) setWaiting({ row, since: Date.now() })
-    }, showError)
-  }
-  return {
-    ending,
-    ask: (row: ProcessRow) => setEnding({ row, stage: 'ask' }),
-    kill,
-    close: () => setEnding(null),
-  }
-}
-
-function cpuNote(s: ProcessSample): string {
-  const count = tn(s.processes.length, { one: '{n} process', other: '{n} processes' })
-  const top = busiest(s.processes, p => p.cpu)
-  return top ? `${count}${SEP}${t('busiest {name} {cpu}', { name: top.name, cpu: cpuWord(top.cpu) })}` : count
-}
-
-function memoryNote(s: ProcessSample): string {
-  const used = t('{n} in use', { n: percentWord(memoryShare(s)) })
-  const top = busiest(s.processes, p => p.memory)
-  return top ? `${used}${SEP}${t('most {name} {memory}', { name: top.name, memory: memoryWord(top.memory) })}` : used
-}
-
-function countWords(shown: number, total: number, query: string): string {
-  return query.trim() && shown !== total
-    ? t('{shown} of {total}', { shown, total })
-    : tn(total, { one: '{n} process', other: '{n} processes' })
+export function ProcessesSection({ profile }: { profile: ProfileDetail }) {
+  if (profile.state !== 'running') return <StoppedRow id={profile.id} />
+  const direct = profile.runtimeMode === 'direct_host'
+  return <ProcessesView profileId={profile.id} hardware={direct ? null : profile.hardware} running place="panel" />
 }
 
 function StoppedRow({ id }: { id: string }) {
@@ -151,7 +70,7 @@ function StoppedRow({ id }: { id: string }) {
     <Panel flush>
       <div className="flex min-h-11 items-center justify-between gap-3 px-4 text-sm text-muted-foreground">
         {t('The machine is stopped: nothing runs in it.')}
-        <Button size="xs" variant="outline" onClick={() => { startMachineWithCheck(id).catch(showError) }}>{t('Start')}</Button>
+        <StartButton size="xs" variant="outline" onClick={() => { startMachineWithCheck(id).catch(showError) }} />
       </div>
     </Panel>
   )

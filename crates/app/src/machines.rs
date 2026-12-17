@@ -57,8 +57,8 @@ mod boot;
 #[path = "machines_util.rs"]
 mod util;
 
-pub use util::HostBuildPlanProvider;
 pub(crate) use util::bootable_image;
+pub use util::{HostBuildPlanProvider, ModeTake};
 use util::{attach_host_build, ended_as, failed};
 
 impl<S, I, D, K, R, V, P> MachineService<'_, S, I, D, K, R, V, P>
@@ -272,6 +272,8 @@ where
             .step("snooze the machine's idle timer")
     }
 
+    /// Stops the machine at once; it does not wait for a start in flight (its
+    /// machine lock), so stopping is how a boot is called off.
     pub fn stop(&self, id: &ProfileId) -> Result<(), AppError> {
         self.runtime.stop(id, STOP_TIMEOUT).step("stop the machine")?;
         self.detach_local_if_stopped(id)
@@ -303,10 +305,18 @@ where
         tunnel: &dyn EntryTunnel,
         host_build: Option<&HostBuildPlanProvider>,
     ) -> Result<StartOutcome, AppError> {
+        // Held from the stop to the end of the boot: no other start or restart
+        // comes in between (the stop's own profile lock is let go before the start).
+        let _machine = self
+            .store
+            .machine_lock(id)
+            .step("wait for the machine's other start")?;
         let profile = load(self.store, id)?;
+        // A start refused for a reason known now leaves the machine running.
+        self.runtime.can_start(id).step("check the machine can start")?;
         if profile.is_direct_host() {
             self.stop(id)?;
-            return self.start_with_host_build(id, default_entry, tunnel, host_build);
+            return self.start_holding_machine(id, default_entry, tunnel, host_build);
         }
         bootable_image(self.images, self.runtime)?;
         resolve_exit(&profile, self.vault, self.proxies)?;
@@ -316,7 +326,8 @@ where
         }
         self.stop(id)?;
         let _ = tunnel.stop_ssh_entry(id);
-        self.start_with_host_build(id, default_entry, tunnel, host_build)
+        let _ = tunnel.stop_exit_link(id);
+        self.start_holding_machine(id, default_entry, tunnel, host_build)
     }
 
     /// Gives a running machine the profile's projects now; true when it was running
@@ -377,3 +388,7 @@ mod idle_tests;
 #[cfg(test)]
 #[path = "machines_image_tests.rs"]
 mod image_tests;
+
+#[cfg(test)]
+#[path = "machines_host_build_tests.rs"]
+mod host_build_tests;

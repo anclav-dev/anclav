@@ -58,6 +58,7 @@ fn project(root: &Path, host: &Path, guest: &Path) -> Project {
             ..Limits::default()
         },
         keep_git_identity: false,
+        unsynced_marker: None,
     }
 }
 
@@ -80,7 +81,11 @@ fn notices_drive_the_sync_and_a_stop_finishes_it() {
     fs::create_dir_all(&host).unwrap();
     fs::create_dir_all(&home).unwrap();
     let guest = home.join(WORK_DIR).join("proj");
-    let project = project(&root, &host, &guest);
+    let mut project = project(&root, &host, &guest);
+    // An earlier stop that did not finish left its plain marker.
+    let marker = root.join("proj.unsynced");
+    fs::write(&marker, "").unwrap();
+    project.unsynced_marker = Some(marker.clone());
     let dial = move || {
         let (a, b) = UnixStream::pair()?;
         let h = home.clone();
@@ -115,6 +120,7 @@ fn notices_drive_the_sync_and_a_stop_finishes_it() {
     assert_eq!(fs::read_dir(host.join("many")).unwrap().count(), 2000);
     let state = fs::read_to_string(root.join("state.json")).unwrap();
     assert!(state.contains(r#""last_sync_complete":true"#));
+    assert!(!marker.exists(), "a finished sync clears the plain marker");
 }
 
 #[test]

@@ -6,12 +6,15 @@ use std::io::{self, Read};
 use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, PoisonError, RwLock};
-use std::time::{Duration, Instant};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex, PoisonError, RwLock};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use anclav_domain::HostBuildMode;
 use anclav_guest_protocol::host_build::{HostBuildWireResponse, MAX_RESPONSE_BYTES};
 use anclav_host_build::{HostBuildError, TrustBaseline, TrustDigest};
-use anclav_vmm_protocol::ProjectSpec;
+use anclav_vmm_protocol::host_build::{HostBuildLast, HostBuildResult, write_last_build};
+use anclav_vmm_protocol::{HostBuildSpec, ProjectSpec};
 use serde::Deserialize;
 
 /// Private owner-only mode for `host-build.sock` and the trust lock file.
@@ -29,8 +32,99 @@ const FRAME_METADATA_RESERVE: usize = 4 * 1024;
 pub type ProjectAllowlist = Arc<RwLock<BTreeMap<String, PathBuf>>>;
 
 /// Creates a new shared project allowlist from the initial spec map.
-pub fn new_project_allowlist(initial: BTreeMap<String, PathBuf>) -> ProjectAllowlist {
+fn new_project_allowlist(initial: BTreeMap<String, PathBuf>) -> ProjectAllowlist {
     Arc::new(RwLock::new(initial))
+}
+
+/// What a running machine's bridge shares with its control socket: the projects
+/// it may build, and whether the person changed the bridge's mode since the
+/// machine started. A changed mode stops the bridge at once (every run killed,
+/// every question answered no) until the machine starts again with the new one;
+/// changing it back resumes it.
+#[derive(Clone, Debug)]
+pub struct Live {
+    pub projects: ProjectAllowlist,
+    stopped: Arc<AtomicBool>,
+    booted: HostBuildMode,
+}
+
+impl Live {
+    /// The bridge of a machine started with `spec`.
+    pub fn new(spec: &HostBuildSpec) -> Self {
+        Self {
+            projects: new_project_allowlist(spec.projects.clone()),
+            stopped: Arc::new(AtomicBool::new(false)),
+            booted: spec.effective_mode(),
+        }
+    }
+
+    pub(crate) fn is_stopped(&self) -> bool {
+        self.stopped.load(Ordering::Acquire)
+    }
+
+    /// The flag a run watches to end at once.
+    pub(crate) fn stop_flag(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.stopped)
+    }
+}
+
+/// The refusal once the person changed the bridge's mode while the machine runs.
+pub(crate) const STOPPED: &str = "host builds were changed in the settings: restart the machine";
+/// How long a run waits for the one before it (the machine waits 31 minutes in all).
+const TURN_WAIT: Duration = Duration::from_secs(30 * 60);
+/// How often a waiting run looks whether the bridge was stopped.
+const TURN_LOOK: Duration = Duration::from_secs(1);
+
+/// One run at a time per machine, in the order they come; a waiting run gives up
+/// when the bridge is stopped or after [`TURN_WAIT`].
+#[derive(Default)]
+pub(crate) struct Turn {
+    busy: Mutex<bool>,
+    freed: Condvar,
+}
+
+pub(crate) struct TurnGuard<'a>(&'a Turn);
+
+impl Turn {
+    pub(crate) fn take(&self, live: &Live) -> Option<TurnGuard<'_>> {
+        let deadline = Instant::now() + TURN_WAIT;
+        let mut busy = self.busy.lock().unwrap_or_else(PoisonError::into_inner);
+        while *busy {
+            let now = Instant::now();
+            if live.is_stopped() || now >= deadline {
+                return None;
+            }
+            busy = self
+                .freed
+                .wait_timeout(busy, TURN_LOOK.min(deadline - now))
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
+        }
+        *busy = true;
+        Some(TurnGuard(self))
+    }
+}
+
+impl Drop for TurnGuard<'_> {
+    fn drop(&mut self) {
+        *self.0.busy.lock().unwrap_or_else(PoisonError::into_inner) = false;
+        self.0.freed.notify_one();
+    }
+}
+
+/// The person set the bridge's mode to `mode` (see [`Live`]).
+pub fn set_mode(live: &Live, mode: HostBuildMode) {
+    let stop = mode != live.booted;
+    if live.stopped.swap(stop, Ordering::AcqRel) != stop {
+        crate::diag::diag!(
+            "host-build: {}",
+            if stop {
+                "stopped, its mode changed"
+            } else {
+                "resumed"
+            }
+        );
+    }
 }
 
 /// Replaces the live project allowlist from an updated `ControlRequest::Projects` list.
@@ -178,9 +272,8 @@ pub(crate) fn map_error_to_response(err: &HostBuildError) -> HostBuildWireRespon
         };
     }
 
-    eprintln!("anclav-vmm: host-build refused: {err}");
     let reason = match err {
-        HostBuildError::UnsupportedTool { .. } => "unsupported or unavailable build tool".to_owned(),
+        HostBuildError::UnsupportedTool { .. } => "not a developer tool on this computer".to_owned(),
         HostBuildError::InvalidArgument { reason, .. } => format!("invalid build argument: {reason}"),
         HostBuildError::SymlinkEscape { .. } => {
             "project contains a symlink pointing outside the project directory".to_owned()
@@ -196,9 +289,13 @@ pub(crate) fn map_error_to_response(err: &HostBuildError) -> HostBuildWireRespon
         HostBuildError::SandboxNotAvailable { .. } => "host build sandbox is not available".to_owned(),
         HostBuildError::SnapshotFailed { .. } => "failed to prepare build snapshot".to_owned(),
         HostBuildError::Io { .. } => "host build execution failed".to_owned(),
+        HostBuildError::Stopped => STOPPED.to_owned(),
         HostBuildError::RequiresFullMode { reason } => (*reason).to_owned(),
         HostBuildError::PolicyDenied { .. } => unreachable!(),
     };
+    // What the machine sent (an argument, a name, a folder) stays out of the log:
+    // it may be anything typed in the machine, a mistyped password included.
+    crate::diag::diag!("host-build refused: {reason}");
     HostBuildWireResponse::Refused { reason }
 }
 
@@ -245,6 +342,37 @@ fn truncate_at_line_boundary(text: &mut String, max_bytes: usize) {
     }
     text.truncate(end);
     text.push_str(FRAME_TRUNCATED_NOTE);
+}
+
+/// Records how `project`'s build ended, for the settings.
+pub(crate) fn record(run_dir: &Path, project: &str, response: &HostBuildWireResponse) {
+    let result = match response {
+        HostBuildWireResponse::Completed {
+            exit_code: 0,
+            timed_out: false,
+            ..
+        } => HostBuildResult::Succeeded,
+        HostBuildWireResponse::Completed { .. } => HostBuildResult::Failed,
+        HostBuildWireResponse::NeedsApproval { .. } => HostBuildResult::NeedsApproval,
+        HostBuildWireResponse::Refused { .. } | HostBuildWireResponse::Lookup { .. } => {
+            HostBuildResult::Refused
+        }
+    };
+    write_record(run_dir, project, result);
+}
+
+pub(crate) fn write_record(run_dir: &Path, project: &str, result: HostBuildResult) {
+    let finished_at = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let last = HostBuildLast {
+        project: project.to_owned(),
+        finished_at,
+        result,
+    };
+    if let Err(e) = write_last_build(run_dir, &last) {
+        crate::diag::diag!("host-build: the last build's record was not written: {e}");
+    }
 }
 
 #[cfg(test)]

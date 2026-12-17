@@ -41,12 +41,20 @@ pub enum ServerCmd {
         route: ExitArgs,
     },
     /// Connect to a server, pin its host key on first contact, and print its capabilities.
-    Check { id: String },
+    /// It logs in with the app's key only; nothing else is tried unless you ask.
+    Check {
+        id: String,
+        #[command(flatten)]
+        add_key: crate::server_key::AddKeyArgs,
+    },
     /// Create a dedicated `anclav` user on a root server, copy its SSH key, and switch login to `anclav`.
     SetupUser { id: String },
-    /// Change how the app reaches a server (directly, through a proxy, or WireGuard).
+    /// Change how the app reaches a server (directly, through Tor, a proxy, WireGuard, or another server).
     Route {
         id: String,
+        /// Reach it through another of your servers (its id) instead.
+        #[arg(long, value_name = "SERVER", conflicts_with_all = ["exit", "proxy", "wg", "ssh_server", "tor_bridge", "saved_proxy"])]
+        via: Option<String>,
         #[command(flatten)]
         route: ExitArgs,
     },
@@ -62,6 +70,15 @@ pub enum ServerCmd {
     Uninstall { id: String },
     /// Forget a saved server (refused while profiles live there).
     Rm { id: String },
+    /// Take a profile's folder on its server over for this install, when the server says it
+    /// belongs to another install but it is this one's (its data folder was restored or moved).
+    Adopt {
+        /// The profile on the server.
+        profile: String,
+        /// Take it over without asking.
+        #[arg(long)]
+        yes: bool,
+    },
 }
 
 pub fn run(ctx: &Ctx, cmd: ServerCmd) -> Result<()> {
@@ -75,17 +92,21 @@ pub fn run(ctx: &Ctx, cmd: ServerCmd) -> Result<()> {
             key,
             route,
         } => add(ctx, name, host, user, port, key, &route),
-        ServerCmd::Check { id } => check(ctx, &id),
+        ServerCmd::Check { id, add_key } => crate::server_key::check(ctx, &id, &add_key),
         ServerCmd::SetupUser { id } => setup_user(ctx, &id),
-        ServerCmd::Route { id, route: args } => route(ctx, &id, &args),
+        ServerCmd::Route { id, via, route: args } => match via {
+            Some(via) => route_via(ctx, &id, &via),
+            None => route(ctx, &id, &args),
+        },
         ServerCmd::AutoStart { id, state } => auto_start(ctx, &id, state),
         ServerCmd::Install { id } => install(ctx, &id),
         ServerCmd::Uninstall { id } => uninstall(ctx, &id),
         ServerCmd::Rm { id } => remove(ctx, &id),
+        ServerCmd::Adopt { profile, yes } => adopt(ctx, &profile, yes),
     }
 }
 
-fn server_id(raw: &str) -> Result<ServerId> {
+pub(crate) fn server_id(raw: &str) -> Result<ServerId> {
     Ok(ServerId::try_from(raw)?)
 }
 
@@ -120,7 +141,10 @@ fn add(
     key: Option<String>,
     route: &ExitArgs,
 ) -> Result<()> {
-    let route = route.exit_for_new_with_ctx(ctx)?.unwrap_or(Exit::System);
+    // A route is used from this computer only.
+    let route = route
+        .exit_for_new_with_ctx(ctx, anclav_app::ExitFor::ThisComputer)?
+        .unwrap_or(Exit::System);
     ctx.prepare_secrets();
     let new = NewServer {
         name,
@@ -129,6 +153,7 @@ fn add(
         user,
         key: key.map_or(KeyChoice::Generate, KeyChoice::Own),
         route,
+        via: None,
     };
     let server = ctx.servers_service().add(new, &mut rng())?;
     println!(
@@ -144,18 +169,12 @@ fn add(
         ServerKey::Keychain(public) => {
             println!("  key         generated in secret store");
             println!("  public key  {public}");
-            println!("  add the public key to the server's ~/.ssh/authorized_keys before checking");
         }
     }
-    println!("  next        anclav server check {}", server.id);
-    Ok(())
-}
-
-fn check(ctx: &Ctx, id: &str) -> Result<()> {
-    let sid = server_id(id)?;
-    ctx.prepare_secrets();
-    let server = ctx.servers_service().check(&sid)?;
-    print_server_details(ctx, &server);
+    println!(
+        "  next        anclav server check {} (then --password or --with-key <file> if it does not take the key)",
+        server.id
+    );
     Ok(())
 }
 
@@ -179,15 +198,31 @@ fn route(ctx: &Ctx, id: &str, args: &ExitArgs) -> Result<()> {
     let sid = server_id(id)?;
     let current = ctx.servers_service().get(&sid)?;
     let exit = args
-        .exit_with_ctx(Some(ctx), &current.route)?
+        .exit_with_ctx(Some(ctx), &current.route, crate::exit_arg::ssh::ForProfile::HERE)?
         .context("give --exit, --proxy, or --wg to set the server's route")?;
     ctx.prepare_secrets();
     let server = ctx.servers_service().set_route(&sid, &exit)?;
+    ctx.relink_server(&sid);
     println!(
         "updated route for {} ({}): {}",
         server.name,
         server.id,
-        route_summary(&server.route)
+        route_summary(&server)
+    );
+    println!("  next        anclav server check {}", server.id);
+    Ok(())
+}
+
+fn route_via(ctx: &Ctx, id: &str, via: &str) -> Result<()> {
+    let (sid, through) = (server_id(id)?, server_id(via)?);
+    ctx.prepare_secrets();
+    let server = ctx.servers_service().set_via(&sid, &through)?;
+    ctx.relink_server(&sid);
+    println!(
+        "updated route for {} ({}): {}",
+        server.name,
+        server.id,
+        route_summary(&server)
     );
     println!("  next        anclav server check {}", server.id);
     Ok(())
@@ -241,9 +276,50 @@ fn uninstall(ctx: &Ctx, id: &str) -> Result<()> {
 fn remove(ctx: &Ctx, id: &str) -> Result<()> {
     let sid = server_id(id)?;
     ctx.prepare_secrets();
-    ctx.servers_service().remove(&sid)?;
+    let default_entry = ctx
+        .settings
+        .load()
+        .map_err(anyhow::Error::from_boxed)?
+        .default_entry;
+    ctx.servers_service().remove(&sid, &default_entry)?;
+    ctx.relink_server(&sid);
     let _ = ctx.server_autostart.forget_server(&sid);
     println!("removed server {sid}");
+    Ok(())
+}
+
+/// The word that confirms a take-over.
+const ADOPT_WORD: &str = "adopt";
+
+fn adopt(ctx: &Ctx, raw: &str, yes: bool) -> Result<()> {
+    let id = anclav_domain::ProfileId::try_from(raw)?;
+    let profile = ctx.profile_service().get(&id)?;
+    let Some(sid) = profile.location.server() else {
+        anyhow::bail!("profile {id} is on this computer, not on a server");
+    };
+    let server = ctx.servers_service().get(sid)?;
+    if !yes {
+        println!(
+            "The folder of profile {id} on server {} will belong to this install from now on; \
+             another install that used it is refused there afterwards.",
+            server.name
+        );
+        print!("Type «{ADOPT_WORD}» to take it over: ");
+        std::io::Write::flush(&mut std::io::stdout())?;
+        let mut line = String::new();
+        std::io::BufRead::read_line(&mut std::io::stdin().lock(), &mut line)?;
+        if line.trim() != ADOPT_WORD {
+            println!("nothing was changed");
+            return Ok(());
+        }
+    }
+    ctx.prepare_secrets();
+    ctx.runtime
+        .server()
+        .adopt(&id)
+        .map_err(anyhow::Error::from_boxed)
+        .context("take the profile over")?;
+    println!("profile {id} on {} belongs to this install now", server.name);
     Ok(())
 }
 

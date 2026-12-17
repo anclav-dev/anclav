@@ -39,8 +39,8 @@ export function modulesSummary(opts: {
 }): string {
   const active: string[] = []
   if (opts.agentsEnabled) active.push(t('AI Agents'))
-  if (opts.browserEnabled) active.push(t('Isolated Browser'))
-  if (opts.personaEnabled) active.push(t('Device Identity'))
+  if (opts.browserEnabled) active.push(t('Browser'))
+  if (opts.personaEnabled) active.push(t('Device'))
   if (opts.vaultEnabled) active.push(t('Vault'))
   return active.length > 0 ? active.join(' · ') : t('None')
 }
@@ -218,4 +218,9 @@ export function draftFromProfile(
     vaultEnabled: isVaultEnabled(detail),
     cpuKey: personaEnabled ? detail.device.cpu : null,
   }
+}
+
+/** A Direct VPS profile runs as the server's login user: root is allowed, with a warning. */
+export function runsAsRoot(server: ServerView | undefined, isDirectHost: boolean): boolean {
+  return isDirectHost && Boolean(server?.isRoot)
 }

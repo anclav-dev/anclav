@@ -7,10 +7,10 @@ use zeroize::Zeroizing;
 use super::{Auth, ExitError, Host, ProxyAnswer, Target};
 use crate::Why;
 
-const VERSION: u8 = 5;
-const NO_AUTH: u8 = 0;
-const USER_PASSWORD: u8 = 2;
-const NO_ACCEPTABLE: u8 = 0xFF;
+pub(super) const VERSION: u8 = 5;
+pub(super) const NO_AUTH: u8 = 0;
+pub(super) const USER_PASSWORD: u8 = 2;
+pub(super) const NO_ACCEPTABLE: u8 = 0xFF;
 const USER_PASSWORD_VERSION: u8 = 1;
 const CMD_CONNECT: u8 = 1;
 const ATYP_V4: u8 = 1;

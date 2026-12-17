@@ -37,16 +37,17 @@ describe('Harness cache feedback in Providers', () => {
   }
 
   it('shows cached status in subtitle for uncached vs cached harnesses', () => {
-    assert.equal(toolSubtitle(baseRow, [], null), 'Installs 2.1.337 · Cached locally')
+    const loading = { status: 'loading' } as const
+    assert.equal(toolSubtitle(baseRow, [], loading), 'Installs 2.1.337 · Cached locally')
     assert.equal(
-      toolSubtitle({ ...baseRow, harness: { ...baseRow.harness, cached: false } }, [], null),
+      toolSubtitle({ ...baseRow, harness: { ...baseRow.harness, cached: false } }, [], loading),
       'Installs 2.1.337',
     )
     assert.equal(
       toolSubtitle({
         ...baseRow,
         harness: { ...baseRow.harness, installed: '2.1.300', outdated: true, cached: true },
-      }, [], null),
+      }, [], loading),
       '2.1.337 available · Cached locally',
     )
   })
@@ -59,6 +60,6 @@ describe('Harness cache feedback in Providers', () => {
       total: 100_000_000,
     })
     assert.equal(line.value, 0.5)
-    assert.equal(line.text, 'Installing from local cache · 50 of 100 MB')
+    assert.equal(line.text, 'Installing from local cache · 50 MB of 100 MB')
   })
 })

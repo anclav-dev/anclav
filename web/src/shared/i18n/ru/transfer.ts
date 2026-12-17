@@ -57,7 +57,7 @@ export const ruTransfer: Record<string, string> = {
   'Offline (configure network later)': 'Офлайн (настроить сеть позже)',
   'Defaults to the primary domain if left blank.': 'По умолчанию используется основной домен.',
   'Pick a saved proxy from your Proxy Library or start offline.': 'Выберите сохранённый прокси из библиотеки или запустите офлайн.',
-  'Isolated Browser ON': 'Изолированный браузер ВКЛ',
+  'Browser ON': 'Браузер ВКЛ',
   'Device Identity ON': 'Идентичность устройства ВКЛ',
   'Matched browser settings': 'Подобранные настройки браузера',
   'Creates the profile, starts its machine, and imports the selected cookies once ready.': 'Создаёт профиль, запускает машину и импортирует выбранные cookie сразу после готовности.',

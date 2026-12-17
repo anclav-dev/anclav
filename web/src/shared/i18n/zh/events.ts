@@ -14,6 +14,8 @@ export const zhEvents: Record<string, string> = {
   'Machine started from the command line': '虚拟机已通过命令行启动',
   'Machine stopped': '虚拟机已停止',
   'Machine stopped: nothing in it was used for a while': '虚拟机已停止：闲置超时自动停止',
+  'Machine stopped due to low battery': '虚拟机因电量过低已停止',
+  'Machine stopped due to low battery ({percent}%)': '虚拟机因电量过低已停止（{percent}%）',
   'Machine stopped after a crash': '虚拟机因崩溃而停止',
   'Machine stopped from the command line or from inside': '虚拟机已通过命令行或内部关机停止',
   'Machine restarted': '虚拟机已重启',

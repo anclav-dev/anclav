@@ -244,13 +244,13 @@ function DiffHeader({
             <TooltipTrigger render={<Segment value="unified" aria-label={t('Stacked')} />}>
               <Rows3Icon aria-hidden className="size-3.5" />
             </TooltipTrigger>
-            <TooltipPopup>{t('Stacked')}</TooltipPopup>
+            <TooltipPopup hint={t('Old and new lines one under the other')}>{t('Stacked')}</TooltipPopup>
           </Tooltip>
           <Tooltip>
             <TooltipTrigger render={<Segment value="split" aria-label={t('Side by side')} />}>
               <Columns2Icon aria-hidden className="size-3.5" />
             </TooltipTrigger>
-            <TooltipPopup>{t('Side by side')}</TooltipPopup>
+            <TooltipPopup hint={t('The old version on the left, the new on the right')}>{t('Side by side')}</TooltipPopup>
           </Tooltip>
         </ToggleGroup>
 
@@ -268,7 +268,7 @@ function DiffHeader({
           >
             <WrapTextIcon aria-hidden className="size-3.5" />
           </TooltipTrigger>
-          <TooltipPopup>{t('Wrap lines')}</TooltipPopup>
+          <TooltipPopup hint={t('Break long lines to fit, instead of scrolling sideways')}>{t('Wrap lines')}</TooltipPopup>
         </Tooltip>
 
         <Tooltip>
@@ -285,15 +285,12 @@ function DiffHeader({
           >
             <PilcrowIcon aria-hidden className="size-3.5" />
           </TooltipTrigger>
-          <TooltipPopup>{t('Hide whitespace changes')}</TooltipPopup>
+          <TooltipPopup hint={t('Ignore changes that are only spaces or line breaks')}>{t('Hide whitespace changes')}</TooltipPopup>
         </Tooltip>
 
-        <Tooltip>
-          <TooltipTrigger render={<IconButton label={t('Copy diff')} onClick={onCopy} />}>
-            <CopyIcon aria-hidden />
-          </TooltipTrigger>
-          <TooltipPopup>{t('Copy diff')}</TooltipPopup>
-        </Tooltip>
+        <IconButton label={t('Copy diff')} hint={t('Copy the whole change as text')} onClick={onCopy}>
+          <CopyIcon aria-hidden />
+        </IconButton>
       </div>
     </div>
   )

@@ -1,7 +1,7 @@
 //! A running machine's calls through its run folder's control socket, the
 //! same for a machine here and for one on a server whose socket is forwarded:
 //! each is the use cases' port call, answered «not running» when no VMM is
-//! there.
+//! there, and «too old» when one is but closes a request it does not know.
 
 use std::io::BufReader;
 use std::net::Shutdown;
@@ -9,15 +9,15 @@ use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use anclav_app::{AdapterError, BrowserRequest, IdlePolicy, ProcessFeed, ProjectPlan};
+use anclav_app::{AdapterError, BrowserRequest, IdlePolicy, ProcessFeed, ProjectPlan, VmmTooOld};
 use anclav_domain::{
-    AccountAnswer, AccountAsk, AddonAnswer, AddonAsk, DataAnswer, DataAsk, DataRefusal, Endpoint, EnvVar,
-    ExitAddress, ExitPin, FileAnswer, FileAsk, FileRefusal, GuestVersion, HarnessStageAnswer,
-    HarnessStageAsk, IdleReason, Install, ModelId, ModelsAsk, PlainName, ProcessSample, ProcessSignal,
-    ProfileId, SecretVar, SignalRefusal, SyncReport,
+    AccountAnswer, AccountAsk, AddonAnswer, AddonAsk, BrowserTabs, DataAnswer, DataAsk, DataRefusal,
+    Endpoint, EnvVar, ExitAddress, ExitPin, FileAnswer, FileAsk, FileRefusal, GuestVersion,
+    HarnessStageAnswer, HarnessStageAsk, HostBuildMode, IdleReason, Install, ModelId, ModelsAsk, PlainName,
+    ProcessDetail, ProcessSample, ProcessSignal, ProfileId, SecretVar, SignalRefusal, SyncReport,
 };
 use anclav_guest_protocol::{recv, send};
-use anclav_vmm_protocol::{ControlRequest, ControlResponse, VmStatus};
+use anclav_vmm_protocol::{CONTROL_VERSION, ControlRequest, ControlResponse, VmStatus};
 
 use crate::{control, spec, status};
 
@@ -30,12 +30,27 @@ pub struct Machine<'a> {
     pub dir: PathBuf,
 }
 
-/// A running machine's answer; an error naming the profile when none runs.
-pub fn of_running<T>(id: &ProfileId, answer: Option<T>) -> Result<T> {
-    answer.ok_or_else(|| format!("{id} is not running").into())
-}
-
 impl Machine<'_> {
+    /// A running machine's answer. With none: «not running» when no VMM is
+    /// there; [`VmmTooOld`] when one still answers a status request naming an
+    /// older [`CONTROL_VERSION`] (built before this request existed); a plain
+    /// error when a current one closed the request (a stop's last sync, a
+    /// failure of its own), never «started by an older version».
+    fn answered<T>(&self, answer: Option<T>) -> Result<T> {
+        match answer {
+            Some(answer) => Ok(answer),
+            None => match control::request(&self.dir, &ControlRequest::Status) {
+                Ok(Some(status)) if status.version < CONTROL_VERSION => {
+                    Err(Box::new(VmmTooOld(self.id.clone())))
+                }
+                Ok(Some(_)) => {
+                    Err(format!("the machine of {} closed the request without an answer", self.id).into())
+                }
+                _ => Err(format!("{} is not running", self.id).into()),
+            },
+        }
+    }
+
     fn status_of(&self, req: &ControlRequest) -> Result<Option<VmStatus>> {
         control::request(&self.dir, req)
     }
@@ -49,22 +64,28 @@ impl Machine<'_> {
         let req = ControlRequest::Browser {
             command: status::browser_command(request),
         };
-        of_running(self.id, self.status_of(&req)?).map(|_| ())
+        self.answered(self.status_of(&req)?).map(|_| ())
     }
 
     pub fn browser_data(&self, ask: DataAsk) -> Result<std::result::Result<DataAnswer, DataRefusal>> {
-        of_running(self.id, control::browser_data(&self.dir, ask)?)
+        self.answered(control::browser_data(&self.dir, ask)?)
     }
 
     pub fn browser_addon(&self, ask: AddonAsk) -> Result<std::result::Result<AddonAnswer, DataRefusal>> {
-        of_running(self.id, control::browser_addon(&self.dir, ask)?)
+        self.answered(control::browser_addon(&self.dir, ask)?)
     }
 
     pub fn set_projects(&self, projects: &[ProjectPlan]) -> Result<()> {
         let req = ControlRequest::Projects {
             projects: spec::projects(projects),
         };
-        of_running(self.id, self.status_of(&req)?).map(|_| ())
+        self.answered(self.status_of(&req)?).map(|_| ())
+    }
+
+    /// Tells a running machine the host build bridge's mode the person set.
+    pub fn set_host_build_mode(&self, mode: HostBuildMode) -> Result<()> {
+        let req = ControlRequest::HostBuildMode { mode };
+        self.answered(self.status_of(&req)?).map(|_| ())
     }
 
     pub fn accept_file(&self, project: &str, path: &str, hash: &str) -> Result<()> {
@@ -73,11 +94,11 @@ impl Machine<'_> {
             path: path.to_owned(),
             hash: hash.to_owned(),
         };
-        of_running(self.id, self.status_of(&req)?).map(|_| ())
+        self.answered(self.status_of(&req)?).map(|_| ())
     }
 
     pub fn guest_version(&self, project: &str, path: &str) -> Result<GuestVersion> {
-        of_running(self.id, control::guest_version(&self.dir, project, path)?)
+        self.answered(control::guest_version(&self.dir, project, path)?)
     }
 
     pub fn install(&self, packages: &[Install], environment: &[EnvVar]) -> Result<u64> {
@@ -85,11 +106,11 @@ impl Machine<'_> {
             packages: packages.to_vec(),
             environment: environment.to_vec(),
         };
-        of_running(self.id, control::guest_software(&self.dir, &req)?)
+        self.answered(control::guest_software(&self.dir, &req)?)
     }
 
     pub fn harness_stage(&self, ask: HarnessStageAsk) -> Result<HarnessStageAnswer> {
-        of_running(self.id, control::harness_stage(&self.dir, ask)?)
+        self.answered(control::harness_stage(&self.dir, ask)?)
     }
 
     pub fn uninstall(&self, packages: &[PlainName], environment: &[EnvVar]) -> Result<()> {
@@ -97,7 +118,8 @@ impl Machine<'_> {
             packages: packages.to_vec(),
             environment: environment.to_vec(),
         };
-        of_running(self.id, control::guest_software(&self.dir, &req)?).map(|_| ())
+        self.answered(control::guest_software(&self.dir, &req)?)
+            .map(|_| ())
     }
 
     pub fn set_idle(&self, idle: IdlePolicy) -> Result<bool> {
@@ -128,12 +150,12 @@ impl Machine<'_> {
     }
 
     pub fn port_open(&self, guest_port: u16) -> Result<u16> {
-        of_running(self.id, control::port_open(&self.dir, guest_port)?)
+        self.answered(control::port_open(&self.dir, guest_port)?)
     }
 
     pub fn port_close(&self, guest_port: u16) -> Result<()> {
         let req = ControlRequest::PortClose { guest_port };
-        of_running(self.id, self.status_of(&req)?).map(|_| ())
+        self.answered(self.status_of(&req)?).map(|_| ())
     }
 
     pub fn set_pinned_ports(&self, ports: &[u16]) -> Result<bool> {
@@ -158,11 +180,11 @@ impl Machine<'_> {
     }
 
     pub fn list_models(&self, ask: &ModelsAsk) -> Result<Vec<ModelId>> {
-        of_running(self.id, control::models(&self.dir, ask.clone())?)
+        self.answered(control::models(&self.dir, ask.clone())?)
     }
 
     pub fn files(&self, ask: FileAsk) -> Result<std::result::Result<FileAnswer, FileRefusal>> {
-        of_running(self.id, control::files(&self.dir, ask)?)
+        self.answered(control::files(&self.dir, ask)?)
     }
 
     pub fn project_report(&self, name: &str) -> Result<Option<SyncReport>> {
@@ -173,20 +195,26 @@ impl Machine<'_> {
         control::exit_address(&self.dir, again)
     }
 
+    pub fn browser_tabs(&self) -> Result<BrowserTabs> {
+        control::browser_tabs(&self.dir)
+    }
+
     pub fn new_tor_circuit(&self) -> Result<()> {
-        of_running(self.id, control::new_tor_circuit(&self.dir)?)
+        self.answered(control::new_tor_circuit(&self.dir)?)
     }
 
     pub fn accounts(&self, ask: AccountAsk) -> Result<AccountAnswer> {
-        of_running(self.id, control::accounts(&self.dir, ask)?)
+        self.answered(control::accounts(&self.dir, ask)?)
     }
 
     /// A watch is a control connection of its own that carries a sample a
-    /// second; closing it is what stops the guest's sampling.
-    pub fn watch_processes(&self) -> Result<Box<dyn ProcessFeed>> {
-        let conn = of_running(self.id, control::connect(&self.dir)?)?;
+    /// second, with the costlier numbers of `details`; closing it is what
+    /// stops the guest's sampling.
+    pub fn watch_processes(&self, details: &[ProcessDetail]) -> Result<Box<dyn ProcessFeed>> {
+        let conn = self.answered(control::connect(&self.dir)?)?;
         let mut writer = &conn;
-        send(&mut writer, &ControlRequest::WatchProcesses)?;
+        let details = details.to_vec();
+        send(&mut writer, &ControlRequest::WatchProcesses { details })?;
         Ok(Box::new(Feed {
             reader: BufReader::new(conn.try_clone()?),
             conn,
@@ -199,7 +227,7 @@ impl Machine<'_> {
         started: u64,
         signal: ProcessSignal,
     ) -> Result<std::result::Result<(), SignalRefusal>> {
-        of_running(self.id, control::signal(&self.dir, pid, started, signal)?)
+        self.answered(control::signal(&self.dir, pid, started, signal)?)
     }
 }
 
@@ -231,3 +259,7 @@ impl Drop for Feed {
         let _ = self.conn.shutdown(Shutdown::Both);
     }
 }
+
+#[cfg(test)]
+#[path = "machine_tests.rs"]
+mod tests;

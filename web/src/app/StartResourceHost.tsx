@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { api, type ProfileSummary, type ResourceWarning } from '~/shared/api'
-import { num, t } from '~/shared/i18n'
+import { t } from '~/shared/i18n'
 import { refreshProfiles, useProfiles } from '~/shared/profiles-store'
 import { onStartResourceAsked, type StartResourceAsk } from '~/shared/start-resources'
 import { stopMachineAndWait } from '~/shared/stop-and-wait'
@@ -16,14 +16,15 @@ import {
 import { Button } from '~/shared/ui/button'
 import { showError } from '~/shared/ui/error-toast'
 import { Spinner } from '~/shared/ui/spinner'
+import { StartButton } from '~/shared/ui/start-button'
 import { VisibleText } from '~/shared/ui/visible-text'
+import { Hint } from '~/shared/ui/hint'
+import { MIB, memoryText, sizeText } from '~/shared/format'
+import { sizeWords } from '~/shared/size-words'
 
-const MIB_PER_GIB = 1024
-
-function formatGb(mib: number): string {
-  const gb = mib / MIB_PER_GIB
-  return num(gb, gb >= 10 ? 0 : 1)
-}
+/** Memory and disk sizes the core counts in MiB, each as the system shows it. */
+const memoryMib = (mib: number) => memoryText(mib * MIB)
+const diskMib = (mib: number) => sizeText(mib * MIB)
 
 function warningTitle(warnings: readonly ResourceWarning[]): string {
   const hasRam = warnings.some(w => w.code === 'lowRam')
@@ -37,19 +38,19 @@ function warningLines(warnings: readonly ResourceWarning[]): string[] {
   const lines: string[] = []
   for (const w of warnings) {
     if (w.code === 'lowRam') {
-      lines.push(t('Starting this machine brings allocated VM memory to {projected} GB of {total} GB on this computer.', {
-        projected: formatGb(w.projectedVmsMib),
-        total: formatGb(w.hostTotalMib),
+      lines.push(t('Starting this machine brings allocated VM memory to {projected} of {total} on this computer.', {
+        projected: memoryMib(w.projectedVmsMib),
+        total: memoryMib(w.hostTotalMib),
       }))
       if (w.hostAvailableMib !== undefined) {
-        lines.push(t('{available} GB of memory is currently available.', {
-          available: formatGb(w.hostAvailableMib),
+        lines.push(t('{available} of memory is currently available.', {
+          available: memoryMib(w.hostAvailableMib),
         }))
       }
     } else {
-      lines.push(t('Only {free} GB of free disk space remains on this computer (below {threshold} GB recommended).', {
-        free: formatGb(w.freeMib),
-        threshold: formatGb(w.thresholdMib),
+      lines.push(t('Only {free} of free disk space remains on this computer (below {threshold} recommended).', {
+        free: diskMib(w.freeMib),
+        threshold: diskMib(w.thresholdMib),
       }))
     }
   }
@@ -79,7 +80,7 @@ function RunningVmsList({
                 <VisibleText text={vm.name} />
               </span>
               <span className="shrink-0 text-muted-foreground tabular-nums">
-                {formatGb(vm.hardware.memoryMib)} GB
+                {sizeWords(vm.hardware.memoryMib)}
               </span>
             </div>
             <Button
@@ -226,28 +227,34 @@ export function StartResourceHost() {
             {t('Cancel')}
           </AlertDialogClose>
           {hasRam && otherRunningVms.length > 0 ? (
-            <Button variant="default" disabled={busyAction !== null} onClick={() => { void stopAllAndStart() }}>
-              {busyAction === 'stop-all' ? <Spinner /> : null}
-              {t('Stop other VMs & start')}
-            </Button>
+            <Hint wrap text={t('Turn off every other machine on this computer, then start this one')}>
+              <Button variant="default" disabled={busyAction !== null} onClick={() => { void stopAllAndStart() }}>
+                {busyAction === 'stop-all' ? <Spinner /> : null}
+                {t('Stop other VMs & start')}
+              </Button>
+            </Hint>
           ) : null}
           {hasDisk ? (
-            <Button
-              variant={hasRam && otherRunningVms.length > 0 ? 'outline' : 'default'}
-              disabled={busyAction !== null}
-              onClick={() => { void clearCachesAndStart() }}
-            >
-              {busyAction === 'clear-caches' ? <Spinner /> : null}
-              {t('Clear caches & start')}
-            </Button>
+            <Hint wrap text={t('Delete saved AI agent installers and old system images, then start')}>
+              <Button
+                variant={hasRam && otherRunningVms.length > 0 ? 'outline' : 'default'}
+                disabled={busyAction !== null}
+                onClick={() => { void clearCachesAndStart() }}
+              >
+                {busyAction === 'clear-caches' ? <Spinner /> : null}
+                {t('Clear caches & start')}
+              </Button>
+            </Hint>
           ) : null}
-          <Button
-            variant={(hasRam && otherRunningVms.length > 0) || hasDisk ? 'outline' : 'default'}
-            disabled={busyAction !== null}
-            onClick={() => settle(true)}
-          >
-            {t('Start anyway')}
-          </Button>
+          <Hint wrap text={t('Start now; your computer may slow down or run out of space')}>
+            <StartButton
+              variant={(hasRam && otherRunningVms.length > 0) || hasDisk ? 'outline' : 'default'}
+              disabled={busyAction !== null}
+              onClick={() => settle(true)}
+            >
+              {t('Start anyway')}
+            </StartButton>
+          </Hint>
         </AlertDialogFooter>
       </AlertDialogPopup>
     </AlertDialog>

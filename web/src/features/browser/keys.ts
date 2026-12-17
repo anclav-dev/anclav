@@ -226,35 +226,50 @@ export const PASTE_KEYS: readonly Key[] = holding(XK.ControlL, 'ControlLeft', ta
 /** How long after ⌘C or ⌘X the machine's copy is taken, in milliseconds. */
 export const COPY_WINDOW_MS = 1000
 
-/** How long after a click/pointer gesture on the page a «Copy» button may write
- *  to the clipboard (covers VNC round-trip + async `navigator.clipboard.writeText`). */
+/** How long after a press on the page (and again after its release) a page's
+ *  «Copy» button may still write the clipboard. Such buttons copy from script
+ *  after the click, often only after a request of their own (a share link, an
+ *  address made by the site); that request goes out through the profile's exit
+ *  (a proxy, or Tor with seconds of round trip), and then the copy still has to
+ *  travel back over VNC. 0.4 s and 1.5 s missed real buttons; 3 s covers them.
+ *  The window is one-shot: only the first copy in it passes. */
 export const CLICK_COPY_WINDOW_MS = 3000
 
-/** Brief settle window after the first non-empty copy within a ⌘C/⌘X gesture so
- *  paired writes (e.g. `execCommand('copy')` + `clipboard.writeText()`) land. */
-export const COPY_SETTLE_MS = 150
 export const COPY_SUPPRESS_GRACE_MS = 500
 
-/** Whether the machine's copy may reach the computer: only right after the
- *  person asked for it (⌘C, ⌘X, or clicking a page's «Copy» button). */
+/** A press opens no window when the machine wrote the clipboard unasked this
+ *  shortly before it: a program writing in a loop (or on every press) would
+ *  otherwise take the one copy of every click. */
+export const COPY_QUIET_MS = 1000
+
+/** Whether the machine's copy may reach the computer: only the first copy
+ *  right after the person asked for it (⌘C, ⌘X, or a press on the page, as on
+ *  a page's «Copy» button). Every later copy waits for the next press, and a
+ *  press right after an unasked copy opens nothing (`COPY_QUIET_MS`). */
 export class CopyGate {
   private until = -Infinity
-  private firstTakenAt: number | null = null
-  private settleAfterFirst = true
   private suppressed = false
   private suppressedUntil = -Infinity
+  private lastUnasked = -Infinity
 
-  ask(now: number, window = COPY_WINDOW_MS, opts?: { settle?: boolean }) {
+  /** The person just asked (⌘C/⌘X, or pressed on the page): the next copy
+   *  within `window` passes, once — unless the machine has just been writing
+   *  the clipboard by itself. */
+  ask(now: number, window = COPY_WINDOW_MS) {
     if (this.suppressed || now <= this.suppressedUntil) return
-    const nextUntil = now + window
-    if (nextUntil > this.until) this.until = nextUntil
-    this.firstTakenAt = null
-    this.settleAfterFirst = opts?.settle ?? true
+    if (now - this.lastUnasked < COPY_QUIET_MS) return
+    this.until = Math.max(this.until, now + window)
+  }
+
+  /** The same press goes on (released, clicked): a window not used yet stays
+   *  open `window` from now. A used or closed one stays closed. */
+  extend(now: number, window = COPY_WINDOW_MS) {
+    if (this.suppressed || now <= this.suppressedUntil || now > this.until) return
+    this.until = Math.max(this.until, now + window)
   }
 
   clear() {
     this.until = -Infinity
-    this.firstTakenAt = null
   }
 
   /** Suppresses host clipboard sync while an RFB Vault paste is in flight,
@@ -266,19 +281,13 @@ export class CopyGate {
     if (!on) this.suppressedUntil = Math.max(this.suppressedUntil, now + COPY_SUPPRESS_GRACE_MS)
   }
 
+  /** Whether this copy passes; the first one that does closes the gate. A
+   *  copy nobody asked for (outside a Vault paste's own echo) is remembered. */
   take(now: number): boolean {
-    if (this.suppressed || now <= this.suppressedUntil) {
-      this.clear()
-      return false
-    }
-    if (now > this.until) {
-      this.clear()
-      return false
-    }
-    if (this.settleAfterFirst && this.firstTakenAt === null) {
-      this.firstTakenAt = now
-      this.until = Math.min(this.until, now + COPY_SETTLE_MS)
-    }
-    return true
+    const quietly = this.suppressed || now <= this.suppressedUntil
+    const open = !quietly && now <= this.until
+    if (!open && !quietly) this.lastUnasked = now
+    this.clear()
+    return open
   }
 }

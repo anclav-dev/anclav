@@ -7,8 +7,12 @@
 //! - `deps`        dependency directions between our crates (docs/ARCHITECTURE.md)
 //! - `unsafe`      `unsafe` only in the libkrun FFI module
 //! - `size`        no source file over the line budget
+//! - `data-format [--accept]` the stored types' shape against its snapshot: a change
+//!   raises `DATA_FORMAT` or is accepted as compatible (`data_format.rs`, ADR 0021)
 //! - `guest-agent` the guest agent for the image, built so that no host path is in it
-//!   (`--remap-path-prefix`), then scanned for host values
+//!   (`remap.rs`), then scanned for host values
+//! - `release-env [<dir>=<name>]…` the variables that keep the build machine's folders
+//!   out of a release build, as `export` lines (`remap.rs`)
 //! - `scan [--our-files] <file>…` look for the host's user and home in files that go
 //!   into the guest, such as a built image (or our own files with `--our-files`)
 //! - `vm-test`     a test build (`--features test-hooks`, in target/vm-test), then the
@@ -31,7 +35,10 @@ mod app_release;
 mod build;
 mod builder_proxy;
 mod bundle;
+mod data_format;
+mod libkrun_stamp;
 mod release;
+mod remap;
 mod remote_part;
 mod rules;
 mod scan;
@@ -58,6 +65,7 @@ fn main() -> Result<()> {
         "deps" => check_deps(&root)?,
         "unsafe" => check_unsafe(&root)?,
         "size" => check_size(&root)?,
+        "data-format" => data_format::check(&root, std::env::args().any(|a| a == "--accept"))?,
         "build" => {
             build::build(&root, Flavour::Release)?;
             Vec::new()
@@ -68,6 +76,11 @@ fn main() -> Result<()> {
             Vec::new()
         }
         "guest-agent" => guest_agent(&root)?,
+        "release-env" => {
+            let extra: Vec<String> = std::env::args().skip(2).collect();
+            remap::print_env(&root, &extra)?;
+            return Ok(());
+        }
         "remote-part" => remote_part::build(&root)?,
         "release-key" | "release" | "sign-app-update" => {
             let args: Vec<String> = std::env::args().skip(2).collect();
@@ -151,41 +164,11 @@ fn parse_scan_args(args: &[String]) -> (Markers, Vec<PathBuf>) {
     }
 }
 
-fn guest_agent_rustflags(
-    home: &str,
-    root: &Path,
-    cargo_home: Option<&str>,
-    rustup_home: Option<&str>,
-) -> String {
-    let mut flags = format!(
-        "--remap-path-prefix={home}=/home/build --remap-path-prefix={}=/build/src",
-        root.display()
-    );
-    if let Some(cargo_home) = cargo_home.filter(|v| !v.is_empty()) {
-        flags.push_str(" --remap-path-prefix=");
-        flags.push_str(cargo_home);
-        flags.push_str("=/cargo");
-    }
-    if let Some(rustup_home) = rustup_home.filter(|v| !v.is_empty()) {
-        flags.push_str(" --remap-path-prefix=");
-        flags.push_str(rustup_home);
-        flags.push_str("=/rustup");
-    }
-    flags
-}
-
 fn guest_agent_bin(root: &Path, target_dir: Option<&Path>) -> PathBuf {
-    let target = target_dir
-        .filter(|p| !p.as_os_str().is_empty())
-        .map_or_else(|| root.join("target"), |dir| root.join(dir));
-    target.join(format!("{GUEST_TARGET}/release/guest-agent"))
+    build::target_dir_from(root, target_dir).join(format!("{GUEST_TARGET}/release/guest-agent"))
 }
 
 fn guest_agent(root: &Path) -> Result<Vec<String>> {
-    let home = std::env::var("HOME").context("HOME")?;
-    let cargo_home = std::env::var("CARGO_HOME").ok();
-    let rustup_home = std::env::var("RUSTUP_HOME").ok();
-    let flags = guest_agent_rustflags(&home, root, cargo_home.as_deref(), rustup_home.as_deref());
     let status = Command::new("cargo")
         .args([
             "build",
@@ -196,7 +179,7 @@ fn guest_agent(root: &Path) -> Result<Vec<String>> {
             "--target",
             GUEST_TARGET,
         ])
-        .env("RUSTFLAGS", flags)
+        .envs(remap::release_vars(root, &[])?)
         .current_dir(root)
         .status()?;
     if !status.success() {
@@ -218,6 +201,7 @@ fn check_rules(root: &Path) -> Result<Vec<String>> {
     let mut all = check_deps(root)?;
     all.extend(check_unsafe(root)?);
     all.extend(check_size(root)?);
+    all.extend(data_format::check(root, false)?);
     Ok(all)
 }
 
@@ -291,30 +275,6 @@ fn run(root: &Path, program: &str, args: &[&str]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn guest_agent_rustflags_remaps_home_root_cargo_and_rustup() {
-        let root = Path::new("/Users/alice/Code/anclav");
-        let flags = guest_agent_rustflags(
-            "/Users/alice",
-            root,
-            Some("/Users/alice/anclav-build/cargo"),
-            Some("/Users/alice/anclav-build/rustup"),
-        );
-        assert_eq!(
-            flags,
-            "--remap-path-prefix=/Users/alice=/home/build \
-             --remap-path-prefix=/Users/alice/Code/anclav=/build/src \
-             --remap-path-prefix=/Users/alice/anclav-build/cargo=/cargo \
-             --remap-path-prefix=/Users/alice/anclav-build/rustup=/rustup"
-        );
-        let minimal = guest_agent_rustflags("/Users/alice", root, None, Some(""));
-        assert_eq!(
-            minimal,
-            "--remap-path-prefix=/Users/alice=/home/build \
-             --remap-path-prefix=/Users/alice/Code/anclav=/build/src"
-        );
-    }
 
     #[test]
     fn guest_agent_bin_honors_cargo_target_dir() {

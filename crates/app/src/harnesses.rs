@@ -4,12 +4,13 @@
 //! catalog's digest and keeps the files on the profile's disk.
 
 use anclav_domain::{
-    Credential, EndpointError, EndpointKind, EndpointName, EnvVar, Harness, HarnessCacheKey, PermissionMode,
-    Profile, ProfileId, Provider, PublicExit, endpoint_named, harness_removal, install_plan_for_version,
-    install_plan_with_permission,
+    AccountSet, Credential, EndpointError, EndpointKind, EndpointName, EntryRoute, EnvVar, Harness,
+    HarnessCacheKey, PermissionMode, Profile, ProfileId, Provider, PublicExit, endpoint_named,
+    harness_removal, install_plan_for_version, install_plan_with_permission,
 };
 
 use crate::boot::{direct_host_environment, environment};
+use crate::entry::effective_entry_route;
 use crate::error::{AppError, StepExt};
 use crate::harness_cache::{download_verified, stream_to_guest};
 use crate::harness_permissions::record_applied_permission;
@@ -29,6 +30,9 @@ pub struct HarnessService<'a, S, I, R> {
     pub cache: Option<&'a dyn HarnessCache>,
     /// Optional host-side HTTPS downloader that populates `cache`.
     pub downloader: Option<&'a dyn HarnessDownloader>,
+    /// The global default entry hop (ADR 0029); `None` when it could not be read,
+    /// which keeps every download in the machine.
+    pub default_entry: Option<EntryRoute>,
 }
 
 /// A harness as a profile sees it.
@@ -47,6 +51,10 @@ pub struct HarnessView {
     pub permission_mode: PermissionMode,
     /// Whether this harness's current catalog version is already in the host cache.
     pub cached: bool,
+    /// Whether it can have several accounts here (ADR 0037; never on a Direct VPS).
+    pub accounts_apart: bool,
+    /// Its accounts, when it has more than the one in the tool's own place.
+    pub accounts: Option<AccountSet>,
 }
 
 impl HarnessView {
@@ -86,6 +94,8 @@ impl<S: ProfileStore, I: ImageCatalog, R: MachineRuntime> HarnessService<'_, S, 
                     credential: h.credential(&profile.signs_in),
                     permission_mode: perms.get(h),
                     cached: self.is_cached(h).unwrap_or(false),
+                    accounts_apart: h.accounts_apart() && !profile.is_direct_host(),
+                    accounts: profile.accounts.get(&h).cloned(),
                 }
             })
             .collect())
@@ -102,9 +112,8 @@ impl<S: ProfileStore, I: ImageCatalog, R: MachineRuntime> HarnessService<'_, S, 
             .step("check harness cache")
     }
 
-    /// Whether `harness` can be installed right now: either already cached on
-    /// the host (works even for offline `exit = none` profiles) or the machine
-    /// has a reachable exit.
+    /// Whether `harness` can be installed right now: cached on the host (even for
+    /// offline `exit = none` profiles), or the machine has a reachable exit.
     pub fn can_install(&self, id: &ProfileId, harness: Harness) -> Result<(), AppError> {
         let profile = load(self.store, id)?;
         if !profile.is_direct_host() && self.is_cached(harness)? {
@@ -113,11 +122,9 @@ impl<S: ProfileStore, I: ImageCatalog, R: MachineRuntime> HarnessService<'_, S, 
         self.online(id)
     }
 
-    /// Installs `harness` at the catalog's version in the running machine (an
-    /// installed one is updated to it). Serves directly from the SHA-256-verified
-    /// host cache when present (even for offline `exit = none` profiles); on a
-    /// cache miss, downloads once on the host, caches atomically, and installs
-    /// from cache.
+    /// Installs `harness` at the catalog's version in the running machine (an installed one is
+    /// updated to it). Serves from the SHA-256-verified host cache when present (even for offline
+    /// `exit = none` profiles); on a miss, downloads once on the host, caches, installs from cache.
     pub fn install(&self, id: &ProfileId, harness: Harness) -> Result<Installed, AppError> {
         let package = harness.package();
         require_running(self.runtime, id)?;
@@ -138,10 +145,16 @@ impl<S: ProfileStore, I: ImageCatalog, R: MachineRuntime> HarnessService<'_, S, 
 
         self.online(id)?;
         let status = self.runtime.status(id).step("read the machine's status")?;
-        // Only download directly on the host when the profile is local AND uses the
-        // host's system exit; proxy, WireGuard, and remote-server profiles must never
-        // make direct host-IP connections on cache miss.
-        let allow_host_download = planned.location.is_local() && self.exit(id, status)? == PublicExit::System;
+        // Only download directly on the host when the profile's own traffic leaves
+        // from the host's address too: a local profile on the system exit with no
+        // entry hop. Every other route (a proxy, WireGuard, a server, any entry hop)
+        // never sees a direct host-IP connection on a cache miss.
+        let no_entry_hop = self
+            .default_entry
+            .as_ref()
+            .is_some_and(|default| effective_entry_route(&planned, default).is_off());
+        let allow_host_download =
+            planned.location.is_local() && no_entry_hop && self.exit(id, status)? == PublicExit::System;
         let bytes =
             if allow_host_download && let (Some(cache), Some(downloader)) = (self.cache, self.downloader) {
                 let artifact = download_verified(cache, downloader, harness, &key)?;
@@ -302,8 +315,7 @@ impl<S: ProfileStore, I: ImageCatalog, R: MachineRuntime> HarnessService<'_, S, 
             .step("install in the machine")
     }
 
-    /// Updates an installed harness to the catalog's version; `None` when it is
-    /// there already.
+    /// Updates an installed harness to the catalog's version; `None` when it is there already.
     pub fn update(&self, id: &ProfileId, harness: Harness) -> Result<Option<Installed>, AppError> {
         let profile = load(self.store, id)?;
         match profile.harnesses.get(&harness) {

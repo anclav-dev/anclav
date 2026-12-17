@@ -1,18 +1,24 @@
 //! Injection-safe offline macOS Seatbelt (SBPL) profile generator ([ADR 0030]).
 //!
 //! Every generated profile starts from `(version 1)`, `(deny default)`, and
-//! `(deny network*)`, grants read-only access only to system and developer
-//! toolchain roots, grants read-write access strictly to the ephemeral build
-//! scratch directories, and appends defense-in-depth denies for the user's home
-//! directory, credentials, Keychains, personal folders, and `ANCLAV_HOME`.
+//! `(deny network*)`, grants read-only access only to Apple's system and the
+//! developer toolchain roots, lets a build start only the developer tools, its own
+//! outputs and the system programs build scripts call ([`SYSTEM_EXEC_SUBPATHS`]),
+//! grants read-write access strictly to the ephemeral build scratch directories,
+//! and appends defense-in-depth denies for the user's home directory, credentials,
+//! Keychains, personal folders, `ANCLAV_HOME`, what the person installed
+//! (`/usr/local`, `/opt`), `/System/Volumes`, the files naming the system build,
+//! and what names the Mac outside files (`seatbelt_sysctl`, `seatbelt_identity`).
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
+use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::error::HostBuildError;
 use crate::seatbelt_paths::{
-    BASE_METADATA_LITERALS, SENSITIVE_HOME_SUBPATHS, SYSTEM_DENIED_SUBPATHS, SYSTEM_EXEC_SUBPATHS,
+    BASE_METADATA_LITERALS, SENSITIVE_HOME_SUBPATHS, SYSTEM_DENIED_LITERALS, SYSTEM_DENIED_REGEXES,
+    SYSTEM_DENIED_SUBPATHS, SYSTEM_EXEC_SUBPATHS, SYSTEM_FOLDERS, SYSTEM_LIBRARY_SUBPATHS,
     SYSTEM_READONLY_LITERALS, SYSTEM_READONLY_SUBPATHS,
 };
 
@@ -53,6 +59,13 @@ pub fn generate_profile(cfg: &SeatbeltConfig) -> Result<String, HostBuildError> 
     if let Some(ref anclav) = anclav_home {
         sensitive_denies.push(anclav.clone());
     }
+    // This Mac's own firmlinks too: a newer system may link another data-volume
+    // folder into the readable `/usr` or `/System` (the fixed list is the floor).
+    for path in firmlinked(&fs::read_to_string(FIRMLINKS).unwrap_or_default()) {
+        if !sensitive_denies.contains(&path) {
+            sensitive_denies.push(path);
+        }
+    }
 
     for candidate in [&snapshot_dir, &scratch_home, &scratch_tmp] {
         ensure_not_sensitive(candidate, &real_home, &sensitive_denies)?;
@@ -77,9 +90,12 @@ pub fn generate_profile(cfg: &SeatbeltConfig) -> Result<String, HostBuildError> 
     writeln!(sb, "(deny default)").ok();
     writeln!(sb, "(deny network*)").ok();
     writeln!(sb, "(allow process-fork)").ok();
+    // `(deny default)` does not hold other processes' information (libproc:
+    // `lsof`, `proc_pidpath`): every process, its open files and connections.
+    writeln!(sb, "(deny process-info*)").ok();
     writeln!(sb, "(allow process-info* (target same-sandbox))").ok();
     writeln!(sb, "(allow signal (target same-sandbox))").ok();
-    writeln!(sb, "(allow sysctl-read)").ok();
+    crate::seatbelt_sysctl::write_allowed(&mut sb);
     writeln!(
         sb,
         "(allow file-ioctl (literal \"/dev/null\") (literal \"/dev/zero\") (literal \"/dev/dtracehelper\"))"
@@ -119,9 +135,17 @@ fn emit_filesystem_rules(
             .chain(extra_ro.iter().map(String::as_str))
     };
     write_subpath_rule(sb, "allow process-exec", exec_roots());
-    write_subpath_rule(sb, "allow file-map-executable", exec_roots());
+    write_subpath_rule(
+        sb,
+        "allow file-map-executable",
+        exec_roots().chain(SYSTEM_LIBRARY_SUBPATHS.iter().copied()),
+    );
 
-    write_subpath_rule(sb, "allow file-read*", SYSTEM_READONLY_SUBPATHS.iter().copied());
+    write_subpath_rule(
+        sb,
+        "allow file-read*",
+        SYSTEM_READONLY_SUBPATHS.iter().chain(SYSTEM_FOLDERS).copied(),
+    );
     write_literal_rule(sb, "allow file-read*", SYSTEM_READONLY_LITERALS.iter().copied());
 
     // Deny the real host home before carving out ancestor metadata literals,
@@ -158,12 +182,33 @@ fn emit_filesystem_rules(
         "deny file-read* file-write* process-exec file-map-executable",
         sensitive_denies.iter().map(String::as_str),
     );
-    writeln!(
+    write_literal_rule(
         sb,
-        "(deny sysctl-read (sysctl-name \"kern.hostname\") (sysctl-name \"kern.hostid\"))"
-    )
-    .ok();
+        "deny file-read* file-write*",
+        SYSTEM_DENIED_LITERALS.iter().copied(),
+    );
+    writeln!(sb, "(deny file-read* file-write*").ok();
+    for regex in SYSTEM_DENIED_REGEXES {
+        writeln!(sb, "  (regex #\"{regex}\")").ok();
+    }
+    writeln!(sb, ")").ok();
+    crate::seatbelt_sysctl::write_denied(sb);
+    crate::seatbelt_identity::write_denied(sb);
     writeln!(sb, "(deny network*)").ok();
+}
+
+/// The system's list of data-volume folders linked into the system volume.
+const FIRMLINKS: &str = "/usr/share/firmlinks";
+
+/// The firmlinked folders of `text` (`/usr/share/firmlinks`) under `/System` or
+/// `/usr`: the readable parts of the system volume. Lines that are not a clean
+/// path are left out.
+pub(crate) fn firmlinked(text: &str) -> Vec<String> {
+    text.lines()
+        .filter_map(|line| line.split('\t').next())
+        .filter(|p| p.starts_with("/System/") || p.starts_with("/usr/"))
+        .filter_map(|p| validate_sbpl_path(Path::new(p), false).ok())
+        .collect()
 }
 
 /// Validates that `path` is a clean absolute UTF-8 path safe to embed in SBPL.

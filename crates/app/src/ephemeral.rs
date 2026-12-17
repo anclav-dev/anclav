@@ -10,7 +10,8 @@ use rand::Rng;
 
 use crate::error::{AppError, StepExt};
 use crate::ports::{
-    HostInfo, LocalCrypt, MachineDisks, MachineRuntime, ProfileStore, RuntimeStatus, SecretVault, SshKeys,
+    HostInfo, LocalCrypt, MachineDisks, MachineRuntime, ProfileLock, ProfileStore, RuntimeStatus,
+    SecretVault, SshKeys,
 };
 use crate::profiles::{ProfileService, changed};
 use crate::stored::update;
@@ -25,6 +26,9 @@ const MAX_EPHEMERAL_ID_ATTEMPTS: usize = 32;
 pub struct PruneEphemeralReport {
     /// Expired ephemeral profiles that were stopped (if running) and deleted.
     pub pruned: Vec<ProfileId>,
+    /// Expired ephemeral profiles whose session still holds them: their machine
+    /// was stopped past its time; the session deletes them.
+    pub stopped: Vec<ProfileId>,
     /// Profiles that could not be stopped or deleted, with the error summary.
     pub failed: Vec<(ProfileId, String)>,
 }
@@ -40,7 +44,13 @@ pub fn now_unix_secs() -> u64 {
 impl<S: ProfileStore, H: HostInfo, V: SecretVault> ProfileService<'_, S, H, V> {
     /// Creates a fresh local disposable (`ephemeral = true`) Clean Linux profile:
     /// offline (`PublicExit::None`), browser off, persona off, agents off, vault off.
-    pub fn create_ephemeral(&self, expires_at: Option<u64>, rng: &mut impl Rng) -> Result<Profile, AppError> {
+    /// Comes with its lease, taken before the profile exists: while the caller
+    /// holds it, housekeeping leaves the profile to its session.
+    pub fn create_ephemeral(
+        &self,
+        expires_at: Option<u64>,
+        rng: &mut impl Rng,
+    ) -> Result<(Profile, ProfileLock), AppError> {
         let device = self.draw(rng);
         device.validate()?;
         let resources = self.new_resources();
@@ -48,6 +58,13 @@ impl<S: ProfileStore, H: HostInfo, V: SecretVault> ProfileService<'_, S, H, V> {
 
         for _ in 0..MAX_EPHEMERAL_ID_ATTEMPTS {
             let id = ephemeral_profile_id(rng);
+            let Some(lease) = self
+                .store
+                .try_lease(&id)
+                .step("take the disposable profile's lease")?
+            else {
+                continue;
+            };
             let name = id.as_str().to_owned();
             let profile = Profile {
                 id,
@@ -67,6 +84,8 @@ impl<S: ProfileStore, H: HostInfo, V: SecretVault> ProfileService<'_, S, H, V> {
                 vault_id: None,
                 harnesses: std::collections::BTreeMap::new(),
                 signs_in: std::collections::BTreeSet::new(),
+                accounts: std::collections::BTreeMap::new(),
+                forget_other_accounts: false,
                 providers: std::collections::BTreeSet::new(),
                 endpoints: Vec::new(),
                 endpoint_keys: std::collections::BTreeSet::new(),
@@ -91,7 +110,7 @@ impl<S: ProfileStore, H: HostInfo, V: SecretVault> ProfileService<'_, S, H, V> {
                 keep_awake: false,
             };
             if self.store.create(&profile).step("save disposable profile")? {
-                return Ok(profile);
+                return Ok((profile, lease));
             }
         }
         Err(AppError::Exists("disposable profile id".to_owned()))
@@ -110,9 +129,13 @@ impl<S: ProfileStore, H: HostInfo, V: SecretVault> ProfileService<'_, S, H, V> {
     /// Stops (if still running) and deletes every expired ephemeral profile
     /// (`ephemeral_expires_at <= now_secs`), as well as any already-stopped
     /// ephemeral profile (even when `ephemeral_expires_at` is `None`, so crashed
-    /// or tab-closed disposables never lock out their host directory). Never
-    /// touches host project directories, permanent profiles, or active running
-    /// non-expired disposables.
+    /// or tab-closed disposables never lock out their host directory). Only
+    /// orphans: a disposable whose session still holds its lease (it may be
+    /// stopped while being set up) is its session's to delete, but past its
+    /// expiry its machine is stopped all the same (a session that is suspended
+    /// or stuck must not keep it on the network beyond its time). A stopped orphan
+    /// that has not expired keeps work not synced back yet (reported, not
+    /// deleted). Never touches host project directories or permanent profiles.
     pub fn prune_expired_ephemeral(
         &self,
         now_secs: u64,
@@ -126,6 +149,23 @@ impl<S: ProfileStore, H: HostInfo, V: SecretVault> ProfileService<'_, S, H, V> {
             if !profile.ephemeral {
                 continue;
             }
+            let _lease = match self
+                .store
+                .try_lease(&profile.id)
+                .step("take the disposable profile's lease")
+            {
+                Ok(Some(lease)) => lease,
+                Ok(None) => {
+                    if profile.is_expired_ephemeral(now_secs) {
+                        stop_past_its_time(&profile.id, runtime, &mut report);
+                    }
+                    continue;
+                }
+                Err(err) => {
+                    report.failed.push((profile.id, err.to_string()));
+                    continue;
+                }
+            };
             let status = match runtime.status(&profile.id).step("machine status") {
                 Ok(status) => status,
                 Err(err) => {
@@ -134,7 +174,8 @@ impl<S: ProfileStore, H: HostInfo, V: SecretVault> ProfileService<'_, S, H, V> {
                 }
             };
             let running = matches!(status, RuntimeStatus::Running { .. });
-            if running && !profile.is_expired_ephemeral(now_secs) {
+            let expired = profile.is_expired_ephemeral(now_secs);
+            if running && !expired {
                 continue;
             }
             if running
@@ -145,7 +186,7 @@ impl<S: ProfileStore, H: HostInfo, V: SecretVault> ProfileService<'_, S, H, V> {
                 report.failed.push((profile.id, err.to_string()));
                 continue;
             }
-            match self.delete_with_crypt(&profile.id, runtime, disks, keys, crypt, true) {
+            match self.delete_with_crypt(&profile.id, runtime, disks, keys, crypt, expired) {
                 Ok(()) => report.pruned.push(profile.id),
                 Err(AppError::NotFound(_)) => {}
                 Err(err) => report.failed.push((profile.id, err.to_string())),
@@ -166,138 +207,25 @@ impl<S: ProfileStore, H: HostInfo, V: SecretVault> ProfileService<'_, S, H, V> {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use anclav_domain::{EPHEMERAL_ID_PREFIX, Exit, Location, PublicExit};
-    use rand::SeedableRng;
-    use rand::rngs::StdRng;
-
-    use super::*;
-    use crate::fakes::{FakeDisks, FakeHost, FakeKeys, FakeStore, FakeVault, MultiRuntime};
-    use crate::ports::NoopLocalCrypt;
-
-    #[test]
-    fn create_ephemeral_uses_clean_offline_local_defaults() {
-        let (store, host, vault) = (FakeStore::default(), FakeHost, FakeVault::default());
-        let svc = ProfileService::new(&store, &host, &vault);
-        let mut rng = StdRng::seed_from_u64(11);
-
-        let p = svc.create_ephemeral(Some(1_800_000_000), &mut rng).unwrap();
-        assert!(p.id.as_str().starts_with(EPHEMERAL_ID_PREFIX));
-        assert_eq!(p.name, p.id.as_str());
-        assert!(p.ephemeral);
-        assert_eq!(p.ephemeral_expires_at, Some(1_800_000_000));
-        assert_eq!(p.location, Location::Local);
-        assert_eq!(p.exit, PublicExit::None);
-        assert!(!p.has_browser());
-        assert!(p.browser.is_none());
-        assert!(!p.persona_enabled);
-        assert!(!p.agents_enabled);
-        assert!(!p.vault_enabled);
-        assert!(!p.encrypted);
-        assert!(p.vault_id.is_none(), "offline ephemeral starts with no vault_id");
-    }
-
-    #[test]
-    fn prune_expired_ephemeral_stops_running_expired_and_cleans_stopped_orphans() {
-        let (store, host, vault) = (FakeStore::default(), FakeHost, FakeVault::default());
-        let svc = ProfileService::new(&store, &host, &vault);
-        let runtime = MultiRuntime::new(&store, &vault);
-        let disks = FakeDisks::default();
-        let keys = FakeKeys;
-        let mut rng = StdRng::seed_from_u64(22);
-
-        let now = 1_700_001_000;
-        let permanent = svc.create("Permanent", &mut rng).unwrap();
-        let expired_running = svc.create_ephemeral(Some(now - 60), &mut rng).unwrap();
-        let expired_stopped = svc.create_ephemeral(Some(now), &mut rng).unwrap();
-        let stopped_no_ttl = svc.create_ephemeral(None, &mut rng).unwrap();
-        let active_future = svc.create_ephemeral(Some(now + 600), &mut rng).unwrap();
-        let active_no_ttl = svc.create_ephemeral(None, &mut rng).unwrap();
-
-        let _ = svc.set_exit(&expired_running.id, &Exit::System).unwrap();
-        runtime.running.borrow_mut().insert(expired_running.id.clone());
-        runtime.running.borrow_mut().insert(permanent.id.clone());
-        runtime.running.borrow_mut().insert(active_future.id.clone());
-        runtime.running.borrow_mut().insert(active_no_ttl.id.clone());
-
-        let report = svc
-            .prune_expired_ephemeral(now, &runtime, &disks, &keys, &NoopLocalCrypt)
-            .unwrap();
-        assert!(report.failed.is_empty(), "{:?}", report.failed);
-        assert_eq!(report.pruned.len(), 3);
-        assert!(report.pruned.contains(&expired_running.id));
-        assert!(report.pruned.contains(&expired_stopped.id));
-        assert!(report.pruned.contains(&stopped_no_ttl.id));
-
-        // Running expired VM and stopped orphans (including no-TTL) were deleted.
-        assert!(!runtime.running.borrow().contains(&expired_running.id));
-        assert!(svc.get(&expired_running.id).is_err());
-        assert!(svc.get(&expired_stopped.id).is_err());
-        assert!(svc.get(&stopped_no_ttl.id).is_err());
-
-        // Permanent and active running non-expired ephemerals remain intact.
-        assert!(svc.get(&permanent.id).is_ok());
-        assert!(runtime.running.borrow().contains(&permanent.id));
-        assert!(svc.get(&active_future.id).is_ok());
-        assert!(svc.get(&active_no_ttl.id).is_ok());
-    }
-
-    #[test]
-    fn keep_ephemeral_protects_profile_from_future_pruning() {
-        let (store, host, vault) = (FakeStore::default(), FakeHost, FakeVault::default());
-        let svc = ProfileService::new(&store, &host, &vault);
-        let runtime = MultiRuntime::new(&store, &vault);
-        let disks = FakeDisks::default();
-        let keys = FakeKeys;
-        let mut rng = StdRng::seed_from_u64(33);
-
-        let disp = svc.create_ephemeral(Some(1_700_000_100), &mut rng).unwrap();
-        let kept = svc.keep_ephemeral(&disp.id).unwrap();
-        assert!(!kept.ephemeral);
-        assert_eq!(kept.ephemeral_expires_at, None);
-
-        let report = svc
-            .prune_expired_ephemeral(u64::MAX, &runtime, &disks, &keys, &NoopLocalCrypt)
-            .unwrap();
-        assert!(report.pruned.is_empty());
-        assert!(report.failed.is_empty());
-        assert!(svc.get(&disp.id).is_ok());
-    }
-
-    #[test]
-    fn offline_ephemeral_prunes_cleanly_even_when_vault_is_locked() {
-        use crate::ports::PortResult;
-        use anclav_domain::{ProfileSecrets, VaultId};
-
-        struct LockedVault;
-        impl SecretVault for LockedVault {
-            fn get(&self, _: &VaultId) -> PortResult<ProfileSecrets> {
-                Err("vault is locked".into())
-            }
-            fn set(&self, _: &VaultId, _: &ProfileSecrets) -> PortResult<()> {
-                Err("vault is locked".into())
-            }
-            fn keys(&self) -> PortResult<Vec<VaultId>> {
-                Err("vault is locked".into())
-            }
+/// Stops the running machine of an expired disposable its session still holds.
+fn stop_past_its_time(id: &ProfileId, runtime: &impl MachineRuntime, report: &mut PruneEphemeralReport) {
+    let stopped = runtime.status(id).step("machine status").and_then(|status| {
+        if matches!(status, RuntimeStatus::Running { .. }) {
+            runtime
+                .stop(id, EPHEMERAL_STOP_TIMEOUT)
+                .step("stop expired disposable machine")
+                .map(|()| true)
+        } else {
+            Ok(false)
         }
-
-        let (store, host, vault) = (FakeStore::default(), FakeHost, LockedVault);
-        let runtime_vault = FakeVault::default();
-        let svc = ProfileService::new(&store, &host, &vault);
-        let runtime = MultiRuntime::new(&store, &runtime_vault);
-        let disks = FakeDisks::default();
-        let keys = FakeKeys;
-        let mut rng = StdRng::seed_from_u64(44);
-
-        let disp = svc.create_ephemeral(None, &mut rng).unwrap();
-        assert!(disp.vault_id.is_none());
-        let report = svc
-            .prune_expired_ephemeral(1_700_000_000, &runtime, &disks, &keys, &NoopLocalCrypt)
-            .unwrap();
-        assert!(report.failed.is_empty(), "{:?}", report.failed);
-        assert_eq!(report.pruned, vec![disp.id.clone()]);
-        assert!(svc.get(&disp.id).is_err());
+    });
+    match stopped {
+        Ok(true) => report.stopped.push(id.clone()),
+        Ok(false) => {}
+        Err(err) => report.failed.push((id.clone(), err.to_string())),
     }
 }
+
+#[cfg(test)]
+#[path = "ephemeral_tests.rs"]
+mod tests;

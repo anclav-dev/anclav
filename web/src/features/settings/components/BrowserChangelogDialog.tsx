@@ -5,7 +5,7 @@ import { Fragment } from 'react'
 
 import { CoreError, errorMessage, type BrowserUpdateCheck } from '~/shared/api'
 import { t } from '~/shared/i18n'
-import { bytesWord } from '~/shared/profile-words'
+
 import { Badge } from '~/shared/ui/badge'
 import { Button } from '~/shared/ui/button'
 import {
@@ -20,6 +20,7 @@ import {
   browserDownloadLine,
   type BrowserUpdateDownloadState,
 } from './use-browser-update'
+import { sizeText } from '~/shared/format'
 
 export function ManagedBrowserChangelogDialog({
   open,
@@ -71,7 +72,7 @@ export function BrowserChangelogDialogView({
           <DialogTitle>
             {release.releaseName
               ? <VisibleText text={release.releaseName} />
-              : <>{t('Isolated Browser')} <VisibleText text={release.latestTag} /></>}
+              : <>{t('Browser')} <VisibleText text={release.latestTag} /></>}
           </DialogTitle>
           <DialogDescription className="flex flex-wrap items-center gap-2">
             {installedVersion ? (
@@ -136,8 +137,8 @@ function ChangelogStatus({
     return (
       <p className="text-xs text-success-foreground">
         {release.browserInstalledInImage
-          ? t('Isolated Browser {version} is installed and will be used the next time a machine starts.', { version: installedVersion })
-          : t('Isolated Browser {version} is downloaded and will be used once a VM runtime with the Browser component is installed.', { version: installedVersion })}
+          ? t('Browser {version} is installed and will be used the next time a machine starts.', { version: installedVersion })
+          : t('Browser {version} is downloaded and will be used once a VM runtime with the Browser component is installed.', { version: installedVersion })}
       </p>
     )
   }
@@ -151,7 +152,7 @@ function ChangelogStatus({
           value={runningBrowser.total > 0 && runningBrowser.done < runningBrowser.total
             ? runningBrowser.done / runningBrowser.total
             : null}
-          label={t('Isolated Browser download')}
+          label={t('Browser download')}
         />
         <span>{t('Downloads directly from GitHub Releases on this computer, not through a profile’s exit.')}</span>
       </div>
@@ -223,7 +224,7 @@ function ChangelogFooter({
         ) : null
       ) : availableBytes !== null ? (
         <Button size="sm" onClick={image.start}>
-          {t('Download {size}', { size: bytesWord(availableBytes) })}
+          {t('Download {size}', { size: sizeText(availableBytes) })}
         </Button>
       ) : (
         <Button size="sm" variant="outline" disabled={image.asking} onClick={image.ask}>

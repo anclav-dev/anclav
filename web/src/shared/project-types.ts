@@ -85,6 +85,16 @@ export type ReviewView = {
 /** A profile's projects after their sync moved. */
 export type ProjectsChanged = { id: string; projects: ProjectView[] }
 
+/** A folder of `~/work` in the machine that no project syncs yet
+ *  (`machine_projects.rs`): `project` is the name it would sync under. */
+export type MachineFolder = { path: string; project: string }
+
+/** What «Save on this computer» does for a folder of the machine: the
+ *  project's name, where it moves in the machine when it is elsewhere
+ *  (`~/work/<name>`), and the folder on this computer that holds it unless
+ *  another is picked (`~/anclav/<profile>`). */
+export type SavePlan = { path: string; project: string; movesTo: string | null; place: string }
+
 /** Project and host directory picker commands on `CoreApi`. */
 export type ProjectsApi = {
   listProjects(id: string): Promise<ProjectView[]>
@@ -107,6 +117,14 @@ export type ProjectsApi = {
   projectReview(id: string, name: string, path: string): Promise<ReviewView>
   /** Applies the machine's version that was shown (`hash`); the next sync brings it here. */
   projectAccept(id: string, name: string, path: string, hash: string): Promise<void>
+  /** The machine's `~/work` folders no project syncs; none while it is stopped. */
+  machineFolders(id: string): Promise<MachineFolder[]>
+  /** What saving the machine's folder `path` on this computer would do. */
+  planMachineProject(id: string, path: string): Promise<SavePlan>
+  /** Saves the machine's folder `path` on this computer in `parent` (a token
+   *  `chooseHostDir` gave) or the profile's default place; its first sync
+   *  brings the machine's files. */
+  saveMachineProject(id: string, path: string, parent: string | null): Promise<ProjectView[]>
   /** A profile's projects whenever they or their sync change. */
   onProjects(listener: (change: ProjectsChanged) => void): () => void
 }

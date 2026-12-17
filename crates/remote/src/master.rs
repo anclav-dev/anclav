@@ -8,12 +8,12 @@ use std::sync::PoisonError;
 use std::time::Instant;
 
 use anclav_app::Unreached;
-use anclav_domain::{Server, ServerHop, ServerSecrets};
+use anclav_domain::{Server, ServerHop, ServerId, ServerKey, ServerSecrets};
 
 use crate::agent;
 use crate::command::{PERSIST_S, remote};
-use crate::route::Relay;
-use crate::{Result, SshRemote};
+use crate::route::{OpenedWith, Relay};
+use crate::{Open, Result, SshRemote};
 
 impl SshRemote {
     /// The connection is up, or is opened again the same way (the same agent,
@@ -25,8 +25,37 @@ impl SshRemote {
         self.master_locked(server)
     }
 
+    /// Whether the server's running connection was opened another way than
+    /// it is kept now.
+    fn opened_otherwise(&self, server: &Server) -> bool {
+        let all = self.lock();
+        let Some(open) = all.get(&server.id) else {
+            return false;
+        };
+        open.opened_with.as_ref().is_some_and(|with| {
+            let by_route = matches!(with, OpenedWith::Route(_));
+            by_route != server.routed()
+                || (by_route && *with != OpenedWith::of(open.relay.as_ref().map(Relay::key)))
+        })
+    }
+
+    /// The pid of the server's connection (its `ControlMaster`'s `ssh`), while it is up.
+    pub(crate) fn master_pid(&self, server: &Server) -> Option<u32> {
+        let out = self.call(server, &["-O", "check"]).command().output().ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        let said = String::from_utf8_lossy(&out.stderr);
+        said.split("pid=").nth(1)?.split(')').next()?.trim().parse().ok()
+    }
+
     pub(crate) fn master_locked(&self, server: &Server) -> Result<()> {
-        if self
+        // A live connection opened another way than the server is kept now
+        // (directly before a route was set, or through another route) is never
+        // used: whatever path got here, it is closed and opened anew.
+        if self.opened_otherwise(server) {
+            self.exit_master(&server.id);
+        } else if self
             .call(server, &["-O", "check"])
             .command()
             .output()?
@@ -48,6 +77,7 @@ impl SshRemote {
                 let reason = format!("{reason} (next try in {} s)", wait.as_secs().max(1));
                 return Err(Box::new(Unreached { hop, reason }));
             }
+            self.restore_key(server, open)?;
             if let Some(relay) = &open.relay {
                 relay.clear();
             }
@@ -63,6 +93,7 @@ impl SshRemote {
         let open = all.get_mut(&server.id).ok_or("the server is not connected")?;
         if out.status.success() {
             open.link.opened();
+            open.opened_with = Some(OpenedWith::of(open.relay.as_ref().map(Relay::key)));
             drop(all);
             return self.set_forwards_locked(server);
         }
@@ -78,6 +109,41 @@ impl SshRemote {
         });
         open.link.failed(now, (hop, reason.clone()));
         Err(Box::new(Unreached { hop, reason }))
+    }
+
+    /// Ends the server's running connection (its `ControlMaster`), if any; its
+    /// forwards go with it. Its next use opens a new one.
+    pub(crate) fn exit_master(&self, id: &ServerId) {
+        let control = self.run.join(format!("s-{id}.ctl"));
+        if control.exists() {
+            let _ = std::process::Command::new(crate::command::host_program("ssh"))
+                .env_clear()
+                .args(["-F", "none", "-o"])
+                .arg(format!("ControlPath=\"{}\"", control.display()))
+                .args(["-O", "exit", "--", "server"])
+                .stdin(Stdio::null())
+                .output();
+        }
+        if let Some(open) = self.lock().get_mut(id) {
+            open.opened_with = None;
+        }
+    }
+
+    /// What a new connection needs of a Keychain key, made again when the
+    /// temporary folder's cleaner took it while the last one was up: the
+    /// public half ssh offers (`IdentityFile`) and the agent's socket.
+    fn restore_key(&self, server: &Server, open: &mut Open) -> Result<()> {
+        let ServerKey::Keychain(public) = &server.key else {
+            return Ok(());
+        };
+        let path = self.paths(server, false).public;
+        if !path.exists() {
+            std::fs::write(&path, format!("{}\n", public.as_str()))?;
+        }
+        if let Some(agent) = open.agent.as_mut() {
+            agent.ensure()?;
+        }
+        Ok(())
     }
 
     /// Sets the forwards this connection does not have yet (caller holds `gate`).

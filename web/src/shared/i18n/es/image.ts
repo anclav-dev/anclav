@@ -45,6 +45,12 @@ export const esImage: Record<string, string> = {
   'Check image update': 'Buscar actualización de imagen',
   'GitHub Releases rate limit reached. Try again in a few minutes.':
     'Se alcanzó el límite de peticiones de GitHub Releases. Inténtalo en unos minutos.',
+  'A proxy or filter on this network blocked the request to GitHub Releases.':
+    'Un proxy o un filtro de esta red bloqueó la solicitud a GitHub Releases.',
+  'A proxy or security software on this network intercepts secure connections, so GitHub Releases could not be verified.':
+    'Un proxy o un programa de seguridad de esta red intercepta las conexiones seguras, así que no se pudo verificar GitHub Releases.',
+  'This computer finds its proxy through an automatic configuration, which anclav does not use. In Terminal, run: launchctl setenv ANCLAV_HOST_PROXY http://<proxy>:<port> with the address of your proxy, then quit and reopen anclav.':
+    'Este equipo obtiene su proxy mediante una configuración automática que anclav no usa. En Terminal, ejecuta: launchctl setenv ANCLAV_HOST_PROXY http://<proxy>:<port> con la dirección de tu proxy y luego cierra y vuelve a abrir anclav.',
   'Checking GitHub Releases timed out. Try again later.':
     'Se agotó el tiempo de espera al consultar GitHub Releases. Inténtalo más tarde.',
   'Could not reach GitHub Releases from this computer. Check your internet connection.':
@@ -80,16 +86,16 @@ export const esImage: Record<string, string> = {
   'Every machine boots this VM runtime; its disk keeps what you install.': 'Cada máquina arranca este entorno de VM; su disco conserva lo que instales.',
   'No VM runtime yet': 'Aún no hay entorno de VM',
   'Machines need one to start: import the folder of a built VM runtime.': 'Las máquinas lo necesitan para arrancar: importa la carpeta de un entorno de VM compilado.',
-  'Isolated Browser {version} is installed and will be used the next time a machine starts.': 'Navegador aislado {version} instalado; se usará la próxima vez que inicie una máquina.',
-  'Isolated Browser {version} is downloaded and will be used once a VM runtime with the Browser component is installed.': 'Navegador aislado {version} descargado; se usará cuando instales un entorno de VM con el componente de navegador.',
-  'Isolated Browser download': 'Descarga del Navegador aislado',
+  'Browser {version} is installed and will be used the next time a machine starts.': 'Navegador {version} instalado; se usará la próxima vez que inicie una máquina.',
+  'Browser {version} is downloaded and will be used once a VM runtime with the Browser component is installed.': 'Navegador {version} descargado; se usará cuando instales un entorno de VM con el componente de navegador.',
+  'Browser download': 'Descarga del Navegador',
   'No newer signed VM runtime is published yet. Build or import an updated runtime when ready.': 'Aún no hay un entorno de VM firmado más reciente. Compila o importa uno actualizado cuando esté listo.',
   'Browser updates are delivered inside signed VM runtimes. Checks GitHub Releases directly from this computer.': 'Las actualizaciones del navegador se entregan en entornos de VM firmados. Comprueba GitHub Releases directamente desde este equipo.',
-  'The Isolated Browser download was cancelled.': 'Se canceló la descarga del Navegador aislado.',
+  'The browser download was cancelled.': 'Se canceló la descarga del Navegador.',
   'No Browser component in the current VM runtime.': 'El entorno de VM actual no incluye el componente de navegador.',
-  'Installing Isolated Browser {version}…': 'Instalando Navegador aislado {version}…',
-  'Downloading Isolated Browser {version}… {done} of {total}': 'Descargando Navegador aislado {version}… {done} de {total}',
-  'Downloading Isolated Browser {version}…': 'Descargando Navegador aislado {version}…',
+  'Installing Browser {version}…': 'Instalando Navegador {version}…',
+  'Downloading Browser {version}… {done} of {total}': 'Descargando Navegador {version}… {done} de {total}',
+  'Downloading Browser {version}…': 'Descargando Navegador {version}…',
   'Create first profile': 'Crear primer perfil',
   'Automatic updates': 'Actualizaciones automáticas',
   'Check for app and system image updates on startup; download signed app updates in the background.':

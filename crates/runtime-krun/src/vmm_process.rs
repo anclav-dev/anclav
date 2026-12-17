@@ -15,9 +15,7 @@ use anclav_domain::ProfileId;
 use anclav_vmm_client::control;
 #[cfg(debug_assertions)]
 use anclav_vmm_protocol::DEBUG_CONSOLE_ENV;
-use anclav_vmm_protocol::{
-    ControlRequest, KRUN_LOG_ENV, LOCK_FILE, PID_FILE, STATUS_FILE, VmStatus, lock, read_json,
-};
+use anclav_vmm_protocol::{ControlRequest, KRUN_LOG_ENV, LOCK_FILE, PID_FILE, lock};
 use rustix::process::{Pid, Signal, kill_process, test_kill_process};
 
 use crate::{ExitHook, KrunRuntime, ProcessUsage, Result, process_usage};
@@ -43,19 +41,19 @@ pub(crate) fn spawn_timeout(plan: &anclav_app::BootPlan, usual: Duration) -> Dur
     }
 }
 
-/// Whether `args` (a `ps -o args=` line) is our `ssh -D 127.0.0.1:` tunnel whose
-/// work directory lives in `dir` (`<dir>/ssh-exit-*`), so PID reuse never hits
-/// another profile's tunnel or the person's own `ssh -D`.
+/// Whether `args` (a `ps -o args=` line) is our tunnel's `ssh -D <dir>/ssh-exit-*/s`
+/// or its `ssh-agent -a <dir>/ssh-exit-*/a`, so PID reuse never hits another
+/// profile's tunnel or the person's own `ssh -D`.
 fn is_ssh_tunnel_args(args: &str, dir: &Path) -> bool {
     let Some(program) = args.split_whitespace().next() else {
         return false;
     };
-    let is_ssh = Path::new(program).file_name().is_some_and(|n| n == "ssh");
-    let scope = format!(
-        "{}/{SSH_EXIT_WORK_PREFIX}",
-        dir.to_string_lossy().replace('%', "%%")
-    );
-    is_ssh && args.contains("-D 127.0.0.1:") && args.contains(&scope)
+    let work = format!("{}/{SSH_EXIT_WORK_PREFIX}", dir.to_string_lossy());
+    match Path::new(program).file_name().and_then(|n| n.to_str()) {
+        Some("ssh") => args.contains(&format!("-D {work}")),
+        Some("ssh-agent") => args.contains(&format!("-a {work}")),
+        _ => false,
+    }
 }
 
 fn is_ssh_tunnel_process(raw_pid: u32, dir: &Path) -> bool {
@@ -107,9 +105,10 @@ impl KrunRuntime {
         remove_socket_if_present(&dir.join(SSH_MUX_SOCKET));
     }
 
-    /// Reaps an orphaned `ssh` exit tunnel tracked by `<dir>/ssh-exit.pid` if and
-    /// only if the live PID still belongs to an `ssh -D 127.0.0.1:...` process,
-    /// then removes the PID file and any leftover `ssh-exit-*` work directories.
+    /// Reaps an orphaned `ssh` exit tunnel (and the agent of a start in progress)
+    /// tracked by `<dir>/ssh-exit.pid` if and only if each live PID still belongs to
+    /// our `ssh -D <dir>/ssh-exit-*` or `ssh-agent -a <dir>/ssh-exit-*`, then removes
+    /// the PID file and any leftover `ssh-exit-*` work directories.
     pub(crate) fn reap_orphan_ssh_tunnel(dir: &Path) {
         let pid_file = dir.join(SSH_EXIT_PID_FILE);
         let mut text = String::new();
@@ -120,8 +119,17 @@ impl KrunRuntime {
         {
             let _ = file.take(32).read_to_string(&mut text);
         }
-        if let Ok(raw_pid) = text.trim().parse::<u32>()
-            && raw_pid > 1
+        // `ssh`'s PID, and its agent's while a start was in progress.
+        for raw_pid in text.lines().take(2).filter_map(|l| l.trim().parse::<u32>().ok()) {
+            Self::reap_ssh_pid(raw_pid, dir);
+        }
+        let _ = fs::remove_file(&pid_file);
+        Self::remove_stale_work_dirs(dir);
+    }
+
+    /// Stops `raw_pid` if and only if it is still one of `dir`'s tunnel processes.
+    fn reap_ssh_pid(raw_pid: u32, dir: &Path) {
+        if raw_pid > 1
             && let Ok(raw_i32) = i32::try_from(raw_pid)
             && let Some(pid) = Pid::from_raw(raw_i32)
             && is_ssh_tunnel_process(raw_pid, dir)
@@ -138,7 +146,10 @@ impl KrunRuntime {
                 let _ = kill_process(pid, Signal::KILL);
             }
         }
-        let _ = fs::remove_file(&pid_file);
+    }
+
+    /// Removes leftover `ssh-exit-*` work directories (never following symlinks).
+    fn remove_stale_work_dirs(dir: &Path) {
         if let Ok(entries) = fs::read_dir(dir) {
             for entry in entries.flatten() {
                 let path = entry.path();
@@ -196,22 +207,14 @@ impl KrunRuntime {
         Ok(process_usage(pid).map(|u| (pid, u)))
     }
 
-    /// Ends the machine's VMM by force: only while it holds the lock, and only the
-    /// pid that both its pid file and its status name, so a reused pid is never hit.
+    /// Ends the machine's VMM by force: only while it holds the lock, and only
+    /// the process that wrote its pid file ([`crate::vmm_kill`]), so a reused pid
+    /// (the file left by a VMM that died, while a new one sets up) is never hit.
     pub(crate) fn kill(&self, id: &ProfileId) -> Result<()> {
         if !self.alive(id)? {
             return Ok(());
         }
-        let dir = self.dir(id);
-        let pid = self.vmm_pid(id)?;
-        let status = read_json::<VmStatus>(&dir.join(STATUS_FILE))?;
-        if status.pid != pid {
-            return Err(format!("{PID_FILE} and {STATUS_FILE} name different processes").into());
-        }
-        Command::new("/bin/kill")
-            .args(["-KILL", &pid.to_string()])
-            .status()?;
-        Ok(())
+        crate::vmm_kill::kill_vmm(&self.dir(id))
     }
 
     /// Orderly stop with forced kill fallback: a control-socket error (e.g. dead
@@ -228,6 +231,7 @@ impl KrunRuntime {
         };
         if !asked && !self.alive(id)? {
             Self::cleanup_run_sockets(&dir);
+            anclav_vmm_protocol::cleanup_links(&dir);
             return Ok(());
         }
         // A VMM that cannot be asked (still setting up, agent dead, or hung) is ended at once.
@@ -240,8 +244,19 @@ impl KrunRuntime {
             }
         }
         Self::cleanup_run_sockets(&dir);
+        anclav_vmm_protocol::cleanup_links(&dir);
         Ok(())
     }
+}
+
+/// Lines of the VMM's log shown when it died without saying why.
+const LOG_TAIL_LINES: usize = 5;
+
+/// The last lines of the VMM's log at `path`, for a start that failed.
+pub(crate) fn log_tail_of(path: &Path) -> String {
+    let log = fs::read_to_string(path).unwrap_or_default();
+    let lines: Vec<&str> = log.lines().filter(|l| !l.trim().is_empty()).collect();
+    lines[lines.len().saturating_sub(LOG_TAIL_LINES)..].join("\n")
 }
 
 #[cfg(test)]
@@ -252,7 +267,7 @@ mod tests {
     use std::os::unix::net::UnixListener;
 
     use anclav_guest_protocol::{recv, send};
-    use anclav_vmm_protocol::{CONTROL_SOCKET, ControlResponse};
+    use anclav_vmm_protocol::{CONTROL_SOCKET, ControlResponse, STATUS_FILE};
 
     #[test]
     fn cleanup_mux_socket_removes_stale_unix_socket_and_ignores_regular_files() {
@@ -275,10 +290,8 @@ mod tests {
     fn stop_force_kills_and_cleans_up_when_control_socket_returns_error() {
         let dir = tempfile::Builder::new().tempdir_in("/tmp").unwrap();
         let run_dir = dir.path().to_path_buf();
-        let mut child = Command::new("sleep").arg("60").spawn().unwrap();
+        let (mut child, lock_file) = crate::vmm_kill::fake_vmm(&run_dir);
         let pid = child.id();
-
-        let lock_file = lock::lock_for_life(&run_dir.join(LOCK_FILE)).unwrap().unwrap();
         let reaper = std::thread::spawn(move || {
             let _ = child.wait();
             drop(lock_file);
@@ -336,10 +349,19 @@ mod tests {
     #[test]
     fn reap_orphan_ssh_tunnel_ignores_non_ssh_pid_and_cleans_stale_files() {
         let run = Path::new("/run/a");
-        let ours = "/usr/bin/ssh -F none -N -D 127.0.0.1:41234 -i /run/a/ssh-exit-1/id_key -- u@h";
+        let ours = "/usr/bin/ssh -F none -N -T -D /run/a/ssh-exit-1-0/s -i /run/a/ssh-exit-1-0/id.pub -- u@h";
         assert!(is_ssh_tunnel_args(ours, run));
         assert!(!is_ssh_tunnel_args(ours, Path::new("/run/b")));
         assert!(!is_ssh_tunnel_args("/usr/bin/ssh -D 127.0.0.1:1080 u@h", run));
+        assert!(!is_ssh_tunnel_args("/usr/bin/ssh -D /run/a/other.sock u@h", run));
+        assert!(is_ssh_tunnel_args(
+            "/usr/bin/ssh-agent -D -a /run/a/ssh-exit-1-0/a",
+            run
+        ));
+        assert!(!is_ssh_tunnel_args(
+            "/usr/bin/ssh-agent -D -a /run/b/ssh-exit-1-0/a",
+            run
+        ));
         assert!(!is_ssh_tunnel_args("/usr/bin/ssh u@h", run));
         assert!(!is_ssh_tunnel_args("/bin/sleep 60", run));
 

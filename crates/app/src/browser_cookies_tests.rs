@@ -25,7 +25,13 @@ fn prepare_export_and_device_snapshot_work_while_browser_is_open_or_vm_stopped()
     svc.import_cookies(&p.id, file).unwrap();
 
     // Browser is OPEN -> live read-only export MUST still succeed!
-    runtime.set_browser(Some(BrowserStatus::Running { opened: 1, run: 1 }));
+    runtime.set_browser(Some(BrowserStatus::Running {
+        opened: 1,
+        run: 1,
+        limited: false,
+        dialog: false,
+        tabs: 0,
+    }));
     let prepared = svc.prepare_cookie_export(&p.id, &mut rng).unwrap();
     assert_eq!(prepared.cookies.len(), 2);
     assert_eq!(prepared.domains.len(), 2);
@@ -86,7 +92,13 @@ fn preview_and_commit_filter_domains_and_apply_fingerprint_and_close_browser() {
 
     runtime.set_ready(&p.id);
     // Simulate open browser; FakeRuntime::browser(Close) transitions browser_status -> Stopped.
-    runtime.set_browser(Some(BrowserStatus::Running { opened: 0, run: 1 }));
+    runtime.set_browser(Some(BrowserStatus::Running {
+        opened: 0,
+        run: 1,
+        limited: false,
+        dialog: false,
+        tabs: 0,
+    }));
     let outcome = svc
         .commit_cookie_import(
             &p.id,
@@ -108,7 +120,13 @@ fn preview_and_commit_filter_domains_and_apply_fingerprint_and_close_browser() {
     assert_eq!(exported[0].host(), ".keep.example");
 
     // Clear with close_if_open works even when browser is open.
-    runtime.set_browser(Some(BrowserStatus::Running { opened: 0, run: 2 }));
+    runtime.set_browser(Some(BrowserStatus::Running {
+        opened: 0,
+        run: 2,
+        limited: false,
+        dialog: false,
+        tabs: 0,
+    }));
     svc.clear_data_with_close(&p.id, &[ClearKind::Cookies], true)
         .unwrap();
     assert!(svc.export_raw_cookies(&p.id).unwrap().is_empty());

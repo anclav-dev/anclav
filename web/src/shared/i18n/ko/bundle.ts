@@ -24,7 +24,7 @@ export const koBundle: Record<string, string> = {
   'Exported «{name}» ({size})': '«{name}» 내보냄 ({size})',
   'Exporting…': '내보내는 중…',
   'Choose location & export': '위치 선택 및 내보내기',
-  'Exports an encrypted .anclav package with this profile’s settings, network exit, modules and device identity. Host project paths are excluded.':
+  'Exports an encrypted .anclav package with this profile’s settings, network exit, modules and device identity. Project paths on this computer are excluded.':
     '이 프로필의 설정, 네트워크 출구, 모듈 및 기기 정보가 담긴 암호화된 .anclav 패키지를 내보냅니다. 이 컴퓨터의 프로젝트 경로는 제외됩니다.',
   'Only available for profiles on this computer.': '이 컴퓨터의 프로필에서만 사용할 수 있습니다.',
   'Stop the machine first to include its disk safely.': '디스크를 안전하게 포함하려면 먼저 머신을 중지하세요.',

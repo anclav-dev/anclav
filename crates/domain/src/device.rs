@@ -15,6 +15,8 @@ pub enum DeviceError {
     Timezone(String),
     #[error("{0} is not a language setting the machine has (such as en_US.UTF-8)")]
     Locale(String),
+    #[error("only a Direct VPS profile may run as root")]
+    RootUser,
 }
 
 /// The catalog's cores that cloud servers carry: a new device is a cloud VM.
@@ -61,10 +63,11 @@ impl Device {
     }
 
     /// A new device that looks like an ordinary arm64 cloud VM: UTC, `en_US`, its own ids.
-    pub fn generate(rng: &mut impl Rng) -> Self {
+    /// Its user is never `host_user`, the person's login name on this computer.
+    pub fn generate(rng: &mut impl Rng, host_user: &str) -> Self {
         Self {
             hostname: crate::naming::hostname(rng),
-            user: crate::naming::user(rng),
+            user: crate::naming::user(rng, host_user),
             cpu: CpuChoice::Model(CpuModelId::NeoverseN1),
             mac: MacAddr::generate(rng),
             timezone: Timezone::try_from("UTC").unwrap_or_else(|_| unreachable!()),
@@ -81,7 +84,7 @@ impl Device {
     /// they follow the person and the exit, not the machine. An own CPU
     /// identity is the person's choice and stays with its features.
     #[must_use]
-    pub fn renewed(&self, rng: &mut impl Rng) -> Self {
+    pub fn renewed(&self, rng: &mut impl Rng, host_user: &str) -> Self {
         let cpu = match self.cpu {
             CpuChoice::Custom(c) => CpuChoice::Custom(c),
             CpuChoice::Model(_) => CpuChoice::Model(CLOUD_CPUS[rng.random_range(0..CLOUD_CPUS.len())]),
@@ -90,8 +93,17 @@ impl Device {
             cpu,
             timezone: self.timezone.clone(),
             locale: self.locale.clone(),
-            ..Self::generate(rng)
+            ..Self::generate(rng, host_user)
         }
+    }
+
+    /// Checks that its user may run the profile: root only on a Direct VPS
+    /// (`direct_host`), where it is the server's own login (ADR 0032).
+    pub fn validate_user(&self, direct_host: bool) -> Result<(), DeviceError> {
+        if self.user.is_root() && !direct_host {
+            return Err(DeviceError::RootUser);
+        }
+        Ok(())
     }
 
     /// Checks that the time zone and the language exist.
@@ -114,7 +126,7 @@ mod tests {
 
     #[test]
     fn generated_device_is_valid_and_survives_a_round_trip() {
-        let d = Device::generate(&mut StdRng::seed_from_u64(3));
+        let d = Device::generate(&mut StdRng::seed_from_u64(3), "");
         assert_eq!(d.validate(), Ok(()));
         let json = serde_json::to_string(&d).unwrap();
         assert_eq!(serde_json::from_str::<Device>(&json).unwrap(), d);
@@ -123,8 +135,8 @@ mod tests {
     #[test]
     fn two_profiles_never_share_identifiers() {
         let mut rng = StdRng::seed_from_u64(4);
-        let a = Device::generate(&mut rng);
-        let b = Device::generate(&mut rng);
+        let a = Device::generate(&mut rng, "");
+        let b = Device::generate(&mut rng, "");
         assert_ne!(a.machine_id, b.machine_id);
         assert_ne!(a.mac, b.mac);
         assert_ne!(a.fs_uuid, b.fs_uuid);
@@ -135,10 +147,10 @@ mod tests {
     #[test]
     fn a_new_device_changes_names_cpu_and_ids_and_keeps_place_and_an_own_cpu() {
         let mut rng = StdRng::seed_from_u64(8);
-        let mut a = Device::generate(&mut rng);
+        let mut a = Device::generate(&mut rng, "");
         a.timezone = Timezone::try_from("Europe/Berlin").unwrap();
         a.locale = Locale::try_from("de_DE.UTF-8").unwrap();
-        let b = a.renewed(&mut rng);
+        let b = a.renewed(&mut rng, "");
         assert_eq!(b.validate(), Ok(()));
         assert_ne!(a.hostname, b.hostname);
         assert_ne!(a.user, b.user);
@@ -147,16 +159,17 @@ mod tests {
         assert_ne!(a.disk_serial, b.disk_serial);
         assert_ne!((&a.fs_uuid, &a.part_uuid), (&b.fs_uuid, &b.part_uuid));
         assert_eq!((&a.timezone, &a.locale), (&b.timezone, &b.locale));
-        let cpus: std::collections::BTreeSet<u64> = (0..40).map(|_| a.renewed(&mut rng).cpu.midr()).collect();
+        let cpus: std::collections::BTreeSet<u64> =
+            (0..40).map(|_| a.renewed(&mut rng, "").cpu.midr()).collect();
         assert_eq!(cpus.len(), CLOUD_CPUS.len(), "every cloud core is drawn");
         let own = CpuChoice::Custom(crate::cpu::CustomCpu::new(0x410f_d0c1, CpuModelId::CortexA76).unwrap());
         let c = Device { cpu: own, ..a };
-        assert_eq!(c.renewed(&mut rng).cpu, own);
+        assert_eq!(c.renewed(&mut rng, "").cpu, own);
     }
 
     #[test]
     fn an_unknown_time_zone_or_language_is_rejected() {
-        let mut d = Device::generate(&mut StdRng::seed_from_u64(5));
+        let mut d = Device::generate(&mut StdRng::seed_from_u64(5), "");
         d.timezone = Timezone::try_from("Mars/Phobos").unwrap();
         assert_eq!(d.validate(), Err(DeviceError::Timezone("Mars/Phobos".into())));
         d.locale = Locale::try_from("xx_XX.UTF-8").unwrap();

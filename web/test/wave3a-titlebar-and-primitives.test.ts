@@ -232,9 +232,9 @@ describe('Wave 3A: Unified native macOS titlebar & chrome elimination', () => {
 
     const bar = container.querySelector('[data-profile-topbar]')
     assert.ok(bar && bar.hasAttribute('data-tauri-drag-region') && bar.hasAttribute('data-rescue-inset'))
-    assert.ok(await screen.findByRole('button', { name: 'Forwarded ports' }))
-    await userClick(screen.getByRole('button', { name: 'Files' }))
-    await userClick(screen.getByRole('button', { name: 'Configure' }))
+    assert.ok(await screen.findByRole('button', { name: /^Forwarded ports: / }))
+    await userClick(screen.getByRole('button', { name: 'Explorer' }))
+    await userClick(screen.getByRole('button', { name: 'Profile settings' }))
     assert.equal(toggled, 1)
     assert.equal(configured, 1)
   })

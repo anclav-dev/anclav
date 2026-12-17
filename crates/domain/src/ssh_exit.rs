@@ -11,6 +11,7 @@ use thiserror::Error;
 use zeroize::Zeroize as _;
 
 use crate::proxy::{ProxyNames, is_local_host};
+use crate::server::ServerId;
 
 #[path = "ssh_exit_validate.rs"]
 mod validate;
@@ -68,6 +69,12 @@ pub struct SshExit {
     pub private_key: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub passphrase: Option<String>,
+    /// The person's kept server this exit goes to (ADR 0034): the machine's
+    /// server link reaches it the way the server is kept (directly, Tor, a
+    /// proxy, WireGuard, another server). Only a name: how to reach it is
+    /// never part of the exit, nor of anything stored or imported.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server: Option<ServerId>,
 }
 
 /// Public SSH proxy exit metadata safe to store in `profile.json`, CLI, UI, and MCP output.
@@ -83,6 +90,9 @@ pub struct PublicSshExit {
     pub names: ProxyNames,
     #[serde(default)]
     pub has_passphrase: bool,
+    /// The person's kept server this exit goes to (see [`SshExit::server`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server: Option<ServerId>,
 }
 
 #[derive(Deserialize)]
@@ -97,6 +107,8 @@ struct RawSshExit {
     private_key: String,
     #[serde(default)]
     passphrase: Option<String>,
+    #[serde(default)]
+    server: Option<ServerId>,
 }
 
 #[derive(Deserialize)]
@@ -110,13 +122,15 @@ struct RawPublicSshExit {
     names: ProxyNames,
     #[serde(default)]
     has_passphrase: bool,
+    #[serde(default)]
+    server: Option<ServerId>,
 }
 
 impl TryFrom<RawSshExit> for SshExit {
     type Error = SshExitError;
 
     fn try_from(raw: RawSshExit) -> Result<Self, Self::Error> {
-        Self::new(
+        let mut exit = Self::new(
             &raw.host,
             raw.port,
             &raw.user,
@@ -124,7 +138,9 @@ impl TryFrom<RawSshExit> for SshExit {
             raw.names,
             raw.private_key,
             raw.passphrase,
-        )
+        )?;
+        exit.server = raw.server;
+        Ok(exit)
     }
 }
 
@@ -143,6 +159,7 @@ impl TryFrom<RawPublicSshExit> for PublicSshExit {
             host_key: canonical_key,
             names: raw.names,
             has_passphrase: raw.has_passphrase,
+            server: raw.server,
         })
     }
 }
@@ -167,6 +184,7 @@ impl fmt::Debug for SshExit {
             .field("names", &self.names)
             .field("private_key", &"***")
             .field("passphrase", &self.passphrase.as_ref().map(|_| "***"))
+            .field("server", &self.server)
             .finish()
     }
 }
@@ -207,6 +225,7 @@ impl SshExit {
                     names,
                     private_key,
                     passphrase: normalized_pass,
+                    server: None,
                 })
             }
             Err(err) => {
@@ -217,6 +236,13 @@ impl SshExit {
                 Err(err)
             }
         }
+    }
+
+    /// The same exit, going to the person's kept server `server`.
+    #[must_use]
+    pub fn at_server(mut self, server: Option<ServerId>) -> Self {
+        self.server = server;
+        self
     }
 
     /// Returns a copy with an updated DNS resolution mode (`ProxyNames`).

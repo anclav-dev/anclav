@@ -16,7 +16,7 @@ use std::time::{Duration, SystemTime};
 
 use anclav_app::{Blocked, Connection, ConnectionLog};
 use anclav_domain::ProfileId;
-use anclav_vmm_protocol::{NET_LOG, NET_REFUSED_LOG, ROTATED_SUFFIX};
+use anclav_vmm_protocol::{NET_LOG, NET_REFUSED_LOG, ROTATED_SUFFIX, records_dir};
 
 use crate::log_file::LogFile;
 
@@ -65,7 +65,7 @@ impl RunLogs {
             Err(e) => return Err(e),
         };
         for dir in dirs {
-            let dir = dir?.path();
+            let dir = records_dir(&dir?.path());
             for name in [NET_LOG, NET_REFUSED_LOG] {
                 for file in [dir.join(name), dir.join(format!("{name}{ROTATED_SUFFIX}"))] {
                     if file.is_file() {
@@ -98,7 +98,7 @@ struct MachineLogs {
 impl RunLogs {
     /// A machine's logs, with what was appended to them since the last read.
     fn followed<T>(&self, id: &ProfileId, then: impl FnOnce(&MachineLogs) -> T) -> Result<T> {
-        let dir = (self.run_dir)(id);
+        let dir = records_dir(&(self.run_dir)(id));
         let mut read = self.read();
         let logs = read.entry(id.clone()).or_insert_with(|| MachineLogs {
             connections: LogFile::new(),

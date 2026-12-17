@@ -15,7 +15,7 @@ import { HarnessIcon } from '~/shared/ui/harness-icon'
 import { ListRowButton } from '~/shared/ui/list-row'
 import { PaginationBar } from '~/shared/ui/pagination'
 import { SettingsRow, SettingsSection } from '~/shared/ui/settings/settings-layout'
-import { RowsSkeleton } from '~/shared/ui/skeleton'
+import { SettingsRowsSkeleton } from '~/shared/ui/skeleton'
 import { Spinner } from '~/shared/ui/spinner'
 import { SummaryRow } from '~/shared/ui/summary-row'
 import { VisibleText } from '~/shared/ui/visible-text'
@@ -82,9 +82,7 @@ export function AgentAccessSection({ profile, onOpenAll }: {
 export function AgentAccessNotice({ reach }: { reach: ExitReach | null | undefined }) {
   if (reach === undefined || reach?.state === 'checking') {
     return (
-      <div className="px-3 py-2 sm:px-4">
-        <RowsSkeleton rows={SKELETON_ROWS} label={t('Asking the exit')} />
-      </div>
+      <SettingsRowsSkeleton rows={SKELETON_ROWS} description={false} control="button" label={t('Asking the exit')} />
     )
   }
   const note = (title: string, hint?: string) => <SettingsRow title={title} icon={<BotIcon />} description={hint} />

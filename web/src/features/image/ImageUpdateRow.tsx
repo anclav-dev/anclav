@@ -7,7 +7,7 @@ import { CloudDownloadIcon } from 'lucide-react'
 
 import { api, CoreError, errorMessage, type LocalImage } from '~/shared/api'
 import { t } from '~/shared/i18n'
-import { bytesWord } from '~/shared/profile-words'
+
 import { Button } from '~/shared/ui/button'
 import { showError } from '~/shared/ui/error-toast'
 import { Progress } from '~/shared/ui/progress'
@@ -17,6 +17,8 @@ import { showToast } from '~/shared/ui/toast'
 
 import { DIRECT_LINE, downloadLine } from './image-words'
 import { useImageDownload, type ImageDownloadState } from './use-image-download'
+import { Hint } from '~/shared/ui/hint'
+import { sizeText } from '~/shared/format'
 
 type LocalImportProps = {
   hasImage?: boolean
@@ -100,11 +102,13 @@ function ImageUpdateRowView({ d, localImage, installingLocal, onInstallLocal }: 
   const offer = d.offer
   const available = offer?.state === 'available' && offer.bytes !== null ? offer.bytes : null
   const localButton = localImage ? (
-    <Button size="xs" variant={available !== null ? 'outline' : 'default'} disabled={installingLocal}
-      onClick={onInstallLocal}>
-      {installingLocal ? <Spinner /> : null}
-      {t('Install local runtime')}
-    </Button>
+    <Hint wrap text={t('Use the system already found on this computer; nothing to download')}>
+      <Button size="xs" variant={available !== null ? 'outline' : 'default'} disabled={installingLocal}
+        onClick={onInstallLocal}>
+        {installingLocal ? <Spinner /> : null}
+        {t('Install local runtime')}
+      </Button>
+    </Hint>
   ) : null
   return (
     <SettingsRow title={t('Updates')} icon={<CloudDownloadIcon />}
@@ -113,7 +117,7 @@ function ImageUpdateRowView({ d, localImage, installingLocal, onInstallLocal }: 
         <div className="flex items-center gap-2">
           {localButton}
           {available !== null
-            ? <Button size="xs" disabled={installingLocal} onClick={d.start}>{t('Download {size}', { size: bytesWord(available) })}</Button>
+            ? <Button size="xs" disabled={installingLocal} onClick={d.start}>{t('Download {size}', { size: sizeText(available) })}</Button>
             : <Button size="xs" variant="ghost" disabled={d.asking || installingLocal} onClick={d.ask}>
                 {d.asking ? <Spinner /> : null}
                 {t('Check for updates')}

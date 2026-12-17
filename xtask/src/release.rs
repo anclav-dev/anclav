@@ -67,9 +67,9 @@ pub fn make(root: &Path, args: &[String]) -> Result<()> {
     };
     let (build, out) = (PathBuf::from(build), PathBuf::from(out));
     let arch = flag(&args[2..], "--arch")?.unwrap_or("arm64");
-    let (latest_name, pin_field) = match arch {
-        "arm64" | "aarch64" => ("latest", "pin"),
-        "x86_64" | "amd64" => ("latest-x86_64", "pin_x86_64"),
+    let (latest_name, pin_field, arch) = match arch {
+        "arm64" | "aarch64" => ("latest", "pin", "aarch64"),
+        "x86_64" | "amd64" => ("latest-x86_64", "pin_x86_64", "x86_64"),
         other => bail!("unsupported --arch {other} (expected arm64 or x86_64)"),
     };
     let key = SigningKey::from_text(&match flag(&args[2..], "--key-file")? {
@@ -133,6 +133,7 @@ pub fn make(root: &Path, args: &[String]) -> Result<()> {
         format: FORMAT,
         image: image.clone(),
         guest_protocol,
+        arch: Some(arch.to_owned()),
         artifacts,
     };
     let bytes = release.to_bytes()?;

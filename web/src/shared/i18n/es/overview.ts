@@ -191,8 +191,8 @@ export const esOverview: Record<string, string> = {
     'Crea o abre un espacio de trabajo en {host} (no Local) y elige {path}. Orca instala su demonio remoto en la primera conexión.',
   'Pick your agent in Orca. Claude Code, Codex, and OpenCode reuse /usr/local/bin and credentials from anclav. Antigravity (agy) uses Orca\'s own antigravity-acp session inside the machine and signs in once through this profile\'s browser.':
     'Elige tu agente en Orca. Claude Code, Codex y OpenCode reutilizan /usr/local/bin y las credenciales de anclav. Antigravity (agy) usa la sesión antigravity-acp de Orca dentro de la máquina e inicia sesión una vez con el navegador de este perfil.',
-  'Install your agent CLIs and add API keys or sign in under anclav → AI Agents. API keys stay on the host and never touch the machine disk.':
-    'Instala tus CLI de agente y añade claves API o inicia sesión en anclav → Agentes de IA. Las claves API se quedan en el equipo anfitrión y nunca tocan el disco de la máquina.',
+  'Install your agent CLIs and add API keys or sign in under anclav → AI Agents. API keys stay on this computer and never touch the machine disk.':
+    'Instala tus CLI de agente y añade claves API o inicia sesión en anclav → Agentes de IA. Las claves API se quedan en este ordenador y nunca tocan el disco de la máquina.',
   'Click Open above, open Settings → Machines (or Add machine in the sidebar), and pick {host} from ~/.ssh/config, or run the CLI command above.':
     'Haz clic arriba en Abrir, ve a Settings → Machines (o Add machine en la barra lateral) y elige {host} desde ~/.ssh/config, o ejecuta el comando CLI de arriba.',
   'Open {path} on {host} (not Local). herdr keeps agent sessions running in the background over SSH.':
@@ -205,8 +205,8 @@ export const esOverview: Record<string, string> = {
     'Haz clic arriba en Abrir, pulsa ⌘⇧P (o abre Server Settings) → Add SSH Server y selecciona {host} desde ~/.ssh/config.',
   'Open {path} on {host} (not Local), or run ssh {host} and start opencode inside {path}.':
     'Abre {path} en {host} (no Local), o ejecuta ssh {host} e inicia opencode dentro de {path}.',
-  'OpenCode uses the models and config inside this machine while provider keys stay on the host. Any sign-in link opens in this profile\'s browser.':
-    'OpenCode usa los modelos y la configuración de esta máquina mientras las claves de proveedor se quedan en el anfitrión. Los enlaces de inicio de sesión se abren en el navegador de este perfil.',
+  'OpenCode uses the models and config inside this machine while provider keys stay on this computer. Any sign-in link opens in this profile\'s browser.':
+    'OpenCode usa los modelos y la configuración de esta máquina mientras las claves de proveedor se quedan en este ordenador. Los enlaces de inicio de sesión se abren en el navegador de este perfil.',
   'Install Claude Code and sign in, or add an API key or custom endpoint, under anclav → AI Agents.':
     'Instala Claude Code e inicia sesión, o añade una clave API o un endpoint personalizado, en anclav → Agentes de IA.',
   'Click Open above, switch to the Code tab, and click the Environment selector below the prompt (Local) → Add SSH Connection.':
@@ -253,13 +253,8 @@ export const esOverview: Record<string, string> = {
   'Direct': 'Directo',
   'Isolated': 'Aislada',
   'Attention': 'Atención',
-  'VM isolated · Zero host leaks': 'VM aislada · Cero fugas del equipo',
-  'No internet access': 'Sin acceso a internet',
-  'Connects on start': 'Se conecta al iniciar',
   'Pinned exit mismatch': 'La salida fijada no coincide',
-  '{cores} vCPU · {ram}': '{cores} vCPU · {ram}',
   'Synced folders': 'Carpetas sincronizadas',
-  'Passwords & 2FA': 'Contraseñas y 2FA',
   'No saved items': 'Sin elementos guardados',
   '{n} item|{n} items': '{n} elemento|{n} elementos',
   '{n} 2FA|{n} 2FA': '{n} 2FA|{n} 2FA',
@@ -271,24 +266,17 @@ export const esOverview: Record<string, string> = {
   'Restart to enable': 'Reinicia para activar',
   'Unavailable on server': 'No disponible en servidor',
   'Page waiting': 'Página en espera',
-  'No active ports': 'Sin puertos activos',
-  '{n} listening|{n} listening': '{n} escuchando|{n} escuchando',
-  '{n} pinned|{n} pinned': '{n} fijado|{n} fijados',
-  'Optional modules like AI Agents, Isolated Browser, Vault, and Device Identity are off.': 'Los módulos opcionales como Agentes de IA, Navegador aislado, Bóveda e Identidad del dispositivo están desactivados.',
+  'Optional modules like AI Agents, Browser, Vault, and Device Identity are off.': 'Los módulos opcionales como Agentes de IA, Navegador, Bóveda e Identidad del dispositivo están desactivados.',
   'Back to hub': 'Volver al panel',
   'Expand': 'Expandir',
-  'Dock as drawer': 'Acoplar como panel',
-  'Host build': 'Compilación local',
+  'Minimize': 'Minimizar',
+  'Collapse to the side panel': 'Contraer al panel lateral',
   'Profile settings': 'Ajustes del perfil',
   'No servers listening': 'No hay servidores escuchando',
   'Start a web server inside the machine and it appears here as a one-way 127.0.0.1 bridge.': 'Inicia un servidor web dentro de la máquina y aparecerá aquí como un puente unidireccional en 127.0.0.1.',
-  '{n} checks · 0 leaks': '{n} comprobaciones · 0 fugas',
-  'Check host values': 'Revisar valores del equipo',
   'Open Browser': 'Abrir navegador',
   'Customize hub': 'Personalizar panel',
   'Customize hub…': 'Personalizar panel…',
-  '1-click IDE & AI manager launch strip': 'Barra de lanzamiento en 1 clic de IDEs y gestores de IA',
-  'Synced folders and host build bridge': 'Carpetas sincronizadas y puente de compilación del equipo',
   'Quick launch, Vault & session transfer bar': 'Barra de lanzamiento rápido, Bóveda y transferencia de sesión',
   'Active module status list': 'Lista de estado de módulos activos',
   'Saved proxies': 'Proxies guardados',
@@ -326,4 +314,5 @@ export const esOverview: Record<string, string> = {
     'El CLI de {name} aún no está instalado en este perfil. Instálalo para iniciarlo directamente en la terminal.',
   'Could not check whether {name} CLI is installed in this profile.':
     'No se pudo comprobar si el CLI de {name} está instalado en este perfil.',
+  'Synced folders and the bridge to this computer': 'Carpetas sincronizadas y el puente a este ordenador',
 }

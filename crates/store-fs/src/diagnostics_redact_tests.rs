@@ -281,3 +281,13 @@ fn redacts_unbracketed_full_ipv6_with_port_while_keeping_private() {
         "peer <ip>:443 local fd12:3456:789a:0000:0000:0000:0000:0001:443"
     );
 }
+
+#[test]
+fn host_build_lines_are_left_out_whole() {
+    let out = sanitize("anclav-vmm: host-build: ran xcodebuild (full)\nanclav-vmm: ready\n");
+    assert_eq!(
+        out,
+        "anclav-vmm: host-build: (left out of diagnostics)\nanclav-vmm: ready\n"
+    );
+    assert!(!sanitize("x host-build question ghp_abc: found").contains("ghp_abc"));
+}

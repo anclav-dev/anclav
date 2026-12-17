@@ -2,7 +2,6 @@
    part of `../ru.ts`). */
 export const ruDashboard: Record<string, string> = {
   '{n} active|{n} active': '{n} активен|{n} активны|{n} активных',
-  '{size} RAM': '{size} ОЗУ',
   'Navigate': 'Выбор',
   'profiles {size}': 'профили {size}',
   'images {size}': 'образы {size}',
@@ -30,8 +29,7 @@ export const ruDashboard: Record<string, string> = {
   'Work': 'Работа',
   'Profile or folder': 'Профиль или папка',
   "This computer's network": 'Сеть этого компьютера',
-  'Device Identity': 'Идентичность устройства',
-  'Isolated Browser': 'Изолированный браузер',
+  'Isolated Browser': 'Браузер',
   'For OAuth login and web in the same network': 'Для OAuth-входа и сайтов в той же сети',
   'Enabled': 'Включено',
   'Unique per-VM hardware and OS identity instead of this computer':
@@ -52,7 +50,7 @@ export const ruDashboard: Record<string, string> = {
   'Presets': 'Пресеты',
   'AI Agent': 'ИИ-агент',
   'Private Browser': 'Приватный браузер',
-  'Isolated Browser, Device Identity, Vault': 'Изолированный браузер, идентичность устройства, Сейф',
+  'Browser, Device Identity, Vault': 'Браузер, идентичность устройства, Сейф',
   'Clean Linux': 'Чистый Linux',
   'Bare Debian 13 VM without agents or browser': 'Чистая ВМ Debian 13 без агентов и браузера',
   'Customize modules': 'Настроить модули',
@@ -65,13 +63,9 @@ export const ruDashboard: Record<string, string> = {
   'Auto ({specs})': 'Авто ({specs})',
   'Configure': 'Настроить',
   'Enable to configure': 'Включите для настройки',
-  'Device Identity is off': 'Идентичность устройства выключена',
-  'Enable Device Identity': 'Включить идентичность устройства',
   "Uses this VM's Linux OS and cores, with timezone and language from the exit":
     'Linux и ядра этой ВМ, часовой пояс и язык по выходу',
   'Proxy (HTTP / SOCKS5)': 'Прокси (HTTP / SOCKS5)',
-  'Paste a proxy URL or host:port:user:pass; saved automatically when you create the profile.':
-    'Вставьте URL прокси или host:port:user:pass; сохранится автоматически при создании профиля.',
   'Choose a WireGuard .conf file': 'Выберите файл WireGuard (.conf)',
   "Encrypts only this environment's files; key kept in this computer's secret store.":
     'Шифрует только файлы этой среды; ключ хранится в системном хранилище ключей этого компьютера.',

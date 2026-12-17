@@ -8,7 +8,6 @@
 use std::io;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use tauri::AppHandle;
 
@@ -52,6 +51,17 @@ impl Files {
         }
         write_private(&self.script, &script(line), SCRIPT_MODE)
     }
+
+    /// Removes both (a deleted profile's greeting names its machine and exit).
+    pub fn remove(&self) -> io::Result<()> {
+        for path in [&self.greeting, &self.script] {
+            match std::fs::remove_file(path) {
+                Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+                _ => {}
+            }
+        }
+        Ok(())
+    }
 }
 
 fn write_private(path: &Path, text: &str, mode: u32) -> io::Result<()> {
@@ -85,8 +95,8 @@ pub async fn ssh_command(app: AppHandle, id: String) -> CommandResult<String> {
     .await
 }
 
-/// Opens the system's Terminal with the same command: a script it runs, so no
-/// permission to control Terminal is needed.
+/// Opens the system's terminal app with the same command: a script it runs, so
+/// no permission to control it is needed.
 #[tauri::command]
 pub async fn open_in_terminal(app: AppHandle, id: String) -> CommandResult<()> {
     off_main::run(app, move |_, shared| open_outside(shared, &id)).await
@@ -119,15 +129,11 @@ fn open_outside(shared: &Shared, id: &str) -> CommandResult<()> {
     // The page made the greeting just before (none when the setting is off).
     let greeting = shared.screens.greetings.take(id);
     let files = Files::new(&dir, &profile.id.to_string());
+    // No terminal app: nothing is written.
+    let terminal = crate::terminal_app::command(&files.script)
+        .ok_or_else(|| CommandError::new(Code::TerminalAppFailed))?;
     files.write(&line, greeting.as_deref())?;
-    let status = Command::new("open")
-        .args(["-a", "Terminal"])
-        .arg(&files.script)
-        .status()?;
-    if !status.success() {
-        return Err(CommandError::new(Code::TerminalAppFailed));
-    }
-    Ok(())
+    crate::terminal_app::launch(terminal)
 }
 
 #[cfg(test)]
@@ -165,6 +171,14 @@ mod tests {
         files.write("ssh dev@host", None).unwrap();
         assert!(!greeting.exists(), "an earlier greeting does not stay");
         files.write("ssh dev@host", None).unwrap();
+
+        files.write("ssh dev@host", Some(text)).unwrap();
+        files.remove().unwrap();
+        assert!(
+            !greeting.exists() && !files.script.exists(),
+            "a deleted profile's go"
+        );
+        files.remove().unwrap();
     }
 
     #[test]

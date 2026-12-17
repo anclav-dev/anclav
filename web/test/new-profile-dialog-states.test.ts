@@ -74,10 +74,10 @@ describe('NewProfileDialog states and guards', () => {
     assert.ok(screen.getByText('AI Agents'))
 
     await userClick(screen.getByRole('button', { name: 'Customize modules' }))
-    assert.equal(screen.getByRole('switch', { name: 'Isolated Browser' }).getAttribute('aria-disabled'), 'true')
+    assert.equal(screen.getByRole('switch', { name: 'Browser' }).getAttribute('aria-disabled'), 'true')
 
     await pickOption('Location', 'Server')
-    assert.equal(screen.getByRole('switch', { name: 'Isolated Browser' }).getAttribute('aria-disabled'), 'true')
+    assert.equal(screen.getByRole('switch', { name: 'Browser' }).getAttribute('aria-disabled'), 'true')
   })
 
   it('clears pasted proxy secret on cancel/reopen and gates server gocryptfs accurately', async () => {
@@ -101,6 +101,7 @@ describe('NewProfileDialog states and guards', () => {
     assert.ok(await screen.findByText('Auto (4 GB · 4 cores · 64 GB)'))
 
     await pickOption('Network', 'Proxy (HTTP / SOCKS5)')
+    await pickOption('Proxy', 'Add new…')
     const pasteInput = screen.getByLabelText('Paste a proxy line') as HTMLInputElement
     fireEvent.change(pasteInput, { target: { value: 'socks5://u:topsecret@1.2.3.4:1080' } })
     assert.equal(pasteInput.value, 'socks5://u:topsecret@1.2.3.4:1080')
@@ -114,6 +115,7 @@ describe('NewProfileDialog states and guards', () => {
     assert.ok(await screen.findByText('Auto (4 GB · 4 cores · 64 GB)'))
     assert.equal(screen.queryByLabelText('Paste a proxy line'), null)
     await pickOption('Network', 'Proxy (HTTP / SOCKS5)')
+    await pickOption('Proxy', 'Add new…')
     assert.equal((screen.getByLabelText('Paste a proxy line') as HTMLInputElement).value, '')
     await pickOption('Network', 'Offline')
 
@@ -180,7 +182,7 @@ describe('NewProfileDialog states and guards', () => {
 
     await act(async () => { resolveSettings(SETTINGS_WITH_BROWSER) })
     await userClick(screen.getByRole('button', { name: 'Customize modules' }))
-    await waitFor(() => assert.equal(screen.getByRole('switch', { name: 'Isolated Browser' }).getAttribute('aria-checked'), 'true'))
+    await waitFor(() => assert.equal(screen.getByRole('switch', { name: 'Browser' }).getAttribute('aria-checked'), 'true'))
     assert.equal(presetBtn.getAttribute('aria-pressed'), 'true')
 
     await userClick(screen.getByRole('button', { name: 'Create & Start' }))

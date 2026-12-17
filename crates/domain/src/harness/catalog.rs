@@ -3,7 +3,7 @@
 //! manifests and sums files named per entry; the archives were downloaded and
 //! compared with them. A version moves only with a new entry here (ADR 0011).
 
-use super::{Artifact, Opens, Pack, Package, SignIn, Sum};
+use super::{Artifact, Opens, Pack, Package, SignIn, SignInFolder, Sum};
 use crate::harness::Harness;
 use crate::provider::Provider;
 
@@ -30,6 +30,12 @@ const CLAUDE_CODE: Package = Package {
         login: "claude auth login",
         headless_login: None,
         token: Some(".claude/.credentials.json"),
+        also: &[],
+        folder: Some(SignInFolder {
+            var: "CLAUDE_CONFIG_DIR",
+            dir: ".claude",
+        }),
+        accounts_apart: true,
     },
 };
 
@@ -51,6 +57,12 @@ const CODEX: Package = Package {
         login: "codex login",
         headless_login: Some("codex login --device-auth"),
         token: Some(".codex/auth.json"),
+        also: &[],
+        folder: Some(SignInFolder {
+            var: "CODEX_HOME",
+            dir: ".codex",
+        }),
+        accounts_apart: true,
     },
 };
 
@@ -75,15 +87,22 @@ const ANTIGRAVITY: Package = Package {
         "accounts.google.com",
         "antigravity.google",
     ],
-    env: &[],
+    // Its token in a file of its data folder, never a keyring: the machine has
+    // none, and without this it tries one first and falls back for an hour.
+    env: &[("AGY_CLI_FORCE_FILE_TOKEN_STORAGE", "1")],
     // Prints the sign-in page instead of opening it when `SSH_CONNECTION` is set.
     opens: Opens::NotOverSsh,
-    // Its sign-in is «Google OAuth» on its own first screen; where it keeps the
-    // token was not measured.
+    // Its sign-in is «Google OAuth» on its own first screen. In the file store
+    // the token is named after its keyring item: `antigravity-oauth-token`, and
+    // `…-unified` beside it for its unified login (`AGY_UNIFIED_LOGIN`; from
+    // 1.5.30 on by default and chosen by an `…-unified-session` file beside them).
     sign_in: SignIn {
         login: "agy",
         headless_login: None,
-        token: None,
+        token: Some(".gemini/antigravity-cli/antigravity-oauth-token"),
+        also: &[".gemini/antigravity-cli/antigravity-oauth-token-unified"],
+        folder: None,
+        accounts_apart: true,
     },
 };
 
@@ -106,6 +125,12 @@ const OPENCODE: Package = Package {
         login: "opencode auth login",
         headless_login: Some("opencode auth login --standalone"),
         token: Some(".local/share/opencode/opencode.db"),
+        also: &[],
+        folder: Some(SignInFolder {
+            var: "XDG_DATA_HOME",
+            dir: ".local/share",
+        }),
+        accounts_apart: true,
     },
 };
 
@@ -127,6 +152,12 @@ const KIMI: Package = Package {
         login: "kimi login",
         headless_login: None,
         token: Some(".kimi-code/credentials/kimi-code.json"),
+        also: &[],
+        folder: Some(SignInFolder {
+            var: "KIMI_CODE_HOME",
+            dir: ".kimi-code",
+        }),
+        accounts_apart: true,
     },
 };
 
@@ -149,6 +180,12 @@ const COPILOT: Package = Package {
         login: "copilot login",
         headless_login: None,
         token: Some(".copilot/config.json"),
+        also: &[],
+        folder: Some(SignInFolder {
+            var: "COPILOT_HOME",
+            dir: ".copilot",
+        }),
+        accounts_apart: true,
     },
 };
 
@@ -174,6 +211,12 @@ const CURSOR: Package = Package {
         login: "cursor-agent login",
         headless_login: None,
         token: Some(".config/cursor/auth.json"),
+        also: &[],
+        folder: Some(SignInFolder {
+            var: "XDG_CONFIG_HOME",
+            dir: ".config",
+        }),
+        accounts_apart: true,
     },
 };
 

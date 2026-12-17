@@ -14,7 +14,7 @@ use anyhow::{Context, Result};
 /// Installs harness packages into `$HOME/.local/share/anclav/harnesses/<id>` and
 /// symlinks their commands into `$HOME/.local/bin`, verifying SHA-256 digests first.
 pub fn run_harness_installs(home: &Path, packages: &[anclav_domain::Install]) -> Result<()> {
-    let root = home.join(".local/share/anclav/harnesses");
+    let root = home.join(anclav_domain::DIRECT_HARNESS_DIR);
     let bin_dir = home.join(".local/bin");
     fs::create_dir_all(&root)?;
     fs::create_dir_all(&bin_dir)?;
@@ -94,7 +94,7 @@ pub fn run_harness_installs(home: &Path, packages: &[anclav_domain::Install]) ->
 
 /// Removes symlinks in `$HOME/.local/bin` pointing into the uninstalled harness dir.
 pub(crate) fn remove_harness_symlinks(home: &Path, pkg_id: &str) {
-    let pkg_dir = home.join(".local/share/anclav/harnesses").join(pkg_id);
+    let pkg_dir = home.join(anclav_domain::DIRECT_HARNESS_DIR).join(pkg_id);
     let bin_dir = home.join(".local/bin");
     let Ok(entries) = fs::read_dir(&bin_dir) else {
         return;

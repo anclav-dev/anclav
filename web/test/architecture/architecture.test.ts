@@ -102,6 +102,16 @@ describe('conventions', () => {
     })
     assert.deepEqual(conventions.measureSource(conventions.STORAGE_MODULE, 'localStorage.clear()'), {})
   })
+  it('counts emoji in what the app shows, never in comments', () => {
+    const text = [
+      '// «✕» in a comment does not count',
+      "const a = 'Germany \u{1F1E9}\u{1F1EA}'",
+      'const b = `warn \u26A0`',
+      'const c = <span>\u{1F464}</span>',
+      "const d = 'plain words'",
+    ].join('\n')
+    assert.deepEqual(conventions.measureSource('src/features/x/View.tsx', text), { emoji: 3 })
+  })
   it('keeps Tauri commands inside the api module', () => {
     const text = "import { invoke } from '@tauri-apps/api/core'"
     assert.deepEqual(conventions.measureSource('src/features/x/model.ts', text), { 'direct invoke': 1 })

@@ -45,6 +45,22 @@ pub struct BrowserView {
     /// The page that waits, for the confirmation the main window asks (ADR 0010).
     #[serde(rename = "browserPage", skip_serializing_if = "Option::is_none")]
     pub page: Option<String>,
+    /// The browser runs in the machine. This and the three below are always
+    /// sent, false, null and 0 included: the page takes them from the row as
+    /// they are now, never from an older view of the profile.
+    #[serde(rename = "browserOpen")]
+    pub open: bool,
+    /// The machine closed it after nothing used it for this many minutes
+    /// (ADR 0033); null when it did not.
+    #[serde(rename = "browserClosedIdle")]
+    pub closed_idle: Option<u64>,
+    /// It ended with an error (or did not start); until it is opened again.
+    #[serde(rename = "browserFailed")]
+    pub ended_badly: bool,
+    /// How many times its open tabs changed: the page asks for them
+    /// (`browser_tabs`) when this moves; 0 while it has none to tell.
+    #[serde(rename = "browserTabs")]
+    pub tabs: u32,
     /// The start of the browser that runs and takes pages: its window connects
     /// to that one's screen.
     #[serde(skip)]
@@ -62,6 +78,16 @@ fn is_zero(n: &u32) -> bool {
     *n == 0
 }
 
+const SECS_PER_MINUTE: u64 = 60;
+
+/// Rounds `unused` to the nearest minute (at least 1 when non-zero, 0 when zero).
+fn idle_minutes(unused: std::time::Duration) -> u64 {
+    if unused.is_zero() {
+        return 0;
+    }
+    (unused.as_secs().saturating_add(SECS_PER_MINUTE / 2) / SECS_PER_MINUTE).max(1)
+}
+
 impl BrowserView {
     pub fn of(status: &RuntimeStatus) -> Self {
         let RuntimeStatus::Running { browser: Some(b), .. } = status else {
@@ -74,6 +100,18 @@ impl BrowserView {
                 _ => None,
             },
             opened: b.opened(),
+            open: matches!(b, BrowserStatus::Running { .. }),
+            closed_idle: match b {
+                BrowserStatus::Stopped {
+                    closed_unused: Some(unused),
+                } => Some(idle_minutes(*unused)),
+                _ => None,
+            },
+            ended_badly: matches!(b, BrowserStatus::Failed { .. }),
+            tabs: match b {
+                BrowserStatus::Running { tabs, .. } => *tabs,
+                _ => 0,
+            },
             run: match b {
                 BrowserStatus::Running { run, .. } => Some(*run),
                 _ => None,
@@ -129,14 +167,69 @@ pub struct BrowserState {
     /// Why the browser did not start, as the machine last said: a failure from
     /// before the window's request is forgotten as it asks.
     pub failed: Option<CommandError>,
+    /// The profile's «Restore the last session»: when off, closing the browser
+    /// loses its tabs, so «✕» asks first. Only the page's own request carries
+    /// it (read from the profile's browser settings), not the state events.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub restore_session: Option<bool>,
+    /// Minutes unused before the machine closed the browser automatically.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub closed_idle: Option<u64>,
 }
 
-/// What the page's view receives, in order.
+/// What the page's view receives besides the screen's bytes (RFB), which come
+/// as raw bytes on the same channel, in order with this
+/// ([`crate::bridge::send_bytes`]).
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum ViewEvent {
-    /// Screen bytes (RFB), base64.
-    Data { data: String },
     /// The screen went away (the browser closed or the machine stopped).
     Closed,
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::idle_minutes;
+
+    #[test]
+    fn idle_close_rounds_to_the_nearest_minute_with_one_minute_floor_when_nonzero() {
+        for (dur, expected) in [
+            (Duration::ZERO, 0),
+            (Duration::from_millis(500), 1),
+            (Duration::from_secs(5), 1),
+            (Duration::from_secs(20 * 60 - 5), 20),
+            (Duration::from_secs(20 * 60 + 1), 20),
+            (Duration::from_secs(20 * 60 + 29), 20),
+            (Duration::from_secs(20 * 60 + 30), 21),
+        ] {
+            assert_eq!(idle_minutes(dur), expected, "{dur:?}");
+        }
+    }
+
+    #[test]
+    fn browser_state_serializes_closed_idle_only_when_present() {
+        let manual = super::BrowserState {
+            id: "work".into(),
+            name: "Work".into(),
+            run: None,
+            failed: None,
+            restore_session: None,
+            closed_idle: None,
+        };
+        let manual_json = serde_json::to_value(manual).unwrap();
+        assert!(manual_json.get("closedIdle").is_none());
+
+        let idle = super::BrowserState {
+            id: "work".into(),
+            name: "Work".into(),
+            run: None,
+            failed: None,
+            restore_session: None,
+            closed_idle: Some(20),
+        };
+        let idle_json = serde_json::to_value(idle).unwrap();
+        assert_eq!(idle_json["closedIdle"], 20);
+    }
 }

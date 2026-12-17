@@ -8,6 +8,7 @@ import { t } from '~/shared/i18n'
 import { beginWork } from '~/shared/machine-work'
 import { refreshProfiles } from '~/shared/profiles-store'
 
+import { AccountsCopyCheckbox } from './accounts-copy-checkbox'
 import { Button } from './button'
 import {
   Dialog,
@@ -46,6 +47,24 @@ export function cloneMenuLabel(profile: Pick<ProfileSummary, 'state' | 'location
   return stopped ? t('Clone…') : t('Clone (stop it first)')
 }
 
+/** Whether some AI agent of profile `id` has accounts apart (ADR 0037), even
+ *  one that is not its first: only then is there a choice to make. Unknown
+ *  when they could not be read; then the choice is offered all the same.
+ *  Bound to `seq` so reopening for the same profile always starts in `'loading'`. */
+function useOtherAccounts(id: string | null, seq: number): 'loading' | 'yes' | 'no' | 'unknown' {
+  const [found, setFound] = useState<{ id: string; seq: number; is: 'yes' | 'no' | 'unknown' } | null>(null)
+  useEffect(() => {
+    if (id === null) return
+    let live = true
+    api.harnesses(id).then(
+      view => { if (live) setFound({ id, seq, is: view.harnesses.some(h => Boolean(h.accounts)) ? 'yes' : 'no' }) },
+      () => { if (live) setFound({ id, seq, is: 'unknown' }) },
+    )
+    return () => { live = false }
+  }, [id, seq])
+  return found !== null && found.id === id && found.seq === seq ? found.is : 'loading'
+}
+
 export function CloneProfileDialog({ open, profile, onOpenChange, onCloned }: {
   open: boolean
   profile: Pick<ProfileSummary, 'id' | 'name'> | null
@@ -55,6 +74,7 @@ export function CloneProfileDialog({ open, profile, onOpenChange, onCloned }: {
   const [name, setName] = useState(() => (open && profile ? defaultCopyName(profile.name) : ''))
   const [error, setError] = useState('')
   const [cloning, setCloning] = useState(false)
+  const [accounts, setAccounts] = useState(false)
   const mountedRef = useRef(true)
 
   useEffect(() => {
@@ -64,23 +84,28 @@ export function CloneProfileDialog({ open, profile, onOpenChange, onCloned }: {
 
   const key = open && profile ? `${profile.id}:${profile.name}` : ''
   const [lastKey, setLastKey] = useState(key)
+  const [openSeq, setOpenSeq] = useState(() => (open && profile ? 1 : 0))
   if (key !== lastKey) {
     setLastKey(key)
     if (open && profile) {
+      setOpenSeq(s => s + 1)
       setName(defaultCopyName(profile.name))
       setError('')
+      setAccounts(false)
     }
   }
+  const others = useOtherAccounts(open ? profile?.id ?? null : null, openSeq)
 
   const submit = async () => {
-    if (!profile || cloning) return
+    // Never cloned before the agents' accounts are known: no silent choice.
+    if (!profile || cloning || others === 'loading') return
     const trimmed = name.trim()
     if (!trimmed) return
     setCloning(true)
     setError('')
     const endWork = beginWork(profile.id)
     try {
-      const created = await api.cloneProfile(profile.id, trimmed)
+      const created = await api.cloneProfile(profile.id, trimmed, (others === 'yes' || others === 'unknown') && accounts)
       refreshProfiles()
       if (!mountedRef.current) return
       showToast(t('Cloned to {name}', { name: created.name }), 'success')
@@ -119,10 +144,14 @@ export function CloneProfileDialog({ open, profile, onOpenChange, onCloned }: {
               onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) void submit() }}
             />
           </SettingsField>
+          {others === 'yes' || others === 'unknown' ? (
+            <AccountsCopyCheckbox checked={accounts} disabled={cloning} onChange={setAccounts}
+              note={others === 'unknown' ? t('Could not tell whether the agents have other accounts; off: only the first goes along.') : undefined} />
+          ) : null}
         </DialogPanel>
         <DialogFooter>
           <DialogClose render={<Button variant="ghost" disabled={cloning} />}>{t('Cancel')}</DialogClose>
-          <Button disabled={!name.trim() || cloning} onClick={() => { void submit() }}>
+          <Button disabled={!name.trim() || cloning || others === 'loading'} onClick={() => { void submit() }}>
             {cloning ? <Spinner /> : null}
             {cloning ? t('Cloning…') : t('Clone')}
           </Button>

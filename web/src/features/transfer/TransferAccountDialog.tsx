@@ -5,7 +5,7 @@
      or green Connected status + 2-step guide + 1-click Start machine when connected. */
 import { useEffect, useState } from 'react'
 import {
-  AlertCircleIcon, ArrowRightIcon, CheckCircle2Icon, FolderOpenIcon, PlayIcon, SettingsIcon,
+  AlertCircleIcon, ArrowRightIcon, CheckCircle2Icon, FolderOpenIcon, SettingsIcon,
 } from 'lucide-react'
 
 import {
@@ -23,6 +23,7 @@ import { showError } from '~/shared/ui/error-toast'
 import { Input } from '~/shared/ui/input'
 import { Skeleton } from '~/shared/ui/skeleton'
 import { Spinner } from '~/shared/ui/spinner'
+import { StartButton } from '~/shared/ui/start-button'
 import { showToast } from '~/shared/ui/toast'
 import { VisibleText } from '~/shared/ui/visible-text'
 
@@ -163,10 +164,9 @@ function HelperConnectedBody({ profile, starting, onStartMachine }: {
           <span className="text-xs text-muted-foreground">
             {t('This profile is stopped. Start it so it is ready for cookie import.')}
           </span>
-          <Button size="xs" variant="outline" disabled={starting} onClick={onStartMachine}>
-            {starting ? <Spinner /> : <PlayIcon aria-hidden />}
+          <StartButton size="xs" variant="outline" busy={starting} disabled={starting} onClick={onStartMachine}>
             {t('Start machine')}
-          </Button>
+          </StartButton>
         </div>
       ) : null}
     </div>
@@ -274,7 +274,20 @@ export function TransferAccountDialog({
                 </AlertDescription>
               </Alert>
             ) : !helper.status ? (
-              <Skeleton shape="card" className="h-36 w-full" />
+              <div role="status" aria-busy="true" aria-label={t('Loading')} className="flex flex-col gap-3">
+                <Skeleton shape="control" className="h-5 w-44" />
+                <div className="flex flex-col divide-y divide-border/60 border-t border-border/60">
+                  <div className="space-y-1.5 py-3">
+                    <Skeleton className="h-3 w-48" />
+                    <Skeleton className="h-2.5 w-full" />
+                    <Skeleton shape="control" className="mt-1 h-6 w-36" />
+                  </div>
+                  <div className="space-y-1.5 pt-3">
+                    <Skeleton className="h-3 w-40" />
+                    <Skeleton className="h-2.5 w-5/6" />
+                  </div>
+                </div>
+              </div>
             ) : connected ? (
               <HelperConnectedBody profile={profile} starting={starting} onStartMachine={startMachine} />
             ) : (

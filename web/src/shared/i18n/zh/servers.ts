@@ -3,18 +3,12 @@
 export const zhServers: Record<string, string> = {
   'Servers': '服务器',
   'Beta': '测试版',
-  'Remote KVM servers are currently in Beta. All features remain active while remote management continues to mature.':
-    '远程 KVM 服务器目前处于测试版阶段。所有功能均可正常使用，远程管理仍在持续完善中。',
   'Add server': '添加服务器',
   "Couldn't load the servers": '无法加载服务器列表',
   'Loading the servers': '正在加载服务器',
-  'No servers yet. A profile made on a server runs there around the clock; the server needs Linux with KVM.':
-    '暂无服务器。创建在服务器上的配置可 24/7 全天候运行；服务器需具备支持 KVM 的 Linux 环境。',
   'State': '状态',
   'Login': '登录方式',
   'Key «{name}» from ~/.ssh': '来自 ~/.ssh 的密钥“{name}”',
-  'A key kept in the Keychain; add its public half to the server’s ~/.ssh/authorized_keys:':
-    '密钥保存在钥匙串中；请将其公钥添加到服务器的 ~/.ssh/authorized_keys：',
   'Start machines again after a reboot': '服务器重启后自动恢复虚拟机',
   'When the app reaches the server after it restarted, the machines that ran start again.':
     '服务器重启后，应用重新连上时将自动启动此前运行的虚拟机。',
@@ -23,7 +17,6 @@ export const zhServers: Record<string, string> = {
   'Start them': '全部启动',
   'Dismiss': '忽略',
   'Remove server': '移除服务器',
-  'Machines would stop at logout': '退出登录后虚拟机将停止',
   'Swap is on': '已开启 Swap',
   'The machines’ memory, with their keys, may be written to the server’s disk: turn swap off.':
     '虚拟机内存及其中的密钥可能会被写入服务器磁盘，建议关闭 Swap。',
@@ -45,18 +38,12 @@ export const zhServers: Record<string, string> = {
     '应用将移除此服务器记录及其密钥，服务器本身不做任何更改。',
   'Connection': '连接方式',
   'Directly': '直连',
-  'Through a SOCKS5 proxy or Tor': '通过 SOCKS5 代理或 Tor',
-  'Tor: 127.0.0.1:9150 (Tor Browser) or 127.0.0.1:9050.': 'Tor：127.0.0.1:9150（Tor Browser）或 127.0.0.1:9050。',
-  'Through an HTTP proxy': '通过 HTTP 代理',
   'Through a WireGuard tunnel': '通过 WireGuard 隧道',
   'The server sees this computer’s address.': '服务器将看到此电脑的 IP 地址。',
   'The server sees the WireGuard peer’s address, not this computer’s.':
     '服务器将看到 WireGuard 对等节点的地址，而非此电脑的地址。',
-  'The server will see the proxy’s or VPN’s address, not this computer’s.':
-    '服务器将看到代理或 VPN 的地址，而非此电脑的地址。',
-  'Machines cannot run here': '无法在此服务器上运行虚拟机',
   'kernel {v}': '内核 {v}',
-  '{n} GB free': '可用 {n} GB',
+  '{size} free': '可用 {size}',
   'No connection through {route}': '无法通过 {route} 连接',
   'the proxy': '代理',
   'the WireGuard tunnel': 'WireGuard 隧道',
@@ -65,10 +52,6 @@ export const zhServers: Record<string, string> = {
   'Machines run on Linux servers only.': '虚拟机仅支持在 Linux 服务器上运行。',
   'Another processor': '不支持的处理器架构',
   'Machines run on x86_64 and arm64 servers.': '虚拟机仅支持 x86_64 和 arm64 服务器。',
-  'No KVM': '不支持 KVM',
-  'The server has no /dev/kvm: a VPS without nested virtualization cannot run machines. Choose a dedicated server or a plan with KVM.':
-    '服务器缺少 /dev/kvm：未开启嵌套虚拟化的 VPS 无法运行虚拟机。请选择独立服务器或支持 KVM 的主机方案。',
-  'KVM not allowed': '无 KVM 访问权限',
   'No systemd for the user': '未启用用户级 systemd',
   'Little free space': '可用空间不足',
   'Free at least 10 GB in the user’s home.': '请在用户主目录下至少释放 10 GB 可用空间。',
@@ -78,8 +61,6 @@ export const zhServers: Record<string, string> = {
   'Port': '端口',
   'Key': '密钥',
   'New key in the Keychain': '在钥匙串中生成新密钥',
-  'Add this key to ~/.ssh/authorized_keys of {user} on the server, then check it:':
-    '请将此公钥添加到服务器上 {user} 的 ~/.ssh/authorized_keys 中，然后点击“检测”：',
   'Location': '运行位置',
   'Encrypt environment': '加密环境',
   'Environment encryption': '环境加密',
@@ -90,14 +71,19 @@ export const zhServers: Record<string, string> = {
   'Encrypted': '已加密',
   'Connected': '已连接',
   'Server not reachable since {time}: the machine keeps running': '自 {time} 起无法连接服务器：虚拟机仍在运行',
-  'Server’s key': '服务器主机密钥',
-  'Pinned at the first connection. On the server, ssh-keygen -lf on its host key prints the same.':
-    '首次连接时已固定指纹。在服务器上对主机密钥运行 ssh-keygen -lf 会输出相同结果。',
   'This is not available on a server yet.': '远程服务器暂不支持此功能。',
   'This server is not there any more.': '此服务器已不存在。',
   'Machines cannot run on «{name}»: check the server first.': '无法在“{name}”上运行虚拟机：请先检测服务器。',
+  '«{name}» cannot make a user for tunnels only (its login is neither root nor allowed sudo without a password), so it is an exit only for profiles on this computer.':
+    '«{name}» 无法创建仅用于隧道的用户（其登录既不是 root，也不允许免密码 sudo），因此它只能作为本机上配置文件的出口。',
+  'Its server could not remove this profile. If the server is gone for good, «anclav rm {id} --forget-here» removes it from this computer only; what it kept on the server stays there.':
+    '服务器无法删除此配置文件。如果服务器已永久不可用，«anclav rm {id} --forget-here» 只会将其从本机删除；它在服务器上保存的内容会留在那里。',
   'Profiles live on this server ({profiles}): delete them first.':
     '此服务器上仍有配置（{profiles}）：请先删除这些配置。',
+  'This server is the default entry hop: choose another default entry first.':
+    '此服务器是默认入口节点：请先选择其他默认入口节点。',
+  'Profiles use this server as their entry hop ({profiles}): choose another entry for them first.':
+    '有配置将此服务器用作入口节点（{profiles}）：请先为它们选择其他入口节点。',
   'The host is a name or an address: letters, digits, «.», «-» or «:».':
     '主机须为域名或 IP 地址：仅支持字母、数字、“.”、“-”或“:”。',
   'The user starts with a letter or «_» and has up to 32 lowercase letters, digits, «-» or «_».':
@@ -105,8 +91,6 @@ export const zhServers: Record<string, string> = {
   'A server name is 1–40 characters.': '服务器名称须为 1–40 个字符。',
   'Choose a key from the list.': '请从列表中选择一个密钥。',
   'The port is a number from 1 to 65535.': '端口须为 1 到 65535 之间的数字。',
-  'A server is reached directly or through an HTTP proxy, SOCKS5 proxy, or WireGuard tunnel.':
-    '服务器可通过直连、HTTP 代理、SOCKS5 代理或 WireGuard 隧道连接。',
   'Choose the WireGuard configuration file again.': '请重新选择 WireGuard 配置文件。',
   'Local disk encryption is not available on this computer.':
     '这台电脑不支持本地磁盘加密。',
@@ -116,9 +100,6 @@ export const zhServers: Record<string, string> = {
     '无法打开或锁定加密磁盘容器。',
   'Server «{name}» does not have gocryptfs and FUSE available.':
     '服务器“{name}”未提供 gocryptfs 和 FUSE。',
-  'Root login is not used for machines': '不会以 root 身份运行机器',
-  'anclav does not run machines as root. Create a dedicated anclav user without sudo, add it to kvm, enable lingering, copy this server’s key, and switch login to anclav.':
-    'anclav 不会以 root 身份运行机器。创建不带 sudo 权限的专用 anclav 用户，将其加入 kvm 组，启用 lingering，复制此服务器的密钥，并将登录切换为 anclav。',
   'Create anclav user': '创建 anclav 用户',
   'Hosted profiles': '托管的配置文件',
   'Delete the profiles on this server before removing it.': '移除此服务器前请先删除其上的配置文件。',
@@ -129,33 +110,34 @@ export const zhServers: Record<string, string> = {
   'Discovered servers pages': '已发现服务器分页',
   'Custom CPU identity unavailable (requires arm64 Linux 6.15+).':
     '不支持自定义 CPU 标识（需要 arm64 Linux 6.15+）。',
+  '«{name}» has a newer server part ({installed}) than this app ({app}): update anclav.':
+    '「{name}」上的服务器组件 ({installed}) 比此应用 ({app}) 更新：请更新 anclav。',
+  '«{name}» has the server part {installed}, this app carries {app}: update the server part in Settings → Servers, then start the machine.':
+    '「{name}」上的服务器组件为 {installed}，此应用携带的是 {app}：请在“设置 → 服务器”中更新服务器组件，然后启动机器。',
   '«{name}» does not support custom CPU identity (requires arm64 Linux 6.15+).':
     '“{name}”不支持自定义 CPU 标识（需要 arm64 Linux 6.15+）。',
   'Install server part': '安装服务端组件',
   'Add {user} to the kvm group, then log in again:': '将 {user} 添加到 kvm 组，然后重新登录：',
   'Machines run as the user’s services. Enable lingering for {user}:': '机器作为用户服务运行。请为 {user} 启用 lingering：',
-  '«Install» turns lingering on; if the server refuses, run for {user}:': '“安装”会自动启用 lingering；如果服务器拒绝，请为 {user} 运行：',
   'Connect a remote server': '连接远程服务器',
   'No local VM runtime installed. Remote servers work without it.':
     '尚未安装本地 VM 运行时。远程服务器无需本地运行时即可使用。',
   'No VM runtime installed yet. Finish setup or connect a remote server.':
     '尚未安装 VM 运行时。请完成设置或直接连接远程服务器。',
-  'KVM · MicroVMs': 'KVM · 微虚拟机',
   'Direct VPS': 'Direct VPS',
   'Direct VPS · 1 profile': 'Direct VPS · 1 个配置',
-  'Direct VPS network · Host Vault proxy': 'Direct VPS 网络 · 主机 Vault 代理',
   'Server': '服务器',
   '1 profile per VPS': '每台 VPS 限 1 个配置',
-  'Host hardware': '宿主机硬件',
+  'Server hardware': '服务器硬件',
   'Uses VPS CPU, RAM, and disk directly. MicroVM resource sizing and microVM disk encryption require KVM.':
     '直接使用 VPS 的 CPU、内存和磁盘。微虚拟机规格调整与磁盘加密需要 KVM。',
   'Direct VPS network': 'Direct VPS 网络',
   'VPS address': 'VPS 地址',
   'Outbound traffic uses the VPS network directly (no smoltcp fail-closed virtual NIC).':
     '出站流量直接使用 VPS 网络（无 smoltcp fail-closed 虚拟网卡）。',
-  'Host Vault proxy': '主机 Vault 代理',
-  'API keys stay strictly in host RAM and are injected over an authenticated SSH reverse tunnel.':
-    'API 密钥仅保留在本地主机内存中，通过认证的 SSH 反向隧道注入。',
+  'Vault proxy on this computer': '本机上的 Vault 代理',
+  'API keys stay only in this computer’s memory and are passed in over an authenticated SSH reverse tunnel.':
+    'API 密钥仅保留在此电脑的内存中，通过认证的 SSH 反向隧道传入。',
   'Bridge listening TCP servers on the VPS to 127.0.0.1 on this computer over SSH.':
     '通过 SSH 将 VPS 上监听的 TCP 服务转发到本机 127.0.0.1。',
   'Open Ports': '打开端口',
@@ -166,18 +148,11 @@ export const zhServers: Record<string, string> = {
   'Requires microVM (KVM)': '需要微虚拟机 (KVM)',
   'Direct VPS mode: browser traffic exits directly through the VPS network (no smoltcp fail-closed exit). Hardware MIDR_EL1 and Font ISO mounts require a KVM microVM.':
     'Direct VPS 模式：浏览器流量直接经由 VPS 网络出站（无 smoltcp fail-closed 出口）。硬件 MIDR_EL1 与 Font ISO 挂载需要 KVM 微虚拟机。',
-  'Direct VPS mode (no /dev/kvm)': 'Direct VPS 模式（无 /dev/kvm）',
   'Direct VPS mode (Advanced)': 'Direct VPS 模式（高级）',
   'Run 1 profile directly on this server without a KVM microVM.':
     '不使用 KVM 微虚拟机，直接在此服务器上运行 1 个配置。',
-  'Remote servers support full KVM microVMs or Direct VPS mode (1 profile per standard Linux VPS without /dev/kvm).':
-    '远程服务器支持完整的 KVM 微虚拟机或 Direct VPS 模式（无 /dev/kvm 的普通 Linux VPS，每台限 1 个配置）。',
-  'No servers yet. Connect a Linux KVM server for multiple isolated microVMs, or any Linux VPS without KVM for Direct VPS mode (1 profile per VPS).':
-    '暂无服务器。连接支持 KVM 的 Linux 服务器可运行多个隔离微虚拟机，或连接任意无 KVM 的 Linux VPS 使用 Direct VPS 模式（每台 VPS 限 1 个配置）。',
-  '1 VPS = 1 profile. Active: VPS isolation, .git/hooks quarantine, host Vault proxy & Request journal, Terminal, Files, Projects, Ports, Processes, Vault, AI agents & userspace Camoufox browser. Unavailable: multi-profile microVMs, VM sizing/encryption, fail-closed smoltcp exit & hardware Device Identity.':
-    '1 台 VPS = 1 个配置。可用：VPS 隔离、.git/hooks 隔离区、主机 Vault 代理与请求日志、终端、文件、项目、端口、进程、保险库、AI 代理与用户态 Camoufox 浏览器。不可用：多配置微虚拟机、VM 规格/加密、fail-closed smoltcp 出口与硬件设备身份。',
-  'Direct VPS mode (1 profile per VPS): runs directly on the server with host Vault proxy & Request journal, .git/hooks quarantine, Terminal, Files, Ports, Processes, Vault, AI agents & userspace Camoufox browser. Uses the VPS network directly; microVM sizing, disk encryption & hardware Device Identity require KVM.':
-    'Direct VPS 模式（每台 VPS 限 1 个配置）：直接在服务器上运行，支持主机 Vault 代理与请求日志、.git/hooks 隔离区、终端、文件、端口、进程、保险库、AI 代理与用户态 Camoufox 浏览器。直接使用 VPS 网络；微虚拟机规格、磁盘加密与硬件设备身份需要 KVM。',
+  'Direct VPS mode (1 profile per VPS): runs directly on the server with Vault proxy on this computer & Request journal, .git/hooks quarantine, Terminal, Files, Ports, Processes, Vault, AI agents & userspace Camoufox browser. Uses the VPS network directly; microVM sizing, disk encryption & hardware Device Identity require KVM.':
+    'Direct VPS 模式（每台 VPS 限 1 个配置）：直接在服务器上运行，支持本机上的 Vault 代理与请求日志、.git/hooks 隔离区、终端、文件、端口、进程、保险库、AI 代理与用户态 Camoufox 浏览器。直接使用 VPS 网络；微虚拟机规格、磁盘加密与硬件设备身份需要 KVM。',
   '«{name}» runs in Direct VPS mode and already hosts «{existing}» (1 profile per VPS).':
     '“{name}”运行在 Direct VPS 模式，已托管“{existing}”（每台 VPS 限 1 个配置）。',
   '{feature} is not available in Direct VPS mode.':
@@ -196,6 +171,134 @@ export const zhServers: Record<string, string> = {
   'Requires KVM microVM (unavailable in Direct VPS mode).':
     '需要 KVM 微虚拟机（Direct VPS 模式下不可用）。',
   'Requires gocryptfs on this server.': '此服务器需要安装 gocryptfs。',
-  'Search saved proxies…': '搜索已保存的代理…',
-  'No matching proxies': '没有匹配的代理',
+  'Could not add the app’s key on «{name}».':
+    '无法在“{name}”上添加应用的密钥。',
+  'The server did not accept this password.':
+    '服务器不接受这个密码。',
+  '«{name}» does not accept passwords. Add the app’s key to ~/.ssh/authorized_keys on the server yourself.':
+    '“{name}”不接受密码。请自行把应用的密钥添加到服务器上的 ~/.ssh/authorized_keys。',
+  '«{name}» shows a different identity than at the first connection, so the app does not log in. If the server was reinstalled, remove it and add it again.':
+    '“{name}”的身份与首次连接时不同，因此应用不会登录。如果服务器已重装，请将其移除后重新添加。',
+  'Nothing answers at the address of «{name}». Check the host and the port.':
+    '“{name}”的地址没有响应。请检查主机和端口。',
+  'Could not reach «{name}» through its proxy or tunnel.':
+    '无法通过“{name}”的代理或隧道连接到它。',
+  'The key was added, but «{name}» still does not accept it. Its SSH settings may read keys from another place.':
+    '密钥已添加，但“{name}”仍不接受。它的 SSH 设置可能从别处读取密钥。',
+  'Enter the password on one line.':
+    '请在一行内输入密码。',
+  'Could not log in to «{name}» to add the app’s key.':
+    '无法登录“{name}”来添加应用的密钥。',
+  'The server does not accept the app’s key yet':
+    '服务器尚未接受应用的密钥',
+  'The server accepts keys only, and not the app’s key yet':
+    '服务器只接受密钥，且尚未有应用的密钥',
+  'The server’s identity changed since the first connection':
+    '服务器的身份与首次连接时不同',
+  'Nothing answers at this address and port':
+    '此地址和端口没有响应',
+  'Add the app’s key to the server':
+    '将应用的密钥添加到服务器',
+  'Password of {user} on {host}':
+    '{host} 上 {user} 的密码',
+  'Used for this one login only, never saved.':
+    '仅用于这一次登录，不会保存。',
+  'Add key':
+    '添加密钥',
+  'The server accepts keys only. Add this key to ~/.ssh/authorized_keys of {user} on the server, then check it:':
+    '服务器只接受密钥。请把此密钥添加到服务器上 {user} 的 ~/.ssh/authorized_keys，然后检查：',
+  'The server accepts keys only. Add ~/.ssh/{name}.pub to ~/.ssh/authorized_keys of {user} on the server, then check it.':
+    '服务器只接受密钥。请把 ~/.ssh/{name}.pub 添加到服务器上 {user} 的 ~/.ssh/authorized_keys，然后检查。',
+  'A key kept in the Keychain; the app adds it to the server itself. Its public half:':
+    '密钥保存在钥匙串中；应用会自行将其添加到服务器。其公钥部分：',
+  'Copy the fingerprint':
+    '复制指纹',
+  'Compare it with your hosting provider’s console, or run on the server:':
+    '请与托管服务商控制台显示的内容比对，或在服务器上运行：',
+  'Copy the command':
+    '复制命令',
+  'The app has not reached this server yet: check it first.':
+    '应用尚未连接过此服务器：请先检查它。',
+  'Is this your server?':
+    '这是你的服务器吗？',
+  'Confirmed: this is your server':
+    '已确认：这是你的服务器',
+  'This is my server':
+    '这是我的服务器',
+  'The server does not accept the app’s key yet. The app can log in once and add it.':
+    '服务器尚未接受应用的密钥。应用可以登录一次并添加它。',
+  'Log in once with':
+    '本次登录方式',
+  'My SSH key':
+    '我的 SSH 密钥',
+  'Logging in to {host} and adding the key…':
+    '正在登录 {host} 并添加密钥…',
+  'Key pair in ~/.ssh':
+    '~/.ssh 中的密钥对',
+  'No key pairs in ~/.ssh':
+    '~/.ssh 中没有密钥对',
+  'Loading…':
+    '正在加载…',
+  'Only this key is offered; your SSH agent is not used.':
+    '只提供这一个密钥；不使用你的 SSH 代理。',
+  'System, fixes, the app’s part, login keys and the server’s identity':
+    '系统、修复方法、应用组件、登录密钥和服务器身份',
+  'Copy the public key':
+    '复制公钥',
+  'Server’s identity':
+    '服务器身份',
+  'Its host key, pinned at the first connection: the app talks only to the server that has it.':
+    '它的主机密钥，在首次连接时固定：应用只与持有它的服务器通信。',
+  'What the server said':
+    '服务器的回复',
+  'On a server with virtualization each profile runs as its own virtual machine; on any other Linux server one profile runs directly (Direct VPS mode).':
+    '在支持虚拟化的服务器上，每个配置文件运行在自己的虚拟机中；在其他任何 Linux 服务器上，直接运行一个配置文件（Direct VPS 模式）。',
+  'No servers yet. Add a Linux server you rent: with virtualization it runs several profiles, each in its own virtual machine; without it, one profile.':
+    '还没有服务器。添加一台你租用的 Linux 服务器：支持虚拟化时可运行多个配置文件，各自在独立虚拟机中；不支持时只运行一个。',
+  'Add the key':
+    '添加密钥',
+  'No hardware virtualization (KVM)':
+    '没有硬件虚拟化（KVM）',
+  'The server has no /dev/kvm, so profiles cannot run as separate virtual machines here; they run in Direct VPS mode instead. For virtual machines, choose a plan with KVM.':
+    '服务器没有 /dev/kvm，因此配置文件无法在这里作为独立虚拟机运行；它们以 Direct VPS 模式运行。如需虚拟机，请选择带 KVM 的套餐。',
+  'The server has no /dev/kvm: profiles cannot run as separate virtual machines here. Choose a dedicated server or a plan with KVM.':
+    '服务器没有 /dev/kvm：配置文件无法在这里作为独立虚拟机运行。请选择独立服务器或带 KVM 的套餐。',
+  'Virtualization not allowed for {user}':
+    '{user} 不允许使用虚拟化',
+  'The server has KVM, but {user} may not use it. Add {user} to the kvm group, then log in again:':
+    '服务器有 KVM，但 {user} 无权使用。将 {user} 加入 kvm 组，然后重新登录：',
+  'Machines would stop when you log out':
+    '退出登录后机器会停止',
+  'Installing the app’s part turns this off (Linux calls it «lingering»). If the server refuses, run for {user}:':
+    '安装应用组件会解决此问题（Linux 称之为 “lingering”）。如果服务器拒绝，请为 {user} 运行：',
+  'Add it once with the server’s password or your SSH key.':
+    '用服务器密码或你的 SSH 密钥添加一次。',
+  'Add it once with your SSH key.':
+    '用你的 SSH 密钥添加一次。',
+  'If the server was reinstalled, remove it and add it again.':
+    '如果服务器已重装，请删除后重新添加。',
+  'Each profile runs here as its own virtual machine.':
+    '这里每个配置文件运行在自己的虚拟机中。',
+  'This server has no virtualization, so a profile runs directly on it (Direct VPS mode): one profile per server.':
+    '此服务器没有虚拟化，因此配置文件直接在其上运行（Direct VPS 模式）：每台服务器一个配置文件。',
+  'Profiles cannot run on this server':
+    '此服务器无法运行配置文件',
+  'What to change is under «More».':
+    '需要更改的内容见“更多”。',
+  'Install the app’s part on the server to run profiles here':
+    '在服务器上安装应用组件以在此运行配置文件',
+  'Almost ready':
+    '即将就绪',
+  'Ready in Direct VPS mode':
+    '已就绪（Direct VPS 模式）',
+  'Profiles cannot run here':
+    '这里无法运行配置文件',
+  'Part not installed':
+    '组件未安装',
+  'Ready · Direct VPS':
+    '就绪 · Direct VPS',
+  'Confirm that this is your server first: nothing was sent to it.':
+    '请先确认这是你的服务器：尚未向它发送任何内容。',
+  '«{name}» did not accept this key.':
+    '“{name}” 未接受此密钥。',
 }

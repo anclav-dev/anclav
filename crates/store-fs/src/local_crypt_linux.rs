@@ -18,7 +18,7 @@
 use std::ffi::OsStr;
 use std::fs;
 use std::io::{self, Write};
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::thread::sleep;
@@ -29,7 +29,7 @@ use anclav_domain::{DiskKey, EncryptionError, ProfileId};
 
 use crate::json::{PRIVATE_DIR, private_dir};
 use crate::layout::Layout;
-use crate::local_crypt::{crypt_err, ensure_mount_dir, is_enotconn, reject_symlink};
+use crate::local_crypt::{crypt_err, is_enotconn, reject_symlink};
 
 const GOCRYPTFS_CANDIDATES: &[&str] = &["/usr/bin/gocryptfs", "/usr/local/bin/gocryptfs", "/bin/gocryptfs"];
 const FUSERMOUNT3_CANDIDATES: &[&str] = &["/usr/bin/fusermount3", "/bin/fusermount3"];
@@ -38,6 +38,24 @@ const GOCRYPTFS_CONF: &str = "gocryptfs.conf";
 const FUSE_DEV: &str = "/dev/fuse";
 const DETACH_RETRY_ATTEMPTS: usize = 10;
 const DETACH_RETRY_DELAY: Duration = Duration::from_millis(400);
+
+/// Ensures `mnt` exists as a private `0o700` directory and is not a symlink.
+fn ensure_mount_dir(mnt: &Path) -> Result<(), AppError> {
+    reject_symlink(mnt)?;
+    match fs::DirBuilder::new().mode(PRIVATE_DIR).create(mnt) {
+        Ok(()) => {}
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+        Err(e) => return Err(crypt_err(format!("cannot create mountpoint: {}", e.kind()))),
+    }
+    let meta = fs::symlink_metadata(mnt)
+        .map_err(|e| crypt_err(format!("cannot inspect mountpoint: {}", e.kind())))?;
+    if meta.file_type().is_symlink() || !meta.is_dir() {
+        return Err(crypt_err("mountpoint is not a regular directory"));
+    }
+    fs::set_permissions(mnt, fs::Permissions::from_mode(PRIVATE_DIR))
+        .map_err(|e| crypt_err(format!("cannot set mountpoint permissions: {}", e.kind())))?;
+    Ok(())
+}
 
 fn find_program(candidates: &[&'static str]) -> Option<&'static Path> {
     candidates.iter().copied().map(Path::new).find(|p| p.is_file())

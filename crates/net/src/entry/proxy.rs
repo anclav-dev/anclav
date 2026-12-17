@@ -68,23 +68,11 @@ async fn reach_proxy(entry: &EntryProxy) -> Result<TcpStream, ExitError> {
 }
 
 /// Opens a TCP stream to `target` (the exit proxy or destination) through `entry`.
-/// Names are passed untouched to the entry proxy (zero host DNS lookup).
-/// When `check_local_target` is true (`Exit::System`), checks `Host::Ip` targets
-/// against the host's networks if the connected proxy peer is local.
-pub(super) async fn connect_proxy(
-    entry: &EntryProxy,
-    target: &Target,
-    check_local_target: bool,
-) -> Result<Upstream, ExitError> {
+/// Names are passed untouched to the entry proxy (zero host DNS lookup); what a
+/// guest's destination may be is settled before (`EntryRuntime::connect_guest`).
+pub(super) async fn connect_proxy(entry: &EntryProxy, target: &Target) -> Result<Upstream, ExitError> {
     let s = reach_proxy(entry).await?;
     let _ = s.set_nodelay(true);
-    if check_local_target {
-        let peer = s.peer_addr().map_err(|e| ExitError::EntryDown {
-            why: Why::EntryUnreachable,
-            detail: Some(e.to_string()),
-        })?;
-        crate::exit::check_local_proxy_target(peer.ip(), target)?;
-    }
     let socket = s.as_fd().try_clone_to_owned().map_err(|e| ExitError::EntryDown {
         why: Why::EntryUnreachable,
         detail: Some(e.to_string()),

@@ -124,7 +124,8 @@ pub(crate) fn read_legacy(scope: &str, legacy: &dyn LegacySource) -> PortResult<
 /// Initializes `vault.enc` under the caller's exclusive `vault.lock`:
 ///
 /// 1. Reads any legacy Keychain items for `scope` (aborts on any error).
-/// 2. Loads or creates the single 32-byte master key in `keys`.
+/// 2. Loads the single 32-byte master key from `keys` (read-only elsewhere
+///    too), creating one only when none exists anywhere.
 /// 3. Encrypts and writes `vault.enc` atomically.
 /// 4. Re-reads and decrypts `vault.enc` from disk to verify equality; removes
 ///    the unverified file if verification fails.
@@ -141,8 +142,14 @@ pub(crate) fn migrate_or_init(
     let (blob, deletable) = read_legacy(scope, legacy)?;
 
     let account = master_account(scope);
+    // A key that exists anywhere (it may encrypt a copy's or a backup's
+    // `vault.enc`, or staged transfers) is reused; one that cannot be read is
+    // an error, never a reason to make another.
     let key = if let Some(existing) = keys.load(&account)? {
         existing
+    } else if let Some(elsewhere) = keys.load_legacy(&account)? {
+        keys.store(&account, &elsewhere)?;
+        elsewhere
     } else {
         let fresh = generate_master_key();
         keys.store(&account, &fresh)?;

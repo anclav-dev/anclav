@@ -4,6 +4,9 @@ import type { ExitInput, ExitView } from './api-types-network'
 /** What keeps machines from running on a server. */
 export type ServerProblem = 'notLinux' | 'arch' | 'noKvm' | 'kvmDenied' | 'noSystemdUser' | 'lowDisk' | 'noLinger'
 
+/** Why a server turned the app away (`server_views.rs` `refusal`). */
+export type ServerRefusal = 'keyRefused' | 'keysOnly' | 'hostKeyChanged' | 'noAnswer'
+
 /** Execution mode on a remote Linux server (ADR 0032). */
 export type ServerMode = 'micro_vm' | 'direct_host'
 
@@ -11,7 +14,11 @@ export type ServerHealth = {
   state: 'unchecked' | 'unreachable' | 'checked'
   /** Which part of the way failed: the route (the proxy) or the server. */
   hop: 'route' | 'server' | null
-  /** ssh's or the proxy's words. */
+  /** Why the server turned the app away: `keyRefused` (the account's password
+   *  can add the app's key), `keysOnly` (it takes keys only), `hostKeyChanged`
+   *  or `noAnswer`; null for anything else. */
+  refusal?: ServerRefusal | null
+  /** ssh's or the proxy's words, only when the app has none of its own for them. */
   reason: string | null
   facts: {
     os: string
@@ -20,13 +27,15 @@ export type ServerHealth = {
     /** Trimmed kernel release string (`uname -r`), or null when absent. */
     kernelVersion?: string | null
     /** Whether this server supports custom ARM64 KVM `MIDR_EL1` identity (`Linux >= 6.15` on `arm64`). */
-    supportsCpuSpoof: boolean
+    supportsCpuIdentity: boolean
     kvm: 'usable' | 'denied' | 'missing'
     freeGib: number | null
     systemdUser: boolean
     gocryptfs: boolean
     /** Swap is on there: the machines' memory may be written to its disk. */
     swap: boolean
+    /** Swap is off, but its files were left to wipe (a turn-off cut short). */
+    swapWipe?: boolean
     /** The server part's version in place there; null before an install. */
     part: string | null
   } | null
@@ -59,6 +68,8 @@ export type ServerView = {
   publicKey: string | null
   /** How the app reaches it: `system` is directly. */
   route: ExitView
+  /** The id of another server it is reached through (`route` is then `none`). */
+  via?: string | null
   autoStart: boolean
   health: ServerHealth
   /** New profiles may live there. */
@@ -66,8 +77,31 @@ export type ServerView = {
   /** The server part may be installed (or updated) there now. */
   installable: boolean
   /** The host key pinned at the first connection (`ssh-ed25519 SHA256:…`). */
-  hostKey?: string
+  hostKey?: string | null
+  /** The person confirmed that pinned host key is their server's. */
+  hostKeyConfirmed?: boolean
+  /** The server part this app carries, when it is newer than the one there. */
+  partUpdate?: string | null
 }
+
+/** A key pair in ~/.ssh, as the person tells it apart (its public half only). */
+export type OwnKeyView = {
+  name: string
+  kind: string
+  /** `SHA256:…` of its public half. */
+  fingerprint: string
+  /** Its public half's comment; empty when none. */
+  comment: string
+  /** It has a passphrase: listed, but a one-time login cannot use it. */
+  passphrase: boolean
+}
+
+/** Swap turned off: the server checked again, and the swap partitions whose old
+ *  contents are still on its disk (swap files were wiped and removed). */
+export type SwapOffView = { server: ServerView; partitions: string[] }
+
+/** The one way in for the one login that adds the app's key. */
+export type ServerKeyWay = { password: string } | { key: string }
 
 /** Where a server part's install is (`server-install`). */
 export type ServerInstallEvent = {
@@ -91,8 +125,14 @@ export type PickedWireGuardView = {
   address: string
 }
 
-/** A route as the page sends it: `system` (directly), `http`, `socks5`, or `wireguard` (by opaque host token). */
-export type RouteInput = ExitInput | { kind: 'wireguard'; token: string }
+/** A route as the page sends it: `system` (directly), `tor` (the app's own
+ *  client), `http`/`socks5` (typed in), `saved` (a proxy of the library, copied
+ *  into the route), `wireguard` (by opaque host token) or `server` (another kept
+ *  server to go through). */
+export type RouteInput = ExitInput
+  | { kind: 'wireguard'; token: string }
+  | { kind: 'saved'; proxyId: string }
+  | { kind: 'server'; serverId: string }
 
 /** A remote SSH host discovered from the user's `~/.ssh/config`. */
 export type DiscoveredSshHostView = {
@@ -133,7 +173,14 @@ export type ServersApi = {
   ownKeys(): Promise<string[]>
   addServer(server: NewServer): Promise<ServerView>
   updateServer(id: string, server: UpdateServer): Promise<ServerView>
+  /** Key pairs in ~/.ssh with their fingerprints and comments, to pick one for one login. */
+  ownKeyInfos(): Promise<OwnKeyView[]>
+  /** Checks the server with the app's key only; nothing else is tried. */
   checkServer(id: string): Promise<ServerView>
+  /** Keeps the person's word that the pinned host key `fingerprint` (`SHA256:…`) is their server's. */
+  confirmServerHostKey(id: string, fingerprint: string): Promise<ServerView>
+  /** Adds the app's key with one login (the account's password, never kept, or one picked key pair), then checks the server. */
+  addServerKey(id: string, way: ServerKeyWay): Promise<ServerView>
   removeServer(id: string): Promise<void>
   setServerAutoStart(id: string, on: boolean): Promise<ServerView>
   setServerRoute(id: string, route: RouteInput): Promise<ServerView>
@@ -149,6 +196,8 @@ export type ServersApi = {
   uninstallServer(id: string): Promise<ServerView>
   /** Creates the dedicated `anclav` user on a `root` server, installs its key, and switches login to `anclav`. */
   setupServerUser(id: string): Promise<ServerView>
+  /** Turns swap off on the server now and after restarts (root or sudo), then checks it. */
+  turnOffServerSwap(id: string): Promise<SwapOffView>
   onServerInstall(listener: (event: ServerInstallEvent) => void): () => void
   /** Servers that rebooted with `autoStart` off while machines were running. */
   serverRestarts(): Promise<ServerRestartNotice[]>

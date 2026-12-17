@@ -19,6 +19,7 @@ use crate::browser_plan::{
     BrowserFonts, FONT_GROUPS_DIR, FONTCONFIG_DIR, FONTS_CONF, FONTS_CONF_SEEN, FONTS_DIR, FONTS_VOLUME_ID,
     ISO_DISKS, LAYER_DIR, LAYER_DISK, ROOT_DIR, SQUASHFS_MAGIC, font_groups, fonts_conf,
 };
+use crate::browser_profile;
 use crate::system::cmd_by;
 use crate::work::Deadline;
 
@@ -48,6 +49,25 @@ fn layer_disk() -> Option<&'static str> {
         .and_then(|mut f| f.read_exact(&mut magic))
         .is_ok_and(|()| &magic == SQUASHFS_MAGIC)
         .then_some(LAYER_DISK)
+}
+
+/// At most `max` bytes of the file at `path` as the browser sees it: in the
+/// user's `home` (never through a link: the user owns it, this runs as root),
+/// or in its install folder (the update, `override_dir`, or the layer).
+pub fn read_seen(home: &Path, override_dir: Option<&Path>, path: &str, max: u64) -> Option<Vec<u8>> {
+    if let Ok(rel) = Path::new(path).strip_prefix(home) {
+        return browser_profile::read_in_home(home, rel, max);
+    }
+    if !path.starts_with("/opt/browser/") {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    fs::File::open(browser_path(override_dir, path))
+        .ok()?
+        .take(max)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    Some(bytes)
 }
 
 /// Resolves a path under `/opt/browser` against `override_dir` first when an

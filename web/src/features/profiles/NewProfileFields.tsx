@@ -3,7 +3,7 @@
    2. Location (This computer or Server, always visible with inline Add server when empty) & Encrypt environment toggle
    3. Compact collapsible Real Hardware row (Auto by default, expandable RAM/CPU/Disk) */
 import {
-  ChevronDownIcon, ChevronRightIcon, FolderIcon, GaugeIcon, LaptopIcon, LockIcon, PlusIcon, ServerIcon, TriangleAlertIcon,
+  ChevronDownIcon, ChevronRightIcon, FolderIcon, GaugeIcon, LaptopIcon, LockIcon, PlusIcon, ServerIcon,
 } from 'lucide-react'
 
 import type { ProfileFolder, Resources, ServerView, Sizes } from '~/shared/api'
@@ -18,7 +18,6 @@ import { OptionSelect, type SelectOption } from '~/shared/ui/option-select'
 import { SettingsField } from '~/shared/ui/settings/settings-layout'
 import { Skeleton } from '~/shared/ui/skeleton'
 import { Switch } from '~/shared/ui/switch'
-import { VisibleText } from '~/shared/ui/visible-text'
 
 import { hardwareRowSummary, hardwareSpecsLine, type Place } from './new-profile-model'
 
@@ -90,8 +89,8 @@ export function LocationField({
   onPlace: (next: Place) => void
 }) {
   const places: SelectOption<Place>[] = [
-    { value: 'here', label: t('This computer'), icon: <LaptopIcon aria-hidden /> },
-    { value: 'server', label: t('Server'), icon: <ServerIcon aria-hidden /> },
+    { value: 'here', label: t('This computer'), icon: <LaptopIcon aria-hidden />, tip: t('Runs here, while this computer is on') },
+    { value: 'server', label: t('Server'), icon: <ServerIcon aria-hidden />, tip: t('Runs on your server, around the clock') },
   ]
   return (
     <SettingsField label={t('Location')}>
@@ -166,62 +165,6 @@ export function ServerPickerField({
         />
       )}
     </SettingsField>
-  )
-}
-
-export function DirectHostModeSection({
-  selectedServer,
-  canOptInDirect,
-  isDirectHost,
-  directLimitReached,
-  directHostOptIn,
-  onDirectHostOptIn,
-}: {
-  selectedServer: ServerView | undefined
-  canOptInDirect: boolean
-  isDirectHost: boolean
-  directLimitReached: boolean
-  directHostOptIn: boolean
-  onDirectHostOptIn: (next: boolean) => void
-}) {
-  return (
-    <>
-      {canOptInDirect ? (
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex min-w-0 flex-col gap-0.5">
-            <span className="text-sm font-medium text-foreground">{t('Direct VPS mode (Advanced)')}</span>
-            <span className="text-xs text-muted-foreground">
-              {t('Run 1 profile directly on this server without a KVM microVM.')}
-            </span>
-          </div>
-          <Switch
-            aria-label={t('Direct VPS mode (Advanced)')}
-            checked={directHostOptIn}
-            onCheckedChange={v => onDirectHostOptIn(Boolean(v))}
-          />
-        </div>
-      ) : null}
-      {directLimitReached && selectedServer ? (
-        <div role="alert" className="flex items-start gap-2 rounded-2xl stage-panel px-3.5 py-2.5 text-xs text-foreground">
-          <TriangleAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
-          <span>
-            <VisibleText
-              text={t('«{name}» runs in Direct VPS mode and already hosts «{existing}» (1 profile per VPS).', {
-                name: selectedServer.name,
-                existing: selectedServer.profiles[0] ?? '',
-              })}
-            />
-          </span>
-        </div>
-      ) : isDirectHost ? (
-        <div role="status" className="flex items-start gap-2 rounded-2xl stage-panel px-3.5 py-2.5 text-xs text-muted-foreground">
-          <ServerIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-          <span>
-            {t('Direct VPS mode (1 profile per VPS): runs directly on the server with host Vault proxy & Request journal, .git/hooks quarantine, Terminal, Files, Ports, Processes, Vault, AI agents & userspace Camoufox browser. Uses the VPS network directly; microVM sizing, disk encryption & hardware Device Identity require KVM.')}
-          </span>
-        </div>
-      ) : null}
-    </>
   )
 }
 

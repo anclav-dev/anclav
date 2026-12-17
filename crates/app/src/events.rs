@@ -17,11 +17,13 @@ use crate::events_watch::{Glance, Seen};
 use crate::ports::RuntimeStatus;
 use crate::ports_events::EventLog;
 
-/// What the person had the app do to the machine.
+/// What the person (or host power policy) had the app do to the machine.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PersonDid {
     Started,
     Stopped,
+    /// Stopped automatically because host laptop battery fell to `percent`%.
+    AutoStoppedLowBattery(u8),
     Restarted,
     /// A start or restart that did not come up, with why.
     StartFailed(String),
@@ -89,10 +91,16 @@ impl<L: EventLog> EventJournal<L> {
     /// meanwhile is not recorded again.
     pub fn person(&self, id: &ProfileId, did: PersonDid) -> Result<(), AppError> {
         let mut known = self.lock();
-        let up = !matches!(did, PersonDid::Stopped | PersonDid::StartFailed(_));
+        let up = !matches!(
+            did,
+            PersonDid::Stopped | PersonDid::AutoStoppedLowBattery(_) | PersonDid::StartFailed(_)
+        );
         let event = match did {
             PersonDid::Started => MachineEvent::new(EventKind::Started).fact("by", "you"),
             PersonDid::Stopped => MachineEvent::new(EventKind::Stopped).fact("by", "you"),
+            PersonDid::AutoStoppedLowBattery(percent) => MachineEvent::new(EventKind::Stopped)
+                .fact("by", "low_battery")
+                .fact("percent", percent.to_string()),
             PersonDid::Restarted => MachineEvent::new(EventKind::Restarted),
             PersonDid::StartFailed(why) => MachineEvent::new(EventKind::StartFailed).detail(why),
         };
@@ -200,21 +208,71 @@ impl<L: EventLog> EventJournal<L> {
         }
     }
 
-    /// Adds `events` to the profile's file; the caller holds the lock, so two
-    /// threads never write over each other's.
+    /// Adds `events` to the profile's file, as it is kept now (see
+    /// [`EventLog::update`]).
     fn keep(&self, id: &ProfileId, events: Vec<MachineEvent>) -> Result<(), AppError> {
         if events.is_empty() {
             return Ok(());
         }
-        let mut all = self.log.read(id).step("read the machine's events")?;
         let now = self.log.now();
-        for event in events {
-            keep_event(&mut all, event, now);
-        }
-        self.log.write(id, &all).step("keep the machine's events")
+        let mut events = Some(events);
+        self.log
+            .update(id, &mut |all| {
+                for event in events.take().into_iter().flatten() {
+                    keep_event(all, event, now);
+                }
+            })
+            .step("keep the machine's events")
     }
 }
 
 #[cfg(test)]
 #[path = "events_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod auto_stop_tests {
+    use std::cell::RefCell;
+
+    use anclav_domain::{EventKind, MachineEvent, ProfileId};
+
+    use super::*;
+    use crate::ports::{MachinePhase, PortResult, RuntimeStatus};
+
+    #[derive(Default)]
+    struct VecLog(RefCell<Vec<MachineEvent>>);
+
+    impl EventLog for &VecLog {
+        fn now(&self) -> u64 {
+            100
+        }
+        fn read(&self, _: &ProfileId) -> PortResult<Vec<MachineEvent>> {
+            Ok(self.0.borrow().clone())
+        }
+        fn update(&self, _: &ProfileId, f: &mut dyn FnMut(&mut Vec<MachineEvent>)) -> PortResult<()> {
+            f(&mut self.0.borrow_mut());
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn low_battery_stop_records_facts_and_prevents_outside_duplicate() {
+        let log = VecLog::default();
+        let j = EventJournal::new(&log);
+        let pid = ProfileId::try_from("work").unwrap();
+        j.person(&pid, PersonDid::Started).unwrap();
+        j.person(&pid, PersonDid::AutoStoppedLowBattery(14)).unwrap();
+        let stopped = RuntimeStatus::Stopped {
+            last: Some(MachinePhase::Stopping),
+            applied_revision: Some(1),
+            error: None,
+            idle: false,
+        };
+        assert!(!j.look(&pid, &stopped, false, false).unwrap());
+        let events = log.0.borrow();
+        assert_eq!(events.len(), 2);
+        assert_eq!(events[1].kind, EventKind::Stopped);
+        assert_eq!(events[1].fact_of("by"), Some("low_battery"));
+        assert_eq!(events[1].fact_of("percent"), Some("14"));
+    }
+}

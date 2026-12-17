@@ -44,7 +44,7 @@ export const SECTION_LABEL: Record<ProfileView, string> = {
   network: t('Network'),
   system: t('System'),
   ports: t('Ports'),
-  'host-build': t('Host build'),
+  'host-build': t('Computer bridge'),
   projects: t('Projects'),
   resources: t('Resources'),
   processes: t('Processes'),
@@ -52,7 +52,7 @@ export const SECTION_LABEL: Record<ProfileView, string> = {
   modules: t('Modules'),
   agents: t('AI Agents'),
   browser: t('Browser'),
-  device: t('Identity'),
+  device: t('Device'),
   vault: t('Vault'),
 }
 
@@ -74,6 +74,11 @@ export const SECTION_ICON: Record<ProfileView, SectionIcon> = {
   vault: KeyRoundIcon,
 }
 
+/** Whether «Computer bridge» shows at all: hidden while it is redesigned as
+ *  «Computer tools» (the person's decision); its core part and the command
+ *  line stay. One switch for every place that offers it. */
+export const COMPUTER_BRIDGE_SHOWN = false
+
 /** True when the Host build setting is relevant for this profile in Profile Settings. */
 export function showsHostBuildSetting(
   profile: (Exclude<ProfileModeInput, null | undefined> & {
@@ -82,13 +87,18 @@ export function showsHostBuildSetting(
     hostBuildMode?: HostBuildMode
   }) | null | undefined,
 ): boolean {
-  if (!profile || profile.location !== 'local') return false
+  if (!COMPUTER_BRIDGE_SHOWN || !profile || profile.location !== 'local') return false
   return showsProjectsAndConnect(profile)
     || profile.hostBuildEnabled === true
     || (profile.hostBuildMode !== undefined && profile.hostBuildMode !== 'off')
 }
 
 const navItem = (id: ProfileView): ProfileNavItem => ({ id, label: SECTION_LABEL[id], icon: SECTION_ICON[id] })
+
+/** Where a module card's «Configure» leads: the module's own settings section. */
+export function moduleSection(id: 'agents' | 'browser' | 'device' | 'vault'): ProfileView {
+  return id === 'agents' ? 'providers' : id
+}
 
 /** Sections shown only while the profile's AI agents module is enabled. */
 export function isAgentOnlyView(view: ProfileView | null): boolean {

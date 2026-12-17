@@ -45,6 +45,12 @@ export const jaImage: Record<string, string> = {
   'Check image update': 'イメージの更新を確認',
   'GitHub Releases rate limit reached. Try again in a few minutes.':
     'GitHub Releases のレート制限に達しました。数分後に再試行してください。',
+  'A proxy or filter on this network blocked the request to GitHub Releases.':
+    'このネットワークのプロキシまたはフィルターが GitHub Releases へのリクエストをブロックしました。',
+  'A proxy or security software on this network intercepts secure connections, so GitHub Releases could not be verified.':
+    'このネットワークのプロキシまたはセキュリティソフトが安全な接続を傍受しているため、GitHub Releases を検証できませんでした。',
+  'This computer finds its proxy through an automatic configuration, which anclav does not use. In Terminal, run: launchctl setenv ANCLAV_HOST_PROXY http://<proxy>:<port> with the address of your proxy, then quit and reopen anclav.':
+    'このコンピュータは自動構成でプロキシを取得していますが、anclav はそれを使いません。ターミナルで launchctl setenv ANCLAV_HOST_PROXY http://<proxy>:<port> をプロキシのアドレスに置き換えて実行し、anclav を終了してから開き直してください。',
   'Checking GitHub Releases timed out. Try again later.': 'GitHub Releases の確認がタイムアウトしました。後で再試行してください。',
   'Could not reach GitHub Releases from this computer. Check your internet connection.':
     'このコンピュータから GitHub Releases に接続できませんでした。インターネット接続を確認してください。',
@@ -78,16 +84,16 @@ export const jaImage: Record<string, string> = {
   'Every machine boots this VM runtime; its disk keeps what you install.': '各マシンはこの VM ランタイムから起動し、インストールした内容はディスクに保持されます。',
   'No VM runtime yet': 'VM ランタイムがまだありません',
   'Machines need one to start: import the folder of a built VM runtime.': 'マシンの起動に必要です。ビルド済みの VM ランタイムフォルダを読み込んでください。',
-  'Isolated Browser {version} is installed and will be used the next time a machine starts.': '隔離ブラウザ {version} がインストールされました。次回のマシン起動時から使用されます。',
-  'Isolated Browser {version} is downloaded and will be used once a VM runtime with the Browser component is installed.': '隔離ブラウザ {version} がダウンロードされました。ブラウザコンポーネント付きの VM ランタイムをインストールすると使用できます。',
-  'Isolated Browser download': '隔離ブラウザのダウンロード',
+  'Browser {version} is installed and will be used the next time a machine starts.': 'ブラウザ {version} がインストールされました。次回のマシン起動時から使用されます。',
+  'Browser {version} is downloaded and will be used once a VM runtime with the Browser component is installed.': 'ブラウザ {version} がダウンロードされました。ブラウザコンポーネント付きの VM ランタイムをインストールすると使用できます。',
+  'Browser download': 'ブラウザのダウンロード',
   'No newer signed VM runtime is published yet. Build or import an updated runtime when ready.': 'より新しい署名済み VM ランタイムはまだ公開されていません。準備ができたらビルドまたは読み込んでください。',
   'Browser updates are delivered inside signed VM runtimes. Checks GitHub Releases directly from this computer.': 'ブラウザの更新は署名済み VM ランタイムに含まれます。このコンピュータから直接 GitHub Releases を確認します。',
-  'The Isolated Browser download was cancelled.': '隔離ブラウザのダウンロードがキャンセルされました。',
+  'The browser download was cancelled.': 'ブラウザのダウンロードがキャンセルされました。',
   'No Browser component in the current VM runtime.': '現在の VM ランタイムにはブラウザコンポーネントが含まれていません。',
-  'Installing Isolated Browser {version}…': '隔離ブラウザ {version} をインストール中…',
-  'Downloading Isolated Browser {version}… {done} of {total}': '隔離ブラウザ {version} をダウンロード中… {done} / {total}',
-  'Downloading Isolated Browser {version}…': '隔離ブラウザ {version} をダウンロード中…',
+  'Installing Browser {version}…': 'ブラウザ {version} をインストール中…',
+  'Downloading Browser {version}… {done} of {total}': 'ブラウザ {version} をダウンロード中… {done} / {total}',
+  'Downloading Browser {version}…': 'ブラウザ {version} をダウンロード中…',
   'Create first profile': '最初のプロファイルを作成',
   'Automatic updates': '自動アップデート',
   'Check for app and system image updates on startup; download signed app updates in the background.':

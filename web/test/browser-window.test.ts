@@ -33,8 +33,11 @@ describe('the browser window', () => {
     renderUi(h(BrowserWindow, { screenWithin: 50 }))
     assert.ok(screen.getByLabelText('Starting the browser'))
     await waitFor(() => assert.equal(opens, 1))
-    await act(() => new Promise(done => setTimeout(done, 200)))
-    const alert = screen.getByRole('alert')
+    // The deadline is armed by an effect once the machine took the request.
+    // React runs effects of a render made during an `act` scope only as the
+    // scope ends, so a fixed sleep inside one `act` may end before the clock
+    // even started: look for the error until it shows instead.
+    const alert = await screen.findByRole('alert', {}, { timeout: 2000 })
     assert.match(alert.textContent ?? '', /The browser showed no screen in time\./)
     assert.ok(screen.getByRole('button', { name: 'Copy details' }))
     assert.equal(opens, 1)

@@ -206,7 +206,7 @@ fn clone_profile_duplicates_local_profile_with_notes_tags_and_disk() {
     let src_disk = ctx.layout.profile(&src.id).join("disk.raw");
     std::fs::write(&src_disk, b"fake-raw-disk").unwrap();
 
-    let cloned = ctx.clone_profile(&src.id, None).unwrap();
+    let cloned = ctx.clone_profile(&src.id, None, false).unwrap();
     assert_eq!(cloned.name, "Original copy");
     assert_ne!(cloned.id, src.id);
     assert_ne!(cloned.device.mac, src.device.mac);
@@ -242,13 +242,13 @@ fn set_notes_tags_and_clone_parse() {
     assert!(crate::Cli::try_parse_from(["anclav", "set", "work", "--tags", "a", "--clear-tags"]).is_err());
     assert!(matches!(
         crate::Cli::try_parse_from(["anclav", "clone", "work"]).unwrap().cmd,
-        crate::Cmd::Clone { id, name: None } if id == "work"
+        crate::Cmd::Clone(a) if a.id == "work" && a.name.is_none() && !a.with_accounts
     ));
     assert!(matches!(
         crate::Cli::try_parse_from(["anclav", "clone", "work", "Work Staging"])
             .unwrap()
             .cmd,
-        crate::Cmd::Clone { id, name: Some(n) } if id == "work" && n == "Work Staging"
+        crate::Cmd::Clone(a) if a.id == "work" && a.name.as_deref() == Some("Work Staging") && !a.with_accounts
     ));
 }
 

@@ -102,7 +102,7 @@ impl<S: ProfileStore, R: MachineRuntime, V: SecretVault> ProviderService<'_, S, 
 /// Changes a profile and what the vault keeps for it, under the profile's lock: two
 /// changes at once each keep theirs, and a profile from before vault ids gets one
 /// id, not one per change. The vault is written first, so a stored profile never
-/// names a secret that is not kept. Still under the lock, a running machine gets
+/// names a secret that is not kept, and put back if the profile is not saved. Still under the lock, a running machine gets
 /// the sessions' variables and the endpoints as they are now: of two changes, the
 /// last one's reach it last, so a key removed never comes back.
 pub(crate) fn change_secrets<S: ProfileStore, R: MachineRuntime, V: SecretVault>(
@@ -113,12 +113,13 @@ pub(crate) fn change_secrets<S: ProfileStore, R: MachineRuntime, V: SecretVault>
     edit: impl FnOnce(&mut Profile, &mut ProfileSecrets) -> Result<(), AppError>,
 ) -> Result<(Profile, Applied), AppError> {
     let locked = Locked::take(store, id)?;
-    let (profile, (kept, endpoints_changed)) = locked.update(|profile| {
+    let (profile, (kept, endpoints_changed)) = locked.update_with_vault(vault, |profile, writes| {
         let vault_id = vault_key(profile);
-        let mut kept = vault.get(&vault_id).step("read the profile's secrets")?;
+        let before = writes.get(&vault_id)?;
+        let mut kept = before.clone();
         let endpoints = profile.endpoints.clone();
         edit(profile, &mut kept)?;
-        vault.set(&vault_id, &kept).step("keep the secret")?;
+        writes.set(&vault_id, before, &kept, "keep the secret")?;
         profile.providers = kept.providers.keys().copied().collect();
         profile.endpoint_keys = kept.endpoints.keys().cloned().collect();
         profile.variables = kept.variables.keys().cloned().collect();

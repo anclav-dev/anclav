@@ -10,6 +10,10 @@ use crate::error::{AppError, StepExt};
 use crate::ports::{ProfileStore, RemoteHost, ServerParts, ServerStore, ServerVault};
 use crate::servers::ServersService;
 
+/// Unpacking a version and putting it in place (or taking the part off): a
+/// minute or so; a server that hangs on it fails the step instead of holding it.
+const PART_SCRIPT_LIMIT: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
 /// Where an install is, for the page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InstallStep {
@@ -42,9 +46,6 @@ impl<P: ProfileStore, S: ServerStore, R: RemoteHost, K: ServerVault> ServersServ
         let ServerHealth::Checked { facts } = &server.health else {
             return Err(unusable());
         };
-        if !facts.installable() {
-            return Err(unusable());
-        }
         let arch = facts.arch().ok_or_else(unusable)?;
         let part = parts
             .part(arch)
@@ -52,6 +53,9 @@ impl<P: ProfileStore, S: ServerStore, R: RemoteHost, K: ServerVault> ServersServ
             .ok_or(AppError::NoServerPart {
                 arch: arch_word(arch),
             })?;
+        if !facts.installable() && !facts.updatable(part.size) {
+            return Err(unusable());
+        }
         let folder = server.folder.as_ref();
         let said = self.run(
             &server,
@@ -104,7 +108,10 @@ impl<P: ProfileStore, S: ServerStore, R: RemoteHost, K: ServerVault> ServersServ
 
     /// Runs a script with `sh -s`; anything but success is the server's words.
     fn run(&self, server: &Server, step: &'static str, script: &str) -> Result<Vec<u8>, AppError> {
-        let ran = self.remote.exec(server, "sh -s", script.as_bytes()).step(step)?;
+        let ran = self
+            .remote
+            .exec(server, "sh -s", script.as_bytes(), PART_SCRIPT_LIMIT)
+            .step(step)?;
         if ran.code == Some(0) {
             return Ok(ran.stdout);
         }
