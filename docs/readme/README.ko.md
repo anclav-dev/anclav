@@ -1,32 +1,29 @@
-<h1 align="center">
-  <a href="https://anclav.sh"><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/logo-dark.svg"><img src="../../.github/assets/logo-light.svg" alt="anclav" width="52" valign="middle" /></picture></a>&nbsp; anclav
-</h1>
+<p align="center">
+  <a href="https://anclav.sh">
+    <picture>
+      <source srcset="../../.github/assets/hero-banner.webp" type="image/webp">
+      <img src="../../.github/assets/hero-banner.png" alt="anclav: AI 에이전트를 위한 프라이빗 Linux 워크스페이스(~0.5초 microVM, fail-closed 출구, 전용 브라우저, 호스트 접근 제로) 및 데스크톱 워크스페이스 미리보기" width="960" />
+    </picture>
+  </a>
+</p>
 
 <p align="center">
   <a href="https://github.com/anclav-dev/anclav"><img src="https://img.shields.io/github/stars/anclav-dev/anclav?style=flat&amp;label=%E2%98%85&amp;color=dd6300" alt="GitHub stars" /></a>
-  <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-dd6300?style=flat" alt="License: AGPL-3.0-only" /></a>
+  <a href="https://github.com/anclav-dev/anclav/releases"><img src="https://img.shields.io/github/downloads/anclav-dev/anclav/total?style=flat&amp;label=downloads&amp;color=dd6300" alt="GitHub downloads" /></a>
+  <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-222226?style=flat" alt="License: AGPL-3.0-only" /></a>
   <img src="https://img.shields.io/badge/macOS%20%26%20Linux-Apple%20Silicon%20%C2%B7%20x86__64%20%26%20arm64-222226?style=flat" alt="macOS &amp; Linux (Apple Silicon · x86_64 &amp; arm64)" />
   <img src="https://img.shields.io/badge/telemetry-0%20bytes-16a34a?style=flat" alt="Zero telemetry" />
 </p>
 
 <p align="center">
-  <sub><a href="../../README.md">English</a> · <a href="README.ru.md">Русский</a> · <a href="README.zh-CN.md">中文</a> · <a href="README.ja.md">日本語</a> · <b>한국어</b> · <a href="README.es.md">Español</a></sub>
+  <sub><a href="../../README.md">English</a> · <a href="README.ru.md">Русский</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <b>한국어</b> · <a href="README.es.md">Español</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a> · <a href="README.pt-BR.md">Português</a><br /><a href="README.it.md">Italiano</a> · <a href="README.pl.md">Polski</a> · <a href="README.uk.md">Українська</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.nl.md">Nederlands</a> · <a href="README.vi.md">Tiếng Việt</a> · <a href="README.id.md">Bahasa Indonesia</a> · <a href="README.hi.md">हिन्दी</a> · <a href="README.ar.md">العربية</a> · <a href="README.fa.md">فارسی</a></sub>
 </p>
-
-<h2 align="center">AI 에이전트를 위한 프라이빗 Linux microVM.</h2>
 
 <p align="center">
   오픈 소스. macOS 및 Linux에서 ~0.5초 만에 부팅되는 Debian 13 microVM 안에서 코딩 에이전트나 격리 브라우저를 실행하세요. 프로필별 fail-closed 네트워크, 프로필별 전용 브라우저, 호스트 머신 접근 제로.
 </p>
 
 <h3 align="center"><a href="https://anclav.sh/ko/download/"><ins>anclav 다운로드</ins></a> &nbsp;·&nbsp; <a href="https://anclav.sh/ko/privacy/"><ins>격리 브라우저</ins></a> &nbsp;·&nbsp; <a href="https://docs.anclav.sh/ko/"><ins>문서 →</ins></a></h3>
-
-<p align="center">
-  <picture>
-    <source srcset="../../.github/assets/hero-banner.webp" type="image/webp">
-    <img src="../../.github/assets/hero-banner.png" alt="anclav: AI 에이전트를 위한 프라이빗 Linux 워크스페이스(~0.5초 microVM, fail-closed 출구, 전용 브라우저, 호스트 접근 제로) 및 데스크톱 워크스페이스 미리보기" width="960" />
-  </picture>
-</p>
 
 ## 주요 기능
 

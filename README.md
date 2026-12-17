@@ -1,32 +1,29 @@
-<h1 align="center">
-  <a href="https://anclav.sh"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/logo-dark.svg"><img src=".github/assets/logo-light.svg" alt="anclav" width="52" valign="middle" /></picture></a>&nbsp; anclav
-</h1>
+<p align="center">
+  <a href="https://anclav.sh">
+    <picture>
+      <source srcset=".github/assets/hero-banner.webp" type="image/webp">
+      <img src=".github/assets/hero-banner.png" alt="anclav: Private Linux workspaces for AI agents (~0.5 s microVMs, fail-closed exits, own browser, zero host access) with live desktop workspace preview" width="960" />
+    </picture>
+  </a>
+</p>
 
 <p align="center">
   <a href="https://github.com/anclav-dev/anclav"><img src="https://img.shields.io/github/stars/anclav-dev/anclav?style=flat&amp;label=%E2%98%85&amp;color=dd6300" alt="GitHub stars" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-dd6300?style=flat" alt="License: AGPL-3.0-only" /></a>
+  <a href="https://github.com/anclav-dev/anclav/releases"><img src="https://img.shields.io/github/downloads/anclav-dev/anclav/total?style=flat&amp;label=downloads&amp;color=dd6300" alt="GitHub downloads" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-222226?style=flat" alt="License: AGPL-3.0-only" /></a>
   <img src="https://img.shields.io/badge/macOS%20%26%20Linux-Apple%20Silicon%20%C2%B7%20x86__64%20%26%20arm64-222226?style=flat" alt="macOS &amp; Linux (Apple Silicon · x86_64 &amp; arm64)" />
   <img src="https://img.shields.io/badge/telemetry-0%20bytes-16a34a?style=flat" alt="Zero telemetry" />
 </p>
 
 <p align="center">
-  <sub><b>English</b> · <a href="docs/readme/README.ru.md">Русский</a> · <a href="docs/readme/README.zh-CN.md">中文</a> · <a href="docs/readme/README.ja.md">日本語</a> · <a href="docs/readme/README.ko.md">한국어</a> · <a href="docs/readme/README.es.md">Español</a></sub>
+  <sub><b>English</b> · <a href="docs/readme/README.ru.md">Русский</a> · <a href="docs/readme/README.zh-CN.md">简体中文</a> · <a href="docs/readme/README.zh-TW.md">繁體中文</a> · <a href="docs/readme/README.ja.md">日本語</a> · <a href="docs/readme/README.ko.md">한국어</a> · <a href="docs/readme/README.es.md">Español</a> · <a href="docs/readme/README.de.md">Deutsch</a> · <a href="docs/readme/README.fr.md">Français</a> · <a href="docs/readme/README.pt-BR.md">Português</a><br /><a href="docs/readme/README.it.md">Italiano</a> · <a href="docs/readme/README.pl.md">Polski</a> · <a href="docs/readme/README.uk.md">Українська</a> · <a href="docs/readme/README.tr.md">Türkçe</a> · <a href="docs/readme/README.nl.md">Nederlands</a> · <a href="docs/readme/README.vi.md">Tiếng Việt</a> · <a href="docs/readme/README.id.md">Bahasa Indonesia</a> · <a href="docs/readme/README.hi.md">हिन्दी</a> · <a href="docs/readme/README.ar.md">العربية</a> · <a href="docs/readme/README.fa.md">فارسی</a></sub>
 </p>
-
-<h2 align="center">Private Linux microVMs for AI agents.</h2>
 
 <p align="center">
   Open source. Run coding agents or an isolated browser inside ~0.5 s Debian 13 microVMs on macOS &amp; Linux with a fail-closed network per profile, own browser per profile, and zero access to your host machine.
 </p>
 
 <h3 align="center"><a href="https://anclav.sh/download/"><ins>Download anclav</ins></a> &nbsp;·&nbsp; <a href="https://anclav.sh/privacy/"><ins>Private Browser</ins></a> &nbsp;·&nbsp; <a href="https://docs.anclav.sh/"><ins>Docs →</ins></a></h3>
-
-<p align="center">
-  <picture>
-    <source srcset=".github/assets/hero-banner.webp" type="image/webp">
-    <img src=".github/assets/hero-banner.png" alt="anclav: Private Linux workspaces for AI agents (~0.5 s microVMs, fail-closed exits, own browser, zero host access) with live desktop workspace preview" width="960" />
-  </picture>
-</p>
 
 ## Features
 

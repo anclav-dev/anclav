@@ -1,0 +1,269 @@
+<p align="center">
+  <a href="https://anclav.sh">
+    <picture>
+      <source srcset="../../.github/assets/hero-banner.webp" type="image/webp">
+      <img src="../../.github/assets/hero-banner.png" alt="anclav: Private Linux-Workspaces für KI-Agenten (~0,5 s MicroVMs, Fail-Closed-Exits, eigener Browser, kein Host-Zugriff) mit Live-Desktop-Workspace-Vorschau" width="960" />
+    </picture>
+  </a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/anclav-dev/anclav"><img src="https://img.shields.io/github/stars/anclav-dev/anclav?style=flat&amp;label=%E2%98%85&amp;color=dd6300" alt="GitHub-Sterne" /></a>
+  <a href="https://github.com/anclav-dev/anclav/releases"><img src="https://img.shields.io/github/downloads/anclav-dev/anclav/total?style=flat&amp;label=downloads&amp;color=dd6300" alt="GitHub-Downloads" /></a>
+  <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-222226?style=flat" alt="Lizenz: AGPL-3.0-only" /></a>
+  <img src="https://img.shields.io/badge/macOS%20%26%20Linux-Apple%20Silicon%20%C2%B7%20x86__64%20%26%20arm64-222226?style=flat" alt="macOS &amp; Linux (Apple Silicon · x86_64 &amp; arm64)" />
+  <img src="https://img.shields.io/badge/telemetry-0%20bytes-16a34a?style=flat" alt="Keine Telemetrie" />
+</p>
+
+<p align="center">
+  <sub><a href="../../README.md">English</a> · <a href="README.ru.md">Русский</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <b>Deutsch</b> · <a href="README.fr.md">Français</a> · <a href="README.pt-BR.md">Português</a><br /><a href="README.it.md">Italiano</a> · <a href="README.pl.md">Polski</a> · <a href="README.uk.md">Українська</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.nl.md">Nederlands</a> · <a href="README.vi.md">Tiếng Việt</a> · <a href="README.id.md">Bahasa Indonesia</a> · <a href="README.hi.md">हिन्दी</a> · <a href="README.ar.md">العربية</a> · <a href="README.fa.md">فارسی</a></sub>
+</p>
+
+<p align="center">
+  Open Source. Führe Coding-Agenten oder einen isolierten Browser in ~0,5 s schnellen Debian-13-MicroVMs auf macOS &amp; Linux aus, mit Fail-Closed-Netzwerk pro Profil, eigenem Browser pro Profil und null Zugriff auf dein Host-System.
+</p>
+
+<h3 align="center"><a href="https://anclav.sh/download/"><ins>anclav herunterladen</ins></a> &nbsp;·&nbsp; <a href="https://anclav.sh/privacy/"><ins>Privater Browser</ins></a> &nbsp;·&nbsp; <a href="https://docs.anclav.sh/"><ins>Doku →</ins></a></h3>
+
+## Funktionen
+
+<table>
+<tr>
+<td width="50%" valign="middle">
+
+### Ein Agent. Eine Maschine.
+
+Jedes Profil startet seine eigene Debian-13-MicroVM in \~0,5 s. Betreibe mehrere parallel auf einem Gerät.
+
+- **\~0,5 s Kaltstart.** Eigener Linux-Kernel pro Profil auf Apple Silicon oder Linux KVM.
+- **\~79 MiB pro Profil.** Copy-on-Write-Disks und 16-KiB-Live-RAM-Rückgewinnung halten fünf VMs schlank.
+- **Verschlüsselt und wiederherstellbar.** AES-256-Disks, Snapshots und Klone mit einem Klick.
+
+[Mehr erfahren →](https://docs.anclav.sh/architecture/)
+
+</td>
+<td width="50%">
+  <a href="https://docs.anclav.sh/architecture/"><picture><source srcset="../../.github/assets/features/microvms.webp" type="image/webp"><img src="../../.github/assets/features/microvms.png" alt="Animierte anclav-Demo: Profile filtern, Workspace öffnen und das System-Panel mit 4 Kernen, 4 GB RAM und AES-256-Festplattenverschlüsselung prüfen" width="100%" /></picture></a>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### Eigenes Netzwerk pro VM. Keine Leaks.
+
+WireGuard, SOCKS5, SSH, HTTP, Tor oder offline. Bei Verbindungsabbruch stoppt der Datenverkehr ohne Fallback.
+
+- **Dedizierter Exit pro VM.** Unabhängige Route über WireGuard, SOCKS5, SSH, HTTP, Tor oder offline mit privatem DNS.
+- **Striktes Fail-Closed.** Fällt ein Exit aus, wird der ausgehende Datenverkehr sofort gestoppt, ohne Fallback auf den Host.
+
+[Mehr erfahren →](https://docs.anclav.sh/network-exits/)
+
+</td>
+<td width="50%">
+  <a href="https://docs.anclav.sh/network-exits/"><picture><source srcset="../../.github/assets/features/network.webp" type="image/webp"><img src="../../.github/assets/features/network.png" alt="Animierte anclav-Netzwerk-Demo: Frankfurt-SOCKS5 per Quick-Proxy anwenden, Fail-Closed-Isolation mit 0 Leaks prüfen, Stopp bei Abbruch mit 0 B Host-Fallback und saubere Wiederherstellung" width="100%" /></picture></a>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### Einmal anmelden. Direkt in der VM.
+
+Ein integrierter Camoufox-Browser läuft im eigenen Netzwerk des Profils, sodass Abo-Logins ohne API-Rechnung funktionieren.
+
+- **Abo-Login.** Claude, ChatGPT, Cursor und andere melden sich direkt über den Profil-Browser an.
+- **Vault + 2FA-Autofill.** Passwörter und TOTP-Codes bleiben auf dem Host und werden mit einem Klick ausgefüllt.
+- **Saubere Identität pro Profil.** Eigene Hardware-Identität, Schriftarten und Netzwerk-Exit für jedes Profil.
+
+[Mehr erfahren →](https://docs.anclav.sh/device-persona-and-browser/)
+
+</td>
+<td width="50%">
+  <a href="https://anclav.sh/privacy/"><picture><source srcset="../../.github/assets/features/browser.webp" type="image/webp"><img src="../../.github/assets/features/browser.png" alt="Animierte Demo des isolierten anclav-Browsers mit Camoufox und Kopieren eines Live-2FA-TOTP-Codes aus dem reinen Host-Vault-Popover" width="100%" /></picture></a>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### Behalte deinen Editor. Isoliere jeden Agenten.
+
+Verbinde Orca, T3 Code, VS Code, Claude Desktop oder jeden beliebigen SSH-Client, während der Agent in seiner eigenen MicroVM läuft.
+
+- **vsock-SSH, 0 offene Ports.** Automatisch in \~/.ssh/config eingetragen, ohne lauschende TCP-Sockets.
+- **Bidirektionaler BLAKE3-Sync.** Code-Änderungen synchronisieren in Millisekunden, ohne direkte Host-Mounts.
+- **Riskante Änderungen zurückgehalten.** .git/hooks, .mcp.json und Editor-Tasks warten auf deine Freigabe.
+
+Funktioniert mit Orca · T3 Code · VS Code · Claude Desktop · herdr · jedem SSH-Client
+
+[Mehr erfahren →](https://docs.anclav.sh/ssh-and-workspaces/)
+
+</td>
+<td width="50%">
+  <a href="https://docs.anclav.sh/ssh-and-workspaces/"><picture><source srcset="../../.github/assets/features/editors.webp" type="image/webp"><img src="../../.github/assets/features/editors.png" alt="Animierte anclav-Control-Hub-Demo: Ein isoliertes Projekt über virtio-vsock in einem lokalen Editor öffnen" width="100%" /></picture></a>
+  <br />
+  <a href="https://docs.anclav.sh/ssh-and-workspaces/"><picture><source srcset="../../.github/assets/features/sync.webp" type="image/webp"><img src="../../.github/assets/features/sync.png" alt="Animierte anclav-Projekte-Demo: Synchronisiertes Repository aufklappen und zurückgehaltenen .git/hooks-Diff prüfen" width="100%" /></picture></a>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### Rechenintensive Arbeit auf einen Server verlagern.
+
+Betreibe Profile rund um die Uhr auf jedem Linux-VPS: volle MicroVMs mit KVM oder im Direct-Modus ohne KVM.
+
+- **KVM-MicroVMs.** Dieselben isolierten Profile, nur direkt auf deinem Server.
+- **Direct VPS.** Kein KVM? Ein VPS wird zu einem Profil mit Browser, Ports und Journal.
+- **Thin Client.** Funktioniert ohne lokales VM-Image.
+
+[Mehr erfahren →](https://docs.anclav.sh/remote-servers/)
+
+</td>
+<td width="50%">
+  <a href="https://docs.anclav.sh/remote-servers/"><picture><source srcset="../../.github/assets/features/remote-kvm.webp" type="image/webp"><img src="../../.github/assets/features/remote-kvm.png" alt="Animierte anclav-Remote-Server-Demo mit eu-arm-01 KVM-MicroVMs und ch-vps-02 Direct VPS, Aufklappen eines KVM-Hosts und Ausführen eines Health-Checks" width="100%" /></picture></a>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### Lass deinen Agenten anclav steuern.
+
+Verbinde Claude Code, Codex oder Antigravity über lokales MCP oder skripte dieselben Profile über die CLI.
+
+[Mehr erfahren →](https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)
+
+</td>
+<td width="50%">
+  <a href="https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-browser.webp" type="image/webp"><img src="../../.github/assets/features/mcp-browser.png" alt="Animierte anclav-Demo: Aktivieren von Allow AI agent control in den Browser-Einstellungen, Öffnen von Camoufox mit aktivem Agenten und Klick auf Stop agent" width="100%" /></picture></a>
+  <br />
+  <a href="https://docs.anclav.sh/cli-reference/"><picture><source srcset="../../.github/assets/features/cli.webp" type="image/webp"><img src="../../.github/assets/features/cli.png" alt="Animierte anclav-Host-Build-Bridge-Demo: Kopieren von host-build cargo test und Freigabe eines synchronisierten Projekts für die Offline-Seatbelt-Ausführung" width="100%" /></picture></a>
+</td>
+</tr>
+</table>
+
+**Ebenfalls enthalten:**
+
+- **[Drei integrierte Presets](https://anclav.sh/privacy/)**: Wechsle zwischen `AI Agent`, `Private Browser` und `Clean Linux` (keine KI-Tools, kein Browser, optionaler Offline-Modus).
+- **[Session Transfer v2](https://docs.anclav.sh/device-persona-and-browser/)**: Übertrage Browser-Sitzungen und Cookies sauber zwischen Profilen, ohne Browser-Profile auf dem Host anzutasten.
+- **[Verschlüsselte `.anclav`-Bundles](https://docs.anclav.sh/cli-reference/)**: Exportiere und stelle vollständige Profile als gestreamte Argon2id + XChaCha20-Poly1305-Archive wieder her.
+- **[Isolations-Probe & Einsatzbereitschaft (`anclav probe`, `anclav ready`)](https://docs.anclav.sh/security-model/)**: `anclav probe` prüft 27 Offline-Isolationsfakten im Gastsystem, `anclav probe <id> --reputation` überprüft Exit-IP, Land und IP-Reputation über den Exit des Profils, und `anclav ready <id>` führt einen End-to-End-Bereitschaftstest aus.
+- **[Ed25519-signierter Auto-Updater](https://anclav.sh/download/)**: Integrierte verifizierte Updates für macOS `.app` und Linux `.AppImage`, während laufende VMs weiterlaufen.
+- **[Host-MCP-Bridge (`anclav mcp`)](https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)** & **[Agent-Setup-Leitfaden (`/agent.md`)](https://anclav.sh/agent.md)**: 7 Host-stdio-Tools (kein Zugriff auf Secrets, keine Lösch-Tools, Opt-in-Browsersteuerung mit `Stop agent`) plus ein maschinenlesbares 1-Prompt-Playbook für Installation und Verifizierung.
+- **[Keine Telemetrie & kein Root](https://anclav.sh/privacy-policy/)**: Desktop-App und CLI senden null Bytes Telemetrie, erfordern kein Konto und laufen ohne `sudo`.
+
+---
+
+## Funktioniert mit deinen Editoren & Agenten
+
+7 IDEs mit 1-Klick-SSH-Ordneröffnung, 8 KI-Manager mit geführter SSH-Einrichtung, ein integrierter `CLI | Desktop`-Umschalter für Claude Code, Codex und OpenCode sowie 7 integrierte CLI-Harnesses (plus jeder beliebige SSH- oder CLI-Agent in Debian 13).
+
+<p>
+  <strong>1-Klick-SSH-IDEs:</strong><br />
+  <a href="https://antigravity.google"><kbd><img src="../../.github/assets/icons/antigravity.png" alt="Antigravity" width="16" valign="middle" /> Antigravity</kbd></a> &nbsp;
+  <a href="https://code.visualstudio.com"><kbd><img src="../../.github/assets/icons/vscode.svg" alt="VS Code" width="16" valign="middle" /> VS Code</kbd></a> &nbsp;
+  <a href="https://cursor.com"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/icons/cursor-dark.svg"><img src="../../.github/assets/icons/cursor-light.svg" alt="Cursor" width="16" valign="middle" /></picture> Cursor</kbd></a> &nbsp;
+  <a href="https://windsurf.com"><kbd><img src="../../.github/assets/icons/windsurf.svg" alt="Windsurf" width="16" valign="middle" /> Windsurf</kbd></a> &nbsp;
+  <a href="https://kiro.dev"><kbd><img src="../../.github/assets/icons/kiro.svg" alt="Kiro" width="16" valign="middle" /> Kiro</kbd></a> &nbsp;
+  <a href="https://vscodium.com"><kbd><img src="../../.github/assets/icons/vscodium.svg" alt="VSCodium" width="16" valign="middle" /> VSCodium</kbd></a> &nbsp;
+  <a href="https://zed.dev"><kbd><img src="../../.github/assets/icons/zed.svg" alt="Zed" width="16" valign="middle" /> Zed</kbd></a> &nbsp;
+</p>
+
+<p>
+  <strong>KI-Manager (geführtes SSH):</strong><br />
+  <a href="https://orca.dev"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/icons/orca-dark.svg"><img src="../../.github/assets/icons/orca-light.svg" alt="Orca" width="16" valign="middle" /></picture> Orca</kbd></a> &nbsp;
+  <a href="https://t3.codes"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/icons/t3code-dark.svg"><img src="../../.github/assets/icons/t3code-light.svg" alt="T3 Code" width="16" valign="middle" /></picture> T3 Code</kbd></a> &nbsp;
+  <a href="https://claude.ai/download"><kbd><img src="../../.github/assets/icons/claude.svg" alt="Claude Desktop" width="16" valign="middle" /> Claude Desktop</kbd></a> &nbsp;
+  <a href="https://herdr.dev"><kbd><img src="../../.github/assets/icons/herdr.png" alt="herdr" width="16" valign="middle" /> herdr</kbd></a> &nbsp;
+  <a href="https://openai.com/codex"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/icons/openai-dark.svg"><img src="../../.github/assets/icons/openai-light.svg" alt="Codex" width="16" valign="middle" /></picture> Codex</kbd></a> &nbsp;
+  <a href="https://cmux.dev"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/icons/cmux-dark.svg"><img src="../../.github/assets/icons/cmux-light.svg" alt="cmux" width="16" valign="middle" /></picture> cmux</kbd></a> &nbsp;
+  <a href="https://superset.sh"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/icons/superset-dark.svg"><img src="../../.github/assets/icons/superset-light.svg" alt="Superset" width="16" valign="middle" /></picture> Superset</kbd></a> &nbsp;
+  <a href="https://opencode.ai"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/icons/opencode-dark.svg"><img src="../../.github/assets/icons/opencode-light.svg" alt="OpenCode" width="16" valign="middle" /></picture> OpenCode</kbd></a> &nbsp;
+</p>
+
+<p>
+  <strong>7 integrierte CLI-Harnesses in der VM (plus <code>CLI | Desktop</code>-Umschalter für Claude Code, Codex &amp; OpenCode):</strong><br />
+  <a href="https://docs.anthropic.com/en/docs/claude-code"><kbd><img src="../../.github/assets/icons/claude.svg" alt="Claude Code" width="16" valign="middle" /> Claude Code</kbd></a> &nbsp;
+  <a href="https://openai.com/codex"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/icons/openai-dark.svg"><img src="../../.github/assets/icons/openai-light.svg" alt="Codex CLI" width="16" valign="middle" /></picture> Codex CLI</kbd></a> &nbsp;
+  <a href="https://antigravity.google"><kbd><img src="../../.github/assets/icons/antigravity.png" alt="Antigravity CLI" width="16" valign="middle" /> Antigravity CLI</kbd></a> &nbsp;
+  <a href="https://github.com/features/copilot"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/icons/copilot-dark.svg"><img src="../../.github/assets/icons/copilot-light.svg" alt="GitHub Copilot CLI" width="16" valign="middle" /></picture> GitHub Copilot CLI</kbd></a> &nbsp;
+  <a href="https://cursor.com"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/icons/cursor-dark.svg"><img src="../../.github/assets/icons/cursor-light.svg" alt="Cursor agent" width="16" valign="middle" /></picture> Cursor agent</kbd></a> &nbsp;
+  <a href="https://www.kimi.com/code"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/icons/kimi-dark.svg"><img src="../../.github/assets/icons/kimi-light.svg" alt="Kimi Code" width="16" valign="middle" /></picture> Kimi Code</kbd></a> &nbsp;
+  <a href="https://opencode.ai"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/icons/opencode-dark.svg"><img src="../../.github/assets/icons/opencode-light.svg" alt="OpenCode" width="16" valign="middle" /></picture> OpenCode</kbd></a> &nbsp;
+  <kbd>+ jeder SSH- / CLI-Agent</kbd>
+</p>
+
+---
+
+## Installation
+
+Verfügbar für **macOS 15+ (Apple Silicon)** und **Linux (`x86_64` & `arm64` via KVM)**.
+
+- **[Von anclav.sh/download herunterladen](https://anclav.sh/download/)** (`.dmg` für macOS, `.AppImage` / `.deb` / CLI-Tarball für Linux; integrierter Ed25519-signierter Auto-Updater für macOS `.app` und Linux `.AppImage` lässt laufende VMs aktiv) oder direkt über **[GitHub Releases](https://github.com/anclav-dev/anclav/releases/latest)** beziehen:
+
+```bash
+# Universeller Einzeiler-Installer (macOS & Linux, Desktop-App + CLI, prüft SHA-256)
+curl -fsSL https://anclav.sh/install.sh | sh
+
+# Reiner CLI-Einzeiler-Installer (Linux)
+curl -fsSL https://anclav.sh/install.sh | ANCLAV_CLI_ONLY=1 sh
+
+# Homebrew unter macOS (Homebrew 7+, Desktop-App + CLI)
+brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install --cask --no-quarantine anclav-dev/tap/anclav
+
+# Homebrew (nur CLI) unter macOS
+brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install anclav-dev/tap/anclav-cli
+```
+
+```bash
+# Schnellstart
+anclav new work --encrypted
+anclav set work --exit wireguard:work.conf --exit-pin country
+anclav start work && anclav ready work && anclav probe work
+anclav probe work --reputation
+anclav ssh work
+```
+
+### Oder lass deinen Agenten anclav per MCP einrichten
+
+Aktiviere den Host-seitigen `anclav mcp`-Server unter `Settings -> Integrations`, füge ihn einem lokalen MCP-Client hinzu oder verweise deinen Agenten direkt auf **[anclav.sh/agent.md](https://anclav.sh/agent.md)** für Installation und Einrichtung mit einem Prompt:
+
+```json
+{
+  "mcpServers": {
+    "anclav": {
+      "command": "anclav",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+Stellt 7 Host-Tools (`profiles`, `network`, `modules`, `browser`, `folders`, `servers`, `system`) ausschließlich über Host-stdio bereit: keine Löschaktionen, kein Zugriff auf Vault-Secrets oder rohe Cookies sowie Opt-in-Browsersteuerung pro Profil mit sofortigem `Stop agent`-Notausschalter.
+
+---
+
+## Roadmap
+
+- [x] **macOS 15+ (Apple Silicon)**: Desktop-App + Rust-CLI, ~0,5 s Debian-13-MicroVMs, smoltcp-Fail-Closed-Netzwerk, Camoufox + Vault, BLAKE3-Sync, `host-build`, `anclav mcp`
+- [x] **Linux Desktop & CLI (`x86_64` & `arm64`)**: Native KVM-Unterstützung (`.AppImage`, `.deb`, CLI-Tarball, `curl -fsSL https://anclav.sh/install.sh | sh`)
+- [x] **7 MCP-Tools & `anclav browser` CLI**: Native RFB/X11-Browsersteuerung über `view.sock` (`isTrusted: true`, kein WebDriver/CDP, Opt-in pro Profil, 1-Klick `Stop agent`)
+- [x] **Remote-Linux-Server + Thin Client**: Jeder `x86_64`- oder `arm64`-Linux-VPS über KVM-MicroVMs (`--mode vm`) oder Direct VPS (`--mode direct`, `1 VPS = 1 Profil`, Terminal, Dateien, `.git/hooks`-Quarantäne, Browser, Ports, Prozesse, Request-Journal und `anclav mcp`) ohne Download eines lokalen VM-Images
+- [ ] **Windows Desktop & CLI** (Geplant)
+- [ ] **Hardware-Confidential-VMs (AMD SEV-SNP / Intel TDX)** (Geplant)
+- [ ] **Remote-KVM-Port-Bridge für `127.0.0.1`** (funktioniert bereits lokal und auf Direct VPS) (Geplant)
+- [ ] **Linux `.rpm`- / AUR-Pakete** (Geplant)
+
+---
+
+## Community & Links
+
+- **Diskussionen:** Stelle Fragen und teile Setups in den [GitHub Discussions](https://github.com/anclav-dev/anclav/discussions).
+- **Issues & Sicherheit:** Melde Fehler unter [Issues](https://github.com/anclav-dev/anclav/issues) oder melde Sicherheitslücken vertraulich über [SECURITY.md](../../SECURITY.md).
+- **Dokumentation:** Vollständige Architektur, Bedrohungsmodell und CLI-Anleitungen unter [docs.anclav.sh](https://docs.anclav.sh/).
+- **Vergleiche:** Ehrliche Abwägungen gegenüber Docker, OrbStack, Cloud-Sandboxes und Browser-Tools unter [anclav.sh/comparisons](https://anclav.sh/comparisons/).
+- **Telegram (RU):** Russischsprachiger Kanal unter [t.me/anclav_sh](https://t.me/anclav_sh).
+- **E-Mail:** [contact@anclav.sh](mailto:contact@anclav.sh).
+
+---
+
+## Lizenz
+
+anclav ist Open Source unter [AGPL-3.0-only](../../LICENSE). Eine kommerzielle Lizenzierung für Organisationen mit Anforderungen außerhalb der AGPL-3.0 ist in [LICENSE-COMMERCIAL.md](../../LICENSE-COMMERCIAL.md) und unter [anclav.sh/pricing](https://anclav.sh/pricing/) verfügbar.

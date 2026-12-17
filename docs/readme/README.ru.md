@@ -1,32 +1,29 @@
-<h1 align="center">
-  <a href="https://anclav.sh"><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/logo-dark.svg"><img src="../../.github/assets/logo-light.svg" alt="anclav" width="52" valign="middle" /></picture></a>&nbsp; anclav
-</h1>
+<p align="center">
+  <a href="https://anclav.sh">
+    <picture>
+      <source srcset="../../.github/assets/hero-banner.webp" type="image/webp">
+      <img src="../../.github/assets/hero-banner.png" alt="anclav: приватные Linux-окружения для ИИ-агентов (microVM за ~0.5 с, fail-closed выходы, свой браузер, ноль доступа к хосту) с живым превью интерфейса" width="960" />
+    </picture>
+  </a>
+</p>
 
 <p align="center">
   <a href="https://github.com/anclav-dev/anclav"><img src="https://img.shields.io/github/stars/anclav-dev/anclav?style=flat&amp;label=%E2%98%85&amp;color=dd6300" alt="GitHub stars" /></a>
-  <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-dd6300?style=flat" alt="License: AGPL-3.0-only" /></a>
+  <a href="https://github.com/anclav-dev/anclav/releases"><img src="https://img.shields.io/github/downloads/anclav-dev/anclav/total?style=flat&amp;label=downloads&amp;color=dd6300" alt="GitHub downloads" /></a>
+  <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-222226?style=flat" alt="License: AGPL-3.0-only" /></a>
   <img src="https://img.shields.io/badge/macOS%20%26%20Linux-Apple%20Silicon%20%C2%B7%20x86__64%20%26%20arm64-222226?style=flat" alt="macOS &amp; Linux (Apple Silicon · x86_64 &amp; arm64)" />
   <img src="https://img.shields.io/badge/telemetry-0%20bytes-16a34a?style=flat" alt="Zero telemetry" />
 </p>
 
 <p align="center">
-  <sub><a href="../../README.md">English</a> · <b>Русский</b> · <a href="README.zh-CN.md">中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a></sub>
+  <sub><a href="../../README.md">English</a> · <b>Русский</b> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a> · <a href="README.pt-BR.md">Português</a><br /><a href="README.it.md">Italiano</a> · <a href="README.pl.md">Polski</a> · <a href="README.uk.md">Українська</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.nl.md">Nederlands</a> · <a href="README.vi.md">Tiếng Việt</a> · <a href="README.id.md">Bahasa Indonesia</a> · <a href="README.hi.md">हिन्दी</a> · <a href="README.ar.md">العربية</a> · <a href="README.fa.md">فارسی</a></sub>
 </p>
-
-<h2 align="center">Приватные Linux microVM для ИИ-агентов.</h2>
 
 <p align="center">
   Open source. Запускайте кодинг-агентов или изолированный браузер в Debian 13 microVM за ~0.5 с на macOS и Linux: своя fail-closed сеть на профиль, свой браузер на профиль и ноль доступа к вашей машине.
 </p>
 
 <h3 align="center"><a href="https://anclav.sh/ru/download/"><ins>Скачать anclav</ins></a> &nbsp;·&nbsp; <a href="https://anclav.sh/ru/privacy/"><ins>Приватный браузер</ins></a> &nbsp;·&nbsp; <a href="https://docs.anclav.sh/ru/"><ins>Документация →</ins></a></h3>
-
-<p align="center">
-  <picture>
-    <source srcset="../../.github/assets/hero-banner.webp" type="image/webp">
-    <img src="../../.github/assets/hero-banner.png" alt="anclav: приватные Linux-окружения для ИИ-агентов (microVM за ~0.5 с, fail-closed выходы, свой браузер, ноль доступа к хосту) с живым превью интерфейса" width="960" />
-  </picture>
-</p>
 
 ## Возможности
 
