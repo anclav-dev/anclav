@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://anclav.sh">
+  <a href="https://anclav.sh/">
     <picture>
       <source srcset="../../.github/assets/hero-banner.webp" type="image/webp">
       <img src="../../.github/assets/hero-banner.png" alt="anclav: AI एजेंटों के लिए निजी Linux वर्कस्पेस (~0.5 सेकंड microVM, fail-closed नेटवर्क एग्ज़िट, अपना ब्राउज़र, होस्ट मशीन तक शून्य पहुँच) और लाइव डेस्कटॉप प्रीव्यू" width="960" />
@@ -7,23 +7,30 @@
   </a>
 </p>
 
+<h1 align="center">anclav</h1>
+
 <p align="center">
-  <a href="https://github.com/anclav-dev/anclav"><img src="https://img.shields.io/github/stars/anclav-dev/anclav?style=flat&amp;label=%E2%98%85&amp;color=dd6300" alt="GitHub स्टार" /></a>
-  <a href="https://github.com/anclav-dev/anclav/releases"><img src="https://img.shields.io/github/downloads/anclav-dev/anclav/total?style=flat&amp;label=downloads&amp;color=dd6300" alt="GitHub डाउनलोड" /></a>
-  <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-222226?style=flat" alt="लाइसेंस: AGPL-3.0-only" /></a>
-  <img src="https://img.shields.io/badge/macOS%20%26%20Linux-Apple%20Silicon%20%C2%B7%20x86__64%20%26%20arm64-222226?style=flat" alt="macOS और Linux (Apple Silicon · x86_64 और arm64)" />
-  <img src="https://img.shields.io/badge/telemetry-0%20bytes-16a34a?style=flat" alt="शून्य टेलीमेट्री" />
+  <strong>AI एजेंट्स के लिए प्राइवेट Linux microVMs।</strong><br />
+  macOS और Linux पर ~0.5 सेकंड में कोडिंग एजेंट या आइसोलेटेड ब्राउज़र चलाएँ: fail-closed नेटवर्क, अलग ब्राउज़र, होस्ट तक शून्य पहुँच।
 </p>
 
 <p align="center">
-  <sub><a href="../../README.md">English</a> · <a href="README.ru.md">Русский</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a> · <a href="README.pt-BR.md">Português</a><br /><a href="README.it.md">Italiano</a> · <a href="README.pl.md">Polski</a> · <a href="README.uk.md">Українська</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.nl.md">Nederlands</a> · <a href="README.vi.md">Tiếng Việt</a> · <a href="README.id.md">Bahasa Indonesia</a> · <b>हिन्दी</b> · <a href="README.ar.md">العربية</a> · <a href="README.fa.md">فارسی</a></sub>
+  <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-222226?style=flat" alt="License: AGPL-3.0-only" /></a>
+  <a href="https://github.com/anclav-dev/anclav/releases/latest"><img src="https://img.shields.io/github/v/release/anclav-dev/anclav?style=flat&amp;label=release&amp;color=dd6300" alt="Latest release" /></a>
+  <a href="https://github.com/anclav-dev/anclav/releases"><img src="https://img.shields.io/github/downloads/anclav-dev/anclav/total?style=flat&amp;label=downloads&amp;color=16a34a" alt="GitHub downloads" /></a>
+  <a href="https://github.com/anclav-dev/anclav/stargazers"><img src="https://img.shields.io/github/stars/anclav-dev/anclav?style=flat&amp;label=stars&amp;color=dd6300" alt="GitHub stars" /></a>
+  <a href="https://t.me/anclav_sh"><img src="https://img.shields.io/badge/Telegram-@anclav__sh-222226?style=flat&amp;logo=telegram&amp;logoColor=white" alt="Telegram @anclav_sh" /></a>
+  <img src="https://img.shields.io/badge/telemetry-0%20bytes-16a34a?style=flat" alt="Zero telemetry" />
 </p>
 
 <p align="center">
-  ओपन सोर्स। macOS और Linux पर ~0.5 सेकंड में बूट होने वाले Debian 13 microVM के भीतर कोडिंग एजेंट या आइसोलेटेड ब्राउज़र चलाएँ, जिसमें हर प्रोफ़ाइल के लिए fail-closed नेटवर्क, अपना ब्राउज़र और आपकी होस्ट मशीन तक शून्य पहुँच मिलती है।
+  <a href="../../README.md">English</a> · <a href="README.ru.md">Русский</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a> · <a href="README.pt-BR.md">Português</a><br />
+  <a href="README.it.md">Italiano</a> · <a href="README.pl.md">Polski</a> · <a href="README.uk.md">Українська</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.nl.md">Nederlands</a> · <a href="README.vi.md">Tiếng Việt</a> · <a href="README.id.md">Bahasa Indonesia</a> · <b>हिन्दी</b> · <a href="README.ar.md">العربية</a> · <a href="README.fa.md">فارسی</a>
 </p>
 
-<h3 align="center"><a href="https://anclav.sh/download/"><ins>anclav डाउनलोड करें</ins></a> &nbsp;·&nbsp; <a href="https://anclav.sh/privacy/"><ins>निजी ब्राउज़र</ins></a> &nbsp;·&nbsp; <a href="https://docs.anclav.sh/"><ins>दस्तावेज़ →</ins></a></h3>
+<p align="center">
+  <strong><a href="https://anclav.sh/download/">डाउनलोड</a> · <a href="https://docs.anclav.sh/">दस्तावेज़</a> · <a href="https://anclav.sh/privacy/">प्राइवेट ब्राउज़र</a> · <a href="https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp">MCP</a> · <a href="https://docs.anclav.sh/cli-reference/">CLI</a> · <a href="https://anclav.sh/comparisons/">तुलना</a> · <a href="https://t.me/anclav_sh">Telegram</a> · <a href="https://anclav.sh/">वेबसाइट</a></strong>
+</p>
 
 ## विशेषताएँ
 

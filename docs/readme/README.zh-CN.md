@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://anclav.sh">
+  <a href="https://anclav.sh/zh/">
     <picture>
       <source srcset="../../.github/assets/hero-banner.webp" type="image/webp">
       <img src="../../.github/assets/hero-banner.png" alt="anclav：面向 AI 代理的私密 Linux 工作区（~0.5 秒 microVM、fail-closed 出口、专属浏览器、零宿主机访问）与桌面工作区预览" width="960" />
@@ -7,23 +7,30 @@
   </a>
 </p>
 
+<h1 align="center">anclav</h1>
+
 <p align="center">
-  <a href="https://github.com/anclav-dev/anclav"><img src="https://img.shields.io/github/stars/anclav-dev/anclav?style=flat&amp;label=%E2%98%85&amp;color=dd6300" alt="GitHub stars" /></a>
-  <a href="https://github.com/anclav-dev/anclav/releases"><img src="https://img.shields.io/github/downloads/anclav-dev/anclav/total?style=flat&amp;label=downloads&amp;color=dd6300" alt="GitHub downloads" /></a>
+  <strong>面向 AI 代理的私密 Linux microVM。</strong><br />
+  在 macOS 与 Linux 上约 0.5 秒启动 Debian 13 microVM：fail-closed 独立网络、专属浏览器、零宿主机访问。
+</p>
+
+<p align="center">
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-222226?style=flat" alt="License: AGPL-3.0-only" /></a>
-  <img src="https://img.shields.io/badge/macOS%20%26%20Linux-Apple%20Silicon%20%C2%B7%20x86__64%20%26%20arm64-222226?style=flat" alt="macOS &amp; Linux (Apple Silicon · x86_64 &amp; arm64)" />
+  <a href="https://github.com/anclav-dev/anclav/releases/latest"><img src="https://img.shields.io/github/v/release/anclav-dev/anclav?style=flat&amp;label=release&amp;color=dd6300" alt="Latest release" /></a>
+  <a href="https://github.com/anclav-dev/anclav/releases"><img src="https://img.shields.io/github/downloads/anclav-dev/anclav/total?style=flat&amp;label=downloads&amp;color=16a34a" alt="GitHub downloads" /></a>
+  <a href="https://github.com/anclav-dev/anclav/stargazers"><img src="https://img.shields.io/github/stars/anclav-dev/anclav?style=flat&amp;label=stars&amp;color=dd6300" alt="GitHub stars" /></a>
+  <a href="https://t.me/anclav_sh"><img src="https://img.shields.io/badge/Telegram-@anclav__sh-222226?style=flat&amp;logo=telegram&amp;logoColor=white" alt="Telegram @anclav_sh" /></a>
   <img src="https://img.shields.io/badge/telemetry-0%20bytes-16a34a?style=flat" alt="Zero telemetry" />
 </p>
 
 <p align="center">
-  <sub><a href="../../README.md">English</a> · <a href="README.ru.md">Русский</a> · <b>简体中文</b> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a> · <a href="README.pt-BR.md">Português</a><br /><a href="README.it.md">Italiano</a> · <a href="README.pl.md">Polski</a> · <a href="README.uk.md">Українська</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.nl.md">Nederlands</a> · <a href="README.vi.md">Tiếng Việt</a> · <a href="README.id.md">Bahasa Indonesia</a> · <a href="README.hi.md">हिन्दी</a> · <a href="README.ar.md">العربية</a> · <a href="README.fa.md">فارسی</a></sub>
+  <a href="../../README.md">English</a> · <a href="README.ru.md">Русский</a> · <b>简体中文</b> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a> · <a href="README.pt-BR.md">Português</a><br />
+  <a href="README.it.md">Italiano</a> · <a href="README.pl.md">Polski</a> · <a href="README.uk.md">Українська</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.nl.md">Nederlands</a> · <a href="README.vi.md">Tiếng Việt</a> · <a href="README.id.md">Bahasa Indonesia</a> · <a href="README.hi.md">हिन्दी</a> · <a href="README.ar.md">العربية</a> · <a href="README.fa.md">فارسی</a>
 </p>
 
 <p align="center">
-  开源。在 macOS 与 Linux 上以 ~0.5 秒启动的 Debian 13 microVM 运行编码代理或隔离浏览器：每个配置独立 fail-closed 网络、每个配置独立浏览器、对宿主机零访问。
+  <strong><a href="https://anclav.sh/zh/download/">下载</a> · <a href="https://docs.anclav.sh/zh/">文档</a> · <a href="https://anclav.sh/zh/privacy/">隔离浏览器</a> · <a href="https://docs.anclav.sh/zh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp">MCP</a> · <a href="https://docs.anclav.sh/zh/cli-reference/">CLI</a> · <a href="https://anclav.sh/zh/comparisons/">方案对比</a> · <a href="https://t.me/anclav_sh">Telegram</a> · <a href="https://anclav.sh/zh/">官网</a></strong>
 </p>
-
-<h3 align="center"><a href="https://anclav.sh/zh/download/"><ins>下载 anclav</ins></a> &nbsp;·&nbsp; <a href="https://anclav.sh/zh/privacy/"><ins>隔离浏览器</ins></a> &nbsp;·&nbsp; <a href="https://docs.anclav.sh/zh/"><ins>文档 →</ins></a></h3>
 
 ## 核心特性
 
