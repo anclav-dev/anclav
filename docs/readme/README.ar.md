@@ -140,8 +140,6 @@ WireGuard أو SOCKS5 أو SSH أو HTTP أو Tor أو وضع غير متصل. �
 </td>
 <td width="50%">
   <a href="https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-browser.webp" type="image/webp"><img src="../../.github/assets/features/mcp-browser.png" alt="عرض متحرك لتطبيق anclav يفعّل Allow AI agent control في إعدادات المتصفح ويفتح Camoufox مع حالة Agent active ثم ينقر على Stop agent" width="100%" /></picture></a>
-  <br />
-  <a href="https://docs.anclav.sh/cli-reference/"><picture><source srcset="../../.github/assets/features/cli.webp" type="image/webp"><img src="../../.github/assets/features/cli.png" alt="عرض متحرك لجسر البناء المحلي في anclav ينسخ host-build cargo test ويوافق على مشروع متزامن للتنفيذ غير المتصل عبر Seatbelt" width="100%" /></picture></a>
 </td>
 </tr>
 </table>
@@ -213,11 +211,13 @@ curl -fsSL https://anclav.sh/install.sh | sh
 curl -fsSL https://anclav.sh/install.sh | ANCLAV_CLI_ONLY=1 sh
 
 # عبر Homebrew على macOS (Homebrew 7+، تطبيق سطح المكتب + CLI)
-brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install --cask --no-quarantine anclav-dev/tap/anclav
+brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install --cask anclav-dev/tap/anclav
 
 # عبر Homebrew لـ CLI فقط على macOS
 brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install anclav-dev/tap/anclav-cli
 ```
+
+> **macOS:** الإصدارات الحالية غير موقعة. بعد التثبيت عبر `.dmg` أو Homebrew، نفّذ الأمر `xattr -dr com.apple.quarantine /Applications/anclav.app` مرة واحدة (أو استخدم مثبّت `curl` أعلاه الذي يزيل الحجر تلقائياً).
 
 ```bash
 # بداية سريعة
@@ -252,7 +252,7 @@ anclav ssh work
 - [x] **macOS 15+ (Apple Silicon)**: تطبيق سطح المكتب + أداة Rust CLI، آلات Debian 13 microVM خلال ~0.5 ثانية، شبكة smoltcp بنمط fail-closed، Camoufox + Vault، مزامنة BLAKE3، `host-build`، `anclav mcp`
 - [x] **Linux سطح المكتب و CLI (`x86_64` و `arm64`)**: دعم KVM أصلي (`.AppImage`، `.deb`، أرشيف CLI، `curl -fsSL https://anclav.sh/install.sh | sh`)
 - [x] **7 أدوات MCP وأداة `anclav browser` CLI**: تحكم أصلي بالمتصفح عبر RFB/X11 من خلال `view.sock` (`isTrusted: true`، صفر WebDriver/CDP، تفعيل اختياري لكل ملف شخصي، زر `Stop agent` بنقرة واحدة)
-- [x] **خوادم Linux البعيدة + العميل الخفيف**: أي Linux VPS بمعمارية `x86_64` أو `arm64` عبر آلات KVM microVM (`--mode vm`) أو وضع Direct VPS (`--mode direct`، `1 VPS = 1 ملف شخصي`، الطرفية، الملفات، عزل `.git/hooks`، المتصفح، المنافذ، العمليات، سجل الطلبات، و `anclav mcp`) دون تنزيل صورة VM محلية
+- [x] **خوادم Linux البعيدة + العميل الخفيف**: أي Linux VPS بمعمارية `x86_64` أو `arm64` عبر آلات KVM microVM (`--mode vm`) أو وضع Direct VPS (`--mode direct`، `1 VPS = 1 ملف شخصي`، الطرفية، المستكشف، عزل `.git/hooks`، المتصفح، المنافذ، العمليات، سجل الطلبات، و `anclav mcp`) دون تنزيل صورة VM محلية
 - [ ] **تطبيق Windows لسطح المكتب و CLI** (مخطط له)
 - [ ] **آلات افتراضية سرية مدعومة بالعتاد (AMD SEV-SNP / Intel TDX)** (مخطط له)
 - [ ] **جسر منفذ `127.0.0.1` لـ KVM البعيد** (يعمل بالفعل محلياً وعلى Direct VPS) (مخطط له)

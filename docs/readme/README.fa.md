@@ -140,8 +140,6 @@ Claude Code، Codex یا Antigravity را از طریق MCP محلی متصل ک
 </td>
 <td width="50%">
   <a href="https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-browser.webp" type="image/webp"><img src="../../.github/assets/features/mcp-browser.png" alt="دموی متحرک anclav که گزینه Allow AI agent control را در تنظیمات مرورگر فعال می‌کند، Camoufox را با وضعیت Agent active باز می‌کند و روی Stop agent کلیک می‌کند" width="100%" /></picture></a>
-  <br />
-  <a href="https://docs.anclav.sh/cli-reference/"><picture><source srcset="../../.github/assets/features/cli.webp" type="image/webp"><img src="../../.github/assets/features/cli.png" alt="دموی متحرک Host Build Bridge در anclav که دستور host-build cargo test را کپی می‌کند و پروژه همگام‌شده را برای اجرای آفلاین Seatbelt تایید می‌کند" width="100%" /></picture></a>
 </td>
 </tr>
 </table>
@@ -213,11 +211,13 @@ curl -fsSL https://anclav.sh/install.sh | sh
 curl -fsSL https://anclav.sh/install.sh | ANCLAV_CLI_ONLY=1 sh
 
 # نصب با Homebrew در macOS (Homebrew 7+، اپلیکیشن دسکتاپ + CLI)
-brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install --cask --no-quarantine anclav-dev/tap/anclav
+brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install --cask anclav-dev/tap/anclav
 
 # نصب فقط CLI با Homebrew در macOS
 brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install anclav-dev/tap/anclav-cli
 ```
+
+> **macOS:** نسخه‌های فعلی هنوز امضا نشده‌اند. پس از نصب با `.dmg` یا Homebrew، یک بار دستور `xattr -dr com.apple.quarantine /Applications/anclav.app` را اجرا کنید (یا از نصب‌کننده `curl` بالا استفاده کنید که قرنطینه را خودکار برمی‌دارد).
 
 ```bash
 # شروع سریع
@@ -252,7 +252,7 @@ anclav ssh work
 - [x] **macOS 15+ (Apple Silicon)**: اپلیکیشن دسکتاپ + Rust CLI، microVMهای ~0.5 ثانیه‌ای Debian 13، شبکه fail-closed با smoltcp، Camoufox + Vault، همگام‌سازی BLAKE3، `host-build`، `anclav mcp`
 - [x] **دسکتاپ و CLI لینوکس (`x86_64` و `arm64`)**: پشتیبانی بومی KVM (`.AppImage`، `.deb`، آرشیو CLI، `curl -fsSL https://anclav.sh/install.sh | sh`)
 - [x] **۷ ابزار MCP و CLI `anclav browser`**: کنترل بومی مرورگر از طریق RFB/X11 روی `view.sock` (`isTrusted: true`، صفر WebDriver/CDP، فعال‌سازی اختیاری برای هر پروفایل، دکمه یک‌کلیکی `Stop agent`)
-- [x] **سرورهای راه دور Linux + کلاینت سبک**: هر Linux VPS با معماری `x86_64` یا `arm64` از طریق microVMهای KVM (`--mode vm`) یا Direct VPS (`--mode direct`، `1 VPS = 1 پروفایل`، ترمینال، فایل‌ها، قرنطینه `.git/hooks`، مرورگر، پورت‌ها، پردازش‌ها، گزارش درخواست‌ها و `anclav mcp`) بدون دانلود ایمیج محلی VM
+- [x] **سرورهای راه دور Linux + کلاینت سبک**: هر Linux VPS با معماری `x86_64` یا `arm64` از طریق microVMهای KVM (`--mode vm`) یا Direct VPS (`--mode direct`، `1 VPS = 1 پروفایل`، ترمینال، کاوشگر، قرنطینه `.git/hooks`، مرورگر، پورت‌ها، پردازش‌ها، گزارش درخواست‌ها و `anclav mcp`) بدون دانلود ایمیج محلی VM
 - [ ] **دسکتاپ و CLI ویندوز** (برنامه‌ریزی‌شده)
 - [ ] **ماشین‌های مجازی محرمانه سخت‌افزاری (AMD SEV-SNP / Intel TDX)** (برنامه‌ریزی‌شده)
 - [ ] **پل پورت `127.0.0.1` برای KVM راه دور** (در حال حاضر به‌صورت محلی و روی Direct VPS کار می‌کند) (برنامه‌ریزی‌شده)

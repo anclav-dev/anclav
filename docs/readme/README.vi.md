@@ -140,8 +140,6 @@ Kết nối Claude Code, Codex hoặc Antigravity qua MCP cục bộ, hoặc t�
 </td>
 <td width="50%">
   <a href="https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-browser.webp" type="image/webp"><img src="../../.github/assets/features/mcp-browser.png" alt="Bản demo động của anclav bật Allow AI agent control trong cài đặt Browser, mở Camoufox với trạng thái Agent active và nhấn Stop agent" width="100%" /></picture></a>
-  <br />
-  <a href="https://docs.anclav.sh/cli-reference/"><picture><source srcset="../../.github/assets/features/cli.webp" type="image/webp"><img src="../../.github/assets/features/cli.png" alt="Bản demo động Host Build Bridge của anclav sao chép lệnh host-build cargo test và phê duyệt dự án đã đồng bộ để chạy Seatbelt ngoại tuyến" width="100%" /></picture></a>
 </td>
 </tr>
 </table>
@@ -213,11 +211,13 @@ curl -fsSL https://anclav.sh/install.sh | sh
 curl -fsSL https://anclav.sh/install.sh | ANCLAV_CLI_ONLY=1 sh
 
 # Cài qua Homebrew trên macOS (Homebrew 7+, ứng dụng Desktop + CLI)
-brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install --cask --no-quarantine anclav-dev/tap/anclav
+brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install --cask anclav-dev/tap/anclav
 
 # Cài riêng CLI qua Homebrew trên macOS
 brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install anclav-dev/tap/anclav-cli
 ```
+
+> **macOS:** các bản phát hành hiện chưa được ký. Sau khi cài qua `.dmg` hoặc Homebrew, hãy chạy một lần `xattr -dr com.apple.quarantine /Applications/anclav.app` (hoặc dùng trình cài `curl` ở trên để tự động gỡ thuộc tính cách ly).
 
 ```bash
 # Bắt đầu nhanh
@@ -252,7 +252,7 @@ Chỉ cung cấp 7 công cụ máy host (`profiles`, `network`, `modules`, `brow
 - [x] **macOS 15+ (Apple Silicon)**: Ứng dụng desktop + Rust CLI, microVM Debian 13 ~0.5 s, mạng fail-closed bằng smoltcp, Camoufox + Vault, đồng bộ BLAKE3, `host-build`, `anclav mcp`
 - [x] **Linux Desktop & CLI (`x86_64` & `arm64`)**: Hỗ trợ KVM gốc (`.AppImage`, `.deb`, gói nén CLI, `curl -fsSL https://anclav.sh/install.sh | sh`)
 - [x] **7 công cụ MCP & `anclav browser` CLI**: Điều khiển trình duyệt RFB/X11 gốc qua `view.sock` (`isTrusted: true`, không WebDriver/CDP, bật theo từng hồ sơ, nút `Stop agent` 1 cú nhấp)
-- [x] **Máy chủ Linux từ xa + Thin Client**: Chạy trên bất kỳ Linux VPS `x86_64` hoặc `arm64` nào qua KVM microVM (`--mode vm`) hoặc Direct VPS (`--mode direct`, `1 VPS = 1 hồ sơ`, hỗ trợ Terminal, Tệp tin, cách ly `.git/hooks`, Trình duyệt, Cổng mạng, Tiến trình, Nhật ký yêu cầu và `anclav mcp`) mà không cần tải VM image cục bộ
+- [x] **Máy chủ Linux từ xa + Thin Client**: Chạy trên bất kỳ Linux VPS `x86_64` hoặc `arm64` nào qua KVM microVM (`--mode vm`) hoặc Direct VPS (`--mode direct`, `1 VPS = 1 hồ sơ`, hỗ trợ Terminal, Explorer, cách ly `.git/hooks`, Trình duyệt, Cổng mạng, Tiến trình, Nhật ký yêu cầu và `anclav mcp`) mà không cần tải VM image cục bộ
 - [ ] **Windows desktop & CLI** (Đang lên kế hoạch)
 - [ ] **VM bảo mật phần cứng (AMD SEV-SNP / Intel TDX)** (Đang lên kế hoạch)
 - [ ] **Cầu nối cổng `127.0.0.1` cho KVM từ xa** (đã hoạt động ở chế độ cục bộ và trên Direct VPS) (Đang lên kế hoạch)

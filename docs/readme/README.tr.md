@@ -140,8 +140,6 @@ Yerel MCP üzerinden Claude Code, Codex veya Antigravity bağlayın ya da aynı 
 </td>
 <td width="50%">
   <a href="https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-browser.webp" type="image/webp"><img src="../../.github/assets/features/mcp-browser.png" alt="Tarayıcı ayarlarında Allow AI agent control seçeneğini etkinleştiren, Agent active durumunda Camoufox açan ve Stop agent düğmesine tıklayan animasyonlu anclav demosu" width="100%" /></picture></a>
-  <br />
-  <a href="https://docs.anclav.sh/cli-reference/"><picture><source srcset="../../.github/assets/features/cli.webp" type="image/webp"><img src="../../.github/assets/features/cli.png" alt="host-build cargo test komutunu kopyalayan ve çevrimdışı Seatbelt çalıştırması için senkronize bir projeyi onaylayan animasyonlu anclav Host Build Bridge demosu" width="100%" /></picture></a>
 </td>
 </tr>
 </table>
@@ -213,11 +211,13 @@ curl -fsSL https://anclav.sh/install.sh | sh
 curl -fsSL https://anclav.sh/install.sh | ANCLAV_CLI_ONLY=1 sh
 
 # macOS üzerinde Homebrew (Homebrew 7+, Masaüstü uygulaması + CLI)
-brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install --cask --no-quarantine anclav-dev/tap/anclav
+brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install --cask anclav-dev/tap/anclav
 
 # macOS üzerinde yalnızca CLI için Homebrew
 brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install anclav-dev/tap/anclav-cli
 ```
+
+> **macOS:** mevcut sürümler şu an imzasızdır. `.dmg` veya Homebrew ile kurulumdan sonra `xattr -dr com.apple.quarantine /Applications/anclav.app` komutunu bir kez çalıştırın (veya karantinayı otomatik kaldıran yukarıdaki `curl` kurucusunu kullanın).
 
 ```bash
 # Hızlı başlangıç
@@ -252,7 +252,7 @@ Yalnızca ana makine stdio üzerinden 7 araç (`profiles`, `network`, `modules`,
 - [x] **macOS 15+ (Apple Silicon)**: Masaüstü uygulaması + Rust CLI, ~0.5 sn Debian 13 microVM'leri, smoltcp fail-closed ağ, Camoufox + Vault, BLAKE3 senkronizasyonu, `host-build`, `anclav mcp`
 - [x] **Linux Masaüstü ve CLI (`x86_64` ve `arm64`)**: Yerel KVM desteği (`.AppImage`, `.deb`, CLI tarball, `curl -fsSL https://anclav.sh/install.sh | sh`)
 - [x] **7 MCP aracı ve `anclav browser` CLI**: `view.sock` üzerinden yerel RFB/X11 tarayıcı kontrolü (`isTrusted: true`, sıfır WebDriver/CDP, profil bazında isteğe bağlı izin, tek tıkla `Stop agent`)
-- [x] **Uzak Linux Sunucuları + İnce İstemci**: Yerel VM imajı indirmeden KVM microVM'leri (`--mode vm`) veya Direct VPS (`--mode direct`, `1 VPS = 1 profil`, Terminal, Dosyalar, `.git/hooks` karantinası, Tarayıcı, Portlar, İşlemler, İstek Günlüğü ve `anclav mcp`) ile herhangi bir `x86_64` veya `arm64` Linux VPS
+- [x] **Uzak Linux Sunucuları + İnce İstemci**: Yerel VM imajı indirmeden KVM microVM'leri (`--mode vm`) veya Direct VPS (`--mode direct`, `1 VPS = 1 profil`, Terminal, Gezgin, `.git/hooks` karantinası, Tarayıcı, Portlar, İşlemler, İstek Günlüğü ve `anclav mcp`) ile herhangi bir `x86_64` veya `arm64` Linux VPS
 - [ ] **Windows masaüstü ve CLI** (Planlandı)
 - [ ] **Donanım tabanlı gizli VM'ler (AMD SEV-SNP / Intel TDX)** (Planlandı)
 - [ ] **Uzak KVM `127.0.0.1` port köprüsü** (yerelde ve Direct VPS'te zaten çalışır) (Planlandı)

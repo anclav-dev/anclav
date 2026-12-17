@@ -140,8 +140,6 @@ Hubungkan Claude Code, Codex, atau Antigravity melalui MCP lokal, atau otomatisa
 </td>
 <td width="50%">
   <a href="https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-browser.webp" type="image/webp"><img src="../../.github/assets/features/mcp-browser.png" alt="Demo animasi anclav mengaktifkan Allow AI agent control di pengaturan Browser, membuka Camoufox dengan status Agent active, dan mengklik Stop agent" width="100%" /></picture></a>
-  <br />
-  <a href="https://docs.anclav.sh/cli-reference/"><picture><source srcset="../../.github/assets/features/cli.webp" type="image/webp"><img src="../../.github/assets/features/cli.png" alt="Demo animasi Host Build Bridge anclav menyalin host-build cargo test dan menyetujui proyek tersinkronisasi untuk eksekusi Seatbelt luring" width="100%" /></picture></a>
 </td>
 </tr>
 </table>
@@ -213,11 +211,13 @@ curl -fsSL https://anclav.sh/install.sh | sh
 curl -fsSL https://anclav.sh/install.sh | ANCLAV_CLI_ONLY=1 sh
 
 # Homebrew di macOS (Homebrew 7+, aplikasi Desktop + CLI)
-brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install --cask --no-quarantine anclav-dev/tap/anclav
+brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install --cask anclav-dev/tap/anclav
 
 # Homebrew khusus CLI di macOS
 brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install anclav-dev/tap/anclav-cli
 ```
+
+> **macOS:** rilis saat ini belum ditandatangani. Setelah memasang lewat `.dmg` atau Homebrew, jalankan sekali `xattr -dr com.apple.quarantine /Applications/anclav.app` (atau gunakan skrip `curl` di atas yang otomatis menghapus karantina).
 
 ```bash
 # Mulai cepat
@@ -252,7 +252,7 @@ Menyediakan 7 alat host (`profiles`, `network`, `modules`, `browser`, `folders`,
 - [x] **macOS 15+ (Apple Silicon)**: Aplikasi desktop + Rust CLI, microVM Debian 13 ~0.5 s, jaringan fail-closed smoltcp, Camoufox + Vault, sinkronisasi BLAKE3, `host-build`, `anclav mcp`
 - [x] **Linux Desktop & CLI (`x86_64` & `arm64`)**: Dukungan KVM asli (`.AppImage`, `.deb`, tarball CLI, `curl -fsSL https://anclav.sh/install.sh | sh`)
 - [x] **7 alat MCP & `anclav browser` CLI**: Kontrol browser RFB/X11 asli melalui `view.sock` (`isTrusted: true`, nol WebDriver/CDP, opt-in per profil, `Stop agent` 1-klik)
-- [x] **Server Linux Jarak Jauh + Thin Client**: Linux VPS `x86_64` atau `arm64` mana saja melalui microVM KVM (`--mode vm`) atau Direct VPS (`--mode direct`, `1 VPS = 1 profil`, Terminal, File, karantina `.git/hooks`, Browser, Port, Proses, Jurnal Permintaan, dan `anclav mcp`) tanpa mengunduh image VM lokal
+- [x] **Server Linux Jarak Jauh + Thin Client**: Linux VPS `x86_64` atau `arm64` mana saja melalui microVM KVM (`--mode vm`) atau Direct VPS (`--mode direct`, `1 VPS = 1 profil`, Terminal, Explorer, karantina `.git/hooks`, Browser, Port, Proses, Jurnal Permintaan, dan `anclav mcp`) tanpa mengunduh image VM lokal
 - [ ] **Windows desktop & CLI** (Direncanakan)
 - [ ] **VM rahasia berbasis perangkat keras (AMD SEV-SNP / Intel TDX)** (Direncanakan)
 - [ ] **Bridge port `127.0.0.1` KVM jarak jauh** (sudah berfungsi secara lokal dan di Direct VPS) (Direncanakan)

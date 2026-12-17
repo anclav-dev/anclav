@@ -140,8 +140,6 @@ Conecta Claude Code, Codex o Antigravity por MCP local, o automatiza los mismos 
 </td>
 <td width="50%">
   <a href="https://docs.anclav.sh/es/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-browser.webp" type="image/webp"><img src="../../.github/assets/features/mcp-browser.png" alt="Demo animada de anclav activando Allow AI agent control en ajustes del navegador, abriendo Camoufox con Agent active y pulsando Stop agent" width="100%" /></picture></a>
-  <br />
-  <a href="https://docs.anclav.sh/es/cli-reference/"><picture><source srcset="../../.github/assets/features/cli.webp" type="image/webp"><img src="../../.github/assets/features/cli.png" alt="Demo animada de Host Build Bridge en anclav copiando host-build cargo test y aprobando un proyecto sincronizado para ejecución offline en Seatbelt" width="100%" /></picture></a>
 </td>
 </tr>
 </table>
@@ -213,11 +211,13 @@ curl -fsSL https://anclav.sh/install.sh | sh
 curl -fsSL https://anclav.sh/install.sh | ANCLAV_CLI_ONLY=1 sh
 
 # Homebrew en macOS (Homebrew 7+, app de escritorio + CLI)
-brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install --cask --no-quarantine anclav-dev/tap/anclav
+brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install --cask anclav-dev/tap/anclav
 
 # Solo CLI con Homebrew en macOS
 brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install anclav-dev/tap/anclav-cli
 ```
+
+> **macOS:** las versiones actuales no están firmadas. Tras instalar mediante `.dmg` o Homebrew, ejecuta una vez `xattr -dr com.apple.quarantine /Applications/anclav.app` (o usa el instalador `curl` de arriba, que quita la cuarentena automáticamente).
 
 ```bash
 # Quick start
@@ -252,7 +252,7 @@ Expone 7 herramientas de host (`profiles`, `network`, `modules`, `browser`, `fol
 - [x] **macOS 15+ (Apple Silicon)**: app de escritorio + CLI en Rust, microVMs Debian 13 en ~0.5 s, red fail-closed smoltcp, Camoufox + Vault, BLAKE3 sync, `host-build`, `anclav mcp`
 - [x] **Linux Desktop y CLI (`x86_64` y `arm64`)**: soporte nativo KVM (`.AppImage`, `.deb`, tarball CLI, `curl -fsSL https://anclav.sh/install.sh | sh`)
 - [x] **7 herramientas MCP y CLI `anclav browser`**: control nativo RFB/X11 del navegador sobre `view.sock` (`isTrusted: true`, cero WebDriver/CDP, activación por perfil, `Stop agent` en 1 clic)
-- [x] **Servidores Linux remotos + Thin Client**: cualquier VPS Linux `x86_64` o `arm64` con microVMs KVM (`--mode vm`) o Direct VPS (`--mode direct`, `1 VPS = 1 perfil`, Terminal, Archivos, cuarentena de `.git/hooks`, Navegador, Puertos, Procesos, Registro de solicitudes y `anclav mcp`) sin descargar imagen local
+- [x] **Servidores Linux remotos + Thin Client**: cualquier VPS Linux `x86_64` o `arm64` con microVMs KVM (`--mode vm`) o Direct VPS (`--mode direct`, `1 VPS = 1 perfil`, Terminal, Explorador, cuarentena de `.git/hooks`, Navegador, Puertos, Procesos, Registro de solicitudes y `anclav mcp`) sin descargar imagen local
 - [ ] **App de escritorio y CLI para Windows** (Planeado)
 - [ ] **VMs confidenciales por hardware (AMD SEV-SNP / Intel TDX)** (Planeado)
 - [ ] **Puente de puertos `127.0.0.1` en KVM remoto** (ya funciona en local y en Direct VPS) (Planeado)

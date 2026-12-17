@@ -140,8 +140,6 @@ WireGuard, SOCKS5, SSH, HTTP, Tor або офлайн. Обрив зупиняє
 </td>
 <td width="50%">
   <a href="https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-browser.webp" type="image/webp"><img src="../../.github/assets/features/mcp-browser.png" alt="Анімоване демо anclav із увімкненням Allow AI agent control у налаштуваннях браузера, відкриттям Camoufox зі статусом Agent active і натисканням Stop agent" width="100%" /></picture></a>
-  <br />
-  <a href="https://docs.anclav.sh/cli-reference/"><picture><source srcset="../../.github/assets/features/cli.webp" type="image/webp"><img src="../../.github/assets/features/cli.png" alt="Анімоване демо Host Build Bridge в anclav із копіюванням host-build cargo test і схваленням синхронізованого проєкту для офлайн-виконання в Seatbelt" width="100%" /></picture></a>
 </td>
 </tr>
 </table>
@@ -213,11 +211,13 @@ curl -fsSL https://anclav.sh/install.sh | sh
 curl -fsSL https://anclav.sh/install.sh | ANCLAV_CLI_ONLY=1 sh
 
 # Homebrew на macOS (Homebrew 7+, десктопний застосунок + CLI)
-brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install --cask --no-quarantine anclav-dev/tap/anclav
+brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install --cask anclav-dev/tap/anclav
 
 # Homebrew лише CLI на macOS
 brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install anclav-dev/tap/anclav-cli
 ```
+
+> **macOS:** збірки наразі не підписані. Після встановлення через `.dmg` або Homebrew виконайте один раз `xattr -dr com.apple.quarantine /Applications/anclav.app` (або скористайтеся інсталятором `curl` вище, який знімає карантин автоматично).
 
 ```bash
 # Швидкий старт
@@ -252,7 +252,7 @@ anclav ssh work
 - [x] **macOS 15+ (Apple Silicon)**: десктопний застосунок + Rust CLI, мікроVM Debian 13 за ~0,5 с, fail-closed мережа на smoltcp, Camoufox + Vault, синхронізація BLAKE3, `host-build`, `anclav mcp`
 - [x] **Linux Desktop і CLI (`x86_64` і `arm64`)**: нативна підтримка KVM (`.AppImage`, `.deb`, tarball CLI, `curl -fsSL https://anclav.sh/install.sh | sh`)
 - [x] **7 MCP-інструментів і `anclav browser` CLI**: нативне керування браузером RFB/X11 через `view.sock` (`isTrusted: true`, нуль WebDriver/CDP, окреме увімкнення на профіль, 1 клік `Stop agent`)
-- [x] **Віддалені Linux-сервери + тонкий клієнт**: будь-який Linux VPS `x86_64` або `arm64` через KVM-мікроVM (`--mode vm`) чи Direct VPS (`--mode direct`, `1 VPS = 1 профіль`, Термінал, Файли, карантин `.git/hooks`, Браузер, Порти, Процеси, Журнал запитів і `anclav mcp`) без завантаження локального образу VM
+- [x] **Віддалені Linux-сервери + тонкий клієнт**: будь-який Linux VPS `x86_64` або `arm64` через KVM-мікроVM (`--mode vm`) чи Direct VPS (`--mode direct`, `1 VPS = 1 профіль`, Термінал, Провідник, карантин `.git/hooks`, Браузер, Порти, Процеси, Журнал запитів і `anclav mcp`) без завантаження локального образу VM
 - [ ] **Windows desktop і CLI** (Заплановано)
 - [ ] **Апаратні конфіденційні VM (AMD SEV-SNP / Intel TDX)** (Заплановано)
 - [ ] **Міст портів `127.0.0.1` для віддаленого KVM** (вже працює локально та на Direct VPS) (Заплановано)

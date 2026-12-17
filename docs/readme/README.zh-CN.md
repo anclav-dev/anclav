@@ -140,8 +140,6 @@ WireGuard、SOCKS5、SSH、HTTP、Tor 或离线。断线即停流，绝不回落
 </td>
 <td width="50%">
   <a href="https://docs.anclav.sh/zh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-browser.webp" type="image/webp"><img src="../../.github/assets/features/mcp-browser.png" alt="anclav 动画演示：在浏览器设置中开启 Allow AI agent control，打开显示 Agent active 的 Camoufox 并点击 Stop agent" width="100%" /></picture></a>
-  <br />
-  <a href="https://docs.anclav.sh/zh/cli-reference/"><picture><source srcset="../../.github/assets/features/cli.webp" type="image/webp"><img src="../../.github/assets/features/cli.png" alt="anclav Host Build Bridge 动画演示：复制 host-build cargo test 并批准同步项目在离线 Seatbelt 中构建" width="100%" /></picture></a>
 </td>
 </tr>
 </table>
@@ -213,11 +211,13 @@ curl -fsSL https://anclav.sh/install.sh | sh
 curl -fsSL https://anclav.sh/install.sh | ANCLAV_CLI_ONLY=1 sh
 
 # macOS Homebrew（适配 Homebrew 7+，桌面应用 + CLI）
-brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install --cask --no-quarantine anclav-dev/tap/anclav
+brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install --cask anclav-dev/tap/anclav
 
 # macOS 仅安装 CLI（不含桌面应用）
 brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install anclav-dev/tap/anclav-cli
 ```
+
+> **macOS：** 当前版本尚未签名。通过 `.dmg` 或 Homebrew 安装后，请运行一次 `xattr -dr com.apple.quarantine /Applications/anclav.app`（或使用上方的 `curl` 安装脚本，会自动清除隔离属性）。
 
 ```bash
 # Quick start
@@ -252,7 +252,7 @@ anclav ssh work
 - [x] **macOS 15+ (Apple Silicon)**：桌面应用 + Rust CLI、~0.5 秒 Debian 13 microVM、smoltcp fail-closed 网络、Camoufox + Vault、BLAKE3 同步、`host-build`、`anclav mcp`
 - [x] **Linux 桌面端与 CLI（`x86_64` 与 `arm64`）**：原生 KVM 支持（`.AppImage`、`.deb`、CLI 压缩包、`curl -fsSL https://anclav.sh/install.sh | sh`）
 - [x] **7 个 MCP 工具与 `anclav browser` CLI**：基于 `view.sock` 的原生 RFB/X11 浏览器控制（`isTrusted: true`、零 WebDriver/CDP、按配置开启、一键 `Stop agent`）
-- [x] **远程 Linux 服务器+ Thin Client**：支持任意 `x86_64` 或 `arm64` Linux VPS，提供 KVM microVM（`--mode vm`）与 Direct VPS（`--mode direct`，`1 VPS = 1 配置`，含终端、文件、`.git/hooks` 隔离审查、浏览器、端口、进程、请求日志与 `anclav mcp`），无需下载本地镜像
+- [x] **远程 Linux 服务器+ Thin Client**：支持任意 `x86_64` 或 `arm64` Linux VPS，提供 KVM microVM（`--mode vm`）与 Direct VPS（`--mode direct`，`1 VPS = 1 配置`，含终端、资源管理器、`.git/hooks` 隔离审查、浏览器、端口、进程、请求日志与 `anclav mcp`），无需下载本地镜像
 - [ ] **Windows 桌面应用与 CLI**（规划中）
 - [ ] **硬件机密虚拟机（AMD SEV-SNP / Intel TDX）**（规划中）
 - [ ] **远程 KVM `127.0.0.1` 端口桥接**（本地与 Direct VPS 已支持）（规划中）

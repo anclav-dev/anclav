@@ -140,8 +140,6 @@ WireGuard, SOCKS5, SSH, HTTP, Tor, या ऑफ़लाइन। कनेक�
 </td>
 <td width="50%">
   <a href="https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-browser.webp" type="image/webp"><img src="../../.github/assets/features/mcp-browser.png" alt="ब्राउज़र सेटिंग्स में Allow AI agent control सक्षम करते हुए, Agent active के साथ Camoufox खोलते हुए और Stop agent पर क्लिक करते हुए एनिमेटेड anclav डेमो" width="100%" /></picture></a>
-  <br />
-  <a href="https://docs.anclav.sh/cli-reference/"><picture><source srcset="../../.github/assets/features/cli.webp" type="image/webp"><img src="../../.github/assets/features/cli.png" alt="host-build cargo test कॉपी करते हुए और ऑफ़लाइन Seatbelt निष्पादन के लिए सिंक प्रोजेक्ट को स्वीकृत करते हुए एनिमेटेड anclav Host Build Bridge डेमो" width="100%" /></picture></a>
 </td>
 </tr>
 </table>
@@ -213,11 +211,13 @@ curl -fsSL https://anclav.sh/install.sh | sh
 curl -fsSL https://anclav.sh/install.sh | ANCLAV_CLI_ONLY=1 sh
 
 # macOS पर Homebrew (Homebrew 7+, डेस्कटॉप ऐप + CLI)
-brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install --cask --no-quarantine anclav-dev/tap/anclav
+brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install --cask anclav-dev/tap/anclav
 
 # macOS पर केवल CLI के लिए Homebrew
 brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install anclav-dev/tap/anclav-cli
 ```
+
+> **macOS:** वर्तमान रिलीज़ अभी अनसाइन्ड हैं। `.dmg` या Homebrew से इंस्टॉल करने के बाद एक बार `xattr -dr com.apple.quarantine /Applications/anclav.app` चलाएं (या ऊपर दिए `curl` इंस्टॉलर का उपयोग करें, जो क्वारंटाइन अपने आप हटा देता है)।
 
 ```bash
 # त्वरित शुरुआत
@@ -252,7 +252,7 @@ anclav ssh work
 - [x] **macOS 15+ (Apple Silicon)**: डेस्कटॉप ऐप + Rust CLI, ~0.5 सेकंड Debian 13 microVM, smoltcp fail-closed नेटवर्किंग, Camoufox + Vault, BLAKE3 सिंक, `host-build`, `anclav mcp`
 - [x] **Linux डेस्कटॉप और CLI (`x86_64` और `arm64`)**: नेटिव KVM समर्थन (`.AppImage`, `.deb`, CLI tarball, `curl -fsSL https://anclav.sh/install.sh | sh`)
 - [x] **7 MCP टूल और `anclav browser` CLI**: `view.sock` पर नेटिव RFB/X11 ब्राउज़र नियंत्रण (`isTrusted: true`, शून्य WebDriver/CDP, प्रति-प्रोफ़ाइल ऑप्ट-इन, 1-क्लिक `Stop agent`)
-- [x] **रिमोट Linux सर्वर + थिन क्लाइंट**: स्थानीय VM इमेज डाउनलोड किए बिना KVM microVM (`--mode vm`) या Direct VPS (`--mode direct`, `1 VPS = 1 प्रोफ़ाइल`, टर्मिनल, फ़ाइलें, `.git/hooks` क्वारंटाइन, ब्राउज़र, पोर्ट्स, प्रोसेस, रिक्वेस्ट जर्नल और `anclav mcp`) के माध्यम से कोई भी `x86_64` या `arm64` Linux VPS
+- [x] **रिमोट Linux सर्वर + थिन क्लाइंट**: स्थानीय VM इमेज डाउनलोड किए बिना KVM microVM (`--mode vm`) या Direct VPS (`--mode direct`, `1 VPS = 1 प्रोफ़ाइल`, टर्मिनल, एक्सप्लोरर, `.git/hooks` क्वारंटाइन, ब्राउज़र, पोर्ट्स, प्रोसेस, रिक्वेस्ट जर्नल और `anclav mcp`) के माध्यम से कोई भी `x86_64` या `arm64` Linux VPS
 - [ ] **Windows डेस्कटॉप और CLI** (योजनाबद्ध)
 - [ ] **हार्डवेयर गोपनीय VM (AMD SEV-SNP / Intel TDX)** (योजनाबद्ध)
 - [ ] **रिमोट KVM `127.0.0.1` पोर्ट ब्रिज** (स्थानीय रूप से और Direct VPS पर पहले से काम करता है) (योजनाबद्ध)

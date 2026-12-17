@@ -140,8 +140,6 @@
 </td>
 <td width="50%">
   <a href="https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-browser.webp" type="image/webp"><img src="../../.github/assets/features/mcp-browser.png" alt="anclav 動態示範：在瀏覽器設定中啟用允許 AI 代理控制、開啟顯示 Agent active 的 Camoufox，並點擊 Stop agent" width="100%" /></picture></a>
-  <br />
-  <a href="https://docs.anclav.sh/cli-reference/"><picture><source srcset="../../.github/assets/features/cli.webp" type="image/webp"><img src="../../.github/assets/features/cli.png" alt="anclav Host Build Bridge 動態示範：複製 host-build cargo test 並核准同步專案於離線 Seatbelt 環境執行" width="100%" /></picture></a>
 </td>
 </tr>
 </table>
@@ -213,11 +211,13 @@ curl -fsSL https://anclav.sh/install.sh | sh
 curl -fsSL https://anclav.sh/install.sh | ANCLAV_CLI_ONLY=1 sh
 
 # macOS 透過 Homebrew 安裝（Homebrew 7+，桌面應用程式 + CLI）
-brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install --cask --no-quarantine anclav-dev/tap/anclav
+brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install --cask anclav-dev/tap/anclav
 
 # macOS 透過 Homebrew 僅安裝 CLI
 brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install anclav-dev/tap/anclav-cli
 ```
+
+> **macOS：** 目前版本尚未簽署。透過 `.dmg` 或 Homebrew 安裝後，請執行一次 `xattr -dr com.apple.quarantine /Applications/anclav.app`（或使用上方的 `curl` 安裝腳本，會自動清除隔離屬性）。
 
 ```bash
 # 快速開始
@@ -252,7 +252,7 @@ anclav ssh work
 - [x] **macOS 15+（Apple Silicon）**：桌面應用程式 + Rust CLI、約 0.5 秒 Debian 13 microVM、smoltcp fail-closed 網路、Camoufox + Vault、BLAKE3 同步、`host-build`、`anclav mcp`
 - [x] **Linux 桌面版與 CLI（`x86_64` 與 `arm64`）**：原生 KVM 支援（`.AppImage`、`.deb`、CLI 壓縮包、`curl -fsSL https://anclav.sh/install.sh | sh`）
 - [x] **7 個 MCP 工具與 `anclav browser` CLI**：透過 `view.sock` 提供原生 RFB/X11 瀏覽器控制（`isTrusted: true`、零 WebDriver/CDP、逐設定檔選擇性啟用、一鍵 `Stop agent`）
-- [x] **遠端 Linux 伺服器 + 精簡用戶端**：透過 KVM microVM（`--mode vm`）或 Direct VPS（`--mode direct`，`1 台 VPS = 1 個設定檔`，支援終端機、檔案、`.git/hooks` 隔離審查、瀏覽器、連接埠、處理程序、請求日誌與 `anclav mcp`）在任意 `x86_64` 或 `arm64` Linux VPS 上執行，無需下載本機 VM 映像檔
+- [x] **遠端 Linux 伺服器 + 精簡用戶端**：透過 KVM microVM（`--mode vm`）或 Direct VPS（`--mode direct`，`1 台 VPS = 1 個設定檔`，支援終端機、檔案總管、`.git/hooks` 隔離審查、瀏覽器、連接埠、處理程序、請求日誌與 `anclav mcp`）在任意 `x86_64` 或 `arm64` Linux VPS 上執行，無需下載本機 VM 映像檔
 - [ ] **Windows 桌面版與 CLI**（規劃中）
 - [ ] **硬體機密 VM（AMD SEV-SNP / Intel TDX）**（規劃中）
 - [ ] **遠端 KVM `127.0.0.1` 連接埠橋接**（本機與 Direct VPS 已支援）（規劃中）
