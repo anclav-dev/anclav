@@ -25,9 +25,22 @@ fn write_image(dir: &Path, protocol: Option<u32>, with_browser: bool) {
     fs::write(dir.join(IMAGE_MANIFEST), serde_json::to_vec(&manifest).unwrap()).unwrap();
 }
 
+fn private_tempdir() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    if fs::canonicalize(dir.path()).is_ok_and(|p| anclav_store_fs::only_ours_from_root(&p)) {
+        return dir;
+    }
+    // On Linux `/tmp` is `01777` (world-writable), so `only_ours_from_root` rightly
+    // rejects tempdirs created there. Place the fixture under Cargo's `OUT_DIR`,
+    // whose ancestors are owned by root or the current user without world-write.
+    let dir = tempfile::tempdir_in(env!("OUT_DIR")).unwrap();
+    close_all(dir.path());
+    dir
+}
+
 #[test]
 fn discovers_env_repo_and_legacy_candidates_and_requires_repo_marker() {
-    let root = tempfile::tempdir().unwrap();
+    let root = private_tempdir();
     let own_home = root.path().join("own");
     let own_images = own_home.join("images");
     write_image(&own_images.join("cur"), Some(7), true);
@@ -90,7 +103,7 @@ fn close_all(dir: &Path) {
 #[test]
 fn a_repo_or_image_folder_others_can_write_is_never_offered() {
     use std::os::unix::fs::PermissionsExt;
-    let root = tempfile::tempdir().unwrap();
+    let root = private_tempdir();
     let shared = root.path().join("shared");
     let exe = shared.join(".mount_anclavX/usr/bin/anclav-desktop");
     fs::create_dir_all(exe.parent().unwrap()).unwrap();
@@ -120,7 +133,7 @@ fn a_repo_or_image_folder_others_can_write_is_never_offered() {
 
 #[test]
 fn symlink_escape_and_invalid_image_ids_are_rejected_and_display_path_is_component_safe() {
-    let root = tempfile::tempdir().unwrap();
+    let root = private_tempdir();
     let fake_home = root.path().join("home");
     let legacy_root = fake_home.join(LEGACY_IMAGES_SUBPATH);
     let outside = root.path().join("outside");
@@ -154,7 +167,7 @@ fn symlink_escape_and_invalid_image_ids_are_rejected_and_display_path_is_compone
 
 #[test]
 fn resolve_allowed_rejects_arbitrary_paths_and_import_checked_preserves_source() {
-    let root = tempfile::tempdir().unwrap();
+    let root = private_tempdir();
     let own_home = root.path().join("own");
     let source = root.path().join("src-image");
     let unapproved = root.path().join("other-image");
