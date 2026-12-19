@@ -30,6 +30,9 @@ export type ServerHealth = {
     supportsCpuIdentity: boolean
     kvm: 'usable' | 'denied' | 'missing'
     freeGib: number | null
+    diskUsedBytes?: number | null
+    diskTotalBytes?: number | null
+    diskFreeBytes?: number | null
     systemdUser: boolean
     gocryptfs: boolean
     /** Swap is on there: the machines' memory may be written to its disk. */
@@ -40,6 +43,32 @@ export type ServerHealth = {
     part: string | null
   } | null
   problems: ServerProblem[]
+}
+
+/** Remote server metadata flattened onto `ProfileDetail` (`profile_server_view.rs`). */
+export type ProfileServerInfo = {
+  serverId?: string
+  serverDiskUsedBytes?: number
+  serverDiskTotalBytes?: number
+  serverDiskFreeBytes?: number
+  serverPartUpdate?: string
+  serverPartInstalled?: string
+  serverInstallable?: boolean
+}
+
+/** Remote profile connection / startup phase (`connect_progress.rs`). */
+export type ProfileConnectPhase =
+  | 'connecting'
+  | 'checking_part'
+  | 'loading_status'
+  | 'starting'
+  | 'forwarding'
+  | 'ready'
+
+/** One remote profile connection / startup progress event (`profile-connect-step`). */
+export type ProfileConnectStep = {
+  profileId: string
+  phase: ProfileConnectPhase
 }
 
 export type ServerView = {

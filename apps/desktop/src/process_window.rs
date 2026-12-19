@@ -110,6 +110,11 @@ fn build(app: &AppHandle, shared: &Shared, id: &str, name: &str) -> tauri::Resul
             if payload.event() == tauri::webview::PageLoadEvent::Started {
                 crate::processes::page_loaded(&window);
             }
+            if payload.event() == tauri::webview::PageLoadEvent::Finished
+                && let Ok(full) = window.is_fullscreen()
+            {
+                let _ = window.eval(crate::window::fullscreen_js(full));
+            }
         },
     );
     let builder = crate::window::guarded(app, builder)
@@ -131,7 +136,8 @@ fn build(app: &AppHandle, shared: &Shared, id: &str, name: &str) -> tauri::Resul
         }
         None => builder.inner_size(DEFAULT_WIDTH, DEFAULT_HEIGHT).center(),
     };
-    crate::browser_window::named(frame(builder), name)
+    let initial_title = format!("{name} — Processes");
+    crate::browser_window::named(frame(builder), &initial_title)
         .focused(true)
         .build()
 }
@@ -170,7 +176,7 @@ fn frame(
     builder
         .title_bar_style(tauri::TitleBarStyle::Overlay)
         .hidden_title(true)
-        .traffic_light_position(crate::window::TRAFFIC_LIGHTS)
+        .traffic_light_position(crate::window::TRAFFIC_LIGHTS_COMPACT)
 }
 
 #[cfg(not(target_os = "macos"))]

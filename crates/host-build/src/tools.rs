@@ -104,7 +104,7 @@ impl DeveloperTools {
     /// The program called `name`, if the developer tools have one: an executable
     /// regular file whose real file stays inside its place.
     pub fn find(&self, name: &str) -> Option<Program> {
-        if !plain_name(name) {
+        if !is_plain_name(name) {
             return None;
         }
         self.places.iter().find_map(|place| {
@@ -125,7 +125,7 @@ impl DeveloperTools {
 }
 
 /// A file name only: letters, digits and `._+-`, starting with a letter, a digit or `_`.
-fn plain_name(name: &str) -> bool {
+pub(crate) fn is_plain_name(name: &str) -> bool {
     let b = name.as_bytes();
     !b.is_empty()
         && b.len() <= MAX_NAME_BYTES

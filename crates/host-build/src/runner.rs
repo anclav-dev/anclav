@@ -1,6 +1,7 @@
-//! Phase 1 `LocalSandboxedMac` offline runner ([ADR 0030]).
+//! Phase 1 `LocalSandboxedMac` offline runner ([ADR 0030], [ADR 0037]).
 //!
-//! Runs one of the computer's developer tools ([`DeveloperTools`]) inside
+//! Runs one of the computer's developer tools ([`DeveloperTools`]) or an
+//! explicitly enabled program ([`BuildRequest::program_path`]) inside
 //! `/usr/bin/sandbox-exec` over an isolated APFS copy-on-write project snapshot
 //! with the general argument rules ([`crate::args`]), snapshot-first
 //! `Script-Gated` enforcement, a scrubbed environment,
@@ -14,19 +15,19 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 
-use crate::args::{validate_args, validate_args_before_cwd};
 use crate::cargo_home::find_lock;
 use crate::error::HostBuildError;
-use crate::full_runner::resolve_cwd_inside_root;
-use crate::policy::{TrustDecision, evaluate_directory};
-use crate::port::{BuildOutcome, BuildRequest, BuildRunner, MAX_OUTPUT_BYTES_LIMIT, MAX_TIMEOUT};
-use crate::redact::{LogRedactor, RedactConfig};
-use crate::runner_env::{apply_scrubbed_env, developer_root};
-use crate::runner_place::Place;
+use crate::port::{BuildOutcome, BuildRequest, BuildRunner, MAX_OUTPUT_BYTES_LIMIT};
+use crate::runner_env::{
+    apply_scrubbed_env, developer_root, map_program_in_place, prepend_extra_tool_paths,
+    validated_mac_request_roots,
+};
+use crate::runner_place::{Place, ensure_place};
 use crate::runner_place_record::{PLACE_RECORDS, RUNS, sweep_stale_places};
 use crate::runner_proc::{Limits, ToolchainLinks, run_captured_command};
+use crate::runner_run::{Identity, checked_snapshot, enabled_program, redacted_outcome, validate_request};
 use crate::seatbelt::{SeatbeltConfig, generate_profile};
-use crate::snapshot::{ProjectSnapshot, create_snapshot, validate_project_name};
+use crate::snapshot::ProjectSnapshot;
 use crate::tools::{DeveloperTools, Program};
 
 /// Default path to macOS Seatbelt CLI.
@@ -133,29 +134,47 @@ impl LocalSandboxedMac {
 
     /// The configuration as a build sees it (every developer-tool folder or file
     /// in the person's home replaced by its clone in the bridge's place), the
-    /// views of rustup's toolchains and proxies when `rust`, the place's work
-    /// folder and its root.
-    fn prepare(&self, rust: bool) -> Result<Prepared, HostBuildError> {
+    /// resolved program path (neutral clone when under home), the views of
+    /// rustup's toolchains and proxies when `rust`, the place's work folder and
+    /// its root.
+    fn prepare(
+        &self,
+        request: &BuildRequest,
+        initial: &Program,
+        extra_roots: &[PathBuf],
+    ) -> Result<Prepared, HostBuildError> {
         let mut guard = self
             .place
             .lock()
             .map_err(|_| HostBuildError::io("hold the bridge's place", std::io::Error::other("poisoned")))?;
-        if guard.is_none() {
-            let records = self.config.anclav_home.as_ref().map(|h| h.join(PLACE_RECORDS));
-            *guard = Some(Place::new(&self.config.scratch_root, records.as_deref())?);
-        }
-        let Some(place) = guard.as_mut() else {
-            return Err(HostBuildError::io(
-                "hold the bridge's place",
-                std::io::Error::other("missing"),
-            ));
+        let place = ensure_place(
+            &mut guard,
+            &self.config.scratch_root,
+            self.config.anclav_home.as_deref(),
+        )?;
+        let mut base = self.config.clone();
+        base.extra_readonly_roots.extend(extra_roots.iter().cloned());
+        let (mut cfg, seen) = place.seen_config(&base, initial.rust_toolchain)?;
+
+        let program = if request.program_path.is_none() {
+            find_program(&cfg.developer_tools(), &request.program)?
+        } else if initial.rust_toolchain {
+            initial.clone()
+        } else {
+            Program {
+                name: initial.name.clone(),
+                path: map_program_in_place(place, &initial.path),
+                rust_toolchain: false,
+            }
         };
-        let (cfg, seen) = place.seen_config(&self.config, rust)?;
+        prepend_extra_tool_paths(&mut cfg, place, request, &program, extra_roots);
+
         Ok(Prepared {
             cfg,
             seen,
             work: place.work(),
             root: place.root().to_path_buf(),
+            program,
         })
     }
 }
@@ -166,19 +185,26 @@ struct Prepared {
     seen: BTreeMap<PathBuf, PathBuf>,
     work: PathBuf,
     root: PathBuf,
+    program: Program,
 }
 
 impl BuildRunner for LocalSandboxedMac {
     fn run(&self, request: &BuildRequest) -> Result<BuildOutcome, HostBuildError> {
         validate_request(request)?;
-        let rust = find_program(&self.config.developer_tools(), &request.program)?.rust_toolchain;
+        let initial = match request.program_path {
+            None => find_program(&self.config.developer_tools(), &request.program)?,
+            Some(ref path) => {
+                enabled_program(path, &request.program, self.config.cargo_home_readonly.as_deref())?
+            }
+        };
+        let extra_roots = validated_mac_request_roots(&self.config, request, &initial)?;
         let Prepared {
             cfg,
             seen,
             work,
             root,
-        } = self.prepare(rust)?;
-        let program = find_program(&cfg.developer_tools(), &request.program)?;
+            program,
+        } = self.prepare(request, &initial, &extra_roots)?;
 
         if !cfg.sandbox_exec_path.is_file() {
             return Err(HostBuildError::SandboxNotAvailable {
@@ -186,34 +212,12 @@ impl BuildRunner for LocalSandboxedMac {
             });
         }
 
-        let canonical_project = fs::canonicalize(&request.project_dir)
-            .map_err(|e| HostBuildError::io("canonicalize request project_dir", e))?;
-
-        // Create the isolated snapshot FIRST and evaluate `Script-Gated` policy
-        // against that immutable snapshot to eliminate live-tree TOCTOU races.
-        let snapshot = create_snapshot(&canonical_project, &work, &request.project_name)?;
-        // The climb rule counts from where the program really runs (links resolved).
-        let effective_cwd = resolve_cwd_inside_root(snapshot.snapshot_dir(), request.cwd_rel.as_deref())?;
-        validate_args(
-            &request.args,
-            effective_cwd.strip_prefix(snapshot.snapshot_dir()).ok(),
-        )?;
-        let (_, decision) = evaluate_directory(snapshot.snapshot_dir(), request.approved_baseline.as_ref())?;
-        if let TrustDecision::NeedsApproval {
-            changed_scripts,
-            digest,
-        } = decision
-        {
-            return Err(HostBuildError::PolicyDenied {
-                digest: digest.into_string(),
-                changed_scripts,
-            });
-        }
-
+        let checked = checked_snapshot(request, &work)?;
+        let snapshot = &checked.snapshot;
         let canonical_home = canonicalize_if_exists(&cfg.host_home);
         let seen_as = |p: &Path| seen.get(p).cloned().unwrap_or_else(|| p.to_path_buf());
         let toolchain = if program.rust_toolchain {
-            let lock = find_lock(snapshot.snapshot_dir(), &effective_cwd);
+            let lock = find_lock(snapshot.snapshot_dir(), &checked.effective_cwd);
             let own_home = snapshot.scratch_home().join(".cargo");
             let own_rustup = snapshot.scratch_home().join(".rustup");
             ToolchainLinks::stage(
@@ -225,15 +229,15 @@ impl BuildRunner for LocalSandboxedMac {
         } else {
             ToolchainLinks::default()
         };
-        let profile_path = write_sandbox_profile(&cfg, &snapshot, &canonical_home, &toolchain)?;
+        let profile_path = write_sandbox_profile(&cfg, snapshot, &canonical_home, &toolchain)?;
         let exec_tool_bin = toolchain.scrub_tool_bin(&program.path);
         let mut cmd = build_sandbox_command(
             &cfg,
             &profile_path,
             &exec_tool_bin,
             request,
-            &snapshot,
-            &effective_cwd,
+            snapshot,
+            &checked.effective_cwd,
             &toolchain,
         );
 
@@ -247,29 +251,12 @@ impl BuildRunner for LocalSandboxedMac {
             note_group: Some(&runs),
         };
         let run = run_captured_command(&mut cmd, &limits, cap)?.unless_stopped()?;
-
-        let redactor = LogRedactor::new(&RedactConfig {
-            project_name: request.project_name.clone(),
-            host_project_dir: canonical_project,
-            snapshot_dir: Some(snapshot.snapshot_dir().to_path_buf()),
-            scratch_home: Some(snapshot.scratch_home().to_path_buf()),
-            scratch_tmp: Some(snapshot.scratch_tmp().to_path_buf()),
-            work_root: Some(snapshot.work_root().to_path_buf()),
-            scratch_root: Some(root),
-            host_home: canonical_home,
-            host_username: cfg.host_username.clone(),
-            host_hostname: cfg.host_hostname.clone(),
-        });
-
-        Ok(BuildOutcome {
-            exit_code: run.exit_code,
-            timed_out: run.timed_out(),
-            redacted_stdout: redactor.redact_captured_output(&run.stdout, run.stdout_truncated),
-            redacted_stderr: redactor.redact_captured_output(&run.stderr, run.stderr_truncated),
-            duration_ms: run.duration_ms,
-            stdout_truncated: run.stdout_truncated,
-            stderr_truncated: run.stderr_truncated,
-        })
+        let who = Identity {
+            home: canonical_home,
+            username: &cfg.host_username,
+            hostname: &cfg.host_hostname,
+        };
+        Ok(redacted_outcome(&run, request, &checked, root, who))
     }
 }
 
@@ -315,18 +302,6 @@ fn build_sandbox_command(
         .process_group(0);
     apply_scrubbed_env(&mut cmd, cfg, snapshot, &request.project_name, toolchain);
     cmd
-}
-
-fn validate_request(req: &BuildRequest) -> Result<(), HostBuildError> {
-    validate_project_name(&req.project_name)?;
-    validate_args_before_cwd(&req.args)?;
-    if req.timeout.is_zero() || req.timeout > MAX_TIMEOUT {
-        return Err(HostBuildError::InvalidArgument {
-            arg: format!("{}s", req.timeout.as_secs()),
-            reason: "timeout must be between 1s and 1800s",
-        });
-    }
-    Ok(())
 }
 
 pub(crate) fn canonicalize_if_exists(path: &Path) -> PathBuf {

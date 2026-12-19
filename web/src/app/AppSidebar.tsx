@@ -12,11 +12,11 @@
    strip at the top, like T3 on a phone. The menu slides in from the left over
    the page, with the same whole panel inside; picking an item, clicking
    outside and Esc close it. */
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import type { ReactNode } from 'react'
 import { ArrowRightLeftIcon, BoxesIcon, MenuIcon, PlusIcon, SearchIcon, XIcon } from 'lucide-react'
 
-import { SidebarRail, useSidebarLook, type RailItem } from '~/features/sidebar-rail'
+import { NARROW_MAX_WIDTH, SidebarRail, useSidebarLook, type RailItem } from '~/features/sidebar-rail'
 import { t } from '~/shared/i18n'
 import { cn } from '~/shared/lib/cn'
 import { isMacPlatform, shortcutLabel } from '~/shared/lib/keybindings'
@@ -37,6 +37,20 @@ import { SidebarToggle } from './SidebarToggle'
 import { SidebarUpdateButton, SidebarUpdateRailButton } from './SidebarUpdateButton'
 import type { Tab, TabItem } from './tabs'
 import { Hint } from '~/shared/ui/hint'
+
+const NARROW_MEDIA = `(max-width: ${NARROW_MAX_WIDTH}px)`
+
+function useNarrowWindow(): boolean {
+  return useSyncExternalStore(
+    notify => {
+      const query = window.matchMedia?.(NARROW_MEDIA)
+      query?.addEventListener('change', notify)
+      return () => query?.removeEventListener('change', notify)
+    },
+    () => Boolean(window.matchMedia?.(NARROW_MEDIA).matches),
+    () => false,
+  )
+}
 
 export function AppSidebar({ tab, selectedTab, mainTabs, bottomTabs, list, onPick, onStep, onHome,
   onNewProfile, onSwitcher, onSelectProfile, pendingTransferCount = 0, onOpenTransfer, collapsed = false, peek = false,
@@ -71,6 +85,7 @@ export function AppSidebar({ tab, selectedTab, mainTabs, bottomTabs, list, onPic
 }) {
   // Menu in a narrow window: whether it is open.
   const [menu, setMenu] = useState(false)
+  const narrow = useNarrowWindow()
   const { bindings } = useKeybindings()
   const searchKey = shortcutLabel(bindings['switcher.open'] || 'mod+k', isMacPlatform())
   useEffect(() => {
@@ -99,7 +114,7 @@ export function AppSidebar({ tab, selectedTab, mainTabs, bottomTabs, list, onPic
       onMouseLeave={peek ? onPeekEnd : undefined}
       className={cn('min-w-0 bg-sidebar text-sidebar-foreground narrow:sticky narrow:top-0 narrow:z-sidebar narrow:border-b narrow:border-sidebar-border',
         collapsed && !peek && 'min-[901px]:hidden',
-        collapsed && peek && 'min-[901px]:border-r min-[901px]:border-sidebar-border min-[901px]:fixed min-[901px]:inset-y-0 min-[901px]:left-0 min-[901px]:z-dialog min-[901px]:w-(--app-sidebar-width,236px) min-[901px]:shadow-popup min-[901px]:animate-in min-[901px]:slide-in-from-left-4 min-[901px]:fade-in-0')}>
+        collapsed && peek && 'min-[901px]:border-r min-[901px]:border-sidebar-border min-[901px]:fixed min-[901px]:inset-y-0 min-[901px]:left-0 min-[901px]:z-dialog min-[901px]:w-(--app-sidebar-width,236px) min-[901px]:shadow-popup min-[901px]:animate-drawer-in-left motion-reduce:animate-none')}>
       <NarrowHeaderBar
         menu={menu}
         pendingTransferCount={pendingTransferCount}
@@ -113,10 +128,10 @@ export function AppSidebar({ tab, selectedTab, mainTabs, bottomTabs, list, onPic
       {/* The panel column stretches the full height and only its content
           sticks; its own compositor layer (`will-change`), so a sticky block
           is not repainted on every scroll frame. */}
-      <div onClick={closeAfter}
+      <div onClick={closeAfter} inert={(narrow && !menu) || undefined}
         className={cn('sticky top-0 flex h-full flex-col px-(--sidebar-content-inset) pt-0 pb-(--sidebar-content-inset) will-change-transform',
-          'narrow:fixed narrow:inset-y-0 narrow:start-0 narrow:z-dialog narrow:h-dvh narrow:w-[min(18rem,85vw)] narrow:overflow-y-auto narrow:border-e narrow:border-sidebar-border narrow:bg-sidebar narrow:pt-3 narrow:transition-transform narrow:duration-popup narrow:ease-out motion-reduce:narrow:transition-none',
-          menu ? 'narrow:translate-x-0' : 'narrow:-translate-x-full narrow:invisible')}>
+          'narrow:fixed narrow:inset-y-0 narrow:start-0 narrow:z-dialog narrow:h-dvh narrow:w-[min(18rem,85vw)] narrow:overflow-y-auto narrow:border-e narrow:border-sidebar-border narrow:bg-sidebar narrow:pt-3 narrow:transition-transform narrow:duration-surface narrow:ease-drawer motion-reduce:narrow:transition-none',
+          menu ? 'narrow:translate-x-0' : 'narrow:-translate-x-full narrow:pointer-events-none')}>
         <div className="hidden justify-end pb-1 narrow:flex">
           <IconButton variant="ghost" size="icon-sm" label={t('Close the menu')} onClick={() => setMenu(false)}>
             <XIcon aria-hidden="true" />

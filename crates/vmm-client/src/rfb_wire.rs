@@ -24,7 +24,11 @@ const EXT_CLIP_MAX_TEXT_U32: u32 = 256 * 1024;
 pub(crate) fn handshake(stream: &mut UnixStream) -> Result<(u16, u16)> {
     stream.set_read_timeout(Some(IO_TIMEOUT))?;
     stream.set_write_timeout(Some(IO_TIMEOUT))?;
+    handshake_io(stream)
+}
 
+/// The RFB 3.8 handshake up to `ServerInit`: the framebuffer's size.
+pub(crate) fn handshake_io(stream: &mut (impl Read + Write)) -> Result<(u16, u16)> {
     let mut version = [0u8; 12];
     stream.read_exact(&mut version).context("read RFB banner")?;
     if !version.starts_with(b"RFB 003.") {
@@ -90,7 +94,7 @@ pub(crate) fn set_encodings(stream: &mut UnixStream) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn request_full_frame(stream: &mut UnixStream, width: u16, height: u16) -> Result<()> {
+pub(crate) fn request_full_frame(stream: &mut impl Write, width: u16, height: u16) -> Result<()> {
     let mut msg = [0u8; 10];
     msg[0] = 3;
     msg[1] = 0;
@@ -141,7 +145,7 @@ pub(crate) fn write_clipboard(stream: &mut UnixStream, ext_clipboard: bool, text
 }
 
 pub(crate) fn read_framebuffer_update(
-    stream: &mut UnixStream,
+    stream: &mut impl Read,
     width: &mut u16,
     height: &mut u16,
     rgb: &mut [u8],
@@ -202,7 +206,7 @@ pub(crate) fn read_framebuffer_update(
     Ok(resized)
 }
 
-pub(crate) fn drain_colour_map(stream: &mut UnixStream) -> Result<()> {
+pub(crate) fn drain_colour_map(stream: &mut impl Read) -> Result<()> {
     let mut hdr = [0u8; 5];
     stream.read_exact(&mut hdr)?;
     let count = usize::from(u16::from_be_bytes([hdr[3], hdr[4]]));
@@ -211,7 +215,7 @@ pub(crate) fn drain_colour_map(stream: &mut UnixStream) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn read_server_cut_text(stream: &mut UnixStream, ext_clipboard: &mut bool) -> Result<()> {
+pub(crate) fn read_server_cut_text(stream: &mut (impl Read + Write), ext_clipboard: &mut bool) -> Result<()> {
     let mut hdr = [0u8; 7];
     stream.read_exact(&mut hdr)?;
     let signed_len = i32::from_be_bytes([hdr[3], hdr[4], hdr[5], hdr[6]]);
@@ -254,36 +258,81 @@ pub(crate) fn poll_nonblocking(
     ext_clipboard: &mut bool,
 ) -> Result<()> {
     stream.set_read_timeout(Some(Duration::from_millis(5)))?;
-    let res = (|| -> Result<()> {
-        for _ in 0..8 {
-            let mut msg = [0u8; 1];
-            match stream.read_exact(&mut msg) {
-                Ok(()) => match msg[0] {
-                    1 => drain_colour_map(stream)?,
-                    2 => {}
-                    3 => read_server_cut_text(stream, ext_clipboard)?,
-                    0 => {
-                        let mut dummy = Vec::new();
-                        let mut got = false;
-                        let _ = read_framebuffer_update(stream, width, height, &mut dummy, &mut got)?;
-                    }
-                    _ => break,
-                },
-                Err(e)
-                    if matches!(
-                        e.kind(),
-                        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
-                    ) =>
-                {
-                    break;
-                }
-                Err(e) => return Err(e.into()),
-            }
-        }
-        Ok(())
-    })();
+    let res = read_pending(stream, width, height, ext_clipboard);
     let _ = stream.set_read_timeout(Some(IO_TIMEOUT));
     res
+}
+
+/// Up to 8 server messages already sent, until none is waiting.
+pub(crate) fn read_pending(
+    stream: &mut (impl Read + Write),
+    width: &mut u16,
+    height: &mut u16,
+    ext_clipboard: &mut bool,
+) -> Result<()> {
+    for _ in 0..8 {
+        let mut msg = [0u8; 1];
+        match stream.read_exact(&mut msg) {
+            Ok(()) => match msg[0] {
+                1 => drain_colour_map(stream)?,
+                2 => {}
+                3 => read_server_cut_text(stream, ext_clipboard)?,
+                0 => {
+                    let mut got = false;
+                    let _ = read_framebuffer_update(stream, width, height, &mut [], &mut got)?;
+                }
+                _ => break,
+            },
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) =>
+            {
+                break;
+            }
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Ok(())
+}
+
+/// Asks for a whole frame and reads server messages until its pixels came,
+/// following size changes on the way: the frame as RGB.
+pub(crate) fn read_frame(
+    stream: &mut (impl Read + Write),
+    width: &mut u16,
+    height: &mut u16,
+    ext_clipboard: &mut bool,
+) -> Result<Vec<u8>> {
+    let frame_len = |w: u16, h: u16| usize::from(w) * usize::from(h) * 3;
+    let mut rgb = vec![0u8; frame_len(*width, *height)];
+    request_full_frame(stream, *width, *height)?;
+    let mut got_pixels = false;
+    for _ in 0..32 {
+        let mut msg_type = [0u8; 1];
+        stream
+            .read_exact(&mut msg_type)
+            .context("read RFB server message")?;
+        match msg_type[0] {
+            0 => {
+                if read_framebuffer_update(stream, width, height, &mut rgb, &mut got_pixels)? {
+                    rgb = vec![0u8; frame_len(*width, *height)];
+                    got_pixels = false;
+                    request_full_frame(stream, *width, *height)?;
+                    continue;
+                }
+                if got_pixels {
+                    return Ok(rgb);
+                }
+            }
+            1 => drain_colour_map(stream)?,
+            2 => {}
+            3 => read_server_cut_text(stream, ext_clipboard)?,
+            other => bail!("unsupported RFB server message type {other}"),
+        }
+    }
+    bail!("browser screen did not return framebuffer pixels")
 }
 
 fn validate_dimensions(width: u16, height: u16) -> Result<()> {

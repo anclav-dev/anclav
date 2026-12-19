@@ -6,13 +6,13 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use anclav_domain::{
-    AccountAnswer, AccountAsk, AddonAnswer, AddonAsk, BrowserTabs, DataAnswer, DataAsk, DataRefusal,
-    Endpoint, EnvVar, ExitAddress, FileAnswer, FileAsk, FileRefusal, FontSystem, GuestVersion,
+    AccountAnswer, AccountAsk, AddonAnswer, AddonAsk, Answer, BrowserTabs, DataAnswer, DataAsk, DataRefusal,
+    Endpoint, EnvVar, ExitAddress, FileAnswer, FileAsk, FileRefusal, FontSystem, Grant, GuestVersion,
     HarnessStageAnswer, HarnessStageAsk, IdleReason, Install, JournalEntry, ModelId, ModelsAsk, PlainName,
-    ProcessDetail, ProcessSignal, Profile, ProfileId, SecretVar, SignalRefusal, SyncReport,
+    ProcessDetail, ProcessSignal, Profile, ProfileId, SecretVar, SignalRefusal, SyncReport, ToolAsk, ToolRun,
 };
 
-use crate::boot::{BootPlan, IdlePolicy, ProjectPlan};
+use crate::boot::{BootPlan, EnabledToolPlan, IdlePolicy, ProjectPlan};
 use crate::browser::BrowserRequest;
 use crate::journal::{JournalPage, RequestJournal};
 use crate::ports::{
@@ -158,6 +158,26 @@ impl<L: MachineRuntime, R: MachineRuntime, S: ProfileStore> MachineRuntime for B
     }
     fn set_host_build_mode(&self, id: &ProfileId, mode: anclav_domain::HostBuildMode) -> PortResult<()> {
         route!(self, id, set_host_build_mode(id, mode))
+    }
+    fn set_computer_tools(
+        &self,
+        id: &ProfileId,
+        tools: &[EnabledToolPlan],
+        read_roots: &[PathBuf],
+    ) -> PortResult<()> {
+        route!(self, id, set_computer_tools(id, tools, read_roots))
+    }
+    fn set_tool_grant(&self, id: &ProfileId, tool_id: &str, grant: Grant) -> PortResult<()> {
+        route!(self, id, set_tool_grant(id, tool_id, grant))
+    }
+    fn tool_asks(&self, id: &ProfileId) -> PortResult<Vec<ToolAsk>> {
+        route!(self, id, tool_asks(id))
+    }
+    fn answer_tool_ask(&self, id: &ProfileId, ask_id: &str, answer: Answer) -> PortResult<()> {
+        route!(self, id, answer_tool_ask(id, ask_id, answer))
+    }
+    fn drain_tool_runs(&self, id: &ProfileId) -> PortResult<Vec<ToolRun>> {
+        route!(self, id, drain_tool_runs(id))
     }
     fn accept_file(&self, id: &ProfileId, project: &str, path: &str, hash: &str) -> PortResult<()> {
         route!(self, id, accept_file(id, project, path, hash))

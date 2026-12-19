@@ -3,31 +3,34 @@
 //! same use cases the command line runs.
 
 use anclav_app::{ActivityLog, AppError, ExitFor, HostBuildTrustStore, RuntimeStatus, ServerAutoStartStore};
-use anclav_domain::{
-    Exit, HostBuildMode, Location, Profile, ProfileColor, ProfileIcon, ProfileId, ProxyKind, WireGuard,
-};
+use anclav_domain::{Exit, Location, Profile, ProfileColor, ProfileIcon, ProfileId, ProxyKind, WireGuard};
 use anclav_runtime_krun::HostMarkers;
 use rand::rng;
 use tauri::AppHandle;
 
-use crate::Shared;
-use crate::agent_ssh;
 use crate::core::Core;
 pub use crate::device_views::{DeviceChange, apply};
-use crate::dialogs;
 use crate::error::{Code, CommandError, CommandResult};
 use crate::exits::{ExitInput, exit_from_core};
-use crate::off_main;
 use crate::profile_library_exit::set_library_exit;
 use crate::profile_rows::Scope;
 use crate::views::{self, CpuModelOption, ProfileDetail, ProfileSummary, ResourcesView};
+use crate::{Shared, agent_ssh, dialogs, off_main};
 
 pub(crate) fn detail(shared: &Shared, profile: &Profile) -> CommandResult<ProfileDetail> {
     if matches!(profile.location, Location::Server(_)) {
         shared.core.prepare_secrets();
     }
+    let snap = crate::profile_rows::DetailSnapshot::load(&shared.core, profile)?;
+    detail_from_snapshot(shared, profile, snap)
+}
+
+fn detail_from_snapshot(
+    shared: &Shared,
+    profile: &Profile,
+    snap: crate::profile_rows::DetailSnapshot,
+) -> CommandResult<ProfileDetail> {
     let core = &shared.core;
-    let snap = crate::profile_rows::DetailSnapshot::load(core, profile)?;
     let doing = shared.machines.doing(profile.id.as_str());
     let mut summary = views::summary_with(
         profile,
@@ -46,6 +49,7 @@ pub(crate) fn detail(shared: &Shared, profile: &Profile) -> CommandResult<Profil
     shared.machines.apply_stop_reason(core, &profile.id, &mut summary);
     Ok(ProfileDetail {
         summary,
+        server_info: views::ServerProfileInfo::for_profile(core, profile),
         device: views::device(&profile.device),
         resources: profile.resources.into(),
         sizes: core.profile_service().sizes(profile)?.into(),
@@ -53,12 +57,8 @@ pub(crate) fn detail(shared: &Shared, profile: &Profile) -> CommandResult<Profil
         exit_pin: profile.exit_pin.clone(),
         ssh_alias: anclav_ssh::ssh_alias(&profile.id),
         ssh_config_enabled: agent_ssh::is_enabled(core),
-        host_build_enabled: profile.location.is_local() && profile.host_build_mode.is_enabled(),
-        host_build_mode: if profile.location.is_local() {
-            profile.host_build_mode
-        } else {
-            HostBuildMode::Off
-        },
+        host_build_enabled: profile.host_build_mode.is_enabled(),
+        host_build_mode: profile.host_build_mode,
         stale: snap.changed.any(),
         exit_changed: snap.changed.exit,
         outdated: matches!(snap.status, RuntimeStatus::Running { outdated: true, .. }),
@@ -82,7 +82,19 @@ pub(crate) fn changed(app: &AppHandle, shared: &Shared, id: &ProfileId) {
 
 #[tauri::command]
 pub async fn get_profile(app: AppHandle, id: String) -> CommandResult<ProfileDetail> {
-    off_main::run(app, move |_, shared| detail(shared, &shared.core.profile(&id)?)).await
+    off_main::run(app, move |app, shared| {
+        let profile = shared.core.profile(&id)?;
+        if profile.location.is_local() || shared.machines.doing(profile.id.as_str()).is_some() {
+            return detail(shared, &profile);
+        }
+        let snap = crate::connect_progress::load_remote_snapshot(app, &shared.core, &profile)?;
+        let shown = detail_from_snapshot(shared, &profile, snap)?;
+        if shared.machines.doing(profile.id.as_str()).is_none() {
+            crate::connect_progress::emit(app, profile.id.as_str(), "ready");
+        }
+        Ok(shown)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -304,10 +316,8 @@ pub async fn choose_wireguard(app: AppHandle, id: String) -> CommandResult<Optio
         let wg = WireGuard::from_conf(&text)?;
         shared.core.prepare_secrets();
         let profile = shared.core.profile(&id)?;
-        let profile = shared
-            .core
-            .profile_service()
-            .set_exit(&profile.id, &Exit::WireGuard(Box::new(wg)))?;
+        let svc = shared.core.profile_service();
+        let profile = svc.set_exit(&profile.id, &Exit::WireGuard(Box::new(wg)))?;
         changed(app, shared, &profile.id);
         crate::events::exit_changed(app, &shared.core, &profile);
         crate::reach::refresh(app, &profile.id);
@@ -316,42 +326,40 @@ pub async fn choose_wireguard(app: AppHandle, id: String) -> CommandResult<Optio
     .await
 }
 
-fn revoke_profile_host_build_trust(core: &Core, id: &ProfileId) -> CommandResult<()> {
-    let _lock = core.host_build_trust.lock()?;
-    core.host_build_trust.revoke_profile(id)?;
-    Ok(())
-}
-
 /// Deletes `id` and revokes its host-build trust approvals outside `profile_lock`.
 fn delete_profile_in_core(core: &Core, id: &str) -> CommandResult<(ProfileId, CommandResult<()>)> {
     core.prepare_secrets();
     let profile = core.profile(id)?;
-    let deleted = core.profile_service().delete_with_crypt(
-        &profile.id,
-        &core.runtime,
-        &core.disks,
-        &core.keys,
-        core.local_crypt.as_ref(),
-        false,
-    );
-    if let Err(e) = deleted {
-        return Err(not_deleted(&profile, e));
-    }
+    core.profile_service()
+        .delete_with_crypt(
+            &profile.id,
+            &core.runtime,
+            &core.disks,
+            &core.keys,
+            core.local_crypt.as_ref(),
+            false,
+        )
+        .map_err(|e| not_deleted(&profile, e))?;
     core.events.forget(&profile.id);
     let _ = core.server_autostart.forget_profile(&profile.id);
+    crate::computer_tools::forget_profile_permissions(core, &profile.id);
     let _ = crate::terminal_script::Files::new(&core.layout.terminal_scripts(), profile.id.as_str()).remove();
-    let trust_result = revoke_profile_host_build_trust(core, &profile.id);
+    let trust_result = core
+        .host_build_trust
+        .lock()
+        .and_then(|_| core.host_build_trust.revoke_profile(&profile.id))
+        .map_err(Into::into);
     Ok((profile.id, trust_result))
 }
 
-/// A server profile its server could not delete says how to forget it here
-/// when the server is gone for good; any other failure is its own.
+/// A server profile its server could not delete says how to forget it here when gone; other errors stay as-is.
 fn not_deleted(profile: &Profile, e: AppError) -> CommandError {
-    let own = matches!(
-        e,
-        AppError::Running(_) | AppError::Unsynced(..) | AppError::Store(_) | AppError::NotFound(_)
-    );
-    if profile.location.is_local() || own {
+    if profile.location.is_local()
+        || matches!(
+            e,
+            AppError::Running(_) | AppError::Unsynced(..) | AppError::Store(_) | AppError::NotFound(_)
+        )
+    {
         return e.into();
     }
     CommandError::new(Code::ServerProfileNotDeleted)
@@ -364,6 +372,9 @@ pub async fn delete_profile(app: AppHandle, id: String) -> CommandResult<()> {
     off_main::run(app, move |app, shared| {
         let (profile_id, trust_result) = delete_profile_in_core(&shared.core, &id)?;
         shared.machines.forget_auto_stopped(profile_id.as_str());
+        shared
+            .computer_tools
+            .clear_profile_session_grants(profile_id.as_str());
         crate::servers_autostart::forget_profile(app, &profile_id);
         changed(app, shared, &profile_id);
         trust_result

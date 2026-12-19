@@ -12,6 +12,7 @@ use vsock::VsockStream;
 use crate::accounts_ask::Accounts;
 use crate::activity::Activity;
 use crate::files::Files;
+use crate::mcp_wiring::HarnessWiringState;
 
 pub struct UserAsks {
     files: Option<Arc<Files>>,
@@ -20,12 +21,17 @@ pub struct UserAsks {
 }
 
 impl UserAsks {
-    pub fn new(user: &str, writer: &Arc<Mutex<VsockStream>>, activity: &Arc<Activity>) -> Self {
+    pub fn new(
+        user: &str,
+        writer: &Arc<Mutex<VsockStream>>,
+        activity: &Arc<Activity>,
+        wiring: &Arc<Mutex<HarnessWiringState>>,
+    ) -> Self {
         Self {
             files: Files::new(user, writer, activity)
                 .inspect_err(|e| eprintln!("guest-agent: no files: {e:#}"))
                 .ok(),
-            accounts: Accounts::new(user, writer)
+            accounts: Accounts::new(user, writer, wiring)
                 .inspect_err(|e| eprintln!("guest-agent: no accounts: {e:#}"))
                 .ok(),
             writer: Arc::clone(writer),

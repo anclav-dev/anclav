@@ -4,19 +4,32 @@
 //! `openbox` / setup hints.
 
 use std::fs::{self, File, OpenOptions};
-use std::io::{Read, Write};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use anclav_domain::{
     DISCARDED_TAB_USER_CHROME_CSS, LEGACY_TAB_SLEEPER_REL_DIR, TAB_SLEEPER_FILES, TAB_SLEEPER_REL_DIR,
     TAB_SLEEPER_USER_CHROME_PREF, tab_sleeper_background_js, tab_sleeper_manifest_json,
 };
+use anclav_vmm_protocol::VIEW_SOCKET;
+
+use crate::direct_browser_jail::terminate_child;
 
 const BROWSER_CACHE_REL: &str = ".local/share/anclav/browser/camoufox";
 const FAMILY_LOCAL: u16 = 256;
 const AUTH_PROTO: &[u8] = b"MIT-MAGIC-COOKIE-1";
+pub(crate) const XAUTH_FILE: &str = ".Xauthority";
+pub(crate) const BROWSER_LOG_FILE: &str = "browser.log";
+const BROWSER_LOG_TAIL_BYTES: usize = 1024;
+const BROWSER_LOG_TAIL_U64: u64 = 1024;
+const BROWSER_LOG_TAIL_I64: i64 = 1024;
+pub(crate) const AUX_CLOSE_GRACE: Duration = Duration::from_millis(500);
+const DISPLAY_WAIT: Duration = Duration::from_secs(5);
 
 pub(crate) const OPENBOX_RC: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <openbox_config xmlns="http://openbox.org/3.4/rc">
@@ -240,4 +253,138 @@ pub(crate) fn write_tab_sleeper(home: &Path, profile_dir: &Path, discard_minutes
     {
         write_private_regular(&chrome_css, "");
     }
+}
+
+pub(crate) fn open_browser_log(run_dir: &Path) -> Option<File> {
+    let path = run_dir.join(BROWSER_LOG_FILE);
+    let _ = fs::remove_file(&path);
+    let file = OpenOptions::new()
+        .append(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&path)
+        .ok()?;
+    let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o600));
+    Some(file)
+}
+
+pub(crate) fn stdio_from_log(log: Option<&File>) -> Stdio {
+    log.and_then(|f| f.try_clone().ok())
+        .map_or_else(Stdio::null, Stdio::from)
+}
+
+pub(crate) fn read_browser_log_tail(run_dir: &Path) -> Option<String> {
+    let mut file = File::open(run_dir.join(BROWSER_LOG_FILE)).ok()?;
+    let len = file.metadata().ok()?.len();
+    let truncated = len > BROWSER_LOG_TAIL_U64;
+    if truncated {
+        file.seek(SeekFrom::End(-BROWSER_LOG_TAIL_I64)).ok()?;
+    }
+    let mut buf = Vec::with_capacity(BROWSER_LOG_TAIL_BYTES);
+    file.take(BROWSER_LOG_TAIL_U64 * 2).read_to_end(&mut buf).ok()?;
+    let mut slice = if buf.len() > BROWSER_LOG_TAIL_BYTES {
+        &buf[buf.len() - BROWSER_LOG_TAIL_BYTES..]
+    } else {
+        buf.as_slice()
+    };
+    if truncated || buf.len() > BROWSER_LOG_TAIL_BYTES {
+        while let Some(&b) = slice.first()
+            && (b & 0b1100_0000) == 0b1000_0000
+        {
+            slice = &slice[1..];
+        }
+    }
+    let text = String::from_utf8_lossy(slice);
+    let trimmed = text.trim();
+    (!trimmed.is_empty()).then(|| trimmed.to_owned())
+}
+
+pub(crate) fn with_browser_log(run_dir: &Path, msg: String) -> String {
+    match read_browser_log_tail(run_dir) {
+        Some(tail) => format!("{msg}: {tail}"),
+        None => msg,
+    }
+}
+
+pub(crate) fn xvnc_ready(x11_sock: &Path, view_sock: &Path) -> bool {
+    x11_sock.exists() && UnixStream::connect(view_sock).is_ok()
+}
+
+pub(crate) fn spawn_xvnc(
+    run_dir: &Path,
+    screen: (u16, u16),
+    stderr_log: Option<&File>,
+) -> Result<(u8, PathBuf, Child), String> {
+    if !command_exists("Xvnc") {
+        return Err("Xvnc not found on VPS (install tigervnc-standalone-server)".into());
+    }
+    let view_sock = run_dir.join(VIEW_SOCKET);
+    let _ = fs::remove_file(&view_sock);
+    let display = pick_display()?;
+    let xauth = run_dir.join(XAUTH_FILE);
+    write_xauthority(&xauth, display)?;
+    let geom = format!("{}x{}", screen.0.max(640), screen.1.max(480));
+    let mut xvnc = Command::new("Xvnc")
+        .arg(format!(":{display}"))
+        .arg("-auth")
+        .arg(&xauth)
+        .args([
+            "-geometry",
+            &geom,
+            "-depth",
+            "24",
+            "-dpi",
+            "96",
+            "-FrameRate",
+            "60",
+            "-CompareFB",
+            "1",
+            "-nolisten",
+            "tcp",
+            "-rfbport",
+            "-1",
+            "-rfbunixpath",
+            &view_sock.to_string_lossy(),
+            "-rfbunixmode",
+            "0600",
+            "-SecurityTypes",
+            "None",
+            "-AlwaysShared",
+            "-SendPrimary=0",
+            "-SendCutText=1",
+            "-AcceptCutText=1",
+            "-AcceptSetDesktopSize=1",
+            "-desktop",
+            "browser",
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(stdio_from_log(stderr_log))
+        .spawn()
+        .map_err(|e| {
+            let _ = fs::remove_file(&xauth);
+            format!("start Xvnc: {e}")
+        })?;
+    let x11_sock = PathBuf::from(format!("/tmp/.X11-unix/X{display}"));
+    let deadline = Instant::now() + DISPLAY_WAIT;
+    let mut ready = false;
+    while Instant::now() < deadline {
+        if xvnc_ready(&x11_sock, &view_sock) {
+            ready = true;
+            break;
+        }
+        if let Ok(Some(status)) = xvnc.try_wait() {
+            let _ = fs::remove_file(&xauth);
+            return Err(format!("Xvnc exited early ({status})"));
+        }
+        thread::sleep(Duration::from_millis(25));
+    }
+    if !ready {
+        terminate_child(&mut xvnc, AUX_CLOSE_GRACE);
+        let _ = fs::remove_file(&xauth);
+        let _ = fs::remove_file(&view_sock);
+        return Err("Xvnc did not become ready on X11/view.sock".into());
+    }
+    let _ = fs::set_permissions(&view_sock, fs::Permissions::from_mode(0o600));
+    Ok((display, xauth, xvnc))
 }

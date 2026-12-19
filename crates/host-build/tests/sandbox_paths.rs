@@ -173,12 +173,12 @@ fn main() {
 
 #[test]
 fn a_link_into_a_developer_tool_place_of_the_home_is_followed_and_readable() {
-    // A home of its own: a tool folder whose link leads into `.rustup` (a linked
-    // toolchain kept there) and one into a private folder.
+    // A home of its own: a tool folder whose link leads into a narrow
+    // `.rustup/toolchains/<one>` and one into a private folder.
     let tmp = TempDir::new().unwrap();
     let home = fs::canonicalize(tmp.path()).unwrap().join("Users/alice");
     let tools = home.join(".tools");
-    let kept = home.join(".rustup/builds/stage1");
+    let kept = home.join(".rustup/toolchains/stage1");
     fs::create_dir_all(&tools).unwrap();
     fs::create_dir_all(&kept).unwrap();
     fs::create_dir_all(home.join(".ssh")).unwrap();
@@ -208,4 +208,143 @@ fn a_link_into_a_developer_tool_place_of_the_home_is_followed_and_readable() {
     let out = LocalSandboxedMac::new(cfg).run(&req).unwrap().redacted_stdout;
     assert!(out.contains("TOOLCHAIN_READ"), "{out}");
     assert!(!out.contains("KEYS_REACHED") && !out.contains("SECRET"), "{out}");
+}
+
+#[test]
+fn links_to_cargo_or_library_developer_cannot_expose_credentials_or_derived_data() {
+    let tmp = TempDir::new().unwrap();
+    let home = fs::canonicalize(tmp.path()).unwrap().join("Users/alice");
+    let tools = home.join(".tools");
+    fs::create_dir_all(&tools).unwrap();
+    fs::create_dir_all(home.join(".cargo/bin")).unwrap();
+    fs::write(home.join(".cargo/credentials.toml"), "DUMMY_CRATES_TOKEN").unwrap();
+    fs::write(home.join(".cargo/bin/helper"), "CARGO_BIN_OK").unwrap();
+    fs::create_dir_all(home.join("Library/Developer/Xcode/DerivedData/Other")).unwrap();
+    fs::write(
+        home.join("Library/Developer/Xcode/DerivedData/Other/index"),
+        "OTHER_PROJECT_INDEX",
+    )
+    .unwrap();
+    fs::create_dir_all(home.join("Library/Developer/Xcode/UserData/Provisioning Profiles")).unwrap();
+    fs::write(
+        home.join("Library/Developer/Xcode/UserData/Provisioning Profiles/team.mobileprovision"),
+        "TEAM_SIGNING_PROFILE",
+    )
+    .unwrap();
+    // Whole `.cargo` and `Library/Developer` links must be dropped; a narrow
+    // `.cargo/bin/<file>` link stays readable.
+    std::os::unix::fs::symlink(home.join(".cargo"), tools.join("cargo_dir")).unwrap();
+    std::os::unix::fs::symlink(home.join("Library/Developer"), tools.join("dev_dir")).unwrap();
+    std::os::unix::fs::symlink(home.join(".cargo/bin/helper"), tools.join("helper")).unwrap();
+    let probe = "#!/bin/sh\nd=\"$(/usr/bin/dirname \"$0\")\"\n\
+                 /bin/cat \"$d/helper\"; echo\n\
+                 /bin/cat \"$d/cargo_dir/credentials.toml\" 2>/dev/null && echo CREDS_LEAKED\n\
+                 /bin/cat \"$d/dev_dir/Xcode/DerivedData/Other/index\" 2>/dev/null && echo DERIVED_LEAKED\n\
+                 /bin/cat \"$d/dev_dir/Xcode/UserData/Provisioning Profiles/team.mobileprovision\" 2>/dev/null && echo PROFILE_LEAKED\n";
+    fs::write(tools.join("probe"), probe).unwrap();
+    fs::set_permissions(tools.join("probe"), fs::Permissions::from_mode(0o755)).unwrap();
+
+    let project = tmp.path().join("app");
+    fs::create_dir_all(&project).unwrap();
+    fs::write(project.join("main.c"), "int main(void) { return 0; }\n").unwrap();
+    let mut cfg = LocalSandboxedMacConfig::new(
+        tmp.path().join("scratch"),
+        home,
+        "alice".into(),
+        "alice-mac.local".into(),
+    );
+    cfg.tool_dirs = vec![tools];
+    let (snap, _) = evaluate_directory(&project, None).unwrap();
+    let mut req = BuildRequest::new("app", &project, "probe", vec![]);
+    req.approved_baseline = Some(snap.into_baseline());
+    req.timeout = Duration::from_secs(60);
+    let out = LocalSandboxedMac::new(cfg).run(&req).unwrap().redacted_stdout;
+    assert!(out.contains("CARGO_BIN_OK"), "{out}");
+    for secret in [
+        "DUMMY_CRATES_TOKEN",
+        "OTHER_PROJECT_INDEX",
+        "TEAM_SIGNING_PROFILE",
+        "CREDS_LEAKED",
+        "DERIVED_LEAKED",
+        "PROFILE_LEAKED",
+    ] {
+        assert!(!out.contains(secret), "{secret} leaked: {out}");
+    }
+}
+
+#[test]
+fn request_program_path_and_read_roots_run_from_neutral_clones_and_reject_sensitive_roots() {
+    let tmp = TempDir::new().unwrap();
+    let home = fs::canonicalize(tmp.path()).unwrap().join("Users/alice");
+    let sdk = home.join("sdks/my-sdk");
+    fs::create_dir_all(sdk.join("bin")).unwrap();
+    fs::create_dir_all(home.join(".ssh")).unwrap();
+    fs::write(sdk.join("data.txt"), "SDK_DATA_OK").unwrap();
+    let tool = sdk.join("bin/mytool");
+    let script = "#!/bin/sh\nhex() { /usr/bin/xxd -p | /usr/bin/tr -d '\\n'; echo; }\n\
+                  d=\"$(cd \"$(/usr/bin/dirname \"$0\")/..\" && pwd -P)\"\n\
+                  echo \"HEX=$(printf '%s' \"$d\" | hex)\"\n\
+                  /bin/cat \"$d/data.txt\"; echo\n";
+    fs::write(&tool, script).unwrap();
+    fs::set_permissions(&tool, fs::Permissions::from_mode(0o755)).unwrap();
+
+    let project = tmp.path().join("app");
+    fs::create_dir_all(&project).unwrap();
+    fs::write(project.join("main.c"), "int main(void) { return 0; }\n").unwrap();
+    let cfg = LocalSandboxedMacConfig::new(
+        tmp.path().join("scratch"),
+        home.clone(),
+        "alice".into(),
+        "alice-mac.local".into(),
+    );
+    let (snap, _) = evaluate_directory(&project, None).unwrap();
+    let mut req = BuildRequest::new("app", &project, "mytool", vec![]);
+    req.program_path = Some(tool);
+    req.read_roots = vec![sdk];
+    req.approved_baseline = Some(snap.into_baseline());
+    req.timeout = Duration::from_secs(60);
+    let out = LocalSandboxedMac::new(cfg.clone()).run(&req).unwrap();
+    assert_eq!(out.exit_code, 0, "stderr: {}", out.redacted_stderr);
+    assert!(
+        out.redacted_stdout.contains("SDK_DATA_OK"),
+        "{}",
+        out.redacted_stdout
+    );
+    let seen = decoded(&out);
+    assert_eq!(seen.len(), 1);
+    assert!(
+        !seen[0].contains("alice"),
+        "cloned read_root must not expose username: {}",
+        seen[0]
+    );
+
+    // Sensitive `read_roots` (direct or via symlink) must be rejected before running.
+    for rel in [
+        ".ssh",
+        ".rustup",
+        "Library/Developer",
+        "Library/Developer/Xcode/DerivedData",
+        "Library/Developer/Xcode/UserData/Provisioning Profiles",
+        "Library/Developer/CoreSimulator/Devices",
+    ] {
+        let target = home.join(rel);
+        fs::create_dir_all(&target).unwrap();
+        let mut direct_req = req.clone();
+        direct_req.read_roots = vec![target.clone()];
+        let err = LocalSandboxedMac::new(cfg.clone()).run(&direct_req).unwrap_err();
+        assert!(
+            matches!(err, anclav_host_build::HostBuildError::InvalidSandboxPath { .. }),
+            "expected InvalidSandboxPath for direct {rel}, got {err:?}"
+        );
+        let link_name = format!("sneaky-{}", rel.replace(['/', ' ', '.'], "_"));
+        let sneaky = tmp.path().join(link_name);
+        std::os::unix::fs::symlink(&target, &sneaky).unwrap();
+        let mut link_req = req.clone();
+        link_req.read_roots = vec![sneaky];
+        let err = LocalSandboxedMac::new(cfg.clone()).run(&link_req).unwrap_err();
+        assert!(
+            matches!(err, anclav_host_build::HostBuildError::InvalidSandboxPath { .. }),
+            "expected InvalidSandboxPath for symlink to {rel}, got {err:?}"
+        );
+    }
 }

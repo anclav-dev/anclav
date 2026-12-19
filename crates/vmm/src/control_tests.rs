@@ -29,6 +29,7 @@ fn status_and_stop_without_an_agent_use_the_power_key() {
         )),
         journal: Arc::new(crate::journal::Journal::new(dir.path(), false, &[])),
         host_build: None,
+        host_build_relay: None,
         ports,
     };
     let key_path = dir.path().join("power-key");
@@ -102,6 +103,7 @@ fn touch_activity_and_snooze_update_idle_status_and_clamp_duration() {
         )),
         journal: Arc::new(crate::journal::Journal::new(dir.path(), false, &[])),
         host_build: None,
+        host_build_relay: None,
         ports,
     };
     let (host, client) = UnixStream::pair().unwrap();
@@ -151,6 +153,178 @@ fn touch_activity_and_snooze_update_idle_status_and_clamp_duration() {
             (now_s + 86_390..=now_s + 86_410).contains(&stop_at),
             "snooze must clamp to 24h: stop_at={stop_at}, now={now_s}"
         );
+        client.shutdown(std::net::Shutdown::Both).unwrap();
+    });
+}
+
+fn make_test_machine(
+    dir: &std::path::Path,
+    host_build: Option<crate::host_build::Live>,
+    host_build_relay: Option<Arc<std::sync::atomic::AtomicU64>>,
+) -> (Machine, UnixStream) {
+    let board = Arc::new(StatusBoard::new(dir.join("status.json")));
+    let idle = Arc::new(Idle::new(anclav_vmm_protocol::IdlePolicy::default()));
+    let ports = crate::port_forward::PortManager::new(dir.join("ports.sock"), Arc::clone(&board), &[]);
+    let link = Arc::new(AgentLink::default());
+    let (guest_host, guest_agent) = UnixStream::pair().unwrap();
+    link.connected_for_test(guest_host);
+    let machine = Machine {
+        run_dir: dir.to_owned(),
+        projects: Projects::new(
+            dir.to_owned(),
+            dir.to_owned(),
+            vec![],
+            Arc::clone(&board),
+            Arc::clone(&idle),
+        ),
+        board,
+        link,
+        net: NetAsks::default(),
+        idle,
+        routes: anclav_net::LocalRoutes::default(),
+        book: Arc::new(crate::activity::Book::open(
+            dir.join("activity.json"),
+            jiff::tz::TimeZone::UTC,
+        )),
+        journal: Arc::new(crate::journal::Journal::new(dir, false, &[])),
+        host_build,
+        host_build_relay,
+        ports,
+    };
+    (machine, guest_agent)
+}
+
+#[test]
+fn computer_tools_control_requests_update_live_state_and_push_to_guest() {
+    use std::collections::BTreeMap;
+    use std::path::PathBuf;
+
+    use anclav_domain::{Answer, Grant, HostBuildMode};
+    use anclav_vmm_protocol::{EnabledToolSpec, HostBuildSpec};
+
+    let dir = tempfile::tempdir().unwrap();
+    let spec = HostBuildSpec {
+        enabled: true,
+        mode: HostBuildMode::Restricted,
+        profile_id: "p1".into(),
+        enabled_tools: vec![],
+        read_roots: vec![],
+        permissions_path: dir.path().join("permissions.json"),
+        projects: BTreeMap::new(),
+        trust_store_path: dir.path().join("trust.json"),
+        anclav_home: dir.path().to_path_buf(),
+        scratch_root: dir.path().join("scratch"),
+        host_home: dir.path().to_path_buf(),
+        host_username: "user".into(),
+        host_hostname: "host".into(),
+        extra_readonly_roots: vec![],
+        developer_dir: None,
+        cargo_home_readonly: None,
+        rustup_home_readonly: None,
+        tool_search_path: None,
+        tool_dirs: vec![],
+    };
+    let (machine, guest_agent) =
+        make_test_machine(dir.path(), Some(crate::host_build::Live::new(&spec)), None);
+    let (host, client) = UnixStream::pair().unwrap();
+    std::thread::scope(|s| {
+        s.spawn(|| handle(&host, &machine, None));
+        let mut r = BufReader::new(client.try_clone().unwrap());
+        let mut w = &client;
+        let mut guest_r = BufReader::new(guest_agent);
+
+        send(
+            &mut w,
+            &ControlRequest::ComputerTools {
+                enabled_tools: vec![EnabledToolSpec {
+                    id: "rust/cargo".into(),
+                    name: "cargo".into(),
+                    program_path: PathBuf::from("/usr/bin/cargo"),
+                }],
+                read_roots: vec![PathBuf::from("/opt/sdk")],
+            },
+        )
+        .unwrap();
+        assert_eq!(recv::<ControlResponse>(&mut r).unwrap(), ControlResponse::Ok);
+        assert_eq!(
+            recv::<HostMessage>(&mut guest_r).unwrap(),
+            HostMessage::ComputerTools {
+                tools: vec!["cargo".into()]
+            }
+        );
+
+        send(
+            &mut w,
+            &ControlRequest::ToolGrant {
+                tool_id: "rust/cargo".into(),
+                grant: Grant::Session,
+            },
+        )
+        .unwrap();
+        assert_eq!(recv::<ControlResponse>(&mut r).unwrap(), ControlResponse::Ok);
+
+        send(&mut w, &ControlRequest::ToolAsks).unwrap();
+        assert_eq!(
+            recv::<ControlResponse>(&mut r).unwrap(),
+            ControlResponse::ToolAsks { asks: vec![] }
+        );
+
+        send(
+            &mut w,
+            &ControlRequest::AnswerToolAsk {
+                ask_id: "missing".into(),
+                answer: Answer::Deny,
+            },
+        )
+        .unwrap();
+        assert_eq!(recv::<ControlResponse>(&mut r).unwrap(), ControlResponse::Ok);
+
+        send(&mut w, &ControlRequest::DrainToolRuns).unwrap();
+        assert_eq!(
+            recv::<ControlResponse>(&mut r).unwrap(),
+            ControlResponse::ToolRuns { runs: vec![] }
+        );
+        client.shutdown(std::net::Shutdown::Both).unwrap();
+    });
+}
+
+#[test]
+fn computer_tools_in_relay_mode_pushes_plain_names_with_monotonic_generation() {
+    use std::path::PathBuf;
+    use std::sync::atomic::AtomicU64;
+
+    use anclav_vmm_protocol::EnabledToolSpec;
+
+    let dir = tempfile::tempdir().unwrap();
+    let (machine, guest_agent) = make_test_machine(dir.path(), None, Some(Arc::new(AtomicU64::new(0))));
+    let (host, client) = UnixStream::pair().unwrap();
+    std::thread::scope(|s| {
+        s.spawn(|| handle(&host, &machine, None));
+        let mut r = BufReader::new(client.try_clone().unwrap());
+        let mut w = &client;
+        let mut guest_r = BufReader::new(guest_agent);
+
+        for name in ["cargo", "swift"] {
+            send(
+                &mut w,
+                &ControlRequest::ComputerTools {
+                    enabled_tools: vec![EnabledToolSpec {
+                        id: format!("tool/{name}"),
+                        name: name.into(),
+                        program_path: PathBuf::from(format!("/usr/bin/{name}")),
+                    }],
+                    read_roots: vec![],
+                },
+            )
+            .unwrap();
+            assert_eq!(recv::<ControlResponse>(&mut r).unwrap(), ControlResponse::Ok);
+            assert_eq!(
+                recv::<HostMessage>(&mut guest_r).unwrap(),
+                HostMessage::ComputerTools {
+                    tools: vec![name.into()]
+                }
+            );
+        }
         client.shutdown(std::net::Shutdown::Both).unwrap();
     });
 }

@@ -13,6 +13,8 @@ mod agent_ssh;
 mod app_log;
 mod app_update;
 mod app_update_install;
+mod auto_update;
+mod autostart;
 mod bridge;
 mod browser;
 mod browser_addons;
@@ -29,6 +31,7 @@ mod browser_tabs;
 mod browser_transfer;
 mod browser_update;
 mod browser_vault_paste;
+mod browser_vps_install;
 mod browser_window;
 mod browser_ws;
 mod bundle;
@@ -37,6 +40,11 @@ mod clipboard_files;
 mod commands;
 #[cfg(test)]
 mod commands_tests;
+mod computer_tools;
+mod computer_tools_ask_alerts;
+mod computer_tools_asks;
+mod computer_tools_cache;
+mod connect_progress;
 mod core;
 mod device_views;
 mod diagnostics;
@@ -95,9 +103,11 @@ mod profiles;
 mod project_review;
 mod project_views;
 mod projects;
+mod provider_secret_copy;
 mod proxies;
 mod proxy_export;
 mod proxy_views;
+mod quit_guard;
 mod reach;
 mod ready;
 mod recovery;
@@ -115,6 +125,8 @@ mod ssh_exit;
 mod ssh_exit_files;
 mod ssh_key_picks;
 mod start_resources;
+mod telemetry;
+mod telemetry_redact;
 mod templates;
 mod terminal;
 mod terminal_activity;
@@ -212,6 +224,8 @@ pub struct Shared {
     notifier: notify::Notifier,
     /// Laptop battery / AC power monitor for local machine idle & low-battery protection.
     power: power::PowerMonitor,
+    /// Lazy computer-tool discovery cache and per-session grants (ADR 0038).
+    computer_tools: computer_tools::ToolsCache,
 }
 
 impl Shared {
@@ -246,6 +260,7 @@ impl Shared {
             app_updates: app_update_install::AppUpdates::default(),
             notifier: notify::Notifier::default(),
             power: power::PowerMonitor::default(),
+            computer_tools: computer_tools::ToolsCache::default(),
         }
     }
 }
@@ -261,6 +276,8 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     usage::start_sampler(app.handle().clone());
     power::PowerMonitor::start(app.handle().clone());
     harness_updates::start_sweep(app.handle().clone());
+    auto_update::start_sweep(app.handle().clone());
+    telemetry::spawn_heartbeat_loop(app.handle().clone());
     remote_sync::start(app.handle().clone());
     old_images::tidy_soon(app.handle().clone());
     clipboard_files::sweep_stale_paste_dirs_soon();
@@ -291,6 +308,14 @@ pub fn run() -> tauri::Result<()> {
     let builder = tauri::Builder::default()
         .manage(Shared::new(core))
         .setup(setup)
+        .on_page_load(|webview, payload| {
+            if webview.label() == window::MAIN {
+                match payload.event() {
+                    tauri::webview::PageLoadEvent::Started => quit_guard::set_main_loaded(false),
+                    tauri::webview::PageLoadEvent::Finished => quit_guard::set_main_loaded(true),
+                }
+            }
+        })
         .on_window_event(window::on_window_event)
         .invoke_handler(commands::handler());
     #[cfg(target_os = "macos")]
@@ -301,14 +326,34 @@ pub fn run() -> tauri::Result<()> {
         .on_menu_event(menu::on_menu_event);
     let app = builder.build(tauri::generate_context!())?;
     app.run(|app, event| match event {
-        // Quitting (not `exit`, which the closing browsers end with) waits for
-        // them off the window's thread.
-        RunEvent::ExitRequested { code: None, api, .. } if browser_window::hold_exit(app) => {
-            api.prevent_exit();
+        #[cfg(target_os = "macos")]
+        RunEvent::Reopen {
+            has_visible_windows, ..
+        } if !has_visible_windows => {
+            quit_guard::focus_main(app);
         }
+        // Intercept unapproved quits (⌘Q, Dock Quit, OS quit) via the modal;
+        // approved quits wait for closing browsers or in-flight VM stop off the window's thread.
+        RunEvent::ExitRequested { code: None, api, .. } => match quit_guard::exit_disposition(
+            tray::is_stopping_all(app),
+            quit_guard::is_approved() || window::test_copy() || !quit_guard::is_main_loaded(),
+            app.get_webview_window(window::MAIN).is_some(),
+        ) {
+            quit_guard::ExitDisposition::PreventForStop => api.prevent_exit(),
+            quit_guard::ExitDisposition::PromptUser => {
+                api.prevent_exit();
+                quit_guard::request_quit(app);
+            }
+            quit_guard::ExitDisposition::Proceed => {
+                if browser_window::hold_exit(app) {
+                    api.prevent_exit();
+                }
+            }
+        },
         RunEvent::Exit => {
             macos_swipe::uninstall();
             let shared = app.state::<Shared>();
+            shared.core.runtime.server().stop_all_bridges();
             shared.core.runtime.server().stop_all_sync();
             shared
                 .core

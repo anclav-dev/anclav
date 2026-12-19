@@ -91,3 +91,149 @@ fn an_event_reads_back_as_written() {
     );
     assert_eq!(serde_json::from_str::<MachineEvent>(&text).unwrap(), e);
 }
+
+#[test]
+fn tool_ran_event_round_trips_and_backs_tool_runs_newest_first() {
+    let args = vec!["-scheme".into(), "My Shop".into(), "build".into()];
+    let mut events = Vec::new();
+    let denied = MachineEvent::tool_ran(ToolRunRecord {
+        tool_name: "Simulator",
+        project: "web-shop",
+        args: &["boot".into(), "iPhone 16".into()],
+        duration_ms: None,
+        result: ToolRunResult::Denied,
+        allowed_by: None,
+    });
+    let ran = MachineEvent::tool_ran(ToolRunRecord {
+        tool_name: "xcodebuild",
+        project: "web-shop",
+        args: &args,
+        duration_ms: Some(48_200),
+        result: ToolRunResult::Succeeded,
+        allowed_by: Some(AllowedBy::Always),
+    });
+
+    keep(&mut events, MachineEvent::new(EventKind::Started), 100);
+    keep(&mut events, denied, 200);
+    keep(&mut events, ran, 300);
+
+    let json = serde_json::to_string(&events[2]).unwrap();
+    assert!(json.contains(r#""kind":"tool_ran""#), "{json}");
+    let decoded: MachineEvent = serde_json::from_str(&json).unwrap();
+    assert_eq!(decoded, events[2]);
+
+    let runs = tool_runs_from_events(&events);
+    assert_eq!(runs.len(), 2);
+    assert_eq!(runs[0].tool_name, "xcodebuild");
+    assert_eq!(runs[0].project, "web-shop");
+    assert_eq!(runs[0].args, args);
+    assert_eq!(runs[0].at, 300);
+    assert_eq!(runs[0].duration_ms, Some(48_200));
+    assert_eq!(runs[0].result, ToolRunResult::Succeeded);
+    assert_eq!(runs[0].allowed_by, Some(AllowedBy::Always));
+
+    assert_eq!(runs[1].tool_name, "Simulator");
+    assert_eq!(runs[1].args, vec!["boot", "iPhone 16"]);
+    assert_eq!(runs[1].at, 200);
+    assert_eq!(runs[1].duration_ms, None);
+    assert_eq!(runs[1].result, ToolRunResult::Denied);
+    assert_eq!(runs[1].allowed_by, None);
+}
+
+#[test]
+fn tool_ran_redacts_secrets_and_enforces_bounds() {
+    let secret_args = vec![
+        "--password=hunter2".into(),
+        "--token".into(),
+        "shortsecret".into(),
+        "Authorization:".into(),
+        "Bearer".into(),
+        "abcDEF123ghi456".into(),
+        "sk-ant-api03-AbCdEf0123456789xyz".into(),
+        "line1\nline2".into(),
+        "-p".into(),
+        "anclav-domain".into(),
+    ];
+    let event = MachineEvent::tool_ran(ToolRunRecord {
+        tool_name: "cargo",
+        project: "anclav",
+        args: &secret_args,
+        duration_ms: Some(1_250),
+        result: ToolRunResult::Failed,
+        allowed_by: Some(AllowedBy::Once),
+    });
+    let stored = serde_json::to_string(&event).unwrap();
+    for secret in ["hunter2", "shortsecret", "abcDEF123", "sk-ant"] {
+        assert!(!stored.contains(secret), "{secret} leaked in {stored}");
+    }
+    let run = event.to_tool_run("r1".into()).unwrap();
+    assert_eq!(run.args[0], "--password=…");
+    assert_eq!(run.args[1], "--token");
+    assert_eq!(run.args[2], "…");
+    assert_eq!(run.args[3], "Authorization:");
+    assert_eq!(run.args[4], "Bearer");
+    assert_eq!(run.args[5], "…");
+    assert_eq!(run.args[6], "…");
+    assert_eq!(
+        run.args[7], "line1 line2",
+        "newlines inside an arg never split into fake args"
+    );
+    assert_eq!(run.args[8], "-p");
+    assert_eq!(run.args[9], "anclav-domain");
+
+    // Long args respect FACT_MAX on facts["args"] and DETAIL_MAX on detail.
+    let huge_args: Vec<String> = (0..100).map(|i| format!("arg-{i}-{}", "z".repeat(300))).collect();
+    let bounded = MachineEvent::tool_ran(ToolRunRecord {
+        tool_name: "clang",
+        project: "big",
+        args: &huge_args,
+        duration_ms: Some(500),
+        result: ToolRunResult::TimedOut,
+        allowed_by: Some(AllowedBy::Session),
+    });
+    assert!(bounded.fact_of(TOOL_FACT_ARGS).unwrap().chars().count() <= FACT_MAX + 1);
+    let detail = bounded.detail.as_ref().unwrap();
+    assert!(detail.chars().count() <= DETAIL_MAX);
+    assert!(detail.ends_with('…'));
+    let run = bounded.to_tool_run("r2".into()).unwrap();
+    assert_eq!(run.result, ToolRunResult::TimedOut);
+    assert!(run.args.len() <= TOOL_ARGS_MAX + 1);
+    assert!(run.args.iter().all(|a| a.chars().count() <= TOOL_ARG_MAX + 1));
+}
+
+#[test]
+fn tool_ran_redacts_prefixed_headers_and_single_dash_secret_flags() {
+    let args = vec![
+        "-H".into(),
+        "X-Api-Key: shortsecret".into(),
+        "GITHUB_TOKEN: shortsecret".into(),
+        "-token".into(),
+        "shortsecret".into(),
+        "-password".into(),
+        "hunter2".into(),
+        "-p".into(),
+        "anclav-domain".into(),
+    ];
+    let event = MachineEvent::tool_ran(ToolRunRecord {
+        tool_name: "curl",
+        project: "web-shop",
+        args: &args,
+        duration_ms: Some(420),
+        result: ToolRunResult::Succeeded,
+        allowed_by: Some(AllowedBy::Once),
+    });
+    let stored = serde_json::to_string(&event).unwrap();
+    for secret in ["shortsecret", "hunter2"] {
+        assert!(!stored.contains(secret), "{secret} leaked in {stored}");
+    }
+    let run = event.to_tool_run("r3".into()).unwrap();
+    assert_eq!(run.args[0], "-H");
+    assert_eq!(run.args[1], "X-Api-Key: …");
+    assert_eq!(run.args[2], "GITHUB_TOKEN: …");
+    assert_eq!(run.args[3], "-token");
+    assert_eq!(run.args[4], "…");
+    assert_eq!(run.args[5], "-password");
+    assert_eq!(run.args[6], "…");
+    assert_eq!(run.args[7], "-p");
+    assert_eq!(run.args[8], "anclav-domain");
+}

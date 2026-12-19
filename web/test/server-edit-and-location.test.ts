@@ -272,7 +272,7 @@ describe('NewProfileDialog always-visible LocationField', () => {
       image: null,
       oldImages: { count: 0, bytes: 0, removeOnImport: true },
       idle: { stop: true, stopMinutes: 30, giveBackMemory: true, browserSleep: true, browserSleepMinutes: 10, tabDiscard: true, tabDiscardMinutes: 15, batteryShorterIdle: true, batteryStopMinutes: 10, lowBatteryStopPercent: 0 },
-      updateHarnesses: true, menuBarIcon: true,
+      updateHarnesses: true, menuBarIcon: true, toolAskAlert: 'notify',
       ssh: { writeConfig: false, configPath: '~/.ssh/config', includeLine: '' },
       privacy: { keepDays: 7, usedMib: 0, fileMib: 5, stripUploadMetadata: false },
       about: { version: '0.1.0', build: 'test' },

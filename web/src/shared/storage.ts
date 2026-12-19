@@ -98,6 +98,12 @@ export const STORAGE_KEYS = {
   processChartsHidden: local('anclav.processes.chartsHidden'),
   /** Profile home page 3-card metrics block collapsed (`1` | `0`, default expanded). */
   profileMetricsCollapsed: local('anclav.profile.metrics.collapsed'),
+  /** Profile home page Browser block collapsed (`1` | `0`, default expanded). */
+  profileBrowserCollapsed: local('anclav.profile.browser.collapsed'),
+  /** Profile home page Projects block collapsed (`1` | `0`, default expanded). */
+  profileProjectsCollapsed: local('anclav.profile.projects.collapsed'),
+  /** Profile home page Connected modules block collapsed (`1` | `0`, default expanded). */
+  profileModulesCollapsed: local('anclav.profile.modules.collapsed'),
   /** Profile ids whose current automatic-stop notice was dismissed (`shared/stop-notice-store.ts`). */
   dismissedStopNotices: local('anclav.profile.stopNotice.dismissed'),
 

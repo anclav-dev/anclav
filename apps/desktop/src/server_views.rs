@@ -1,6 +1,6 @@
 //! Wire shapes and error mappings for Settings → Servers (`servers.rs`).
 
-use anclav_app::{AppError, DiscoveredSshHost, ProfileStore, ServerParts};
+use anclav_app::{AppError, DiscoveredSshHost, ProfileStore};
 use anclav_domain::{
     KeySetupError, PartSkew, PartVersion, Profile, Server, ServerError, ServerHealth, ServerHop, ServerKey,
     ServerMode, ServerProblem, SshRefusal, part_skew,
@@ -195,7 +195,7 @@ pub fn view(s: &Server) -> ServerView {
 
 /// The version `carried` (the server part this app has for the server's
 /// architecture) when the part on the server is older: «Update to …».
-pub(super) fn part_update(
+pub(crate) fn part_update(
     s: &Server,
     carried: impl FnOnce(anclav_domain::Arch) -> Option<PartVersion>,
 ) -> Option<String> {
@@ -205,6 +205,15 @@ pub(super) fn part_update(
     let installed = facts.part.as_ref()?;
     let carried = carried(s.arch.or_else(|| facts.arch())?)?;
     (part_skew(installed, &carried) == PartSkew::Older).then(|| carried.to_string())
+}
+
+/// Whether `s` can take a first install or an in-place part update (matching
+/// `ServersService::install`, which allows low-disk updates that still fit).
+pub(crate) fn can_install_or_update(s: &Server, part_bytes: Option<u64>) -> bool {
+    let ServerHealth::Checked { facts } = &s.health else {
+        return false;
+    };
+    facts.installable() || part_bytes.is_some_and(|bytes| facts.updatable(bytes))
 }
 
 /// The view with its pinned host key and hosted profiles.
@@ -228,7 +237,14 @@ pub(super) fn view_keyed_with_profiles(
     );
     v.host_key = pinned.map(|k| format!("{} {}", k.kind, k.fingerprint));
     let parts = anclav_remote::LocalParts::new(crate::servers::parts_dir());
-    v.part_update = part_update(s, |arch| parts.version(arch).ok().flatten());
+    let server_arch = s.arch.or_else(|| match &s.health {
+        ServerHealth::Checked { facts } => facts.arch(),
+        _ => None,
+    });
+    let carried = server_arch.and_then(|arch| parts.version_and_size(arch).ok().flatten());
+    let carried_size = carried.as_ref().and_then(|(_, size)| *size);
+    v.part_update = part_update(s, |_| carried.map(|(ver, _)| ver));
+    v.installable = can_install_or_update(s, carried_size);
     let hosted_profiles: Vec<&Profile> = profiles
         .iter()
         .filter(|p| p.location.server() == Some(&s.id))

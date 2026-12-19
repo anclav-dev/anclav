@@ -4,13 +4,12 @@
 //! keys, proxy credentials, home directory usernames, and public IPv4/IPv6
 //! addresses while preserving RFC1918/loopback addresses and version numbers.
 
+#[path = "diagnostics_redact_blocks.rs"]
+mod blocks;
 #[path = "diagnostics_redact_ip.rs"]
 mod ip;
 
 const REDACTED: &str = "<redacted>";
-
-/// Header prefixes whose entire remainder on the line holds secret material.
-const LINE_SECRET_HEADERS: &[&str] = &["set-cookie:", "cookie:", "authorization:", "proxy-authorization:"];
 
 /// Key names (normalized lowercase, `-` mapped to `_`) whose values are
 /// secrets in `key=value`, `key: value`, or JSON `"key": "value"` pairs.
@@ -22,37 +21,24 @@ const SECRET_KEYS: &[&str] = &[
     "pwd",
     "secret",
     "token",
+    "key",
     "apikey",
-    "api_key",
     "authorization",
     "cookie",
     "credential",
     "credentials",
     "privatekey",
-    "private_key",
     "presharedkey",
-    "preshared_key",
-    "signing_key",
-    "encryption_key",
-    "ssh_key",
     "totp",
     "totpsecret",
-    "totp_secret",
-    "access_token",
-    "refresh_token",
-    "auth_token",
-    "client_secret",
     "session_id",
     "sessionid",
-    "secret_key",
-    "master_key",
-    "disk_key",
-    "auth_key",
 ];
 
 /// Standalone token prefixes (lowercase) that always identify API keys or tokens.
 /// AWS `akia`/`asia` and standalone JWT `eyj` are validated in `ip::is_prefixed_secret`.
 const KEY_PREFIXES: &[&str] = &[
+    "anclav-proxy-",
     "sk-ant-",
     "sk-",
     "sk_",
@@ -87,11 +73,12 @@ const VAL_DELIMS: &[char] = &[',', ';', '#', '"', '\'', '{', '}', '(', ')', '[',
 
 const MIN_PREFIX_KEY_LEN: usize = 12;
 
-/// Redacts all sensitive values from `text` line by line.
+/// Redacts multi-line PEM private key blocks and all sensitive line values.
 #[must_use]
 pub fn sanitize(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for chunk in text.split_inclusive('\n') {
+    let stripped = blocks::strip_pem_private_keys(text);
+    let mut out = String::with_capacity(stripped.len());
+    for chunk in stripped.split_inclusive('\n') {
         let (line, nl) = chunk.strip_suffix('\n').map_or((chunk, ""), |l| (l, "\n"));
         out.push_str(&sanitize_line(line));
         out.push_str(nl);
@@ -114,118 +101,15 @@ fn sanitize_line(line: &str) -> String {
     if let Some(at) = line.find(HOST_BUILD_MARK) {
         return format!("{}{HOST_BUILD_LEFT_OUT}", &line[..at]);
     }
-    let step = redact_line_headers(line);
+    let step = blocks::redact_line_headers(line);
     // Before anything else reads the line by its punctuation: a password may hold any.
     let step = ip::redact_url_creds(&step);
     let step = ip::redact_home_paths(&step);
-    let step = redact_json_secrets(&step);
+    let step = blocks::redact_json_secrets(&step);
     let step = redact_kv_and_tokens(&step);
     let step = ip::redact_prefixed_tokens(&step, KEY_PREFIXES, MIN_PREFIX_KEY_LEN);
     let step = ip::redact_public_ipv6(&step);
     ip::redact_public_ipv4(&step)
-}
-
-fn redact_line_headers(line: &str) -> String {
-    let lower = line.to_ascii_lowercase();
-    for header in LINE_SECRET_HEADERS {
-        if let Some(pos) = find_boundary(&lower, header) {
-            let value_start = pos + header.len();
-            let prefix = &line[..value_start];
-            let rest = line[value_start..].trim_start();
-            if (*header == "authorization:" || *header == "proxy-authorization:")
-                && let Some(scheme) = rest
-                    .split_whitespace()
-                    .next()
-                    .filter(|s| s.eq_ignore_ascii_case("bearer") || s.eq_ignore_ascii_case("basic"))
-            {
-                return format!("{prefix} {scheme} {REDACTED}");
-            }
-            return format!("{prefix} {REDACTED}");
-        }
-    }
-    line.to_owned()
-}
-
-fn find_boundary(haystack: &str, needle: &str) -> Option<usize> {
-    let mut offset = 0;
-    while let Some(rel) = haystack[offset..].find(needle) {
-        let pos = offset + rel;
-        let boundary_ok = pos == 0
-            || haystack[..pos]
-                .chars()
-                .next_back()
-                .is_some_and(|c| !c.is_ascii_alphanumeric() && c != '_' && c != '-');
-        if boundary_ok {
-            return Some(pos);
-        }
-        offset = pos + 1;
-    }
-    None
-}
-
-fn redact_json_secrets(line: &str) -> String {
-    let mut out = String::with_capacity(line.len());
-    let bytes = line.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'"'
-            && let Some(key_end) = find_unescaped_quote(line, i + 1)
-        {
-            let key = &line[i + 1..key_end];
-            if is_secret_key(key)
-                && let Some((colon_pos, val_start, val_end)) = json_string_value(line, key_end + 1)
-            {
-                out.push_str(&line[i..=colon_pos]);
-                out.push_str(&line[colon_pos + 1..val_start]);
-                out.push('"');
-                out.push_str(REDACTED);
-                out.push('"');
-                i = val_end + 1;
-                continue;
-            }
-        }
-        let ch = line[i..].chars().next().unwrap_or(' ');
-        out.push(ch);
-        i += ch.len_utf8();
-    }
-    out
-}
-
-fn find_unescaped_quote(s: &str, start: usize) -> Option<usize> {
-    let bytes = s.as_bytes();
-    let mut i = start;
-    while i < bytes.len() {
-        if bytes[i] == b'\\' {
-            i += 2;
-            continue;
-        }
-        if bytes[i] == b'"' {
-            return Some(i);
-        }
-        i += 1;
-    }
-    None
-}
-
-fn json_string_value(s: &str, after_key: usize) -> Option<(usize, usize, usize)> {
-    let bytes = s.as_bytes();
-    let mut j = after_key;
-    while j < bytes.len() && bytes[j].is_ascii_whitespace() {
-        j += 1;
-    }
-    if j >= bytes.len() || bytes[j] != b':' {
-        return None;
-    }
-    let colon = j;
-    j += 1;
-    while j < bytes.len() && bytes[j].is_ascii_whitespace() {
-        j += 1;
-    }
-    if j >= bytes.len() || bytes[j] != b'"' {
-        return None;
-    }
-    let end = find_unescaped_quote(s, j + 1)?;
-    Some((colon, j, end))
 }
 
 fn is_auth_scheme_word(word: &str) -> bool {
@@ -250,29 +134,25 @@ fn redact_kv_and_tokens(line: &str) -> String {
         if expect_eq_then_hide {
             expect_eq_then_hide = false;
             if word == "=" || word == ":" {
-                out.push_str(word);
-                out.push_str(space);
+                out.push_str(chunk);
                 hide_next = true;
                 continue;
             }
         }
         if hide_next && !word.is_empty() {
             if is_auth_scheme_word(word) {
-                out.push_str(word);
-                out.push_str(space);
+                out.push_str(chunk);
                 continue;
             }
-            let trailing = trailing_punct(word);
             out.push_str(REDACTED);
-            out.push_str(trailing);
+            out.push_str(trailing_punct(word));
             out.push_str(space);
             hide_next = false;
             continue;
         }
         hide_next = false;
         if is_auth_scheme_word(word) {
-            out.push_str(word);
-            out.push_str(space);
+            out.push_str(chunk);
             hide_next = true;
             continue;
         }
@@ -280,16 +160,14 @@ fn redact_kv_and_tokens(line: &str) -> String {
             && is_secret_key(trailing_assign_key(stem))
         {
             out.push_str(&redact_single_word(stem));
-            out.push_str(&word[stem.len()..]);
-            out.push_str(space);
+            out.push_str(&chunk[stem.len()..]);
             hide_next = true;
             continue;
         }
         let lower = word.to_ascii_lowercase();
         let bare = lower.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '_' && c != '-');
         if !lower.contains(['=', ':']) && is_secret_key(bare) && lower == bare {
-            out.push_str(word);
-            out.push_str(space);
+            out.push_str(chunk);
             expect_eq_then_hide = true;
             continue;
         }
@@ -307,7 +185,9 @@ fn redact_single_word(word: &str) -> String {
             return piece;
         }
     }
-    let core = word.trim_matches(['"', '\'', '(', ')', '[', ']', ',', ';', '`', '.']);
+    let core = word
+        .trim_matches(['"', '\'', '(', ')', '[', ']', ',', ';', '`', '.'])
+        .trim_end_matches([':', '/']);
     if has_secret_prefix(core) {
         return word.replacen(core, REDACTED, 1);
     }
@@ -321,29 +201,23 @@ fn trailing_assign_key(seg: &str) -> &str {
 }
 
 fn assignment_value_span(after: &str) -> (usize, Option<char>) {
-    let quote = match after.as_bytes().first() {
-        Some(b'"') => Some('"'),
-        Some(b'\'') => Some('\''),
-        _ => None,
+    let Some(q) = after.chars().next().filter(|&c| c == '"' || c == '\'') else {
+        return (after.find(VAL_DELIMS).unwrap_or(after.len()), None);
     };
-    if let Some(q) = quote {
-        let closed = if q == '"' {
-            find_unescaped_quote(after, 1).map(|i| i + 1)
-        } else {
-            after[1..].find('\'').map(|i| i + 2)
-        };
-        let end = closed.unwrap_or_else(|| after[1..].find(VAL_DELIMS).map_or(after.len(), |i| i + 1));
-        return (end, Some(q));
-    }
-    (after.find(VAL_DELIMS).unwrap_or(after.len()), None)
+    let closed = if q == '"' {
+        blocks::find_unescaped_quote(after, 1).map(|i| i + 1)
+    } else {
+        after[1..].find('\'').map(|i| i + 2)
+    };
+    let end = closed.unwrap_or_else(|| after[1..].find(VAL_DELIMS).map_or(after.len(), |i| i + 1));
+    (end, Some(q))
 }
 
 /// Redacts compound `key=val`, `key:val`, query/fragment pairs, JSON numeric
 /// secrets (`{"id":1,"totp":482910}`), nested `env:api_key=val`, or `ANY=sk-...`.
 fn redact_assignment_piece(piece: &str) -> String {
     let mut out = String::with_capacity(piece.len());
-    let mut emitted = 0;
-    let mut scan = 0;
+    let (mut emitted, mut scan) = (0, 0);
     while let Some(rel) = piece[scan..].find(['=', ':']) {
         let sep = scan + rel;
         let key = trailing_assign_key(&piece[scan..sep]);
@@ -357,15 +231,15 @@ fn redact_assignment_piece(piece: &str) -> String {
         if !val_core.is_empty() && val_core != REDACTED && (is_secret_key(key) || has_secret_prefix(val_core))
         {
             out.push_str(&piece[emitted..=sep]);
-            match quote {
-                Some(q) => {
-                    out.push(q);
-                    out.push_str(REDACTED);
-                    if val.len() >= 2 && val.ends_with(q) {
-                        out.push(q);
-                    }
-                }
-                None => out.push_str(REDACTED),
+            if let Some(q) = quote {
+                out.push(q);
+            }
+            out.push_str(REDACTED);
+            if let Some(q) = quote
+                && val.len() >= 2
+                && val.ends_with(q)
+            {
+                out.push(q);
             }
             emitted = sep + 1 + val_end_rel;
             scan = emitted;
@@ -397,3 +271,7 @@ fn trailing_punct(s: &str) -> &str {
 #[cfg(test)]
 #[path = "diagnostics_redact_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "diagnostics_redact_pem_tests.rs"]
+mod pem_and_query_tests;

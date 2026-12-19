@@ -36,6 +36,7 @@ export const esTabs: Record<string, string> = {
   'anclav is open source. A GitHub star helps other developers find it.':
     'anclav es open source. Una estrella en GitHub ayuda a que otros desarrolladores lo encuentren.',
   'Star on GitHub': 'Dar estrella en GitHub',
+  "Don't show again": 'No volver a mostrar',
   'Internet exit': 'Salida a internet',
   'Open network settings': 'Abrir los ajustes de red',
   'Open system settings': 'Abrir los ajustes del sistema',

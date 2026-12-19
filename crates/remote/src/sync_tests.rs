@@ -107,6 +107,7 @@ fn statuses_are_capped_while_report_keeps_all_paths_and_observer_dedups_without_
                 wake: tx,
                 done: done_rx,
                 run_id: 1,
+                cycle: Arc::new(super::SyncCycle::default()),
             },
         );
     }
@@ -256,6 +257,7 @@ fn replacing_project_awaits_superseded_thread_exit_before_spawning_replacement()
                 wake: wake_tx,
                 done: done_rx,
                 run_id: 1,
+                cycle: Arc::new(super::SyncCycle::default()),
             },
         );
     }

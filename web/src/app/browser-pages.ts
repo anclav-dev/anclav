@@ -8,18 +8,12 @@ import { useEffect } from 'react'
 import { api, errorMessage, type ProfileDetail } from '~/shared/api'
 import { onProfileBrowserPage, onProfileBrowserWindow } from '~/shared/browser-pages'
 import { showFailure } from '~/shared/failure-toast'
-import { profileSummary } from '~/shared/profiles-store'
 
 import { workspaces } from './workspace-mode-store'
 
 export function useBrowserPages(openProfile: (id: string) => void) {
   useEffect(() => {
     const stopEmbedded = onProfileBrowserPage((id, url) => {
-      const summary = profileSummary(id)
-      if (summary && summary.browserCap !== 'ready') {
-        api.browserShow(id, url).catch((e: unknown) => showFailure(errorMessage(e), e))
-        return
-      }
       openProfile(id)
       workspaces.openBrowser(id, url)
     })

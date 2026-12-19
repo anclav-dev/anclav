@@ -5,6 +5,9 @@
 //! chosen exit (zero fallback to direct host internet), and never expose raw
 //! API keys to the UI.
 
+use std::os::unix::fs::DirBuilderExt as _;
+use std::path::{Path, PathBuf};
+
 use anclav_app::{
     IpReputationKeys, IpReputationKeysStatus, IpReputationProvider, load_reputation_keys,
     reputation_keys_status, resolve_profile_ip_quality_route, resolve_saved_proxy_ip_quality_route,
@@ -15,6 +18,7 @@ use anclav_reach::{
     GeoConsistency, IpQualityError, IpQualityFlags, IpQualityReport, IpQualityVerdict, NetworkType,
     ProviderId, ProviderObservation, ProviderStatus, ReputationApiKeys, check_ip_quality,
 };
+use rand::Rng as _;
 use serde::Serialize;
 use tauri::AppHandle;
 
@@ -215,6 +219,41 @@ fn to_net_keys(keys: IpReputationKeys) -> ReputationApiKeys {
     }
 }
 
+/// Ephemeral `0o700` directory for one IP-quality check, removed on drop so
+/// separate profiles never share persistent Tor state or entry guards.
+struct EphemeralTorDir(PathBuf);
+
+impl EphemeralTorDir {
+    fn create() -> std::io::Result<Self> {
+        let base = std::env::temp_dir();
+        for _ in 0..16 {
+            let path = base.join(format!(
+                "anclav-tor-reputation-{:032x}",
+                rand::rng().random::<u128>()
+            ));
+            match std::fs::DirBuilder::new().mode(0o700).create(&path) {
+                Ok(()) => return Ok(Self(path)),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(e) => return Err(e),
+            }
+        }
+        Err(std::io::Error::new(
+            std::io::ErrorKind::AlreadyExists,
+            "failed to allocate unique ephemeral Tor directory",
+        ))
+    }
+
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for EphemeralTorDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 fn map_error(err: IpQualityError) -> CommandError {
     match err {
         IpQualityError::NoExit => CommandError::new(Code::NoExit),
@@ -246,8 +285,9 @@ pub async fn check_profile_ip_quality(app: AppHandle, id: String) -> CommandResu
             &*shared.core.vault,
         )?;
         let keys = to_net_keys(load_reputation_keys(&*shared.core.vault)?);
-        let tor_dir = shared.core.layout.home().join("cache/tor-reputation");
-        let report = check_ip_quality(&entry, &exit, &tor_dir, &keys).map_err(map_error)?;
+        let tor_dir = EphemeralTorDir::create()
+            .map_err(|e| CommandError::failed(format!("create temporary Tor directory: {e}")))?;
+        let report = check_ip_quality(&entry, &exit, tor_dir.path(), &keys).map_err(map_error)?;
         Ok(report_view(&report))
     })
     .await
@@ -270,8 +310,9 @@ pub async fn check_saved_proxy_ip_quality(
             &*shared.core.vault,
         )?;
         let keys = to_net_keys(load_reputation_keys(&*shared.core.vault)?);
-        let tor_dir = shared.core.layout.home().join("cache/tor-reputation");
-        let report = check_ip_quality(&entry, &exit, &tor_dir, &keys).map_err(map_error)?;
+        let tor_dir = EphemeralTorDir::create()
+            .map_err(|e| CommandError::failed(format!("create temporary Tor directory: {e}")))?;
+        let report = check_ip_quality(&entry, &exit, tor_dir.path(), &keys).map_err(map_error)?;
         Ok(report_view(&report))
     })
     .await
@@ -300,4 +341,23 @@ pub async fn set_ip_quality_key(
         Ok(status.into())
     })
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    use super::EphemeralTorDir;
+
+    #[test]
+    fn ephemeral_tor_dir_is_unique_0700_and_removed_on_drop() {
+        let a = EphemeralTorDir::create().unwrap();
+        let b = EphemeralTorDir::create().unwrap();
+        assert_ne!(a.path(), b.path());
+        let mode = std::fs::metadata(a.path()).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o700);
+        let path = a.path().to_path_buf();
+        drop(a);
+        assert!(!path.exists());
+    }
 }

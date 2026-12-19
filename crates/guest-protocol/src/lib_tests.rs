@@ -26,7 +26,7 @@ fn messages_round_trip_as_lines() {
         secrets: vec![],
         endpoints: vec![],
         authority: None,
-        host_build: false,
+        computer_tools: vec![],
         codex_no_telemetry: false,
         accounts: BootAccounts::default(),
         browser_tabs: false,
@@ -49,7 +49,7 @@ fn invalid_values_fail_while_decoding() {
         secrets: vec![],
         endpoints: vec![],
         authority: None,
-        host_build: false,
+        computer_tools: vec![],
         codex_no_telemetry: false,
         accounts: BootAccounts::default(),
         browser_tabs: false,
@@ -182,7 +182,7 @@ fn a_browsers_cookies_fit_a_line_and_an_open_from_before_prefs_reads() {
 
 #[test]
 fn browser_addon_messages_and_protocol_version_round_trip() {
-    assert_eq!(PROTOCOL_VERSION, 12);
+    assert_eq!(PROTOCOL_VERSION, 13);
     let id = anclav_domain::AddonId::try_from("dark-reader").unwrap();
     let begin = HostMessage::BrowserAddonInstall {
         request: 7,
@@ -319,7 +319,7 @@ fn tabs_go_only_to_a_host_that_takes_them() {
         secrets: vec![],
         endpoints: vec![],
         authority: None,
-        host_build: false,
+        computer_tools: vec![],
         codex_no_telemetry: false,
         accounts: BootAccounts::default(),
         browser_tabs: true,
@@ -365,5 +365,35 @@ fn a_processes_watch_names_its_views_and_one_from_before_still_reads() {
             watch: false,
             details: vec![]
         }
+    );
+}
+
+#[test]
+fn computer_tools_configure_and_live_update_round_trip() {
+    let configure = HostMessage::Configure {
+        mode: BootMode::Run,
+        device: device(),
+        network: GuestAddressing::QEMU_USER,
+        environment: vec![],
+        secrets: vec![],
+        endpoints: vec![],
+        authority: None,
+        computer_tools: vec!["xcodebuild".into(), "swift".into()],
+        codex_no_telemetry: false,
+        accounts: BootAccounts::default(),
+        browser_tabs: false,
+    };
+    let json = serde_json::to_string(&configure).unwrap();
+    assert!(json.contains(r#""computer_tools":["xcodebuild","swift"]"#));
+    assert_eq!(serde_json::from_str::<HostMessage>(&json).unwrap(), configure);
+
+    let live = HostMessage::ComputerTools {
+        tools: vec!["blender".into()],
+    };
+    let mut buf = Vec::new();
+    send(&mut buf, &live).unwrap();
+    assert_eq!(
+        recv::<HostMessage>(&mut BufReader::new(buf.as_slice())).unwrap(),
+        live
     );
 }

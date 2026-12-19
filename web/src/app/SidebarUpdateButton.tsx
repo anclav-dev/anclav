@@ -66,8 +66,8 @@ function DownloadingRow({
         className="h-0.5 w-full overflow-hidden rounded-xs bg-sidebar-border"
       >
         <div
-          className="h-full bg-foreground transition-[width] duration-150 ease-out motion-reduce:transition-none"
-          style={{ width: `${pct}%` }}
+          className="h-full w-full origin-left bg-foreground transition-transform duration-popup ease-out motion-reduce:transition-none"
+          style={{ transform: `scaleX(${pct / 100})` }}
         />
       </div>
     </div>

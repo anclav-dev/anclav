@@ -4,23 +4,63 @@
 #[path = "server_views.rs"]
 mod server_views;
 
+use std::collections::HashSet;
+use std::sync::{LazyLock, Mutex, PoisonError};
+
 use anclav_app::{InstallStep, KeyChoice, NewServer, ProfileStore, UpdateServer};
 use anclav_domain::{Exit, ServerId};
 use rand::rng;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter};
 
-use crate::error::{CommandError, CommandResult};
+use crate::error::{Code, CommandError, CommandResult};
 use crate::off_main;
 use crate::server_route::{Picked, picked_route};
 use crate::servers_wg::RouteInput;
 
 pub use server_views::{DiscoveredSshHostView, ServerView, command_error};
+pub(crate) use server_views::{can_install_or_update, part_update, view, view_keyed};
 use server_views::{discovered_view, view_keyed_with_profiles};
-pub(crate) use server_views::{view, view_keyed};
 
 /// Where a server part's install is, for the page.
 const INSTALL_EVENT: &str = "server-install";
+
+/// Servers whose remote part is currently being installed or auto-updated.
+static INSTALLING: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
+
+/// RAII guard releasing a server's in-flight install lock on drop.
+pub(crate) struct InstallGuard {
+    id: String,
+}
+
+impl Drop for InstallGuard {
+    fn drop(&mut self) {
+        INSTALLING
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&self.id);
+    }
+}
+
+/// Acquires an exclusive in-flight server-part install lock for `id`,
+/// returning `None` if an install or auto-update is already running for it.
+pub(crate) fn try_lock_install(id: &ServerId) -> Option<InstallGuard> {
+    let key = id.to_string();
+    let inserted = INSTALLING
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert(key.clone());
+    inserted.then_some(InstallGuard { id: key })
+}
+
+/// Returns `true` while the remote part is being installed or auto-updated on `id`.
+pub(crate) fn is_installing(id: &ServerId) -> bool {
+    let key = id.to_string();
+    INSTALLING
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .contains(&key)
+}
 
 /// The remote parts' folder: the bundle's `Contents/Resources/server-parts`,
 /// else (a development build) `build/remote` of the checkout, which `cargo
@@ -276,6 +316,7 @@ pub async fn install_server(app: AppHandle, id: String) -> CommandResult<ServerV
     off_main::run(app, move |app, shared| {
         shared.core.prepare_secrets();
         let server = server_id(&id)?;
+        let _install_lock = try_lock_install(&server).ok_or_else(|| CommandError::new(Code::Busy))?;
         let mut tell = |step: InstallStep| {
             let (step, sent, total) = match step {
                 InstallStep::Checking => ("checking", 0, 0),

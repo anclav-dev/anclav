@@ -45,6 +45,9 @@ const saved = {
 afterEach(() => {
   Object.assign(api, saved)
   removeStored(STORAGE_KEYS.profileMetricsCollapsed)
+  removeStored(STORAGE_KEYS.profileBrowserCollapsed)
+  removeStored(STORAGE_KEYS.profileProjectsCollapsed)
+  removeStored(STORAGE_KEYS.profileModulesCollapsed)
   window.location.hash = ''
 })
 
@@ -131,11 +134,20 @@ describe('composite page & workspace skeletons', () => {
     assert.ok(container.querySelector('[data-settings-nav-drag]'))
   })
 
-  it('omits the 3-col stat strip in ProfilePageSkeleton when metrics are remembered collapsed', () => {
+  it('omits each collapsed section body in ProfilePageSkeleton while keeping its header skeleton', () => {
     writeStored(STORAGE_KEYS.profileMetricsCollapsed, '1')
+    writeStored(STORAGE_KEYS.profileBrowserCollapsed, '1')
+    writeStored(STORAGE_KEYS.profileProjectsCollapsed, '1')
+    writeStored(STORAGE_KEYS.profileModulesCollapsed, '1')
     const { container } = renderUi(h(ProfilePageSkeleton))
     assert.ok(container.querySelector('[data-slot="profile-page-skeleton"]'))
+    assert.ok(container.querySelector('[data-skeleton-section="resources"]'))
+    assert.ok(container.querySelector('[data-skeleton-section="browser"]'))
+    assert.ok(container.querySelector('[data-skeleton-section="projects"]'))
+    assert.ok(container.querySelector('[data-skeleton-section="modules"]'))
     assert.equal(container.querySelector('[data-slot="stat-strip-skeleton"]'), null)
+    assert.equal(container.querySelector('[data-skeleton-body="browser"]'), null)
+    assert.equal(container.querySelector('[data-slot="settings-group-skeleton"]'), null)
   })
 
   it('renders ProfilePageSkeleton with 3-col stat strip while ProfilePage loads', () => {

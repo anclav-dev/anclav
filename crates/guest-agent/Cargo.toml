@@ -16,10 +16,9 @@ anclav-domain.workspace = true
 anclav-guest-protocol.workspace = true
 anclav-sync.workspace = true
 anclav-proc-detail.workspace = true
+anclav-accounts.workspace = true
 procfs-core.workspace = true
 anyhow.workspace = true
-# Pure-Rust base64url decoding for JWT claims (ADR 0010).
-base64 = { version = "=0.22.1", default-features = false, features = ["alloc"] }
 # The harnesses' own files read for the fields wanted only (ADR 0010).
 serde.workspace = true
 serde_json.workspace = true
@@ -28,6 +27,9 @@ rustix = { workspace = true, features = ["event", "fs"] }
 # Codex's and Kimi's `config.toml` edited in place, comments and order kept
 # (pure Rust; the same version the build already uses).
 toml_edit = { version = "=0.25.21", default-features = false, features = ["parse", "display"] }
+# Guest stdio MCP server for enabled computer tools (ADR 0038).
+rmcp = { workspace = true, features = ["server", "transport-io"] }
+tokio = { version = "1", features = ["rt", "io-util", "sync", "time"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 vsock = "0.5"

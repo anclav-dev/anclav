@@ -235,3 +235,25 @@ fn a_swap_off_cut_short_before_its_files_were_wiped_is_told() {
         .unwrap();
     assert_eq!(String::from_utf8_lossy(&filled_out.stdout).trim(), "swap=wipe");
 }
+
+#[test]
+fn disk_used_and_total_bytes_are_parsed_and_backwards_compatible() {
+    let with_disk = ServerFacts::parse(&format!("{GOOD}total_kib=83886080\nused_kib=20971520\n"));
+    assert_eq!(with_disk.total_bytes, Some(83_886_080 * 1024));
+    assert_eq!(with_disk.used_bytes, Some(20_971_520 * 1024));
+    assert_eq!(with_disk.free_bytes, Some(104_857_600 * 1024));
+
+    // Legacy probes and saved JSON without used_bytes/total_bytes deserialize cleanly.
+    let legacy = ServerFacts::parse(GOOD);
+    assert_eq!(legacy.used_bytes, None);
+    assert_eq!(legacy.total_bytes, None);
+    let json = serde_json::to_string(&legacy).unwrap();
+    assert!(!json.contains("used_bytes"));
+    assert!(!json.contains("total_bytes"));
+    let roundtrip: ServerFacts = serde_json::from_str(&json).unwrap();
+    assert_eq!(roundtrip.used_bytes, None);
+    assert_eq!(roundtrip.total_bytes, None);
+    assert!(PROBE.contains("total_kib="));
+    assert!(PROBE.contains("used_kib="));
+    assert!(PROBE.contains("free_kib="));
+}

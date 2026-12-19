@@ -9,7 +9,10 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::computer_tools::{ToolRun, ToolRunResult};
+use crate::event_text::is_secret_name;
 pub use crate::event_text::{redact, redacted_shown};
+use crate::permission::AllowedBy;
 
 /// Events a profile keeps at most.
 pub const KEPT_EVENTS: usize = 1000;
@@ -20,6 +23,18 @@ const DAY_S: u64 = 24 * 60 * 60;
 const DETAIL_MAX: usize = 2000;
 /// Characters of a fact's value kept.
 const FACT_MAX: usize = 120;
+/// Maximum command arguments recorded for one [`EventKind::ToolRan`] event.
+const TOOL_ARGS_MAX: usize = 64;
+/// Maximum characters kept for one command argument in [`EventKind::ToolRan`].
+const TOOL_ARG_MAX: usize = 200;
+
+/// Fact keys for [`EventKind::ToolRan`] (ADR 0026 / ADR 0038).
+pub const TOOL_FACT_TOOL: &str = "tool";
+pub const TOOL_FACT_PROJECT: &str = "project";
+pub const TOOL_FACT_RESULT: &str = "result";
+pub const TOOL_FACT_DURATION_MS: &str = "duration_ms";
+pub const TOOL_FACT_ALLOWED_BY: &str = "allowed_by";
+pub const TOOL_FACT_ARGS: &str = "args";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -72,6 +87,9 @@ pub enum EventKind {
     ProfileExported,
     /// `disk`: `yes` or `no`; `secrets`: `yes` or `no`.
     ProfileImported,
+    /// `tool`, `project`, `result`; optional `duration_ms`, `allowed_by`, `args`
+    /// (full bounded redacted arguments in `detail`, one per line).
+    ToolRan,
 }
 
 impl EventKind {
@@ -135,6 +153,161 @@ impl MachineEvent {
     pub fn fact_of(&self, name: &str) -> Option<&str> {
         self.facts.get(name).map(String::as_str)
     }
+
+    /// Builds an [`EventKind::ToolRan`] event with redacted, bounded facts and
+    /// per-line argument detail so [`Self::to_tool_run`] recovers command
+    /// arguments without breaking `FACT_MAX` or leaking secrets.
+    pub fn tool_ran(record: ToolRunRecord<'_>) -> Self {
+        let mut event = Self::new(EventKind::ToolRan)
+            .fact(TOOL_FACT_TOOL, record.tool_name)
+            .fact(TOOL_FACT_PROJECT, record.project)
+            .fact(TOOL_FACT_RESULT, record.result.as_str());
+        if let Some(ms) = record.duration_ms {
+            event = event.fact(TOOL_FACT_DURATION_MS, ms.to_string());
+        }
+        if let Some(by) = record.allowed_by {
+            event = event.fact(TOOL_FACT_ALLOWED_BY, by.as_str());
+        }
+        let safe_args = redact_tool_args(record.args);
+        if !safe_args.is_empty() {
+            event = event.fact(TOOL_FACT_ARGS, safe_args.join(" "));
+            let detail = format_tool_args_detail(&safe_args, record.args.len() > TOOL_ARGS_MAX);
+            if !detail.is_empty() {
+                event.detail = Some(detail);
+            }
+        }
+        event
+    }
+
+    /// Projects an [`EventKind::ToolRan`] event into a [`ToolRun`] row for the
+    /// computer-tool runs journal. Returns `None` for other event kinds or
+    /// incomplete rows.
+    pub fn to_tool_run(&self, id: String) -> Option<ToolRun> {
+        if self.kind != EventKind::ToolRan {
+            return None;
+        }
+        let tool_name = self.fact_of(TOOL_FACT_TOOL)?.to_owned();
+        let project = self.fact_of(TOOL_FACT_PROJECT).unwrap_or_default().to_owned();
+        let result = ToolRunResult::parse(self.fact_of(TOOL_FACT_RESULT)?)?;
+        let duration_ms = self
+            .fact_of(TOOL_FACT_DURATION_MS)
+            .and_then(|s| s.parse::<u64>().ok());
+        let allowed_by = self.fact_of(TOOL_FACT_ALLOWED_BY).and_then(AllowedBy::parse);
+        let args = match self.detail.as_deref() {
+            Some(detail) if !detail.is_empty() => detail.split('\n').map(ToOwned::to_owned).collect(),
+            _ => self.fact_of(TOOL_FACT_ARGS).map_or_else(Vec::new, |s| {
+                s.split_whitespace().map(ToOwned::to_owned).collect()
+            }),
+        };
+        Some(ToolRun {
+            id,
+            tool_name,
+            project,
+            args,
+            at: self.at,
+            duration_ms,
+            result,
+            allowed_by,
+        })
+    }
+}
+
+/// Structured input for recording a computer-tool run as a [`MachineEvent`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ToolRunRecord<'a> {
+    pub tool_name: &'a str,
+    pub project: &'a str,
+    pub args: &'a [String],
+    pub duration_ms: Option<u64>,
+    pub result: ToolRunResult,
+    pub allowed_by: Option<AllowedBy>,
+}
+
+/// Extracts computer-tool run rows from a profile's ADR 0026 events, newest first.
+pub fn tool_runs_from_events(events: &[MachineEvent]) -> Vec<ToolRun> {
+    events
+        .iter()
+        .enumerate()
+        .rev()
+        .filter_map(|(idx, event)| event.to_tool_run(format!("run-{}-{idx}", event.at)))
+        .collect()
+}
+
+fn redact_tool_args(args: &[String]) -> Vec<String> {
+    let mut out = Vec::with_capacity(args.len().min(TOOL_ARGS_MAX));
+    let mut hide_next = false;
+    for arg in args.iter().take(TOOL_ARGS_MAX) {
+        let clean: String = arg
+            .chars()
+            .map(|c| if c.is_control() { ' ' } else { c })
+            .collect();
+        let trimmed = clean.trim();
+        let redacted = if hide_next {
+            let scheme = matches!(trimmed.to_ascii_lowercase().as_str(), "bearer" | "basic");
+            if scheme {
+                clean
+            } else {
+                hide_next = false;
+                String::from("…")
+            }
+        } else {
+            hide_next = is_secret_flag(trimmed) || ends_with_secret_label(trimmed);
+            redact(&clean)
+        };
+        out.push(cut(&redacted, TOOL_ARG_MAX));
+    }
+    out
+}
+
+fn is_secret_flag(arg: &str) -> bool {
+    let Some(rest) = arg.strip_prefix("--").or_else(|| arg.strip_prefix('-')) else {
+        return false;
+    };
+    if rest.contains('=') || rest.contains(':') {
+        return false;
+    }
+    is_secret_name(&rest.to_ascii_lowercase())
+}
+
+fn ends_with_secret_label(arg: &str) -> bool {
+    let lower = arg.to_ascii_lowercase();
+    if lower == "bearer" {
+        return true;
+    }
+    if !(lower.ends_with(':') || lower.ends_with('=')) {
+        return false;
+    }
+    let bare = lower.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '_' && c != '-');
+    is_secret_name(bare)
+}
+
+fn format_tool_args_detail(safe_args: &[String], overflow_count: bool) -> String {
+    let mut out = String::new();
+    let mut chars = 0usize;
+    let mut truncated = overflow_count;
+    let soft_cap = DETAIL_MAX.saturating_sub(2);
+    for (idx, arg) in safe_args.iter().enumerate() {
+        let arg_chars = arg.chars().count();
+        let sep = usize::from(idx > 0);
+        let needs_reserve = overflow_count || idx + 1 < safe_args.len();
+        let limit = if needs_reserve { soft_cap } else { DETAIL_MAX };
+        if chars + sep + arg_chars > limit {
+            truncated = true;
+            break;
+        }
+        if sep > 0 {
+            out.push('\n');
+        }
+        out.push_str(arg);
+        chars += sep + arg_chars;
+    }
+    if truncated {
+        if !out.is_empty() {
+            out.push('\n');
+        }
+        out.push('…');
+    }
+    out
 }
 
 fn cut(text: &str, max: usize) -> String {

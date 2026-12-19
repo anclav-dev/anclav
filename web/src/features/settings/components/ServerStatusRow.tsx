@@ -16,10 +16,11 @@ import { VisibleText } from '~/shared/ui/visible-text'
 import type { ServerInstall } from './use-server-install'
 import { serverStatus, serverToneHint } from './server-status'
 
-export function ServerStatusRow({ server, install, onAddKey }: {
+export function ServerStatusRow({ server, install, onAddKey, showUpdateAction = true }: {
   server: ServerView
   install: ServerInstall
   onAddKey: () => void
+  showUpdateAction?: boolean
 }) {
   const status = serverStatus(server)
   const installing = install.busy === 'install'
@@ -37,7 +38,7 @@ export function ServerStatusRow({ server, install, onAddKey }: {
         {t('Install')}
       </Button>
     </Hint>
-  ) : status.next === 'update' && server.partUpdate ? (
+  ) : showUpdateAction && status.next === 'update' && server.partUpdate ? (
     <Hint text={t('Put this app’s version of the part on the server')}>
       <Button size="xs" variant="outline" disabled={install.busy !== null} onClick={() => install.run('install')}>
         {installing ? <Spinner /> : <DownloadIcon aria-hidden />}
@@ -45,6 +46,9 @@ export function ServerStatusRow({ server, install, onAddKey }: {
       </Button>
     </Hint>
   ) : undefined
+  const detail = server.partUpdate
+    ? t('Server part {v} is available.', { v: server.partUpdate })
+    : status.detail ?? undefined
   return (
     <SettingsRow icon={<PlugIcon />}
       title={(
@@ -53,7 +57,7 @@ export function ServerStatusRow({ server, install, onAddKey }: {
           <VisibleText text={status.title} />
         </span>
       )}
-      description={install.progress ?? status.detail ?? undefined}
+      description={install.progress ?? detail}
       control={action} />
   )
 }

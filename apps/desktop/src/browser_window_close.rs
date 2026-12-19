@@ -194,7 +194,10 @@ pub fn hold_exit(app: &AppHandle) -> bool {
     }
     let app = app.clone();
     std::thread::spawn(move || {
-        app.state::<Shared>().browsers.wait_all_closed();
+        let _ = app
+            .state::<Shared>()
+            .browsers
+            .wait_all_closed_timeout(super::EXIT_CLOSE_TIMEOUT);
         app.exit(0);
     });
     true

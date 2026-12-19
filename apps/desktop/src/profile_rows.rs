@@ -111,7 +111,7 @@ impl DetailSnapshot {
             PublicExit::Saved { id } => core.proxies.load(id).ok().flatten(),
             _ => None,
         };
-        let booted = running
+        let booted = (running && !profile.is_direct_host())
             .then(|| {
                 core.profiles
                     .state(&profile.id)

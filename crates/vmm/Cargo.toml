@@ -18,6 +18,8 @@ anclav-net.workspace = true
 anclav-sync.workspace = true
 anclav-vmm-protocol.workspace = true
 anclav-guest-protocol.workspace = true
+anclav-host-build.workspace = true
+anclav-host-bridge.workspace = true
 anyhow.workspace = true
 # The host's local day, for the machine's days (ADR 0020): its zone from the
 # system's database, nothing bundled.
@@ -29,9 +31,6 @@ serde.workspace = true
 socket2 = "0.6"
 serde_json.workspace = true
 zeroize = "1.9.2"
-
-[target.'cfg(target_os = "macos")'.dependencies]
-anclav-host-build.workspace = true
 
 [features]
 # The VM tests' build (cargo xtask vm-test) only: the location services they serve

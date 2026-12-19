@@ -61,6 +61,8 @@ fn written(dir: &Path) -> Layout {
         layout.home().join("folders.lock"),
         layout.home().join("host-build-trust.json"),
         layout.home().join("host-build-trust.lock"),
+        layout.home().join("permissions.json"),
+        layout.home().join("permissions.lock"),
         layout.home().join("server-autostart.json"),
         layout.home().join("server-autostart.lock"),
     ] {
@@ -96,6 +98,14 @@ fn only_the_entries_anclav_writes_are_its_own() {
     );
     assert!(
         found.data.contains(&layout.home().join("host-build-trust.lock")),
+        "{found:?}"
+    );
+    assert!(
+        found.data.contains(&layout.home().join("permissions.json")),
+        "{found:?}"
+    );
+    assert!(
+        found.data.contains(&layout.home().join("permissions.lock")),
         "{found:?}"
     );
     assert!(

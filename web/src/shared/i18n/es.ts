@@ -21,6 +21,7 @@ import { esServerPage } from './es/server-page'
 import { esSettings } from './es/settings'
 import { esTabs } from './es/tabs'
 import { esTerminal } from './es/terminal'
+import { esTools } from './es/tools'
 import { esTransfer } from './es/transfer'
 import { esVault } from './es/vault'
 import { esBrowserBlock } from './es/browser-block'
@@ -37,6 +38,7 @@ export const es: Record<string, string> = {
   ...esBrowser,
   ...esBundle,
   ...esTerminal,
+  ...esTools,
   ...esTabs,
   ...esFiles,
   ...esImage,

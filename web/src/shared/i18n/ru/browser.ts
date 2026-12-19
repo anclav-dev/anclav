@@ -255,7 +255,6 @@ export const ruBrowser: Record<string, string> = {
   'Copy export': 'Скопировать экспорт',
   '{n} cookies copied (clears in 60s)': 'Скопировано куки: {n} (очистится через 60 с)',
   'Save to file…': 'Сохранить в файл…',
-  'Format': 'Формат',
   'Session bundle (cookies + browser & device)': 'Пакет сессии (куки + браузер и устройство)',
   'Include browser & device data': 'Включить данные браузера и устройства',
   'No cookies stored in this browser yet.': 'В этом браузере пока нет сохранённых куки.',
@@ -293,4 +292,8 @@ export const ruBrowser: Record<string, string> = {
   'Hide browser (keeps running)': 'Скрыть браузер (остаётся в фоне)',
   'Return the browser to the app': 'Вернуть браузер в приложение',
   'It keeps running, with the same tabs': 'Он продолжит работать, с теми же вкладками',
+  'Browser setup required on this VPS': 'На этом VPS нужна настройка браузера',
+  'Installs the isolated browser and its components on this VPS.': 'Установит изолированный браузер и его компоненты на этот VPS.',
+  'Installing browser…': 'Установка браузера…',
+  'Enter your sudo password in Terminal to finish installing the browser.': 'Введите пароль sudo в Терминале, чтобы завершить установку браузера.',
 }

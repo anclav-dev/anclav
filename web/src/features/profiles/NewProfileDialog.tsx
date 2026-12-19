@@ -17,11 +17,13 @@ import { requestSpotlight } from '~/shared/lib/spotlight'
 import { useProfiles } from '~/shared/profiles-store'
 import { isSshExitFormValid } from '~/shared/ssh-exit-form'
 import { STORAGE_KEYS, writeStored } from '~/shared/storage'
+import { Alert, AlertAction, AlertDescription } from '~/shared/ui/alert'
 import { Button } from '~/shared/ui/button'
 import {
   Dialog, DialogClose, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle,
 } from '~/shared/ui/dialog'
 import { Spinner } from '~/shared/ui/spinner'
+import { VisibleText } from '~/shared/ui/visible-text'
 
 import {
   EncryptDiskRow, FolderField, HardwareRow, LocationField, NameField, ServerPickerField,
@@ -229,6 +231,14 @@ function NewProfileBody({
   const needsImageSetup = form.place === 'here' && (src.imageState === 'missing' || src.imageState === 'outdated')
   return (
     <DialogPanel className="space-y-4 pb-2">
+      {src.drawError && !src.drawn ? (
+        <Alert variant="error">
+          <AlertDescription><VisibleText text={src.drawError} /></AlertDescription>
+          <AlertAction>
+            <Button size="xs" variant="outline" onClick={src.draw}>{t('Retry')}</Button>
+          </AlertAction>
+        </Alert>
+      ) : null}
       {needsImageSetup ? (
         <div role="status" className="flex flex-wrap items-center justify-between gap-2.5 rounded-md border border-border/60 bg-secondary px-3 py-2 text-xs">
           <div className="flex min-w-0 items-center gap-2">
@@ -315,7 +325,7 @@ export function NewProfileDialog({ open, onOpenChange, onCreated, onSetupImage }
   const profiles = profilesState.status === 'ready' ? profilesState.profiles : []
   const [error, setError] = useState('')
   const [savingTemplate, setSavingTemplate] = useState(false)
-  const src = useNewProfileSources(open, setError)
+  const src = useNewProfileSources(open)
   const form = useNewProfileForm(open, profiles, src, setError)
   const [prevSeq, setPrevSeq] = useState(form.openSeq)
   if (form.openSeq !== prevSeq) {
@@ -331,6 +341,7 @@ export function NewProfileDialog({ open, onOpenChange, onCreated, onSetupImage }
     setError, onOpenChange, onCreated,
   })
   const finishSetup = () => {
+    if (form.committing) return
     onOpenChange(false)
     if (onSetupImage) onSetupImage()
     else {
@@ -340,6 +351,7 @@ export function NewProfileDialog({ open, onOpenChange, onCreated, onSetupImage }
   }
 
   const addServer = () => {
+    if (form.committing) return
     onOpenChange(false)
     writeStored(STORAGE_KEYS.labsRemoteServers, '1')
     requestSpotlight('settings:servers')
@@ -347,7 +359,7 @@ export function NewProfileDialog({ open, onOpenChange, onCreated, onSetupImage }
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={next => { if (!next && form.committing) return; onOpenChange(next) }}>
       <DialogPopup className="max-w-dialog-lg dialog-h-xl">
         <DialogHeader className="flex-row items-center justify-between gap-2">
           <DialogTitle>{t('New profile')}</DialogTitle>
@@ -369,7 +381,7 @@ export function NewProfileDialog({ open, onOpenChange, onCreated, onSetupImage }
           onFinishSetup={finishSetup} onAddServer={addServer}
         />
         <DialogFooter className="sm:items-center">
-          <DialogClose render={<Button variant="ghost" />}>{t('Cancel')}</DialogClose>
+          <DialogClose disabled={form.committing} render={<Button variant="ghost" />}>{t('Cancel')}</DialogClose>
           <Button variant="outline" disabled={!derived.canCreate} onClick={() => { void actions.create(false) }}>
             {form.creatingMode === 'stopped' ? <Spinner /> : null}
             {t('Create')}

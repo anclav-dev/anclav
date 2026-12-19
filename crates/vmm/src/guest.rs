@@ -3,6 +3,7 @@
 //! installs (answered when the guest is done).
 
 use std::collections::HashMap;
+#[cfg(test)]
 use std::io::BufReader;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -12,17 +13,21 @@ use std::time::Duration;
 
 use anclav_domain::{
     AccountAnswer, AddonAnswer, BootAccounts, DataAnswer, DataRefusal, Endpoint, Fault, FileAnswer,
-    FileRefusal, HarnessStageAnswer, ModelId, SecretVar, SignalRefusal, TabsReceiver,
+    FileRefusal, HarnessStageAnswer, ModelId, SecretVar, SignalRefusal,
 };
-use anclav_guest_protocol::{
-    BootMode, BrowserCommand, BrowserState, GuestMessage, HostMessage, PROTOCOL_VERSION, WireError, recv,
-    recv_guest, send,
-};
-use anclav_vmm_protocol::{Phase, VmSpec};
+use anclav_guest_protocol::{BootMode, BrowserCommand, GuestCapabilities, HostMessage, WireError, send};
+#[cfg(test)]
+use anclav_guest_protocol::{GuestMessage, PROTOCOL_VERSION, recv};
+#[cfg(test)]
+use anclav_vmm_protocol::Phase;
+use anclav_vmm_protocol::VmSpec;
 
 use crate::activity::Book;
 use crate::idle::Idle;
 use crate::status::StatusBoard;
+
+/// Bounded write timeout on the accepted guest channel so a wedged guest cannot deadlock `AgentLink::conn`.
+const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Host subsystems wired into the guest agent channel.
 #[derive(Debug)]
@@ -49,6 +54,10 @@ pub struct AgentLink {
     sets_clock: AtomicBool,
     /// The connected agent moves files between folders (its hello said so).
     moves_files: AtomicBool,
+    /// Forward-compatible protocol-13 capabilities advertised in `Hello`.
+    computer_tools_cap: AtomicBool,
+    harness_stage_cap: AtomicBool,
+    browser_addon_cap: AtomicBool,
 }
 
 /// What the agent answers a request with.
@@ -74,7 +83,7 @@ pub enum Unanswered {
 }
 
 /// Under one lock: a change of keys and an agent connecting never cross, so the
-/// agent always ends up with the newest keys.
+/// agent always ends up with the newest keys, endpoints, and enabled computer tools.
 #[derive(Debug, Default)]
 struct Conn {
     writer: Option<UnixStream>,
@@ -84,68 +93,62 @@ struct Conn {
     secrets: Vec<SecretVar>,
     /// The endpoints, kept the same way.
     endpoints: Vec<Endpoint>,
+    /// Enabled computer tool names (ADR 0038), kept the same way.
+    computer_tools: Vec<String>,
+    /// Monotonic generation of the last applied `computer_tools` update (T5-05).
+    tools_gen: u64,
 }
 
 impl AgentLink {
-    /// A link whose agent's sessions get `secrets` and whose harnesses `endpoints`
-    /// until they are changed.
-    pub fn new(secrets: Vec<SecretVar>, endpoints: Vec<Endpoint>) -> Self {
+    /// A link whose agent's sessions get `secrets`, harnesses `endpoints`, and
+    /// enabled `computer_tools` until they are changed.
+    pub fn new(secrets: Vec<SecretVar>, endpoints: Vec<Endpoint>, computer_tools: Vec<String>) -> Self {
         Self {
             conn: Mutex::new(Conn {
                 writer: None,
                 secrets,
                 endpoints,
+                computer_tools,
+                tools_gen: 0,
             }),
             ..Self::default()
         }
     }
 
-    /// The sessions' keys from now on: told to the agent when it is connected,
-    /// kept for its next connection either way.
-    pub fn set_secrets(&self, secrets: Vec<SecretVar>) {
-        let mut conn = self.conn();
-        conn.tell(&HostMessage::Secrets {
-            secrets: secrets.clone(),
-        });
-        conn.secrets = secrets;
-    }
-
-    /// The endpoints as they are now.
-    pub fn endpoints(&self) -> Vec<Endpoint> {
-        self.conn().endpoints.clone()
-    }
-
-    /// The endpoints from now on, as the keys are.
-    pub fn set_endpoints(&self, endpoints: Vec<Endpoint>) {
-        let mut conn = self.conn();
-        conn.tell(&HostMessage::Endpoints {
-            endpoints: endpoints.clone(),
-        });
-        conn.endpoints = endpoints;
-    }
-
-    /// Asks the agent to power the guest off. False when no agent is connected.
     pub fn power_off(&self) -> bool {
         self.tell(&HostMessage::PowerOff)
     }
-
-    /// Asks the agent to give the host back what memory it can. False when no
-    /// agent is connected.
     pub fn reclaim(&self) -> bool {
         self.tell(&HostMessage::Reclaim)
     }
-
-    /// Passes a browser command to the agent. False when no agent is connected.
     pub fn browser(&self, command: BrowserCommand) -> bool {
         self.tell(&HostMessage::Browser { command })
     }
-
-    /// Sends a message that has no answer; false when no agent is connected.
     pub fn tell(&self, message: &HostMessage) -> bool {
-        self.conn()
-            .writer
-            .as_mut()
-            .is_some_and(|w| send(w, message).is_ok())
+        self.conn().tell(message)
+    }
+    pub fn supports_computer_tools(&self) -> bool {
+        self.computer_tools_cap.load(Ordering::Acquire)
+    }
+    pub fn supports_harness_stage(&self) -> bool {
+        self.harness_stage_cap.load(Ordering::Acquire)
+    }
+    pub fn supports_browser_addon(&self) -> bool {
+        self.browser_addon_cap.load(Ordering::Acquire)
+    }
+
+    /// Updates stored computer tools and pushes `HostMessage::ComputerTools` only
+    /// when the connected guest advertised `computer_tools` support in `Hello`.
+    pub fn set_computer_tools_if_supported(&self, generation: u64, tools: Vec<String>) -> bool {
+        let mut conn = self.conn();
+        if generation < conn.tools_gen {
+            return false;
+        }
+        conn.tools_gen = generation;
+        let pushed =
+            self.supports_computer_tools() && conn.tell(&HostMessage::ComputerTools { tools: tools.clone() });
+        conn.computer_tools = tools;
+        pushed
     }
 
     fn conn(&self) -> std::sync::MutexGuard<'_, Conn> {
@@ -183,7 +186,23 @@ impl AgentLink {
 
     #[cfg(test)]
     pub fn connected_for_test(&self, writer: UnixStream) {
+        let _ = writer.set_write_timeout(Some(WRITE_TIMEOUT));
+        self.set_capabilities(GuestCapabilities::ALL);
         self.conn().writer = Some(writer);
+    }
+
+    #[cfg(test)]
+    pub fn set_capabilities_for_test(&self, caps: GuestCapabilities) {
+        self.set_capabilities(caps);
+    }
+
+    fn set_capabilities(&self, caps: GuestCapabilities) {
+        self.computer_tools_cap
+            .store(caps.computer_tools, Ordering::Release);
+        self.harness_stage_cap
+            .store(caps.harness_stage, Ordering::Release);
+        self.browser_addon_cap
+            .store(caps.browser_addon, Ordering::Release);
     }
 
     fn waiting(&self) -> std::sync::MutexGuard<'_, HashMap<u64, Sender<Answer>>> {
@@ -196,13 +215,18 @@ impl AgentLink {
         }
     }
 
-    /// Configures a newly connected agent with the keys and endpoints as they are
-    /// now, and sends it what is asked from then on.
+    /// Configures a newly connected agent with the keys, endpoints, and enabled computer
+    /// tools as they are now, and sends it what is asked from then on.
     fn connected(&self, mut writer: UnixStream, configure: &Configure) -> Result<(), WireError> {
+        let _ = writer.set_write_timeout(Some(WRITE_TIMEOUT));
         let mut conn = self.conn();
         send(
             &mut writer,
-            &configure(conn.secrets.clone(), conn.endpoints.clone()),
+            &configure(
+                conn.secrets.clone(),
+                conn.endpoints.clone(),
+                conn.computer_tools.clone(),
+            ),
         )?;
         conn.writer = Some(writer);
         Ok(())
@@ -211,6 +235,7 @@ impl AgentLink {
     fn gone(&self) {
         self.sets_clock.store(false, Ordering::Release);
         self.moves_files.store(false, Ordering::Release);
+        self.set_capabilities(GuestCapabilities::default());
         self.conn().writer = None;
         // Whoever waits hears that the agent went away.
         self.waiting().clear();
@@ -220,11 +245,15 @@ impl AgentLink {
 impl Conn {
     /// Tells a connected agent; one that cannot hear is going, and its next
     /// connection is configured with what is kept.
-    fn tell(&mut self, message: &HostMessage) {
-        if let Some(w) = self.writer.as_mut()
-            && send(w, message).is_err()
-        {
+    fn tell(&mut self, message: &HostMessage) -> bool {
+        let Some(w) = self.writer.as_mut() else {
+            return false;
+        };
+        if send(w, message).is_ok() {
+            true
+        } else {
             self.writer = None;
+            false
         }
     }
 }
@@ -232,25 +261,21 @@ impl Conn {
 /// The answer to a request was another request's kind.
 const ANOTHER: &str = "the guest answered another request";
 
-/// Builds the configuration of an agent's connection from the sessions' keys and
-/// the endpoints.
-pub type Configure = dyn Fn(Vec<SecretVar>, Vec<Endpoint>) -> HostMessage;
+/// Builds the configuration of an agent's connection from the sessions' keys,
+/// endpoints, and enabled computer tool names.
+pub type Configure = dyn Fn(Vec<SecretVar>, Vec<Endpoint>, Vec<String>) -> HostMessage;
 
 /// What the agent is told on every connection: the mode, the device, the network,
-/// the environment of its sessions and, when it runs, the person's keys and
-/// endpoints.
+/// the environment of its sessions and, when it runs, the person's keys, endpoints,
+/// and enabled computer tool names.
 pub fn configure(
     spec: &VmSpec,
     secrets: Vec<SecretVar>,
     endpoints: Vec<Endpoint>,
+    computer_tools: Vec<String>,
     authority: Option<String>,
 ) -> HostMessage {
     let runs = spec.boot == BootMode::Run;
-    let host_build = runs
-        && spec
-            .host_build
-            .as_ref()
-            .is_some_and(|hb| hb.effective_mode().is_enabled());
     let codex_no_telemetry = runs
         && spec
             .network
@@ -262,11 +287,11 @@ pub fn configure(
         device: spec.device.clone(),
         network: spec.network.addressing,
         environment: spec.environment.clone(),
-        // A provisioning boot runs nothing of the person's: no keys, no endpoints.
+        // A provisioning boot runs nothing of the person's: no keys, no endpoints, no tools.
         secrets: if runs { secrets } else { Vec::new() },
         endpoints: if runs { endpoints } else { Vec::new() },
         authority: authority.filter(|_| runs),
-        host_build,
+        computer_tools: if runs { computer_tools } else { Vec::new() },
         codex_no_telemetry,
         accounts: if runs {
             spec.accounts.clone()
@@ -303,95 +328,12 @@ pub fn serve(
     }
 }
 
-fn session(
-    conn: &UnixStream,
-    board: &Arc<StatusBoard>,
-    link: &AgentLink,
-    used: &Use,
-    configure: &Configure,
-) -> Result<(), WireError> {
-    let mut reader = BufReader::new(conn.try_clone()?);
-    let writer = conn.try_clone()?;
-    let GuestMessage::Hello {
-        protocol,
-        applied_revision,
-        sets_clock,
-        moves_files,
-        ..
-    } = recv(&mut reader)?
-    else {
-        board.fail(Fault::AgentSilent, "guest agent did not say hello");
-        return Ok(());
-    };
-    if protocol != PROTOCOL_VERSION {
-        board.fail(
-            Fault::AgentProtocol,
-            &format!("guest agent speaks protocol {protocol}, host {PROTOCOL_VERSION}"),
-        );
-        return Ok(());
-    }
-    board.set(Phase::Booting, |s| s.applied_revision = applied_revision);
-    // A new agent trusts nothing until it says so.
-    used.trusted.store(false, Ordering::Release);
-    link.connected(writer, configure)?;
-    link.sets_clock.store(sets_clock, Ordering::Release);
-    link.moves_files.store(moves_files, Ordering::Release);
-    // Watched before this agent connected: it samples from now on.
-    if let Some(ask) = link.processes.wanted() {
-        link.tell(&ask);
-    }
-    // This connection's pictures of the browser's tabs.
-    let mut tabs = TabsReceiver::default();
-    loop {
-        let Some(message) = recv_guest(&mut reader)? else {
-            continue;
-        };
-        match message {
-            GuestMessage::Applied { revision } => {
-                board.set(Phase::Applied, |s| s.applied_revision = Some(revision));
-            }
-            // Sent on `Ready` so a right clock is not stepped back by start-up time.
-            GuestMessage::Ready => {
-                board.set(Phase::Ready, |_| {});
-                used.idle.ready();
-                link.set_clock();
-            }
-            // Legacy binary busy / duplicate Hello: decoded for wire compatibility only.
-            GuestMessage::Activity { .. } | GuestMessage::Hello { .. } => {}
-            GuestMessage::Trusted => used.trusted.store(true, Ordering::Release),
-            // The guest's words: the log's only, never the person's.
-            GuestMessage::Failed { error } => board.fail(Fault::AgentFailed, &error),
-            GuestMessage::Browser { state } => {
-                used.idle
-                    .set_browser_running(matches!(state, BrowserState::Running { .. }));
-                board.set_browser(state);
-            }
-            GuestMessage::Done { request, result } => {
-                board.set_install(None);
-                link.answered(request, Answer::Done(result));
-            }
-            GuestMessage::HarnessStage { request, result } => {
-                if result.is_err() || matches!(result, Ok(HarnessStageAnswer::Installed { .. })) {
-                    board.set_install(None);
-                }
-                link.answered(request, Answer::HarnessStage(result));
-            }
-            GuestMessage::Progress { progress, .. } => board.set_install(Some(progress)),
-            GuestMessage::BrowserData { request, result } => link.answered(request, Answer::Data(result)),
-            GuestMessage::BrowserAddon { request, result } => link.answered(request, Answer::Addon(result)),
-            GuestMessage::Models { request, result } => link.answered(request, Answer::Models(result)),
-            GuestMessage::Files { request, result } => link.answered(request, Answer::Files(result)),
-            GuestMessage::Accounts { request, result } => link.answered(request, Answer::Accounts(result)),
-            GuestMessage::Processes { sample } => link.processes.sample(sample),
-            GuestMessage::Signalled { request, result } => link.answered(request, Answer::Signalled(result)),
-            GuestMessage::Ports { ports } => used.ports.update_detected(ports),
-            GuestMessage::Tabs { update } => board.set_tabs(tabs.take(update)),
-        }
-    }
-}
-
 #[path = "guest_asks.rs"]
 mod asks;
+#[path = "guest_session.rs"]
+mod session;
+
+use self::session::session;
 
 #[cfg(test)]
 #[path = "guest_tests.rs"]

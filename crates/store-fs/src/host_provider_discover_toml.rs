@@ -3,11 +3,14 @@
 //! inline and quoted-key tables, escapes) reads as Codex and Kimi read it.
 
 use anclav_app::{DiscoveredHostConfig, HostConfigDestination, ResolvedHostConfig};
-use anclav_domain::{ModelId, Provider};
+use anclav_domain::{ApiKey, EndpointHeader, ModelId, Provider, SecretName, SecretValue};
 use serde_json::Value;
 use toml::Table;
 
-use super::parse::{LABEL_MAX_CHARS, infer_kind, literal_api_key, sanitize_display, sanitize_url};
+use super::parse::{
+    LABEL_MAX_CHARS, extract_header_api_key, infer_kind, literal_api_key, literal_secret_value,
+    sanitize_display, sanitize_url,
+};
 
 /// Parses Codex `~/.codex/config.toml` (`[model_providers.<name>]`).
 pub(crate) fn parse_codex(raw: &str) -> Vec<ResolvedHostConfig> {
@@ -29,9 +32,13 @@ pub(crate) fn parse_codex(raw: &str) -> Vec<ResolvedHostConfig> {
         if label.is_empty() || slug.is_empty() {
             continue;
         }
+        let (headers, header_key) =
+            parse_toml_headers(fields.get("http_headers").and_then(toml::Value::as_table));
         let api_key =
-            literal_api_key(text(fields, "experimental_bearer_token").or_else(|| text(fields, "api_key")));
+            literal_api_key(text(fields, "experimental_bearer_token").or_else(|| text(fields, "api_key")))
+                .or(header_key);
         let has_api_key = api_key.is_some();
+        let hints = build_toml_hints(&headers, text(fields, "env_key"));
         let models = if active_provider == Some(name_key) {
             default_model.iter().cloned().collect()
         } else {
@@ -48,11 +55,11 @@ pub(crate) fn parse_codex(raw: &str) -> Vec<ResolvedHostConfig> {
                 base_url: Some(url_str),
                 models,
                 has_api_key,
-                hints: Vec::new(),
+                hints,
             },
             endpoint_name: Some(slug),
             provider: None,
-            headers: Vec::new(),
+            headers,
             api_key,
             secret_vars: Vec::new(),
         });
@@ -60,38 +67,80 @@ pub(crate) fn parse_codex(raw: &str) -> Vec<ResolvedHostConfig> {
     out
 }
 
-/// Parses Codex `~/.codex/auth.json` for a literal `OPENAI_API_KEY`.
+/// Parses Codex `~/.codex/auth.json` for literal `OPENAI_API_KEY` and `bedrock_api_key`.
 pub(crate) fn parse_codex_auth(raw: &str) -> Vec<ResolvedHostConfig> {
     let Ok(Value::Object(root)) = serde_json::from_str::<Value>(raw) else {
         return Vec::new();
     };
+    let mut out = Vec::new();
     let raw_key = root
         .get("OPENAI_API_KEY")
         .or_else(|| root.get("openai_api_key"))
         .or_else(|| root.get("api_key"))
         .and_then(Value::as_str);
-    let Some(api_key) = literal_api_key(raw_key) else {
-        return Vec::new();
+    if let Some(api_key) = literal_api_key(raw_key) {
+        out.push(ResolvedHostConfig {
+            preview: DiscoveredHostConfig {
+                id: "codex:openai".to_owned(),
+                source: "codex".to_owned(),
+                harness: "codex".to_owned(),
+                label: "OpenAI".to_owned(),
+                destination: HostConfigDestination::ProviderKey,
+                kind: None,
+                base_url: None,
+                models: Vec::new(),
+                has_api_key: true,
+                hints: vec!["OPENAI_API_KEY".to_owned()],
+            },
+            endpoint_name: None,
+            provider: Some(Provider::OpenAi),
+            headers: Vec::new(),
+            api_key: Some(api_key),
+            secret_vars: Vec::new(),
+        });
+    }
+    if let Some(bedrock_val) = extract_bedrock_secret(root.get("bedrock_api_key"))
+        && let Ok(var_name) = SecretName::try_from("AWS_BEARER_TOKEN_BEDROCK".to_owned())
+    {
+        out.push(ResolvedHostConfig {
+            preview: DiscoveredHostConfig {
+                id: "codex:bedrock".to_owned(),
+                source: "codex".to_owned(),
+                harness: "codex".to_owned(),
+                label: "Codex (Bedrock)".to_owned(),
+                destination: HostConfigDestination::SecretVariable,
+                kind: None,
+                base_url: None,
+                models: Vec::new(),
+                has_api_key: true,
+                hints: vec!["AWS_BEARER_TOKEN_BEDROCK".to_owned()],
+            },
+            endpoint_name: None,
+            provider: None,
+            headers: Vec::new(),
+            api_key: None,
+            secret_vars: vec![(var_name, bedrock_val)],
+        });
+    }
+    out
+}
+
+fn extract_bedrock_secret(val: Option<&Value>) -> Option<SecretValue> {
+    let raw = match val? {
+        Value::String(s) => s.as_str(),
+        Value::Object(obj) => obj
+            .get("api_key")
+            .or_else(|| obj.get("key"))
+            .or_else(|| obj.get("token"))
+            .or_else(|| obj.get("bearer_token"))
+            .and_then(Value::as_str)?,
+        _ => return None,
     };
-    vec![ResolvedHostConfig {
-        preview: DiscoveredHostConfig {
-            id: "codex:openai".to_owned(),
-            source: "codex".to_owned(),
-            harness: "codex".to_owned(),
-            label: "OpenAI".to_owned(),
-            destination: HostConfigDestination::ProviderKey,
-            kind: None,
-            base_url: None,
-            models: Vec::new(),
-            has_api_key: true,
-            hints: vec!["OPENAI_API_KEY".to_owned()],
-        },
-        endpoint_name: None,
-        provider: Some(Provider::OpenAi),
-        headers: Vec::new(),
-        api_key: Some(api_key),
-        secret_vars: Vec::new(),
-    }]
+    let trimmed = raw.trim();
+    if trimmed.len() < 8 {
+        return None;
+    }
+    literal_secret_value(trimmed)
 }
 
 /// Parses Kimi `~/.kimi/config.toml` and `~/.kimi-code/config.toml`.
@@ -111,8 +160,11 @@ pub(crate) fn parse_kimi(raw: &str) -> Vec<ResolvedHostConfig> {
         if label.is_empty() || slug.is_empty() {
             continue;
         }
-        let api_key = literal_api_key(text(fields, "api_key"));
+        let (headers, header_key) =
+            parse_toml_headers(fields.get("custom_headers").and_then(toml::Value::as_table));
+        let api_key = literal_api_key(text(fields, "api_key")).or(header_key);
         let has_api_key = api_key.is_some();
+        let hints = build_toml_hints(&headers, text(fields, "api_key_env"));
         let models = text(fields, "model")
             .and_then(|m| ModelId::try_from(m.to_owned()).ok())
             .map(|m| vec![m.as_str().to_owned()])
@@ -128,11 +180,11 @@ pub(crate) fn parse_kimi(raw: &str) -> Vec<ResolvedHostConfig> {
                 base_url: Some(url_str),
                 models,
                 has_api_key,
-                hints: Vec::new(),
+                hints,
             },
             endpoint_name: Some(slug),
             provider: None,
-            headers: Vec::new(),
+            headers,
             api_key,
             secret_vars: Vec::new(),
         });
@@ -140,8 +192,11 @@ pub(crate) fn parse_kimi(raw: &str) -> Vec<ResolvedHostConfig> {
     if out.is_empty()
         && let Some((url_str, parsed_url)) = text(&top, "base_url").and_then(sanitize_url)
     {
-        let api_key = literal_api_key(text(&top, "api_key"));
+        let (headers, header_key) =
+            parse_toml_headers(top.get("custom_headers").and_then(toml::Value::as_table));
+        let api_key = literal_api_key(text(&top, "api_key")).or(header_key);
         let has_api_key = api_key.is_some();
+        let hints = build_toml_hints(&headers, text(&top, "api_key_env"));
         let models = text(&top, "model")
             .and_then(|m| ModelId::try_from(m.to_owned()).ok())
             .map(|m| vec![m.as_str().to_owned()])
@@ -157,11 +212,11 @@ pub(crate) fn parse_kimi(raw: &str) -> Vec<ResolvedHostConfig> {
                 base_url: Some(url_str),
                 models,
                 has_api_key,
-                hints: Vec::new(),
+                hints,
             },
             endpoint_name: Some("kimi-custom".to_owned()),
             provider: None,
-            headers: Vec::new(),
+            headers,
             api_key,
             secret_vars: Vec::new(),
         });
@@ -187,6 +242,40 @@ fn sub_tables<'a>(top: &'a Table, key: &str) -> impl Iterator<Item = (&'a String
         .into_iter()
         .flatten()
         .filter_map(|(name, value)| Some((name, value.as_table()?)))
+}
+
+fn parse_toml_headers(table: Option<&Table>) -> (Vec<EndpointHeader>, Option<ApiKey>) {
+    let Some(map) = table else {
+        return (Vec::new(), None);
+    };
+    let mut headers = Vec::new();
+    let mut extracted_key = None;
+    for (k, v) in map {
+        let Some(val) = v.as_str() else { continue };
+        if extracted_key.is_none()
+            && let Some(key) = extract_header_api_key(k, val)
+        {
+            extracted_key = Some(key);
+            continue;
+        }
+        if let Ok(hdr) = EndpointHeader::new(k, val) {
+            headers.push(hdr);
+        }
+    }
+    (headers, extracted_key)
+}
+
+fn build_toml_hints(headers: &[EndpointHeader], env_hint: Option<&str>) -> Vec<String> {
+    let mut hints = Vec::new();
+    if !headers.is_empty() {
+        hints.push("Custom headers".to_owned());
+    }
+    if let Some(raw) = env_hint.map(str::trim).filter(|s| !s.is_empty())
+        && let Ok(name) = SecretName::try_from(raw.to_owned())
+    {
+        hints.push(name.as_str().to_owned());
+    }
+    hints
 }
 
 #[cfg(test)]

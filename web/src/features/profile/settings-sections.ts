@@ -27,7 +27,7 @@ export function settingsSections(profile: ProfileDetail): readonly SettingsSecti
   if (profile.location === 'local' || isDirectHost) {
     items.push({ id: 'ports', label: t('Ports'), icon: CableIcon })
   }
-  if (!isDirectHost && showsHostBuildSetting(profile)) {
+  if (showsHostBuildSetting(profile)) {
     items.push({ id: 'host-build', label: t('Computer bridge'), icon: HammerIcon })
   }
   if (modules.agentsEnabled) items.push({ id: 'providers', label: t('AI Agents'), icon: BotIcon })

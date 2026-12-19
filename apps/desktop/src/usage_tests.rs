@@ -144,6 +144,8 @@ fn usage_reads_running_local_ids_from_initialized_machines_cache_without_disk_sc
         reach: anclav_app::MachineReach::Local,
         ports: vec![],
         idle: None,
+        tool_asks_seq: 0,
+        tool_runs_seq: 0,
     };
     let stopped_status = RuntimeStatus::Stopped {
         last: None,

@@ -32,6 +32,21 @@ pub const fn test_copy() -> bool {
     false
 }
 
+/// Unminimizes, shows, and focuses the main window on the UI thread (no-op in test copies).
+pub fn show_main(app: &AppHandle) {
+    if test_copy() {
+        return;
+    }
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Some(main) = handle.get_webview_window(MAIN) {
+            let _ = main.unminimize();
+            let _ = main.show();
+            let _ = main.set_focus();
+        }
+    });
+}
+
 /// Opens the main window over the UI (`index.html`, or the dev server under
 /// `tauri dev`).
 pub fn build_main(app: &AppHandle) -> tauri::Result<WebviewWindow> {
@@ -164,6 +179,17 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
         }
         return;
     }
+    if let WindowEvent::CloseRequested { api, .. } = event {
+        if crate::tray::is_stopping_all(window.app_handle()) {
+            api.prevent_close();
+            return;
+        }
+        if !crate::quit_guard::is_approved() && !test_copy() {
+            api.prevent_close();
+            crate::quit_guard::request_quit(window.app_handle());
+            return;
+        }
+    }
     if let WindowEvent::Destroyed = event {
         // The menu bar window is kept hidden between opens; with the main
         // window gone it goes too, so the app quits as it did.
@@ -193,10 +219,13 @@ pub(crate) fn fullscreen_js(full: bool) -> &'static str {
 }
 
 /// macOS: the window buttons' offset from the window's top-left corner,
-/// centred in a page's 44 px header row (the main window's, a browser
-/// window's title bar).
+/// centred in a page's 44 px header row (the main window's header).
 #[cfg(target_os = "macos")]
 pub const TRAFFIC_LIGHTS: tauri::LogicalPosition<f64> = tauri::LogicalPosition::new(16.0, 22.0);
+/// macOS: compact 34 px detached-window titlebar offset (`14 + 20 = 34 pt` on
+/// macOS 14/15; matches macOS 26/27 native 16.25 pt button center within 1 pt).
+#[cfg(target_os = "macos")]
+pub const TRAFFIC_LIGHTS_COMPACT: tauri::LogicalPosition<f64> = tauri::LogicalPosition::new(14.0, 20.0);
 
 /// macOS: no title bar and no title; the window buttons centred in the page's
 /// 44 px header row.

@@ -262,6 +262,7 @@ pub async fn create_profile(
                 return Err(err);
             }
         };
+        crate::telemetry::note_milestone(&shared.core, "profile_created");
         changed(app, shared, &profile.id);
         Ok(detail(shared, &profile)?.summary)
     })

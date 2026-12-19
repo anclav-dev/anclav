@@ -258,9 +258,11 @@ describe('Wave 1A: System & Providers tabs, deep links, and deduplication', () =
     assert.deepEqual(views, ['providers'])
     page.unmount()
 
-    // ProvidersSection has Tools & keys + Request journal tabs and only ONE Import button.
+    // ProvidersSection has Tools & keys + Request journal tabs without top-level Connect/Import buttons.
     renderUi(h(ProvidersSection, { profile, onChange: noop, onNetwork: noop, onSignIn: noop }))
-    await waitFor(() => assert.equal(screen.getAllByRole('button', { name: 'Import from this computer…' }).length, 1))
+    await waitFor(() => assert.ok(screen.getByRole('heading', { name: 'AI Agents' })))
+    assert.equal(screen.queryByRole('button', { name: 'Connect' }), null)
+    assert.equal(screen.queryByRole('button', { name: 'Import from this computer…' }), null)
     assert.ok(screen.getByRole('tab', { name: 'Tools & keys' }))
     assert.ok(screen.getByRole('tab', { name: 'Request journal' }))
   })
@@ -277,15 +279,15 @@ describe('Wave 1A: System & Providers tabs, deep links, and deduplication', () =
       mode: 'inherit', effective: { kind: 'off', hasPassword: false },
     })
 
-    // Overview hides «Computer bridge» while it is redesigned as «Computer tools».
+    // Overview shows the «Computer bridge» shortcut row (without expanding the full section inline).
     function HostBuildHarness() {
       const [view, setView] = useState<ProfileView>('overview')
       return h(ProfilePage, { id: aiProfile.id, view, onView: setView, onDeleted: noop })
     }
     const page = renderUi(h(HostBuildHarness))
     await waitFor(() => assert.ok(page.container.querySelector('[data-control-hub-work]')))
-    assert.equal(screen.queryByRole('button', { name: /Computer bridge/ }), null)
-    assert.equal(screen.queryByText(/An agent in the machine can run programs of this computer/), null)
+    assert.ok(screen.getByRole('button', { name: /Computer bridge/ }))
+    assert.equal(screen.queryByText(/The agents in the machine can use the tools of this computer/), null)
     page.unmount()
 
     // NetworkSection hides Advanced routing when exit is Offline, Tor, or WireGuard; shows collapsible for SOCKS5.
@@ -312,7 +314,7 @@ describe('Wave 1A: System & Providers tabs, deep links, and deduplication', () =
       image: { id: 'debian-13', kernel: 'Linux 6.12', built: '2026-12-12', sizeMib: 1024, outdated: false, hasBrowser: true },
       oldImages: { count: 0, bytes: 0, removeOnImport: true },
       idle: { stop: true, stopMinutes: 30, giveBackMemory: true, browserSleep: true, browserSleepMinutes: 10, tabDiscard: true, tabDiscardMinutes: 15, batteryShorterIdle: true, batteryStopMinutes: 10, lowBatteryStopPercent: 0 },
-      updateHarnesses: true, menuBarIcon: true,
+      updateHarnesses: true, menuBarIcon: true, toolAskAlert: 'notify',
       ssh: { writeConfig: false, configPath: '~/.ssh/config', includeLine: '' },
       privacy: { keepDays: 7, usedMib: 0, fileMib: 5, stripUploadMetadata: false },
       about: { version: '0.1.0', build: 'test' },

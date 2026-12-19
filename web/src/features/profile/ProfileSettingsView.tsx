@@ -61,7 +61,10 @@ function DrawerSectionSwitcher({
       >
         <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
         <span className="truncate">{title}</span>
-        <ChevronDownIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+        <ChevronDownIcon
+          aria-hidden
+          className="size-3.5 shrink-0 text-muted-foreground transition-transform duration-hover ease-out in-data-popup-open:rotate-180 motion-reduce:transition-none"
+        />
       </MenuTrigger>
       <MenuPopup align="start">
         {sections.map(item => {
@@ -188,7 +191,7 @@ export function ProfileSettingsView({
         aria-label={title}
         data-profile-settings-panel
         className={cn(
-          'relative z-1 flex h-full bg-background motion-reduce:animate-none',
+          'relative z-1 flex h-full bg-background transition-[width] duration-surface ease-drawer motion-reduce:animate-none motion-reduce:transition-none',
           openedExpanded ? 'animate-enter' : 'animate-drawer-in',
           expanded
             ? 'w-full'

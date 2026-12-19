@@ -82,6 +82,14 @@ fn injects_real_api_key_for_valid_proxy_token_and_rejects_wrong_token() {
     let mut bad_resp = String::new();
     bad.read_to_string(&mut bad_resp).unwrap();
     assert!(bad_resp.starts_with("HTTP/1.1 403 "), "{bad_resp}");
+    assert!(
+        bad_resp.contains("Content-Type: application/json\r\n"),
+        "{bad_resp}"
+    );
+    let (_, bad_body) = bad_resp.split_once("\r\n\r\n").unwrap();
+    let bad_json: serde_json::Value = serde_json::from_str(bad_body).unwrap();
+    assert_eq!(bad_json["error"]["type"], "anclav_proxy_error");
+    assert_eq!(bad_json["error"]["message"], "invalid proxy token");
     assert!(!bad_resp.contains("sk-ant-real-secret-value"));
 
     // 2. Valid dummy token gets real API key injected upstream.

@@ -1,0 +1,25 @@
+[package]
+name = "anclav-host-bridge"
+description = "Transport-agnostic computer-tools bridge: ADR 0038 permission gate, asks, runs, and OS cage execution."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anclav-domain.workspace = true
+anclav-guest-protocol.workspace = true
+anclav-host-build.workspace = true
+anclav-vmm-protocol.workspace = true
+anyhow.workspace = true
+libc.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

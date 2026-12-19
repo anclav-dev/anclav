@@ -11,10 +11,11 @@ import { lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from
 import { isBrowserOnlyProfile, type ProfileView } from '~/features/profile'
 import { NewProfileDialog, ProfilesSection, type CreatedProfileMeta } from '~/features/profiles'
 import { UnlockStoreDialog } from '~/features/settings'
-import { onShowTerminalTab } from '~/features/terminal'
+import { onShowTerminalTab, runInTerminal } from '~/features/terminal'
 import { refreshPendingTransfers, usePendingTransfers } from '~/features/transfer'
 import { api } from '~/shared/api'
 import { startAppUpdateMonitor } from '~/shared/app-update-store'
+import { reconcileDirectBrowserAutoInstalls } from '~/shared/direct-browser-setup'
 import { startHostPressureMonitor } from '~/shared/host-pressure'
 import { initImageUpdateCheck } from '~/shared/image-update-store'
 import { cn } from '~/shared/lib/cn'
@@ -25,9 +26,7 @@ import { useProfiles, useProfileSummary } from '~/shared/profiles-store'
 import { onUnlockAsked, type UnlockAsk } from '~/shared/secret-unlock'
 import { STORAGE_KEYS, readStored, writeStored } from '~/shared/storage'
 import { ContextMenuHost } from '~/shared/ui/context-menu'
-import {
-  BrowserWorkspaceSkeleton, FilesWorkspaceSkeleton, TerminalDrawerSkeleton,
-} from '~/shared/ui/page-skeletons'
+import { BrowserWorkspaceSkeleton, FilesWorkspaceSkeleton, TerminalDrawerSkeleton } from '~/shared/ui/page-skeletons'
 
 import { AppSidebar } from './AppSidebar'
 import { useBrowserPages } from './browser-pages'
@@ -38,12 +37,15 @@ import { GALLERY, PageView } from './PageView'
 import { setProfileSettingsExpanded, useProfileConfigure } from './profile-configure'
 import { ProfileTopBar } from './ProfileTopBar'
 import { ProgramPageDialog } from './ProgramPageDialog'
+import { QuitGuard } from './QuitGuard'
 import { SidebarToggle } from './SidebarToggle'
 import { StarPrompt } from './StarPrompt'
+import { TelemetryPrompt } from './TelemetryPrompt'
 import { StartGate } from './StartGate'
 import { StartResourceHost } from './StartResourceHost'
 import { SwipeNavigation } from './SwipeNavigation'
 import { COMPONENTS, OVERVIEW, SETTINGS, type TabItem } from './tabs'
+import { ToolAskDialog } from './ToolAskDialog'
 import { useAddress } from './useAddress'
 import { useAppKeys } from './useAppKeys'
 import type { WorkspaceSurface } from './workspace-mode-model'
@@ -97,7 +99,9 @@ function ProfileFollower({ openProfile, openSettings, openTransfer }: {
 }) {
   const { state: list } = useProfiles()
   useEffect(() => {
-    if (list.status === 'ready') followProfiles(new Set(list.profiles.map(p => p.id)))
+    if (list.status !== 'ready') return
+    followProfiles(new Set(list.profiles.map(p => p.id)))
+    reconcileDirectBrowserAutoInstalls(list.profiles, runInTerminal)
   }, [list])
   useEffect(() => onShowTerminalTab(id => {
     openProfile(id)
@@ -172,14 +176,8 @@ function AppDialogs({ creating, onCreatingChange, onCreated, onSetupImage, switc
   )
 }
 
-function CollapsedSidebarRescue({
-  pendingTransferCount = 0,
-  onToggle,
-  onPeek,
-}: {
-  pendingTransferCount?: number
-  onToggle: () => void
-  onPeek: () => void
+function CollapsedSidebarRescue({ pendingTransferCount = 0, onToggle, onPeek }: {
+  pendingTransferCount?: number; onToggle: () => void; onPeek: () => void
 }) {
   return (
     <>
@@ -215,44 +213,40 @@ function MainTopBar({
   if (showProfileBar && profile) {
     return (
       <ProfileTopBar
-        key={profile}
-        profileId={profile}
-        surface={surface}
-        terminalOpen={terminalOpen}
-        configuring={configuring}
-        rescue={folded}
-        onFiles={() => workspaces.toggleFiles(profile)}
-        onBrowser={() => workspaces.toggleBrowser(profile)}
-        onTerminal={() => workspaces.toggleTerminal(profile)}
-        onConfigure={() => onConfigure(profile)}
-        onReturnToHub={() => onHome(profile)}
-        onOpenSettings={view => onOpenSettings(profile, view)}
-        onModules={() => onOpenView(profile, 'modules')}
-        onCustomizeHub={() => onOpenView(profile, 'overview')}
-        onOpenProviders={() => onOpenView(profile, 'providers')}
-        onDeleted={() => onDeleted(profile)}
-        onCloned={onCloned}
+        key={profile} profileId={profile} surface={surface} terminalOpen={terminalOpen} configuring={configuring} rescue={folded}
+        onFiles={() => workspaces.toggleFiles(profile)} onBrowser={() => workspaces.toggleBrowser(profile)}
+        onTerminal={() => workspaces.toggleTerminal(profile)} onConfigure={() => onConfigure(profile)}
+        onReturnToHub={() => onHome(profile)} onOpenSettings={view => onOpenSettings(profile, view)}
+        onModules={() => onOpenView(profile, 'modules')} onCustomizeHub={() => onOpenView(profile, 'overview')}
+        onOpenProviders={() => onOpenView(profile, 'providers')} onDeleted={() => onDeleted(profile)} onCloned={onCloned}
       />
     )
   }
-  if (showWorkspaceBar) {
-    return <WorkspaceTopBar rescue={folded} />
-  }
+  if (showWorkspaceBar) return <WorkspaceTopBar rescue={folded} />
   return !isSettings
     ? <div data-tauri-drag-region aria-hidden className="h-8 shrink-0 narrow:hidden" />
     : null
 }
 
-function ProfileWorkspaceBody({
-  profile, surface, terminalOpen, terminalMaximized, workspace, page,
-}: {
-  profile: string | null
-  surface: WorkspaceSurface
-  terminalOpen: boolean
-  terminalMaximized: boolean
-  workspace: ReturnType<typeof useWorkspace>
-  page: ReactNode
+const TERMINAL_EXIT_MS = 140
+
+function ProfileWorkspaceBody({ profile, surface, terminalOpen, terminalMaximized, workspace, page }: {
+  profile: string | null; surface: WorkspaceSurface; terminalOpen: boolean; terminalMaximized: boolean
+  workspace: ReturnType<typeof useWorkspace>; page: ReactNode
 }) {
+  const [exiting, setExiting] = useState(false)
+  const [prev, setPrev] = useState({ profile, open: terminalOpen, max: terminalMaximized })
+  if (prev.profile !== profile || prev.open !== terminalOpen || prev.max !== terminalMaximized) {
+    const reduced = Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
+    setPrev({ profile, open: terminalOpen, max: terminalMaximized })
+    setExiting(prev.profile === profile && prev.open && !terminalOpen && !prev.max && !reduced)
+  }
+  useEffect(() => {
+    if (!exiting) return
+    const id = window.setTimeout(() => setExiting(false), TERMINAL_EXIT_MS)
+    return () => window.clearTimeout(id)
+  }, [exiting])
+
   return (
     <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
       <div hidden={terminalMaximized} className={cn('relative flex min-h-0 flex-1', terminalMaximized && 'hidden')}>
@@ -268,9 +262,10 @@ function ProfileWorkspaceBody({
           </Suspense>
         ) : null}
       </div>
-      {profile && terminalOpen ? (
+      {profile && (terminalOpen || exiting) ? (
         <Suspense fallback={<TerminalDrawerSkeleton maximized={terminalMaximized} />}>
-          <TerminalDrawer key={profile} profile={profile} terminal={workspace.terminal} />
+          <TerminalDrawer key={profile} profile={profile} terminal={workspace.terminal}
+            closing={!terminalOpen && exiting} onCloseAnimationEnd={() => setExiting(false)} />
         </Suspense>
       ) : null}
     </div>
@@ -346,10 +341,13 @@ export function App() {
       <StartGate />
       <StartResourceHost />
       <StarPrompt />
+      <TelemetryPrompt />
       <IdleGraceBanner />
-      <ImageGate reopenTick={setupTick} onInstalled={onImageInstalled} onCreateFirstProfile={newProfile} onConnectServer={() => { requestSpotlight('settings:servers'); openSettingsSection('machines') }} />
+      <ImageGate reopenTick={setupTick} onInstalled={onImageInstalled} onCreateFirstProfile={newProfile} onConnectServer={() => { requestSpotlight('settings:servers'); openSettingsSection('integrations') }} />
       <UnlockStoreHost />
       <CloseGuard />
+      <QuitGuard />
+      <ToolAskDialog />
       <SwipeNavigation canBack={canGoBack} canForward={canGoForward} onBack={stepBack} onForward={stepForward} />
       <div data-app-frame data-sidebar-collapsed={folded ? '' : undefined}
         className={cn('grid h-dvh min-h-0 min-w-0 grid-rows-[minmax(0,1fr)] narrow:grid-cols-1 narrow:grid-rows-[auto_minmax(0,1fr)] has-data-[sidebar-look=rail]:grid-cols-[3.5rem_minmax(0,1fr)]',

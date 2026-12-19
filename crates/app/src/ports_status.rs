@@ -65,6 +65,10 @@ pub enum RuntimeStatus {
         ports: Vec<PortStatus>,
         /// Live idle monitor state reported by the VMM.
         idle: Option<IdleStatus>,
+        /// Counter bumped whenever open computer-tool asks change in VMM memory (ADR 0038).
+        tool_asks_seq: u32,
+        /// Counter bumped whenever completed/denied tool runs are queued in VMM memory (ADR 0038).
+        tool_runs_seq: u32,
     },
 }
 

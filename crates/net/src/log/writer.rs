@@ -10,7 +10,7 @@
 
 use std::collections::HashMap;
 use std::fs::{File, OpenOptions};
-use std::io::{self, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -80,10 +80,15 @@ impl Writer {
         if stale(&older) {
             let _ = std::fs::remove_file(&older);
         }
-        let first_line_time = std::fs::read_to_string(&self.path)
+        let first_line_time = File::open(&self.path)
             .ok()
-            .and_then(|t| t.lines().next().map(str::to_owned))
-            .and_then(|l| serde_json::from_str::<Value>(&l).ok())
+            .and_then(|file| {
+                let mut reader = BufReader::new(file.take(64 * 1024));
+                let mut first = String::new();
+                let n = reader.read_line(&mut first).ok()?;
+                (n > 0).then_some(first)
+            })
+            .and_then(|l| serde_json::from_str::<Value>(l.trim_end()).ok())
             .and_then(|v| v["time"].as_f64());
         if first_line_time.is_some_and(|t| now_s() - t > keep.as_secs_f64()) {
             let _ = self.rotate();

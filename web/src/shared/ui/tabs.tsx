@@ -90,7 +90,7 @@ export function TabsCount({ className, ...props }: ComponentProps<'span'>) {
 export function TabsPanel({ className, ...props }: ComponentProps<typeof TabsPrimitive.Panel>) {
   return (
     <TabsPrimitive.Panel data-slot="tabs-panel"
-      className={join('min-w-0 rounded-lg data-ending-style:hidden', FOCUS, typeof className === 'string' && className)}
+      className={join('min-w-0 rounded-lg animate-section-in motion-reduce:animate-none data-ending-style:hidden', FOCUS, typeof className === 'string' && className)}
       {...props} />
   )
 }

@@ -134,6 +134,7 @@ fn read_zip_entries(archive: &[u8]) -> Vec<(String, Vec<u8>)> {
 }
 
 fn expect_ooxml_stripped(filename: &str, input: &[u8]) -> Vec<u8> {
+    crate::fixtures_out::save(&format!("strip-{}-{filename}", input.len()), input);
     let outcome = strip_file_metadata(filename, input);
     let stripped = match outcome {
         StripOutcome::Stripped { bytes, removed } => {

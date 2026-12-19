@@ -1,6 +1,6 @@
 /* Pure helpers for the guided «Connect external app» dialog. */
 import { api, type ExternalAppView, type ProfileDetail, type ProjectView, type ServerView } from '~/shared/api'
-import { dualModeAgent, isAiIde } from '~/shared/external-apps-store'
+import { appDisplayTitle, dualModeAgent, isAiIde } from '~/shared/external-apps-store'
 import { t } from '~/shared/i18n'
 
 export { isAiIde }
@@ -70,6 +70,59 @@ export function splitExternalApps(apps: readonly ExternalAppView[]): {
   return { installed, notInstalled }
 }
 
+export type AppCompatibility = { compatible: true } | { compatible: false; reason: string }
+
+const MULTI_AGENT_MANAGERS = new Set(['orca', 'herdr', 'superset'])
+const DUAL_AGENT_HARNESS: Record<string, string> = {
+  claude: 'claude-code',
+  codex: 'codex',
+  opencode: 'opencode',
+}
+
+/** Whether an external app can run against the profile's currently installed AI agents. */
+export function appHarnessCompatibility(
+  app: Pick<ExternalAppView, 'id' | 'kind' | 'title'>,
+  installedIds: ReadonlySet<string> | null,
+  agentsEnabled: boolean,
+): AppCompatibility {
+  if (app.kind === 'editor' || app.id === 'antigravity' || app.id === 'cmux') {
+    return { compatible: true }
+  }
+  if (!agentsEnabled) {
+    return { compatible: false, reason: t('AI Agents module is turned off for this profile.') }
+  }
+  if (installedIds === null) return { compatible: true }
+
+  if (app.id === 't3code') {
+    if (
+      installedIds.has('claude-code')
+      || installedIds.has('codex')
+      || installedIds.has('cursor')
+      || installedIds.has('antigravity')
+    ) {
+      return { compatible: true }
+    }
+    return {
+      compatible: false,
+      reason: installedIds.has('opencode')
+        ? t('Needs Claude Code or Codex (T3 Code does not support OpenCode v2)')
+        : t('Needs Claude Code or Codex in AI Agents'),
+    }
+  }
+  if (MULTI_AGENT_MANAGERS.has(app.id)) {
+    return installedIds.size > 0
+      ? { compatible: true }
+      : { compatible: false, reason: t('Install at least one agent in AI Agents first') }
+  }
+  const requiredHarness = DUAL_AGENT_HARNESS[app.id]
+  if (requiredHarness) {
+    return installedIds.has(requiredHarness)
+      ? { compatible: true }
+      : { compatible: false, reason: t('Install {name} in AI Agents first', { name: appDisplayTitle(app) }) }
+  }
+  return { compatible: true }
+}
+
 /** Finds the project newly added when `AddProjectDialog` returns the updated list. */
 export function findAddedProject(prev: readonly ProjectView[], next: readonly ProjectView[]): ProjectView | null {
   const known = new Set(prev.map(p => p.name))
@@ -120,10 +173,10 @@ function managerGuide(app: Pick<ExternalAppView, 'id'>, host: string, path: stri
     case 't3code':
       return {
         steps: [
-          t('Install your agent CLIs (Claude Code, Codex, OpenCode, or Antigravity) and add API keys or sign in under anclav → AI Agents. Do not reinstall CLIs inside T3 Code.'),
+          t('Install Claude Code, Codex, or Antigravity and add API keys or sign in under anclav → AI Agents. Do not reinstall CLIs inside T3 Code.'),
           t('Click Open above, open Settings → Environments → Add environment → SSH, enter {host}, and save. First connect installs T3 Code\'s remote runtime inside this machine.', { host }),
-          t('Click Add project, pick {host} (not Local), and open {path}.', { host, path }),
-          t('Open Settings → Providers with {host} selected. Claude Code, Codex, and OpenCode pick up /usr/local/bin and your anclav credentials automatically.', { host }),
+          t('Click Add project, choose SSH environment {host}, and open folder {path}.', { host, path }),
+          t('Open Settings → Providers with {host} selected. Claude Code and Codex pick up /usr/local/bin and your anclav credentials automatically.', { host }),
           t('Using Antigravity in T3 Code? Install Node.js in the machine once (sudo apt-get update && sudo apt-get install -y nodejs), then sign in under {host} → Providers. T3 Code keeps its own antigravity-acp session inside the machine, and the sign-in link opens in this profile\'s browser.', { host }),
         ],
       }
@@ -132,7 +185,7 @@ function managerGuide(app: Pick<ExternalAppView, 'id'>, host: string, path: stri
         steps: [
           t('Install your agent CLIs and add API keys or sign in under anclav → AI Agents. Orca runs them inside this machine.'),
           t('Click Open above, open Settings → SSH, click Add Target, enter {host} (user, key, and proxy come from ~/.ssh/config), click Test, then Save.', { host }),
-          t('Create or open a workspace on {host} (not Local) and pick {path}. Orca installs its remote daemon on first connect.', { host, path }),
+          t('Create or open a remote workspace on {host} and select folder {path}. Orca installs its remote daemon on first connect.', { host, path }),
           t('Pick your agent in Orca. Claude Code, Codex, and OpenCode reuse /usr/local/bin and credentials from anclav. Antigravity (agy) uses Orca\'s own antigravity-acp session inside the machine and signs in once through this profile\'s browser.'),
         ],
       }
@@ -142,7 +195,7 @@ function managerGuide(app: Pick<ExternalAppView, 'id'>, host: string, path: stri
         steps: [
           t('Install your agent CLIs and add API keys or sign in under anclav → AI Agents. API keys stay on this computer and never touch the machine disk.'),
           t('Click Open above, open Settings → Machines (or Add machine in the sidebar), and pick {host} from ~/.ssh/config, or run the CLI command above.', { host }),
-          t('Open {path} on {host} (not Local). herdr keeps agent sessions running in the background over SSH.', { host, path }),
+          t('In herdr, choose SSH host {host} and open folder {path}. Agent sessions stay running in the background over SSH.', { host, path }),
           t('Run claude, codex, or opencode in the workspace. They use /usr/local/bin and your anclav credentials, and sign-in links open in this profile\'s browser.'),
         ],
       }
@@ -152,7 +205,7 @@ function managerGuide(app: Pick<ExternalAppView, 'id'>, host: string, path: stri
         steps: [
           t('Install OpenCode and add API keys or custom endpoints (or import them from this computer) under anclav → AI Agents.'),
           t('Click Open above, press ⌘⇧P (or open Server Settings) → Add SSH Server, and select {host} from ~/.ssh/config.', { host }),
-          t('Open {path} on {host} (not Local), or run ssh {host} and start opencode inside {path}.', { host, path }),
+          t('In OpenCode, choose SSH host {host} and open folder {path}.', { host, path }),
           t('OpenCode uses the models and config inside this machine while provider keys stay on this computer. Any sign-in link opens in this profile\'s browser.'),
         ],
       }
@@ -161,7 +214,7 @@ function managerGuide(app: Pick<ExternalAppView, 'id'>, host: string, path: stri
         steps: [
           t('Install Claude Code and sign in, or add an API key or custom endpoint, under anclav → AI Agents.'),
           t('Click Open above, switch to the Code tab, and click the Environment selector below the prompt (Local) → Add SSH Connection.'),
-          t('Enter host {host}, connect, and pick {path} on {host} (not Local).', { host, path }),
+          t('Enter host {host}, connect, and open folder {path} on {host}.', { host, path }),
           t('Claude Desktop drives Claude Code inside this machine with your anclav credentials. API keys stay off the machine disk, and sign-in links open in this profile\'s browser.'),
         ],
       }
@@ -170,7 +223,7 @@ function managerGuide(app: Pick<ExternalAppView, 'id'>, host: string, path: stri
         steps: [
           t('Install Codex and sign in or add your OpenAI API key under anclav → AI Agents.'),
           t('Click Open above, open Settings → Connections, click Add under SSH, and enter host {host}.', { host }),
-          t('Pick {host} as the workspace environment (not Local) and open {path}.', { host, path }),
+          t('Choose SSH host {host} as the workspace environment and open folder {path}.', { host, path }),
           t('Codex runs inside this machine from /usr/local/bin using your anclav credentials. API keys stay off the machine disk, and sign-in links open in this profile\'s browser.'),
         ],
       }
@@ -198,7 +251,7 @@ function managerGuide(app: Pick<ExternalAppView, 'id'>, host: string, path: stri
         steps: [
           t('Install your agent CLIs and add API keys or sign in under anclav → AI Agents. API keys stay on this computer and never touch the machine disk.'),
           t('Click Open above, open Settings → Remote Hosts, and add {host} from ~/.ssh/config.', { host }),
-          t('Create a task or workspace on {host} (not Local) and point it to {path}.', { host, path }),
+          t('Create a remote task or workspace on {host} and open folder {path}.', { host, path }),
           t('Superset runs agents inside this machine using /usr/local/bin and your anclav credentials. Sign-in links open in this profile\'s browser.'),
         ],
       }
@@ -206,9 +259,7 @@ function managerGuide(app: Pick<ExternalAppView, 'id'>, host: string, path: stri
       return {
         steps: [
           t('Install your agent CLIs and add API keys or sign in under anclav → AI Agents. API keys stay on this computer and never touch the machine disk.'),
-          t('Click Open above, add an SSH host or environment for {host} (not Local), and open {path}.', {
-            host, path,
-          }),
+          t('Click Open above, choose SSH host {host}, and open folder {path}.', { host, path }),
         ],
       }
   }

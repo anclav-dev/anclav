@@ -10,6 +10,7 @@ import type { ReactNode } from 'react'
 import { useId, useState } from 'react'
 
 import { InlineButton } from '~/shared/ui/button'
+import { Collapsible, CollapsiblePanel } from '~/shared/ui/collapsible'
 import { cn } from '~/shared/lib/cn'
 import { t } from '~/shared/i18n'
 
@@ -33,7 +34,11 @@ export function ExpandableText({ text, more, subject, className }: {
             aria-label={subject ? (open ? t('Collapse «{subject}»', { subject }) : t('More about «{subject}»', { subject })) : undefined}>
             {open ? t('Collapse') : t('More')}
           </InlineButton>
-          <span id={id} hidden={!open} className="mt-1 block">{more}</span>
+          <Collapsible open={open} onOpenChange={setOpen}>
+            <CollapsiblePanel id={id}>
+              <span className="block pt-1">{more}</span>
+            </CollapsiblePanel>
+          </Collapsible>
         </>
       ) : null}
     </div>

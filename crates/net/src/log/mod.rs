@@ -180,11 +180,15 @@ impl ConnLog {
     }
 
     /// As `open`, keeping lines for `keep_days` (old ones go at start, and at most hourly while lines come).
+    #[cfg(test)]
     pub fn open_keeping(path: &Path, keep_days: u32) -> io::Result<Self> {
         Self::with_limit(path, ROTATE_AT, keep_days)
     }
 
-    fn with_limit(path: &Path, rotate_at: u64, keep_days: u32) -> io::Result<Self> {
+    /// Opens the connection and refusal logs, rotating each file past `rotate_at` bytes
+    /// (falling back to [`ROTATE_AT`] when zero) and pruning lines older than `keep_days`.
+    pub fn with_limit(path: &Path, rotate_at: u64, keep_days: u32) -> io::Result<Self> {
+        let rotate_at = if rotate_at == 0 { ROTATE_AT } else { rotate_at };
         let keep = DAY * keep_days.max(1);
         let files = Files {
             connections: Writer::open(path, rotate_at)?,

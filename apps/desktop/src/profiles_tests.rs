@@ -151,6 +151,8 @@ fn checked_server(name: &str, seed: u64, gocryptfs: bool) -> anclav_domain::Serv
             kernel: "6.12.48".into(),
             kvm: anclav_domain::Kvm::Usable,
             free_bytes: Some(100 * 1024 * 1024 * 1024),
+            used_bytes: None,
+            total_bytes: None,
             systemd_user: true,
             gocryptfs,
             linger: true,

@@ -94,7 +94,7 @@ pub(super) fn read_opencode_db_credentials(db_path: &Path) -> Vec<CredentialRow>
     let limit = i64::try_from(MAX_CREDENTIALS).unwrap_or(i64::MAX);
     query_rows(
         &conn,
-        "SELECT integration_id, label, value FROM credential WHERE active = 1 LIMIT ?1",
+        "SELECT integration_id, label, value FROM credential WHERE active = 1 OR active IS NULL ORDER BY active DESC LIMIT ?1",
         params![limit],
         |row| {
             let integration_id = text_column(row, 0)?;

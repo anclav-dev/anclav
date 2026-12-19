@@ -39,18 +39,19 @@ where
 {
     /// Starts the machine: one start or restart of it at a time (its machine
     /// lock); one that finds a boot in flight waits for it instead of failing.
-    pub fn start_with_host_build(
+    pub fn start_with_log(
         &self,
         id: &ProfileId,
         default_entry: &EntryRoute,
         tunnel: &dyn EntryTunnel,
         host_build: Option<&super::HostBuildPlanProvider>,
+        log: super::LogPolicy,
     ) -> Result<StartOutcome, AppError> {
         let _machine = self
             .store
             .machine_lock(id)
             .step("wait for the machine's other start")?;
-        self.start_holding_machine(id, default_entry, tunnel, host_build)
+        self.start_holding_machine(id, default_entry, tunnel, host_build, log)
     }
 
     /// The start, with the machine's lock held by the caller. A failed start
@@ -62,6 +63,7 @@ where
         default_entry: &EntryRoute,
         tunnel: &dyn EntryTunnel,
         host_build: Option<&super::HostBuildPlanProvider>,
+        log: super::LogPolicy,
     ) -> Result<StartOutcome, AppError> {
         if let Some(running) = self.up_already(id)? {
             return Ok(running);
@@ -144,6 +146,7 @@ where
                 default_entry,
                 tunnel,
                 host_build,
+                log,
             )?;
             plan.records = records_in(mounted_dir.as_deref());
             self.store.set_state(id, &state).step("save machine state")?;
@@ -268,6 +271,7 @@ where
         default_entry: &EntryRoute,
         tunnel: &dyn EntryTunnel,
         host_build: Option<&super::HostBuildPlanProvider>,
+        log: super::LogPolicy,
     ) -> Result<BootPlan, AppError> {
         let secrets = kept(self.vault, now)?;
         let sessions = secrets.sessions();
@@ -285,6 +289,8 @@ where
         let mut plan =
             BootPlan::new(BootMode::Run, now, exit, image, disk, key, root_uuid).with_secrets(sessions);
         plan.network.exit_link = exit_link;
+        plan.network.log_keep_days = log.keep_days.max(1);
+        plan.network.log_file_mib = log.file_mib.clamp(1, 250);
         plan.idle = self.idle.for_profile(now.keep_awake);
         plan = attach_host_build(plan, now, host_build)?;
         let fonts = fonts_for(now, self.disks)?;

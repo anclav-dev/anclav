@@ -7,7 +7,7 @@ use std::net::{Shutdown, TcpListener, TcpStream};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
 use anclav_guest_protocol::{read_connect_ack, write_target_port};
@@ -18,6 +18,8 @@ use rustix::io::Errno;
 pub const MAX_FORWARD_CONNS: usize = 64;
 /// Timeout for the `ports.sock` target-port handshake.
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
+/// Bounded drain window after one direction reaches clean EOF before forcing `Shutdown::Both`.
+const HALF_CLOSE_DRAIN_TIMEOUT: Duration = Duration::from_secs(10);
 const SPLICE_BUF_SIZE: usize = 8 * 1024;
 
 #[derive(Debug, Default)]
@@ -197,42 +199,144 @@ fn handle_client(client: TcpStream, ports_socket: &Path, guest_port: u16, live_c
     let Some(_live_guard) = live_conns.register(&client, &upstream) else {
         return;
     };
-    let client_tx = Arc::clone(&client);
-    let upstream_tx = Arc::clone(&upstream);
+    splice_streams(
+        &client,
+        &upstream,
+        guest_port,
+        live_conns,
+        HALF_CLOSE_DRAIN_TIMEOUT,
+    );
+}
+
+fn finish_direction(
+    gate: &(Mutex<u8>, Condvar),
+    clean_eof: bool,
+    drain: Duration,
+    shutdown_half: impl FnOnce(),
+    shutdown_both: impl FnOnce(),
+) {
+    let (lock, cv) = gate;
+    if !clean_eof {
+        shutdown_both();
+        let mut done = lock.lock().unwrap_or_else(PoisonError::into_inner);
+        *done = 2;
+        cv.notify_all();
+        return;
+    }
+    shutdown_half();
+    let mut done = lock.lock().unwrap_or_else(PoisonError::into_inner);
+    *done = done.saturating_add(1);
+    if *done >= 2 {
+        cv.notify_all();
+        return;
+    }
+    let (done, _) = cv
+        .wait_timeout_while(done, drain, |d| *d < 2)
+        .unwrap_or_else(PoisonError::into_inner);
+    if *done < 2 {
+        drop(done);
+        shutdown_both();
+    }
+}
+
+fn splice_streams(
+    client: &Arc<TcpStream>,
+    upstream: &Arc<UnixStream>,
+    guest_port: u16,
+    live_conns: &Arc<LiveConns>,
+    drain: Duration,
+) {
+    let gate = Arc::new((Mutex::new(0u8), Condvar::new()));
+    let client_tx = Arc::clone(client);
+    let upstream_tx = Arc::clone(upstream);
     let live_tx = Arc::clone(live_conns);
+    let gate_tx = Arc::clone(&gate);
     let Ok(to_guest) = std::thread::Builder::new()
         .name(format!("port-fwd-tx-{guest_port}"))
         .spawn(move || {
             let mut src: &TcpStream = &client_tx;
             let mut dst: &UnixStream = &upstream_tx;
-            copy_counted(&mut src, &mut dst, &live_tx);
-            let _ = upstream_tx.shutdown(Shutdown::Write);
+            let clean = copy_counted(&mut src, &mut dst, &live_tx);
+            finish_direction(
+                &gate_tx,
+                clean,
+                drain,
+                || {
+                    let _ = upstream_tx.shutdown(Shutdown::Write);
+                },
+                || {
+                    let _ = client_tx.shutdown(Shutdown::Both);
+                    let _ = upstream_tx.shutdown(Shutdown::Both);
+                },
+            );
         })
     else {
         let _ = client.shutdown(Shutdown::Both);
         let _ = upstream.shutdown(Shutdown::Both);
         return;
     };
-    let mut src: &UnixStream = &upstream;
-    let mut dst: &TcpStream = &client;
-    copy_counted(&mut src, &mut dst, live_conns);
-    let _ = client.shutdown(Shutdown::Write);
+    let mut src: &UnixStream = upstream;
+    let mut dst: &TcpStream = client;
+    let clean = copy_counted(&mut src, &mut dst, live_conns);
+    finish_direction(
+        &gate,
+        clean,
+        drain,
+        || {
+            let _ = client.shutdown(Shutdown::Write);
+        },
+        || {
+            let _ = client.shutdown(Shutdown::Both);
+            let _ = upstream.shutdown(Shutdown::Both);
+        },
+    );
     let _ = to_guest.join();
 }
 
-fn copy_counted(src: &mut impl Read, dst: &mut impl Write, live_conns: &LiveConns) {
+/// Copies until clean EOF (`true`) or any I/O error (`false`).
+fn copy_counted(src: &mut impl Read, dst: &mut impl Write, live_conns: &LiveConns) -> bool {
     let mut buf = [0u8; SPLICE_BUF_SIZE];
     loop {
         match src.read(&mut buf) {
-            Ok(0) => return,
+            Ok(0) => return true,
             Ok(n) => {
                 if dst.write_all(&buf[..n]).is_err() {
-                    return;
+                    return false;
                 }
                 live_conns.count_bytes(n);
             }
             Err(e) if e.kind() == ErrorKind::Interrupted => {}
-            Err(_) => return,
+            Err(_) => return false,
         }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "tests fail by panicking")]
+mod tests {
+    use std::net::Ipv4Addr;
+    use std::time::Instant;
+
+    use super::*;
+
+    #[test]
+    fn half_close_drain_timeout_forces_shutdown_both_without_leaking_slot() {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let addr = listener.local_addr().unwrap();
+        let peer = TcpStream::connect(addr).unwrap();
+        let (server_end, _) = listener.accept().unwrap();
+        let (up_a, _up_b) = UnixStream::pair().unwrap();
+
+        let live = Arc::new(LiveConns::new(Arc::new(AtomicU64::new(0))));
+        let client = Arc::new(server_end);
+        let upstream = Arc::new(up_a);
+        let started = Instant::now();
+        let relay = std::thread::spawn(move || {
+            splice_streams(&client, &upstream, 3000, &live, Duration::from_millis(120));
+        });
+        // Client half-closes write side while upstream never replies or closes.
+        peer.shutdown(Shutdown::Write).unwrap();
+        relay.join().unwrap();
+        assert!(started.elapsed() < Duration::from_secs(1));
     }
 }

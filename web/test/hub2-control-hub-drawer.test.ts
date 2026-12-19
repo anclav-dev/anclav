@@ -307,11 +307,11 @@ describe('Unified Profile Settings: Slide-Over Drawer -> Full Screen section lis
     assert.ok(tabs)
     assert.equal(tabs.querySelector('[data-profile-settings-nav-item="network"]')?.getAttribute('aria-current'), 'page')
 
-    // 1-click navigation across all applicable Profile & active Module tabs + Modules (Computer bridge hidden while redesigned).
-    assert.equal(within(tabs).queryByRole('button', { name: 'Computer bridge' }), null)
+    // 1-click navigation across all applicable Profile & active Module tabs + Modules.
     for (const [id, label] of [
       ['system', 'System'],
       ['ports', 'Ports'],
+      ['host-build', 'Computer bridge'],
       ['providers', 'AI Agents'],
       ['browser', 'Browser'],
       ['vault', 'Vault'],
@@ -404,7 +404,7 @@ describe('Unified Profile Settings: Slide-Over Drawer -> Full Screen section lis
     assert.equal(modDrawer.getAttribute('data-settings-mode'), 'drawer', 'Manage modules opens in uniform Peek Drawer from Control Hub')
     assert.ok(page.container.querySelector('[data-control-hub]')?.hasAttribute('inert'), 'covered ControlHub is inert')
     await userClick(within(modDrawer).getByRole('button', { name: 'Close' }))
-    await waitFor(() => assert.equal(page.container.querySelector('[data-profile-settings]'), null))
+    await waitFor(() => assert.ok(page.container.querySelector('[data-profile-settings]') === null))
 
     // Clicking Vault row opens Peek Drawer directly WITHOUT the module's own subview header.
     await userClick(within(page.container).getByRole('button', { name: /Vault/ }))
@@ -421,7 +421,7 @@ describe('Unified Profile Settings: Slide-Over Drawer -> Full Screen section lis
     assert.equal(settings.getAttribute('data-settings-mode'), 'full')
     const tabBar = settings.querySelector('[data-profile-settings-nav]') as HTMLElement
     assert.equal(within(tabBar).queryByRole('button', { name: 'Device' }), null, 'inactive module omitted from the section list')
-    assert.equal(within(tabBar).queryByRole('button', { name: 'Computer bridge' }), null, 'Computer bridge hidden while redesigned')
+    assert.ok(within(tabBar).getByRole('button', { name: 'Computer bridge' }), 'Computer bridge shown for local AI profile')
 
     await userClick(within(tabBar).getByRole('button', { name: 'Ports' }))
     assert.equal(settings.getAttribute('data-profile-settings-section'), 'ports')
@@ -436,7 +436,7 @@ describe('Unified Profile Settings: Slide-Over Drawer -> Full Screen section lis
 
     // «✕» closes Full-Screen Settings and returns cleanly to Control Hub.
     await userClick(within(settings.querySelector('[data-profile-settings-header]') as HTMLElement).getByRole('button', { name: 'Close' }))
-    await waitFor(() => assert.equal(page.container.querySelector('[data-profile-settings]'), null))
+    await waitFor(() => assert.ok(page.container.querySelector('[data-profile-settings]') === null))
     assert.ok(page.container.querySelector('[data-control-hub]'))
     page.unmount()
 
@@ -541,7 +541,7 @@ describe('Unified Profile Settings: Slide-Over Drawer -> Full Screen section lis
       image: { id: 'debian-13', kernel: 'Linux 6.12', built: '2026-12-12', sizeMib: 1024, outdated: false, hasBrowser: true },
       oldImages: { count: 0, bytes: 0, removeOnImport: true },
       idle: { stop: true, stopMinutes: 30, giveBackMemory: true, browserSleep: true, browserSleepMinutes: 10, tabDiscard: true, tabDiscardMinutes: 15, batteryShorterIdle: true, batteryStopMinutes: 10, lowBatteryStopPercent: 0 },
-      updateHarnesses: true, menuBarIcon: true,
+      updateHarnesses: true, menuBarIcon: true, toolAskAlert: 'notify',
       ssh: { writeConfig: false, configPath: '~/.ssh/config', includeLine: '' },
       privacy: { keepDays: 7, usedMib: 0, fileMib: 5, stripUploadMetadata: false },
       about: { version: '0.1.0', build: 'test' },

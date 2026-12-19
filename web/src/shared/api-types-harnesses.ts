@@ -57,6 +57,12 @@ export type HarnessUpdate = 'available' | 'latest' | 'unknown'
 
 export type ProviderRow = { id: string; title: string; hasKey: boolean }
 
+/** Which saved provider secret to copy directly onto the OS clipboard (auto-clears after 30s). */
+export type ProviderSecretTarget =
+  | { kind: 'provider'; provider: string }
+  | { kind: 'variable'; name: string }
+  | { kind: 'endpoint'; name: string }
+
 /** A harness the running machine found signed in (ADR 0010): the account's
  *  email or name and its plan, when the tool keeps them; never a token. */
 export type HarnessAccount = { id: string; who: string | null; plan: string | null }
@@ -162,6 +168,8 @@ export type HarnessesApi = {
   setHarnessPermissionMode(id: string, harness: string, mode: PermissionMode): Promise<HarnessesView>
   /** Keeps a provider's key in the Keychain (`null` forgets it). */
   setProviderKey(id: string, provider: string, key: string | null): Promise<HarnessesView>
+  /** Copies a saved provider key, secret variable, or endpoint key onto the OS clipboard (auto-clears). */
+  copyProviderSecret(id: string, target: ProviderSecretTarget): Promise<void>
   /** The harnesses signed in to, as the running machine tells (`stopped: true`
    *  while the machine is stopped). */
   harnessAccounts(id: string): Promise<HarnessAccountsView>
@@ -182,7 +190,7 @@ export type HarnessesApi = {
   /** Keeps one of the person's own secret variables (`null` forgets it). */
   setVariable(id: string, name: string, value: string | null): Promise<HarnessesView>
   /** Opt-in read-only scan of local provider configs on this computer (redacted preview only). */
-  discoverHostProviderConfigs(): Promise<DiscoveredHostConfig[]>
+  discoverHostProviderConfigs(harness?: string): Promise<DiscoveredHostConfig[]>
   /** Copies ONLY the selected local provider configs into `id`'s vault on the backend. */
   importHostProviderConfigs(id: string, selectedIds: string[]): Promise<ImportHostConfigsResult>
 }

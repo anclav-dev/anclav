@@ -21,6 +21,7 @@ import { ruSecrets } from './ru/secrets'
 import { ruSettings } from './ru/settings'
 import { ruTabs } from './ru/tabs'
 import { ruTerminal } from './ru/terminal'
+import { ruTools } from './ru/tools'
 import { ruTransfer } from './ru/transfer'
 import { ruVault } from './ru/vault'
 import { ruBrowserBlock } from './ru/browser-block'
@@ -37,6 +38,7 @@ export const ru: Record<string, string> = {
   ...ruBrowser,
   ...ruBundle,
   ...ruTerminal,
+  ...ruTools,
   ...ruTabs,
   ...ruFiles,
   ...ruImage,

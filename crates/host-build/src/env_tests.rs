@@ -150,3 +150,53 @@ fn host_env_discover_and_into_local_sandbox_config_populate_fields() {
     assert_eq!(cfg.developer_dir, env.developer_dir);
     assert_eq!(cfg.tool_search_path, env.tool_search_path);
 }
+
+#[test]
+fn merge_tool_search_path_places_preferred_dirs_before_usr_bin() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = fs::canonicalize(tmp.path()).unwrap();
+    let cargo_bin = root.join("cargo/bin");
+    let brew_bin = root.join("homebrew/bin");
+    let local_bin = root.join("local/bin");
+    let custom_bin = root.join("custom/bin");
+    for dir in [&cargo_bin, &brew_bin, &local_bin, &custom_bin] {
+        fs::create_dir_all(dir).unwrap();
+    }
+    let fallback = format!(
+        "{}:{}:{}:/usr/bin:/bin:/usr/sbin:/sbin",
+        cargo_bin.display(),
+        brew_bin.display(),
+        local_bin.display()
+    );
+
+    // Launchd minimal PATH: preferred dirs must be inserted BEFORE `/usr/bin`.
+    let launchd = std::ffi::OsStr::new("/usr/bin:/bin:/usr/sbin:/sbin");
+    let merged: Vec<PathBuf> =
+        std::env::split_paths(&merge_tool_search_path(Some(launchd), &fallback)).collect();
+    let pos = |p: &Path| merged.iter().position(|d| d == p).unwrap();
+    assert!(pos(&cargo_bin) < pos(Path::new("/usr/bin")));
+    assert!(pos(&brew_bin) < pos(Path::new("/usr/bin")));
+    assert!(pos(&local_bin) < pos(Path::new("/usr/bin")));
+    assert!(pos(&cargo_bin) < pos(&brew_bin));
+    assert!(pos(&brew_bin) < pos(&local_bin));
+
+    // User PATH with custom dir before `/usr/bin` keeps custom dir first, preferred dirs before `/usr/bin`.
+    let user_path = OsString::from(format!("{}:/usr/bin:/bin", custom_bin.display()));
+    let merged_user: Vec<PathBuf> =
+        std::env::split_paths(&merge_tool_search_path(Some(&user_path), &fallback)).collect();
+    assert_eq!(merged_user.first(), Some(&custom_bin));
+    let user_pos = |p: &Path| merged_user.iter().position(|d| d == p).unwrap();
+    assert!(user_pos(&custom_bin) < user_pos(&brew_bin));
+    assert!(user_pos(&brew_bin) < user_pos(Path::new("/usr/bin")));
+    assert_eq!(
+        merged_user
+            .iter()
+            .filter(|d| d.as_path() == Path::new("/usr/bin"))
+            .count(),
+        1
+    );
+
+    // Empty fallback must not inject an empty path component.
+    let empty_fb: Vec<PathBuf> = std::env::split_paths(&merge_tool_search_path(Some(launchd), "")).collect();
+    assert!(empty_fb.iter().all(|d| !d.as_os_str().is_empty()));
+}

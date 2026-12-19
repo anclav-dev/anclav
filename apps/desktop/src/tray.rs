@@ -1,21 +1,10 @@
-//! The app's icon in the menu bar (macOS status item), shown while Settings
-//! keeps «Show the icon in the menu bar» on. A click opens a small window
-//! under it (`tray.html`): the running machines with their load, Anclav's
-//! total, and the app's few actions. A native menu cannot show live charts
-//! with aligned numbers, so the window is the app's own page. It is made on the
-//! first click and then kept hidden between opens (`tray_popover.rs`): a
-//! later click only places and shows it, already at its size, as menu bar
-//! apps do. Its
-//! page reads the load only while shown and hears the profiles' changes, so
-//! hidden it costs no work. It goes with the icon. On Linux the icon carries a
-//! native menu instead (`tray_menu.rs`).
+//! The app's menu bar icon (macOS status item popover `tray.html`; Linux
+//! native menu `tray_menu.rs`), shown while Settings keeps the icon on.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
-use anclav_app::{MachineRuntime, RuntimeStatus};
-use tauri::image::Image;
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use tauri::{
     AppHandle, Emitter, LogicalPosition, Manager, Rect, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
@@ -25,11 +14,12 @@ use tauri::{
 use crate::error::CommandResult;
 use crate::off_main;
 use crate::settings::AppSettingsView;
+pub use crate::tray_icon::set_attention;
 use crate::tray_popover::{Blur, Click, FOCUS_SETTLE, Popover};
 
 /// The window's label; `capabilities/tray.json` grants commands to it.
 pub const LABEL: &str = "tray";
-const ICON_ID: &str = "anclav";
+pub(crate) const ICON_ID: &str = "anclav";
 /// The main window hears that the person picked a profile in the window.
 pub const OPEN_PROFILE_EVENT: &str = "open-profile";
 /// The main window hears that the person picked Settings in the menu bar window.
@@ -38,11 +28,13 @@ pub(crate) const WIDTH: f64 = 320.0;
 const MIN_HEIGHT: u32 = 96;
 const MAX_HEIGHT: u32 = 560;
 
-/// Popover lifecycle state and whether a «Quit & stop machines» shutdown is in progress.
+/// Popover lifecycle state, pending tool-ask badge state, and shutdown guard.
 #[derive(Debug, Default)]
 pub struct TrayState {
     popover: Mutex<Popover>,
     stopping_all: AtomicBool,
+    pub(crate) pending_asks: AtomicUsize,
+    pub(crate) rendered_attention: AtomicBool,
 }
 
 /// Shows the icon, or removes it with its window. The window is made on the
@@ -63,19 +55,18 @@ pub fn apply(app: &AppHandle, on: bool) -> tauri::Result<()> {
 }
 
 fn build(app: &AppHandle) -> tauri::Result<TrayIcon> {
-    let icon = Image::new_owned(
-        crate::tray_icon::rgba(),
-        crate::tray_icon::SIZE,
-        crate::tray_icon::SIZE,
-    );
+    let state = &app.state::<crate::Shared>().inner().tray;
+    let pending = state.pending_asks.load(Ordering::Acquire);
+    let attention = pending > 0;
+    state.rendered_attention.store(attention, Ordering::Release);
     let builder = TrayIconBuilder::with_id(ICON_ID)
-        .icon(icon)
+        .icon(crate::tray_icon::image(attention))
         .icon_as_template(true)
-        .tooltip("anclav");
+        .tooltip(crate::tray_icon::tooltip(attention));
     // A Linux tray reports no clicks, it only shows the icon's menu.
     #[cfg(target_os = "linux")]
     let builder = builder
-        .menu(&crate::tray_menu::build(app)?)
+        .menu(&crate::tray_menu::build(app, pending)?)
         .on_menu_event(crate::tray_menu::on_event);
     builder
         .show_menu_on_left_click(false)
@@ -296,17 +287,37 @@ pub fn tray_open_profile(app: AppHandle, id: String) {
     }
 }
 
-/// «Quit» (machines keep running) or «Quit & stop machines» (stops running local
-/// virtual machines cleanly before quitting; remote server machines stay up).
-#[tauri::command]
-pub fn tray_quit(app: AppHandle, stop_machines: Option<bool>) {
-    if stop_machines.unwrap_or(false) {
+/// Whether a «Quit & stop machines» parallel VM shutdown is currently in flight.
+#[must_use]
+pub fn is_stopping_all(app: &AppHandle) -> bool {
+    app.state::<crate::Shared>()
+        .inner()
+        .tray
+        .stopping_all
+        .load(Ordering::Acquire)
+}
+
+/// Approves exit and quits cleanly: closes open browsers, optionally stops all
+/// running local virtual machines in parallel, and exits the app.
+pub fn quit_now(app: AppHandle, stop_machines: bool) {
+    crate::quit_guard::approve();
+    if is_stopping_all(&app) {
+        return;
+    }
+    if stop_machines {
         quit_stopping_machines(app);
         return;
     }
     if !crate::browser_window::hold_exit(&app) {
         app.exit(0);
     }
+}
+
+/// «Quit» (machines keep running) or «Quit & stop machines» (stops running local
+/// virtual machines cleanly before quitting; remote server machines stay up).
+#[tauri::command]
+pub fn tray_quit(app: AppHandle, stop_machines: Option<bool>) {
+    quit_now(app, stop_machines.unwrap_or(false));
 }
 
 fn quit_stopping_machines(app: AppHandle) {
@@ -320,36 +331,7 @@ fn quit_stopping_machines(app: AppHandle) {
         return;
     }
     hide(&app);
-    crate::browser_window::begin_close_all(&app);
-    let handle = app.clone();
-    std::thread::spawn(move || {
-        let shared = handle.state::<crate::Shared>();
-        shared.browsers.wait_all_closed();
-        let running_local: Vec<_> = shared
-            .core
-            .profile_service()
-            .list()
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|p| {
-                p.location.is_local()
-                    && matches!(
-                        shared.core.runtime.status(&p.id),
-                        Ok(RuntimeStatus::Running { .. })
-                    )
-            })
-            .map(|p| p.id)
-            .collect();
-        std::thread::scope(|s| {
-            for id in &running_local {
-                let core = &shared.core;
-                s.spawn(move || {
-                    let _ = core.machines().stop(id);
-                });
-            }
-        });
-        handle.exit(0);
-    });
+    crate::quit_guard::stop_local_machines_and_exit(app);
 }
 
 /// Settings → «Show the icon in the menu bar».

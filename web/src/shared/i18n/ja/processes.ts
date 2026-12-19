@@ -3,7 +3,6 @@ export const jaProcesses: Record<string, string> = {
   'Processes': 'プロセス',
   'Processor': 'プロセッサ',
   '{n} %': '{n} %',
-  'of {n} core|of {n} cores': '/ {n} コア',
   'of {total}': '/ {total}',
   'Search processes': 'プロセスを検索',
   'Loading processes': 'プロセスを読み込み中',
@@ -86,4 +85,10 @@ export const jaProcesses: Record<string, string> = {
   'The server\'s kernel is too old to count network use per process.': 'サーバーのカーネルが古く、プロセスごとのネットワーク量を数えられません。',
   'Move left': '左へ移動',
   'Move right': '右へ移動',
+
+  // Quit confirmation dialog.
+  'Quit anclav?': 'anclav を終了しますか？',
+  '{n} local machine is running. Leaving anclav keeps it running in the background, or you can stop it now. Open terminals and browser views will close.|{n} local machines are running. Leaving anclav keeps them running in the background, or you can stop them now. Open terminals and browser views will close.': '{n} 台のローカルマシンが稼働中です。anclav を終了してもバックグラウンドで稼働し続けますが、今すぐ停止することもできます。開いているターミナルとブラウザビューは閉じられます。',
+  'Open terminals and browser views will close. Remote machines stay running on their servers.': '開いているターミナルとブラウザビューは閉じられます。リモートマシンはサーバー上で稼働し続けます。',
+  'Open terminals and browser views will close.': '開いているターミナルとブラウザビューは閉じられます。',
 }

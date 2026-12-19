@@ -67,6 +67,8 @@ impl StatusBoard {
             idle: None,
             browser_tabs: 0,
             browser_unused_ms: None,
+            tool_asks_seq: 0,
+            tool_runs_seq: 0,
         };
         let _ = write_json_atomic(&file, &status);
         Self {
@@ -195,6 +197,26 @@ impl StatusBoard {
     pub fn count_given_back(&self) {
         let mut s = self.lock();
         s.memory_given_back = s.memory_given_back.saturating_add(1);
+        self.mirror(&s);
+    }
+
+    /// Notes that open computer-tool asks changed in VMM memory (ADR 0038).
+    pub fn bump_tool_asks(&self) {
+        let mut s = self.lock();
+        s.tool_asks_seq = s.tool_asks_seq.wrapping_add(1);
+        if s.tool_asks_seq == 0 {
+            s.tool_asks_seq = 1;
+        }
+        self.mirror(&s);
+    }
+
+    /// Notes that completed or denied computer-tool runs were queued in VMM memory (ADR 0038).
+    pub fn bump_tool_runs(&self) {
+        let mut s = self.lock();
+        s.tool_runs_seq = s.tool_runs_seq.wrapping_add(1);
+        if s.tool_runs_seq == 0 {
+            s.tool_runs_seq = 1;
+        }
         self.mirror(&s);
     }
 

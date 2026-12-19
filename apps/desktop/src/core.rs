@@ -14,8 +14,8 @@ use anclav_runtime_krun::{HostLimits, KrunRuntime, RunLogs};
 use anclav_ssh::Ssh;
 use anclav_store_fs::{
     AppImageRun, FsBundles, FsDisks, FsEvents, FsFolderStore, FsHarnessCache, FsHostBuildTrustStore,
-    FsImages, FsKeys, FsProfiles, FsProxyStore, FsServerAutoStartStore, FsServers, FsSettings, FsSnapshots,
-    FsTemplateStore, HdiutilLocalCrypt, Layout, TemporaryCause, Vault,
+    FsImages, FsKeys, FsPermissions, FsProfiles, FsProxyStore, FsServerAutoStartStore, FsServers, FsSettings,
+    FsSnapshots, FsTemplateStore, HdiutilLocalCrypt, Layout, TemporaryCause, Vault,
 };
 
 /// The two programs the app runs. In the app bundle both sit next to it in
@@ -99,6 +99,7 @@ pub struct Core {
     pub runtime: Runtime,
     pub proxies: FsProxyStore,
     pub host_build_trust: FsHostBuildTrustStore,
+    pub permissions: FsPermissions,
     pub server_autostart: FsServerAutoStartStore,
     pub servers: FsServers,
     pub remote: Arc<SshRemote>,
@@ -194,6 +195,14 @@ impl Core {
             Ok(secret) => on_servers.with_owner(secret),
             Err(e) => on_servers.with_owner_unreadable(&e.to_string()),
         };
+        let hb_layout = layout.clone();
+        let hb_profiles = FsProfiles::new(layout.clone());
+        on_servers.set_host_build_planner(Arc::new(move |id: &ProfileId| {
+            let profile = hb_profiles.load(id).ok().flatten()?;
+            crate::host_build::plan_for_profile(&hb_layout, &profile)
+                .ok()
+                .flatten()
+        }));
         Self {
             vault,
             profiles: FsProfiles::new(layout.clone()),
@@ -214,6 +223,7 @@ impl Core {
             runtime: ByLocation::new(local, on_servers, FsProfiles::new(layout.clone())),
             proxies: FsProxyStore::new(layout.clone()),
             host_build_trust: FsHostBuildTrustStore::new(layout.clone()),
+            permissions: FsPermissions::new(layout.clone()),
             server_autostart: FsServerAutoStartStore::new(layout.clone()),
             remote,
             servers,

@@ -6,8 +6,6 @@
 //! from the domain, so a malformed value is rejected while decoding, before the agent
 //! writes anything to disk.
 
-use std::io::{BufRead, Write};
-
 use anclav_domain::{
     AccountAnswer, AccountAsk, AddonAnswer, AddonAsk, BootAccounts, BrowserFault, BrowserPage, BrowserUrl,
     DataAnswer, DataAsk, DataRefusal, Endpoint, EnvVar, FileAnswer, FileAsk, FileRefusal, FontSystem,
@@ -15,9 +13,7 @@ use anclav_domain::{
     MachineId, ModelId, ModelsAsk, PlainName, ProcessDetail, ProcessSample, ProcessSignal, SecretVar,
     SignalRefusal, TabsUpdate, Timezone, UserName, Uuid,
 };
-use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use thiserror::Error;
 
 pub mod host_build;
 pub mod ports;
@@ -36,7 +32,7 @@ pub use ports::{
 /// vsock port on the host side that the agent connects to.
 pub const HOST_PORT: u32 = 7000;
 /// Bumped on any incompatible change to the messages below.
-pub const PROTOCOL_VERSION: u32 = 12;
+pub const PROTOCOL_VERSION: u32 = 13;
 /// Longest line either side accepts: a browser's cookies (at most
 /// [`anclav_domain::COOKIE_BYTES_MAX`] of them, escaped as JSON); every other
 /// message is a few kilobytes.
@@ -94,10 +90,10 @@ pub enum HostMessage {
         /// with `Provision`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         authority: Option<String>,
-        /// Whether the host build bridge is on for this run boot (never on
-        /// `Provision`): a command the machine lacks is asked of the computer.
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        host_build: bool,
+        /// Enabled computer tool names for this run boot (ADR 0038; never on
+        /// `Provision`): plain program names only, never host paths or discovered lists.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        computer_tools: Vec<String>,
         /// Whether Codex CLI telemetry and startup update checks should be disabled
         /// in `/etc/codex/config.toml` whenever Codex is installed (never on `Provision`).
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -172,6 +168,9 @@ pub enum HostMessage {
     /// computer wakes from sleep, which the machine's clock never sees). Sent
     /// only to an agent whose hello says it `sets_clock`.
     Clock { unix_ms: u64 },
+    /// Live update of enabled computer tool names on a running machine (ADR 0038):
+    /// plain program names only, replacing the previous set.
+    ComputerTools { tools: Vec<String> },
     /// Signals the process `pid` that started at `started` (its pid may have
     /// been used again since); answered with [`GuestMessage::Signalled`].
     Signal {
@@ -357,34 +356,10 @@ pub enum GuestMessage {
     },
 }
 
-#[derive(Debug, Error)]
-pub enum WireError {
-    #[error("connection closed")]
-    Closed,
-    #[error("line longer than {MAX_LINE} bytes")]
-    TooLong,
-    #[error(transparent)]
-    Io(#[from] std::io::Error),
-    #[error("bad message: {0}")]
-    Json(#[from] serde_json::Error),
-}
-
-/// Writes one message as a JSON line.
-pub fn send<T: Serialize>(w: &mut impl Write, msg: &T) -> Result<(), WireError> {
-    let mut line = serde_json::to_vec(msg)?;
-    line.push(b'\n');
-    w.write_all(&line)?;
-    w.flush()?;
-    Ok(())
-}
-
-/// Reads one JSON line.
-pub fn recv<T: DeserializeOwned>(r: &mut (impl BufRead + ?Sized)) -> Result<T, WireError> {
-    Ok(serde_json::from_slice(&limits::recv_line(r)?)?)
-}
-
 mod limits;
+mod wire;
 pub use limits::{TABS_LINE_MAX, recv_guest};
+pub use wire::{GuestCapabilities, WireError, recv, recv_hello, send, send_hello};
 
 #[cfg(test)]
 #[path = "lib_tests.rs"]

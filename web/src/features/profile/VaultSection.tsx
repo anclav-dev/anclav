@@ -6,7 +6,7 @@
    - Live RFC 6238 TOTP code badge with ticking progress bar & 1-click Copy.
    - Read-only «From this profile's browser» saved logins card below when
      Camoufox is installed. */
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { KeyRoundIcon, PlusIcon, SearchIcon, ShieldCheckIcon } from 'lucide-react'
 
 import {
@@ -18,8 +18,9 @@ import { storeName } from '~/shared/secret-store-words'
 import { Button, InlineButton } from '~/shared/ui/button'
 import { ConfirmDialog } from '~/shared/ui/confirm-dialog'
 import { showError } from '~/shared/ui/error-toast'
+import { FailureNote } from '~/shared/ui/failure-note'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '~/shared/ui/input-group'
-import { PaginationBar } from '~/shared/ui/pagination'
+import { PaginatedBody, PaginationBar } from '~/shared/ui/pagination'
 import { SettingsFooter, SettingsNote, SettingsSection } from '~/shared/ui/settings/settings-layout'
 import { SettingsRowsSkeleton } from '~/shared/ui/skeleton'
 import { StoreIcon } from '~/shared/ui/store-icons'
@@ -27,6 +28,7 @@ import { showToast } from '~/shared/ui/toast'
 import { VisibleText } from '~/shared/ui/visible-text'
 
 import { BrowserLoginsCard } from './BrowserLoginsCard'
+import { notifyVaultChanged } from './vault-events'
 import { VaultEntryDialog } from './VaultEntryDialog'
 import { VaultEntryRow } from './VaultEntryRow'
 
@@ -61,70 +63,77 @@ function VaultStorageFooter({ onOpenSecretsSettings }: { onOpenSecretsSettings?:
   )
 }
 
+type VaultSettled =
+  | { id: string; entries: VaultEntrySummary[] }
+  | { id: string; error: unknown }
+
 function useVaultState(profileId: string) {
-  const [entries, setEntries] = useState<VaultEntrySummary[]>([])
-  const [loadedFor, setLoadedFor] = useState<string | null>(null)
+  const [settled, setSettled] = useState<VaultSettled | null>(null)
   const [reloading, setReloading] = useState(false)
   const [revealed, setRevealed] = useState<Record<string, VaultEntryRevealed>>({})
   const [revealingId, setRevealingId] = useState<string | null>(null)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editing, setEditing] = useState<VaultEntryRevealed | null>(null)
   const [pendingDelete, setPendingDelete] = useState<VaultEntrySummary | null>(null)
+  const profileIdRef = useRef(profileId)
+  const genRef = useRef(0)
+  const mountedRef = useRef(true)
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => { mountedRef.current = false }
+  }, [])
+
+  const isCurrent = (targetId: string, gen: number) =>
+    mountedRef.current && profileIdRef.current === targetId && genRef.current === gen
 
   const reload = () => {
+    const targetId = profileId
+    const gen = ++genRef.current
     setReloading(true)
-    api.listVaultEntries(profileId).then(
-      list => {
-        setEntries(list)
-        setLoadedFor(profileId)
-      },
-      (e: unknown) => showError(e),
-    ).finally(() => setReloading(false))
+    api.listVaultEntries(targetId).then(
+      list => { if (isCurrent(targetId, gen)) setSettled({ id: targetId, entries: list }) },
+      (e: unknown) => { if (isCurrent(targetId, gen)) { setSettled({ id: targetId, error: e }); showError(e) } },
+    ).finally(() => { if (isCurrent(targetId, gen)) setReloading(false) })
   }
 
   useEffect(() => {
+    profileIdRef.current = profileId
+    const targetId = profileId
+    const gen = ++genRef.current
     let active = true
-    api.listVaultEntries(profileId).then(
-      list => {
-        if (!active) return
-        setEntries(list)
-        setRevealed({})
-        setLoadedFor(profileId)
-      },
-      (e: unknown) => {
-        if (!active) return
-        showError(e)
-        setLoadedFor(profileId)
-      },
+    api.listVaultEntries(targetId).then(
+      list => { if (active && isCurrent(targetId, gen)) { setSettled({ id: targetId, entries: list }); setRevealed({}) } },
+      (e: unknown) => { if (active && isCurrent(targetId, gen)) setSettled({ id: targetId, error: e }) },
     )
-    return () => { active = false }
+    return () => { active = false; genRef.current += 1 }
   }, [profileId])
 
-  const loading = loadedFor !== profileId || reloading
+  const current = settled?.id === profileId ? settled : null
+  const entries = current && 'entries' in current ? current.entries : []
+  const loadError = current && 'error' in current ? current.error : null
+  const loading = current === null || reloading
 
   const toggleReveal = (entryId: string) => {
     if (revealed[entryId]) {
-      setRevealed(prev => {
-        const next = { ...prev }
-        delete next[entryId]
-        return next
-      })
+      setRevealed(prev => { const next = { ...prev }; delete next[entryId]; return next })
       return
     }
+    const targetId = profileId
+    const gen = genRef.current
     setRevealingId(entryId)
-    api.revealVaultEntry(profileId, entryId).then(
-      full => setRevealed(prev => ({ ...prev, [entryId]: full })),
-      (e: unknown) => showError(e),
-    ).finally(() => setRevealingId(curr => (curr === entryId ? null : curr)))
+    api.revealVaultEntry(targetId, entryId).then(
+      full => { if (isCurrent(targetId, gen)) setRevealed(prev => ({ ...prev, [entryId]: full })) },
+      (e: unknown) => { if (isCurrent(targetId, gen)) showError(e) },
+    ).finally(() => { if (mountedRef.current && profileIdRef.current === targetId) setRevealingId(curr => (curr === entryId ? null : curr)) })
   }
 
   const openEdit = (entryId: string) => {
-    api.revealVaultEntry(profileId, entryId).then(
-      full => {
-        setEditing(full)
-        setDialogOpen(true)
-      },
-      (e: unknown) => showError(e),
+    const targetId = profileId
+    const gen = genRef.current
+    api.revealVaultEntry(targetId, entryId).then(
+      full => { if (isCurrent(targetId, gen)) { setEditing(full); setDialogOpen(true) } },
+      (e: unknown) => { if (isCurrent(targetId, gen)) showError(e) },
     )
   }
 
@@ -138,62 +147,54 @@ function useVaultState(profileId: string) {
   const confirmDelete = () => {
     if (!pendingDelete) return
     const target = pendingDelete
+    const targetId = profileId
+    const gen = genRef.current
     setPendingDelete(null)
-    api.deleteVaultEntry(profileId, target.id).then(
+    api.deleteVaultEntry(targetId, target.id).then(
       () => {
-        setEntries(prev => prev.filter(e => e.id !== target.id))
-        setRevealed(prev => {
-          const next = { ...prev }
-          delete next[target.id]
-          return next
-        })
+        notifyVaultChanged(targetId)
+        if (!isCurrent(targetId, gen)) return
+        setSettled(prev => (prev?.id === targetId && 'entries' in prev
+          ? { id: targetId, entries: prev.entries.filter(e => e.id !== target.id) }
+          : prev))
+        setRevealed(prev => { const next = { ...prev }; delete next[target.id]; return next })
       },
-      (e: unknown) => showError(e),
+      (e: unknown) => { if (isCurrent(targetId, gen)) showError(e) },
     )
   }
 
   const onSaved = (summary: VaultEntrySummary) => {
     setEditing(null)
-    setRevealed(prev => {
-      const next = { ...prev }
-      delete next[summary.id]
-      return next
-    })
+    setRevealed(prev => { const next = { ...prev }; delete next[summary.id]; return next })
+    notifyVaultChanged(profileId)
     reload()
   }
 
   const onImportedAll = (list: VaultEntrySummary[]) => {
-    setEntries(list)
+    setSettled({ id: profileId, entries: list })
     setRevealed({})
-    setLoadedFor(profileId)
+    notifyVaultChanged(profileId)
   }
 
   return {
-    entries, loading, revealed, revealingId, dialogOpen, setDialogOpen,
+    entries, loadError, loading, reload, revealed, revealingId, dialogOpen, setDialogOpen,
     editing, setEditing, pendingDelete, setPendingDelete,
     toggleReveal, openEdit, copyField, confirmDelete, onSaved, onImportedAll,
   }
 }
 
 function VaultEntriesBody({
-  profileId,
-  loading,
-  totalCount,
-  filtered,
-  page,
-  onPage,
-  revealed,
-  revealingId,
-  onToggleReveal,
-  onCopy,
-  onEdit,
-  onDelete,
+  profileId, loading, loadError, onRetry, totalCount, filtered, page, resetKey, onPage,
+  revealed, revealingId, onToggleReveal, onCopy, onEdit, onDelete,
 }: {
   profileId: string
   loading: boolean
+  loadError: unknown
+  onRetry: () => void
   totalCount: number
   filtered: readonly VaultEntrySummary[]
   page: number
+  resetKey: string
   onPage: (page: number) => void
   revealed: Record<string, VaultEntryRevealed>
   revealingId: string | null
@@ -205,6 +206,16 @@ function VaultEntriesBody({
   if (loading) {
     return (
       <SettingsRowsSkeleton rows={3} icon={false} description control="actions" label={t('Loading vault…')} />
+    )
+  }
+  if (loadError !== null) {
+    return (
+      <SettingsNote>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <FailureNote error={loadError} />
+          <Button size="xs" variant="outline" onClick={onRetry}>{t('Retry')}</Button>
+        </div>
+      </SettingsNote>
     )
   }
   if (totalCount === 0) {
@@ -251,7 +262,9 @@ function VaultEntriesBody({
               {t('Logins')}
             </div>
           ) : null}
-          {paged.items.map(renderRow)}
+          <PaginatedBody active={paged.totalPages > 1} isFullPage={paged.items.length === VAULT_PAGE_SIZE} suspendLock={Object.keys(revealed).length > 0} page={paged.page} resetKey={resetKey}>
+            {paged.items.map(renderRow)}
+          </PaginatedBody>
           <PaginationBar
             page={paged.page}
             totalPages={paged.totalPages}
@@ -267,11 +280,22 @@ function VaultEntriesBody({
   )
 }
 
-export function VaultSection({
-  profile,
-  onOpenSecretsSettings,
-  hideTitle = false,
-}: {
+function VaultDeleteDialog({ pending, onClose, onConfirm }: {
+  pending: VaultEntrySummary | null
+  onClose: () => void
+  onConfirm: () => void
+}) {
+  return (
+    <ConfirmDialog open={pending !== null} title={t('Delete vault entry?')} action={t('Delete')}
+      cancel={t('Cancel')} destructive onClose={onClose} onConfirm={onConfirm}>
+      {pending ? (
+        <span><VisibleText text={t('Remove «{label}» from this profile’s vault? This cannot be undone.', { label: pending.label })} /></span>
+      ) : null}
+    </ConfirmDialog>
+  )
+}
+
+export function VaultSection({ profile, onOpenSecretsSettings, hideTitle = false }: {
   profile: ProfileDetail
   onOpenSecretsSettings?: () => void
   /** Suppress the section title when a parent `ModuleDetailHeader` already names it. */
@@ -286,7 +310,6 @@ export function VaultSection({
     setPage(1)
   }
   const vault = useVaultState(profile.id)
-
   const q = query.trim().toLowerCase()
   const filtered = q
     ? vault.entries.filter(e =>
@@ -296,22 +319,16 @@ export function VaultSection({
     : vault.entries
 
   const hasBrowser = profile.components.includes('browser')
-  const openAdd = () => {
-    vault.setEditing(null)
-    vault.setDialogOpen(true)
-  }
+  const openAdd = () => { vault.setEditing(null); vault.setDialogOpen(true) }
 
   return (
     <div className="flex flex-col gap-8">
       <SettingsSection
         title={hideTitle ? undefined : t('Vault')}
         icon={hideTitle ? undefined : <KeyRoundIcon aria-hidden />}
-        headerAction={(
-          <Button size="xs" variant="outline" onClick={openAdd}>
-            <PlusIcon aria-hidden />
-            {t('Add entry')}
-          </Button>
-        )}
+        headerAction={
+          <Button size="xs" variant="outline" onClick={openAdd}><PlusIcon aria-hidden />{t('Add entry')}</Button>
+        }
       >
         {vault.entries.length > 0 ? (
           <SettingsNote>
@@ -319,71 +336,31 @@ export function VaultSection({
               <InputGroupAddon align="inline-start">
                 <SearchIcon aria-hidden className="size-4 text-muted-foreground" />
               </InputGroupAddon>
-              <InputGroupInput
-                aria-label={t('Search vault')}
-                placeholder={t('Search entries…')}
-                value={query}
-                onChange={e => { setQuery(e.currentTarget.value); setPage(1) }}
-              />
+              <InputGroupInput aria-label={t('Search vault')} placeholder={t('Search entries…')} value={query}
+                onChange={e => { setQuery(e.currentTarget.value); setPage(1) }} />
             </InputGroup>
           </SettingsNote>
         ) : null}
 
-        <VaultEntriesBody
-          profileId={profile.id}
-          loading={vault.loading}
-          totalCount={vault.entries.length}
-          filtered={filtered}
-          page={page}
-          onPage={setPage}
-          revealed={vault.revealed}
-          revealingId={vault.revealingId}
-          onToggleReveal={vault.toggleReveal}
-          onCopy={vault.copyField}
-          onEdit={vault.openEdit}
-          onDelete={vault.setPendingDelete}
-        />
+        <VaultEntriesBody profileId={profile.id} loading={vault.loading} loadError={vault.loadError}
+          onRetry={vault.reload} totalCount={vault.entries.length} filtered={filtered} page={page}
+          resetKey={`${profile.id}:${q}`} onPage={setPage} revealed={vault.revealed} revealingId={vault.revealingId}
+          onToggleReveal={vault.toggleReveal} onCopy={vault.copyField} onEdit={vault.openEdit}
+          onDelete={vault.setPendingDelete} />
 
         <VaultStorageFooter onOpenSecretsSettings={onOpenSecretsSettings} />
       </SettingsSection>
 
       {hasBrowser ? (
-        <BrowserLoginsCard
-          profileId={profile.id}
-          machineRunning={profile.state === 'running'}
-          onSavedToVault={vault.onSaved}
-          onImportedAll={vault.onImportedAll}
-        />
+        <BrowserLoginsCard profileId={profile.id} machineRunning={profile.state === 'running'}
+          onSavedToVault={vault.onSaved} onImportedAll={vault.onImportedAll} />
       ) : null}
 
-      <VaultEntryDialog
-        open={vault.dialogOpen}
-        profileId={profile.id}
-        editing={vault.editing}
-        onOpenChange={open => {
-          vault.setDialogOpen(open)
-          if (!open) vault.setEditing(null)
-        }}
-        onSaved={vault.onSaved}
-      />
+      <VaultEntryDialog open={vault.dialogOpen} profileId={profile.id} editing={vault.editing}
+        onOpenChange={open => { vault.setDialogOpen(open); if (!open) vault.setEditing(null) }}
+        onSaved={vault.onSaved} />
 
-      <ConfirmDialog
-        open={vault.pendingDelete !== null}
-        title={t('Delete vault entry?')}
-        action={t('Delete')}
-        cancel={t('Cancel')}
-        destructive
-        onClose={() => vault.setPendingDelete(null)}
-        onConfirm={vault.confirmDelete}
-      >
-        {vault.pendingDelete ? (
-          <span>
-            <VisibleText
-              text={t('Remove «{label}» from this profile’s vault? This cannot be undone.', { label: vault.pendingDelete.label })}
-            />
-          </span>
-        ) : null}
-      </ConfirmDialog>
+      <VaultDeleteDialog pending={vault.pendingDelete} onClose={() => vault.setPendingDelete(null)} onConfirm={vault.confirmDelete} />
     </div>
   )
 }

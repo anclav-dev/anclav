@@ -96,17 +96,28 @@ describe('Profile 3 collapsible resource cards (CPU / RAM / Disk)', () => {
     assert.ok(remount.container.querySelector('[data-slot="stat-strip"]'))
     remount.unmount()
 
-    // Direct VPS renders server name + Direct VPS note without disk polling.
+    // Direct VPS shows real server disk usage (never IP or serverName as Disk value) without local disk polling.
     let diskCalls = 0
     api.diskUse = async () => { diskCalls += 1; return 1 }
     const direct = sampleProfile({
-      id: 'vps-1', location: 'server', runtimeMode: 'direct_host', serverName: 'hetzner-01', state: 'running',
+      id: 'vps-1', location: 'server', runtimeMode: 'direct_host', serverName: '203.0.113.7', state: 'running',
+      serverDiskUsedBytes: 26_400_000_000, serverDiskTotalBytes: 80_000_000_000, serverDiskFreeBytes: 53_600_000_000,
     })
     const directView = renderUi(h(ControlHubStatusGrid, { profile: direct, running: true }))
     assert.equal(diskCalls, 0)
-    assert.ok(directView.container.textContent?.includes('hetzner-01'))
-    assert.ok(directView.container.textContent?.includes('Direct VPS · 1 profile'))
+    assert.ok(directView.container.textContent?.includes('26.4 GB'))
+    assert.ok(directView.container.textContent?.includes('of 80 GB'))
+    assert.equal(directView.container.textContent?.includes('203.0.113.7'), false, 'never show raw IP in Disk or CPU cards')
     directView.unmount()
+
+    // Unchecked Direct VPS shows honest placeholder instead of IP/serverName.
+    const uncheckedDirect = sampleProfile({
+      id: 'vps-2', location: 'server', runtimeMode: 'direct_host', serverName: '203.0.113.9', state: 'stopped',
+    })
+    const uncheckedView = renderUi(h(ControlHubStatusGrid, { profile: uncheckedDirect, running: false }))
+    assert.ok(uncheckedView.container.textContent?.includes('Direct VPS · check server to read disk'))
+    assert.equal(uncheckedView.container.textContent?.includes('203.0.113.9'), false)
+    uncheckedView.unmount()
   })
 
   it('gates 1/sec fast usage polling on actual hub visibility', async () => {

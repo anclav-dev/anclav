@@ -43,6 +43,7 @@
   --glass-saturation: 1.08;
   /* Unified top header / titlebar row (44 px) aligned with macOS traffic lights. */
   --workspace-topbar-height: 44px;
+  --detached-topbar-height: 34px;
 }
 
 @theme {
@@ -76,10 +77,14 @@
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
   --animate-enter: page-enter var(--duration-popup) var(--ease-out) both;
   --animate-drawer-in: drawer-in var(--duration-surface) var(--ease-drawer) both;
+  --animate-drawer-in-left: drawer-in-left var(--duration-surface) var(--ease-drawer) both;
+  --animate-drawer-out: drawer-out var(--duration-hover) var(--ease-out) both;
   --animate-sheet-up: sheet-up var(--duration-surface) var(--ease-drawer) both;
+  --animate-sheet-down: sheet-down var(--duration-hover) var(--ease-out) both;
   --animate-fade-in: fade-in var(--duration-popup) var(--ease-out) both;
+  --animate-fade-out: fade-out var(--duration-hover) var(--ease-out) both;
   --animate-section-in: section-in var(--duration-hover) var(--ease-out) both;
-  --animate-skeleton: skeleton 2.4s infinite;
+  --animate-skeleton: skeleton 2s ease-in-out infinite;
   /* Field feedback (`shared/ui/field-feedback.tsx`): check mark draw and short shake. */
   --animate-check-draw: check-draw 400ms ease-out both;
   --animate-shake: shake var(--duration-surface) ease-in-out;
@@ -147,32 +152,38 @@
     from { opacity: 0; transform: translateX(18px); }
     to { opacity: 1; transform: none; }
   }
+  @keyframes drawer-in-left {
+    from { opacity: 0; transform: translateX(-14px); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes drawer-out {
+    from { opacity: 1; transform: none; }
+    to { opacity: 0; transform: translateX(16px); }
+  }
   @keyframes sheet-up {
     from { opacity: 0; transform: translateY(14px); }
     to { opacity: 1; transform: none; }
   }
-  @keyframes fade-in {
-    from { opacity: 0; }
-    to { opacity: 1; }
+  @keyframes sheet-down {
+    from { opacity: 1; transform: none; }
+    to { opacity: 0; transform: translateY(14px); }
   }
+  @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes fade-out { from { opacity: 1; } to { opacity: 0; } }
   @keyframes section-in {
     from { opacity: 0; transform: translateY(3px); }
     to { opacity: 1; transform: none; }
   }
-  @keyframes check-draw {
-    from { stroke-dashoffset: 1; }
-    to { stroke-dashoffset: 0; }
-  }
+  @keyframes check-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
   @keyframes shake {
     0%, 100% { transform: translateX(0); }
     20%, 60% { transform: translateX(-4px); }
     40%, 80% { transform: translateX(4px); }
   }
   @keyframes skeleton {
-    /* One stepped opacity breath per container: a handful of frames per cycle. */
-    0%, 42% { opacity: 1; animation-timing-function: steps(4); }
-    50%, 92% { opacity: 0.55; animation-timing-function: steps(4); }
-    100% { opacity: 1; }
+    /* Smooth compositor-only Geist breathing. */
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.48; }
   }
 }
 

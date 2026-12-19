@@ -29,6 +29,7 @@ use crate::machine_files::Sums;
 use crate::machines_status::Known;
 use crate::owner::Owner;
 use crate::parts::LocalParts;
+use crate::remote_bridge::RemoteBridges;
 use crate::sync::RemoteSync;
 
 pub(crate) type Result<T> = std::result::Result<T, AdapterError>;
@@ -58,21 +59,17 @@ pub struct RemoteMachines<P, S, K> {
     pub(crate) boot_ids: Arc<Mutex<HashMap<ServerId, String>>>,
     /// Host-side project sync supervisor for server machines (ADR 0019, Phase 7b).
     pub(crate) sync: Arc<RemoteSync>,
-    /// Host-side API key proxies for running `DirectHost` VPS profiles this
-    /// process serves (ADR 0032, see `direct_vault`).
+    /// Host-side API key proxies for running `DirectHost` VPS profiles (ADR 0032).
     pub(crate) vault_proxies: Arc<Mutex<HashMap<ProfileId, Served>>>,
-    /// Whether this process takes over serving a running `DirectHost` profile's
-    /// API keys when no process does: not a short-lived command (see
-    /// [`Self::with_state_root`]), whose proxy would end with it.
+    /// Whether this long-lived process takes over serving Direct VPS keys and bridges.
     pub(crate) serves_vault: bool,
-    /// Per `DirectHost` profile: held while its vault proxy is made, forwarded and
-    /// handed its token, so two status reads never attach two.
+    /// Per `DirectHost` profile attach gate serializing vault proxy setup.
     pub(crate) direct_attach: Arc<Mutex<HashMap<ProfileId, Arc<Mutex<()>>>>>,
-    /// The remote parts this app carries, to compare with a server's before a
-    /// start ([`Self::with_parts`]); `None`: not compared.
+    /// Host-side Computer Tools bridges for running server profiles (ADR 0038).
+    pub(crate) bridges: Arc<RemoteBridges>,
+    /// Remote parts carried by this app for pre-start skew checks (`None`: skipped).
     pub(crate) parts: Option<LocalParts>,
-    /// This install's secret its token for each server is derived from
-    /// ([`Self::with_owner`]), or why it cannot be read.
+    /// This install's server-ownership secret (`with_owner`), or why it is unreadable.
     pub(crate) owner: Owner,
 }
 
@@ -93,6 +90,7 @@ impl<P: Clone, S: Clone, K: Clone> Clone for RemoteMachines<P, S, K> {
             vault_proxies: self.vault_proxies.clone(),
             direct_attach: self.direct_attach.clone(),
             serves_vault: self.serves_vault,
+            bridges: self.bridges.clone(),
             parts: self.parts.clone(),
             owner: self.owner.clone(),
         }
@@ -147,6 +145,7 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> RemoteMachin
             vault_proxies: Arc::default(),
             direct_attach: Arc::default(),
             serves_vault: true,
+            bridges: Arc::default(),
             parts: None,
             owner: Owner::Unnamed,
         }
@@ -293,6 +292,7 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> RemoteMachin
                 } else {
                     self.forward(server, id, &report.run)?;
                 }
+                self.ensure_bridge_attached(server, id, &report.run, profile.as_ref())?;
                 let dir = self.dir(id);
                 let asked = anclav_vmm_client::control::request(&dir, &ControlRequest::Status);
                 let mut s = match asked.ok().flatten() {
@@ -310,6 +310,7 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> RemoteMachin
             }
             UnitState::Stopped | UnitState::Failed => {
                 self.sync.stop_all(id);
+                self.stop_bridge(Some(server), id);
                 self.stop_vault_proxy(id);
                 self.close_all_direct_ports(Some(server), id);
                 self.remote.unforward_dir(Some(server), &self.dir(id));
@@ -384,7 +385,7 @@ pub(crate) fn is_unreached(e: &AdapterError) -> bool {
 
 #[cfg(test)]
 #[path = "machines_test_fakes.rs"]
-mod fakes;
+pub(crate) mod fakes;
 #[cfg(test)]
 #[path = "machine_runtime_tests.rs"]
 mod runtime_tests;

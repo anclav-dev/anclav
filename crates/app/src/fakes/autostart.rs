@@ -124,6 +124,8 @@ impl MachineRuntime for MultiRuntime<'_> {
                 reach: MachineReach::Connected,
                 ports: vec![],
                 idle: None,
+                tool_asks_seq: 0,
+                tool_runs_seq: 0,
             });
         }
         let last = self.last.borrow().get(id).copied();

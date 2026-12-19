@@ -6,7 +6,7 @@
    and the server's identity) is under a quiet «More». */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
-  EllipsisIcon, LayersIcon, PencilIcon, PowerIcon, RefreshCwIcon, RouteIcon, ServerIcon, Trash2Icon,
+  DownloadIcon, EllipsisIcon, LayersIcon, PencilIcon, PowerIcon, RefreshCwIcon, RouteIcon, ServerIcon, Trash2Icon,
 } from 'lucide-react'
 
 import { api, type DiscoveredSshHostView, type ServerView } from '~/shared/api'
@@ -14,6 +14,7 @@ import { t, tn } from '~/shared/i18n'
 import { useLoad } from '~/shared/lib/use-load'
 import { ServerRestartBanner } from '~/shared/server-restart-banner'
 import { useServerRestartForServer } from '~/shared/server-restarts-store'
+import { consumeServerFocus } from '~/shared/server-update-nav'
 import { Badge } from '~/shared/ui/badge'
 import { Button, IconButton, InlineButton } from '~/shared/ui/button'
 import { ConfirmDialog } from '~/shared/ui/confirm-dialog'
@@ -35,7 +36,7 @@ import { DiscoveredServersSection } from './DiscoveredServersSection'
 import { EditServerDialog } from './EditServerDialog'
 import { RouteRows } from './RouteRows'
 import { ServerMore } from './ServerMore'
-import { useAutoPartCheck } from './use-part-update'
+import { useAutoPartCheck, useCheckAllServers } from './use-part-update'
 import { useServerInstall } from './use-server-install'
 import { ServerStatusRow } from './ServerStatusRow'
 import { ServerSwapRow } from './ServerSwapRow'
@@ -56,49 +57,59 @@ function serverSummary(server: ServerView): string {
   return parts.join(' · ')
 }
 
-export function ServerSettings({ layoutReady = true }: { layoutReady?: boolean } = {}) {
-  const { state, reload } = useLoad(() => api.listServers(), 'servers')
-  const [changed, setChanged] = useState<ServerView[] | null>(null)
+function useDiscoveredServers() {
   const [discovered, setDiscovered] = useState<DiscoveredSshHostView[]>([])
-  const [refreshingDiscovered, setRefreshingDiscovered] = useState(false)
-  const [openId, setOpenId] = useState<string | null>(null)
-  const [adding, setAdding] = useState(false)
-  const [prefill, setPrefill] = useState<DiscoveredSshHostView | null>(null)
-  const discoverSeqRef = useRef(0)
+  const [refreshing, setRefreshing] = useState(false)
+  const seqRef = useRef(0)
 
-  const refreshDiscovered = useCallback((reportError = false) => {
-    const seq = ++discoverSeqRef.current
-    setRefreshingDiscovered(true)
+  const refresh = useCallback((reportError = false) => {
+    const seq = ++seqRef.current
+    setRefreshing(true)
     api.discoverSshServers().then(
-      hosts => { if (discoverSeqRef.current === seq) setDiscovered(hosts) },
-      (e: unknown) => { if (discoverSeqRef.current === seq && reportError) showError(e) },
+      hosts => { if (seqRef.current === seq) setDiscovered(hosts) },
+      (e: unknown) => { if (seqRef.current === seq && reportError) showError(e) },
     ).finally(() => {
-      if (discoverSeqRef.current === seq) setRefreshingDiscovered(false)
+      if (seqRef.current === seq) setRefreshing(false)
     })
   }, [])
 
   useEffect(() => {
-    const seq = ++discoverSeqRef.current
+    const seq = ++seqRef.current
     api.discoverSshServers().then(
-      hosts => { if (discoverSeqRef.current === seq) setDiscovered(hosts) },
+      hosts => { if (seqRef.current === seq) setDiscovered(hosts) },
       () => {},
     )
-    return () => { discoverSeqRef.current += 1 }
+    return () => { seqRef.current += 1 }
   }, [])
 
+  return { discovered, refreshing, refresh }
+}
+
+export function ServerSettings({ layoutReady = true }: { layoutReady?: boolean } = {}) {
+  const { state, reload } = useLoad(() => api.listServers(), 'servers')
+  const [changed, setChanged] = useState<ServerView[] | null>(null)
+  const { discovered, refreshing: refreshingDiscovered, refresh: refreshDiscovered } = useDiscoveredServers()
+  const [openId, setOpenId] = useState<string | null | undefined>(undefined)
+  const [focusTarget] = useState<string | null>(() => consumeServerFocus())
+  const [adding, setAdding] = useState(false)
+  const [prefill, setPrefill] = useState<DiscoveredSshHostView | null>(null)
+
   const list = changed ?? (state.status === 'ready' ? state.value : null)
-  const put = (s: ServerView) => setChanged((list ?? []).some(x => x.id === s.id)
-    ? (list ?? []).map(x => (x.id === s.id ? s : x))
-    : [...(list ?? []), s])
-  const onAdded = (s: ServerView) => {
-    put(s)
-    setOpenId(s.id)
-    refreshDiscovered(false)
-  }
-  const openAdd = (host: DiscoveredSshHostView | null) => {
-    setPrefill(host)
-    setAdding(true)
-  }
+  const autoOpenId = openId === undefined && focusTarget && list
+    ? (list.find(s => s.id === focusTarget || s.name === focusTarget)?.id ?? null)
+    : null
+  const activeOpenId = openId === undefined ? autoOpenId : openId
+
+  const put = (s: ServerView) => setChanged(prev => {
+    const base = prev ?? (state.status === 'ready' ? state.value : [])
+    return base.some(x => x.id === s.id) ? base.map(x => (x.id === s.id ? s : x)) : [...base, s]
+  })
+  const mergeChecked = useCallback((updatedById: Map<string, ServerView>) => {
+    setChanged(prev => (prev ?? list ?? []).map(s => updatedById.get(s.id) ?? s))
+  }, [list])
+  const { checkingAll, checkAll: checkAllUpdates } = useCheckAllServers(list, mergeChecked)
+  const onAdded = (s: ServerView) => { put(s); setOpenId(s.id); refreshDiscovered(false) }
+  const openAdd = (host: DiscoveredSshHostView | null) => { setPrefill(host); setAdding(true) }
 
   if (!list) {
     return state.status === 'error' ? (
@@ -117,7 +128,19 @@ export function ServerSettings({ layoutReady = true }: { layoutReady?: boolean }
         <SettingsSection
           title={t('Servers')}
           icon={<ServerIcon aria-hidden />}
-          headerAction={<Button size="xs" variant="outline" onClick={() => openAdd(null)}>{t('Add server')}</Button>}
+          headerAction={(
+            <div className="flex items-center gap-1.5">
+              {list.length > 0 ? (
+                <Hint text={t('Check every server for a newer server part')}>
+                  <Button size="xs" variant="ghost" disabled={checkingAll} onClick={() => { void checkAllUpdates() }}>
+                    {checkingAll ? <Spinner /> : <RefreshCwIcon aria-hidden />}
+                    {t('Check for updates')}
+                  </Button>
+                </Hint>
+              ) : null}
+              <Button size="xs" variant="outline" onClick={() => openAdd(null)}>{t('Add server')}</Button>
+            </div>
+          )}
         >
           <SettingsNote>
             <p className="text-xs text-muted-foreground">
@@ -133,7 +156,7 @@ export function ServerSettings({ layoutReady = true }: { layoutReady?: boolean }
               <ServerFoldRow
                 key={s.id}
                 server={s}
-                open={openId === s.id}
+                open={activeOpenId === s.id}
                 onOpenChange={open => setOpenId(open ? s.id : null)}
                 onChange={put}
                 onEdited={updated => {
@@ -141,8 +164,8 @@ export function ServerSettings({ layoutReady = true }: { layoutReady?: boolean }
                   refreshDiscovered(false)
                 }}
                 onRemoved={() => {
-                  setChanged(list.filter(x => x.id !== s.id))
-                  if (openId === s.id) setOpenId(null)
+                  setChanged(prev => (prev ?? list).filter(x => x.id !== s.id))
+                  if (activeOpenId === s.id) setOpenId(null)
                   refreshDiscovered(false)
                 }}
               />
@@ -172,12 +195,14 @@ function ServerTitle({ server }: { server: ServerView }) {
     <span className="inline-flex min-w-0 items-center gap-2">
       <VisibleText text={server.name} />
       {mode === 'direct' ? <Badge size="sm" variant="secondary">{t('Direct VPS')}</Badge> : null}
+      {server.partUpdate ? <Badge size="sm" variant="warning">{t('Update available')}</Badge> : null}
     </span>
   )
 }
 
-function ServerFoldBody({ server, restart, hasProfiles, onChange, onAddKey, onEdit, onRemove }: {
+function ServerFoldBody({ server, install, restart, hasProfiles, onChange, onAddKey, onEdit, onRemove }: {
   server: ServerView
+  install: ReturnType<typeof useServerInstall>
   restart: ReturnType<typeof useServerRestartForServer>
   hasProfiles: boolean
   onChange: (s: ServerView) => void
@@ -185,7 +210,6 @@ function ServerFoldBody({ server, restart, hasProfiles, onChange, onAddKey, onEd
   onEdit: () => void
   onRemove: () => void
 }) {
-  const install = useServerInstall(server, onChange)
   const autoStart = (on: boolean) => {
     onChange({ ...server, autoStart: on })
     api.setServerAutoStart(server.id, on).then(onChange, (e: unknown) => { onChange(server); showError(e) })
@@ -197,7 +221,7 @@ function ServerFoldBody({ server, restart, hasProfiles, onChange, onAddKey, onEd
           <ServerRestartBanner notice={restart} />
         </SettingsNote>
       ) : null}
-      <ServerStatusRow server={server} install={install} onAddKey={onAddKey} />
+      <ServerStatusRow server={server} install={install} onAddKey={onAddKey} showUpdateAction={false} />
       {server.health.facts?.swap || server.health.facts?.swapWipe ? <ServerSwapRow server={server} onChange={onChange} /> : null}
       {hasProfiles ? (
         <SettingsRow title={t('Hosted profiles')} icon={<LayersIcon />}>
@@ -251,6 +275,7 @@ function ServerFoldRow({ server, open, onOpenChange, onChange, onEdited, onRemov
   const [editing, setEditing] = useState(false)
   const [removing, setRemoving] = useState(false)
   const [asking, setAsking] = useState(false)
+  const install = useServerInstall(server, onChange)
   const restart = useServerRestartForServer(server.id)
   const hasProfiles = server.profiles.length > 0
   useAutoPartCheck(server, open, onChange)
@@ -274,13 +299,21 @@ function ServerFoldRow({ server, open, onOpenChange, onChange, onEdited, onRemov
         toneHint={serverToneHint(server, Boolean(restart))}
         title={<ServerTitle server={server} />}
         label={server.name}
-        summary={<VisibleText text={serverSummary(server)} />}
+        summary={<VisibleText text={install.progress ?? serverSummary(server)} />}
         open={open}
         onOpenChange={onOpenChange}
         actions={(
           <div className="flex items-center gap-1">
+            {server.partUpdate ? (
+              <Hint text={t('Put this app’s version of the part on the server')}>
+                <Button size="xs" variant="outline" disabled={install.busy !== null} onClick={() => install.run('install')}>
+                  {install.busy === 'install' ? <Spinner /> : <DownloadIcon aria-hidden />}
+                  {t('Update to {v}', { v: server.partUpdate })}
+                </Button>
+              </Hint>
+            ) : null}
             <Hint text={t('Connect again and see what the server has now')}>
-              <Button size="xs" variant="outline" disabled={checking} onClick={check}>
+              <Button size="xs" variant="outline" disabled={checking || install.busy !== null} onClick={check}>
                 {checking ? <Spinner /> : <RefreshCwIcon />}
                 {t('Check')}
               </Button>
@@ -308,6 +341,7 @@ function ServerFoldRow({ server, open, onOpenChange, onChange, onEdited, onRemov
       >
         <ServerFoldBody
           server={server}
+          install={install}
           restart={restart}
           hasProfiles={hasProfiles}
           onChange={onChange}

@@ -1,16 +1,18 @@
 //! The control socket's messages: what the core asks a VMM and what it answers.
 
+use std::path::PathBuf;
+
 use anclav_domain::{
-    AccountAnswer, AccountAsk, AddonAnswer, AddonAsk, BrowserTabs, DataAnswer, DataAsk, DataRefusal,
-    Endpoint, EnvVar, ExitAddress, ExitPin, FileAnswer, FileAsk, FileRefusal, GuestVersion,
+    AccountAnswer, AccountAsk, AddonAnswer, AddonAsk, Answer, BrowserTabs, DataAnswer, DataAsk, DataRefusal,
+    Endpoint, EnvVar, ExitAddress, ExitPin, FileAnswer, FileAsk, FileRefusal, Grant, GuestVersion,
     HarnessStageAnswer, HarnessStageAsk, HostBuildMode, IdleReason, Install, JournalEntry, JournalRow,
     ModelId, ModelsAsk, PlainName, ProcessDetail, ProcessSample, ProcessSignal, SecretVar, SignalRefusal,
-    SyncReport,
+    SyncReport, ToolAsk, ToolRun,
 };
 use anclav_guest_protocol::BrowserCommand;
 use serde::{Deserialize, Serialize};
 
-use crate::{IdlePolicy, ProjectSpec, VmStatus};
+use crate::{EnabledToolSpec, IdlePolicy, ProjectSpec, VmStatus};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -179,6 +181,32 @@ pub enum ControlRequest {
     PinnedPorts {
         ports: Vec<u16>,
     },
+    /// Live update of enabled computer tools and read-only library/SDK roots on a
+    /// running VMM (ADR 0038): pushes `HostMessage::ComputerTools` to the guest;
+    /// answered with [`ControlResponse::Ok`].
+    ComputerTools {
+        enabled_tools: Vec<EnabledToolSpec>,
+        read_roots: Vec<PathBuf>,
+    },
+    /// Live update of a computer tool's stored/session grant on a running VMM
+    /// (ADR 0038); answered with [`ControlResponse::Ok`].
+    ToolGrant {
+        tool_id: String,
+        grant: Grant,
+    },
+    /// Lists open computer-tool permission asks waiting in VMM memory (ADR 0038);
+    /// answered with [`ControlResponse::ToolAsks`].
+    ToolAsks,
+    /// Delivers the person's answer to an open computer-tool permission ask
+    /// (ADR 0038); answered with [`ControlResponse::Ok`].
+    AnswerToolAsk {
+        ask_id: String,
+        answer: Answer,
+    },
+    /// Drains completed or denied computer-tool run records buffered in VMM memory
+    /// so the host persists them into ADR 0026 machine events (ADR 0038);
+    /// answered with [`ControlResponse::ToolRuns`].
+    DrainToolRuns,
 }
 
 /// The longest [`ControlRequest::Signal`] takes.
@@ -282,6 +310,14 @@ pub enum ControlResponse {
     PortOpened {
         guest_port: u16,
         host_port: u16,
+    },
+    /// To [`ControlRequest::ToolAsks`]: open computer-tool permission asks in VMM memory.
+    ToolAsks {
+        asks: Vec<ToolAsk>,
+    },
+    /// To [`ControlRequest::DrainToolRuns`]: completed/denied tool runs drained from VMM memory.
+    ToolRuns {
+        runs: Vec<ToolRun>,
     },
     /// Generic success acknowledgement (e.g., to [`ControlRequest::NewTorCircuit`]).
     Ok,

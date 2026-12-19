@@ -12,17 +12,22 @@ use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{Read, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use rustix::fs::{FlockOperation, flock};
-use rustix::process::{Pid, Signal, getuid, kill_process};
+use rustix::process::{Pid, Signal, getpid, getuid, kill_process};
 
 use crate::error::HostBuildError;
+use crate::runner_tree::StartTime;
 use crate::snapshot_copy::remove_tree_force;
 
 /// The records' folder inside the app's data folder.
 pub const PLACE_RECORDS: &str = "host-build-places";
 /// Hex characters in a place's name.
 const NAME_LEN: usize = 32;
+/// Age after which an unfinished `.new` record is considered abandoned by a
+/// crash mid-`Record::hold` and swept if its lock is free.
+const STALE_NEW_AGE: Duration = Duration::from_secs(60);
 
 /// A held record of one living place.
 #[derive(Debug)]
@@ -80,12 +85,39 @@ pub fn sweep_stale_places(records: &Path, base: &Path) -> usize {
         return 0;
     };
     let mut removed = 0;
+    let me = getpid().as_raw_nonzero().get();
     for entry in entries.flatten() {
         let path = entry.path();
-        if path.extension().is_none_or(|e| e != "lock") {
+        let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
+            continue;
+        };
+        let Ok(meta) = fs::symlink_metadata(&path) else {
+            continue;
+        };
+        // Never follow symlinks or touch non-regular files inside `records`.
+        if !meta.file_type().is_file() {
             continue;
         }
-        let Ok(mut file) = OpenOptions::new().read(true).write(true).open(&path) else {
+        match ext {
+            "lock" => {}
+            "new" => {
+                let stale = meta
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.elapsed().ok())
+                    .is_some_and(|age| age > STALE_NEW_AGE);
+                if !stale {
+                    continue;
+                }
+            }
+            _ => continue,
+        }
+        let Ok(mut file) = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .custom_flags(libc::O_NOFOLLOW)
+            .open(&path)
+        else {
             continue;
         };
         // Held: its place is alive.
@@ -94,13 +126,17 @@ pub fn sweep_stale_places(records: &Path, base: &Path) -> usize {
         }
         let mut text = String::new();
         if file.read_to_string(&mut text).is_ok()
+            && !text.trim().is_empty()
             && let Some(folder) = ours(Path::new(text.trim()), &base)
         {
             // What the crashed VMM's runs left running (offline, in the sandbox)
             // ends before its folder (a project copy, maybe of an encrypted profile)
             // goes: by the runs' process groups, and by working folder.
             for pid in run_groups(&folder).into_iter().chain(working_in(&folder)) {
-                if let Some(pid) = Pid::from_raw(pid) {
+                if pid > 1
+                    && pid != me
+                    && let Some(pid) = Pid::from_raw(pid)
+                {
                     let _ = kill_process(pid, Signal::KILL);
                 }
             }
@@ -112,44 +148,136 @@ pub fn sweep_stale_places(records: &Path, base: &Path) -> usize {
     removed
 }
 
-/// The file of a place where each run's process group is noted.
+/// Directory inside a place where active runs keep `<pid>.pgid` while live.
 pub(crate) const RUNS: &str = "runs";
 
-/// The processes in the run groups noted in `folder` ([`RUNS`]) that started
-/// after the place was made (a group number reused since is left alone).
+/// One active run group noted in `<place>/runs/<pid>.pgid`: its group id (the
+/// leader's pid), the leader's exact start time, and the upper time bound
+/// (`started + timeout.min(MAX_TIMEOUT) + 60s`) past which no child of that run
+/// could have started.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct NotedGroup {
+    pub(crate) pgid: i32,
+    pub(crate) started: StartTime,
+    pub(crate) max_end: StartTime,
+}
+
+/// Parses `<pgid>\t<started_unix>\t<max_end_unix>` lines. Legacy or malformed
+/// lines without a verified start time and bounded upper window are ignored so
+/// PGID reuse can never cause an unrelated process to be killed.
+pub(crate) fn parse_noted_groups(text: &str) -> Vec<NotedGroup> {
+    let max_span = i64::try_from(crate::port::MAX_TIMEOUT.as_secs().saturating_add(60)).unwrap_or(1860);
+    text.lines()
+        .filter_map(|line| {
+            let mut parts = line.split('\t');
+            let pgid = parts.next()?.trim().parse::<i32>().ok()?;
+            let started_secs = parts.next()?.trim().parse::<i64>().ok()?;
+            let max_end_secs = parts.next()?.trim().parse::<i64>().ok()?;
+            if parts.next().is_some()
+                || pgid <= 1
+                || max_end_secs < started_secs
+                || max_end_secs.saturating_sub(started_secs) > max_span
+            {
+                return None;
+            }
+            Some(NotedGroup {
+                pgid,
+                started: StartTime::from_unix_secs(started_secs),
+                max_end: StartTime::from_unix_secs(max_end_secs),
+            })
+        })
+        .collect()
+}
+
+/// The processes in active run groups recorded under `folder/runs/*.pgid` whose
+/// group leader (if still alive) matches the noted start time and whose own
+/// start time lies within `[group.started, group.max_end]`.
 fn run_groups(folder: &Path) -> Vec<i32> {
-    let groups: Vec<i32> = fs::read_to_string(folder.join(RUNS))
-        .unwrap_or_default()
-        .lines()
-        .filter_map(|l| l.trim().parse().ok())
-        .collect();
+    let Ok(entries) = fs::read_dir(folder.join(RUNS)) else {
+        return Vec::new();
+    };
+    let mut groups = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().is_none_or(|e| e != "pgid") {
+            continue;
+        }
+        let Ok(meta) = fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if !meta.file_type().is_file() {
+            continue;
+        }
+        let Ok(mut file) = OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW)
+            .open(&path)
+        else {
+            continue;
+        };
+        let mut text = String::new();
+        if file.read_to_string(&mut text).is_ok() {
+            groups.extend(parse_noted_groups(&text));
+        }
+    }
     if groups.is_empty() {
         return Vec::new();
     }
-    let age = fs::metadata(folder)
-        .and_then(|m| m.created())
-        .ok()
-        .and_then(|made| made.elapsed().ok())
-        .unwrap_or_default();
     let table = crate::runner_drain::bounded_output(
-        std::process::Command::new(crate::runner_drain::PS).args(["-A", "-o", "pid=,pgid=,etime="]),
+        std::process::Command::new(crate::runner_drain::PS).args(["-A", "-o", "pid=,pgid=,lstart="]),
         crate::runner_drain::TOOL_DEADLINE,
     );
-    in_groups(&table, &groups, age)
+    in_groups(&table, &groups)
 }
 
-/// The processes of `ps -o pid=,pgid=,etime=` output `text` in one of `groups`
-/// that started within `age`.
-pub(crate) fn in_groups(text: &str, groups: &[i32], age: std::time::Duration) -> Vec<i32> {
-    let inside: String = text
+/// Processes from `ps -A -o pid=,pgid=,lstart=` (`LC_ALL=C`, `TZ=UTC`) in
+/// `groups` that are safe to kill:
+/// - if a process with `pid == group.pgid` exists, its start time MUST equal
+///   `group.started` (otherwise the PGID was reused — kill nothing in it);
+/// - every returned member has `group.started <= member.started <= group.max_end`.
+pub(crate) fn in_groups(text: &str, groups: &[NotedGroup]) -> Vec<i32> {
+    struct Entry {
+        pid: i32,
+        pgid: i32,
+        started: StartTime,
+    }
+    let entries: Vec<Entry> = text
         .lines()
         .filter_map(|line| {
             let mut words = line.split_whitespace();
-            let (pid, group, etime) = (words.next()?, words.next()?.parse::<i32>().ok()?, words.next()?);
-            groups.contains(&group).then(|| format!("{pid} {etime}\n"))
+            let pid = words.next()?.parse::<i32>().ok()?;
+            let group_id = words.next()?.parse::<i32>().ok()?;
+            if pid <= 1 || group_id <= 1 {
+                return None;
+            }
+            let rest = words.collect::<Vec<_>>().join(" ");
+            let started = StartTime::parse(&rest)?;
+            Some(Entry {
+                pid,
+                pgid: group_id,
+                started,
+            })
         })
         .collect();
-    crate::runner_drain::started_within(&inside, age)
+
+    let mut out = Vec::new();
+    for group in groups {
+        if let Some(leader) = entries.iter().find(|e| e.pid == group.pgid)
+            && leader.started != group.started
+        {
+            continue;
+        }
+        for entry in &entries {
+            if entry.pgid == group.pgid
+                && entry.started >= group.started
+                && entry.started <= group.max_end
+                && !out.contains(&entry.pid)
+            {
+                out.push(entry.pid);
+            }
+        }
+    }
+    out
 }
 
 /// This user's processes whose working folder is inside `folder` (`lsof`, bounded).

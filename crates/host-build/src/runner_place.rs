@@ -20,7 +20,9 @@ use crate::cargo_home::RUSTUP_PROXIES;
 use crate::error::HostBuildError;
 use crate::runner::{LocalSandboxedMacConfig, canonicalize_if_exists};
 use crate::runner_env::developer_root;
-use crate::runner_place_links::{Home, Relink, drop_link, fingerprint, links, point, relink};
+use crate::runner_place_links::{
+    Home, Relink, drop_link, fingerprint, links, point, relink, strip_ci, within,
+};
 use crate::runner_place_record::{Record, sweep_stale_places};
 use crate::snapshot_copy::{create_private_dir, remove_tree_force};
 
@@ -38,6 +40,8 @@ struct Cloned {
     stamp: Option<u64>,
     /// Made for a link of another clone: readable by the build in its own right.
     followed: bool,
+    /// Neutral mount path inside a Linux bubblewrap cage (when cloned for Linux).
+    cage_mount: Option<PathBuf>,
 }
 
 /// The bridge's place: its work folder and the clones.
@@ -91,18 +95,47 @@ impl Place {
     /// `path` as a build sees it: itself when it is outside `home`, else its
     /// clone, made now (or again when anything a few levels inside changed).
     pub(crate) fn view(&mut self, path: &Path, home: &Path) -> Result<PathBuf, HostBuildError> {
-        self.view_at(path, home, 0)
+        self.view_at(path, home, 0, None)
+    }
+
+    /// Like [`Self::view`], for a Linux bubblewrap cage whose tool binds live
+    /// under `cage_tools_root` (e.g. `/opt/tools`): followed home symlinks point
+    /// to their neutral cage mount path rather than the host scratch path.
+    pub(crate) fn view_for_cage(
+        &mut self,
+        path: &Path,
+        home: &Path,
+        cage_tools_root: &Path,
+    ) -> Result<PathBuf, HostBuildError> {
+        self.view_at(path, home, 0, Some(cage_tools_root))
+    }
+
+    /// Followed clones created with [`Self::view_for_cage`], as `(host_clone, cage_mount)`.
+    pub(crate) fn followed_cage_binds(&self) -> Vec<(PathBuf, PathBuf)> {
+        self.clones
+            .iter()
+            .filter(|c| c.followed)
+            .filter_map(|c| c.cage_mount.as_ref().map(|m| (c.clone.clone(), m.clone())))
+            .collect()
     }
 
     /// [`Self::view`], `depth` clones deep (a link into the home is followed by a
     /// clone of its target, at most [`LINK_DEPTH`] times).
-    fn view_at(&mut self, path: &Path, home: &Path, depth: usize) -> Result<PathBuf, HostBuildError> {
+    fn view_at(
+        &mut self,
+        path: &Path,
+        home: &Path,
+        depth: usize,
+        cage_tools_root: Option<&Path>,
+    ) -> Result<PathBuf, HostBuildError> {
         let path = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-        if !path.starts_with(home) {
+        if !within(&path, home) {
             return Ok(path);
         }
         let stamp = fingerprint(&path);
-        if let Some(known) = self.clones.iter().find(|c| c.source == path && c.stamp == stamp) {
+        if let Some(known) = self.clones.iter().find(|c| {
+            c.source == path && c.stamp == stamp && c.cage_mount.is_some() == cage_tools_root.is_some()
+        }) {
             return Ok(known.clone.clone());
         }
         // Changed since: the old clone goes.
@@ -110,22 +143,26 @@ impl Place {
             remove_tree_force(old.clone.parent().unwrap_or(&old.clone));
         }
         self.clones.retain(|c| c.source != path);
-        let folder = self.root.join(format!("c{}", self.next));
+        let slot = format!("c{}", self.next);
         self.next += 1;
+        let folder = self.root.join(&slot);
         create_private_dir(&folder, "create a tool clone folder")?;
-        let clone = folder.join(clone_name(&path));
+        let name = clone_name(&path);
+        let clone = folder.join(&name);
         clone_tree(&path, &clone)?;
         // Changed while it was cloned: a mixture, so once more.
         if fingerprint(&path) != stamp {
             remove_tree_force(&clone);
             clone_tree(&path, &clone)?;
         }
+        let cage_mount = cage_tools_root.map(|root| root.join(&slot).join(&name));
         // Registered first, so a link back into this source finds it.
         self.clones.push(Cloned {
             source: path.clone(),
             clone: clone.clone(),
             stamp,
             followed: false,
+            cage_mount,
         });
         let who = Home::of(home);
         for (at, in_source, target) in links(&clone, &path) {
@@ -133,11 +170,15 @@ impl Place {
                 Relink::Keep => {}
                 Relink::To(to) => point(&at, &to)?,
                 Relink::Follow(to) if depth < LINK_DEPTH => {
-                    let seen = self.view_at(&to, home, depth + 1)?;
-                    if let Some(followed) = self.clones.iter_mut().find(|c| c.clone == seen) {
+                    let seen = self.view_at(&to, home, depth + 1, cage_tools_root)?;
+                    let link_target = if let Some(followed) = self.clones.iter_mut().find(|c| c.clone == seen)
+                    {
                         followed.followed = true;
-                    }
-                    point(&at, &seen)?;
+                        followed.cage_mount.clone().unwrap_or(seen)
+                    } else {
+                        seen
+                    };
+                    point(&at, &link_target)?;
                 }
                 Relink::Follow(_) | Relink::Drop => drop_link(&at)?,
             }
@@ -157,10 +198,18 @@ impl Place {
         let home = canonicalize_if_exists(&config.host_home);
         let mut cfg = config.clone();
         for dirs in [&mut cfg.tool_dirs, &mut cfg.extra_readonly_roots] {
-            *dirs = dirs
-                .iter()
-                .map(|d| self.view(d, &home))
-                .collect::<Result<_, _>>()?;
+            let mut mapped = Vec::with_capacity(dirs.len());
+            for d in dirs.drain(..) {
+                let real = canonicalize_if_exists(&d);
+                if within(&real, &home) || within(&d, &home) {
+                    if real.exists() {
+                        mapped.push(self.view(&real, &home)?);
+                    }
+                } else {
+                    mapped.push(real);
+                }
+            }
+            *dirs = mapped;
         }
         if let Some(dev) = cfg.developer_dir.take() {
             let dev = canonicalize_if_exists(&dev);
@@ -192,8 +241,10 @@ impl Place {
             .tool_search_path
             .split(':')
             .filter_map(|entry| {
-                let real = canonicalize_if_exists(Path::new(entry));
-                if !real.starts_with(&home) || Some(&real) == cargo_bin.as_ref() {
+                let entry_path = Path::new(entry);
+                let real = canonicalize_if_exists(entry_path);
+                let in_home = within(&real, &home) || within(entry_path, &home);
+                if !in_home || Some(&real) == cargo_bin.as_ref() {
                     Some(entry.to_owned())
                 } else {
                     self.within(&real).map(|p| p.display().to_string())
@@ -212,8 +263,23 @@ impl Place {
     pub(crate) fn within(&self, path: &Path) -> Option<PathBuf> {
         self.clones
             .iter()
-            .find_map(|c| path.strip_prefix(&c.source).ok().map(|rel| c.clone.join(rel)))
+            .find_map(|c| strip_ci(path, &c.source).map(|rel| c.clone.join(rel)))
     }
+}
+
+/// The bridge's place in `slot`, made at its first run under `scratch_root`
+/// (recorded in `anclav_home`'s [`crate::PLACE_RECORDS`] when given).
+pub(crate) fn ensure_place<'a>(
+    slot: &'a mut Option<Place>,
+    scratch_root: &Path,
+    anclav_home: Option<&Path>,
+) -> Result<&'a mut Place, HostBuildError> {
+    if slot.is_none() {
+        let records = anclav_home.map(|h| h.join(crate::PLACE_RECORDS));
+        *slot = Some(Place::new(scratch_root, records.as_deref())?);
+    }
+    slot.as_mut()
+        .ok_or_else(|| HostBuildError::io("hold the bridge's place", std::io::Error::other("missing")))
 }
 
 impl Drop for Place {

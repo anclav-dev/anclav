@@ -4,7 +4,7 @@
    (a newer one is refused), and the next sync brings it here. A version the
    dialog cannot show (not text, or too long) is never accepted here: only in
    the terminal, where `anclav project diff` shows it. */
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { api, errorMessage, type ReviewView } from '~/shared/api'
 import { t } from '~/shared/i18n'
@@ -32,32 +32,61 @@ export function ReviewDialog({ profileId, target, onClose }: {
   const [shown, setShown] = useState<{ target: ReviewTarget; review: ReviewView } | null>(null)
   // A failure belongs to the file it was for: another file opens clean.
   const [failed, setFailed] = useState<{ target: ReviewTarget; text: string } | null>(null)
-  const [accepting, setAccepting] = useState(false)
+  const [acceptingFor, setAcceptingFor] = useState<ReviewTarget | null>(null)
+  const mountedRef = useRef(true)
+  const targetSeqRef = useRef(0)
 
   useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      targetSeqRef.current += 1
+    }
+  }, [])
+
+  useEffect(() => {
+    targetSeqRef.current += 1
     if (!target) return
     let current = true
     api.projectReview(profileId, target.project, target.path).then(
       review => { if (current) setShown({ target, review }) },
       (e: unknown) => { if (current) setFailed({ target, text: errorMessage(e) }) },
     )
-    return () => { current = false }
+    return () => {
+      current = false
+      targetSeqRef.current += 1
+    }
   }, [profileId, target])
 
   const review = shown && shown.target === target ? shown.review : null
   const error = failed && failed.target === target ? failed.text : ''
+  const accepting = target !== null && acceptingFor === target
   /** Only a version the person can read here is accepted here. */
   const shownWhole = review !== null && review.diff !== null
   const accept = () => {
     if (!target || !review || !shownWhole || accepting) return
-    setAccepting(true)
-    api.projectAccept(profileId, target.project, target.path, review.hash)
-      .then(onClose, (e: unknown) => setFailed({ target, text: errorMessage(e) }))
-      .finally(() => setAccepting(false))
+    const currentTarget = target
+    const seq = targetSeqRef.current
+    const isCurrent = () => mountedRef.current && targetSeqRef.current === seq
+    setAcceptingFor(currentTarget)
+    api.projectAccept(profileId, currentTarget.project, currentTarget.path, review.hash)
+      .then(
+        () => {
+          if (!isCurrent()) return
+          setAcceptingFor(null)
+          onClose()
+        },
+        (e: unknown) => {
+          if (isCurrent()) setFailed({ target: currentTarget, text: errorMessage(e) })
+        },
+      )
+      .finally(() => {
+        if (isCurrent()) setAcceptingFor(curr => (curr === currentTarget ? null : curr))
+      })
   }
 
   return (
-    <Dialog open={target !== null} onOpenChange={open => { if (!open) onClose() }}>
+    <Dialog open={target !== null} onOpenChange={open => { if (!open && !accepting) onClose() }}>
       <DialogPopup fixedHeight className="max-w-dialog-xl dialog-h-xl">
         <DialogHeader>
           <DialogTitle className="font-mono [overflow-wrap:anywhere]">{target ? <VisibleText text={target.path} /> : null}</DialogTitle>
@@ -71,7 +100,7 @@ export function ReviewDialog({ profileId, target, onClose }: {
               : <CodeLinesSkeleton withHeader lines={SKELETON_LINES} label={t('Loading the machine’s version')} />}
         </DialogPanel>
         <DialogFooter>
-          <DialogClose render={<Button variant="ghost" />}>{t('Cancel')}</DialogClose>
+          <DialogClose disabled={accepting} render={<Button variant="ghost" />}>{t('Cancel')}</DialogClose>
           <Button disabled={!shownWhole || accepting} onClick={accept}>
             {accepting ? <Spinner /> : null}
             {t('Accept')}

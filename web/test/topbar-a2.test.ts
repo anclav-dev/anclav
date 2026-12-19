@@ -70,6 +70,21 @@ describe('Profile top bar A2', () => {
     assert.equal(compactExitLabel(p, { country: 'US' }, false), 'SOCKS5 proxy', 'stopped: the exit\'s kind')
     assert.equal(compactExitLabel({ ...p, exit: 'none' }, null, true), 'Offline')
     assert.equal(compactExitLabel({ ...p, runtimeMode: 'direct_host', serverName: 'vps-1' }, null, true), 'vps-1')
+    assert.equal(compactExitLabel({ ...p, runtimeMode: 'direct_host', serverName: '203.0.113.7' }, null, false), 'Direct VPS', 'never show raw IPv4 in top bar')
+    assert.equal(compactExitLabel({ ...p, runtimeMode: 'direct_host', serverName: '[2001:db8::1]:22' }, null, false), 'Direct VPS', 'never show raw IPv6 in top bar')
+    assert.equal(compactExitLabel({ ...p, location: 'server', runtimeMode: 'direct_host', serverName: '203.0.113.7' }, { country: 'nl' }, true), 'NL', 'running Direct VPS shows country code')
+  })
+
+  it('shows server icon badge beside the country flag for remote profiles without raw IP', async () => {
+    const p = makeProfile({
+      id: 'a2-remote', location: 'server', runtimeMode: 'direct_host', serverName: '203.0.113.7', exit: 'system',
+    })
+    liveApi(p)
+    const { container } = renderUi(h(ProfileTopBar, { profileId: p.id, profile: p, onOpenSettings: noop }))
+    const bar = container.querySelector('[data-profile-topbar]') as HTMLElement
+    await waitFor(() => assert.equal(bar.querySelector('[data-profile-exit]')?.textContent, 'US'))
+    assert.ok(bar.querySelector('[data-server-badge]'), 'remote profile top bar renders server icon badge')
+    assert.equal(bar.textContent?.includes('203.0.113.7'), false, 'raw IP never appears in top bar')
   })
 
   it('lays out ● name ⋯ · facts · Explorer, Terminal, Browser · Connect app · ⚙, the facts without an outline', async () => {

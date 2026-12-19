@@ -1,6 +1,6 @@
 /* Compact toolbar indicator & instant Stop/Resume control shown in the browser
    pane and standalone window when AI agent browser control is enabled (ADR 0031). */
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { BotIcon, PlayIcon, SquareIcon } from 'lucide-react'
 
 import { api, type AgentBrowserStatus } from '~/shared/api'
@@ -22,11 +22,22 @@ const SLOW_POLL_MS = 10_000
  *  the window and a profiles change ask at once. */
 function useAgentStatus(profileId: string | undefined) {
   const [status, setStatus] = useState<AgentBrowserStatus | null>(null)
+  const [busy, setBusy] = useState(false)
+  const seqRef = useRef(0)
+  const mutatingRef = useRef(false)
+  const mountedRef = useRef(true)
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => { mountedRef.current = false }
+  }, [])
+
   useEffect(() => {
     let gone = false
     let enabled = false
     let timer: number | null = null
     let every = 0
+    mutatingRef.current = false
     const schedule = () => {
       const next = document.hidden ? 0 : enabled && document.hasFocus() ? FAST_POLL_MS : SLOW_POLL_MS
       if (next === every) return
@@ -35,10 +46,11 @@ function useAgentStatus(profileId: string | undefined) {
       timer = next ? window.setInterval(refresh, next) : null
     }
     function refresh() {
-      if (document.hidden) return
+      if (document.hidden || mutatingRef.current) return
+      const seq = ++seqRef.current
       api.browserAgentStatus(profileId).then(
         next => {
-          if (gone) return
+          if (gone || mutatingRef.current || seqRef.current !== seq) return
           setStatus(next)
           enabled = next.enabled
           schedule()
@@ -58,6 +70,8 @@ function useAgentStatus(profileId: string | undefined) {
     const offProfiles = api.onProfiles(refresh)
     return () => {
       gone = true
+      seqRef.current += 1
+      mutatingRef.current = false
       if (timer !== null) window.clearInterval(timer)
       document.removeEventListener('visibilitychange', wake)
       window.removeEventListener('focus', wake)
@@ -65,30 +79,35 @@ function useAgentStatus(profileId: string | undefined) {
       offProfiles()
     }
   }, [profileId])
-  return [status, setStatus] as const
+
+  const mutate = (run: () => Promise<AgentBrowserStatus>) => {
+    if (busy) return
+    setBusy(true)
+    mutatingRef.current = true
+    const seq = ++seqRef.current
+    run()
+      .then(
+        next => {
+          if (mountedRef.current && seqRef.current === seq) setStatus(next)
+        },
+        (e: unknown) => showError(e),
+      )
+      .finally(() => {
+        if (seqRef.current === seq) mutatingRef.current = false
+        if (mountedRef.current) setBusy(false)
+      })
+  }
+
+  return { status, busy, mutate }
 }
 
 export function BrowserAgentBar({ profileId }: { profileId?: string }) {
-  const [status, setStatus] = useAgentStatus(profileId)
-  const [busy, setBusy] = useState(false)
+  const { status, busy, mutate } = useAgentStatus(profileId)
 
   if (!status?.enabled) return null
 
-  const stop = () => {
-    if (busy) return
-    setBusy(true)
-    api.browserAgentStop(profileId, false)
-      .then(setStatus, (e: unknown) => showError(e))
-      .finally(() => setBusy(false))
-  }
-
-  const resume = () => {
-    if (busy) return
-    setBusy(true)
-    api.browserAgentResume(profileId)
-      .then(setStatus, (e: unknown) => showError(e))
-      .finally(() => setBusy(false))
-  }
+  const stop = () => mutate(() => api.browserAgentStop(profileId, false))
+  const resume = () => mutate(() => api.browserAgentResume(profileId))
 
   if (status.paused) {
     return (

@@ -24,27 +24,95 @@ const AUTH_KEY_TAG: &str = "# anclav-direct-key:";
 /// it is; nothing is written when the line is there already. Refuses (and
 /// changes nothing) when the file cannot be read, is a link or is not owned by
 /// the owner of `~/.ssh`.
+#[cfg(test)]
 pub fn install_authorized_key(home: &Path, id: &str, pubkey: &str) -> Result<()> {
     let trimmed = pubkey.trim();
     if trimmed.is_empty() || trimmed.contains('\n') || trimmed.contains('\r') {
         return Ok(());
     }
+    let marker = format!("{AUTH_KEY_TAG}{id}");
+    let line = format!("{trimmed} {marker}");
+    upsert_authorized_key_line(home, &marker, &line)
+}
+
+/// Ensures the profile's SSH public key is in `~/.ssh/authorized_keys` under
+/// `# anclav-direct-key:<id>` with an `OpenSSH` `command="..."` wrapper that
+/// runs `anclav-remote direct-ssh-wrap --socket <session_sock>` (falling back
+/// cleanly to `SSH_ORIGINAL_COMMAND` or a login shell if `self_exe` is removed).
+pub fn install_authorized_key_wrapped(
+    home: &Path,
+    id: &str,
+    pubkey: &str,
+    self_exe: &Path,
+    session_sock: &Path,
+) -> Result<()> {
+    let trimmed = pubkey.trim();
+    if trimmed.is_empty() || trimmed.contains('\n') || trimmed.contains('\r') {
+        return Ok(());
+    }
+    let option = format_ssh_wrap_command_option(self_exe, session_sock)?;
+    let marker = format!("{AUTH_KEY_TAG}{id}");
+    let line = format!("{option} {trimmed} {marker}");
+    upsert_authorized_key_line(home, &marker, &line)
+}
+
+fn upsert_authorized_key_line(home: &Path, marker: &str, line: &str) -> Result<()> {
     let ssh_dir = home.join(".ssh");
     private_dir(&ssh_dir)?;
     let path = ssh_dir.join("authorized_keys");
-    let marker = format!("{AUTH_KEY_TAG}{id}");
-    let line = format!("{trimmed} {marker}");
     let Some(existing) = read_own_regular(&path, fs::metadata(&ssh_dir)?.uid())? else {
         return replace_atomic(&path, format!("{line}\n").as_bytes(), PRIVATE_FILE);
     };
-    let tagged: Vec<&[u8]> = lines(&existing.0).filter(|l| is_tagged(l, &marker)).collect();
+    let tagged: Vec<&[u8]> = lines(&existing.0).filter(|l| is_tagged(l, marker)).collect();
     if tagged == [line.as_bytes()] {
         return Ok(());
     }
-    let mut body = without_tagged(&existing.0, &marker);
+    let mut body = without_tagged(&existing.0, marker);
     body.extend_from_slice(line.as_bytes());
     body.push(b'\n');
     replace_atomic(&path, &body, existing.1)
+}
+
+fn format_ssh_wrap_shell_command(self_exe: &Path, session_sock: &Path) -> Result<String> {
+    let exe = validate_ssh_option_path(self_exe, "executable")?;
+    let sock = validate_ssh_option_path(session_sock, "session socket")?;
+    Ok(format!(
+        "if [ -x '{exe}' ]; then exec '{exe}' direct-ssh-wrap --socket '{sock}'; fi; \
+         if [ -n \"$SSH_ORIGINAL_COMMAND\" ]; then exec \"${{SHELL:-/bin/sh}}\" -c \"$SSH_ORIGINAL_COMMAND\"; \
+         else exec \"${{SHELL:-/bin/sh}}\" -l; fi"
+    ))
+}
+
+fn format_ssh_wrap_command_option(self_exe: &Path, session_sock: &Path) -> Result<String> {
+    let shell_cmd = format_ssh_wrap_shell_command(self_exe, session_sock)?;
+    let escaped = escape_openssh_option_value(&shell_cmd);
+    Ok(format!("command=\"{escaped}\""))
+}
+
+fn escape_openssh_option_value(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len() + 16);
+    for ch in raw.chars() {
+        if matches!(ch, '\\' | '"') {
+            out.push('\\');
+        }
+        out.push(ch);
+    }
+    out
+}
+
+fn validate_ssh_option_path<'a>(path: &'a Path, label: &str) -> Result<&'a str> {
+    let Some(s) = path.to_str() else {
+        bail!("invalid {label} path: non-UTF-8");
+    };
+    if s.is_empty() {
+        bail!("invalid {label} path: empty");
+    }
+    if s.chars()
+        .any(|c| c.is_control() || matches!(c, '\'' | '"' | '\\'))
+    {
+        bail!("invalid {label} path: contains forbidden character");
+    }
+    Ok(s)
 }
 
 /// Removes the profile's tagged key from `~/.ssh/authorized_keys`.

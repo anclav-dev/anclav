@@ -13,6 +13,7 @@ import {
   api, errorMessage, type DiscoveredSshHostView, type PickedWireGuardView, type RouteInput, type ServerView,
 } from '~/shared/api'
 import { t } from '~/shared/i18n'
+import { AnimatedHeight } from '~/shared/ui/animated-height'
 import { Button } from '~/shared/ui/button'
 import { CommandBlock } from '~/shared/ui/code'
 import {
@@ -210,15 +211,22 @@ export function AddServerDialog({ open, initial = null, onOpenChange, onAdded }:
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
-          {editForm ? (
-            <EditServerFields value={editForm} onChange={setEditForm} keys={editKeyOptions(keys)} error={error} onSubmit={saveEdit} />
-          ) : added ? (
-            <AddedServerBody added={added} error={error} />
-          ) : (
-            <ServerFields value={form} onChange={setForm} keys={keyOptions} error={error}
-              disabled={busy !== null} pickingWg={busy === 'pickWg'}
-              onPickWireguard={pickWireguard} onPasteWireguard={pasteWireguard} />
-          )}
+          <AnimatedHeight>
+            <div
+              key={editForm ? 'edit' : added ? 'added' : 'create'}
+              className="space-y-3 animate-section-in motion-reduce:animate-none"
+            >
+              {editForm ? (
+                <EditServerFields value={editForm} onChange={setEditForm} keys={editKeyOptions(keys)} error={error} onSubmit={saveEdit} />
+              ) : added ? (
+                <AddedServerBody added={added} error={error} />
+              ) : (
+                <ServerFields value={form} onChange={setForm} keys={keyOptions} error={error}
+                  disabled={busy !== null} pickingWg={busy === 'pickWg'}
+                  onPickWireguard={pickWireguard} onPasteWireguard={pasteWireguard} />
+              )}
+            </div>
+          </AnimatedHeight>
         </DialogPanel>
         <DialogFooter>
           {editForm ? (
@@ -329,13 +337,17 @@ function ServerFields({ value, onChange, keys, error, disabled, pickingWg, onPic
     <SettingsField label={t('Connection')} hint={routeHint(value.route)}>
       <OptionSelect label={t('Connection')} value={value.route} options={ROUTE_KINDS} onChange={route => set({ route })} />
     </SettingsField>
-    {value.route === 'wireguard' ? (
-      <WireGuardRouteField wireguard={value.wireguard} disabled={disabled} picking={pickingWg}
-        onPick={onPickWireguard} onPaste={onPasteWireguard} onClear={() => set({ wireguard: null })} />
-    ) : value.route === 'proxy' ? (
-      <ProxyRouteField proxyId={value.proxyId} disabled={disabled} onProxy={proxyId => set({ proxyId })} />
-    ) : value.route === 'server' ? (
-      <ViaRouteField viaId={value.viaId} disabled={disabled} onVia={viaId => set({ viaId })} />
+    {value.route === 'wireguard' || value.route === 'proxy' || value.route === 'server' ? (
+      <div key={value.route} className="animate-section-in motion-reduce:animate-none">
+        {value.route === 'wireguard' ? (
+          <WireGuardRouteField wireguard={value.wireguard} disabled={disabled} picking={pickingWg}
+            onPick={onPickWireguard} onPaste={onPasteWireguard} onClear={() => set({ wireguard: null })} />
+        ) : value.route === 'proxy' ? (
+          <ProxyRouteField proxyId={value.proxyId} disabled={disabled} onProxy={proxyId => set({ proxyId })} />
+        ) : (
+          <ViaRouteField viaId={value.viaId} disabled={disabled} onVia={viaId => set({ viaId })} />
+        )}
+      </div>
     ) : null}
     </>
   )

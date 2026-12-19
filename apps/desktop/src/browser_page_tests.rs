@@ -159,12 +159,53 @@ fn the_chromium_script_holds_its_window_and_leaves_the_front_to_open() {
 
 #[cfg(target_os = "macos")]
 #[test]
-fn a_script_counts_as_worked_only_when_it_ends_well() {
-    assert!(script_worked(Command::new("/usr/bin/true")));
+fn script_outcomes_distinguish_success_fallback_cancel_and_timeout() {
+    assert_eq!(run_script(Command::new("/usr/bin/true")), ScriptOutcome::Worked);
+
+    // Automation permission denied (-1743) and unsupported scripting (-1708) fall back to `open -a`.
     let mut refused = Command::new("/bin/sh");
     refused.args(["-c", "echo 'execution error: Not authorized (-1743)' >&2; exit 1"]);
-    assert!(!script_worked(refused));
-    assert!(!script_worked(Command::new("/nonexistent/osascript")));
+    assert_eq!(run_script(refused), ScriptOutcome::FallbackToApp);
+
+    let mut unsupported = Command::new("/bin/sh");
+    unsupported.args([
+        "-c",
+        "echo 'execution error: Browser got an error: does not understand (-1708)' >&2; exit 1",
+    ]);
+    assert_eq!(run_script(unsupported), ScriptOutcome::FallbackToApp);
+
+    assert_eq!(
+        run_script(Command::new("/nonexistent/osascript")),
+        ScriptOutcome::FallbackToApp
+    );
+
+    // User cancel (-128 / Gatekeeper) and AppleEvent timeout (-1712) must NOT fall back to `open -a`.
+    let mut cancelled = Command::new("/bin/sh");
+    cancelled.args(["-c", "echo 'execution error: User canceled. (-128)' >&2; exit 1"]);
+    assert_eq!(run_script(cancelled), ScriptOutcome::CancelledOrTimedOut);
+
+    let mut ae_timeout = Command::new("/bin/sh");
+    ae_timeout.args([
+        "-c",
+        "echo 'execution error: AppleEvent timed out. (-1712)' >&2; exit 1",
+    ]);
+    assert_eq!(run_script(ae_timeout), ScriptOutcome::CancelledOrTimedOut);
+
+    // Generic launch failure (e.g. Gatekeeper quarantine refusal) also avoids re-launching.
+    let mut gatekeeper = Command::new("/bin/sh");
+    gatekeeper.args([
+        "-c",
+        "echo 'execution error: Application isn'\''t running. (-600)' >&2; exit 1",
+    ]);
+    assert_eq!(run_script(gatekeeper), ScriptOutcome::CancelledOrTimedOut);
+
+    // Wall-clock timeout kills the script process group cleanly and never falls back.
+    let mut hung = Command::new("/bin/sleep");
+    hung.arg("5");
+    assert_eq!(
+        run_script_with_deadline(hung, Duration::from_millis(100)),
+        ScriptOutcome::CancelledOrTimedOut
+    );
 }
 
 #[cfg(target_os = "macos")]
@@ -172,10 +213,22 @@ fn a_script_counts_as_worked_only_when_it_ends_well() {
 fn the_page_is_claimed_only_when_the_script_worked() {
     let failed = || -> CommandResult<()> { Err(CommandError::failed("could not open")) };
     // Worked: at the page, even if the browser could not be brought forward.
-    assert!(matches!(settle(Opened::Page, true, Ok(())), Ok(Opened::Page)));
-    assert!(matches!(settle(Opened::Page, true, failed()), Ok(Opened::Page)));
-    // Refused: the browser alone (the person pastes the address), or the
-    // error when even that did not open.
-    assert!(matches!(settle(Opened::Page, false, Ok(())), Ok(Opened::Browser)));
-    assert!(settle(Opened::Page, false, failed()).is_err());
+    assert!(matches!(
+        settle(Opened::Page, ScriptOutcome::Worked, Ok(())),
+        Ok(Opened::Page)
+    ));
+    assert!(matches!(
+        settle(Opened::Page, ScriptOutcome::Worked, failed()),
+        Ok(Opened::Page)
+    ));
+    // Refused automation: the browser alone (the person pastes the address), or
+    // the error when even that did not open.
+    assert!(matches!(
+        settle(Opened::Page, ScriptOutcome::FallbackToApp, Ok(())),
+        Ok(Opened::Browser)
+    ));
+    assert!(settle(Opened::Page, ScriptOutcome::FallbackToApp, failed()).is_err());
+    // Cancelled or timed out: always fails, never claims Opened::Browser.
+    assert!(settle(Opened::Page, ScriptOutcome::CancelledOrTimedOut, Ok(())).is_err());
+    assert!(settle(Opened::Page, ScriptOutcome::CancelledOrTimedOut, failed()).is_err());
 }

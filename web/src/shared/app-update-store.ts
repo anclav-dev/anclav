@@ -45,6 +45,27 @@ let stopEvent: (() => void) | null = null
 let stopFocus: (() => void) | null = null
 let startTimer: ReturnType<typeof setTimeout> | null = null
 let pollTimer: ReturnType<typeof setInterval> | null = null
+let envSuppressedCache: boolean | null = null
+let envSuppressedPending: Promise<boolean> | null = null
+let envSuppressedGen = 0
+
+async function isSilentCheckSuppressed(): Promise<boolean> {
+  if (envSuppressedCache !== null) return envSuppressedCache
+  if (!envSuppressedPending) {
+    const gen = envSuppressedGen
+    envSuppressedPending = Promise.resolve().then(() => api.telemetryState()).then(
+      v => {
+        const suppressed = Boolean(v.envDisabled)
+        if (gen === envSuppressedGen) envSuppressedCache = suppressed
+        return suppressed
+      },
+      () => false,
+    ).finally(() => {
+      if (gen === envSuppressedGen) envSuppressedPending = null
+    })
+  }
+  return envSuppressedPending
+}
 
 function emit(next: AppUpdateState) {
   state = next
@@ -77,14 +98,18 @@ function stopSchedule(): void {
 
 function startSchedule(immediateDelayMs: number): void {
   stopSchedule()
-  if (!state.autoUpdate || !isRealDesktop()) return
-  startTimer = setTimeout(() => { void checkAppUpdate({ silent: true }) }, immediateDelayMs)
-  pollTimer = setInterval(() => { void checkAppUpdate({ silent: true }) }, POLL_INTERVAL_MS)
+  if (!state.autoUpdate || !isRealDesktop() || envSuppressedCache === true) return
+  const gen = envSuppressedGen
+  void isSilentCheckSuppressed().then(suppressed => {
+    if (suppressed && gen === envSuppressedGen) stopSchedule()
+  })
+  startTimer = setTimeout(() => { void checkAppUpdate({ silent: true, background: true }) }, immediateDelayMs)
+  pollTimer = setInterval(() => { void checkAppUpdate({ silent: true, background: true }) }, POLL_INTERVAL_MS)
   const onWake = () => {
     if (!state.autoUpdate) return
     if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
     if (Date.now() - lastCheckAtMs >= FOCUS_MIN_INTERVAL_MS) {
-      void checkAppUpdate({ silent: true })
+      void checkAppUpdate({ silent: true, background: true })
     }
   }
   window.addEventListener('focus', onWake)
@@ -117,10 +142,13 @@ export function setAutoUpdate(enabled: boolean): void {
  *  offline or rate-limit errors. */
 export async function checkAppUpdate(options?: {
   silent?: boolean
+  background?: boolean
   checkFn?: () => Promise<AppUpdateCheck>
 }): Promise<AppUpdateCheck | null> {
   if (state.checking) return state.check
   const silent = options?.silent ?? false
+  if (options?.background && await isSilentCheckSuppressed()) return state.check
+  if (state.checking) return state.check
   const checkFn = options?.checkFn ?? api.checkAppUpdate
   lastCheckAtMs = Date.now()
   emit({ ...state, checking: true, error: silent ? state.error : null })
@@ -230,6 +258,9 @@ export function resetAppUpdateStoreForTest(override?: Partial<AppUpdateState>): 
   stopSchedule()
   lastCheckAtMs = 0
   monitorStarted = false
+  envSuppressedGen += 1
+  envSuppressedCache = null
+  envSuppressedPending = null
   emit({ ...initialState(), dismissedVersion: null, autoUpdate: true, ...override })
 }
 

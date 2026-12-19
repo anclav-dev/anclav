@@ -15,6 +15,7 @@ import { stopMachineAndWait } from '~/shared/stop-and-wait'
 import { Button, IconButton } from '~/shared/ui/button'
 import { ConfirmDialog } from '~/shared/ui/confirm-dialog'
 import { showError } from '~/shared/ui/error-toast'
+import { FailureNote } from '~/shared/ui/failure-note'
 import { Input } from '~/shared/ui/input'
 import { SettingsNote, SettingsRow, SettingsSection } from '~/shared/ui/settings/settings-layout'
 import { SettingsRowsSkeleton } from '~/shared/ui/skeleton'
@@ -166,31 +167,39 @@ function SnapshotDialogs({ restoring, running, deleting, onCloseRestore, onConfi
   )
 }
 
+type SnapshotsSettled =
+  | { id: string; items: SnapshotView[] }
+  | { id: string; error: unknown }
+
 function useSnapshotActions(
   profile: ProfileDetail,
   running: boolean,
   transitioning: boolean,
   onChange: (p: ProfileDetail) => void,
 ) {
-  const [loaded, setLoaded] = useState<{ id: string; items: SnapshotView[] } | null>(null)
+  const [loaded, setLoaded] = useState<SnapshotsSettled | null>(null)
+  const [attempt, setAttempt] = useState(0)
   const [label, setLabel] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
   const aliveRef = useRef(true)
 
   useEffect(() => {
     aliveRef.current = true
+    let active = true
     const id = profile.id
     api.listSnapshots(id).then(
-      items => { if (aliveRef.current) setLoaded({ id, items }) },
+      items => { if (active && aliveRef.current) setLoaded({ id, items }) },
       error => {
-        if (aliveRef.current) {
-          setLoaded({ id, items: [] })
-          showError(error)
-        }
+        if (active && aliveRef.current) setLoaded({ id, error })
       },
     )
-    return () => { aliveRef.current = false }
-  }, [profile.id, profile.encrypted])
+    return () => { active = false; aliveRef.current = false }
+  }, [profile.id, profile.encrypted, attempt])
+
+  const retry = () => {
+    setLoaded(null)
+    setAttempt(n => n + 1)
+  }
 
   const syncAfterMutation = (id: string) => {
     refreshProfiles()
@@ -212,7 +221,7 @@ function useSnapshotActions(
       const created = await api.createSnapshot(id, trimmed ? trimmed : null)
       if (aliveRef.current) {
         setLabel('')
-        setLoaded(prev => (prev?.id === id ? { id, items: [created, ...prev.items] } : prev))
+        setLoaded(prev => (prev?.id === id && 'items' in prev ? { id, items: [created, ...prev.items] } : prev))
         showToast(t('Snapshot created'), 'success')
       }
       if (wasRunning) {
@@ -258,7 +267,7 @@ function useSnapshotActions(
       await api.deleteSnapshot(id, snap.id)
       syncAfterMutation(id)
       if (!aliveRef.current) return
-      setLoaded(prev => (prev?.id === id ? { id, items: prev.items.filter(s => s.id !== snap.id) } : prev))
+      setLoaded(prev => (prev?.id === id && 'items' in prev ? { id, items: prev.items.filter(s => s.id !== snap.id) } : prev))
       showToast(t('Snapshot deleted'), 'success')
     } catch (error: unknown) {
       if (aliveRef.current) showError(error)
@@ -267,8 +276,10 @@ function useSnapshotActions(
     }
   }
 
-  const snapshots = loaded?.id === profile.id ? loaded.items : null
-  return { snapshots, label, setLabel, busy, take, restore, remove }
+  const current = loaded?.id === profile.id ? loaded : null
+  const snapshots = current && 'items' in current ? current.items : null
+  const loadError = current && 'error' in current ? current.error : null
+  return { snapshots, loadError, retry, label, setLabel, busy, take, restore, remove }
 }
 
 export function SnapshotsSection({ profile, onChange }: {
@@ -279,7 +290,7 @@ export function SnapshotsSection({ profile, onChange }: {
   const [deleting, setDeleting] = useState<SnapshotView | null>(null)
   const running = profile.state === 'running'
   const transitioning = profile.state === 'starting' || profile.state === 'stopping'
-  const { snapshots, label, setLabel, busy, take, restore, remove } = useSnapshotActions(
+  const { snapshots, loadError, retry, label, setLabel, busy, take, restore, remove } = useSnapshotActions(
     profile, running, transitioning, onChange,
   )
 
@@ -293,7 +304,14 @@ export function SnapshotsSection({ profile, onChange }: {
         onLabelChange={setLabel}
         onTake={() => void take()}
       />
-      {snapshots === null ? (
+      {loadError !== null ? (
+        <SettingsNote>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <FailureNote error={loadError} />
+            <Button size="xs" variant="outline" onClick={retry}>{t('Retry')}</Button>
+          </div>
+        </SettingsNote>
+      ) : snapshots === null ? (
         <SettingsRowsSkeleton rows={SKELETON_ROWS} icon={false} description control="actions" label={t('Loading snapshots')} />
       ) : snapshots.length === 0 ? (
         <SettingsNote>

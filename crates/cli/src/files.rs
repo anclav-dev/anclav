@@ -81,7 +81,11 @@ fn put_file<R: MachineRuntime, H: HostFiles>(
 
 pub fn run(ctx: &Ctx, cmd: FilesCmd) -> Result<()> {
     let files = service(ctx);
-    let id = |i: &str| ProfileId::try_from(i.to_owned()).context("profile id");
+    let id = |i: &str| -> Result<ProfileId> {
+        let pid = ProfileId::try_from(i.to_owned()).context("profile id")?;
+        ctx.prepare_secrets_for_profile_id(&pid);
+        Ok(pid)
+    };
     match cmd {
         FilesCmd::Ls { id: i, path } => {
             let i = id(&i)?;
@@ -190,6 +194,8 @@ mod tests {
                 reach: MachineReach::Local,
                 ports: Vec::new(),
                 idle: None,
+                tool_asks_seq: 0,
+                tool_runs_seq: 0,
             })
         }
         fn start(&self, _: &ProfileId, _: &BootPlan) -> PortResult<()> {

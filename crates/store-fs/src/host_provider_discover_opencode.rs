@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 
 use anclav_app::{DiscoveredHostConfig, HostConfigDestination, ResolvedHostConfig};
-use anclav_domain::{Provider, SecretName, SecretValue};
+use anclav_domain::{Provider, SecretName};
 use serde_json::Value;
 
 #[cfg(test)]
@@ -22,7 +22,9 @@ use self::sqlite::{
     CatalogEntry, CredentialRow, extract_credential_key, is_valid_integration_id, query_models_dev_catalog,
     read_opencode_db_credentials,
 };
-use super::parse::{LABEL_MAX_CHARS, infer_kind, literal_api_key, sanitize_display, sanitize_url};
+use super::parse::{
+    LABEL_MAX_CHARS, infer_kind, literal_api_key, literal_secret_value, sanitize_display, sanitize_url,
+};
 use super::read_regular_file_bounded;
 
 const SOURCE_OPENCODE_DB: &str = "OpenCode (opencode.db)";
@@ -30,11 +32,18 @@ const SOURCE_OPENCODE_AUTH: &str = "OpenCode (auth.json)";
 
 /// Discovers active API-key providers from `share_dir/opencode.db` and `share_dir/auth.json`.
 pub(crate) fn discover_opencode_share_dir(share_dir: &Path) -> Vec<ResolvedHostConfig> {
-    let db_path = share_dir.join("opencode.db");
-    let auth_path = share_dir.join("auth.json");
+    discover_opencode_paths(&share_dir.join("opencode.db"), Some(&share_dir.join("auth.json")))
+}
 
-    let db_rows = read_opencode_db_credentials(&db_path);
-    let auth_rows = read_regular_file_bounded(&auth_path)
+/// Discovers active API-key providers directly from an explicit `OPENCODE_DB` file.
+pub(crate) fn discover_opencode_db_file(db_path: &Path) -> Vec<ResolvedHostConfig> {
+    discover_opencode_paths(db_path, None)
+}
+
+fn discover_opencode_paths(db_path: &Path, auth_path: Option<&Path>) -> Vec<ResolvedHostConfig> {
+    let db_rows = read_opencode_db_credentials(db_path);
+    let auth_rows = auth_path
+        .and_then(read_regular_file_bounded)
         .map(|raw| parse_auth_json_rows(&raw))
         .unwrap_or_default();
 
@@ -49,7 +58,7 @@ pub(crate) fn discover_opencode_share_dir(share_dir: &Path) -> Vec<ResolvedHostC
             all_ids.push(row.integration_id.clone());
         }
     }
-    let catalog = query_models_dev_catalog(&db_path, &all_ids);
+    let catalog = query_models_dev_catalog(db_path, &all_ids);
 
     let mut out = Vec::new();
     let mut emitted_ids = HashSet::new();
@@ -364,16 +373,4 @@ pub(super) fn derive_env_var_name(integration_id: &str) -> Option<SecretName> {
         return None;
     }
     SecretName::try_from(candidate).ok()
-}
-
-fn literal_secret_value(raw: &str) -> Option<SecretValue> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty()
-        || trimmed.starts_with("{env:")
-        || trimmed.starts_with("${")
-        || trimmed.starts_with('$')
-    {
-        return None;
-    }
-    SecretValue::try_from(trimmed.to_owned()).ok()
 }

@@ -172,3 +172,42 @@ fn a_harness_signed_in_to_launches_the_account_in_use() {
     let wire = serde_json::to_string(&keyed).unwrap();
     assert!(!wire.contains("accounts"), "{wire}");
 }
+
+#[test]
+fn every_catalog_harness_has_distinct_verified_x86_64_and_arm64_artifacts() {
+    for h in Harness::ALL {
+        let pkg = h.package();
+        let arm = pkg.artifact_for("aarch64");
+        let x86 = pkg.artifact_for("x86_64");
+        assert_eq!(arm.url, pkg.artifact.url);
+        assert_eq!(x86.url, pkg.artifact_x86_64.url);
+        assert_ne!(arm.url, x86.url, "{h:?} must have distinct arm64 and x86_64 URLs");
+        assert_ne!(
+            h.catalog_digest_for("aarch64"),
+            h.catalog_digest_for("x86_64"),
+            "{h:?} must have distinct arm64 and x86_64 digests"
+        );
+        for alias in ["x86_64", "amd64", "linux-x86_64", "linux-x64"] {
+            assert_eq!(pkg.artifact_for(alias).url, x86.url, "{h:?} {alias}");
+            assert_eq!(
+                HarnessCacheKey::for_catalog_arch(h, alias).unwrap().arch.as_str(),
+                "linux-x86_64"
+            );
+        }
+        for alias in ["aarch64", "arm64", "linux-arm64"] {
+            assert_eq!(pkg.artifact_for(alias).url, arm.url, "{h:?} {alias}");
+            assert_eq!(
+                HarnessCacheKey::for_catalog_arch(h, alias).unwrap().arch.as_str(),
+                "linux-arm64"
+            );
+        }
+        let plan_x86 = h
+            .install_plan_for_version_and_arch(None, Credential::Key, None, PermissionMode::Ask, "x86_64")
+            .unwrap();
+        let own = plan_x86.last().unwrap();
+        assert_eq!(own.url.as_str(), x86.url);
+        assert_eq!(own.digest, h.catalog_digest_for("x86_64"));
+        let json = serde_json::to_string(&plan_x86).unwrap();
+        assert_eq!(serde_json::from_str::<Vec<Install>>(&json).unwrap(), plan_x86);
+    }
+}

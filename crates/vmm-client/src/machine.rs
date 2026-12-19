@@ -9,12 +9,15 @@ use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use anclav_app::{AdapterError, BrowserRequest, IdlePolicy, ProcessFeed, ProjectPlan, VmmTooOld};
+use anclav_app::{
+    AdapterError, BrowserRequest, EnabledToolPlan, IdlePolicy, ProcessFeed, ProjectPlan, VmmTooOld,
+};
 use anclav_domain::{
-    AccountAnswer, AccountAsk, AddonAnswer, AddonAsk, BrowserTabs, DataAnswer, DataAsk, DataRefusal,
-    Endpoint, EnvVar, ExitAddress, ExitPin, FileAnswer, FileAsk, FileRefusal, GuestVersion,
+    AccountAnswer, AccountAsk, AddonAnswer, AddonAsk, Answer, BrowserTabs, DataAnswer, DataAsk, DataRefusal,
+    Endpoint, EnvVar, ExitAddress, ExitPin, FileAnswer, FileAsk, FileRefusal, Grant, GuestVersion,
     HarnessStageAnswer, HarnessStageAsk, HostBuildMode, IdleReason, Install, ModelId, ModelsAsk, PlainName,
-    ProcessDetail, ProcessSample, ProcessSignal, ProfileId, SecretVar, SignalRefusal, SyncReport,
+    ProcessDetail, ProcessSample, ProcessSignal, ProfileId, SecretVar, SignalRefusal, SyncReport, ToolAsk,
+    ToolRun,
 };
 use anclav_guest_protocol::{recv, send};
 use anclav_vmm_protocol::{CONTROL_VERSION, ControlRequest, ControlResponse, VmStatus};
@@ -86,6 +89,43 @@ impl Machine<'_> {
     pub fn set_host_build_mode(&self, mode: HostBuildMode) -> Result<()> {
         let req = ControlRequest::HostBuildMode { mode };
         self.answered(self.status_of(&req)?).map(|_| ())
+    }
+
+    /// Updates enabled computer tools and read-only library/SDK roots on a running machine.
+    pub fn set_computer_tools(&self, tools: &[EnabledToolPlan], read_roots: &[PathBuf]) -> Result<()> {
+        let req = ControlRequest::ComputerTools {
+            enabled_tools: spec::enabled_tools(tools),
+            read_roots: read_roots.to_vec(),
+        };
+        self.answered(control::ok(&self.dir, &req)?)
+    }
+
+    /// Updates a computer tool's stored/session grant on a running machine.
+    pub fn set_tool_grant(&self, tool_id: &str, grant: Grant) -> Result<()> {
+        let req = ControlRequest::ToolGrant {
+            tool_id: tool_id.to_owned(),
+            grant,
+        };
+        self.answered(control::ok(&self.dir, &req)?)
+    }
+
+    /// Lists open computer-tool permission asks waiting in VMM memory.
+    pub fn tool_asks(&self) -> Result<Vec<ToolAsk>> {
+        control::tool_asks(&self.dir)
+    }
+
+    /// Delivers the person's answer to an open computer-tool permission ask.
+    pub fn answer_tool_ask(&self, ask_id: &str, answer: Answer) -> Result<()> {
+        let req = ControlRequest::AnswerToolAsk {
+            ask_id: ask_id.to_owned(),
+            answer,
+        };
+        self.answered(control::ok(&self.dir, &req)?)
+    }
+
+    /// Drains completed or denied computer-tool run records from VMM memory.
+    pub fn drain_tool_runs(&self) -> Result<Vec<ToolRun>> {
+        control::drain_tool_runs(&self.dir)
     }
 
     pub fn accept_file(&self, project: &str, path: &str, hash: &str) -> Result<()> {

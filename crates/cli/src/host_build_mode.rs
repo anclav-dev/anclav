@@ -13,6 +13,7 @@ use crate::ctx::Ctx;
 
 pub(super) fn set_mode(ctx: &Ctx, profile: &str, mode: HostBuildMode, restart: bool) -> Result<()> {
     let pid = ProfileId::try_from(profile)?;
+    ctx.prepare_secrets_for_profile_id(&pid);
     let take = ctx.machines().host_build_mode_take(&pid, mode)?;
     if take == ModeTake::Restart {
         let stdin = io::stdin();

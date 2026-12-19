@@ -10,6 +10,7 @@ import {
 import { api, CoreError, type SavedProxyView } from '~/shared/api'
 import { hasFlag } from '~/shared/flag-svgs'
 import { t, tn } from '~/shared/i18n'
+import { clampPage, pageCount, slicePage } from '~/shared/lib/pagination'
 import { useLoad } from '~/shared/lib/use-load'
 import { whyWords } from '~/shared/network-words'
 import { countryName } from '~/shared/profile-words'
@@ -20,6 +21,7 @@ import { Flag } from '~/shared/ui/flag'
 import { FoldRow } from '~/shared/ui/fold-row'
 import { Hint } from '~/shared/ui/hint'
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from '~/shared/ui/menu'
+import { PaginatedBody, PaginationBar } from '~/shared/ui/pagination'
 import { SettingsNote, SettingsSection } from '~/shared/ui/settings/settings-layout'
 import { SettingsGroupSkeleton } from '~/shared/ui/skeleton'
 import { Spinner } from '~/shared/ui/spinner'
@@ -62,6 +64,7 @@ function proxySummary(p: SavedProxyView): string {
 }
 
 const FILTER_THRESHOLD = 5
+const PROXY_PAGE_SIZE = 10
 
 function matchesLibraryFilter(p: SavedProxyView, needle: string, status: ProxyStatusFilter): boolean {
   if (status === 'working' && !p.lastCheck?.ok) return false
@@ -78,10 +81,12 @@ function matchesLibraryFilter(p: SavedProxyView, needle: string, status: ProxySt
     || p.kind.toLowerCase().includes(needle)
 }
 
-function ProxyLibraryRow({ proxy, checking, open, onOpenChange, onCheck, onQuality, onExport, onSaved, onDelete }: {
+function ProxyLibraryRow({ proxy, checking, open, flushTop, flushBottom, onOpenChange, onCheck, onQuality, onExport, onSaved, onDelete }: {
   proxy: SavedProxyView
   checking: boolean
   open: boolean
+  flushTop: boolean
+  flushBottom: boolean
   onOpenChange: (open: boolean) => void
   onCheck: () => void
   onQuality: () => void
@@ -90,7 +95,7 @@ function ProxyLibraryRow({ proxy, checking, open, onOpenChange, onCheck, onQuali
   onDelete: () => void
 }) {
   return (
-    <FoldRow open={open} onOpenChange={onOpenChange}
+    <FoldRow open={open} onOpenChange={onOpenChange} flushTop={flushTop} flushBottom={flushBottom}
       icon={hasFlag(proxy.lastCheck?.country) ? <Flag code={proxy.lastCheck?.country} /> : <GlobeIcon className="size-4" aria-hidden />}
       tone={proxyTone(proxy)}
       toneHint={proxyToneHint(proxy)}
@@ -143,13 +148,17 @@ async function deleteFailedProxies(targets: readonly SavedProxyView[]): Promise<
 }
 
 function ProxyLibraryBody({
-  list, filtered, checkingIds, openId, onOpenId, onCheck, onQuality, onExport, onSaved, onDelete,
+  list, filtered, sliced, resetKey, flushTop, checkingIds, openId, onOpenId, onPage, onCheck, onQuality, onExport, onSaved, onDelete,
 }: {
   list: SavedProxyView[]
   filtered: SavedProxyView[]
+  sliced: ReturnType<typeof slicePage<SavedProxyView>>
+  resetKey: string
+  flushTop: boolean
   checkingIds: Set<string>
   openId: string | null
   onOpenId: (id: string | null) => void
+  onPage: (page: number) => void
   onCheck: (id: string) => void
   onQuality: (proxy: SavedProxyView) => void
   onExport: (proxy: SavedProxyView) => void
@@ -162,12 +171,36 @@ function ProxyLibraryBody({
   if (filtered.length === 0) {
     return <SettingsNote><span className="text-xs text-muted-foreground">{t('No matching saved proxies')}</span></SettingsNote>
   }
-  return filtered.map(proxy => (
-    <ProxyLibraryRow key={proxy.id} proxy={proxy} checking={checkingIds.has(proxy.id)}
-      open={openId === proxy.id} onOpenChange={on => onOpenId(on ? proxy.id : null)}
-      onCheck={() => onCheck(proxy.id)} onQuality={() => onQuality(proxy)}
-      onExport={() => onExport(proxy)} onSaved={onSaved} onDelete={() => onDelete(proxy)} />
-  ))
+  const hasFooter = sliced.totalPages > 1
+  return (
+    <>
+      <PaginatedBody
+        divided
+        active={hasFooter}
+        isFullPage={sliced.items.length === PROXY_PAGE_SIZE}
+        suspendLock={openId !== null}
+        page={sliced.page}
+        resetKey={resetKey}
+      >
+        {sliced.items.map(proxy => (
+          <ProxyLibraryRow key={proxy.id} proxy={proxy} checking={checkingIds.has(proxy.id)}
+            open={openId === proxy.id} flushTop={flushTop} flushBottom={hasFooter}
+            onOpenChange={on => onOpenId(on ? proxy.id : null)}
+            onCheck={() => onCheck(proxy.id)} onQuality={() => onQuality(proxy)}
+            onExport={() => onExport(proxy)} onSaved={onSaved} onDelete={() => onDelete(proxy)} />
+        ))}
+      </PaginatedBody>
+      <PaginationBar
+        page={sliced.page}
+        totalPages={sliced.totalPages}
+        from={sliced.from}
+        to={sliced.to}
+        total={filtered.length}
+        label={t('Proxy pages')}
+        onPage={onPage}
+      />
+    </>
+  )
 }
 
 function useProxyLibraryState() {
@@ -246,6 +279,7 @@ export function ProxyLibrarySection() {
   const [exportProxy, setExportProxy] = useState<SavedProxyView | null>(null)
   const [query, setQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState<ProxyStatusFilter>('all')
+  const [page, setPage] = useState(1)
 
   if (!list) {
     return state.status === 'error' ? (
@@ -261,6 +295,10 @@ export function ProxyLibrarySection() {
   const showFilter = list.length > FILTER_THRESHOLD
   const needle = showFilter ? query.trim().toLowerCase() : ''
   const filtered = showFilter ? list.filter(p => matchesLibraryFilter(p, needle, statusFilter)) : list
+  const sliced = slicePage(filtered, page, PROXY_PAGE_SIZE)
+  if (filtered.length > 0 && page !== sliced.page) {
+    setPage(sliced.page)
+  }
 
   return (
     <SettingsSection title={t('Proxies')} icon={<NetworkIcon aria-hidden />}
@@ -281,19 +319,26 @@ export function ProxyLibrarySection() {
           onClose={() => setAdding(false)}
           onSaved={saved => {
             setAdding(false)
+            const exists = list.some(p => p.id === saved.id)
             setChanged(prev => {
               const base = prev ?? list
               return base.some(p => p.id === saved.id) ? base : [...base, saved]
             })
+            if (!exists && !needle && statusFilter === 'all') {
+              setPage(pageCount(list.length + 1, PROXY_PAGE_SIZE))
+            }
           }}
         />
       ) : null}
       {showFilter ? (
         <ProxyLibraryFilterBar query={query} statusFilter={statusFilter}
-          onQuery={setQuery} onStatus={setStatusFilter} />
+          onQuery={next => { setQuery(next); setPage(1) }}
+          onStatus={next => { setStatusFilter(next); setPage(1) }} />
       ) : null}
       <ProxyLibraryBody
-        list={list} filtered={filtered} checkingIds={checkingIds} openId={openId} onOpenId={setOpenId}
+        list={list} filtered={filtered} sliced={sliced} resetKey={`${needle}:${statusFilter}`}
+        flushTop={adding || showFilter} checkingIds={checkingIds} openId={openId} onOpenId={setOpenId}
+        onPage={next => { setOpenId(null); setPage(clampPage(next, sliced.totalPages)) }}
         onCheck={id => checkIds([id])} onQuality={setQualityProxy} onExport={setExportProxy}
         onSaved={next => setChanged(prev => (prev ?? list).map(p => (p.id === next.id ? next : p)))} onDelete={setDeleting}
       />

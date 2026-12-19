@@ -12,6 +12,7 @@ const twMerge = extendTailwindMerge<'dialog-h'>({
       text: ['md', '2xs', '3xs', 'wordmark', 'wordmark-lg'],
       shadow: ['popup', 'dialog', 'control'],
       container: ['dialog-sm', 'dialog-md', 'dialog-lg', 'dialog-xl'],
+      ease: ['drawer'],
     },
     classGroups: {
       z: [{ z: ['raised', 'sticky', 'sidebar', 'sheet', 'dialog', 'toast', 'popup', 'tooltip', 'gate'] }],

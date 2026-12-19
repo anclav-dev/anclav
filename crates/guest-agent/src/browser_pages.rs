@@ -39,14 +39,41 @@ impl Browser {
         }
     }
 
+    /// Whether browser run `pid` is still active and its process group is alive.
+    fn run_still_alive(&self, pid: u32) -> bool {
+        let tracked = self.run().as_ref().is_some_and(|r| r.pid == pid && !r.stopping);
+        if !tracked {
+            return false;
+        }
+        #[cfg(target_os = "linux")]
+        {
+            Path::new(&format!("/proc/{pid}")).exists()
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            true
+        }
+    }
+
+    fn is_stopping(&self, pid: u32) -> bool {
+        self.run().as_ref().is_some_and(|r| r.pid == pid && r.stopping)
+    }
+
     /// Opens `url` in the running browser, from inside its namespace, on a thread:
     /// the agent's channel never waits for it.
     pub(super) fn show(self: &Arc<Self>, pid: u32, limited: bool, url: String) -> Result<()> {
         let me = Arc::clone(self);
         std::thread::Builder::new().name("page".into()).spawn(move || {
             if let Err(e) = me.hand_over(pid, limited, &url) {
-                eprintln!("guest-agent: open a page: failed: {}", short(&e));
-                (me.report)(failed(&e));
+                if me.run_still_alive(pid) || me.is_stopping(pid) {
+                    eprintln!(
+                        "guest-agent: open a page: non-terminal failure while browser pid {pid} is running: {}",
+                        short(&e)
+                    );
+                } else {
+                    eprintln!("guest-agent: open a page: failed: {}", short(&e));
+                    (me.report)(failed(&e));
+                }
             }
         })?;
         Ok(())

@@ -52,4 +52,6 @@ export const koEvents: Record<string, string> = {
   'Privacy check: nothing of this computer shows': '프라이버시 점검: 이 컴퓨터 정보 노출 없음',
   'Privacy check: {n} thing of this computer shows|Privacy check: {n} things of this computer show':
     '프라이버시 점검: 이 컴퓨터 정보 {n}개 노출됨',
+  '{tool} in {project}: {result}': '{project}에서 {tool} 실행: {result}',
+  '{tool}: {result}': '{tool}: {result}',
 }

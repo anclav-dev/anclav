@@ -92,4 +92,14 @@ export const koServerPage: Record<string, string> = {
     '스왑 끄기가 파일을 지우기 전에 멈췄습니다. 메모리에 있던 내용이 아직 서버 디스크에 남아 있습니다.',
   'Finish wiping':
     '마저 지우기',
+
+  // Remote connection progress stages.
+  'Connecting over SSH…': 'SSH로 연결 중…',
+  'Connecting over SSH': 'SSH로 연결',
+  'Checking server part…': '서버 구성 요소 확인 중…',
+  'Loading profile state…': '프로필 상태 불러오는 중…',
+  'Loading profile state': '프로필 상태 불러오기',
+  'Starting environment…': '환경 시작 중…',
+  'Forwarding local channels…': '로컬 채널 포워딩 중…',
+  'Connecting to remote server…': '원격 서버에 연결 중…',
 }

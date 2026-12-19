@@ -1,20 +1,11 @@
 //! Ephemeral single-use loopback binary `WebSocket` bridge (`127.0.0.1:0`)
 //! connecting `WebView`'s native `WebSocket` directly to `<run_dir>/view.sock`.
 //!
-//! Eliminates base64 encoding, JSON serialization, and Tauri IPC per VNC frame
-//! on both macOS (`WKWebView`) and Linux (`WebKitGTK`). Security properties:
-//! - Loopback-only (`127.0.0.1:0`, random ephemeral port).
-//! - Single-use 256-bit random path token verified in constant time.
-//! - Listener closes as soon as one connection presents the token (or after
-//!   10 s). Connections are read side by side, at most [`MAX_PENDING`] at once
-//!   and each for [`HANDSHAKE_BUDGET`] in all, so no other connection (a page
-//!   in the person's own browser probing loopback ports, a silent or trickling
-//!   one) keeps the view's own from being heard; those get 403 or are dropped.
-//! - Tracked in `shared.views` so dock/popout/reload/close/panic-lock severs
-//!   both the `TcpStream` and guest `UnixStream` synchronously.
-//! - `TCP_NODELAY` enabled for instant pointer/scroll/keyboard delivery.
+//! Security: loopback-only, constant-time 256-bit single-use token, bounded
+//! concurrent handshakes, synchronous teardown via `shared.views`, `TCP_NODELAY`,
+//! and periodic RFC 6455 Ping/Pong keepalive to reap half-open sockets.
 
-use std::io::{self, Read, Write};
+use std::io::{self, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
@@ -29,8 +20,12 @@ use tauri::{AppHandle, Manager};
 
 #[path = "browser_ws_frame.rs"]
 mod frame;
+#[path = "browser_ws_bridge.rs"]
+mod ws_bridge;
 
-use self::frame::{compute_accept_key, read_http_request, read_ws_frame, validate_handshake, write_ws_frame};
+#[cfg(test)]
+use self::frame::read_ws_frame;
+use self::frame::{compute_accept_key, read_http_request, validate_handshake};
 use crate::Shared;
 use crate::browser::ViewWsInfo;
 use crate::browser_lease::ViewerLeaseGuard;
@@ -41,7 +36,6 @@ const ACCEPT_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_PENDING: usize = 16;
 /// The whole request must arrive in this long; the webview sends it at once.
 const HANDSHAKE_BUDGET: Duration = Duration::from_secs(2);
-const READ_CHUNK: usize = 64 * 1024;
 
 type LeaseStart = Box<dyn FnOnce() -> ViewerLeaseGuard + Send>;
 
@@ -89,7 +83,7 @@ impl PendingViewWs {
             drop(listener);
             match view.map(|stream| keep_for_close(stream, &tcp, &cancelled)) {
                 Some(Ok(stream)) => {
-                    let _ = bridge(stream, unix, &cancelled, lease_start);
+                    let _ = ws_bridge::bridge(stream, unix, &cancelled, lease_start);
                 }
                 _ => {
                     let _ = unix.shutdown(Shutdown::Both);
@@ -273,80 +267,6 @@ fn handshake(
     tcp.write_all(resp.as_bytes())?;
     tcp.flush()?;
     Ok(Some(tcp))
-}
-
-/// Relays the switched connection and the screen's socket until either ends.
-fn bridge(
-    tcp: TcpStream,
-    unix: UnixStream,
-    cancelled: &Arc<AtomicBool>,
-    lease_start: Option<LeaseStart>,
-) -> io::Result<()> {
-    let _lease = lease_start.map(|start| start());
-
-    tcp.set_read_timeout(None)?;
-    tcp.set_write_timeout(None)?;
-
-    let mut tcp_reader = tcp.try_clone()?;
-    let tcp_writer = Arc::new(Mutex::new(tcp));
-    let mut unix_reader = unix.try_clone()?;
-    let mut unix_writer = unix;
-
-    // Thread A: Unix (Xvnc) -> WebSocket binary frames.
-    let writer_for_unix = Arc::clone(&tcp_writer);
-    let cancel_for_unix = Arc::clone(cancelled);
-    let unix_to_ws = thread::spawn(move || {
-        let mut buf = vec![0u8; READ_CHUNK];
-        while !cancel_for_unix.load(Ordering::Acquire) {
-            match unix_reader.read(&mut buf) {
-                Ok(0) | Err(_) => break,
-                Ok(n) => {
-                    if cancel_for_unix.load(Ordering::Acquire) {
-                        break;
-                    }
-                    let Ok(mut w) = writer_for_unix.lock() else {
-                        break;
-                    };
-                    if write_ws_frame(&mut w, 0x2, &buf[..n]).is_err() {
-                        break;
-                    }
-                }
-            }
-        }
-        if let Ok(mut w) = writer_for_unix.lock() {
-            let _ = write_ws_frame(&mut w, 0x8, &[]);
-            let _ = w.shutdown(Shutdown::Both);
-        }
-    });
-
-    // Thread B (current): WebSocket frames -> Unix (Xvnc).
-    let mut payload = Vec::new();
-    while !cancelled.load(Ordering::Acquire)
-        && let Ok(Some((opcode, data))) = read_ws_frame(&mut tcp_reader, &mut payload)
-    {
-        match opcode {
-            0x0 | 0x2 => {
-                if unix_writer.write_all(data).is_err() {
-                    break;
-                }
-            }
-            0x9 => {
-                if let Ok(mut w) = tcp_writer.lock()
-                    && write_ws_frame(&mut w, 0xA, data).is_err()
-                {
-                    break;
-                }
-            }
-            0xA => {}   // Pong
-            _ => break, // Close or unsupported opcode
-        }
-    }
-    let _ = unix_writer.shutdown(Shutdown::Both);
-    if let Ok(w) = tcp_writer.lock() {
-        let _ = w.shutdown(Shutdown::Both);
-    }
-    let _ = unix_to_ws.join();
-    Ok(())
 }
 
 #[cfg(test)]

@@ -8,20 +8,33 @@ use std::sync::PoisonError;
 use std::time::Duration;
 
 use anclav_app::{
-    BootPlan, BrowserRequest, IdlePolicy, MachineReach, MachineRuntime, ProfileStore, ProjectPlan,
-    RuntimeStatus, SecretVault, ServerStore, ServerVault,
+    BootPlan, BrowserRequest, EnabledToolPlan, IdlePolicy, MachineReach, MachineRuntime, ProfileStore,
+    ProjectPlan, RuntimeStatus, SecretVault, ServerStore, ServerVault,
 };
 use anclav_domain::{
-    AddonAnswer, AddonAsk, BrowserTabs, DataAnswer, DataAsk, DataRefusal, Endpoint, EnvVar, ExitAddress,
-    FileAnswer, FileAsk, FileRefusal, GuestVersion, HarnessStageAnswer, HarnessStageAsk, IdleReason, Install,
-    MachineCommand, ModelId, ModelsAsk, PlainName, Profile, ProfileId, SecretVar, SyncReport, UnitState,
+    AddonAnswer, AddonAsk, Answer, BrowserTabs, DataAnswer, DataAsk, DataRefusal, Endpoint, EnvVar,
+    ExitAddress, FileAnswer, FileAsk, FileRefusal, Grant, GuestVersion, HarnessStageAnswer, HarnessStageAsk,
+    HostBuildMode, IdleReason, Install, MachineCommand, ModelId, ModelsAsk, PlainName, Profile, ProfileId,
+    SecretVar, SyncReport, ToolAsk, ToolRun, UnitState,
 };
 use anclav_vmm_client::{spec, status};
-use anclav_vmm_protocol::{ControlRequest, SPEC_FILE, SSH_SOCKET, VmSecrets, write_json_atomic};
+use anclav_vmm_protocol::{
+    ControlRequest, HostBuildRelaySpec, SPEC_FILE, SSH_SOCKET, VmSecrets, write_json_atomic,
+};
 
 use crate::machine_files;
 use crate::machines::{RemoteMachines, Result, is_unreached};
 use crate::sync::{LAST_SYNC, remove_if_exists, unsynced};
+
+impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> RemoteMachines<P, S, K> {
+    fn is_direct(&self, id: &ProfileId) -> Result<bool> {
+        Ok(self
+            .profiles
+            .load(id)?
+            .as_ref()
+            .is_some_and(Profile::is_direct_host))
+    }
+}
 
 impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> MachineRuntime
     for RemoteMachines<P, S, K>
@@ -106,7 +119,12 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> MachineRunti
                 there.midr = None;
                 there.id_caps = None;
             }
-            let spec = spec::vm_spec_for_arch(&there, Vec::new(), target_arch);
+            let mut spec = spec::vm_spec_for_arch(&there, Vec::new(), target_arch);
+            if let Some(ref hb) = plan.host_build {
+                spec.host_build_relay = Some(HostBuildRelaySpec {
+                    enabled_tools: hb.enabled_tools.iter().map(|t| t.name.clone()).collect(),
+                });
+            }
             let secrets = VmSecrets {
                 exit: plan.network.exit.split().1,
                 entry: plan.network.entry.secrets(),
@@ -120,6 +138,11 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> MachineRunti
             drop(input);
             vm_started = true;
             self.forward(&server, id, &started.run)?;
+            if let Some(ref hb) = plan.host_build {
+                self.attach_bridge_on_start(&server, id, &started.run, hb)?;
+            } else {
+                self.stop_bridge(Some(&server), id);
+            }
             // Its exit and identity, read by the status as for a machine here.
             write_json_atomic(&self.dir(id).join(SPEC_FILE), &spec)?;
             let mut starting = status::setting_up(&self.dir(id));
@@ -131,6 +154,7 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> MachineRunti
         })();
         if launched.is_err() {
             self.sync.stop_all(id);
+            self.stop_bridge(Some(&server), id);
             if vm_started {
                 let _ = self.helper(&server, id, &MachineCommand::Stop, &[]);
                 self.remote.unforward_dir(Some(&server), &self.dir(id));
@@ -168,6 +192,7 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> MachineRunti
         if running {
             let _stopping = self.sync.stopping(id);
             self.sync.finish(id, LAST_SYNC);
+            self.stop_bridge(Some(&server), id);
             self.stop_vault_proxy(id);
             self.close_all_direct_ports(Some(&server), id);
             let _ = anclav_vmm_client::control::request(&self.dir(id), &ControlRequest::Stop);
@@ -180,6 +205,7 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> MachineRunti
             self.remote.unforward_dir(Some(&server), &self.dir(id));
         } else {
             self.sync.stop_all(id);
+            self.stop_bridge(Some(&server), id);
             self.stop_vault_proxy(id);
             self.close_all_direct_ports(Some(&server), id);
         }
@@ -197,10 +223,11 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> MachineRunti
     fn remove(&self, id: &ProfileId) -> Result<()> {
         let _stopping = self.sync.stopping(id);
         self.sync.stop_all(id);
+        let server = self.server_of(id).ok();
+        self.stop_bridge(server.as_ref(), id);
         self.stop_vault_proxy(id);
         let dir = self.dir(id);
         let state_dir = self.state_dir(id);
-        let server = self.server_of(id).ok();
         self.close_all_direct_ports(server.as_ref(), id);
         self.remote.unforward_dir(server.as_ref(), &dir);
         self.known
@@ -215,8 +242,29 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> MachineRunti
     }
     fn set_projects(&self, id: &ProfileId, projects: &[ProjectPlan]) -> Result<()> {
         let specs = spec::projects(projects);
+        self.update_bridge_projects(id, &specs);
         self.sync.set(id, &self.dir(id), &self.state_dir(id), specs);
         Ok(())
+    }
+    fn set_host_build_mode(&self, id: &ProfileId, mode: HostBuildMode) -> Result<()> {
+        self.bridge_set_mode(id, mode)
+    }
+    fn set_computer_tools(&self, id: &ProfileId, tools: &[EnabledToolPlan], roots: &[PathBuf]) -> Result<()> {
+        self.bridge_set_computer_tools(id, tools, roots)
+    }
+    fn set_tool_grant(&self, id: &ProfileId, tool_id: &str, grant: Grant) -> Result<()> {
+        self.bridge_set_tool_grant(id, tool_id, grant);
+        Ok(())
+    }
+    fn tool_asks(&self, id: &ProfileId) -> Result<Vec<ToolAsk>> {
+        Ok(self.bridge_tool_asks(id))
+    }
+    fn answer_tool_ask(&self, id: &ProfileId, ask_id: &str, answer: Answer) -> Result<()> {
+        self.bridge_answer_tool_ask(id, ask_id, answer);
+        Ok(())
+    }
+    fn drain_tool_runs(&self, id: &ProfileId) -> Result<Vec<ToolRun>> {
+        Ok(self.bridge_drain_tool_runs(id))
     }
     fn accept_file(&self, id: &ProfileId, project: &str, path: &str, hash: &str) -> Result<()> {
         self.sync.accept(id, project, path, hash).map_err(Into::into)
@@ -264,12 +312,7 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> MachineRunti
         self.machine(id).uninstall(packages, environment)
     }
     fn set_idle(&self, id: &ProfileId, idle: IdlePolicy) -> Result<bool> {
-        let effective = if self
-            .profiles
-            .load(id)?
-            .as_ref()
-            .is_some_and(Profile::is_direct_host)
-        {
+        let effective = if self.is_direct(id)? {
             IdlePolicy {
                 give_back_after: None,
                 stop_after: None,
@@ -282,23 +325,13 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> MachineRunti
         self.machine(id).set_idle(effective)
     }
     fn touch_activity(&self, id: &ProfileId, reason: IdleReason) -> Result<()> {
-        if self
-            .profiles
-            .load(id)?
-            .as_ref()
-            .is_some_and(Profile::is_direct_host)
-        {
+        if self.is_direct(id)? {
             return Ok(());
         }
         self.machine(id).touch_activity(reason)
     }
     fn snooze_idle(&self, id: &ProfileId, duration: Duration) -> Result<bool> {
-        if self
-            .profiles
-            .load(id)?
-            .as_ref()
-            .is_some_and(Profile::is_direct_host)
-        {
+        if self.is_direct(id)? {
             return Ok(false);
         }
         self.machine(id).snooze_idle(duration)
@@ -330,8 +363,9 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> MachineRunti
         Ok(anclav_vmm_client::control::request(&self.dir(id), &req)?.is_some())
     }
     fn set_session_secrets(&self, id: &ProfileId, secrets: &[SecretVar]) -> Result<bool> {
-        if let Some(updated) = self.update_direct_secrets(id, secrets) {
-            return Ok(updated);
+        if self.update_direct_secrets(id, secrets) == Some(true) || self.is_direct(id)? {
+            let vars = crate::direct_vault::direct_session_vars(secrets, None);
+            return self.machine(id).set_session_secrets(&vars);
         }
         self.machine(id).set_session_secrets(secrets)
     }

@@ -79,7 +79,6 @@ export const esProjects: Record<string, string> = {
   'Only in the machine · {path}': 'Solo en la máquina · {path}',
   'Save on this computer': 'Guardar en este ordenador',
   '«{name}» from the machine gets a folder on this computer and stays in sync with it.': '«{name}» de la máquina tendrá una carpeta en este ordenador y se mantendrá sincronizada con ella.',
-  'Loading the folder': 'Cargando la carpeta',
   'A new folder named «{name}». The machine’s files arrive with the first sync.': 'Una carpeta nueva llamada «{name}». Los archivos de la máquina llegan con la primera sincronización.',
   'In the machine it moves to {path} first: only what is there syncs.': 'En la máquina se mueve primero a {path}: solo se sincroniza lo que está allí.',
   'Back to {place}': 'Volver a {place}',

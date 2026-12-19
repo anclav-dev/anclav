@@ -87,6 +87,7 @@ pub fn summary(states: &[ProjectSync]) -> String {
 }
 
 fn list(ctx: &Ctx, profile: &Profile) -> Result<()> {
+    ctx.prepare_secrets_for_profile(profile);
     let status = ctx.machines().status(&profile.id)?;
     // A running machine keeps the user it booted with until it restarts.
     let user = status.identity(profile).user;
@@ -118,6 +119,7 @@ fn list(ctx: &Ctx, profile: &Profile) -> Result<()> {
 
 /// Gives a running machine the new list at once.
 fn apply(ctx: &Ctx, id: &ProfileId) -> Result<()> {
+    ctx.prepare_secrets_for_profile_id(id);
     if ctx.machines().update_projects(id)? {
         println!("the running machine syncs the new list now");
     }
@@ -176,6 +178,7 @@ pub fn run(ctx: &Ctx, cmd: ProjectCmd) -> Result<()> {
         ProjectCmd::List { id: i } => list(ctx, &svc.get(&id(&i)?)?),
         ProjectCmd::Diff { id: i, name, path } => {
             let pid = id(&i)?;
+            ctx.prepare_secrets_for_profile_id(&pid);
             let seen = ctx.review().look(&pid, &name, &path)?;
             review::show(&pid, &name, &path, &seen);
             Ok(())
@@ -186,7 +189,9 @@ pub fn run(ctx: &Ctx, cmd: ProjectCmd) -> Result<()> {
             path,
             hash,
         } => {
-            ctx.review().accept(&id(&i)?, &name, &path, &hash)?;
+            let pid = id(&i)?;
+            ctx.prepare_secrets_for_profile_id(&pid);
+            ctx.review().accept(&pid, &name, &path, &hash)?;
             println!(
                 "{} from the machine is applied on this computer with the next sync",
                 shown(&path)

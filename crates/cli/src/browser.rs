@@ -114,17 +114,20 @@ fn state(ctx: &Ctx, id: &ProfileId) -> Result<Option<BrowserStatus>> {
 pub fn run(ctx: &Ctx, a: BrowserArgs) -> Result<()> {
     let svc = ctx.browser();
     match a.cmd {
-        Some(BrowserCmd::Cookies { cmd }) => return cookies(&svc, cmd),
+        Some(BrowserCmd::Cookies { cmd }) => return cookies(ctx, &svc, cmd),
         Some(BrowserCmd::Fonts { system, from, status }) => return fonts(ctx, system, from, status),
         Some(BrowserCmd::Ctl(cmd)) => return ctl::run(ctx, cmd),
         Some(BrowserCmd::Tabs { id }) => {
-            let tabs = svc.tabs(&ProfileId::try_from(id.as_str())?)?;
+            let pid = ProfileId::try_from(id.as_str())?;
+            ctx.prepare_secrets_for_profile_id(&pid);
+            let tabs = svc.tabs(&pid)?;
             println!("{}", serde_json::to_string_pretty(&tabs)?);
             return Ok(());
         }
         None => {}
     }
     let id = ProfileId::try_from(a.id.unwrap_or_default().as_str())?;
+    ctx.prepare_secrets_for_profile_id(&id);
     let want_running = !a.close;
     if a.close {
         svc.close(&id)?;
@@ -201,11 +204,13 @@ fn print_fonts(s: &FontStatus) {
 type Service<'a> =
     BrowserService<'a, anclav_store_fs::FsProfiles, crate::ctx::Runtime, anclav_store_fs::FsImages>;
 
-fn cookies(svc: &Service<'_>, cmd: CookiesCmd) -> Result<()> {
+fn cookies(ctx: &Ctx, svc: &Service<'_>, cmd: CookiesCmd) -> Result<()> {
     match cmd {
         CookiesCmd::Import { id, file } => {
+            let pid = ProfileId::try_from(id.as_str())?;
+            ctx.prepare_secrets_for_profile_id(&pid);
             let text = std::fs::read_to_string(&file).with_context(|| format!("read {}", file.display()))?;
-            let done = svc.import_cookies(&ProfileId::try_from(id.as_str())?, &text)?;
+            let done = svc.import_cookies(&pid, &text)?;
             println!("imported {} cookies", done.cookies);
             if done.dropped > 0 {
                 println!(
@@ -215,12 +220,14 @@ fn cookies(svc: &Service<'_>, cmd: CookiesCmd) -> Result<()> {
             }
         }
         CookiesCmd::Export { id, file, netscape } => {
+            let pid = ProfileId::try_from(id.as_str())?;
+            ctx.prepare_secrets_for_profile_id(&pid);
             let format = if netscape {
                 CookieFormat::Netscape
             } else {
                 CookieFormat::Json
             };
-            let out = svc.export_cookies(&ProfileId::try_from(id.as_str())?, format)?;
+            let out = svc.export_cookies(&pid, format)?;
             anclav_store_fs::write_private_text(&file, &out.text)
                 .with_context(|| format!("write {}", file.display()))?;
             println!(
@@ -230,9 +237,11 @@ fn cookies(svc: &Service<'_>, cmd: CookiesCmd) -> Result<()> {
             );
         }
         CookiesCmd::Clear { id, kinds } => {
+            let pid = ProfileId::try_from(id.as_str())?;
+            ctx.prepare_secrets_for_profile_id(&pid);
             let mut all: Vec<ClearKind> = kinds.into_iter().flatten().collect();
             all.dedup();
-            svc.clear_data(&ProfileId::try_from(id.as_str())?, &all)?;
+            svc.clear_data(&pid, &all)?;
             println!("cleared");
         }
     }

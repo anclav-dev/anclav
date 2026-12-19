@@ -298,6 +298,8 @@ fn decodes_logins_l_and_m_with_dedup_skip_flags_and_64bit_timestamps() {
         ("loginsM", mirror_table_sql, mirror_rows),
     ]);
 
+    crate::fixtures_out::save("logins.db", &logins_db);
+    crate::fixtures_out::save("key4.db", &key4);
     let entries = match decode_browser_logins_db(&logins_db, &key4) {
         BrowserLoginsOutcome::Ready(entries) => Some(entries),
         BrowserLoginsOutcome::PrimaryPasswordProtected => None,

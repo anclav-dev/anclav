@@ -1,9 +1,11 @@
 /* App settings, terminal settings, usage and entry-route state for the browser
    preview (`api-preview.ts`). Never used by the app with its core. */
 import type {
-  AppSettings, AppUpdateProgress, CoreApi, DoctorReportView, EntryOverrideView, EntryRouteView, ExternalAppView, HostPressure, McpClientView,
-  ProfileSummary, TerminalSettings, UiSettings,
+  AppSettings, CoreApi, DoctorReportView, EntryOverrideView, EntryRouteView, ExternalAppView, HostPressure, McpClientView,
+  ProfileSummary, TerminalSettings, ToolAskAlert, UiSettings,
 } from './api-types'
+import { previewAppUpdateApi } from './api-preview-app-update'
+import { previewTelemetryApi } from './api-preview-telemetry'
 import { previewOverview } from './api-preview-overview'
 import { previewUsage, previewUsageHistory } from './api-preview-usage'
 import { previewEntryViewOf as entryViewOf } from './api-preview-proxies'
@@ -29,18 +31,6 @@ function readUi(): UiSettings {
 }
 
 const uiSizeListeners = new Set<(uiSize: number) => void>()
-const appUpdateListeners = new Set<(p: AppUpdateProgress) => void>()
-let appUpdateProgress: AppUpdateProgress = { state: 'idle' }
-let previewUpdateTimer: ReturnType<typeof setInterval> | null = null
-
-function emitPreviewAppUpdate(next: AppUpdateProgress) {
-  appUpdateProgress = next
-  for (const l of appUpdateListeners) l(next)
-}
-
-function hasPreviewUpdateFlag(): boolean {
-  return typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('preview-update') === '1'
-}
 
 const PREVIEW_SEVERE_SINCE = Date.now() - 180_000
 
@@ -130,6 +120,7 @@ const settings: AppSettings = {
   },
   updateHarnesses: true,
   menuBarIcon: true,
+  toolAskAlert: 'notify',
   idle: {
     stop: true,
     stopMinutes: 30,
@@ -143,6 +134,9 @@ const settings: AppSettings = {
     lowBatteryStopPercent: 0,
   },
   ssh: { writeConfig: false, configPath: '~/.ssh/config', includeLine: 'Include "~/Library/Application Support/Anclav/ssh_config"' },
+  launchAtLogin: false,
+  autoUpdateImages: false,
+  autoUpdateServerParts: false,
   mcpEnabled: false,
   mcpCliPath: '/Applications/anclav.app/Contents/MacOS/anclav',
   privacy: { keepDays: 7, usedMib: 3.2, fileMib: 5, stripUploadMetadata: false },
@@ -169,15 +163,34 @@ let mcpClients: McpClientView[] = [
 ]
 
 function previewDoctorReport(): DoctorReportView {
+  const sshOn = settings.ssh.writeConfig
   return {
     ok: true,
     checks: [
       { id: 'runtime', title: 'Runtime (libkrun)', status: 'ok', summary: 'libkrun ready', detail: 'libkrun ready' },
       { id: 'guest_image', title: 'Guest image', status: 'ok', summary: 'debian-13 installed', detail: 'debian-13 installed' },
-      { id: 'ssh_config', title: 'SSH config integration', status: settings.ssh.writeConfig ? 'ok' : 'warn', summary: settings.ssh.writeConfig ? 'Include installed' : 'Include not enabled', detail: settings.ssh.writeConfig ? 'Include installed' : 'Include not enabled', fixAction: settings.ssh.writeConfig ? undefined : 'enable_ssh' },
-      { id: 'secret_store', title: 'Secret store', status: 'ok', summary: 'macOS Keychain ready', detail: 'macOS Keychain ready' },
+      { id: 'ssh_config', title: 'SSH config integration', status: sshOn ? 'ok' : 'warn', summary: sshOn ? 'Include installed' : 'Include not enabled', detail: sshOn ? 'Include installed' : 'Include not enabled', fixAction: sshOn ? undefined : 'enable_ssh' },
+      { id: 'secret_store', title: 'Secret store', status: 'ok', summary: 'Keychain ready', detail: 'Keychain ready' },
       { id: 'disk_space', title: 'Cache & disk space', status: 'ok', summary: '42 GB free', detail: '42 GB free' },
     ],
+  }
+}
+
+function previewNewSettingsApi(later: <T>(value: T) => Promise<T>) {
+  return {
+    setLogFileMib: (fileMib: number) => {
+      settings.privacy.fileMib = Math.max(1, Math.min(250, Math.round(fileMib)))
+      return later({ ...settings, privacy: { ...settings.privacy } })
+    },
+    setLaunchAtLogin: (on: boolean) => { settings.launchAtLogin = on; return later({ ...settings }) },
+    setToolAskAlert: (alert: ToolAskAlert) => { settings.toolAskAlert = alert; return later({ ...settings }) },
+    setAutoUpdateComponents: (opts: { images?: boolean; serverParts?: boolean }) => {
+      if (opts.images !== undefined) settings.autoUpdateImages = opts.images
+      if (opts.serverParts !== undefined) settings.autoUpdateServerParts = opts.serverParts
+      return later({ ...settings })
+    },
+    confirmAppQuit: () => later(undefined),
+    onQuitRequested: () => () => {},
   }
 }
 
@@ -188,7 +201,8 @@ type SettingsPreviewKeys =
   | 'onTerminalEnded' | 'onClosePane' | 'onMenuAction' | 'onSwipePhase'
   | 'appSettings' | 'usage' | 'usageHistory' | 'setShownProfile' | 'diskUse' | 'overview' | 'uiSettings' | 'setLanguage' | 'setKeybindings'
   | 'setUiSize' | 'onUiSize' | 'onLanguage'
-  | 'setLogDays' | 'clearLogs' | 'setStripUploadMetadata' | 'setSshConfig' | 'setMcpEnabled'
+  | 'setLogDays' | 'setLogFileMib' | 'clearLogs' | 'setStripUploadMetadata' | 'setSshConfig' | 'setMcpEnabled'
+  | 'setLaunchAtLogin' | 'setToolAskAlert' | 'setAutoUpdateComponents' | 'confirmAppQuit' | 'onQuitRequested'
   | 'listMcpClients' | 'installMcpClient' | 'uninstallMcpClient' | 'runDoctor'
   | 'importImage'
   | 'importImageFrom' | 'removeOldImages' | 'setIdle' | 'setUpdateHarnesses' | 'setMenuBarIcon'
@@ -197,6 +211,7 @@ type SettingsPreviewKeys =
   | 'installAppUpdate' | 'onAppUpdate' | 'openAppReleaseUrl' | 'openGithubRepo' | 'listExternalApps' | 'connectExternalApp'
   | 'getDefaultEntry' | 'setDefaultEntry' | 'chooseDefaultEntryWireguard' | 'setDefaultEntryWireguardText'
   | 'getProfileEntry' | 'setProfileEntry' | 'chooseProfileEntryWireguard' | 'setProfileEntryWireguardText'
+  | 'telemetryState' | 'setTelemetry' | 'resetTelemetryId' | 'buildErrorReport' | 'sendErrorReport'
   | 'clipboardWrite'
 
 function previewEntryApi(later: <T>(value: T) => Promise<T>) {
@@ -214,66 +229,6 @@ function previewEntryApi(later: <T>(value: T) => Promise<T>) {
     setProfileEntryWireguardText: () => {
       const custom: EntryRouteView = { kind: 'wireguard', endpoint: '198.51.100.10:51820', address: '10.66.66.2/32', hasPassword: false }
       return later({ mode: 'custom' as const, custom, effective: custom })
-    },
-  }
-}
-
-function previewAppUpdateApi(later: <T>(value: T) => Promise<T>) {
-  return {
-    checkAppUpdate: () => {
-      if (hasPreviewUpdateFlag()) {
-        return later({
-          currentVersion: settings.about.version,
-          latestVersion: '0.1.1',
-          updateAvailable: true,
-          releaseUrl: 'https://github.com/anclav-dev/anclav/releases/tag/v0.1.1',
-          publishedAt: '2026-12-15T10:00:00Z',
-          canInstall: true,
-          downloadBytes: 39_400_000,
-          notes: 'Signed 1-click in-app updates, faster browser scrolling, and lower idle memory usage.',
-        })
-      }
-      return later({
-        currentVersion: settings.about.version,
-        latestVersion: settings.about.version,
-        updateAvailable: false,
-        releaseUrl: `https://github.com/anclav-dev/anclav/releases/tag/v${settings.about.version}`,
-        canInstall: false,
-      })
-    },
-    appUpdateStatus: () => later(appUpdateProgress),
-    downloadAppUpdate: () => {
-      if (previewUpdateTimer !== null) clearInterval(previewUpdateTimer)
-      const total = 39_400_000
-      let step = 0
-      emitPreviewAppUpdate({ state: 'downloading', version: '0.1.1', done: 0, total })
-      previewUpdateTimer = setInterval(() => {
-        step += 1
-        if (step <= 4) {
-          emitPreviewAppUpdate({ state: 'downloading', version: '0.1.1', done: Math.round((total * step) / 4), total })
-        } else if (step === 5) {
-          emitPreviewAppUpdate({ state: 'verifying', version: '0.1.1' })
-        } else {
-          if (previewUpdateTimer !== null) clearInterval(previewUpdateTimer)
-          previewUpdateTimer = null
-          emitPreviewAppUpdate({ state: 'ready', version: '0.1.1' })
-        }
-      }, 260)
-      return later(undefined)
-    },
-    cancelAppUpdate: () => {
-      if (previewUpdateTimer !== null) clearInterval(previewUpdateTimer)
-      previewUpdateTimer = null
-      emitPreviewAppUpdate({ state: 'cancelled' })
-      return later(undefined)
-    },
-    installAppUpdate: () => {
-      emitPreviewAppUpdate({ state: 'idle' })
-      return later(undefined)
-    },
-    onAppUpdate(listener: (p: AppUpdateProgress) => void) {
-      appUpdateListeners.add(listener)
-      return () => { appUpdateListeners.delete(listener) }
     },
   }
 }
@@ -375,7 +330,7 @@ export function previewSettingsApi(
     setUpdateHarnesses: on => later({ ...settings, updateHarnesses: on }),
     setMenuBarIcon: on => later({ ...settings, menuBarIcon: on }),
     copyDiagnostics: () => later('=== anclav diagnostic report ===\nversion: 0.1.0 (preview)\n'),
-    ...previewAppUpdateApi(later),
+    ...previewAppUpdateApi(later, settings.about.version),
     openAppReleaseUrl: nothing,
     openGithubRepo: nothing,
     setRemoveOldImages: on => later({ ...settings, oldImages: { ...settings.oldImages, removeOnImport: on } }),
@@ -387,6 +342,8 @@ export function previewSettingsApi(
       return later({ count: prev.count, bytes: prev.totalBytes, settings: { ...settings, harnessCache: empty } })
     },
     ...previewEntryApi(later),
+    ...previewNewSettingsApi(later),
+    ...previewTelemetryApi(later, settings.about.version),
     clipboardWrite: text => navigator.clipboard.writeText(text),
   }
 }

@@ -57,29 +57,28 @@ impl BrowserSleepTracker {
         self.unviewed_since = None;
     }
 
-    /// Returns `true` once an unviewed running browser has exceeded `sleep_after`.
-    pub(crate) fn should_sleep(&mut self, browser_running: bool, now: Instant) -> bool {
+    /// Returns `Some(unused)` once an unviewed running browser has exceeded `sleep_after`.
+    pub(crate) fn should_sleep(&mut self, browser_running: bool, now: Instant) -> Option<Duration> {
         if !browser_running {
             self.unviewed_since = None;
-            return false;
+            return None;
         }
         if let Some(until) = self.viewer_lease_until {
             if now < until {
                 self.unviewed_since = None;
-                return false;
+                return None;
             }
             self.viewer_lease_until = None;
             self.unviewed_since = Some(until);
         }
         let since = *self.unviewed_since.get_or_insert(now);
-        let Some(limit) = self.sleep_after else {
-            return false;
-        };
-        if now.saturating_duration_since(since) >= limit {
+        let limit = self.sleep_after?;
+        let unused = now.saturating_duration_since(since);
+        if unused >= limit {
             self.unviewed_since = None;
-            true
+            Some(unused)
         } else {
-            false
+            None
         }
     }
 }
@@ -112,12 +111,12 @@ pub(crate) fn spawn_sweeper(
 pub(crate) fn sweep_idle_browser(browser: &Mutex<DirectBrowser>, tracker: &Mutex<BrowserSleepTracker>) {
     let mut b = browser.lock().unwrap_or_else(PoisonError::into_inner);
     let running = b.is_running();
-    let sleep_now = tracker
+    let unused = tracker
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .should_sleep(running, Instant::now());
-    if sleep_now {
-        b.close();
+    if let Some(unused) = unused {
+        b.close_unused(unused);
     }
 }
 
@@ -136,17 +135,17 @@ mod tests {
         tracker.set_policy(Some(600_000), t0);
 
         // Not running -> never sleeps.
-        assert!(!tracker.should_sleep(false, t0 + secs(900)));
+        assert!(tracker.should_sleep(false, t0 + secs(900)).is_none());
 
         // Opens with 0 viewers -> sleeps at 600s, not at 599s.
         tracker.note_browser_open(t0);
-        assert!(!tracker.should_sleep(true, t0 + secs(599)));
-        assert!(tracker.should_sleep(true, t0 + secs(600)));
+        assert!(tracker.should_sleep(true, t0 + secs(599)).is_none());
+        assert_eq!(tracker.should_sleep(true, t0 + secs(600)), Some(secs(600)));
 
         // Policy disabled -> never sleeps.
         tracker.set_policy(None, t0 + secs(600));
         tracker.note_browser_open(t0 + secs(600));
-        assert!(!tracker.should_sleep(true, t0 + secs(5_000)));
+        assert!(tracker.should_sleep(true, t0 + secs(5_000)).is_none());
     }
 
     #[test]
@@ -160,18 +159,18 @@ mod tests {
         for i in 0..4u64 {
             let now = t0 + secs(i * 60);
             tracker.set_viewer(true, now);
-            assert!(!tracker.should_sleep(true, now + secs(59)));
+            assert!(tracker.should_sleep(true, now + secs(59)).is_none());
         }
 
         // Viewer crashes after final refresh at t0 + 240s (never sends `active: false`).
         let last_refresh = t0 + secs(240);
         tracker.set_viewer(true, last_refresh);
-        assert!(!tracker.should_sleep(true, last_refresh + secs(74)));
+        assert!(tracker.should_sleep(true, last_refresh + secs(74)).is_none());
 
         // Lease expires at +75s; browser stays open for 119s after expiry and sleeps at +120s.
         let lease_end = last_refresh + VIEWER_LEASE_TTL;
-        assert!(!tracker.should_sleep(true, lease_end + secs(119)));
-        assert!(tracker.should_sleep(true, lease_end + secs(120)));
+        assert!(tracker.should_sleep(true, lease_end + secs(119)).is_none());
+        assert_eq!(tracker.should_sleep(true, lease_end + secs(120)), Some(secs(120)));
     }
 
     #[test]
@@ -185,8 +184,11 @@ mod tests {
         // Explicit disconnect at t0 + 20s starts countdown immediately (not at t0 + 75s).
         let disconnect = t0 + secs(20);
         tracker.set_viewer(false, disconnect);
-        assert!(!tracker.should_sleep(true, disconnect + secs(119)));
-        assert!(tracker.should_sleep(true, disconnect + secs(120)));
+        assert!(tracker.should_sleep(true, disconnect + secs(119)).is_none());
+        assert_eq!(
+            tracker.should_sleep(true, disconnect + secs(120)),
+            Some(secs(120))
+        );
     }
 
     #[test]
@@ -196,13 +198,16 @@ mod tests {
         tracker.note_browser_open(t0);
 
         // Browser sits unviewed for 30 minutes while policy is disabled.
-        assert!(!tracker.should_sleep(true, t0 + secs(1_800)));
+        assert!(tracker.should_sleep(true, t0 + secs(1_800)).is_none());
 
         // Enabling a 10-minute sleep policy starts a fresh 10-minute countdown.
         let enabled_at = t0 + secs(1_800);
         tracker.set_policy(Some(600_000), enabled_at);
-        assert!(!tracker.should_sleep(true, enabled_at));
-        assert!(!tracker.should_sleep(true, enabled_at + secs(599)));
-        assert!(tracker.should_sleep(true, enabled_at + secs(600)));
+        assert!(tracker.should_sleep(true, enabled_at).is_none());
+        assert!(tracker.should_sleep(true, enabled_at + secs(599)).is_none());
+        assert_eq!(
+            tracker.should_sleep(true, enabled_at + secs(600)),
+            Some(secs(600))
+        );
     }
 }

@@ -41,7 +41,11 @@ fn project_and_cwd_under_root(cwd: &Path, work_root: &Path) -> Option<(String, O
         let Component::Normal(seg) = comp else {
             return None;
         };
-        sub_parts.push(seg.to_str()?);
+        let seg = seg.to_str()?;
+        if seg.contains(['\\', '\0']) {
+            return None;
+        }
+        sub_parts.push(seg);
     }
     let cwd_rel = (!sub_parts.is_empty()).then(|| sub_parts.join("/"));
     Some((name, cwd_rel))

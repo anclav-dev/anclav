@@ -129,3 +129,41 @@ fn exit_drop_notifies_on_pin_mismatch_and_proxy_drop_but_skips_pin_pending() {
     assert_eq!(alerts.len(), 1);
     assert_eq!(alerts[0].kind, NotifyKind::ExitDrop);
 }
+
+#[test]
+fn tool_ask_alert_formats_enable_and_run_and_deduplicates_per_ask_id() {
+    let enable = tool_ask_alert("Client A", "cargo", ToolAskKind::Enable);
+    assert_eq!(enable.kind, NotifyKind::ToolAsk);
+    assert_eq!(enable.title, "anclav: Client A");
+    assert_eq!(enable.body, "Agent asks to enable cargo");
+
+    let run = tool_ask_alert("Client A", "xcodebuild", ToolAskKind::Run);
+    assert_eq!(run.kind, NotifyKind::ToolAsk);
+    assert_eq!(run.title, "anclav: Client A");
+    assert_eq!(run.body, "Agent wants to run xcodebuild");
+
+    let fallback = tool_ask_alert("   ", "\n", ToolAskKind::Run);
+    assert_eq!(fallback.title, "anclav");
+    assert_eq!(fallback.body, "Agent wants to run a computer tool");
+
+    let notifier = Notifier::default();
+    // Empty ask_id is ignored.
+    assert!(!notifier.allow_ask(""));
+    // Distinct ask IDs notify immediately without waiting for the 60s profile cooldown.
+    notifier.on_tool_ask("ask-1", "Client A", "cargo", ToolAskKind::Enable);
+    assert!(!notifier.allow_ask("ask-1"), "same ask_id never notifies twice");
+    assert!(
+        notifier.allow_ask("ask-2"),
+        "distinct ask_id notifies immediately"
+    );
+    assert!(!notifier.allow_ask("ask-2"));
+
+    // Bounded FIFO tracking evicts only the oldest entries past MAX_TRACKED_KEYS.
+    for i in 0..MAX_TRACKED_KEYS {
+        assert!(notifier.allow_ask(&format!("evict-{i}")));
+    }
+    assert!(
+        notifier.allow_ask("ask-1"),
+        "oldest evicted entry can be tracked again"
+    );
+}

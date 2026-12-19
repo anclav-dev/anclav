@@ -147,6 +147,7 @@ fn discovers_opencode_v2_sqlite_db_and_auth_json_with_redacted_previews() {
 
     let by_id = |id: &str| found.iter().find(|i| i.preview.id == id).unwrap();
     let near = by_id("opencode-cred:nearai");
+    assert_eq!(near.preview.harness, "opencode");
     assert_eq!(near.preview.label, "NEAR AI Cloud");
     assert_eq!(near.preview.source, "OpenCode (opencode.db)");
     assert!(near.preview.has_api_key);
@@ -173,6 +174,7 @@ fn discovers_opencode_v2_sqlite_db_and_auth_json_with_redacted_previews() {
     assert_eq!(acme.api_key.as_ref().unwrap().expose(), "sk-acme-secret-333333");
 
     let ds = by_id("opencode-cred:deepseek");
+    assert_eq!(ds.preview.harness, "opencode");
     assert_eq!(ds.preview.source, "OpenCode (auth.json)");
     assert_eq!(ds.preview.hints, vec!["DEEPSEEK_API_KEY"]);
     assert_eq!(ds.secret_vars[0].1.expose(), "sk-ds-secret-666666");
@@ -322,4 +324,52 @@ fn reads_keys_still_in_the_wal_and_never_writes_the_database() {
         "the main database file is untouched"
     );
     drop(writer);
+}
+
+#[test]
+fn discovers_migrated_null_active_credentials_and_opencode_db_override() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let custom_db = home.join("custom-location/opencode.db");
+    fs::create_dir_all(custom_db.parent().unwrap()).unwrap();
+    run_sqlite_fixture(
+        &custom_db,
+        "CREATE TABLE credential(id TEXT PRIMARY KEY, integration_id TEXT, label TEXT, value TEXT, active INTEGER);
+         INSERT INTO credential VALUES
+           ('legacy-1', 'anthropic', 'Migrated Legacy', '{\"type\":\"key\",\"key\":\"sk-ant-legacy-null-1111\"}', NULL),
+           ('legacy-2', 'openai', 'Old OpenAI', '{\"type\":\"key\",\"key\":\"sk-oai-old-null-2222\"}', NULL),
+           ('active-2', 'openai', 'Active OpenAI', '{\"type\":\"key\",\"key\":\"sk-oai-active-3333\"}', 1),
+           ('inactive-3', 'xai', 'Disabled', '{\"type\":\"key\",\"key\":\"sk-xai-disabled-4444\"}', 0);",
+    );
+
+    let env = HostDiscoverEnv {
+        opencode_db: Some(custom_db),
+        ..HostDiscoverEnv::default()
+    };
+    let found = discover_host_provider_configs_with_env(home, &env);
+    assert_eq!(found.len(), 2);
+    assert_no_secrets_leaked(
+        &found,
+        &[
+            "sk-ant-legacy-null-1111",
+            "sk-oai-old-null-2222",
+            "sk-oai-active-3333",
+            "sk-xai-disabled-4444",
+        ],
+    );
+
+    let ant = found
+        .iter()
+        .find(|i| i.preview.id == "opencode-cred:anthropic")
+        .unwrap();
+    assert_eq!(ant.preview.harness, "opencode");
+    assert_eq!(ant.provider, Some(Provider::Anthropic));
+    assert_eq!(ant.api_key.as_ref().unwrap().expose(), "sk-ant-legacy-null-1111");
+
+    // Active row takes precedence over active IS NULL row for the same integration_id.
+    let oai = found
+        .iter()
+        .find(|i| i.preview.id == "opencode-cred:openai")
+        .unwrap();
+    assert_eq!(oai.api_key.as_ref().unwrap().expose(), "sk-oai-active-3333");
 }

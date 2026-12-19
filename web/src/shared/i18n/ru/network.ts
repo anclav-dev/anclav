@@ -123,7 +123,7 @@ export const ruNetwork: Record<string, string> = {
   'No WireGuard configuration selected yet.': 'Конфигурация WireGuard ещё не выбрана.',
   'Opens a local SOCKS5 tunnel over ssh -N -D using this server.': 'Открывает локальный SOCKS5-туннель через ssh -N -D на этом сервере.',
   'Loading servers…': 'Загружаю серверы…',
-  'Add a server in Settings → Servers first.': 'Сначала добавьте сервер в Настройки → Серверы.',
+  'Add a server in Settings → Integrations → Remote servers first.': 'Сначала добавьте сервер в Настройки → Интеграции → Удалённые серверы.',
   'Local Tor SOCKS5 port': 'Локальный порт Tor SOCKS5',
   'Port must be between 1 and 65535.': 'Порт должен быть от 1 до 65535.',
   'Tor adds latency and some proxy providers block Tor exit nodes.': 'Tor увеличивает задержку, а часть прокси-провайдеров блокирует выходные узлы Tor.',
@@ -343,4 +343,7 @@ export const ruNetwork: Record<string, string> = {
   'Local proxies cannot be auto-detected here. {action}': 'Локальные прокси здесь не определяются автоматически. {action}',
   '{reason}. {action}': '{reason}. {action}',
   'Add proxy': 'Добавить прокси',
+
+  // Proxy library pagination.
+  'Proxy pages': 'Страницы прокси',
 }

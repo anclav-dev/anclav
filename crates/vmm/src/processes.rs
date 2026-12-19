@@ -95,14 +95,17 @@ impl Watchers {
     /// Adds a watcher; the first one has the agent start sampling, and one
     /// that shows another view has it read that view's numbers too.
     fn add(&self, slot: Arc<Slot>, details: Vec<ProcessDetail>, link: &AgentLink) -> u64 {
-        let mut all = self.all();
-        let before = all.ask();
-        all.last_id += 1;
-        let id = all.last_id;
-        all.feeds.push(Feed { id, slot, details });
-        let now = all.ask();
-        if now != before {
-            link.tell(&now);
+        let (id, tell) = {
+            let mut all = self.all();
+            let before = all.ask();
+            all.last_id += 1;
+            let id = all.last_id;
+            all.feeds.push(Feed { id, slot, details });
+            let now = all.ask();
+            (id, (now != before).then_some(now))
+        };
+        if let Some(msg) = tell {
+            link.tell(&msg);
         }
         id
     }
@@ -110,12 +113,15 @@ impl Watchers {
     /// Removes a watcher; without any left the agent stops sampling, and a
     /// view no watcher shows any more is no longer read.
     fn remove(&self, id: u64, link: &AgentLink) {
-        let mut all = self.all();
-        let before = all.ask();
-        all.feeds.retain(|f| f.id != id);
-        let now = all.ask();
-        if now != before {
-            link.tell(&now);
+        let tell = {
+            let mut all = self.all();
+            let before = all.ask();
+            all.feeds.retain(|f| f.id != id);
+            let now = all.ask();
+            (now != before).then_some(now)
+        };
+        if let Some(msg) = tell {
+            link.tell(&msg);
         }
     }
 

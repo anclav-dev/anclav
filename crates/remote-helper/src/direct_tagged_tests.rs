@@ -164,3 +164,98 @@ fn a_marker_counts_only_as_the_whole_end_of_a_line() {
     assert!(!is_tagged(b"ssh-ed25519 AAAA x# anclav-direct-key:work", marker));
     assert!(!is_tagged(b"# anclav-direct-key:work then more", marker));
 }
+
+fn unescape_openssh_command_option(line: &str) -> String {
+    let rest = line.strip_prefix("command=\"").unwrap();
+    let mut out = String::new();
+    let mut chars = rest.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\\' && chars.peek() == Some(&'"') {
+            out.push(chars.next().unwrap());
+        } else if ch == '"' {
+            return out;
+        } else {
+            out.push(ch);
+        }
+    }
+    unreachable!("unterminated command option: {line}");
+}
+
+#[test]
+fn wrapped_authorized_key_executes_direct_ssh_wrap_and_falls_back_cleanly() {
+    use std::process::Command;
+
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let exe_dir = dir.path().join("bin dir");
+    let sock_dir = dir.path().join("run dir");
+    fs::create_dir_all(&home).unwrap();
+    fs::create_dir_all(&exe_dir).unwrap();
+    fs::create_dir_all(&sock_dir).unwrap();
+
+    let fake_exe = exe_dir.join("anclav-remote");
+    let sock = sock_dir.join("session.sock");
+    fs::write(
+        &fake_exe,
+        "#!/bin/sh\nprintf 'WRAP:%s|%s|%s|%s' \"$1\" \"$2\" \"$3\" \"$SSH_ORIGINAL_COMMAND\"\n",
+    )
+    .unwrap();
+    fs::set_permissions(&fake_exe, fs::Permissions::from_mode(0o755)).unwrap();
+
+    // Upgrading an existing unwrapped key replaces only the tagged line.
+    install_authorized_key(&home, "p1", KEY).unwrap();
+    install_authorized_key_wrapped(&home, "p1", KEY, &fake_exe, &sock).unwrap();
+    let first_ino = fs::metadata(keys_file(&home)).unwrap().ino();
+    install_authorized_key_wrapped(&home, "p1", KEY, &fake_exe, &sock).unwrap();
+    assert_eq!(first_ino, fs::metadata(keys_file(&home)).unwrap().ino());
+
+    let content = fs::read_to_string(keys_file(&home)).unwrap();
+    let line = content.trim_end_matches('\n');
+    assert!(line.starts_with("command=\""), "{line}");
+    assert!(line.ends_with(&format!("{KEY} # anclav-direct-key:p1")), "{line}");
+    let shell_cmd = unescape_openssh_command_option(line);
+
+    // 1. When anclav-remote is present, executes direct-ssh-wrap with single-quoted paths with spaces.
+    let out = Command::new("/bin/sh")
+        .arg("-c")
+        .arg(&shell_cmd)
+        .env("SSH_ORIGINAL_COMMAND", "opencode serve --service")
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        format!(
+            "WRAP:direct-ssh-wrap|--socket|{}|opencode serve --service",
+            sock.display()
+        )
+    );
+
+    // 2. When anclav-remote is removed, falls back cleanly to SSH_ORIGINAL_COMMAND.
+    fs::remove_file(&fake_exe).unwrap();
+    let fb = Command::new("/bin/sh")
+        .arg("-c")
+        .arg(&shell_cmd)
+        .env("SSH_ORIGINAL_COMMAND", "printf 'FALLBACK:%s' ok")
+        .output()
+        .unwrap();
+    assert!(
+        fb.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&fb.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&fb.stdout), "FALLBACK:ok");
+
+    // 3. Rejects control chars / newlines / quotes in paths.
+    assert!(install_authorized_key_wrapped(&home, "p1", KEY, Path::new("/tmp/a\nb"), &sock).is_err());
+    assert!(install_authorized_key_wrapped(&home, "p1", KEY, &fake_exe, Path::new("/tmp/a\0b")).is_err());
+    assert!(install_authorized_key_wrapped(&home, "p1", KEY, Path::new("/tmp/a'b"), &sock).is_err());
+
+    // 4. forget_authorized_key strips the wrapped line cleanly.
+    forget_authorized_key(&home, "p1");
+    assert_eq!(fs::read_to_string(keys_file(&home)).unwrap(), "");
+}

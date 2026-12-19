@@ -80,6 +80,14 @@ pub struct VmStatus {
     /// nothing used it for this many milliseconds; until it runs again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub browser_unused_ms: Option<u64>,
+    /// Counter bumped whenever open computer-tool asks change in VMM memory
+    /// (ADR 0038); fetched via [`crate::ControlRequest::ToolAsks`] when this moves.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub tool_asks_seq: u32,
+    /// Counter bumped whenever completed/denied tool runs are queued in VMM memory
+    /// (ADR 0038); drained via [`crate::ControlRequest::DrainToolRuns`] when this moves.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub tool_runs_seq: u32,
 }
 
 #[expect(

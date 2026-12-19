@@ -25,7 +25,8 @@ function CollapsiblePanel({
     <CollapsiblePrimitive.Panel
       className={cn(
         "overflow-hidden",
-        animate && "animate-section-in motion-reduce:animate-none",
+        animate &&
+          "h-(--collapsible-panel-height) transition-[height,opacity] duration-popup ease-out data-starting-style:h-0 data-starting-style:opacity-0 data-ending-style:h-0 data-ending-style:opacity-0 data-ending-style:duration-hover",
         className,
       )}
       data-slot="collapsible-panel"

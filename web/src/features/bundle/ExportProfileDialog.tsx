@@ -7,7 +7,7 @@ import { DownloadIcon } from 'lucide-react'
 import { api, errorMessage, type BundleExportInfo, type ProfileSummary } from '~/shared/api'
 import { t } from '~/shared/i18n'
 
-import { Button } from '~/shared/ui/button'
+import { Button, InlineButton } from '~/shared/ui/button'
 import { AccountsCopyCheckbox } from '~/shared/ui/accounts-copy-checkbox'
 import { Checkbox } from '~/shared/ui/checkbox'
 import {
@@ -33,18 +33,33 @@ import { sizeText } from '~/shared/format'
 const MIN_PASSPHRASE_LEN = 8
 const REVEAL_TOAST_MS = 8000
 
-function useBundleExportInfo(open: boolean, profileId: string): BundleExportInfo | null {
-  const [loaded, setLoaded] = useState<{ id: string; info: BundleExportInfo } | null>(null)
+function useBundleExportInfo(open: boolean, profileId: string): {
+  info: BundleExportInfo | null
+  error: string | null
+  retry: () => void
+} {
+  const [seq, setSeq] = useState(0)
+  const [loaded, setLoaded] = useState<{
+    key: string
+    info: BundleExportInfo | null
+    error: string | null
+  } | null>(null)
+  const key = `${seq}:${profileId}`
   useEffect(() => {
     if (!open) return
     let active = true
     api.profileBundleInfo(profileId).then(
-      info => { if (active) setLoaded({ id: profileId, info }) },
-      () => { if (active) setLoaded(null) },
+      info => { if (active) setLoaded({ key, info, error: null }) },
+      (e: unknown) => { if (active) setLoaded({ key, info: null, error: errorMessage(e) }) },
     )
     return () => { active = false }
-  }, [open, profileId])
-  return open && loaded?.id === profileId ? loaded.info : null
+  }, [open, profileId, key])
+  const current = open && loaded?.key === key ? loaded : null
+  return {
+    info: current?.info ?? null,
+    error: current?.error ?? null,
+    retry: () => setSeq(n => n + 1),
+  }
 }
 
 function useMountedRef() {
@@ -74,7 +89,7 @@ export function ExportProfileDialog({ open, profile, onOpenChange }: {
   onOpenChange: (open: boolean) => void
 }) {
   const mountedRef = useMountedRef()
-  const info = useBundleExportInfo(open, profile.id)
+  const { info, error: infoError, retry: retryInfo } = useBundleExportInfo(open, profile.id)
   const [includeSecrets, setIncludeSecrets] = useState(true)
   const [includeDisk, setIncludeDisk] = useState(false)
   const [passphrase, setPassphrase] = useState('')
@@ -154,15 +169,10 @@ export function ExportProfileDialog({ open, profile, onOpenChange }: {
           <div className="flex flex-col gap-4">
             <ExportSummary />
             <ExportOptions
-              info={info}
-              stopped={stopped}
-              encrypted={encrypted}
-              isLocal={info?.isLocal ?? profile.location === 'local'}
-              diskAllowed={diskAllowed}
-              includeSecrets={includeSecrets}
-              includeDisk={effectiveIncludeDisk}
-              onSecretsChange={setIncludeSecrets}
-              onDiskChange={setIncludeDisk}
+              info={info} infoError={infoError} stopped={stopped} encrypted={encrypted}
+              isLocal={info?.isLocal ?? profile.location === 'local'} diskAllowed={diskAllowed} disabled={busy}
+              includeSecrets={includeSecrets} includeDisk={effectiveIncludeDisk}
+              onSecretsChange={setIncludeSecrets} onDiskChange={setIncludeDisk} onRetryInfo={retryInfo}
             />
             {effectiveIncludeDisk ? (
               <AccountsCopyCheckbox checked disabled note={t('The machine\'s disk holds every account, also those a copy does not take: those go at its first start.')} onChange={() => {}} />
@@ -212,19 +222,26 @@ function ExportSummary() {
   )
 }
 
-function ExportOptions({ info, stopped, encrypted, isLocal, diskAllowed, includeSecrets, includeDisk, onSecretsChange, onDiskChange }: {
+function ExportOptions({
+  info, infoError, stopped, encrypted, isLocal, diskAllowed, disabled, includeSecrets, includeDisk,
+  onSecretsChange, onDiskChange, onRetryInfo,
+}: {
   info: BundleExportInfo | null
+  infoError: string | null
   stopped: boolean
   encrypted: boolean
   isLocal: boolean
   diskAllowed: boolean
+  disabled: boolean
   includeSecrets: boolean
   includeDisk: boolean
   onSecretsChange: (v: boolean) => void
   onDiskChange: (v: boolean) => void
+  onRetryInfo: () => void
 }) {
   const secretsId = useId()
   const diskId = useId()
+  const diskDisabled = disabled || !diskAllowed
   const diskNote = !isLocal
     ? t('Only available for profiles on this computer.')
     : encrypted
@@ -239,8 +256,12 @@ function ExportOptions({ info, stopped, encrypted, isLocal, diskAllowed, include
 
   return (
     <div className="flex flex-col gap-3">
-      <label htmlFor={secretsId} className="flex cursor-pointer items-start gap-2.5">
-        <Checkbox id={secretsId} checked={includeSecrets} onCheckedChange={v => onSecretsChange(v === true)} className="mt-0.5" />
+      <label
+        htmlFor={secretsId}
+        className="flex cursor-pointer items-start gap-2.5 aria-disabled:cursor-not-allowed aria-disabled:opacity-64"
+        aria-disabled={disabled || undefined}
+      >
+        <Checkbox id={secretsId} checked={includeSecrets} disabled={disabled} onCheckedChange={v => onSecretsChange(v === true)} className="mt-0.5" />
         <span className="flex min-w-0 flex-col gap-0.5">
           <span className="text-sm font-medium text-foreground">{t('Include saved credentials and proxy auth')}</span>
           <span className="text-2xs text-muted-foreground">
@@ -248,13 +269,27 @@ function ExportOptions({ info, stopped, encrypted, isLocal, diskAllowed, include
           </span>
         </span>
       </label>
-      <label htmlFor={diskId} className="flex cursor-pointer items-start gap-2.5 aria-disabled:cursor-not-allowed aria-disabled:opacity-64" aria-disabled={!diskAllowed || undefined}>
-        <Checkbox id={diskId} checked={includeDisk} disabled={!diskAllowed} onCheckedChange={v => onDiskChange(v === true)} className="mt-0.5" />
-        <span className="flex min-w-0 flex-col gap-0.5">
-          <span className="text-sm font-medium text-foreground">{t('Include machine disk and browser data')}</span>
-          {diskNote === null ? <Skeleton className="h-3 w-48" /> : <span className="text-2xs text-muted-foreground">{diskNote}</span>}
-        </span>
-      </label>
+      <div className="flex flex-col gap-1">
+        <label htmlFor={diskId} className="flex cursor-pointer items-start gap-2.5 aria-disabled:cursor-not-allowed aria-disabled:opacity-64" aria-disabled={diskDisabled || undefined}>
+          <Checkbox id={diskId} checked={includeDisk} disabled={diskDisabled} onCheckedChange={v => onDiskChange(v === true)} className="mt-0.5" />
+          <span className="flex min-w-0 flex-col gap-0.5">
+            <span className="text-sm font-medium text-foreground">{t('Include machine disk and browser data')}</span>
+            {!infoError ? (
+              diskNote === null ? (
+                <Skeleton className="h-3 w-48" />
+              ) : (
+                <span className="text-2xs text-muted-foreground">{diskNote}</span>
+              )
+            ) : null}
+          </span>
+        </label>
+        {infoError ? (
+          <span role="alert" className="flex flex-wrap items-center gap-x-2 ps-6.5 text-2xs text-destructive-foreground">
+            <VisibleText text={infoError} />
+            <InlineButton tone="muted" disabled={disabled} onClick={onRetryInfo}>{t('Retry')}</InlineButton>
+          </span>
+        ) : null}
+      </div>
     </div>
   )
 }

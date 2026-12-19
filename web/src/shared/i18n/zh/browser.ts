@@ -252,7 +252,6 @@ export const zhBrowser: Record<string, string> = {
   'Copy export': '复制导出内容',
   '{n} cookies copied (clears in 60s)': '已复制 {n} 条 Cookie（60 秒后清除）',
   'Save to file…': '保存到文件…',
-  'Format': '格式',
   'Session bundle (cookies + browser & device)': '会话包（Cookie + 浏览器与设备）',
   'Include browser & device data': '包含浏览器与设备数据',
   'No cookies stored in this browser yet.': '此浏览器尚未保存任何 Cookie。',
@@ -290,4 +289,8 @@ export const zhBrowser: Record<string, string> = {
   'Hide browser (keeps running)': '隐藏浏览器（保持后台运行）',
   'Return the browser to the app': '将浏览器放回应用',
   'It keeps running, with the same tabs': '它会继续运行，标签页不变',
+  'Browser setup required on this VPS': '此 VPS 需要配置浏览器',
+  'Installs the isolated browser and its components on this VPS.': '将在此 VPS 上安装隔离浏览器及其组件。',
+  'Installing browser…': '正在安装浏览器…',
+  'Enter your sudo password in Terminal to finish installing the browser.': '请在终端中输入 sudo 密码以完成浏览器安装。',
 }

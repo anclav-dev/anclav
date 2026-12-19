@@ -207,6 +207,7 @@ mod tests {
     #[test]
     fn a_queries_get_a_stable_fake_address_per_name() {
         let mut fake = FakeIps::default();
+        crate::fixtures_out::save("dns-query-a.bin", &query(7, "Example.COM", TYPE_A));
         let a = ask(&query(7, "Example.COM", TYPE_A), &mut fake).unwrap();
         assert_eq!(&a.reply[0..2], &7u16.to_be_bytes());
         assert_eq!((rcode(&a.reply), ancount(&a.reply)), (RCODE_OK, 1));

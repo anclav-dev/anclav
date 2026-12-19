@@ -36,6 +36,7 @@ export const koTabs: Record<string, string> = {
   'anclav is open source. A GitHub star helps other developers find it.':
     'anclav는 오픈소스입니다. GitHub 스타가 다른 개발자들이 프로젝트를 찾는 데 도움이 됩니다.',
   'Star on GitHub': 'GitHub 스타 누르기',
+  "Don't show again": '다시 표시하지 않기',
   'Internet exit': '인터넷 출구',
   'Open network settings': '네트워크 설정 열기',
   'Open system settings': '시스템 설정 열기',

@@ -43,16 +43,16 @@ describe('Profile settings navigation (D1)', () => {
     assert.ok(!container.querySelector('[data-profile-settings-tabs]'), 'the old strip of tabs is gone')
 
     assert.deepEqual(items().map(el => el.getAttribute('data-profile-settings-nav-item')),
-      ['network', 'system', 'ports', 'providers', 'browser', 'vault', 'modules'])
+      ['network', 'system', 'ports', 'host-build', 'providers', 'browser', 'vault', 'modules'])
     const icons = items().map(el => [...(el.querySelector('svg')?.classList ?? [])].find(c => c.startsWith('lucide-')))
-    assert.deepEqual(icons, ['lucide-route', 'lucide-gauge', 'lucide-cable', 'lucide-bot', 'lucide-compass',
+    assert.deepEqual(icons, ['lucide-route', 'lucide-gauge', 'lucide-cable', 'lucide-hammer', 'lucide-bot', 'lucide-compass',
       'lucide-key-round', 'lucide-blocks'], 'each section keeps the icon it has elsewhere in the app')
     for (const el of items()) {
       assert.ok(el.querySelector('svg')?.classList.contains('size-3.5'), 'icons the size of the Explorer tree\'s')
       assert.equal(el.querySelectorAll('span').length, 1, 'nothing on the right of a row: no number, no state')
     }
     assert.deepEqual(items().map(el => el.textContent),
-      ['Network', 'System', 'Ports', 'AI Agents', 'Browser', 'Vault', 'Modules'])
+      ['Network', 'System', 'Ports', 'Computer bridge', 'AI Agents', 'Browser', 'Vault', 'Modules'])
     assert.equal(items().filter(el => el.getAttribute('aria-current') === 'page').map(el => el.textContent).join(), 'Network')
 
     await userClick(within(nav).getByRole('button', { name: 'Vault' }))

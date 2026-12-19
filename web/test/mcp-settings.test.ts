@@ -28,6 +28,7 @@ function makeSettings(mcpEnabled: boolean, mcpCliPath = '/Applications/anclav.ap
     idle: { stop: true, stopMinutes: 30, giveBackMemory: true, browserSleep: true, browserSleepMinutes: 10, tabDiscard: true, tabDiscardMinutes: 15, batteryShorterIdle: true, batteryStopMinutes: 10, lowBatteryStopPercent: 0 },
     updateHarnesses: true,
     menuBarIcon: true,
+    toolAskAlert: 'notify',
     ssh: { writeConfig: false, configPath: '~/.ssh/config', includeLine: 'Include ~/.anclav/ssh_config' },
     mcpEnabled,
     mcpCliPath,

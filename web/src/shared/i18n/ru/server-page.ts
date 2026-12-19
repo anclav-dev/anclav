@@ -92,4 +92,14 @@ export const ruServerPage: Record<string, string> = {
     'Выключение swap прервалось до того, как его файлы были стёрты: то, что было в памяти, ещё лежит на диске сервера.',
   'Finish wiping':
     'Дочистить',
+
+  // Remote connection progress stages.
+  'Connecting over SSH…': 'Подключение по SSH…',
+  'Connecting over SSH': 'Подключение по SSH',
+  'Checking server part…': 'Проверка серверной части…',
+  'Loading profile state…': 'Загрузка состояния профиля…',
+  'Loading profile state': 'Загрузка состояния профиля',
+  'Starting environment…': 'Запуск окружения…',
+  'Forwarding local channels…': 'Проброс локальных каналов…',
+  'Connecting to remote server…': 'Подключение к удалённому серверу…',
 }

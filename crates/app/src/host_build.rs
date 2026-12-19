@@ -158,7 +158,7 @@ impl<'a, P: ProfileStore, T: HostBuildTrustStore, R: HostBuildRunner> HostBuildS
         }
     }
 
-    /// Runs an offline sandboxed host build for a local profile's synced project.
+    /// Runs an offline sandboxed host build for a profile's synced project.
     pub fn run(
         &self,
         profile_id: &ProfileId,
@@ -166,7 +166,7 @@ impl<'a, P: ProfileStore, T: HostBuildTrustStore, R: HostBuildRunner> HostBuildS
         program: HostBuildProgram,
         args: Vec<String>,
     ) -> Result<HostBuildOutcome, AppError> {
-        let (project_name, host_project_dir) = self.resolve_local_project(profile_id, project_name)?;
+        let (project_name, host_project_dir) = self.resolve_project(profile_id, project_name)?;
         // Fail closed if a stored digest on disk is malformed.
         let approved = self
             .trust
@@ -209,7 +209,7 @@ impl<'a, P: ProfileStore, T: HostBuildTrustStore, R: HostBuildRunner> HostBuildS
         if !is_valid_trust_digest(digest) {
             return Err(AppError::InvalidTrustDigest);
         }
-        let (project_name, _) = self.resolve_local_project(profile_id, project_name)?;
+        let (project_name, _) = self.resolve_project(profile_id, project_name)?;
         let clean_scripts: BTreeMap<String, String> = scripts
             .into_iter()
             .filter(|(path, hash)| !path.trim().is_empty() && is_valid_trust_digest(hash))
@@ -250,15 +250,12 @@ impl<'a, P: ProfileStore, T: HostBuildTrustStore, R: HostBuildRunner> HostBuildS
             .step("revoke profile host build trust approvals")
     }
 
-    fn resolve_local_project(
+    fn resolve_project(
         &self,
         profile_id: &ProfileId,
         project_name: &str,
     ) -> Result<(ProjectName, PathBuf), AppError> {
         let profile = load(self.profiles, profile_id)?;
-        if !profile.location.is_local() {
-            return Err(AppError::OnServer(profile_id.clone()));
-        }
         let project = profile
             .projects
             .iter()

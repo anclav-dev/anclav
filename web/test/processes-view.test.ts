@@ -27,7 +27,8 @@ describe('processes section', () => {
     assert.ok(screen.getByText('of 4 cores'))
     // The shared chart of the last 5 minutes, drawn from the first sample on.
     const chart = screen.getByRole('img', { name: 'Processor over the last 5 minutes' })
-    assert.ok(chart.querySelectorAll('rect').length >= 2)
+    assert.ok(chart.querySelector('[data-chart-line]'))
+    assert.ok(chart.querySelector('[data-chart-area]'))
     assert.ok(within(rowOf(1) as HTMLElement).getByLabelText('Keeps the machine running'))
     assert.ok(within(rowOf(1) as HTMLElement).queryByRole('button', { name: 'End process' }) === null)
 

@@ -20,6 +20,9 @@ pub enum Markers {
 
 /// Account names any machine may have (as `scripts/leak_markers.py` lists them).
 const GENERIC_USERS: [&str; 5] = ["admin", "root", "build", "user", "runner"];
+/// Host names any machine may have (as `scripts/leak_markers.py` lists them; the
+/// app itself uses `"workstation"` as the redacted guest/sandbox host name).
+const GENERIC_HOSTS: [&str; 2] = ["workstation", "localhost"];
 
 /// (label, value): who and where the host is, and the project's own name
 /// (ENGINEERING.md, «Privacy»). Labels are printed, values never.
@@ -49,7 +52,7 @@ fn host_markers(kind: Markers) -> Vec<(&'static str, String)> {
         && let Ok(out) = Command::new("hostname").arg("-s").output()
     {
         let h = String::from_utf8_lossy(&out.stdout).trim().to_owned();
-        if h.len() >= 3 {
+        if h.len() >= 3 && !GENERIC_HOSTS.iter().any(|g| h.eq_ignore_ascii_case(g)) {
             m.push(("the host name", h));
         }
     }

@@ -352,6 +352,7 @@ fn network_reports_entry_hop_on_down_probe_and_rejects_wireguard_exit_with_entry
         dns: Ipv4Addr::new(10, 0, 2, 3),
         log: log.path().join("net.log"),
         log_keep_days: 7,
+        log_rotate_bytes: anclav_net::ROTATE_AT,
         blocked: vec![],
         local: anclav_net::LocalRoutes::default(),
         echo: None,

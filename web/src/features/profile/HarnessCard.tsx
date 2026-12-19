@@ -8,8 +8,8 @@ import { useState } from 'react'
 import { EyeOffIcon, PackageIcon, RouteIcon, ShieldIcon } from 'lucide-react'
 
 import {
-  api, type BrowserCap, type HarnessAccountsView, type HarnessRow, type HarnessesView, type InstallProgress,
-  type PermissionMode, type PresetView, type ProfileDetail,
+  api, type BrowserCap, type DiscoveredHostConfig, type HarnessAccountsView, type HarnessRow, type HarnessesView,
+  type InstallProgress, type PermissionMode, type PresetView, type ProfileDetail,
 } from '~/shared/api'
 import { t } from '~/shared/i18n'
 import { cn } from '~/shared/lib/cn'
@@ -33,13 +33,14 @@ import { HarnessUpdateCheck } from './HarnessUpdateCheck'
 import { ProviderKeysPanel } from './ProviderKeysPanel'
 import type { Work } from './providers-work'
 import {
-  installLine, keysOf, toolAction, toolStatusBadge, toolSubtitle, toolTone, versionLine, type ToolRow,
+  extraCredentialVars, extraEndpoints, installLine, keysOf, toolAction, toolStatusBadge, toolSubtitle, toolTone,
+  versionLine, type ToolRow,
 } from './tool-rows'
 import { Hint } from '~/shared/ui/hint'
 
 export function HarnessCard({
   row, view, work, profileId, browserCap, accounts, onAccounts, onRetryAccounts, onSignIn, onNetwork, onSessions,
-  onProfileChange, onRestart, closed,
+  onProfileChange, onRestart, detectedHostConfigs = [], closed,
 }: {
   row: ToolRow
   view: HarnessesView
@@ -55,6 +56,8 @@ export function HarnessCard({
   onSessions?: () => void
   onProfileChange?: (p: ProfileDetail) => void
   onRestart?: () => void
+  /** Unimported local host configs silently discovered for this harness. */
+  detectedHostConfigs?: readonly DiscoveredHostConfig[]
   /** A host it needs that the exit did not let through at the last check. */
   closed?: string
 }) {
@@ -67,9 +70,11 @@ export function HarnessCard({
   const isQueuedInstall = work.queued?.some(q => q.id === h.id && q.action === 'install') ?? false
   const isQueuedRemove = work.queued?.some(q => q.id === h.id && q.action === 'remove') ?? false
   const isQueued = isQueuedInstall || isQueuedRemove
-  const statusBadge = toolStatusBadge(h, view.providers, accounts)
+  const statusBadge = toolStatusBadge(h, view.providers, accounts, view)
   const providerKeys = keysOf(h, view.providers)
-  const subtitle = toolSubtitle(row, view.providers, accounts)
+  const extraVars = extraCredentialVars(h, view)
+  const extraEps = extraEndpoints(h, view)
+  const subtitle = toolSubtitle(row, view.providers, accounts, view)
 
   const summary = installing ? <InstallLine progress={installing} />
     : closed ? <ClosedLine host={closed} onNetwork={onNetwork} />
@@ -79,8 +84,8 @@ export function HarnessCard({
     <FoldRow
       open={open}
       onOpenChange={setOpen}
-      tone={closed ? 'attention' : toolTone(row, view.providers, accounts)}
-      toneHint={(closed ? 'attention' : toolTone(row, view.providers, accounts)) === 'ok' ? t('Ready to work')
+      tone={closed ? 'attention' : toolTone(row, view.providers, accounts, view)}
+      toneHint={(closed ? 'attention' : toolTone(row, view.providers, accounts, view)) === 'ok' ? t('Ready to work')
         : t('Needs a key, a sign-in or an update, or the exit blocks its sites')}
       title={row.title}
       badge={h.installed ? (
@@ -111,8 +116,16 @@ export function HarnessCard({
             onAccounts={onAccounts} onRetryAccounts={onRetryAccounts} onSignIn={onSignIn}
             onProfileChange={onProfileChange} onRestart={onRestart} onSessions={onSessions} />
         ) : null}
-        {h.installed && !h.signsIn ? (
-          <ProviderKeysPanel harnessId={h.id} providers={providerKeys} work={work} />
+        {h.installed && (!h.signsIn || extraVars.length > 0 || detectedHostConfigs.length > 0) ? (
+          <ProviderKeysPanel
+            harnessId={h.id}
+            profileId={profileId}
+            providers={h.signsIn ? [] : providerKeys}
+            extraVars={extraVars}
+            extraEndpoints={h.signsIn ? [] : extraEps}
+            detectedHostConfigs={detectedHostConfigs}
+            work={work}
+          />
         ) : null}
         {h.id === 'claude-code' && h.installed && !h.signsIn ? (
           <ClaudeEndpoint view={view} work={work} profileId={profileId} />

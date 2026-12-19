@@ -3,7 +3,6 @@ export const koProcesses: Record<string, string> = {
   'Processes': '프로세스',
   'Processor': '프로세서',
   '{n} %': '{n}%',
-  'of {n} core|of {n} cores': '/ {n}코어',
   'of {total}': '/ {total}',
   'Search processes': '프로세스 검색',
   'Loading processes': '프로세스 불러오는 중',
@@ -83,4 +82,10 @@ export const koProcesses: Record<string, string> = {
   'The server\'s kernel is too old to count network use per process.': '서버 커널이 너무 오래되어 프로세스별 네트워크 사용량을 셀 수 없습니다.',
   'Move left': '왼쪽으로 이동',
   'Move right': '오른쪽으로 이동',
+
+  // Quit confirmation dialog.
+  'Quit anclav?': 'anclav를 종료할까요?',
+  '{n} local machine is running. Leaving anclav keeps it running in the background, or you can stop it now. Open terminals and browser views will close.|{n} local machines are running. Leaving anclav keeps them running in the background, or you can stop them now. Open terminals and browser views will close.': '로컬 머신 {n}대가 실행 중입니다. anclav를 종료해도 백그라운드에서 계속 실행되거나, 지금 중지할 수 있습니다. 열려 있는 터미널과 브라우저 창은 닫힙니다.',
+  'Open terminals and browser views will close. Remote machines stay running on their servers.': '열려 있는 터미널과 브라우저 창은 닫힙니다. 원격 머신은 해당 서버에서 계속 실행됩니다.',
+  'Open terminals and browser views will close.': '열려 있는 터미널과 브라우저 창은 닫힙니다.',
 }

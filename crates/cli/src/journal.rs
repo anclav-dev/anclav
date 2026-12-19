@@ -24,6 +24,7 @@ pub struct JournalArgs {
 
 pub fn run(ctx: &Ctx, a: &JournalArgs) -> Result<()> {
     let id = ProfileId::try_from(a.id.as_str())?;
+    ctx.prepare_secrets_for_profile_id(&id);
     let svc = ctx.journal();
     if let Some(s) = &a.set {
         let settings = match s.as_str() {

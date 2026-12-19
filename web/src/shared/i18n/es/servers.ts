@@ -112,8 +112,8 @@ export const esServers: Record<string, string> = {
     'Identidad de CPU personalizada no disponible (requiere arm64 Linux 6.15+).',
   '«{name}» has a newer server part ({installed}) than this app ({app}): update anclav.':
     '«{name}» tiene una parte de servidor más nueva ({installed}) que esta app ({app}): actualiza anclav.',
-  '«{name}» has the server part {installed}, this app carries {app}: update the server part in Settings → Servers, then start the machine.':
-    '«{name}» tiene la parte de servidor {installed} y esta app trae {app}: actualiza la parte de servidor en Ajustes → Servidores y luego inicia la máquina.',
+  '«{name}» has the server part {installed}, this app carries {app}: update the server part in Settings → Integrations → Remote servers, then start the machine.':
+    '«{name}» tiene la parte de servidor {installed} y esta app trae {app}: actualiza la parte de servidor en Ajustes → Integraciones → Servidores remotos y luego inicia la máquina.',
   '«{name}» does not support custom CPU identity (requires arm64 Linux 6.15+).':
     '«{name}» no admite identidad de CPU personalizada (requiere arm64 Linux 6.15+).',
   'Install server part': 'Instalar componente del servidor',
@@ -126,7 +126,6 @@ export const esServers: Record<string, string> = {
     'Aún no hay entorno de VM instalado. Completa la configuración o conecta un servidor remoto.',
   'Direct VPS': 'Direct VPS',
   'Direct VPS · 1 profile': 'Direct VPS · 1 perfil',
-  'Server': 'Servidor',
   '1 profile per VPS': '1 perfil por VPS',
   'Server hardware': 'Hardware del servidor',
   'Uses VPS CPU, RAM, and disk directly. MicroVM resource sizing and microVM disk encryption require KVM.':
@@ -301,4 +300,32 @@ export const esServers: Record<string, string> = {
     'Primero confirme que es su servidor: no se le envió nada.',
   '«{name}» did not accept this key.':
     '«{name}» no aceptó esta clave.',
+
+  // Remote server updates and profile badges.
+  'This server has a newer server part ({installed}) than this app ({app}): update anclav.': 'Este servidor tiene una parte de servidor más nueva ({installed}) que esta app ({app}): actualiza anclav.',
+  'This server has the server part {installed}, this app carries {app}: update the server part in Settings → Integrations → Remote servers, then start the machine.': 'Este servidor tiene la parte de servidor {installed} y esta app trae {app}: actualiza la parte de servidor en Ajustes → Integraciones → Servidores remotos y luego inicia la máquina.',
+  'Remote server': 'Servidor remoto',
+  'Remote profile': 'Perfil remoto',
+  'Disk space used on the server hosting this profile': 'Espacio en disco usado en el servidor que aloja este perfil',
+  'Direct VPS · check server to read disk': 'Direct VPS · comprueba el servidor para leer el disco',
+  'Update server': 'Actualizar servidor',
+  'Open servers': 'Abrir servidores',
+  'Updating…': 'Actualizando…',
+  'Check every server for a newer server part': 'Comprobar todos los servidores en busca de un componente de servidor más reciente',
+  'Server part {v} is available.': 'El componente de servidor {v} está disponible.',
+  'Server part updated.': 'Componente de servidor actualizado.',
+  'Server part updated. Restarting machine…': 'Componente de servidor actualizado. Reiniciando máquina…',
+  'Update server part and restart machine?': '¿Actualizar componente de servidor y reiniciar la máquina?',
+  'Update & restart': 'Actualizar y reiniciar',
+  'This updates the server part to {version} and restarts {name} automatically right after.': 'Esto actualiza el componente de servidor a {version} y reinicia {name} automáticamente justo después.',
+  'The running terminal and active task will stop.': 'La terminal en ejecución y la tarea activa se detendrán.',
+  'The running terminal will stop.': 'La terminal en ejecución se detendrá.',
+  'The active task will stop.': 'La tarea activa se detendrá.',
+  'Server part update available ({version})': 'Actualización del componente de servidor disponible ({version})',
+  'Installed: {installed}. Update before restarting this machine.': 'Instalado: {installed}. Actualiza antes de reiniciar esta máquina.',
+  'Update the server part to match this version of anclav.': 'Actualiza el componente de servidor para que coincida con esta versión de anclav.',
+  'Could not reach any server to check for updates.': 'No se pudo conectar con ningún servidor para buscar actualizaciones.',
+  'Checked reachable servers: all up to date ({n} unreachable).': 'Servidores accesibles comprobados: todos actualizados ({n} inaccesibles).',
+  'All servers are up to date.': 'Todos los servidores están actualizados.',
+  '{n} server update available.|{n} server updates available.': '{n} actualización de servidor disponible.|{n} actualizaciones de servidor disponibles.',
 }

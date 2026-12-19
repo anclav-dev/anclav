@@ -6,13 +6,9 @@ use rand::SeedableRng;
 use rand::rngs::StdRng;
 use serde_json::{Value, json};
 
-use super::{DISABLED_MSG, handle_line};
+use super::DISABLED_MSG;
+use super::test_client::call;
 use crate::ctx::Ctx;
-
-pub(super) fn call(ctx: &Ctx, req: &Value) -> Value {
-    let line = serde_json::to_string(req).unwrap();
-    handle_line(ctx, &line).expect("expected JSON-RPC response")
-}
 
 pub(super) fn call_tool(ctx: &Ctx, id: u64, name: &str, arguments: &Value) -> (Value, bool) {
     let resp = call(
@@ -55,63 +51,6 @@ pub(super) fn assert_no_nulls(value: &Value) {
 
 pub(super) fn enable_mcp(ctx: &Ctx) {
     ctx.settings.update(|s| s.mcp_enabled = true).unwrap();
-}
-
-#[test]
-fn initialize_ping_notifications_and_compact_tools_list() {
-    let dir = tempfile::tempdir().unwrap();
-    let ctx = Ctx::for_tests(dir.path());
-
-    let init_25 = call(
-        &ctx,
-        &json!({
-            "jsonrpc": "2.0", "id": 1, "method": "initialize",
-            "params": { "protocolVersion": "2025-03-26" }
-        }),
-    );
-    assert_eq!(init_25["result"]["protocolVersion"], "2025-03-26");
-    assert_eq!(init_25["result"]["serverInfo"]["name"], "anclav");
-    assert!(init_25["result"]["capabilities"]["tools"].is_object());
-
-    let init_24 = call(
-        &ctx,
-        &json!({
-            "jsonrpc": "2.0", "id": 2, "method": "initialize",
-            "params": { "protocolVersion": "2024-11-05" }
-        }),
-    );
-    assert_eq!(init_24["result"]["protocolVersion"], "2024-11-05");
-
-    let init_unknown = call(
-        &ctx,
-        &json!({
-            "jsonrpc": "2.0", "id": 3, "method": "initialize",
-            "params": { "protocolVersion": "2099-01-01" }
-        }),
-    );
-    assert_eq!(init_unknown["result"]["protocolVersion"], "2025-03-26");
-
-    let notif = r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#;
-    assert!(handle_line(&ctx, notif).is_none());
-
-    let ping = call(&ctx, &json!({"jsonrpc": "2.0", "id": 4, "method": "ping"}));
-    assert_eq!(ping["result"], json!({}));
-
-    let list = call(&ctx, &json!({"jsonrpc": "2.0", "id": 5, "method": "tools/list"}));
-    let tools = list["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 7);
-    let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
-    assert_eq!(
-        names,
-        vec![
-            "profiles", "network", "modules", "folders", "servers", "system", "browser"
-        ]
-    );
-    let schema_bytes = serde_json::to_string(&list["result"]).unwrap().len();
-    assert!(
-        schema_bytes < 6000,
-        "tools/list schema must stay compact (< 6000 bytes), got {schema_bytes}"
-    );
 }
 
 #[test]

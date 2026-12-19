@@ -62,6 +62,11 @@ pub(crate) fn sanitize_ssh_error(err: &SshTunnelError) -> String {
 /// Starts an ephemeral host-side `SshTunnel` in a private `0o700` `TempDir`
 /// and wraps its private `SOCKS5` socket as an `anclav_net::Exit::Ssh`.
 pub(crate) fn start_ssh_exit(ssh: &SshExit) -> Result<ActiveExit, SshTunnelError> {
+    if ssh.server.is_some() {
+        return Err(SshTunnelError::InvalidConfig(
+            "SSH exit to a kept server cannot be dialed directly from this host".to_owned(),
+        ));
+    }
     let tmp = tempfile::Builder::new().prefix("anclav-ssh-reach-").tempdir()?;
     fs::set_permissions(tmp.path(), Permissions::from_mode(0o700))?;
     let cfg = SshTunnelConfig {
@@ -325,5 +330,28 @@ mod tests {
             "-----BEGIN OPENSSH PRIVATE KEY-----".into(),
         ));
         assert_eq!(redacted, "SSH tunnel failed to start");
+    }
+
+    #[test]
+    fn start_ssh_exit_refuses_kept_server_exit() {
+        let Exit::Ssh(mut ssh) = sample_ssh_exit(22, None) else {
+            unreachable!();
+        };
+        ssh.server = Some(anclav_domain::ServerId::try_from("0123456789abcdef").unwrap());
+        let Err(err) = start_ssh_exit(&ssh) else {
+            unreachable!();
+        };
+        assert!(
+            matches!(err, SshTunnelError::InvalidConfig(ref msg) if msg.contains("kept server")),
+            "{err:?}"
+        );
+        let reach_err = ThroughExit
+            .reach(
+                &BootEntry::Direct,
+                &Exit::Ssh(ssh),
+                &[("api.anthropic.com".to_owned(), 443)],
+            )
+            .unwrap_err();
+        assert!(reach_err.to_string().contains("kept server"), "{reach_err}");
     }
 }

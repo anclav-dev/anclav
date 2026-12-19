@@ -40,7 +40,7 @@ if [ ! -e /dev/kvm ]; then echo kvm=missing
 elif [ -r /dev/kvm ] && [ -w /dev/kvm ]; then echo kvm=usable
 else echo kvm=denied; fi
 W="$D"; while [ ! -d "$W" ]; do W=$(dirname "$W"); done
-echo "free_kib=$(df -Pk "$W" 2>/dev/null | awk 'NR==2 {print $4}')"
+df -Pk "$W" 2>/dev/null | awk 'NR==2 {printf "total_kib=%s\nused_kib=%s\nfree_kib=%s\n", $2, $3, $4}'
 if command -v systemctl >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1
 then echo systemd_user=yes; else echo systemd_user=no; fi
 if command -v gocryptfs >/dev/null 2>&1 && [ -r /dev/fuse ] && [ -w /dev/fuse ] && (command -v fusermount3 >/dev/null 2>&1 || command -v fusermount >/dev/null 2>&1); then echo gocryptfs=yes; else echo gocryptfs=no; fi
@@ -100,6 +100,12 @@ pub struct ServerFacts {
     pub kvm: Kvm,
     /// Free space in the user's home; `None` when `df` said nothing.
     pub free_bytes: Option<u64>,
+    /// Used space on the filesystem holding the app's data folder; `None` when unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub used_bytes: Option<u64>,
+    /// Total size of the filesystem holding the app's data folder; `None` when unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total_bytes: Option<u64>,
     /// The user's systemd manager answers (machines run as its services).
     pub systemd_user: bool,
     /// `gocryptfs` and `/dev/fuse`, needed by encrypted profiles only.
@@ -229,6 +235,11 @@ impl ServerFacts {
                 _ => Kvm::Missing,
             },
             free_bytes: get("free_kib").parse::<u64>().ok().map(|k| k.saturating_mul(KIB)),
+            used_bytes: get("used_kib").parse::<u64>().ok().map(|k| k.saturating_mul(KIB)),
+            total_bytes: get("total_kib")
+                .parse::<u64>()
+                .ok()
+                .map(|k| k.saturating_mul(KIB)),
             systemd_user: get("systemd_user") == "yes",
             gocryptfs: get("gocryptfs") == "yes",
             linger: get("linger") == "yes",

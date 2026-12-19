@@ -52,6 +52,9 @@ impl SinceBoot {
         status: &RuntimeStatus,
         booted: &MachineState,
     ) -> Self {
+        if profile.is_direct_host() {
+            return Self::default();
+        }
         match status {
             RuntimeStatus::Running {
                 applied_revision,
@@ -74,8 +77,7 @@ impl SinceBoot {
                     .is_some_and(|c| *c != profile.components),
                 fonts: false,
                 browser_override: false,
-                host_build: profile.location.is_local()
-                    && booted.host_build_mode.unwrap_or(HostBuildMode::Off) != profile.host_build_mode,
+                host_build: booted.host_build_mode.unwrap_or(HostBuildMode::Off) != profile.host_build_mode,
                 persona: booted.persona_enabled.unwrap_or(true) != profile.persona_enabled,
                 journal: profile.location.is_local() && booted.journal.unwrap_or_default() != profile.journal,
             },

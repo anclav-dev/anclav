@@ -193,7 +193,7 @@ impl Stack {
             exit: Arc::new(cfg.exit.clone()),
             entry: Arc::new(EntryRuntime::new(&cfg.entry)),
             guard: Guard::for_machine(&cfg.exit, &cfg.entry, cfg.echo.is_some()),
-            log: ConnLog::open_keeping(&cfg.log, cfg.log_keep_days)?,
+            log: ConnLog::with_limit(&cfg.log, cfg.log_rotate_bytes, cfg.log_keep_days)?,
             flows: Flows::default(),
             opened_tx,
             wake,

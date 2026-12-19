@@ -2,7 +2,7 @@
    truncated name, subtle pinned indicator when not hovered, and a trailing
    hover overflow menu (`ProfileActionMenu`) with zero layout shift. */
 import { useRef, useState, type DragEvent, type MouseEvent } from 'react'
-import { MoreHorizontalIcon, PinIcon } from 'lucide-react'
+import { MoreHorizontalIcon, PinIcon, ServerIcon } from 'lucide-react'
 
 import type { ProfileFolder, ProfileSummary } from '~/shared/api'
 import { t } from '~/shared/i18n'
@@ -15,7 +15,7 @@ import { ShortcutHint } from '~/shared/ui/shortcut-hint'
 import { SidebarMenuButton } from '~/shared/ui/sidebar'
 
 import { ProfileActionMenu } from './ProfileRowMenu'
-import { FullText } from '~/shared/ui/hint'
+import { FullText, Hint } from '~/shared/ui/hint'
 
 export type RowDragProps = {
   draggable: boolean
@@ -37,17 +37,7 @@ export type SidebarRowActions = {
   onDeleteFolder: (folder: ProfileFolder) => void
 }
 
-export function SidebarProfileRow({
-  profile,
-  slot,
-  selected,
-  bulkMode = false,
-  bulkSelected = false,
-  dragging = false,
-  actions,
-  onSelect,
-  dragProps,
-}: {
+type SidebarProfileRowProps = {
   profile: ProfileSummary
   slot?: number
   selected: boolean
@@ -57,7 +47,11 @@ export function SidebarProfileRow({
   actions: SidebarRowActions
   onSelect: (profile: ProfileSummary, event: MouseEvent<HTMLButtonElement>) => void
   dragProps?: RowDragProps
-}) {
+}
+
+export function SidebarProfileRow({
+  profile, slot, selected, bulkMode = false, bulkSelected = false, dragging = false, actions, onSelect, dragProps,
+}: SidebarProfileRowProps) {
   const [menuOpen, setMenuOpen] = useState(false)
   const menuBtnRef = useRef<HTMLButtonElement>(null)
   const isPinned = actions.pinned.has(profile.id)
@@ -98,6 +92,13 @@ export function SidebarProfileRow({
             hint={stateHint(profile.state, profile.exitDown, profile.imageOlder, profile)} className="absolute -right-0.5 -bottom-0.5" />
         </span>
         <FullText text={profile.name} className="flex-1" side="right" />
+        {profile.location === 'server' ? (
+          <Hint side="right" text={profile.runtimeMode === 'direct_host' ? t('Direct VPS') : t('Remote server')}>
+            <span data-sidebar-server-mark className="inline-flex shrink-0 items-center text-sidebar-muted-foreground">
+              <ServerIcon aria-hidden className="size-3.5 shrink-0" />
+            </span>
+          </Hint>
+        ) : null}
         {profile.browserWaiting ? <Dot tone="attention" aria-hidden hint={t('A page waits for you in this profile\'s browser')} /> : null}
         {!bulkMode && slot !== undefined ? <ShortcutHint shortcut={`mod+${slot}`} placement="overlay-right" /> : null}
       </SidebarMenuButton>

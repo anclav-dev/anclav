@@ -158,6 +158,8 @@ mod tests {
             memory_given_back: 0,
             reach: MachineReach::Local,
             idle: None,
+            tool_asks_seq: 0,
+            tool_runs_seq: 0,
             ports: vec![
                 PortStatus {
                     guest_port: 3000,

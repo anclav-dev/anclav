@@ -263,6 +263,8 @@ fn list_profiles_exposes_only_minimal_metadata_and_never_secrets_or_host_paths()
         reach: MachineReach::Local,
         ports: vec![],
         idle: None,
+        tool_asks_seq: 0,
+        tool_runs_seq: 0,
     };
     assert_eq!(
         transfer_readiness(BrowserCap::Ready, &ready_status(false)),

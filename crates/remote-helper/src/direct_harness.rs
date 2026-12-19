@@ -1,111 +1,302 @@
-//! Harness installation/cleanup and zero-unsafe `SIGTERM`/`SIGINT` watcher
-//! for the `DirectHost` VPS daemon (`direct_daemon`).
+//! Harness installation/cleanup, `DirectHost` account handling, and zero-unsafe
+//! `SIGTERM`/`SIGINT` watcher for the `DirectHost` VPS daemon (`direct_daemon`).
+
+#[path = "direct_harness_pkg.rs"]
+mod pkg;
 
 use std::fs;
 use std::future::Future as _;
-use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 
+use anclav_domain::{
+    AccountAsk, Digest, Harness, Install, Pack, Packing, PlainName, digest_of_sum, shell_quote_single,
+};
+use anclav_vmm_protocol::ControlResponse;
 use anyhow::{Context, Result};
 
+use crate::direct_session::{DIRECT_SESSION_SOCK_VAR, SESSION_SOCKET};
+use crate::direct_tools::write_if_changed;
+use pkg::{
+    EXEC_MODE, LAUNCH_PREFIX, ensure_package_unpacked, prune_old_versions, verify_command_target,
+    write_inner_launcher,
+};
+
+const SYSTEM_BIN_DIR: &str = "/usr/local/bin";
+const PROC_ROOT: &str = "/proc";
+const WRAP_PREFIX: &str = ".anclav-wrap-";
+const WRAP_TARGET_PREFIX: &str = "# anclav-target: ";
+
+/// Resolves catalog packages to `arch` (`x86_64` vs `aarch64`) so a cross-arch
+/// host managing a Direct VPS always downloads the native binary and verifies
+/// its matching vendor digest. Non-catalog/custom packages pass through unchanged.
+pub(crate) fn resolve_package_for_arch<'a>(pkg: &'a Install, arch: &str) -> (&'a str, Digest, Packing) {
+    if let Some(h) = Harness::from_id(pkg.id.as_str()) {
+        let cat = h.package();
+        if pkg.version.as_str() == cat.version
+            && (pkg.url.as_str() == cat.artifact.url || pkg.url.as_str() == cat.artifact_x86_64.url)
+        {
+            let art = cat.artifact_for(arch);
+            let packing = match art.pack {
+                Pack::File(n) => PlainName::try_from(n.to_owned())
+                    .map_or_else(|_| pkg.packing.clone(), |name| Packing::File { name }),
+                Pack::Zstd(n) => PlainName::try_from(n.to_owned())
+                    .map_or_else(|_| pkg.packing.clone(), |name| Packing::Zstd { name }),
+                Pack::TarGz => Packing::TarGz,
+            };
+            return (art.url, digest_of_sum(art.sum), packing);
+        }
+    }
+    (pkg.url.as_str(), pkg.digest.clone(), pkg.packing.clone())
+}
+
 /// Installs harness packages into `$HOME/.local/share/anclav/harnesses/<id>` and
-/// symlinks their commands into `$HOME/.local/bin`, verifying SHA-256 digests first.
-pub fn run_harness_installs(home: &Path, packages: &[anclav_domain::Install]) -> Result<()> {
+/// symlinks their `direct-exec` wrappers into `$HOME/.local/bin` (and best-effort
+/// `/usr/local/bin` when writable without overwriting real files), verifying vendor digests first.
+pub fn run_harness_installs(home: &Path, run_dir: &Path, packages: &[Install]) -> Result<()> {
+    let self_exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("anclav-remote"));
+    run_harness_installs_in(home, run_dir, Path::new(SYSTEM_BIN_DIR), &self_exe, packages)
+}
+
+pub(crate) fn run_harness_installs_in(
+    home: &Path,
+    run_dir: &Path,
+    system_bin: &Path,
+    self_exe: &Path,
+    packages: &[Install],
+) -> Result<()> {
     let root = home.join(anclav_domain::DIRECT_HARNESS_DIR);
     let bin_dir = home.join(".local/bin");
     fs::create_dir_all(&root)?;
     fs::create_dir_all(&bin_dir)?;
     for pkg in packages {
-        let dest = root.join(pkg.id.as_str()).join(pkg.version.as_str());
-        fs::create_dir_all(&dest)?;
-        let dl = dest.join(".download.part");
-        let status = std::process::Command::new("curl")
-            .args(["-fsSL", "-o"])
-            .arg(&dl)
-            .arg(pkg.url.as_str())
-            .status()
-            .with_context(|| format!("download {}", pkg.id.as_str()))?;
-        if !status.success() {
-            let _ = fs::remove_file(&dl);
-            anyhow::bail!("download {} exited with {status}", pkg.id.as_str());
-        }
-        let (hash_cmd, expected_hex) = match &pkg.digest {
-            anclav_domain::Digest::Sha256(hex) => ("sha256sum", hex.as_str()),
-            anclav_domain::Digest::Sha512(hex) => ("sha512sum", hex.as_str()),
-        };
-        let check = std::process::Command::new("sh")
-            .args([
-                "-c",
-                "s=$($1 \"$2\" | cut -d' ' -f1) && [ \"$s\" = \"$3\" ]",
-                "--",
-            ])
-            .arg(hash_cmd)
-            .arg(&dl)
-            .arg(expected_hex)
-            .status()?;
-        if !check.success() {
-            let _ = fs::remove_file(&dl);
-            anyhow::bail!("digest mismatch for {}", pkg.id.as_str());
-        }
-        match &pkg.packing {
-            anclav_domain::Packing::File { name } => {
-                let target = dest.join(name.as_str());
-                fs::rename(&dl, &target)?;
-                fs::set_permissions(&target, fs::Permissions::from_mode(0o755))?;
-            }
-            anclav_domain::Packing::Zstd { name } => {
-                let target = dest.join(name.as_str());
-                let out = std::process::Command::new("zstd")
-                    .args(["-d", "-f", "-o"])
-                    .arg(&target)
-                    .arg(&dl)
-                    .status()?;
-                let _ = fs::remove_file(&dl);
-                if !out.success() {
-                    anyhow::bail!("decompress {} exited with {out}", pkg.id.as_str());
-                }
-                fs::set_permissions(&target, fs::Permissions::from_mode(0o755))?;
-            }
-            anclav_domain::Packing::TarGz => {
-                let out = std::process::Command::new("tar")
-                    .arg("-xzf")
-                    .arg(&dl)
-                    .arg("-C")
-                    .arg(&dest)
-                    .status()?;
-                let _ = fs::remove_file(&dl);
-                if !out.success() {
-                    anyhow::bail!("unpack {} exited with {out}", pkg.id.as_str());
-                }
-            }
-        }
+        let (url, digest, packing) = resolve_package_for_arch(pkg, std::env::consts::ARCH);
+        let pkg_root = root.join(pkg.id.as_str());
+        let dest = pkg_root.join(pkg.version.as_str());
+        ensure_package_unpacked(&dest, pkg, url, &digest, &packing)?;
         for (cmd_name, inner) in &pkg.commands {
-            let target = dest.join(inner.as_str());
-            let link = bin_dir.join(cmd_name.as_str());
-            let _ = fs::remove_file(&link);
-            let _ = std::os::unix::fs::symlink(&target, &link);
+            let target = verify_command_target(&dest, inner.as_str())?;
+            let exec_target = write_inner_launcher(&dest, cmd_name.as_str(), pkg, &target)?;
+            let wrap = write_harness_wrapper(&dest, cmd_name.as_str(), self_exe, run_dir, &exec_target)?;
+            replace_symlink_atomic(&bin_dir.join(cmd_name.as_str()), &wrap);
+            link_system_bin(system_bin, &root, cmd_name.as_str(), &wrap);
         }
+        prune_old_versions(&pkg_root, pkg.version.as_str());
     }
     Ok(())
 }
 
-/// Removes symlinks in `$HOME/.local/bin` pointing into the uninstalled harness dir.
+/// Writes an executable `direct-exec` wrapper inside `dest` (`<dest>/.anclav-wrap-<cmd>`)
+/// so invoking the harness via non-interactive SSH (e.g. `OpenCode` Desktop) automatically
+/// loads RAM-only session keys from `${ANCLAV_DIRECT_SESSION_SOCK:-<run_dir>/session.sock}`
+/// without touching VPS disk.
+pub(crate) fn write_harness_wrapper(
+    dest: &Path,
+    cmd_name: &str,
+    self_exe: &Path,
+    run_dir: &Path,
+    target: &Path,
+) -> Result<PathBuf> {
+    let wrap = dest.join(format!("{WRAP_PREFIX}{cmd_name}"));
+    let exe_q = shell_quote_single(&self_exe.to_string_lossy()).map_err(|e| anyhow::anyhow!("{e}"))?;
+    let sock_q = shell_quote_single(&run_dir.join(SESSION_SOCKET).to_string_lossy())
+        .map_err(|e| anyhow::anyhow!("{e}"))?;
+    let target_q = shell_quote_single(&target.to_string_lossy()).map_err(|e| anyhow::anyhow!("{e}"))?;
+    let target_json = serde_json::to_string(&target.to_string_lossy())?;
+    let body = format!(
+        "#!/bin/sh\n{WRAP_TARGET_PREFIX}{target_json}\n\
+         _anclav_sock={sock_q}\n\
+         if [ -x {exe_q} ]; then\n  exec {exe_q} direct-exec --socket \"${{{DIRECT_SESSION_SOCK_VAR}:-$_anclav_sock}}\" -- {target_q} \"$@\"\nfi\n\
+         exec {target_q} \"$@\"\n"
+    );
+    write_if_changed(&wrap, body.as_bytes(), EXEC_MODE)
+        .with_context(|| format!("write wrapper {}", wrap.display()))?;
+    Ok(wrap)
+}
+
+/// Upgrades any pre-existing raw harness symlinks under `$HOME/.local/bin` and
+/// `/usr/local/bin` to `direct-exec` wrappers and refreshes existing wrappers to
+/// point at the running `anclav-remote` binary and `<run_dir>/session.sock`.
+pub fn ensure_harness_wrappers(home: &Path, run_dir: &Path) {
+    let self_exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("anclav-remote"));
+    ensure_harness_wrappers_in(home, run_dir, Path::new(SYSTEM_BIN_DIR), &self_exe);
+}
+
+pub(crate) fn ensure_harness_wrappers_in(home: &Path, run_dir: &Path, system_bin: &Path, self_exe: &Path) {
+    let harness_root = home.join(anclav_domain::DIRECT_HARNESS_DIR);
+    let local_bin = home.join(".local/bin");
+    upgrade_wrappers_in(&local_bin, true, system_bin, &harness_root, run_dir, self_exe);
+    upgrade_wrappers_in(system_bin, false, system_bin, &harness_root, run_dir, self_exe);
+}
+
+fn upgrade_wrappers_in(
+    bin_dir: &Path,
+    is_local_bin: bool,
+    system_bin: &Path,
+    harness_root: &Path,
+    run_dir: &Path,
+    self_exe: &Path,
+) {
+    let Ok(entries) = fs::read_dir(bin_dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let link = entry.path();
+        let Some(cmd_name) = entry.file_name().to_str().map(str::to_owned) else {
+            continue;
+        };
+        if cmd_name.starts_with('.') || cmd_name.contains('/') {
+            continue;
+        }
+        if !fs::symlink_metadata(&link).is_ok_and(|m| m.file_type().is_symlink()) {
+            continue;
+        }
+        let Ok(link_target) = fs::read_link(&link) else {
+            continue;
+        };
+        if !link_target.starts_with(harness_root) {
+            continue;
+        }
+        let is_wrap = link_target
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.starts_with(WRAP_PREFIX));
+        let (dest, real_target) = if is_wrap {
+            let Some(t) = parse_wrapper_target(&link_target) else {
+                continue;
+            };
+            let Some(d) = link_target.parent() else {
+                continue;
+            };
+            (d.to_path_buf(), t)
+        } else {
+            let Some(d) = link_target.parent() else {
+                continue;
+            };
+            let existing_launch = d.join(format!("{LAUNCH_PREFIX}{cmd_name}"));
+            let target = if existing_launch.is_file() {
+                existing_launch
+            } else {
+                link_target.clone()
+            };
+            (d.to_path_buf(), target)
+        };
+        if !real_target.starts_with(harness_root) || !real_target.is_file() {
+            continue;
+        }
+        let Ok(wrap) = write_harness_wrapper(&dest, &cmd_name, self_exe, run_dir, &real_target) else {
+            continue;
+        };
+        if is_local_bin {
+            if link_target != wrap {
+                replace_symlink_atomic(&link, &wrap);
+            }
+            link_system_bin(system_bin, harness_root, &cmd_name, &wrap);
+        } else if link_target != wrap {
+            link_system_bin(system_bin, harness_root, &cmd_name, &wrap);
+        }
+    }
+}
+
+fn parse_wrapper_target(wrap_path: &Path) -> Option<PathBuf> {
+    let meta = fs::metadata(wrap_path).ok()?;
+    if !meta.is_file() || meta.len() > 8192 {
+        return None;
+    }
+    let raw = fs::read_to_string(wrap_path).ok()?;
+    let line = raw.lines().find_map(|l| l.strip_prefix(WRAP_TARGET_PREFIX))?;
+    let target: String = serde_json::from_str(line).ok()?;
+    Some(PathBuf::from(target))
+}
+
+fn replace_symlink_atomic(link: &Path, target: &Path) {
+    if let (Some(parent), Some(name)) = (link.parent(), link.file_name().and_then(|n| n.to_str())) {
+        let tmp = parent.join(format!(".{name}.tmp.{}", std::process::id()));
+        let _ = fs::remove_file(&tmp);
+        if std::os::unix::fs::symlink(target, &tmp).is_ok() {
+            if fs::rename(&tmp, link).is_ok() {
+                return;
+            }
+            let _ = fs::remove_file(&tmp);
+        }
+    }
+    let _ = fs::remove_file(link);
+    let _ = std::os::unix::fs::symlink(target, link);
+}
+
+/// Best-effort symlink into `system_bin` (e.g. `/usr/local/bin`) so non-login SSH
+/// callers find installed harnesses without sourcing `~/.profile`. Never overwrites
+/// an existing real file, directory, or foreign symlink pointing outside `harness_root`.
+pub(crate) fn link_system_bin(system_bin: &Path, harness_root: &Path, cmd_name: &str, target: &Path) {
+    let sys_link = system_bin.join(cmd_name);
+    match fs::symlink_metadata(&sys_link) {
+        Ok(meta)
+            if meta.file_type().is_symlink()
+                && fs::read_link(&sys_link).is_ok_and(|t| t.starts_with(harness_root)) =>
+        {
+            let _ = fs::remove_file(&sys_link);
+            let _ = std::os::unix::fs::symlink(target, &sys_link);
+        }
+        Err(e) if e.kind() == ErrorKind::NotFound => {
+            let _ = std::os::unix::fs::symlink(target, &sys_link);
+        }
+        Ok(_) | Err(_) => {}
+    }
+}
+
+/// Removes harness packages and their symlinks in `$HOME/.local/bin` and `/usr/local/bin`.
+pub(crate) fn run_harness_uninstalls(home: &Path, packages: &[PlainName]) {
+    let root = home.join(anclav_domain::DIRECT_HARNESS_DIR);
+    for pkg in packages {
+        remove_harness_symlinks(home, pkg.as_str());
+        let _ = fs::remove_dir_all(root.join(pkg.as_str()));
+    }
+}
+
+/// Removes symlinks in `$HOME/.local/bin` and `/usr/local/bin` pointing into
+/// the uninstalled harness directory under `DIRECT_HARNESS_DIR`.
 pub(crate) fn remove_harness_symlinks(home: &Path, pkg_id: &str) {
     let pkg_dir = home.join(anclav_domain::DIRECT_HARNESS_DIR).join(pkg_id);
-    let bin_dir = home.join(".local/bin");
-    let Ok(entries) = fs::read_dir(&bin_dir) else {
+    remove_harness_symlinks_in(&home.join(".local/bin"), &pkg_dir);
+    remove_harness_symlinks_in(Path::new(SYSTEM_BIN_DIR), &pkg_dir);
+}
+
+pub(crate) fn remove_harness_symlinks_in(bin_dir: &Path, pkg_dir: &Path) {
+    let Ok(entries) = fs::read_dir(bin_dir) else {
         return;
     };
     for entry in entries.flatten() {
         let path = entry.path();
         if fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_symlink())
-            && fs::read_link(&path).is_ok_and(|target| target.starts_with(&pkg_dir))
+            && fs::read_link(&path).is_ok_and(|target| target.starts_with(pkg_dir))
         {
             let _ = fs::remove_file(&path);
         }
+    }
+}
+
+/// Handles `ControlRequest::Accounts` natively on a `DirectHost` VPS:
+/// `Read` and `SignOut` inspect/forget sign-ins under `$HOME` via [`anclav_accounts`],
+/// while separate-slot `Settle`/`Sweep` remain unsupported on Direct VPS.
+pub(crate) fn handle_accounts(home: &Path, ask: AccountAsk) -> ControlResponse {
+    match ask {
+        AccountAsk::Read { .. } | AccountAsk::SignOut { .. } => {
+            let direct_root = home.join(anclav_domain::DIRECT_HARNESS_DIR);
+            let places = anclav_accounts::Places::read(home);
+            match anclav_accounts::answer_with(&places, ask, &|h| {
+                anclav_accounts::sets::running_with_root(Path::new(PROC_ROOT), Some(&direct_root))
+                    .contains(&h)
+            }) {
+                Ok(answer) => ControlResponse::Accounts { answer },
+                Err(message) => ControlResponse::Error { message },
+            }
+        }
+        AccountAsk::Settle { .. } | AccountAsk::Sweep => ControlResponse::Error {
+            message: "multiple accounts per agent are not available in Direct VPS mode".to_owned(),
+        },
     }
 }
 
@@ -159,3 +350,7 @@ pub(crate) fn spawn_signal_watcher(stop: Arc<AtomicBool>) -> Result<()> {
         .recv()
         .context("signal watcher exited before registering handlers")?
 }
+
+#[cfg(test)]
+#[path = "direct_harness_tests.rs"]
+mod tests;

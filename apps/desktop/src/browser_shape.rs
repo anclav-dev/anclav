@@ -71,7 +71,7 @@ fn room(window: &WebviewWindow) -> Option<LogicalSize<f64>> {
     Some(LogicalSize::new(area.width - MARGIN, area.height - MARGIN))
 }
 
-/// macOS: no system title bar over the page; the page's own 44 px bar is the
+/// macOS: no system title bar over the page; the page's own compact 34 px bar is the
 /// window's title bar (its name, the window controls), with the system's
 /// buttons over its left end — one header, not two.
 #[cfg(target_os = "macos")]
@@ -79,7 +79,7 @@ fn frame(builder: WebviewWindowBuilder<'_, Wry, AppHandle>) -> WebviewWindowBuil
     builder
         .title_bar_style(tauri::TitleBarStyle::Overlay)
         .hidden_title(true)
-        .traffic_light_position(crate::window::TRAFFIC_LIGHTS)
+        .traffic_light_position(crate::window::TRAFFIC_LIGHTS_COMPACT)
 }
 
 #[cfg(not(target_os = "macos"))]

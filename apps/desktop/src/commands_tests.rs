@@ -170,6 +170,7 @@ fn the_menu_bar_window_reaches_only_its_few_commands() {
         "start_machine",
         "stop_machine",
         "panic_lock_all",
+        "tool_asks",
         "ui_settings",
         "tray_fit",
         "tray_close",

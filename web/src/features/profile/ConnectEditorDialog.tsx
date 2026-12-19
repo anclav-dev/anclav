@@ -249,9 +249,12 @@ function ConnectEditorDialogInner({
   const autoSelected = !dismissedInitial && initialAppId && apps ? (apps.find(a => a.id === initialAppId) ?? null) : null
   const activeApp = flow.selectedApp ?? autoSelected
   const activeAgent = activeApp ? dualModeAgent(activeApp.id) : null
-  const cliInstalled = !agentsEnabled || !activeAgent || harnesses === null
+  const installedHarnessIds = harnesses === null
     ? null
-    : (harnesses.find(h => h.id === activeAgent.harnessId)?.installed ?? null) !== null
+    : new Set(harnesses.filter(h => h.installed !== null).map(h => h.id))
+  const cliInstalled = !agentsEnabled || !activeAgent || installedHarnessIds === null
+    ? null
+    : installedHarnessIds.has(activeAgent.harnessId)
   const alias = flow.resolvedAlias ?? (profile.sshAlias || `anclav-${profile.id}`)
   const sshEnabled = profile.sshConfigEnabled || flow.enabledLocally
   const handleBack = () => { setDismissedInitial(true); flow.back(); cli.cancelCli() }
@@ -308,8 +311,11 @@ function ConnectEditorDialogInner({
             ) : (
               <ConnectAppsList
                 apps={apps} alias={alias} connectingId={flow.connectingId}
+                installedHarnessIds={installedHarnessIds}
+                agentsEnabled={agentsEnabled}
                 onSelect={flow.setSelectedApp} onLaunch={app => void flow.launch(app)}
                 onTerminal={() => { openInTerminal(profile.id); onClose() }}
+                onOpenProviders={providersAction}
               />
             )}
           </DialogPanel>

@@ -35,6 +35,21 @@ const CREDENTIAL_VAR_SUFFIXES = [
   '_KEY',
 ] as const
 
+const CODEX_CREDENTIAL_VARS = new Set(['AWS_BEARER_TOKEN_BEDROCK'])
+const CURSOR_CREDENTIAL_VARS = new Set(['CURSOR_API_KEY'])
+const CLAUDE_CREDENTIAL_VARS = new Set([
+  'CLAUDE_CODE_USE_BEDROCK',
+  'CLAUDE_CODE_USE_VERTEX',
+  'AWS_BEARER_TOKEN_BEDROCK',
+  'AWS_ACCESS_KEY_ID',
+  'AWS_SECRET_ACCESS_KEY',
+  'AWS_SESSION_TOKEN',
+  'AWS_REGION',
+  'ANTHROPIC_BEDROCK_BASE_URL',
+  'CLOUD_ML_REGION',
+  'ANTHROPIC_VERTEX_PROJECT_ID',
+])
+
 /** Maps each HarnessRow instance to its parent HarnessesView extras so callers
  *  passing only `(harness, providers, accounts)` see imported endpoints/vars. */
 const rowExtras = new WeakMap<HarnessRow, HarnessExtras>()
@@ -43,23 +58,53 @@ function isProviderKeyVar(name: string): boolean {
   return CREDENTIAL_VAR_SUFFIXES.some(suffix => name.endsWith(suffix))
 }
 
+function isOpenAiEndpoint(ep: EndpointRow): boolean {
+  return ep.kind !== 'anthropic-compatible' && ep.kind !== 'gemini-compatible'
+}
+
+/** Secret variables that look like provider API keys or tokens for this harness. */
+export function extraCredentialVars(h: HarnessRow, extras?: HarnessExtras): string[] {
+  const resolved = extras ?? rowExtras.get(h)
+  if (!resolved) return []
+  const vars = resolved.variables ?? []
+  switch (h.id) {
+    case 'opencode': return vars.filter(isProviderKeyVar)
+    case 'codex': return vars.filter(v => CODEX_CREDENTIAL_VARS.has(v))
+    case 'claude-code': return vars.filter(v => CLAUDE_CREDENTIAL_VARS.has(v))
+    case 'cursor': return vars.filter(v => CURSOR_CREDENTIAL_VARS.has(v))
+    default: return []
+  }
+}
+
+/** Custom model endpoints usable by this harness. */
+export function extraEndpoints(h: HarnessRow, extras?: HarnessExtras): EndpointRow[] {
+  const resolved = extras ?? rowExtras.get(h)
+  if (!resolved) return []
+  const endpoints = resolved.endpoints ?? []
+  switch (h.id) {
+    case 'opencode': return [...endpoints]
+    case 'codex': return endpoints.filter(isOpenAiEndpoint)
+    case 'kimi': return endpoints.filter(ep => ep.kind !== 'gemini-compatible')
+    case 'claude-code': return endpoints.filter(ep => ep.kind === 'anthropic-compatible')
+    default: return []
+  }
+}
+
 function extraKeyLabels(h: HarnessRow, extras?: HarnessExtras): string[] {
   const resolved = extras ?? rowExtras.get(h)
   if (!resolved) return []
-  if (h.id === 'opencode') {
-    const out: string[] = []
-    for (const ep of resolved.endpoints ?? []) {
-      out.push(ep.name)
-    }
-    for (const v of resolved.variables ?? []) {
-      if (isProviderKeyVar(v)) out.push(v)
-    }
-    return out
+  const labels = [
+    ...extraEndpoints(h, resolved).map(ep => ep.name),
+    ...extraCredentialVars(h, resolved),
+  ]
+  if (h.id === 'claude-code' && resolved.claudeCode && !labels.includes(resolved.claudeCode)) {
+    labels.unshift(resolved.claudeCode)
   }
-  if (h.id === 'claude-code' && resolved.claudeCode) {
-    return [resolved.claudeCode]
-  }
-  return []
+  return labels
+}
+
+function cursorHasKey(h: HarnessRow, extras?: HarnessExtras): boolean {
+  return h.id === 'cursor' && extraCredentialVars(h, extras).length > 0
 }
 
 function configuredKeyLabels(h: HarnessRow, providers: ProviderRow[], extras?: HarnessExtras): string[] {
@@ -103,7 +148,7 @@ export function toolTone(
     h.outdated
     || h.updateFailed
     || (h.signsIn
-      ? state === 'needed' || state === 'unreadable'
+      ? (state === 'needed' || state === 'unreadable') && !cursorHasKey(h, effectiveExtras)
       : configuredKeyLabels(h, providers, effectiveExtras).length === 0)
   ) {
     return 'attention'
@@ -139,7 +184,10 @@ export function versionLine(h: HarnessRow): string {
 }
 
 function access(h: HarnessRow, providers: ProviderRow[], extras?: HarnessExtras): string {
-  if (h.signsIn) return t('Signs in to its account')
+  if (h.signsIn) {
+    if (cursorHasKey(h, extras)) return t('{provider} key', { provider: extraCredentialVars(h, extras)[0] })
+    return t('Signs in to its account')
+  }
   const kept = configuredKeyLabels(h, providers, extras)
   if (kept.length === 0) return t('No key')
   if (kept.length === 1) return t('{provider} key', { provider: kept[0] })
@@ -158,6 +206,7 @@ export function toolStatusBadge(
   if (h.signsIn) {
     const state = signInState(h, accounts)
     if (typeof state === 'object' && state !== null) return { label: t('Signed in'), variant: 'success' }
+    if (cursorHasKey(h, extras)) return { label: t('API key set'), variant: 'success' }
     if (state === 'needed') return { label: t('Needs a sign-in'), variant: 'warning' }
     if (state === 'unreadable') return { label: t('Could not check'), variant: 'warning' }
     return { label: t('Installed'), variant: 'quiet' }
@@ -192,6 +241,10 @@ export function toolSubtitle(
       const told = state.signedIn.who || state.signedIn.plan ? accountLine(state.signedIn) : null
       // With several accounts, which one is in use comes first (ADR 0037).
       return h.accountsApart ? activeAccountLine(h.accounts ?? null, told) : told
+    }
+    const effectiveExtras = extras ?? rowExtra
+    if (cursorHasKey(h, effectiveExtras)) {
+      return extraCredentialVars(h, effectiveExtras).join(' · ')
     }
     if (state === 'unreadable') {
       return h.accountsApart && h.accounts

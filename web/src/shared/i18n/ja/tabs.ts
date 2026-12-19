@@ -36,6 +36,7 @@ export const jaTabs: Record<string, string> = {
   'anclav is open source. A GitHub star helps other developers find it.':
     'anclav はオープンソースです。GitHub でスターを付けると他の開発者にも届きやすくなります。',
   'Star on GitHub': 'GitHub でスターを付ける',
+  "Don't show again": '今後表示しない',
   'Internet exit': 'インターネットの出口',
   'Open network settings': 'ネットワーク設定を開く',
   'Open system settings': 'システム設定を開く',

@@ -8,11 +8,11 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::sync::Arc;
 use std::time::Duration;
 
-use anclav_domain::{IdleReason, ModelsAsk};
-use anclav_guest_protocol::{BrowserCommand, HostMessage, recv, send};
+use anclav_domain::IdleReason;
+use anclav_guest_protocol::{HostMessage, recv, send};
 use anclav_vmm_protocol::{
-    ACCOUNTS_WAIT, ControlRequest, ControlResponse, EXIT_CHECK, FILES_WAIT, HARNESS_STAGE_STEP_WAIT,
-    LOCATE_WAIT, MODELS_WAIT, Phase, SIGNAL_WAIT, TOR_CIRCUIT_WAIT,
+    ACCOUNTS_WAIT, ControlRequest, ControlResponse, EXIT_CHECK, FILES_WAIT, HARNESS_STAGE_STEP_WAIT, Phase,
+    SIGNAL_WAIT,
 };
 
 use crate::guest::{AgentLink, Unanswered};
@@ -21,8 +21,6 @@ use crate::network::{NetAsks, local_routes};
 use crate::projects::Projects;
 use crate::status::StatusBoard;
 
-/// Longest wait for a live exit-pin update on the running network loop.
-const PIN_UPDATE_WAIT: Duration = Duration::from_secs(5);
 /// Longest wait a client may ask for in one request.
 const MAX_WAIT: Duration = Duration::from_secs(120);
 /// The projects' last sync before power-off takes at most this: long enough for a
@@ -50,15 +48,20 @@ pub struct Machine {
     pub journal: Arc<crate::journal::Journal>,
     /// The opt-in host build bridge's live projects and mode (ADR 0030).
     pub host_build: Option<crate::host_build::Live>,
+    /// Remote KVM relay generation counter for live `ComputerTools` updates (ADR 0038).
+    pub host_build_relay: Option<Arc<std::sync::atomic::AtomicU64>>,
     /// Host-side one-way loopback port bridge manager (ADR 0023).
     pub ports: Arc<crate::port_forward::PortManager>,
 }
 
 #[path = "control_idle.rs"]
 mod control_idle;
+#[path = "control_ops.rs"]
+mod control_ops;
 
 pub use self::control_idle::Unused;
 use self::control_idle::handle_idle;
+use self::control_ops::{browser, exit_address, handle_ports, models, new_tor_circuit, set_exit_pin};
 
 pub fn serve(listener: &UnixListener, machine: &Machine, shutdown: Option<&Arc<File>>) {
     for conn in listener.incoming().flatten() {
@@ -82,6 +85,9 @@ fn to_guest(machine: &Machine, ask: ControlRequest) -> ControlResponse {
     let (link, board) = (&*machine.link, &*machine.board);
     match ask {
         ControlRequest::HarnessStage { ask } => {
+            if !link.supports_harness_stage() {
+                return err("the guest image is too old for staged harness installs");
+            }
             let clear_after = matches!(ask, anclav_domain::HarnessStageAsk::Cancel { .. });
             let wait = if matches!(ask, anclav_domain::HarnessStageAsk::Install { .. }) {
                 INSTALL_WAIT
@@ -123,9 +129,13 @@ fn to_guest(machine: &Machine, ask: ControlRequest) -> ControlResponse {
         ControlRequest::BrowserData { ask } => link
             .ask_data(ask, DATA_WAIT)
             .map_or_else(unanswered, |result| ControlResponse::BrowserData { result }),
-        ControlRequest::BrowserAddon { ask } => link
-            .ask_addon(ask, DATA_WAIT)
-            .map_or_else(unanswered, |result| ControlResponse::BrowserAddon { result }),
+        ControlRequest::BrowserAddon { ask } => {
+            if !link.supports_browser_addon() {
+                return err("the guest image is too old for browser extensions");
+            }
+            link.ask_addon(ask, DATA_WAIT)
+                .map_or_else(unanswered, |result| ControlResponse::BrowserAddon { result })
+        }
         ControlRequest::Files { ask } => link
             .ask_files(ask, FILES_WAIT)
             .map_or_else(unanswered, |result| ControlResponse::Files { result }),
@@ -150,44 +160,31 @@ fn unanswered(e: Unanswered) -> ControlResponse {
     }
 }
 
-/// The orderly stop: the projects' last sync, the connection log and the
-/// machine's days written out, then the guest powers off. `idle`: the idle timer stopped it, and its status
-/// says so after it ended.
+/// The orderly stop: serialized via `idle.serialize_stop` so concurrent stops
+/// wait for in-flight final sync instead of racing `projects.finish()` and
+/// powering off mid-sync.
 fn stop_machine(machine: &Machine, shutdown: Option<&File>, idle: bool) -> std::io::Result<()> {
-    machine.ports.close_all();
-    machine.projects.finish(LAST_SYNC);
-    crate::network::flush_log();
-    crate::network::stop_exit();
-    machine.book.finish();
-    anclav_vmm_protocol::cleanup_entry_ssh(&machine.run_dir);
-    anclav_vmm_protocol::cleanup_links(&machine.run_dir);
-    anclav_vmm_protocol::cleanup_host_build(&machine.run_dir);
-    stop(&machine.link, shutdown)?;
-    machine.board.set(Phase::Stopping, |s| s.stopped_idle = idle);
-    // The guest powers off next, and the process with it.
-    machine.board.flush();
-    Ok(())
-}
-
-/// An endpoint's model list, fetched by the guest. A server of this computer or its
-/// network that is not among the endpoints yet (the dialog adding it asks first)
-/// gets its route for this fetch only.
-fn models(machine: &Machine, ask: ModelsAsk) -> ControlResponse {
-    let link = &machine.link;
-    let opened = ask.endpoint.local_route().is_some() && !link.endpoints().contains(&ask.endpoint);
-    if opened {
-        let mut with = vec![ask.endpoint.clone()];
-        with.extend(link.endpoints());
-        machine.routes.set(local_routes(&with));
-    }
-    let answer = link.ask_models(ask, MODELS_WAIT);
-    if opened {
-        machine.routes.set(local_routes(&link.endpoints()));
-    }
-    match answer {
-        Ok(models) => ControlResponse::Models { models },
-        Err(e) => unanswered(e),
-    }
+    machine.idle.serialize_stop(
+        || {
+            if let Some(ref live) = machine.host_build {
+                live.stop();
+            }
+            machine.ports.close_all();
+            machine.projects.finish(LAST_SYNC);
+            crate::network::flush_log();
+            crate::network::stop_exit();
+            machine.book.finish();
+            anclav_vmm_protocol::cleanup_entry_ssh(&machine.run_dir);
+            anclav_vmm_protocol::cleanup_links(&machine.run_dir);
+            anclav_vmm_protocol::cleanup_host_build(&machine.run_dir);
+        },
+        || stop(&machine.link, shutdown),
+        || {
+            machine.board.set(Phase::Stopping, |s| s.stopped_idle = idle);
+            // The guest powers off next, and the process with it.
+            machine.board.flush();
+        },
+    )
 }
 
 /// Asks the agent first; libkrun's power key is the fallback for a guest without one.
@@ -202,81 +199,6 @@ fn stop(link: &AgentLink, shutdown: Option<&File>) -> std::io::Result<()> {
         std::io::ErrorKind::NotConnected,
         "guest agent is not connected and host lacks shutdown eventfd",
     ))
-}
-
-/// Starts, shows a page in, or stops the browser; what it says from now on
-/// answers this: an earlier failure is forgotten (the app tells a start that
-/// fails by it).
-fn browser(machine: &Machine, command: BrowserCommand) -> ControlResponse {
-    let is_open = matches!(command, BrowserCommand::Open { .. });
-    if is_open {
-        machine.board.forget_browser_failure();
-    }
-    if machine.link.browser(command) {
-        machine.board.wake_browser();
-        if is_open {
-            machine.idle.note_browser_open();
-        }
-        ControlResponse::Status {
-            status: machine.board.get(),
-        }
-    } else {
-        err("the machine is not ready")
-    }
-}
-
-fn set_exit_pin(machine: &Machine, pin: &anclav_domain::ExitPin) -> ControlResponse {
-    match crate::network::net_exit_pin(pin) {
-        Ok(net_pin) => {
-            machine.net.pin.set(net_pin, PIN_UPDATE_WAIT);
-            status_resp(&machine.board)
-        }
-        Err(e) => err(e.to_string()),
-    }
-}
-
-fn handle_ports(machine: &Machine, req: ControlRequest) -> ControlResponse {
-    match req {
-        ControlRequest::PortOpen { guest_port } => match machine.ports.open(guest_port) {
-            Ok(host_port) => ControlResponse::PortOpened {
-                guest_port,
-                host_port,
-            },
-            Err(message) => ControlResponse::Error { message },
-        },
-        ControlRequest::PortClose { guest_port } => {
-            machine.ports.close(guest_port);
-            status_resp(&machine.board)
-        }
-        ControlRequest::PinnedPorts { ports } => {
-            machine.ports.set_pinned(ports);
-            status_resp(&machine.board)
-        }
-        _ => err("not a port request"),
-    }
-}
-
-fn exit_address(machine: &Machine, again: bool) -> ControlResponse {
-    // Asked again: a new lookup (or the one that runs). Otherwise the
-    // one made at start, waited for while it runs.
-    let wait = if again {
-        // Not answered in time: what is known stands.
-        machine.net.locate.run(LOCATE_WAIT);
-        Duration::ZERO
-    } else {
-        LOCATE_WAIT
-    };
-    ControlResponse::ExitAddress {
-        address: machine.board.located(wait),
-    }
-}
-
-fn new_tor_circuit(machine: &Machine) -> ControlResponse {
-    match machine.net.tor.new_circuit(TOR_CIRCUIT_WAIT) {
-        Some(true) => ControlResponse::Ok,
-        Some(false) => err("this machine is not using a Tor exit"),
-        None => err("the network did not answer"),
-    }
 }
 
 fn handle(conn: &UnixStream, machine: &Machine, shutdown: Option<&File>) {
@@ -318,12 +240,6 @@ fn handle(conn: &UnixStream, machine: &Machine, shutdown: Option<&File>) {
                     crate::host_build::replace_projects(&live.projects, &projects);
                 }
                 machine.projects.set(projects);
-                ControlResponse::Status { status: board.get() }
-            }
-            ControlRequest::HostBuildMode { mode } => {
-                if let Some(ref live) = machine.host_build {
-                    crate::host_build::set_mode(live, mode);
-                }
                 ControlResponse::Status { status: board.get() }
             }
             ControlRequest::CheckExit => {
@@ -371,6 +287,12 @@ fn handle(conn: &UnixStream, machine: &Machine, shutdown: Option<&File>) {
             req @ (ControlRequest::PortOpen { .. }
             | ControlRequest::PortClose { .. }
             | ControlRequest::PinnedPorts { .. }) => handle_ports(machine, req),
+            req @ (ControlRequest::HostBuildMode { .. }
+            | ControlRequest::ComputerTools { .. }
+            | ControlRequest::ToolGrant { .. }
+            | ControlRequest::ToolAsks
+            | ControlRequest::AnswerToolAsk { .. }
+            | ControlRequest::DrainToolRuns) => crate::host_build_control::handle_control(machine, req),
             ControlRequest::Stop => match stop_machine(machine, shutdown, false) {
                 Ok(()) => ControlResponse::Status { status: board.get() },
                 Err(e) => err(format!("signal shutdown: {e}")),

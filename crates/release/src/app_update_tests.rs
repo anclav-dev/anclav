@@ -103,6 +103,8 @@ fn release_url_allowlist_accepts_only_official_github_releases() {
         "https://github.com:443/anclav-dev/anclav/releases/tag/v0.2.0",
         "https://github.com@evil.com/anclav-dev/anclav/releases/tag/v0.2.0",
         "https://evil.com/https://github.com/anclav-dev/anclav/releases/tag/v0.2.0",
+        "https://anclav.sh/updates/macos/aarch64/app-update.json",
+        "https://anclav.sh/releases/tag/v0.2.0",
         "https://github.com/anclav-dev/anclav/releases/../issues/1",
         "https://github.com/anclav-dev/anclav/releases/tag/v0.2.0?redirect=evil",
         "https://github.com/anclav-dev/anclav/releases/tag/v0.2.0#frag",
@@ -149,7 +151,8 @@ fn redirect_allowlist_rejects_disallowed_hosts_and_follows_safe_hops() {
     assert!(info.update_available);
     assert_eq!(info.latest_version, "0.2.0");
 
-    // Production allowlist strictly rejects loopback and unknown hosts.
+    // Production allowlist permits anclav.sh + GitHub API hosts, strictly rejecting loopback and unknown hosts.
+    assert!(validate_api_url(&app_update_proxy_url(), false).is_ok());
     assert!(
         validate_api_url(
             "https://api.github.com/repos/anclav-dev/anclav/releases/latest",
@@ -240,5 +243,60 @@ fn check_app_update_reports_available_up_to_date_and_errors() {
     assert_eq!(
         check_app_update_at(&bad_json_url, "0.1.0"),
         Err(AppUpdateError::Malformed)
+    );
+}
+
+#[test]
+fn proxy_url_app_update_manifest_schema_and_fallback_work() {
+    assert_eq!(
+        app_update_proxy_url(),
+        format!(
+            "https://anclav.sh/updates/{}/{}/app-update.json",
+            std::env::consts::OS,
+            std::env::consts::ARCH
+        )
+    );
+
+    // Parses app-update.json schema (version, releaseUrl, publishedAt).
+    let proxy_manifest_url = spawn_single_response(
+        "200 OK",
+        "",
+        r#"{"format":1,"version":"0.4.0","publishedAt":"2026-12-18T10:00:00Z","releaseUrl":"https://github.com/anclav-dev/anclav/releases/tag/v0.4.0"}"#,
+    );
+    let info = check_app_update_at(&proxy_manifest_url, "0.3.9").unwrap();
+    assert_eq!(info.current_version, "0.3.9");
+    assert_eq!(info.latest_version, "0.4.0");
+    assert!(info.update_available);
+    assert_eq!(
+        info.release_url,
+        "https://github.com/anclav-dev/anclav/releases/tag/v0.4.0"
+    );
+    assert_eq!(info.published_at.as_deref(), Some("2026-12-18T10:00:00Z"));
+
+    // Rejects anclav.sh as clickable releaseUrl even inside app-update.json.
+    let bad_release_url = spawn_single_response(
+        "200 OK",
+        "",
+        r#"{"format":1,"version":"0.4.0","releaseUrl":"https://anclav.sh/releases/tag/v0.4.0"}"#,
+    );
+    assert_eq!(
+        check_app_update_at(&bad_release_url, "0.3.9"),
+        Err(AppUpdateError::Malformed)
+    );
+
+    // Falls back from failed primary (502) to secondary GitHub Releases JSON.
+    let failed_primary = spawn_single_response("502 Bad Gateway", "", "upstream error");
+    let github_fallback = spawn_single_response(
+        "200 OK",
+        "",
+        r#"{"tag_name":"v0.4.1","html_url":"https://github.com/anclav-dev/anclav/releases/tag/v0.4.1","published_at":"2026-12-18T12:00:00Z","draft":false}"#,
+    );
+    let fallback_info =
+        check_app_update_with_fallback_at(&failed_primary, &github_fallback, "0.3.9").unwrap();
+    assert_eq!(fallback_info.latest_version, "0.4.1");
+    assert!(fallback_info.update_available);
+    assert_eq!(
+        fallback_info.release_url,
+        "https://github.com/anclav-dev/anclav/releases/tag/v0.4.1"
     );
 }

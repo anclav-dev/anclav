@@ -164,17 +164,53 @@ describe('Hub Stage 4: the Browser work block', () => {
     assert.deepEqual(starts, ['start'])
     stoppedView.unmount()
 
-    // Missing browser layer shows Install browser CTA opening the browser drawer.
+    // Missing browser layer or not-installed browser acts in 1 click without dumping into settings.
     openedViews.length = 0
-    const noLayer = makeProfile({ id: 'pb-nolayer', components: [], browserCap: 'noLayer' })
-    const noLayerView = renderUi(h(ControlHubBrowserSection, {
-      profile: noLayer,
-      running: false,
-      onOpen: v => openedViews.push(v),
-    }))
-    assert.ok(noLayerView.container.textContent?.includes('Needs Browser component'))
-    await userClick(within(noLayerView.container).getByRole('button', { name: 'Install browser' }))
-    assert.deepEqual(openedViews, ['browser'])
+    const origSetBrowser = api.setBrowserInstalled
+    const origAppSettings = api.appSettings
+    const origFindLocal = api.findLocalImage
+    const origImageDownload = api.imageDownload
+    const installedIds: string[] = []
+    let startedImageDownload = 0
+    api.setBrowserInstalled = async (id: string) => {
+      installedIds.push(id)
+      return makeProfile({ id, components: ['browser'], browserCap: 'ready' })
+    }
+    api.appSettings = async () => ({
+      ...(await origAppSettings()),
+      image: { id: 'img-old', kernel: 'Linux 6.12', built: '2025-01-01', sizeMib: 512, outdated: true, hasBrowser: true },
+    })
+    api.findLocalImage = async () => null
+    api.imageDownload = async () => { startedImageDownload += 1 }
+    try {
+      const notInstalled = makeProfile({ id: 'pb-notinst', components: [], browserCap: 'notInstalled' })
+      const notInstView = renderUi(h(ControlHubBrowserSection, {
+        profile: notInstalled,
+        running: false,
+        onOpen: v => openedViews.push(v),
+      }))
+      await userClick(within(notInstView.container).getByRole('button', { name: 'Install browser' }))
+      await waitFor(() => assert.deepEqual(installedIds, ['pb-notinst']))
+      assert.deepEqual(openedViews, [], '1-click install must not navigate away to settings')
+      notInstView.unmount()
+
+      const noLayer = makeProfile({ id: 'pb-nolayer', components: ['browser'], browserCap: 'noLayer' })
+      const noLayerView = renderUi(h(ControlHubBrowserSection, {
+        profile: noLayer,
+        running: false,
+        onOpen: v => openedViews.push(v),
+      }))
+      assert.ok(noLayerView.container.textContent?.includes('Needs Browser component'))
+      await userClick(within(noLayerView.container).getByRole('button', { name: 'Install browser' }))
+      await waitFor(() => assert.equal(startedImageDownload, 1))
+      assert.deepEqual(openedViews, [], 'noLayer 1-click must start runtime download inline, not open browser settings')
+      noLayerView.unmount()
+    } finally {
+      api.setBrowserInstalled = origSetBrowser
+      api.appSettings = origAppSettings
+      api.findLocalImage = origFindLocal
+      api.imageDownload = origImageDownload
+    }
     unsubBrowser()
   })
 })

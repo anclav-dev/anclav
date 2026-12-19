@@ -4,6 +4,7 @@ import {
   type ProfileSummary, type ProxyProtocolChoice, type Resources, type ServerMode,
 } from '~/shared/api'
 import { showInProfileBrowser } from '~/shared/browser-pages'
+import { queueDirectBrowserAutoInstall } from '~/shared/direct-browser-setup'
 import { isAgentsEnabled, isBrowserOnlyProfile } from '~/shared/profile-modes'
 import { resolveProxyLine } from '~/shared/proxy-protocol'
 import { startMachineWithCheck } from '~/shared/start-resources'
@@ -29,6 +30,11 @@ export function postCreateView(created: ProfileSummary, start: boolean): Created
  *  opens the isolated browser directly (`browser_open` ensures the VM runs),
  *  while AI Agent and Clean Linux start the machine non-blocking. */
 export function launchCreatedProfile(created: ProfileSummary): void {
+  if (created.runtimeMode === 'direct_host') {
+    void startMachineWithCheck(created.id).catch(showError)
+    if (isBrowserOnlyProfile(created)) showInProfileBrowser(created.id)
+    return
+  }
   if (isBrowserOnlyProfile(created)) {
     showInProfileBrowser(created.id)
     return
@@ -103,6 +109,7 @@ export async function submitNewProfile(opts: {
   vaultEnabled: boolean
   cpuKey: string | null
   shouldAbort?: () => boolean
+  onCommitStart?: () => void
 }): Promise<ProfileSummary> {
   // Read an inline pasted proxy line BEFORE creating the profile so an invalid
   // line fails cleanly without creating an empty profile. It is saved only
@@ -128,6 +135,7 @@ export async function submitNewProfile(opts: {
     }
   }
   if (opts.shouldAbort?.()) throw new SubmitCancelledError()
+  opts.onCommitStart?.()
   const wgToken = opts.exitChoice === 'wireguard' ? (opts.pickedWg?.token ?? null) : null
   const created = await api.createProfile(
     opts.name,
@@ -157,6 +165,9 @@ export async function submitNewProfile(opts: {
     try {
       const updated = await api.setBrowserInstalled(created.id, true, false)
       browserCap = updated?.browserCap ?? (opts.place !== 'server' ? 'ready' : created.browserCap)
+      if ((updated?.runtimeMode ?? created.runtimeMode ?? opts.runtimeMode) === 'direct_host') {
+        queueDirectBrowserAutoInstall(created.id)
+      }
       if (opts.browserMatchDevice) {
         await api.matchBrowserDevice(created.id, true)
       } else if (opts.browserOs !== 'linux') {

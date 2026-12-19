@@ -6,9 +6,11 @@ import { strict as assert } from 'node:assert'
 import { afterEach, describe, it } from 'node:test'
 
 import { h, renderUi, screen, userClick, waitFor } from './render.ts'
-import { api, type ServerView } from '../src/shared/api.ts'
+import { api, CoreError, errorMessage, type ServerView } from '../src/shared/api.ts'
 import { ServerSettings } from '../src/features/settings/components/ServerSections.tsx'
 import { forgetPartChecks } from '../src/features/settings/components/use-part-update.ts'
+import { clearSpotlight, peekSpotlight } from '../src/shared/lib/spotlight.ts'
+import { consumeServerFocus, serverPartSkewAction } from '../src/shared/server-update-nav.ts'
 
 const orig = {
   listServers: api.listServers,
@@ -19,7 +21,7 @@ const orig = {
   onServerRestarts: api.onServerRestarts,
   onServerInstall: api.onServerInstall,
 }
-afterEach(() => { Object.assign(api, orig); forgetPartChecks() })
+afterEach(() => { Object.assign(api, orig); forgetPartChecks(); clearSpotlight(); consumeServerFocus(); window.location.hash = '' })
 
 function makeServer(overrides: Partial<ServerView> = {}): ServerView {
   return {
@@ -86,5 +88,80 @@ describe('the server part’s version', () => {
     await waitFor(() => assert.ok(screen.getByRole('button', { name: 'Update to 0.3.8+def' })))
     await userClick(await screen.findByRole('button', { name: /System, fixes/ }))
     assert.ok(screen.getByText('Version 0.3.7+abc is installed; 0.3.8+def is available.'))
+  })
+
+  it('surfaces «Update to …» visibly on the collapsed row and checks all servers with «Check for updates»', async () => {
+    const s1 = makeServer({ id: 'srv-1', name: 'box-1', partUpdate: '0.3.9' })
+    const s2 = makeServer({ id: 'srv-2', name: 'box-2', partUpdate: null })
+    const checked: string[] = []
+    api.listServers = async () => [s1, s2]
+    api.discoverSshServers = async () => []
+    api.serverRestarts = async () => []
+    api.onServerRestarts = () => () => {}
+    api.onServerInstall = () => () => {}
+    api.checkServer = async id => { checked.push(id); return id === 'srv-1' ? s1 : s2 }
+
+    renderUi(h(ServerSettings))
+    // Visible BEFORE expanding the fold!
+    assert.ok(await screen.findByRole('button', { name: 'Update to 0.3.9' }))
+    assert.ok(screen.getByText('Update available'))
+
+    await userClick(screen.getByRole('button', { name: 'Check for updates' }))
+    await waitFor(() => assert.deepEqual(checked.sort(), ['srv-1', 'srv-2']))
+  })
+
+  it('reports unreachable servers accurately in «Check for updates» (all-unreachable and partial-unreachable)', async () => {
+    const unreachable = (id: string, name: string): ServerView => makeServer({
+      id, name, usable: false, installable: false, partUpdate: null,
+      health: { state: 'unreachable', hop: 'server', refusal: 'noAnswer', reason: null, facts: null, problems: [] },
+    })
+    const upToDate = makeServer({ id: 'srv-ok', name: 'box-ok', partUpdate: null })
+
+    api.listServers = async () => [makeServer({ id: 'srv-a', name: 'box-a' }), makeServer({ id: 'srv-b', name: 'box-b' })]
+    api.discoverSshServers = async () => []
+    api.serverRestarts = async () => []
+    api.onServerRestarts = () => () => {}
+    api.onServerInstall = () => () => {}
+    api.checkServer = async id => unreachable(id, id === 'srv-a' ? 'box-a' : 'box-b')
+
+    const allDown = renderUi(h(ServerSettings))
+    await userClick(await screen.findByRole('button', { name: 'Check for updates' }))
+    await waitFor(() => assert.ok(screen.getByText('Could not reach any server to check for updates.')))
+    assert.equal(screen.queryByText('All servers are up to date.'), null)
+    allDown.unmount()
+
+    api.listServers = async () => [upToDate, makeServer({ id: 'srv-down', name: 'box-down' })]
+    api.checkServer = async id => (id === 'srv-ok' ? upToDate : unreachable('srv-down', 'box-down'))
+
+    const partial = renderUi(h(ServerSettings))
+    await userClick(await screen.findByRole('button', { name: 'Check for updates' }))
+    await waitFor(() => assert.ok(screen.getByText('Checked reachable servers: all up to date (1 unreachable).')))
+    partial.unmount()
+  })
+
+  it('keeps «Update to …» enabled on a low-disk server with partUpdate and installable=false', async () => {
+    const lowDisk = makeServer({ id: 'srv-low', name: 'tight-box', installable: false, partUpdate: '0.3.9' })
+    const { installs } = stubPage(lowDisk)
+    renderUi(h(ServerSettings))
+    const btn = await screen.findByRole('button', { name: 'Update to 0.3.9' }) as HTMLButtonElement
+    assert.equal(btn.disabled, false, 'part update button must stay enabled even when installable is false')
+    await userClick(btn)
+    await waitFor(() => assert.deepEqual(installs, ['srv-low']))
+  })
+
+  it('points serverPartSkew to Settings → Integrations → Remote servers with an inline Update server action', () => {
+    const err = new CoreError({
+      kind: 'failed',
+      code: 'serverPartSkew',
+      params: { name: 'hetzner-1', installed: '0.3.8', app: '0.3.9', newer: 'false' },
+    })
+    assert.ok(errorMessage(err).includes('Settings → Integrations → Remote servers'))
+    assert.equal(errorMessage(err).includes('Settings → Servers'), false)
+    const action = serverPartSkewAction(err)
+    assert.equal(action?.label, 'Update server')
+    action?.onClick()
+    assert.equal(peekSpotlight(), 'settings:servers')
+    assert.equal(window.location.hash, '#settings/integrations')
+    assert.equal(consumeServerFocus(), 'hetzner-1')
   })
 })

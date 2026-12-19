@@ -64,6 +64,7 @@ fn make_zip(files: &[(&str, &[u8], bool, u32)]) -> Vec<u8> {
     out.extend_from_slice(&cd_size.to_le_bytes());
     out.extend_from_slice(&cd_offset.to_le_bytes());
     out.extend_from_slice(&0u16.to_le_bytes());
+    crate::fixtures_out::save(&format!("xpi-{}.xpi", out.len()), &out);
     out
 }
 

@@ -15,17 +15,7 @@ pub fn backoff(failures: u32) -> Duration {
     Duration::from_secs(BACKOFF_S[i.min(BACKOFF_S.len() - 1)])
 }
 
-/// A reverse Unix-socket forward (`ssh -R <remote_run>/api-proxy-<gen>.sock:<local>`)
-/// that rotates its remote socket filename on every reconnect so `StreamLocalBindUnlink no`
-/// on Ubuntu/Debian VPSs never causes bind failures after host sleep/wake (ADR 0032).
-#[derive(Debug, Clone)]
-pub struct ReverseForward {
-    pub local: PathBuf,
-    pub remote_run: String,
-    pub active_remote: Option<String>,
-    pub forwarded_on: u64,
-    pub sock_gen: u64,
-}
+pub use crate::reverse::ReverseForward;
 
 /// A tracked TCP `-L 127.0.0.1:<local_port>:127.0.0.1:<guest_port>` forward
 /// scoped to a profile's local run `dir`, restored on SSH reconnect and cleaned up
@@ -58,6 +48,8 @@ pub struct Link {
     pub reverse_forwards: Vec<ReverseForward>,
     /// Active TCP `-L` port forwards for `DirectHost` profiles, restored on reconnect.
     pub tcp_forwards: Vec<TcpForward>,
+    /// PID of the currently verified `ControlMaster` `ssh` process, if known.
+    pub master_pid: Option<u32>,
 }
 
 impl Link {
@@ -72,11 +64,16 @@ impl Link {
         self.failures = self.failures.saturating_add(1);
         self.next_try = Some(now + backoff(self.failures));
         self.last_error = Some(why);
+        self.master_pid = None;
     }
 
     /// The next attempt may be made at once (the person asked).
     pub fn try_now(&mut self) {
         self.next_try = None;
+    }
+
+    pub(crate) fn is_unopened(&self) -> bool {
+        self.generation == 0
     }
 
     pub fn opened(&mut self) {
@@ -89,7 +86,14 @@ impl Link {
     /// Remembers a forward; true when it must be set on this connection.
     pub fn want(&mut self, local: PathBuf, remote: String) -> bool {
         match self.forwards.iter().position(|(l, _)| *l == local) {
-            Some(i) if self.forwards[i].1 == remote => self.forwarded_on[i] != self.generation,
+            Some(i) if self.forwards[i].1 == remote => {
+                if self.forwarded_on[i] != self.generation || !local.exists() {
+                    self.forwarded_on[i] = 0;
+                    true
+                } else {
+                    false
+                }
+            }
             Some(i) => {
                 self.forwards[i].1 = remote;
                 self.forwarded_on[i] = 0;
@@ -109,12 +113,12 @@ impl Link {
         }
     }
 
-    /// The forwards not yet set on this connection.
+    /// The forwards not yet set on this connection (or whose local socket vanished).
     pub fn pending(&self) -> Vec<(PathBuf, String)> {
         self.forwards
             .iter()
             .zip(&self.forwarded_on)
-            .filter(|(_, on)| **on != self.generation)
+            .filter(|((local, _), on)| **on != self.generation || !local.exists())
             .map(|(f, _)| f.clone())
             .collect()
     }
@@ -135,20 +139,33 @@ impl Link {
         removed
     }
 
-    /// Remembers a reverse forward (`vault_proxy`); true when it must be set on this connection.
+    /// Remembers a reverse forward (`api-proxy`); true when it must be set on this connection.
+    #[cfg(test)]
     pub fn want_reverse(&mut self, local: PathBuf, remote_run: String) -> bool {
-        match self.reverse_forwards.iter_mut().find(|r| r.local == local) {
-            Some(entry) if entry.remote_run == remote_run => entry.forwarded_on != self.generation,
+        self.want_reverse_named(local, remote_run, crate::reverse::API_PROXY_NAME.to_owned())
+    }
+
+    /// Remembers a named reverse forward keyed by `(remote_run, name)`; true when it
+    /// must be set on this connection.
+    pub fn want_reverse_named(&mut self, local: PathBuf, remote_run: String, name: String) -> bool {
+        match self
+            .reverse_forwards
+            .iter_mut()
+            .find(|r| r.remote_run == remote_run && r.name == name)
+        {
+            Some(entry) if entry.local == local => entry.forwarded_on != self.generation,
             Some(entry) => {
-                entry.remote_run = remote_run;
+                entry.local = local;
                 entry.forwarded_on = 0;
                 true
             }
             None => {
                 self.reverse_forwards.push(ReverseForward {
+                    name,
                     local,
                     remote_run,
                     active_remote: None,
+                    active_local: None,
                     forwarded_on: 0,
                     sock_gen: 0,
                 });
@@ -158,20 +175,39 @@ impl Link {
     }
 
     /// Reverse forwards not yet attached on the current `ControlMaster` generation.
-    pub fn pending_reverse(&self) -> Vec<(PathBuf, String, u64)> {
+    pub fn pending_reverse(&self) -> Vec<ReverseForward> {
         self.reverse_forwards
             .iter()
             .filter(|r| r.forwarded_on != self.generation)
-            .map(|r| (r.local.clone(), r.remote_run.clone(), r.sock_gen))
+            .cloned()
             .collect()
     }
 
-    pub fn set_reverse(&mut self, local: &std::path::Path, active_remote: String, sock_gen: u64) {
-        if let Some(entry) = self.reverse_forwards.iter_mut().find(|r| r.local == local) {
+    pub fn set_reverse(
+        &mut self,
+        remote_run: &str,
+        name: &str,
+        active_remote: String,
+        active_local: PathBuf,
+        sock_gen: u64,
+    ) {
+        if let Some(entry) = self
+            .reverse_forwards
+            .iter_mut()
+            .find(|r| r.remote_run == remote_run && r.name == name)
+        {
             entry.active_remote = Some(active_remote);
+            entry.active_local = Some(active_local);
             entry.forwarded_on = self.generation;
             entry.sock_gen = sock_gen;
         }
+    }
+
+    pub fn forget_reverse_named(&mut self, remote_run: &str, name: &str) -> Option<ReverseForward> {
+        self.reverse_forwards
+            .iter()
+            .position(|r| r.remote_run == remote_run && r.name == name)
+            .map(|i| self.reverse_forwards.remove(i))
     }
 
     pub fn forget_reverse_under(&mut self, dir: &std::path::Path) -> Vec<ReverseForward> {
@@ -187,18 +223,19 @@ impl Link {
         removed
     }
 
-    /// Remembers a TCP `-L` port forward; true when it must be set on this connection.
-    pub fn want_tcp(&mut self, dir: PathBuf, local_port: u16, guest_port: u16) -> bool {
+    /// Remembers a TCP `-L` port forward; returns `(needs_forward, replaced_local_port)`.
+    pub fn want_tcp(&mut self, dir: PathBuf, local_port: u16, guest_port: u16) -> (bool, Option<u16>) {
         match self
             .tcp_forwards
             .iter_mut()
             .find(|t| t.dir == dir && t.guest_port == guest_port)
         {
-            Some(entry) if entry.local_port == local_port => entry.forwarded_on != self.generation,
+            Some(entry) if entry.local_port == local_port => (entry.forwarded_on != self.generation, None),
             Some(entry) => {
+                let old = entry.local_port;
                 entry.local_port = local_port;
                 entry.forwarded_on = 0;
-                true
+                (true, Some(old))
             }
             None => {
                 self.tcp_forwards.push(TcpForward {
@@ -207,7 +244,7 @@ impl Link {
                     guest_port,
                     forwarded_on: 0,
                 });
-                true
+                (true, None)
             }
         }
     }
@@ -264,16 +301,17 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_link_waits_then_forgets_on_success_and_sets_its_forwards_again() {
+    fn a_failed_link_waits_then_forgets_on_success_and_sets_its_forwards_again() -> std::io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let local = dir.path().join("control.sock");
+        std::fs::write(&local, b"")?;
+
         let t = Instant::now();
         let mut link = Link::default();
         link.opened();
-        assert!(link.want("/l/control.sock".into(), "/r/control.sock".into()));
-        link.set(std::path::Path::new("/l/control.sock"));
-        assert!(
-            !link.want("/l/control.sock".into(), "/r/control.sock".into()),
-            "set already"
-        );
+        assert!(link.want(local.clone(), "/r/control.sock".into()));
+        link.set(&local);
+        assert!(!link.want(local.clone(), "/r/control.sock".into()), "set already");
         link.failed(t, (ServerHop::Server, "gone".into()));
         link.failed(t, (ServerHop::Server, "gone".into()));
         assert_eq!(link.wait(t), Some(Duration::from_secs(2)));
@@ -285,9 +323,56 @@ mod tests {
             1,
             "a new connection needs its forwards again"
         );
-        let removed = link.forget_under(std::path::Path::new("/l"));
+        let removed = link.forget_under(dir.path());
         assert_eq!(removed.len(), 1);
         assert!(link.pending().is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn unopened_link_exposes_all_forwards_after_opened() -> std::io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let before = dir.path().join("before.sock");
+        let after = dir.path().join("after.sock");
+        std::fs::write(&before, b"")?;
+        std::fs::write(&after, b"")?;
+
+        let mut link = Link::default();
+        assert!(link.is_unopened());
+        assert!(link.want(before.clone(), "/r/before.sock".into()));
+        assert!(link.want_reverse(dir.path().join("vault.sock"), "/r/run".into()));
+        assert_eq!(link.want_tcp(dir.path().to_path_buf(), 8080, 3000), (true, None));
+
+        link.opened();
+        assert!(!link.is_unopened());
+        assert!(link.want(after.clone(), "/r/after.sock".into()));
+
+        assert_eq!(
+            link.pending(),
+            vec![(before, "/r/before.sock".into()), (after, "/r/after.sock".into()),]
+        );
+        assert_eq!(link.pending_reverse().len(), 1);
+        assert_eq!(link.pending_tcp(), vec![(dir.path().to_path_buf(), 8080, 3000)]);
+        Ok(())
+    }
+
+    #[test]
+    fn missing_local_forward_reenters_pending_after_set() -> std::io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let local = dir.path().join("control.sock");
+        std::fs::write(&local, b"")?;
+
+        let mut link = Link::default();
+        link.opened();
+        assert!(link.want(local.clone(), "/r/control.sock".into()));
+        link.set(&local);
+        assert!(link.pending().is_empty());
+        assert!(!link.want(local.clone(), "/r/control.sock".into()));
+
+        std::fs::remove_file(&local)?;
+        assert_eq!(link.pending(), vec![(local.clone(), "/r/control.sock".into())]);
+        assert!(link.want(local, "/r/control.sock".into()));
+        Ok(())
     }
 
     #[test]
@@ -295,18 +380,20 @@ mod tests {
         let mut link = Link::default();
         link.opened();
         let dir = PathBuf::from("/run/m-abc");
-        assert!(link.want_tcp(dir.clone(), 8080, 3000));
+        assert_eq!(link.want_tcp(dir.clone(), 8080, 3000), (true, None));
         link.set_tcp(&dir, 3000);
         assert!(link.pending_tcp().is_empty());
 
+        // Overwriting local_port returns the old port so caller cancels it.
+        assert_eq!(link.want_tcp(dir.clone(), 9090, 3000), (true, Some(8080)));
+        link.set_tcp(&dir, 3000);
         // New SSH connection generation marks tracked TCP forwards pending again.
         link.opened();
-        assert_eq!(link.pending_tcp(), vec![(dir.clone(), 8080, 3000)]);
+        assert_eq!(link.pending_tcp(), vec![(dir.clone(), 9090, 3000)]);
         link.set_tcp(&dir, 3000);
-
         let removed = link.forget_tcp_under(&dir);
         assert_eq!(removed.len(), 1);
-        assert_eq!(removed[0].local_port, 8080);
+        assert_eq!(removed[0].local_port, 9090);
         assert!(link.pending_tcp().is_empty());
     }
 }

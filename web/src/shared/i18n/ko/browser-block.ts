@@ -12,5 +12,6 @@ export const koBrowserBlock: Record<string, string> = {
   'active\u0004tab': '표시 중',
   'asleep\u0004tab': '절전',
   'Loading tabs': '탭 불러오는 중',
+  '{n} tab|{n} tabs': '탭 {n}개',
   '{n} more tab|{n} more tabs': '탭 {n}개 더',
 }

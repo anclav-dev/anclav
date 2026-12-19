@@ -79,7 +79,6 @@ export const ruProjects: Record<string, string> = {
   'Only in the machine · {path}': 'Только в машине · {path}',
   'Save on this computer': 'Сохранить на компьютер',
   '«{name}» from the machine gets a folder on this computer and stays in sync with it.': '«{name}» из машины получит папку на этом компьютере и будет с ней синхронизироваться.',
-  'Loading the folder': 'Загружаю папку',
   'A new folder named «{name}». The machine’s files arrive with the first sync.': 'Новая папка «{name}». Файлы из машины придут при первой синхронизации.',
   'In the machine it moves to {path} first: only what is there syncs.': 'Сначала в машине папка переедет в {path}: синхронизируется только то, что лежит там.',
   'Back to {place}': 'Вернуть {place}',

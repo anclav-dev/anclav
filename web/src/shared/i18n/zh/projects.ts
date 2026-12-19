@@ -79,7 +79,6 @@ export const zhProjects: Record<string, string> = {
   'Only in the machine · {path}': '仅在机器中 · {path}',
   'Save on this computer': '保存到这台电脑',
   '«{name}» from the machine gets a folder on this computer and stays in sync with it.': '机器中的“{name}”会在这台电脑上获得一个文件夹，并与之保持同步。',
-  'Loading the folder': '正在加载文件夹',
   'A new folder named «{name}». The machine’s files arrive with the first sync.': '名为“{name}”的新文件夹。机器中的文件会在首次同步时到达。',
   'In the machine it moves to {path} first: only what is there syncs.': '在机器中它会先移到 {path}：只有那里的内容会同步。',
   'Back to {place}': '改回 {place}',

@@ -158,6 +158,7 @@ pub fn config(
         dns: a.dns,
         log: spec.records_in(run_dir).join(NET_LOG),
         log_keep_days: spec.network.log_keep_days,
+        log_rotate_bytes: u64::from(spec.network.log_file_mib.clamp(1, 250)) * 1024 * 1024,
         local,
         // A provisioning boot runs nothing of the person's and powers off: no lookup.
         echo: (spec.boot == BootMode::Run).then_some(anclav_net::ECHO),

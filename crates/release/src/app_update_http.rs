@@ -1,6 +1,8 @@
-//! Allowlisted GETs for the desktop update: every redirect hop checked against the
-//! GitHub release hosts before it is followed, through the host's proxy and TLS,
-//! with bounded bodies and deadlines.
+//! Allowlisted GETs for the desktop update: every redirect hop checked against
+//! the strict host allowlist before it is followed, through the host's proxy and
+//! TLS, with bounded bodies and deadlines. Binary/archive downloads strictly pin
+//! to GitHub release hosts; only small signed metadata fetches permit the
+//! `anclav.sh` passive proxy.
 
 use std::io::Read as _;
 use std::time::{Duration, Instant};
@@ -17,6 +19,13 @@ const READ_TIMEOUT: Duration = Duration::from_secs(30);
 const USER_AGENT: &str = "anclav";
 
 const ALLOWED_DOWNLOAD_HOSTS: [&str; 3] = [
+    "github.com",
+    "objects.githubusercontent.com",
+    "release-assets.githubusercontent.com",
+];
+
+const ALLOWED_METADATA_HOSTS: [&str; 4] = [
+    "anclav.sh",
     "github.com",
     "objects.githubusercontent.com",
     "release-assets.githubusercontent.com",
@@ -40,8 +49,17 @@ pub(crate) fn parse_clean_uri(raw: &str) -> Result<ureq::http::Uri, ReleaseError
     Ok(uri)
 }
 
-pub(crate) fn fetch_small(url: &str, limit: u64, allow_loopback: bool) -> Result<Vec<u8>, ReleaseError> {
-    let mut resp = get_allowlisted(url, allow_loopback, Some(Instant::now() + METADATA_TIMEOUT))?;
+pub(crate) fn fetch_metadata_small(
+    url: &str,
+    limit: u64,
+    allow_loopback: bool,
+) -> Result<Vec<u8>, ReleaseError> {
+    let mut resp = get_with_hosts(
+        url,
+        &ALLOWED_METADATA_HOSTS,
+        allow_loopback,
+        Some(Instant::now() + METADATA_TIMEOUT),
+    )?;
     let mut body = Vec::new();
     resp.body_mut()
         .as_reader()
@@ -58,7 +76,16 @@ pub(crate) fn get_allowlisted(
     allow_loopback: bool,
     deadline: Option<Instant>,
 ) -> Result<ureq::http::Response<ureq::Body>, ReleaseError> {
-    let mut current = validate_hop_url(initial_url, allow_loopback)?;
+    get_with_hosts(initial_url, &ALLOWED_DOWNLOAD_HOSTS, allow_loopback, deadline)
+}
+
+fn get_with_hosts(
+    initial_url: &str,
+    allowed_hosts: &[&str],
+    allow_loopback: bool,
+    deadline: Option<Instant>,
+) -> Result<ureq::http::Response<ureq::Body>, ReleaseError> {
+    let mut current = validate_hop_url_with(initial_url, allowed_hosts, allow_loopback)?;
     for hops in 0..=MAX_REDIRECTS {
         let agent = build_agent(current.1, deadline)?;
         let resp = match agent.get(&current.0).header("User-Agent", USER_AGENT).call() {
@@ -75,7 +102,8 @@ pub(crate) fn get_allowlisted(
                 .get("location")
                 .and_then(|v| v.to_str().ok())
                 .ok_or_else(|| ReleaseError::Malformed("missing redirect location".into()))?;
-            current = validate_hop_url(&resolve_redirect(&current.0, loc)?, allow_loopback)?;
+            current =
+                validate_hop_url_with(&resolve_redirect(&current.0, loc)?, allowed_hosts, allow_loopback)?;
             continue;
         }
         if resp.status().as_u16() != 200 {
@@ -89,7 +117,11 @@ pub(crate) fn get_allowlisted(
     Err(ReleaseError::Malformed("too many redirects".into()))
 }
 
-fn validate_hop_url(raw: &str, allow_loopback: bool) -> Result<(String, bool), ReleaseError> {
+fn validate_hop_url_with(
+    raw: &str,
+    allowed_hosts: &[&str],
+    allow_loopback: bool,
+) -> Result<(String, bool), ReleaseError> {
     let url = raw.trim();
     let uri = parse_clean_uri(url)?;
     let host = uri
@@ -97,11 +129,7 @@ fn validate_hop_url(raw: &str, allow_loopback: bool) -> Result<(String, bool), R
         .filter(|h| !h.is_empty())
         .ok_or_else(|| ReleaseError::Malformed("url".into()))?;
     match uri.scheme_str() {
-        Some("https")
-            if ALLOWED_DOWNLOAD_HOSTS
-                .iter()
-                .any(|h| host.eq_ignore_ascii_case(h)) =>
-        {
+        Some("https") if allowed_hosts.iter().any(|h| host.eq_ignore_ascii_case(h)) => {
             Ok((url.to_owned(), true))
         }
         #[cfg(test)]
@@ -160,4 +188,80 @@ pub(crate) fn is_loopback_host(host: &str) -> bool {
             .trim_matches(['[', ']'])
             .parse::<std::net::IpAddr>()
             .is_ok_and(|a| a.is_loopback())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn metadata_and_download_host_allowlists_pin_anclav_sh_to_metadata_only() {
+        assert!(
+            validate_hop_url_with(
+                "https://anclav.sh/updates/macos/aarch64/app-update.json",
+                &ALLOWED_METADATA_HOSTS,
+                false,
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_hop_url_with(
+                "https://anclav.sh/updates/macos/aarch64/app-update.json.sig",
+                &ALLOWED_METADATA_HOSTS,
+                false,
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_hop_url_with(
+                "https://github.com/anclav-dev/anclav/releases/latest/download/app-update.json",
+                &ALLOWED_METADATA_HOSTS,
+                false,
+            )
+            .is_ok()
+        );
+
+        // Binary downloads MUST strictly reject anclav.sh.
+        assert!(
+            validate_hop_url_with(
+                "https://anclav.sh/updates/macos/aarch64/anclav.app.tar.gz",
+                &ALLOWED_DOWNLOAD_HOSTS,
+                false,
+            )
+            .is_err()
+        );
+        assert!(
+            validate_hop_url_with(
+                "https://github.com/anclav-dev/anclav/releases/download/v0.3.9/anclav.app.tar.gz",
+                &ALLOWED_DOWNLOAD_HOSTS,
+                false,
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_hop_url_with(
+                "https://release-assets.githubusercontent.com/github-production-release-asset/123",
+                &ALLOWED_DOWNLOAD_HOSTS,
+                false,
+            )
+            .is_ok()
+        );
+
+        // Disallowed third-party hosts and non-HTTPS URLs are rejected for both.
+        for bad in [
+            "https://evil.example/app-update.json",
+            "https://sub.anclav.sh/updates/macos/aarch64/app-update.json",
+            "http://anclav.sh/updates/macos/aarch64/app-update.json",
+            "https://anclav.sh@evil.example/updates/macos/aarch64/app-update.json",
+        ] {
+            assert!(
+                validate_hop_url_with(bad, &ALLOWED_METADATA_HOSTS, false).is_err(),
+                "metadata must reject {bad}"
+            );
+            assert!(
+                validate_hop_url_with(bad, &ALLOWED_DOWNLOAD_HOSTS, false).is_err(),
+                "download must reject {bad}"
+            );
+        }
+    }
 }

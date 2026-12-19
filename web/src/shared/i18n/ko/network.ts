@@ -123,7 +123,7 @@ export const koNetwork: Record<string, string> = {
   'No WireGuard configuration selected yet.': '아직 선택된 WireGuard 구성이 없습니다.',
   'Opens a local SOCKS5 tunnel over ssh -N -D using this server.': '이 서버를 사용해 ssh -N -D로 로컬 SOCKS5 터널을 엽니다.',
   'Loading servers…': '서버 불러오는 중…',
-  'Add a server in Settings → Servers first.': '먼저 설정 → 서버에서 서버를 추가하세요.',
+  'Add a server in Settings → Integrations → Remote servers first.': '먼저 설정 → 연동 → 원격 서버에서 서버를 추가하세요.',
   'Local Tor SOCKS5 port': '로컬 Tor SOCKS5 포트',
   'Port must be between 1 and 65535.': '포트는 1에서 65535 사이여야 합니다.',
   'Tor adds latency and some proxy providers block Tor exit nodes.': 'Tor는 지연 시간을 늘리며 일부 프록시 제공업체는 Tor 출구 노드를 차단합니다.',
@@ -343,4 +343,7 @@ export const koNetwork: Record<string, string> = {
   'Local proxies cannot be auto-detected here. {action}': '여기서는 로컬 프록시를 자동 감지할 수 없습니다. {action}',
   '{reason}. {action}': '{reason}. {action}',
   'Add proxy': '프록시 추가',
+
+  // Proxy library pagination.
+  'Proxy pages': '프록시 페이지',
 }

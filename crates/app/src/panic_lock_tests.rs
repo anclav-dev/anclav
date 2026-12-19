@@ -97,6 +97,8 @@ impl MachineRuntime for SyncRuntime {
                 reach: MachineReach::Local,
                 ports: Vec::new(),
                 idle: None,
+                tool_asks_seq: 0,
+                tool_runs_seq: 0,
             })
         } else {
             Ok(RuntimeStatus::Stopped {

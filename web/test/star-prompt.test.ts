@@ -212,50 +212,56 @@ describe('StarPrompt component lifecycle and dismissal', () => {
     assert.equal(readStored(STORAGE_KEYS.starPromptDismissed), '1')
   })
 
-  it('dismisses permanently via Dismiss button, × button, and Escape (while ignoring Escape when dialog is open)', async () => {
+  it('snoozes for the session via Later, ×, and Escape (reappearing on remount), and dismisses permanently via Don\'t show again', async () => {
     document.hasFocus = () => true
     api.listProfiles = async () => [makeProfile('p1', 'stopped')]
     api.onProfiles = () => () => {}
     api.onMachineError = () => () => {}
 
-    // 1) Dismiss button permanently dismisses and stays hidden on remount.
+    // 1) Later hides for the current session only and reappears on remount.
     writeStored(STORAGE_KEYS.starPromptStarts, '3')
     const v1 = renderUi(h(StarPrompt, { idleMs: 20, pollMs: 10 }))
     assert.ok(await screen.findByText('Enjoying anclav?'))
-    await userClick(screen.getByRole('button', { name: 'Dismiss' }))
+    await userClick(screen.getByRole('button', { name: 'Later' }))
     assert.equal(screen.queryByText('Enjoying anclav?'), null)
-    assert.equal(readStored(STORAGE_KEYS.starPromptDismissed), '1')
+    assert.equal(readStored(STORAGE_KEYS.starPromptDismissed), null)
     v1.unmount()
 
     const v1Remount = renderUi(h(StarPrompt, { idleMs: 20, pollMs: 10 }))
-    await new Promise(r => setTimeout(r, 50))
-    assert.equal(screen.queryByText('Enjoying anclav?'), null, 'must never reappear after dismissal')
-    v1Remount.unmount()
-
-    // 2) × button permanently dismisses.
-    removeStored(STORAGE_KEYS.starPromptDismissed)
-    const v2 = renderUi(h(StarPrompt, { idleMs: 20, pollMs: 10 }))
-    assert.ok(await screen.findByText('Enjoying anclav?'))
+    assert.ok(await screen.findByText('Enjoying anclav?'), 'must reappear on next session after Later')
+    // 2) × button also snoozes for this session only.
     await userClick(screen.getByRole('button', { name: 'Close' }))
     assert.equal(screen.queryByText('Enjoying anclav?'), null)
-    assert.equal(readStored(STORAGE_KEYS.starPromptDismissed), '1')
-    v2.unmount()
+    assert.equal(readStored(STORAGE_KEYS.starPromptDismissed), null)
+    v1Remount.unmount()
 
-    // 3) Escape ignores open dialog, then dismisses permanently when clear.
-    removeStored(STORAGE_KEYS.starPromptDismissed)
-    const v3 = renderUi(h(StarPrompt, { idleMs: 20, pollMs: 10 }))
+    // 3) Escape ignores open dialog, then snoozes for this session only when clear.
+    const v2 = renderUi(h(StarPrompt, { idleMs: 20, pollMs: 10 }))
     assert.ok(await screen.findByText('Enjoying anclav?'))
     const dlg = document.createElement('div')
     dlg.setAttribute('role', 'dialog')
     document.body.appendChild(dlg)
     await act(async () => { fireEvent.keyDown(window, { key: 'Escape' }) })
-    assert.ok(screen.getByText('Enjoying anclav?'), 'Escape must not dismiss while a dialog is open')
+    assert.ok(screen.getByText('Enjoying anclav?'), 'Escape must not snooze while a dialog is open')
     dlg.remove()
 
     await act(async () => { fireEvent.keyDown(window, { key: 'Escape' }) })
     assert.equal(screen.queryByText('Enjoying anclav?'), null)
+    assert.equal(readStored(STORAGE_KEYS.starPromptDismissed), null)
+    v2.unmount()
+
+    // 4) Don't show again permanently dismisses and stays hidden on remount.
+    const v3 = renderUi(h(StarPrompt, { idleMs: 20, pollMs: 10 }))
+    assert.ok(await screen.findByText('Enjoying anclav?'))
+    await userClick(screen.getByRole('button', { name: "Don't show again" }))
+    assert.equal(screen.queryByText('Enjoying anclav?'), null)
     assert.equal(readStored(STORAGE_KEYS.starPromptDismissed), '1')
     v3.unmount()
+
+    const v3Remount = renderUi(h(StarPrompt, { idleMs: 20, pollMs: 10 }))
+    await new Promise(r => setTimeout(r, 50))
+    assert.equal(screen.queryByText('Enjoying anclav?'), null, 'must never reappear after Don\'t show again')
+    v3Remount.unmount()
   })
 
   it('supports browser-preview ?starPrompt=1 inspection flag and still runs real openGithubRepo + dismiss', async () => {

@@ -265,6 +265,7 @@ fn download(app: &AppHandle, shared: &Shared, cancel: &AtomicBool) -> Download {
         if e.code == crate::error::Code::Failed {
             let _ = app_log::append(&core.layout.app_log(), "download the guest image", &e.to_string());
         }
+        crate::telemetry::note_first_run_error(core, "image_download_failed");
         Download::Failed { error: e }
     };
     let source = match source(core) {
@@ -312,6 +313,7 @@ fn download(app: &AppHandle, shared: &Shared, cancel: &AtomicBool) -> Download {
                 );
             }
             let image = installed.id;
+            crate::telemetry::note_milestone(core, "image_ready");
             old_images::tidy(core);
             crate::settings::prune_stale_browser_override(core);
             // Running machines now boot from an older image than the current

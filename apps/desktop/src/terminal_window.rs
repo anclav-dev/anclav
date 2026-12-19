@@ -147,11 +147,13 @@ fn build(app: &AppHandle, shared: &Shared, id: &str, name: &str) -> tauri::Resul
             crate::test_hooks::on_load(&window);
         }
     });
+    let initial_title = format!("{name} — Terminal");
     let builder = frame(crate::window::guarded(app, builder));
     #[cfg(any(debug_assertions, feature = "test-hooks"))]
-    let window = crate::test_hooks::place_terminal(app, builder, id, name, f64::from(size.height)).build()?;
+    let window = crate::test_hooks::place_terminal(app, builder, id, &initial_title, f64::from(size.height))
+        .build()?;
     #[cfg(not(any(debug_assertions, feature = "test-hooks")))]
-    let window = named(builder, name).center().focused(true).build()?;
+    let window = named(builder, &initial_title).center().focused(true).build()?;
     #[cfg(any(debug_assertions, feature = "test-hooks"))]
     crate::test_hooks::terminal_built(app, id);
     Ok(window)

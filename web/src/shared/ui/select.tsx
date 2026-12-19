@@ -6,6 +6,7 @@ import { CheckIcon, ChevronDownIcon, ChevronUpIcon } from "lucide-react";
 import type * as React from "react";
 
 import { cn } from '~/shared/lib/cn';
+import { renderClosingPositioner } from "./closing-positioner";
 
 const Select = SelectPrimitive.Root;
 
@@ -52,7 +53,9 @@ function SelectTrigger({
     >
       {children}
       <SelectPrimitive.Icon data-slot="select-icon">
-        {icon ?? <ChevronDownIcon className="-me-1 size-3.5 opacity-70" />}
+        {icon ?? (
+          <ChevronDownIcon className="-me-1 size-3.5 opacity-70 transition-transform duration-hover ease-out in-data-popup-open:rotate-180 motion-reduce:transition-none" />
+        )}
       </SelectPrimitive.Icon>
     </SelectPrimitive.Trigger>
   );
@@ -77,7 +80,10 @@ function SelectButton({
       children: (
         <>
           <span className="min-w-0 flex-1 truncate text-left">{children}</span>
-          <ChevronDownIcon aria-hidden className="-me-1 size-3.5 shrink-0 opacity-70" />
+          <ChevronDownIcon
+            aria-hidden
+            className="-me-1 size-3.5 shrink-0 opacity-70 transition-transform duration-hover ease-out in-data-popup-open:rotate-180 motion-reduce:transition-none"
+          />
         </>
       ),
     },
@@ -124,6 +130,7 @@ function SelectPopup({
         anchor={anchor}
         className="z-popup select-none"
         data-slot="select-positioner"
+        render={renderClosingPositioner}
         side={side}
         sideOffset={sideOffset}
       >

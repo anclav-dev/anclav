@@ -2,7 +2,7 @@
 
 use anclav_domain::{EntryRoute, HostBuildMode, Profile, ProfileId};
 
-use crate::boot::{BootPlan, HostBuildPlan};
+use crate::boot::{BootPlan, DEFAULT_LOG_FILE_MIB, DEFAULT_LOG_KEEP_DAYS, HostBuildPlan};
 use crate::entry::{EntryTunnel, NoEntryTunnel};
 use crate::error::{AppError, StepExt};
 use crate::machines::{MachineService, StartOutcome};
@@ -27,6 +27,22 @@ pub enum ModeTake {
     Restart,
 }
 
+/// Connection log retention and per-file rotation limit applied to booted VMMs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LogPolicy {
+    pub keep_days: u32,
+    pub file_mib: u32,
+}
+
+impl Default for LogPolicy {
+    fn default() -> Self {
+        Self {
+            keep_days: DEFAULT_LOG_KEEP_DAYS,
+            file_mib: DEFAULT_LOG_FILE_MIB,
+        }
+    }
+}
+
 /// Optional hook that builds a [`HostBuildPlan`] for an opted-in local profile (ADR 0030).
 pub type HostBuildPlanProvider = dyn Fn(&Profile) -> Result<Option<HostBuildPlan>, AppError> + Send + Sync;
 
@@ -47,30 +63,31 @@ where
     /// older version of the app, which takes none live).
     pub fn host_build_mode_take(&self, id: &ProfileId, mode: HostBuildMode) -> Result<ModeTake, AppError> {
         let profile = load(self.store, id)?;
-        if !profile.location.is_local() {
-            return Ok(ModeTake::Now);
-        }
         Ok(match self.status(id)? {
             RuntimeStatus::Stopped { .. } => ModeTake::Now,
             RuntimeStatus::Running { outdated: true, .. } => ModeTake::Restart,
             RuntimeStatus::Running { .. } => {
-                let booted = self.store.state(id).step("load machine state")?;
-                let started_with = booted.host_build_mode.unwrap_or(HostBuildMode::Off);
-                if mode == HostBuildMode::Off || mode == started_with {
+                if profile.is_direct_host() {
                     ModeTake::Now
                 } else {
-                    ModeTake::Restart
+                    let booted = self.store.state(id).step("load machine state")?;
+                    let started_with = booted.host_build_mode.unwrap_or(HostBuildMode::Off);
+                    if mode == HostBuildMode::Off || mode == started_with {
+                        ModeTake::Now
+                    } else {
+                        ModeTake::Restart
+                    }
                 }
             }
         })
     }
 
-    /// Tells a running local machine the profile's host build mode whatever
+    /// Tells a running machine the profile's host build mode whatever
     /// version its VMM is (one of an older version may still know the request):
     /// before a restart, so a mode it takes stops its bridge at once.
     pub fn tell_host_build_mode(&self, id: &ProfileId) -> Result<(), AppError> {
         let profile = load(self.store, id)?;
-        if profile.location.is_local() && matches!(self.status(id)?, RuntimeStatus::Running { .. }) {
+        if matches!(self.status(id)?, RuntimeStatus::Running { .. }) {
             self.runtime
                 .set_host_build_mode(id, profile.host_build_mode)
                 .step("tell the machine the host build mode")?;
@@ -108,15 +125,12 @@ where
         Ok(prev)
     }
 
-    /// Gives a running local machine the profile's host build mode (ADR 0030).
+    /// Gives a running machine the profile's host build mode (ADR 0030, ADR 0038).
     /// [`AppError::MachineOutdated`] when its VMM cannot take it (started by an
     /// older version of the app, or closing the request unanswered): the caller
     /// restarts the machine, which then boots with the saved mode.
     pub fn apply_host_build_mode(&self, id: &ProfileId) -> Result<(), AppError> {
         let profile = load(self.store, id)?;
-        if !profile.location.is_local() {
-            return Ok(());
-        }
         match self.status(id)? {
             RuntimeStatus::Running { outdated: true, .. } => Err(AppError::MachineOutdated(id.clone())),
             RuntimeStatus::Running { .. } => self
@@ -125,6 +139,26 @@ where
                 .step("tell the machine the host build mode"),
             RuntimeStatus::Stopped { .. } => Ok(()),
         }
+    }
+
+    pub fn start_with_host_build(
+        &self,
+        id: &ProfileId,
+        default_entry: &EntryRoute,
+        tunnel: &dyn EntryTunnel,
+        host_build: Option<&HostBuildPlanProvider>,
+    ) -> Result<StartOutcome, AppError> {
+        self.start_with_log(id, default_entry, tunnel, host_build, LogPolicy::default())
+    }
+
+    pub fn restart_with_host_build(
+        &self,
+        id: &ProfileId,
+        default_entry: &EntryRoute,
+        tunnel: &dyn EntryTunnel,
+        host_build: Option<&HostBuildPlanProvider>,
+    ) -> Result<StartOutcome, AppError> {
+        self.restart_with_log(id, default_entry, tunnel, host_build, LogPolicy::default())
     }
 
     pub fn start(&self, id: &ProfileId) -> Result<StartOutcome, AppError> {
@@ -192,14 +226,13 @@ where
     }
 }
 
-/// Attaches the opt-in host build plan only for local profiles with an active host build mode.
+/// Attaches the opt-in host build plan for any profile with an active host build mode (ADR 0038).
 pub(super) fn attach_host_build(
     plan: BootPlan,
     profile: &Profile,
     provider: Option<&HostBuildPlanProvider>,
 ) -> Result<BootPlan, AppError> {
-    if profile.location.is_local()
-        && profile.host_build_mode.is_enabled()
+    if profile.host_build_mode.is_enabled()
         && let Some(build) = provider
         && let Some(hb_plan) = build(profile)?
     {

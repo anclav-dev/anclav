@@ -92,4 +92,14 @@ export const zhServerPage: Record<string, string> = {
     '关闭交换在擦除其文件之前中断了：内存中的内容仍在服务器磁盘上。',
   'Finish wiping':
     '完成擦除',
+
+  // Remote connection progress stages.
+  'Connecting over SSH…': '正在通过 SSH 连接…',
+  'Connecting over SSH': '通过 SSH 连接',
+  'Checking server part…': '正在检查服务端组件…',
+  'Loading profile state…': '正在加载配置状态…',
+  'Loading profile state': '加载配置状态',
+  'Starting environment…': '正在启动环境…',
+  'Forwarding local channels…': '正在转发本地通道…',
+  'Connecting to remote server…': '正在连接远程服务器…',
 }

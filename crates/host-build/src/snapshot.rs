@@ -10,7 +10,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
 
 use crate::error::HostBuildError;
-use crate::policy::MAX_DIR_DEPTH;
+use crate::policy::{MAX_DIR_DEPTH, is_top_level_skipped_dir};
 use crate::seatbelt::is_same_or_subpath_ci;
 use crate::snapshot_copy::{clone_or_copy, create_private_dir, create_unique_work_dir, remove_tree_force};
 
@@ -101,6 +101,9 @@ fn scan_dir_safety(root: &Path, dir: &Path, depth: usize) -> Result<(), HostBuil
             if ft.is_symlink() {
                 validate_single_symlink(root, &path)?;
             } else if ft.is_dir() {
+                if depth == 0 && is_top_level_skipped_dir(&entry.file_name().to_string_lossy()) {
+                    continue;
+                }
                 subdirs.push(path);
             } else if ft.is_file() {
                 if meta.nlink() > 1 {
@@ -270,3 +273,25 @@ pub(crate) fn validate_project_name(name: &str) -> Result<(), HostBuildError> {
 #[cfg(test)]
 #[path = "snapshot_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod skip_dir_tests {
+    use super::*;
+
+    #[test]
+    fn skips_top_level_build_cache_dirs_with_hardlinks_in_safety_scan() {
+        let dir = tempfile::tempdir().unwrap();
+        let proj = dir.path().join("proj");
+        let scratch = dir.path().join("scratch");
+        fs::create_dir_all(proj.join("target/debug")).unwrap();
+        fs::create_dir_all(proj.join("src")).unwrap();
+        fs::write(proj.join("src/main.rs"), "fn main() {}\n").unwrap();
+        let artifact = proj.join("target/debug/orig");
+        fs::write(&artifact, "bin").unwrap();
+        fs::hard_link(&artifact, proj.join("target/debug/linked")).unwrap();
+
+        let snap = create_snapshot(&proj, &scratch, "proj").unwrap();
+        assert!(snap.snapshot_dir().join("src/main.rs").is_file());
+        assert!(!snap.snapshot_dir().join("target").exists());
+    }
+}

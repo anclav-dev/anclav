@@ -21,6 +21,7 @@ import { koSecrets } from './ko/secrets'
 import { koSettings } from './ko/settings'
 import { koTabs } from './ko/tabs'
 import { koTerminal } from './ko/terminal'
+import { koTools } from './ko/tools'
 import { koTransfer } from './ko/transfer'
 import { koVault } from './ko/vault'
 import { koBrowserBlock } from './ko/browser-block'
@@ -37,6 +38,7 @@ export const ko: Record<string, string> = {
   ...koBrowser,
   ...koBundle,
   ...koTerminal,
+  ...koTools,
   ...koTabs,
   ...koFiles,
   ...koImage,

@@ -167,7 +167,7 @@ describe('FilesWorkspace explorer and multi-tab file preview', () => {
     )
 
     await userClick(screen.getByRole('button', { name: 'Collapse all folders' }))
-    assert.equal(treeRow('/tmp/cf-origin.pem'), null)
+    await waitFor(() => assert.ok(treeRow('/tmp/cf-origin.pem') === null))
     await act(async () => { workspaces.revealFile('client-a', '/tmp/cf-origin.pem') })
     await waitFor(
       () => assert.equal(treeRow('/tmp/cf-origin.pem')?.getAttribute('aria-selected'), 'true'),

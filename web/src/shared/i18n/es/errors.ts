@@ -28,8 +28,10 @@ export const esErrors: Record<string, string> = {
   'The machine did not answer in time.': 'La máquina no respondió a tiempo.',
   'The machine is already starting or stopping.': 'La máquina ya está arrancando o deteniéndose.',
   'The machine takes this change only when it starts again. Nothing was changed.': 'La máquina aplica este cambio solo al volver a iniciarse. No se cambió nada.',
-  'The machine was started by an older version of anclav: it can do this once it starts again (on a server, once its server part is updated in Settings → Servers).':
-    'La máquina la inició una versión anterior de anclav: podrá hacerlo cuando vuelva a arrancar (en un servidor, cuando su parte de servidor esté actualizada en Ajustes → Servidores).',
+  'The machine was started by an older version of anclav: it can do this once it starts again (on a server, once its server part is updated in Settings → Integrations → Remote servers).':
+    'La máquina la inició una versión anterior de anclav: podrá hacerlo cuando vuelva a arrancar (en un servidor, cuando su parte de servidor esté actualizada en Ajustes → Integraciones → Servidores remotos).',
+  'This machine was started by an older version of anclav. Restart it to open the browser.':
+    'Esta máquina fue iniciada por una versión anterior de anclav. Reiníciala para abrir el navegador.',
   'The browser is not installed in this profile: install it in its Browser tab.':
     'El navegador no está instalado en este perfil: instálalo en su pestaña Navegador.',
   'The machine started without the browser: restart it to use the browser.':

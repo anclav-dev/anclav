@@ -35,6 +35,7 @@ export function ControlHubWorkSection({
         profileId={profile.id}
         running={running}
         profile={profile}
+        collapsible
         onProfileChange={onChange}
         onOpenProviders={onOpenProviders}
         onOpenHostBuild={onOpenHostBuild}

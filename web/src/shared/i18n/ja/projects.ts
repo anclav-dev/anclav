@@ -79,7 +79,6 @@ export const jaProjects: Record<string, string> = {
   'Only in the machine · {path}': 'マシン内のみ · {path}',
   'Save on this computer': 'このコンピューターに保存',
   '«{name}» from the machine gets a folder on this computer and stays in sync with it.': 'マシンの「{name}」にこのコンピューター上のフォルダーを用意し、同期を保ちます。',
-  'Loading the folder': 'フォルダーを読み込み中',
   'A new folder named «{name}». The machine’s files arrive with the first sync.': '「{name}」という新しいフォルダー。マシンのファイルは最初の同期で届きます。',
   'In the machine it moves to {path} first: only what is there syncs.': 'マシン内ではまず {path} に移動します。同期されるのはそこにあるものだけです。',
   'Back to {place}': '{place} に戻す',

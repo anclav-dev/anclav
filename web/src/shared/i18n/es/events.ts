@@ -52,4 +52,6 @@ export const esEvents: Record<string, string> = {
   'Privacy check: nothing of this computer shows': 'Comprobación de privacidad: no se expone nada de este equipo',
   'Privacy check: {n} thing of this computer shows|Privacy check: {n} things of this computer show':
     'Comprobación de privacidad: se expone {n} dato de este equipo|Comprobación de privacidad: se exponen {n} datos de este equipo',
+  '{tool} in {project}: {result}': '{tool} en {project}: {result}',
+  '{tool}: {result}': '{tool}: {result}',
 }

@@ -25,6 +25,7 @@ use crate::direct_daemon::{ControlCtx, DIRECT_PROXY_TOKEN_VAR, DirectConfig, dis
 use crate::direct_env::{API_PROXY_PATH_FILE, spawn_api_proxy_bridge, write_env_file};
 use crate::direct_files::DirectFiles;
 use crate::direct_forget::forget_direct;
+use crate::direct_session::PROXY_ANTHROPIC_VAR;
 use crate::machine::{Places, Units};
 
 struct StoppedUnits;
@@ -270,6 +271,7 @@ fn pick_display_probes_1_through_63_and_errors_when_all_occupied() {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)]
 fn direct_daemon_handles_idle_session_secrets_uninstall_symlinks_and_env_path() {
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path().join("home");
@@ -282,12 +284,14 @@ fn direct_daemon_handles_idle_session_secrets_uninstall_symlinks_and_env_path() 
         proxy_token: "aaaa1111".into(),
         ..DirectConfig::default()
     };
-    write_env_file(&home, "p1", &cfg, 18080).unwrap();
+    write_env_file(&home, &run_dir, "p1", &cfg, 18080, false, false).unwrap();
     let env_raw = fs::read_to_string(home.join(".config/anclav/env-p1.sh")).unwrap();
     assert!(
         env_raw.contains("export PATH=\"$HOME/.local/bin:$PATH\""),
         "{env_raw}"
     );
+    assert!(!env_raw.contains("ANTHROPIC_API_KEY"), "{env_raw}");
+    assert!(!env_raw.contains("OPENAI_API_KEY"), "{env_raw}");
 
     let ctx = ControlCtx {
         stop: Arc::new(AtomicBool::new(false)),
@@ -295,6 +299,7 @@ fn direct_daemon_handles_idle_session_secrets_uninstall_symlinks_and_env_path() 
         browser: Arc::new(Mutex::new(DirectBrowser::new(home.clone(), run_dir.clone()))),
         browser_sleep: Arc::new(Mutex::new(BrowserSleepTracker::default())),
         cfg: Arc::new(Mutex::new(cfg)),
+        secrets: Arc::default(),
         home: home.clone(),
         run_dir,
         id: "p1".into(),
@@ -325,15 +330,19 @@ fn direct_daemon_handles_idle_session_secrets_uninstall_symlinks_and_env_path() 
         ControlResponse::Ok
     );
 
-    // 2. SessionSecrets rotates proxy_token and rewrites env-<id>.sh.
+    // 2. SessionSecrets rotates proxy_token and rewrites env-<id>.sh for configured providers only.
     let rotated = SecretVar {
         name: DIRECT_PROXY_TOKEN_VAR.into(),
         value: SecretValue::try_from("deadbeef01234567".to_owned()).unwrap(),
     };
+    let ant_marker = SecretVar {
+        name: PROXY_ANTHROPIC_VAR.into(),
+        value: SecretValue::try_from("1".to_owned()).unwrap(),
+    };
     assert_eq!(
         dispatch_control(
             ControlRequest::SessionSecrets {
-                secrets: vec![rotated]
+                secrets: vec![rotated, ant_marker]
             },
             &ctx
         ),
@@ -341,6 +350,8 @@ fn direct_daemon_handles_idle_session_secrets_uninstall_symlinks_and_env_path() 
     );
     let updated = fs::read_to_string(home.join(".config/anclav/env-p1.sh")).unwrap();
     assert!(updated.contains("anclav-proxy-deadbeef01234567"), "{updated}");
+    assert!(updated.contains("ANTHROPIC_API_KEY"), "{updated}");
+    assert!(!updated.contains("OPENAI_API_KEY"), "{updated}");
 
     // 3. Uninstall removes symlinks in ~/.local/bin pointing into the uninstalled harness.
     let harness_bin = home.join(".local/share/anclav/harnesses/claude/1.0/claude");
@@ -372,4 +383,13 @@ fn direct_daemon_handles_idle_session_secrets_uninstall_symlinks_and_env_path() 
         overwrite: false,
     });
     assert_eq!(res, Err(FileRefusal::Exists));
+
+    // 5. Idle browser close records `browser_unused_ms`; manual close clears it.
+    ctx.browser
+        .lock()
+        .unwrap()
+        .close_unused(std::time::Duration::from_secs(600));
+    assert_eq!(ctx.browser.lock().unwrap().closed_unused_ms(), Some(600_000));
+    ctx.browser.lock().unwrap().close();
+    assert_eq!(ctx.browser.lock().unwrap().closed_unused_ms(), None);
 }

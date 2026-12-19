@@ -4,6 +4,7 @@ import type {
   AddonPreview, AgentBrowserStatus, BrowserChange, BrowserIcon, BrowserSettingsView, BrowserTabs, BrowserWindowState,
   ClearKind,
   CommitCookieImportResult, CookieExportFormat, CookieExportPreview, CookieFormat, CookieImportPreview,
+  DirectBrowserInstallResult,
   FontSystem, ImportedCookies, NativeHostStatus, OpenedBrowser, ShownWindow, TakenFonts, ViewEvent, ViewHandle, ViewWsInfo,
 } from './browser-types'
 
@@ -16,6 +17,12 @@ export type BrowserSettingsApi = {
   browserOpen(profileId?: string, url?: string): Promise<ShownWindow>
   /** Closes an embedded profile browser in the machine when its tab closes. */
   browserClose(profileId: string): Promise<void>
+  /** Restarts the profile's browser in place (closes cleanly, then reopens). */
+  browserRestart(id: string): Promise<void>
+  /** Notifies the desktop core that an embedded browser pane was hidden or unmounted. */
+  browserEmbeddedHidden(id: string): Promise<void>
+  /** Installs browser dependencies and Camoufox in the background on a DirectHost VPS. */
+  browserInstallVps(profileId: string): Promise<DirectBrowserInstallResult>
   /** Docks a standalone browser window back into the main window's work area (its «✕»). */
   browserDock(profileId?: string): Promise<void>
   /** Closes a standalone browser window while keeping the guest browser running. */

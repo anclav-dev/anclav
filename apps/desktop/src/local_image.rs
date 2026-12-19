@@ -225,6 +225,7 @@ pub async fn import_image_from(app: AppHandle, path: String) -> CommandResult<Ap
             &cand.info.id,
             shared.core.runtime.guest_protocol(),
         )?;
+        crate::telemetry::note_milestone(&shared.core, "image_ready");
         crate::old_images::tidy(&shared.core);
         settings::prune_stale_browser_override(&shared.core);
         shared.machines.publish(app, &shared.core, &Scope::All);

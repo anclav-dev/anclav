@@ -18,15 +18,9 @@ mod cpu;
 mod debug_console;
 mod diag;
 mod guest;
-#[cfg(target_os = "macos")]
 mod host_build;
-#[cfg(not(target_os = "macos"))]
-#[path = "host_build_stub.rs"]
-mod host_build;
-#[cfg(target_os = "macos")]
-mod host_build_gate;
-#[cfg(target_os = "macos")]
-mod host_build_io;
+mod host_build_control;
+mod host_build_relay;
 mod idle;
 mod journal;
 mod krun;
@@ -48,10 +42,10 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use anclav_guest_protocol::{BootMode, HOST_BUILD_PORT, HOST_PORT, PORT_FORWARD_PORT};
+use anclav_guest_protocol::{BootMode, HOST_PORT, PORT_FORWARD_PORT};
 use anclav_vmm_protocol::{
-    CONTROL_SOCKET, GUEST_SOCKET, GUEST_SSH_PORT, HOST_BUILD_SOCKET, IdlePolicy, KernelFormat, LOCK_FILE,
-    PID_FILE, PORT_FORWARD_SOCKET, SPEC_FILE, STATUS_FILE, SYNC_SOCKET, VIEW_SOCKET, VmSecrets, VmSpec, lock,
+    CONTROL_SOCKET, GUEST_SOCKET, GUEST_SSH_PORT, IdlePolicy, KernelFormat, LOCK_FILE, PID_FILE,
+    PORT_FORWARD_SOCKET, SPEC_FILE, STATUS_FILE, SYNC_SOCKET, VIEW_SOCKET, VmSecrets, VmSpec, lock,
     read_json,
 };
 use anyhow::{Context, Result, bail};
@@ -60,6 +54,15 @@ use crate::krun::Krun;
 use crate::status::StatusBoard;
 
 fn main() {
+    // The Linux cage's helper (ADR 0038): restricts itself and becomes the run's
+    // program, before anything here touches its output or starts a thread.
+    #[cfg(target_os = "linux")]
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|a| a == anclav_host_build::CAGE_EXEC_FLAG)
+    {
+        anclav_host_build::landlock_exec_main(std::env::args_os().skip(2));
+    }
     anclav_vmm_protocol::disable_core_dumps();
     // The exit ssh's ProxyCommand: a plain pipe, nothing of the VMM's own setup.
     let mut args = std::env::args_os().skip(1);
@@ -197,14 +200,11 @@ fn setup_krun_machine(spec: &VmSpec) -> Result<Krun> {
     Ok(krun)
 }
 
-/// The host build bridge's socket, its spec and the machine's run directory.
-type HostBuildListener = (UnixListener, anclav_vmm_protocol::HostBuildSpec, PathBuf);
-
 fn setup_vsock_ports(
     krun: &Krun,
     run_dir: &Path,
     spec: &VmSpec,
-) -> Result<(UnixListener, Option<HostBuildListener>)> {
+) -> Result<(UnixListener, Option<host_build::HostBuildVsock>)> {
     krun.vsock_without_tsi()?;
     let guest_listener = bind_fresh(&run_dir.join(GUEST_SOCKET))?;
     krun.vsock_port(HOST_PORT, &run_dir.join(GUEST_SOCKET), false)?;
@@ -217,22 +217,8 @@ fn setup_vsock_ports(
     krun.vsock_port(anclav_guest_protocol::VIEW_PORT, &run_dir.join(VIEW_SOCKET), true)?;
     let _ = fs::remove_file(run_dir.join(PORT_FORWARD_SOCKET));
     krun.vsock_port(PORT_FORWARD_PORT, &run_dir.join(PORT_FORWARD_SOCKET), true)?;
-    // Opt-in host build bridge (`vsock:7003`, ADR 0030): OFF by default and never on provisioning boots.
-    anclav_vmm_protocol::cleanup_host_build(run_dir);
-    let host_build_listener = if spec.boot == BootMode::Run
-        && let Some(hb_spec) = spec
-            .host_build
-            .as_ref()
-            .filter(|h| h.effective_mode().is_enabled())
-    {
-        let hb_path = run_dir.join(HOST_BUILD_SOCKET);
-        let listener = host_build::bind_socket(&hb_path)?;
-        krun.vsock_port(HOST_BUILD_PORT, &hb_path, false)?;
-        Some((listener, hb_spec.clone(), run_dir.to_path_buf()))
-    } else {
-        None
-    };
-    Ok((guest_listener, host_build_listener))
+    let host_build_vsock = host_build::bind_vsock(krun, run_dir, spec)?;
+    Ok((guest_listener, host_build_vsock))
 }
 
 fn spawn_control_threads(
@@ -240,7 +226,7 @@ fn spawn_control_threads(
     machine: control::Machine,
     probe: Option<activity_probe::ActivityProbe>,
     shutdown: Option<Arc<File>>,
-    host_build_listener: Option<HostBuildListener>,
+    host_build_vsock: Option<host_build::HostBuildVsock>,
     host_build_live: Option<host_build::Live>,
 ) -> Result<()> {
     let sync_projects = Arc::clone(&machine.projects);
@@ -256,21 +242,7 @@ fn spawn_control_threads(
     std::thread::Builder::new()
         .name("control".into())
         .spawn(move || control::serve(&control_listener, &machine, shutdown.as_ref()))?;
-    if let (Some((hb_listener, hb_spec, run_dir)), Some(live)) = (host_build_listener, host_build_live) {
-        std::thread::Builder::new()
-            .name("host-build".into())
-            .spawn(move || {
-                host_build::serve(
-                    &hb_listener,
-                    hb_spec,
-                    &live,
-                    sync_projects,
-                    &host_build_idle,
-                    &run_dir,
-                );
-            })?;
-    }
-    Ok(())
+    host_build::spawn_vsock(host_build_vsock, host_build_live, sync_projects, host_build_idle)
 }
 
 fn configure(
@@ -280,7 +252,7 @@ fn configure(
     board: &Arc<StatusBoard>,
 ) -> Result<ConfiguredVm> {
     let krun = setup_krun_machine(spec)?;
-    let (guest_listener, host_build_listener) = setup_vsock_ports(&krun, run_dir, spec)?;
+    let (guest_listener, host_build_vsock) = setup_vsock_ports(&krun, run_dir, spec)?;
     let ssh_counters = ssh_bridge::start(run_dir)?;
     let runs = spec.boot == BootMode::Run;
 
@@ -319,7 +291,12 @@ fn configure(
     let shutdown = krun.shutdown_fd()?.map(|fd| Arc::new(File::from(fd)));
 
     let control_listener = bind_fresh(&run_dir.join(CONTROL_SOCKET))?;
-    let link = Arc::new(guest::AgentLink::new(secrets.sessions, spec.endpoints.clone()));
+    let initial_tools = host_build_control::initial_tool_names(spec, runs);
+    let link = Arc::new(guest::AgentLink::new(
+        secrets.sessions,
+        spec.endpoints.clone(),
+        initial_tools,
+    ));
     let (b, l, guest_spec) = (Arc::clone(board), Arc::clone(&link), spec.clone());
     let pinned_ports = if runs { spec.pinned_ports.as_slice() } else { &[] };
     let ports =
@@ -334,9 +311,15 @@ fn configure(
         ports: Arc::clone(&ports),
     };
     std::thread::Builder::new().name("guest".into()).spawn(move || {
-        guest::serve(&guest_listener, &b, &l, &used, &move |secrets, endpoints| {
-            guest::configure(&guest_spec, secrets, endpoints, pem.clone())
-        });
+        guest::serve(
+            &guest_listener,
+            &b,
+            &l,
+            &used,
+            &move |secrets, endpoints, tools| {
+                guest::configure(&guest_spec, secrets, endpoints, tools, pem.clone())
+            },
+        );
     })?;
     let projects = projects::Projects::new(
         run_dir.to_owned(),
@@ -348,9 +331,7 @@ fn configure(
     if runs {
         projects.start_when_ready(spec.projects.clone())?;
     }
-    let host_build_live = host_build_listener
-        .as_ref()
-        .map(|(_, hb_spec, _)| host_build::Live::new(hb_spec));
+    let (host_build_live, host_build_relay) = host_build::prepare(host_build_vsock.as_ref(), board);
     let machine = control::Machine {
         run_dir: run_dir.to_owned(),
         board: Arc::clone(board),
@@ -362,6 +343,7 @@ fn configure(
         book,
         journal,
         host_build: host_build_live.clone(),
+        host_build_relay,
         ports,
     };
     spawn_control_threads(
@@ -369,7 +351,7 @@ fn configure(
         machine,
         probe,
         shutdown,
-        host_build_listener,
+        host_build_vsock,
         host_build_live,
     )?;
     Ok((krun, console))

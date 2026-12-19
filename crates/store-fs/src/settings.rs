@@ -17,6 +17,7 @@ use crate::layout::Layout;
 pub use crate::settings_file::SettingsUnreadable;
 pub use crate::settings_idle::IdleSettings;
 use crate::store_settings::SecretStoreSettings;
+use crate::telemetry_settings::TelemetrySettings;
 use crate::terminal_settings::TerminalSettings;
 
 type Result<T> = std::result::Result<T, anclav_app::AdapterError>;
@@ -26,6 +27,28 @@ const SETTINGS_FILE: &str = "settings.json";
 const LOCK_FILE: &str = "settings.lock";
 /// A week of connections: enough to look back on, not a history.
 const DEFAULT_LOG_DAYS: u32 = 7;
+/// Default per-file connection log rotation limit in MiB (two files per stream = 10 MiB).
+pub const DEFAULT_LOG_FILE_MIB: u32 = 5;
+/// Smallest configurable per-file connection log limit in MiB.
+pub const MIN_LOG_FILE_MIB: u32 = 1;
+/// Largest configurable per-file connection log limit in MiB.
+pub const MAX_LOG_FILE_MIB: u32 = 250;
+
+/// Clamps a per-file connection log limit in MiB into the supported range (`1..=250`).
+#[must_use]
+pub const fn normalize_log_file_mib(mib: u32) -> u32 {
+    if mib < MIN_LOG_FILE_MIB {
+        MIN_LOG_FILE_MIB
+    } else if mib > MAX_LOG_FILE_MIB {
+        MAX_LOG_FILE_MIB
+    } else {
+        mib
+    }
+}
+
+const fn default_log_file_mib() -> u32 {
+    DEFAULT_LOG_FILE_MIB
+}
 /// Default root interface font size in pixels (+1pt over the browser's 16 px).
 pub const DEFAULT_UI_SIZE: u8 = 17;
 /// Smallest root interface font size offered in Settings → Appearance.
@@ -113,6 +136,16 @@ pub struct ImageSource {
     pub proxy: Option<String>,
 }
 
+/// How `anclav` alerts the person when an agent asks for a computer tool.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ToolAskAlert {
+    #[default]
+    Notify,
+    Focus,
+    Both,
+}
+
 /// A window's size, in points.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WindowSize {
@@ -138,6 +171,9 @@ pub struct WindowFrame {
 pub struct Settings {
     /// Connection logs last written longer ago than this are removed.
     pub connection_log_days: u32,
+    /// Per-file connection log rotation limit in MiB (`1..=250`, default `5`).
+    #[serde(default = "default_log_file_mib")]
+    pub connection_log_file_mib: u32,
     /// Agent apps reach the machines by name: a `Host` entry per profile in a file
     /// the person's ssh config includes.
     pub ssh_config: bool,
@@ -184,12 +220,25 @@ pub struct Settings {
     /// never exposed inside guest VMs.
     #[serde(default)]
     pub mcp_enabled: bool,
+    /// Automatically download newer local guest images when found.
+    #[serde(default)]
+    pub auto_update_images: bool,
+    /// Automatically install newer server parts on ready remote servers when checked.
+    #[serde(default)]
+    pub auto_update_server_parts: bool,
+    /// Opt-in anonymous usage telemetry (strictly OFF by default).
+    #[serde(default)]
+    pub telemetry: TelemetrySettings,
+    /// How `anclav` alerts the person when an agent asks for a computer tool.
+    #[serde(default)]
+    pub tool_ask_alert: ToolAskAlert,
 }
 
 impl Default for Settings {
     fn default() -> Self {
         Self {
             connection_log_days: DEFAULT_LOG_DAYS,
+            connection_log_file_mib: DEFAULT_LOG_FILE_MIB,
             ssh_config: false,
             language: None,
             keybindings: BTreeMap::new(),
@@ -207,6 +256,10 @@ impl Default for Settings {
             default_entry: EntryRoute::Off,
             strip_upload_metadata: false,
             mcp_enabled: false,
+            auto_update_images: false,
+            auto_update_server_parts: false,
+            telemetry: TelemetrySettings::default(),
+            tool_ask_alert: ToolAskAlert::default(),
         }
     }
 }

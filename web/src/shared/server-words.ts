@@ -1,5 +1,44 @@
-/* Remote server command errors (`apps/desktop/src/server_views.rs`). */
+/* Remote server command errors (`apps/desktop/src/server_views.rs`) and safe
+   server display helpers (never exposing raw IPs in headers or disk cards). */
 import { t } from './i18n'
+
+const IPV4_RE = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/
+const IPV6_BODY_RE = /^[0-9a-fA-F:.]+$/
+
+/** True when `value` looks like a raw IPv4 or IPv6 literal (with optional brackets / port). */
+export function isRawIpAddress(value: string | null | undefined): boolean {
+  const trimmed = value?.trim() ?? ''
+  if (!trimmed) return false
+  let host = trimmed
+  if (host.startsWith('[')) {
+    const close = host.indexOf(']')
+    if (close < 2) return false
+    host = host.slice(1, close)
+  } else {
+    const firstColon = host.indexOf(':')
+    const lastColon = host.lastIndexOf(':')
+    if (firstColon > 0 && firstColon === lastColon) {
+      const port = host.slice(lastColon + 1)
+      if (/^\d{1,5}$/.test(port)) host = host.slice(0, lastColon)
+    }
+  }
+  const v4 = IPV4_RE.exec(host)
+  if (v4) return v4.slice(1).every(octet => Number(octet) <= 255)
+  const colons = host.split(':').length - 1
+  return colons >= 2 && IPV6_BODY_RE.test(host)
+}
+
+/** Friendly server alias if non-empty and not a raw IP address, otherwise `null`. */
+export function safeServerAlias(name: string | null | undefined): string | null {
+  const trimmed = name?.trim() ?? ''
+  if (!trimmed || isRawIpAddress(trimmed)) return null
+  return trimmed
+}
+
+/** Friendly server alias or `fallback` when the server name is empty or a raw IP. */
+export function serverDisplayName(name: string | null | undefined, fallback: string): string {
+  return safeServerAlias(name) ?? fallback
+}
 
 export type ServerErrorCode =
   | 'onServer'
@@ -28,9 +67,17 @@ export function serverErrorWords(code: ServerErrorCode, p: Record<string, string
   switch (code) {
     case 'onServer': return t('This is not available on a server yet.')
     case 'serverCpuIdentityUnsupported': return t('«{name}» does not support custom CPU identity (requires arm64 Linux 6.15+).', p)
-    case 'serverPartSkew': return p.newer === 'true'
-      ? t('«{name}» has a newer server part ({installed}) than this app ({app}): update anclav.', p)
-      : t('«{name}» has the server part {installed}, this app carries {app}: update the server part in Settings → Servers, then start the machine.', p)
+    case 'serverPartSkew': {
+      const alias = safeServerAlias(p.name)
+      if (p.newer === 'true') {
+        return alias
+          ? t('«{name}» has a newer server part ({installed}) than this app ({app}): update anclav.', { ...p, name: alias })
+          : t('This server has a newer server part ({installed}) than this app ({app}): update anclav.', p)
+      }
+      return alias
+        ? t('«{name}» has the server part {installed}, this app carries {app}: update the server part in Settings → Integrations → Remote servers, then start the machine.', { ...p, name: alias })
+        : t('This server has the server part {installed}, this app carries {app}: update the server part in Settings → Integrations → Remote servers, then start the machine.', p)
+    }
     case 'serverNotFound': return t('This server is not there any more.')
     case 'serverUnusable': return t('Machines cannot run on «{name}»: check the server first.', p)
     case 'serverInUse': return t('Profiles live on this server ({profiles}): delete them first.', p)

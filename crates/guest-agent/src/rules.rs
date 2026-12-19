@@ -120,10 +120,12 @@ pub fn banner_steps(motd: Option<&str>, uname: Option<&str>) -> BannerSteps {
 /// The names programs open pages with (ADR 0009): links to the agent, kept
 /// pointing at the one that runs. `BROWSER` in every session names the first.
 pub const OPENERS: [&str; 2] = [BROWSER_OPENER, "/usr/local/bin/xdg-open"];
-/// Neutral CLI symlink for the opt-in host build bridge (`vsock:7003`, ADR 0030).
+/// Neutral CLI symlink for computer tools (`vsock:7003`, ADR 0038).
 pub const HOST_BUILD_CLI: &str = "/usr/local/bin/host-build";
+/// Stdio MCP server symlink for enabled computer tools (`vsock:7003`, ADR 0038).
+pub const TOOLS_MCP_CLI: &str = "/usr/local/bin/host-tools-mcp";
 
-/// The folder of today's links ([`OPENERS`], [`HOST_BUILD_CLI`]).
+/// The folder of today's links ([`OPENERS`], [`HOST_BUILD_CLI`], [`TOOLS_MCP_CLI`]).
 pub const LINK_DIR: &str = "/usr/local/bin";
 /// The agent's own name: the only one it runs as the agent under (its unit's).
 pub const AGENT_NAME: &str = "guest-agent";
@@ -141,7 +143,7 @@ pub fn starts_agent(argv0: &str) -> bool {
 pub fn stale_link(link: &Path, target: &Path) -> bool {
     if OPENERS
         .iter()
-        .chain([&HOST_BUILD_CLI])
+        .chain([&HOST_BUILD_CLI, &TOOLS_MCP_CLI])
         .any(|ours| link == Path::new(ours))
     {
         return false;

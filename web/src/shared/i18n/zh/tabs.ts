@@ -36,6 +36,7 @@ export const zhTabs: Record<string, string> = {
   'anclav is open source. A GitHub star helps other developers find it.':
     'anclav 是开源项目，在 GitHub 上点一颗星能帮助更多开发者发现它。',
   'Star on GitHub': '在 GitHub 上标星',
+  "Don't show again": '不再提示',
   'Internet exit': '互联网出口',
   'Open network settings': '打开网络设置',
   'Open system settings': '打开系统设置',

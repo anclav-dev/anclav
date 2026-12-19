@@ -140,8 +140,8 @@ impl Exit {
 
     /// Connects to `target` through `entry -> self` under `guard`'s rule (ADR 0035).
     /// Strict fail-closed: when `!entry.is_direct()`, never calls direct
-    /// `TcpStream::connect`, and resolves a guest's name on the host only when the
-    /// exit says so (`Names::Host`).
+    /// `TcpStream::connect` and refuses `Names::Host` so host DNS never leaks around
+    /// the active entry hop.
     pub(crate) async fn connect_guarded(
         &self,
         entry: &EntryRuntime,
@@ -181,6 +181,9 @@ impl Exit {
                 })
             }
             Self::Http(p) | Self::Socks5(p) => {
+                if p.resolver() == Names::Host {
+                    return Err(ExitError::Refused(Why::IncompatibleEntry));
+                }
                 let http = matches!(self, Self::Http(_));
                 let through_entry: Open<'_> = &|t: Target| opened(async move { entry.connect_tcp(&t).await });
                 let far = match p.far_behind(entry.server()) {
@@ -266,3 +269,29 @@ mod far_tests;
 #[cfg(test)]
 #[path = "far_hop_tests.rs"]
 mod far_hop_tests;
+
+#[cfg(test)]
+mod entry_host_dns_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn active_entry_hop_refuses_host_dns_on_proxy_exit() {
+        let entry = EntryRuntime::new(&crate::entry::Entry::socks5(
+            Proxy::new("127.0.0.1", 1080, None).unwrap(),
+        ));
+        let guard = Guard::guest(false);
+        let target = Target {
+            host: Host::Name("example.com".into()),
+            port: 443,
+        };
+        let http = Exit::Http(Proxy::new("203.0.113.10", 8080, None).unwrap().names(Names::Host));
+        let socks = Exit::Socks5(Proxy::new("203.0.113.10", 1080, None).unwrap().names(Names::Host));
+        for exit in [http, socks] {
+            let err = exit.connect_guarded(&entry, &guard, &target).await.unwrap_err();
+            assert!(
+                matches!(err, ExitError::Refused(Why::IncompatibleEntry)),
+                "expected IncompatibleEntry refusal, got {err:?}"
+            );
+        }
+    }
+}

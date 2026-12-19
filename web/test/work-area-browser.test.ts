@@ -11,18 +11,22 @@ import {
   closeBrowser, dropProfile, useWorkspace, workspaceNow, workspaces,
 } from '../src/app/workspace-mode-store.ts'
 import { BrowserWindow } from '../src/features/browser/BrowserWindow.tsx'
+import { BrowserFailed } from '../src/features/browser/BrowserFailed.tsx'
 import { KeyTranslator, XK } from '../src/features/browser/keys.ts'
 import { clampViewport } from '../src/features/browser/view-crop.ts'
 import { keysFor } from '../src/features/browser/view-keys.ts'
-import { api, type CoreApi } from '../src/shared/api.ts'
+import { BrowserRuntimeNotice } from '../src/features/profile/BrowserRuntimeNotice.tsx'
+import { api, CoreError, type CoreApi, type ProfileSummary } from '../src/shared/api.ts'
 import { showInBrowserWindow, showInProfileBrowser } from '../src/shared/browser-pages.ts'
 import { isMacPlatform } from '../src/shared/lib/keybindings.ts'
+import { profileSummary, refreshProfiles } from '../src/shared/profiles-store.ts'
 import { STORAGE_KEYS, readStored } from '../src/shared/storage.ts'
 
 type Stubbed = Pick<
   CoreApi,
-  'browserOpen' | 'browserClose' | 'browserDock' | 'browserShow' | 'browserState'
+  'browserOpen' | 'browserClose' | 'browserEmbeddedHidden' | 'browserDock' | 'browserShow' | 'browserState'
   | 'onBrowserState' | 'onBrowserPage' | 'onBrowserPoppedOut' | 'onBrowserDock'
+  | 'listProfiles' | 'imageDownload' | 'appSettings' | 'terminalType' | 'browserInstallVps'
 >
 
 function EmbeddedHost({ profile, onOpenProfile }: { profile: string; onOpenProfile: (id: string) => void }) {
@@ -35,6 +39,7 @@ describe('BrowserWorkspace and pop-out/dock handoffs', () => {
   let was: Stubbed
   let openedIds: Array<{ id?: string; url?: string }>
   let closedIds: string[]
+  let hiddenIds: string[]
   let shownWindows: Array<{ id: string; url?: string }>
   let dockedCount: number
   let firePoppedOut: (payload: { id: string }) => void
@@ -44,6 +49,7 @@ describe('BrowserWorkspace and pop-out/dock handoffs', () => {
     was = {
       browserOpen: api.browserOpen,
       browserClose: api.browserClose,
+      browserEmbeddedHidden: api.browserEmbeddedHidden,
       browserDock: api.browserDock,
       browserShow: api.browserShow,
       browserState: api.browserState,
@@ -51,9 +57,15 @@ describe('BrowserWorkspace and pop-out/dock handoffs', () => {
       onBrowserPage: api.onBrowserPage,
       onBrowserPoppedOut: api.onBrowserPoppedOut,
       onBrowserDock: api.onBrowserDock,
+      listProfiles: api.listProfiles,
+      imageDownload: api.imageDownload,
+      appSettings: api.appSettings,
+      terminalType: api.terminalType,
+      browserInstallVps: api.browserInstallVps,
     }
     openedIds = []
     closedIds = []
+    hiddenIds = []
     shownWindows = []
     dockedCount = 0
     firePoppedOut = () => {}
@@ -63,6 +75,7 @@ describe('BrowserWorkspace and pop-out/dock handoffs', () => {
       return { screen: [1920, 1080], avail: [1920, 1080], window: [0, 0, 1280, 800] }
     }
     api.browserClose = async id => { closedIds.push(id) }
+    api.browserEmbeddedHidden = async id => { hiddenIds.push(id) }
     api.browserDock = async () => { dockedCount += 1 }
     api.browserShow = async (id, url) => { shownWindows.push({ id, url }) }
     api.browserState = async id => ({ id: id ?? 'client-a', name: 'Client A', run: null, failed: null })
@@ -109,6 +122,7 @@ describe('BrowserWorkspace and pop-out/dock handoffs', () => {
     await userClick(screen.getByRole('button', { name: 'Hide browser (keeps running)' }))
     assert.equal(workspaceNow('client-a').surface, 'hub')
     assert.deepEqual(closedIds, [], 'Hide browser keeps guest browser running')
+    assert.ok(hiddenIds.includes('client-a'), 'Hide notifies backend via browserEmbeddedHidden')
 
     await act(async () => { workspaces.openBrowser('client-a') })
     await waitFor(() => assert.ok(screen.getByRole('button', { name: 'Close browser' })))
@@ -167,6 +181,126 @@ describe('BrowserWorkspace and pop-out/dock handoffs', () => {
     assert.equal(raw.includes('top-secret-42'), false, 'OAuth URL must never be written to localStorage')
     assert.equal(raw.includes('browser'), false, 'transient browser state must never be persisted to localStorage')
     assert.equal(raw.includes('terminalTabs'), true, 'terminal tab slots stay persisted')
+  })
+
+  it('pre-flights browserCap in BrowserWorkspace instead of mounting BrowserPane when notInstalled, noLayer, needsRestart, or onServer', async () => {
+    const baseSummary = (overrides: Partial<ProfileSummary>): ProfileSummary => ({
+      id: 'pf-check',
+      name: 'Preflight',
+      state: 'running',
+      exit: 'none',
+      hardware: { cpu: 'Neoverse-N1', cores: 4, memoryMib: 4096 },
+      projects: 0,
+      browserCap: 'notInstalled',
+      location: 'local',
+      runtimeMode: 'micro_vm',
+      encrypted: false,
+      components: [],
+      ...overrides,
+    })
+
+    // 1. notInstalled: does not mount BrowserPane / call api.browserOpen, offers 1-click Install browser.
+    api.listProfiles = async () => [baseSummary({ browserCap: 'notInstalled' })]
+    refreshProfiles()
+    await waitFor(() => assert.equal(profileSummary('pf-check')?.browserCap, 'notInstalled'))
+    const v1 = renderUi(h(BrowserWorkspace, { profile: 'pf-check', browser: { requestSeq: 0 } }))
+    assert.ok(v1.container.querySelector('[data-browser-preflight="notInstalled"]'))
+    assert.ok(screen.getByRole('button', { name: 'Install browser' }))
+    assert.equal(v1.container.querySelector('[data-browser-surface]'), null)
+    assert.equal(openedIds.length, 0)
+    v1.unmount()
+
+    // 2. noLayer on local VM: shows pre-flight with Install browser + Open Settings -> Machines, never calls browserOpen.
+    api.listProfiles = async () => [baseSummary({ browserCap: 'noLayer' })]
+    refreshProfiles()
+    await waitFor(() => assert.equal(profileSummary('pf-check')?.browserCap, 'noLayer'))
+    const v2 = renderUi(h(BrowserWorkspace, { profile: 'pf-check', browser: { requestSeq: 0 } }))
+    assert.ok(v2.container.querySelector('[data-browser-preflight="noLayer"]'))
+    assert.ok(screen.getByRole('button', { name: 'Install browser' }))
+    assert.ok(screen.getByRole('button', { name: 'Open Settings → Machines' }))
+    assert.equal(openedIds.length, 0)
+    v2.unmount()
+
+    // 3. noLayer on Direct VPS: shows clean 1-click Install browser (zero raw shell wall) and calls browserInstallVps.
+    let downloads = 0
+    const vpsInstalledIds: string[] = []
+    const typedInTerminal: Array<{ id: string; text: string }> = []
+    api.imageDownload = async () => { downloads += 1 }
+    api.terminalType = async (id, text) => { typedInTerminal.push({ id, text }) }
+    api.browserInstallVps = async id => {
+      vpsInstalledIds.push(id)
+      return { status: 'installed' }
+    }
+    api.listProfiles = async () => [baseSummary({ browserCap: 'noLayer', location: 'server', runtimeMode: 'direct_host' })]
+    refreshProfiles()
+    await waitFor(() => assert.equal(profileSummary('pf-check')?.runtimeMode, 'direct_host'))
+    const v3 = renderUi(h(BrowserWorkspace, { profile: 'pf-check', browser: { requestSeq: 0 } }))
+    assert.ok(v3.container.querySelector('[data-browser-preflight="noLayer-direct"]'))
+    assert.equal(v3.container.querySelector('[data-slot="command-block"]'), null, 'no shell wall on screen')
+    await userClick(screen.getByRole('button', { name: 'Install browser' }))
+    assert.deepEqual(vpsInstalledIds, ['pf-check'])
+    assert.deepEqual(typedInTerminal, [], 'no Terminal opened when background install succeeds')
+    assert.ok(screen.getByRole('button', { name: 'Browser settings' }))
+    assert.equal(screen.queryByRole('button', { name: 'Download VM runtime' }), null)
+    assert.equal(downloads, 0)
+    assert.equal(openedIds.length, 0)
+    v3.unmount()
+
+    // 4. needsRestart: shows Restart now action and invokes onRestart.
+    let restarts = 0
+    api.listProfiles = async () => [baseSummary({ browserCap: 'needsRestart', components: ['browser'] })]
+    refreshProfiles()
+    await waitFor(() => assert.equal(profileSummary('pf-check')?.browserCap, 'needsRestart'))
+    const v4 = renderUi(h(BrowserWorkspace, {
+      profile: 'pf-check',
+      browser: { requestSeq: 0 },
+      onRestart: () => { restarts += 1 },
+    }))
+    assert.ok(v4.container.querySelector('[data-browser-preflight="needsRestart"]'))
+    await userClick(screen.getByRole('button', { name: 'Restart now' }))
+    assert.equal(restarts, 1)
+    assert.equal(openedIds.length, 0)
+    v4.unmount()
+
+    // 5. onServer: shows unavailable message without calling browserOpen.
+    api.listProfiles = async () => [baseSummary({ browserCap: 'onServer', location: 'server' })]
+    refreshProfiles()
+    await waitFor(() => assert.equal(profileSummary('pf-check')?.browserCap, 'onServer'))
+    const v5 = renderUi(h(BrowserWorkspace, { profile: 'pf-check', browser: { requestSeq: 0 } }))
+    assert.ok(v5.container.querySelector('[data-browser-preflight="onServer"]'))
+    assert.ok(screen.getByText('Browser is not available on a server'))
+    assert.equal(openedIds.length, 0)
+    v5.unmount()
+
+    // 6. BrowserRuntimeNotice on Direct VPS falls back to Terminal only when backend returns needsSudo.
+    let settingsChecks = 0
+    typedInTerminal.length = 0
+    api.listProfiles = async () => [baseSummary({ browserCap: 'noLayer', location: 'server', runtimeMode: 'direct_host' })]
+    refreshProfiles()
+    await waitFor(() => assert.equal(profileSummary('pf-check')?.browserCap, 'noLayer'))
+    api.appSettings = async () => { settingsChecks += 1; return was.appSettings() }
+    api.browserInstallVps = async () => ({ status: 'needsSudo', command: 'sudo apt-get install -y camoufox' })
+    const v6 = renderUi(h(BrowserRuntimeNotice, { profileId: 'pf-check', isDirectHost: true, onChange: () => {} }))
+    assert.ok(screen.getByText('Browser setup required on this VPS'))
+    assert.equal(v6.container.querySelector('[data-slot="command-block"]'), null, 'no shell wall in notice')
+    await userClick(screen.getByRole('button', { name: 'Install browser' }))
+    await waitFor(() => assert.deepEqual(typedInTerminal, [{ id: 'pf-check', text: 'sudo apt-get install -y camoufox\r' }]))
+    assert.equal(settingsChecks, 0)
+    assert.equal(downloads, 0)
+    v6.unmount()
+
+    // 7. BrowserFailed renders Direct VPS "Run in Terminal:" command inline via CommandBlock.
+    const err = new CoreError({
+      kind: 'failed',
+      code: 'browserFailed',
+      params: { detail: 'Camoufox is not installed on this VPS. Run in Terminal:\napt-get install -y xvnc' },
+    })
+    const v7 = renderUi(h(BrowserFailed, { error: err, retry: () => {} }))
+    assert.ok(screen.getByText('Camoufox is not installed on this VPS.'))
+    const cmdBlock = v7.container.querySelector('[data-slot="command-block"]')
+    assert.ok(cmdBlock?.textContent?.includes('apt-get install -y xvnc'))
+    assert.equal(screen.queryByRole('button', { name: 'Copy details' }), null)
+    v7.unmount()
   })
 })
 
@@ -306,11 +440,14 @@ describe('embedded browser focus isolation and aspect-fit scaling', () => {
 
   it('passes main-window shortcuts through in embedded mode while keeping browser shortcuts', () => {
     const embedded = new KeyTranslator(true)
+    const standalone = new KeyTranslator(false)
     const key = (code: string, k: string, meta = true) =>
       ({ key: k, code, meta, alt: false, ctrl: false, shift: false })
-    for (const [code, k] of [['KeyK', 'k'], ['KeyB', 'b'], ['Backslash', '\\'], ['Comma', ','], ['KeyW', 'w']]) {
+    for (const [code, k] of [['KeyK', 'k'], ['KeyB', 'b'], ['Backslash', '\\'], ['Comma', ',']]) {
       assert.equal(embedded.down(key(code, k)).pass, true, `embedded passes ⌘${k} to main window`)
     }
+    assert.equal(embedded.down(key('KeyW', 'w')).pass, false, '⌘W closes guest browser tab when embedded')
+    assert.equal(standalone.down(key('KeyW', 'w')).pass, true, '⌘W stays a window shortcut when standalone')
     assert.equal(embedded.down(key('KeyC', 'c')).copy, true, '⌘C still copies in embedded browser')
     assert.equal(embedded.down(key('KeyV', 'v')).paste, true, '⌘V still pastes in embedded browser')
     assert.equal(embedded.down(key('KeyT', 't')).pass, false, '⌘T stays in embedded browser when focused')

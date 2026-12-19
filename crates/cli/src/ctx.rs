@@ -240,8 +240,8 @@ impl Ctx {
         self.finish_prepare_secrets();
     }
 
-    /// Non-interactive variant for `ProxyCommand` where `stdin`/`stdout` carry
-    /// the binary SSH protocol stream and must never be prompted or read.
+    /// Non-interactive variant for `ProxyCommand` and MCP where `stdin`/`stdout`
+    /// carry protocol frames and must never be prompted or read.
     pub fn prepare_secrets_noninteractive(&self) -> Result<()> {
         if self.secrets_ready.replace(true) {
             return Ok(());
@@ -251,6 +251,39 @@ impl Ctx {
             return Err(e);
         }
         self.finish_prepare_secrets();
+        Ok(())
+    }
+
+    /// Interactive CLI helper: unlocks/prepares vault secrets when `profile`
+    /// runs on a remote server (no-op for local profiles so local operations
+    /// never prompt unnecessarily).
+    pub fn prepare_secrets_for_profile(&self, profile: &anclav_domain::Profile) {
+        if !profile.location.is_local() {
+            self.prepare_secrets();
+        }
+    }
+
+    /// Loads `id` and prepares secrets interactively if it is a remote profile.
+    pub fn prepare_secrets_for_profile_id(&self, id: &ProfileId) {
+        if let Ok(Some(profile)) = self.profiles.load(id) {
+            self.prepare_secrets_for_profile(&profile);
+        }
+    }
+
+    /// Non-interactive MCP helper: prepares vault secrets when `profile` runs
+    /// on a remote server, failing cleanly if locked.
+    pub fn prepare_secrets_for_profile_noninteractive(&self, profile: &anclav_domain::Profile) -> Result<()> {
+        if !profile.location.is_local() {
+            self.prepare_secrets_noninteractive()?;
+        }
+        Ok(())
+    }
+
+    /// Loads `id` and prepares secrets non-interactively if it is a remote profile.
+    pub fn prepare_secrets_for_profile_id_noninteractive(&self, id: &ProfileId) -> Result<()> {
+        if let Ok(Some(profile)) = self.profiles.load(id) {
+            self.prepare_secrets_for_profile_noninteractive(&profile)?;
+        }
         Ok(())
     }
 
@@ -302,3 +335,33 @@ fn with_owner<P, S, K>(machines: RemoteMachines<P, S, K>, layout: &Layout) -> Re
 #[cfg(test)]
 #[path = "ctx_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod remote_secret_tests {
+    use super::*;
+    use rand::SeedableRng;
+    use rand::rngs::StdRng;
+
+    #[test]
+    fn prepare_secrets_for_profile_skips_local_and_prepares_server_profiles() {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = Ctx::for_tests(dir.path());
+        let local = ctx
+            .profile_service()
+            .create("local", &mut StdRng::seed_from_u64(11))
+            .unwrap();
+        ctx.prepare_secrets_for_profile(&local);
+        assert!(
+            !ctx.secrets_prepared(),
+            "local profile must not trigger vault prepare"
+        );
+
+        let mut remote = local;
+        remote.location = anclav_domain::Location::Server(ServerId::try_from("0123456789abcdef").unwrap());
+        ctx.prepare_secrets_for_profile(&remote);
+        assert!(
+            ctx.secrets_prepared(),
+            "server profile must trigger vault prepare"
+        );
+    }
+}

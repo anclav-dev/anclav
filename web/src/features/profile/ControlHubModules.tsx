@@ -7,19 +7,22 @@ import {
   BotIcon, ChevronRightIcon, CompassIcon, CpuIcon, KeyRoundIcon, PlusIcon,
 } from 'lucide-react'
 
-import { api, type HarnessesView, type ProfileDetail, type VaultEntrySummary } from '~/shared/api'
+import { api, errorMessage, type HarnessesView, type ProfileDetail, type ProfileSummary, type VaultEntrySummary } from '~/shared/api'
 import { t, tn } from '~/shared/i18n'
 import { useLoad } from '~/shared/lib/use-load'
 import { subscribeHarnesses, usePendingHarness } from '~/shared/machine-work'
 import { profileModulesOf } from '~/shared/profile-modes'
 import { useProfileSummary } from '~/shared/profiles-store'
+import { STORAGE_KEYS } from '~/shared/storage'
 import { Button, InlineButton } from '~/shared/ui/button'
 import { ListRowButton } from '~/shared/ui/list-row'
-import { SettingsSection } from '~/shared/ui/settings/settings-layout'
 import { Spinner } from '~/shared/ui/spinner'
 import { VisibleText } from '~/shared/ui/visible-text'
 
+import { browserOf } from './browser-block'
+import { ControlHubSection } from './ControlHubSection'
 import type { ProfileView } from './profile-view'
+import { subscribeVaultChanged } from './vault-events'
 import { Hint, withHint } from '~/shared/ui/hint'
 
 function ModuleRow({
@@ -96,34 +99,41 @@ function AgentsModuleRow({ id, onOpen }: { id: string; onOpen: () => void }) {
   )
 }
 
-function browserSummary(profile: ProfileDetail, running: boolean): string {
+function browserSummary(profile: ProfileSummary, running: boolean): string {
   if (profile.browserCap === 'noLayer') return t('Needs Browser component')
   if (profile.browserCap === 'onServer') return t('Unavailable on server')
+  if (profile.browserCap === 'notInstalled') return t('Not installed')
   if (profile.browserCap === 'needsRestart') return t('Restart to enable')
+  if (running && profile.browserFailed) return t('Closed with an error', undefined, 'browser')
   if (running && profile.browserWaiting) return t('Page waiting')
   return running ? t('Ready') : t('Ready on start')
 }
 
-function browserHint(profile: ProfileDetail, running: boolean): string {
+function browserHint(profile: ProfileSummary, running: boolean): string {
   if (profile.browserCap === 'noLayer') return t('The machine\'s system has no browser; get a newer one in Settings')
   if (profile.browserCap === 'onServer') return t('Only profiles on this computer have a browser')
+  if (profile.browserCap === 'notInstalled') return t('The browser is not installed')
   if (profile.browserCap === 'needsRestart') return t('It is installed: restart the machine to use it')
+  if (running && profile.browserFailed) return t('Closed with an error', undefined, 'browser')
   if (running && profile.browserWaiting) return t('A page waits to open in it')
   return t('A separate browser that goes out through this profile\'s exit')
 }
 
 function VaultModuleRow({ id, onOpen }: { id: string; onOpen: () => void }) {
-  const [loaded, setLoaded] = useState<{ id: string; entries: VaultEntrySummary[] } | null>(null)
+  const [loaded, setLoaded] = useState<{ id: string; entries: VaultEntrySummary[] | null; error?: string } | null>(null)
+  const [rev, setRev] = useState(0)
+  useEffect(() => subscribeVaultChanged(id, () => setRev(r => r + 1)), [id])
   useEffect(() => {
     let live = true
     api.listVaultEntries(id).then(
       entries => { if (live) setLoaded({ id, entries }) },
-      () => { if (live) setLoaded({ id, entries: [] }) },
+      (e: unknown) => { if (live) setLoaded({ id, entries: null, error: errorMessage(e) }) },
     )
     return () => { live = false }
-  }, [id])
+  }, [id, rev])
 
-  const entries = loaded?.id === id ? loaded.entries : null
+  const current = loaded?.id === id ? loaded : null
+  const entries = current ? current.entries : null
   const totpCount = entries ? entries.filter(e => e.hasTotp).length : 0
   const summary = entries === null
     ? t('Enabled')
@@ -136,7 +146,7 @@ function VaultModuleRow({ id, onOpen }: { id: string; onOpen: () => void }) {
   return (
     <ModuleRow
       moduleKey="vault"
-      hint={t('Saved passwords and one-time codes; 2FA entries make the codes')}
+      hint={current?.error ?? t('Saved passwords and one-time codes; 2FA entries make the codes')}
       icon={<KeyRoundIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />}
       label={t('Vault')}
       summary={summary}
@@ -154,8 +164,12 @@ export function ControlHubModules({
   running: boolean
   onOpen: (view: ProfileView) => void
 }) {
-  const modules = profileModulesOf(profile)
-  const showBrowserRow = modules.browserEnabled
+  const row = useProfileSummary(profile.id)
+  const live: ProfileSummary = row
+    ? { ...profile, ...row, ...browserOf(row), components: row.components ?? profile.components }
+    : profile
+  const modules = profileModulesOf(live)
+  const showBrowserRow = modules.browserEnabled || (live.browserCap === 'notInstalled' && profile.components.includes('browser'))
   const hasAnyOptionalModule = modules.agentsEnabled || showBrowserRow || Boolean(modules.vaultEnabled) || modules.personaEnabled
   const deviceSummary = [
     profile.device.hostname,
@@ -163,10 +177,21 @@ export function ControlHubModules({
     profile.device.timezone,
   ].filter(Boolean).join(' · ')
 
+  const activeModules = [
+    modules.agentsEnabled ? t('AI Agents') : null,
+    showBrowserRow ? t('Browser') : null,
+    modules.vaultEnabled ? t('Vault') : null,
+    modules.personaEnabled ? t('Device') : null,
+  ].filter(Boolean)
+  const collapsedSummary = activeModules.length > 0 ? activeModules.join(' · ') : t('None')
+
   return (
-    <SettingsSection
+    <ControlHubSection
       data-control-hub-modules
       title={t('Connected modules')}
+      storageKey={STORAGE_KEYS.profileModulesCollapsed}
+      grouped
+      summary={collapsedSummary}
       headerAction={(
         <Hint text={t('Turn optional parts on or off: agents, browser, vault, identity')}>
           <Button size="xs" variant="outline" onClick={() => onOpen('modules')}>
@@ -186,8 +211,8 @@ export function ControlHubModules({
               moduleKey="browser"
               icon={<CompassIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />}
               label={t('Browser')}
-              summary={browserSummary(profile, running)}
-              hint={browserHint(profile, running)}
+              summary={browserSummary(live, running)}
+              hint={browserHint(live, running)}
               onClick={() => onOpen('browser')}
             />
           ) : null}
@@ -213,6 +238,6 @@ export function ControlHubModules({
           </InlineButton>
         </p>
       )}
-    </SettingsSection>
+    </ControlHubSection>
   )
 }

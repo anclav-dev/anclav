@@ -92,6 +92,8 @@ fn up(u: Up) -> RuntimeStatus {
         reach: crate::MachineReach::Local,
         ports: vec![],
         idle: None,
+        tool_asks_seq: 0,
+        tool_runs_seq: 0,
     }
 }
 

@@ -69,6 +69,7 @@ mod once;
 mod onepassword;
 mod opened_store;
 mod owned;
+mod permissions;
 mod profile_file;
 mod profile_locks;
 mod profiles;
@@ -87,6 +88,7 @@ mod ssh_discover;
 mod staged_transfers;
 mod staged_transfers_crypto;
 mod store_settings;
+mod telemetry_settings;
 mod templates;
 mod terminal_settings;
 mod user_dirs;
@@ -117,6 +119,8 @@ pub use footprint::{Footprint, FootprintError, NotOurs, remove_entry, remove_if_
 pub use harness_cache::{FsHarnessCache, HarnessCacheFsError};
 pub use host_build_trust::{FsHostBuildTrustStore, HOST_BUILD_TRUST_FILE, HOST_BUILD_TRUST_LOCK_FILE};
 pub use host_files::FsHostFiles;
+#[cfg(feature = "fuzzing")]
+pub use host_provider_discover::fuzz_host_config;
 pub use host_provider_discover::{
     FsHostProviderDiscoverer, MAX_HOST_CONFIG_BYTES, discover_host_provider_configs,
 };
@@ -133,14 +137,18 @@ pub use manager_program::ProgramDirs;
 pub use once::run_once;
 pub use opened_store::Store;
 pub use owned::{only_ours, only_ours_from_root};
+pub use permissions::{
+    FsPermissions, PERMISSIONS_FILE, PERMISSIONS_LOCK_FILE, PermissionsLock, PermissionsState,
+};
 pub use profiles::FsProfiles;
 pub use proxies::{FsProxyStore, PROXY_SERVICE};
 pub use server_autostart::{FsServerAutoStartStore, SERVER_AUTOSTART_FILE, SERVER_AUTOSTART_LOCK_FILE};
 pub use server_owner::server_owner_secret;
 pub use servers::{FsServers, SERVER_SERVICE};
 pub use settings::{
-    DEFAULT_UI_SIZE, FsSettings, IdleSettings, ImageSource, Language, ParseLanguageError, Settings,
-    SettingsUnreadable, UI_SIZE_MAX, UI_SIZE_MIN, WindowFrame, WindowSize, normalize_ui_size,
+    DEFAULT_LOG_FILE_MIB, DEFAULT_UI_SIZE, FsSettings, IdleSettings, ImageSource, Language, MAX_LOG_FILE_MIB,
+    MIN_LOG_FILE_MIB, ParseLanguageError, Settings, SettingsUnreadable, ToolAskAlert, UI_SIZE_MAX,
+    UI_SIZE_MIN, WindowFrame, WindowSize, normalize_log_file_mib, normalize_ui_size,
 };
 pub use snapshots::FsSnapshots;
 pub use ssh_discover::{FsSshConfigDiscoverer, MAX_CONFIG_FILE_BYTES, MAX_CONFIG_FILES, discover_ssh_hosts};
@@ -148,6 +156,9 @@ pub use staged_transfers::{FsStagedTransferStore, MAX_STAGED_FILE_BYTES, StagedT
 pub use staged_transfers_crypto::{STAGED_TRANSFER_MAGIC, StagedTransferKey, StagedTransferKeyProvider};
 pub use store_settings::{
     DEFAULT_PLACE, MasterKeyBackend, ParseMasterKeyBackendError, PlaceError, SecretStoreSettings,
+};
+pub use telemetry_settings::{
+    TelemetrySettings, normalize_connected_editor, normalize_first_run_error, normalize_onboarding_milestone,
 };
 pub use templates::{FsTemplateStore, TEMPLATES_FILE};
 pub use terminal_settings::{Bell, CursorStyle, OpenTerminalIn, RightClick, TerminalSettings, TerminalTheme};

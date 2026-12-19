@@ -124,4 +124,26 @@ describe('browser install', () => {
     await waitFor(() => assert.ok(screen.getByText('Restart the machine now?')))
     await userClick(screen.getByRole('button', { name: 'Later' }))
   })
+
+  it('shows an inline 1-click VM runtime download banner in BrowserSection when browser is enabled but browserCap is noLayer', async () => {
+    const base = await api.getProfile('client-a')
+    const profile: ProfileDetail = { ...base, components: ['browser'], browserCap: 'noLayer' }
+    const origDownload = api.imageDownload
+    const origSettings = api.appSettings
+    let started = 0
+    api.appSettings = async () => ({
+      ...(await origSettings()),
+      image: { id: 'img-old', kernel: 'Linux 6.12', built: '2025-01-01', sizeMib: 512, outdated: true, hasBrowser: true },
+    })
+    api.imageDownload = async () => { started += 1 }
+    try {
+      renderUi(h(BrowserSection, { profile, onChange: noop }))
+      await waitFor(() => assert.ok(screen.getByText('Update the VM runtime first')))
+      await userClick(screen.getByRole('button', { name: 'Download VM runtime' }))
+      await waitFor(() => assert.equal(started, 1))
+    } finally {
+      api.imageDownload = origDownload
+      api.appSettings = origSettings
+    }
+  })
 })

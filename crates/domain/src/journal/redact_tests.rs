@@ -126,3 +126,18 @@ fn github_copilot_oauth_tokens_are_redacted_while_short_prefixes_stay() {
     let short = "gho_short ghu_12345 ghs_abc ghr_xyz";
     assert_eq!(r().text(short), short);
 }
+
+#[test]
+fn secrets_in_json_object_keys_and_nested_secret_objects_are_redacted() {
+    let mut v = json!({
+        OWN: "",
+        "auth": {
+            OWN: "nested-val"
+        }
+    });
+    r().json(&mut v);
+    let dumped = serde_json::to_string(&v).unwrap();
+    assert!(!dumped.contains(OWN), "{dumped}");
+    assert_eq!(v["[redacted]"], REDACTED);
+    assert_eq!(v["auth"]["[redacted]"], REDACTED);
+}

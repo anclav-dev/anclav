@@ -25,13 +25,19 @@ mod direct_browser_x11;
 mod direct_daemon;
 mod direct_egress;
 mod direct_egress_rules;
+mod direct_endpoints;
 mod direct_env;
 mod direct_files;
 mod direct_forget;
 mod direct_harness;
+mod direct_mcp;
+mod direct_mcp_wiring;
 mod direct_ports;
 mod direct_proc;
+mod direct_session;
+mod direct_ssh_wrap;
 mod direct_tagged;
+mod direct_tools;
 mod direct_watch;
 mod machine;
 mod owner;
@@ -40,6 +46,8 @@ mod rootfs;
 mod system;
 mod unit;
 
+#[cfg(test)]
+mod direct_session_tests;
 #[cfg(test)]
 mod direct_tests;
 
@@ -84,6 +92,15 @@ fn main() -> Result<()> {
     let Some((command, rest)) = args.split_first() else {
         bail!("{USAGE}");
     };
+    match command.as_str() {
+        "host-build" => std::process::exit(direct_tools::run_host_build_cli(rest)),
+        "host-tools-mcp" => {
+            return direct_mcp::run_host_tools_mcp(rest).map_err(|msg| anyhow::anyhow!("{msg}"));
+        }
+        "direct-exec" => return direct_session::run_direct_exec(rest),
+        "direct-ssh-wrap" => return direct_ssh_wrap::run_direct_ssh_wrap(rest),
+        _ => {}
+    }
     let sys = system::Linux;
     let mut out = std::io::stdout().lock();
     match command.as_str() {

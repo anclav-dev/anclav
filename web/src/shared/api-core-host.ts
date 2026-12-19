@@ -8,12 +8,14 @@ type SubscribeFn = <T>(event: string, listener: (payload: T) => void) => () => v
 
 type HostApiKeys =
   | 'appSettings' | 'usage' | 'usageHistory' | 'setShownProfile' | 'diskUse' | 'overview' | 'uiSettings' | 'setLanguage' | 'setKeybindings'
-  | 'setUiSize' | 'onUiSize' | 'onLanguage' | 'setLogDays' | 'clearLogs' | 'setStripUploadMetadata' | 'setSshConfig'
+  | 'setUiSize' | 'onUiSize' | 'onLanguage' | 'setLogDays' | 'setLogFileMib' | 'clearLogs' | 'setStripUploadMetadata' | 'setSshConfig'
+  | 'setLaunchAtLogin' | 'setToolAskAlert' | 'setAutoUpdateComponents' | 'confirmAppQuit' | 'onQuitRequested' | 'onProfileConnectStep'
   | 'setMcpEnabled' | 'listMcpClients' | 'installMcpClient' | 'uninstallMcpClient' | 'runDoctor'
   | 'importImage' | 'importImageFrom' | 'removeOldImages' | 'setRemoveOldImages'
   | 'harnessCacheStatus' | 'clearHarnessCache' | 'setIdle' | 'setUpdateHarnesses'
   | 'copyDiagnostics' | 'checkAppUpdate' | 'appUpdateStatus' | 'downloadAppUpdate'
   | 'cancelAppUpdate' | 'installAppUpdate' | 'onAppUpdate' | 'openAppReleaseUrl' | 'openGithubRepo' | 'clipboardText' | 'clipboardWrite'
+  | 'telemetryState' | 'setTelemetry' | 'resetTelemetryId' | 'buildErrorReport' | 'sendErrorReport'
   | 'secretStore' | 'setMasterKeyBackend' | 'unlockSecretStore' | 'secretsToMove' | 'moveSecrets'
   | 'exportVaultRecoveryKey' | 'copyVaultRecoveryKey' | 'restoreVaultRecoveryKey' | 'panicLockAll'
   | 'onSecretsMove' | 'onProfiles' | 'onFolders' | 'onMachineError' | 'onProjects' | 'onPorts'
@@ -36,7 +38,15 @@ export function coreHostApi(call: CallFn, subscribe: SubscribeFn): Pick<CoreApi,
     onUiSize: listener => subscribe<number>('ui-size', listener),
     onLanguage: listener => subscribe<null>('language', () => listener()),
     setLogDays: days => call('set_log_days', { days }),
+    setLogFileMib: fileMib => call('set_log_file_mib', { fileMib }),
     clearLogs: () => call('clear_logs'),
+    setLaunchAtLogin: on => call('set_launch_at_login', { on }),
+    setToolAskAlert: alert => call('set_tool_ask_alert', { alert }),
+    setAutoUpdateComponents: opts =>
+      call('set_auto_update_components', { images: opts.images ?? null, serverParts: opts.serverParts ?? null }),
+    confirmAppQuit: stopMachines => call('confirm_app_quit', { stopMachines }),
+    onQuitRequested: listener => subscribe('quit-requested', listener),
+    onProfileConnectStep: listener => subscribe('profile-connect-step', listener),
     setStripUploadMetadata: on => call('set_strip_upload_metadata', { on }),
     setSshConfig: on => call('set_ssh_config', { on }),
     setMcpEnabled: on => call('set_mcp_enabled', { on }),
@@ -61,6 +71,11 @@ export function coreHostApi(call: CallFn, subscribe: SubscribeFn): Pick<CoreApi,
     onAppUpdate: listener => subscribe('app-update', listener),
     openAppReleaseUrl: url => call('open_app_release_url', { url }),
     openGithubRepo: () => call('open_github_repo'),
+    telemetryState: () => call('telemetry_state'),
+    setTelemetry: (enabled, asked) => call('set_telemetry', { enabled, asked }),
+    resetTelemetryId: () => call('reset_telemetry_id'),
+    buildErrorReport: (code, message, detail) => call('build_error_report', { code, message, detail }),
+    sendErrorReport: json => call('send_error_report', { json }),
     clipboardText: () => call('clipboard_text'),
     clipboardWrite: text => call('clipboard_write', { text }),
     secretStore: () => call('secret_store'),

@@ -65,7 +65,7 @@ export function EntryRouteFields({ draft, saved, busy, onChange, onPickWireguard
       ? t('Loading servers…')
       : options.length
         ? t('Opens a local SOCKS5 tunnel over ssh -N -D using this server.')
-        : t('Add a server in Settings → Servers first.')
+        : t('Add a server in Settings → Integrations → Remote servers first.')
     return (
       <SettingsRow title={t('SSH server')} icon={<ServerIcon />}
         description={description}

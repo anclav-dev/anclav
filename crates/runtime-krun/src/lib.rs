@@ -24,33 +24,30 @@ mod tail;
 mod tally;
 mod vmm_kill;
 mod vmm_process;
+mod vmm_start;
 mod watch;
 
+use anclav_vmm_client::control;
 use anclav_vmm_client::machine::Machine;
 use anclav_vmm_client::status::{self, running, setting_up};
-use anclav_vmm_client::{control, spec};
 
-use std::fs::{self, File};
-use std::io::Write;
-use std::os::unix::fs::DirBuilderExt;
-use std::os::unix::process::CommandExt;
+use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use anclav_app::{
-    BootMode, BootPlan, BrowserRequest, IdlePolicy, MachineRuntime, ProjectPlan, RuntimeStatus,
+    BootPlan, BrowserRequest, EnabledToolPlan, IdlePolicy, MachineRuntime, ProjectPlan, RuntimeStatus,
 };
 use anclav_domain::{
-    BrowserTabs, Endpoint, EnvVar, ExitAddress, ExitPin, FileAnswer, FileAsk, FileRefusal, GuestVersion,
-    HarnessStageAnswer, HarnessStageAsk, IdleReason, Install, ModelId, ModelsAsk, PlainName, ProfileId,
-    SecretVar, SyncReport,
+    Answer, BrowserTabs, Endpoint, EnvVar, ExitAddress, ExitPin, FileAnswer, FileAsk, FileRefusal, Grant,
+    GuestVersion, HarnessStageAnswer, HarnessStageAsk, IdleReason, Install, ModelId, ModelsAsk, PlainName,
+    ProfileId, SecretVar, SyncReport, ToolAsk, ToolRun,
 };
 use anclav_vmm_protocol::{
-    ControlRequest, LOCK_FILE, SPEC_FILE, SSH_SOCKET, STATUS_FILE, VIEW_SOCKET, VMM_LOG, VmSecrets, VmSpec,
-    VmStatus, lock, read_json, write_json_atomic,
+    ControlRequest, LOCK_FILE, SPEC_FILE, SSH_SOCKET, STATUS_FILE, VIEW_SOCKET, VMM_LOG, VmSpec, VmStatus,
+    lock, read_json,
 };
 
 pub use host::{HostLimits, HostMarkers, host_markers, host_user};
@@ -62,14 +59,14 @@ pub use watch::MachineWatch;
 type Result<T> = std::result::Result<T, anclav_app::AdapterError>;
 
 /// How long the VMM may take to open its control socket.
-const SPAWN_TIMEOUT: Duration = Duration::from_secs(5);
-const POLL: Duration = Duration::from_millis(10);
-const PRIVATE_DIR: u32 = 0o700;
+pub(crate) const SPAWN_TIMEOUT: Duration = Duration::from_secs(5);
+pub(crate) const POLL: Duration = Duration::from_millis(10);
+pub(crate) const PRIVATE_DIR: u32 = 0o700;
 
 pub(crate) type ExitHook = Arc<dyn Fn(&ProfileId) + Send + Sync>;
 
 pub struct KrunRuntime {
-    vmm: PathBuf,
+    pub(crate) vmm: PathBuf,
     run_dir: Box<dyn Fn(&ProfileId) -> PathBuf + Send + Sync>,
     pub(crate) on_exit: Option<ExitHook>,
 }
@@ -119,18 +116,6 @@ impl KrunRuntime {
     }
 }
 
-/// Different for every call in this process.
-fn unique() -> u64 {
-    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-}
-
-/// Whether the VMM `pid` has started and opened its control socket.
-fn is_up(dir: &Path, pid: u32) -> Result<bool> {
-    let ours = read_json::<VmStatus>(&dir.join(STATUS_FILE)).is_ok_and(|s| s.pid == pid);
-    Ok(ours && control::connect(dir)?.is_some())
-}
-
 impl MachineRuntime for KrunRuntime {
     fn guest_protocol(&self) -> u32 {
         anclav_guest_protocol::PROTOCOL_VERSION
@@ -168,73 +153,7 @@ impl MachineRuntime for KrunRuntime {
     }
 
     fn start(&self, id: &ProfileId, plan: &BootPlan) -> Result<()> {
-        let dir = self.dir(id);
-        fs::DirBuilder::new()
-            .recursive(true)
-            .mode(PRIVATE_DIR)
-            .create(&dir)?;
-        // Files a dead VMM left stay: the new one replaces them once it holds the lock.
-        if self.alive(id)? {
-            return Err(format!("{id} is already running").into());
-        }
-        records::prepare(&dir, plan.records.as_deref())?;
-        Self::cleanup_mux_socket(&dir);
-        Self::reap_orphan_ssh_tunnel(&dir);
-        // This start's own spec and log: another start racing this one cannot
-        // overwrite the running machine's (the VMM with the lock adopts them).
-        let own = format!("{}-{}", std::process::id(), unique());
-        let spec_name = format!("spec-{own}.json");
-        let log_path = dir.join(format!("vmm-{own}.log"));
-        write_json_atomic(&dir.join(&spec_name), &spec::vm_spec(plan, host_markers()))?;
-        let log = File::create(&log_path)?;
-        let mut cmd = Command::new(&self.vmm);
-        // Nothing of the caller's environment reaches the VMM (or libkrun).
-        Self::configure_vmm_env(&mut cmd);
-        let mut child = cmd
-            .arg(&dir)
-            .arg(&spec_name)
-            .stdin(Stdio::piped())
-            .stdout(log.try_clone()?)
-            .stderr(log)
-            .process_group(0)
-            .spawn()?;
-        // The secrets go through a pipe, so no file ever holds them.
-        if let Some(mut stdin) = child.stdin.take() {
-            let secrets = VmSecrets {
-                exit: plan.network.exit.split().1,
-                entry: plan.network.entry.secrets(),
-                sessions: plan.guest.secrets.clone(),
-            };
-            // A VMM that already gave up (another start won) closed its end; the
-            // outcome is read below either way.
-            let _ = stdin.write_all(&serde_json::to_vec(&secrets)?);
-        }
-        let t = Instant::now();
-        let failed = |why: String| -> anclav_app::AdapterError {
-            let tail = vmm_process::log_tail_of(&log_path);
-            let _ = fs::remove_file(&log_path);
-            let _ = fs::remove_file(dir.join(&spec_name));
-            format!("{why}: {tail}").into()
-        };
-        while !is_up(&dir, child.id())? {
-            if let Some(code) = child.try_wait()? {
-                return Err(failed(format!("anclav-vmm exited ({code})")));
-            }
-            if t.elapsed() > vmm_process::spawn_timeout(plan, SPAWN_TIMEOUT) {
-                let _ = child.kill();
-                let _ = child.wait();
-                Self::reap_orphan_ssh_tunnel(&dir);
-                return Err(failed("anclav-vmm did not open its control socket".into()));
-            }
-            sleep(POLL);
-        }
-        // Ours is up: its log becomes the machine's.
-        fs::rename(&log_path, dir.join(VMM_LOG))?;
-        let on_exit = (plan.mode == BootMode::Run)
-            .then(|| self.on_exit.clone())
-            .flatten();
-        Self::spawn_reaper(child, dir, id.clone(), on_exit);
-        Ok(())
+        self.start_machine(id, plan)
     }
 
     fn wait_settled(&self, id: &ProfileId, timeout: Duration) -> Result<RuntimeStatus> {
@@ -293,6 +212,31 @@ impl MachineRuntime for KrunRuntime {
 
     fn set_host_build_mode(&self, id: &ProfileId, mode: anclav_domain::HostBuildMode) -> Result<()> {
         self.machine(id).set_host_build_mode(mode)
+    }
+
+    fn set_computer_tools(
+        &self,
+        id: &ProfileId,
+        tools: &[EnabledToolPlan],
+        read_roots: &[PathBuf],
+    ) -> Result<()> {
+        self.machine(id).set_computer_tools(tools, read_roots)
+    }
+
+    fn set_tool_grant(&self, id: &ProfileId, tool_id: &str, grant: Grant) -> Result<()> {
+        self.machine(id).set_tool_grant(tool_id, grant)
+    }
+
+    fn tool_asks(&self, id: &ProfileId) -> Result<Vec<ToolAsk>> {
+        self.machine(id).tool_asks()
+    }
+
+    fn answer_tool_ask(&self, id: &ProfileId, ask_id: &str, answer: Answer) -> Result<()> {
+        self.machine(id).answer_tool_ask(ask_id, answer)
+    }
+
+    fn drain_tool_runs(&self, id: &ProfileId) -> Result<Vec<ToolRun>> {
+        self.machine(id).drain_tool_runs()
     }
 
     fn accept_file(&self, id: &ProfileId, project: &str, path: &str, hash: &str) -> Result<()> {

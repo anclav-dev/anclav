@@ -6,9 +6,9 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::net::UnixStream;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
-use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use anclav_domain::{Failure, Fault, ProfileId};
@@ -28,6 +28,64 @@ const PRIVATE_FILE: u32 = 0o600;
 const STOP_WAIT: Duration = Duration::from_secs(5);
 
 pub(super) type StopEntry = (String, Sender<Wake>, Receiver<()>);
+type SpawnedProject = (u64, Sender<Wake>, Receiver<()>, Arc<SyncCycle>);
+
+#[derive(Debug, Default)]
+struct SyncCycleState {
+    completed: u64,
+    pending: usize,
+    stopped: bool,
+}
+
+/// Per-project sync cycle tracker allowing callers (e.g., `anclav-host-bridge`)
+/// to trigger a guest sync cycle and wait until it settles.
+#[derive(Debug, Default)]
+pub(super) struct SyncCycle {
+    state: Mutex<SyncCycleState>,
+    cv: Condvar,
+}
+
+impl SyncCycle {
+    pub(super) fn generation(&self) -> u64 {
+        self.state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .completed
+    }
+
+    fn mark_reported(&self, pending: usize) {
+        let mut st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        st.completed = st.completed.wrapping_add(1);
+        st.pending = pending;
+        self.cv.notify_all();
+    }
+
+    fn mark_stopped(&self) {
+        let mut st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        st.stopped = true;
+        self.cv.notify_all();
+    }
+
+    pub(super) fn wait_past(&self, before: u64, timeout: Duration) -> bool {
+        let deadline = Instant::now() + timeout;
+        let mut st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        while !st.stopped && (st.completed == before || st.pending > 0) {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return false;
+            }
+            let (guard, wait_res) = self
+                .cv
+                .wait_timeout(st, left)
+                .unwrap_or_else(PoisonError::into_inner);
+            st = guard;
+            if wait_res.timed_out() && (st.completed == before || st.pending > 0) {
+                return false;
+            }
+        }
+        !st.stopped
+    }
+}
 
 /// Acquires a non-blocking exclusive flock on `<state_dir>/sync.lock` (`0o600`).
 /// Returns `Ok(None)` when another process already supervises this profile (`WouldBlock`).
@@ -136,13 +194,14 @@ impl RemoteSync {
                 }
             }
             match self.spawn_project(id, socket_dir, project) {
-                Ok((run_id, wake, done)) => {
+                Ok((run_id, wake, done, cycle)) => {
                     state.running.entry(id.clone()).or_default().insert(
                         name.clone(),
                         Running {
                             spec,
                             wake,
                             done,
+                            cycle,
                             run_id,
                         },
                     );
@@ -162,7 +221,7 @@ impl RemoteSync {
         id: &ProfileId,
         socket_dir: &Path,
         project: Project,
-    ) -> Result<(u64, Sender<Wake>, Receiver<()>), Failure> {
+    ) -> Result<SpawnedProject, Failure> {
         let name = project.name.clone();
         let socket = socket_dir.join(SYNC_SOCKET);
         let me = Arc::clone(self);
@@ -171,6 +230,8 @@ impl RemoteSync {
         let (tx, rx) = mpsc::channel();
         let (done_tx, done_rx) = mpsc::channel();
         let wake = tx.clone();
+        let cycle = Arc::new(SyncCycle::default());
+        let thread_cycle = Arc::clone(&cycle);
         let control_dir = socket_dir.to_path_buf();
         std::thread::Builder::new()
             .name(format!("sync-{name}"))
@@ -183,16 +244,18 @@ impl RemoteSync {
                     }
                     let (capped, full) = reported(&name, s);
                     me.record_status(&profile_id, &name, run_id, capped, Some(full));
+                    thread_cycle.mark_reported(s.pending);
                 };
                 let ran = catch_unwind(AssertUnwindSafe(|| {
                     anclav_sync::run(project, || UnixStream::connect(&socket), &wake, &rx, report);
                 }));
+                thread_cycle.mark_stopped();
                 if ran.is_err() {
                     let (capped, full) = failed(&name, Fault::SyncFailed, "the sync stopped unexpectedly");
                     me.record_status(&profile_id, &name, run_id, capped, Some(full));
                 }
             })
             .map_err(|e| Failure::new(Fault::SyncFailed, format!("start the sync: {e}")))?;
-        Ok((run_id, tx, done_rx))
+        Ok((run_id, tx, done_rx, cycle))
     }
 }

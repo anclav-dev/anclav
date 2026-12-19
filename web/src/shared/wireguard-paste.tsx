@@ -2,7 +2,7 @@
    Reads clipboard text first; if it looks like a WireGuard config (`[Interface]`
    and `[Peer]`), applies it in 1 click without touching disk. Otherwise opens a
    compact paste dialog so the user can paste and apply manually. */
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ClipboardPasteIcon } from 'lucide-react'
 
 import { api, errorMessage } from './api'
@@ -38,43 +38,43 @@ async function readClipboardConf(): Promise<string> {
   return ''
 }
 
-export function PasteWireGuardButton({
-  disabled = false,
-  onApply,
-}: {
+export function PasteWireGuardButton({ disabled = false, onApply }: {
   disabled?: boolean
-  onApply: (text: string) => Promise<void>
+  /** Return `false` when the user cancelled a follow-up confirmation (keep draft & dialog intact). */
+  onApply: (text: string) => Promise<boolean | void>
 }) {
   const [open, setOpen] = useState(false)
   const [draft, setDraft] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const mountedRef = useRef(true)
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => { mountedRef.current = false }
+  }, [])
 
   const submit = async (text: string, fromDialog: boolean) => {
     const trimmed = text.trim()
     if (!trimmed) return
     if (!looksLikeWireGuardConf(trimmed)) {
       setError(t('Paste a WireGuard .conf with [Interface] and [Peer] sections.'))
-      if (!fromDialog) {
-        setDraft(trimmed)
-        setOpen(true)
-      }
+      if (!fromDialog) { setDraft(trimmed); setOpen(true) }
       return
     }
     setBusy(true)
     setError('')
     try {
-      await onApply(trimmed)
+      const applied = await onApply(trimmed)
+      if (!mountedRef.current || applied === false) return
       setDraft('')
       setOpen(false)
     } catch (e: unknown) {
+      if (!mountedRef.current) return
       setError(errorMessage(e))
-      if (!fromDialog) {
-        setDraft(trimmed)
-        setOpen(true)
-      }
+      if (!fromDialog) { setDraft(trimmed); setOpen(true) }
     } finally {
-      setBusy(false)
+      if (mountedRef.current) setBusy(false)
     }
   }
 
@@ -82,35 +82,24 @@ export function PasteWireGuardButton({
     if (disabled || busy) return
     setBusy(true)
     const clip = await readClipboardConf()
+    if (!mountedRef.current) return
     if (clip.trim() && looksLikeWireGuardConf(clip)) {
       await submit(clip, false)
       return
     }
-    setBusy(false)
-    setDraft('')
-    setError('')
-    setOpen(true)
+    setBusy(false); setDraft(''); setError(''); setOpen(true)
   }
 
   return (
     <>
-      <Button
-        type="button"
-        size="xs"
-        variant="outline"
-        disabled={disabled || busy}
-        onClick={() => { void handleClick() }}
-      >
+      <Button type="button" size="xs" variant="outline" disabled={disabled || busy} onClick={() => { void handleClick() }}>
         {busy ? <Spinner size="xs" /> : <ClipboardPasteIcon aria-hidden />}
         {t('Paste .conf')}
       </Button>
       <Dialog open={open} onOpenChange={next => {
         if (busy) return
         setOpen(next)
-        if (!next) {
-          setDraft('')
-          setError('')
-        }
+        if (!next) { setDraft(''); setError('') }
       }}>
         <DialogPopup className="max-w-dialog-md">
           <DialogHeader>
@@ -121,19 +110,12 @@ export function PasteWireGuardButton({
           </DialogHeader>
           <DialogPanel>
             <div className="flex flex-col gap-2">
-              <Textarea
-                rows={8}
-                autoFocus
-                spellCheck={false}
-                autoComplete="off"
+              <Textarea rows={8} autoFocus spellCheck={false} autoComplete="off"
                 aria-label={t('WireGuard configuration text')}
                 aria-invalid={error ? true : undefined}
                 placeholder={'[Interface]\nPrivateKey = …\nAddress = …\n\n[Peer]\nPublicKey = …\nEndpoint = …'}
                 value={draft}
-                onChange={e => {
-                  setDraft(e.currentTarget.value)
-                  if (error) setError('')
-                }}
+                onChange={e => { setDraft(e.currentTarget.value); if (error) setError('') }}
               />
               {error ? <p role="alert" className="text-xs text-destructive-foreground">{error}</p> : null}
             </div>

@@ -13,6 +13,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Manager};
 
 use crate::Shared;
+use crate::computer_tools_asks::ToolSyncTracker;
 use crate::profile_rows::Scope;
 #[cfg(target_os = "macos")]
 use crate::{
@@ -137,6 +138,7 @@ impl Follower {
         let core = &shared.core;
         let mut pruned = Instant::now();
         let mut server_polled = Instant::now();
+        let mut tool_sync = ToolSyncTracker::default();
         let mut changes = Changes::everything();
         loop {
             if !changes.is_empty() {
@@ -153,8 +155,11 @@ impl Follower {
             if changes.listing {
                 shared.machines.publish(app, core, &Scope::All);
                 shared.pending_transfers.sync_from_disk(app, core, true);
+                tool_sync.sync(app, &shared, None);
             } else if !moved.is_empty() {
+                let moved_for_tools = moved.clone();
                 shared.machines.publish(app, core, &Scope::Only(moved));
+                tool_sync.sync(app, &shared, Some(&moved_for_tools));
             }
             let mut told: Vec<String> = changes
                 .connections
@@ -296,10 +301,12 @@ fn poll(app: &AppHandle) {
     let shared = app.state::<Shared>();
     let mut pruned = Instant::now();
     let mut server_polled = Instant::now();
+    let mut tool_sync = ToolSyncTracker::default();
     let mut seen_logs = snapshot_connection_logs(&shared.core);
     loop {
         shared.machines.publish(app, &shared.core, &Scope::All);
         shared.pending_transfers.sync_from_disk(app, &shared.core, true);
+        tool_sync.sync(app, &shared, None);
         for id in diff_connection_logs(&mut seen_logs, snapshot_connection_logs(&shared.core)) {
             let _ = tauri::Emitter::emit_to(
                 app,

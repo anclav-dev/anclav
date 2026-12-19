@@ -62,12 +62,16 @@ export function ProgressBar({ value, label, className, fillClassName = 'bg-prima
   style?: CSSProperties
 }) {
   const pct = Math.max(0, Math.min(100, value))
+  const fraction = pct / 100
   const a11y = label
     ? { role: 'progressbar', 'aria-label': label, 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.round(pct) }
     : { 'aria-hidden': true }
   return (
     <div data-slot="progress" className={cn('h-1', PROGRESS_TRACK, className)} style={style} {...a11y}>
-      <div className={cn('h-full rounded-full transition-[width] duration-popup motion-reduce:transition-none', fillClassName)} style={{ width: `${pct}%` }} />
+      <div
+        className={cn('h-full w-full origin-left rounded-full transition-transform duration-popup ease-out motion-reduce:transition-none', fillClassName)}
+        style={{ transform: `scaleX(${fraction})` }}
+      />
     </div>
   )
 }

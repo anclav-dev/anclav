@@ -106,12 +106,91 @@ fn kill_group(pgid: i32) {
     }
 }
 
+/// Comparable UTC start timestamp (Unix seconds) parsed from `ps -o lstart=`
+/// (`LC_ALL=C`, `TZ=UTC`): `Www Mmm DD HH:MM:SS YYYY`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct StartTime(i64);
+
+impl StartTime {
+    /// Constructs a timestamp from UTC Unix seconds.
+    pub(crate) const fn from_unix_secs(secs: i64) -> Self {
+        Self(secs)
+    }
+
+    /// UTC Unix seconds of this timestamp.
+    pub(crate) const fn as_unix_secs(self) -> i64 {
+        self.0
+    }
+
+    /// Advances this timestamp by `secs` seconds (saturating).
+    pub(crate) fn add_secs(self, secs: u64) -> Self {
+        Self(self.0.saturating_add(i64::try_from(secs).unwrap_or(i64::MAX)))
+    }
+
+    /// Parses a `ps -o lstart=` value (`LC_ALL=C`, `TZ=UTC`): `Www Mmm DD HH:MM:SS YYYY`.
+    pub(crate) fn parse(text: &str) -> Option<Self> {
+        let mut words = text.split_whitespace();
+        let _dow = words.next()?;
+        let month: i64 = match words.next()? {
+            "Jan" => 1,
+            "Feb" => 2,
+            "Mar" => 3,
+            "Apr" => 4,
+            "May" => 5,
+            "Jun" => 6,
+            "Jul" => 7,
+            "Aug" => 8,
+            "Sep" => 9,
+            "Oct" => 10,
+            "Nov" => 11,
+            "Dec" => 12,
+            _ => return None,
+        };
+        let day: i64 = words.next()?.parse().ok()?;
+        let clock = words.next()?;
+        let year: i64 = words.next()?.parse().ok()?;
+        if words.next().is_some() || !(1..=31).contains(&day) || !(1970..=9999).contains(&year) {
+            return None;
+        }
+        let mut hms = clock.split(':');
+        let hour: i64 = hms.next()?.parse().ok()?;
+        let minute: i64 = hms.next()?.parse().ok()?;
+        let second: i64 = hms.next()?.parse().ok()?;
+        if hms.next().is_some()
+            || !(0..=23).contains(&hour)
+            || !(0..=59).contains(&minute)
+            || !(0..=60).contains(&second)
+        {
+            return None;
+        }
+        // Howard Hinnant's civil-to-days algorithm (UTC Gregorian calendar).
+        let y = year - i64::from(month <= 2);
+        let era = y.div_euclid(400);
+        let yoe = y.rem_euclid(400);
+        let doy = (153 * (month + if month > 2 { -3 } else { 9 }) + 2) / 5 + day - 1;
+        let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+        let days = era * 146_097 + doe - 719_468;
+        Some(Self(days * 86_400 + hour * 3_600 + minute * 60 + second))
+    }
+}
+
+/// Reads `pid`'s exact `lstart` (`LC_ALL=C`, `TZ=UTC`), returning `None` if
+/// unavailable or unparseable.
+pub(crate) fn process_start_time(pid: u32) -> Option<StartTime> {
+    let out = crate::runner_drain::bounded_output(
+        Command::new(PS).args(["-o", "lstart=", "-p", &pid.to_string()]),
+        crate::runner_drain::TOOL_DEADLINE,
+    );
+    StartTime::parse(&out)
+}
+
 /// The process table now, `None` when it could not be read.
 fn table() -> Option<Vec<Row>> {
     let out = Command::new(PS)
         .args(PS_ARGS)
         .env_clear()
         .env("LC_ALL", "C")
+        .env("TZ", "UTC")
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .output()

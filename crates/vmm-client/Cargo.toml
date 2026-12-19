@@ -19,6 +19,10 @@ png = "=0.18.1"
 serde.workspace = true
 serde_json.workspace = true
 
+[features]
+# Entry points for the fuzz targets in `fuzz/`; never in a release build.
+fuzzing = []
+
 [dev-dependencies]
 tempfile.workspace = true
 

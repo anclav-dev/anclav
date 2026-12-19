@@ -253,7 +253,6 @@ export const jaBrowser: Record<string, string> = {
   'Copy export': 'エクスポートをコピー',
   '{n} cookies copied (clears in 60s)': '{n} 件の Cookie をコピーしました（60秒後に消去）',
   'Save to file…': 'ファイルに保存…',
-  'Format': '形式',
   'Session bundle (cookies + browser & device)': 'セッションバンドル（Cookie + ブラウザとデバイス）',
   'Include browser & device data': 'ブラウザとデバイスのデータを含める',
   'No cookies stored in this browser yet.': 'このブラウザにはまだ Cookie が保存されていません。',
@@ -291,4 +290,8 @@ export const jaBrowser: Record<string, string> = {
   'Hide browser (keeps running)': 'ブラウザを隠す（バックグラウンドで継続）',
   'Return the browser to the app': 'ブラウザをアプリに戻す',
   'It keeps running, with the same tabs': '同じタブのまま動き続けます',
+  'Browser setup required on this VPS': 'この VPS ではブラウザのセットアップが必要です',
+  'Installs the isolated browser and its components on this VPS.': 'この VPS に分離ブラウザと必要なコンポーネントをインストールします。',
+  'Installing browser…': 'ブラウザをインストール中…',
+  'Enter your sudo password in Terminal to finish installing the browser.': 'ブラウザのインストールを完了するには、ターミナルで sudo パスワードを入力してください。',
 }

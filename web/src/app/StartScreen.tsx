@@ -30,7 +30,7 @@ export function StartScreen({ status, failure, onRetry, children }: {
   return (
     <div data-start-screen aria-busy={failure ? undefined : true}
       className={cn('fixed inset-0 z-gate flex flex-col items-center justify-center gap-6 bg-chrome px-6',
-        !again && 'animate-in fade-in-0 duration-surface ease-out motion-reduce:animate-none')}>
+        !again && 'animate-fade-in motion-reduce:animate-none')}>
       {/* The window is dragged by its top, as everywhere. */}
       <div data-tauri-drag-region aria-hidden className="absolute inset-x-0 top-0 h-(--workspace-topbar-height)" />
       <Wordmark large className={cn('transition-opacity duration-surface', failure && 'opacity-50')} />

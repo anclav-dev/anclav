@@ -12,5 +12,6 @@ export const zhBrowserBlock: Record<string, string> = {
   'active\u0004tab': '当前',
   'asleep\u0004tab': '休眠',
   'Loading tabs': '正在加载标签页',
+  '{n} tab|{n} tabs': '{n} 个标签页',
   '{n} more tab|{n} more tabs': '还有 {n} 个标签页',
 }

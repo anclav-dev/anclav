@@ -3,25 +3,27 @@
 use std::collections::BTreeMap;
 #[cfg(test)]
 use std::fs::Permissions;
+use std::path::{Path, PathBuf};
 
 use anclav_app::{
-    AppError, HostBuildApproval, HostBuildOutcome, HostBuildPlan, HostBuildProgram, HostBuildService,
-    is_valid_trust_digest,
+    AppError, EnabledToolPlan, HostBuildApproval, HostBuildOutcome, HostBuildPlan, HostBuildProgram,
+    HostBuildService, is_valid_trust_digest,
 };
-use anclav_domain::{HostBuildMode, Profile, ProfileId, ProjectError, shown};
-#[cfg(all(test, target_os = "macos"))]
-use anclav_host_build::LocalSandboxedMac;
-#[cfg(all(test, target_os = "macos"))]
-use anclav_host_build::LocalSandboxedMacConfig;
+use anclav_domain::{
+    CustomToolKind, HostBuildMode, Profile, ProfileId, ProjectError, profile_subject, shown, tool_capability,
+};
 use anclav_host_build::env::HostEnv;
 #[cfg(test)]
-use anclav_host_build::env::ensure_private_scratch_root;
-#[cfg(test)]
-use anclav_host_build::runner::DEFAULT_TOOL_SEARCH_PATH;
-#[cfg(test)]
-use anclav_host_build::{LocalFullMac, LocalFullMacConfig};
-use anclav_host_build::{TrustDecision, evaluate_directory};
-use anclav_store_fs::{HOST_BUILD_TRUST_FILE, Layout};
+use anclav_host_build::{
+    LocalFullMac, LocalFullMacConfig, env::ensure_private_scratch_root, runner::DEFAULT_TOOL_SEARCH_PATH,
+};
+#[cfg(all(test, target_os = "macos"))]
+use anclav_host_build::{LocalSandboxedMac, LocalSandboxedMacConfig};
+use anclav_host_build::{
+    Probe, ToolKind, TrustDecision, discover, evaluate_directory, merged_tool_search_path,
+    select_enabled_tools,
+};
+use anclav_store_fs::{FsPermissions, HOST_BUILD_TRUST_FILE, Layout, PERMISSIONS_FILE};
 use anyhow::{Result, anyhow};
 use clap::Subcommand;
 
@@ -82,16 +84,17 @@ pub enum HostBuildCmd {
     Revoke { profile: String, project: String },
 }
 
-/// Builds a [`HostBuildPlan`] for an opted-in local profile using [`HostEnv::discover`].
+/// Builds a [`HostBuildPlan`] for an opted-in profile using [`HostEnv::discover`].
 pub fn plan_for_profile(
     layout: &Layout,
     profile: &Profile,
 ) -> std::result::Result<Option<HostBuildPlan>, AppError> {
-    if !profile.location.is_local() || profile.host_build_mode.is_off() {
+    if profile.host_build_mode.is_off() {
         return Ok(None);
     }
     let env = HostEnv::discover(layout.home())
         .map_err(|e| AppError::at("discover host build environment", Box::new(e)))?;
+    let (enabled_tools, read_roots) = resolve_computer_tools(layout, &profile.id, &env.host_home)?;
     let projects = profile
         .projects
         .iter()
@@ -103,6 +106,9 @@ pub fn plan_for_profile(
         profile_id: profile.id.to_string(),
         projects,
         trust_store_path: layout.home().join(HOST_BUILD_TRUST_FILE),
+        permissions_path: layout.home().join(PERMISSIONS_FILE),
+        enabled_tools,
+        read_roots,
         anclav_home: layout.home().to_path_buf(),
         scratch_root: env.scratch_root,
         host_home: env.host_home,
@@ -114,6 +120,51 @@ pub fn plan_for_profile(
         rustup_home_readonly: env.rustup_home_readonly,
         tool_search_path: (!env.tool_search_path.is_empty()).then_some(env.tool_search_path),
     }))
+}
+
+fn resolve_computer_tools(
+    layout: &Layout,
+    profile_id: &ProfileId,
+    host_home: &Path,
+) -> std::result::Result<(Vec<EnabledToolPlan>, Vec<PathBuf>), AppError> {
+    let state = FsPermissions::new(layout.clone())
+        .load()
+        .map_err(|e| AppError::at("load computer tool permissions", e))?;
+    let subject = profile_subject(profile_id.as_str());
+    let enabled_caps = state.enabled(&subject);
+    if enabled_caps.is_empty() {
+        return Ok((Vec::new(), Vec::new()));
+    }
+    let discovered = if enabled_caps.iter().any(|c| !c.starts_with("tool:custom/")) {
+        let path_val = merged_tool_search_path(host_home);
+        discover(&Probe::of_this_computer(host_home, &path_val))
+    } else {
+        Vec::new()
+    };
+    let custom: Vec<(ToolKind, &Path, &str)> = state
+        .custom_tools(&subject)
+        .iter()
+        .map(|ct| {
+            let kind = match ct.kind {
+                CustomToolKind::Program => ToolKind::Program,
+                CustomToolKind::Library => ToolKind::Library,
+                CustomToolKind::Sdk => ToolKind::Sdk,
+            };
+            (kind, Path::new(ct.path.as_str()), ct.name.as_str())
+        })
+        .collect();
+    let (programs, read_roots) = select_enabled_tools(&discovered, &custom, |id| {
+        state.get(&subject, &tool_capability(id)).enabled
+    });
+    let enabled_tools = programs
+        .into_iter()
+        .map(|tool| EnabledToolPlan {
+            id: tool.id,
+            name: tool.name,
+            program_path: tool.path,
+        })
+        .collect();
+    Ok((enabled_tools, read_roots))
 }
 
 pub fn run(ctx: &Ctx, cmd: HostBuildCmd) -> Result<()> {
@@ -177,9 +228,6 @@ fn run_for_profile_mode(
     args: Vec<String>,
 ) -> Result<HostBuildOutcome> {
     let profile = ctx.profile_service().get(pid)?;
-    if !profile.location.is_local() {
-        return Err(AppError::OnServer(pid.clone()).into());
-    }
     match profile.host_build_mode {
         HostBuildMode::Off => Err(anyhow!(
             "host build bridge is off for {pid} (enable with `anclav host-build mode {pid} restricted|full`)"
@@ -203,10 +251,13 @@ pub fn revoke_project(ctx: &Ctx, profile: &ProfileId, project: &str) -> Result<b
     Ok(svc.revoke(profile, project)?)
 }
 
-/// Revokes all stored host-build approvals belonging to `profile`.
+/// Revokes all stored host-build approvals and computer-tool permissions belonging to `profile`.
 pub fn revoke_profile(ctx: &Ctx, profile: &ProfileId) -> Result<()> {
     let svc = HostBuildService::new(&ctx.profiles, &ctx.host_build_trust, &NoopRunner);
     svc.revoke_profile(profile)?;
+    FsPermissions::new(ctx.layout.clone())
+        .forget_subject(&profile_subject(profile.as_str()))
+        .map_err(anyhow::Error::from_boxed)?;
     Ok(())
 }
 
@@ -271,9 +322,6 @@ fn verify_and_collect_scripts(
         return Err(AppError::InvalidTrustDigest.into());
     }
     let profile = ctx.profile_service().get(profile_id)?;
-    if !profile.location.is_local() {
-        return Err(AppError::OnServer(profile_id.clone()).into());
-    }
     let project = profile
         .projects
         .iter()
@@ -291,9 +339,6 @@ fn verify_and_collect_scripts(
 
 fn print_status(ctx: &Ctx, pid: &ProfileId) -> Result<()> {
     let profile = ctx.profile_service().get(pid)?;
-    if !profile.location.is_local() {
-        return Err(AppError::OnServer(pid.clone()).into());
-    }
     println!("host build bridge: {}", profile.host_build_mode);
     if profile.projects.is_empty() {
         println!("projects: none");
@@ -308,7 +353,7 @@ fn print_status(ctx: &Ctx, pid: &ProfileId) -> Result<()> {
     Ok(())
 }
 
-fn project_status_line(host_path: &std::path::Path, approval: Option<&HostBuildApproval>) -> String {
+fn project_status_line(host_path: &Path, approval: Option<&HostBuildApproval>) -> String {
     let baseline = approval.and_then(|a| approval_to_baseline(a).ok());
     match evaluate_directory(host_path, baseline.as_ref()) {
         Ok((snapshot, TrustDecision::AutoAllow { digest })) => {

@@ -1,181 +1,159 @@
-//! A command the machine lacks is asked of the computer (ADR 0030), for any name:
-//! no list of tools anywhere in the machine.
+//! Enabled-tools-only launchers and live enabled list for computer tools (ADR 0038).
 //!
-//! When the bridge is on, the shells' «command not found» hooks (bash's
-//! `command_not_found_handle`, zsh's `command_not_found_handler`) hand the
-//! command to `host-build --missing`, which asks the computer about that one
-//! name and, if it has it, runs it there. They are set system-wide: one file in
-//! `/etc/profile.d` (login shells), named by `BASH_ENV` (every non-interactive
-//! bash), sourced from `/etc/bash.bashrc` (interactive bash, and a command run
-//! over ssh: bash started by sshd reads that file instead of `BASH_ENV`) and
-//! `/etc/zsh/zshenv` (every zsh, when zsh is installed). The line goes first in
-//! bash's file, before Debian's early `return` for shells that are not
-//! interactive, and last in zsh's, after Debian's repair of a bare `PATH`.
+//! When one or more computer tools are enabled for this profile:
+//! - `/var/lib/host-tools/bin` (root-owned `0o755`) holds one launcher per enabled
+//!   program name (`0o755`), exec-ing `/usr/local/bin/host-build -- '<name>' "$@"`.
+//!   Stale launchers not in the current list are removed on every sync.
+//! - `/etc/profile.d/host-tools.sh` appends `/var/lib/host-tools/bin` to the END of
+//!   `PATH` so native Linux binaries always take precedence.
+//! - `/run/guest-agent/computer-tools.json` (`0o644`) holds the sorted enabled list
+//!   for the guest stdio MCP server (`host-tools-mcp`) to read live on every call.
 //!
-//! Both are configuration files of their packages, so an update of bash or zsh
-//! would stop at dpkg's question about the changed file (no terminal: the update
-//! fails). While the bridge is on, an apt setting keeps the machine's version of
-//! any changed configuration file, as answering «keep» would; the package's new
-//! one is left beside it. Nothing is rewritten when it is already as it should be.
-//!
-//! Programs that start a command themselves (`execvp`, not through a shell) find
-//! no hook. For them a folder at the end of `PATH` fills as the computer confirms
-//! names: one small launcher per confirmed name. Being last, it never shadows a
-//! Linux program: Linux tools always win. It starts empty on every boot.
+//! When no computer tools are enabled, `/etc/profile.d/host-tools.sh` and
+//! `/var/lib/host-tools/bin` are removed and `/run/guest-agent/computer-tools.json`
+//! holds `[]`.
 
 #![cfg_attr(
     not(target_os = "linux"),
     allow(dead_code, reason = "called from run on Linux; unit-tested on all hosts")
 )]
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::io::{self, ErrorKind, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
-use anclav_domain::EnvVar;
+/// Monotonic suffix so concurrent atomic temp files beside the same target never collide.
+static NEXT_TMP_ID: AtomicU64 = AtomicU64::new(0);
 
-/// The hook, relative to the root of the machine's file system.
+/// Shell profile snippet appending the launchers directory to the end of `PATH`.
 const HOOK_FILE: &str = "etc/profile.d/host-tools.sh";
-/// Where confirmed names get their launcher, relative to the root.
-const FALLBACK_DIR: &str = "var/lib/host-tools/bin";
-/// The shells' own system-wide start files, relative to the root, and where the
-/// line goes in each: first in bash's (Debian's returns early for a shell that is
-/// not interactive), last in zsh's (no early return; Debian's first repairs a
-/// bare `PATH`, which the hook would otherwise have extended already).
-const SHELL_START_FILES: [(&str, Place); 2] =
-    [("etc/bash.bashrc", Place::First), ("etc/zsh/zshenv", Place::Last)];
-/// apt's setting that keeps a changed configuration file through updates.
-const APT_KEEP_FILE: &str = "etc/apt/apt.conf.d/90keep-changed-config";
-const APT_KEEP_TEXT: &str = "Dpkg::Options { \"--force-confdef\"; \"--force-confold\"; };\n";
-/// The forwarder the hooks and launchers run.
+/// Root-owned directory holding launchers for currently enabled computer tools.
+const LAUNCHERS_DIR: &str = "var/lib/host-tools/bin";
+/// Live JSON list of currently enabled tool names read by `host-tools-mcp`.
+const TOOLS_STATE_FILE: &str = "run/guest-agent/computer-tools.json";
+/// Forwarder CLI executed by every launcher.
 const FORWARDER: &str = "/usr/local/bin/host-build";
-/// The hook, then the launchers: readable and runnable by everyone.
-const PUBLIC_MODE: u32 = 0o755;
-const HOOK_MODE: u32 = 0o644;
+/// Mode for directories and executable launchers (root-owned, world-readable/runnable).
+const EXEC_MODE: u32 = 0o755;
+/// Mode for profile script and live state JSON (root-owned, world-readable).
+const FILE_MODE: u32 = 0o644;
+/// Upper bound when reading `/run/guest-agent/computer-tools.json`.
+const TOOLS_STATE_MAX_BYTES: u64 = 64 * 1024;
 
-/// The fallback folder as the machine sees it.
-pub fn fallback_dir() -> PathBuf {
-    Path::new("/").join(FALLBACK_DIR)
+/// Absolute path to the launchers directory inside the guest.
+pub fn launchers_dir() -> PathBuf {
+    Path::new("/").join(LAUNCHERS_DIR)
 }
 
-/// The hook's text: the fallback folder last on `PATH`, both shells' handlers.
+/// Absolute path to the live enabled-tools JSON file inside the guest.
+pub fn tools_state_path() -> PathBuf {
+    Path::new("/").join(TOOLS_STATE_FILE)
+}
+
+/// Profile snippet text: appends the launchers directory to the end of `PATH`.
 pub fn hook_text() -> String {
-    let dir = fallback_dir();
+    let dir = launchers_dir();
     let dir = dir.display();
-    format!(
-        "# Commands this machine lacks are asked of the computer it runs on.\n\
-         case \":$PATH:\" in *\":{dir}:\"*) ;; *) PATH=\"$PATH:{dir}\"; export PATH ;; esac\n\
-         command_not_found_handle() {{ {FORWARDER} --missing \"$@\"; }}\n\
-         command_not_found_handler() {{ {FORWARDER} --missing \"$@\"; }}\n"
-    )
+    format!("case \":$PATH:\" in *\":{dir}:\"*) ;; *) PATH=\"${{PATH:+$PATH:}}{dir}\"; export PATH ;; esac\n")
 }
 
-/// The line the shells' start files get.
-fn source_line() -> String {
-    format!("[ -r /{HOOK_FILE} ] && . /{HOOK_FILE}")
+/// Launcher script text for one validated program name.
+pub fn launcher_text(name: &str) -> String {
+    format!("#!/bin/sh\nexec {FORWARDER} -- '{name}' \"$@\"\n")
 }
 
-/// `BASH_ENV`, so every non-interactive bash reads the hook.
-pub fn bash_env() -> Option<EnvVar> {
-    EnvVar::new("BASH_ENV", &format!("/{HOOK_FILE}")).ok()
+/// Filters, deduplicates, and sorts `tools` to valid plain program names only.
+pub fn validated_tools(tools: &[String]) -> Vec<String> {
+    let set: BTreeSet<&str> = tools
+        .iter()
+        .map(String::as_str)
+        .filter(|name| anclav_guest_protocol::is_program_name(name))
+        .collect();
+    set.into_iter().map(str::to_owned).collect()
 }
 
-/// Where a line goes in a start file.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Place {
-    First,
-    Last,
-}
-
-/// A launcher's text: the forwarder, told the name (a plain name, checked).
-fn launcher_text(name: &str) -> String {
-    format!("#!/bin/sh\nexec {FORWARDER} -- {name} \"$@\"\n")
-}
-
-/// Puts the hook in place under `root` (or takes it away), and empties the
-/// fallback folder, owned by `owner` so the person's commands can fill it.
-pub fn sync_in(root: &Path, enabled: bool, owner: Option<(u32, u32)>) -> io::Result<()> {
-    let hook = root.join(HOOK_FILE);
-    let dir = root.join(FALLBACK_DIR);
-    remove_dir_if_present(&dir)?;
-    let line = source_line();
-    let apt_keep = root.join(APT_KEEP_FILE);
-    if !enabled {
-        remove_if_present(&hook)?;
-        for (file, _) in SHELL_START_FILES {
-            edit_line(&root.join(file), &line, None)?;
-        }
-        return remove_if_present(&apt_keep);
+/// Atomically syncs enabled computer tool launchers, `/etc/profile.d/host-tools.sh`,
+/// and `/run/guest-agent/computer-tools.json` under `root`.
+///
+/// Returns the deduplicated, sorted list of valid enabled program names.
+pub fn sync_tools_in(root: &Path, tools: &[String]) -> io::Result<Vec<String>> {
+    let valid = validated_tools(tools);
+    let state_path = root.join(TOOLS_STATE_FILE);
+    if let Some(parent) = state_path.parent() {
+        fs::create_dir_all(parent)?;
+        fs::set_permissions(parent, fs::Permissions::from_mode(EXEC_MODE))?;
     }
+    let mut state_bytes = serde_json::to_vec(&valid).map_err(io::Error::other)?;
+    state_bytes.push(b'\n');
+    write_if_changed(&state_path, &state_bytes, FILE_MODE)?;
+
+    let hook = root.join(HOOK_FILE);
+    let dir = root.join(LAUNCHERS_DIR);
+    if valid.is_empty() {
+        remove_if_present(&hook)?;
+        remove_dir_if_present(&dir)?;
+        return Ok(valid);
+    }
+
+    fs::create_dir_all(&dir)?;
+    fs::set_permissions(&dir, fs::Permissions::from_mode(EXEC_MODE))?;
+
+    let wanted: BTreeSet<&str> = valid.iter().map(String::as_str).collect();
+    for entry in fs::read_dir(&dir)? {
+        let entry = entry?;
+        let keep = entry
+            .file_name()
+            .to_str()
+            .is_some_and(|name| wanted.contains(name));
+        if !keep {
+            let path = entry.path();
+            if entry.file_type()?.is_dir() {
+                remove_dir_if_present(&path)?;
+            } else {
+                remove_if_present(&path)?;
+            }
+        }
+    }
+
+    for name in &valid {
+        let path = dir.join(name);
+        if let Ok(meta) = fs::symlink_metadata(&path) {
+            if meta.is_dir() {
+                remove_dir_if_present(&path)?;
+            } else if meta.file_type().is_symlink() {
+                remove_if_present(&path)?;
+            }
+        }
+        write_if_changed(&path, launcher_text(name).as_bytes(), EXEC_MODE)?;
+    }
+
     if let Some(parent) = hook.parent() {
         fs::create_dir_all(parent)?;
     }
-    write_if_changed(&hook, hook_text().as_bytes(), HOOK_MODE)?;
-    // Only where apt is: the start files below are its packages' to update.
-    if apt_keep.parent().is_some_and(Path::is_dir) {
-        write_if_changed(&apt_keep, APT_KEEP_TEXT.as_bytes(), HOOK_MODE)?;
-    }
-    for (file, place) in SHELL_START_FILES {
-        edit_line(&root.join(file), &line, Some(place))?;
-    }
-    fs::create_dir_all(&dir)?;
-    fs::set_permissions(&dir, fs::Permissions::from_mode(PUBLIC_MODE))?;
-    if let Some((uid, gid)) = owner {
-        std::os::unix::fs::chown(&dir, Some(uid), Some(gid))?;
-    }
-    Ok(())
+    write_if_changed(&hook, hook_text().as_bytes(), FILE_MODE)?;
+    Ok(valid)
 }
 
-/// Gives `name` a launcher in `dir` once the computer confirmed it. A name that
-/// already has a file there is left alone.
-pub fn remember_in(dir: &Path, name: &str) -> io::Result<()> {
-    if !anclav_guest_protocol::is_program_name(name) {
-        return Err(io::Error::new(ErrorKind::InvalidInput, "not a program name"));
-    }
-    let path = dir.join(name);
-    if fs::symlink_metadata(&path).is_ok() {
-        return Ok(());
-    }
-    write_whole(&path, launcher_text(name).as_bytes(), PUBLIC_MODE)
-}
-
-/// Puts `line` at `place` in `file` (or takes it out with `None`). A line an
-/// earlier boot left elsewhere moves there. A file already so is not touched; a
-/// start file that is not there stays absent.
-fn edit_line(file: &Path, line: &str, place: Option<Place>) -> io::Result<()> {
-    let text = match fs::read_to_string(file) {
-        Ok(text) => text,
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
-        Err(e) => return Err(e),
+/// Reads the live enabled tool list from `path`, returning an empty list when
+/// missing or unreadable and filtering out any invalid program names.
+pub fn read_enabled_tools(path: &Path) -> Vec<String> {
+    let Some(bytes) = crate::fd_files::read_path_bounded(path, TOOLS_STATE_MAX_BYTES) else {
+        return Vec::new();
     };
-    let count = text.lines().filter(|l| *l == line).count();
-    let at = match place {
-        Some(Place::First) => text.lines().next(),
-        Some(Place::Last) => text.lines().last(),
-        None => None,
+    let Ok(list) = serde_json::from_slice::<Vec<String>>(&bytes) else {
+        return Vec::new();
     };
-    if (place.is_some() && at == Some(line) && count == 1) || (place.is_none() && count == 0) {
-        return Ok(());
-    }
-    let others: String = text
-        .lines()
-        .filter(|l| *l != line)
-        .flat_map(|l| [l, "\n"])
-        .collect();
-    let next = match place {
-        Some(Place::First) => format!("{line}\n{others}"),
-        Some(Place::Last) => format!("{others}{line}\n"),
-        None => others,
-    };
-    let mode = fs::metadata(file)?.permissions().mode() & 0o7777;
-    write_whole(file, next.as_bytes(), mode)
+    validated_tools(&list)
 }
 
 /// Writes `path` whole unless it already holds `bytes` with `mode`.
-fn write_if_changed(path: &Path, bytes: &[u8], mode: u32) -> io::Result<()> {
+pub(crate) fn write_if_changed(path: &Path, bytes: &[u8], mode: u32) -> io::Result<()> {
     let same = fs::read(path).is_ok_and(|old| old == bytes)
-        && fs::metadata(path).is_ok_and(|m| m.permissions().mode() & 0o7777 == mode);
+        && fs::symlink_metadata(path)
+            .is_ok_and(|m| m.file_type().is_file() && (m.permissions().mode() & 0o7777) == mode);
     if same {
         Ok(())
     } else {
@@ -183,21 +161,33 @@ fn write_if_changed(path: &Path, bytes: &[u8], mode: u32) -> io::Result<()> {
     }
 }
 
-/// Writes `path` whole: a temporary file beside it, renamed into place.
+/// Writes `path` whole: a temporary file beside it, synced and renamed into place.
+/// Any failure cleans up the temporary file before returning the error.
 fn write_whole(path: &Path, bytes: &[u8], mode: u32) -> io::Result<()> {
     let name = path
         .file_name()
         .ok_or_else(|| io::Error::new(ErrorKind::InvalidInput, "no file name"))?;
-    let tmp = path.with_file_name(format!(".{}.tmp", name.to_string_lossy()));
+    let seq = NEXT_TMP_ID.fetch_add(1, Ordering::Relaxed);
+    let tmp = path.with_file_name(format!(
+        ".{}.tmp.{}.{seq}",
+        name.to_string_lossy(),
+        std::process::id()
+    ));
     remove_if_present(&tmp)?;
-    let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
-    file.write_all(bytes)?;
-    file.set_permissions(fs::Permissions::from_mode(mode))?;
-    file.sync_all()?;
-    fs::rename(&tmp, path)
+    let written = (|| -> io::Result<()> {
+        let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+        file.write_all(bytes)?;
+        file.set_permissions(fs::Permissions::from_mode(mode))?;
+        file.sync_all()?;
+        fs::rename(&tmp, path)
+    })();
+    if written.is_err() {
+        let _ = remove_if_present(&tmp);
+    }
+    written
 }
 
-fn remove_if_present(path: &Path) -> io::Result<()> {
+pub(crate) fn remove_if_present(path: &Path) -> io::Result<()> {
     match fs::remove_file(path) {
         Err(e) if e.kind() != ErrorKind::NotFound => Err(e),
         _ => Ok(()),

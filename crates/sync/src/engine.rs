@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use crate::classify::{Folds, Limits, Marks, Sides, classify, total};
 use crate::client::Conn;
-use crate::exec::{by_hash, remove_under};
+use crate::exec::{CycleTrack, by_hash, remove_under};
 use crate::fsops::Root;
 use crate::gitpolicy::{EntryKind, GitKind};
 use crate::ignore::Ignore;
@@ -254,7 +254,7 @@ impl Engine {
         self.low_space = self
             .available_space()
             .is_some_and(|free| free < self.project.limits.min_free);
-        let mut refused = 0;
+        let mut track = CycleTrack::default();
         if !too_big {
             // Content about to be sent that a side may already have.
             let wanted: HashSet<Hash> = phases
@@ -271,9 +271,10 @@ impl Engine {
             );
             for phase in &phases {
                 if !phase.is_empty() {
-                    refused += self.run_phase(conn, phase, &copies)?;
+                    self.run_phase(conn, phase, &copies, &mut track)?;
                 }
             }
+            self.retry_cleared_folders(&track);
             if self
                 .available_space()
                 .is_some_and(|free| free < self.project.limits.min_free)
@@ -281,6 +282,7 @@ impl Engine {
                 self.low_space = true;
             }
         }
+        let refused = track.refused;
         for a in &agree {
             if let Action::Agree { path, entry } = a {
                 match entry {

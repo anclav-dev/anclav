@@ -202,18 +202,15 @@ impl<'a, S: ProfileStore, H: HostInfo, V: SecretVault> ProfileService<'a, S, H, 
         Ok(SavedDevice { profile, names_host })
     }
 
-    /// Sets the opt-in host build bridge mode for a local profile (ADR 0030).
+    /// Sets the opt-in host build bridge mode for a profile (ADR 0030, ADR 0038).
     pub fn set_host_build_mode(&self, id: &ProfileId, mode: HostBuildMode) -> Result<Profile, AppError> {
         changed(update(self.store, id, |profile| {
-            if !profile.location.is_local() {
-                return Err(AppError::OnServer(id.clone()));
-            }
             profile.host_build_mode = mode;
             Ok(())
         }))
     }
 
-    /// Enables (`Restricted`) or disables (`Off`) the opt-in host build bridge for a local profile (ADR 0030).
+    /// Enables (`Restricted`) or disables (`Off`) the opt-in host build bridge for a profile (ADR 0030, ADR 0038).
     pub fn set_host_build_enabled(&self, id: &ProfileId, enabled: bool) -> Result<Profile, AppError> {
         self.set_host_build_mode(
             id,

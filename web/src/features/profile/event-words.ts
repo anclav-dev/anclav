@@ -2,12 +2,13 @@
    its kind and facts, whether it reports a problem (its icon then turns
    yellow or red, docs/DESIGN.md §6), and its time — the clock today, «yesterday»
    and the clock, else the date. */
-import type { ExitKind, MachineEventRow } from '~/shared/api'
+import type { ExitKind, MachineEventRow, ToolRunResult } from '~/shared/api'
 import { t, tn } from '~/shared/i18n'
 import { exitDownWords } from '~/shared/network-words'
 import { EXIT_KINDS, exitLabel } from '~/shared/profile-words'
 import { clockText, dayText } from '~/shared/format'
 
+import { runResultWords } from './computer-tools-words'
 import { hostBuildModeLabel } from './host-build-words'
 
 export type EventTone = 'plain' | 'warning' | 'destructive'
@@ -104,6 +105,18 @@ function privacy(e: MachineEventRow): string {
     : tn(found, { one: 'Privacy check: {n} thing of this computer shows', other: 'Privacy check: {n} things of this computer show' })
 }
 
+const TOOL_RUN_RESULTS: readonly ToolRunResult[] = ['succeeded', 'failed', 'denied', 'stopped', 'timedOut']
+
+function toolRan(e: MachineEventRow): string {
+  const tool = fact(e, 'tool')
+  const projectName = fact(e, 'project')
+  const raw = fact(e, 'result')
+  const result = TOOL_RUN_RESULTS.includes(raw as ToolRunResult) ? runResultWords(raw as ToolRunResult) : raw
+  return projectName
+    ? t('{tool} in {project}: {result}', { tool, project: projectName, result })
+    : t('{tool}: {result}', { tool, result })
+}
+
 /** The event as one sentence. */
 export function eventWords(e: MachineEventRow): string {
   switch (e.kind) {
@@ -141,6 +154,7 @@ export function eventWords(e: MachineEventRow): string {
     case 'profile_imported': return fact(e, 'disk') === 'yes'
       ? t('Profile imported with disk')
       : t('Profile imported')
+    case 'tool_ran': return toolRan(e)
   }
 }
 
@@ -164,6 +178,12 @@ export function eventTone(e: MachineEventRow): EventTone {
     case 'reach_changed': return fact(e, 'result') === 'all' ? 'plain' : 'warning'
     case 'privacy_checked': return count(e, 'findings') > 0 ? 'warning' : 'plain'
     case 'host_build_changed': return fact(e, 'mode') === 'full' ? 'warning' : 'plain'
+    case 'tool_ran': {
+      const result = fact(e, 'result')
+      if (result === 'failed') return 'destructive'
+      if (result === 'timedOut' || result === 'denied') return 'warning'
+      return 'plain'
+    }
     default: return 'plain'
   }
 }

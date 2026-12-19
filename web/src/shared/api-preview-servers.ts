@@ -1,15 +1,18 @@
 /* The browser preview's servers: one that passed its check, one without KVM
    behind a proxy, kept in memory. */
 import type {
-  DiscoveredSshHostView, ExitInput, ExitView, PickedWireGuardView, RouteInput, ServerRestartNotice,
-  ServerView, ServersApi, SshExitApi, UpdateServer,
+  DiscoveredSshHostView, ExitInput, ExitView, PickedWireGuardView, ProfileConnectPhase,
+  ProfileConnectStep, ProfileServerInfo, RouteInput, ServerRestartNotice, ServerView, ServersApi,
+  SshExitApi, UpdateServer,
 } from './api-types'
 import { CoreError } from './core-errors'
 import { previewSavedProxy } from './api-preview-proxies'
 
+const PREVIEW_PART_LATEST = '0.3.9'
 const FACTS = {
   os: 'Linux', kernel: '6.12.48', kernelVersion: '6.12.48', supportsCpuIdentity: false,
-  freeGib: 180, systemdUser: true, gocryptfs: false, swap: false, part: null,
+  freeGib: 180, diskUsedBytes: 76_000_000_000, diskTotalBytes: 256_000_000_000, diskFreeBytes: 180_000_000_000,
+  systemdUser: true, gocryptfs: false, swap: false, part: null,
 }
 const SAMPLE_WG = { endpoint: 'vpn.example.net:51820', address: '10.66.0.2/32' }
 const MOCK_SSH_HOST_KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMockPreviewKey00000000000000000000000000'
@@ -77,25 +80,81 @@ let servers: ServerView[] = [
     id: '3f9c0a1b2c3d4e5f', name: 'home-box', host: 'box.example.net', port: 22, user: 'deploy', isRoot: false, profiles: [],
     defaultMode: 'micro_vm', supportsMicroVm: true, supportsDirectHost: true, hasDirectProfile: false, directProblems: [],
     ownKey: 'id_ed25519', publicKey: null, route: { kind: 'system', hasPassword: false }, autoStart: true,
-    health: { state: 'checked', hop: null, reason: null, facts: { ...FACTS, machine: 'aarch64', kvm: 'usable', part: '0.2.2' }, problems: [] },
-    usable: true, installable: true, hostKey: 'ssh-ed25519 SHA256:3pWzD9Qh1Xr6kq0vT8yLmN2sF4bG7cJ5aE1uR9oPiVs',
+    health: { state: 'checked', hop: null, reason: null, facts: { ...FACTS, machine: 'aarch64', kvm: 'usable', part: PREVIEW_PART_LATEST }, problems: [] },
+    usable: true, installable: true, partUpdate: null, hostKey: 'ssh-ed25519 SHA256:3pWzD9Qh1Xr6kq0vT8yLmN2sF4bG7cJ5aE1uR9oPiVs',
   },
   {
     id: '7a7a7a7a7a7a7a7a', name: 'hetzner-vps', host: '203.0.113.7', port: 2222, user: 'agent', isRoot: false, profiles: ['Hetzner VPS'],
     defaultMode: 'direct_host', supportsMicroVm: false, supportsDirectHost: true, hasDirectProfile: true, directProblems: [],
     ownKey: null, publicKey: 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPreviewKeyOnlyForTheBrowserPreview0',
     route: { kind: 'socks5', endpoint: '127.0.0.1:9050', hasPassword: false, names: 'proxy' }, autoStart: true,
-    health: { state: 'checked', hop: null, reason: null, facts: { ...FACTS, machine: 'x86_64', kvm: 'missing', part: '0.2.2' }, problems: ['noKvm'] },
-    usable: true, installable: true,
+    health: {
+      state: 'checked', hop: null, reason: null,
+      facts: {
+        ...FACTS, machine: 'x86_64', kvm: 'missing', freeGib: 54,
+        diskUsedBytes: 26_400_000_000, diskTotalBytes: 80_000_000_000, diskFreeBytes: 53_600_000_000,
+        part: '0.3.8',
+      },
+      problems: ['noKvm'],
+    },
+    usable: true, installable: true, partUpdate: PREVIEW_PART_LATEST,
   },
   {
     id: '8b8b8b8b8b8b8b8b', name: 'do-vps-free', host: '198.51.100.42', port: 22, user: 'deploy', isRoot: false, profiles: [],
     defaultMode: 'direct_host', supportsMicroVm: false, supportsDirectHost: true, hasDirectProfile: false, directProblems: [],
     ownKey: 'id_ed25519', publicKey: null, route: { kind: 'system', hasPassword: false }, autoStart: true,
-    health: { state: 'checked', hop: null, reason: null, facts: { ...FACTS, machine: 'x86_64', kvm: 'missing', part: '0.2.2' }, problems: ['noKvm'] },
-    usable: true, installable: true,
+    health: {
+      state: 'checked', hop: null, reason: null,
+      facts: {
+        ...FACTS, machine: 'x86_64', kvm: 'missing', freeGib: 42,
+        diskUsedBytes: 8_200_000_000, diskTotalBytes: 50_000_000_000, diskFreeBytes: 41_800_000_000,
+        part: PREVIEW_PART_LATEST,
+      },
+      problems: ['noKvm'],
+    },
+    usable: true, installable: true, partUpdate: null,
   },
 ]
+
+const connectListeners = new Set<(step: ProfileConnectStep) => void>()
+
+export function onPreviewConnectStep(listener: (step: ProfileConnectStep) => void): () => void {
+  connectListeners.add(listener)
+  return () => { connectListeners.delete(listener) }
+}
+
+function emitConnect(profileId: string, phase: ProfileConnectPhase): void {
+  for (const listener of connectListeners) listener({ profileId, phase })
+}
+
+export function schedulePreviewConnect(profileId: string, kind: 'open' | 'start'): void {
+  emitConnect(profileId, 'connecting')
+  if (kind === 'open') {
+    setTimeout(() => emitConnect(profileId, 'loading_status'), 260)
+    setTimeout(() => emitConnect(profileId, 'ready'), 580)
+  } else {
+    setTimeout(() => emitConnect(profileId, 'checking_part'), 300)
+    setTimeout(() => emitConnect(profileId, 'starting'), 650)
+    setTimeout(() => emitConnect(profileId, 'forwarding'), 1100)
+    setTimeout(() => emitConnect(profileId, 'ready'), 1480)
+  }
+}
+
+export function previewServerInfoFor(serverName?: string): ProfileServerInfo {
+  if (!serverName) return {}
+  const srv = servers.find(s => s.name === serverName)
+  if (!srv) return {}
+  const f = srv.health.facts
+  return {
+    serverId: srv.id,
+    ...(f?.diskUsedBytes != null ? { serverDiskUsedBytes: f.diskUsedBytes } : {}),
+    ...(f?.diskTotalBytes != null ? { serverDiskTotalBytes: f.diskTotalBytes } : {}),
+    ...(f?.diskFreeBytes != null ? { serverDiskFreeBytes: f.diskFreeBytes } : {}),
+    ...(srv.partUpdate ? { serverPartUpdate: srv.partUpdate } : {}),
+    ...(f?.part ? { serverPartInstalled: f.part } : {}),
+    serverInstallable: srv.installable,
+  }
+}
 
 function find(id: string): ServerView {
   const s = servers.find(x => x.id === id)
@@ -246,8 +305,8 @@ export function previewServersApi(later: <T>(value: T) => Promise<T>): ServersAp
     })),
     installServer: id => {
       const s = find(id)
-      const facts = s.health.facts ? { ...s.health.facts, part: '0.1.0' } : null
-      return later(change(id, { health: { ...s.health, facts } }))
+      const facts = s.health.facts ? { ...s.health.facts, part: PREVIEW_PART_LATEST } : null
+      return later(change(id, { health: { ...s.health, facts }, partUpdate: null }))
     },
     uninstallServer: id => {
       const s = find(id)

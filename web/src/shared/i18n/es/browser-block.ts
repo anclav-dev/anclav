@@ -12,5 +12,6 @@ export const esBrowserBlock: Record<string, string> = {
   'active\u0004tab': 'activa',
   'asleep\u0004tab': 'en reposo',
   'Loading tabs': 'Cargando pestañas',
+  '{n} tab|{n} tabs': '{n} pestaña|{n} pestañas',
   '{n} more tab|{n} more tabs': '{n} pestaña más|{n} pestañas más',
 }

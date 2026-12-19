@@ -6,7 +6,8 @@ use std::fmt;
 use std::path::Path;
 
 use anclav_domain::{
-    EntryConfig, EntryRoute, Exit, ProfileId, ProxyId, ProxySecrets, SecretName, SecretValue, VaultId,
+    EntryConfig, EntryRoute, Exit, ProfileId, ProxyId, ProxySecrets, PublicExit, SecretName, SecretValue,
+    VaultId,
 };
 use zeroize::Zeroizing;
 
@@ -162,6 +163,16 @@ pub fn resolve_profile_ip_quality_route(
     vault: &(impl SecretVault + ProxyVault),
 ) -> Result<(BootEntry, Exit), AppError> {
     let profile = load(profiles, id)?;
+    if !profile.location.is_local() {
+        return Err(AppError::OnServer(id.clone()));
+    }
+    if matches!(&profile.exit, PublicExit::Ssh(s) if s.server.is_some()) {
+        return Err(AppError::at(
+            "resolve IP quality route",
+            "SSH exit to a kept server goes through that server's route and cannot be checked directly from this computer"
+                .into(),
+        ));
+    }
     let exit = resolve_exit(&profile, vault, proxies)?;
     let entry = match resolve_entry_config_here(&profile, default_entry, vault)? {
         EntryConfig::Off => BootEntry::Direct,
@@ -257,5 +268,61 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn resolve_profile_ip_quality_route_refuses_remote_and_kept_server_ssh_exits() {
+        use anclav_domain::{Location, ProxyNames, PublicSshExit, ServerId};
+        use rand::SeedableRng;
+        use rand::rngs::StdRng;
+
+        use crate::fakes::{FakeHost, FakeStore};
+        use crate::ports::ProfileStore as _;
+        use crate::profiles::ProfileService;
+
+        let store = FakeStore::default();
+        let vault = FakeVault::default();
+        let svc = ProfileService::new(&store, &FakeHost, &vault);
+        let sid = ServerId::try_from("0123456789abcdef").unwrap();
+
+        let mut remote = svc.create("Remote", &mut StdRng::seed_from_u64(1)).unwrap();
+        remote.location = Location::Server(sid.clone());
+        store.save(&remote).unwrap();
+        let err = resolve_profile_ip_quality_route(
+            &remote.id,
+            &EntryRoute::Off,
+            None,
+            &store,
+            &crate::NoProxies,
+            &vault,
+        )
+        .unwrap_err();
+        assert!(
+            matches!(err, AppError::OnServer(ref got) if *got == remote.id),
+            "{err:?}"
+        );
+
+        let mut local_ssh = svc.create("ServerSsh", &mut StdRng::seed_from_u64(2)).unwrap();
+        local_ssh.exit = PublicExit::Ssh(Box::new(PublicSshExit {
+            host: "198.51.100.10".into(),
+            port: 22,
+            user: "tunnel".into(),
+            host_key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
+                .into(),
+            names: ProxyNames::Proxy,
+            has_passphrase: false,
+            server: Some(sid),
+        }));
+        store.save(&local_ssh).unwrap();
+        let err = resolve_profile_ip_quality_route(
+            &local_ssh.id,
+            &EntryRoute::Off,
+            None,
+            &store,
+            &crate::NoProxies,
+            &vault,
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("kept server"), "{err}");
     }
 }

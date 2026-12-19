@@ -126,19 +126,23 @@ impl Redactor {
 
     /// Every secret field's value at any depth replaced whole (a list too); an
     /// object under such a name keeps its shape and loses every value in it
-    /// (`{"auth": {"value": …}}`); every other string loses the secrets in its
-    /// text.
+    /// (`{"auth": {"value": …}}`); every other string and object key loses the
+    /// secrets in its text.
     pub fn json(&self, v: &mut Value) {
         match v {
             Value::Object(map) => {
-                for (k, field) in map.iter_mut() {
-                    match field {
-                        Value::Array(_) | Value::String(_) | Value::Number(_) if is_secret_name(k) => {
-                            *field = Value::String(REDACTED.into());
+                let entries = std::mem::take(map);
+                for (k, mut field) in entries {
+                    let secret_key = is_secret_name(&k);
+                    let clean_k = self.text(&k);
+                    match &mut field {
+                        Value::Array(_) | Value::String(_) | Value::Number(_) if secret_key => {
+                            field = Value::String(REDACTED.into());
                         }
-                        Value::Object(_) if is_secret_name(k) => all_values(field),
-                        _ => self.json(field),
+                        Value::Object(_) if secret_key => self.all_values(&mut field),
+                        _ => self.json(&mut field),
                     }
+                    map.insert(clean_k, field);
                 }
             }
             Value::Array(list) => list.iter_mut().for_each(|x| self.json(x)),
@@ -149,6 +153,23 @@ impl Redactor {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// Every string and number in `v` replaced, redacting any secret in object keys too.
+    fn all_values(&self, v: &mut Value) {
+        match v {
+            Value::Object(map) => {
+                let entries = std::mem::take(map);
+                for (k, mut val) in entries {
+                    let clean_k = self.text(&k);
+                    self.all_values(&mut val);
+                    map.insert(clean_k, val);
+                }
+            }
+            Value::Array(list) => list.iter_mut().for_each(|x| self.all_values(x)),
+            Value::String(_) | Value::Number(_) => *v = Value::String(REDACTED.into()),
+            Value::Bool(_) | Value::Null => {}
         }
     }
 
@@ -178,16 +199,6 @@ impl Redactor {
             }
         };
         self.text(&path)
-    }
-}
-
-/// Every string and number in `v` replaced, its names and shape kept.
-fn all_values(v: &mut Value) {
-    match v {
-        Value::Object(map) => map.values_mut().for_each(all_values),
-        Value::Array(list) => list.iter_mut().for_each(all_values),
-        Value::String(_) | Value::Number(_) => *v = Value::String(REDACTED.into()),
-        Value::Bool(_) | Value::Null => {}
     }
 }
 

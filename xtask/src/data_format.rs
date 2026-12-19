@@ -54,6 +54,12 @@ const STORED: &[(&str, &str)] = &[
     ("crates/domain/src/device.rs", "Device"),
     ("crates/domain/src/exit_pin.rs", "ExitPin"),
     ("crates/domain/src/journal/mod.rs", "JournalSettings"),
+    ("crates/domain/src/computer_tools.rs", "PermissionsState"),
+    ("crates/domain/src/computer_tools.rs", "CustomTool"),
+    ("crates/domain/src/computer_tools.rs", "CustomToolKind"),
+    ("crates/domain/src/permission.rs", "Permissions"),
+    ("crates/domain/src/permission.rs", "Permission"),
+    ("crates/domain/src/permission.rs", "Grant"),
 ];
 
 /// `cargo xtask data-format [--accept]`: problems found, or the snapshot written.

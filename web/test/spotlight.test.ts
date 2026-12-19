@@ -2,7 +2,7 @@
    - one-shot request/consume semantics and TTL expiry;
    - `<StrictMode>` lifecycle safety (scroll fires and timer clears active state);
    - re-trigger replay (clears `data-spotlight` before re-applying) and `target` reset;
-   - ProvidersSection «Connect» button + OverviewSection ConnectRow spotlight;
+   - ProvidersSection omits duplicate «Connect» button + OverviewSection ConnectRow spotlight;
    - SettingsPage async-deferred spotlight for browser-extension, guest-image,
      secret-store, and servers. */
 import { strict as assert } from 'node:assert'
@@ -112,6 +112,7 @@ function sampleProfile(): ProfileDetail {
 function sampleSettings(): AppSettings {
   return {
     menuBarIcon: true,
+    toolAskAlert: 'notify',
     idle: { minutes: 30, memoryMib: 0 },
     updateHarnesses: false,
     image: { id: '2026.12', version: '1.0.0', built: '2026-12-01', sizeMib: 512, kernel: '6.12', outdated: false, hasBrowser: true },
@@ -257,41 +258,32 @@ describe('Spotlight component', () => {
   })
 })
 
-describe('ProvidersSection direct Connect & Overview ConnectRow spotlight', () => {
-  it('opens ConnectEditorDialog directly from ProvidersSection Connect and highlights ConnectRow on spotlight', async () => {
+describe('ProvidersSection omits Connect & Overview ConnectRow spotlight', () => {
+  it('omits Connect button from ProvidersSection header and highlights ConnectRow on Overview spotlight', async () => {
     const profile = sampleProfile()
-    const origListApps = api.listExternalApps
-    const origListProjects = api.listProjects
-    api.harnesses = () => Promise.resolve({ harnesses: [], providers: [], endpoints: [], variables: [] })
+    api.harnesses = () => Promise.resolve({ harnesses: [], providers: [], endpoints: [], claudeCode: null, variables: [] })
     api.harnessAccounts = () => Promise.resolve({ stopped: false, accounts: [], unreadable: [] })
     api.exitReach = () => Promise.resolve({ state: 'none' })
     api.onHarnesses = () => () => {}
-    api.listExternalApps = () => Promise.resolve([])
-    api.listProjects = () => Promise.resolve([])
 
     const scrollCalls: ScrollIntoViewOptions[] = []
     HTMLElement.prototype.scrollIntoView = function (arg?: boolean | ScrollIntoViewOptions) {
       if (arg && typeof arg === 'object') scrollCalls.push(arg)
     }
 
-    try {
-      const providers = renderUi(h(ProvidersSection, { profile, onChange: () => {}, onNetwork: () => {}, onSignIn: () => {} }))
-      await userClick(screen.getByRole('button', { name: 'Connect' }))
-      assert.ok(await screen.findByText('Connect external app'))
-      providers.unmount()
+    const providers = renderUi(h(ProvidersSection, { profile, onChange: () => {}, onNetwork: () => {}, onSignIn: () => {} }))
+    await waitFor(() => assert.ok(screen.getByRole('heading', { name: 'AI Agents' })))
+    assert.equal(screen.queryByRole('button', { name: 'Connect' }), null)
+    providers.unmount()
 
-      requestSpotlight('profile:connect')
-      assert.equal(peekSpotlight(), 'profile:connect')
-      const overview = renderUi(h(OverviewSection, { profile }))
-      const row = overview.container.querySelector('[data-spotlight-target="profile:connect"]')
-      assert.ok(row)
-      assert.equal(row.getAttribute('data-spotlight-variant'), 'row')
-      assert.equal(row.getAttribute('data-spotlight'), 'active')
-      await waitFor(() => assert.equal(scrollCalls.length, 1))
-    } finally {
-      api.listExternalApps = origListApps
-      api.listProjects = origListProjects
-    }
+    requestSpotlight('profile:connect')
+    assert.equal(peekSpotlight(), 'profile:connect')
+    const overview = renderUi(h(OverviewSection, { profile }))
+    const row = overview.container.querySelector('[data-spotlight-target="profile:connect"]')
+    assert.ok(row)
+    assert.equal(row.getAttribute('data-spotlight-variant'), 'row')
+    assert.equal(row.getAttribute('data-spotlight'), 'active')
+    await waitFor(() => assert.equal(scrollCalls.length, 1))
   })
 })
 

@@ -11,6 +11,7 @@ import { refreshFolders } from '~/shared/folders-store'
 import { num, t } from '~/shared/i18n'
 import { togglePinnedProfile, type ProfileGroup, type ProfileGroupBy, type ProfileSortBy } from '~/shared/profile-org'
 import { refreshProfiles } from '~/shared/profiles-store'
+import { AnimatedHeight } from '~/shared/ui/animated-height'
 import { Button } from '~/shared/ui/button'
 import { CloneProfileDialog, cloneMenuLabel, isProfileCloneable } from '~/shared/ui/clone-profile-dialog'
 import { ConfirmDialog } from '~/shared/ui/confirm-dialog'
@@ -190,23 +191,15 @@ export function MachinesSection({
           onEditFolder={openEditFolder} onDeleteFolder={setDeleting} onNew={onNew} onImport={onImport}
         />
         <TagFilterBar tags={allTags} activeTag={activeTag} onSelect={setSelectedTag} />
-        <BulkProfileBar
-          variant="toolbar" selectedProfiles={selectedProfiles} totalCount={visibleOrder.length}
-          folders={folders} pinned={pinned} onSelectAll={selection.selectAll} onClear={selection.clear}
-          onCreateFolder={ids => { openCreateFolder(ids); selection.clear() }}
-        />
-        <div ref={listRef} className="stage-panel-divided">
-          <MachineListBody
-            ordered={ordered}
-            totalProfiles={profiles?.length ?? 0}
-            activeTag={activeTag}
-            onClearTag={() => setSelectedTag(null)}
-            grouped={grouped}
-            shown={shown}
-            renderRow={renderRow}
-            onNew={onNew}
-            onImport={onImport}
-          />
+        <AnimatedHeight>
+          <BulkProfileBar variant="toolbar" selectedProfiles={selectedProfiles} totalCount={visibleOrder.length}
+            folders={folders} pinned={pinned} onSelectAll={selection.selectAll} onClear={selection.clear}
+            onCreateFolder={ids => { openCreateFolder(ids); selection.clear() }} />
+        </AnimatedHeight>
+        <div ref={listRef}>
+          <MachineListBody ordered={ordered} totalProfiles={profiles?.length ?? 0} activeTag={activeTag}
+            onClearTag={() => setSelectedTag(null)} grouped={grouped} shown={shown} renderRow={renderRow}
+            onNew={onNew} onImport={onImport} />
         </div>
       </Panel>
       <MachinesDialogs
@@ -265,8 +258,9 @@ function MachineListBody({ ordered, totalProfiles, activeTag, onClearTag, groupe
   onImport?: () => void
 }) {
   if (!ordered) return <MachineRowsSkeleton rows={SKELETON_ROWS} label={t('Loading profiles')} />
+  let content: ReactNode
   if (totalProfiles === 0) {
-    return (
+    content = (
       <div className="flex min-h-11 items-center justify-between gap-3 px-4 py-3 text-sm text-muted-foreground">
         <span>{t('No profiles yet')}</span>
         <div className="flex items-center gap-1.5">
@@ -283,27 +277,26 @@ function MachineListBody({ ordered, totalProfiles, activeTag, onClearTag, groupe
         </div>
       </div>
     )
-  }
-  if (grouped) {
-    if (grouped.length === 0 && activeTag) {
-      return (
-        <div className="flex min-h-11 items-center justify-between gap-3 px-4 py-3 text-sm text-muted-foreground">
-          <span>{t('No profiles match this tag')}</span>
-          <Button size="xs" variant="outline" onClick={onClearTag}>{t('Clear filter')}</Button>
-        </div>
-      )
-    }
-    return <>{grouped.map(group => <MachineGroupBlock key={group.key} group={group} renderRow={renderRow} />)}</>
-  }
-  if (!shown || shown.length === 0) {
-    return (
+  } else if (grouped) {
+    content = grouped.length === 0 && activeTag ? (
+      <div className="flex min-h-11 items-center justify-between gap-3 px-4 py-3 text-sm text-muted-foreground">
+        <span>{t('No profiles match this tag')}</span>
+        <Button size="xs" variant="outline" onClick={onClearTag}>{t('Clear filter')}</Button>
+      </div>
+    ) : (
+      grouped.map(group => <MachineGroupBlock key={group.key} group={group} renderRow={renderRow} />)
+    )
+  } else if (!shown || shown.length === 0) {
+    content = (
       <div className="flex min-h-11 items-center justify-between gap-3 px-4 py-3 text-sm text-muted-foreground">
         <span>{activeTag ? t('No profiles match this tag') : t('No profiles in this folder')}</span>
         {activeTag ? <Button size="xs" variant="outline" onClick={onClearTag}>{t('Clear filter')}</Button> : null}
       </div>
     )
+  } else {
+    content = shown.map(renderRow)
   }
-  return <>{shown.map(renderRow)}</>
+  return <div className="stage-panel-divided animate-fade-in motion-reduce:animate-none">{content}</div>
 }
 
 function MachineGroupBlock({ group, renderRow }: { group: ProfileGroup; renderRow: (p: ProfileSummary) => ReactNode }) {

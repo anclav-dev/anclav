@@ -7,17 +7,18 @@ import { useState, type ComponentType } from 'react'
 import {
   ArchiveIcon, BotIcon, CircleStopIcon, CompassIcon, FileSearchIcon,
   FolderSyncIcon, GlobeIcon, HammerIcon, HistoryIcon, LayersIcon, LogInIcon, LogOutIcon, MemoryStickIcon,
-  PlayIcon, RouteIcon, ShieldCheckIcon, TriangleAlertIcon,
+  PlayIcon, RouteIcon, ShieldCheckIcon, TriangleAlertIcon, WrenchIcon,
 } from 'lucide-react'
 
 import type { MachineEventKind, MachineEventRow } from '~/shared/api'
 import { t } from '~/shared/i18n'
 import { cn } from '~/shared/lib/cn'
 import { InlineButton } from '~/shared/ui/button'
-import { PaginationBar } from '~/shared/ui/pagination'
+import { PaginatedBody, PaginationBar } from '~/shared/ui/pagination'
 import { RestartIcon } from '~/shared/ui/restart-icon'
 import { SettingsSection } from '~/shared/ui/settings/settings-layout'
 import { TableRowsSkeleton } from '~/shared/ui/skeleton'
+import { VisibleText } from '~/shared/ui/visible-text'
 
 import { eventTime, eventTone, eventWords, type EventTone } from './event-words'
 import { clampPage, PAGE_SIZE, slicePage } from './events-pagination'
@@ -57,6 +58,7 @@ const ICON: Record<MachineEventKind, Icon> = {
   host_build_changed: HammerIcon,
   profile_exported: ArchiveIcon,
   profile_imported: ArchiveIcon,
+  tool_ran: WrenchIcon,
 }
 
 const TONE: Record<EventTone, string> = {
@@ -82,7 +84,15 @@ export function EventsSection({ profileId }: { profileId: string }) {
 
   return (
     <SettingsSection title={t('Events')} icon={<HistoryIcon />}>
-      <EventRows rows={sliced?.items ?? null} offset={sliced?.from ?? 0} now={now} error={error} skeleton={3} />
+      <PaginatedBody
+        divided
+        active={(sliced?.totalPages ?? 1) > 1}
+        isFullPage={sliced !== null && sliced.items.length === PAGE_SIZE}
+        page={sliced?.page}
+        resetKey={profileId}
+      >
+        <EventRows rows={sliced?.items ?? null} offset={sliced?.from ?? 0} now={now} error={error} skeleton={3} />
+      </PaginatedBody>
       {sliced !== null ? (
         <PaginationBar
           page={sliced.page}
@@ -123,7 +133,9 @@ function EventRow({ event, now }: { event: MachineEventRow; now: Date }) {
     <div className="px-4 py-0.5">
       <div className="flex min-h-7 items-center gap-2 text-xs">
         <Icon aria-hidden className={cn('size-3.5 shrink-0', TONE[eventTone(event)])} />
-        <span className="min-w-0 flex-1 truncate text-foreground">{eventWords(event)}</span>
+        <span className="min-w-0 flex-1 truncate text-foreground">
+          <VisibleText text={eventWords(event)} />
+        </span>
         {event.detail ? (
           <InlineButton tone="quiet" aria-expanded={open} onClick={() => setOpen(!open)}>
             {open ? t('Less') : t('More')}
@@ -133,7 +145,7 @@ function EventRow({ event, now }: { event: MachineEventRow; now: Date }) {
       </div>
       {open ? (
         <p className="ps-6 pb-1.5 font-mono text-2xs break-words whitespace-pre-wrap text-muted-foreground">
-          {event.detail}
+          <VisibleText text={event.detail ?? ''} />
         </p>
       ) : null}
     </div>

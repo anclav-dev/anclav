@@ -4,7 +4,7 @@
 
 use std::fs;
 use std::io::{self, Write};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -180,23 +180,23 @@ impl IncludeLine {
         config.lines().any(|l| l.trim_end() == self.line)
     }
 
-    /// Adds the line (and cleans up legacy Enclave includes); the
-    /// config keeps everything else and its permissions.
+    /// Adds the line (and cleans up legacy Enclave includes); preserves dotfiles
+    /// symlinks and keeps everything else and safe permissions.
     pub fn install(&self) -> Result<()> {
         let text = read_or_empty(&self.config)?;
         let desired = self.added_to(&text);
         if desired != text {
-            write_private(&self.config, &desired)?;
+            write_user_config(&self.config, &desired)?;
         }
         Ok(())
     }
 
-    /// Takes our line (and any legacy Enclave includes) out again.
+    /// Takes our line (and any legacy Enclave includes) out again, preserving symlinks.
     pub fn uninstall(&self) -> Result<()> {
         let text = read_or_empty(&self.config)?;
         let desired = self.removed_from(&text);
         if desired != text {
-            write_private(&self.config, &desired)?;
+            write_user_config(&self.config, &desired)?;
         }
         Ok(())
     }
@@ -252,39 +252,113 @@ fn read_or_empty(path: &Path) -> io::Result<String> {
     }
 }
 
-/// Ensures `dir` exists as a regular directory (never a symlink) with `0o700`.
-fn ensure_private_dir(dir: &Path) -> io::Result<()> {
-    match fs::symlink_metadata(dir) {
-        Ok(meta) if !meta.file_type().is_dir() => {
+/// Ensures `dir` exists as a directory with `0o700`. When `follow_symlinks` is
+/// false (Anclav-owned paths), symlinks are rejected; when true (`~/.ssh`), a
+/// directory symlink is followed while rejecting broken or non-directory targets.
+fn ensure_dir(dir: &Path, follow_symlinks: bool) -> io::Result<()> {
+    let stat = |p: &Path| {
+        if follow_symlinks {
+            fs::metadata(p)
+        } else {
+            fs::symlink_metadata(p)
+        }
+    };
+    let check_mode = |meta: &fs::Metadata| -> io::Result<()> {
+        if !meta.file_type().is_dir() {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
                 format!("{} is not a regular directory", dir.display()),
             ));
         }
-        Ok(meta) => {
-            if meta.permissions().mode() & 0o777 != PRIVATE_DIR {
-                fs::set_permissions(dir, fs::Permissions::from_mode(PRIVATE_DIR))?;
-            }
-            return Ok(());
+        if meta.permissions().mode() & 0o777 != PRIVATE_DIR {
+            fs::set_permissions(dir, fs::Permissions::from_mode(PRIVATE_DIR))?;
         }
+        Ok(())
+    };
+    match stat(dir) {
+        Ok(meta) => return check_mode(&meta),
         Err(e) if e.kind() == io::ErrorKind::NotFound => {}
         Err(e) => return Err(e),
+    }
+    if follow_symlinks && fs::symlink_metadata(dir).is_ok() {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!("{} is a broken symlink", dir.display()),
+        ));
     }
     fs::DirBuilder::new()
         .recursive(true)
         .mode(PRIVATE_DIR)
         .create(dir)?;
-    let meta = fs::symlink_metadata(dir)?;
-    if !meta.file_type().is_dir() {
+    check_mode(&stat(dir)?)
+}
+
+fn ensure_private_dir(dir: &Path) -> io::Result<()> {
+    ensure_dir(dir, false)
+}
+
+fn ensure_user_dir(dir: &Path) -> io::Result<()> {
+    ensure_dir(dir, true)
+}
+
+/// Atomically writes `text` to `target` (creating a `0o600` temp file beside it);
+/// when `require_owner_uid` is `Some(uid)`, verifies the temp file's creating uid matches.
+fn write_atomic(target: &Path, text: &str, require_owner_uid: Option<u32>) -> Result<()> {
+    let seq = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let mut tmp = target.as_os_str().to_owned();
+    tmp.push(format!(".anclav-tmp.{}.{seq}", std::process::id()));
+    let tmp = PathBuf::from(tmp);
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(PRIVATE_FILE)
+        .open(&tmp)?;
+    if let Some(target_uid) = require_owner_uid
+        && file.metadata()?.uid() != target_uid
+    {
+        drop(file);
+        let _ = fs::remove_file(&tmp);
         return Err(io::Error::new(
             io::ErrorKind::PermissionDenied,
-            format!("{} is not a regular directory", dir.display()),
-        ));
+            format!("refusing to write {} owned by another user", target.display()),
+        )
+        .into());
     }
-    if meta.permissions().mode() & 0o777 != PRIVATE_DIR {
-        fs::set_permissions(dir, fs::Permissions::from_mode(PRIVATE_DIR))?;
+    if let Err(e) = file.write_all(text.as_bytes()) {
+        let _ = fs::remove_file(&tmp);
+        return Err(e.into());
+    }
+    drop(file);
+    if let Err(e) = fs::rename(&tmp, target) {
+        let _ = fs::remove_file(&tmp);
+        return Err(e.into());
     }
     Ok(())
+}
+
+/// Writes the user's `~/.ssh/config`, preserving dotfiles symlinks by resolving the
+/// canonical regular-file target (owned by current uid) and replacing it atomically.
+fn write_user_config(path: &Path, text: &str) -> Result<()> {
+    if let Some(dir) = path.parent()
+        && !dir.as_os_str().is_empty()
+    {
+        ensure_user_dir(dir)?;
+    }
+    if let Ok(meta) = fs::symlink_metadata(path)
+        && meta.file_type().is_symlink()
+    {
+        let target = fs::canonicalize(path)?;
+        let target_meta = fs::symlink_metadata(&target)?;
+        if !target_meta.is_file() {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                format!("{} is not a regular file", target.display()),
+            )
+            .into());
+        }
+        return write_atomic(&target, text, Some(target_meta.uid()));
+    }
+    write_atomic(path, text, None)
 }
 
 /// Replaces the file whole (a temporary file, then a rename), readable by the
@@ -295,27 +369,14 @@ fn write_private(path: &Path, text: &str) -> Result<()> {
     {
         ensure_private_dir(dir)?;
     }
-    let seq = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-    let mut tmp = path.as_os_str().to_owned();
-    tmp.push(format!(".anclav-tmp.{}.{seq}", std::process::id()));
-    let tmp = PathBuf::from(tmp);
-    let mut file = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(PRIVATE_FILE)
-        .open(&tmp)?;
-    if let Err(e) = file.write_all(text.as_bytes()) {
-        let _ = fs::remove_file(&tmp);
-        return Err(e.into());
-    }
-    drop(file);
-    if let Err(e) = fs::rename(&tmp, path) {
-        let _ = fs::remove_file(&tmp);
-        return Err(e.into());
-    }
-    Ok(())
+    write_atomic(path, text, None)
 }
 
 #[cfg(test)]
 #[path = "config_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "tests fail by panicking")]
+#[path = "config_symlink_tests.rs"]
+mod symlink_tests;

@@ -160,6 +160,7 @@ fn network_live_bytes_tracks_guest_frame_round_trip() {
         dns: Ipv4Addr::new(10, 0, 2, 3),
         log: dir.path().join("net.log"),
         log_keep_days: 7,
+        log_rotate_bytes: crate::ROTATE_AT,
         blocked: Vec::new(),
         local: LocalRoutes::default(),
         echo: None,

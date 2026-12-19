@@ -179,7 +179,7 @@ function CollapsibleGroupSection({
       onDragLeave={folder ? drag.onDragLeave(folder.id) : undefined}
       onDrop={folder ? drag.onDrop(folder.id, true) : undefined}
       className={cn(
-        'flex flex-col gap-0.5 rounded-md transition-colors duration-hover',
+        'flex flex-col rounded-md transition-colors duration-hover',
         isOver && 'bg-accent/60 hairline-strong',
       )}
     >
@@ -217,21 +217,30 @@ function CollapsibleGroupSection({
           />
         ) : null}
       </div>
-      {!isCollapsed ? (
-        group.items.length > 0 ? (
-          <div className="flex flex-col gap-0.5 ps-5">
-            {group.items.map(profile => (
-              <SidebarProfileRow key={profile.id} profile={profile} slot={profileSlots.get(profile.id)}
-                selected={profile.id === selectedId} bulkMode={bulkMode}
-                bulkSelected={Boolean(bulkSelectedIds?.has(profile.id))}
-                dragging={drag.draggingId === profile.id}
-                actions={actions} onSelect={onSelect} dragProps={drag.rowProps(profile)} />
-            ))}
-          </div>
-        ) : (
-          <div className="px-2 py-1 ps-6 text-2xs text-sidebar-muted-foreground">{t('Empty folder')}</div>
-        )
-      ) : null}
+      <div
+        aria-hidden={isCollapsed || undefined}
+        inert={isCollapsed || undefined}
+        className={cn(
+          'grid transition-[grid-template-rows,opacity] duration-popup ease-out motion-reduce:transition-none',
+          isCollapsed ? 'pointer-events-none grid-rows-[0fr] opacity-0' : 'grid-rows-[1fr] opacity-100',
+        )}
+      >
+        <div className="min-h-0 overflow-hidden">
+          {group.items.length > 0 ? (
+            <div className="flex flex-col gap-0.5 pt-0.5 ps-5">
+              {group.items.map(profile => (
+                <SidebarProfileRow key={profile.id} profile={profile} slot={profileSlots.get(profile.id)}
+                  selected={profile.id === selectedId} bulkMode={bulkMode}
+                  bulkSelected={Boolean(bulkSelectedIds?.has(profile.id))}
+                  dragging={drag.draggingId === profile.id}
+                  actions={actions} onSelect={onSelect} dragProps={drag.rowProps(profile)} />
+              ))}
+            </div>
+          ) : (
+            <div className="px-2 py-1 ps-6 text-2xs text-sidebar-muted-foreground">{t('Empty folder')}</div>
+          )}
+        </div>
+      </div>
     </div>
   )
 }

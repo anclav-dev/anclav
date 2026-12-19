@@ -92,4 +92,14 @@ export const jaServerPage: Record<string, string> = {
     'スワップの停止がファイルの消去前に止まりました。メモリにあった内容がまだサーバーのディスクに残っています。',
   'Finish wiping':
     '消去を完了',
+
+  // Remote connection progress stages.
+  'Connecting over SSH…': 'SSH で接続中…',
+  'Connecting over SSH': 'SSH で接続',
+  'Checking server part…': 'サーバーコンポーネントを確認中…',
+  'Loading profile state…': 'プロファイル状態を読み込み中…',
+  'Loading profile state': 'プロファイル状態の読み込み',
+  'Starting environment…': '環境を起動中…',
+  'Forwarding local channels…': 'ローカルチャネルを転送中…',
+  'Connecting to remote server…': 'リモートサーバーに接続中…',
 }

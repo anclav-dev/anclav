@@ -12,5 +12,6 @@ export const ruBrowserBlock: Record<string, string> = {
   'active\u0004tab': 'активна',
   'asleep\u0004tab': 'спит',
   'Loading tabs': 'Загружаю вкладки',
+  '{n} tab|{n} tabs': '{n} вкладка|{n} вкладки|{n} вкладок',
   '{n} more tab|{n} more tabs': 'Ещё {n} вкладка|Ещё {n} вкладки|Ещё {n} вкладок',
 }

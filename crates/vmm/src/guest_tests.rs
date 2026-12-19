@@ -26,7 +26,7 @@ fn session_with(board: &Arc<StatusBoard>, link: &Arc<AgentLink>) -> (BufReader<U
     let (host, agent) = UnixStream::pair().unwrap();
     let (b, l) = (Arc::clone(board), Arc::clone(link));
     std::thread::spawn(move || {
-        let configure = |secrets, endpoints| HostMessage::Configure {
+        let configure = |secrets, endpoints, computer_tools| HostMessage::Configure {
             mode: BootMode::Provision,
             device: device(),
             network: GuestAddressing::QEMU_USER,
@@ -34,7 +34,7 @@ fn session_with(board: &Arc<StatusBoard>, link: &Arc<AgentLink>) -> (BufReader<U
             secrets,
             endpoints,
             authority: None,
-            host_build: false,
+            computer_tools,
             codex_no_telemetry: false,
             accounts: BootAccounts::default(),
             browser_tabs: false,
@@ -97,7 +97,7 @@ fn the_agent_gets_its_device_and_network_and_its_reports_become_phases() {
         secrets,
         endpoints,
         authority,
-        host_build,
+        computer_tools,
         codex_no_telemetry,
         accounts,
         browser_tabs: _,
@@ -105,7 +105,10 @@ fn the_agent_gets_its_device_and_network_and_its_reports_become_phases() {
     else {
         panic!("no configuration");
     };
-    assert!(!host_build, "provisioning never turns the host build bridge on");
+    assert!(
+        computer_tools.is_empty(),
+        "provisioning never enables computer tools"
+    );
     assert!(
         !codex_no_telemetry,
         "provisioning never enables codex telemetry config"
@@ -235,7 +238,7 @@ fn configured_keys(r: &mut BufReader<UnixStream>) -> Vec<SecretVar> {
 fn every_connection_of_the_agent_gets_the_keys_as_they_are_now() {
     let dir = tempfile::tempdir().unwrap();
     let board = Arc::new(StatusBoard::new(dir.path().join("status.json")));
-    let link = Arc::new(AgentLink::new(vec![key("first-key-1")], vec![]));
+    let link = Arc::new(AgentLink::new(vec![key("first-key-1")], vec![], vec![]));
     // Set while the guest boots, before the agent is there: kept, not refused.
     link.set_secrets(vec![key("second-key-2")]);
     let (mut r, mut w) = session_with(&board, &link);
@@ -312,4 +315,46 @@ fn an_older_agent_is_never_sent_a_move_it_could_not_read() {
         .set_read_timeout(Some(Duration::from_millis(200)))
         .unwrap();
     assert!(recv::<HostMessage>(&mut r).is_err(), "nothing was sent");
+}
+
+#[test]
+fn computer_tools_push_live_and_persist_across_agent_reconnects() {
+    let dir = tempfile::tempdir().unwrap();
+    let board = Arc::new(StatusBoard::new(dir.path().join("status.json")));
+    let link = Arc::new(AgentLink::new(vec![], vec![], vec!["cargo".into()]));
+    let (mut r, mut w) = session_with(&board, &link);
+    hello(&mut w);
+    match recv::<HostMessage>(&mut r).unwrap() {
+        HostMessage::Configure { computer_tools, .. } => assert_eq!(computer_tools, ["cargo"]),
+        other => panic!("expected Configure, got {other:?}"),
+    }
+
+    link.set_computer_tools(2, vec!["cargo".into(), "xcodebuild".into()]);
+    assert_eq!(
+        recv::<HostMessage>(&mut r).unwrap(),
+        HostMessage::ComputerTools {
+            tools: vec!["cargo".into(), "xcodebuild".into()]
+        }
+    );
+
+    // An older generation arriving out of order must not overwrite the newer tool list.
+    link.set_computer_tools(1, vec!["stale".into()]);
+    r.get_ref()
+        .set_read_timeout(Some(Duration::from_millis(100)))
+        .unwrap();
+    assert!(
+        recv::<HostMessage>(&mut r).is_err(),
+        "stale generation must not be sent"
+    );
+
+    drop((r, w));
+    link.gone();
+    let (mut r, mut w) = session_with(&board, &link);
+    hello(&mut w);
+    match recv::<HostMessage>(&mut r).unwrap() {
+        HostMessage::Configure { computer_tools, .. } => {
+            assert_eq!(computer_tools, ["cargo", "xcodebuild"]);
+        }
+        other => panic!("expected Configure on reconnect, got {other:?}"),
+    }
 }

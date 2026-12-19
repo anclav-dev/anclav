@@ -73,7 +73,7 @@ function BrowserIcon({ icon }: { icon: string | null | undefined }) {
   return <img src={icon} alt="" draggable={false} className="size-4" />
 }
 
-export function BrowserExtensionRow({ browser, icon, state, busy, disabled, blocked, guide, path, onAdd, onRepair, onCopy, onCopyPage, onOpen }: {
+export function BrowserExtensionRow({ browser, icon, state, busy, disabled, blocked, guide, path, onAdd, onRepair, onCopy, onCopyPage, onOpen, onCancel }: {
   browser: BrowserHostStatus
   /** Its icon as a `data:` URL; `null`: it has none; `undefined`: still loading. */
   icon: string | null | undefined
@@ -89,6 +89,7 @@ export function BrowserExtensionRow({ browser, icon, state, busy, disabled, bloc
   onCopy: () => void
   onCopyPage: () => void
   onOpen: () => void
+  onCancel?: () => void
 }) {
   const firefox = browser.kind === 'firefox'
   const name = shortBrowserLabel(browser)
@@ -121,7 +122,7 @@ export function BrowserExtensionRow({ browser, icon, state, busy, disabled, bloc
         </Hint>
       ) : null}
     >
-      {guide ? <AddSteps browser={browser} guide={guide} path={path} onCopy={onCopy} onCopyPage={onCopyPage} onOpen={onOpen} /> : null}
+      {guide ? <AddSteps browser={browser} guide={guide} path={path} onCopy={onCopy} onCopyPage={onCopyPage} onOpen={onOpen} onCancel={onCancel} /> : null}
     </SettingsRow>
   )
 }

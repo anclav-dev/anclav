@@ -12,14 +12,11 @@
 //! user (`accounts`, `account_sets`); started by the browser as its tab
 //! list's host it carries the list to the agent (`browser_tab_host`).
 
-mod account_sets;
+pub(crate) use anclav_accounts::fd_files;
+
 mod accounts;
 #[cfg(target_os = "linux")]
 mod accounts_ask;
-mod accounts_opencode;
-mod accounts_parse;
-mod accounts_places;
-mod accounts_read;
 #[cfg(target_os = "linux")]
 mod activity;
 #[cfg(target_os = "linux")]
@@ -51,8 +48,6 @@ mod browser_wm;
 mod clock;
 #[cfg(target_os = "linux")]
 mod endpoints;
-mod fd_files;
-mod fd_wipe;
 #[cfg(target_os = "linux")]
 mod files;
 #[cfg(target_os = "linux")]
@@ -65,8 +60,9 @@ mod harness;
 mod harness_stage;
 mod host_build;
 mod host_build_hook;
-mod host_build_linux;
 mod host_build_project;
+mod mcp_tools;
+mod mcp_wiring;
 #[cfg(target_os = "linux")]
 mod network;
 mod pipe;
@@ -123,6 +119,9 @@ fn main() -> anyhow::Result<()> {
     if host_build::is_invoked_as_cli(&name) {
         std::process::exit(host_build::cli_main());
     }
+    if mcp_tools::is_invoked_as_mcp(&name) {
+        return mcp_tools::serve_stdio();
+    }
     let shell = name
         .rsplit('/')
         .next()
@@ -141,6 +140,7 @@ fn main() -> anyhow::Result<()> {
         Some(browser_fit::FIT_DISPLAY_ARG) => return browser_fit::serve(&arg(2)),
         Some(files_stream::OUT_ARG) => return files_stream::serve_out(&arg(2)),
         Some(files_stream::IN_ARG) => return files_stream::serve_in(&arg(2), &arg(3), &arg(4)),
+        Some(mcp_tools::MCP_ARG) => return mcp_tools::serve_stdio(),
         // The image builder writes it into the image's manifest (ADR 0012).
         Some(PROTOCOL_ARG) => {
             let line = format!("{}\n", anclav_guest_protocol::PROTOCOL_VERSION);

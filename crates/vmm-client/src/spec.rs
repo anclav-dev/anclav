@@ -4,12 +4,12 @@ use std::fs::File;
 use std::io::Read;
 use std::path::Path;
 
-use anclav_app::{BootEntry, BootMode, BootPlan, HostBuildPlan, IdlePolicy, ProjectPlan};
+use anclav_app::{BootEntry, BootMode, BootPlan, EnabledToolPlan, HostBuildPlan, IdlePolicy, ProjectPlan};
 use anclav_domain::{Arch, BootAccounts, EntryConfig, EntryRoute, IMAGE_MANIFEST};
 use anclav_guest_protocol::GuestDevice;
 use anclav_vmm_protocol::{
-    BlockedName, DiskSpec, HostBuildSpec, JournalSpec, KernelFormat, KernelSpec, NetworkEntrySpec,
-    NetworkSpec, ProjectSpec, VmSpec,
+    BlockedName, DiskSpec, EnabledToolSpec, HostBuildSpec, JournalSpec, KernelFormat, KernelSpec,
+    NetworkEntrySpec, NetworkSpec, ProjectSpec, VmSpec,
 };
 
 const ELF_MAGIC: [u8; 4] = *b"\x7fELF";
@@ -167,6 +167,7 @@ pub fn vm_spec_for_arch(plan: &BootPlan, host_markers: Vec<String>, arch: Arch) 
             exit_pin: plan.network.exit_pin.clone(),
             addressing: plan.network.addressing,
             log_keep_days: plan.network.log_keep_days,
+            log_file_mib: plan.network.log_file_mib,
             blocked: plan
                 .network
                 .blocked
@@ -191,6 +192,7 @@ pub fn vm_spec_for_arch(plan: &BootPlan, host_markers: Vec<String>, arch: Arch) 
         } else {
             None
         },
+        host_build_relay: None,
         pinned_ports: if plan.mode == BootMode::Run {
             plan.pinned_ports.clone()
         } else {
@@ -205,11 +207,25 @@ pub fn vm_spec_for_arch(plan: &BootPlan, host_markers: Vec<String>, arch: Arch) 
     }
 }
 
-fn host_build_spec(hb: &HostBuildPlan) -> HostBuildSpec {
+pub fn enabled_tools(tools: &[EnabledToolPlan]) -> Vec<EnabledToolSpec> {
+    tools
+        .iter()
+        .map(|tool| EnabledToolSpec {
+            id: tool.id.clone(),
+            name: tool.name.clone(),
+            program_path: tool.program_path.clone(),
+        })
+        .collect()
+}
+
+pub fn host_build_spec(hb: &HostBuildPlan) -> HostBuildSpec {
     HostBuildSpec {
         enabled: hb.enabled,
         mode: hb.mode,
         profile_id: hb.profile_id.clone(),
+        enabled_tools: enabled_tools(&hb.enabled_tools),
+        read_roots: hb.read_roots.clone(),
+        permissions_path: hb.permissions_path.clone(),
         projects: hb.projects.clone(),
         trust_store_path: hb.trust_store_path.clone(),
         anclav_home: hb.anclav_home.clone(),

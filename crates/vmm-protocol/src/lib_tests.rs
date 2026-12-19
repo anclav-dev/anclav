@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn control_messages_use_tagged_json() {
-    assert_eq!(CONTROL_VERSION, 18);
+    assert_eq!(CONTROL_VERSION, 21);
     let json = serde_json::to_string(&ControlRequest::WaitSettled { timeout_ms: 5 }).unwrap();
     assert_eq!(json, r#"{"type":"wait_settled","timeout_ms":5}"#);
     let addon_req = ControlRequest::BrowserAddon {
@@ -129,6 +129,7 @@ fn vm_spec_midr_and_id_caps_are_optional_in_serde() {
             exit_pin: ExitPin::Off,
             addressing: GuestAddressing::QEMU_USER,
             log_keep_days: 7,
+            log_file_mib: 5,
             blocked: Vec::new(),
         },
         projects: Vec::new(),
@@ -138,6 +139,7 @@ fn vm_spec_midr_and_id_caps_are_optional_in_serde() {
         idle: IdlePolicy::default(),
         journal: JournalSpec::default(),
         host_build: None,
+        host_build_relay: None,
         pinned_ports: Vec::new(),
         accounts: BootAccounts::default(),
         records: None,
@@ -145,12 +147,16 @@ fn vm_spec_midr_and_id_caps_are_optional_in_serde() {
     let json = serde_json::to_string(&base).unwrap();
     assert!(!json.contains("\"midr\""), "{json}");
     assert!(!json.contains("\"id_caps\""), "{json}");
+    assert!(!json.contains("\"host_build_relay\""), "{json}");
     let decoded: VmSpec = serde_json::from_str(&json).unwrap();
     assert_eq!(decoded, base);
 
     let with_cpu = VmSpec {
         midr: Some(0x413f_d0c1),
         id_caps: Some([1, 2, 3, 4, 5, 6]),
+        host_build_relay: Some(HostBuildRelaySpec {
+            enabled_tools: vec!["cargo".into()],
+        }),
         ..base
     };
     let encoded = serde_json::to_string(&with_cpu).unwrap();
@@ -239,6 +245,81 @@ fn a_processes_watch_names_its_views_and_a_vmm_from_before_still_reads_it() {
         serde_json::from_str::<Before>(&json),
         Ok(Before::WatchProcesses)
     ));
+}
+
+#[test]
+fn computer_tools_control_messages_and_status_seqs_round_trip() {
+    for req in [
+        ControlRequest::ComputerTools {
+            enabled_tools: vec![EnabledToolSpec {
+                id: "apple/xcodebuild".into(),
+                name: "xcodebuild".into(),
+                program_path: PathBuf::from("/usr/bin/xcodebuild"),
+            }],
+            read_roots: vec![PathBuf::from("/Applications/Xcode.app/Contents/Developer")],
+        },
+        ControlRequest::ToolGrant {
+            tool_id: "apple/xcodebuild".into(),
+            grant: anclav_domain::Grant::Session,
+        },
+        ControlRequest::ToolAsks,
+        ControlRequest::AnswerToolAsk {
+            ask_id: "ask-1".into(),
+            answer: anclav_domain::Answer::Once,
+        },
+        ControlRequest::DrainToolRuns,
+    ] {
+        let json = serde_json::to_string(&req).unwrap();
+        assert_eq!(serde_json::from_str::<ControlRequest>(&json).unwrap(), req);
+    }
+
+    let ask = anclav_domain::ToolAsk {
+        id: "ask-1".into(),
+        profile_id: "p1".into(),
+        kind: anclav_domain::ToolAskKind::Run,
+        tool_id: "apple/xcodebuild".into(),
+        tool_name: "xcodebuild".into(),
+        version: Some("16.0".into()),
+        project: Some("web-shop".into()),
+        args: Some(vec!["-list".into()]),
+        changed_scripts: None,
+        scripts_digest: None,
+        sandboxed: Some(true),
+        longest: Some(anclav_domain::Grant::Always),
+        asked_at: 1_765_000_000,
+        waits_for: 120,
+    };
+    let run = anclav_domain::ToolRun {
+        id: "run-1".into(),
+        tool_name: "xcodebuild".into(),
+        project: "web-shop".into(),
+        args: vec!["-list".into()],
+        at: 1_765_000_001,
+        duration_ms: Some(250),
+        result: anclav_domain::ToolRunResult::Succeeded,
+        allowed_by: Some(anclav_domain::AllowedBy::Once),
+    };
+    for resp in [
+        ControlResponse::ToolAsks { asks: vec![ask] },
+        ControlResponse::ToolRuns { runs: vec![run] },
+    ] {
+        let json = serde_json::to_string(&resp).unwrap();
+        assert_eq!(serde_json::from_str::<ControlResponse>(&json).unwrap(), resp);
+    }
+
+    let older =
+        r#"{"version":19,"phase":"ready","pid":1,"phase_at_ms":0,"applied_revision":null,"error":null}"#;
+    let status: VmStatus = serde_json::from_str(older).unwrap();
+    assert_eq!((status.tool_asks_seq, status.tool_runs_seq), (0, 0));
+    assert!(!serde_json::to_string(&status).unwrap().contains("tool_"));
+    let updated = VmStatus {
+        tool_asks_seq: 2,
+        tool_runs_seq: 5,
+        ..status
+    };
+    let json = serde_json::to_string(&updated).unwrap();
+    assert!(json.contains(r#""tool_asks_seq":2"#) && json.contains(r#""tool_runs_seq":5"#));
+    assert_eq!(serde_json::from_str::<VmStatus>(&json).unwrap(), updated);
 }
 
 #[path = "protocol_pin_tests.rs"]

@@ -12,6 +12,7 @@ import {
   dismiss,
   initImageUpdateCheck,
   resetImageUpdateStoreForTest,
+  setAutoUpdateImages,
   startDownload,
   useImageUpdate,
 } from '../src/shared/image-update-store.ts'
@@ -140,6 +141,21 @@ describe('image-update-store', () => {
 
     act(() => emit({ state: 'done', image: OFFER_UPDATE.image! }))
     assert.deepEqual(JSON.parse(screen.getByTestId('probe').textContent ?? ''), { phase: 'idle' })
+  })
+
+  it('auto-downloads once per offered imageId when autoDownload / setAutoUpdateImages is enabled', async () => {
+    const storage = memoryStorage()
+    let started = 0
+    await initImageUpdateCheck({
+      storage,
+      autoDownload: true,
+      offerFn: async () => OFFER_UPDATE,
+      onDownload: () => () => {},
+      downloadFn: async () => { started += 1 },
+    })
+    assert.equal(started, 1, 'autoDownload kicks off startDownload once for the offered image')
+    act(() => setAutoUpdateImages(true))
+    assert.equal(started, 1, 'does not trigger a duplicate auto-download for the same imageId')
   })
 })
 

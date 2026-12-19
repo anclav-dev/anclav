@@ -123,7 +123,7 @@ export const zhNetwork: Record<string, string> = {
   'No WireGuard configuration selected yet.': '尚未选择 WireGuard 配置文件。',
   'Opens a local SOCKS5 tunnel over ssh -N -D using this server.': '通过此服务器以 ssh -N -D 建立本地 SOCKS5 隧道。',
   'Loading servers…': '正在加载服务器…',
-  'Add a server in Settings → Servers first.': '请先在“设置 → 服务器”中添加服务器。',
+  'Add a server in Settings → Integrations → Remote servers first.': '请先在“设置 → 集成 → 远程服务器”中添加服务器。',
   'Local Tor SOCKS5 port': '本地 Tor SOCKS5 端口',
   'Port must be between 1 and 65535.': '端口须在 1 到 65535 之间。',
   'Tor adds latency and some proxy providers block Tor exit nodes.':
@@ -344,4 +344,7 @@ export const zhNetwork: Record<string, string> = {
   'Local proxies cannot be auto-detected here. {action}': '此处无法自动检测本地代理。{action}',
   '{reason}. {action}': '{reason}。{action}',
   'Add proxy': '添加代理',
+
+  // Proxy library pagination.
+  'Proxy pages': '代理分页',
 }

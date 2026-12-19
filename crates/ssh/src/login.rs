@@ -211,6 +211,14 @@ impl Login {
         ];
         for o in &self.options {
             let (key, value) = o.split_once('=').unwrap_or((o, ""));
+            // Persistent HostEntries live on disk across boot/stop cycles: always
+            // emit `accept-new` so a transient Booting/Stopping/Failed phase never
+            // freezes `StrictHostKeyChecking yes` into managed ssh_config.
+            let value = if key == "StrictHostKeyChecking" {
+                "accept-new"
+            } else {
+                value
+            };
             lines.push(format!("  {key} {value}"));
         }
         Ok(lines.join("\n") + "\n")
@@ -247,3 +255,21 @@ pub use anclav_domain::shell_quote;
 #[cfg(test)]
 #[path = "login_tests.rs"]
 pub(crate) mod tests;
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "tests fail by panicking")]
+mod host_block_tests {
+    use super::*;
+
+    #[test]
+    fn host_block_always_emits_accept_new_even_when_login_was_built_mid_boot() {
+        let login = Login {
+            options: vec!["IdentitiesOnly=yes".into(), "StrictHostKeyChecking=yes".into()],
+            key: PathBuf::from("/data/id_ed25519"),
+            destination: "dev@box".into(),
+        };
+        let block = login.host_block("anclav-work").unwrap();
+        assert!(block.contains("  StrictHostKeyChecking accept-new\n"), "{block}");
+        assert!(!block.contains("StrictHostKeyChecking yes"), "{block}");
+    }
+}

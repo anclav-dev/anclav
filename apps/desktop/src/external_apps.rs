@@ -1,11 +1,6 @@
 //! One-click connection from a profile to allowlisted external editors and AI
-//! coding managers on this computer.
-//!
-//! Security boundary: the frontend passes only an allowlisted `app_id`, a
-//! profile ID, and an optional guest path. Bundle paths and URI schemes are
-//! fixed compile-time constants; launches invoke `/usr/bin/open` or allowlisted
-//! bundle CLIs directly with explicit argument arrays and zero shell
-//! interpolation.
+//! coding managers on this computer. Launches invoke `/usr/bin/open` or
+//! allowlisted bundle CLIs with explicit argument arrays (zero shell interpolation).
 
 use std::path::{Path, PathBuf};
 
@@ -74,6 +69,9 @@ impl ExternalAppSpec {
             scheme: Some(scheme),
         }
     }
+    const fn vscode(id: &'static str, title: &'static str, bundles: &'static [&'static str]) -> Self {
+        Self::editor(id, title, bundles, RemoteUriScheme::VsCode(id))
+    }
 }
 
 const CATALOG: &[ExternalAppSpec] = &[
@@ -87,37 +85,12 @@ const CATALOG: &[ExternalAppSpec] = &[
     ExternalAppSpec::manager("cmux", "cmux", &["cmux.app", "Cmux.app"]),
     ExternalAppSpec::manager("superset", "Superset", &["Superset.app", "Paradev.app"]),
     // Direct 1-click Remote SSH AI IDEs & editors
-    ExternalAppSpec::editor(
-        "antigravity",
-        "Antigravity",
-        &["Antigravity.app"],
-        RemoteUriScheme::VsCode("antigravity"),
-    ),
-    ExternalAppSpec::editor(
-        "cursor",
-        "Cursor",
-        &["Cursor.app"],
-        RemoteUriScheme::VsCode("cursor"),
-    ),
-    ExternalAppSpec::editor(
-        "windsurf",
-        "Windsurf",
-        &["Windsurf.app"],
-        RemoteUriScheme::VsCode("windsurf"),
-    ),
-    ExternalAppSpec::editor("kiro", "Kiro", &["Kiro.app"], RemoteUriScheme::VsCode("kiro")),
-    ExternalAppSpec::editor(
-        "vscode",
-        "VS Code",
-        &["Visual Studio Code.app"],
-        RemoteUriScheme::VsCode("vscode"),
-    ),
-    ExternalAppSpec::editor(
-        "vscodium",
-        "VSCodium",
-        &["VSCodium.app"],
-        RemoteUriScheme::VsCode("vscodium"),
-    ),
+    ExternalAppSpec::vscode("antigravity", "Antigravity", &["Antigravity.app"]),
+    ExternalAppSpec::vscode("cursor", "Cursor", &["Cursor.app"]),
+    ExternalAppSpec::vscode("windsurf", "Windsurf", &["Windsurf.app"]),
+    ExternalAppSpec::vscode("kiro", "Kiro", &["Kiro.app"]),
+    ExternalAppSpec::vscode("vscode", "VS Code", &["Visual Studio Code.app"]),
+    ExternalAppSpec::vscode("vscodium", "VSCodium", &["VSCodium.app"]),
     ExternalAppSpec::editor("zed", "Zed", &["Zed.app"], RemoteUriScheme::Zed),
 ];
 
@@ -157,15 +130,10 @@ fn application_roots() -> Vec<PathBuf> {
 }
 
 fn find_bundle_in(roots: &[PathBuf], bundles: &[&str]) -> Option<PathBuf> {
-    for bundle in bundles {
-        for root in roots {
-            let candidate = root.join(bundle);
-            if candidate.is_dir() {
-                return Some(candidate);
-            }
-        }
-    }
-    None
+    bundles
+        .iter()
+        .flat_map(|b| roots.iter().map(move |r| r.join(b)))
+        .find(|c| c.is_dir())
 }
 
 fn find_app(app_id: &str) -> Result<&'static ExternalAppSpec, CommandError> {
@@ -319,10 +287,21 @@ fn connect(
     let spec = find_app(app_id)?;
     let ssh_alias = anclav_ssh::ssh_alias(&profile.id);
     validate_ssh_alias(&ssh_alias)?;
-    let active_user = shared.core.machines().status(&profile.id).ok().map_or_else(
-        || profile.device.user.as_str().to_owned(),
-        |status| status.identity(&profile).user.as_str().to_owned(),
-    );
+    let active_user = if profile.is_direct_host() {
+        profile
+            .location
+            .server()
+            .and_then(|sid| shared.core.servers().get(sid).ok())
+            .map_or_else(
+                || profile.device.user.as_str().to_owned(),
+                |s| s.user.as_str().to_owned(),
+            )
+    } else {
+        shared.core.machines().status(&profile.id).ok().map_or_else(
+            || profile.device.user.as_str().to_owned(),
+            |status| status.identity(&profile).user.as_str().to_owned(),
+        )
+    };
     let resolved_guest_path = resolve_guest_path(guest_path, &active_user)?;
 
     let roots = cli::CliSearchRoots::host(application_roots());
@@ -362,6 +341,7 @@ fn connect(
         false
     };
 
+    crate::telemetry::note_connected_editor(&shared.core, spec.id);
     Ok(ConnectExternalResult {
         ssh_alias,
         guest_path: resolved_guest_path,

@@ -8,8 +8,10 @@
 //! the server, the browser does not start.
 
 use std::fs;
-use std::path::Path;
-use std::process::{Command, Stdio};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use rustix::process::{Pid, Signal, kill_process};
 
@@ -39,7 +41,12 @@ impl Jail {
     fn args(self) -> &'static [&'static str] {
         match self {
             Self::Unshare => &["--user", "--map-current-user", "--net", "--"],
-            Self::Bwrap => &["--dev-bind", "/", "/", "--unshare-net", "--die-with-parent", "--"],
+            // Never pass `--die-with-parent`: `direct_daemon` handles each
+            // control request on a short-lived worker thread, and Linux binds
+            // `PR_SET_PDEATHSIG` to the spawning TID (so thread exit sends
+            // `SIGKILL` to `bwrap` right after `Open` returns). Systemd
+            // `KillMode=mixed` and `DirectBrowser::close`/`Drop` own cleanup.
+            Self::Bwrap => &["--dev-bind", "/", "/", "--unshare-net", "--"],
         }
     }
 
@@ -64,6 +71,111 @@ impl Jail {
             }
         }
     }
+
+    /// Stops a jailed browser process cleanly: for `Bwrap`, signals the inner
+    /// child via `ask_to_quit` and waits up to `grace` before falling back to
+    /// terminating `bwrap` itself; for `Unshare`, terminates directly.
+    pub(crate) fn stop(self, child: &mut Child, grace: Duration, fallback_grace: Duration) {
+        match self {
+            Self::Bwrap => {
+                self.ask_to_quit(child.id());
+                if !wait_for_exit(child, grace) {
+                    terminate_child(child, fallback_grace);
+                }
+            }
+            Self::Unshare => terminate_child(child, grace),
+        }
+    }
+}
+
+pub(crate) fn wait_for_exit(child: &mut Child, grace: Duration) -> bool {
+    let deadline = Instant::now() + grace;
+    loop {
+        if child.try_wait().ok().flatten().is_some() {
+            return true;
+        }
+        if Instant::now() >= deadline {
+            return false;
+        }
+        thread::sleep(Duration::from_millis(25));
+    }
+}
+
+pub(crate) fn terminate_child(child: &mut Child, grace: Duration) {
+    if child.try_wait().ok().flatten().is_some() {
+        return;
+    }
+    if let Ok(raw) = i32::try_from(child.id())
+        && let Some(pid) = Pid::from_raw(raw)
+    {
+        let _ = kill_process(pid, Signal::TERM);
+        if wait_for_exit(child, grace) {
+            return;
+        }
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+const STARTUP_CHECK_STEPS: u8 = 3;
+const STARTUP_CHECK_STEP: Duration = Duration::from_millis(50);
+
+/// Live browser process group (`fox` inside its network jail, `Xvnc`, optional `openbox`).
+pub(crate) struct RunningBrowser {
+    pub(crate) jail: Jail,
+    pub(crate) display: u8,
+    pub(crate) xauth: PathBuf,
+    pub(crate) xvnc: Child,
+    pub(crate) wm: Option<Child>,
+    pub(crate) fox: Child,
+}
+
+impl RunningBrowser {
+    pub(crate) fn shutdown(mut self, fox_grace: Duration, aux_grace: Duration) {
+        self.jail.stop(&mut self.fox, fox_grace, aux_grace);
+        if let Some(mut wm) = self.wm {
+            terminate_child(&mut wm, aux_grace);
+        }
+        terminate_child(&mut self.xvnc, aux_grace);
+        let _ = fs::remove_file(&self.xauth);
+    }
+
+    /// Polls `wm`, `fox`, and `xvnc`. Returns `(exited, unexpected_error)`.
+    pub(crate) fn reap(&mut self) -> (bool, Option<String>) {
+        if self
+            .wm
+            .as_mut()
+            .is_some_and(|w| w.try_wait().ok().flatten().is_some())
+        {
+            self.wm = None;
+        }
+        let mut exited = false;
+        let mut failure = None;
+        for (name, child) in [("camoufox", &mut self.fox), ("Xvnc", &mut self.xvnc)] {
+            if let Some(status) = child.try_wait().ok().flatten() {
+                exited = true;
+                if failure.is_none() && !status.success() {
+                    failure = Some(format!("{name} exited unexpectedly ({status})"));
+                }
+            }
+        }
+        (exited, failure)
+    }
+}
+
+/// Waits briefly after spawning `fox` to catch immediate startup crashes
+/// (missing `.so`, `bwrap` failure, profile errors, or early `Xvnc` death).
+pub(crate) fn wait_startup(fox: &mut Child, xvnc: &mut Child) -> Result<(), String> {
+    for _ in 0..STARTUP_CHECK_STEPS {
+        thread::sleep(STARTUP_CHECK_STEP);
+        if let Ok(Some(status)) = fox.try_wait() {
+            return Err(format!("camoufox exited on startup ({status})"));
+        }
+        if let Ok(Some(status)) = xvnc.try_wait() {
+            return Err(format!("Xvnc exited on startup ({status})"));
+        }
+    }
+    Ok(())
 }
 
 /// The first jail that works on this server, tried for real.
@@ -129,5 +241,88 @@ mod tests {
         }
         let udp = "import socket; s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.sendto(b'x', ('1.1.1.1', 53))";
         assert!(!in_jail(jail, udp), "UDP went out from {jail:?}");
+    }
+}
+
+#[cfg(test)]
+mod lifecycle_tests {
+    use super::*;
+
+    #[test]
+    fn bwrap_stop_waits_for_graceful_exit_without_sigterm_to_outer() {
+        let dir = tempfile::tempdir().unwrap();
+        let marker = dir.path().join("got-term");
+        let script = format!(
+            "trap 'touch \"{}\"; exit 42' TERM; sleep 0.1; exit 0",
+            marker.display()
+        );
+        let mut child = Command::new("sh")
+            .args(["-c", &script])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        Jail::Bwrap.stop(&mut child, Duration::from_secs(2), Duration::from_millis(200));
+        assert!(
+            !marker.exists(),
+            "Bwrap stop must not send SIGTERM to outer process while waiting for graceful exit"
+        );
+        assert!(child.wait().unwrap().success());
+    }
+
+    #[test]
+    fn bwrap_stop_terminates_outer_after_grace_expires() {
+        let mut child = Command::new("sh")
+            .args(["-c", "sleep 30"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let start = Instant::now();
+        Jail::Bwrap.stop(&mut child, Duration::from_millis(80), Duration::from_millis(300));
+        assert!(start.elapsed() >= Duration::from_millis(70));
+        assert!(child.try_wait().unwrap().is_some());
+    }
+
+    #[test]
+    fn unshare_stop_sends_sigterm_directly() {
+        let dir = tempfile::tempdir().unwrap();
+        let marker = dir.path().join("got-term");
+        let ready = dir.path().join("ready");
+        let script = format!(
+            "trap 'touch \"{}\"; exit 0' TERM; touch \"{}\"; while true; do sleep 0.05; done",
+            marker.display(),
+            ready.display()
+        );
+        let mut child = Command::new("sh")
+            .args(["-c", &script])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !ready.exists() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(10));
+        }
+        Jail::Unshare.stop(&mut child, Duration::from_secs(2), Duration::from_millis(200));
+        assert!(marker.exists(), "Unshare stop should send SIGTERM directly");
+    }
+
+    #[test]
+    fn wait_startup_catches_immediate_fox_or_xvnc_death() {
+        let mut dead_fox = Command::new("sh").args(["-c", "exit 127"]).spawn().unwrap();
+        let mut live_xvnc = Command::new("sh").args(["-c", "sleep 5"]).spawn().unwrap();
+        let err = wait_startup(&mut dead_fox, &mut live_xvnc).unwrap_err();
+        terminate_child(&mut live_xvnc, Duration::from_millis(200));
+        assert!(err.contains("camoufox exited on startup"), "{err}");
+
+        let mut live_fox = Command::new("sh").args(["-c", "sleep 5"]).spawn().unwrap();
+        let mut dead_xvnc = Command::new("sh").args(["-c", "exit 2"]).spawn().unwrap();
+        let err = wait_startup(&mut live_fox, &mut dead_xvnc).unwrap_err();
+        terminate_child(&mut live_fox, Duration::from_millis(200));
+        assert!(err.contains("Xvnc exited on startup"), "{err}");
     }
 }

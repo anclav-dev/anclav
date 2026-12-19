@@ -16,7 +16,7 @@ use crate::ctx::Ctx;
 use crate::events::{format_utc_timestamp, kind_str as event_kind_str};
 use crate::server_fmt::health_summary;
 
-use super::protocol::{opt_bool, opt_limit, opt_str, opt_str_vec, req_str, sanitize_text};
+use super::payload::{opt_bool, opt_limit, opt_str, opt_str_vec, req_str, sanitize_text};
 
 /// Top-level system roots (matched case-insensitively on the first path
 /// component) that must never be synced into a guest machine via MCP.
@@ -32,6 +32,7 @@ pub(crate) const PROJECT_PATH_REFUSED: &str = "this path cannot be added as a pr
 
 pub(crate) fn handle_modules(ctx: &Ctx, args: &Map<String, Value>) -> Result<Value> {
     let pid = ProfileId::try_from(req_str(args, "id")?)?;
+    ctx.prepare_secrets_for_profile_id_noninteractive(&pid)?;
     match req_str(args, "action")? {
         "set_modules" => modules_set(ctx, &pid, args),
         "harnesses" => modules_harnesses(ctx, &pid),
@@ -225,9 +226,15 @@ fn modules_project_add(ctx: &Ctx, pid: &ProfileId, args: &Map<String, Value>) ->
 fn system_status(ctx: &Ctx) -> Result<Value> {
     let profiles = ctx.profile_service().list()?;
     let mut running = 0usize;
+    let mut unreachable = 0usize;
     for p in &profiles {
-        if matches!(ctx.machines().status(&p.id)?, RuntimeStatus::Running { .. }) {
-            running += 1;
+        let status = ctx
+            .prepare_secrets_for_profile_noninteractive(p)
+            .and_then(|()| ctx.machines().status(&p.id).map_err(anyhow::Error::from));
+        match status {
+            Ok(RuntimeStatus::Running { .. }) => running += 1,
+            Ok(RuntimeStatus::Stopped { .. }) => {}
+            Err(_) => unreachable += 1,
         }
     }
     let servers = ctx.servers_service().list()?.len();
@@ -238,6 +245,9 @@ fn system_status(ctx: &Ctx) -> Result<Value> {
     out.insert("version".into(), json!(env!("CARGO_PKG_VERSION")));
     out.insert("profiles".into(), json!(profiles.len()));
     out.insert("running".into(), json!(running));
+    if unreachable > 0 {
+        out.insert("unreachable".into(), json!(unreachable));
+    }
     if servers > 0 {
         out.insert("servers".into(), json!(servers));
     }

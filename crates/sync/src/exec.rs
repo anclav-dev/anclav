@@ -137,18 +137,40 @@ fn reserve_space(free_space: &mut Option<u64>, entry: &Entry, min_free: u64) -> 
     true
 }
 
+/// Outcomes accumulated across phases of a single sync cycle.
+#[derive(Debug, Default)]
+pub(crate) struct CycleTrack {
+    pub(crate) refused: usize,
+    pub(crate) kept_sends: Vec<String>,
+    pub(crate) deleted: Vec<String>,
+}
+
 impl Engine {
-    /// Host changes are made here at once; the guest's go out as one batch. Returns
-    /// how many were refused.
+    /// Schedules an immediate retry for any `Send` refused with `KEPT_FOLDER` whose
+    /// blocking children were deleted later in the same cycle.
+    pub(crate) fn retry_cleared_folders(&mut self, track: &CycleTrack) {
+        for folder in &track.kept_sends {
+            let cleared = track.deleted.iter().any(|d| {
+                d.strip_prefix(folder.as_str())
+                    .is_some_and(|r| r.starts_with('/'))
+            });
+            if cleared {
+                self.kept.remove(folder);
+                self.retries.soon(folder);
+            }
+        }
+    }
+
+    /// Host changes are made here at once; the guest's go out as one batch.
     pub(crate) fn run_phase(
         &mut self,
         conn: &mut Conn,
         actions: &[Action],
         copies: &(HashMap<Hash, String>, HashMap<Hash, String>),
-    ) -> Result<usize, WireError> {
+        track: &mut CycleTrack,
+    ) -> Result<(), WireError> {
         let mut ops = Vec::new();
         let mut for_ops = Vec::new();
-        let mut refused = 0;
         let min_free = self.project.limits.min_free;
         let mut free_space = self.available_space();
         for a in actions {
@@ -158,7 +180,7 @@ impl Engine {
                 {
                     self.low_space = true;
                     let why = Err("this computer's disk is nearly full".to_owned());
-                    refused += usize::from(!self.record(a, why));
+                    track.refused += usize::from(!self.record(a, why, track));
                 }
                 Some(op) => {
                     ops.push(op);
@@ -179,22 +201,22 @@ impl Engine {
                     {
                         self.low_space = true;
                         let why = Err("this computer's disk is nearly full".to_owned());
-                        refused += usize::from(!self.record(a, why));
+                        track.refused += usize::from(!self.record(a, why, track));
                         continue;
                     }
                     let done = self.on_host(a, &copies.0).map_err(|Refusal(r)| r);
-                    refused += usize::from(!self.record(a, done));
+                    track.refused += usize::from(!self.record(a, done, track));
                 }
             }
         }
         if ops.is_empty() {
-            return Ok(refused);
+            return Ok(());
         }
         let results = conn.batch(&ops, &self.root, &self.rules, &self.project.limits)?;
         for (a, result) in for_ops.into_iter().zip(results) {
-            refused += usize::from(!self.record(a, result));
+            track.refused += usize::from(!self.record(a, result, track));
         }
-        Ok(refused)
+        Ok(())
     }
 
     /// Makes a host change directly.
@@ -236,7 +258,7 @@ impl Engine {
 
     /// Records a finished action in the base and in the trees of the side it changed;
     /// false when it was refused (to be tried again, or a folder kept on purpose).
-    pub(crate) fn record(&mut self, a: &Action, result: OpResult) -> bool {
+    pub(crate) fn record(&mut self, a: &Action, result: OpResult, track: &mut CycleTrack) -> bool {
         let (Action::Send { path, .. }
         | Action::Delete { path, .. }
         | Action::Rename { path, .. }
@@ -246,6 +268,9 @@ impl Engine {
             Err(why) => {
                 if why.contains(KEPT_FOLDER) {
                     self.kept.insert(path.clone());
+                    if matches!(a, Action::Send { .. }) {
+                        track.kept_sends.push(path.clone());
+                    }
                 } else {
                     let on_guest = matches!(
                         a,
@@ -283,6 +308,7 @@ impl Engine {
                     Side::Guest => remove_under(&mut self.guest, path),
                 }
                 remove_under(&mut self.state.base, path);
+                track.deleted.push(path.clone());
             }
             Action::Rename { on, path, to, expect } => {
                 match on {

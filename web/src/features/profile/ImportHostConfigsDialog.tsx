@@ -20,11 +20,20 @@ import { VisibleText } from '~/shared/ui/visible-text'
 
 function sourceLabel(source: string): string {
   switch (source) {
-    case 'opencode': return 'OpenCode'
-    case 'claude': return 'Claude Code'
+    case 'opencode': return 'opencode.json'
+    case 'opencode.json': return 'opencode.json'
+    case 'opencode.db': return 'opencode.db'
+    case 'OpenCode (opencode.db)': return 'opencode.db'
+    case 'OpenCode (auth.json)': return 'auth.json'
+    case 'claude': return '~/.claude.json'
+    case '~/.claude.json': return '~/.claude.json'
+    case 'cli-config.json': return 'cli-config.json'
     case 'codex': return 'Codex'
     case 'kimi': return 'Kimi'
-    default: return source
+    default: {
+      const m = /\(([^)]+)\)$/.exec(source)
+      return m ? m[1] : source
+    }
   }
 }
 
@@ -42,8 +51,12 @@ type ScanState =
   | { status: 'error'; error: unknown }
   | { status: 'ready'; items: DiscoveredHostConfig[] }
 
-export function ImportHostConfigsDialog({ profileId, open, onClose, onImported }: {
+export function ImportHostConfigsDialog({
+  profileId, harnessId, harnessTitle, open, onClose, onImported,
+}: {
   profileId: string
+  harnessId?: string
+  harnessTitle?: string
   open: boolean
   onClose: () => void
   onImported: (view: HarnessesView) => void
@@ -57,12 +70,16 @@ export function ImportHostConfigsDialog({ profileId, open, onClose, onImported }
   useEffect(() => {
     if (!open) return
     let live = true
-    api.discoverHostProviderConfigs().then(
-      found => { if (live) setScanState({ status: 'ready', items: found }) },
+    api.discoverHostProviderConfigs(harnessId).then(
+      found => {
+        if (!live) return
+        const filtered = harnessId ? found.filter(item => !item.harness || item.harness === harnessId) : found
+        setScanState({ status: 'ready', items: filtered })
+      },
       (error: unknown) => { if (live) setScanState({ status: 'error', error }) },
     )
     return () => { live = false }
-  }, [open, scanId])
+  }, [open, scanId, harnessId])
 
   const retry = () => {
     setScanState({ status: 'loading' })
@@ -105,7 +122,11 @@ export function ImportHostConfigsDialog({ profileId, open, onClose, onImported }
     <Dialog open={open} onOpenChange={o => { if (!o && !importing) onClose() }}>
       <DialogPopup className="max-w-dialog-md dialog-h-lg">
         <DialogHeader>
-          <DialogTitle>{t('Import from this computer')}</DialogTitle>
+          <DialogTitle>
+            {harnessTitle
+              ? t('Import from {name} on this computer', { name: harnessTitle })
+              : t('Import from this computer')}
+          </DialogTitle>
         </DialogHeader>
         <DialogPanel>
           <div role="note" className="flex items-start gap-2 rounded-md border border-border/60 bg-field px-3 py-2 text-xs text-muted-foreground">
@@ -114,27 +135,14 @@ export function ImportHostConfigsDialog({ profileId, open, onClose, onImported }
               {t("Copies only what you select into this profile's vault. Nothing on this computer is linked or shared across profiles.")}
             </span>
           </div>
-          {scanState.status === 'loading' ? (
-            <div className="overflow-hidden rounded-xl stage-panel">
-              <SettingsRowsSkeleton rows={3} description control="none" label={t('Scanning provider configs')} />
-            </div>
-          ) : scanState.status === 'error' ? (
-            <div className="flex items-center justify-between gap-3 py-2">
-              <FailureNote error={scanState.error} />
-              <InlineButton tone="muted" onClick={retry}>{t('Retry')}</InlineButton>
-            </div>
-          ) : items && items.length === 0 ? (
-            <p className="py-4 text-center text-xs text-muted-foreground">
-              {t('No custom provider configs found on this computer.')}
-            </p>
-          ) : items ? (
-            <div className="overflow-hidden rounded-xl stage-panel stage-panel-divided">
-              {items.map(item => (
-                <DiscoveredConfigRow key={item.id} item={item} checked={!deselected.has(item.id)}
-                  disabled={importing} onCheckedChange={c => toggle(item.id, c)} />
-              ))}
-            </div>
-          ) : null}
+          <ScanResultsBody
+            scanState={scanState}
+            harnessTitle={harnessTitle}
+            deselected={deselected}
+            importing={importing}
+            onRetry={retry}
+            onToggle={toggle}
+          />
           {importError ? <FailureNote error={importError} /> : null}
         </DialogPanel>
         <DialogFooter>
@@ -146,6 +154,50 @@ export function ImportHostConfigsDialog({ profileId, open, onClose, onImported }
         </DialogFooter>
       </DialogPopup>
     </Dialog>
+  )
+}
+
+function ScanResultsBody({
+  scanState, harnessTitle, deselected, importing, onRetry, onToggle,
+}: {
+  scanState: ScanState
+  harnessTitle?: string
+  deselected: ReadonlySet<string>
+  importing: boolean
+  onRetry: () => void
+  onToggle: (id: string, checked: boolean) => void
+}) {
+  if (scanState.status === 'loading') {
+    return (
+      <div className="overflow-hidden rounded-xl stage-panel">
+        <SettingsRowsSkeleton rows={3} description control="none" label={t('Scanning provider configs')} />
+      </div>
+    )
+  }
+  if (scanState.status === 'error') {
+    return (
+      <div className="flex items-center justify-between gap-3 py-2">
+        <FailureNote error={scanState.error} />
+        <InlineButton tone="muted" onClick={onRetry}>{t('Retry')}</InlineButton>
+      </div>
+    )
+  }
+  if (scanState.items.length === 0) {
+    return (
+      <p className="py-4 text-center text-xs text-muted-foreground">
+        {harnessTitle
+          ? t('No saved {name} API keys or custom models found on this computer.', { name: harnessTitle })
+          : t('No custom provider configs found on this computer.')}
+      </p>
+    )
+  }
+  return (
+    <div className="overflow-hidden rounded-xl stage-panel stage-panel-divided">
+      {scanState.items.map(item => (
+        <DiscoveredConfigRow key={item.id} item={item} checked={!deselected.has(item.id)}
+          disabled={importing} onCheckedChange={c => onToggle(item.id, c)} />
+      ))}
+    </div>
   )
 }
 

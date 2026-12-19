@@ -25,7 +25,7 @@ use anclav_vmm_protocol::lock::FileLock;
 
 use report::{prune_removed, release_unused_lock, running_matches, update_status};
 pub(crate) use report::{remove_if_exists, unsynced};
-use spawn::{StopEntry, stop_and_await};
+use spawn::{StopEntry, SyncCycle, stop_and_await};
 
 /// Longest a project's sync may take to answer a review ask (a cycle may run first).
 const ASK_TIMEOUT: Duration = Duration::from_secs(30);
@@ -39,6 +39,7 @@ struct Running {
     spec: ProjectSpec,
     wake: Sender<Wake>,
     done: Receiver<()>,
+    cycle: Arc<SyncCycle>,
     run_id: u64,
 }
 
@@ -238,6 +239,25 @@ impl RemoteSync {
 
     pub(crate) fn report(&self, id: &ProfileId, name: &str) -> Option<SyncReport> {
         self.lock().reports.get(&(id.clone(), name.to_owned())).cloned()
+    }
+
+    /// Triggers a full guest sync cycle for `(id, project)` and waits up to `timeout` for it to settle.
+    pub fn flush(&self, id: &ProfileId, project: &str, timeout: Duration) -> bool {
+        let Some((wake, cycle)) = ({
+            let state = self.lock();
+            state
+                .running
+                .get(id)
+                .and_then(|m| m.get(project))
+                .map(|r| (r.wake.clone(), Arc::clone(&r.cycle)))
+        }) else {
+            return false;
+        };
+        let before = cycle.generation();
+        if wake.send(Wake::Guest(None)).is_err() {
+            return false;
+        }
+        cycle.wait_past(before, timeout)
     }
 
     pub(crate) fn accept(&self, id: &ProfileId, project: &str, path: &str, hash: &str) -> Result<(), String> {

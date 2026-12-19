@@ -559,6 +559,7 @@ describe('Hub Stage 3: Live-preview polish (15 brand SVG icons, micro desktop bu
     api.listFolders = async () => []
     api.appSettings = async () => ({
       menuBarIcon: true,
+      toolAskAlert: 'notify',
       idle: { stop: true, stopMinutes: 30, giveBackMemory: true, browserSleep: true, browserSleepMinutes: 10, tabDiscard: true, tabDiscardMinutes: 15, batteryShorterIdle: true, batteryStopMinutes: 10, lowBatteryStopPercent: 0 },
       updateHarnesses: false,
       image: { version: '1.0.0', built: '2026-12-01', sizeMib: 512, kernel: '6.12' },
@@ -678,7 +679,8 @@ describe('Hub Stage 3: Review regression guards', () => {
     assert.equal(isAccessibleSettingsView('host-build', pbNoProjects), false, 'Private Browser (0 projects) rejects host-build')
     assert.equal(isAccessibleSettingsView('ports', remoteProf), false, 'remote server rejects local ports')
     assert.equal(isAccessibleSettingsView('browser', dev), true)
-    assert.equal(isAccessibleSettingsView('host-build', dev), false, 'Computer bridge hidden in UI while redesigned')
+    assert.equal(isAccessibleSettingsView('host-build', dev), true, 'Computer bridge accessible for local AI profile')
+    assert.equal(isAccessibleSettingsView('host-build', remoteProf), true, 'Computer bridge accessible for remote Clean Linux profile')
 
     assert.equal(resolveConfigureView({ configuring: false, view: 'overview', surface: 'hub', profile: dev }), 'network')
     assert.equal(resolveConfigureView({ configuring: false, view: 'overview', surface: 'hub', lastSection: 'system', profile: dev }), 'system')

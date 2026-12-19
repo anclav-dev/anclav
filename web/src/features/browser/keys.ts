@@ -46,8 +46,8 @@ const PLACES: Record<string, string> = {
   Quote: "'", Comma: ',', Period: '.', Slash: '/', Backquote: '`', Space: ' ',
 }
 
-/** The window's own: ⌘ with these, and ⌃⌘F. */
-const WINDOW = new Set(['KeyW', 'KeyQ', 'KeyH', 'KeyM', 'Backquote'])
+/** The window's own: ⌘ with these, and ⌃⌘F (`KeyW` only in standalone windows). */
+const WINDOW = new Set(['KeyQ', 'KeyH', 'KeyM', 'Backquote'])
 /** Main-window shell shortcuts that stay with the app when embedded in a pane. */
 const EMBEDDED_APP = new Set(['KeyK', 'KeyB', 'Backslash', 'Comma'])
 
@@ -182,7 +182,8 @@ export class KeyTranslator {
   /** A key with ⌘ (Control held in the machine). The computer sends no release
    *  for a key pressed with ⌘, so each is a press and a release at once. */
   private commanded(e: KeyIn): KeyOut {
-    if (WINDOW.has(e.code) || (e.ctrl && e.code === 'KeyF') || (this.embedded && EMBEDDED_APP.has(e.code))) {
+    const isWindowKey = WINDOW.has(e.code) || (!this.embedded && e.code === 'KeyW') || (e.ctrl && e.code === 'KeyF')
+    if (isWindowKey || (this.embedded && EMBEDDED_APP.has(e.code))) {
       return { ...none(), pass: true }
     }
     // ⌘ held before the window had the keys: Control goes down now.

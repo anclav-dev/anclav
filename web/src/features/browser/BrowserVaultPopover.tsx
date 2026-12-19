@@ -11,7 +11,7 @@ import {
 } from '~/shared/api'
 import { formatTotpCode, useLiveTotp } from '~/shared/hooks/useLiveTotp'
 import { t } from '~/shared/i18n'
-import { Button, IconButton } from '~/shared/ui/button'
+import { Button, IconButton, InlineButton } from '~/shared/ui/button'
 import { showError } from '~/shared/ui/error-toast'
 import { SearchInput } from '~/shared/ui/input-group'
 import { Popover, PopoverPopup, PopoverTrigger } from '~/shared/ui/popover'
@@ -158,6 +158,7 @@ function useVaultPopoverState(
   const [entries, setEntries] = useState<VaultEntrySummary[] | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [loadFailed, setLoadFailed] = useState(false)
   const [query, setQuery] = useState('')
   const [busyKey, setBusyKey] = useState<string | null>(null)
   const [copiedKey, setCopiedKey] = useState<string | null>(null)
@@ -166,8 +167,12 @@ function useVaultPopoverState(
   const loadEntries = useCallback(() => {
     setLoading(true)
     setError(null)
+    setLoadFailed(false)
     api.listVaultEntries(profileId)
-      .then(list => setEntries(list), (e: unknown) => setError(errorMessage(e)))
+      .then(
+        list => { setEntries(list); setLoadFailed(false) },
+        (e: unknown) => { setError(errorMessage(e)); setLoadFailed(true) },
+      )
       .finally(() => setLoading(false))
   }, [profileId])
 
@@ -229,18 +234,20 @@ function useVaultPopoverState(
   }
 
   return {
-    open, entries, loading, error, query, setQuery, busyKey, copiedKey, adding, setAdding,
-    filtered, handleOpenChange, handleCopy, handlePaste, handleSaved,
+    open, entries, loading, error, loadFailed, query, setQuery, busyKey, copiedKey, adding, setAdding,
+    filtered, loadEntries, handleOpenChange, handleCopy, handlePaste, handleSaved,
   }
 }
 
 function VaultPopoverBody({
-  profileId, entries, loading, error, query, onQuery, filtered, busyKey, copiedKey, onCopy, onPaste, onAdd,
+  profileId, entries, loading, error, loadFailed, query, onQuery, filtered, busyKey, copiedKey,
+  onCopy, onPaste, onAdd, onRetry,
 }: {
   profileId: string
   entries: VaultEntrySummary[] | null
   loading: boolean
   error: string | null
+  loadFailed: boolean
   query: string
   onQuery: (v: string) => void
   filtered: VaultEntrySummary[]
@@ -249,6 +256,7 @@ function VaultPopoverBody({
   onCopy: (entry: VaultEntrySummary, field: VaultCopyField) => void
   onPaste: (entry: VaultEntrySummary, field: VaultPasteField) => void
   onAdd: () => void
+  onRetry: () => void
 }) {
   const totpEntries = filtered.filter(e => e.hasTotp)
   const otherEntries = filtered.filter(e => !e.hasTotp)
@@ -256,6 +264,7 @@ function VaultPopoverBody({
     <VaultEntryRow key={entry.id} profileId={profileId} entry={entry}
       busyKey={busyKey} copiedKey={copiedKey} onCopy={onCopy} onPaste={onPaste} />
   )
+  const fatalLoadError = Boolean(error && (!entries || (loadFailed && entries.length === 0)))
   return (
     <>
       {entries && entries.length > 0 ? (
@@ -264,11 +273,19 @@ function VaultPopoverBody({
             placeholder={t('Filter by title, user, or site…')} onChange={e => onQuery(e.currentTarget.value)} />
         </div>
       ) : null}
-      {error ? (
-        <p role="alert" className="px-3 py-2 text-xs text-destructive-foreground"><VisibleText text={error} /></p>
+      {error && !fatalLoadError ? (
+        <div role="alert" className="flex flex-wrap items-center gap-x-2 px-3 py-2 text-xs text-destructive-foreground">
+          <VisibleText text={error} />
+          {loadFailed ? <InlineButton tone="muted" onClick={onRetry}>{t('Retry')}</InlineButton> : null}
+        </div>
       ) : null}
       {loading && !entries ? (
         <RowsSkeleton rows={3} size="dense" label={t('Loading Vault')} className="px-3 py-2" />
+      ) : fatalLoadError ? (
+        <div className="flex flex-col items-start gap-2 px-3 py-4">
+          <p role="alert" className="text-xs text-destructive-foreground"><VisibleText text={error ?? ''} /></p>
+          <Button size="xs" variant="outline" onClick={onRetry}>{t('Retry')}</Button>
+        </div>
       ) : !entries || entries.length === 0 ? (
         <div className="flex flex-col items-start gap-2 px-3 py-4">
           <p className="text-xs text-muted-foreground">{t('No vault entries for this profile yet.')}</p>
@@ -308,8 +325,8 @@ export function BrowserVaultPopover({
   onSuppressClipboard?: (on: boolean) => void
 }) {
   const {
-    open, entries, loading, error, query, setQuery, busyKey, copiedKey, adding, setAdding,
-    filtered, handleOpenChange, handleCopy, handlePaste, handleSaved,
+    open, entries, loading, error, loadFailed, query, setQuery, busyKey, copiedKey, adding, setAdding,
+    filtered, loadEntries, handleOpenChange, handleCopy, handlePaste, handleSaved,
   } = useVaultPopoverState(profileId, onFocusBrowser, onSuppressClipboard)
 
   return (
@@ -343,9 +360,10 @@ export function BrowserVaultPopover({
             <BrowserVaultAddForm profileId={profileId} onCancel={() => setAdding(false)} onSaved={handleSaved} />
           ) : (
             <VaultPopoverBody
-              profileId={profileId} entries={entries} loading={loading} error={error}
+              profileId={profileId} entries={entries} loading={loading} error={error} loadFailed={loadFailed}
               query={query} onQuery={setQuery} filtered={filtered} busyKey={busyKey}
-              copiedKey={copiedKey} onCopy={handleCopy} onPaste={handlePaste} onAdd={() => setAdding(true)}
+              copiedKey={copiedKey} onCopy={handleCopy} onPaste={handlePaste}
+              onAdd={() => setAdding(true)} onRetry={loadEntries}
             />
           )}
         </div>

@@ -55,6 +55,7 @@ fn rejects_non_allowlisted_asset_urls_and_bad_filenames() {
     let payload = b"abc";
     for bad_url in [
         "https://evil.example/anclav-0.1.1-macos-arm64.app.tar.gz",
+        "https://anclav.sh/updates/macos/aarch64/anclav-0.1.1-macos-arm64.app.tar.gz",
         "http://github.com/anclav-dev/anclav/releases/download/v0.1.1/a.app.tar.gz",
         "https://github.com/other/repo/releases/download/v0.1.1/a.app.tar.gz",
     ] {
@@ -111,4 +112,88 @@ fn fetches_signed_manifest_and_downloads_verified_archive_with_progress() {
         Err(ReleaseError::Damaged(_))
     ));
     assert!(!dest_bad.exists());
+}
+
+#[test]
+fn proxy_base_url_formats_os_and_arch() {
+    assert_eq!(
+        app_update_proxy_base_for("macos", "aarch64"),
+        "https://anclav.sh/updates/macos/aarch64"
+    );
+    assert_eq!(
+        app_update_proxy_base_for("linux", "x86_64"),
+        "https://anclav.sh/updates/linux/x86_64"
+    );
+    assert_eq!(
+        app_update_proxy_base(),
+        format!(
+            "https://anclav.sh/updates/{}/{}",
+            std::env::consts::OS,
+            std::env::consts::ARCH
+        )
+    );
+}
+
+#[test]
+fn signed_manifest_uses_primary_proxy_and_falls_back_to_github_on_failure() {
+    let (key, _) = SigningKey::generate().unwrap();
+    let (wrong_key, _) = SigningKey::generate().unwrap();
+    let payload = b"signed-archive-payload";
+    let asset_url =
+        "https://github.com/anclav-dev/anclav/releases/download/v0.1.1/anclav-0.1.1-macos-arm64.app.tar.gz";
+
+    let mut primary_manifest = sample_manifest(asset_url, payload);
+    primary_manifest.version = "0.1.2".into();
+    let primary_bytes = primary_manifest.to_bytes().unwrap();
+    let primary_sig = key.sign(&primary_bytes);
+
+    let fallback_manifest = sample_manifest(asset_url, payload);
+    let fallback_bytes = fallback_manifest.to_bytes().unwrap();
+    let fallback_sig = key.sign(&fallback_bytes);
+
+    let fallback_server = TestServer::start(&[
+        (APP_UPDATE_MANIFEST_FILE, fallback_bytes.as_slice()),
+        (APP_UPDATE_SIGNATURE_FILE, fallback_sig.as_bytes()),
+    ]);
+
+    // 1. Primary succeeds -> returns primary without hitting fallback.
+    let ok_primary = TestServer::start(&[
+        (APP_UPDATE_MANIFEST_FILE, primary_bytes.as_slice()),
+        (APP_UPDATE_SIGNATURE_FILE, primary_sig.as_bytes()),
+    ]);
+    let from_proxy = fetch_signed_app_manifest_with_fallback_inner(
+        &ok_primary.base,
+        &fallback_server.base,
+        &key.public_key(),
+        true,
+    )
+    .unwrap();
+    assert_eq!(from_proxy, primary_manifest);
+    assert!(fallback_server.with(|s| s.asked.is_empty()));
+
+    // 2. Primary returns 404 -> falls back to GitHub Releases server.
+    let missing_primary = TestServer::start(&[]);
+    let from_fallback = fetch_signed_app_manifest_with_fallback_inner(
+        &missing_primary.base,
+        &fallback_server.base,
+        &key.public_key(),
+        true,
+    )
+    .unwrap();
+    assert_eq!(from_fallback, fallback_manifest);
+
+    // 3. Primary serves bad signature -> falls back to GitHub Releases server.
+    let bad_sig = wrong_key.sign(&primary_bytes);
+    let bad_sig_primary = TestServer::start(&[
+        (APP_UPDATE_MANIFEST_FILE, primary_bytes.as_slice()),
+        (APP_UPDATE_SIGNATURE_FILE, bad_sig.as_bytes()),
+    ]);
+    let recovered = fetch_signed_app_manifest_with_fallback_inner(
+        &bad_sig_primary.base,
+        &fallback_server.base,
+        &key.public_key(),
+        true,
+    )
+    .unwrap();
+    assert_eq!(recovered, fallback_manifest);
 }

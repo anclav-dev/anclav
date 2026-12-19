@@ -188,6 +188,9 @@ pub(crate) fn entry_error(e: &EntryError) -> CommandError {
         EntryError::IncompatibleWithSshExit => {
             CommandError::new(Code::EntryIncompatible).with("why", "sshExit")
         }
+        EntryError::IncompatibleWithHostDns => {
+            CommandError::new(Code::EntryIncompatible).with("why", "hostDns")
+        }
         EntryError::SshEntryOnRemoteProfile => {
             CommandError::new(Code::EntryIncompatible).with("why", "sshRemote")
         }

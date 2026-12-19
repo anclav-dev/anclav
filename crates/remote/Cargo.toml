@@ -8,6 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+anclav-host-bridge.workspace = true
 anclav-host-program.workspace = true
 anclav-app.workspace = true
 anclav-domain.workspace = true

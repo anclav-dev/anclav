@@ -103,14 +103,19 @@ fn row(v: &HarnessView) -> String {
 
 pub fn run_harness(ctx: &Ctx, cmd: HarnessCmd) -> Result<()> {
     let svc = ctx.harnesses();
+    let prep = |raw: &str| -> Result<ProfileId> {
+        let pid = profile(raw)?;
+        ctx.prepare_secrets_for_profile_id(&pid);
+        Ok(pid)
+    };
     match cmd {
         HarnessCmd::List { id } => {
-            for v in svc.list(&profile(&id)?)? {
+            for v in svc.list(&prep(&id)?)? {
                 println!("{}", row(&v));
             }
         }
         HarnessCmd::Install { id, harness: h } => {
-            let done = svc.install(&profile(&id)?, harness(&h)?)?;
+            let done = svc.install(&prep(&id)?, harness(&h)?)?;
             let origin = if done.from_cache { ", from local cache" } else { "" };
             println!(
                 "{h} {} installed ({} MB{origin})",
@@ -118,7 +123,7 @@ pub fn run_harness(ctx: &Ctx, cmd: HarnessCmd) -> Result<()> {
                 done.bytes / 1_000_000
             );
         }
-        HarnessCmd::Update { id, harness: h } => match svc.update(&profile(&id)?, harness(&h)?)? {
+        HarnessCmd::Update { id, harness: h } => match svc.update(&prep(&id)?, harness(&h)?)? {
             Some(done) => {
                 let origin = if done.from_cache { ", from local cache" } else { "" };
                 println!(
@@ -130,7 +135,7 @@ pub fn run_harness(ctx: &Ctx, cmd: HarnessCmd) -> Result<()> {
             None => println!("{h} is up to date"),
         },
         HarnessCmd::Remove { id, harness: h } => {
-            svc.remove(&profile(&id)?, harness(&h)?)?;
+            svc.remove(&prep(&id)?, harness(&h)?)?;
             println!("{h} removed");
         }
         HarnessCmd::Use {
@@ -143,7 +148,7 @@ pub fn run_harness(ctx: &Ctx, cmd: HarnessCmd) -> Result<()> {
             } else {
                 Credential::SignIn
             };
-            svc.set_credential(&profile(&id)?, harness(&h)?, credential)?;
+            svc.set_credential(&prep(&id)?, harness(&h)?, credential)?;
             match credential {
                 Credential::Key => println!("{h} gets the providers' keys"),
                 Credential::SignIn => println!("{h} runs without keys; sign in to it in the machine"),
@@ -151,11 +156,11 @@ pub fn run_harness(ctx: &Ctx, cmd: HarnessCmd) -> Result<()> {
         }
         HarnessCmd::Permission { id, harness: h, mode } => {
             let mode = permission_mode(&mode)?;
-            svc.set_permission_mode(&profile(&id)?, harness(&h)?, mode)?;
+            svc.set_permission_mode(&prep(&id)?, harness(&h)?, mode)?;
             println!("{h} permission mode set to {mode}");
         }
         HarnessCmd::Accounts { id } => {
-            let read = svc.accounts(&profile(&id)?)?;
+            let read = svc.accounts(&prep(&id)?)?;
             for a in read.accounts {
                 let told: Vec<&str> = [&a.who, &a.plan]
                     .into_iter()
@@ -174,7 +179,7 @@ pub fn run_harness(ctx: &Ctx, cmd: HarnessCmd) -> Result<()> {
             }
         }
         HarnessCmd::SignOut { id, harness: h } => {
-            svc.sign_out(&profile(&id)?, harness(&h)?)?;
+            svc.sign_out(&prep(&id)?, harness(&h)?)?;
             println!("{h} signed out");
         }
         HarnessCmd::Account(cmd) => crate::harness_accounts::run(ctx, cmd)?,

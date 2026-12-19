@@ -28,6 +28,7 @@ import { VisibleText } from '~/shared/ui/visible-text'
 import { useLiveNow } from '~/shared/use-live-now'
 
 import { type TrayRow, trayModel } from './tray-model'
+import { TrayToolAsksBanner } from './TrayToolAsksBanner'
 import { Hint } from '~/shared/ui/hint'
 import { memoryText } from '~/shared/format'
 
@@ -179,7 +180,10 @@ export function TrayWindow({ reloadPage = reloadThisPage }: { reloadPage?: () =>
   const quitAndStop = () => {
     if (stoppingAll || lockingAll) return
     setStoppingAll(true)
-    void api.trayQuit(true)
+    api.trayQuit(true).catch((e: unknown) => {
+      setStoppingAll(false)
+      showError(e)
+    })
   }
   return (
     <div ref={scroller} className="h-full overflow-y-auto popup-surface">
@@ -195,6 +199,7 @@ export function TrayWindow({ reloadPage = reloadThisPage }: { reloadPage?: () =>
             : state.status === 'error' ? null : <Skeleton className="h-3 w-24" />}
         </div>
         <Separator />
+        <TrayToolAsksBanner />
         {state.status === 'loading' ? <TrayRowsSkeleton /> : null}
         {state.status === 'error' ? (
           <div role="alert" className="flex flex-col items-start gap-1.5 px-2 py-2 text-xs">
@@ -253,7 +258,7 @@ export function TrayWindow({ reloadPage = reloadThisPage }: { reloadPage?: () =>
           leading={<LogOutIcon aria-hidden className="size-3.5 text-muted-foreground" />}
           label={t('Quit')}
           disabled={stoppingAll || lockingAll}
-          onClick={() => { void api.trayQuit() }}
+          onClick={() => { api.trayQuit().catch(showError) }}
         />
         </Hint>
         <Hint text={t('Turn every machine off, then close anclav')}>

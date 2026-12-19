@@ -88,6 +88,7 @@ pub(crate) const fn kind_str(kind: EventKind) -> &'static str {
         EventKind::HostBuildChanged => "host_build_changed",
         EventKind::ProfileExported => "profile_exported",
         EventKind::ProfileImported => "profile_imported",
+        EventKind::ToolRan => "tool_ran",
     }
 }
 
@@ -164,6 +165,15 @@ mod tests {
         assert!(
             hb_row.contains("host_build_changed") && hb_row.contains("mode=full"),
             "{hb_row}"
+        );
+        let tool_row = format_event(
+            &MachineEvent::new(EventKind::ToolRan)
+                .fact("tool", "cargo")
+                .fact("result", "succeeded"),
+        );
+        assert!(
+            tool_row.contains("tool_ran") && tool_row.contains("tool=cargo"),
+            "{tool_row}"
         );
         let mut raw = MachineEvent::new(EventKind::Failed);
         raw.detail = Some("failed via socks5://alice:top-secret-pw@10.0.0.1:1080".into());

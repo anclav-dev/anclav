@@ -113,4 +113,11 @@ export const koImage: Record<string, string> = {
   'Image update failed': '이미지 업데이트 실패',
   'System image updated. Restart a profile to apply it.':
     '시스템 이미지가 업데이트되었습니다. 적용하려면 프로필을 다시 시작하세요.',
+
+  // Profile system image update banner.
+  'Update image': '이미지 업데이트',
+  'A newer system image is available': '새 시스템 이미지를 사용할 수 있습니다',
+  'Downloading system image ({pct}%)': '시스템 이미지 다운로드 중({pct}%)',
+  'The update installs in the background. Restart running machines afterward to apply it.': '업데이트는 백그라운드에서 설치됩니다. 적용하려면 완료 후 실행 중인 머신을 재시작하세요.',
+  'Download the latest VM runtime image, then restart this machine to apply it.': '최신 VM 런타임 이미지를 다운로드한 뒤, 이 머신을 재시작해 적용하세요.',
 }

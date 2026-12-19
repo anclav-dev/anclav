@@ -85,6 +85,7 @@ function sampleProfile(): ProfileDetail {
 function sampleSettings(): AppSettings {
   return {
     menuBarIcon: true,
+    toolAskAlert: 'notify',
     idle: { minutes: 30, memoryMib: 0 },
     updateHarnesses: false,
     image: { id: '2026.12', version: '1.0.0', built: '2026-12-01', sizeMib: 512, kernel: '6.12', outdated: false, hasBrowser: true },
@@ -199,9 +200,10 @@ describe('Geist motion keyframes, surfaces, overlays & rounded spotlight', () =>
 
     const collapsible = renderUi(h(Collapsible, { defaultOpen: true }, h(CollapsiblePanel, null, 'Revealed')))
     const panel = collapsible.container.querySelector('[data-slot="collapsible-panel"]') as HTMLElement
-    assert.match(panel.className, /animate-section-in/)
-    assert.match(panel.className, /motion-reduce:animate-none/)
-    assert.doesNotMatch(panel.className, /transition-\[height\]/)
+    assert.match(panel.className, /h-\(--collapsible-panel-height\)/)
+    assert.match(panel.className, /transition-\[height,opacity\]/)
+    assert.match(panel.className, /data-starting-style:h-0/)
+    assert.match(panel.className, /data-ending-style:h-0/)
     collapsible.unmount()
 
     const statusGrid = renderUi(h(ControlHubStatusGrid, {

@@ -36,6 +36,7 @@ export const ruTabs: Record<string, string> = {
   'anclav is open source. A GitHub star helps other developers find it.':
     'anclav — проект с открытым исходным кодом. Звезда на GitHub поможет другим разработчикам найти его.',
   'Star on GitHub': 'Поставить звезду',
+  "Don't show again": 'Больше не показывать',
   'Internet exit': 'Выход в интернет',
   'Open network settings': 'Открыть настройки сети',
   'Open system settings': 'Открыть настройки системы',

@@ -32,6 +32,7 @@ fn decrypts_sdr_encrypted_username_and_password_fields() {
         .concat(),
     );
     let b64 = BASE64.encode(&der);
+    crate::fixtures_out::save("sdr-field.b64", b64.as_bytes());
     let plain = decrypt_sdr_field(&b64, &master_key).unwrap();
     assert_eq!(plain.as_str(), "s3cr3t-browser-pw");
 }

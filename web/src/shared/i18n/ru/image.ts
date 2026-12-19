@@ -113,4 +113,11 @@ export const ruImage: Record<string, string> = {
   'Image update failed': 'Ошибка обновления образа',
   'System image updated. Restart a profile to apply it.':
     'Образ системы обновлён. Перезапустите профиль, чтобы применить его.',
+
+  // Profile system image update banner.
+  'Update image': 'Обновить образ',
+  'A newer system image is available': 'Доступен новый образ системы',
+  'Downloading system image ({pct}%)': 'Загрузка образа системы ({pct}%)',
+  'The update installs in the background. Restart running machines afterward to apply it.': 'Обновление установится в фоне. После этого перезапустите работающие машины, чтобы применить его.',
+  'Download the latest VM runtime image, then restart this machine to apply it.': 'Скачайте последний образ системы, затем перезапустите эту машину, чтобы применить его.',
 }

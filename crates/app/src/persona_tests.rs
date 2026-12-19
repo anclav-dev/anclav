@@ -147,6 +147,8 @@ fn running_for(p: &Profile) -> RuntimeStatus {
         reach: MachineReach::Local,
         ports: vec![],
         idle: None,
+        tool_asks_seq: 0,
+        tool_runs_seq: 0,
     }
 }
 

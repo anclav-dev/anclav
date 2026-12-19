@@ -11,7 +11,10 @@ import { OverviewPage } from '../src/features/profiles/OverviewPage.tsx'
 import { MemoryFact } from '../src/app/TopBarMemoryFact.tsx'
 import { api } from '../src/shared/api.ts'
 import { machineCpuShare } from '../src/shared/cpu-share.ts'
-import { binaryCeil, CHART_COLUMNS, CHART_SPAN_MS, chartColumns, niceCeil } from '../src/shared/time-chart-model.ts'
+import {
+  binaryCeil, buildChartPaths, CHART_COLUMNS, CHART_SPAN_MS, chartColumns, chartCurvePoints, niceCeil,
+} from '../src/shared/time-chart-model.ts'
+import { TimeChart } from '../src/shared/ui/time-chart.tsx'
 
 const hardware = { cpu: 'Neoverse-N1', cores: 2, memoryMib: 4096 }
 const GIB = 1024 * 1024 * 1024
@@ -48,6 +51,91 @@ describe('time chart columns', () => {
     assert.equal(binaryCeil(256), 256)
     assert.equal(binaryCeil(257), 512)
   })
+
+  it('builds 100%-width smooth monotone paths for 0, 1, few, and dense samples without overshoot', () => {
+    const now = 1_000_000
+    assert.deepEqual(chartCurvePoints([], { now }), [])
+    assert.deepEqual(
+      chartCurvePoints([{ at: now - 1000, value: 0.4 }], { now }),
+      [{ x: 0, y: 0.4 }, { x: 1, y: 0.4 }],
+      'a single sample spans 100% width as a flat line',
+    )
+
+    // Few initial samples in the last 6 seconds still fill [0, 1] with no left gap.
+    const few = chartCurvePoints([
+      { at: now - 6000, value: 0.1 },
+      { at: now - 3000, value: 0.5 },
+      { at: now, value: 0.3 },
+    ], { now })
+    assert.equal(few[0]?.x, 0)
+    assert.equal(few.at(-1)?.x, 1)
+    assert.equal(few.length, 3)
+
+    // Dense series (> columns) reduces via max/last and still spans [0, 1].
+    const dense = Array.from({ length: 300 }, (_, i) => ({
+      at: now - (300 - i) * 1000,
+      value: (i % 10) / 10,
+    }))
+    const reducedMax = chartCurvePoints(dense, { now, columns: 60, value: 'max' })
+    const reducedLast = chartCurvePoints(dense, { now, columns: 60, value: 'last' })
+    assert.ok(reducedMax.length <= 60 && reducedMax.length >= 2)
+    assert.equal(reducedMax[0]?.x, 0)
+    assert.equal(reducedMax.at(-1)?.x, 1)
+    assert.notDeepEqual(reducedMax, reducedLast)
+
+    // Monotone cubic spline never overshoots outside [padTop, baselineY] on sharp steps.
+    const stepSamples = [
+      { x: 0, y: 0 },
+      { x: 0.25, y: 0 },
+      { x: 0.5, y: 1 },
+      { x: 0.75, y: 1 },
+      { x: 1, y: 0 },
+    ]
+    const paths = buildChartPaths(stepSamples, { width: 100, height: 56, padTop: 3, padBottom: 3 })
+    assert.equal(paths.hasSamples, true)
+    assert.ok(paths.line.startsWith('M 0 53'))
+    assert.ok(paths.line.includes(' C '), 'uses smooth cubic Bezier segments')
+    assert.ok(paths.area.endsWith('L 100 53 L 0 53 Z'))
+    const nums = [...paths.line.matchAll(/-?\d+(?:\.\d+)?/g)].map(m => Number(m[0]))
+    for (let i = 1; i < nums.length; i += 2) {
+      assert.ok(nums[i] >= 3 && nums[i] <= 53, `y=${nums[i]} must stay clamped in [3, 53]`)
+    }
+  })
+
+  it('renders baseline-only when empty and smooth curve, unique gradients, and end dot when populated', () => {
+    const now = 1_000_000
+    const empty = renderUi(h(TimeChart, { points: [], now, label: 'Empty chart' }))
+    const emptyFig = empty.getByRole('img', { name: 'Empty chart' })
+    assert.equal(emptyFig.getAttribute('data-has-samples'), 'false')
+    assert.ok(emptyFig.querySelector('[data-chart-baseline]'))
+    assert.equal(emptyFig.querySelector('[data-chart-line]'), null)
+    assert.equal(emptyFig.querySelector('[data-chart-dot]'), null)
+    empty.unmount()
+
+    const pair = renderUi(h('div', null,
+      h(TimeChart, { points: [{ at: now - 2000, value: 0.5 }], now, size: 'sm', label: 'Single point' }),
+      h(TimeChart, {
+        points: [
+          { at: now - 6000, value: 0.2 },
+          { at: now - 2000, value: 0.8 },
+          { at: now, value: 0.6 },
+        ],
+        now,
+        size: 'md',
+        label: 'Few points',
+      }),
+    ))
+    const single = pair.getByRole('img', { name: 'Single point' })
+    const few = pair.getByRole('img', { name: 'Few points' })
+    assert.equal(single.querySelector('[data-chart-line]')?.getAttribute('d'), 'M 0 14 L 100 14')
+    assert.ok(single.querySelector('[data-chart-dot]'))
+    assert.ok(few.querySelector('[data-chart-line]')?.getAttribute('d')?.includes(' C '))
+    assert.equal(few.querySelector('[data-chart-line]')?.getAttribute('vector-effect'), 'non-scaling-stroke')
+    const gradIds = [...pair.container.querySelectorAll('linearGradient')].map(el => el.getAttribute('id'))
+    assert.equal(gradIds.length, 2)
+    assert.notEqual(gradIds[0], gradIds[1], 'multiple charts on the same page use unique gradient IDs')
+    pair.unmount()
+  })
 })
 
 describe('machine history', () => {
@@ -72,7 +160,10 @@ describe('machine history', () => {
     await userClick(screen.getByRole('button', { name: /^Memory: / }))
     const chart = await waitFor(() => {
       const el = screen.getByRole('img', { name: 'Memory over the last 5 minutes' })
-      assert.ok(el.querySelectorAll('rect').length > 100, 'four minutes of bars, not an empty chart')
+      assert.equal(el.getAttribute('data-has-samples'), 'true')
+      assert.ok(el.querySelector('[data-chart-line]')?.getAttribute('d')?.includes(' C '), 'four minutes of smooth curve, not an empty chart')
+      assert.ok(el.querySelector('[data-chart-area]'))
+      assert.ok(el.querySelector('[data-chart-dot]'))
       return el
     })
     assert.ok(chart)
@@ -97,7 +188,9 @@ describe('machine history', () => {
     renderUi(h(OverviewPage, { onOpen: () => {}, onNew: () => {}, onSwitcher: () => {}, onSetupImage: () => {} }))
     await waitFor(() => {
       const cpu = screen.getByRole('img', { name: 'Processor over the last 5 minutes' })
-      assert.ok(cpu.querySelectorAll('rect').length > 100, 'the past minutes show at once')
+      assert.equal(cpu.getAttribute('data-has-samples'), 'true')
+      assert.ok(cpu.querySelector('[data-chart-line]')?.getAttribute('d')?.includes(' C '), 'the past minutes show at once')
+      assert.ok(cpu.querySelector('[data-chart-area]'))
     })
     assert.ok(screen.getByRole('img', { name: 'Memory over the last 5 minutes' }))
     assert.ok(asked.includes(null), 'the sum of all machines, not one machine')

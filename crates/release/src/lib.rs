@@ -32,18 +32,20 @@ mod proxy;
 mod semver;
 mod source;
 mod system_proxy;
+mod telemetry_http;
 mod trust;
 mod unpack;
 
 pub use amo::AmoFetcher;
 pub use app_update::{
-    APP_RELEASES_API_URL, APP_RELEASES_HTML_PREFIX, AppUpdateError, AppUpdateInfo, check_app_update,
-    validate_release_url,
+    APP_RELEASES_API_URL, APP_RELEASES_HTML_PREFIX, AppUpdateError, AppUpdateInfo, app_update_proxy_url,
+    check_app_update, validate_release_url,
 };
 pub use app_update_bundle::{
-    APP_UPDATE_DOWNLOAD_PREFIX, APP_UPDATE_LATEST_BASE, APP_UPDATE_MANIFEST_FILE, APP_UPDATE_SIGNATURE_FILE,
-    AppUpdateAsset, AppUpdateManifest, MAX_APP_ARCHIVE_BYTES, download_verified_app_archive,
-    fetch_signed_app_manifest, validate_asset_url,
+    APP_UPDATE_DOWNLOAD_PREFIX, APP_UPDATE_LATEST_BASE, APP_UPDATE_MANIFEST_FILE, APP_UPDATE_PROXY_HOST,
+    APP_UPDATE_SIGNATURE_FILE, AppUpdateAsset, AppUpdateManifest, MAX_APP_ARCHIVE_BYTES,
+    app_update_proxy_base, app_update_proxy_base_for, download_verified_app_archive,
+    fetch_signed_app_manifest, fetch_signed_app_manifest_with_fallback, validate_asset_url,
 };
 pub use camoufox::{
     CAMOUFOX_RELEASES_URL, CamoufoxRelease, CamoufoxReleaseCheck, PINNED_CAMOUFOX_TAG, is_newer_tag,
@@ -60,6 +62,7 @@ pub use manifest::{
 pub use proxy::{HOST_PROXY_ENV, ProxyConfigError, parse_proxy_url};
 pub use semver::{SemVer, is_newer_version, parse_semver};
 pub use source::ReleaseSource;
+pub use telemetry_http::{MAX_TELEMETRY_BODY_BYTES, post_telemetry_json};
 pub use trust::{BUILT_IN, BuiltIn, Pin, Trust};
 
 /// A loopback HTTP server for tests here and in the composition roots.

@@ -1,5 +1,5 @@
 //! Native OS notifications for unexpected VM crashes, critical exit drops,
-//! 60-second idle grace warnings, and low-battery stops.
+//! 60-second idle grace warnings, low-battery stops, and computer-tool asks.
 //!
 //! - macOS: `/usr/bin/osascript` with `on run argv` so user/profile strings are
 //!   passed strictly as argv parameters and NEVER interpolated into `AppleScript`
@@ -8,12 +8,12 @@
 //! - Linux: `notify-send --app-name=anclav -- <title> <body>` (strictly `--`
 //!   separated argv, zero shell interpolation, silently ignored if absent).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use anclav_app::{MachinePhase, RuntimeStatus};
-use anclav_domain::{EventKind, MachineEvent, Profile};
+use anclav_domain::{EventKind, MachineEvent, Profile, ToolAskKind};
 use anclav_store_fs::diagnostics::sanitize;
 
 /// Minimum interval between repeated notifications of the same kind per profile.
@@ -30,6 +30,7 @@ pub enum NotifyKind {
     ExitDrop,
     IdleGrace,
     LowBattery,
+    ToolAsk,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -39,10 +40,32 @@ pub struct Alert {
     pub body: String,
 }
 
-/// Rate-limited OS notification dispatcher (per `(profile_id, kind)`).
+#[derive(Debug, Default)]
+struct SeenAsks {
+    order: VecDeque<String>,
+    set: HashSet<String>,
+}
+
+impl SeenAsks {
+    fn mark_once(&mut self, ask_id: &str) -> bool {
+        if ask_id.is_empty() || !self.set.insert(ask_id.to_owned()) {
+            return false;
+        }
+        self.order.push_back(ask_id.to_owned());
+        while self.order.len() > MAX_TRACKED_KEYS {
+            if let Some(oldest) = self.order.pop_front() {
+                self.set.remove(&oldest);
+            }
+        }
+        true
+    }
+}
+
+/// Rate-limited OS notification dispatcher (per `(profile_id, kind)` and per `ask_id`).
 #[derive(Debug, Default)]
 pub struct Notifier {
     last_sent: Mutex<HashMap<(String, NotifyKind), Instant>>,
+    seen_asks: Mutex<SeenAsks>,
 }
 
 impl Notifier {
@@ -67,16 +90,36 @@ impl Notifier {
         self.send("__host__", low_battery_alert(percent, count));
     }
 
+    /// Posts a native notification when an agent asks to enable or run a computer tool.
+    /// Deduplicated per `ask_id` so distinct asks notify immediately without a profile cooldown.
+    pub fn on_tool_ask(&self, ask_id: &str, profile_name: &str, tool_name: &str, kind: ToolAskKind) {
+        if !self.allow_ask(ask_id) {
+            return;
+        }
+        Self::dispatch(tool_ask_alert(profile_name, tool_name, kind));
+    }
+
     fn send(&self, profile_id: &str, alert: Alert) {
         if !self.allow(profile_id, alert.kind, Instant::now()) {
             return;
         }
+        Self::dispatch(alert);
+    }
+
+    fn dispatch(alert: Alert) {
         let title = sanitize_text(&alert.title, MAX_TITLE_LEN);
         let body = sanitize_text(&alert.body, MAX_BODY_LEN);
         if title.is_empty() || body.is_empty() {
             return;
         }
         dispatch_os_notification(title, body);
+    }
+
+    pub(crate) fn allow_ask(&self, ask_id: &str) -> bool {
+        self.seen_asks
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .mark_once(ask_id)
     }
 
     pub(crate) fn allow(&self, profile_id: &str, kind: NotifyKind, now: Instant) -> bool {
@@ -126,6 +169,28 @@ pub(crate) fn low_battery_alert(percent: u8, count: usize) -> Alert {
     Alert {
         kind: NotifyKind::LowBattery,
         title: "anclav: Low battery".into(),
+        body,
+    }
+}
+
+/// Builds the native alert shown when an agent asks to enable or run a computer tool.
+#[must_use]
+pub(crate) fn tool_ask_alert(profile_name: &str, tool_name: &str, kind: ToolAskKind) -> Alert {
+    let label = sanitize_text(profile_name, 48);
+    let tool = sanitize_text(tool_name, 64);
+    let tool = if tool.is_empty() { "a computer tool" } else { &tool };
+    let title = if label.is_empty() {
+        "anclav".to_owned()
+    } else {
+        format!("anclav: {label}")
+    };
+    let body = match kind {
+        ToolAskKind::Enable => format!("Agent asks to enable {tool}"),
+        ToolAskKind::Run => format!("Agent wants to run {tool}"),
+    };
+    Alert {
+        kind: NotifyKind::ToolAsk,
+        title,
         body,
     }
 }

@@ -76,6 +76,7 @@ function stubSettings(): AppSettings {
     idle: { stop: true, stopMinutes: 30, giveBackMemory: true, browserSleep: true, browserSleepMinutes: 10, tabDiscard: true, tabDiscardMinutes: 15, batteryShorterIdle: true, batteryStopMinutes: 10, lowBatteryStopPercent: 0 },
     updateHarnesses: true,
     menuBarIcon: true,
+    toolAskAlert: 'notify',
     ssh: { writeConfig: true, configPath: '~/.ssh/config', includeLine: 'Include ~/.anclav/ssh_config' },
     mcpEnabled: true,
     mcpCliPath: '/usr/local/bin/anclav',

@@ -30,6 +30,7 @@ import { SearchSelect } from '~/shared/ui/search-select'
 import { Skeleton } from '~/shared/ui/skeleton'
 import { Spinner } from '~/shared/ui/spinner'
 import { showError } from '~/shared/ui/error-toast'
+import { VisibleText } from '~/shared/ui/visible-text'
 
 import { SEP } from './overview-words'
 import { SummaryRow } from '~/shared/ui/summary-row'
@@ -40,6 +41,12 @@ import { Hint } from '~/shared/ui/hint'
  *  gives away. */
 type Note = { text: string; tone: 'error' | 'warning' }
 
+
+function loadErrorNote(state: { status: string; message?: string }) {
+  return state.status === 'error'
+    ? <span role="alert" className="text-xs text-destructive-foreground"><VisibleText text={state.message ?? ''} /></span>
+    : undefined
+}
 
 export function DeviceSection({ profile, onChange, onResources, hideTitle = false }: {
   profile: ProfileDetail
@@ -109,24 +116,31 @@ export function DeviceSection({ profile, onChange, onResources, hideTitle = fals
         title={t('CPU')}
         icon={<CpuIcon />}
         description={t('The processor programs in the machine see: a real server or board model.')}
+        status={loadErrorNote(models.state)}
         control={
           models.state.status === 'ready' ? (
             <OptionSelect label={t('CPU')} className="w-48" value={d.cpu} onChange={cpu => save({ cpu })}
               options={models.state.value.map(m => ({ value: m.key, label: m.name, hint: m.seenIn }))} />
+          ) : models.state.status === 'error' ? (
+            <Button size="xs" variant="outline" onClick={models.reload}>{t('Retry')}</Button>
           ) : (
             <Skeleton shape="control" className="h-7 w-48" />
           )
         }
       />
-      <SettingsRow title={t('Time zone')} icon={<ClockIcon />}
+      <SettingsRow title={t('Time zone')} icon={<ClockIcon />} status={loadErrorNote(choices.state)}
         control={choices.state.status === 'ready' ? (
           <SearchSelect label={t('Time zone')} className="w-64" value={d.timezone} empty={t('No such time zone')}
             options={choices.state.value.zones} onChange={timezone => save({ timezone })} />
+        ) : choices.state.status === 'error' ? (
+          <Button size="xs" variant="outline" onClick={choices.reload}>{t('Retry')}</Button>
         ) : <Skeleton shape="control" className="h-7 w-64" />} />
-      <SettingsRow title={t('Language')} icon={<LanguagesIcon />}
+      <SettingsRow title={t('Language')} icon={<LanguagesIcon />} status={loadErrorNote(choices.state)}
         control={choices.state.status === 'ready' ? (
           <SearchSelect label={t('Language')} className="w-64" value={d.locale} empty={t('No such language')}
             options={choices.state.value.locales} onChange={locale => save({ locale })} />
+        ) : choices.state.status === 'error' ? (
+          <Button size="xs" variant="outline" onClick={choices.reload}>{t('Retry')}</Button>
         ) : <Skeleton shape="control" className="h-7 w-64" />} />
       <AdvancedIdentifiers open={advancedOpen} onOpenChange={setAdvancedOpen} device={d} modelMidr={model?.midr} saveTyped={saveTyped} />
       <ConfirmDialog open={asking} title={t('Make a new device?')} action={t('Generate')}

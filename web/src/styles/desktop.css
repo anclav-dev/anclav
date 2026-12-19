@@ -117,13 +117,14 @@ html[data-desktop="mac"]:not([data-fullscreen]) [data-desktop-collapsed-toggle] 
 
 /* A browser or process window's title bar (`features/browser/BrowserWindow.tsx`,
    `features/profile/ProcessWindow.tsx`, macOS): room for the system's buttons
-   over its left end, given back in full screen, where they hide. */
+   over its left end (`--desktop-traffic-lights-inset` = 84 px on windowed macOS),
+   falling back to 10 px in full screen or outside macOS desktop mode. */
 [data-browser-window-titlebar],
 [data-process-window-titlebar] {
-  padding-inline-start: 84px;
+  padding-inline-start: 10px;
 }
 
-html[data-fullscreen] [data-browser-window-titlebar],
-html[data-fullscreen] [data-process-window-titlebar] {
-  padding-inline-start: 10px;
+html[data-desktop="mac"]:not([data-fullscreen]) [data-browser-window-titlebar],
+html[data-desktop="mac"]:not([data-fullscreen]) [data-process-window-titlebar] {
+  padding-inline-start: var(--desktop-traffic-lights-inset);
 }

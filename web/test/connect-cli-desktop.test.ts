@@ -321,9 +321,21 @@ describe('ConnectEditorDialog CLI vs Desktop tabs', () => {
       assert.equal(screen.queryByRole('button', { name: /Install & Launch/ }), null)
       assert.equal(screen.queryByRole('button', { name: 'Configure → AI Agents' }), null)
 
-      // Not-installed CLI (OpenCode): Install & Launch + Configure → AI Agents, NO Launch in Terminal or SSH copy row.
+      // Not-installed CLI (OpenCode) is dimmed/disabled in the picker with a 1-click AI Agents button.
       await userClick(screen.getByRole('button', { name: 'Back to apps' }))
-      await userClick(await screen.findByRole('button', { name: /OpenCode/ }))
+      const openCodeRow = await screen.findByRole('button', { name: /OpenCode/ }) as HTMLButtonElement
+      assert.equal(openCodeRow.disabled, true)
+      assert.ok(screen.getByText('Install OpenCode in AI Agents first'))
+      await userClick(screen.getByRole('button', { name: 'AI Agents' }))
+      assert.equal(closed, 1)
+      assert.equal(openedProviders, 1)
+
+      // Opening directly on a not-installed CLI shows Install & Launch + Configure → AI Agents.
+      renderUi(h(ConnectEditorDialog, {
+        profile: sampleProfile(), open: true, initialAppId: 'opencode',
+        onClose: () => { closed += 1 },
+        onOpenProviders: () => { openedProviders += 1 },
+      }))
       const installBtn = await screen.findByRole('button', { name: 'Install & Launch OpenCode' })
       assert.equal(screen.queryByRole('button', { name: 'Launch in Terminal' }), null)
       assert.equal(screen.queryByText('External terminal'), null)
@@ -333,7 +345,7 @@ describe('ConnectEditorDialog CLI vs Desktop tabs', () => {
       failInstall = true
       await userClick(installBtn)
       await waitFor(() => assert.deepEqual(changeCalls, [['work', 'opencode', 'install']]))
-      assert.equal(closed, 0)
+      assert.equal(closed, 1)
       assert.deepEqual(typed, [])
       assert.ok(await screen.findByRole('button', { name: 'Install & Launch OpenCode' }))
 
@@ -341,7 +353,7 @@ describe('ConnectEditorDialog CLI vs Desktop tabs', () => {
       failInstall = false
       await userClick(screen.getByRole('button', { name: 'Install & Launch OpenCode' }))
       await waitFor(() => assert.deepEqual(typed, [['work', 'cd /home/dev && opencode\r']]))
-      assert.equal(closed, 1)
+      assert.equal(closed, 2)
       assert.deepEqual(started, [])
 
       // Configure → AI Agents navigates directly when clicked.
@@ -351,8 +363,8 @@ describe('ConnectEditorDialog CLI vs Desktop tabs', () => {
         onOpenProviders: () => { openedProviders += 1 },
       }))
       await userClick(await screen.findByRole('button', { name: 'Configure → AI Agents' }))
-      assert.equal(closed, 2)
-      assert.equal(openedProviders, 1)
+      assert.equal(closed, 3)
+      assert.equal(openedProviders, 2)
 
       // Stopped profile delegates VM start to changeHarness (no premature startMachine call).
       renderUi(h(ConnectEditorDialog, {
@@ -362,7 +374,7 @@ describe('ConnectEditorDialog CLI vs Desktop tabs', () => {
       await userClick(await screen.findByRole('button', { name: 'Install & Launch OpenCode' }))
       await waitFor(() => assert.deepEqual(changeCalls.at(-1), ['stopped-2', 'opencode', 'install']))
       assert.deepEqual(started, [], 'must not call startMachine before changeHarness')
-      assert.equal(closed, 3)
+      assert.equal(closed, 4)
     } finally {
       api.listExternalApps = origListApps
       api.listProjects = origListProjects

@@ -8,19 +8,22 @@ use std::time::Duration;
 
 use anclav_domain::GuestAddressing;
 use anclav_guest_protocol::{
-    BootMode, BrowserState, GuestDevice, GuestMessage, HOST_PORT, HostMessage, PROTOCOL_VERSION, recv, send,
+    BootMode, BrowserState, GuestCapabilities, GuestDevice, GuestMessage, HOST_PORT, HostMessage,
+    PROTOCOL_VERSION, recv, send, send_hello,
 };
 use anyhow::{Context, Result};
 use vsock::{VMADDR_CID_HOST, VsockStream};
 
 use crate::activity::Activity;
 use crate::as_user::AsUser;
+use crate::mcp_wiring::HarnessWiringState;
 use crate::session::Keys;
 use crate::user_asks::UserAsks;
 use crate::work::Lane;
 use crate::{
     accounts_ask, apply, browser, browser_addons, clock, endpoints, harness, harness_stage, host_build_hook,
-    network, ports, processes, reclaim, session, session_env, sync, system, trust, workspace_trust, zram,
+    mcp_wiring, network, ports, processes, reclaim, session, session_env, sync, system, trust,
+    workspace_trust, zram,
 };
 
 #[path = "dispatch.rs"]
@@ -61,7 +64,7 @@ pub fn run() -> Result<()> {
     let stream = connect()?;
     let mut reader = BufReader::new(stream.try_clone().context("clone vsock stream")?);
     let mut writer = stream;
-    send(&mut writer, &hello())?;
+    send_hello(&mut writer, &hello(), GuestCapabilities::ALL)?;
     let HostMessage::Configure {
         mode,
         device,
@@ -70,7 +73,7 @@ pub fn run() -> Result<()> {
         secrets,
         endpoints: endpoint_list,
         authority,
-        host_build,
+        computer_tools,
         codex_no_telemetry,
         accounts,
         browser_tabs,
@@ -93,23 +96,18 @@ pub fn run() -> Result<()> {
             }
             // Before the sessions' variables, which name it once it is trusted.
             trust::apply_and_tell(&mut writer, authority.as_deref())?;
-            // Every non-interactive bash reads the bridge's hook ([`host_build_hook`]).
-            let mut environment = environment;
-            environment.extend(host_build_hook::bash_env().filter(|_| host_build));
             if let Err(e) = session_env::apply(&environment) {
                 let error = format!("session environment: {e:#}");
                 send(&mut writer, &GuestMessage::Failed { error })?;
                 return Ok(());
             }
-            write_endpoints(&endpoint_list, codex_no_telemetry);
-            let endpoints_state = Arc::new(Mutex::new(endpoint_list));
             let user = device.user.as_str();
-            let owner = system::account(user).ok().map(|(uid, gid, _)| (uid, gid));
-            if let Err(e) = host_build_hook::sync_in(Path::new("/"), host_build, owner) {
-                eprintln!("guest-agent: host build hook: {e:#}");
-            }
-            // Before any session: a tool launches the account the profile has.
+            // Before computer-tools MCP wiring and any session: ensure all
+            // account slot folders exist so Claude Code slots get wired too.
             accounts_ask::settle_at_boot(user, accounts);
+            let wiring = Arc::new(Mutex::new(HarnessWiringState::new(endpoint_list)));
+            write_endpoints(&wiring, codex_no_telemetry, user);
+            apply_computer_tools(user, &computer_tools, &wiring);
             let keys = Keys::new(secrets);
             // Sessions, the browser and installs report from their own threads:
             // the writer is shared from here.
@@ -132,7 +130,7 @@ pub fn run() -> Result<()> {
             }
             let browser = start_browser(user, &writer, &activity, browser_tabs);
             let addon_user = Arc::new(AsUser::new(user)?);
-            let as_user = UserAsks::new(user, &writer, &activity);
+            let as_user = UserAsks::new(user, &writer, &activity, &wiring);
             as_user.sweep_accounts();
             send(
                 &mut *writer.lock().unwrap_or_else(PoisonError::into_inner),
@@ -146,7 +144,7 @@ pub fn run() -> Result<()> {
                 addon_user: &addon_user,
                 as_user: &as_user,
                 activity: &activity,
-                endpoints: &endpoints_state,
+                wiring: &wiring,
                 codex_no_telemetry,
             };
             serve_host(&mut reader, &writer, &around)
@@ -205,8 +203,24 @@ struct Around<'a> {
     addon_user: &'a Arc<AsUser>,
     as_user: &'a UserAsks,
     activity: &'a Arc<Activity>,
-    endpoints: &'a Arc<Mutex<Vec<anclav_domain::Endpoint>>>,
+    wiring: &'a Arc<Mutex<HarnessWiringState>>,
     codex_no_telemetry: bool,
+}
+
+fn apply_computer_tools(user: &str, tools: &[String], wiring: &Arc<Mutex<HarnessWiringState>>) {
+    let mut state = wiring.lock().unwrap_or_else(PoisonError::into_inner);
+    let enabled = match host_build_hook::sync_tools_in(Path::new("/"), tools) {
+        Ok(valid) => !valid.is_empty(),
+        Err(e) => {
+            eprintln!("guest-agent: computer tools sync: {e:#}");
+            false
+        }
+    };
+    state.set_computer_tools_with(enabled, |en| {
+        if let Err(e) = mcp_wiring::sync_for_user(user, en) {
+            eprintln!("guest-agent: computer tools MCP wiring: {e:#}");
+        }
+    });
 }
 
 fn push_harness_remove(
@@ -217,8 +231,9 @@ fn push_harness_remove(
     packages: Vec<anclav_domain::PlainName>,
     environment: Vec<anclav_domain::EnvVar>,
 ) {
-    let endpoints_state = Arc::clone(around.endpoints);
+    let wiring = Arc::clone(around.wiring);
     let codex_no_telemetry = around.codex_no_telemetry;
+    let user = around.user.to_owned();
     answer(
         harness_lane,
         "remove",
@@ -228,11 +243,7 @@ fn push_harness_remove(
         move |_| {
             harness::remove(&packages)?;
             session_env::apply(&environment)?;
-            let current = endpoints_state
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .clone();
-            write_endpoints(&current, codex_no_telemetry);
+            write_endpoints(&wiring, codex_no_telemetry, &user);
             Ok(0)
         },
     );
@@ -266,7 +277,7 @@ fn serve_host(
         addon_user,
         as_user,
         activity,
-        endpoints: endpoints_state,
+        wiring,
         codex_no_telemetry,
     } = *around;
     let browser_lane = Lane::new("browser-lane")?;
@@ -304,16 +315,15 @@ fn serve_host(
                 processes::ask(&watch, &ask, writer)?;
             }
             HostMessage::Configure { .. } => {}
+            HostMessage::ComputerTools { tools } => {
+                apply_computer_tools(user, &tools, wiring);
+            }
             HostMessage::Secrets { secrets } => {
                 keys.replace(secrets);
                 eprintln!("guest-agent: the sessions' keys replaced");
             }
             HostMessage::Endpoints { endpoints } => {
-                endpoints_state
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .clone_from(&endpoints);
-                write_endpoints(&endpoints, codex_no_telemetry);
+                dispatch::set_endpoints(wiring, endpoints, codex_no_telemetry, user);
             }
             HostMessage::Models { request, ask } => spawn_models_ask(writer, request, ask),
             HostMessage::Install {
@@ -328,7 +338,7 @@ fn serve_host(
                 user,
                 packages,
                 environment,
-                endpoints_state,
+                wiring,
                 codex_no_telemetry,
             ),
             HostMessage::HarnessStage { request, ask } => push_harness_stage(
@@ -339,7 +349,7 @@ fn serve_host(
                 activity,
                 user,
                 ask,
-                endpoints_state,
+                wiring,
                 codex_no_telemetry,
             ),
             HostMessage::Remove {

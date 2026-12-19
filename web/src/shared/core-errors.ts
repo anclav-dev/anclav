@@ -76,7 +76,7 @@ export function describe(code: CoreErrorCode, p: Record<string, string>): string
     case 'noImage': return t('There is no VM runtime yet: import one in Settings → Machines.')
     case 'imageOutdated': return t('The VM runtime was built for another version of anclav: import the new one in Settings → Machines.')
     case 'imageRelease': return imageReleaseWords(p.why ?? '', p)
-    case 'machineOutdated': return t('The machine was started by an older version of anclav: it can do this once it starts again (on a server, once its server part is updated in Settings → Servers).')
+    case 'machineOutdated': return t('The machine was started by an older version of anclav: it can do this once it starts again (on a server, once its server part is updated in Settings → Integrations → Remote servers).')
     case 'restartNeeded': return t('The machine takes this change only when it starts again. Nothing was changed.')
     case 'noBrowser': return t('This machine’s VM runtime has no Browser component: import the new VM runtime in Settings → Machines, then restart the machine.')
     case 'browserNotInstalled': return t('The browser is not installed in this profile: install it in its Browser tab.')

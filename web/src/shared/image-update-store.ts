@@ -37,6 +37,7 @@ export type ImageUpdateInitOptions = {
   downloadFn?: () => Promise<void>
   cancelFn?: () => Promise<void>
   storage?: StorageLike | null
+  autoDownload?: boolean
 }
 
 const listeners = new Set<() => void>()
@@ -49,6 +50,8 @@ let snap: ImageUpdateSnapshot = { state: { phase: 'idle' }, checking: false, che
 let checkedInSession = false
 let tracked: { imageId: string; bytes: number | null } | null = null
 let startedHere = false
+let autoDownloadEnabled = false
+const autoStartedIds = new Set<string>()
 let stopEvent: (() => void) | null = null
 let deps = defaultDeps()
 
@@ -137,6 +140,10 @@ function applyOffer(offer: ImageOffer, manual: boolean): void {
       checkedResult: { current: offer.current, upToDate: false },
       state: { phase: 'available', imageId: offer.image, bytes: offer.bytes },
     })
+    if (autoDownloadEnabled && !autoStartedIds.has(offer.image)) {
+      autoStartedIds.add(offer.image)
+      void startDownload()
+    }
     return
   }
   if (manual) {
@@ -149,8 +156,19 @@ function applyOffer(offer: ImageOffer, manual: boolean): void {
   }
 }
 
-/** Performs one lightweight guest-image manifest check per session. Never
- *  auto-downloads and stays hidden when no local image is installed yet. */
+/** Enables or disables automatic guest-image download; if an update is
+ *  already waiting and hasn't been auto-started yet, begins downloading it. */
+export function setAutoUpdateImages(enabled: boolean): void {
+  autoDownloadEnabled = enabled
+  if (enabled && snap.state.phase === 'available' && !autoStartedIds.has(snap.state.imageId)) {
+    autoStartedIds.add(snap.state.imageId)
+    void startDownload()
+  }
+}
+
+/** Performs one lightweight guest-image manifest check per session. Stays
+ *  hidden when no local image is installed yet; only auto-downloads when
+ *  `autoUpdateImages` is enabled in app settings. */
 export async function initImageUpdateCheck(options?: ImageUpdateInitOptions): Promise<void> {
   if (checkedInSession) return
   if (!options?.offerFn && !isRealDesktop() && !isPreviewUpdateDemo()) return
@@ -159,6 +177,11 @@ export async function initImageUpdateCheck(options?: ImageUpdateInitOptions): Pr
 
   checkedInSession = true
   applyDeps(options)
+  if (options?.autoDownload !== undefined) {
+    autoDownloadEnabled = options.autoDownload
+  } else if (!options?.offerFn && isRealDesktop()) {
+    autoDownloadEnabled = await api.appSettings().then(s => Boolean(s.autoUpdateImages)).catch(() => false)
+  }
   let offer: ImageOffer
   try { offer = await (options?.offerFn ?? api.imageOffer)() } catch { return }
   applyOffer(offer, false)
@@ -232,6 +255,8 @@ export function resetImageUpdateStoreForTest(
   stopEvent = null
   checkedInSession = false
   startedHere = false
+  autoDownloadEnabled = false
+  autoStartedIds.clear()
   deps = { ...defaultDeps(), ...overrides }
   const next: ImageUpdateState = override ?? { phase: 'idle' }
   tracked = next.phase === 'idle' ? null : { imageId: next.imageId, bytes: next.bytes }

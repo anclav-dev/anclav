@@ -33,6 +33,8 @@ impl MachineRuntime for Machines {
                 reach: MachineReach::Local,
                 ports: vec![],
                 idle: None,
+                tool_asks_seq: 0,
+                tool_runs_seq: 0,
             },
         })
     }
@@ -295,6 +297,8 @@ fn a_host_key_is_recorded_only_from_a_ready_machine() {
         reach: MachineReach::Local,
         ports: vec![],
         idle: None,
+        tool_asks_seq: 0,
+        tool_runs_seq: 0,
     };
     assert_eq!(host_key_checking(&status(MachinePhase::Ready)), "accept-new");
     for mid_boot in [

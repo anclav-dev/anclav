@@ -112,8 +112,8 @@ export const koServers: Record<string, string> = {
     '사용자 지정 CPU ID를 사용할 수 없습니다(arm64 Linux 6.15+ 필요).',
   '«{name}» has a newer server part ({installed}) than this app ({app}): update anclav.':
     '«{name}»의 서버 구성 요소({installed})가 이 앱({app})보다 최신입니다: anclav를 업데이트하세요.',
-  '«{name}» has the server part {installed}, this app carries {app}: update the server part in Settings → Servers, then start the machine.':
-    '«{name}»의 서버 구성 요소는 {installed}이고 이 앱은 {app}입니다: 설정 → 서버에서 서버 구성 요소를 업데이트한 뒤 머신을 시작하세요.',
+  '«{name}» has the server part {installed}, this app carries {app}: update the server part in Settings → Integrations → Remote servers, then start the machine.':
+    '«{name}»의 서버 구성 요소는 {installed}이고 이 앱은 {app}입니다: 설정 → 연동 → 원격 서버에서 서버 구성 요소를 업데이트한 뒤 머신을 시작하세요.',
   '«{name}» does not support custom CPU identity (requires arm64 Linux 6.15+).':
     '“{name}”은(는) 사용자 지정 CPU ID를 지원하지 않습니다(arm64 Linux 6.15+ 필요).',
   'Install server part': '서버 구성 요소 설치',
@@ -126,7 +126,6 @@ export const koServers: Record<string, string> = {
     '아직 VM 런타임이 설치되지 않았습니다. 설정을 완료하거나 원격 서버를 연결하세요.',
   'Direct VPS': 'Direct VPS',
   'Direct VPS · 1 profile': 'Direct VPS · 1개 프로필',
-  'Server': '서버',
   '1 profile per VPS': 'VPS당 1개 프로필',
   'Server hardware': '서버 하드웨어',
   'Uses VPS CPU, RAM, and disk directly. MicroVM resource sizing and microVM disk encryption require KVM.':
@@ -301,4 +300,32 @@ export const koServers: Record<string, string> = {
     '먼저 내 서버인지 확인하세요. 서버에 아무것도 보내지 않았습니다.',
   '«{name}» did not accept this key.':
     '«{name}»이(가) 이 키를 받아들이지 않았습니다.',
+
+  // Remote server updates and profile badges.
+  'This server has a newer server part ({installed}) than this app ({app}): update anclav.': '이 서버의 서버 구성 요소({installed})가 이 앱({app})보다 최신입니다: anclav를 업데이트하세요.',
+  'This server has the server part {installed}, this app carries {app}: update the server part in Settings → Integrations → Remote servers, then start the machine.': '이 서버의 서버 구성 요소는 {installed}이고 이 앱은 {app}입니다: 설정 → 연동 → 원격 서버에서 서버 구성 요소를 업데이트한 뒤 머신을 시작하세요.',
+  'Remote server': '원격 서버',
+  'Remote profile': '원격 프로필',
+  'Disk space used on the server hosting this profile': '이 프로필을 호스팅하는 서버에서 사용 중인 디스크 공간',
+  'Direct VPS · check server to read disk': 'Direct VPS · 디스크를 읽으려면 서버 확인',
+  'Update server': '서버 업데이트',
+  'Open servers': '서버 열기',
+  'Updating…': '업데이트 중…',
+  'Check every server for a newer server part': '모든 서버에서 새 서버 구성 요소 확인',
+  'Server part {v} is available.': '서버 구성 요소 {v}을(를) 사용할 수 있습니다.',
+  'Server part updated.': '서버 구성 요소가 업데이트되었습니다.',
+  'Server part updated. Restarting machine…': '서버 구성 요소가 업데이트되었습니다. 머신을 재시작하는 중…',
+  'Update server part and restart machine?': '서버 구성 요소를 업데이트하고 머신을 재시작할까요?',
+  'Update & restart': '업데이트 및 재시작',
+  'This updates the server part to {version} and restarts {name} automatically right after.': '서버 구성 요소를 {version}(으)로 업데이트한 직후 {name}을(를) 자동으로 재시작합니다.',
+  'The running terminal and active task will stop.': '실행 중인 터미널과 진행 중인 작업이 중지됩니다.',
+  'The running terminal will stop.': '실행 중인 터미널이 중지됩니다.',
+  'The active task will stop.': '진행 중인 작업이 중지됩니다.',
+  'Server part update available ({version})': '서버 구성 요소 업데이트 가능({version})',
+  'Installed: {installed}. Update before restarting this machine.': '설치됨: {installed}. 이 머신을 재시작하기 전에 업데이트하세요.',
+  'Update the server part to match this version of anclav.': '이 버전의 anclav에 맞게 서버 구성 요소를 업데이트하세요.',
+  'Could not reach any server to check for updates.': '업데이트를 확인할 수 있는 서버에 연결하지 못했습니다.',
+  'Checked reachable servers: all up to date ({n} unreachable).': '연결 가능한 서버를 확인했습니다: 모두 최신 상태입니다({n}대 연결 불가).',
+  'All servers are up to date.': '모든 서버가 최신 상태입니다.',
+  '{n} server update available.|{n} server updates available.': '서버 업데이트 {n}개를 사용할 수 있습니다.',
 }

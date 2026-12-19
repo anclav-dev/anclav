@@ -5,12 +5,14 @@
    one asks «Restart now» or «Later» (a disk cannot be added while it runs).
    Removing asks whether the browser's data in the machine goes too. */
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { CompassIcon, EllipsisIcon, HardDriveIcon, ServerIcon, Trash2Icon } from 'lucide-react'
+import { CloudDownloadIcon, CompassIcon, EllipsisIcon, HardDriveIcon, ServerIcon, Trash2Icon } from 'lucide-react'
 
-import { api, errorMessage, type ImageInfo, type ProfileDetail } from '~/shared/api'
+import { downloadLine } from '~/features/image'
+import { runInTerminal } from '~/features/terminal'
+import { api, CoreError, errorMessage, type ImageDownload, type ImageInfo, type ProfileDetail } from '~/shared/api'
+import { queueDirectBrowserAutoInstall, startDirectBrowserInstall } from '~/shared/direct-browser-setup'
 import { showFailure } from '~/shared/failure-toast'
 import { t } from '~/shared/i18n'
-import { requestSpotlight } from '~/shared/lib/spotlight'
 import { refreshProfiles } from '~/shared/profiles-store'
 import {
   AlertDialog, AlertDialogClose, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogPopup,
@@ -23,18 +25,16 @@ import { showError } from '~/shared/ui/error-toast'
 import { FailureNote } from '~/shared/ui/failure-note'
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from '~/shared/ui/menu'
 import { Panel } from '~/shared/ui/panel'
+import { Progress } from '~/shared/ui/progress'
 import { Spinner } from '~/shared/ui/spinner'
 
+import { BrowserRuntimeNotice } from './BrowserRuntimeNotice'
 import { useEndingGuard } from './useEndingGuard'
 import { useMachine } from './useMachine'
+import { openImageSettings, runtimeMissingCopy, useInlineRuntimeDownload } from './useBrowserOneClickInstall'
 import { Hint } from '~/shared/ui/hint'
 
-const IMAGE_SETTINGS_HASH = '#settings/machines'
-
-function openImageSettings() {
-  requestSpotlight('settings:guest-image')
-  window.location.hash = IMAGE_SETTINGS_HASH
-}
+export { BrowserRuntimeNotice }
 
 function defaultLoadImage(): Promise<ImageInfo | null> {
   return api.appSettings().then(s => s.image)
@@ -74,7 +74,7 @@ export function BrowserNotInstalled({
     )
   }
 
-  if (p.browserCap === 'noLayer') {
+  if (p.browserCap === 'noLayer' && p.runtimeMode !== 'direct_host') {
     return (
       <BrowserNeedsImage
         profile={p}
@@ -106,7 +106,13 @@ function BrowserInstallCard({ profile: p, onChange, onInstalledRunning }: {
     api.setBrowserInstalled(p.id, true, false).then(next => {
       setBusy(false)
       refreshProfiles()
-      if (next.state === 'running' && next.browserCap === 'needsRestart') {
+      if (next.runtimeMode === 'direct_host' && next.state === 'running' && next.browserCap === 'noLayer') {
+        startDirectBrowserInstall(next.id, runInTerminal, id => {
+          api.getProfile(id).then(onChange, () => {})
+        })
+      } else if (next.runtimeMode === 'direct_host' && next.state !== 'running') {
+        queueDirectBrowserAutoInstall(next.id)
+      } else if (next.state === 'running' && next.browserCap === 'needsRestart') {
         if (onInstalledRunning) onInstalledRunning()
         else setAskRestart(true)
       }
@@ -149,10 +155,46 @@ type ImageCheck =
 
 type SettledImageCheck = { attempt: number; check: Exclude<ImageCheck, { status: 'loading' }> }
 
+function RuntimeDownloadActions({ download, onStart, onCancel, onOpenSettings }: {
+  download: ImageDownload | null
+  onStart: () => void
+  onCancel: () => void
+  onOpenSettings: () => void
+}) {
+  const runningDl = download?.state === 'running' ? download : null
+  const dlFraction = runningDl?.step === 'download' && runningDl.total > 0 ? runningDl.done / runningDl.total : null
+  const dlError = download?.state === 'failed' ? new CoreError(download.error) : null
+  if (runningDl) {
+    return (
+      <div className="flex w-full max-w-xs flex-col items-center gap-2">
+        <span className="text-xs text-muted-foreground">{downloadLine(runningDl)}</span>
+        <Progress value={dlFraction} label={t('VM runtime download')} />
+        {runningDl.step === 'download' ? (
+          <Button size="compact" variant="outline" onClick={onCancel}>{t('Cancel')}</Button>
+        ) : null}
+      </div>
+    )
+  }
+  return (
+    <div className="flex flex-col items-center gap-2">
+      {dlError ? <FailureNote error={dlError} wayOut={{ label: t('Retry'), run: onStart }} /> : null}
+      <div className="flex flex-wrap items-center justify-center gap-2">
+        <Button onClick={onStart}>
+          <CloudDownloadIcon aria-hidden />
+          {t('Download VM runtime')}
+        </Button>
+        <Button variant="outline" onClick={onOpenSettings}>
+          {t('Open Settings → Machines')}
+        </Button>
+      </div>
+    </div>
+  )
+}
+
 /** Checks the current bootable guest image when `browserCap === 'noLayer'`:
  *  falls through to normal install if a newer compatible image already carries
  *  the browser layer (e.g. running VM booted from an older image), otherwise
- *  guides the user to Settings → Guest image. */
+ *  offers 1-click runtime download or Settings → Machines. */
 function BrowserNeedsImage({ profile, onChange, onInstalledRunning, imageOverride, loadImage, onOpenImageSettings }: {
   profile: ProfileDetail
   onChange: (p: ProfileDetail) => void
@@ -164,9 +206,7 @@ function BrowserNeedsImage({ profile, onChange, onInstalledRunning, imageOverrid
   const [attempt, setAttempt] = useState(0)
   const [settled, setSettled] = useState<SettledImageCheck | null>(null)
   const loader = useRef(loadImage ?? defaultLoadImage)
-  useEffect(() => {
-    loader.current = loadImage ?? defaultLoadImage
-  })
+  useEffect(() => { loader.current = loadImage ?? defaultLoadImage })
 
   useEffect(() => {
     if (imageOverride !== undefined) return
@@ -179,6 +219,8 @@ function BrowserNeedsImage({ profile, onChange, onInstalledRunning, imageOverrid
   }, [attempt, imageOverride])
 
   const reload = useCallback(() => setAttempt(n => n + 1), [])
+  const onImageDone = useCallback(() => { refreshProfiles(); reload() }, [reload])
+  const runtimeDl = useInlineRuntimeDownload(onImageDone)
   const check: ImageCheck = imageOverride !== undefined
     ? { status: 'ready', image: imageOverride }
     : settled?.attempt === attempt
@@ -224,20 +266,7 @@ function BrowserNeedsImage({ profile, onChange, onInstalledRunning, imageOverrid
     return <BrowserInstallCard profile={profile} onChange={onChange} onInstalledRunning={onInstalledRunning} />
   }
 
-  const copy = image === null
-    ? {
-        title: t('Install a VM runtime first'),
-        description: t('The browser comes with the VM runtime. Download or import one in Settings first.'),
-      }
-    : image.outdated
-      ? {
-          title: t('Update the VM runtime first'),
-          description: t('The installed VM runtime is for another version of anclav. Download or import a matching one in Settings.'),
-        }
-      : {
-          title: t('The VM runtime has no Browser component'),
-          description: t('The installed VM runtime does not include the Browser component. Download or import a VM runtime with the Browser component in Settings.'),
-        }
+  const copy = runtimeMissingCopy(image)
   return (
     <Panel flush>
       <Empty size="compact">
@@ -247,9 +276,12 @@ function BrowserNeedsImage({ profile, onChange, onInstalledRunning, imageOverrid
           <EmptyDescription>{copy.description}</EmptyDescription>
         </EmptyHeader>
         <EmptyContent>
-          <Button variant="outline" onClick={onOpenImageSettings ?? openImageSettings}>
-            {t('Open Settings → Machines')}
-          </Button>
+          <RuntimeDownloadActions
+            download={runtimeDl.download}
+            onStart={runtimeDl.start}
+            onCancel={runtimeDl.cancel}
+            onOpenSettings={onOpenImageSettings ?? openImageSettings}
+          />
         </EmptyContent>
       </Empty>
     </Panel>

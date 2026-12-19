@@ -176,6 +176,7 @@ fn rejects_self_looping_and_cyclic_overflow_pages() {
 fn rejects_aliased_cells_exceeding_cumulative_payload_budget() {
     // Valid baseline: 2 aliased 40 KiB rows (~80 KiB) stay well within 4 MiB.
     let small = build_aliased_blob_db(4096, 40_000, 2);
+    crate::fixtures_out::save("sqlite-aliased.db", &small);
     let ctx = SqliteDb::parse(&small).unwrap();
     let (rows, truncated) = ctx.read_btree_table(1).unwrap();
     assert_eq!(rows.len(), 2);
@@ -276,6 +277,8 @@ fn apply_wal_replays_committed_frames_ignores_uncommitted_and_stale_salts() {
                 WalFrame(2, 2, stale_salt, &page2_stale),
             ],
         );
+        crate::fixtures_out::save(&format!("sqlite-wal-{big_endian}.db"), &base);
+        crate::fixtures_out::save(&format!("sqlite-wal-{big_endian}.wal"), &wal);
         let merged = apply_wal(&base, &wal).expect("committed WAL frames applied");
         assert_eq!(merged.len(), ps * 2);
         assert_eq!(merged[100], 0x42);
@@ -368,6 +371,8 @@ fn read_table_with_wal_sees_uncheckpointed_live_sqlite3_rows() {
     let db_bytes = std::fs::read(&db_path).unwrap();
     let wal_bytes = std::fs::read(&wal_path).unwrap();
     assert!(!wal_bytes.is_empty(), "expected uncheckpointed WAL frames");
+    crate::fixtures_out::save("sqlite-live.db", &db_bytes);
+    crate::fixtures_out::save("sqlite-live.wal", &wal_bytes);
 
     let table = read_table_with_wal(&db_bytes, Some(&wal_bytes), "loginsL").unwrap();
     let origins: Vec<&str> = table

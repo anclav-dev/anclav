@@ -9,6 +9,7 @@
     "allow-start-machine",
     "allow-stop-machine",
     "allow-panic-lock-all",
+    "allow-tool-asks",
     "allow-ui-settings",
     "allow-tray-fit",
     "allow-tray-close",

@@ -217,6 +217,8 @@ fn detail_snapshot_for_stopped_local_and_remote_tolerates_corrupt_image_and_prox
         reach: anclav_app::MachineReach::Connected,
         ports: vec![],
         idle: None,
+        tool_asks_seq: 0,
+        tool_runs_seq: 0,
     };
     assert!(DetailSnapshot::from_status(&core, &remote, running.clone()).is_err());
     remote.exit = PublicExit::System;
@@ -251,6 +253,8 @@ fn row_of_and_rows_refresh_propagate_keep_awake_and_idle_status() {
             stop_at_s: Some(1_800_000_300),
             cpu_percent: Some(3),
         }),
+        tool_asks_seq: 0,
+        tool_runs_seq: 0,
     };
 
     let active_row = row_of(&p, Ok(running.clone()), None);
@@ -317,4 +321,69 @@ fn live_server_ids_leave_out_stopped_and_local_machines() {
         .map(|id| id.to_string())
         .collect();
     assert_eq!(live, ["srv-boot", "srv-run"]);
+}
+
+#[test]
+fn detail_snapshot_for_running_direct_host_is_never_stale_and_tracks_browser_readiness() {
+    use std::path::PathBuf;
+
+    use anclav_app::BrowserStatus;
+    use anclav_domain::{BrowserFault, Component, Location, PublicExit, ServerId, ServerMode};
+    use anclav_store_fs::{Layout, ProgramDirs, Vault};
+    use rand::SeedableRng;
+    use rand::rngs::StdRng;
+
+    let dir = tempfile::tempdir().unwrap();
+    let layout = Layout::new(dir.path());
+    let vault = Vault::for_tests(&layout, ProgramDirs::only(Vec::new()));
+    let core = Core::new(layout, vault, PathBuf::new(), PathBuf::new());
+
+    let mut rng = StdRng::seed_from_u64(31);
+    let mut direct = views::tests::profile("direct-vps");
+    direct.location = Location::Server(ServerId::generate(&mut rng));
+    direct.runtime_mode = ServerMode::DirectHost;
+    direct.persona_enabled = false;
+    direct.exit = PublicExit::System;
+    direct.components.set(Component::Browser, true);
+
+    let make_running = |browser| RuntimeStatus::Running {
+        phase: anclav_app::MachinePhase::Ready,
+        applied_revision: None,
+        error: None,
+        exit: None,
+        identity: None,
+        network: None,
+        projects: Vec::new(),
+        browser,
+        install: None,
+        outdated: false,
+        memory_given_back: 0,
+        reach: anclav_app::MachineReach::Connected,
+        ports: Vec::new(),
+        idle: None,
+        tool_asks_seq: 0,
+        tool_runs_seq: 0,
+    };
+
+    let ready_snap = DetailSnapshot::from_status(
+        &core,
+        &direct,
+        make_running(Some(BrowserStatus::Stopped { closed_unused: None })),
+    )
+    .unwrap();
+    assert!(!ready_snap.changed.any(), "DirectHost must never be stale");
+    assert!(!ready_snap.image_older);
+    assert_eq!(ready_snap.browser_cap, BrowserCap::Ready);
+
+    let missing_snap = DetailSnapshot::from_status(
+        &core,
+        &direct,
+        make_running(Some(BrowserStatus::Failed {
+            error: "Camoufox is not installed on this VPS.".into(),
+            why: BrowserFault::NotInstalled,
+        })),
+    )
+    .unwrap();
+    assert!(!missing_snap.changed.any());
+    assert_eq!(missing_snap.browser_cap, BrowserCap::NoLayer);
 }

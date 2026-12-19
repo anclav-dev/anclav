@@ -128,21 +128,44 @@ fn normalized_term(is_tty: bool, current: Option<&OsStr>) -> Option<&'static str
 }
 
 fn augmented_path(home: Option<&Path>, current: Option<&OsStr>) -> Option<OsString> {
-    let home = home.filter(|p| !p.as_os_str().is_empty())?;
+    let tools = crate::host_build_hook::launchers_dir();
+    augmented_path_with(home, current, Some(&tools))
+}
+
+fn augmented_path_with(
+    home: Option<&Path>,
+    current: Option<&OsStr>,
+    host_tools: Option<&Path>,
+) -> Option<OsString> {
     let existing: Vec<PathBuf> = current
-        .map(|p| std::env::split_paths(p).collect())
+        .map(|p| {
+            std::env::split_paths(p)
+                .filter(|d| !d.as_os_str().is_empty())
+                .collect()
+        })
         .unwrap_or_default();
     let mut dirs = Vec::new();
-    for rel in USER_BIN_DIRS {
-        let candidate = home.join(rel);
-        if candidate.is_dir() && !existing.contains(&candidate) {
-            dirs.push(candidate);
+    let mut changed = false;
+    if let Some(home) = home.filter(|p| !p.as_os_str().is_empty()) {
+        for rel in USER_BIN_DIRS {
+            let candidate = home.join(rel);
+            if candidate.is_dir() && !existing.contains(&candidate) {
+                dirs.push(candidate);
+                changed = true;
+            }
         }
     }
-    if dirs.is_empty() {
+    dirs.extend(existing);
+    if let Some(tools) = host_tools
+        && tools.is_dir()
+        && !dirs.iter().any(|p| p == tools)
+    {
+        dirs.push(tools.to_path_buf());
+        changed = true;
+    }
+    if !changed {
         return None;
     }
-    dirs.extend(existing);
     std::env::join_paths(dirs).ok()
 }
 
@@ -187,4 +210,51 @@ fn ask() -> Vec<(String, String)> {
         })
         .map(|(n, v)| (n.to_owned(), v.to_owned()))
         .collect()
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "tests fail by panicking")]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn host_tools_dir_is_appended_last_when_present_and_omitted_when_absent() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().join("home");
+        let local_bin = home.join(".local/bin");
+        let host_tools = tmp.path().join("host-tools/bin");
+        fs::create_dir_all(&local_bin).unwrap();
+
+        let base = OsStr::new("/usr/bin:/bin");
+        // Absent host_tools: only user bin prepended.
+        let without = augmented_path_with(Some(&home), Some(base), Some(&host_tools)).unwrap();
+        let parts: Vec<PathBuf> = std::env::split_paths(&without).collect();
+        assert_eq!(
+            parts,
+            vec![
+                local_bin.clone(),
+                PathBuf::from("/usr/bin"),
+                PathBuf::from("/bin")
+            ]
+        );
+        assert!(augmented_path_with(None, Some(base), Some(&host_tools)).is_none());
+
+        // Present host_tools: appended at the very end, preserving native Linux precedence.
+        fs::create_dir_all(&host_tools).unwrap();
+        let with = augmented_path_with(Some(&home), Some(base), Some(&host_tools)).unwrap();
+        let parts: Vec<PathBuf> = std::env::split_paths(&with).collect();
+        assert_eq!(
+            parts,
+            vec![
+                local_bin,
+                PathBuf::from("/usr/bin"),
+                PathBuf::from("/bin"),
+                host_tools.clone()
+            ]
+        );
+
+        // Already present in PATH: not duplicated.
+        let already = std::env::join_paths([Path::new("/usr/bin"), host_tools.as_path()]).unwrap();
+        assert!(augmented_path_with(None, Some(&already), Some(&host_tools)).is_none());
+    }
 }

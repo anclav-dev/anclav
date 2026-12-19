@@ -25,9 +25,19 @@ use crate::link::{end_link, link_secrets, links_reaching, start_link};
 use crate::run_dir::check_socket_path;
 use crate::{Result, SshRemote};
 
-/// How long to wait for `ssh -N -D <socket>` to bind and listen.
+/// How long to wait for a direct `ssh -N -D <socket>` to bind and listen.
 const ENTRY_START_TIMEOUT: Duration = Duration::from_secs(15);
+/// How long to wait for a routed `ssh -N -D <socket>` (`ROUTED_CONNECT_TIMEOUT_S` + 5 s slack).
+const ROUTED_ENTRY_START_TIMEOUT: Duration = Duration::from_secs(50);
 const POLL: Duration = Duration::from_millis(25);
+
+fn entry_start_timeout(server: &Server) -> Duration {
+    if server.routed() {
+        ROUTED_ENTRY_START_TIMEOUT
+    } else {
+        ENTRY_START_TIMEOUT
+    }
+}
 
 /// Builds the hardened `ssh -N -D <socket>` invocation reusing [`crate::command::call`].
 /// Disables ControlMaster/ControlPath so this child owns the dynamic forward lifecycle.
@@ -177,8 +187,9 @@ impl<S: ServerStore, V: ServerVault> Launch<S, V> {
             let _ = child.wait();
             return Err(e.into());
         }
+        let timeout = entry_start_timeout(&server);
         let started = Instant::now();
-        while started.elapsed() < ENTRY_START_TIMEOUT && ticket.live() {
+        while started.elapsed() < timeout && ticket.live() {
             if let Some(status) = child.try_wait()? {
                 let err = fs::read_to_string(&log).unwrap_or_default();
                 let msg = err.trim();

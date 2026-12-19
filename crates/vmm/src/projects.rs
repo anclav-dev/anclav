@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::os::unix::net::UnixStream;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -36,7 +37,6 @@ struct SyncCycle {
 }
 
 impl SyncCycle {
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     fn generation(&self) -> u64 {
         self.state
             .lock()
@@ -57,7 +57,6 @@ impl SyncCycle {
         self.cv.notify_all();
     }
 
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     fn wait_past(&self, before: u64, timeout: Duration) -> bool {
         let deadline = Instant::now() + timeout;
         let mut st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
@@ -83,7 +82,6 @@ impl SyncCycle {
 struct RunningProject {
     spec: ProjectSpec,
     wake: Sender<Wake>,
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     cycle: Arc<SyncCycle>,
 }
 
@@ -96,6 +94,9 @@ pub struct Projects {
     /// Told when a sync moved files: the machine is in use.
     idle: Arc<Idle>,
     running: Mutex<HashMap<String, RunningProject>>,
+    /// Serializes `finish()` so concurrent stops wait for in-flight final sync.
+    finish_gate: Mutex<()>,
+    stopped: AtomicBool,
 }
 
 impl Projects {
@@ -119,6 +120,8 @@ impl Projects {
             board,
             idle,
             running: Mutex::new(HashMap::new()),
+            finish_gate: Mutex::new(()),
+            stopped: AtomicBool::new(false),
         })
     }
 
@@ -146,6 +149,9 @@ impl Projects {
     /// Makes the running projects `specs`: removed or changed ones stop, new ones start.
     pub fn set(&self, specs: Vec<ProjectSpec>) {
         let mut running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
+        if self.stopped.load(Ordering::Acquire) {
+            return;
+        }
         running.retain(|name, entry| {
             let keep = specs.contains(&entry.spec);
             if !keep {
@@ -248,7 +254,6 @@ impl Projects {
     }
 
     /// Triggers a full guest sync cycle for `project` and waits up to `timeout` for it to settle.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn flush(&self, project: &str, timeout: Duration) -> bool {
         let Some((wake, cycle)) = ({
             let running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
@@ -302,9 +307,14 @@ impl Projects {
     }
 
     /// One more cycle for every project, then they end; waits at most `timeout`.
-    /// Each records whether its last sync finished.
+    /// Serialized via `finish_gate` so concurrent stops wait for in-flight sync.
     pub fn finish(&self, timeout: Duration) {
-        let running = std::mem::take(&mut *self.running.lock().unwrap_or_else(PoisonError::into_inner));
+        let _gate = self.finish_gate.lock().unwrap_or_else(PoisonError::into_inner);
+        let running = {
+            let mut map = self.running.lock().unwrap_or_else(PoisonError::into_inner);
+            self.stopped.store(true, Ordering::Release);
+            std::mem::take(&mut *map)
+        };
         let (done_tx, done_rx) = mpsc::channel();
         let mut waiting = 0;
         for (_, entry) in running {

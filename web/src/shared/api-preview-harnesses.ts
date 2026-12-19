@@ -2,8 +2,10 @@
    catalog's shape, kept per profile in memory. */
 import type {
   CoreApi, CoreErrorData, DiscoveredHostConfig, EndpointRow, HarnessAccount, HarnessAction, HarnessesView, HarnessUpdate,
+  ProviderSecretTarget,
 } from './api-types'
 import { ACCOUNTS_APART, changeAccounts } from './api-preview-accounts'
+import { CoreError } from './core-errors'
 
 const PROVIDERS: [string, string][] = [
   ['anthropic', 'Anthropic'], ['openai', 'OpenAI'], ['google', 'Google Gemini'], ['xai', 'xAI'],
@@ -102,7 +104,26 @@ function endpoints(id: string, edit: (list: EndpointRow[]) => EndpointRow[]): Ha
 /** Who the preview's machine is signed in to. */
 let signedIn: HarnessAccount[] = [{ id: 'codex', who: 'chris@example.com', plan: 'Plus' }]
 
+async function copyPreviewSecret(text: string): Promise<void> {
+  try {
+    await navigator.clipboard?.writeText(text)
+  } catch {
+    // Preview environments without clipboard permission still succeed.
+  }
+}
+
+function previewSecretFor(v: HarnessesView, target: ProviderSecretTarget): string | null {
+  if (target.kind === 'provider') {
+    return v.providers.find(p => p.id === target.provider)?.hasKey ? `sk-preview-${target.provider}` : null
+  }
+  if (target.kind === 'variable') {
+    return v.variables.includes(target.name) ? `preview-secret-${target.name.toLowerCase()}` : null
+  }
+  return v.endpoints.find(e => e.name === target.name)?.hasKey ? `sk-preview-${target.name}` : null
+}
+
 type Preview = Pick<CoreApi, 'harnesses' | 'changeHarness' | 'setHarnessPermissionMode' | 'setProviderKey'
+  | 'copyProviderSecret'
   | 'harnessAccounts' | 'harnessSignOut' | 'changeHarnessAccounts' | 'addEndpoint'
   | 'removeEndpoint' | 'setEndpointKey' | 'setEndpointModels' | 'fetchModels' | 'setClaudeCodeEndpoint'
   | 'setVariable' | 'discoverHostProviderConfigs' | 'importHostProviderConfigs'>
@@ -120,6 +141,12 @@ export function previewHarnessesApi(later: <T>(value: T) => Promise<T>): Preview
       const v = of(id)
       for (const p of v.providers) if (p.id === provider) p.hasKey = key !== null
       return later({ ...v })
+    },
+    async copyProviderSecret(id, target) {
+      const value = previewSecretFor(of(id), target)
+      if (!value) throw new CoreError({ kind: 'failed', code: 'internal', params: { detail: 'no saved key found' } })
+      await copyPreviewSecret(value)
+      return later(undefined)
     },
     harnessAccounts: () => later({ stopped: false, accounts: signedIn, unreadable: [] }),
     harnessSignOut: (_, harness) => {
@@ -151,7 +178,9 @@ export function previewHarnessesApi(later: <T>(value: T) => Promise<T>): Preview
       v.variables = value === null ? v.variables.filter(n => n !== name) : [...new Set([...v.variables, name])].sort()
       return later({ ...v })
     },
-    discoverHostProviderConfigs: () => later([...SAMPLE_DISCOVERED]),
+    discoverHostProviderConfigs: harness => later(
+      harness ? SAMPLE_DISCOVERED.filter(item => item.harness === harness) : [...SAMPLE_DISCOVERED],
+    ),
     importHostProviderConfigs: (id, selectedIds) => {
       const wanted = new Set(selectedIds)
       let imported = 0

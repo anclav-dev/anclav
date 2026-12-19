@@ -22,13 +22,14 @@ struct MemCache {
 
 impl MemCache {
     fn seed(&self, harness: Harness, bytes: &[u8]) {
-        let key = HarnessCacheKey::for_catalog(harness).unwrap();
+        let arch = std::env::consts::ARCH;
+        let key = HarnessCacheKey::for_catalog_arch(harness, arch).unwrap();
         let manifest = CachedHarnessManifest {
             harness,
             arch: key.arch.clone(),
             version: key.version.clone(),
             sha256: sha256_hex(bytes),
-            vendor_digest: harness.catalog_digest(),
+            vendor_digest: harness.catalog_digest_for(arch),
             size: bytes.len() as u64,
         };
         self.entries.borrow_mut().insert(key, (manifest, bytes.to_vec()));

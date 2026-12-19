@@ -10,7 +10,7 @@ fn sample_config() -> SeatbeltConfig {
         real_home: PathBuf::from("/Users/alice"),
         anclav_home: Some(PathBuf::from("/Users/alice/Library/Application Support/Anclav")),
         extra_readonly_roots: vec![
-            PathBuf::from("/Users/alice/.rustup"),
+            PathBuf::from("/Users/alice/.rustup/toolchains"),
             PathBuf::from("/Users/alice/.cargo/registry"),
         ],
     }
@@ -26,7 +26,7 @@ fn generates_offline_deny_default_profile_with_correct_rule_order() {
         .unwrap();
     let meta_allow_pos = profile.find("(allow file-read-metadata").unwrap();
     let sensitive_deny_pos = profile
-        .find("(deny file-read* file-write* process-exec file-map-executable")
+        .rfind("(deny file-read* file-write* process-exec file-map-executable")
         .unwrap();
 
     // Metadata allow must follow real_home deny and precede sensitive_denies.
@@ -89,11 +89,21 @@ fn rejects_sensitive_descendants_ancestors_and_case_variants() {
         "/Users/alice/.SSH/id_ed25519",
         "/Users/alice/.cargo",
         "/Users/alice/.CARGO/credentials.toml",
+        "/Users/alice/.rustup",
+        "/Users/alice/.rustup/settings.toml",
         "/Users/alice/Library",
         "/Users/alice/Library/Keychains/login.keychain-db",
+        "/Users/alice/Library/Developer",
+        "/Users/alice/Library/Developer/Xcode/DerivedData",
+        "/Users/alice/Library/Developer/Xcode/UserData/Provisioning Profiles",
+        "/Users/alice/Library/Developer/CoreSimulator/Devices",
+        "/Users/alice/Library/MobileDevice/Provisioning Profiles",
         "/Users/alice/Library/Application Support/Anclav/profiles",
+        "/opt",
+        "/opt/homebrew",
         "/opt/homebrew/var",
         "/opt/homebrew/etc/redis.conf",
+        "/usr/local",
         "/usr/local/var/postgres",
         "/usr/local/etc",
     ] {
@@ -131,14 +141,21 @@ fn what_the_person_installed_is_neither_read_nor_run_and_hostname_sysctls_are_de
             "{installed} runnable: {runs}"
         );
     }
-    // `/usr` is readable, so what the person keeps in `/usr/local` is denied after it.
-    let denied = profile
+    // `/usr` is readable, so what the person keeps in `/opt` and `/usr/local` is
+    // denied after `/usr` by default (before any explicit `extra_readonly_roots`).
+    let usr_allow = profile.find("(subpath \"/usr\")").unwrap();
+    let default_installed_deny = profile
+        .find("(deny file-read* file-write* process-exec file-map-executable")
+        .unwrap();
+    assert!(default_installed_deny > usr_allow);
+    let sensitive_deny = profile
         .rfind("(deny file-read* file-write* process-exec file-map-executable")
         .unwrap();
+    assert!(default_installed_deny < sensitive_deny);
     for installed in ["/opt", "/usr/local"] {
         assert!(
-            profile[denied..].contains(&format!("(subpath \"{installed}\")")),
-            "{installed} denied last"
+            profile[default_installed_deny..sensitive_deny].contains(&format!("(subpath \"{installed}\")")),
+            "{installed} denied by default after /usr"
         );
     }
     // Started: shells and the base system's programs, never all of `/usr` or `/System`.
@@ -218,7 +235,9 @@ fn of_system_only_its_libraries_are_read_and_its_volumes_are_denied_last() {
 }
 
 /// Every data-volume folder this Mac firmlinks into the system volume's readable
-/// parts (`/usr/share/firmlinks`) is denied last.
+/// parts (`/usr/share/firmlinks`) is denied after `/usr` is allowed; system
+/// firmlinks stay denied last while user-installed roots (`/usr/local`) stay
+/// denied by default before explicit `extra_readonly_roots` carve-outs.
 #[cfg(target_os = "macos")]
 #[test]
 fn every_firmlinked_system_folder_is_denied() {
@@ -226,15 +245,26 @@ fn every_firmlinked_system_folder_is_denied() {
         return;
     };
     let profile = generate_profile(&sample_config()).unwrap();
-    let denied = profile
+    let user_denied = profile
+        .find("(deny file-read* file-write* process-exec file-map-executable\n  (subpath \"/opt\")")
+        .unwrap();
+    let last_denied = profile
         .rfind("(deny file-read* file-write* process-exec file-map-executable")
         .unwrap();
     let paths = firmlinks.lines().filter_map(|line| line.split('\t').next());
     for path in paths.filter(|p| p.starts_with("/System/") || p.starts_with("/usr/")) {
-        assert!(
-            profile[denied..].contains(&format!("(subpath \"{path}\")")),
-            "firmlinked {path} must be denied"
-        );
+        let needle = format!("(subpath \"{path}\")");
+        if USER_INSTALLED_DENIED_SUBPATHS.contains(&path) {
+            assert!(
+                profile[user_denied..last_denied].contains(&needle),
+                "user-installed firmlink {path} must be denied by default"
+            );
+        } else {
+            assert!(
+                profile[last_denied..].contains(&needle),
+                "firmlinked {path} must be denied last"
+            );
+        }
     }
 }
 
@@ -280,4 +310,39 @@ fn the_macs_own_firmlinks_under_system_and_usr_are_read_and_odd_lines_left_out()
         firmlinked(text),
         vec!["/System/Library/NewThing", "/usr/share/new"]
     );
+}
+
+#[test]
+fn explicit_homebrew_and_usr_local_roots_carve_out_after_default_deny() {
+    let mut cfg = sample_config();
+    cfg.extra_readonly_roots = vec![
+        PathBuf::from("/opt/homebrew/Cellar/ffmpeg/7.0"),
+        PathBuf::from("/usr/local/Cellar/git/2.47"),
+    ];
+    let profile = generate_profile(&cfg).unwrap();
+    let default_deny = profile
+        .find("(deny file-read* file-write* process-exec file-map-executable\n  (subpath \"/opt\")")
+        .unwrap();
+    let sensitive_deny = profile
+        .rfind("(deny file-read* file-write* process-exec file-map-executable")
+        .unwrap();
+    for root in ["/opt/homebrew/Cellar/ffmpeg/7.0", "/usr/local/Cellar/git/2.47"] {
+        let needle = format!("(subpath \"{root}\")");
+        assert!(
+            profile[default_deny..sensitive_deny].contains(&needle),
+            "{root} must be carved out after default /opt deny"
+        );
+    }
+    // Service data/configs stay denied last at highest precedence.
+    for sensitive in [
+        "/opt/homebrew/var",
+        "/opt/homebrew/etc",
+        "/usr/local/var",
+        "/usr/local/etc",
+    ] {
+        assert!(
+            profile[sensitive_deny..].contains(&format!("(subpath \"{sensitive}\")")),
+            "{sensitive} must stay denied last"
+        );
+    }
 }

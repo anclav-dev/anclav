@@ -5,7 +5,7 @@
 #[path = "host_provider_discover_claude.rs"]
 mod claude;
 
-pub(crate) use claude::parse_claude;
+pub(crate) use claude::{parse_claude, parse_claude_json};
 
 use anclav_app::{DiscoveredHostConfig, HostConfigDestination, ResolvedHostConfig};
 use anclav_domain::{
@@ -108,7 +108,19 @@ pub(super) fn literal_api_key(raw: Option<&str>) -> Option<ApiKey> {
     ApiKey::try_from(s.to_owned()).ok()
 }
 
-fn extract_header_api_key(name: &str, value: &str) -> Option<ApiKey> {
+pub(super) fn literal_secret_value(raw: &str) -> Option<SecretValue> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.starts_with("{env:")
+        || trimmed.starts_with("${")
+        || trimmed.starts_with('$')
+    {
+        return None;
+    }
+    SecretValue::try_from(trimmed.to_owned()).ok()
+}
+
+pub(super) fn extract_header_api_key(name: &str, value: &str) -> Option<ApiKey> {
     let name = name.trim();
     let value = value.trim();
     if name.eq_ignore_ascii_case("authorization") {
@@ -187,11 +199,41 @@ fn collect_models(val: Option<&Value>) -> Vec<String> {
     out
 }
 
+fn opencode_default_models(root: &Map<String, Value>) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for field in ["model", "small_model"] {
+        let Some(raw) = root.get(field).and_then(Value::as_str) else {
+            continue;
+        };
+        let Some((prov, model_raw)) = raw.trim().split_once('/') else {
+            continue;
+        };
+        let prov = prov.trim();
+        if !prov.is_empty()
+            && let Ok(model) = ModelId::try_from(model_raw.trim().to_owned())
+        {
+            out.push((prov.to_owned(), model.as_str().to_owned()));
+        }
+    }
+    out
+}
+
+fn matching_default_models(defaults: &[(String, String)], provider_key: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for (prov, model) in defaults {
+        if prov.eq_ignore_ascii_case(provider_key) && !out.contains(model) {
+            out.push(model.clone());
+        }
+    }
+    out
+}
+
 /// Parses `OpenCode` `opencode.json` / `opencode.jsonc` / `config.json`.
 pub(crate) fn parse_opencode(raw: &str) -> Vec<ResolvedHostConfig> {
     let Some(Value::Object(root)) = anclav_domain::from_jsonc::<Value>(raw) else {
         return Vec::new();
     };
+    let default_models = opencode_default_models(&root);
     let mut out = Vec::new();
     for section_key in ["provider", "providers"] {
         let Some(Value::Object(providers)) = root.get(section_key) else {
@@ -221,7 +263,10 @@ pub(crate) fn parse_opencode(raw: &str) -> Vec<ResolvedHostConfig> {
                     .and_then(Value::as_object),
             );
             let api_key = literal_api_key(raw_key).or(header_key);
-            let models = collect_models(obj.get("models"));
+            let mut models = collect_models(obj.get("models"));
+            if models.is_empty() {
+                models = matching_default_models(&default_models, key);
+            }
             let raw_url = obj
                 .get("baseURL")
                 .or_else(|| obj.get("baseUrl"))

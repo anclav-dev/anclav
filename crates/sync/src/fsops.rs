@@ -324,13 +324,16 @@ impl Root {
         })
     }
 
-    /// Removing what is already gone (or under a folder that is) is done, not refused.
+    /// Removing what is already gone (`NotFound` / `NotADirectory`) is done;
+    /// permission errors, symlink traversal refusals, and I/O errors are propagated.
     pub fn remove(&self, rel: &str, expect: &Entry) -> Result<()> {
-        let Ok(full) = self.resolve(rel) else {
-            return Ok(());
-        };
-        if full.symlink_metadata().is_err() {
-            return Ok(());
+        let full = self.resolve(rel)?;
+        match full.symlink_metadata() {
+            Ok(_) => {}
+            Err(e) if matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory) => {
+                return Ok(());
+            }
+            Err(e) => return Err(e.into()),
         }
         Self::check(&full, rel, Some(expect))?;
         self.clear(&full, rel)
@@ -373,3 +376,21 @@ impl Root {
 #[cfg(test)]
 #[path = "fsops_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "tests fail by panicking")]
+mod remove_tests {
+    use super::*;
+
+    #[test]
+    fn remove_propagates_symlink_traversal_and_invalid_path_refusals() {
+        let d = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        fs::write(outside.path().join("x"), b"keep").unwrap();
+        symlink(outside.path(), d.path().join("out")).unwrap();
+        let root = Root::new(d.path());
+        assert!(root.remove("out/x", &Entry::Dir).is_err());
+        assert!(root.remove("../escape", &Entry::Dir).is_err());
+        assert!(outside.path().join("x").exists());
+    }
+}

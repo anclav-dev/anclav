@@ -7,7 +7,7 @@ use anclav_app::{
 use anclav_domain::{HostBuildMode, Profile, ProjectError};
 use anclav_host_build::env::HostEnv;
 use anclav_host_build::{HostBuildError, TrustBaseline, TrustDecision, TrustDigest, evaluate_directory};
-use anclav_store_fs::{HOST_BUILD_TRUST_FILE, Layout};
+use anclav_store_fs::{HOST_BUILD_TRUST_FILE, Layout, PERMISSIONS_FILE};
 use anclav_vmm_protocol::host_build::{HostBuildLast, HostBuildResult, read_last_build};
 use serde::Serialize;
 use tauri::AppHandle;
@@ -88,13 +88,15 @@ impl HostBuildRunner for NoopRunner {
     }
 }
 
-/// Builds a [`HostBuildPlan`] for an opted-in local profile using [`HostEnv::discover`].
+/// Builds a [`HostBuildPlan`] for an opted-in profile using [`HostEnv::discover`].
 pub fn plan_for_profile(layout: &Layout, profile: &Profile) -> Result<Option<HostBuildPlan>, AppError> {
-    if !profile.location.is_local() || profile.host_build_mode.is_off() {
+    if profile.host_build_mode.is_off() {
         return Ok(None);
     }
     let env = HostEnv::discover(layout.home())
         .map_err(|e| AppError::at("discover host build environment", Box::new(e)))?;
+    let (enabled_tools, read_roots) =
+        crate::computer_tools::plan_tools_for_profile(layout, &profile.id, &env.host_home)?;
     let projects = profile
         .projects
         .iter()
@@ -106,6 +108,9 @@ pub fn plan_for_profile(layout: &Layout, profile: &Profile) -> Result<Option<Hos
         profile_id: profile.id.to_string(),
         projects,
         trust_store_path: layout.home().join(HOST_BUILD_TRUST_FILE),
+        permissions_path: layout.home().join(PERMISSIONS_FILE),
+        enabled_tools,
+        read_roots,
         anclav_home: layout.home().to_path_buf(),
         scratch_root: env.scratch_root,
         host_home: env.host_home,
@@ -119,27 +124,27 @@ pub fn plan_for_profile(layout: &Layout, profile: &Profile) -> Result<Option<Hos
     }))
 }
 
-/// A local profile by `id`; host builds run only on this computer.
-fn local_profile(core: &Core, id: &str) -> CommandResult<Profile> {
-    let profile = core.profile(id)?;
-    if !profile.location.is_local() {
-        return Err(AppError::OnServer(profile.id).into());
-    }
-    Ok(profile)
+fn profile_of(core: &Core, id: &str) -> CommandResult<Profile> {
+    core.profile(id)
 }
 
-/// The machine's last host build from its run directory (cheap: one small file).
+/// The machine's last host build from its run or remote state directory (cheap: one small file).
 fn last_build_of(core: &Core, profile: &Profile) -> Option<HostBuildLastView> {
-    read_last_build(&core.layout.run(&profile.id)).map(HostBuildLastView::from)
+    let dir = if profile.location.is_local() {
+        core.layout.run(&profile.id)
+    } else {
+        core.runtime.server().state_dir(&profile.id)
+    };
+    read_last_build(&dir).map(HostBuildLastView::from)
 }
 
 fn last_in_core(core: &Core, id: &str) -> CommandResult<Option<HostBuildLastView>> {
-    let profile = local_profile(core, id)?;
+    let profile = profile_of(core, id)?;
     Ok(last_build_of(core, &profile))
 }
 
 fn status_in_core(core: &Core, id: &str) -> CommandResult<HostBuildStatusView> {
-    let profile = local_profile(core, id)?;
+    let profile = profile_of(core, id)?;
     let projects = if profile.host_build_mode == HostBuildMode::Restricted {
         project_views(core, &profile)?
     } else {
@@ -222,7 +227,7 @@ fn approve_in_core(
     if !is_valid_trust_digest(expected_digest) {
         return Err(AppError::InvalidTrustDigest.into());
     }
-    let profile = local_profile(core, id)?;
+    let profile = profile_of(core, id)?;
     let project = profile
         .projects
         .iter()
@@ -260,14 +265,40 @@ const fn scan_error_why(err: &HostBuildError) -> &'static str {
 }
 
 fn revoke_in_core(core: &Core, id: &str, project_name: &str) -> CommandResult<HostBuildStatusView> {
-    let profile = local_profile(core, id)?;
+    let profile = profile_of(core, id)?;
     let svc = HostBuildService::new(&core.profiles, &core.host_build_trust, &NoopRunner);
     svc.revoke(&profile.id, project_name)?;
     status_in_core(core, id)
 }
 
+/// Evaluates `project_name` on disk and records its build-script digest in
+/// `host_build_trust` only when the current digest still matches `expected_digest`.
+pub(crate) fn approve_scripts_matching(
+    core: &Core,
+    profile: &Profile,
+    project_name: &str,
+    expected_digest: &str,
+) {
+    if !is_valid_trust_digest(expected_digest) {
+        return;
+    }
+    let Some(project) = profile.projects.iter().find(|p| p.name.as_str() == project_name) else {
+        return;
+    };
+    let Ok((snapshot, _)) = evaluate_directory(&project.host_path, None) else {
+        return;
+    };
+    if snapshot.digest.as_str() != expected_digest {
+        return;
+    }
+    let svc = HostBuildService::new(&core.profiles, &core.host_build_trust, &NoopRunner);
+    if let Err(e) = svc.approve(&profile.id, project_name, expected_digest, snapshot.scripts) {
+        let _ = crate::app_log::append(&core.layout.app_log(), "approve build scripts", &e.to_string());
+    }
+}
+
 /// Removes, off the window's thread, the Safe-mode bridge folders a crashed VMM
-/// left in `/private/tmp`: only those this app recorded and no living VMM holds.
+/// left under `SCRATCH_BASE`: only those this app recorded and no living VMM holds.
 pub fn sweep_stale_places_soon(data: std::path::PathBuf) {
     std::thread::spawn(move || {
         anclav_host_build::sweep_stale_places(

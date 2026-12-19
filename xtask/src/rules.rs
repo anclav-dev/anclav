@@ -45,6 +45,7 @@ const ALLOWED: &[(&str, &[&str])] = &[
         &[
             "anclav-app",
             "anclav-domain",
+            "anclav-host-bridge",
             "anclav-host-program",
             "anclav-net",
             "anclav-sync",
@@ -66,6 +67,7 @@ const ALLOWED: &[(&str, &[&str])] = &[
             "anclav-vmm-protocol",
             "anclav-sync",
             "anclav-proc-detail",
+            "anclav-accounts",
         ],
     ),
     // Whether an exit lets the agents through, asked with the exits' clients.
@@ -79,6 +81,7 @@ const ALLOWED: &[(&str, &[&str])] = &[
             "anclav-net",
             "anclav-sync",
             "anclav-host-build",
+            "anclav-host-bridge",
         ],
     ),
     // The host side of the guest's network; knows nothing of profiles or VMs.
@@ -95,9 +98,23 @@ const ALLOWED: &[(&str, &[&str])] = &[
     ("anclav-sync", &["anclav-domain", "anclav-host-program"]),
     // Sandboxed macOS host build bridge engine (ADR 0030); knows nothing of profiles or VMs.
     ("anclav-host-build", &[]),
+    // Transport-agnostic computer-tools bridge (ADR 0038): permission gate, asks, runs,
+    // and OS cage dispatch; shared by `anclav-vmm` and `anclav-remote`.
+    (
+        "anclav-host-bridge",
+        &[
+            "anclav-domain",
+            "anclav-guest-protocol",
+            "anclav-vmm-protocol",
+            "anclav-host-build",
+        ],
+    ),
     // A Linux machine's numbers per process (ADR 0024), read the same way by
     // the guest agent and the Direct VPS helper; knows nothing of profiles or VMs.
     ("anclav-proc-detail", &["anclav-domain"]),
+    // Harness account inspection, sign-out, and slot management (ADR 0010 / 0037),
+    // shared by the guest agent and the Direct VPS helper; pure Rust over $HOME.
+    ("anclav-accounts", &["anclav-domain"]),
     (
         "anclav-guest-agent",
         &[
@@ -105,6 +122,7 @@ const ALLOWED: &[(&str, &[&str])] = &[
             "anclav-domain",
             "anclav-sync",
             "anclav-proc-detail",
+            "anclav-accounts",
         ],
     ),
 ];

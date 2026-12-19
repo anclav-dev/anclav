@@ -52,4 +52,6 @@ export const zhEvents: Record<string, string> = {
   'Privacy check: nothing of this computer shows': '隐私检测：未暴露此电脑任何信息',
   'Privacy check: {n} thing of this computer shows|Privacy check: {n} things of this computer show':
     '隐私检测：暴露了 {n} 项此电脑信息',
+  '{tool} in {project}: {result}': '在 {project} 中运行 {tool}：{result}',
+  '{tool}: {result}': '{tool}：{result}',
 }

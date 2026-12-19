@@ -59,7 +59,9 @@ pub struct InspectBundleArgs {
 
 pub fn export(ctx: &Ctx, args: &ExportArgs) -> Result<()> {
     let pid = ProfileId::try_from(args.profile.as_str())?;
-    if !args.no_secrets {
+    if args.no_secrets {
+        ctx.prepare_secrets_for_profile_id(&pid);
+    } else {
         ctx.prepare_secrets();
     }
     let passphrase = read_passphrase(args.passphrase_file.as_deref(), true)?;

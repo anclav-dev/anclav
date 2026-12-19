@@ -15,8 +15,11 @@ pub fn quit_on_terminate(app: &AppHandle) {
         let Ok(mut term) = signal(SignalKind::terminate()) else {
             return;
         };
-        if term.recv().await.is_some() && !browser_window::hold_exit(&app) {
-            app.exit(0);
+        if term.recv().await.is_some() {
+            crate::quit_guard::approve();
+            if !browser_window::hold_exit(&app) {
+                app.exit(0);
+            }
         }
     });
 }

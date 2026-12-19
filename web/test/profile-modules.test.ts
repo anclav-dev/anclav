@@ -17,6 +17,7 @@ import { ModulesSection } from '../src/features/profile/ModulesSection.tsx'
 import type { ProfileView } from '../src/features/profile/profile-view.ts'
 import { PROFILE_NAV, PROFILE_NAV_GROUPS } from '../src/features/profile/sections.ts'
 import { api, type AppSettings, type BrowserSettingsView, type ProfileDetail } from '../src/shared/api.ts'
+import { profileSummary, refreshProfiles } from '../src/shared/profiles-store.ts'
 
 const saved = {
   setPersonaEnabled: api.setPersonaEnabled,
@@ -32,7 +33,7 @@ const APP_SETTINGS_WITH_BROWSER: AppSettings = {
   image: { id: 'debian-13', kernel: 'Linux 6.12', built: '2026-12-12', sizeMib: 2048, outdated: false, hasBrowser: true },
   oldImages: { count: 0, bytes: 0, removeOnImport: true },
   idle: { stop: true, stopMinutes: 30, giveBackMemory: true, browserSleep: true, browserSleepMinutes: 10, tabDiscard: true, tabDiscardMinutes: 15, batteryShorterIdle: true, batteryStopMinutes: 10, lowBatteryStopPercent: 0 },
-  updateHarnesses: true, menuBarIcon: true,
+  updateHarnesses: true, menuBarIcon: true, toolAskAlert: 'notify',
   ssh: { writeConfig: false, configPath: '~/.ssh/config', includeLine: '' },
   privacy: { keepDays: 7, usedMib: 0, fileMib: 5, stripUploadMetadata: false },
   about: { version: '0.1.0', build: 'test' },
@@ -139,6 +140,47 @@ describe('Profile module nav layout and ControlHubModules', () => {
     assert.equal(within(container).queryByRole('button', { name: /Ports/ }), null)
     await userClick(within(container).getByRole('button', { name: /^Browser/ }))
     assert.deepEqual(opened, ['browser'])
+  })
+
+  it('shows Not installed and Closed with an error from live profile summaries in ControlHubModules (never false Ready)', async () => {
+    const staleDetail = sampleProfile({
+      id: 'mod-live-browser',
+      state: 'running',
+      agentsEnabled: false,
+      components: ['browser'],
+      browserCap: 'ready',
+      browserFailed: false,
+    })
+
+    // 1. Live summary says browserCap is 'notInstalled' -> must show 'Not installed', never 'Ready'.
+    api.listProfiles = async () => [{
+      ...staleDetail,
+      browserCap: 'notInstalled',
+      components: ['browser'],
+    }]
+    refreshProfiles()
+    await waitFor(() => assert.equal(profileSummary('mod-live-browser')?.browserCap, 'notInstalled'))
+
+    const view = renderUi(h(ControlHubModules, { profile: staleDetail, running: true, onOpen: () => {} }))
+    const rowNotInstalled = view.container.querySelector('[data-module-row="browser"]') as HTMLElement | null
+    assert.ok(rowNotInstalled)
+    assert.ok(rowNotInstalled.textContent?.includes('Not installed'))
+    assert.equal(rowNotInstalled.textContent?.includes('Ready'), false)
+
+    // 2. Live summary updates to browserCap 'ready' + browserFailed: true -> must show 'Closed with an error'.
+    api.listProfiles = async () => [{
+      ...staleDetail,
+      browserCap: 'ready',
+      browserFailed: true,
+      components: ['browser'],
+    }]
+    refreshProfiles()
+    await waitFor(() => {
+      const row = view.container.querySelector('[data-module-row="browser"]')
+      assert.ok(row?.textContent?.includes('Closed with an error'))
+      assert.equal(row?.textContent?.includes('Ready'), false)
+    })
+    view.unmount()
   })
 })
 

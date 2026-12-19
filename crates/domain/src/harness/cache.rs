@@ -11,8 +11,24 @@ use crate::privacy::EnvVar;
 
 use super::{Digest, Harness, Install, PlainName, PlanError, Sum};
 
-/// Target architecture of the pinned guest harness catalog.
+/// Target architecture of the pinned guest harness catalog (arm64 default).
 pub const HARNESS_CACHE_ARCH: &str = "linux-arm64";
+/// Target architecture key for `x86_64` Linux guests and Direct VPS hosts.
+pub(super) const HARNESS_CACHE_ARCH_X86_64: &str = "linux-x86_64";
+
+/// Whether `arch` names an `x86_64` / `amd64` target.
+pub(super) fn is_x86_64_arch(arch: &str) -> bool {
+    matches!(arch, "x86_64" | "amd64" | "linux-x86_64" | "linux-x64")
+}
+
+/// Normalizes a target CPU architecture string into a cache directory segment.
+pub(super) fn cache_arch_for(arch: &str) -> &'static str {
+    if is_x86_64_arch(arch) {
+        HARNESS_CACHE_ARCH_X86_64
+    } else {
+        HARNESS_CACHE_ARCH
+    }
+}
 /// Maximum size accepted for a single harness artifact (512 MiB).
 pub const HARNESS_ARTIFACT_MAX_BYTES: u64 = 512 * 1024 * 1024;
 /// Chunk size when streaming a cached artifact to the guest (1 MiB, well under `MAX_LINE`).
@@ -55,11 +71,16 @@ impl HarnessCacheKey {
         })
     }
 
-    /// Cache key for the catalog's pinned build of `harness`.
+    /// Cache key for the catalog's pinned build of `harness` (arm64 default).
     pub fn for_catalog(harness: Harness) -> Result<Self, PlanError> {
+        Self::for_catalog_arch(harness, HARNESS_CACHE_ARCH)
+    }
+
+    /// Cache key for the catalog's pinned build of `harness` on `arch`.
+    pub fn for_catalog_arch(harness: Harness, arch: &str) -> Result<Self, PlanError> {
         Ok(Self {
             harness,
-            arch: PlainName::try_from(HARNESS_CACHE_ARCH.to_owned())?,
+            arch: PlainName::try_from(cache_arch_for(arch).to_owned())?,
             version: PlainName::try_from(harness.package().version.to_owned())?,
         })
     }

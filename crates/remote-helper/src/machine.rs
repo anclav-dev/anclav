@@ -265,7 +265,15 @@ pub fn start_direct(
     private_dir(&places.profile(id))?;
     let run = places.run(id);
     private_dir(&run)?;
-    for stale in [DIRECT_CONFIG, CONTROL, "sync.sock", "api-proxy.path"] {
+    for stale in [
+        DIRECT_CONFIG,
+        CONTROL,
+        "sync.sock",
+        "api-proxy.path",
+        crate::direct_session::SESSION_SOCKET,
+        crate::direct_tools::HOST_BUILD_PATH_FILE,
+        crate::direct_tools::COMPUTER_TOOLS_FILE,
+    ] {
         match fs::remove_file(run.join(stale)) {
             Err(e) if e.kind() != ErrorKind::NotFound => return Err(e.into()),
             _ => {}

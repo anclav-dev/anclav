@@ -13,6 +13,7 @@ import { entrySummary } from '~/shared/entry-form'
 import { t, tn } from '~/shared/i18n'
 import { exitDownWords, whyWords } from '~/shared/network-words'
 import { agoWords, countryName, exitLabel } from '~/shared/profile-words'
+import { safeServerAlias } from '~/shared/server-words'
 import { Dot } from '~/shared/ui/dot'
 import { Flag } from '~/shared/ui/flag'
 import { Skeleton } from '~/shared/ui/skeleton'
@@ -44,7 +45,10 @@ function useExitDetail(profileId: string): Loaded | null {
 /** The exit's own name (a saved proxy's, the server's), or null for an exit
  *  without one — then its kind word stands alone. */
 function exitName(profile: TopBarProfile, detail: ProfileDetail | null): string | null {
-  if (profile.runtimeMode === 'direct_host') return profile.serverName?.trim() || null
+  if (profile.runtimeMode === 'direct_host') return safeServerAlias(profile.serverName) ?? t('Direct VPS')
+  if (profile.location === 'server' && profile.exit === 'system') {
+    return safeServerAlias(profile.serverName) ?? t('Remote server')
+  }
   return detail?.exitView.savedProxyName?.trim() || null
 }
 

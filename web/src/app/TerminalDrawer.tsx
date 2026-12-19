@@ -127,7 +127,10 @@ function SplitTerminalCell({
       data-terminal-focused={focused ? '' : undefined}
       onPointerDownCapture={() => workspaces.focusTerminalPane(profile, pane)}
       onFocusCapture={() => workspaces.focusTerminalPane(profile, pane)}
-      className="flex min-h-0 min-w-0 flex-col bg-background"
+      className={cn(
+        'flex min-h-0 min-w-0 flex-col bg-background',
+        pane === 'split' && 'animate-fade-in motion-reduce:animate-none',
+      )}
     >
       <div
         className={cn(
@@ -248,9 +251,12 @@ function TerminalHeader({
   )
 }
 
-export function TerminalDrawer({ profile, terminal }: {
+export function TerminalDrawer({ profile, terminal, closing = false, onCloseAnimationEnd }: {
   profile: string
   terminal: TerminalDrawerState
+  /** Slides the drawer down before `App` unmounts it. */
+  closing?: boolean
+  onCloseAnimationEnd?: () => void
 }) {
   const drawerRef = useRef<HTMLElement | null>(null)
   const [singleToolbar, setSingleToolbar] = useState<HTMLDivElement | null>(null)
@@ -262,7 +268,7 @@ export function TerminalDrawer({ profile, terminal }: {
     if (state && state !== 'stopped' && state !== 'failed') clearTerminalAutoStart(profile)
   }, [profile, state])
 
-  if (!terminal.open) return null
+  if (!terminal.open && !closing) return null
 
   const running = state === 'running'
   const starting = !running && (state === 'starting' || autoStarting)
@@ -279,10 +285,14 @@ export function TerminalDrawer({ profile, terminal }: {
       ref={drawerRef}
       aria-label={t('Terminal')}
       data-terminal-drawer
+      data-terminal-closing={closing ? '' : undefined}
       data-terminal-maximized={terminal.maximized ? '' : undefined}
+      inert={closing || undefined}
+      onAnimationEnd={closing ? e => { if (e.target === e.currentTarget) onCloseAnimationEnd?.() } : undefined}
       style={terminal.maximized ? undefined : { height: `${heightPx || DEFAULT_TERMINAL_HEIGHT}px`, maxHeight: '75%' }}
       className={cn(
-        'flex min-h-0 min-w-0 flex-col bg-background animate-sheet-up motion-reduce:animate-none',
+        'flex min-h-0 min-w-0 flex-col bg-background motion-reduce:animate-none',
+        closing ? 'pointer-events-none animate-sheet-down' : 'animate-sheet-up',
         terminal.maximized ? 'flex-1' : 'shrink-0 border-t border-border/60',
       )}
     >

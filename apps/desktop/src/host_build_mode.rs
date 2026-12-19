@@ -46,6 +46,9 @@ pub(super) fn set_mode_in_core(
         // Fails closed until the restart: a VMM that knows the request (an older
         // one may) stops its bridge now.
         let _ = core.machines().tell_host_build_mode(&pid);
+        if mode.is_enabled() {
+            crate::telemetry::note_host_tools_mcp_used(core);
+        }
         return Ok((profile, set));
     }
     let applied = restart_to_apply(core.machines().apply_host_build_mode(&pid));
@@ -59,6 +62,9 @@ pub(super) fn set_mode_in_core(
             Err(e) => e,
         }
         .into());
+    }
+    if mode.is_enabled() {
+        crate::telemetry::note_host_tools_mcp_used(core);
     }
     Ok((profile, set))
 }

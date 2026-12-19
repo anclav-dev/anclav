@@ -1,4 +1,4 @@
-//! Parser for Claude Code `~/.claude/settings.json`.
+//! Parser for Claude Code `~/.claude/settings.json` and `~/.claude.json`.
 
 use anclav_app::{DiscoveredHostConfig, HostConfigDestination, ResolvedHostConfig};
 use anclav_domain::{ModelId, Provider, SecretName, SecretValue};
@@ -32,7 +32,7 @@ pub(crate) fn parse_claude(raw: &str) -> Vec<ResolvedHostConfig> {
         literal_api_key(get("ANTHROPIC_AUTH_TOKEN").or_else(|| get("ANTHROPIC_API_KEY"))).or(header_key);
     if base_url.is_none() && !bedrock && !vertex {
         return api_key
-            .map(|k| vec![plain_anthropic_config(models, k)])
+            .map(|k| vec![plain_anthropic_config(models, k, "claude")])
             .unwrap_or_default();
     }
     let has_api_key = api_key.is_some();
@@ -62,9 +62,12 @@ pub(crate) fn parse_claude(raw: &str) -> Vec<ResolvedHostConfig> {
     if base_url.is_some() && !headers.is_empty() {
         hints.push("Custom headers".to_owned());
     }
-    if base_url.is_none() {
+    let provider = if base_url.is_none() {
         push_var("ANTHROPIC_MODEL");
-    }
+        attach_claude_key_without_url(api_key.as_ref(), &get, &mut secret_vars)
+    } else {
+        None
+    };
     let (kind, url_str) = match base_url {
         Some((s, u)) => (Some(infer_kind(&u, "anthropic")), Some(s)),
         None => (None, None),
@@ -95,11 +98,30 @@ pub(crate) fn parse_claude(raw: &str) -> Vec<ResolvedHostConfig> {
             hints,
         },
         endpoint_name: Some("claude-custom".to_owned()),
-        provider: None,
+        provider,
         headers,
         api_key,
         secret_vars,
     }]
+}
+
+fn attach_claude_key_without_url<'a>(
+    api_key: Option<&anclav_domain::ApiKey>,
+    get: &impl Fn(&str) -> Option<&'a str>,
+    secret_vars: &mut Vec<(SecretName, SecretValue)>,
+) -> Option<Provider> {
+    let key = api_key?;
+    if get("ANTHROPIC_AUTH_TOKEN").is_some() || get("ANTHROPIC_API_KEY").is_none() {
+        if let (Ok(sn), Ok(sv)) = (
+            SecretName::try_from("ANTHROPIC_AUTH_TOKEN".to_owned()),
+            SecretValue::try_from(key.expose().to_owned()),
+        ) {
+            secret_vars.push((sn, sv));
+        }
+        None
+    } else {
+        Some(Provider::Anthropic)
+    }
 }
 
 fn claude_models(env: &serde_json::Map<String, Value>) -> Vec<String> {
@@ -126,11 +148,28 @@ fn claude_models(env: &serde_json::Map<String, Value>) -> Vec<String> {
     })
 }
 
-fn plain_anthropic_config(models: Vec<String>, api_key: anclav_domain::ApiKey) -> ResolvedHostConfig {
+/// Parses Claude Code `~/.claude.json` (or `<CLAUDE_CONFIG_DIR>/.claude.json`)
+/// for a literal `primaryApiKey` (never copying `OAuth` account tokens).
+pub(crate) fn parse_claude_json(raw: &str) -> Vec<ResolvedHostConfig> {
+    let Ok(Value::Object(root)) = serde_json::from_str::<Value>(raw) else {
+        return Vec::new();
+    };
+    let raw_key = root.get("primaryApiKey").and_then(Value::as_str);
+    let Some(api_key) = literal_api_key(raw_key) else {
+        return Vec::new();
+    };
+    vec![plain_anthropic_config(Vec::new(), api_key, "~/.claude.json")]
+}
+
+fn plain_anthropic_config(
+    models: Vec<String>,
+    api_key: anclav_domain::ApiKey,
+    source: &str,
+) -> ResolvedHostConfig {
     ResolvedHostConfig {
         preview: DiscoveredHostConfig {
             id: "claude:anthropic".to_owned(),
-            source: "claude".to_owned(),
+            source: source.to_owned(),
             harness: "claude-code".to_owned(),
             label: "Anthropic".to_owned(),
             destination: HostConfigDestination::ProviderKey,

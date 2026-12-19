@@ -17,6 +17,7 @@ import { machinesSum, useKeptHistory } from '~/shared/kept-history'
 import { useUsage } from '~/shared/lib/use-usage'
 import { useProfileOrgPrefs } from '~/shared/profile-org'
 import { stateHint, stateTone } from '~/shared/profile-words'
+import { AnimatedHeight } from '~/shared/ui/animated-height'
 import { Button, InlineButton } from '~/shared/ui/button'
 import { Dot } from '~/shared/ui/dot'
 import { Panel } from '~/shared/ui/panel'
@@ -82,44 +83,50 @@ export function OverviewPage({ onOpen, onNew, onSwitcher, onSetupImage, imageRev
   })
 
   return (
-    <div className="flex flex-col gap-6">
-      {missingImage ? (
-        <Panel flush>
-          <div role="status" className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-xs">
-            <div className="flex min-w-0 items-center gap-2">
-              <HardDriveDownloadIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-              <span className="text-foreground">
-                {hasRemoteServer
-                  ? t('No local VM runtime installed. Remote servers work without it.')
-                  : t('No VM runtime installed yet. Finish setup or connect a remote server.')}
-              </span>
-            </div>
-            <div className="flex items-center gap-2">
-              {!hasRemoteServer ? (
-                <Button size="xs" variant="outline" onClick={() => { requestSpotlight('settings:servers'); window.location.hash = '#settings/machines' }}>
-                  {t('Connect a remote server')}
-                </Button>
-              ) : null}
-              <Button size="xs" variant={hasRemoteServer ? 'outline' : 'default'} onClick={openSetup}>
-                {hasRemoteServer ? t('Install local runtime') : t('Finish setup')}
-              </Button>
-            </div>
+    <div className="flex flex-col">
+      <AnimatedHeight>
+        {missingImage ? (
+          <div className="pb-6 animate-fade-in motion-reduce:animate-none">
+            <Panel flush>
+              <div role="status" className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-xs">
+                <div className="flex min-w-0 items-center gap-2">
+                  <HardDriveDownloadIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+                  <span className="text-foreground">
+                    {hasRemoteServer
+                      ? t('No local VM runtime installed. Remote servers work without it.')
+                      : t('No VM runtime installed yet. Finish setup or connect a remote server.')}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  {!hasRemoteServer ? (
+                    <Button size="xs" variant="outline" onClick={() => { requestSpotlight('settings:servers'); window.location.hash = '#settings/integrations' }}>
+                      {t('Connect a remote server')}
+                    </Button>
+                  ) : null}
+                  <Button size="xs" variant={hasRemoteServer ? 'outline' : 'default'} onClick={openSetup}>
+                    {hasRemoteServer ? t('Install local runtime') : t('Finish setup')}
+                  </Button>
+                </div>
+              </div>
+            </Panel>
           </div>
-        </Panel>
-      ) : null}
-      {error ? (
-        <Panel className="flex items-center gap-3 text-xs">
-          <span className="text-muted-foreground">{error.message}</span>
-          <InlineButton tone="muted" onClick={error.retry}>{t('Retry')}</InlineButton>
-        </Panel>
-      ) : null}
-      <KpiStrip profiles={profiles} disk={data?.disk ?? null} />
-      {profiles && profiles.length > 0 ? (
-        <ContinueStrip profiles={profiles} overview={data} onOpen={onOpen} onSwitcher={onSwitcher} />
-      ) : null}
-      <MachinesSection profiles={profiles} folders={folders} overview={data} addresses={addresses}
-        now={overview.now} groupBy={groupBy} sort={sortBy} onOpen={onOpen} onNew={onNew} onImport={() => setImporting(true)} />
-      <ImportProfileDialog open={importing} onOpenChange={setImporting} onImported={id => onOpen(id, 'overview')} />
+        ) : null}
+      </AnimatedHeight>
+      <div className="flex flex-col gap-6">
+        {error ? (
+          <Panel className="flex items-center gap-3 text-xs">
+            <span className="text-muted-foreground">{error.message}</span>
+            <InlineButton tone="muted" onClick={error.retry}>{t('Retry')}</InlineButton>
+          </Panel>
+        ) : null}
+        <KpiStrip profiles={profiles} disk={data?.disk ?? null} />
+        {profiles && profiles.length > 0 ? (
+          <ContinueStrip profiles={profiles} overview={data} onOpen={onOpen} onSwitcher={onSwitcher} />
+        ) : null}
+        <MachinesSection profiles={profiles} folders={folders} overview={data} addresses={addresses}
+          now={overview.now} groupBy={groupBy} sort={sortBy} onOpen={onOpen} onNew={onNew} onImport={() => setImporting(true)} />
+        <ImportProfileDialog open={importing} onOpenChange={setImporting} onImported={id => onOpen(id, 'overview')} />
+      </div>
     </div>
   )
 }

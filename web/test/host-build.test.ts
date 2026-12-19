@@ -1,14 +1,14 @@
-/* «Computer bridge» (`HostBuildSection`): plain words, the
-   Off / Safe / Unrestricted switch with its one-line hint, the confirmation
-   before Unrestricted, the «Restart the machine?» question, the `Host access: Full` badge,
-   the mode words in events and the pure helpers. The live status is in
-   `host-build-status.test.ts`. */
+/* «Computer bridge» (`HostBuildSection`): plain words, the Off / Safe /
+   Unrestricted switch with its one-line hint, the confirmation before
+   Unrestricted, the «Restart the machine?» question, `ComputerToolsSection` +
+   `ToolRunsSection`, the `Computer bridge: unrestricted` badge, the mode words
+   in events and the pure helpers. */
 import { strict as assert } from 'node:assert'
 import { describe, it } from 'node:test'
 import { useState } from 'react'
 
 import { h, renderUi, screen, userClick, waitFor } from './render.ts'
-import { DIGEST_A, sampleLast, sampleProfile, sampleStatus } from './host-build-fixtures.ts'
+import { DIGEST_A, sampleProfile, sampleTools } from './host-build-fixtures.ts'
 import { api, CoreError, type HostBuildMode } from '../src/shared/api.ts'
 import { HostBuildSection } from '../src/features/profile/HostBuildSection.tsx'
 import { ProfileHeader } from '../src/features/profile/ProfileHeader.tsx'
@@ -77,13 +77,19 @@ describe('HostBuildSection helpers', () => {
 describe('HostBuildSection switch & confirmation', () => {
   it('says why in one line, switches to Safe at once and asks before Unrestricted without naming tools', async () => {
     const origSetMode = api.setHostBuildMode
-    const origStatus = api.hostBuildStatus
+    const origTools = api.computerTools
+    const origRuns = api.toolRuns
+    const origAsks = api.toolAsks
+    const origOnAsks = api.onToolAsks
     const calls: Array<[string, HostBuildMode]> = []
     api.setHostBuildMode = (id, mode) => {
       calls.push([id, mode])
       return Promise.resolve(sampleProfile({ hostBuildMode: mode }))
     }
-    api.hostBuildStatus = () => new Promise(() => {})
+    api.computerTools = () => new Promise(() => {})
+    api.toolRuns = () => new Promise(() => {})
+    api.toolAsks = () => Promise.resolve([])
+    api.onToolAsks = () => () => {}
     try {
       function Harness() {
         const [profile, setProfile] = useState(() => sampleProfile({ hostBuildMode: 'off' }))
@@ -91,21 +97,22 @@ describe('HostBuildSection switch & confirmation', () => {
       }
       const view = renderUi(h(Harness))
       assert.ok(screen.getByText('Computer bridge'))
-      assert.ok(screen.getByText('An agent in the machine can run programs of this computer that Linux does not have'))
+      assert.ok(screen.getByText(/can use the tools of this computer you enable below/))
       assert.ok(screen.getByText('The machine runs nothing on this computer'))
-      assert.equal(screen.queryByText('Last build'), null, 'Off shows no live status')
-      assert.doesNotMatch(view.container.textContent ?? '', /Xcode|host-build|cargo|xcodebuild/)
+      assert.equal(screen.queryByText('Computer tools'), null, 'Off shows no tools')
+      assert.doesNotMatch(view.container.textContent ?? '', /Xcode|host-build|cargo|xcodebuild|\bMac\b/)
 
       await userClick(screen.getByRole('button', { name: 'Safe' }))
       await waitFor(() => assert.deepEqual(calls, [['work', 'restricted']]))
       await waitFor(() => assert.equal(screen.getByRole('button', { name: 'Safe' }).getAttribute('aria-pressed'), 'true'))
       await waitFor(() => assert.ok(screen.getByText('Offline, sees only a copy of the project')))
+      assert.ok(screen.getByText('Works for projects that sync with this computer'))
 
       await userClick(screen.getByRole('button', { name: 'Unrestricted' }))
       await waitFor(() => assert.ok(screen.getByText('Turn on Unrestricted mode?')))
-      assert.ok(screen.getByText(/run any program on this computer as you/))
+      assert.ok(screen.getByText(/the tools you enable run as you/))
       assert.ok(screen.getByText(/outside this profile’s exit/))
-      assert.ok(screen.getByText(/a program can keep itself running/))
+      assert.ok(screen.getByText(/Every run still asks you/))
       assert.doesNotMatch(document.body.textContent ?? '', /Xcode|xcodebuild|cargo|swift|codesign|npm|pnpm/)
       assert.equal(calls.length, 1)
 
@@ -120,33 +127,43 @@ describe('HostBuildSection switch & confirmation', () => {
       await waitFor(() => assert.ok(screen.getByText('As you, with your files and internet')))
     } finally {
       api.setHostBuildMode = origSetMode
-      api.hostBuildStatus = origStatus
+      api.computerTools = origTools
+      api.toolRuns = origRuns
+      api.toolAsks = origAsks
+      api.onToolAsks = origOnAsks
     }
   })
 
   it('a mode the running machine takes live changes at once, with no dialog and no note', async () => {
     const origSetMode = api.setHostBuildMode
-    const origStatus = api.hostBuildStatus
-    const origLast = api.hostBuildLast
+    const origTools = api.computerTools
+    const origRuns = api.toolRuns
+    const origAsks = api.toolAsks
+    const origOnAsks = api.onToolAsks
     api.setHostBuildMode = (_id, mode) => Promise.resolve(sampleProfile({ hostBuildMode: mode, state: 'running' }))
-    api.hostBuildStatus = () => Promise.resolve(sampleStatus('full', [], sampleLast('succeeded')))
-    api.hostBuildLast = () => Promise.resolve(null)
+    api.computerTools = () => Promise.resolve(sampleTools())
+    api.toolRuns = () => Promise.resolve([])
+    api.toolAsks = () => Promise.resolve([])
+    api.onToolAsks = () => () => {}
     try {
       function Harness() {
         const [profile, setProfile] = useState(() => sampleProfile({ hostBuildMode: 'full', state: 'running', projects: 1 }))
         return h(HostBuildSection, { profile, onChange: setProfile })
       }
       renderUi(h(Harness))
-      await waitFor(() => assert.ok(screen.getByText('Last build')))
+      await waitFor(() => assert.ok(screen.getByText('Computer tools')))
+      await waitFor(() => assert.ok(screen.getByText('Runs')))
       await userClick(screen.getByRole('button', { name: 'Off' }))
       await waitFor(() => assert.equal(screen.getByRole('button', { name: 'Off' }).getAttribute('aria-pressed'), 'true'))
       assert.equal(screen.queryByText('Restart the machine?'), null)
-      assert.equal(screen.queryByText('Builds for Mac stop now and start again with this setting when the machine restarts.'), null)
-      assert.equal(screen.queryByText('Last build'), null)
+      assert.equal(screen.queryByText('Computer tools'), null)
+      assert.equal(screen.queryByText('Runs'), null)
     } finally {
       api.setHostBuildMode = origSetMode
-      api.hostBuildStatus = origStatus
-      api.hostBuildLast = origLast
+      api.computerTools = origTools
+      api.toolRuns = origRuns
+      api.toolAsks = origAsks
+      api.onToolAsks = origOnAsks
     }
   })
 })
@@ -154,8 +171,10 @@ describe('HostBuildSection switch & confirmation', () => {
 describe('HostBuildSection on a machine that takes the mode only when it starts again', () => {
   it('asks before restarting it; «Cancel» keeps the old mode and «Restart» saves it with a restart', async () => {
     const origSetMode = api.setHostBuildMode
-    const origStatus = api.hostBuildStatus
-    const origLast = api.hostBuildLast
+    const origTools = api.computerTools
+    const origRuns = api.toolRuns
+    const origAsks = api.toolAsks
+    const origOnAsks = api.onToolAsks
     const calls: Array<[HostBuildMode, boolean]> = []
     api.setHostBuildMode = (_id, mode, restart) => {
       calls.push([mode, restart === true])
@@ -164,8 +183,10 @@ describe('HostBuildSection on a machine that takes the mode only when it starts 
       }
       return Promise.resolve(sampleProfile({ hostBuildMode: mode, state: 'running' }))
     }
-    api.hostBuildStatus = () => Promise.resolve(sampleStatus('full', [], sampleLast('succeeded')))
-    api.hostBuildLast = () => Promise.resolve(null)
+    api.computerTools = () => Promise.resolve(sampleTools())
+    api.toolRuns = () => Promise.resolve([])
+    api.toolAsks = () => Promise.resolve([])
+    api.onToolAsks = () => () => {}
     try {
       function Harness() {
         const [profile, setProfile] = useState(() => sampleProfile({ hostBuildMode: 'full', state: 'running', projects: 1 }))
@@ -188,20 +209,39 @@ describe('HostBuildSection on a machine that takes the mode only when it starts 
       assert.deepEqual(calls, [['off', false], ['off', false], ['off', true]])
     } finally {
       api.setHostBuildMode = origSetMode
-      api.hostBuildStatus = origStatus
-      api.hostBuildLast = origLast
+      api.computerTools = origTools
+      api.toolRuns = origRuns
+      api.toolAsks = origAsks
+      api.onToolAsks = origOnAsks
     }
   })
 })
 
 describe('ProfileHeader Host: Full badge', () => {
-  it('shows Host: Full badge only when local profile is in Full mode', () => {
+  it('shows Host: Full badge in Full mode for local, KVM server, and Direct VPS profiles, and hides it in Safe/Off', () => {
     const noop = () => {}
-    const props = { onChange: noop, onTerminal: noop, onBrowser: noop, onNetwork: noop, onDeleted: noop }
-    const { rerender } = renderUi(h(ProfileHeader, { profile: sampleProfile({ hostBuildMode: 'restricted' }), ...props }))
-    assert.equal(screen.queryByText('Computer bridge: unrestricted'), null)
-    rerender(h(ProfileHeader, { profile: sampleProfile({ hostBuildMode: 'full' }), ...props }))
-    assert.ok(screen.getByText('Computer bridge: unrestricted'))
+    const props = { onChange: noop, onNetwork: noop }
+    const variants = [
+      { label: 'local', base: { location: 'local' as const, runtimeMode: 'micro_vm' as const } },
+      { label: 'remote KVM', base: { location: 'server' as const, runtimeMode: 'micro_vm' as const, serverName: 'kvm-eu' } },
+      { label: 'Direct VPS', base: { location: 'server' as const, runtimeMode: 'direct_host' as const, serverName: 'vps-eu' } },
+    ]
+    for (const { label, base } of variants) {
+      const { rerender, unmount } = renderUi(h(ProfileHeader, {
+        profile: sampleProfile({ ...base, hostBuildMode: 'off' }),
+        ...props,
+      }))
+      assert.equal(screen.queryByText('Computer bridge: unrestricted'), null, `${label} off hides badge`)
+      rerender(h(ProfileHeader, { profile: sampleProfile({ ...base, hostBuildMode: 'restricted' }), ...props }))
+      assert.equal(screen.queryByText('Computer bridge: unrestricted'), null, `${label} restricted hides badge`)
+      rerender(h(ProfileHeader, { profile: sampleProfile({ ...base, hostBuildMode: 'full' }), ...props }))
+      assert.ok(screen.getByText('Computer bridge: unrestricted'), `${label} full shows badge`)
+      rerender(h(ProfileHeader, { profile: sampleProfile({ ...base, hostBuildMode: 'full' }), alertsOnly: true, ...props }))
+      assert.ok(screen.getByText('Computer bridge: unrestricted'), `${label} full shows badge in alertsOnly mode`)
+      rerender(h(ProfileHeader, { profile: sampleProfile({ ...base, hostBuildMode: 'restricted' }), alertsOnly: true, ...props }))
+      assert.equal(screen.queryByText('Computer bridge: unrestricted'), null, `${label} restricted hides badge in alertsOnly mode`)
+      unmount()
+    }
   })
 
   it('formats host_build_changed audit events with the mode words and warning tone for Unrestricted', () => {

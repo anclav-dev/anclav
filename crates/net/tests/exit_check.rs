@@ -76,6 +76,7 @@ fn a_proxy_down_at_start_is_up_again_once_checked() {
         dns: Ipv4Addr::new(10, 0, 2, 3),
         log: log.path().join("net.log"),
         log_keep_days: 7,
+        log_rotate_bytes: anclav_net::ROTATE_AT,
         blocked: vec![],
         local: anclav_net::LocalRoutes::default(),
         echo: None,

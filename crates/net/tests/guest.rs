@@ -122,6 +122,7 @@ fn a_log_that_cannot_be_written_stops_the_setup() {
         dns: Ipv4Addr::new(10, 0, 2, 3),
         log: "/nonexistent-dir/net.log".into(),
         log_keep_days: 7,
+        log_rotate_bytes: anclav_net::ROTATE_AT,
         blocked: Vec::new(),
         local: anclav_net::LocalRoutes::default(),
         echo: None,

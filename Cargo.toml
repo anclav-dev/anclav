@@ -4,7 +4,7 @@ members = ["crates/*", "apps/desktop", "xtask"]
 default-members = ["crates/*"]
 
 [workspace.package]
-version = "0.3.8"
+version = "0.3.9"
 edition = "2024"
 rust-version = "1.91"
 license = "AGPL-3.0-only"
@@ -23,10 +23,12 @@ anclav-ssh = { path = "crates/ssh" }
 anclav-remote = { path = "crates/remote" }
 anclav-sync = { path = "crates/sync" }
 anclav-host-build = { path = "crates/host-build" }
+anclav-host-bridge = { path = "crates/host-bridge" }
 anclav-host-program = { path = "crates/host-program" }
 anclav-reach = { path = "crates/reach" }
 anclav-release = { path = "crates/release" }
 anclav-proc-detail = { path = "crates/proc-detail" }
+anclav-accounts = { path = "crates/accounts" }
 
 anyhow = "1"
 # Pure-Rust Argon2id KDF for password-encrypted `.anclav` profile bundles.
@@ -44,6 +46,8 @@ percent-encoding = "=2.3.2"
 semver = "=1.0.28"
 # The Public Suffix List, compiled in (pinned: a new list ships almost daily).
 psl = "=2.1.262"
+# Official Model Context Protocol SDK for `anclav mcp` and guest computer tools (ADR 0038).
+rmcp = { version = "=3.15.0", default-features = false }
 rand = "0.9"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

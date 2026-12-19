@@ -40,6 +40,7 @@ fn parse_png_chunk_types(bytes: &[u8]) -> Vec<[u8; 4]> {
 }
 
 fn expect_stripped(filename: &str, input: &[u8], expected: StripKind) -> Vec<u8> {
+    crate::fixtures_out::save(&format!("strip-{}-{filename}", input.len()), input);
     let outcome = strip_file_metadata(filename, input);
     let stripped = match outcome {
         StripOutcome::Stripped { bytes, removed } => {

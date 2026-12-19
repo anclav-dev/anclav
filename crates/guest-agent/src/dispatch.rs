@@ -12,8 +12,12 @@ use vsock::VsockStream;
 
 use crate::activity::Activity;
 use crate::as_user::AsUser;
+use crate::mcp_wiring::HarnessWiringState;
 use crate::work::{Deadline, Lane};
-use crate::{browser, browser_addons, browser_data, endpoints, harness, harness_stage, reclaim, session_env};
+use crate::{
+    browser, browser_addons, browser_data, endpoints, harness, harness_stage, mcp_wiring, reclaim,
+    session_env,
+};
 
 /// Cookies go out or in within this: one small database.
 const COOKIES_LIMIT: Duration = Duration::from_secs(60);
@@ -25,13 +29,46 @@ const CLEAR_LIMIT: Duration = Duration::from_secs(4 * 60 + 30);
 /// downloads end on a stalled transfer, and at this limit on a slow one.
 const HARNESS_LIMIT: Duration = Duration::from_secs(29 * 60);
 
-/// The harnesses' files for the endpoints (and Codex telemetry opt-out when active).
-/// One that cannot be written leaves the harnesses without them, not the machine
-/// without its sessions: logged.
-pub(super) fn write_endpoints(list: &[anclav_domain::Endpoint], codex_no_telemetry: bool) {
-    if let Err(e) = endpoints::apply(list, codex_no_telemetry) {
-        eprintln!("guest-agent: the harnesses' endpoints: {e:#}");
-    }
+/// Re-applies the stored endpoints (and Codex telemetry opt-out when active)
+/// followed by computer-tools MCP wiring while holding the shared wiring lock.
+pub(super) fn write_endpoints(wiring: &Arc<Mutex<HarnessWiringState>>, codex_no_telemetry: bool, user: &str) {
+    let state = wiring.lock().unwrap_or_else(PoisonError::into_inner);
+    state.reapply_with(
+        |list| {
+            if let Err(e) = endpoints::apply(list, codex_no_telemetry) {
+                eprintln!("guest-agent: the harnesses' endpoints: {e:#}");
+            }
+        },
+        |en| {
+            if let Err(e) = mcp_wiring::sync_for_user(user, en) {
+                eprintln!("guest-agent: computer tools MCP wiring after endpoints: {e:#}");
+            }
+        },
+    );
+}
+
+/// Replaces the stored endpoints and re-applies harness files + MCP wiring
+/// atomically under the shared wiring lock.
+pub(super) fn set_endpoints(
+    wiring: &Arc<Mutex<HarnessWiringState>>,
+    endpoints: Vec<anclav_domain::Endpoint>,
+    codex_no_telemetry: bool,
+    user: &str,
+) {
+    let mut state = wiring.lock().unwrap_or_else(PoisonError::into_inner);
+    state.set_endpoints_with(
+        endpoints,
+        |list| {
+            if let Err(e) = endpoints::apply(list, codex_no_telemetry) {
+                eprintln!("guest-agent: the harnesses' endpoints: {e:#}");
+            }
+        },
+        |en| {
+            if let Err(e) = mcp_wiring::sync_for_user(user, en) {
+                eprintln!("guest-agent: computer tools MCP wiring after endpoints: {e:#}");
+            }
+        },
+    );
 }
 
 /// Runs `work` on `lane` and sends its outcome as `request`'s answer; one that
@@ -176,7 +213,7 @@ pub(super) fn push_harness_stage(
     activity: &Arc<Activity>,
     user: &str,
     ask: HarnessStageAsk,
-    endpoints_state: &Arc<Mutex<Vec<anclav_domain::Endpoint>>>,
+    wiring: &Arc<Mutex<HarnessWiringState>>,
     codex_no_telemetry: bool,
 ) {
     if let HarnessStageAsk::Cancel { transfer } = ask {
@@ -189,7 +226,7 @@ pub(super) fn push_harness_stage(
     }
     let stages = Arc::clone(stages);
     let writer = Arc::clone(writer);
-    let endpoints_state = Arc::clone(endpoints_state);
+    let wiring = Arc::clone(wiring);
     let working = activity.work();
     let user = user.to_owned();
     let what = stage_work(&ask);
@@ -228,11 +265,7 @@ pub(super) fn push_harness_stage(
                         send_progress(pkg_id.clone(), step);
                     })?;
                     session_env::apply(&environment)?;
-                    let current = endpoints_state
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .clone();
-                    write_endpoints(&current, codex_no_telemetry);
+                    write_endpoints(&wiring, codex_no_telemetry, &user);
                     if let Err(e) = crate::workspace_trust::trust_existing_for_user(&user) {
                         eprintln!("guest-agent: workspace trust after install: {e:#}");
                     }
@@ -258,11 +291,11 @@ pub(super) fn push_harness_install(
     user: &str,
     packages: Vec<anclav_domain::Install>,
     environment: Vec<anclav_domain::EnvVar>,
-    endpoints_state: &Arc<Mutex<Vec<anclav_domain::Endpoint>>>,
+    wiring: &Arc<Mutex<HarnessWiringState>>,
     codex_no_telemetry: bool,
 ) {
     let to_host = Arc::clone(writer);
-    let endpoints_state = Arc::clone(endpoints_state);
+    let wiring = Arc::clone(wiring);
     let user = user.to_owned();
     answer(lane, "install", writer, request, activity, move |deadline| {
         let bytes = harness::install(&packages, deadline, &|package, step| {
@@ -274,11 +307,7 @@ pub(super) fn push_harness_install(
             let _ = send(&mut *w, &GuestMessage::Progress { request, progress });
         })?;
         session_env::apply(&environment)?;
-        let current = endpoints_state
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone();
-        write_endpoints(&current, codex_no_telemetry);
+        write_endpoints(&wiring, codex_no_telemetry, &user);
         if let Err(e) = crate::workspace_trust::trust_existing_for_user(&user) {
             eprintln!("guest-agent: workspace trust after install: {e:#}");
         }

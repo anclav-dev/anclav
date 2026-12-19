@@ -1,6 +1,6 @@
 [package]
 name = "anclav-host-build"
-description = "Sandboxed macOS host build bridge engine (ADR 0030): Script-Gated trust policy, Seatbelt SBPL generator, APFS CoW project snapshots, log privacy redaction, and offline LocalSandboxedMac runner."
+description = "The computer's tools run for a machine in a cage (ADR 0030, ADR 0037): discovery, Script-Gated trust policy, Seatbelt SBPL generator, bubblewrap and Landlock on Linux, project snapshots, log privacy redaction, and offline runners."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -18,8 +18,20 @@ sha2 = "=0.10.9"
 thiserror.workspace = true
 toml = { version = "=0.8.2", default-features = false, features = ["parse"] }
 
+# The Linux cage's second layer (ADR 0037): a process restricts its own file
+# access through the safe API of the Landlock project's own crate.
+[target.'cfg(target_os = "linux")'.dependencies]
+landlock = "=0.4.8"
+
 [dev-dependencies]
+serde_json.workspace = true
 tempfile.workspace = true
+
+# Its own program is the cage's Landlock helper (as the VMM is in the app), so
+# it decides from its arguments what it is and runs without the test harness.
+[[test]]
+name = "sandbox_linux_landlock"
+harness = false
 
 [lints]
 workspace = true

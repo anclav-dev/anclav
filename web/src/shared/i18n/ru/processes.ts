@@ -3,7 +3,6 @@ export const ruProcesses: Record<string, string> = {
   'Processes': 'Процессы',
   'Processor': 'Процессор',
   '{n} %': '{n} %',
-  'of {n} core|of {n} cores': 'из {n} ядра|из {n} ядер|из {n} ядер',
   'of {total}': 'из {total}',
   'Search processes': 'Поиск процессов',
   'Loading processes': 'Загружаю процессы',
@@ -83,4 +82,10 @@ export const ruProcesses: Record<string, string> = {
   'The server\'s kernel is too old to count network use per process.': 'Ядро сервера слишком старое для подсчёта сети по процессам.',
   'Move left': 'Сдвинуть влево',
   'Move right': 'Сдвинуть вправо',
+
+  // Quit confirmation dialog.
+  'Quit anclav?': 'Выйти из anclav?',
+  '{n} local machine is running. Leaving anclav keeps it running in the background, or you can stop it now. Open terminals and browser views will close.|{n} local machines are running. Leaving anclav keeps them running in the background, or you can stop them now. Open terminals and browser views will close.': 'Работает {n} локальная машина. Если выйти из anclav, она продолжит работать в фоне — или вы можете остановить её сейчас. Открытые терминалы и окна браузера закроются.|Работают {n} локальные машины. Если выйти из anclav, они продолжат работать в фоне — или вы можете остановить их сейчас. Открытые терминалы и окна браузера закроются.|Работает {n} локальных машин. Если выйти из anclav, они продолжат работать в фоне — или вы можете остановить их сейчас. Открытые терминалы и окна браузера закроются.',
+  'Open terminals and browser views will close. Remote machines stay running on their servers.': 'Открытые терминалы и окна браузера закроются. Удалённые машины продолжат работать на своих серверах.',
+  'Open terminals and browser views will close.': 'Открытые терминалы и окна браузера закроются.',
 }

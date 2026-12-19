@@ -112,8 +112,8 @@ export const zhServers: Record<string, string> = {
     '不支持自定义 CPU 标识（需要 arm64 Linux 6.15+）。',
   '«{name}» has a newer server part ({installed}) than this app ({app}): update anclav.':
     '「{name}」上的服务器组件 ({installed}) 比此应用 ({app}) 更新：请更新 anclav。',
-  '«{name}» has the server part {installed}, this app carries {app}: update the server part in Settings → Servers, then start the machine.':
-    '「{name}」上的服务器组件为 {installed}，此应用携带的是 {app}：请在“设置 → 服务器”中更新服务器组件，然后启动机器。',
+  '«{name}» has the server part {installed}, this app carries {app}: update the server part in Settings → Integrations → Remote servers, then start the machine.':
+    '「{name}」上的服务器组件为 {installed}，此应用携带的是 {app}：请在“设置 → 集成 → 远程服务器”中更新服务器组件，然后启动机器。',
   '«{name}» does not support custom CPU identity (requires arm64 Linux 6.15+).':
     '“{name}”不支持自定义 CPU 标识（需要 arm64 Linux 6.15+）。',
   'Install server part': '安装服务端组件',
@@ -126,7 +126,6 @@ export const zhServers: Record<string, string> = {
     '尚未安装 VM 运行时。请完成设置或直接连接远程服务器。',
   'Direct VPS': 'Direct VPS',
   'Direct VPS · 1 profile': 'Direct VPS · 1 个配置',
-  'Server': '服务器',
   '1 profile per VPS': '每台 VPS 限 1 个配置',
   'Server hardware': '服务器硬件',
   'Uses VPS CPU, RAM, and disk directly. MicroVM resource sizing and microVM disk encryption require KVM.':
@@ -301,4 +300,32 @@ export const zhServers: Record<string, string> = {
     '请先确认这是你的服务器：尚未向它发送任何内容。',
   '«{name}» did not accept this key.':
     '“{name}” 未接受此密钥。',
+
+  // Remote server updates and profile badges.
+  'This server has a newer server part ({installed}) than this app ({app}): update anclav.': '此服务器上的服务器组件 ({installed}) 比此应用 ({app}) 更新：请更新 anclav。',
+  'This server has the server part {installed}, this app carries {app}: update the server part in Settings → Integrations → Remote servers, then start the machine.': '此服务器上的服务器组件为 {installed}，此应用携带的是 {app}：请在“设置 → 集成 → 远程服务器”中更新服务器组件，然后启动机器。',
+  'Remote server': '远程服务器',
+  'Remote profile': '远程配置',
+  'Disk space used on the server hosting this profile': '托管此配置的服务器已用磁盘空间',
+  'Direct VPS · check server to read disk': 'Direct VPS · 检查服务器以读取磁盘',
+  'Update server': '更新服务器',
+  'Open servers': '打开服务器',
+  'Updating…': '正在更新…',
+  'Check every server for a newer server part': '检查每台服务器是否有新版服务端组件',
+  'Server part {v} is available.': '服务端组件 {v} 可用。',
+  'Server part updated.': '服务端组件已更新。',
+  'Server part updated. Restarting machine…': '服务端组件已更新。正在重启机器…',
+  'Update server part and restart machine?': '更新服务端组件并重启机器？',
+  'Update & restart': '更新并重启',
+  'This updates the server part to {version} and restarts {name} automatically right after.': '这会将服务端组件更新到 {version}，并在完成后自动重启 {name}。',
+  'The running terminal and active task will stop.': '正在运行的终端和活动任务将会停止。',
+  'The running terminal will stop.': '正在运行的终端将会停止。',
+  'The active task will stop.': '活动任务将会停止。',
+  'Server part update available ({version})': '服务端组件有可用更新 ({version})',
+  'Installed: {installed}. Update before restarting this machine.': '已安装：{installed}。请在重启此虚拟机前更新。',
+  'Update the server part to match this version of anclav.': '请更新服务端组件以匹配当前版本的 anclav。',
+  'Could not reach any server to check for updates.': '无法连接任何服务器以检查更新。',
+  'Checked reachable servers: all up to date ({n} unreachable).': '已检查可连接的服务器：全部为最新（{n} 台无法连接）。',
+  'All servers are up to date.': '所有服务器均已是最新版本。',
+  '{n} server update available.|{n} server updates available.': '有 {n} 个服务器更新可用。',
 }

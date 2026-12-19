@@ -15,6 +15,7 @@ import { removeStored, STORAGE_KEYS } from '../src/shared/storage.ts'
 
 const saved = {
   appSettings: api.appSettings,
+  setToolAskAlert: api.setToolAskAlert,
   listServers: api.listServers,
   discoverSshServers: api.discoverSshServers,
   nativeHostStatus: api.nativeHostStatus,
@@ -34,6 +35,7 @@ afterEach(() => {
 function sampleSettings(): AppSettings {
   return {
     menuBarIcon: true,
+    toolAskAlert: 'notify',
     idle: { minutes: 30, memoryMib: 0 },
     updateHarnesses: false,
     image: { version: '1.0.0', built: '2026-12-01', sizeMib: 512, kernel: '6.12' },
@@ -64,6 +66,29 @@ describe('SettingsPage General error state', () => {
     await userClick(screen.getByRole('button', { name: 'Retry' }))
     const toggle = await screen.findByRole('switch', { name: 'Show the icon in the menu bar' })
     assert.ok(toggle)
+  })
+
+  it('persists Tool requests alert mode changes in Settings → General', async () => {
+    window.location.hash = '#settings/general'
+    const calls: string[] = []
+    api.appSettings = async () => sampleSettings()
+    api.setToolAskAlert = async alert => {
+      calls.push(alert)
+      return { ...sampleSettings(), toolAskAlert: alert }
+    }
+
+    const { container } = renderUi(h(SettingsPage))
+    await waitFor(() => assert.equal(
+      container.querySelector('[data-tool-ask-status]')?.textContent,
+      'Shows a system notification and a badge on the menu bar icon.',
+    ))
+
+    await userClick(screen.getByRole('button', { name: 'Bring to front' }))
+    await waitFor(() => assert.deepEqual(calls, ['focus']))
+    await waitFor(() => assert.equal(
+      container.querySelector('[data-tool-ask-status]')?.textContent,
+      'Brings the anclav window to the front right away.',
+    ))
   })
 })
 

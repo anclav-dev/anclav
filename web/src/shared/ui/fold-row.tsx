@@ -13,7 +13,7 @@ import { Collapsible, CollapsiblePanel } from '~/shared/ui/collapsible'
 import { Dot, type DotTone } from '~/shared/ui/dot'
 import { SettingsRow } from '~/shared/ui/settings/settings-layout'
 
-export function FoldRow({ icon, tone, toneHint, title, badge, summary, meta, actions, open, onOpenChange, label, children }: {
+export function FoldRow({ icon, tone, toneHint, title, badge, summary, meta, actions, open, onOpenChange, label, flushTop = false, flushBottom = false, children }: {
   /** 16 px, plain colour (a provider's mark keeps its own). */
   icon: ReactNode
   tone: DotTone
@@ -30,11 +30,19 @@ export function FoldRow({ icon, tone, toneHint, title, badge, summary, meta, act
   onOpenChange: (open: boolean) => void
   /** The chevron button's name for a screen reader, when the title is not enough or not a string. */
   label?: string
+  /** Omit top corner rounding when rows sit below another bar inside the card. */
+  flushTop?: boolean
+  /** Omit bottom corner rounding when rows sit above a footer/pagination bar. */
+  flushBottom?: boolean
   children: ReactNode
 }) {
   const ariaLabel = label ?? (typeof title === 'string' ? title : undefined)
   return (
-    <Collapsible open={open} onOpenChange={onOpenChange} className="overflow-clip first:rounded-t-2xl last:rounded-b-2xl">
+    <Collapsible
+      open={open}
+      onOpenChange={onOpenChange}
+      className={cn('overflow-clip', !flushTop && 'first:rounded-t-2xl', !flushBottom && 'last:rounded-b-2xl')}
+    >
       <SettingsRow
         title={title}
         inheritance={badge}

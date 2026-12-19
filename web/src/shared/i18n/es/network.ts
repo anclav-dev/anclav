@@ -123,7 +123,7 @@ export const esNetwork: Record<string, string> = {
   'No WireGuard configuration selected yet.': 'Aún no se ha seleccionado ninguna configuración de WireGuard.',
   'Opens a local SOCKS5 tunnel over ssh -N -D using this server.': 'Abre un túnel SOCKS5 local mediante ssh -N -D usando este servidor.',
   'Loading servers…': 'Cargando servidores…',
-  'Add a server in Settings → Servers first.': 'Añade primero un servidor en Ajustes → Servidores.',
+  'Add a server in Settings → Integrations → Remote servers first.': 'Añade primero un servidor en Ajustes → Integraciones → Servidores remotos.',
   'Local Tor SOCKS5 port': 'Puerto SOCKS5 local de Tor',
   'Port must be between 1 and 65535.': 'El puerto debe estar entre 1 y 65535.',
   'Tor adds latency and some proxy providers block Tor exit nodes.': 'Tor añade latencia y algunos proveedores de proxy bloquean los nodos de salida de Tor.',
@@ -343,4 +343,7 @@ export const esNetwork: Record<string, string> = {
   'Local proxies cannot be auto-detected here. {action}': 'Los proxies locales no se pueden detectar automáticamente aquí. {action}',
   '{reason}. {action}': '{reason}. {action}',
   'Add proxy': 'Añadir proxy',
+
+  // Proxy library pagination.
+  'Proxy pages': 'Páginas de proxies',
 }

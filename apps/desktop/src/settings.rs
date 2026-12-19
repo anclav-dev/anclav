@@ -19,8 +19,6 @@ use crate::profile_rows::Scope;
 
 const BYTES_PER_MIB: f64 = 1024.0 * 1024.0;
 const SECONDS_PER_DAY: u64 = 24 * 60 * 60;
-/// What the network's log rotation keeps per file (`anclav_net` `ROTATE_AT`).
-const LOG_FILE_MIB: u32 = 5;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -69,6 +67,10 @@ pub struct AboutView {
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "independent user settings flags serialized to the UI"
+)]
 pub struct AppSettingsView {
     pub image: Option<ImageView>,
     /// Active Camoufox version: installed local override if present, else the
@@ -81,6 +83,14 @@ pub struct AppSettingsView {
     pub update_harnesses: bool,
     /// The app's icon in the menu bar.
     pub menu_bar_icon: bool,
+    /// Whether the OS is configured to launch `anclav` on login.
+    pub launch_at_login: bool,
+    /// Automatically download newer local guest images when available.
+    pub auto_update_images: bool,
+    /// Automatically install newer server parts on ready remote servers.
+    pub auto_update_server_parts: bool,
+    /// How `anclav` alerts when an agent requests a computer tool.
+    pub tool_ask_alert: anclav_store_fs::ToolAskAlert,
     pub ssh: SshView,
     pub mcp_enabled: bool,
     pub mcp_cli_path: String,
@@ -129,6 +139,10 @@ pub fn view(core: &Core) -> CommandResult<AppSettingsView> {
         idle: crate::idle_settings::idle_view(&s.idle),
         update_harnesses: s.update_harnesses,
         menu_bar_icon: s.menu_bar_icon,
+        launch_at_login: crate::autostart::is_enabled(),
+        auto_update_images: s.auto_update_images,
+        auto_update_server_parts: s.auto_update_server_parts,
+        tool_ask_alert: s.tool_ask_alert,
         ssh: SshView {
             write_config: s.ssh_config && ssh_include.installed().unwrap_or(false),
             config_path: shown,
@@ -146,7 +160,7 @@ pub fn view(core: &Core) -> CommandResult<AppSettingsView> {
         privacy: PrivacyView {
             keep_days: s.connection_log_days,
             used_mib,
-            file_mib: LOG_FILE_MIB,
+            file_mib: anclav_store_fs::normalize_log_file_mib(s.connection_log_file_mib),
             strip_upload_metadata: s.strip_upload_metadata,
         },
         about: AboutView {
@@ -213,6 +227,23 @@ pub async fn set_log_days(app: AppHandle, days: u32) -> CommandResult<AppSetting
 }
 
 #[tauri::command]
+pub async fn set_log_file_mib(app: AppHandle, file_mib: u32) -> CommandResult<AppSettingsView> {
+    if !(anclav_store_fs::MIN_LOG_FILE_MIB..=anclav_store_fs::MAX_LOG_FILE_MIB).contains(&file_mib) {
+        return Err(CommandError::failed(format!(
+            "log size limit must be between {} and {} MiB per file",
+            anclav_store_fs::MIN_LOG_FILE_MIB,
+            anclav_store_fs::MAX_LOG_FILE_MIB
+        )));
+    }
+    off_main::run(app, move |_, shared| {
+        let core = &shared.core;
+        core.settings.update(|s| s.connection_log_file_mib = file_mib)?;
+        view(core)
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn clear_logs(app: AppHandle) -> CommandResult<AppSettingsView> {
     off_main::run(app, |_, shared| {
         shared.core.logs.clear()?;
@@ -245,6 +276,19 @@ pub async fn set_mcp_enabled(app: AppHandle, on: bool) -> CommandResult<AppSetti
     off_main::run(app, move |_, shared| {
         let core = &shared.core;
         core.settings.update(|s| s.mcp_enabled = on)?;
+        view(core)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn set_tool_ask_alert(
+    app: AppHandle,
+    alert: anclav_store_fs::ToolAskAlert,
+) -> CommandResult<AppSettingsView> {
+    off_main::run(app, move |_, shared| {
+        let core = &shared.core;
+        core.settings.update(|s| s.tool_ask_alert = alert)?;
         view(core)
     })
     .await
@@ -284,6 +328,7 @@ pub async fn import_image(app: AppHandle) -> CommandResult<Option<AppSettingsVie
     };
     off_main::run(app, move |app, shared| {
         shared.core.images.import(&dir)?;
+        crate::telemetry::note_milestone(&shared.core, "image_ready");
         crate::old_images::tidy(&shared.core);
         prune_stale_browser_override(&shared.core);
         // Running machines now boot from an older image than the current one:

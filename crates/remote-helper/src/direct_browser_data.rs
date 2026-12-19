@@ -133,21 +133,19 @@ pub(crate) fn import_cookies(profile_dir: &Path, cookies: &[Cookie]) -> Result<D
 }
 
 /// Clears selected browser data while the browser is closed.
-pub(crate) fn clear_data(profile_dir: &Path, kinds: &[ClearKind]) -> DataAnswer {
+pub(crate) fn clear_data(profile_dir: &Path, kinds: &[ClearKind]) -> Result<DataAnswer, DataRefusal> {
     for &kind in kinds {
         match kind {
             ClearKind::Cookies => {
                 let db = profile_dir.join("cookies.sqlite");
-                if db.exists() && run_sqlite(&db, "DELETE FROM moz_cookies;", false).is_err() {
-                    for f in ["cookies.sqlite", "cookies.sqlite-wal", "cookies.sqlite-shm"] {
-                        let _ = fs::remove_file(profile_dir.join(f));
-                    }
+                if db.exists() {
+                    run_sqlite(&db, "DELETE FROM moz_cookies;", false).map_err(|()| DataRefusal::Failed)?;
                 }
             }
             ClearKind::History => {
                 let db = profile_dir.join("places.sqlite");
                 if db.exists() {
-                    let _ = run_sqlite(&db, HISTORY_SQL, false);
+                    run_sqlite(&db, HISTORY_SQL, false).map_err(|()| DataRefusal::Failed)?;
                 }
                 remove_paths(
                     profile_dir,
@@ -184,7 +182,7 @@ pub(crate) fn clear_data(profile_dir: &Path, kinds: &[ClearKind]) -> DataAnswer 
             }
         }
     }
-    DataAnswer::Cleared
+    Ok(DataAnswer::Cleared)
 }
 
 fn remove_paths(profile_dir: &Path, entries: &[&str]) {
@@ -299,10 +297,20 @@ mod tests {
         assert_eq!(exported, DataAnswer::Cookies { cookies: vec![c] });
 
         // Clearing cookies empties the table cleanly.
-        assert_eq!(clear_data(&profile, &[ClearKind::Cookies]), DataAnswer::Cleared);
+        assert_eq!(
+            clear_data(&profile, &[ClearKind::Cookies]).unwrap(),
+            DataAnswer::Cleared
+        );
         assert_eq!(
             export_cookies(&profile, &run).unwrap(),
             DataAnswer::Cookies { cookies: Vec::new() }
+        );
+
+        // Corrupt places.sqlite propagates sqlite3 failure instead of silently succeeding.
+        fs::write(profile.join("places.sqlite"), b"not a sqlite db").unwrap();
+        assert_eq!(
+            clear_data(&profile, &[ClearKind::History]),
+            Err(DataRefusal::Failed)
         );
     }
 }

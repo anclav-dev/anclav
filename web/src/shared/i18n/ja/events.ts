@@ -52,4 +52,6 @@ export const jaEvents: Record<string, string> = {
   'Privacy check: nothing of this computer shows': 'プライバシーチェック：このコンピュータの情報は露出していません',
   'Privacy check: {n} thing of this computer shows|Privacy check: {n} things of this computer show':
     'プライバシーチェック：このコンピュータの情報が {n} 件露出しています',
+  '{tool} in {project}: {result}': '{project} で {tool} を実行：{result}',
+  '{tool}: {result}': '{tool}：{result}',
 }

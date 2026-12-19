@@ -13,7 +13,7 @@ import { whyWords } from '~/shared/network-words'
 
 import { Button } from '~/shared/ui/button'
 import { Dot } from '~/shared/ui/dot'
-import { PaginationBar } from '~/shared/ui/pagination'
+import { PaginatedBody, PaginationBar } from '~/shared/ui/pagination'
 import { SettingsSection } from '~/shared/ui/settings/settings-layout'
 import { TableRowsSkeleton } from '~/shared/ui/skeleton'
 import { Spinner } from '~/shared/ui/spinner'
@@ -70,7 +70,13 @@ export function ConnectionLogSection({ profileId, blockedHosts, onProfileChange,
         <QuietLine text={t('No connections yet.')} />
       ) : (
         <>
-          <div className="flex flex-col">
+          <PaginatedBody
+            className="flex flex-col"
+            active={sliced.totalPages > 1}
+            isFullPage={sliced.items.length === INLINE_PAGE_SIZE}
+            page={sliced.page}
+            resetKey={profileId}
+          >
             {sliced.items.map(({ row, count }, i) => {
               const hostKey = normalizeConnectionHost(row.host)
               return (
@@ -85,7 +91,7 @@ export function ConnectionLogSection({ profileId, blockedHosts, onProfileChange,
                 />
               )
             })}
-          </div>
+          </PaginatedBody>
           <PaginationBar
             page={sliced.page}
             totalPages={sliced.totalPages}

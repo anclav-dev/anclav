@@ -19,7 +19,13 @@ use crate::CONTROL_VERSION;
 /// Every version and the shape it had, oldest first. A change to the protocol
 /// adds a row with the next version (and sets [`CONTROL_VERSION`] to it); a row
 /// is never edited.
-const PINNED: &[(u32, u64)] = &[(17, 0x7e31_64a0_0db2_7fcc), (18, 0xccb5_21fa_666c_69cd)];
+const PINNED: &[(u32, u64)] = &[
+    (17, 0x7e31_64a0_0db2_7fcc),
+    (18, 0xccb5_21fa_666c_69cd),
+    (19, 0xd4f9_6130_8ed6_a9e0),
+    (20, 0xd6db_6d4c_c3a9_21b6),
+    (21, 0x7214_4e91_924a_8b73),
+];
 
 /// What crosses the control socket and the run folder.
 const ROOTS: [&str; 6] = [

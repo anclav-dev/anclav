@@ -61,17 +61,7 @@ fn hello_name(r: &[u8]) -> Option<String> {
         let (kind, len) = (be16(r, at)?, be16(r, at + 2)?);
         let body = r.get(at + 4..at + 4 + len)?;
         if kind == usize::from(SERVER_NAME_EXT) {
-            // A list of names; the first host name is the one servers use.
-            let mut i = 2;
-            while i + 3 <= body.len() {
-                let n = be16(body, i + 1)?;
-                let name = body.get(i + 3..i + 3 + n)?;
-                if body[i] == HOST_NAME {
-                    return normal(std::str::from_utf8(name).ok()?);
-                }
-                i += 3 + n;
-            }
-            return None;
+            return hello_name_ext(body);
         }
         at += 4 + len;
     }
@@ -153,7 +143,7 @@ fn parse_hello(r: &[u8], len: usize) -> Option<Hello> {
     at += 1 + usize::from(*r.get(at)?);
     let end = (at + 2 + be16(r, at)?).min(r.len());
     at += 2;
-    let (mut name, mut alpn) = (None, None);
+    let (mut name, mut alpn, mut named) = (None, None, false);
     // Some clients shuffle their extensions on every hello: their set is the shape.
     let mut kinds = Vec::new();
     while at + 4 <= end {
@@ -162,7 +152,9 @@ fn parse_hello(r: &[u8], len: usize) -> Option<Hello> {
         if !grease(kind) {
             kinds.push(kind);
         }
-        if kind == usize::from(SERVER_NAME_EXT) {
+        // The first server name extension, as the stream exits read it.
+        if kind == usize::from(SERVER_NAME_EXT) && !named {
+            named = true;
             name = hello_name_ext(body);
         } else if kind == ALPN_EXT {
             let mut list = Vec::new();
@@ -289,6 +281,7 @@ mod tests {
     #[test]
     fn the_server_name_of_a_tls_hello_is_found_once_it_is_whole() {
         let h = hello("Statsig.Anthropic.com");
+        crate::fixtures_out::save("tls-hello.bin", &h);
         assert_eq!(first_name(&h), Peek::Name("statsig.anthropic.com".into()));
         assert_eq!(first_name(&h[..h.len() - 1]), Peek::More);
         assert_eq!(first_name(&h[..3]), Peek::More);
@@ -311,6 +304,21 @@ mod tests {
         ));
         assert!(nss.own_store);
         assert_eq!(nss.name.as_deref(), Some("a.test"));
+    }
+
+    /// Caught by the `tls_sni` fuzz target's check: with two server name extensions
+    /// the blocker read the first and the journal the last.
+    #[test]
+    fn a_second_server_name_extension_is_not_the_name() {
+        let mut first = vec![0, 0, 0, 15, 0, 13, HOST_NAME, 0, 10];
+        first.extend_from_slice(b"first.test");
+        let h = hello_with("second.test", &first);
+        assert_eq!(first_name(&h), Peek::Name("first.test".into()));
+        let journal = match super::hello(&h) {
+            Peek2::Hello(parsed) => parsed.name,
+            _ => None,
+        };
+        assert_eq!(journal.as_deref(), Some("first.test"));
     }
 
     #[test]

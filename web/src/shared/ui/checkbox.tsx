@@ -3,10 +3,10 @@ import { Checkbox as CheckboxPrimitive } from "@base-ui/react/checkbox";
 import { cn } from '~/shared/lib/cn';
 
 const rootClassName =
-  "relative inline-flex size-4.5 shrink-0 items-center justify-center rounded-sm border border-input bg-field outline-none transition-colors focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring aria-invalid:border-destructive/32 focus-visible:aria-invalid:border-destructive/64 data-disabled:opacity-64 sm:size-4 focus-visible:aria-invalid:outline-destructive/24";
+  "relative inline-flex size-4.5 shrink-0 items-center justify-center rounded-sm border border-input bg-field outline-none transition-colors duration-press ease-out focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring aria-invalid:border-destructive/32 focus-visible:aria-invalid:border-destructive/64 data-disabled:opacity-64 sm:size-4 focus-visible:aria-invalid:outline-destructive/24";
 
 const indicatorClassName =
-  "-inset-px absolute flex items-center justify-center rounded-sm text-primary-foreground data-unchecked:hidden data-checked:bg-primary data-indeterminate:text-foreground in-[[data-slot=checkbox]:focus-visible]:outline-2 in-[[data-slot=checkbox]:focus-visible]:outline-solid in-[[data-slot=checkbox]:focus-visible]:-outline-offset-2 in-[[data-slot=checkbox]:focus-visible]:outline-inherit";
+  "-inset-px absolute flex items-center justify-center rounded-sm text-primary-foreground transition-[opacity,transform] duration-press ease-out data-unchecked:pointer-events-none data-unchecked:opacity-0 data-unchecked:scale-75 data-checked:bg-primary data-indeterminate:text-foreground in-[[data-slot=checkbox]:focus-visible]:outline-2 in-[[data-slot=checkbox]:focus-visible]:outline-solid in-[[data-slot=checkbox]:focus-visible]:-outline-offset-2 in-[[data-slot=checkbox]:focus-visible]:outline-inherit";
 
 const variantClassNames = {
   default: "",
@@ -30,6 +30,7 @@ function Checkbox({
       <CheckboxPrimitive.Indicator
         className={indicatorClassName}
         data-slot="checkbox-indicator"
+        keepMounted
         render={(props, state) => (
           <span {...props}>
             {state.indeterminate ? (

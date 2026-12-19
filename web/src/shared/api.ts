@@ -10,6 +10,7 @@ import { Channel, invoke, isTauri } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import type { CoreApi, CoreErrorData, CoreErrorKind, ProcessEvent, TerminalEvent, TransferEvent, ViewEvent } from './api-types'
 import { coreHostApi } from './api-core-host'
+import { coreToolsApi } from './api-core-tools'
 import { CoreError, errorDetail } from './core-errors'
 
 export type * from './api-types'
@@ -185,6 +186,9 @@ const coreApi: CoreApi = {
   browserShow: (id, url) => call('browser_show', { id, url: url ?? null }),
   browserOpen: (profileId, url) => call('browser_open', { profileId: profileId ?? null, url: url ?? null }),
   browserClose: profileId => call('browser_close', { profileId }),
+  browserRestart: id => call('browser_restart', { id }),
+  browserEmbeddedHidden: id => call('browser_embedded_hidden', { id }),
+  browserInstallVps: profileId => call('browser_install_vps', { profileId }),
   browserDock: profileId => call('browser_dock', { profileId: profileId ?? null }),
   browserHide: () => call('browser_hide'),
   setBrowserInstalled: (id, on, forgetData) => call('set_browser_installed', { id, on, forgetData }),
@@ -205,19 +209,13 @@ const coreApi: CoreApi = {
   exportCookies: (id, format, title) => call('export_cookies', { id, format, title }),
   previewCookieImport: (id, title) => call('preview_cookie_import', { id, title }),
   commitCookieImport: (id, token, selectedDomains, excludedDomains, applyFingerprint, closeBrowserIfOpen) =>
-    call('commit_cookie_import', {
-      id, token, selectedDomains, excludedDomains, applyFingerprint, closeBrowserIfOpen,
-    }),
+    call('commit_cookie_import', { id, token, selectedDomains, excludedDomains, applyFingerprint, closeBrowserIfOpen }),
   discardCookieSession: token => call('discard_cookie_session', { token }),
   prepareCookieExport: id => call('prepare_cookie_export', { id }),
   saveCookieExport: (id, token, format, selectedDomains, excludedDomains, includeSnapshot, title) =>
-    call('save_cookie_export', {
-      id, token, format, selectedDomains, excludedDomains, includeSnapshot, title,
-    }),
+    call('save_cookie_export', { id, token, format, selectedDomains, excludedDomains, includeSnapshot, title }),
   copyBrowserExport: (id, token, format, selectedDomains, excludedDomains, includeSnapshot) =>
-    call('copy_browser_export', {
-      id, token, format, selectedDomains, excludedDomains, includeSnapshot,
-    }),
+    call('copy_browser_export', { id, token, format, selectedDomains, excludedDomains, includeSnapshot }),
   clearBrowserData: (id, kinds, closeBrowserIfOpen) =>
     call('clear_browser_data', { id, kinds, closeBrowserIfOpen: closeBrowserIfOpen ?? false }),
   takeBrowserFonts: (id, system, title) => call('take_browser_fonts', { id, system, title }),
@@ -251,6 +249,7 @@ const coreApi: CoreApi = {
   changeHarness: (id, harness, action) => call('change_harness', { id, harness, action }),
   setHarnessPermissionMode: (id, harness, mode) => call('set_harness_permission_mode', { id, harness, mode }),
   setProviderKey: (id, provider, key) => call('set_provider_key', { id, provider, key }),
+  copyProviderSecret: (id, target) => call('copy_provider_secret', { id, target }),
   harnessAccounts: id => call('harness_accounts', { id }),
   harnessSignOut: (id, harness) => call('harness_sign_out', { id, harness }),
   changeHarnessAccounts: (id, harness, change) => call('harness_accounts_change', { id, harness, change }),
@@ -265,7 +264,7 @@ const coreApi: CoreApi = {
     : { id, name: e.name, kind: '', url: '', key: null, headers: [], kept: true }),
   setClaudeCodeEndpoint: (id, name) => call('set_claude_code_endpoint', { id, name }),
   setVariable: (id, name, value) => call('set_variable', { id, name, value }),
-  discoverHostProviderConfigs: () => call('discover_host_provider_configs'),
+  discoverHostProviderConfigs: harness => call('discover_host_provider_configs', harness ? { harness } : undefined),
   importHostProviderConfigs: (id, selectedIds) => call('import_host_provider_configs', { id, selectedIds }),
   listProjects: id => call('list_projects', { id }),
   listHostDirs: (path = null, showHidden = false) => call('list_host_dirs', { path, showHidden }),
@@ -387,6 +386,7 @@ const coreApi: CoreApi = {
   setTerminalSettings: settings => call('set_terminal_settings', { settings }),
   terminalFonts: () => call('terminal_fonts'),
   ...coreHostApi(call, subscribe),
+  ...coreToolsApi(call, subscribe),
 }
 
 const SAMPLES = import.meta.env.DEV || import.meta.env.VITE_PREVIEW === '1'

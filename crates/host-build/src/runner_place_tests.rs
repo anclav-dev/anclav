@@ -55,9 +55,9 @@ fn no_link_of_a_clone_leads_back_into_the_home() {
     let tmp = tempfile::tempdir().unwrap();
     let home = fs::canonicalize(tmp.path()).unwrap().join("home");
     let toolchains = home.join(".rustup/toolchains");
-    // `rustup toolchain link`: to a build kept in a tool place (followed and
+    // `rustup toolchain link`: to a narrow tool place (followed and
     // readable) and to one elsewhere in the home (dropped: Full mode).
-    let kept = home.join(".rustup/builds/stage1");
+    let kept = home.join("Library/Developer/Toolchains/dev.xctoolchain");
     let elsewhere = home.join("src/rust/build");
     for build in [&kept, &elsewhere] {
         fs::create_dir_all(build.join("bin")).unwrap();
@@ -90,4 +90,64 @@ fn no_link_of_a_clone_leads_back_into_the_home() {
     let again = fs::canonicalize(clone.join("stable/again")).unwrap();
     assert!(again.starts_with(fs::canonicalize(&clone).unwrap()));
     assert!(fs::read_link(clone.join("stable/again")).unwrap().is_relative());
+}
+
+#[test]
+fn case_variant_and_missing_home_paths_are_cloned_or_dropped_never_passed_raw() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = fs::canonicalize(tmp.path()).unwrap();
+    let home = root.join("Users/alice");
+    let existing = home.join("sdks/tool");
+    fs::create_dir_all(existing.join("bin")).unwrap();
+    fs::write(existing.join("bin/t"), "ok").unwrap();
+
+    // Case-variant spelling of a missing home folder (never exists on either
+    // case-sensitive or case-insensitive volumes) and of the existing folder.
+    let missing_upper = PathBuf::from(
+        home.join("missing-sdk")
+            .display()
+            .to_string()
+            .replace("alice", "ALICE"),
+    );
+    let missing_bin = PathBuf::from(
+        home.join("missing-bin")
+            .display()
+            .to_string()
+            .replace("alice", "ALICE"),
+    );
+    let existing_upper = PathBuf::from(existing.display().to_string().replace("alice", "ALICE"));
+
+    let mut cfg =
+        LocalSandboxedMacConfig::new(root.join("scratch"), home.clone(), "alice".into(), "host".into());
+    cfg.extra_readonly_roots = vec![existing.clone(), missing_upper.clone()];
+    cfg.tool_search_path = format!(
+        "/usr/bin:{}:{}:{}",
+        existing_upper.join("bin").display(),
+        missing_bin.display(),
+        home.join("gone/bin").display()
+    );
+
+    let mut place = Place::new(&root.join("scratch"), None).unwrap();
+    let (seen_cfg, _) = place.seen_config(&cfg, false).unwrap();
+
+    assert_eq!(
+        seen_cfg.extra_readonly_roots.len(),
+        1,
+        "missing home root dropped"
+    );
+    assert!(
+        !seen_cfg.extra_readonly_roots[0]
+            .to_string_lossy()
+            .to_ascii_lowercase()
+            .contains("alice"),
+        "existing home root cloned neutrally"
+    );
+    assert!(
+        !seen_cfg.tool_search_path.to_ascii_lowercase().contains("alice"),
+        "no raw or case-variant home path in PATH: {}",
+        seen_cfg.tool_search_path
+    );
+    // Case-variant path into an existing cloned source maps into the clone.
+    let mapped = place.within(&existing_upper.join("bin")).unwrap();
+    assert!(mapped.starts_with(place.root()));
 }

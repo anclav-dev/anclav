@@ -12,16 +12,29 @@ use serde::{Deserialize, Serialize};
 use crate::app_update::validate_release_url;
 #[cfg(test)]
 use crate::app_update_http::is_loopback_host;
-use crate::app_update_http::{fetch_small, get_allowlisted, parse_clean_uri};
+use crate::app_update_http::{fetch_metadata_small, get_allowlisted, parse_clean_uri};
 use crate::error::ReleaseError;
 use crate::manifest::{FORMAT, PublicKey, is_sha256};
 use crate::semver::parse_semver;
 
 pub const APP_UPDATE_MANIFEST_FILE: &str = "app-update.json";
 pub const APP_UPDATE_SIGNATURE_FILE: &str = "app-update.json.sig";
+pub const APP_UPDATE_PROXY_HOST: &str = "https://anclav.sh/updates";
 pub const APP_UPDATE_LATEST_BASE: &str = "https://github.com/anclav-dev/anclav/releases/latest/download";
 pub const APP_UPDATE_DOWNLOAD_PREFIX: &str = "https://github.com/anclav-dev/anclav/releases/download/";
 pub const MAX_APP_ARCHIVE_BYTES: u64 = 256 * 1024 * 1024;
+
+/// Returns `https://anclav.sh/updates/<os>/<arch>` (`macos`/`linux`, `aarch64`/`x86_64`),
+/// matching `parsePassiveRoute` in `telemetry-worker`.
+#[must_use]
+pub fn app_update_proxy_base_for(os: &str, arch: &str) -> String {
+    format!("{APP_UPDATE_PROXY_HOST}/{os}/{arch}")
+}
+
+#[must_use]
+pub fn app_update_proxy_base() -> String {
+    app_update_proxy_base_for(std::env::consts::OS, std::env::consts::ARCH)
+}
 
 const MAX_MANIFEST_BYTES: u64 = 64 * 1024;
 const MAX_SIG_BYTES: u64 = 1024;
@@ -154,18 +167,39 @@ pub fn fetch_signed_app_manifest(base_url: &str, key: &PublicKey) -> Result<AppU
     fetch_signed_app_manifest_inner(base_url, key, false)
 }
 
+/// Fetches and Ed25519-verifies `app-update.json` + `app-update.json.sig` from
+/// `primary_base` first, falling back to `fallback_base` if the primary fetch
+/// or verification fails for any reason.
+pub fn fetch_signed_app_manifest_with_fallback(
+    primary_base: &str,
+    fallback_base: &str,
+    key: &PublicKey,
+) -> Result<AppUpdateManifest, ReleaseError> {
+    fetch_signed_app_manifest_with_fallback_inner(primary_base, fallback_base, key, false)
+}
+
+pub(crate) fn fetch_signed_app_manifest_with_fallback_inner(
+    primary_base: &str,
+    fallback_base: &str,
+    key: &PublicKey,
+    allow_loopback: bool,
+) -> Result<AppUpdateManifest, ReleaseError> {
+    fetch_signed_app_manifest_inner(primary_base, key, allow_loopback)
+        .or_else(|_| fetch_signed_app_manifest_inner(fallback_base, key, allow_loopback))
+}
+
 pub(crate) fn fetch_signed_app_manifest_inner(
     base_url: &str,
     key: &PublicKey,
     allow_loopback: bool,
 ) -> Result<AppUpdateManifest, ReleaseError> {
     let base = base_url.trim().trim_end_matches('/');
-    let bytes = fetch_small(
+    let bytes = fetch_metadata_small(
         &format!("{base}/{APP_UPDATE_MANIFEST_FILE}"),
         MAX_MANIFEST_BYTES,
         allow_loopback,
     )?;
-    let sig_bytes = fetch_small(
+    let sig_bytes = fetch_metadata_small(
         &format!("{base}/{APP_UPDATE_SIGNATURE_FILE}"),
         MAX_SIG_BYTES,
         allow_loopback,

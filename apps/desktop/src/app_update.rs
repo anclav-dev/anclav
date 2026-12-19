@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 
 use anclav_release::{
     APP_UPDATE_LATEST_BASE, AppUpdateError, AppUpdateInfo, AppUpdateManifest, BuiltIn, ReleaseError,
-    check_app_update as fetch_app_update, download_verified_app_archive, fetch_signed_app_manifest,
-    is_newer_version, validate_release_url,
+    app_update_proxy_base, check_app_update as fetch_app_update, download_verified_app_archive,
+    fetch_signed_app_manifest_with_fallback, is_newer_version, validate_release_url,
 };
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
@@ -101,7 +101,11 @@ fn fetch_manifest_with_builtin_key() -> Result<Option<AppUpdateManifest>, Releas
     let Some(trust) = built_in.trust()? else {
         return Ok(None);
     };
-    match fetch_signed_app_manifest(APP_UPDATE_LATEST_BASE, &trust.key) {
+    match fetch_signed_app_manifest_with_fallback(
+        &app_update_proxy_base(),
+        APP_UPDATE_LATEST_BASE,
+        &trust.key,
+    ) {
         Ok(manifest) => Ok(Some(manifest)),
         Err(ReleaseError::NotPublished(_)) => Ok(None),
         Err(e) => Err(e),
@@ -307,7 +311,9 @@ pub async fn install_app_update(app: AppHandle) -> CommandResult<()> {
     .await?;
     if crate::browser_window::begin_close_all(&app) {
         off_main::run(app.clone(), |_, shared| {
-            shared.browsers.wait_all_closed();
+            let _ = shared
+                .browsers
+                .wait_all_closed_timeout(crate::browser_window::EXIT_CLOSE_TIMEOUT);
             Ok(())
         })
         .await?;

@@ -175,10 +175,14 @@ impl Core {
         let hb = move |p: &Profile| crate::host_build::plan_for_profile(&layout, p);
         let svc = self.machines_with_idle(settings.idle.policy_for(local && on_battery));
         let tunnel = self.entry_tunnel();
+        let log = anclav_app::LogPolicy {
+            keep_days: settings.connection_log_days.max(1),
+            file_mib: anclav_store_fs::normalize_log_file_mib(settings.connection_log_file_mib),
+        };
         if restart {
-            svc.restart_with_host_build(id, &settings.default_entry, &tunnel, Some(&hb))
+            svc.restart_with_log(id, &settings.default_entry, &tunnel, Some(&hb), log)
         } else {
-            svc.start_with_host_build(id, &settings.default_entry, &tunnel, Some(&hb))
+            svc.start_with_log(id, &settings.default_entry, &tunnel, Some(&hb), log)
         }
     }
 

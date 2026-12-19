@@ -14,7 +14,7 @@ import { Badge } from '~/shared/ui/badge'
 import { Button } from '~/shared/ui/button'
 import { Dot } from '~/shared/ui/dot'
 import { SearchInput } from '~/shared/ui/input-group'
-import { PaginationBar } from '~/shared/ui/pagination'
+import { PaginatedBody, PaginationBar } from '~/shared/ui/pagination'
 import { SettingsSection } from '~/shared/ui/settings/settings-layout'
 import { TableRowsSkeleton } from '~/shared/ui/skeleton'
 import { Spinner } from '~/shared/ui/spinner'
@@ -109,7 +109,12 @@ export function ConnectionsFullView({ profileId, blockedHosts, onProfileChange, 
                 </Button>
               </div>
             ) : (
-              <div>
+              <PaginatedBody
+                active={sliced.totalPages > 1}
+                isFullPage={sliced.items.length === FULL_PAGE_SIZE}
+                page={sliced.page}
+                resetKey={`${profileId}:${query}:${status}`}
+              >
                 {sliced.items.map(({ row, count }, i) => {
                   const hostKey = normalizeConnectionHost(row.host)
                   return (
@@ -124,7 +129,7 @@ export function ConnectionsFullView({ profileId, blockedHosts, onProfileChange, 
                     />
                   )
                 })}
-              </div>
+              </PaginatedBody>
             )}
             <PaginationBar
               page={sliced.page}

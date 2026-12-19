@@ -13,8 +13,8 @@ use anyhow::{Context, Result};
 
 use crate::rules::{
     AtOpener, HOST_BUILD_CLI, LINK_DIR, MOTD, OLD_SOURCES_LIST, OLD_SYSTEM_FILES, OPENERS, SOURCES,
-    SSHD_LOGIN_FILE, SSHD_LOGIN_TEXT, SYSTEM_LAYER_DIR, UNAME_BANNER, banner_steps, drop_old_sources_list,
-    replace_opener, stale_link,
+    SSHD_LOGIN_FILE, SSHD_LOGIN_TEXT, SYSTEM_LAYER_DIR, TOOLS_MCP_CLI, UNAME_BANNER, banner_steps,
+    drop_old_sources_list, replace_opener, stale_link,
 };
 use crate::system::write_if_changed;
 
@@ -43,7 +43,7 @@ fn try_settle() -> Result<()> {
     if drop_old_sources_list(read(OLD_SOURCES_LIST).as_deref(), read(SOURCES).as_deref()) {
         fs::remove_file(OLD_SOURCES_LIST).with_context(|| format!("remove {OLD_SOURCES_LIST}"))?;
     }
-    for name in OPENERS.into_iter().chain([HOST_BUILD_CLI]) {
+    for name in OPENERS.into_iter().chain([HOST_BUILD_CLI, TOOLS_MCP_CLI]) {
         let link = Path::new(name);
         if !replace_opener(&at_opener(link), &exe) {
             continue;

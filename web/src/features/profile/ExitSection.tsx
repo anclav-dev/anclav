@@ -3,7 +3,7 @@
    or «Add new…» (a pasted line saved to the list); the exit then uses that
    saved proxy. Many at once are added in Settings → proxy list. An exit typed by hand
    before shows as «typed in» until another is picked. */
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { FileKeyIcon, GlobeIcon, RouteIcon, ServerIcon, WaypointsIcon } from 'lucide-react'
 
 import { api, type ExitKind, type ProfileDetail } from '~/shared/api'
@@ -48,7 +48,7 @@ function WireGuardRows({ exit, savedHere, busy, onChoose, onPaste }: {
   savedHere: boolean
   busy: boolean
   onChoose: () => void
-  onPaste: (text: string) => Promise<void>
+  onPaste: (text: string) => Promise<boolean | void>
 }) {
   return (
     <>
@@ -76,48 +76,80 @@ function WireGuardRows({ exit, savedHere, busy, onChoose, onPaste }: {
 }
 
 type Work = () => Promise<ProfileDetail | null>
+type ChangeOpts = {
+  rollback?: () => void
+  onDone?: (ok: boolean, error?: unknown) => void
+}
+type PendingChange = { work: Work; opts?: ChangeOpts }
 
 function useExitSectionState(profile: ProfileDetail, onChange: (p: ProfileDetail) => void, onRestart?: () => void) {
   const exit = profile.exitView
+  const savedKind = shownKind(exit.kind)
   const savedKey = `${profile.id}\u0000${JSON.stringify(exit)}`
   const [shownFor, setShownFor] = useState(savedKey)
-  const [kind, setKind] = useState<ShownKind>(shownKind(exit.kind))
+  const [kind, setKind] = useState<ShownKind>(savedKind)
   if (shownFor !== savedKey) {
     setShownFor(savedKey)
-    setKind(shownKind(exit.kind))
+    setKind(savedKind)
   }
   const library = useProxyLibrary(kind === 'proxy')
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<unknown>(null)
+  const pendingPasteRef = useRef<{ resolve: (ok: boolean) => void; reject: (err: unknown) => void } | null>(null)
 
-  const run = useCallback((work: Promise<ProfileDetail | null>, restart = false) => {
+  useEffect(() => () => {
+    pendingPasteRef.current?.resolve(false)
+    pendingPasteRef.current = null
+  }, [])
+
+  const run = useCallback((work: Promise<ProfileDetail | null>, restart = false, opts?: ChangeOpts) => {
     setBusy(true)
     setFailure(null)
     work.then(p => {
-      if (!p) return
+      if (!p) {
+        opts?.onDone?.(false)
+        return
+      }
       onChange(p)
       if (restart) onRestart?.()
-    }, (e: unknown) => setFailure(e)).finally(() => setBusy(false))
+      opts?.onDone?.(true)
+    }, (e: unknown) => {
+      setFailure(e)
+      opts?.rollback?.()
+      opts?.onDone?.(false, e)
+    }).finally(() => setBusy(false))
   }, [onChange, onRestart])
 
   // A running machine takes another exit only when it starts again: the person
   // is asked first, and it restarts with it; «Cancel» changes nothing.
-  const restart = useRestartAsk<Work>({
-    onRestart: work => run(work(), true),
-    onCancel: () => setKind(shownKind(exit.kind)),
+  const restart = useRestartAsk<PendingChange>({
+    onRestart: pending => run(pending.work(), true, pending.opts),
+    onCancel: () => {
+      setKind(savedKind)
+      const pending = pendingPasteRef.current
+      pendingPasteRef.current = null
+      pending?.resolve(false)
+    },
   })
-  const change = (work: Work) => {
-    if (profile.state === 'running' && onRestart) restart.ask(work)
-    else run(work())
+  const change = (work: Work, opts?: ChangeOpts) => {
+    if (profile.state === 'running' && onRestart) restart.ask({ work, opts })
+    else run(work(), false, opts)
   }
   const restartWarning = restart.dialog(t('The machine takes the new exit when it starts again. Projects are kept.'))
 
   // Changing the exit to Tor asks first (TorExitWarning); a profile already on Tor is not asked.
   const [askTor, setAskTor] = useState(false)
+  const rollbackKind = () => setKind(savedKind)
   const apply = (next: ShownKind) => {
     setKind(next)
-    if (next === 'none' || next === 'system') change(() => api.setExit(profile.id, { kind: next }))
-    else if (next === 'tor') change(() => api.setExit(profile.id, { kind: 'tor', bridges: exit.kind === 'tor' ? (exit.bridges ?? []) : [] }))
+    if (next === 'none' || next === 'system') {
+      change(() => api.setExit(profile.id, { kind: next }), { rollback: rollbackKind })
+    } else if (next === 'tor') {
+      change(
+        () => api.setExit(profile.id, { kind: 'tor', bridges: exit.kind === 'tor' ? (exit.bridges ?? []) : [] }),
+        { rollback: rollbackKind },
+      )
+    }
   }
   const pick = (next: ShownKind) => {
     if (next === 'tor' && exit.kind !== 'tor') setAskTor(true)
@@ -133,21 +165,28 @@ function useExitSectionState(profile: ProfileDetail, onChange: (p: ProfileDetail
       return p
     }))
   }
-  const pasteWireguard = async (text: string) => {
+  const pasteWireguard = (text: string): Promise<boolean> => {
     if (profile.state === 'running' && onRestart) {
-      change(() => api.setWireguardExitText(profile.id, text))
-      return
+      return new Promise<boolean>((resolve, reject) => {
+        pendingPasteRef.current?.resolve(false)
+        pendingPasteRef.current = { resolve, reject }
+        change(() => api.setWireguardExitText(profile.id, text), {
+          onDone: (ok, err) => {
+            const pending = pendingPasteRef.current
+            pendingPasteRef.current = null
+            if (!pending) return
+            if (err !== undefined) pending.reject(err)
+            else pending.resolve(ok)
+          },
+        })
+      })
     }
     setBusy(true)
     setFailure(null)
-    try {
-      onChange(await api.setWireguardExitText(profile.id, text))
-    } catch (e: unknown) {
-      setFailure(e)
-      throw e
-    } finally {
-      setBusy(false)
-    }
+    return api.setWireguardExitText(profile.id, text).then(
+      p => { onChange(p); return true },
+      (e: unknown) => { setFailure(e); throw e },
+    ).finally(() => setBusy(false))
   }
   return {
     exit, kind, library, busy, failure, setFailure,

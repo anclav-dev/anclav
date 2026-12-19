@@ -213,8 +213,11 @@ export function previewBrowserApi(later: <T>(value: T) => Promise<T>): Pick<Core
   | 'saveCookieExport' | 'copyBrowserExport' | 'clearBrowserData' | 'takeBrowserFonts' | 'pickBrowserAddon'
   | 'fetchBrowserAddon' | 'installBrowserAddon' | 'setBrowserAddonEnabled' | 'removeBrowserAddon'
   | 'nativeHostStatus' | 'installNativeHost' | 'uninstallNativeHost' | 'revealExtensionFolder' | 'openBrowserExtensions'
-  | 'browserIcons' | 'openViewWs' | 'browserAgentStatus' | 'browserAgentStop' | 'browserAgentResume'> {
+  | 'browserIcons' | 'openViewWs' | 'browserAgentStatus' | 'browserAgentStop' | 'browserAgentResume'
+  | 'browserRestart' | 'browserEmbeddedHidden'> {
   return {
+    browserRestart: () => later(undefined),
+    browserEmbeddedHidden: () => later(undefined),
     browserTabs: id => later(id === 'client-a' ? PREVIEW_TABS : { tabs: [], total: 0 }),
     openViewWs: () => Promise.reject(new CoreError({ kind: 'notRunning', code: 'notRunning' })),
     browserAgentStatus: id => {

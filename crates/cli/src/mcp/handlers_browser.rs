@@ -20,7 +20,7 @@ use crate::mcp::browser_lease::renew_browser_viewer;
 use crate::mcp::browser_target::{
     Target, inspect_profile, inspect_target, load_profile, require_input, require_ready,
 };
-use crate::mcp::protocol::{ToolOutput, opt_bool, opt_i64, opt_str, opt_str_vec, opt_u64, req_str};
+use crate::mcp::payload::{ToolOutput, opt_bool, opt_i64, opt_str, opt_str_vec, opt_u64, req_str};
 
 const OPEN_TIMEOUT: Duration = Duration::from_secs(45);
 const OPEN_POLL: Duration = Duration::from_millis(120);

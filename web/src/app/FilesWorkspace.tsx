@@ -175,6 +175,7 @@ export function FilesWorkspace({ profile, files }: {
           <FileExplorer
             profileId={profile}
             running={state === undefined ? undefined : running}
+            state={state}
             onStart={onStart}
             onOpenFile={(path, mode) => workspaces.openFile(profile, path, mode)}
             onFileMoved={(from, to) => workspaces.moveFile(profile, from, to)}
@@ -197,6 +198,7 @@ export function FilesWorkspace({ profile, files }: {
               profileId={profile}
               path={activeTab.path}
               running={running}
+              state={state}
               controls={{ focused: true, onFocus: noop, toolbar }}
               onStart={onStart}
               onReveal={() => revealFile(profile, activeTab.path)}

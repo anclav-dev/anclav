@@ -59,7 +59,7 @@ const APP_SETTINGS: AppSettings = {
   image: { id: 'debian-13', kernel: 'Linux 6.12', built: '2026-12-12', sizeMib: 2048, outdated: false, hasBrowser: true },
   oldImages: { count: 0, bytes: 0, removeOnImport: true },
   idle: { stop: true, stopMinutes: 30, giveBackMemory: true, browserSleep: true, browserSleepMinutes: 10, tabDiscard: true, tabDiscardMinutes: 15, batteryShorterIdle: true, batteryStopMinutes: 10, lowBatteryStopPercent: 0 },
-  updateHarnesses: true, menuBarIcon: true,
+  updateHarnesses: true, menuBarIcon: true, toolAskAlert: 'notify',
   ssh: { writeConfig: false, configPath: '~/.ssh/config', includeLine: '' },
   privacy: { keepDays: 7, usedMib: 0, fileMib: 5, stripUploadMetadata: false },
   about: { version: '0.3.8', build: 'test' },

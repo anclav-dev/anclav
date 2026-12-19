@@ -6,7 +6,7 @@
 
 mod flows;
 pub(crate) mod locate;
-mod nat;
+pub(crate) mod nat;
 mod path;
 pub(crate) mod tunnel;
 

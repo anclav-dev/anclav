@@ -3,18 +3,19 @@
    and «Request journal» (`JournalSection`). Subscribes to `profile:providers`
    spotlight jumps so cross-section links always open «Tools & keys». */
 import { useCallback, useEffect, useState } from 'react'
-import { BotIcon, DownloadIcon, PlugIcon } from 'lucide-react'
+import { BotIcon } from 'lucide-react'
 
 import {
-  api, errorDetail, errorKind, errorMessage, type ExitKind, type HarnessAccountsView, type HarnessesView,
-  type ProfileDetail,
+  api, errorDetail, errorKind, errorMessage, type DiscoveredHostConfig, type ExitKind, type HarnessAccountsView,
+  type HarnessesView, type ProfileDetail,
 } from '~/shared/api'
 import { t, tn } from '~/shared/i18n'
 import { peekSpotlight, subscribeSpotlight } from '~/shared/lib/spotlight'
 import { useLoad } from '~/shared/lib/use-load'
 import { Badge } from '~/shared/ui/badge'
-import { Button, InlineButton } from '~/shared/ui/button'
+import { InlineButton } from '~/shared/ui/button'
 import { FailureNote, type WayOut } from '~/shared/ui/failure-note'
+import { providerDisplayForVar } from '~/shared/ui/provider-icon'
 import { SettingsSection } from '~/shared/ui/settings/settings-layout'
 import { SettingsRowsSkeleton } from '~/shared/ui/skeleton'
 import { Spotlight } from '~/shared/ui/spotlight'
@@ -22,10 +23,8 @@ import { Tabs, TabsList, TabsPanel, TabsTab } from '~/shared/ui/tabs'
 import { VisibleText } from '~/shared/ui/visible-text'
 
 import { accountsCheck, runningWayOut } from './account-words'
-import { ConnectEditorDialog } from './ConnectEditorDialog'
 import { EndpointsSection } from './EndpointsSection'
 import { HarnessCard } from './HarnessCard'
-import { ImportHostConfigsDialog } from './ImportHostConfigsDialog'
 import { JournalSection } from './JournalSection'
 import { subscribeHarnesses, usePendingHarness } from './machine-work'
 import type { Work } from './providers-work'
@@ -233,6 +232,60 @@ function useHarnessAccounts(profileId: string, running: boolean) {
   }
 }
 
+/** Silently discovers local host configs once on mount (read-only, ignored on error). */
+function useDiscoveredHostConfigs(): readonly DiscoveredHostConfig[] {
+  const [items, setItems] = useState<readonly DiscoveredHostConfig[]>([])
+  useEffect(() => {
+    let live = true
+    api.discoverHostProviderConfigs().then(
+      found => { if (live) setItems(found) },
+      () => { /* Background discovery stays silent when unavailable. */ },
+    )
+    return () => { live = false }
+  }, [])
+  return items
+}
+
+function normalizeEndpointUrl(url: string): string {
+  return url.trim().replace(/\/+$/, '').toLowerCase()
+}
+
+/** Returns discovered host configs for `harnessId` that are NOT already stored in `view`. */
+function unimportedHostConfigsForHarness(
+  harnessId: string,
+  view: HarnessesView,
+  discovered: readonly DiscoveredHostConfig[],
+): DiscoveredHostConfig[] {
+  const configuredProviders = new Set(view.providers.filter(p => p.hasKey).map(p => p.id.toLowerCase()))
+  const configuredTitles = new Set(view.providers.filter(p => p.hasKey).map(p => p.title.toLowerCase()))
+  const savedVars = new Set(view.variables.map(v => v.toUpperCase()))
+  const savedUrls = new Set(view.endpoints.map(ep => normalizeEndpointUrl(ep.url)))
+  const savedNames = new Set(view.endpoints.map(ep => ep.name.trim().toLowerCase()))
+
+  return discovered.filter(item => {
+    if (item.harness !== harnessId) return false
+    const slug = item.id.split(':').pop()?.trim().toLowerCase() ?? ''
+    if (item.hints.some(hint => savedVars.has(hint.trim().toUpperCase()))) return false
+    if (item.destination === 'secret-variable' && savedVars.has(item.label.trim().toUpperCase())) return false
+    if (item.baseUrl && savedUrls.has(normalizeEndpointUrl(item.baseUrl))) return false
+    if (item.kind || item.destination === 'own-model') {
+      const candidates = [item.id.replace(':', '-'), slug, item.label].map(s => s.trim().toLowerCase()).filter(Boolean)
+      if (candidates.some(name => savedNames.has(name))) return false
+    }
+    if (item.destination === 'provider-key' || (!item.kind && !item.baseUrl)) {
+      const hintIcons = item.hints.map(hint => providerDisplayForVar(hint).iconId).filter(id => id !== 'custom')
+      if (
+        configuredProviders.has(slug)
+        || configuredTitles.has(item.label.trim().toLowerCase())
+        || hintIcons.some(id => configuredProviders.has(id))
+      ) {
+        return false
+      }
+    }
+    return true
+  })
+}
+
 function ProvidersToolsPanel({ profile, onChange, onNetwork, onSessions, onSignIn, onRestart }: {
   profile: ProfileDetail
   onChange: (p: ProfileDetail) => void
@@ -244,8 +297,7 @@ function ProvidersToolsPanel({ profile, onChange, onNetwork, onSessions, onSignI
   const { state, reload } = useLoad(() => api.harnesses(profile.id), profile.id)
   const [view, setView] = useState<{ id: string; value: HarnessesView } | null>(null)
   const accounts = useHarnessAccounts(profile.id, profile.state === 'running')
-  const [importing, setImporting] = useState(false)
-  const [connectOpen, setConnectOpen] = useState(false)
+  const discoveredHostConfigs = useDiscoveredHostConfigs()
   const shown = view?.id === profile.id ? view.value : (state.status === 'ready' ? state.value : null)
   const setProfileView = useCallback((next: HarnessesView) => setView({ id: profile.id, value: next }), [profile.id])
   const work = useProvidersWork({
@@ -265,21 +317,7 @@ function ProvidersToolsPanel({ profile, onChange, onNetwork, onSessions, onSignI
             <Badge size="sm" variant="quiet" className="ms-1 tabular-nums">
               {tn(installedCount, { one: '{n} installed', other: '{n} installed' })}
             </Badge>
-          ) : undefined}
-          headerAction={(
-            <div className="flex flex-wrap items-center gap-1.5">
-              <Button size="xs" variant="outline" onClick={() => setConnectOpen(true)}>
-                <PlugIcon aria-hidden />
-                {t('Connect')}
-              </Button>
-              {shown ? (
-                <Button size="xs" variant="outline" onClick={() => setImporting(true)}>
-                  <DownloadIcon aria-hidden />
-                  {t('Import from this computer…')}
-                </Button>
-              ) : null}
-            </div>
-          )}>
+          ) : undefined}>
           {!shown && state.status === 'loading' ? (
             <SettingsRowsSkeleton rows={SKELETON_ROWS} description control="actions" label={t('Loading AI Agents')} />
           ) : null}
@@ -300,20 +338,13 @@ function ProvidersToolsPanel({ profile, onChange, onNetwork, onSessions, onSignI
               accounts={accounts.check} onAccounts={accounts.setAccounts} onRetryAccounts={accounts.retry}
               onSignIn={onSignIn}
               onNetwork={onNetwork} onSessions={onSessions} onProfileChange={onChange} onRestart={onRestart}
+              detectedHostConfigs={row.harness.signsIn && row.harness.providers.length > 0
+                ? []
+                : unimportedHostConfigsForHarness(row.id, shown, discoveredHostConfigs)}
               closed={failingFor(reach, row.id)[0]?.host} />
           )) : null}
         </SettingsSection>
       </Spotlight>
-      <ConnectEditorDialog
-        profile={profile}
-        open={connectOpen}
-        onClose={() => setConnectOpen(false)}
-        onProfileChange={onChange}
-      />
-      {importing ? (
-        <ImportHostConfigsDialog profileId={profile.id} open={importing} onClose={() => setImporting(false)}
-          onImported={setProfileView} />
-      ) : null}
       {shown ? (
         <EndpointsSection profileId={profile.id} view={shown} work={work} onAdded={setProfileView}
           blocked={profile.privacy.blocked.map(b => b.name)} />

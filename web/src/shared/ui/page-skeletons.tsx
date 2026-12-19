@@ -14,10 +14,13 @@ import { BrowserCanvasSkeleton, CodeLinesSkeleton, TerminalLinesSkeleton } from 
 const MACHINE_NAME_WIDTHS = ['w-32', 'w-24', 'w-40', 'w-28'] as const
 
 /** Matches `ControlHub`: scrollable wrapper + collapsible Resources header +
- *  3-col StatStrip (omitted when remembered collapsed), Browser B3 row card,
- *  Projects list card, and Connected modules card. */
+ *  3-col StatStrip, Browser B3 row card, Projects list card, and Connected
+ *  modules card — omitting each block's body skeleton when remembered collapsed. */
 export function ProfilePageSkeleton({ label = t('Loading the profile') }: { label?: string }) {
   const metricsCollapsed = readStored(STORAGE_KEYS.profileMetricsCollapsed) === '1'
+  const browserCollapsed = readStored(STORAGE_KEYS.profileBrowserCollapsed) === '1'
+  const projectsCollapsed = readStored(STORAGE_KEYS.profileProjectsCollapsed) === '1'
+  const modulesCollapsed = readStored(STORAGE_KEYS.profileModulesCollapsed) === '1'
   return (
     <div
       {...skeletonStatusProps(label)}
@@ -25,35 +28,55 @@ export function ProfilePageSkeleton({ label = t('Loading the profile') }: { labe
       className="min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-gutter:stable]"
     >
       <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-8 py-6 narrow:px-4">
-        <div className="flex flex-col gap-2">
+        <div data-skeleton-section="resources" className="flex flex-col gap-2">
           <div className="flex min-h-6 items-center justify-between gap-2">
             <Skeleton className="h-3.5 w-24" />
             <Skeleton className="h-3.5 w-16" />
           </div>
           {metricsCollapsed ? null : <StatStripSkeleton cols={3} decorative />}
         </div>
-        <div className="space-y-2.5">
+        <div data-skeleton-section="browser" className="flex flex-col gap-2">
           <div className="flex min-h-6 items-center px-0.5">
-            <Skeleton className="h-3 w-20" />
+            <Skeleton className="h-3.5 w-20" />
           </div>
-          <div className="rounded-2xl stage-panel px-4 py-3.5">
-            <div className="flex min-h-7 items-center gap-2.5">
-              <Skeleton shape="round" className="size-2 shrink-0" />
-              <Skeleton className="h-3 w-36" />
-              <span className="flex-1" />
-              <div className="flex items-center gap-1">
-                <Skeleton shape="control" className="size-6" />
-                <Skeleton shape="control" className="size-6" />
-                <Skeleton shape="control" className="size-6" />
-                <Skeleton shape="control" className="size-6" />
+          {browserCollapsed ? null : (
+            <div data-skeleton-body="browser" className="rounded-2xl stage-panel px-4 py-3.5">
+              <div className="flex min-h-7 items-center gap-2.5">
+                <Skeleton shape="round" className="size-2 shrink-0" />
+                <Skeleton className="h-3 w-36" />
+                <span className="flex-1" />
+                <div className="flex items-center gap-1">
+                  <Skeleton shape="control" className="size-6" />
+                  <Skeleton shape="control" className="size-6" />
+                  <Skeleton shape="control" className="size-6" />
+                  <Skeleton shape="control" className="size-6" />
+                </div>
+                <span aria-hidden className="mx-1 h-4 w-px bg-border" />
+                <Skeleton shape="control" className="h-7 w-20" />
               </div>
-              <span aria-hidden className="mx-1 h-4 w-px bg-border" />
-              <Skeleton shape="control" className="h-7 w-20" />
             </div>
-          </div>
+          )}
         </div>
-        <SettingsGroupSkeleton rows={2} title headerAction description control="actions" decorative />
-        <SettingsGroupSkeleton rows={3} title headerAction description={false} control="none" decorative />
+        {projectsCollapsed ? (
+          <div data-skeleton-section="projects" className="flex min-h-6 items-center justify-between gap-4 px-0.5">
+            <Skeleton className="h-3.5 w-28" />
+            <Skeleton shape="control" className="h-6 w-24" />
+          </div>
+        ) : (
+          <div data-skeleton-section="projects">
+            <SettingsGroupSkeleton rows={2} title headerAction description control="actions" decorative />
+          </div>
+        )}
+        {modulesCollapsed ? (
+          <div data-skeleton-section="modules" className="flex min-h-6 items-center justify-between gap-4 px-0.5">
+            <Skeleton className="h-3.5 w-28" />
+            <Skeleton shape="control" className="h-6 w-24" />
+          </div>
+        ) : (
+          <div data-skeleton-section="modules">
+            <SettingsGroupSkeleton rows={3} title headerAction description={false} control="none" decorative />
+          </div>
+        )}
       </div>
     </div>
   )

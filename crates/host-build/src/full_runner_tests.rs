@@ -294,3 +294,46 @@ fn local_full_mac_populates_host_env_even_under_cleared_vmm_environment() {
         Some(&Some(canonical_home.join(".rustup").into_os_string()))
     );
 }
+
+#[test]
+fn local_full_mac_honors_explicit_program_path_and_rejects_unrunnable_paths() {
+    let tmp = TempDir::new().unwrap();
+    let fake_home = tmp.path().join("home");
+    let project = fake_home.join("proj");
+    let custom_dir = tmp.path().join("custom");
+    fs::create_dir_all(&project).unwrap();
+    fs::create_dir_all(&custom_dir).unwrap();
+    let tool = custom_dir.join("hello");
+    write_exec(&custom_dir, "hello", "#!/bin/sh\necho FULL_PROGRAM_PATH_OK\n");
+    let non_exec = custom_dir.join("notes");
+    fs::write(&non_exec, "not executable").unwrap();
+
+    // Runner has NO developer tools configured: program_path still runs.
+    let runner = LocalFullMac::new(LocalFullMacConfig::new(
+        fake_home,
+        "aliceuser".to_owned(),
+        "alice-mac.local".to_owned(),
+    ));
+    let mut req = BuildRequest::new("proj", &project, "hello", vec![]);
+    req.program_path = Some(tool);
+    req.timeout = Duration::from_secs(10);
+    let out = runner.run(&req).unwrap();
+    assert_eq!(out.exit_code, 0);
+    assert_eq!(out.landlock, None);
+    assert!(out.redacted_stdout.contains("FULL_PROGRAM_PATH_OK"));
+
+    for bad in [
+        non_exec,
+        custom_dir.join("missing"),
+        PathBuf::from("relative/tool"),
+        custom_dir,
+    ] {
+        let mut bad_req = BuildRequest::new("proj", &project, "hello", vec![]);
+        bad_req.program_path = Some(bad.clone());
+        assert!(
+            matches!(runner.run(&bad_req), Err(HostBuildError::UnsupportedTool { .. })),
+            "expected UnsupportedTool for {}",
+            bad.display()
+        );
+    }
+}

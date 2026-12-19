@@ -255,7 +255,6 @@ export const esBrowser: Record<string, string> = {
   'Copy export': 'Copiar exportación',
   '{n} cookies copied (clears in 60s)': '{n} cookies copiadas (se borra en 60 s)',
   'Save to file…': 'Guardar en archivo…',
-  'Format': 'Formato',
   'Session bundle (cookies + browser & device)': 'Paquete de sesión (cookies + navegador y dispositivo)',
   'Include browser & device data': 'Incluir datos del navegador y dispositivo',
   'No cookies stored in this browser yet.': 'Todavía no hay cookies guardadas en este navegador.',
@@ -293,4 +292,8 @@ export const esBrowser: Record<string, string> = {
   'Hide browser (keeps running)': 'Ocultar navegador (sigue ejecutándose)',
   'Return the browser to the app': 'Devolver el navegador a la aplicación',
   'It keeps running, with the same tabs': 'Sigue funcionando, con las mismas pestañas',
+  'Browser setup required on this VPS': 'Se requiere configurar el navegador en este VPS',
+  'Installs the isolated browser and its components on this VPS.': 'Instala el navegador aislado y sus componentes en este VPS.',
+  'Installing browser…': 'Instalando navegador…',
+  'Enter your sudo password in Terminal to finish installing the browser.': 'Introduce tu contraseña de sudo en Terminal para completar la instalación del navegador.',
 }

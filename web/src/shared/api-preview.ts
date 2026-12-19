@@ -5,6 +5,7 @@ import type {
 } from './api-types'
 import { previewBrowserApi, previewBrowserSummary } from './api-preview-browser'
 import { previewBundleApi } from './api-preview-bundle'
+import { previewComputerToolsApi } from './api-preview-computer-tools'
 import { previewFilesApi } from './api-preview-files'
 import { previewFolderExists, previewFoldersApi } from './api-preview-folders'
 import { previewProcessesApi } from './api-preview-processes'
@@ -18,7 +19,10 @@ import { previewIpQualityApi } from './api-preview-ip-quality'
 import { previewMetaApi, previewNotesOf } from './api-preview-meta'
 import { previewJournalApi } from './api-preview-journal'
 import { previewProxiesApi } from './api-preview-proxies'
-import { previewExitViewOf, previewServersApi, previewSshExitApi } from './api-preview-servers'
+import {
+  onPreviewConnectStep, previewExitViewOf, previewServerInfoFor, previewServersApi, previewSshExitApi,
+  schedulePreviewConnect,
+} from './api-preview-servers'
 import { previewSnapshotsApi } from './api-preview-snapshots'
 import { isSshConfigEnabled, previewHostPressure, previewSettingsApi } from './api-preview-settings'
 import { previewTemplatesApi } from './api-preview-templates'
@@ -85,6 +89,7 @@ function detail(p: ProfileSummary): ProfileDetail {
   const cores = p.id === 'scratch' ? 2 : 4
   return {
     ...p,
+    ...(remoteIds.has(p.id) ? previewServerInfoFor(p.serverName) : {}),
     exitView: EXITS[p.id] ?? { kind: 'none' as ExitKind, hasPassword: false },
     exitPin: EXIT_PINS[p.id] ?? { mode: 'off' },
     components: withBrowser.has(p.id) ? ['browser'] : [],
@@ -151,10 +156,19 @@ let drawn = 0
 
 function found(id: string): Promise<ProfileDetail> {
   const p = listed().find(x => x.id === id)
-  return p ? later(detail(p)) : Promise.reject(new CoreError({ kind: 'notFound', code: 'profileNotFound' }))
+  if (!p) return Promise.reject(new CoreError({ kind: 'notFound', code: 'profileNotFound' }))
+  if (remoteIds.has(id)) schedulePreviewConnect(id, 'open')
+  return later(detail(p))
 }
 
 const nothing = () => later(undefined)
+
+function boot(id: string) {
+  setState(id, 'starting')
+  if (remoteIds.has(id)) schedulePreviewConnect(id, 'start')
+  setTimeout(() => setState(id, 'running'), BOOT_MS)
+  return nothing()
+}
 
 export const previewApi: CoreApi = {
   listProfiles: () => later(listed()),
@@ -291,6 +305,7 @@ export const previewApi: CoreApi = {
   browserShow: nothing,
   browserOpen: () => later({ screen: [1920, 1080], avail: [1920, 1080], window: [0, 0, 1280, 800] }),
   browserClose: nothing,
+  browserInstallVps: () => later({ status: 'installed' as const }),
   browserDock: nothing,
   browserHide: nothing,
   ...previewBrowserApi(value => later(value)),
@@ -301,6 +316,7 @@ export const previewApi: CoreApi = {
     return found(id)
   },
   ...previewHostBuildApi(value => later(value), found),
+  ...previewComputerToolsApi(value => later(value)),
   hostPressure: () => later(previewHostPressure(listed())),
   ...previewIdleApi({ isRunning: id => stateOf(id) === 'running', isDirect: id => directIds.has(id), notify, found, later }),
   browserState: () => later({ name: 'Work', run: null, failed: null }),
@@ -329,21 +345,9 @@ export const previewApi: CoreApi = {
   // A project added or removed changes the count the list shows.
   ...previewProjectsApi(stateOf, value => later(value), () => { for (const l of listeners) l(listed()) }),
   checkStartResources: () => later({ ok: true, warnings: [] }),
-  startMachine(id) {
-    setState(id, 'starting')
-    setTimeout(() => setState(id, 'running'), BOOT_MS)
-    return nothing()
-  },
-  restartMachine(id) {
-    setState(id, 'starting')
-    setTimeout(() => setState(id, 'running'), BOOT_MS)
-    return nothing()
-  },
-  stopMachine(id) {
-    setState(id, 'stopping')
-    setTimeout(() => setState(id, 'stopped'), BOOT_MS)
-    return nothing()
-  },
+  startMachine: boot,
+  restartMachine: boot,
+  stopMachine(id) { setState(id, 'stopping'); setTimeout(() => setState(id, 'stopped'), BOOT_MS); return nothing() },
   checkExit: () => nothing(),
   listConnections: (id, limit, refused) =>
     later(connections(id).filter(c => !refused || c.verdict === 'refused').slice(0, limit)),
@@ -384,11 +388,9 @@ export const previewApi: CoreApi = {
   ...previewSettingsApi(value => later(value), listed, stateOf),
   ...previewSnapshotsApi(stateOf, id => encryptedIds.has(id), value => later(value)),
   clipboardText: () => navigator.clipboard.readText(),
-  onProfiles(listener) {
-    listeners.add(listener)
-    return () => listeners.delete(listener)
-  },
+  onProfiles(listener) { listeners.add(listener); return () => listeners.delete(listener) },
   onMachineError: () => () => {},
+  onProfileConnectStep: onPreviewConnectStep,
   onConnections: () => () => {},
   onHarnesses: () => () => {},
   onBrowserState: () => () => {},

@@ -1,5 +1,7 @@
 //! What a profile row says of the machine's hardware and idle state.
 
+use anclav_domain::PublicExit;
+
 use super::*;
 
 #[test]

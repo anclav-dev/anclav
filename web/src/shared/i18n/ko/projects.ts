@@ -79,7 +79,6 @@ export const koProjects: Record<string, string> = {
   'Only in the machine · {path}': '머신에만 있음 · {path}',
   'Save on this computer': '이 컴퓨터에 저장',
   '«{name}» from the machine gets a folder on this computer and stays in sync with it.': '머신의 «{name}»에 이 컴퓨터의 폴더가 생기고 계속 동기화됩니다.',
-  'Loading the folder': '폴더를 불러오는 중',
   'A new folder named «{name}». The machine’s files arrive with the first sync.': '«{name}»라는 새 폴더입니다. 머신의 파일은 첫 동기화 때 도착합니다.',
   'In the machine it moves to {path} first: only what is there syncs.': '머신에서는 먼저 {path}(으)로 옮겨집니다. 그곳에 있는 것만 동기화됩니다.',
   'Back to {place}': '{place}(으)로 되돌리기',

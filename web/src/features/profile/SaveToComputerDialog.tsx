@@ -4,7 +4,7 @@
    folder elsewhere in the machine moves there first. The first sync brings the
    machine's files; the project's row says so meanwhile (`first-copies.ts`).
    One fixed size whatever it shows. */
-import { useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 
 import { api, errorMessage, type FolderChoice, type ProjectView, type SavePlan } from '~/shared/api'
 import { t } from '~/shared/i18n'
@@ -29,9 +29,12 @@ export function SaveToComputerDialog({ profileId, path, onClose, onSaved }: {
   /** The profile's projects now, and the name of the one just saved. */
   onSaved: (projects: ProjectView[], name: string) => void
 }) {
+  const targetKey = path !== null ? `${profileId}:${path}` : null
+  const [savingKey, setSavingKey] = useState<string | null>(null)
+  const saving = targetKey !== null && savingKey === targetKey
   const open = path !== null
   return (
-    <Dialog open={open} onOpenChange={next => { if (!next) onClose() }}>
+    <Dialog open={open} onOpenChange={next => { if (!next && !saving) onClose() }}>
       <DialogPopup fixedHeight className="max-w-dialog-md dialog-h-lg">
         <DialogHeader>
           <DialogTitle>{t('Save on this computer')}</DialogTitle>
@@ -40,15 +43,27 @@ export function SaveToComputerDialog({ profileId, path, onClose, onSaved }: {
               { name: folderName(path ?? '') })} />
           </DialogDescription>
         </DialogHeader>
-        {path ? <SaveBody key={path} profileId={profileId} path={path} onClose={onClose} onSaved={onSaved} /> : null}
+        {path ? (
+          <SaveBody
+            key={targetKey!}
+            profileId={profileId}
+            path={path}
+            saving={saving}
+            onSavingChange={next => setSavingKey(next ? targetKey : null)}
+            onClose={onClose}
+            onSaved={onSaved}
+          />
+        ) : null}
       </DialogPopup>
     </Dialog>
   )
 }
 
-function SaveBody({ profileId, path, onClose, onSaved }: {
+function SaveBody({ profileId, path, saving, onSavingChange, onClose, onSaved }: {
   profileId: string
   path: string
+  saving: boolean
+  onSavingChange: (saving: boolean) => void
   onClose: () => void
   onSaved: (projects: ProjectView[], name: string) => void
 }) {
@@ -57,8 +72,12 @@ function SaveBody({ profileId, path, onClose, onSaved }: {
   const [selection, setSelection] = useState<DirectorySelection | null>(null)
   const [finder, setFinder] = useState<FolderChoice | null>(null)
   const [finderBusy, setFinderBusy] = useState(false)
-  const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const mountedRef = useRef(true)
+  useEffect(() => {
+    mountedRef.current = true
+    return () => { mountedRef.current = false }
+  }, [])
   const plan = state.status === 'ready' ? state.value : null
   // While another place is being picked, the footer says where it goes.
   const target = plan && choosing && selection ? `${selection.displayPath}/${plan.project}` : ''
@@ -67,10 +86,11 @@ function SaveBody({ profileId, path, onClose, onSaved }: {
     if (finderBusy) return
     setFinderBusy(true)
     api.chooseProjectFolder(profileId).then(picked => {
-      if (!picked) return
+      if (!mountedRef.current || !picked) return
       setFinder(picked)
       setSelection({ path: picked.path, displayPath: picked.path })
-    }, (e: unknown) => setError(errorMessage(e))).finally(() => setFinderBusy(false))
+    }, (e: unknown) => { if (mountedRef.current) setError(errorMessage(e)) })
+      .finally(() => { if (mountedRef.current) setFinderBusy(false) })
   }
   // A folder picked in Finder has its token already; one picked here is checked now.
   const parentToken = async (picked: DirectorySelection) => {
@@ -83,18 +103,21 @@ function SaveBody({ profileId, path, onClose, onSaved }: {
 
   const save = async () => {
     if (!plan || saving || (choosing && !selection)) return
-    setSaving(true)
+    onSavingChange(true)
     setError('')
     try {
       const parent = choosing && selection ? await parentToken(selection) : null
+      if (!mountedRef.current) return
       const projects = await api.saveMachineProject(profileId, path, parent)
       markFirstCopy(profileId, plan.project)
+      if (!mountedRef.current) return
+      onSavingChange(false)
       onSaved(projects, plan.project)
       onClose()
     } catch (e: unknown) {
-      setError(errorMessage(e))
+      if (mountedRef.current) setError(errorMessage(e))
     } finally {
-      setSaving(false)
+      if (mountedRef.current) onSavingChange(false)
     }
   }
 
@@ -117,7 +140,7 @@ function SaveBody({ profileId, path, onClose, onSaved }: {
         <span className="min-w-0 flex-1 truncate font-mono text-2xs text-muted-foreground">
           {target ? <VisibleText text={target} /> : null}
         </span>
-        <DialogClose render={<Button variant="ghost" />}>{t('Cancel')}</DialogClose>
+        <DialogClose disabled={saving} render={<Button variant="ghost" />}>{t('Cancel')}</DialogClose>
         <Button disabled={!plan || saving || (choosing && !selection)} onClick={() => void save()}>
           {saving ? <Spinner /> : null}
           {t('Save')}

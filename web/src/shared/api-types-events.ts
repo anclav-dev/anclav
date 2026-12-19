@@ -14,6 +14,7 @@ export type MachineEventKind =
   | 'privacy_checked'
   | 'host_build_changed'
   | 'profile_exported' | 'profile_imported'
+  | 'tool_ran'
 
 export type MachineEventRow = {
   /** Seconds since the Unix epoch. */

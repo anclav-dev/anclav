@@ -63,7 +63,11 @@ pub fn run(ctx: &Ctx, cmd: ProcessCmd) -> Result<()> {
     let svc = ProcessService {
         runtime: &ctx.runtime,
     };
-    let id = |i: &str| ProfileId::try_from(i.to_owned()).context("profile id");
+    let id = |i: &str| -> Result<ProfileId> {
+        let pid = ProfileId::try_from(i.to_owned()).context("profile id")?;
+        ctx.prepare_secrets_for_profile_id(&pid);
+        Ok(pid)
+    };
     match cmd {
         ProcessCmd::Ls { id: i, view, samples } => {
             let details: Vec<ProcessDetail> = view.map(View::detail).into_iter().collect();

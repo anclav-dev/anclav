@@ -53,15 +53,15 @@ export function Stat({ icon, label, value, note, visual, hint }: {
       </span>
       {value === null
         ? <Skeleton className="my-1.5 h-5 w-20" />
-        : <span className="truncate text-2xl font-medium tracking-tight text-foreground tabular-nums">{value}</span>}
+        : <span className="truncate text-2xl font-medium tracking-tight text-foreground tabular-nums animate-fade-in motion-reduce:animate-none">{value}</span>}
       {typeof note === 'string'
-        ? <span className="truncate text-2xs text-muted-foreground tabular-nums">{note}</span>
+        ? <span className="truncate text-2xs text-muted-foreground tabular-nums animate-fade-in motion-reduce:animate-none">{note}</span>
         : isStringList(note)
           ? note.length > 0
-            ? <span className="text-2xs text-muted-foreground tabular-nums">{factsLine(note)}</span>
+            ? <span className="text-2xs text-muted-foreground tabular-nums animate-fade-in motion-reduce:animate-none">{factsLine(note)}</span>
             : <span className="h-4" />
           : note
-            ? <span className="flex min-w-0 items-center text-2xs text-muted-foreground tabular-nums">{note}</span>
+            ? <span className="flex min-w-0 items-center text-2xs text-muted-foreground tabular-nums animate-fade-in motion-reduce:animate-none">{note}</span>
             : <span className="h-4" />}
       {visual ? (
         <div data-slot="stat-visual" className="pointer-events-none mt-auto flex h-7 items-end">
@@ -78,7 +78,7 @@ export function Stat({ icon, label, value, note, visual, hint }: {
 function Figure({ value, unit }: { value: string | null; unit?: string }) {
   if (value === null) return <Skeleton className="my-1 h-4 w-20" />
   return (
-    <span className="flex min-w-0 items-baseline gap-1.5">
+    <span className="flex min-w-0 items-baseline gap-1.5 animate-fade-in motion-reduce:animate-none">
       <span className="truncate text-base font-medium text-foreground tabular-nums">{value}</span>
       {unit ? <span className="min-w-0 truncate text-xs text-muted-foreground">{unit}</span> : null}
     </span>
@@ -101,7 +101,7 @@ export function StatCard({ icon, title, value, unit, note, children }: {
       <Figure value={value} unit={unit} />
       {note === null
         ? <Skeleton className="my-0.5 h-3 w-40" />
-        : <span className="text-xs text-muted-foreground tabular-nums">{note}</span>}
+        : <span className="text-xs text-muted-foreground tabular-nums animate-fade-in motion-reduce:animate-none">{note}</span>}
       {children ? <div className="mt-3 flex flex-col gap-2">{children}</div> : null}
     </Panel>
   )

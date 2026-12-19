@@ -32,11 +32,14 @@ mod owner;
 mod part_check;
 mod parts;
 mod reconnect;
+mod remote_bridge;
+mod reverse;
 mod route;
 mod route_jump;
 mod route_setup;
 mod run_dir;
 mod sync;
+mod upload;
 mod vault_dial;
 mod vault_journal;
 mod vault_proxy;
@@ -53,12 +56,12 @@ use anclav_app::{AdapterError, HostKey, NewKey, OnceLogin, Ran, RemoteHost};
 use anclav_domain::{Exit, KeyName, Server, ServerId, ServerKey, ServerSecrets};
 
 use crate::agent::Agent;
-use crate::bounded::upload_limits;
 use crate::caller::{Caller, PerServer};
-use crate::command::{Call, Paths, plain_remote, ran, remote, send};
+use crate::command::{Call, Paths, plain_remote, ran, remote};
 use crate::reconnect::Link;
 use crate::route::{OpenedWith, Relay};
 
+pub use anclav_host_bridge::BridgeObserver;
 pub use askpass::askpass_reply;
 pub use bounded::TooSlow;
 pub use command::Call as SshCall;
@@ -67,6 +70,7 @@ pub use host_key::pinned_raw;
 pub use link_serve::{GivenSecrets, machine_alive, serve_link};
 pub use machines::RemoteMachines;
 pub use parts::{LocalParts, MANIFEST};
+pub use remote_bridge::HostBuildPlanner;
 pub use run_dir::short_run_dir;
 
 pub(crate) type Result<T> = std::result::Result<T, AdapterError>;
@@ -205,14 +209,7 @@ impl SshRemote {
     /// Registers a reverse Unix-socket forward (`vault_proxy`) for `DirectHost`
     /// profiles with automatic socket rotation and sleep/wake recovery (ADR 0032).
     pub fn forward_reverse(&self, server: &Server, local: &Path, remote_run: &str) -> Result<()> {
-        plain_remote(remote_run)?;
-        run_dir::check_socket_path(local)?;
-        let gate = self.gate(&server.id);
-        let _guard = gate.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(open) = self.lock().get_mut(&server.id) {
-            open.link.want_reverse(local.to_owned(), remote_run.to_owned());
-        }
-        self.master_locked(server)
+        self.forward_reverse_named(server, local, remote_run, reverse::API_PROXY_NAME)
     }
 
     /// The server's pinned host key as `<key-type> <base64>` (matching `SshExit::host_key`).
@@ -294,33 +291,7 @@ impl RemoteHost for SshRemote {
         sha256: &str,
         sent: &mut dyn FnMut(u64),
     ) -> Result<()> {
-        plain_remote(remote_path)?;
-        if sha256.len() != 64 || !sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return Err("not a sha256".into());
-        }
-        self.master(server)?;
-        let part = format!("{remote_path}.part");
-        let script = format!(
-            "sh -c 'umask 077; cat > {part} && s=$( (sha256sum || shasum -a 256) < {part} | cut -d\" \" -f1) \
-             && [ \"$s\" = {sha256} ] && mv {part} {remote_path} || {{ rm -f {part}; exit 3; }}'"
-        );
-        let mut file = std::fs::File::open(local)?;
-        let size = file.metadata()?.len();
-        let child = self
-            .call(server, &[])
-            .command()
-            .arg(remote(&script))
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .spawn()?;
-        let feed: bounded::Feed = Box::new(move |input, told| send(&mut file, input, told));
-        let out = bounded::finish(child, upload_limits(size), feed, sent)?;
-        match out.status.code() {
-            Some(0) => Ok(()),
-            Some(3) => Err(format!("{remote_path}: the copy on the server differs; removed").into()),
-            _ => Err(format!("upload: {}", String::from_utf8_lossy(&out.stderr).trim()).into()),
-        }
+        self.upload_file(server, local, remote_path, sha256, sent)
     }
 
     fn forward(&self, server: &Server, local: &Path, remote_path: &str) -> Result<()> {

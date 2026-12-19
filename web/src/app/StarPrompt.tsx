@@ -1,6 +1,7 @@
-/* Non-intrusive, one-time GitHub Star prompt mounted only in the main window
-   (`App.tsx`). Surfaces once after >= 3 genuine profile starts during a calm
-   15s idle moment, never covers dialogs or the setup gate, and dismisses forever. */
+/* Non-intrusive GitHub Star prompt mounted only in the main window (`App.tsx`).
+   Surfaces during a calm 15s idle moment once >= 3 profile starts have occurred,
+   never covers dialogs or the setup gate. «Later» / × / Escape hides it for the
+   current session only; «Don't show again» and «Star on GitHub» dismiss forever. */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ExternalLinkIcon, StarIcon, XIcon } from 'lucide-react'
 
@@ -99,7 +100,12 @@ export function StarPrompt({
     setStarts(prev => (prev === result.starts ? prev : result.starts))
   }, [list])
 
-  const dismiss = useCallback(() => {
+  const snooze = useCallback(() => {
+    setShownThisSession(true)
+    setVisible(false)
+  }, [])
+
+  const dismissForever = useCallback(() => {
     markStarPromptDismissed()
     setShownThisSession(true)
     setDismissed(true)
@@ -114,9 +120,9 @@ export function StarPrompt({
   const markDismissedOnly = useCallback(() => { setDismissed(true) }, [])
 
   const handleStar = useCallback(() => {
-    dismiss()
+    dismissForever()
     void api.openGithubRepo().catch(showError)
-  }, [dismiss])
+  }, [dismissForever])
 
   const eligible = !dismissed && !visible && !shownThisSession && starts >= STAR_PROMPT_THRESHOLD
   useCalmIdleTrigger(eligible, idleMs, pollMs, show, markDismissedOnly)
@@ -126,11 +132,11 @@ export function StarPrompt({
     const onKey = (e: KeyboardEvent) => {
       if (!shouldHandleStarPromptEscape(e)) return
       e.preventDefault()
-      dismiss()
+      snooze()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [visible, dismiss])
+  }, [visible, snooze])
 
   useEffect(() => {
     setStarPromptVisible(visible && !dismissed)
@@ -144,28 +150,33 @@ export function StarPrompt({
       data-star-prompt
       role="region"
       aria-label={t('Enjoying anclav?')}
-      className="fixed inset-x-4 bottom-4 ms-auto z-sheet max-w-90 popup-surface rounded-2xl shadow-popup p-4 animate-enter motion-reduce:animate-none"
+      className="fixed inset-x-4 bottom-4 ms-auto z-sheet max-w-96 popup-surface rounded-2xl shadow-popup p-4 animate-enter motion-reduce:animate-none"
     >
       <div className="flex items-start justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
           <StarIcon aria-hidden className="size-4 shrink-0 text-warning-foreground" />
           <h2 className="text-sm font-medium text-foreground">{t('Enjoying anclav?')}</h2>
         </div>
-        <Button size="icon-micro" variant="ghost-muted" aria-label={t('Close')} onClick={dismiss}>
+        <Button size="icon-micro" variant="ghost-muted" aria-label={t('Close')} onClick={snooze}>
           <XIcon aria-hidden />
         </Button>
       </div>
       <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
         {t('anclav is open source. A GitHub star helps other developers find it.')}
       </p>
-      <div className="mt-3 flex items-center justify-end gap-2">
-        <Button size="sm" variant="ghost" onClick={dismiss}>
-          {t('Dismiss')}
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+        <Button size="xs" variant="ghost-muted" onClick={dismissForever}>
+          {t("Don't show again")}
         </Button>
-        <Button size="sm" variant="default" onClick={handleStar}>
-          {t('Star on GitHub')}
-          <ExternalLinkIcon aria-hidden />
-        </Button>
+        <div className="flex items-center gap-1.5">
+          <Button size="sm" variant="ghost" onClick={snooze}>
+            {t('Later')}
+          </Button>
+          <Button size="sm" variant="default" onClick={handleStar}>
+            {t('Star on GitHub')}
+            <ExternalLinkIcon aria-hidden />
+          </Button>
+        </div>
       </div>
     </aside>
   )

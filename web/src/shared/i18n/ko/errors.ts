@@ -28,8 +28,10 @@ export const koErrors: Record<string, string> = {
   'The machine did not answer in time.': '머신이 제시간에 응답하지 않았습니다.',
   'The machine is already starting or stopping.': '머신이 이미 시작 중이거나 중지 중입니다.',
   'The machine takes this change only when it starts again. Nothing was changed.': '이 변경은 머신이 다시 시작될 때만 적용됩니다. 아무것도 바뀌지 않았습니다.',
-  'The machine was started by an older version of anclav: it can do this once it starts again (on a server, once its server part is updated in Settings → Servers).':
-    '이 머신은 이전 버전의 anclav로 시작되었습니다. 다시 시작하면 이 작업을 할 수 있습니다(서버에서는 설정 → 서버에서 서버 구성 요소를 업데이트한 뒤).',
+  'The machine was started by an older version of anclav: it can do this once it starts again (on a server, once its server part is updated in Settings → Integrations → Remote servers).':
+    '이 머신은 이전 버전의 anclav로 시작되었습니다. 다시 시작하면 이 작업을 할 수 있습니다(서버에서는 설정 → 연동 → 원격 서버에서 서버 구성 요소를 업데이트한 뒤).',
+  'This machine was started by an older version of anclav. Restart it to open the browser.':
+    '이 머신은 이전 버전의 anclav로 시작되었습니다. 브라우저를 열려면 다시 시작하세요.',
   'The browser is not installed in this profile: install it in its Browser tab.':
     '이 프로필에 브라우저가 설치되어 있지 않습니다. 브라우저 탭에서 설치하세요.',
   'The machine started without the browser: restart it to use the browser.':

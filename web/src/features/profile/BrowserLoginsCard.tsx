@@ -1,7 +1,7 @@
 /* Read-only «From this profile's browser» card inside `VaultSection.tsx`.
    Reads Camoufox saved logins on demand; passwords stay masked until explicitly
    revealed, copy with 30s auto-clear, or save to the profile's encrypted Vault. */
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   BookmarkPlusIcon, CompassIcon, CopyIcon, DownloadIcon, EllipsisIcon, EyeIcon, EyeOffIcon, LockIcon, RefreshCwIcon,
 } from 'lucide-react'
@@ -16,8 +16,9 @@ import { webHost } from '~/shared/lib/web-url'
 import { startMachineWithCheck } from '~/shared/start-resources'
 import { Button, IconButton } from '~/shared/ui/button'
 import { showError } from '~/shared/ui/error-toast'
+import { FailureNote } from '~/shared/ui/failure-note'
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from '~/shared/ui/menu'
-import { PaginationBar } from '~/shared/ui/pagination'
+import { PaginatedBody, PaginationBar } from '~/shared/ui/pagination'
 import { SettingsSection } from '~/shared/ui/settings/settings-layout'
 import { SettingsRowsSkeleton } from '~/shared/ui/skeleton'
 import { Spinner } from '~/shared/ui/spinner'
@@ -126,6 +127,83 @@ function showImportOutcomeToast(res: BrowserLoginsImportResult): void {
   }
 }
 
+type LoginsSettled =
+  | { key: string; data: BrowserLoginsView }
+  | { key: string; error: unknown }
+
+type RequestGuard = {
+  isCurrent: (targetId: string, gen: number) => boolean
+  isProfileActive: (targetId: string) => boolean
+  currentGen: () => number
+}
+
+function useBrowserLoginsList(profileId: string, loadKey: string, onReset: () => void) {
+  const [settled, setSettled] = useState<LoginsSettled | null>(null)
+  const [refreshing, setRefreshing] = useState(false)
+  const profileIdRef = useRef(profileId)
+  const genRef = useRef(0)
+  const mountedRef = useRef(true)
+
+  const [shownKey, setShownKey] = useState(loadKey)
+  if (loadKey !== shownKey) {
+    setShownKey(loadKey)
+    setRefreshing(false)
+    onReset()
+  }
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => { mountedRef.current = false }
+  }, [])
+
+  const isCurrent = useCallback(
+    (targetId: string, gen: number) => mountedRef.current && profileIdRef.current === targetId && genRef.current === gen,
+    [],
+  )
+  const isProfileActive = useCallback(
+    (targetId: string) => mountedRef.current && profileIdRef.current === targetId,
+    [],
+  )
+
+  const load = useCallback(() => {
+    const targetId = profileId
+    const targetKey = loadKey
+    const gen = ++genRef.current
+    setRefreshing(true)
+    onReset()
+    api.listBrowserLogins(targetId).then(
+      res => { if (isCurrent(targetId, gen)) setSettled({ key: targetKey, data: res }) },
+      (e: unknown) => {
+        if (!isCurrent(targetId, gen)) return
+        setSettled({ key: targetKey, error: e })
+        showError(e)
+      },
+    ).finally(() => { if (isCurrent(targetId, gen)) setRefreshing(false) })
+  }, [profileId, loadKey, isCurrent, onReset])
+
+  useEffect(() => {
+    profileIdRef.current = profileId
+    const targetId = profileId
+    const gen = ++genRef.current
+    let active = true
+    api.listBrowserLogins(targetId).then(
+      res => { if (active && isCurrent(targetId, gen)) { setSettled({ key: loadKey, data: res }); onReset() } },
+      (e: unknown) => { if (active && isCurrent(targetId, gen)) { setSettled({ key: loadKey, error: e }); showError(e) } },
+    )
+    return () => { active = false; genRef.current += 1 }
+  }, [profileId, loadKey, isCurrent, onReset])
+
+  const current = settled?.key === loadKey ? settled : null
+  const guard: RequestGuard = { isCurrent, isProfileActive, currentGen: () => genRef.current }
+  return {
+    data: current && 'data' in current ? current.data : null,
+    loadError: current && 'error' in current ? current.error : null,
+    loading: current === null || refreshing,
+    load,
+    guard,
+  }
+}
+
 function useBrowserLogins(
   profileId: string,
   machineRunning: boolean,
@@ -133,74 +211,70 @@ function useBrowserLogins(
   onImportedAll: (entries: VaultEntrySummary[]) => void,
 ) {
   const loadKey = `${profileId}:${machineRunning ? 'run' : 'stop'}`
-  const [data, setData] = useState<BrowserLoginsView | null>(null)
-  const [loadedKey, setLoadedKey] = useState<string | null>(null)
-  const [refreshing, setRefreshing] = useState(false)
   const [revealed, setRevealed] = useState<Record<string, BrowserLoginRevealed>>({})
   const [revealingId, setRevealingId] = useState<string | null>(null)
   const [savingId, setSavingId] = useState<string | null>(null)
   const [importingAll, setImportingAll] = useState(false)
 
-  const load = useCallback(() => {
-    setRefreshing(true)
+  const resetActions = useCallback(() => {
     setRevealed({})
-    api.listBrowserLogins(profileId).then(
-      res => { setData(res); setLoadedKey(loadKey) },
-      (e: unknown) => showError(e),
-    ).finally(() => setRefreshing(false))
-  }, [profileId, loadKey])
+    setRevealingId(null)
+    setSavingId(null)
+    setImportingAll(false)
+  }, [])
 
-  useEffect(() => {
-    let active = true
-    api.listBrowserLogins(profileId).then(
-      res => { if (active) { setData(res); setRevealed({}); setLoadedKey(loadKey) } },
-      (e: unknown) => { if (active) { showError(e); setLoadedKey(loadKey) } },
-    )
-    return () => { active = false }
-  }, [profileId, loadKey])
+  const { data, loadError, loading, load, guard } = useBrowserLoginsList(profileId, loadKey, resetActions)
 
   const toggleReveal = (loginId: string) => {
     if (revealed[loginId]) {
       setRevealed(prev => { const next = { ...prev }; delete next[loginId]; return next })
       return
     }
+    const targetId = profileId
+    const gen = guard.currentGen()
     setRevealingId(loginId)
-    api.revealBrowserLogin(profileId, loginId).then(
-      entry => setRevealed(prev => ({ ...prev, [loginId]: entry })),
-      (e: unknown) => showError(e),
-    ).finally(() => setRevealingId(curr => (curr === loginId ? null : curr)))
+    api.revealBrowserLogin(targetId, loginId).then(
+      entry => { if (guard.isCurrent(targetId, gen)) setRevealed(prev => ({ ...prev, [loginId]: entry })) },
+      (e: unknown) => { if (guard.isCurrent(targetId, gen)) showError(e) },
+    ).finally(() => { if (guard.isProfileActive(targetId)) setRevealingId(curr => (curr === loginId ? null : curr)) })
   }
 
   const copyField = (loginId: string, field: 'username' | 'password') => {
-    api.copyBrowserLogin(profileId, loginId, field).then(
-      () => showToast(field === 'password' ? t('Copied (clears in 30s)') : t('Copied')),
-      (e: unknown) => showError(e),
+    const targetId = profileId
+    const gen = guard.currentGen()
+    api.copyBrowserLogin(targetId, loginId, field).then(
+      () => { if (guard.isCurrent(targetId, gen)) showToast(field === 'password' ? t('Copied (clears in 30s)') : t('Copied')) },
+      (e: unknown) => { if (guard.isCurrent(targetId, gen)) showError(e) },
     )
   }
 
   const saveToVault = (loginId: string) => {
+    const targetId = profileId
+    const gen = guard.currentGen()
     setSavingId(loginId)
-    api.saveBrowserLoginToVault(profileId, loginId).then(
-      summary => { onSavedToVault(summary); showToast(t('Saved to Vault')) },
-      (e: unknown) => showError(e),
-    ).finally(() => setSavingId(curr => (curr === loginId ? null : curr)))
+    api.saveBrowserLoginToVault(targetId, loginId).then(
+      summary => { if (guard.isCurrent(targetId, gen)) { onSavedToVault(summary); showToast(t('Saved to Vault')) } },
+      (e: unknown) => { if (guard.isCurrent(targetId, gen)) showError(e) },
+    ).finally(() => { if (guard.isProfileActive(targetId)) setSavingId(curr => (curr === loginId ? null : curr)) })
   }
 
   const importAll = () => {
+    const targetId = profileId
+    const gen = guard.currentGen()
     setImportingAll(true)
-    api.importAllBrowserLoginsToVault(profileId).then(
+    api.importAllBrowserLoginsToVault(targetId).then(
       res => {
+        if (!guard.isCurrent(targetId, gen)) return
         onImportedAll(res.entries)
         showImportOutcomeToast(res)
         if (res.primaryPasswordProtected) load()
       },
-      (e: unknown) => showError(e),
-    ).finally(() => setImportingAll(false))
+      (e: unknown) => { if (guard.isCurrent(targetId, gen)) showError(e) },
+    ).finally(() => { if (guard.isCurrent(targetId, gen)) setImportingAll(false) })
   }
 
-  const loading = loadedKey !== loadKey || refreshing
   return {
-    data, loading, revealed, revealingId, savingId, importingAll,
+    data, loadError, loading, revealed, revealingId, savingId, importingAll,
     load, toggleReveal, copyField, saveToVault, importAll,
   }
 }
@@ -217,7 +291,7 @@ export function BrowserLoginsCard({
   onImportedAll: (entries: VaultEntrySummary[]) => void
 }) {
   const {
-    data, loading, revealed, revealingId, savingId, importingAll,
+    data, loadError, loading, revealed, revealingId, savingId, importingAll,
     load, toggleReveal, copyField, saveToVault, importAll,
   } = useBrowserLogins(profileId, machineRunning, onSavedToVault, onImportedAll)
   const [page, setPage] = useState(1)
@@ -254,9 +328,14 @@ export function BrowserLoginsCard({
         </div>
       )}
     >
-      {!data || loading ? (
+      {loading ? (
         <SettingsRowsSkeleton rows={2} icon={false} description control="actions" label={t('Reading saved browser logins…')} />
-      ) : data.status === 'machineStopped' ? (
+      ) : loadError !== null ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-4">
+          <FailureNote error={loadError} />
+          <Button size="xs" variant="outline" onClick={load}>{t('Retry')}</Button>
+        </div>
+      ) : !data ? null : data.status === 'machineStopped' ? (
         <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-4 text-xs text-muted-foreground">
           <span>{t("Start this profile's machine to view saved browser logins.")}</span>
           <StartButton size="xs" variant="outline" busy={starting} disabled={starting} onClick={startMachine}>
@@ -276,19 +355,27 @@ export function BrowserLoginsCard({
         </p>
       ) : (
         <div className="flex flex-col">
-          {paged.items.map(login => (
-            <BrowserLoginRow
-              key={login.id}
-              profileId={profileId}
-              login={login}
-              revealed={revealed[login.id] ?? null}
-              revealing={revealingId === login.id}
-              saving={savingId === login.id}
-              onToggleReveal={toggleReveal}
-              onCopy={copyField}
-              onSaveToVault={saveToVault}
-            />
-          ))}
+          <PaginatedBody
+            className="flex flex-col"
+            active={paged.totalPages > 1}
+            isFullPage={paged.items.length === INLINE_PAGE_SIZE}
+            page={paged.page}
+            resetKey={profileId}
+          >
+            {paged.items.map(login => (
+              <BrowserLoginRow
+                key={login.id}
+                profileId={profileId}
+                login={login}
+                revealed={revealed[login.id] ?? null}
+                revealing={revealingId === login.id}
+                saving={savingId === login.id}
+                onToggleReveal={toggleReveal}
+                onCopy={copyField}
+                onSaveToVault={saveToVault}
+              />
+            ))}
+          </PaginatedBody>
           <PaginationBar
             page={paged.page}
             totalPages={paged.totalPages}

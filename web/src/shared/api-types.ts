@@ -4,6 +4,7 @@
 import type { BrowserCap, BrowserSummary } from './browser-types'
 import type { BrowserSettingsApi } from './api-types-browser'
 import type { BundleApi } from './api-types-bundle'
+import type { ComputerToolsApi } from './api-types-computer-tools'
 import type { FilesApi } from './api-types-files'
 import type { FoldersApi } from './api-types-folders'
 import type { HarnessesApi, HarnessesChanged, InstallProgress } from './api-types-harnesses'
@@ -18,7 +19,7 @@ import type { ImageApi } from './api-types-image'
 import type { PortsApi, PortView } from './api-types-ports'
 import type { ProcessesApi } from './api-types-processes'
 import type { ProxiesApi } from './api-types-proxies'
-import type { ServerMode, ServersApi } from './api-types-servers'
+import type { ProfileConnectStep, ProfileServerInfo, ServerMode, ServersApi } from './api-types-servers'
 import type { SnapshotsApi } from './api-types-snapshots'
 import type { TemplatesApi } from './api-types-templates'
 import type { TransferApi } from './api-types-transfer'
@@ -28,6 +29,7 @@ import type { TerminalApi } from './terminal-types'
 export type * from './browser-types'
 export type * from './terminal-types'
 export type * from './api-types-bundle'
+export type * from './api-types-computer-tools'
 export type * from './api-types-files'
 export type * from './api-types-folders'
 export type * from './api-types-harnesses'
@@ -204,7 +206,7 @@ export type PresetChange =
 /** An optional component of a profile (`domain::Component`). */
 export type ComponentId = 'browser'
 
-export type ProfileDetail = ProfileSummary & {
+export type ProfileDetail = ProfileSummary & ProfileServerInfo & {
   device: DeviceView
   resources: Resources
   exitView: ExitView
@@ -312,7 +314,7 @@ export type * from './api-types-vault'
 
 /** Everything the UI asks of the core (`api.ts`; the sample data in `api-preview.ts`). */
 export type CoreApi = AppSettingsApi & HarnessesApi & HostBuildApi & HostPressureApi & IdleApi<ProfileDetail> & FilesApi & FoldersApi & TemplatesApi & TransferApi & ServersApi & SnapshotsApi & ReachApi & EntryApi & SshExitApi & SecretsApi & TerminalApi & JournalApi
-  & BrowserSettingsApi & BundleApi<ProfileSummary> & ProcessesApi & EventsApi & ImageApi & PortsApi & ProxiesApi & ProjectsApi & ProfileVaultApi & {
+  & BrowserSettingsApi & BundleApi<ProfileSummary> & ComputerToolsApi & ProcessesApi & EventsApi & ImageApi & PortsApi & ProxiesApi & ProjectsApi & ProfileVaultApi & {
   listProfiles(): Promise<ProfileSummary[]>
   setProfileFolder(profileId: string, folderId: string | null): Promise<ProfileSummary>
   getProfile(id: string): Promise<ProfileDetail>
@@ -388,6 +390,8 @@ export type CoreApi = AppSettingsApi & HarnessesApi & HostBuildApi & HostPressur
   /** Every change of the profile list (states included); returns «stop listening». */
   onProfiles(listener: (profiles: ProfileSummary[]) => void): () => void
   onMachineError(listener: (error: MachineError) => void): () => void
+  /** Live connection / startup steps for remote profiles (`profile-connect-step`). */
+  onProfileConnectStep(listener: (step: ProfileConnectStep) => void): () => void
   /** A profile's harnesses after its automatic updates changed something. */
   onHarnesses(listener: (change: HarnessesChanged) => void): () => void
   /** A profile's connection log changed (its machine connected somewhere). */

@@ -145,6 +145,8 @@ mod tests {
                 stop_at_s: None,
                 cpu_percent: Some(5),
             }),
+            tool_asks_seq: 0,
+            tool_runs_seq: 0,
         };
         assert!(idle_status(&running, None).is_some());
         assert_eq!(idle_status(&running, Some(Doing::Starting)), None);

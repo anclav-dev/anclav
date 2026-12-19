@@ -281,7 +281,13 @@ fn spawn_handoff(bin: &Path, args: &[String], title: &str) -> CommandResult<()> 
     let deadline = Instant::now() + CLI_HANDOFF_WAIT;
     while Instant::now() < deadline {
         match child.try_wait() {
-            Ok(Some(_)) => return Ok(()),
+            Ok(Some(status)) => {
+                return if status.success() {
+                    Ok(())
+                } else {
+                    Err(launch_failed(title))
+                };
+            }
             Ok(None) => std::thread::sleep(Duration::from_millis(25)),
             Err(_) => break,
         }
@@ -334,4 +340,15 @@ pub(super) fn open_bundle(bundle: &Path, title: &str) -> CommandResult<()> {
 #[cfg(not(target_os = "macos"))]
 pub(super) fn open_bundle(bin: &Path, title: &str) -> CommandResult<()> {
     spawn_detached(bin, &[], "ext-app-reap", title)
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod handoff_tests {
+    use super::*;
+
+    #[test]
+    fn spawn_handoff_checks_fast_exit_status() {
+        assert!(spawn_handoff(Path::new("/usr/bin/true"), &[], "Test").is_ok());
+        assert!(spawn_handoff(Path::new("/usr/bin/false"), &[], "Test").is_err());
+    }
 }

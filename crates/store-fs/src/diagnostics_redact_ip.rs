@@ -230,8 +230,7 @@ fn parse_ipv6_cand(cand: &str) -> Option<(Ipv6Addr, usize)> {
     if let Ok(v6) = Ipv6Addr::from_str(cand) {
         return Some((v6, cand.len()));
     }
-    if colons >= 8
-        && let Some((addr, port)) = cand.rsplit_once(':')
+    if let Some((addr, port)) = cand.rsplit_once(':')
         && port.parse::<u16>().is_ok()
         && let Ok(v6) = Ipv6Addr::from_str(addr)
     {
@@ -350,20 +349,36 @@ pub(super) fn is_prefixed_secret(token: &str, prefixes: &[&str], min_len: usize)
             || token.bytes().any(|b| b.is_ascii_digit());
         return all_alnum && looks_aws;
     }
-    prefixes.iter().any(|p| lower.starts_with(p))
+    prefixes
+        .iter()
+        .any(|p| lower.starts_with(p) && token.len() > p.len())
 }
 
 fn match_prefixed_token(line: &str, start: usize, prefixes: &[&str], min_len: usize) -> Option<usize> {
     let bytes = line.as_bytes();
     let mut end = start;
     while end < bytes.len()
-        && (bytes[end].is_ascii_alphanumeric() || matches!(bytes[end], b'_' | b'-' | b'.'))
+        && (bytes[end].is_ascii_alphanumeric() || matches!(bytes[end], b'_' | b'-' | b'.' | b'/' | b':'))
     {
         end += 1;
     }
-    while end > start && bytes[end - 1] == b'.' {
+    while end > start && matches!(bytes[end - 1], b'.' | b'/' | b':') {
         end -= 1;
     }
     let token = &line[start..end];
     is_prefixed_secret(token, prefixes, min_len).then_some(end)
+}
+
+#[cfg(test)]
+mod compressed_ipv6_tests {
+    use super::*;
+
+    #[test]
+    fn redacts_compressed_public_ipv6_with_port_while_preserving_local() {
+        let line = "pub 2001:4860::8888:10808 mapped ::ffff:203.0.113.9:443 ula fd12::1:10808 loop ::1:10808";
+        assert_eq!(
+            redact_public_ipv6(line),
+            "pub <ip>:10808 mapped <ip>:443 ula fd12::1:10808 loop ::1:10808"
+        );
+    }
 }

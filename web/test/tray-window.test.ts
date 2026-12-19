@@ -10,7 +10,7 @@ import { afterEach, describe, it } from 'node:test'
 import { act, fireEvent, h, renderUi, screen, userClick, waitFor } from './render.ts'
 import { render } from '@testing-library/react'
 import { TrayWindow } from '../src/features/tray/TrayWindow.tsx'
-import { api, type ProfileSummary } from '../src/shared/api.ts'
+import { api, type ProfileSummary, type ToolAsk } from '../src/shared/api.ts'
 import { ToastProvider } from '../src/shared/ui/toast.tsx'
 import { TooltipProvider } from '../src/shared/ui/tooltip.tsx'
 
@@ -28,6 +28,8 @@ const saved = {
   trayQuit: api.trayQuit,
   startMachine: api.startMachine,
   onLanguage: api.onLanguage,
+  toolAsks: api.toolAsks,
+  onToolAsks: api.onToolAsks,
 }
 
 afterEach(() => {
@@ -205,5 +207,32 @@ describe('TrayWindow', () => {
       HTMLElement.prototype.getBoundingClientRect = measure
       Object.defineProperty(document, 'hidden', { configurable: true, get: () => false })
     }
+  })
+
+  it('shows a pending tool request banner that opens the main window and clears when answered', async () => {
+    let pushAsks: ((asks: ToolAsk[]) => void) | null = null
+    let openedMain = 0
+    api.listProfiles = async () => [sampleProfile()]
+    api.onProfiles = () => () => {}
+    api.onMachineError = () => () => {}
+    api.usage = async () => ({ app: { cpu: 1, memory: 1 }, total: { cpu: 1, memory: 1 }, machines: {} })
+    api.trayFit = async () => {}
+    api.trayOpenMain = async () => { openedMain += 1 }
+    api.toolAsks = async () => [
+      { id: 'ask-1', profileId: 'work', kind: 'run', toolId: 'apple/xcodebuild', toolName: 'xcodebuild', askedAt: 1, waitsFor: 120 },
+      { id: 'ask-2', profileId: 'work', kind: 'run', toolId: 'rust/cargo', toolName: 'cargo', askedAt: 2, waitsFor: 120 },
+    ]
+    api.onToolAsks = listener => { pushAsks = listener; return () => { if (pushAsks === listener) pushAsks = null } }
+
+    renderUi(h(TrayWindow))
+    const banner = await screen.findByRole('button', { name: /Tool request: xcodebuild/ })
+    assert.ok(banner.textContent?.includes('+1'))
+    assert.ok(banner.textContent?.includes('Open'))
+
+    await userClick(banner)
+    assert.equal(openedMain, 1)
+
+    await act(async () => { pushAsks?.([]) })
+    await waitFor(() => assert.equal(screen.queryByRole('button', { name: /Tool request:/ }), null))
   })
 })

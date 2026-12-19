@@ -42,6 +42,7 @@ const saved = {
   secretStore: api.secretStore,
   harnesses: api.harnesses,
   harnessAccounts: api.harnessAccounts,
+  discoverHostProviderConfigs: api.discoverHostProviderConfigs,
   listVaultEntries: api.listVaultEntries,
   listBrowserLogins: api.listBrowserLogins,
   listConnections: api.listConnections,
@@ -125,7 +126,7 @@ describe('Wave 3B: Overview, ProfileHeader, Modules 2x2 & Spotlight', () => {
       image: { id: 'debian-13', kernel: 'Linux 6.12', built: '2026-12-12', sizeMib: 1024, outdated: false, hasBrowser: true },
       oldImages: { count: 0, bytes: 0, removeOnImport: true },
       idle: { stop: true, stopMinutes: 30, giveBackMemory: true, browserSleep: true, browserSleepMinutes: 10, tabDiscard: true, tabDiscardMinutes: 15, batteryShorterIdle: true, batteryStopMinutes: 10, lowBatteryStopPercent: 0 },
-      updateHarnesses: true, menuBarIcon: true,
+      updateHarnesses: true, menuBarIcon: true, toolAskAlert: 'notify',
       ssh: { writeConfig: false, configPath: '~/.ssh/config', includeLine: '' },
       privacy: { keepDays: 7, usedMib: 0, fileMib: 5, stripUploadMetadata: false },
       about: { version: '0.1.0', build: 'test' },
@@ -248,7 +249,7 @@ describe('Wave 3B: Part 2 polish checklist', () => {
     assert.ok(container.querySelector('[role="radiogroup"]')?.className.includes('divide-y'))
   })
 
-  it('places Providers Connect/Import in headerAction and keeps HarnessCard Permissions to 1 line', async () => {
+  it('omits clunky Local config / Import buttons on HarnessCard when no host configs exist and keeps Permissions to 1 line', async () => {
     api.harnesses = async () => ({
       harnesses: [{
         id: 'claude-code', title: 'Claude Code', installed: '1.0.0', latest: '1.0.0',
@@ -257,14 +258,16 @@ describe('Wave 3B: Part 2 polish checklist', () => {
       providers: [], endpoints: [], claudeCode: null, variables: [],
     })
     api.harnessAccounts = async () => ({ stopped: false, accounts: [], unreadable: [] })
+    api.discoverHostProviderConfigs = async () => []
     const profile = makeProfile()
     const { container } = renderUi(h(ProvidersSection, { profile, onChange: noop, onNetwork: noop, onSignIn: noop }))
-    const connectBtn = await screen.findByRole('button', { name: 'Connect' })
-    assert.ok(connectBtn.closest('.ms-auto'), 'Connect sits in right-aligned headerAction')
-    assert.ok(screen.getByRole('button', { name: 'Import from this computer…' }).closest('.ms-auto'))
-
-    await userClick(screen.getByRole('button', { name: /Claude Code/ }))
-    assert.ok(await screen.findByText('Permissions'))
+    const claudeRow = await screen.findByRole('button', { name: /Claude Code/ })
+    assert.equal(screen.queryByRole('button', { name: 'Connect' }), null)
+    assert.equal(screen.queryByRole('button', { name: 'Import from this computer…' }), null)
+    await userClick(claudeRow)
+    assert.ok(screen.getByText('Permissions'))
+    assert.equal(screen.queryByText('Local config'), null)
+    assert.equal(screen.queryByRole('button', { name: 'Import from this computer…' }), null)
     assert.equal(container.textContent?.includes('Explicit CLI flags override'), false, 'duplicate permissions line removed')
     assert.equal(container.querySelector('.gap-10'), null, 'ProvidersSection uses unified gap-6, not gap-10')
   })

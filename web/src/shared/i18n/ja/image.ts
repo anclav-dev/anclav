@@ -115,4 +115,11 @@ export const jaImage: Record<string, string> = {
   'Image update failed': 'イメージの更新に失敗しました',
   'System image updated. Restart a profile to apply it.':
     'システムイメージを更新しました。適用するにはプロファイルを再起動してください。',
+
+  // Profile system image update banner.
+  'Update image': 'イメージを更新',
+  'A newer system image is available': '新しいシステムイメージが利用可能です',
+  'Downloading system image ({pct}%)': 'システムイメージをダウンロード中（{pct}%）',
+  'The update installs in the background. Restart running machines afterward to apply it.': 'アップデートはバックグラウンドでインストールされます。適用するには、完了後に稼働中のマシンを再起動してください。',
+  'Download the latest VM runtime image, then restart this machine to apply it.': '最新の VM ランタイムイメージをダウンロードし、適用するにはこのマシンを再起動してください。',
 }

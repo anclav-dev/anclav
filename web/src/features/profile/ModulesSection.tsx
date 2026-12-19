@@ -6,7 +6,9 @@
    stay mounted at its root and toggling never unmounts an open confirmation. */
 import { useEffect, useState } from 'react'
 
+import { runInTerminal } from '~/features/terminal'
 import { api, errorMessage, type ProfileDetail } from '~/shared/api'
+import { queueDirectBrowserAutoInstall, startDirectBrowserInstall } from '~/shared/direct-browser-setup'
 import { showFailure } from '~/shared/failure-toast'
 import { t } from '~/shared/i18n'
 import { isAgentsEnabled, isPersonaEnabled, isVaultEnabled } from '~/shared/profile-modes'
@@ -108,6 +110,18 @@ function useModuleActions(profile: ProfileDetail, onChange: (p: ProfileDetail) =
       setBrowserBusy(false)
       onChange(updated)
       refreshProfiles()
+      if (updated.runtimeMode === 'direct_host') {
+        if (updated.state === 'running' && updated.browserCap === 'noLayer') {
+          startDirectBrowserInstall(updated.id, runInTerminal, id => {
+            api.getProfile(id).then(onChange, () => {})
+          })
+          return
+        }
+        if (updated.state !== 'running') {
+          queueDirectBrowserAutoInstall(updated.id)
+          return
+        }
+      }
       if (updated.state === 'running' && updated.browserCap === 'needsRestart') promptRestart('browser')
     }, (e: unknown) => {
       setBrowserBusy(false)

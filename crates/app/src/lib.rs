@@ -85,7 +85,8 @@ mod fakes;
 pub use account_sets::AccountsRefusal;
 pub use accounts::AccountsRead;
 pub use boot::{
-    BootMode, BootPlan, GuestSettings, HostBuildPlan, IdlePolicy, NetworkPlan, ProjectPlan, kernel_cmdline,
+    BootMode, BootPlan, EnabledToolPlan, GuestSettings, HostBuildPlan, IdlePolicy, NetworkPlan, ProjectPlan,
+    kernel_cmdline,
 };
 pub use browser::{BrowserCap, BrowserRequest, BrowserService, BrowserStatus, browser_cap};
 pub use browser_addons::{AddonFetcher, FetchedAddon, InspectedAddon};
@@ -140,7 +141,7 @@ pub use image_update::{ImageInstalled, ImageUpdate};
 pub use images::{ImageService, Removed};
 pub use journal::{JournalPage, JournalService, JournalView, RequestJournal};
 pub use machine_projects::{MachineFolder, project_name};
-pub use machines::{HostBuildPlanProvider, MachineService, ModeTake, StartOutcome};
+pub use machines::{HostBuildPlanProvider, LogPolicy, MachineService, ModeTake, StartOutcome};
 pub use panic_lock::{PanicLockOutcome, panic_lock_local};
 pub use ports::{
     ActivityLog, BaseImage, Blocked, CachedArtifact, Connection, ConnectionLog, ConnectionOutcome,

@@ -1,27 +1,53 @@
 //! Composition-root runner adapters bridging `anclav-app`'s [`HostBuildRunner`]
-//! port to `anclav-host-build`'s [`LocalSandboxedMac`] and [`LocalFullMac`].
+//! port to `anclav-host-build`'s sandboxed (`LocalSandboxedMac` / `LocalSandboxedLinux`)
+//! and full (`LocalFullMac`) runners.
 
 use anclav_app::{AdapterError, HostBuildApproval, HostBuildOutcome, HostBuildRequest, HostBuildRunner};
+#[cfg(target_os = "linux")]
+use anclav_host_build::LocalSandboxedLinux;
+#[cfg(any(target_os = "linux", test))]
+use anclav_host_build::LocalSandboxedLinuxConfig;
+#[cfg(not(target_os = "linux"))]
+use anclav_host_build::LocalSandboxedMac;
 use anclav_host_build::env::HostEnv;
 use anclav_host_build::{
-    BuildRequest, BuildRunner, HostBuildError, LocalFullMac, LocalSandboxedMac, TrustBaseline, TrustDigest,
+    BuildRequest, BuildRunner, HostBuildError, LocalFullMac, TrustBaseline, TrustDigest,
 };
 use anclav_store_fs::Layout;
 use anyhow::{Context, Result};
 
-/// Offline Seatbelt runner adapter for `HostBuildMode::Restricted`.
+/// Offline sandboxed runner adapter for `HostBuildMode::Restricted`
+/// (Seatbelt on macOS, bubblewrap + Landlock on Linux).
 #[derive(Debug)]
 pub(super) struct LocalSandboxedMacAdapter {
+    #[cfg(not(target_os = "linux"))]
     pub(super) inner: LocalSandboxedMac,
+    #[cfg(target_os = "linux")]
+    pub(super) inner: LocalSandboxedLinux,
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn linux_sandbox_config(env: &HostEnv, anclav_home: &std::path::Path) -> LocalSandboxedLinuxConfig {
+    let mut cfg = LocalSandboxedLinuxConfig::new(
+        env.scratch_root.clone(),
+        env.host_home.clone(),
+        env.host_username.clone(),
+        env.host_hostname.clone(),
+    );
+    cfg.anclav_home = Some(anclav_home.to_path_buf());
+    cfg.cargo_home_readonly.clone_from(&env.cargo_home_readonly);
+    cfg.rustup_home_readonly.clone_from(&env.rustup_home_readonly);
+    cfg
 }
 
 impl LocalSandboxedMacAdapter {
     pub(super) fn from_layout(layout: &Layout) -> Result<Self> {
         let env = HostEnv::discover(layout.home()).context("discover host build environment")?;
-        let cfg = env.into_local_sandbox_config(layout.home());
-        Ok(Self {
-            inner: LocalSandboxedMac::new(cfg),
-        })
+        #[cfg(not(target_os = "linux"))]
+        let inner = LocalSandboxedMac::new(env.into_local_sandbox_config(layout.home()));
+        #[cfg(target_os = "linux")]
+        let inner = LocalSandboxedLinux::new(linux_sandbox_config(&env, layout.home()));
+        Ok(Self { inner })
     }
 }
 
@@ -137,6 +163,33 @@ mod tests {
         assert_eq!(
             baseline.scripts.get("build.rs").map(String::as_str),
             Some(build_hash)
+        );
+    }
+
+    #[test]
+    fn linux_sandbox_config_carries_host_env_and_anclav_home() {
+        let env = HostEnv {
+            host_home: "/home/dev".into(),
+            host_username: "dev".into(),
+            host_hostname: "workstation".into(),
+            scratch_root: "/tmp/anclav-scratch".into(),
+            cargo_home_readonly: Some("/home/dev/.cargo".into()),
+            rustup_home_readonly: Some("/home/dev/.rustup".into()),
+            developer_dir: None,
+            tool_search_path: "/usr/bin:/bin".into(),
+        };
+        let cfg = linux_sandbox_config(&env, std::path::Path::new("/home/dev/.local/share/anclav"));
+        assert_eq!(
+            cfg.anclav_home.as_deref(),
+            Some(std::path::Path::new("/home/dev/.local/share/anclav"))
+        );
+        assert_eq!(
+            cfg.cargo_home_readonly.as_deref(),
+            Some(std::path::Path::new("/home/dev/.cargo"))
+        );
+        assert_eq!(
+            cfg.rustup_home_readonly.as_deref(),
+            Some(std::path::Path::new("/home/dev/.rustup"))
         );
     }
 }

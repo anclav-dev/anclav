@@ -25,6 +25,7 @@ fn test_stack(exit: Exit, exit_pin: ExitPin, dir: &std::path::Path) -> Stack {
         dns: Ipv4Addr::new(10, 0, 2, 3),
         log: dir.join("conn.log"),
         log_keep_days: 7,
+        log_rotate_bytes: crate::ROTATE_AT,
         blocked: Vec::new(),
         local: LocalRoutes::default(),
         echo: Some(ECHO),

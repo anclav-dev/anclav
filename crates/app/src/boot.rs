@@ -1,14 +1,17 @@
 //! What one boot of a machine needs: the plan the runtime turns into a VM.
 
-use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::Duration;
 
 use anclav_domain::{
     BROWSER_OPENER, BlockedBy, BlockedHost, BootAccounts, CpuChoice, CpuModelId, DiskSerial, Endpoint,
-    EndpointKind, EnvVar, Exit, ExitPin, GuestAddressing, HostBuildMode, Hostname, JournalSettings, Locale,
-    MacAddr, MachineId, Profile, Project, SecretVar, Timezone, UserName, Uuid, harness_environment,
+    EndpointKind, EnvVar, Exit, ExitPin, GuestAddressing, Hostname, JournalSettings, Locale, MacAddr,
+    MachineId, Profile, Project, SecretVar, Timezone, UserName, Uuid, harness_environment,
 };
+
+#[path = "boot_host_build.rs"]
+mod host_build;
+pub use host_build::{EnabledToolPlan, HostBuildPlan};
 
 use crate::entry::BootEntry;
 use crate::ports::BaseImage;
@@ -56,6 +59,8 @@ pub struct NetworkPlan {
     pub addressing: GuestAddressing,
     /// Days the connection log keeps its lines; a setting for the app to offer.
     pub log_keep_days: u32,
+    /// Per-file connection log rotation limit in MiB (`1..=250`, default `5`).
+    pub log_file_mib: u32,
     /// Names refused before any exit (the profile's presets and its own list).
     pub blocked: Vec<(BlockedHost, BlockedBy)>,
 }
@@ -108,29 +113,10 @@ impl IdlePolicy {
     }
 }
 
-/// Opt-in configuration for the sandboxed macOS host build bridge (`vsock:7003`, ADR 0030).
-/// OFF by default (`BootPlan::host_build == None`).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct HostBuildPlan {
-    pub enabled: bool,
-    pub mode: HostBuildMode,
-    pub profile_id: String,
-    pub projects: BTreeMap<String, PathBuf>,
-    pub trust_store_path: PathBuf,
-    pub anclav_home: PathBuf,
-    pub scratch_root: PathBuf,
-    pub host_home: PathBuf,
-    pub host_username: String,
-    pub host_hostname: String,
-    pub extra_readonly_roots: Vec<PathBuf>,
-    pub developer_dir: Option<PathBuf>,
-    pub cargo_home_readonly: Option<PathBuf>,
-    pub rustup_home_readonly: Option<PathBuf>,
-    pub tool_search_path: Option<String>,
-}
-
 /// How long the connection log keeps lines unless the person chooses otherwise.
 pub const DEFAULT_LOG_KEEP_DAYS: u32 = 7;
+/// Default per-file connection log rotation limit in MiB (`1..=250`).
+pub const DEFAULT_LOG_FILE_MIB: u32 = 5;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BootPlan {
@@ -243,6 +229,7 @@ impl BootPlan {
                     ExitPin::Off
                 },
                 log_keep_days: DEFAULT_LOG_KEEP_DAYS,
+                log_file_mib: DEFAULT_LOG_FILE_MIB,
                 blocked: profile.presets.blocked_for(profile.agents_enabled),
             },
             projects: ProjectPlan::of(profile, &profile.device.user),
@@ -312,6 +299,7 @@ impl BootPlan {
                 entry: BootEntry::Direct,
                 exit_pin: ExitPin::Off,
                 log_keep_days: DEFAULT_LOG_KEEP_DAYS,
+                log_file_mib: DEFAULT_LOG_FILE_MIB,
                 blocked: Vec::new(),
             },
             projects: ProjectPlan::of(profile, &profile.device.user),
@@ -360,6 +348,11 @@ fn browser_layer(profile: &Profile, image: &BaseImage) -> Option<PathBuf> {
 /// Session variables for a `DirectHost` VPS profile (no guest image or browser opener).
 pub(crate) fn direct_host_environment(profile: &Profile) -> Vec<EnvVar> {
     let mut vars = profile.presets.environment_for(profile.agents_enabled);
+    if let Some(gemini) = profile.endpoints.iter().find(|e| e.kind == EndpointKind::Gemini)
+        && let Ok(var) = EnvVar::new("GOOGLE_GEMINI_BASE_URL", &gemini.guest_url())
+    {
+        vars.push(var);
+    }
     if profile.agents_enabled {
         vars.extend(harness_environment(profile.harnesses.keys().copied()));
     }

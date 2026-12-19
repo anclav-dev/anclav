@@ -112,8 +112,8 @@ export const ruServers: Record<string, string> = {
     'Кастомная идентификация CPU недоступна (нужен arm64 Linux 6.15+).',
   '«{name}» has a newer server part ({installed}) than this app ({app}): update anclav.':
     'У «{name}» серверная часть новее ({installed}), чем у этого приложения ({app}): обновите anclav.',
-  '«{name}» has the server part {installed}, this app carries {app}: update the server part in Settings → Servers, then start the machine.':
-    'На «{name}» серверная часть {installed}, а это приложение несёт {app}: обновите серверную часть в Настройки → Серверы, затем запустите машину.',
+  '«{name}» has the server part {installed}, this app carries {app}: update the server part in Settings → Integrations → Remote servers, then start the machine.':
+    'На «{name}» серверная часть {installed}, а это приложение несёт {app}: обновите серверную часть в Настройки → Интеграции → Удалённые серверы, затем запустите машину.',
   '«{name}» does not support custom CPU identity (requires arm64 Linux 6.15+).':
     'Сервер «{name}» не поддерживает кастомную идентификацию CPU (нужен arm64 Linux 6.15+).',
   'Install server part': 'Установить серверную часть',
@@ -126,7 +126,6 @@ export const ruServers: Record<string, string> = {
     'Образ VM ещё не установлен. Завершите настройку или подключите удалённый сервер.',
   'Direct VPS': 'Direct VPS',
   'Direct VPS · 1 profile': 'Direct VPS · 1 профиль',
-  'Server': 'Сервер',
   '1 profile per VPS': '1 профиль на VPS',
   'Server hardware': 'Железо сервера',
   'Uses VPS CPU, RAM, and disk directly. MicroVM resource sizing and microVM disk encryption require KVM.':
@@ -301,4 +300,32 @@ export const ruServers: Record<string, string> = {
     'Сначала подтвердите, что это ваш сервер: на него ничего не отправлено.',
   '«{name}» did not accept this key.':
     '«{name}» не принял этот ключ.',
+
+  // Remote server updates and profile badges.
+  'This server has a newer server part ({installed}) than this app ({app}): update anclav.': 'На этом сервере серверная часть новее ({installed}), чем у этого приложения ({app}): обновите anclav.',
+  'This server has the server part {installed}, this app carries {app}: update the server part in Settings → Integrations → Remote servers, then start the machine.': 'На этом сервере серверная часть {installed}, а это приложение несёт {app}: обновите серверную часть в Настройки → Интеграции → Удалённые серверы, затем запустите машину.',
+  'Remote server': 'Удалённый сервер',
+  'Remote profile': 'Удалённый профиль',
+  'Disk space used on the server hosting this profile': 'Место на диске сервера, на котором размещён этот профиль',
+  'Direct VPS · check server to read disk': 'Direct VPS · проверьте сервер, чтобы прочитать диск',
+  'Update server': 'Обновить сервер',
+  'Open servers': 'Открыть серверы',
+  'Updating…': 'Обновление…',
+  'Check every server for a newer server part': 'Проверить все серверы на наличие новой серверной части',
+  'Server part {v} is available.': 'Доступна серверная часть {v}.',
+  'Server part updated.': 'Серверная часть обновлена.',
+  'Server part updated. Restarting machine…': 'Серверная часть обновлена. Перезапускаем машину…',
+  'Update server part and restart machine?': 'Обновить серверную часть и перезапустить машину?',
+  'Update & restart': 'Обновить и перезапустить',
+  'This updates the server part to {version} and restarts {name} automatically right after.': 'Серверная часть обновится до {version}, после чего {name} автоматически перезапустится.',
+  'The running terminal and active task will stop.': 'Открытый терминал и активная задача будут остановлены.',
+  'The running terminal will stop.': 'Открытый терминал будет остановлен.',
+  'The active task will stop.': 'Активная задача будет остановлена.',
+  'Server part update available ({version})': 'Доступно обновление серверной части ({version})',
+  'Installed: {installed}. Update before restarting this machine.': 'Установлена: {installed}. Обновите перед перезапуском этой машины.',
+  'Update the server part to match this version of anclav.': 'Обновите серверную часть, чтобы она соответствовала этой версии anclav.',
+  'Could not reach any server to check for updates.': 'Не удалось подключиться ни к одному серверу для проверки обновлений.',
+  'Checked reachable servers: all up to date ({n} unreachable).': 'Доступные серверы проверены: все актуальны (недоступно: {n}).',
+  'All servers are up to date.': 'Все серверы обновлены до последней версии.',
+  '{n} server update available.|{n} server updates available.': 'Доступно {n} обновление сервера.|Доступно {n} обновления серверов.|Доступно {n} обновлений серверов.',
 }

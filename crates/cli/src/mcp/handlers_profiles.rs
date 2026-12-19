@@ -13,7 +13,7 @@ use serde_json::{Map, Value, json};
 
 use crate::ctx::Ctx;
 
-use super::protocol::{opt_bool, opt_limit, opt_str, opt_u64, req_str, sanitize_text};
+use super::payload::{opt_bool, opt_limit, opt_str, opt_u64, req_str, sanitize_text};
 
 pub(crate) fn handle_profiles(ctx: &Ctx, args: &Map<String, Value>) -> Result<Value> {
     match req_str(args, "action")? {
@@ -43,8 +43,13 @@ fn profiles_list(ctx: &Ctx, limit: usize) -> Result<Value> {
     let total = all.len();
     let mut rows = Vec::with_capacity(total.min(limit));
     for p in all.into_iter().take(limit) {
-        let status = ctx.machines().status(&p.id)?;
-        rows.push(profile_summary(&p, &status));
+        let status = ctx
+            .prepare_secrets_for_profile_noninteractive(&p)
+            .and_then(|()| ctx.machines().status(&p.id).map_err(anyhow::Error::from));
+        rows.push(match status {
+            Ok(st) => profile_summary(&p, Some(&st), None),
+            Err(err) => profile_summary(&p, None, Some(&err.to_string())),
+        });
     }
     let mut out = Map::new();
     out.insert("profiles".into(), Value::Array(rows));
@@ -58,6 +63,7 @@ fn profiles_list(ctx: &Ctx, limit: usize) -> Result<Value> {
 fn profiles_show(ctx: &Ctx, raw_id: &str) -> Result<Value> {
     let pid = ProfileId::try_from(raw_id)?;
     let p = ctx.profile_service().get(&pid)?;
+    ctx.prepare_secrets_for_profile_noninteractive(&p)?;
     let status = ctx.machines().status(&pid)?;
     Ok(profile_detail(&p, &status))
 }
@@ -96,7 +102,7 @@ fn profiles_create(ctx: &Ctx, args: &Map<String, Value>) -> Result<Value> {
         }
         None => (Location::Local, ServerMode::MicroVm, None, None),
     };
-    if encrypted {
+    if encrypted || !location.is_local() {
         ctx.prepare_secrets_noninteractive()?;
     }
     let options = NewProfileOptions {
@@ -146,8 +152,7 @@ fn profiles_create(ctx: &Ctx, args: &Map<String, Value>) -> Result<Value> {
 
 fn profiles_start(ctx: &Ctx, raw_id: &str) -> Result<Value> {
     let pid = ProfileId::try_from(raw_id)?;
-    ctx.prepare_secrets_noninteractive()?;
-    match ctx.start(&pid)? {
+    match ctx.start_noninteractive(&pid)? {
         StartOutcome::AlreadyRunning { changed } => Ok(json!({
             "id": pid.as_str(),
             "state": "already_running",
@@ -173,9 +178,7 @@ fn profiles_start(ctx: &Ctx, raw_id: &str) -> Result<Value> {
 fn profiles_stop(ctx: &Ctx, raw_id: &str) -> Result<Value> {
     let pid = ProfileId::try_from(raw_id)?;
     let profile = ctx.profile_service().get(&pid)?;
-    if matches!(profile.location, Location::Server(_)) {
-        ctx.prepare_secrets_noninteractive()?;
-    }
+    ctx.prepare_secrets_for_profile_noninteractive(&profile)?;
     ctx.stop(&pid)?;
     Ok(json!({ "id": pid.as_str(), "state": "stopped" }))
 }
@@ -224,12 +227,15 @@ fn profiles_set_resources(ctx: &Ctx, args: &Map<String, Value>) -> Result<Value>
     Ok(Value::Object(out))
 }
 
-fn profile_summary(p: &Profile, status: &RuntimeStatus) -> Value {
+fn profile_summary(p: &Profile, status: Option<&RuntimeStatus>, status_err: Option<&str>) -> Value {
     let mut out = Map::new();
     out.insert("id".into(), json!(p.id.as_str()));
     out.insert("name".into(), json!(p.name));
     out.insert("ssh_alias".into(), json!(format!("anclav-{}", p.id.as_str())));
-    out.insert("state".into(), json!(state_str(status)));
+    out.insert("state".into(), json!(status.map_or("unreachable", state_str)));
+    if let Some(err) = status_err {
+        out.insert("status_error".into(), json!(sanitize_text(err)));
+    }
     out.insert("exit".into(), json!(p.exit.to_string()));
     if let anclav_domain::PublicExit::Ssh(s) = &p.exit {
         out.insert("exit_detail".into(), super::handlers_net::ssh_exit_view(s));

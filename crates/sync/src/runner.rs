@@ -28,6 +28,9 @@ const IDLE: Duration = Duration::from_secs(10 * 60);
 /// start delivering: one more full read this long after a start or reconnect
 /// catches what changed meanwhile.
 const CATCH_UP: Duration = Duration::from_secs(1);
+/// Maximum follow-up passes during `Wake::Finish` while making forward progress
+/// (e.g. a `Send` replacing a directory cleared by child `Delete`s in the prior pass).
+const MAX_FINISH_CYCLES: usize = 4;
 
 #[derive(Debug)]
 pub enum Wake {
@@ -302,24 +305,8 @@ pub fn run(
         for ask in pending.asks.drain(..) {
             answer(&mut engine, &mut link, ask);
         }
-        wait = IDLE;
-        let mut complete = false;
-        if let Some(c) = link.conn.as_mut() {
-            let host = pending.host.take().unwrap_or(Changes::Nothing);
-            let guest = pending.guest.take().unwrap_or(Changes::Nothing);
-            match engine.cycle(c, now_s(), host, guest) {
-                Ok(done) => {
-                    complete = done.refused == 0 && engine.status().error.is_none();
-                    if let Some(next) = engine.next_try() {
-                        wait = next.max(SOON);
-                    }
-                }
-                Err(e) => {
-                    engine.set_error(Some(Stop::Broke(e.to_string())));
-                    link.close();
-                }
-            }
-        }
+        let (complete, cycle_wait) = run_passes(&mut engine, &mut link, &mut pending);
+        wait = cycle_wait;
         if let Some(at) = catch_up {
             wait = wait.min(at.saturating_duration_since(Instant::now()));
         }
@@ -338,39 +325,46 @@ pub fn run(
     host_watch.stop();
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn reconnect_pause_doubles_to_longest_and_resets_after_stable_link() {
-        let mut link = Link::default();
-        let mut now = Instant::now();
-        assert!(link.due_at(now));
-        assert_eq!(link.wait_until(now), Duration::ZERO);
-
-        // Consecutive failures double from 1 s up to 30 s and hold there.
-        for expected in [1, 2, 4, 8, 16, 30, 30] {
-            let expected = Duration::from_secs(expected);
-            link.pause_before_retry(now);
-            assert_eq!(link.wait_until(now), expected);
-            assert!(!link.due_at(now + expected.saturating_sub(Duration::from_millis(1))));
-            now += expected;
-            assert!(link.due_at(now));
-            assert_eq!(link.wait_until(now), Duration::ZERO);
+fn run_passes(engine: &mut Engine, link: &mut Link, pending: &mut Woken) -> (bool, Duration) {
+    let mut wait = IDLE;
+    let mut complete = false;
+    let max_passes = if pending.finish.is_some() {
+        MAX_FINISH_CYCLES
+    } else {
+        1
+    };
+    for pass in 0..max_passes {
+        let Some(c) = link.conn.as_mut() else { break };
+        let (host, guest) = if pass == 0 {
+            (
+                pending.host.take().unwrap_or(Changes::Nothing),
+                pending.guest.take().unwrap_or(Changes::Nothing),
+            )
+        } else {
+            (Changes::Nothing, Changes::Nothing)
+        };
+        match engine.cycle(c, now_s(), host, guest) {
+            Ok(done) => {
+                complete = done.refused == 0 && engine.status().error.is_none();
+                if let Some(next) = engine.next_try() {
+                    wait = next.max(SOON);
+                }
+                let progressed = done.changes > done.refused;
+                if complete || !progressed || engine.next_try() != Some(Duration::ZERO) {
+                    break;
+                }
+            }
+            Err(e) => {
+                engine.set_error(Some(Stop::Broke(e.to_string())));
+                link.close();
+                complete = false;
+                break;
+            }
         }
-
-        // A link that drops before LINK_STABLE keeps the longest pause.
-        link.up_since = Some(now);
-        now += LINK_STABLE - Duration::from_secs(1);
-        link.pause_before_retry(now);
-        assert_eq!(link.wait_until(now), RECONNECT_LONGEST);
-
-        // A link that stays up for LINK_STABLE starts the pauses over.
-        now += RECONNECT_LONGEST;
-        link.up_since = Some(now);
-        now += LINK_STABLE;
-        link.pause_before_retry(now);
-        assert_eq!(link.wait_until(now), RECONNECT_FIRST);
     }
+    (complete, wait)
 }
+
+#[cfg(test)]
+#[path = "runner_tests.rs"]
+mod tests;

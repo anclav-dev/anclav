@@ -2,9 +2,9 @@
    reusing the Overview's shared KPI card components (`StatStrip`, `Stat`,
    `TimeChart`, `ProportionBar`) with per-profile live data and persisted
    collapsed state (`STORAGE_KEYS.profileMetricsCollapsed`). */
-import { useState, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import {
-  ChevronDownIcon, ChevronRightIcon, CpuIcon, HardDriveIcon, LockIcon, MemoryStickIcon,
+  ChevronRightIcon, CpuIcon, HardDriveIcon, LockIcon, MemoryStickIcon,
 } from 'lucide-react'
 
 import type { ProfileDetail } from '~/shared/api'
@@ -15,8 +15,9 @@ import { historyPoints, useKeptHistory } from '~/shared/kept-history'
 import { useFastUsage, useUsage } from '~/shared/lib/use-usage'
 import { useProfileSummary } from '~/shared/profiles-store'
 import { stateWord, uptimeWords } from '~/shared/profile-words'
+import { safeServerAlias, serverDisplayName } from '~/shared/server-words'
 import { sizeWords } from '~/shared/size-words'
-import { readStored, STORAGE_KEYS, writeStored } from '~/shared/storage'
+import { STORAGE_KEYS } from '~/shared/storage'
 import type { TimePoint } from '~/shared/time-chart-model'
 import { Button } from '~/shared/ui/button'
 import { ProportionBar } from '~/shared/ui/sparkline'
@@ -24,14 +25,11 @@ import { Stat, StatStrip } from '~/shared/ui/stat'
 import { TimeChart } from '~/shared/ui/time-chart'
 import { VisibleText } from '~/shared/ui/visible-text'
 
+import { ControlHubSection } from './ControlHubSection'
 import type { ProfileView } from './profile-view'
 import { useDiskUse } from './useDiskUse'
 
 const EMPTY_POINTS: TimePoint[] = []
-
-function readCollapsed(): boolean {
-  return readStored(STORAGE_KEYS.profileMetricsCollapsed) === '1'
-}
 
 function cpuPercent(cpu: number | undefined, machineCores: number, hostCores: number): string {
   if (cpu === undefined) return '—'
@@ -48,30 +46,74 @@ type DiskCardData = {
   hint: string
 }
 
+function directHostDiskCardData(profile: ProfileDetail): DiskCardData {
+  const used = profile.serverDiskUsedBytes
+  const total = profile.serverDiskTotalBytes
+  const free = profile.serverDiskFreeBytes
+  const hint = t('Disk space used on the server hosting this profile')
+  if (used !== undefined && total !== undefined && total > 0) {
+    return {
+      value: sizeText(used),
+      note: (
+        <span className="inline-flex min-w-0 items-center gap-1.5 truncate">
+          <span className="truncate">{t('of {size}', { size: sizeText(total) })}</span>
+          <span aria-hidden className="shrink-0">·</span>
+          <span className="shrink-0">{t('Direct VPS')}</span>
+        </span>
+      ),
+      primary: used,
+      secondary: Math.max(0, total - used),
+      summaryText: sizeText(used),
+      hint,
+    }
+  }
+  if (free !== undefined) {
+    const freeLabel = t('{size} free', { size: sizeText(free) })
+    return {
+      value: freeLabel,
+      note: t('Direct VPS'),
+      primary: 0,
+      secondary: free,
+      summaryText: freeLabel,
+      hint,
+    }
+  }
+  return {
+    value: '—',
+    note: t('Direct VPS · check server to read disk'),
+    primary: 0,
+    secondary: 0,
+    summaryText: null,
+    hint,
+  }
+}
+
 function diskCardData(profile: ProfileDetail, disk: number | null): DiskCardData {
   const isDirectHost = profile.runtimeMode === 'direct_host'
   const isRemote = profile.location !== 'local'
-  if (isDirectHost) {
-    const label = profile.serverName ? <VisibleText text={profile.serverName} /> : t('Direct VPS')
-    return {
-      value: label,
-      note: t('Direct VPS · 1 profile'),
-      primary: 0,
-      secondary: 0,
-      summaryText: profile.serverName ?? t('Direct VPS'),
-      hint: t('This profile runs directly on your server'),
-    }
-  }
+  if (isDirectHost) return directHostDiskCardData(profile)
   const capacityText = sizeWords(profile.resources.diskMib)
   const capacityBytes = profile.resources.diskMib * MIB
-  const used = disk ?? 0
-  const remaining = disk !== null ? Math.max(0, capacityBytes - used) : 0
+  const serverUsed = isRemote && disk === null ? profile.serverDiskUsedBytes : undefined
+  const serverTotal = isRemote && disk === null ? profile.serverDiskTotalBytes : undefined
+  const serverFree = isRemote && disk === null ? profile.serverDiskFreeBytes : undefined
+  const hasServerPair = serverUsed !== undefined && serverTotal !== undefined && serverTotal > 0
+  const used = disk ?? (hasServerPair ? serverUsed : 0)
+  const remaining = disk !== null
+    ? Math.max(0, capacityBytes - used)
+    : hasServerPair
+      ? Math.max(0, serverTotal - serverUsed)
+      : (serverFree ?? 0)
+  const safeHost = isRemote ? safeServerAlias(profile.serverName) : null
   const remoteHost = isRemote
-    ? (profile.serverName ? <VisibleText text={profile.serverName} /> : t('Remote'))
+    ? (safeHost ? <VisibleText text={safeHost} /> : t('Remote server'))
     : null
+  const limitLabel = hasServerPair
+    ? t('of {size}', { size: sizeText(serverTotal) })
+    : t('of {size}', { size: capacityText })
   const note = (
     <span className="inline-flex min-w-0 items-center gap-1.5 truncate">
-      <span className="truncate">{t('of {size}', { size: capacityText })}</span>
+      <span className="truncate">{limitLabel}</span>
       {remoteHost ? (
         <>
           <span aria-hidden className="shrink-0">·</span>
@@ -86,13 +128,22 @@ function diskCardData(profile: ProfileDetail, disk: number | null): DiskCardData
       ) : null}
     </span>
   )
+  const displayValue = disk !== null
+    ? sizeText(disk)
+    : hasServerPair
+      ? sizeText(serverUsed)
+      : serverFree !== undefined
+        ? t('{size} free', { size: sizeText(serverFree) })
+        : '—'
   return {
-    value: disk !== null ? sizeText(disk) : '—',
+    value: displayValue,
     note,
     primary: used,
     secondary: remaining,
-    summaryText: disk !== null ? sizeText(disk) : capacityText,
-    hint: t('Space this profile takes on disk out of its limit'),
+    summaryText: displayValue !== '—' ? displayValue : capacityText,
+    hint: isRemote
+      ? t('Disk space used on the server hosting this profile')
+      : t('Space this profile takes on disk out of its limit'),
   }
 }
 
@@ -103,8 +154,7 @@ function CollapsedLiveSummary({ profile, diskText }: { profile: ProfileDetail; d
   const cpu = use ? cpuPercent(use.cpu, profile.hardware.cores, usage?.cores ?? 0) : null
   const mem = use ? memoryText(use.memory) : null
   const parts = [cpu ? `${t('CPU')} ${cpu}` : null, mem, diskText].filter(Boolean)
-  if (parts.length === 0) return null
-  return <span data-metrics-summary className="truncate text-xs text-muted-foreground tabular-nums">{parts.join(' · ')}</span>
+  return parts.length > 0 ? <>{parts.join(' · ')}</> : null
 }
 
 /** Expanded live 3-card strip for a running local VM (1/sec fast usage + kept 5 min charts). */
@@ -172,7 +222,7 @@ function StaticMetricCards({
         <span className="inline-flex min-w-0 items-center gap-1 truncate">
           <span className="shrink-0">{coresWord}</span>
           <span aria-hidden className="shrink-0">·</span>
-          <span className="truncate">{profile.serverName ? <VisibleText text={profile.serverName} /> : t('Remote')}</span>
+          <span className="truncate"><VisibleText text={serverDisplayName(profile.serverName, t('Remote server'))} /></span>
         </span>
       )
       : [coresWord, stateText]
@@ -221,7 +271,6 @@ export function ControlHubStatusGrid({
   onOpen?: (view: ProfileView) => void
   onOpenNetwork?: () => void
 }) {
-  const [collapsed, setCollapsed] = useState(readCollapsed)
   const summary = useProfileSummary(profile.id)
   const live = summary ?? profile
   const isDirectHost = profile.runtimeMode === 'direct_host'
@@ -230,62 +279,37 @@ export function ControlHubStatusGrid({
   const diskBytes = useDiskUse(profile.id, running, !isDirectHost)
   const disk = diskCardData(profile, diskBytes)
   const stateText = stateWord(live.state, live)
-
-  const toggle = () => {
-    setCollapsed(prev => {
-      const next = !prev
-      writeStored(STORAGE_KEYS.profileMetricsCollapsed, next ? '1' : '0')
-      return next
-    })
-  }
+  const staticSummary = [stateText, disk.summaryText ?? (isDirectHost ? t('Direct VPS') : null)]
+    .filter(Boolean)
+    .join(' · ')
 
   return (
-    <section data-control-hub-status aria-label={t('Resources')} className="flex flex-col gap-2">
-      <div className="flex min-h-6 items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2">
-          <Button
-            size="micro"
-            variant="ghost-muted"
-            data-metrics-toggle
-            aria-expanded={!collapsed}
-            onClick={toggle}
-          >
-            {collapsed
-              ? <ChevronRightIcon aria-hidden />
-              : <ChevronDownIcon aria-hidden />}
-            <span>{t('Resources')}</span>
-          </Button>
-          {collapsed ? (
-            hasLocalMeter
-              ? <CollapsedLiveSummary profile={profile} diskText={disk.summaryText} />
-              : (
-                <span data-metrics-summary className="truncate text-xs text-muted-foreground tabular-nums">
-                  {isDirectHost ? (
-                    profile.serverName ? <VisibleText text={profile.serverName} /> : t('Direct VPS')
-                  ) : (
-                    [stateText, disk.summaryText].filter(Boolean).join(' · ')
-                  )}
-                </span>
-              )
-          ) : null}
-        </div>
-        {onOpen ? (
-          <Button
-            size="micro"
-            variant="ghost-muted"
-            data-metrics-system-link
-            onClick={() => onOpen('system')}
-          >
-            {t('System')}
-            <ChevronRightIcon aria-hidden className="size-3" />
-          </Button>
-        ) : null}
-      </div>
-      {collapsed ? null : hasLocalMeter ? (
+    <ControlHubSection
+      data-control-hub-status
+      title={t('Resources')}
+      storageKey={STORAGE_KEYS.profileMetricsCollapsed}
+      toggleDataAttr="data-metrics-toggle"
+      summaryDataAttr="data-metrics-summary"
+      summary={hasLocalMeter
+        ? <CollapsedLiveSummary profile={profile} diskText={disk.summaryText} />
+        : (staticSummary || null)}
+      headerAction={onOpen ? (
+        <Button
+          size="micro"
+          variant="ghost-muted"
+          data-metrics-system-link
+          onClick={() => onOpen('system')}
+        >
+          {t('System')}
+          <ChevronRightIcon aria-hidden className="size-3" />
+        </Button>
+      ) : null}
+    >
+      {hasLocalMeter ? (
         <LiveMetricCards profile={profile} disk={disk} />
       ) : (
         <StaticMetricCards profile={profile} stateText={stateText} isRemoteOrDirect={isRemoteOrDirect} disk={disk} />
       )}
-    </section>
+    </ControlHubSection>
   )
 }

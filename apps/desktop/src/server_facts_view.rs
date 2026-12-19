@@ -19,6 +19,12 @@ pub struct FactsView {
     /// usable, denied or missing.
     pub kvm: &'static str,
     pub free_gib: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub disk_used_bytes: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub disk_total_bytes: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub disk_free_bytes: Option<u64>,
     pub systemd_user: bool,
     pub gocryptfs: bool,
     /// Swap is on there: a warning, not a problem.
@@ -42,6 +48,9 @@ pub(super) fn facts(f: &ServerFacts) -> FactsView {
             anclav_domain::Kvm::Missing => "missing",
         },
         free_gib: f.free_bytes.map(|b| b / GIB),
+        disk_used_bytes: f.used_bytes,
+        disk_total_bytes: f.total_bytes,
+        disk_free_bytes: f.free_bytes,
         systemd_user: f.systemd_user,
         gocryptfs: f.gocryptfs,
         swap: f.swap,

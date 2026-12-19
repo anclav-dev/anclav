@@ -227,12 +227,12 @@ pub fn record_with(seen: &Seen<'_>, r: &Redactor) -> JournalEntry {
             host: read::capped(seen.host.to_owned(), HOST_MAX),
             method: read::capped(seen.method.to_owned(), METHOD_MAX),
             path: read::capped(r.path(seen.path), PATH_MAX),
-            model: read.model,
+            model: read.model.map(|m| r.text(&m)),
             usage: read.usage,
             outcome,
             status: seen.status,
             stream,
-            stop: read.stop,
+            stop: read.stop.map(|s| r.text(&s)),
             note: seen.note.map(str::to_owned),
             sent: seen.sent,
             received: seen.received,
@@ -277,7 +277,7 @@ fn body(
             .take(HEADERS_MAX)
             .map(|(k, v)| {
                 (
-                    read::capped(k.clone(), PATH_MAX),
+                    read::capped(r.text(k), PATH_MAX),
                     read::capped(r.header(k, v), PATH_MAX),
                 )
             })

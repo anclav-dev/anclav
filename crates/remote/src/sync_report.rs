@@ -263,8 +263,8 @@ impl<P, S, K> RemoteMachines<P, S, K> {
         self.sync.stop_everything();
     }
 
-    /// Persistent folder for profile `id`'s sync state files (`sync-<name>.json`).
-    pub(crate) fn state_dir(&self, id: &ProfileId) -> PathBuf {
+    /// Persistent folder for profile `id`'s sync state and host-build records.
+    pub fn state_dir(&self, id: &ProfileId) -> PathBuf {
         self.state_root.join(short_dir_name(id))
     }
 

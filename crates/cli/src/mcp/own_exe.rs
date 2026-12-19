@@ -6,8 +6,13 @@
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
+use rmcp::RoleServer;
+use rmcp::model::{ErrorCode, ErrorData, JsonRpcMessage, ServerJsonRpcMessage};
+use rmcp::service::RxJsonRpcMessage;
+use rmcp::transport::Transport;
+
 /// JSON-RPC's first implementation-defined server error.
-pub(super) const ERR_REPLACED: i64 = -32_000;
+pub(super) const ERR_REPLACED: ErrorCode = ErrorCode(-32_000);
 /// What the error to the request that found it replaced says.
 pub(super) const REPLACED_MSG: &str = "anclav was updated since this MCP server started: it stopped; restart the MCP server to use the new version";
 
@@ -24,7 +29,7 @@ impl OwnExe {
         Self::at(std::env::current_exe().ok())
     }
 
-    fn at(path: Option<PathBuf>) -> Self {
+    pub(super) fn at(path: Option<PathBuf>) -> Self {
         let at_start = path.as_deref().and_then(identity);
         Self { path, at_start }
     }
@@ -33,6 +38,51 @@ impl OwnExe {
     /// could not be looked at when this started is never taken as replaced.
     pub(super) fn replaced(&self) -> bool {
         self.at_start.is_some() && self.path.as_deref().and_then(identity) != self.at_start
+    }
+}
+
+/// A transport that ends the session at the first message after the executable
+/// was replaced, answering that message when it is a request.
+#[derive(Debug)]
+pub(super) struct StopsWhenReplaced<T> {
+    inner: T,
+    own: OwnExe,
+}
+
+impl<T> StopsWhenReplaced<T> {
+    pub(super) fn new(inner: T, own: OwnExe) -> Self {
+        Self { inner, own }
+    }
+}
+
+impl<T: Transport<RoleServer>> Transport<RoleServer> for StopsWhenReplaced<T> {
+    type Error = T::Error;
+
+    fn send(
+        &mut self,
+        item: ServerJsonRpcMessage,
+    ) -> impl Future<Output = Result<(), Self::Error>> + Send + 'static {
+        self.inner.send(item)
+    }
+
+    async fn receive(&mut self) -> Option<RxJsonRpcMessage<RoleServer>> {
+        let message = self.inner.receive().await?;
+        if !self.own.replaced() {
+            return Some(message);
+        }
+        if let JsonRpcMessage::Request(request) = message {
+            let refusal = ErrorData::new(ERR_REPLACED, REPLACED_MSG, None);
+            // The session ends either way: a client that stopped reading misses only this answer.
+            let _ = self
+                .inner
+                .send(ServerJsonRpcMessage::error(refusal, Some(request.id)))
+                .await;
+        }
+        None
+    }
+
+    fn close(&mut self) -> impl Future<Output = Result<(), Self::Error>> + Send {
+        self.inner.close()
     }
 }
 

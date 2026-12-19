@@ -8,6 +8,7 @@
 use anclav_domain::{Component, FileAnswer, FileAsk, FileRefusal, Profile, ProfileId, browser_data_in};
 
 use crate::browser::BrowserService;
+use crate::browser_data::{BROWSER_DATA_CLOSE_POLL, BROWSER_DATA_CLOSE_TIMEOUT};
 use crate::error::{AppError, StepExt};
 use crate::machines::bootable_image;
 use crate::ports::{ImageCatalog, MachineRuntime, ProfileStore};
@@ -21,7 +22,7 @@ impl<S: ProfileStore, R: MachineRuntime, I: ImageCatalog> BrowserService<'_, S, 
     pub fn set_installed(&self, id: &ProfileId, on: bool, forget_data: bool) -> Result<Profile, AppError> {
         let running = self.ready(id).ok();
         if !on && running == Some(true) {
-            self.close(id)?;
+            self.close_and_wait(id, BROWSER_DATA_CLOSE_TIMEOUT, BROWSER_DATA_CLOSE_POLL)?;
         }
         let locked = Locked::take(self.store, id)?;
         let (profile, ()) = locked.update(|p| {

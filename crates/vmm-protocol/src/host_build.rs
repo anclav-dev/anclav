@@ -14,6 +14,10 @@ use serde::{Deserialize, Serialize};
 /// explicitly enabled for the profile.
 pub const HOST_BUILD_SOCKET: &str = "host-build.sock";
 
+/// Plain filename (inside `<run_dir>`) pointing to the reverse-forwarded Unix socket
+/// that `anclav-vmm` relays `vsock:7003` connections to on a remote KVM server (ADR 0038).
+pub const HOST_BUILD_PATH_FILE: &str = "host-build.path";
+
 /// The machine's last host build, in its run directory: what the settings show
 /// as the live status. Written by `anclav-vmm`, read by the app.
 pub const HOST_BUILD_LAST_FILE: &str = "host-build-last.json";
@@ -68,12 +72,30 @@ pub fn write_last_build(run_dir: &Path, last: &HostBuildLast) -> io::Result<()> 
     fs::rename(&tmp, run_dir.join(HOST_BUILD_LAST_FILE))
 }
 
-/// Opt-in configuration for the sandboxed macOS host build bridge (`vsock:7003`).
+/// One runnable computer tool enabled for a profile (ADR 0038).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EnabledToolSpec {
+    pub id: String,
+    pub name: String,
+    pub program_path: PathBuf,
+}
+
+/// Lightweight remote KVM relay spec: guest connects over `vsock:7003`,
+/// `anclav-vmm` relays each connection to the reverse-forwarded Unix socket
+/// named in `<run_dir>/host-build.path` on the server (ADR 0038).
+/// Contains ONLY plain tool names — never host paths or secrets.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HostBuildRelaySpec {
+    #[serde(default)]
+    pub enabled_tools: Vec<String>,
+}
+
+/// Opt-in configuration for computer tools and the sandboxed bridge (`vsock:7003`, ADR 0038).
 ///
 /// OFF by default (`VmSpec::host_build == None`). When `enabled` is `true`,
 /// `anclav-vmm` binds `run_dir/host-build.sock` (`0o600`), exposes `vsock:7003`,
-/// answers the machine's «do you have this one?» about the computer's developer
-/// tools, and runs them for projects listed in [`Self::projects`].
+/// gates runs through the unified permission model, and runs enabled tools
+/// for projects listed in [`Self::projects`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HostBuildSpec {
     #[serde(default)]
@@ -82,6 +104,15 @@ pub struct HostBuildSpec {
     #[serde(default)]
     pub mode: HostBuildMode,
     pub profile_id: String,
+    /// Runnable computer tools enabled for this profile (ADR 0038).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub enabled_tools: Vec<EnabledToolSpec>,
+    /// Read-only library, SDK, and version-manager folders exposed inside the cage (ADR 0038).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub read_roots: Vec<PathBuf>,
+    /// Path to `<ANCLAV_HOME>/permissions.json` (shared permission store, ADR 0038).
+    #[serde(default)]
+    pub permissions_path: PathBuf,
     /// Map of guest-visible project name (`~/work/<name>`) to its synced host path.
     /// Requests for projects not present here are strictly refused.
     #[serde(default)]
@@ -146,6 +177,9 @@ mod tests {
             enabled: true,
             mode: HostBuildMode::Restricted,
             profile_id: "mac-dev".into(),
+            enabled_tools: Vec::new(),
+            read_roots: Vec::new(),
+            permissions_path: PathBuf::from("/tmp/anclav/permissions.json"),
             projects: BTreeMap::from([("app".into(), PathBuf::from("/Users/dev/app"))]),
             trust_store_path: PathBuf::from("/tmp/anclav/host-build-trust.json"),
             anclav_home: PathBuf::from("/tmp/anclav"),
@@ -163,15 +197,28 @@ mod tests {
         let json = serde_json::to_string(&spec).unwrap();
         assert!(!json.contains("extra_readonly_roots"));
         assert!(!json.contains("developer_dir"));
+        assert!(!json.contains("enabled_tools"));
+        assert!(!json.contains("read_roots"));
         let decoded: HostBuildSpec = serde_json::from_str(&json).unwrap();
         assert_eq!(decoded, spec);
         assert_eq!(decoded.effective_mode(), HostBuildMode::Restricted);
 
-        let full = HostBuildSpec {
+        let with_tools = HostBuildSpec {
+            enabled_tools: vec![EnabledToolSpec {
+                id: "apple/xcodebuild".into(),
+                name: "xcodebuild".into(),
+                program_path: PathBuf::from("/usr/bin/xcodebuild"),
+            }],
+            read_roots: vec![PathBuf::from("/Applications/Xcode.app/Contents/Developer")],
             mode: HostBuildMode::Full,
             ..spec
         };
-        assert_eq!(full.effective_mode(), HostBuildMode::Full);
+        let with_tools_json = serde_json::to_string(&with_tools).unwrap();
+        assert_eq!(
+            serde_json::from_str::<HostBuildSpec>(&with_tools_json).unwrap(),
+            with_tools
+        );
+        assert_eq!(with_tools.effective_mode(), HostBuildMode::Full);
     }
 
     #[test]
@@ -200,5 +247,16 @@ mod tests {
         assert!(text.contains("\"needsApproval\""), "{text}");
         fs::write(dir.path().join(HOST_BUILD_LAST_FILE), b"{").unwrap();
         assert_eq!(read_last_build(dir.path()), None);
+    }
+
+    #[test]
+    fn host_build_relay_spec_round_trips_and_defaults_enabled_tools() {
+        let empty: HostBuildRelaySpec = serde_json::from_str("{}").unwrap();
+        assert!(empty.enabled_tools.is_empty());
+        let relay = HostBuildRelaySpec {
+            enabled_tools: vec!["cargo".into(), "xcodebuild".into()],
+        };
+        let json = serde_json::to_string(&relay).unwrap();
+        assert_eq!(serde_json::from_str::<HostBuildRelaySpec>(&json).unwrap(), relay);
     }
 }

@@ -7,12 +7,15 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { FolderIcon } from 'lucide-react'
 
-import { api, isDesktopCore, type ClipboardFallbackFile, type FileEntry, type FileRoot } from '~/shared/api'
+import {
+  api, isDesktopCore, type ClipboardFallbackFile, type FileEntry, type FileRoot, type ProfileState,
+} from '~/shared/api'
 import { t } from '~/shared/i18n'
 import { useLoad } from '~/shared/lib/use-load'
 import { InlineButton } from '~/shared/ui/button'
 import { showError } from '~/shared/ui/error-toast'
 import { RowsSkeleton } from '~/shared/ui/skeleton'
+import { Spinner } from '~/shared/ui/spinner'
 import { StartButton } from '~/shared/ui/start-button'
 import { VisibleText } from '~/shared/ui/visible-text'
 
@@ -33,6 +36,8 @@ export type FileExplorerProps = {
   profileId: string
   /** `undefined` while the profile's state is still loading. */
   running: boolean | undefined
+  /** Live profile state so `starting`/`stopping` transitions show a calm loading state. */
+  state?: ProfileState
   onStart: () => void
   onOpenFile: (path: string, mode: OpenMode) => void
   onFileMoved: (from: string, to: string | null) => void
@@ -47,13 +52,26 @@ export type FileExplorerProps = {
 }
 
 export function FileExplorer(props: FileExplorerProps) {
-  const { profileId, running, onStart, focusFilter, onFilterFocused } = props
+  const { profileId, running, state, onStart, focusFilter, onFilterFocused } = props
+  const transitioning = state === 'starting' || state === 'stopping'
   const dropFocus = useEffectEvent(() => { onFilterFocused?.() })
   useEffect(() => {
-    if (running === false && focusFilter) dropFocus()
-  }, [running, focusFilter])
+    if (running === false && !transitioning && focusFilter) dropFocus()
+  }, [running, transitioning, focusFilter])
 
   if (running === undefined) return <div className="p-3"><RowsSkeleton rows={6} label={t('Loading the files')} /></div>
+  if (transitioning) {
+    return (
+      <div
+        role="status"
+        aria-busy="true"
+        className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 px-4 text-center text-xs text-muted-foreground"
+      >
+        <Spinner className="size-4" />
+        <span>{state === 'starting' ? t('Starting…') : t('Stopping')}</span>
+      </div>
+    )
+  }
   if (!running) {
     return (
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2.5 px-4 text-center">
@@ -196,7 +214,7 @@ function Workspace({
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="flex min-h-0 flex-1 flex-col animate-fade-in motion-reduce:animate-none">
       <FileTree homePath={homePath} projects={projects} root={root} tree={tree} showHidden={showHidden} picked={picked}
         revealSeq={revealSeq} filterRef={filterRef}
         onPick={setPicked} onOpen={onOpenFile} actions={actions}

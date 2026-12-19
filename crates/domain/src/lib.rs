@@ -12,6 +12,7 @@ mod browser_logins_db;
 mod bundle;
 mod civil_time;
 mod component;
+mod computer_tools;
 mod cpu;
 mod crypto;
 mod device;
@@ -24,6 +25,8 @@ mod exit_address;
 mod exit_pin;
 mod fault;
 mod files;
+#[cfg(test)]
+mod fixtures_out;
 mod folder;
 mod harness;
 mod hex_util;
@@ -40,6 +43,7 @@ mod metadata_strip;
 mod names;
 mod naming;
 mod network;
+mod permission;
 mod port_forward;
 mod privacy;
 mod process_numbers;
@@ -70,6 +74,7 @@ mod server_swap;
 mod server_text;
 mod server_user;
 mod server_via;
+mod shell_export;
 mod size_text;
 mod snapshot;
 mod spelling;
@@ -124,6 +129,11 @@ pub use bundle::{
 };
 pub use civil_time::UtcDateTime;
 pub use component::{Component, Components};
+pub use computer_tools::{
+    CUSTOM_TOOL_ID_MAX, CUSTOM_TOOL_NAME_MAX, CUSTOM_TOOL_PATH_MAX, CUSTOM_TOOLS_MAX, CustomTool,
+    CustomToolError, CustomToolKind, PermissionsState, ToolAsk, ToolAskKind, ToolRun, ToolRunResult,
+    custom_tool_id,
+};
 pub use cpu::{CpuChoice, CpuError, CpuModel, CpuModelId, CustomCpu, IdCaps};
 pub use device::{Device, DeviceError, Identity};
 pub use disk_key::{DISK_KEY_BYTES, DISK_KEY_MAX_LEN, DiskKey, DiskKeyError, EncryptionError};
@@ -187,13 +197,19 @@ pub use journal::{
 };
 pub use jsonc::from_jsonc;
 pub use machine_events::{
-    EventKind, KEPT_DAYS as EVENT_DAYS, KEPT_EVENTS, MachineEvent, keep as keep_event, redact, redacted_shown,
+    EventKind, KEPT_DAYS as EVENT_DAYS, KEPT_EVENTS, MachineEvent, TOOL_FACT_ALLOWED_BY, TOOL_FACT_ARGS,
+    TOOL_FACT_DURATION_MS, TOOL_FACT_PROJECT, TOOL_FACT_RESULT, TOOL_FACT_TOOL, ToolRunRecord,
+    keep as keep_event, redact, redacted_shown, tool_runs_from_events,
 };
 pub use metadata_strip::{
     METADATA_STRIP_MAX_BYTES, StripKind, StripOutcome, strip_file_metadata, supports_metadata_strip,
 };
 pub use names::{Hostname, Locale, NameError, Timezone, UserName, home_dir};
 pub use network::{Exit, ExitError, UrlPassword};
+pub use permission::{
+    AllowedBy, Answer, Answered, Decision, Grant, Isolation, Permission, Permissions, answered, decide,
+    plugin_subject, profile_subject, tool_capability,
+};
 pub use port_forward::{
     GUEST_PORTS_MAX, GuestPort, PINNED_PORTS_MAX, PORT_PROCESS_MAX, PortError, PortStatus, is_reserved_port,
     merge_ports, normalize_pinned_ports, sanitize_process_name, set_pinned_port, validate_port,
@@ -265,6 +281,7 @@ pub use server_user::{
     DEDICATED_SERVER_USER, PUBLIC_KEY_MAX_BYTES, parse_authorized_key_line, setup_dedicated_user_script,
 };
 pub use server_via::{check_via, gone_through};
+pub use shell_export::shell_exported;
 pub use size_text::{SizeTextError, parse_size_mib};
 pub use snapshot::{
     SNAPSHOT_ID_MAX_LEN, SNAPSHOT_NAME_MAX_LEN, SNAPSHOTS_MAX_PER_PROFILE, SnapshotError, SnapshotId,

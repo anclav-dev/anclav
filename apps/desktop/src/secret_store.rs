@@ -7,7 +7,7 @@ use std::sync::Arc;
 use anclav_app::{
     MoveKey, MoveStep, SecretStore, StoreError, StoreKind, StoreState, move_secrets, secrets_to_move,
 };
-use anclav_store_fs::{MasterKeyBackend, SecretStoreSettings};
+use anclav_store_fs::{DEFAULT_PLACE, MasterKeyBackend, SecretStoreSettings};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter};
 use zeroize::Zeroizing;
@@ -101,9 +101,21 @@ pub fn error(e: &StoreError) -> CommandError {
 fn place(s: &SecretStoreSettings) -> Place {
     Place {
         kind: s.kind.as_str().to_owned(),
-        onepassword_vault: s.onepassword_vault.clone(),
-        bitwarden_folder: s.bitwarden_folder.clone(),
-        bitwarden_collection: s.bitwarden_collection.clone(),
+        onepassword_vault: if s.kind == StoreKind::OnePassword {
+            s.onepassword_vault.clone()
+        } else {
+            DEFAULT_PLACE.to_owned()
+        },
+        bitwarden_folder: if s.kind == StoreKind::Bitwarden {
+            s.bitwarden_folder.clone()
+        } else {
+            DEFAULT_PLACE.to_owned()
+        },
+        bitwarden_collection: if s.kind == StoreKind::Bitwarden {
+            s.bitwarden_collection.clone()
+        } else {
+            None
+        },
     }
 }
 
@@ -349,4 +361,30 @@ pub async fn set_master_key_backend(app: AppHandle, backend: String) -> CommandR
         view(&shared.core)
     })
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn inactive_external_store_uses_current_default_place_while_active_keeps_custom() {
+        let mut s = SecretStoreSettings {
+            kind: StoreKind::Keychain,
+            onepassword_vault: "OldName".into(),
+            bitwarden_folder: "OldName".into(),
+            bitwarden_collection: Some("col-1".into()),
+            ..SecretStoreSettings::default()
+        };
+        let p = place(&s);
+        assert_eq!(p.onepassword_vault, DEFAULT_PLACE);
+        assert_eq!(p.bitwarden_folder, DEFAULT_PLACE);
+        assert_eq!(p.bitwarden_collection, None);
+
+        s.kind = StoreKind::Bitwarden;
+        let active = place(&s);
+        assert_eq!(active.bitwarden_folder, "OldName");
+        assert_eq!(active.bitwarden_collection.as_deref(), Some("col-1"));
+        assert_eq!(active.onepassword_vault, DEFAULT_PLACE);
+    }
 }

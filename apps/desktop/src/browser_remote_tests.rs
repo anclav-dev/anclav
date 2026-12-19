@@ -19,6 +19,8 @@ fn running(reach: MachineReach, browser: Option<BrowserStatus>) -> RuntimeStatus
         reach,
         ports: vec![],
         idle: None,
+        tool_asks_seq: 0,
+        tool_runs_seq: 0,
     }
 }
 

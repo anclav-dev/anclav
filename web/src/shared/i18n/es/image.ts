@@ -117,4 +117,11 @@ export const esImage: Record<string, string> = {
   'Image update failed': 'Error al actualizar la imagen',
   'System image updated. Restart a profile to apply it.':
     'Imagen del sistema actualizada. Reinicia un perfil para aplicarla.',
+
+  // Profile system image update banner.
+  'Update image': 'Actualizar imagen',
+  'A newer system image is available': 'Hay una imagen del sistema más reciente disponible',
+  'Downloading system image ({pct}%)': 'Descargando imagen del sistema ({pct}%)',
+  'The update installs in the background. Restart running machines afterward to apply it.': 'La actualización se instala en segundo plano. Reinicia después las máquinas en ejecución para aplicarla.',
+  'Download the latest VM runtime image, then restart this machine to apply it.': 'Descarga la última imagen del entorno de VM y luego reinicia esta máquina para aplicarla.',
 }

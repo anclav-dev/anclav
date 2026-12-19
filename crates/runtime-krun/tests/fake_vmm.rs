@@ -237,6 +237,8 @@ fn ready_status(pid: u32, version: u32) -> VmStatus {
         idle: None,
         browser_tabs: 0,
         browser_unused_ms: None,
+        tool_asks_seq: 0,
+        tool_runs_seq: 0,
     }
 }
 

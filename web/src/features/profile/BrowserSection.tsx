@@ -29,7 +29,7 @@ import { BrowserDataSection } from './BrowserDataSection'
 import {
   BrowserFingerprintTab, type BrowserRowKey, type BrowserRowsCtx,
 } from './BrowserFingerprintTab'
-import { BrowserNotInstalled, BrowserTabMenu } from './BrowserInstall'
+import { BrowserNotInstalled, BrowserRuntimeNotice, BrowserTabMenu } from './BrowserInstall'
 import { useEndingGuard } from './useEndingGuard'
 import { useMachine } from './useMachine'
 
@@ -61,13 +61,18 @@ export function BrowserSection({
   return (
     <>
       {profile.components.includes('browser') ? (
-        <BrowserSettings
-          profile={profile}
-          onChange={onChange}
-          hideRemoveMenu={hideRemoveMenu}
-          onOpenTransfer={onOpenTransfer}
-          onOpenExtensionSettings={onOpenExtensionSettings}
-        />
+        <div className="flex flex-col gap-4">
+          {profile.browserCap === 'noLayer' ? (
+            <BrowserRuntimeNotice profileId={profile.id} onChange={onChange} />
+          ) : null}
+          <BrowserSettings
+            profile={profile}
+            onChange={onChange}
+            hideRemoveMenu={hideRemoveMenu}
+            onOpenTransfer={onOpenTransfer}
+            onOpenExtensionSettings={onOpenExtensionSettings}
+          />
+        </div>
       ) : (
         <BrowserNotInstalled
           profile={profile}
@@ -104,7 +109,7 @@ function BrowserSettings({
   onOpenExtensionSettings?: () => void
 }) {
   const key = `browser-${profile.id}-${profile.state}`
-  const { state } = useLoad(() => api.browserSettings(profile.id), key)
+  const { state, reload } = useLoad(() => api.browserSettings(profile.id), key)
   const choices = useLoad(() => api.deviceChoices(), 'device-choices')
   const [tab, setTab] = useState<BrowserTab>('general')
   const [saved, setSaved] = useState<{ key: string; view: BrowserSettingsView } | null>(null)
@@ -116,9 +121,12 @@ function BrowserSettings({
     setRefused(null)
   }
   if (!shown) {
-    return state.status === 'error'
-      ? <p className="text-sm text-destructive-foreground"><VisibleText text={state.message} /></p>
-      : <BrowserSettingsSkeleton />
+    return state.status === 'error' ? (
+      <div role="alert" className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-destructive-foreground">
+        <VisibleText text={state.message} />
+        <InlineButton onClick={reload}>{t('Retry')}</InlineButton>
+      </div>
+    ) : <BrowserSettingsSkeleton />
   }
   const isLocal = profile.location === 'local'
   const takeFonts = (system: FontSystem, opts?: { auto?: boolean }) => {
@@ -140,13 +148,7 @@ function BrowserSettings({
     api.changeBrowser(profile.id, change).then(v => {
       setView(v)
       setRefused(null)
-      if (
-        isLocal
-        && change.setting === 'os'
-        && change.value !== 'auto'
-        && change.value.custom === 'macos'
-        && !v.fonts?.taken
-      ) {
+      if (isLocal && change.setting === 'os' && change.value !== 'auto' && change.value.custom === 'macos' && !v.fonts?.taken) {
         takeFonts('macos', { auto: true })
       }
     }, (e: unknown) => setRefused({ row: change.setting, text: errorMessage(e) }))
@@ -154,11 +156,8 @@ function BrowserSettings({
   const restartBrowser = () => {
     if (restartingBrowser) return
     setRestartingBrowser(true)
-    api.browserClose(profile.id)
-      .then(() => api.browserOpen(profile.id))
-      .then(() => {
-        void api.browserSettings(profile.id).then(setView, () => {})
-      }, (e: unknown) => showError(e))
+    api.browserRestart(profile.id)
+      .then(() => { void api.browserSettings(profile.id).then(setView, () => {}) }, (e: unknown) => showError(e))
       .finally(() => setRestartingBrowser(false))
   }
   const rows: BrowserRowsCtx = { view: shown, save, refused }

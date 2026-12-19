@@ -41,6 +41,10 @@ const EXACT_SCRIPT_FILENAMES: &[&str] = &[
     "build",
     "build.bazel",
     ".envrc",
+    "pyproject.toml",
+    "setup.py",
+    "setup.cfg",
+    "conftest.py",
 ];
 
 /// Lowercased filename prefixes for JS/TS build and test runner configs.
@@ -140,4 +144,208 @@ fn is_tsconfig_or_tauri_variant(file_name: &str) -> bool {
     let is_tsconfig = file_name == "tsconfig.json" || (file_name.starts_with("tsconfig.") && is_json);
     let is_tauri = file_name.starts_with("tauri.") && file_name.ends_with(".conf.json");
     is_tsconfig || is_tauri
+}
+
+/// Returns the crate's normalized `src` directory path if `Cargo.toml` declares
+/// `[lib] proc-macro = true` (or `proc_macro = true`), since proc-macro sources
+/// execute on the host at compile time.
+pub(crate) fn extract_cargo_proc_macro_src_dir(
+    cargo_toml_rel: &str,
+    toml_text: &str,
+) -> Result<Option<String>, crate::error::HostBuildError> {
+    let table: toml::Table =
+        toml::from_str(toml_text).map_err(|_| crate::error::HostBuildError::InvalidPath {
+            path: cargo_toml_rel.into(),
+            reason: "Cargo.toml is malformed and cannot be parsed safely",
+        })?;
+    let Some(lib) = table.get("lib").and_then(toml::Value::as_table) else {
+        return Ok(None);
+    };
+    let is_proc_macro = lib
+        .get("proc-macro")
+        .or_else(|| lib.get("proc_macro"))
+        .and_then(toml::Value::as_bool)
+        == Some(true);
+    if !is_proc_macro {
+        return Ok(None);
+    }
+    let normalized = normalize_relative_path(cargo_toml_rel);
+    let src = match normalized.rsplit_once('/') {
+        Some((parent, _)) if !parent.is_empty() => format!("{parent}/src"),
+        _ => "src".to_owned(),
+    };
+    Ok(Some(src))
+}
+
+/// Returns `true` if lowercased `path_lc` lies strictly under lowercased `dir_lc`.
+pub(crate) fn is_under_dir(path_lc: &str, dir_lc: &str) -> bool {
+    path_lc
+        .strip_prefix(dir_lc)
+        .is_some_and(|rest| rest.starts_with('/'))
+}
+
+pub(crate) fn verify_contained_path(
+    canonical_root: &std::path::Path,
+    path: &std::path::Path,
+) -> Result<std::path::PathBuf, crate::error::HostBuildError> {
+    let resolved = std::fs::canonicalize(path).map_err(|_| crate::error::HostBuildError::SymlinkEscape {
+        link: path.to_path_buf(),
+        target: std::fs::read_link(path).unwrap_or_else(|_| path.to_path_buf()),
+    })?;
+    if !resolved.starts_with(canonical_root) {
+        let target = std::fs::read_link(path).unwrap_or(resolved);
+        return Err(crate::error::HostBuildError::SymlinkEscape {
+            link: path.to_path_buf(),
+            target,
+        });
+    }
+    Ok(resolved)
+}
+
+pub(crate) fn hash_all_in_dir(
+    root: &std::path::Path,
+    dir: &std::path::Path,
+    depth: usize,
+    seen: &mut std::collections::BTreeSet<(u64, u64)>,
+    scripts: &mut std::collections::BTreeMap<String, String>,
+) -> Result<(), crate::error::HostBuildError> {
+    use std::os::unix::fs::MetadataExt;
+    if depth > crate::policy::MAX_DIR_DEPTH {
+        return Err(crate::error::HostBuildError::InvalidPath {
+            path: dir.to_path_buf(),
+            reason: "project directory nesting exceeds maximum depth",
+        });
+    }
+    let entries: Vec<std::fs::DirEntry> = std::fs::read_dir(dir)
+        .map_err(|e| crate::error::HostBuildError::io("read proc-macro source dir", e))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| crate::error::HostBuildError::io("read proc-macro entry", e))?;
+    for entry in entries {
+        let path = entry.path();
+        let meta = std::fs::symlink_metadata(&path)
+            .map_err(|e| crate::error::HostBuildError::io("stat proc-macro entry", e))?;
+        if meta.file_type().is_dir() {
+            if seen.insert((meta.dev(), meta.ino())) {
+                hash_all_in_dir(root, &path, depth + 1, seen, scripts)?;
+            }
+            continue;
+        }
+        let rel = path
+            .strip_prefix(root)
+            .map_err(|_| crate::error::HostBuildError::InvalidPath {
+                path: path.clone(),
+                reason: "proc-macro source escaped project root",
+            })?;
+        scripts.insert(
+            normalize_relative_path(&rel.to_string_lossy()),
+            crate::policy_hash::hash_disk_entry(root, &path, &meta)?,
+        );
+    }
+    Ok(())
+}
+
+pub(crate) fn record_cargo_extras(
+    normalized: &str,
+    path: &std::path::Path,
+    max_bytes: u64,
+    custom_builds: &mut std::collections::BTreeSet<String>,
+    proc_macro_dirs: &mut std::collections::BTreeSet<String>,
+) -> Result<(), crate::error::HostBuildError> {
+    use std::io::Read;
+    let file = crate::policy_hash::open_regular_nofollow(path, "open Cargo.toml for build field")?;
+    let mut raw = Vec::new();
+    file.take(max_bytes + 1)
+        .read_to_end(&mut raw)
+        .map_err(|e| crate::error::HostBuildError::io("read Cargo.toml for build field", e))?;
+    if raw.len() as u64 > max_bytes {
+        return Err(crate::error::HostBuildError::InvalidPath {
+            path: normalized.into(),
+            reason: "Cargo.toml exceeds maximum parse size",
+        });
+    }
+    let buf = String::from_utf8(raw).map_err(|_| crate::error::HostBuildError::InvalidPath {
+        path: normalized.into(),
+        reason: "Cargo.toml is not valid UTF-8",
+    })?;
+    if let Some(custom) = crate::policy_cargo::extract_cargo_custom_build(normalized, &buf)? {
+        custom_builds.insert(custom);
+    }
+    if let Some(src_dir) = extract_cargo_proc_macro_src_dir(normalized, &buf)? {
+        proc_macro_dirs.insert(src_dir);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod classify_extra_tests {
+    use super::*;
+    use crate::policy::{TrustDecision, evaluate_directory, evaluate_entries};
+
+    #[test]
+    fn classifies_python_build_files_and_proc_macro_sources() {
+        for f in [
+            "pyproject.toml",
+            "setup.py",
+            "setup.cfg",
+            "conftest.py",
+            "pkg/Conftest.PY",
+        ] {
+            assert!(is_build_script(f), "expected build script: {f}");
+        }
+        let toml = "[package]\nname = \"m\"\n[lib]\nproc-macro = true\n";
+        assert_eq!(
+            extract_cargo_proc_macro_src_dir("crates/m/Cargo.toml", toml)
+                .unwrap()
+                .as_deref(),
+            Some("crates/m/src")
+        );
+        let (snap1, _) = evaluate_entries(
+            [("Cargo.toml", toml.as_bytes()), ("src/lib.rs", b"pub fn a() {}")],
+            None,
+        );
+        assert!(snap1.scripts.contains_key("src/lib.rs"));
+        let base = snap1.into_baseline();
+        let (_, dec) = evaluate_entries(
+            [("Cargo.toml", toml.as_bytes()), ("src/lib.rs", b"pub fn b() {}")],
+            Some(&base),
+        );
+        assert!(matches!(dec, TrustDecision::NeedsApproval { .. }));
+    }
+
+    #[test]
+    fn directory_hashes_proc_macro_src_and_rejects_skipped_or_escaping_custom_build() {
+        let dir = tempfile::tempdir().unwrap();
+        let proj = dir.path().join("proj");
+        std::fs::create_dir_all(proj.join("src")).unwrap();
+        std::fs::write(
+            proj.join("Cargo.toml"),
+            "[package]\nname=\"m\"\n[lib]\nproc-macro = true\n",
+        )
+        .unwrap();
+        std::fs::write(proj.join("src/lib.rs"), "fn a() {}\n").unwrap();
+        let (snap, _) = evaluate_directory(&proj, None).unwrap();
+        assert!(snap.scripts.contains_key("src/lib.rs"));
+
+        let bad_proj = dir.path().join("bad");
+        std::fs::create_dir_all(bad_proj.join("target")).unwrap();
+        std::fs::write(
+            bad_proj.join("Cargo.toml"),
+            "[package]\nname=\"b\"\nbuild = \"target/evil.rs\"\n",
+        )
+        .unwrap();
+        std::fs::write(bad_proj.join("target/evil.rs"), "fn main() {}\n").unwrap();
+        assert!(evaluate_directory(&bad_proj, None).is_err());
+
+        let esc_proj = dir.path().join("esc");
+        let outside = dir.path().join("outside.rs");
+        std::fs::create_dir_all(esc_proj.join("scripts")).unwrap();
+        std::fs::write(&outside, "fn main() {}\n").unwrap();
+        std::os::unix::fs::symlink(&outside, esc_proj.join("scripts/build.rs")).unwrap();
+        std::fs::write(
+            esc_proj.join("Cargo.toml"),
+            "[package]\nname=\"e\"\nbuild = \"scripts/build.rs\"\n",
+        )
+        .unwrap();
+        assert!(evaluate_directory(&esc_proj, None).is_err());
+    }
 }

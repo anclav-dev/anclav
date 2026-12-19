@@ -5,10 +5,11 @@
 //! Whichever process lists, closes or stops the profile finds every forward,
 //! and cancels it by its host port on that shared connection.
 
-use std::net::TcpListener;
+use std::net::{Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 
 use rustix::process::{Pid, test_kill_process};
+use tokio::net::TcpSocket;
 
 use anclav_app::{ProfileStore, RuntimeStatus, SecretVault, ServerStore, ServerVault};
 use anclav_domain::{ProfileId, Server};
@@ -28,6 +29,15 @@ struct Forward {
     master: Option<u32>,
 }
 
+/// Probes or reserves `127.0.0.1:<port>` without `SO_REUSEADDR` so a wildcard
+/// (`0.0.0.0:<port>`) or `TIME_WAIT` socket cannot masquerade as free.
+fn bind_exclusive(port: u16) -> std::io::Result<TcpSocket> {
+    let socket = TcpSocket::new_v4()?;
+    socket.set_reuseaddr(false)?;
+    socket.bind(SocketAddr::from((Ipv4Addr::LOCALHOST, port)))?;
+    Ok(socket)
+}
+
 impl Forward {
     /// Whether the forward is still there: the connection that held it lives,
     /// and its port is listened on. A port alone says nothing: once the
@@ -39,8 +49,32 @@ impl Forward {
             .and_then(|pid| i32::try_from(pid).ok())
             .and_then(Pid::from_raw)
             .is_some_and(|pid| test_kill_process(pid).is_ok());
-        master_lives && TcpListener::bind(("127.0.0.1", self.host_port)).is_err()
+        master_lives && bind_exclusive(self.host_port).is_err()
     }
+}
+
+/// Updates stale `master` PIDs in `all` for forwards restored on a new `ControlMaster`.
+fn reconcile_master_pids(all: &mut Vec<Forward>, active: &[(u16, u16, u32)]) -> bool {
+    let mut changed = false;
+    for &(guest_port, host_port, new_pid) in active {
+        if let Some(entry) = all
+            .iter_mut()
+            .find(|f| f.guest_port == guest_port && f.host_port == host_port)
+        {
+            if entry.master != Some(new_pid) {
+                entry.master = Some(new_pid);
+                changed = true;
+            }
+        } else {
+            all.push(Forward {
+                guest_port,
+                host_port,
+                master: Some(new_pid),
+            });
+            changed = true;
+        }
+    }
+    changed
 }
 
 impl<P, S, K> RemoteMachines<P, S, K> {
@@ -62,8 +96,27 @@ impl<P, S, K> RemoteMachines<P, S, K> {
         Ok(held_files::update(&lock, &file, change)?)
     }
 
+    /// Reconciles `ports.json` master PIDs after `ControlMaster` reconnect restored TCP forwards.
+    fn reconcile_ports(&self, id: &ProfileId) {
+        let active = self.remote.active_tcp_forwards(&self.dir(id));
+        if active.is_empty() {
+            return;
+        }
+        let (_, file) = self.ports_files(id);
+        let current = held_files::read::<Vec<Forward>>(&file).unwrap_or_default();
+        let needs_update = active.iter().any(|&(guest, host, pid)| {
+            !current
+                .iter()
+                .any(|f| f.guest_port == guest && f.host_port == host && f.master == Some(pid))
+        });
+        if needs_update {
+            let _ = self.change_ports(id, |all| ((), reconcile_master_pids(all, &active)));
+        }
+    }
+
     /// Profile `id`'s forwards that are still there.
     fn live_ports(&self, id: &ProfileId) -> Vec<Forward> {
+        self.reconcile_ports(id);
         let (_, file) = self.ports_files(id);
         held_files::read::<Vec<Forward>>(&file)
             .unwrap_or_default()
@@ -90,6 +143,7 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> RemoteMachin
     pub(crate) fn direct_port_open(&self, server: &Server, id: &ProfileId, guest_port: u16) -> Result<u16> {
         self.remote
             .reach(server, || ServerVault::get(&self.vault, &server.id))?;
+        self.reconcile_ports(id);
         let dir = self.dir(id);
         self.change_ports(id, |all| {
             if let Some(kept) = all.iter().find(|f| f.guest_port == guest_port)
@@ -99,8 +153,8 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> RemoteMachin
             }
             all.retain(|f| f.guest_port != guest_port);
             let opened = (|| -> Result<(u16, Option<u32>)> {
-                let host_port = TcpListener::bind(("127.0.0.1", guest_port))
-                    .or_else(|_| TcpListener::bind("127.0.0.1:0"))?
+                let host_port = bind_exclusive(guest_port)
+                    .or_else(|_| bind_exclusive(0))?
                     .local_addr()?
                     .port();
                 self.remote.forward_tcp(server, &dir, host_port, guest_port)?;
@@ -146,5 +200,39 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> RemoteMachin
                     .unforward_tcp(server, &dir, forward.guest_port, Some(forward.host_port));
             }
         }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "tests fail by panicking")]
+mod tests {
+    use std::net::TcpListener;
+
+    use super::*;
+
+    #[test]
+    fn bind_exclusive_rejects_occupied_and_wildcard_ports() {
+        let loopback = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = loopback.local_addr().unwrap().port();
+        assert!(bind_exclusive(port).is_err(), "occupied loopback port must fail");
+
+        let wildcard = TcpListener::bind((Ipv4Addr::UNSPECIFIED, 0)).unwrap();
+        let wild_port = wildcard.local_addr().unwrap().port();
+        assert!(
+            bind_exclusive(wild_port).is_err(),
+            "wildcard 0.0.0.0 listener must block exclusive loopback bind"
+        );
+    }
+
+    #[test]
+    fn reconcile_master_pids_updates_stale_entries_on_reconnect() {
+        let mut all = vec![Forward {
+            guest_port: 3000,
+            host_port: 3000,
+            master: Some(1111),
+        }];
+        assert!(reconcile_master_pids(&mut all, &[(3000, 3000, 2222)]));
+        assert_eq!(all[0].master, Some(2222));
+        assert!(!reconcile_master_pids(&mut all, &[(3000, 3000, 2222)]));
     }
 }

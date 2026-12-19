@@ -32,6 +32,8 @@ use crate::{browser_cache, browser_check, browser_profile, browser_screen, brows
 
 /// A browser asked to close has ended well within this; a start waits for it.
 const CLOSE_LIMIT: Duration = Duration::from_secs(10);
+/// Grace after `SIGTERM` before escalating to `SIGKILL` on the browser group.
+const TERM_GRACE: Duration = Duration::from_secs(3);
 /// After `unshare`'s own arguments (`browser_limits::unshare_args`): `SCRIPT`.
 const RUN_SCRIPT: [&str; 5] = ["--", "sh", "-c", SCRIPT, "sh"];
 const OVERRIDE_PREPARE_LIMIT: Duration = Duration::from_secs(120);
@@ -308,23 +310,30 @@ impl Browser {
         if let Some(fpid) = fit_pid {
             let _ = cmd("kill", &["-TERM", "--", &fpid.to_string()]);
         }
-        let end = move || {
-            let _ = cmd("kill", &["-TERM", "--", &format!("-{pid}")]);
-        };
-        if let Err(e) = browser_screen::quit(Path::new(VIEW_SOCKET)) {
+        let quit_err = browser_screen::quit(Path::new(VIEW_SOCKET)).err();
+        if let Some(e) = &quit_err {
             eprintln!("guest-agent: quit the browser: {e:#}");
-            end();
-        } else {
-            let me = Arc::clone(self);
-            let _ = std::thread::Builder::new()
-                .name("browser-quit".into())
-                .spawn(move || {
-                    if !me.ended_within(id, QUIT_LIMIT) {
-                        end();
-                    }
-                });
+        }
+        let me = Arc::clone(self);
+        let spawned = std::thread::Builder::new()
+            .name("browser-quit".into())
+            .spawn(move || {
+                if quit_err.is_some() || !me.ended_within(id, QUIT_LIMIT) {
+                    me.escalate_close(id, pid);
+                }
+            });
+        if spawned.is_err() {
+            self.escalate_close(id, pid);
         }
         self.ended_within(id, wait);
+    }
+
+    fn escalate_close(&self, id: u32, pid: u32) {
+        let _ = cmd("kill", &["-TERM", "--", &format!("-{pid}")]);
+        if !self.ended_within(id, TERM_GRACE) {
+            eprintln!("guest-agent: browser run {id}: still alive after SIGTERM, killing group");
+            kill_group(pid);
+        }
     }
 
     /// Whether the run `id` ended (now or within `limit`).

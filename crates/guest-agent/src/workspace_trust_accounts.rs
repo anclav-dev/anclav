@@ -8,8 +8,9 @@ use std::os::fd::OwnedFd;
 use std::path::Path;
 
 use anclav_domain::{Harness, SlotId};
-use anyhow::{Context, Result};
-use rustix::fs::{Mode, OFlags, openat};
+use anyhow::Result;
+
+use crate::fd_files::open_nofollow;
 
 use super::formats::{update_claude_json, update_codex_toml, update_copilot_json, update_kimi_toml};
 use super::{CLAUDE_CONFIG_MAX, InstalledTrustTargets, SMALL_CONFIG_MAX, update_fd_file};
@@ -80,16 +81,4 @@ pub(super) fn trust_in_accounts(
             record(harness.id(), done);
         }
     }
-}
-
-/// The folder `rel` under `base`, each step a directory, never a link.
-fn open_nofollow(base: &OwnedFd, rel: &str) -> Result<OwnedFd> {
-    let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
-    let mut parts = rel.split('/');
-    let first = parts.next().unwrap_or(rel);
-    let mut fd = openat(base, first, flags, Mode::empty()).with_context(|| format!("open {first}"))?;
-    for part in parts {
-        fd = openat(&fd, part, flags, Mode::empty()).with_context(|| format!("open {part}"))?;
-    }
-    Ok(fd)
 }

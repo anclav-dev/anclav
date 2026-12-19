@@ -9,8 +9,8 @@ import { afterEach, beforeEach, describe, it, mock } from 'node:test'
 import { act, h, renderUi, screen, userClick, waitFor } from './render.ts'
 import { DIGEST_A, DIGEST_B, sampleLast, sampleProfile, sampleStatus } from './host-build-fixtures.ts'
 import { api, CoreError, type HostBuildStatus, type ProfileDetail } from '../src/shared/api.ts'
-import { HostBuildSection } from '../src/features/profile/HostBuildSection.tsx'
-import { LAST_BUILD_POLL_MS } from '../src/features/profile/useHostBuild.ts'
+import { HostBuildLiveStatus } from '../src/features/profile/HostBuildLiveStatus.tsx'
+import { LAST_BUILD_POLL_MS, useHostBuildStatus } from '../src/features/profile/useHostBuild.ts'
 
 const saved = {
   hostBuildStatus: api.hostBuildStatus,
@@ -30,8 +30,26 @@ afterEach(() => {
   Object.assign(api, saved)
 })
 
+function LiveStatusHarness({ profile, onOpenProjects }: { profile: ProfileDetail; onOpenProjects?: () => void }) {
+  const status = useHostBuildStatus(profile)
+  if (profile.hostBuildMode === 'off') return null
+  return h(HostBuildLiveStatus, {
+    mode: profile.hostBuildMode,
+    hasProjects: profile.projects > 0,
+    projects: status.ready?.projects ?? null,
+    lastBuild: status.lastBuild,
+    error: status.error,
+    now: status.now,
+    busyProject: status.busyProject,
+    onRetry: status.refresh,
+    onApprove: status.approve,
+    onRevoke: status.revoke,
+    onOpenProjects,
+  })
+}
+
 function show(overrides: Partial<ProfileDetail>, onOpenProjects?: () => void) {
-  return renderUi(h(HostBuildSection, { profile: sampleProfile({ projects: 1, ...overrides }), onChange: () => {}, onOpenProjects }))
+  return renderUi(h(LiveStatusHarness, { profile: sampleProfile({ projects: 1, ...overrides }), onOpenProjects }))
 }
 
 describe('HostBuildSection live status', () => {

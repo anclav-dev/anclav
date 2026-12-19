@@ -6,7 +6,15 @@ use anclav_domain::{IdleReason, IdleState, IdleStatus};
 use anclav_vmm_protocol::IdlePolicy;
 
 use crate::activity_probe::{CPU_ACTIVE_PERCENT, ProbeOutcome};
-use crate::idle::{ACTIVE_WINDOW, SLEEP_JUMP_THRESHOLD};
+use crate::idle::{ACTIVE_WINDOW, BROWSER_VIEWER_LEASE_TTL, SLEEP_JUMP_THRESHOLD};
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum StopPhase {
+    #[default]
+    None,
+    TornDown,
+    PoweredOff,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Lifecycle {
@@ -111,7 +119,7 @@ impl State {
         if self.lifecycle != Lifecycle::Running {
             return;
         }
-        self.advance_browser_idle(prev_mono, effective_delta, sleep_delta);
+        self.advance_browser_idle(prev_mono, mono, effective_delta, sleep_delta);
         if let Some(snooze) = self.snooze_remaining {
             let left = snooze.saturating_sub(effective_delta);
             self.snooze_remaining = (!left.is_zero()).then_some(left);
@@ -128,7 +136,20 @@ impl State {
         }
     }
 
-    fn advance_browser_idle(&mut self, prev_mono: Instant, effective_delta: Duration, sleep_delta: Duration) {
+    fn advance_browser_idle(
+        &mut self,
+        prev_mono: Instant,
+        mono: Instant,
+        effective_delta: Duration,
+        sleep_delta: Duration,
+    ) {
+        if !sleep_delta.is_zero() && self.browser_viewer_lease_until.is_some() {
+            // An active viewer cannot renew its lease while the host is asleep:
+            // grant a post-wake lease grace window and do not count sleep time.
+            self.browser_viewer_lease_until = Some(mono + BROWSER_VIEWER_LEASE_TTL);
+            self.browser_idle_elapsed = Duration::ZERO;
+            return;
+        }
         if !self.browser_running || self.work_guards > 0 {
             if let Some(until) = self.browser_viewer_lease_until {
                 let lease_left = until.saturating_duration_since(prev_mono);
@@ -315,3 +336,7 @@ impl State {
         (next, status, is_active)
     }
 }
+
+#[cfg(test)]
+#[path = "idle_state_tests.rs"]
+mod sleep_browser_tests;

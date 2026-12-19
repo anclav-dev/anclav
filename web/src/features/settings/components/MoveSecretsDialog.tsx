@@ -88,6 +88,75 @@ function PlaceFields({ to, place, disabled, onChange }: {
   )
 }
 
+function toCoreError(e: unknown): CoreError {
+  return e instanceof CoreError
+    ? e
+    : new CoreError({ kind: 'failed', code: 'failed', params: { detail: errorMessage(e) } })
+}
+
+function MoveSecretsRows({ rows, steps, loadError }: {
+  rows: MoveRow[] | null
+  steps: Record<string, MoveStep>
+  loadError: CoreError | null
+}) {
+  if (rows === null && loadError) {
+    const detail = loadError.params.detail && loadError.params.detail !== loadError.message
+      ? loadError.params.detail
+      : undefined
+    return <StatusLine tone="bad" headline={loadError.message} detail={detail} />
+  }
+  if (rows === null) return <MoveSecretsLoading />
+  if (rows.length === 0) {
+    return (
+      <span className="text-xs text-muted-foreground">
+        {t('No profile or server keeps secrets yet: only the store changes.')}
+      </span>
+    )
+  }
+  return (
+    <div className="divide-y divide-border/60 rounded-md border border-border/60 bg-field">
+      {rows.map(r => (
+        <div key={r.key} className="flex items-center gap-2 px-3 py-1.5 text-xs">
+          <span className="flex size-4 items-center justify-center"><StepMark step={steps[r.key]} /></span>
+          <span className="min-w-0 flex-1 truncate text-foreground">
+            <VisibleText text={r.server ? t('Server {name}', { name: r.name ?? '' }) : r.proxy ? t('Proxy {name}', { name: r.name ?? '' }) : r.name ?? t('Without a profile')} />
+          </span>
+          <span className="text-muted-foreground">{stepWords(steps[r.key])}</span>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function MoveSecretsFooter({ running, blocked, rows, loadError, moveError, onRetryLoad, onRun }: {
+  running: boolean
+  blocked: boolean
+  rows: MoveRow[] | null
+  loadError: CoreError | null
+  moveError: CoreError | null
+  onRetryLoad: () => void
+  onRun: () => void
+}) {
+  const activeError = loadError ?? moveError
+  return (
+    <DialogFooter>
+      <DialogClose disabled={running} render={<Button variant="ghost" />}>{t('Cancel')}</DialogClose>
+      {activeError?.kind === 'locked' ? (
+        <Button onClick={() => askUnlock({ kind: activeError.params.store as StoreKind, retry: rows === null ? onRetryLoad : onRun })}>
+          {t('Unlock')}
+        </Button>
+      ) : loadError && rows === null ? (
+        <Button disabled={running} onClick={onRetryLoad}>{t('Retry')}</Button>
+      ) : (
+        <Button disabled={running || blocked || rows === null} onClick={onRun}>
+          {running ? <Spinner /> : null}
+          {moveError ? t('Retry') : t('Move secrets')}
+        </Button>
+      )}
+    </DialogFooter>
+  )
+}
+
 export function MoveSecretsDialog({ to, view, onClose, onMoved }: {
   /** The store to move to; the dialog is open while there is one. */
   to: StoreKind | null
@@ -99,7 +168,9 @@ export function MoveSecretsDialog({ to, view, onClose, onMoved }: {
   const [rows, setRows] = useState<MoveRow[] | null>(null)
   const [steps, setSteps] = useState<Record<string, MoveStep>>({})
   const [running, setRunning] = useState(false)
-  const [error, setError] = useState<CoreError | null>(null)
+  const [loadError, setLoadError] = useState<CoreError | null>(null)
+  const [moveError, setMoveError] = useState<CoreError | null>(null)
+  const [loadAttempt, setLoadAttempt] = useState(0)
   // Each opening starts afresh (set while rendering, React's way to reset on a prop).
   const [shownFor, setShownFor] = useState<StoreKind | null>(null)
   if (to !== shownFor) {
@@ -107,20 +178,32 @@ export function MoveSecretsDialog({ to, view, onClose, onMoved }: {
     setPlace({ ...view.chosen, kind: to ?? view.chosen.kind })
     setRows(null)
     setSteps({})
-    setError(null)
+    setLoadError(null)
+    setMoveError(null)
+    setLoadAttempt(0)
   }
   useEffect(() => {
     if (!to) return
-    api.secretsToMove().then(setRows, (e: unknown) => setError(e instanceof CoreError ? e : null))
-  }, [to])
+    let active = true
+    api.secretsToMove().then(
+      list => { if (active) { setRows(list); setLoadError(null) } },
+      (e: unknown) => { if (active) setLoadError(toCoreError(e)) },
+    )
+    return () => { active = false }
+  }, [to, loadAttempt])
   useEffect(() => api.onSecretsMove(e => setSteps(s => ({ ...s, [e.key]: e.step }))), [])
 
   const target = view.stores.find(s => s.kind === to)
   const blocked = target?.state === 'noProgram' || target?.state === 'signedOut'
+  const retryLoad = () => {
+    setRows(null)
+    setLoadError(null)
+    setLoadAttempt(n => n + 1)
+  }
   const run = () => {
-    if (!to || running) return
+    if (!to || running || rows === null) return
     setRunning(true)
-    setError(null)
+    setMoveError(null)
     setSteps({})
     api.moveSecrets(place).then(done => {
       onMoved(done.view)
@@ -136,9 +219,7 @@ export function MoveSecretsDialog({ to, view, onClose, onMoved }: {
           store: storeName(view.chosen.kind), n: done.leftInOld,
         }), 'error')
       }
-    }, (e: unknown) => setError(e instanceof CoreError ? e : new CoreError({
-      kind: 'failed', code: 'failed', params: { detail: errorMessage(e) },
-    }))).finally(() => setRunning(false))
+    }, (e: unknown) => setMoveError(toCoreError(e))).finally(() => setRunning(false))
   }
   const name = to ? storeName(to) : ''
 
@@ -164,44 +245,17 @@ export function MoveSecretsDialog({ to, view, onClose, onMoved }: {
           <PlaceFields to={to} place={place} disabled={running} onChange={setPlace} />
           <div className="flex flex-col gap-1.5" aria-live="polite">
             <span className="text-xs font-medium text-foreground">{t('Profiles and servers')}</span>
-            {rows === null ? <MoveSecretsLoading /> : rows.length === 0 ? (
-              <span className="text-xs text-muted-foreground">
-                {t('No profile or server keeps secrets yet: only the store changes.')}
-              </span>
-            ) : (
-              <div className="divide-y divide-border/60 rounded-md border border-border/60 bg-field">
-                {rows.map(r => (
-                  <div key={r.key} className="flex items-center gap-2 px-3 py-1.5 text-xs">
-                    <span className="flex size-4 items-center justify-center"><StepMark step={steps[r.key]} /></span>
-                    <span className="min-w-0 flex-1 truncate text-foreground">
-                      <VisibleText text={r.server ? t('Server {name}', { name: r.name ?? '' }) : r.proxy ? t('Proxy {name}', { name: r.name ?? '' }) : r.name ?? t('Without a profile')} />
-                    </span>
-                    <span className="text-muted-foreground">{stepWords(steps[r.key])}</span>
-                  </div>
-                ))}
-              </div>
-            )}
+            <MoveSecretsRows rows={rows} steps={steps} loadError={loadError} />
           </div>
-          {error ? (
+          {moveError ? (
             <StatusLine tone="bad" headline={t('Nothing was moved')}
-              detail={error.params.unrestored
-                ? `${error.message} ${t('{n} copies stayed in {store}: remove them there by hand.', { n: error.params.unrestored, store: name })}`
-                : error.message} />
+              detail={moveError.params.unrestored
+                ? `${moveError.message} ${t('{n} copies stayed in {store}: remove them there by hand.', { n: moveError.params.unrestored, store: name })}`
+                : moveError.message} />
           ) : null}
         </DialogPanel>
-        <DialogFooter>
-          <DialogClose disabled={running} render={<Button variant="ghost" />}>{t('Cancel')}</DialogClose>
-          {error?.kind === 'locked' ? (
-            <Button onClick={() => askUnlock({ kind: error.params.store as StoreKind, retry: run })}>
-              {t('Unlock')}
-            </Button>
-          ) : (
-            <Button disabled={running || blocked || rows === null} onClick={run}>
-              {running ? <Spinner /> : null}
-              {error ? t('Retry') : t('Move secrets')}
-            </Button>
-          )}
-        </DialogFooter>
+        <MoveSecretsFooter running={running} blocked={blocked} rows={rows} loadError={loadError}
+          moveError={moveError} onRetryLoad={retryLoad} onRun={run} />
       </DialogPopup>
     </Dialog>
   )

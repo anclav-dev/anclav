@@ -52,4 +52,6 @@ export const ruEvents: Record<string, string> = {
   'Privacy check: nothing of this computer shows': 'Проверка приватности: ничего от этого компьютера не видно',
   'Privacy check: {n} thing of this computer shows|Privacy check: {n} things of this computer show':
     'Проверка приватности: видна {n} деталь этого компьютера|Проверка приватности: видны {n} детали этого компьютера|Проверка приватности: видно {n} деталей этого компьютера',
+  '{tool} in {project}: {result}': '{tool} в {project}: {result}',
+  '{tool}: {result}': '{tool}: {result}',
 }

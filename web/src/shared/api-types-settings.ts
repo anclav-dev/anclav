@@ -89,6 +89,9 @@ export type AppUpdateProgress =
   | { state: 'failed'; version: string; error: CoreErrorData }
   | { state: 'cancelled' }
 
+/** How anclav alerts the person when an AI agent asks to use a tool on this computer. */
+export type ToolAskAlert = 'notify' | 'focus' | 'both'
+
 /** The app's own settings (Settings). */
 export type AppSettings = {
   /** None until a guest image is imported. */
@@ -117,6 +120,14 @@ export type AppSettings = {
   updateHarnesses: boolean
   /** The app's icon in the menu bar. */
   menuBarIcon: boolean
+  /** How anclav alerts the person when an AI agent asks to use a tool on this computer. */
+  toolAskAlert: ToolAskAlert
+  /** Whether the OS is configured to launch anclav on user login. */
+  launchAtLogin?: boolean
+  /** Automatically download newer local guest images when available. */
+  autoUpdateImages?: boolean
+  /** Automatically update outdated server parts on remote servers. */
+  autoUpdateServerParts?: boolean
   ssh: {
     /** A `Host` entry per profile, included from the ssh config. */
     writeConfig: boolean
@@ -192,6 +203,29 @@ export type DoctorReportView = {
   checks: DoctorCheckView[]
 }
 
+/** Context sent to the quit-confirmation dialog when the user requests to quit. */
+export type QuitRequestInfo = {
+  runningLocal: number
+  runningRemote: number
+  openBrowsers: number
+}
+
+/** Privacy-first opt-in telemetry state, endpoint, and live JSON payload preview. */
+export type TelemetryView = {
+  enabled: boolean
+  asked: boolean
+  envDisabled: boolean
+  installId: string | null
+  endpoint: string
+  previewJson: string
+}
+
+/** Locally redacted error report preview ready for review before sending. */
+export type ErrorReportPreview = {
+  json: string
+  endpoint: string
+}
+
 /** Host-level app settings and overview operations. */
 export type AppSettingsApi = {
   appSettings(): Promise<AppSettings>
@@ -216,6 +250,8 @@ export type AppSettingsApi = {
   /** The interface language was changed (in any window). */
   onLanguage(listener: () => void): () => void
   setLogDays(days: number): Promise<AppSettings>
+  /** Updates per-file connection log rotation limit in MiB (`1..=250`). */
+  setLogFileMib(fileMib: number): Promise<AppSettings>
   clearLogs(): Promise<AppSettings>
   setStripUploadMetadata(on: boolean): Promise<AppSettings>
   setSshConfig(on: boolean): Promise<AppSettings>
@@ -242,6 +278,16 @@ export type AppSettingsApi = {
   setIdle(value: AppSettings['idle']): Promise<AppSettings>
   setUpdateHarnesses(on: boolean): Promise<AppSettings>
   setMenuBarIcon(on: boolean): Promise<AppSettings>
+  /** Sets how anclav alerts the person about incoming computer-tool requests. */
+  setToolAskAlert(alert: ToolAskAlert): Promise<AppSettings>
+  /** Enables or disables OS autostart on login (macOS LaunchAgent / Linux XDG autostart). */
+  setLaunchAtLogin(on: boolean): Promise<AppSettings>
+  /** Persists auto-update preferences for local guest images and remote server parts. */
+  setAutoUpdateComponents(opts: { images?: boolean; serverParts?: boolean }): Promise<AppSettings>
+  /** Confirms quitting the desktop app (`stopMachines`: stop running local VMs first). */
+  confirmAppQuit(stopMachines: boolean): Promise<void>
+  /** Fires when the user presses ⌘Q, picks Quit, or closes the main window. */
+  onQuitRequested(listener: (info: QuitRequestInfo) => void): () => void
   /** Generates a sanitized diagnostic report, copies it to the clipboard, and returns it. */
   copyDiagnostics(): Promise<string>
   /** Checks GitHub Releases (signed `app-update.json` when available) for a newer desktop app version. */
@@ -264,6 +310,16 @@ export type AppSettingsApi = {
   listExternalApps(): Promise<ExternalAppView[]>
   /** Auto-enables SSH hosts if needed and connects the profile to an allowlisted external app. */
   connectExternalApp(profileId: string, appId: string, guestPath?: string | null): Promise<ConnectExternalResult>
+  /** Current opt-in telemetry state, destination URL, and live JSON payload preview. */
+  telemetryState(): Promise<TelemetryView>
+  /** Persists opt-in telemetry preference and marks the first-run prompt answered. */
+  setTelemetry(enabled: boolean, asked: boolean): Promise<TelemetryView>
+  /** Rotates the anonymous install UUIDv4 and returns the refreshed live preview. */
+  resetTelemetryId(): Promise<TelemetryView>
+  /** Builds a locally redacted error report JSON payload for inspection before sending. */
+  buildErrorReport(code: string | null, message: string, detail: string | null): Promise<ErrorReportPreview>
+  /** Submits a user-approved redacted error report JSON payload. */
+  sendErrorReport(json: string): Promise<void>
   clipboardText(): Promise<string>
   clipboardWrite(text: string): Promise<void>
 }

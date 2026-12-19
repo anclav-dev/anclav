@@ -21,7 +21,7 @@ export function markDesktop(root: HTMLElement = document.documentElement): boole
   if (!isTauri()) return false
   root.dataset.desktop = desktopPlatform()
   window.addEventListener('keydown', e => {
-    if (!isReloadKey(e)) return
+    if (e.defaultPrevented || !isReloadKey(e)) return
     e.preventDefault()
     window.location.reload()
   })

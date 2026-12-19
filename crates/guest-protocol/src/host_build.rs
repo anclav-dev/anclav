@@ -1,7 +1,7 @@
-//! Length-prefixed JSON wire protocol for the host build bridge (`vsock:7003`, ADR 0030).
+//! Length-prefixed JSON wire protocol for computer tools (`vsock:7003`, ADR 0038).
 //!
-//! The machine asks about one program name at a time ([`HostBuildWireRequest::Lookup`])
-//! and runs programs the computer confirmed ([`HostBuildWireRequest::Run`]).
+//! The machine runs enabled tools ([`HostBuildWireRequest::Run`]) or asks the
+//! person to enable a tool that is not yet enabled ([`HostBuildWireRequest::RequestEnable`]).
 //!
 //! Each message is framed as a 4-byte big-endian unsigned byte length followed
 //! by that many UTF-8 JSON bytes. Both reader and writer enforce strict upper
@@ -39,15 +39,15 @@ pub fn is_program_name(name: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'+' | b'-'))
 }
 
-/// Guest-to-host message: ask whether the computer has a program, or run one.
+/// Guest-to-host message: run an enabled computer tool, or ask to enable one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum HostBuildWireRequest {
-    /// «Do you have this one?»: one name per question, answered with
-    /// [`HostBuildWireResponse::Lookup`]. The machine never gets a list.
-    Lookup { name: String },
-    /// Run a program of the computer's developer tools on a synced project.
+    /// Run an enabled computer tool on a synced project.
     Run(HostBuildRun),
+    /// Ask the person to enable a computer tool not currently enabled for this
+    /// profile (ADR 0038); answered with [`HostBuildWireResponse::EnableResult`].
+    RequestEnable { name: String },
 }
 
 /// What the computer reads from the bridge: today's request, or the one guest
@@ -85,10 +85,10 @@ pub struct HostBuildRun {
     pub cwd_rel: Option<String>,
 }
 
-/// Host-to-guest outcome for a host build invocation.
+/// Host-to-guest outcome for a computer tool invocation or enable request.
 ///
 /// Every variant is privacy-safe: stdout/stderr are redacted by the host and
-/// refusal reasons never expose raw host paths, usernames, or OS internals.
+/// denial/refusal reasons never expose raw host paths, usernames, or OS internals.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum HostBuildWireResponse {
@@ -99,16 +99,15 @@ pub enum HostBuildWireResponse {
         stderr: String,
         duration_ms: u64,
     },
-    NeedsApproval {
-        changed_scripts: Vec<String>,
-        digest: String,
-    },
-    Refused {
-        reason: String,
-    },
-    /// The answer to [`HostBuildWireRequest::Lookup`].
-    Lookup {
-        found: bool,
+    /// The person denied the permission ask (or did not answer within the wait limit).
+    Denied { reason: String },
+    /// The request could not run (unknown project, disabled tool, busy, etc.).
+    Refused { reason: String },
+    /// The answer to [`HostBuildWireRequest::RequestEnable`].
+    EnableResult {
+        enabled: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reason: Option<String>,
     },
 }
 
@@ -206,10 +205,10 @@ mod tests {
             args: vec!["-scheme".into(), "App".into()],
             cwd_rel: Some("crates/core".into()),
         });
-        let lookup = HostBuildWireRequest::Lookup {
-            name: "xcodebuild".into(),
+        let enable = HostBuildWireRequest::RequestEnable {
+            name: "blender".into(),
         };
-        for req in [run, lookup] {
+        for req in [run, enable] {
             let mut wire = Vec::new();
             write_frame(&mut wire, &req, MAX_REQUEST_BYTES).unwrap();
 
@@ -232,14 +231,20 @@ mod tests {
                 stderr: String::new(),
                 duration_ms: 412,
             },
-            HostBuildWireResponse::NeedsApproval {
-                changed_scripts: vec!["Cargo.toml".into(), "build.rs".into()],
-                digest: "a".repeat(64),
+            HostBuildWireResponse::Denied {
+                reason: "denied by the person".into(),
             },
             HostBuildWireResponse::Refused {
                 reason: "a build is already running".into(),
             },
-            HostBuildWireResponse::Lookup { found: true },
+            HostBuildWireResponse::EnableResult {
+                enabled: true,
+                reason: None,
+            },
+            HostBuildWireResponse::EnableResult {
+                enabled: false,
+                reason: Some("not approved".into()),
+            },
         ];
 
         for expected in cases {
@@ -317,7 +322,7 @@ mod tests {
     #[test]
     fn an_older_agents_request_is_told_apart_from_todays() {
         let older = br#"{"project":"app","tool":"xcodebuild","args":["-scheme","App"]}"#;
-        let today = br#"{"type":"lookup","name":"xcodebuild"}"#;
+        let today = br#"{"type":"request_enable","name":"blender"}"#;
         let garbage = br#"{"project":"app"}"#;
         let read = |raw: &[u8]| {
             let mut wire = u32::try_from(raw.len()).unwrap().to_be_bytes().to_vec();
@@ -333,8 +338,8 @@ mod tests {
         );
         assert_eq!(
             read(today).unwrap(),
-            HostBuildArrival::Current(HostBuildWireRequest::Lookup {
-                name: "xcodebuild".into()
+            HostBuildArrival::Current(HostBuildWireRequest::RequestEnable {
+                name: "blender".into()
             })
         );
         assert!(matches!(read(garbage), Err(HostBuildFrameError::Json(_))));

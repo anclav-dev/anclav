@@ -9,6 +9,7 @@ use tauri::{AppHandle, Manager, Wry};
 
 use crate::Shared;
 
+const TOOL_ASK: &str = "tray-tool-ask";
 const OPEN: &str = "tray-open";
 const SETTINGS: &str = "tray-settings";
 const QUIT: &str = "tray-quit";
@@ -23,7 +24,7 @@ enum Action {
 
 fn action(id: &str) -> Option<Action> {
     match id {
-        OPEN => Some(Action::Open),
+        TOOL_ASK | OPEN => Some(Action::Open),
         SETTINGS => Some(Action::Settings),
         QUIT => Some(Action::Quit { stop_machines: false }),
         QUIT_STOPPING => Some(Action::Quit { stop_machines: true }),
@@ -49,7 +50,18 @@ fn words(language: Language) -> [&'static str; 4] {
     }
 }
 
-pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
+fn pending_ask_label(language: Language) -> &'static str {
+    match language {
+        Language::En => "Tool request waiting — Open",
+        Language::Ru => "Ожидает запрос инструмента — Открыть",
+        Language::Es => "Solicitud de herramienta pendiente — Abrir",
+        Language::Zh => "有待处理的工具请求 — 打开",
+        Language::Ja => "ツールリクエスト待機中 — 開く",
+        Language::Ko => "도구 요청 대기 중 — 열기",
+    }
+}
+
+pub fn build(app: &AppHandle, pending_asks: usize) -> tauri::Result<Menu<Wry>> {
     let language = app
         .state::<Shared>()
         .core
@@ -59,16 +71,38 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .unwrap_or(Language::En);
     let [open, settings, quit, quit_stopping] = words(language);
     let item = |id: &str, text: &str| MenuItem::with_id(app, id, text, true, None::<&str>);
-    Menu::with_items(
-        app,
-        &[
-            &item(OPEN, open)?,
-            &item(SETTINGS, settings)?,
-            &PredefinedMenuItem::separator(app)?,
-            &item(QUIT, quit)?,
-            &item(QUIT_STOPPING, quit_stopping)?,
-        ],
-    )
+    let open_item = item(OPEN, open)?;
+    let settings_item = item(SETTINGS, settings)?;
+    let sep_bottom = PredefinedMenuItem::separator(app)?;
+    let quit_item = item(QUIT, quit)?;
+    let quit_stopping_item = item(QUIT_STOPPING, quit_stopping)?;
+    if pending_asks > 0 {
+        let ask_item = item(TOOL_ASK, pending_ask_label(language))?;
+        let sep_top = PredefinedMenuItem::separator(app)?;
+        Menu::with_items(
+            app,
+            &[
+                &ask_item,
+                &sep_top,
+                &open_item,
+                &settings_item,
+                &sep_bottom,
+                &quit_item,
+                &quit_stopping_item,
+            ],
+        )
+    } else {
+        Menu::with_items(
+            app,
+            &[
+                &open_item,
+                &settings_item,
+                &sep_bottom,
+                &quit_item,
+                &quit_stopping_item,
+            ],
+        )
+    }
 }
 
 /// After the interface language changed: a Linux tray's menu cannot be
@@ -106,6 +140,7 @@ mod tests {
 
     #[test]
     fn each_item_does_one_of_the_tray_window_s_actions_and_nothing_else_matches() {
+        assert_eq!(action(TOOL_ASK), Some(Action::Open));
         assert_eq!(action(OPEN), Some(Action::Open));
         assert_eq!(action(SETTINGS), Some(Action::Settings));
         assert_eq!(action(QUIT), Some(Action::Quit { stop_machines: false }));
@@ -128,10 +163,14 @@ mod tests {
             Language::Ko,
         ];
         let mut seen = std::collections::BTreeSet::new();
+        let mut seen_ask = std::collections::BTreeSet::new();
         for language in all {
             let w = words(language);
             assert!(w.iter().all(|s| !s.is_empty()));
             assert!(seen.insert(w[2]), "{language:?} reuses another's words");
+            let ask = pending_ask_label(language);
+            assert!(!ask.is_empty());
+            assert!(seen_ask.insert(ask), "{language:?} reuses another's ask label");
         }
     }
 }

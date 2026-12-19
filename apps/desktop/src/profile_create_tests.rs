@@ -33,6 +33,8 @@ fn checked_server(name: &str, user: &str, seed: u64, kvm: Kvm, gocryptfs: bool) 
             kernel: "6.12.48".into(),
             kvm,
             free_bytes: Some(50 * 1024 * 1024 * 1024),
+            used_bytes: None,
+            total_bytes: None,
             systemd_user: true,
             gocryptfs,
             linger: true,

@@ -7,6 +7,7 @@ import { isTauri } from '@tauri-apps/api/core'
 
 import { applyAppearance, watchAppearance } from './shared/appearance'
 import { loadCatalog } from './shared/i18n'
+import { markDesktop } from './shared/lib/desktop'
 import { desktopPlatform } from './shared/lib/platform'
 import { installTabFocus } from './shared/lib/tab-focus'
 import { loadUiSettings } from './shared/ui-settings'
@@ -15,6 +16,7 @@ import './main.css'
 const root = document.getElementById('root')
 if (!root) throw new Error('processes.html has no #root element')
 const mount = root
+markDesktop()
 applyAppearance()
 watchAppearance()
 installTabFocus()
@@ -34,7 +36,7 @@ void loadUiSettings()
       <div className="flex h-dvh w-full flex-col overflow-hidden bg-background">
         {linux ? null : (
           <div data-tauri-drag-region data-process-window-titlebar aria-hidden
-            className="flex h-11 shrink-0 items-center border-b border-border/60 pe-2.5" />
+            className="flex h-(--detached-topbar-height) shrink-0 items-center border-b border-border/60 pe-3" />
         )}
         <div className="min-h-0 flex-1 overflow-y-auto p-4">
           <ProcessMonitorSkeleton withCharts />

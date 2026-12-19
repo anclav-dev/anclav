@@ -92,4 +92,14 @@ export const esServerPage: Record<string, string> = {
     'Apagar el swap se detuvo antes de borrar sus archivos: lo que había en memoria sigue en el disco del servidor.',
   'Finish wiping':
     'Terminar de borrar',
+
+  // Remote connection progress stages.
+  'Connecting over SSH…': 'Conectando por SSH…',
+  'Connecting over SSH': 'Conectando por SSH',
+  'Checking server part…': 'Comprobando componente de servidor…',
+  'Loading profile state…': 'Cargando estado del perfil…',
+  'Loading profile state': 'Cargando estado del perfil',
+  'Starting environment…': 'Iniciando entorno…',
+  'Forwarding local channels…': 'Reenviando canales locales…',
+  'Connecting to remote server…': 'Conectando con el servidor remoto…',
 }

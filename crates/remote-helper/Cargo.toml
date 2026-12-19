@@ -16,14 +16,19 @@ anclav-domain.workspace = true
 anclav-guest-protocol.workspace = true
 anclav-sync.workspace = true
 anclav-proc-detail.workspace = true
+anclav-accounts.workspace = true
 procfs-core.workspace = true
 anclav-vmm-protocol.workspace = true
 anyhow.workspace = true
+# Stdio MCP server for enabled computer tools on DirectHost VPS (ADR 0038).
+rmcp = { workspace = true, features = ["server", "transport-io"] }
 rustix = { workspace = true, features = ["fs", "param", "process"] }
 serde.workspace = true
 serde_json.workspace = true
-# Clean SIGTERM/SIGINT handling for `direct-daemon` without `unsafe`.
-tokio = { version = "1", features = ["rt", "signal"] }
+# Clean SIGTERM/SIGINT handling for `direct-daemon` and `rmcp` stdio transport without `unsafe`.
+tokio = { version = "1", features = ["rt", "signal", "io-util", "sync", "time"] }
+# Codex's and Kimi's `config.toml` edited in place, preserving formatting and comments.
+toml_edit = { version = "=0.25.21", default-features = false, features = ["parse", "display"] }
 zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
 
 [dev-dependencies]

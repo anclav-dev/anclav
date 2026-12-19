@@ -141,6 +141,7 @@ pub(crate) fn known_account_sets<'de, D: Deserializer<'de>>(
 pub struct Package {
     pub version: &'static str,
     pub artifact: Artifact,
+    pub artifact_x86_64: Artifact,
     /// Command names and the file each runs, inside the unpacked package.
     pub commands: &'static [(&'static str, &'static str)],
     /// The providers whose keys it reads from its environment.
@@ -203,25 +204,71 @@ impl Harness {
         catalog::package(self)
     }
 
-    /// The catalog's pinned vendor digest for this harness.
+    /// The catalog's pinned vendor digest for this harness (arm64 default).
     pub fn catalog_digest(self) -> Digest {
         digest_of_sum(self.package().artifact.sum)
+    }
+
+    /// The catalog's pinned vendor digest for this harness on `arch`.
+    pub fn catalog_digest_for(self, arch: &str) -> Digest {
+        digest_of_sum(self.package().artifact_for(arch).sum)
+    }
+
+    /// Builds an install/relink plan targeting `installed_version` (or catalog
+    /// version when `None`) for target CPU architecture `arch`.
+    pub fn install_plan_for_version_and_arch(
+        self,
+        installed_version: Option<&str>,
+        credential: Credential,
+        via: Option<&Endpoint>,
+        permission_mode: PermissionMode,
+        arch: &str,
+    ) -> Result<Vec<Install>, PlanError> {
+        let p = self.package();
+        let mut own = p.install_for_arch(self.id(), arch)?;
+        if let Some(ver) = installed_version {
+            own.version = PlainName::try_from(ver.to_owned())?;
+        }
+        own.accounts = credential == Credential::SignIn && self.accounts_apart();
+        match (credential, via) {
+            (Credential::SignIn, _) => {
+                own.without = p
+                    .providers
+                    .iter()
+                    .flat_map(|pr| pr.variables())
+                    .map(|v| VarName::try_from((*v).to_owned()))
+                    .collect::<Result<_, _>>()?;
+            }
+            (Credential::Key, Some(endpoint)) => (own.without, own.with) = claude_code_launch(endpoint),
+            (Credential::Key, None) => {}
+        }
+        own.permission_mode = permission_mode;
+        p.opener_environment(&mut own)?;
+        Ok(vec![own])
     }
 }
 
 impl Package {
-    fn install(&self, id: &str) -> Result<Install, PlanError> {
+    /// Selects the catalog artifact for `arch` (`x86_64`/`amd64`/`linux-x86_64`/`linux-x64`
+    /// selects `artifact_x86_64`; `aarch64`/`arm64`/`linux-arm64` selects `artifact`).
+    pub fn artifact_for(&self, arch: &str) -> &Artifact {
+        if cache::is_x86_64_arch(arch) {
+            &self.artifact_x86_64
+        } else {
+            &self.artifact
+        }
+    }
+
+    /// Builds the base [`Install`] record for `arch`.
+    pub fn install_for_arch(&self, id: &str, arch: &str) -> Result<Install, PlanError> {
         let name = |s: &str| PlainName::try_from(s.to_owned());
-        let a = &self.artifact;
+        let a = self.artifact_for(arch);
         let packing = match a.pack {
             Pack::File(n) => Packing::File { name: name(n)? },
             Pack::Zstd(n) => Packing::Zstd { name: name(n)? },
             Pack::TarGz => Packing::TarGz,
         };
-        let digest = match a.sum {
-            Sum::Sha256(h) => Digest::Sha256(h.to_owned()),
-            Sum::Sha512(b) => Digest::Sha512(b.to_owned()),
-        };
+        let digest = digest_of_sum(a.sum);
         Ok(Install {
             id: name(id)?,
             version: name(self.version)?,
@@ -310,27 +357,13 @@ pub fn install_plan_for_version(
     via: Option<&Endpoint>,
     permission_mode: PermissionMode,
 ) -> Result<Vec<Install>, PlanError> {
-    let p = harness.package();
-    let mut own = p.install(harness.id())?;
-    if let Some(ver) = installed_version {
-        own.version = PlainName::try_from(ver.to_owned())?;
-    }
-    own.accounts = credential == Credential::SignIn && harness.accounts_apart();
-    match (credential, via) {
-        (Credential::SignIn, _) => {
-            own.without = p
-                .providers
-                .iter()
-                .flat_map(|pr| pr.variables())
-                .map(|v| VarName::try_from((*v).to_owned()))
-                .collect::<Result<_, _>>()?;
-        }
-        (Credential::Key, Some(endpoint)) => (own.without, own.with) = claude_code_launch(endpoint),
-        (Credential::Key, None) => {}
-    }
-    own.permission_mode = permission_mode;
-    p.opener_environment(&mut own)?;
-    Ok(vec![own])
+    harness.install_plan_for_version_and_arch(
+        installed_version,
+        credential,
+        via,
+        permission_mode,
+        HARNESS_CACHE_ARCH,
+    )
 }
 
 /// The package folders that go with `harness`.

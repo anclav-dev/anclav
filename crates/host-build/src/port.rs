@@ -29,8 +29,18 @@ pub struct BuildRequest {
     pub project_dir: PathBuf,
     /// Optional relative subdirectory inside `project_dir` where the command runs.
     pub cwd_rel: Option<PathBuf>,
-    /// The program's plain name; the runner finds it among the developer tools.
+    /// The program's plain name; the runner finds it among the developer tools
+    /// unless [`Self::program_path`] names it.
     pub program: String,
+    /// The program to run as the person enabled it ([ADR 0037]); `None`: found
+    /// among the developer tools by name.
+    ///
+    /// [ADR 0037]: ../../docs/adr/0037-computer-tools.md
+    pub program_path: Option<PathBuf>,
+    /// Folders the cage may read for the enabled tools (the program's own
+    /// install, enabled libraries, SDKs, managers' folders): never written,
+    /// never copied into the machine.
+    pub read_roots: Vec<PathBuf>,
     pub args: Vec<String>,
     pub timeout: Duration,
     pub max_output_bytes: usize,
@@ -55,6 +65,8 @@ impl BuildRequest {
             project_dir: project_dir.into(),
             cwd_rel: None,
             program: program.into(),
+            program_path: None,
+            read_roots: Vec::new(),
             args,
             timeout: DEFAULT_TIMEOUT,
             max_output_bytes: DEFAULT_MAX_OUTPUT_BYTES,
@@ -74,6 +86,12 @@ pub struct BuildOutcome {
     pub duration_ms: u64,
     pub stdout_truncated: bool,
     pub stderr_truncated: bool,
+    /// Whether the Linux cage's second layer (Landlock: files the run may read
+    /// and write) held the run; `None` where there is no such layer (macOS,
+    /// unrestricted runs). `Some(false)`: this computer's kernel has none, the
+    /// run was held by bubblewrap alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub landlock: Option<bool>,
 }
 
 /// Unified host build execution port (Phase 1 `LocalSandboxedMac`, Phase 2 `RemoteMac`).

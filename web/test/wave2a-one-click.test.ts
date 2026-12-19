@@ -167,21 +167,21 @@ describe('Wave 2A — Create & Start, NoImageScreen, and Browser automation', ()
       calls.push(`takeFonts:${sys}`)
       return { noneFound: false, view: { ...macosView, fonts: { ...macosView.fonts!, taken: true, missing: [] } } }
     }
-    api.browserClose = async () => { calls.push('browserClose') }
-    api.browserOpen = async () => {
-      calls.push('browserOpen')
-      return { screen: [1440, 900], avail: [1440, 900], window: [0, 0, 1280, 800] }
+    const origBrowserRestart = api.browserRestart
+    api.browserRestart = async () => { calls.push('browserRestart') }
+
+    try {
+      renderUi(h(BrowserSection, { profile: sampleProfile(), onChange: () => {} }))
+      const restartBtn = await screen.findByRole('button', { name: 'Restart browser' })
+      await userClick(restartBtn)
+      await waitFor(() => assert.ok(calls.includes('browserRestart')))
+
+      await userClick(screen.getByRole('tab', { name: 'Fingerprint' }))
+      await pickOption('System', 'macOS')
+      await waitFor(() => assert.ok(calls.includes('takeFonts:macos')))
+    } finally {
+      api.browserRestart = origBrowserRestart
     }
-
-    renderUi(h(BrowserSection, { profile: sampleProfile(), onChange: () => {} }))
-    const restartBtn = await screen.findByRole('button', { name: 'Restart browser' })
-    await userClick(restartBtn)
-    await waitFor(() => assert.ok(calls.includes('browserOpen')))
-    assert.deepEqual(calls.slice(0, 2), ['browserClose', 'browserOpen'])
-
-    await userClick(screen.getByRole('tab', { name: 'Fingerprint' }))
-    await pickOption('System', 'macOS')
-    await waitFor(() => assert.ok(calls.includes('takeFonts:macos')))
   })
 })
 
@@ -279,7 +279,7 @@ describe('Wave 2A — Live Restart now CTAs, ExitDown recovery & ReadyCheckRow O
 })
 
 describe('Wave 2A — 1-Click IDE, FIFO Agent Queue, ProjectRow, HarnessAccess & i18n', () => {
-  it('queues multiple agent installs FIFO, shows Queued, opens Connect dialog, and shows Network on blocked host', async () => {
+  it('queues multiple agent installs FIFO, shows Queued, omits duplicate Connect, and shows Network on blocked host', async () => {
     const hA: HarnessRow = {
       id: 'claude-code', title: 'Claude Code', version: '2.0.0', installed: null, outdated: false,
       providers: ['anthropic'], signsIn: false, login: 'claude login', tellsSignIn: true, updateFailed: null, permissionMode: 'ask',
@@ -331,9 +331,8 @@ describe('Wave 2A — 1-Click IDE, FIFO Agent Queue, ProjectRow, HarnessAccess &
     await userClick(await screen.findByRole('button', { name: 'Network' }))
     assert.equal(netClicks, 1)
 
-    // Connect button opens ConnectEditorDialog directly.
-    await userClick(screen.getByRole('button', { name: 'Connect' }))
-    assert.ok(await screen.findByText('Connect external app'))
+    // Duplicate Connect button is no longer shown inside AI Agents header.
+    assert.equal(screen.queryByRole('button', { name: 'Connect' }), null)
   })
 
   it('shows Open in… directly on stopped ProjectRow, Enable browser & restart in HarnessAccess, and translates Light weight', async () => {

@@ -16,7 +16,9 @@ import { ProfileTopBar } from '../src/app/ProfileTopBar.tsx'
 import { BrowserSection } from '../src/features/profile/BrowserSection.tsx'
 import { ConnectEditorDialog } from '../src/features/profile/ConnectEditorDialog.tsx'
 import { ModulesSection } from '../src/features/profile/ModulesSection.tsx'
+import { ProjectsSection } from '../src/features/profile/ProjectsSection.tsx'
 import { ResourcesSection } from '../src/features/profile/ResourcesSection.tsx'
+import { settingsSections } from '../src/features/profile/settings-sections.ts'
 import { NewProfileDialog } from '../src/features/profiles/NewProfileDialog.tsx'
 import {
   api, type BrowserChange, type BrowserSettingsView, type ProfileDetail, type ServerView,
@@ -266,6 +268,56 @@ describe('Wave 1 audit regression fixes', () => {
 
     renderUi(h(ResourcesSection, { profile: remoteKvm, onChange: () => {} }))
     assert.equal(screen.queryByText('Uses now'), null)
+  })
+
+  it('unlocks Computer bridge in settings and ProjectsSection for KVM server and Direct VPS profiles', async () => {
+    api.listProjects = async () => []
+    const direct = sampleProfile({
+      id: 'direct-cb',
+      state: 'stopped',
+      location: 'server',
+      runtimeMode: 'direct_host',
+      serverName: 'hetzner-eu',
+      agentsEnabled: true,
+    })
+    const remoteKvm = sampleProfile({
+      id: 'kvm-cb',
+      state: 'stopped',
+      location: 'server',
+      runtimeMode: 'micro_vm',
+      serverName: 'kvm-eu',
+      agentsEnabled: true,
+    })
+    const directBrowserOnly = sampleProfile({
+      id: 'direct-pb',
+      state: 'stopped',
+      location: 'server',
+      runtimeMode: 'direct_host',
+      agentsEnabled: false,
+      components: ['browser'],
+      browserCap: 'ready',
+      projects: 0,
+      hostBuildEnabled: false,
+      hostBuildMode: 'off',
+    })
+
+    for (const profile of [direct, remoteKvm]) {
+      assert.equal(isAccessibleSettingsView('host-build', profile), true, `${profile.id} allows host-build view`)
+      assert.equal(settingsSections(profile).some(s => s.id === 'host-build'), true, `${profile.id} includes host-build in settingsSections`)
+
+      const view = renderUi(h(ProjectsSection, {
+        profileId: profile.id,
+        running: false,
+        profile,
+        onTerminal: () => {},
+        onProfileChange: () => {},
+      }))
+      await waitFor(() => assert.ok(screen.getByRole('button', { name: /Computer bridge/ })))
+      view.unmount()
+    }
+
+    assert.equal(isAccessibleSettingsView('host-build', directBrowserOnly), false)
+    assert.equal(settingsSections(directBrowserOnly).some(s => s.id === 'host-build'), false)
   })
 
   it('keeps Direct VPS modules toggleable even without local guest image and sanitizes saveTemplate', async () => {

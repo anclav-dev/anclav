@@ -6,6 +6,7 @@ import { createRoot } from 'react-dom/client'
 
 import { applyAppearance, watchAppearance } from './shared/appearance'
 import { loadCatalog } from './shared/i18n'
+import { markDesktop } from './shared/lib/desktop'
 import { installTabFocus } from './shared/lib/tab-focus'
 import { loadUiSettings } from './shared/ui-settings'
 import './main.css'
@@ -13,6 +14,7 @@ import './main.css'
 const root = document.getElementById('root')
 if (!root) throw new Error('browser.html has no #root element')
 const mount = root
+markDesktop()
 applyAppearance()
 watchAppearance()
 installTabFocus()

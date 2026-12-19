@@ -111,6 +111,8 @@ fn status_fast_path_reads_control_socket_without_invoking_ssh() {
                 idle: None,
                 browser_tabs: 0,
                 browser_unused_ms: None,
+                tool_asks_seq: 0,
+                tool_runs_seq: 0,
             },
         };
         let mut out = serde_json::to_vec(&answer).unwrap();
@@ -208,6 +210,8 @@ fn cli_with_state_root_never_spawns_sync_on_status_and_reads_unsynced_state() {
                 idle: None,
                 browser_tabs: 0,
                 browser_unused_ms: None,
+                tool_asks_seq: 0,
+                tool_runs_seq: 0,
             },
         };
         let mut out = serde_json::to_vec(&answer).unwrap();

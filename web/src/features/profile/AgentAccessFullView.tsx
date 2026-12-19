@@ -13,7 +13,7 @@ import { Button, InlineButton } from '~/shared/ui/button'
 import { HarnessIcon } from '~/shared/ui/harness-icon'
 import { SearchInput } from '~/shared/ui/input-group'
 import { OptionSelect } from '~/shared/ui/option-select'
-import { PaginationBar } from '~/shared/ui/pagination'
+import { PaginatedBody, PaginationBar } from '~/shared/ui/pagination'
 import { SettingsSection } from '~/shared/ui/settings/settings-layout'
 import { Spinner } from '~/shared/ui/spinner'
 import { SummaryRow } from '~/shared/ui/summary-row'
@@ -108,11 +108,16 @@ export function AgentAccessFullView({ profile, onClose }: {
                 </Button>
               </div>
             ) : (
-              <div>
+              <PaginatedBody
+                active={sliced.totalPages > 1}
+                isFullPage={sliced.items.length === FULL_PAGE_SIZE}
+                page={sliced.page}
+                resetKey={`${profile.id}:${query}:${status}:${effectiveProvider}`}
+              >
                 {sliced.items.map(h => (
                   <FullHostRow key={`${h.host}:${h.port}`} h={h} exit={profile.exitView.kind} />
                 ))}
-              </div>
+              </PaginatedBody>
             )}
             <PaginationBar
               page={sliced.page}

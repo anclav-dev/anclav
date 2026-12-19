@@ -2,7 +2,7 @@
 //! profile's existing `Xvnc :1` Camoufox display over `<run_dir>/view.sock`
 //! (ADR 0031).
 
-use std::io::{Read, Write};
+use std::io::Write;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::thread;
@@ -90,44 +90,15 @@ impl RfbSession {
         format: ImageFormat,
         quality: u8,
     ) -> Result<CapturedScreenshot> {
-        let mut rgb = vec![0u8; usize::from(self.width) * usize::from(self.height) * 3];
-        rfb_wire::request_full_frame(&mut self.stream, self.width, self.height)?;
-
-        let mut got_pixels = false;
-        for _ in 0..32 {
-            let mut msg_type = [0u8; 1];
-            self.stream
-                .read_exact(&mut msg_type)
-                .context("read RFB server message")?;
-            match msg_type[0] {
-                0 => {
-                    let resized = rfb_wire::read_framebuffer_update(
-                        &mut self.stream,
-                        &mut self.width,
-                        &mut self.height,
-                        &mut rgb,
-                        &mut got_pixels,
-                    )?;
-                    if resized {
-                        self.cursor = self.clamp(self.cursor.0, self.cursor.1);
-                        rgb = vec![0u8; usize::from(self.width) * usize::from(self.height) * 3];
-                        got_pixels = false;
-                        rfb_wire::request_full_frame(&mut self.stream, self.width, self.height)?;
-                        continue;
-                    }
-                    if got_pixels {
-                        break;
-                    }
-                }
-                1 => rfb_wire::drain_colour_map(&mut self.stream)?,
-                2 => {}
-                3 => rfb_wire::read_server_cut_text(&mut self.stream, &mut self.ext_clipboard)?,
-                other => bail!("unsupported RFB server message type {other}"),
-            }
-        }
-        if !got_pixels {
-            bail!("browser screen did not return framebuffer pixels");
-        }
+        let frame = rfb_wire::read_frame(
+            &mut self.stream,
+            &mut self.width,
+            &mut self.height,
+            &mut self.ext_clipboard,
+        );
+        // The size may have changed on the way, whether the frame came or not.
+        self.cursor = self.clamp(self.cursor.0, self.cursor.1);
+        let rgb = frame?;
         let (scaled, image_width, image_height) = resize_rgb(&rgb, self.width, self.height, max_width)?;
         let bytes = encode_rgb(&scaled, image_width, image_height, format, quality)?;
         let meta = ScreenshotMeta {

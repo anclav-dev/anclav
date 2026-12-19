@@ -1,7 +1,9 @@
 //! Subprocess pipe capture, timeout polling, process-group termination, and
 //! neutral read-only toolchain symlink staging helpers.
 
-use std::fs;
+use std::fs::{self, DirBuilder, OpenOptions};
+use std::io::Write as _;
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -10,8 +12,9 @@ use std::time::{Duration, Instant};
 use rustix::process::{Pid, Signal, kill_process_group};
 
 use crate::error::HostBuildError;
+use crate::port::MAX_TIMEOUT;
 use crate::runner_drain::{Drain, kill_holders};
-use crate::runner_tree::Descendants;
+use crate::runner_tree::{Descendants, process_start_time};
 use crate::snapshot_copy::create_private_dir;
 
 /// Poll interval while waiting for a sandboxed build child with a timeout.
@@ -54,11 +57,14 @@ impl CapturedRun {
     }
 }
 
+/// Grace added to `timeout` when recording a run's upper end bound for crash sweep.
+const RUN_END_GRACE_SECS: u64 = 60;
+
 /// How long a run may take, and the flag that ends it at once when set.
 pub(crate) struct Limits<'a> {
     pub(crate) timeout: Duration,
     pub(crate) stop: Option<&'a AtomicBool>,
-    /// A file the run's process group number is added to (its place's record of runs).
+    /// Directory where active runs record `<pid>.pgid` while live (removed on completion).
     pub(crate) note_group: Option<&'a Path>,
 }
 
@@ -78,13 +84,9 @@ pub(crate) fn run_captured_command(
         .spawn()
         .map_err(|e| HostBuildError::io("spawn host build program", e))?;
     let child_pid = child.id();
-    if let Some(file) = limits.note_group {
-        let _ = fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(file)
-            .and_then(|mut f| std::io::Write::write_all(&mut f, format!("{child_pid}\n").as_bytes()));
-    }
+    let _run_guard = limits
+        .note_group
+        .map(|dir| ActiveRunGuard::record(dir, child_pid, limits.timeout));
     let mut pg_guard = ProcessGroupGuard::new(child_pid);
     let mut drain = Drain::new(child.stdout.take(), child.stderr.take(), cap);
 
@@ -115,6 +117,50 @@ pub(crate) fn run_captured_command(
         stderr,
         stderr_truncated,
     })
+}
+
+/// RAII guard for `<place>/runs/<pid>.pgid`: stays on disk only while the run
+/// is active (so a crash mid-run leaves it for `sweep_stale_places`), and is
+/// removed automatically once the run and its descendants have finished.
+struct ActiveRunGuard(Option<PathBuf>);
+
+impl ActiveRunGuard {
+    fn record(dir: &Path, child_pid: u32, timeout: Duration) -> Self {
+        let Some(started) = process_start_time(child_pid) else {
+            return Self(None);
+        };
+        if DirBuilder::new().recursive(true).mode(0o700).create(dir).is_err() {
+            return Self(None);
+        }
+        let window = timeout
+            .min(MAX_TIMEOUT)
+            .as_secs()
+            .saturating_add(RUN_END_GRACE_SECS);
+        let max_end = started.add_secs(window);
+        let path = dir.join(format!("{child_pid}.pgid"));
+        let line = format!(
+            "{child_pid}\t{}\t{}\n",
+            started.as_unix_secs(),
+            max_end.as_unix_secs()
+        );
+        let ok = OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(&path)
+            .and_then(|mut f| f.write_all(line.as_bytes()))
+            .is_ok();
+        Self(ok.then_some(path))
+    }
+}
+
+impl Drop for ActiveRunGuard {
+    fn drop(&mut self) {
+        if let Some(ref path) = self.0 {
+            let _ = fs::remove_file(path);
+        }
+    }
 }
 
 /// RAII guard that kills a spawned child's process group if the runner returns early or panics.

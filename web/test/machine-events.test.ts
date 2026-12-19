@@ -64,16 +64,19 @@ describe('events pagination helpers', () => {
     assert.deepEqual(shrunk, { items: [6, 7], page: 2, totalPages: 2, from: 6, to: 7 })
   })
 
-  it('produces compact pagination tokens with smart ellipses', () => {
+  it('produces fixed-slot pagination tokens so Previous/Next controls never shift horizontally', () => {
     assert.deepEqual(paginationTokens(1, 1), [1])
     assert.deepEqual(paginationTokens(2, 5), [1, 2, 3, 4, 5])
-    assert.deepEqual(paginationTokens(1, 10), [1, 2, 'ellipsis', 10])
-    assert.deepEqual(paginationTokens(2, 10), [1, 2, 3, 'ellipsis', 10])
-    assert.deepEqual(paginationTokens(3, 10), [1, 2, 3, 4, 'ellipsis', 10])
+    assert.deepEqual(paginationTokens(4, 7), [1, 2, 3, 4, 5, 6, 7])
+    assert.deepEqual(paginationTokens(1, 10), [1, 2, 3, 4, 5, 'ellipsis', 10])
     assert.deepEqual(paginationTokens(4, 10), [1, 2, 3, 4, 5, 'ellipsis', 10])
     assert.deepEqual(paginationTokens(5, 10), [1, 'ellipsis', 4, 5, 6, 'ellipsis', 10])
+    assert.deepEqual(paginationTokens(6, 10), [1, 'ellipsis', 5, 6, 7, 'ellipsis', 10])
     assert.deepEqual(paginationTokens(7, 10), [1, 'ellipsis', 6, 7, 8, 9, 10])
-    assert.deepEqual(paginationTokens(10, 10), [1, 'ellipsis', 9, 10])
+    assert.deepEqual(paginationTokens(10, 10), [1, 'ellipsis', 6, 7, 8, 9, 10])
+    for (let p = 1; p <= 10; p++) {
+      assert.equal(paginationTokens(p, 10).length, 7, `page ${p} of 10 keeps 7 fixed slots`)
+    }
   })
 })
 
@@ -155,6 +158,25 @@ describe('machine events', () => {
     try {
       renderUi(h(EventsSection, { profileId: 'work' }))
       await waitFor(() => assert.ok(screen.getByText('Nothing has happened yet.')))
+    } finally {
+      core.restore()
+    }
+  })
+
+  it('exposes hidden BiDi characters in tool_ran event detail via VisibleText', async () => {
+    const core = serving({
+      work: [{
+        at: NOW,
+        kind: 'tool_ran',
+        facts: { tool: 'cargo', project: 'demo', result: 'succeeded' },
+        detail: 'build \u202E--release',
+      }],
+    })
+    try {
+      renderUi(h(EventsSection, { profileId: 'work' }))
+      await waitFor(() => assert.ok(screen.getByText('More')))
+      await userClick(screen.getByText('More'))
+      assert.ok(screen.getByText('U+202E'))
     } finally {
       core.restore()
     }

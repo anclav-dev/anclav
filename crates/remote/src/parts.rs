@@ -68,6 +68,21 @@ impl LocalParts {
         let manifest: Manifest = serde_json::from_slice(&manifest)?;
         Ok(manifest.parts.into_iter().find(|p| p.arch == arch))
     }
+    /// Carried part version and tarball byte size for `arch` without hashing the tarball.
+    pub fn version_and_size(&self, arch: Arch) -> Result<Option<(PartVersion, Option<u64>)>, AdapterError> {
+        let (Some(dir), Some(entry)) = (&self.dir, self.entry(arch)?) else {
+            return Ok(None);
+        };
+        let plain_name = !entry.file.starts_with('.')
+            && entry
+                .file
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_' | b'+'));
+        let size = plain_name
+            .then(|| std::fs::metadata(dir.join(&entry.file)).ok().map(|m| m.len()))
+            .flatten();
+        Ok(Some((entry.version, size)))
+    }
 }
 
 impl ServerParts for LocalParts {

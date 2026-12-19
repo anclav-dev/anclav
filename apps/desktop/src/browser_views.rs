@@ -1,7 +1,7 @@
 //! Wire view types for a profile's browser (ADR 0009, 0010, 0013).
 
 use anclav_app::{BrowserStatus, RuntimeStatus};
-use anclav_domain::{BrowserFault, Geometry};
+use anclav_domain::{BrowserFault, Geometry, Profile};
 use serde::Serialize;
 
 use crate::error::{Code, CommandError};
@@ -88,8 +88,18 @@ fn idle_minutes(unused: std::time::Duration) -> u64 {
     (unused.as_secs().saturating_add(SECS_PER_MINUTE / 2) / SECS_PER_MINUTE).max(1)
 }
 
+fn failed_code(profile: &Profile, why: BrowserFault) -> Code {
+    match why {
+        BrowserFault::TimedOut => Code::BrowserLate,
+        BrowserFault::Failed => Code::BrowserFailed,
+        BrowserFault::NotInstalled if profile.is_direct_host() => Code::NoBrowser,
+        BrowserFault::NotInstalled if profile.has_browser() => Code::BrowserAfterRestart,
+        BrowserFault::NotInstalled => Code::BrowserNotInstalled,
+    }
+}
+
 impl BrowserView {
-    pub fn of(status: &RuntimeStatus) -> Self {
+    pub fn of(profile: &Profile, status: &RuntimeStatus) -> Self {
         let RuntimeStatus::Running { browser: Some(b), .. } = status else {
             return Self::default();
         };
@@ -117,14 +127,9 @@ impl BrowserView {
                 _ => None,
             },
             failed: match b {
-                BrowserStatus::Failed { error, why } => Some(
-                    CommandError::new(match why {
-                        BrowserFault::TimedOut => Code::BrowserLate,
-                        BrowserFault::Failed => Code::BrowserFailed,
-                        BrowserFault::NotInstalled => Code::BrowserNotInstalled,
-                    })
-                    .with("detail", error),
-                ),
+                BrowserStatus::Failed { error, why } => {
+                    Some(CommandError::new(failed_code(profile, *why)).with("detail", error))
+                }
                 _ => None,
             },
         }
@@ -231,5 +236,57 @@ mod tests {
         };
         let idle_json = serde_json::to_value(idle).unwrap();
         assert_eq!(idle_json["closedIdle"], 20);
+    }
+
+    #[test]
+    fn browser_fault_not_installed_maps_accurately_for_direct_host_and_micro_vm() {
+        use anclav_app::{BrowserStatus, MachinePhase, MachineReach, RuntimeStatus};
+        use anclav_domain::{BrowserFault, Component, Location, ServerId, ServerMode};
+        use rand::SeedableRng;
+        use rand::rngs::StdRng;
+
+        let running_with = |why: BrowserFault, detail: &str| RuntimeStatus::Running {
+            phase: MachinePhase::Ready,
+            applied_revision: Some(1),
+            error: None,
+            exit: None,
+            identity: None,
+            network: None,
+            projects: Vec::new(),
+            browser: Some(BrowserStatus::Failed {
+                error: detail.into(),
+                why,
+            }),
+            install: None,
+            outdated: false,
+            memory_given_back: 0,
+            reach: MachineReach::Local,
+            ports: Vec::new(),
+            idle: None,
+            tool_asks_seq: 0,
+            tool_runs_seq: 0,
+        };
+
+        // microVM without browser component -> BrowserNotInstalled.
+        let mut vm = crate::views::tests::profile("vm");
+        let view = super::BrowserView::of(&vm, &running_with(BrowserFault::NotInstalled, "no layer"));
+        let err = view.failed.unwrap();
+        assert_eq!(err.code, super::Code::BrowserNotInstalled);
+        assert_eq!(err.params.get("detail").map(String::as_str), Some("no layer"));
+
+        // microVM with browser enabled -> BrowserAfterRestart.
+        vm.components.set(Component::Browser, true);
+        let view = super::BrowserView::of(&vm, &running_with(BrowserFault::NotInstalled, "no layer"));
+        assert_eq!(view.failed.unwrap().code, super::Code::BrowserAfterRestart);
+
+        // DirectHost VPS -> NoBrowser carrying setup hint in `detail`.
+        let mut direct = crate::views::tests::profile("vps");
+        direct.location = Location::Server(ServerId::generate(&mut StdRng::seed_from_u64(5)));
+        direct.runtime_mode = ServerMode::DirectHost;
+        direct.components.set(Component::Browser, true);
+        let view = super::BrowserView::of(&direct, &running_with(BrowserFault::NotInstalled, "install hint"));
+        let err = view.failed.unwrap();
+        assert_eq!(err.code, super::Code::NoBrowser);
+        assert_eq!(err.params.get("detail").map(String::as_str), Some("install hint"));
     }
 }

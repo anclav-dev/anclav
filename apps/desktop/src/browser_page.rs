@@ -62,9 +62,12 @@ enum Way {
 const OSASCRIPT: &str = "/usr/bin/osascript";
 #[cfg(target_os = "macos")]
 const OPEN: &str = "/usr/bin/open";
-/// How long a script may take, the person's answer to macOS's question included.
+/// How long an `AppleScript` may take, the person's answer to macOS's prompt included.
 #[cfg(target_os = "macos")]
-const SCRIPT_DEADLINE: Duration = Duration::from_secs(90);
+const SCRIPT_DEADLINE: Duration = Duration::from_secs(20);
+/// Upper bound for bringing the browser forward or falling back to `open -a`.
+#[cfg(target_os = "macos")]
+const OPEN_DEADLINE: Duration = Duration::from_secs(15);
 #[cfg(target_os = "macos")]
 const SCRIPT_STDERR_CAP: usize = 64 * 1024;
 /// Largest scripting dictionary read when looking for Chromium's tab class.
@@ -78,7 +81,7 @@ const CHROMIUM_TAB_MARKS: [&str; 2] = ["code=\"CrTb\"", "code=\"URL \""];
 #[cfg(target_os = "macos")]
 const LOCATION_SCRIPT: [&str; 5] = [
     "on run argv",
-    "with timeout of 60 seconds",
+    "with timeout of 15 seconds",
     "tell application (item 1 of argv) to open location (item 2 of argv)",
     "end timeout",
     "end run",
@@ -93,7 +96,7 @@ const LOCATION_SCRIPT: [&str; 5] = [
 #[cfg(target_os = "macos")]
 const CHROMIUM_TAB_SCRIPT: [&str; 14] = [
     "on run argv",
-    "with timeout of 60 seconds",
+    "with timeout of 15 seconds",
     "tell application (item 1 of argv)",
     "if (count of every «class cwin») is 0 then",
     "set w to make new «class cwin»",
@@ -189,24 +192,75 @@ fn app_only(installed: &Path) -> Command {
     open
 }
 
-/// Runs a script to its end, within [`SCRIPT_DEADLINE`]; `true` when it worked.
-/// When it did not, what it said goes to anclav's output (an Apple Event
-/// error such as -1743, «not allowed», is the usual one).
+/// Outcome of running an `AppleScript` to open the browser's extensions page.
 #[cfg(target_os = "macos")]
-fn script_worked(mut cmd: Command) -> bool {
-    let limits = anclav_host_program::RunLimits::new(SCRIPT_DEADLINE, 0, SCRIPT_STDERR_CAP);
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ScriptOutcome {
+    /// The script succeeded and opened the extensions page.
+    Worked,
+    /// Automation permission denied (`-1743`) or unsupported scripting; safe to
+    /// fall back to `open -a` so the person can paste the address.
+    FallbackToApp,
+    /// User cancelled (e.g. Gatekeeper / `AppleEvent` `-128`), timed out, or the
+    /// browser refused to launch; never re-trigger Gatekeeper via `open -a`.
+    CancelledOrTimedOut,
+}
+
+/// Classifies non-zero `osascript` stderr into fallback vs cancel/timeout.
+#[cfg(target_os = "macos")]
+fn classify_script_stderr(stderr: &str) -> ScriptOutcome {
+    let lower = stderr.to_ascii_lowercase();
+    if stderr.contains("-128")
+        || lower.contains("user cancel")
+        || stderr.contains("-1712")
+        || lower.contains("timed out")
+    {
+        return ScriptOutcome::CancelledOrTimedOut;
+    }
+    let fallback = stderr.contains("-1743")
+        || lower.contains("not authorized")
+        || lower.contains("not permitted to send apple events")
+        || stderr.contains("-1708")
+        || lower.contains("doesn't understand")
+        || stderr.contains("-1728")
+        || stderr.contains("-10006")
+        || stderr.contains("-1700")
+        || stderr.contains("-2740")
+        || stderr.contains("-2741");
+    if fallback {
+        ScriptOutcome::FallbackToApp
+    } else {
+        ScriptOutcome::CancelledOrTimedOut
+    }
+}
+
+/// Runs a script to its end within `deadline`, distinguishing success,
+/// automation/scripting fallback, and user cancel or timeout.
+#[cfg(target_os = "macos")]
+fn run_script_with_deadline(mut cmd: Command, deadline: Duration) -> ScriptOutcome {
+    let limits = anclav_host_program::RunLimits::new(deadline, 0, SCRIPT_STDERR_CAP);
     match anclav_host_program::run_bounded(&mut cmd, limits) {
-        Ok(out) if out.status.success() => true,
+        Ok(out) if out.status.success() => ScriptOutcome::Worked,
         Ok(out) => {
             let said = String::from_utf8_lossy(&out.stderr);
             eprintln!("anclav: the browser did not take the page: {}", said.trim());
-            false
+            classify_script_stderr(&said)
+        }
+        Err(anclav_host_program::RunError::TimedOut) => {
+            eprintln!("anclav: the browser did not take the page: timed out");
+            ScriptOutcome::CancelledOrTimedOut
         }
         Err(err) => {
             eprintln!("anclav: the browser did not take the page: {err}");
-            false
+            ScriptOutcome::FallbackToApp
         }
     }
+}
+
+/// Runs a script within [`SCRIPT_DEADLINE`].
+#[cfg(target_os = "macos")]
+fn run_script(cmd: Command) -> ScriptOutcome {
+    run_script_with_deadline(cmd, SCRIPT_DEADLINE)
 }
 
 /// Opens `app`, installed at `installed`, at its extensions page if it can be
@@ -217,26 +271,33 @@ pub fn open(app: &BrowserApp, installed: &Path, failed: impl Fn() -> CommandErro
     let (cmd, opened) = command(way, app, installed);
     #[cfg(target_os = "macos")]
     if way != Way::AppOnly {
-        let worked = script_worked(cmd);
-        // Forward in either case: at its page, or alone for the person to
-        // paste the address (module notes on why the script cannot).
-        let forward = crate::host_program::launch(app_only(installed), failed);
-        return settle(opened, worked, forward);
+        let outcome = run_script(cmd);
+        if outcome == ScriptOutcome::CancelledOrTimedOut {
+            return Err(failed());
+        }
+        // Forward only when the script worked or hit an automation/scripting
+        // fallback — never after Gatekeeper cancel or timeout.
+        let forward = crate::host_program::launch_bounded(app_only(installed), OPEN_DEADLINE, &failed);
+        return settle(opened, outcome, forward);
     }
     crate::host_program::launch(cmd, failed)?;
     Ok(opened)
 }
 
-/// How far the browser got opened, from whether the script worked and
-/// whether `open -a` then brought it forward. The page is open once the
-/// script worked, so a browser left behind is not a failure; without the
-/// script, the browser opening alone is all there is.
+/// How far the browser got opened, from the script outcome and whether bounded
+/// `open -a` then brought it forward. The page is open once the script worked,
+/// so a browser left behind is not a failure; on scripting fallback, opening
+/// the browser alone succeeds or surfaces the error; cancel/timeout always
+/// fails without falling back.
 #[cfg(target_os = "macos")]
-fn settle(opened: Opened, worked: bool, forward: CommandResult<()>) -> CommandResult<Opened> {
-    match (worked, forward) {
-        (true, _) => Ok(opened),
-        (false, Ok(())) => Ok(Opened::Browser),
-        (false, Err(e)) => Err(e),
+fn settle(opened: Opened, outcome: ScriptOutcome, forward: CommandResult<()>) -> CommandResult<Opened> {
+    match (outcome, forward) {
+        (ScriptOutcome::Worked, _) => Ok(opened),
+        (ScriptOutcome::FallbackToApp, Ok(())) => Ok(Opened::Browser),
+        (ScriptOutcome::FallbackToApp | ScriptOutcome::CancelledOrTimedOut, Err(e)) => Err(e),
+        (ScriptOutcome::CancelledOrTimedOut, Ok(())) => {
+            Err(CommandError::failed("browser launch cancelled or timed out"))
+        }
     }
 }
 

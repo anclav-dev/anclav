@@ -74,12 +74,12 @@ export const SECTION_ICON: Record<ProfileView, SectionIcon> = {
   vault: KeyRoundIcon,
 }
 
-/** Whether «Computer bridge» shows at all: hidden while it is redesigned as
- *  «Computer tools» (the person's decision); its core part and the command
- *  line stay. One switch for every place that offers it. */
-export const COMPUTER_BRIDGE_SHOWN = false
+/** Whether «Computer bridge» («Computer tools», ADR 0038) shows in the UI.
+ *  One switch for every place that offers it. */
+export const COMPUTER_BRIDGE_SHOWN = true
 
-/** True when the Host build setting is relevant for this profile in Profile Settings. */
+/** True when the «Computer bridge» setting is relevant for this profile
+ *  (local, KVM server, or Direct VPS) in Profile Settings. */
 export function showsHostBuildSetting(
   profile: (Exclude<ProfileModeInput, null | undefined> & {
     location?: ProfileDetail['location']
@@ -87,7 +87,7 @@ export function showsHostBuildSetting(
     hostBuildMode?: HostBuildMode
   }) | null | undefined,
 ): boolean {
-  if (!COMPUTER_BRIDGE_SHOWN || !profile || profile.location !== 'local') return false
+  if (!COMPUTER_BRIDGE_SHOWN || !profile) return false
   return showsProjectsAndConnect(profile)
     || profile.hostBuildEnabled === true
     || (profile.hostBuildMode !== undefined && profile.hostBuildMode !== 'off')

@@ -69,6 +69,8 @@ impl MachineRuntime for FakeRuntime {
                 reach: crate::MachineReach::Local,
                 ports: self.ports.borrow().clone(),
                 idle: *self.idle_status.borrow(),
+                tool_asks_seq: 0,
+                tool_runs_seq: 0,
             });
         }
         let last = *self.last.borrow();

@@ -30,8 +30,61 @@ use crate::machine_direct::DIRECT_FORWARDED;
 use crate::machines::{RemoteMachines, Result, private_dir, short_dir_name};
 use crate::vault_proxy::VaultProxyHandle;
 
-const DIRECT_PROXY_TOKEN_VAR: &str = "ANCLAV_DIRECT_PROXY_TOKEN";
+pub(crate) const DIRECT_PROXY_TOKEN_VAR: &str = "ANCLAV_DIRECT_PROXY_TOKEN";
+pub(crate) const PROXY_ANTHROPIC_VAR: &str = "ANCLAV_PROXY_ANTHROPIC";
+pub(crate) const PROXY_OPENAI_VAR: &str = "ANCLAV_PROXY_OPENAI";
 static VAULT_PROXY_SEQ: AtomicU64 = AtomicU64::new(0);
+
+/// Builds the `ControlRequest::SessionSecrets` payload for a `DirectHost` VPS daemon.
+///
+/// Security invariant: real `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, and `CODEX_API_KEY`
+/// NEVER leave host RAM — they are replaced by non-secret `"1"` markers
+/// (`ANCLAV_PROXY_ANTHROPIC` / `ANCLAV_PROXY_OPENAI`) so the daemon knows which
+/// loopback proxy env vars to export. All other provider/endpoint keys (e.g.
+/// `NEARAI_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, custom endpoint keys)
+/// are forwarded for RAM-only delivery via `session.sock` (never written to VPS disk).
+pub(crate) fn direct_session_vars(secrets: &[SecretVar], proxy_token: Option<&str>) -> Vec<SecretVar> {
+    let mut out = Vec::with_capacity(secrets.len() + 1);
+    if let Some(tok) = proxy_token
+        && let Ok(value) = SecretValue::try_from(tok.to_owned())
+    {
+        out.push(SecretVar {
+            name: DIRECT_PROXY_TOKEN_VAR.to_owned(),
+            value,
+        });
+    }
+    let mut has_anthropic = false;
+    let mut has_openai = false;
+    for s in secrets {
+        match s.name.as_str() {
+            "ANTHROPIC_API_KEY" => {
+                if !s.value.expose().is_empty() {
+                    has_anthropic = true;
+                }
+            }
+            "OPENAI_API_KEY" | "CODEX_API_KEY" => {
+                if !s.value.expose().is_empty() {
+                    has_openai = true;
+                }
+            }
+            DIRECT_PROXY_TOKEN_VAR | PROXY_ANTHROPIC_VAR | PROXY_OPENAI_VAR => {}
+            _ => out.push(s.clone()),
+        }
+    }
+    if has_anthropic && let Ok(value) = SecretValue::try_from("1".to_owned()) {
+        out.push(SecretVar {
+            name: PROXY_ANTHROPIC_VAR.to_owned(),
+            value,
+        });
+    }
+    if has_openai && let Ok(value) = SecretValue::try_from("1".to_owned()) {
+        out.push(SecretVar {
+            name: PROXY_OPENAI_VAR.to_owned(),
+            value,
+        });
+    }
+    out
+}
 /// The run a machine's keys are served for, and the lock its change is made under.
 const RUN_FILE: &str = "vault-run.json";
 const RUN_LOCK: &str = "vault-run.lock";
@@ -276,12 +329,8 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> RemoteMachin
         let local_sock = proxy.socket_path().to_path_buf();
         let rotated_token = proxy.token().to_owned();
         self.remote.forward_reverse(server, &local_sock, run.as_str())?;
-        let value = SecretValue::try_from(rotated_token)?;
-        let var = SecretVar {
-            name: DIRECT_PROXY_TOKEN_VAR.to_owned(),
-            value,
-        };
-        let told = self.machine(id).set_session_secrets(&[var]);
+        let session_vars = direct_session_vars(&secrets, Some(&rotated_token));
+        let told = self.machine(id).set_session_secrets(&session_vars);
         if told.is_err() {
             self.remote.unforward_dir(Some(server), &local_sock);
             proxy.stop();
@@ -289,5 +338,50 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> RemoteMachin
         }
         self.keep_vault_proxy(server, id, Served::new(proxy, lease));
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn var(name: &str, value: &str) -> SecretVar {
+        SecretVar {
+            name: name.to_owned(),
+            value: SecretValue::try_from(value.to_owned()).unwrap(),
+        }
+    }
+
+    #[test]
+    fn direct_session_vars_forwards_other_keys_and_replaces_proxied_keys_with_markers() {
+        let secrets = vec![
+            var("ANTHROPIC_API_KEY", "sk-ant-real-secret"),
+            var("NEARAI_API_KEY", "sk-near-real"),
+            var("OPENROUTER_API_KEY", "sk-or-real"),
+            var(PROXY_OPENAI_VAR, "1"), // forged marker must be stripped
+        ];
+        let out = direct_session_vars(&secrets, Some("deadbeef"));
+        let pairs: Vec<(&str, &str)> = out.iter().map(|s| (s.name.as_str(), s.value.expose())).collect();
+        assert!(pairs.contains(&(DIRECT_PROXY_TOKEN_VAR, "deadbeef")));
+        assert!(pairs.contains(&(PROXY_ANTHROPIC_VAR, "1")));
+        assert!(!pairs.iter().any(|(n, _)| *n == PROXY_OPENAI_VAR));
+        assert!(!pairs.iter().any(|(n, _)| *n == "ANTHROPIC_API_KEY"));
+        assert!(!pairs.iter().any(|(_, v)| v.contains("sk-ant-real-secret")));
+        assert!(pairs.contains(&("NEARAI_API_KEY", "sk-near-real")));
+        assert!(pairs.contains(&("OPENROUTER_API_KEY", "sk-or-real")));
+
+        // Neither Anthropic nor OpenAI configured -> neither marker emitted.
+        let near_only = direct_session_vars(&[var("NEARAI_API_KEY", "sk-near-only")], None);
+        assert_eq!(near_only.len(), 1);
+        assert_eq!(near_only[0].name, "NEARAI_API_KEY");
+        assert_eq!(near_only[0].value.expose(), "sk-near-only");
+
+        // OpenAI / Codex configured -> only OPENAI marker emitted, never the real key.
+        for key_name in ["OPENAI_API_KEY", "CODEX_API_KEY"] {
+            let oai = direct_session_vars(&[var(key_name, "sk-oai-secret")], None);
+            assert_eq!(oai.len(), 1, "{key_name}");
+            assert_eq!(oai[0].name, PROXY_OPENAI_VAR);
+            assert_eq!(oai[0].value.expose(), "1");
+        }
     }
 }

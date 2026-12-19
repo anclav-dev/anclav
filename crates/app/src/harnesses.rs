@@ -6,8 +6,11 @@
 use anclav_domain::{
     AccountSet, Credential, EndpointError, EndpointKind, EndpointName, EntryRoute, EnvVar, Harness,
     HarnessCacheKey, PermissionMode, Profile, ProfileId, Provider, PublicExit, endpoint_named,
-    harness_removal, install_plan_for_version, install_plan_with_permission,
+    harness_removal,
 };
+
+#[path = "harnesses_arch.rs"]
+mod arch;
 
 use crate::boot::{direct_host_environment, environment};
 use crate::entry::effective_entry_route;
@@ -78,6 +81,7 @@ impl<S: ProfileStore, I: ImageCatalog, R: MachineRuntime> HarnessService<'_, S, 
     /// Every harness Anclav installs, with what the profile has.
     pub fn list(&self, id: &ProfileId) -> Result<Vec<HarnessView>, AppError> {
         let profile = load(self.store, id)?;
+        let target_arch = arch::target_arch(self.store, self.images, id, &profile);
         let perms = self
             .store
             .harness_permissions(id)
@@ -93,7 +97,7 @@ impl<S: ProfileStore, I: ImageCatalog, R: MachineRuntime> HarnessService<'_, S, 
                     providers: p.providers,
                     credential: h.credential(&profile.signs_in),
                     permission_mode: perms.get(h),
-                    cached: self.is_cached(h).unwrap_or(false),
+                    cached: !profile.is_direct_host() && self.is_cached_for(h, target_arch).unwrap_or(false),
                     accounts_apart: h.accounts_apart() && !profile.is_direct_host(),
                     accounts: profile.accounts.get(&h).cloned(),
                 }
@@ -103,12 +107,16 @@ impl<S: ProfileStore, I: ImageCatalog, R: MachineRuntime> HarnessService<'_, S, 
 
     /// Whether `harness`'s catalog version is currently present in the host cache.
     pub fn is_cached(&self, harness: Harness) -> Result<bool, AppError> {
+        self.is_cached_for(harness, arch::host_arch())
+    }
+
+    fn is_cached_for(&self, harness: Harness, target_arch: &str) -> Result<bool, AppError> {
         let Some(cache) = self.cache else {
             return Ok(false);
         };
-        let key = HarnessCacheKey::for_catalog(harness)?;
+        let key = HarnessCacheKey::for_catalog_arch(harness, target_arch)?;
         cache
-            .is_cached(&key, &harness.catalog_digest())
+            .is_cached(&key, &harness.catalog_digest_for(target_arch))
             .step("check harness cache")
     }
 
@@ -116,7 +124,8 @@ impl<S: ProfileStore, I: ImageCatalog, R: MachineRuntime> HarnessService<'_, S, 
     /// offline `exit = none` profiles), or the machine has a reachable exit.
     pub fn can_install(&self, id: &ProfileId, harness: Harness) -> Result<(), AppError> {
         let profile = load(self.store, id)?;
-        if !profile.is_direct_host() && self.is_cached(harness)? {
+        let target_arch = arch::target_arch(self.store, self.images, id, &profile);
+        if !profile.is_direct_host() && self.is_cached_for(harness, target_arch)? {
             return Ok(());
         }
         self.online(id)
@@ -128,9 +137,10 @@ impl<S: ProfileStore, I: ImageCatalog, R: MachineRuntime> HarnessService<'_, S, 
     pub fn install(&self, id: &ProfileId, harness: Harness) -> Result<Installed, AppError> {
         let package = harness.package();
         require_running(self.runtime, id)?;
-        let key = HarnessCacheKey::for_catalog(harness)?;
-        let expected = harness.catalog_digest();
         let mut planned = load(self.store, id)?;
+        let target_arch = arch::target_arch(self.store, self.images, id, &planned);
+        let key = HarnessCacheKey::for_catalog_arch(harness, target_arch)?;
+        let expected = harness.catalog_digest_for(target_arch);
         planned.harnesses.insert(harness, package.version.to_owned());
 
         // Fast path: verified host cache hit works even when `exit = none`.
@@ -139,7 +149,7 @@ impl<S: ProfileStore, I: ImageCatalog, R: MachineRuntime> HarnessService<'_, S, 
             && let Some(cache) = self.cache
             && let Some(artifact) = cache.open_verified(&key, &expected).step("read cached harness")?
         {
-            let bytes = self.install_from_artifact(id, &planned, harness, artifact)?;
+            let bytes = self.install_from_artifact(id, &planned, harness, target_arch, artifact)?;
             return self.record_installed(id, harness, package.version, bytes, true);
         }
 
@@ -147,8 +157,7 @@ impl<S: ProfileStore, I: ImageCatalog, R: MachineRuntime> HarnessService<'_, S, 
         let status = self.runtime.status(id).step("read the machine's status")?;
         // Only download directly on the host when the profile's own traffic leaves
         // from the host's address too: a local profile on the system exit with no
-        // entry hop. Every other route (a proxy, WireGuard, a server, any entry hop)
-        // never sees a direct host-IP connection on a cache miss.
+        // entry hop.
         let no_entry_hop = self
             .default_entry
             .as_ref()
@@ -158,11 +167,19 @@ impl<S: ProfileStore, I: ImageCatalog, R: MachineRuntime> HarnessService<'_, S, 
         let bytes =
             if allow_host_download && let (Some(cache), Some(downloader)) = (self.cache, self.downloader) {
                 let artifact = download_verified(cache, downloader, harness, &key)?;
-                self.install_from_artifact(id, &planned, harness, artifact)?
+                self.install_from_artifact(id, &planned, harness, target_arch, artifact)?
             } else {
                 self.apply(id, &planned, harness)?
             };
         self.record_installed(id, harness, package.version, bytes, false)
+    }
+
+    fn permission_mode(&self, id: &ProfileId, harness: Harness) -> Result<PermissionMode, AppError> {
+        Ok(self
+            .store
+            .harness_permissions(id)
+            .step("load harness permissions")?
+            .get(harness))
     }
 
     fn record_installed(
@@ -173,11 +190,7 @@ impl<S: ProfileStore, I: ImageCatalog, R: MachineRuntime> HarnessService<'_, S, 
         bytes: u64,
         from_cache: bool,
     ) -> Result<Installed, AppError> {
-        let mode = self
-            .store
-            .harness_permissions(id)
-            .step("load harness permissions")?
-            .get(harness);
+        let mode = self.permission_mode(id, harness)?;
         update(self.store, id, |profile| {
             profile.harnesses.insert(harness, version.to_owned());
             Ok(())
@@ -195,18 +208,16 @@ impl<S: ProfileStore, I: ImageCatalog, R: MachineRuntime> HarnessService<'_, S, 
         id: &ProfileId,
         profile: &Profile,
         harness: Harness,
+        target_arch: &str,
         artifact: CachedArtifact,
     ) -> Result<u64, AppError> {
-        let mode = self
-            .store
-            .harness_permissions(id)
-            .step("load harness permissions")?
-            .get(harness);
-        let mut plan = install_plan_with_permission(
-            harness,
+        let mode = self.permission_mode(id, harness)?;
+        let mut plan = harness.install_plan_for_version_and_arch(
+            None,
             harness.credential(&profile.signs_in),
             profile.via(harness),
             mode,
+            target_arch,
         )?;
         let install = plan.pop().ok_or_else(|| AppError::Adapter {
             step: "build harness install plan",
@@ -275,11 +286,7 @@ impl<S: ProfileStore, I: ImageCatalog, R: MachineRuntime> HarnessService<'_, S, 
     /// Relinks an installed `harness` at its installed version in the running machine.
     pub(crate) fn relink(&self, id: &ProfileId, profile: &Profile, harness: Harness) -> Result<(), AppError> {
         require_running(self.runtime, id)?;
-        let mode = self
-            .store
-            .harness_permissions(id)
-            .step("load harness permissions")?
-            .get(harness);
+        let mode = self.permission_mode(id, harness)?;
         let installed = profile.harnesses.get(&harness).map(String::as_str);
         self.apply_for_version(id, profile, harness, installed, mode)
             .map(|_| ())
@@ -287,11 +294,7 @@ impl<S: ProfileStore, I: ImageCatalog, R: MachineRuntime> HarnessService<'_, S, 
 
     /// Installs `harness` at the catalog version as `profile` has it.
     fn apply(&self, id: &ProfileId, profile: &Profile, harness: Harness) -> Result<u64, AppError> {
-        let mode = self
-            .store
-            .harness_permissions(id)
-            .step("load harness permissions")?
-            .get(harness);
+        let mode = self.permission_mode(id, harness)?;
         self.apply_for_version(id, profile, harness, None, mode)
     }
 
@@ -303,12 +306,13 @@ impl<S: ProfileStore, I: ImageCatalog, R: MachineRuntime> HarnessService<'_, S, 
         installed_version: Option<&str>,
         mode: PermissionMode,
     ) -> Result<u64, AppError> {
-        let plan = install_plan_for_version(
-            harness,
+        let target_arch = arch::target_arch(self.store, self.images, id, profile);
+        let plan = harness.install_plan_for_version_and_arch(
             installed_version,
             harness.credential(&profile.signs_in),
             profile.via(harness),
             mode,
+            target_arch,
         )?;
         self.runtime
             .install(id, &plan, &self.environment(id, profile)?)
@@ -355,11 +359,7 @@ impl<S: ProfileStore, I: ImageCatalog, R: MachineRuntime> HarnessService<'_, S, 
         Ok(environment(profile, &image))
     }
 
-    /// Whether a download can leave the machine: it has an exit (the one it
-    /// booted with while it runs, else the profile's) and that exit connects.
-    /// Checked before an install, which would otherwise fail deep in a download.
-    /// A machine that says its exit is down is asked to check it again first:
-    /// what it said may be old.
+    /// Checks that a download can leave the machine through a live exit.
     pub fn online(&self, id: &ProfileId) -> Result<(), AppError> {
         let mut status = self.runtime.status(id).step("read the machine's status")?;
         if status.exit_down().is_some() {
@@ -374,8 +374,7 @@ impl<S: ProfileStore, I: ImageCatalog, R: MachineRuntime> HarnessService<'_, S, 
         Ok(())
     }
 
-    /// The machine's exit: the one it booted with while it runs, else the
-    /// profile's.
+    /// The machine's exit: booted exit while running, else the profile's.
     pub(crate) fn exit(&self, id: &ProfileId, status: RuntimeStatus) -> Result<PublicExit, AppError> {
         match status {
             RuntimeStatus::Running {

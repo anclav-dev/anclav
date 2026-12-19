@@ -98,10 +98,12 @@ fn the_guest_leaves_with_the_tunnel_address_and_replies_come_back() {
     let mut n = nat();
     let now = Instant::now();
     let mut out = udp((GUEST, 5000), (REMOTE, 443), b"quic");
+    crate::fixtures_out::save("nat-out-udp.ip", &out);
     let h = n.outbound(&mut out, now).unwrap();
     assert_eq!((h.src, h.dst), (TUNNEL, REMOTE));
     assert!(valid(&out));
     let mut back = udp((REMOTE, 443), (TUNNEL, 5000), b"hello");
+    crate::fixtures_out::save("nat-in-udp.ip", &back);
     let h = n.inbound(&mut back, now).unwrap();
     assert_eq!((h.src, h.dst), (REMOTE, GUEST));
     assert!(valid(&back));
@@ -287,8 +289,10 @@ fn an_icmp_error_quotes_the_guests_address_not_the_tunnels() {
     let mut n = nat();
     let now = Instant::now();
     let mut sent = udp((GUEST, 40000), (GUEST_DNS, 53), b"query");
+    crate::fixtures_out::save("nat-out-dns.ip", &sent);
     n.outbound(&mut sent, now).unwrap();
     let mut err = icmp_error(&sent);
+    crate::fixtures_out::save("nat-in-icmp.ip", &err);
     let h = n.inbound(&mut err, now).unwrap();
     assert_eq!(h.dst, GUEST);
     let inner = &err[28..48];

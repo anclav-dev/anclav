@@ -13,7 +13,7 @@ import { AlertCircleIcon, CompassIcon, PuzzleIcon } from 'lucide-react'
 
 import {
   api, errorDetail, errorMessage, type AllowedExtensionId, type AppSettings, type BrowserHostStatus, type CoreApi,
-  type NativeHostStatus,
+  type NativeHostStatus, type OpenedBrowser,
 } from '~/shared/api'
 import { t } from '~/shared/i18n'
 import { Alert, AlertDescription } from '~/shared/ui/alert'
@@ -65,6 +65,29 @@ function useBrowserIcons(ops: BrowserExtensionOps): Map<string, string> | null {
 
 /** How often the page looks whether the extension being added has talked to anclav yet. */
 export const ADD_WATCH_MS = 2000
+/** Client-side safety timeout so an unexpected OS stall never spins forever. */
+export const OPEN_TIMEOUT_MS = 25_000
+
+/** Races `openBrowserExtensions` against a client-side safety timeout and manual abort. */
+function openWithTimeout(
+  ops: BrowserExtensionOps,
+  browserId: string,
+  timeoutMs: number,
+  onAbort: (abort: () => void) => void,
+): Promise<OpenedBrowser | 'failed' | 'cancelled'> {
+  return new Promise(resolve => {
+    let settled = false
+    const finish = (outcome: OpenedBrowser | 'failed' | 'cancelled') => {
+      if (settled) return
+      settled = true
+      window.clearTimeout(timer)
+      resolve(outcome)
+    }
+    const timer = window.setTimeout(() => finish('failed'), timeoutMs)
+    onAbort(() => finish('cancelled'))
+    ops.openBrowserExtensions(browserId).then(finish, () => finish('failed'))
+  })
+}
 
 function ExtensionErrorNote({ actionError }: { actionError: unknown }) {
   const detail = errorDetail(actionError)
@@ -147,19 +170,13 @@ function useAddWatch(ops: BrowserExtensionOps, guide: AddGuide | null, onStatus:
   }, [ops, guide, onStatus, onDone])
 }
 
-/** The section's state and what it does, kept apart from how it looks. */
-function useExtensionSetup(ops: BrowserExtensionOps) {
+/** Loads native-host status and initializes the editable Chrome ID once. */
+function useNativeHostLoad(ops: BrowserExtensionOps) {
   const [status, setStatus] = useState<NativeHostStatus | null>(null)
   const [loadError, setLoadError] = useState<unknown>(null)
   const [reloadTick, setReloadTick] = useState(0)
   const [chromeId, setChromeId] = useState('')
   const chromeIdSet = useRef(false)
-  const [busy, setBusy] = useState<string | null>(null)
-  const [actionError, setActionError] = useState<unknown>(null)
-  const [revealing, setRevealing] = useState(false)
-  const [guide, setGuide] = useState<AddGuide | null>(null)
-  const endGuide = useCallback(() => setGuide(null), [])
-
   useEffect(() => {
     let cancelled = false
     ops.nativeHostStatus().then(next => {
@@ -172,24 +189,68 @@ function useExtensionSetup(ops: BrowserExtensionOps) {
     }, err => { if (!cancelled) setLoadError(err) })
     return () => { cancelled = true }
   }, [ops, reloadTick])
+  return {
+    status, setStatus, loadError, chromeId,
+    setChromeId: (value: string) => { chromeIdSet.current = true; setChromeId(value) },
+    retry: () => { setLoadError(null); setReloadTick(n => n + 1) },
+  }
+}
+
+/** The section's state and what it does, kept apart from how it looks. */
+function useExtensionSetup(ops: BrowserExtensionOps, openTimeoutMs: number) {
+  const { status, setStatus, loadError, chromeId, setChromeId: updateChromeId, retry } = useNativeHostLoad(ops)
+  const [busy, setBusy] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<unknown>(null)
+  const [revealing, setRevealing] = useState(false)
+  const [guide, setGuide] = useState<AddGuide | null>(null)
+  const endGuide = useCallback(() => setGuide(null), [])
+  const runGenRef = useRef(0)
+  const openGenRef = useRef(0)
+  const abortOpenRef = useRef<(() => void) | null>(null)
+
+  useEffect(() => () => {
+    openGenRef.current += 1
+    runGenRef.current += 1
+    abortOpenRef.current?.()
+    abortOpenRef.current = null
+  }, [])
   useAddWatch(ops, guide, setStatus, endGuide)
 
   const run = async (key: string, work: () => Promise<void>) => {
     if (busy !== null) return
+    const gen = ++runGenRef.current
     setBusy(key)
     setActionError(null)
-    try { await work() } catch (err) { setActionError(err) } finally { setBusy(null) }
+    try { await work() } catch (err) {
+      if (runGenRef.current === gen) setActionError(err)
+    } finally {
+      if (runGenRef.current === gen) setBusy(null)
+    }
+  }
+  const cancelOpen = () => {
+    openGenRef.current += 1
+    runGenRef.current += 1
+    abortOpenRef.current?.()
+    abortOpenRef.current = null
+    setBusy(null)
+    setGuide(null)
   }
   /** Opens `browser` at its page and shows the steps for how far it got. At
    *  the page the path is what the person pastes next; otherwise the page's
    *  address is. */
   const openAndGuide = async (browser: BrowserHostStatus, next: NativeHostStatus) => {
+    const gen = ++openGenRef.current
+    abortOpenRef.current?.()
+    abortOpenRef.current = null
     setGuide({ browser: browser.id, opened: 'opening', copied: null })
-    const opened = await ops.openBrowserExtensions(browser.id).catch(() => 'failed' as const)
+    const opened = await openWithTimeout(ops, browser.id, openTimeoutMs, abort => { abortOpenRef.current = abort })
+    if (openGenRef.current !== gen || opened === 'cancelled') return
+    abortOpenRef.current = null
     const path = pathToLoad(browser, next)
     const copied = opened === 'page'
       ? (path !== null && await copyText(ops, path) ? 'path' : null)
       : (await copyText(ops, browser.extensionsPage) ? 'page' : null)
+    if (openGenRef.current !== gen) return
     setGuide({ browser: browser.id, opened, copied })
   }
   const install = async () => {
@@ -199,9 +260,8 @@ function useExtensionSetup(ops: BrowserExtensionOps) {
   }
 
   return {
-    status, loadError, chromeId, busy, actionError, revealing, guide,
-    retry: () => { setLoadError(null); setReloadTick(n => n + 1) },
-    setChromeId: (value: string) => { chromeIdSet.current = true; setChromeId(value); setActionError(null) },
+    status, loadError, chromeId, busy, actionError, revealing, guide, cancelOpen, retry,
+    setChromeId: (value: string) => { updateChromeId(value); setActionError(null) },
     add: (browser: BrowserHostStatus) => run(browser.id, async () => {
       await openAndGuide(browser, await install())
     }),
@@ -217,7 +277,7 @@ function useExtensionSetup(ops: BrowserExtensionOps) {
      *  anclav's own, a Firefox id set from the command line is not asked for. */
     removeId: (entry: AllowedExtensionId) => run('removeId', async () => {
       const chrome = entry.kind === 'chrome' && normalizeChromeExtensionId(chromeId) === entry.id ? null : normalizeChromeExtensionId(chromeId)
-      if (chrome === null) setChromeId(status?.defaultExtensionId ?? '')
+      if (chrome === null) updateChromeId(status?.defaultExtensionId ?? '')
       setStatus(await ops.installNativeHost(chrome, null))
       showToast(t('Extension ID removed'), 'success')
     }),
@@ -242,13 +302,15 @@ function useExtensionSetup(ops: BrowserExtensionOps) {
   }
 }
 
-export function BrowserExtensionSection({ ops = api, layoutReady = true, ssh }: {
+export function BrowserExtensionSection({ ops = api, layoutReady = true, ssh, openTimeoutMs = OPEN_TIMEOUT_MS }: {
   ops?: BrowserExtensionOps
   /** True once sibling sections above this card have settled, so spotlight scroll lands cleanly. */
   layoutReady?: boolean
   ssh?: AppSettings['ssh']
+  /** Override for deterministic timeout unit tests; defaults to `OPEN_TIMEOUT_MS`. */
+  openTimeoutMs?: number
 }) {
-  const s = useExtensionSetup(ops)
+  const s = useExtensionSetup(ops, openTimeoutMs)
   const icons = useBrowserIcons(ops)
   const { status } = s
 
@@ -284,6 +346,7 @@ export function BrowserExtensionSection({ ops = api, layoutReady = true, ssh }: 
       onCopy={() => { const path = pathToLoad(browser, status); if (path) s.copyPath(path) }}
       onCopyPage={() => s.copyPage(browser)}
       onOpen={() => s.openPage(browser)}
+      onCancel={s.cancelOpen}
     />
   ))
 

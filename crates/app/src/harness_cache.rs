@@ -46,8 +46,9 @@ impl<C: HarnessCache, D: HarnessDownloader> HarnessCacheService<'_, C, D> {
     /// Ensures `harness`'s pinned catalog artifact is cached and SHA-256
     /// verified on the host, downloading once if absent or corrupt.
     pub fn prefetch(&self, harness: Harness) -> Result<PrefetchOutcome, AppError> {
-        let key = HarnessCacheKey::for_catalog(harness)?;
-        let expected = harness.catalog_digest();
+        let arch = std::env::consts::ARCH;
+        let key = HarnessCacheKey::for_catalog_arch(harness, arch)?;
+        let expected = harness.catalog_digest_for(arch);
         if let Some(artifact) = self
             .cache
             .open_verified(&key, &expected)
@@ -57,7 +58,7 @@ impl<C: HarnessCache, D: HarnessDownloader> HarnessCacheService<'_, C, D> {
                 &artifact.manifest,
             )));
         }
-        let url = HttpsUrl::try_from(harness.package().artifact.url.to_owned())?;
+        let url = HttpsUrl::try_from(harness.package().artifact_for(arch).url.to_owned())?;
         let entry = self
             .downloader
             .download_to_cache(&url, &key, &expected, self.cache)
@@ -77,8 +78,9 @@ pub(crate) fn download_verified(
     harness: Harness,
     key: &HarnessCacheKey,
 ) -> Result<CachedArtifact, AppError> {
-    let url = HttpsUrl::try_from(harness.package().artifact.url.to_owned())?;
-    let expected = harness.catalog_digest();
+    let arch = key.arch.as_str();
+    let url = HttpsUrl::try_from(harness.package().artifact_for(arch).url.to_owned())?;
+    let expected = harness.catalog_digest_for(arch);
     match downloader.download_to_cache(&url, key, &expected, cache) {
         Ok(_) => cache
             .open_verified(key, &expected)

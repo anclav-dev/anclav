@@ -21,6 +21,7 @@ import { jaSecrets } from './ja/secrets'
 import { jaSettings } from './ja/settings'
 import { jaTabs } from './ja/tabs'
 import { jaTerminal } from './ja/terminal'
+import { jaTools } from './ja/tools'
 import { jaTransfer } from './ja/transfer'
 import { jaVault } from './ja/vault'
 import { jaBrowserBlock } from './ja/browser-block'
@@ -37,6 +38,7 @@ export const ja: Record<string, string> = {
   ...jaBrowser,
   ...jaBundle,
   ...jaTerminal,
+  ...jaTools,
   ...jaTabs,
   ...jaFiles,
   ...jaImage,

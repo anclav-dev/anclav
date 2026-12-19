@@ -8,6 +8,7 @@ use std::os::unix::fs::{MetadataExt, symlink};
 use std::path::{Component, Path, PathBuf};
 
 use crate::error::HostBuildError;
+use crate::seatbelt::{ensure_not_sensitive, home_sensitive_denies, validate_sbpl_path};
 
 /// How deep [`fingerprint`] looks: a toolchain's `lib/rustlib/<target>` and
 /// rustup's component lists change with `rustup component add` or an update.
@@ -23,27 +24,30 @@ pub(crate) enum Relink {
     /// Point it here instead: the shortest relative path inside the clone, or a
     /// real path outside the home.
     To(PathBuf),
-    /// A developer-tool folder of the home ([`TOOL_PLACES`]): the caller clones it
-    /// (a readable root of the build) and points the link at the clone.
+    /// A narrow developer-tool place of the home ([`NARROW_TOOL_PLACES`]): the
+    /// caller clones it (a readable root of the build) and points the link at
+    /// the clone.
     Follow(PathBuf),
     /// Anything else of the home (its top, what holds it, a private folder), or a
     /// gone target spelled through the home: the link goes.
     Drop,
 }
 
-/// Where in the home a link of a developer tool may lead and be followed (its
-/// target cloned and readable): the toolchain managers' and Apple's developer
-/// folders. A link anywhere else in the home is dropped, never copied.
-pub(crate) const TOOL_PLACES: &[&str] = &[
-    ".rustup",
-    ".cargo",
-    ".pyenv",
-    ".nvm",
-    ".sdkman",
-    ".asdf",
-    ".volta",
-    ".local/share/mise",
-    "Library/Developer",
+/// Narrow program-holding places under the home that a symlink inside a cloned
+/// tool folder may be followed into: `(relative prefix, required depth beneath)`.
+/// Whole manager roots (`.cargo`, `.rustup`, `Library/Developer`, …) are never
+/// followed so credentials, signing profiles, and other projects' build products
+/// cannot be cloned into a Safe-mode build.
+const NARROW_TOOL_PLACES: &[(&str, usize)] = &[
+    (".rustup/toolchains", 1),
+    (".cargo/bin", 1),
+    ("Library/Developer/Toolchains", 1),
+    (".pyenv/versions", 1),
+    (".nvm/versions/node", 1),
+    (".sdkman/candidates", 2),
+    (".asdf/installs", 2),
+    (".volta/tools/image", 2),
+    (".local/share/mise/installs", 2),
 ];
 
 /// The person's home, as the link checks need it: its real path and user name.
@@ -78,18 +82,32 @@ impl Home {
         within(real, &self.path)
     }
 
-    /// Whether `real` is inside one of the home's [`TOOL_PLACES`] (not the home
-    /// itself, nor what holds it).
+    /// Whether `real` is inside one of the narrow program-holding places
+    /// ([`NARROW_TOOL_PLACES`] or `Applications/Xcode*.app`).
     fn tool_place(&self, real: &Path) -> bool {
-        TOOL_PLACES
-            .iter()
-            .any(|place| within(real, &self.path.join(place)))
-            || strip_ci(real, &self.path.join("Applications"))
-                .and_then(|rel| rel.components().next().map(|c| PathBuf::from(c.as_os_str())))
-                .is_some_and(|app| {
-                    let xcode = app.to_string_lossy().to_lowercase().starts_with("xcode");
-                    xcode && app.extension().is_some_and(|e| e.eq_ignore_ascii_case("app"))
-                })
+        NARROW_TOOL_PLACES.iter().any(|(place, min_depth)| {
+            strip_ci(real, &self.path.join(place)).is_some_and(|rel| rel.components().count() >= *min_depth)
+        }) || strip_ci(real, &self.path.join("Applications"))
+            .and_then(|rel| rel.components().next().map(|c| PathBuf::from(c.as_os_str())))
+            .is_some_and(|app| {
+                let xcode = app.to_string_lossy().to_lowercase().starts_with("xcode");
+                xcode && app.extension().is_some_and(|e| e.eq_ignore_ascii_case("app"))
+            })
+    }
+
+    /// Whether `real` does not overlap any sensitive subpath of the home
+    /// ([`crate::seatbelt::ensure_not_sensitive`]).
+    fn not_sensitive(&self, real: &Path) -> bool {
+        let home_path = data_less(&self.path);
+        let target_path = data_less(real);
+        let (Ok(home_str), Ok(target_str)) = (
+            validate_sbpl_path(&home_path, false),
+            validate_sbpl_path(&target_path, false),
+        ) else {
+            return false;
+        };
+        let denies = home_sensitive_denies(&home_str);
+        ensure_not_sensitive(&target_str, &home_str, &denies).is_ok()
     }
 }
 
@@ -118,7 +136,9 @@ pub(crate) fn relink(link: &Path, target: &Path, source: &Path, home: &Home) -> 
         }
         // The home itself or what holds it: never followed, never kept.
         Ok(real) if within(&home.path, &real) => Relink::Drop,
-        Ok(real) if home.holds(&real) && home.tool_place(&real) => Relink::Follow(real),
+        Ok(real) if home.holds(&real) && home.tool_place(&real) && home.not_sensitive(&real) => {
+            Relink::Follow(real)
+        }
         Ok(real) if home.holds(&real) => Relink::Drop,
         Ok(real) if named || !target.is_absolute() => Relink::To(real),
         // Gone: harmless outside the home, dropped when it names the home or
@@ -141,7 +161,7 @@ pub(crate) fn within(path: &Path, base: &Path) -> bool {
 }
 
 /// `path` relative to `base` (see [`within`]).
-fn strip_ci(path: &Path, base: &Path) -> Option<PathBuf> {
+pub(crate) fn strip_ci(path: &Path, base: &Path) -> Option<PathBuf> {
     let (path, base) = (data_less(path), data_less(base));
     let mut parts = path.components();
     for want in base.components() {

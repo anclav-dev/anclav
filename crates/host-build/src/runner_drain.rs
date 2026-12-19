@@ -195,6 +195,8 @@ fn elapsed(etime: &str) -> Option<u64> {
 pub(crate) fn bounded_output(cmd: &mut Command, wait: Duration) -> String {
     let spawned = cmd
         .env_clear()
+        .env("LC_ALL", "C")
+        .env("TZ", "UTC")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())

@@ -69,6 +69,9 @@ fn sample_host_build_plan(profile: &anclav_domain::Profile) -> crate::boot::Host
         enabled: profile.host_build_mode.is_enabled(),
         mode: profile.host_build_mode,
         profile_id: profile.id.to_string(),
+        enabled_tools: Vec::new(),
+        read_roots: Vec::new(),
+        permissions_path: "/tmp/anclav-test/permissions.json".into(),
         projects: std::collections::BTreeMap::new(),
         trust_store_path: "/tmp/anclav-test/host-build-trust.json".into(),
         anclav_home: "/tmp/anclav-test".into(),
@@ -85,7 +88,7 @@ fn sample_host_build_plan(profile: &anclav_domain::Profile) -> crate::boot::Host
 }
 
 #[test]
-fn set_host_build_enabled_persists_locally_and_rejects_server_profiles() {
+fn set_host_build_enabled_persists_for_local_and_server_profiles() {
     let (store, vault) = (FakeStore::default(), FakeVault::default());
     let profiles = ProfileService::new(&store, &FakeHost, &vault);
     let mut rng = StdRng::seed_from_u64(42);
@@ -125,10 +128,8 @@ fn set_host_build_enabled_persists_locally_and_rejects_server_profiles() {
             anclav_domain::Location::Server(server_id),
         )
         .unwrap();
-    assert!(matches!(
-        profiles.set_host_build_enabled(&remote.id, true),
-        Err(crate::AppError::OnServer(id)) if id == remote.id
-    ));
+    let remote_enabled = profiles.set_host_build_enabled(&remote.id, true).unwrap();
+    assert_eq!(remote_enabled.host_build_mode, HostBuildMode::Restricted);
 }
 
 #[test]
@@ -217,12 +218,12 @@ fn host_build_plan_attaches_only_for_enabled_local_run_boots_and_tracks_since_bo
         Some(HostBuildMode::Full)
     );
 
-    // Remote profile with forced host_build_mode never attaches HostBuildPlan.
+    // Remote profile with enabled host_build_mode attaches HostBuildPlan on Run boots (ADR 0038).
     runtime
         .stop(&fresh.id, std::time::Duration::from_secs(10))
         .unwrap();
     let server_id = anclav_domain::ServerId::generate(&mut rng);
-    let mut remote = profiles
+    let remote = profiles
         .create_with(
             "RemoteBuilder",
             profiles.draw(&mut rng),
@@ -230,10 +231,12 @@ fn host_build_plan_attaches_only_for_enabled_local_run_boots_and_tracks_since_bo
             anclav_domain::Location::Server(server_id),
         )
         .unwrap();
-    remote.host_build_mode = HostBuildMode::Full;
-    store.save(&remote).unwrap();
+    profiles
+        .set_host_build_mode(&remote.id, HostBuildMode::Full)
+        .unwrap();
     start(&remote.id);
-    assert!(runtime.plans().last().unwrap().host_build.is_none());
+    let last_hb = runtime.plans().pop().unwrap().host_build.map(|h| h.mode);
+    assert_eq!(last_hb, Some(HostBuildMode::Full));
 }
 
 struct DynamicOverrideImages {
@@ -369,4 +372,27 @@ fn browser_override_attaches_only_when_newer_and_tracks_since_boot() {
             .unwrap()
             .browser_override
     );
+}
+
+#[test]
+fn direct_host_profile_never_reports_changed_since_boot_without_state_json() {
+    let (store, vault) = (FakeStore::default(), FakeVault::default());
+    let profiles = ProfileService::new(&store, &FakeHost, &vault);
+    let mut rng = StdRng::seed_from_u64(123);
+    let server_id = anclav_domain::ServerId::generate(&mut rng);
+    let mut direct = profiles
+        .create_with(
+            "DirectVps",
+            profiles.draw(&mut rng),
+            profiles.new_resources(),
+            anclav_domain::Location::Server(server_id),
+        )
+        .unwrap();
+    direct.runtime_mode = anclav_domain::ServerMode::DirectHost;
+    direct.persona_enabled = false;
+    let runtime = FakeRuntime::default();
+    runtime.set_ready(&direct.id);
+    let running = runtime.status(&direct.id).unwrap();
+    let changed = crate::SinceBoot::of(&direct, &running, &crate::ports::MachineState::default());
+    assert!(!changed.any(), "DirectHost must never report stale: {changed:?}");
 }

@@ -253,7 +253,6 @@ export const koBrowser: Record<string, string> = {
   'Copy export': '내보내기 복사',
   '{n} cookies copied (clears in 60s)': '쿠키 {n}개 복사됨 (60초 후 자동 삭제)',
   'Save to file…': '파일로 저장…',
-  'Format': '형식',
   'Session bundle (cookies + browser & device)': '세션 번들(쿠키 + 브라우저 및 기기)',
   'Include browser & device data': '브라우저 및 기기 데이터 포함',
   'No cookies stored in this browser yet.': '이 브라우저에 저장된 쿠키가 아직 없습니다.',
@@ -291,4 +290,8 @@ export const koBrowser: Record<string, string> = {
   'Hide browser (keeps running)': '브라우저 숨기기 (백그라운드 유지)',
   'Return the browser to the app': '브라우저를 앱으로 되돌리기',
   'It keeps running, with the same tabs': '같은 탭 그대로 계속 실행됩니다',
+  'Browser setup required on this VPS': '이 VPS에서 브라우저 설정이 필요합니다',
+  'Installs the isolated browser and its components on this VPS.': '이 VPS에 격리 브라우저와 필수 구성 요소를 설치합니다.',
+  'Installing browser…': '브라우저 설치 중…',
+  'Enter your sudo password in Terminal to finish installing the browser.': '브라우저 설치를 완료하려면 터미널에서 sudo 비밀번호를 입력하세요.',
 }

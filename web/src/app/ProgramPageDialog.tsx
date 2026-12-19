@@ -23,13 +23,13 @@ import {
   Dialog, DialogAction, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle,
 } from '~/shared/ui/dialog'
 import { showError } from '~/shared/ui/error-toast'
-import { Spinner } from '~/shared/ui/spinner'
 import { showToast } from '~/shared/ui/toast'
 import { VisibleText } from '~/shared/ui/visible-text'
 
+import { ArmedButton } from './ArmedButton'
 import { enableProfileBrowser, restartProfileMachine } from './browser-pages'
 import {
-  ARM_MS, armed, asking, headlessLoginHints, hostOf, localhostCallbackPort, pagesToAsk, type PageAsk,
+  ARM_MS, asking, headlessLoginHints, hostOf, localhostCallbackPort, pagesToAsk, type PageAsk,
 } from './program-pages'
 import { Hint } from '~/shared/ui/hint'
 
@@ -340,26 +340,4 @@ function PageFooterActions({ cap, armKey, armMs, enabling, onOpen, onCopy, onEna
     )
   }
   return <Button onClick={onCopy}>{t('Copy link')}</Button>
-}
-
-/** Primary action: off for its first second, so keys typed elsewhere never confirm it. */
-function ArmedButton({ armMs, busy, onConfirm, children }: {
-  armMs: number
-  busy?: boolean
-  onConfirm: () => void
-  children: string
-}) {
-  const [shownAt] = useState(() => Date.now())
-  const [ready, setReady] = useState(armMs <= 0)
-  useEffect(() => {
-    if (armMs <= 0) return
-    const timer = setTimeout(() => setReady(true), armMs)
-    return () => clearTimeout(timer)
-  }, [armMs])
-  return (
-    <Button disabled={!ready || busy} onClick={() => { if (armed(shownAt, Date.now(), armMs)) onConfirm() }}>
-      {busy ? <Spinner /> : null}
-      {children}
-    </Button>
-  )
 }

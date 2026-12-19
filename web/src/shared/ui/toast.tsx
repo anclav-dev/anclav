@@ -52,7 +52,7 @@ const TOAST_ICONS = {
 const toastCornerDismissClass = "absolute z-sticky -top-1.5 -right-1.5";
 const toastCornerOrbClass = cn(
   "inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-sm border border-border bg-popover text-muted-foreground outline-none",
-  "transition-colors hover:text-foreground",
+  "transition-colors duration-press ease-out hover:text-foreground",
   "focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background",
 );
 
@@ -91,10 +91,10 @@ function Toasts({ compact }: { compact: boolean }) {
           return (
             <Toast.Root
               className={cn(
-                "popup-surface absolute right-0 bottom-0 left-auto top-auto w-full origin-bottom overflow-visible select-none rounded-lg text-popover-foreground shadow-popup [transition:transform_.5s_cubic-bezier(.22,1,.36,1),opacity_.5s,height_.15s]",
+                "popup-surface absolute right-0 bottom-0 left-auto top-auto w-full origin-bottom overflow-visible select-none rounded-lg text-popover-foreground shadow-popup [transition:transform_var(--duration-surface)_var(--ease-drawer),opacity_var(--duration-surface)_var(--ease-out),height_var(--duration-popup)_var(--ease-out)] data-ending-style:[transition:transform_var(--duration-hover)_var(--ease-out),opacity_var(--duration-hover)_var(--ease-out),height_var(--duration-hover)_var(--ease-out)]",
                 "transform-[translateX(var(--toast-swipe-movement-x))_translateY(var(--toast-swipe-movement-y))]",
                 "data-limited:opacity-0",
-                "data-starting-style:transform-[translateY(calc(100%+var(--toast-inset)))]",
+                "data-starting-style:opacity-0 data-starting-style:transform-[translateY(calc(100%+var(--toast-inset)))]",
                 "data-ending-style:opacity-0",
                 "data-ending-style:not-data-limited:not-data-swipe-direction:transform-[translateY(calc(100%+var(--toast-inset)))]",
                 "data-ending-style:data-[swipe-direction=right]:transform-[translateX(calc(var(--toast-swipe-movement-x)+100%+var(--toast-inset)))_translateY(var(--toast-swipe-movement-y))]",
@@ -114,26 +114,24 @@ function Toasts({ compact }: { compact: boolean }) {
                   <XIcon className="size-3" strokeWidth={2.25} />
                 </Toast.Close>
               </div>
-              <Toast.Content className="pointer-events-auto flex min-h-0 items-center justify-between gap-1.5 overflow-y-visible py-3 pr-3.5 pl-3.5 text-sm [overflow-x:clip]">
-                <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-0.5">
-                  <div className="flex min-w-0 gap-2 pr-6">
-                    {Icon ? (
-                      <div
-                        className="[&>svg]:h-lh [&>svg]:w-4 [&_svg]:pointer-events-none [&_svg]:shrink-0"
-                        data-slot="toast-icon"
-                      >
-                        <Icon className="in-data-[type=error]:text-destructive in-data-[type=warning]:text-warning" />
-                      </div>
-                    ) : null}
-                    <Toast.Title
-                      className="min-w-0 wrap-break-word font-medium"
-                      data-slot="toast-title"
-                    />
-                  </div>
+              <Toast.Content className="pointer-events-auto flex min-h-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 overflow-y-visible px-3.5 py-3 text-sm leading-snug [overflow-x:clip]">
+                <div className={cn("flex min-w-0 flex-1 items-start gap-2", toast.actionProps && "min-w-44")}>
+                  {Icon ? (
+                    <div
+                      className="[&>svg]:h-lh [&>svg]:w-4 [&_svg]:pointer-events-none [&_svg]:shrink-0"
+                      data-slot="toast-icon"
+                    >
+                      <Icon className="in-data-[type=error]:text-destructive in-data-[type=warning]:text-warning" />
+                    </div>
+                  ) : null}
+                  <Toast.Title
+                    className="min-w-0 flex-1 wrap-break-word font-medium leading-snug"
+                    data-slot="toast-title"
+                  />
                 </div>
                 {toast.actionProps ? (
                   <Toast.Action
-                    className={cn(buttonVariants({ size: "xs", variant: "outline" }), "me-5 shrink-0")}
+                    className={cn(buttonVariants({ size: "xs", variant: "outline" }), "ms-auto shrink-0")}
                     data-slot="toast-action"
                   />
                 ) : null}

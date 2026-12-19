@@ -14,7 +14,8 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use anclav_domain::{
-    Install, InstallStep, LAUNCHER_START, PROGRESS_EVERY, PlainName, content_length, progress_due,
+    Harness, HttpsUrl, Install, InstallStep, LAUNCHER_START, PROGRESS_EVERY, Packing, PlainName,
+    content_length, digest_of_sum, progress_due,
 };
 use anyhow::{Context, Result, bail};
 
@@ -106,10 +107,12 @@ fn install_one(
         let unpacked = if let Some(file) = verified_fd {
             unpack_verified_fd(p, file, &staging, deadline, report)
         } else {
-            let part = home.join(format!(".{}.part", p.version.as_str()));
+            let resolved = resolve_for_arch(p, std::env::consts::ARCH);
+            let pkg = resolved.as_ref().unwrap_or(p);
+            let part = home.join(format!(".{}.part", pkg.version.as_str()));
             let _ = fs::remove_file(&part);
-            let res = download(p.url.as_str(), &part, deadline, report)
-                .and_then(|()| unpack(p, &part, &staging, deadline, report));
+            let res = download(pkg.url.as_str(), &part, deadline, report)
+                .and_then(|()| unpack(pkg, &part, &staging, deadline, report));
             let _ = fs::remove_file(&part);
             res
         };
@@ -198,6 +201,33 @@ fn download(url: &str, to: &Path, deadline: &Deadline, report: &dyn Fn(InstallSt
         bail!("download of {url} failed ({status})");
     }
     Ok(())
+}
+
+/// Ensures a catalog download always matches the guest's own CPU architecture
+/// (`x86_64` vs `aarch64`), even when a cross-arch host sends an arm64 default plan.
+fn resolve_for_arch(p: &Install, arch: &str) -> Option<Install> {
+    let h = Harness::from_id(p.id.as_str())?;
+    let cat = h.package();
+    if p.version.as_str() != cat.version {
+        return None;
+    }
+    if p.url.as_str() != cat.artifact.url && p.url.as_str() != cat.artifact_x86_64.url {
+        return None;
+    }
+    let art = cat.artifact_for(arch);
+    let mut out = p.clone();
+    out.url = HttpsUrl::try_from(art.url.to_owned()).ok()?;
+    out.digest = digest_of_sum(art.sum);
+    out.packing = match art.pack {
+        anclav_domain::Pack::File(n) => Packing::File {
+            name: PlainName::try_from(n.to_owned()).ok()?,
+        },
+        anclav_domain::Pack::Zstd(n) => Packing::Zstd {
+            name: PlainName::try_from(n.to_owned()).ok()?,
+        },
+        anclav_domain::Pack::TarGz => Packing::TarGz,
+    };
+    Some(out)
 }
 
 /// A download's share of `left`: all but [`AFTER_DOWNLOAD`], and at least half.

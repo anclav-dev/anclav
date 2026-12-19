@@ -16,7 +16,7 @@ use crate::native_host::{CONTACTS_FILE, EXTENSION_COPY_DIR, FIREFOX_ID_FILE};
 use crate::profiles::PROFILE_FILE;
 
 /// The data directory's files Anclav writes, by name.
-const DATA_FILES: [&str; 35] = [
+const DATA_FILES: [&str; 37] = [
     "data-format.json",
     "data-format.lock",
     "settings.json",
@@ -43,6 +43,8 @@ const DATA_FILES: [&str; 35] = [
     "templates.lock",
     "host-build-trust.json",
     "host-build-trust.lock",
+    "permissions.json",
+    "permissions.lock",
     "app.log",
     "app.log.1",
     "ssh_config",

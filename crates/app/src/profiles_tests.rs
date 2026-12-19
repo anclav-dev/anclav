@@ -183,6 +183,8 @@ fn new_cores_or_memory_wait_for_a_restart_without_provisioning() {
         reach: crate::MachineReach::Local,
         ports: vec![],
         idle: None,
+        tool_asks_seq: 0,
+        tool_runs_seq: 0,
     };
     assert!(!crate::SinceBoot::of(&p, &running, &booted).any());
     let more = Resources {

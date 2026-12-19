@@ -61,6 +61,12 @@ const BROWSER_NAV_PROFILE = new Set([
 const isBackquoteFallback = (e: KeyboardEvent) =>
   e.ctrlKey && !e.metaKey && !e.altKey && e.code === 'Backquote'
 
+function hasOpenModal(): boolean {
+  return document.querySelector(
+    '[data-slot="dialog-popup"]:not([data-closed]):not([hidden]), [data-slot="alert-dialog-popup"]:not([data-closed]):not([hidden])',
+  ) !== null
+}
+
 export function useAppKeys({
   profile, onToggleSidebar, onSettings, onProfileSettings, onProfile, onNewProfile, onSwitcher, onLockAll,
 }: {
@@ -105,7 +111,7 @@ export function useAppKeys({
     // On a Mac ⌘W comes through the menu (`onClosePane`); elsewhere it is
     // Ctrl+Shift+W, so Ctrl+W stays the shell's.
     const onFirst = (e: KeyboardEvent) => {
-      if (e.isComposing) return
+      if (e.isComposing || hasOpenModal()) return
       if (e.target instanceof Element && e.target.closest('[data-browser-surface]')) {
         const action = globalActionFor(e, bindings, mac)
         if (BROWSER_NAV_GLOBAL.has(action)) {
@@ -139,7 +145,7 @@ export function useAppKeys({
       closeFocused(profile)
     }
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.isComposing) return
+      if (e.defaultPrevented || e.isComposing || hasOpenModal()) return
       const action = globalActionFor(e, bindings, mac)
       const own = profile ? actionFor(e, bindings, 'profile', mac) : ''
       const nth = profileNumberOf(e, mac)

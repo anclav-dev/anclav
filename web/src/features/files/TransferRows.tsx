@@ -24,7 +24,7 @@ export function TransferRows({ transfers, onCancel }: { transfers: Transfer[]; o
           : t('{done} of {total}', { done: sizeText(x.done), total: sizeText(x.total) })
         const Icon = x.direction === 'down' ? DownloadIcon : UploadIcon
         return (
-          <div key={x.id} className="flex flex-col gap-1 px-2.5 py-2 text-xs">
+          <div key={x.id} className="flex flex-col gap-1 px-2.5 py-2 text-xs animate-section-in motion-reduce:animate-none">
             <div className="flex min-w-0 items-center gap-1.5">
               <Hint text={x.direction === 'down' ? t('Coming to this computer') : t('Going into the machine')}>
                 <Icon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />

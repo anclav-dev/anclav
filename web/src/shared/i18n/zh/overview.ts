@@ -173,54 +173,54 @@ export const zhOverview: Record<string, string> = {
     '在上方选择项目文件夹，并在 anclav → AI 代理中安装代理 CLI。',
   'Open the integrated terminal in {app} (Ctrl+`) and run claude, opencode, or codex, or install an AI agent extension into the {host} SSH environment.':
     '在 {app} 中打开集成终端 (Ctrl+`) 并运行 claude、opencode 或 codex，或在 {host} SSH 环境中安装 AI 代理扩展。',
-  'Install your agent CLIs (Claude Code, Codex, OpenCode, or Antigravity) and add API keys or sign in under anclav → AI Agents. Do not reinstall CLIs inside T3 Code.':
-    '在 anclav → AI 代理中安装所需代理 CLI（Claude Code、Codex、OpenCode 或 Antigravity），并添加 API 密钥或登录。不要在 T3 Code 内重复安装 CLI。',
+  'Install Claude Code, Codex, or Antigravity and add API keys or sign in under anclav → AI Agents. Do not reinstall CLIs inside T3 Code.':
+    '在 anclav → AI 代理中安装 Claude Code、Codex 或 Antigravity，并添加 API 密钥或登录。不要在 T3 Code 内重复安装 CLI。',
   'Click Open above, open Settings → Environments → Add environment → SSH, enter {host}, and save. First connect installs T3 Code\'s remote runtime inside this machine.':
     '点击上方的「打开」，进入 Settings → Environments → Add environment → SSH，输入 {host} 并保存。首次连接会在此机器内安装 T3 Code 的远程运行时。',
-  'Click Add project, pick {host} (not Local), and open {path}.':
-    '点击 Add project，选择 {host}（不要选 Local），然后打开 {path}。',
-  'Open Settings → Providers with {host} selected. Claude Code, Codex, and OpenCode pick up /usr/local/bin and your anclav credentials automatically.':
-    '选中 {host} 后打开 Settings → Providers。Claude Code、Codex 和 OpenCode 会自动使用 /usr/local/bin 和你在 anclav 中的凭据。',
+  'Click Add project, choose SSH environment {host}, and open folder {path}.':
+    '点击 Add project，选择 SSH 环境 {host}，然后打开文件夹 {path}。',
+  'Open Settings → Providers with {host} selected. Claude Code and Codex pick up /usr/local/bin and your anclav credentials automatically.':
+    '选中 {host} 后打开 Settings → Providers。Claude Code 和 Codex 会自动使用 /usr/local/bin 和你在 anclav 中的凭据。',
   'Using Antigravity in T3 Code? Install Node.js in the machine once (sudo apt-get update && sudo apt-get install -y nodejs), then sign in under {host} → Providers. T3 Code keeps its own antigravity-acp session inside the machine, and the sign-in link opens in this profile\'s browser.':
     '在 T3 Code 中使用 Antigravity？先在机器内安装一次 Node.js（sudo apt-get update && sudo apt-get install -y nodejs），再进入 {host} → Providers 登录。T3 Code 会在机器内保存自己的 antigravity-acp 会话，登录链接会在此配置的浏览器中打开。',
   'Install your agent CLIs and add API keys or sign in under anclav → AI Agents. Orca runs them inside this machine.':
     '在 anclav → AI 代理中安装代理 CLI 并添加 API 密钥或登录。Orca 会在此机器内运行它们。',
   'Click Open above, open Settings → SSH, click Add Target, enter {host} (user, key, and proxy come from ~/.ssh/config), click Test, then Save.':
     '点击上方的「打开」，打开 Settings → SSH，点击 Add Target，输入 {host}（用户名、密钥和代理来自 ~/.ssh/config），点击 Test，然后点击 Save。',
-  'Create or open a workspace on {host} (not Local) and pick {path}. Orca installs its remote daemon on first connect.':
-    '在 {host}（不要选 Local）上新建或打开工作区并选择 {path}。首次连接时 Orca 会安装远程守护进程。',
+  'Create or open a remote workspace on {host} and select folder {path}. Orca installs its remote daemon on first connect.':
+    '在 {host} 上新建或打开远程工作区并选择文件夹 {path}。首次连接时 Orca 会安装远程守护进程。',
   'Pick your agent in Orca. Claude Code, Codex, and OpenCode reuse /usr/local/bin and credentials from anclav. Antigravity (agy) uses Orca\'s own antigravity-acp session inside the machine and signs in once through this profile\'s browser.':
     '在 Orca 中选择代理。Claude Code、Codex 和 OpenCode 会复用 /usr/local/bin 和 anclav 的凭据。Antigravity (agy) 使用 Orca 在机器内自带的 antigravity-acp 会话，通过此配置的浏览器登录一次即可。',
   'Install your agent CLIs and add API keys or sign in under anclav → AI Agents. API keys stay on this computer and never touch the machine disk.':
     '在 anclav → AI 代理中安装代理 CLI 并添加 API 密钥或登录。API 密钥只留在此电脑，不会写入机器磁盘。',
   'Click Open above, open Settings → Machines (or Add machine in the sidebar), and pick {host} from ~/.ssh/config, or run the CLI command above.':
     '点击上方的「打开」，打开 Settings → Machines（或侧边栏的 Add machine），从 ~/.ssh/config 选择 {host}，或运行上面的 CLI 命令。',
-  'Open {path} on {host} (not Local). herdr keeps agent sessions running in the background over SSH.':
-    '在 {host}（不要选 Local）上打开 {path}。herdr 会通过 SSH 在后台保持代理会话运行。',
+  'In herdr, choose SSH host {host} and open folder {path}. Agent sessions stay running in the background over SSH.':
+    '在 herdr 中选择 SSH 主机 {host} 并打开文件夹 {path}。代理会话会通过 SSH 在后台持续运行。',
   'Run claude, codex, or opencode in the workspace. They use /usr/local/bin and your anclav credentials, and sign-in links open in this profile\'s browser.':
     '在工作区运行 claude、codex 或 opencode。它们会使用 /usr/local/bin 和你的 anclav 凭据，登录链接会在此配置的浏览器中打开。',
   'Install OpenCode and add API keys or custom endpoints (or import them from this computer) under anclav → AI Agents.':
     '在 anclav → AI 代理中安装 OpenCode，并添加 API 密钥或自定义端点（或从此电脑导入）。',
   'Click Open above, press ⌘⇧P (or open Server Settings) → Add SSH Server, and select {host} from ~/.ssh/config.':
     '点击上方的「打开」，按 ⌘⇧P（或打开 Server Settings）→ Add SSH Server，从 ~/.ssh/config 选择 {host}。',
-  'Open {path} on {host} (not Local), or run ssh {host} and start opencode inside {path}.':
-    '在 {host}（不要选 Local）上打开 {path}，或运行 ssh {host} 并在 {path} 中启动 opencode。',
+  'In OpenCode, choose SSH host {host} and open folder {path}.':
+    '在 OpenCode 中选择 SSH 主机 {host} 并打开文件夹 {path}。',
   'OpenCode uses the models and config inside this machine while provider keys stay on this computer. Any sign-in link opens in this profile\'s browser.':
     'OpenCode 使用此机器内的模型和配置，提供商密钥则保留在此电脑上。所有登录链接都会在此配置的浏览器中打开。',
   'Install Claude Code and sign in, or add an API key or custom endpoint, under anclav → AI Agents.':
     '在 anclav → AI 代理中安装 Claude Code 并登录，或添加 API 密钥或自定义端点。',
   'Click Open above, switch to the Code tab, and click the Environment selector below the prompt (Local) → Add SSH Connection.':
     '点击上方的「打开」，切换到 Code 标签页，点击输入框下方的环境选择器 (Local) → Add SSH Connection。',
-  'Enter host {host}, connect, and pick {path} on {host} (not Local).':
-    '输入主机 {host}，连接后在 {host}（不要选 Local）上选择 {path}。',
+  'Enter host {host}, connect, and open folder {path} on {host}.':
+    '输入主机 {host}，连接后在 {host} 上打开文件夹 {path}。',
   'Claude Desktop drives Claude Code inside this machine with your anclav credentials. API keys stay off the machine disk, and sign-in links open in this profile\'s browser.':
     'Claude Desktop 使用你的 anclav 凭据在此机器内驱动 Claude Code。API 密钥不会写入机器磁盘，登录链接会在此配置的浏览器中打开。',
   'Install Codex and sign in or add your OpenAI API key under anclav → AI Agents.':
     '在 anclav → AI 代理中安装 Codex 并登录，或添加 OpenAI API 密钥。',
   'Click Open above, open Settings → Connections, click Add under SSH, and enter host {host}.':
     '点击上方的「打开」，打开 Settings → Connections，在 SSH 下点击 Add 并输入主机 {host}。',
-  'Pick {host} as the workspace environment (not Local) and open {path}.':
-    '选择 {host} 作为工作区环境（不要选 Local），然后打开 {path}。',
+  'Choose SSH host {host} as the workspace environment and open folder {path}.':
+    '选择 SSH 主机 {host} 作为工作区环境并打开文件夹 {path}。',
   'Codex runs inside this machine from /usr/local/bin using your anclav credentials. API keys stay off the machine disk, and sign-in links open in this profile\'s browser.':
     'Codex 从 /usr/local/bin 在此机器内运行并使用你的 anclav 凭据。API 密钥不会写入机器磁盘，登录链接会在此配置的浏览器中打开。',
   'Click Open above, then run cmux ssh {host} to open a remote workspace on {host}.':
@@ -231,12 +231,17 @@ export const zhOverview: Record<string, string> = {
     '凭据、端口转发、文件拖拽和通知都会通过 SSH 工作，登录链接会在此配置的浏览器中打开。',
   'Click Open above, open Settings → Remote Hosts, and add {host} from ~/.ssh/config.':
     '点击上方的「打开」，打开 Settings → Remote Hosts，从 ~/.ssh/config 添加 {host}。',
-  'Create a task or workspace on {host} (not Local) and point it to {path}.':
-    '在 {host}（不要选 Local）上创建任务或工作区，并将其路径指向 {path}。',
+  'Create a remote task or workspace on {host} and open folder {path}.':
+    '在 {host} 上创建远程任务或工作区并打开文件夹 {path}。',
   'Superset runs agents inside this machine using /usr/local/bin and your anclav credentials. Sign-in links open in this profile\'s browser.':
     'Superset 使用 /usr/local/bin 和你的 anclav 凭据在此机器内运行代理。登录链接会在此配置的浏览器中打开。',
-  'Click Open above, add an SSH host or environment for {host} (not Local), and open {path}.':
-    '点击上方的「打开」，为 {host}（不要选 Local）添加 SSH 主机或环境，然后打开 {path}。',
+  'Click Open above, choose SSH host {host}, and open folder {path}.':
+    '点击上方的「打开」，选择 SSH 主机 {host} 并打开文件夹 {path}。',
+  'AI Agents module is turned off for this profile.': '此配置文件已关闭 AI 代理模块。',
+  'Needs Claude Code or Codex (T3 Code does not support OpenCode v2)': '需要 Claude Code 或 Codex（T3 Code 不支持 OpenCode v2）',
+  'Needs Claude Code or Codex in AI Agents': '需要在「AI 代理」中安装 Claude Code 或 Codex',
+  'Install at least one agent in AI Agents first': '请先在「AI 代理」中至少安装一个代理',
+  'Install {name} in AI Agents first': '请先在「AI 代理」中安装 {name}',
   'For Cursor, Zed, OpenCode, Claude Desktop (+11 more)': '支持 Cursor、Zed、OpenCode、Claude Desktop（及其他 11 款）',
   'Hardware ID, MAC address, machine-id, and disk serial': '硬件 ID、MAC 地址、machine-id 与磁盘序列号',
   'Hardware ID': '硬件 ID',
@@ -245,7 +250,6 @@ export const zhOverview: Record<string, string> = {
   'The CPU reports Hardware ID {seen}, the profile says {profile}': 'CPU 报告的硬件 ID 为 {seen}，配置文件设置为 {profile}',
   'The machine exposes firmware Hardware IDs: {text}': '机器暴露了固件硬件 ID：{text}',
   'Create & Start': '创建并启动',
-  'Create': '创建',
   'How to use {app}': '如何使用 {app}',
   'Isolation': '隔离',
   'Sync': '同步',

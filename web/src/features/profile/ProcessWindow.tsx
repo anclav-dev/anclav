@@ -47,10 +47,10 @@ export function ProcessWindow() {
       <ContextMenuHost />
       {linux ? null : (
         <div data-tauri-drag-region data-process-window-titlebar
-          className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-border/60 pe-2.5">
-          <div data-tauri-drag-region className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+          className="flex h-(--detached-topbar-height) shrink-0 items-center justify-between gap-2 border-b border-border/60 pe-3">
+          <div data-tauri-drag-region className="flex min-w-0 items-center gap-1.5 text-xs leading-none text-muted-foreground">
             <ListTreeIcon aria-hidden className="pointer-events-none size-3.5 shrink-0" />
-            <span className="pointer-events-none truncate font-medium text-foreground">
+            <span className="pointer-events-none truncate leading-none font-medium text-foreground">
               {name ? <VisibleText text={t('{name} — Processes', { name })} /> : t('Processes')}
             </span>
           </div>

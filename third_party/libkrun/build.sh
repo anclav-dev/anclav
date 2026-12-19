@@ -39,6 +39,9 @@ if [ "$(uname -s)" = "Darwin" ]; then
   LIB=libkrun.1.dylib
   cp "$TARGET/release/libkrun.dylib" "$OUT/lib/$LIB"
   install_name_tool -id @rpath/libkrun.1.dylib "$OUT/lib/$LIB"
+  # Normalize linker-signed __LINKEDIT once so later codesign + --remove-signature
+  # checks hash the exact same bare bytes as libkrun.stamp.
+  codesign --force --sign - "$OUT/lib/$LIB"
   ln -sf "$LIB" "$OUT/lib/libkrun.dylib"
   # Signing rewrites the file: the stamp names the library without a signature.
   BARE="$(mktemp "${TMPDIR:-/tmp}/libkrun-bare.XXXXXX")"

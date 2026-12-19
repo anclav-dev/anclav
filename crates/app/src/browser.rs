@@ -45,16 +45,9 @@ pub enum BrowserRequest {
 /// How the machine's browser stands, as it last said.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BrowserStatus {
-    /// `opened`: how many pages programs in the machine (an agent's sign-in)
-    /// asked for since it booted. A new count is a page just shown in it: the
-    /// app asks for the person's attention, never their focus (ADR 0010).
-    /// `run` tells this start of the browser from the ones before.
-    /// `limited`: it started with the limits for an agent's control (ADR 0031).
-    /// `dialog`: a dialog window (a file chooser…) is open on its screen, or
-    /// the machine can no longer tell; an agent's input waits for it to close.
-    /// `tabs`: how many times its open tabs changed since the machine booted
-    /// (0: never told, as by an older machine); the list is asked for
-    /// ([`BrowserService::tabs`]) when it moves.
+    /// `opened`: how many pages programs in the machine asked for since boot.
+    /// `run`: distinguishes starts; `limited`: agent-control limits (ADR 0031);
+    /// `dialog`: modal dialog open; `tabs`: open-tabs change counter.
     Running {
         opened: u32,
         run: u32,
@@ -97,6 +90,25 @@ pub enum BrowserCap {
     NoLayer,
     /// Reserved for remote server profiles when no browser path is available.
     OnServer,
+}
+
+fn direct_host_cap(profile: &Profile, status: &RuntimeStatus) -> BrowserCap {
+    if !profile.has_browser() {
+        return BrowserCap::NotInstalled;
+    }
+    if matches!(
+        status,
+        RuntimeStatus::Running {
+            browser: Some(BrowserStatus::Failed {
+                why: BrowserFault::NotInstalled,
+                ..
+            }),
+            ..
+        }
+    ) {
+        return BrowserCap::NoLayer;
+    }
+    BrowserCap::Ready
 }
 
 /// Pure capability rule shared by [`BrowserService::check`] and the desktop UI.
@@ -157,27 +169,25 @@ impl<'a, S: ProfileStore, R: MachineRuntime, I: ImageCatalog> BrowserService<'a,
     /// 0012), refused as that start refuses it.
     pub fn check(&self, id: &ProfileId) -> Result<(), AppError> {
         let profile = load(self.store, id)?;
-        if profile.is_direct_host() {
-            return if profile.has_browser() {
-                Ok(())
-            } else {
-                Err(AppError::BrowserNotInstalled(id.clone()))
+        let status = self.runtime.status(id).step("read the machine's state")?;
+        let cap = if profile.is_direct_host() {
+            direct_host_cap(&profile, &status)
+        } else {
+            let booted = matches!(status, RuntimeStatus::Running { .. })
+                .then(|| self.store.state(id).step("load machine state"))
+                .transpose()?;
+            let image = match booted.as_ref().and_then(|s| s.image.as_deref()) {
+                Some(image) => self.images.get(image).step("find the machine's image")?,
+                None => bootable_image(self.images, self.runtime)?,
             };
-        }
-        let booted = match self.runtime.status(id).step("read the machine's state")? {
-            RuntimeStatus::Running { .. } => Some(self.store.state(id).step("load machine state")?),
-            RuntimeStatus::Stopped { .. } => None,
+            browser_cap(
+                &profile,
+                booted.is_some(),
+                booted.as_ref().and_then(|s| s.components.as_ref()),
+                image.browser_layer.is_some(),
+            )
         };
-        let image = match booted.as_ref().and_then(|s| s.image.as_deref()) {
-            Some(image) => self.images.get(image).step("find the machine's image")?,
-            None => bootable_image(self.images, self.runtime)?,
-        };
-        match browser_cap(
-            &profile,
-            booted.is_some(),
-            booted.as_ref().and_then(|s| s.components.as_ref()),
-            image.browser_layer.is_some(),
-        ) {
+        match cap {
             BrowserCap::Ready => Ok(()),
             BrowserCap::OnServer => Err(AppError::OnServer(id.clone())),
             BrowserCap::NoLayer => Err(AppError::NoBrowser(id.clone())),
@@ -201,10 +211,10 @@ impl<'a, S: ProfileStore, R: MachineRuntime, I: ImageCatalog> BrowserService<'a,
         booted: Option<&MachineState>,
         current_image: Option<&BaseImage>,
     ) -> BrowserCap {
-        let running = matches!(status, RuntimeStatus::Running { .. });
         if profile.is_direct_host() {
-            return browser_cap(profile, running, None, true);
+            return direct_host_cap(profile, status);
         }
+        let running = matches!(status, RuntimeStatus::Running { .. });
         let loaded_state;
         let booted = if running {
             if let Some(s) = booted {
@@ -237,12 +247,8 @@ impl<'a, S: ProfileStore, R: MachineRuntime, I: ImageCatalog> BrowserService<'a,
         )
     }
 
-    /// Opens the browser of a running machine, with `url` if given. A profile made
-    /// before browsers gets its device drawn now, once. A browser that starts
-    /// now is told what the persona resolves to on the machine; the persona is
-    /// kept as the one it started with.
-    /// Returns where the browser that runs is on its screen: its window shows
-    /// that window (one already running keeps the persona it started with).
+    /// Opens the profile's browser, with `url` if given, persisting the drawn
+    /// persona once on the profile and recording the active persona on start.
     pub fn open(
         &self,
         id: &ProfileId,
@@ -323,6 +329,15 @@ impl<'a, S: ProfileStore, R: MachineRuntime, I: ImageCatalog> BrowserService<'a,
         self.asked(id, &BrowserRequest::Close, "close the browser")
     }
 
+    /// Closes an open browser cleanly and waits until it settles as stopped.
+    pub fn close_settled(&self, id: &ProfileId) -> Result<(), AppError> {
+        use crate::browser_data::{BROWSER_DATA_CLOSE_POLL, BROWSER_DATA_CLOSE_TIMEOUT};
+        if self.ready(id)? {
+            self.close_and_wait(id, BROWSER_DATA_CLOSE_TIMEOUT, BROWSER_DATA_CLOSE_POLL)?;
+        }
+        Ok(())
+    }
+
     /// The browser's open tabs as its machine last told them: none while it
     /// is closed, on a machine that is not ready, or on one too old to tell.
     pub fn tabs(&self, id: &ProfileId) -> Result<BrowserTabs, AppError> {
@@ -375,3 +390,7 @@ pub(crate) mod tests;
 #[cfg(test)]
 #[path = "browser_tabs_tests.rs"]
 mod tabs_tests;
+
+#[cfg(test)]
+#[path = "browser_direct_tests.rs"]
+mod direct_tests;

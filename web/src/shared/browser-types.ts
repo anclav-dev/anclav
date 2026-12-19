@@ -348,3 +348,8 @@ export type BrowserTabs = {
   tabs: BrowserTab[]
   total: number
 }
+
+/** Result of one-click background browser installation on a DirectHost VPS. */
+export type DirectBrowserInstallResult =
+  | { status: 'installed' }
+  | { status: 'needsSudo'; command: string }

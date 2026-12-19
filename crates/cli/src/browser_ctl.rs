@@ -103,12 +103,14 @@ pub(crate) fn run(ctx: &Ctx, cmd: CtlCmd) -> Result<()> {
         }
         CtlCmd::StopAgent { id } => {
             let pid = ProfileId::try_from(id.as_str())?;
+            ctx.prepare_secrets_for_profile_id(&pid);
             let socket = ctx.runtime.view_socket(&pid);
             pause_agent(&socket)?;
             println!("agent browser control paused for {pid}");
         }
         CtlCmd::ResumeAgent { id } => {
             let pid = ProfileId::try_from(id.as_str())?;
+            ctx.prepare_secrets_for_profile_id(&pid);
             let socket = ctx.runtime.view_socket(&pid);
             resume_agent(&socket)?;
             println!("agent browser control resumed for {pid}");
@@ -222,6 +224,7 @@ fn inspect(ctx: &Ctx, id: &ProfileId) -> Result<(bool, bool, bool, PathBuf)> {
         .load(id)
         .map_err(anyhow::Error::from_boxed)?
         .ok_or_else(|| anyhow::anyhow!("profile '{id}' not found"))?;
+    ctx.prepare_secrets_for_profile(&profile);
     let enabled = profile
         .browser
         .as_ref()

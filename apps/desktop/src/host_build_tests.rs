@@ -150,7 +150,7 @@ fn status_approve_toctou_and_revoke_lifecycle() {
 }
 
 #[test]
-fn remote_profiles_are_rejected_and_plan_requires_local_opt_in() {
+fn server_profiles_are_supported_and_plan_requires_opt_in() {
     let dir = tempfile::tempdir().unwrap();
     let data = dir.path().join("data");
     fs::create_dir_all(&data).unwrap();
@@ -172,6 +172,7 @@ fn remote_profiles_are_rejected_and_plan_requires_local_opt_in() {
         plan.trust_store_path,
         core.layout.home().join(HOST_BUILD_TRUST_FILE)
     );
+    assert_eq!(plan.permissions_path, core.layout.home().join(PERMISSIONS_FILE));
 
     let full = core
         .profile_service()
@@ -219,27 +220,42 @@ fn remote_profiles_are_rejected_and_plan_requires_local_opt_in() {
             Location::Server(server_id),
         )
         .unwrap();
+    assert!(plan_for_profile(&core.layout, &remote).unwrap().is_none());
+    let off_status = status_in_core(&core, remote.id.as_str()).unwrap();
+    assert!(!off_status.enabled && off_status.mode == HostBuildMode::Off);
+    assert_eq!(last_in_core(&core, remote.id.as_str()).unwrap(), None);
+
+    let remote_restricted = core
+        .profile_service()
+        .set_host_build_mode(&remote.id, HostBuildMode::Restricted)
+        .unwrap();
+    let remote_plan = plan_for_profile(&core.layout, &remote_restricted)
+        .unwrap()
+        .unwrap();
+    assert!(remote_plan.enabled);
+    assert_eq!(remote_plan.mode, HostBuildMode::Restricted);
+    assert_eq!(remote_plan.profile_id, remote.id.as_str());
+
+    let remote_full = core
+        .profile_service()
+        .set_host_build_mode(&remote.id, HostBuildMode::Full)
+        .unwrap();
+    let remote_full_plan = plan_for_profile(&core.layout, &remote_full).unwrap().unwrap();
+    assert_eq!(remote_full_plan.mode, HostBuildMode::Full);
+
+    // Server profile last build record is read from `RemoteMachines::state_dir`.
+    let remote_state = core.runtime.server().state_dir(&remote.id);
+    fs::create_dir_all(&remote_state).unwrap();
+    let remote_rec = HostBuildLast {
+        project: "svc".into(),
+        finished_at: 1_765_000_123,
+        result: HostBuildResult::Succeeded,
+    };
+    anclav_vmm_protocol::host_build::write_last_build(&remote_state, &remote_rec).unwrap();
     assert_eq!(
-        status_in_core(&core, remote.id.as_str()).unwrap_err().code,
-        Code::OnServer
+        last_in_core(&core, remote.id.as_str()).unwrap(),
+        Some(HostBuildLastView::from(remote_rec))
     );
-    assert_eq!(
-        approve_in_core(&core, remote.id.as_str(), "app", &"a".repeat(64))
-            .unwrap_err()
-            .code,
-        Code::OnServer
-    );
-    assert_eq!(
-        revoke_in_core(&core, remote.id.as_str(), "app").unwrap_err().code,
-        Code::OnServer
-    );
-    assert_eq!(
-        last_in_core(&core, remote.id.as_str()).unwrap_err().code,
-        Code::OnServer
-    );
-    let mut forced_remote = remote;
-    forced_remote.host_build_mode = HostBuildMode::Full;
-    assert!(plan_for_profile(&core.layout, &forced_remote).unwrap().is_none());
 }
 
 #[test]

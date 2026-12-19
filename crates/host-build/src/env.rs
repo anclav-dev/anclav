@@ -5,6 +5,7 @@
 //! scratch directory have one single source of truth.
 
 use std::collections::HashSet;
+use std::ffi::OsString;
 use std::fs::{self, DirBuilder, Permissions};
 use std::io;
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
@@ -15,14 +16,19 @@ use crate::full_runner::LocalFullMacConfig;
 use crate::runner::{DEFAULT_TOOL_SEARCH_PATH, LocalSandboxedMacConfig};
 
 /// Where each Safe-mode bridge makes its own folder, named by random hex
-/// (`runner_place`): the per-user temporary folder (`/var/folders/<token>/…`) would
-/// show every build a token stable for this user on this computer, shared by all
-/// profiles. Kept outside `real_home` and `ANCLAV_HOME` (both denied by Seatbelt).
+/// (`runner_place`): on macOS `/var/folders/<token>/…` would show every build a
+/// token stable for this user on this computer, shared by all profiles. Kept
+/// outside `real_home` and `ANCLAV_HOME` (both denied by the cage).
+#[cfg(target_os = "macos")]
 pub const SCRATCH_BASE: &str = "/private/tmp";
+#[cfg(not(target_os = "macos"))]
+pub const SCRATCH_BASE: &str = "/var/tmp";
 /// Owner-only permissions enforced on `scratch_root` (also fails with `EPERM`
 /// if a pre-existing directory is owned by another user).
 const SCRATCH_DIR_MODE: u32 = 0o700;
+const OPT_HOMEBREW_BIN: &str = "/opt/homebrew/bin";
 const USR_LOCAL_BIN: &str = "/usr/local/bin";
+const SYSTEM_BIN_DIRS: &[&str] = &["/usr/bin", "/bin", "/usr/sbin", "/sbin"];
 const XCODE_SELECT: &str = "/usr/bin/xcode-select";
 
 /// Discovered host build environment ready to construct [`LocalSandboxedMacConfig`].
@@ -156,17 +162,67 @@ pub fn read_host_hostname() -> String {
 }
 
 /// Builds a scrubbed colon-separated `PATH` from optional `cargo_home/bin`,
-/// [`DEFAULT_TOOL_SEARCH_PATH`], and `/usr/local/bin`, deduplicating entries
-/// and filtering out non-existent or relative directories.
+/// `/opt/homebrew/bin`, `/usr/local/bin`, and [`DEFAULT_TOOL_SEARCH_PATH`],
+/// deduplicating entries and filtering out non-existent or relative directories.
 pub fn build_tool_search_path(cargo_home: Option<&Path>) -> String {
     let cargo_bin = cargo_home.filter(|p| p.is_absolute()).map(|p| p.join("bin"));
     let mut candidates: Vec<&Path> = Vec::new();
     if let Some(ref bin) = cargo_bin {
         candidates.push(bin.as_path());
     }
-    candidates.extend(DEFAULT_TOOL_SEARCH_PATH.split(':').map(Path::new));
+    candidates.push(Path::new(OPT_HOMEBREW_BIN));
     candidates.push(Path::new(USR_LOCAL_BIN));
+    candidates.extend(DEFAULT_TOOL_SEARCH_PATH.split(':').map(Path::new));
     dedup_existing_abs_dirs(candidates)
+}
+
+/// Merges the current process `PATH` with [`build_tool_search_path`] for `CARGO_HOME`
+/// (falling back to `host_home/.cargo`), inserting missing preferred directories
+/// (`CARGO_HOME/bin`, `/opt/homebrew/bin`, `/usr/local/bin`) ahead of `/usr/bin`
+/// so real installs beat macOS `/usr/bin` stubs under launchd's minimal `PATH`.
+pub fn merged_tool_search_path(host_home: &Path) -> OsString {
+    let cargo_home = env_dir("CARGO_HOME").unwrap_or_else(|| host_home.join(".cargo"));
+    let current = std::env::var_os("PATH");
+    let fallback = build_tool_search_path(Some(&cargo_home));
+    merge_tool_search_path(current.as_deref(), &fallback)
+}
+
+fn merge_tool_search_path(current: Option<&std::ffi::OsStr>, fallback: &str) -> OsString {
+    let mut dirs: Vec<PathBuf> = current
+        .map(|p| {
+            std::env::split_paths(p)
+                .filter(|d| !d.as_os_str().is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut seen: HashSet<PathBuf> = dirs
+        .iter()
+        .map(|d| fs::canonicalize(d).unwrap_or_else(|_| d.clone()))
+        .collect();
+    let mut missing_preferred = Vec::new();
+    let mut missing_system = Vec::new();
+    for dir in std::env::split_paths(fallback).filter(|d| !d.as_os_str().is_empty()) {
+        let key = fs::canonicalize(&dir).unwrap_or_else(|_| dir.clone());
+        if !seen.insert(key) {
+            continue;
+        }
+        if is_system_bin_dir(&dir) {
+            missing_system.push(dir);
+        } else {
+            missing_preferred.push(dir);
+        }
+    }
+    let insert_at = dirs
+        .iter()
+        .position(|d| is_system_bin_dir(d))
+        .unwrap_or(dirs.len());
+    dirs.splice(insert_at..insert_at, missing_preferred);
+    dirs.extend(missing_system);
+    std::env::join_paths(dirs).unwrap_or_else(|_| OsString::from(fallback))
+}
+
+fn is_system_bin_dir(dir: &Path) -> bool {
+    SYSTEM_BIN_DIRS.iter().any(|&sys| dir == Path::new(sys))
 }
 
 fn dedup_existing_abs_dirs<'a>(dirs: impl IntoIterator<Item = &'a Path>) -> String {

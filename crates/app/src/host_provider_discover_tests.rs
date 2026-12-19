@@ -207,3 +207,26 @@ fn import_stores_builtin_provider_and_env_var_credentials() {
     assert_eq!(vars.len(), 1);
     assert_eq!(vars[0].as_str(), "NEARAI_API_KEY");
 }
+
+#[test]
+fn matches_harness_filters_by_canonical_harness_id() {
+    let preview = DiscoveredHostConfig {
+        id: "cursor:api-key".into(),
+        source: "cli-config.json".into(),
+        harness: "cursor".into(),
+        label: "Cursor API key".into(),
+        destination: HostConfigDestination::SecretVariable,
+        kind: None,
+        base_url: None,
+        models: vec![],
+        has_api_key: true,
+        hints: vec!["CURSOR_API_KEY".into()],
+    };
+    assert!(preview.matches_harness(None));
+    assert!(preview.matches_harness(Some("")));
+    assert!(preview.matches_harness(Some("   ")));
+    assert!(preview.matches_harness(Some("cursor")));
+    assert!(preview.matches_harness(Some(" cursor ")));
+    assert!(!preview.matches_harness(Some("opencode")));
+    assert!(!preview.matches_harness(Some("copilot")));
+}

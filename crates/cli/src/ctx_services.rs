@@ -86,9 +86,7 @@ impl Ctx {
 
     /// Browser service with vault secrets prepared when `profile` runs on a server.
     pub fn browser_for(&self, profile: &Profile) -> BrowserService<'_, FsProfiles, Runtime, FsImages> {
-        if !profile.location.is_local() {
-            self.prepare_secrets();
-        }
+        self.prepare_secrets_for_profile(profile);
         self.browser()
     }
 
@@ -228,21 +226,22 @@ impl Ctx {
 
     /// Starts a machine; its exit's secrets are made ready first when needed.
     pub fn start(&self, id: &ProfileId) -> Result<StartOutcome> {
-        self.boot(id, false)
+        self.boot(id, false, true)
     }
 
     /// Stops a running machine (its projects synced first) and starts it again.
     pub fn restart(&self, id: &ProfileId) -> Result<StartOutcome> {
-        self.boot(id, true)
+        self.boot(id, true, true)
     }
 
-    fn boot(&self, id: &ProfileId, restart: bool) -> Result<StartOutcome> {
+    fn boot(&self, id: &ProfileId, restart: bool, interactive: bool) -> Result<StartOutcome> {
         // Never the defaults: they have no entry hop (W24-01).
-        let default_entry = self
-            .settings
-            .load()
-            .map_err(anyhow::Error::from_boxed)?
-            .default_entry;
+        let settings = self.settings.load().map_err(anyhow::Error::from_boxed)?;
+        let default_entry = settings.default_entry;
+        let log = anclav_app::LogPolicy {
+            keep_days: settings.connection_log_days.max(1),
+            file_mib: anclav_store_fs::normalize_log_file_mib(settings.connection_log_file_mib),
+        };
         let needs_secrets = self.profiles.load(id).ok().flatten().is_none_or(|p| {
             p.vault_id.is_some()
                 || p.encrypted
@@ -252,36 +251,36 @@ impl Ctx {
                 || !matches!(default_entry, anclav_domain::EntryRoute::Off)
         });
         if needs_secrets {
-            self.prepare_secrets();
+            if interactive {
+                self.prepare_secrets();
+            } else {
+                self.prepare_secrets_noninteractive()?;
+            }
         }
         let layout = self.layout.clone();
         let provider = move |profile: &Profile| crate::host_build::plan_for_profile(&layout, profile);
         let tunnel = self.entry_tunnel();
         let machines = self.machines();
         let outcome = if restart {
-            machines.restart_with_host_build(id, &default_entry, &tunnel, Some(&provider))?
+            machines.restart_with_log(id, &default_entry, &tunnel, Some(&provider), log)?
         } else {
-            machines.start_with_host_build(id, &default_entry, &tunnel, Some(&provider))?
+            machines.start_with_log(id, &default_entry, &tunnel, Some(&provider), log)?
         };
         self.sync_server_autostart(id, true);
         Ok(outcome)
     }
 
     /// Non-interactive variant of [`Self::start`] for `anclav proxy` and MCP:
-    /// fails cleanly instead of prompting on `stdin` when secrets are locked.
+    /// fails cleanly instead of prompting on `stdin` when secrets are locked,
+    /// while still allowing unencrypted offline local profiles to start.
     pub fn start_noninteractive(&self, id: &ProfileId) -> Result<StartOutcome> {
-        self.prepare_secrets_noninteractive()?;
-        self.start(id)
+        self.boot(id, false, false)
     }
 
     /// Stops a machine; prepares secrets first only when the profile runs on a server
     /// so local stops never trigger a password-manager prompt.
     pub fn stop(&self, id: &ProfileId) -> Result<()> {
-        if let Ok(Some(profile)) = self.profiles.load(id)
-            && matches!(profile.location, Location::Server(_))
-        {
-            self.prepare_secrets();
-        }
+        self.prepare_secrets_for_profile_id(id);
         self.machines().stop(id)?;
         self.sync_server_autostart(id, false);
         Ok(())
@@ -290,9 +289,7 @@ impl Ctx {
     /// Rotates a running Tor profile's exit circuit live without restarting the VM.
     pub fn new_circuit(&self, id: &ProfileId) -> Result<()> {
         let profile = self.profile_service().get(id)?;
-        if matches!(profile.location, Location::Server(_)) {
-            self.prepare_secrets();
-        }
+        self.prepare_secrets_for_profile(&profile);
         Ok(self.machines().new_tor_circuit(&profile.id)?)
     }
 
@@ -357,8 +354,8 @@ impl Ctx {
     }
 
     pub fn login(&self, profile: &Profile) -> Result<Login> {
-        if matches!(profile.location, Location::Server(_)) {
-            self.prepare_secrets();
+        if !profile.location.is_local() {
+            self.prepare_secrets_for_profile(profile);
             // Ensure the server master and forwarded `ssh.sock` are active before ssh starts.
             let _ = self.runtime.status_for(profile);
         }

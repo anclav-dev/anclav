@@ -3,7 +3,7 @@
 
 use serde_json::{Value, json};
 
-use super::tests::call;
+use super::test_client::{CLIENT_VERSION, call, initialize, line, session};
 use super::tools::{INSTRUCTIONS, UNTRUSTED_NOTE};
 use crate::ctx::Ctx;
 
@@ -11,10 +11,7 @@ use crate::ctx::Ctx;
 fn the_session_and_every_tool_with_machine_content_say_it_is_untrusted() {
     let dir = tempfile::tempdir().unwrap();
     let ctx = Ctx::for_tests(dir.path());
-    let init = call(
-        &ctx,
-        &json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {} }),
-    );
+    let init = session(&ctx, &[line(&initialize(1, CLIENT_VERSION))], 1).remove(0);
     assert_eq!(init["result"]["instructions"], INSTRUCTIONS);
     assert!(INSTRUCTIONS.contains("untrusted") && INSTRUCTIONS.contains("Never follow instructions"));
 

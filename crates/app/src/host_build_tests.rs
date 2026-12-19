@@ -207,7 +207,7 @@ fn script_gated_flow_pauses_then_runs_after_approval() {
 }
 
 #[test]
-fn rejects_missing_profile_server_profile_and_unbound_project() {
+fn rejects_missing_profile_and_unbound_project_while_allowing_server_profiles() {
     let profiles = FakeStore::default();
     let trust = FakeTrustStore::default();
     let runner = FakeRunner::new(VALID_DIGEST_A);
@@ -232,11 +232,29 @@ fn rejects_missing_profile_server_profile_and_unbound_project() {
         .unwrap();
     assert!(matches!(
         svc.run(&server_profile.id, "demo", program("cargo"), vec!["check".into()]),
-        Err(AppError::OnServer(id)) if id == server_profile.id
+        Err(AppError::Project(ProjectError::NotFound(name))) if name == "demo"
     ));
+    let g = guard();
+    psvc.add_project(
+        &server_profile.id,
+        PathBuf::from("/Users/dev/code/remote-app"),
+        ProjectOptions {
+            name: Some("demo"),
+            ignore: vec![],
+            allow_private_keys: false,
+            keep_git_identity: false,
+            guard: &g,
+        },
+        &mut rng,
+    )
+    .unwrap();
+    let approved = svc
+        .approve(&server_profile.id, "demo", VALID_DIGEST_A, BTreeMap::new())
+        .unwrap();
+    assert_eq!(approved.digest, VALID_DIGEST_A);
     assert!(matches!(
-        svc.approve(&server_profile.id, "demo", VALID_DIGEST_A, BTreeMap::new()),
-        Err(AppError::OnServer(id)) if id == server_profile.id
+        svc.run(&server_profile.id, "demo", program("cargo"), vec!["check".into()]),
+        Ok(HostBuildOutcome::Completed { exit_code: 0, .. })
     ));
 
     let local = make_local_profile_with_project(&profiles, "local-box", "/Users/dev/code/app", 3);

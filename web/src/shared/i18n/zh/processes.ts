@@ -3,7 +3,6 @@ export const zhProcesses: Record<string, string> = {
   'Processes': '进程',
   'Processor': '处理器',
   '{n} %': '{n}%',
-  'of {n} core|of {n} cores': '共 {n} 核',
   'of {total}': '共 {total}',
   'Search processes': '搜索进程',
   'Loading processes': '正在加载进程',
@@ -85,4 +84,10 @@ export const zhProcesses: Record<string, string> = {
   'The server\'s kernel is too old to count network use per process.': '服务器的内核太旧，无法按进程统计网络。',
   'Move left': '左移',
   'Move right': '右移',
+
+  // Quit confirmation dialog.
+  'Quit anclav?': '退出 anclav？',
+  '{n} local machine is running. Leaving anclav keeps it running in the background, or you can stop it now. Open terminals and browser views will close.|{n} local machines are running. Leaving anclav keeps them running in the background, or you can stop them now. Open terminals and browser views will close.': '有 {n} 台本地虚拟机正在运行。退出 anclav 会让它在后台继续运行，或者你也可以现在停止。已打开的终端和浏览器视图将会关闭。',
+  'Open terminals and browser views will close. Remote machines stay running on their servers.': '已打开的终端和浏览器视图将会关闭。远程虚拟机将继续在各自的服务器上运行。',
+  'Open terminals and browser views will close.': '已打开的终端和浏览器视图将会关闭。',
 }

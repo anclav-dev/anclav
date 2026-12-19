@@ -21,6 +21,7 @@ const BROWSER_DIRS: [&str; 3] = [BROWSER_DATA_DIR, BROWSER_ADDONS_DIR, TAB_SLEEP
 /// Where anclav installs harnesses in the home, and where their commands are linked.
 const HARNESSES_DIR: &str = anclav_domain::DIRECT_HARNESS_DIR;
 const BIN_DIR: &str = ".local/bin";
+const SYSTEM_BIN_DIR: &str = "/usr/local/bin";
 /// `OpenCode`'s sign-in file before it kept them in its database.
 const OPENCODE_OLD_SIGN_IN: &str = ".local/share/opencode/auth.json";
 /// The most of a sign-in file overwritten before it goes.
@@ -42,6 +43,9 @@ pub fn forget_direct(places: &Places, id: &str, units: &impl Units, home: Option
         }
     }
     if let Some(home) = home {
+        crate::direct_tools::cleanup_direct_tools(home, &places.run(id));
+        crate::direct_mcp_wiring::remove_direct_mcp_wiring(home);
+        let _ = crate::direct_endpoints::sync_direct_endpoints(home, &[]);
         forget_home(home)?;
         crate::direct_env::cleanup_env_file(home, id);
     }
@@ -52,11 +56,16 @@ pub fn forget_direct(places: &Places, id: &str, units: &impl Units, home: Option
 /// data, the harnesses anclav installed, and the harnesses' sign-ins (their
 /// token files, overwritten first; a link goes, never what it leads to).
 pub fn forget_home(home: &Path) -> Result<()> {
+    forget_home_with_system_bin(home, Path::new(SYSTEM_BIN_DIR))
+}
+
+pub(crate) fn forget_home_with_system_bin(home: &Path, system_bin: &Path) -> Result<()> {
     for dir in BROWSER_DIRS {
         remove_tree(&home.join(dir))?;
     }
     let harnesses = home.join(HARNESSES_DIR);
     unlink_commands(&home.join(BIN_DIR), &harnesses);
+    unlink_commands(system_bin, &harnesses);
     remove_tree(&harnesses)?;
     for file in sign_ins(home) {
         forget_file(&file).with_context(|| format!("sign out: remove {}", file.display()))?;

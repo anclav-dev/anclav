@@ -3,7 +3,6 @@ export const esProcesses: Record<string, string> = {
   'Processes': 'Procesos',
   'Processor': 'Procesador',
   '{n} %': '{n} %',
-  'of {n} core|of {n} cores': 'de {n} núcleo|de {n} núcleos',
   'of {total}': 'de {total}',
   'Search processes': 'Buscar procesos',
   'Loading processes': 'Cargando procesos',
@@ -83,4 +82,10 @@ export const esProcesses: Record<string, string> = {
   'The server\'s kernel is too old to count network use per process.': 'El núcleo del servidor es demasiado antiguo para contar la red por proceso.',
   'Move left': 'Mover a la izquierda',
   'Move right': 'Mover a la derecha',
+
+  // Quit confirmation dialog.
+  'Quit anclav?': '¿Salir de anclav?',
+  '{n} local machine is running. Leaving anclav keeps it running in the background, or you can stop it now. Open terminals and browser views will close.|{n} local machines are running. Leaving anclav keeps them running in the background, or you can stop them now. Open terminals and browser views will close.': 'Hay {n} máquina local en ejecución. Si sales de anclav seguirá funcionando en segundo plano, o puedes detenerla ahora. Los terminales y vistas de navegador abiertos se cerrarán.|Hay {n} máquinas locales en ejecución. Si sales de anclav seguirán funcionando en segundo plano, o puedes detenerlas ahora. Los terminales y vistas de navegador abiertos se cerrarán.',
+  'Open terminals and browser views will close. Remote machines stay running on their servers.': 'Los terminales y vistas de navegador abiertos se cerrarán. Las máquinas remotas seguirán ejecutándose en sus servidores.',
+  'Open terminals and browser views will close.': 'Los terminales y vistas de navegador abiertos se cerrarán.',
 }

@@ -115,4 +115,11 @@ export const zhImage: Record<string, string> = {
   'Image update failed': '镜像更新失败',
   'System image updated. Restart a profile to apply it.':
     '系统镜像已更新，重启配置文件即可应用。',
+
+  // Profile system image update banner.
+  'Update image': '更新镜像',
+  'A newer system image is available': '有新版系统镜像可用',
+  'Downloading system image ({pct}%)': '正在下载系统镜像 ({pct}%)',
+  'The update installs in the background. Restart running machines afterward to apply it.': '更新将在后台安装。完成后请重启正在运行的虚拟机以应用更新。',
+  'Download the latest VM runtime image, then restart this machine to apply it.': '下载最新的 VM 运行时镜像，然后重启此虚拟机以应用更新。',
 }

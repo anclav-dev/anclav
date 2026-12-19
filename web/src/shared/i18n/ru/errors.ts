@@ -28,8 +28,10 @@ export const ruErrors: Record<string, string> = {
   'The machine did not answer in time.': 'Машина не ответила вовремя.',
   'The machine is already starting or stopping.': 'Машина уже запускается или останавливается.',
   'The machine takes this change only when it starts again. Nothing was changed.': 'Машина примет это изменение только после нового запуска. Ничего не изменено.',
-  'The machine was started by an older version of anclav: it can do this once it starts again (on a server, once its server part is updated in Settings → Servers).':
-    'Машина запущена старой версией anclav: это заработает после её следующего запуска (на сервере — после обновления серверной части в Настройках → Серверы).',
+  'The machine was started by an older version of anclav: it can do this once it starts again (on a server, once its server part is updated in Settings → Integrations → Remote servers).':
+    'Машина запущена старой версией anclav: это заработает после её следующего запуска (на сервере — после обновления серверной части в Настройках → Интеграции → Удалённые серверы).',
+  'This machine was started by an older version of anclav. Restart it to open the browser.':
+    'Машина запущена старой версией anclav. Перезагрузите её, чтобы открыть браузер.',
   'The browser is not installed in this profile: install it in its Browser tab.':
     'В этом профиле браузер не установлен: установите его на вкладке «Браузер».',
   'The machine started without the browser: restart it to use the browser.':

@@ -113,8 +113,8 @@ export const jaServers: Record<string, string> = {
     'カスタム CPU ID は利用できません（arm64 Linux 6.15 以降が必要）。',
   '«{name}» has a newer server part ({installed}) than this app ({app}): update anclav.':
     '「{name}」のサーバーパーツ（{installed}）はこのアプリ（{app}）より新しいです：anclav を更新してください。',
-  '«{name}» has the server part {installed}, this app carries {app}: update the server part in Settings → Servers, then start the machine.':
-    '「{name}」のサーバーパーツは {installed}、このアプリは {app} を持っています：設定 → サーバーでサーバーパーツを更新してから、マシンを起動してください。',
+  '«{name}» has the server part {installed}, this app carries {app}: update the server part in Settings → Integrations → Remote servers, then start the machine.':
+    '「{name}」のサーバーパーツは {installed}、このアプリは {app} を持っています：設定 → 連携 → リモートサーバーでサーバーパーツを更新してから、マシンを起動してください。',
   '«{name}» does not support custom CPU identity (requires arm64 Linux 6.15+).':
     '「{name}」はカスタム CPU ID に対応していません（arm64 Linux 6.15 以降が必要）。',
   'Install server part': 'サーバー部品をインストール',
@@ -127,7 +127,6 @@ export const jaServers: Record<string, string> = {
     'VM ランタイムがまだインストールされていません。セットアップを完了するかリモートサーバーを接続してください。',
   'Direct VPS': 'Direct VPS',
   'Direct VPS · 1 profile': 'Direct VPS · 1 プロファイル',
-  'Server': 'サーバー',
   '1 profile per VPS': '1 VPS = 1 プロファイル',
   'Server hardware': 'サーバーハードウェア',
   'Uses VPS CPU, RAM, and disk directly. MicroVM resource sizing and microVM disk encryption require KVM.':
@@ -302,4 +301,32 @@ export const jaServers: Record<string, string> = {
     'まずあなたのサーバーであることを確認してください。サーバーには何も送っていません。',
   '«{name}» did not accept this key.':
     '「{name}」はこの鍵を受け付けませんでした。',
+
+  // Remote server updates and profile badges.
+  'This server has a newer server part ({installed}) than this app ({app}): update anclav.': 'このサーバーのサーバーパーツ（{installed}）はこのアプリ（{app}）より新しいです：anclav を更新してください。',
+  'This server has the server part {installed}, this app carries {app}: update the server part in Settings → Integrations → Remote servers, then start the machine.': 'このサーバーのサーバーパーツは {installed}、このアプリは {app} を持っています：設定 → 連携 → リモートサーバーでサーバーパーツを更新してから、マシンを起動してください。',
+  'Remote server': 'リモートサーバー',
+  'Remote profile': 'リモートプロファイル',
+  'Disk space used on the server hosting this profile': 'このプロファイルをホストするサーバー上の使用ディスク容量',
+  'Direct VPS · check server to read disk': 'Direct VPS · ディスクを読み取るにはサーバーを確認',
+  'Update server': 'サーバーを更新',
+  'Open servers': 'サーバーを開く',
+  'Updating…': '更新中…',
+  'Check every server for a newer server part': 'すべてのサーバーで新しいサーバーコンポーネントを確認',
+  'Server part {v} is available.': 'サーバーコンポーネント {v} が利用可能です。',
+  'Server part updated.': 'サーバーコンポーネントを更新しました。',
+  'Server part updated. Restarting machine…': 'サーバーコンポーネントを更新しました。マシンを再起動しています…',
+  'Update server part and restart machine?': 'サーバーコンポーネントを更新してマシンを再起動しますか？',
+  'Update & restart': '更新して再起動',
+  'This updates the server part to {version} and restarts {name} automatically right after.': 'サーバーコンポーネントを {version} に更新し、直後に {name} を自動的に再起動します。',
+  'The running terminal and active task will stop.': '実行中のターミナルとアクティブなタスクは停止します。',
+  'The running terminal will stop.': '実行中のターミナルは停止します。',
+  'The active task will stop.': 'アクティブなタスクは停止します。',
+  'Server part update available ({version})': 'サーバーコンポーネントのアップデートあり（{version}）',
+  'Installed: {installed}. Update before restarting this machine.': 'インストール済み：{installed}。このマシンを再起動する前に更新してください。',
+  'Update the server part to match this version of anclav.': 'このバージョンの anclav に合わせてサーバーコンポーネントを更新してください。',
+  'Could not reach any server to check for updates.': 'どのサーバーにも接続できず、アップデートを確認できませんでした。',
+  'Checked reachable servers: all up to date ({n} unreachable).': '接続可能なサーバーを確認しました：すべて最新です（{n} 台に接続不可）。',
+  'All servers are up to date.': 'すべてのサーバーが最新です。',
+  '{n} server update available.|{n} server updates available.': '{n} 件のサーバーアップデートがあります。',
 }

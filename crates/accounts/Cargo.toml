@@ -1,0 +1,23 @@
+[package]
+name = "anclav-accounts"
+description = "Pure-Rust harness account inspection, sign-out, and slot management over a user's $HOME (ADR 0010 / 0037)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anclav-domain.workspace = true
+anyhow.workspace = true
+# Pure-Rust base64url decoding for JWT claims (ADR 0010).
+base64 = { version = "=0.22.1", default-features = false, features = ["alloc"] }
+rustix = { workspace = true, features = ["fs", "process"] }
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

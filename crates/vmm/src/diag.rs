@@ -43,7 +43,7 @@ thread_local! {
 }
 
 /// The lines this test thread wrote so far (the host build bridge's tests read them).
-#[cfg(all(test, target_os = "macos"))]
+#[cfg(test)]
 pub(crate) fn written() -> Vec<String> {
     WRITTEN.with(|written| written.borrow().clone())
 }

@@ -12,7 +12,7 @@ use serde_json::{Map, Value, json};
 use crate::ctx::Ctx;
 use crate::exit_arg::ssh::{ForProfile, SshExitResolve, is_ssh_exit_url, resolve_ssh_exit, server_exit_key};
 
-use super::protocol::{opt_limit, opt_str, opt_u64, req_str, sanitize_text};
+use super::payload::{opt_limit, opt_str, opt_u64, req_str, sanitize_text};
 
 pub(crate) fn handle_network(ctx: &Ctx, args: &Map<String, Value>) -> Result<Value> {
     match req_str(args, "action")? {
@@ -267,9 +267,10 @@ fn network_check_reach(ctx: &Ctx, raw_id: &str) -> Result<Value> {
 fn network_ports(ctx: &Ctx, raw_id: &str, limit: usize) -> Result<Value> {
     let pid = ProfileId::try_from(raw_id)?;
     let profile = ctx.profile_service().get(&pid)?;
-    if !profile.location.is_local() {
+    if !profile.location.is_local() && !profile.is_direct_host() {
         return Err(AppError::OnServer(pid).into());
     }
+    ctx.prepare_secrets_for_profile_noninteractive(&profile)?;
     let status = ctx.machines().status(&pid)?;
     let live = match &status {
         RuntimeStatus::Running { ports, .. } => ports.as_slice(),
@@ -306,6 +307,7 @@ fn network_ports(ctx: &Ctx, raw_id: &str, limit: usize) -> Result<Value> {
 
 fn network_port_open(ctx: &Ctx, raw_id: &str, port: u16) -> Result<Value> {
     let pid = ProfileId::try_from(raw_id)?;
+    ctx.prepare_secrets_for_profile_id_noninteractive(&pid)?;
     let host_port = ctx.machines().port_open(&pid, port)?;
     Ok(json!({
         "guest_port": port,
@@ -316,12 +318,14 @@ fn network_port_open(ctx: &Ctx, raw_id: &str, port: u16) -> Result<Value> {
 
 fn network_port_close(ctx: &Ctx, raw_id: &str, port: u16) -> Result<Value> {
     let pid = ProfileId::try_from(raw_id)?;
+    ctx.prepare_secrets_for_profile_id_noninteractive(&pid)?;
     ctx.machines().port_close(&pid, port)?;
     Ok(json!({ "guest_port": port, "closed": true }))
 }
 
 fn network_journal(ctx: &Ctx, raw_id: &str, after: u64, limit: usize) -> Result<Value> {
     let pid = ProfileId::try_from(raw_id)?;
+    ctx.prepare_secrets_for_profile_id_noninteractive(&pid)?;
     let view = ctx.journal().page(&pid, after)?;
     let total = view.page.rows.len();
     let rows: Vec<Value> = view

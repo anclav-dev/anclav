@@ -4,14 +4,14 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-use anclav_app::{MachinePhase, PersonDid, RuntimeStatus, StartOutcome};
-use anclav_domain::{Location, ProfileId};
+use anclav_app::{MachinePhase, MachineRuntime, PersonDid, ProfileStore, RuntimeStatus, StartOutcome};
+use anclav_domain::{Location, ProfileId, PublicExit};
 use tauri::{AppHandle, Emitter, Manager};
 
 use super::{MACHINE_ERROR_EVENT, MachineError, locked};
 use crate::Shared;
 use crate::core::Core;
-use crate::error::{CommandError, CommandResult};
+use crate::error::{Code, CommandError, CommandResult};
 use crate::machine_busy::Busy;
 use crate::off_main;
 use crate::profile_rows::Scope;
@@ -75,8 +75,13 @@ fn begin(app: &AppHandle, shared: &Shared, id: &str, action: Action) -> CommandR
         Doing::Stopping
     } else {
         // Server profiles run the server's VMM, not the local one.
-        if matches!(profile.location, Location::Local) {
-            shared.core.check_vmm()?;
+        match &profile.location {
+            Location::Local => shared.core.check_vmm()?,
+            Location::Server(sid) => {
+                if crate::servers::is_installing(sid) {
+                    return Err(CommandError::new(Code::Busy));
+                }
+            }
         }
         shared.core.prepare_secrets();
         Doing::Starting
@@ -103,11 +108,33 @@ fn carry_out(
         matches!(outcome, StartOutcome::Started { .. })
     };
     let on_battery = shared.power.on_battery();
+    let is_remote = shared
+        .core
+        .profiles
+        .load(pid)
+        .ok()
+        .flatten()
+        .is_some_and(|p| !p.location.is_local());
+    let emit_step = |phase: &'static str| {
+        if is_remote && matches!(action, Action::Start | Action::Restart) {
+            crate::connect_progress::emit(app, id, phase);
+        }
+    };
+    emit_step("connecting");
+    if is_remote && matches!(action, Action::Start | Action::Restart) {
+        emit_step("checking_part");
+        if shared.core.runtime.can_start(pid).is_ok() {
+            emit_step("starting");
+        }
+    }
     let result = match action {
         Action::Start => shared.core.start_machine(pid, on_battery).map(started),
         Action::Stop | Action::StopLowBattery(_) => machines.stop(pid).map(|()| true),
         Action::Restart => shared.core.restart_machine(pid, on_battery).map(started),
     };
+    if result.is_ok() {
+        emit_step("ready");
+    }
     // Before `end`: the next read of the machine must find it said already.
     let did = match (&result, action) {
         (Ok(false), _) => None,
@@ -135,6 +162,9 @@ fn carry_out(
         (Err(_), Action::Stop | Action::StopLowBattery(_)) => {}
     }
     drop(busy);
+    if (result.is_ok() && action.is_stop()) || action == Action::Restart {
+        shared.computer_tools.clear_profile_session_grants(pid.as_str());
+    }
     if result.is_ok() {
         crate::servers_autostart::after_machine_action(app, &shared.core, pid, action.is_stop());
         if !action.is_stop() {
@@ -142,6 +172,9 @@ fn carry_out(
         }
     }
     let result = result.map(|_| ()).map_err(CommandError::from);
+    if !action.is_stop() {
+        note_start_telemetry(&shared.core, pid, &result);
+    }
     if let Err(error) = &result {
         let _ = crate::app_log::append(
             &shared.core.layout.app_log(),
@@ -160,6 +193,26 @@ fn carry_out(
         shared.pressure.invalidate();
     }
     result
+}
+
+fn note_start_telemetry(core: &Core, pid: &ProfileId, result: &CommandResult<()>) {
+    match result {
+        Ok(()) => {
+            crate::telemetry::note_milestone(core, "vm_booted_ok");
+            if core
+                .profiles
+                .load(pid)
+                .ok()
+                .flatten()
+                .is_some_and(|p| !matches!(p.exit, PublicExit::None))
+            {
+                crate::telemetry::note_milestone(core, "exit_connected");
+            }
+        }
+        Err(error) => {
+            crate::telemetry::note_first_run_error(core, crate::telemetry::classify_boot_error(error));
+        }
+    }
 }
 
 /// Starts a profile machine in the background without blocking the caller.

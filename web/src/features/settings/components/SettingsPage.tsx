@@ -144,6 +144,8 @@ function SettingsSectionContent({
           <AboutSettings
             value={value.about}
             currentImageId={value.image?.id ?? null}
+            autoUpdateImages={value.autoUpdateImages}
+            autoUpdateServerParts={value.autoUpdateServerParts}
             onNavigateSection={(nextSection, target) => onNavigateSection(nextSection, target)}
             onSettingsChange={onChange}
           />
@@ -190,7 +192,7 @@ function NetworkSettingsSection({ advancedOpen, onAdvancedOpenChange }: {
         </CollapsibleTrigger>
         <CollapsiblePanel>
           <div className="pt-3">
-            {advancedOpen ? <EntryDefaultSection /> : null}
+            <EntryDefaultSection />
           </div>
         </CollapsiblePanel>
       </Collapsible>

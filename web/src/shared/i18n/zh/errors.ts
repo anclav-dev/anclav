@@ -28,8 +28,10 @@ export const zhErrors: Record<string, string> = {
   'The machine did not answer in time.': '虚拟机响应超时。',
   'The machine is already starting or stopping.': '虚拟机正在启动或停止中。',
   'The machine takes this change only when it starts again. Nothing was changed.': '虚拟机只有在重新启动时才会应用此更改。未做任何更改。',
-  'The machine was started by an older version of anclav: it can do this once it starts again (on a server, once its server part is updated in Settings → Servers).':
-    '该虚拟机由旧版 anclav 启动：重新启动后即可执行此操作（在服务器上，需先在 设置 → 服务器 中更新其服务器组件）。',
+  'The machine was started by an older version of anclav: it can do this once it starts again (on a server, once its server part is updated in Settings → Integrations → Remote servers).':
+    '该虚拟机由旧版 anclav 启动：重新启动后即可执行此操作（在服务器上，需先在 设置 → 集成 → 远程服务器 中更新其服务器组件）。',
+  'This machine was started by an older version of anclav. Restart it to open the browser.':
+    '此虚拟机由旧版 anclav 启动。请重启以打开浏览器。',
   'The browser is not installed in this profile: install it in its Browser tab.':
     '此配置尚未安装浏览器：请在“浏览器”标签页中安装。',
   'The machine started without the browser: restart it to use the browser.':

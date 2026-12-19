@@ -152,8 +152,16 @@ const DAYS: SelectOption<string>[] = [1, 7, 30, 90].map(n => ({
   label: tn(n, { one: '{n} day', other: '{n} days' }),
 }))
 
-/** The log's size limit is the network's own (a file moves aside when full, one
- *  older file kept), shown rather than offered. */
+const LOG_FILE_MIBS = [1, 5, 10, 25, 50, 100, 250] as const
+
+function logSizeOption(mib: number): SelectOption<string> {
+  return {
+    value: String(mib),
+    label: t('{size} per machine', { size: sizeText(mib * 2 * MIB) }),
+  }
+}
+
+/** Privacy settings: panic lock, upload metadata stripping, and connection log retention/size. */
 export function PrivacySettings({ value, onChange, onOpenShortcut }: {
   value: AppSettings['privacy']
   onChange: (s: AppSettings) => void
@@ -191,6 +199,10 @@ export function PrivacySettings({ value, onChange, onOpenShortcut }: {
   const days = DAYS.some(d => d.value === String(value.keepDays))
     ? DAYS
     : [...DAYS, { value: String(value.keepDays), label: tn(value.keepDays, { one: '{n} day', other: '{n} days' }) }]
+  const presetSizes = LOG_FILE_MIBS.map(logSizeOption)
+  const logSizes = presetSizes.some(o => o.value === String(value.fileMib))
+    ? presetSizes
+    : [...presetSizes, logSizeOption(value.fileMib)]
   return (
     <SettingsSection title={t('Privacy')} icon={<ShieldCheckIcon aria-hidden />}>
       <SettingsRow title={t('Lock all machines')} icon={<LockIcon />}
@@ -224,9 +236,8 @@ export function PrivacySettings({ value, onChange, onOpenShortcut }: {
           options={days} onChange={v => { api.setLogDays(Number(v)).then(onChange, failed) }} />} />
       <SettingsRow title={t('Log size limit')} icon={<DatabaseIcon />}
         description={t('The oldest entries go first when the log reaches it.')}
-        control={<span className="text-xs text-muted-foreground tabular-nums">
-          {t('{size} per machine', { size: sizeText(value.fileMib * 2 * MIB) })}
-        </span>} />
+        control={<OptionSelect label={t('Log size limit')} className="w-48" value={String(value.fileMib)}
+          options={logSizes} onChange={v => { api.setLogFileMib(Number(v)).then(onChange, failed) }} />} />
       <SettingsFooter>
         <span className="text-xs text-muted-foreground">
           {t('{used} used', { used: sizeText(value.usedMib * MIB) })}

@@ -32,8 +32,9 @@ function defaultServerId(servers: readonly ServerView[]): string {
   return available?.id ?? servers[0]?.id ?? ''
 }
 
-export function useNewProfileSources(open: boolean, onDrawError: (message: string) => void) {
+export function useNewProfileSources(open: boolean) {
   const [drawn, setDrawn] = useState<DrawnDevice | null>(null)
+  const [drawError, setDrawError] = useState('')
   const [servers, setServers] = useState<ServerView[]>([])
   const [allServers, setAllServers] = useState<ServerView[]>([])
   const [serversLoaded, setServersLoaded] = useState(false)
@@ -42,11 +43,24 @@ export function useNewProfileSources(open: boolean, onDrawError: (message: strin
   const [templates, setTemplates] = useState<ProfileTemplateView[]>([])
   const [cpuModels, setCpuModels] = useState<CpuModelOption[]>([])
   const [imageState, setImageState] = useState<NewProfileImageState | null>(null)
+  const sessionRef = useRef({ open, seq: 0 })
+  const drawSeqRef = useRef(0)
+
+  useEffect(() => {
+    sessionRef.current = { open, seq: sessionRef.current.seq + 1 }
+    return () => { sessionRef.current = { open: false, seq: sessionRef.current.seq + 1 } }
+  }, [open])
 
   useEffect(() => {
     if (!open) return
     let current = true
-    api.drawDevice().then(d => { if (current) setDrawn(d) }, (e: unknown) => { if (current) onDrawError(errorMessage(e)) })
+    const sessionSeq = sessionRef.current.seq
+    const drawSeq = ++drawSeqRef.current
+    const isFreshDraw = () => current && sessionRef.current.open && sessionRef.current.seq === sessionSeq && drawSeqRef.current === drawSeq
+    api.drawDevice().then(
+      d => { if (isFreshDraw()) { setDrawn(d); setDrawError('') } },
+      (e: unknown) => { if (isFreshDraw()) setDrawError(errorMessage(e)) },
+    )
     api.listServers().then(all => {
       if (!current) return
       const usable = all.filter(x => x.usable)
@@ -69,15 +83,23 @@ export function useNewProfileSources(open: boolean, onDrawError: (message: strin
       () => { if (current) setImageState('noBrowser') },
     )
     return () => { current = false }
-  }, [open, onDrawError])
+  }, [open])
 
   const draw = () => {
+    const sessionSeq = sessionRef.current.seq
+    const drawSeq = ++drawSeqRef.current
+    const isFresh = () => sessionRef.current.open && sessionRef.current.seq === sessionSeq && drawSeqRef.current === drawSeq
     setDrawn(null)
-    api.drawDevice().then(setDrawn, (e: unknown) => onDrawError(errorMessage(e)))
+    setDrawError('')
+    api.drawDevice().then(
+      d => { if (isFresh()) { setDrawn(d); setDrawError('') } },
+      (e: unknown) => { if (isFresh()) setDrawError(errorMessage(e)) },
+    )
   }
 
   return {
-    drawn, setDrawn, draw, servers, setServers, allServers, setAllServers, serversLoaded, setServersLoaded, server, setServer, proxies, setProxies,
+    drawn, setDrawn, drawError, setDrawError, draw, sessionRef, servers, setServers, allServers, setAllServers,
+    serversLoaded, setServersLoaded, server, setServer, proxies, setProxies,
     templates, setTemplates, cpuModels, imageState, setImageState,
   }
 }
@@ -119,6 +141,7 @@ export function useNewProfileForm(
   const [name, setName] = useState('')
   const [suggestedName, setSuggestedName] = useState(() => generateProfileName(existingProfiles.map(p => p.name)))
   const [creatingMode, setCreatingMode] = useState<'start' | 'stopped' | null>(null)
+  const [committing, setCommitting] = useState(false)
   const creatingRef = useRef(false)
   const creating = creatingMode !== null
   const [place, setPlace] = useState<Place>('here')
@@ -147,11 +170,7 @@ export function useNewProfileForm(
   const [activeTemplateId, setActiveTemplateId] = useState<string | null>(null)
   const [copyingProfile, setCopyingProfile] = useState(false)
   const [openSeq, setOpenSeq] = useState(0)
-  const sessionRef = useRef({ open, seq: 0 })
-  useEffect(() => {
-    sessionRef.current = { open, seq: sessionRef.current.seq + 1 }
-    return () => { sessionRef.current = { open: false, seq: sessionRef.current.seq + 1 } }
-  }, [open])
+  const sessionRef = src.sessionRef
 
   const applyDraft = (draft: NewProfileDraft, presetId: QuickPresetId | null, tplId: string | null) => {
     const nextServer = draft.place === 'server' && draft.server ? draft.server : src.server
@@ -173,12 +192,13 @@ export function useNewProfileForm(
     setOpenSeq(n => n + 1)
     if (open) {
       setName(''); setSuggestedName(generateProfileName(existingProfiles.map(p => p.name))); setError('')
-      src.setDrawn(null); src.setImageState(null); src.setServers([]); src.setAllServers([]); src.setServer(''); src.setServersLoaded(false)
-      setFolder(''); setHardwareOpen(false); setModulesOpen(false)
+      src.setDrawn(null); src.setDrawError(''); src.setImageState(null); src.setServers([]); src.setAllServers([]); src.setServer(''); src.setServersLoaded(false)
+      setFolder(''); setHardwareOpen(false); setModulesOpen(false); setCopyingProfile(false)
       setDirectHostOptIn(false); applyDraft(DEFAULT_DRAFT, 'ai-agent', null); setBrowserEnabled(true)
     } else {
       // Clear plaintext proxy/SSH credentials & pending WG state immediately on close
       // because the dialog stays mounted via `useLazyMount`.
+      setCopyingProfile(false)
       setProxyLine(''); setProxyProtocol('auto'); setProxyError(''); setPickedWg(null); setSshForm(emptySshExitForm())
     }
   }
@@ -214,7 +234,7 @@ export function useNewProfileForm(
   }
 
   return {
-    name, setName, suggestedName, creating, creatingMode, creatingRef, setCreatingMode, place, changePlace, changeServer,
+    name, setName, suggestedName, creating, creatingMode, committing, setCommitting, creatingRef, setCreatingMode, place, changePlace, changeServer,
     folder, setFolder, exitChoice, setExitChoice, proxyLine, setProxyLine, proxyProtocol, setProxyProtocol,
     proxyError, setProxyError,
     pickedWg, setPickedWg, sshForm, setSshForm, customResources, setCustomResources,
@@ -268,6 +288,7 @@ async function runCreateProfile(opts: NewProfileActionsOpts, browserPending: boo
       personaEnabled: isDirect ? false : form.personaEnabled, agentsEnabled: form.agentsEnabled,
       vaultEnabled: form.vaultEnabled, cpuKey: isDirect ? null : form.cpuKey,
       shouldAbort: isStale,
+      onCommitStart: () => form.setCommitting(true),
     })
     if (isStale()) return
     refreshProfiles()
@@ -290,6 +311,7 @@ async function runCreateProfile(opts: NewProfileActionsOpts, browserPending: boo
     }
   } finally {
     form.creatingRef.current = false
+    form.setCommitting(false)
     form.setCreatingMode(null)
   }
 }
@@ -351,17 +373,21 @@ export function useNewProfileActions(opts: NewProfileActionsOpts) {
 
   const copyFromProfile = async (profileId: string) => {
     if (!sizes) return
+    const copySeq = form.sessionRef.current.seq
+    const isStale = () => !form.sessionRef.current.open || form.sessionRef.current.seq !== copySeq
     form.setCopyingProfile(true)
     try {
       const detail = await api.getProfile(profileId)
+      if (isStale()) return
       const browser = detail.components.includes('browser')
         ? await api.browserSettings(profileId).catch(() => null)
         : null
+      if (isStale()) return
       form.applyDraft(draftFromProfile(detail, browser, src.servers, src.proxies, sizes), null, null)
     } catch (e: unknown) {
-      showError(e)
+      if (!isStale()) showError(e)
     } finally {
-      form.setCopyingProfile(false)
+      if (!isStale()) form.setCopyingProfile(false)
     }
   }
 

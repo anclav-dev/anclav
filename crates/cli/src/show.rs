@@ -188,15 +188,16 @@ pub fn list(ctx: &Ctx) -> Result<()> {
         println!("{:<24} unreadable: {}", u.folder, u.reason);
     }
     for p in ctx.profile_service().list()? {
-        let state = match ctx.machines().status(&p.id)? {
-            RuntimeStatus::Running {
+        ctx.prepare_secrets_for_profile(&p);
+        let state = match ctx.machines().status(&p.id) {
+            Ok(RuntimeStatus::Running {
                 phase,
                 exit,
                 network,
                 projects,
                 outdated,
                 ..
-            } => {
+            }) => {
                 let exit = exit.map_or_else(|| "unknown".into(), |e| e.to_string());
                 let network = network
                     .map(|n| format!(", {}", shown(&n.text)))
@@ -212,7 +213,7 @@ pub fn list(ctx: &Ctx) -> Result<()> {
                 };
                 format!("running ({phase:?}), exit {exit}{network}{projects}{outdated}")
             }
-            RuntimeStatus::Stopped { idle, .. } => {
+            Ok(RuntimeStatus::Stopped { idle, .. }) => {
                 // A machine that ended with no one to clean up after it (its own
                 // idle stop, a power-off in the guest) leaves its container attached.
                 if p.location.is_local()
@@ -226,6 +227,7 @@ pub fn list(ctx: &Ctx) -> Result<()> {
                 }
                 if idle { "stopped while unused" } else { "stopped" }.into()
             }
+            Err(e) => format!("unreachable ({})", shown(&e.to_string())),
         };
         let enc = if p.encrypted { " [encrypted]" } else { "" };
         println!("{:<24} {:<20} {state}{enc}", p.id.as_str(), p.name);

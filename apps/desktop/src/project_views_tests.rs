@@ -78,6 +78,8 @@ fn machine(phase: MachinePhase, error: Option<Failure>, report: Option<SyncRepor
         reach: MachineReach::Local,
         ports: vec![],
         idle: None,
+        tool_asks_seq: 0,
+        tool_runs_seq: 0,
     }
 }
 

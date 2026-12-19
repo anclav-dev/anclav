@@ -4,14 +4,51 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anclav_domain::{
-    AccountAnswer, AccountAsk, AddonAnswer, AddonAsk, DataAnswer, DataAsk, DataRefusal, FileAnswer, FileAsk,
-    FileRefusal, HarnessStageAnswer, HarnessStageAsk, ModelId, ModelsAsk, ProcessSignal, SignalRefusal,
+    AccountAnswer, AccountAsk, AddonAnswer, AddonAsk, DataAnswer, DataAsk, DataRefusal, Endpoint, FileAnswer,
+    FileAsk, FileRefusal, HarnessStageAnswer, HarnessStageAsk, ModelId, ModelsAsk, ProcessSignal, SecretVar,
+    SignalRefusal,
 };
 use anclav_guest_protocol::HostMessage;
 
 use super::{ANOTHER, AgentLink, Answer, Unanswered};
 
 impl AgentLink {
+    /// The sessions' keys from now on: told to the agent when it is connected,
+    /// kept for its next connection either way.
+    pub fn set_secrets(&self, secrets: Vec<SecretVar>) {
+        let mut conn = self.conn();
+        conn.tell(&HostMessage::Secrets {
+            secrets: secrets.clone(),
+        });
+        conn.secrets = secrets;
+    }
+
+    /// The endpoints as they are now.
+    pub fn endpoints(&self) -> Vec<Endpoint> {
+        self.conn().endpoints.clone()
+    }
+
+    /// The endpoints from now on, as the keys are.
+    pub fn set_endpoints(&self, endpoints: Vec<Endpoint>) {
+        let mut conn = self.conn();
+        conn.tell(&HostMessage::Endpoints {
+            endpoints: endpoints.clone(),
+        });
+        conn.endpoints = endpoints;
+    }
+
+    /// Enabled computer tool names from now on (ADR 0038), used by unit tests.
+    #[cfg(test)]
+    pub fn set_computer_tools(&self, generation: u64, tools: Vec<String>) {
+        let mut conn = self.conn();
+        if generation < conn.tools_gen {
+            return;
+        }
+        conn.tools_gen = generation;
+        conn.tell(&HostMessage::ComputerTools { tools: tools.clone() });
+        conn.computer_tools = tools;
+    }
+
     /// Tells an agent that sets the machine's clock this computer's time: at
     /// each connection, and when this computer woke from sleep (the machine's
     /// clock stood still meanwhile). False when no such agent is connected.

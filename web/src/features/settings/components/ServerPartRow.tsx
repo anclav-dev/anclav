@@ -64,7 +64,7 @@ export function ServerPartRow({ server, install, onChange }: {
             </Button>
           ) : (
             <Hint wrap text={installHint(server, part, busy !== null)}>
-              <Button size="xs" variant="outline" disabled={busy !== null || !server.installable}
+              <Button size="xs" variant="outline" disabled={busy !== null || (!next && !server.installable)}
                 onClick={() => run('install')}>
                 {busy === 'install' ? <Spinner /> : <DownloadIcon />}
                 {next ? t('Update to {v}', { v: next }) : t('Install')}

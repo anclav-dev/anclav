@@ -8,8 +8,8 @@ export const INLINE_PAGE_SIZE = 5
 /** Rows shown per page inside full-workspace filtered views. */
 export const FULL_PAGE_SIZE = 20
 
-/** Maximum page count shown in full without ellipsis. */
-const FULL_PAGE_LIST_LIMIT = 5
+/** Maximum page count shown in full without ellipsis (matches fixed 7-slot bar). */
+const FULL_PAGE_LIST_LIMIT = 7
 
 export type PageToken = number | 'ellipsis'
 
@@ -41,27 +41,20 @@ export function slicePage<T>(rows: readonly T[], page: number, pageSize = INLINE
   return { items, page: safePage, totalPages, from, to }
 }
 
-/** Compact pagination tokens: `1`, optional `…`, `current - 1..current + 1`,
- *  optional `…`, `totalPages` — never hiding just one page behind an ellipsis. */
+/** Fixed-slot compact pagination tokens so Previous/Next controls never shift
+ *  horizontally across page turns: `[1..total]` when `total <= 7`, and always
+ *  exactly 7 tokens when `total > 7`. */
 export function paginationTokens(current: number, totalPages: number): PageToken[] {
   const total = Math.max(1, Math.trunc(totalPages))
   if (total <= FULL_PAGE_LIST_LIMIT) {
     return Array.from({ length: total }, (_, i) => i + 1)
   }
   const safe = clampPage(current, total)
-  const kept = new Set<number>([1, total])
-  for (let p = safe - 1; p <= safe + 1; p++) {
-    if (p >= 1 && p <= total) kept.add(p)
+  if (safe <= 4) {
+    return [1, 2, 3, 4, 5, 'ellipsis', total]
   }
-  const sorted = [...kept].sort((a, b) => a - b)
-  const out: PageToken[] = []
-  for (const p of sorted) {
-    const prev = out.at(-1)
-    if (typeof prev === 'number') {
-      if (p - prev === 2) out.push(prev + 1)
-      else if (p - prev > 2) out.push('ellipsis')
-    }
-    out.push(p)
+  if (safe >= total - 3) {
+    return [1, 'ellipsis', total - 4, total - 3, total - 2, total - 1, total]
   }
-  return out
+  return [1, 'ellipsis', safe - 1, safe, safe + 1, 'ellipsis', total]
 }

@@ -19,7 +19,7 @@ use crate::error::HostBuildError;
 use crate::seatbelt_paths::{
     BASE_METADATA_LITERALS, SENSITIVE_HOME_SUBPATHS, SYSTEM_DENIED_LITERALS, SYSTEM_DENIED_REGEXES,
     SYSTEM_DENIED_SUBPATHS, SYSTEM_EXEC_SUBPATHS, SYSTEM_FOLDERS, SYSTEM_LIBRARY_SUBPATHS,
-    SYSTEM_READONLY_LITERALS, SYSTEM_READONLY_SUBPATHS,
+    SYSTEM_READONLY_LITERALS, SYSTEM_READONLY_SUBPATHS, USER_INSTALLED_DENIED_SUBPATHS,
 };
 
 /// Inputs required to synthesize an offline Seatbelt profile for a single build.
@@ -51,21 +51,7 @@ pub fn generate_profile(cfg: &SeatbeltConfig) -> Result<String, HostBuildError> 
         .map(|p| validate_sbpl_path(p, false))
         .transpose()?;
 
-    let mut sensitive_denies: Vec<String> = SENSITIVE_HOME_SUBPATHS
-        .iter()
-        .map(|rel| format!("{real_home}/{rel}"))
-        .chain(SYSTEM_DENIED_SUBPATHS.iter().map(|p| (*p).to_owned()))
-        .collect();
-    if let Some(ref anclav) = anclav_home {
-        sensitive_denies.push(anclav.clone());
-    }
-    // This Mac's own firmlinks too: a newer system may link another data-volume
-    // folder into the readable `/usr` or `/System` (the fixed list is the floor).
-    for path in firmlinked(&fs::read_to_string(FIRMLINKS).unwrap_or_default()) {
-        if !sensitive_denies.contains(&path) {
-            sensitive_denies.push(path);
-        }
-    }
+    let sensitive_denies = sensitive_denies(&real_home, anclav_home.as_deref());
 
     for candidate in [&snapshot_dir, &scratch_home, &scratch_tmp] {
         ensure_not_sensitive(candidate, &real_home, &sensitive_denies)?;
@@ -127,18 +113,17 @@ fn emit_filesystem_rules(
     metadata_literals: &BTreeSet<String>,
     sensitive_denies: &[String],
 ) {
-    let exec_roots = || {
+    let base_exec = || {
         SYSTEM_EXEC_SUBPATHS
             .iter()
             .copied()
             .chain([snapshot_dir, scratch_tmp])
-            .chain(extra_ro.iter().map(String::as_str))
     };
-    write_subpath_rule(sb, "allow process-exec", exec_roots());
+    write_subpath_rule(sb, "allow process-exec", base_exec());
     write_subpath_rule(
         sb,
         "allow file-map-executable",
-        exec_roots().chain(SYSTEM_LIBRARY_SUBPATHS.iter().copied()),
+        base_exec().chain(SYSTEM_LIBRARY_SUBPATHS.iter().copied()),
     );
 
     write_subpath_rule(
@@ -148,12 +133,18 @@ fn emit_filesystem_rules(
     );
     write_literal_rule(sb, "allow file-read*", SYSTEM_READONLY_LITERALS.iter().copied());
 
-    // Deny the real host home before carving out ancestor metadata literals,
-    // narrow read-only toolchain caches, or ephemeral scratch paths.
+    // Deny the real host home and user-installed roots (`/opt`, `/usr/local`)
+    // before carving out ancestor metadata literals and explicit read-only
+    // tool roots (`extra_ro`). Truly sensitive subpaths remain denied last.
     writeln!(sb, "(deny file-read* file-write* (subpath \"{real_home}\"))").ok();
+    write_subpath_rule(
+        sb,
+        "deny file-read* file-write* process-exec file-map-executable",
+        USER_INSTALLED_DENIED_SUBPATHS.iter().copied(),
+    );
 
-    // Emit literal-only ancestor metadata AFTER the real_home deny so caches
-    // inside real_home (e.g. `~/.rustup`) can stat their parent directories,
+    // Emit literal-only ancestor metadata AFTER the real_home and `/opt` denies
+    // so enabled tool roots inside them can stat their parent directories,
     // while sensitive subpaths remain denied below.
     write_literal_rule(
         sb,
@@ -163,6 +154,12 @@ fn emit_filesystem_rules(
 
     if !extra_ro.is_empty() {
         write_subpath_rule(sb, "allow file-read*", extra_ro.iter().map(String::as_str));
+        write_subpath_rule(sb, "allow process-exec", extra_ro.iter().map(String::as_str));
+        write_subpath_rule(
+            sb,
+            "allow file-map-executable",
+            extra_ro.iter().map(String::as_str),
+        );
     }
 
     write_subpath_rule(
@@ -265,7 +262,35 @@ pub(crate) fn validate_sbpl_path(path: &Path, allow_root: bool) -> Result<String
     Ok(trimmed.to_owned())
 }
 
-fn ensure_not_sensitive(
+/// Home-relative sensitive subpaths expanded under `real_home`.
+pub(crate) fn home_sensitive_denies(real_home: &str) -> Vec<String> {
+    SENSITIVE_HOME_SUBPATHS
+        .iter()
+        .map(|rel| format!("{real_home}/{rel}"))
+        .collect()
+}
+
+/// Full list of sensitive paths denied at highest precedence for a macOS Seatbelt run.
+pub(crate) fn sensitive_denies(real_home: &str, anclav_home: Option<&str>) -> Vec<String> {
+    let mut denies = home_sensitive_denies(real_home);
+    denies.extend(SYSTEM_DENIED_SUBPATHS.iter().map(|p| (*p).to_owned()));
+    if let Some(anclav) = anclav_home {
+        denies.push(anclav.to_owned());
+    }
+    // This Mac's own firmlinks too: a newer system may link another data-volume
+    // folder into the readable `/usr` or `/System` (the fixed list is the floor).
+    // User-installed software roots (`/opt`, `/usr/local`) stay in
+    // `USER_INSTALLED_DENIED_SUBPATHS` so explicit tool roots under them can still
+    // be carved out while their `var`/`etc` stay denied last.
+    for path in firmlinked(&fs::read_to_string(FIRMLINKS).unwrap_or_default()) {
+        if !USER_INSTALLED_DENIED_SUBPATHS.contains(&path.as_str()) && !denies.contains(&path) {
+            denies.push(path);
+        }
+    }
+    denies
+}
+
+pub(crate) fn ensure_not_sensitive(
     candidate: &str,
     real_home: &str,
     sensitive_denies: &[String],

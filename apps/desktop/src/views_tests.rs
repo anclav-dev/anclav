@@ -1,5 +1,5 @@
 use anclav_app::{BrowserStatus, Finding, HostValue};
-use anclav_domain::{Device, Exit, Failure, Fault, Presets};
+use anclav_domain::{Device, Exit, Failure, Fault, Presets, PublicExit};
 use rand::SeedableRng;
 use rand::rngs::StdRng;
 
@@ -66,6 +66,8 @@ fn running(phase: MachinePhase, revision: u32, exit: PublicExit) -> RuntimeStatu
         reach: MachineReach::Local,
         ports: vec![],
         idle: None,
+        tool_asks_seq: 0,
+        tool_runs_seq: 0,
     }
 }
 
@@ -327,6 +329,7 @@ fn profile_detail_serializes_encrypted_flag() {
         sum.server_name = server_name;
         ProfileDetail {
             summary: sum,
+            server_info: ServerProfileInfo::default(),
             device: device(&profile.device),
             resources: profile.resources.into(),
             sizes: SizesView {

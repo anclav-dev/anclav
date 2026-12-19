@@ -36,7 +36,10 @@ pub use files::{
     write_json_atomic,
 };
 pub use hardening::disable_core_dumps;
-pub use host_build::{HOST_BUILD_SOCKET, HostBuildSpec, cleanup_host_build};
+pub use host_build::{
+    EnabledToolSpec, HOST_BUILD_PATH_FILE, HOST_BUILD_SOCKET, HostBuildRelaySpec, HostBuildSpec,
+    cleanup_host_build,
+};
 pub use records::{
     ACTIVITY_FILE, CONSOLE_LOG, JOURNAL_FILE, NET_LOG, NET_REFUSED_LOG, UNSYNCED_DIR, records_dir,
     sync_state_file,
@@ -48,7 +51,7 @@ pub use status::{Phase, VmStatus};
 /// request, an answer or a field changes (pinned: `protocol_pin_tests.rs`): a
 /// machine started by an older VMM keeps running it until it stops, and the app
 /// restarts it instead of failing on a request.
-pub const CONTROL_VERSION: u32 = 18;
+pub const CONTROL_VERSION: u32 = 21;
 
 /// Files inside a machine's run directory (its records: [`records_dir`]).
 pub const SPEC_FILE: &str = "spec.json";
@@ -162,6 +165,9 @@ pub struct VmSpec {
     /// Opt-in sandboxed macOS host build bridge (`vsock:7003`, ADR 0030); OFF by default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host_build: Option<HostBuildSpec>,
+    /// Lightweight remote KVM relay (`vsock:7003` -> `<run_dir>/host-build.path`, ADR 0038).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_build_relay: Option<HostBuildRelaySpec>,
     /// Guest TCP ports pinned to auto-forward to `127.0.0.1` whenever they listen (ADR 0023).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pinned_ports: Vec<u16>,
@@ -306,6 +312,9 @@ pub struct NetworkSpec {
     /// Days the connection log keeps its lines.
     #[serde(default = "default_log_keep_days")]
     pub log_keep_days: u32,
+    /// Per-file connection log rotation limit in MiB (`1..=250`, default `5`).
+    #[serde(default = "default_log_file_mib")]
+    pub log_file_mib: u32,
     /// Names refused before any exit, with everything under them.
     #[serde(default)]
     pub blocked: Vec<BlockedName>,
@@ -322,6 +331,10 @@ pub struct BlockedName {
 
 fn default_log_keep_days() -> u32 {
     7
+}
+
+fn default_log_file_mib() -> u32 {
+    5
 }
 
 #[cfg(test)]

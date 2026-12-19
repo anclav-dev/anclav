@@ -273,6 +273,7 @@ impl BrowserSetArgs {
 
 pub fn run(ctx: &Ctx, a: BrowserSetArgs) -> Result<()> {
     let id = ProfileId::try_from(a.id.as_str())?;
+    ctx.prepare_secrets_for_profile_id(&id);
     let svc = ctx.browser();
     let renew = a.new;
     let match_device = a.match_device;

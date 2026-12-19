@@ -76,7 +76,7 @@ export function isInteractiveFocusTarget(el: Element | null): boolean {
 export function isCalmMoment(doc: Document = document): boolean {
   if (doc.visibilityState === 'hidden') return false
   if (typeof doc.hasFocus === 'function' && !doc.hasFocus()) return false
-  if (doc.querySelector('[role="dialog"], [role="alertdialog"], [data-image-gate], [data-start-screen], [data-idle-grace-banner]') !== null) return false
+  if (doc.querySelector('[role="dialog"], [role="alertdialog"], [data-image-gate], [data-start-screen], [data-idle-grace-banner], [data-telemetry-prompt]') !== null) return false
   if (isInteractiveFocusTarget(doc.activeElement)) return false
   return true
 }

@@ -28,8 +28,10 @@ export const jaErrors: Record<string, string> = {
   'The machine did not answer in time.': 'マシンが時間内に応答しませんでした。',
   'The machine is already starting or stopping.': 'マシンはすでに起動中または停止中です。',
   'The machine takes this change only when it starts again. Nothing was changed.': 'この変更はマシンを次に起動したときにのみ反映されます。何も変更されていません。',
-  'The machine was started by an older version of anclav: it can do this once it starts again (on a server, once its server part is updated in Settings → Servers).':
-    'このマシンは古いバージョンの anclav で起動されました。次に起動したときにこの操作ができます（サーバーでは、設定 → サーバー でサーバー部分を更新した後）。',
+  'The machine was started by an older version of anclav: it can do this once it starts again (on a server, once its server part is updated in Settings → Integrations → Remote servers).':
+    'このマシンは古いバージョンの anclav で起動されました。次に起動したときにこの操作ができます（サーバーでは、設定 → 連携 → リモートサーバー でサーバー部分を更新した後）。',
+  'This machine was started by an older version of anclav. Restart it to open the browser.':
+    'このマシンは古いバージョンの anclav で起動されました。ブラウザを開くには再起動してください。',
   'The browser is not installed in this profile: install it in its Browser tab.':
     'このプロファイルにブラウザがインストールされていません。「ブラウザ」タブからインストールしてください。',
   'The machine started without the browser: restart it to use the browser.':

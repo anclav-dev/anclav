@@ -9,7 +9,7 @@ use anclav_app::NoAnswer;
 use anclav_domain::{
     AccountAnswer, AccountAsk, AddonAnswer, AddonAsk, BrowserTabs, DataAnswer, DataAsk, DataRefusal,
     ExitAddress, FileAnswer, FileAsk, FileRefusal, GuestVersion, HarnessStageAnswer, HarnessStageAsk,
-    ModelId, ModelsAsk, ProcessSignal, SignalRefusal, SyncReport,
+    ModelId, ModelsAsk, ProcessSignal, SignalRefusal, SyncReport, ToolAsk, ToolRun,
 };
 use anclav_guest_protocol::{WireError, recv, send};
 use anclav_vmm_protocol::{
@@ -21,6 +21,8 @@ type Result<T> = std::result::Result<T, anclav_app::AdapterError>;
 
 /// How long a VMM may take to answer anything but a wait.
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(5);
+/// How long starting or stopping the guest browser may take (Direct VPS display wait is 5 s).
+const BROWSER_ANSWER_TIMEOUT: Duration = Duration::from_secs(15);
 /// The longest a VMM spends on the projects' last sync before powering off.
 const LAST_SYNC: Duration = Duration::from_secs(60);
 /// The longest a project's sync takes to answer the person (a cycle may run first).
@@ -40,12 +42,7 @@ pub fn connect(run_dir: &Path) -> Result<Option<UnixStream>> {
     }
 }
 
-/// The VMM's answer to `req`; `None` when no VMM is listening (the machine is
-/// stopped or its process died).
-fn ask(run_dir: &Path, req: &ControlRequest) -> Result<Option<ControlResponse>> {
-    let Some(stream) = connect(run_dir)? else {
-        return Ok(None);
-    };
+fn read_timeout(req: &ControlRequest) -> Duration {
     let wait = match req {
         ControlRequest::WaitSettled { timeout_ms } => Duration::from_millis(*timeout_ms),
         // A stop first syncs the projects once more.
@@ -65,12 +62,12 @@ fn ask(run_dir: &Path, req: &ControlRequest) -> Result<Option<ControlResponse>> 
         ControlRequest::Files { .. } => FILES_WAIT,
         ControlRequest::Accounts { .. } => ACCOUNTS_WAIT,
         ControlRequest::Signal { .. } => SIGNAL_WAIT,
+        ControlRequest::Browser { .. } => return BROWSER_ANSWER_TIMEOUT,
         ControlRequest::Status
         | ControlRequest::ExitPin { .. }
         | ControlRequest::Projects { .. }
         | ControlRequest::HostBuildMode { .. }
         | ControlRequest::ProjectReport { .. }
-        | ControlRequest::Browser { .. }
         | ControlRequest::SessionSecrets { .. }
         | ControlRequest::Idle { .. }
         | ControlRequest::TouchActivity { .. }
@@ -84,11 +81,25 @@ fn ask(run_dir: &Path, req: &ControlRequest) -> Result<Option<ControlResponse>> 
         | ControlRequest::PortOpen { .. }
         | ControlRequest::PortClose { .. }
         | ControlRequest::PinnedPorts { .. }
+        | ControlRequest::ComputerTools { .. }
+        | ControlRequest::ToolGrant { .. }
+        | ControlRequest::ToolAsks
+        | ControlRequest::AnswerToolAsk { .. }
+        | ControlRequest::DrainToolRuns
         // A watch is its own connection (`processes`), never asked here.
         | ControlRequest::WatchProcesses { .. } => Duration::ZERO,
     };
+    wait + ANSWER_TIMEOUT
+}
+
+/// The VMM's answer to `req`; `None` when no VMM is listening (the machine is
+/// stopped or its process died).
+fn ask(run_dir: &Path, req: &ControlRequest) -> Result<Option<ControlResponse>> {
+    let Some(stream) = connect(run_dir)? else {
+        return Ok(None);
+    };
     stream.set_write_timeout(Some(ANSWER_TIMEOUT))?;
-    stream.set_read_timeout(Some(wait + ANSWER_TIMEOUT))?;
+    stream.set_read_timeout(Some(read_timeout(req)))?;
     let mut writer = stream.try_clone()?;
     send(&mut writer, req)?;
     match recv::<ControlResponse>(&mut BufReader::new(stream)) {
@@ -283,5 +294,51 @@ pub fn port_open(run_dir: &Path, guest_port: u16) -> Result<Option<u16>> {
         Some(ControlResponse::PortOpened { host_port, .. }) => Ok(Some(host_port)),
         Some(other) => Err(format!("the VMM answered {other:?} to a port open request").into()),
         None => Ok(None),
+    }
+}
+
+/// Sends a control request that expects [`ControlResponse::Ok`]; `None` when no VMM answers.
+pub fn ok(run_dir: &Path, req: &ControlRequest) -> Result<Option<()>> {
+    match ask(run_dir, req)? {
+        Some(ControlResponse::Ok) => Ok(Some(())),
+        Some(other) => Err(format!("the VMM answered {other:?} to a control request").into()),
+        None => Ok(None),
+    }
+}
+
+/// Open computer-tool permission asks waiting in VMM memory; empty when no VMM answers.
+pub fn tool_asks(run_dir: &Path) -> Result<Vec<ToolAsk>> {
+    match ask(run_dir, &ControlRequest::ToolAsks)? {
+        Some(ControlResponse::ToolAsks { asks }) => Ok(asks),
+        Some(other) => Err(format!("the VMM answered {other:?} to a tool asks request").into()),
+        None => Ok(Vec::new()),
+    }
+}
+
+/// Drains completed or denied computer-tool run records from VMM memory; empty when no VMM answers.
+pub fn drain_tool_runs(run_dir: &Path) -> Result<Vec<ToolRun>> {
+    match ask(run_dir, &ControlRequest::DrainToolRuns)? {
+        Some(ControlResponse::ToolRuns { runs }) => Ok(runs),
+        Some(other) => Err(format!("the VMM answered {other:?} to a tool runs request").into()),
+        None => Ok(Vec::new()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use anclav_guest_protocol::BrowserCommand;
+
+    use super::*;
+
+    #[test]
+    fn browser_control_uses_dedicated_answer_timeout() {
+        assert_eq!(
+            read_timeout(&ControlRequest::Browser {
+                command: BrowserCommand::Close,
+            }),
+            Duration::from_secs(15)
+        );
+        assert_eq!(read_timeout(&ControlRequest::Status), Duration::from_secs(5));
+        assert_eq!(read_timeout(&ControlRequest::BrowserTabs), Duration::from_secs(5));
     }
 }

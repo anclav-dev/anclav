@@ -12,5 +12,6 @@ export const jaBrowserBlock: Record<string, string> = {
   'active\u0004tab': '表示中',
   'asleep\u0004tab': 'スリープ',
   'Loading tabs': 'タブを読み込み中',
+  '{n} tab|{n} tabs': '{n} 個のタブ',
   '{n} more tab|{n} more tabs': 'ほか {n} 個のタブ',
 }

@@ -131,6 +131,13 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> RemoteMachin
         {
             return None;
         }
+        if self.serves_old_bridge_run(id)
+            || (profile.as_ref().is_some_and(|p| p.host_build_mode.is_enabled())
+                && !self.has_active_bridge(id)
+                && self.could_serve_bridge(id))
+        {
+            return None;
+        }
         let required: &[&str] = if is_direct { &DIRECT_FORWARDED } else { &FORWARDED };
         if !required.iter().all(|s| dir.join(s).exists()) {
             return None;
@@ -221,7 +228,23 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> HarnessAccou
     for RemoteMachines<P, S, K>
 {
     fn accounts(&self, id: &ProfileId, ask: AccountAsk) -> std::result::Result<AccountAnswer, AdapterError> {
-        self.machine(id).accounts(ask)
+        let is_read = matches!(ask, AccountAsk::Read { .. });
+        let is_direct = self
+            .profiles
+            .load(id)
+            .ok()
+            .flatten()
+            .is_some_and(|p| p.is_direct_host());
+        match self.machine(id).accounts(ask) {
+            Ok(answer) => Ok(answer),
+            Err(e) if is_read && is_direct && e.to_string().contains("not available in Direct VPS mode") => {
+                Ok(AccountAnswer::Accounts {
+                    accounts: Vec::new(),
+                    unreadable: Vec::new(),
+                })
+            }
+            Err(e) => Err(e),
+        }
     }
 }
 

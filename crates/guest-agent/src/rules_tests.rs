@@ -23,7 +23,7 @@ fn links_an_earlier_image_left_go_and_todays_and_the_persons_stay() {
     );
     assert!(stale("/usr/local/bin/old", "/usr/sbin/guest-agent"));
     assert!(stale("/usr/local/bin/old", "/run/guest-agent/system/guest-agent"));
-    for ours in OPENERS.into_iter().chain([HOST_BUILD_CLI]) {
+    for ours in OPENERS.into_iter().chain([HOST_BUILD_CLI, TOOLS_MCP_CLI]) {
         assert!(!stale(ours, "/run/guest-agent/system/guest-agent"), "{ours}");
     }
     assert!(!stale("/usr/local/bin/node", "/opt/node/bin/node"));

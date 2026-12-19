@@ -1,5 +1,5 @@
 /* Add / edit dialog for one encrypted Profile Vault entry (`VaultSection.tsx`). */
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ShuffleIcon } from 'lucide-react'
 
 import { api, errorMessage, type VaultEntryRevealed, type VaultEntrySummary } from '~/shared/api'
@@ -108,13 +108,7 @@ function VaultEntryFields({
   )
 }
 
-export function VaultEntryDialog({
-  open,
-  profileId,
-  editing,
-  onOpenChange,
-  onSaved,
-}: {
+export function VaultEntryDialog({ open, profileId, editing, onOpenChange, onSaved }: {
   open: boolean
   profileId: string
   editing: VaultEntryRevealed | null
@@ -129,24 +123,26 @@ export function VaultEntryDialog({
   const [notes, setNotes] = useState('')
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
+  const mountedRef = useRef(true)
+  const sessionSeqRef = useRef(0)
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => { mountedRef.current = false; sessionSeqRef.current += 1 }
+  }, [])
+
+  const editId = editing?.id ?? null
+  useEffect(() => { sessionSeqRef.current += 1 }, [open, profileId, editId])
 
   const [wasOpen, setWasOpen] = useState(open)
   if (open !== wasOpen) {
     setWasOpen(open)
     if (open) {
-      setLabel(editing?.label ?? '')
-      setUsername(editing?.username ?? '')
-      setUrl(editing?.url ?? '')
-      setSecret(editing?.secret ?? '')
-      setTotpSecret(editing?.totpSecret ?? '')
-      setNotes(editing?.notes ?? '')
-      setError('')
-      setSaving(false)
+      setLabel(editing?.label ?? ''); setUsername(editing?.username ?? ''); setUrl(editing?.url ?? '')
+      setSecret(editing?.secret ?? ''); setTotpSecret(editing?.totpSecret ?? ''); setNotes(editing?.notes ?? '')
+      setError(''); setSaving(false)
     } else {
-      setSecret('')
-      setTotpSecret('')
-      setNotes('')
-      setError('')
+      setSecret(''); setTotpSecret(''); setNotes(''); setError('')
     }
   }
 
@@ -156,6 +152,10 @@ export function VaultEntryDialog({
       setError(t('Give this vault entry a label.'))
       return
     }
+    const targetProfileId = profileId
+    const targetEditId = editing?.id ?? null
+    const seq = sessionSeqRef.current
+    const isCurrent = () => mountedRef.current && sessionSeqRef.current === seq
     setSaving(true)
     setError('')
     const input = {
@@ -167,20 +167,22 @@ export function VaultEntryDialog({
       notes: notes.trim() ? notes : null,
     }
     try {
-      const saved = editing
-        ? await api.updateVaultEntry(profileId, editing.id, input)
-        : await api.addVaultEntry(profileId, input)
+      const saved = targetEditId
+        ? await api.updateVaultEntry(targetProfileId, targetEditId, input)
+        : await api.addVaultEntry(targetProfileId, input)
+      if (!isCurrent()) return
+      setSaving(false)
       onSaved(saved)
       onOpenChange(false)
     } catch (e: unknown) {
-      setError(errorMessage(e))
+      if (isCurrent()) setError(errorMessage(e))
     } finally {
-      setSaving(false)
+      if (isCurrent()) setSaving(false)
     }
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={next => { if (!next && saving) return; onOpenChange(next) }}>
       <DialogPopup className="max-w-dialog-md">
         <DialogHeader>
           <DialogTitle>{editing ? t('Edit vault entry') : t('Add vault entry')}</DialogTitle>
@@ -197,7 +199,7 @@ export function VaultEntryDialog({
           />
         </DialogPanel>
         <DialogFooter>
-          <DialogClose render={<Button variant="ghost" />}>{t('Cancel')}</DialogClose>
+          <DialogClose disabled={saving} render={<Button variant="ghost" />}>{t('Cancel')}</DialogClose>
           <Button disabled={saving} onClick={() => { void submit() }}>
             {saving ? <Spinner /> : null}
             {t('Save')}

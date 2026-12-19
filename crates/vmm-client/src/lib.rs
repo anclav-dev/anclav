@@ -6,6 +6,8 @@
 
 pub mod agent_browser;
 pub mod control;
+#[cfg(feature = "fuzzing")]
+pub mod fuzzing;
 pub mod machine;
 pub mod rfb;
 pub mod rfb_image;

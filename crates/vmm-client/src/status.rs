@@ -54,6 +54,8 @@ pub fn running(s: VmStatus, dir: &Path) -> RuntimeStatus {
         install: s.install,
         ports: s.ports,
         idle: s.idle,
+        tool_asks_seq: s.tool_asks_seq,
+        tool_runs_seq: s.tool_runs_seq,
     }
 }
 
@@ -110,6 +112,8 @@ pub fn setting_up(dir: &Path) -> RuntimeStatus {
         reach: MachineReach::Local,
         ports: vec![],
         idle: None,
+        tool_asks_seq: 0,
+        tool_runs_seq: 0,
     }
 }
 

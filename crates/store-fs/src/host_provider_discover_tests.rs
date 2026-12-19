@@ -69,6 +69,7 @@ fn discovers_opencode_and_claude_configs_with_redacted_previews() {
         .iter()
         .find(|i| i.preview.id == "opencode:my-deepseek")
         .unwrap();
+    assert_eq!(oc.preview.harness, "opencode");
     assert_eq!(oc.preview.label, "DeepSeek Gateway");
     assert_eq!(
         oc.preview.base_url.as_deref(),
@@ -92,6 +93,7 @@ fn discovers_opencode_and_claude_configs_with_redacted_previews() {
     assert!(ol.api_key.is_none());
 
     let cl = found.iter().find(|i| i.preview.id == "claude:settings").unwrap();
+    assert_eq!(cl.preview.harness, "claude-code");
     assert_eq!(cl.preview.kind, Some(EndpointKind::Anthropic));
     assert!(cl.preview.has_api_key);
     assert!(cl.preview.hints.contains(&"Bedrock".to_owned()));
@@ -137,11 +139,13 @@ model = "kimi-k2"
     assert_no_secrets_leaked(&found, &["sk-codex-secret-7777", "sk-kimi-secret-6666"]);
 
     let cx = found.iter().find(|i| i.preview.id == "codex:litellm").unwrap();
+    assert_eq!(cx.preview.harness, "codex");
     assert_eq!(cx.preview.label, "LiteLLM Proxy");
     assert_eq!(cx.preview.models, vec!["o4-mini"]);
     assert!(cx.preview.has_api_key);
 
     let km = found.iter().find(|i| i.preview.id == "kimi:moonshot-gw").unwrap();
+    assert_eq!(km.preview.harness, "kimi");
     assert_eq!(
         km.preview.base_url.as_deref(),
         Some("https://kimi-gw.example.com/v1")
@@ -311,6 +315,7 @@ fn discovers_opencode_api_alias_key_only_claude_plain_key_codex_auth_and_env_ove
         opencode_config_dir: Some(oc_dir),
         xdg_config_home: Some(xdg_cfg),
         xdg_data_home: Some(xdg_data),
+        ..HostDiscoverEnv::default()
     };
     let found = discover_host_provider_configs_with_env(home, &env);
     assert_no_secrets_leaked(
@@ -357,4 +362,33 @@ fn discovers_opencode_api_alias_key_only_claude_plain_key_codex_auth_and_env_ove
     let codex = found.iter().find(|i| i.preview.id == "codex:openai").unwrap();
     assert_eq!(codex.provider, Some(Provider::OpenAi));
     assert_eq!(codex.preview.destination, HostConfigDestination::ProviderKey);
+}
+
+#[test]
+fn merges_opencode_own_model_with_cred_and_keeps_bedrock_token() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    write_fixture(
+        &home.join(".config/opencode/opencode.json"),
+        r#"{"provider":{"my-gw":{"options":{"baseURL":"https://gw.example.com/v1"}}}}"#,
+    );
+    write_fixture(
+        &home.join(".local/share/opencode/auth.json"),
+        r#"{"my-gw":{"type":"api","key":"sk-merged-key-123456"}}"#,
+    );
+    write_fixture(
+        &home.join(".claude/settings.json"),
+        r#"{"env":{"CLAUDE_CODE_USE_BEDROCK":"1","AWS_REGION":"us-east-1","ANTHROPIC_AUTH_TOKEN":"sk-bedrock-tok-9999"}}"#,
+    );
+    let found = discover_host_provider_configs(home);
+    assert_eq!(found.len(), 2, "{found:?}");
+    let gw = found.iter().find(|i| i.preview.id == "opencode:my-gw").unwrap();
+    assert!(gw.preview.has_api_key);
+    assert_eq!(gw.api_key.as_ref().unwrap().expose(), "sk-merged-key-123456");
+    let cl = found.iter().find(|i| i.preview.id == "claude:settings").unwrap();
+    assert!(
+        cl.secret_vars
+            .iter()
+            .any(|(k, v)| k.as_str() == "ANTHROPIC_AUTH_TOKEN" && v.expose() == "sk-bedrock-tok-9999")
+    );
 }

@@ -26,6 +26,31 @@ fn the_table_reads_as_ps_prints_it() {
 }
 
 #[test]
+fn lstart_parses_and_orders_chronologically() {
+    let epoch = StartTime::parse("Thu Jan  1 00:00:00 1970").unwrap();
+    assert_eq!(epoch.as_unix_secs(), 0);
+    let leap = StartTime::parse("Tue Feb 29 00:00:00 2000").unwrap();
+    let after_leap = StartTime::parse("Wed Mar  1 00:00:00 2000").unwrap();
+    assert_eq!(leap.add_secs(86_400), after_leap);
+
+    let earlier = StartTime::parse("Fri Jan  5 09:05:03 2026").unwrap();
+    let later = StartTime::parse("Wed Dec 17 10:00:00 2026").unwrap();
+    let same = StartTime::parse("Fri Jan 5 09:05:03 2026").unwrap();
+    assert_eq!(earlier, same);
+    assert!(earlier < later);
+    for bad in [
+        "",
+        "12345",
+        "Wed Foo 17 10:00:00 2026",
+        "Wed Dec 32 10:00:00 2026",
+        "Wed Dec 17 25:00:00 2026",
+        "Wed Dec 17 10:00:00 2026 extra",
+    ] {
+        assert!(StartTime::parse(bad).is_none(), "{bad:?} should not parse");
+    }
+}
+
+#[test]
 fn descendants_are_followed_through_new_groups_and_unrelated_processes_are_not() {
     let mut run = Descendants::of(100);
     // 101: in the group; 102: its child in a group of its own; 103: 102's child;

@@ -49,7 +49,7 @@ export const SETTINGS_GROUPS: SettingsNavGroup[] = [
   {
     heading: t('Workspace'),
     items: [
-      { id: 'general', label: t('General'), words: t('language english russian menu bar version build about updates diagnostics') },
+      { id: 'general', label: t('General'), words: t('language english russian menu bar version build about updates diagnostics telemetry usage') },
       { id: 'appearance', label: t('Appearance'), words: t('appearance colours palette background surface sidebar panels foreground accent theme code syntax font typography motion contrast popups') },
       { id: 'terminal', label: t('Terminal'), words: t('terminal shell font size line cursor scrollback copy paste option meta bell window greeting welcome logo') },
       { id: 'keyboard', label: t('Keyboard'), words: t('shortcuts keys hotkeys sidebar settings new profile panic lock') },

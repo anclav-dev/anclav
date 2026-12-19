@@ -4,7 +4,7 @@
    more» (hidden characters shown by their codes); or an image from memory.
    Anything else says what it is and offers the download. Everything in it is
    data: colours and the Markdown page are built as text, an SVG is text. */
-import { Suspense, lazy, useMemo, useState } from 'react'
+import { Suspense, lazy, useEffect, useMemo, useState } from 'react'
 import { CopyIcon, WrapTextIcon } from 'lucide-react'
 
 import { api, type FilePreview as Preview } from '~/shared/api'
@@ -85,7 +85,7 @@ function FilePreview({ profileId, path, onDownload }: {
   if (p.kind === 'text') return <TextView key={path} profileId={profileId} path={path} first={p} />
   if (p.kind === 'image' && IMAGE_TYPES.has(p.mime)) {
     return (
-      <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto p-4">
+      <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto p-4 animate-fade-in motion-reduce:animate-none">
         <img src={`data:${p.mime};base64,${p.data}`} alt="" className="max-h-full max-w-full object-contain" />
       </div>
     )
@@ -102,8 +102,20 @@ function FilePreview({ profileId, path, onDownload }: {
   )
 }
 
+const PREVIEW_SKELETON_DELAY_MS = 120
+
 function Loading({ withHeader = true }: { withHeader?: boolean }) {
-  return <CodeLinesSkeleton withHeader={withHeader} lines={withHeader ? 8 : 6} label={t('Loading the file')} />
+  const [shown, setShown] = useState(false)
+  useEffect(() => {
+    const timer = setTimeout(() => setShown(true), PREVIEW_SKELETON_DELAY_MS)
+    return () => clearTimeout(timer)
+  }, [])
+  if (!shown) return <div className="min-h-0 flex-1" />
+  return (
+    <div className="flex min-h-0 flex-1 flex-col animate-fade-in motion-reduce:animate-none">
+      <CodeLinesSkeleton withHeader={withHeader} lines={withHeader ? 8 : 6} label={t('Loading the file')} />
+    </div>
+  )
 }
 
 function TextView({ profileId, path, first }: {
@@ -144,7 +156,7 @@ function TextView({ profileId, path, first }: {
     )
   }
   return (
-    <>
+    <div className="flex min-h-0 flex-1 flex-col animate-fade-in motion-reduce:animate-none">
       <TextHead path={path} name={name} size={first.size} language={language} onCopy={copy}
         page={canPage || canDiff ? page : null} pageLabel={canDiff ? t('Diff') : t('View')} onPage={setPage}
         wrap={asPage || asDiff ? null : wrap} onWrap={setWrap} />
@@ -160,7 +172,7 @@ function TextView({ profileId, path, first }: {
           </div>
         ) : null}
       </div>
-    </>
+    </div>
   )
 }
 

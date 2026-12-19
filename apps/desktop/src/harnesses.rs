@@ -192,6 +192,7 @@ pub async fn change_harness(
                     EventKind::HarnessInstalled
                 };
                 crate::events::harness(app, core, &profile.id, kind, h.title(), Some(done.version));
+                crate::telemetry::note_milestone(core, "first_browser_or_agent");
                 shared.harness_updates.clear(&id, h);
             }
             "remove" => {

@@ -70,12 +70,19 @@ pub(crate) const SYSTEM_LIBRARY_SUBPATHS: &[&str] = &[
     "/System/iOSSupport",
 ];
 
-/// Denied at highest precedence: what the person installed themselves (`/usr/local`, `/opt`:
-/// Homebrew, `MacPorts`, other software), the Mac's SSH host keys (`/private/etc/ssh`), and
-/// the volumes mounted under `/System/Volumes` (real paths, not the firmlinked data folders):
-/// a file named by the hardware UUID (`xarts`), the volume-group UUIDs (`Preboot`,
-/// `iSCPreboot`), pre-login logs naming the exact build, factory data (`Hardware`), the data
-/// volume's top level. Toolchains need none of it: the shared library cache is mapped by the
+/// User-installed software roots denied by default (after `/usr` is allowed and
+/// before any explicit `extra_readonly_roots` carve-outs), so unenabled Homebrew
+/// or `/usr/local` software stays invisible while explicitly enabled tool roots
+/// inside them (e.g. `/opt/homebrew/Cellar/...`) remain usable in Safe mode.
+pub(crate) const USER_INSTALLED_DENIED_SUBPATHS: &[&str] = &["/opt", "/usr/local"];
+
+/// Denied at highest precedence: sensitive service configs and data under
+/// Homebrew and `/usr/local` (`var`, `etc`), the Mac's SSH host keys
+/// (`/private/etc/ssh`), and the volumes mounted under `/System/Volumes` (real
+/// paths, not the firmlinked data folders): a file named by the hardware UUID
+/// (`xarts`), the volume-group UUIDs (`Preboot`, `iSCPreboot`), pre-login logs
+/// naming the exact build, factory data (`Hardware`), the data volume's top
+/// level. Toolchains need none of it: the shared library cache is mapped by the
 /// kernel at start (checked with clang, rustc, cargo, make, python3).
 ///
 /// Also denied: every data-volume folder firmlinked into the system volume
@@ -84,8 +91,10 @@ pub(crate) const SYSTEM_LIBRARY_SUBPATHS: &[&str] = &[
 /// their downloaded language assets, installed printer drivers. And the kernels (their exact
 /// build) and Apple's install receipts (when each part was installed).
 pub(crate) const SYSTEM_DENIED_SUBPATHS: &[&str] = &[
-    "/opt",
-    "/usr/local",
+    "/opt/homebrew/var",
+    "/opt/homebrew/etc",
+    "/usr/local/var",
+    "/usr/local/etc",
     "/private/etc/ssh",
     "/System/Volumes",
     "/System/Library/Caches",
@@ -173,7 +182,12 @@ pub(crate) const SENSITIVE_HOME_SUBPATHS: &[&str] = &[
     ".git-credentials",
     ".cargo/credentials",
     ".cargo/credentials.toml",
+    ".rustup/settings.toml",
     "Library/Keychains",
+    "Library/Developer/Xcode/DerivedData",
+    "Library/Developer/Xcode/UserData/Provisioning Profiles",
+    "Library/Developer/CoreSimulator/Devices",
+    "Library/MobileDevice/Provisioning Profiles",
     "Documents",
     "Desktop",
     "Downloads",

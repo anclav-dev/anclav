@@ -1,5 +1,6 @@
-//! Strictly opt-in discovery and import of local host provider/endpoint
-//! configurations (`OpenCode`, Claude, Codex, Kimi) into ONE chosen profile.
+//! Strictly opt-in discovery and 1-click import of local host provider/endpoint
+//! configurations (`OpenCode`, Claude Code, Codex, Kimi, Copilot, Cursor,
+//! Antigravity) into ONE chosen profile.
 //!
 //! Raw API keys never cross IPC: `discover_host_provider_configs` returns only
 //! redacted previews, and `import_host_provider_configs` re-reads selected
@@ -55,14 +56,29 @@ pub struct ImportHostConfigsResult {
     pub skipped: usize,
 }
 
+fn filter_host_config_rows(
+    found: Vec<DiscoveredHostConfig>,
+    harness: Option<&str>,
+) -> Vec<DiscoveredHostConfigRow> {
+    found
+        .into_iter()
+        .filter(|c| c.matches_harness(harness))
+        .map(DiscoveredHostConfigRow::from)
+        .collect()
+}
+
 /// Scans this computer read-only when the user explicitly clicks
 /// «Import from this computer…», returning strictly redacted previews.
+/// When `harness` is `Some(id)`, restricts results to that canonical harness id.
 #[tauri::command]
-pub async fn discover_host_provider_configs(app: AppHandle) -> CommandResult<Vec<DiscoveredHostConfigRow>> {
+pub async fn discover_host_provider_configs(
+    app: AppHandle,
+    harness: Option<String>,
+) -> CommandResult<Vec<DiscoveredHostConfigRow>> {
     off_main::run(app, move |_, _| {
         let discoverer = FsHostProviderDiscoverer::for_current_user();
         let found = preview_host_configs(&discoverer)?;
-        Ok(found.into_iter().map(DiscoveredHostConfigRow::from).collect())
+        Ok(filter_host_config_rows(found, harness.as_deref()))
     })
     .await
 }
@@ -93,4 +109,61 @@ pub async fn import_host_provider_configs(
         })
     })
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use anclav_app::HostConfigDestination;
+
+    use super::*;
+
+    fn sample(id: &str, harness: &str) -> DiscoveredHostConfig {
+        DiscoveredHostConfig {
+            id: id.to_owned(),
+            source: harness.to_owned(),
+            harness: harness.to_owned(),
+            label: "Sample".to_owned(),
+            destination: HostConfigDestination::ProviderKey,
+            kind: None,
+            base_url: None,
+            models: vec!["m1".to_owned()],
+            has_api_key: true,
+            hints: vec!["HINT".to_owned()],
+        }
+    }
+
+    #[test]
+    fn filters_rows_by_optional_harness_and_serializes_expected_json_fields() {
+        let all = vec![
+            sample("opencode:a", "opencode"),
+            sample("cursor:api-key", "cursor"),
+            sample("copilot:github", "copilot"),
+        ];
+        assert_eq!(filter_host_config_rows(all.clone(), None).len(), 3);
+        assert_eq!(filter_host_config_rows(all.clone(), Some("  ")).len(), 3);
+
+        let only_cursor = filter_host_config_rows(all, Some("cursor"));
+        assert_eq!(only_cursor.len(), 1);
+        assert_eq!(only_cursor[0].harness, "cursor");
+
+        let json = serde_json::to_value(&only_cursor[0]).unwrap();
+        let obj = json.as_object().unwrap();
+        for key in [
+            "id",
+            "source",
+            "harness",
+            "label",
+            "destination",
+            "kind",
+            "baseUrl",
+            "models",
+            "hasApiKey",
+            "hints",
+        ] {
+            assert!(obj.contains_key(key), "missing JSON key {key}");
+        }
+        assert_eq!(obj.len(), 10);
+        assert_eq!(obj["harness"], "cursor");
+        assert_eq!(obj["hasApiKey"], true);
+    }
 }

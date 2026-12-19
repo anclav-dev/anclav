@@ -352,6 +352,7 @@ mod tests {
         resp.extend_from_slice(&[0xC0, 0x0C, 0, 5, 0, 1, 0, 0, 0, 60, 0, 2, 0xC0, 0x0C]);
         // Answer 2: A record 203.0.113.42
         resp.extend_from_slice(&[0xC0, 0x0C, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 203, 0, 113, 42]);
+        crate::fixtures_out::save("dns-response.bin", &resp);
         assert_eq!(
             parse_a_response(&resp, 0x1234, "proxy.example.com"),
             Some(Ipv4Addr::new(203, 0, 113, 42))

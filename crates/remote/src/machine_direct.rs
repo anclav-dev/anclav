@@ -33,6 +33,8 @@ struct DirectStartPayload<'a> {
     environment: &'a [EnvVar],
     endpoints: &'a [Endpoint],
     pinned_ports: &'a [u16],
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    computer_tools: Vec<String>,
 }
 
 impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> RemoteMachines<P, S, K> {
@@ -70,6 +72,7 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> RemoteMachin
         private_dir(&dir)?;
         // A proxy this process kept of the machine's last run serves nothing
         // now; another process's lets go at its next read. This run is new.
+        self.stop_bridge(Some(server), id);
         self.stop_vault_proxy(id);
         let lease = self.new_vault_lease(id)?;
         let proxy = VaultProxyHandle::on_server(
@@ -78,6 +81,11 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> RemoteMachin
             self.dial_from(server),
         )?;
         let ssh_public_key = plan.guest.authorized_keys.first().map_or("", String::as_str);
+        let computer_tools = plan
+            .host_build
+            .as_ref()
+            .map(|hb| hb.enabled_tools.iter().map(|t| t.name.clone()).collect())
+            .unwrap_or_default();
         let payload = serde_json::to_vec(&DirectStartPayload {
             profile_id: id.as_str(),
             proxy_token: proxy.token(),
@@ -86,6 +94,7 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> RemoteMachin
             environment: &plan.guest.environment,
             endpoints: &plan.guest.endpoints,
             pinned_ports: &plan.pinned_ports,
+            computer_tools,
         })?;
 
         let mut started_unit = false;
@@ -96,6 +105,13 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> RemoteMachin
             started_unit = true;
             self.keep_vault_proxy(server, id, Served::new(proxy, lease));
             self.forward_direct_attaching(server, id, &started.run)?;
+            let session_vars = crate::direct_vault::direct_session_vars(&plan.guest.secrets, None);
+            if !session_vars.is_empty() {
+                let _ = self.machine(id).set_session_secrets(&session_vars)?;
+            }
+            if let Some(ref hb) = plan.host_build {
+                self.attach_bridge_on_start(server, id, &started.run, hb)?;
+            }
             let mut starting = status::setting_up(&dir);
             if let RuntimeStatus::Running { reach, .. } = &mut starting {
                 *reach = MachineReach::Connected;
@@ -107,6 +123,7 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> RemoteMachin
 
         if launched.is_err() {
             self.sync.stop_all(id);
+            self.stop_bridge(Some(server), id);
             self.stop_vault_proxy(id);
             if started_unit {
                 let _ = self.helper(server, id, &MachineCommand::Stop, &[]);

@@ -1,6 +1,8 @@
 /* Shared samples for the «Computer bridge» tests
-   (`host-build.test.ts`, `host-build-status.test.ts`). */
-import type { HostBuildLast, HostBuildProject, HostBuildStatus, ProfileDetail } from '../src/shared/api.ts'
+   (`host-build.test.ts`, `host-build-status.test.ts`, `computer-tools.test.ts`). */
+import type {
+  ComputerToolsStatus, HostBuildLast, HostBuildProject, HostBuildStatus, ProfileDetail,
+} from '../src/shared/api.ts'
 
 export const DIGEST_A = '1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef'
 export const DIGEST_B = 'fedcba0987654321fedcba0987654321fedcba0987654321fedcba0987654321'
@@ -15,6 +17,29 @@ export function sampleStatus(
 
 export function sampleLast(result: HostBuildLast['result'], project = 'app', agoS = 300): HostBuildLast {
   return { project, finishedAt: Math.floor(Date.now() / 1000) - agoS, result }
+}
+
+export function sampleTools(overrides: Partial<ComputerToolsStatus> = {}): ComputerToolsStatus {
+  return {
+    cage: 'seatbelt',
+    scannedAt: 1_700_000_000,
+    sets: [
+      {
+        id: 'apple',
+        tools: [
+          { id: 'apple/xcodebuild', name: 'xcodebuild', kind: 'program', version: '16.2', path: '/usr/bin/xcodebuild', enabled: true, grant: 'always' },
+          { id: 'apple/macOS SDK', name: 'macOS SDK', kind: 'sdk', version: '15.2', path: '/sdk/MacOSX.sdk', enabled: false, grant: 'ask' },
+        ],
+      },
+      {
+        id: 'blender',
+        tools: [
+          { id: 'blender/Blender', name: 'Blender', kind: 'program', version: '4.3.2', path: '/Applications/Blender.app', enabled: false, grant: 'ask' },
+        ],
+      },
+    ],
+    ...overrides,
+  }
 }
 
 export function sampleProfile(overrides: Partial<ProfileDetail> = {}): ProfileDetail {

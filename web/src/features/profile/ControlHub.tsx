@@ -53,7 +53,7 @@ export function ControlHub({
       inert={hiddenFromAssistive || undefined}
       className="min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-gutter:stable]"
     >
-      <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-8 py-6 narrow:px-4">
+      <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-8 py-6 narrow:px-4 animate-fade-in motion-reduce:animate-none">
         <ProfileHeader
           alertsOnly
           profile={profile}
@@ -72,6 +72,7 @@ export function ControlHub({
           <ControlHubBrowserSection
             profile={profile}
             running={running}
+            onChange={onChange}
             onOpen={onOpen}
             onStart={machine.act}
             onRestart={onRestart}

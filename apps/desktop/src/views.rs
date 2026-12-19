@@ -3,27 +3,32 @@
 //! Secrets never get here: an exit shows its endpoint and user, never a password
 //! or a key.
 
-use anclav_app::{MachinePhase, MachineReach, ProxyStore, RuntimeStatus};
+use anclav_app::{MachinePhase, MachineReach, RuntimeStatus};
 use anclav_domain::{
     Components, ExitPin, HostBuildMode, InstallProgress, PinMismatch, Profile, ProfileColor, ProfileIcon,
-    ProfileId, ProxyKind, ProxyNames, PublicExit, SavedProxy, ServerMode,
+    ProfileId, SavedProxy, ServerMode,
 };
 use serde::Serialize;
 
 #[path = "check_views.rs"]
 mod check_views;
+#[path = "exit_views.rs"]
+mod exit_views;
 #[path = "idle_views.rs"]
 mod idle_views;
+#[path = "profile_server_view.rs"]
+mod server_info;
 pub use crate::browser::{BrowserCap, BrowserView};
 pub use crate::device_views::{
     CpuModelOption, DeviceChoices, DeviceView, Hardware, ResourcesView, SizesView, cpu_models, device,
     device_choices, hardware,
 };
 use crate::error::{Code, CommandError};
-pub use crate::ssh_exit::SshExitView;
 pub use check_views::{CheckView, FindingView, check, finding};
+pub use exit_views::{ExitView, exit, exit_for, exit_kind, exit_kind_for, exit_kind_with};
 pub(crate) use idle_views::{AutoStop, auto_stop_from_events};
 pub use idle_views::{IdleStatusView, StopReason};
+pub use server_info::ServerProfileInfo;
 
 /// Where a profile's machine is in its life.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -71,38 +76,6 @@ pub fn failure(status: &RuntimeStatus) -> Option<CommandError> {
 
 pub fn profile_id(id: &str) -> Result<ProfileId, CommandError> {
     ProfileId::try_from(id).map_err(|_| CommandError::new(Code::ProfileNotFound))
-}
-
-pub fn exit_kind(exit: &PublicExit) -> &'static str {
-    match exit {
-        PublicExit::None => "none",
-        PublicExit::System => "system",
-        PublicExit::Http(_) => "http",
-        PublicExit::Socks5(_) | PublicExit::Saved { .. } => "socks5",
-        PublicExit::WireGuard(_) => "wireguard",
-        PublicExit::Tor(_) => "tor",
-        PublicExit::Ssh(_) => "ssh",
-    }
-}
-
-pub fn exit_kind_for(exit: &PublicExit, saved: Option<&SavedProxy>) -> &'static str {
-    if let PublicExit::Saved { .. } = exit
-        && let Some(saved) = saved
-    {
-        return match saved.kind {
-            ProxyKind::Http => "http",
-            ProxyKind::Socks5 => "socks5",
-        };
-    }
-    exit_kind(exit)
-}
-
-pub fn exit_kind_with(exit: &PublicExit, proxies: &impl ProxyStore) -> &'static str {
-    let saved = match exit {
-        PublicExit::Saved { id } => proxies.load(id).ok().flatten(),
-        _ => None,
-    };
-    exit_kind_for(exit, saved.as_ref())
 }
 
 #[expect(clippy::struct_excessive_bools, reason = "serialized profile summary flags")]
@@ -204,7 +177,7 @@ pub fn summary(profile: &Profile, status: &RuntimeStatus, doing: Option<Doing>) 
         exit_down: status.exit_down().map(str::to_owned),
         exit_hop: status.exit_hop().map(str::to_owned),
         pin_mismatch: status.pin_mismatch().cloned(),
-        browser: BrowserView::of(status),
+        browser: BrowserView::of(profile, status),
         browser_cap: BrowserCap::NotInstalled,
         install: match status {
             RuntimeStatus::Running { install, .. } => install.clone(),
@@ -265,96 +238,14 @@ pub fn summary_with(
     s
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ExitView {
-    pub kind: &'static str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub endpoint: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub user: Option<String>,
-    /// A password is saved (it is never sent here).
-    pub has_password: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub names: Option<&'static str>,
-    /// WireGuard: the address inside the tunnel.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub address: Option<String>,
-    /// Shared proxy library id when the profile references a saved proxy.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub saved_proxy_id: Option<String>,
-    /// Optional user-assigned name of the referenced saved proxy.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub saved_proxy_name: Option<String>,
-    /// Optional Tor bridge lines when `kind == "tor"`.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub bridges: Vec<String>,
-    /// Public SSH proxy exit metadata when `kind == "ssh"`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub ssh: Option<SshExitView>,
-}
-
-pub fn exit_for(e: &PublicExit, saved: Option<&SavedProxy>) -> ExitView {
-    if let PublicExit::Saved { id } = e
-        && let Some(saved) = saved
-    {
-        let mut view = exit(&saved.public_exit());
-        view.saved_proxy_id = Some(id.to_string());
-        view.saved_proxy_name.clone_from(&saved.name);
-        return view;
-    }
-    exit(e)
-}
-
-pub fn exit(e: &PublicExit) -> ExitView {
-    let kind = exit_kind(e);
-    match e {
-        PublicExit::None | PublicExit::System => ExitView {
-            kind,
-            ..ExitView::default()
-        },
-        PublicExit::Http(p) | PublicExit::Socks5(p) => ExitView {
-            kind,
-            endpoint: Some(if p.host.contains(':') {
-                format!("[{}]:{}", p.host, p.port)
-            } else {
-                format!("{}:{}", p.host, p.port)
-            }),
-            user: p.user.clone(),
-            // A proxy login is a user with a password, kept in the vault.
-            has_password: p.user.is_some(),
-            names: Some(match p.names {
-                ProxyNames::Proxy => "proxy",
-                ProxyNames::Host => "host",
-            }),
-            ..ExitView::default()
-        },
-        PublicExit::WireGuard(w) => ExitView {
-            kind,
-            endpoint: Some(w.endpoint.to_string()),
-            address: Some(format!("{}/{}", w.address.addr, w.address.prefix)),
-            ..ExitView::default()
-        },
-        PublicExit::Saved { id } => ExitView {
-            kind,
-            saved_proxy_id: Some(id.to_string()),
-            ..ExitView::default()
-        },
-        PublicExit::Tor(cfg) => ExitView {
-            kind,
-            bridges: cfg.bridges.clone(),
-            ..ExitView::default()
-        },
-        PublicExit::Ssh(s) => crate::ssh_exit::exit_view(s),
-    }
-}
-
 #[expect(clippy::struct_excessive_bools, reason = "serialized UI view fields")]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProfileDetail {
     #[serde(flatten)]
     pub summary: ProfileSummary,
+    #[serde(flatten)]
+    pub server_info: ServerProfileInfo,
     pub device: DeviceView,
     pub resources: ResourcesView,
     pub sizes: SizesView,

@@ -23,7 +23,7 @@ pub const APP_RELEASES_API_URL: &str = "https://api.github.com/repos/anclav-dev/
 /// Strict allowlist prefix for the clickable GitHub Release page URL.
 pub const APP_RELEASES_HTML_PREFIX: &str = "https://github.com/anclav-dev/anclav/releases/";
 
-const ALLOWED_API_HOSTS: [&str; 2] = ["api.github.com", "github.com"];
+const ALLOWED_API_HOSTS: [&str; 3] = ["anclav.sh", "api.github.com", "github.com"];
 const ALLOWED_HTML_PATH_PREFIX: &str = "/anclav-dev/anclav/releases/";
 const USER_AGENT: &str = "anclav";
 const ACCEPT_GITHUB_JSON: &str = "application/vnd.github+json";
@@ -141,21 +141,56 @@ pub fn validate_release_url(raw: &str) -> Result<String, AppUpdateError> {
     Ok(url.to_owned())
 }
 
-/// Checks GitHub Releases (`anclav-dev/anclav`) over HTTPS with a shared 5s
-/// deadline, host proxy resolution, and per-hop redirect host allowlisting,
-/// comparing the latest release against `current_version`.
+/// Passive metadata proxy URL for the current OS and architecture
+/// (`https://anclav.sh/updates/<os>/<arch>/app-update.json`).
+#[must_use]
+pub fn app_update_proxy_url() -> String {
+    format!(
+        "{}/app-update.json",
+        crate::app_update_bundle::app_update_proxy_base()
+    )
+}
+
+/// Checks for a newer `anclav` desktop release via the `anclav.sh` metadata
+/// proxy first, falling back to GitHub Releases (`api.github.com`) if the
+/// proxy fails. Uses HTTPS with a shared 5s deadline per attempt, host proxy
+/// resolution, and per-hop redirect host allowlisting.
 pub fn check_app_update(current_version: &str) -> Result<AppUpdateInfo, AppUpdateError> {
-    check_app_update_inner(APP_RELEASES_API_URL, current_version, false)
+    let proxy_url = app_update_proxy_url();
+    check_app_update_with_fallback(&proxy_url, APP_RELEASES_API_URL, current_version, false)
+}
+
+fn check_app_update_with_fallback(
+    primary: &str,
+    fallback: &str,
+    current_version: &str,
+    allow_loopback: bool,
+) -> Result<AppUpdateInfo, AppUpdateError> {
+    let _ = parse_semver(current_version)?;
+    check_app_update_inner(primary, current_version, allow_loopback)
+        .or_else(|_| check_app_update_inner(fallback, current_version, allow_loopback))
+}
+
+#[cfg(test)]
+fn is_loopback_url(url: &str) -> bool {
+    url.trim().parse::<ureq::http::Uri>().ok().is_some_and(|u| {
+        u.scheme_str() == Some("http") && u.host().is_some_and(crate::app_update_http::is_loopback_host)
+    })
 }
 
 #[cfg(test)]
 pub(crate) fn check_app_update_at(url: &str, current_version: &str) -> Result<AppUpdateInfo, AppUpdateError> {
-    let allow_loopback = url
-        .trim()
-        .parse::<ureq::http::Uri>()
-        .ok()
-        .is_some_and(|u| u.scheme_str() == Some("http") && u.host().is_some_and(is_loopback_host));
-    check_app_update_inner(url, current_version, allow_loopback)
+    check_app_update_inner(url, current_version, is_loopback_url(url))
+}
+
+#[cfg(test)]
+pub(crate) fn check_app_update_with_fallback_at(
+    primary: &str,
+    fallback: &str,
+    current_version: &str,
+) -> Result<AppUpdateInfo, AppUpdateError> {
+    let allow_loopback = is_loopback_url(primary) || is_loopback_url(fallback);
+    check_app_update_with_fallback(primary, fallback, current_version, allow_loopback)
 }
 
 struct ValidatedApiUrl {
@@ -244,10 +279,12 @@ fn validate_api_url(raw: &str, allow_loopback: bool) -> Result<ValidatedApiUrl, 
             https_only: true,
         }),
         #[cfg(test)]
-        Some("http") if allow_loopback && is_loopback_host(host) => Ok(ValidatedApiUrl {
-            url: url.to_owned(),
-            https_only: false,
-        }),
+        Some("http") if allow_loopback && crate::app_update_http::is_loopback_host(host) => {
+            Ok(ValidatedApiUrl {
+                url: url.to_owned(),
+                https_only: false,
+            })
+        }
         _ => {
             let _ = allow_loopback;
             Err(AppUpdateError::Malformed)
@@ -283,11 +320,11 @@ fn is_allowed_api_host(host: &str) -> bool {
 
 #[derive(Debug, Deserialize)]
 struct LatestReleasePayload {
-    #[serde(default)]
+    #[serde(default, alias = "version")]
     tag_name: String,
-    #[serde(default)]
+    #[serde(default, alias = "releaseUrl")]
     html_url: String,
-    #[serde(default)]
+    #[serde(default, alias = "publishedAt")]
     published_at: Option<String>,
     #[serde(default)]
     draft: bool,
@@ -336,18 +373,6 @@ fn classify_io_error(err: &std::io::Error) -> AppUpdateError {
     } else {
         AppUpdateError::Unreachable
     }
-}
-
-#[cfg(test)]
-fn is_loopback_host(host: &str) -> bool {
-    if host.eq_ignore_ascii_case("localhost") {
-        return true;
-    }
-    let ip = host
-        .strip_prefix('[')
-        .and_then(|s| s.strip_suffix(']'))
-        .unwrap_or(host);
-    ip.parse::<std::net::IpAddr>().is_ok_and(|a| a.is_loopback())
 }
 
 #[cfg(test)]

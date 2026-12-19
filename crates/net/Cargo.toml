@@ -45,6 +45,8 @@ time = { version = "0.3", default-features = false, features = ["std"] }
 [features]
 # A userspace WireGuard server for tests (`test_peer`); never in a release build.
 test-peer = []
+# Entry points for the fuzz targets in `fuzz/`; never in a release build.
+fuzzing = []
 
 [dev-dependencies]
 # Its own tests use the test peer.

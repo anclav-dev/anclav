@@ -25,6 +25,7 @@ use crate::port::{BuildOutcome, BuildRequest, BuildRunner, MAX_TIMEOUT};
 use crate::redact::{LogRedactor, RedactConfig};
 use crate::runner::{DEFAULT_TOOL_SEARCH_PATH, developer_tools, find_program};
 use crate::runner_proc::{Limits, run_captured_command};
+use crate::runner_run::enabled_program;
 use crate::snapshot::validate_project_name;
 use crate::tools::DeveloperTools;
 
@@ -140,7 +141,10 @@ impl BuildRunner for LocalFullMac {
         let effective_cwd = resolve_cwd_inside_root(&canonical_project, request.cwd_rel.as_deref())?;
         // The climb rule counts from where the program really runs (links resolved).
         validate_args(&request.args, effective_cwd.strip_prefix(&canonical_project).ok())?;
-        let program = find_program(&self.config.developer_tools(), &request.program)?;
+        let program = match request.program_path {
+            None => find_program(&self.config.developer_tools(), &request.program)?,
+            Some(ref path) => enabled_program(path, &request.program, self.config.cargo_home.as_deref())?,
+        };
         let mut cmd = self.build_command(&program.path, &request.args, &effective_cwd);
 
         let cap = request.max_output_bytes.min(FULL_MAX_OUTPUT_BYTES);
@@ -173,6 +177,7 @@ impl BuildRunner for LocalFullMac {
             duration_ms: run.duration_ms,
             stdout_truncated: run.stdout_truncated,
             stderr_truncated: run.stderr_truncated,
+            landlock: None,
         })
     }
 }

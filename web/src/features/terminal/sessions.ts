@@ -10,6 +10,7 @@
 import { api, errorMessage, type TerminalEvent, type TerminalHandle } from '~/shared/api'
 import { requestProgramPage, showInProfileBrowser } from '~/shared/browser-pages'
 import { profileSummary } from '~/shared/profiles-store'
+import { showError } from '~/shared/ui/error-toast'
 
 import { inWindow, runningShells, setTerminalEnder, terminalKey, typists } from './registry'
 import { keepGreeting } from './greeting-facts'
@@ -220,15 +221,28 @@ export function knownTerminal(profileId: string, slot = 1): TerminalSession | un
 /** Moves the profile's first shell into its own window (or raises that window). */
 export function showInWindow(profileId: string) {
   const s = live.get(terminalKey(profileId))
-  if (s && s.state === 'live') { s.state = 'away'; notify(s) }
-  api.terminalWindowShow(profileId).catch((e: unknown) => {
-    if (s) { s.error = errorMessage(e); notify(s) }
-  })
+  const wasLive = Boolean(s && s.state === 'live')
+  api.terminalWindowShow(profileId).then(
+    () => {
+      if (s && current(s) && s.state === 'live') {
+        s.state = 'away'
+        notify(s)
+      }
+    },
+    (e: unknown) => {
+      if (s && current(s)) {
+        if (wasLive && s.state === 'away') s.state = 'live'
+        s.error = errorMessage(e)
+        notify(s)
+      }
+      showError(e)
+    },
+  )
 }
 
 /** Brings the first shell back from its window (closing the window does). */
 export function bringBack(profileId: string) {
-  void api.terminalWindowClose(profileId)
+  api.terminalWindowClose(profileId).catch(showError)
 }
 
 /** A new shell in place of one that ended. */

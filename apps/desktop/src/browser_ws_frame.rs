@@ -109,7 +109,7 @@ pub(super) fn write_ws_frame(stream: &mut TcpStream, opcode: u8, data: &[u8]) ->
 }
 
 pub(super) fn read_ws_frame<'a>(
-    stream: &mut TcpStream,
+    stream: &mut impl Read,
     buf: &'a mut Vec<u8>,
 ) -> io::Result<Option<(u8, &'a [u8])>> {
     let mut hdr = [0u8; 2];

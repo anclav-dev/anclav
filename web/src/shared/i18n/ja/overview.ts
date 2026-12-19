@@ -173,54 +173,54 @@ export const jaOverview: Record<string, string> = {
     '上でプロジェクトフォルダを選び、anclav → AI エージェントでエージェント CLI をインストールします。',
   'Open the integrated terminal in {app} (Ctrl+`) and run claude, opencode, or codex, or install an AI agent extension into the {host} SSH environment.':
     '{app} の統合ターミナル (Ctrl+`) で claude、opencode、または codex を実行するか、{host} の SSH 環境に AI エージェント拡張をインストールします。',
-  'Install your agent CLIs (Claude Code, Codex, OpenCode, or Antigravity) and add API keys or sign in under anclav → AI Agents. Do not reinstall CLIs inside T3 Code.':
-    'anclav → AI エージェントでエージェント CLI（Claude Code、Codex、OpenCode、Antigravity）をインストールし、API キーを追加またはログインします。T3 Code 内で CLI を再インストールしないでください。',
+  'Install Claude Code, Codex, or Antigravity and add API keys or sign in under anclav → AI Agents. Do not reinstall CLIs inside T3 Code.':
+    'anclav → AI エージェントで Claude Code、Codex、または Antigravity をインストールし、API キーを追加またはログインします。T3 Code 内で CLI を再インストールしないでください。',
   'Click Open above, open Settings → Environments → Add environment → SSH, enter {host}, and save. First connect installs T3 Code\'s remote runtime inside this machine.':
     '上の「開く」をクリックし、Settings → Environments → Add environment → SSH を開いて {host} を入力して保存します。初回接続時に T3 Code のリモートランタイムがこのマシン内にインストールされます。',
-  'Click Add project, pick {host} (not Local), and open {path}.':
-    'Add project をクリックし、Local ではなく {host} を選んで {path} を開きます。',
-  'Open Settings → Providers with {host} selected. Claude Code, Codex, and OpenCode pick up /usr/local/bin and your anclav credentials automatically.':
-    '{host} を選んだ状態で Settings → Providers を開きます。Claude Code、Codex、OpenCode は /usr/local/bin と anclav の認証情報を自動で使います。',
+  'Click Add project, choose SSH environment {host}, and open folder {path}.':
+    'Add project をクリックし、SSH 環境 {host} を選んでフォルダー {path} を開きます。',
+  'Open Settings → Providers with {host} selected. Claude Code and Codex pick up /usr/local/bin and your anclav credentials automatically.':
+    '{host} を選んだ状態で Settings → Providers を開きます。Claude Code と Codex は /usr/local/bin と anclav の認証情報を自動で使います。',
   'Using Antigravity in T3 Code? Install Node.js in the machine once (sudo apt-get update && sudo apt-get install -y nodejs), then sign in under {host} → Providers. T3 Code keeps its own antigravity-acp session inside the machine, and the sign-in link opens in this profile\'s browser.':
     'T3 Code で Antigravity を使う場合は、マシン内に一度 Node.js をインストールし（sudo apt-get update && sudo apt-get install -y nodejs）、{host} → Providers でログインします。T3 Code はマシン内に独自の antigravity-acp セッションを保持し、ログインリンクはこのプロファイルのブラウザで開きます。',
   'Install your agent CLIs and add API keys or sign in under anclav → AI Agents. Orca runs them inside this machine.':
     'anclav → AI エージェントでエージェント CLI をインストールし、API キーを追加またはログインします。Orca はこのマシン内で実行します。',
   'Click Open above, open Settings → SSH, click Add Target, enter {host} (user, key, and proxy come from ~/.ssh/config), click Test, then Save.':
     '上の「開く」をクリックし、Settings → SSH を開いて Add Target を押し、{host} を入力して（ユーザー・鍵・プロキシは ~/.ssh/config から読み込みます）、Test を押してから Save します。',
-  'Create or open a workspace on {host} (not Local) and pick {path}. Orca installs its remote daemon on first connect.':
-    'Local ではなく {host} でワークスペースを作成または開き、{path} を選びます。初回接続時に Orca のリモートデーモンがインストールされます。',
+  'Create or open a remote workspace on {host} and select folder {path}. Orca installs its remote daemon on first connect.':
+    '{host} でリモートワークスペースを作成または開き、フォルダー {path} を選択します。初回接続時に Orca のリモートデーモンがインストールされます。',
   'Pick your agent in Orca. Claude Code, Codex, and OpenCode reuse /usr/local/bin and credentials from anclav. Antigravity (agy) uses Orca\'s own antigravity-acp session inside the machine and signs in once through this profile\'s browser.':
     'Orca でエージェントを選びます。Claude Code、Codex、OpenCode は /usr/local/bin と anclav の認証情報をそのまま使います。Antigravity (agy) はマシン内で Orca 独自の antigravity-acp セッションを使い、このプロファイルのブラウザから一度ログインします。',
   'Install your agent CLIs and add API keys or sign in under anclav → AI Agents. API keys stay on this computer and never touch the machine disk.':
     'anclav → AI エージェントでエージェント CLI をインストールし、API キーを追加またはログインします。API キーはこのコンピューターに留まり、マシンのディスクには書き込まれません。',
   'Click Open above, open Settings → Machines (or Add machine in the sidebar), and pick {host} from ~/.ssh/config, or run the CLI command above.':
     '上の「開く」をクリックし、Settings → Machines（またはサイドバーの Add machine）を開いて ~/.ssh/config から {host} を選ぶか、上の CLI コマンドを実行します。',
-  'Open {path} on {host} (not Local). herdr keeps agent sessions running in the background over SSH.':
-    'Local ではなく {host} で {path} を開きます。herdr は SSH 経由でエージェントセッションをバックグラウンドで維持します。',
+  'In herdr, choose SSH host {host} and open folder {path}. Agent sessions stay running in the background over SSH.':
+    'herdr で SSH ホスト {host} を選び、フォルダー {path} を開きます。エージェントセッションは SSH 経由でバックグラウンド動作を続けます。',
   'Run claude, codex, or opencode in the workspace. They use /usr/local/bin and your anclav credentials, and sign-in links open in this profile\'s browser.':
     'ワークスペースで claude、codex、または opencode を実行します。/usr/local/bin と anclav の認証情報を使い、ログインリンクはこのプロファイルのブラウザで開きます。',
   'Install OpenCode and add API keys or custom endpoints (or import them from this computer) under anclav → AI Agents.':
     'anclav → AI エージェントで OpenCode をインストールし、API キーやカスタムエンドポイントを追加（またはこのコンピュータから読み込み）します。',
   'Click Open above, press ⌘⇧P (or open Server Settings) → Add SSH Server, and select {host} from ~/.ssh/config.':
     '上の「開く」をクリックし、⌘⇧P（または Server Settings）→ Add SSH Server を開いて ~/.ssh/config から {host} を選びます。',
-  'Open {path} on {host} (not Local), or run ssh {host} and start opencode inside {path}.':
-    'Local ではなく {host} で {path} を開くか、ssh {host} を実行して {path} 内で opencode を起動します。',
+  'In OpenCode, choose SSH host {host} and open folder {path}.':
+    'OpenCode で SSH ホスト {host} を選び、フォルダー {path} を開きます。',
   'OpenCode uses the models and config inside this machine while provider keys stay on this computer. Any sign-in link opens in this profile\'s browser.':
     'OpenCode はこのマシン内のモデルと設定を使い、プロバイダーキーはこのコンピューターに留まります。ログインリンクはこのプロファイルのブラウザで開きます。',
   'Install Claude Code and sign in, or add an API key or custom endpoint, under anclav → AI Agents.':
     'anclav → AI エージェントで Claude Code をインストールしてログインするか、API キーまたはカスタムエンドポイントを追加します。',
   'Click Open above, switch to the Code tab, and click the Environment selector below the prompt (Local) → Add SSH Connection.':
     '上の「開く」をクリックし、Code タブに切り替えてプロンプト下の環境セレクタ (Local) → Add SSH Connection をクリックします。',
-  'Enter host {host}, connect, and pick {path} on {host} (not Local).':
-    'ホスト {host} を入力して接続し、Local ではなく {host} 上の {path} を選びます。',
+  'Enter host {host}, connect, and open folder {path} on {host}.':
+    'ホスト {host} を入力して接続し、{host} のフォルダー {path} を開きます。',
   'Claude Desktop drives Claude Code inside this machine with your anclav credentials. API keys stay off the machine disk, and sign-in links open in this profile\'s browser.':
     'Claude Desktop は anclav の認証情報でこのマシン内の Claude Code を動かします。API キーはマシンディスクに保存されず、ログインリンクはこのプロファイルのブラウザで開きます。',
   'Install Codex and sign in or add your OpenAI API key under anclav → AI Agents.':
     'anclav → AI エージェントで Codex をインストールし、ログインまたは OpenAI API キーを追加します。',
   'Click Open above, open Settings → Connections, click Add under SSH, and enter host {host}.':
     '上の「開く」をクリックし、Settings → Connections を開いて SSH の下で Add を押し、ホスト {host} を入力します。',
-  'Pick {host} as the workspace environment (not Local) and open {path}.':
-    'ワークスペース環境として Local ではなく {host} を選び、{path} を開きます。',
+  'Choose SSH host {host} as the workspace environment and open folder {path}.':
+    'ワークスペース環境として SSH ホスト {host} を選び、フォルダー {path} を開きます。',
   'Codex runs inside this machine from /usr/local/bin using your anclav credentials. API keys stay off the machine disk, and sign-in links open in this profile\'s browser.':
     'Codex は anclav の認証情報を使って /usr/local/bin からこのマシン内で動作します。API キーはマシンディスクに保存されず、ログインリンクはこのプロファイルのブラウザで開きます。',
   'Click Open above, then run cmux ssh {host} to open a remote workspace on {host}.':
@@ -231,12 +231,17 @@ export const jaOverview: Record<string, string> = {
     '認証情報、ポート転送、ファイルのドラッグ＆ドロップ、通知は SSH 経由で動作し、ログインリンクはこのプロファイルのブラウザで開きます。',
   'Click Open above, open Settings → Remote Hosts, and add {host} from ~/.ssh/config.':
     '上の「開く」をクリックし、Settings → Remote Hosts を開いて ~/.ssh/config から {host} を追加します。',
-  'Create a task or workspace on {host} (not Local) and point it to {path}.':
-    'Local ではなく {host} でタスクまたはワークスペースを作成し、{path} を指定します。',
+  'Create a remote task or workspace on {host} and open folder {path}.':
+    '{host} でリモートタスクまたはワークスペースを作成し、フォルダー {path} を開きます。',
   'Superset runs agents inside this machine using /usr/local/bin and your anclav credentials. Sign-in links open in this profile\'s browser.':
     'Superset は /usr/local/bin と anclav の認証情報を使ってこのマシン内でエージェントを実行します。ログインリンクはこのプロファイルのブラウザで開きます。',
-  'Click Open above, add an SSH host or environment for {host} (not Local), and open {path}.':
-    '上の「開く」をクリックし、Local ではなく {host} 用の SSH ホストまたは環境を追加して {path} を開きます。',
+  'Click Open above, choose SSH host {host}, and open folder {path}.':
+    '上の「開く」をクリックし、SSH ホスト {host} を選んでフォルダー {path} を開きます。',
+  'AI Agents module is turned off for this profile.': 'このプロファイルでは AI エージェントモジュールがオフになっています。',
+  'Needs Claude Code or Codex (T3 Code does not support OpenCode v2)': 'Claude Code または Codex が必要です（T3 Code は OpenCode v2 に対応していません）',
+  'Needs Claude Code or Codex in AI Agents': 'AI エージェントに Claude Code または Codex が必要です',
+  'Install at least one agent in AI Agents first': 'まず AI エージェントでエージェントを 1 つ以上インストールしてください',
+  'Install {name} in AI Agents first': 'まず AI エージェントで {name} をインストールしてください',
   'For Cursor, Zed, OpenCode, Claude Desktop (+11 more)': 'Cursor、Zed、OpenCode、Claude Desktop ほか 11 個に対応',
   'Hardware ID, MAC address, machine-id, and disk serial': 'ハードウェア ID、MAC アドレス、machine-id、ディスクシリアル',
   'Hardware ID': 'ハードウェア ID',
@@ -245,7 +250,6 @@ export const jaOverview: Record<string, string> = {
   'The CPU reports Hardware ID {seen}, the profile says {profile}': 'CPU が報告するハードウェア ID は {seen} ですが、プロファイルでは {profile} です',
   'The machine exposes firmware Hardware IDs: {text}': 'マシンがファームウェアのハードウェア ID を公開しています: {text}',
   'Create & Start': '作成して起動',
-  'Create': '作成',
   'How to use {app}': '{app} の使い方',
   'Isolation': '分離',
   'Sync': '同期',

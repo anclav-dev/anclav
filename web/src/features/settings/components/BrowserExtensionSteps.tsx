@@ -64,20 +64,26 @@ function headline(guide: AddGuide, name: string): string {
   }
 }
 
-export function AddSteps({ browser, guide, path, onCopy, onCopyPage, onOpen }: {
+export function AddSteps({ browser, guide, path, onCopy, onCopyPage, onOpen, onCancel }: {
   browser: BrowserHostStatus
   guide: AddGuide
   path: string | null
   onCopy: () => void
   onCopyPage: () => void
   onOpen: () => void
+  onCancel?: () => void
 }) {
   const name = shortBrowserLabel(browser)
   const firefox = browser.kind === 'firefox'
   if (guide.opened === 'opening') {
     return (
       <div className="flex flex-col gap-2 ps-6 pt-1 pb-3 text-xs" aria-live="polite">
-        <p className="flex items-center gap-1.5 text-foreground"><Spinner size="xs" />{headline(guide, name)}</p>
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="flex items-center gap-1.5 text-foreground"><Spinner size="xs" />{headline(guide, name)}</p>
+          {onCancel ? (
+            <Button size="xs" variant="ghost" onClick={onCancel}>{t('Cancel')}</Button>
+          ) : null}
+        </div>
         {!firefox && desktopPlatform() === 'mac' ? (
           <p className="text-muted-foreground">
             {t('If macOS asks whether anclav may control {browser}, allow it: anclav then opens its extensions page there.', { browser: name })}

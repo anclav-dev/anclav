@@ -22,6 +22,7 @@ import { zhServerPage } from './zh/server-page'
 import { zhSettings } from './zh/settings'
 import { zhTabs } from './zh/tabs'
 import { zhTerminal } from './zh/terminal'
+import { zhTools } from './zh/tools'
 import { zhTransfer } from './zh/transfer'
 import { zhVault } from './zh/vault'
 import { zhBrowserBlock } from './zh/browser-block'
@@ -36,6 +37,7 @@ export const zh: Record<string, string> = {
   ...zhDashboard,
   ...zhProviders,
   ...zhTerminal,
+  ...zhTools,
   ...zhBrowser,
   ...zhBundle,
   ...zhTabs,

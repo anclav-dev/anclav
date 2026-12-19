@@ -68,13 +68,16 @@ function useProfileEntryHop(profileId: string) {
     showToast(message, 'success')
   }
 
-  const saveMode = (nextMode: EntryOverrideMode, nextDraft?: EntryDraft) => {
+  const saveMode = (nextMode: EntryOverrideMode, nextDraft?: EntryDraft, rollbackMode?: EntryOverrideMode) => {
     const custom = nextMode === 'custom' && nextDraft ? toEntryInput(nextDraft) : undefined
     if (nextMode === 'custom' && !custom) return
     setBusy(true)
     setFailure(null)
     void api.setProfileEntry(profileId, { mode: nextMode, custom: custom ?? undefined })
-      .then(view => applyView(view, t('Entry hop saved')), (e: unknown) => setFailure(e))
+      .then(view => applyView(view, t('Entry hop saved')), (e: unknown) => {
+        setFailure(e)
+        if (rollbackMode !== undefined) setMode(rollbackMode)
+      })
       .finally(() => setBusy(false))
   }
 
@@ -114,7 +117,7 @@ export function EntryHopSection({ profile }: { profile: ProfileDetail }) {
   const pickMode = (next: EntryOverrideMode) => {
     setMode(next)
     setFailure(null)
-    if (next !== 'custom' && next !== saved.mode) saveMode(next)
+    if (next !== 'custom' && next !== saved.mode) saveMode(next, undefined, saved.mode)
   }
 
   const pickKind = (kind: EntryDraftKind) => {

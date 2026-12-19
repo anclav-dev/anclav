@@ -44,7 +44,7 @@ export function EntryDefaultSection() {
     return () => { active = false }
   }, [attempt])
 
-  const save = (nextDraft: EntryDraft) => {
+  const save = (nextDraft: EntryDraft, rollback?: () => void) => {
     const input = toEntryInput(nextDraft)
     if (!input) return
     setBusy(true)
@@ -53,14 +53,20 @@ export function EntryDefaultSection() {
       setSaved(view)
       setDraft(draftOf(view))
       showToast(t('Entry hop saved'), 'success')
-    }, (e: unknown) => setFailure(e)).finally(() => setBusy(false))
+    }, (e: unknown) => {
+      setFailure(e)
+      rollback?.()
+    }).finally(() => setBusy(false))
   }
 
   const pickKind = (kind: EntryDraftKind) => {
     const next = { ...draft, kind }
     setDraft(next)
     setFailure(null)
-    if (kind === 'off' && saved.kind !== 'off') save(next)
+    if (kind === 'off' && saved.kind !== 'off') {
+      const prevSaved = saved
+      save(next, () => setDraft(draftOf(prevSaved)))
+    }
   }
 
   const pickWireguard = () => {
@@ -108,6 +114,7 @@ export function EntryDefaultSection() {
             status={failure === null ? undefined : <FailureNote error={failure} />}
             control={
               <OptionSelect label={t('Hide connection to proxy by default')} className="w-56"
+                disabled={busy}
                 value={draft.kind} options={entryKindOptions(true)} onChange={pickKind} />
             } />
           <EntryRouteFields draft={draft} saved={saved} busy={busy} onChange={setDraft}

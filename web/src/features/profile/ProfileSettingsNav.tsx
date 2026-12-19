@@ -39,7 +39,7 @@ export function ProfileSettingsNav({ sections, selected, onSelect }: {
       aria-label={t('Profile settings')}
       data-profile-settings-nav
       onKeyDown={moveFocus}
-      className="flex w-56 shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-border/60 bg-background p-2 narrow:w-44"
+      className="flex w-56 shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-border/60 bg-background p-2 animate-section-in motion-reduce:animate-none narrow:w-44"
     >
       {sections.map(item => {
         const Icon = item.icon

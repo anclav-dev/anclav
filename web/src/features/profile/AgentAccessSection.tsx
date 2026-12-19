@@ -13,7 +13,7 @@ import { Button, InlineButton } from '~/shared/ui/button'
 import { FailureNote } from '~/shared/ui/failure-note'
 import { HarnessIcon } from '~/shared/ui/harness-icon'
 import { ListRowButton } from '~/shared/ui/list-row'
-import { PaginationBar } from '~/shared/ui/pagination'
+import { PaginatedBody, PaginationBar } from '~/shared/ui/pagination'
 import { SettingsRow, SettingsSection } from '~/shared/ui/settings/settings-layout'
 import { SettingsRowsSkeleton } from '~/shared/ui/skeleton'
 import { Spinner } from '~/shared/ui/spinner'
@@ -132,7 +132,15 @@ function Body({ reach, profile, sliced, totalHosts, onOpenAll, onPage }: {
       ) : (
         <SummaryRow icon={<BotIcon />} title={t('Last check')} summary={summary} hint={hint} />
       )}
-      {sliced.items.map(h => <HostRow key={`${h.host}:${h.port}`} h={h} exit={profile.exitView.kind} />)}
+      <PaginatedBody
+        divided
+        active={sliced.totalPages > 1}
+        isFullPage={sliced.items.length === INLINE_PAGE_SIZE}
+        page={sliced.page}
+        resetKey={profile.id}
+      >
+        {sliced.items.map(h => <HostRow key={`${h.host}:${h.port}`} h={h} exit={profile.exitView.kind} />)}
+      </PaginatedBody>
       <PaginationBar
         page={sliced.page}
         totalPages={sliced.totalPages}

@@ -113,3 +113,64 @@ fn mcp_settings_defaults_off_and_reports_cli_path() {
     let core2 = Core::new(layout2, vault2, PathBuf::new(), translocated);
     assert_eq!(view(&core2).unwrap().ssh.temporary_place, Some("appTranslocated"));
 }
+
+#[test]
+fn log_file_mib_and_auto_update_flags_surface_in_settings_view() {
+    let dir = tempfile::tempdir().unwrap();
+    let layout = Layout::new(dir.path());
+    let vault = Vault::for_tests(&layout, ProgramDirs::only(Vec::new()));
+    let core = Core::new(layout, vault, PathBuf::new(), PathBuf::new());
+
+    let before = view(&core).unwrap();
+    assert_eq!(before.privacy.file_mib, anclav_store_fs::DEFAULT_LOG_FILE_MIB);
+    assert!(!before.auto_update_images);
+    assert!(!before.auto_update_server_parts);
+
+    core.settings
+        .update(|s| {
+            s.connection_log_file_mib = 50;
+            s.auto_update_images = true;
+            s.auto_update_server_parts = true;
+        })
+        .unwrap();
+    let after = view(&core).unwrap();
+    assert_eq!(after.privacy.file_mib, 50);
+    assert!(after.auto_update_images);
+    assert!(after.auto_update_server_parts);
+
+    // Out-of-range persisted values are normalized into MIN..=MAX.
+    core.settings.update(|s| s.connection_log_file_mib = 999).unwrap();
+    assert_eq!(
+        view(&core).unwrap().privacy.file_mib,
+        anclav_store_fs::MAX_LOG_FILE_MIB
+    );
+    core.settings.update(|s| s.connection_log_file_mib = 0).unwrap();
+    assert_eq!(
+        view(&core).unwrap().privacy.file_mib,
+        anclav_store_fs::MIN_LOG_FILE_MIB
+    );
+}
+
+#[test]
+fn tool_ask_alert_defaults_to_notify_and_surfaces_in_settings_view() {
+    let dir = tempfile::tempdir().unwrap();
+    let layout = Layout::new(dir.path());
+    let vault = Vault::for_tests(&layout, ProgramDirs::only(Vec::new()));
+    let core = Core::new(layout, vault, PathBuf::new(), PathBuf::new());
+
+    let before = view(&core).unwrap();
+    assert_eq!(before.tool_ask_alert, anclav_store_fs::ToolAskAlert::Notify);
+    let json = serde_json::to_value(&before).unwrap();
+    assert_eq!(json["toolAskAlert"], "notify");
+
+    for (mode, expected) in [
+        (anclav_store_fs::ToolAskAlert::Focus, "focus"),
+        (anclav_store_fs::ToolAskAlert::Both, "both"),
+        (anclav_store_fs::ToolAskAlert::Notify, "notify"),
+    ] {
+        core.settings.update(|s| s.tool_ask_alert = mode).unwrap();
+        let after = view(&core).unwrap();
+        assert_eq!(after.tool_ask_alert, mode);
+        assert_eq!(serde_json::to_value(&after).unwrap()["toolAskAlert"], expected);
+    }
+}

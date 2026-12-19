@@ -78,6 +78,88 @@ fn into_the_home_only_a_developer_tool_place_is_followed() {
 }
 
 #[test]
+fn only_narrow_program_subpaths_are_followed_never_whole_manager_or_xcode_user_dirs() {
+    let (_tmp, home, source) = layout();
+    let link = source.join("bin/x");
+
+    for dir in [
+        ".cargo/bin",
+        ".rustup/toolchains/stable",
+        ".rustup/builds/stage1",
+        "Library/Developer/Toolchains/swift.xctoolchain",
+        "Library/Developer/Xcode/DerivedData",
+        "Library/Developer/Xcode/UserData/Provisioning Profiles",
+        "Library/Developer/CoreSimulator/Devices",
+        "Applications/Xcode.app/Contents/Developer",
+        "Applications/Safari.app",
+        ".pyenv/versions/3.12.1",
+        ".nvm/versions/node/v22",
+        ".sdkman/candidates/java/21",
+        ".asdf/installs/nodejs/22",
+        ".volta/tools/image/node/22",
+        ".local/share/mise/installs/python/3.12",
+    ] {
+        fs::create_dir_all(home.path.join(dir)).unwrap();
+    }
+    fs::write(home.path.join(".cargo/credentials.toml"), "token").unwrap();
+    fs::write(home.path.join(".cargo/bin/rustc"), "bin").unwrap();
+
+    for refused in [
+        ".cargo",
+        ".cargo/credentials.toml",
+        ".cargo/bin",
+        ".rustup",
+        ".rustup/toolchains",
+        ".rustup/builds/stage1",
+        "Library/Developer",
+        "Library/Developer/Toolchains",
+        "Library/Developer/Xcode/DerivedData",
+        "Library/Developer/Xcode/UserData/Provisioning Profiles",
+        "Library/Developer/CoreSimulator/Devices",
+        "Applications/Safari.app",
+        ".pyenv",
+        ".pyenv/versions",
+        ".nvm",
+        ".nvm/versions/node",
+        ".sdkman",
+        ".sdkman/candidates/java",
+        ".asdf",
+        ".asdf/installs/nodejs",
+        ".volta",
+        ".volta/tools/image/node",
+        ".local/share/mise",
+        ".local/share/mise/installs/python",
+    ] {
+        let target = home.path.join(refused);
+        assert_eq!(
+            relink(&link, &target, &source, &home),
+            Relink::Drop,
+            "must refuse {refused}"
+        );
+    }
+
+    for allowed in [
+        ".cargo/bin/rustc",
+        ".rustup/toolchains/stable",
+        "Library/Developer/Toolchains/swift.xctoolchain",
+        "Applications/Xcode.app",
+        ".pyenv/versions/3.12.1",
+        ".nvm/versions/node/v22",
+        ".sdkman/candidates/java/21",
+        ".asdf/installs/nodejs/22",
+        ".volta/tools/image/node/22",
+        ".local/share/mise/installs/python/3.12",
+    ] {
+        let target = home.path.join(allowed);
+        assert_eq!(
+            relink(&link, &target, &source, &home),
+            Relink::Follow(target),
+            "must allow {allowed}"
+        );
+    }
+}
+
+#[test]
 fn outside_the_home_a_link_stays_or_is_spelled_by_its_real_path() {
     let (_tmp, home, source) = layout();
     let link = source.join("bin/x");

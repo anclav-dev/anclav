@@ -13,6 +13,7 @@ use vsock::VsockStream;
 
 use crate::accounts::ACCOUNTS_ARG;
 use crate::as_user::AsUser;
+use crate::mcp_wiring::{self, HarnessWiringState};
 use crate::work::{Deadline, Lane, output_by};
 
 /// A few small files read, or one removed. The host waits a little longer.
@@ -22,19 +23,27 @@ const SWEEP_LIMIT: Duration = Duration::from_secs(10 * 60);
 
 pub struct Accounts {
     user: AsUser,
+    user_name: String,
     lane: Lane,
     /// Sweeps run apart, so a long one never holds up a read.
     sweep_lane: Lane,
     writer: Arc<Mutex<VsockStream>>,
+    wiring: Arc<Mutex<HarnessWiringState>>,
 }
 
 impl Accounts {
-    pub fn new(user: &str, writer: &Arc<Mutex<VsockStream>>) -> Result<Arc<Self>> {
+    pub fn new(
+        user: &str,
+        writer: &Arc<Mutex<VsockStream>>,
+        wiring: &Arc<Mutex<HarnessWiringState>>,
+    ) -> Result<Arc<Self>> {
         Ok(Arc::new(Self {
             user: AsUser::new(user)?,
+            user_name: user.to_owned(),
             lane: Lane::new("accounts-lane")?,
             sweep_lane: Lane::new("accounts-sweep")?,
             writer: Arc::clone(writer),
+            wiring: Arc::clone(wiring),
         }))
     }
 
@@ -51,9 +60,18 @@ impl Accounts {
             AccountAsk::Settle { sets, forget } => *forget || sets.iter().any(|s| !s.remove.is_empty()),
             _ => false,
         };
+        let is_settle = matches!(ask, AccountAsk::Settle { .. });
         let me = Arc::clone(self);
         self.lane.push(what, LIMIT, move |deadline| {
             let done = me.as_user(&ask, deadline);
+            if is_settle && matches!(done, Ok(AccountAnswer::Settled)) {
+                let state = me.wiring.lock().unwrap_or_else(PoisonError::into_inner);
+                if state.is_computer_tools_enabled()
+                    && let Err(e) = mcp_wiring::sync_claude_for_user(&me.user_name, true)
+                {
+                    eprintln!("guest-agent: computer tools MCP wiring after settle: {e:#}");
+                }
+            }
             let result = match &done {
                 Ok(answer) => Ok(answer.clone()),
                 Err(_) => Err(failed.to_owned()),

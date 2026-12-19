@@ -124,7 +124,7 @@ export const jaNetwork: Record<string, string> = {
   'Opens a local SOCKS5 tunnel over ssh -N -D using this server.':
     'このサーバーを使い ssh -N -D でローカル SOCKS5 トンネルを開きます。',
   'Loading servers…': 'サーバーを読み込み中…',
-  'Add a server in Settings → Servers first.': '先に設定 → サーバーからサーバーを追加してください。',
+  'Add a server in Settings → Integrations → Remote servers first.': '先に設定 → 連携 → リモートサーバーからサーバーを追加してください。',
   'Local Tor SOCKS5 port': 'ローカル Tor SOCKS5 ポート',
   'Port must be between 1 and 65535.': 'ポートは 1〜65535 の範囲で指定してください。',
   'Tor adds latency and some proxy providers block Tor exit nodes.':
@@ -345,4 +345,7 @@ export const jaNetwork: Record<string, string> = {
   'Local proxies cannot be auto-detected here. {action}': 'ローカルプロキシはここでは自動検出できません。{action}',
   '{reason}. {action}': '{reason}。{action}',
   'Add proxy': 'プロキシを追加',
+
+  // Proxy library pagination.
+  'Proxy pages': 'プロキシのページ',
 }

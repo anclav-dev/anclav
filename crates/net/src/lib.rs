@@ -17,8 +17,12 @@ mod dns;
 mod entry;
 mod exit;
 mod fakeip;
+#[cfg(test)]
+mod fixtures_out;
 mod flows;
 mod frame;
+#[cfg(feature = "fuzzing")]
+pub mod fuzzing;
 mod guard;
 mod guard_screen;
 mod health;
@@ -68,7 +72,7 @@ pub use local::{LocalRoute, LocalRoutes};
 pub use locate::{
     ECHO, ECHO_COUNTRY_IS, ECHO_IPINFO, Echo, EchoFormat, Located, Location, NotFound, PROVIDERS, Verified,
 };
-pub use log::{Counted, CountedSink, LogFlush, REFUSALS_FILE};
+pub use log::{Counted, CountedSink, LogFlush, REFUSALS_FILE, ROTATE_AT};
 pub use pin::{DEFAULT_PIN_CHECK_INTERVAL, ExitPin, PinGate, PinMismatch, PinMode};
 pub use reach::{REACH_TIMEOUT, Reached, reach, reach_via};
 pub use ssh_tunnel::{
@@ -106,18 +110,17 @@ pub struct Config {
     pub log: PathBuf,
     /// Days the connection log keeps its lines.
     pub log_keep_days: u32,
-    /// Names refused before any exit, with everything under them (the profile's
-    /// presets and its own list): they do not exist for the guest.
+    /// Per-file connection log rotation limit in bytes (`0` uses [`ROTATE_AT`]).
+    pub log_rotate_bytes: u64,
+    /// Names refused before any exit (presets and profile list): non-existent for the guest.
     pub blocked: Vec<Blocked>,
     /// Servers on the host's side the profile opened on purpose (ADR 0016).
     pub local: LocalRoutes,
-    /// The service asked where the exit is ([`ECHO`]), as the network starts
-    /// and on [`Locate::run`]; none: never.
+    /// Service asked where the exit is ([`ECHO`]), on start and [`Locate::run`]; none: never.
     pub echo: Option<Echo>,
     /// Optional fail-closed lock on the observed exit IP or country.
     pub exit_pin: ExitPin,
-    /// Periodic re-verification cadence while `exit_pin` is active; none uses
-    /// [`DEFAULT_PIN_CHECK_INTERVAL`]. Unused when `exit_pin` is [`ExitPin::Off`].
+    /// Re-verification cadence while `exit_pin` is active; none uses [`DEFAULT_PIN_CHECK_INTERVAL`].
     pub pin_check_interval: Option<Duration>,
     /// The agents' request journal (ADR 0025); none: no connection is read.
     pub journal: Option<Arc<Journal>>,
@@ -223,22 +226,18 @@ impl Network {
     pub fn exit_check(&self) -> ExitCheck {
         ExitCheck(self.asked.0.clone())
     }
-
     /// A way to update the active exit pin while the network serves.
     pub fn pin_control(&self) -> PinControl {
         PinControl(self.pin.0.clone())
     }
-
     /// A way to rotate the embedded Tor circuit while the network serves.
     pub fn tor_control(&self) -> TorControl {
         TorControl(self.tor.0.clone())
     }
-
     /// Lock-free counter of live bytes transferred across the guest NIC (read + write).
     pub fn live_bytes(&self) -> Arc<AtomicU64> {
         Arc::clone(&self.live_bytes)
     }
-
     /// Writes out the connection log on request, e.g. before the process exits.
     pub fn log_flusher(&self) -> Option<LogFlush> {
         self.stack.log_flusher()

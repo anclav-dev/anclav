@@ -40,6 +40,8 @@ rustix = { workspace = true, features = ["fs"] }
 [features]
 # Test builds of a release (cargo xtask vm-test): honour ANCLAV_VAULT=file.
 test-hooks = []
+# Entry points for the fuzz targets in `fuzz/`; never in a release build.
+fuzzing = []
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # The Keychain, for the exits' secrets.

@@ -21,6 +21,13 @@ const SECRET_NAMES: &[&str] = &[
     "cookie",
     "session",
 ];
+
+/// Whether a lowercase field or flag name denotes a secret value.
+pub(crate) fn is_secret_name(name: &str) -> bool {
+    SECRET_NAMES
+        .iter()
+        .any(|s| name == *s || name.ends_with(&format!("_{s}")) || name.ends_with(&format!("-{s}")))
+}
 /// Prefixes of the providers' keys.
 const KEY_PREFIXES: &[&str] = &["sk-", "sk_", "pk-", "ghp_", "gho_", "github_pat_", "xox", "aiza"];
 /// A run of key-like characters at least this long with letters and digits
@@ -63,7 +70,7 @@ pub fn redacted_shown(text: &str) -> String {
 fn word_redacted(word: &str) -> (String, bool) {
     let lower = word.to_ascii_lowercase();
     let bare = lower.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '_' && c != '-');
-    if SECRET_NAMES.contains(&bare) && (lower.ends_with(':') || lower.ends_with('=') || bare == "bearer") {
+    if is_secret_name(bare) && (lower.ends_with(':') || lower.ends_with('=') || bare == "bearer") {
         return (word.to_owned(), true);
     }
     if let Some(at) = named_value(&lower) {
@@ -88,10 +95,7 @@ fn named_value(lower: &str) -> Option<usize> {
     let sep = lower.find(['=', ':'])?;
     let name = lower[..sep].trim_matches(|c: char| !c.is_ascii_alphanumeric());
     let value = &lower[sep + 1..];
-    let secret = SECRET_NAMES
-        .iter()
-        .any(|s| name == *s || name.ends_with(&format!("_{s}")) || name.ends_with(&format!("-{s}")));
-    (secret && !value.is_empty()).then_some(sep + 1)
+    (is_secret_name(name) && !value.is_empty()).then_some(sep + 1)
 }
 
 /// `scheme://user:pass@host` → `scheme://…@host`.

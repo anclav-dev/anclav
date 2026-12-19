@@ -265,3 +265,27 @@ fn settings_a_newer_format_wrote_are_newer_data_never_damaged() {
     assert!(!newer.to_string().contains("remov"), "{newer}");
     assert_eq!(std::fs::read(store.path()).unwrap(), bytes, "left as it was");
 }
+
+#[test]
+fn tool_ask_alert_defaults_to_notify_and_round_trips_all_modes() {
+    let home = tempfile::tempdir().unwrap();
+    let store = FsSettings::new(Layout::new(home.path()));
+    assert_eq!(store.load().unwrap().tool_ask_alert, ToolAskAlert::Notify);
+
+    let legacy: Settings = serde_json::from_str(r#"{"ssh_config":true}"#).unwrap();
+    assert_eq!(legacy.tool_ask_alert, ToolAskAlert::Notify);
+
+    for (mode, wire) in [
+        (ToolAskAlert::Notify, "notify"),
+        (ToolAskAlert::Focus, "focus"),
+        (ToolAskAlert::Both, "both"),
+    ] {
+        let json = serde_json::to_string(&mode).unwrap();
+        assert_eq!(json, format!(r#""{wire}""#));
+        assert_eq!(serde_json::from_str::<ToolAskAlert>(&json).unwrap(), mode);
+        store.update(|s| s.tool_ask_alert = mode).unwrap();
+        assert_eq!(store.load().unwrap().tool_ask_alert, mode);
+    }
+
+    assert!(serde_json::from_str::<ToolAskAlert>(r#""silent""#).is_err());
+}

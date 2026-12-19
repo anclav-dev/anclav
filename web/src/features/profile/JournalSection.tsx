@@ -34,7 +34,7 @@ const SKELETON_ROWS = 6
 const SHOWN = 200
 const ALL = '*'
 
-type State = { view: JournalView; rows: JournalRow[] } | { error: string } | null
+type State = { key: string; view: JournalView; rows: JournalRow[] } | { key: string; error: string } | null
 
 /** The journal, kept fresh while mounted, the machine runs and the window is
  *  seen; a stopped machine's is read once (again after «Clear» or a start). A
@@ -42,6 +42,7 @@ type State = { view: JournalView; rows: JournalRow[] } | { error: string } | nul
 function useJournal(profileId: string, running: boolean): [State, () => void] {
   const [state, setState] = useState<State>(null)
   const [epoch, setEpoch] = useState(0)
+  const key = `${profileId}:${running ? '1' : '0'}:${epoch}`
   useEffect(() => {
     let live = true
     let timer: ReturnType<typeof setTimeout> | null = null
@@ -61,11 +62,11 @@ function useJournal(profileId: string, running: boolean): [State, () => void] {
           loaded = true
           rows = view.rows.length ? [...rows, ...view.rows].slice(-KEPT) : rows
           again = view.running
-          setState({ view, rows })
+          setState({ key, view, rows })
         }, (e: unknown) => {
           if (!live) return
           loaded = true
-          setState({ error: errorMessage(e) })
+          setState({ key, error: errorMessage(e) })
         })
         .finally(() => { busy = false; next() })
     }
@@ -77,8 +78,9 @@ function useJournal(profileId: string, running: boolean): [State, () => void] {
       if (timer !== null) clearTimeout(timer)
       document.removeEventListener('visibilitychange', onVisibility)
     }
-  }, [profileId, running, epoch])
-  return [state, () => { setState(null); setEpoch(e => e + 1) }]
+  }, [profileId, running, epoch, key])
+  const current = state?.key === key ? state : null
+  return [current, () => { setState(null); setEpoch(e => e + 1) }]
 }
 
 function options(values: string[], all: string): SelectOption<string>[] {
@@ -149,8 +151,14 @@ export function JournalSection({ profileId, running, onRestart }: {
           <OptionSelect className="w-auto min-w-32" label={t('Status')} value={status} onChange={setStatus} options={STATUS} />
         </div>
         {view ? <Notice view={view} onRestart={onRestart} /> : null}
-        {state && 'error' in state ? <SettingsNote><VisibleText text={state.error} /></SettingsNote>
-          : !view ? <TableRowsSkeleton rows={SKELETON_ROWS} columns={3} label={t('Loading the journal')} />
+        {state && 'error' in state ? (
+          <SettingsNote>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span role="alert" className="text-xs text-destructive-foreground"><VisibleText text={state.error} /></span>
+              <Button size="xs" variant="outline" onClick={reload}>{t('Retry')}</Button>
+            </div>
+          </SettingsNote>
+        ) : !view ? <TableRowsSkeleton rows={SKELETON_ROWS} columns={3} label={t('Loading the journal')} />
             : filtered.length === 0 ? (
               <SettingsNote>{rows.length ? t('Nothing matches.') : t('No requests yet.')}</SettingsNote>
             ) : (

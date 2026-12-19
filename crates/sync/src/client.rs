@@ -4,6 +4,7 @@
 use std::io::{self, BufReader, BufWriter, Write};
 use std::os::unix::net::UnixStream;
 use std::sync::mpsc;
+use std::time::Duration;
 
 use crate::classify::Limits;
 use crate::fsops::{Refusal, Root};
@@ -11,6 +12,10 @@ use crate::scan::Rules;
 use crate::transfer::{Arriving, HashingWriter, Planned, receive_file, send_file};
 use crate::tree::{Entry, Hash, Tree};
 use crate::wire::{PROTOCOL, Reply, Request, WireError, recv, recv_content, send};
+
+/// Bounded read/write timeout on cycle RPC streams (and the initial watch handshake)
+/// so a wedged guest or dropped tunnel never stalls a sync loop indefinitely.
+const CYCLE_IO_TIMEOUT: Duration = Duration::from_secs(45);
 
 /// One change on the guest's side.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -90,6 +95,8 @@ impl Conn {
         ignore: &[String],
         watch: bool,
     ) -> Result<Self, WireError> {
+        stream.set_read_timeout(Some(CYCLE_IO_TIMEOUT))?;
+        stream.set_write_timeout(Some(CYCLE_IO_TIMEOUT))?;
         let mut conn = Self {
             r: BufReader::new(stream.try_clone()?),
             w: BufWriter::new(stream.try_clone()?),
@@ -104,7 +111,13 @@ impl Conn {
         send(&mut conn.w, &hello)?;
         conn.w.flush()?;
         match recv(&mut conn.r)? {
-            Reply::Hello { .. } => Ok(conn),
+            Reply::Hello { .. } => {
+                if watch {
+                    // Long-lived change-notice streams wait indefinitely for guest events.
+                    conn.stream.set_read_timeout(None)?;
+                }
+                Ok(conn)
+            }
             Reply::Error { message } => Err(WireError::Io(io::Error::other(message))),
             _ => Err(WireError::Unexpected),
         }
@@ -331,4 +344,38 @@ fn read_replies(
         results.push(result);
     }
     Ok(results)
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "tests fail by panicking")]
+mod tests {
+    use super::*;
+
+    fn open_pair(watch: bool) -> (Conn, mpsc::Sender<()>, std::thread::JoinHandle<()>) {
+        let (client, mut server) = UnixStream::pair().unwrap();
+        let (done_tx, done_rx) = mpsc::channel();
+        let t = std::thread::spawn(move || {
+            let mut r = BufReader::new(server.try_clone().unwrap());
+            let _req: Request = recv(&mut r).unwrap();
+            send(&mut server, &Reply::Hello { protocol: PROTOCOL }).unwrap();
+            let _ = done_rx.recv();
+        });
+        let conn = Conn::open(client, "app", &[], watch).unwrap();
+        (conn, done_tx, t)
+    }
+
+    #[test]
+    fn cycle_stream_sets_bounded_io_timeouts_while_watch_clears_read_timeout() {
+        let (cycle, cycle_done, cycle_t) = open_pair(false);
+        assert_eq!(cycle.stream.read_timeout().unwrap(), Some(CYCLE_IO_TIMEOUT));
+        assert_eq!(cycle.stream.write_timeout().unwrap(), Some(CYCLE_IO_TIMEOUT));
+        drop(cycle_done);
+        cycle_t.join().unwrap();
+
+        let (watch, watch_done, watch_t) = open_pair(true);
+        assert_eq!(watch.stream.read_timeout().unwrap(), None);
+        assert_eq!(watch.stream.write_timeout().unwrap(), Some(CYCLE_IO_TIMEOUT));
+        drop(watch_done);
+        watch_t.join().unwrap();
+    }
 }

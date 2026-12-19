@@ -5,7 +5,7 @@
 import { useState } from 'react'
 import {
   ActivityIcon, CheckIcon, CopyIcon, DownloadIcon, ExternalLinkIcon, HashIcon, HeartPulseIcon, InfoIcon, LanguagesIcon,
-  PanelTopIcon, RefreshCwIcon, RotateCwIcon, StethoscopeIcon,
+  PanelTopIcon, PowerIcon, RefreshCwIcon, RotateCwIcon, StethoscopeIcon,
 } from 'lucide-react'
 
 import { api, errorMessage, type AppSettings, type AppUpdateCheck, type AppUpdateProgress } from '~/shared/api'
@@ -23,8 +23,11 @@ import { Switch } from '~/shared/ui/switch'
 import { showError } from '~/shared/ui/error-toast'
 import type { SettingsSectionId } from '../model'
 import { isSafeAppReleaseUrl } from './app-update'
+import { AutoUpdateComponentRows } from './AutoUpdateComponentRows'
 import { SystemHealthDialog } from './SystemHealthDialog'
 import { SystemImageUpdateRow } from './SystemImageUpdateRow'
+import { TelemetryRow } from './TelemetryRow'
+import { ToolAskAlertRow } from './ToolAskAlertRow'
 import { Hint } from '~/shared/ui/hint'
 import { memoryText } from '~/shared/format'
 
@@ -44,7 +47,39 @@ export function GeneralSettings({ value, error = null, onRetry, onChange }: {
             if (next !== lang()) api.setLanguage(next).then(() => setLang(next), (e: unknown) => showError(e))
           }} />} />
       <MenuBarRow value={value?.menuBarIcon ?? null} error={error} onRetry={onRetry} onChange={onChange} />
+      <ToolAskAlertRow value={value?.toolAskAlert ?? null} failed={value === null && error !== null} onChange={onChange} />
+      <LaunchAtLoginRow
+        value={value === null ? null : Boolean(value.launchAtLogin)}
+        failed={value === null && error !== null}
+        onChange={onChange}
+      />
     </SettingsSection>
+  )
+}
+
+/** OS autostart on user login (macOS LaunchAgent / Linux XDG autostart). */
+function LaunchAtLoginRow({ value, failed, onChange }: {
+  value: boolean | null
+  failed: boolean
+  onChange: (s: AppSettings) => void
+}) {
+  const [on, setOn] = useState<boolean | null>(null)
+  const shown = on ?? value
+  const toggle = (next: boolean) => {
+    setOn(next)
+    api.setLaunchAtLogin(next).then(s => { setOn(null); onChange(s) }, (e: unknown) => { setOn(null); showError(e) })
+  }
+  return (
+    <SettingsRow
+      title={t('Launch anclav at login')}
+      icon={<PowerIcon />}
+      description={t('Starts anclav automatically when you sign in to this computer.')}
+      control={failed
+        ? <Switch aria-label={t('Launch anclav at login')} checked={false} disabled />
+        : shown === null
+          ? <Skeleton className="h-4 w-6" />
+          : <Switch aria-label={t('Launch anclav at login')} checked={shown} onCheckedChange={v => toggle(Boolean(v))} />}
+    />
   )
 }
 
@@ -81,6 +116,8 @@ function MenuBarRow({ value, error, onRetry, onChange }: {
 export function AboutSettings({
   value,
   currentImageId,
+  autoUpdateImages,
+  autoUpdateServerParts,
   checkAppUpdate,
   openReleaseUrl,
   onNavigateSection,
@@ -89,6 +126,8 @@ export function AboutSettings({
   value: AppSettings['about']
   /** Installed guest image id from `AppSettings.image`, when loaded. */
   currentImageId?: string | null
+  autoUpdateImages?: boolean
+  autoUpdateServerParts?: boolean
   /** Override for deterministic unit tests; defaults to `api.checkAppUpdate`. */
   checkAppUpdate?: () => Promise<AppUpdateCheck>
   /** Override for deterministic unit tests; defaults to `api.openAppReleaseUrl`. */
@@ -101,9 +140,15 @@ export function AboutSettings({
       <VersionRow version={value.version} checkUpdate={checkAppUpdate} openRelease={openReleaseUrl} />
       <SystemImageUpdateRow currentImageId={currentImageId} />
       <AutoUpdateRow />
+      <AutoUpdateComponentRows
+        autoUpdateImages={autoUpdateImages}
+        autoUpdateServerParts={autoUpdateServerParts}
+        onSettingsChange={onSettingsChange}
+      />
       <SettingsRow title={t('Build')} icon={<HashIcon />} control={<Mono>{value.build}</Mono>} />
       <UseRow />
       <DiagnosticsRow onNavigateSection={onNavigateSection} onSettingsChange={onSettingsChange} />
+      <TelemetryRow />
     </SettingsSection>
   )
 }
@@ -143,8 +188,8 @@ function versionUpdateStatus({
           className="h-1 w-full max-w-64 overflow-hidden rounded-xs bg-border"
         >
           <div
-            className="h-full bg-foreground transition-[width] duration-150 ease-out motion-reduce:transition-none"
-            style={{ width: `${pct}%` }}
+            className="h-full w-full origin-left bg-foreground transition-transform duration-popup ease-out motion-reduce:transition-none"
+            style={{ transform: `scaleX(${pct / 100})` }}
           />
         </div>
       </div>

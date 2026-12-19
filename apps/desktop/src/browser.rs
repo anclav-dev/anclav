@@ -5,16 +5,15 @@
 //! its own profile (ignoring/forbidding cross-profile arguments); the trusted `main`
 //! window supplies an explicit `profile_id` for embedded tabs. Nothing listens anywhere.
 
-use std::net::Shutdown;
-use std::os::unix::net::UnixStream;
-
-use anclav_app::{BrowserStatus, MachineRuntime, RuntimeStatus};
-use anclav_domain::{BrowserChange, BrowserPage};
-use anclav_vmm_client::agent_browser::{AgentBrowserStatus, pause_agent, read_state, resume_agent};
+use anclav_app::{BrowserStatus, RuntimeStatus};
+use anclav_domain::BrowserPage;
+use anclav_vmm_client::agent_browser::AgentBrowserStatus;
 use serde::Serialize;
 use tauri::ipc::{Channel, InvokeBody, Request};
 use tauri::{AppHandle, Manager, WebviewWindow};
 
+#[path = "browser_ops.rs"]
+mod ops;
 #[path = "browser_remote.rs"]
 mod remote;
 #[path = "browser_views.rs"]
@@ -23,30 +22,22 @@ mod views;
 pub use self::views::{BrowserCap, BrowserState, BrowserView, ShownWindow, ViewEvent};
 
 use crate::Shared;
-use crate::bridge::{self, Input, WhenFull};
+use crate::bridge::Input;
 use crate::browser_window;
 use crate::clipboard;
 use crate::error::{Code, CommandError, CommandResult};
 use crate::off_main;
 use crate::views::profile_id as parse_profile_id;
 
-const READ_CHUNK: usize = 64 * 1024;
 /// `view_write`'s headers (its body is the bytes): the view, and the profile
 /// the main window names.
 const VIEW_HEADER: &str = "anclav-view";
 const PROFILE_HEADER: &str = "anclav-profile";
 
-/// Resolves which profile a browser command acts on and whether the caller is
-/// the trusted `main` window.
-///
-/// Security invariant: a `browser-*` window ALWAYS derives its profile strictly
-/// from its window label and forbids any mismatched `requested` argument. Only
-/// the `main` window may supply an explicit `profile_id`.
+/// Resolves profile id and whether caller is `main` (`browser-*` windows are pinned to their own profile).
 pub(crate) fn resolve_profile(window_label: &str, requested: Option<&str>) -> CommandResult<(String, bool)> {
     if let Some(own) = browser_window::profile_of(window_label) {
-        if let Some(req) = requested
-            && req != own
-        {
+        if requested.is_some_and(|req| req != own) {
             return Err(CommandError::new(Code::Internal));
         }
         return Ok((own.to_owned(), false));
@@ -60,8 +51,6 @@ pub(crate) fn resolve_profile(window_label: &str, requested: Option<&str>) -> Co
     Err(CommandError::new(Code::Internal))
 }
 
-/// Ensures the calling window is allowed to use browser clipboard commands
-/// (`browser-*` or `main`).
 pub(crate) fn ensure_browser_caller(window_label: &str) -> CommandResult<()> {
     if window_label == crate::window::MAIN || browser_window::profile_of(window_label).is_some() {
         Ok(())
@@ -70,7 +59,6 @@ pub(crate) fn ensure_browser_caller(window_label: &str) -> CommandResult<()> {
     }
 }
 
-/// View stream ownership key scoping every VNC view to its `(window, profile)`.
 pub(crate) fn view_owner(window_label: &str, profile_id: &str) -> String {
     format!("{window_label}:{profile_id}")
 }
@@ -113,6 +101,7 @@ pub async fn browser_open(
                 _ => None,
             });
         let shown = core.browser().open(&pid, url, &mut rand::rng())?;
+        crate::telemetry::note_milestone(core, "first_browser_or_agent");
         if core.profile(&id).is_ok_and(|p| !p.location.is_local()) {
             remote::follow(app.clone(), id, pid);
         }
@@ -144,27 +133,61 @@ pub async fn browser_close(
     .await
 }
 
+/// Restarts a profile's browser cleanly (`close_and_wait` then `open`),
+/// preserving standalone vs embedded mode without leaking `embedded = true`.
+#[tauri::command]
+pub async fn browser_restart(app: AppHandle, id: String) -> CommandResult<()> {
+    off_main::run(app, move |app, shared| {
+        let pid = parse_profile_id(&id)?;
+        let core = &shared.core;
+        shared.browsers.wait_closed(&id);
+        core.prepare_secrets();
+        core.browser().check(&pid)?;
+        crate::machines::ensure_running(app, shared, &id)?;
+        core.browser().close_settled(&pid)?;
+        let _ = core.browser().open(&pid, None, &mut rand::rng())?;
+        if core.profile(&id).is_ok_and(|p| !p.location.is_local())
+            && (app.get_webview_window(&browser_window::label(&id)).is_some()
+                || shared.browsers.is_embedded(&id))
+        {
+            remote::follow(app.clone(), id.clone(), pid);
+        }
+        shared
+            .machines
+            .publish(app, core, &crate::profile_rows::Scope::one(&id));
+        Ok(())
+    })
+    .await
+}
+
+/// Clears embedded-viewer state when `BrowserWorkspace` hides (tab switch /
+/// unmount) without closing the guest browser, stopping any remote status poll.
+#[tauri::command]
+pub async fn browser_embedded_hidden(app: AppHandle, id: String) -> CommandResult<()> {
+    off_main::run(app, move |_, shared| {
+        shared.browsers.set_embedded(&id, false);
+        shared.views.close_owned(&view_owner(crate::window::MAIN, &id));
+        remote::stop(&id);
+        Ok(())
+    })
+    .await
+}
+
 /// The most text the clipboard passes between the computer and a browser.
 const CLIPBOARD_LIMIT: usize = 1 << 20;
 
-/// The computer's clipboard text for the browser: the person pressed ⌘V in it
-/// (ADR 0009).
 #[tauri::command]
 pub async fn browser_paste(app: AppHandle, window: WebviewWindow) -> CommandResult<String> {
     ensure_browser_caller(window.label())?;
     off_main::run(app, |_, _| {
         let text = clipboard::read()?;
-        if text.len() > CLIPBOARD_LIMIT {
-            return Err(CommandError::new(Code::Clipboard));
-        }
-        Ok(text)
+        (text.len() <= CLIPBOARD_LIMIT)
+            .then_some(text)
+            .ok_or_else(|| CommandError::new(Code::Clipboard))
     })
     .await
 }
 
-/// What the browser copied right after the person pressed ⌘C or ⌘X in it, for
-/// the computer's clipboard; the page passes nothing else the machine copies
-/// (ADR 0009).
 #[tauri::command]
 pub async fn browser_copy(app: AppHandle, window: WebviewWindow, text: String) -> CommandResult<()> {
     ensure_browser_caller(window.label())?;
@@ -174,8 +197,7 @@ pub async fn browser_copy(app: AppHandle, window: WebviewWindow, text: String) -
     off_main::run(app, move |_, _| clipboard::write(&text)).await
 }
 
-/// The profile's browser state; later changes come as
-/// [`browser_window::STATE_EVENT`].
+/// The profile's browser state; later changes come as [`browser_window::STATE_EVENT`].
 #[tauri::command]
 pub async fn browser_state(
     app: AppHandle,
@@ -190,13 +212,13 @@ pub async fn browser_state(
             .runtime
             .reported_status_for(&profile)
             .map_err(|e| anclav_app::AppError::at("machine status", e))?;
-        let view = BrowserView::of(&status);
+        let view = BrowserView::of(&profile, &status);
         let restore_session = shared
             .core
             .browser()
             .persona(&profile.id, &mut rand::rng())
             .ok()
-            .map(|(_, settings)| settings.restore_session());
+            .map(|(_, s)| s.restore_session());
         Ok(BrowserState {
             id,
             name: profile.name,
@@ -222,30 +244,7 @@ pub async fn view_open(
     let (id, _) = resolve_profile(window.label(), profile_id.as_deref())?;
     let owner = view_owner(window.label(), &id);
     off_main::run(app, move |app, shared| {
-        let pid = parse_profile_id(&id)?;
-        let socket = shared.core.runtime.view_socket(&pid);
-        let stream = UnixStream::connect(&socket).map_err(CommandError::failed)?;
-        let reader = stream.try_clone().map_err(CommandError::failed)?;
-        let writer = stream.try_clone().map_err(CommandError::failed)?;
-        let end = Box::new(move || {
-            let _ = stream.shutdown(Shutdown::Both);
-        });
-        // A display server that stops reading closes the view rather than
-        // piling up the page's input.
-        let key = shared
-            .views
-            .add(&owner, Box::new(writer), None, end, WhenFull::Close)?;
-        let lease = shared.viewer_leases.acquire_app(app, pid);
-        let app = app.clone();
-        std::thread::spawn(move || {
-            let _lease = lease;
-            bridge::pump(reader, READ_CHUNK, |data| {
-                bridge::send_bytes(&events, data.to_vec())
-            });
-            bridge::send_event(&events, ViewEvent::Closed);
-            Manager::state::<Shared>(&app).views.forget(key);
-        });
-        Ok(key)
+        ops::open_view(app, shared, &owner, &id, events)
     })
     .await
 }
@@ -316,16 +315,7 @@ pub async fn browser_agent_status(
     profile_id: Option<String>,
 ) -> CommandResult<AgentBrowserStatus> {
     let (id, _) = resolve_profile(window.label(), profile_id.as_deref())?;
-    off_main::run(app, move |_, shared| {
-        let profile = shared.core.profile(&id)?;
-        let enabled = profile
-            .browser
-            .as_ref()
-            .is_some_and(anclav_domain::BrowserPersona::agent_control);
-        let socket = shared.core.runtime.view_socket(&profile.id);
-        Ok(read_state(&socket).into_status(enabled))
-    })
-    .await
+    off_main::run(app, move |_, shared| ops::agent_status(shared, &id)).await
 }
 
 #[tauri::command]
@@ -336,27 +326,7 @@ pub async fn browser_agent_stop(
     disable: Option<bool>,
 ) -> CommandResult<AgentBrowserStatus> {
     let (id, _) = resolve_profile(window.label(), profile_id.as_deref())?;
-    off_main::run(app, move |app, shared| {
-        let profile = shared.core.profile(&id)?;
-        let socket = shared.core.runtime.view_socket(&profile.id);
-        let state = pause_agent(&socket).map_err(CommandError::failed)?;
-        let enabled = if disable.unwrap_or(false) {
-            let _ = shared.core.browser_for(&profile).change(
-                &profile.id,
-                BrowserChange::AgentControl(false),
-                &mut rand::rng(),
-            )?;
-            crate::profiles::changed(app, shared, &profile.id);
-            false
-        } else {
-            profile
-                .browser
-                .as_ref()
-                .is_some_and(anclav_domain::BrowserPersona::agent_control)
-        };
-        Ok(state.into_status(enabled))
-    })
-    .await
+    off_main::run(app, move |app, shared| ops::agent_stop(app, shared, &id, disable)).await
 }
 
 #[tauri::command]
@@ -366,32 +336,23 @@ pub async fn browser_agent_resume(
     profile_id: Option<String>,
 ) -> CommandResult<AgentBrowserStatus> {
     let (id, _) = resolve_profile(window.label(), profile_id.as_deref())?;
-    off_main::run(app, move |_, shared| {
-        let profile = shared.core.profile(&id)?;
-        let socket = shared.core.runtime.view_socket(&profile.id);
-        let state = resume_agent(&socket).map_err(CommandError::failed)?;
-        let enabled = profile
-            .browser
-            .as_ref()
-            .is_some_and(anclav_domain::BrowserPersona::agent_control);
-        Ok(state.into_status(enabled))
-    })
-    .await
+    off_main::run(app, move |_, shared| ops::agent_resume(shared, &id)).await
 }
 
 /// Ends the browser of a window or embedded tab that closed, off the UI thread.
 pub fn close_in_machine(app: &AppHandle, id: String) {
-    Manager::state::<Shared>(app).browsers.closing(&id);
+    let guard = Manager::state::<Shared>(app).browsers.begin_closing(&id);
     let app = app.clone();
-    std::thread::spawn(move || {
-        let shared = Manager::state::<Shared>(&app);
-        let core = &shared.core;
-        core.prepare_secrets();
-        if let Ok(pid) = parse_profile_id(&id) {
-            let _ = core.browser().close(&pid);
-        }
-        shared.browsers.closed(&id);
-    });
+    let _ = std::thread::Builder::new()
+        .name("browser-close".into())
+        .spawn(move || {
+            let _guard = guard;
+            let shared = Manager::state::<Shared>(&app);
+            shared.core.prepare_secrets();
+            if let Ok(pid) = parse_profile_id(&id) {
+                let _ = shared.core.browser().close(&pid);
+            }
+        });
 }
 
 #[cfg(test)]

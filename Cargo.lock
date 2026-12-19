@@ -126,8 +126,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "anclav-accounts"
+version = "0.3.9"
+dependencies = [
+ "anclav-domain",
+ "anyhow",
+ "base64 0.22.1",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "anclav-app"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "anclav-domain",
  "rand 0.9.5",
@@ -137,7 +150,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-cli"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "anclav-app",
  "anclav-domain",
@@ -157,6 +170,7 @@ dependencies = [
  "clap",
  "libc",
  "rand 0.9.5",
+ "rmcp",
  "rpassword",
  "rustix",
  "serde_json",
@@ -167,7 +181,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-desktop"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "anclav-app",
  "anclav-domain",
@@ -190,6 +204,7 @@ dependencies = [
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",
+ "percent-encoding",
  "portable-pty",
  "rand 0.9.5",
  "rfd",
@@ -207,20 +222,23 @@ dependencies = [
 
 [[package]]
 name = "anclav-domain"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "aes",
  "aes-gcm",
  "base64 0.22.1",
  "cbc",
  "crc32fast",
+ "data-encoding",
  "des",
  "deunicode",
  "flate2",
+ "hex",
  "hmac",
  "idna",
  "jsonc-parser",
  "pbkdf2",
+ "percent-encoding",
  "psl",
  "rand 0.9.5",
  "serde",
@@ -234,8 +252,9 @@ dependencies = [
 
 [[package]]
 name = "anclav-guest-agent"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
+ "anclav-accounts",
  "anclav-domain",
  "anclav-guest-protocol",
  "anclav-proc-detail",
@@ -245,18 +264,20 @@ dependencies = [
  "crc32fast",
  "flate2",
  "procfs-core",
+ "rmcp",
  "rustix",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
+ "tokio",
  "toml_edit 0.25.21+spec-1.1.0",
  "vsock",
 ]
 
 [[package]]
 name = "anclav-guest-protocol"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "anclav-domain",
  "serde",
@@ -265,12 +286,31 @@ dependencies = [
 ]
 
 [[package]]
-name = "anclav-host-build"
-version = "0.3.8"
+name = "anclav-host-bridge"
+version = "0.3.9"
 dependencies = [
+ "anclav-domain",
+ "anclav-guest-protocol",
+ "anclav-host-build",
+ "anclav-vmm-protocol",
+ "anyhow",
+ "libc",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tracing",
+]
+
+[[package]]
+name = "anclav-host-build"
+version = "0.3.9"
+dependencies = [
+ "hex",
+ "landlock",
  "libc",
  "rustix",
  "serde",
+ "serde_json",
  "sha2 0.10.9",
  "tempfile",
  "thiserror 2.0.21",
@@ -279,15 +319,18 @@ dependencies = [
 
 [[package]]
 name = "anclav-host-program"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
+ "rustix",
  "tempfile",
+ "zeroize",
 ]
 
 [[package]]
 name = "anclav-net"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
+ "anclav-domain",
  "anclav-host-program",
  "anclav-net",
  "arti-client",
@@ -318,7 +361,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-proc-detail"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "anclav-domain",
  "netlink-packet-core",
@@ -330,7 +373,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-reach"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "anclav-app",
  "anclav-domain",
@@ -342,15 +385,17 @@ dependencies = [
 
 [[package]]
 name = "anclav-release"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "anclav-app",
  "anclav-domain",
+ "anclav-host-program",
  "base64 0.22.1",
  "ring",
  "rustix",
  "rustls",
  "ruzstd",
+ "semver",
  "serde",
  "serde_json",
  "tempfile",
@@ -360,10 +405,11 @@ dependencies = [
 
 [[package]]
 name = "anclav-remote"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "anclav-app",
  "anclav-domain",
+ "anclav-host-bridge",
  "anclav-host-program",
  "anclav-net",
  "anclav-sync",
@@ -385,8 +431,9 @@ dependencies = [
 
 [[package]]
 name = "anclav-remote-helper"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
+ "anclav-accounts",
  "anclav-domain",
  "anclav-guest-protocol",
  "anclav-proc-detail",
@@ -394,17 +441,19 @@ dependencies = [
  "anclav-vmm-protocol",
  "anyhow",
  "procfs-core",
+ "rmcp",
  "rustix",
  "serde",
  "serde_json",
  "tempfile",
  "tokio",
+ "toml_edit 0.25.21+spec-1.1.0",
  "zeroize",
 ]
 
 [[package]]
 name = "anclav-runtime-krun"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "anclav-app",
  "anclav-domain",
@@ -421,7 +470,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-ssh"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "anclav-app",
  "anclav-domain",
@@ -432,7 +481,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-store-fs"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "anclav-app",
  "anclav-domain",
@@ -459,8 +508,9 @@ dependencies = [
 
 [[package]]
 name = "anclav-sync"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
+ "anclav-domain",
  "anclav-host-program",
  "blake3",
  "caseless",
@@ -479,10 +529,11 @@ dependencies = [
 
 [[package]]
 name = "anclav-vmm"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "anclav-domain",
  "anclav-guest-protocol",
+ "anclav-host-bridge",
  "anclav-host-build",
  "anclav-net",
  "anclav-sync",
@@ -501,7 +552,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-vmm-client"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "anclav-app",
  "anclav-domain",
@@ -518,7 +569,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-vmm-protocol"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "anclav-domain",
  "anclav-guest-protocol",
@@ -2271,6 +2322,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "enumflags2"
+version = "0.7.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1027f7680c853e056ebcec683615fb6fbbc07dbaa13b4d5d9442b146ded4ecef"
+dependencies = [
+ "enumflags2_derive",
+]
+
+[[package]]
+name = "enumflags2_derive"
+version = "0.7.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "67c78a4d8fdf9953a5c9d458f9efe940fd97a0cab0941c075a813ac594733827"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "enumset"
 version = "1.1.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3795,6 +3866,17 @@ checksum = "07293a4e297ac234359b510362495713f75ea345d5307140414f20c69ffeb087"
 dependencies = [
  "bitflags 2.13.2",
  "libc",
+]
+
+[[package]]
+name = "landlock"
+version = "0.4.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "03795bb5dba9d001e861618f7301289e3ad0bb146d0a8192ff5fd8b06d069087"
+dependencies = [
+ "enumflags2",
+ "libc",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -5482,6 +5564,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "rmcp"
+version = "3.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1bc956cc52c2f4e749a22e0f8f88749ced0622a9743ea897dedc1ecf182c5036"
+dependencies = [
+ "futures",
+ "indexmap 2.14.2",
+ "jiff 1.1.0",
+ "libc",
+ "pastey",
+ "percent-encoding",
+ "pin-project-lite",
+ "schemars 1.2.3",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "unicode-general-category",
+ "unicode-normalization",
+ "uuid",
+]
+
+[[package]]
 name = "rpassword"
 version = "7.5.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5678,7 +5785,7 @@ checksum = "3fbf2ae1b8bc8e02df939598064d22402220cd5bbcca1c76f7d6a310974d5615"
 dependencies = [
  "dyn-clone",
  "indexmap 1.9.3",
- "schemars_derive",
+ "schemars_derive 0.8.22",
  "serde",
  "serde_json",
  "url",
@@ -5705,6 +5812,7 @@ checksum = "ab508826f74a77ca9d5aba6ff19b522583ee3eaf28a19384ff3d0e5835fadf6e"
 dependencies = [
  "dyn-clone",
  "ref-cast",
+ "schemars_derive 1.2.3",
  "serde",
  "serde_json",
 ]
@@ -5717,8 +5825,20 @@ checksum = "32e265784ad618884abaea0600a9adf15393368d840e0222d101a072f3f7534d"
 dependencies = [
  "proc-macro2",
  "quote",
- "serde_derive_internals",
+ "serde_derive_internals 0.29.1",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "schemars_derive"
+version = "1.2.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e1c3a92094fa7d61aa124645844facb6b554dfc797136d0f5fd1f890e2bffc69"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "serde_derive_internals 0.30.0",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -5871,6 +5991,17 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "serde_derive_internals"
+version = "0.30.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f852137cce035d6a4df67ccce505ff6b3e9fd3a10e3e52b24dc71e650bb1a9bd"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -6984,6 +7115,7 @@ dependencies = [
  "futures-core",
  "futures-io",
  "futures-sink",
+ "libc",
  "pin-project-lite",
  "tokio",
 ]
@@ -8356,6 +8488,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "unicode-general-category"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0b993bddc193ae5bd0d623b49ec06ac3e9312875fdae725a975c51db1cc1677f"
+
+[[package]]
 name = "unicode-ident"
 version = "1.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9404,7 +9542,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "anclav-domain",
  "anclav-release",

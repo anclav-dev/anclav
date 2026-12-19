@@ -148,16 +148,22 @@ export function NetworkSection({ profile, agentsEnabled, onChange, onRestart, on
 
   const blockedHosts = profile.privacy.blocked.map(b => b.name)
   if (activeSubview === 'agent-access') {
-    return <AgentAccessFullView profile={profile} onClose={() => setSubview(null)} />
+    return (
+      <div className="animate-section-in motion-reduce:animate-none">
+        <AgentAccessFullView profile={profile} onClose={() => setSubview(null)} />
+      </div>
+    )
   }
   if (activeSubview === 'connections') {
     return (
-      <ConnectionsFullView
-        profileId={profile.id}
-        blockedHosts={blockedHosts}
-        onProfileChange={onChange}
-        onClose={() => setSubview(null)}
-      />
+      <div className="animate-section-in motion-reduce:animate-none">
+        <ConnectionsFullView
+          profileId={profile.id}
+          blockedHosts={blockedHosts}
+          onProfileChange={onChange}
+          onClose={() => setSubview(null)}
+        />
+      </div>
     )
   }
 
@@ -177,12 +183,12 @@ export function NetworkSection({ profile, agentsEnabled, onChange, onRestart, on
         <Collapsible open={advancedOpen} onOpenChange={setAdvancedOpen}>
           <CollapsibleTrigger className="group/fold flex items-center gap-1.5 rounded-md px-0.5 py-0.5 text-xs font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
             <ChevronRightIcon aria-hidden
-              className="size-3.5 shrink-0 transition-transform duration-hover motion-reduce:transition-none group-data-panel-open/fold:rotate-90" />
+              className="size-3.5 shrink-0 transition-transform duration-hover ease-out motion-reduce:transition-none group-data-panel-open/fold:rotate-90" />
             <span>{t('Advanced routing')}</span>
           </CollapsibleTrigger>
           <CollapsiblePanel>
             <div className="pt-3">
-              {advancedOpen ? <EntryHopSection key={`entry-${profile.id}`} profile={profile} /> : null}
+              <EntryHopSection key={`entry-${profile.id}`} profile={profile} />
             </div>
           </CollapsiblePanel>
         </Collapsible>

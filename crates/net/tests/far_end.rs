@@ -78,6 +78,7 @@ fn the_system_network_behind_a_wireguard_entry_never_reaches_a_private_answer() 
         dns: RESOLVER.0,
         log: log.path().join("net.log"),
         log_keep_days: 7,
+        log_rotate_bytes: anclav_net::ROTATE_AT,
         blocked: vec![],
         local: anclav_net::LocalRoutes::default(),
         echo: None,

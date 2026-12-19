@@ -292,8 +292,7 @@ fn entry_subcommands_parse() {
 fn new_creates_profile_in_folder_and_encrypted_on_server_end_to_end() {
     use anclav_app::ServerStore;
     use anclav_domain::{
-        Kvm, Location, PartVersion, Server, ServerFacts, ServerHealth, ServerHost, ServerId, ServerKey,
-        ServerName, ServerUser,
+        Location, Server, ServerFacts, ServerHealth, ServerHost, ServerId, ServerKey, ServerName, ServerUser,
     };
     use rand::SeedableRng;
     use rand::rngs::StdRng;
@@ -361,20 +360,11 @@ fn new_creates_profile_in_folder_and_encrypted_on_server_end_to_end() {
         ServerKey::Own(anclav_domain::KeyName::try_from("id_ed25519").unwrap()),
     );
     srv.health = ServerHealth::Checked {
-        facts: ServerFacts {
-            os: "Linux".into(),
-            machine: "x86_64".into(),
-            kernel: "6.8.0".into(),
-            kvm: Kvm::Usable,
-            free_bytes: Some(40 * 1024 * 1024 * 1024),
-            systemd_user: true,
-            gocryptfs: true,
-            linger: true,
-            swap: false,
-            swap_wipe: false,
-            part: Some(PartVersion::try_from("0.1.0").unwrap()),
-            boot_id: Some("550e8400-e29b-41d4-a716-446655440000".into()),
-        },
+        facts: ServerFacts::parse(
+            "os=Linux\nmachine=x86_64\nkernel=6.8.0\nkvm=usable\nfree_kib=41943040\n\
+             systemd_user=yes\ngocryptfs=yes\nlinger=yes\nswap=off\npart=0.1.0\n\
+             boot_id=550e8400-e29b-41d4-a716-446655440000\n",
+        ),
     };
     ctx.servers.save(&srv).unwrap();
     new_cmd::run(

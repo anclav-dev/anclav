@@ -6,7 +6,8 @@ import { describe, it } from 'node:test'
 
 import { act, fireEvent, h, renderUi, screen, userClick, userPress, waitFor } from './render.ts'
 import {
-  api, type ConnectExternalResult, type ExternalAppView, type ProfileDetail, type ProjectView,
+  api, type ConnectExternalResult, type ExternalAppView, type HarnessRow, type HarnessesView,
+  type ProfileDetail, type ProjectView,
 } from '../src/shared/api.ts'
 import { clipboard } from '../src/shared/ui/context-menu.tsx'
 import { ConnectEditorDialog } from '../src/features/profile/ConnectEditorDialog.tsx'
@@ -74,17 +75,31 @@ function stepTexts(): string[] {
   return [...document.querySelectorAll('ol li > span:last-child')].map(el => el.textContent?.trim() ?? '')
 }
 
+function allHarnessesInstalled(): HarnessesView {
+  const row = (id: string, title: string): HarnessRow => ({
+    id, title, version: '1.0.0', installed: '1.0.0', outdated: false, update: 'latest',
+    providers: [], signsIn: false, login: `${id} login`, headlessLogin: null,
+    tellsSignIn: true, permissionMode: 'ask', updateFailed: null,
+  })
+  return {
+    harnesses: [row('claude-code', 'Claude Code'), row('codex', 'Codex'), row('opencode', 'OpenCode')],
+    providers: [], endpoints: [], claudeCode: null, variables: [],
+  }
+}
+
 describe('ConnectEditorDialog', () => {
   it('launches directRemote IDEs in 1 click, opens their guides via ?, and launches with live folder', async () => {
     const origListApps = api.listExternalApps
     const origConnect = api.connectExternalApp
     const origListProjects = api.listProjects
+    const origHarnesses = api.harnesses
     const connectCalls: [string, string, string | null | undefined][] = []
     let closed = false
     let updated: ProfileDetail | null = null
 
     api.listExternalApps = () => Promise.resolve(sampleApps)
     api.listProjects = () => Promise.resolve(sampleProjects)
+    api.harnesses = () => Promise.resolve(allHarnessesInstalled())
     api.connectExternalApp = (profileId, appId, guestPath) => {
       connectCalls.push([profileId, appId, guestPath])
       return Promise.resolve<ConnectExternalResult>({
@@ -147,6 +162,7 @@ describe('ConnectEditorDialog', () => {
       api.listExternalApps = origListApps
       api.connectExternalApp = origConnect
       api.listProjects = origListProjects
+      api.harnesses = origHarnesses
     }
   })
 
@@ -182,6 +198,7 @@ describe('ConnectEditorDialog', () => {
     const origListApps = api.listExternalApps
     const origConnect = api.connectExternalApp
     const origListProjects = api.listProjects
+    const origHarnesses = api.harnesses
     const origWrite = clipboard.write
     const connectCalls: [string, string, string | null | undefined][] = []
     const copied: string[] = []
@@ -190,6 +207,7 @@ describe('ConnectEditorDialog', () => {
 
     api.listExternalApps = () => Promise.resolve(allManagers)
     api.listProjects = () => Promise.resolve(sampleProjects)
+    api.harnesses = () => Promise.resolve(allHarnessesInstalled())
     api.connectExternalApp = (profileId, appId, guestPath) => {
       connectCalls.push([profileId, appId, guestPath])
       return Promise.resolve<ConnectExternalResult>({
@@ -203,7 +221,7 @@ describe('ConnectEditorDialog', () => {
       { title: 'T3 Code', count: 5, step: 'Click Open above, open Settings → Environments → Add environment → SSH, enter anclav-work, and save. First connect installs T3 Code\'s remote runtime inside this machine.', extraStep: 'Using Antigravity in T3 Code? Install Node.js in the machine once (sudo apt-get update && sudo apt-get install -y nodejs), then sign in under anclav-work → Providers. T3 Code keeps its own antigravity-acp session inside the machine, and the sign-in link opens in this profile\'s browser.' },
       { title: 'Orca', count: 4, step: 'Pick your agent in Orca. Claude Code, Codex, and OpenCode reuse /usr/local/bin and credentials from anclav. Antigravity (agy) uses Orca\'s own antigravity-acp session inside the machine and signs in once through this profile\'s browser.' },
       { title: 'herdr', count: 4, step: 'Run claude, codex, or opencode in the workspace. They use /usr/local/bin and your anclav credentials, and sign-in links open in this profile\'s browser.', command: 'hc machine add anclav-work' },
-      { title: 'OpenCode', count: 4, step: 'OpenCode uses the models and config inside this machine while provider keys stay on this computer. Any sign-in link opens in this profile\'s browser.', command: 'ssh anclav-work' },
+      { title: 'OpenCode', count: 4, step: 'In OpenCode, choose SSH host anclav-work and open folder /home/dev/work/web.', extraStep: 'OpenCode uses the models and config inside this machine while provider keys stay on this computer. Any sign-in link opens in this profile\'s browser.', command: 'ssh anclav-work' },
       { title: 'Claude Code', count: 4, step: 'Claude Desktop drives Claude Code inside this machine with your anclav credentials. API keys stay off the machine disk, and sign-in links open in this profile\'s browser.' },
       { title: 'Codex', count: 4, step: 'Codex runs inside this machine from /usr/local/bin using your anclav credentials. API keys stay off the machine disk, and sign-in links open in this profile\'s browser.' },
       { title: 'cmux', count: 4, step: 'Click Open above, then run cmux ssh anclav-work to open a remote workspace on anclav-work.', command: 'cmux ssh anclav-work' },
@@ -229,6 +247,10 @@ describe('ConnectEditorDialog', () => {
         const steps = stepTexts()
         assert.ok(steps.includes(item.step), `${item.title} missing expected step`)
         if (item.extraStep) assert.ok(steps.includes(item.extraStep), `${item.title} missing expected extraStep`)
+        assert.equal(steps.some(s => s.includes('(not Local)')), false, `${item.title} must not contain confusing (not Local) jargon`)
+        if (item.title === 'T3 Code') {
+          assert.equal(steps.some(s => s.includes('OpenCode')), false, 'T3 Code guide must not claim OpenCode v2 works')
+        }
         assert.equal(screen.queryByText(/Providers & keys are configured once/), null)
 
         if (item.title === 'T3 Code') {
@@ -262,6 +284,7 @@ describe('ConnectEditorDialog', () => {
       api.listExternalApps = origListApps
       api.connectExternalApp = origConnect
       api.listProjects = origListProjects
+      api.harnesses = origHarnesses
       clipboard.write = origWrite
     }
   })

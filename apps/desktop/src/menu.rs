@@ -27,6 +27,12 @@ const CLOSE_WINDOW: &str = "close-window";
 pub const CLOSE_PANE_EVENT: &str = "close-pane";
 /// The app's Settings (the page's `settings.open` action).
 const OPEN_SETTINGS: &str = "settings.open";
+/// Quick Settings entry inside the Window submenu (shares behavior with `OPEN_SETTINGS`).
+const WINDOW_SETTINGS: &str = "window.settings";
+/// Brings the main `anclav` window forward from the Window or Dock menu.
+const OPEN_MAIN_WINDOW: &str = "window.main";
+/// Intercepted ⌘Q / Quit menu item routed through `quit_guard`.
+const QUIT_APP: &str = "quit-app";
 /// The shown profile's full settings (the page's `profile.settings` action).
 const PROFILE_SETTINGS: &str = "profile.settings";
 /// The main window hears a menu item that is one of its actions ([`MenuAction`]).
@@ -75,7 +81,12 @@ pub fn refresh(app: &AppHandle) {
     let _ = app.run_on_main_thread(move || {
         let mut st = state();
         if let Ok((menu, item)) = assemble(&handle) {
-            let _ = handle.set_menu(menu);
+            let _ = handle.set_menu(menu.clone());
+            if let Some(win_menu) = menu.get(tauri::menu::WINDOW_SUBMENU_ID)
+                && let Some(sub) = win_menu.as_submenu()
+            {
+                let _ = sub.set_as_windows_menu_for_nsapp();
+            }
             let _ = item.set_enabled(st.shown.is_some());
             st.profile_item = Some(item);
         }
@@ -132,7 +143,7 @@ fn assemble(app: &AppHandle) -> tauri::Result<(Menu<Wry>, MenuItem<Wry>)> {
             &PredefinedMenuItem::hide(app, None)?,
             &PredefinedMenuItem::hide_others(app, None)?,
             &PredefinedMenuItem::separator(app)?,
-            &PredefinedMenuItem::quit(app, None)?,
+            &MenuItem::with_id(app, QUIT_APP, "Quit anclav", true, Some("CmdOrCtrl+Q"))?,
         ],
     )?;
     let close_pane = MenuItem::with_id(app, CLOSE_PANE, "Close", true, Some("CmdOrCtrl+W"))?;
@@ -153,13 +164,18 @@ fn assemble(app: &AppHandle) -> tauri::Result<(Menu<Wry>, MenuItem<Wry>)> {
         ],
     )?;
     let view = Submenu::with_items(app, "View", true, &[&PredefinedMenuItem::fullscreen(app, None)?])?;
-    let window = Submenu::with_items(
+    let window = Submenu::with_id_and_items(
         app,
+        tauri::menu::WINDOW_SUBMENU_ID,
         "Window",
         true,
         &[
+            &MenuItem::with_id(app, OPEN_MAIN_WINDOW, "Main Window", true, Some("CmdOrCtrl+0"))?,
+            &MenuItem::with_id(app, WINDOW_SETTINGS, "Settings…", true, None::<&str>)?,
+            &PredefinedMenuItem::separator(app)?,
             &PredefinedMenuItem::minimize(app, None)?,
             &PredefinedMenuItem::maximize(app, None)?,
+            &PredefinedMenuItem::separator(app)?,
         ],
     )?;
     Ok((
@@ -178,7 +194,15 @@ fn focused(app: &AppHandle) -> Option<WebviewWindow> {
 /// first when a shell would end); any other window closes. ⇧⌘W: the window.
 pub fn on_menu_event(app: &AppHandle, event: MenuEvent) {
     let id = event.id().as_ref();
-    if id == OPEN_SETTINGS || id == PROFILE_SETTINGS {
+    if id == QUIT_APP {
+        crate::quit_guard::request_quit(app);
+        return;
+    }
+    if id == OPEN_MAIN_WINDOW {
+        crate::quit_guard::focus_main(app);
+        return;
+    }
+    if id == OPEN_SETTINGS || id == WINDOW_SETTINGS || id == PROFILE_SETTINGS {
         // From a profile's browser window: that window's profile.
         let window = focused(app);
         let profile = (id == PROFILE_SETTINGS)
@@ -188,7 +212,8 @@ pub fn on_menu_event(app: &AppHandle, event: MenuEvent) {
                     .and_then(|w| crate::browser_window::profile_of(w.label()))
             })
             .flatten();
-        page_action(app, MenuAction { action: id, profile });
+        let action = if id == WINDOW_SETTINGS { OPEN_SETTINGS } else { id };
+        page_action(app, MenuAction { action, profile });
         return;
     }
     if id != CLOSE_PANE && id != CLOSE_WINDOW {
@@ -206,12 +231,6 @@ pub fn on_menu_event(app: &AppHandle, event: MenuEvent) {
 
 /// The main window comes forward and its page does `action`.
 fn page_action(app: &AppHandle, action: MenuAction<'_>) {
-    if let Some(main) = app.get_webview_window(crate::window::MAIN)
-        && !crate::window::test_copy()
-    {
-        let _ = main.unminimize();
-        let _ = main.show();
-        let _ = main.set_focus();
-    }
+    crate::quit_guard::focus_main(app);
     let _ = app.emit_to(crate::window::MAIN, MENU_ACTION_EVENT, action);
 }

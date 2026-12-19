@@ -12,6 +12,7 @@
    - Right: the brand-orange primary action, then ⚙ (the full profile
      settings) last at the far right. */
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { ServerIcon } from 'lucide-react'
 
 import {
   BrowserUpdateDialog, isBrowserOnlyProfile, useEndingGuard, useMachine, type ProfileView,
@@ -43,7 +44,12 @@ import type { WorkspaceSurface } from './workspace-mode-model'
 import { WorkspacePortsChip } from './WorkspacePortsChip'
 import { Hint } from '~/shared/ui/hint'
 
-function useExitAddress(profileId: string, running: boolean): ExitAddress | null {
+function useExitAddress(
+  profileId: string,
+  running: boolean,
+  exit: TopBarProfile['exit'] | undefined,
+  exitDown: string | undefined,
+): ExitAddress | null {
   const [found, setFound] = useState<{ id: string; addr: ExitAddress | null } | null>(null)
   useEffect(() => {
     if (!running) return
@@ -53,7 +59,7 @@ function useExitAddress(profileId: string, running: boolean): ExitAddress | null
       () => { if (live) setFound({ id: profileId, addr: null }) },
     )
     return () => { live = false }
-  }, [profileId, running])
+  }, [profileId, running, exit, exitDown])
   return running && found?.id === profileId ? found.addr : null
 }
 
@@ -112,26 +118,42 @@ function TopBarStatus({
           ) : (
             // Like a site's logo: the dot and the name together are one way
             // home — the profile's main page, whatever pane is open.
-            <Hint
-              side="bottom"
-              text={t('{state}. Back to the profile\'s home page; double-click to rename', {
-                state: stateHint(view.shown, liveProfile.exitDown, liveProfile.imageOlder, liveProfile),
-              })}
-            >
-              <Button
-                ref={onNameEl}
-                data-profile-name
-                size="xs"
-                variant="ghost"
-                aria-label={t('{name} ({state}): the profile\'s home page', { name: liveProfile.name, state: stateWord(view.shown, liveProfile) })}
-                onClick={onReturnToHub}
-                onDoubleClick={onStartRename}
-                className="min-w-16 max-w-56 shrink gap-2"
+            <span className="flex min-w-0 shrink items-center gap-1">
+              <Hint
+                side="bottom"
+                text={t('{state}. Back to the profile\'s home page; double-click to rename', {
+                  state: stateHint(view.shown, liveProfile.exitDown, liveProfile.imageOlder, liveProfile),
+                })}
               >
-                <Dot tone={stateTone(view.shown, liveProfile.exitDown, liveProfile.imageOlder)} className="shrink-0" />
-                <span className="truncate text-sm font-medium"><VisibleText text={liveProfile.name} /></span>
-              </Button>
-            </Hint>
+                <Button
+                  ref={onNameEl}
+                  data-profile-name
+                  size="xs"
+                  variant="ghost"
+                  aria-label={t('{name} ({state}): the profile\'s home page', { name: liveProfile.name, state: stateWord(view.shown, liveProfile) })}
+                  onClick={onReturnToHub}
+                  onDoubleClick={onStartRename}
+                  className="min-w-16 max-w-56 shrink gap-2"
+                >
+                  <Dot tone={stateTone(view.shown, liveProfile.exitDown, liveProfile.imageOlder)} className="shrink-0" />
+                  <span className="truncate text-sm font-medium"><VisibleText text={liveProfile.name} /></span>
+                </Button>
+              </Hint>
+              {liveProfile.location === 'server' ? (
+                <Hint
+                  side="bottom"
+                  text={t('Remote server')}
+                >
+                  <span
+                    data-server-badge
+                    aria-label={t('Remote server')}
+                    className="inline-flex shrink-0 items-center text-muted-foreground"
+                  >
+                    <ServerIcon aria-hidden className="size-3.5" />
+                  </span>
+                </Hint>
+              ) : null}
+            </span>
           )}
           {menu}
           <span data-profile-facts className="flex min-w-0 items-center text-xs text-muted-foreground">
@@ -190,7 +212,8 @@ export function ProfileTopBar({
   const guard = useEndingGuard(profileId, machine.act, machine.restart)
   const { view, act } = machine
   const running = view.shown === 'running'
-  const exitAddr = useExitAddress(profileId, running)
+  const liveProfile = p ? (summary && !initialProfile ? summary : { ...p, state: view.shown }) : null
+  const exitAddr = useExitAddress(profileId, running, liveProfile?.exit, liveProfile?.exitDown)
   const usage = useUsage()
   const memUse = usage?.machines[profileId]
   const [renaming, setRenaming] = useState(false)
@@ -203,7 +226,6 @@ export function ProfileTopBar({
 
   useMachineToggleShortcut(view.action === 'stop' ? guard.stop : act, view.busy)
 
-  const liveProfile = p ? (summary && !initialProfile ? summary : { ...p, state: view.shown }) : null
   const hasBrowser = liveProfile ? (liveProfile.components?.includes('browser') || liveProfile.browserCap === 'ready') : false
   const browserOnly = isBrowserOnlyProfile(liveProfile)
   const pageWaits = (summary?.browserWaiting ?? liveProfile?.browserWaiting) === true

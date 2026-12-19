@@ -24,7 +24,7 @@ mod state;
 mod close;
 
 pub use self::close::{begin_close_all, close_embedded, end_all, end_standalone, hold_exit};
-pub use self::state::BrowserWindows;
+pub use self::state::{BrowserWindows, EXIT_CLOSE_TIMEOUT};
 
 use crate::Shared;
 use crate::browser::{self, BrowserState};
@@ -192,31 +192,65 @@ fn build(
     shown: (u16, u16),
 ) -> tauri::Result<WebviewWindow> {
     shared.browsers.take_docking(id);
+    shared.browsers.clear_hiding(id);
+    let generation = shared.browsers.next_window_generation(id);
     let last = shared.browsers.last_size();
     let saved = last
         .or_else(|| shared.core.settings().ok().and_then(|s| s.browser_window))
         .map(|size| (size.width, size.height));
     let builder = WebviewWindowBuilder::new(app, label(id), WebviewUrl::App(PAGE.into())).on_page_load(
-        |window, payload| {
+        move |window, payload| {
             // A page loaded anew has no screen: the streams it showed end.
             if payload.event() == PageLoadEvent::Started
                 && let Some(id) = profile_of(window.label())
             {
-                window
-                    .state::<Shared>()
-                    .views
-                    .close_owned(&browser::view_owner(window.label(), id));
+                let shared = window.state::<Shared>();
+                if shared.browsers.is_current_window_generation(id, generation) {
+                    shared.views.close_owned(&browser::view_owner(window.label(), id));
+                }
+            }
+            if payload.event() == PageLoadEvent::Finished
+                && let Ok(full) = window.is_fullscreen()
+            {
+                let _ = window.eval(crate::window::fullscreen_js(full));
             }
         },
     );
+    let initial_title = format!("{name} — Browser");
     let (builder, size) = browser_shape::shaped(app, crate::window::guarded(app, builder), shown, saved);
     #[cfg(any(debug_assertions, feature = "test-hooks"))]
-    let window = crate::test_hooks::place_browser(app, builder, id, name, size.height).build()?;
+    let built = crate::test_hooks::place_browser(app, builder, id, &initial_title, size.height).build();
     #[cfg(not(any(debug_assertions, feature = "test-hooks")))]
-    let window = {
+    let built = {
         let _ = size;
-        named(builder, name).center().focused(true).build()?
+        named(builder, &initial_title).center().focused(true).build()
     };
+    let window = match built {
+        Ok(w) => w,
+        Err(err) => {
+            shared.browsers.clear_window_generation_if_current(id, generation);
+            return Err(err);
+        }
+    };
+    let app_handle = app.clone();
+    let win_label = window.label().to_owned();
+    let profile_id = id.to_owned();
+    window.on_window_event(move |event| {
+        if matches!(event, tauri::WindowEvent::Destroyed) {
+            let shared = app_handle.state::<Shared>();
+            if shared
+                .browsers
+                .clear_window_generation_if_current(&profile_id, generation)
+            {
+                shared
+                    .views
+                    .close_owned(&browser::view_owner(&win_label, &profile_id));
+                shared.browsers.clear_page(&profile_id);
+                close::window_gone(&close::AppHost(&app_handle), &shared.browsers, &profile_id);
+                keep_size(&app_handle);
+            }
+        }
+    });
     #[cfg(any(debug_assertions, feature = "test-hooks"))]
     crate::test_hooks::browser_built(app, id);
     Ok(window)
@@ -261,14 +295,8 @@ pub fn on_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
                 let _ = page.eval(crate::window::fullscreen_js(full));
             }
         }
-        tauri::WindowEvent::Destroyed => {
-            let app = window.app_handle();
-            shared.views.close_owned(&browser::view_owner(window.label(), id));
-            shared.browsers.clear_page(id);
-            close::window_gone(&close::AppHost(app), &shared.browsers, id);
-            keep_size(app);
-        }
         // The person looks at the window: what it shows is seen.
+        // (`Destroyed` is handled per-window-instance in `build()` with a monotonic generation ID.)
         tauri::WindowEvent::Focused(true) => republish(window.app_handle(), id),
         _ => {}
     }

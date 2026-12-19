@@ -58,7 +58,7 @@ mod boot;
 mod util;
 
 pub(crate) use util::bootable_image;
-pub use util::{HostBuildPlanProvider, ModeTake};
+pub use util::{HostBuildPlanProvider, LogPolicy, ModeTake};
 use util::{attach_host_build, ended_as, failed};
 
 impl<S, I, D, K, R, V, P> MachineService<'_, S, I, D, K, R, V, P>
@@ -298,12 +298,13 @@ where
         Ok(())
     }
 
-    pub fn restart_with_host_build(
+    pub fn restart_with_log(
         &self,
         id: &ProfileId,
         default_entry: &EntryRoute,
         tunnel: &dyn EntryTunnel,
         host_build: Option<&HostBuildPlanProvider>,
+        log: LogPolicy,
     ) -> Result<StartOutcome, AppError> {
         // Held from the stop to the end of the boot: no other start or restart
         // comes in between (the stop's own profile lock is let go before the start).
@@ -316,7 +317,7 @@ where
         self.runtime.can_start(id).step("check the machine can start")?;
         if profile.is_direct_host() {
             self.stop(id)?;
-            return self.start_holding_machine(id, default_entry, tunnel, host_build);
+            return self.start_holding_machine(id, default_entry, tunnel, host_build, log);
         }
         bootable_image(self.images, self.runtime)?;
         resolve_exit(&profile, self.vault, self.proxies)?;
@@ -327,7 +328,7 @@ where
         self.stop(id)?;
         let _ = tunnel.stop_ssh_entry(id);
         let _ = tunnel.stop_exit_link(id);
-        self.start_holding_machine(id, default_entry, tunnel, host_build)
+        self.start_holding_machine(id, default_entry, tunnel, host_build, log)
     }
 
     /// Gives a running machine the profile's projects now; true when it was running

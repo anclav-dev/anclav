@@ -7,7 +7,7 @@ import { type DiscoveredSshHostView } from '~/shared/api'
 import { t } from '~/shared/i18n'
 import { INLINE_PAGE_SIZE, clampPage, slicePage } from '~/shared/lib/pagination'
 import { Button, IconButton } from '~/shared/ui/button'
-import { PaginationBar } from '~/shared/ui/pagination'
+import { PaginatedBody, PaginationBar } from '~/shared/ui/pagination'
 import { SettingsRow, SettingsSection } from '~/shared/ui/settings/settings-layout'
 import { Spinner } from '~/shared/ui/spinner'
 import { VisibleText } from '~/shared/ui/visible-text'
@@ -41,23 +41,30 @@ export function DiscoveredServersSection({ hosts, refreshing, onRefresh, onAdd }
         </IconButton>
       }
     >
-      {sliced.items.map(host => (
-        <SettingsRow
-          key={host.alias}
-          title={<VisibleText text={host.alias} />}
-          icon={<ServerIcon />}
-          description={
-            <span className="font-mono text-xs text-muted-foreground">
-              <VisibleText text={formatTarget(host)} />
-            </span>
-          }
-          control={
-            <Button size="xs" variant="outline" onClick={() => onAdd(host)}>
-              {t('Add')}
-            </Button>
-          }
-        />
-      ))}
+      <PaginatedBody
+        divided
+        active={sliced.totalPages > 1}
+        isFullPage={sliced.items.length === INLINE_PAGE_SIZE}
+        page={sliced.page}
+      >
+        {sliced.items.map(host => (
+          <SettingsRow
+            key={host.alias}
+            title={<VisibleText text={host.alias} />}
+            icon={<ServerIcon />}
+            description={
+              <span className="font-mono text-xs text-muted-foreground">
+                <VisibleText text={formatTarget(host)} />
+              </span>
+            }
+            control={
+              <Button size="xs" variant="outline" onClick={() => onAdd(host)}>
+                {t('Add')}
+              </Button>
+            }
+          />
+        ))}
+      </PaginatedBody>
       <PaginationBar
         page={sliced.page}
         totalPages={sliced.totalPages}

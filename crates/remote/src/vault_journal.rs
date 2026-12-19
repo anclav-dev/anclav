@@ -341,12 +341,23 @@ pub fn authorize(headers: &[(String, String)], expected: &str) -> bool {
 }
 
 pub fn write_status(w: &mut impl Write, code: u16, reason: &str, body: &[u8]) -> io::Result<()> {
+    let msg = match std::str::from_utf8(body) {
+        Ok(s) if !s.is_empty() => s,
+        _ => reason,
+    };
+    let payload = serde_json::json!({
+        "error": {
+            "message": msg,
+            "type": "anclav_proxy_error",
+        }
+    })
+    .to_string();
     write!(
         w,
-        "HTTP/1.1 {code} {reason}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-        body.len()
+        "HTTP/1.1 {code} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        payload.len()
     )?;
-    w.write_all(body)?;
+    w.write_all(payload.as_bytes())?;
     w.flush()
 }
 
