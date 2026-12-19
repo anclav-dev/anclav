@@ -20,7 +20,7 @@
   <a href="https://github.com/anclav-dev/anclav/releases"><img src="https://img.shields.io/github/downloads/anclav-dev/anclav/total?style=flat&amp;label=downloads&amp;color=16a34a" alt="GitHub downloads" /></a>
   <a href="https://github.com/anclav-dev/anclav/stargazers"><img src="https://img.shields.io/github/stars/anclav-dev/anclav?style=flat&amp;label=stars&amp;color=dd6300" alt="GitHub stars" /></a>
   <a href="https://t.me/anclav_sh"><img src="https://img.shields.io/badge/Telegram-@anclav__sh-222226?style=flat&amp;logo=telegram&amp;logoColor=white" alt="Telegram @anclav_sh" /></a>
-  <img src="https://img.shields.io/badge/telemetry-0%20bytes-16a34a?style=flat" alt="Zero telemetry" />
+  <a href="https://anclav.sh/privacy-policy/"><img src="https://img.shields.io/badge/telemetry-opt--in%20(off)-16a34a?style=flat" alt="Telemetry: tự chọn tham gia (tắt mặc định)" /></a>
 </p>
 
 <p align="center">
@@ -131,15 +131,21 @@ Chạy hồ sơ 24/7 trên bất kỳ Linux VPS nào: đầy đủ microVM khi c
 <tr>
 <td width="50%" valign="middle">
 
-### Để agent của bạn điều khiển anclav.
+### MCP hai chiều: điều khiển anclav hoặc chạy công cụ trên máy host.
 
-Kết nối Claude Code, Codex hoặc Antigravity qua MCP cục bộ, hoặc tự động hóa chính các hồ sơ đó bằng CLI.
+Kết nối Claude Code, Codex hoặc Antigravity qua MCP cục bộ, tự động hóa hồ sơ bằng CLI và cấp cho agent trong VM quyền chạy công cụ trên máy bạn trong hộp cát an toàn.
+
+- **`anclav mcp` (host → VM).** 7 công cụ phía host cho microVM cục bộ, KVM từ xa và Direct VPS, kèm điều khiển Camoufox tùy chọn với nút `Stop agent`.
+- **`computer-tools` MCP Bridge (`rmcp v3`, VM → host).** Chạy các công cụ trong danh sách cho phép như Xcode / `swift`, Blender, `cargo`, `node`, `python3` trên máy tính của bạn từ bên trong VM cô lập — trong hộp cát HĐH của máy host (`seatbelt`/`bubblewrap`) trên bản sao dự án.
+- **Thẻ phê duyệt gọn nhẹ.** Chọn **Hỏi mỗi lần**, **Cho phiên này** hoặc **Luôn cho phép**, tự động đặt lại khi tệp script build thay đổi.
 
 [Tìm hiểu thêm →](https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)
 
 </td>
 <td width="50%">
   <a href="https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-browser.webp" type="image/webp"><img src="../../.github/assets/features/mcp-browser.png" alt="Bản demo động của anclav bật Allow AI agent control trong cài đặt Browser, mở Camoufox với trạng thái Agent active và nhấn Stop agent" width="100%" /></picture></a>
+  <br />
+  <a href="https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-host-tools.webp" type="image/webp"><img src="../../.github/assets/features/mcp-host-tools.png" alt="Bản demo động của anclav Computer Tools MCP Bridge với thẻ phê duyệt gọn nhẹ để chạy công cụ máy host trong hộp cát HĐH trên bản sao dự án" width="100%" /></picture></a>
 </td>
 </tr>
 </table>
@@ -151,8 +157,8 @@ Kết nối Claude Code, Codex hoặc Antigravity qua MCP cục bộ, hoặc t�
 - **[Gói `.anclav` được mã hóa](https://docs.anclav.sh/cli-reference/)**: xuất và khôi phục toàn bộ hồ sơ dưới dạng tệp nén luồng Argon2id + XChaCha20-Poly1305.
 - **[Kiểm tra cô lập & mức sẵn sàng (`anclav probe`, `anclav ready`)](https://docs.anclav.sh/security-model/)**: `anclav probe` kiểm tra 27 yếu tố cô lập ngoại tuyến bên trong máy khách, `anclav probe <id> --reputation` kiểm tra IP lối ra, quốc gia và độ uy tín IP qua lối ra của hồ sơ, còn `anclav ready <id>` chạy kiểm tra sẵn sàng đầu-cuối.
 - **[Trình tự động cập nhật ký số Ed25519](https://anclav.sh/download/)**: cơ chế cập nhật đã xác thực tích hợp sẵn cho macOS `.app` và Linux `.AppImage` mà vẫn giữ nguyên các VM đang chạy.
-- **[Cầu nối MCP phía máy host (`anclav mcp`)](https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)** & **[Hướng dẫn thiết lập cho agent (`/agent.md`)](https://anclav.sh/agent.md)**: 7 công cụ stdio phía máy host (không truy cập bí mật, không có lệnh xóa, quyền điều khiển trình duyệt chỉ bật khi cho phép kèm nút `Stop agent`) cùng cẩm nang cài đặt và xác minh 1 câu lệnh dành cho máy đọc.
-- **[Không thu thập telemetry & không cần Root](https://anclav.sh/privacy-policy/)**: ứng dụng desktop và CLI gửi 0 byte telemetry, không yêu cầu tài khoản và chạy không cần `sudo`.
+- **[MCP hai chiều (`anclav mcp` & `computer-tools` MCP Bridge)](https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)** & **[Hướng dẫn thiết lập cho agent (`/agent.md`)](https://anclav.sh/agent.md)**: 7 công cụ stdio phía máy host (không truy cập bí mật, không có lệnh xóa, quyền điều khiển trình duyệt chỉ bật khi cho phép kèm nút `Stop agent`), `computer-tools` MCP Bridge (`rmcp v3`) chạy các công cụ máy host được phép trong hộp cát HĐH (`seatbelt`/`bubblewrap`) với thẻ phê duyệt gọn nhẹ, cùng cẩm nang cài đặt và xác minh 1 câu lệnh dành cho máy đọc.
+- **[Telemetry tự chọn & không cần Root](https://anclav.sh/privacy-policy/)**: telemetry ẩn danh hoàn toàn theo cơ chế tự chọn (tắt mặc định) có bản xem trước JSON trực tiếp trước khi bật, không thu thập IP/PII/mã nguồn/đường dẫn/khóa, tôn trọng `DO_NOT_TRACK` và `ANCLAV_NO_TELEMETRY`, báo cáo lỗi chỉ gửi khi bấm thủ công có xem trước và chỉnh sửa; không cần tài khoản hay `sudo`.
 
 ---
 
@@ -228,7 +234,9 @@ anclav probe work --reputation
 anclav ssh work
 ```
 
-### Hoặc để agent của bạn cấu hình anclav qua MCP
+### MCP hai chiều: `anclav mcp` & `computer-tools` MCP Bridge
+
+#### 1. Điều khiển anclav từ máy host (`anclav mcp`)
 
 Bật máy chủ `anclav mcp` phía máy host trong `Settings -> Integrations` hoặc thêm vào bất kỳ trình khách MCP cục bộ nào, hay trỏ trực tiếp agent của bạn tới **[anclav.sh/agent.md](https://anclav.sh/agent.md)** để cài đặt và thiết lập bằng một câu lệnh duy nhất:
 
@@ -243,7 +251,11 @@ Bật máy chủ `anclav mcp` phía máy host trong `Settings -> Integrations` h
 }
 ```
 
-Chỉ cung cấp 7 công cụ máy host (`profiles`, `network`, `modules`, `browser`, `folders`, `servers`, `system`) qua stdio cục bộ: không có thao tác xóa, không có quyền truy cập bí mật trong Vault hoặc cookie thô, cùng cơ chế bật điều khiển trình duyệt theo từng hồ sơ kèm nút ngắt khẩn cấp `Stop agent`.
+Chỉ cung cấp 7 công cụ máy host (`profiles`, `network`, `modules`, `browser`, `folders`, `servers`, `system`) qua stdio cục bộ và hoạt động với Claude Code, Codex, Antigravity, Orca, T3 Code, VS Code và Claude Desktop: không có thao tác xóa, không có quyền truy cập bí mật trong Vault hoặc cookie thô, cùng cơ chế bật điều khiển trình duyệt theo từng hồ sơ kèm nút ngắt khẩn cấp `Stop agent`.
+
+#### 2. Chạy công cụ máy host từ bên trong VM (`computer-tools` MCP Bridge)
+
+`computer-tools` MCP Bridge (`rmcp v3`) cung cấp các shim `PATH` trong suốt bên trong máy khách cho microVM cục bộ, KVM từ xa và Direct VPS, cho phép agent trong VM chạy các công cụ được phép như Xcode / `swift`, Blender, `cargo`, `node` và `python3` trên máy tính của bạn. Mỗi lần chạy đều nằm trong hộp cát HĐH của máy host (`seatbelt`/`bubblewrap`) trên bản sao dự án, hiển thị thẻ phê duyệt gọn nhẹ (**Hỏi mỗi lần** / **Cho phiên này** / **Luôn cho phép**), tự động đặt lại khi script build bị chỉnh sửa, kèm thông báo hệ điều hành và huy hiệu trên thanh menu.
 
 ---
 
@@ -253,7 +265,8 @@ Chỉ cung cấp 7 công cụ máy host (`profiles`, `network`, `modules`, `brow
 - [x] **Linux Desktop & CLI (`x86_64` & `arm64`)**: Hỗ trợ KVM gốc (`.AppImage`, `.deb`, gói nén CLI, `curl -fsSL https://anclav.sh/install.sh | sh`)
 - [x] **7 công cụ MCP & `anclav browser` CLI**: Điều khiển trình duyệt RFB/X11 gốc qua `view.sock` (`isTrusted: true`, không WebDriver/CDP, bật theo từng hồ sơ, nút `Stop agent` 1 cú nhấp)
 - [x] **Máy chủ Linux từ xa + Thin Client**: Chạy trên bất kỳ Linux VPS `x86_64` hoặc `arm64` nào qua KVM microVM (`--mode vm`) hoặc Direct VPS (`--mode direct`, `1 VPS = 1 hồ sơ`, hỗ trợ Terminal, Explorer, cách ly `.git/hooks`, Trình duyệt, Cổng mạng, Tiến trình, Nhật ký yêu cầu và `anclav mcp`) mà không cần tải VM image cục bộ
-- [ ] **Windows desktop & CLI** (Đang lên kế hoạch)
+- [x] **`v0.3.9` — `computer-tools` MCP Bridge, ngang bằng Direct VPS & giao diện mới**: `computer-tools` MCP Bridge (`rmcp v3` + shim `PATH` trong hộp cát HĐH với thẻ phê duyệt gọn nhẹ), ngang bằng Direct VPS `x86_64`/`arm64` + cài trình duyệt 1 cú nhấp, giao diện thiết kế lại với biểu đồ mượt mà và telemetry ẩn danh hoàn toàn tự chọn (tắt mặc định)
+- [ ] **`v0.4.0` — Windows desktop & CLI** (Bản phát hành tiếp theo)
 - [ ] **VM bảo mật phần cứng (AMD SEV-SNP / Intel TDX)** (Đang lên kế hoạch)
 - [ ] **Cầu nối cổng `127.0.0.1` cho KVM từ xa** (đã hoạt động ở chế độ cục bộ và trên Direct VPS) (Đang lên kế hoạch)
 - [ ] **Gói `.rpm` / AUR cho Linux** (Đang lên kế hoạch)

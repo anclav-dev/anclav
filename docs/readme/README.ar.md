@@ -20,7 +20,7 @@
   <a href="https://github.com/anclav-dev/anclav/releases"><img src="https://img.shields.io/github/downloads/anclav-dev/anclav/total?style=flat&amp;label=downloads&amp;color=16a34a" alt="GitHub downloads" /></a>
   <a href="https://github.com/anclav-dev/anclav/stargazers"><img src="https://img.shields.io/github/stars/anclav-dev/anclav?style=flat&amp;label=stars&amp;color=dd6300" alt="GitHub stars" /></a>
   <a href="https://t.me/anclav_sh"><img src="https://img.shields.io/badge/Telegram-@anclav__sh-222226?style=flat&amp;logo=telegram&amp;logoColor=white" alt="Telegram @anclav_sh" /></a>
-  <img src="https://img.shields.io/badge/telemetry-0%20bytes-16a34a?style=flat" alt="Zero telemetry" />
+  <a href="https://anclav.sh/privacy-policy/"><img src="https://img.shields.io/badge/telemetry-opt--in%20(off)-16a34a?style=flat" alt="القياسات عن بُعد: اختيارية (معطّلة افتراضياً)" /></a>
 </p>
 
 <p align="center">
@@ -131,15 +131,21 @@ WireGuard أو SOCKS5 أو SSH أو HTTP أو Tor أو وضع غير متصل. �
 <tr>
 <td width="50%" valign="middle">
 
-### دع وكيلك يدير anclav.
+### جسر MCP ثنائي الاتجاه: أدِر anclav أو شغّل أدوات المضيف.
 
-اربط Claude Code أو Codex أو Antigravity عبر خادم MCP المحلي، أو أتمت نفس الملفات الشخصية من سطر الأوامر CLI.
+اربط Claude Code أو Codex أو Antigravity عبر خادم MCP المحلي، وأتمت الملفات الشخصية من سطر الأوامر CLI، وامنح الوكلاء داخل الآلة الافتراضية وصولاً مضبوطاً لأدوات جهازك.
+
+- **`anclav mcp` (المضيف ← VM).** 7 أدوات على المضيف عبر microVM المحلية و KVM البعيد و Direct VPS، مع تحكم اختياري في Camoufox وزر `Stop agent`.
+- **جسر `computer-tools` MCP (`rmcp v3`، من VM ← المضيف).** يشغّل الأدوات المدرجة في قائمة السماح مثل Xcode / `swift` و Blender و `cargo` و `node` و `python3` على جهازك من داخل آلة افتراضية معزولة — داخل بيئة العزل في نظام المضيف (`seatbelt`/`bubblewrap`) على نسخة من المشروع.
+- **بطاقة موافقة مدمجة.** اختر **اسأل في كل مرة** أو **لهذه الجلسة** أو **دائماً**، مع إعادة ضبط تلقائية عند تعديل نصوص البناء.
 
 [اعرف المزيد ←](https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)
 
 </td>
 <td width="50%">
   <a href="https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-browser.webp" type="image/webp"><img src="../../.github/assets/features/mcp-browser.png" alt="عرض متحرك لتطبيق anclav يفعّل Allow AI agent control في إعدادات المتصفح ويفتح Camoufox مع حالة Agent active ثم ينقر على Stop agent" width="100%" /></picture></a>
+  <br />
+  <a href="https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-host-tools.webp" type="image/webp"><img src="../../.github/assets/features/mcp-host-tools.png" alt="عرض متحرك لجسر anclav Computer Tools MCP يعرض بطاقة الموافقة المدمجة لتشغيل أدوات المضيف داخل عزل نظام التشغيل على نسخة من المشروع" width="100%" /></picture></a>
 </td>
 </tr>
 </table>
@@ -151,8 +157,8 @@ WireGuard أو SOCKS5 أو SSH أو HTTP أو Tor أو وضع غير متصل. �
 - **[حزم `.anclav` المشفّرة](https://docs.anclav.sh/cli-reference/)**: صدّر واستعد ملفات شخصية كاملة كأرشيفات متدفقة بتشفير Argon2id + XChaCha20-Poly1305.
 - **[فحص العزل والجاهزية (`anclav probe`, `anclav ready`)](https://docs.anclav.sh/security-model/)**: يفحص `anclav probe` عدد 27 حقيقة عزل غير متصلة داخل الضيف، ويتحقق `anclav probe <id> --reputation` من عنوان IP المخرج والبلد وسمعة IP عبر مخرج الملف الشخصي، بينما يجري `anclav ready <id>` فحص جاهزية شامل.
 - **[محدّث تلقائي موقّع بـ Ed25519](https://anclav.sh/download/)**: تحديثات مدمجة ومتحقّق منها لحزم `.app` على macOS و `.AppImage` على Linux مع استمرار عمل الآلات الافتراضية المشغّلة.
-- **[جسر MCP على المضيف (`anclav mcp`)](https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)** و **[دليل إعداد الوكيل (`/agent.md`)](https://anclav.sh/agent.md)**: 7 أدوات stdio على المضيف (دون وصول للأسرار، دون أدوات حذف، وتحكم اختياري بالمتصفح مع زر `Stop agent`) بالإضافة إلى دليل تثبيت وتحقق مقروء آلياً بأمر واحد.
-- **[صفر تتبع وصفر صلاحيات root](https://anclav.sh/privacy-policy/)**: لا يرسل تطبيق سطح المكتب ولا أداة CLI أي بيانات تتبع، ولا يتطلبان حساباً، ويعملان دون `sudo`.
+- **[جسر MCP ثنائي الاتجاه (`anclav mcp` و `computer-tools` MCP Bridge)](https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)** و **[دليل إعداد الوكيل (`/agent.md`)](https://anclav.sh/agent.md)**: 7 أدوات stdio على المضيف (دون وصول للأسرار، دون أدوات حذف، وتحكم اختياري بالمتصفح مع زر `Stop agent`)، وجسر `computer-tools` MCP (`rmcp v3`) لتشغيل أدوات المضيف المصرّح بها داخل عزل نظام التشغيل (`seatbelt`/`bubblewrap`) مع بطاقة موافقة مدمجة، بالإضافة إلى دليل تثبيت وتحقق مقروء آلياً بأمر واحد.
+- **[قياسات اختيارية وصفر صلاحيات root](https://anclav.sh/privacy-policy/)**: قياسات مجهولة اختيارية بالكامل (معطّلة افتراضياً) مع معاينة JSON فورية قبل التفعيل، وصفر عناوين IP أو بيانات شخصية أو شيفرة أو مسارات أو مفاتيح، مع احترام `DO_NOT_TRACK` و `ANCLAV_NO_TELEMETRY`، وتقارير أخطاء يدوية بالنقر فقط مع معاينة وتعديل؛ دون حساب أو `sudo`.
 
 ---
 
@@ -228,7 +234,9 @@ anclav probe work --reputation
 anclav ssh work
 ```
 
-### أو دع وكيلك يضبط anclav عبر MCP
+### جسر MCP ثنائي الاتجاه: `anclav mcp` و `computer-tools` MCP Bridge
+
+#### 1. إدارة anclav من المضيف (`anclav mcp`)
 
 فعّل خادم `anclav mcp` على المضيف من `Settings -> Integrations` أو أضفه إلى أي عميل MCP محلي، أو وجّه وكيلك مباشرة إلى **[anclav.sh/agent.md](https://anclav.sh/agent.md)** للتثبيت والإعداد بأمر واحد:
 
@@ -243,7 +251,11 @@ anclav ssh work
 }
 ```
 
-يوفّر 7 أدوات على المضيف (`profiles` و `network` و `modules` و `browser` و `folders` و `servers` و `system`) عبر stdio على المضيف فقط: دون عمليات حذف، ودون أي وصول إلى أسرار Vault أو ملفات تعريف الارتباط الخام، ومع تحكم اختياري بالمتصفح لكل ملف شخصي مع مفتاح إيقاف فوري `Stop agent`.
+يوفّر 7 أدوات على المضيف (`profiles` و `network` و `modules` و `browser` و `folders` و `servers` و `system`) عبر stdio على المضيف فقط ويعمل مع Claude Code و Codex و Antigravity و Orca و T3 Code و VS Code و Claude Desktop: دون عمليات حذف، ودون أي وصول إلى أسرار Vault أو ملفات تعريف الارتباط الخام، ومع تحكم اختياري بالمتصفح لكل ملف شخصي مع مفتاح إيقاف فوري `Stop agent`.
+
+#### 2. تشغيل أدوات المضيف من داخل الآلة الافتراضية (`computer-tools` MCP Bridge)
+
+يوفّر جسر `computer-tools` MCP (`rmcp v3`) وصلات `PATH` شفافة داخل الضيف لآلات microVM المحلية و KVM البعيد و Direct VPS، ليتمكن الوكلاء داخل الآلة الافتراضية من تشغيل أدوات قائمة السماح مثل Xcode / `swift` و Blender و `cargo` و `node` و `python3` على جهازك. يجري كل تنفيذ داخل عزل نظام التشغيل على المضيف (`seatbelt`/`bubblewrap`) على نسخة من المشروع، مع بطاقة موافقة مدمجة (**اسأل في كل مرة** / **لهذه الجلسة** / **دائماً**) تُعاد تلقائياً عند تعديل نصوص البناء، إلى جانب تنبيهات النظام وشارة شريط القوائم.
 
 ---
 
@@ -253,7 +265,8 @@ anclav ssh work
 - [x] **Linux سطح المكتب و CLI (`x86_64` و `arm64`)**: دعم KVM أصلي (`.AppImage`، `.deb`، أرشيف CLI، `curl -fsSL https://anclav.sh/install.sh | sh`)
 - [x] **7 أدوات MCP وأداة `anclav browser` CLI**: تحكم أصلي بالمتصفح عبر RFB/X11 من خلال `view.sock` (`isTrusted: true`، صفر WebDriver/CDP، تفعيل اختياري لكل ملف شخصي، زر `Stop agent` بنقرة واحدة)
 - [x] **خوادم Linux البعيدة + العميل الخفيف**: أي Linux VPS بمعمارية `x86_64` أو `arm64` عبر آلات KVM microVM (`--mode vm`) أو وضع Direct VPS (`--mode direct`، `1 VPS = 1 ملف شخصي`، الطرفية، المستكشف، عزل `.git/hooks`، المتصفح، المنافذ، العمليات، سجل الطلبات، و `anclav mcp`) دون تنزيل صورة VM محلية
-- [ ] **تطبيق Windows لسطح المكتب و CLI** (مخطط له)
+- [x] **`v0.3.9` — جسر `computer-tools` MCP وتكافؤ Direct VPS وواجهة محدثة**: جسر `computer-tools` MCP (`rmcp v3` + وصلات `PATH` داخل عزل نظام التشغيل مع بطاقة موافقة مدمجة)، وتكافؤ Direct VPS لمعماريتي `x86_64`/`arm64` مع تثبيت المتصفح بنقرة واحدة، وواجهة معاد تصميمها مع رسوم بيانية سلسة، وقياسات مجهولة اختيارية بالكامل (معطّلة افتراضياً)
+- [ ] **`v0.4.0` — تطبيق Windows لسطح المكتب و CLI** (الإصدار القادم)
 - [ ] **آلات افتراضية سرية مدعومة بالعتاد (AMD SEV-SNP / Intel TDX)** (مخطط له)
 - [ ] **جسر منفذ `127.0.0.1` لـ KVM البعيد** (يعمل بالفعل محلياً وعلى Direct VPS) (مخطط له)
 - [ ] **حزم `.rpm` / AUR لنظام Linux** (مخطط له)

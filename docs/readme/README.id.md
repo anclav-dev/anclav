@@ -20,7 +20,7 @@
   <a href="https://github.com/anclav-dev/anclav/releases"><img src="https://img.shields.io/github/downloads/anclav-dev/anclav/total?style=flat&amp;label=downloads&amp;color=16a34a" alt="GitHub downloads" /></a>
   <a href="https://github.com/anclav-dev/anclav/stargazers"><img src="https://img.shields.io/github/stars/anclav-dev/anclav?style=flat&amp;label=stars&amp;color=dd6300" alt="GitHub stars" /></a>
   <a href="https://t.me/anclav_sh"><img src="https://img.shields.io/badge/Telegram-@anclav__sh-222226?style=flat&amp;logo=telegram&amp;logoColor=white" alt="Telegram @anclav_sh" /></a>
-  <img src="https://img.shields.io/badge/telemetry-0%20bytes-16a34a?style=flat" alt="Zero telemetry" />
+  <a href="https://anclav.sh/privacy-policy/"><img src="https://img.shields.io/badge/telemetry-opt--in%20(off)-16a34a?style=flat" alt="Telemetri: opt-in (nonaktif secara default)" /></a>
 </p>
 
 <p align="center">
@@ -131,15 +131,21 @@ Jalankan profil 24/7 di Linux VPS mana saja: microVM penuh dengan KVM, atau mode
 <tr>
 <td width="50%" valign="middle">
 
-### Biarkan agen Anda mengendalikan anclav.
+### MCP dua arah: kendalikan anclav atau jalankan alat host.
 
-Hubungkan Claude Code, Codex, atau Antigravity melalui MCP lokal, atau otomatisasi profil yang sama dari CLI.
+Hubungkan Claude Code, Codex, atau Antigravity melalui MCP lokal, otomatisasi profil dari CLI, dan berikan agen di dalam VM akses terkendali ke alat di komputer Anda.
+
+- **`anclav mcp` (host → VM).** 7 alat host di microVM lokal, Remote KVM, dan Direct VPS, ditambah kontrol Camoufox opt-in dengan `Stop agent`.
+- **`computer-tools` MCP Bridge (`rmcp v3`, VM → host).** Menjalankan alat yang diizinkan seperti Xcode / `swift`, Blender, `cargo`, `node`, `python3` di komputer Anda dari dalam VM terisolasi — di dalam sandbox OS host (`seatbelt`/`bubblewrap`) pada salinan proyek.
+- **Kartu persetujuan ringkas.** Pilih **Tanya setiap kali**, **Untuk sesi ini**, atau **Selalu**, dengan reset otomatis saat skrip build berubah.
 
 [Pelajari lebih lanjut →](https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)
 
 </td>
 <td width="50%">
   <a href="https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-browser.webp" type="image/webp"><img src="../../.github/assets/features/mcp-browser.png" alt="Demo animasi anclav mengaktifkan Allow AI agent control di pengaturan Browser, membuka Camoufox dengan status Agent active, dan mengklik Stop agent" width="100%" /></picture></a>
+  <br />
+  <a href="https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-host-tools.webp" type="image/webp"><img src="../../.github/assets/features/mcp-host-tools.png" alt="Demo animasi anclav Computer Tools MCP Bridge menampilkan kartu persetujuan ringkas untuk menjalankan alat host di sandbox OS pada salinan proyek" width="100%" /></picture></a>
 </td>
 </tr>
 </table>
@@ -151,8 +157,8 @@ Hubungkan Claude Code, Codex, atau Antigravity melalui MCP lokal, atau otomatisa
 - **[Bundel `.anclav` Terenkripsi](https://docs.anclav.sh/cli-reference/)**: ekspor dan pulihkan profil lengkap sebagai arsip streaming Argon2id + XChaCha20-Poly1305.
 - **[Pemeriksaan Isolasi & Kesiapan (`anclav probe`, `anclav ready`)](https://docs.anclav.sh/security-model/)**: `anclav probe` memeriksa 27 fakta isolasi luring di dalam guest, `anclav probe <id> --reputation` memeriksa IP exit, negara, dan reputasi IP melalui exit profil, sementara `anclav ready <id>` menjalankan pemeriksaan kesiapan menyeluruh.
 - **[Pembaruan Otomatis Bertanda Tangan Ed25519](https://anclav.sh/download/)**: pembaruan terverifikasi bawaan untuk macOS `.app` dan Linux `.AppImage` sambil menjaga VM yang aktif tetap berjalan.
-- **[Bridge MCP Sisi Host (`anclav mcp`)](https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)** & **[Panduan Penyiapan Agen (`/agent.md`)](https://anclav.sh/agent.md)**: 7 alat stdio host (tanpa akses rahasia, tanpa perintah hapus, kontrol browser opt-in dengan tombol `Stop agent`) ditambah panduan instalasi dan verifikasi 1-prompt yang dapat dibaca mesin.
-- **[Nol Telemetri & Tanpa Root](https://anclav.sh/privacy-policy/)**: aplikasi desktop dan CLI mengirim nol telemetri, tidak memerlukan akun, dan berjalan tanpa `sudo`.
+- **[MCP Dua Arah (`anclav mcp` & `computer-tools` MCP Bridge)](https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)** & **[Panduan Penyiapan Agen (`/agent.md`)](https://anclav.sh/agent.md)**: 7 alat stdio host (tanpa akses rahasia, tanpa perintah hapus, kontrol browser opt-in dengan tombol `Stop agent`), `computer-tools` MCP Bridge (`rmcp v3`) untuk menjalankan alat host yang diizinkan di sandbox OS (`seatbelt`/`bubblewrap`) dengan kartu persetujuan ringkas, ditambah panduan instalasi dan verifikasi 1-prompt yang dapat dibaca mesin.
+- **[Telemetri Opt-in & Tanpa Root](https://anclav.sh/privacy-policy/)**: telemetri anonim yang sepenuhnya opt-in (nonaktif secara default) dengan pratinjau JSON langsung sebelum diaktifkan, nol IP/PII/kode/path/kunci, menghormati `DO_NOT_TRACK` dan `ANCLAV_NO_TELEMETRY`, serta laporan kesalahan manual hanya dengan klik disertai pratinjau dan penyuntingan; tanpa akun dan tanpa `sudo`.
 
 ---
 
@@ -228,7 +234,9 @@ anclav probe work --reputation
 anclav ssh work
 ```
 
-### Atau biarkan agen Anda mengonfigurasi anclav melalui MCP
+### MCP dua arah: `anclav mcp` & `computer-tools` MCP Bridge
+
+#### 1. Kendalikan anclav dari host (`anclav mcp`)
 
 Aktifkan server `anclav mcp` sisi host di `Settings -> Integrations` atau tambahkan ke klien MCP lokal mana saja, atau arahkan agen Anda langsung ke **[anclav.sh/agent.md](https://anclav.sh/agent.md)** untuk instalasi dan penyiapan dalam 1 prompt:
 
@@ -243,7 +251,11 @@ Aktifkan server `anclav mcp` sisi host di `Settings -> Integrations` atau tambah
 }
 ```
 
-Menyediakan 7 alat host (`profiles`, `network`, `modules`, `browser`, `folders`, `servers`, `system`) hanya melalui stdio host: tanpa aksi hapus, nol akses ke rahasia Vault atau cookie mentah, serta kontrol browser opt-in per profil dengan tombol hentikan instan `Stop agent`.
+Menyediakan 7 alat host (`profiles`, `network`, `modules`, `browser`, `folders`, `servers`, `system`) hanya melalui stdio host dan bekerja dengan Claude Code, Codex, Antigravity, Orca, T3 Code, VS Code, serta Claude Desktop: tanpa aksi hapus, nol akses ke rahasia Vault atau cookie mentah, serta kontrol browser opt-in per profil dengan tombol hentikan instan `Stop agent`.
+
+#### 2. Jalankan alat host dari dalam VM (`computer-tools` MCP Bridge)
+
+`computer-tools` MCP Bridge (`rmcp v3`) menyediakan shim `PATH` transparan di dalam guest untuk microVM lokal, Remote KVM, dan Direct VPS, sehingga agen di dalam VM dapat menjalankan alat yang diizinkan seperti Xcode / `swift`, Blender, `cargo`, `node`, dan `python3` di komputer Anda. Setiap eksekusi berjalan di sandbox OS host (`seatbelt`/`bubblewrap`) pada salinan proyek, menampilkan kartu persetujuan ringkas (**Tanya setiap kali** / **Untuk sesi ini** / **Selalu**) dengan reset otomatis saat skrip build diubah, serta notifikasi OS dan lencana bilah menu.
 
 ---
 
@@ -253,7 +265,8 @@ Menyediakan 7 alat host (`profiles`, `network`, `modules`, `browser`, `folders`,
 - [x] **Linux Desktop & CLI (`x86_64` & `arm64`)**: Dukungan KVM asli (`.AppImage`, `.deb`, tarball CLI, `curl -fsSL https://anclav.sh/install.sh | sh`)
 - [x] **7 alat MCP & `anclav browser` CLI**: Kontrol browser RFB/X11 asli melalui `view.sock` (`isTrusted: true`, nol WebDriver/CDP, opt-in per profil, `Stop agent` 1-klik)
 - [x] **Server Linux Jarak Jauh + Thin Client**: Linux VPS `x86_64` atau `arm64` mana saja melalui microVM KVM (`--mode vm`) atau Direct VPS (`--mode direct`, `1 VPS = 1 profil`, Terminal, Explorer, karantina `.git/hooks`, Browser, Port, Proses, Jurnal Permintaan, dan `anclav mcp`) tanpa mengunduh image VM lokal
-- [ ] **Windows desktop & CLI** (Direncanakan)
+- [x] **`v0.3.9` — `computer-tools` MCP Bridge, paritas Direct VPS & UI baru**: `computer-tools` MCP Bridge (`rmcp v3` + shim `PATH` di sandbox OS dengan persetujuan UI ringkas), paritas Direct VPS `x86_64`/`arm64` + instalasi browser 1-klik, UI baru dengan grafik mulus, dan telemetri anonim yang sepenuhnya opt-in (nonaktif secara default)
+- [ ] **`v0.4.0` — Windows desktop & CLI** (Rilis berikutnya)
 - [ ] **VM rahasia berbasis perangkat keras (AMD SEV-SNP / Intel TDX)** (Direncanakan)
 - [ ] **Bridge port `127.0.0.1` KVM jarak jauh** (sudah berfungsi secara lokal dan di Direct VPS) (Direncanakan)
 - [ ] **Paket Linux `.rpm` / AUR** (Direncanakan)

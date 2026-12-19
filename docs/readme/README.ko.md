@@ -20,7 +20,7 @@
   <a href="https://github.com/anclav-dev/anclav/releases"><img src="https://img.shields.io/github/downloads/anclav-dev/anclav/total?style=flat&amp;label=downloads&amp;color=16a34a" alt="GitHub downloads" /></a>
   <a href="https://github.com/anclav-dev/anclav/stargazers"><img src="https://img.shields.io/github/stars/anclav-dev/anclav?style=flat&amp;label=stars&amp;color=dd6300" alt="GitHub stars" /></a>
   <a href="https://t.me/anclav_sh"><img src="https://img.shields.io/badge/Telegram-@anclav__sh-222226?style=flat&amp;logo=telegram&amp;logoColor=white" alt="Telegram @anclav_sh" /></a>
-  <img src="https://img.shields.io/badge/telemetry-0%20bytes-16a34a?style=flat" alt="Zero telemetry" />
+  <a href="https://anclav.sh/ko/privacy-policy/"><img src="https://img.shields.io/badge/telemetry-opt--in%20(off)-16a34a?style=flat" alt="텔레메트리: 옵트인 (기본값 꺼짐)" /></a>
 </p>
 
 <p align="center">
@@ -131,15 +131,20 @@ Orca, T3 Code, VS Code, Claude Desktop 또는 아무 SSH 클라이언트로 접�
 <tr>
 <td width="50%" valign="middle">
 
-### anclav 조작은 에이전트에게.
+### 양방향 MCP: anclav 제어와 호스트 도구 호출.
 
-로컬 MCP로 Claude Code, Codex, Antigravity를 연결하거나 같은 프로필을 CLI 스크립트로 다루세요.
+외부 에이전트에서 `anclav`를 제어하거나, 격리된 VM 안에서 허용 목록의 호스트 툴체인을 안전하게 호출하세요.
+
+- **`anclav mcp` (호스트 → VM).** 로컬 stdio MCP로 Claude Code, Codex, Antigravity를 연결(로컬·KVM·Direct VPS 전반의 7개 도구)해 옵트인 Camoufox 브라우저 제어와 `Stop agent`를 사용하거나, 같은 프로필을 CLI 스크립트로 다룹니다.
+- **`computer-tools` MCP Bridge (`rmcp v3`, VM → 호스트).** 허용 목록의 Xcode / `swift`, Blender, `cargo`, `node`, `python3`를 프로젝트 복사본의 macOS Seatbelt / Linux bubblewrap 샌드박스에서 실행하며, 빌드 스크립트 변경 시 자동 초기화되는 간결한 UI 승인 카드(**매번 묻기 / 이 세션 동안 / 항상 허용**)로 제어합니다.
 
 [자세히 보기 →](https://docs.anclav.sh/ko/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)
 
 </td>
 <td width="50%">
   <a href="https://docs.anclav.sh/ko/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-browser.webp" type="image/webp"><img src="../../.github/assets/features/mcp-browser.png" alt="브라우저 설정에서 Allow AI agent control을 켜고 Agent active 상태의 Camoufox를 열어 Stop agent를 클릭하는 anclav 데모" width="100%" /></picture></a>
+  <br />
+  <a href="https://docs.anclav.sh/ko/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-host-tools.webp" type="image/webp"><img src="../../.github/assets/features/mcp-host-tools.png" alt="microVM 내부의 샌드박스 호스트 도구 호출을 매번 묻기, 이 세션 동안, 항상 허용으로 승인하는 anclav computer-tools MCP Bridge 승인 카드 데모" width="100%" /></picture></a>
 </td>
 </tr>
 </table>
@@ -151,8 +156,8 @@ Orca, T3 Code, VS Code, Claude Desktop 또는 아무 SSH 클라이언트로 접�
 - **[암호화 `.anclav` 번들](https://docs.anclav.sh/ko/cli-reference/)**: Argon2id + XChaCha20-Poly1305 스트리밍 암호화 백업 및 복원.
 - **[격리 진단 및 준비 점검 (`anclav probe`, `anclav ready`)](https://docs.anclav.sh/ko/security-model/)**: `anclav probe`가 게스트 내부의 27개 오프라인 격리 항목을 검증하고, `anclav probe <id> --reputation`이 프로필 출구를 통해 출구 IP·국가·IP 평판을 확인하며, `anclav ready <id>`가 엔드투엔드 준비 상태를 점검합니다.
 - **[Ed25519 서명 자동 업데이터](https://anclav.sh/ko/download/)**: macOS `.app` 및 Linux `.AppImage`용 내장 서명 검증 업데이트로, 실행 중인 VM을 중단하지 않고 갱신합니다.
-- **[호스트 MCP 브리지 (`anclav mcp`)](https://docs.anclav.sh/ko/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)** 및 **[에이전트 설정 가이드 (`/agent.md`)](https://anclav.sh/agent.md)**: 7개 호스트 stdio 도구(시크릿 접근 없음, 삭제 도구 없음, 옵트인 및 `Stop agent` 브라우저 제어)와 1프롬프트 설치·검증용 머신 리더블 가이드.
-- **[제로 텔레메트리 & root 불필요](https://anclav.sh/ko/privacy-policy/)**: 앱과 CLI 모두 텔레메트리 없음, 계정 불필요, `sudo` 불필요.
+- **[양방향 MCP (`anclav mcp` 및 `computer-tools`)](https://docs.anclav.sh/ko/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)** 및 **[에이전트 설정 가이드 (`/agent.md`)](https://anclav.sh/agent.md)**: 7개 호스트 stdio 도구(`anclav mcp`, 시크릿 접근 없음, 삭제 도구 없음, 옵트인 및 `Stop agent` 브라우저 제어), 실시간 `computer-tools` MCP Bridge(`rmcp v3`, OS 샌드박스, 도구별 승인 규칙)와 1프롬프트 설치·검증용 머신 리더블 가이드.
+- **[옵트인 텔레메트리 & root 불필요](https://anclav.sh/ko/privacy-policy/)**: 엄격한 옵트인(기본값 꺼짐)으로 켜기 전 실시간 JSON 미리보기를 제공하며 IP·PII·코드·경로·키는 수집하지 않고 `DO_NOT_TRACK`과 `ANCLAV_NO_TELEMETRY`를 준수합니다. 오류 리포트도 미리보기·편집 후 수동 클릭 시에만 전송되며 계정과 `sudo`가 불필요합니다.
 
 ---
 
@@ -228,9 +233,9 @@ anclav probe work --reputation
 anclav ssh work
 ```
 
-### 또는 에이전트가 MCP로 anclav를 직접 설정하게 두세요
+### 양방향 MCP: `anclav mcp` 및 호스트 도구 브리지
 
-`Settings -> Integrations`에서 호스트 전용 `anclav mcp`를 켜거나 로컬 MCP 클라이언트에 추가하세요. 또는 **[anclav.sh/agent.md](https://anclav.sh/agent.md)**를 에이전트에 전달해 1프롬프트로 설치와 검증을 끝낼 수 있습니다.
+**1. `anclav mcp` (외부에서 anclav 제어):** `Settings -> Integrations`에서 호스트 전용 `anclav mcp`를 켜거나 로컬 MCP 클라이언트(Claude Code, Codex, Antigravity, Orca, T3 Code, VS Code, Claude Desktop 지원)에 추가하세요. 또는 **[anclav.sh/agent.md](https://anclav.sh/agent.md)**를 에이전트에 전달해 1프롬프트로 설치와 검증을 끝낼 수 있습니다.
 
 ```json
 {
@@ -245,6 +250,8 @@ anclav ssh work
 
 호스트 stdio 전용으로 7개 도구(`profiles`, `network`, `modules`, `browser`, `folders`, `servers`, `system`)를 노출합니다. 삭제 작업이나 Vault 비밀값·원본 쿠키 접근은 없으며 브라우저 제어는 프로필별 옵트인과 즉시 중단 `Stop agent`를 지원합니다.
 
+**2. `computer-tools` MCP Bridge (VM 내부에서 호스트 도구 호출):** 로컬 microVM, Remote KVM, Direct VPS를 지원하는 실시간 `rmcp v3` stdio MCP 서버와 투명한 게스트 `PATH` 심(shim)을 제공합니다. 격리된 에이전트가 허용 목록의 Xcode / `swift`, Blender, `cargo`, `node`, `python3`를 프로젝트 복사본의 호스트 OS 샌드박스(macOS `seatbelt` / Linux `bubblewrap`)에서 실행하며, 간결한 UI 확인(**매번 묻기 / 이 세션 동안 / 항상 허용**), 빌드 스크립트 수정 시 자동 초기화, OS 알림 및 메뉴 막대 배지로 보호됩니다.
+
 ---
 
 ## 로드맵
@@ -253,7 +260,8 @@ anclav ssh work
 - [x] **Linux 데스크톱 및 CLI (`x86_64` 및 `arm64`)**: 네이티브 KVM 지원 (`.AppImage`, `.deb`, CLI tarball, `curl -fsSL https://anclav.sh/install.sh | sh`)
 - [x] **7개 MCP 도구 및 `anclav browser` CLI**: `view.sock` 기반 네이티브 RFB/X11 브라우저 제어 (`isTrusted: true`, WebDriver/CDP 제로, 프로필별 옵트인, 원클릭 `Stop agent`)
 - [x] **원격 Linux 서버 + Thin Client**: 모든 `x86_64`·`arm64` Linux VPS에서 KVM microVM(`--mode vm`) 또는 Direct VPS(`--mode direct`, `1 VPS = 1 프로필`, 터미널, 탐색기, `.git/hooks` 격리, 브라우저, 포트, 프로세스, 요청 저널, `anclav mcp`)를 로컬 이미지 다운로드 없이 실행
-- [ ] **Windows 데스크톱 및 CLI** (예정)
+- [x] **v0.3.9 — Computer Tools MCP Bridge 및 Direct VPS 패리티**: 실시간 `computer-tools` MCP(`rmcp v3`) + `PATH` 심(macOS Seatbelt / Linux bubblewrap 샌드박스 내 Xcode/`swift`, Blender, `cargo`, `node`, `python3` 실행 및 간결한 UI 승인 카드), Direct VPS `x86_64`/`arm64` 패리티 + 원클릭 브라우저 설치, 개편된 UI 및 부드러운 실시간 차트, 기본값 꺼짐의 엄격한 옵트인 익명 텔레메트리
+- [ ] **v0.4.0 — Windows 데스크톱 및 CLI** (다음 릴리스)
 - [ ] **하드웨어 기밀 VM (AMD SEV-SNP / Intel TDX)** (예정)
 - [ ] **원격 KVM `127.0.0.1` 포트 브리지** (로컬 및 Direct VPS는 이미 지원) (예정)
 - [ ] **Linux `.rpm` / AUR 패키지** (예정)

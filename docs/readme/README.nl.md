@@ -20,7 +20,7 @@
   <a href="https://github.com/anclav-dev/anclav/releases"><img src="https://img.shields.io/github/downloads/anclav-dev/anclav/total?style=flat&amp;label=downloads&amp;color=16a34a" alt="GitHub downloads" /></a>
   <a href="https://github.com/anclav-dev/anclav/stargazers"><img src="https://img.shields.io/github/stars/anclav-dev/anclav?style=flat&amp;label=stars&amp;color=dd6300" alt="GitHub stars" /></a>
   <a href="https://t.me/anclav_sh"><img src="https://img.shields.io/badge/Telegram-@anclav__sh-222226?style=flat&amp;logo=telegram&amp;logoColor=white" alt="Telegram @anclav_sh" /></a>
-  <img src="https://img.shields.io/badge/telemetry-0%20bytes-16a34a?style=flat" alt="Zero telemetry" />
+  <a href="https://anclav.sh/privacy-policy/"><img src="https://img.shields.io/badge/telemetry-opt--in%20(off)-16a34a?style=flat" alt="Telemetrie: opt-in (standaard uit)" /></a>
 </p>
 
 <p align="center">
@@ -131,15 +131,21 @@ Draai profielen 24/7 op elke Linux-VPS: volledige microVM's met KVM, of de Direc
 <tr>
 <td width="50%" valign="middle">
 
-### Laat je agent anclav besturen.
+### Tweerichtings-MCP: bestuur anclav of gebruik hosttools.
 
-Verbind Claude Code, Codex of Antigravity via lokale MCP, of script dezelfde profielen vanuit de CLI.
+Verbind Claude Code, Codex of Antigravity via lokale MCP, script dezelfde profielen vanuit de CLI en geef agents in een VM veilig toegang tot geselecteerde tools op je computer.
+
+- **`anclav mcp` (host → VM).** 7 hosttools voor lokale microVM's, Remote KVM en Direct VPS plus opt-in Camoufox-besturing met `Stop agent`.
+- **`computer-tools` MCP Bridge (`rmcp v3`, VM → host).** Draai toegestane Xcode / `swift`, Blender, `cargo`, `node`, `python3` op je computer vanuit een geïsoleerde VM — in de OS-sandbox van de host (`seatbelt`/`bubblewrap`) op een projectkopie.
+- **Compacte goedkeuringskaart.** Kies **Elke keer vragen**, **Voor deze sessie** of **Altijd**, met automatische reset zodra buildscripts veranderen.
 
 [Meer informatie →](https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)
 
 </td>
 <td width="50%">
   <a href="https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-browser.webp" type="image/webp"><img src="../../.github/assets/features/mcp-browser.png" alt="Geanimeerde anclav-demo waarin Allow AI agent control wordt ingeschakeld in de browserinstellingen, Camoufox wordt geopend met actieve agent en op Stop agent wordt geklikt" width="100%" /></picture></a>
+  <br />
+  <a href="https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-host-tools.webp" type="image/webp"><img src="../../.github/assets/features/mcp-host-tools.png" alt="Geanimeerde demo van anclav Computer Tools MCP Bridge met compacte goedkeuringskaart om hosttools in een OS-sandbox op een projectkopie te draaien" width="100%" /></picture></a>
 </td>
 </tr>
 </table>
@@ -151,8 +157,8 @@ Verbind Claude Code, Codex of Antigravity via lokale MCP, of script dezelfde pro
 - **[Versleutelde `.anclav`-bundels](https://docs.anclav.sh/cli-reference/)**: exporteer en herstel volledige profielen als gestreamde Argon2id + XChaCha20-Poly1305-archieven.
 - **[Isolatieprobe & gereedheidscontrole (`anclav probe`, `anclav ready`)](https://docs.anclav.sh/security-model/)**: `anclav probe` controleert 27 offline isolatiefeiten in de guest, `anclav probe <id> --reputation` controleert exit-IP, land en IP-reputatie via de exit van het profiel, en `anclav ready <id>` voert een end-to-end gereedheidscontrole uit.
 - **[Ed25519-ondertekende auto-updater](https://anclav.sh/download/)**: ingebouwde geverifieerde updates voor macOS `.app` en Linux `.AppImage` terwijl actieve VM's blijven draaien.
-- **[Host MCP-bridge (`anclav mcp`)](https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)** & **[Agent-installatiegids (`/agent.md`)](https://anclav.sh/agent.md)**: 7 host-stdio-tools (geen toegang tot secrets, geen verwijdertools, opt-in browserbesturing met `Stop agent`) plus een machineleesbaar 1-prompt installatie- en verificatieplaybook.
-- **[Geen telemetrie & geen root](https://anclav.sh/privacy-policy/)**: de desktop-app en CLI versturen nul bytes telemetrie, vereisen geen account en draaien zonder `sudo`.
+- **[Tweerichtings-MCP (`anclav mcp` & `computer-tools` MCP Bridge)](https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)** & **[Agent-installatiegids (`/agent.md`)](https://anclav.sh/agent.md)**: 7 host-stdio-tools (geen toegang tot secrets, geen verwijdertools, opt-in browserbesturing met `Stop agent`), `computer-tools` MCP Bridge (`rmcp v3`) om toegestane hosttools in de OS-sandbox (`seatbelt`/`bubblewrap`) met compacte UI-goedkeuring te draaien, plus een machineleesbaar 1-prompt installatie- en verificatieplaybook.
+- **[Opt-in telemetrie & geen root](https://anclav.sh/privacy-policy/)**: strikt opt-in anonieme telemetrie (standaard uit) met live JSON-voorbeeld voordat je het inschakelt, nul IP/PII/code/paden/sleutels, respecteert `DO_NOT_TRACK` en `ANCLAV_NO_TELEMETRY`, en handmatige foutmeldingen uitsluitend na klikken met voorbeeld en bewerking; geen account en geen `sudo` nodig.
 
 ---
 
@@ -228,7 +234,9 @@ anclav probe work --reputation
 anclav ssh work
 ```
 
-### Of laat je agent anclav configureren via MCP
+### Tweerichtings-MCP: `anclav mcp` & `computer-tools` MCP Bridge
+
+#### 1. Bestuur anclav vanaf de host (`anclav mcp`)
 
 Schakel de host-side `anclav mcp`-server in via `Settings -> Integrations`, voeg deze toe aan elke lokale MCP-client, of wijs je agent rechtstreeks naar **[anclav.sh/agent.md](https://anclav.sh/agent.md)** voor installatie en configuratie met één prompt:
 
@@ -243,7 +251,11 @@ Schakel de host-side `anclav mcp`-server in via `Settings -> Integrations`, voeg
 }
 ```
 
-Biedt 7 host-tools (`profiles`, `network`, `modules`, `browser`, `folders`, `servers`, `system`) uitsluitend via host-stdio: geen verwijderacties, nul toegang tot Vault-secrets of ruwe cookies, en opt-in browserbesturing per profiel met een directe `Stop agent`-noodstop.
+Biedt 7 host-tools (`profiles`, `network`, `modules`, `browser`, `folders`, `servers`, `system`) uitsluitend via host-stdio en werkt met Claude Code, Codex, Antigravity, Orca, T3 Code, VS Code en Claude Desktop: geen verwijderacties, nul toegang tot Vault-secrets of ruwe cookies, en opt-in browserbesturing per profiel met een directe `Stop agent`-noodstop.
+
+#### 2. Draai hosttools vanuit de VM (`computer-tools` MCP Bridge)
+
+`computer-tools` MCP Bridge (`rmcp v3`) biedt transparante `PATH`-shims in de guest voor lokale microVM's, Remote KVM en Direct VPS, zodat agents binnen een VM toegestane tools zoals Xcode / `swift`, Blender, `cargo`, `node` en `python3` op je computer kunnen uitvoeren. Elke run draait in de OS-sandbox van de host (`seatbelt`/`bubblewrap`) op een kopie van het project, toont een compacte goedkeuringskaart (**Elke keer vragen** / **Voor deze sessie** / **Altijd**) met automatische reset na wijzigingen in buildscripts, en geeft OS-meldingen plus een menubalkbadge.
 
 ---
 
@@ -253,7 +265,8 @@ Biedt 7 host-tools (`profiles`, `network`, `modules`, `browser`, `folders`, `ser
 - [x] **Linux Desktop & CLI (`x86_64` & `arm64`)**: native KVM-ondersteuning (`.AppImage`, `.deb`, CLI-tarball, `curl -fsSL https://anclav.sh/install.sh | sh`)
 - [x] **7 MCP-tools & `anclav browser` CLI**: native RFB/X11-browserbesturing over `view.sock` (`isTrusted: true`, geen WebDriver/CDP, opt-in per profiel, 1-klik `Stop agent`)
 - [x] **Remote Linux-servers + Thin Client**: elke `x86_64` of `arm64` Linux-VPS via KVM-microVM's (`--mode vm`) of Direct VPS (`--mode direct`, `1 VPS = 1 profiel`, Terminal, Verkenner, `.git/hooks`-quarantaine, Browser, Poorten, Processen, Request Journal en `anclav mcp`) zonder een lokaal VM-image te downloaden
-- [ ] **Windows desktop & CLI** (Gepland)
+- [x] **`v0.3.9` — `computer-tools` MCP Bridge, Direct VPS-pariteit & vernieuwde UI**: `computer-tools` MCP Bridge (`rmcp v3` + `PATH`-shims in OS-sandbox met compacte UI-goedkeuring), Direct VPS `x86_64`/`arm64`-pariteit + 1-klik browserinstallatie, herontworpen UI & vloeiende grafieken, en strikt opt-in anonieme telemetrie (standaard uit)
+- [ ] **`v0.4.0` — Windows desktop & CLI** (Volgende release)
 - [ ] **Hardware confidential VM's (AMD SEV-SNP / Intel TDX)** (Gepland)
 - [ ] **Remote KVM `127.0.0.1` poortbridge** (werkt al lokaal en op Direct VPS) (Gepland)
 - [ ] **Linux `.rpm` / AUR-pakketten** (Gepland)

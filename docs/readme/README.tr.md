@@ -20,7 +20,7 @@
   <a href="https://github.com/anclav-dev/anclav/releases"><img src="https://img.shields.io/github/downloads/anclav-dev/anclav/total?style=flat&amp;label=downloads&amp;color=16a34a" alt="GitHub downloads" /></a>
   <a href="https://github.com/anclav-dev/anclav/stargazers"><img src="https://img.shields.io/github/stars/anclav-dev/anclav?style=flat&amp;label=stars&amp;color=dd6300" alt="GitHub stars" /></a>
   <a href="https://t.me/anclav_sh"><img src="https://img.shields.io/badge/Telegram-@anclav__sh-222226?style=flat&amp;logo=telegram&amp;logoColor=white" alt="Telegram @anclav_sh" /></a>
-  <img src="https://img.shields.io/badge/telemetry-0%20bytes-16a34a?style=flat" alt="Zero telemetry" />
+  <a href="https://anclav.sh/privacy-policy/"><img src="https://img.shields.io/badge/telemetry-opt--in%20(off)-16a34a?style=flat" alt="Telemetri: isteğe bağlı (varsayılan olarak kapalı)" /></a>
 </p>
 
 <p align="center">
@@ -131,15 +131,21 @@ Herhangi bir Linux VPS üzerinde profilleri 7/24 çalıştırın: KVM ile tam mi
 <tr>
 <td width="50%" valign="middle">
 
-### Ajanınız anclav'ı yönetsin.
+### Çift yönlü MCP: anclav'ı yönetin veya ana makine araçlarını çalıştırın.
 
-Yerel MCP üzerinden Claude Code, Codex veya Antigravity bağlayın ya da aynı profilleri CLI ile betikleştirin.
+Yerel MCP üzerinden Claude Code, Codex veya Antigravity bağlayın, aynı profilleri CLI ile betikleştirin ve VM içindeki ajanlara bilgisayarınızdaki araçlara kontrollü erişim verin.
+
+- **`anclav mcp` (ana makine → VM).** Yerel microVM, Uzak KVM ve Direct VPS genelinde 7 ana makine aracı artı `Stop agent` ile isteğe bağlı Camoufox kontrolü.
+- **`computer-tools` MCP Bridge (`rmcp v3`, VM → ana makine).** İzin listesindeki Xcode / `swift`, Blender, `cargo`, `node`, `python3` araçlarını izole bir VM içinden bilgisayarınızda, ana işletim sistemi sanal alanında (`seatbelt`/`bubblewrap`) bir proje kopyası üzerinde çalıştırır.
+- **Kompakt onay kartı.** **Her seferinde sor**, **Bu oturum için** veya **Her zaman** seçeneklerini kullanın; derleme betikleri değiştiğinde onay otomatik sıfırlanır.
 
 [Daha fazla bilgi →](https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)
 
 </td>
 <td width="50%">
   <a href="https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-browser.webp" type="image/webp"><img src="../../.github/assets/features/mcp-browser.png" alt="Tarayıcı ayarlarında Allow AI agent control seçeneğini etkinleştiren, Agent active durumunda Camoufox açan ve Stop agent düğmesine tıklayan animasyonlu anclav demosu" width="100%" /></picture></a>
+  <br />
+  <a href="https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-host-tools.webp" type="image/webp"><img src="../../.github/assets/features/mcp-host-tools.png" alt="Proje kopyası üzerinde işletim sistemi sanal alanında ana makine araçlarını çalıştırmak için kompakt onay kartını gösteren animasyonlu anclav Computer Tools MCP Bridge demosu" width="100%" /></picture></a>
 </td>
 </tr>
 </table>
@@ -151,8 +157,8 @@ Yerel MCP üzerinden Claude Code, Codex veya Antigravity bağlayın ya da aynı 
 - **[Şifreli `.anclav` Paketleri](https://docs.anclav.sh/cli-reference/)**: tam profilleri akan Argon2id + XChaCha20-Poly1305 arşivleri olarak dışa aktarın ve geri yükleyin.
 - **[İzolasyon Denetimi ve Hazırlık Kontrolü (`anclav probe`, `anclav ready`)](https://docs.anclav.sh/security-model/)**: `anclav probe` misafir sistem içindeki 27 çevrimdışı izolasyon bilgisini denetler, `anclav probe <id> --reputation` profilin çıkışı üzerinden çıkış IP'sini, ülkesini ve IP itibarını kontrol eder, `anclav ready <id>` ise uçtan uca hazırlık kontrolü çalıştırır.
 - **[Ed25519 İmzalı Otomatik Güncelleyici](https://anclav.sh/download/)**: çalışan VM'ler kesintiye uğramadan macOS `.app` ve Linux `.AppImage` için yerleşik doğrulanmış güncellemeler.
-- **[Ana Makine MCP Köprüsü (`anclav mcp`)](https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)** ve **[Ajan Kurulum Rehberi (`/agent.md`)](https://anclav.sh/agent.md)**: 7 ana makine stdio aracı (gizli anahtarlara erişim yok, silme aracı yok, `Stop agent` ile isteğe bağlı tarayıcı kontrolü) ve tek istemli makine tarafından okunabilir kurulum ve doğrulama kılavuzu.
-- **[Sıfır Telemetri ve Sıfır Root](https://anclav.sh/privacy-policy/)**: masaüstü uygulaması ve CLI sıfır telemetri gönderir, hesap gerektirmez ve `sudo` olmadan çalışır.
+- **[Çift Yönlü MCP (`anclav mcp` ve `computer-tools` MCP Bridge)](https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)** ve **[Ajan Kurulum Rehberi (`/agent.md`)](https://anclav.sh/agent.md)**: 7 ana makine stdio aracı (gizli anahtarlara erişim yok, silme aracı yok, `Stop agent` ile isteğe bağlı tarayıcı kontrolü), izin listesindeki ana makine araçlarını işletim sistemi sanal alanında (`seatbelt`/`bubblewrap`) kompakt onay kartıyla çalıştıran `computer-tools` MCP Bridge (`rmcp v3`) ve tek istemli makine tarafından okunabilir kurulum ve doğrulama kılavuzu.
+- **[İsteğe Bağlı Telemetri ve Sıfır Root](https://anclav.sh/privacy-policy/)**: tamamen isteğe bağlı (varsayılan olarak kapalı) anonim telemetri, açmadan önce canlı JSON önizlemesi, sıfır IP/PII/kod/dosya yolu/anahtar, `DO_NOT_TRACK` ve `ANCLAV_NO_TELEMETRY` desteği, önizleme ve düzenleme ile yalnızca manuel tıklamayla gönderilen hata raporları; hesap veya `sudo` gerekmez.
 
 ---
 
@@ -228,7 +234,9 @@ anclav probe work --reputation
 anclav ssh work
 ```
 
-### Veya ajanınız anclav'ı MCP ile yapılandırsın
+### Çift yönlü MCP: `anclav mcp` ve `computer-tools` MCP Bridge
+
+#### 1. Ana makineden anclav'ı yönetin (`anclav mcp`)
 
 Ana makine tarafındaki `anclav mcp` sunucusunu `Settings -> Integrations` altından etkinleştirin, herhangi bir yerel MCP istemcisine ekleyin ya da tek istemli kurulum ve yapılandırma için ajanınızı doğrudan **[anclav.sh/agent.md](https://anclav.sh/agent.md)** adresine yönlendirin:
 
@@ -243,7 +251,11 @@ Ana makine tarafındaki `anclav mcp` sunucusunu `Settings -> Integrations` altı
 }
 ```
 
-Yalnızca ana makine stdio üzerinden 7 araç (`profiles`, `network`, `modules`, `browser`, `folders`, `servers`, `system`) sunar: silme eylemi yoktur, Vault gizli verilerine veya ham çerezlere erişim yoktur ve profil bazında isteğe bağlı tarayıcı kontrolü anında `Stop agent` durdurma anahtarıyla gelir.
+Yalnızca ana makine stdio üzerinden 7 araç (`profiles`, `network`, `modules`, `browser`, `folders`, `servers`, `system`) sunar ve Claude Code, Codex, Antigravity, Orca, T3 Code, VS Code ve Claude Desktop ile çalışır: silme eylemi yoktur, Vault gizli verilerine veya ham çerezlere erişim yoktur ve profil bazında isteğe bağlı tarayıcı kontrolü anında `Stop agent` durdurma anahtarıyla gelir.
+
+#### 2. VM içinden ana makine araçlarını çalıştırın (`computer-tools` MCP Bridge)
+
+`computer-tools` MCP Bridge (`rmcp v3`), yerel microVM'ler, Uzak KVM ve Direct VPS için misafir sistemde şeffaf `PATH` köprüleri (shim) sunar; böylece VM içindeki ajanlar izin listesindeki Xcode / `swift`, Blender, `cargo`, `node` ve `python3` araçlarını bilgisayarınızda çalıştırabilir. Her çalıştırma, ana işletim sistemi sanal alanında (`seatbelt`/`bubblewrap`) bir proje kopyası üzerinde izole edilir, **Her seferinde sor** / **Bu oturum için** / **Her zaman** seçenekli kompakt onay kartı gösterir, derleme betikleri düzenlendiğinde onayı otomatik sıfırlar ve işletim sistemi bildirimleri ile menü çubuğu rozeti sunar.
 
 ---
 
@@ -253,7 +265,8 @@ Yalnızca ana makine stdio üzerinden 7 araç (`profiles`, `network`, `modules`,
 - [x] **Linux Masaüstü ve CLI (`x86_64` ve `arm64`)**: Yerel KVM desteği (`.AppImage`, `.deb`, CLI tarball, `curl -fsSL https://anclav.sh/install.sh | sh`)
 - [x] **7 MCP aracı ve `anclav browser` CLI**: `view.sock` üzerinden yerel RFB/X11 tarayıcı kontrolü (`isTrusted: true`, sıfır WebDriver/CDP, profil bazında isteğe bağlı izin, tek tıkla `Stop agent`)
 - [x] **Uzak Linux Sunucuları + İnce İstemci**: Yerel VM imajı indirmeden KVM microVM'leri (`--mode vm`) veya Direct VPS (`--mode direct`, `1 VPS = 1 profil`, Terminal, Gezgin, `.git/hooks` karantinası, Tarayıcı, Portlar, İşlemler, İstek Günlüğü ve `anclav mcp`) ile herhangi bir `x86_64` veya `arm64` Linux VPS
-- [ ] **Windows masaüstü ve CLI** (Planlandı)
+- [x] **`v0.3.9` — `computer-tools` MCP Bridge, Direct VPS eşitliği ve yenilenen arayüz**: `computer-tools` MCP Bridge (kompakt UI onaylı OS sanal alanında `rmcp v3` + `PATH` shim'leri), Direct VPS `x86_64`/`arm64` eşitliği + tek tıkla tarayıcı kurulumu, yeniden tasarlanan UI ve akıcı grafikler, tamamen isteğe bağlı anonim telemetri (varsayılan olarak kapalı)
+- [ ] **`v0.4.0` — Windows masaüstü ve CLI** (Sonraki sürüm)
 - [ ] **Donanım tabanlı gizli VM'ler (AMD SEV-SNP / Intel TDX)** (Planlandı)
 - [ ] **Uzak KVM `127.0.0.1` port köprüsü** (yerelde ve Direct VPS'te zaten çalışır) (Planlandı)
 - [ ] **Linux `.rpm` / AUR paketleri** (Planlandı)

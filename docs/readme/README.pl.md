@@ -20,7 +20,7 @@
   <a href="https://github.com/anclav-dev/anclav/releases"><img src="https://img.shields.io/github/downloads/anclav-dev/anclav/total?style=flat&amp;label=downloads&amp;color=16a34a" alt="GitHub downloads" /></a>
   <a href="https://github.com/anclav-dev/anclav/stargazers"><img src="https://img.shields.io/github/stars/anclav-dev/anclav?style=flat&amp;label=stars&amp;color=dd6300" alt="GitHub stars" /></a>
   <a href="https://t.me/anclav_sh"><img src="https://img.shields.io/badge/Telegram-@anclav__sh-222226?style=flat&amp;logo=telegram&amp;logoColor=white" alt="Telegram @anclav_sh" /></a>
-  <img src="https://img.shields.io/badge/telemetry-0%20bytes-16a34a?style=flat" alt="Zero telemetry" />
+  <a href="https://anclav.sh/privacy-policy/"><img src="https://img.shields.io/badge/telemetry-opt--in%20(off)-16a34a?style=flat" alt="Telemetria: opt-in (domyślnie wyłączona)" /></a>
 </p>
 
 <p align="center">
@@ -131,15 +131,21 @@ Uruchamiaj profile 24/7 na dowolnym serwerze Linux VPS: pełne mikroVM z KVM lub
 <tr>
 <td width="50%" valign="middle">
 
-### Pozwól agentowi sterować anclav.
+### Dwukierunkowy MCP: steruj anclav lub korzystaj z narzędzi hosta.
 
-Podłącz Claude Code, Codex lub Antigravity przez lokalny MCP albo skryptuj te same profile z poziomu CLI.
+Podłącz Claude Code, Codex lub Antigravity przez lokalny MCP, automatyzuj profile z poziomu CLI i dawaj agentom w VM bezpieczny dostęp do narzędzi na Twoim komputerze.
+
+- **`anclav mcp` (host → VM).** 7 narzędzi hosta dla lokalnych mikroVM, zdalnego KVM i Direct VPS oraz opcjonalne sterowanie Camoufox z wyłącznikiem `Stop agent`.
+- **`computer-tools` MCP Bridge (`rmcp v3`, VM → host).** Uruchamia dozwolone narzędzia Xcode / `swift`, Blender, `cargo`, `node`, `python3` na Twoim komputerze z wnętrza izolowanej VM — w piaskownicy systemu hosta (`seatbelt`/`bubblewrap`) na kopii projektu.
+- **Kompaktowa karta zatwierdzania.** Wybierz **Pytaj za każdym razem**, **Dla tej sesji** lub **Zawsze**, z automatycznym resetem po zmianie skryptów budowania.
 
 [Dowiedz się więcej →](https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)
 
 </td>
 <td width="50%">
   <a href="https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-browser.webp" type="image/webp"><img src="../../.github/assets/features/mcp-browser.png" alt="Animowane demo anclav włączające Allow AI agent control w ustawieniach przeglądarki, otwierające Camoufox ze statusem Agent active i klikające Stop agent" width="100%" /></picture></a>
+  <br />
+  <a href="https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-host-tools.webp" type="image/webp"><img src="../../.github/assets/features/mcp-host-tools.png" alt="Animowane demo anclav Computer Tools MCP Bridge z kompaktową kartą zatwierdzania uruchamiania narzędzi hosta w piaskownicy systemu na kopii projektu" width="100%" /></picture></a>
 </td>
 </tr>
 </table>
@@ -151,8 +157,8 @@ Podłącz Claude Code, Codex lub Antigravity przez lokalny MCP albo skryptuj te 
 - **[Szyfrowane archiwa `.anclav`](https://docs.anclav.sh/cli-reference/)**: eksportuj i przywracaj pełne profile jako strumieniowe archiwa Argon2id + XChaCha20-Poly1305.
 - **[Test izolacji i gotowości (`anclav probe`, `anclav ready`)](https://docs.anclav.sh/security-model/)**: `anclav probe` sprawdza 27 lokalnych wskaźników izolacji wewnątrz gościa, `anclav probe <id> --reputation` weryfikuje wyjściowy adres IP, kraj i reputację IP przez wyjście profilu, a `anclav ready <id>` uruchamia pełny test gotowości.
 - **[Autoaktualizacja podpisana kluczem Ed25519](https://anclav.sh/download/)**: wbudowane weryfikowane aktualizacje dla macOS `.app` oraz Linux `.AppImage`, które nie przerywają działania uruchomionych VM.
-- **[Most MCP po stronie hosta (`anclav mcp`)](https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)** oraz **[Przewodnik konfiguracji dla agentów (`/agent.md`)](https://anclav.sh/agent.md)**: 7 narzędzi stdio po stronie hosta (bez dostępu do sekretów, bez akcji usuwania, opcjonalne sterowanie przeglądarką z `Stop agent`) oraz instrukcja maszynowa do instalacji i weryfikacji jednym promptem.
-- **[Zero telemetrii i zero roota](https://anclav.sh/privacy-policy/)**: aplikacja desktopowa i CLI nie wysyłają żadnej telemetrii, nie wymagają konta i działają bez `sudo`.
+- **[Dwukierunkowy MCP (`anclav mcp` i `computer-tools` MCP Bridge)](https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)** oraz **[Przewodnik konfiguracji dla agentów (`/agent.md`)](https://anclav.sh/agent.md)**: 7 narzędzi stdio po stronie hosta (bez dostępu do sekretów, bez akcji usuwania, opcjonalne sterowanie przeglądarką z `Stop agent`), `computer-tools` MCP Bridge (`rmcp v3`) do uruchamiania dozwolonych narzędzi hosta w piaskownicy OS (`seatbelt`/`bubblewrap`) z kompaktową kartą akceptacji oraz instrukcja maszynowa do instalacji i weryfikacji jednym promptem.
+- **[Telemetria opt-in i zero roota](https://anclav.sh/privacy-policy/)**: ściśle opcjonalna anonimowa telemetria (domyślnie wyłączona) z podglądem JSON na żywo przed włączeniem, zero IP/PII/kodu/ścieżek/kluczy, pełne poszanowanie `DO_NOT_TRACK` i `ANCLAV_NO_TELEMETRY`, ręczne raporty błędów wysyłane wyłącznie po kliknięciu z możliwością podglądu i edycji; bez konta i bez `sudo`.
 
 ---
 
@@ -228,7 +234,9 @@ anclav probe work --reputation
 anclav ssh work
 ```
 
-### Lub pozwól agentowi skonfigurować anclav przez MCP
+### Dwukierunkowy MCP: `anclav mcp` i `computer-tools` MCP Bridge
+
+#### 1. Steruj anclav z hosta (`anclav mcp`)
 
 Włącz serwer `anclav mcp` po stronie hosta w `Settings -> Integrations` albo dodaj go do dowolnego lokalnego klienta MCP, lub wskaż agentowi bezpośrednio **[anclav.sh/agent.md](https://anclav.sh/agent.md)**, aby zainstalował i skonfigurował wszystko w 1 prompcie:
 
@@ -243,7 +251,11 @@ Włącz serwer `anclav mcp` po stronie hosta w `Settings -> Integrations` albo d
 }
 ```
 
-Udostępnia 7 narzędzi hosta (`profiles`, `network`, `modules`, `browser`, `folders`, `servers`, `system`) wyłącznie po lokalnym stdio: bez akcji usuwania, bez dostępu do sekretów w Vault ani surowych plików cookie, z opcjonalnym sterowaniem przeglądarką per profil i natychmiastowym wyłącznikiem `Stop agent`.
+Udostępnia 7 narzędzi hosta (`profiles`, `network`, `modules`, `browser`, `folders`, `servers`, `system`) wyłącznie po lokalnym stdio i działa z Claude Code, Codex, Antigravity, Orca, T3 Code, VS Code oraz Claude Desktop: bez akcji usuwania, bez dostępu do sekretów w Vault ani surowych plików cookie, z opcjonalnym sterowaniem przeglądarką per profil i natychmiastowym wyłącznikiem `Stop agent`.
+
+#### 2. Uruchamiaj narzędzia hosta z wnętrza VM (`computer-tools` MCP Bridge)
+
+`computer-tools` MCP Bridge (`rmcp v3`) dostarcza przezroczyste shimy w `PATH` gościa dla lokalnych mikroVM, zdalnego KVM i Direct VPS, dzięki czemu agenty wewnątrz VM mogą wywoływać dozwolone narzędzia Xcode / `swift`, Blender, `cargo`, `node` i `python3` na Twoim komputerze. Każde wywołanie działa w piaskownicy systemu hosta (`seatbelt`/`bubblewrap`) na kopii projektu, wyświetla kompaktową kartę zatwierdzania (**Pytaj za każdym razem** / **Dla tej sesji** / **Zawsze**) z automatycznym resetem po edycji skryptów budowania, a także powiadomienia systemowe i znacznik na pasku menu.
 
 ---
 
@@ -253,7 +265,8 @@ Udostępnia 7 narzędzi hosta (`profiles`, `network`, `modules`, `browser`, `fol
 - [x] **Linux Desktop i CLI (`x86_64` i `arm64`)**: natywne wsparcie KVM (`.AppImage`, `.deb`, archiwum CLI, `curl -fsSL https://anclav.sh/install.sh | sh`)
 - [x] **7 narzędzi MCP i CLI `anclav browser`**: natywne sterowanie przeglądarką RFB/X11 przez `view.sock` (`isTrusted: true`, zero WebDriver/CDP, włączane osobno dla profilu, 1 kliknięcie `Stop agent`)
 - [x] **Zdalne serwery Linux + lekki klient**: dowolny serwer Linux VPS `x86_64` lub `arm64` przez mikroVM KVM (`--mode vm`) albo Direct VPS (`--mode direct`, `1 VPS = 1 profil`, Terminal, Eksplorator, kwarantanna `.git/hooks`, Przeglądarka, Porty, Procesy, Dziennik żądań i `anclav mcp`) bez pobierania lokalnego obrazu VM
-- [ ] **Windows desktop i CLI** (Planowane)
+- [x] **`v0.3.9` — `computer-tools` MCP Bridge, parytet Direct VPS i odświeżony interfejs**: `computer-tools` MCP Bridge (`rmcp v3` + shimy `PATH` w piaskownicy OS z kompaktowym zatwierdzaniem w UI), parytet Direct VPS `x86_64`/`arm64` + instalacja przeglądarki 1 kliknięciem, przeprojektowane UI z płynnymi wykresami oraz ściśle opcjonalna anonimowa telemetria (domyślnie wyłączona)
+- [ ] **`v0.4.0` — Windows desktop i CLI** (Następne wydanie)
 - [ ] **Sprzętowe poufne VM (AMD SEV-SNP / Intel TDX)** (Planowane)
 - [ ] **Most portów `127.0.0.1` dla zdalnego KVM** (działa już lokalnie i na Direct VPS) (Planowane)
 - [ ] **Pakiety Linux `.rpm` / AUR** (Planowane)

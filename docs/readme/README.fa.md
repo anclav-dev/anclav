@@ -20,7 +20,7 @@
   <a href="https://github.com/anclav-dev/anclav/releases"><img src="https://img.shields.io/github/downloads/anclav-dev/anclav/total?style=flat&amp;label=downloads&amp;color=16a34a" alt="GitHub downloads" /></a>
   <a href="https://github.com/anclav-dev/anclav/stargazers"><img src="https://img.shields.io/github/stars/anclav-dev/anclav?style=flat&amp;label=stars&amp;color=dd6300" alt="GitHub stars" /></a>
   <a href="https://t.me/anclav_sh"><img src="https://img.shields.io/badge/Telegram-@anclav__sh-222226?style=flat&amp;logo=telegram&amp;logoColor=white" alt="Telegram @anclav_sh" /></a>
-  <img src="https://img.shields.io/badge/telemetry-0%20bytes-16a34a?style=flat" alt="Zero telemetry" />
+  <a href="https://anclav.sh/privacy-policy/"><img src="https://img.shields.io/badge/telemetry-opt--in%20(off)-16a34a?style=flat" alt="تله‌متری: اختیاری (به‌صورت پیش‌فرض خاموش)" /></a>
 </p>
 
 <p align="center">
@@ -131,15 +131,21 @@ WireGuard، SOCKS5، SSH، HTTP، Tor یا حالت آفلاین. در صورت 
 <tr>
 <td width="50%" valign="middle">
 
-### اجازه دهید عامل شما anclav را کنترل کند.
+### MCP دوطرفه: کنترل anclav یا اجرای ابزارهای میزبان.
 
-Claude Code، Codex یا Antigravity را از طریق MCP محلی متصل کنید، یا همان پروفایل‌ها را با CLI اسکریپت‌نویسی کنید.
+Claude Code، Codex یا Antigravity را از طریق MCP محلی متصل کنید، پروفایل‌ها را با CLI خودکار کنید و به عامل‌های درون VM دسترسی کنترل‌شده به ابزارهای رایانه خود بدهید.
+
+- **`anclav mcp` (میزبان ← VM).** ۷ ابزار سمت میزبان روی microVMهای محلی، KVM راه دور و Direct VPS به همراه کنترل اختیاری Camoufox با دکمه `Stop agent`.
+- **پل MCP `computer-tools` (`rmcp v3`، از VM ← میزبان).** ابزارهای مجاز فهرست‌شده مانند Xcode / `swift`، Blender، `cargo`، `node` و `python3` را از درون یک VM ایزوله روی رایانه شما، درون سندباکس سیستم‌عامل میزبان (`seatbelt`/`bubblewrap`) و روی یک کپی از پروژه اجرا می‌کند.
+- **کارت تایید فشرده.** بین **هر بار بپرس**، **برای این نشست** یا **همیشه** انتخاب کنید؛ در صورت تغییر اسکریپت‌های بیلد، مجوز به‌طور خودکار بازنشانی می‌شود.
 
 [بیشتر بدانید ←](https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)
 
 </td>
 <td width="50%">
   <a href="https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-browser.webp" type="image/webp"><img src="../../.github/assets/features/mcp-browser.png" alt="دموی متحرک anclav که گزینه Allow AI agent control را در تنظیمات مرورگر فعال می‌کند، Camoufox را با وضعیت Agent active باز می‌کند و روی Stop agent کلیک می‌کند" width="100%" /></picture></a>
+  <br />
+  <a href="https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-host-tools.webp" type="image/webp"><img src="../../.github/assets/features/mcp-host-tools.png" alt="دموی متحرک پل MCP ابزارهای رایانه anclav با کارت تایید فشرده برای اجرای ابزارهای میزبان در سندباکس سیستم‌عامل روی کپی پروژه" width="100%" /></picture></a>
 </td>
 </tr>
 </table>
@@ -151,8 +157,8 @@ Claude Code، Codex یا Antigravity را از طریق MCP محلی متصل ک
 - **[بسته‌های رمزنگاری‌شده `.anclav`](https://docs.anclav.sh/cli-reference/)**: خروجی گرفتن و بازیابی کامل پروفایل‌ها به‌صورت آرشیوهای جریانی Argon2id + XChaCha20-Poly1305.
 - **[بررسی ایزوله‌سازی و آمادگی (`anclav probe`, `anclav ready`)](https://docs.anclav.sh/security-model/)**: دستور `anclav probe` تعداد ۲۷ مورد ایزوله‌سازی آفلاین درون مهمان را بررسی می‌کند، `anclav probe <id> --reputation` آدرس IP خروجی، کشور و اعتبار IP را از طریق خروجی پروفایل بررسی می‌کند و `anclav ready <id>` آزمون آمادگی سرتاسری اجرا می‌کند.
 - **[به‌روزرسانی خودکار با امضای Ed25519](https://anclav.sh/download/)**: به‌روزرسانی‌های تاییدشده داخلی برای `.app` در macOS و `.AppImage` در Linux در حالی که VMهای در حال اجرا به کار خود ادامه می‌دهند.
-- **[پل MCP میزبان (`anclav mcp`)](https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)** و **[راهنمای راه‌اندازی عامل (`/agent.md`)](https://anclav.sh/agent.md)**: ۷ ابزار stdio روی میزبان (بدون دسترسی به اسرار، بدون ابزار حذف، کنترل اختیاری مرورگر با `Stop agent`) به همراه راهنمای نصب و تایید تک‌پرامپتی قابل خواندن توسط ماشین.
-- **[صفر تله‌متری و بدون نیاز به root](https://anclav.sh/privacy-policy/)**: اپلیکیشن دسکتاپ و CLI هیچ تله‌متری ارسال نمی‌کنند، نیازی به حساب کاربری ندارند و بدون `sudo` اجرا می‌شوند.
+- **[MCP دوطرفه (`anclav mcp` و `computer-tools` MCP Bridge)](https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)** و **[راهنمای راه‌اندازی عامل (`/agent.md`)](https://anclav.sh/agent.md)**: ۷ ابزار stdio روی میزبان (بدون دسترسی به اسرار، بدون ابزار حذف، کنترل اختیاری مرورگر با `Stop agent`)، پل `computer-tools` MCP (`rmcp v3`) برای اجرای ابزارهای مجاز میزبان در سندباکس سیستم‌عامل (`seatbelt`/`bubblewrap`) با کارت تایید فشرده، به همراه راهنمای نصب و تایید تک‌پرامپتی قابل خواندن توسط ماشین.
+- **[تله‌متری اختیاری و بدون نیاز به root](https://anclav.sh/privacy-policy/)**: تله‌متری ناشناس کاملاً اختیاری (به‌صورت پیش‌فرض خاموش) با پیش‌نمایش زنده JSON پیش از فعال‌سازی، بدون جمع‌آوری IP، اطلاعات هویتی، کد، مسیرها یا کلیدها، احترام به `DO_NOT_TRACK` و `ANCLAV_NO_TELEMETRY` و گزارش‌های خطای صرفاً دستی با پیش‌نمایش و ویرایش؛ بدون نیاز به حساب کاربری یا `sudo`.
 
 ---
 
@@ -228,7 +234,9 @@ anclav probe work --reputation
 anclav ssh work
 ```
 
-### یا بگذارید عامل شما anclav را از طریق MCP پیکربندی کند
+### MCP دوطرفه: `anclav mcp` و `computer-tools` MCP Bridge
+
+#### ۱. کنترل anclav از میزبان (`anclav mcp`)
 
 سرور سمت میزبان `anclav mcp` را از مسیر `Settings -> Integrations` فعال کنید یا به هر کلاینت MCP محلی اضافه کنید، یا برای نصب و راه‌اندازی با یک پرامپت، عامل خود را مستقیماً به **[anclav.sh/agent.md](https://anclav.sh/agent.md)** هدایت کنید:
 
@@ -243,7 +251,11 @@ anclav ssh work
 }
 ```
 
-۷ ابزار میزبان (`profiles`، `network`، `modules`، `browser`، `folders`، `servers`، `system`) را فقط روی stdio میزبان ارائه می‌دهد: بدون عملیات حذف، بدون هیچ دسترسی به اسرار Vault یا کوکی‌های خام، و کنترل اختیاری مرورگر برای هر پروفایل همراه با کلید توقف فوری `Stop agent`.
+۷ ابزار میزبان (`profiles`، `network`، `modules`، `browser`، `folders`، `servers`، `system`) را فقط روی stdio میزبان ارائه می‌دهد و با Claude Code، Codex، Antigravity، Orca، T3 Code، VS Code و Claude Desktop کار می‌کند: بدون عملیات حذف، بدون هیچ دسترسی به اسرار Vault یا کوکی‌های خام، و کنترل اختیاری مرورگر برای هر پروفایل همراه با کلید توقف فوری `Stop agent`.
+
+#### ۲. اجرای ابزارهای میزبان از درون VM (`computer-tools` MCP Bridge)
+
+پل `computer-tools` MCP (`rmcp v3`) شیم‌های شفاف در `PATH` مهمان برای microVMهای محلی، KVM راه دور و Direct VPS فراهم می‌کند تا عامل‌های درون VM بتوانند ابزارهای مجاز فهرست‌شده مانند Xcode / `swift`، Blender، `cargo`، `node` و `python3` را روی رایانه شما اجرا کنند. هر اجرا درون سندباکس سیستم‌عامل میزبان (`seatbelt`/`bubblewrap`) روی یک کپی از پروژه انجام می‌شود، کارت تایید فشرده (**هر بار بپرس** / **برای این نشست** / **همیشه**) با بازنشانی خودکار هنگام ویرایش اسکریپت‌های بیلد نمایش می‌دهد و اعلان‌های سیستم‌عامل و نشان نوار منو را ارائه می‌کند.
 
 ---
 
@@ -253,7 +265,8 @@ anclav ssh work
 - [x] **دسکتاپ و CLI لینوکس (`x86_64` و `arm64`)**: پشتیبانی بومی KVM (`.AppImage`، `.deb`، آرشیو CLI، `curl -fsSL https://anclav.sh/install.sh | sh`)
 - [x] **۷ ابزار MCP و CLI `anclav browser`**: کنترل بومی مرورگر از طریق RFB/X11 روی `view.sock` (`isTrusted: true`، صفر WebDriver/CDP، فعال‌سازی اختیاری برای هر پروفایل، دکمه یک‌کلیکی `Stop agent`)
 - [x] **سرورهای راه دور Linux + کلاینت سبک**: هر Linux VPS با معماری `x86_64` یا `arm64` از طریق microVMهای KVM (`--mode vm`) یا Direct VPS (`--mode direct`، `1 VPS = 1 پروفایل`، ترمینال، کاوشگر، قرنطینه `.git/hooks`، مرورگر، پورت‌ها، پردازش‌ها، گزارش درخواست‌ها و `anclav mcp`) بدون دانلود ایمیج محلی VM
-- [ ] **دسکتاپ و CLI ویندوز** (برنامه‌ریزی‌شده)
+- [x] **`v0.3.9` — پل `computer-tools` MCP، برابری Direct VPS و رابط کاربری تازه**: پل `computer-tools` MCP (`rmcp v3` + شیم‌های `PATH` در سندباکس سیستم‌عامل با کارت تایید فشرده)، برابری Direct VPS در `x86_64`/`arm64` + نصب مرورگر با یک کلیک، رابط کاربری بازطراحی‌شده با نمودارهای روان و تله‌متری ناشناس کاملاً اختیاری (به‌صورت پیش‌فرض خاموش)
+- [ ] **`v0.4.0` — دسکتاپ و CLI ویندوز** (نسخه بعدی)
 - [ ] **ماشین‌های مجازی محرمانه سخت‌افزاری (AMD SEV-SNP / Intel TDX)** (برنامه‌ریزی‌شده)
 - [ ] **پل پورت `127.0.0.1` برای KVM راه دور** (در حال حاضر به‌صورت محلی و روی Direct VPS کار می‌کند) (برنامه‌ریزی‌شده)
 - [ ] **بسته‌های `.rpm` / AUR برای Linux** (برنامه‌ریزی‌شده)

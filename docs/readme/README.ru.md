@@ -20,7 +20,7 @@
   <a href="https://github.com/anclav-dev/anclav/releases"><img src="https://img.shields.io/github/downloads/anclav-dev/anclav/total?style=flat&amp;label=downloads&amp;color=16a34a" alt="GitHub downloads" /></a>
   <a href="https://github.com/anclav-dev/anclav/stargazers"><img src="https://img.shields.io/github/stars/anclav-dev/anclav?style=flat&amp;label=stars&amp;color=dd6300" alt="GitHub stars" /></a>
   <a href="https://t.me/anclav_sh"><img src="https://img.shields.io/badge/Telegram-@anclav__sh-222226?style=flat&amp;logo=telegram&amp;logoColor=white" alt="Telegram @anclav_sh" /></a>
-  <img src="https://img.shields.io/badge/telemetry-0%20bytes-16a34a?style=flat" alt="Zero telemetry" />
+  <a href="https://anclav.sh/ru/privacy-policy/"><img src="https://img.shields.io/badge/telemetry-opt--in%20(off)-16a34a?style=flat" alt="Телеметрия: opt-in (выключена по умолчанию)" /></a>
 </p>
 
 <p align="center">
@@ -131,15 +131,20 @@ WireGuard, SOCKS5, SSH, HTTP, Tor или офлайн. При обрыве тр�
 <tr>
 <td width="50%" valign="middle">
 
-### Пусть агент управляет anclav.
+### Двусторонний MCP: управление anclav и инструменты хоста.
 
-Подключите Claude Code, Codex или Antigravity через локальный MCP или управляйте теми же профилями из CLI.
+Управляйте `anclav` снаружи от лица агента или безопасно вызывайте разрешённые инструменты хоста из изолированной VM.
+
+- **`anclav mcp` (хост → VM).** Подключите Claude Code, Codex или Antigravity по локальному stdio MCP (7 инструментов для локальных VM, KVM и Direct VPS) с opt-in управлением браузером Camoufox и кнопкой `Stop agent`, либо автоматизируйте те же профили из CLI.
+- **`computer-tools` MCP Bridge (`rmcp v3`, VM → хост).** Запускайте разрешённые Xcode / `swift`, Blender, `cargo`, `node` и `python3` в песочнице macOS Seatbelt / Linux bubblewrap на копии проекта с компактным подтверждением в UI (**Спрашивать каждый раз / На эту сессию / Всегда**), которое автоматически сбрасывается при правке скриптов сборки.
 
 [Подробнее →](https://docs.anclav.sh/ru/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)
 
 </td>
 <td width="50%">
   <a href="https://docs.anclav.sh/ru/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-browser.webp" type="image/webp"><img src="../../.github/assets/features/mcp-browser.png" alt="Анимация anclav: включение Allow AI agent control в настройках браузера, открытие Camoufox с панелью Agent active и нажатие Stop agent" width="100%" /></picture></a>
+  <br />
+  <a href="https://docs.anclav.sh/ru/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-host-tools.webp" type="image/webp"><img src="../../.github/assets/features/mcp-host-tools.png" alt="Анимация карточки подтверждения computer-tools MCP Bridge в anclav для вызова инструмента хоста в песочнице из microVM с выбором Ask every time, For this session и Always" width="100%" /></picture></a>
 </td>
 </tr>
 </table>
@@ -151,8 +156,8 @@ WireGuard, SOCKS5, SSH, HTTP, Tor или офлайн. При обрыве тр�
 - **[Зашифрованные архивы `.anclav`](https://docs.anclav.sh/ru/cli-reference/)**: потоковый экспорт и восстановление профилей с Argon2id + XChaCha20-Poly1305.
 - **[Проверка изоляции и готовности (`anclav probe`, `anclav ready`)](https://docs.anclav.sh/ru/security-model/)**: `anclav probe` проверяет 27 офлайн-фактов изоляции внутри гостя, `anclav probe <id> --reputation` оценивает IP выхода, страну и репутацию IP через выход профиля, а `anclav ready <id>` выполняет сквозную проверку готовности.
 - **[Автообновление с подписью Ed25519](https://anclav.sh/ru/download/)**: встроенные проверенные обновления для macOS `.app` и Linux `.AppImage` без остановки запущенных ВМ.
-- **[Хост-мост MCP (`anclav mcp`)](https://docs.anclav.sh/ru/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)** и **[Гайд для агентов (`/agent.md`)](https://anclav.sh/agent.md)**: 7 host stdio инструментов (без доступа к секретам, без удаления, opt-in управление браузером с `Stop agent`) плюс машиночитаемая инструкция установки и проверки за 1 промпт.
-- **[Ноль телеметрии и без root](https://anclav.sh/ru/privacy-policy/)**: приложение и CLI не отправляют телеметрию, не требуют аккаунта и работают без `sudo`.
+- **[Двусторонний MCP (`anclav mcp` и `computer-tools`)](https://docs.anclav.sh/ru/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)** и **[Гайд для агентов (`/agent.md`)](https://anclav.sh/agent.md)**: 7 host stdio инструментов (`anclav mcp`, без доступа к секретам, без удаления, opt-in управление браузером с `Stop agent`), живой `computer-tools` MCP Bridge (`rmcp v3`, песочница ОС, правила подтверждения по каждому инструменту) плюс машиночитаемая инструкция установки и проверки за 1 промпт.
+- **[Opt-in телеметрия и без root](https://anclav.sh/ru/privacy-policy/)**: строго opt-in (выключена по умолчанию) с живым JSON-предпросмотром до включения, без IP, PII, кода, путей и ключей, с поддержкой `DO_NOT_TRACK` и `ANCLAV_NO_TELEMETRY`, а также ручными отчётами об ошибках по клику с предпросмотром и редактированием; без аккаунта и `sudo`.
 
 ---
 
@@ -228,9 +233,9 @@ anclav probe work --reputation
 anclav ssh work
 ```
 
-### Или пусть агент сам настроит anclav через MCP
+### Двусторонний MCP: `anclav mcp` и мост инструментов хоста
 
-Включите локальный сервер `anclav mcp` в `Settings -> Integrations` или добавьте конфиг в любой MCP-клиент, либо передайте агенту ссылку **[anclav.sh/agent.md](https://anclav.sh/agent.md)** для установки и настройки за 1 промпт:
+**1. `anclav mcp` (управление anclav снаружи):** включите локальный сервер `anclav mcp` в `Settings -> Integrations`, добавьте конфиг в любой локальный MCP-клиент (работает с Claude Code, Codex, Antigravity, Orca, T3 Code, VS Code и Claude Desktop) или передайте агенту **[anclav.sh/agent.md](https://anclav.sh/agent.md)** для установки и настройки за 1 промпт:
 
 ```json
 {
@@ -245,6 +250,8 @@ anclav ssh work
 
 Сервер открывает 7 host-инструментов (`profiles`, `network`, `modules`, `browser`, `folders`, `servers`, `system`) только по host stdio: без удаления, без доступа к секретам Vault или сырым кукам и с opt-in управлением браузером и мгновенной кнопкой `Stop agent`.
 
+**2. `computer-tools` MCP Bridge (вызов инструментов хоста изнутри VM):** живой stdio MCP-сервер `rmcp v3` и прозрачные гостевые `PATH`-шимы для локальных microVM, Remote KVM и Direct VPS. Изолированные агенты могут запускать разрешённые Xcode / `swift`, Blender, `cargo`, `node` и `python3` в песочнице ОС хоста (`seatbelt` на macOS / `bubblewrap` на Linux) на копии проекта — с компактным подтверждением в UI (**Спрашивать каждый раз / На эту сессию / Всегда**), автосбросом при правке скриптов сборки, системными уведомлениями и бейджем в строке меню.
+
 ---
 
 ## Дорожная карта
@@ -253,7 +260,8 @@ anclav ssh work
 - [x] **Linux Desktop и CLI (`x86_64` и `arm64`)**: нативный KVM (`.AppImage`, `.deb`, CLI-архив, `curl -fsSL https://anclav.sh/install.sh | sh`)
 - [x] **7 инструментов MCP и CLI `anclav browser`**: нативный RFB/X11 контроль браузера через `view.sock` (`isTrusted: true`, 0 WebDriver/CDP, opt-in на профиль, `Stop agent` в 1 клик)
 - [x] **Удалённые Linux-серверы + Thin Client**: любой Linux VPS (`x86_64` или `arm64`) в режиме KVM microVM (`--mode vm`) или Direct VPS (`--mode direct`, `1 VPS = 1 профиль`, Терминал, Проводник, карантин `.git/hooks`, Браузер, Порты, Процессы, Журнал запросов и `anclav mcp`) без скачивания локального образа
-- [ ] **Десктоп-приложение и CLI для Windows** (Запланировано)
+- [x] **v0.3.9 — Computer Tools MCP Bridge и паритет Direct VPS**: живой `computer-tools` MCP (`rmcp v3`) + `PATH`-шимы (Xcode/`swift`, Blender, `cargo`, `node`, `python3` в песочнице macOS Seatbelt / Linux bubblewrap с компактной карточкой подтверждения в UI), паритет Direct VPS `x86_64`/`arm64` + установка браузера в 1 клик, обновлённый интерфейс и плавные графики в реальном времени, а также строго opt-in анонимная телеметрия (выключена по умолчанию)
+- [ ] **v0.4.0 — Десктоп-приложение и CLI для Windows** (Следующий релиз)
 - [ ] **Аппаратные конфиденциальные ВМ (AMD SEV-SNP / Intel TDX)** (Запланировано)
 - [ ] **Проброс портов `127.0.0.1` для удалённых KVM microVM** (уже работает локально и на Direct VPS) (Запланировано)
 - [ ] **Пакеты Linux `.rpm` и AUR** (Запланировано)

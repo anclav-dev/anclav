@@ -20,7 +20,7 @@
   <a href="https://github.com/anclav-dev/anclav/releases"><img src="https://img.shields.io/github/downloads/anclav-dev/anclav/total?style=flat&amp;label=downloads&amp;color=16a34a" alt="GitHub downloads" /></a>
   <a href="https://github.com/anclav-dev/anclav/stargazers"><img src="https://img.shields.io/github/stars/anclav-dev/anclav?style=flat&amp;label=stars&amp;color=dd6300" alt="GitHub stars" /></a>
   <a href="https://t.me/anclav_sh"><img src="https://img.shields.io/badge/Telegram-@anclav__sh-222226?style=flat&amp;logo=telegram&amp;logoColor=white" alt="Telegram @anclav_sh" /></a>
-  <img src="https://img.shields.io/badge/telemetry-0%20bytes-16a34a?style=flat" alt="Zero telemetry" />
+  <a href="https://anclav.sh/zh/privacy-policy/"><img src="https://img.shields.io/badge/telemetry-opt--in%20(off)-16a34a?style=flat" alt="遥测：自愿开启（默认关闭）" /></a>
 </p>
 
 <p align="center">
@@ -131,15 +131,20 @@ WireGuard、SOCKS5、SSH、HTTP、Tor 或离线。断线即停流，绝不回落
 <tr>
 <td width="50%" valign="middle">
 
-### 让代理来操作 anclav。
+### 双向 MCP：外部控制 anclav，VM 内调用宿主机工具。
 
-通过本地 MCP 连接 Claude Code、Codex 或 Antigravity，也可以用 CLI 脚本管理同样的配置文件。
+既可由代理从外部驱动 `anclav`，也可让隔离 VM 安全调用白名单中的宿主机工具链。
+
+- **`anclav mcp`（宿主机 → VM）。** 通过本地 stdio MCP 连接 Claude Code、Codex 或 Antigravity（覆盖本地、KVM 与 Direct VPS 的 7 个工具），支持按需开启 Camoufox 浏览器控制与一键 `Stop agent`，也可用 CLI 脚本管理同一批配置。
+- **`computer-tools` MCP Bridge（`rmcp v3`，VM → 宿主机）。** 在 macOS Seatbelt / Linux bubblewrap 沙箱内的项目副本上运行白名单 Xcode / `swift`、Blender、`cargo`、`node`、`python3`，配有紧凑 UI 确认卡片（**每次询问 / 本次会话 / 始终允许**），构建脚本改动后自动重置授权。
 
 [了解更多 →](https://docs.anclav.sh/zh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)
 
 </td>
 <td width="50%">
   <a href="https://docs.anclav.sh/zh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-browser.webp" type="image/webp"><img src="../../.github/assets/features/mcp-browser.png" alt="anclav 动画演示：在浏览器设置中开启 Allow AI agent control，打开显示 Agent active 的 Camoufox 并点击 Stop agent" width="100%" /></picture></a>
+  <br />
+  <a href="https://docs.anclav.sh/zh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-host-tools.webp" type="image/webp"><img src="../../.github/assets/features/mcp-host-tools.png" alt="anclav computer-tools MCP Bridge 确认卡片演示：在 microVM 中发起沙箱化的宿主机工具调用，并通过每次询问、本次会话或始终允许进行确认" width="100%" /></picture></a>
 </td>
 </tr>
 </table>
@@ -151,8 +156,8 @@ WireGuard、SOCKS5、SSH、HTTP、Tor 或离线。断线即停流，绝不回落
 - **[加密 `.anclav` 归档](https://docs.anclav.sh/zh/cli-reference/)**：基于 Argon2id + XChaCha20-Poly1305 的流式完整配置导出与恢复。
 - **[隔离自检与就绪检查 (`anclav probe`, `anclav ready`)](https://docs.anclav.sh/zh/security-model/)**：`anclav probe` 在访客内验证 27 项离线隔离事实，`anclav probe <id> --reputation` 通过配置出口检测出口 IP、国家与 IP 信誉，`anclav ready <id>` 执行端到端就绪检查。
 - **[Ed25519 签名自动更新器](https://anclav.sh/zh/download/)**：内置经签名校验的 macOS `.app` 与 Linux `.AppImage` 更新，更新期间运行中的虚拟机保持运行。
-- **[宿主机 MCP 桥接 (`anclav mcp`)](https://docs.anclav.sh/zh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)** 与 **[智能体安装指南 (`/agent.md`)](https://anclav.sh/agent.md)**：7 个宿主机 stdio 工具（无密钥读取、无删除工具、按配置开启且带 `Stop agent` 的浏览器控制），以及面向智能体的单提示词安装与校验文档。
-- **[零遥测、免 Root](https://anclav.sh/zh/privacy-policy/)**：应用与 CLI 零遥测、无需账号、无需 `sudo`。
+- **[双向 MCP（`anclav mcp` 与 `computer-tools`）](https://docs.anclav.sh/zh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)** 与 **[智能体安装指南 (`/agent.md`)](https://anclav.sh/agent.md)**：7 个宿主机 stdio 工具（`anclav mcp`，无密钥读取、无删除工具、按配置开启且带 `Stop agent` 的浏览器控制）、实时 `computer-tools` MCP Bridge（`rmcp v3`、系统沙箱、按工具审批规则），以及面向智能体的单提示词安装与校验文档。
+- **[自愿遥测、免 Root](https://anclav.sh/zh/privacy-policy/)**：严格 opt-in（默认关闭），开启前可实时预览 JSON 载荷，零 IP / 个人身份信息 / 代码 / 路径 / 密钥，遵循 `DO_NOT_TRACK` 与 `ANCLAV_NO_TELEMETRY`，错误报告仅在手动点击后发送并支持预览与编辑；无需账号，无需 `sudo`。
 
 ---
 
@@ -228,9 +233,9 @@ anclav probe work --reputation
 anclav ssh work
 ```
 
-### 或者让你的智能体通过 MCP 自动配置 anclav
+### 双向 MCP：`anclav mcp` 与宿主机工具桥接
 
-在 `Settings -> Integrations` 中启用宿主机 `anclav mcp` 或添加到任意本地 MCP 客户端，也可以直接将 **[anclav.sh/agent.md](https://anclav.sh/agent.md)** 提供给智能体完成单提示词安装与配置：
+**1. `anclav mcp`（从外部驱动 anclav）：** 在 `Settings -> Integrations` 中启用宿主机 `anclav mcp`，添加到任意本地 MCP 客户端（兼容 Claude Code、Codex、Antigravity、Orca、T3 Code、VS Code 与 Claude Desktop），或直接将 **[anclav.sh/agent.md](https://anclav.sh/agent.md)** 提供给智能体完成单提示词安装与配置：
 
 ```json
 {
@@ -245,6 +250,8 @@ anclav ssh work
 
 仅通过宿主机 stdio 暴露 7 个工具（`profiles`、`network`、`modules`、`browser`、`folders`、`servers`、`system`）：无删除操作，零访问 Vault 密钥或原始 Cookie，浏览器控制按配置显式开启并随时可点击 `Stop agent` 中止。
 
+**2. `computer-tools` MCP Bridge（从 VM 内调用宿主机工具）：** 实时 `rmcp v3` stdio MCP 服务加上透明访客 `PATH` 垫片，覆盖本地 microVM、Remote KVM 与 Direct VPS。隔离中的代理可在宿主机系统沙箱（macOS `seatbelt` / Linux `bubblewrap`）的项目副本上运行白名单 Xcode / `swift`、Blender、`cargo`、`node`、`python3`，由紧凑 UI 确认卡片（**每次询问 / 本次会话 / 始终允许**）把关，构建脚本变更时自动重置，并提供系统通知与菜单栏角标提醒。
+
 ---
 
 ## 路线图
@@ -253,7 +260,8 @@ anclav ssh work
 - [x] **Linux 桌面端与 CLI（`x86_64` 与 `arm64`）**：原生 KVM 支持（`.AppImage`、`.deb`、CLI 压缩包、`curl -fsSL https://anclav.sh/install.sh | sh`）
 - [x] **7 个 MCP 工具与 `anclav browser` CLI**：基于 `view.sock` 的原生 RFB/X11 浏览器控制（`isTrusted: true`、零 WebDriver/CDP、按配置开启、一键 `Stop agent`）
 - [x] **远程 Linux 服务器+ Thin Client**：支持任意 `x86_64` 或 `arm64` Linux VPS，提供 KVM microVM（`--mode vm`）与 Direct VPS（`--mode direct`，`1 VPS = 1 配置`，含终端、资源管理器、`.git/hooks` 隔离审查、浏览器、端口、进程、请求日志与 `anclav mcp`），无需下载本地镜像
-- [ ] **Windows 桌面应用与 CLI**（规划中）
+- [x] **v0.3.9 — Computer Tools MCP Bridge 与 Direct VPS 功能对齐**：实时 `computer-tools` MCP（`rmcp v3`）+ `PATH` 垫片（macOS Seatbelt / Linux bubblewrap 沙箱内运行 Xcode/`swift`、Blender、`cargo`、`node`、`python3`，配紧凑 UI 审批卡片），Direct VPS `x86_64`/`arm64` 全功能对齐 + 一键安装浏览器，重设计的界面与平滑实时图表，以及默认关闭、严格自愿开启的匿名遥测
+- [ ] **v0.4.0 — Windows 桌面应用与 CLI**（下一版本）
 - [ ] **硬件机密虚拟机（AMD SEV-SNP / Intel TDX）**（规划中）
 - [ ] **远程 KVM `127.0.0.1` 端口桥接**（本地与 Direct VPS 已支持）（规划中）
 - [ ] **Linux `.rpm` / AUR 安装包**（规划中）

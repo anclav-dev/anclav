@@ -20,7 +20,7 @@
   <a href="https://github.com/anclav-dev/anclav/releases"><img src="https://img.shields.io/github/downloads/anclav-dev/anclav/total?style=flat&amp;label=downloads&amp;color=16a34a" alt="GitHub downloads" /></a>
   <a href="https://github.com/anclav-dev/anclav/stargazers"><img src="https://img.shields.io/github/stars/anclav-dev/anclav?style=flat&amp;label=stars&amp;color=dd6300" alt="GitHub stars" /></a>
   <a href="https://t.me/anclav_sh"><img src="https://img.shields.io/badge/Telegram-@anclav__sh-222226?style=flat&amp;logo=telegram&amp;logoColor=white" alt="Telegram @anclav_sh" /></a>
-  <img src="https://img.shields.io/badge/telemetry-0%20bytes-16a34a?style=flat" alt="Zero telemetry" />
+  <a href="https://anclav.sh/privacy-policy/"><img src="https://img.shields.io/badge/telemetry-opt--in%20(off)-16a34a?style=flat" alt="टेलीमेट्री: ऑप्ट-इन (डिफ़ॉल्ट रूप से बंद)" /></a>
 </p>
 
 <p align="center">
@@ -131,15 +131,21 @@ WireGuard, SOCKS5, SSH, HTTP, Tor, या ऑफ़लाइन। कनेक�
 <tr>
 <td width="50%" valign="middle">
 
-### अपने एजेंट को anclav चलाने दें।
+### दो-तरफ़ा MCP: anclav नियंत्रित करें या होस्ट टूल चलाएँ।
 
-स्थानीय MCP के ज़रिए Claude Code, Codex या Antigravity कनेक्ट करें, या CLI से इन्हीं प्रोफ़ाइल को स्क्रिप्ट करें।
+स्थानीय MCP के ज़रिए Claude Code, Codex या Antigravity कनेक्ट करें, CLI से प्रोफ़ाइल स्क्रिप्ट करें, और VM के अंदर मौजूद एजेंटों को अपने कंप्यूटर के चुनिंदा टूल्स तक सुरक्षित पहुँच दें।
+
+- **`anclav mcp` (होस्ट → VM)।** स्थानीय microVM, रिमोट KVM और Direct VPS पर 7 होस्ट टूल, साथ ही `Stop agent` के साथ ऑप्ट-इन Camoufox नियंत्रण।
+- **`computer-tools` MCP Bridge (`rmcp v3`, VM → होस्ट)।** आइसोलेटेड VM के भीतर से आपके कंप्यूटर पर अनुमति-सूची वाले Xcode / `swift`, Blender, `cargo`, `node`, `python3` को प्रोजेक्ट की कॉपी पर होस्ट OS सैंडबॉक्स (`seatbelt`/`bubblewrap`) में चलाता है।
+- **कॉम्पैक्ट स्वीकृति कार्ड।** **हर बार पूछें**, **इस सेशन के लिए**, या **हमेशा** चुनें; बिल्ड स्क्रिप्ट बदलने पर अनुमति स्वतः रीसेट हो जाती है।
 
 [और जानें →](https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)
 
 </td>
 <td width="50%">
   <a href="https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-browser.webp" type="image/webp"><img src="../../.github/assets/features/mcp-browser.png" alt="ब्राउज़र सेटिंग्स में Allow AI agent control सक्षम करते हुए, Agent active के साथ Camoufox खोलते हुए और Stop agent पर क्लिक करते हुए एनिमेटेड anclav डेमो" width="100%" /></picture></a>
+  <br />
+  <a href="https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-host-tools.webp" type="image/webp"><img src="../../.github/assets/features/mcp-host-tools.png" alt="प्रोजेक्ट की कॉपी पर OS सैंडबॉक्स में होस्ट टूल चलाने के लिए कॉम्पैक्ट स्वीकृति कार्ड दिखाता एनिमेटेड anclav Computer Tools MCP Bridge डेमो" width="100%" /></picture></a>
 </td>
 </tr>
 </table>
@@ -151,8 +157,8 @@ WireGuard, SOCKS5, SSH, HTTP, Tor, या ऑफ़लाइन। कनेक�
 - **[एन्क्रिप्टेड `.anclav` बंडल](https://docs.anclav.sh/cli-reference/)**: पूर्ण प्रोफ़ाइल को स्ट्रीमिंग Argon2id + XChaCha20-Poly1305 आर्काइव के रूप में एक्सपोर्ट और रीस्टोर करें।
 - **[आइसोलेशन प्रोब और रेडीनेस (`anclav probe`, `anclav ready`)](https://docs.anclav.sh/security-model/)**: `anclav probe` गेस्ट के भीतर 27 ऑफ़लाइन आइसोलेशन तथ्यों की जाँच करता है, `anclav probe <id> --reputation` प्रोफ़ाइल के एग्ज़िट के माध्यम से एग्ज़िट IP, देश और IP प्रतिष्ठा जाँचता है, और `anclav ready <id>` एंड-टू-एंड रेडीनेस जाँच चलाता है।
 - **[Ed25519-हस्ताक्षरित ऑटो-अपडेटर](https://anclav.sh/download/)**: macOS `.app` और Linux `.AppImage` के लिए बिल्ट-इन सत्यापित अपडेट, जबकि चल रहे VM निरंतर चलते रहते हैं।
-- **[होस्ट MCP ब्रिज (`anclav mcp`)](https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)** और **[एजेंट सेटअप गाइड (`/agent.md`)](https://anclav.sh/agent.md)**: 7 होस्ट stdio टूल (कोई सीक्रेट पहुँच नहीं, कोई डिलीट टूल नहीं, `Stop agent` के साथ ऑप्ट-इन ब्राउज़र नियंत्रण) तथा मशीन द्वारा पठनीय 1-प्रॉम्प्ट इंस्टॉल और सत्यापन प्लेबुक।
-- **[शून्य टेलीमेट्री और शून्य रूट](https://anclav.sh/privacy-policy/)**: डेस्कटॉप ऐप और CLI शून्य टेलीमेट्री भेजते हैं, किसी खाते की आवश्यकता नहीं होती, और `sudo` के बिना चलते हैं।
+- **[दो-तरफ़ा MCP (`anclav mcp` और `computer-tools` MCP Bridge)](https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)** और **[एजेंट सेटअप गाइड (`/agent.md`)](https://anclav.sh/agent.md)**: 7 होस्ट stdio टूल (कोई सीक्रेट पहुँच नहीं, कोई डिलीट टूल नहीं, `Stop agent` के साथ ऑप्ट-इन ब्राउज़र नियंत्रण), कॉम्पैक्ट UI स्वीकृति के साथ होस्ट OS सैंडबॉक्स (`seatbelt`/`bubblewrap`) में अनुमति-सूची वाले होस्ट टूल चलाने वाला `computer-tools` MCP Bridge (`rmcp v3`), तथा मशीन द्वारा पठनीय 1-प्रॉम्प्ट इंस्टॉल और सत्यापन प्लेबुक।
+- **[ऑप्ट-इन टेलीमेट्री और शून्य रूट](https://anclav.sh/privacy-policy/)**: पूर्णतः ऑप्ट-इन गुमनाम टेलीमेट्री (डिफ़ॉल्ट रूप से बंद), चालू करने से पहले लाइव JSON प्रीव्यू, शून्य IP/PII/कोड/पाथ/कुंजियाँ, `DO_NOT_TRACK` और `ANCLAV_NO_TELEMETRY` का सम्मान, तथा प्रीव्यू और संपादन के साथ केवल मैनुअल क्लिक से भेजी जाने वाली एरर रिपोर्ट; किसी खाते या `sudo` की आवश्यकता नहीं।
 
 ---
 
@@ -228,7 +234,9 @@ anclav probe work --reputation
 anclav ssh work
 ```
 
-### या अपने एजेंट से MCP के ज़रिए anclav कॉन्फ़िगर करवाएँ
+### दो-तरफ़ा MCP: `anclav mcp` और `computer-tools` MCP Bridge
+
+#### 1. होस्ट से anclav नियंत्रित करें (`anclav mcp`)
 
 `Settings -> Integrations` में होस्ट-साइड `anclav mcp` सर्वर सक्षम करें या इसे किसी स्थानीय MCP क्लाइंट में जोड़ें, या 1-प्रॉम्प्ट इंस्टॉल और सेटअप के लिए अपने एजेंट को सीधे **[anclav.sh/agent.md](https://anclav.sh/agent.md)** पर इंगित करें:
 
@@ -243,7 +251,11 @@ anclav ssh work
 }
 ```
 
-यह केवल होस्ट stdio पर 7 होस्ट टूल (`profiles`, `network`, `modules`, `browser`, `folders`, `servers`, `system`) उपलब्ध कराता है: कोई डिलीट क्रिया नहीं, Vault सीक्रेट या रॉ कुकीज़ तक शून्य पहुँच, और तत्काल `Stop agent` स्विच के साथ प्रति-प्रोफ़ाइल ऑप्ट-इन ब्राउज़र नियंत्रण।
+यह केवल होस्ट stdio पर 7 होस्ट टूल (`profiles`, `network`, `modules`, `browser`, `folders`, `servers`, `system`) उपलब्ध कराता है और Claude Code, Codex, Antigravity, Orca, T3 Code, VS Code तथा Claude Desktop के साथ काम करता है: कोई डिलीट क्रिया नहीं, Vault सीक्रेट या रॉ कुकीज़ तक शून्य पहुँच, और तत्काल `Stop agent` स्विच के साथ प्रति-प्रोफ़ाइल ऑप्ट-इन ब्राउज़र नियंत्रण।
+
+#### 2. VM के भीतर से होस्ट टूल चलाएँ (`computer-tools` MCP Bridge)
+
+`computer-tools` MCP Bridge (`rmcp v3`) स्थानीय microVM, रिमोट KVM और Direct VPS के लिए गेस्ट के `PATH` में पारदर्शी शिम जोड़ता है, ताकि VM के अंदर के एजेंट आपके कंप्यूटर पर अनुमति-सूची वाले Xcode / `swift`, Blender, `cargo`, `node` और `python3` चला सकें। प्रत्येक रन प्रोजेक्ट की कॉपी पर होस्ट OS सैंडबॉक्स (`seatbelt`/`bubblewrap`) में चलता है, **हर बार पूछें** / **इस सेशन के लिए** / **हमेशा** विकल्पों वाला कॉम्पैक्ट स्वीकृति कार्ड दिखाता है, बिल्ड स्क्रिप्ट संपादित होने पर स्वतः रीसेट हो जाता है, और OS अलर्ट व मेनू बार बैज प्रदान करता है।
 
 ---
 
@@ -253,7 +265,8 @@ anclav ssh work
 - [x] **Linux डेस्कटॉप और CLI (`x86_64` और `arm64`)**: नेटिव KVM समर्थन (`.AppImage`, `.deb`, CLI tarball, `curl -fsSL https://anclav.sh/install.sh | sh`)
 - [x] **7 MCP टूल और `anclav browser` CLI**: `view.sock` पर नेटिव RFB/X11 ब्राउज़र नियंत्रण (`isTrusted: true`, शून्य WebDriver/CDP, प्रति-प्रोफ़ाइल ऑप्ट-इन, 1-क्लिक `Stop agent`)
 - [x] **रिमोट Linux सर्वर + थिन क्लाइंट**: स्थानीय VM इमेज डाउनलोड किए बिना KVM microVM (`--mode vm`) या Direct VPS (`--mode direct`, `1 VPS = 1 प्रोफ़ाइल`, टर्मिनल, एक्सप्लोरर, `.git/hooks` क्वारंटाइन, ब्राउज़र, पोर्ट्स, प्रोसेस, रिक्वेस्ट जर्नल और `anclav mcp`) के माध्यम से कोई भी `x86_64` या `arm64` Linux VPS
-- [ ] **Windows डेस्कटॉप और CLI** (योजनाबद्ध)
+- [x] **`v0.3.9` — `computer-tools` MCP Bridge, Direct VPS समतुल्यता और नया UI**: `computer-tools` MCP Bridge (कॉम्पैक्ट UI स्वीकृति के साथ OS सैंडबॉक्स में `rmcp v3` + `PATH` शिम), Direct VPS `x86_64`/`arm64` समतुल्यता + 1-क्लिक ब्राउज़र इंस्टॉल, पुनर्डिज़ाइन किया गया UI व स्मूद चार्ट, और पूर्णतः ऑप्ट-इन गुमनाम टेलीमेट्री (डिफ़ॉल्ट रूप से बंद)
+- [ ] **`v0.4.0` — Windows डेस्कटॉप और CLI** (अगला रिलीज़)
 - [ ] **हार्डवेयर गोपनीय VM (AMD SEV-SNP / Intel TDX)** (योजनाबद्ध)
 - [ ] **रिमोट KVM `127.0.0.1` पोर्ट ब्रिज** (स्थानीय रूप से और Direct VPS पर पहले से काम करता है) (योजनाबद्ध)
 - [ ] **Linux `.rpm` / AUR पैकेज** (योजनाबद्ध)
