@@ -38,7 +38,7 @@
 <tr>
 <td width="50%" valign="middle">
 
-### 에이전트 하나, 머신 하나.
+### 프로필마다 독립된 Linux VM.
 
 프로필마다 약 0.5초 만에 전용 Debian 13 microVM이 부팅됩니다. 한 기기에서 여러 개를 나란히 실행하세요.
 
@@ -50,7 +50,7 @@
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/ko/architecture/"><picture><source srcset="../../.github/assets/features/microvms.webp" type="image/webp"><img src="../../.github/assets/features/microvms.png" alt="프로필 필터에서 워크스페이스를 열고 4코어, 4GB RAM, AES-256 디스크 암호화가 적용된 System 드로어를 확인하는 anclav 데모" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ko/architecture/"><picture><source srcset="../../.github/assets/features/microvms.webp" type="image/webp"><img src="../../.github/assets/features/microvms.png" alt="실시간 CPU·RAM 차트, 폴더 필터, 프로필별 출구를 갖춘 5개의 격리된 Linux microVM 프로필을 보여주는 anclav 개요 화면" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -67,7 +67,7 @@ WireGuard, SOCKS5, SSH, HTTP, Tor 또는 오프라인. 끊기면 즉시 차단.
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/ko/network-exits/"><picture><source srcset="../../.github/assets/features/network.webp" type="image/webp"><img src="../../.github/assets/features/network.png" alt="Quick proxy로 Frankfurt SOCKS5를 적용하고 0 leaks fail-closed 격리를 검증한 뒤 터널 중단 시 호스트 폴백 0 B로 정지하고 복구하는 anclav 네트워크 데모" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ko/network-exits/"><picture><source srcset="../../.github/assets/features/network.webp" type="image/webp"><img src="../../.github/assets/features/network.png" alt="Frankfurt SOCKS5를 적용하고 국가 고정을 잠근 뒤 6-API IP 품질 점검을 실행하며 드리프트 시 fail-closed로 일시정지하는 anclav 네트워크 데모" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -85,29 +85,7 @@ WireGuard, SOCKS5, SSH, HTTP, Tor 또는 오프라인. 끊기면 즉시 차단.
 
 </td>
 <td width="50%">
-  <a href="https://anclav.sh/ko/privacy/"><picture><source srcset="../../.github/assets/features/browser.webp" type="image/webp"><img src="../../.github/assets/features/browser.png" alt="격리된 Camoufox 브라우저와 호스트 전용 Vault 팝오버에서 실시간 2FA TOTP 코드를 복사하는 anclav 데모" width="100%" /></picture></a>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="middle">
-
-### 익숙한 에디터는 그대로, 모든 에이전트는 격리.
-
-Orca, T3 Code, VS Code, Claude Desktop 또는 아무 SSH 클라이언트로 접속하고, 에이전트는 자기 microVM에서 실행됩니다.
-
-- **vsock SSH, 열린 포트 0.** \~/.ssh/config에 자동 등록되며 대기 중인 TCP 소켓이 하나도 없습니다.
-- **BLAKE3 양방향 동기화.** 코드 변경은 밀리초 단위로 동기화되고 호스트 폴더는 직접 마운트하지 않습니다.
-- **위험한 변경은 보류.** .git/hooks, .mcp.json, 에디터 작업은 검토를 거쳐야 적용됩니다.
-
-지원: Orca · T3 Code · VS Code · Claude Desktop · herdr · 모든 SSH 클라이언트
-
-[자세히 보기 →](https://docs.anclav.sh/ko/ssh-and-workspaces/)
-
-</td>
-<td width="50%">
-  <a href="https://docs.anclav.sh/ko/ssh-and-workspaces/"><picture><source srcset="../../.github/assets/features/editors.webp" type="image/webp"><img src="../../.github/assets/features/editors.png" alt="로컬 virtio-vsock을 통해 로컬 에디터에서 격리 프로젝트를 여는 anclav 컨트롤 허브 데모" width="100%" /></picture></a>
-  <br />
-  <a href="https://docs.anclav.sh/ko/ssh-and-workspaces/"><picture><source srcset="../../.github/assets/features/sync.webp" type="image/webp"><img src="../../.github/assets/features/sync.png" alt="동기화 저장소를 펼쳐 보류된 .git/hooks의 BLAKE3 리뷰 diff를 확인하는 anclav 데모" width="100%" /></picture></a>
+  <a href="https://anclav.sh/ko/privacy/"><picture><source srcset="../../.github/assets/features/browser.webp" type="image/webp"><img src="../../.github/assets/features/browser.png" alt="프로필 출구 안에서 anclav Camoufox 브라우저로 Claude OAuth에 로그인하고 VM 터미널의 Claude Code 인증을 완료하는 데모" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -117,34 +95,52 @@ Orca, T3 Code, VS Code, Claude Desktop 또는 아무 SSH 클라이언트로 접�
 
 어떤 Linux VPS에서든 프로필을 24시간 실행하세요. KVM이 있으면 완전한 microVM, 없으면 Direct 모드로.
 
-- **KVM microVM.** 똑같이 격리된 프로필을 내 서버에서 그대로 실행합니다.
-- **Direct VPS.** KVM이 없나요? VPS 한 대가 브라우저, 포트, 저널을 갖춘 프로필 하나가 됩니다.
-- **씬 클라이언트.** 로컬 이미지 없이도 동작합니다.
+- **KVM microVM.** 한 대의 Linux 서버에서 여러 격리 프로필을 실행하고 같은 창에서 함께 관리합니다.
+- **Direct VPS.** KVM이 없나요? Debian/Ubuntu VPS 한 대가 브라우저, 포트, 저널을 갖춘 완전한 프로필 하나가 됩니다.
+- **씬 클라이언트.** 로컬 VM 이미지 없이 바로 동작합니다.
 
 [자세히 보기 →](https://docs.anclav.sh/ko/remote-servers/)
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/ko/remote-servers/"><picture><source srcset="../../.github/assets/features/remote-kvm.webp" type="image/webp"><img src="../../.github/assets/features/remote-kvm.png" alt="eu-arm-01 KVM microVM과 ch-vps-02 Direct VPS를 표시하고 KVM 호스트를 펼쳐 상태를 점검하는 anclav 원격 서버 데모" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ko/remote-servers/"><picture><source srcset="../../.github/assets/features/remote-kvm.webp" type="image/webp"><img src="../../.github/assets/features/remote-kvm.png" alt="4개의 격리된 microVM 프로필을 호스팅하는 Remote KVM 서버와 하나의 완전한 프로필로 실행되는 Direct VPS 노드를 비교하는 anclav 원격 서버 화면" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
 <td width="50%" valign="middle">
 
-### 양방향 MCP: anclav 제어와 호스트 도구 호출.
+### Host Tools Bridge & anclav MCP.
 
-외부 에이전트에서 `anclav`를 제어하거나, 격리된 VM 안에서 허용 목록의 호스트 툴체인을 안전하게 호출하세요.
+격리된 VM 안에서 허용 목록의 호스트 툴체인을 안전하게 호출하거나, 외부 에이전트에서 `anclav`를 제어하세요.
 
-- **`anclav mcp` (호스트 → VM).** 로컬 stdio MCP로 Claude Code, Codex, Antigravity를 연결(로컬·KVM·Direct VPS 전반의 7개 도구)해 옵트인 Camoufox 브라우저 제어와 `Stop agent`를 사용하거나, 같은 프로필을 CLI 스크립트로 다룹니다.
 - **`computer-tools` MCP Bridge (`rmcp v3`, VM → 호스트).** 허용 목록의 Xcode / `swift`, Blender, `cargo`, `node`, `python3`를 프로젝트 복사본의 macOS Seatbelt / Linux bubblewrap 샌드박스에서 실행하며, 빌드 스크립트 변경 시 자동 초기화되는 간결한 UI 승인 카드(**매번 묻기 / 이 세션 동안 / 항상 허용**)로 제어합니다.
+- **`anclav mcp` (호스트 → VM).** 로컬 stdio MCP로 Claude Code, Codex, Antigravity, Orca, T3 Code, VS Code, Claude Desktop을 연결(로컬·KVM·Direct VPS 전반의 7개 도구)해 옵트인 Camoufox 브라우저 제어와 `Stop agent`를 사용하거나, 같은 프로필을 CLI 스크립트로 다룹니다.
 
-[자세히 보기 →](https://docs.anclav.sh/ko/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)
+[자세히 보기 →](https://docs.anclav.sh/ko/ssh-and-workspaces/#host-tools-bridge-computer-tools-mcp)
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/ko/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-browser.webp" type="image/webp"><img src="../../.github/assets/features/mcp-browser.png" alt="브라우저 설정에서 Allow AI agent control을 켜고 Agent active 상태의 Camoufox를 열어 Stop agent를 클릭하는 anclav 데모" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ko/ssh-and-workspaces/#host-tools-bridge-computer-tools-mcp"><picture><source srcset="../../.github/assets/features/mcp-host-tools.webp" type="image/webp"><img src="../../.github/assets/features/mcp-host-tools.png" alt="microVM 내부의 샌드박스 호스트 도구 호출을 매번 묻기, 이 세션 동안, 항상 허용으로 승인하는 anclav computer-tools MCP Bridge 승인 카드 데모" width="100%" /></picture></a>
   <br />
-  <a href="https://docs.anclav.sh/ko/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-host-tools.webp" type="image/webp"><img src="../../.github/assets/features/mcp-host-tools.png" alt="microVM 내부의 샌드박스 호스트 도구 호출을 매번 묻기, 이 세션 동안, 항상 허용으로 승인하는 anclav computer-tools MCP Bridge 승인 카드 데모" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ko/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-browser.webp" type="image/webp"><img src="../../.github/assets/features/mcp-browser.png" alt="브라우저 설정에서 Allow AI agent control을 켜고 Agent active 상태의 Camoufox를 열어 Stop agent를 클릭하는 anclav 데모" width="100%" /></picture></a>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### 왜 Docker가 아닌가요?
+
+컨테이너는 커널을 공유하고 호스트 네트워크로 되돌아가며 호스트 폴더를 직접 마운트합니다. `anclav`는 프로필마다 독립된 Linux microVM을 실행합니다.
+
+- **독립 커널 & fail-closed 출구.** 별도 Linux 커널(`libkrun` / KVM)과 전용 WireGuard, SOCKS5, HTTP, SSH, Tor 경로로 0 B DNS 유출.
+- **내장 OAuth 브라우저.** Camoufox가 프로필 출구 뒤에서 실행되어 호스트 브라우저나 불안정한 VNC 설정이 필요 없습니다.
+- **BLAKE3 동기화 + 훅 격리.** 네이티브 `ext4` 속도로 동작하며 `.git/hooks`와 `.mcp.json`은 검토를 거쳐야 적용되고 `~/.ssh` 접근은 0입니다.
+
+[전체 비교 보기 →](https://anclav.sh/ko/comparisons/)
+
+</td>
+<td width="50%">
+  <a href="https://anclav.sh/ko/comparisons/"><picture><source srcset="../../.github/assets/features/why-not-docker.webp" type="image/webp"><img src="../../.github/assets/features/why-not-docker.png" alt="단일 커널과 호스트 네트워크를 공유하는 Docker 컨테이너와 프로필별 출구 및 VM 경계로 격리된 Linux microVM을 부팅하는 anclav의 아키텍처 비교" width="100%" /></picture></a>
 </td>
 </tr>
 </table>

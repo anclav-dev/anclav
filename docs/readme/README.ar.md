@@ -38,7 +38,7 @@
 <tr>
 <td width="50%" valign="middle">
 
-### وكيل واحد. آلة واحدة.
+### آلة Linux افتراضية مستقلة لكل ملف شخصي.
 
 يُقلع كل ملف شخصي آلة Debian 13 microVM خاصة به خلال \~0.5 ثانية. شغّل عدة بيئات جنباً إلى جنب على جهاز واحد.
 
@@ -50,7 +50,7 @@
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/architecture/"><picture><source srcset="../../.github/assets/features/microvms.webp" type="image/webp"><img src="../../.github/assets/features/microvms.png" alt="عرض متحرك لتطبيق anclav يوضح تصفية الملفات الشخصية وفتح مساحة عمل وفحص لوحة النظام مع 4 أنوية و 4 GB ذاكرة وتشفير قرص AES-256" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/architecture/"><picture><source srcset="../../.github/assets/features/microvms.webp" type="image/webp"><img src="../../.github/assets/features/microvms.png" alt="نظرة عامة في anclav تعرض خمسة ملفات شخصية لآلات Linux microVM معزولة مع رسوم بيانية حية للمعالج والذاكرة وفلاتر المجلدات ومخارج شبكة مستقلة لكل ملف" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -67,7 +67,7 @@ WireGuard أو SOCKS5 أو SSH أو HTTP أو Tor أو وضع غير متصل. �
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/network-exits/"><picture><source srcset="../../.github/assets/features/network.webp" type="image/webp"><img src="../../.github/assets/features/network.png" alt="عرض متحرك لشبكة anclav يطبق بروكسي Frankfurt SOCKS5 عبر Quick proxy ويتحقق من عزل fail-closed بصفر تسريب ويتوقف عند الانقطاع بصفر بايت رجوع للمضيف ثم يستعيد الاتصال بنظافة" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/network-exits/"><picture><source srcset="../../.github/assets/features/network.webp" type="image/webp"><img src="../../.github/assets/features/network.png" alt="عرض متحرك لشبكة anclav يطبق Frankfurt SOCKS5 ويثبّت قفل الدولة ويجري فحص جودة IP عبر 6 واجهات API ويتوقف بنمط fail-closed عند أي انحراف" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -85,29 +85,7 @@ WireGuard أو SOCKS5 أو SSH أو HTTP أو Tor أو وضع غير متصل. �
 
 </td>
 <td width="50%">
-  <a href="https://anclav.sh/privacy/"><picture><source srcset="../../.github/assets/features/browser.webp" type="image/webp"><img src="../../.github/assets/features/browser.png" alt="عرض متحرك للمتصفح المعزول في anclav يشغّل Camoufox وينسخ رمز 2FA TOTP حي من نافذة Vault المحفوظة على المضيف فقط" width="100%" /></picture></a>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="middle">
-
-### احتفظ بمحررك. واعزل كل وكيل.
-
-صل Orca أو T3 Code أو VS Code أو Claude Desktop أو أي عميل SSH بينما يعمل الوكيل داخل آلة microVM الخاصة به.
-
-- **اتصال vsock SSH، صفر منافذ مفتوحة.** يُضاف تلقائياً إلى \~/.ssh/config دون أي مقابس TCP مستمعة.
-- **مزامنة BLAKE3 ثنائية الاتجاه.** تتزامن تعديلات الشيفرة خلال أجزاء من الثانية من دون ربط مباشر بأقراص المضيف.
-- **تعليق التعديلات الحساسة.** تنتظر ملفات .git/hooks و .mcp.json ومهام المحرر مراجعتك قبل التنفيذ.
-
-يعمل مع Orca · T3 Code · VS Code · Claude Desktop · herdr · أي عميل SSH
-
-[اعرف المزيد ←](https://docs.anclav.sh/ssh-and-workspaces/)
-
-</td>
-<td width="50%">
-  <a href="https://docs.anclav.sh/ssh-and-workspaces/"><picture><source srcset="../../.github/assets/features/editors.webp" type="image/webp"><img src="../../.github/assets/features/editors.png" alt="عرض متحرك لمركز التحكم في anclav يفتح مشروعاً معزولاً في محرر محلي عبر virtio-vsock" width="100%" /></picture></a>
-  <br />
-  <a href="https://docs.anclav.sh/ssh-and-workspaces/"><picture><source srcset="../../.github/assets/features/sync.webp" type="image/webp"><img src="../../.github/assets/features/sync.png" alt="عرض متحرك لمشاريع anclav يعرض مستودعاً متزامناً ويراجع فرق .git/hooks المعلّق" width="100%" /></picture></a>
+  <a href="https://anclav.sh/privacy/"><picture><source srcset="../../.github/assets/features/browser.webp" type="image/webp"><img src="../../.github/assets/features/browser.png" alt="عرض متحرك لمتصفح Camoufox في anclav يسجّل الدخول إلى Claude OAuth عبر مخرج الملف الشخصي ويكمل تسجيل دخول Claude Code في طرفية الآلة الافتراضية" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -117,35 +95,52 @@ WireGuard أو SOCKS5 أو SSH أو HTTP أو Tor أو وضع غير متصل. �
 
 شغّل الملفات الشخصية على مدار الساعة على أي خادم Linux VPS: آلات microVM كاملة عبر KVM، أو وضع Direct من دونه.
 
-- **آلات KVM microVM.** نفس الملفات الشخصية المعزولة، لكنها تعمل على خادمك.
-- **وضع Direct VPS.** لا يوجد KVM؟ يصبح كل VPS ملفاً شخصياً واحداً مع المتصفح والمنافذ وسجل الطلبات.
-- **عميل خفيف.** يعمل من دون تنزيل صورة آلة افتراضية محلية.
+- **آلات KVM microVM.** عدة ملفات شخصية معزولة تعمل على خادم Linux واحد وتُدار من النافذة نفسها.
+- **وضع Direct VPS.** لا يوجد KVM؟ يصبح خادم Debian/Ubuntu VPS واحد ملفاً شخصياً كاملاً مع المتصفح والمنافذ وسجل الطلبات.
+- **عميل خفيف.** يعمل من دون أي صورة آلة افتراضية محلية.
 
 [اعرف المزيد ←](https://docs.anclav.sh/remote-servers/)
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/remote-servers/"><picture><source srcset="../../.github/assets/features/remote-kvm.webp" type="image/webp"><img src="../../.github/assets/features/remote-kvm.png" alt="عرض متحرك للخوادم البعيدة في anclav يعرض eu-arm-01 لآلات KVM microVM و ch-vps-02 لوضع Direct VPS مع توسيع مضيف KVM وإجراء فحص صحة" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/remote-servers/"><picture><source srcset="../../.github/assets/features/remote-kvm.webp" type="image/webp"><img src="../../.github/assets/features/remote-kvm.png" alt="مقارنة الخوادم البعيدة في anclav: خادم Remote KVM يستضيف أربعة ملفات microVM معزولة بجانب عقدة Direct VPS تعمل كملف شخصي كامل واحد" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
 <td width="50%" valign="middle">
 
-### جسر MCP ثنائي الاتجاه: أدِر anclav أو شغّل أدوات المضيف.
+### جسر أدوات المضيف (Host Tools Bridge) و anclav MCP.
 
-اربط Claude Code أو Codex أو Antigravity عبر خادم MCP المحلي، وأتمت الملفات الشخصية من سطر الأوامر CLI، وامنح الوكلاء داخل الآلة الافتراضية وصولاً مضبوطاً لأدوات جهازك.
+دع الآلة الافتراضية المعزولة تستدعي أدوات المضيف المصرّح بها بأمان، أو أدِر `anclav` خارجياً من وكيلك.
 
-- **`anclav mcp` (المضيف ← VM).** 7 أدوات على المضيف عبر microVM المحلية و KVM البعيد و Direct VPS، مع تحكم اختياري في Camoufox وزر `Stop agent`.
-- **جسر `computer-tools` MCP (`rmcp v3`، من VM ← المضيف).** يشغّل الأدوات المدرجة في قائمة السماح مثل Xcode / `swift` و Blender و `cargo` و `node` و `python3` على جهازك من داخل آلة افتراضية معزولة — داخل بيئة العزل في نظام المضيف (`seatbelt`/`bubblewrap`) على نسخة من المشروع.
-- **بطاقة موافقة مدمجة.** اختر **اسأل في كل مرة** أو **لهذه الجلسة** أو **دائماً**، مع إعادة ضبط تلقائية عند تعديل نصوص البناء.
+- **جسر `computer-tools` MCP (`rmcp v3`، من VM ← المضيف).** شغّل الأدوات المدرجة في قائمة السماح مثل Xcode / `swift` و Blender و `cargo` و `node` و `python3` داخل عزل macOS Seatbelt / Linux bubblewrap على نسخة من المشروع مع تأكيد مدمج في الواجهة (**اسأل في كل مرة / لهذه الجلسة / دائماً**) يُعاد ضبطه تلقائياً عند تغيير نصوص البناء.
+- **`anclav mcp` (المضيف ← VM).** اربط Claude Code أو Codex أو Antigravity أو Orca أو T3 Code أو VS Code أو Claude Desktop عبر خادم stdio MCP المحلي (7 أدوات للمحلي و KVM و Direct VPS) مع تحكم اختياري في متصفح Camoufox وزر `Stop agent`، أو أتمت نفس الملفات الشخصية من سطر الأوامر CLI.
 
-[اعرف المزيد ←](https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)
+[اعرف المزيد ←](https://docs.anclav.sh/ssh-and-workspaces/#host-tools-bridge-computer-tools-mcp)
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-browser.webp" type="image/webp"><img src="../../.github/assets/features/mcp-browser.png" alt="عرض متحرك لتطبيق anclav يفعّل Allow AI agent control في إعدادات المتصفح ويفتح Camoufox مع حالة Agent active ثم ينقر على Stop agent" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ssh-and-workspaces/#host-tools-bridge-computer-tools-mcp"><picture><source srcset="../../.github/assets/features/mcp-host-tools.webp" type="image/webp"><img src="../../.github/assets/features/mcp-host-tools.png" alt="بطاقة موافقة متحركة لجسر computer-tools MCP في anclav تراجع استدعاء أداة مضيف معزولة من داخل microVM مع خيارات اسأل في كل مرة ولهذه الجلسة ودائماً" width="100%" /></picture></a>
   <br />
-  <a href="https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-host-tools.webp" type="image/webp"><img src="../../.github/assets/features/mcp-host-tools.png" alt="عرض متحرك لجسر anclav Computer Tools MCP يعرض بطاقة الموافقة المدمجة لتشغيل أدوات المضيف داخل عزل نظام التشغيل على نسخة من المشروع" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-browser.webp" type="image/webp"><img src="../../.github/assets/features/mcp-browser.png" alt="عرض متحرك لتطبيق anclav يفعّل Allow AI agent control في إعدادات المتصفح ويفتح Camoufox مع حالة Agent active ثم ينقر على Stop agent" width="100%" /></picture></a>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### لماذا ليس Docker؟
+
+تشترك الحاويات في نواة Linux واحدة، وتعود إلى شبكة المضيف، وتربط قرصك مباشرةً. بينما يُقلع `anclav` آلة Linux microVM معزولة لكل ملف شخصي.
+
+- **نواة مستقلة ومخرج fail-closed.** نواة Linux منفصلة (`libkrun` / KVM) ومسار مخصص عبر WireGuard أو SOCKS5 أو HTTP أو SSH أو Tor مع 0 بايت تسريب DNS.
+- **متصفح OAuth مدمج.** يعمل Camoufox خلف مخرج الملف الشخصي — دون متصفح المضيف أو إعدادات VNC الهشّة.
+- **مزامنة BLAKE3 + عزل الخطافات.** سرعة `ext4` الأصلية؛ وتنتظر ملفات `.git/hooks` و `.mcp.json` مراجعتك مع 0 وصول إلى `~/.ssh`.
+
+[المقارنة الكاملة ←](https://anclav.sh/comparisons/)
+
+</td>
+<td width="50%">
+  <a href="https://anclav.sh/comparisons/"><picture><source srcset="../../.github/assets/features/why-not-docker.webp" type="image/webp"><img src="../../.github/assets/features/why-not-docker.png" alt="مقارنة معمارية بين حاويات Docker التي تشترك في نواة واحدة وشبكة المضيف مقابل anclav الذي يشغّل آلات Linux microVM معزولة بمخارج لكل ملف وحدود VM" width="100%" /></picture></a>
 </td>
 </tr>
 </table>

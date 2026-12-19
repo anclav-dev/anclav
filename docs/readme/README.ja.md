@@ -38,7 +38,7 @@
 <tr>
 <td width="50%" valign="middle">
 
-### エージェントごとに、専用マシン。
+### プロファイルごとに独立した Linux VM。
 
 プロファイルごとに Debian 13 の microVM が約 0.5 秒で起動。1 台のデバイスで複数を同時に動かせます。
 
@@ -50,7 +50,7 @@
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/ja/architecture/"><picture><source srcset="../../.github/assets/features/microvms.webp" type="image/webp"><img src="../../.github/assets/features/microvms.png" alt="プロファイルを絞り込み、ワークスペースと 4 コア・4 GB RAM・AES-256 暗号化の System ドロワーを確認する anclav デモ" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ja/architecture/"><picture><source srcset="../../.github/assets/features/microvms.webp" type="image/webp"><img src="../../.github/assets/features/microvms.png" alt="5 つの独立した Linux microVM プロファイル、ライブ CPU・RAM チャート、フォルダ絞り込み、プロファイル別の出口を表示する anclav オーバービュー" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -67,7 +67,7 @@ WireGuard、SOCKS5、SSH、HTTP、Tor、オフライン。切断時は即停止�
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/ja/network-exits/"><picture><source srcset="../../.github/assets/features/network.webp" type="image/webp"><img src="../../.github/assets/features/network.png" alt="Quick proxy で Frankfurt SOCKS5 を適用し、0 leaks の fail-closed 隔離を確認、切断時にホストフォールバック 0 B で停止してから復旧する anclav ネットワークデモ" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ja/network-exits/"><picture><source srcset="../../.github/assets/features/network.webp" type="image/webp"><img src="../../.github/assets/features/network.png" alt="Frankfurt SOCKS5 を適用し、国ピン留めを固定して 6-API IP 品質チェックを実行、ドリフト時に fail-closed で停止する anclav ネットワークデモ" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -85,29 +85,7 @@ WireGuard、SOCKS5、SSH、HTTP、Tor、オフライン。切断時は即停止�
 
 </td>
 <td width="50%">
-  <a href="https://anclav.sh/ja/privacy/"><picture><source srcset="../../.github/assets/features/browser.webp" type="image/webp"><img src="../../.github/assets/features/browser.png" alt="Camoufox 隔離ブラウザとホスト専用 Vault ポップオーバーから 2FA TOTP コードをコピーする anclav デモ" width="100%" /></picture></a>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="middle">
-
-### いつものエディタで、すべてのエージェントを隔離。
-
-Orca、T3 Code、VS Code、Claude Desktop や任意の SSH クライアントで接続し、エージェントは専用の microVM で動かします。
-
-- **vsock SSH、開放ポート 0。** \~/.ssh/config に自動登録され、TCP の待ち受けは一切なし。
-- **BLAKE3 双方向同期。** コードの変更はミリ秒で同期。ホストのフォルダは直接マウントしません。
-- **危険な変更は保留。** .git/hooks、.mcp.json、エディタのタスクはあなたの確認を待ちます。
-
-対応: Orca · T3 Code · VS Code · Claude Desktop · herdr · 任意の SSH クライアント
-
-[詳しく見る →](https://docs.anclav.sh/ja/ssh-and-workspaces/)
-
-</td>
-<td width="50%">
-  <a href="https://docs.anclav.sh/ja/ssh-and-workspaces/"><picture><source srcset="../../.github/assets/features/editors.webp" type="image/webp"><img src="../../.github/assets/features/editors.png" alt="virtio-vsock 経由でローカルエディタから隔離プロジェクトを 1 クリックで開く anclav デモ" width="100%" /></picture></a>
-  <br />
-  <a href="https://docs.anclav.sh/ja/ssh-and-workspaces/"><picture><source srcset="../../.github/assets/features/sync.webp" type="image/webp"><img src="../../.github/assets/features/sync.png" alt="同期リポジトリを展開し、保留された .git/hooks の BLAKE3 レビュー差分を確認する anclav デモ" width="100%" /></picture></a>
+  <a href="https://anclav.sh/ja/privacy/"><picture><source srcset="../../.github/assets/features/browser.webp" type="image/webp"><img src="../../.github/assets/features/browser.png" alt="プロファイル出口経由の anclav Camoufox ブラウザで Claude OAuth にサインインし、VM ターミナルの Claude Code ログインを完了するデモ" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -117,34 +95,52 @@ Orca、T3 Code、VS Code、Claude Desktop や任意の SSH クライアントで
 
 どの Linux VPS でもプロファイルを 24 時間稼働。KVM があれば完全な microVM、なければ Direct モードで。
 
-- **KVM の microVM。** 同じ隔離プロファイルを、そのままあなたのサーバーで。
-- **Direct VPS。** KVM がなくても OK。1 台の VPS がブラウザ、ポート、ジャーナル付きの 1 プロファイルに。
-- **シンクライアント。** ローカルイメージ不要。
+- **KVM の microVM。** 1 台の Linux サーバーで複数の隔離プロファイルを動かし、同じウィンドウから管理。
+- **Direct VPS。** KVM がなくても OK。1 台の Debian/Ubuntu VPS がブラウザ、ポート、ジャーナル付きの完全な 1 プロファイルに。
+- **シンクライアント。** ローカル VM イメージ不要で動作。
 
 [詳しく見る →](https://docs.anclav.sh/ja/remote-servers/)
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/ja/remote-servers/"><picture><source srcset="../../.github/assets/features/remote-kvm.webp" type="image/webp"><img src="../../.github/assets/features/remote-kvm.png" alt="eu-arm-01 KVM microVM と ch-vps-02 Direct VPS を一覧表示し、KVM ホストを展開してヘルスチェックを実行する anclav リモートサーバーデモ" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ja/remote-servers/"><picture><source srcset="../../.github/assets/features/remote-kvm.webp" type="image/webp"><img src="../../.github/assets/features/remote-kvm.png" alt="4 つの隔離 microVM プロファイルを動かす Remote KVM サーバーと、1 つの完全なプロファイルとして稼働する Direct VPS ノードを比較する anclav リモートサーバー画面" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
 <td width="50%" valign="middle">
 
-### 双方向 MCP：anclav の操作もホストツールの呼び出しも。
+### Host Tools Bridge & anclav MCP。
 
-外部からエージェントに `anclav` を操作させることも、隔離された VM 内から許可済みホストツールを安全に呼び出すこともできます。
+隔離された VM 内から許可済みホストツールを安全に呼び出すことも、外部からエージェントに `anclav` を操作させることもできます。
 
-- **`anclav mcp`（ホスト → VM）。** Claude Code、Codex、Antigravity をローカル stdio MCP で接続（ローカル・KVM・Direct VPS 横断の 7 ツール）。オプトインの Camoufox ブラウザ制御と `Stop agent` に対応し、CLI からも同じプロファイルを操作できます。
 - **`computer-tools` MCP Bridge（`rmcp v3`、VM → ホスト）。** 許可リストの Xcode / `swift`、Blender、`cargo`、`node`、`python3` をプロジェクトのコピー上で macOS Seatbelt / Linux bubblewrap サンドボックス実行。コンパクトな UI 確認カード（**毎回確認 / このセッション / 常に許可**）付きで、ビルドスクリプト変更時は自動リセットされます。
+- **`anclav mcp`（ホスト → VM）。** Claude Code、Codex、Antigravity、Orca、T3 Code、VS Code、Claude Desktop をローカル stdio MCP で接続（ローカル・KVM・Direct VPS 横断の 7 ツール）。オプトインの Camoufox ブラウザ制御と `Stop agent` に対応し、CLI からも同じプロファイルを操作できます。
 
-[詳しく見る →](https://docs.anclav.sh/ja/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)
+[詳しく見る →](https://docs.anclav.sh/ja/ssh-and-workspaces/#host-tools-bridge-computer-tools-mcp)
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/ja/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-browser.webp" type="image/webp"><img src="../../.github/assets/features/mcp-browser.png" alt="ブラウザ設定で Allow AI agent control をオンにし、Agent active 表示の Camoufox を開いて Stop agent を押す anclav デモ" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ja/ssh-and-workspaces/#host-tools-bridge-computer-tools-mcp"><picture><source srcset="../../.github/assets/features/mcp-host-tools.webp" type="image/webp"><img src="../../.github/assets/features/mcp-host-tools.png" alt="microVM 内からのサンドボックス実行ホストツール呼び出しを毎回確認・このセッション・常に許可で承認する anclav computer-tools MCP Bridge の承認カードデモ" width="100%" /></picture></a>
   <br />
-  <a href="https://docs.anclav.sh/ja/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-host-tools.webp" type="image/webp"><img src="../../.github/assets/features/mcp-host-tools.png" alt="microVM 内からのサンドボックス実行ホストツール呼び出しを毎回確認・このセッション・常に許可で承認する anclav computer-tools MCP Bridge の承認カードデモ" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ja/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-browser.webp" type="image/webp"><img src="../../.github/assets/features/mcp-browser.png" alt="ブラウザ設定で Allow AI agent control をオンにし、Agent active 表示の Camoufox を開いて Stop agent を押す anclav デモ" width="100%" /></picture></a>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### なぜ Docker ではないのか？
+
+コンテナは単一カーネルを共有し、ホスト回線へのフォールバックや直接マウントが残ります。`anclav` はプロファイルごとに独立した Linux microVM を起動します。
+
+- **独立カーネルと fail-closed 出口。** プロファイルごとの Linux カーネル（`libkrun` / KVM）と専用 WireGuard、SOCKS5、HTTP、SSH、Tor 経路で DNS 漏洩 0 B。
+- **内蔵 OAuth ブラウザ。** Camoufox がプロファイル出口の背後で動作し、ホストブラウザや壊れやすい VNC 構成は不要。
+- **BLAKE3 同期 + フック隔離。** ネイティブ `ext4` の速度で同期し、`.git/hooks` と `.mcp.json` は確認待ち、`~/.ssh` へのアクセスは 0。
+
+[詳しい比較 →](https://anclav.sh/ja/comparisons/)
+
+</td>
+<td width="50%">
+  <a href="https://anclav.sh/ja/comparisons/"><picture><source srcset="../../.github/assets/features/why-not-docker.webp" type="image/webp"><img src="../../.github/assets/features/why-not-docker.png" alt="単一カーネルとホストネットワークを共有する Docker コンテナと、プロファイル別の出口と VM 境界を持つ独立 Linux microVM を起動する anclav のアーキテクチャ比較" width="100%" /></picture></a>
 </td>
 </tr>
 </table>

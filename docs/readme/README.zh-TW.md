@@ -38,7 +38,7 @@
 <tr>
 <td width="50%" valign="middle">
 
-### 一個代理，一台機器。
+### 每個設定檔，一台獨立 Linux 虛擬機。
 
 每個設定檔都在約 \~0.5 秒內啟動專屬的 Debian 13 microVM，可在單一裝置上同時並行多組環境。
 
@@ -50,7 +50,7 @@
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/architecture/"><picture><source srcset="../../.github/assets/features/microvms.webp" type="image/webp"><img src="../../.github/assets/features/microvms.png" alt="anclav 動態示範：篩選設定檔、開啟工作區，並檢視配備 4 核心、4 GB 記憶體與 AES-256 磁碟加密的系統面板" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/architecture/"><picture><source srcset="../../.github/assets/features/microvms.webp" type="image/webp"><img src="../../.github/assets/features/microvms.png" alt="anclav 總覽畫面：顯示五個獨立的 Linux microVM 設定檔，包含即時 CPU 與記憶體圖表、資料夾篩選與各設定檔專屬出口" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -67,7 +67,7 @@
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/network-exits/"><picture><source srcset="../../.github/assets/features/network.webp" type="image/webp"><img src="../../.github/assets/features/network.png" alt="anclav 網路動態示範：透過快速代理套用法蘭克福 SOCKS5、驗證零外洩 fail-closed 隔離、斷線時以 0 B 主機回退停止流量，並乾淨恢復連線" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/network-exits/"><picture><source srcset="../../.github/assets/features/network.webp" type="image/webp"><img src="../../.github/assets/features/network.png" alt="anclav 網路動態示範：套用法蘭克福 SOCKS5、鎖定國別、執行 6-API IP 品質檢測，並在出口飄移時觸發 fail-closed 暫停" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -85,29 +85,7 @@
 
 </td>
 <td width="50%">
-  <a href="https://anclav.sh/privacy/"><picture><source srcset="../../.github/assets/features/browser.webp" type="image/webp"><img src="../../.github/assets/features/browser.png" alt="anclav 隔離瀏覽器動態示範：執行 Camoufox 並從僅存於主機的 Vault 彈出視窗複製即時 2FA TOTP 驗證碼" width="100%" /></picture></a>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="middle">
-
-### 保留慣用編輯器，完整隔離每個代理。
-
-直接連接 Orca、T3 Code、VS Code、Claude Desktop 或任意 SSH 用戶端，同時讓代理在專屬的 microVM 內執行。
-
-- **vsock SSH，0 個開放連接埠。** 自動寫入 \~/.ssh/config，無需監聽任何 TCP socket。
-- **雙向 BLAKE3 同步。** 程式碼變更在毫秒內完成同步，不直接掛載主機目錄。
-- **高風險變更攔截審查。** `.git/hooks`、`.mcp.json` 與編輯器任務變更會先暫停並等待您的審查。
-
-支援 Orca · T3 Code · VS Code · Claude Desktop · herdr · 任意 SSH 用戶端
-
-[深入瞭解 →](https://docs.anclav.sh/ssh-and-workspaces/)
-
-</td>
-<td width="50%">
-  <a href="https://docs.anclav.sh/ssh-and-workspaces/"><picture><source srcset="../../.github/assets/features/editors.webp" type="image/webp"><img src="../../.github/assets/features/editors.png" alt="anclav Control Hub 動態示範：透過 virtio-vsock 在本機編輯器開啟隔離專案" width="100%" /></picture></a>
-  <br />
-  <a href="https://docs.anclav.sh/ssh-and-workspaces/"><picture><source srcset="../../.github/assets/features/sync.webp" type="image/webp"><img src="../../.github/assets/features/sync.png" alt="anclav Projects 動態示範：展開已同步的儲存庫並檢視被攔截的 .git/hooks 差異內容" width="100%" /></picture></a>
+  <a href="https://anclav.sh/privacy/"><picture><source srcset="../../.github/assets/features/browser.webp" type="image/webp"><img src="../../.github/assets/features/browser.png" alt="anclav Camoufox 瀏覽器動態示範：透過設定檔出口登入 Claude OAuth，並在 VM 終端機中完成 Claude Code 認證" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -117,34 +95,52 @@
 
 在任意 Linux VPS 上 24/7 全天候執行設定檔：具備 KVM 時啟動完整 microVM，無 KVM 時亦可啟用 Direct 模式。
 
-- **KVM microVM。** 同樣的隔離設定檔，直接執行於您的遠端伺服器上。
-- **Direct VPS。** 沒有 KVM？一台 VPS 即可作為一個完整設定檔，內含瀏覽器、連接埠管理與請求日誌。
-- **精簡用戶端（Thin client）。** 無需下載本機映像檔即可運作。
+- **KVM microVM。** 在單一 Linux 伺服器上執行多個隔離設定檔，於同一個視窗中集中管理。
+- **Direct VPS。** 沒有 KVM？一台 Debian/Ubuntu VPS 即可作為一個完整設定檔，內含瀏覽器、連接埠與請求日誌。
+- **精簡用戶端（Thin client）。** 無需本機 VM 映像檔即可運作。
 
 [深入瞭解 →](https://docs.anclav.sh/remote-servers/)
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/remote-servers/"><picture><source srcset="../../.github/assets/features/remote-kvm.webp" type="image/webp"><img src="../../.github/assets/features/remote-kvm.png" alt="anclav 遠端伺服器動態示範：顯示 eu-arm-01 KVM microVM 與 ch-vps-02 Direct VPS、展開 KVM 主機並執行健康檢查" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/remote-servers/"><picture><source srcset="../../.github/assets/features/remote-kvm.webp" type="image/webp"><img src="../../.github/assets/features/remote-kvm.png" alt="anclav 遠端伺服器對比：託管四個獨立 microVM 設定檔的 Remote KVM 伺服器，並列作為單一完整設定檔運行的 Direct VPS 節點" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
 <td width="50%" valign="middle">
 
-### 雙向 MCP：操作 anclav 並呼叫主機工具。
+### Host Tools Bridge 與 anclav MCP。
 
-既可讓代理從外部控制 `anclav`，也能讓隔離中的 VM 安全呼叫白名單內的主機工具鏈。
+讓隔離中的 VM 安全呼叫白名單內的主機工具鏈，或由代理從外部操作 `anclav`。
 
-- **`anclav mcp`（主機 → VM）。** 透過本機 stdio MCP 連接 Claude Code、Codex 或 Antigravity（橫跨本機、KVM 與 Direct VPS 的 7 個工具），支援選擇性啟用的 Camoufox 瀏覽器控制與 `Stop agent`，亦可用 CLI 腳本操作相同的設定檔。
 - **`computer-tools` MCP Bridge（`rmcp v3`，VM → 主機）。** 在 macOS Seatbelt / Linux bubblewrap 沙盒中的專案複本上執行白名單 Xcode / `swift`、Blender、`cargo`、`node` 或 `python3`，搭配精簡 UI 確認卡片（**每次詢問 / 僅限本次工作階段 / 永遠允許**），建置腳本異動時自動重設。
+- **`anclav mcp`（主機 → VM）。** 透過本機 stdio MCP 連接 Claude Code、Codex、Antigravity、Orca、T3 Code、VS Code 或 Claude Desktop（橫跨本機、KVM 與 Direct VPS 的 7 個工具），支援選擇性啟用的 Camoufox 瀏覽器控制與 `Stop agent`，亦可用 CLI 腳本操作相同的設定檔。
 
-[深入瞭解 →](https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)
+[深入瞭解 →](https://docs.anclav.sh/ssh-and-workspaces/#host-tools-bridge-computer-tools-mcp)
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-browser.webp" type="image/webp"><img src="../../.github/assets/features/mcp-browser.png" alt="anclav 動態示範：在瀏覽器設定中啟用允許 AI 代理控制、開啟顯示 Agent active 的 Camoufox，並點擊 Stop agent" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ssh-and-workspaces/#host-tools-bridge-computer-tools-mcp"><picture><source srcset="../../.github/assets/features/mcp-host-tools.webp" type="image/webp"><img src="../../.github/assets/features/mcp-host-tools.png" alt="anclav computer-tools MCP Bridge 確認卡片示範：審查來自 microVM 的沙盒化主機工具呼叫，並提供每次詢問、僅限本次工作階段與永遠允許選項" width="100%" /></picture></a>
   <br />
-  <a href="https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-host-tools.webp" type="image/webp"><img src="../../.github/assets/features/mcp-host-tools.png" alt="anclav computer-tools MCP Bridge 確認卡片示範：審查來自 microVM 的沙盒化主機工具呼叫，並提供每次詢問、僅限本次工作階段與永遠允許選項" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-browser.webp" type="image/webp"><img src="../../.github/assets/features/mcp-browser.png" alt="anclav 動態示範：在瀏覽器設定中啟用允許 AI 代理控制、開啟顯示 Agent active 的 Camoufox，並點擊 Stop agent" width="100%" /></picture></a>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### 為什麼不用 Docker？
+
+容器共享同一個 Linux 核心、連線中斷時回退至主機網路，並直接掛載主機目錄。`anclav` 為每個設定檔啟動獨立的 Linux microVM。
+
+- **獨立核心與 fail-closed 出口。** 獨立 Linux 核心（`libkrun` / KVM）與專屬 WireGuard、SOCKS5、HTTP、SSH 或 Tor 路由，0 B DNS 外洩。
+- **內建 OAuth 瀏覽器。** Camoufox 透過設定檔出口運作，不依賴主機瀏覽器或脆弱的 VNC 設定。
+- **BLAKE3 同步與 Hook 隔離審查。** 原生 `ext4` 效能；`.git/hooks` 與 `.mcp.json` 需經您審查後才生效，對 `~/.ssh` 零存取。
+
+[完整比較 →](https://anclav.sh/comparisons/)
+
+</td>
+<td width="50%">
+  <a href="https://anclav.sh/comparisons/"><picture><source srcset="../../.github/assets/features/why-not-docker.webp" type="image/webp"><img src="../../.github/assets/features/why-not-docker.png" alt="架構比較：共享單一核心與主機網路的 Docker 容器，對比為每個設定檔啟動獨立 Linux microVM、專屬出口與 VM 邊界的 anclav" width="100%" /></picture></a>
 </td>
 </tr>
 </table>

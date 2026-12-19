@@ -38,7 +38,7 @@
 <tr>
 <td width="50%" valign="middle">
 
-### Jeden agent. Jedna maszyna.
+### Własna VM Linux dla każdego profilu.
 
 Każdy profil uruchamia własną mikroVM z Debianem 13 w \~0,5 s. Uruchamiaj kilka jednocześnie na jednym urządzeniu.
 
@@ -50,7 +50,7 @@ Każdy profil uruchamia własną mikroVM z Debianem 13 w \~0,5 s. Uruchamiaj kil
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/architecture/"><picture><source srcset="../../.github/assets/features/microvms.webp" type="image/webp"><img src="../../.github/assets/features/microvms.png" alt="Animowane demo anclav filtrujące profile, otwierające środowisko robocze i pokazujące panel System z 4 rdzeniami, 4 GB RAM i szyfrowaniem dysku AES-256" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/architecture/"><picture><source srcset="../../.github/assets/features/microvms.webp" type="image/webp"><img src="../../.github/assets/features/microvms.png" alt="Przegląd anclav z pięcioma izolowanymi profilami mikroVM Linux, wykresami CPU i RAM na żywo, filtrami folderów i osobnymi wyjściami sieciowymi" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -67,7 +67,7 @@ WireGuard, SOCKS5, SSH, HTTP, Tor lub tryb offline. Rozłączenie zatrzymuje ruc
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/network-exits/"><picture><source srcset="../../.github/assets/features/network.webp" type="image/webp"><img src="../../.github/assets/features/network.png" alt="Animowane demo sieci anclav ustawiające SOCKS5 we Frankfurcie przez Quick proxy, weryfikujące izolację fail-closed bez wycieków, zatrzymujące ruch po zerwaniu połączenia z 0 B fallbacku na hoście i przywracające połączenie" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/network-exits/"><picture><source srcset="../../.github/assets/features/network.webp" type="image/webp"><img src="../../.github/assets/features/network.png" alt="Animowane demo sieci anclav ustawiające Frankfurt SOCKS5, blokujące przypięcie kraju, uruchamiające test jakości IP w 6 API i zatrzymujące ruch fail-closed przy odchyleniu" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -85,29 +85,7 @@ Wbudowana przeglądarka Camoufox działa we własnej sieci profilu, więc logowa
 
 </td>
 <td width="50%">
-  <a href="https://anclav.sh/privacy/"><picture><source srcset="../../.github/assets/features/browser.webp" type="image/webp"><img src="../../.github/assets/features/browser.png" alt="Animowane demo izolowanej przeglądarki anclav z uruchomionym Camoufox i kopiowaniem bieżącego kodu 2FA TOTP z hostowego sejfu Vault" width="100%" /></picture></a>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="middle">
-
-### Zachowaj swój edytor. Izoluj każdego agenta.
-
-Podłącz Orca, T3 Code, VS Code, Claude Desktop lub dowolnego klienta SSH, gdy agent działa we własnej mikroVM.
-
-- **SSH po vsock, 0 otwartych portów.** Automatyczny wpis w \~/.ssh/config bez żadnych nasłuchujących gniazd TCP.
-- **Dwukierunkowa synchronizacja BLAKE3.** Zmiany w kodzie synchronizują się w milisekundach, bez bezpośredniego montowania katalogów hosta.
-- **Wstrzymywanie ryzykownych zmian.** Modyfikacje .git/hooks, .mcp.json i zadań edytora czekają na Twoją akceptację.
-
-Działa z Orca · T3 Code · VS Code · Claude Desktop · herdr · każdym klientem SSH
-
-[Dowiedz się więcej →](https://docs.anclav.sh/ssh-and-workspaces/)
-
-</td>
-<td width="50%">
-  <a href="https://docs.anclav.sh/ssh-and-workspaces/"><picture><source srcset="../../.github/assets/features/editors.webp" type="image/webp"><img src="../../.github/assets/features/editors.png" alt="Animowane demo Control Hub w anclav otwierające izolowany projekt w lokalnym edytorze przez virtio-vsock" width="100%" /></picture></a>
-  <br />
-  <a href="https://docs.anclav.sh/ssh-and-workspaces/"><picture><source srcset="../../.github/assets/features/sync.webp" type="image/webp"><img src="../../.github/assets/features/sync.png" alt="Animowane demo Projects w anclav rozwijające zsynchronizowane repozytorium i przeglądające wstrzymany diff w .git/hooks" width="100%" /></picture></a>
+  <a href="https://anclav.sh/privacy/"><picture><source srcset="../../.github/assets/features/browser.webp" type="image/webp"><img src="../../.github/assets/features/browser.png" alt="Animowane demo przeglądarki Camoufox w anclav z logowaniem Claude OAuth przez wyjście profilu i zakończeniem logowania Claude Code w terminalu VM" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -117,35 +95,52 @@ Działa z Orca · T3 Code · VS Code · Claude Desktop · herdr · każdym klien
 
 Uruchamiaj profile 24/7 na dowolnym serwerze Linux VPS: pełne mikroVM z KVM lub tryb Direct bez KVM.
 
-- **MikroVM KVM.** Te same izolowane profile, uruchomione na Twoim serwerze.
-- **Direct VPS.** Brak KVM? Jeden VPS staje się jednym profilem z przeglądarką, portami i dziennikiem żądań.
-- **Lekki klient.** Działa bez pobierania lokalnego obrazu VM.
+- **MikroVM KVM.** Wiele izolowanych profili na jednym serwerze Linux, zarządzanych z tego samego okna.
+- **Direct VPS.** Brak KVM? Jeden serwer VPS Debian/Ubuntu staje się jednym kompletnym profilem z przeglądarką, portami i dziennikiem żądań.
+- **Lekki klient.** Działa bez żadnego lokalnego obrazu VM.
 
 [Dowiedz się więcej →](https://docs.anclav.sh/remote-servers/)
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/remote-servers/"><picture><source srcset="../../.github/assets/features/remote-kvm.webp" type="image/webp"><img src="../../.github/assets/features/remote-kvm.png" alt="Animowane demo zdalnych serwerów anclav z mikroVM KVM eu-arm-01 i Direct VPS ch-vps-02, rozwijające hosta KVM i uruchamiające test stanu" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/remote-servers/"><picture><source srcset="../../.github/assets/features/remote-kvm.webp" type="image/webp"><img src="../../.github/assets/features/remote-kvm.png" alt="Porównanie zdalnych serwerów anclav: serwer Remote KVM z czterema izolowanymi mikroVM obok węzła Direct VPS działającego jako jeden kompletny profil" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
 <td width="50%" valign="middle">
 
-### Dwukierunkowy MCP: steruj anclav lub korzystaj z narzędzi hosta.
+### Host Tools Bridge i anclav MCP.
 
-Podłącz Claude Code, Codex lub Antigravity przez lokalny MCP, automatyzuj profile z poziomu CLI i dawaj agentom w VM bezpieczny dostęp do narzędzi na Twoim komputerze.
+Pozwól izolowanej VM bezpiecznie wywoływać dozwolone narzędzia hosta lub steruj `anclav` z zewnątrz z poziomu agenta.
 
-- **`anclav mcp` (host → VM).** 7 narzędzi hosta dla lokalnych mikroVM, zdalnego KVM i Direct VPS oraz opcjonalne sterowanie Camoufox z wyłącznikiem `Stop agent`.
-- **`computer-tools` MCP Bridge (`rmcp v3`, VM → host).** Uruchamia dozwolone narzędzia Xcode / `swift`, Blender, `cargo`, `node`, `python3` na Twoim komputerze z wnętrza izolowanej VM — w piaskownicy systemu hosta (`seatbelt`/`bubblewrap`) na kopii projektu.
-- **Kompaktowa karta zatwierdzania.** Wybierz **Pytaj za każdym razem**, **Dla tej sesji** lub **Zawsze**, z automatycznym resetem po zmianie skryptów budowania.
+- **`computer-tools` MCP Bridge (`rmcp v3`, VM → host).** Uruchamiaj dozwolone Xcode / `swift`, Blender, `cargo`, `node` lub `python3` w piaskownicy macOS Seatbelt / Linux bubblewrap na kopii projektu z kompaktowym potwierdzeniem w UI (**Pytaj za każdym razem / Dla tej sesji / Zawsze**), które automatycznie resetuje się przy zmianie skryptów budowania.
+- **`anclav mcp` (host → VM).** Podłącz Claude Code, Codex, Antigravity, Orca, T3 Code, VS Code lub Claude Desktop przez lokalny stdio MCP (7 narzędzi dla lokalnych VM, KVM i Direct VPS) z opcjonalnym sterowaniem przeglądarką Camoufox i przyciskiem `Stop agent`, albo automatyzuj te same profile z CLI.
 
-[Dowiedz się więcej →](https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)
+[Dowiedz się więcej →](https://docs.anclav.sh/ssh-and-workspaces/#host-tools-bridge-computer-tools-mcp)
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-browser.webp" type="image/webp"><img src="../../.github/assets/features/mcp-browser.png" alt="Animowane demo anclav włączające Allow AI agent control w ustawieniach przeglądarki, otwierające Camoufox ze statusem Agent active i klikające Stop agent" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ssh-and-workspaces/#host-tools-bridge-computer-tools-mcp"><picture><source srcset="../../.github/assets/features/mcp-host-tools.webp" type="image/webp"><img src="../../.github/assets/features/mcp-host-tools.png" alt="Animowana karta potwierdzenia computer-tools MCP Bridge w anclav weryfikująca wywołanie narzędzia hosta w piaskownicy z wnętrza mikroVM z opcjami Pytaj za każdym razem, Dla tej sesji i Zawsze" width="100%" /></picture></a>
   <br />
-  <a href="https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-host-tools.webp" type="image/webp"><img src="../../.github/assets/features/mcp-host-tools.png" alt="Animowane demo anclav Computer Tools MCP Bridge z kompaktową kartą zatwierdzania uruchamiania narzędzi hosta w piaskownicy systemu na kopii projektu" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-browser.webp" type="image/webp"><img src="../../.github/assets/features/mcp-browser.png" alt="Animowane demo anclav włączające Allow AI agent control w ustawieniach przeglądarki, otwierające Camoufox ze statusem Agent active i klikające Stop agent" width="100%" /></picture></a>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### Dlaczego nie Docker?
+
+Kontenery współdzielą jedno jądro Linuksa, wracają na sieć hosta i montują Twój dysk bezpośrednio. `anclav` uruchamia osobną izolowaną mikroVM Linux dla każdego profilu.
+
+- **Własne jądro i wyjście fail-closed.** Oddzielne jądro Linux (`libkrun` / KVM) oraz dedykowana trasa WireGuard, SOCKS5, HTTP, SSH lub Tor z 0 B wycieków DNS.
+- **Wbudowana przeglądarka OAuth.** Camoufox działa za wyjściem sieciowym profilu — bez przeglądarki hosta i kruchych konfiguracji VNC.
+- **Synchronizacja BLAKE3 + kwarantanna hooków.** Natywna szybkość `ext4`; `.git/hooks` i `.mcp.json` czekają na Twoją akceptację przy 0 dostępu do `~/.ssh`.
+
+[Pełne porównanie →](https://anclav.sh/comparisons/)
+
+</td>
+<td width="50%">
+  <a href="https://anclav.sh/comparisons/"><picture><source srcset="../../.github/assets/features/why-not-docker.webp" type="image/webp"><img src="../../.github/assets/features/why-not-docker.png" alt="Porównanie architektury kontenerów Docker współdzielących jedno jądro i sieć hosta z anclav uruchamiającym izolowane mikroVM Linux z wyjściami per profil i granicą VM" width="100%" /></picture></a>
 </td>
 </tr>
 </table>

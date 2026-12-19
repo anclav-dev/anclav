@@ -38,7 +38,7 @@
 <tr>
 <td width="50%" valign="middle">
 
-### एक एजेंट। एक मशीन।
+### हर प्रोफ़ाइल का अपना Linux VM।
 
 हर प्रोफ़ाइल \~0.5 सेकंड में अपना Debian 13 microVM बूट करती है। एक ही डिवाइस पर कई प्रोफ़ाइल साथ-साथ चलाएँ।
 
@@ -50,7 +50,7 @@
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/architecture/"><picture><source srcset="../../.github/assets/features/microvms.webp" type="image/webp"><img src="../../.github/assets/features/microvms.png" alt="प्रोफ़ाइल फ़िल्टर करते हुए, वर्कस्पेस खोलते हुए और 4 कोर, 4 GB RAM तथा AES-256 डिस्क एन्क्रिप्शन के साथ सिस्टम ड्रॉअर दिखाता एनिमेटेड anclav डेमो" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/architecture/"><picture><source srcset="../../.github/assets/features/microvms.webp" type="image/webp"><img src="../../.github/assets/features/microvms.png" alt="लाइव CPU और RAM चार्ट, फ़ोल्डर फ़िल्टर और प्रति-प्रोफ़ाइल नेटवर्क एग्ज़िट के साथ पाँच आइसोलेटेड Linux microVM प्रोफ़ाइल दिखाता anclav ओवरव्यू" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -67,7 +67,7 @@ WireGuard, SOCKS5, SSH, HTTP, Tor, या ऑफ़लाइन। कनेक�
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/network-exits/"><picture><source srcset="../../.github/assets/features/network.webp" type="image/webp"><img src="../../.github/assets/features/network.png" alt="Quick proxy के ज़रिए Frankfurt SOCKS5 लागू करते हुए, शून्य-लीक fail-closed आइसोलेशन सत्यापित करते हुए, ड्रॉप पर 0 B होस्ट फ़ॉलबैक के साथ रुकते हुए और स्वच्छ रूप से रीस्टोर होते हुए एनिमेटेड anclav नेटवर्क डेमो" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/network-exits/"><picture><source srcset="../../.github/assets/features/network.webp" type="image/webp"><img src="../../.github/assets/features/network.png" alt="Frankfurt SOCKS5 लागू करते हुए, देश पिन लॉक करते हुए, 6-API IP गुणवत्ता जाँच चलाते हुए और ड्रिफ़्ट पर fail-closed पॉज़ करते हुए एनिमेटेड anclav नेटवर्क डेमो" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -85,29 +85,7 @@ WireGuard, SOCKS5, SSH, HTTP, Tor, या ऑफ़लाइन। कनेक�
 
 </td>
 <td width="50%">
-  <a href="https://anclav.sh/privacy/"><picture><source srcset="../../.github/assets/features/browser.webp" type="image/webp"><img src="../../.github/assets/features/browser.png" alt="Camoufox चलाते हुए और केवल-होस्ट Vault पॉपओवर से लाइव 2FA TOTP कोड कॉपी करते हुए एनिमेटेड anclav आइसोलेटेड ब्राउज़र डेमो" width="100%" /></picture></a>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="middle">
-
-### अपना एडिटर रखें। हर एजेंट को आइसोलेट करें।
-
-एजेंट अपने microVM में चलता रहे, और आप Orca, T3 Code, VS Code, Claude Desktop या किसी भी SSH क्लाइंट को कनेक्ट करें।
-
-- **vsock SSH, 0 ओपन पोर्ट।** बिना किसी लिसनिंग TCP सॉकेट के \~/.ssh/config में स्वतः जुड़ जाता है।
-- **दो-तरफ़ा BLAKE3 सिंक।** बिना किसी सीधे होस्ट माउंट के कोड बदलाव मिलीसेकंड में सिंक होते हैं।
-- **जोखिम भरे बदलाव रोके जाते हैं।** .git/hooks, .mcp.json और एडिटर टास्क आपकी समीक्षा की प्रतीक्षा करते हैं।
-
-इनके साथ काम करता है: Orca · T3 Code · VS Code · Claude Desktop · herdr · कोई भी SSH क्लाइंट
-
-[और जानें →](https://docs.anclav.sh/ssh-and-workspaces/)
-
-</td>
-<td width="50%">
-  <a href="https://docs.anclav.sh/ssh-and-workspaces/"><picture><source srcset="../../.github/assets/features/editors.webp" type="image/webp"><img src="../../.github/assets/features/editors.png" alt="virtio-vsock के ज़रिए स्थानीय एडिटर में एक आइसोलेटेड प्रोजेक्ट खोलता एनिमेटेड anclav Control Hub डेमो" width="100%" /></picture></a>
-  <br />
-  <a href="https://docs.anclav.sh/ssh-and-workspaces/"><picture><source srcset="../../.github/assets/features/sync.webp" type="image/webp"><img src="../../.github/assets/features/sync.png" alt="सिंक किए गए रिपॉज़िटरी को खोलते हुए और रोके गए .git/hooks डिफ़ की समीक्षा करते हुए एनिमेटेड anclav Projects डेमो" width="100%" /></picture></a>
+  <a href="https://anclav.sh/privacy/"><picture><source srcset="../../.github/assets/features/browser.webp" type="image/webp"><img src="../../.github/assets/features/browser.png" alt="प्रोफ़ाइल एग्ज़िट के भीतर Claude OAuth में साइन इन करता और VM टर्मिनल में Claude Code लॉगिन पूरा करता एनिमेटेड anclav Camoufox ब्राउज़र" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -117,35 +95,52 @@ WireGuard, SOCKS5, SSH, HTTP, Tor, या ऑफ़लाइन। कनेक�
 
 किसी भी Linux VPS पर प्रोफ़ाइल 24/7 चलाएँ: KVM के साथ पूर्ण microVM, या उसके बिना Direct मोड।
 
-- **KVM microVM।** वही आइसोलेटेड प्रोफ़ाइल, बस आपके सर्वर पर चलते हुए।
-- **Direct VPS।** KVM नहीं है? एक VPS ब्राउज़र, पोर्ट और जर्नल के साथ एक प्रोफ़ाइल बन जाता है।
-- **थिन क्लाइंट।** स्थानीय VM इमेज डाउनलोड किए बिना काम करता है।
+- **KVM microVM।** एक ही Linux सर्वर पर चलती कई आइसोलेटेड प्रोफ़ाइलें, एक ही विंडो से प्रबंधित।
+- **Direct VPS।** KVM नहीं है? एक Debian/Ubuntu VPS ब्राउज़र, पोर्ट और जर्नल के साथ एक पूर्ण प्रोफ़ाइल बन जाता है।
+- **थिन क्लाइंट।** बिना किसी स्थानीय VM इमेज के काम करता है।
 
 [और जानें →](https://docs.anclav.sh/remote-servers/)
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/remote-servers/"><picture><source srcset="../../.github/assets/features/remote-kvm.webp" type="image/webp"><img src="../../.github/assets/features/remote-kvm.png" alt="eu-arm-01 KVM microVM और ch-vps-02 Direct VPS दिखाते हुए, KVM होस्ट को विस्तृत करते हुए और हेल्थ चेक चलाते हुए एनिमेटेड anclav रिमोट सर्वर डेमो" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/remote-servers/"><picture><source srcset="../../.github/assets/features/remote-kvm.webp" type="image/webp"><img src="../../.github/assets/features/remote-kvm.png" alt="anclav रिमोट सर्वर तुलना: चार आइसोलेटेड microVM प्रोफ़ाइल होस्ट करता Remote KVM सर्वर और एक पूर्ण प्रोफ़ाइल के रूप में चलता Direct VPS नोड" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
 <td width="50%" valign="middle">
 
-### दो-तरफ़ा MCP: anclav नियंत्रित करें या होस्ट टूल चलाएँ।
+### Host Tools Bridge और anclav MCP।
 
-स्थानीय MCP के ज़रिए Claude Code, Codex या Antigravity कनेक्ट करें, CLI से प्रोफ़ाइल स्क्रिप्ट करें, और VM के अंदर मौजूद एजेंटों को अपने कंप्यूटर के चुनिंदा टूल्स तक सुरक्षित पहुँच दें।
+आइसोलेटेड VM को अनुमति-सूची वाले होस्ट टूलचेन सुरक्षित रूप से कॉल करने दें, या अपने एजेंट से बाहर से `anclav` चलाएँ।
 
-- **`anclav mcp` (होस्ट → VM)।** स्थानीय microVM, रिमोट KVM और Direct VPS पर 7 होस्ट टूल, साथ ही `Stop agent` के साथ ऑप्ट-इन Camoufox नियंत्रण।
-- **`computer-tools` MCP Bridge (`rmcp v3`, VM → होस्ट)।** आइसोलेटेड VM के भीतर से आपके कंप्यूटर पर अनुमति-सूची वाले Xcode / `swift`, Blender, `cargo`, `node`, `python3` को प्रोजेक्ट की कॉपी पर होस्ट OS सैंडबॉक्स (`seatbelt`/`bubblewrap`) में चलाता है।
-- **कॉम्पैक्ट स्वीकृति कार्ड।** **हर बार पूछें**, **इस सेशन के लिए**, या **हमेशा** चुनें; बिल्ड स्क्रिप्ट बदलने पर अनुमति स्वतः रीसेट हो जाती है।
+- **`computer-tools` MCP Bridge (`rmcp v3`, VM → होस्ट)।** अनुमति-सूची वाले Xcode / `swift`, Blender, `cargo`, `node`, या `python3` को प्रोजेक्ट की कॉपी पर macOS Seatbelt / Linux bubblewrap सैंडबॉक्स में कॉम्पैक्ट UI पुष्टि (**हर बार पूछें / इस सेशन के लिए / हमेशा**) के साथ चलाएँ, जो बिल्ड स्क्रिप्ट बदलने पर स्वतः रीसेट हो जाती है।
+- **`anclav mcp` (होस्ट → VM)।** स्थानीय stdio MCP के ज़रिए Claude Code, Codex, Antigravity, Orca, T3 Code, VS Code, या Claude Desktop कनेक्ट करें (लोकल, KVM और Direct VPS पर 7 टूल), ऑप्ट-इन Camoufox ब्राउज़र नियंत्रण और `Stop agent` के साथ — या CLI से इन्हीं प्रोफ़ाइल को स्क्रिप्ट करें।
 
-[और जानें →](https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)
+[और जानें →](https://docs.anclav.sh/ssh-and-workspaces/#host-tools-bridge-computer-tools-mcp)
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-browser.webp" type="image/webp"><img src="../../.github/assets/features/mcp-browser.png" alt="ब्राउज़र सेटिंग्स में Allow AI agent control सक्षम करते हुए, Agent active के साथ Camoufox खोलते हुए और Stop agent पर क्लिक करते हुए एनिमेटेड anclav डेमो" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ssh-and-workspaces/#host-tools-bridge-computer-tools-mcp"><picture><source srcset="../../.github/assets/features/mcp-host-tools.webp" type="image/webp"><img src="../../.github/assets/features/mcp-host-tools.png" alt="microVM के भीतर से सैंडबॉक्स्ड होस्ट टूल कॉल की समीक्षा करता एनिमेटेड anclav computer-tools MCP Bridge स्वीकृति कार्ड, जिसमें हर बार पूछें, इस सेशन के लिए और हमेशा नियंत्रण हैं" width="100%" /></picture></a>
   <br />
-  <a href="https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-host-tools.webp" type="image/webp"><img src="../../.github/assets/features/mcp-host-tools.png" alt="प्रोजेक्ट की कॉपी पर OS सैंडबॉक्स में होस्ट टूल चलाने के लिए कॉम्पैक्ट स्वीकृति कार्ड दिखाता एनिमेटेड anclav Computer Tools MCP Bridge डेमो" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-browser.webp" type="image/webp"><img src="../../.github/assets/features/mcp-browser.png" alt="ब्राउज़र सेटिंग्स में Allow AI agent control सक्षम करते हुए, Agent active के साथ Camoufox खोलते हुए और Stop agent पर क्लिक करते हुए एनिमेटेड anclav डेमो" width="100%" /></picture></a>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### Docker क्यों नहीं?
+
+कंटेनर एक ही Linux कर्नेल साझा करते हैं, होस्ट नेटवर्क पर फ़ॉलबैक करते हैं और आपकी डिस्क को सीधे बाइंड-माउंट करते हैं। `anclav` हर प्रोफ़ाइल के लिए एक आइसोलेटेड Linux microVM बूट करता है।
+
+- **अपना कर्नेल और fail-closed एग्ज़िट।** अलग Linux कर्नेल (`libkrun` / KVM) और 0 B DNS लीक के साथ समर्पित WireGuard, SOCKS5, HTTP, SSH, या Tor रूट।
+- **बिल्ट-इन OAuth ब्राउज़र।** Camoufox प्रोफ़ाइल एग्ज़िट के पीछे चलता है — न होस्ट ब्राउज़र और न नाज़ुक VNC सेटअप।
+- **BLAKE3 सिंक + हुक क्वारंटाइन।** नेटिव `ext4` गति; `.git/hooks` और `.mcp.json` आपकी समीक्षा की प्रतीक्षा करते हैं और `~/.ssh` तक 0 पहुँच होती है।
+
+[पूर्ण तुलना →](https://anclav.sh/comparisons/)
+
+</td>
+<td width="50%">
+  <a href="https://anclav.sh/comparisons/"><picture><source srcset="../../.github/assets/features/why-not-docker.webp" type="image/webp"><img src="../../.github/assets/features/why-not-docker.png" alt="एक कर्नेल और होस्ट नेटवर्क साझा करने वाले Docker कंटेनरों बनाम प्रति-प्रोफ़ाइल एग्ज़िट और VM सीमा के साथ आइसोलेटेड Linux microVM बूट करने वाले anclav की आर्किटेक्चर तुलना" width="100%" /></picture></a>
 </td>
 </tr>
 </table>

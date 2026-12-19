@@ -38,7 +38,7 @@
 <tr>
 <td width="50%" valign="middle">
 
-### Một agent. Một máy riêng.
+### Mỗi hồ sơ một VM Linux riêng.
 
 Mỗi hồ sơ khởi động một microVM Debian 13 riêng trong \~0.5 s. Chạy song song nhiều môi trường ngay trên một thiết bị.
 
@@ -50,7 +50,7 @@ Mỗi hồ sơ khởi động một microVM Debian 13 riêng trong \~0.5 s. Ch�
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/architecture/"><picture><source srcset="../../.github/assets/features/microvms.webp" type="image/webp"><img src="../../.github/assets/features/microvms.png" alt="Bản demo động của anclav minh họa lọc hồ sơ, mở không gian làm việc và kiểm tra ngăn System với 4 lõi CPU, 4 GB RAM và mã hóa ổ đĩa AES-256" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/architecture/"><picture><source srcset="../../.github/assets/features/microvms.webp" type="image/webp"><img src="../../.github/assets/features/microvms.png" alt="Tổng quan anclav hiển thị năm hồ sơ microVM Linux cô lập với biểu đồ CPU và RAM trực tiếp, bộ lọc thư mục và lối ra mạng riêng cho từng hồ sơ" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -67,7 +67,7 @@ Hỗ trợ WireGuard, SOCKS5, SSH, HTTP, Tor hoặc ngoại tuyến. Khi kết n
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/network-exits/"><picture><source srcset="../../.github/assets/features/network.webp" type="image/webp"><img src="../../.github/assets/features/network.png" alt="Bản demo động phần Mạng của anclav áp dụng SOCKS5 Frankfurt qua Quick proxy, xác minh cô lập fail-closed không rò rỉ, chặn lưu lượng khi mất kết nối với 0 B quay về máy host và khôi phục sạch sẽ" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/network-exits/"><picture><source srcset="../../.github/assets/features/network.webp" type="image/webp"><img src="../../.github/assets/features/network.png" alt="Bản demo động Mạng của anclav áp dụng Frankfurt SOCKS5, khóa ghim quốc gia, chạy kiểm tra chất lượng IP qua 6 API và tạm dừng fail-closed khi sai lệch" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -85,29 +85,7 @@ Trình duyệt Camoufox tích hợp chạy trên mạng riêng của hồ sơ, g
 
 </td>
 <td width="50%">
-  <a href="https://anclav.sh/privacy/"><picture><source srcset="../../.github/assets/features/browser.webp" type="image/webp"><img src="../../.github/assets/features/browser.png" alt="Bản demo động Trình duyệt cô lập của anclav chạy Camoufox và sao chép mã 2FA TOTP trực tiếp từ cửa sổ Vault chỉ lưu trên máy host" width="100%" /></picture></a>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="middle">
-
-### Giữ nguyên trình soạn thảo. Cô lập mọi agent.
-
-Kết nối Orca, T3 Code, VS Code, Claude Desktop hoặc bất kỳ trình khách SSH nào trong khi agent chạy bên trong microVM riêng.
-
-- **vsock SSH, 0 cổng mở.** Tự động cấu hình vào \~/.ssh/config mà không mở bất kỳ socket TCP lắng nghe nào.
-- **Đồng bộ 2 chiều bằng BLAKE3.** Thay đổi mã nguồn đồng bộ trong vài mili giây, không cần gắn trực tiếp thư mục máy host.
-- **Giữ lại các chỉnh sửa rủi ro.** Thay đổi đối với `.git/hooks`, `.mcp.json` và tác vụ trình soạn thảo sẽ tạm dừng chờ bạn xem xét.
-
-Hoạt động với Orca · T3 Code · VS Code · Claude Desktop · herdr · bất kỳ trình khách SSH nào
-
-[Tìm hiểu thêm →](https://docs.anclav.sh/ssh-and-workspaces/)
-
-</td>
-<td width="50%">
-  <a href="https://docs.anclav.sh/ssh-and-workspaces/"><picture><source srcset="../../.github/assets/features/editors.webp" type="image/webp"><img src="../../.github/assets/features/editors.png" alt="Bản demo động Control Hub của anclav mở dự án cô lập trong trình soạn thảo cục bộ qua virtio-vsock" width="100%" /></picture></a>
-  <br />
-  <a href="https://docs.anclav.sh/ssh-and-workspaces/"><picture><source srcset="../../.github/assets/features/sync.webp" type="image/webp"><img src="../../.github/assets/features/sync.png" alt="Bản demo động Projects của anclav mở rộng kho lưu trữ đã đồng bộ và xem xét bản diff .git/hooks đang được giữ lại" width="100%" /></picture></a>
+  <a href="https://anclav.sh/privacy/"><picture><source srcset="../../.github/assets/features/browser.webp" type="image/webp"><img src="../../.github/assets/features/browser.png" alt="Bản demo động trình duyệt Camoufox của anclav đăng nhập Claude OAuth qua lối ra của hồ sơ và hoàn tất đăng nhập Claude Code trong terminal của VM" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -117,35 +95,52 @@ Hoạt động với Orca · T3 Code · VS Code · Claude Desktop · herdr · b�
 
 Chạy hồ sơ 24/7 trên bất kỳ Linux VPS nào: đầy đủ microVM khi có KVM, hoặc chế độ Direct khi không có KVM.
 
-- **KVM microVM.** Vẫn là các hồ sơ cô lập quen thuộc, nhưng vận hành trực tiếp trên máy chủ của bạn.
-- **Direct VPS.** Không có KVM? Một VPS trở thành một hồ sơ hoàn chỉnh với trình duyệt, quản lý cổng và nhật ký yêu cầu.
-- **Thin client.** Hoạt động mà không cần tải image về máy cục bộ.
+- **KVM microVM.** Nhiều hồ sơ cô lập chạy trên cùng một máy chủ Linux, quản lý ngay trong cùng cửa sổ.
+- **Direct VPS.** Không có KVM? Một VPS Debian/Ubuntu trở thành một hồ sơ hoàn chỉnh với trình duyệt, quản lý cổng và nhật ký yêu cầu.
+- **Thin client.** Hoạt động với 0 image VM cục bộ.
 
 [Tìm hiểu thêm →](https://docs.anclav.sh/remote-servers/)
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/remote-servers/"><picture><source srcset="../../.github/assets/features/remote-kvm.webp" type="image/webp"><img src="../../.github/assets/features/remote-kvm.png" alt="Bản demo động Máy chủ từ xa của anclav hiển thị các KVM microVM trên eu-arm-01 và Direct VPS ch-vps-02, mở rộng máy chủ KVM và chạy kiểm tra tình trạng" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/remote-servers/"><picture><source srcset="../../.github/assets/features/remote-kvm.webp" type="image/webp"><img src="../../.github/assets/features/remote-kvm.png" alt="So sánh Máy chủ từ xa của anclav: máy chủ Remote KVM lưu trữ bốn hồ sơ microVM cô lập đặt cạnh nút Direct VPS chạy như một hồ sơ hoàn chỉnh" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
 <td width="50%" valign="middle">
 
-### MCP hai chiều: điều khiển anclav hoặc chạy công cụ trên máy host.
+### Host Tools Bridge & anclav MCP.
 
-Kết nối Claude Code, Codex hoặc Antigravity qua MCP cục bộ, tự động hóa hồ sơ bằng CLI và cấp cho agent trong VM quyền chạy công cụ trên máy bạn trong hộp cát an toàn.
+Cho phép VM cô lập gọi an toàn các bộ công cụ máy host trong danh sách cho phép, hoặc điều khiển `anclav` từ bên ngoài bằng agent của bạn.
 
-- **`anclav mcp` (host → VM).** 7 công cụ phía host cho microVM cục bộ, KVM từ xa và Direct VPS, kèm điều khiển Camoufox tùy chọn với nút `Stop agent`.
-- **`computer-tools` MCP Bridge (`rmcp v3`, VM → host).** Chạy các công cụ trong danh sách cho phép như Xcode / `swift`, Blender, `cargo`, `node`, `python3` trên máy tính của bạn từ bên trong VM cô lập — trong hộp cát HĐH của máy host (`seatbelt`/`bubblewrap`) trên bản sao dự án.
-- **Thẻ phê duyệt gọn nhẹ.** Chọn **Hỏi mỗi lần**, **Cho phiên này** hoặc **Luôn cho phép**, tự động đặt lại khi tệp script build thay đổi.
+- **`computer-tools` MCP Bridge (`rmcp v3`, VM → host).** Chạy các công cụ được phép như Xcode / `swift`, Blender, `cargo`, `node` hoặc `python3` trong hộp cát macOS Seatbelt / Linux bubblewrap trên bản sao dự án với hộp xác nhận gọn nhẹ (**Hỏi mỗi lần / Cho phiên này / Luôn cho phép**), tự động đặt lại nếu script build thay đổi.
+- **`anclav mcp` (host → VM).** Kết nối Claude Code, Codex, Antigravity, Orca, T3 Code, VS Code hoặc Claude Desktop qua stdio MCP cục bộ (7 công cụ trên cục bộ, KVM và Direct VPS) kèm điều khiển trình duyệt Camoufox tùy chọn và nút `Stop agent`, hoặc tự động hóa chính các hồ sơ đó bằng CLI.
 
-[Tìm hiểu thêm →](https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)
+[Tìm hiểu thêm →](https://docs.anclav.sh/ssh-and-workspaces/#host-tools-bridge-computer-tools-mcp)
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-browser.webp" type="image/webp"><img src="../../.github/assets/features/mcp-browser.png" alt="Bản demo động của anclav bật Allow AI agent control trong cài đặt Browser, mở Camoufox với trạng thái Agent active và nhấn Stop agent" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ssh-and-workspaces/#host-tools-bridge-computer-tools-mcp"><picture><source srcset="../../.github/assets/features/mcp-host-tools.webp" type="image/webp"><img src="../../.github/assets/features/mcp-host-tools.png" alt="Thẻ phê duyệt động của anclav computer-tools MCP Bridge đang xem xét lời gọi công cụ host trong hộp cát từ bên trong microVM với các lựa chọn Hỏi mỗi lần, Cho phiên này và Luôn cho phép" width="100%" /></picture></a>
   <br />
-  <a href="https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-host-tools.webp" type="image/webp"><img src="../../.github/assets/features/mcp-host-tools.png" alt="Bản demo động của anclav Computer Tools MCP Bridge với thẻ phê duyệt gọn nhẹ để chạy công cụ máy host trong hộp cát HĐH trên bản sao dự án" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-browser.webp" type="image/webp"><img src="../../.github/assets/features/mcp-browser.png" alt="Bản demo động của anclav bật Allow AI agent control trong cài đặt Browser, mở Camoufox với trạng thái Agent active và nhấn Stop agent" width="100%" /></picture></a>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### Vì sao không dùng Docker?
+
+Container dùng chung một nhân Linux, có thể quay về mạng máy host và gắn trực tiếp ổ đĩa của bạn. `anclav` khởi động một microVM Linux cô lập riêng cho mỗi hồ sơ.
+
+- **Nhân riêng & lối ra fail-closed.** Nhân Linux tách biệt (`libkrun` / KVM) và tuyến WireGuard, SOCKS5, HTTP, SSH hoặc Tor riêng với 0 B rò rỉ DNS.
+- **Trình duyệt OAuth tích hợp.** Camoufox chạy sau lối ra mạng của hồ sơ — không cần trình duyệt host hay cấu hình VNC dễ hỏng.
+- **Đồng bộ BLAKE3 + cách ly hook.** Tốc độ `ext4` gốc; `.git/hooks` và `.mcp.json` chờ bạn duyệt, 0 quyền truy cập vào `~/.ssh`.
+
+[Xem so sánh đầy đủ →](https://anclav.sh/comparisons/)
+
+</td>
+<td width="50%">
+  <a href="https://anclav.sh/comparisons/"><picture><source srcset="../../.github/assets/features/why-not-docker.webp" type="image/webp"><img src="../../.github/assets/features/why-not-docker.png" alt="So sánh kiến trúc giữa container Docker dùng chung một nhân và mạng máy host với anclav khởi động các microVM Linux cô lập có lối ra riêng và ranh giới VM" width="100%" /></picture></a>
 </td>
 </tr>
 </table>

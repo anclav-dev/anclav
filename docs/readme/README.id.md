@@ -38,7 +38,7 @@
 <tr>
 <td width="50%" valign="middle">
 
-### Satu agen. Satu mesin.
+### VM Linux sendiri per profil.
 
 Setiap profil menjalankan microVM Debian 13 miliknya sendiri dalam \~0.5 s. Jalankan beberapa profil secara berdampingan pada satu perangkat.
 
@@ -50,7 +50,7 @@ Setiap profil menjalankan microVM Debian 13 miliknya sendiri dalam \~0.5 s. Jala
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/architecture/"><picture><source srcset="../../.github/assets/features/microvms.webp" type="image/webp"><img src="../../.github/assets/features/microvms.png" alt="Demo animasi anclav saat menyaring profil, membuka ruang kerja, dan memeriksa panel System dengan 4 core, RAM 4 GB, dan enkripsi disk AES-256" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/architecture/"><picture><source srcset="../../.github/assets/features/microvms.webp" type="image/webp"><img src="../../.github/assets/features/microvms.png" alt="Ringkasan anclav menampilkan lima profil microVM Linux terisolasi dengan grafik CPU dan RAM langsung, filter folder, serta exit jaringan per profil" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -67,7 +67,7 @@ WireGuard, SOCKS5, SSH, HTTP, Tor, atau luring. Ketika koneksi terputus, trafik 
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/network-exits/"><picture><source srcset="../../.github/assets/features/network.webp" type="image/webp"><img src="../../.github/assets/features/network.png" alt="Demo animasi Jaringan anclav menerapkan SOCKS5 Frankfurt melalui Quick proxy, memverifikasi isolasi fail-closed 0 kebocoran, menghentikan trafik saat putus dengan 0 B fallback host, dan memulihkan koneksi secara bersih" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/network-exits/"><picture><source srcset="../../.github/assets/features/network.webp" type="image/webp"><img src="../../.github/assets/features/network.png" alt="Demo animasi Jaringan anclav menerapkan Frankfurt SOCKS5, mengunci pin negara, menjalankan pemeriksaan kualitas IP 6-API, dan menjeda secara fail-closed saat terjadi penyimpangan" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -85,29 +85,7 @@ Browser Camoufox bawaan berjalan di jaringan profil sendiri, sehingga login lang
 
 </td>
 <td width="50%">
-  <a href="https://anclav.sh/privacy/"><picture><source srcset="../../.github/assets/features/browser.webp" type="image/webp"><img src="../../.github/assets/features/browser.png" alt="Demo animasi Browser Terisolasi anclav menjalankan Camoufox dan menyalin kode TOTP 2FA aktif dari popover Vault yang hanya ada di host" width="100%" /></picture></a>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="middle">
-
-### Pertahankan editor Anda. Isolasi setiap agen.
-
-Hubungkan Orca, T3 Code, VS Code, Claude Desktop, atau klien SSH mana pun sementara agen berjalan di microVM miliknya sendiri.
-
-- **vsock SSH, 0 port terbuka.** Terpasang otomatis ke \~/.ssh/config tanpa membuka soket TCP yang mendengarkan.
-- **Sinkronisasi 2 arah BLAKE3.** Perubahan kode tersinkronisasi dalam milidetik, tanpa mount langsung ke host.
-- **Perubahan berisiko ditahan.** Perubahan pada `.git/hooks`, `.mcp.json`, dan tugas editor menunggu tinjauan Anda.
-
-Bekerja dengan Orca · T3 Code · VS Code · Claude Desktop · herdr · klien SSH apa saja
-
-[Pelajari lebih lanjut →](https://docs.anclav.sh/ssh-and-workspaces/)
-
-</td>
-<td width="50%">
-  <a href="https://docs.anclav.sh/ssh-and-workspaces/"><picture><source srcset="../../.github/assets/features/editors.webp" type="image/webp"><img src="../../.github/assets/features/editors.png" alt="Demo animasi Control Hub anclav membuka proyek terisolasi di editor lokal melalui virtio-vsock" width="100%" /></picture></a>
-  <br />
-  <a href="https://docs.anclav.sh/ssh-and-workspaces/"><picture><source srcset="../../.github/assets/features/sync.webp" type="image/webp"><img src="../../.github/assets/features/sync.png" alt="Demo animasi Projects anclav membuka repositori tersinkronisasi dan meninjau diff .git/hooks yang ditahan" width="100%" /></picture></a>
+  <a href="https://anclav.sh/privacy/"><picture><source srcset="../../.github/assets/features/browser.webp" type="image/webp"><img src="../../.github/assets/features/browser.png" alt="Demo animasi browser Camoufox anclav saat masuk ke Claude OAuth melalui exit profil dan menyelesaikan login Claude Code di terminal VM" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -117,35 +95,52 @@ Bekerja dengan Orca · T3 Code · VS Code · Claude Desktop · herdr · klien SS
 
 Jalankan profil 24/7 di Linux VPS mana saja: microVM penuh dengan KVM, atau mode Direct tanpa KVM.
 
-- **KVM microVM.** Profil terisolasi yang sama, kini berjalan di server Anda.
-- **Direct VPS.** Tidak ada KVM? Satu VPS menjadi satu profil lengkap dengan browser, port, dan jurnal permintaan.
-- **Thin client.** Berjalan tanpa perlu mengunduh image lokal.
+- **KVM microVM.** Beberapa profil terisolasi berjalan di satu server Linux, dikelola dari jendela yang sama.
+- **Direct VPS.** Tidak ada KVM? Satu VPS Debian/Ubuntu menjadi satu profil lengkap dengan browser, port, dan jurnal permintaan.
+- **Thin client.** Berjalan tanpa image VM lokal.
 
 [Pelajari lebih lanjut →](https://docs.anclav.sh/remote-servers/)
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/remote-servers/"><picture><source srcset="../../.github/assets/features/remote-kvm.webp" type="image/webp"><img src="../../.github/assets/features/remote-kvm.png" alt="Demo animasi Server Jarak Jauh anclav menampilkan microVM KVM eu-arm-01 dan Direct VPS ch-vps-02, membuka host KVM, serta menjalankan pemeriksaan kesehatan" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/remote-servers/"><picture><source srcset="../../.github/assets/features/remote-kvm.webp" type="image/webp"><img src="../../.github/assets/features/remote-kvm.png" alt="Perbandingan Server Jarak Jauh anclav: server Remote KVM menjalankan empat profil microVM terisolasi berdampingan dengan node Direct VPS sebagai satu profil lengkap" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
 <td width="50%" valign="middle">
 
-### MCP dua arah: kendalikan anclav atau jalankan alat host.
+### Host Tools Bridge & anclav MCP.
 
-Hubungkan Claude Code, Codex, atau Antigravity melalui MCP lokal, otomatisasi profil dari CLI, dan berikan agen di dalam VM akses terkendali ke alat di komputer Anda.
+Izinkan VM terisolasi memanggil toolchain host dalam daftar izin secara aman, atau kendalikan `anclav` dari luar melalui agen Anda.
 
-- **`anclav mcp` (host → VM).** 7 alat host di microVM lokal, Remote KVM, dan Direct VPS, ditambah kontrol Camoufox opt-in dengan `Stop agent`.
-- **`computer-tools` MCP Bridge (`rmcp v3`, VM → host).** Menjalankan alat yang diizinkan seperti Xcode / `swift`, Blender, `cargo`, `node`, `python3` di komputer Anda dari dalam VM terisolasi — di dalam sandbox OS host (`seatbelt`/`bubblewrap`) pada salinan proyek.
-- **Kartu persetujuan ringkas.** Pilih **Tanya setiap kali**, **Untuk sesi ini**, atau **Selalu**, dengan reset otomatis saat skrip build berubah.
+- **`computer-tools` MCP Bridge (`rmcp v3`, VM → host).** Jalankan Xcode / `swift`, Blender, `cargo`, `node`, atau `python3` yang diizinkan di sandbox macOS Seatbelt / Linux bubblewrap pada salinan proyek dengan konfirmasi UI ringkas (**Tanya setiap kali / Untuk sesi ini / Selalu**) yang otomatis reset jika skrip build berubah.
+- **`anclav mcp` (host → VM).** Hubungkan Claude Code, Codex, Antigravity, Orca, T3 Code, VS Code, atau Claude Desktop melalui stdio MCP lokal (7 alat di lokal, KVM, dan Direct VPS) dengan kontrol browser Camoufox opt-in dan tombol `Stop agent`, atau otomatisasi profil yang sama dari CLI.
 
-[Pelajari lebih lanjut →](https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)
+[Pelajari lebih lanjut →](https://docs.anclav.sh/ssh-and-workspaces/#host-tools-bridge-computer-tools-mcp)
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-browser.webp" type="image/webp"><img src="../../.github/assets/features/mcp-browser.png" alt="Demo animasi anclav mengaktifkan Allow AI agent control di pengaturan Browser, membuka Camoufox dengan status Agent active, dan mengklik Stop agent" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ssh-and-workspaces/#host-tools-bridge-computer-tools-mcp"><picture><source srcset="../../.github/assets/features/mcp-host-tools.webp" type="image/webp"><img src="../../.github/assets/features/mcp-host-tools.png" alt="Kartu persetujuan animasi anclav computer-tools MCP Bridge saat meninjau panggilan alat host dalam sandbox dari dalam microVM dengan kontrol Tanya setiap kali, Untuk sesi ini, dan Selalu" width="100%" /></picture></a>
   <br />
-  <a href="https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-host-tools.webp" type="image/webp"><img src="../../.github/assets/features/mcp-host-tools.png" alt="Demo animasi anclav Computer Tools MCP Bridge menampilkan kartu persetujuan ringkas untuk menjalankan alat host di sandbox OS pada salinan proyek" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-browser.webp" type="image/webp"><img src="../../.github/assets/features/mcp-browser.png" alt="Demo animasi anclav mengaktifkan Allow AI agent control di pengaturan Browser, membuka Camoufox dengan status Agent active, dan mengklik Stop agent" width="100%" /></picture></a>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### Mengapa bukan Docker?
+
+Kontainer berbagi satu kernel Linux, kembali ke jaringan host, dan melakukan bind-mount ke disk Anda. `anclav` menjalankan satu microVM Linux terisolasi untuk setiap profil.
+
+- **Kernel sendiri & exit fail-closed.** Kernel Linux terpisah (`libkrun` / KVM) dan rute WireGuard, SOCKS5, HTTP, SSH, atau Tor khusus dengan 0 B kebocoran DNS.
+- **Browser OAuth bawaan.** Camoufox berjalan di balik exit profil — tanpa browser host atau konfigurasi VNC yang rapuh.
+- **Sinkronisasi BLAKE3 + karantina hook.** Kecepatan `ext4` asli; `.git/hooks` dan `.mcp.json` menunggu tinjauan Anda dengan 0 akses ke `~/.ssh`.
+
+[Perbandingan lengkap →](https://anclav.sh/comparisons/)
+
+</td>
+<td width="50%">
+  <a href="https://anclav.sh/comparisons/"><picture><source srcset="../../.github/assets/features/why-not-docker.webp" type="image/webp"><img src="../../.github/assets/features/why-not-docker.png" alt="Perbandingan arsitektur antara kontainer Docker yang berbagi satu kernel dan jaringan host melawan anclav yang menjalankan microVM Linux terisolasi dengan exit per profil dan batas VM" width="100%" /></picture></a>
 </td>
 </tr>
 </table>

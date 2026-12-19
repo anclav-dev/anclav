@@ -38,7 +38,7 @@
 <tr>
 <td width="50%" valign="middle">
 
-### Tek ajan. Tek makine.
+### Her profil için kendi Linux VM'i.
 
 Her profil kendi Debian 13 microVM'ini \~0.5 sn içinde başlatır. Tek bir cihazda birden fazlasını yan yana çalıştırın.
 
@@ -50,7 +50,7 @@ Her profil kendi Debian 13 microVM'ini \~0.5 sn içinde başlatır. Tek bir ciha
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/architecture/"><picture><source srcset="../../.github/assets/features/microvms.webp" type="image/webp"><img src="../../.github/assets/features/microvms.png" alt="Profilleri filtreleyen, bir çalışma alanı açan ve 4 çekirdek, 4 GB RAM ve AES-256 disk şifreleme ile Sistem çekmecesini inceleyen animasyonlu anclav demosu" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/architecture/"><picture><source srcset="../../.github/assets/features/microvms.webp" type="image/webp"><img src="../../.github/assets/features/microvms.png" alt="Canlı CPU ve RAM grafikleri, klasör filtreleri ve profil başına çıkışlarla beş izole Linux microVM profilini gösteren anclav Genel Bakış" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -67,7 +67,7 @@ WireGuard, SOCKS5, SSH, HTTP, Tor veya çevrimdışı. Bağlantı koptuğunda an
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/network-exits/"><picture><source srcset="../../.github/assets/features/network.webp" type="image/webp"><img src="../../.github/assets/features/network.png" alt="Quick proxy üzerinden Frankfurt SOCKS5 uygulayan, sıfır sızıntılı fail-closed izolasyonunu doğrulayan, bağlantı kopmasında 0 B ana makine geri dönüşüyle duran ve temiz şekilde geri yüklenen animasyonlu anclav Ağ demosu" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/network-exits/"><picture><source srcset="../../.github/assets/features/network.webp" type="image/webp"><img src="../../.github/assets/features/network.png" alt="Frankfurt SOCKS5 uygulayan, ülke sabitlemesini kilitleyen, 6-API IP kalite kontrolü çalıştıran ve sapma durumunda fail-closed duraklatan animasyonlu anclav Ağ demosu" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -85,29 +85,7 @@ Yerleşik Camoufox tarayıcısı profilin kendi ağında çalışır; böylece a
 
 </td>
 <td width="50%">
-  <a href="https://anclav.sh/privacy/"><picture><source srcset="../../.github/assets/features/browser.webp" type="image/webp"><img src="../../.github/assets/features/browser.png" alt="Camoufox çalıştıran ve yalnızca ana makinede tutulan Vault penceresinden canlı 2FA TOTP kodu kopyalayan animasyonlu anclav İzole Tarayıcı demosu" width="100%" /></picture></a>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="middle">
-
-### Editörünüzü koruyun. Her ajanı izole edin.
-
-Ajan kendi microVM'inde çalışırken Orca, T3 Code, VS Code, Claude Desktop veya herhangi bir SSH istemcisini bağlayın.
-
-- **vsock SSH, 0 açık port.** Dinleyen hiçbir TCP soketi olmadan \~/.ssh/config dosyasına otomatik bağlanır.
-- **Çift yönlü BLAKE3 senkronizasyonu.** Doğrudan ana makine bağlaması olmadan kod değişiklikleri milisaniyeler içinde eşitlenir.
-- **Riskli düzenlemeler bekletilir.** .git/hooks, .mcp.json ve editör görevleri onayınızı bekler.
-
-Şunlarla çalışır: Orca · T3 Code · VS Code · Claude Desktop · herdr · herhangi bir SSH istemcisi
-
-[Daha fazla bilgi →](https://docs.anclav.sh/ssh-and-workspaces/)
-
-</td>
-<td width="50%">
-  <a href="https://docs.anclav.sh/ssh-and-workspaces/"><picture><source srcset="../../.github/assets/features/editors.webp" type="image/webp"><img src="../../.github/assets/features/editors.png" alt="virtio-vsock üzerinden izole bir projeyi yerel bir editörde açan animasyonlu anclav Control Hub demosu" width="100%" /></picture></a>
-  <br />
-  <a href="https://docs.anclav.sh/ssh-and-workspaces/"><picture><source srcset="../../.github/assets/features/sync.webp" type="image/webp"><img src="../../.github/assets/features/sync.png" alt="Senkronize bir depoyu genişleten ve bekletilen bir .git/hooks farkını inceleyen animasyonlu anclav Projeler demosu" width="100%" /></picture></a>
+  <a href="https://anclav.sh/privacy/"><picture><source srcset="../../.github/assets/features/browser.webp" type="image/webp"><img src="../../.github/assets/features/browser.png" alt="Profil çıkışı üzerinden Claude OAuth oturumu açan ve VM terminalinde Claude Code girişini tamamlayan animasyonlu anclav Camoufox tarayıcısı" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
@@ -117,35 +95,52 @@ Ajan kendi microVM'inde çalışırken Orca, T3 Code, VS Code, Claude Desktop ve
 
 Herhangi bir Linux VPS üzerinde profilleri 7/24 çalıştırın: KVM ile tam microVM'ler veya KVM olmadan Direct modu.
 
-- **KVM microVM'leri.** Aynı izole profiller, yalnızca kendi sunucunuzda çalışır.
-- **Direct VPS.** KVM yok mu? Tek bir VPS; tarayıcı, portlar ve günlükle tek bir profile dönüşür.
-- **İnce istemci.** Yerel VM imajı indirmeden çalışır.
+- **KVM microVM'leri.** Aynı pencereden yönetilen, tek bir Linux sunucusunda çalışan birden fazla izole profil.
+- **Direct VPS.** KVM yok mu? Tek bir Debian/Ubuntu VPS; tarayıcı, portlar ve günlükle tam bir profile dönüşür.
+- **İnce istemci.** Yerel VM imajı olmadan çalışır.
 
 [Daha fazla bilgi →](https://docs.anclav.sh/remote-servers/)
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/remote-servers/"><picture><source srcset="../../.github/assets/features/remote-kvm.webp" type="image/webp"><img src="../../.github/assets/features/remote-kvm.png" alt="eu-arm-01 KVM microVM'lerini ve ch-vps-02 Direct VPS'i gösteren, KVM sunucusunu genişleten ve sağlık kontrolü çalıştıran animasyonlu anclav Uzak Sunucular demosu" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/remote-servers/"><picture><source srcset="../../.github/assets/features/remote-kvm.webp" type="image/webp"><img src="../../.github/assets/features/remote-kvm.png" alt="anclav Uzak Sunucular karşılaştırması: dört izole microVM profilini barındıran Remote KVM sunucusu ve tek tam profil olarak çalışan Direct VPS düğümü" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>
 <td width="50%" valign="middle">
 
-### Çift yönlü MCP: anclav'ı yönetin veya ana makine araçlarını çalıştırın.
+### Host Tools Bridge ve anclav MCP.
 
-Yerel MCP üzerinden Claude Code, Codex veya Antigravity bağlayın, aynı profilleri CLI ile betikleştirin ve VM içindeki ajanlara bilgisayarınızdaki araçlara kontrollü erişim verin.
+İzole bir VM'in izin listesindeki ana makine araçlarını güvenle çağırmasını sağlayın ya da `anclav`'ı ajanınızdan dışarıdan yönetin.
 
-- **`anclav mcp` (ana makine → VM).** Yerel microVM, Uzak KVM ve Direct VPS genelinde 7 ana makine aracı artı `Stop agent` ile isteğe bağlı Camoufox kontrolü.
-- **`computer-tools` MCP Bridge (`rmcp v3`, VM → ana makine).** İzin listesindeki Xcode / `swift`, Blender, `cargo`, `node`, `python3` araçlarını izole bir VM içinden bilgisayarınızda, ana işletim sistemi sanal alanında (`seatbelt`/`bubblewrap`) bir proje kopyası üzerinde çalıştırır.
-- **Kompakt onay kartı.** **Her seferinde sor**, **Bu oturum için** veya **Her zaman** seçeneklerini kullanın; derleme betikleri değiştiğinde onay otomatik sıfırlanır.
+- **`computer-tools` MCP Bridge (`rmcp v3`, VM → ana makine).** İzin listesindeki Xcode / `swift`, Blender, `cargo`, `node` veya `python3` araçlarını proje kopyası üzerinde macOS Seatbelt / Linux bubblewrap sanal alanında çalıştırın; derleme betikleri değiştiğinde otomatik sıfırlanan kompakt UI onayı (**Her seferinde sor / Bu oturum için / Her zaman**) ile.
+- **`anclav mcp` (ana makine → VM).** Claude Code, Codex, Antigravity, Orca, T3 Code, VS Code veya Claude Desktop'ı yerel stdio MCP üzerinden bağlayın (yerel, KVM ve Direct VPS genelinde 7 araç), isteğe bağlı Camoufox tarayıcı kontrolü ve `Stop agent` ile — ya da aynı profilleri CLI'dan betikleştirin.
 
-[Daha fazla bilgi →](https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)
+[Daha fazla bilgi →](https://docs.anclav.sh/ssh-and-workspaces/#host-tools-bridge-computer-tools-mcp)
 
 </td>
 <td width="50%">
-  <a href="https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-browser.webp" type="image/webp"><img src="../../.github/assets/features/mcp-browser.png" alt="Tarayıcı ayarlarında Allow AI agent control seçeneğini etkinleştiren, Agent active durumunda Camoufox açan ve Stop agent düğmesine tıklayan animasyonlu anclav demosu" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ssh-and-workspaces/#host-tools-bridge-computer-tools-mcp"><picture><source srcset="../../.github/assets/features/mcp-host-tools.webp" type="image/webp"><img src="../../.github/assets/features/mcp-host-tools.png" alt="Bir microVM içinden sanal alandaki ana makine aracı çağrısını Her seferinde sor, Bu oturum için ve Her zaman kontrolleriyle inceleyen animasyonlu anclav computer-tools MCP Bridge onay kartı" width="100%" /></picture></a>
   <br />
-  <a href="https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-host-tools.webp" type="image/webp"><img src="../../.github/assets/features/mcp-host-tools.png" alt="Proje kopyası üzerinde işletim sistemi sanal alanında ana makine araçlarını çalıştırmak için kompakt onay kartını gösteren animasyonlu anclav Computer Tools MCP Bridge demosu" width="100%" /></picture></a>
+  <a href="https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp"><picture><source srcset="../../.github/assets/features/mcp-browser.webp" type="image/webp"><img src="../../.github/assets/features/mcp-browser.png" alt="Tarayıcı ayarlarında Allow AI agent control seçeneğini etkinleştiren, Agent active durumunda Camoufox açan ve Stop agent düğmesine tıklayan animasyonlu anclav demosu" width="100%" /></picture></a>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### Neden Docker değil?
+
+Konteynerler tek bir Linux çekirdeğini paylaşır, ana makine ağına geri döner ve diskinizi doğrudan bağlar. `anclav` her profil için izole bir Linux microVM başlatır.
+
+- **Kendi çekirdeği ve fail-closed çıkış.** Ayrı Linux çekirdeği (`libkrun` / KVM) ve 0 B DNS sızıntılı özel WireGuard, SOCKS5, HTTP, SSH veya Tor rotası.
+- **Yerleşik OAuth tarayıcısı.** Camoufox profil çıkışının arkasında çalışır — ana makine tarayıcısı veya kırılgan VNC kurulumları gerekmez.
+- **BLAKE3 senkronizasyonu + hook karantinası.** Doğal `ext4` hızı; `.git/hooks` ve `.mcp.json` onayınızı bekler, `~/.ssh` klasörüne 0 erişim.
+
+[Tam karşılaştırma →](https://anclav.sh/comparisons/)
+
+</td>
+<td width="50%">
+  <a href="https://anclav.sh/comparisons/"><picture><source srcset="../../.github/assets/features/why-not-docker.webp" type="image/webp"><img src="../../.github/assets/features/why-not-docker.png" alt="Tek çekirdek ve ana makine ağını paylaşan Docker konteynerleri ile profil başına çıkış ve VM sınırına sahip izole Linux microVM'ler başlatan anclav arasında mimari karşılaştırma" width="100%" /></picture></a>
 </td>
 </tr>
 </table>
