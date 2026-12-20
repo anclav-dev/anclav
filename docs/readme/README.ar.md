@@ -11,7 +11,7 @@
 
 <p align="center">
   <strong>أجهزة Linux microVM خاصة لوكلاء الذكاء الاصطناعي.</strong><br />
-  شغّل وكلاء البرمجة أو متصفحاً معزولاً خلال ~0.5 ثانية على macOS وLinux: شبكة fail-closed، متصفح مستقل، وصفر وصول إلى جهازك.
+  شغّل وكلاء البرمجة أو متصفحاً معزولاً خلال ~0.5 ثانية على macOS وLinux وWindows: شبكة fail-closed، متصفح مستقل، وصفر وصول إلى جهازك.
 </p>
 
 <p align="center">
@@ -42,7 +42,7 @@
 
 يُقلع كل ملف شخصي آلة Debian 13 microVM خاصة به خلال \~0.5 ثانية. شغّل عدة بيئات جنباً إلى جنب على جهاز واحد.
 
-- **إقلاع بارد خلال \~0.5 ثانية.** نواة Linux مستقلة لكل ملف شخصي على Apple Silicon أو Linux KVM.
+- **إقلاع بارد خلال \~0.5 ثانية.** نواة Linux مستقلة لكل ملف شخصي على macOS أو Linux أو Windows.
 - **حوالي \~79 MiB لكل ملف شخصي.** أقراص Copy-on-write واستعادة حية للذاكرة بكتل 16 KiB تُبقي خمس آلات افتراضية خفيفة.
 - **مشفّرة وقابلة للاستعادة.** أقراص AES-256 ولقطات فورية ونسخ مستنسخة بنقرة واحدة.
 
@@ -151,7 +151,7 @@ WireGuard أو SOCKS5 أو SSH أو HTTP أو Tor أو وضع غير متصل. �
 - **[Session Transfer v2](https://docs.anclav.sh/device-persona-and-browser/)**: انقل جلسات المتصفح وملفات تعريف الارتباط بنظافة بين الملفات الشخصية من دون المساس بملفات متصفح المضيف.
 - **[حزم `.anclav` المشفّرة](https://docs.anclav.sh/cli-reference/)**: صدّر واستعد ملفات شخصية كاملة كأرشيفات متدفقة بتشفير Argon2id + XChaCha20-Poly1305.
 - **[فحص العزل والجاهزية (`anclav probe`, `anclav ready`)](https://docs.anclav.sh/security-model/)**: يفحص `anclav probe` عدد 27 حقيقة عزل غير متصلة داخل الضيف، ويتحقق `anclav probe <id> --reputation` من عنوان IP المخرج والبلد وسمعة IP عبر مخرج الملف الشخصي، بينما يجري `anclav ready <id>` فحص جاهزية شامل.
-- **[محدّث تلقائي موقّع بـ Ed25519](https://anclav.sh/download/)**: تحديثات مدمجة ومتحقّق منها لحزم `.app` على macOS و `.AppImage` على Linux مع استمرار عمل الآلات الافتراضية المشغّلة.
+- **[محدّث تلقائي موقّع بـ Ed25519](https://anclav.sh/download/)**: تحديثات مدمجة ومتحقّق منها لأنظمة macOS و Linux و Windows مع استمرار عمل الآلات الافتراضية المشغّلة.
 - **[جسر MCP ثنائي الاتجاه (`anclav mcp` و `computer-tools` MCP Bridge)](https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)** و **[دليل إعداد الوكيل (`/agent.md`)](https://anclav.sh/agent.md)**: 7 أدوات stdio على المضيف (دون وصول للأسرار، دون أدوات حذف، وتحكم اختياري بالمتصفح مع زر `Stop agent`)، وجسر `computer-tools` MCP (`rmcp v3`) لتشغيل أدوات المضيف المصرّح بها داخل عزل نظام التشغيل (`seatbelt`/`bubblewrap`) مع بطاقة موافقة مدمجة، بالإضافة إلى دليل تثبيت وتحقق مقروء آلياً بأمر واحد.
 - **[قياسات اختيارية وصفر صلاحيات root](https://anclav.sh/privacy-policy/)**: قياسات مجهولة اختيارية بالكامل (معطّلة افتراضياً) مع معاينة JSON فورية قبل التفعيل، وصفر عناوين IP أو بيانات شخصية أو شيفرة أو مسارات أو مفاتيح، مع احترام `DO_NOT_TRACK` و `ANCLAV_NO_TELEMETRY`، وتقارير أخطاء يدوية بالنقر فقط مع معاينة وتعديل؛ دون حساب أو `sudo`.
 
@@ -200,9 +200,9 @@ WireGuard أو SOCKS5 أو SSH أو HTTP أو Tor أو وضع غير متصل. �
 
 ## التثبيت
 
-متاح لنظامي **macOS 15+ (Apple Silicon)** و **Linux (`x86_64` و `arm64` عبر KVM)**.
+متاح لأنظمة **macOS 15+ (Apple Silicon)** و **Linux (`x86_64` و `arm64` عبر KVM)** و **Windows (`x64` و `ARM64`)**.
 
-- **[نزّل من anclav.sh/download](https://anclav.sh/download/)** (حزمة `.dmg` لنظام macOS، و `.AppImage` / `.deb` / أرشيف CLI لنظام Linux؛ مع محدّث تلقائي مدمج موقّع بـ Ed25519 لحزم `.app` على macOS و `.AppImage` على Linux يبقي الآلات الافتراضية المشغّلة قيد العمل) أو احصل على الملفات مباشرة من **[GitHub Releases](https://github.com/anclav-dev/anclav/releases/latest)**:
+- **[نزّل من anclav.sh/download](https://anclav.sh/download/)** (حزمة `.dmg` لنظام macOS، و `.AppImage` / `.deb` / أرشيف CLI لنظام Linux، و `.exe` / `.msi` لنظام Windows؛ مع محدّث تلقائي مدمج موقّع بـ Ed25519 يبقي الآلات الافتراضية المشغّلة قيد العمل) أو احصل على الملفات مباشرة من **[GitHub Releases](https://github.com/anclav-dev/anclav/releases/latest)**:
 
 ```bash
 # المثبّت الشامل بسطر واحد (macOS و Linux، تطبيق سطح المكتب + CLI، يتحقق من SHA-256)
@@ -261,7 +261,7 @@ anclav ssh work
 - [x] **7 أدوات MCP وأداة `anclav browser` CLI**: تحكم أصلي بالمتصفح عبر RFB/X11 من خلال `view.sock` (`isTrusted: true`، صفر WebDriver/CDP، تفعيل اختياري لكل ملف شخصي، زر `Stop agent` بنقرة واحدة)
 - [x] **خوادم Linux البعيدة + العميل الخفيف**: أي Linux VPS بمعمارية `x86_64` أو `arm64` عبر آلات KVM microVM (`--mode vm`) أو وضع Direct VPS (`--mode direct`، `1 VPS = 1 ملف شخصي`، الطرفية، المستكشف، عزل `.git/hooks`، المتصفح، المنافذ، العمليات، سجل الطلبات، و `anclav mcp`) دون تنزيل صورة VM محلية
 - [x] **`v0.3.9` — جسر `computer-tools` MCP وتكافؤ Direct VPS وواجهة محدثة**: جسر `computer-tools` MCP (`rmcp v3` + وصلات `PATH` داخل عزل نظام التشغيل مع بطاقة موافقة مدمجة)، وتكافؤ Direct VPS لمعماريتي `x86_64`/`arm64` مع تثبيت المتصفح بنقرة واحدة، وواجهة معاد تصميمها مع رسوم بيانية سلسة، وقياسات مجهولة اختيارية بالكامل (معطّلة افتراضياً)
-- [ ] **`v0.4.0` — تطبيق Windows لسطح المكتب و CLI** (الإصدار القادم)
+- [x] **تطبيق Windows لسطح المكتب و CLI (`x64` و `ARM64`)**: مثبّتات Windows أصلية (`.exe` / `.msi`) وأداة CLI إلى جانب macOS و Linux
 - [ ] **آلات افتراضية سرية مدعومة بالعتاد (AMD SEV-SNP / Intel TDX)** (مخطط له)
 - [ ] **جسر منفذ `127.0.0.1` لـ KVM البعيد** (يعمل بالفعل محلياً وعلى Direct VPS) (مخطط له)
 - [ ] **حزم `.rpm` / AUR لنظام Linux** (مخطط له)
@@ -281,4 +281,4 @@ anclav ssh work
 
 ## الترخيص
 
-anclav برنامج مفتوح المصدر بموجب ترخيص [AGPL-3.0-only](../../LICENSE). يتوفر الترخيص التجاري للمؤسسات ذات المتطلبات خارج نطاق AGPL-3.0 في [LICENSE-COMMERCIAL.md](../../LICENSE-COMMERCIAL.md) وعلى [anclav.sh/pricing](https://anclav.sh/pricing/).
+anclav برنامج مفتوح المصدر بموجب ترخيص [AGPL-3.0-only](../../LICENSE). يتوفر الترخيص التجاري للمؤسسات ذات المتطلبات خارج نطاق AGPL-3.0 في [LICENSE-COMMERCIAL.md](../../LICENSE-COMMERCIAL.md) وعلى [anclav.sh/pricing](https://anclav.sh/enterprise/).

@@ -11,7 +11,7 @@
 
 <p align="center">
   <strong>AI エージェント向けプライベート Linux microVM。</strong><br />
-  macOS と Linux 上で約 0.5 秒起動の Debian 13 microVM：fail-closed ネットワーク、専用ブラウザ、ホストアクセスゼロ。
+  macOS・Linux・Windows 上で約 0.5 秒起動の Debian 13 microVM：fail-closed ネットワーク、専用ブラウザ、ホストアクセスゼロ。
 </p>
 
 <p align="center">
@@ -42,7 +42,7 @@
 
 プロファイルごとに Debian 13 の microVM が約 0.5 秒で起動。1 台のデバイスで複数を同時に動かせます。
 
-- **約 0.5 秒でコールドブート。** Apple Silicon でも Linux KVM でも、プロファイルごとに独立した Linux カーネル。
+- **約 0.5 秒でコールドブート。** macOS、Linux、Windows のいずれでもプロファイルごとに独立した Linux カーネル。
 - **1 プロファイル約 79 MiB。** コピーオンライトのディスクと 16 KiB 単位のメモリ回収で、5 台同時でも軽快です。
 - **暗号化して、すぐ戻せる。** AES-256 ディスク暗号化、スナップショットとクローンもワンクリック。
 
@@ -151,7 +151,7 @@ WireGuard、SOCKS5、SSH、HTTP、Tor、オフライン。切断時は即停止�
 - **[Session Transfer v2](https://docs.anclav.sh/ja/device-persona-and-browser/)**: ホストのブラウザに触れず、プロファイル間で Cookie やセッションを安全に移行。
 - **[暗号化 `.anclav` バンドル](https://docs.anclav.sh/ja/cli-reference/)**: Argon2id + XChaCha20-Poly1305 によるストリーミング暗号化バックアップと復元。
 - **[隔離チェック & 準備確認 (`anclav probe`, `anclav ready`)](https://docs.anclav.sh/ja/security-model/)**: `anclav probe` はゲスト内の 27 項目のオフライン隔離ファクトを検証し、`anclav probe <id> --reputation` はプロファイル出口経由で出口 IP・国・IP レピュテーションを確認、`anclav ready <id>` はエンドツーエンドの準備チェックを実行します。
-- **[Ed25519 署名付き自動アップデータ](https://anclav.sh/ja/download/)**: macOS `.app` と Linux `.AppImage` に組み込まれた署名検証済みアップデート。稼働中の VM を止めずに更新できます。
+- **[Ed25519 署名付き自動アップデータ](https://anclav.sh/ja/download/)**: macOS、Linux、Windows 向けの組み込み署名検証済みアップデート。稼働中の VM を止めずに更新できます。
 - **[双方向 MCP（`anclav mcp` & `computer-tools`）](https://docs.anclav.sh/ja/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)** & **[エージェント向け手順 (`/agent.md`)](https://anclav.sh/agent.md)**: 7 つのホスト stdio ツール（`anclav mcp`、シークレット非公開、削除操作なし、オプトイン + `Stop agent` ブラウザ制御）、ライブ `computer-tools` MCP Bridge（`rmcp v3`、OS サンドボックス、ツール別承認ルール）、および 1 プロンプトで導入・検証できる機械可読ガイド。
 - **[オプトイン・テレメトリ & root 不要](https://anclav.sh/ja/privacy-policy/)**: 厳格なオプトイン（デフォルトでオフ）、有効化前のライブ JSON プレビュー、IP・PII・コード・パス・キー送信ゼロ、`DO_NOT_TRACK` と `ANCLAV_NO_TELEMETRY` を尊重、プレビュー・編集可能な手動クリック限定のエラーレポート。アカウントも `sudo` も不要。
 
@@ -200,9 +200,9 @@ WireGuard、SOCKS5、SSH、HTTP、Tor、オフライン。切断時は即停止�
 
 ## インストール
 
-**macOS 15+ (Apple Silicon)** と **Linux（`x86_64`・`arm64`、KVM）** の両方に対応しています。
+**macOS 15+ (Apple Silicon)**、**Linux（`x86_64`・`arm64`、KVM）**、**Windows（`x64`・`ARM64`）** に対応しています。
 
-- **[anclav.sh/ja/download からダウンロード](https://anclav.sh/ja/download/)**（macOS `.dmg`、Linux `.AppImage` / `.deb` / CLI tarball。macOS `.app` と Linux `.AppImage` は稼働中 VM を止めない Ed25519 署名付き自動アップデータ内蔵）または **[GitHub Releases](https://github.com/anclav-dev/anclav/releases/latest)** から直接取得:
+- **[anclav.sh/ja/download からダウンロード](https://anclav.sh/ja/download/)**（macOS `.dmg`、Linux `.AppImage` / `.deb` / CLI tarball、Windows `.exe` / `.msi`。稼働中 VM を止めない Ed25519 署名付き自動アップデータ内蔵）または **[GitHub Releases](https://github.com/anclav-dev/anclav/releases/latest)** から直接取得:
 
 ```bash
 # 共通ワンラインインストーラー（macOS・Linux、デスクトップ + CLI、SHA-256 検証付き）
@@ -257,7 +257,7 @@ anclav ssh work
 - [x] **7 つの MCP ツール & `anclav browser` CLI**: `view.sock` 経由のネイティブ RFB/X11 ブラウザ制御（`isTrusted: true`、WebDriver/CDP ゼロ、オプトイン、1 クリック `Stop agent`）
 - [x] **リモート Linux サーバー+ Thin Client**: `x86_64`・`arm64` のあらゆる Linux VPS で KVM microVM（`--mode vm`）または Direct VPS（`--mode direct`、`1 VPS = 1 プロファイル`、ターミナル、エクスプローラー、`.git/hooks` 隔離、ブラウザ、ポート、プロセス、リクエストログ、`anclav mcp`）をローカルイメージ不要で利用可能
 - [x] **v0.3.9 — Computer Tools MCP Bridge & Direct VPS パリティ**: ライブ `computer-tools` MCP（`rmcp v3`）+ `PATH` シム（macOS Seatbelt / Linux bubblewrap サンドボックス内で Xcode/`swift`、Blender、`cargo`、`node`、`python3` を実行するコンパクト UI 承認カード付き）、Direct VPS `x86_64`/`arm64` パリティ + 1 クリックブラウザ導入、刷新 UI と滑らかなライブチャート、デフォルトオフ・厳格オプトインの匿名テレメトリ
-- [ ] **v0.4.0 — Windows デスクトップ & CLI**（次期リリース）
+- [x] **Windows デスクトップ & CLI（`x64`・`ARM64`）**: macOS・Linux と並んでネイティブ Windows インストーラー（`.exe` / `.msi`）および CLI を提供
 - [ ] **ハードウェア機密 VM（AMD SEV-SNP / Intel TDX）**（計画中）
 - [ ] **リモート KVM `127.0.0.1` ポートブリッジ**（ローカルおよび Direct VPS では対応済み）（計画中）
 - [ ] **Linux `.rpm` / AUR パッケージ**（計画中）
@@ -277,4 +277,4 @@ anclav ssh work
 
 ## ライセンス
 
-anclav は [AGPL-3.0-only](../../LICENSE) のオープンソースです。AGPL-3.0 外の要件がある企業向け商用ライセンスは [LICENSE-COMMERCIAL.md](../../LICENSE-COMMERCIAL.md) および [anclav.sh/ja/pricing](https://anclav.sh/ja/pricing/) をご覧ください。
+anclav は [AGPL-3.0-only](../../LICENSE) のオープンソースです。AGPL-3.0 外の要件がある企業向け商用ライセンスは [LICENSE-COMMERCIAL.md](../../LICENSE-COMMERCIAL.md) および [anclav.sh/ja/pricing](https://anclav.sh/ja/enterprise/) をご覧ください。

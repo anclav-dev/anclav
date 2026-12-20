@@ -11,7 +11,7 @@
 
 <p align="center">
   <strong>Приватные Linux microVM для ИИ-агентов.</strong><br />
-  Запускайте кодинг-агентов или изолированный браузер за ~0.5 с на macOS и Linux: fail-closed сеть, свой браузер, ноль доступа к хосту.
+  Запускайте кодинг-агентов или изолированный браузер за ~0.5 с на macOS, Linux и Windows: fail-closed сеть, свой браузер, ноль доступа к хосту.
 </p>
 
 <p align="center">
@@ -42,7 +42,7 @@
 
 Каждый профиль запускает свою microVM на Debian 13 примерно за 0.5 с. Несколько штук спокойно работают рядом на одном устройстве.
 
-- **Старт за \~0.5 с.** У каждого профиля своё ядро Linux на Apple Silicon или Linux KVM.
+- **Старт за \~0.5 с.** У каждого профиля своё ядро Linux на macOS, Linux или Windows.
 - **\~79 MiB на профиль.** Диски copy-on-write и возврат памяти блоками по 16 KiB: пять VM почти не нагружают систему.
 - **Шифрование и откат.** Диски AES-256, снимки и клоны в один клик.
 
@@ -151,7 +151,7 @@ WireGuard, SOCKS5, SSH, HTTP, Tor или офлайн. При обрыве тр�
 - **[Session Transfer v2](https://docs.anclav.sh/ru/device-persona-and-browser/)**: перенос кук и сессий между профилями без привязки к основному браузеру хоста.
 - **[Зашифрованные архивы `.anclav`](https://docs.anclav.sh/ru/cli-reference/)**: потоковый экспорт и восстановление профилей с Argon2id + XChaCha20-Poly1305.
 - **[Проверка изоляции и готовности (`anclav probe`, `anclav ready`)](https://docs.anclav.sh/ru/security-model/)**: `anclav probe` проверяет 27 офлайн-фактов изоляции внутри гостя, `anclav probe <id> --reputation` оценивает IP выхода, страну и репутацию IP через выход профиля, а `anclav ready <id>` выполняет сквозную проверку готовности.
-- **[Автообновление с подписью Ed25519](https://anclav.sh/ru/download/)**: встроенные проверенные обновления для macOS `.app` и Linux `.AppImage` без остановки запущенных ВМ.
+- **[Автообновление с подписью Ed25519](https://anclav.sh/ru/download/)**: встроенные проверенные обновления для macOS, Linux и Windows без остановки запущенных ВМ.
 - **[Двусторонний MCP (`anclav mcp` и `computer-tools`)](https://docs.anclav.sh/ru/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)** и **[Гайд для агентов (`/agent.md`)](https://anclav.sh/agent.md)**: 7 host stdio инструментов (`anclav mcp`, без доступа к секретам, без удаления, opt-in управление браузером с `Stop agent`), живой `computer-tools` MCP Bridge (`rmcp v3`, песочница ОС, правила подтверждения по каждому инструменту) плюс машиночитаемая инструкция установки и проверки за 1 промпт.
 - **[Opt-in телеметрия и без root](https://anclav.sh/ru/privacy-policy/)**: строго opt-in (выключена по умолчанию) с живым JSON-предпросмотром до включения, без IP, PII, кода, путей и ключей, с поддержкой `DO_NOT_TRACK` и `ANCLAV_NO_TELEMETRY`, а также ручными отчётами об ошибках по клику с предпросмотром и редактированием; без аккаунта и `sudo`.
 
@@ -200,9 +200,9 @@ WireGuard, SOCKS5, SSH, HTTP, Tor или офлайн. При обрыве тр�
 
 ## Установка
 
-Доступно для **macOS 15+ (Apple Silicon)** и **Linux (`x86_64` и `arm64` через KVM)**.
+Доступно для **macOS 15+ (Apple Silicon)**, **Linux (`x86_64` и `arm64` через KVM)** и **Windows (`x64` и `ARM64`)**.
 
-- **[Скачать на anclav.sh/ru/download](https://anclav.sh/ru/download/)** (`.dmg` для macOS, `.AppImage` / `.deb` / CLI-архив для Linux; встроенное автообновление с подписью Ed25519 для macOS `.app` и Linux `.AppImage` не останавливает запущенные ВМ) или напрямую в **[GitHub Releases](https://github.com/anclav-dev/anclav/releases/latest)**:
+- **[Скачать на anclav.sh/ru/download](https://anclav.sh/ru/download/)** (`.dmg` для macOS, `.AppImage` / `.deb` / CLI-архив для Linux, `.exe` / `.msi` для Windows; встроенное автообновление с подписью Ed25519 не останавливает запущенные ВМ) или напрямую в **[GitHub Releases](https://github.com/anclav-dev/anclav/releases/latest)**:
 
 ```bash
 # Универсальный установщик в одну строку (macOS и Linux, десктоп + CLI, проверка SHA-256)
@@ -257,7 +257,7 @@ anclav ssh work
 - [x] **7 инструментов MCP и CLI `anclav browser`**: нативный RFB/X11 контроль браузера через `view.sock` (`isTrusted: true`, 0 WebDriver/CDP, opt-in на профиль, `Stop agent` в 1 клик)
 - [x] **Удалённые Linux-серверы + Thin Client**: любой Linux VPS (`x86_64` или `arm64`) в режиме KVM microVM (`--mode vm`) или Direct VPS (`--mode direct`, `1 VPS = 1 профиль`, Терминал, Проводник, карантин `.git/hooks`, Браузер, Порты, Процессы, Журнал запросов и `anclav mcp`) без скачивания локального образа
 - [x] **v0.3.9 — Computer Tools MCP Bridge и паритет Direct VPS**: живой `computer-tools` MCP (`rmcp v3`) + `PATH`-шимы (Xcode/`swift`, Blender, `cargo`, `node`, `python3` в песочнице macOS Seatbelt / Linux bubblewrap с компактной карточкой подтверждения в UI), паритет Direct VPS `x86_64`/`arm64` + установка браузера в 1 клик, обновлённый интерфейс и плавные графики в реальном времени, а также строго opt-in анонимная телеметрия (выключена по умолчанию)
-- [ ] **v0.4.0 — Десктоп-приложение и CLI для Windows** (Следующий релиз)
+- [x] **Windows Desktop и CLI (`x64` и `ARM64`)**: нативные установщики Windows (`.exe` / `.msi`) и CLI наравне с macOS и Linux
 - [ ] **Аппаратные конфиденциальные ВМ (AMD SEV-SNP / Intel TDX)** (Запланировано)
 - [ ] **Проброс портов `127.0.0.1` для удалённых KVM microVM** (уже работает локально и на Direct VPS) (Запланировано)
 - [ ] **Пакеты Linux `.rpm` и AUR** (Запланировано)
@@ -277,4 +277,4 @@ anclav ssh work
 
 ## Лицензия
 
-anclav распространяется под лицензией [AGPL-3.0-only](../../LICENSE). Коммерческая лицензия для компаний доступна в [LICENSE-COMMERCIAL.md](../../LICENSE-COMMERCIAL.md) и на [anclav.sh/ru/pricing](https://anclav.sh/ru/pricing/).
+anclav распространяется под лицензией [AGPL-3.0-only](../../LICENSE). Коммерческая лицензия для компаний доступна в [LICENSE-COMMERCIAL.md](../../LICENSE-COMMERCIAL.md) и на [anclav.sh/ru/pricing](https://anclav.sh/ru/enterprise/).

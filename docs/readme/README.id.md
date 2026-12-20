@@ -11,7 +11,7 @@
 
 <p align="center">
   <strong>MicroVM Linux privat untuk agen AI.</strong><br />
-  Jalankan agen coding atau browser terisolasi dalam ~0,5 dtk di macOS &amp; Linux: jaringan fail-closed, browser sendiri, nol akses ke host.
+  Jalankan agen coding atau browser terisolasi dalam ~0,5 dtk di macOS, Linux &amp; Windows: jaringan fail-closed, browser sendiri, nol akses ke host.
 </p>
 
 <p align="center">
@@ -42,7 +42,7 @@
 
 Setiap profil menjalankan microVM Debian 13 miliknya sendiri dalam \~0.5 s. Jalankan beberapa profil secara berdampingan pada satu perangkat.
 
-- **Cold boot \~0.5 s.** Kernel Linux terpisah per profil pada Apple Silicon atau Linux KVM.
+- **Cold boot \~0.5 s.** Kernel Linux terpisah per profil pada macOS, Linux, atau Windows.
 - **\~79 MiB per profil.** Disk copy-on-write dan reklamasi RAM langsung 16 KiB menjaga lima VM tetap ringan.
 - **Terenkripsi dan dapat dipulihkan.** Disk AES-256, snapshot, dan kloning hanya dalam satu klik.
 
@@ -151,7 +151,7 @@ Kontainer berbagi satu kernel Linux, kembali ke jaringan host, dan melakukan bin
 - **[Session Transfer v2](https://docs.anclav.sh/device-persona-and-browser/)**: pindahkan sesi browser dan cookie secara bersih antarprofil tanpa menyentuh profil browser di host.
 - **[Bundel `.anclav` Terenkripsi](https://docs.anclav.sh/cli-reference/)**: ekspor dan pulihkan profil lengkap sebagai arsip streaming Argon2id + XChaCha20-Poly1305.
 - **[Pemeriksaan Isolasi & Kesiapan (`anclav probe`, `anclav ready`)](https://docs.anclav.sh/security-model/)**: `anclav probe` memeriksa 27 fakta isolasi luring di dalam guest, `anclav probe <id> --reputation` memeriksa IP exit, negara, dan reputasi IP melalui exit profil, sementara `anclav ready <id>` menjalankan pemeriksaan kesiapan menyeluruh.
-- **[Pembaruan Otomatis Bertanda Tangan Ed25519](https://anclav.sh/download/)**: pembaruan terverifikasi bawaan untuk macOS `.app` dan Linux `.AppImage` sambil menjaga VM yang aktif tetap berjalan.
+- **[Pembaruan Otomatis Bertanda Tangan Ed25519](https://anclav.sh/download/)**: pembaruan terverifikasi bawaan untuk macOS, Linux, dan Windows sambil menjaga VM yang aktif tetap berjalan.
 - **[MCP Dua Arah (`anclav mcp` & `computer-tools` MCP Bridge)](https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)** & **[Panduan Penyiapan Agen (`/agent.md`)](https://anclav.sh/agent.md)**: 7 alat stdio host (tanpa akses rahasia, tanpa perintah hapus, kontrol browser opt-in dengan tombol `Stop agent`), `computer-tools` MCP Bridge (`rmcp v3`) untuk menjalankan alat host yang diizinkan di sandbox OS (`seatbelt`/`bubblewrap`) dengan kartu persetujuan ringkas, ditambah panduan instalasi dan verifikasi 1-prompt yang dapat dibaca mesin.
 - **[Telemetri Opt-in & Tanpa Root](https://anclav.sh/privacy-policy/)**: telemetri anonim yang sepenuhnya opt-in (nonaktif secara default) dengan pratinjau JSON langsung sebelum diaktifkan, nol IP/PII/kode/path/kunci, menghormati `DO_NOT_TRACK` dan `ANCLAV_NO_TELEMETRY`, serta laporan kesalahan manual hanya dengan klik disertai pratinjau dan penyuntingan; tanpa akun dan tanpa `sudo`.
 
@@ -200,9 +200,9 @@ Kontainer berbagi satu kernel Linux, kembali ke jaringan host, dan melakukan bin
 
 ## Instalasi
 
-Tersedia untuk **macOS 15+ (Apple Silicon)** dan **Linux (`x86_64` & `arm64` melalui KVM)**.
+Tersedia untuk **macOS 15+ (Apple Silicon)**, **Linux (`x86_64` & `arm64` melalui KVM)**, dan **Windows (`x64` & `ARM64`)**.
 
-- **[Unduh dari anclav.sh/download](https://anclav.sh/download/)** (`.dmg` untuk macOS, `.AppImage` / `.deb` / tarball CLI untuk Linux; pembaruan otomatis bertanda tangan Ed25519 bawaan untuk macOS `.app` dan Linux `.AppImage` menjaga VM yang berjalan tetap aktif) atau ambil aset langsung dari **[GitHub Releases](https://github.com/anclav-dev/anclav/releases/latest)**:
+- **[Unduh dari anclav.sh/download](https://anclav.sh/download/)** (`.dmg` untuk macOS, `.AppImage` / `.deb` / tarball CLI untuk Linux, `.exe` / `.msi` untuk Windows; pembaruan otomatis bertanda tangan Ed25519 bawaan menjaga VM yang berjalan tetap aktif) atau ambil aset langsung dari **[GitHub Releases](https://github.com/anclav-dev/anclav/releases/latest)**:
 
 ```bash
 # Pemasang satu baris universal (macOS & Linux, aplikasi Desktop + CLI, memverifikasi SHA-256)
@@ -261,7 +261,7 @@ Menyediakan 7 alat host (`profiles`, `network`, `modules`, `browser`, `folders`,
 - [x] **7 alat MCP & `anclav browser` CLI**: Kontrol browser RFB/X11 asli melalui `view.sock` (`isTrusted: true`, nol WebDriver/CDP, opt-in per profil, `Stop agent` 1-klik)
 - [x] **Server Linux Jarak Jauh + Thin Client**: Linux VPS `x86_64` atau `arm64` mana saja melalui microVM KVM (`--mode vm`) atau Direct VPS (`--mode direct`, `1 VPS = 1 profil`, Terminal, Explorer, karantina `.git/hooks`, Browser, Port, Proses, Jurnal Permintaan, dan `anclav mcp`) tanpa mengunduh image VM lokal
 - [x] **`v0.3.9` — `computer-tools` MCP Bridge, paritas Direct VPS & UI baru**: `computer-tools` MCP Bridge (`rmcp v3` + shim `PATH` di sandbox OS dengan persetujuan UI ringkas), paritas Direct VPS `x86_64`/`arm64` + instalasi browser 1-klik, UI baru dengan grafik mulus, dan telemetri anonim yang sepenuhnya opt-in (nonaktif secara default)
-- [ ] **`v0.4.0` — Windows desktop & CLI** (Rilis berikutnya)
+- [x] **Windows Desktop & CLI (`x64` & `ARM64`)**: Pemasang Windows asli (`.exe` / `.msi`) dan CLI berdampingan dengan macOS & Linux
 - [ ] **VM rahasia berbasis perangkat keras (AMD SEV-SNP / Intel TDX)** (Direncanakan)
 - [ ] **Bridge port `127.0.0.1` KVM jarak jauh** (sudah berfungsi secara lokal dan di Direct VPS) (Direncanakan)
 - [ ] **Paket Linux `.rpm` / AUR** (Direncanakan)
@@ -281,4 +281,4 @@ Menyediakan 7 alat host (`profiles`, `network`, `modules`, `browser`, `folders`,
 
 ## Lisensi
 
-anclav bersifat sumber terbuka di bawah lisensi [AGPL-3.0-only](../../LICENSE). Lisensi komersial bagi organisasi dengan kebutuhan di luar AGPL-3.0 tersedia di [LICENSE-COMMERCIAL.md](../../LICENSE-COMMERCIAL.md) dan di [anclav.sh/pricing](https://anclav.sh/pricing/).
+anclav bersifat sumber terbuka di bawah lisensi [AGPL-3.0-only](../../LICENSE). Lisensi komersial bagi organisasi dengan kebutuhan di luar AGPL-3.0 tersedia di [LICENSE-COMMERCIAL.md](../../LICENSE-COMMERCIAL.md) dan di [anclav.sh/pricing](https://anclav.sh/enterprise/).

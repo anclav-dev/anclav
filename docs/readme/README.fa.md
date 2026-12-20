@@ -11,7 +11,7 @@
 
 <p align="center">
   <strong>ماشین‌های مجازی سبک و خصوصی Linux برای عامل‌های هوش مصنوعی.</strong><br />
-  عامل‌های برنامه‌نویسی یا مرورگر ایزوله را در ~0.5 ثانیه روی macOS و Linux اجرا کنید: شبکه fail-closed، مرورگر اختصاصی و صفر دسترسی به میزبان.
+  عامل‌های برنامه‌نویسی یا مرورگر ایزوله را در ~0.5 ثانیه روی macOS، Linux و Windows اجرا کنید: شبکه fail-closed، مرورگر اختصاصی و صفر دسترسی به میزبان.
 </p>
 
 <p align="center">
@@ -42,7 +42,7 @@
 
 هر پروفایل ظرف \~0.5 ثانیه microVM اختصاصی Debian 13 خود را بوت می‌کند. چندین محیط را هم‌زمان روی یک دستگاه اجرا کنید.
 
-- **بوت سرد \~0.5 ثانیه‌ای.** هسته Linux جداگانه برای هر پروفایل روی Apple Silicon یا Linux KVM.
+- **بوت سرد \~0.5 ثانیه‌ای.** هسته Linux جداگانه برای هر پروفایل روی macOS، Linux یا Windows.
 - **حدود \~79 MiB به ازای هر پروفایل.** دیسک‌های Copy-on-write و بازپس‌گیری زنده حافظه 16 KiB پنج VM را سبک نگه می‌دارد.
 - **رمزنگاری‌شده و قابل بازیابی.** دیسک‌های AES-256، اسنپ‌شات و کلون با یک کلیک.
 
@@ -151,7 +151,7 @@ WireGuard، SOCKS5، SSH، HTTP، Tor یا حالت آفلاین. در صورت 
 - **[Session Transfer v2](https://docs.anclav.sh/device-persona-and-browser/)**: انتقال تمیز نشست‌های مرورگر و کوکی‌ها میان پروفایل‌ها بدون دست زدن به پروفایل‌های مرورگر میزبان.
 - **[بسته‌های رمزنگاری‌شده `.anclav`](https://docs.anclav.sh/cli-reference/)**: خروجی گرفتن و بازیابی کامل پروفایل‌ها به‌صورت آرشیوهای جریانی Argon2id + XChaCha20-Poly1305.
 - **[بررسی ایزوله‌سازی و آمادگی (`anclav probe`, `anclav ready`)](https://docs.anclav.sh/security-model/)**: دستور `anclav probe` تعداد ۲۷ مورد ایزوله‌سازی آفلاین درون مهمان را بررسی می‌کند، `anclav probe <id> --reputation` آدرس IP خروجی، کشور و اعتبار IP را از طریق خروجی پروفایل بررسی می‌کند و `anclav ready <id>` آزمون آمادگی سرتاسری اجرا می‌کند.
-- **[به‌روزرسانی خودکار با امضای Ed25519](https://anclav.sh/download/)**: به‌روزرسانی‌های تاییدشده داخلی برای `.app` در macOS و `.AppImage` در Linux در حالی که VMهای در حال اجرا به کار خود ادامه می‌دهند.
+- **[به‌روزرسانی خودکار با امضای Ed25519](https://anclav.sh/download/)**: به‌روزرسانی‌های تاییدشده داخلی برای macOS، Linux و Windows در حالی که VMهای در حال اجرا به کار خود ادامه می‌دهند.
 - **[MCP دوطرفه (`anclav mcp` و `computer-tools` MCP Bridge)](https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)** و **[راهنمای راه‌اندازی عامل (`/agent.md`)](https://anclav.sh/agent.md)**: ۷ ابزار stdio روی میزبان (بدون دسترسی به اسرار، بدون ابزار حذف، کنترل اختیاری مرورگر با `Stop agent`)، پل `computer-tools` MCP (`rmcp v3`) برای اجرای ابزارهای مجاز میزبان در سندباکس سیستم‌عامل (`seatbelt`/`bubblewrap`) با کارت تایید فشرده، به همراه راهنمای نصب و تایید تک‌پرامپتی قابل خواندن توسط ماشین.
 - **[تله‌متری اختیاری و بدون نیاز به root](https://anclav.sh/privacy-policy/)**: تله‌متری ناشناس کاملاً اختیاری (به‌صورت پیش‌فرض خاموش) با پیش‌نمایش زنده JSON پیش از فعال‌سازی، بدون جمع‌آوری IP، اطلاعات هویتی، کد، مسیرها یا کلیدها، احترام به `DO_NOT_TRACK` و `ANCLAV_NO_TELEMETRY` و گزارش‌های خطای صرفاً دستی با پیش‌نمایش و ویرایش؛ بدون نیاز به حساب کاربری یا `sudo`.
 
@@ -200,9 +200,9 @@ WireGuard، SOCKS5، SSH، HTTP، Tor یا حالت آفلاین. در صورت 
 
 ## نصب
 
-موجود برای **macOS 15+ (Apple Silicon)** و **Linux (`x86_64` و `arm64` از طریق KVM)**.
+موجود برای **macOS 15+ (Apple Silicon)**، **Linux (`x86_64` و `arm64` از طریق KVM)** و **Windows (`x64` و `ARM64`)**.
 
-- **[دانلود از anclav.sh/download](https://anclav.sh/download/)** (فایل `.dmg` برای macOS، بسته‌های `.AppImage` / `.deb` / آرشیو CLI برای Linux؛ به‌روزرسانی خودکار داخلی با امضای Ed25519 برای `.app` در macOS و `.AppImage` در Linux بدون متوقف کردن VMهای در حال اجرا) یا دریافت مستقیم فایل‌ها از **[GitHub Releases](https://github.com/anclav-dev/anclav/releases/latest)**:
+- **[دانلود از anclav.sh/download](https://anclav.sh/download/)** (فایل `.dmg` برای macOS، بسته‌های `.AppImage` / `.deb` / آرشیو CLI برای Linux، فایل `.exe` / `.msi` برای Windows؛ به‌روزرسانی خودکار داخلی با امضای Ed25519 بدون متوقف کردن VMهای در حال اجرا) یا دریافت مستقیم فایل‌ها از **[GitHub Releases](https://github.com/anclav-dev/anclav/releases/latest)**:
 
 ```bash
 # نصب‌کننده یک‌خطی همه‌منظوره (macOS و Linux، اپلیکیشن دسکتاپ + CLI، همراه با بررسی SHA-256)
@@ -261,7 +261,7 @@ anclav ssh work
 - [x] **۷ ابزار MCP و CLI `anclav browser`**: کنترل بومی مرورگر از طریق RFB/X11 روی `view.sock` (`isTrusted: true`، صفر WebDriver/CDP، فعال‌سازی اختیاری برای هر پروفایل، دکمه یک‌کلیکی `Stop agent`)
 - [x] **سرورهای راه دور Linux + کلاینت سبک**: هر Linux VPS با معماری `x86_64` یا `arm64` از طریق microVMهای KVM (`--mode vm`) یا Direct VPS (`--mode direct`، `1 VPS = 1 پروفایل`، ترمینال، کاوشگر، قرنطینه `.git/hooks`، مرورگر، پورت‌ها، پردازش‌ها، گزارش درخواست‌ها و `anclav mcp`) بدون دانلود ایمیج محلی VM
 - [x] **`v0.3.9` — پل `computer-tools` MCP، برابری Direct VPS و رابط کاربری تازه**: پل `computer-tools` MCP (`rmcp v3` + شیم‌های `PATH` در سندباکس سیستم‌عامل با کارت تایید فشرده)، برابری Direct VPS در `x86_64`/`arm64` + نصب مرورگر با یک کلیک، رابط کاربری بازطراحی‌شده با نمودارهای روان و تله‌متری ناشناس کاملاً اختیاری (به‌صورت پیش‌فرض خاموش)
-- [ ] **`v0.4.0` — دسکتاپ و CLI ویندوز** (نسخه بعدی)
+- [x] **دسکتاپ و CLI ویندوز (`x64` و `ARM64`)**: نصب‌کننده‌های بومی ویندوز (`.exe` / `.msi`) و CLI در کنار macOS و Linux
 - [ ] **ماشین‌های مجازی محرمانه سخت‌افزاری (AMD SEV-SNP / Intel TDX)** (برنامه‌ریزی‌شده)
 - [ ] **پل پورت `127.0.0.1` برای KVM راه دور** (در حال حاضر به‌صورت محلی و روی Direct VPS کار می‌کند) (برنامه‌ریزی‌شده)
 - [ ] **بسته‌های `.rpm` / AUR برای Linux** (برنامه‌ریزی‌شده)
@@ -281,4 +281,4 @@ anclav ssh work
 
 ## مجوز
 
-anclav تحت مجوز [AGPL-3.0-only](../../LICENSE) متن‌باز است. مجوز تجاری برای سازمان‌هایی که نیازمندی‌های خارج از AGPL-3.0 دارند در [LICENSE-COMMERCIAL.md](../../LICENSE-COMMERCIAL.md) و [anclav.sh/pricing](https://anclav.sh/pricing/) در دسترس است.
+anclav تحت مجوز [AGPL-3.0-only](../../LICENSE) متن‌باز است. مجوز تجاری برای سازمان‌هایی که نیازمندی‌های خارج از AGPL-3.0 دارند در [LICENSE-COMMERCIAL.md](../../LICENSE-COMMERCIAL.md) و [anclav.sh/pricing](https://anclav.sh/enterprise/) در دسترس است.

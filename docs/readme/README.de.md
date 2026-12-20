@@ -11,7 +11,7 @@
 
 <p align="center">
   <strong>Private Linux-microVMs für KI-Agenten.</strong><br />
-  Starte Coding-Agenten oder einen isolierten Browser in ~0,5 s auf macOS &amp; Linux: Fail-closed-Netzwerk, eigener Browser, kein Host-Zugriff.
+  Starte Coding-Agenten oder einen isolierten Browser in ~0,5 s auf macOS, Linux &amp; Windows: Fail-closed-Netzwerk, eigener Browser, kein Host-Zugriff.
 </p>
 
 <p align="center">
@@ -42,7 +42,7 @@
 
 Jedes Profil startet seine eigene Debian-13-MicroVM in \~0,5 s. Betreibe mehrere parallel auf einem Gerät.
 
-- **\~0,5 s Kaltstart.** Eigener Linux-Kernel pro Profil auf Apple Silicon oder Linux KVM.
+- **\~0,5 s Kaltstart.** Eigener Linux-Kernel pro Profil auf macOS, Linux oder Windows.
 - **\~79 MiB pro Profil.** Copy-on-Write-Disks und 16-KiB-Live-RAM-Rückgewinnung halten fünf VMs schlank.
 - **Verschlüsselt und wiederherstellbar.** AES-256-Disks, Snapshots und Klone mit einem Klick.
 
@@ -151,7 +151,7 @@ Container teilen sich einen Linux-Kernel, fallen auf das Host-Netzwerk zurück u
 - **[Session Transfer v2](https://docs.anclav.sh/device-persona-and-browser/)**: Übertrage Browser-Sitzungen und Cookies sauber zwischen Profilen, ohne Browser-Profile auf dem Host anzutasten.
 - **[Verschlüsselte `.anclav`-Bundles](https://docs.anclav.sh/cli-reference/)**: Exportiere und stelle vollständige Profile als gestreamte Argon2id + XChaCha20-Poly1305-Archive wieder her.
 - **[Isolations-Probe & Einsatzbereitschaft (`anclav probe`, `anclav ready`)](https://docs.anclav.sh/security-model/)**: `anclav probe` prüft 27 Offline-Isolationsfakten im Gastsystem, `anclav probe <id> --reputation` überprüft Exit-IP, Land und IP-Reputation über den Exit des Profils, und `anclav ready <id>` führt einen End-to-End-Bereitschaftstest aus.
-- **[Ed25519-signierter Auto-Updater](https://anclav.sh/download/)**: Integrierte verifizierte Updates für macOS `.app` und Linux `.AppImage`, während laufende VMs weiterlaufen.
+- **[Ed25519-signierter Auto-Updater](https://anclav.sh/download/)**: Integrierte verifizierte Updates für macOS, Linux und Windows, während laufende VMs weiterlaufen.
 - **[Bidirektionales MCP (`anclav mcp` & `computer-tools`)](https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)** & **[Agent-Setup-Leitfaden (`/agent.md`)](https://anclav.sh/agent.md)**: 7 Host-stdio-Tools (`anclav mcp`, kein Zugriff auf Secrets, keine Lösch-Tools, Opt-in-Browsersteuerung mit `Stop agent`), Live-`computer-tools` MCP Bridge (`rmcp v3`, OS-Sandbox, Freigaberegeln pro Tool) plus ein maschinenlesbares 1-Prompt-Playbook für Installation und Verifizierung.
 - **[Opt-in-Telemetrie & kein Root](https://anclav.sh/privacy-policy/)**: strikt Opt-in (standardmäßig aus) mit Live-JSON-Vorschau vor der Aktivierung, null IP/PII/Code/Pfade/Keys, respektiert `DO_NOT_TRACK` und `ANCLAV_NO_TELEMETRY`, sowie manuelle Fehlerberichte nur per Klick mit Vorschau und Bearbeitung; kein Konto und kein `sudo` erforderlich.
 
@@ -200,9 +200,9 @@ Container teilen sich einen Linux-Kernel, fallen auf das Host-Netzwerk zurück u
 
 ## Installation
 
-Verfügbar für **macOS 15+ (Apple Silicon)** und **Linux (`x86_64` & `arm64` via KVM)**.
+Verfügbar für **macOS 15+ (Apple Silicon)**, **Linux (`x86_64` & `arm64` via KVM)** und **Windows (`x64` & `ARM64`)**.
 
-- **[Von anclav.sh/download herunterladen](https://anclav.sh/download/)** (`.dmg` für macOS, `.AppImage` / `.deb` / CLI-Tarball für Linux; integrierter Ed25519-signierter Auto-Updater für macOS `.app` und Linux `.AppImage` lässt laufende VMs aktiv) oder direkt über **[GitHub Releases](https://github.com/anclav-dev/anclav/releases/latest)** beziehen:
+- **[Von anclav.sh/download herunterladen](https://anclav.sh/download/)** (`.dmg` für macOS, `.AppImage` / `.deb` / CLI-Tarball für Linux, `.exe` / `.msi` für Windows; integrierter Ed25519-signierter Auto-Updater lässt laufende VMs aktiv) oder direkt über **[GitHub Releases](https://github.com/anclav-dev/anclav/releases/latest)** beziehen:
 
 ```bash
 # Universeller Einzeiler-Installer (macOS & Linux, Desktop-App + CLI, prüft SHA-256)
@@ -257,7 +257,7 @@ Stellt 7 Host-Tools (`profiles`, `network`, `modules`, `browser`, `folders`, `se
 - [x] **7 MCP-Tools & `anclav browser` CLI**: Native RFB/X11-Browsersteuerung über `view.sock` (`isTrusted: true`, kein WebDriver/CDP, Opt-in pro Profil, 1-Klick `Stop agent`)
 - [x] **Remote-Linux-Server + Thin Client**: Jeder `x86_64`- oder `arm64`-Linux-VPS über KVM-MicroVMs (`--mode vm`) oder Direct VPS (`--mode direct`, `1 VPS = 1 Profil`, Terminal, Explorer, `.git/hooks`-Quarantäne, Browser, Ports, Prozesse, Request-Journal und `anclav mcp`) ohne Download eines lokalen VM-Images
 - [x] **v0.3.9 — Computer Tools MCP Bridge & Direct-VPS-Parität**: Live-`computer-tools` MCP (`rmcp v3`) + `PATH`-Shims (Xcode/`swift`, Blender, `cargo`, `node`, `python3` in macOS-Seatbelt- / Linux-bubblewrap-Sandbox mit kompakter UI-Freigabekarte), Direct-VPS-Parität für `x86_64`/`arm64` + 1-Klick-Browser-Installation, neu gestaltete UI & flüssige Live-Diagramme sowie strikte Opt-in-Telemetrie (standardmäßig aus)
-- [ ] **v0.4.0 — Windows Desktop & CLI** (Nächstes Release)
+- [x] **Windows Desktop & CLI (`x64` & `ARM64`)**: Native Windows-Installer (`.exe` / `.msi`) und CLI neben macOS & Linux
 - [ ] **Hardware-Confidential-VMs (AMD SEV-SNP / Intel TDX)** (Geplant)
 - [ ] **Remote-KVM-Port-Bridge für `127.0.0.1`** (funktioniert bereits lokal und auf Direct VPS) (Geplant)
 - [ ] **Linux `.rpm`- / AUR-Pakete** (Geplant)
@@ -277,4 +277,4 @@ Stellt 7 Host-Tools (`profiles`, `network`, `modules`, `browser`, `folders`, `se
 
 ## Lizenz
 
-anclav ist Open Source unter [AGPL-3.0-only](../../LICENSE). Eine kommerzielle Lizenzierung für Organisationen mit Anforderungen außerhalb der AGPL-3.0 ist in [LICENSE-COMMERCIAL.md](../../LICENSE-COMMERCIAL.md) und unter [anclav.sh/pricing](https://anclav.sh/pricing/) verfügbar.
+anclav ist Open Source unter [AGPL-3.0-only](../../LICENSE). Eine kommerzielle Lizenzierung für Organisationen mit Anforderungen außerhalb der AGPL-3.0 ist in [LICENSE-COMMERCIAL.md](../../LICENSE-COMMERCIAL.md) und unter [anclav.sh/pricing](https://anclav.sh/enterprise/) verfügbar.

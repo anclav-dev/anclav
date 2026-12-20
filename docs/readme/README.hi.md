@@ -11,7 +11,7 @@
 
 <p align="center">
   <strong>AI एजेंट्स के लिए प्राइवेट Linux microVMs।</strong><br />
-  macOS और Linux पर ~0.5 सेकंड में कोडिंग एजेंट या आइसोलेटेड ब्राउज़र चलाएँ: fail-closed नेटवर्क, अलग ब्राउज़र, होस्ट तक शून्य पहुँच।
+  macOS, Linux और Windows पर ~0.5 सेकंड में कोडिंग एजेंट या आइसोलेटेड ब्राउज़र चलाएँ: fail-closed नेटवर्क, अलग ब्राउज़र, होस्ट तक शून्य पहुँच।
 </p>
 
 <p align="center">
@@ -42,7 +42,7 @@
 
 हर प्रोफ़ाइल \~0.5 सेकंड में अपना Debian 13 microVM बूट करती है। एक ही डिवाइस पर कई प्रोफ़ाइल साथ-साथ चलाएँ।
 
-- **\~0.5 सेकंड कोल्ड बूट।** Apple Silicon या Linux KVM पर हर प्रोफ़ाइल के लिए अलग Linux कर्नेल।
+- **\~0.5 सेकंड कोल्ड बूट।** macOS, Linux, या Windows पर हर प्रोफ़ाइल के लिए अलग Linux कर्नेल।
 - **प्रति प्रोफ़ाइल \~79 MiB।** Copy-on-write डिस्क और 16 KiB लाइव RAM रिक्लेम पाँच VM को हल्का रखते हैं।
 - **एन्क्रिप्टेड और रीस्टोर योग्य।** एक क्लिक में AES-256 डिस्क, स्नैपशॉट और क्लोन।
 
@@ -151,7 +151,7 @@ WireGuard, SOCKS5, SSH, HTTP, Tor, या ऑफ़लाइन। कनेक�
 - **[Session Transfer v2](https://docs.anclav.sh/device-persona-and-browser/)**: होस्ट ब्राउज़र प्रोफ़ाइल को छुए बिना प्रोफ़ाइल के बीच ब्राउज़र सेशन और कुकीज़ को स्वच्छ रूप से स्थानांतरित करें।
 - **[एन्क्रिप्टेड `.anclav` बंडल](https://docs.anclav.sh/cli-reference/)**: पूर्ण प्रोफ़ाइल को स्ट्रीमिंग Argon2id + XChaCha20-Poly1305 आर्काइव के रूप में एक्सपोर्ट और रीस्टोर करें।
 - **[आइसोलेशन प्रोब और रेडीनेस (`anclav probe`, `anclav ready`)](https://docs.anclav.sh/security-model/)**: `anclav probe` गेस्ट के भीतर 27 ऑफ़लाइन आइसोलेशन तथ्यों की जाँच करता है, `anclav probe <id> --reputation` प्रोफ़ाइल के एग्ज़िट के माध्यम से एग्ज़िट IP, देश और IP प्रतिष्ठा जाँचता है, और `anclav ready <id>` एंड-टू-एंड रेडीनेस जाँच चलाता है।
-- **[Ed25519-हस्ताक्षरित ऑटो-अपडेटर](https://anclav.sh/download/)**: macOS `.app` और Linux `.AppImage` के लिए बिल्ट-इन सत्यापित अपडेट, जबकि चल रहे VM निरंतर चलते रहते हैं।
+- **[Ed25519-हस्ताक्षरित ऑटो-अपडेटर](https://anclav.sh/download/)**: macOS, Linux और Windows के लिए बिल्ट-इन सत्यापित अपडेट, जबकि चल रहे VM निरंतर चलते रहते हैं।
 - **[दो-तरफ़ा MCP (`anclav mcp` और `computer-tools` MCP Bridge)](https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)** और **[एजेंट सेटअप गाइड (`/agent.md`)](https://anclav.sh/agent.md)**: 7 होस्ट stdio टूल (कोई सीक्रेट पहुँच नहीं, कोई डिलीट टूल नहीं, `Stop agent` के साथ ऑप्ट-इन ब्राउज़र नियंत्रण), कॉम्पैक्ट UI स्वीकृति के साथ होस्ट OS सैंडबॉक्स (`seatbelt`/`bubblewrap`) में अनुमति-सूची वाले होस्ट टूल चलाने वाला `computer-tools` MCP Bridge (`rmcp v3`), तथा मशीन द्वारा पठनीय 1-प्रॉम्प्ट इंस्टॉल और सत्यापन प्लेबुक।
 - **[ऑप्ट-इन टेलीमेट्री और शून्य रूट](https://anclav.sh/privacy-policy/)**: पूर्णतः ऑप्ट-इन गुमनाम टेलीमेट्री (डिफ़ॉल्ट रूप से बंद), चालू करने से पहले लाइव JSON प्रीव्यू, शून्य IP/PII/कोड/पाथ/कुंजियाँ, `DO_NOT_TRACK` और `ANCLAV_NO_TELEMETRY` का सम्मान, तथा प्रीव्यू और संपादन के साथ केवल मैनुअल क्लिक से भेजी जाने वाली एरर रिपोर्ट; किसी खाते या `sudo` की आवश्यकता नहीं।
 
@@ -200,9 +200,9 @@ WireGuard, SOCKS5, SSH, HTTP, Tor, या ऑफ़लाइन। कनेक�
 
 ## इंस्टॉल करें
 
-**macOS 15+ (Apple Silicon)** और **Linux (KVM के ज़रिए `x86_64` और `arm64`)** के लिए उपलब्ध है।
+**macOS 15+ (Apple Silicon)**, **Linux (KVM के ज़रिए `x86_64` और `arm64`)**, और **Windows (`x64` और `ARM64`)** के लिए उपलब्ध है।
 
-- **[anclav.sh/download से डाउनलोड करें](https://anclav.sh/download/)** (macOS के लिए `.dmg`, Linux के लिए `.AppImage` / `.deb` / CLI tarball; macOS `.app` और Linux `.AppImage` के लिए बिल्ट-इन Ed25519-हस्ताक्षरित ऑटो-अपडेटर चल रहे VM को चालू रखता है) या सीधे **[GitHub Releases](https://github.com/anclav-dev/anclav/releases/latest)** से एसेट प्राप्त करें:
+- **[anclav.sh/download से डाउनलोड करें](https://anclav.sh/download/)** (macOS के लिए `.dmg`, Linux के लिए `.AppImage` / `.deb` / CLI tarball, Windows के लिए `.exe` / `.msi`; बिल्ट-इन Ed25519-हस्ताक्षरित ऑटो-अपडेटर चल रहे VM को चालू रखता है) या सीधे **[GitHub Releases](https://github.com/anclav-dev/anclav/releases/latest)** से एसेट प्राप्त करें:
 
 ```bash
 # यूनिवर्सल वन-लाइन इंस्टॉलर (macOS और Linux, डेस्कटॉप ऐप + CLI, SHA-256 सत्यापित करता है)
@@ -261,7 +261,7 @@ anclav ssh work
 - [x] **7 MCP टूल और `anclav browser` CLI**: `view.sock` पर नेटिव RFB/X11 ब्राउज़र नियंत्रण (`isTrusted: true`, शून्य WebDriver/CDP, प्रति-प्रोफ़ाइल ऑप्ट-इन, 1-क्लिक `Stop agent`)
 - [x] **रिमोट Linux सर्वर + थिन क्लाइंट**: स्थानीय VM इमेज डाउनलोड किए बिना KVM microVM (`--mode vm`) या Direct VPS (`--mode direct`, `1 VPS = 1 प्रोफ़ाइल`, टर्मिनल, एक्सप्लोरर, `.git/hooks` क्वारंटाइन, ब्राउज़र, पोर्ट्स, प्रोसेस, रिक्वेस्ट जर्नल और `anclav mcp`) के माध्यम से कोई भी `x86_64` या `arm64` Linux VPS
 - [x] **`v0.3.9` — `computer-tools` MCP Bridge, Direct VPS समतुल्यता और नया UI**: `computer-tools` MCP Bridge (कॉम्पैक्ट UI स्वीकृति के साथ OS सैंडबॉक्स में `rmcp v3` + `PATH` शिम), Direct VPS `x86_64`/`arm64` समतुल्यता + 1-क्लिक ब्राउज़र इंस्टॉल, पुनर्डिज़ाइन किया गया UI व स्मूद चार्ट, और पूर्णतः ऑप्ट-इन गुमनाम टेलीमेट्री (डिफ़ॉल्ट रूप से बंद)
-- [ ] **`v0.4.0` — Windows डेस्कटॉप और CLI** (अगला रिलीज़)
+- [x] **Windows डेस्कटॉप और CLI (`x64` और `ARM64`)**: macOS और Linux के साथ नेटिव Windows इंस्टॉलर (`.exe` / `.msi`) और CLI
 - [ ] **हार्डवेयर गोपनीय VM (AMD SEV-SNP / Intel TDX)** (योजनाबद्ध)
 - [ ] **रिमोट KVM `127.0.0.1` पोर्ट ब्रिज** (स्थानीय रूप से और Direct VPS पर पहले से काम करता है) (योजनाबद्ध)
 - [ ] **Linux `.rpm` / AUR पैकेज** (योजनाबद्ध)
@@ -281,4 +281,4 @@ anclav ssh work
 
 ## लाइसेंस
 
-anclav [AGPL-3.0-only](../../LICENSE) के अंतर्गत ओपन सोर्स है। AGPL-3.0 के बाहर की आवश्यकताओं वाले संगठनों के लिए वाणिज्यिक लाइसेंसिंग [LICENSE-COMMERCIAL.md](../../LICENSE-COMMERCIAL.md) और [anclav.sh/pricing](https://anclav.sh/pricing/) पर उपलब्ध है।
+anclav [AGPL-3.0-only](../../LICENSE) के अंतर्गत ओपन सोर्स है। AGPL-3.0 के बाहर की आवश्यकताओं वाले संगठनों के लिए वाणिज्यिक लाइसेंसिंग [LICENSE-COMMERCIAL.md](../../LICENSE-COMMERCIAL.md) और [anclav.sh/pricing](https://anclav.sh/enterprise/) पर उपलब्ध है।

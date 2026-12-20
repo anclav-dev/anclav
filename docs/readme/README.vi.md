@@ -11,7 +11,7 @@
 
 <p align="center">
   <strong>MicroVM Linux riêng tư cho tác tử AI.</strong><br />
-  Chạy tác tử lập trình hoặc trình duyệt cô lập trong ~0,5 giây trên macOS &amp; Linux: mạng fail-closed, trình duyệt riêng, không truy cập máy chủ.
+  Chạy tác tử lập trình hoặc trình duyệt cô lập trong ~0,5 giây trên macOS, Linux &amp; Windows: mạng fail-closed, trình duyệt riêng, không truy cập máy chủ.
 </p>
 
 <p align="center">
@@ -42,7 +42,7 @@
 
 Mỗi hồ sơ khởi động một microVM Debian 13 riêng trong \~0.5 s. Chạy song song nhiều môi trường ngay trên một thiết bị.
 
-- **Khởi động nguội \~0.5 s.** Nhân Linux tách biệt cho từng hồ sơ trên Apple Silicon hoặc Linux KVM.
+- **Khởi động nguội \~0.5 s.** Nhân Linux tách biệt cho từng hồ sơ trên macOS, Linux hoặc Windows.
 - **\~79 MiB mỗi hồ sơ.** Ổ đĩa copy-on-write và cơ chế thu hồi RAM trực tiếp 16 KiB giúp chạy năm VM cùng lúc vẫn nhẹ nhàng.
 - **Mã hóa và khôi phục nhanh.** Ổ đĩa mã hóa AES-256, tạo snapshot và nhân bản chỉ với một cú nhấp chuột.
 
@@ -151,7 +151,7 @@ Container dùng chung một nhân Linux, có thể quay về mạng máy host v�
 - **[Session Transfer v2](https://docs.anclav.sh/device-persona-and-browser/)**: di chuyển phiên duyệt web và cookie gọn gàng giữa các hồ sơ mà không đụng tới hồ sơ trình duyệt trên máy host.
 - **[Gói `.anclav` được mã hóa](https://docs.anclav.sh/cli-reference/)**: xuất và khôi phục toàn bộ hồ sơ dưới dạng tệp nén luồng Argon2id + XChaCha20-Poly1305.
 - **[Kiểm tra cô lập & mức sẵn sàng (`anclav probe`, `anclav ready`)](https://docs.anclav.sh/security-model/)**: `anclav probe` kiểm tra 27 yếu tố cô lập ngoại tuyến bên trong máy khách, `anclav probe <id> --reputation` kiểm tra IP lối ra, quốc gia và độ uy tín IP qua lối ra của hồ sơ, còn `anclav ready <id>` chạy kiểm tra sẵn sàng đầu-cuối.
-- **[Trình tự động cập nhật ký số Ed25519](https://anclav.sh/download/)**: cơ chế cập nhật đã xác thực tích hợp sẵn cho macOS `.app` và Linux `.AppImage` mà vẫn giữ nguyên các VM đang chạy.
+- **[Trình tự động cập nhật ký số Ed25519](https://anclav.sh/download/)**: cơ chế cập nhật đã xác thực tích hợp sẵn cho macOS, Linux và Windows mà vẫn giữ nguyên các VM đang chạy.
 - **[MCP hai chiều (`anclav mcp` & `computer-tools` MCP Bridge)](https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)** & **[Hướng dẫn thiết lập cho agent (`/agent.md`)](https://anclav.sh/agent.md)**: 7 công cụ stdio phía máy host (không truy cập bí mật, không có lệnh xóa, quyền điều khiển trình duyệt chỉ bật khi cho phép kèm nút `Stop agent`), `computer-tools` MCP Bridge (`rmcp v3`) chạy các công cụ máy host được phép trong hộp cát HĐH (`seatbelt`/`bubblewrap`) với thẻ phê duyệt gọn nhẹ, cùng cẩm nang cài đặt và xác minh 1 câu lệnh dành cho máy đọc.
 - **[Telemetry tự chọn & không cần Root](https://anclav.sh/privacy-policy/)**: telemetry ẩn danh hoàn toàn theo cơ chế tự chọn (tắt mặc định) có bản xem trước JSON trực tiếp trước khi bật, không thu thập IP/PII/mã nguồn/đường dẫn/khóa, tôn trọng `DO_NOT_TRACK` và `ANCLAV_NO_TELEMETRY`, báo cáo lỗi chỉ gửi khi bấm thủ công có xem trước và chỉnh sửa; không cần tài khoản hay `sudo`.
 
@@ -200,9 +200,9 @@ Container dùng chung một nhân Linux, có thể quay về mạng máy host v�
 
 ## Cài đặt
 
-Hỗ trợ **macOS 15+ (Apple Silicon)** và **Linux (`x86_64` & `arm64` qua KVM)**.
+Hỗ trợ **macOS 15+ (Apple Silicon)**, **Linux (`x86_64` & `arm64` qua KVM)** và **Windows (`x64` & `ARM64`)**.
 
-- **[Tải về từ anclav.sh/download](https://anclav.sh/download/)** (`.dmg` cho macOS, `.AppImage` / `.deb` / gói nén CLI cho Linux; trình tự động cập nhật ký số Ed25519 tích hợp cho macOS `.app` và Linux `.AppImage` giữ các VM đang chạy hoạt động liên tục) hoặc tải trực tiếp từ **[GitHub Releases](https://github.com/anclav-dev/anclav/releases/latest)**:
+- **[Tải về từ anclav.sh/download](https://anclav.sh/download/)** (`.dmg` cho macOS, `.AppImage` / `.deb` / gói nén CLI cho Linux, `.exe` / `.msi` cho Windows; trình tự động cập nhật ký số Ed25519 tích hợp giữ các VM đang chạy hoạt động liên tục) hoặc tải trực tiếp từ **[GitHub Releases](https://github.com/anclav-dev/anclav/releases/latest)**:
 
 ```bash
 # Trình cài đặt một dòng đa nền tảng (macOS & Linux, ứng dụng Desktop + CLI, xác minh SHA-256)
@@ -261,7 +261,7 @@ Chỉ cung cấp 7 công cụ máy host (`profiles`, `network`, `modules`, `brow
 - [x] **7 công cụ MCP & `anclav browser` CLI**: Điều khiển trình duyệt RFB/X11 gốc qua `view.sock` (`isTrusted: true`, không WebDriver/CDP, bật theo từng hồ sơ, nút `Stop agent` 1 cú nhấp)
 - [x] **Máy chủ Linux từ xa + Thin Client**: Chạy trên bất kỳ Linux VPS `x86_64` hoặc `arm64` nào qua KVM microVM (`--mode vm`) hoặc Direct VPS (`--mode direct`, `1 VPS = 1 hồ sơ`, hỗ trợ Terminal, Explorer, cách ly `.git/hooks`, Trình duyệt, Cổng mạng, Tiến trình, Nhật ký yêu cầu và `anclav mcp`) mà không cần tải VM image cục bộ
 - [x] **`v0.3.9` — `computer-tools` MCP Bridge, ngang bằng Direct VPS & giao diện mới**: `computer-tools` MCP Bridge (`rmcp v3` + shim `PATH` trong hộp cát HĐH với thẻ phê duyệt gọn nhẹ), ngang bằng Direct VPS `x86_64`/`arm64` + cài trình duyệt 1 cú nhấp, giao diện thiết kế lại với biểu đồ mượt mà và telemetry ẩn danh hoàn toàn tự chọn (tắt mặc định)
-- [ ] **`v0.4.0` — Windows desktop & CLI** (Bản phát hành tiếp theo)
+- [x] **Windows Desktop & CLI (`x64` & `ARM64`)**: Trình cài đặt gốc cho Windows (`.exe` / `.msi`) và CLI song song với macOS & Linux
 - [ ] **VM bảo mật phần cứng (AMD SEV-SNP / Intel TDX)** (Đang lên kế hoạch)
 - [ ] **Cầu nối cổng `127.0.0.1` cho KVM từ xa** (đã hoạt động ở chế độ cục bộ và trên Direct VPS) (Đang lên kế hoạch)
 - [ ] **Gói `.rpm` / AUR cho Linux** (Đang lên kế hoạch)
@@ -281,4 +281,4 @@ Chỉ cung cấp 7 công cụ máy host (`profiles`, `network`, `modules`, `brow
 
 ## Giấy phép
 
-anclav là phần mềm mã nguồn mở theo giấy phép [AGPL-3.0-only](../../LICENSE). Giấy phép thương mại dành cho các tổ chức có yêu cầu ngoài phạm vi AGPL-3.0 được cung cấp tại [LICENSE-COMMERCIAL.md](../../LICENSE-COMMERCIAL.md) và [anclav.sh/pricing](https://anclav.sh/pricing/).
+anclav là phần mềm mã nguồn mở theo giấy phép [AGPL-3.0-only](../../LICENSE). Giấy phép thương mại dành cho các tổ chức có yêu cầu ngoài phạm vi AGPL-3.0 được cung cấp tại [LICENSE-COMMERCIAL.md](../../LICENSE-COMMERCIAL.md) và [anclav.sh/pricing](https://anclav.sh/enterprise/).

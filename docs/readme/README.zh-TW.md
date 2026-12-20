@@ -11,7 +11,7 @@
 
 <p align="center">
   <strong>專為 AI 代理打造的私密 Linux microVM。</strong><br />
-  在 macOS 與 Linux 上以 ~0.5 秒啟動 Debian 13 microVM：fail-closed 獨立網路、專屬瀏覽器、零主機存取。
+  在 macOS、Linux 與 Windows 上以 ~0.5 秒啟動 Debian 13 microVM：fail-closed 獨立網路、專屬瀏覽器、零主機存取。
 </p>
 
 <p align="center">
@@ -42,7 +42,7 @@
 
 每個設定檔都在約 \~0.5 秒內啟動專屬的 Debian 13 microVM，可在單一裝置上同時並行多組環境。
 
-- **約 \~0.5 秒冷啟動。** 每個設定檔於 Apple Silicon 或 Linux KVM 上執行獨立的 Linux 核心。
+- **約 \~0.5 秒冷啟動。** 每個設定檔於 macOS、Linux 或 Windows 上執行獨立的 Linux 核心。
 - **每個設定檔僅約 \~79 MiB。** 寫時複製（copy-on-write）磁碟與 16 KiB 即時記憶體回收，讓五台 VM 同時執行依然輕巧。
 - **加密且可還原。** AES-256 磁碟加密，一鍵建立快照與複製設定檔。
 
@@ -151,7 +151,7 @@
 - **[Session Transfer v2](https://docs.anclav.sh/device-persona-and-browser/)**：在設定檔之間乾淨轉移瀏覽器工作階段與 Cookie，完全不觸碰主機瀏覽器設定檔。
 - **[加密 `.anclav` 封裝檔](https://docs.anclav.sh/cli-reference/)**：以串流 Argon2id + XChaCha20-Poly1305 封存格式匯出並還原完整設定檔。
 - **[隔離檢測與就緒驗證（`anclav probe`、`anclav ready`）](https://docs.anclav.sh/security-model/)**：`anclav probe` 可在客體環境內離線檢查 27 項隔離事實，`anclav probe <id> --reputation` 透過設定檔出口檢查出口 IP、國別與 IP 信譽，`anclav ready <id>` 則執行端對端就緒檢查。
-- **[Ed25519 簽章自動更新](https://anclav.sh/download/)**：內建經簽章驗證的 macOS `.app` 與 Linux `.AppImage` 更新機制，更新期間執行中的 VM 不會中斷。
+- **[Ed25519 簽章自動更新](https://anclav.sh/download/)**：內建經簽章驗證的 macOS、Linux 與 Windows 自動更新機制，更新期間執行中的 VM 不會中斷。
 - **[雙向 MCP（`anclav mcp` 與 `computer-tools`）](https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)** 與 **[代理設定指南（`/agent.md`）](https://anclav.sh/agent.md)**：提供 7 個主機 stdio 工具（`anclav mcp`，無敏感資訊存取權、無刪除工具、搭配 `Stop agent` 的選擇性瀏覽器控制）、即時 `computer-tools` MCP Bridge（`rmcp v3`、系統沙盒、逐工具核准規則），以及可供機器讀取的單一提示安裝與驗證手冊。
 - **[選擇性遙測與免 Root 權限](https://anclav.sh/privacy-policy/)**：嚴格採用 opt-in（預設關閉），開啟前提供即時 JSON 預覽，零 IP / 個人識別資訊 / 程式碼 / 路徑 / 金鑰，遵循 `DO_NOT_TRACK` 與 `ANCLAV_NO_TELEMETRY`，錯誤回報僅於手動點擊時送出並可先預覽與編輯；無需註冊帳號，免 `sudo`。
 
@@ -200,9 +200,9 @@
 
 ## 安裝方式
 
-支援 **macOS 15+（Apple Silicon）** 與 **Linux（透過 KVM 支援 `x86_64` 與 `arm64`）**。
+支援 **macOS 15+（Apple Silicon）**、**Linux（透過 KVM 支援 `x86_64` 與 `arm64`）** 與 **Windows（`x64` 與 `ARM64`）**。
 
-- **[前往 anclav.sh/download 下載](https://anclav.sh/download/)**（提供 macOS `.dmg`、Linux `.AppImage` / `.deb` / CLI 壓縮包；內建 Ed25519 簽章自動更新支援 macOS `.app` 與 Linux `.AppImage`，更新時執行中的 VM 不會停止），或直接從 **[GitHub Releases](https://github.com/anclav-dev/anclav/releases/latest)** 取得安裝檔案：
+- **[前往 anclav.sh/download 下載](https://anclav.sh/download/)**（提供 macOS `.dmg`、Linux `.AppImage` / `.deb` / CLI 壓縮包、Windows `.exe` / `.msi`；內建 Ed25519 簽章自動更新，更新時執行中的 VM 不會停止），或直接從 **[GitHub Releases](https://github.com/anclav-dev/anclav/releases/latest)** 取得安裝檔案：
 
 ```bash
 # 通用單行安裝指令（macOS 與 Linux，桌面應用程式 + CLI，含 SHA-256 驗證）
@@ -257,7 +257,7 @@ anclav ssh work
 - [x] **7 個 MCP 工具與 `anclav browser` CLI**：透過 `view.sock` 提供原生 RFB/X11 瀏覽器控制（`isTrusted: true`、零 WebDriver/CDP、逐設定檔選擇性啟用、一鍵 `Stop agent`）
 - [x] **遠端 Linux 伺服器 + 精簡用戶端**：透過 KVM microVM（`--mode vm`）或 Direct VPS（`--mode direct`，`1 台 VPS = 1 個設定檔`，支援終端機、檔案總管、`.git/hooks` 隔離審查、瀏覽器、連接埠、處理程序、請求日誌與 `anclav mcp`）在任意 `x86_64` 或 `arm64` Linux VPS 上執行，無需下載本機 VM 映像檔
 - [x] **v0.3.9 — Computer Tools MCP Bridge 與 Direct VPS 功能對齊**：即時 `computer-tools` MCP（`rmcp v3`）+ `PATH` 墊片（於 macOS Seatbelt / Linux bubblewrap 沙盒執行 Xcode/`swift`、Blender、`cargo`、`node`、`python3`，搭配精簡 UI 確認卡片）、Direct VPS `x86_64`/`arm64` 對齊 + 一鍵安裝瀏覽器、重新設計的 UI 與流暢即時圖表，以及預設關閉、嚴格採 opt-in 的匿名遙測
-- [ ] **v0.4.0 — Windows 桌面版與 CLI**（下一版本）
+- [x] **Windows 桌面版與 CLI（`x64` 與 `ARM64`）**：提供原生 Windows 安裝程式（`.exe` / `.msi`）與 CLI，與 macOS 及 Linux 同步支援
 - [ ] **硬體機密 VM（AMD SEV-SNP / Intel TDX）**（規劃中）
 - [ ] **遠端 KVM `127.0.0.1` 連接埠橋接**（本機與 Direct VPS 已支援）（規劃中）
 - [ ] **Linux `.rpm` / AUR 套件**（規劃中）
@@ -277,4 +277,4 @@ anclav ssh work
 
 ## 授權條款
 
-anclav 以 [AGPL-3.0-only](../../LICENSE) 授權條款開源釋出。若貴組織有 AGPL-3.0 以外的商業授權需求，請參閱 [LICENSE-COMMERCIAL.md](../../LICENSE-COMMERCIAL.md) 與 [anclav.sh/pricing](https://anclav.sh/pricing/)。
+anclav 以 [AGPL-3.0-only](../../LICENSE) 授權條款開源釋出。若貴組織有 AGPL-3.0 以外的商業授權需求，請參閱 [LICENSE-COMMERCIAL.md](../../LICENSE-COMMERCIAL.md) 與 [anclav.sh/pricing](https://anclav.sh/enterprise/)。

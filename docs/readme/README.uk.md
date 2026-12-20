@@ -11,7 +11,7 @@
 
 <p align="center">
   <strong>Приватні Linux microVM для ШІ-агентів.</strong><br />
-  Запускайте кодинг-агентів або ізольований браузер за ~0.5 с на macOS і Linux: fail-closed мережа, власний браузер, нуль доступу до хоста.
+  Запускайте кодинг-агентів або ізольований браузер за ~0.5 с на macOS, Linux і Windows: fail-closed мережа, власний браузер, нуль доступу до хоста.
 </p>
 
 <p align="center">
@@ -42,7 +42,7 @@
 
 Кожен профіль підіймає власну мікроVM Debian 13 за \~0,5 с. Запускайте кілька поруч на одному пристрої.
 
-- **Холодний старт за \~0,5 с.** Окреме ядро Linux на кожен профіль на Apple Silicon або Linux KVM.
+- **Холодний старт за \~0,5 с.** Окреме ядро Linux на кожен профіль на macOS, Linux або Windows.
 - **\~79 MiB на профіль.** Диски copy-on-write та динамічне повернення RAM сторінками по 16 KiB зберігають пʼять VM легкими.
 - **Шифрування та відновлення.** Диски AES-256, знімки та клонування в один клік.
 
@@ -151,7 +151,7 @@ WireGuard, SOCKS5, SSH, HTTP, Tor або офлайн. Обрив зупиняє
 - **[Session Transfer v2](https://docs.anclav.sh/device-persona-and-browser/)**: акуратно переносьте браузерні сесії та файли cookie між профілями, не торкаючись профілів браузера на хості.
 - **[Зашифровані архіви `.anclav`](https://docs.anclav.sh/cli-reference/)**: експортуйте та відновлюйте повні профілі як потокові архіви Argon2id + XChaCha20-Poly1305.
 - **[Перевірка ізоляції та готовності (`anclav probe`, `anclav ready`)](https://docs.anclav.sh/security-model/)**: `anclav probe` перевіряє 27 офлайн-показників ізоляції всередині гостя, `anclav probe <id> --reputation` перевіряє вихідну IP-адресу, країну та репутацію IP через вихід профілю, а `anclav ready <id>` запускає наскрізну перевірку готовності.
-- **[Автооновлення з підписом Ed25519](https://anclav.sh/download/)**: вбудовані перевірені оновлення для macOS `.app` та Linux `.AppImage`, поки запущені VM продовжують роботу.
+- **[Автооновлення з підписом Ed25519](https://anclav.sh/download/)**: вбудовані перевірені оновлення для macOS, Linux і Windows, поки запущені VM продовжують роботу.
 - **[Двосторонній MCP (`anclav mcp` та `computer-tools` MCP Bridge)](https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)** і **[Інструкція налаштування для агентів (`/agent.md`)](https://anclav.sh/agent.md)**: 7 локальних stdio-інструментів (без доступу до секретів, без дій видалення, опційне керування браузером із кнопкою `Stop agent`), `computer-tools` MCP Bridge (`rmcp v3`) для запуску дозволених інструментів хоста в пісочниці ОС (`seatbelt`/`bubblewrap`) із компактною карткою підтвердження, плюс машиночитний гайд для встановлення й перевірки одним промптом.
 - **[Опційна телеметрія та нуль root](https://anclav.sh/privacy-policy/)**: виключно opt-in анонімна телеметрія (вимкнена за замовчуванням) із живим попереднім переглядом JSON до увімкнення, нуль IP/PII/коду/шляхів/ключів, підтримка `DO_NOT_TRACK` і `ANCLAV_NO_TELEMETRY`, ручні звіти про помилки лише по кліку з переглядом і редагуванням; без облікового запису та без `sudo`.
 
@@ -200,9 +200,9 @@ WireGuard, SOCKS5, SSH, HTTP, Tor або офлайн. Обрив зупиняє
 
 ## Встановлення
 
-Доступно для **macOS 15+ (Apple Silicon)** та **Linux (`x86_64` і `arm64` через KVM)**.
+Доступно для **macOS 15+ (Apple Silicon)**, **Linux (`x86_64` і `arm64` через KVM)** та **Windows (`x64` і `ARM64`)**.
 
-- **[Завантажити з anclav.sh/download](https://anclav.sh/download/)** (`.dmg` для macOS, `.AppImage` / `.deb` / tarball CLI для Linux; вбудоване автооновлення з підписом Ed25519 для macOS `.app` і Linux `.AppImage` не зупиняє запущені VM) або завантажте файли напряму з **[GitHub Releases](https://github.com/anclav-dev/anclav/releases/latest)**:
+- **[Завантажити з anclav.sh/download](https://anclav.sh/download/)** (`.dmg` для macOS, `.AppImage` / `.deb` / tarball CLI для Linux, `.exe` / `.msi` для Windows; вбудоване автооновлення з підписом Ed25519 не зупиняє запущені VM) або завантажте файли напряму з **[GitHub Releases](https://github.com/anclav-dev/anclav/releases/latest)**:
 
 ```bash
 # Універсальний однорядковий інсталятор (macOS і Linux, десктопний застосунок + CLI, перевіряє SHA-256)
@@ -261,7 +261,7 @@ anclav ssh work
 - [x] **7 MCP-інструментів і `anclav browser` CLI**: нативне керування браузером RFB/X11 через `view.sock` (`isTrusted: true`, нуль WebDriver/CDP, окреме увімкнення на профіль, 1 клік `Stop agent`)
 - [x] **Віддалені Linux-сервери + тонкий клієнт**: будь-який Linux VPS `x86_64` або `arm64` через KVM-мікроVM (`--mode vm`) чи Direct VPS (`--mode direct`, `1 VPS = 1 профіль`, Термінал, Провідник, карантин `.git/hooks`, Браузер, Порти, Процеси, Журнал запитів і `anclav mcp`) без завантаження локального образу VM
 - [x] **`v0.3.9` — `computer-tools` MCP Bridge, паритет Direct VPS і оновлений UI**: `computer-tools` MCP Bridge (`rmcp v3` + шими `PATH` у пісочниці ОС із компактним підтвердженням у UI), паритет Direct VPS `x86_64`/`arm64` + встановлення браузера в 1 клік, оновлений інтерфейс із плавними графіками та виключно opt-in анонімна телеметрія (вимкнена за замовчуванням)
-- [ ] **`v0.4.0` — Windows desktop і CLI** (Наступний реліз)
+- [x] **Windows Desktop і CLI (`x64` і `ARM64`)**: нативні інсталятори Windows (`.exe` / `.msi`) та CLI поряд із macOS і Linux
 - [ ] **Апаратні конфіденційні VM (AMD SEV-SNP / Intel TDX)** (Заплановано)
 - [ ] **Міст портів `127.0.0.1` для віддаленого KVM** (вже працює локально та на Direct VPS) (Заплановано)
 - [ ] **Linux-пакунки `.rpm` / AUR** (Заплановано)
@@ -281,4 +281,4 @@ anclav ssh work
 
 ## Ліцензія
 
-anclav розповсюджується з відкритим кодом під ліцензією [AGPL-3.0-only](../../LICENSE). Комерційне ліцензування для організацій із вимогами поза межами AGPL-3.0 доступне у [LICENSE-COMMERCIAL.md](../../LICENSE-COMMERCIAL.md) та на [anclav.sh/pricing](https://anclav.sh/pricing/).
+anclav розповсюджується з відкритим кодом під ліцензією [AGPL-3.0-only](../../LICENSE). Комерційне ліцензування для організацій із вимогами поза межами AGPL-3.0 доступне у [LICENSE-COMMERCIAL.md](../../LICENSE-COMMERCIAL.md) та на [anclav.sh/pricing](https://anclav.sh/enterprise/).

@@ -11,7 +11,7 @@
 
 <p align="center">
   <strong>面向 AI 代理的私密 Linux microVM。</strong><br />
-  在 macOS 与 Linux 上约 0.5 秒启动 Debian 13 microVM：fail-closed 独立网络、专属浏览器、零宿主机访问。
+  在 macOS、Linux 与 Windows 上约 0.5 秒启动 Debian 13 microVM：fail-closed 独立网络、专属浏览器、零宿主机访问。
 </p>
 
 <p align="center">
@@ -42,7 +42,7 @@
 
 每个配置文件约 0.5 s 即可启动自己的 Debian 13 microVM，一台设备上可同时运行多个。
 
-- **约 0.5 s 冷启动。** 在 Apple Silicon 或 Linux KVM 上，每个配置文件都有独立的 Linux 内核。
+- **约 0.5 s 冷启动。** 在 macOS、Linux 或 Windows 上，每个配置文件都有独立的 Linux 内核。
 - **每个配置文件约 79 MiB。** 写时复制磁盘加上 16 KiB 粒度的内存实时回收，同时运行五台也很轻。
 - **加密，随时可恢复。** AES-256 磁盘加密，快照与克隆一键完成。
 
@@ -151,7 +151,7 @@ WireGuard、SOCKS5、SSH、HTTP、Tor 或离线。断线即停流，绝不回落
 - **[Session Transfer v2](https://docs.anclav.sh/zh/device-persona-and-browser/)**：在配置之间干净迁移浏览器会话与 Cookie，不触碰宿主机浏览器。
 - **[加密 `.anclav` 归档](https://docs.anclav.sh/zh/cli-reference/)**：基于 Argon2id + XChaCha20-Poly1305 的流式完整配置导出与恢复。
 - **[隔离自检与就绪检查 (`anclav probe`, `anclav ready`)](https://docs.anclav.sh/zh/security-model/)**：`anclav probe` 在访客内验证 27 项离线隔离事实，`anclav probe <id> --reputation` 通过配置出口检测出口 IP、国家与 IP 信誉，`anclav ready <id>` 执行端到端就绪检查。
-- **[Ed25519 签名自动更新器](https://anclav.sh/zh/download/)**：内置经签名校验的 macOS `.app` 与 Linux `.AppImage` 更新，更新期间运行中的虚拟机保持运行。
+- **[Ed25519 签名自动更新器](https://anclav.sh/zh/download/)**：内置经签名校验的 macOS、Linux 与 Windows 自动更新，更新期间运行中的虚拟机保持运行。
 - **[双向 MCP（`anclav mcp` 与 `computer-tools`）](https://docs.anclav.sh/zh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)** 与 **[智能体安装指南 (`/agent.md`)](https://anclav.sh/agent.md)**：7 个宿主机 stdio 工具（`anclav mcp`，无密钥读取、无删除工具、按配置开启且带 `Stop agent` 的浏览器控制）、实时 `computer-tools` MCP Bridge（`rmcp v3`、系统沙箱、按工具审批规则），以及面向智能体的单提示词安装与校验文档。
 - **[自愿遥测、免 Root](https://anclav.sh/zh/privacy-policy/)**：严格 opt-in（默认关闭），开启前可实时预览 JSON 载荷，零 IP / 个人身份信息 / 代码 / 路径 / 密钥，遵循 `DO_NOT_TRACK` 与 `ANCLAV_NO_TELEMETRY`，错误报告仅在手动点击后发送并支持预览与编辑；无需账号，无需 `sudo`。
 
@@ -200,9 +200,9 @@ WireGuard、SOCKS5、SSH、HTTP、Tor 或离线。断线即停流，绝不回落
 
 ## 安装
 
-现已支持 **macOS 15+ (Apple Silicon)** 与 **Linux（`x86_64` 与 `arm64`，基于 KVM）**。
+现已支持 **macOS 15+ (Apple Silicon)**、**Linux（`x86_64` 与 `arm64`，基于 KVM）** 与 **Windows（`x64` 与 `ARM64`）**。
 
-- **[前往 anclav.sh/zh/download 下载](https://anclav.sh/zh/download/)**（macOS `.dmg`，Linux `.AppImage` / `.deb` / CLI 压缩包；macOS `.app` 与 Linux `.AppImage` 内置 Ed25519 签名自动更新器且不中断运行中的虚拟机），或直接从 **[GitHub Releases](https://github.com/anclav-dev/anclav/releases/latest)** 获取构建产物：
+- **[前往 anclav.sh/zh/download 下载](https://anclav.sh/zh/download/)**（macOS `.dmg`，Linux `.AppImage` / `.deb` / CLI 压缩包，Windows `.exe` / `.msi`；内置 Ed25519 签名自动更新器且不中断运行中的虚拟机），或直接从 **[GitHub Releases](https://github.com/anclav-dev/anclav/releases/latest)** 获取构建产物：
 
 ```bash
 # 通用一键安装脚本（macOS 与 Linux，桌面应用 + CLI，自动校验 SHA-256）
@@ -257,7 +257,7 @@ anclav ssh work
 - [x] **7 个 MCP 工具与 `anclav browser` CLI**：基于 `view.sock` 的原生 RFB/X11 浏览器控制（`isTrusted: true`、零 WebDriver/CDP、按配置开启、一键 `Stop agent`）
 - [x] **远程 Linux 服务器+ Thin Client**：支持任意 `x86_64` 或 `arm64` Linux VPS，提供 KVM microVM（`--mode vm`）与 Direct VPS（`--mode direct`，`1 VPS = 1 配置`，含终端、资源管理器、`.git/hooks` 隔离审查、浏览器、端口、进程、请求日志与 `anclav mcp`），无需下载本地镜像
 - [x] **v0.3.9 — Computer Tools MCP Bridge 与 Direct VPS 功能对齐**：实时 `computer-tools` MCP（`rmcp v3`）+ `PATH` 垫片（macOS Seatbelt / Linux bubblewrap 沙箱内运行 Xcode/`swift`、Blender、`cargo`、`node`、`python3`，配紧凑 UI 审批卡片），Direct VPS `x86_64`/`arm64` 全功能对齐 + 一键安装浏览器，重设计的界面与平滑实时图表，以及默认关闭、严格自愿开启的匿名遥测
-- [ ] **v0.4.0 — Windows 桌面应用与 CLI**（下一版本）
+- [x] **Windows 桌面应用与 CLI（`x64` 与 `ARM64`）**：原生 Windows 安装包（`.exe` / `.msi`）与 CLI，与 macOS 及 Linux 并行提供
 - [ ] **硬件机密虚拟机（AMD SEV-SNP / Intel TDX）**（规划中）
 - [ ] **远程 KVM `127.0.0.1` 端口桥接**（本地与 Direct VPS 已支持）（规划中）
 - [ ] **Linux `.rpm` / AUR 安装包**（规划中）
@@ -277,4 +277,4 @@ anclav ssh work
 
 ## 许可证
 
-anclav 基于 [AGPL-3.0-only](../../LICENSE) 开源。如需 AGPL-3.0 之外的商业授权，请参阅 [LICENSE-COMMERCIAL.md](../../LICENSE-COMMERCIAL.md) 或访问 [anclav.sh/zh/pricing](https://anclav.sh/zh/pricing/)。
+anclav 基于 [AGPL-3.0-only](../../LICENSE) 开源。如需 AGPL-3.0 之外的商业授权，请参阅 [LICENSE-COMMERCIAL.md](../../LICENSE-COMMERCIAL.md) 或访问 [anclav.sh/zh/pricing](https://anclav.sh/zh/enterprise/)。

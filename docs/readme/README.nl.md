@@ -11,7 +11,7 @@
 
 <p align="center">
   <strong>Privé Linux-microVM's voor AI-agents.</strong><br />
-  Draai coding-agents of een geïsoleerde browser in ~0,5 s op macOS &amp; Linux: fail-closed netwerk, eigen browser, nul toegang tot de host.
+  Draai coding-agents of een geïsoleerde browser in ~0,5 s op macOS, Linux &amp; Windows: fail-closed netwerk, eigen browser, nul toegang tot de host.
 </p>
 
 <p align="center">
@@ -42,7 +42,7 @@
 
 Elk profiel start zijn eigen Debian 13 microVM in \~0,5 s. Draai er meerdere naast elkaar op één apparaat.
 
-- **\~0,5 s koude start.** Aparte Linux-kernel per profiel op Apple Silicon of Linux KVM.
+- **\~0,5 s koude start.** Aparte Linux-kernel per profiel op macOS, Linux of Windows.
 - **\~79 MiB per profiel.** Copy-on-write-schijven en 16 KiB live RAM-terugwinning houden vijf VM's licht.
 - **Versleuteld en herstelbaar.** AES-256-schijven, snapshots en klonen met één klik.
 
@@ -151,7 +151,7 @@ Containers delen één Linux-kernel, vallen terug op host-egress en bind-mounten
 - **[Session Transfer v2](https://docs.anclav.sh/device-persona-and-browser/)**: verplaats browsersessies en cookies netjes tussen profielen zonder de browserprofielen op de host aan te raken.
 - **[Versleutelde `.anclav`-bundels](https://docs.anclav.sh/cli-reference/)**: exporteer en herstel volledige profielen als gestreamde Argon2id + XChaCha20-Poly1305-archieven.
 - **[Isolatieprobe & gereedheidscontrole (`anclav probe`, `anclav ready`)](https://docs.anclav.sh/security-model/)**: `anclav probe` controleert 27 offline isolatiefeiten in de guest, `anclav probe <id> --reputation` controleert exit-IP, land en IP-reputatie via de exit van het profiel, en `anclav ready <id>` voert een end-to-end gereedheidscontrole uit.
-- **[Ed25519-ondertekende auto-updater](https://anclav.sh/download/)**: ingebouwde geverifieerde updates voor macOS `.app` en Linux `.AppImage` terwijl actieve VM's blijven draaien.
+- **[Ed25519-ondertekende auto-updater](https://anclav.sh/download/)**: ingebouwde geverifieerde updates voor macOS, Linux en Windows terwijl actieve VM's blijven draaien.
 - **[Tweerichtings-MCP (`anclav mcp` & `computer-tools` MCP Bridge)](https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)** & **[Agent-installatiegids (`/agent.md`)](https://anclav.sh/agent.md)**: 7 host-stdio-tools (geen toegang tot secrets, geen verwijdertools, opt-in browserbesturing met `Stop agent`), `computer-tools` MCP Bridge (`rmcp v3`) om toegestane hosttools in de OS-sandbox (`seatbelt`/`bubblewrap`) met compacte UI-goedkeuring te draaien, plus een machineleesbaar 1-prompt installatie- en verificatieplaybook.
 - **[Opt-in telemetrie & geen root](https://anclav.sh/privacy-policy/)**: strikt opt-in anonieme telemetrie (standaard uit) met live JSON-voorbeeld voordat je het inschakelt, nul IP/PII/code/paden/sleutels, respecteert `DO_NOT_TRACK` en `ANCLAV_NO_TELEMETRY`, en handmatige foutmeldingen uitsluitend na klikken met voorbeeld en bewerking; geen account en geen `sudo` nodig.
 
@@ -200,9 +200,9 @@ Containers delen één Linux-kernel, vallen terug op host-egress en bind-mounten
 
 ## Installatie
 
-Beschikbaar voor **macOS 15+ (Apple Silicon)** en **Linux (`x86_64` & `arm64` via KVM)**.
+Beschikbaar voor **macOS 15+ (Apple Silicon)**, **Linux (`x86_64` & `arm64` via KVM)** en **Windows (`x64` & `ARM64`)**.
 
-- **[Download via anclav.sh/download](https://anclav.sh/download/)** (`.dmg` voor macOS, `.AppImage` / `.deb` / CLI-tarball voor Linux; ingebouwde Ed25519-ondertekende auto-updater voor macOS `.app` en Linux `.AppImage` houdt draaiende VM's actief) of haal bestanden rechtstreeks op via **[GitHub Releases](https://github.com/anclav-dev/anclav/releases/latest)**:
+- **[Download via anclav.sh/download](https://anclav.sh/download/)** (`.dmg` voor macOS, `.AppImage` / `.deb` / CLI-tarball voor Linux, `.exe` / `.msi` voor Windows; ingebouwde Ed25519-ondertekende auto-updater houdt draaiende VM's actief) of haal bestanden rechtstreeks op via **[GitHub Releases](https://github.com/anclav-dev/anclav/releases/latest)**:
 
 ```bash
 # Universeel installatiescript op één regel (macOS & Linux, desktop-app + CLI, verifieert SHA-256)
@@ -261,7 +261,7 @@ Biedt 7 host-tools (`profiles`, `network`, `modules`, `browser`, `folders`, `ser
 - [x] **7 MCP-tools & `anclav browser` CLI**: native RFB/X11-browserbesturing over `view.sock` (`isTrusted: true`, geen WebDriver/CDP, opt-in per profiel, 1-klik `Stop agent`)
 - [x] **Remote Linux-servers + Thin Client**: elke `x86_64` of `arm64` Linux-VPS via KVM-microVM's (`--mode vm`) of Direct VPS (`--mode direct`, `1 VPS = 1 profiel`, Terminal, Verkenner, `.git/hooks`-quarantaine, Browser, Poorten, Processen, Request Journal en `anclav mcp`) zonder een lokaal VM-image te downloaden
 - [x] **`v0.3.9` — `computer-tools` MCP Bridge, Direct VPS-pariteit & vernieuwde UI**: `computer-tools` MCP Bridge (`rmcp v3` + `PATH`-shims in OS-sandbox met compacte UI-goedkeuring), Direct VPS `x86_64`/`arm64`-pariteit + 1-klik browserinstallatie, herontworpen UI & vloeiende grafieken, en strikt opt-in anonieme telemetrie (standaard uit)
-- [ ] **`v0.4.0` — Windows desktop & CLI** (Volgende release)
+- [x] **Windows Desktop & CLI (`x64` & `ARM64`)**: native Windows-installatieprogramma's (`.exe` / `.msi`) en CLI naast macOS & Linux
 - [ ] **Hardware confidential VM's (AMD SEV-SNP / Intel TDX)** (Gepland)
 - [ ] **Remote KVM `127.0.0.1` poortbridge** (werkt al lokaal en op Direct VPS) (Gepland)
 - [ ] **Linux `.rpm` / AUR-pakketten** (Gepland)
@@ -281,4 +281,4 @@ Biedt 7 host-tools (`profiles`, `network`, `modules`, `browser`, `folders`, `ser
 
 ## Licentie
 
-anclav is open source onder [AGPL-3.0-only](../../LICENSE). Commerciële licenties voor organisaties met vereisten buiten AGPL-3.0 zijn beschikbaar in [LICENSE-COMMERCIAL.md](../../LICENSE-COMMERCIAL.md) en op [anclav.sh/pricing](https://anclav.sh/pricing/).
+anclav is open source onder [AGPL-3.0-only](../../LICENSE). Commerciële licenties voor organisaties met vereisten buiten AGPL-3.0 zijn beschikbaar in [LICENSE-COMMERCIAL.md](../../LICENSE-COMMERCIAL.md) en op [anclav.sh/pricing](https://anclav.sh/enterprise/).
