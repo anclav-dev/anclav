@@ -5,6 +5,8 @@ mod before_data;
 mod bench;
 mod browser;
 mod browser_addons;
+mod browser_clipboard_hold;
+mod browser_guard;
 mod browser_set;
 mod browser_update;
 mod bug_report;
@@ -139,7 +141,8 @@ pub(crate) enum Cmd {
     /// path, so the command works whatever `ANCLAV_HOME` the caller has).
     #[command(hide = true)]
     Proxy {
-        socket: PathBuf,
+        #[arg(required_unless_present = "profile")]
+        socket: Option<PathBuf>,
         /// Profile id: when the ssh socket is absent or refused, wake a stopped
         /// local machine (non-interactively) or reconnect a remote server and
         /// restore its forwards before retrying.

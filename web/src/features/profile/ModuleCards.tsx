@@ -56,13 +56,15 @@ function ModuleCard({
         />
       </div>
 
-      <div className="flex items-center justify-between gap-2 stage-panel-border-t pt-2.5">
-        <div className="flex min-w-0 items-center gap-2">
-          <Badge variant={statusVariant} size="sm">{statusLabel}</Badge>
+      <div className="flex flex-wrap items-center justify-between gap-2 stage-panel-border-t pt-2.5">
+        <div className="flex min-w-0 max-w-full items-center gap-2">
+          <Badge variant={statusVariant} size="sm" className="min-w-0 max-w-full" title={statusLabel}>
+            <span className="truncate">{statusLabel}</span>
+          </Badge>
           {hint ? <span className="truncate text-2xs text-muted-foreground">{hint}</span> : null}
         </div>
         <Hint wrap text={configureDisabled ? t('Turn it on first') : ''}>
-          <Button size="xs" variant="outline" disabled={configureDisabled} onClick={onConfigure}>
+          <Button size="xs" variant="outline" className="shrink-0" disabled={configureDisabled} onClick={onConfigure}>
             {t('Configure')}
             <ChevronRightIcon aria-hidden />
           </Button>

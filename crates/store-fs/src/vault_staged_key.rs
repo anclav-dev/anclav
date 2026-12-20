@@ -14,9 +14,59 @@ use crate::staged_transfers_crypto::{
 use crate::vault_crypto::KeychainMasterKey;
 use crate::vault_crypto::{MasterKeyProvider, generate_master_key, master_account};
 
+impl Vault {
+    fn staged_key_from_provider(
+        &self,
+        scope: String,
+        provider: &dyn MasterKeyProvider,
+        lock_file: bool,
+    ) -> PortResult<StagedTransferKey> {
+        if let Some((cached, key)) = self
+            .staged_key
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            && cached == &scope
+        {
+            return Ok(key.clone());
+        }
+        let _held = if lock_file {
+            Some(json::hold(&self.lock, false)?)
+        } else {
+            None
+        };
+        let account = master_account(&scope);
+        // A key that cannot be read (as opposed to one that is not
+        // there) is an error: never one made anew over it.
+        let master = if let Some(existing) = provider.load(&account)? {
+            existing
+        } else if let Some(legacy) = provider.load_legacy(&account)? {
+            provider.store(&account, &legacy)?;
+            legacy
+        } else {
+            let fresh = generate_master_key();
+            provider.store(&account, &fresh)?;
+            fresh
+        };
+        let derived = StagedTransferKey::derive_from_master(&master, &scope)?;
+        *self.staged_key.write().unwrap_or_else(PoisonError::into_inner) =
+            Some((scope, derived.clone()));
+        Ok(derived)
+    }
+}
+
 impl StagedTransferKeyProvider for Vault {
     fn staged_transfer_key(&self) -> PortResult<StagedTransferKey> {
-        let scope = self.scope();
+        let scope = self.scope_id().ok_or_else(super::no_scope_error)?;
+        if let Some(ov) = self
+            .opener
+            .keys
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+        {
+            return self.staged_key_from_provider(scope, ov.provider.as_ref(), false);
+        }
         if let Some(dir) = self.opener.files.as_deref() {
             let raw = load_or_create_file_master_key(dir)?;
             return StagedTransferKey::derive_from_master(&raw, &scope);
@@ -29,44 +79,18 @@ impl StagedTransferKeyProvider for Vault {
                 StagedTransferKey::derive_from_master(&raw, &scope)
             }
             Store::OnePassword(_) | Store::Bitwarden(_) => {
-                if let Some((cached, key)) = self
-                    .staged_key
-                    .read()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .as_ref()
-                    && cached == &scope
-                {
-                    return Ok(key.clone());
-                }
-                let _held = json::hold(&self.lock, false)?;
-                let account = master_account(&scope);
                 #[cfg(target_os = "macos")]
                 let keychain = KeychainMasterKey;
                 #[cfg(not(target_os = "macos"))]
                 let keychain = LinuxMasterKey::default();
-                // A key that cannot be read (as opposed to one that is not
-                // there) is an error: never one made anew over it.
-                let master = if let Some(existing) = keychain.load(&account)? {
-                    existing
-                } else if let Some(legacy) = keychain.load_legacy(&account)? {
-                    keychain.store(&account, &legacy)?;
-                    legacy
-                } else {
-                    let fresh = generate_master_key();
-                    keychain.store(&account, &fresh)?;
-                    fresh
-                };
-                let derived = StagedTransferKey::derive_from_master(&master, &scope)?;
-                *self.staged_key.write().unwrap_or_else(PoisonError::into_inner) =
-                    Some((scope, derived.clone()));
-                Ok(derived)
+                self.staged_key_from_provider(scope, &keychain, true)
             }
         }
     }
 
     fn reload_staged_transfer_key(&self) -> PortResult<Option<StagedTransferKey>> {
         *self.staged_key.write().unwrap_or_else(PoisonError::into_inner) = None;
-        if self.opener.files.is_some() {
+        if self.has_ram_master_key() || self.opener.files.is_some() {
             return self.staged_transfer_key().map(Some);
         }
         let store = self.current()?;

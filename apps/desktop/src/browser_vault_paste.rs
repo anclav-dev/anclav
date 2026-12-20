@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use anclav_app::MachineRuntime;
 use anclav_vmm_client::rfb::RfbSession;
-use tauri::{AppHandle, WebviewWindow};
+use crate::{AppHandle, WebviewWindow};
 use zeroize::Zeroizing;
 
 use crate::error::{Code, CommandError, CommandResult};

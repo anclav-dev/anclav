@@ -16,6 +16,7 @@
    profiles, the right panel, its tools and the work area); what makes or starts something
    in place (a new profile, the machine) leaves the keys to the text. */
 import { t } from '~/shared/i18n'
+import { desktopPlatform } from './platform'
 
 export type KeyScope = 'global' | 'profile'
 
@@ -128,9 +129,10 @@ export function shortcutParts(value: string, isMac = true): string[] {
     tab: 'Tab', ',': ',', '.': '.',
   }
   const key = names[s.key] ?? (s.key.length === 1 ? s.key.toUpperCase() : s.key[0].toUpperCase() + s.key.slice(1))
+  const metaLabel = desktopPlatform() === 'linux' ? 'Super' : 'Win'
   const mods = isMac
     ? [s.ctrl && '⌃', s.alt && '⌥', s.shift && '⇧', (s.mod || s.meta) && '⌘']
-    : [(s.mod || s.ctrl) && 'Ctrl', s.alt && 'Alt', s.shift && 'Shift', s.meta && 'Win']
+    : [(s.mod || s.ctrl) && 'Ctrl', s.alt && 'Alt', s.shift && 'Shift', s.meta && metaLabel]
   return [...(mods.filter(Boolean) as string[]), key]
 }
 
@@ -331,10 +333,5 @@ export function isTyping(target: EventTarget | null | undefined): boolean {
 }
 
 export function isMacPlatform(): boolean {
-  try {
-    return /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || '')
-  } catch {
-    // Outside a browser (tests) — as on Mac.
-    return true
-  }
+  return desktopPlatform() === 'mac'
 }

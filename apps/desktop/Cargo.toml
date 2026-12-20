@@ -7,6 +7,16 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[[bin]]
+name = "anclav-desktop"
+path = "src/main.rs"
+required-features = ["desktop-ui"]
+
+[[bin]]
+name = "anclav-daemon"
+path = "src/bin/anclav_daemon.rs"
+required-features = ["headless-daemon"]
+
 # Tauri versions are pinned exactly: the CLI in web/package.json
 # (@tauri-apps/cli 2.12.x) and @tauri-apps/api 2.12.x must match them.
 [build-dependencies]
@@ -14,6 +24,32 @@ tauri-build = { version = "=2.7.4", features = [] }
 anyhow.workspace = true
 
 [dependencies]
+# Tauri core: `desktop-ui` enables `wry` + `tray-icon`; `headless-daemon` uses
+# `tauri/test` (`MockRuntime`) with zero GTK/WebKit/X11 dependencies inside WSL2.
+tauri = { version = "=2.12.5", default-features = false, features = ["compression", "common-controls-v6", "dynamic-acl"] }
+serde.workspace = true
+# `raw_value`: a person's config is rewritten member by member, the rest as
+# written (`src/mcp_clients_doc.rs`). Tauri enables it already.
+serde_json = { workspace = true, features = ["raw_value"] }
+# A master password typed into the page is wiped once used.
+zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
+rand.workspace = true
+# The terminal's output reaches the page as text.
+base64 = "=0.22.1"
+percent-encoding.workspace = true
+# RFC 6455 Sec-WebSocket-Accept handshake for the ephemeral loopback VNC bridge.
+sha1 = "=0.10.7"
+# The embedded terminal: a pseudo-terminal for ssh into the machine (POSIX PTY / Windows ConPTY).
+portable-pty = "=0.9.0"
+# Native open panels (a WireGuard file, an image folder), as the dialog plugin
+# does it, without the plugin's file-system scope.
+rfd = { version = "=0.17.2", default-features = false, optional = true }
+# SIGTERM heard on Tauri's own runtime, so a logout or `kill` quits as the
+# person does (`src/terminate.rs`).
+tokio = { version = "1", features = ["signal", "io-std", "io-util", "net", "sync", "time", "rt", "rt-multi-thread", "macros", "process"] }
+
+[target.'cfg(unix)'.dependencies]
+anclav-win-bridge = { workspace = true, optional = true }
 anclav-vmm-client.workspace = true
 anclav-vmm-protocol.workspace = true
 anclav-app.workspace = true
@@ -27,32 +63,29 @@ anclav-remote.workspace = true
 anclav-reach.workspace = true
 anclav-store-fs.workspace = true
 anclav-release.workspace = true
-# The menu bar icon (`src/tray.rs`).
-tauri = { version = "=2.12.5", features = ["tray-icon"] }
-serde.workspace = true
-# `raw_value`: a person's config is rewritten member by member, the rest as
-# written (`src/mcp_clients_doc.rs`). Tauri enables it already.
-serde_json = { workspace = true, features = ["raw_value"] }
-# A master password typed into the page is wiped once used.
-zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
-rand.workspace = true
-# The terminal's output reaches the page as text.
-base64 = "=0.22.1"
-percent-encoding.workspace = true
-# RFC 6455 Sec-WebSocket-Accept handshake for the ephemeral loopback VNC bridge.
-sha1 = "=0.10.7"
-# The embedded terminal: a pseudo-terminal for ssh into the machine.
-portable-pty = "=0.9.0"
-# Native open panels (a WireGuard file, an image folder), as the dialog plugin
-# does it, without the plugin's file-system scope.
-rfd = { version = "=0.17.2", default-features = false }
-# SIGTERM heard on Tauri's own runtime, so a logout or `kill` quits as the
-# person does (`src/terminate.rs`).
-tokio = { version = "1", features = ["signal"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+anclav-win-bridge.workspace = true
+anclav-win-host.workspace = true
+windows-sys = { version = "0.60", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Dwm",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Security_Cryptography",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_DataExchange",
+    "Win32_System_Memory",
+    "Win32_System_Registry",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # Native file dialogs on Linux via GTK3 (already linked by Tauri/WebKitGTK).
-rfd = { version = "=0.17.2", default-features = false, features = ["gtk3"] }
+rfd = { version = "=0.17.2", default-features = false, features = ["gtk3"], optional = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # Hearing of changes in the data directory and of machines' processes ending,
@@ -75,7 +108,7 @@ objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std
 # The menu bar window is a non-activating panel (`src/tray_panel.rs`): it opens
 # over any Space and full-screen app without activating the app. The crate
 # holds the Objective-C class change; it needs Tauri 2.8.5+ and objc2 0.6.
-tauri-nspanel = "=2.1.1"
+tauri-nspanel = { version = "=2.1.1", optional = true }
 
 [dev-dependencies]
 tempfile.workspace = true
@@ -85,6 +118,9 @@ tempfile.workspace = true
 rustix = { workspace = true, features = ["fs"] }
 
 [features]
+default = ["desktop-ui"]
+desktop-ui = ["tauri/wry", "tauri/tray-icon", "tauri/x11", "tauri/dbus", "dep:rfd", "dep:tauri-nspanel"]
+headless-daemon = ["tauri/test", "dep:anclav-win-bridge"]
 # See anclav-cli's: test builds only.
 test-hooks = ["anclav-store-fs/test-hooks"]
 

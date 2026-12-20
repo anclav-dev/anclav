@@ -269,13 +269,17 @@ pub fn manifest_gecko_id(manifest_json: &[u8]) -> Option<String> {
     gecko_id_of(&val).filter(|id| is_gecko_id(id)).map(str::to_owned)
 }
 
-fn gecko_id_of(manifest: &serde_json::Value) -> Option<&str> {
-    manifest
-        .get("browser_specific_settings")
-        .or_else(|| manifest.get("applications"))
-        .and_then(|v| v.get("gecko"))
-        .and_then(|v| v.get("id"))
-        .and_then(serde_json::Value::as_str)
+fn gecko_id_in<'a>(m: &'a serde_json::Value, root: &str) -> Option<&'a str> {
+    m.get(root)?
+        .get("gecko")?
+        .get("id")?
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+}
+
+fn gecko_id_of(m: &serde_json::Value) -> Option<&str> {
+    gecko_id_in(m, "browser_specific_settings").or_else(|| gecko_id_in(m, "applications"))
 }
 
 /// The browser's own rule for an extension id: a `{uuid}` or `name@domain`
@@ -324,7 +328,10 @@ pub fn parse_manifest(
     let version: String = version.chars().take(VERSION_MAX).collect();
     // Our own extensions' ids are ours: one of the person's by that id would
     // stand in for them (and the tab list's native messaging host).
-    if gecko_id_of(&val).is_some_and(|id| RESERVED_IDS.iter().any(|r| id.trim().eq_ignore_ascii_case(r))) {
+    let reserved = |root| {
+        gecko_id_in(&val, root).is_some_and(|id| RESERVED_IDS.iter().any(|r| id.eq_ignore_ascii_case(r)))
+    };
+    if reserved("browser_specific_settings") || reserved("applications") {
         return Err(AddonError::BadId);
     }
     let id = AddonId::from_manifest_or_hash(gecko_id_of(&val), sha256);

@@ -5,9 +5,11 @@ import { BoxesIcon, KeyRoundIcon, ListIcon, PlusIcon, ServerIcon, Trash2Icon } f
 
 import { api, type EndpointRow, type HarnessesView } from '~/shared/api'
 import { t } from '~/shared/i18n'
+import { INLINE_PAGE_SIZE, clampPage, pageCount, slicePage } from '~/shared/lib/pagination'
 import { Badge } from '~/shared/ui/badge'
 import { Button } from '~/shared/ui/button'
 import { FoldRow } from '~/shared/ui/fold-row'
+import { PaginatedBody, PaginationBar } from '~/shared/ui/pagination'
 import { PasswordInput } from '~/shared/ui/password-input'
 import { SettingsGroup } from '~/shared/ui/settings/settings-group'
 import { SettingsRow, SettingsSection } from '~/shared/ui/settings/settings-layout'
@@ -27,22 +29,62 @@ export function EndpointsSection({ profileId, view, blocked, work, onAdded }: {
   onAdded: (view: HarnessesView) => void
 }) {
   const [adding, setAdding] = useState(false)
+  const [prevProfileId, setPrevProfileId] = useState(profileId)
+  const [page, setPage] = useState(1)
+  const [openName, setOpenName] = useState<string | null>(null)
+  if (prevProfileId !== profileId) {
+    setPrevProfileId(profileId)
+    setPage(1)
+    setOpenName(null)
+  }
+  const sliced = slicePage(view.endpoints, page, INLINE_PAGE_SIZE)
+  if (page !== sliced.page) {
+    setPage(sliced.page)
+  }
+  const activeOpen = openName !== null && sliced.items.some(e => e.name === openName) ? openName : null
+  if (openName !== null && activeOpen === null) {
+    setOpenName(null)
+  }
   return (
     <SettingsSection title={t('Own models')} icon={<BoxesIcon aria-hidden />}>
-      {view.endpoints.map(e => <Endpoint key={e.name} profileId={profileId} e={e} work={work} />)}
+      {view.endpoints.length > 0 ? (
+        <>
+          <PaginatedBody divided active={sliced.totalPages > 1} isFullPage={sliced.items.length === INLINE_PAGE_SIZE}
+            suspendLock={activeOpen !== null} page={sliced.page} resetKey={profileId}>
+            {sliced.items.map(e => (
+              <Endpoint key={e.name} profileId={profileId} e={e} work={work}
+                open={activeOpen === e.name} onOpenChange={open => setOpenName(open ? e.name : null)} />
+            ))}
+          </PaginatedBody>
+          <PaginationBar page={sliced.page} totalPages={sliced.totalPages} from={sliced.from} to={sliced.to}
+            total={view.endpoints.length} label={t('Model endpoint pages')}
+            onPage={next => { setOpenName(null); setPage(clampPage(next, sliced.totalPages)) }} />
+        </>
+      ) : null}
       <SettingsRow title={t('Add model…')} icon={<PlusIcon />}
         control={<Button size="xs" variant="outline" onClick={() => setAdding(true)}>{t('Add')}</Button>} />
       <AddModelDialog profileId={profileId} blocked={blocked} open={adding} onClose={() => setAdding(false)}
-        onAdded={onAdded} />
+        onAdded={next => {
+          onAdded(next)
+          if (next.endpoints.length > view.endpoints.length) {
+            setPage(pageCount(next.endpoints.length, INLINE_PAGE_SIZE))
+          }
+        }} />
     </SettingsSection>
   )
 }
 
-function Endpoint({ profileId, e, work }: { profileId: string; e: EndpointRow; work: Work }) {
-  const [open, setOpen] = useState(false)
+function Endpoint({ profileId, e, work, open, onOpenChange }: {
+  profileId: string
+  e: EndpointRow
+  work: Work
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}) {
   const part = (what: string) => `${e.name}:${what}`
   return (
-    <FoldRow open={open} onOpenChange={setOpen} tone={endpointTone(e)} title={<VisibleText text={e.name} />} label={e.name}
+    <FoldRow open={open} onOpenChange={onOpenChange} flushBottom tone={endpointTone(e)}
+      title={<VisibleText text={e.name} />} label={e.name}
       icon={<ServerIcon />} summary={endpointSummary(e)}>
       <SettingsGroup variant="fold">
         <SettingsRow title={t('Models')} icon={<ListIcon />} description={<VisibleText text={e.url} />} status={work.failed(part('models'))}>

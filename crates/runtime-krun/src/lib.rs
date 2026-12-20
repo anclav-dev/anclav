@@ -210,6 +210,10 @@ impl MachineRuntime for KrunRuntime {
         self.machine(id).set_projects(projects)
     }
 
+    fn rescan_project(&self, id: &ProfileId, name: &str) -> Result<()> {
+        self.machine(id).rescan_project(name)
+    }
+
     fn set_host_build_mode(&self, id: &ProfileId, mode: anclav_domain::HostBuildMode) -> Result<()> {
         self.machine(id).set_host_build_mode(mode)
     }
@@ -325,8 +329,12 @@ impl MachineRuntime for KrunRuntime {
         self.machine(id).new_tor_circuit()
     }
 
-    fn seal_records(&self, id: &ProfileId, into: &Path) -> Result<()> {
-        Ok(records::seal(&self.dir(id), into)?)
+    fn copy_records(&self, id: &ProfileId, into: &Path) -> Result<()> {
+        Ok(records::copy_to(&self.dir(id), into)?)
+    }
+
+    fn remove_unencrypted_records(&self, id: &ProfileId) -> Result<()> {
+        Ok(records::remove_unencrypted(&self.dir(id))?)
     }
 
     fn remove(&self, id: &ProfileId) -> Result<()> {

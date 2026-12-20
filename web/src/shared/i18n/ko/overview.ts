@@ -185,24 +185,24 @@ export const koOverview: Record<string, string> = {
     'T3 Code에서 Antigravity를 쓰나요? 머신 안에 Node.js를 한 번 설치한 뒤(sudo apt-get update && sudo apt-get install -y nodejs) {host} → Providers에서 로그인하세요. T3 Code는 머신 안에 자체 antigravity-acp 세션을 유지하며 로그인 링크는 이 프로필의 브라우저에서 열립니다.',
   'Install your agent CLIs and add API keys or sign in under anclav → AI Agents. Orca runs them inside this machine.':
     'anclav → AI 에이전트에서 에이전트 CLI를 설치하고 API 키를 추가하거나 로그인하세요. Orca가 이 머신 안에서 실행합니다.',
-  'Click Open above, open Settings → SSH, click Add Target, enter {host} (user, key, and proxy come from ~/.ssh/config), click Test, then Save.':
-    '위의 «열기»를 클릭한 뒤 Settings → SSH를 열고 Add Target을 눌러 {host}을(를) 입력하고(사용자, 키, 프록시는 ~/.ssh/config에서 가져옵니다) Test를 누른 다음 Save하세요.',
+  'Click Open above, open Settings → SSH, click Add Target, enter {host} (user, key, and proxy come from {sshConfig}), click Test, then Save.':
+    '위의 «열기»를 클릭한 뒤 Settings → SSH를 열고 Add Target을 눌러 {host}을(를) 입력하고(사용자, 키, 프록시는 {sshConfig}에서 가져옵니다) Test를 누른 다음 Save하세요.',
   'Create or open a remote workspace on {host} and select folder {path}. Orca installs its remote daemon on first connect.':
     '{host}에서 원격 워크스페이스를 만들거나 열고 폴더 {path}을(를) 선택하세요. 첫 연결 시 Orca가 원격 데몬을 설치합니다.',
   'Pick your agent in Orca. Claude Code, Codex, and OpenCode reuse /usr/local/bin and credentials from anclav. Antigravity (agy) uses Orca\'s own antigravity-acp session inside the machine and signs in once through this profile\'s browser.':
     'Orca에서 에이전트를 선택하세요. Claude Code, Codex, OpenCode는 /usr/local/bin과 anclav 자격 증명을 그대로 씁니다. Antigravity(agy)는 머신 안에서 Orca 자체 antigravity-acp 세션을 사용하며 이 프로필의 브라우저로 한 번 로그인합니다.',
   'Install your agent CLIs and add API keys or sign in under anclav → AI Agents. API keys stay on this computer and never touch the machine disk.':
     'anclav → AI 에이전트에서 에이전트 CLI를 설치하고 API 키를 추가하거나 로그인하세요. API 키는 이 컴퓨터에만 남고 머신 디스크에 저장되지 않습니다.',
-  'Click Open above, open Settings → Machines (or Add machine in the sidebar), and pick {host} from ~/.ssh/config, or run the CLI command above.':
-    '위의 «열기»를 클릭한 뒤 Settings → Machines(또는 사이드바의 Add machine)를 열어 ~/.ssh/config에서 {host}을(를) 선택하거나 위의 CLI 명령을 실행하세요.',
+  'Click Open above, open Settings → Machines (or Add machine in the sidebar), and pick {host} from {sshConfig}, or run the CLI command above.':
+    '위의 «열기»를 클릭한 뒤 Settings → Machines(또는 사이드바의 Add machine)를 열어 {sshConfig}에서 {host}을(를) 선택하거나 위의 CLI 명령을 실행하세요.',
   'In herdr, choose SSH host {host} and open folder {path}. Agent sessions stay running in the background over SSH.':
     'herdr에서 SSH 호스트 {host}을(를) 선택하고 폴더 {path}을(를) 여세요. 에이전트 세션이 SSH로 백그라운드에서 계속 실행됩니다.',
   'Run claude, codex, or opencode in the workspace. They use /usr/local/bin and your anclav credentials, and sign-in links open in this profile\'s browser.':
     '워크스페이스에서 claude, codex, opencode를 실행하세요. /usr/local/bin과 anclav 자격 증명을 사용하며 로그인 링크는 이 프로필의 브라우저에서 열립니다.',
   'Install OpenCode and add API keys or custom endpoints (or import them from this computer) under anclav → AI Agents.':
     'anclav → AI 에이전트에서 OpenCode를 설치하고 API 키나 사용자 지정 엔드포인트를 추가하거나 이 컴퓨터에서 가져오세요.',
-  'Click Open above, press ⌘⇧P (or open Server Settings) → Add SSH Server, and select {host} from ~/.ssh/config.':
-    '위의 «열기»를 클릭한 뒤 ⌘⇧P(또는 Server Settings) → Add SSH Server를 열어 ~/.ssh/config에서 {host}을(를) 선택하세요.',
+  'Click Open above, press {shortcut} (or open Server Settings) → Add SSH Server, and select {host} from {sshConfig}.':
+    '위의 «열기»를 클릭한 뒤 {shortcut}(또는 Server Settings) → Add SSH Server를 열어 {sshConfig}에서 {host}을(를) 선택하세요.',
   'In OpenCode, choose SSH host {host} and open folder {path}.':
     'OpenCode에서 SSH 호스트 {host}을(를) 선택하고 폴더 {path}을(를) 여세요.',
   'OpenCode uses the models and config inside this machine while provider keys stay on this computer. Any sign-in link opens in this profile\'s browser.':
@@ -229,8 +229,8 @@ export const koOverview: Record<string, string> = {
     '워크스페이스 안에서 cd {path}를 실행하고 /usr/local/bin에서 claude, codex 또는 opencode를 시작하세요.',
   'Credentials, forwarded ports, file drag-and-drop, and notifications work over SSH, and sign-in links open in this profile\'s browser.':
     '자격 증명, 포트 포워딩, 파일 드래그 앤 드롭, 알림이 SSH로 작동하며 로그인 링크는 이 프로필의 브라우저에서 열립니다.',
-  'Click Open above, open Settings → Remote Hosts, and add {host} from ~/.ssh/config.':
-    '위의 «열기»를 클릭한 뒤 Settings → Remote Hosts를 열고 ~/.ssh/config에서 {host}을(를) 추가하세요.',
+  'Click Open above, open Settings → Remote Hosts, and add {host} from {sshConfig}.':
+    '위의 «열기»를 클릭한 뒤 Settings → Remote Hosts를 열고 {sshConfig}에서 {host}을(를) 추가하세요.',
   'Create a remote task or workspace on {host} and open folder {path}.':
     '{host}에서 원격 작업 또는 워크스페이스를 만들고 폴더 {path}을(를) 여세요.',
   'Superset runs agents inside this machine using /usr/local/bin and your anclav credentials. Sign-in links open in this profile\'s browser.':
@@ -319,4 +319,20 @@ export const koOverview: Record<string, string> = {
   'Could not check whether {name} CLI is installed in this profile.':
     '이 프로필에 {name} CLI가 설치되어 있는지 확인할 수 없었습니다.',
   'Synced folders and the bridge to this computer': '동기화 폴더와 이 컴퓨터로의 브리지',
+  'Port pages': '포트 페이지',
+  "What's new in {version}": '{version}의 새로운 기능',
+  'Your profiles and settings are preserved. Here is what changed in this update:':
+    '프로필과 설정은 그대로 유지됩니다. 이번 업데이트의 주요 변경 사항:',
+  'Windows 11 & quick setup': 'Windows 11 및 빠른 설정',
+  'Native WSL2 engine, dark one-click installer, frameless window, and a 3-step setup flow.':
+    '네이티브 WSL2 엔진, 다크 원클릭 설치 프로그램, 프레임리스 창, 3단계 초기 설정을 지원합니다.',
+  'Live OpenCode & Near AI': '실시간 OpenCode 및 Near AI',
+  'Instant Connect modal updates for OpenCode, full Near AI model list, and automatic SSH config setup.':
+    'OpenCode 연결 창 즉시 반영, 전체 Near AI 모델 목록 표시, 자동 SSH 설정을 제공합니다.',
+  'Smoother browser & workspace': '더 매끄러운 브라우저와 작업 공간',
+  'Closing the last browser tab keeps the window open, responsive topbar icons on narrow windows, and calmer banners.':
+    '마지막 탭을 닫아도 창이 유지되며, 좁은 창에서 상단 바 아이콘 자동 축소와 차분한 배너를 적용했습니다.',
+  'Fluid launch & 3-OS polish': '부드러운 시작과 3개 OS 최적화',
+  'Smooth startup animation and native shortcuts & instructions for macOS, Linux, and Windows.':
+    '부드러운 시작 애니메이션과 macOS, Linux, Windows별 기본 단축키 및 가이드를 반영했습니다.',
 }

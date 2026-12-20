@@ -121,14 +121,16 @@ impl LocalVault {
     /// Reads and decrypts `vault.enc` under the shared lock; anything else (no
     /// file yet, a rekey that stopped part-way) under the exclusive one.
     fn read_settled(&self) -> PortResult<(MasterKey, VaultBlob)> {
-        if !self.pending_path.exists() {
-            let shared = json::hold(&self.lock_path, true)?;
-            match fs::read(&self.vault_path) {
-                Ok(bytes) => return self.decrypt_with_retry(&bytes, true),
-                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-                Err(e) => return Err(e.into()),
+        {
+            let _shared = json::hold(&self.lock_path, true)?;
+            self.ensure_scope_current()?;
+            if !self.pending_path.try_exists()? {
+                match fs::read(&self.vault_path) {
+                    Ok(bytes) => return self.decrypt_with_retry(&bytes, true),
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                    Err(e) => return Err(e.into()),
+                }
             }
-            drop(shared);
         }
         let _excl = json::hold(&self.lock_path, false)?;
         self.read_or_migrate_locked()

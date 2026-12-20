@@ -4,7 +4,7 @@
 //! exactly that version. The same use case as `anclav project diff` and `accept`.
 
 use serde::Serialize;
-use tauri::AppHandle;
+use crate::AppHandle;
 
 use crate::error::CommandResult;
 use crate::off_main;

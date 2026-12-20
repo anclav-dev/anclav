@@ -5,7 +5,7 @@ import { afterEach, describe, it } from 'node:test'
 import { act, h, renderUi, screen, userClick, waitFor } from './render.ts'
 import { SidebarImageUpdateButton, SidebarImageUpdateRailButton } from '../src/app/SidebarImageUpdateButton.tsx'
 import { SystemImageUpdateRow } from '../src/features/settings/components/SystemImageUpdateRow.tsx'
-import type { ImageDownload, ImageOffer } from '../src/shared/api.ts'
+import { api, type ImageDownload, type ImageOffer } from '../src/shared/api.ts'
 import {
   cancelDownload,
   checkImageUpdateNow,
@@ -17,6 +17,7 @@ import {
   useImageUpdate,
 } from '../src/shared/image-update-store.ts'
 import { STORAGE_KEYS, type StorageLike } from '../src/shared/storage.ts'
+import { publishWinEngineReadiness, resetWinEngineStoreForTests } from '../src/shared/win-engine-store.ts'
 
 function memoryStorage(initial: Record<string, string> = {}): StorageLike {
   const map = new Map(Object.entries(initial))
@@ -156,6 +157,56 @@ describe('image-update-store', () => {
     assert.equal(started, 1, 'autoDownload kicks off startDownload once for the offered image')
     act(() => setAutoUpdateImages(true))
     assert.equal(started, 1, 'does not trigger a duplicate auto-download for the same imageId')
+  })
+
+  it('re-triggers startup check when Windows engine becomes runnable mid-flight', async () => {
+    const saved = {
+      appSettings: api.appSettings,
+      imageOffer: api.imageOffer,
+    }
+    const w = window as { __TAURI_INTERNALS__?: unknown }
+    const hadTauri = '__TAURI_INTERNALS__' in w
+    const prevTauri = w.__TAURI_INTERNALS__
+    w.__TAURI_INTERNALS__ = {}
+
+    let offerCalls = 0
+    let rejectFirst!: (err: Error) => void
+    resetImageUpdateStoreForTest(undefined, { onDownload: () => () => {} })
+    api.appSettings = async () => { throw new Error('WSL2 engine is not running') }
+    api.imageOffer = () => {
+      offerCalls += 1
+      if (offerCalls === 1) {
+        return new Promise<ImageOffer>((_, reject) => { rejectFirst = reject })
+      }
+      return Promise.resolve({ current: OFFER_UPDATE.current, state: 'upToDate', image: null, bytes: null, download: null })
+    }
+
+    try {
+      const first = initImageUpdateCheck()
+      await waitFor(() => assert.equal(offerCalls, 1))
+      publishWinEngineReadiness({
+        state: 'ready',
+        probe: {
+          arch: 'x86_64',
+          kernel: '6.6.87-microsoft-standard-WSL2',
+          cpu_virt: 'intel_vmx',
+          kvm: 'read_write',
+          fuse_rw: true,
+          interop_blocked: true,
+          engine_version: '0.3.9',
+        },
+      })
+      rejectFirst(new Error('WSL2 engine is not running'))
+      await first
+      await waitFor(() => assert.equal(offerCalls, 2))
+    } finally {
+      resetImageUpdateStoreForTest()
+      api.appSettings = saved.appSettings
+      api.imageOffer = saved.imageOffer
+      if (hadTauri) w.__TAURI_INTERNALS__ = prevTauri
+      else delete w.__TAURI_INTERNALS__
+      resetWinEngineStoreForTests()
+    }
   })
 })
 

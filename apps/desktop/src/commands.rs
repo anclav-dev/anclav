@@ -16,7 +16,7 @@ use crate::{
 };
 
 #[expect(clippy::too_many_lines, reason = "the list of every command, one per line")]
-pub(crate) fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
+pub(crate) fn handler() -> impl Fn(tauri::ipc::Invoke<crate::AppRuntime>) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
         machines::list_profiles,
         folders::list_folders,
@@ -259,6 +259,7 @@ pub(crate) fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + '
         autostart::set_launch_at_login,
         auto_update::set_auto_update_components,
         quit_guard::confirm_app_quit,
+        quit_guard::cancel_app_quit,
         activity::list_connections,
         activity::blocked_since,
         activity::exit_address,
@@ -350,5 +351,8 @@ pub(crate) fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + '
         telemetry::reset_telemetry_id,
         telemetry::build_error_report,
         telemetry::send_error_report,
+        crate::win_stub::daemon_call,
+        crate::win_stub::win_engine_status,
+        crate::win_stub::win_engine_setup,
     ]
 }

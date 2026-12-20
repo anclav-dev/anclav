@@ -307,3 +307,84 @@ fn set_ssh_exit_persists_public_metadata_and_keeps_secrets_in_vault() {
         Some("set-test-pass")
     );
 }
+
+#[test]
+fn set_saved_proxy_from_ssh_exit_snapshots_and_clears_ssh_secrets() {
+    use anclav_app::{SaveProxyInput, SecretVault};
+    use anclav_domain::{ProxyKind, ProxyNames, PublicExit, SshExit, TUNNEL_USER};
+
+    const HOST_KEY: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl";
+    const PRIV_KEY: &str =
+        "-----BEGIN OPENSSH PRIVATE KEY-----\nSAVED-PROXY-RETIRE-KEY\n-----END OPENSSH PRIVATE KEY-----\n";
+
+    let dir = tempfile::tempdir().unwrap();
+    let setup = Ctx::for_tests(dir.path());
+    let mut rng = StdRng::seed_from_u64(107);
+    let ssh_prof = setup.profile_service().create("SshToSaved", &mut rng).unwrap();
+    let plain_prof = setup.profile_service().create("PlainToSaved", &mut rng).unwrap();
+    let (saved_proxy, _) = setup
+        .proxy_library()
+        .save_or_find(
+            SaveProxyInput {
+                name: Some("Pool Proxy".into()),
+                kind: ProxyKind::Socks5,
+                host: "10.0.0.9".into(),
+                port: 1080,
+                user: None,
+                password: None,
+                names: ProxyNames::Proxy,
+                last_check: None,
+            },
+            &mut rng,
+        )
+        .unwrap();
+    let ssh = SshExit::new(
+        "198.51.100.88",
+        22,
+        TUNNEL_USER,
+        HOST_KEY,
+        ProxyNames::Proxy,
+        PRIV_KEY.to_owned(),
+        None,
+    )
+    .unwrap();
+    setup
+        .profile_service()
+        .set_exit(&ssh_prof.id, &Exit::Ssh(Box::new(ssh)))
+        .unwrap();
+
+    // Switching from PublicExit::Ssh -> --saved-proxy must prepare secrets to snapshot the old SSH exit.
+    let ctx = Ctx::for_tests(dir.path());
+    assert!(matches!(ctx.snapshot_ssh_exit(&ssh_prof.id), Some(Exit::Ssh(_))));
+    let mut args = empty_args(ssh_prof.id.as_str().to_owned());
+    args.exit = ExitArgs {
+        saved_proxy: Some(saved_proxy.id.as_str().to_owned()),
+        ..ExitArgs::default()
+    };
+    run(&ctx, args).unwrap();
+    assert!(
+        ctx.secrets_prepared(),
+        "replacing an SSH exit with --saved-proxy must prepare secrets for key retirement"
+    );
+    let updated = ctx.profile_service().get(&ssh_prof.id).unwrap();
+    assert_eq!(
+        updated.exit,
+        PublicExit::Saved {
+            id: saved_proxy.id.clone()
+        }
+    );
+    assert_eq!(ctx.snapshot_ssh_exit(&ssh_prof.id), None);
+    if let Some(vid) = &updated.vault_id {
+        assert!(SecretVault::get(&*ctx.vault, vid).unwrap().exit.is_empty());
+    }
+
+    // Switching from PublicExit::None -> --saved-proxy must not trigger prepare_secrets.
+    let plain_ctx = Ctx::for_tests(dir.path());
+    let mut plain_args = empty_args(plain_prof.id.as_str().to_owned());
+    plain_args.exit = ExitArgs {
+        saved_proxy: Some(saved_proxy.id.as_str().to_owned()),
+        ..ExitArgs::default()
+    };
+    run(&plain_ctx, plain_args).unwrap();
+    assert!(!plain_ctx.secrets_prepared());
+}

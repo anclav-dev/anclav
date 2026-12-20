@@ -9,6 +9,7 @@ import { api, CoreError, type ImageDownload, type ImageOffer } from './api'
 import { t } from './i18n'
 import { STORAGE_KEYS, readStored, removeStored, writeStored, type StorageLike } from './storage'
 import { showToast } from './ui/toast'
+import { onWinEngineBecameRunnable } from './win-engine-store'
 
 export type ImageUpdateStep = 'download' | 'check' | 'import'
 
@@ -48,11 +49,14 @@ const defaultDeps = () => ({
 
 let snap: ImageUpdateSnapshot = { state: { phase: 'idle' }, checking: false, checkedResult: null }
 let checkedInSession = false
+let checkingStartup = false
+let startupRetryPending = false
 let tracked: { imageId: string; bytes: number | null } | null = null
 let startedHere = false
 let autoDownloadEnabled = false
 const autoStartedIds = new Set<string>()
 let stopEvent: (() => void) | null = null
+let stopWinEngine: (() => void) | null = null
 let deps = defaultDeps()
 
 function emit(patch: Partial<ImageUpdateSnapshot>): void {
@@ -66,6 +70,16 @@ const subscribe = (listener: () => void) => {
 }
 const getSnapshot = (): ImageUpdateSnapshot => snap
 const isRealDesktop = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
+const isWinEngineNotReadyError = (error: unknown): boolean => {
+  if (error instanceof CoreError) {
+    const code: string = error.code
+    if (code === 'engine_not_ready' || code === 'engine_disconnected') return true
+    const detail = error.params.detail ?? ''
+    if (/WSL2 engine (is not running|disconnected)/i.test(detail)) return true
+  }
+  const msg = error instanceof Error ? error.message : String(error)
+  return /WSL2 engine (is not running|disconnected)/i.test(msg)
+}
 const isPreviewUpdateDemo = () => {
   if (typeof window === 'undefined') return false
   const params = new URLSearchParams(window.location.search)
@@ -170,21 +184,52 @@ export function setAutoUpdateImages(enabled: boolean): void {
  *  hidden when no local image is installed yet; only auto-downloads when
  *  `autoUpdateImages` is enabled in app settings. */
 export async function initImageUpdateCheck(options?: ImageUpdateInitOptions): Promise<void> {
-  if (checkedInSession) return
+  if (checkedInSession || checkingStartup) return
   if (!options?.offerFn && !isRealDesktop() && !isPreviewUpdateDemo()) return
   const storage = options && 'storage' in options ? options.storage : undefined
   if (readStored(STORAGE_KEYS.autoUpdate, storage) === '0') return
 
-  checkedInSession = true
-  applyDeps(options)
-  if (options?.autoDownload !== undefined) {
-    autoDownloadEnabled = options.autoDownload
-  } else if (!options?.offerFn && isRealDesktop()) {
-    autoDownloadEnabled = await api.appSettings().then(s => Boolean(s.autoUpdateImages)).catch(() => false)
+  if (!options?.offerFn && isRealDesktop() && !stopWinEngine) {
+    stopWinEngine = onWinEngineBecameRunnable(() => {
+      if (checkedInSession) return
+      if (checkingStartup) {
+        startupRetryPending = true
+        return
+      }
+      void initImageUpdateCheck()
+    })
   }
-  let offer: ImageOffer
-  try { offer = await (options?.offerFn ?? api.imageOffer)() } catch { return }
-  applyOffer(offer, false)
+
+  checkingStartup = true
+  try {
+    applyDeps(options)
+    let appSettingsNotReady = false
+    if (options?.autoDownload !== undefined) {
+      autoDownloadEnabled = options.autoDownload
+    } else if (!options?.offerFn && isRealDesktop()) {
+      try {
+        autoDownloadEnabled = Boolean((await api.appSettings()).autoUpdateImages)
+      } catch (err) {
+        autoDownloadEnabled = false
+        appSettingsNotReady = isWinEngineNotReadyError(err)
+      }
+    }
+    let offer: ImageOffer
+    try { offer = await (options?.offerFn ?? api.imageOffer)() } catch { return }
+    if (appSettingsNotReady) {
+      // Do not lock `checkedInSession = true` with a stale `autoDownloadEnabled = false`:
+      // `onWinEngineBecameRunnable` (or an already-queued `startupRetryPending`) will re-run
+      // once the WSL2 engine is runnable so the real `autoUpdateImages` setting applies.
+      return
+    }
+    checkedInSession = true
+    applyOffer(offer, false)
+  } finally {
+    const retry = startupRetryPending && !checkedInSession
+    checkingStartup = false
+    startupRetryPending = false
+    if (retry) void initImageUpdateCheck()
+  }
 }
 
 /** Explicit user-triggered check (Settings → General → System image). Always
@@ -253,7 +298,11 @@ export function resetImageUpdateStoreForTest(
 ): void {
   stopEvent?.()
   stopEvent = null
+  stopWinEngine?.()
+  stopWinEngine = null
   checkedInSession = false
+  checkingStartup = false
+  startupRetryPending = false
   startedHere = false
   autoDownloadEnabled = false
   autoStartedIds.clear()

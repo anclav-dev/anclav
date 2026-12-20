@@ -191,3 +191,104 @@ fn wake_err_from_anyhow_formats_keychain_interaction_not_allowed_actionably() {
         "anclav: machine 'dev-vm' could not start: disk missing"
     );
 }
+
+#[test]
+fn wake_local_profile_skips_secrets_for_offline_unencrypted_profile_when_store_unavailable() {
+    use anclav_app::StoreKind;
+    use anclav_domain::{Exit, IMAGE_FILES, IMAGE_MANIFEST};
+    use anclav_store_fs::ImageManifest;
+
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = test_ctx(dir.path());
+
+    // Import a minimal manifest matching the host's guest protocol so wake proceeds into `start_noninteractive`.
+    let build = tempfile::tempdir().unwrap();
+    for file in IMAGE_FILES {
+        std::fs::write(build.path().join(file), b"test").unwrap();
+    }
+    let manifest = ImageManifest {
+        os: "debian".into(),
+        kernel_release: "6.12".into(),
+        kernel_format: "raw".into(),
+        root_partition: 1,
+        base_fs_uuid: "00000000-0000-0000-0000-000000000001".into(),
+        base_part_uuid: "00000000-0000-0000-0000-000000000002".into(),
+        built_at: "2026-01-01T00:00:00Z".into(),
+        packages: 1,
+        guest_protocol: Some(ctx.runtime.guest_protocol()),
+        browser_version: None,
+    };
+    std::fs::write(
+        build.path().join(IMAGE_MANIFEST),
+        serde_json::to_vec(&manifest).unwrap(),
+    )
+    .unwrap();
+    ctx.images.import(build.path()).unwrap();
+
+    let mut rng = StdRng::seed_from_u64(34);
+    let offline = ctx.profile_service().create("offline-wake", &mut rng).unwrap();
+    let authed_prof = ctx.profile_service().create("authed-wake", &mut rng).unwrap();
+    ctx.profile_service()
+        .set_exit(
+            &authed_prof.id,
+            &Exit::Socks5(
+                anclav_domain::Proxy::new(
+                    "198.51.100.10",
+                    1080,
+                    Some(anclav_domain::Credentials {
+                        user: "alice".into(),
+                        password: "secret-pass".into(),
+                    }),
+                )
+                .unwrap(),
+            ),
+        )
+        .unwrap();
+
+    // Switch settings to an unavailable external secret store (Bitwarden with empty ProgramDirs).
+    ctx.settings
+        .update(|s| s.secrets.kind = StoreKind::Bitwarden)
+        .unwrap();
+
+    let sock = ctx.runtime.ssh_socket_for(&offline);
+    let err = recover_proxy(&ctx, &sock, offline.id.as_str(), io::ErrorKind::NotFound)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        !err.contains("Bitwarden"),
+        "offline unencrypted local wake must not fail on locked/unavailable external secret store: {err}"
+    );
+    assert!(!ctx.secrets_prepared());
+
+    // A local profile requiring vault secrets still checks the secret store via `start_noninteractive`.
+    let authed_sock = ctx.runtime.ssh_socket_for(&authed_prof);
+    let authed_err = recover_proxy(&ctx, &authed_sock, authed_prof.id.as_str(), io::ErrorKind::NotFound)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        authed_err.contains("Bitwarden"),
+        "profile requiring secrets must still fail cleanly when external store is unavailable: {authed_err}"
+    );
+}
+
+#[test]
+fn resolve_profile_socket_returns_local_and_server_canonical_sockets() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = test_ctx(dir.path());
+    let mut rng = StdRng::seed_from_u64(34);
+
+    let local = ctx.profile_service().create("local-box", &mut rng).unwrap();
+    let mut server = ctx.profile_service().create("remote-box", &mut rng).unwrap();
+    server.location = Location::Server(ServerId::generate(&mut rng));
+    ctx.profiles.save(&server).unwrap();
+
+    assert_eq!(
+        resolve_profile_socket(&ctx, local.id.as_str()).unwrap(),
+        ctx.layout.run(&local.id).join("ssh.sock")
+    );
+    let server_sock = resolve_profile_socket(&ctx, server.id.as_str()).unwrap();
+    assert_eq!(server_sock, ctx.runtime.ssh_socket_for(&server));
+    assert_ne!(server_sock, ctx.layout.run(&server.id).join("ssh.sock"));
+    assert!(server_sock.ends_with("ssh.sock"));
+    assert!(resolve_profile_socket(&ctx, "missing-profile").is_err());
+}

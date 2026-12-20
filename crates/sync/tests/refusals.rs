@@ -99,3 +99,40 @@ fn a_change_the_machine_refuses_for_good_waits_and_says_why() {
     assert!(matches!(engine.status().error, Some(Stop::Refused(_))));
     fs::set_permissions(&ro, fs::Permissions::from_mode(0o755)).unwrap();
 }
+
+#[test]
+fn a_retried_refusal_clears_error_and_retry_timer_once_it_succeeds() {
+    let p = Pair::new();
+    write(&p.host.join("ro/keep.txt"), "k");
+    let mut engine = Engine::new(p.project.clone());
+    let mut conn = p.conn();
+    Pair::settle(&mut engine, &mut conn);
+
+    let ro = p.guest().join("ro");
+    fs::set_permissions(&ro, fs::Permissions::from_mode(0o555)).unwrap();
+    write(&p.host.join("ro/new.txt"), "n");
+    let first = engine
+        .cycle(
+            &mut conn,
+            0,
+            Changes::Paths(BTreeSet::from(["ro/new.txt".to_owned()])),
+            Changes::Nothing,
+        )
+        .unwrap();
+    assert_eq!(first.refused, 1);
+    assert!(matches!(engine.status().error, Some(Stop::Refused(_))));
+    assert!(engine.next_try().is_some());
+
+    // Restore write permission and wait until the lasting refusal is due, then
+    // retry with no watcher notice: the retry succeeds and clears status + timer.
+    fs::set_permissions(&ro, fs::Permissions::from_mode(0o755)).unwrap();
+    std::thread::sleep(FIRST_WAIT + Duration::from_millis(50));
+    let retried = engine
+        .cycle(&mut conn, 0, Changes::Nothing, Changes::Nothing)
+        .unwrap();
+    assert_eq!(retried.changes, 1);
+    assert_eq!(retried.refused, 0);
+    assert_eq!(read(&p.guest().join("ro/new.txt")), "n");
+    assert_eq!(engine.status().error, None);
+    assert_eq!(engine.next_try(), None);
+}

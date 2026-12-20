@@ -11,7 +11,7 @@ use anclav_domain::{
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use serde::Serialize;
-use tauri::AppHandle;
+use crate::AppHandle;
 
 use crate::error::{Code, CommandError, CommandResult};
 use crate::machine_projects::bound;

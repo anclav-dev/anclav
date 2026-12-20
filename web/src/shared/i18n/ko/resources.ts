@@ -217,4 +217,5 @@ export const koResources: Record<string, string> = {
   'Memory this machine takes from this computer over the last 5 minutes': '지난 5분 동안 이 머신이 이 컴퓨터에서 사용한 메모리',
   'Space this profile takes on disk out of its limit': '제한 용량 대비 이 프로필이 디스크에서 사용하는 공간',
   'This profile runs directly on your server': '이 프로필은 서버에서 직접 실행됩니다',
+  'Snapshot pages': '스냅샷 페이지',
 }

@@ -39,6 +39,7 @@ export const ruProcesses: Record<string, string> = {
   'Open {name}': 'Открыть {name}',
   // Settings → General.
   'Show the icon in the menu bar': 'Показывать значок в строке меню',
+  'Show the icon in the system tray': 'Показывать значок в области уведомлений',
   'A click on it shows the running machines with their load, and starts or stops them.': 'По щелчку показывает запущенные машины и их нагрузку; там же их можно запустить или остановить.',
   // The charts' scale.
   // The process monitor's views, columns and window.

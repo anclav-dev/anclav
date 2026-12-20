@@ -216,18 +216,16 @@ function ConsentNotice({
   )
 }
 
-function IpQualityModalBody({
-  target,
-  onClose,
-}: {
-  target: IpQualityTarget
-  onClose: () => void
-}) {
+function IpQualityModalBody({ target, onClose }: { target: IpQualityTarget; onClose: () => void }) {
   const [remember, setRemember] = useState(false)
   const [consented, setConsented] = useState(() => readStored(STORAGE_KEYS.ipQualityConsent) === '1')
   const [seq, setSeq] = useState(0)
-  const [settled, setSettled] = useState<{ seq: number; report: IpQualityReport | null; error: string | null } | null>(null)
+  const [settled, setSettled] = useState<{ key: string; report: IpQualityReport | null; error: string | null } | null>(null)
   const [keysStatus, setKeysStatus] = useState<IpQualityKeysStatus>(EMPTY_KEYS)
+
+  const targetKind = target.kind
+  const targetId = target.kind === 'profile' ? target.profileId : target.proxyId
+  const requestKey = `${targetKind}:${targetId}:${seq}`
 
   useEffect(() => {
     let active = true
@@ -238,19 +236,20 @@ function IpQualityModalBody({
   useEffect(() => {
     if (!consented) return
     let active = true
-    const req = target.kind === 'profile'
-      ? api.checkProfileIpQuality(target.profileId)
-      : api.checkSavedProxyIpQuality(target.proxyId)
+    const key = `${targetKind}:${targetId}:${seq}`
+    const req = targetKind === 'profile'
+      ? api.checkProfileIpQuality(targetId)
+      : api.checkSavedProxyIpQuality(targetId)
     req.then(
-      next => { if (active) setSettled({ seq, report: next, error: null }) },
-      (e: unknown) => { if (active) setSettled({ seq, report: null, error: errorMessage(e) }) },
+      next => { if (active) setSettled({ key, report: next, error: null }) },
+      (e: unknown) => { if (active) setSettled({ key, report: null, error: errorMessage(e) }) },
     )
     return () => { active = false }
-  }, [consented, seq, target])
+  }, [consented, seq, targetKind, targetId])
 
-  const loading = consented && settled?.seq !== seq
-  const report = settled?.seq === seq ? settled.report : null
-  const loadError = settled?.seq === seq ? settled.error : null
+  const loading = consented && settled?.key !== requestKey
+  const report = settled?.key === requestKey ? settled.report : null
+  const loadError = settled?.key === requestKey ? settled.error : null
 
   const confirmAndRun = () => {
     if (remember) writeStored(STORAGE_KEYS.ipQualityConsent, '1')

@@ -7,9 +7,8 @@
 use anclav_store_fs::Layout;
 use tauri::webview::{NewWindowResponse, PageLoadEvent};
 use tauri::window::Color;
-use tauri::{
-    AppHandle, Manager, Theme, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Window, WindowEvent, Wry,
-};
+use tauri::{Manager, Theme, Url, WebviewUrl, WindowEvent};
+use crate::{AppHandle, WebviewWindow, WebviewWindowBuilder, Window};
 
 /// The main window's label; `capabilities/main.json` grants commands to it.
 pub const MAIN: &str = "main";
@@ -20,7 +19,7 @@ const HEIGHT: f64 = 720.0;
 const MIN_WIDTH: f64 = 720.0;
 const MIN_HEIGHT: f64 = 480.0;
 /// The window's tone (`--app-chrome-background`), shown before the first frame.
-const BACKGROUND: Color = Color(13, 13, 13, 255);
+const BACKGROUND: Color = Color(20, 20, 20, 255);
 /// Whether this run is a test copy (`crate::test_hooks`); a release build never is.
 #[cfg(any(debug_assertions, feature = "test-hooks"))]
 pub fn test_copy() -> bool {
@@ -86,8 +85,8 @@ pub fn build_main(app: &AppHandle) -> tauri::Result<WebviewWindow> {
 /// window it opens itself, the app's own web data.
 pub fn guarded<'a>(
     app: &AppHandle,
-    builder: WebviewWindowBuilder<'a, Wry, AppHandle>,
-) -> WebviewWindowBuilder<'a, Wry, AppHandle> {
+    builder: WebviewWindowBuilder<'a, AppHandle>,
+) -> WebviewWindowBuilder<'a, AppHandle> {
     // One look, dark: the frame, native menus and controls are dark whatever
     // the system theme.
     let builder = builder
@@ -230,7 +229,7 @@ pub const TRAFFIC_LIGHTS_COMPACT: tauri::LogicalPosition<f64> = tauri::LogicalPo
 /// macOS: no title bar and no title; the window buttons centred in the page's
 /// 44 px header row.
 #[cfg(target_os = "macos")]
-fn frame(builder: WebviewWindowBuilder<'_, Wry, AppHandle>) -> WebviewWindowBuilder<'_, Wry, AppHandle> {
+fn frame(builder: WebviewWindowBuilder<'_, AppHandle>) -> WebviewWindowBuilder<'_, AppHandle> {
     builder
         .title_bar_style(tauri::TitleBarStyle::Overlay)
         .hidden_title(true)
@@ -239,7 +238,7 @@ fn frame(builder: WebviewWindowBuilder<'_, Wry, AppHandle>) -> WebviewWindowBuil
 
 /// Linux: the system's usual frame; the page adds no strip.
 #[cfg(not(target_os = "macos"))]
-fn frame(builder: WebviewWindowBuilder<'_, Wry, AppHandle>) -> WebviewWindowBuilder<'_, Wry, AppHandle> {
+fn frame(builder: WebviewWindowBuilder<'_, AppHandle>) -> WebviewWindowBuilder<'_, AppHandle> {
     builder
 }
 

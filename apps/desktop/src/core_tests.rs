@@ -130,3 +130,23 @@ fn a_temporary_cli_refuses_what_other_programs_keep() {
         assert_eq!(err.params.get("why").map(String::as_str), Some(why));
     }
 }
+
+#[test]
+fn resolve_win_wsl_dir_accepts_existing_abs_dir_and_rejects_unsafe_inputs() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("not-a-dir");
+    std::fs::write(&file, "x").unwrap();
+
+    assert_eq!(resolve_win_wsl_dir(Some(dir.path().as_os_str().to_os_string())), Some(dir.path().to_path_buf()));
+    assert_eq!(resolve_win_wsl_dir(None), None);
+    assert_eq!(resolve_win_wsl_dir(Some(std::ffi::OsString::new())), None);
+    assert_eq!(resolve_win_wsl_dir(Some(std::ffi::OsString::from("relative/path"))), None);
+    assert_eq!(resolve_win_wsl_dir(Some(file.as_os_str().to_os_string())), None);
+    assert_eq!(resolve_win_wsl_dir(Some(dir.path().join("missing").as_os_str().to_os_string())), None);
+    let traversal = dir.path().join("sub").join("..");
+    assert_eq!(resolve_win_wsl_dir(Some(traversal.as_os_str().to_os_string())), None);
+    assert_eq!(
+        resolve_win_wsl_dir(Some(std::ffi::OsString::from(format!("{}\0x", dir.path().display())))),
+        None
+    );
+}

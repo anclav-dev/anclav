@@ -68,4 +68,5 @@ export const zhTools: Record<string, string> = {
   'Allow without asking until the machine stops': '在虚拟机停止前无需询问直接允许',
   'Allow permanently for this profile (re-asks if build files change)': '对此配置文件永久允许（如果构建文件更改会重新询问）',
   'Tool request: {tool}': '工具请求：{tool}',
+  'Tool run pages': '运行记录分页',
 }

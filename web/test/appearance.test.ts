@@ -27,8 +27,8 @@ describe('color-math', () => {
     assert.equal(normalizeHex('#ABC'), '#aabbcc')
     assert.equal(normalizeHex(' f0a '), '#ff00aa')
     assert.equal(normalizeHex('#C64A00'), '#c64a00')
-    assert.equal(DEFAULT_BACKGROUND, '#080808')
-    assert.equal(DEFAULT_SURFACE, '#111111')
+    assert.equal(DEFAULT_BACKGROUND, '#141414')
+    assert.equal(DEFAULT_SURFACE, '#080808')
     assert.equal(DEFAULT_ACCENT, '#c64a00')
     assert.equal(COLOR_PRESETS[0]?.id, 'anclav')
     assert.equal(COLOR_PRESETS[0]?.label, 'anclav')
@@ -277,7 +277,7 @@ describe('appearance state and CSS variable derivation', () => {
       { label: 'light', colors: { background: '#f5f5f5', surface: '#ebebeb', foreground: '#171717', accent: '' } },
     ]
     for (const c of cases) {
-      const normal = appearanceVars({ ...DEFAULT_APPEARANCE, colors: c.colors, contrast: 'default' }, false)
+      const normal = appearanceVars({ ...DEFAULT_APPEARANCE, colors: c.colors, contrast: 'normal' }, false)
       const high = appearanceVars({ ...DEFAULT_APPEARANCE, colors: c.colors, contrast: 'more' }, false)
       const fg = effectiveColor(c.colors, 'foreground')
       const popupAccent = high.vars['--popup-accent']

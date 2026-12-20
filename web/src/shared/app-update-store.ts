@@ -5,6 +5,7 @@ import { useSyncExternalStore } from 'react'
 
 import { api, CoreError, type AppUpdateCheck, type AppUpdateProgress } from './api'
 import { STORAGE_KEYS, readStored, removeStored, writeStored } from './storage'
+import { onWinEngineBecameRunnable } from './win-engine-store'
 
 const INITIAL_DELAY_MS = 500
 const POLL_INTERVAL_MS = 4 * 60 * 60 * 1000
@@ -40,8 +41,10 @@ function initialState(): AppUpdateState {
 
 let state: AppUpdateState = initialState()
 let monitorStarted = false
+let runnableRetryPending = false
 let lastCheckAtMs = 0
 let stopEvent: (() => void) | null = null
+let stopWinEngine: (() => void) | null = null
 let stopFocus: (() => void) | null = null
 let startTimer: ReturnType<typeof setTimeout> | null = null
 let pollTimer: ReturnType<typeof setInterval> | null = null
@@ -179,6 +182,13 @@ export async function checkAppUpdate(options?: {
       error: silent ? state.error : err,
     })
     return null
+  } finally {
+    const retry = runnableRetryPending && monitorStarted && state.check === null && state.autoUpdate && isRealDesktop()
+    runnableRetryPending = false
+    if (retry) {
+      if (startTimer !== null) { clearTimeout(startTimer); startTimer = null }
+      void checkAppUpdate({ silent: true, background: true })
+    }
   }
 }
 
@@ -244,6 +254,19 @@ export function startAppUpdateMonitor(): void {
     if (progress.state !== 'idle') emit({ ...state, progress })
   }, () => { /* preview or early shutdown */ })
 
+  stopWinEngine = onWinEngineBecameRunnable(() => {
+    void api.appUpdateStatus().then(progress => {
+      if (progress.state !== 'idle') emit({ ...state, progress })
+    }, () => {})
+    if (!state.autoUpdate || !isRealDesktop() || state.check !== null) return
+    if (startTimer !== null) { clearTimeout(startTimer); startTimer = null }
+    if (state.checking) {
+      runnableRetryPending = true
+      return
+    }
+    void checkAppUpdate({ silent: true, background: true })
+  })
+
   if (isRealDesktop()) {
     startSchedule(INITIAL_DELAY_MS)
   } else if (isPreviewUpdateDemo()) {
@@ -255,9 +278,12 @@ export function startAppUpdateMonitor(): void {
 export function resetAppUpdateStoreForTest(override?: Partial<AppUpdateState>): void {
   stopEvent?.()
   stopEvent = null
+  stopWinEngine?.()
+  stopWinEngine = null
   stopSchedule()
   lastCheckAtMs = 0
   monitorStarted = false
+  runnableRetryPending = false
   envSuppressedGen += 1
   envSuppressedCache = null
   envSuppressedPending = null

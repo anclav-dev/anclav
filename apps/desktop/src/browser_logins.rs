@@ -5,7 +5,7 @@ use std::fmt;
 use anclav_app::{BrowserLoginsList, browser_login_to_vault_input};
 use anclav_domain::{BrowserLoginRevealed, BrowserLoginSummary};
 use serde::{Deserialize, Serialize};
-use tauri::AppHandle;
+use crate::AppHandle;
 
 use crate::clipboard::{self, SECRET_CLIPBOARD_TTL};
 use crate::error::CommandResult;

@@ -61,11 +61,29 @@ impl Layout {
     }
 
     /// Where no project folder may be (see [`FolderGuard`]): the person's home from
-    /// the user database, this data directory, wherever `ANCLAV_HOME` put it, and
-    /// the person's own folders as their system names them.
+    /// the user database (or Windows home under `/mnt/` when running inside WSL2),
+    /// this data directory, wherever `ANCLAV_HOME` put it, and the person's own
+    /// folders as their system names them.
     pub fn folder_guard(&self) -> io::Result<FolderGuard> {
         let canonical = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_owned());
-        let home = canonical(&database_home()?);
+        let linux_home = canonical(&database_home()?);
+        let mut extra_forbidden = Vec::new();
+        let home = if let Some(win_home) = wsl_mnt_env_dir("ANCLAV_WIN_HOME_WSL") {
+            let win_home = canonical(&win_home);
+            extra_forbidden.push(linux_home);
+            extra_forbidden.push(canonical(&win_home.join("AppData")));
+            win_home
+        } else {
+            linux_home
+        };
+        if let Some(appdata) = wsl_mnt_env_dir("ANCLAV_WIN_APPDATA_WSL") {
+            extra_forbidden.push(canonical(&appdata));
+        }
+        if let Some(local) = wsl_mnt_env_dir("ANCLAV_WIN_LOCALAPPDATA_WSL") {
+            let local = canonical(&local);
+            extra_forbidden.push(canonical(&local.join("anclav")));
+            extra_forbidden.push(local);
+        }
         let personal = crate::user_dirs::personal_folders(&home)
             .iter()
             .map(|p| canonical(p))
@@ -74,6 +92,7 @@ impl Layout {
             data_dir: canonical(&self.home),
             home,
             personal,
+            extra_forbidden,
         })
     }
 
@@ -223,6 +242,37 @@ impl Layout {
         guard.check(&real).map_err(ProjectFolderError::Forbidden)?;
         Ok(real)
     }
+}
+
+/// Reads a validated WSL2 `DrvFs` directory path (`/mnt/<drive>/...`) from `var`.
+fn wsl_mnt_env_dir(var: &str) -> Option<PathBuf> {
+    let raw = std::env::var_os(var).filter(|v| !v.is_empty())?;
+    if raw.to_string_lossy().contains('\0') {
+        return None;
+    }
+    let path = PathBuf::from(raw);
+    if !path.is_absolute()
+        || path
+            .components()
+            .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return None;
+    }
+    let mut comps = path.components();
+    if !matches!(comps.next(), Some(std::path::Component::RootDir)) {
+        return None;
+    }
+    let mnt = comps.next()?.as_os_str().to_str()?;
+    if !mnt.eq_ignore_ascii_case("mnt") {
+        return None;
+    }
+    let drive = comps.next()?.as_os_str().to_str()?;
+    if drive.len() != 1 || !drive.bytes().all(|b| b.is_ascii_alphabetic()) {
+        return None;
+    }
+    // Require at least one subdirectory under `/mnt/<drive>/`.
+    comps.next()?;
+    Some(path)
 }
 
 /// FNV-1a: stable across versions and platforms, unlike `DefaultHasher`.

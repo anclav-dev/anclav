@@ -6,11 +6,13 @@ import { ExternalLinkIcon, GlobeIcon, PinIcon, XIcon } from 'lucide-react'
 
 import { api, type PortView, type ProfileDetail } from '~/shared/api'
 import { t } from '~/shared/i18n'
+import { INLINE_PAGE_SIZE, clampPage, slicePage } from '~/shared/lib/pagination'
 import { Badge } from '~/shared/ui/badge'
 import { Button, IconButton } from '~/shared/ui/button'
 import { clipboard } from '~/shared/ui/context-menu'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '~/shared/ui/empty'
 import { showError } from '~/shared/ui/error-toast'
+import { PaginatedBody, PaginationBar } from '~/shared/ui/pagination'
 import { Panel } from '~/shared/ui/panel'
 import { SettingsNote, SettingsRow, SettingsSection } from '~/shared/ui/settings/settings-layout'
 import { Spinner } from '~/shared/ui/spinner'
@@ -28,6 +30,12 @@ export function PortsSection({ profile, running, showEmpty = false, hideTitle = 
 }) {
   const [live, setLive] = useState<{ id: string; ports: PortView[] } | null>(null)
   const [busyPort, setBusyPort] = useState<number | null>(null)
+  const [prevProfileId, setPrevProfileId] = useState(profile.id)
+  const [page, setPage] = useState(1)
+  if (prevProfileId !== profile.id) {
+    setPrevProfileId(profile.id)
+    setPage(1)
+  }
 
   useEffect(() => {
     return api.onPorts(change => {
@@ -37,6 +45,10 @@ export function PortsSection({ profile, running, showEmpty = false, hideTitle = 
 
   const ports = live?.id === profile.id ? live.ports : (profile.ports ?? [])
   const setPorts = (next: PortView[]) => setLive({ id: profile.id, ports: next })
+  const sliced = slicePage(ports, page, INLINE_PAGE_SIZE)
+  if (page !== sliced.page) {
+    setPage(sliced.page)
+  }
 
   if (profile.location !== 'local' && profile.runtimeMode !== 'direct_host') return null
   if (ports.length === 0) {
@@ -58,17 +70,34 @@ export function PortsSection({ profile, running, showEmpty = false, hideTitle = 
 
   return (
     <SettingsSection title={hideTitle ? undefined : t('Servers in machine')} icon={hideTitle ? undefined : <GlobeIcon aria-hidden />}>
-      {ports.map(row => (
-        <PortRow
-          key={row.guestPort}
-          profileId={profile.id}
-          row={row}
-          running={running}
-          busy={busyPort === row.guestPort}
-          onBusy={setBusyPort}
-          onPorts={setPorts}
-        />
-      ))}
+      <PaginatedBody
+        divided
+        active={sliced.totalPages > 1}
+        isFullPage={sliced.items.length === INLINE_PAGE_SIZE}
+        page={sliced.page}
+        resetKey={profile.id}
+      >
+        {sliced.items.map(row => (
+          <PortRow
+            key={row.guestPort}
+            profileId={profile.id}
+            row={row}
+            running={running}
+            busy={busyPort === row.guestPort}
+            onBusy={setBusyPort}
+            onPorts={setPorts}
+          />
+        ))}
+      </PaginatedBody>
+      <PaginationBar
+        page={sliced.page}
+        totalPages={sliced.totalPages}
+        from={sliced.from}
+        to={sliced.to}
+        total={ports.length}
+        label={t('Port pages')}
+        onPage={next => setPage(clampPage(next, sliced.totalPages))}
+      />
       <SettingsNote>
         <p className="text-xs text-muted-foreground">
           {profile.runtimeMode === 'direct_host'

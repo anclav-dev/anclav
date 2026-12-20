@@ -12,6 +12,8 @@ use anclav_domain::{ProfileId, ProfileSecrets, ProxyId, ProxySecrets, ServerId, 
 use crate::local_vault::VAULT_KEY_SERVICE;
 use crate::proxies::PROXY_SERVICE;
 use crate::servers::SERVER_SERVICE;
+#[cfg(target_os = "macos")]
+use crate::store_settings::MasterKeyBackend;
 use crate::vault::{FileVault, KEYCHAIN_SERVICE};
 use crate::vault_choice::Vault;
 use crate::vault_crypto::master_account;
@@ -36,7 +38,7 @@ enum Of {
     Server(ServerId),
     Proxy(ProxyId),
     /// An earlier version's item, named by the profile's id alone.
-    Unscoped(String),
+    Unscoped,
 }
 
 /// A file vault's file of a server's or proxy's secrets.
@@ -80,7 +82,88 @@ fn platform_forget(service: &str, account: &str) -> PortResult<()> {
     }
 }
 
+fn collect_keychain_items(
+    scope: Option<&str>,
+    profiles: &[ProfileId],
+    mut accounts_for: impl FnMut(&str) -> PortResult<Vec<String>>,
+) -> PortResult<Vec<KeychainItem>> {
+    let mut items = Vec::new();
+    let prefix = scope.map(|s| format!("{s}."));
+    if let Some(scope_id) = scope {
+        let master = master_account(scope_id);
+        for account in accounts_for(VAULT_KEY_SERVICE)? {
+            if account == master {
+                items.push(item(VAULT_KEY_SERVICE, account, Of::Master));
+            }
+        }
+    }
+    if prefix.is_some() || !profiles.is_empty() {
+        for account in accounts_for(KEYCHAIN_SERVICE)? {
+            let of = match prefix.as_deref().and_then(|p| account.strip_prefix(p)) {
+                Some(id) => VaultId::try_from(id.to_owned()).ok().map(Of::Profile),
+                None => profiles
+                    .iter()
+                    .any(|p| p.as_str() == account)
+                    .then_some(Of::Unscoped),
+            };
+            if let Some(of) = of {
+                items.push(item(KEYCHAIN_SERVICE, account, of));
+            }
+        }
+    }
+    if let Some(prefix) = prefix.as_deref() {
+        for account in accounts_for(SERVER_SERVICE)? {
+            let id = account
+                .strip_prefix(prefix)
+                .and_then(|id| ServerId::try_from(id.to_owned()).ok());
+            if let Some(id) = id {
+                items.push(item(SERVER_SERVICE, account, Of::Server(id)));
+            }
+        }
+        for account in accounts_for(PROXY_SERVICE)? {
+            let id = account
+                .strip_prefix(prefix)
+                .and_then(|id| ProxyId::try_from(id.to_owned()).ok());
+            if let Some(id) = id {
+                items.push(item(PROXY_SERVICE, account, Of::Proxy(id)));
+            }
+        }
+    }
+    Ok(items)
+}
+
 impl Vault {
+    /// Secrets an earlier version kept in the Keychain under the profile's id alone.
+    pub fn unscoped(&self, profile_id: &str) -> PortResult<ProfileSecrets> {
+        #[cfg(target_os = "macos")]
+        {
+            if self.files().is_some() || self.active_master_key_backend() == MasterKeyBackend::Keyfile {
+                return Ok(ProfileSecrets::default());
+            }
+            crate::vault::keychain::read_item(KEYCHAIN_SERVICE, profile_id)
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = profile_id;
+            Ok(ProfileSecrets::default())
+        }
+    }
+
+    pub fn forget_unscoped(&self, profile_id: &str) -> PortResult<()> {
+        #[cfg(target_os = "macos")]
+        {
+            if self.files().is_some() || self.active_master_key_backend() == MasterKeyBackend::Keyfile {
+                return Ok(());
+            }
+            crate::vault::keychain::forget_item(KEYCHAIN_SERVICE, profile_id)
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = profile_id;
+            Ok(())
+        }
+    }
+
     /// This data directory's items in the Keychain, whatever store is chosen
     /// now: its master key (`anclav.vault`), any legacy per-profile or
     /// per-server items under its scope, and those an earlier version kept
@@ -89,43 +172,7 @@ impl Vault {
         if let Some(dir) = self.files() {
             return file_items(dir);
         }
-        let scope = format!("{}.", self.scope());
-        let master = master_account(&self.scope());
-        let mut items = Vec::new();
-        for account in platform_accounts(VAULT_KEY_SERVICE)? {
-            if account == master {
-                items.push(item(VAULT_KEY_SERVICE, account, Of::Master));
-            }
-        }
-        for account in platform_accounts(KEYCHAIN_SERVICE)? {
-            let of = match account.strip_prefix(&scope) {
-                Some(id) => VaultId::try_from(id.to_owned()).ok().map(Of::Profile),
-                None => profiles
-                    .iter()
-                    .any(|p| p.as_str() == account)
-                    .then(|| Of::Unscoped(account.clone())),
-            };
-            if let Some(of) = of {
-                items.push(item(KEYCHAIN_SERVICE, account, of));
-            }
-        }
-        for account in platform_accounts(SERVER_SERVICE)? {
-            let id = account
-                .strip_prefix(&scope)
-                .and_then(|id| ServerId::try_from(id.to_owned()).ok());
-            if let Some(id) = id {
-                items.push(item(SERVER_SERVICE, account, Of::Server(id)));
-            }
-        }
-        for account in platform_accounts(PROXY_SERVICE)? {
-            let id = account
-                .strip_prefix(&scope)
-                .and_then(|id| ProxyId::try_from(id.to_owned()).ok());
-            if let Some(id) = id {
-                items.push(item(PROXY_SERVICE, account, Of::Proxy(id)));
-            }
-        }
-        Ok(items)
+        collect_keychain_items(self.scope_id().as_deref(), profiles, platform_accounts)
     }
 
     /// Removes `item` from the Keychain (or its file).
@@ -136,15 +183,10 @@ impl Vault {
                 Of::Profile(key) => SecretVault::set(&files, key, &ProfileSecrets::default()),
                 Of::Server(id) => ServerVault::set(&files, id, &ServerSecrets::default()),
                 Of::Proxy(id) => ProxyVault::set(&files, id, &ProxySecrets::default()),
-                Of::Master | Of::Unscoped(_) => Ok(()),
+                Of::Master | Of::Unscoped => Ok(()),
             };
         }
-        match &item.of {
-            Of::Master | Of::Profile(_) | Of::Server(_) | Of::Proxy(_) => {
-                platform_forget(item.service, &item.account)
-            }
-            Of::Unscoped(profile) => self.forget_unscoped(profile),
-        }
+        platform_forget(item.service, &item.account)
     }
 }
 
@@ -216,5 +258,96 @@ mod tests {
         assert!(vault.keychain_items(&[]).unwrap().is_empty());
         assert!(SecretVault::get(&vault, &key).unwrap().is_empty());
         assert!(ServerVault::get(&vault, &server).unwrap().is_empty());
+    }
+
+    #[test]
+    fn missing_scope_matches_legacy_unscoped_items_without_matching_other_scopes() {
+        let d = tempfile::tempdir().unwrap();
+        let vault = Vault::from_env_readonly(&Layout::new(d.path())).unwrap();
+        assert_eq!(vault.scope_id(), None);
+
+        let mut rng = rand::rngs::StdRng::seed_from_u64(7);
+        let ours = ProfileId::try_from("legacy-one".to_owned()).unwrap();
+        let other_profile = ProfileId::try_from("legacy-other".to_owned()).unwrap();
+        let vid = VaultId::generate(&mut rng);
+        let sid = ServerId::generate(&mut rng);
+        let pid = ProxyId::generate(&mut rng);
+        let foreign_scope = "1122334455667788";
+
+        let fake_accounts = |service: &str| -> PortResult<Vec<String>> {
+            Ok(match service {
+                VAULT_KEY_SERVICE => vec![master_account(foreign_scope)],
+                KEYCHAIN_SERVICE => vec![
+                    format!("{foreign_scope}.{vid}"),
+                    ours.as_str().to_owned(),
+                    other_profile.as_str().to_owned(),
+                ],
+                SERVER_SERVICE => vec![format!("{foreign_scope}.{sid}")],
+                PROXY_SERVICE => vec![format!("{foreign_scope}.{pid}")],
+                _ => Vec::new(),
+            })
+        };
+
+        let found = collect_keychain_items(
+            vault.scope_id().as_deref(),
+            std::slice::from_ref(&ours),
+            fake_accounts,
+        )
+        .unwrap();
+        assert_eq!(
+            found,
+            vec![item(KEYCHAIN_SERVICE, ours.as_str().to_owned(), Of::Unscoped)]
+        );
+        assert!(
+            collect_keychain_items(vault.scope_id().as_deref(), &[], fake_accounts)
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn scope_without_origin_matches_own_scoped_and_unscoped_items_only() {
+        let d = tempfile::tempdir().unwrap();
+        let own_scope = "aabbccddeeff0011";
+        let foreign_scope = "1122334455667788";
+        fs::write(d.path().join("vault-scope"), own_scope).unwrap();
+        let vault = Vault::from_env_readonly(&Layout::new(d.path())).unwrap();
+        assert_eq!(vault.scope_id().as_deref(), Some(own_scope));
+        assert!(!d.path().join("vault-scope.origin").exists());
+
+        let mut rng = rand::rngs::StdRng::seed_from_u64(9);
+        let ours = ProfileId::try_from("legacy-one".to_owned()).unwrap();
+        let vid = VaultId::generate(&mut rng);
+        let sid = ServerId::generate(&mut rng);
+        let pid = ProxyId::generate(&mut rng);
+
+        let found = collect_keychain_items(
+            vault.scope_id().as_deref(),
+            std::slice::from_ref(&ours),
+            |service| {
+                Ok(match service {
+                    VAULT_KEY_SERVICE => vec![master_account(own_scope), master_account(foreign_scope)],
+                    KEYCHAIN_SERVICE => vec![
+                        format!("{own_scope}.{vid}"),
+                        format!("{foreign_scope}.{vid}"),
+                        ours.as_str().to_owned(),
+                    ],
+                    SERVER_SERVICE => vec![format!("{own_scope}.{sid}"), format!("{foreign_scope}.{sid}")],
+                    PROXY_SERVICE => vec![format!("{own_scope}.{pid}"), format!("{foreign_scope}.{pid}")],
+                    _ => Vec::new(),
+                })
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            found,
+            vec![
+                item(VAULT_KEY_SERVICE, master_account(own_scope), Of::Master),
+                item(KEYCHAIN_SERVICE, format!("{own_scope}.{vid}"), Of::Profile(vid)),
+                item(KEYCHAIN_SERVICE, ours.as_str().to_owned(), Of::Unscoped),
+                item(SERVER_SERVICE, format!("{own_scope}.{sid}"), Of::Server(sid)),
+                item(PROXY_SERVICE, format!("{own_scope}.{pid}"), Of::Proxy(pid)),
+            ]
+        );
     }
 }

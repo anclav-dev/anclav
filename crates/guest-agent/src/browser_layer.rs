@@ -7,7 +7,6 @@
 
 use std::fs;
 use std::io::Read;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use anclav_domain::{BrowserOs, FontSystem};
@@ -20,6 +19,7 @@ use crate::browser_plan::{
     ISO_DISKS, LAYER_DIR, LAYER_DISK, ROOT_DIR, SQUASHFS_MAGIC, font_groups, fonts_conf,
 };
 use crate::browser_profile;
+use crate::browser_view;
 use crate::system::cmd_by;
 use crate::work::Deadline;
 
@@ -127,8 +127,7 @@ pub fn fonts(
     ))
     .context("the browser's fontconfig")?;
     let conf = fonts_conf(&template, &dirs).context("the browser's fontconfig names no font folder")?;
-    fs::write(FONTS_CONF, conf)?;
-    fs::set_permissions(FONTS_CONF, fs::Permissions::from_mode(0o644))?;
+    browser_view::write_view_path(Path::new(FONTS_CONF), conf.as_bytes(), 0o644)?;
     Ok(BrowserFonts {
         disk,
         conf: Some(FONTS_CONF_SEEN.to_owned()),

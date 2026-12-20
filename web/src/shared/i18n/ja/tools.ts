@@ -69,4 +69,5 @@ export const jaTools: Record<string, string> = {
   'Allow without asking until the machine stops': 'マシンが停止するまで確認なしで許可する',
   'Allow permanently for this profile (re-asks if build files change)': 'このプロファイルで常に許可する（ビルドファイルが変更されると再確認）',
   'Tool request: {tool}': 'ツールリクエスト：{tool}',
+  'Tool run pages': '実行履歴のページ',
 }

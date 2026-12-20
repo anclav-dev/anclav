@@ -2,11 +2,13 @@
 import { useEffect, useRef, useState } from 'react'
 
 import { runInTerminal } from '~/features/terminal'
-import { api, type HarnessRow, type ProfileDetail } from '~/shared/api'
+import { api, type HarnessRow, type HarnessesView, type ProfileDetail } from '~/shared/api'
 import { buildCliTerminalCommand, type DualModeAgent } from '~/shared/external-apps-store'
 import { refreshProfiles, useProfileState } from '~/shared/profiles-store'
 import { confirmStartResources, startMachineWithCheck } from '~/shared/start-resources'
 import { showError } from '~/shared/ui/error-toast'
+
+import { publishHarnessesView, subscribeHarnesses } from './machine-work'
 
 type HarnessesState =
   | { id: string; status: 'ready'; rows: HarnessRow[] }
@@ -20,18 +22,52 @@ export function useHarnesses(profileId: string, open: boolean): {
 } {
   const [state, setState] = useState<HarnessesState | null>(null)
   const [attempt, setAttempt] = useState(0)
+  const [prevOpen, setPrevOpen] = useState(open)
+  const versionRef = useRef(0)
   const unavailable = open && typeof api.harnesses !== 'function'
+
+  if (prevOpen !== open) {
+    setPrevOpen(open)
+    if (open && state?.id === profileId && state.status === 'error') {
+      setState(null)
+    }
+  }
+
+  useEffect(() => {
+    const apply = (view: HarnessesView | null | undefined) => {
+      if (!Array.isArray(view?.harnesses)) return
+      versionRef.current += 1
+      setState({ id: profileId, status: 'ready', rows: view.harnesses })
+    }
+    const stopLocal = subscribeHarnesses(profileId, apply)
+    const stopCore = typeof api.onHarnesses === 'function'
+      ? api.onHarnesses(change => {
+        if (change.id === profileId) apply(change.view)
+      })
+      : () => {}
+    return () => {
+      stopLocal()
+      stopCore()
+    }
+  }, [profileId])
 
   useEffect(() => {
     if (!open || unavailable) return
     let live = true
+    const startVersion = versionRef.current
     Promise.resolve(api.harnesses(profileId)).then(
       view => {
-        if (!live) return
+        if (!live || versionRef.current !== startVersion) return
         if (Array.isArray(view?.harnesses)) setState({ id: profileId, status: 'ready', rows: view.harnesses })
         else setState({ id: profileId, status: 'error' })
       },
-      () => { if (live) setState({ id: profileId, status: 'error' }) },
+      () => {
+        if (live && versionRef.current === startVersion) {
+          setState(prev => (prev?.id === profileId && prev.status === 'ready'
+            ? prev
+            : { id: profileId, status: 'error' }))
+        }
+      },
     )
     return () => { live = false }
   }, [open, profileId, attempt, unavailable])
@@ -40,7 +76,10 @@ export function useHarnesses(profileId: string, open: boolean): {
   return {
     harnesses: current?.status === 'ready' ? current.rows : null,
     harnessesError: unavailable || current?.status === 'error',
-    replaceHarnesses: rows => setState({ id: profileId, status: 'ready', rows }),
+    replaceHarnesses: rows => {
+      versionRef.current += 1
+      setState({ id: profileId, status: 'ready', rows })
+    },
     retryHarnesses: () => { setState(null); setAttempt(n => n + 1) },
   }
 }
@@ -109,6 +148,7 @@ export function useLaunchCli(
         if (req !== reqRef.current || !ok) return
       }
       const updated = await api.changeHarness(profile.id, agent.harnessId, 'install')
+      if (Array.isArray(updated?.harnesses)) publishHarnessesView(profile.id, updated)
       if (req !== reqRef.current) return
       if (Array.isArray(updated?.harnesses)) onHarnessesUpdated(updated.harnesses)
       refreshProfiles()

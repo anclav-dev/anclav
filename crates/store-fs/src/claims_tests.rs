@@ -69,6 +69,7 @@ fn of_two_profiles_binding_one_folder_at_once_only_one_gets_it() {
             home: Path::new("/nonexistent-home").to_owned(),
             data_dir: home.path().join("data"),
             personal: Vec::new(),
+            extra_forbidden: Vec::new(),
         };
         let bound = at_once(home.path(), |n, store, vault| {
             let options = ProjectOptions {

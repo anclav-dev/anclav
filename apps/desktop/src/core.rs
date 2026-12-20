@@ -24,6 +24,62 @@ const VMM: (&str, &str) = ("anclav-vmm", "ANCLAV_VMM");
 /// The command line, run by ssh as its `ProxyCommand`.
 const CLI: (&str, &str) = ("anclav", "ANCLAV_CLI");
 
+/// Validates a WSL2-mapped Windows host directory passed via `/usr/bin/env`
+/// (must be absolute, contain no NUL or `..` traversal, and exist as a directory).
+#[cfg(any(feature = "headless-daemon", test))]
+pub(crate) fn resolve_win_wsl_dir(raw: Option<std::ffi::OsString>) -> Option<PathBuf> {
+    let val = raw.filter(|v| !v.is_empty())?;
+    let path = PathBuf::from(val);
+    if !path.is_absolute()
+        || path.as_os_str().to_string_lossy().contains('\0')
+        || path
+            .components()
+            .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return None;
+    }
+    path.is_dir().then_some(path)
+}
+
+/// Windows `$INSTDIR\server-parts` mapped into WSL2 (`/mnt/...`), passed via
+/// `/usr/bin/env` (never `WSLENV`) when running under `headless-daemon`.
+pub(crate) fn win_server_parts_dir() -> Option<PathBuf> {
+    #[cfg(feature = "headless-daemon")]
+    {
+        resolve_win_wsl_dir(std::env::var_os("ANCLAV_WIN_SERVER_PARTS_WSL"))
+    }
+    #[cfg(not(feature = "headless-daemon"))]
+    {
+        None
+    }
+}
+
+/// Windows user profile (`%USERPROFILE%`) mapped into WSL2 (`/mnt/...`), passed
+/// via `/usr/bin/env` (never `WSLENV`) when running under `headless-daemon`.
+pub(crate) fn win_home_dir() -> Option<PathBuf> {
+    #[cfg(feature = "headless-daemon")]
+    {
+        resolve_win_wsl_dir(std::env::var_os("ANCLAV_WIN_HOME_WSL"))
+    }
+    #[cfg(not(feature = "headless-daemon"))]
+    {
+        None
+    }
+}
+
+/// Windows roaming `%APPDATA%` mapped into WSL2 (`/mnt/...`), passed via
+/// `/usr/bin/env` (never `WSLENV`) when running under `headless-daemon`.
+pub(crate) fn win_appdata_dir() -> Option<PathBuf> {
+    #[cfg(feature = "headless-daemon")]
+    {
+        resolve_win_wsl_dir(std::env::var_os("ANCLAV_WIN_APPDATA_WSL"))
+    }
+    #[cfg(not(feature = "headless-daemon"))]
+    {
+        None
+    }
+}
+
 /// Where a program is: next to the app, else (a development build run from
 /// `target/debug`) the signed release build beside it. Test builds may name another
 /// with its variable.
@@ -166,7 +222,9 @@ impl Core {
         let tor_state = servers.clone();
         let local_crypt = Arc::new(HdiutilLocalCrypt::new(layout.clone()));
         let local = local_runtime(vmm.clone(), &layout, Arc::clone(&local_crypt));
-        let person = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+        let person = win_home_dir()
+            .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
+            .unwrap_or_default();
         let srv_scope = layout.runs().join("srv");
         // Short `/tmp/anclav-<uid>-<hash>` dir keeps macOS `ControlPath` + 17-char
         // OpenSSH temp suffix under the 104-byte `sun_path` limit for any username.

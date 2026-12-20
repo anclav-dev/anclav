@@ -14,7 +14,7 @@ use crate::ports::{
     SecretVault, SshKeys,
 };
 use crate::profiles::{ProfileService, changed};
-use crate::stored::update;
+use crate::stored::{Locked, update};
 
 /// Maximum time waited when stopping an expired running ephemeral VM during housekeeping.
 const EPHEMERAL_STOP_TIMEOUT: Duration = Duration::from_secs(10);
@@ -149,32 +149,53 @@ impl<S: ProfileStore, H: HostInfo, V: SecretVault> ProfileService<'_, S, H, V> {
             if !profile.ephemeral {
                 continue;
             }
-            let _lease = match self
+            let lease = match self
                 .store
                 .try_lease(&profile.id)
                 .step("take the disposable profile's lease")
             {
-                Ok(Some(lease)) => lease,
-                Ok(None) => {
-                    if profile.is_expired_ephemeral(now_secs) {
-                        stop_past_its_time(&profile.id, runtime, &mut report);
-                    }
-                    continue;
-                }
+                Ok(lease) => lease,
                 Err(err) => {
                     report.failed.push((profile.id, err.to_string()));
                     continue;
                 }
+            };
+            // Reload under the profile's lock so a concurrent `--keep` cannot race
+            // with stopping or deleting the profile (non-blocking for housekeeping).
+            let locked = match Locked::try_take(self.store, &profile.id) {
+                Ok(Some(locked)) => locked,
+                Ok(None) => continue,
+                Err(err) => {
+                    report.failed.push((profile.id, err.to_string()));
+                    continue;
+                }
+            };
+            let fresh = match locked.load() {
+                Ok(fresh) => fresh,
+                Err(AppError::NotFound(_)) => continue,
+                Err(err) => {
+                    report.failed.push((profile.id.clone(), err.to_string()));
+                    continue;
+                }
+            };
+            if !fresh.ephemeral {
+                continue;
+            }
+            let expired = fresh.is_expired_ephemeral(now_secs);
+            let Some(_lease) = lease else {
+                if expired {
+                    stop_past_its_time(&profile.id, runtime, &mut report);
+                }
+                continue;
             };
             let status = match runtime.status(&profile.id).step("machine status") {
                 Ok(status) => status,
                 Err(err) => {
-                    report.failed.push((profile.id, err.to_string()));
+                    report.failed.push((profile.id.clone(), err.to_string()));
                     continue;
                 }
             };
             let running = matches!(status, RuntimeStatus::Running { .. });
-            let expired = profile.is_expired_ephemeral(now_secs);
             if running && !expired {
                 continue;
             }
@@ -183,13 +204,13 @@ impl<S: ProfileStore, H: HostInfo, V: SecretVault> ProfileService<'_, S, H, V> {
                     .stop(&profile.id, EPHEMERAL_STOP_TIMEOUT)
                     .step("stop expired disposable machine")
             {
-                report.failed.push((profile.id, err.to_string()));
+                report.failed.push((profile.id.clone(), err.to_string()));
                 continue;
             }
-            match self.delete_with_crypt(&profile.id, runtime, disks, keys, crypt, expired) {
-                Ok(()) => report.pruned.push(profile.id),
+            match self.delete_locked(&locked, runtime, disks, keys, crypt, expired) {
+                Ok(()) => report.pruned.push(profile.id.clone()),
                 Err(AppError::NotFound(_)) => {}
-                Err(err) => report.failed.push((profile.id, err.to_string())),
+                Err(err) => report.failed.push((profile.id.clone(), err.to_string())),
             }
         }
         Ok(report)

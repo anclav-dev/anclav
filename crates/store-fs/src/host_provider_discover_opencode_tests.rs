@@ -373,3 +373,28 @@ fn discovers_migrated_null_active_credentials_and_opencode_db_override() {
         .unwrap();
     assert_eq!(oai.api_key.as_ref().unwrap().expose(), "sk-oai-active-3333");
 }
+
+#[test]
+fn canonical_opencode_url_keeps_nearai_as_secret_var_and_custom_proxy_as_own_model() {
+    let dir = tempfile::tempdir().unwrap();
+    let (cfg_dir, share) = (dir.path().join(".config/opencode"), dir.path().join(".local/share/opencode"));
+    fs::create_dir_all(&cfg_dir).unwrap();
+    fs::create_dir_all(&share).unwrap();
+    let cfg = concat!(
+        r#"{"provider":{"nearai":{"options":{"baseURL":"https://cloud-api.near.ai/v1"}},"#,
+        r#""near-ai":{"options":{"baseURL":"https://cloud-api.near.ai/v1","apiKey":"sk-near-a111"}},"#,
+        r#""near-cloud":{"options":{"apiKey":"sk-near-c222"}}}}"#,
+    );
+    fs::write(cfg_dir.join("opencode.json"), cfg).unwrap();
+    fs::write(share.join("auth.json"), r#"{"nearai":{"type":"api","key":"sk-near-auth33"}}"#).unwrap();
+    let found = discover_host_provider_configs(dir.path());
+    assert!(!found.iter().any(|i| i.preview.id == "opencode:nearai"));
+    for id in ["opencode-cred:nearai", "opencode:near-ai", "opencode:near-cloud"] {
+        let item = found.iter().find(|i| i.preview.id == id).unwrap();
+        assert_eq!(item.preview.destination, HostConfigDestination::SecretVariable);
+        assert_eq!(item.secret_vars[0].0.as_str(), "NEARAI_API_KEY");
+    }
+    let p = parse::parse_opencode(r#"{"provider":{"nearai":{"baseURL":"https://my-proxy.example/v1"}}}"#);
+    assert_eq!(p[0].preview.destination, HostConfigDestination::OwnModel);
+    assert_eq!(p[0].preview.base_url.as_deref(), Some("https://my-proxy.example/v1"));
+}

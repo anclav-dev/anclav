@@ -69,4 +69,5 @@ export const koTools: Record<string, string> = {
   'Allow without asking until the machine stops': '머신이 멈출 때까지 묻지 않고 허용',
   'Allow permanently for this profile (re-asks if build files change)': '이 프로필에서 영구 허용(빌드 파일이 바뀌면 다시 물음)',
   'Tool request: {tool}': '도구 요청: {tool}',
+  'Tool run pages': '실행 기록 페이지',
 }

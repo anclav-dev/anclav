@@ -101,9 +101,9 @@ where
         .find(|s| &s.id == server)
         .ok_or("the server is not kept any more")?;
     let socket = run_dir.join(role.socket());
-    let mut relay = remote.link_relay(kept, &secrets.get(server)?, &socket)?;
+    let relay = remote.link_relay(kept, &secrets.get(server)?, &socket)?;
     let (servers, secrets) = (Arc::new(servers), Arc::new(secrets));
-    if role == LinkRole::Entry {
+    let res = if role == LinkRole::Entry {
         run_entry_ssh(
             Arc::clone(remote),
             Arc::clone(&servers),
@@ -111,18 +111,41 @@ where
             run_dir,
             server,
             &socket,
-        )?;
-    }
-    while alive() {
-        std::thread::sleep(WATCH);
-        let now = servers.list().ok().and_then(|all| ways(&all, server));
-        if now.as_ref() != Some(&made_for) {
-            break;
+        )
+    } else {
+        Ok(())
+    };
+    if res.is_ok() {
+        while alive() {
+            std::thread::sleep(WATCH);
+            let now = servers.list().ok().and_then(|all| ways(&all, server));
+            if now.as_ref() != Some(&made_for) {
+                break;
+            }
         }
     }
+    cleanup_link(
+        remote,
+        run_dir,
+        role,
+        made_for.0.via.as_ref(),
+        relay,
+        res.is_ok(),
+    );
+    res
+}
+
+fn cleanup_link(
+    remote: &SshRemote,
+    run_dir: &Path,
+    role: LinkRole,
+    via: Option<&ServerId>,
+    mut relay: crate::route::Relay,
+    clean_entry: bool,
+) {
     // A newer link of the machine may have taken the folder's files over.
     let own = still_ours(run_dir, role);
-    if role == LinkRole::Entry && own {
+    if role == LinkRole::Entry && clean_entry && own {
         end_entry_ssh(run_dir);
     }
     if !own {
@@ -130,13 +153,12 @@ where
     }
     // Ends every connection it carried.
     drop(relay);
-    if let Some(via) = &made_for.0.via {
-        let _ = anclav_app::RemoteHost::disconnect(&**remote, via);
+    if let Some(via) = via {
+        let _ = anclav_app::RemoteHost::disconnect(remote, via);
     }
     if own {
         let _ = std::fs::remove_file(run_dir.join(role.pid_file()));
     }
-    Ok(())
 }
 
 /// Whether the folder's PID file for `role` still names this process.
@@ -165,10 +187,104 @@ pub fn machine_alive(run_dir: &Path, since: Instant, starter: u32, seen: &std::c
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "tests fail by panicking")]
 mod tests {
     use std::cell::Cell;
+    use std::path::PathBuf;
+
+    use anclav_domain::{PublicKey, SSH_PORT, ServerHost, ServerKey, ServerName, ServerUser};
 
     use super::*;
+    use crate::machines::fakes::{EmptyVault, OneServer};
+    use crate::route::{Relay, RouteDialer, RouteKey};
+
+    fn keychain_server(id: &str) -> Server {
+        Server::new(
+            ServerId::try_from(id).unwrap(),
+            ServerName::try_from("hop").unwrap(),
+            ServerHost::try_from("203.0.113.10").unwrap(),
+            SSH_PORT,
+            ServerUser::try_from("anclav").unwrap(),
+            ServerKey::Keychain(PublicKey::try_from("ssh-ed25519 AAAA").unwrap()),
+        )
+    }
+
+    #[test]
+    fn serve_link_cleans_up_pid_and_relay_when_entry_ssh_fails() {
+        let dir = tempfile::Builder::new().tempdir_in("/tmp").unwrap();
+        let run_dir = dir.path().join("r");
+        std::fs::create_dir_all(&run_dir).unwrap();
+        let kh = dir.path().to_path_buf();
+        let remote = Arc::new(SshRemote::new(
+            PathBuf::from("/bin/false"),
+            dir.path().join("s"),
+            dir.path().to_path_buf(),
+            move |id| kh.join(format!("{id}.kh")),
+        ));
+        let server = keychain_server("0123456789abcdef");
+
+        // Own PID file is removed and relay socket is cleaned up on run_entry_ssh error.
+        let pid_path = run_dir.join(LinkRole::Entry.pid_file());
+        std::fs::write(&pid_path, std::process::id().to_string()).unwrap();
+        let err = serve_link(
+            &remote,
+            OneServer(server.clone()),
+            EmptyVault,
+            &run_dir,
+            &server.id,
+            LinkRole::Entry,
+            &|| true,
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("Keychain"), "{err}");
+        assert!(!pid_path.exists(), "own entry-link.pid must be removed on error");
+        assert!(
+            !run_dir.join(LinkRole::Entry.socket()).exists(),
+            "entry-link.sock must be removed when relay drops"
+        );
+
+        // A newer link's PID file is left untouched when ours was replaced.
+        std::fs::write(&pid_path, "999999999").unwrap();
+        assert!(
+            serve_link(
+                &remote,
+                OneServer(server.clone()),
+                EmptyVault,
+                &run_dir,
+                &server.id,
+                LinkRole::Entry,
+                &|| true,
+            )
+            .is_err()
+        );
+        assert!(pid_path.exists(), "foreign entry-link.pid must not be removed");
+    }
+
+    #[test]
+    fn cleanup_link_disconnects_via_server_and_removes_pid_on_error() {
+        let dir = tempfile::Builder::new().tempdir_in("/tmp").unwrap();
+        let run_dir = dir.path().join("r");
+        std::fs::create_dir_all(&run_dir).unwrap();
+        let kh = dir.path().to_path_buf();
+        let remote = SshRemote::new(
+            PathBuf::from("/bin/false"),
+            dir.path().join("s"),
+            dir.path().to_path_buf(),
+            move |id| kh.join(format!("{id}.kh")),
+        );
+        let via_id = ServerId::try_from("00000000000000bb").unwrap();
+        remote.lock().entry(via_id.clone()).or_default();
+        let sock = run_dir.join(LinkRole::Entry.socket());
+        let relay = Relay::start(&sock, RouteKey::Direct, RouteDialer::Direct, "203.0.113.10", 22).unwrap();
+        let pid_path = run_dir.join(LinkRole::Entry.pid_file());
+        std::fs::write(&pid_path, std::process::id().to_string()).unwrap();
+
+        cleanup_link(&remote, &run_dir, LinkRole::Entry, Some(&via_id), relay, false);
+
+        assert!(remote.lock().get(&via_id).is_none(), "via server must be disconnected");
+        assert!(!pid_path.exists(), "entry-link.pid must be removed");
+        assert!(!sock.exists(), "entry-link.sock must be removed");
+    }
 
     #[test]
     fn machine_alive_rejects_pid_one_and_mismatched_starter() {

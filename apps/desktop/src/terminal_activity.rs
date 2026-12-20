@@ -9,7 +9,8 @@ use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use anclav_domain::{IdleReason, ProfileId};
-use tauri::{AppHandle, Manager};
+use tauri::Manager;
+use crate::AppHandle;
 
 use crate::Shared;
 

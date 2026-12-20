@@ -201,3 +201,91 @@ fn an_agent_never_makes_a_profiles_network_weaker_but_the_person_may() {
     svc.set_exit_as(&p.id, &a, ExitAsker::Agent).unwrap();
     svc.set_exit(&p.id, &Exit::System).unwrap();
 }
+
+#[test]
+fn set_saved_exit_rejects_host_dns_with_custom_entry_and_checks_auth_before_clearing_vault() {
+    use anclav_domain::{ProxyKind, ProxyNames, PublicProxy, SavedProxy};
+
+    use crate::fakes::FakeProxies;
+
+    let (store, host, vault, proxies) = (
+        FakeStore::default(),
+        FakeHost,
+        FakeVault::default(),
+        FakeProxies::default(),
+    );
+    let svc = ProfileService::new(&store, &host, &vault);
+    let mut rng = StdRng::seed_from_u64(46);
+
+    let host_dns_proxy = SavedProxy {
+        id: ProxyId::generate(&mut rng),
+        name: Some("HostDns".into()),
+        kind: ProxyKind::Socks5,
+        proxy: PublicProxy {
+            host: "exit.example".into(),
+            port: 1080,
+            user: None,
+            names: ProxyNames::Host,
+        },
+        last_check: None,
+    };
+    proxies.save(&host_dns_proxy).unwrap();
+
+    let ok_proxy = SavedProxy {
+        id: ProxyId::generate(&mut rng),
+        name: Some("ProxyDns".into()),
+        kind: ProxyKind::Socks5,
+        proxy: PublicProxy {
+            host: "ok.example".into(),
+            port: 1080,
+            user: None,
+            names: ProxyNames::Proxy,
+        },
+        last_check: None,
+    };
+    proxies.save(&ok_proxy).unwrap();
+
+    let p = svc.create("HostDnsSaved", &mut rng).unwrap();
+    let inline: Exit = "socks5://u:keep-secret@inline.example:1080".parse().unwrap();
+    let mut p = svc.set_exit(&p.id, &inline).unwrap();
+    p.entry = EntryOverride::Custom(EntryRoute::Tor { port: 9050 });
+    store.save(&p).unwrap();
+    let vault_id = p.vault_id.clone().unwrap();
+
+    // Custom Entry + ProxyNames::Host saved proxy must be rejected without touching the vault.
+    let err = svc
+        .set_saved_exit_as(&p.id, &host_dns_proxy.id, &proxies, ExitAsker::Person)
+        .unwrap_err();
+    assert!(
+        matches!(
+            err,
+            AppError::Entry {
+                source: EntryError::IncompatibleWithHostDns,
+                ..
+            }
+        ),
+        "{err:?}"
+    );
+    assert_eq!(svc.exit(&svc.get(&p.id).unwrap()).unwrap(), inline);
+    assert_eq!(
+        SecretVault::get(&vault, &vault_id).unwrap().exit.proxy_password.as_deref(),
+        Some("keep-secret")
+    );
+
+    // Pinned profile rejects agent change BEFORE clearing inline exit secrets.
+    svc.set_exit_pin(
+        &p.id,
+        ExitPin::Ip {
+            expected: Some("203.0.113.10".into()),
+        },
+    )
+    .unwrap();
+    let err = svc
+        .set_saved_exit_as(&p.id, &ok_proxy.id, &proxies, ExitAsker::Agent)
+        .unwrap_err();
+    assert!(matches!(err, AppError::AgentExitPinned(_)), "{err:?}");
+    assert_eq!(
+        SecretVault::get(&vault, &vault_id).unwrap().exit.proxy_password.as_deref(),
+        Some("keep-secret")
+    );
+}

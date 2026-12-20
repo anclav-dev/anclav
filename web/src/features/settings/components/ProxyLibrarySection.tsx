@@ -64,7 +64,7 @@ function proxySummary(p: SavedProxyView): string {
 }
 
 const FILTER_THRESHOLD = 5
-const PROXY_PAGE_SIZE = 10
+const PROXY_PAGE_SIZE = 8
 
 function matchesLibraryFilter(p: SavedProxyView, needle: string, status: ProxyStatusFilter): boolean {
   if (status === 'working' && !p.lastCheck?.ok) return false

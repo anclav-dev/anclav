@@ -8,7 +8,6 @@
 //! length; the tools run synchronously where their state lives (here the calling
 //! thread, which owns the context), one at a time, fed by a channel.
 
-mod browser_guard;
 mod browser_lease;
 mod browser_target;
 mod handlers_browser;

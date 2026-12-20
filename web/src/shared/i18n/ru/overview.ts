@@ -185,24 +185,24 @@ export const ruOverview: Record<string, string> = {
     'Используете Antigravity в T3 Code? Один раз установите Node.js в машине (sudo apt-get update && sudo apt-get install -y nodejs), затем выполните вход в {host} → Providers. T3 Code хранит собственную сессию antigravity-acp внутри машины, а ссылка для входа откроется в браузере этого профиля.',
   'Install your agent CLIs and add API keys or sign in under anclav → AI Agents. Orca runs them inside this machine.':
     'Установите CLI агентов и добавьте API-ключи или выполните вход в anclav → ИИ-агенты. Orca запускает их внутри этой машины.',
-  'Click Open above, open Settings → SSH, click Add Target, enter {host} (user, key, and proxy come from ~/.ssh/config), click Test, then Save.':
-    'Нажмите «Открыть» выше, перейдите в Settings → SSH, нажмите Add Target, введите {host} (пользователь, ключ и прокси берутся из ~/.ssh/config), нажмите Test, затем Save.',
+  'Click Open above, open Settings → SSH, click Add Target, enter {host} (user, key, and proxy come from {sshConfig}), click Test, then Save.':
+    'Нажмите «Открыть» выше, перейдите в Settings → SSH, нажмите Add Target, введите {host} (пользователь, ключ и прокси берутся из {sshConfig}), нажмите Test, затем Save.',
   'Create or open a remote workspace on {host} and select folder {path}. Orca installs its remote daemon on first connect.':
     'Создайте или откройте удалённое рабочее пространство на {host} и выберите папку {path}. При первом подключении Orca установит удалённый демон.',
   'Pick your agent in Orca. Claude Code, Codex, and OpenCode reuse /usr/local/bin and credentials from anclav. Antigravity (agy) uses Orca\'s own antigravity-acp session inside the machine and signs in once through this profile\'s browser.':
     'Выберите агента в Orca. Claude Code, Codex и OpenCode используют /usr/local/bin и учётные данные из anclav. Antigravity (agy) использует собственную сессию antigravity-acp внутри машины и один раз входит через браузер этого профиля.',
   'Install your agent CLIs and add API keys or sign in under anclav → AI Agents. API keys stay on this computer and never touch the machine disk.':
     'Установите CLI агентов и добавьте API-ключи или выполните вход в anclav → ИИ-агенты. API-ключи остаются на этом компьютере и не попадают на диск машины.',
-  'Click Open above, open Settings → Machines (or Add machine in the sidebar), and pick {host} from ~/.ssh/config, or run the CLI command above.':
-    'Нажмите «Открыть» выше, откройте Settings → Machines (или Add machine на боковой панели) и выберите {host} из ~/.ssh/config, либо выполните команду CLI выше.',
+  'Click Open above, open Settings → Machines (or Add machine in the sidebar), and pick {host} from {sshConfig}, or run the CLI command above.':
+    'Нажмите «Открыть» выше, откройте Settings → Machines (или Add machine на боковой панели) и выберите {host} из {sshConfig}, либо выполните команду CLI выше.',
   'In herdr, choose SSH host {host} and open folder {path}. Agent sessions stay running in the background over SSH.':
     'В herdr выберите SSH-хост {host} и откройте папку {path}. Сессии агентов продолжают работать в фоне по SSH.',
   'Run claude, codex, or opencode in the workspace. They use /usr/local/bin and your anclav credentials, and sign-in links open in this profile\'s browser.':
     'Запустите claude, codex или opencode в рабочем пространстве. Они используют /usr/local/bin и учётные данные anclav, а ссылки для входа открываются в браузере этого профиля.',
   'Install OpenCode and add API keys or custom endpoints (or import them from this computer) under anclav → AI Agents.':
     'Установите OpenCode и добавьте API-ключи или свои эндпоинты (либо импортируйте их с этого компьютера) в anclav → ИИ-агенты.',
-  'Click Open above, press ⌘⇧P (or open Server Settings) → Add SSH Server, and select {host} from ~/.ssh/config.':
-    'Нажмите «Открыть» выше, нажмите ⌘⇧P (или откройте Server Settings) → Add SSH Server и выберите {host} из ~/.ssh/config.',
+  'Click Open above, press {shortcut} (or open Server Settings) → Add SSH Server, and select {host} from {sshConfig}.':
+    'Нажмите «Открыть» выше, нажмите {shortcut} (или откройте Server Settings) → Add SSH Server и выберите {host} из {sshConfig}.',
   'In OpenCode, choose SSH host {host} and open folder {path}.':
     'В OpenCode выберите SSH-хост {host} и откройте папку {path}.',
   'OpenCode uses the models and config inside this machine while provider keys stay on this computer. Any sign-in link opens in this profile\'s browser.':
@@ -229,8 +229,8 @@ export const ruOverview: Record<string, string> = {
     'Выполните cd {path} внутри рабочего пространства и запустите claude, codex или opencode из /usr/local/bin.',
   'Credentials, forwarded ports, file drag-and-drop, and notifications work over SSH, and sign-in links open in this profile\'s browser.':
     'Учётные данные, проброс портов, перетаскивание файлов и уведомления работают по SSH, а ссылки для входа открываются в браузере этого профиля.',
-  'Click Open above, open Settings → Remote Hosts, and add {host} from ~/.ssh/config.':
-    'Нажмите «Открыть» выше, откройте Settings → Remote Hosts и добавьте {host} из ~/.ssh/config.',
+  'Click Open above, open Settings → Remote Hosts, and add {host} from {sshConfig}.':
+    'Нажмите «Открыть» выше, откройте Settings → Remote Hosts и добавьте {host} из {sshConfig}.',
   'Create a remote task or workspace on {host} and open folder {path}.':
     'Создайте удалённую задачу или рабочее пространство на {host} и откройте папку {path}.',
   'Superset runs agents inside this machine using /usr/local/bin and your anclav credentials. Sign-in links open in this profile\'s browser.':
@@ -319,4 +319,20 @@ export const ruOverview: Record<string, string> = {
   'Could not check whether {name} CLI is installed in this profile.':
     'Не удалось проверить, установлен ли CLI {name} в этом профиле.',
   'Synced folders and the bridge to this computer': 'Синхронизируемые папки и мост к компьютеру',
+  'Port pages': 'Страницы портов',
+  "What's new in {version}": 'Что нового в {version}',
+  'Your profiles and settings are preserved. Here is what changed in this update:':
+    'Все профили и настройки сохранены. Главное в этом обновлении:',
+  'Windows 11 & quick setup': 'Windows 11 и быстрый старт',
+  'Native WSL2 engine, dark one-click installer, frameless window, and a 3-step setup flow.':
+    'Нативный движок на WSL2, тёмный установщик в один клик, безрамочное окно и 3-шаговая настройка.',
+  'Live OpenCode & Near AI': 'OpenCode и Near AI без задержек',
+  'Instant Connect modal updates for OpenCode, full Near AI model list, and automatic SSH config setup.':
+    'Мгновенное обновление OpenCode в окне подключения, полный список моделей Near AI и автонастройка SSH-конфига.',
+  'Smoother browser & workspace': 'Браузер и рабочая область',
+  'Closing the last browser tab keeps the window open, responsive topbar icons on narrow windows, and calmer banners.':
+    'Закрытие последней вкладки браузера оставляет окно открытым, адаптивные иконки в шапке и более спокойные уведомления.',
+  'Fluid launch & 3-OS polish': 'Плавный запуск и адаптация под 3 ОС',
+  'Smooth startup animation and native shortcuts & instructions for macOS, Linux, and Windows.':
+    'Плавная анимация старта, нативные хоткеи и инструкции под macOS, Linux и Windows.',
 }

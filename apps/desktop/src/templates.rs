@@ -6,7 +6,7 @@ use anclav_domain::{
 };
 use rand::rng;
 use serde::{Deserialize, Serialize};
-use tauri::AppHandle;
+use crate::AppHandle;
 
 use crate::error::{Code, CommandError, CommandResult, Field};
 use crate::off_main;

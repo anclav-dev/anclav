@@ -9,11 +9,14 @@ import { CommandBlock } from '~/shared/ui/code'
 /** Calm hint shown under the selected or target store in Settings → Secrets. */
 export function StoreHint({ row, masterKeyBackend }: { row: StoreRow; masterKeyBackend?: MasterKeyBackend }) {
   if (row.kind === 'keychain') {
+    const platform = desktopPlatform()
     const text = masterKeyBackend === 'keyfile'
       ? t('anclav stores a single master key in a private local key file (~/.config/anclav/keys, mode 0600). All proxy passwords, server keys, and API keys are encrypted locally with it.')
-      : desktopPlatform() === 'linux'
-        ? t('anclav stores a single master key in your system Secret Service (or a private local keyfile on headless sessions). All proxy passwords, server keys, and API keys are encrypted locally with it.')
-        : t("macOS asks once for your password or Touch ID for a single master key in Keychain. All proxy passwords, server keys, and API keys are encrypted locally with it — you won't be asked again.")
+      : masterKeyBackend === 'dpapi' || platform === 'windows'
+        ? t('anclav protects a single master key with Windows DPAPI for your Windows account. All proxy passwords, server keys, and API keys are encrypted locally with it.')
+        : platform === 'linux'
+          ? t('anclav stores a single master key in your system Secret Service (or a private local keyfile on headless sessions). All proxy passwords, server keys, and API keys are encrypted locally with it.')
+          : t("macOS asks once for your password or Touch ID for a single master key in Keychain. All proxy passwords, server keys, and API keys are encrypted locally with it — you won't be asked again.")
     return (
       <span className="text-xs text-muted-foreground">
         {text}

@@ -151,6 +151,30 @@ pub(crate) fn create(
     Ok(())
 }
 
+/// Verifies that the freshly attached container is a real mount at `mnt`.
+/// If `mnt` is a symlink, forgets the recorded place without invoking `detach`
+/// (which would follow the symlink); if `mnt` is not a symlink but is not
+/// reported mounted, performs best-effort detach and forgets the recorded place
+/// so no decrypted volume is left mounted.
+fn verify_attached(
+    layout: &Layout,
+    id: &ProfileId,
+    mnt: &Path,
+    mounted_at: impl FnOnce() -> Option<PathBuf>,
+    detach_path: impl FnOnce(&Path),
+) -> Result<(), AppError> {
+    if let Err(err) = reject_symlink(mnt) {
+        let _ = place::forget(layout, id);
+        return Err(err);
+    }
+    if mounted_at().as_deref() != Some(mnt) {
+        detach_path(mnt);
+        let _ = place::forget(layout, id);
+        return Err(crypt_err("encrypted container did not mount at mountpoint"));
+    }
+    Ok(())
+}
+
 /// Mounts profile `id`'s container at a fresh place ([`place`]), or says where it
 /// is mounted already (`mounted_at`).
 pub(crate) fn mount(
@@ -191,10 +215,9 @@ pub(crate) fn mount(
         let _ = place::forget(layout, id);
         return Err(err);
     }
-    reject_symlink(&mnt)?;
-    if mounted_at().as_ref() != Some(&mnt) {
-        return Err(crypt_err("encrypted container did not mount at mountpoint"));
-    }
+    verify_attached(layout, id, &mnt, mounted_at, |path| {
+        let _ = run_hdiutil(&[OsStr::new("detach"), path.as_os_str()], None, "detach");
+    })?;
     let _ = fs::set_permissions(&mnt, fs::Permissions::from_mode(PRIVATE_DIR));
     Ok(mnt)
 }
@@ -230,4 +253,78 @@ pub(crate) fn detach(
     Err(crypt_err(
         "encrypted container is still busy and could not be detached",
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::fs::symlink;
+
+    use super::*;
+
+    #[test]
+    fn verify_attached_detaches_and_forgets_when_mountpoint_mismatch() {
+        let dir = tempfile::tempdir().unwrap();
+        let layout = Layout::new(dir.path());
+        let id = ProfileId::try_from("p-mismatch").unwrap();
+        fs::create_dir_all(layout.profile(&id)).unwrap();
+        let mnt = place::fresh(&layout, &id).unwrap();
+
+        let mut detached = None;
+        let err = verify_attached(&layout, &id, &mnt, || None, |p| {
+            detached = Some(p.to_path_buf());
+        })
+        .unwrap_err();
+        assert!(err.to_string().contains("did not mount"), "{err}");
+        assert_eq!(detached.as_deref(), Some(mnt.as_path()));
+        assert!(!mnt.exists(), "mountpoint dir forgotten");
+        assert!(!layout.profile(&id).join("mnt.at").exists(), "record forgotten");
+    }
+
+    #[test]
+    fn verify_attached_forgets_without_detaching_when_mountpoint_is_symlink() {
+        let dir = tempfile::tempdir().unwrap();
+        let layout = Layout::new(dir.path());
+        let id = ProfileId::try_from("p-symlink").unwrap();
+        fs::create_dir_all(layout.profile(&id)).unwrap();
+        let recorded = place::fresh(&layout, &id).unwrap();
+
+        let target = dir.path().join("target");
+        fs::create_dir(&target).unwrap();
+        let link = dir.path().join("link");
+        symlink(&target, &link).unwrap();
+
+        let mut detached = None;
+        let err = verify_attached(
+            &layout,
+            &id,
+            &link,
+            || Some(link.clone()),
+            |p| detached = Some(p.to_path_buf()),
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("symlink"), "{err}");
+        assert!(detached.is_none(), "must never follow symlink with hdiutil detach");
+        assert!(!recorded.exists(), "recorded mountpoint dir forgotten");
+        assert!(!layout.profile(&id).join("mnt.at").exists(), "record forgotten");
+    }
+
+    #[test]
+    fn verify_attached_keeps_mount_when_verified() {
+        let dir = tempfile::tempdir().unwrap();
+        let layout = Layout::new(dir.path());
+        let id = ProfileId::try_from("p-ok").unwrap();
+        fs::create_dir_all(layout.profile(&id)).unwrap();
+        let mnt = place::fresh(&layout, &id).unwrap();
+
+        let mut detached = false;
+        verify_attached(&layout, &id, &mnt, || Some(mnt.clone()), |_| {
+            detached = true;
+        })
+        .unwrap();
+        assert!(!detached);
+        assert!(mnt.exists());
+        assert!(layout.profile(&id).join("mnt.at").exists());
+
+        place::forget(&layout, &id).unwrap();
+    }
 }

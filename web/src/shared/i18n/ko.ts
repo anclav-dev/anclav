@@ -26,6 +26,7 @@ import { koTransfer } from './ko/transfer'
 import { koVault } from './ko/vault'
 import { koBrowserBlock } from './ko/browser-block'
 import { koHints } from './ko/hints'
+import { koWinEngine } from './ko/win-engine'
 
 export const ko: Record<string, string> = {
   ...koProjects,
@@ -75,6 +76,9 @@ export const ko: Record<string, string> = {
   'Loading profiles…': '프로필 불러오는 중…',
   "Couldn't load profiles": '프로필을 불러오지 못했습니다',
   'No profiles yet': '프로필이 아직 없습니다',
+  'Create your first profile': '첫 번째 프로필 만들기',
+  'Each profile runs in its own isolated machine with dedicated browser, files, and secrets.': '각 프로필은 전용 브라우저, 파일, 시크릿을 갖춘 독립된 머신에서 실행됩니다.',
+  'Isolated VM · Browser · Vault': '격리 VM · 브라우저 · 저장소',
   '{n} profile|{n} profiles': '프로필 {n}개',
   'Name': '이름',
   'Draw again': '다시 생성',
@@ -388,4 +392,5 @@ export const ko: Record<string, string> = {
   'Checks': '확인',
   'Copied password · clears in 30s': '비밀번호를 복사했습니다 · 30초 후 삭제',
   '{n} files left': '파일 {n}개 남음',
+  ...koWinEngine,
 }

@@ -1,12 +1,15 @@
-/* The terminal's ⌘ keys, as in the usual terminal apps, on Latin and non-Latin
-   (e.g. Russian) keyboard layouts. */
+/* The terminal's keyboard shortcuts on macOS (⌘ keys) and Linux (Ctrl+Shift+C/V),
+   on Latin and non-Latin (e.g. Russian) keyboard layouts. */
 import { strict as assert } from 'node:assert'
 import { describe, it } from 'node:test'
 
 import { commandKey, createPasteGuard, runCommandKey, type TerminalCommandTarget } from '../src/features/terminal/keys.ts'
 
 const press = (key: string, code: string, mods: Partial<KeyboardEvent> = {}) =>
-  commandKey({ key, code, metaKey: true, ctrlKey: false, altKey: false, shiftKey: false, ...mods })
+  commandKey({ key, code, metaKey: true, ctrlKey: false, altKey: false, shiftKey: false, ...mods }, true)
+
+const pressLinux = (key: string, code: string, mods: Partial<KeyboardEvent> = {}) =>
+  commandKey({ key, code, metaKey: false, ctrlKey: true, altKey: false, shiftKey: true, ...mods }, false)
 
 describe('the terminal\'s ⌘ keys', () => {
   it('handles line movement, clear, copy and paste on Latin and Russian layouts', () => {
@@ -21,13 +24,39 @@ describe('the terminal\'s ⌘ keys', () => {
     assert.equal(press('м', 'KeyV'), 'paste')
   })
 
-  it('ignores non-⌘ or extra-modifier presses and unrelated keys', () => {
+  it('ignores non-⌘ or extra-modifier presses and unrelated keys on macOS', () => {
     assert.equal(press('ArrowLeft', 'ArrowLeft', { metaKey: false }), null, 'a plain arrow')
     assert.equal(press('ArrowLeft', 'ArrowLeft', { shiftKey: true }), null)
     assert.equal(press('k', 'KeyK', { ctrlKey: true }), null)
     assert.equal(press('v', 'KeyV', { shiftKey: true }), null)
     assert.equal(press('c', 'KeyC', { altKey: true }), null)
+    assert.equal(press('C', 'KeyC', { metaKey: false, ctrlKey: true, shiftKey: true }), null, 'Linux copy is ignored on macOS')
+    assert.equal(press('V', 'KeyV', { metaKey: false, ctrlKey: true, shiftKey: true }), null, 'Linux paste is ignored on macOS')
     assert.equal(press('a', 'KeyA'), null)
+  })
+
+  it('handles Ctrl+Shift+C/V on Linux and leaves bare Ctrl+C/V and Ctrl+Shift+W untouched', () => {
+    assert.equal(pressLinux('C', 'KeyC'), 'copy')
+    assert.equal(pressLinux('c', 'KeyC'), 'copy')
+    assert.equal(pressLinux('С', 'KeyC'), 'copy', 'Cyrillic physical KeyC')
+    assert.equal(pressLinux('C', ''), 'copy', 'fallback when code is empty')
+    assert.equal(pressLinux('V', 'KeyV'), 'paste')
+    assert.equal(pressLinux('v', 'KeyV'), 'paste')
+    assert.equal(pressLinux('М', 'KeyV'), 'paste', 'Cyrillic physical KeyV')
+    assert.equal(pressLinux('V', ''), 'paste', 'fallback when code is empty')
+
+    // Bare Ctrl+C / Ctrl+V must pass through to the PTY (SIGINT / literal-next).
+    assert.equal(pressLinux('c', 'KeyC', { shiftKey: false }), null, 'bare Ctrl+C passes through')
+    assert.equal(pressLinux('v', 'KeyV', { shiftKey: false }), null, 'bare Ctrl+V passes through')
+    // Ctrl+Shift+W belongs to useAppKeys (close tab).
+    assert.equal(pressLinux('W', 'KeyW'), null, 'Ctrl+Shift+W ignored by commandKey')
+    // Unrelated or extra-modifier combos and macOS Meta combos are ignored on Linux.
+    assert.equal(pressLinux('K', 'KeyK'), null)
+    assert.equal(pressLinux('C', 'KeyC', { altKey: true }), null)
+    assert.equal(pressLinux('C', 'KeyC', { metaKey: true }), null)
+    assert.equal(pressLinux('c', 'KeyC', { metaKey: true, ctrlKey: false, shiftKey: false }), null, 'Meta+C ignored on Linux')
+    assert.equal(pressLinux('v', 'KeyV', { metaKey: true, ctrlKey: false, shiftKey: false }), null, 'Meta+V ignored on Linux')
+    assert.equal(pressLinux('ArrowLeft', 'ArrowLeft', { metaKey: true, ctrlKey: false, shiftKey: false }), null)
   })
 
   it('runs copy and paste cleanly once without pasting after disposal', async () => {

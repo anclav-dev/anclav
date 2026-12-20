@@ -12,7 +12,8 @@ use std::thread;
 use std::time::Duration;
 
 use anclav_domain::ProfileId;
-use tauri::{AppHandle, Manager};
+use tauri::Manager;
+use crate::AppHandle;
 
 use crate::Shared;
 

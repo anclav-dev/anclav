@@ -6,7 +6,11 @@ import { desktopPlatform } from './lib/platform'
 
 export function storeName(kind: string): string {
   switch (kind) {
-    case 'keychain': return desktopPlatform() === 'linux' ? t('Secret Service') : t('Keychain')
+    case 'keychain': {
+      const platform = desktopPlatform()
+      if (platform === 'windows') return t('Windows DPAPI')
+      return platform === 'linux' ? t('Secret Service') : t('Keychain')
+    }
     case '1password': return '1Password'
     case 'bitwarden': return 'Bitwarden'
     default: return kind
@@ -15,7 +19,7 @@ export function storeName(kind: string): string {
 
 /** The command that installs a manager's command line (Anclav never runs it). */
 export function installCommand(kind: StoreKind): string | null {
-  if (desktopPlatform() === 'linux') {
+  if (desktopPlatform() !== 'mac') {
     if (kind === 'bitwarden') return 'npm install -g @bitwarden/cli'
     return null
   }
@@ -59,9 +63,9 @@ function recoveryKeyErrorWords(why: string): string {
     case 'invalidFormat': return t('Enter a valid recovery key in ANCL-XXXXX-… format.')
     case 'invalidChecksum': return t('The recovery key has a typo (checksum mismatch). Check every character and try again.')
     case 'vaultMismatch': return t('This recovery key does not match this data directory’s Secret Store.')
-    case 'unsupportedStore': return desktopPlatform() === 'linux'
-      ? t('Recovery keys are only available when using the local Secret Store.')
-      : t('Recovery keys are only available when using macOS Keychain.')
+    case 'unsupportedStore': return desktopPlatform() === 'mac'
+      ? t('Recovery keys are only available when using macOS Keychain.')
+      : t('Recovery keys are only available when using the local Secret Store.')
     default: return t('Something went wrong.')
   }
 }

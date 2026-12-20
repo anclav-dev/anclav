@@ -3,7 +3,7 @@
 
 export type StoreKind = 'keychain' | '1password' | 'bitwarden'
 export type StoreState = 'ready' | 'locked' | 'signedOut' | 'noProgram'
-export type MasterKeyBackend = 'keyfile' | 'keychain'
+export type MasterKeyBackend = 'keyfile' | 'keychain' | 'dpapi'
 
 /** A store and where in it. */
 export type StorePlace = {

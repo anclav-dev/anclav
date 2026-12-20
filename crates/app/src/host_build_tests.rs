@@ -115,6 +115,7 @@ fn guard() -> FolderGuard {
         home: PathBuf::from("/Users/dev"),
         data_dir: PathBuf::from("/Users/dev/Library/Application Support/Anclav"),
         personal: Vec::new(),
+        extra_forbidden: Vec::new(),
     }
 }
 

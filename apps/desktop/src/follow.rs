@@ -10,7 +10,8 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime};
 
 use serde::Serialize;
-use tauri::{AppHandle, Manager};
+use tauri::Manager;
+use crate::AppHandle;
 
 use crate::Shared;
 use crate::computer_tools_asks::ToolSyncTracker;

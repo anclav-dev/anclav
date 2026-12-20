@@ -14,7 +14,8 @@ use std::sync::{Mutex, PoisonError};
 
 use serde::Serialize;
 use tauri::menu::{AboutMetadata, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
-use tauri::{AppHandle, Emitter, Manager, WebviewWindow, Wry};
+use tauri::{Emitter, Manager};
+use crate::{AppHandle, WebviewWindow, AppRuntime as Wry};
 
 #[path = "menu_keys.rs"]
 mod keys;

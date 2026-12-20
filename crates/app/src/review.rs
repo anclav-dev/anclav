@@ -146,6 +146,7 @@ mod tests {
             home: "/Users/me".into(),
             data_dir: "/Users/me/Library/Application Support/Anclav".into(),
             personal: Vec::new(),
+            extra_forbidden: Vec::new(),
         };
         let options = ProjectOptions {
             name: Some("app"),
@@ -202,6 +203,7 @@ mod tests {
             home: home.clone(),
             data_dir: home.join("Library/Application Support/Anclav"),
             personal: Vec::new(),
+            extra_forbidden: Vec::new(),
         };
         let options = ProjectOptions {
             name: Some("app"),

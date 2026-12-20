@@ -78,6 +78,11 @@ impl ImageReleases for ReleaseSource {
 fn port_error(e: ReleaseError) -> AdapterError {
     let refusal = match e {
         ReleaseError::NotPublished(_) => ReleaseRefusal::NotPublished,
+        // Published runtime is behind this build's guest protocol: no matching
+        // runtime is published yet (the app itself is NOT outdated).
+        ReleaseError::OtherVersion { published, wanted } if published < wanted => {
+            ReleaseRefusal::NotPublished
+        }
         ReleaseError::OtherVersion { .. } => ReleaseRefusal::OtherVersion,
         ReleaseError::NoSpace { need, free } => ReleaseRefusal::NoSpace { need, free },
         ReleaseError::Cancelled => ReleaseRefusal::Cancelled,
@@ -88,4 +93,18 @@ fn port_error(e: ReleaseError) -> AdapterError {
         other => return other.into(),
     };
     refusal.into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn other_version_maps_older_published_to_not_published_and_newer_to_other_version() {
+        let older = port_error(ReleaseError::OtherVersion { published: 12, wanted: 13 });
+        assert!(matches!(older.downcast_ref::<ReleaseRefusal>(), Some(ReleaseRefusal::NotPublished)));
+
+        let newer = port_error(ReleaseError::OtherVersion { published: 14, wanted: 13 });
+        assert!(matches!(newer.downcast_ref::<ReleaseRefusal>(), Some(ReleaseRefusal::OtherVersion)));
+    }
 }

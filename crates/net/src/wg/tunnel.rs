@@ -36,6 +36,12 @@ const RETRY_MAX: Duration = Duration::from_secs(30);
 /// Without anything from the guest for this long, a dead tunnel is left alone until
 /// the guest sends again.
 const QUIET: Duration = Duration::from_secs(5 * 60);
+/// WireGuard message type bytes (low byte of the little-endian `u32` type field) and minimum data size.
+const WG_HANDSHAKE_INIT: u8 = 1;
+const WG_HANDSHAKE_RESP: u8 = 2;
+const WG_COOKIE_REPLY: u8 = 3;
+const WG_DATA: u8 = 4;
+const WG_DATA_MIN_LEN: usize = 32;
 
 /// How the tunnel stands, as the person is told.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -294,11 +300,33 @@ impl Tunnel {
             let Ok((n, from)) = socket.try_recv_from(&mut self.rx) else {
                 return;
             };
+            // Empty datagrams make boringtun flush queued packets without authentication.
+            if n == 0 {
+                continue;
+            }
+            let in_type = self.rx[0];
             let mut result = self
                 .tunn
                 .decapsulate(Some(from.ip()), &self.rx[..n], &mut self.buf);
-            // Anything but an error passed WireGuard's checks (a forged packet fails).
-            let authentic = !matches!(result, TunnResult::Err(_));
+            // Rate-limited handshakes yield CookieReply (type 3) before auth:
+            // reply directly to `from`, never flush queued packets or roam.
+            if let TunnResult::WriteToNetwork(reply) = &result
+                && reply.first() == Some(&WG_COOKIE_REPLY)
+            {
+                let _ = socket2::SockRef::from(socket.as_ref()).send_to(reply.as_ref(), &from.into());
+                continue;
+            }
+            // Only peer-authenticated packets roam; incoming CookieReply (type 3)
+            // is keyed only by the peer's public key and must never update `roamed`.
+            let authentic = match &result {
+                TunnResult::WriteToTunnelV4(..) | TunnResult::WriteToTunnelV6(..) => true,
+                TunnResult::Done => in_type == WG_DATA && n >= WG_DATA_MIN_LEN,
+                TunnResult::WriteToNetwork(_) => matches!(in_type, WG_HANDSHAKE_INIT | WG_HANDSHAKE_RESP),
+                TunnResult::Err(_) => false,
+            };
+            if authentic {
+                self.wire.roamed = Some((from, Instant::now()));
+            }
             loop {
                 match result {
                     // Handshake answers, then any packets that waited for the session.
@@ -315,9 +343,6 @@ impl Tunnel {
             }
             if self.up() {
                 self.waiting_since = None;
-                if authentic {
-                    self.wire.roamed = Some((from, Instant::now()));
-                }
             }
         }
     }

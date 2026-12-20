@@ -4,7 +4,7 @@
 use std::fs::{DirBuilder, File, OpenOptions};
 use std::io;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anclav_app::{MachinePhase, MachineRuntime, ProfileStore, RuntimeStatus};
@@ -137,8 +137,6 @@ fn wake_local_profile(ctx: &Ctx, prof: &Profile) -> std::result::Result<(), ancl
         RuntimeStatus::Stopped { .. } => {}
     }
 
-    ctx.prepare_secrets_noninteractive()
-        .map_err(|e| wake_err_from_anyhow(&prof.id, &e))?;
     ensure_bootable_image(ctx, &prof.id)?;
 
     eprintln!("anclav: starting machine '{}'...", prof.id);
@@ -259,21 +257,46 @@ pub(crate) fn recover_proxy(
     }
 }
 
-pub(crate) fn run(socket: &Path, profile: Option<&str>) -> Result<()> {
-    let Some(profile_id) = profile else {
-        return anclav_ssh::proxy(socket).map_err(anyhow::Error::from_boxed);
-    };
+/// Resolves the canonical `ssh.sock` path for `profile_id` (local or remote server).
+pub(crate) fn resolve_profile_socket(ctx: &Ctx, profile_id: &str) -> Result<PathBuf> {
+    let pid = ProfileId::try_from(profile_id)?;
+    let prof = ctx
+        .profiles
+        .load(&pid)
+        .map_err(anyhow::Error::from_boxed)?
+        .ok_or_else(|| anyhow::anyhow!("no profile {pid}"))?;
+    Ok(ctx.runtime.ssh_socket_for(&prof))
+}
+
+fn run_with_profile(socket: &Path, profile_id: &str, existing_ctx: Option<Ctx>) -> Result<()> {
     anclav_ssh::connect_if_ready_or_run(
         socket,
         || fast_path_allowed(socket, profile_id),
-        |err_kind| {
+        move |err_kind| {
             anclav_store_fs::disable_keychain_interaction();
-            let ctx = Ctx::new().map_err(|e| format!("{e:#}"))?;
+            let ctx = match existing_ctx {
+                Some(ctx) => ctx,
+                None => Ctx::new().map_err(|e| format!("{e:#}"))?,
+            };
             recover_proxy(&ctx, socket, profile_id, err_kind)?;
             Ok(ctx)
         },
     )
     .map_err(anyhow::Error::from_boxed)
+}
+
+pub(crate) fn run(socket: Option<&Path>, profile: Option<&str>) -> Result<()> {
+    match (socket, profile) {
+        (Some(sock), None) => anclav_ssh::proxy(sock).map_err(anyhow::Error::from_boxed),
+        (Some(sock), Some(profile_id)) => run_with_profile(sock, profile_id, None),
+        (None, Some(profile_id)) => {
+            anclav_store_fs::disable_keychain_interaction();
+            let ctx = Ctx::new()?;
+            let sock = resolve_profile_socket(&ctx, profile_id)?;
+            run_with_profile(&sock, profile_id, Some(ctx))
+        }
+        (None, None) => anyhow::bail!("missing socket path or --profile"),
+    }
 }
 
 #[cfg(test)]

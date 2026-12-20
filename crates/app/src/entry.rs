@@ -9,8 +9,8 @@ use anclav_domain::{
 };
 
 use crate::error::{AppError, StepExt};
-use crate::ports::{PortResult, ProfileStore, SecretVault};
-use crate::stored::{kept, update_with_vault, vault_key};
+use crate::ports::{PortResult, ProfileStore, ProxyStore, SecretVault};
+use crate::stored::{kept, resolve_public_exit, update_with_vault, vault_key};
 
 /// Concrete entry hop ready to pass into a [`crate::BootPlan`].
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -205,6 +205,7 @@ pub fn save_default_entry(config: &EntryConfig, vault: &impl SecretVault) -> Res
 pub fn set_profile_entry(
     store: &impl ProfileStore,
     vault: &impl SecretVault,
+    proxies: &impl ProxyStore,
     id: &ProfileId,
     choice: ProfileEntryChoice,
 ) -> Result<Profile, AppError> {
@@ -230,7 +231,8 @@ pub fn set_profile_entry(
                     source: EntryError::SshEntryOnRemoteProfile,
                 });
             }
-            validate_entry_for_exit(route, &profile.exit).map_err(|source| AppError::Entry {
+            let exit = resolve_public_exit(&profile.exit, proxies)?;
+            validate_entry_for_exit(route, &exit).map_err(|source| AppError::Entry {
                 id: Some(id.clone()),
                 source,
             })?;
@@ -264,8 +266,9 @@ pub fn resolve_entry_config(
     profile: &Profile,
     default_entry: &EntryRoute,
     vault: &impl SecretVault,
+    proxies: &impl ProxyStore,
 ) -> Result<EntryConfig, AppError> {
-    join_entry(profile, effective_entry_route(profile, default_entry), vault)
+    join_entry(profile, effective_entry_route(profile, default_entry), vault, proxies)
 }
 
 /// As [`resolve_entry_config`], for a connection this computer makes through the
@@ -275,8 +278,9 @@ pub fn resolve_entry_config_here(
     profile: &Profile,
     default_entry: &EntryRoute,
     vault: &impl SecretVault,
+    proxies: &impl ProxyStore,
 ) -> Result<EntryConfig, AppError> {
-    join_entry(profile, entry_route_from_here(profile, default_entry), vault)
+    join_entry(profile, entry_route_from_here(profile, default_entry), vault, proxies)
 }
 
 /// Resolves the entry hop for probing a candidate proxy exit from this computer:
@@ -301,6 +305,7 @@ fn join_entry(
     profile: &Profile,
     route: EntryRoute,
     vault: &impl SecretVault,
+    proxies: &impl ProxyStore,
 ) -> Result<EntryConfig, AppError> {
     if !profile.location.is_local() && matches!(route, EntryRoute::SshServer { .. }) {
         return Err(AppError::Entry {
@@ -308,11 +313,12 @@ fn join_entry(
             source: EntryError::SshEntryOnRemoteProfile,
         });
     }
-    validate_entry_for_exit(&route, &profile.exit).map_err(|source| AppError::Entry {
+    let exit = resolve_public_exit(&profile.exit, proxies)?;
+    validate_entry_for_exit(&route, &exit).map_err(|source| AppError::Entry {
         id: Some(profile.id.clone()),
         source,
     })?;
-    if route.is_off() || matches!(profile.exit, PublicExit::None) {
+    if route.is_off() || matches!(exit, PublicExit::None) {
         return Ok(EntryConfig::Off);
     }
     join_entry_secrets(profile, route, vault)
@@ -345,9 +351,10 @@ pub fn resolve_boot_entry(
     profile: &Profile,
     default_entry: &EntryRoute,
     vault: &impl SecretVault,
+    proxies: &impl ProxyStore,
     tunnel: &dyn EntryTunnel,
 ) -> Result<BootEntry, AppError> {
-    match resolve_entry_config(profile, default_entry, vault)? {
+    match resolve_entry_config(profile, default_entry, vault, proxies)? {
         EntryConfig::Off => Ok(BootEntry::Direct),
         EntryConfig::Http(p) => Ok(BootEntry::Http(p)),
         EntryConfig::Socks5(p) => Ok(BootEntry::Socks5(p)),
@@ -373,8 +380,9 @@ pub fn check_entry_ready(
     profile: &Profile,
     default_entry: &EntryRoute,
     vault: &impl SecretVault,
+    proxies: &impl ProxyStore,
 ) -> Result<(), AppError> {
-    let _ = resolve_entry_config(profile, default_entry, vault)?;
+    let _ = resolve_entry_config(profile, default_entry, vault, proxies)?;
     Ok(())
 }
 

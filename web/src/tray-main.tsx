@@ -21,11 +21,13 @@ void loadUiSettings()
   .then(loadCatalog)
   .then(() => Promise.all([
     import('./features/tray'),
+    import('./shared/failure-toast'),
     import('./shared/ui/boundary'),
     import('./shared/ui/tooltip'),
     import('./shared/ui/toast'),
   ]))
-  .then(([{ TrayWindow }, { Boundary }, { TooltipProvider }, { ToastProvider }]) => {
+  .then(([{ TrayWindow }, { installTrayToastActions }, { Boundary }, { TooltipProvider }, { ToastProvider }]) => {
+    installTrayToastActions()
     createRoot(mount).render(
       <StrictMode>
         <Boundary>

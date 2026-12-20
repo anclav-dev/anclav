@@ -11,7 +11,7 @@ use anclav_reach::ThroughExit;
 use anclav_runtime_krun::HostMarkers;
 use anclav_ssh::SshShell;
 use serde::Serialize;
-use tauri::AppHandle;
+use crate::AppHandle;
 
 use crate::error::{CommandError, CommandResult};
 use crate::off_main;

@@ -256,8 +256,14 @@ impl Driver {
 
     fn step(&mut self) {
         let now = StdInstant::now();
-        let dev_rx = &mut self.dev.rx;
-        self.tunnel.receive(|pkt| dev_rx.push_back(pkt.to_vec()));
+        let (cfg, dev_rx) = (&self.cfg, &mut self.dev.rx);
+        self.tunnel.receive(|pkt| {
+            // WireGuard cryptokey routing: drop packets whose source IP is
+            // outside the tunnel's AllowedIPs (matching `wg::path`).
+            if crate::wg::nat::headers(pkt).is_some_and(|h| cfg.allows(h.src)) {
+                dev_rx.push_back(pkt.to_vec());
+            }
+        });
         self.tunnel.tick(now);
         self.iface.poll(Instant::now(), &mut self.dev, &mut self.sockets);
         let state = self.tunnel.state(now);
@@ -294,3 +300,7 @@ impl Driver {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "wg_driver_tests.rs"]
+mod tests;

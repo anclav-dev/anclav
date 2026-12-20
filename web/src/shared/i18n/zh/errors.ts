@@ -72,6 +72,8 @@ export const zhErrors: Record<string, string> = {
   'Choose the folder again.': '请重新选择文件夹。',
   '«{path}» is not a file of the project.': '“{path}”不属于此项目的文件。',
   'Finder could not show it.': '访达无法显示该项目。',
+  'File Explorer could not show it.': '文件资源管理器无法显示该项目。',
+  'The file manager could not show it.': '文件管理器无法显示该项目。',
   'No «*.» needed: {host} blocks every name under it already.': '无需填写“*.”：{host} 已自动屏蔽其下所有子域名。',
   'Type a host name of two parts or more, such as telemetry.example.com.':
     '请输入至少包含两级的主机名，例如 telemetry.example.com。',

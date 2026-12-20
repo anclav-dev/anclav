@@ -83,9 +83,11 @@ const ADD_SERVER_OPTION = '\u0000add-server'
 
 export function LocationField({
   place,
+  disabled = false,
   onPlace,
 }: {
   place: Place
+  disabled?: boolean
   onPlace: (next: Place) => void
 }) {
   const places: SelectOption<Place>[] = [
@@ -94,7 +96,7 @@ export function LocationField({
   ]
   return (
     <SettingsField label={t('Location')}>
-      <OptionSelect label={t('Location')} value={place} options={places} onChange={onPlace} />
+      <OptionSelect label={t('Location')} value={place} options={places} disabled={disabled} onChange={onPlace} />
     </SettingsField>
   )
 }

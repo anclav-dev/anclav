@@ -130,3 +130,19 @@ fn an_ended_shell_is_forgotten_and_a_gone_window_is_dropped() {
     screens.ended("p", 1, Some(0));
     assert!(locked(&screens.all).get("p").is_none());
 }
+
+#[test]
+fn taking_a_screen_removes_it_and_wakes_waiters() {
+    let moment = std::time::Duration::from_millis(200);
+    let screens = Arc::new(Screens::default());
+    let (s, _) = sink();
+    screens.add("p", 1, "terminal-p", s);
+    screens.output("p", 1, &vec![b'z'; AHEAD + 1]);
+    let held = reads_on(&screens);
+    assert!(held.recv_timeout(moment).is_err(), "held back");
+
+    assert_eq!(screens.take("p"), Some(1));
+    held.recv_timeout(moment).expect("taking wakes waiter");
+    assert!(locked(&screens.all).get("p").is_none());
+    assert_eq!(screens.take("p"), None);
+}

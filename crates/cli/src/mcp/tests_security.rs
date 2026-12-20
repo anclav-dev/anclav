@@ -60,6 +60,7 @@ fn project_add_rejects_relative_nul_system_sensitive_home_and_anclav_home() {
         home: PathBuf::from("/Users/tester"),
         data_dir: PathBuf::from(data),
         personal: Vec::new(),
+        extra_forbidden: Vec::new(),
     };
 
     for bad_input in [

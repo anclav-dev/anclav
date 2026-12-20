@@ -13,34 +13,47 @@ const REDACTED: &str = "<redacted>";
 const REDACTED_IP: &str = "<ip>";
 const REDACTED_USER: &str = "<user>";
 
-/// Replaces `/Users/<name>` and `/home/<name>` (ASCII-case-insensitive, e.g.
-/// APFS `/users/alice` or `/USERS/alice`) with `<prefix><user>`.
+const HOME_PREFIXES: &[&str] = &["/users/", "/home/", "\\\\users\\\\", "\\users\\", "\\users/", "/users\\\\", "/users\\"];
+
+/// Replaces `/Users/<name>`, `/home/<name>`, `\Users\<name>`, mixed-slash, and
+/// JSON-escaped `\\Users\\<name>` (ASCII-case-insensitive) with `<prefix><user>`,
+/// honoring `ANCLAV_WIN_HOME_WSL`'s basename for multi-word Windows usernames.
 pub(super) fn redact_home_paths(line: &str) -> String {
-    let mut cur = line.to_owned();
-    for prefix in ["/users/", "/home/"] {
-        cur = replace_path_segment_ci(&cur, prefix, REDACTED_USER);
-    }
-    cur
+    let win_home = std::env::var("ANCLAV_WIN_HOME_WSL").ok();
+    redact_home_paths_with(line, win_home.as_deref())
 }
 
-fn replace_path_segment_ci(input: &str, prefix_lower: &str, replacement: &str) -> String {
+fn redact_home_paths_with(line: &str, win_home_wsl: Option<&str>) -> String {
+    let exact = win_home_wsl
+        .and_then(|p| p.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next())
+        .filter(|s| !s.is_empty());
+    HOME_PREFIXES.iter().fold(line.to_owned(), |cur, p| replace_path_segment_ci(&cur, p, exact))
+}
+
+fn is_home_delim(c: char) -> bool {
+    c.is_whitespace() || matches!(c, '/' | '\\' | '"' | '\'' | ':' | ',' | ';' | ')' | ']' | '}' | '>')
+}
+
+fn replace_path_segment_ci(input: &str, prefix_lower: &str, exact_user: Option<&str>) -> String {
     let mut out = String::with_capacity(input.len());
     let mut rest = input;
     let plen = prefix_lower.len();
     while let Some(idx) = find_ascii_ci(rest, prefix_lower) {
         out.push_str(&rest[..idx + plen]);
         let after = &rest[idx + plen..];
-        let seg_end = after
-            .find(|c: char| {
-                c.is_whitespace() || matches!(c, '/' | '\\' | '"' | '\'' | ':' | ',' | ';' | ')' | ']' | '}')
-            })
-            .unwrap_or(after.len());
-        let seg = &after[..seg_end];
-        if seg.is_empty() || seg == replacement {
-            out.push_str(seg);
-        } else {
-            out.push_str(replacement);
+        if let Some(tail) = after.strip_prefix(REDACTED_USER) {
+            out.push_str(REDACTED_USER);
+            rest = tail;
+            continue;
         }
+        let exact_end = exact_user.and_then(|name| {
+            let (cand, tail) = after.split_at_checked(name.len())?;
+            let bounded = tail.chars().next().is_none_or(is_home_delim);
+            (cand.eq_ignore_ascii_case(name) && bounded).then_some(name.len())
+        });
+        let seg_end = exact_end.unwrap_or_else(|| after.find(is_home_delim).unwrap_or(after.len()));
+        let seg = &after[..seg_end];
+        out.push_str(if seg.is_empty() { seg } else { REDACTED_USER });
         rest = &after[seg_end..];
     }
     out.push_str(rest);
@@ -48,17 +61,13 @@ fn replace_path_segment_ci(input: &str, prefix_lower: &str, replacement: &str) -
 }
 
 fn find_ascii_ci(haystack: &str, needle_lower: &str) -> Option<usize> {
-    let hb = haystack.as_bytes();
-    let nb = needle_lower.as_bytes();
+    let (hb, nb) = (haystack.as_bytes(), needle_lower.as_bytes());
     if nb.is_empty() || hb.len() < nb.len() {
         return None;
     }
     (0..=hb.len() - nb.len()).find(|&i| {
         haystack.is_char_boundary(i)
-            && hb[i..i + nb.len()]
-                .iter()
-                .zip(nb)
-                .all(|(a, b)| a.to_ascii_lowercase() == *b)
+            && hb[i..i + nb.len()].iter().zip(nb).all(|(a, b)| a.to_ascii_lowercase() == *b)
     })
 }
 
@@ -122,16 +131,9 @@ fn url_end(tail: &str) -> usize {
 /// Where the userinfo of `url` (what follows `://`) ends: its last `@` that a
 /// host can follow.
 fn userinfo_end(url: &str) -> Option<usize> {
-    url.char_indices()
-        .rev()
-        .filter(|&(_, c)| c == '@')
-        .map(|(at, _)| at)
-        .find(|&at| {
-            url[at + 1..]
-                .chars()
-                .next()
-                .is_some_and(|c| c.is_alphanumeric() || c == '[' || c == '_')
-        })
+    url.char_indices().rev().filter_map(|(i, c)| (c == '@').then_some(i)).find(|&at| {
+        url[at + 1..].chars().next().is_some_and(|c| c.is_alphanumeric() || c == '[' || c == '_')
+    })
 }
 
 /// Redacts bare proxy credentials (`user:pass@host:port` or `host:port:user:pass`).
@@ -242,36 +244,24 @@ fn parse_ipv6_cand(cand: &str) -> Option<(Ipv6Addr, usize)> {
 fn trim_ipv6_trailing(line: &str, start: usize, mut end: usize) -> usize {
     while end > start {
         let s = &line[start..end];
-        if s.ends_with('.') || (s.ends_with(':') && !s.ends_with("::")) {
-            end -= 1;
-        } else {
+        if !(s.ends_with('.') || (s.ends_with(':') && !s.ends_with("::"))) {
             break;
         }
+        end -= 1;
     }
     end
 }
 
 fn prev_allows_ip(s: &str, idx: usize) -> bool {
-    if idx == 0 {
-        return true;
-    }
-    let Some(prev) = s[..idx].chars().next_back() else {
-        return true;
-    };
-    !prev.is_ascii_alphanumeric() && prev != '.'
+    s[..idx].chars().next_back().is_none_or(|c| !c.is_ascii_alphanumeric() && c != '.')
 }
 
 fn next_allows_ip(s: &str, end: usize) -> bool {
-    let Some(next) = s[end..].chars().next() else {
-        return true;
-    };
-    if next == '.' {
-        return !s[end + 1..]
-            .chars()
-            .next()
-            .is_some_and(|c| c.is_ascii_alphanumeric());
+    match s[end..].chars().next() {
+        None => true,
+        Some('.') => s[end + 1..].chars().next().is_none_or(|c| !c.is_ascii_alphanumeric()),
+        Some(next) => !next.is_ascii_alphanumeric(),
     }
-    !next.is_ascii_alphanumeric()
 }
 
 fn parse_ipv4_at(s: &str, start: usize) -> Option<(usize, Ipv4Addr)> {
@@ -301,10 +291,7 @@ fn parse_ipv4_at(s: &str, start: usize) -> Option<(usize, Ipv4Addr)> {
 /// private/ULA, link-local, and unspecified addresses in diagnostic logs while
 /// redacting globally routable and other non-local addresses to `<ip>`.
 const fn should_redact_ip(ip: IpAddr) -> bool {
-    !matches!(
-        classify_ip(ip),
-        IpClass::Loopback | IpClass::Private | IpClass::LinkLocal | IpClass::Unspecified
-    )
+    !matches!(classify_ip(ip), IpClass::Loopback | IpClass::Private | IpClass::LinkLocal | IpClass::Unspecified)
 }
 
 /// Boundary scan catching standalone `prefixes` tokens inside any wrapper
@@ -380,5 +367,30 @@ mod compressed_ipv6_tests {
             redact_public_ipv6(line),
             "pub <ip>:10808 mapped <ip>:443 ula fd12::1:10808 loop ::1:10808"
         );
+    }
+
+    #[test]
+    fn redacts_windows_backslash_and_json_escaped_user_paths() {
+        assert_eq!(
+            redact_home_paths(r"C:\Users\Alice\AppData\Local\anclav and c:\users\bob"),
+            r"C:\Users\<user>\AppData\Local\anclav and c:\users\<user>"
+        );
+        assert_eq!(
+            redact_home_paths(r#"{"p":"C:\\Users\\Dave\\Projects","u":"\\?\C:\USERS\Carol\x"}"#),
+            r#"{"p":"C:\\Users\\<user>\\Projects","u":"\\?\C:\USERS\<user>\x"}"#
+        );
+    }
+
+    #[test]
+    fn redacts_multiword_and_mixed_slash_windows_usernames() {
+        let win_home = Some("/mnt/c/Users/Jane Doe/");
+        assert_eq!(redact_home_paths_with(r"C:\Users\Jane Doe\AppData", win_home), r"C:\Users\<user>\AppData");
+        assert_eq!(redact_home_paths(r"C:\\Users\\Alice\\file and C:\Users/Bob\file"), r"C:\\Users\\<user>\\file and C:\Users/<user>\file");
+        let got = redact_home_paths_with(
+            r#""C:\\Users\\Jane Doe\\x" /mnt/c/Users/jane doe/y "C:\Users\Jane Doe" <C:\Users\Jane Doe> <C:\Users\Alice> C:/Users\Jane Doe"#,
+            win_home,
+        );
+        assert_eq!(got, r#""C:\\Users\\<user>\\x" /mnt/c/Users/<user>/y "C:\Users\<user>" <C:\Users\<user>> <C:\Users\<user>> C:/Users\<user>"#);
+        assert_eq!(redact_home_paths_with(&got, win_home), got);
     }
 }

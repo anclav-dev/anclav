@@ -40,6 +40,7 @@ export const zhProcesses: Record<string, string> = {
   'Open {name}': '打开 {name}',
   // Settings → General.
   'Show the icon in the menu bar': '在菜单栏显示图标',
+  'Show the icon in the system tray': '在系统托盘中显示图标',
   'A click on it shows the running machines with their load, and starts or stops them.':
     '点击可查看运行中的虚拟机及其负载，并快速启动或停止。',
   // The charts' scale.

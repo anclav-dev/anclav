@@ -5,8 +5,8 @@
 use std::os::unix::fs::DirBuilderExt as _;
 use std::path::{Path, PathBuf};
 
-use anclav_app::{load_reputation_keys, privacy_check, resolve_profile_ip_quality_route};
-use anclav_domain::{Profile, ProfileId};
+use anclav_app::{PrivacyReport, load_reputation_keys, privacy_check, resolve_profile_ip_quality_route};
+use anclav_domain::{Profile, ProfileId, redacted_shown};
 use anclav_reach::{
     IpQualityReport, IpQualityVerdict, NetworkType, ProviderId, ProviderStatus, ReputationApiKeys,
     check_ip_quality,
@@ -42,31 +42,46 @@ pub fn dispatch(ctx: &Ctx, args: &ProbeArgs) -> Result<()> {
 
 /// Fails when a value of this host shows in the machine.
 pub fn run(ctx: &Ctx, profile: &Profile) -> Result<()> {
+    if !profile.location.is_local() {
+        ctx.prepare_secrets_for_profile(profile);
+        // Ensure the server master and forwarded `ssh.sock` are active before probing.
+        let _ = ctx.runtime.status_for(profile);
+    }
     let shell = SshShell {
         ssh: &ctx.ssh,
         runtime: &ctx.runtime,
         keys: &ctx.keys,
     };
     let report = privacy_check(profile, &shell, &HostMarkers)?;
-    println!("What the machine says about itself:");
-    for (k, v) in &report.facts {
-        println!("  {k:<16} {v}");
-    }
-    println!();
-    if report.ok() {
-        println!(
-            "No host value found in the guest ({} markers checked).",
-            report.markers_checked
-        );
-    } else {
-        for l in &report.findings {
-            println!("LEAK: {l}");
-        }
+    for line in format_privacy_lines(&report) {
+        println!("{line}");
     }
     if !report.ok() {
         anyhow::bail!("host values found in the guest");
     }
     Ok(())
+}
+
+fn format_privacy_lines(report: &PrivacyReport) -> Vec<String> {
+    let mut lines = Vec::with_capacity(report.facts.len() + report.findings.len() + 3);
+    lines.push("What the machine says about itself:".to_owned());
+    for (k, v) in &report.facts {
+        let key = redacted_shown(k);
+        let val = redacted_shown(v);
+        lines.push(format!("  {key:<16} {val}"));
+    }
+    lines.push(String::new());
+    if report.ok() {
+        lines.push(format!(
+            "No host value found in the guest ({} markers checked).",
+            report.markers_checked
+        ));
+    } else {
+        for l in &report.findings {
+            lines.push(format!("LEAK: {}", redacted_shown(&l.to_string())));
+        }
+    }
+    lines
 }
 
 /// Ephemeral `0o700` directory for one IP-quality check, removed on drop so
@@ -202,59 +217,89 @@ fn active_flags(r: &IpQualityReport) -> Vec<&'static str> {
     out
 }
 
-fn print_reputation(r: &IpQualityReport) {
-    println!(
+fn format_reputation_lines(r: &IpQualityReport) -> Vec<String> {
+    let mut lines = Vec::new();
+    lines.push(format!(
         "Verdict:  {} (risk {}/100)",
         verdict_label(r.verdict),
         r.risk_score
-    );
-    println!("Exit IP:  {}", r.ip);
-    println!("Network:  {}", network_label(r.network_type));
+    ));
+    lines.push(format!("Exit IP:  {}", redacted_shown(&r.ip)));
+    lines.push(format!("Network:  {}", network_label(r.network_type)));
     if let Some(cc) = &r.country {
-        let tz = r.timezone.as_deref().unwrap_or("-");
-        println!("Location: {cc} · {tz}");
+        let cc = redacted_shown(cc);
+        let tz = r
+            .timezone
+            .as_deref()
+            .map_or_else(|| "-".to_owned(), redacted_shown);
+        lines.push(format!("Location: {cc} · {tz}"));
     }
     if r.asn.is_some() || r.org.is_some() {
-        let asn = r.asn.as_deref().unwrap_or("-");
-        let org = r.org.as_deref().unwrap_or("");
-        println!("ASN/Org:  {asn} {org}");
+        let asn = r
+            .asn
+            .as_deref()
+            .map_or_else(|| "-".to_owned(), redacted_shown);
+        let org = r.org.as_deref().map_or_else(String::new, redacted_shown);
+        lines.push(format!("ASN/Org:  {asn} {org}"));
     }
     let flags = active_flags(r);
-    println!(
+    lines.push(format!(
         "Flags:    {}",
         if flags.is_empty() {
             "none".to_owned()
         } else {
             flags.join(", ")
         }
-    );
+    ));
     if r.consistency.country_mismatch {
-        println!(
+        let countries: Vec<String> = r
+            .consistency
+            .countries
+            .iter()
+            .map(|c| redacted_shown(c))
+            .collect();
+        lines.push(format!(
             "Warning:  country mismatch across databases ({})",
-            r.consistency.countries.join(" vs ")
-        );
+            countries.join(" vs ")
+        ));
     }
     if r.consistency.timezone_mismatch {
-        println!(
+        let timezones: Vec<String> = r
+            .consistency
+            .timezones
+            .iter()
+            .map(|tz| redacted_shown(tz))
+            .collect();
+        lines.push(format!(
             "Warning:  timezone mismatch across databases ({})",
-            r.consistency.timezones.join(" vs ")
-        );
+            timezones.join(" vs ")
+        ));
     }
-    println!();
-    println!("Providers:");
+    lines.push(String::new());
+    lines.push("Providers:".to_owned());
     for p in &r.providers {
         let score = p
             .risk_score
             .map_or_else(|| "-".to_owned(), |s| format!("{s}/100"));
-        let geo = p.country.as_deref().unwrap_or("-");
-        let note = p.error.as_deref().unwrap_or("");
-        println!(
+        let geo = p
+            .country
+            .as_deref()
+            .map_or_else(|| "-".to_owned(), redacted_shown);
+        let note = p.error.as_deref().map_or_else(String::new, redacted_shown);
+        lines.push(format!(
             "  {:<14} {:<12} risk={:<7} geo={:<4} {note}",
             provider_label(p.id),
             status_label(p.status),
             score,
             geo
-        );
+        ));
+    }
+    lines
+}
+
+fn print_reputation(r: &IpQualityReport) {
+    for line in format_reputation_lines(r) {
+        println!("{line}");
     }
 }
 
@@ -298,37 +343,5 @@ fn report_json(r: &IpQualityReport) -> serde_json::Value {
 }
 
 #[cfg(test)]
-mod tests {
-    use clap::Parser;
-
-    use crate::{Cli, Cmd};
-
-    #[test]
-    fn probe_parses_reputation_and_json_flags() {
-        let plain = Cli::try_parse_from(["anclav", "probe", "work"]).unwrap();
-        assert!(matches!(
-            plain.cmd,
-            Cmd::Probe(a) if a.id == "work" && !a.reputation && !a.json
-        ));
-
-        let rep = Cli::try_parse_from(["anclav", "probe", "work", "--reputation", "--json"]).unwrap();
-        assert!(matches!(
-            rep.cmd,
-            Cmd::Probe(a) if a.id == "work" && a.reputation && a.json
-        ));
-    }
-
-    #[test]
-    fn ephemeral_tor_dir_is_unique_0700_and_removed_on_drop() {
-        use std::os::unix::fs::PermissionsExt as _;
-
-        let a = super::EphemeralTorDir::create().unwrap();
-        let b = super::EphemeralTorDir::create().unwrap();
-        assert_ne!(a.path(), b.path());
-        let mode = std::fs::metadata(a.path()).unwrap().permissions().mode() & 0o777;
-        assert_eq!(mode, 0o700);
-        let path = a.path().to_path_buf();
-        drop(a);
-        assert!(!path.exists());
-    }
-}
+#[path = "probe_tests.rs"]
+mod tests;

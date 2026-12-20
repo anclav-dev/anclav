@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { api, type HarnessesView } from '~/shared/api'
 
-import { beginWork } from './machine-work'
+import { beginWork, publishHarnessesView } from './machine-work'
 import type { HarnessQueueItem } from './providers-work'
 
 export function useHarnessQueue({
@@ -56,6 +56,7 @@ export function useHarnessQueue({
       const done = beginWork(profileId)
       try {
         const view = await api.changeHarness(profileId, next.id, next.action)
+        publishHarnessesView(profileId, view)
         if (gen === genRef.current) onView(view)
       } catch (error: unknown) {
         if (gen === genRef.current) onFailure(part, error)

@@ -9,7 +9,7 @@ use anclav_domain::{
     SecretName, SecretValue,
 };
 use serde::{Deserialize, Serialize};
-use tauri::AppHandle;
+use crate::AppHandle;
 
 use crate::Shared;
 use crate::error::CommandResult;

@@ -27,6 +27,7 @@ import { zhTransfer } from './zh/transfer'
 import { zhVault } from './zh/vault'
 import { zhBrowserBlock } from './zh/browser-block'
 import { zhHints } from './zh/hints'
+import { zhWinEngine } from './zh/win-engine'
 
 export const zh: Record<string, string> = {
   ...zhProjects,
@@ -76,6 +77,9 @@ export const zh: Record<string, string> = {
   'Loading profiles…': '正在加载配置…',
   "Couldn't load profiles": '无法加载配置列表',
   'No profiles yet': '暂无配置',
+  'Create your first profile': '创建你的第一个配置',
+  'Each profile runs in its own isolated machine with dedicated browser, files, and secrets.': '每个配置都在独立的隔离机器中运行，拥有专属浏览器、文件和密钥。',
+  'Isolated VM · Browser · Vault': '隔离虚拟机 · 浏览器 · 保险库',
   '{n} profile|{n} profiles': '{n} 个配置',
   'Name': '名称',
   'Draw again': '换一个',
@@ -389,4 +393,5 @@ export const zh: Record<string, string> = {
   'Checks': '检查',
   'Copied password · clears in 30s': '已复制密码 · 30 秒后清除',
   '{n} files left': '剩余 {n} 个文件',
+  ...zhWinEngine,
 }

@@ -140,6 +140,14 @@ export const jaSettings: Record<string, string> = {
     '~/Library/Application Support/Claude/claude_desktop_config.json に貼り付けて Claude Desktop を再起動してください。',
   'Paste into Cursor or another local MCP client on this computer.':
     'Cursor またはこのコンピュータ上の他のローカル MCP クライアントに貼り付けてください。',
+  'Run in your terminal on this computer to add anclav to Claude Code ({path}).':
+    'このコンピュータのターミナルで実行し、anclav を Claude Code（{path}）に追加します。',
+  'Merge into {path} on this computer and restart OpenCode.':
+    'このコンピュータの {path} にマージして OpenCode を再起動してください。',
+  'Paste into {path} and restart Claude Desktop.':
+    '{path} に貼り付けて Claude Desktop を再起動してください。',
+  'Paste into Cursor ({cursor}), Windsurf ({windsurf}), or another local MCP client on this computer.':
+    'Cursor（{cursor}）、Windsurf（{windsurf}）、またはこのコンピュータ上の他のローカル MCP クライアントに貼り付けてください。',
   'Copy config': '設定をコピー',
   'MCP command copied': 'MCP コマンドをコピーしました',
   'MCP config copied': 'MCP 設定をコピーしました',
@@ -160,6 +168,7 @@ export const jaSettings: Record<string, string> = {
   'Update ready (v{version})': 'アップデートの準備完了 (v{version})',
   'Update failed': 'アップデートに失敗しました',
   'Running machines stay running.': '実行中のマシンはそのまま動き続けます。',
+  'Local machines stop when anclav restarts.': 'anclav を再起動するとローカルマシンは停止します。',
   'A newer version of anclav is ready. Running machines stay running when you restart.':
     '新しいバージョンの anclav が利用可能です。再起動しても実行中のマシンはそのまま動き続けます。',
   'Release notes': 'リリースノート',
@@ -238,7 +247,7 @@ export const jaSettings: Record<string, string> = {
   'Load Temporary Add-on…\u0004firefox': '一時的なアドオンを読み込む…',
   'Open\u0004file picker': '開く',
   'Click «{button}».': '「{button}」をクリックします。',
-  'Press {go}, paste the path with {paste} and press Return, then click «{button}».': '{go} を押し、{paste} でパスを貼り付けて Return を押してから「{button}」をクリックします。',
+  'Press {go}, paste the path with {paste} and press {enter}, then click «{button}».': '{go} を押し、{paste} でパスを貼り付けて {enter} を押してから「{button}」をクリックします。',
   'Developer mode\u0004chrome': 'デベロッパー モード',
   'Load unpacked\u0004chrome': 'パッケージ化されていない拡張機能を読み込む',
   'Select\u0004file picker': '選択',
@@ -251,8 +260,8 @@ export const jaSettings: Record<string, string> = {
   '{browser} is open but cannot be sent to its extensions page.': '{browser} を開きましたが、拡張機能のページは外から開けません。',
   'Open {browser}: the address of its extensions page is copied.': '{browser} を開いてください。拡張機能のページのアドレスをコピーしました。',
   'Open {browser} and its extensions page.': '{browser} とその拡張機能のページを開いてください。',
-  'Click the address bar, paste the address with {paste} and press Return.': 'アドレスバーをクリックし、{paste} でアドレスを貼り付けて Return を押します。',
-  'Click «{copy}», press {go}, paste the path with {paste} and press Return, then click «{button}».': '「{copy}」をクリックし、{go} を押し、{paste} でパスを貼り付けて Return を押してから「{button}」をクリックします。',
+  'Click the address bar, paste the address with {paste} and press {enter}.': 'アドレスバーをクリックし、{paste} でアドレスを貼り付けて {enter} を押します。',
+  'Click «{copy}», press {go}, paste the path with {paste} and press {enter}, then click «{button}».': '「{copy}」をクリックし、{go} を押し、{paste} でパスを貼り付けて {enter} を押してから「{button}」をクリックします。',
   'Copy address': 'アドレスをコピー',
   'Address copied': 'アドレスをコピーしました',
   'Copy path': 'パスをコピー',
@@ -311,6 +320,7 @@ export const jaSettings: Record<string, string> = {
   'Bring to front': '前面に表示',
   'Both': '両方',
   'Shows a system notification and a badge on the menu bar icon.': 'システム通知を表示し、メニューバーアイコンにバッジを付けます。',
+  'Shows a system notification and a badge on the system tray icon.': 'システム通知を表示し、システムトレイアイコンにバッジを付けます。',
   'Brings the anclav window to the front right away.': 'anclav ウィンドウをすぐに最前面に表示します。',
   'Shows a system notification and brings the anclav window to the front.': 'システム通知を表示し、anclav ウィンドウを最前面に表示します。',
 }

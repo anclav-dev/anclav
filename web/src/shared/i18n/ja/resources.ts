@@ -217,4 +217,5 @@ export const jaResources: Record<string, string> = {
   'Memory this machine takes from this computer over the last 5 minutes': 'このマシンが過去 5 分間にこのコンピューターから使用したメモリ',
   'Space this profile takes on disk out of its limit': '上限に対するこのプロファイルのディスク使用量',
   'This profile runs directly on your server': 'このプロファイルはサーバー上で直接実行されます',
+  'Snapshot pages': 'スナップショットのページ',
 }

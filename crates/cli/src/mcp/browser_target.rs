@@ -9,8 +9,8 @@ use anclav_domain::{Profile, ProfileId};
 use anclav_vmm_client::agent_browser::RfbSessionPool;
 use anyhow::{Result, bail};
 
+use crate::browser_guard::{check_limited, check_no_dialog};
 use crate::ctx::Ctx;
-use crate::mcp::browser_guard::{check_limited, check_no_dialog};
 use crate::mcp::browser_lease::renew_browser_viewer;
 
 /// How the profile's machine and its browser run.

@@ -5,7 +5,7 @@
 use anclav_app::{AppError, SecretVault};
 use anclav_domain::{EndpointName, ProfileSecrets, Provider, SecretName};
 use serde::Deserialize;
-use tauri::AppHandle;
+use crate::AppHandle;
 use zeroize::Zeroizing;
 
 use crate::clipboard::{self, SECRET_CLIPBOARD_TTL};

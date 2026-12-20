@@ -8,6 +8,7 @@ import { EyeIcon, HardDriveIcon, ListIcon, ScrollTextIcon, Trash2Icon } from 'lu
 
 import { api, errorMessage, type JournalRow, type JournalView } from '~/shared/api'
 import { t } from '~/shared/i18n'
+import { FULL_PAGE_SIZE, clampPage, slicePage } from '~/shared/lib/pagination'
 import { Button, InlineButton } from '~/shared/ui/button'
 import { ConfirmDialog } from '~/shared/ui/confirm-dialog'
 import { Dialog } from '~/shared/ui/dialog'
@@ -16,6 +17,7 @@ import { showError } from '~/shared/ui/error-toast'
 import { SearchInput } from '~/shared/ui/input-group'
 import { ListRowButton } from '~/shared/ui/list-row'
 import { OptionSelect, type SelectOption } from '~/shared/ui/option-select'
+import { PaginatedBody, PaginationBar } from '~/shared/ui/pagination'
 import { SettingsNote, SettingsRow, SettingsSection } from '~/shared/ui/settings/settings-layout'
 import { TableRowsSkeleton } from '~/shared/ui/skeleton'
 import { Switch } from '~/shared/ui/switch'
@@ -30,8 +32,6 @@ const EVERY_MS = 2000
 /** Rows held, as many as the machine keeps (`JOURNAL_ROWS`). */
 const KEPT = 500
 const SKELETON_ROWS = 6
-/** Rows shown at first, and added by «Show more». */
-const SHOWN = 200
 const ALL = '*'
 
 type State = { key: string; view: JournalView; rows: JournalRow[] } | { key: string; error: string } | null
@@ -104,7 +104,12 @@ export function JournalSection({ profileId, running, onRestart }: {
   const [provider, setProvider] = useState(ALL)
   const [status, setStatus] = useState<StatusFilter>('all')
   const [search, setSearch] = useState('')
-  const [shown, setShown] = useState(SHOWN)
+  const [prevProfileId, setPrevProfileId] = useState(profileId)
+  const [page, setPage] = useState(1)
+  if (prevProfileId !== profileId) {
+    setPrevProfileId(profileId)
+    setPage(1)
+  }
   const [open, setOpen] = useState<number | null>(null)
   const [clearing, setClearing] = useState(false)
   const [confirmEnable, setConfirmEnable] = useState(false)
@@ -112,10 +117,15 @@ export function JournalSection({ profileId, running, onRestart }: {
   const rows = useMemo(() => (state && 'rows' in state ? [...state.rows].reverse() : []), [state])
   const filtered = rows.filter(r => (tool === ALL || r.tool === tool) && (provider === ALL || r.provider === provider)
     && (status === 'all' || statusOf(r) === status) && matches(r, search))
+  const sliced = slicePage(filtered, page, FULL_PAGE_SIZE)
+  if (state !== null && 'rows' in state && page !== sliced.page) {
+    setPage(sliced.page)
+  }
   const save = (next: { on: boolean; keep: boolean }) => {
     api.setJournal(profileId, next).then(reload, showError)
   }
   const clear = () => {
+    setPage(1)
     api.journalClear(profileId).then(reload, showError)
   }
   return (
@@ -143,12 +153,12 @@ export function JournalSection({ profileId, running, onRestart }: {
       <SettingsSection title={t('Requests')} icon={<ListIcon aria-hidden />}>
         <div className="flex flex-wrap items-center gap-2 px-3 py-2.5 sm:px-4">
           <SearchInput className="min-w-44 flex-1" placeholder={t('Search')} value={search}
-            onChange={e => setSearch(e.target.value)} aria-label={t('Search the journal')} />
-          <OptionSelect className="w-auto min-w-32" label={t('Tool')} value={tool} onChange={setTool}
+            onChange={e => { setSearch(e.target.value); setPage(1) }} aria-label={t('Search the journal')} />
+          <OptionSelect className="w-auto min-w-32" label={t('Tool')} value={tool} onChange={v => { setTool(v); setPage(1) }}
             options={options(rows.map(r => r.tool), t('Any tool'))} />
-          <OptionSelect className="w-auto min-w-36" label={t('Provider')} value={provider} onChange={setProvider}
+          <OptionSelect className="w-auto min-w-36" label={t('Provider')} value={provider} onChange={v => { setProvider(v); setPage(1) }}
             options={options(rows.map(r => r.provider), t('Any provider'))} />
-          <OptionSelect className="w-auto min-w-32" label={t('Status')} value={status} onChange={setStatus} options={STATUS} />
+          <OptionSelect className="w-auto min-w-32" label={t('Status')} value={status} onChange={v => { setStatus(v); setPage(1) }} options={STATUS} />
         </div>
         {view ? <Notice view={view} onRestart={onRestart} /> : null}
         {state && 'error' in state ? (
@@ -162,14 +172,26 @@ export function JournalSection({ profileId, running, onRestart }: {
             : filtered.length === 0 ? (
               <SettingsNote>{rows.length ? t('Nothing matches.') : t('No requests yet.')}</SettingsNote>
             ) : (
-              <div className="flex flex-col">
-                {filtered.slice(0, shown).map(r => <Row key={r.id} row={r} onOpen={() => setOpen(r.id)} />)}
-                {filtered.length > shown ? (
-                  <InlineButton tone="quiet" className="m-2 self-start" onClick={() => setShown(shown + SHOWN)}>
-                    {t('Show more')}
-                  </InlineButton>
-                ) : null}
-              </div>
+              <>
+                <PaginatedBody
+                  className="flex flex-col"
+                  active={sliced.totalPages > 1}
+                  isFullPage={sliced.items.length === FULL_PAGE_SIZE}
+                  page={sliced.page}
+                  resetKey={`${profileId}:${tool}:${provider}:${status}:${search}`}
+                >
+                  {sliced.items.map(r => <Row key={r.id} row={r} onOpen={() => setOpen(r.id)} />)}
+                </PaginatedBody>
+                <PaginationBar
+                  page={sliced.page}
+                  totalPages={sliced.totalPages}
+                  from={sliced.from}
+                  to={sliced.to}
+                  total={filtered.length}
+                  label={t('Journal pages')}
+                  onPage={next => setPage(clampPage(next, sliced.totalPages))}
+                />
+              </>
             )}
       </SettingsSection>
       <Dialog open={open !== null} onOpenChange={o => { if (!o) setOpen(null) }}>

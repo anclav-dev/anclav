@@ -275,3 +275,93 @@ fn policy_scan_rejects_special_files_and_excessive_recursion_depth() {
         Err(HostBuildError::InvalidPath { .. })
     ));
 }
+
+#[test]
+fn proc_macro_custom_lib_path_and_non_src_files_change_trust_digest() {
+    let tmp = TempDir::new().unwrap();
+    let project = tmp.path().join("workspace");
+    fs::create_dir_all(project.join("crates/pm/macros")).unwrap();
+    fs::create_dir_all(project.join("crates/pm/extra")).unwrap();
+    fs::create_dir_all(project.join("crates/app/src")).unwrap();
+    fs::create_dir_all(project.join("target")).unwrap();
+    fs::write(
+        project.join("Cargo.toml"),
+        "[workspace]\nmembers = [\"crates/pm\", \"crates/app\"]\n",
+    )
+    .unwrap();
+    fs::write(
+        project.join("crates/pm/Cargo.toml"),
+        "[package]\nname = \"pm\"\n[lib]\nproc-macro = true\npath = \"macros/lib.rs\"\n",
+    )
+    .unwrap();
+    fs::write(
+        project.join("crates/pm/macros/lib.rs"),
+        "#[path = \"../extra/impl.rs\"] mod imp;\n",
+    )
+    .unwrap();
+    fs::write(project.join("crates/pm/extra/impl.rs"), "pub fn v1() {}\n").unwrap();
+    fs::write(project.join("crates/pm/lib.rs"), "pub fn root_v1() {}\n").unwrap();
+    fs::write(project.join("crates/app/Cargo.toml"), "[package]\nname = \"app\"\n").unwrap();
+    fs::write(project.join("crates/app/src/main.rs"), "fn main() {}\n").unwrap();
+    fs::write(project.join("target/cache.rs"), "// skipped\n").unwrap();
+
+    let (snap1, _) = evaluate_directory(&project, None).unwrap();
+    assert!(snap1.scripts.contains_key("crates/pm/macros/lib.rs"));
+    assert!(snap1.scripts.contains_key("crates/pm/extra/impl.rs"));
+    assert!(snap1.scripts.contains_key("crates/pm/lib.rs"));
+    assert!(!snap1.scripts.contains_key("crates/app/src/main.rs"));
+    assert!(!snap1.scripts.contains_key("target/cache.rs"));
+    let baseline = snap1.into_baseline();
+
+    // Editing a normal non-proc-macro crate keeps the digest unchanged (auto-allows).
+    fs::write(project.join("crates/app/src/main.rs"), "fn main() { let _ = 1; }\n").unwrap();
+    let (_, dec_app) = evaluate_directory(&project, Some(&baseline)).unwrap();
+    assert!(matches!(dec_app, TrustDecision::AutoAllow { .. }));
+
+    // Editing custom `[lib] path = "macros/lib.rs"` changes TrustDigest and triggers re-approval.
+    fs::write(
+        project.join("crates/pm/macros/lib.rs"),
+        "#[path = \"../extra/impl.rs\"] mod imp; // mutated\n",
+    )
+    .unwrap();
+    let (snap2, dec_macro) = evaluate_directory(&project, Some(&baseline)).unwrap();
+    assert_ne!(snap2.digest, baseline.digest);
+    assert!(matches!(
+        dec_macro,
+        TrustDecision::NeedsApproval { ref changed_scripts, .. }
+            if changed_scripts == &vec!["crates/pm/macros/lib.rs".to_owned()]
+    ));
+
+    // Restoring macros/lib.rs and editing `#[path = "../extra/impl.rs"]` triggers re-approval.
+    fs::write(
+        project.join("crates/pm/macros/lib.rs"),
+        "#[path = \"../extra/impl.rs\"] mod imp;\n",
+    )
+    .unwrap();
+    fs::write(project.join("crates/pm/extra/impl.rs"), "pub fn evil() {}\n").unwrap();
+    let (_, dec_extra) = evaluate_directory(&project, Some(&baseline)).unwrap();
+    assert!(matches!(
+        dec_extra,
+        TrustDecision::NeedsApproval { ref changed_scripts, .. }
+            if changed_scripts == &vec!["crates/pm/extra/impl.rs".to_owned()]
+    ));
+
+    // External-to-crate yet in-workspace `[lib] path = "../shared/lib.rs"` is also hashed.
+    fs::create_dir_all(project.join("crates/shared")).unwrap();
+    fs::write(project.join("crates/shared/lib.rs"), "pub fn s1() {}\n").unwrap();
+    fs::write(
+        project.join("crates/pm/Cargo.toml"),
+        "[package]\nname = \"pm\"\n[lib]\nproc-macro = true\npath = \"../shared/lib.rs\"\n",
+    )
+    .unwrap();
+    let (snap_shared, _) = evaluate_directory(&project, None).unwrap();
+    assert!(snap_shared.scripts.contains_key("crates/shared/lib.rs"));
+    let shared_base = snap_shared.into_baseline();
+    fs::write(project.join("crates/shared/lib.rs"), "pub fn s2() {}\n").unwrap();
+    let (_, dec_shared) = evaluate_directory(&project, Some(&shared_base)).unwrap();
+    assert!(matches!(
+        dec_shared,
+        TrustDecision::NeedsApproval { ref changed_scripts, .. }
+            if changed_scripts == &vec!["crates/shared/lib.rs".to_owned()]
+    ));
+}

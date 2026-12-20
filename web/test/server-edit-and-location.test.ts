@@ -158,7 +158,7 @@ describe('Remote Servers: no Beta badge, calm root tip, and Edit server flow', (
     assert.equal(hostInput.disabled, false)
     fireEvent.change(hostInput, { target: { value: '198.51.100.99' } })
     fireEvent.change(screen.getByDisplayValue('22'), { target: { value: '2222' } })
-    await pickOption('Key', 'New key in the Keychain')
+    await pickOption('Key', 'New key in Secret Service')
     await userClick(screen.getByRole('button', { name: 'Save' }))
 
     await waitFor(() => assert.equal(updates.length, 1))

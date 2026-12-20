@@ -9,17 +9,19 @@ fn proxy_parses_socket_with_and_without_profile_flag() {
     let plain = Cli::try_parse_from(["anclav", "proxy", "/tmp/anclav/ssh.sock"]).unwrap();
     assert!(matches!(
         plain.cmd,
-        Cmd::Proxy { socket, profile: None } if socket == Path::new("/tmp/anclav/ssh.sock")
+        Cmd::Proxy { socket: Some(s), profile: None } if s == Path::new("/tmp/anclav/ssh.sock")
     ));
-
-    let server =
-        Cli::try_parse_from(["anclav", "proxy", "/tmp/anclav/ssh.sock", "--profile", "work"]).unwrap();
+    let both = Cli::try_parse_from(["anclav", "proxy", "/tmp/anclav/ssh.sock", "--profile", "work"]).unwrap();
     assert!(matches!(
-        server.cmd,
-        Cmd::Proxy { socket, profile }
-            if socket == Path::new("/tmp/anclav/ssh.sock")
-            && profile.as_deref() == Some("work")
+        both.cmd,
+        Cmd::Proxy { socket: Some(s), profile: Some(p) } if s == Path::new("/tmp/anclav/ssh.sock") && p == "work"
     ));
+    let by_profile = Cli::try_parse_from(["anclav", "proxy", "--profile", "work"]).unwrap();
+    assert!(matches!(
+        by_profile.cmd,
+        Cmd::Proxy { socket: None, profile: Some(p) } if p == "work"
+    ));
+    assert!(Cli::try_parse_from(["anclav", "proxy"]).is_err());
 }
 
 #[test]

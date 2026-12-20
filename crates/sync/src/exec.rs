@@ -268,6 +268,7 @@ impl Engine {
             Err(why) => {
                 if why.contains(KEPT_FOLDER) {
                     self.kept.insert(path.clone());
+                    self.retries.succeeded(path);
                     if matches!(a, Action::Send { .. }) {
                         track.kept_sends.push(path.clone());
                     }
@@ -289,6 +290,7 @@ impl Engine {
             }
         };
         self.kept.remove(path);
+        self.retries.succeeded(path);
         let mut touched = BTreeSet::from([path.clone()]);
         match a {
             Action::Send { to, path, entry, .. } => {
@@ -308,6 +310,7 @@ impl Engine {
                     Side::Guest => remove_under(&mut self.guest, path),
                 }
                 remove_under(&mut self.state.base, path);
+                self.retries.removed_under(path);
                 track.deleted.push(path.clone());
             }
             Action::Rename { on, path, to, expect } => {
@@ -331,3 +334,7 @@ impl Engine {
         true
     }
 }
+
+#[cfg(test)]
+#[path = "exec_tests.rs"]
+mod tests;

@@ -6,7 +6,8 @@ use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
 use anclav_remote::BridgeObserver;
-use tauri::{AppHandle, Manager};
+use tauri::Manager;
+use crate::AppHandle;
 
 use crate::Shared;
 use crate::profile_rows::Scope;

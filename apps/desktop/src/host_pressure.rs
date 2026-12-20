@@ -14,7 +14,7 @@ mod view;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use tauri::AppHandle;
+use crate::AppHandle;
 
 use crate::core::Core;
 use crate::error::CommandResult;

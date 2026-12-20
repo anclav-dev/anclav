@@ -350,25 +350,36 @@ fn enforces_name_validation_and_per_profile_snapshot_cap() {
 }
 
 #[test]
-fn restore_resets_applied_revision_and_preserves_it_on_failure() {
+fn restore_resets_applied_revision_and_harness_permissions_and_preserves_on_failure() {
     let env = Env::new();
     let id = env.make_local_profile("RevReset", false);
     env.snapshots.put_disk(&id, false, b"disk-v1");
     let snap = env.service().create_at(&id, Some("Before renew"), 500).unwrap();
 
+    let mut perms = anclav_domain::HarnessPermissions::default();
+    perms.set(
+        anclav_domain::Harness::ClaudeCode,
+        anclav_domain::PermissionMode::FullAccess,
+    );
     let state = crate::ports::MachineState {
         applied_revision: Some(3),
+        harness_permissions: Some(perms.clone()),
         ..crate::ports::MachineState::default()
     };
     env.store.set_state(&id, &state).unwrap();
 
-    // Failed restore must leave `applied_revision` untouched.
+    // Failed restore must leave `applied_revision` and `harness_permissions` untouched.
     *env.snapshots.fail_restore.borrow_mut() = true;
     assert!(env.service().restore(&id, &snap.id).is_err());
-    assert_eq!(env.store.state(&id).unwrap().applied_revision, Some(3));
+    let after_fail = env.store.state(&id).unwrap();
+    assert_eq!(after_fail.applied_revision, Some(3));
+    assert_eq!(after_fail.harness_permissions, Some(perms));
     *env.snapshots.fail_restore.borrow_mut() = false;
 
-    // Successful restore clears `applied_revision` so next boot re-provisions `profile.device`.
+    // Successful restore clears `applied_revision` and `harness_permissions` so next boot
+    // re-provisions `profile.device` and reconciles harness permission launchers.
     env.service().restore(&id, &snap.id).unwrap();
-    assert_eq!(env.store.state(&id).unwrap().applied_revision, None);
+    let after_ok = env.store.state(&id).unwrap();
+    assert_eq!(after_ok.applied_revision, None);
+    assert_eq!(after_ok.harness_permissions, None);
 }

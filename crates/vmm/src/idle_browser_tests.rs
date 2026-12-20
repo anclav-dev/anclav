@@ -235,3 +235,39 @@ fn a_wake_from_sleep_is_told_once_so_the_machines_clock_is_set_again() {
     assert!(!idle.step_with_probe(&rec, &mut no_probe, &mut next, &mut seen));
     assert_eq!(wakes(&rec), 1, "told once per wake");
 }
+
+#[test]
+fn serialize_stop_retry_preserves_origin_idle_and_runs_teardown_once() {
+    use std::io;
+
+    for (first_idle, retry_idle) in [(false, true), (true, true), (true, false)] {
+        let idle = Idle::new(IdlePolicy::default());
+        idle.ready();
+        let mut teardowns = 0usize;
+        let mut recorded = None;
+
+        let err = idle.serialize_stop(
+            first_idle,
+            || teardowns += 1,
+            || Err(io::Error::new(io::ErrorKind::NotConnected, "transient")),
+            |origin| recorded = Some(origin),
+        );
+        assert!(err.is_err());
+        assert_eq!(teardowns, 1);
+        assert_eq!(recorded, None);
+        assert_eq!(idle.stop_phase(), StopPhase::TornDown { idle: first_idle });
+        assert_eq!(idle.lifecycle(), Lifecycle::Stopping);
+
+        let ok = idle.serialize_stop(
+            retry_idle,
+            || teardowns += 1,
+            || Ok(()),
+            |origin| recorded = Some(origin),
+        );
+        assert!(ok.is_ok());
+        assert_eq!(teardowns, 1);
+        assert_eq!(recorded, Some(first_idle));
+        assert_eq!(idle.stop_phase(), StopPhase::PoweredOff);
+        assert_eq!(idle.lifecycle(), Lifecycle::Stopped);
+    }
+}

@@ -12,6 +12,7 @@ import { showInProfileBrowser } from '~/shared/browser-pages'
 import {
   actionFor, globalActionFor, isCloseKey, isMacPlatform, profileNumberOf,
 } from '~/shared/lib/keybindings'
+import { hasOpenModal } from '~/shared/lib/modal'
 import { useKeybindings } from '~/shared/lib/use-keybindings'
 import { profileAt, profileSummary } from '~/shared/profiles-store'
 import { panicLockSummary } from '~/shared/secret-store-words'
@@ -60,12 +61,6 @@ const BROWSER_NAV_PROFILE = new Set([
 
 const isBackquoteFallback = (e: KeyboardEvent) =>
   e.ctrlKey && !e.metaKey && !e.altKey && e.code === 'Backquote'
-
-function hasOpenModal(): boolean {
-  return document.querySelector(
-    '[data-slot="dialog-popup"]:not([data-closed]):not([hidden]), [data-slot="alert-dialog-popup"]:not([data-closed]):not([hidden])',
-  ) !== null
-}
 
 export function useAppKeys({
   profile, onToggleSidebar, onSettings, onProfileSettings, onProfile, onNewProfile, onSwitcher, onLockAll,

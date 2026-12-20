@@ -5,13 +5,15 @@
 mod server_views;
 
 use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex, PoisonError};
 
 use anclav_app::{InstallStep, KeyChoice, NewServer, ProfileStore, UpdateServer};
 use anclav_domain::{Exit, ServerId};
 use rand::rng;
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter};
+use tauri::Emitter;
+use crate::AppHandle;
 
 use crate::error::{Code, CommandError, CommandResult};
 use crate::off_main;
@@ -35,10 +37,7 @@ pub(crate) struct InstallGuard {
 
 impl Drop for InstallGuard {
     fn drop(&mut self) {
-        INSTALLING
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .remove(&self.id);
+        INSTALLING.lock().unwrap_or_else(PoisonError::into_inner).remove(&self.id);
     }
 }
 
@@ -46,35 +45,38 @@ impl Drop for InstallGuard {
 /// returning `None` if an install or auto-update is already running for it.
 pub(crate) fn try_lock_install(id: &ServerId) -> Option<InstallGuard> {
     let key = id.to_string();
-    let inserted = INSTALLING
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .insert(key.clone());
+    let inserted = INSTALLING.lock().unwrap_or_else(PoisonError::into_inner).insert(key.clone());
     inserted.then_some(InstallGuard { id: key })
 }
 
 /// Returns `true` while the remote part is being installed or auto-updated on `id`.
 pub(crate) fn is_installing(id: &ServerId) -> bool {
     let key = id.to_string();
-    INSTALLING
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .contains(&key)
+    INSTALLING.lock().unwrap_or_else(PoisonError::into_inner).contains(&key)
 }
 
-/// The remote parts' folder: the bundle's `Contents/Resources/server-parts`,
-/// else (a development build) `build/remote` of the checkout, which `cargo
-/// xtask remote-part` fills; none when neither has a manifest.
-pub(crate) fn parts_dir() -> Option<std::path::PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    let bundled = exe.parent()?.parent()?.join("Resources/server-parts");
-    let checkout = cfg!(debug_assertions)
-        .then(|| exe.ancestors().nth(3).map(|root| root.join("build/remote")))
-        .flatten();
-    [Some(bundled), checkout]
-        .into_iter()
-        .flatten()
-        .find(|dir| dir.join(anclav_remote::MANIFEST).is_file())
+/// The remote parts' folder: WSL2 Windows-staged parts, packaged (`Resources`,
+/// `AppImage` `../share/anclav`, `.deb` `../../share/anclav`), or dev `build/remote`.
+pub(crate) fn parts_dir() -> Option<PathBuf> {
+    crate::core::win_server_parts_dir()
+        .filter(|d| d.join(anclav_remote::MANIFEST).is_file())
+        .or_else(|| std::env::current_exe().ok().and_then(|e| parts_dir_from(&e)))
+}
+
+pub(crate) fn parts_dir_from(exe: &Path) -> Option<PathBuf> {
+    let grand = exe.parent().and_then(Path::parent);
+    let great = grand.and_then(Path::parent);
+    [
+        grand.map(|d| d.join("Resources/server-parts")),
+        grand.map(|d| d.join("share/anclav/server-parts")),
+        great.map(|d| d.join("share/anclav/server-parts")),
+        cfg!(debug_assertions)
+            .then(|| exe.ancestors().nth(3).map(|r| r.join("build/remote")))
+            .flatten(),
+    ]
+    .into_iter()
+    .flatten()
+    .find(|d| d.join(anclav_remote::MANIFEST).is_file())
 }
 
 pub(crate) fn server_id(id: &str) -> CommandResult<ServerId> {
@@ -100,7 +102,10 @@ pub async fn list_servers(app: AppHandle) -> CommandResult<Vec<ServerView>> {
 #[tauri::command]
 pub async fn discover_ssh_servers(app: AppHandle) -> CommandResult<Vec<DiscoveredSshHostView>> {
     off_main::run(app, |_, shared| {
-        let discoverer = anclav_store_fs::FsSshConfigDiscoverer::for_layout(&shared.core.layout);
+        let discoverer = match crate::core::win_home_dir() {
+            Some(home) => anclav_store_fs::FsSshConfigDiscoverer::new(home, vec![shared.core.layout.ssh_entries()]),
+            None => anclav_store_fs::FsSshConfigDiscoverer::for_layout(&shared.core.layout),
+        };
         Ok(shared
             .core
             .servers()

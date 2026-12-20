@@ -4,7 +4,8 @@
 
 use anclav_app::{PersonDid, ProfileStore, panic_lock_local};
 use serde::Serialize;
-use tauri::{AppHandle, Manager};
+use tauri::Manager;
+use crate::AppHandle;
 
 use crate::error::CommandResult;
 use crate::off_main;
@@ -26,10 +27,13 @@ pub struct PanicLockResult {
 pub async fn panic_lock_all(app: AppHandle) -> CommandResult<PanicLockResult> {
     off_main::run(app, |app, shared| {
         // Wipe cached master and staged-transfer keys, pending cookie sessions,
-        // and any ephemeral secret still on the clipboard immediately and
-        // unconditionally before stopping VMs or detaching containers.
+        // pending WireGuard/SSH private keys, and any ephemeral secret still on
+        // the clipboard immediately and unconditionally before stopping VMs or
+        // detaching containers.
         shared.core.vault.clear_memory_caches();
         shared.pending_cookies.clear_all();
+        shared.pending_server_wg.clear_all();
+        crate::ssh_key_picks::clear_all();
         crate::clipboard::clear_ephemeral_now(app);
 
         if let Ok(profiles) = shared.core.profiles.list() {

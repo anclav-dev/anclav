@@ -145,4 +145,6 @@ export const ruProviders: Record<string, string> = {
   'Copy the saved API key; the clipboard clears itself in 30 seconds': 'Скопировать сохранённый API-ключ; буфер обмена очистится через 30 секунд',
   'Found on this computer:': 'Найдено на этом компьютере:',
   'Added {name}': 'Добавлено: {name}',
+  'Variable pages': 'Страницы переменных',
+  'Model endpoint pages': 'Страницы своих моделей',
 }

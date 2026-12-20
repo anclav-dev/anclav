@@ -4,6 +4,8 @@
 //! secret cleanup (`--yes`), copied data directory re-scoping (`--new-scope`),
 //! and going back to an older anclav on purpose (`--downgrade-data`).
 
+use std::io::Write;
+
 use anclav_app::{MachineRuntime, ProxyStore, SecretStore, SecretVault, ServerStore, StoreState};
 use anclav_domain::{ProxyId, ServerId, VaultId};
 use anclav_ssh::{HostEntries, IncludeLine};
@@ -36,19 +38,27 @@ pub struct DoctorArgs {
     pub downgrade_data: bool,
 }
 
-/// `--downgrade-data`: says what it costs, then marks the data with this
-/// copy's format.
-fn downgrade_data(ctx: &Ctx) -> Result<()> {
-    match anclav_store_fs::downgrade_data(ctx.layout.home())? {
-        Some(format) => println!(
+/// `--downgrade-data`: marks the data with this copy's format when written by
+/// a newer anclav, returning the previous format version if downgraded.
+fn downgrade_data(ctx: &Ctx) -> Result<Option<u32>> {
+    Ok(anclav_store_fs::downgrade_data(ctx.layout.home())?)
+}
+
+fn write_downgrade_notice(out: &mut impl Write, downgraded_from: Option<u32>) -> Result<()> {
+    match downgraded_from {
+        Some(format) => writeln!(
+            out,
             "WARNING: this data was written by a newer anclav (data format {format}; this copy knows up to {}). \
              This copy may change it now, and what only the newer version knows is lost: the first secret saved \
              rewrites the secrets of every profile, server and proxy at once; any settings change rewrites all \
              settings; each profile when it is next saved. Quit every newer anclav first (the app, `anclav mcp`): \
              one still running marks the data as its own again on its next change, and this copy is refused again.",
             anclav_store_fs::DATA_FORMAT
-        ),
-        None => println!("the data is in a format this copy of anclav knows: nothing changed"),
+        )?,
+        None => writeln!(
+            out,
+            "the data is in a format this copy of anclav knows: nothing changed"
+        )?,
     }
     Ok(())
 }
@@ -116,9 +126,19 @@ fn recover_interrupted(ctx: &Ctx) {
 /// Runs all doctor checks and prints human or JSON output.
 /// Returns `Ok(true)` when no check failed, or `Ok(false)` when any check is `[fail]`.
 pub fn run(ctx: &mut Ctx, args: &DoctorArgs) -> Result<bool> {
-    if args.downgrade_data {
-        downgrade_data(ctx)?;
-    }
+    run_with_writer(ctx, args, &mut std::io::stdout().lock())
+}
+
+fn run_with_writer(ctx: &mut Ctx, args: &DoctorArgs, out: &mut impl Write) -> Result<bool> {
+    let downgraded_from = if args.downgrade_data {
+        let from = downgrade_data(ctx)?;
+        if !args.json {
+            write_downgrade_notice(out, from)?;
+        }
+        from
+    } else {
+        None
+    };
     ctx.prepare_secrets();
     if let Ok(pruned) = ctx.prune_expired_ephemeral() {
         for (pid, err) in &pruned.failed {
@@ -184,7 +204,19 @@ pub fn run(ctx: &mut Ctx, args: &DoctorArgs) -> Result<bool> {
     });
 
     if args.json {
-        print_json(
+        let payload = json_payload(
+            &report,
+            &git_warnings,
+            &git_hooks,
+            orphan_count,
+            args.yes,
+            new_scope_copied,
+            downgraded_from,
+        );
+        writeln!(out, "{}", serde_json::to_string_pretty(&payload)?)?;
+    } else {
+        write_human(
+            out,
             &report,
             &git_warnings,
             &git_hooks,
@@ -192,15 +224,6 @@ pub fn run(ctx: &mut Ctx, args: &DoctorArgs) -> Result<bool> {
             args.yes,
             new_scope_copied,
         )?;
-    } else {
-        print_human(
-            &report,
-            &git_warnings,
-            &git_hooks,
-            orphan_count,
-            args.yes,
-            new_scope_copied,
-        );
     }
     Ok(!report.has_failures())
 }
@@ -212,6 +235,7 @@ fn json_payload(
     orphan_count: Option<usize>,
     removed: bool,
     new_scope_copied: Option<usize>,
+    downgraded_from: Option<u32>,
 ) -> serde_json::Value {
     let hooks_json: Vec<_> = git_hooks
         .iter()
@@ -225,10 +249,12 @@ fn json_payload(
         "orphanSecrets": orphan_count,
         "orphansRemoved": removed,
         "newScopeCopied": new_scope_copied,
+        "downgradedFrom": downgraded_from,
     })
 }
 
-fn print_json(
+fn write_human(
+    out: &mut impl Write,
     report: &DoctorReport,
     git_warnings: &[String],
     git_hooks: &[(String, String, Vec<String>)],
@@ -236,55 +262,47 @@ fn print_json(
     removed: bool,
     new_scope_copied: Option<usize>,
 ) -> Result<()> {
-    let payload = json_payload(
-        report,
-        git_warnings,
-        git_hooks,
-        orphan_count,
-        removed,
-        new_scope_copied,
-    );
-    println!("{}", serde_json::to_string_pretty(&payload)?);
-    Ok(())
-}
-
-fn print_human(
-    report: &DoctorReport,
-    git_warnings: &[String],
-    git_hooks: &[(String, String, Vec<String>)],
-    orphan_count: Option<usize>,
-    removed: bool,
-    new_scope_copied: Option<usize>,
-) {
     if let Some(profile_count) = new_scope_copied {
-        println!(
+        writeln!(
+            out,
             "this data directory has secret store items of its own now ({profile_count} profile(s) copied)"
-        );
+        )?;
     }
     for check in &report.checks {
-        println!("[{}] {}: {}", check.status.tag(), check.label, check.summary);
+        writeln!(out, "[{}] {}: {}", check.status.tag(), check.label, check.summary)?;
         if let Some(detail) = &check.detail {
-            println!("      {detail}");
+            writeln!(out, "      {detail}")?;
         }
     }
     for warning in git_warnings {
-        println!("{warning}");
+        writeln!(out, "{warning}")?;
     }
     for (profile_id, project, hooks) in git_hooks {
-        println!(
+        writeln!(
+            out,
             "note: this computer's git runs hooks on project {project} of {profile_id} ({}): they may run \
              project files the machine changed; check what they run",
             hooks.join(", ")
-        );
+        )?;
     }
     match (orphan_count, removed) {
-        (None, _) => println!("secret store could not be checked for orphan items"),
-        (Some(0), _) => println!("no secret store item of this data directory is without a profile"),
+        (None, _) => writeln!(out, "secret store could not be checked for orphan items")?,
+        (Some(0), _) => writeln!(
+            out,
+            "no secret store item of this data directory is without a profile"
+        )?,
         (Some(n), false) => {
-            println!("{n} secret store item(s) belong to no profile; `anclav doctor --yes` removes them");
+            writeln!(
+                out,
+                "{n} secret store item(s) belong to no profile; `anclav doctor --yes` removes them"
+            )?;
         }
-        (Some(n), true) => println!("removed {n} secret store item(s) that belonged to no profile"),
+        (Some(n), true) => writeln!(
+            out,
+            "removed {n} secret store item(s) that belonged to no profile"
+        )?,
     }
+    Ok(())
 }
 
 /// Probes the active secret store backend for both `doctor` and `bug-report`.

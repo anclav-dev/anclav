@@ -88,7 +88,7 @@ describe('Wave 3A: Unified native macOS titlebar & chrome elimination', () => {
     assert.match(desktopCss, /\[data-desktop-titlebar\]\s+\[data-slot="button"\],\s*\[data-desktop-collapsed-toggle\]\s+\[data-slot="button"\]\s*\{[^}]*width:\s*24px;[^}]*height:\s*24px;/)
     const windowRs = read('../../apps/desktop/src/window.rs')
     assert.match(windowRs, /LogicalPosition::new\(16\.0,\s*22\.0\)/)
-    assert.match(windowRs, /const BACKGROUND:\s*Color\s*=\s*Color\(13,\s*13,\s*13,\s*255\);/)
+    assert.match(windowRs, /const BACKGROUND:\s*Color\s*=\s*Color\(20,\s*20,\s*20,\s*255\);/)
     assert.doesNotMatch(windowRs, /28 px strip/)
     // No stale #dd6300 hex in docs/DESIGN.md.
     assert.doesNotMatch(read('../../docs/DESIGN.md'), /#dd6300/i)
@@ -289,7 +289,7 @@ describe('Wave 3A: Unified native macOS titlebar & chrome elimination', () => {
     assert.ok(scrollInner)
     assert.ok(scrollInner.className.includes('max-w-3xl'))
     assert.ok(scrollInner.className.includes('mx-auto'))
-    await screen.findByRole('switch', { name: 'Show the icon in the menu bar' })
+    await screen.findByRole('switch', { name: 'Show the icon in the system tray' })
   })
 
   it('renders SettingsPage standalone', async () => {
@@ -298,7 +298,7 @@ describe('Wave 3A: Unified native macOS titlebar & chrome elimination', () => {
     const { container } = renderUi(h(SettingsPage))
     assert.ok(container.querySelector('header[data-tauri-drag-region]'))
     assert.ok(container.querySelector('[data-settings-nav]'))
-    await screen.findByRole('switch', { name: 'Show the icon in the menu bar' })
+    await screen.findByRole('switch', { name: 'Show the icon in the system tray' })
   })
 })
 
@@ -309,7 +309,7 @@ describe('Wave 3A: Core primitives & WCAG AA brand contrast', () => {
     const t3 = read('../src/styles/t3.css')
     assert.match(t3, /--brand-accent:\s*oklch\(0\.57 0\.175 45\);/)
     assert.match(t3, /--brand-accent-foreground:\s*#ffffff;/)
-    assert.match(t3, /--sidebar:\s*#111111;/)
+    assert.match(t3, /--sidebar:\s*#080808;/)
     assert.match(t3, /--sidebar-row-hover:\s*rgb\(255 255 255 \/ 5%\);/)
     assert.match(t3, /--sidebar-row-selected:\s*rgb\(255 255 255 \/ 9%\);/)
     assert.match(t3, /--app-sidebar-width:\s*236px;/)
@@ -343,7 +343,7 @@ describe('Wave 3A: Core primitives & WCAG AA brand contrast', () => {
       h(Input, { 'aria-label': 'Sample field' }),
     ))
     const group = container.querySelector('[data-slot="toggle-group"]')
-    assert.ok(group && group.className.includes('bg-background/80') && group.className.includes('p-0.5') && group.className.includes('border-border/60'))
+    assert.ok(group && group.className.includes('bg-card/80') && group.className.includes('p-0.5') && group.className.includes('border-border/60'))
     const toggle = container.querySelector('[data-slot="toggle"]')
     assert.ok(toggle && toggle.className.includes('data-pressed:bg-accent'))
     const badge = container.querySelector('[data-slot="badge"]')

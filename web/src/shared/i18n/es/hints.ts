@@ -327,7 +327,7 @@ export const esHints: Record<string, string> = {
   'Only if it matches what your hosting provider shows': 'Solo si coincide con lo que muestra su proveedor de hosting',
   'Confirm that this is your server first': 'Primero confirme que este es su servidor',
   'The account’s password, typed here once': 'La contraseña de la cuenta, escrita aquí una sola vez',
-  'A key pair of yours in ~/.ssh that the server already accepts': 'Un par de claves suyo en ~/.ssh que el servidor ya acepta',
+  'A key pair of yours in {sshDir} that the server already accepts': 'Un par de claves suyo en {sshDir} que el servidor ya acepta',
   'Type the password first': 'Primero escriba la contraseña',
   'Pick a key pair first': 'Primero elija un par de claves',
   'Log in once and leave the app’s key on the server': 'Entrar una vez y dejar la clave de la app en el servidor',

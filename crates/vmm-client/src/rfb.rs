@@ -2,16 +2,20 @@
 //! profile's existing `Xvnc :1` Camoufox display over `<run_dir>/view.sock`
 //! (ADR 0031).
 
+use std::fmt;
 use std::io::Write;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::thread;
 use std::time::Duration;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
+use zeroize::Zeroizing;
 
+pub use crate::rfb_clipboard::{EXT_CLIP_MAX_TEXT_BYTES, text_uses_clipboard};
+use crate::rfb_clipboard::{ClipSession, hold_until, is_paste_chord, serve_requests, set_clipboard};
 use crate::rfb_image::{ImageFormat, ScreenshotMeta, encode_rgb, resize_rgb};
-use crate::rfb_keys::{CONTROL_L, SHIFT_L, char_keysym, modifier_keysym, needs_shift, parse_chord};
+use crate::rfb_keys::{CONTROL_L, SHIFT_L, char_keysym, needs_shift, parse_chord, resolve_modifiers};
 use crate::rfb_wire;
 
 /// Mouse button for `click`.
@@ -42,14 +46,29 @@ pub struct CapturedScreenshot {
 }
 
 /// Persistent shared RFB 3.8 connection to one profile's `Xvnc :1`.
-#[derive(Debug)]
 pub struct RfbSession {
     stream: UnixStream,
     width: u16,
     height: u16,
     cursor: (u16, u16),
     ext_clipboard: bool,
+    caps_checked: bool,
+    clipboard_text: Option<Zeroizing<String>>,
     last_screenshot: Option<ScreenshotMeta>,
+}
+
+impl fmt::Debug for RfbSession {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RfbSession")
+            .field("width", &self.width)
+            .field("height", &self.height)
+            .field("cursor", &self.cursor)
+            .field("ext_clipboard", &self.ext_clipboard)
+            .field("caps_checked", &self.caps_checked)
+            .field("has_clipboard", &self.clipboard_text.is_some())
+            .field("last_screenshot", &self.last_screenshot)
+            .finish_non_exhaustive()
+    }
 }
 
 impl RfbSession {
@@ -66,6 +85,8 @@ impl RfbSession {
             height,
             cursor: (width / 2, height / 2),
             ext_clipboard: false,
+            caps_checked: false,
+            clipboard_text: None,
             last_screenshot: None,
         })
     }
@@ -82,6 +103,33 @@ impl RfbSession {
         self.last_screenshot
     }
 
+    pub(crate) fn restore_last_screenshot(&mut self, meta: ScreenshotMeta) {
+        if self.screen_size() == (meta.screen_width, meta.screen_height) {
+            self.last_screenshot = Some(meta);
+        }
+    }
+
+    /// Performs a zero-wait non-blocking poll to check whether the socket is still open.
+    pub(crate) fn is_alive(&mut self) -> bool {
+        let ok = rfb_wire::poll_nonblocking(
+            &mut self.stream,
+            Duration::ZERO,
+            &mut self.width,
+            &mut self.height,
+            &mut self.ext_clipboard,
+            &mut self.clipboard_text,
+        )
+        .is_ok();
+        if ok {
+            self.cursor = self.clamp(self.cursor.0, self.cursor.1);
+        }
+        ok
+    }
+
+    pub const fn ext_clipboard(&self) -> bool {
+        self.ext_clipboard
+    }
+
     /// Requests a full non-incremental frame, handles dynamic `DesktopSize` updates,
     /// optionally downscales to `max_width`, and encodes to JPEG or PNG.
     pub fn screenshot(
@@ -95,6 +143,7 @@ impl RfbSession {
             &mut self.width,
             &mut self.height,
             &mut self.ext_clipboard,
+            &mut self.clipboard_text,
         );
         // The size may have changed on the way, whether the frame came or not.
         self.cursor = self.clamp(self.cursor.0, self.cursor.1);
@@ -167,6 +216,17 @@ impl RfbSession {
         for &m in mod_syms.iter().rev() {
             self.send_key(m, false)?;
         }
+        if self.ext_clipboard && self.clipboard_text.is_some() {
+            rfb_wire::poll_nonblocking(
+                &mut self.stream,
+                Duration::from_millis(5),
+                &mut self.width,
+                &mut self.height,
+                &mut self.ext_clipboard,
+                &mut self.clipboard_text,
+            )?;
+            self.cursor = self.clamp(self.cursor.0, self.cursor.1);
+        }
         Ok(())
     }
 
@@ -201,6 +261,9 @@ impl RfbSession {
         for &m in parsed.modifiers.iter().rev() {
             self.send_key(m, false)?;
         }
+        if self.ext_clipboard && self.clipboard_text.is_some() && is_paste_chord(&parsed) {
+            self.serve_clipboard_requests(Duration::from_millis(400), Duration::from_millis(60))?;
+        }
         Ok(())
     }
 
@@ -211,10 +274,7 @@ impl RfbSession {
         if text.is_empty() {
             return Ok(());
         }
-        let use_clipboard = via_clipboard.unwrap_or_else(|| {
-            !text.is_ascii() || text.contains('\n') || text.contains('\r') || text.len() > 80
-        });
-        if use_clipboard {
+        if text_uses_clipboard(text, via_clipboard) {
             self.clipboard_set(text)?;
             thread::sleep(Duration::from_millis(30));
             self.send_key(CONTROL_L, true)?;
@@ -222,6 +282,9 @@ impl RfbSession {
             thread::sleep(Duration::from_millis(35));
             self.send_key(u32::from(b'v'), false)?;
             self.send_key(CONTROL_L, false)?;
+            if self.ext_clipboard {
+                self.serve_clipboard_requests(Duration::from_millis(600), Duration::from_millis(80))?;
+            }
             return Ok(());
         }
         let step = Duration::from_millis(u64::from(delay_ms.min(200)));
@@ -243,33 +306,70 @@ impl RfbSession {
         Ok(())
     }
 
-    /// Writes `text` into the guest X11 clipboard via `TigerVNC` Extended Clipboard UTF-8
-    /// when negotiated, falling back to classic RFB `ClientCutText` (Latin-1).
+    /// Writes `text` into the guest X11 clipboard via `TigerVNC` `ExtendedClipboard`
+    /// `NOTIFY` when negotiated, falling back to classic RFB `ClientCutText` (Latin-1).
     pub fn clipboard_set(&mut self, text: &str) -> Result<()> {
-        rfb_wire::poll_nonblocking(
-            &mut self.stream,
-            &mut self.width,
-            &mut self.height,
-            &mut self.ext_clipboard,
-        )?;
-        rfb_wire::write_clipboard(&mut self.stream, self.ext_clipboard, text)
+        let mut caps_checked = self.caps_checked;
+        let mut sess = self.clip_session();
+        let res = set_clipboard(&mut sess, &mut caps_checked, text);
+        self.caps_checked = caps_checked;
+        self.cursor = self.clamp(self.cursor.0, self.cursor.1);
+        res
+    }
+
+    /// Reads RFB server messages to serve `ExtendedClipboard` `REQUEST -> PROVIDE`
+    /// exchanges until `max_wait` elapses, clipboard ownership is lost, or
+    /// `grace_after_provide` elapses after at least one `PROVIDE` was sent.
+    pub fn serve_clipboard_requests(
+        &mut self,
+        max_wait: Duration,
+        grace_after_provide: Duration,
+    ) -> Result<bool> {
+        let mut sess = self.clip_session();
+        let provided = serve_requests(&mut sess, max_wait, grace_after_provide)?;
+        self.cursor = self.clamp(self.cursor.0, self.cursor.1);
+        Ok(provided)
+    }
+
+    /// Blocks serving `ExtendedClipboard` `REQUEST -> PROVIDE` until clipboard
+    /// ownership is lost, the server disconnects, or `max_idle` elapses.
+    pub fn hold_clipboard(&mut self, max_idle: Duration) {
+        self.hold_clipboard_until(max_idle, Duration::from_millis(250), || false);
+    }
+
+    /// Like [`Self::hold_clipboard`], also exiting when `should_stop` returns `true`
+    /// (checked at most once every `poll_interval`).
+    pub fn hold_clipboard_until(
+        &mut self,
+        max_idle: Duration,
+        poll_interval: Duration,
+        should_stop: impl FnMut() -> bool,
+    ) {
+        let mut sess = self.clip_session();
+        hold_until(&mut sess, max_idle, poll_interval, should_stop);
+    }
+
+    fn clip_session(&mut self) -> ClipSession<'_> {
+        ClipSession {
+            stream: &mut self.stream,
+            width: &mut self.width,
+            height: &mut self.height,
+            ext_clipboard: &mut self.ext_clipboard,
+            clipboard_text: &mut self.clipboard_text,
+        }
     }
 
     fn send_pointer(&mut self, button_mask: u8, x: u16, y: u16) -> Result<()> {
         let [x1, x2] = x.to_be_bytes();
         let [y1, y2] = y.to_be_bytes();
-        self.stream
-            .write_all(&[5, button_mask, x1, x2, y1, y2])
-            .context("send RFB PointerEvent")?;
+        self.stream.write_all(&[5, button_mask, x1, x2, y1, y2]).context("send RFB PointerEvent")?;
         self.stream.flush()?;
         Ok(())
     }
 
     fn send_key(&mut self, keysym: u32, down: bool) -> Result<()> {
         let [a, b, c, d] = keysym.to_be_bytes();
-        self.stream
-            .write_all(&[4, u8::from(down), 0, 0, a, b, c, d])
-            .context("send RFB KeyEvent")?;
+        self.stream.write_all(&[4, u8::from(down), 0, 0, a, b, c, d]).context("send RFB KeyEvent")?;
         self.stream.flush()?;
         Ok(())
     }
@@ -290,17 +390,4 @@ fn lerp_u16(start: u16, end: u16, t: f64) -> u16 {
     {
         val as u16
     }
-}
-
-fn resolve_modifiers(modifiers: &[String]) -> Result<Vec<u32>> {
-    let mut out = Vec::with_capacity(modifiers.len());
-    for m in modifiers {
-        let Some(sym) = modifier_keysym(m) else {
-            bail!("unknown modifier '{m}'");
-        };
-        if !out.contains(&sym) {
-            out.push(sym);
-        }
-    }
-    Ok(out)
 }

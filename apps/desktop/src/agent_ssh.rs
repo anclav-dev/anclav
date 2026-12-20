@@ -108,12 +108,11 @@ pub fn take_out_dead(core: &Core) -> bool {
     }
 }
 
-/// Turns the setting on or off: the entries and the one line in the person's
-/// config come and go together.
-pub fn set(core: &Core, on: bool) -> CommandResult<()> {
+fn set_with_config(core: &Core, on: bool, user_ssh_config: std::path::PathBuf) -> CommandResult<()> {
     let _guard = SSH_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
-    let include = include(core)?;
+    let include = IncludeLine::new(user_ssh_config, &entries(core))?;
     if on {
+        core.ensure_lasting_cli()?;
         write_entries(core)?;
         include.install()?;
     } else {
@@ -122,6 +121,12 @@ pub fn set(core: &Core, on: bool) -> CommandResult<()> {
     }
     core.settings.update(|s| s.ssh_config = on)?;
     Ok(())
+}
+
+/// Turns the setting on or off: the entries and the one line in the person's
+/// config come and go together.
+pub fn set(core: &Core, on: bool) -> CommandResult<()> {
+    set_with_config(core, on, IncludeLine::user_config())
 }
 
 fn ensure_enabled_with_config(core: &Core, user_ssh_config: std::path::PathBuf) -> CommandResult<()> {
@@ -184,6 +189,25 @@ mod tests {
         let ssh_config = dir.path().join("ssh_config_user");
 
         let err = ensure_enabled_with_config(&core, ssh_config.clone()).unwrap_err();
+        assert_eq!(err.code, Code::ExternalApp);
+        assert_eq!(err.params.get("why").map(String::as_str), Some("appTranslocated"));
+        assert!(!ssh_config.exists());
+        assert!(!core.layout.ssh_entries().exists());
+        assert!(!core.settings().unwrap().ssh_config);
+    }
+
+    #[test]
+    fn set_on_refuses_app_translocated_without_writing_config() {
+        let dir = tempfile::tempdir().unwrap();
+        let layout = Layout::new(dir.path());
+        let vault = Vault::for_tests(&layout, ProgramDirs::only(Vec::new()));
+        let translocated = PathBuf::from(
+            "/private/var/folders/xx/yy/T/AppTranslocation/12345/d/anclav.app/Contents/MacOS/anclav",
+        );
+        let core = Core::new(layout, vault, PathBuf::new(), translocated);
+        let ssh_config = dir.path().join("ssh_config_user");
+
+        let err = set_with_config(&core, true, ssh_config.clone()).unwrap_err();
         assert_eq!(err.code, Code::ExternalApp);
         assert_eq!(err.params.get("why").map(String::as_str), Some("appTranslocated"));
         assert!(!ssh_config.exists());

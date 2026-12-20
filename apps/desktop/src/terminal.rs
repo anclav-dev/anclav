@@ -8,7 +8,8 @@ use anclav_ssh::GUEST_TERM;
 use portable_pty::{CommandBuilder, PtySize, native_pty_system};
 use serde::Serialize;
 use tauri::ipc::Channel;
-use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
+use tauri::{Emitter, Manager};
+use crate::{AppHandle, WebviewWindow};
 
 use crate::Shared;
 use crate::bridge::{self, Input, WhenFull};

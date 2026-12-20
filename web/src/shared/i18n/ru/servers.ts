@@ -8,7 +8,7 @@ export const ruServers: Record<string, string> = {
   'Loading the servers': 'Загрузка серверов',
   'State': 'Состояние',
   'Login': 'Вход',
-  'Key «{name}» from ~/.ssh': 'Ключ «{name}» из ~/.ssh',
+  'Key «{name}» from {sshDir}': 'Ключ «{name}» из {sshDir}',
   'Start machines again after a reboot': 'Автозапуск машин после перезагрузки',
   'When the app reaches the server after it restarted, the machines that ran start again.':
     'Когда приложение снова достучится до перезагруженного сервера, работавшие машины запустятся снова.',
@@ -60,7 +60,7 @@ export const ruServers: Record<string, string> = {
   'Host': 'Адрес сервера',
   'Port': 'Порт',
   'Key': 'Ключ',
-  'New key in the Keychain': 'Новый ключ в связке ключей',
+  'New key in {store}': 'Новый ключ в «{store}»',
   'Location': 'Где работает',
   'Encrypt environment': 'Шифровать среду',
   'Environment encryption': 'Шифрование среды',
@@ -206,10 +206,10 @@ export const ruServers: Record<string, string> = {
     'Добавить ключ',
   'The server accepts keys only. Add this key to ~/.ssh/authorized_keys of {user} on the server, then check it:':
     'Сервер принимает только ключи. Добавьте этот ключ в ~/.ssh/authorized_keys пользователя {user} на сервере и проверьте его:',
-  'The server accepts keys only. Add ~/.ssh/{name}.pub to ~/.ssh/authorized_keys of {user} on the server, then check it.':
-    'Сервер принимает только ключи. Добавьте ~/.ssh/{name}.pub в ~/.ssh/authorized_keys пользователя {user} на сервере и проверьте его.',
-  'A key kept in the Keychain; the app adds it to the server itself. Its public half:':
-    'Ключ хранится в связке ключей; приложение само добавит его на сервер. Открытая часть:',
+  'The server accepts keys only. Add {path} to ~/.ssh/authorized_keys of {user} on the server, then check it.':
+    'Сервер принимает только ключи. Добавьте {path} в ~/.ssh/authorized_keys пользователя {user} на сервере и проверьте его.',
+  'A key kept in {store}; the app adds it to the server itself. Its public half:':
+    'Ключ хранится в «{store}»; приложение само добавит его на сервер. Открытая часть:',
   'Copy the fingerprint':
     'Скопировать отпечаток',
   'Compare it with your hosting provider’s console, or run on the server:':
@@ -232,10 +232,10 @@ export const ruServers: Record<string, string> = {
     'Моим SSH-ключом',
   'Logging in to {host} and adding the key…':
     'Вхожу на {host} и добавляю ключ…',
-  'Key pair in ~/.ssh':
-    'Пара ключей в ~/.ssh',
-  'No key pairs in ~/.ssh':
-    'В ~/.ssh нет пар ключей',
+  'Key pair in {sshDir}':
+    'Пара ключей в {sshDir}',
+  'No key pairs in {sshDir}':
+    'В {sshDir} нет пар ключей',
   'Loading…':
     'Загрузка…',
   'Only this key is offered; your SSH agent is not used.':
@@ -328,4 +328,5 @@ export const ruServers: Record<string, string> = {
   'Checked reachable servers: all up to date ({n} unreachable).': 'Доступные серверы проверены: все актуальны (недоступно: {n}).',
   'All servers are up to date.': 'Все серверы обновлены до последней версии.',
   '{n} server update available.|{n} server updates available.': 'Доступно {n} обновление сервера.|Доступно {n} обновления серверов.|Доступно {n} обновлений серверов.',
+  'Server pages': 'Страницы серверов',
 }

@@ -1,7 +1,9 @@
-/* First-run opt-in telemetry prompt (Syncthing model: OFF by default, shown
-   once after a calm delay when neither answered nor disabled by environment,
-   with live JSON preview and Escape dismissal). */
-import { useCallback, useEffect, useRef, useState } from 'react'
+/* Opt-in telemetry prompt (Syncthing model: OFF by default, shown only during a
+   calm 15s idle moment starting from the 2nd app launch, at most 1 prompt per
+   session, when neither answered nor disabled by environment). «Later» / × /
+   Escape snooze for the current session only; «Don't show again» and «Enable»
+   persist the decision permanently. */
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
 import { BarChart3Icon, XIcon } from 'lucide-react'
 
 import { api, type TelemetryView } from '~/shared/api'
@@ -10,16 +12,25 @@ import { publishTelemetryState, subscribeTelemetryState } from '~/shared/telemet
 import { Button, InlineButton } from '~/shared/ui/button'
 import { showError } from '~/shared/ui/error-toast'
 import { TelemetryPreviewDialog } from '~/shared/ui/TelemetryPreviewDialog'
+import { onWinEngineBecameRunnable } from '~/shared/win-engine-store'
 
-import { isCalmMoment, isStarPromptVisible, shouldHandleStarPromptEscape } from './star-prompt-model'
+import {
+  claimSessionPrompt, hasSessionPromptClaimed, isCalmMoment, isStarPromptVisible,
+  recordAppLaunch, shouldHandleStarPromptEscape, STAR_PROMPT_IDLE_MS, STAR_PROMPT_POLL_MS,
+  subscribeSessionPromptClaimed, TELEMETRY_PROMPT_LAUNCH_THRESHOLD,
+} from './star-prompt-model'
 
-const TELEMETRY_PROMPT_DELAY_MS = 3_000
-const TELEMETRY_PROMPT_POLL_MS = 1_000
-
-function useCalmDelayTrigger(eligible: boolean, delayMs: number, pollMs: number, onShow: () => void) {
+function useCalmDelayTrigger(
+  eligible: boolean,
+  idleMs: number,
+  pollMs: number,
+  onShow: (retry: () => void) => void,
+) {
   useEffect(() => {
     if (!eligible) return
+    let active = true
     let timer: ReturnType<typeof setTimeout> | null = null
+    let lastActivityAt = Date.now()
 
     const clear = () => {
       if (timer !== null) {
@@ -28,38 +39,110 @@ function useCalmDelayTrigger(eligible: boolean, delayMs: number, pollMs: number,
       }
     }
     const schedule = (ms: number) => {
+      if (!active) return
       clear()
       timer = setTimeout(check, Math.max(0, ms))
     }
+    const retry = () => { schedule(pollMs) }
     const check = () => {
       timer = null
+      if (!active || hasSessionPromptClaimed()) return
       if (document.visibilityState === 'hidden' || (typeof document.hasFocus === 'function' && !document.hasFocus())) return
+      const elapsed = Date.now() - lastActivityAt
+      if (elapsed < idleMs) { schedule(idleMs - elapsed); return }
       if (!isCalmMoment() || isStarPromptVisible()) {
         schedule(pollMs)
         return
       }
-      onShow()
+      onShow(retry)
+    }
+    const onActivity = () => {
+      lastActivityAt = Date.now()
+      schedule(idleMs)
     }
     const onWake = () => {
       if (document.visibilityState === 'hidden') return
-      schedule(pollMs)
+      const remaining = idleMs - (Date.now() - lastActivityAt)
+      schedule(remaining > 0 ? remaining : pollMs)
     }
 
+    const opts: AddEventListenerOptions = { capture: true, passive: true }
+    window.addEventListener('pointerdown', onActivity, opts)
+    window.addEventListener('keydown', onActivity, opts)
+    window.addEventListener('wheel', onActivity, opts)
     window.addEventListener('focus', onWake)
     document.addEventListener('visibilitychange', onWake)
-    schedule(delayMs)
+    schedule(idleMs)
 
     return () => {
+      active = false
       clear()
+      window.removeEventListener('pointerdown', onActivity, opts)
+      window.removeEventListener('keydown', onActivity, opts)
+      window.removeEventListener('wheel', onActivity, opts)
       window.removeEventListener('focus', onWake)
       document.removeEventListener('visibilitychange', onWake)
     }
-  }, [eligible, delayMs, pollMs, onShow])
+  }, [eligible, idleMs, pollMs, onShow])
 }
 
-function useTelemetryPromptState(delayMs: number, pollMs: number) {
+function usePromptEscape(active: boolean, onDismiss: () => void) {
+  useEffect(() => {
+    if (!active) return
+    const onKey = (e: KeyboardEvent) => {
+      if (!shouldHandleStarPromptEscape(e)) return
+      e.preventDefault()
+      onDismiss()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [active, onDismiss])
+}
+
+function useTelemetrySync(
+  setView: (next: TelemetryView) => void,
+  onSettled: () => void,
+): RefObject<number> {
+  const versionRef = useRef(0)
+
+  useEffect(() => subscribeTelemetryState(next => {
+    versionRef.current += 1
+    setView(next)
+    if (next.asked || next.envDisabled) onSettled()
+  }), [setView, onSettled])
+
+  useEffect(() => {
+    let cancelled = false
+    let reqId = 0
+    const load = () => {
+      const id = ++reqId
+      const startVersion = versionRef.current
+      api.telemetryState().then(
+        next => {
+          if (cancelled || id !== reqId || versionRef.current !== startVersion) return
+          setView(next)
+          if (next.asked || next.envDisabled) onSettled()
+        },
+        () => {},
+      )
+    }
+    load()
+    const offWin = onWinEngineBecameRunnable(load)
+    return () => {
+      cancelled = true
+      offWin()
+    }
+  }, [setView, onSettled])
+
+  return versionRef
+}
+
+function useTelemetryPromptState(delayMs: number, pollMs: number, minLaunches: number) {
+  const [launches] = useState(() => recordAppLaunch())
+  const claimed = useSyncExternalStore(subscribeSessionPromptClaimed, hasSessionPromptClaimed)
   const [view, setView] = useState<TelemetryView | null>(null)
   const [visible, setVisible] = useState(false)
+  const [shownThisSession, setShownThisSession] = useState(false)
   const [dismissed, setDismissed] = useState(false)
   const [saving, setSaving] = useState(false)
   const [previewOpen, setPreviewOpen] = useState(false)
@@ -71,61 +154,60 @@ function useTelemetryPromptState(delayMs: number, pollMs: number) {
     return () => { mountedRef.current = false }
   }, [])
 
-  useEffect(() => subscribeTelemetryState(next => {
-    setView(next)
-    if (next.asked || next.envDisabled) {
-      setPreviewOpen(false)
-      setVisible(false)
-      setDismissed(true)
-    }
-  }), [])
-
-  useEffect(() => {
-    let active = true
-    api.telemetryState().then(
-      next => { if (active) setView(next) },
-      () => {},
-    )
-    return () => { active = false }
+  const markSettled = useCallback(() => {
+    setPreviewOpen(false)
+    setVisible(false)
+    setDismissed(true)
   }, [])
 
-  const show = useCallback(() => {
+  const versionRef = useTelemetrySync(setView, markSettled)
+
+  const show = useCallback((retry: () => void) => {
     if (checkingRef.current) return
     checkingRef.current = true
+    const startVersion = versionRef.current
     api.telemetryState().then(
       fresh => {
-        if (!mountedRef.current) return
+        if (!mountedRef.current || versionRef.current !== startVersion) return
         setView(fresh)
         if (fresh.asked || fresh.envDisabled) {
-          setDismissed(true)
-          setVisible(false)
-        } else {
+          markSettled()
+        } else if (!isCalmMoment() || isStarPromptVisible()) {
+          retry()
+        } else if (claimSessionPrompt()) {
+          setShownThisSession(true)
           setVisible(true)
         }
       },
       () => {},
     ).finally(() => { checkingRef.current = false })
-  }, [])
+  }, [markSettled, versionRef])
 
-  const eligible = view !== null && !view.asked && !view.envDisabled && !dismissed && !visible
+  const eligible = view !== null && !view.asked && !view.envDisabled && !dismissed && !visible && !shownThisSession && !claimed && launches >= minLaunches
   useCalmDelayTrigger(eligible, delayMs, pollMs, show)
 
   const openPreview = useCallback(() => {
+    const startVersion = versionRef.current
     api.telemetryState().then(
       fresh => {
-        if (!mountedRef.current) return
+        if (!mountedRef.current || versionRef.current !== startVersion) return
         setView(fresh)
         if (fresh.asked || fresh.envDisabled) {
-          setPreviewOpen(false)
-          setDismissed(true)
-          setVisible(false)
+          markSettled()
           return
         }
         setPreviewOpen(true)
       },
-      () => { if (mountedRef.current) setPreviewOpen(true) },
+      () => { if (mountedRef.current && versionRef.current === startVersion) setPreviewOpen(true) },
     )
-  }, [])
+  }, [markSettled, versionRef])
+
+  const snooze = useCallback(() => {
+    if (saving) return
+    setPreviewOpen(false)
+    setShownThisSession(true)
+    setVisible(false)
+  }, [saving])
 
   const submit = useCallback((enabled: boolean) => {
     if (saving) return
@@ -135,9 +217,7 @@ function useTelemetryPromptState(delayMs: number, pollMs: number) {
         publishTelemetryState(next)
         if (!mountedRef.current) return
         setView(next)
-        setPreviewOpen(false)
-        setDismissed(true)
-        setVisible(false)
+        markSettled()
       },
       (e: unknown) => {
         if (!mountedRef.current) return
@@ -145,34 +225,27 @@ function useTelemetryPromptState(delayMs: number, pollMs: number) {
         showError(e)
       },
     )
-  }, [saving])
+  }, [saving, markSettled])
 
-  useEffect(() => {
-    if (!visible || dismissed) return
-    const onKey = (e: KeyboardEvent) => {
-      if (!shouldHandleStarPromptEscape(e)) return
-      e.preventDefault()
-      submit(false)
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [visible, dismissed, submit])
+  usePromptEscape(visible && !dismissed, snooze)
 
   return {
-    view, visible, dismissed, saving, previewOpen, setPreviewOpen, openPreview, submit,
+    view, visible, dismissed, saving, previewOpen, setPreviewOpen, openPreview, snooze, submit,
   }
 }
 
 export function TelemetryPrompt({
-  delayMs = TELEMETRY_PROMPT_DELAY_MS,
-  pollMs = TELEMETRY_PROMPT_POLL_MS,
+  delayMs = STAR_PROMPT_IDLE_MS,
+  pollMs = STAR_PROMPT_POLL_MS,
+  minLaunches = TELEMETRY_PROMPT_LAUNCH_THRESHOLD,
 }: {
   delayMs?: number
   pollMs?: number
+  minLaunches?: number
 }) {
   const {
-    view, visible, dismissed, saving, previewOpen, setPreviewOpen, openPreview, submit,
-  } = useTelemetryPromptState(delayMs, pollMs)
+    view, visible, dismissed, saving, previewOpen, setPreviewOpen, openPreview, snooze, submit,
+  } = useTelemetryPromptState(delayMs, pollMs, minLaunches)
 
   if (!visible || dismissed || !view) return null
 
@@ -189,20 +262,25 @@ export function TelemetryPrompt({
             <BarChart3Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
             <h2 className="text-sm font-medium text-foreground">{t('Help improve anclav?')}</h2>
           </div>
-          <Button size="icon-micro" variant="ghost-muted" aria-label={t('Close')} disabled={saving} onClick={() => submit(false)}>
+          <Button size="icon-micro" variant="ghost-muted" aria-label={t('Close')} disabled={saving} onClick={snooze}>
             <XIcon aria-hidden />
           </Button>
         </div>
         <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
           {t('Optional anonymous statistics. Off by default — never collects code, paths, keys, or IP.')}
         </p>
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="mt-1.5">
           <InlineButton tone="muted" className="text-xs" disabled={saving} onClick={openPreview}>
             {t('Show JSON')}
           </InlineButton>
-          <div className="flex items-center gap-2">
-            <Button size="sm" variant="ghost" disabled={saving} onClick={() => submit(false)}>
-              {t('No thanks')}
+        </div>
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+          <Button size="xs" variant="ghost-muted" disabled={saving} onClick={() => submit(false)}>
+            {t("Don't show again")}
+          </Button>
+          <div className="flex items-center gap-1.5">
+            <Button size="sm" variant="ghost" disabled={saving} onClick={snooze}>
+              {t('Later')}
             </Button>
             <Button size="sm" variant="default" disabled={saving} onClick={() => submit(true)}>
               {t('Enable')}

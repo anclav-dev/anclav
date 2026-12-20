@@ -14,7 +14,7 @@
 use anclav_app::AppError;
 use anclav_domain::KeyName;
 use serde::Serialize;
-use tauri::AppHandle;
+use crate::AppHandle;
 use zeroize::Zeroizing;
 
 use crate::error::{CommandError, CommandResult};

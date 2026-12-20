@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use anclav_store_fs::Layout;
 use serde::Serialize;
 use serde_json::{Value, json};
-use tauri::AppHandle;
+use crate::AppHandle;
 
 #[path = "mcp_clients_doc.rs"]
 mod doc;

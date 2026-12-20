@@ -3,7 +3,7 @@
 //! app exits. Without this the system's default ended the app at once and left
 //! them running.
 
-use tauri::AppHandle;
+use crate::AppHandle;
 use tokio::signal::unix::{SignalKind, signal};
 
 use crate::browser_window;

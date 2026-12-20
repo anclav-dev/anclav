@@ -72,6 +72,8 @@ export const jaErrors: Record<string, string> = {
   'Choose the folder again.': 'フォルダをもう一度選択してください。',
   '«{path}» is not a file of the project.': '「{path}」はプロジェクトのファイルではありません。',
   'Finder could not show it.': 'Finder で表示できませんでした。',
+  'File Explorer could not show it.': 'エクスプローラーで表示できませんでした。',
+  'The file manager could not show it.': 'ファイルマネージャーで表示できませんでした。',
   'No «*.» needed: {host} blocks every name under it already.': '「*.」は不要です。{host} は配下のすべてのホスト名をすでにブロックします。',
   'Type a host name of two parts or more, such as telemetry.example.com.':
     '2 つ以上のパートからなるホスト名を入力してください（例：telemetry.example.com）。',

@@ -139,7 +139,7 @@ mod tests {
             link,
             net: crate::network::NetAsks::default(),
             idle,
-            routes: anclav_net::LocalRoutes::default(),
+            routes: crate::control::RouteTable::default(),
             book: Arc::new(crate::activity::Book::open(
                 dir.path().join("activity.json"),
                 jiff::tz::TimeZone::UTC,

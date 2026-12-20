@@ -10,7 +10,7 @@ use anclav_store_fs::diagnostics::{
     run_checks, sanitize,
 };
 use serde::Serialize;
-use tauri::AppHandle;
+use crate::AppHandle;
 
 use crate::agent_ssh;
 use crate::clipboard;

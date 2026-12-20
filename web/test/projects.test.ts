@@ -129,9 +129,9 @@ describe('project rows', () => {
     // The machine's own version: nothing of it on this computer to show.
     assert.ok(screen.getByText('1 file kept in the machine'))
     const kept = screen.getByText('.git/hooks/pre-commit').parentElement?.parentElement as HTMLElement
-    assert.equal(within(kept).queryByRole('button', { name: 'Show in Finder' }), null)
+    assert.equal(within(kept).queryByRole('button', { name: 'Show in file manager' }), null)
     const line = screen.getByText(copy).parentElement as HTMLElement
-    await userClick(within(line).getByRole('button', { name: 'Show in Finder' }))
+    await userClick(within(line).getByRole('button', { name: 'Show in file manager' }))
     assert.deepEqual(calls.reveal, [['app', copy]])
     await userClick(screen.getByRole('button', { name: 'Terminal' }))
     assert.deepEqual(calls.terminal, ['app'])

@@ -2,6 +2,7 @@
 import { api, type ExternalAppView, type ProfileDetail, type ProjectView, type ServerView } from '~/shared/api'
 import { appDisplayTitle, dualModeAgent, isAiIde } from '~/shared/external-apps-store'
 import { t } from '~/shared/i18n'
+import { desktopPlatform } from '~/shared/lib/platform'
 
 export { isAiIde }
 
@@ -169,6 +170,9 @@ export function appGuide(
 }
 
 function managerGuide(app: Pick<ExternalAppView, 'id'>, host: string, path: string): AppGuide {
+  const platform = desktopPlatform()
+  const sshConfig = platform === 'windows' ? '%USERPROFILE%\\.ssh\\config' : '~/.ssh/config'
+  const shortcut = platform === 'mac' ? '⌘⇧P' : 'Ctrl+Shift+P'
   switch (app.id) {
     case 't3code':
       return {
@@ -184,7 +188,7 @@ function managerGuide(app: Pick<ExternalAppView, 'id'>, host: string, path: stri
       return {
         steps: [
           t('Install your agent CLIs and add API keys or sign in under anclav → AI Agents. Orca runs them inside this machine.'),
-          t('Click Open above, open Settings → SSH, click Add Target, enter {host} (user, key, and proxy come from ~/.ssh/config), click Test, then Save.', { host }),
+          t('Click Open above, open Settings → SSH, click Add Target, enter {host} (user, key, and proxy come from {sshConfig}), click Test, then Save.', { host, sshConfig }),
           t('Create or open a remote workspace on {host} and select folder {path}. Orca installs its remote daemon on first connect.', { host, path }),
           t('Pick your agent in Orca. Claude Code, Codex, and OpenCode reuse /usr/local/bin and credentials from anclav. Antigravity (agy) uses Orca\'s own antigravity-acp session inside the machine and signs in once through this profile\'s browser.'),
         ],
@@ -194,7 +198,7 @@ function managerGuide(app: Pick<ExternalAppView, 'id'>, host: string, path: stri
         command: { label: t('CLI command'), value: `hc machine add ${host}` },
         steps: [
           t('Install your agent CLIs and add API keys or sign in under anclav → AI Agents. API keys stay on this computer and never touch the machine disk.'),
-          t('Click Open above, open Settings → Machines (or Add machine in the sidebar), and pick {host} from ~/.ssh/config, or run the CLI command above.', { host }),
+          t('Click Open above, open Settings → Machines (or Add machine in the sidebar), and pick {host} from {sshConfig}, or run the CLI command above.', { host, sshConfig }),
           t('In herdr, choose SSH host {host} and open folder {path}. Agent sessions stay running in the background over SSH.', { host, path }),
           t('Run claude, codex, or opencode in the workspace. They use /usr/local/bin and your anclav credentials, and sign-in links open in this profile\'s browser.'),
         ],
@@ -204,7 +208,7 @@ function managerGuide(app: Pick<ExternalAppView, 'id'>, host: string, path: stri
         command: { label: t('SSH command'), value: `ssh ${host}` },
         steps: [
           t('Install OpenCode and add API keys or custom endpoints (or import them from this computer) under anclav → AI Agents.'),
-          t('Click Open above, press ⌘⇧P (or open Server Settings) → Add SSH Server, and select {host} from ~/.ssh/config.', { host }),
+          t('Click Open above, press {shortcut} (or open Server Settings) → Add SSH Server, and select {host} from {sshConfig}.', { shortcut, host, sshConfig }),
           t('In OpenCode, choose SSH host {host} and open folder {path}.', { host, path }),
           t('OpenCode uses the models and config inside this machine while provider keys stay on this computer. Any sign-in link opens in this profile\'s browser.'),
         ],
@@ -250,7 +254,7 @@ function managerGuide(app: Pick<ExternalAppView, 'id'>, host: string, path: stri
       return {
         steps: [
           t('Install your agent CLIs and add API keys or sign in under anclav → AI Agents. API keys stay on this computer and never touch the machine disk.'),
-          t('Click Open above, open Settings → Remote Hosts, and add {host} from ~/.ssh/config.', { host }),
+          t('Click Open above, open Settings → Remote Hosts, and add {host} from {sshConfig}.', { host, sshConfig }),
           t('Create a remote task or workspace on {host} and open folder {path}.', { host, path }),
           t('Superset runs agents inside this machine using /usr/local/bin and your anclav credentials. Sign-in links open in this profile\'s browser.'),
         ],

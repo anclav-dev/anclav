@@ -64,7 +64,7 @@ describe('SettingsPage General error state', () => {
     assert.equal(container.querySelector('[data-slot="skeleton"]'), null, 'must not remain stuck on a skeleton')
 
     await userClick(screen.getByRole('button', { name: 'Retry' }))
-    const toggle = await screen.findByRole('switch', { name: 'Show the icon in the menu bar' })
+    const toggle = await screen.findByRole('switch', { name: 'Show the icon in the system tray' })
     assert.ok(toggle)
   })
 
@@ -80,7 +80,7 @@ describe('SettingsPage General error state', () => {
     const { container } = renderUi(h(SettingsPage))
     await waitFor(() => assert.equal(
       container.querySelector('[data-tool-ask-status]')?.textContent,
-      'Shows a system notification and a badge on the menu bar icon.',
+      'Shows a system notification and a badge on the system tray icon.',
     ))
 
     await userClick(screen.getByRole('button', { name: 'Bring to front' }))

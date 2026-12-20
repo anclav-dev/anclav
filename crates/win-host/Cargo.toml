@@ -1,0 +1,28 @@
+[package]
+name = "anclav-win-host"
+description = "Windows host adapter for the WSL2 anclav-engine: distro lifecycle, path translation, KVM diagnostics, 9p watcher, sealed vault key store, shell state, and loopback VNC/port bridges."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anclav-win-bridge.workspace = true
+base64 = "=0.22.1"
+hex.workspace = true
+notify = "=8.2.0"
+rand.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha1 = "=0.10.7"
+sha2.workspace = true
+thiserror.workspace = true
+tokio = { version = "1", features = ["process", "io-util", "sync", "net", "time", "rt", "macros"] }
+zeroize = { version = "1.9.2", default-features = false, features = ["alloc"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

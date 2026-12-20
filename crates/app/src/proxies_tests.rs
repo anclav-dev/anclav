@@ -336,6 +336,7 @@ fn a_proxy_a_profile_uses_behind_its_own_hop_is_checked_through_that_hop() {
     crate::entry::set_profile_entry(
         &profiles,
         &vault,
+        &proxies,
         &p.id,
         crate::entry::ProfileEntryChoice::Custom(anclav_domain::EntryConfig::Socks5(hop.clone())),
     )
@@ -372,6 +373,7 @@ fn a_pasted_line_that_is_a_saved_proxy_is_checked_through_its_users_hop() {
     crate::entry::set_profile_entry(
         &profiles,
         &vault,
+        &proxies,
         &p.id,
         crate::entry::ProfileEntryChoice::Custom(anclav_domain::EntryConfig::Socks5(hop.clone())),
     )

@@ -174,6 +174,10 @@ pub trait MachineRuntime {
     fn ssh_socket(&self, id: &ProfileId) -> PathBuf;
     /// Replaces the projects a running machine keeps in sync.
     fn set_projects(&self, id: &ProfileId, projects: &[ProjectPlan]) -> PortResult<()>;
+    /// Wakes a running project's sync loop to immediately rescan its host folder.
+    fn rescan_project(&self, _id: &ProfileId, _name: &str) -> PortResult<()> {
+        Ok(())
+    }
     /// Tells a running machine the host build bridge's mode the person set (ADR 0030):
     /// one it did not start with stops the bridge at once. Only machines of this
     /// computer have a bridge; the others have nothing to stop.
@@ -312,10 +316,16 @@ pub trait MachineRuntime {
     fn view_socket(&self, id: &ProfileId) -> PathBuf;
     /// Removes what the machine's runs left behind (logs, status). It must be stopped.
     fn remove(&self, id: &ProfileId) -> PortResult<()>;
-    /// Moves the records a stopped machine's runs left on this computer into
-    /// `into` (an encrypted profile's container): none stays readable without its key.
-    fn seal_records(&self, id: &ProfileId, into: &Path) -> PortResult<()> {
+    /// Copies the records a stopped machine's runs left on this computer into
+    /// `into` (an encrypted profile's container) without removing the originals.
+    fn copy_records(&self, id: &ProfileId, into: &Path) -> PortResult<()> {
         let _ = (id, into);
+        Ok(())
+    }
+    /// Removes the plaintext records a stopped machine's runs left on this computer
+    /// after `profile.encrypted = true` has been persisted.
+    fn remove_unencrypted_records(&self, id: &ProfileId) -> PortResult<()> {
+        let _ = id;
         Ok(())
     }
 }

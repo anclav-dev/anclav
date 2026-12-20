@@ -15,7 +15,7 @@ use anclav_domain::{
 };
 use rand::{Rng, rng};
 use serde::Serialize;
-use tauri::AppHandle;
+use crate::AppHandle;
 use zeroize::Zeroizing;
 
 use crate::dialogs;

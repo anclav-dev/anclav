@@ -72,6 +72,7 @@ cd "$KSRC"
 ./scripts/config --file .config \
   --set-str CONFIG_LOCALVERSION "$LOCAL_VER" \
   --disable CONFIG_LOCALVERSION_AUTO \
+  --enable CONFIG_X86_MPPARSE \
   --enable CONFIG_VIRTIO \
   --enable CONFIG_VIRTIO_MMIO \
   --enable CONFIG_VIRTIO_MMIO_CMDLINE_DEVICES \
@@ -177,6 +178,7 @@ cd "$KSRC"
 
 make ARCH=x86_64 KBUILD_BUILD_USER=debian KBUILD_BUILD_HOST=debian olddefconfig >/dev/null
 
+grep -qx 'CONFIG_X86_MPPARSE=y' .config || { echo "CONFIG_X86_MPPARSE=y missing" >&2; exit 1; }
 grep -qx 'CONFIG_VIRTIO_MMIO=y' .config || { echo "CONFIG_VIRTIO_MMIO=y missing" >&2; exit 1; }
 grep -qx 'CONFIG_VIRTIO_MMIO_CMDLINE_DEVICES=y' .config || { echo "CONFIG_VIRTIO_MMIO_CMDLINE_DEVICES=y missing" >&2; exit 1; }
 grep -qx 'CONFIG_VIRTIO_CONSOLE=y' .config || { echo "CONFIG_VIRTIO_CONSOLE=y missing" >&2; exit 1; }

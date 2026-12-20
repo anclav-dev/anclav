@@ -12,7 +12,9 @@ use crate::idle::{ACTIVE_WINDOW, BROWSER_VIEWER_LEASE_TTL, SLEEP_JUMP_THRESHOLD}
 pub(crate) enum StopPhase {
     #[default]
     None,
-    TornDown,
+    TornDown {
+        idle: bool,
+    },
     PoweredOff,
 }
 
@@ -20,6 +22,7 @@ pub(crate) enum StopPhase {
 pub(crate) enum Lifecycle {
     Booting,
     Running,
+    Stopping,
     Stopped,
 }
 
@@ -29,6 +32,7 @@ pub(crate) enum Next {
     GiveBack,
     SleepBrowser,
     Stop,
+    Stopped,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -292,8 +296,11 @@ impl State {
         wall: SystemTime,
         grace: Duration,
     ) -> (Next, Option<IdleStatus>, bool) {
-        if self.lifecycle != Lifecycle::Running {
-            return (Next::Wait(None), None, false);
+        match self.lifecycle {
+            Lifecycle::Booting => return (Next::Wait(None), None, false),
+            Lifecycle::Stopping => return (Next::Stop, None, false),
+            Lifecycle::Stopped => return (Next::Stopped, None, false),
+            Lifecycle::Running => {}
         }
         let is_active = self.work_guards > 0
             || (self.last_reason.is_some_and(|r| r != IdleReason::Snooze)

@@ -161,14 +161,14 @@ export function FilesWorkspaceSkeleton({ label = t('Loading the files') }: { lab
       data-slot="files-workspace-skeleton"
       className="flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background narrow:flex-col"
     >
-      <div className="hidden h-8 shrink-0 items-center border-b border-border/60 bg-sidebar px-2 narrow:flex">
+      <div className="hidden h-8 shrink-0 items-center border-b border-border/60 bg-background px-2 narrow:flex">
         <Skeleton className="h-3.5 w-20" />
       </div>
       <div className="flex min-h-0 w-64 shrink-0 flex-col border-r border-border/60 p-3 narrow:max-h-56 narrow:w-full narrow:border-r-0 narrow:border-b">
         <RowsSkeleton rows={6} decorative />
       </div>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <div className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-border/60 bg-sidebar px-3">
+        <div className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-border/60 bg-background px-3">
           <Skeleton className="h-3 w-28" />
           <Skeleton shape="control" className="size-6" />
         </div>
@@ -186,7 +186,7 @@ export function BrowserWorkspaceSkeleton({ label = t('Starting the browser') }: 
       data-slot="browser-workspace-skeleton"
       className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background"
     >
-      <div className="flex h-8.5 shrink-0 items-center justify-between gap-2 border-b border-border/60 bg-sidebar px-3">
+      <div className="flex h-8.5 shrink-0 items-center justify-between gap-2 border-b border-border/60 bg-background px-3">
         <div className="flex items-center gap-1.5">
           <Skeleton className="size-3.5" />
           <Skeleton className="h-3 w-16" />
@@ -218,7 +218,7 @@ export function TerminalDrawerSkeleton({
         maximized ? 'flex-1' : 'h-64 shrink-0 border-t border-border/60',
       )}
     >
-      <div className="flex h-8.5 shrink-0 items-center justify-between gap-2 border-b border-border/60 bg-sidebar px-2">
+      <div className="flex h-8.5 shrink-0 items-center justify-between gap-2 border-b border-border/60 bg-background px-2">
         <div className="flex items-center gap-2">
           <Skeleton shape="control" className="h-5 w-24" />
           <Skeleton shape="control" className="size-5" />

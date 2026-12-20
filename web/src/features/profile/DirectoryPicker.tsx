@@ -7,6 +7,7 @@ import { ArrowUpIcon, ChevronRightIcon, EyeIcon, EyeOffIcon, FolderIcon, FolderO
 import { api, errorMessage, type HostDirEntry, type HostDirListing, type QuickRoot } from '~/shared/api'
 import { t } from '~/shared/i18n'
 import { cn } from '~/shared/lib/cn'
+import { desktopPlatform } from '~/shared/lib/platform'
 import { Badge } from '~/shared/ui/badge'
 import { Button, IconButton, InlineButton } from '~/shared/ui/button'
 import { Input } from '~/shared/ui/input'
@@ -214,10 +215,17 @@ function PathBar({
   onToggleHidden: () => void
   onPickFinder: () => void
 }) {
+  const platform = desktopPlatform()
+  const placeholder = platform === 'windows' ? '%USERPROFILE%\\Code' : '~/Code'
+  const pickLabel = platform === 'windows'
+    ? t('Choose in File Explorer…')
+    : platform === 'linux'
+      ? t('Choose in file manager…')
+      : t('Choose in Finder…')
   return (
     <div className="flex items-center gap-1.5">
       <Input size="compact" font="mono" autoFocus spellCheck={false} aria-label={t('Folder path or filter')}
-        aria-controls={listId} aria-activedescendant={activeId} placeholder="~/Code" value={value}
+        aria-controls={listId} aria-activedescendant={activeId} placeholder={placeholder} value={value}
         onChange={e => onChange(e.currentTarget.value)} onKeyDown={onKeyDown} className="min-w-0 flex-1" />
       <IconButton size="icon-sm" variant="outline" label={t('Parent folder')} disabled={!canGoUp} onClick={onUp}>
         <ArrowUpIcon aria-hidden />
@@ -226,7 +234,7 @@ function PathBar({
         label={showHidden ? t('Hide hidden folders') : t('Show hidden folders')} onClick={onToggleHidden}>
         {showHidden ? <EyeOffIcon aria-hidden /> : <EyeIcon aria-hidden />}
       </IconButton>
-      <IconButton size="icon-sm" variant="outline" label={t('Choose in Finder…')} disabled={finderBusy} onClick={onPickFinder}>
+      <IconButton size="icon-sm" variant="outline" label={pickLabel} disabled={finderBusy} onClick={onPickFinder}>
         <FolderOpenIcon aria-hidden />
       </IconButton>
     </div>

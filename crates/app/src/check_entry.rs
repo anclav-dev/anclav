@@ -159,6 +159,7 @@ mod tests {
         set_profile_entry(
             &store,
             &vault,
+            &crate::NoProxies,
             &p.id,
             ProfileEntryChoice::Custom(EntryConfig::Http(own.clone())),
         )
@@ -222,6 +223,7 @@ mod tests {
         set_profile_entry(
             &store,
             &vault,
+            &crate::NoProxies,
             &offline.id,
             ProfileEntryChoice::Custom(EntryConfig::Http(custom_hop.clone())),
         )
@@ -260,7 +262,14 @@ mod tests {
         let unhidden = profiles
             .create("Unhidden", &mut rand::rngs::StdRng::seed_from_u64(13))
             .unwrap();
-        set_profile_entry(&store, &vault, &unhidden.id, ProfileEntryChoice::Off).unwrap();
+        set_profile_entry(
+            &store,
+            &vault,
+            &crate::NoProxies,
+            &unhidden.id,
+            ProfileEntryChoice::Off,
+        )
+        .unwrap();
         let asked_unhidden = CheckRoute {
             profile: Some(unhidden.id),
             ..CheckRoute::by_default(default)

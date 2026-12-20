@@ -9,7 +9,7 @@ type SubscribeFn = <T>(event: string, listener: (payload: T) => void) => () => v
 type HostApiKeys =
   | 'appSettings' | 'usage' | 'usageHistory' | 'setShownProfile' | 'diskUse' | 'overview' | 'uiSettings' | 'setLanguage' | 'setKeybindings'
   | 'setUiSize' | 'onUiSize' | 'onLanguage' | 'setLogDays' | 'setLogFileMib' | 'clearLogs' | 'setStripUploadMetadata' | 'setSshConfig'
-  | 'setLaunchAtLogin' | 'setToolAskAlert' | 'setAutoUpdateComponents' | 'confirmAppQuit' | 'onQuitRequested' | 'onProfileConnectStep'
+  | 'setLaunchAtLogin' | 'setToolAskAlert' | 'setAutoUpdateComponents' | 'confirmAppQuit' | 'cancelAppQuit' | 'onQuitRequested' | 'onProfileConnectStep'
   | 'setMcpEnabled' | 'listMcpClients' | 'installMcpClient' | 'uninstallMcpClient' | 'runDoctor'
   | 'importImage' | 'importImageFrom' | 'removeOldImages' | 'setRemoveOldImages'
   | 'harnessCacheStatus' | 'clearHarnessCache' | 'setIdle' | 'setUpdateHarnesses'
@@ -22,6 +22,7 @@ type HostApiKeys =
   | 'onHarnesses' | 'onConnections' | 'onMachineEvents' | 'onExitReach' | 'onBrowserState'
   | 'onBrowserPage' | 'onBrowserPoppedOut' | 'onBrowserDock' | 'onTerminalSettings'
   | 'onTerminalMoved' | 'onTerminalEnded' | 'onClosePane' | 'onMenuAction' | 'onSwipePhase'
+  | 'winEngineStatus' | 'winEngineSetup' | 'onWinEngineStatus'
 
 export function coreHostApi(call: CallFn, subscribe: SubscribeFn): Pick<CoreApi, HostApiKeys> {
   return {
@@ -45,6 +46,7 @@ export function coreHostApi(call: CallFn, subscribe: SubscribeFn): Pick<CoreApi,
     setAutoUpdateComponents: opts =>
       call('set_auto_update_components', { images: opts.images ?? null, serverParts: opts.serverParts ?? null }),
     confirmAppQuit: stopMachines => call('confirm_app_quit', { stopMachines }),
+    cancelAppQuit: () => call('cancel_app_quit'),
     onQuitRequested: listener => subscribe('quit-requested', listener),
     onProfileConnectStep: listener => subscribe('profile-connect-step', listener),
     setStripUploadMetadata: on => call('set_strip_upload_metadata', { on }),
@@ -78,6 +80,9 @@ export function coreHostApi(call: CallFn, subscribe: SubscribeFn): Pick<CoreApi,
     sendErrorReport: json => call('send_error_report', { json }),
     clipboardText: () => call('clipboard_text'),
     clipboardWrite: text => call('clipboard_write', { text }),
+    winEngineStatus: () => call('win_engine_status'),
+    winEngineSetup: () => call('win_engine_setup'),
+    onWinEngineStatus: listener => subscribe('win-engine-status', listener),
     secretStore: () => call('secret_store'),
     setMasterKeyBackend: backend => call('set_master_key_backend', { backend }),
     unlockSecretStore: (kind, password) => call('unlock_secret_store', { kind, password }),

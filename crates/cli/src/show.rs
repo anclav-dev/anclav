@@ -17,7 +17,6 @@ pub fn show_encrypted(outcome: &anclav_app::EncryptProfileOutcome) {
 
 pub fn show(p: &Profile) {
     let d = &p.device;
-    let cpu = d.cpu.features_model();
     println!("{} ({}), device revision {}", p.name, p.id, p.device_revision);
     match &p.location {
         anclav_domain::Location::Server(sid) => {
@@ -54,14 +53,7 @@ pub fn show(p: &Profile) {
         d.hostname.as_str(),
         d.user.as_str()
     );
-    match d.cpu.known_model() {
-        Some(m) => println!("  CPU         {} ({}), MIDR {:#x}", m.name, m.seen_in, m.midr()),
-        None => println!(
-            "  CPU         own MIDR {:#x} with {}'s features (no real chip has this combination)",
-            d.cpu.midr(),
-            cpu.name
-        ),
-    }
+    println!("{}", format_cpu_line(d, cfg!(target_arch = "x86_64")));
     println!("  disk serial {}", d.disk_serial.as_str());
     println!(
         "  MAC         {}\n  time zone   {}\n  locale      {}",
@@ -110,6 +102,21 @@ pub fn show(p: &Profile) {
 fn show_exit(p: &Profile) {
     for line in format_exit_lines(&p.exit) {
         println!("{line}");
+    }
+}
+
+pub(crate) fn format_cpu_line(d: &anclav_domain::Device, is_x86_64: bool) -> String {
+    if is_x86_64 {
+        return "  CPU         x86_64 KVM".to_owned();
+    }
+    let cpu = d.cpu.features_model();
+    match d.cpu.known_model() {
+        Some(m) => format!("  CPU         {} ({}), MIDR {:#x}", m.name, m.seen_in, m.midr()),
+        None => format!(
+            "  CPU         own MIDR {:#x} with {}'s features (no real chip has this combination)",
+            d.cpu.midr(),
+            cpu.name
+        ),
     }
 }
 
@@ -281,5 +288,21 @@ mod tests {
         assert!(!lines.contains(":22"), "{lines}");
         assert!(!lines.contains("passphrase"), "{lines}");
         assert!(lines.contains("resolved on this host"), "{lines}");
+    }
+
+    #[test]
+    fn format_cpu_line_displays_x86_64_kvm_without_arm64_midr() {
+        use rand::SeedableRng;
+        use rand::rngs::StdRng;
+
+        let mut rng = StdRng::seed_from_u64(9);
+        let d = anclav_domain::Device::generate(&mut rng, "");
+        let x86 = format_cpu_line(&d, true);
+        assert_eq!(x86, "  CPU         x86_64 KVM");
+        assert!(!x86.contains("MIDR"));
+        assert!(!x86.contains("Neoverse"));
+
+        let arm = format_cpu_line(&d, false);
+        assert!(arm.contains("MIDR 0x"), "{arm}");
     }
 }

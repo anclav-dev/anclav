@@ -8,7 +8,7 @@ use anclav_domain::{
     CustomTool, CustomToolError, CustomToolKind, Grant, Permission, profile_subject, tool_capability,
 };
 use anclav_host_build::{SCRATCH_BASE, ToolSetId, check_tool_root, custom_tool};
-use tauri::AppHandle;
+use crate::AppHandle;
 
 pub use crate::computer_tools_cache::{ComputerToolsStatusView, ToolsCache};
 pub(crate) use crate::computer_tools_cache::{

@@ -3,7 +3,8 @@
 //! a program there holds up the window; such commands are `async` and do their
 //! work on a thread meant for blocking.
 
-use tauri::{AppHandle, Manager};
+use tauri::Manager;
+use crate::AppHandle;
 
 use crate::Shared;
 use crate::error::{CommandError, CommandResult};

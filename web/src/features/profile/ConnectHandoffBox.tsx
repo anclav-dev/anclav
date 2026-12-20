@@ -1,5 +1,5 @@
 /* App icon renderer and guided launch screen for ConnectEditorDialog. */
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ArrowLeftIcon, BotIcon, ExternalLinkIcon } from 'lucide-react'
 
 import type { ExternalAppView } from '~/shared/api'
@@ -41,14 +41,21 @@ export function AppIcon({ app, size = 'md' }: {
 
 export { AppIcon as ExternalAppIcon }
 
-function DesktopGuideBody({ app, desktopTitle, sshAlias, guestPath, showNotInstalledNote, onCopy }: {
+function DesktopGuideBody({ app, desktopTitle, sshAlias, guestPath, showNotInstalledNote, onCopy, onEnsureSshConfig }: {
   app: ExternalAppView
   desktopTitle: string
   sshAlias: string
   guestPath: string
   showNotInstalledNote: boolean
   onCopy: (value: string, toast: string) => void
+  onEnsureSshConfig?: () => void
 }) {
+  const ensuredForRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (ensuredForRef.current === app.id) return
+    ensuredForRef.current = app.id
+    onEnsureSshConfig?.()
+  }, [app.id, onEnsureSshConfig])
   const guide = appGuide(app, sshAlias, guestPath)
   return (
     <>
@@ -101,7 +108,7 @@ function DesktopGuideBody({ app, desktopTitle, sshAlias, guestPath, showNotInsta
 export function ConnectHandoffBox({
   app, sshAlias, guestPath, directHost = false, agentsEnabled = true, launching, launchingCli = false,
   installingCli = false, cliInstalled = null, harnessesError = false,
-  onBack, onLaunch, onLaunchCli, onInstallAndLaunchCli, onRetryHarnesses, onCopy, onOpenProviders,
+  onBack, onLaunch, onLaunchCli, onInstallAndLaunchCli, onRetryHarnesses, onCopy, onEnsureSshConfig, onOpenProviders,
 }: {
   app: ExternalAppView
   sshAlias: string
@@ -119,6 +126,7 @@ export function ConnectHandoffBox({
   onInstallAndLaunchCli?: (agent: DualModeAgent) => void
   onRetryHarnesses?: () => void
   onCopy: (value: string, toast: string) => void
+  onEnsureSshConfig?: () => void
   onOpenProviders?: () => void
 }) {
   const agent = dualModeAgent(app.id)
@@ -195,6 +203,7 @@ export function ConnectHandoffBox({
           guestPath={guestPath}
           showNotInstalledNote={Boolean(agent) && !app.installed}
           onCopy={onCopy}
+          onEnsureSshConfig={onEnsureSshConfig}
         />
       )}
       {showProvidersFooter ? (

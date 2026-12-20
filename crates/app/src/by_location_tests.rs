@@ -105,6 +105,7 @@ fn projects_and_browser_install_work_on_a_server_profile_with_guard_and_overlap_
         home: "/Users/me".into(),
         data_dir: "/Users/me/.anclav".into(),
         personal: Vec::new(),
+        extra_forbidden: Vec::new(),
     };
     let options = || crate::profiles::ProjectOptions {
         name: None,

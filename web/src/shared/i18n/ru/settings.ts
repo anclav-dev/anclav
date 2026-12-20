@@ -140,6 +140,14 @@ export const ruSettings: Record<string, string> = {
     'Вставьте в ~/Library/Application Support/Claude/claude_desktop_config.json и перезапустите Claude Desktop.',
   'Paste into Cursor or another local MCP client on this computer.':
     'Вставьте в Cursor или другой локальный MCP-клиент на этом компьютере.',
+  'Run in your terminal on this computer to add anclav to Claude Code ({path}).':
+    'Выполните в терминале на этом компьютере, чтобы добавить anclav в Claude Code ({path}).',
+  'Merge into {path} on this computer and restart OpenCode.':
+    'Добавьте в {path} на этом компьютере и перезапустите OpenCode.',
+  'Paste into {path} and restart Claude Desktop.':
+    'Вставьте в {path} и перезапустите Claude Desktop.',
+  'Paste into Cursor ({cursor}), Windsurf ({windsurf}), or another local MCP client on this computer.':
+    'Вставьте в Cursor ({cursor}), Windsurf ({windsurf}) или другой локальный MCP-клиент на этом компьютере.',
   'Copy config': 'Копировать конфиг',
   'MCP command copied': 'Команда MCP скопирована',
   'MCP config copied': 'Конфигурация MCP скопирована',
@@ -160,6 +168,7 @@ export const ruSettings: Record<string, string> = {
   'Update ready (v{version})': 'Обновление готово (v{version})',
   'Update failed': 'Ошибка обновления',
   'Running machines stay running.': 'Запущенные машины продолжат работать.',
+  'Local machines stop when anclav restarts.': 'Локальные машины остановятся при перезапуске anclav.',
   'A newer version of anclav is ready. Running machines stay running when you restart.':
     'Вышла новая версия anclav. Запущенные машины продолжат работать при перезапуске.',
   'Release notes': 'Что нового',
@@ -238,7 +247,7 @@ export const ruSettings: Record<string, string> = {
   'Load Temporary Add-on…\u0004firefox': 'Загрузить временное дополнение…',
   'Open\u0004file picker': 'Открыть',
   'Click «{button}».': 'Нажмите «{button}».',
-  'Press {go}, paste the path with {paste} and press Return, then click «{button}».': 'Нажмите {go}, вставьте путь ({paste}) и нажмите Return, затем «{button}».',
+  'Press {go}, paste the path with {paste} and press {enter}, then click «{button}».': 'Нажмите {go}, вставьте путь ({paste}) и нажмите {enter}, затем «{button}».',
   'Developer mode\u0004chrome': 'Режим разработчика',
   'Load unpacked\u0004chrome': 'Загрузить распакованное расширение',
   'Select\u0004file picker': 'Выбрать',
@@ -251,8 +260,8 @@ export const ruSettings: Record<string, string> = {
   '{browser} is open but cannot be sent to its extensions page.': '{browser} открыт, но страницу расширений в нём не открыть снаружи.',
   'Open {browser}: the address of its extensions page is copied.': 'Откройте {browser}: адрес его страницы расширений скопирован.',
   'Open {browser} and its extensions page.': 'Откройте {browser} и его страницу расширений.',
-  'Click the address bar, paste the address with {paste} and press Return.': 'Щёлкните в адресной строке, вставьте адрес ({paste}) и нажмите Return.',
-  'Click «{copy}», press {go}, paste the path with {paste} and press Return, then click «{button}».': 'Нажмите «{copy}», затем {go}, вставьте путь ({paste}) и нажмите Return, затем «{button}».',
+  'Click the address bar, paste the address with {paste} and press {enter}.': 'Щёлкните в адресной строке, вставьте адрес ({paste}) и нажмите {enter}.',
+  'Click «{copy}», press {go}, paste the path with {paste} and press {enter}, then click «{button}».': 'Нажмите «{copy}», затем {go}, вставьте путь ({paste}) и нажмите {enter}, затем «{button}».',
   'Copy address': 'Скопировать адрес',
   'Address copied': 'Адрес скопирован',
   'Copy path': 'Скопировать путь',
@@ -311,6 +320,7 @@ export const ruSettings: Record<string, string> = {
   'Bring to front': 'Поверх окон',
   'Both': 'Оба варианта',
   'Shows a system notification and a badge on the menu bar icon.': 'Показывает системное уведомление и значок на иконке в строке меню.',
+  'Shows a system notification and a badge on the system tray icon.': 'Показывает системное уведомление и значок в области уведомлений.',
   'Brings the anclav window to the front right away.': 'Сразу выводит окно anclav на передний план.',
   'Shows a system notification and brings the anclav window to the front.': 'Показывает системное уведомление и выводит окно anclav на передний план.',
 }

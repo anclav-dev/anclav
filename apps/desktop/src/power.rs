@@ -14,7 +14,8 @@ use std::sync::{Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
 use anclav_app::{ProfileStore, RuntimeStatus};
-use tauri::{AppHandle, Manager};
+use tauri::Manager;
+use crate::AppHandle;
 
 use crate::{Shared, app_log};
 

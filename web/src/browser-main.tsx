@@ -23,16 +23,20 @@ void loadUiSettings()
   .then(loadCatalog)
   .then(() => Promise.all([
     import('./features/browser'),
+    import('./features/settings'),
+    import('./shared/failure-toast'),
     import('./shared/ui/boundary'),
     import('./shared/ui/toast'),
     import('./shared/ui/tooltip'),
   ]))
-  .then(([{ BrowserWindow }, { Boundary }, { ToastProvider }, { TooltipProvider }]) => {
+  .then(([{ BrowserWindow }, { UnlockStoreHost }, { installBrowserToastActions }, { Boundary }, { ToastProvider }, { TooltipProvider }]) => {
+    installBrowserToastActions()
     createRoot(mount).render(
       <StrictMode>
         <Boundary>
           <ToastProvider>
             <TooltipProvider>
+              <UnlockStoreHost />
               <BrowserWindow />
             </TooltipProvider>
           </ToastProvider>

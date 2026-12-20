@@ -5,7 +5,7 @@
 //! cookies import|export|clear`: its data, with the browser closed (ADR 0013). `anclav browser fonts windows|macos`: the fonts
 //! of a Windows or macOS persona, taken from the person's own.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use anclav_app::{BrowserService, BrowserStatus, FontsService, MachineRuntime, RuntimeStatus};
@@ -37,6 +37,17 @@ pub struct BrowserArgs {
     /// Close it instead.
     #[arg(long, conflicts_with_all = ["url", "check"])]
     close: bool,
+}
+
+impl BrowserArgs {
+    /// Returns the view socket path when invoked as the hidden
+    /// `anclav browser clipboard-hold <socket>` background helper.
+    pub(crate) fn clipboard_hold_socket(&self) -> Option<&Path> {
+        match &self.cmd {
+            Some(BrowserCmd::Ctl(ctl::CtlCmd::ClipboardHold { socket })) => Some(socket.as_path()),
+            _ => None,
+        }
+    }
 }
 
 #[derive(clap::Subcommand, Debug)]
@@ -260,6 +271,51 @@ mod tests {
             cli.cmd,
             crate::Cmd::Browser(BrowserArgs { cmd: Some(BrowserCmd::Tabs { ref id }), .. }) if id == "work"
         ));
+    }
+
+    #[test]
+    fn browser_url_parses_before_and_after_profile_id() {
+        for argv in [
+            ["anclav", "browser", "--url", "https://example.com", "work"],
+            ["anclav", "browser", "work", "--url", "https://example.com"],
+        ] {
+            let cli = <crate::Cli as clap::Parser>::try_parse_from(argv).unwrap();
+            assert!(
+                matches!(
+                    cli.cmd,
+                    crate::Cmd::Browser(BrowserArgs {
+                        cmd: None,
+                        id: Some(ref id),
+                        url: Some(ref url),
+                        check: false,
+                        close: false,
+                    }) if id == "work" && url == "https://example.com"
+                ),
+                "unexpected parse for {argv:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn clipboard_hold_parses_and_stays_hidden_in_help() {
+        for argv in [
+            vec!["anclav", "browser", "clipboard-hold", "/tmp/run/view.sock"],
+            vec!["anclav", "browser", "clipboard-hold", "--", "/tmp/run/view.sock"],
+        ] {
+            let cli = <crate::Cli as clap::Parser>::try_parse_from(&argv).unwrap();
+            assert!(
+                matches!(
+                    cli.cmd,
+                    crate::Cmd::Browser(ref args)
+                        if args.clipboard_hold_socket() == Some(Path::new("/tmp/run/view.sock"))
+                ),
+                "unexpected parse for {argv:?}"
+            );
+        }
+        let root = <crate::Cli as clap::CommandFactory>::command();
+        let browser = root.find_subcommand("browser").unwrap();
+        let hold = browser.find_subcommand("clipboard-hold").unwrap();
+        assert!(hold.is_hide_set(), "clipboard-hold must be hidden from --help");
     }
 
     #[test]

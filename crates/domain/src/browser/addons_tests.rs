@@ -134,3 +134,42 @@ fn our_own_extensions_ids_are_refused_for_an_add_on() {
         assert!(matches!(parsed, Err(AddonError::BadId)), "{id}");
     }
 }
+
+#[test]
+fn browser_specific_settings_without_id_falls_back_to_applications_and_blocks_reserved_in_both() {
+    let sha = "a".repeat(64);
+    let empty_bss_reserved_app = br#"{
+        "name": "Reserved",
+        "version": "1.0",
+        "browser_specific_settings": {},
+        "applications": { "gecko": { "id": "tab-list@localhost" } }
+    }"#;
+    assert_eq!(
+        parse_manifest(empty_bss_reserved_app, None, &sha),
+        Err(AddonError::BadId)
+    );
+
+    let legit_bss_reserved_app = br#"{
+        "name": "Dual",
+        "version": "1.0",
+        "browser_specific_settings": { "gecko": { "id": "legit@example.com" } },
+        "applications": { "gecko": { "id": "tab-sleeper@localhost" } }
+    }"#;
+    assert_eq!(
+        parse_manifest(legit_bss_reserved_app, None, &sha),
+        Err(AddonError::BadId)
+    );
+
+    let empty_bss_good_app = br#"{
+        "name": "Good",
+        "version": "1.0",
+        "browser_specific_settings": {},
+        "applications": { "gecko": { "id": "good@example.com" } }
+    }"#;
+    assert_eq!(
+        manifest_gecko_id(empty_bss_good_app).as_deref(),
+        Some("good@example.com")
+    );
+    let parsed = parse_manifest(empty_bss_good_app, None, &sha).unwrap();
+    assert_eq!(parsed.id.as_str(), "good-example.com");
+}

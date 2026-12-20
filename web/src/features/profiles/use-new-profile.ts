@@ -196,12 +196,12 @@ export function useNewProfileForm(
       setFolder(''); setHardwareOpen(false); setModulesOpen(false); setCopyingProfile(false)
       setDirectHostOptIn(false); applyDraft(DEFAULT_DRAFT, 'ai-agent', null); setBrowserEnabled(true)
     } else {
-      // Clear plaintext proxy/SSH credentials & pending WG state immediately on close
-      // because the dialog stays mounted via `useLazyMount`.
-      setCopyingProfile(false)
+      // Clear plaintext proxy/SSH credentials & pending WG state immediately on close.
+      setCreatingMode(null); setCommitting(false); setCopyingProfile(false)
       setProxyLine(''); setProxyProtocol('auto'); setProxyError(''); setPickedWg(null); setSshForm(emptySshExitForm())
     }
   }
+  useEffect(() => { if (!open) creatingRef.current = false }, [open])
 
   const [prevImageState, setPrevImageState] = useState<NewProfileImageState | null>(src.imageState)
   const [prevServersLen, setPrevServersLen] = useState(src.servers.length)
@@ -288,7 +288,7 @@ async function runCreateProfile(opts: NewProfileActionsOpts, browserPending: boo
       personaEnabled: isDirect ? false : form.personaEnabled, agentsEnabled: form.agentsEnabled,
       vaultEnabled: form.vaultEnabled, cpuKey: isDirect ? null : form.cpuKey,
       shouldAbort: isStale,
-      onCommitStart: () => form.setCommitting(true),
+      onCommitStart: () => { if (!isStale()) form.setCommitting(true) },
     })
     if (isStale()) return
     refreshProfiles()
@@ -310,9 +310,9 @@ async function runCreateProfile(opts: NewProfileActionsOpts, browserPending: boo
       setError(msg)
     }
   } finally {
-    form.creatingRef.current = false
-    form.setCommitting(false)
-    form.setCreatingMode(null)
+    if (!isStale()) {
+      form.creatingRef.current = false; form.setCommitting(false); form.setCreatingMode(null)
+    }
   }
 }
 

@@ -1,8 +1,10 @@
-/* The desktop app window. In the app the root gets `data-desktop="mac"` or `"linux"`:
-   on macOS the window has no title bar and the page keeps a strip for the
-   window buttons (`styles/desktop.css`); on Linux the system frame stays. The
-   app itself sets `data-fullscreen` (apps/desktop/src/window.rs). In a
-   browser nothing is marked. */
+/* The desktop app window. In the app the root gets `data-desktop="mac"`,
+   `"linux"`, or `"windows"`: on macOS the window has an overlay title bar with
+   traffic-light clearance (`styles/desktop.css`), on Windows it uses a
+   frameless window with integrated caption controls (`app/WinWindowControls.tsx`,
+   `styles/desktop.css`), and on Linux the system frame stays. Fullscreen sets
+   `data-fullscreen` (`apps/desktop/src/window.rs` on macOS, `WinWindowControls`
+   on Windows). In a browser nothing is marked. */
 import { isTauri } from '@tauri-apps/api/core'
 
 import { api } from '~/shared/api'

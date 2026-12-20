@@ -346,4 +346,5 @@ export const ruNetwork: Record<string, string> = {
 
   // Proxy library pagination.
   'Proxy pages': 'Страницы прокси',
+  'Blocked host pages': 'Страницы заблокированных адресов',
 }

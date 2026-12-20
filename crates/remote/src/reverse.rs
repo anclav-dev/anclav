@@ -7,10 +7,11 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::PoisonError;
+use std::time::Duration;
 
 use anclav_domain::Server;
 
-use crate::command::{plain_remote, remote};
+use crate::command::{Call, plain_remote, remote};
 use crate::master::{MUX_CHECK_TIMEOUT, MUX_FORWARD_TIMEOUT, is_mux_error, run_bounded};
 use crate::{Result, SshRemote, run_dir};
 
@@ -76,6 +77,23 @@ impl SshRemote {
     /// Cancels and forgets the named reverse forward `(remote_run, name)` on `server`
     /// (best effort).
     pub fn unforward_reverse_named(&self, server: &Server, remote_run: &str, name: &str) {
+        self.teardown_reverse_named(server, remote_run, name, true);
+    }
+
+    /// Forgets a stale named reverse forward `(remote_run, name)` on `server`,
+    /// cancelling only this process's `-R` tunnel without removing remote
+    /// `<name>-*.sock` or `<name>.path` files that may belong to another live run.
+    pub fn forget_stale_reverse_named(&self, server: &Server, remote_run: &str, name: &str) {
+        self.teardown_reverse_named(server, remote_run, name, false);
+    }
+
+    fn teardown_reverse_named(
+        &self,
+        server: &Server,
+        remote_run: &str,
+        name: &str,
+        remove_remote_files: bool,
+    ) {
         if plain_remote(remote_run).is_err() || valid_reverse_name(name).is_err() {
             return;
         }
@@ -89,7 +107,30 @@ impl SshRemote {
             return;
         };
         let alive = self.check_master(server).0;
-        self.cancel_reverse_forward(server, &rev, alive);
+        if remove_remote_files {
+            self.cancel_reverse_forward(server, &rev, alive);
+        } else {
+            self.cancel_reverse_tunnel(server, &rev, alive);
+        }
+    }
+
+    /// Forgets stale reverse forwards whose local socket lives under `path`,
+    /// cancelling only their `-R` tunnels without deleting remote files.
+    pub fn forget_stale_reverse_under(&self, server: &Server, path: &Path) {
+        let gate = self.gate(&server.id);
+        let _guard = gate.lock().unwrap_or_else(PoisonError::into_inner);
+        let removed = self
+            .lock()
+            .get_mut(&server.id)
+            .map(|open| open.link.forget_reverse_under(path))
+            .unwrap_or_default();
+        if removed.is_empty() {
+            return;
+        }
+        let alive = self.check_master(server).0;
+        for rev in &removed {
+            self.cancel_reverse_tunnel(server, rev, alive);
+        }
     }
 
     /// Applies every pending reverse forward on `server` (caller holds `gate`).
@@ -103,7 +144,8 @@ impl SshRemote {
             if let Some(active) = &rev.active_remote {
                 let prev_local = rev.active_local.as_ref().unwrap_or(&rev.local);
                 let spec = format!("{active}:{}", prev_local.display());
-                let mut cmd = self.call(server, &["-O", "cancel", "-R", &spec]).command();
+                let call = self.call(server, &["-O", "cancel", "-R", &spec]);
+                let mut cmd = call.command();
                 let _ = run_bounded(&mut cmd, MUX_CHECK_TIMEOUT);
             }
             let next_gen = rev.sock_gen.saturating_add(1);
@@ -112,11 +154,13 @@ impl SshRemote {
             // Unlink stale sockets first so Ubuntu/Debian `StreamLocalBindUnlink no`
             // never rejects `-O forward -R` after host sleep or Wi-Fi drop.
             let clean = format!("rm -f '{}/{}-'*.sock", rev.remote_run, rev.name);
-            let mut clean_cmd = self.call(server, &[]).command();
+            let clean_call = self.call(server, &[]);
+            let mut clean_cmd = clean_call.command();
             clean_cmd.arg(remote(&clean));
             let _ = run_bounded(&mut clean_cmd, MUX_FORWARD_TIMEOUT);
             let spec = format!("{remote_sock}:{}", rev.local.display());
-            let mut fwd_cmd = self.call(server, &["-O", "forward", "-R", &spec]).command();
+            let fwd_call = self.call(server, &["-O", "forward", "-R", &spec]);
+            let mut fwd_cmd = fwd_call.command();
             let out = run_bounded(&mut fwd_cmd, MUX_FORWARD_TIMEOUT)
                 .map_err(|e| self.fail_mux(server, format!("reverse forward: {e}")))?;
             if !out.status.success() {
@@ -130,7 +174,8 @@ impl SshRemote {
             let publish = format!(
                 "sh -c 'umask 077; printf \"%s\\n\" \"{remote_sock}\" > \"{path_file}.tmp\" && mv -f \"{path_file}.tmp\" \"{path_file}\"'"
             );
-            let mut pub_cmd = self.call(server, &[]).command();
+            let pub_call = self.call(server, &[]);
+            let mut pub_cmd = pub_call.command();
             pub_cmd.arg(remote(&publish));
             let pub_out = run_bounded(&mut pub_cmd, MUX_FORWARD_TIMEOUT)
                 .map_err(|e| self.fail_mux(server, format!("publish {}.path: {e}", rev.name)))?;
@@ -155,97 +200,54 @@ impl SshRemote {
         Ok(())
     }
 
+    /// Builds the SSH commands for tearing down a reverse forward. When
+    /// `remove_remote_files` is false (stale run teardown), only `-O cancel -R`
+    /// scoped to the dead local socket is built so another process's live
+    /// remote sockets and `.path` file are never wiped.
+    fn reverse_teardown_calls(
+        &self,
+        server: &Server,
+        rev: &ReverseForward,
+        remove_remote_files: bool,
+    ) -> Vec<(Call, Duration)> {
+        let mut calls = Vec::new();
+        if let Some(active) = &rev.active_remote {
+            let prev_local = rev.active_local.as_ref().unwrap_or(&rev.local);
+            let spec = format!("{active}:{}", prev_local.display());
+            calls.push((self.call(server, &["-O", "cancel", "-R", &spec]), MUX_CHECK_TIMEOUT));
+        }
+        if remove_remote_files {
+            let clean = format!("rm -f '{0}/{1}-'*.sock '{0}/{1}.path'", rev.remote_run, rev.name);
+            let mut clean_call = self.call(server, &[]);
+            clean_call.args.push(remote(&clean));
+            calls.push((clean_call, MUX_FORWARD_TIMEOUT));
+        }
+        calls
+    }
+
+    /// Cancels only this process's `-R` tunnel without removing remote socket/path files.
+    pub(crate) fn cancel_reverse_tunnel(&self, server: &Server, rev: &ReverseForward, alive: bool) {
+        if !alive {
+            return;
+        }
+        for (call, limit) in self.reverse_teardown_calls(server, rev, false) {
+            let mut cmd = call.command();
+            let _ = run_bounded(&mut cmd, limit);
+        }
+    }
+
     /// Cancels a tracked reverse forward on `server` and removes its remote socket/path files.
     pub(crate) fn cancel_reverse_forward(&self, server: &Server, rev: &ReverseForward, alive: bool) {
         if !alive {
             return;
         }
-        if let Some(active) = &rev.active_remote {
-            let prev_local = rev.active_local.as_ref().unwrap_or(&rev.local);
-            let spec = format!("{active}:{}", prev_local.display());
-            let mut cmd = self.call(server, &["-O", "cancel", "-R", &spec]).command();
-            let _ = run_bounded(&mut cmd, MUX_CHECK_TIMEOUT);
+        for (call, limit) in self.reverse_teardown_calls(server, rev, true) {
+            let mut cmd = call.command();
+            let _ = run_bounded(&mut cmd, limit);
         }
-        let clean = format!("rm -f '{0}/{1}-'*.sock '{0}/{1}.path'", rev.remote_run, rev.name);
-        let mut clean_cmd = self.call(server, &[]).command();
-        clean_cmd.arg(remote(&clean));
-        let _ = run_bounded(&mut clean_cmd, MUX_FORWARD_TIMEOUT);
     }
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, reason = "tests fail by panicking")]
-mod tests {
-    use std::path::PathBuf;
-
-    use super::*;
-    use crate::reconnect::Link;
-
-    #[test]
-    fn valid_reverse_name_allows_plain_ascii_kebab_and_rejects_shell_chars() {
-        for ok in ["api-proxy", "host-build", "a", "x1-y2"] {
-            assert!(valid_reverse_name(ok).is_ok(), "{ok}");
-        }
-        for bad in ["", "-lead", "trail-", "A", "a_b", "a/b", "a b", "a;rm"] {
-            assert!(valid_reverse_name(bad).is_err(), "{bad}");
-        }
-    }
-
-    #[test]
-    fn link_tracks_api_proxy_and_host_build_simultaneously_per_remote_run() {
-        let mut link = Link::default();
-        link.opened();
-        let dir = PathBuf::from("/tmp/anclav/m-1234567890ab");
-        let vp = dir.join("vp-1-0.sock");
-        let hb = dir.join("hb-1-0.sock");
-
-        assert!(link.want_reverse(vp.clone(), "/r/p1".into()));
-        assert!(link.want_reverse_named(hb.clone(), "/r/p1".into(), HOST_BUILD_NAME.into()));
-        assert_eq!(link.pending_reverse().len(), 2);
-
-        link.set_reverse(
-            "/r/p1",
-            API_PROXY_NAME,
-            "/r/p1/api-proxy-1.sock".into(),
-            vp.clone(),
-            1,
-        );
-        link.set_reverse(
-            "/r/p1",
-            HOST_BUILD_NAME,
-            "/r/p1/host-build-1.sock".into(),
-            hb.clone(),
-            1,
-        );
-        assert!(link.pending_reverse().is_empty());
-
-        // Rotating host-build to a new local socket preserves active_local for `-O cancel -R`.
-        let hb2 = dir.join("hb-1-1.sock");
-        assert!(link.want_reverse_named(hb2.clone(), "/r/p1".into(), HOST_BUILD_NAME.into()));
-        let pending = link.pending_reverse();
-        assert_eq!(pending.len(), 1);
-        assert_eq!(pending[0].local, hb2);
-        assert_eq!(pending[0].active_local.as_ref(), Some(&hb));
-        link.set_reverse(
-            "/r/p1",
-            HOST_BUILD_NAME,
-            "/r/p1/host-build-2.sock".into(),
-            hb2.clone(),
-            2,
-        );
-
-        // Forgetting only host-build keeps api-proxy intact.
-        let removed = link.forget_reverse_named("/r/p1", HOST_BUILD_NAME).unwrap();
-        assert_eq!(removed.name, HOST_BUILD_NAME);
-        assert_eq!(removed.local, hb2);
-        assert_eq!(removed.active_local.as_ref(), Some(&hb2));
-        assert_eq!(link.reverse_forwards.len(), 1);
-        assert_eq!(link.reverse_forwards[0].name, API_PROXY_NAME);
-
-        // Re-adding host-build and forgetting the whole dir clears both.
-        assert!(link.want_reverse_named(hb, "/r/p1".into(), HOST_BUILD_NAME.into()));
-        let both = link.forget_reverse_under(&dir);
-        assert_eq!(both.len(), 2);
-        assert!(link.reverse_forwards.is_empty());
-    }
-}
+#[path = "reverse_tests.rs"]
+mod tests;

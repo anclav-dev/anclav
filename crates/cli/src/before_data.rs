@@ -6,14 +6,27 @@ use std::process::ExitCode;
 
 use anyhow::Result;
 
-use crate::{Cmd, native_host, native_host_install, proxy_cmd, server_link_cmd, uninstall};
+use crate::{
+    Cmd, browser_clipboard_hold, native_host, native_host_install, proxy_cmd, server_link_cmd, uninstall,
+};
 
 /// The commands that run before (or without) the data directory: `Some` with
 /// their exit code, `None` for every other.
 pub(crate) fn run(cmd: &Cmd) -> Result<Option<ExitCode>> {
+    // Background RFB Extended Clipboard owner for `anclav browser clipboard-set`:
+    // needs only `<run_dir>/view.sock` and stdin, never Vault/Keychain.
+    if let Cmd::Browser(args) = cmd
+        && let Some(socket) = args.clipboard_hold_socket()
+    {
+        if let Err(err) = browser_clipboard_hold::run_holder(socket) {
+            eprintln!("{err:#}");
+            return Ok(Some(ExitCode::FAILURE));
+        }
+        return Ok(Some(ExitCode::SUCCESS));
+    }
     // ssh's ProxyCommand: a pipe to the socket, nothing of the data directory on the fast path.
     if let Cmd::Proxy { socket, profile } = cmd {
-        if let Err(err) = proxy_cmd::run(socket, profile.as_deref()) {
+        if let Err(err) = proxy_cmd::run(socket.as_deref(), profile.as_deref()) {
             eprintln!("{err}");
             return Ok(Some(ExitCode::FAILURE));
         }

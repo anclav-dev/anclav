@@ -16,7 +16,8 @@ use anclav_release::post_telemetry_json;
 #[cfg(test)]
 use anclav_store_fs::Language;
 use anclav_store_fs::{Settings, TelemetrySettings};
-use tauri::{AppHandle, Manager};
+use tauri::Manager;
+use crate::AppHandle;
 
 #[path = "telemetry_collect.rs"]
 mod collect;
@@ -24,7 +25,7 @@ mod collect;
 mod model;
 
 pub(crate) use self::collect::classify_boot_error;
-use self::collect::detect_install_channel;
+use self::collect::{detect_install_channel, telemetry_os};
 #[cfg(test)]
 use self::collect::detect_install_channel_with;
 use self::model::{
@@ -198,7 +199,7 @@ pub fn build_error_report(
         schema_version: 1,
         event: "error_report",
         app_version: env!("CARGO_PKG_VERSION"),
-        os: std::env::consts::OS,
+        os: telemetry_os(),
         arch: std::env::consts::ARCH,
         error_code: code.map(|c| redact_bounded(&c, 128)).filter(|c| !c.is_empty()),
         message: redact_bounded(&message, 1024),

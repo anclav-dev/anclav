@@ -29,6 +29,7 @@ export class Boundary extends Component<Props, State> {
     if (!this.state.error) return this.props.children
     return (
       <div className="flex min-h-dvh w-full bg-background px-4 py-12">
+        <div data-tauri-drag-region aria-hidden className="fixed inset-x-0 top-0 h-(--workspace-topbar-height)" />
         <div className="mx-auto flex w-full max-w-xl flex-col gap-3" role="alert">
           <h2 className="text-base font-medium text-foreground">{t('The screen crashed')}</h2>
           <p className="text-sm text-muted-foreground">

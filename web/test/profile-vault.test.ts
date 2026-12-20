@@ -327,12 +327,12 @@ describe('Profile Vault 4th official module', () => {
     await userClick(screen.getByRole('button', { name: 'Change storage…' }))
     assert.equal(openedSecrets, true)
 
-    // Vault entries paginated at 6 per page (Entry 01..06 visible, Entry 07 on page 2).
+    // Vault entries paginated at 5 per page (Entry 01..05 visible, Entry 06 on page 2).
     await waitFor(() => assert.ok(screen.getByText('Entry 01')))
-    assert.equal(screen.queryByText('Entry 07'), null)
+    assert.equal(screen.queryByText('Entry 06'), null)
     const vaultNav = screen.getByRole('navigation', { name: 'Vault entries pages' })
     await userClick(within(vaultNav).getByRole('button', { name: 'Page 2' }))
-    await waitFor(() => assert.ok(screen.getByText('Entry 07')))
+    await waitFor(() => assert.ok(screen.getByText('Entry 06')))
     assert.equal(screen.queryByText('Entry 01'), null)
 
     // Browser logins paginated at 5 per page (site-1..site-5 visible, site-6 on page 2).

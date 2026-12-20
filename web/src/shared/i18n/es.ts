@@ -26,6 +26,7 @@ import { esTransfer } from './es/transfer'
 import { esVault } from './es/vault'
 import { esBrowserBlock } from './es/browser-block'
 import { esHints } from './es/hints'
+import { esWinEngine } from './es/win-engine'
 
 export const es: Record<string, string> = {
   ...esProjects,
@@ -75,6 +76,9 @@ export const es: Record<string, string> = {
   'Loading profiles…': 'Cargando perfiles…',
   "Couldn't load profiles": 'No se pudieron cargar los perfiles',
   'No profiles yet': 'Aún no hay perfiles',
+  'Create your first profile': 'Crea tu primer perfil',
+  'Each profile runs in its own isolated machine with dedicated browser, files, and secrets.': 'Cada perfil se ejecuta en su propia máquina aislada con navegador, archivos y secretos dedicados.',
+  'Isolated VM · Browser · Vault': 'VM aislada · Navegador · Bóveda',
   '{n} profile|{n} profiles': '{n} perfil|{n} perfiles',
   'Name': 'Nombre',
   'Draw again': 'Generar otro',
@@ -388,4 +392,5 @@ export const es: Record<string, string> = {
   'Checks': 'Comprobaciones',
   'Copied password · clears in 30s': 'Contraseña copiada · se borrará en 30 s',
   '{n} files left': 'Quedan {n} archivos',
+  ...esWinEngine,
 }

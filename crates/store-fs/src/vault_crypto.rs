@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::io;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError, RwLock};
 
 use anclav_app::AdapterError;
 use anclav_domain::{ProfileSecrets, ProxySecrets, ServerId, ServerSecrets, VaultId};
@@ -191,6 +191,56 @@ pub(crate) fn decode_master_key(bytes: &[u8]) -> Result<MasterKey, AdapterError>
 /// active so macOS Keychain is never touched during vault initialization.
 #[derive(Debug, Default)]
 pub(crate) struct NoopLegacySource;
+
+/// RAM-only [`MasterKeyProvider`] for host-unsealed master keys (e.g. Windows
+/// DPAPI sent over the WSL2 bridge), zeroized on drop and never written to disk.
+pub(crate) struct RamMasterKey {
+    keys: RwLock<BTreeMap<String, MasterKey>>,
+    default_key: RwLock<Option<MasterKey>>,
+}
+
+impl RamMasterKey {
+    pub(crate) fn new(raw: [u8; MASTER_KEY_LEN]) -> Self {
+        Self {
+            keys: RwLock::new(BTreeMap::new()),
+            default_key: RwLock::new(Some(Zeroizing::new(raw))),
+        }
+    }
+}
+
+impl fmt::Debug for RamMasterKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let accounts = self.keys.read().unwrap_or_else(PoisonError::into_inner).len();
+        let default_set = self.default_key.read().unwrap_or_else(PoisonError::into_inner).is_some();
+        f.debug_struct("RamMasterKey")
+            .field("accounts", &accounts)
+            .field("default_set", &default_set)
+            .finish()
+    }
+}
+
+impl MasterKeyProvider for RamMasterKey {
+    fn load(&self, account: &str) -> Result<Option<MasterKey>, AdapterError> {
+        if let Some(key) = self.keys.read().unwrap_or_else(PoisonError::into_inner).get(account) {
+            return Ok(Some(key.clone()));
+        }
+        Ok(self.default_key.read().unwrap_or_else(PoisonError::into_inner).clone())
+    }
+
+    fn store(&self, account: &str, key: &MasterKey) -> Result<(), AdapterError> {
+        self.keys.write().unwrap_or_else(PoisonError::into_inner).insert(account.to_owned(), key.clone());
+        *self.default_key.write().unwrap_or_else(PoisonError::into_inner) = Some(key.clone());
+        Ok(())
+    }
+
+    fn delete(&self, account: &str) -> Result<(), AdapterError> {
+        self.keys.write().unwrap_or_else(PoisonError::into_inner).remove(account);
+        if account.is_empty() {
+            *self.default_key.write().unwrap_or_else(PoisonError::into_inner) = None;
+        }
+        Ok(())
+    }
+}
 
 impl LegacySource for NoopLegacySource {
     fn accounts(&self, _service: &'static str) -> Result<Vec<String>, AdapterError> {

@@ -239,8 +239,11 @@ impl<S: ProfileStore, H: HostInfo, V: SecretVault> ProfileService<'_, S, H, V> {
         {
             self.vault.get(key).step("read the profile's secrets")?;
         }
-        if profile.location.is_local() && profile.encrypted {
+        if profile.location.is_local() && (profile.encrypted || crypt.is_mounted(id)) {
             crypt.detach(id)?;
+        }
+        if profile.location.is_local() && !profile.encrypted && crypt.has_container(id) {
+            crypt.remove_container(id)?;
         }
         runtime.remove(id).step("remove the machine's run files")?;
         disks.delete(id).step("delete disk")?;
@@ -257,3 +260,7 @@ impl<S: ProfileStore, H: HostInfo, V: SecretVault> ProfileService<'_, S, H, V> {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "profiles_crypt_tests.rs"]
+mod tests;

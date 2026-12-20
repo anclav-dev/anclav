@@ -4,11 +4,25 @@ import { CoreError } from './core-errors'
 import { t } from './i18n'
 import { requestSpotlight } from './lib/spotlight'
 
+type ServerSettingsHandler = (serverNameOrId?: string | null) => void
+
 let pendingServerFocus: string | null = null
+let externalHandler: ServerSettingsHandler | null = null
+
+/** Overrides `openServerSettings` for secondary windows (such as `TrayWindow`)
+ *  that must route Settings navigation to the main window. */
+export function setServerSettingsHandler(handler: ServerSettingsHandler | null): () => void {
+  externalHandler = handler
+  return () => { if (externalHandler === handler) externalHandler = null }
+}
 
 /** Opens Settings → Integrations → Remote servers and spotlights the servers section,
  *  optionally pre-selecting a server row by id or name. */
 export function openServerSettings(serverNameOrId?: string | null): void {
+  if (externalHandler) {
+    externalHandler(serverNameOrId)
+    return
+  }
   const target = serverNameOrId?.trim() || null
   pendingServerFocus = target
   requestSpotlight('settings:servers')

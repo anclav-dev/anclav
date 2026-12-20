@@ -5,9 +5,8 @@
 //! full-screen app without pulling the main window forward. Elsewhere it is a
 //! plain undecorated window shown and hidden the same way.
 
-use tauri::{
-    AppHandle, LogicalPosition, Monitor, PhysicalPosition, Rect, WebviewWindow, WebviewWindowBuilder, Wry,
-};
+use tauri::{LogicalPosition, Monitor, PhysicalPosition, Rect};
+use crate::{AppHandle, WebviewWindow, WebviewWindowBuilder};
 
 /// Between the menu bar and the window, and the window and the screen's edge.
 const GAP: f64 = 6.0;
@@ -128,8 +127,8 @@ pub fn corner_for_icon(
 
 #[cfg(target_os = "macos")]
 pub fn popover(
-    builder: WebviewWindowBuilder<'_, Wry, AppHandle>,
-) -> WebviewWindowBuilder<'_, Wry, AppHandle> {
+    builder: WebviewWindowBuilder<'_, AppHandle>,
+) -> WebviewWindowBuilder<'_, AppHandle> {
     builder
         .title_bar_style(tauri::TitleBarStyle::Overlay)
         .hidden_title(true)
@@ -137,8 +136,8 @@ pub fn popover(
 
 #[cfg(not(target_os = "macos"))]
 pub fn popover(
-    builder: WebviewWindowBuilder<'_, Wry, AppHandle>,
-) -> WebviewWindowBuilder<'_, Wry, AppHandle> {
+    builder: WebviewWindowBuilder<'_, AppHandle>,
+) -> WebviewWindowBuilder<'_, AppHandle> {
     builder.decorations(false)
 }
 

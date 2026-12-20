@@ -100,6 +100,7 @@ mod vault_crypto;
 mod vault_key_backend;
 mod vault_migrate;
 mod vault_recovery;
+mod wsl_key_client;
 
 pub use backup::exclude_data as exclude_from_backups;
 pub use browser_override::{
@@ -168,6 +169,10 @@ pub use vault::{FileVault, KEYCHAIN_SERVICE, KeychainInteractionNotAllowed, disa
 pub use vault_choice::{SecretsBusy, Vault};
 pub use vault_key_backend::resolve_master_key_backend;
 pub use vault_recovery::{RecoveryKeyError, decode_recovery_key, encode_recovery_key_bytes};
+pub use wsl_key_client::{
+    VAULT_KEY_SOCKET_NAME, WSL_LOCKED_ERROR, current_uid, harden_key_holder_process,
+    vault_key_socket_path, wsl_engine_detected,
+};
 
 /// Human-readable label of the local OS-backed secret store (`vault.enc`).
 #[must_use]

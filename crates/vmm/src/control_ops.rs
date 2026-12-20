@@ -1,11 +1,13 @@
 //! Individual control-socket handlers for models, browser, network exit, and ports.
 
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use anclav_domain::ModelsAsk;
+use anclav_domain::{Endpoint, ModelsAsk};
 use anclav_guest_protocol::BrowserCommand;
 use anclav_vmm_protocol::{ControlRequest, ControlResponse, LOCATE_WAIT, MODELS_WAIT, TOR_CIRCUIT_WAIT};
 
+use crate::guest::AgentLink;
 use crate::network::local_routes;
 
 use super::{Machine, err, status_resp, unanswered};
@@ -13,22 +15,107 @@ use super::{Machine, err, status_resp, unanswered};
 /// Longest wait for a live exit-pin update on the running network loop.
 const PIN_UPDATE_WAIT: Duration = Duration::from_secs(5);
 
+#[derive(Debug, Default)]
+struct RouteState {
+    temp: Vec<Endpoint>,
+    #[cfg(test)]
+    active: Vec<anclav_net::LocalRoute>,
+}
+
+/// Coordinates `anclav_net::LocalRoutes` updates between live `Endpoints`
+/// changes and overlapping temporary local-server probes (`Models`).
+#[derive(Debug, Clone, Default)]
+pub struct RouteTable {
+    routes: anclav_net::LocalRoutes,
+    state: Arc<Mutex<RouteState>>,
+}
+
+/// RAII guard keeping a temporary local endpoint route open for the duration of
+/// a `Models` probe and recomputing active routes on drop.
+#[derive(Debug)]
+pub(super) struct TempRouteGuard<'a> {
+    table: &'a RouteTable,
+    link: &'a AgentLink,
+    endpoint: Endpoint,
+}
+
+impl Drop for TempRouteGuard<'_> {
+    fn drop(&mut self) {
+        let mut state = self.table.state.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(pos) = state.temp.iter().position(|e| e == &self.endpoint) {
+            state.temp.swap_remove(pos);
+        }
+        let base = self.link.endpoints();
+        self.table.apply(&base, &mut state);
+    }
+}
+
+impl RouteTable {
+    pub fn new(routes: anclav_net::LocalRoutes) -> Self {
+        Self {
+            routes,
+            state: Arc::new(Mutex::new(RouteState::default())),
+        }
+    }
+
+    fn apply(&self, base: &[Endpoint], state: &mut RouteState) {
+        let mut combined = local_routes(base);
+        for route in local_routes(&state.temp) {
+            if !combined.contains(&route) {
+                combined.push(route);
+            }
+        }
+        #[cfg(test)]
+        {
+            state.active = combined.clone();
+        }
+        self.routes.set(combined);
+    }
+
+    /// Updates permanent endpoints and recomputes local routes while preserving
+    /// any active temporary `Models` probe routes.
+    pub(super) fn set_endpoints(&self, link: &AgentLink, endpoints: Vec<Endpoint>) {
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        self.apply(&endpoints, &mut state);
+        // Kept for the agent's next connection as the keys are.
+        link.set_endpoints(endpoints);
+    }
+
+    /// Temporarily opens a local route for `endpoint` until the returned guard drops.
+    pub(super) fn hold_temp<'a>(
+        &'a self,
+        link: &'a AgentLink,
+        endpoint: Endpoint,
+    ) -> Option<TempRouteGuard<'a>> {
+        endpoint.local_route()?;
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        state.temp.push(endpoint.clone());
+        let base = link.endpoints();
+        self.apply(&base, &mut state);
+        drop(state);
+        Some(TempRouteGuard {
+            table: self,
+            link,
+            endpoint,
+        })
+    }
+
+    #[cfg(test)]
+    fn active_routes(&self) -> Vec<anclav_net::LocalRoute> {
+        self.state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .active
+            .clone()
+    }
+}
+
 /// An endpoint's model list, fetched by the guest. A server of this computer or its
 /// network that is not among the endpoints yet (the dialog adding it asks first)
 /// gets its route for this fetch only.
 pub(super) fn models(machine: &Machine, ask: ModelsAsk) -> ControlResponse {
-    let link = &machine.link;
-    let opened = ask.endpoint.local_route().is_some() && !link.endpoints().contains(&ask.endpoint);
-    if opened {
-        let mut with = vec![ask.endpoint.clone()];
-        with.extend(link.endpoints());
-        machine.routes.set(local_routes(&with));
-    }
-    let answer = link.ask_models(ask, MODELS_WAIT);
-    if opened {
-        machine.routes.set(local_routes(&link.endpoints()));
-    }
-    match answer {
+    let _temp_route = machine.routes.hold_temp(&machine.link, ask.endpoint.clone());
+    match machine.link.ask_models(ask, MODELS_WAIT) {
         Ok(models) => ControlResponse::Models { models },
         Err(e) => unanswered(e),
     }
@@ -106,5 +193,79 @@ pub(super) fn new_tor_circuit(machine: &Machine) -> ControlResponse {
         Some(true) => ControlResponse::Ok,
         Some(false) => err("this machine is not using a Tor exit"),
         None => err("the network did not answer"),
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "tests fail by panicking")]
+mod tests {
+    use anclav_domain::{EndpointKind, EndpointName, EndpointUrl};
+
+    use super::*;
+
+    fn local_ep(name: &str, port: u16) -> Endpoint {
+        Endpoint::new(
+            EndpointName::try_from(name.to_owned()).unwrap(),
+            EndpointKind::Local,
+            EndpointUrl::try_from(format!("http://127.0.0.1:{port}/v1")).unwrap(),
+            vec![],
+        )
+        .unwrap()
+    }
+
+    fn internet_ep(name: &str) -> Endpoint {
+        Endpoint::new(
+            EndpointName::try_from(name.to_owned()).unwrap(),
+            EndpointKind::OpenAi,
+            EndpointUrl::try_from("https://api.example.com/v1".to_owned()).unwrap(),
+            vec![],
+        )
+        .unwrap()
+    }
+
+    fn ports(table: &RouteTable) -> Vec<u16> {
+        let mut p: Vec<u16> = table.active_routes().into_iter().map(|r| r.port).collect();
+        p.sort_unstable();
+        p
+    }
+
+    #[test]
+    fn overlapping_temp_probes_and_endpoints_update_preserve_active_routes() {
+        let perm_a = local_ep("perm-a", 8081);
+        let perm_b = local_ep("perm-b", 8082);
+        let probe_1 = local_ep("local-one", 11434);
+        let probe_2 = local_ep("local-two", 1234);
+
+        let link = AgentLink::new(vec![], vec![perm_a], vec![]);
+        let table = RouteTable::default();
+
+        // Internet endpoint needs no temporary local route.
+        assert!(table.hold_temp(&link, internet_ep("cloud")).is_none());
+
+        // Start two overlapping probes on distinct local ports, plus a second probe on probe_1.
+        let first_probe = table.hold_temp(&link, probe_1.clone()).unwrap();
+        assert_eq!(ports(&table), vec![8081, 11434]);
+
+        let other_probe = table.hold_temp(&link, probe_2).unwrap();
+        assert_eq!(ports(&table), vec![1234, 8081, 11434]);
+
+        let repeat_probe = table.hold_temp(&link, probe_1).unwrap();
+        assert_eq!(ports(&table), vec![1234, 8081, 11434]);
+
+        // Concurrent ControlRequest::Endpoints replaces perm_a with perm_b while probes are active.
+        table.set_endpoints(&link, vec![perm_b]);
+        assert_eq!(ports(&table), vec![1234, 8082, 11434]);
+
+        // Dropping one of the two probe_1 guards keeps port 11434 open for repeat_probe.
+        drop(first_probe);
+        assert_eq!(ports(&table), vec![1234, 8082, 11434]);
+
+        // Dropping other_probe closes port 1234 while keeping perm_b and repeat_probe.
+        drop(other_probe);
+        assert_eq!(ports(&table), vec![8082, 11434]);
+
+        // Dropping the last probe_1 guard restores only permanent endpoints.
+        drop(repeat_probe);
+        assert_eq!(ports(&table), vec![8082]);
     }
 }

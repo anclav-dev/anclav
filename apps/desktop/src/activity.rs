@@ -9,7 +9,7 @@ use anclav_domain::{EventKind, ExitAddress, Harness, MachineEvent};
 use anclav_runtime_krun::HostMarkers;
 use anclav_ssh::SshShell;
 use serde::Serialize;
-use tauri::AppHandle;
+use crate::AppHandle;
 
 use crate::error::CommandResult;
 use crate::off_main;

@@ -14,7 +14,7 @@
 //! unless `--shared-folder` says to remove Anclav's own around them.
 
 use std::io::{BufRead, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anclav_app::{
     LocalCrypt, MoveItem, MoveKey, ProxyVault, RuntimeStatus, SecretStore, SecretVault, ServerVault,
@@ -63,29 +63,48 @@ struct Found {
 }
 
 pub fn run(args: &UninstallArgs) -> Result<()> {
-    let found = find()?;
+    let layout = Layout::from_env();
+    let user_home = Layout::user_home()?;
+    run_in(layout, &user_home, args, confirmed, Ctx::new_readonly)
+}
+
+fn is_shared_folder_refused(layout: &Layout, footprint: &Footprint, shared_folder: bool) -> bool {
+    !layout.is_platform_default() && !footprint.not_ours.is_empty() && !shared_folder
+}
+
+fn run_in(
+    layout: Layout,
+    user_home: &Path,
+    args: &UninstallArgs,
+    confirm: impl FnOnce() -> Result<bool>,
+    open_ctx: impl FnOnce(Layout) -> Result<Ctx>,
+) -> Result<()> {
+    let found = find_in(layout, user_home, args.shared_folder, open_ctx)?;
     if !show(&found, args.with_store_items) {
         println!("nothing of anclav's is on this computer");
         return Ok(());
     }
-    if !found.layout.is_platform_default() && !found.footprint.not_ours.is_empty() && !args.shared_folder {
+    if is_shared_folder_refused(&found.layout, &found.footprint, args.shared_folder) {
         bail!(
             "{} also holds things that are not anclav's (listed above as kept): nothing removed; \
              `--shared-folder` removes anclav's own entries and leaves those",
             found.layout.home().display()
         );
     }
-    if !args.yes && !confirmed()? {
+    if !args.yes && !confirm()? {
         println!("nothing removed");
         return Ok(());
     }
     remove(&found, args.with_store_items)
 }
 
-fn find() -> Result<Found> {
-    let layout = Layout::from_env();
+fn find_in(
+    layout: Layout,
+    user_home: &Path,
+    shared_folder: bool,
+    open_ctx: impl FnOnce(Layout) -> Result<Ctx>,
+) -> Result<Found> {
     let footprint = Footprint::of(&layout)?;
-    let user_home = Layout::user_home()?;
     let include = IncludeLine::new(
         user_home.join(".ssh/config"),
         &HostEntries {
@@ -98,7 +117,7 @@ fn find() -> Result<Found> {
         .map_err(anyhow::Error::from_boxed)?
         .then_some(include);
     let native_manifests =
-        native_host_install::owned_manifests(&user_home, layout.home(), layout.is_platform_default());
+        native_host_install::owned_manifests(user_home, layout.home(), layout.is_platform_default());
     let mut found = Found {
         layout,
         footprint,
@@ -111,11 +130,14 @@ fn find() -> Result<Found> {
         native_manifests,
         shared_from: None,
     };
-    // Nothing of a data directory is made just to look at it.
-    if found.footprint.data.is_empty() {
+    // Nothing of a data directory is made just to look at it, and a shared
+    // folder refused without `--shared-folder` never opens a context at all.
+    if found.footprint.data.is_empty()
+        || is_shared_folder_refused(&found.layout, &found.footprint, shared_folder)
+    {
         return Ok(found);
     }
-    let ctx = Ctx::new()?;
+    let ctx = open_ctx(found.layout.clone())?;
     let profiles = ctx.profile_service().list().unwrap_or_default();
     for p in &profiles {
         if !p.location.is_local() {
@@ -294,17 +316,27 @@ fn remove(f: &Found, with_store_items: bool) -> Result<()> {
             );
         }
     }
+    // Refresh Anclav-owned entries after stopping machines / detaching encrypted
+    // containers so any lock or run files touched during teardown are also removed.
+    let data_entries = if f.footprint.data.is_empty() {
+        Vec::new()
+    } else {
+        match Footprint::of(&f.layout) {
+            Ok(fresh) => fresh.data,
+            Err(_) => f.footprint.data.clone(),
+        }
+    };
     for p in f
         .footprint
         .app
         .iter()
         .chain(&f.native_manifests)
-        .chain(&f.footprint.data)
+        .chain(&data_entries)
     {
         done(p.display().to_string(), remove_entry(p).map_err(Into::into));
     }
     let home = f.layout.home();
-    if !f.footprint.data.is_empty() && remove_if_empty(home)? {
+    if (!f.footprint.data.is_empty() || !data_entries.is_empty()) && remove_if_empty(home)? {
         println!("removed {}", home.display());
     }
     println!("The app itself stays: drag anclav.app to the Trash.");
@@ -313,3 +345,7 @@ fn remove(f: &Found, with_store_items: bool) -> Result<()> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "uninstall_tests.rs"]
+mod tests;

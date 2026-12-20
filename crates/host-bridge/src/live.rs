@@ -17,6 +17,27 @@ use crate::{BridgeObserver, NoopObserver};
 /// Live project allowlist shared between the bridge and its controller.
 pub type ProjectAllowlist = Arc<RwLock<BTreeMap<String, PathBuf>>>;
 
+/// Maximum project names listed in an unknown-project refusal.
+const MAX_LISTED_PROJECTS: usize = 16;
+
+/// Neutral, actionable refusal when a requested project is not in the live allowlist.
+pub(crate) fn unknown_project_reason(allowlist: &ProjectAllowlist) -> String {
+    let guard = allowlist.read().unwrap_or_else(PoisonError::into_inner);
+    if guard.is_empty() {
+        return "unknown project: no synced project folders are connected; ask the user to attach a project folder in Projects first".to_owned();
+    }
+    let total = guard.len();
+    let mut names: Vec<String> = guard
+        .keys()
+        .take(MAX_LISTED_PROJECTS)
+        .map(|k| k.chars().filter(|c| !c.is_control()).collect())
+        .collect();
+    if total > MAX_LISTED_PROJECTS {
+        names.push("...".to_owned());
+    }
+    format!("unknown project: available synced projects: {}", names.join(", "))
+}
+
 /// Replaces `allowlist` from an updated list of [`ProjectSpec`]s.
 ///
 /// Detached projects are removed immediately; newly attached projects take effect
@@ -34,7 +55,9 @@ pub(crate) struct LiveTools {
     pub(crate) enabled_tools: Vec<EnabledToolSpec>,
     pub(crate) read_roots: Vec<PathBuf>,
     pub(crate) tools_gen: u64,
-    pub(crate) session_grants: HashSet<String>,
+    /// Tool ids granted for this session mapped to the on-disk [`Grant`] observed when granted
+    /// (`None` when `permissions.json` was absent).
+    pub(crate) session_grants: HashMap<String, Option<Grant>>,
     pub(crate) denied_enables: HashSet<String>,
     pub(crate) approved_baselines: HashMap<String, TrustBaseline>,
     pub(crate) pending_asks: HashMap<String, PendingAsk>,
@@ -82,7 +105,7 @@ impl Live {
                 enabled_tools: spec.enabled_tools.clone(),
                 read_roots: spec.read_roots.clone(),
                 tools_gen: 0,
-                session_grants: HashSet::new(),
+                session_grants: HashMap::new(),
                 denied_enables: HashSet::new(),
                 approved_baselines: HashMap::new(),
                 pending_asks: HashMap::new(),
@@ -176,7 +199,7 @@ impl Live {
         let (generation, names, dropped_asks) = {
             let mut guard = self.lock_tools();
             let kept_ids: HashSet<&str> = enabled_tools.iter().map(|t| t.id.as_str()).collect();
-            guard.session_grants.retain(|id| kept_ids.contains(id.as_str()));
+            guard.session_grants.retain(|id, _| kept_ids.contains(id.as_str()));
             let before_asks = guard.pending_asks.len();
             guard.pending_asks.retain(|_, pending| {
                 pending.ask.kind != ToolAskKind::Run || kept_ids.contains(pending.ask.tool_id.as_str())
@@ -198,12 +221,44 @@ impl Live {
         (generation, names)
     }
 
-    pub(crate) fn is_in_session(&self, tool_id: &str) -> bool {
-        self.lock_tools().session_grants.contains(tool_id)
+    /// Returns whether `tool_id` holds an active in-memory session grant.
+    ///
+    /// When the grant was initialized without an on-disk baseline (e.g. via [`Self::set_grant`]
+    /// for `Grant::Session`, where Desktop persists `Grant::Ask`), latches the first observed
+    /// on-disk grant so any subsequent external downgrade or file deletion revokes the session.
+    pub(crate) fn session_active(&self, tool_id: &str, current_disk_grant: Option<Grant>) -> bool {
+        let mut guard = self.lock_tools();
+        let Some(slot) = guard.session_grants.get_mut(tool_id) else {
+            return false;
+        };
+        let downgraded = match (*slot, current_disk_grant) {
+            (Some(prev), Some(cur)) => cur < prev,
+            (Some(_), None) => true,
+            (None, Some(cur)) => {
+                *slot = Some(cur);
+                false
+            }
+            (None, None) => false,
+        };
+        if downgraded {
+            guard.session_grants.remove(tool_id);
+            return false;
+        }
+        true
     }
 
-    pub(crate) fn grant_session(&self, tool_id: &str) {
-        self.lock_tools().session_grants.insert(tool_id.to_owned());
+    pub(crate) fn grant_session(&self, tool_id: &str, disk_grant: Option<Grant>) {
+        self.lock_tools()
+            .session_grants
+            .insert(tool_id.to_owned(), disk_grant);
+    }
+
+    pub(crate) fn clear_session_grant(&self, tool_id: &str) {
+        self.lock_tools().session_grants.remove(tool_id);
+    }
+
+    pub(crate) fn clear_all_session_grants(&self) {
+        self.lock_tools().session_grants.clear();
     }
 
     /// Updates in-memory session grants when the person changes a tool's grant in settings.
@@ -211,7 +266,7 @@ impl Live {
         let mut guard = self.lock_tools();
         match grant {
             Grant::Session => {
-                guard.session_grants.insert(tool_id.to_owned());
+                guard.session_grants.insert(tool_id.to_owned(), None);
             }
             Grant::Ask | Grant::Always => {
                 guard.session_grants.remove(tool_id);

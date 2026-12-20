@@ -6,8 +6,8 @@
    Zone 3  — Unified hairline expandable group (Hardware + Customize modules),
              collapsed by default with crisp 1-line summaries
    Footer  — Cancel, Create, Create & Start. */
-import { useState } from 'react'
-import { HardDriveDownloadIcon } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { HardDriveDownloadIcon, LaptopIcon, ServerIcon } from 'lucide-react'
 
 import { hashOfSection } from '~/features/settings'
 import type { ServerMode, ServerView } from '~/shared/api'
@@ -22,8 +22,11 @@ import { Button } from '~/shared/ui/button'
 import {
   Dialog, DialogClose, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle,
 } from '~/shared/ui/dialog'
+import { OptionSelect, type SelectOption } from '~/shared/ui/option-select'
+import { SettingsField } from '~/shared/ui/settings/settings-layout'
 import { Spinner } from '~/shared/ui/spinner'
 import { VisibleText } from '~/shared/ui/visible-text'
+import { useLocalProfilesUnavailable, useRemoteServersUnavailable } from '~/shared/win-engine-store'
 
 import {
   EncryptDiskRow, FolderField, HardwareRow, LocationField, NameField, ServerPickerField,
@@ -32,13 +35,15 @@ import { ModulesSection } from './NewProfileModules'
 import { DirectHostModeSection } from './NewProfileDirectHost'
 import { ExitInlineDetails, ExitSelect } from './NewProfileNetworkField'
 import { NewProfileTemplatesMenu, QuickStartBar } from './NewProfileQuickStart'
-import { clampResources, fallbackSizes, sameResources, sizesForServer } from './new-profile-model'
+import { clampResources, fallbackSizes, sameResources, sizesForServer, type Place } from './new-profile-model'
 import type { CreatedProfileMeta } from './new-profile-submit'
 import { useNewProfileActions, useNewProfileForm, useNewProfileSources } from './use-new-profile'
 
 function deriveDialogState(
   src: ReturnType<typeof useNewProfileSources>,
   form: ReturnType<typeof useNewProfileForm>,
+  localUnavailable: boolean,
+  remoteUnavailable: boolean,
 ) {
   const baseSizes = src.drawn
     ? (src.drawn.sizes ?? fallbackSizes(src.drawn.maxCores, src.drawn.maxMemoryMib, src.drawn.resources.diskMib))
@@ -75,7 +80,10 @@ function deriveDialogState(
     && (form.exitChoice !== 'ssh' || isSshExitFormValid(form.sshForm))
   )
   const canCreate = Boolean(
-    src.drawn && resources && !form.creating && !browserPending && networkReady && !directLimitReached && (form.place !== 'server' || src.server),
+    src.drawn && resources && !form.creating && !browserPending && networkReady && !directLimitReached
+      && !remoteUnavailable
+      && (!localUnavailable || form.place === 'server')
+      && (form.place !== 'server' || src.server),
   )
   return {
     selectedServer, isDirectOnlyServer, canOptInDirect, runtimeMode, isDirectHost, directLimitReached,
@@ -95,8 +103,26 @@ function replaceServer(
   form.setServerError(null)
 }
 
+function RemoteOnlyLocationField({ place, onPlace }: { place: Place; onPlace: (next: Place) => void }) {
+  const note = t('Local microVMs require Windows 11 x64 with nested KVM; remote servers work normally.')
+  const places: SelectOption<Place>[] = [
+    { value: 'here', label: t('This computer'), icon: <LaptopIcon aria-hidden />, disabled: true, hint: note },
+    { value: 'server', label: t('Server'), icon: <ServerIcon aria-hidden />, tip: t('Runs on your server, around the clock') },
+  ]
+  return (
+    <SettingsField label={t('Location')} hint={note}>
+      <OptionSelect
+        label={t('Location')}
+        value={place}
+        options={places}
+        onChange={next => { if (next === 'server') onPlace(next) }}
+      />
+    </SettingsField>
+  )
+}
+
 function CoreFieldsZone({
-  src, form, derived, actions, folders, error, onAddServer,
+  src, form, derived, actions, folders, error, remoteOnly, locationDisabled, onAddServer,
 }: {
   src: ReturnType<typeof useNewProfileSources>
   form: ReturnType<typeof useNewProfileForm>
@@ -104,6 +130,7 @@ function CoreFieldsZone({
   actions: ReturnType<typeof useNewProfileActions>
   folders: ReturnType<typeof useFolders>['folders']
   error: string
+  remoteOnly: boolean; locationDisabled: boolean
   onAddServer: () => void
 }) {
   const onExitChange = (next: typeof form.exitChoice) => {
@@ -111,45 +138,30 @@ function CoreFieldsZone({
     form.setActiveTemplateId(null)
   }
   const nameField = (
-    <NameField
-      name={form.name}
-      placeholder={form.suggestedName}
-      onName={form.setName}
-      error={error}
-      onSubmit={() => { void actions.create() }}
-    />
+    <NameField name={form.name} placeholder={form.suggestedName} onName={form.setName}
+      error={error} onSubmit={() => { void actions.create() }} />
   )
   const exitSelect = (
-    <ExitSelect
-      value={form.exitChoice}
-      proxies={src.proxies}
-      onChange={onExitChange}
-      onClearError={() => form.setProxyError('')}
-    />
+    <ExitSelect value={form.exitChoice} proxies={src.proxies}
+      onChange={onExitChange} onClearError={() => form.setProxyError('')} />
   )
   const exitDetails = (
     <ExitInlineDetails
-      key={`exit-${form.openSeq}`}
-      value={form.exitChoice}
-      disabled={form.creating}
-      proxies={src.proxies}
-      servers={src.allServers}
-      proxyLine={form.proxyLine}
-      onProxyLine={form.setProxyLine}
-      proxyProtocol={form.proxyProtocol}
-      onProxyProtocol={form.setProxyProtocol}
-      proxyError={form.proxyError}
-      onProxyError={form.setProxyError}
-      pickedWg={form.pickedWg}
-      onPickedWg={form.setPickedWg}
-      sshForm={form.sshForm}
-      onSshForm={form.setSshForm}
+      key={`exit-${form.openSeq}`} value={form.exitChoice} disabled={form.creating}
+      proxies={src.proxies} servers={src.allServers}
+      proxyLine={form.proxyLine} onProxyLine={form.setProxyLine}
+      proxyProtocol={form.proxyProtocol} onProxyProtocol={form.setProxyProtocol}
+      proxyError={form.proxyError} onProxyError={form.setProxyError}
+      pickedWg={form.pickedWg} onPickedWg={form.setPickedWg}
+      sshForm={form.sshForm} onSshForm={form.setSshForm}
       onChange={onExitChange}
       onProxyAdded={proxy => src.setProxies(prev => prev.some(p => p.id === proxy.id) ? prev : [...prev, proxy])}
       placedOn={form.place === 'server' ? src.server || undefined : undefined}
     />
   )
-  const locationField = <LocationField place={form.place} onPlace={form.changePlace} />
+  const locationField = remoteOnly
+    ? <RemoteOnlyLocationField place={form.place} onPlace={form.changePlace} />
+    : <LocationField place={form.place} disabled={locationDisabled} onPlace={form.changePlace} />
   const serverField = form.place === 'server' ? (
     <ServerPickerField servers={src.servers} serversLoaded={src.serversLoaded}
       server={src.server} onServer={form.changeServer} onAddServer={onAddServer} />
@@ -192,29 +204,22 @@ function CoreFieldsZone({
       )}
 
       <DirectHostModeSection
-        selectedServer={derived.selectedServer}
-        canOptInDirect={derived.canOptInDirect}
-        isDirectHost={derived.isDirectHost}
-        directLimitReached={derived.directLimitReached}
-        directHostOptIn={form.directHostOptIn}
-        serverError={form.serverError}
-        onDirectHostOptIn={form.setDirectHostOptIn}
-        onServerChanged={changed => replaceServer(src, form, changed)}
+        selectedServer={derived.selectedServer} canOptInDirect={derived.canOptInDirect}
+        isDirectHost={derived.isDirectHost} directLimitReached={derived.directLimitReached}
+        directHostOptIn={form.directHostOptIn} serverError={form.serverError}
+        onDirectHostOptIn={form.setDirectHostOptIn} onServerChanged={changed => replaceServer(src, form, changed)}
       />
 
       <EncryptDiskRow
-        place={form.place}
-        encrypted={derived.encrypted}
-        disabled={!derived.canEncrypt}
-        unavailableReason={encryptUnavailable}
-        onEncrypt={form.setEncryptDisk}
+        place={form.place} encrypted={derived.encrypted} disabled={!derived.canEncrypt}
+        unavailableReason={encryptUnavailable} onEncrypt={form.setEncryptDisk}
       />
     </div>
   )
 }
 
 function NewProfileBody({
-  src, form, derived, actions, folders, error, savingTemplate, onCancelSaveTemplate, onFinishSetup, onAddServer,
+  src, form, derived, actions, folders, error, localUnavailable, remoteUnavailable, savingTemplate, onCancelSaveTemplate, onFinishSetup, onAddServer,
 }: {
   src: ReturnType<typeof useNewProfileSources>
   form: ReturnType<typeof useNewProfileForm>
@@ -222,15 +227,24 @@ function NewProfileBody({
   actions: ReturnType<typeof useNewProfileActions>
   folders: ReturnType<typeof useFolders>['folders']
   error: string
+  localUnavailable: boolean
+  remoteUnavailable: boolean
   savingTemplate: boolean
   onCancelSaveTemplate: () => void
   onFinishSetup: () => void
   onAddServer: () => void
 }) {
   const clearPreset = () => { form.setActivePreset(null); form.setActiveTemplateId(null) }
-  const needsImageSetup = form.place === 'here' && (src.imageState === 'missing' || src.imageState === 'outdated')
+  const needsImageSetup = !localUnavailable && form.place === 'here' && (src.imageState === 'missing' || src.imageState === 'outdated')
   return (
     <DialogPanel className="space-y-4 pb-2">
+      {remoteUnavailable ? (
+        <Alert variant="warning">
+          <AlertDescription>
+            {t('The WSL2 engine must be ready and unlocked before creating local or remote profiles. Follow the status banner above, then try again.')}
+          </AlertDescription>
+        </Alert>
+      ) : null}
       {src.drawError && !src.drawn ? (
         <Alert variant="error">
           <AlertDescription><VisibleText text={src.drawError} /></AlertDescription>
@@ -256,56 +270,37 @@ function NewProfileBody({
       ) : null}
 
       <QuickStartBar
-        key={`qs-${form.openSeq}`}
-        imageState={src.imageState}
-        isDirectHost={derived.isDirectHost}
-        activePreset={form.activePreset}
-        savingOpen={savingTemplate}
-        onSelectPreset={actions.selectPreset}
-        onSaveTemplate={actions.saveTemplate}
-        onCancelSave={onCancelSaveTemplate}
+        key={`qs-${form.openSeq}`} imageState={src.imageState} isDirectHost={derived.isDirectHost}
+        activePreset={form.activePreset} savingOpen={savingTemplate}
+        onSelectPreset={actions.selectPreset} onSaveTemplate={actions.saveTemplate} onCancelSave={onCancelSaveTemplate}
       />
 
       <CoreFieldsZone
         src={src} form={form} derived={derived} actions={actions}
-        folders={folders} error={error} onAddServer={onAddServer}
+        folders={folders} error={error} remoteOnly={localUnavailable && !remoteUnavailable} locationDisabled={remoteUnavailable} onAddServer={onAddServer}
       />
 
       <div className="divide-y divide-border/60 border-t border-border/60">
         {derived.isDirectHost ? null : (
           <HardwareRow
-            resources={derived.resources}
-            recommended={derived.autoResources}
-            sizes={derived.sizes}
-            isAuto={derived.isAutoHardware}
-            expanded={form.hardwareOpen}
-            onToggle={() => form.setHardwareOpen(v => !v)}
+            resources={derived.resources} recommended={derived.autoResources}
+            sizes={derived.sizes} isAuto={derived.isAutoHardware}
+            expanded={form.hardwareOpen} onToggle={() => form.setHardwareOpen(v => !v)}
             onChange={next => { form.setCustomResources(next); clearPreset() }}
             onResetAuto={() => form.setCustomResources(null)}
           />
         )}
         <ModulesSection
-          expanded={form.modulesOpen}
-          onToggle={() => form.setModulesOpen(v => !v)}
-          isDirectHost={derived.isDirectHost}
-          agentsEnabled={form.agentsEnabled}
-          onAgentsEnabled={v => { form.setAgentsEnabled(v); clearPreset() }}
-          imageState={src.imageState}
-          browserEnabled={form.browserEnabled}
-          onBrowserEnabled={v => { form.setBrowserEnabled(v); clearPreset() }}
-          browserOs={form.browserOs}
-          onBrowserOs={v => { form.setBrowserOs(v); form.setActiveTemplateId(null) }}
-          browserMatchDevice={form.browserMatchDevice}
-          onBrowserMatchDevice={v => { form.setBrowserMatchDevice(v); form.setActiveTemplateId(null) }}
-          personaEnabled={form.personaEnabled}
-          onPersonaEnabled={v => { form.setPersonaEnabled(v); clearPreset() }}
-          vaultEnabled={form.vaultEnabled}
-          onVaultEnabled={v => { form.setVaultEnabled(v); clearPreset() }}
-          drawn={src.drawn}
-          onDraw={src.draw}
-          cpuModels={src.cpuModels}
-          cpuKey={form.cpuKey}
-          onCpuKey={form.setCpuKey}
+          expanded={form.modulesOpen} onToggle={() => form.setModulesOpen(v => !v)}
+          isDirectHost={derived.isDirectHost} imageState={src.imageState}
+          agentsEnabled={form.agentsEnabled} onAgentsEnabled={v => { form.setAgentsEnabled(v); clearPreset() }}
+          browserEnabled={form.browserEnabled} onBrowserEnabled={v => { form.setBrowserEnabled(v); clearPreset() }}
+          browserOs={form.browserOs} onBrowserOs={v => { form.setBrowserOs(v); form.setActiveTemplateId(null) }}
+          browserMatchDevice={form.browserMatchDevice} onBrowserMatchDevice={v => { form.setBrowserMatchDevice(v); form.setActiveTemplateId(null) }}
+          personaEnabled={form.personaEnabled} onPersonaEnabled={v => { form.setPersonaEnabled(v); clearPreset() }}
+          vaultEnabled={form.vaultEnabled} onVaultEnabled={v => { form.setVaultEnabled(v); clearPreset() }}
+          drawn={src.drawn} onDraw={src.draw}
+          cpuModels={src.cpuModels} cpuKey={form.cpuKey} onCpuKey={form.setCpuKey}
         />
       </div>
     </DialogPanel>
@@ -322,6 +317,8 @@ export function NewProfileDialog({ open, onOpenChange, onCreated, onSetupImage }
 }) {
   const { folders } = useFolders()
   const { state: profilesState } = useProfiles()
+  const localUnavailable = useLocalProfilesUnavailable()
+  const remoteUnavailable = useRemoteServersUnavailable()
   const profiles = profilesState.status === 'ready' ? profilesState.profiles : []
   const [error, setError] = useState('')
   const [savingTemplate, setSavingTemplate] = useState(false)
@@ -332,7 +329,11 @@ export function NewProfileDialog({ open, onOpenChange, onCreated, onSetupImage }
     setPrevSeq(form.openSeq)
     setSavingTemplate(false)
   }
-  const derived = deriveDialogState(src, form)
+  const { place, changePlace } = form
+  useEffect(() => {
+    if (open && localUnavailable && !remoteUnavailable && place === 'here') changePlace('server')
+  }, [open, localUnavailable, remoteUnavailable, place, changePlace])
+  const derived = deriveDialogState(src, form, localUnavailable, remoteUnavailable)
 
   const actions = useNewProfileActions({
     src, form, sizes: derived.sizes, resources: derived.resources,
@@ -376,8 +377,8 @@ export function NewProfileDialog({ open, onOpenChange, onCreated, onSetupImage }
         </DialogHeader>
         <NewProfileBody
           src={src} form={form} derived={derived} actions={actions}
-          folders={folders} error={error} savingTemplate={savingTemplate}
-          onCancelSaveTemplate={() => setSavingTemplate(false)}
+          folders={folders} error={error} localUnavailable={localUnavailable} remoteUnavailable={remoteUnavailable}
+          savingTemplate={savingTemplate} onCancelSaveTemplate={() => setSavingTemplate(false)}
           onFinishSetup={finishSetup} onAddServer={addServer}
         />
         <DialogFooter className="sm:items-center">

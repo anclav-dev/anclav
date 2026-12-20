@@ -8,7 +8,7 @@
 use anclav_domain::{Exit, Proxy, ProxyKind};
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use serde::{Deserialize, Serialize};
-use tauri::AppHandle;
+use crate::AppHandle;
 use zeroize::Zeroizing;
 
 use crate::clipboard::{self, SECRET_CLIPBOARD_TTL};

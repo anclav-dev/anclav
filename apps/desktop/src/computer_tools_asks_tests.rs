@@ -131,6 +131,7 @@ fn t6_02_drifted_build_script_is_not_approved_on_always() {
         home: fake_home.canonicalize().unwrap(),
         data_dir: data.canonicalize().unwrap(),
         personal: Vec::new(),
+        extra_forbidden: Vec::new(),
     };
     core.profile_service()
         .add_project(

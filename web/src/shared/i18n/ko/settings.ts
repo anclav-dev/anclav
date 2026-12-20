@@ -140,6 +140,14 @@ export const koSettings: Record<string, string> = {
     '~/Library/Application Support/Claude/claude_desktop_config.json에 붙여넣고 Claude Desktop을 다시 시작하세요.',
   'Paste into Cursor or another local MCP client on this computer.':
     'Cursor 또는 이 컴퓨터의 다른 로컬 MCP 클라이언트에 붙여넣으세요.',
+  'Run in your terminal on this computer to add anclav to Claude Code ({path}).':
+    '이 컴퓨터의 터미널에서 실행하여 Claude Code({path})에 anclav를 추가하세요.',
+  'Merge into {path} on this computer and restart OpenCode.':
+    '이 컴퓨터의 {path}에 병합하고 OpenCode를 다시 시작하세요.',
+  'Paste into {path} and restart Claude Desktop.':
+    '{path}에 붙여넣고 Claude Desktop을 다시 시작하세요.',
+  'Paste into Cursor ({cursor}), Windsurf ({windsurf}), or another local MCP client on this computer.':
+    'Cursor({cursor}), Windsurf({windsurf}) 또는 이 컴퓨터의 다른 로컬 MCP 클라이언트에 붙여넣으세요.',
   'Copy config': '구성 복사',
   'MCP command copied': 'MCP 명령을 복사했습니다',
   'MCP config copied': 'MCP 구성을 복사했습니다',
@@ -160,6 +168,7 @@ export const koSettings: Record<string, string> = {
   'Update ready (v{version})': '업데이트 준비됨 (v{version})',
   'Update failed': '업데이트 실패',
   'Running machines stay running.': '실행 중인 머신은 계속 실행됩니다.',
+  'Local machines stop when anclav restarts.': 'anclav를 다시 시작하면 로컬 머신이 중지됩니다.',
   'A newer version of anclav is ready. Running machines stay running when you restart.':
     '새 버전의 anclav가 준비되었습니다. 다시 시작해도 실행 중인 머신은 계속 실행됩니다.',
   'Release notes': '릴리스 노트',
@@ -238,7 +247,7 @@ export const koSettings: Record<string, string> = {
   'Load Temporary Add-on…\u0004firefox': '임시 부가 기능 로드…',
   'Open\u0004file picker': '열기',
   'Click «{button}».': '‘{button}’을 클릭하세요.',
-  'Press {go}, paste the path with {paste} and press Return, then click «{button}».': '{go}를 누르고 {paste}로 경로를 붙여 넣은 뒤 Return을 누르고 ‘{button}’을 클릭하세요.',
+  'Press {go}, paste the path with {paste} and press {enter}, then click «{button}».': '{go}를 누르고 {paste}로 경로를 붙여 넣은 뒤 {enter} 키를 누르고 ‘{button}’을 클릭하세요.',
   'Developer mode\u0004chrome': '개발자 모드',
   'Load unpacked\u0004chrome': '압축해제된 확장 프로그램을 로드합니다',
   'Select\u0004file picker': '선택',
@@ -251,8 +260,8 @@ export const koSettings: Record<string, string> = {
   '{browser} is open but cannot be sent to its extensions page.': '{browser}을(를) 열었지만 확장 프로그램 페이지는 밖에서 열 수 없습니다.',
   'Open {browser}: the address of its extensions page is copied.': '{browser}을(를) 여세요. 확장 프로그램 페이지 주소를 복사했습니다.',
   'Open {browser} and its extensions page.': '{browser}과(와) 확장 프로그램 페이지를 여세요.',
-  'Click the address bar, paste the address with {paste} and press Return.': '주소 표시줄을 클릭하고 {paste}로 주소를 붙여 넣은 뒤 Return을 누르세요.',
-  'Click «{copy}», press {go}, paste the path with {paste} and press Return, then click «{button}».': '‘{copy}’를 클릭하고 {go}를 누른 뒤 {paste}로 경로를 붙여 넣고 Return을 누른 다음 ‘{button}’을 클릭하세요.',
+  'Click the address bar, paste the address with {paste} and press {enter}.': '주소 표시줄을 클릭하고 {paste}로 주소를 붙여 넣은 뒤 {enter} 키를 누르세요.',
+  'Click «{copy}», press {go}, paste the path with {paste} and press {enter}, then click «{button}».': '‘{copy}’를 클릭하고 {go}를 누른 뒤 {paste}로 경로를 붙여 넣고 {enter} 키를 누른 다음 ‘{button}’을 클릭하세요.',
   'Copy address': '주소 복사',
   'Address copied': '주소가 복사되었습니다',
   'Copy path': '경로 복사',
@@ -311,6 +320,7 @@ export const koSettings: Record<string, string> = {
   'Bring to front': '앞으로 가져오기',
   'Both': '둘 다',
   'Shows a system notification and a badge on the menu bar icon.': '시스템 알림과 메뉴 막대 아이콘 배지를 표시합니다.',
+  'Shows a system notification and a badge on the system tray icon.': '시스템 알림과 시스템 트레이 아이콘 배지를 표시합니다.',
   'Brings the anclav window to the front right away.': 'anclav 창을 즉시 맨 앞으로 가져옵니다.',
   'Shows a system notification and brings the anclav window to the front.': '시스템 알림을 표시하고 anclav 창을 맨 앞으로 가져옵니다.',
 }

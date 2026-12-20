@@ -93,7 +93,8 @@ impl SshRemote {
 
     /// Checks whether the server's `ControlMaster` answers `-O check`, returning `(alive, pid)`.
     pub(crate) fn check_master(&self, server: &Server) -> (bool, Option<u32>) {
-        let mut cmd = self.call(server, &["-O", "check"]).command();
+        let call = self.call(server, &["-O", "check"]);
+        let mut cmd = call.command();
         match run_bounded(&mut cmd, MUX_CHECK_TIMEOUT) {
             Ok(out) if out.status.success() => (true, parse_master_pid(&out.stderr)),
             _ => (false, None),
@@ -174,11 +175,11 @@ impl SshRemote {
         } else {
             MASTER_DIRECT_TIMEOUT
         };
-        let mut cmd = self
-            .call(server, &["-o", "ControlMaster=yes", "-o", &persist])
-            .command();
+        let call = self.call(server, &["-o", "ControlMaster=yes", "-o", &persist]);
+        let mut cmd = call.command();
         cmd.arg(remote("true"));
         let ran = run_bounded(&mut cmd, limit);
+        drop(call);
         if let Ok(out) = &ran
             && out.status.success()
         {

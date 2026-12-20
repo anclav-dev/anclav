@@ -152,22 +152,38 @@ function copyText(ops: BrowserExtensionOps, text: string): Promise<boolean> {
 }
 
 /** Watches, while the person adds the extension, until it has talked to anclav. */
-function useAddWatch(ops: BrowserExtensionOps, guide: AddGuide | null, onStatus: (next: NativeHostStatus) => void, onDone: () => void) {
+function useAddWatch(
+  ops: BrowserExtensionOps,
+  guide: AddGuide | null,
+  onStatus: (next: NativeHostStatus) => void,
+  onDone: () => void,
+  watchMs = ADD_WATCH_MS,
+) {
   useEffect(() => {
     if (guide === null) return
+    let cancelled = false
+    let inFlight = false
     const timer = window.setInterval(() => {
+      if (cancelled || inFlight) return
+      inFlight = true
       ops.nativeHostStatus().then(next => {
+        if (cancelled) return
         onStatus(next)
         const browser = next.browsers.find(b => b.id === guide.browser)
         const state = browser ? extensionState(browser, next) : 'notAdded'
         if (browser && (state === 'working' || state === 'updating')) {
+          cancelled = true
+          window.clearInterval(timer)
           onDone()
           showToast(t('The extension is in {browser}', { browser: shortBrowserLabel(browser) }), 'success')
         }
-      }, () => {})
-    }, ADD_WATCH_MS)
-    return () => window.clearInterval(timer)
-  }, [ops, guide, onStatus, onDone])
+      }, () => {}).finally(() => { inFlight = false })
+    }, watchMs)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
+  }, [ops, guide, onStatus, onDone, watchMs])
 }
 
 /** Loads native-host status and initializes the editable Chrome ID once. */
@@ -197,7 +213,7 @@ function useNativeHostLoad(ops: BrowserExtensionOps) {
 }
 
 /** The section's state and what it does, kept apart from how it looks. */
-function useExtensionSetup(ops: BrowserExtensionOps, openTimeoutMs: number) {
+function useExtensionSetup(ops: BrowserExtensionOps, openTimeoutMs: number, addWatchMs: number) {
   const { status, setStatus, loadError, chromeId, setChromeId: updateChromeId, retry } = useNativeHostLoad(ops)
   const [busy, setBusy] = useState<string | null>(null)
   const [actionError, setActionError] = useState<unknown>(null)
@@ -214,7 +230,7 @@ function useExtensionSetup(ops: BrowserExtensionOps, openTimeoutMs: number) {
     abortOpenRef.current?.()
     abortOpenRef.current = null
   }, [])
-  useAddWatch(ops, guide, setStatus, endGuide)
+  useAddWatch(ops, guide, setStatus, endGuide, addWatchMs)
 
   const run = async (key: string, work: () => Promise<void>) => {
     if (busy !== null) return
@@ -302,15 +318,17 @@ function useExtensionSetup(ops: BrowserExtensionOps, openTimeoutMs: number) {
   }
 }
 
-export function BrowserExtensionSection({ ops = api, layoutReady = true, ssh, openTimeoutMs = OPEN_TIMEOUT_MS }: {
+export function BrowserExtensionSection({ ops = api, layoutReady = true, ssh, openTimeoutMs = OPEN_TIMEOUT_MS, addWatchMs = ADD_WATCH_MS }: {
   ops?: BrowserExtensionOps
   /** True once sibling sections above this card have settled, so spotlight scroll lands cleanly. */
   layoutReady?: boolean
   ssh?: AppSettings['ssh']
   /** Override for deterministic timeout unit tests; defaults to `OPEN_TIMEOUT_MS`. */
   openTimeoutMs?: number
+  /** Override for deterministic add-watch polling tests; defaults to `ADD_WATCH_MS`. */
+  addWatchMs?: number
 }) {
-  const s = useExtensionSetup(ops, openTimeoutMs)
+  const s = useExtensionSetup(ops, openTimeoutMs, addWatchMs)
   const icons = useBrowserIcons(ops)
   const { status } = s
 

@@ -17,7 +17,8 @@ use anclav_app::{ProfileStore, RuntimeStatus, StartOutcome, UpdateOutcome};
 use anclav_domain::{Harness, ProfileId};
 use anclav_ssh::SshShell;
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{Emitter, Manager};
+use crate::AppHandle;
 
 use crate::Shared;
 use crate::error::{CommandError, CommandResult};
@@ -140,6 +141,15 @@ fn sweep(app: &AppHandle) {
     }
 }
 
+/// Broadcasts a fresh [`HarnessesView`] to the main window (`HARNESSES_EVENT`).
+pub(crate) fn emit_harnesses_updated(app: &AppHandle, id: &ProfileId, view: &HarnessesView) {
+    let updated = Updated {
+        id: id.to_string(),
+        view: view.clone(),
+    };
+    let _ = app.emit_to(crate::window::MAIN, HARNESSES_EVENT, &updated);
+}
+
 fn run(app: &AppHandle, shared: &Shared, id: &ProfileId) {
     let Some(_turn) = shared.harness_updates.begin(id.as_str()) else {
         return;
@@ -181,11 +191,7 @@ fn run(app: &AppHandle, shared: &Shared, id: &ProfileId) {
         shared.harness_updates.set(id.as_str(), u.harness, failure);
     }
     if let Ok(view) = crate::harnesses::view(shared, id) {
-        let updated = Updated {
-            id: id.to_string(),
-            view,
-        };
-        let _ = app.emit_to(crate::window::MAIN, HARNESSES_EVENT, &updated);
+        emit_harnesses_updated(app, id, &view);
     }
 }
 

@@ -177,7 +177,10 @@ pub fn finish(
     let stdout = out.recv().unwrap_or_default();
     let stderr = err.recv().unwrap_or_default();
     // A command that ended before reading all its input leaves the writer to
-    // fail on its own a moment later: a failed write is the answer.
+    // fail on its own a moment later. When the child exited non-zero, a
+    // `BrokenPipe` on stdin is a consequence of that early exit and must not
+    // mask the child's exit status and stderr; local I/O errors and truncated
+    // writes into a zero-exit child still fail.
     let give_up = Instant::now() + WRITER_GRACE;
     while written.is_none() {
         match heard.recv_timeout(give_up.saturating_duration_since(Instant::now())) {
@@ -186,7 +189,11 @@ pub fn finish(
             Err(_) => break,
         }
     }
-    written.unwrap_or(Ok(()))?;
+    if let Some(Err(e)) = written
+        && (status.success() || e.kind() != io::ErrorKind::BrokenPipe)
+    {
+        return Err(e.into());
+    }
     Ok(Output {
         status,
         stdout,

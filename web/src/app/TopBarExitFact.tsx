@@ -125,7 +125,7 @@ export function ExitFact({ profile, addr, running, label, onOpenSettings }: {
       label={<><Flag code={running ? addr?.country : null} /><span className="truncate"><VisibleText text={label} /></span></>}
       name={t('Internet exit: {place}', { place: label })}
       title={t('Internet exit')}
-      className="min-w-0 shrink @max-[680px]/topbar:hidden"
+      className="min-w-12 max-w-28 shrink @max-[680px]/topbar:hidden"
       width="md"
       head={<PopoverHead icon={<RouteIcon aria-hidden />} title={t('Internet exit')} />}
       foot={onOpenSettings ? {

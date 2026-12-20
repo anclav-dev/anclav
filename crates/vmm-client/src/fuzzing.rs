@@ -24,8 +24,23 @@ pub fn screen_session(before: &[u8], after: &[u8]) -> Option<Frame> {
     };
     let (mut width, mut height) = rfb_wire::handshake_io(&mut peer).ok()?;
     let mut ext_clipboard = false;
-    rfb_wire::read_pending(&mut peer, &mut width, &mut height, &mut ext_clipboard).ok()?;
-    let rgb = rfb_wire::read_frame(&mut peer, &mut width, &mut height, &mut ext_clipboard).ok()?;
+    let mut clipboard_text = None;
+    rfb_wire::read_pending(
+        &mut peer,
+        &mut width,
+        &mut height,
+        &mut ext_clipboard,
+        &mut clipboard_text,
+    )
+    .ok()?;
+    let rgb = rfb_wire::read_frame(
+        &mut peer,
+        &mut width,
+        &mut height,
+        &mut ext_clipboard,
+        &mut clipboard_text,
+    )
+    .ok()?;
     Some(Frame {
         width,
         height,

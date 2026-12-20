@@ -165,28 +165,56 @@ impl LocalVault {
         Ok(encode_recovery_key_bytes(&key))
     }
 
+    /// Decodes `key_str` and verifies it decrypts the existing `vault.enc`
+    /// (if present) without mutating the active master-key store or caches.
+    pub fn verify_recovery_key(&self, key_str: &str) -> PortResult<Zeroizing<[u8; MASTER_KEY_LEN]>> {
+        let key: MasterKey = decode_recovery_key(key_str).map_err(|e| Box::new(e) as AdapterError)?;
+        let _excl = json::hold(&self.lock_path, false)?;
+        self.settle_pending_locked()?;
+        self.verify_against_vault_locked(&key)?;
+        Ok(key)
+    }
+
+    fn verify_against_vault_locked(&self, key: &MasterKey) -> PortResult<()> {
+        match fs::read(&self.vault_path) {
+            Ok(bytes) => match decrypt_blob(key, self.scope(), &bytes) {
+                Ok(_) => Ok(()),
+                Err(VaultError::Decrypt) => Err(Box::new(RecoveryKeyError::VaultMismatch)),
+                Err(e) => Err(Box::new(e)),
+            },
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    /// Restores a `vault.enc` master key from `key_str`, invoking `persist_external`
+    /// after verifying against `vault.enc` and before committing to the local key
+    /// store — all while holding `vault.lock` exclusively (zero TOCTOU gap).
+    pub fn restore_from_recovery_key_with<F>(
+        &self,
+        key_str: &str,
+        persist_external: F,
+    ) -> PortResult<Zeroizing<[u8; MASTER_KEY_LEN]>>
+    where
+        F: FnOnce(&[u8; MASTER_KEY_LEN]) -> Result<(), String>,
+    {
+        let key: MasterKey = decode_recovery_key(key_str).map_err(|e| Box::new(e) as AdapterError)?;
+        let _excl = json::hold(&self.lock_path, false)?;
+        self.settle_pending_locked()?;
+        self.verify_against_vault_locked(&key)?;
+        persist_external(&key).map_err(AdapterError::from)?;
+        let account = master_account(self.scope());
+        self.keys.store(&account, &key)?;
+        self.clear_cache();
+        Ok(key)
+    }
+
     /// Restores a `vault.enc` master key from `key_str` into Keychain.
     ///
     /// Verifies that `key_str` decrypts the existing `vault.enc` (if present)
     /// BEFORE writing to Keychain so a wrong key never clobbers Keychain.
     pub fn restore_from_recovery_key(&self, key_str: &str) -> PortResult<()> {
-        let key: MasterKey = decode_recovery_key(key_str).map_err(|e| Box::new(e) as AdapterError)?;
-        let _excl = json::hold(&self.lock_path, false)?;
-        self.settle_pending_locked()?;
-        match fs::read(&self.vault_path) {
-            Ok(bytes) => match decrypt_blob(&key, self.scope(), &bytes) {
-                Ok(_) => {}
-                Err(VaultError::Decrypt) => {
-                    return Err(Box::new(RecoveryKeyError::VaultMismatch));
-                }
-                Err(e) => return Err(Box::new(e)),
-            },
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-            Err(e) => return Err(e.into()),
-        }
-        let account = master_account(self.scope());
-        self.keys.store(&account, &key)?;
-        self.clear_cache();
+        self.restore_from_recovery_key_with(key_str, |_| Ok(()))?;
         Ok(())
     }
 }
@@ -201,19 +229,45 @@ impl Vault {
         }
     }
 
-    /// Verifies and restores a `LocalVault` master key into macOS Keychain,
-    /// invalidating all cached keys on success.
-    pub fn restore_from_recovery_key(&self, key_str: &str) -> PortResult<()> {
+    /// Verifies `key_str` against `vault.enc` without mutating the active key
+    /// backend or caches, returning the decoded 32-byte key on success.
+    pub fn verify_recovery_key(&self, key_str: &str) -> PortResult<Zeroizing<[u8; MASTER_KEY_LEN]>> {
+        let _held = self.hold_writes()?;
+        let store = self.current()?;
+        match &*store {
+            Store::Keychain(local) => local.verify_recovery_key(key_str),
+            _ => Err(Box::new(RecoveryKeyError::UnsupportedStore)),
+        }
+    }
+
+    /// Atomically verifies `key_str` against `vault.enc`, invokes `persist_external`
+    /// (e.g. Windows DPAPI persistence), and commits the key to the active store
+    /// while holding both `hold_writes()` and `vault.lock`.
+    pub fn restore_from_recovery_key_with<F>(
+        &self,
+        key_str: &str,
+        persist_external: F,
+    ) -> PortResult<Zeroizing<[u8; MASTER_KEY_LEN]>>
+    where
+        F: FnOnce(&[u8; MASTER_KEY_LEN]) -> Result<(), String>,
+    {
         let _held = self.hold_writes()?;
         let store = self.current()?;
         match &*store {
             Store::Keychain(local) => {
-                local.restore_from_recovery_key(key_str)?;
+                let key = local.restore_from_recovery_key_with(key_str, persist_external)?;
                 self.clear_memory_caches();
-                Ok(())
+                Ok(key)
             }
             _ => Err(Box::new(RecoveryKeyError::UnsupportedStore)),
         }
+    }
+
+    /// Verifies and restores a `LocalVault` master key into macOS Keychain,
+    /// invalidating all cached keys on success.
+    pub fn restore_from_recovery_key(&self, key_str: &str) -> PortResult<()> {
+        self.restore_from_recovery_key_with(key_str, |_| Ok(()))?;
+        Ok(())
     }
 }
 

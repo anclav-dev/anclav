@@ -3,7 +3,7 @@
 //! timer. They come from the machine's memory and go to the page only.
 
 use anclav_domain::BrowserTabs;
-use tauri::AppHandle;
+use crate::AppHandle;
 
 use crate::error::CommandResult;
 use crate::off_main;

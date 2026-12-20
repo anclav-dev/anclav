@@ -59,4 +59,5 @@ export const esJournal: Record<string, string> = {
   'Cut: the journal keeps the first megabyte of a body.': 'Recortado: el diario conserva el primer megabyte del cuerpo.',
   'This request is no longer in the journal.': 'Esta petición ya no está en el diario.',
   '{n} characters more': '{n} caracteres más',
+  'Journal pages': 'Páginas del diario',
 }

@@ -146,39 +146,12 @@ fn is_tsconfig_or_tauri_variant(file_name: &str) -> bool {
     is_tsconfig || is_tauri
 }
 
-/// Returns the crate's normalized `src` directory path if `Cargo.toml` declares
-/// `[lib] proc-macro = true` (or `proc_macro = true`), since proc-macro sources
-/// execute on the host at compile time.
-pub(crate) fn extract_cargo_proc_macro_src_dir(
-    cargo_toml_rel: &str,
-    toml_text: &str,
-) -> Result<Option<String>, crate::error::HostBuildError> {
-    let table: toml::Table =
-        toml::from_str(toml_text).map_err(|_| crate::error::HostBuildError::InvalidPath {
-            path: cargo_toml_rel.into(),
-            reason: "Cargo.toml is malformed and cannot be parsed safely",
-        })?;
-    let Some(lib) = table.get("lib").and_then(toml::Value::as_table) else {
-        return Ok(None);
-    };
-    let is_proc_macro = lib
-        .get("proc-macro")
-        .or_else(|| lib.get("proc_macro"))
-        .and_then(toml::Value::as_bool)
-        == Some(true);
-    if !is_proc_macro {
-        return Ok(None);
-    }
-    let normalized = normalize_relative_path(cargo_toml_rel);
-    let src = match normalized.rsplit_once('/') {
-        Some((parent, _)) if !parent.is_empty() => format!("{parent}/src"),
-        _ => "src".to_owned(),
-    };
-    Ok(Some(src))
-}
-
-/// Returns `true` if lowercased `path_lc` lies strictly under lowercased `dir_lc`.
+/// Returns `true` if lowercased `path_lc` lies strictly under lowercased `dir_lc`
+/// (or anywhere non-empty when `dir_lc` is `""`, representing the project root).
 pub(crate) fn is_under_dir(path_lc: &str, dir_lc: &str) -> bool {
+    if dir_lc.is_empty() {
+        return !path_lc.is_empty();
+    }
     path_lc
         .strip_prefix(dir_lc)
         .is_some_and(|rest| rest.starts_with('/'))
@@ -216,6 +189,7 @@ pub(crate) fn hash_all_in_dir(
             reason: "project directory nesting exceeds maximum depth",
         });
     }
+    let is_root_dir = dir == root || std::fs::canonicalize(dir).ok().as_deref() == Some(root);
     let entries: Vec<std::fs::DirEntry> = std::fs::read_dir(dir)
         .map_err(|e| crate::error::HostBuildError::io("read proc-macro source dir", e))?
         .collect::<Result<Vec<_>, _>>()
@@ -224,7 +198,13 @@ pub(crate) fn hash_all_in_dir(
         let path = entry.path();
         let meta = std::fs::symlink_metadata(&path)
             .map_err(|e| crate::error::HostBuildError::io("stat proc-macro entry", e))?;
+        let name_lc = entry.file_name().to_string_lossy().to_ascii_lowercase();
         if meta.file_type().is_dir() {
+            if (is_root_dir && crate::policy::is_top_level_skipped_dir(&name_lc))
+                || name_lc == "node_modules"
+            {
+                continue;
+            }
             if seen.insert((meta.dev(), meta.ino())) {
                 hash_all_in_dir(root, &path, depth + 1, seen, scripts)?;
             }
@@ -236,8 +216,37 @@ pub(crate) fn hash_all_in_dir(
                 path: path.clone(),
                 reason: "proc-macro source escaped project root",
             })?;
+        let normalized = normalize_relative_path(&rel.to_string_lossy());
+        if meta.file_type().is_symlink()
+            && let Ok(resolved) = std::fs::canonicalize(&path)
+        {
+            if !resolved.starts_with(root) {
+                let target = std::fs::read_link(&path).unwrap_or(resolved);
+                return Err(crate::error::HostBuildError::SymlinkEscape { link: path, target });
+            }
+            if let Ok(resolved_rel) = resolved.strip_prefix(root)
+                && crate::policy::path_enters_skipped_dir(&resolved_rel.to_string_lossy())
+            {
+                return Err(crate::error::HostBuildError::InvalidPath {
+                    path,
+                    reason: "proc-macro symlink enters a skipped directory",
+                });
+            }
+            if let Ok(target_meta) = std::fs::metadata(&resolved)
+                && target_meta.is_dir()
+            {
+                scripts.insert(
+                    normalized,
+                    crate::policy_hash::hash_disk_entry(root, &path, &meta)?,
+                );
+                if seen.insert((target_meta.dev(), target_meta.ino())) {
+                    hash_all_in_dir(root, &path, depth + 1, seen, scripts)?;
+                }
+                continue;
+            }
+        }
         scripts.insert(
-            normalize_relative_path(&rel.to_string_lossy()),
+            normalized,
             crate::policy_hash::hash_disk_entry(root, &path, &meta)?,
         );
     }
@@ -250,6 +259,7 @@ pub(crate) fn record_cargo_extras(
     max_bytes: u64,
     custom_builds: &mut std::collections::BTreeSet<String>,
     proc_macro_dirs: &mut std::collections::BTreeSet<String>,
+    proc_macro_files: &mut std::collections::BTreeSet<String>,
 ) -> Result<(), crate::error::HostBuildError> {
     use std::io::Read;
     let file = crate::policy_hash::open_regular_nofollow(path, "open Cargo.toml for build field")?;
@@ -270,8 +280,17 @@ pub(crate) fn record_cargo_extras(
     if let Some(custom) = crate::policy_cargo::extract_cargo_custom_build(normalized, &buf)? {
         custom_builds.insert(custom);
     }
-    if let Some(src_dir) = extract_cargo_proc_macro_src_dir(normalized, &buf)? {
-        proc_macro_dirs.insert(src_dir);
+    if let Some(pm) = crate::policy_cargo::extract_cargo_proc_macro(normalized, &buf)? {
+        if let Some(lib_path) = pm.lib_path {
+            let lib_parent = lib_path.rsplit_once('/').map_or("", |(parent, _)| parent);
+            let crate_lc = pm.crate_dir.to_ascii_lowercase();
+            let parent_lc = lib_parent.to_ascii_lowercase();
+            if parent_lc != crate_lc && !is_under_dir(&parent_lc, &crate_lc) {
+                proc_macro_dirs.insert(lib_parent.to_owned());
+            }
+            proc_macro_files.insert(lib_path);
+        }
+        proc_macro_dirs.insert(pm.crate_dir);
     }
     Ok(())
 }
@@ -280,6 +299,7 @@ pub(crate) fn record_cargo_extras(
 mod classify_extra_tests {
     use super::*;
     use crate::policy::{TrustDecision, evaluate_directory, evaluate_entries};
+    use crate::policy_cargo::{ProcMacroTarget, extract_cargo_proc_macro};
 
     #[test]
     fn classifies_python_build_files_and_proc_macro_sources() {
@@ -294,10 +314,11 @@ mod classify_extra_tests {
         }
         let toml = "[package]\nname = \"m\"\n[lib]\nproc-macro = true\n";
         assert_eq!(
-            extract_cargo_proc_macro_src_dir("crates/m/Cargo.toml", toml)
-                .unwrap()
-                .as_deref(),
-            Some("crates/m/src")
+            extract_cargo_proc_macro("crates/m/Cargo.toml", toml).unwrap(),
+            Some(ProcMacroTarget {
+                crate_dir: "crates/m".into(),
+                lib_path: None,
+            })
         );
         let (snap1, _) = evaluate_entries(
             [("Cargo.toml", toml.as_bytes()), ("src/lib.rs", b"pub fn a() {}")],

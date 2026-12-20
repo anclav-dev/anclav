@@ -56,8 +56,8 @@ export type TerminalApi = {
   terminalGreeting(id: string, text: string, slot?: number): Promise<void>
   /** Opens the profile's terminal window (it takes the shell over), or raises it. */
   terminalWindowShow(id: string): Promise<void>
-  /** Closes it: the shell comes back to the page. */
-  terminalWindowClose(id: string): Promise<void>
+  /** Closes it: the shell comes back to the page, or ends when `end` is true. */
+  terminalWindowClose(id: string, end?: boolean): Promise<void>
   /** A terminal window's own profile. */
   terminalProfile(): Promise<{ id: string; name: string }>
   terminalSettings(): Promise<TerminalSettings>

@@ -4,26 +4,26 @@ import type * as React from "react";
 
 import { cn } from '~/shared/lib/cn';
 
-const alertVariants = cva("relative rounded-md border px-3 py-2.5 text-card-foreground text-sm", {
+const alertVariants = cva("relative text-card-foreground text-sm", {
   defaultVariants: {
     surface: "default",
     variant: "default",
   },
   variants: {
     surface: {
-      default: "",
-      glass: "alert-glass",
+      default: "py-1",
+      glass: "rounded-md border px-3 py-2.5 alert-glass",
     },
     variant: {
-      default: "bg-input/32 [&_svg]:text-muted-foreground",
+      default: "[&_svg]:text-muted-foreground",
       sidebar:
-        "border-sidebar-border bg-sidebar-control-surface px-2 py-1.5 text-2xs [&_[data-slot=alert-description]]:block [&_[data-slot=alert-description]]:text-sidebar-muted-foreground",
+        "rounded-md border border-sidebar-border bg-sidebar-control-surface px-2 py-1.5 text-2xs [&_[data-slot=alert-description]]:block [&_[data-slot=alert-description]]:text-sidebar-muted-foreground",
       error:
-        "border-error/32 bg-error-surface text-error-foreground [&_[data-slot=alert-description]]:text-error-foreground/80 [&_svg]:text-error",
-      info: "border-info/32 bg-info/4 [&_svg]:text-info",
-      success: "border-success/32 bg-success/4 [&_svg]:text-success",
+        "text-error-foreground [&_[data-slot=alert-description]]:text-error-foreground/90 [&_svg]:text-error",
+      info: "[&_svg]:text-info",
+      success: "[&_svg]:text-success",
       warning:
-        "border-warning/32 bg-warning-surface text-warning-foreground [&_[data-slot=alert-description]]:text-warning-foreground/80 [&_svg]:text-warning",
+        "text-warning-foreground [&_[data-slot=alert-description]]:text-warning-foreground/80 [&_svg]:text-warning",
     },
   },
 });

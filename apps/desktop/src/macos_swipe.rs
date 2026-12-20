@@ -9,7 +9,7 @@
 //! frames and without modifying or swallowing any event.
 #![cfg_attr(target_os = "macos", allow(unsafe_code))]
 
-use tauri::AppHandle;
+use crate::AppHandle;
 
 /// Event emitted to [`crate::window::MAIN`] on macOS trackpad scroll phase
 /// transitions (`"began"`, `"ended"`, `"cancelled"`, `"momentum"`).
@@ -30,7 +30,7 @@ pub fn uninstall() {
 
 #[cfg(not(target_os = "macos"))]
 mod imp {
-    use tauri::AppHandle;
+    use crate::AppHandle;
 
     pub fn install(_app: &AppHandle) {}
 
@@ -48,7 +48,8 @@ mod imp {
     use objc2::rc::Retained;
     use objc2::runtime::AnyObject;
     use objc2_app_kit::{NSEvent, NSEventMask, NSEventPhase};
-    use tauri::{AppHandle, Emitter, Manager};
+    use tauri::{Emitter, Manager};
+    use crate::AppHandle;
 
     use super::SWIPE_PHASE_EVENT;
 

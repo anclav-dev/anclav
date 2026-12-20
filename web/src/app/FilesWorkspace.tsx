@@ -69,7 +69,7 @@ function FileTabsBar({
   return (
     <div
       data-files-tabbar
-      className="flex h-9 shrink-0 items-center justify-between gap-1 border-b border-border/60 bg-sidebar pe-2"
+      className="flex h-9 shrink-0 items-center justify-between gap-1 border-b border-border/60 bg-background pe-2"
     >
       <div
         role="tablist"
@@ -151,7 +151,7 @@ export function FilesWorkspace({ profile, files }: {
       data-files-workspace
       className="flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background animate-enter motion-reduce:animate-none narrow:flex-col"
     >
-      <div className="hidden h-8 shrink-0 items-center justify-between border-b border-border/60 bg-sidebar px-2 narrow:flex">
+      <div className="hidden h-8 shrink-0 items-center justify-between border-b border-border/60 bg-background px-2 narrow:flex">
         <Button
           size="xs"
           variant="ghost"

@@ -69,6 +69,7 @@ fn choose_refuses_root_system_dirs_case_insensitively_dot_secrets_and_anclav_hom
         home: PathBuf::from("/Users/me"),
         data_dir: PathBuf::from(data),
         personal: Vec::new(),
+        extra_forbidden: Vec::new(),
     };
     let refused = [
         ("/", Code::ProjectHome),
@@ -147,4 +148,37 @@ fn quick_roots_cap_at_five_and_listing_serializes_as_camel_case() {
     assert_eq!(json["displayCurrent"], "~");
     assert!(json["quickRoots"].is_array());
     assert!(json["entries"][0].get("isGitRepo").is_some());
+}
+
+#[test]
+fn choose_guards_alternate_windows_host_home_and_ssh_dir() {
+    let guard = FolderGuard {
+        home: PathBuf::from("/mnt/c/Users/Alice"),
+        data_dir: PathBuf::from("/home/anclav/.local/share/anclav"),
+        personal: Vec::new(),
+        extra_forbidden: vec![
+            PathBuf::from("/home/anclav"),
+            PathBuf::from("/mnt/c/Users/Alice/AppData"),
+            PathBuf::from("/mnt/c/Users/Alice/AppData/Local/anclav"),
+        ],
+    };
+    for (path, expected) in [
+        ("/mnt/c/Users/Alice", Code::ProjectHome),
+        ("/mnt/c/Users/Alice/.ssh", Code::ProjectKeys),
+        ("/mnt/c/Users/Alice/AppData/Local/anclav", Code::ProjectOwnData),
+        ("/mnt/c", Code::ProjectKeys),
+        ("/mnt/c/Windows", Code::ProjectKeys),
+        ("/mnt/c/windows/System32", Code::ProjectKeys),
+        ("/mnt/c/Program Files", Code::ProjectKeys),
+        ("/mnt/c/Program Files (x86)", Code::ProjectKeys),
+        ("/mnt/c/ProgramData/ssh", Code::ProjectKeys),
+    ] {
+        assert_eq!(
+            check_allowed_dir(Path::new(path), &guard).unwrap_err().code,
+            expected,
+            "path {path}"
+        );
+    }
+    assert!(check_allowed_dir(Path::new("/mnt/c/Users/Alice/Code/demo"), &guard).is_ok());
+    assert!(check_sensitive_system_dir(Path::new("/mnt/c/Users/Alice/Projects/app")).is_ok());
 }

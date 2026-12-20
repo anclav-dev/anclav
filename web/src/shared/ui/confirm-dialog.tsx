@@ -16,7 +16,7 @@ import {
 import { Button } from '~/shared/ui/button'
 import { t } from '~/shared/i18n'
 
-export function ConfirmDialog({ open, title, children, action, cancel = t('Cancel'), destructive = false, discouraged = false, onClose, onConfirm }: {
+export function ConfirmDialog({ open, title, children, action, cancel = t('Cancel'), destructive = false, discouraged = false, onClose, onCancel, onConfirm }: {
   open: boolean
   title: ReactNode
   children: ReactNode
@@ -30,10 +30,12 @@ export function ConfirmDialog({ open, title, children, action, cancel = t('Cance
    *  one focused), the action a plain one. */
   discouraged?: boolean
   onClose: () => void
+  /** Called only when dismissed or cancelled (Cancel button, Esc, backdrop click), never on confirm. */
+  onCancel?: () => void
   onConfirm: () => void
 }) {
   return (
-    <AlertDialog open={open} onOpenChange={next => { if (!next) onClose() }}>
+    <AlertDialog open={open} onOpenChange={next => { if (!next) { onCancel?.(); onClose() } }}>
       <AlertDialogPopup>
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>

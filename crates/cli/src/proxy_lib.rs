@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use anclav_app::SaveProxyInput;
-use anclav_domain::{ProfileId, ProxyId, ProxyKind, ProxyLine, ProxyNames, PublicExit, SavedProxy};
+use anclav_domain::{Exit, ProfileId, ProxyId, ProxyKind, ProxyLine, ProxyNames, PublicExit, SavedProxy};
 use anyhow::{Context, Result, bail};
 use clap::{Subcommand, ValueEnum};
 use rand::rng;
@@ -115,8 +115,13 @@ pub fn run(ctx: &Ctx, cmd: ProxyLibCmd) -> Result<()> {
             let prof_id = ProfileId::try_from(profile.as_str())?;
             let pid = ProxyId::try_from(proxy_id.as_str())?;
             ctx.prepare_secrets();
+            let old = ctx.snapshot_ssh_exit(&prof_id);
             ctx.profile_service()
                 .set_saved_exit(&prof_id, &pid, &ctx.proxies)?;
+            if let Some(old) = old {
+                // One out of reach keeps its line until the person removes it.
+                let _ = ctx.servers_service().retire_exit_key(&old, &Exit::None);
+            }
             println!("bound profile {prof_id} to saved proxy {pid}");
             Ok(())
         }
@@ -234,84 +239,5 @@ pub(crate) const fn kind_str(kind: ProxyKind) -> &'static str {
 }
 
 #[cfg(test)]
-mod tests {
-    use rand::SeedableRng;
-    use rand::rngs::StdRng;
-
-    use super::*;
-
-    #[test]
-    fn proxy_lib_add_list_bind_rm_end_to_end_never_leaks_passwords() {
-        let dir = tempfile::tempdir().unwrap();
-        let ctx = Ctx::for_tests(dir.path());
-        let pw_file = dir.path().join("pw.txt");
-        std::fs::write(&pw_file, "super-secret-pw\n").unwrap();
-
-        // Embedded password on CLI argument is refused without echoing it.
-        let err = add_proxy(
-            &ctx,
-            "socks5://alice:super-secret-pw@10.0.0.1:1080",
-            None,
-            None,
-            None,
-            None,
-        )
-        .unwrap_err()
-        .to_string();
-        assert!(!err.contains("super-secret-pw"), "{err}");
-
-        // Add via --password-file succeeds and never exposes password in formatted row.
-        let (saved, created) = add_proxy(
-            &ctx,
-            "socks5://alice@10.0.0.1:1080",
-            Some("EU Exit".into()),
-            None,
-            Some(&pw_file),
-            None,
-        )
-        .unwrap();
-        assert!(created);
-        let row = format_row(&saved, 0);
-        assert!(row.contains("EU Exit") && row.contains("10.0.0.1:1080"), "{row}");
-        assert!(!row.contains("super-secret-pw"), "{row}");
-
-        // Bind to profile, verify rm without --force refuses, and rm --force detaches & deletes.
-        let profile = ctx
-            .profile_service()
-            .create("Work", &mut StdRng::seed_from_u64(7))
-            .unwrap();
-        run(
-            &ctx,
-            ProxyLibCmd::Bind {
-                profile: profile.id.as_str().into(),
-                proxy_id: saved.id.as_str().into(),
-            },
-        )
-        .unwrap();
-        let bound = ctx.profile_service().get(&profile.id).unwrap();
-        assert_eq!(bound.exit, PublicExit::Saved { id: saved.id.clone() });
-        assert!(profile_counts(&ctx).unwrap().get(&saved.id) == Some(&1));
-
-        assert!(
-            run(
-                &ctx,
-                ProxyLibCmd::Rm {
-                    id: saved.id.as_str().into(),
-                    force: false,
-                },
-            )
-            .is_err()
-        );
-        run(
-            &ctx,
-            ProxyLibCmd::Rm {
-                id: saved.id.as_str().into(),
-                force: true,
-            },
-        )
-        .unwrap();
-        assert!(ctx.proxy_library().list().unwrap().is_empty());
-        let detached = ctx.profile_service().get(&profile.id).unwrap();
-        assert!(matches!(detached.exit, PublicExit::Socks5(_)));
-    }
-}
+#[path = "proxy_lib_tests.rs"]
+mod tests;

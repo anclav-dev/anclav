@@ -3,7 +3,8 @@
 //! saved window size, fitting inside the display while staying free to resize
 //! edge-to-edge in any direction (live VNC session resizing fills the window).
 
-use tauri::{AppHandle, LogicalSize, Manager, WebviewWindow, WebviewWindowBuilder, Wry};
+use tauri::{LogicalSize, Manager};
+use crate::{AppHandle, WebviewWindow, WebviewWindowBuilder};
 
 /// A window's default width, in points, before the person resizes one.
 const DEFAULT_WIDTH: f64 = 1280.0;
@@ -18,10 +19,10 @@ const MARGIN: f64 = 48.0;
 /// window's initial content size.
 pub fn shaped<'a>(
     app: &AppHandle,
-    builder: WebviewWindowBuilder<'a, Wry, AppHandle>,
+    builder: WebviewWindowBuilder<'a, AppHandle>,
     shown: (u16, u16),
     saved: Option<(u32, u32)>,
-) -> (WebviewWindowBuilder<'a, Wry, AppHandle>, LogicalSize<f64>) {
+) -> (WebviewWindowBuilder<'a, AppHandle>, LogicalSize<f64>) {
     let room = app
         .get_webview_window(crate::window::MAIN)
         .and_then(|main| room(&main));
@@ -75,7 +76,7 @@ fn room(window: &WebviewWindow) -> Option<LogicalSize<f64>> {
 /// window's title bar (its name, the window controls), with the system's
 /// buttons over its left end — one header, not two.
 #[cfg(target_os = "macos")]
-fn frame(builder: WebviewWindowBuilder<'_, Wry, AppHandle>) -> WebviewWindowBuilder<'_, Wry, AppHandle> {
+fn frame(builder: WebviewWindowBuilder<'_, AppHandle>) -> WebviewWindowBuilder<'_, AppHandle> {
     builder
         .title_bar_style(tauri::TitleBarStyle::Overlay)
         .hidden_title(true)
@@ -83,7 +84,7 @@ fn frame(builder: WebviewWindowBuilder<'_, Wry, AppHandle>) -> WebviewWindowBuil
 }
 
 #[cfg(not(target_os = "macos"))]
-fn frame(builder: WebviewWindowBuilder<'_, Wry, AppHandle>) -> WebviewWindowBuilder<'_, Wry, AppHandle> {
+fn frame(builder: WebviewWindowBuilder<'_, AppHandle>) -> WebviewWindowBuilder<'_, AppHandle> {
     builder
 }
 

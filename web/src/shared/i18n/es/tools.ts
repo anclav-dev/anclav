@@ -74,4 +74,5 @@ export const esTools: Record<string, string> = {
   'Allow permanently for this profile (re-asks if build files change)':
     'Permitir permanentemente en este perfil (vuelve a preguntar si cambian los archivos de compilación)',
   'Tool request: {tool}': 'Solicitud de herramienta: {tool}',
+  'Tool run pages': 'Páginas de ejecuciones',
 }

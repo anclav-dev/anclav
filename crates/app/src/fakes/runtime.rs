@@ -369,10 +369,16 @@ impl MachineRuntime for FakeRuntime {
         *self.last.borrow_mut() = None;
         Ok(())
     }
-    fn seal_records(&self, id: &ProfileId, into: &std::path::Path) -> PortResult<()> {
+    fn copy_records(&self, id: &ProfileId, into: &std::path::Path) -> PortResult<()> {
         self.calls
             .borrow_mut()
-            .push(format!("seal records of {id} into {}", into.display()));
+            .push(format!("copy records of {id} into {}", into.display()));
+        Ok(())
+    }
+    fn remove_unencrypted_records(&self, id: &ProfileId) -> PortResult<()> {
+        self.calls
+            .borrow_mut()
+            .push(format!("remove unencrypted records of {id}"));
         Ok(())
     }
 }

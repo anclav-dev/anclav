@@ -8,7 +8,7 @@ use anclav_domain::{
     ProfileVaultError, TotpCode, VaultEntry, VaultEntryId, VaultEntryInput, VaultEntrySummary, VaultSecret,
 };
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, WebviewWindow};
+use crate::{AppHandle, WebviewWindow};
 use zeroize::Zeroizing;
 
 use crate::clipboard::{self, SECRET_CLIPBOARD_TTL};

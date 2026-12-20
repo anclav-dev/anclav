@@ -13,7 +13,9 @@ use std::time::Duration;
 
 use anclav_host_program::{ProgramDirs, RunLimits, run_bounded};
 
-use crate::gitconfig::{Setting, expand, inside, is_include, named_paths, parse_answer, parse_file};
+use crate::gitconfig::{
+    Setting, expand, inside, is_include, named_paths, parse_answer, parse_file, user_home,
+};
 
 /// Config keys whose values git runs, or that name where it runs things from.
 const KEYS: &str = r"^(core\.(hookspath|fsmonitor|worktree|sshcommand|editor|pager|askpass)|sequence\.editor|diff\.external|gpg\.(.+\.)?program|filter\..+\.(clean|smudge|process)|diff\..+\.(textconv|command)|merge\..+\.driver|alias\..+|credential\.(.+\.)?helper|pager\..+|interactive\.difffilter|include\.path|includeif\..+\.path)$";
@@ -118,10 +120,11 @@ fn ask(git: &Path, git_dir: &Path) -> Vec<Setting> {
         .env("PATH", "/usr/bin:/bin")
         .env("GIT_TERMINAL_PROMPT", "0")
         .current_dir("/");
-    for var in ["HOME", "XDG_CONFIG_HOME"] {
-        if let Some(v) = std::env::var_os(var) {
-            cmd.env(var, v);
-        }
+    if let Some(home) = user_home() {
+        cmd.env("HOME", home);
+    }
+    if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()) {
+        cmd.env("XDG_CONFIG_HOME", xdg);
     }
     let Ok(out) = run_bounded(&mut cmd, RunLimits::new(GIT_TIMEOUT, MAX_ASK_BYTES, 0)) else {
         return Vec::new();
@@ -236,23 +239,30 @@ impl Watched {
 }
 
 fn stamps(project: &Path, read: &[PathBuf]) -> Vec<Stamp> {
-    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
-    let xdg = std::env::var_os("XDG_CONFIG_HOME").map_or_else(|| home.join(".config"), PathBuf::from);
-    let mut files: Vec<PathBuf> = vec![
-        project.join(".git"),
-        home.join(".gitconfig"),
-        xdg.join("git/config"),
-        "/etc/gitconfig".into(),
-        "/opt/homebrew/etc/gitconfig".into(),
-        "/usr/local/etc/gitconfig".into(),
-    ];
+    let home = user_home();
+    let xdg = std::env::var_os("XDG_CONFIG_HOME")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| home.as_ref().map(|h| h.join(".config")));
+    let mut files: Vec<PathBuf> = vec![project.join(".git")];
+    if let Some(home) = &home {
+        files.push(home.join(".gitconfig"));
+    }
+    if let Some(xdg) = xdg {
+        files.push(xdg.join("git/config"));
+    }
+    files.extend([
+        PathBuf::from("/etc/gitconfig"),
+        PathBuf::from("/opt/homebrew/etc/gitconfig"),
+        PathBuf::from("/usr/local/etc/gitconfig"),
+    ]);
     for dir in git_dirs(project) {
         files.push(dir.join("config"));
         files.push(dir.join("hooks"));
         // Included files: whatever the repository's own file names.
         for v in parse_file(&dir.join("config")) {
             if is_include(&v.key) {
-                files.push(dir.join(&v.value));
+                files.push(expand(&dir, &v.value).unwrap_or_else(|| dir.join(&v.value)));
             }
         }
     }

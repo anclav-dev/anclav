@@ -8,7 +8,8 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{Emitter, Manager};
+use crate::AppHandle;
 
 use anclav_app::{ActivityLog, AppError, LocalCrypt, ProfileStore, RuntimeStatus};
 #[cfg(test)]

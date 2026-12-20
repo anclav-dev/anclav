@@ -50,6 +50,11 @@ pub enum ControlRequest {
     ProjectReport {
         name: String,
     },
+    /// Wakes a running project's sync loop to immediately rescan its host folder
+    /// (used when external watchers like the Windows 9p watcher report changes).
+    RescanProject {
+        name: String,
+    },
     /// Starts, shows a page in, or stops the profile's browser (ADR 0009); its
     /// state comes back in the status.
     Browser {

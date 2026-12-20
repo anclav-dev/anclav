@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
-use tauri::AppHandle;
+use crate::AppHandle;
 
 #[path = "external_apps_cli.rs"]
 mod cli;

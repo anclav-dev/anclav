@@ -22,7 +22,7 @@ fn status_and_stop_without_an_agent_use_the_power_key() {
         link: Arc::new(AgentLink::default()),
         net: NetAsks::default(),
         idle,
-        routes: anclav_net::LocalRoutes::default(),
+        routes: RouteTable::default(),
         book: Arc::new(crate::activity::Book::open(
             dir.path().join("activity.json"),
             jiff::tz::TimeZone::UTC,
@@ -96,7 +96,7 @@ fn touch_activity_and_snooze_update_idle_status_and_clamp_duration() {
         link: Arc::new(AgentLink::default()),
         net: NetAsks::default(),
         idle: Arc::clone(&idle),
-        routes: anclav_net::LocalRoutes::default(),
+        routes: RouteTable::default(),
         book: Arc::new(crate::activity::Book::open(
             dir.path().join("activity.json"),
             jiff::tz::TimeZone::UTC,
@@ -157,18 +157,11 @@ fn touch_activity_and_snooze_update_idle_status_and_clamp_duration() {
     });
 }
 
-fn make_test_machine(
-    dir: &std::path::Path,
-    host_build: Option<crate::host_build::Live>,
-    host_build_relay: Option<Arc<std::sync::atomic::AtomicU64>>,
-) -> (Machine, UnixStream) {
+fn disconnected_machine(dir: &std::path::Path) -> Machine {
     let board = Arc::new(StatusBoard::new(dir.join("status.json")));
     let idle = Arc::new(Idle::new(anclav_vmm_protocol::IdlePolicy::default()));
     let ports = crate::port_forward::PortManager::new(dir.join("ports.sock"), Arc::clone(&board), &[]);
-    let link = Arc::new(AgentLink::default());
-    let (guest_host, guest_agent) = UnixStream::pair().unwrap();
-    link.connected_for_test(guest_host);
-    let machine = Machine {
+    Machine {
         run_dir: dir.to_owned(),
         projects: Projects::new(
             dir.to_owned(),
@@ -178,19 +171,31 @@ fn make_test_machine(
             Arc::clone(&idle),
         ),
         board,
-        link,
+        link: Arc::new(AgentLink::default()),
         net: NetAsks::default(),
         idle,
-        routes: anclav_net::LocalRoutes::default(),
+        routes: RouteTable::default(),
         book: Arc::new(crate::activity::Book::open(
             dir.join("activity.json"),
             jiff::tz::TimeZone::UTC,
         )),
         journal: Arc::new(crate::journal::Journal::new(dir, false, &[])),
-        host_build,
-        host_build_relay,
+        host_build: None,
+        host_build_relay: None,
         ports,
-    };
+    }
+}
+
+fn make_test_machine(
+    dir: &std::path::Path,
+    host_build: Option<crate::host_build::Live>,
+    host_build_relay: Option<Arc<std::sync::atomic::AtomicU64>>,
+) -> (Machine, UnixStream) {
+    let mut machine = disconnected_machine(dir);
+    let (guest_host, guest_agent) = UnixStream::pair().unwrap();
+    machine.link.connected_for_test(guest_host);
+    machine.host_build = host_build;
+    machine.host_build_relay = host_build_relay;
     (machine, guest_agent)
 }
 
@@ -327,4 +332,41 @@ fn computer_tools_in_relay_mode_pushes_plain_names_with_monotonic_generation() {
         }
         client.shutdown(std::net::Shutdown::Both).unwrap();
     });
+}
+
+#[test]
+fn stop_retry_preserves_origin_stopped_idle() {
+    // 1. Manual stop fails transiently -> idle_loop retry preserves stopped_idle = false.
+    let dir = tempfile::tempdir().unwrap();
+    let m = disconnected_machine(dir.path());
+    m.idle.ready();
+    assert!(stop_machine(&m, None, false).is_err());
+    let key = Arc::new(File::create(dir.path().join("power-key")).unwrap());
+    let unused = Unused {
+        machine: m.clone(),
+        shutdown: Some(key),
+    };
+    assert!(m.idle.step(&unused));
+    let st = m.board.get();
+    assert_eq!((st.phase, st.stopped_idle), (Phase::Stopping, false));
+
+    // 2. Idle stop fails transiently -> idle_loop or manual retry preserves stopped_idle = true.
+    for retry_via_idle in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        let m = disconnected_machine(dir.path());
+        m.idle.ready();
+        assert!(stop_machine(&m, None, true).is_err());
+        let key = File::create(dir.path().join("power-key")).unwrap();
+        if retry_via_idle {
+            let unused = Unused {
+                machine: m.clone(),
+                shutdown: Some(Arc::new(key)),
+            };
+            assert!(m.idle.step(&unused));
+        } else {
+            assert!(stop_machine(&m, Some(&key), false).is_ok());
+        }
+        let st = m.board.get();
+        assert_eq!((st.phase, st.stopped_idle), (Phase::Stopping, true));
+    }
 }

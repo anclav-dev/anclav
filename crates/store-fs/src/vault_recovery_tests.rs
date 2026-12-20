@@ -224,3 +224,46 @@ fn restore_succeeds_when_vault_file_does_not_exist_yet() {
     vault.restore_from_recovery_key(&encoded).unwrap();
     assert_eq!(keys.load(&account).unwrap(), Some(Zeroizing::new(raw)));
 }
+
+#[test]
+fn restore_with_leaves_vault_key_untouched_when_external_persist_fails() {
+    let dir = tempfile::tempdir().unwrap();
+    let layout = crate::Layout::new(dir.path());
+    let initial_key = [0x11u8; MASTER_KEY_LEN];
+    let vault = Vault::with_ram_key_for_tests(&layout, crate::ProgramDirs::only(vec![]), initial_key);
+
+    let vid = VaultId::try_from("abcdef0123456789abcdef0123456789".to_owned()).unwrap();
+    let prof = sample_profile_secrets("atomic-persist-secret");
+    SecretVault::set(&vault, &vid, &prof).unwrap();
+    let exported = vault.export_recovery_key().unwrap();
+
+    // Replace RAM key with a different placeholder so we can observe whether restore commits.
+    let stale_key = [0x22u8; MASTER_KEY_LEN];
+    vault.set_ram_master_key(stale_key);
+    assert!(SecretVault::get(&vault, &vid).is_err());
+
+    // Failing external persist (e.g. DPAPI SaveVaultMasterKey error) MUST NOT mutate RAM key.
+    let mut persisted = None;
+    let err = vault
+        .restore_from_recovery_key_with(&exported, |raw| {
+            persisted = Some(*raw);
+            Err("simulated DPAPI write error".to_owned())
+        })
+        .unwrap_err();
+    assert!(err.to_string().contains("simulated DPAPI write error"), "{err}");
+    assert_eq!(persisted, Some(initial_key));
+    assert!(
+        SecretVault::get(&vault, &vid).is_err(),
+        "RAM key must stay untouched after failed persist_external"
+    );
+
+    // Succeeding external persist commits atomically and unlocks vault.enc.
+    let restored = vault
+        .restore_from_recovery_key_with(&exported, |raw| {
+            assert_eq!(raw, &initial_key);
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(*restored, initial_key);
+    assert_eq!(SecretVault::get(&vault, &vid).unwrap(), prof);
+}

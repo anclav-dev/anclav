@@ -10,7 +10,7 @@ use anclav_domain::{
 };
 use anclav_host_build::FoundTool;
 use anclav_store_fs::ToolAskAlert;
-use tauri::AppHandle;
+use crate::AppHandle;
 
 use crate::Shared;
 use crate::computer_tools::{ToolsCache, isolation_for, push_tools_if_running};

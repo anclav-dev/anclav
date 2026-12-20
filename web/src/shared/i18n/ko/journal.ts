@@ -59,4 +59,5 @@ export const koJournal: Record<string, string> = {
   'Cut: the journal keeps the first megabyte of a body.': '잘림: 저널은 본문의 처음 1 MB만 보관합니다.',
   'This request is no longer in the journal.': '이 요청은 더 이상 저널에 없습니다.',
   '{n} characters more': '{n}자 더 있음',
+  'Journal pages': '저널 페이지',
 }

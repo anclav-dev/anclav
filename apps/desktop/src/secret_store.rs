@@ -9,7 +9,8 @@ use anclav_app::{
 };
 use anclav_store_fs::{DEFAULT_PLACE, MasterKeyBackend, SecretStoreSettings};
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter};
+use tauri::Emitter;
+use crate::AppHandle;
 use zeroize::Zeroizing;
 
 use crate::core::Core;
@@ -175,8 +176,9 @@ pub fn view(core: &Core) -> CommandResult<SecretStoreView> {
             }
         })
         .collect();
-    let master_key_backend =
-        (chosen.kind == StoreKind::Keychain).then(|| core.vault.active_master_key_backend().as_str());
+    let master_key_backend = (chosen.kind == StoreKind::Keychain).then(|| {
+        if core.vault.has_ram_master_key() { "dpapi" } else { core.vault.active_master_key_backend().as_str() }
+    });
     Ok(SecretStoreView {
         chosen: place(&chosen),
         stores,
@@ -337,11 +339,17 @@ pub async fn copy_vault_recovery_key(app: AppHandle) -> CommandResult<()> {
 pub async fn restore_vault_recovery_key(app: AppHandle, key: String) -> CommandResult<()> {
     let key = Zeroizing::new(key);
     off_main::run(app, move |_, shared| {
-        shared
-            .core
-            .vault
-            .restore_from_recovery_key(key.as_str())
-            .map_err(recovery_error)
+        #[cfg(feature = "headless-daemon")]
+        if shared.core.vault.is_ram_master_key() {
+            use crate::headless_daemon::host_actions::{save_vault_master_key, sync_restored_vault_key};
+            shared.core.vault.restore_from_recovery_key_with(key.as_str(), |raw| {
+                save_vault_master_key(raw)?;
+                sync_restored_vault_key(Zeroizing::new(*raw));
+                Ok(())
+            }).map_err(recovery_error)?;
+            return Ok(());
+        }
+        shared.core.vault.restore_from_recovery_key(key.as_str()).map_err(recovery_error)
     })
     .await
 }

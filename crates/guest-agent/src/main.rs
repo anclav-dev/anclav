@@ -44,6 +44,7 @@ mod browser_rows;
 mod browser_screen;
 mod browser_snapshot;
 mod browser_tab_host;
+mod browser_view;
 mod browser_wm;
 mod clock;
 #[cfg(target_os = "linux")]

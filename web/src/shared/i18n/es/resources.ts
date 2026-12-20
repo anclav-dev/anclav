@@ -218,4 +218,5 @@ export const esResources: Record<string, string> = {
   'Memory this machine takes from this computer over the last 5 minutes': 'Memoria que esta máquina toma de este ordenador en los últimos 5 minutos',
   'Space this profile takes on disk out of its limit': 'Espacio que ocupa este perfil en disco respecto a su límite',
   'This profile runs directly on your server': 'Este perfil se ejecuta directamente en tu servidor',
+  'Snapshot pages': 'Páginas de instantáneas',
 }

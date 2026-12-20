@@ -135,7 +135,7 @@ function SplitTerminalCell({
       <div
         className={cn(
           'flex h-6 shrink-0 items-center justify-between gap-1 border-b border-border/60 px-2 text-2xs transition-colors duration-hover',
-          focused ? 'bg-accent/60 text-foreground' : 'bg-sidebar text-muted-foreground',
+          focused ? 'bg-accent/60 text-foreground' : 'bg-background text-muted-foreground',
         )}
       >
         <div className="flex min-w-0 items-center gap-1.5">
@@ -183,7 +183,7 @@ function TerminalHeader({
   return (
     <header
       data-terminal-header
-      className="flex h-8.5 shrink-0 items-center justify-between gap-1 border-b border-border/60 bg-sidebar pe-2"
+      className="flex h-8.5 shrink-0 items-center justify-between gap-1 border-b border-border/60 bg-background pe-2"
     >
       <div className="flex h-full min-w-0 flex-1 items-stretch">
         <div

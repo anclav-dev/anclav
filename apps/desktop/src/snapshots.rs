@@ -2,7 +2,7 @@
 
 use anclav_domain::{SnapshotError, SnapshotId, SnapshotMeta};
 use serde::Serialize;
-use tauri::AppHandle;
+use crate::AppHandle;
 
 use crate::error::{Code, CommandError, CommandResult};
 use crate::off_main;

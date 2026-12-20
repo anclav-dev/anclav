@@ -126,13 +126,47 @@ fn main() -> Result<()> {
             place::uninstall(&layout, &sys)?;
             writeln!(out, "uninstalled")?;
         }
-        "start" | "start-direct" | "stop" | "status" | "adopt" | "forget" | "forget-direct"
-        | "direct-daemon" | "disk" | "init-crypt" | "unlock" | "lock" => {
-            machine_command(command, rest, &mut out)?;
+        cmd if is_machine_command(cmd) => {
+            machine_command(cmd, rest, &mut out)?;
         }
         _ => bail!("{USAGE}"),
     }
     Ok(())
+}
+
+fn is_machine_command(command: &str) -> bool {
+    matches!(
+        command,
+        "start"
+            | "start-direct"
+            | "stop"
+            | "status"
+            | "adopt"
+            | "forget"
+            | "forget-direct"
+            | "direct-daemon"
+            | "disk"
+            | "init-crypt"
+            | "unlock"
+            | "lock"
+            | "lock-unit"
+    )
+}
+
+/// Checks `ANCLAV_OWNER` for SSH-invoked profile commands; skips internal
+/// systemd unit subcommands (`direct-daemon`, `lock-unit`) that run without SSH.
+fn check_command_owner(
+    command: &str,
+    places: &machine::Places,
+    id: &str,
+    owner_raw: Option<&str>,
+    used_before: Option<&str>,
+) -> Result<()> {
+    if matches!(command, "direct-daemon" | "lock-unit") {
+        return Ok(());
+    }
+    let how = owner::Claim::of(command, used_before);
+    owner::claim(places, id, owner::token(owner_raw)?, how)
 }
 
 /// A profile's machine: `<profile> [args…] --data <folder>`.
@@ -146,13 +180,9 @@ fn machine_command(command: &str, rest: &[String], out: &mut impl Write) -> Resu
         runs: system::runtime_dir()?.join("anclav/run"),
     };
     let sys = system::Linux;
-    if command != "direct-daemon" {
-        // The unit runs the daemon; every command from the app says whose it is.
-        let owner = std::env::var(owner::OWNER_VAR).ok();
-        let used_before = std::env::var(owner::USED_BEFORE_VAR).ok();
-        let how = owner::Claim::of(command, used_before.as_deref());
-        owner::claim(&places, id, owner::token(owner.as_deref())?, how)?;
-    }
+    let owner = std::env::var(owner::OWNER_VAR).ok();
+    let used_before = std::env::var(owner::USED_BEFORE_VAR).ok();
+    check_command_owner(command, &places, id, owner.as_deref(), used_before.as_deref())?;
     match (command, args) {
         ("start", []) => machine::start(&places, id, &sys, &sys, &mut std::io::stdin().lock())?,
         ("start-direct", []) => {
@@ -177,8 +207,44 @@ fn machine_command(command: &str, rest: &[String], out: &mut impl Write) -> Resu
         }
         ("init-crypt", []) => crypt::init_crypt(&places, id, &sys, &sys, &mut std::io::stdin().lock())?,
         ("unlock", []) => crypt::unlock(&places, id, &sys, &sys, &mut std::io::stdin().lock())?,
-        ("lock", []) => crypt::lock(&places, id, &sys, &sys)?,
+        ("lock" | "lock-unit", []) => crypt::lock(&places, id, &sys, &sys)?,
         _ => bail!("{USAGE}"),
     }
     machine::report(&places, id, &sys, &sys, out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const OWNER: &str = "0123456789abcdef0123456789abcdef";
+    const OTHER: &str = "fedcba9876543210fedcba9876543210";
+
+    #[test]
+    fn lock_unit_skips_owner_check_while_ssh_lock_enforces_owner() {
+        assert!(is_machine_command("lock-unit"));
+        assert!(is_machine_command("lock"));
+
+        let dir = tempfile::tempdir().unwrap();
+        let places = machine::Places {
+            data: dir.path().join("data"),
+            runs: dir.path().join("run"),
+        };
+        owner::claim(
+            &places,
+            "work",
+            Some(OWNER),
+            owner::Claim::Make { used_before: false },
+        )
+        .unwrap();
+
+        // Systemd unit subcommands run outside SSH without ANCLAV_OWNER.
+        check_command_owner("lock-unit", &places, "work", None, None).unwrap();
+        check_command_owner("direct-daemon", &places, "work", None, None).unwrap();
+
+        // SSH-invoked `lock` strictly enforces ANCLAV_OWNER on owned profiles.
+        assert!(check_command_owner("lock", &places, "work", None, None).is_err());
+        assert!(check_command_owner("lock", &places, "work", Some(OTHER), None).is_err());
+        check_command_owner("lock", &places, "work", Some(OWNER), None).unwrap();
+    }
 }

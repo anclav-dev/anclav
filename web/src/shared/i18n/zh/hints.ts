@@ -327,7 +327,7 @@ export const zhHints: Record<string, string> = {
   'Only if it matches what your hosting provider shows': '仅当它与你的主机商显示的一致时',
   'Confirm that this is your server first': '请先确认这是你的服务器',
   'The account’s password, typed here once': '账户的密码，只在这里输入一次',
-  'A key pair of yours in ~/.ssh that the server already accepts': '你 ~/.ssh 中服务器已接受的一对密钥',
+  'A key pair of yours in {sshDir} that the server already accepts': '你 {sshDir} 中服务器已接受的一对密钥',
   'Type the password first': '请先输入密码',
   'Pick a key pair first': '请先选择一对密钥',
   'Log in once and leave the app’s key on the server': '登录一次，把应用的密钥留在服务器上',

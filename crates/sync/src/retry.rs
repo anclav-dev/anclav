@@ -117,6 +117,7 @@ impl Retries {
     /// the sides had `seen` there.
     pub fn refused(&mut self, path: &str, why: &str, on_guest: bool, now: Instant, seen: Seen) {
         if RACES.iter().any(|r| why.contains(r)) {
+            self.later.remove(path);
             self.soon.insert(path.to_owned());
             return;
         }
@@ -142,6 +143,19 @@ impl Retries {
     pub fn soon(&mut self, path: &str) {
         self.later.remove(path);
         self.soon.insert(path.to_owned());
+    }
+
+    /// `path` succeeded: clear any queued or lasting retry for it.
+    pub fn succeeded(&mut self, path: &str) {
+        self.soon.remove(path);
+        self.later.remove(path);
+    }
+
+    /// `path` and anything under it were removed: clear any queued or lasting retries.
+    pub fn removed_under(&mut self, path: &str) {
+        let prefix = format!("{path}/");
+        self.soon.retain(|p| p != path && !p.starts_with(&prefix));
+        self.later.retain(|p, _| p != path && !p.starts_with(&prefix));
     }
 
     /// Either side changed these paths: they are tried at once.
@@ -291,5 +305,57 @@ mod tests {
             Refused::of("the link points outside the project", true),
             Refused::Other
         );
+    }
+
+    #[test]
+    fn succeeded_clears_lasting_and_soon_retries() {
+        let mut r = Retries::default();
+        let t = Instant::now();
+        r.refused(
+            "disk.bin",
+            "No space left on device (os error 28)",
+            true,
+            t,
+            (None, None),
+        );
+        r.refused(
+            "ro/file.txt",
+            &format!("Permission denied (os error {})", libc::EACCES),
+            false,
+            t,
+            (None, None),
+        );
+        r.soon("race.txt");
+
+        let due = t + FIRST_WAIT;
+        assert_eq!(
+            r.take_due(due),
+            vec!["race.txt".to_owned(), "disk.bin".to_owned(), "ro/file.txt".to_owned()]
+        );
+        assert!(r.told().is_some());
+        assert_eq!(r.next(due), Some(Duration::ZERO));
+
+        r.succeeded("disk.bin");
+        r.succeeded("ro/file.txt");
+        assert_eq!(r.told(), None);
+        assert_eq!(r.next(due), None);
+        assert!(r.take_due(due).is_empty());
+        assert_eq!(r.waiting(due).count(), 0);
+    }
+
+    #[test]
+    fn removed_under_clears_path_and_descendants_only() {
+        let mut r = Retries::default();
+        let t = Instant::now();
+        let why = "No space left on device (os error 28)";
+        r.refused("dir", why, true, t, (None, None));
+        r.refused("dir/sub/file.txt", why, true, t, (None, None));
+        r.refused("dir2/keep.txt", why, true, t, (None, None));
+        r.soon("dir/queued.txt");
+
+        r.removed_under("dir");
+        let told = r.told().unwrap();
+        assert_eq!(told.path, "dir2/keep.txt");
+        assert_eq!(r.take_due(t + FIRST_WAIT), vec!["dir2/keep.txt".to_owned()]);
     }
 }

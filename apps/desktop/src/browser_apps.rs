@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use anclav_store_fs::Layout;
 use anclav_store_fs::native_host::{BROWSER_APPS, BrowserApp, browser_app};
 use serde::Serialize;
-use tauri::AppHandle;
+use crate::AppHandle;
 
 use crate::browser_page::Opened;
 use crate::error::{CommandError, CommandResult};

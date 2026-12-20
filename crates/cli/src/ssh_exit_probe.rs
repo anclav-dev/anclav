@@ -68,6 +68,7 @@ fn probe_from(ctx: Option<&Ctx>, from: ProbeFrom, host: &str, port: u16) -> Resu
         ProbeFrom::Server(id) => {
             let ctx = ctx.context("probing an SSH exit's host key needs the app's data")?;
             let host = ServerHost::try_from(host)?;
+            ctx.prepare_secrets();
             let out = keyscan_on_server(&ctx.servers, &ctx.vault, &*ctx.remote, &id, &host, port)?;
             Ok(host_key_from_keyscan(&out)?)
         }
@@ -102,5 +103,17 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(err.contains("--ssh-server"), "{err}");
+    }
+
+    #[test]
+    fn probe_from_server_prepares_secrets_before_keyscan() {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = Ctx::for_tests(dir.path());
+        let sid = ServerId::try_from("00000000000000c2").unwrap();
+        assert!(probe_from(Some(&ctx), ProbeFrom::Server(sid), "198.51.100.31", 22).is_err());
+        assert!(
+            ctx.secrets_prepared(),
+            "ProbeFrom::Server must prepare secrets before reading server vault secrets"
+        );
     }
 }

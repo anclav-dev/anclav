@@ -1,20 +1,23 @@
 /* After the start screen, when the app has no guest image yet (the first run):
-   the screen that gets one (`NoImageScreen`). Asked once per launch; «Later»
-   leaves the app usable and is remembered across language-switch reloads via
-   `sessionStorage` (`image-gate-session.ts`). Can also be reopened on demand
-   from the OverviewPage setup banner via `reopenTick`. */
+   opens the 3-step `OnboardingScreen` once (`onboardingDone` in `localStorage`).
+   Can also be reopened on demand from the OverviewPage setup banner or a
+   missing-image toast via `reopenTick`, which opens `NoImageScreen`. */
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 
-import { api } from '~/shared/api'
+import { api, type AppSettings } from '~/shared/api'
 import { useProfiles } from '~/shared/profiles-store'
 
-import { isImageGateDismissed, markImageGateDismissed } from './image-gate-session'
+import {
+  isImageGateDismissed, isOnboardingDone, isPreviewOnboardingForced, markImageGateDismissed, readOnboardingDraft,
+} from './image-gate-session'
 
+const OnboardingScreen = lazy(() => import('./OnboardingScreen').then(m => ({ default: m.OnboardingScreen })))
 const NoImageScreen = lazy(() => import('./NoImageScreen').then(m => ({ default: m.NoImageScreen })))
 
 type SetupGateState =
   | { status: 'pending' }
-  | { status: 'open'; sshWriteConfig: boolean }
+  | { status: 'open'; kind: 'onboarding'; initialSettings: AppSettings }
+  | { status: 'open'; kind: 'image'; sshWriteConfig: boolean }
   | { status: 'done' }
 
 export function ImageGate({ reopenTick = 0, onInstalled, onCreateFirstProfile, onConnectServer }: {
@@ -25,21 +28,25 @@ export function ImageGate({ reopenTick = 0, onInstalled, onCreateFirstProfile, o
 } = {}) {
   const { state } = useProfiles()
   const [gate, setGate] = useState<SetupGateState>(() =>
-    isImageGateDismissed() ? { status: 'done' } : { status: 'pending' },
+    isImageGateDismissed() || (!isPreviewOnboardingForced() && readOnboardingDraft() === null && isOnboardingDone())
+      ? { status: 'done' }
+      : { status: 'pending' },
   )
-  const lastReopenRef = useRef(0)
+  const lastReopenRef = useRef(reopenTick)
   const ready = state.status === 'ready'
 
   useEffect(() => {
-    if (!ready || gate.status !== 'pending' || isImageGateDismissed()) return
+    const forced = isPreviewOnboardingForced()
+    const hasDraft = readOnboardingDraft() !== null
+    if (!ready || gate.status !== 'pending' || isImageGateDismissed() || (!forced && !hasDraft && isOnboardingDone())) return
     let cancelled = false
     Promise.all([api.appSettings(), api.listServers().catch(() => [])]).then(
       ([s, servers]) => {
         if (cancelled) return
         const hasRemoteServer = servers.some(srv => srv.usable)
         setGate(
-          s.image === null && !hasRemoteServer
-            ? { status: 'open', sshWriteConfig: s.ssh.writeConfig }
+          forced || hasDraft || (s.image === null && !hasRemoteServer)
+            ? { status: 'open', kind: 'onboarding', initialSettings: s }
             : { status: 'done' },
         )
       },
@@ -55,12 +62,12 @@ export function ImageGate({ reopenTick = 0, onInstalled, onCreateFirstProfile, o
       s => {
         if (cancelled) return
         lastReopenRef.current = reopenTick
-        setGate({ status: 'open', sshWriteConfig: s.ssh.writeConfig })
+        setGate({ status: 'open', kind: 'image', sshWriteConfig: s.ssh.writeConfig })
       },
       () => {
         if (cancelled) return
         lastReopenRef.current = reopenTick
-        setGate({ status: 'open', sshWriteConfig: false })
+        setGate({ status: 'open', kind: 'image', sshWriteConfig: false })
       },
     )
     return () => { cancelled = true }
@@ -77,15 +84,26 @@ export function ImageGate({ reopenTick = 0, onInstalled, onCreateFirstProfile, o
   }
   const hasProfiles = state.status === 'ready' ? state.profiles.length > 0 : undefined
   return (
-    <Suspense fallback={<div data-start-screen data-image-gate className="fixed inset-0 z-gate bg-chrome" />}>
-      <NoImageScreen
-        initialSshConfig={gate.sshWriteConfig}
-        hasProfiles={hasProfiles}
-        onDone={finish}
-        onCreateFirstProfile={onCreateFirstProfile ? () => { finish(); onCreateFirstProfile() } : undefined}
-        onConnectServer={onConnectServer ? () => { dismiss(); onConnectServer() } : undefined}
-        onLater={dismiss}
-      />
+    <Suspense fallback={<div data-start-screen data-image-gate className="fixed inset-0 z-sheet bg-chrome" />}>
+      {gate.kind === 'onboarding' ? (
+        <OnboardingScreen
+          initialSettings={gate.initialSettings}
+          hasProfiles={hasProfiles}
+          onDone={finish}
+          onCreateFirstProfile={onCreateFirstProfile ? () => { finish(); onCreateFirstProfile() } : undefined}
+          onConnectServer={onConnectServer ? () => { dismiss(); onConnectServer() } : undefined}
+          onSkip={dismiss}
+        />
+      ) : (
+        <NoImageScreen
+          initialSshConfig={gate.sshWriteConfig}
+          hasProfiles={hasProfiles}
+          onDone={finish}
+          onCreateFirstProfile={onCreateFirstProfile ? () => { finish(); onCreateFirstProfile() } : undefined}
+          onConnectServer={onConnectServer ? () => { dismiss(); onConnectServer() } : undefined}
+          onLater={dismiss}
+        />
+      )}
     </Suspense>
   )
 }

@@ -97,3 +97,40 @@ fn pre_cancel_before_start_marks_transfer_cancelled_and_stays_bounded() {
         "newest retained"
     );
 }
+
+#[test]
+fn ephemeral_pasted_file_removes_only_the_file_not_parent_dir_while_user_files_stay() {
+    let tmp = tempfile::tempdir().unwrap();
+    let paste_dir = tmp.path().join("tmp-paste");
+    std::fs::create_dir(&paste_dir).unwrap();
+    let clip_img1 = paste_dir.join("pasted-1.png");
+    let clip_img2 = paste_dir.join("pasted-2.png");
+    let user_file = tmp.path().join("report.pdf");
+    std::fs::write(&clip_img1, b"png1").unwrap();
+    std::fs::write(&clip_img2, b"png2").unwrap();
+    std::fs::write(&user_file, b"pdf").unwrap();
+
+    let t = Transfers::default();
+    let staged_eph = pick_validated_paths(&t, vec![clip_img1.clone(), clip_img2.clone()], true);
+    assert_eq!(staged_eph.len(), 2);
+    let staged_user = pick_validated_paths(&t, vec![user_file.clone()], false);
+    assert_eq!(staged_user.len(), 1);
+
+    // Taking and dropping an ephemeral entry deletes only that single file, leaving tmp-paste and sibling intact.
+    let entry1 = t.take(&staged_eph[0].token).unwrap();
+    assert!(clip_img1.exists());
+    drop(entry1);
+    assert!(!clip_img1.exists(), "ephemeral pasted file must be deleted on drop");
+    assert!(paste_dir.exists(), "shared tmp-paste dir must never be deleted");
+    assert!(clip_img2.exists(), "sibling pasted file must stay intact");
+
+    // Discarding an ephemeral token deletes its file.
+    t.discard(&[staged_eph[1].token.clone()]);
+    assert!(!clip_img2.exists(), "discarded ephemeral file must be deleted");
+    assert!(paste_dir.exists(), "shared tmp-paste dir must still exist");
+
+    // Non-ephemeral user files (CF_HDROP) must NEVER be deleted on take/drop or discard.
+    let user_entry = t.take(&staged_user[0].token).unwrap();
+    drop(user_entry);
+    assert!(user_file.exists(), "user file must never be deleted");
+}

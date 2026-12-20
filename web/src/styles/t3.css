@@ -289,41 +289,41 @@
   }
 }
 
-/* anclav Carbon dark palette (docs/DESIGN.md §6): deep canvas #080808,
-   sidebar/cards #111111, dialogs #0f0f0f, popups #141414, fields #161616, hover #1e1e1e. */
+/* anclav Carbon dark palette (docs/DESIGN.md §6): recessed sidebar/wells #080808,
+   canvas #141414, dialogs #171717, popups #1b1b1b, fields #1e1e1e, hover/border #262626. */
 :root {
   color-scheme: dark;
-  --background: #080808;
-  --app-chrome-background: #080808;
+  --background: #141414;
+  --app-chrome-background: #141414;
   --foreground: #ededed;
-  --card: #111111;
+  --card: #080808;
   --card-foreground: var(--foreground);
-  --popover: #0f0f0f;
+  --popover: #171717;
   --popover-foreground: var(--foreground);
   /* Popups (`popup-surface`): calm opaque surface above canvas/dialogs with subtle 1 px ring. */
-  --popup: #141414;
+  --popup: #1b1b1b;
   --popup-border: rgba(186, 186, 186, 0.1);
-  --popup-accent: #1e1e1e;
-  /* Form controls (`Input`, `Select`, `Textarea`, `Checkbox`, `ColorPicker`):
-     calm elevated fill clearly distinct on `#080808` canvas, `#0f0f0f` dialogs and `#111111` cards. */
-  --field: #161616;
+  --popup-accent: #262626;
+  /* Form controls (`Input`, `Select`, `Textarea`, `Checkbox`, `ColorPicker`, surface buttons):
+     calm elevated fill clearly distinct on `#141414` canvas, `#171717` dialogs and `#080808` cards. */
+  --field: #1e1e1e;
   --primary: var(--brand-accent);
   --primary-foreground: var(--brand-accent-foreground);
-  --secondary: #161616;
+  --secondary: #1e1e1e;
   --secondary-foreground: var(--foreground);
-  --muted: #161616;
+  --muted: #1e1e1e;
   --muted-foreground: #a1a1a1;
   --placeholder: #8c8c8c;
   --secondary-label: #8c8c8c;
   --icon-muted: var(--muted-foreground);
-  --accent: #1e1e1e;
+  --accent: #262626;
   --accent-foreground: var(--foreground);
   --error: #cf4a44;
   --error-foreground: color-mix(in srgb, var(--error) 80%, var(--foreground));
   --error-surface: color-mix(in oklab, var(--destructive) 16%, transparent);
   --destructive: var(--error);
   --destructive-foreground: var(--error-foreground);
-  --border: #1e1e1e;
+  --border: #262626;
   --input: rgba(186, 186, 186, 0.1);
   /* Tab-only calm neutral focus ring (`shared/lib/tab-focus.ts`): hidden by
      default and revealed statically on `:root[data-tab-focus="on"]`, never accent/orange. */
@@ -337,7 +337,7 @@
   --warning: var(--color-amber-500);
   --warning-foreground: var(--color-amber-400);
   --warning-surface: color-mix(in oklab, var(--warning) 16%, transparent);
-  --sidebar: #111111;
+  --sidebar: #080808;
   --sidebar-foreground: var(--foreground);
   --sidebar-muted-foreground: var(--muted-foreground);
   --sidebar-row-hover: rgb(255 255 255 / 5%);

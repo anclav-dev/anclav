@@ -30,6 +30,7 @@ export const jaBrowser: Record<string, string> = {
   'Take from this computer': 'このコンピュータから取得',
   'Choose a folder…': 'フォルダを選択…',
   'Folder of Windows fonts': 'Windows フォントのフォルダ',
+  'Folder of macOS fonts': 'macOS フォントのフォルダ',
   'No fonts of this system there': 'このシステムのフォントが見つかりません',
   'Not taken yet: sites see too few of its fonts': '未取得：サイトから見えるフォントが少なすぎます',
   '{n} families, every base one': '{n} ファミリー（基本フォント完備）',
@@ -294,4 +295,5 @@ export const jaBrowser: Record<string, string> = {
   'Installs the isolated browser and its components on this VPS.': 'この VPS に分離ブラウザと必要なコンポーネントをインストールします。',
   'Installing browser…': 'ブラウザをインストール中…',
   'Enter your sudo password in Terminal to finish installing the browser.': 'ブラウザのインストールを完了するには、ターミナルで sudo パスワードを入力してください。',
+  'Extension pages': '拡張機能のページ',
 }

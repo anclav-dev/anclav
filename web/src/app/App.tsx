@@ -1,4 +1,4 @@
-/* The app shell: the persistent sidebar (#111111) flush from y = 0, then the
+/* The app shell: the persistent sidebar (#080808) flush from y = 0, then the
    profile/page column (#0b0b0b) behind a hairline — straight edges, no rounded
    corner. On macOS the window buttons sit inside the unified 40 px header row
    (`styles/desktop.css`) with no separate strip above the frame. An active
@@ -10,12 +10,14 @@ import { lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from
 
 import { isBrowserOnlyProfile, type ProfileView } from '~/features/profile'
 import { NewProfileDialog, ProfilesSection, type CreatedProfileMeta } from '~/features/profiles'
-import { UnlockStoreDialog } from '~/features/settings'
+import { UnlockStoreHost } from '~/features/settings'
 import { onShowTerminalTab, runInTerminal } from '~/features/terminal'
 import { refreshPendingTransfers, usePendingTransfers } from '~/features/transfer'
 import { api } from '~/shared/api'
 import { startAppUpdateMonitor } from '~/shared/app-update-store'
+import { desktopPlatform } from '~/shared/lib/platform'
 import { reconcileDirectBrowserAutoInstalls } from '~/shared/direct-browser-setup'
+import { listenCrossWindowToastActions, onRequestImageSetup } from '~/shared/failure-toast'
 import { startHostPressureMonitor } from '~/shared/host-pressure'
 import { initImageUpdateCheck } from '~/shared/image-update-store'
 import { cn } from '~/shared/lib/cn'
@@ -23,10 +25,10 @@ import { watchSidebarWidth } from '~/shared/lib/panel-size'
 import { useShortcutHints } from '~/shared/lib/shortcut-hints'
 import { requestSpotlight } from '~/shared/lib/spotlight'
 import { useProfiles, useProfileSummary } from '~/shared/profiles-store'
-import { onUnlockAsked, type UnlockAsk } from '~/shared/secret-unlock'
 import { STORAGE_KEYS, readStored, writeStored } from '~/shared/storage'
 import { ContextMenuHost } from '~/shared/ui/context-menu'
 import { BrowserWorkspaceSkeleton, FilesWorkspaceSkeleton, TerminalDrawerSkeleton } from '~/shared/ui/page-skeletons'
+import { onWinEngineBecameRunnable, useSuppressLocalImageGate } from '~/shared/win-engine-store'
 
 import { AppSidebar } from './AppSidebar'
 import { useBrowserPages } from './browser-pages'
@@ -38,6 +40,7 @@ import { setProfileSettingsExpanded, useProfileConfigure } from './profile-confi
 import { ProfileTopBar } from './ProfileTopBar'
 import { ProgramPageDialog } from './ProgramPageDialog'
 import { QuitGuard } from './QuitGuard'
+import { ReleaseHighlightsDialog } from './ReleaseHighlightsDialog'
 import { SidebarToggle } from './SidebarToggle'
 import { StarPrompt } from './StarPrompt'
 import { TelemetryPrompt } from './TelemetryPrompt'
@@ -48,6 +51,7 @@ import { COMPONENTS, OVERVIEW, SETTINGS, type TabItem } from './tabs'
 import { ToolAskDialog } from './ToolAskDialog'
 import { useAddress } from './useAddress'
 import { useAppKeys } from './useAppKeys'
+import { WinEngineBanner } from './WinEngineBanner'
 import type { WorkspaceSurface } from './workspace-mode-model'
 import { dropProfile, followProfiles, startWorkspaces, useWorkspace, workspaces } from './workspace-mode-store'
 import { WorkspaceTopBar } from './WorkspaceTopBar'
@@ -109,6 +113,7 @@ function ProfileFollower({ openProfile, openSettings, openTransfer }: {
   }), [openProfile])
   useEffect(() => api.onOpenProfile(openProfile), [openProfile])
   useEffect(() => api.onOpenSettings(openSettings), [openSettings])
+  useEffect(() => listenCrossWindowToastActions(), [])
   useEffect(() => api.onTransferStaged(id => {
     void refreshPendingTransfers()
     openTransfer(id)
@@ -117,13 +122,13 @@ function ProfileFollower({ openProfile, openSettings, openTransfer }: {
   useEffect(() => {
     startAppUpdateMonitor()
     void initImageUpdateCheck()
-    if (window.location.hash) return
-    void refreshPendingTransfers().then(items => {
-      const newest = items[0]
-      if (!newest) return
-      const ageSecs = Math.floor(Date.now() / 1000) - newest.createdAtUnix
-      if (ageSecs <= 60) openTransfer(newest.id)
-    })
+    const sync = () => {
+      void refreshPendingTransfers().then(([newest]) => {
+        if (!window.location.hash && newest && Math.floor(Date.now() / 1000) - newest.createdAtUnix <= 60) openTransfer(newest.id)
+      })
+    }
+    sync()
+    return onWinEngineBecameRunnable(sync)
   }, [openTransfer])
   return null
 }
@@ -132,21 +137,6 @@ function useLazyMount(open: boolean): boolean {
   const [mounted, setMounted] = useState(open)
   if (open && !mounted) setMounted(true)
   return mounted
-}
-
-function UnlockStoreHost() {
-  const [ask, setAsk] = useState<UnlockAsk | null>(null)
-  const mounted = useLazyMount(ask !== null)
-  const done = useCallback((finished: UnlockAsk) => {
-    setAsk(cur => (cur === finished ? null : cur))
-  }, [])
-  useEffect(() => onUnlockAsked(setAsk), [])
-  if (!mounted) return null
-  return (
-    <Suspense fallback={null}>
-      <UnlockStoreDialog ask={ask} onDone={done} />
-    </Suspense>
-  )
 }
 
 function AppDialogs({ creating, onCreatingChange, onCreated, onSetupImage, switching, onSwitchingChange, onPick }: {
@@ -223,9 +213,9 @@ function MainTopBar({
     )
   }
   if (showWorkspaceBar) return <WorkspaceTopBar rescue={folded} />
-  return !isSettings
-    ? <div data-tauri-drag-region aria-hidden className="h-8 shrink-0 narrow:hidden" />
-    : null
+  const platform = !isSettings ? desktopPlatform() : null
+  if (platform === 'windows') return <div data-tauri-drag-region aria-hidden className="h-(--workspace-topbar-height) shrink-0 narrow:hidden" />
+  return platform === 'mac' ? <div data-tauri-drag-region aria-hidden className="h-8 shrink-0 narrow:hidden" /> : null
 }
 
 const TERMINAL_EXIT_MS = 140
@@ -272,11 +262,15 @@ function ProfileWorkspaceBody({ profile, surface, terminalOpen, terminalMaximize
   )
 }
 
-function useSetupState() {
+function useSetupState(suppressImageGate: boolean) {
   const [setupTick, setSetupTick] = useState(0)
   const [imageRev, setImageRev] = useState(0)
   const reopenSetup = useCallback(() => setSetupTick(n => n + 1), [])
   const onImageInstalled = useCallback(() => setImageRev(n => n + 1), [])
+  useEffect(
+    () => (suppressImageGate ? undefined : onRequestImageSetup(reopenSetup)),
+    [suppressImageGate, reopenSetup],
+  )
   return { setupTick, imageRev, reopenSetup, onImageInstalled }
 }
 
@@ -288,10 +282,11 @@ export function App() {
   const { tab, transfer, transferProfile } = address
   const profile = tab === 'overview' && !transfer ? address.profile : null
   const pendingTransfers = usePendingTransfers()
+  const suppressImageGate = useSuppressLocalImageGate()
   const workspace = useWorkspace(profile)
   const [creating, setCreating] = useState(false)
   const [switching, setSwitching] = useState(false)
-  const { setupTick, imageRev, reopenSetup, onImageInstalled } = useSetupState()
+  const { setupTick, imageRev, reopenSetup, onImageInstalled } = useSetupState(suppressImageGate)
   const { collapsed, peek, setPeek, toggle } = useCollapsed()
   const terminalOpen = profile !== null && workspace.terminal.open
   const terminalMaximized = terminalOpen && workspace.terminal.maximized
@@ -341,9 +336,10 @@ export function App() {
       <StartGate />
       <StartResourceHost />
       <StarPrompt />
+      <ReleaseHighlightsDialog onOpenSettings={openSettingsSection} />
       <TelemetryPrompt />
       <IdleGraceBanner />
-      <ImageGate reopenTick={setupTick} onInstalled={onImageInstalled} onCreateFirstProfile={newProfile} onConnectServer={() => { requestSpotlight('settings:servers'); openSettingsSection('integrations') }} />
+      {suppressImageGate ? null : <ImageGate reopenTick={setupTick} onInstalled={onImageInstalled} onCreateFirstProfile={newProfile} onConnectServer={() => { requestSpotlight('settings:servers'); openSettingsSection('integrations') }} />}
       <UnlockStoreHost />
       <CloseGuard />
       <QuitGuard />
@@ -352,9 +348,7 @@ export function App() {
       <div data-app-frame data-sidebar-collapsed={folded ? '' : undefined}
         className={cn('grid h-dvh min-h-0 min-w-0 grid-rows-[minmax(0,1fr)] narrow:grid-cols-1 narrow:grid-rows-[auto_minmax(0,1fr)] has-data-[sidebar-look=rail]:grid-cols-[3.5rem_minmax(0,1fr)]',
           folded ? 'grid-cols-[minmax(0,1fr)]' : 'grid-cols-[var(--app-sidebar-width,236px)_minmax(0,1fr)]')}>
-        {rescue ? (
-          <CollapsedSidebarRescue pendingTransferCount={pendingCount} onToggle={toggle} onPeek={() => setPeek(true)} />
-        ) : null}
+        {rescue ? <CollapsedSidebarRescue pendingTransferCount={pendingCount} onToggle={toggle} onPeek={() => setPeek(true)} /> : null}
         <AppSidebar tab={tab} selectedTab={tab === 'overview' && (profile || transfer) ? null : tab} mainTabs={MAIN_TABS} bottomTabs={BOTTOM_TABS}
           collapsed={folded} peek={peek} onToggleCollapsed={toggle} onPeekEnd={() => setPeek(false)}
           onHome={() => openProfile(null)} onNewProfile={newProfile} onSwitcher={openSwitcher} onSelectProfile={pickProfile}
@@ -366,9 +360,9 @@ export function App() {
             surface={surface} terminalOpen={terminalOpen} configuring={configuring}
             onConfigure={toggleConfigure} onOpenSettings={openSettingsAt} onHome={pickProfile}
             onOpenView={(id, v) => { setProfileSettingsExpanded(id, false); workspaces.showHub(id); showView(id, v) }}
-            onDeleted={handleDeleted}
-            onCloned={id => openProfile(id, 'overview')}
+            onDeleted={handleDeleted} onCloned={id => openProfile(id, 'overview')}
           />
+          <WinEngineBanner rescue={isSettings && folded} topBar={isSettings} />
           <ProfileWorkspaceBody
             profile={profile} surface={surface} terminalOpen={terminalOpen}
             terminalMaximized={terminalMaximized} workspace={workspace}

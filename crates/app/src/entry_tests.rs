@@ -18,13 +18,13 @@ fn inherit_off_and_custom_entry_resolve_and_fail_closed_on_wireguard_exit() {
 
     // Default Off -> Direct.
     assert_eq!(
-        resolve_boot_entry(&p, &EntryRoute::Off, &vault, &NoEntryTunnel).unwrap(),
+        resolve_boot_entry(&p, &EntryRoute::Off, &vault, &crate::NoProxies, &NoEntryTunnel).unwrap(),
         BootEntry::Direct
     );
 
     // Global Tor default -> inherited with per-profile isolation token.
     let global = EntryRoute::Tor { port: 9050 };
-    let resolved = resolve_boot_entry(&p, &global, &vault, &NoEntryTunnel).unwrap();
+    let resolved = resolve_boot_entry(&p, &global, &vault, &crate::NoProxies, &NoEntryTunnel).unwrap();
     assert_eq!(
         resolved,
         BootEntry::Tor {
@@ -34,9 +34,9 @@ fn inherit_off_and_custom_entry_resolve_and_fail_closed_on_wireguard_exit() {
     );
 
     // Per-profile Off overrides global default.
-    let p = set_profile_entry(&store, &vault, &p.id, ProfileEntryChoice::Off).unwrap();
+    let p = set_profile_entry(&store, &vault, &crate::NoProxies, &p.id, ProfileEntryChoice::Off).unwrap();
     assert_eq!(
-        resolve_boot_entry(&p, &global, &vault, &NoEntryTunnel).unwrap(),
+        resolve_boot_entry(&p, &global, &vault, &crate::NoProxies, &NoEntryTunnel).unwrap(),
         BootEntry::Direct
     );
 
@@ -53,18 +53,20 @@ fn inherit_off_and_custom_entry_resolve_and_fail_closed_on_wireguard_exit() {
     let p = set_profile_entry(
         &store,
         &vault,
+        &crate::NoProxies,
         &p.id,
         ProfileEntryChoice::Custom(EntryConfig::Http(entry_proxy.clone())),
     )
     .unwrap();
     assert_eq!(
-        resolve_boot_entry(&p, &EntryRoute::Off, &vault, &NoEntryTunnel).unwrap(),
+        resolve_boot_entry(&p, &EntryRoute::Off, &vault, &crate::NoProxies, &NoEntryTunnel).unwrap(),
         BootEntry::Http(entry_proxy)
     );
     // Existing exit password isn't lost, and entry error rejects bad port.
     let bad = set_profile_entry(
         &store,
         &vault,
+        &crate::NoProxies,
         &p.id,
         ProfileEntryChoice::Custom(EntryConfig::Tor { port: 0 }),
     );
@@ -82,7 +84,7 @@ fn inherit_off_and_custom_entry_resolve_and_fail_closed_on_wireguard_exit() {
     remote.location = Location::Server(sid.clone());
     remote.entry = EntryOverride::Custom(EntryRoute::SshServer { server_id: sid });
     assert!(matches!(
-        check_entry_ready(&remote, &EntryRoute::Off, &vault),
+        check_entry_ready(&remote, &EntryRoute::Off, &vault, &crate::NoProxies),
         Err(AppError::Entry {
             source: EntryError::SshEntryOnRemoteProfile,
             ..
@@ -112,22 +114,23 @@ fn a_server_profile_never_inherits_the_entry_hop_nor_its_secrets() {
     let default_entry = save_default_entry(&wg, &vault).unwrap();
 
     // Here, the default entry hop is the machine's, secrets and all.
-    let here = resolve_boot_entry(&local, &default_entry, &vault, &NoEntryTunnel).unwrap();
+    let here = resolve_boot_entry(&local, &default_entry, &vault, &crate::NoProxies, &NoEntryTunnel).unwrap();
     assert!(here.secrets().wg_private_key.is_some());
 
     // On a server, `Inherit` means no entry hop: nothing of it is sent there.
     let mut remote = local.clone();
     remote.location = Location::Server(ServerId::try_from("0123456789abcdef").unwrap());
     assert_eq!(effective_entry_route(&remote, &default_entry), EntryRoute::Off);
-    let boot = resolve_boot_entry(&remote, &default_entry, &vault, &NoEntryTunnel).unwrap();
+    let boot =
+        resolve_boot_entry(&remote, &default_entry, &vault, &crate::NoProxies, &NoEntryTunnel).unwrap();
     assert_eq!(boot, BootEntry::Direct);
     assert_eq!(boot.secrets(), ExitSecrets::default());
-    check_entry_ready(&remote, &default_entry, &vault).unwrap();
+    check_entry_ready(&remote, &default_entry, &vault, &crate::NoProxies).unwrap();
 
     // A check this computer makes through the server profile's exit still hides
     // this computer behind the default entry hop.
     assert_eq!(
-        resolve_entry_config_here(&remote, &default_entry, &vault).unwrap(),
+        resolve_entry_config_here(&remote, &default_entry, &vault, &crate::NoProxies).unwrap(),
         wg
     );
 }
@@ -170,13 +173,29 @@ fn an_entry_that_is_not_saved_puts_the_vault_back_before_anyone_else_writes_it()
         .unwrap();
         ProfileEntryChoice::Custom(EntryConfig::Socks5(proxy))
     };
-    let p = set_profile_entry(&store, &*vault, &p.id, hop("a.example", "pass-a")).unwrap();
+    let p = set_profile_entry(
+        &store,
+        &*vault,
+        &crate::NoProxies,
+        &p.id,
+        hop("a.example", "pass-a"),
+    )
+    .unwrap();
     let key = p.vault_id.clone().unwrap();
     let before = SecretVault::get(&*vault, &key).unwrap();
 
     other_writer_after_the_lock(&store, &vault, &key, "FIRST");
     *store.fail_save.borrow_mut() = true;
-    assert!(set_profile_entry(&store, &*vault, &p.id, hop("b.example", "pass-b")).is_err());
+    assert!(
+        set_profile_entry(
+            &store,
+            &*vault,
+            &crate::NoProxies,
+            &p.id,
+            hop("b.example", "pass-b")
+        )
+        .is_err()
+    );
     *store.fail_save.borrow_mut() = false;
 
     let now = SecretVault::get(&*vault, &key).unwrap();
@@ -187,6 +206,7 @@ fn an_entry_that_is_not_saved_puts_the_vault_back_before_anyone_else_writes_it()
             &profiles.get(&p.id).unwrap(),
             &EntryRoute::Off,
             &*vault,
+            &crate::NoProxies,
             &NoEntryTunnel
         )
         .unwrap()
@@ -205,4 +225,70 @@ fn an_entry_that_is_not_saved_puts_the_vault_back_before_anyone_else_writes_it()
     let now = SecretVault::get(&*vault, &key).unwrap();
     assert_eq!(now.exit, before.exit);
     assert_eq!(now.variables.len(), 2, "both other writes are kept");
+}
+
+#[test]
+fn set_profile_entry_and_checks_reject_saved_proxy_with_host_dns() {
+    use anclav_domain::{ProxyId, ProxyKind, ProxyNames, PublicProxy, SavedProxy};
+
+    use crate::fakes::FakeProxies;
+
+    let store = FakeStore::default();
+    let vault = FakeVault::default();
+    let proxies = FakeProxies::default();
+    let profiles = ProfileService::new(&store, &FakeHost, &vault);
+    let mut rng = rand::rngs::StdRng::seed_from_u64(99);
+
+    let host_dns = SavedProxy {
+        id: ProxyId::generate(&mut rng),
+        name: Some("HostDns".into()),
+        kind: ProxyKind::Socks5,
+        proxy: PublicProxy {
+            host: "exit.example".into(),
+            port: 1080,
+            user: None,
+            names: ProxyNames::Host,
+        },
+        last_check: None,
+    };
+    proxies.save(&host_dns).unwrap();
+
+    let p = profiles.create("SavedHostDns", &mut rng).unwrap();
+    let p = profiles.set_saved_exit(&p.id, &host_dns.id, &proxies).unwrap();
+
+    let err = set_profile_entry(
+        &store,
+        &vault,
+        &proxies,
+        &p.id,
+        ProfileEntryChoice::Custom(EntryConfig::Tor { port: 9050 }),
+    )
+    .unwrap_err();
+    assert!(
+        matches!(
+            err,
+            AppError::Entry {
+                source: EntryError::IncompatibleWithHostDns,
+                ..
+            }
+        ),
+        "{err:?}"
+    );
+    assert_eq!(profiles.get(&p.id).unwrap().entry, EntryOverride::Inherit);
+
+    let tor = EntryRoute::Tor { port: 9050 };
+    assert!(matches!(
+        check_entry_ready(&p, &tor, &vault, &proxies),
+        Err(AppError::Entry {
+            source: EntryError::IncompatibleWithHostDns,
+            ..
+        })
+    ));
+    assert!(matches!(
+        resolve_boot_entry(&p, &tor, &vault, &proxies, &NoEntryTunnel),
+        Err(AppError::Entry {
+            source: EntryError::IncompatibleWithHostDns,
+            ..
+        })
+    ));
 }

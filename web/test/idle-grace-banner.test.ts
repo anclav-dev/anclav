@@ -187,7 +187,7 @@ describe('IdleGraceBanner', () => {
 
     // Reactive StarPrompt stacking without DOM polling.
     await act(async () => { setStarPromptVisible(true) })
-    assert.ok(banner.className.includes('bottom-44'))
+    assert.ok(banner.className.includes('bottom-56'))
     await act(async () => { setStarPromptVisible(false) })
     assert.ok(banner.className.includes('bottom-4'))
 

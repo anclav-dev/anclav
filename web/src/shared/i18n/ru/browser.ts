@@ -30,6 +30,7 @@ export const ruBrowser: Record<string, string> = {
   'Take from this computer': 'Взять шрифты с этого компьютера',
   'Choose a folder…': 'Выбрать папку…',
   'Folder of Windows fonts': 'Папка со шрифтами Windows',
+  'Folder of macOS fonts': 'Папка со шрифтами macOS',
   'No fonts of this system there': 'Там нет шрифтов этой системы',
   'Not taken yet: sites see too few of its fonts': 'Ещё не взяты: сайты видят слишком мало её шрифтов',
   '{n} families, every base one': 'Семейств: {n}, все основные есть',
@@ -296,4 +297,5 @@ export const ruBrowser: Record<string, string> = {
   'Installs the isolated browser and its components on this VPS.': 'Установит изолированный браузер и его компоненты на этот VPS.',
   'Installing browser…': 'Установка браузера…',
   'Enter your sudo password in Terminal to finish installing the browser.': 'Введите пароль sudo в Терминале, чтобы завершить установку браузера.',
+  'Extension pages': 'Страницы расширений',
 }

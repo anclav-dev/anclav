@@ -51,7 +51,7 @@ pub use status::{Phase, VmStatus};
 /// request, an answer or a field changes (pinned: `protocol_pin_tests.rs`): a
 /// machine started by an older VMM keeps running it until it stops, and the app
 /// restarts it instead of failing on a request.
-pub const CONTROL_VERSION: u32 = 21;
+pub const CONTROL_VERSION: u32 = 22;
 
 /// Files inside a machine's run directory (its records: [`records_dir`]).
 pub const SPEC_FILE: &str = "spec.json";

@@ -82,4 +82,14 @@ describe('the core\'s failures', () => {
       assert.ok(msg.length > 20, why)
     }
   })
+
+  it('falls back to a non-empty message for an unknown CoreError code', () => {
+    const err = new CoreError({
+      kind: 'failed',
+      code: 'unknownFutureCode' as never,
+      params: { detail: 'raw detail' },
+    })
+    assert.equal(err.message, 'Something went wrong.')
+    assert.equal(errorDetail(err), 'raw detail')
+  })
 })

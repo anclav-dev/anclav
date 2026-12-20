@@ -33,6 +33,9 @@ impl Keys {
                 "OPENAI_API_KEY" if !val.is_empty() => {
                     keys.openai = Some(Zeroizing::new(val.to_owned()));
                 }
+                "CODEX_API_KEY" if !val.is_empty() && keys.openai.is_none() => {
+                    keys.openai = Some(Zeroizing::new(val.to_owned()));
+                }
                 _ => {}
             }
         }
@@ -155,8 +158,48 @@ pub(crate) fn route_request(
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "tests fail by panicking")]
 mod tests {
     use super::*;
+    use anclav_domain::SecretValue;
+
+    fn secret(name: &str, value: &str) -> SecretVar {
+        SecretVar {
+            name: name.to_owned(),
+            value: SecretValue::try_from(value.to_owned()).unwrap(),
+        }
+    }
+
+    #[test]
+    fn codex_api_key_alone_routes_openai_requests() {
+        let keys = RwLock::new(Keys::from_secrets(&[secret("CODEX_API_KEY", "sk-codex-only")]));
+        let upstreams = Upstreams::default();
+        let (provider, _, target, header) =
+            route_request("POST", "/openai/v1/responses", &keys, &upstreams).unwrap();
+        assert_eq!(provider, "openai");
+        assert_eq!(target, "/v1/responses");
+        assert_eq!(header.as_str(), "Authorization: Bearer sk-codex-only\r\n");
+    }
+
+    #[test]
+    fn openai_api_key_takes_precedence_over_codex_api_key_in_any_order() {
+        let upstreams = Upstreams::default();
+        for secrets in [
+            vec![
+                secret("OPENAI_API_KEY", "sk-openai-primary"),
+                secret("CODEX_API_KEY", "sk-codex-fallback"),
+            ],
+            vec![
+                secret("CODEX_API_KEY", "sk-codex-fallback"),
+                secret("OPENAI_API_KEY", "sk-openai-primary"),
+            ],
+        ] {
+            let keys = RwLock::new(Keys::from_secrets(&secrets));
+            let (_, _, _, header) =
+                route_request("POST", "/openai/v1/chat/completions", &keys, &upstreams).unwrap();
+            assert_eq!(header.as_str(), "Authorization: Bearer sk-openai-primary\r\n");
+        }
+    }
 
     #[test]
     fn only_the_harnesses_model_calls_are_lent_the_key() {

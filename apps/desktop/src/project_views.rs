@@ -227,6 +227,10 @@ pub fn reveal_command(target: &Path) -> Command {
 /// [`reveal_command`] started for the person, without waiting for a file
 /// manager to close ([`crate::host_program::launch`]).
 pub fn reveal(target: &Path) -> Result<(), CommandError> {
+    #[cfg(feature = "headless-daemon")]
+    if let Some(res) = crate::headless_daemon::host_actions::try_reveal_path(target) {
+        return res;
+    }
     crate::host_program::launch(reveal_command(target), || {
         CommandError::new(Code::FinderFailed).with("detail", format!("could not show {}", target.display()))
     })

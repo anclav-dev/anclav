@@ -10,11 +10,16 @@ pub mod control;
 pub mod fuzzing;
 pub mod machine;
 pub mod rfb;
+mod rfb_clipboard;
 pub mod rfb_image;
 pub mod rfb_keys;
 mod rfb_wire;
 pub mod spec;
 pub mod status;
 
+#[cfg(test)]
+mod agent_browser_tests;
+#[cfg(test)]
+mod rfb_clipboard_tests;
 #[cfg(test)]
 mod rfb_tests;

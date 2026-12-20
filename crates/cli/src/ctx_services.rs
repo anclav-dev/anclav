@@ -8,7 +8,7 @@ use anclav_app::{
     ProfileService, ProfileStore, ProviderService, ProxyLibraryService, ReachService, ReviewService,
     ServerAutoStartStore, ServersService, SnapshotService, StartOutcome, TemplateService, panic_lock_local,
 };
-use anclav_domain::{ExitReach, Location, Profile, ProfileId};
+use anclav_domain::{EntryOverride, EntryRoute, Exit, ExitReach, Location, Profile, ProfileId, PublicExit};
 use anclav_reach::ThroughExit;
 use anclav_release::HttpHarnessDownloader;
 use anclav_remote::{SshEntryTunnel, SshRemote};
@@ -243,12 +243,19 @@ impl Ctx {
             file_mib: anclav_store_fs::normalize_log_file_mib(settings.connection_log_file_mib),
         };
         let needs_secrets = self.profiles.load(id).ok().flatten().is_none_or(|p| {
-            p.vault_id.is_some()
-                || p.encrypted
+            let entry = match &p.entry {
+                EntryOverride::Inherit => !matches!(default_entry, EntryRoute::Off),
+                EntryOverride::Off => false,
+                EntryOverride::Custom(r) => !matches!(r, EntryRoute::Off),
+            };
+            p.encrypted
                 || !p.location.is_local()
-                || !matches!(p.exit, anclav_domain::PublicExit::None)
-                || !matches!(p.entry, anclav_domain::EntryOverride::Inherit)
-                || !matches!(default_entry, anclav_domain::EntryRoute::Off)
+                || p.exit.has_secrets()
+                || matches!(p.exit, PublicExit::Saved { .. })
+                || !p.providers.is_empty()
+                || !p.endpoint_keys.is_empty()
+                || !p.variables.is_empty()
+                || entry
         });
         if needs_secrets {
             if interactive {
@@ -330,27 +337,23 @@ impl Ctx {
         )?)
     }
 
-    /// Deletes a profile, detaching any local encrypted container first.
-    /// Skips secret-vault preparation when the profile is local, unencrypted,
-    /// and has no `vault_id` (such as offline disposable VMs).
+    /// Deletes a profile, detaches any local encrypted container, and retires any SSH exit key.
     pub fn delete_profile(&self, id: &ProfileId, force: bool) -> Result<()> {
-        let needs_secrets = self
-            .profiles
-            .load(id)
-            .ok()
-            .flatten()
-            .is_none_or(|p| p.vault_id.is_some() || p.encrypted || !p.location.is_local());
+        let existing = self.profiles.load(id).ok().flatten();
+        let has_ssh = existing.as_ref().is_some_and(|p| matches!(p.exit, PublicExit::Ssh(_)));
+        let needs_secrets = existing
+            .as_ref()
+            .is_none_or(|p| p.vault_id.is_some() || p.encrypted || !p.location.is_local() || has_ssh);
         if needs_secrets {
             self.prepare_secrets();
         }
-        Ok(self.profile_service().delete_with_crypt(
-            id,
-            &self.runtime,
-            &self.disks,
-            &self.keys,
-            self.local_crypt.as_ref(),
-            force,
-        )?)
+        let saved = has_ssh.then(|| self.snapshot_ssh_exit(id)).flatten();
+        let svc = self.profile_service();
+        svc.delete_with_crypt(id, &self.runtime, &self.disks, &self.keys, self.local_crypt.as_ref(), force)?;
+        if let Some(old) = saved {
+            let _ = self.servers_service().retire_exit_key(&old, &Exit::None);
+        }
+        Ok(())
     }
 
     pub fn login(&self, profile: &Profile) -> Result<Login> {
@@ -365,7 +368,7 @@ impl Ctx {
     }
 
     /// Stops (if running) and deletes any expired disposable profiles left by
-    /// crashed or `kill -9`'d `anclav run` sessions. Never touches host project dirs.
+    /// crashed `anclav run` sessions. Never touches host project dirs.
     pub fn prune_expired_ephemeral(&self) -> Result<anclav_app::PruneEphemeralReport> {
         let report = self.profile_service().prune_expired_ephemeral_now(
             &self.runtime,

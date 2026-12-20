@@ -12,6 +12,7 @@ import { Button, IconButton } from '~/shared/ui/button'
 import { PaneFrame, type PaneControls } from '~/shared/ui/pane-frame'
 import { TerminalLinesSkeleton } from '~/shared/ui/surface-skeletons'
 import { Spinner } from '~/shared/ui/spinner'
+import { isWindowsDesktop } from '~/shared/win-bridge'
 
 import {
   bringBack, knownTerminal, reopen, showInWindow, subscribeTerminals, terminalFor, terminalsVersion, watchShells,
@@ -37,12 +38,12 @@ export function TerminalPane({ profileId, slot, title, running, starting = false
   const { session, closed } = useSession(profileId, slot, running)
   const state = session?.state
   const alive = state === 'opening' || state === 'live' || state === 'away'
-  const first = slot === 1
+  const canPopOut = slot === 1 && !isWindowsDesktop()
   return (
     <PaneFrame title={title} controls={controls}
       actions={running ? (
         <>
-          {first ? (
+          {canPopOut ? (
             <IconButton label={t('Open in a separate window')} hint={t('Move this shell into its own window; closing it brings it back')}
               onClick={() => showInWindow(profileId)}>
               <AppWindowIcon aria-hidden />
@@ -81,7 +82,7 @@ export function TerminalPane({ profileId, slot, title, running, starting = false
       ) : (
         <TerminalSurface flush className="min-h-0 flex-1" view={session.view} writable={state === 'live'} bells={session.bells} autoFocus={controls.focused}
           items={[
-            ...(first ? [{
+            ...(canPopOut ? [{
               label: t('Open in a separate window'), run: () => showInWindow(profileId),
               hint: t('Move this shell into its own window; closing it brings it back'),
             }] : []),

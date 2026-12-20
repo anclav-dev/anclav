@@ -2,13 +2,19 @@
 //! on the main thread; the answer is awaited off it, as Tauri's dialog plugin does.
 
 use std::path::PathBuf;
+#[cfg(feature = "desktop-ui")]
 use std::pin::Pin;
 
+#[cfg(feature = "desktop-ui")]
+use tauri::Manager;
+#[cfg(feature = "desktop-ui")]
 use tauri::async_runtime::{block_on, channel};
-use tauri::{AppHandle, Manager};
+use crate::AppHandle;
 
+#[cfg(feature = "desktop-ui")]
 use crate::window::MAIN;
 
+#[cfg(feature = "desktop-ui")]
 type Answer = Pin<Box<dyn Future<Output = Vec<PathBuf>> + Send>>;
 
 enum Pick {
@@ -30,6 +36,30 @@ enum Pick {
     },
 }
 
+#[cfg(all(not(feature = "desktop-ui"), feature = "headless-daemon"))]
+async fn pick(_app: &AppHandle, what: Pick) -> Vec<PathBuf> {
+    use anclav_win_bridge::FileDialogKind;
+
+    let (kind, title, default_name, extensions) = match what {
+        Pick::File { title, extensions } => (FileDialogKind::OpenFile, title, None, extensions),
+        Pick::Files { title } => (FileDialogKind::OpenFiles, title, None, Vec::new()),
+        Pick::Folder { title } => (FileDialogKind::OpenFolder, title, None, Vec::new()),
+        Pick::Save {
+            title,
+            name,
+            extensions,
+        } => (FileDialogKind::SaveFile, title, Some(name), extensions),
+    };
+    crate::headless_daemon::host_actions::file_dialog(kind, title, default_name, extensions).await
+}
+
+#[cfg(all(not(feature = "desktop-ui"), not(feature = "headless-daemon")))]
+#[allow(clippy::unused_async, reason = "matches desktop pick signature")]
+async fn pick(_app: &AppHandle, _what: Pick) -> Vec<PathBuf> {
+    Vec::new()
+}
+
+#[cfg(feature = "desktop-ui")]
 async fn pick(app: &AppHandle, what: Pick) -> Vec<PathBuf> {
     let (tx, mut rx) = channel::<Vec<PathBuf>>(1);
     let window = app.get_webview_window(MAIN);
@@ -79,10 +109,12 @@ async fn pick(app: &AppHandle, what: Pick) -> Vec<PathBuf> {
     rx.recv().await.unwrap_or_default()
 }
 
+#[cfg(feature = "desktop-ui")]
 fn one(picked: impl Future<Output = Option<rfd::FileHandle>> + Send + 'static) -> Answer {
     Box::pin(async move { paths(picked.await.into_iter().collect()) })
 }
 
+#[cfg(feature = "desktop-ui")]
 fn paths(handles: Vec<rfd::FileHandle>) -> Vec<PathBuf> {
     handles.into_iter().map(|h| h.path().to_path_buf()).collect()
 }

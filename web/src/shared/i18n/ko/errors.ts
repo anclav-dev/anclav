@@ -72,6 +72,8 @@ export const koErrors: Record<string, string> = {
   'Choose the folder again.': '폴더를 다시 선택하세요.',
   '«{path}» is not a file of the project.': '“{path}”은(는) 이 프로젝트의 파일이 아닙니다.',
   'Finder could not show it.': 'Finder에서 표시할 수 없습니다.',
+  'File Explorer could not show it.': '파일 탐색기에서 표시할 수 없습니다.',
+  'The file manager could not show it.': '파일 관리자에서 표시할 수 없습니다.',
   'No «*.» needed: {host} blocks every name under it already.': '“*.”는 필요 없습니다. {host}가 하위 도메인 전체를 이미 차단합니다.',
   'Type a host name of two parts or more, such as telemetry.example.com.':
     'telemetry.example.com처럼 두 부분 이상으로 된 호스트명을 입력하세요.',

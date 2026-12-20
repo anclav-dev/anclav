@@ -56,8 +56,25 @@ impl Idle {
                 Tick::Stopped => return,
                 Tick::GaveBack | Tick::SleptBrowser => {}
                 Tick::RetryStop => {
-                    let s = self.lock();
-                    drop(self.woken.wait_timeout(s, retry_backoff));
+                    let deadline = Instant::now() + retry_backoff;
+                    let mut s = self.lock();
+                    while s.lifecycle != Lifecycle::Stopped {
+                        if s.lifecycle == Lifecycle::Running && s.grace_end.is_none() {
+                            break;
+                        }
+                        let left = deadline.saturating_duration_since(Instant::now());
+                        if left.is_zero() {
+                            break;
+                        }
+                        s = self
+                            .woken
+                            .wait_timeout(s, left)
+                            .unwrap_or_else(PoisonError::into_inner)
+                            .0;
+                    }
+                    if s.lifecycle == Lifecycle::Stopped {
+                        return;
+                    }
                 }
                 Tick::Wait { dur, rev } => {
                     let s = self.lock();
@@ -141,16 +158,26 @@ impl Idle {
                 on.sleep_browser(unused);
                 Tick::SleptBrowser
             }
-            Next::Stop => {
-                s.lifecycle = Lifecycle::Stopped;
+            Next::Stopped => {
                 drop(s);
                 emit_updates(on, status, activity_changed, active);
-                if on.stop()
-                    || *self.stop_gate.lock().unwrap_or_else(PoisonError::into_inner) != StopPhase::None
-                {
+                Tick::Stopped
+            }
+            Next::Stop => {
+                s.lifecycle = Lifecycle::Stopping;
+                drop(s);
+                emit_updates(on, status, activity_changed, active);
+                let stopped = on.stop();
+                let phase = self.stop_gate.lock().unwrap_or_else(PoisonError::into_inner);
+                if stopped || *phase == StopPhase::PoweredOff {
+                    self.lock().lifecycle = Lifecycle::Stopped;
+                    drop(phase);
                     Tick::Stopped
                 } else {
-                    self.lock().lifecycle = Lifecycle::Running;
+                    if *phase == StopPhase::None {
+                        self.lock().lifecycle = Lifecycle::Running;
+                    }
+                    drop(phase);
                     Tick::RetryStop
                 }
             }
@@ -185,5 +212,175 @@ impl Idle {
         let mut idle = Self::with_clock(policy, clock);
         idle.grace_duration = grace;
         idle
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "tests fail by panicking")]
+mod tests {
+    use std::io;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Mutex, mpsc};
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    use anclav_domain::IdleReason;
+
+    use super::*;
+    use crate::idle::SystemClock;
+
+    #[derive(Debug)]
+    struct StepClock(Mutex<(Instant, SystemTime)>);
+
+    impl StepClock {
+        fn new() -> Arc<Self> {
+            Arc::new(Self(Mutex::new((
+                Instant::now(),
+                UNIX_EPOCH + Duration::from_secs(1_800_000_000),
+            ))))
+        }
+
+        fn advance(&self, d: Duration) {
+            let mut g = self.0.lock().unwrap();
+            g.0 += d;
+            g.1 += d;
+        }
+    }
+
+    impl Clock for StepClock {
+        fn now_mono(&self) -> Instant {
+            self.0.lock().unwrap().0
+        }
+        fn now_wall(&self) -> SystemTime {
+            self.0.lock().unwrap().1
+        }
+    }
+
+    struct FlakyPowerOff {
+        idle: Arc<Idle>,
+        teardowns: AtomicUsize,
+        power_offs: AtomicUsize,
+        powered_off_cbs: AtomicUsize,
+        succeed_on: usize,
+        tx: Option<Mutex<mpsc::Sender<usize>>>,
+    }
+
+    impl OnIdle for FlakyPowerOff {
+        fn give_back_memory(&self) {}
+
+        fn stop(&self) -> bool {
+            let res = self.idle.serialize_stop(
+                true,
+                || {
+                    self.teardowns.fetch_add(1, Ordering::Relaxed);
+                },
+                || {
+                    let n = self.power_offs.fetch_add(1, Ordering::Relaxed) + 1;
+                    if let Some(ref tx) = self.tx {
+                        let _ = tx.lock().unwrap().send(n);
+                    }
+                    if n >= self.succeed_on {
+                        Ok(())
+                    } else {
+                        Err(io::Error::new(
+                            io::ErrorKind::NotConnected,
+                            "guest agent disconnected",
+                        ))
+                    }
+                },
+                |_origin_idle| {
+                    self.powered_off_cbs.fetch_add(1, Ordering::Relaxed);
+                },
+            );
+            res.is_ok()
+        }
+    }
+
+    #[test]
+    fn torn_down_power_off_failure_retries_without_touch_revival_or_double_teardown() {
+        let clock = StepClock::new();
+        let idle = Arc::new(Idle::with_clock(
+            IdlePolicy {
+                stop_after_ms: Some(120_000),
+                ..IdlePolicy::default()
+            },
+            Arc::clone(&clock) as Arc<dyn Clock>,
+        ));
+        let on = FlakyPowerOff {
+            idle: Arc::clone(&idle),
+            teardowns: AtomicUsize::new(0),
+            power_offs: AtomicUsize::new(0),
+            powered_off_cbs: AtomicUsize::new(0),
+            succeed_on: 2,
+            tx: None,
+        };
+
+        idle.ready();
+        clock.advance(Duration::from_secs(60));
+        assert!(!idle.step(&on));
+        clock.advance(Duration::from_secs(60));
+        // Attempt 1: teardown runs once, power_off fails -> StopPhase::TornDown, RetryStop.
+        assert!(!idle.step(&on));
+        assert_eq!(on.teardowns.load(Ordering::Relaxed), 1);
+        assert_eq!(on.power_offs.load(Ordering::Relaxed), 1);
+        assert_eq!(on.powered_off_cbs.load(Ordering::Relaxed), 0);
+        assert_eq!(idle.stop_phase(), StopPhase::TornDown { idle: true });
+        assert_eq!(idle.lifecycle(), Lifecycle::Stopping);
+
+        // Incoming activity, snooze, work guard, or ready() must NOT revive Running or cancel retry.
+        idle.touch(IdleReason::Terminal);
+        idle.snooze(Duration::from_secs(600));
+        idle.ready();
+        let _guard = idle.hold_work(IdleReason::Install);
+        assert_eq!(idle.lifecycle(), Lifecycle::Stopping);
+        assert_eq!(idle.status(), None);
+
+        // Attempt 2: skips teardown, retries power_off, reaches PoweredOff and stops the loop.
+        assert!(idle.step(&on));
+        assert_eq!(on.teardowns.load(Ordering::Relaxed), 1);
+        assert_eq!(on.power_offs.load(Ordering::Relaxed), 2);
+        assert_eq!(on.powered_off_cbs.load(Ordering::Relaxed), 1);
+        assert_eq!(idle.stop_phase(), StopPhase::PoweredOff);
+        assert_eq!(idle.lifecycle(), Lifecycle::Stopped);
+    }
+
+    #[test]
+    fn run_loop_retries_torn_down_power_off_despite_touches_during_backoff() {
+        let idle = Arc::new(Idle::with_clock_and_grace(
+            IdlePolicy {
+                stop_after_ms: Some(15),
+                ..IdlePolicy::default()
+            },
+            Arc::new(SystemClock),
+            Duration::from_millis(20),
+        ));
+        let (tx, rx) = mpsc::channel();
+        let on = Arc::new(FlakyPowerOff {
+            idle: Arc::clone(&idle),
+            teardowns: AtomicUsize::new(0),
+            power_offs: AtomicUsize::new(0),
+            powered_off_cbs: AtomicUsize::new(0),
+            succeed_on: 2,
+            tx: Some(Mutex::new(tx)),
+        });
+
+        let i = Arc::clone(&idle);
+        let o = Arc::clone(&on);
+        let handle = std::thread::spawn(move || {
+            i.run_loop(&*o, &mut None, Duration::from_millis(30));
+        });
+        idle.ready();
+
+        assert_eq!(rx.recv_timeout(Duration::from_secs(2)), Ok(1));
+        // Touch & ready during backoff must neither revive Running nor cancel the retry.
+        idle.touch(IdleReason::Ssh);
+        idle.ready();
+        assert_eq!(rx.recv_timeout(Duration::from_secs(2)), Ok(2));
+        handle.join().unwrap();
+
+        assert_eq!(on.teardowns.load(Ordering::Relaxed), 1);
+        assert_eq!(on.power_offs.load(Ordering::Relaxed), 2);
+        assert_eq!(on.powered_off_cbs.load(Ordering::Relaxed), 1);
+        assert_eq!(idle.stop_phase(), StopPhase::PoweredOff);
+        assert_eq!(idle.lifecycle(), Lifecycle::Stopped);
     }
 }

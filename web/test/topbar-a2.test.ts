@@ -87,7 +87,7 @@ describe('Profile top bar A2', () => {
     assert.equal(bar.textContent?.includes('203.0.113.7'), false, 'raw IP never appears in top bar')
   })
 
-  it('lays out ● name ⋯ · facts · Explorer, Terminal, Browser · Connect app · ⚙, the facts without an outline', async () => {
+  it('lays out ● name ⋯ · facts · ⚙ · Explorer, Terminal, Browser · Connect app, the facts without an outline', async () => {
     const p = makeProfile()
     liveApi(p)
     let configured = 0
@@ -100,14 +100,14 @@ describe('Profile top bar A2', () => {
     const byName = (name: string) => screen.getByRole('button', { name: new RegExp(`^${name}`) })
     const sequence = [
       bar.querySelector('[data-profile-name]'), byName('More for Dev Box'), bar.querySelector('[data-profile-exit]'),
-      bar.querySelector('[data-profile-ram]'), ports, byName('Explorer'), byName('Terminal'), byName('Browser'),
-      byName('Connect app'), byName('Profile settings'),
+      bar.querySelector('[data-profile-ram]'), ports, byName('Profile settings'), byName('Explorer'), byName('Terminal'),
+      byName('Browser'), byName('Connect app'),
     ]
     for (let i = 1; i < sequence.length; i++) {
       assert.ok(sequence[i - 1]!.compareDocumentPosition(sequence[i]!) & Node.DOCUMENT_POSITION_FOLLOWING, `item ${i} follows item ${i - 1}`)
     }
     const all = [...bar.querySelectorAll('button')]
-    assert.ok(all.at(-1) === byName('Profile settings'), '⚙ is last at the far right')
+    assert.ok(all.at(-1) === byName('Connect app'), 'Connect app CTA is last at the far right, keeping ⚙ away from Windows controls')
     assert.ok(byName('Profile settings').innerHTML.includes('lucide-settings'))
     await userClick(byName('Profile settings'))
     assert.equal(configured, 1)

@@ -9,7 +9,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use anclav_app::{BrowserUpdateError, BrowserUpdateReport, BrowserUpdateService};
 use anclav_release::CamoufoxReleaseCheck;
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{Emitter, Manager};
+use crate::AppHandle;
 
 use crate::Shared;
 use crate::error::{CommandError, CommandResult};

@@ -12,10 +12,10 @@ export function InlineCode({ children, className }: { children: ReactNode; class
   return <code className={cn('font-mono text-foreground', className)}>{children}</code>
 }
 
-export function CommandBlock({ command, action }: { command: string; action?: ReactNode }) {
+export function CommandBlock({ command, action, className }: { command: string; action?: ReactNode; className?: string }) {
   return (
     <div data-slot="command-block"
-      className="flex min-w-0 items-center gap-2 rounded-md border border-border/60 py-1 ps-2 pe-1 font-mono text-xs text-foreground">
+      className={cn('flex min-w-0 items-center gap-2 rounded-md border border-border/60 py-1 ps-2 pe-1 font-mono text-xs text-foreground', className)}>
       <span className="min-w-0 flex-1 break-all">{command}</span>
       {action}
     </div>

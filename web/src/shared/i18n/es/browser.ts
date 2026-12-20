@@ -30,6 +30,7 @@ export const esBrowser: Record<string, string> = {
   'Take from this computer': 'Tomar de este equipo',
   'Choose a folder…': 'Elegir carpeta…',
   'Folder of Windows fonts': 'Carpeta de fuentes de Windows',
+  'Folder of macOS fonts': 'Carpeta de fuentes de macOS',
   'No fonts of this system there': 'No hay fuentes de este sistema ahí',
   'Not taken yet: sites see too few of its fonts': 'Aún no tomadas: los sitios ven muy pocas fuentes de este sistema',
   '{n} families, every base one': '{n} familias, todas las básicas',
@@ -296,4 +297,5 @@ export const esBrowser: Record<string, string> = {
   'Installs the isolated browser and its components on this VPS.': 'Instala el navegador aislado y sus componentes en este VPS.',
   'Installing browser…': 'Instalando navegador…',
   'Enter your sudo password in Terminal to finish installing the browser.': 'Introduce tu contraseña de sudo en Terminal para completar la instalación del navegador.',
+  'Extension pages': 'Páginas de extensiones',
 }

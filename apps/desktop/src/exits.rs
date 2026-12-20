@@ -9,7 +9,7 @@ use anclav_domain::{
     ProxyNames, TorConfig, TorError, WireGuardError,
 };
 use serde::{Deserialize, Serialize};
-use tauri::AppHandle;
+use crate::AppHandle;
 
 use crate::core::Core;
 use crate::error::{Code, CommandError, CommandResult};

@@ -322,7 +322,7 @@ fn first_non_builtin_secret_name(env: &[String]) -> Option<SecretName> {
 
 pub(super) fn known_provider_env(integration_id: &str) -> Option<&'static str> {
     match integration_id.to_ascii_lowercase().as_str() {
-        "nearai" => Some("NEARAI_API_KEY"),
+        "nearai" | "near-ai" | "near_ai" | "near-cloud" => Some("NEARAI_API_KEY"),
         "deepseek" => Some("DEEPSEEK_API_KEY"),
         "groq" => Some("GROQ_API_KEY"),
         "mistral" => Some("MISTRAL_API_KEY"),
@@ -345,6 +345,24 @@ pub(super) fn known_provider_env(integration_id: &str) -> Option<&'static str> {
         "dashscope" | "alibaba" => Some("DASHSCOPE_API_KEY"),
         "replicate" => Some("REPLICATE_API_TOKEN"),
         "inception" => Some("INCEPTION_API_KEY"),
+        _ => None,
+    }
+}
+
+pub(super) fn canonical_provider_host(integration_id: &str) -> Option<&'static str> {
+    match integration_id.to_ascii_lowercase().as_str() {
+        "nearai" | "near-ai" | "near_ai" | "near-cloud" => Some("cloud-api.near.ai"),
+        "openrouter" => Some("openrouter.ai"),
+        "openai" => Some("api.openai.com"),
+        "anthropic" => Some("api.anthropic.com"),
+        "google" | "gemini" => Some("generativelanguage.googleapis.com"),
+        "deepseek" => Some("api.deepseek.com"),
+        "groq" => Some("api.groq.com"),
+        "mistral" => Some("api.mistral.ai"),
+        "xai" => Some("api.x.ai"),
+        "together" | "togetherai" => Some("api.together.xyz"),
+        "fireworks" | "fireworks-ai" => Some("api.fireworks.ai"),
+        "perplexity" => Some("api.perplexity.ai"),
         _ => None,
     }
 }

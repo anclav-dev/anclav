@@ -8,6 +8,7 @@ import { useEffect } from 'react'
 import { api, errorMessage, type ProfileDetail } from '~/shared/api'
 import { onProfileBrowserPage, onProfileBrowserWindow } from '~/shared/browser-pages'
 import { showFailure } from '~/shared/failure-toast'
+import { isWindowsDesktop } from '~/shared/win-bridge'
 
 import { workspaces } from './workspace-mode-store'
 
@@ -18,6 +19,11 @@ export function useBrowserPages(openProfile: (id: string) => void) {
       workspaces.openBrowser(id, url)
     })
     const stopWindow = onProfileBrowserWindow((id, url) => {
+      if (isWindowsDesktop()) {
+        openProfile(id)
+        workspaces.openBrowser(id, url)
+        return
+      }
       workspaces.detachBrowser(id)
       api.browserShow(id, url).catch((e: unknown) => showFailure(errorMessage(e), e))
     })

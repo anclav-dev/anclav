@@ -12,7 +12,7 @@ use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use tauri::AppHandle;
+use crate::AppHandle;
 
 use crate::error::CommandResult;
 use crate::off_main;

@@ -8,7 +8,7 @@ export const koServers: Record<string, string> = {
   'Loading the servers': '서버 불러오는 중',
   'State': '상태',
   'Login': '로그인',
-  'Key «{name}» from ~/.ssh': '~/.ssh의 “{name}” 키',
+  'Key «{name}» from {sshDir}': '{sshDir}의 “{name}” 키',
   'Start machines again after a reboot': '재부팅 후 머신 자동 시작',
   'When the app reaches the server after it restarted, the machines that ran start again.':
     '서버가 재시작된 뒤 앱이 다시 연결되면, 이전에 실행 중이던 머신을 다시 시작합니다.',
@@ -60,7 +60,7 @@ export const koServers: Record<string, string> = {
   'Host': '호스트',
   'Port': '포트',
   'Key': '키',
-  'New key in the Keychain': '키체인에 새 키 생성',
+  'New key in {store}': '{store}에 새 키 생성',
   'Location': '실행 위치',
   'Encrypt environment': '환경 암호화',
   'Environment encryption': '환경 암호화',
@@ -206,10 +206,10 @@ export const koServers: Record<string, string> = {
     '키 추가',
   'The server accepts keys only. Add this key to ~/.ssh/authorized_keys of {user} on the server, then check it:':
     '서버는 키만 받습니다. 이 키를 서버에 있는 {user}의 ~/.ssh/authorized_keys에 추가한 뒤 확인하세요:',
-  'The server accepts keys only. Add ~/.ssh/{name}.pub to ~/.ssh/authorized_keys of {user} on the server, then check it.':
-    '서버는 키만 받습니다. ~/.ssh/{name}.pub을(를) 서버에 있는 {user}의 ~/.ssh/authorized_keys에 추가한 뒤 확인하세요.',
-  'A key kept in the Keychain; the app adds it to the server itself. Its public half:':
-    '키체인에 보관된 키입니다. 앱이 직접 서버에 추가합니다. 공개 부분:',
+  'The server accepts keys only. Add {path} to ~/.ssh/authorized_keys of {user} on the server, then check it.':
+    '서버는 키만 받습니다. {path}을(를) 서버에 있는 {user}의 ~/.ssh/authorized_keys에 추가한 뒤 확인하세요.',
+  'A key kept in {store}; the app adds it to the server itself. Its public half:':
+    '{store}에 보관된 키입니다. 앱이 직접 서버에 추가합니다. 공개 부분:',
   'Copy the fingerprint':
     '지문 복사',
   'Compare it with your hosting provider’s console, or run on the server:':
@@ -232,10 +232,10 @@ export const koServers: Record<string, string> = {
     '내 SSH 키',
   'Logging in to {host} and adding the key…':
     '{host}에 로그인해 키를 추가하는 중…',
-  'Key pair in ~/.ssh':
-    '~/.ssh의 키 쌍',
-  'No key pairs in ~/.ssh':
-    '~/.ssh에 키 쌍이 없습니다',
+  'Key pair in {sshDir}':
+    '{sshDir}의 키 쌍',
+  'No key pairs in {sshDir}':
+    '{sshDir}에 키 쌍이 없습니다',
   'Loading…':
     '불러오는 중…',
   'Only this key is offered; your SSH agent is not used.':
@@ -328,4 +328,5 @@ export const koServers: Record<string, string> = {
   'Checked reachable servers: all up to date ({n} unreachable).': '연결 가능한 서버를 확인했습니다: 모두 최신 상태입니다({n}대 연결 불가).',
   'All servers are up to date.': '모든 서버가 최신 상태입니다.',
   '{n} server update available.|{n} server updates available.': '서버 업데이트 {n}개를 사용할 수 있습니다.',
+  'Server pages': '서버 페이지',
 }

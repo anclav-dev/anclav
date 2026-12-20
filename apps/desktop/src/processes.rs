@@ -16,7 +16,8 @@ use anclav_domain::{
 };
 use serde::Serialize;
 use tauri::ipc::Channel;
-use tauri::{AppHandle, Manager, WebviewWindow};
+use tauri::Manager;
+use crate::{AppHandle, WebviewWindow};
 
 use crate::Shared;
 use crate::error::CommandResult;
@@ -63,7 +64,7 @@ impl Watches {
     }
 
     /// Closes every watch of the window `label`.
-    fn close_of(&self, label: &str) {
+    pub(crate) fn close_of(&self, label: &str) {
         let of: Vec<u64> = self
             .open()
             .iter()
@@ -194,6 +195,15 @@ pub fn sample_view(s: ProcessSample) -> SampleView {
     }
 }
 
+#[cfg(feature = "headless-daemon")]
+fn emit_win_process_event(app: &AppHandle, watch: u64, profile_str: &str, ev: &ProcessEvent) {
+    use tauri::Emitter;
+    let _ = app.emit(
+        "win-process-event",
+        serde_json::json!({ "watch": watch, "profile": profile_str, "event": ev }),
+    );
+}
+
 /// Starts watching the running machine's processes, with the costlier
 /// numbers of `details` (the views shown); answers the watch's number for
 /// [`processes_unwatch`]. A stopped machine has none to watch.
@@ -208,7 +218,8 @@ pub async fn processes_watch(
     let label = window.label().to_owned();
     crate::process_window::may_watch(&label, &id)?;
     off_main::run(app, move |app, shared| {
-        let id = profile_id(&id)?;
+        let profile_str = id;
+        let id = profile_id(&profile_str)?;
         let mut feed = shared.core.processes().watch(&id, &details)?;
         let watch = shared.processes.next.fetch_add(1, Ordering::Relaxed) + 1;
         shared.processes.open().insert(watch, (label, feed.closer()));
@@ -216,14 +227,25 @@ pub async fn processes_watch(
         let _ = std::thread::Builder::new()
             .name("processes watch".into())
             .spawn(move || {
+                #[cfg(feature = "headless-daemon")]
+                let _ = events;
                 while let Some(sample) = feed.next() {
-                    let sample = sample_view(sample);
+                    let ev = ProcessEvent::Sample {
+                        sample: sample_view(sample),
+                    };
+                    #[cfg(feature = "headless-daemon")]
+                    emit_win_process_event(&app, watch, &profile_str, &ev);
+                    #[cfg(not(feature = "headless-daemon"))]
                     // A page that went away hears nothing more: the watch ends.
-                    if events.send(ProcessEvent::Sample { sample }).is_err() {
+                    if events.send(ev).is_err() {
                         break;
                     }
                 }
-                let _ = events.send(ProcessEvent::Ended);
+                let ended = ProcessEvent::Ended;
+                #[cfg(feature = "headless-daemon")]
+                emit_win_process_event(&app, watch, &profile_str, &ended);
+                #[cfg(not(feature = "headless-daemon"))]
+                let _ = events.send(ended);
                 app.state::<Shared>().processes.close(watch);
             });
         Ok(watch)

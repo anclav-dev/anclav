@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 
 import { msUntilStartScreen } from './app/start-screen-delay'
 import { StartScreen } from './app/StartScreen'
+import { WinWindowControls } from './app/WinWindowControls'
 import { applyAppearance, watchAppearance } from './shared/appearance'
 import { loadCatalog, t } from './shared/i18n'
 import { markDesktop } from './shared/lib/desktop'
@@ -30,9 +31,15 @@ let language = false
 const early = () => {
   if (shell) return
   screen = true
-  view.render(<StartScreen status={language ? t('Starting…') : undefined} />)
+  view.render(
+    <>
+      <StartScreen status={language ? t('Starting…') : undefined} />
+      <WinWindowControls />
+    </>,
+  )
 }
-const timer = setTimeout(early, msUntilStartScreen())
+const delay = msUntilStartScreen()
+const timer = delay === 0 ? (early(), null) : setTimeout(early, delay)
 
 // The page's settings (the language) and the language's catalog first, then
 // the app itself: every text — even ones computed when modules load — is read
@@ -46,7 +53,7 @@ void loadUiSettings()
   })
   .then(([{ App }, { Boundary }, { TooltipProvider }, { ToastProvider }]) => {
     shell = true
-    clearTimeout(timer)
+    if (timer !== null) clearTimeout(timer)
     view.render(
       <StrictMode>
         <Boundary>
@@ -56,6 +63,7 @@ void loadUiSettings()
             </ToastProvider>
           </TooltipProvider>
         </Boundary>
+        <WinWindowControls />
       </StrictMode>,
     )
   })

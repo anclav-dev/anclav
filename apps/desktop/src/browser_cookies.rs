@@ -12,7 +12,7 @@ use anclav_domain::{
     CookieImportFormat, ImportedFingerprint, format_device_snapshot_json,
 };
 use serde::Serialize;
-use tauri::AppHandle;
+use crate::AppHandle;
 
 #[path = "browser_cookies_store.rs"]
 mod store;

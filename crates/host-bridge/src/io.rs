@@ -168,22 +168,26 @@ pub(crate) fn load_approved_baseline(
     Ok(Some(TrustBaseline { digest, scripts }))
 }
 
-/// Read-only lookup of `<ANCLAV_HOME>/permissions.json` (ADR 0038).
-///
-/// Returns `None` if missing, a symlink, non-regular, oversized, or corrupt JSON
-/// (callers fail closed to `Grant::Ask`). Returns `Some(state)` when the file
-/// exists and parsed cleanly so callers also enforce `perm.enabled`.
-pub(crate) fn load_permissions(permissions_path: &Path, live: &Live) -> Option<PermissionsState> {
+/// Outcome of reading `<ANCLAV_HOME>/permissions.json` (ADR 0038).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum PermissionsLoad {
+    Loaded(PermissionsState),
+    Absent,
+    Unreadable,
+}
+
+/// Read-only lookup of `<ANCLAV_HOME>/permissions.json` (ADR 0038), separating `Absent`
+/// (`NotFound`) from `Unreadable` (symlink, oversized, corrupt JSON, or I/O error).
+pub(crate) fn load_permissions(permissions_path: &Path, live: &Live) -> PermissionsLoad {
     if permissions_path.as_os_str().is_empty() {
-        return None;
+        return PermissionsLoad::Absent;
     }
     match try_load_permissions(permissions_path) {
-        Ok(state) => state,
+        Ok(Some(state)) => PermissionsLoad::Loaded(state),
+        Ok(None) => PermissionsLoad::Absent,
         Err(e) => {
-            live.log(&format!(
-                "host-build permissions store unreadable, failing closed to ask: {e}"
-            ));
-            None
+            live.log(&format!("host-build permissions store unreadable, failing closed: {e}"));
+            PermissionsLoad::Unreadable
         }
     }
 }

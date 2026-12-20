@@ -6,7 +6,8 @@ use std::sync::Mutex;
 
 use anclav_app::{MachinePhase, MachineRuntime, PersonDid, ProfileStore, RuntimeStatus, StartOutcome};
 use anclav_domain::{Location, ProfileId, PublicExit};
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{Emitter, Manager};
+use crate::AppHandle;
 
 use super::{MACHINE_ERROR_EVENT, MachineError, locked};
 use crate::Shared;

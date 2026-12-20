@@ -113,7 +113,7 @@ export function KeyboardSettings() {
             status={clash[action.id] ? (
               <StatusLine tone="warn" headline={t('Clashes')}
                 detail={t('with «{name}»: give one of them another shortcut', { name: clash[action.id].map(name).join('», «') })} />
-            ) : reservedBySystem(value) ? (
+            ) : mac && reservedBySystem(value) ? (
               <StatusLine tone="warn" headline={t('May not arrive')} detail={t('macOS keeps this shortcut for itself')} />
             ) : undefined}
             resetAction={own ? (

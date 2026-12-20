@@ -7,7 +7,7 @@
 use anclav_app::{AccountsRead, AccountsRefusal, AppError};
 use anclav_domain::{Account, AccountSet, AccountSetError, Harness, ProfileId, SlotId, SlotName};
 use serde::{Deserialize, Serialize};
-use tauri::AppHandle;
+use crate::AppHandle;
 
 use crate::Shared;
 use crate::error::{Code, CommandError, CommandResult};

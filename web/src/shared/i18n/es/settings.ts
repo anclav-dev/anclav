@@ -140,6 +140,14 @@ export const esSettings: Record<string, string> = {
     'Pégalo en ~/Library/Application Support/Claude/claude_desktop_config.json y reinicia Claude Desktop.',
   'Paste into Cursor or another local MCP client on this computer.':
     'Pégalo en Cursor u otro cliente MCP local en este equipo.',
+  'Run in your terminal on this computer to add anclav to Claude Code ({path}).':
+    'Ejecútalo en el terminal de este equipo para añadir anclav a Claude Code ({path}).',
+  'Merge into {path} on this computer and restart OpenCode.':
+    'Combínalo en {path} en este equipo y reinicia OpenCode.',
+  'Paste into {path} and restart Claude Desktop.':
+    'Pégalo en {path} y reinicia Claude Desktop.',
+  'Paste into Cursor ({cursor}), Windsurf ({windsurf}), or another local MCP client on this computer.':
+    'Pégalo en Cursor ({cursor}), Windsurf ({windsurf}) u otro cliente MCP local en este equipo.',
   'Copy config': 'Copiar configuración',
   'MCP command copied': 'Comando de MCP copiado',
   'MCP config copied': 'Configuración de MCP copiada',
@@ -160,6 +168,7 @@ export const esSettings: Record<string, string> = {
   'Update ready (v{version})': 'Actualización lista (v{version})',
   'Update failed': 'Error al actualizar',
   'Running machines stay running.': 'Las máquinas en ejecución siguen funcionando.',
+  'Local machines stop when anclav restarts.': 'Las máquinas locales se detienen al reiniciar anclav.',
   'A newer version of anclav is ready. Running machines stay running when you restart.':
     'Hay una versión más reciente de anclav lista. Las máquinas en ejecución siguen funcionando al reiniciar.',
   'Release notes': 'Notas de la versión',
@@ -238,7 +247,7 @@ export const esSettings: Record<string, string> = {
   'Load Temporary Add-on…\u0004firefox': 'Cargar complemento temporal…',
   'Open\u0004file picker': 'Abrir',
   'Click «{button}».': 'Haz clic en «{button}».',
-  'Press {go}, paste the path with {paste} and press Return, then click «{button}».': 'Pulsa {go}, pega la ruta con {paste} y pulsa Retorno; luego haz clic en «{button}».',
+  'Press {go}, paste the path with {paste} and press {enter}, then click «{button}».': 'Pulsa {go}, pega la ruta con {paste} y pulsa {enter}; luego haz clic en «{button}».',
   'Developer mode\u0004chrome': 'Modo de desarrollador',
   'Load unpacked\u0004chrome': 'Cargar descomprimida',
   'Select\u0004file picker': 'Seleccionar',
@@ -251,8 +260,8 @@ export const esSettings: Record<string, string> = {
   '{browser} is open but cannot be sent to its extensions page.': '{browser} está abierto, pero no se le puede enviar a su página de extensiones.',
   'Open {browser}: the address of its extensions page is copied.': 'Abre {browser}: la dirección de su página de extensiones está copiada.',
   'Open {browser} and its extensions page.': 'Abre {browser} y su página de extensiones.',
-  'Click the address bar, paste the address with {paste} and press Return.': 'Haz clic en la barra de direcciones, pega la dirección con {paste} y pulsa Retorno.',
-  'Click «{copy}», press {go}, paste the path with {paste} and press Return, then click «{button}».': 'Haz clic en «{copy}», pulsa {go}, pega la ruta con {paste} y pulsa Retorno; luego haz clic en «{button}».',
+  'Click the address bar, paste the address with {paste} and press {enter}.': 'Haz clic en la barra de direcciones, pega la dirección con {paste} y pulsa {enter}.',
+  'Click «{copy}», press {go}, paste the path with {paste} and press {enter}, then click «{button}».': 'Haz clic en «{copy}», pulsa {go}, pega la ruta con {paste} y pulsa {enter}; luego haz clic en «{button}».',
   'Copy address': 'Copiar dirección',
   'Address copied': 'Dirección copiada',
   'Copy path': 'Copiar ruta',
@@ -311,6 +320,7 @@ export const esSettings: Record<string, string> = {
   'Bring to front': 'Traer al frente',
   'Both': 'Ambos',
   'Shows a system notification and a badge on the menu bar icon.': 'Muestra una notificación del sistema y un indicador en el icono de la barra de menú.',
+  'Shows a system notification and a badge on the system tray icon.': 'Muestra una notificación del sistema y un indicador en el icono de la bandeja del sistema.',
   'Brings the anclav window to the front right away.': 'Trae la ventana de anclav al frente de inmediato.',
   'Shows a system notification and brings the anclav window to the front.': 'Muestra una notificación del sistema y trae la ventana de anclav al frente.',
 }

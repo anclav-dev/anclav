@@ -7,3 +7,32 @@
   letter-spacing: -0.04em;
   color: var(--foreground);
 }
+
+@keyframes start-progress-sweep {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(260%); }
+}
+
+.start-progress-track {
+  width: 112px;
+  height: 2px;
+  border-radius: 9999px;
+  overflow: hidden;
+  background: var(--border);
+}
+
+.start-progress-bar {
+  width: 42%;
+  height: 100%;
+  border-radius: 9999px;
+  background: var(--primary);
+  animation: start-progress-sweep 1.25s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .start-progress-bar {
+    animation: none;
+    width: 100%;
+    opacity: 0.45;
+  }
+}

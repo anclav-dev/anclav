@@ -392,3 +392,6 @@ fn ssh_exit_and_entry_errors_map_to_structured_codes() {
     assert_eq!(entry_err.code, Code::EntryIncompatible);
     assert_eq!(entry_err.params.get("why").map(String::as_str), Some("sshExit"));
 }
+
+#[path = "ssh_exit_routing_tests.rs"]
+mod routing;

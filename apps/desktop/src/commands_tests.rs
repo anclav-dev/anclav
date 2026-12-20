@@ -81,6 +81,7 @@ fn a_browser_window_reaches_only_its_browser() {
         "vault_totp_code",
         "copy_vault_field",
         "paste_vault_field_to_browser",
+        "unlock_secret_store",
         "clipboard_write",
         "ui_settings",
     ];
@@ -178,6 +179,7 @@ fn the_menu_bar_window_reaches_only_its_few_commands() {
         "tray_open_settings",
         "tray_open_profile",
         "tray_quit",
+        "clipboard_write",
     ];
     assert_eq!(
         granted(TRAY),

@@ -45,8 +45,22 @@ function MasterKeyStorageRow({ backend, switching, onSwitch }: {
   switching: boolean
   onSwitch: (next: MasterKeyBackend) => void
 }) {
-  const isLinux = desktopPlatform() === 'linux'
-  const keychainLabel = isLinux ? t('System Keychain') : t('macOS Keychain')
+  if (backend === 'dpapi') {
+    return (
+      <SettingsRow
+        title={t('Master key storage')}
+        icon={<KeyRoundIcon />}
+        description={t('Managed automatically by Windows DPAPI (no keyfile on disk).')}
+        control={<span className="text-xs font-medium text-foreground">{t('Windows DPAPI')}</span>}
+      />
+    )
+  }
+  const platform = desktopPlatform()
+  const keychainLabel = platform === 'windows'
+    ? t('Windows DPAPI')
+    : platform === 'linux'
+      ? t('System Keychain')
+      : t('macOS Keychain')
   const description = backend === 'keyfile'
     ? t('Stored in ~/.config/anclav/keys (mode 0600) outside the data folder. No OS Keychain prompts after app updates.')
     : t('Stored in the OS Keychain. Unsigned open-source updates may prompt again to allow access.')
@@ -113,7 +127,7 @@ function useSecretStoreState() {
     const switchEpoch = ++epochRef.current
     setEpoch(switchEpoch)
     setSwitching(true)
-    const isLinux = desktopPlatform() === 'linux'
+    const platform = desktopPlatform()
     try {
       const updated = await api.setMasterKeyBackend(next)
       if (!liveRef.current || switchEpoch !== epochRef.current) return
@@ -121,9 +135,11 @@ function useSecretStoreState() {
       showToast(
         next === 'keyfile'
           ? t('Switched master key storage to Local key file')
-          : isLinux
-            ? t('Switched master key storage to System Keychain')
-            : t('Switched master key storage to macOS Keychain'),
+          : platform === 'windows'
+            ? t('Switched master key storage to Windows DPAPI')
+            : platform === 'linux'
+              ? t('Switched master key storage to System Keychain')
+              : t('Switched master key storage to macOS Keychain'),
         'success',
       )
     } catch (e: unknown) {
@@ -214,7 +230,7 @@ export function SecretsSettings() {
           <SettingsRow
             title={t('Recovery key')}
             icon={<ShieldCheckIcon />}
-            description={desktopPlatform() === 'linux' || view.masterKeyBackend === 'keyfile'
+            description={desktopPlatform() !== 'mac' || view.masterKeyBackend === 'keyfile' || view.masterKeyBackend === 'dpapi'
               ? t('Back up or restore the master key for the local Secret Store.')
               : t('Back up or restore the master key for the Secret Store in macOS Keychain.')}
             control={(

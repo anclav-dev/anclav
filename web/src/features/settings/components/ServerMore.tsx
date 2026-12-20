@@ -11,6 +11,8 @@ import {
 import { api, type ServerView } from '~/shared/api'
 import { t } from '~/shared/i18n'
 import { cn } from '~/shared/lib/cn'
+import { desktopPlatform } from '~/shared/lib/platform'
+import { storeName } from '~/shared/secret-store-words'
 import { Button } from '~/shared/ui/button'
 import { CommandBlock } from '~/shared/ui/code'
 import { Collapsible, CollapsiblePanel } from '~/shared/ui/collapsible'
@@ -58,8 +60,8 @@ export function ServerMore({ server, hasProfiles, install, onChange }: {
           {server.isRoot ? <RootUserRow server={server} hasProfiles={hasProfiles} onChange={onChange} /> : null}
           <SettingsRow title={t('Login')} icon={<KeyRoundIcon />}
             description={server.ownKey
-              ? <VisibleText text={t('Key «{name}» from ~/.ssh', { name: server.ownKey })} />
-              : t('A key kept in the Keychain; the app adds it to the server itself. Its public half:')}
+              ? <VisibleText text={t('Key «{name}» from {sshDir}', { name: server.ownKey, sshDir: desktopPlatform() === 'windows' ? '%USERPROFILE%\\.ssh' : '~/.ssh' })} />
+              : t('A key kept in {store}; the app adds it to the server itself. Its public half:', { store: storeName('keychain') })}
             control={(
               <Hint text={t('The account and address the app logs in with')}>
                 <span className="font-mono text-xs text-muted-foreground"><VisibleText text={`${server.user}@${server.host}:${server.port}`} /></span>

@@ -10,7 +10,7 @@ use anclav_app::{HostBuildTrustStore, ProjectOptions};
 use anclav_domain::{Profile, ProfileId, ProjectName};
 use rand::{Rng, rng};
 use serde::Serialize;
-use tauri::AppHandle;
+use crate::AppHandle;
 
 use crate::Shared;
 use crate::core::Core;
@@ -314,6 +314,7 @@ mod tests {
             home: fake_home.canonicalize().unwrap(),
             data_dir: data.canonicalize().unwrap(),
             personal: Vec::new(),
+            extra_forbidden: Vec::new(),
         };
         for (folder, name) in [(&app_dir, "app"), (&tool_dir, "tool")] {
             core.profile_service()

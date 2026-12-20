@@ -187,6 +187,7 @@ mod tests {
             program: "/bin/sh".into(),
             args: vec!["-c".into(), script.into()],
             env: Vec::new(),
+            staged_key: None,
         }
     }
 

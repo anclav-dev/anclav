@@ -92,6 +92,17 @@ impl FsHostProviderDiscoverer {
             env: HostDiscoverEnv::default(),
         }
     }
+
+    /// Adds an XDG-style config root (such as Windows `%APPDATA%` mapped via
+    /// `ANCLAV_WIN_APPDATA_WSL`) scanned alongside `user_home`.
+    #[must_use]
+    pub fn with_config_dir(mut self, config_dir: impl Into<PathBuf>) -> Self {
+        let dir = config_dir.into();
+        if dir.is_absolute() {
+            self.env.xdg_config_home = Some(dir);
+        }
+        self
+    }
 }
 
 impl HostProviderDiscoverer for FsHostProviderDiscoverer {

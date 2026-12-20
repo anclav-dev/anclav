@@ -291,3 +291,58 @@ fn a_running_app_follows_a_local_vault_the_command_line_re_keyed() {
     assert!(keys.has(&master_account(&old_scope)));
     assert!(keys.has(&master_account(&cli.scope())));
 }
+
+#[test]
+fn from_env_readonly_never_creates_or_rewrites_files_and_keeps_real_backend_and_scope() {
+    let root = tempfile::tempdir().unwrap();
+    let empty_dirs_repr = format!("{:?}", ProgramDirs::only(Vec::new()));
+
+    // 1. Absent home directory: nothing created, real backend + env ProgramDirs, no scope.
+    let absent = root.path().join("absent");
+    let vault = Vault::from_env_readonly(&Layout::new(&absent)).unwrap();
+    assert!(!absent.exists());
+    assert!(vault.files().is_none());
+    assert_ne!(format!("{:?}", vault.opener.dirs), empty_dirs_repr);
+    assert_eq!(vault.scope_id(), None);
+    assert_eq!(vault.copied_from(), None);
+    assert!(vault.current().is_err());
+    assert!(vault.hold_writes().is_err());
+    assert!(SecretVault::set(&vault, &key(), &secrets()).is_err());
+    assert!(!absent.exists());
+
+    // 2. Empty home directory: stays empty, real backend, no scope.
+    let empty = root.path().join("empty");
+    std::fs::create_dir_all(&empty).unwrap();
+    let vault = Vault::from_env_readonly(&Layout::new(&empty)).unwrap();
+    assert!(std::fs::read_dir(&empty).unwrap().next().is_none());
+    assert!(vault.files().is_none());
+    assert_eq!(vault.scope_id(), None);
+
+    // 3. `vault-scope` without `vault-scope.origin`: reads exact scope, creates no origin file.
+    let no_origin = root.path().join("no-origin");
+    std::fs::create_dir_all(&no_origin).unwrap();
+    std::fs::write(no_origin.join("vault-scope"), "aabbccddeeff0011").unwrap();
+    let vault = Vault::from_env_readonly(&Layout::new(&no_origin)).unwrap();
+    assert!(vault.files().is_none());
+    assert_ne!(format!("{:?}", vault.opener.dirs), empty_dirs_repr);
+    assert_eq!(vault.scope_id().as_deref(), Some("aabbccddeeff0011"));
+    assert_eq!(vault.copied_from(), None);
+    assert!(!no_origin.join("vault-scope.origin").exists());
+    assert!(vault.current().is_ok());
+
+    // 4. Moved directory: keeps scope + copied_from=None and never rewrites `vault-scope.origin`.
+    let orig = root.path().join("orig");
+    let orig_scope = crate::scope::scope_of(&orig).unwrap();
+    let origin_before = std::fs::read_to_string(orig.join("vault-scope.origin")).unwrap();
+    let moved = root.path().join("moved");
+    std::fs::rename(&orig, &moved).unwrap();
+    let vault = Vault::from_env_readonly(&Layout::new(&moved)).unwrap();
+    assert!(vault.files().is_none());
+    assert_eq!(vault.scope_id().as_deref(), Some(orig_scope.id.as_str()));
+    assert_eq!(vault.copied_from(), None);
+    assert_eq!(
+        std::fs::read_to_string(moved.join("vault-scope.origin")).unwrap(),
+        origin_before,
+        "from_env_readonly must not rewrite vault-scope.origin on a moved dir"
+    );
+}

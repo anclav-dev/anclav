@@ -13,7 +13,8 @@ use std::sync::PoisonError;
 use std::sync::atomic::Ordering;
 
 use anclav_store_fs::{Layout, is_dead_cli, native_host};
-use tauri::{AppHandle, Manager};
+use tauri::Manager;
+use crate::AppHandle;
 
 use crate::Shared;
 use crate::core::Core;

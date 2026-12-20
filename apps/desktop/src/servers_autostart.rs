@@ -15,7 +15,8 @@ use anclav_app::{
     ServerAutoStartStore,
 };
 use anclav_domain::{Location, ProfileId, Server, ServerHealth, ServerId, parse_boot_id};
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{Emitter, Manager};
+use crate::AppHandle;
 
 use crate::Shared;
 use crate::core::Core;

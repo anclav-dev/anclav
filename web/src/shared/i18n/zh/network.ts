@@ -347,4 +347,5 @@ export const zhNetwork: Record<string, string> = {
 
   // Proxy library pagination.
   'Proxy pages': '代理分页',
+  'Blocked host pages': '已屏蔽主机分页',
 }

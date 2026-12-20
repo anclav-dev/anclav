@@ -21,9 +21,9 @@ export type ColorPreset = {
 }
 
 /** anclav Carbon dark default reference hex values (`styles/t3.css`). */
-export const DEFAULT_BACKGROUND = '#080808'
-export const DEFAULT_SURFACE = '#111111'
-export const DEFAULT_FIELD = '#161616'
+export const DEFAULT_BACKGROUND = '#141414'
+export const DEFAULT_SURFACE = '#080808'
+export const DEFAULT_FIELD = '#1e1e1e'
 export const DEFAULT_FOREGROUND = '#ededed'
 /** sRGB equivalent of `oklch(0.57 0.175 45)` (`--brand-accent`, WCAG AA 4.79:1 with `#ffffff`). */
 export const DEFAULT_ACCENT = '#c64a00'
@@ -47,8 +47,8 @@ export const PICKER_THUMB_SHADOW = '0 0 0 1px rgba(0, 0, 0, 0.72), 0 1px 3px rgb
 
 /** Curated quick swatches tailored to each colour role. */
 export const ROLE_SWATCHES: Record<ColorRole, readonly string[]> = {
-  background: ['#080808', '#000000', '#0b0f17', '#0d1117', '#121316', '#0e0b16', '#07110d', '#141210'],
-  surface: ['#111111', '#171717', '#121824', '#161b22', '#1a1c21', '#171324', '#0e1d17', '#1e1b18'],
+  background: ['#141414', '#111111', '#080808', '#000000', '#0d1117', '#121316', '#0e0b16', '#07110d'],
+  surface: ['#080808', '#0e0e0e', '#111111', '#171717', '#161b22', '#1a1c21', '#171324', '#0e1d17'],
   foreground: ['#ededed', '#ffffff', '#e4e4e7', '#d4d4d8', '#f4f1ea', '#e2e8f0', '#dbeafe', '#d1fae5'],
   accent: ['#c64a00', '#10b981', '#06b6d4', '#6366f1', '#8b5cf6', '#f43f5e', '#f59e0b', '#a1a1aa'],
 }
@@ -250,7 +250,7 @@ const FOREGROUND_KEYS = [
   '--secondary-foreground', '--accent-foreground', '--muted-foreground',
   '--placeholder', '--secondary-label', '--sidebar-foreground',
   '--sidebar-muted-foreground', '--selection-background',
-  '--ring-tab',
+  '--ring-tab', '--warning-foreground', '--success-foreground',
 ] as const
 
 const ACCENT_KEYS = [
@@ -303,12 +303,18 @@ export function derivedColorVars(colors: AppearanceColors, moreContrast: boolean
     vars['--app-chrome-background'] = bg
   }
   if (customSurface || moreContrast) {
-    const lift = relativeLuminance(surface) < LIGHT_LUMINANCE_THRESHOLD ? WHITE : BLACK
-    const raised = mixHex(surface, lift, 0.96)
-    const elevated = mixHex(surface, lift, 0.92)
-    const popupAccent = mixHex(surface, lift, 0.85)
-    const border = mixHex(surface, lift, moreContrast ? 0.78 : 0.89)
-    const strong = mixHex(surface, lift, moreContrast ? 0.70 : 0.82)
+    const surfaceLum = relativeLuminance(surface)
+    const bgLum = relativeLuminance(bg)
+    const isDarkSurface = surfaceLum < LIGHT_LUMINANCE_THRESHOLD
+    const lift = isDarkSurface ? WHITE : BLACK
+    // When sidebar/surface is darker than a dark canvas (e.g. #080808 rail + #141414 canvas),
+    // lift dialogs, popups, fields, controls and borders above the canvas instead of sinking below it.
+    const controlBase = isDarkSurface && bgLum < LIGHT_LUMINANCE_THRESHOLD && bgLum > surfaceLum ? bg : surface
+    const raised = mixHex(controlBase, lift, 0.96)
+    const elevated = mixHex(controlBase, lift, 0.92)
+    const popupAccent = mixHex(controlBase, lift, 0.85)
+    const border = mixHex(controlBase, lift, moreContrast ? 0.78 : 0.89)
+    const strong = mixHex(controlBase, lift, moreContrast ? 0.70 : 0.82)
 
     if (customSurface) {
       vars['--card'] = surface
@@ -320,9 +326,9 @@ export function derivedColorVars(colors: AppearanceColors, moreContrast: boolean
       vars['--muted'] = raised
       vars['--accent'] = elevated
       vars['--sidebar-row-hover'] = mixHex(surface, lift, 0.95)
-      vars['--sidebar-row-active'] = elevated
+      vars['--sidebar-row-active'] = mixHex(surface, lift, 0.92)
       vars['--sidebar-row-selected'] = mixHex(surface, lift, 0.91)
-      vars['--sidebar-control-surface'] = raised
+      vars['--sidebar-control-surface'] = mixHex(surface, lift, 0.96)
     }
     vars['--border'] = border
     vars['--input'] = strong
@@ -333,8 +339,10 @@ export function derivedColorVars(colors: AppearanceColors, moreContrast: boolean
     vars['--sidebar-border'] = border
   }
 
+  const isLight = relativeLuminance(refTone) >= LIGHT_LUMINANCE_THRESHOLD
+
   if (customFg || customBg || customSurface || moreContrast) {
-    const field = vars['--field'] || DEFAULT_FIELD
+    const field = vars['--field'] || (isLight ? refTone : DEFAULT_FIELD)
     const muted = mixWithMinContrast(fg, refTone, moreContrast ? 0.80 : 0.68, field, MIN_TEXT_CONTRAST)
     const subtle = mixWithMinContrast(fg, refTone, moreContrast ? 0.66 : 0.52, field, MIN_TEXT_CONTRAST)
     if (customFg) {
@@ -352,7 +360,6 @@ export function derivedColorVars(colors: AppearanceColors, moreContrast: boolean
   }
 
   if (customBg || customSurface || customFg || moreContrast) {
-    const isLight = relativeLuminance(refTone) >= LIGHT_LUMINANCE_THRESHOLD
     const ink = contrastRatio(fg, refTone) >= MIN_INK_CONTRAST ? fg : (isLight ? BLACK : WHITE)
     const inkRgb = hexToRgb(ink)
     if (inkRgb) {
@@ -363,12 +370,20 @@ export function derivedColorVars(colors: AppearanceColors, moreContrast: boolean
         vars['--selection-background'] = rgbAlpha(inkRgb, (isLight ? 18 : 22) + (moreContrast ? 6 : 0))
       }
     }
+    if (isLight) {
+      vars['--warning-foreground'] = mixWithMinContrast(ink, '#b45309', 0.12, refTone, MIN_TEXT_CONTRAST)
+      vars['--success-foreground'] = mixWithMinContrast(ink, '#15803d', 0.10, refTone, MIN_TEXT_CONTRAST)
+      if (!customAccent) {
+        const lightAccentText = mixWithMinContrast(ink, DEFAULT_ACCENT, 0.15, refTone, MIN_TEXT_CONTRAST)
+        vars['--brand-accent-text'] = lightAccentText
+        vars['--info-foreground'] = lightAccentText
+      }
+    }
   }
 
   if (customAccent) {
     const onAccent = contrastForeground(customAccent)
-    const tinted = mixHex(customAccent, fg, 0.72)
-    const accentText = contrastRatio(tinted, refTone) >= 4.5 ? tinted : mixHex(customAccent, fg, 0.45)
+    const accentText = mixWithMinContrast(fg, customAccent, 0.28, refTone, MIN_TEXT_CONTRAST)
     vars['--brand-accent'] = customAccent
     vars['--brand-accent-foreground'] = onAccent
     vars['--brand-accent-text'] = accentText

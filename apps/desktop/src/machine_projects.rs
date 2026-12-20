@@ -13,7 +13,7 @@ use anclav_domain::{GuestPath, Profile, ProfileId, ProjectName};
 use anclav_store_fs::Layout;
 use rand::rng;
 use serde::Serialize;
-use tauri::AppHandle;
+use crate::AppHandle;
 
 use crate::Shared;
 use crate::error::{Code, CommandError, CommandResult};

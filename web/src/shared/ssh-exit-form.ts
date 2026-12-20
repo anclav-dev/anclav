@@ -91,12 +91,14 @@ export function sshExitFormOf(exit?: ExitView): SshExitFormState {
 function invalidateHostKeyIfChanged(form: SshExitFormState, nextHost: string, nextPort: string): SshExitFormState {
   const nextEndpoint = sshEndpointKey(nextHost, nextPort)
   const changed = nextEndpoint !== form.trustedForHost
+  const endpointEdited = nextHost !== form.host || nextPort !== form.port
   return {
     ...form,
     host: nextHost,
     port: nextPort,
     probed: null,
     ...(changed ? { hostKey: '', fingerprint: '', trustedForHost: '' } : {}),
+    ...(endpointEdited ? { fromServerId: null, fromServerName: null } : {}),
   }
 }
 
@@ -108,6 +110,17 @@ export function updateSshHost(form: SshExitFormState, host: string): SshExitForm
 /** Updates port and invalidates any previous host-key verification when endpoint changes. */
 export function updateSshPort(form: SshExitFormState, port: string): SshExitFormState {
   return invalidateHostKeyIfChanged(form, form.host, port)
+}
+
+/** Updates user and clears any saved-server prefill binding when the user changes. */
+export function updateSshUser(form: SshExitFormState, user: string): SshExitFormState {
+  if (user === form.user) return form
+  return {
+    ...form,
+    user,
+    fromServerId: null,
+    fromServerName: null,
+  }
 }
 
 /** Updates manually entered private key and clears any saved-server or picked key. */

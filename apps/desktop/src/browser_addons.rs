@@ -12,7 +12,7 @@ use anclav_domain::{ADDON_BYTES_MAX, AddonError, AddonId};
 use anclav_release::AmoFetcher;
 use rand::Rng;
 use serde::Serialize;
-use tauri::AppHandle;
+use crate::AppHandle;
 
 use crate::browser_settings::{BrowserSettingsView, view};
 use crate::dialogs;

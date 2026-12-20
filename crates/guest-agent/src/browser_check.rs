@@ -7,10 +7,11 @@
     allow(dead_code, reason = "used by the Linux-only modules")
 )]
 
-use std::fs;
 use std::path::Path;
 
 use anyhow::Result;
+
+use crate::browser_view;
 
 /// Where the configuration goes in the page: JSON inside a data block, with
 /// every `<` escaped so nothing in it ends the block.
@@ -99,8 +100,7 @@ if (typeof RTCPeerConnection === 'undefined') {
 
 /// Writes the page for a browser started with `config` (`CAMOU_CONFIG`).
 pub fn write(path: &Path, config: &str) -> Result<()> {
-    fs::write(path, page(config))?;
-    Ok(())
+    browser_view::write_view_path(path, page(config).as_bytes(), 0o644)
 }
 
 fn page(config: &str) -> String {
@@ -119,5 +119,27 @@ mod tests {
         assert!(!p.contains(SLOT));
         let lower = p.to_lowercase();
         assert!(!lower.contains("anclav") && !lower.contains("enclave"));
+    }
+
+    #[test]
+    fn write_replaces_planted_symlink_without_modifying_target() {
+        use std::fs;
+        use std::os::unix::fs::{PermissionsExt, symlink};
+
+        let view = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let target = outside.path().join("secret.html");
+        fs::write(&target, "untouched").unwrap();
+
+        let check_file = view.path().join("check.html");
+        symlink(&target, &check_file).unwrap();
+
+        write(&check_file, r#"{"timezone":"UTC"}"#).unwrap();
+
+        assert_eq!(fs::read_to_string(&target).unwrap(), "untouched");
+        let meta = fs::symlink_metadata(&check_file).unwrap();
+        assert!(meta.file_type().is_file());
+        assert_eq!(meta.permissions().mode() & 0o777, 0o644);
+        assert!(fs::read_to_string(&check_file).unwrap().contains("UTC"));
     }
 }

@@ -78,6 +78,10 @@ fn the_browser_opens_with_the_profiles_device_and_an_old_profile_gets_one_once()
         prefs.contains("user_pref(\"browser.startup.page\", 3);"),
         "{prefs}"
     );
+    assert!(
+        prefs.contains("user_pref(\"browser.tabs.closeWindowWithLastTab\", false);"),
+        "{prefs}"
+    );
     assert_eq!(
         store.state(&p.id).unwrap().browser,
         Some(kept.clone()),

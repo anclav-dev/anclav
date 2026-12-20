@@ -32,13 +32,12 @@ export function useEndingGuard(id: string, stop: () => void, restartNow: () => v
   }
   const close = () => {
     setEnding(null)
-    onCancel?.()
   }
   const dialog = (
     <ConfirmDialog open={ending !== null} destructive
       title={ending?.restart ? t('Restart the machine?') : t('Stop the machine?')}
       action={ending?.restart ? t('Restart the machine') : t('Stop the machine')}
-      onClose={close} onConfirm={confirm}>
+      onClose={close} onCancel={onCancel} onConfirm={confirm}>
       {ending?.shell && ending.install ? t('The shell in the terminal and the install that runs end with it.')
         : ending?.shell ? t('The shell in the terminal ends with it.')
           : t('The install that runs ends with it.')}

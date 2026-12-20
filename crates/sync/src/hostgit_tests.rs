@@ -3,7 +3,7 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 
 use super::*;
-use crate::gitconfig::{inside, named_paths, parse_answer};
+use crate::gitconfig::{expand, inside, named_paths, parse_answer, user_home};
 
 #[test]
 fn answers_are_read_as_git_writes_them() {
@@ -168,4 +168,130 @@ fn git_is_looked_for_in_fixed_places_only_never_on_the_path() {
             dir.display()
         );
     }
+}
+
+const HOME_TEST_MODE: &str = "ANCLAV_SYNC_HOME_TEST";
+
+fn run_home_child(mode: &str, home: Option<&Path>) {
+    let mut cmd = Command::new(std::env::current_exe().unwrap());
+    cmd.args([
+        "--exact",
+        "hostgit::tests::home_resolution_child",
+        "--nocapture",
+    ])
+    .env(HOME_TEST_MODE, mode)
+    .env_remove("XDG_CONFIG_HOME");
+    match home {
+        Some(dir) => {
+            cmd.env("HOME", dir);
+        }
+        None => {
+            cmd.env_remove("HOME");
+        }
+    }
+    let out = cmd.output().unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        out.status.success() && stdout.contains("1 passed"),
+        "mode={mode} status={:?}\nstdout:\n{stdout}\nstderr:\n{stderr}",
+        out.status
+    );
+}
+
+/// Executed in a fresh child process by the `HOME` tests below; no-op on its own.
+#[test]
+fn home_resolution_child() {
+    let Ok(mode) = std::env::var(HOME_TEST_MODE) else {
+        return;
+    };
+    let project = Path::new("/w/proj");
+    match mode.as_str() {
+        "unset" => {
+            assert!(std::env::var_os("HOME").is_none());
+            let real_home = std::env::home_dir().unwrap();
+            assert!(real_home.is_absolute(), "{}", real_home.display());
+            assert_eq!(user_home().as_deref(), Some(real_home.as_path()));
+            assert_eq!(expand(project, "~/hooks"), Some(real_home.join("hooks")));
+            assert_eq!(expand(project, "~"), Some(real_home.clone()));
+            let watched: Vec<PathBuf> = stamps(project, &[]).into_iter().map(|(p, _)| p).collect();
+            assert!(watched.contains(&real_home.join(".gitconfig")), "{watched:?}");
+            assert!(
+                watched.contains(&real_home.join(".config/git/config")),
+                "{watched:?}"
+            );
+            assert!(watched.iter().all(|p| p.is_absolute()), "{watched:?}");
+
+            // `ask` passes the resolved home as `HOME` to child `git` even after `env_clear()`.
+            let tmp = tempfile::tempdir().unwrap();
+            let fake_git = tmp.path().join("fake-git");
+            fs::write(
+                &fake_git,
+                "#!/bin/sh\nprintf 'file:%s/.gitconfig\\0core.hookspath\\n~/hooks\\0' \"$HOME\"\n",
+            )
+            .unwrap();
+            fs::set_permissions(&fake_git, fs::Permissions::from_mode(0o755)).unwrap();
+            let settings = ask(&fake_git, tmp.path());
+            assert_eq!(settings.len(), 1, "{settings:?}");
+            assert_eq!(
+                settings[0].origin.as_deref(),
+                Some(real_home.join(".gitconfig").as_path())
+            );
+        }
+        "custom" => {
+            let custom = PathBuf::from(std::env::var_os("HOME").unwrap());
+            assert_eq!(user_home().as_deref(), Some(custom.as_path()));
+            assert_eq!(expand(project, "~/hooks"), Some(custom.join("hooks")));
+            assert_eq!(expand(project, "~"), Some(custom.clone()));
+            let watched: Vec<PathBuf> = stamps(project, &[]).into_iter().map(|(p, _)| p).collect();
+            assert!(watched.contains(&custom.join(".gitconfig")), "{watched:?}");
+            assert!(
+                watched.contains(&custom.join(".config/git/config")),
+                "{watched:?}"
+            );
+            if !gits().is_empty() {
+                let cfg = custom.join(".gitconfig");
+                fs::write(&cfg, "[core]\n\tfsmonitor = ./from_custom_home.sh\n").unwrap();
+                let repo = custom.join("proj");
+                fs::create_dir_all(&repo).unwrap();
+                git(&["init", "-q"], &repo);
+                let (seen, read) = look_with(&repo, &gits());
+                assert!(
+                    seen.host_only.iter().any(|h| h == "from_custom_home.sh"),
+                    "{seen:?}"
+                );
+                assert!(read.contains(&cfg), "{read:?}");
+            }
+        }
+        "empty" => {
+            assert_eq!(user_home(), None);
+            assert_eq!(expand(project, "~/hooks"), None);
+            assert_eq!(expand(project, "~"), None);
+            let watched: Vec<PathBuf> = stamps(project, &[]).into_iter().map(|(p, _)| p).collect();
+            assert!(
+                watched.iter().all(|p| p.is_absolute()),
+                "relative path emitted when HOME is empty: {watched:?}"
+            );
+            assert!(
+                !watched
+                    .iter()
+                    .any(|p| p == Path::new(".gitconfig") || p == Path::new(".config/git/config")),
+                "{watched:?}"
+            );
+        }
+        other => assert_eq!(other, "unset|custom|empty", "unexpected {HOME_TEST_MODE}"),
+    }
+}
+
+#[test]
+fn unset_home_falls_back_to_os_home_for_expand_stamps_and_ask() {
+    run_home_child("unset", None);
+}
+
+#[test]
+fn custom_home_override_wins_and_empty_home_emits_no_relative_stamps() {
+    let tmp = tempfile::tempdir().unwrap();
+    let custom = tmp.path().canonicalize().unwrap();
+    run_home_child("custom", Some(&custom));
+    run_home_child("empty", Some(Path::new("")));
 }

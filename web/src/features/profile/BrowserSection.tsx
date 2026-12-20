@@ -9,6 +9,7 @@ import {
   api, errorMessage, type BrowserChange, type BrowserSettingsView, type FontSystem, type ProfileDetail,
 } from '~/shared/api'
 import { t } from '~/shared/i18n'
+import { desktopPlatform } from '~/shared/lib/platform'
 import { useLoad } from '~/shared/lib/use-load'
 import { isPersonaEnabled } from '~/shared/profile-modes'
 import { InlineButton } from '~/shared/ui/button'
@@ -130,7 +131,8 @@ function BrowserSettings({
   }
   const isLocal = profile.location === 'local'
   const takeFonts = (system: FontSystem, opts?: { auto?: boolean }) => {
-    api.takeBrowserFonts(profile.id, system, t('Folder of Windows fonts')).then(taken => {
+    const pickerTitle = system === 'macos' ? t('Folder of macOS fonts') : t('Folder of Windows fonts')
+    api.takeBrowserFonts(profile.id, system, pickerTitle).then(taken => {
       if (!taken) return
       setView(taken.view)
       if (taken.noneFound) {
@@ -148,7 +150,7 @@ function BrowserSettings({
     api.changeBrowser(profile.id, change).then(v => {
       setView(v)
       setRefused(null)
-      if (isLocal && change.setting === 'os' && change.value !== 'auto' && change.value.custom === 'macos' && !v.fonts?.taken) {
+      if (isLocal && desktopPlatform() === 'mac' && change.setting === 'os' && change.value !== 'auto' && change.value.custom === 'macos' && !v.fonts?.taken) {
         takeFonts('macos', { auto: true })
       }
     }, (e: unknown) => setRefused({ row: change.setting, text: errorMessage(e) }))

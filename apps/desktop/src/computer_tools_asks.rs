@@ -8,7 +8,8 @@ use anclav_domain::{
     Answer, KEPT_EVENTS, MachineEvent, Profile, ProfileId, ToolAsk, ToolAskKind, ToolRun, ToolRunRecord,
     tool_runs_from_events,
 };
-use tauri::{AppHandle, Emitter};
+use tauri::Emitter;
+use crate::AppHandle;
 
 use crate::Shared;
 use crate::computer_tools::{ToolsCache, find_profile, is_running_profile};

@@ -30,10 +30,11 @@ function stepsFor(firefox: boolean, byHand: boolean): string[] {
   const mac = desktopPlatform() === 'mac'
   const go = mac ? '⇧⌘G' : 'Ctrl+L'
   const paste = mac ? '⌘V' : 'Ctrl+V'
+  const enter = mac ? 'Return' : 'Enter'
   const pick = (button: string) => byHand
-    ? t('Click «{copy}», press {go}, paste the path with {paste} and press Return, then click «{button}».', { copy: t('Copy path'), go, paste, button })
-    : t('Press {go}, paste the path with {paste} and press Return, then click «{button}».', { go, paste, button })
-  const open = byHand ? [t('Click the address bar, paste the address with {paste} and press Return.', { paste })] : []
+    ? t('Click «{copy}», press {go}, paste the path with {paste} and press {enter}, then click «{button}».', { copy: t('Copy path'), go, paste, enter, button })
+    : t('Press {go}, paste the path with {paste} and press {enter}, then click «{button}».', { go, paste, enter, button })
+  const open = byHand ? [t('Click the address bar, paste the address with {paste} and press {enter}.', { paste, enter })] : []
   if (firefox) {
     const load = t('Load Temporary Add-on…', undefined, 'firefox')
     return [...open, t('Click «{button}».', { button: load }), pick(t('Open', undefined, 'file picker'))]

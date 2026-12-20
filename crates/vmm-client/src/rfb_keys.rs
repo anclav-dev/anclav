@@ -44,6 +44,20 @@ pub fn modifier_keysym(name: &str) -> Option<u32> {
     }
 }
 
+/// Resolves a list of modifier names to deduplicated X11 modifier keysyms.
+pub(crate) fn resolve_modifiers(modifiers: &[String]) -> Result<Vec<u32>> {
+    let mut out = Vec::with_capacity(modifiers.len());
+    for m in modifiers {
+        let Some(sym) = modifier_keysym(m) else {
+            bail!("unknown modifier '{m}'");
+        };
+        if !out.contains(&sym) {
+            out.push(sym);
+        }
+    }
+    Ok(out)
+}
+
 /// Resolves a named key or single character to its X11 keysym.
 pub fn named_keysym(token: &str) -> Result<u32> {
     let trimmed = token.trim();
@@ -76,22 +90,28 @@ pub fn parse_chord(chord: &str) -> Result<KeyChord> {
             key: u32::from(b'+'),
         });
     }
-    let parts: Vec<&str> = raw.split('+').collect();
-    if parts.len() == 1 {
-        let single = parts[0];
-        if let Some(mod_sym) = modifier_keysym(single) {
+    let (mod_parts, last): (Vec<&str>, Option<&str>) = if let Some(prefix) = raw.strip_suffix("++") {
+        (prefix.split('+').collect(), None)
+    } else {
+        let mut parts: Vec<&str> = raw.split('+').collect();
+        if parts.len() == 1 {
+            let single = parts[0];
+            if let Some(mod_sym) = modifier_keysym(single) {
+                return Ok(KeyChord {
+                    modifiers: Vec::new(),
+                    key: mod_sym,
+                });
+            }
             return Ok(KeyChord {
                 modifiers: Vec::new(),
-                key: mod_sym,
+                key: named_keysym(single)?,
             });
         }
-        return Ok(KeyChord {
-            modifiers: Vec::new(),
-            key: named_keysym(single)?,
-        });
-    }
-    let mut modifiers = Vec::with_capacity(parts.len() - 1);
-    for part in &parts[..parts.len() - 1] {
+        let last = parts.pop();
+        (parts, last)
+    };
+    let mut modifiers = Vec::with_capacity(mod_parts.len());
+    for part in mod_parts {
         let Some(m) = modifier_keysym(part) else {
             bail!("unknown modifier '{part}' in key chord '{chord}'");
         };
@@ -99,15 +119,14 @@ pub fn parse_chord(chord: &str) -> Result<KeyChord> {
             modifiers.push(m);
         }
     }
-    let last = parts[parts.len() - 1];
-    // For single ASCII letter with modifiers (e.g. `Ctrl+L` or `Ctrl+Shift+T`),
-    // send lowercase keysym so X11 matches shortcuts predictably.
-    let key = if last.len() == 1 && last.as_bytes()[0].is_ascii_uppercase() {
-        u32::from(last.as_bytes()[0].to_ascii_lowercase())
-    } else if last.is_empty() && raw.ends_with("++") {
-        u32::from(b'+')
-    } else {
-        named_keysym(last)?
+    let key = match last {
+        None => u32::from(b'+'),
+        // For single ASCII letter with modifiers (e.g. `Ctrl+L` or `Ctrl+Shift+T`),
+        // send lowercase keysym so X11 matches shortcuts predictably.
+        Some(k) if k.len() == 1 && k.as_bytes()[0].is_ascii_uppercase() => {
+            u32::from(k.as_bytes()[0].to_ascii_lowercase())
+        }
+        Some(k) => named_keysym(k)?,
     };
     Ok(KeyChord { modifiers, key })
 }
@@ -230,9 +249,44 @@ mod tests {
     }
 
     #[test]
+    fn parses_plus_key_and_plus_chords() {
+        assert_eq!(
+            parse_chord("+").unwrap(),
+            KeyChord {
+                modifiers: vec![],
+                key: u32::from(b'+'),
+            }
+        );
+        assert_eq!(
+            parse_chord("Ctrl++").unwrap(),
+            KeyChord {
+                modifiers: vec![CONTROL_L],
+                key: u32::from(b'+'),
+            }
+        );
+        assert_eq!(
+            parse_chord("Ctrl+Shift++").unwrap(),
+            KeyChord {
+                modifiers: vec![CONTROL_L, SHIFT_L],
+                key: u32::from(b'+'),
+            }
+        );
+        assert_eq!(
+            parse_chord("Alt++").unwrap(),
+            KeyChord {
+                modifiers: vec![ALT_L],
+                key: u32::from(b'+'),
+            }
+        );
+    }
+
+    #[test]
     fn rejects_unknown_keys_and_modifiers() {
         assert!(parse_chord("").is_err());
         assert!(parse_chord("Bogus+A").is_err());
         assert!(parse_chord("NotAKey").is_err());
+        assert!(parse_chord("++").is_err());
+        assert!(parse_chord("Ctrl+++").is_err());
+        assert!(parse_chord("Ctrl+").is_err());
     }
 }

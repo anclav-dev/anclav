@@ -30,6 +30,7 @@ export const koBrowser: Record<string, string> = {
   'Take from this computer': '이 컴퓨터에서 가져오기',
   'Choose a folder…': '폴더 선택…',
   'Folder of Windows fonts': 'Windows 글꼴 폴더',
+  'Folder of macOS fonts': 'macOS 글꼴 폴더',
   'No fonts of this system there': '해당 시스템의 글꼴이 없습니다',
   'Not taken yet: sites see too few of its fonts': '아직 가져오지 않음: 사이트에 보이는 글꼴이 너무 적습니다',
   '{n} families, every base one': '글꼴 패밀리 {n}개, 기본 글꼴 모두 포함',
@@ -294,4 +295,5 @@ export const koBrowser: Record<string, string> = {
   'Installs the isolated browser and its components on this VPS.': '이 VPS에 격리 브라우저와 필수 구성 요소를 설치합니다.',
   'Installing browser…': '브라우저 설치 중…',
   'Enter your sudo password in Terminal to finish installing the browser.': '브라우저 설치를 완료하려면 터미널에서 sudo 비밀번호를 입력하세요.',
+  'Extension pages': '확장 프로그램 페이지',
 }

@@ -88,17 +88,16 @@ impl<P, S, K> RemoteMachines<P, S, K> {
 
     /// Stops every host-side bridge served by this process (called on app exit).
     pub fn stop_all_bridges(&self) {
-        let all: Vec<ServedBridge> = self
+        let all: Vec<_> = self
             .bridges
             .served
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .drain()
-            .map(|(_, b)| b)
             .collect();
-        for served in all {
-            self.remote
-                .unforward_reverse_named(&served.server, &served.remote_run, HOST_BUILD_NAME);
+        for (id, served) in all {
+            let stale = self.current_bridge_run(&id).ok().flatten().as_deref() != Some(served.run.as_str());
+            self.unforward_bridge_reverse(&served.server, &served.remote_run, stale);
             served.stop();
         }
     }
@@ -138,7 +137,21 @@ impl<P, S, K> RemoteMachines<P, S, K> {
         }
     }
 
+    fn unforward_bridge_reverse(&self, server: &Server, remote_run: &str, stale: bool) {
+        if stale {
+            self.remote
+                .forget_stale_reverse_named(server, remote_run, HOST_BUILD_NAME);
+        } else {
+            self.remote
+                .unforward_reverse_named(server, remote_run, HOST_BUILD_NAME);
+        }
+    }
+
     pub(crate) fn stop_bridge(&self, server: Option<&Server>, id: &ProfileId) {
+        self.teardown_bridge(server, id, false);
+    }
+
+    fn teardown_bridge(&self, server: Option<&Server>, id: &ProfileId, stale: bool) {
         let old = self
             .bridges
             .served
@@ -147,8 +160,7 @@ impl<P, S, K> RemoteMachines<P, S, K> {
             .remove(id);
         if let Some(served) = old {
             let srv = server.unwrap_or(&served.server);
-            self.remote
-                .unforward_reverse_named(srv, &served.remote_run, HOST_BUILD_NAME);
+            self.unforward_bridge_reverse(srv, &served.remote_run, stale);
             served.stop();
         }
     }
@@ -249,7 +261,7 @@ impl<P, S, K> RemoteMachines<P, S, K> {
         let gate = self.bridge_attach_gate(id);
         let _attaching = gate.lock().unwrap_or_else(PoisonError::into_inner);
         if self.serves_old_bridge_run(id) {
-            self.stop_bridge(Some(server), id);
+            self.teardown_bridge(Some(server), id, true);
         }
         let existing_sock = self
             .bridges

@@ -26,6 +26,7 @@ import { ruTransfer } from './ru/transfer'
 import { ruVault } from './ru/vault'
 import { ruBrowserBlock } from './ru/browser-block'
 import { ruHints } from './ru/hints'
+import { ruWinEngine } from './ru/win-engine'
 
 export const ru: Record<string, string> = {
   ...ruProjects,
@@ -75,6 +76,9 @@ export const ru: Record<string, string> = {
   'Loading profiles…': 'Загружаю профили…',
   "Couldn't load profiles": 'Не удалось загрузить профили',
   'No profiles yet': 'Профилей пока нет',
+  'Create your first profile': 'Создайте ваш первый профиль',
+  'Each profile runs in its own isolated machine with dedicated browser, files, and secrets.': 'Каждый профиль работает в отдельной изолированной машине со своим браузером, файлами и секретами.',
+  'Isolated VM · Browser · Vault': 'Изолированная VM · Браузер · Хранилище',
   '{n} profile|{n} profiles': '{n} профиль|{n} профиля|{n} профилей',
   'Name': 'Имя',
   'Draw again': 'Ещё вариант',
@@ -388,4 +392,5 @@ export const ru: Record<string, string> = {
   'Checks': 'Проверки',
   'Copied password · clears in 30s': 'Пароль скопирован · очистится через 30 с',
   '{n} files left': 'Осталось файлов: {n}',
+  ...ruWinEngine,
 }

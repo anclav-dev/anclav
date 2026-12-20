@@ -1,20 +1,28 @@
 /* One-time GitHub Star prompt (`StarPrompt.tsx` + `star-prompt-model.ts`):
    genuine non-running -> running transition counting (baseline ignored, local /
-   KVM / Direct VPS, errors ignored, threshold 3), 15s calm-idle gating +
-   activity resets + focus/dialog/image-gate/terminal blocking, and permanent
-   one-time dismissal via Star on GitHub, Dismiss, ×, and guarded Escape. */
+   KVM / Direct VPS, errors ignored, threshold 4 + 12-hour age gate), idempotent
+   app-launch counting + max-1-prompt-per-session slot, calm-idle (20s) gating +
+   activity resets + focus/dialog/onboarding/image-gate/terminal blocking, 7-day
+   persistent snooze (max 2 snoozes -> permanent dismissal) via Later / × /
+   guarded Escape, and permanent dismissal via Star on GitHub / Don't show again. */
 import { strict as assert } from 'node:assert'
 import { afterEach, describe, it } from 'node:test'
 
 import { act, fireEvent, h, renderUi, screen, userClick, waitFor } from './render.ts'
 import { StarPrompt } from '../src/app/StarPrompt.tsx'
 import {
-  isCalmMoment, isInteractiveFocusTarget, isStarPromptDismissed, markStarPromptDismissed,
-  readStarPromptStarts, recordProfileTransitions, shouldHandleStarPromptEscape,
+  claimSessionPrompt, ensureStarPromptFirstSeen, hasSessionPromptClaimed, isCalmMoment,
+  isInteractiveFocusTarget, isStarPromptDismissed, isStarPromptEligible, isStarPromptSnoozed,
+  markStarPromptDismissed, readAppLaunches, readStarPromptFirstSeen, readStarPromptStarts,
+  recordAppLaunch, recordProfileTransitions, resetSessionPromptsForTest,
+  shouldHandleStarPromptEscape, snoozeStarPrompt, STAR_PROMPT_IDLE_MS, STAR_PROMPT_MAX_SNOOZES,
+  STAR_PROMPT_MIN_AGE_MS, STAR_PROMPT_SNOOZE_MS, STAR_PROMPT_THRESHOLD,
 } from '../src/app/star-prompt-model.ts'
 import { api, type ProfileState, type ProfileSummary } from '../src/shared/api.ts'
 import { refreshProfiles } from '../src/shared/profiles-store.ts'
 import { STORAGE_KEYS, readStored, removeStored, writeStored, type StorageLike } from '../src/shared/storage.ts'
+
+const T0 = 1_750_000_000_000
 
 function memoryStore(): StorageLike {
   const map = new Map<string, string>()
@@ -27,42 +35,36 @@ function memoryStore(): StorageLike {
 
 function makeProfile(id: string, state: ProfileState, extra: Partial<ProfileSummary> = {}): ProfileSummary {
   return {
-    id,
-    name: id,
-    state,
-    exit: 'none',
-    hardware: { cpu: 'Neoverse-N1', cores: 2, memoryMib: 2048 },
-    projects: 0,
-    browserCap: 'ready',
-    location: 'local',
-    ...extra,
+    id, name: id, state, exit: 'none', projects: 0, browserCap: 'ready', location: 'local',
+    hardware: { cpu: 'Neoverse-N1', cores: 2, memoryMib: 2048 }, ...extra,
   }
 }
 
 const saved = {
-  listProfiles: api.listProfiles,
-  onProfiles: api.onProfiles,
-  onMachineError: api.onMachineError,
-  openGithubRepo: api.openGithubRepo,
-  hasFocus: document.hasFocus,
+  listProfiles: api.listProfiles, onProfiles: api.onProfiles, onMachineError: api.onMachineError,
+  openGithubRepo: api.openGithubRepo, hasFocus: document.hasFocus,
 }
 
 afterEach(() => {
   Object.assign(api, {
-    listProfiles: saved.listProfiles,
-    onProfiles: saved.onProfiles,
-    onMachineError: saved.onMachineError,
-    openGithubRepo: saved.openGithubRepo,
+    listProfiles: saved.listProfiles, onProfiles: saved.onProfiles,
+    onMachineError: saved.onMachineError, openGithubRepo: saved.openGithubRepo,
   })
   document.hasFocus = saved.hasFocus
+  removeStored(STORAGE_KEYS.appLaunches)
+  removeStored(STORAGE_KEYS.appLaunchRecorded)
   removeStored(STORAGE_KEYS.starPromptStarts)
   removeStored(STORAGE_KEYS.starPromptDismissed)
+  removeStored(STORAGE_KEYS.starPromptFirstSeen)
+  removeStored(STORAGE_KEYS.starPromptSnoozedUntil)
+  removeStored(STORAGE_KEYS.starPromptSnoozeCount)
+  resetSessionPromptsForTest()
   window.history.replaceState({}, '', '/')
   document.body.innerHTML = ''
 })
 
-describe('star-prompt-model transitions and calm-moment guards', () => {
-  it('ignores baseline running profiles, counts genuine transitions across local/KVM/Direct VPS, and ignores errors/refreshes', () => {
+describe('star-prompt-model transitions, eligibility, session slot, snooze, and calm-moment guards', () => {
+  it('counts genuine transitions across local/KVM/Direct VPS, idempotent launches, and max-1 session slot', () => {
     const store = memoryStore()
     const baseline = [
       makeProfile('local-1', 'running', { location: 'local', runtimeMode: 'micro_vm' }),
@@ -73,7 +75,6 @@ describe('star-prompt-model transitions and calm-moment guards', () => {
     assert.equal(s0.delta, 0)
     assert.equal(s0.starts, 0, 'already-running profiles at launch must not be counted')
 
-    // Repeated running refresh & failed state do not count.
     const s1 = recordProfileTransitions(s0.nextStates, [
       makeProfile('local-1', 'running'),
       makeProfile('kvm-1', 'failed'),
@@ -82,7 +83,6 @@ describe('star-prompt-model transitions and calm-moment guards', () => {
     assert.equal(s1.delta, 0)
     assert.equal(s1.starts, 0)
 
-    // starting -> running on Direct VPS counts (+1).
     const s2 = recordProfileTransitions(s1.nextStates, [
       makeProfile('local-1', 'stopped'),
       makeProfile('kvm-1', 'stopped'),
@@ -91,7 +91,6 @@ describe('star-prompt-model transitions and calm-moment guards', () => {
     assert.equal(s2.delta, 1)
     assert.equal(s2.starts, 1)
 
-    // stopped -> running on local and KVM counts (+2 -> total 3).
     const s3 = recordProfileTransitions(s2.nextStates, [
       makeProfile('local-1', 'running', { location: 'local', runtimeMode: 'micro_vm' }),
       makeProfile('kvm-1', 'running', { location: 'server', runtimeMode: 'micro_vm' }),
@@ -102,7 +101,19 @@ describe('star-prompt-model transitions and calm-moment guards', () => {
     assert.equal(readStarPromptStarts(store), 3)
     assert.equal(isStarPromptDismissed(store), false)
 
-    // Once dismissed, further starts never clobber dismissal or bump counter.
+    // Reload-safe app launch counter & max-1-prompt-per-session slot.
+    let session = memoryStore()
+    assert.equal(readAppLaunches(store), 0)
+    assert.equal(recordAppLaunch(store, session), 1)
+    assert.equal(recordAppLaunch(store, session), 1)
+    session = memoryStore()
+    assert.equal(recordAppLaunch(store, session), 2)
+    assert.equal(hasSessionPromptClaimed(), false)
+    assert.equal(claimSessionPrompt(), true)
+    assert.equal(claimSessionPrompt(), false)
+    resetSessionPromptsForTest()
+    assert.equal(hasSessionPromptClaimed(), false)
+
     markStarPromptDismissed(store)
     const s4 = recordProfileTransitions(new Map([['local-1', 'stopping']]), [
       makeProfile('local-1', 'running'),
@@ -111,23 +122,54 @@ describe('star-prompt-model transitions and calm-moment guards', () => {
     assert.equal(isStarPromptDismissed(store), true)
   })
 
-  it('blocks calm moment on unfocused window, open dialog, image gate, terminal, inputs, canvas, and contentEditable', () => {
+  it('enforces 12-hour age gate, 4-start threshold, 20s idle, 7-day persistent snooze, and permanent dismissal on 2nd snooze', () => {
+    assert.equal(STAR_PROMPT_THRESHOLD, 4)
+    assert.equal(STAR_PROMPT_MIN_AGE_MS, 12 * 60 * 60 * 1000)
+    assert.equal(STAR_PROMPT_IDLE_MS, 20_000)
+    assert.equal(STAR_PROMPT_SNOOZE_MS, 7 * 24 * 60 * 60 * 1000)
+    assert.equal(STAR_PROMPT_MAX_SNOOZES, 2)
+
+    const store = memoryStore()
+    assert.equal(readStarPromptFirstSeen(store), null)
+    assert.equal(isStarPromptEligible(STAR_PROMPT_THRESHOLD, T0, store), false, 'missing firstSeen must block')
+
+    assert.equal(ensureStarPromptFirstSeen(T0, store), T0)
+    assert.equal(ensureStarPromptFirstSeen(T0 + 60_000, store), T0, 'must not overwrite existing firstSeen')
+
+    assert.equal(isStarPromptEligible(STAR_PROMPT_THRESHOLD, T0 + STAR_PROMPT_MIN_AGE_MS - 1, store), false)
+    const afterAge = T0 + STAR_PROMPT_MIN_AGE_MS
+    assert.equal(isStarPromptEligible(STAR_PROMPT_THRESHOLD - 1, afterAge, store), false)
+    assert.equal(isStarPromptEligible(STAR_PROMPT_THRESHOLD, afterAge, store), true)
+
+    // 1st snooze suppresses for 7 full days.
+    const firstSnooze = snoozeStarPrompt(afterAge, store)
+    assert.deepEqual(firstSnooze, { dismissedForever: false })
+    assert.equal(isStarPromptDismissed(store), false)
+    assert.equal(isStarPromptSnoozed(afterAge + 1_000, store), true)
+    assert.equal(isStarPromptEligible(STAR_PROMPT_THRESHOLD, afterAge + STAR_PROMPT_SNOOZE_MS - 1, store), false)
+    assert.equal(isStarPromptSnoozed(afterAge + STAR_PROMPT_SNOOZE_MS, store), false)
+    assert.equal(isStarPromptEligible(STAR_PROMPT_THRESHOLD, afterAge + STAR_PROMPT_SNOOZE_MS, store), true)
+
+    // 2nd snooze permanently dismisses.
+    const secondSnooze = snoozeStarPrompt(afterAge + STAR_PROMPT_SNOOZE_MS, store)
+    assert.deepEqual(secondSnooze, { dismissedForever: true })
+    assert.equal(isStarPromptDismissed(store), true)
+    assert.equal(isStarPromptEligible(STAR_PROMPT_THRESHOLD, afterAge + STAR_PROMPT_SNOOZE_MS * 3, store), false)
+  })
+
+  it('blocks calm moment on unfocused window, open dialog, image gate, onboarding, terminal, inputs, canvas, and contentEditable', () => {
     document.hasFocus = () => false
     assert.equal(isCalmMoment(document), false)
     document.hasFocus = () => true
     assert.equal(isCalmMoment(document), true)
 
-    const dlg = document.createElement('div')
-    dlg.setAttribute('role', 'dialog')
-    document.body.appendChild(dlg)
-    assert.equal(isCalmMoment(document), false)
-    dlg.remove()
-
-    const gate = document.createElement('div')
-    gate.setAttribute('data-image-gate', '')
-    document.body.appendChild(gate)
-    assert.equal(isCalmMoment(document), false)
-    gate.remove()
+    for (const [attr, val] of [['role', 'dialog'], ['data-image-gate', ''], ['data-onboarding', '']] as const) {
+      const el = document.createElement('div')
+      el.setAttribute(attr, val)
+      document.body.appendChild(el)
+      assert.equal(isCalmMoment(document), false, `blocked by ${attr}`)
+      el.remove()
+    }
 
     const termHost = document.createElement('div')
     termHost.setAttribute('data-terminal-host', '')
@@ -151,13 +193,10 @@ describe('star-prompt-model transitions and calm-moment guards', () => {
     canvas.remove()
     editable.remove()
 
-    // Escape guards: defaultPrevented, isComposing, dialog, menu-popup.
     const prevented = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true })
     prevented.preventDefault()
     assert.equal(shouldHandleStarPromptEscape(prevented, document), false)
-
-    const composing = new KeyboardEvent('keydown', { key: 'Escape', isComposing: true })
-    assert.equal(shouldHandleStarPromptEscape(composing, document), false)
+    assert.equal(shouldHandleStarPromptEscape(new KeyboardEvent('keydown', { key: 'Escape', isComposing: true }), document), false)
 
     const menu = document.createElement('div')
     menu.setAttribute('data-slot', 'menu-popup')
@@ -168,8 +207,8 @@ describe('star-prompt-model transitions and calm-moment guards', () => {
   })
 })
 
-describe('StarPrompt component lifecycle and dismissal', () => {
-  it('waits for 3 starts + idle delay, resets on activity, waits through open dialog, and opens GitHub on Star click', async () => {
+describe('StarPrompt component lifecycle, persistent snooze, and dismissal', () => {
+  it('waits for 4 starts + 12 hours + calm idle + dialog clear before showing, and opens GitHub on Star click', async () => {
     document.hasFocus = () => true
     let profiles: ProfileSummary[] = [makeProfile('p1', 'stopped')]
     let openedGithub = 0
@@ -178,28 +217,38 @@ describe('StarPrompt component lifecycle and dismissal', () => {
     api.onMachineError = () => () => {}
     api.openGithubRepo = async () => { openedGithub += 1 }
 
-    renderUi(h(StarPrompt, { idleMs: 40, pollMs: 20 }))
+    // Hour 0 with 4 starts already: must NOT show before 12 full hours.
+    writeStored(STORAGE_KEYS.starPromptStarts, String(STAR_PROMPT_THRESHOLD))
+    const tooEarly = renderUi(h(StarPrompt, { idleMs: 20, pollMs: 10, now: () => T0 }))
+    await new Promise(r => setTimeout(r, 60))
+    assert.equal(screen.queryByText('Enjoying anclav?'), null, 'must not show before 12 hours even with >= 4 starts')
+    assert.equal(readStored(STORAGE_KEYS.starPromptFirstSeen), String(T0))
+    tooEarly.unmount()
+
+    // Reset starts to 0; advance clock past 12 hours and drive 4 genuine transitions.
+    writeStored(STORAGE_KEYS.starPromptStarts, '0')
+    const afterAge = T0 + STAR_PROMPT_MIN_AGE_MS
+    renderUi(h(StarPrompt, { idleMs: 40, pollMs: 20, now: () => afterAge }))
     await act(async () => { refreshProfiles(); await Promise.resolve() })
     await new Promise(r => setTimeout(r, 60))
-    assert.equal(screen.queryByText('Enjoying anclav?'), null, 'must not show before 3 starts')
+    assert.equal(screen.queryByText('Enjoying anclav?'), null, 'must not show before 4 starts even after 12+ hours')
 
-    // Drive 3 genuine transitions: stopped -> running x3.
-    for (let i = 0; i < 3; i += 1) {
+    for (let i = 0; i < STAR_PROMPT_THRESHOLD; i += 1) {
       profiles = [makeProfile('p1', 'running')]
       await act(async () => { refreshProfiles(); await Promise.resolve() })
-      if (i < 2) {
+      if (i < STAR_PROMPT_THRESHOLD - 1) {
         profiles = [makeProfile('p1', 'stopped')]
         await act(async () => { refreshProfiles(); await Promise.resolve() })
       }
     }
-    assert.equal(readStored(STORAGE_KEYS.starPromptStarts), '3')
+    assert.equal(readStored(STORAGE_KEYS.starPromptStarts), String(STAR_PROMPT_THRESHOLD))
 
-    // Activity resets the idle timer; open dialog blocks showing until closed.
+    // Activity resets idle timer; open dialog blocks showing until closed.
     const dlg = document.createElement('div')
     dlg.setAttribute('role', 'dialog')
     document.body.appendChild(dlg)
     window.dispatchEvent(new Event('pointerdown'))
-    await new Promise(r => setTimeout(r, 70))
+    await new Promise(r => setTimeout(r, 60))
     assert.equal(screen.queryByText('Enjoying anclav?'), null, 'blocked while dialog is open')
 
     dlg.remove()
@@ -212,31 +261,60 @@ describe('StarPrompt component lifecycle and dismissal', () => {
     assert.equal(readStored(STORAGE_KEYS.starPromptDismissed), '1')
   })
 
-  it('snoozes for the session via Later, ×, and Escape (reappearing on remount), and dismisses permanently via Don\'t show again', async () => {
+  it('persists 7-day snooze across remounts via Later and permanently dismisses on 2nd snooze (×)', async () => {
     document.hasFocus = () => true
     api.listProfiles = async () => [makeProfile('p1', 'stopped')]
     api.onProfiles = () => () => {}
     api.onMachineError = () => () => {}
 
-    // 1) Later hides for the current session only and reappears on remount.
-    writeStored(STORAGE_KEYS.starPromptStarts, '3')
-    const v1 = renderUi(h(StarPrompt, { idleMs: 20, pollMs: 10 }))
+    const afterAge = T0 + STAR_PROMPT_MIN_AGE_MS
+    writeStored(STORAGE_KEYS.starPromptFirstSeen, String(T0))
+    writeStored(STORAGE_KEYS.starPromptStarts, String(STAR_PROMPT_THRESHOLD))
+
+    const v1 = renderUi(h(StarPrompt, { idleMs: 20, pollMs: 10, now: () => afterAge }))
     assert.ok(await screen.findByText('Enjoying anclav?'))
     await userClick(screen.getByRole('button', { name: 'Later' }))
     assert.equal(screen.queryByText('Enjoying anclav?'), null)
     assert.equal(readStored(STORAGE_KEYS.starPromptDismissed), null)
+    assert.equal(readStored(STORAGE_KEYS.starPromptSnoozeCount), '1')
+    assert.equal(readStored(STORAGE_KEYS.starPromptSnoozedUntil), String(afterAge + STAR_PROMPT_SNOOZE_MS))
     v1.unmount()
 
-    const v1Remount = renderUi(h(StarPrompt, { idleMs: 20, pollMs: 10 }))
-    assert.ok(await screen.findByText('Enjoying anclav?'), 'must reappear on next session after Later')
-    // 2) × button also snoozes for this session only.
+    resetSessionPromptsForTest()
+    const v1Reload = renderUi(h(StarPrompt, { idleMs: 20, pollMs: 10, now: () => afterAge + 5_000 }))
+    await new Promise(r => setTimeout(r, 50))
+    assert.equal(screen.queryByText('Enjoying anclav?'), null, 'must stay hidden after remount / language switch')
+    v1Reload.unmount()
+
+    // After 7 days elapse, prompt reappears once; clicking × (2nd snooze) permanently dismisses.
+    resetSessionPromptsForTest()
+    const afterSnooze = afterAge + STAR_PROMPT_SNOOZE_MS
+    const v2 = renderUi(h(StarPrompt, { idleMs: 20, pollMs: 10, now: () => afterSnooze }))
+    assert.ok(await screen.findByText('Enjoying anclav?'))
     await userClick(screen.getByRole('button', { name: 'Close' }))
     assert.equal(screen.queryByText('Enjoying anclav?'), null)
-    assert.equal(readStored(STORAGE_KEYS.starPromptDismissed), null)
-    v1Remount.unmount()
+    assert.equal(readStored(STORAGE_KEYS.starPromptSnoozeCount), '2')
+    assert.equal(readStored(STORAGE_KEYS.starPromptDismissed), '1')
+    v2.unmount()
 
-    // 3) Escape ignores open dialog, then snoozes for this session only when clear.
-    const v2 = renderUi(h(StarPrompt, { idleMs: 20, pollMs: 10 }))
+    resetSessionPromptsForTest()
+    const v2Later = renderUi(h(StarPrompt, { idleMs: 20, pollMs: 10, now: () => afterSnooze + STAR_PROMPT_SNOOZE_MS * 2 }))
+    await new Promise(r => setTimeout(r, 50))
+    assert.equal(screen.queryByText('Enjoying anclav?'), null, '2nd snooze must dismiss forever')
+    v2Later.unmount()
+  })
+
+  it('persists snooze on guarded Escape and dismisses permanently via Don\'t show again', async () => {
+    document.hasFocus = () => true
+    api.listProfiles = async () => [makeProfile('p1', 'stopped')]
+    api.onProfiles = () => () => {}
+    api.onMachineError = () => () => {}
+
+    const afterAge = T0 + STAR_PROMPT_MIN_AGE_MS
+    writeStored(STORAGE_KEYS.starPromptFirstSeen, String(T0))
+    writeStored(STORAGE_KEYS.starPromptStarts, String(STAR_PROMPT_THRESHOLD))
+
+    const v1 = renderUi(h(StarPrompt, { idleMs: 20, pollMs: 10, now: () => afterAge }))
     assert.ok(await screen.findByText('Enjoying anclav?'))
     const dlg = document.createElement('div')
     dlg.setAttribute('role', 'dialog')
@@ -247,36 +325,70 @@ describe('StarPrompt component lifecycle and dismissal', () => {
 
     await act(async () => { fireEvent.keyDown(window, { key: 'Escape' }) })
     assert.equal(screen.queryByText('Enjoying anclav?'), null)
-    assert.equal(readStored(STORAGE_KEYS.starPromptDismissed), null)
-    v2.unmount()
+    assert.equal(readStored(STORAGE_KEYS.starPromptSnoozeCount), '1')
+    v1.unmount()
 
-    // 4) Don't show again permanently dismisses and stays hidden on remount.
-    const v3 = renderUi(h(StarPrompt, { idleMs: 20, pollMs: 10 }))
+    resetSessionPromptsForTest()
+    const v1Reload = renderUi(h(StarPrompt, { idleMs: 20, pollMs: 10, now: () => afterAge + 1_000 }))
+    await new Promise(r => setTimeout(r, 50))
+    assert.equal(screen.queryByText('Enjoying anclav?'), null, 'Escape snooze must persist across remount')
+    v1Reload.unmount()
+
+    resetSessionPromptsForTest()
+    const afterSnooze = afterAge + STAR_PROMPT_SNOOZE_MS
+    const v2 = renderUi(h(StarPrompt, { idleMs: 20, pollMs: 10, now: () => afterSnooze }))
     assert.ok(await screen.findByText('Enjoying anclav?'))
     await userClick(screen.getByRole('button', { name: "Don't show again" }))
     assert.equal(screen.queryByText('Enjoying anclav?'), null)
     assert.equal(readStored(STORAGE_KEYS.starPromptDismissed), '1')
-    v3.unmount()
+    v2.unmount()
 
-    const v3Remount = renderUi(h(StarPrompt, { idleMs: 20, pollMs: 10 }))
+    resetSessionPromptsForTest()
+    const v2Reload = renderUi(h(StarPrompt, { idleMs: 20, pollMs: 10, now: () => afterSnooze + STAR_PROMPT_SNOOZE_MS }))
     await new Promise(r => setTimeout(r, 50))
     assert.equal(screen.queryByText('Enjoying anclav?'), null, 'must never reappear after Don\'t show again')
-    v3Remount.unmount()
+    v2Reload.unmount()
   })
 
-  it('supports browser-preview ?starPrompt=1 inspection flag and still runs real openGithubRepo + dismiss', async () => {
+  it('supports ?starPrompt=1 preview flag and stays suppressed during [data-onboarding] or claimed session slot', async () => {
     window.history.replaceState({}, '', '/?starPrompt=1')
     let opened = 0
-    api.listProfiles = async () => []
-    api.onProfiles = () => () => {}
-    api.onMachineError = () => () => {}
     api.openGithubRepo = async () => { opened += 1 }
 
-    renderUi(h(StarPrompt, { idleMs: 60_000, pollMs: 10_000 }))
+    const p = renderUi(h(StarPrompt, { idleMs: 60_000, pollMs: 10_000 }))
     assert.ok(screen.getByText('Enjoying anclav?'))
     await userClick(screen.getByRole('button', { name: 'Star on GitHub' }))
     await waitFor(() => assert.equal(opened, 1))
-    assert.equal(screen.queryByText('Enjoying anclav?'), null)
     assert.equal(readStored(STORAGE_KEYS.starPromptDismissed), '1')
+    p.unmount()
+
+    window.history.replaceState({}, '', '/')
+    removeStored(STORAGE_KEYS.starPromptDismissed)
+    resetSessionPromptsForTest()
+    document.hasFocus = () => true
+    const afterAge = T0 + STAR_PROMPT_MIN_AGE_MS
+    writeStored(STORAGE_KEYS.starPromptFirstSeen, String(T0))
+    writeStored(STORAGE_KEYS.starPromptStarts, String(STAR_PROMPT_THRESHOLD))
+
+    // Suppressed when another prompt (e.g. TelemetryPrompt) already claimed the session slot.
+    claimSessionPrompt()
+    const claimedView = renderUi(h(StarPrompt, { idleMs: 20, pollMs: 10, now: () => afterAge }))
+    await new Promise(r => setTimeout(r, 50))
+    assert.equal(screen.queryByText('Enjoying anclav?'), null, 'must stay hidden when session slot is already claimed')
+    claimedView.unmount()
+
+    resetSessionPromptsForTest()
+    const onboarding = document.createElement('div')
+    onboarding.setAttribute('data-onboarding', '')
+    document.body.appendChild(onboarding)
+    try {
+      renderUi(h(StarPrompt, { idleMs: 20, pollMs: 10, now: () => afterAge }))
+      await new Promise(r => setTimeout(r, 55))
+      assert.equal(screen.queryByText('Enjoying anclav?'), null, 'blocked while onboarding is mounted')
+      onboarding.remove()
+      assert.ok(await screen.findByText('Enjoying anclav?'))
+    } finally {
+      onboarding.remove()
+    }
   })
 })

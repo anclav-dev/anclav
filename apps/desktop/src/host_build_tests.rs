@@ -28,6 +28,7 @@ fn attach_project(
         home: fake_home.canonicalize().unwrap(),
         data_dir: data_dir.canonicalize().unwrap(),
         personal: Vec::new(),
+        extra_forbidden: Vec::new(),
     };
     let mut rng = StdRng::seed_from_u64(19);
     core.profile_service()

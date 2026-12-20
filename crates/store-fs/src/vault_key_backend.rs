@@ -198,6 +198,24 @@ pub(crate) fn migrate_master_key(
     Ok(())
 }
 
+fn resolve_master_key_backend_without_scope(configured: MasterKeyBackend, home: &Path) -> MasterKeyBackend {
+    match configured {
+        MasterKeyBackend::Keyfile => MasterKeyBackend::Keyfile,
+        MasterKeyBackend::Keychain => MasterKeyBackend::Keychain,
+        MasterKeyBackend::Auto => {
+            #[cfg(target_os = "macos")]
+            {
+                resolve_macos_auto_in(None, home, "")
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                let _ = home;
+                resolve_linux_auto_in(None, "", crate::linux_keyring::secret_service_available)
+            }
+        }
+    }
+}
+
 impl Vault {
     /// Returns the concrete master-key backend currently active for `vault.enc`
     /// ([`MasterKeyBackend::Keyfile`] or [`MasterKeyBackend::Keychain`]; never `Auto`).
@@ -208,12 +226,18 @@ impl Vault {
             .load()
             .map(|s| s.secrets.master_key_backend)
             .unwrap_or_default();
-        resolve_master_key_backend(configured, &self.opener.home, &self.scope())
+        let Some(scope) = self.scope_id() else {
+            return resolve_master_key_backend_without_scope(configured, &self.opener.home);
+        };
+        resolve_master_key_backend(configured, &self.opener.home, &scope)
     }
 
     /// Human-readable label for the active local `vault.enc` master-key backend.
     #[must_use]
     pub fn local_backend_label(&self) -> &'static str {
+        if self.has_ram_master_key() {
+            return "Windows DPAPI (vault.enc)";
+        }
         if self.opener.files.is_some() {
             return "file vault (test)";
         }
@@ -233,6 +257,9 @@ impl Vault {
     /// Switches `vault.enc`'s master-key storage to `target` (`Keyfile` or `Keychain`),
     /// atomically migrating and verifying any existing master key first.
     pub fn set_master_key_backend(&self, target: MasterKeyBackend) -> PortResult<()> {
+        if self.has_ram_master_key() {
+            return Err("master key storage is managed by Windows DPAPI".into());
+        }
         if target.is_auto() {
             return Err("master key storage target must be \"keyfile\" or \"keychain\"".into());
         }
@@ -244,11 +271,14 @@ impl Vault {
         if secrets.kind != StoreKind::Keychain {
             return Err("Master key storage only applies to the local encrypted vault".into());
         }
-        let current =
-            resolve_master_key_backend(secrets.master_key_backend, &self.opener.home, &self.scope());
+        let scope = self.scope_id().ok_or_else(crate::vault_choice::no_scope_error)?;
+        let current = resolve_master_key_backend(secrets.master_key_backend, &self.opener.home, &scope);
         let commit = |updated: &SecretStoreSettings| -> PortResult<()> {
             let prev = self.current().ok();
-            let next_store = Arc::new(self.open(updated));
+            let next_store = Arc::new(
+                self.try_open(updated)
+                    .ok_or_else(crate::vault_choice::no_scope_error)?,
+            );
             self.switch(updated, next_store)?;
             if let Some(old) = prev {
                 old.clear_cache();
@@ -268,7 +298,7 @@ impl Vault {
         secrets.master_key_backend = target;
         migrate_master_key(
             &vault_path,
-            &self.scope(),
+            &scope,
             source_provider.as_ref(),
             target_provider.as_ref(),
             self.copied_from().is_none(),

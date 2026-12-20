@@ -89,7 +89,7 @@ pub fn lock_unit_text(data: &Path) -> String {
          \n\
          [Service]\n\
          Type=oneshot\n\
-         ExecStart={d}/current/anclav-remote lock %i --data {d}\n"
+         ExecStart={d}/current/anclav-remote lock-unit %i --data {d}\n"
     )
 }
 
@@ -124,7 +124,7 @@ mod tests {
             "After=anclav-machine@%i.service",
             "Conflicts=anclav-machine@%i.service",
             "Type=oneshot",
-            "ExecStart=/home/u/.local/share/anclav/current/anclav-remote lock %i --data /home/u/.local/share/anclav",
+            "ExecStart=/home/u/.local/share/anclav/current/anclav-remote lock-unit %i --data /home/u/.local/share/anclav",
         ] {
             assert!(lock.lines().any(|l| l == line), "{line}\n{lock}");
         }

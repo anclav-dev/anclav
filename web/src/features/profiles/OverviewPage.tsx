@@ -1,11 +1,11 @@
 /* Home: every profile at a glance (docs/DESIGN.md §14). Four equal KPI cards
    (Profiles, CPU, RAM, Disk), a one-line «Continue» strip for the last three
    profiles in use with ⌘K switcher on the right, and a unified Machines card
-   with folder tabs and quick actions. With no profiles yet the strip stays
-   hidden and the Machines card offers a clean zero-state. */
+   with folder tabs and quick actions. With no profiles yet a calm centered
+   welcome screen replaces the empty KPI zeros and list. */
 import { useEffect, useMemo, useState } from 'react'
 import {
-  BoxesIcon, CpuIcon, HardDriveDownloadIcon, HardDriveIcon, MemoryStickIcon, SearchIcon,
+  BoxesIcon, CpuIcon, HardDriveDownloadIcon, HardDriveIcon, MemoryStickIcon, PlusIcon, SearchIcon, UploadIcon,
 } from 'lucide-react'
 
 import { ImportProfileDialog } from '~/features/bundle'
@@ -17,6 +17,7 @@ import { machinesSum, useKeptHistory } from '~/shared/kept-history'
 import { useUsage } from '~/shared/lib/use-usage'
 import { useProfileOrgPrefs } from '~/shared/profile-org'
 import { stateHint, stateTone } from '~/shared/profile-words'
+import { useSuppressLocalImageGate } from '~/shared/win-engine-store'
 import { AnimatedHeight } from '~/shared/ui/animated-height'
 import { Button, InlineButton } from '~/shared/ui/button'
 import { Dot } from '~/shared/ui/dot'
@@ -27,6 +28,7 @@ import { binaryCeil, niceCeil } from '~/shared/time-chart-model'
 import { ProportionBar, StatusSegments } from '~/shared/ui/sparkline'
 import { TimeChart } from '~/shared/ui/time-chart'
 import { Stat, StatStrip } from '~/shared/ui/stat'
+import { Wordmark } from '~/shared/ui/wordmark'
 
 import { MachinesSection } from './OverviewMachines'
 import { type Open, byRecentUse } from './overview-stats'
@@ -69,7 +71,9 @@ export function OverviewPage({ onOpen, onNew, onSwitcher, onSetupImage, imageRev
   const overview = useOverview()
   const { groupBy, sortBy } = useProfileOrgPrefs()
   const [importing, setImporting] = useState(false)
-  const { missing: missingImage, hasRemoteServer } = useMissingImage(state.status === 'ready', imageRev)
+  const suppressLocalImage = useSuppressLocalImageGate()
+  const { missing: missingImage, hasRemoteServer } = useMissingImage(state.status === 'ready' && !suppressLocalImage, imageRev)
+  const showMissingImage = !suppressLocalImage && missingImage
   const profiles = state.status === 'ready' ? state.profiles : null
   const running = profiles?.filter(p => p.state === 'running').map(p => p.id) ?? []
   const addresses = useExitAddresses(running)
@@ -82,10 +86,12 @@ export function OverviewPage({ onOpen, onNew, onSwitcher, onSetupImage, imageRev
     window.location.hash = '#settings/machines'
   })
 
+  const isEmpty = profiles !== null && profiles.length === 0 && !error
+
   return (
-    <div className="flex flex-col">
+    <div className="flex flex-1 flex-col">
       <AnimatedHeight>
-        {missingImage ? (
+        {showMissingImage ? (
           <div className="pb-6 animate-fade-in motion-reduce:animate-none">
             <Panel flush>
               <div role="status" className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-xs">
@@ -112,20 +118,65 @@ export function OverviewPage({ onOpen, onNew, onSwitcher, onSetupImage, imageRev
           </div>
         ) : null}
       </AnimatedHeight>
-      <div className="flex flex-col gap-6">
-        {error ? (
-          <Panel className="flex items-center gap-3 text-xs">
-            <span className="text-muted-foreground">{error.message}</span>
-            <InlineButton tone="muted" onClick={error.retry}>{t('Retry')}</InlineButton>
-          </Panel>
-        ) : null}
-        <KpiStrip profiles={profiles} disk={data?.disk ?? null} />
-        {profiles && profiles.length > 0 ? (
-          <ContinueStrip profiles={profiles} overview={data} onOpen={onOpen} onSwitcher={onSwitcher} />
-        ) : null}
-        <MachinesSection profiles={profiles} folders={folders} overview={data} addresses={addresses}
-          now={overview.now} groupBy={groupBy} sort={sortBy} onOpen={onOpen} onNew={onNew} onImport={() => setImporting(true)} />
-        <ImportProfileDialog open={importing} onOpenChange={setImporting} onImported={id => onOpen(id, 'overview')} />
+      {isEmpty ? (
+        <EmptyOverviewState onNew={onNew} onImport={() => setImporting(true)} />
+      ) : (
+        <div className="flex flex-col gap-6">
+          {error ? (
+            <Panel className="flex items-center gap-3 text-xs">
+              <span className="text-muted-foreground">{error.message}</span>
+              <InlineButton tone="muted" onClick={error.retry}>{t('Retry')}</InlineButton>
+            </Panel>
+          ) : null}
+          <KpiStrip profiles={profiles} disk={data?.disk ?? null} />
+          {profiles && profiles.length > 0 ? (
+            <ContinueStrip profiles={profiles} overview={data} onOpen={onOpen} onSwitcher={onSwitcher} />
+          ) : null}
+          <MachinesSection profiles={profiles} folders={folders} overview={data} addresses={addresses}
+            now={overview.now} groupBy={groupBy} sort={sortBy} onOpen={onOpen} onNew={onNew} onImport={() => setImporting(true)} />
+        </div>
+      )}
+      <ImportProfileDialog open={importing} onOpenChange={setImporting} onImported={id => onOpen(id, 'overview')} />
+    </div>
+  )
+}
+
+/** Calm centered welcome screen when zero profiles exist yet (hides empty 0% KPIs and empty list). */
+function EmptyOverviewState({ onNew, onImport }: { onNew: () => void; onImport: () => void }) {
+  const openServers = () => {
+    requestSpotlight('settings:servers')
+    window.location.hash = '#settings/integrations'
+  }
+  return (
+    <div data-overview-empty className="flex flex-1 flex-col items-center justify-center px-4 pt-6 pb-16 animate-fade-in motion-reduce:animate-none">
+      <div className="flex w-full max-w-xl flex-col items-center">
+        <div className="flex items-center gap-3">
+          <Wordmark markOnly size={28} />
+          <h1 className="text-2xl font-medium tracking-tight text-foreground">
+            {t('Create your first profile')}
+          </h1>
+        </div>
+        <Panel flush className="mt-6 w-full">
+          <p className="px-5 pt-4 pb-3 text-sm leading-relaxed text-muted-foreground">
+            {t('Each profile runs in its own isolated machine with dedicated browser, files, and secrets.')}
+          </p>
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 pt-1 pb-3.5">
+            <Button size="sm" variant="ghost-muted" onClick={onImport}>
+              <UploadIcon aria-hidden />
+              {t('Import…')}
+            </Button>
+            <Button size="sm" variant="default" onClick={onNew}>
+              <PlusIcon aria-hidden />
+              {t('New profile')}
+            </Button>
+          </div>
+        </Panel>
+        <div className="mt-3 flex w-full flex-wrap items-center justify-between gap-x-4 gap-y-1 px-2 text-xs text-muted-foreground">
+          <span>{t('Isolated VM · Browser · Vault')}</span>
+          <InlineButton tone="muted" onClick={openServers}>
+            {t('Connect a remote server')}
+          </InlineButton>
+        </div>
       </div>
     </div>
   )

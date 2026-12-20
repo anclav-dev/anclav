@@ -2,6 +2,8 @@
    `AddServerDialog`'s post-add inline edit mode. */
 import type { ServerKeyUpdate, ServerView } from '~/shared/api'
 import { t } from '~/shared/i18n'
+import { desktopPlatform } from '~/shared/lib/platform'
+import { storeName } from '~/shared/secret-store-words'
 import type { SelectOption } from '~/shared/ui/option-select'
 
 export const KEEP_KEY = '\u0000keep'
@@ -26,10 +28,11 @@ export function editFormFromServer(server: ServerView): EditServerForm {
 }
 
 export function editKeyOptions(keys: readonly string[]): SelectOption<string>[] {
+  const isWin = desktopPlatform() === 'windows'
   return [
     { value: KEEP_KEY, label: t('Keep current key') },
-    ...keys.map(k => ({ value: k, label: `~/.ssh/${k}` })),
-    { value: GENERATE_KEY, label: t('New key in the Keychain') },
+    ...keys.map(k => ({ value: k, label: isWin ? `%USERPROFILE%\\.ssh\\${k}` : `~/.ssh/${k}` })),
+    { value: GENERATE_KEY, label: t('New key in {store}', { store: storeName('keychain') }) },
   ]
 }
 

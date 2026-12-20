@@ -140,6 +140,14 @@ export const zhSettings: Record<string, string> = {
     '粘贴到 ~/Library/Application Support/Claude/claude_desktop_config.json 并重启 Claude Desktop。',
   'Paste into Cursor or another local MCP client on this computer.':
     '粘贴到 Cursor 或此电脑上的其他本地 MCP 客户端。',
+  'Run in your terminal on this computer to add anclav to Claude Code ({path}).':
+    '在此电脑的终端中运行，将 anclav 添加到 Claude Code（{path}）。',
+  'Merge into {path} on this computer and restart OpenCode.':
+    '合并到此电脑上的 {path} 并重启 OpenCode。',
+  'Paste into {path} and restart Claude Desktop.':
+    '粘贴到 {path} 并重启 Claude Desktop。',
+  'Paste into Cursor ({cursor}), Windsurf ({windsurf}), or another local MCP client on this computer.':
+    '粘贴到 Cursor（{cursor}）、Windsurf（{windsurf}）或此电脑上的其他本地 MCP 客户端。',
   'Copy config': '复制配置',
   'MCP command copied': '已复制 MCP 命令',
   'MCP config copied': '已复制 MCP 配置',
@@ -160,6 +168,7 @@ export const zhSettings: Record<string, string> = {
   'Update ready (v{version})': '更新已就绪 (v{version})',
   'Update failed': '更新失败',
   'Running machines stay running.': '运行中的机器会保持运行。',
+  'Local machines stop when anclav restarts.': '重启 anclav 时本地机器会停止运行。',
   'A newer version of anclav is ready. Running machines stay running when you restart.':
     '新版本 anclav 已就绪。重启时运行中的机器会保持运行。',
   'Release notes': '更新日志',
@@ -238,7 +247,7 @@ export const zhSettings: Record<string, string> = {
   'Load Temporary Add-on…\u0004firefox': '临时载入附加组件…',
   'Open\u0004file picker': '打开',
   'Click «{button}».': '点击“{button}”。',
-  'Press {go}, paste the path with {paste} and press Return, then click «{button}».': '按 {go}，用 {paste} 粘贴路径并按回车，然后点击“{button}”。',
+  'Press {go}, paste the path with {paste} and press {enter}, then click «{button}».': '按 {go}，用 {paste} 粘贴路径并按 {enter}，然后点击“{button}”。',
   'Developer mode\u0004chrome': '开发者模式',
   'Load unpacked\u0004chrome': '加载已解压的扩展程序',
   'Select\u0004file picker': '选择',
@@ -251,8 +260,8 @@ export const zhSettings: Record<string, string> = {
   '{browser} is open but cannot be sent to its extensions page.': '{browser} 已打开，但无法从外部打开其扩展程序页面。',
   'Open {browser}: the address of its extensions page is copied.': '请打开 {browser}：其扩展程序页面的地址已复制。',
   'Open {browser} and its extensions page.': '请打开 {browser} 及其扩展程序页面。',
-  'Click the address bar, paste the address with {paste} and press Return.': '点击地址栏，用 {paste} 粘贴地址并按回车。',
-  'Click «{copy}», press {go}, paste the path with {paste} and press Return, then click «{button}».': '点击“{copy}”，按 {go}，用 {paste} 粘贴路径并按回车，然后点击“{button}”。',
+  'Click the address bar, paste the address with {paste} and press {enter}.': '点击地址栏，用 {paste} 粘贴地址并按 {enter}。',
+  'Click «{copy}», press {go}, paste the path with {paste} and press {enter}, then click «{button}».': '点击“{copy}”，按 {go}，用 {paste} 粘贴路径并按 {enter}，然后点击“{button}”。',
   'Copy address': '复制地址',
   'Address copied': '地址已复制',
   'Copy path': '复制路径',
@@ -311,6 +320,7 @@ export const zhSettings: Record<string, string> = {
   'Bring to front': '置顶窗口',
   'Both': '两者同时',
   'Shows a system notification and a badge on the menu bar icon.': '显示系统通知并在菜单栏图标上显示标记。',
+  'Shows a system notification and a badge on the system tray icon.': '显示系统通知并在系统托盘图标上显示标记。',
   'Brings the anclav window to the front right away.': '立即将 anclav 窗口置于最前。',
   'Shows a system notification and brings the anclav window to the front.': '显示系统通知并将 anclav 窗口置于最前。',
 }

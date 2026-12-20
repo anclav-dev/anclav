@@ -151,12 +151,10 @@ fn relay_to_sshd(unix: UnixStream, port: u16) -> io::Result<()> {
     let mut t_w = tcp;
     let t = thread::spawn(move || {
         let _ = io::copy(&mut u_r, &mut t_w);
-        let _ = t_w.shutdown(Shutdown::Both);
-        let _ = u_r.shutdown(Shutdown::Both);
+        let _ = t_w.shutdown(Shutdown::Write);
     });
     let _ = io::copy(&mut t_r, &mut u_w);
     let _ = u_w.shutdown(Shutdown::Both);
-    let _ = t_r.shutdown(Shutdown::Both);
     let _ = t.join();
     Ok(())
 }
@@ -229,12 +227,10 @@ fn relay_to_host_proxy(tcp: TcpStream, path_file: &Path) -> io::Result<()> {
     let mut unix_w = unix;
     let t = thread::spawn(move || {
         let _ = io::copy(&mut tcp_r, &mut unix_w);
-        let _ = unix_w.shutdown(Shutdown::Both);
-        let _ = tcp_r.shutdown(Shutdown::Both);
+        let _ = unix_w.shutdown(Shutdown::Write);
     });
     let _ = io::copy(&mut unix_r, &mut tcp_w);
     let _ = tcp_w.shutdown(Shutdown::Both);
-    let _ = unix_r.shutdown(Shutdown::Both);
     let _ = t.join();
     Ok(())
 }
@@ -282,7 +278,11 @@ pub(crate) fn build_status(
         .unwrap_or_else(PoisonError::into_inner)
         .pinned_ports
         .clone();
-    let scanned = scan_proc(Path::new("/proc"), proxy_port);
+    let scanned = scan_proc(
+        Path::new("/proc"),
+        proxy_port,
+        rustix::process::getuid().as_raw(),
+    );
     let (browser_state, browser_unused_ms) = {
         let mut b = browser.lock().unwrap_or_else(PoisonError::into_inner);
         let state = b.state();
@@ -318,3 +318,7 @@ pub(crate) fn build_status(
         tool_runs_seq: 0,
     }
 }
+
+#[cfg(test)]
+#[path = "direct_env_tests.rs"]
+mod tests;

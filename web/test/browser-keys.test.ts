@@ -86,7 +86,7 @@ describe('keys for the browser in the machine', () => {
   })
 
   it('Option types its characters, never itself, and moves by word', () => {
-    const t = new KeyTranslator()
+    const t = new KeyTranslator(false, false)
     assert.deepEqual(t.down(key('Alt', 'AltLeft', { alt: true })).keys, [])
     assert.deepEqual(t.down(key('–', 'Minus', { alt: true })).keys, [k(0x01002013, true, 'Minus')])
     assert.deepEqual(t.up(key('–', 'Minus', { alt: true })).keys, [k(0x01002013, false, 'Minus')])
@@ -116,6 +116,59 @@ describe('keys for the browser in the machine', () => {
     assert.deepEqual(t.releaseAll(), [k(XK.ShiftL, false, 'ShiftLeft'), k(XK.Return, false, 'Enter')])
     assert.equal(keysymOf('\n'), null)
     assert.equal(keysymOf('😀'), 0x0101f600)
+  })
+
+  it('on Linux passes Alt through for Back/Forward, Alt+D, Alt+Tab without double-press, and releases on focusout', () => {
+    const t = new KeyTranslator(true, true)
+    assert.deepEqual(t.down(key('Alt', 'AltLeft', { alt: true })).keys, [k(XK.AltL, true, 'AltLeft')])
+
+    const back = t.down(key('ArrowLeft', 'ArrowLeft', { alt: true }))
+    assert.equal(back.pass, false)
+    assert.deepEqual(back.keys, [k(XK.Left, true, 'ArrowLeft')])
+    assert.deepEqual(t.up(key('ArrowLeft', 'ArrowLeft', { alt: true })).keys, [k(XK.Left, false, 'ArrowLeft')])
+
+    const fwd = t.down(key('ArrowRight', 'ArrowRight', { alt: true }))
+    assert.deepEqual(fwd.keys, [k(XK.Right, true, 'ArrowRight')])
+    assert.deepEqual(t.up(key('ArrowRight', 'ArrowRight', { alt: true })).keys, [k(XK.Right, false, 'ArrowRight')])
+
+    const addr = t.down(key('d', 'KeyD', { alt: true }))
+    assert.deepEqual(addr.keys, [k(sym('d'), true, 'KeyD')])
+    assert.deepEqual(t.up(key('d', 'KeyD', { alt: true })).keys, [k(sym('d'), false, 'KeyD')])
+
+    // AltLeft is already held, so Alt+Tab taps only Tab without double-pressing AltL.
+    assert.deepEqual(t.down(key('Tab', 'Tab', { alt: true })).keys, tap(XK.Tab, 'Tab'))
+    assert.deepEqual(t.releaseAll(), [k(XK.AltL, false, 'AltLeft')])
+
+    // AltRight maps to AltR and releases cleanly on keyup; unheld Alt+Tab still wraps AltL.
+    assert.deepEqual(t.down(key('Alt', 'AltRight', { alt: true })).keys, [k(XK.AltR, true, 'AltRight')])
+    assert.deepEqual(t.up(key('Alt', 'AltRight')).keys, [k(XK.AltR, false, 'AltRight')])
+    assert.deepEqual(t.down(key('Tab', 'Tab', { alt: true })).keys, SWITCH_WINDOW_KEYS)
+  })
+
+  it('on macOS keeps Option word movement and forwards embedded ⌘⇧K / ⌘⌥K / ⌘⌥B / unbound ⌘K to Firefox', () => {
+    const t = new KeyTranslator(true, false)
+    const word = (keysym: number, code: string) => [k(XK.ControlL, true, 'ControlLeft'), ...tap(keysym, code), k(XK.ControlL, false, 'ControlLeft')]
+    assert.deepEqual(t.down(key('Alt', 'AltLeft', { alt: true })).keys, [])
+    assert.deepEqual(t.down(key('ArrowLeft', 'ArrowLeft', { alt: true })).keys, word(XK.Left, 'ArrowLeft'))
+    assert.deepEqual(t.down(key('ArrowRight', 'ArrowRight', { alt: true })).keys, word(XK.Right, 'ArrowRight'))
+
+    // ⌘⇧K (Firefox Web Console): ControlL + ShiftL held, then k tapped.
+    assert.deepEqual(t.down(key('Meta', 'MetaLeft', { meta: true })).keys, [k(XK.ControlL, true, 'ControlLeft')])
+    assert.deepEqual(t.down(key('Shift', 'ShiftLeft', { meta: true, shift: true })).keys, [k(XK.ShiftL, true, 'ShiftLeft')])
+    const consoleChord = t.down(key('K', 'KeyK', { meta: true, shift: true }))
+    assert.equal(consoleChord.pass, false)
+    assert.deepEqual(consoleChord.keys, tap(sym('k'), 'KeyK'))
+
+    // ⌘⌥K, ⌘⌥B, and unbound ⌘K also reach Firefox when not intercepted by useAppKeys.
+    for (const ev of [
+      key('˚', 'KeyK', { meta: true, alt: true }),
+      key('∫', 'KeyB', { meta: true, alt: true }),
+      key('k', 'KeyK', { meta: true }),
+    ]) {
+      const out = t.down(ev)
+      assert.equal(out.pass, false, ev.code)
+      assert.deepEqual(out.keys, tap(sym(ev.code.slice(3).toLowerCase()), ev.code), ev.code)
+    }
   })
 })
 
@@ -252,7 +305,7 @@ describe('the machine’s copy', () => {
     }
   })
 
-  it('linux Ctrl+C/X/V syncs clipboard across Latin and Cyrillic layouts and keeps embedded shell shortcuts', () => {
+  it('linux Ctrl+C/X/V syncs clipboard across Latin and Cyrillic layouts and forwards unbound Ctrl+K/Ctrl+,', () => {
     const t = new KeyTranslator(true, true)
     const ev = (key: string, code: string, extra: Partial<KeyIn> = {}): KeyIn => ({
       key, code, meta: false, alt: false, ctrl: true, shift: false, ...extra,
@@ -277,9 +330,13 @@ describe('the machine’s copy', () => {
     assert.equal(copy.copy, true)
     assert.deepEqual(copy.keys, [{ keysym: 0x63, down: true, code: 'KeyC' }])
 
-    // Embedded shell shortcuts (Ctrl+K, Ctrl+,) pass through to the host window.
-    assert.equal(t.down(ev('k', 'KeyK')).pass, true)
-    assert.equal(t.down(ev(',', 'Comma')).pass, true)
+    // Unbound Ctrl+K and Ctrl+, (not intercepted by useAppKeys) reach the guest browser.
+    const ctrlK = t.down(ev('k', 'KeyK'))
+    assert.equal(ctrlK.pass, false)
+    assert.deepEqual(ctrlK.keys, [{ keysym: sym('k'), down: true, code: 'KeyK' }])
+    const ctrlComma = t.down(ev(',', 'Comma'))
+    assert.equal(ctrlComma.pass, false)
+    assert.deepEqual(ctrlComma.keys, [{ keysym: sym(','), down: true, code: 'Comma' }])
 
     // Releasing Ctrl means pasteKeys() wraps V with ControlL press/release.
     t.up(ev('Control', 'ControlLeft', { ctrl: false }))

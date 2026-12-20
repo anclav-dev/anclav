@@ -1,14 +1,16 @@
 /* «Runs» (ADR 0038): what the machine ran on this computer, newest first —
    the program and its arguments, the project, how it ended, how it was
-   allowed, when. The first five, then «N more runs» unfolding in place. */
+   allowed, when. Paginated at 5 rows per page with stable height and scroll. */
+import { useState } from 'react'
 import { HistoryIcon } from 'lucide-react'
 
 import type { ToolRun } from '~/shared/api'
-import { t, tn } from '~/shared/i18n'
+import { t } from '~/shared/i18n'
+import { INLINE_PAGE_SIZE, clampPage, slicePage } from '~/shared/lib/pagination'
 import { agoWords } from '~/shared/profile-words'
 import { InlineButton } from '~/shared/ui/button'
 import { Dot } from '~/shared/ui/dot'
-import { MoreList } from '~/shared/ui/more-list'
+import { PaginatedBody, PaginationBar } from '~/shared/ui/pagination'
 import { SettingsNote, SettingsSection } from '~/shared/ui/settings/settings-layout'
 import { RowsSkeleton } from '~/shared/ui/skeleton'
 import { VisibleText } from '~/shared/ui/visible-text'
@@ -18,6 +20,17 @@ import { useToolRuns } from './useComputerTools'
 
 export function ToolRunsSection({ profileId }: { profileId: string }) {
   const { runs, error, retry } = useToolRuns(profileId)
+  const [prevProfileId, setPrevProfileId] = useState(profileId)
+  const [page, setPage] = useState(1)
+  if (prevProfileId !== profileId) {
+    setPrevProfileId(profileId)
+    setPage(1)
+  }
+  const sliced = runs === null ? null : slicePage(runs, page, INLINE_PAGE_SIZE)
+  if (runs && runs.length > 0 && sliced && page !== sliced.page) {
+    setPage(sliced.page)
+  }
+
   return (
     <SettingsSection title={t('Runs')} icon={<HistoryIcon aria-hidden />}>
       {runs === null && error ? (
@@ -27,15 +40,31 @@ export function ToolRunsSection({ profileId }: { profileId: string }) {
             <InlineButton tone="muted" onClick={retry}>{t('Retry')}</InlineButton>
           </p>
         </SettingsNote>
-      ) : runs === null ? (
+      ) : runs === null || sliced === null ? (
         <div className="px-4 py-2"><RowsSkeleton rows={3} label={t('Loading runs')} /></div>
       ) : runs.length === 0 ? (
         <SettingsNote>{t('Nothing has run on this computer yet')}</SettingsNote>
       ) : (
-        <MoreList
-          items={runs.map(run => <RunRow key={run.id} run={run} />)}
-          more={n => tn(n, { one: '{n} more run', other: '{n} more runs' })}
-        />
+        <>
+          <PaginatedBody
+            divided
+            active={sliced.totalPages > 1}
+            isFullPage={sliced.items.length === INLINE_PAGE_SIZE}
+            page={sliced.page}
+            resetKey={profileId}
+          >
+            {sliced.items.map(run => <RunRow key={run.id} run={run} />)}
+          </PaginatedBody>
+          <PaginationBar
+            page={sliced.page}
+            totalPages={sliced.totalPages}
+            from={sliced.from}
+            to={sliced.to}
+            total={runs.length}
+            label={t('Tool run pages')}
+            onPage={next => setPage(clampPage(next, sliced.totalPages))}
+          />
+        </>
       )}
     </SettingsSection>
   )

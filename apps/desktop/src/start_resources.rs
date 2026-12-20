@@ -7,7 +7,7 @@
 use anclav_app::{ProfileStore, RuntimeStatus};
 use anclav_store_fs::diagnostics::{host_available_memory_bytes, host_memory_bytes, volume_space};
 use serde::Serialize;
-use tauri::AppHandle;
+use crate::AppHandle;
 
 use crate::core::Core;
 use crate::error::CommandResult;

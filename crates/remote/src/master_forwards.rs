@@ -11,12 +11,14 @@ use crate::{Result, SshRemote};
 
 impl SshRemote {
     fn cancel_local(&self, server: &Server, spec: &str) {
-        let mut cmd = self.call(server, &["-O", "cancel", "-L", spec]).command();
+        let call = self.call(server, &["-O", "cancel", "-L", spec]);
+        let mut cmd = call.command();
         let _ = run_bounded(&mut cmd, MUX_CHECK_TIMEOUT);
     }
 
     fn forward_local_op(&self, server: &Server, spec: &str, label: &str) -> Result<()> {
-        let mut cmd = self.call(server, &["-O", "forward", "-L", spec]).command();
+        let call = self.call(server, &["-O", "forward", "-L", spec]);
+        let mut cmd = call.command();
         let out = run_bounded(&mut cmd, MUX_FORWARD_TIMEOUT)
             .map_err(|e| self.fail_mux(server, format!("{label}: {e}")))?;
         if !out.status.success() {

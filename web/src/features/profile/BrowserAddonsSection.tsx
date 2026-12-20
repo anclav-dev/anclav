@@ -11,6 +11,7 @@ import {
 } from '~/shared/api'
 import { t } from '~/shared/i18n'
 import { visibleText } from '~/shared/lib/hidden-chars'
+import { INLINE_PAGE_SIZE, clampPage, pageCount, slicePage } from '~/shared/lib/pagination'
 
 import { startMachineWithCheck } from '~/shared/start-resources'
 import { Button, IconButton } from '~/shared/ui/button'
@@ -22,6 +23,7 @@ import { Dot } from '~/shared/ui/dot'
 import { showError } from '~/shared/ui/error-toast'
 import { FailureNote } from '~/shared/ui/failure-note'
 import { Input } from '~/shared/ui/input'
+import { PaginatedBody, PaginationBar } from '~/shared/ui/pagination'
 import { SettingsField, SettingsNote, SettingsRow, SettingsSection } from '~/shared/ui/settings/settings-layout'
 import { Spinner } from '~/shared/ui/spinner'
 import { StartButton } from '~/shared/ui/start-button'
@@ -55,8 +57,18 @@ export function BrowserAddonsSection({ id, view, save, onView }: {
   const [busyId, setBusyId] = useState<string | null>(null)
   const [starting, setStarting] = useState(false)
   const [removing, setRemoving] = useState<{ addon: BrowserAddon; closeBrowser: boolean } | null>(null)
+  const [prevId, setPrevId] = useState(id)
+  const [page, setPage] = useState(1)
+  if (prevId !== id) {
+    setPrevId(id)
+    setPage(1)
+  }
   const browserOpen = useLiveBrowserOpen(id, view.browserRunning)
   const { addons, ublock_enabled: ublock } = view.settings
+  const sliced = slicePage(addons, page, INLINE_PAGE_SIZE)
+  if (page !== sliced.page) {
+    setPage(sliced.page)
+  }
   const startMachine = () => {
     setStarting(true)
     startMachineWithCheck(id).catch(showError).finally(() => setStarting(false))
@@ -98,19 +110,29 @@ export function BrowserAddonsSection({ id, view, save, onView }: {
         description={t('Bundled ad blocker; off by default to avoid breaking OAuth sign-ins or site scripts.')}
         control={<Switch aria-label="uBlock Origin" checked={ublock}
           onCheckedChange={v => save({ setting: 'ublock', value: v })} />} />
-      {addons.map(addon => (
-        <SettingsRow key={addon.id} title={<VisibleText text={addon.name} />} icon={<PuzzleIcon />}
-          description={<VisibleText text={t('Version {version}', { version: addon.version })} />}
-          control={<>
-            <Switch aria-label={visibleText(addon.name)} checked={addon.enabled} disabled={busyId === addon.id}
-              onCheckedChange={v => toggleAddon(addon, v)} />
-            <IconButton size="icon-xs" variant="ghost" label={t('Remove {name}', { name: visibleText(addon.name) })}
-              disabled={!view.machineRunning || busyId === addon.id}
-              onClick={() => setRemoving({ addon, closeBrowser: browserOpen })}>
-              <Trash2Icon />
-            </IconButton>
-          </>} />
-      ))}
+      {addons.length > 0 ? (
+        <>
+          <PaginatedBody divided active={sliced.totalPages > 1} isFullPage={sliced.items.length === INLINE_PAGE_SIZE}
+            page={sliced.page} resetKey={id}>
+            {sliced.items.map(addon => (
+              <SettingsRow key={addon.id} title={<VisibleText text={addon.name} />} icon={<PuzzleIcon />}
+                description={<VisibleText text={t('Version {version}', { version: addon.version })} />}
+                control={<>
+                  <Switch aria-label={visibleText(addon.name)} checked={addon.enabled} disabled={busyId === addon.id}
+                    onCheckedChange={v => toggleAddon(addon, v)} />
+                  <IconButton size="icon-xs" variant="ghost" label={t('Remove {name}', { name: visibleText(addon.name) })}
+                    disabled={!view.machineRunning || busyId === addon.id}
+                    onClick={() => setRemoving({ addon, closeBrowser: browserOpen })}>
+                    <Trash2Icon />
+                  </IconButton>
+                </>} />
+            ))}
+          </PaginatedBody>
+          <PaginationBar page={sliced.page} totalPages={sliced.totalPages} from={sliced.from} to={sliced.to}
+            total={addons.length} label={t('Extension pages')}
+            onPage={next => setPage(clampPage(next, sliced.totalPages))} />
+        </>
+      ) : null}
       {!view.machineRunning && addons.length > 0 ? (
         <SettingsNote>
           <span className="text-xs text-muted-foreground">
@@ -119,7 +141,13 @@ export function BrowserAddonsSection({ id, view, save, onView }: {
         </SettingsNote>
       ) : null}
       <AddExtensionDialog id={id} open={adding} running={view.machineRunning} browserOpen={browserOpen}
-        starting={starting} onStartMachine={startMachine} onClose={() => setAdding(false)} onInstalled={onView} />
+        starting={starting} onStartMachine={startMachine} onClose={() => setAdding(false)}
+        onInstalled={next => {
+          onView(next)
+          if (next.settings.addons.length > addons.length) {
+            setPage(pageCount(next.settings.addons.length, INLINE_PAGE_SIZE))
+          }
+        }} />
       <ConfirmDialog open={removing !== null} destructive
         title={<VisibleText text={t('Remove {name}?', { name: removing?.addon.name ?? '' })} />}
         action={removing?.closeBrowser ? t('Close browser & remove') : t('Remove')}

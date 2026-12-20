@@ -6,6 +6,7 @@ import { DownloadIcon } from 'lucide-react'
 
 import { api, errorMessage, type BundleExportInfo, type ProfileSummary } from '~/shared/api'
 import { t } from '~/shared/i18n'
+import { desktopPlatform } from '~/shared/lib/platform'
 
 import { Button, InlineButton } from '~/shared/ui/button'
 import { AccountsCopyCheckbox } from '~/shared/ui/accounts-copy-checkbox'
@@ -72,11 +73,17 @@ function useMountedRef() {
 }
 
 function showExportSuccessToast(res: { fileName: string; outputBytes: number; revealToken: string }) {
+  const platform = desktopPlatform()
+  const label = platform === 'windows'
+    ? t('Show in File Explorer')
+    : platform === 'linux'
+      ? t('Show in file manager')
+      : t('Reveal in Finder')
   showToast(
     t('Exported «{name}» ({size})', { name: res.fileName, size: sizeText(res.outputBytes) }),
     'success',
     {
-      label: t('Reveal in Finder'),
+      label,
       onClick: () => { api.revealBundleFile(res.revealToken).catch(showError) },
       timeout: REVEAL_TOAST_MS,
     },

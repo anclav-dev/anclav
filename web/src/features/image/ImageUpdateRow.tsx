@@ -7,6 +7,7 @@ import { CloudDownloadIcon } from 'lucide-react'
 
 import { api, CoreError, errorMessage, type LocalImage } from '~/shared/api'
 import { t } from '~/shared/i18n'
+import { desktopPlatform } from '~/shared/lib/platform'
 
 import { Button } from '~/shared/ui/button'
 import { showError } from '~/shared/ui/error-toast'
@@ -137,7 +138,9 @@ function describe(d: ReturnType<typeof useImageDownload>, localImage: LocalImage
     case 'notPublished':
       return localImage
         ? t('A ready VM runtime is already on this computer ({path}). Install it in one click without downloading.', { path: localImage.displayPath })
-        : t('No VM runtime is published yet: build it yourself and import it.')
+        : desktopPlatform() === 'windows'
+          ? t('No VM runtime is published yet. Import an existing runtime folder.')
+          : t('No VM runtime is published yet: build it yourself and import it.')
     case 'otherVersion': return t('The published VM runtime is for another version of anclav: update the app.')
     default:
       return localImage

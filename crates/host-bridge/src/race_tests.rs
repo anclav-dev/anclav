@@ -268,3 +268,124 @@ fn unknown_project_refusal_is_neutral_and_actionable() {
     assert!(!list_reason.to_ascii_lowercase().contains("anclav"));
     assert_eq!(runs.load(Ordering::Acquire), 0);
 }
+
+fn grant_session_via_ask(sock: &std::path::Path, live: &crate::Live) {
+    let s = sock.to_path_buf();
+    let call = thread::spawn(move || send_check(&s, "demo"));
+    let ask = wait_for_ask(live);
+    assert!(live.answer_ask(&ask.id, Answer::Session));
+    assert!(matches!(
+        call.join().unwrap(),
+        HostBuildWireResponse::Completed { exit_code: 0, .. }
+    ));
+}
+
+#[test]
+fn corrupt_or_symlinked_permissions_json_with_in_session_fails_closed() {
+    let tmp = TempDir::new().unwrap();
+    let project = tmp.path().join("demo");
+    fs::create_dir_all(&project).unwrap();
+    let spec = make_test_spec(tmp.path(), &project);
+    write_tool_grant(&spec.permissions_path, "mac-dev", CARGO_TOOL_ID, Grant::Ask);
+
+    let sock = tmp.path().join("host-build-corrupt.sock");
+    let runs = Arc::new(AtomicUsize::new(0));
+    let live = spawn_listener_with(
+        &sock,
+        spec.clone(),
+        Arc::new(CountingRunner(Arc::clone(&runs))),
+        None,
+        None,
+        Isolation::Caged,
+        Duration::from_millis(250),
+    );
+
+    // 1. Grant Answer::Session while permissions.json is valid (Grant::Ask); next run auto-allows.
+    grant_session_via_ask(&sock, &live);
+    assert!(matches!(
+        send_check(&sock, "demo"),
+        HostBuildWireResponse::Completed { exit_code: 0, .. }
+    ));
+    assert_eq!(runs.load(Ordering::Acquire), 2);
+
+    // 2. Corrupting permissions.json while in_session is active must fail closed (Refused, 0 runs).
+    fs::write(&spec.permissions_path, b"{corrupt json").unwrap();
+    assert!(matches!(
+        send_check(&sock, "demo"),
+        HostBuildWireResponse::Refused { ref reason } if reason.contains("unreadable")
+    ));
+    assert_eq!(runs.load(Ordering::Acquire), 2);
+
+    // 3. Restoring permissions.json to Grant::Ask must NOT resurrect the cleared session grant.
+    write_tool_grant(&spec.permissions_path, "mac-dev", CARGO_TOOL_ID, Grant::Ask);
+    assert!(matches!(
+        send_check(&sock, "demo"),
+        HostBuildWireResponse::Denied { .. }
+    ));
+    assert_eq!(runs.load(Ordering::Acquire), 2);
+
+    // 4. Re-grant Session, then replace permissions.json with a symlink -> must fail closed.
+    grant_session_via_ask(&sock, &live);
+    assert_eq!(runs.load(Ordering::Acquire), 3);
+
+    let real = tmp.path().join("real-perms.json");
+    fs::copy(&spec.permissions_path, &real).unwrap();
+    fs::remove_file(&spec.permissions_path).unwrap();
+    std::os::unix::fs::symlink(&real, &spec.permissions_path).unwrap();
+    assert!(matches!(
+        send_check(&sock, "demo"),
+        HostBuildWireResponse::Refused { ref reason } if reason.contains("unreadable")
+    ));
+    assert_eq!(runs.load(Ordering::Acquire), 3);
+}
+
+#[test]
+fn external_disk_downgrade_or_disable_revokes_in_session_grant() {
+    let tmp = TempDir::new().unwrap();
+    let project = tmp.path().join("demo");
+    fs::create_dir_all(&project).unwrap();
+    let spec = make_test_spec(tmp.path(), &project);
+    write_tool_grant(&spec.permissions_path, "mac-dev", CARGO_TOOL_ID, Grant::Session);
+
+    let sock = tmp.path().join("host-build-downgrade.sock");
+    let runs = Arc::new(AtomicUsize::new(0));
+    let live = spawn_listener_with(
+        &sock,
+        spec.clone(),
+        Arc::new(CountingRunner(Arc::clone(&runs))),
+        None,
+        None,
+        Isolation::Caged,
+        Duration::from_millis(250),
+    );
+
+    // Activate in-memory session grant while disk has Grant::Session.
+    grant_session_via_ask(&sock, &live);
+    assert_eq!(runs.load(Ordering::Acquire), 1);
+
+    // External disk downgrade (Session -> Ask) without live.set_grant must revoke in_session.
+    write_tool_grant(&spec.permissions_path, "mac-dev", CARGO_TOOL_ID, Grant::Ask);
+    assert!(matches!(
+        send_check(&sock, "demo"),
+        HostBuildWireResponse::Denied { .. }
+    ));
+    assert_eq!(runs.load(Ordering::Acquire), 1);
+
+    // Re-grant Session under Ask, then externally disable tool on disk -> refused.
+    grant_session_via_ask(&sock, &live);
+    let mut disabled = PermissionsState::default();
+    disabled.set(
+        &format!("profile:{}", spec.profile_id),
+        &format!("tool:{CARGO_TOOL_ID}"),
+        Permission {
+            enabled: false,
+            grant: Grant::Always,
+        },
+    );
+    fs::write(&spec.permissions_path, serde_json::to_vec(&disabled).unwrap()).unwrap();
+    assert!(matches!(
+        send_check(&sock, "demo"),
+        HostBuildWireResponse::Refused { .. }
+    ));
+    assert_eq!(runs.load(Ordering::Acquire), 2);
+}

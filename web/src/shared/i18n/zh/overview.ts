@@ -185,24 +185,24 @@ export const zhOverview: Record<string, string> = {
     '在 T3 Code 中使用 Antigravity？先在机器内安装一次 Node.js（sudo apt-get update && sudo apt-get install -y nodejs），再进入 {host} → Providers 登录。T3 Code 会在机器内保存自己的 antigravity-acp 会话，登录链接会在此配置的浏览器中打开。',
   'Install your agent CLIs and add API keys or sign in under anclav → AI Agents. Orca runs them inside this machine.':
     '在 anclav → AI 代理中安装代理 CLI 并添加 API 密钥或登录。Orca 会在此机器内运行它们。',
-  'Click Open above, open Settings → SSH, click Add Target, enter {host} (user, key, and proxy come from ~/.ssh/config), click Test, then Save.':
-    '点击上方的「打开」，打开 Settings → SSH，点击 Add Target，输入 {host}（用户名、密钥和代理来自 ~/.ssh/config），点击 Test，然后点击 Save。',
+  'Click Open above, open Settings → SSH, click Add Target, enter {host} (user, key, and proxy come from {sshConfig}), click Test, then Save.':
+    '点击上方的「打开」，打开 Settings → SSH，点击 Add Target，输入 {host}（用户名、密钥和代理来自 {sshConfig}），点击 Test，然后点击 Save。',
   'Create or open a remote workspace on {host} and select folder {path}. Orca installs its remote daemon on first connect.':
     '在 {host} 上新建或打开远程工作区并选择文件夹 {path}。首次连接时 Orca 会安装远程守护进程。',
   'Pick your agent in Orca. Claude Code, Codex, and OpenCode reuse /usr/local/bin and credentials from anclav. Antigravity (agy) uses Orca\'s own antigravity-acp session inside the machine and signs in once through this profile\'s browser.':
     '在 Orca 中选择代理。Claude Code、Codex 和 OpenCode 会复用 /usr/local/bin 和 anclav 的凭据。Antigravity (agy) 使用 Orca 在机器内自带的 antigravity-acp 会话，通过此配置的浏览器登录一次即可。',
   'Install your agent CLIs and add API keys or sign in under anclav → AI Agents. API keys stay on this computer and never touch the machine disk.':
     '在 anclav → AI 代理中安装代理 CLI 并添加 API 密钥或登录。API 密钥只留在此电脑，不会写入机器磁盘。',
-  'Click Open above, open Settings → Machines (or Add machine in the sidebar), and pick {host} from ~/.ssh/config, or run the CLI command above.':
-    '点击上方的「打开」，打开 Settings → Machines（或侧边栏的 Add machine），从 ~/.ssh/config 选择 {host}，或运行上面的 CLI 命令。',
+  'Click Open above, open Settings → Machines (or Add machine in the sidebar), and pick {host} from {sshConfig}, or run the CLI command above.':
+    '点击上方的「打开」，打开 Settings → Machines（或侧边栏的 Add machine），从 {sshConfig} 选择 {host}，或运行上面的 CLI 命令。',
   'In herdr, choose SSH host {host} and open folder {path}. Agent sessions stay running in the background over SSH.':
     '在 herdr 中选择 SSH 主机 {host} 并打开文件夹 {path}。代理会话会通过 SSH 在后台持续运行。',
   'Run claude, codex, or opencode in the workspace. They use /usr/local/bin and your anclav credentials, and sign-in links open in this profile\'s browser.':
     '在工作区运行 claude、codex 或 opencode。它们会使用 /usr/local/bin 和你的 anclav 凭据，登录链接会在此配置的浏览器中打开。',
   'Install OpenCode and add API keys or custom endpoints (or import them from this computer) under anclav → AI Agents.':
     '在 anclav → AI 代理中安装 OpenCode，并添加 API 密钥或自定义端点（或从此电脑导入）。',
-  'Click Open above, press ⌘⇧P (or open Server Settings) → Add SSH Server, and select {host} from ~/.ssh/config.':
-    '点击上方的「打开」，按 ⌘⇧P（或打开 Server Settings）→ Add SSH Server，从 ~/.ssh/config 选择 {host}。',
+  'Click Open above, press {shortcut} (or open Server Settings) → Add SSH Server, and select {host} from {sshConfig}.':
+    '点击上方的「打开」，按 {shortcut}（或打开 Server Settings）→ Add SSH Server，从 {sshConfig} 选择 {host}。',
   'In OpenCode, choose SSH host {host} and open folder {path}.':
     '在 OpenCode 中选择 SSH 主机 {host} 并打开文件夹 {path}。',
   'OpenCode uses the models and config inside this machine while provider keys stay on this computer. Any sign-in link opens in this profile\'s browser.':
@@ -229,8 +229,8 @@ export const zhOverview: Record<string, string> = {
     '在工作区中运行 cd {path}，然后从 /usr/local/bin 启动 claude、codex 或 opencode。',
   'Credentials, forwarded ports, file drag-and-drop, and notifications work over SSH, and sign-in links open in this profile\'s browser.':
     '凭据、端口转发、文件拖拽和通知都会通过 SSH 工作，登录链接会在此配置的浏览器中打开。',
-  'Click Open above, open Settings → Remote Hosts, and add {host} from ~/.ssh/config.':
-    '点击上方的「打开」，打开 Settings → Remote Hosts，从 ~/.ssh/config 添加 {host}。',
+  'Click Open above, open Settings → Remote Hosts, and add {host} from {sshConfig}.':
+    '点击上方的「打开」，打开 Settings → Remote Hosts，从 {sshConfig} 添加 {host}。',
   'Create a remote task or workspace on {host} and open folder {path}.':
     '在 {host} 上创建远程任务或工作区并打开文件夹 {path}。',
   'Superset runs agents inside this machine using /usr/local/bin and your anclav credentials. Sign-in links open in this profile\'s browser.':
@@ -319,4 +319,20 @@ export const zhOverview: Record<string, string> = {
   'Could not check whether {name} CLI is installed in this profile.':
     '无法检查此配置是否已安装 {name} CLI。',
   'Synced folders and the bridge to this computer': '同步文件夹和连接本机的桥',
+  'Port pages': '端口分页',
+  "What's new in {version}": '{version} 更新亮点',
+  'Your profiles and settings are preserved. Here is what changed in this update:':
+    '你的所有配置与环境均已保留，以下是本次更新的主要变化：',
+  'Windows 11 & quick setup': 'Windows 11 与快速引导',
+  'Native WSL2 engine, dark one-click installer, frameless window, and a 3-step setup flow.':
+    '原生 WSL2 引擎、深色一键安装器、无边框窗口及三步引导设置。',
+  'Live OpenCode & Near AI': 'OpenCode 实时同步与 Near AI',
+  'Instant Connect modal updates for OpenCode, full Near AI model list, and automatic SSH config setup.':
+    '连接弹窗实时刷新 OpenCode、显示完整 Near AI 模型列表，并自动配置 SSH。',
+  'Smoother browser & workspace': '更顺畅的浏览器与工作区',
+  'Closing the last browser tab keeps the window open, responsive topbar icons on narrow windows, and calmer banners.':
+    '关闭最后一个标签页时保留浏览器窗口，窄窗口自动折叠顶栏图标，提示条更克制清晰。',
+  'Fluid launch & 3-OS polish': '流畅启动与三端细节打磨',
+  'Smooth startup animation and native shortcuts & instructions for macOS, Linux, and Windows.':
+    '更平滑的启动动画，以及适配 macOS、Linux 和 Windows 的原生快捷键与指引。',
 }

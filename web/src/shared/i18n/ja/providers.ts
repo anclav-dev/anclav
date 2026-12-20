@@ -145,4 +145,6 @@ export const jaProviders: Record<string, string> = {
   'Copy the saved API key; the clipboard clears itself in 30 seconds': '保存済みの API キーをコピーします。クリップボードは 30 秒後に自動で消去されます',
   'Found on this computer:': 'このコンピューターで検出：',
   'Added {name}': '{name} を追加しました',
+  'Variable pages': '変数のページ',
+  'Model endpoint pages': 'カスタムモデルのページ',
 }

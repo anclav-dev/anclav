@@ -68,6 +68,7 @@ fn read_timeout(req: &ControlRequest) -> Duration {
         | ControlRequest::Projects { .. }
         | ControlRequest::HostBuildMode { .. }
         | ControlRequest::ProjectReport { .. }
+        | ControlRequest::RescanProject { .. }
         | ControlRequest::SessionSecrets { .. }
         | ControlRequest::Idle { .. }
         | ControlRequest::TouchActivity { .. }
@@ -151,6 +152,17 @@ pub fn report(run_dir: &Path, name: &str) -> Result<Option<SyncReport>> {
         Some(other) => Err(format!("the VMM answered {other:?} to a report request").into()),
         None => Ok(None),
     }
+}
+
+/// Wakes a running project's sync loop to immediately rescan its host folder;
+/// `false` when no VMM answers (stopped or older VMM).
+pub fn rescan_project(run_dir: &Path, name: &str) -> Result<bool> {
+    apply(
+        run_dir,
+        &ControlRequest::RescanProject {
+            name: name.to_owned(),
+        },
+    )
 }
 
 /// Where the exit is (`again`: asked anew); `None` when no VMM answers or the

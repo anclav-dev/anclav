@@ -50,9 +50,9 @@ const buttonVariants = cva(
         "destructive-outline":
           "border-input text-destructive-foreground [:hover,[data-pressed]]:border-destructive/64 [:hover,[data-pressed]]:bg-destructive/8",
         // A button that floats over content (the timeline's «To the end»): a
-        // popover surface with a crisp border, no shadow.
+        // popup surface above canvas/dialogs with a crisp border, no shadow.
         floating:
-          "[--control-icon-color:var(--muted-foreground)] border-input bg-popover text-muted-foreground [:hover,[data-pressed]]:border-foreground/32 [:hover,[data-pressed]]:text-foreground",
+          "[--control-icon-color:var(--muted-foreground)] border-input bg-popup text-muted-foreground [:hover,[data-pressed]]:border-foreground/32 [:hover,[data-pressed]]:text-foreground",
         ghost:
           "[--control-icon-color:var(--muted-foreground)] border-transparent text-foreground data-pressed:bg-accent [:hover,[data-pressed]]:bg-accent",
         "ghost-muted":
@@ -64,10 +64,10 @@ const buttonVariants = cva(
           "[--control-icon-color:var(--muted-foreground)] border-input text-foreground [:hover,[data-pressed]]:border-foreground/32 [:hover,[data-pressed]]:bg-accent",
         secondary:
           "border-transparent bg-secondary text-secondary-foreground [:active,[data-pressed]]:bg-accent [:hover,[data-pressed]]:bg-accent",
-        // Compact card-surface button/chip (e.g. Overview «Continue» strip):
-        // #0a0a0a fill, 1 px #1f1f1f hairline, crisp hover.
+        // Compact elevated surface button/chip (e.g. Overview «Continue» strip):
+        // calm field fill lifted above canvas, crisp input border and hover.
         surface:
-          "[--control-icon-color:var(--muted-foreground)] border-border bg-card text-foreground [:hover,[data-pressed]]:border-input [:hover,[data-pressed]]:bg-accent",
+          "[--control-icon-color:var(--muted-foreground)] border-input bg-field text-foreground [:hover,[data-pressed]]:border-foreground/32 [:hover,[data-pressed]]:bg-accent",
         "warning-outline":
           "border-warning/32 bg-warning-surface text-warning-foreground [:hover,[data-pressed]]:bg-warning/24",
       },

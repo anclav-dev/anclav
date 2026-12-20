@@ -17,7 +17,7 @@ use anclav_vmm_protocol::{
 
 use crate::guest::{AgentLink, Unanswered};
 use crate::idle::Idle;
-use crate::network::{NetAsks, local_routes};
+use crate::network::NetAsks;
 use crate::projects::Projects;
 use crate::status::StatusBoard;
 
@@ -41,7 +41,7 @@ pub struct Machine {
     pub net: NetAsks,
     pub idle: Arc<Idle>,
     /// The local routes of the person's servers (ADR 0016), changed with the endpoints.
-    pub routes: anclav_net::LocalRoutes,
+    pub routes: RouteTable,
     /// Its days (ADR 0020), written out as it stops.
     pub book: Arc<crate::activity::Book>,
     /// The agents' request journal (ADR 0025).
@@ -61,6 +61,7 @@ mod control_ops;
 
 pub use self::control_idle::Unused;
 use self::control_idle::handle_idle;
+pub use self::control_ops::RouteTable;
 use self::control_ops::{browser, exit_address, handle_ports, models, new_tor_circuit, set_exit_pin};
 
 pub fn serve(listener: &UnixListener, machine: &Machine, shutdown: Option<&Arc<File>>) {
@@ -165,6 +166,7 @@ fn unanswered(e: Unanswered) -> ControlResponse {
 /// powering off mid-sync.
 fn stop_machine(machine: &Machine, shutdown: Option<&File>, idle: bool) -> std::io::Result<()> {
     machine.idle.serialize_stop(
+        idle,
         || {
             if let Some(ref live) = machine.host_build {
                 live.stop();
@@ -179,8 +181,8 @@ fn stop_machine(machine: &Machine, shutdown: Option<&File>, idle: bool) -> std::
             anclav_vmm_protocol::cleanup_host_build(&machine.run_dir);
         },
         || stop(&machine.link, shutdown),
-        || {
-            machine.board.set(Phase::Stopping, |s| s.stopped_idle = idle);
+        |origin_idle| {
+            machine.board.set(Phase::Stopping, |s| s.stopped_idle = origin_idle);
             // The guest powers off next, and the process with it.
             machine.board.flush();
         },
@@ -219,12 +221,9 @@ fn handle(conn: &UnixStream, machine: &Machine, shutdown: Option<&File>) {
                 }
             }
             ControlRequest::Status => ControlResponse::Status { status: board.get() },
-            ControlRequest::WaitSettled { timeout_ms } => {
-                let timeout = Duration::from_millis(timeout_ms).min(MAX_WAIT);
-                ControlResponse::Status {
-                    status: board.wait_settled(timeout),
-                }
-            }
+            ControlRequest::WaitSettled { timeout_ms } => ControlResponse::Status {
+                status: board.wait_settled(Duration::from_millis(timeout_ms).min(MAX_WAIT)),
+            },
             ControlRequest::Accept { project, path, hash } => {
                 match machine.projects.accept(&project, &path, &hash) {
                     Ok(()) => ControlResponse::Status { status: board.get() },
@@ -253,12 +252,14 @@ fn handle(conn: &UnixStream, machine: &Machine, shutdown: Option<&File>) {
             ControlRequest::ProjectReport { name } => ControlResponse::Report {
                 report: board.project_report(&name),
             },
+            ControlRequest::RescanProject { name } => {
+                machine.projects.wake_host(&name);
+                ControlResponse::Ok
+            }
             ControlRequest::Browser { command } => browser(machine, command),
             ControlRequest::BrowserTabs => ControlResponse::BrowserTabs { tabs: board.tabs() },
             ControlRequest::Endpoints { endpoints } => {
-                machine.routes.set(local_routes(&endpoints));
-                // Kept for the agent's next connection as the keys are.
-                link.set_endpoints(endpoints);
+                machine.routes.set_endpoints(link, endpoints);
                 ControlResponse::Status { status: board.get() }
             }
             ControlRequest::Models { ask } => models(machine, ask),

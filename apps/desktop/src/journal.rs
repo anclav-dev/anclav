@@ -6,7 +6,7 @@
 
 use anclav_domain::{JournalEntry, JournalRow, JournalSettings};
 use serde::{Deserialize, Serialize};
-use tauri::AppHandle;
+use crate::AppHandle;
 
 use crate::error::CommandResult;
 use crate::off_main;

@@ -4,7 +4,7 @@
 //! exit, browser and machine, so the services can link them: separate
 //! identities belong in separate profiles.
 
-use anclav_domain::{AccountSet, Harness, SlotId, SlotName};
+use anclav_domain::{AccountSet, Harness, ProfileId, SlotId, SlotName};
 use anyhow::{Context, Result};
 use clap::Subcommand;
 
@@ -50,11 +50,16 @@ pub enum AccountCmd {
 
 pub fn run(ctx: &Ctx, cmd: AccountCmd) -> Result<()> {
     let svc = ctx.harnesses();
+    let prep = |raw: &str| -> Result<ProfileId> {
+        let pid = profile(raw)?;
+        ctx.prepare_secrets_for_profile_id(&pid);
+        Ok(pid)
+    };
     let name = |s: String| SlotName::try_from(s).context("an account's name");
     match cmd {
         AccountCmd::List { id, harness: h } => {
             let h = harness(&h)?;
-            let found = svc.list(&profile(&id)?)?.into_iter().find(|v| v.harness == h);
+            let found = svc.list(&prep(&id)?)?.into_iter().find(|v| v.harness == h);
             match found.and_then(|v| v.accounts) {
                 Some(set) => print_set(&set),
                 None => println!("one account, in {}'s own place", h.title()),
@@ -66,17 +71,18 @@ pub fn run(ctx: &Ctx, cmd: AccountCmd) -> Result<()> {
             name: next,
             first,
         } => {
-            let set = svc.add_account(&profile(&id)?, harness(&h)?, name(first)?, name(next)?)?;
+            let (h, first, next) = (harness(&h)?, name(first)?, name(next)?);
+            let set = svc.add_account(&prep(&id)?, h, first, next)?;
             print_set(&set);
-            println!("new sessions of {h} use it: sign in to it in the machine");
+            println!("new sessions of {} use it: sign in to it in the machine", h.id());
         }
         AccountCmd::Switch {
             id,
             harness: h,
             account,
         } => {
-            let id = profile(&id)?;
             let h = harness(&h)?;
+            let id = prep(&id)?;
             let slot = slot_of(&svc.list(&id)?, h, &account)?;
             print_set(&svc.switch_account(&id, h, slot)?);
         }
@@ -86,13 +92,15 @@ pub fn run(ctx: &Ctx, cmd: AccountCmd) -> Result<()> {
             account,
             name: next,
         } => {
-            let id = profile(&id)?;
             let h = harness(&h)?;
+            let next = name(next)?;
+            let id = prep(&id)?;
             let slot = slot_of(&svc.list(&id)?, h, &account)?;
-            print_set(&svc.rename_account(&id, h, slot, name(next)?)?);
+            print_set(&svc.rename_account(&id, h, slot, next)?);
         }
         AccountCmd::SignOut { id, harness: h, all } => {
-            let (id, h) = (profile(&id)?, harness(&h)?);
+            let h = harness(&h)?;
+            let id = prep(&id)?;
             if all {
                 svc.leave_all_accounts(&id, h)?;
             } else if let Some(set) = svc.leave_account(&id, h)? {
@@ -129,4 +137,83 @@ fn slot_of(views: &[anclav_app::HarnessView], h: Harness, account: &str) -> Resu
         })
         .map(|s| s.id)
         .with_context(|| format!("no account {account:?} of {}", h.title()))
+}
+
+#[cfg(test)]
+mod tests {
+    use anclav_app::NewProfileOptions;
+    use anclav_domain::{Location, ServerId};
+    use rand::SeedableRng;
+    use rand::rngs::StdRng;
+
+    use super::*;
+
+    #[test]
+    fn all_account_subcommands_prepare_secrets_for_remote_profiles_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let setup = Ctx::for_tests(dir.path());
+        let mut rng = StdRng::seed_from_u64(51);
+        let local = setup.profile_service().create("AcctLocal", &mut rng).unwrap();
+        let svc = setup.profile_service();
+        let device = svc.draw(&mut rng);
+        let resources = svc.new_resources();
+        let remote = svc
+            .create_in_folder_with_options(
+                "AcctRemote",
+                device,
+                resources,
+                Location::Server(ServerId::try_from("00000000000000ab").unwrap()),
+                None,
+                NewProfileOptions::default(),
+            )
+            .unwrap();
+
+        let local_ctx = Ctx::for_tests(dir.path());
+        let _ = run(
+            &local_ctx,
+            AccountCmd::List {
+                id: local.id.as_str().into(),
+                harness: "codex".into(),
+            },
+        );
+        assert!(!local_ctx.secrets_prepared());
+
+        let rid = remote.id.as_str();
+        let cmds = [
+            AccountCmd::List {
+                id: rid.into(),
+                harness: "codex".into(),
+            },
+            AccountCmd::Add {
+                id: rid.into(),
+                harness: "codex".into(),
+                name: "Work".into(),
+                first: "Account 1".into(),
+            },
+            AccountCmd::Switch {
+                id: rid.into(),
+                harness: "codex".into(),
+                account: "1".into(),
+            },
+            AccountCmd::Rename {
+                id: rid.into(),
+                harness: "codex".into(),
+                account: "1".into(),
+                name: "Primary".into(),
+            },
+            AccountCmd::SignOut {
+                id: rid.into(),
+                harness: "codex".into(),
+                all: false,
+            },
+        ];
+        for cmd in cmds {
+            let ctx = Ctx::for_tests(dir.path());
+            let _ = run(&ctx, cmd);
+            assert!(
+                ctx.secrets_prepared(),
+                "remote harness account subcommand must prepare secrets"
+            );
+        }
+    }
 }

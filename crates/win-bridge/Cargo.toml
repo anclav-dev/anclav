@@ -1,0 +1,18 @@
+[package]
+name = "anclav-win-bridge"
+description = "Framed stdio multiplexer between the Windows desktop shell and the WSL2 anclav-daemon."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { version = "1", features = ["io-util", "sync", "rt", "macros", "time"] }
+zeroize = { version = "1.9.2", default-features = false, features = ["alloc"] }
+
+[lints]
+workspace = true

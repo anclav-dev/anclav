@@ -145,4 +145,6 @@ export const koProviders: Record<string, string> = {
   'Copy the saved API key; the clipboard clears itself in 30 seconds': '저장된 API 키를 복사합니다. 클립보드는 30초 후 자동으로 지워집니다',
   'Found on this computer:': '이 컴퓨터에서 발견됨:',
   'Added {name}': '{name} 추가됨',
+  'Variable pages': '변수 페이지',
+  'Model endpoint pages': '사용자 지정 모델 페이지',
 }

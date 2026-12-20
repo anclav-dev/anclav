@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::os::unix::fs::MetadataExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use super::{
     MAX_CARGO_TOML_PARSE_BYTES, MAX_DIR_DEPTH, TOP_LEVEL_SKIPPED_DIRS, is_cargo_toml, path_enters_skipped_dir,
@@ -18,6 +18,7 @@ use crate::policy_hash::hash_disk_entry;
 struct CargoExtras {
     custom_builds: BTreeSet<String>,
     proc_macro_dirs: BTreeSet<String>,
+    proc_macro_files: BTreeSet<String>,
 }
 
 pub(super) fn collect_directory_scripts(
@@ -44,32 +45,79 @@ pub(super) fn collect_directory_scripts(
 
     // Hash custom `[package] build = "..."` scripts referenced by `Cargo.toml`.
     for custom_rel in extras.custom_builds {
+        let reason = "Cargo.toml [package] build path enters a skipped directory";
         if path_enters_skipped_dir(&custom_rel) {
             return Err(HostBuildError::InvalidPath {
                 path: custom_rel.into(),
-                reason: "Cargo.toml [package] build path enters a skipped directory",
+                reason,
             });
         }
         let full = canonical_root.join(&custom_rel);
         if let Ok(meta) = fs::symlink_metadata(&full) {
-            let _ = verify_contained_path(&canonical_root, &full)?;
+            let _ = verify_not_skipped_target(&canonical_root, &full, reason)?;
             scripts.insert(custom_rel, hash_disk_entry(&canonical_root, &full, &meta)?);
         }
     }
 
-    // Hash `src/` trees of crates declaring `[lib] proc-macro = true`.
-    for src_rel in extras.proc_macro_dirs {
-        if path_enters_skipped_dir(&src_rel) {
-            continue;
+    // Validate and hash explicit `[lib] path = "..."` targets for proc-macro crates.
+    for lib_rel in extras.proc_macro_files {
+        let reason = "Cargo.toml [lib] path enters a skipped directory";
+        if path_enters_skipped_dir(&lib_rel) {
+            return Err(HostBuildError::InvalidPath {
+                path: lib_rel.into(),
+                reason,
+            });
         }
-        let dir = canonical_root.join(&src_rel);
-        if fs::symlink_metadata(&dir).is_ok() && verify_contained_path(&canonical_root, &dir)?.is_dir() {
+        let full = canonical_root.join(&lib_rel);
+        if let Ok(meta) = fs::symlink_metadata(&full) {
+            let _ = verify_not_skipped_target(&canonical_root, &full, reason)?;
+            scripts.insert(lib_rel, hash_disk_entry(&canonical_root, &full, &meta)?);
+        }
+    }
+
+    // Hash full crate trees (respecting skipped dirs) of crates declaring `[lib] proc-macro = true`.
+    for dir_rel in extras.proc_macro_dirs {
+        let reason = "Cargo.toml proc-macro directory enters a skipped directory";
+        if !dir_rel.is_empty() && path_enters_skipped_dir(&dir_rel) {
+            return Err(HostBuildError::InvalidPath {
+                path: dir_rel.into(),
+                reason,
+            });
+        }
+        let dir = if dir_rel.is_empty() {
+            canonical_root.clone()
+        } else {
+            canonical_root.join(&dir_rel)
+        };
+        if fs::symlink_metadata(&dir).is_ok()
+            && verify_not_skipped_target(&canonical_root, &dir, reason)?.is_dir()
+        {
             let mut seen = BTreeSet::new();
+            if let Ok(dir_meta) = fs::metadata(&dir) {
+                seen.insert((dir_meta.dev(), dir_meta.ino()));
+            }
             hash_all_in_dir(&canonical_root, &dir, 0, &mut seen, &mut scripts)?;
         }
     }
 
     Ok(scripts)
+}
+
+fn verify_not_skipped_target(
+    canonical_root: &Path,
+    path: &Path,
+    reason: &'static str,
+) -> Result<PathBuf, HostBuildError> {
+    let resolved = verify_contained_path(canonical_root, path)?;
+    if let Ok(resolved_rel) = resolved.strip_prefix(canonical_root)
+        && path_enters_skipped_dir(&resolved_rel.to_string_lossy())
+    {
+        return Err(HostBuildError::InvalidPath {
+            path: path.to_path_buf(),
+            reason,
+        });
+    }
+    Ok(resolved)
 }
 
 fn collect_build_scripts(
@@ -143,6 +191,7 @@ fn collect_build_scripts(
                     MAX_CARGO_TOML_PARSE_BYTES,
                     &mut extras.custom_builds,
                     &mut extras.proc_macro_dirs,
+                    &mut extras.proc_macro_files,
                 )?;
             } else if meta.file_type().is_symlink()
                 && let Ok(resolved) = fs::canonicalize(&path)
@@ -158,6 +207,7 @@ fn collect_build_scripts(
                         MAX_CARGO_TOML_PARSE_BYTES,
                         &mut extras.custom_builds,
                         &mut extras.proc_macro_dirs,
+                        &mut extras.proc_macro_files,
                     )?;
                 }
             }

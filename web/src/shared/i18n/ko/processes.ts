@@ -39,6 +39,7 @@ export const koProcesses: Record<string, string> = {
   'Open {name}': '{name} 열기',
   // Settings → General.
   'Show the icon in the menu bar': '메뉴 막대에 아이콘 표시',
+  'Show the icon in the system tray': '시스템 트레이에 아이콘 표시',
   'A click on it shows the running machines with their load, and starts or stops them.': '클릭하면 실행 중인 머신과 부하를 확인하고 시작하거나 중지할 수 있습니다.',
   // The charts' scale.
   // The process monitor's views, columns and window.

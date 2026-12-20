@@ -15,6 +15,16 @@ import { Spinner } from '~/shared/ui/spinner'
 
 /** A row of the offered list, for `NearView` before it was shown. */
 const OFFERED_ROW_PX = 28
+/** Rows per `NearView` chunk when an endpoint offers a large catalog. */
+const OFFERED_CHUNK_SIZE = 25
+/** Catalogs up to this size render directly without observer indirection. */
+const DIRECT_RENDER_LIMIT = 200
+
+function chunkStrings(items: readonly string[], size: number): string[][] {
+  const pages: string[][] = []
+  for (let i = 0; i < items.length; i += size) pages.push(items.slice(i, i + size))
+  return pages
+}
 
 export function ModelPicker({ models, onChange, fetch, disabled = false }: {
   models: string[]
@@ -27,6 +37,7 @@ export function ModelPicker({ models, onChange, fetch, disabled = false }: {
   const [filter, setFilter] = useState('')
   const [fetching, setFetching] = useState(false)
   const [failure, setFailure] = useState<unknown>(null)
+  const [listEl, setListEl] = useState<HTMLDivElement | null>(null)
 
   const add = (id: string) => {
     const m = id.trim()
@@ -44,6 +55,12 @@ export function ModelPicker({ models, onChange, fetch, disabled = false }: {
     fetch().then(setOffered, setFailure).finally(() => setFetching(false))
   }
   const shown = offered?.filter(m => m.toLowerCase().includes(filter.trim().toLowerCase())) ?? []
+  const renderRow = (m: string) => (
+    <label key={m} className="flex h-7 cursor-pointer items-center gap-2 rounded-sm px-1.5 font-mono text-xs transition-colors duration-press any-hover:hover:bg-accent/60">
+      <Checkbox checked={models.includes(m)} onCheckedChange={on => toggle(m, Boolean(on))} />
+      <span className="truncate">{m}</span>
+    </label>
+  )
 
   return (
     <div className="flex flex-col gap-2">
@@ -84,15 +101,14 @@ export function ModelPicker({ models, onChange, fetch, disabled = false }: {
               {offered.length === 0 ? t('The endpoint offers no models') : t('No model matches')}
             </span>
           ) : (
-            <div className="flex max-h-44 flex-col overflow-y-auto">
-              {shown.map(m => (
-                <NearView key={m} estimate={OFFERED_ROW_PX}>
-                  <label className="flex h-7 cursor-pointer items-center gap-2 rounded-sm px-1.5 font-mono text-xs transition-colors duration-press any-hover:hover:bg-accent/60">
-                    <Checkbox checked={models.includes(m)} onCheckedChange={on => toggle(m, Boolean(on))} />
-                    <span className="truncate">{m}</span>
-                  </label>
-                </NearView>
-              ))}
+            <div ref={setListEl} className="max-h-44 overflow-y-auto">
+              {shown.length <= DIRECT_RENDER_LIMIT
+                ? shown.map(renderRow)
+                : chunkStrings(shown, OFFERED_CHUNK_SIZE).map((chunk, i) => (
+                  <NearView key={`${filter}:${i}`} root={listEl} estimate={chunk.length * OFFERED_ROW_PX}>
+                    {chunk.map(renderRow)}
+                  </NearView>
+                ))}
             </div>
           )}
         </div>

@@ -84,6 +84,25 @@ pub fn read_id(home: &Path) -> io::Result<Option<String>> {
     }
 }
 
+/// Reads the data directory's scope without creating `home`, `vault-scope`, or
+/// `vault-scope.origin`, and without rewriting `vault-scope.origin` on a moved
+/// directory. Returns `Ok(None)` when `vault-scope` does not exist.
+pub(crate) fn read_readonly(home: &Path) -> io::Result<Option<Scope>> {
+    let Some(id) = read_id(home)? else {
+        return Ok(None);
+    };
+    let origin = home.join(ORIGIN_FILE);
+    let recorded = match fs::read_to_string(&origin) {
+        Ok(recorded) => recorded,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Some(Scope::own(&id))),
+        Err(e) => return Err(e),
+    };
+    let here = identity(home)?;
+    let (inode, at) = recorded.split_once('\n').unwrap_or((recorded.as_str(), ""));
+    let copied_from = here.split_once('\n').is_none_or(|(i, _)| i != inode).then(|| PathBuf::from(at));
+    Ok(Some(Scope { id, copied_from }))
+}
+
 /// The data directory's scope, made on first use (two processes starting at once
 /// agree: the file is created only once, then read).
 pub fn scope_of(home: &Path) -> io::Result<Scope> {
@@ -182,5 +201,55 @@ mod tests {
                 .collect();
             assert_eq!(left.len(), 2, "no temporary files left: {left:?}");
         }
+    }
+
+    #[test]
+    fn read_readonly_never_creates_or_rewrites_files_and_handles_missing_moved_and_copied_dirs() {
+        let d = tempfile::tempdir().unwrap();
+
+        // Missing home directory: Ok(None), directory not created.
+        let missing = d.path().join("missing");
+        assert_eq!(read_readonly(&missing).unwrap(), None);
+        assert!(!missing.exists());
+
+        // Empty home directory: Ok(None), stays empty.
+        let empty = d.path().join("empty");
+        fs::create_dir_all(&empty).unwrap();
+        assert_eq!(read_readonly(&empty).unwrap(), None);
+        assert!(fs::read_dir(&empty).unwrap().next().is_none());
+
+        // `vault-scope` present without `vault-scope.origin`: reads scope, creates nothing.
+        let no_origin = d.path().join("no-origin");
+        fs::create_dir_all(&no_origin).unwrap();
+        fs::write(no_origin.join(SCOPE_FILE), "aabbccddeeff0011").unwrap();
+        assert_eq!(
+            read_readonly(&no_origin).unwrap(),
+            Some(Scope::own("aabbccddeeff0011"))
+        );
+        assert!(!no_origin.join(ORIGIN_FILE).exists());
+
+        // Moved directory: same inode, keeps `copied_from: None`, does NOT rewrite origin.
+        let orig = d.path().join("orig");
+        let first = scope_of(&orig).unwrap();
+        let origin_before = fs::read_to_string(orig.join(ORIGIN_FILE)).unwrap();
+        let moved = d.path().join("moved");
+        fs::rename(&orig, &moved).unwrap();
+        assert_eq!(read_readonly(&moved).unwrap(), Some(first.clone()));
+        assert_eq!(
+            fs::read_to_string(moved.join(ORIGIN_FILE)).unwrap(),
+            origin_before,
+            "read_readonly must never rewrite vault-scope.origin on a moved directory"
+        );
+
+        // Copied directory: different inode, reports `copied_from` without writing anything.
+        let copy = d.path().join("copy");
+        fs::create_dir_all(&copy).unwrap();
+        for f in [SCOPE_FILE, ORIGIN_FILE] {
+            fs::copy(moved.join(f), copy.join(f)).unwrap();
+        }
+        let copied = read_readonly(&copy).unwrap().unwrap();
+        assert_eq!(copied.id, first.id);
+        assert!(copied.copied_from.is_some());
+        assert_eq!(fs::read_to_string(copy.join(ORIGIN_FILE)).unwrap(), origin_before);
     }
 }

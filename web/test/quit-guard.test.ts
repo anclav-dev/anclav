@@ -5,20 +5,28 @@ import { afterEach, describe, it } from 'node:test'
 
 import { act, h, renderUi, screen, userClick, waitFor } from './render.ts'
 import { QuitGuard } from '../src/app/QuitGuard.tsx'
+import { shouldIgnoreQuitShortcut } from '../src/app/win-engine-diagnostics.ts'
 import { AboutSettings, GeneralSettings } from '../src/features/settings/components/AppSections.tsx'
 import { PrivacySettings } from '../src/features/settings/components/SystemSections.tsx'
 import { api, type AppSettings, type QuitRequestInfo } from '../src/shared/api.ts'
+import { refreshProfiles } from '../src/shared/profiles-store.ts'
 
 const saved = {
+  listProfiles: api.listProfiles,
   onQuitRequested: api.onQuitRequested,
   confirmAppQuit: api.confirmAppQuit,
+  cancelAppQuit: api.cancelAppQuit,
   setLaunchAtLogin: api.setLaunchAtLogin,
   setAutoUpdateComponents: api.setAutoUpdateComponents,
   setLogFileMib: api.setLogFileMib,
 }
 
+const savedUa = Object.getOwnPropertyDescriptor(navigator, 'userAgent')
+
 afterEach(() => {
   Object.assign(api, saved)
+  if (savedUa) Object.defineProperty(navigator, 'userAgent', savedUa)
+  else delete (navigator as { userAgent?: string }).userAgent
 })
 
 function sampleSettings(over: Partial<AppSettings> = {}): AppSettings {
@@ -54,6 +62,7 @@ describe('QuitGuard modal', () => {
   it('offers Cancel, Quit & stop machines, and Quit when local machines are running', async () => {
     let fire: (info: QuitRequestInfo) => void = () => {}
     const confirmed: boolean[] = []
+    let cancelled = 0
     api.onQuitRequested = listener => {
       fire = listener
       return () => {}
@@ -61,6 +70,10 @@ describe('QuitGuard modal', () => {
     api.confirmAppQuit = stop => {
       confirmed.push(stop)
       return new Promise(() => {})
+    }
+    api.cancelAppQuit = () => {
+      cancelled += 1
+      return Promise.resolve()
     }
 
     renderUi(h(QuitGuard))
@@ -75,6 +88,7 @@ describe('QuitGuard modal', () => {
 
     await userClick(screen.getByRole('button', { name: 'Cancel' }))
     await waitFor(() => assert.equal(screen.queryByText('Quit anclav?'), null))
+    assert.equal(cancelled, 1)
 
     await act(async () => { fire({ runningLocal: 1, runningRemote: 0, openBrowsers: 0 }) })
     await userClick(await screen.findByRole('button', { name: 'Quit & stop machines' }))
@@ -108,6 +122,55 @@ describe('QuitGuard modal', () => {
 
     await userClick(screen.getByRole('button', { name: 'Quit' }))
     assert.deepEqual(confirmed, [false])
+  })
+
+  it('uses physical KeyQ on Windows/Linux, skips terminal/input focus, and quits directly when 0 machines are active', async () => {
+    const xterm = document.createElement('div')
+    xterm.className = 'xterm'
+    const helper = document.createElement('textarea')
+    helper.className = 'xterm-helper-textarea'
+    xterm.appendChild(helper)
+    const input = document.createElement('input')
+    const button = document.createElement('button')
+    assert.equal(shouldIgnoreQuitShortcut(helper), true)
+    assert.equal(shouldIgnoreQuitShortcut(xterm), true)
+    assert.equal(shouldIgnoreQuitShortcut(input), true)
+    assert.equal(shouldIgnoreQuitShortcut(button), false)
+
+    Object.defineProperty(navigator, 'userAgent', {
+      value: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Edg/131.0.0.0',
+      configurable: true,
+    })
+    const confirmed: boolean[] = []
+    let listed = false
+    api.listProfiles = async () => {
+      listed = true
+      return []
+    }
+    api.confirmAppQuit = stop => {
+      confirmed.push(stop)
+      return Promise.resolve()
+    }
+
+    renderUi(h('div', null, h(QuitGuard), h('div', { className: 'xterm' }, h('textarea', { className: 'xterm-helper-textarea' }))))
+    await act(async () => { refreshProfiles() })
+    await waitFor(() => assert.equal(listed, true))
+    await act(async () => { await new Promise<void>(resolve => { setTimeout(resolve, 0) }) })
+
+    // Ctrl+Q inside xterm helper textarea must never hijack terminal XON.
+    const termTextarea = document.querySelector('textarea.xterm-helper-textarea') as HTMLTextAreaElement
+    termTextarea.focus()
+    termTextarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'й', code: 'KeyQ', ctrlKey: true, bubbles: true, cancelable: true }))
+    assert.deepEqual(confirmed, [])
+    assert.equal(screen.queryByText('Quit anclav?'), null)
+
+    // Ctrl+KeyQ outside inputs/terminal (even on Cyrillic layout where key is 'й') exits immediately on 0 active machines.
+    termTextarea.blur()
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'й', code: 'KeyQ', ctrlKey: true, bubbles: true, cancelable: true }))
+    })
+    await waitFor(() => assert.deepEqual(confirmed, [false]))
+    assert.equal(screen.queryByText('Quit anclav?'), null)
   })
 })
 

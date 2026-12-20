@@ -64,7 +64,7 @@ impl<S: ProfileStore, V: SecretVault + ProxyVault, X: ExitReachability, P: Proxy
         if needed.is_empty() {
             return Ok(ExitReach::Checked(Vec::new()));
         }
-        let entry = match resolve_entry_config(&profile, default_entry, self.vault)? {
+        let entry = match resolve_entry_config(&profile, default_entry, self.vault, self.proxies)? {
             EntryConfig::Off => BootEntry::Direct,
             EntryConfig::Http(p) => BootEntry::Http(p),
             EntryConfig::Socks5(p) => BootEntry::Socks5(p),

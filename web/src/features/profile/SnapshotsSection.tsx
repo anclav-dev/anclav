@@ -7,6 +7,7 @@ import { CameraIcon, HistoryIcon, Trash2Icon } from 'lucide-react'
 
 import { api, type ProfileDetail, type SnapshotView } from '~/shared/api'
 import { t } from '~/shared/i18n'
+import { INLINE_PAGE_SIZE, clampPage, slicePage } from '~/shared/lib/pagination'
 import { beginWork } from '~/shared/machine-work'
 import { agoWords } from '~/shared/profile-words'
 import { refreshProfiles } from '~/shared/profiles-store'
@@ -17,6 +18,7 @@ import { ConfirmDialog } from '~/shared/ui/confirm-dialog'
 import { showError } from '~/shared/ui/error-toast'
 import { FailureNote } from '~/shared/ui/failure-note'
 import { Input } from '~/shared/ui/input'
+import { PaginatedBody, PaginationBar } from '~/shared/ui/pagination'
 import { SettingsNote, SettingsRow, SettingsSection } from '~/shared/ui/settings/settings-layout'
 import { SettingsRowsSkeleton } from '~/shared/ui/skeleton'
 import { Spinner } from '~/shared/ui/spinner'
@@ -176,6 +178,7 @@ function useSnapshotActions(
   running: boolean,
   transitioning: boolean,
   onChange: (p: ProfileDetail) => void,
+  onCreated: () => void,
 ) {
   const [loaded, setLoaded] = useState<SnapshotsSettled | null>(null)
   const [attempt, setAttempt] = useState(0)
@@ -222,6 +225,7 @@ function useSnapshotActions(
       if (aliveRef.current) {
         setLabel('')
         setLoaded(prev => (prev?.id === id && 'items' in prev ? { id, items: [created, ...prev.items] } : prev))
+        onCreated()
         showToast(t('Snapshot created'), 'success')
       }
       if (wasRunning) {
@@ -288,11 +292,21 @@ export function SnapshotsSection({ profile, onChange }: {
 }) {
   const [restoring, setRestoring] = useState<SnapshotView | null>(null)
   const [deleting, setDeleting] = useState<SnapshotView | null>(null)
+  const [prevProfileId, setPrevProfileId] = useState(profile.id)
+  const [page, setPage] = useState(1)
+  if (prevProfileId !== profile.id) {
+    setPrevProfileId(profile.id)
+    setPage(1)
+  }
   const running = profile.state === 'running'
   const transitioning = profile.state === 'starting' || profile.state === 'stopping'
   const { snapshots, loadError, retry, label, setLabel, busy, take, restore, remove } = useSnapshotActions(
-    profile, running, transitioning, onChange,
+    profile, running, transitioning, onChange, () => setPage(1),
   )
+  const sliced = snapshots ? slicePage(snapshots, page, INLINE_PAGE_SIZE) : null
+  if (snapshots && snapshots.length > 0 && sliced && page !== sliced.page) {
+    setPage(sliced.page)
+  }
 
   return (
     <SettingsSection title={t('Snapshots')} icon={<HistoryIcon aria-hidden />}>
@@ -311,7 +325,7 @@ export function SnapshotsSection({ profile, onChange }: {
             <Button size="xs" variant="outline" onClick={retry}>{t('Retry')}</Button>
           </div>
         </SettingsNote>
-      ) : snapshots === null ? (
+      ) : snapshots === null || sliced === null ? (
         <SettingsRowsSkeleton rows={SKELETON_ROWS} icon={false} description control="actions" label={t('Loading snapshots')} />
       ) : snapshots.length === 0 ? (
         <SettingsNote>
@@ -320,19 +334,19 @@ export function SnapshotsSection({ profile, onChange }: {
           </p>
         </SettingsNote>
       ) : (
-        snapshots.map(snap => (
-          <SnapshotRow
-            key={snap.id}
-            snap={snap}
-            running={running}
-            transitioning={transitioning}
-            mismatch={snap.encrypted !== profile.encrypted}
-            busy={busy !== null}
-            restoringThis={busy === snap.id}
-            onRestore={() => setRestoring(snap)}
-            onDelete={() => setDeleting(snap)}
-          />
-        ))
+        <>
+          <PaginatedBody divided active={sliced.totalPages > 1} isFullPage={sliced.items.length === INLINE_PAGE_SIZE}
+            page={sliced.page} resetKey={profile.id}>
+            {sliced.items.map(snap => (
+              <SnapshotRow key={snap.id} snap={snap} running={running} transitioning={transitioning}
+                mismatch={snap.encrypted !== profile.encrypted} busy={busy !== null} restoringThis={busy === snap.id}
+                onRestore={() => setRestoring(snap)} onDelete={() => setDeleting(snap)} />
+            ))}
+          </PaginatedBody>
+          <PaginationBar page={sliced.page} totalPages={sliced.totalPages} from={sliced.from} to={sliced.to}
+            total={snapshots.length} label={t('Snapshot pages')}
+            onPage={next => setPage(clampPage(next, sliced.totalPages))} />
+        </>
       )}
       <SnapshotDialogs
         restoring={restoring}

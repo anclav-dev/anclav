@@ -10,7 +10,7 @@ use anclav_host_build::{HostBuildError, TrustBaseline, TrustDecision, TrustDiges
 use anclav_store_fs::{HOST_BUILD_TRUST_FILE, Layout, PERMISSIONS_FILE};
 use anclav_vmm_protocol::host_build::{HostBuildLast, HostBuildResult, read_last_build};
 use serde::Serialize;
-use tauri::AppHandle;
+use crate::AppHandle;
 
 use crate::core::Core;
 use crate::error::{Code, CommandError, CommandResult};

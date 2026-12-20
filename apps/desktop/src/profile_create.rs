@@ -6,7 +6,7 @@ use anclav_domain::{
 };
 use rand::rng;
 use serde::Serialize;
-use tauri::AppHandle;
+use crate::AppHandle;
 
 use crate::Shared;
 use crate::core::Core;

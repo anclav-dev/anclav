@@ -4,7 +4,8 @@
 //! computer.
 
 use anclav_store_fs::TerminalSettings;
-use tauri::{AppHandle, Emitter};
+use tauri::Emitter;
+use crate::AppHandle;
 
 use crate::error::CommandResult;
 use crate::off_main;

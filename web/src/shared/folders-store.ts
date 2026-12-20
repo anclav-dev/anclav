@@ -3,6 +3,7 @@
 import { useCallback, useSyncExternalStore } from 'react'
 
 import { api, errorMessage, type FolderColor, type ProfileFolder } from './api'
+import { onWinEngineBecameRunnable } from './win-engine-store'
 
 export type FoldersState =
   | { status: 'loading' }
@@ -46,6 +47,7 @@ export const FOLDER_SWATCH_CLASS: Record<FolderColor, string> = {
 let state: FoldersState = { status: 'loading' }
 const subscribers = new Set<() => void>()
 let following = false
+let loadSeq = 0
 
 function set(next: FoldersState) {
   state = next
@@ -53,16 +55,24 @@ function set(next: FoldersState) {
 }
 
 function load() {
+  const seq = ++loadSeq
   api.listFolders().then(
-    folders => set({ status: 'ready', folders }),
-    (error: unknown) => set({ status: 'error', message: errorMessage(error) }),
+    folders => { if (seq === loadSeq) set({ status: 'ready', folders }) },
+    (error: unknown) => { if (seq === loadSeq) set({ status: 'error', message: errorMessage(error) }) },
   )
 }
 
 function follow() {
   if (following) return
   following = true
-  api.onFolders(folders => set({ status: 'ready', folders }))
+  api.onFolders(folders => {
+    loadSeq += 1
+    set({ status: 'ready', folders })
+  })
+  onWinEngineBecameRunnable(() => {
+    if (state.status === 'error') set({ status: 'loading' })
+    load()
+  })
   load()
 }
 

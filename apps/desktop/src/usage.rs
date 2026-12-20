@@ -12,7 +12,8 @@ use std::time::{Duration, Instant, SystemTime};
 use anclav_domain::ProfileId;
 use anclav_runtime_krun::{ProcessUsage, process_usage};
 use serde::Serialize;
-use tauri::{AppHandle, Manager};
+use tauri::Manager;
+use crate::AppHandle;
 
 #[path = "usage_history.rs"]
 mod history;
@@ -361,7 +362,7 @@ fn now_ms() -> u64 {
 #[tauri::command]
 pub async fn usage_history(
     app: AppHandle,
-    window: tauri::WebviewWindow,
+    window: crate::WebviewWindow,
     id: Option<String>,
 ) -> CommandResult<Vec<UsageSample>> {
     // A process window reads its own machine's history only (never the fleet sum or another profile).

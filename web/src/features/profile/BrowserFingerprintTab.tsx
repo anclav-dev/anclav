@@ -16,6 +16,7 @@ import type {
 import { findingWords, fontGroupName, fontStatusWords } from '~/shared/browser-words'
 import { t } from '~/shared/i18n'
 import { cn } from '~/shared/lib/cn'
+import { desktopPlatform } from '~/shared/lib/platform'
 import { Button } from '~/shared/ui/button'
 import { Collapsible, CollapsiblePanel } from '~/shared/ui/collapsible'
 import { Dot } from '~/shared/ui/dot'
@@ -104,7 +105,7 @@ function DeviceCard({ rows, takeFonts }: { rows: BrowserRowsCtx; takeFonts?: (sy
             <span>{fontStatusWords(fonts)}</span>
           </span>}
           control={<Button size="sm" variant="outline" onClick={() => takeFonts(fonts.os)}>
-            {fonts.os === 'macos' ? t('Take from this computer') : t('Choose a folder…')}
+            {fonts.os === 'macos' && desktopPlatform() === 'mac' ? t('Take from this computer') : t('Choose a folder…')}
           </Button>} />
       ) : null}
       <SettingsRow title={t('Screen')} icon={<MonitorIcon />} status={browserRowStatus(rows, 'screen')}
@@ -229,11 +230,39 @@ function FingerprintCard({ rows }: { rows: BrowserRowsCtx }) {
   )
 }
 
+export type GeolocationParseResult =
+  | { ok: true; value: Setting<{ lat: number; lon: number }> }
+  | { ok: false }
+
+/** Parses manual `lat, lon` input; empty text resets to `'auto'`, malformed or out-of-range coordinates fail cleanly. */
+function parseGeolocationInput(raw: string): GeolocationParseResult {
+  const trimmed = raw.trim()
+  if (trimmed === '') return { ok: true, value: 'auto' }
+  const parts = trimmed.split(',').map(part => part.trim())
+  if (parts.length !== 2 || parts[0] === '' || parts[1] === '') return { ok: false }
+  const lat = Number(parts[0])
+  const lon = Number(parts[1])
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
+    return { ok: false }
+  }
+  return { ok: true, value: { custom: { lat, lon } } }
+}
+
 function AdvancedFingerprintRows({ rows }: { rows: BrowserRowsCtx }) {
   const { settings: s, resolved: r, choices: c } = rows.view
   const os = custom(s.os)
   const groups = custom(s.fonts)
   const point = custom(s.geolocation)
+  const geoValue = point ? `${point.lat}, ${point.lon}` : ''
+  const [geoError, setGeoError] = useState<string | null>(null)
+  const [prevGeoValue, setPrevGeoValue] = useState(geoValue)
+  if (prevGeoValue !== geoValue) {
+    setPrevGeoValue(geoValue)
+    setGeoError(null)
+  }
+  const geoStatus = geoError
+    ? <span role="alert" className="text-destructive-foreground"><VisibleText text={geoError} /></span>
+    : browserRowStatus(rows, 'geolocation', 'geolocation')
   const noiseRow = (title: string, icon: ReactNode, setting: 'canvas' | 'audio' | 'text', on: boolean) => (
     <SettingsRow title={title} icon={icon} status={browserRowStatus(rows, setting, setting)} description={NOISE_DESC[setting]}
       control={<Switch aria-label={title} checked={on} onCheckedChange={v => rows.save({ setting, value: v })} />} />
@@ -286,17 +315,22 @@ function AdvancedFingerprintRows({ rows }: { rows: BrowserRowsCtx }) {
             ? [{ value: AUTO, label: autoLabel(t('none')) }, { value: 'speech_dispatcher', label: 'speech-dispatcher' }]
             : [{ value: AUTO, label: autoLabel(t('the system’s, {n}', { n: r.voices })) }]}
           onChange={v => rows.save({ setting: 'voices', value: v === AUTO ? 'auto' : { custom: 'speech_dispatcher' } })} />} />
-      <SettingsRow title={t('Latitude, longitude')} icon={<LocateIcon />} status={browserRowStatus(rows, 'geolocation', 'geolocation')}
+      <SettingsRow title={t('Latitude, longitude')} icon={<LocateIcon />} status={geoStatus}
         description={t('Enter lat, lon to override automatic exit coordinates.')}
         control={
           <SavedField label={t('Latitude, longitude')} className="w-56"
             placeholder={r.geoLat !== null && r.geoLon !== null
               ? autoLabel(`${r.geoLat.toFixed(2)}, ${r.geoLon.toFixed(2)}`)
               : s.auto_geo ? t('Auto · by exit') : t('Auto · refused')}
-            value={point ? `${point.lat}, ${point.lon}` : ''}
+            value={geoValue}
             onSave={text => {
-              const [lat, lon] = text.split(',').map(x => Number(x.trim()))
-              rows.save({ setting: 'geolocation', value: text ? { custom: { lat, lon } } : 'auto' })
+              const parsed = parseGeolocationInput(text)
+              if (!parsed.ok) {
+                setGeoError(t('A position is a latitude within ±90 and a longitude within ±180, such as 52.52, 13.40.'))
+                return
+              }
+              setGeoError(null)
+              rows.save({ setting: 'geolocation', value: parsed.value })
             }} />
         } />
       {noiseRow(t('Canvas'), <ImageIcon />, 'canvas', s.noise.canvas)}

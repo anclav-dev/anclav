@@ -8,11 +8,14 @@ use std::sync::{Mutex, PoisonError};
 
 use anclav_store_fs::WindowSize;
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{Emitter, Manager, WebviewUrl};
+use crate::{AppHandle, WebviewWindow, WebviewWindowBuilder};
 
 use crate::Shared;
+use crate::bridge::Bridges;
 use crate::error::{Code, CommandError, CommandResult};
 use crate::off_main;
+use crate::terminal_screen::Screens;
 
 /// A terminal window's label is this and its profile's id.
 const PREFIX: &str = "terminal-";
@@ -119,13 +122,38 @@ pub async fn terminal_window_show(app: AppHandle, id: String) -> CommandResult<(
     .await
 }
 
-/// Closes the profile's terminal window: its shell comes back to the page.
+/// Closes the profile's terminal window: its shell comes back to the page,
+/// or ends when `end` is true (closing a detached terminal tab).
 #[tauri::command]
-pub async fn terminal_window_close(app: AppHandle, id: String) -> CommandResult<()> {
-    if let Some(window) = app.get_webview_window(&label(&id)) {
-        window.close().map_err(CommandError::failed)?;
+pub async fn terminal_window_close(
+    app: AppHandle,
+    id: String,
+    end: Option<bool>,
+) -> CommandResult<()> {
+    let close_res = app
+        .get_webview_window(&label(&id))
+        .map(|window| window.close());
+    if end == Some(true) {
+        off_main::run(app, move |_, shared| {
+            let _one = shared.screens.opening();
+            let _ = end_screen(&shared.screens, &shared.terminals, &id);
+            Ok(())
+        })
+        .await?;
+    }
+    if let Some(res) = close_res {
+        res.map_err(CommandError::failed)?;
     }
     Ok(())
+}
+
+/// Ends a profile's first shell (`(id, 1)`) and removes its screen entry,
+/// returning the closed terminal key if one was active.
+fn end_screen(screens: &Screens, terminals: &Bridges, id: &str) -> Option<u64> {
+    let screen = crate::terminal::screen_of(id, Some(1));
+    let key = screens.take(&screen)?;
+    terminals.close(key);
+    Some(key)
 }
 
 fn build(app: &AppHandle, shared: &Shared, id: &str, name: &str) -> tauri::Result<WebviewWindow> {
@@ -162,31 +190,31 @@ fn build(app: &AppHandle, shared: &Shared, id: &str, name: &str) -> tauri::Resul
 /// The page names the window («<profile> — terminal», in the person's language);
 /// the profile's name until it does.
 pub fn named<'a>(
-    builder: WebviewWindowBuilder<'a, tauri::Wry, AppHandle>,
+    builder: WebviewWindowBuilder<'a, AppHandle>,
     name: &str,
-) -> WebviewWindowBuilder<'a, tauri::Wry, AppHandle> {
+) -> WebviewWindowBuilder<'a, AppHandle> {
     crate::browser_window::named(builder, name)
 }
 
 /// macOS: the title bar in the window's own colour.
 #[cfg(target_os = "macos")]
 fn frame(
-    builder: WebviewWindowBuilder<'_, tauri::Wry, AppHandle>,
-) -> WebviewWindowBuilder<'_, tauri::Wry, AppHandle> {
+    builder: WebviewWindowBuilder<'_, AppHandle>,
+) -> WebviewWindowBuilder<'_, AppHandle> {
     builder.title_bar_style(tauri::TitleBarStyle::Transparent)
 }
 
 #[cfg(not(target_os = "macos"))]
 fn frame(
-    builder: WebviewWindowBuilder<'_, tauri::Wry, AppHandle>,
-) -> WebviewWindowBuilder<'_, tauri::Wry, AppHandle> {
+    builder: WebviewWindowBuilder<'_, AppHandle>,
+) -> WebviewWindowBuilder<'_, AppHandle> {
     builder
 }
 
 /// A terminal window's events: its size is kept; closing it leaves its shell
 /// running and tells the main window, which shows it again. True when the
 /// window was a terminal window.
-pub fn on_window_event(window: &tauri::Window, event: &tauri::WindowEvent) -> bool {
+pub fn on_window_event(window: &crate::Window, event: &tauri::WindowEvent) -> bool {
     let Some(id) = profile_of(window.label()) else {
         return false;
     };
@@ -263,5 +291,49 @@ mod tests {
         assert_eq!(may_reach(&label("work"), "work").ok(), Some(false));
         assert!(may_reach(&label("work"), "home").is_err());
         assert!(may_reach("browser-work", "work").is_err());
+    }
+
+    #[test]
+    fn end_screen_closes_only_the_profiles_first_shell_and_clears_its_screen() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        use crate::terminal_screen::Attach;
+
+        let screens = Screens::default();
+        let terminals = Bridges::new(Code::TerminalEnded);
+        let ended_first = Arc::new(AtomicUsize::new(0));
+        let ended_second = Arc::new(AtomicUsize::new(0));
+
+        let k1 = terminals.track("work", {
+            let ended_first = Arc::clone(&ended_first);
+            Box::new(move || {
+                ended_first.fetch_add(1, Ordering::SeqCst);
+            })
+        });
+        let k2 = terminals.track("work", {
+            let ended_second = Arc::clone(&ended_second);
+            Box::new(move || {
+                ended_second.fetch_add(1, Ordering::SeqCst);
+            })
+        });
+
+        screens.add("work", k1, &label("work"), Box::new(|_| true));
+        screens.add("work#2", k2, crate::window::MAIN, Box::new(|_| true));
+
+        assert_eq!(end_screen(&screens, &terminals, "work"), Some(k1));
+        assert_eq!(ended_first.load(Ordering::SeqCst), 1, "detached slot 1 PTY closed");
+        assert_eq!(ended_second.load(Ordering::SeqCst), 0, "slot 2 PTY untouched");
+        assert_eq!(
+            screens.attach("work", crate::window::MAIN, true, Box::new(|_| true)),
+            Attach::Missing,
+            "slot 1 screen cleared"
+        );
+        assert_eq!(
+            screens.attach("work#2", crate::window::MAIN, true, Box::new(|_| true)),
+            Attach::Shown(k2),
+            "slot 2 screen stays intact"
+        );
+        assert_eq!(end_screen(&screens, &terminals, "work"), None);
     }
 }

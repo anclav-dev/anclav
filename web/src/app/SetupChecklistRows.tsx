@@ -8,6 +8,7 @@ import type { ReactNode } from 'react'
 import { BUILD_COMMAND, DIRECT_LINE, downloadLine, type ImageDownloadState } from '~/features/image'
 import { errorMessage, type ImageDownload, type LocalImage } from '~/shared/api'
 import { t } from '~/shared/i18n'
+import { desktopPlatform } from '~/shared/lib/platform'
 
 import { CommandBlock } from '~/shared/ui/code'
 import { Dot } from '~/shared/ui/dot'
@@ -198,15 +199,22 @@ function ImageBody({ state, ready, ended, localImage }: { state: ImageDownloadSt
       </div>
     )
   }
+  const isWin = desktopPlatform() === 'windows'
   const notYet = state.offer?.state === 'otherVersion'
-    ? t('The published VM runtime is for another version of anclav. Update the app, import a folder, or build it locally.')
-    : t('No VM runtime is published yet. Import an existing runtime folder or build it locally.')
+    ? (isWin
+        ? t('The published VM runtime is for another version of anclav: update the app.')
+        : t('The published VM runtime is for another version of anclav. Update the app, import a folder, or build it locally.'))
+    : (isWin
+        ? t('No VM runtime is published yet. Import an existing runtime folder.')
+        : t('No VM runtime is published yet. Import an existing runtime folder or build it locally.'))
   return (
     <div className="mt-1.5 flex flex-col gap-2">
       <p role="status" className="text-xs text-muted-foreground">{notYet}</p>
-      <Fold title={t('Build locally')}>
-        <CommandBlock command={BUILD_COMMAND} />
-      </Fold>
+      {isWin ? null : (
+        <Fold title={t('Build locally')}>
+          <CommandBlock command={BUILD_COMMAND} />
+        </Fold>
+      )}
     </div>
   )
 }

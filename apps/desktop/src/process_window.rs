@@ -7,10 +7,8 @@
 use std::sync::{Mutex, PoisonError};
 
 use anclav_store_fs::WindowFrame;
-use tauri::{
-    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, WebviewUrl, WebviewWindow,
-    WebviewWindowBuilder,
-};
+use tauri::{Emitter, LogicalPosition, LogicalSize, Manager, WebviewUrl};
+use crate::{AppHandle, WebviewWindow, WebviewWindowBuilder};
 
 use crate::Shared;
 use crate::error::{Code, CommandError, CommandResult};
@@ -171,8 +169,8 @@ fn on_a_screen(app: &AppHandle, f: WindowFrame) -> bool {
 /// controls), with the system's buttons over its left end — one header.
 #[cfg(target_os = "macos")]
 fn frame(
-    builder: WebviewWindowBuilder<'_, tauri::Wry, AppHandle>,
-) -> WebviewWindowBuilder<'_, tauri::Wry, AppHandle> {
+    builder: WebviewWindowBuilder<'_, AppHandle>,
+) -> WebviewWindowBuilder<'_, AppHandle> {
     builder
         .title_bar_style(tauri::TitleBarStyle::Overlay)
         .hidden_title(true)
@@ -181,15 +179,15 @@ fn frame(
 
 #[cfg(not(target_os = "macos"))]
 fn frame(
-    builder: WebviewWindowBuilder<'_, tauri::Wry, AppHandle>,
-) -> WebviewWindowBuilder<'_, tauri::Wry, AppHandle> {
+    builder: WebviewWindowBuilder<'_, AppHandle>,
+) -> WebviewWindowBuilder<'_, AppHandle> {
     builder
 }
 
 /// A process window's events: its size and place are kept; when it goes,
 /// its watches end and the size and place are saved. True when the window
 /// was a process window.
-pub fn on_window_event(window: &tauri::Window, event: &tauri::WindowEvent) -> bool {
+pub fn on_window_event(window: &crate::Window, event: &tauri::WindowEvent) -> bool {
     if profile_of(window.label()).is_none() {
         return false;
     }
@@ -219,7 +217,7 @@ pub fn on_window_event(window: &tauri::Window, event: &tauri::WindowEvent) -> bo
 }
 
 /// The window's size and place now, in points.
-fn frame_of(window: &tauri::Window) -> Option<WindowFrame> {
+fn frame_of(window: &crate::Window) -> Option<WindowFrame> {
     let scale = window.scale_factor().ok()?;
     let size: LogicalSize<f64> = window.inner_size().ok()?.to_logical(scale);
     let at: LogicalPosition<f64> = window.outer_position().ok()?.to_logical(scale);

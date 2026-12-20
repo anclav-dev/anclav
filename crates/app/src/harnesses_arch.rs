@@ -2,7 +2,7 @@
 
 use anclav_domain::{Profile, ProfileId};
 
-use crate::ports::{ImageCatalog, ProfileStore};
+use crate::ports::{BaseImage, ImageCatalog, ProfileStore};
 
 /// CPU architecture of this host (`"x86_64"` or `"aarch64"`).
 pub(super) const fn host_arch() -> &'static str {
@@ -20,7 +20,7 @@ pub(super) const fn host_arch() -> &'static str {
 /// - For `DirectHost` profiles (which have no guest image), returns [`host_arch`]
 ///   as wire default; host cache is bypassed and `anclav-remote` on the VPS resolves
 ///   catalog artifacts for its own compiled CPU architecture.
-pub(super) fn target_arch<S: ProfileStore, I: ImageCatalog>(
+pub(crate) fn target_arch<S: ProfileStore, I: ImageCatalog>(
     store: &S,
     images: &I,
     id: &ProfileId,
@@ -30,12 +30,17 @@ pub(super) fn target_arch<S: ProfileStore, I: ImageCatalog>(
         && let Ok(state) = store.state(id)
         && let Some(image_id) = state.image.as_deref()
         && let Ok(image) = images.get(image_id)
-        && let Some(detected) =
-            detect_arch_hint(&image.kernel_release).or_else(|| detect_arch_hint(&image.id))
     {
-        return detected;
+        return target_arch_for_image(&image);
     }
     host_arch()
+}
+
+/// Resolves the target Linux CPU architecture from a loaded [`BaseImage`].
+pub(crate) fn target_arch_for_image(image: &BaseImage) -> &'static str {
+    detect_arch_hint(&image.kernel_release)
+        .or_else(|| detect_arch_hint(&image.id))
+        .unwrap_or_else(host_arch)
 }
 
 pub(super) fn detect_arch_hint(text: &str) -> Option<&'static str> {
@@ -61,7 +66,7 @@ mod tests {
     use super::*;
     use crate::fakes::{FakeDisks, FakeHost, FakeRuntime, FakeStore, FakeVault, fake_image};
     use crate::harnesses::HarnessService;
-    use crate::ports::{BaseImage, CachedArtifact, HarnessCache, HarnessCacheCleared, PortResult};
+    use crate::ports::{CachedArtifact, HarnessCache, HarnessCacheCleared, PortResult};
     use crate::profiles::ProfileService;
     use rand::SeedableRng;
     use rand::rngs::StdRng;

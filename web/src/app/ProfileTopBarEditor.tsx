@@ -4,11 +4,31 @@ import { useEffect, useRef, useState } from 'react'
 import { UnplugIcon } from 'lucide-react'
 
 import { ConnectEditorDialog } from '~/features/profile'
-import { api, type ProfileDetail } from '~/shared/api'
+import { api, type ProfileDetail, type ProfileSummary } from '~/shared/api'
 import { t } from '~/shared/i18n'
+import { useProfileSummary } from '~/shared/profiles-store'
 import { Button } from '~/shared/ui/button'
 import { showError } from '~/shared/ui/error-toast'
 import { Hint } from '~/shared/ui/hint'
+
+function mergeSummary(detail: ProfileDetail, summary: ProfileSummary | undefined): ProfileDetail {
+  if (!summary) return detail
+  return {
+    ...detail,
+    name: summary.name,
+    state: summary.state,
+    exit: summary.exit,
+    projects: summary.projects,
+    browserCap: summary.browserCap,
+    components: summary.components ?? detail.components,
+    location: summary.location ?? detail.location,
+    runtimeMode: summary.runtimeMode ?? detail.runtimeMode,
+    serverName: summary.serverName ?? detail.serverName,
+    agentsEnabled: summary.agentsEnabled ?? detail.agentsEnabled,
+    personaEnabled: summary.personaEnabled ?? detail.personaEnabled,
+    vaultEnabled: summary.vaultEnabled ?? detail.vaultEnabled,
+  }
+}
 
 /** Lazy `ProfileDetail` loader fetched only when opening `ConnectEditorDialog`. */
 export function ConnectDialogHost({ profileId, open, onClose, onOpenProviders }: {
@@ -17,6 +37,7 @@ export function ConnectDialogHost({ profileId, open, onClose, onOpenProviders }:
   onClose: () => void
   onOpenProviders?: () => void
 }) {
+  const summary = useProfileSummary(profileId)
   const [loaded, setLoaded] = useState<{ id: string; detail: ProfileDetail } | null>(null)
   const onCloseRef = useRef(onClose)
   useEffect(() => { onCloseRef.current = onClose }, [onClose])
@@ -38,7 +59,7 @@ export function ConnectDialogHost({ profileId, open, onClose, onOpenProviders }:
   if (loaded?.id !== profileId) return null
   return (
     <ConnectEditorDialog
-      profile={loaded.detail}
+      profile={mergeSummary(loaded.detail, summary)}
       open={open}
       onClose={onClose}
       onProfileChange={next => setLoaded({ id: next.id, detail: next })}

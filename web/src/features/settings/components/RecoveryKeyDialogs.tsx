@@ -171,7 +171,7 @@ export function RestoreRecoveryKeyDialog({ open, masterKeyBackend, onClose, onRe
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [wasOpen, setWasOpen] = useState(open)
-  const useLocalWording = desktopPlatform() === 'linux' || masterKeyBackend === 'keyfile'
+  const useLocalWording = desktopPlatform() !== 'mac' || masterKeyBackend === 'keyfile' || masterKeyBackend === 'dpapi'
 
   if (open !== wasOpen) {
     setWasOpen(open)

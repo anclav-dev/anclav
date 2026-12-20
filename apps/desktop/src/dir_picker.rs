@@ -8,7 +8,7 @@ use std::path::{Component, Path, PathBuf};
 use anclav_domain::FolderGuard;
 use anclav_store_fs::Layout;
 use serde::Serialize;
-use tauri::AppHandle;
+use crate::AppHandle;
 
 use crate::error::{Code, CommandError, CommandResult};
 use crate::off_main;
@@ -29,6 +29,17 @@ const QUICK_ROOT_NAMES: &[&str] = &["Code", "Projects", "Developer", "Documents"
 /// component) that must never be synced into a guest machine.
 const SENSITIVE_SYSTEM_ROOTS: &[&str] = &[
     "system", "library", "private", "etc", "var", "usr", "bin", "sbin", "dev", "proc", "sys", "boot", "root",
+];
+/// Windows `DrvFs` top-level system roots under `/mnt/<drive>/` that must never
+/// be synced into a guest machine.
+const SENSITIVE_DRVFS_ROOTS: &[&str] = &[
+    "windows",
+    "program files",
+    "program files (x86)",
+    "programdata",
+    "system volume information",
+    "$recycle.bin",
+    "recovery",
 ];
 
 /// A quick-jump root shown as a compact pill above the directory list.
@@ -62,6 +73,13 @@ pub struct HostDirListing {
     pub truncated: bool,
 }
 
+fn host_picker_home() -> CommandResult<PathBuf> {
+    match crate::core::win_home_dir() {
+        Some(home) => Ok(home),
+        None => Ok(Layout::user_home()?),
+    }
+}
+
 /// Lists subdirectories of `path` (or the best starting folder under `~` when
 /// omitted) without ever listing regular files or reading file contents.
 #[tauri::command]
@@ -72,7 +90,7 @@ pub async fn list_host_dirs(
 ) -> CommandResult<HostDirListing> {
     let hidden = show_hidden.unwrap_or(false);
     off_main::run(app, move |_, _| {
-        let home = Layout::user_home()?;
+        let home = host_picker_home()?;
         list_dirs_at(path.as_deref(), hidden, &home)
     })
     .await
@@ -84,32 +102,83 @@ pub async fn list_host_dirs(
 #[tauri::command]
 pub async fn choose_host_dir(app: AppHandle, id: String, path: String) -> CommandResult<FolderChoice> {
     off_main::run(app, move |_, shared| {
-        let home = Layout::user_home()?;
+        let home = host_picker_home()?;
         let real = validate_chosen_dir(&path, &shared.core.layout, &home)?;
         projects::remember_project_folder(shared, &id, real)
     })
     .await
 }
 
-/// Refuses system roots (case-insensitively on the first path component) that
-/// should never be mounted or synced into a guest VM.
+fn is_sensitive_drvfs_dir(canonical: &Path) -> bool {
+    let mut comps = canonical.components();
+    if !matches!(comps.next(), Some(Component::RootDir)) {
+        return false;
+    }
+    let Some(Component::Normal(mnt)) = comps.next() else {
+        return false;
+    };
+    if !mnt.to_str().is_some_and(|s| s.eq_ignore_ascii_case("mnt")) {
+        return false;
+    }
+    let Some(Component::Normal(drive)) = comps.next() else {
+        return true;
+    };
+    let Some(drive) = drive.to_str() else {
+        return false;
+    };
+    if drive.len() != 1 || !drive.bytes().all(|b| b.is_ascii_alphabetic()) {
+        return false;
+    }
+    let Some(Component::Normal(top)) = comps.next() else {
+        return true;
+    };
+    top.to_str().is_some_and(|name| {
+        SENSITIVE_DRVFS_ROOTS
+            .iter()
+            .any(|root| name.eq_ignore_ascii_case(root))
+    })
+}
+
+fn path_starts_with_ci(path: &Path, prefix: &Path) -> bool {
+    let mut p_it = path.components();
+    for pre in prefix.components() {
+        let Some(p) = p_it.next() else {
+            return false;
+        };
+        if !p
+            .as_os_str()
+            .to_string_lossy()
+            .eq_ignore_ascii_case(&pre.as_os_str().to_string_lossy())
+        {
+            return false;
+        }
+    }
+    true
+}
+
+/// Refuses system roots (case-insensitively on the first path component),
+/// Windows `DrvFs` system roots under `/mnt/<drive>/`, and `<win_home>/AppData`.
 pub(crate) fn check_sensitive_system_dir(canonical: &Path) -> CommandResult<()> {
     let first = canonical.components().find_map(|c| match c {
         Component::Normal(part) => part.to_str(),
         _ => None,
     });
+    let in_win_appdata = crate::core::win_home_dir()
+        .is_some_and(|win_home| path_starts_with_ci(canonical, &canonical_or(&win_home).join("AppData")));
     if first.is_some_and(|name| {
         SENSITIVE_SYSTEM_ROOTS
             .iter()
             .any(|root| name.eq_ignore_ascii_case(root))
-    }) {
+    }) || is_sensitive_drvfs_dir(canonical)
+        || in_win_appdata
+    {
         return Err(CommandError::new(Code::ProjectKeys).with("folder", canonical.display()));
     }
     Ok(())
 }
 
-/// Refuses sensitive system roots, case-insensitive `~/Library`, hidden home
-/// folders (`~/.ssh`, `~/.SSH`, …), the home/root itself, and `ANCLAV_HOME`.
+/// Refuses sensitive system roots, case-insensitive `~/Library` and `~/AppData`,
+/// hidden home folders (`~/.ssh`, `~/.SSH`, …), the home/root itself, and `ANCLAV_HOME`.
 pub(crate) fn check_allowed_dir(canonical: &Path, guard: &FolderGuard) -> CommandResult<()> {
     check_sensitive_system_dir(canonical)?;
     guard.check(canonical)?;
@@ -118,7 +187,9 @@ pub(crate) fn check_allowed_dir(canonical: &Path, guard: &FolderGuard) -> Comman
         .ok()
         .and_then(|rel| rel.components().next())
         .and_then(|c| c.as_os_str().to_str());
-    if home_first.is_some_and(|name| name.eq_ignore_ascii_case("library")) {
+    if home_first.is_some_and(|name| {
+        name.eq_ignore_ascii_case("library") || name.eq_ignore_ascii_case("appdata")
+    }) {
         return Err(CommandError::new(Code::ProjectKeys).with("folder", canonical.display()));
     }
     Ok(())
@@ -273,6 +344,16 @@ fn validate_chosen_dir(raw: &str, layout: &Layout, home: &Path) -> CommandResult
     }
     let guard = layout.folder_guard().map_err(CommandError::failed)?;
     check_allowed_dir(&canonical, &guard)?;
+    let canonical_home = canonical_or(home);
+    if canonical_home != guard.home {
+        let host_guard = FolderGuard {
+            home: canonical_home,
+            data_dir: guard.data_dir.clone(),
+            personal: Vec::new(),
+            extra_forbidden: guard.extra_forbidden.clone(),
+        };
+        check_allowed_dir(&canonical, &host_guard)?;
+    }
     let real = layout.project_folder(&canonical)?;
     Ok(real)
 }

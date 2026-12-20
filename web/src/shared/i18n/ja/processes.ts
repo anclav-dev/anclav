@@ -41,6 +41,7 @@ export const jaProcesses: Record<string, string> = {
   'Open {name}': '{name} を開く',
   // Settings → General.
   'Show the icon in the menu bar': 'メニューバーにアイコンを表示',
+  'Show the icon in the system tray': 'システムトレイにアイコンを表示',
   'A click on it shows the running machines with their load, and starts or stops them.':
     'クリックすると稼働中マシンの負荷を表示し、起動・停止を操作できます。',
   // The charts' scale.

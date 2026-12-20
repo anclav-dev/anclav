@@ -98,14 +98,28 @@ pub(crate) fn named_paths(key: &str, value: &str) -> Vec<String> {
         .collect()
 }
 
-/// `path` as git reads it from `base`: `~/` is the home folder, `.` and `..` resolved
-/// (`None`: another user's home).
+/// The host user's home directory: `$HOME` when set and non-empty, or the OS
+/// user database via [`std::env::home_dir`] when `HOME` is unset (e.g. after
+/// `env_clear()`). An explicitly empty `HOME=""` returns `None`.
+pub(crate) fn user_home() -> Option<PathBuf> {
+    match std::env::var_os("HOME") {
+        Some(v) if v.is_empty() => None,
+        Some(v) => Some(PathBuf::from(v)),
+        None => std::env::home_dir().filter(|p| p.is_absolute()),
+    }
+}
+
+/// `path` as git reads it from `base`: `~` and `~/` are the home folder, `.` and `..`
+/// resolved (`None`: another user's home, or no home resolved).
 pub(crate) fn expand(base: &Path, path: &str) -> Option<PathBuf> {
-    let home = std::env::var_os("HOME").map(PathBuf::from);
-    let full = match (path.strip_prefix("~/"), home) {
-        (Some(rest), Some(home)) => home.join(rest),
-        _ if path.starts_with('~') => return None,
-        _ => base.join(path),
+    let full = if path == "~" {
+        user_home()?
+    } else if let Some(rest) = path.strip_prefix("~/") {
+        user_home()?.join(rest)
+    } else if path.starts_with('~') {
+        return None;
+    } else {
+        base.join(path)
     };
     let mut clean = PathBuf::new();
     for c in full.components() {

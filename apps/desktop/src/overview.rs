@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use anclav_app::{ActivityLog, AppError, RuntimeStatus};
 use anclav_domain::{Activity, DayNumber, Harness, Profile, Refuser};
 use serde::Serialize;
-use tauri::AppHandle;
+use crate::AppHandle;
 
 use crate::Shared;
 use crate::error::CommandResult;

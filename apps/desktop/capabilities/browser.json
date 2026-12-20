@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "browser",
-  "description": "A profile's browser window: its own browser, its screen, scoped read/copy access to its own profile's Vault and TOTP codes, the clipboard the person asks for with ⌘V and ⌘C (each command acts on the window's own profile only), the interface language, and its profile's state.",
+  "description": "A profile's browser window: its own browser, its screen, scoped read/copy access to its own profile's Vault and TOTP codes (and unlocking the secret store), the clipboard the person asks for with ⌘V and ⌘C (each command acts on the window's own profile only), the interface language, and its profile's state.",
   "windows": ["browser-*"],
   "permissions": [
     "allow-browser-open",
@@ -22,6 +22,7 @@
     "allow-vault-totp-code",
     "allow-copy-vault-field",
     "allow-paste-vault-field-to-browser",
+    "allow-unlock-secret-store",
     "allow-clipboard-write",
     "allow-ui-settings",
     "core:event:allow-listen",

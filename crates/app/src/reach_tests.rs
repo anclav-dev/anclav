@@ -169,6 +169,7 @@ fn reach_with_entry_resolves_default_custom_and_never_bypasses_ssh_entry() {
     set_profile_entry(
         &store,
         &vault,
+        &crate::NoProxies,
         &p.id,
         ProfileEntryChoice::Custom(EntryConfig::Tor { port: 9150 }),
     )

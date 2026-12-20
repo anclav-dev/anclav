@@ -13,9 +13,8 @@ use anclav_domain::BrowserPage;
 use anclav_store_fs::WindowSize;
 use serde::Serialize;
 use tauri::webview::PageLoadEvent;
-use tauri::{
-    AppHandle, Emitter, Manager, UserAttentionType, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
-};
+use tauri::{Emitter, Manager, UserAttentionType, WebviewUrl};
+use crate::{AppHandle, WebviewWindow, WebviewWindowBuilder};
 
 #[path = "browser_window_state.rs"]
 mod state;
@@ -259,9 +258,9 @@ fn build(
 /// The page names the window: the profile's name and «Browser», in the
 /// person's language.
 pub fn named<'a>(
-    builder: WebviewWindowBuilder<'a, tauri::Wry, AppHandle>,
+    builder: WebviewWindowBuilder<'a, AppHandle>,
     name: &str,
-) -> WebviewWindowBuilder<'a, tauri::Wry, AppHandle> {
+) -> WebviewWindowBuilder<'a, AppHandle> {
     builder.title(name).on_document_title_changed(|window, title| {
         let _ = window.set_title(&title);
     })
@@ -270,7 +269,7 @@ pub fn named<'a>(
 /// A browser window's events: the size the person gives it is kept; the person
 /// closing it docks a running browser back into the `main` window
 /// (`close::window_gone`).
-pub fn on_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
+pub fn on_window_event(window: &crate::Window, event: &tauri::WindowEvent) {
     let Some(id) = profile_of(window.label()) else {
         return;
     };

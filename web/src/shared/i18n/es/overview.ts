@@ -185,24 +185,24 @@ export const esOverview: Record<string, string> = {
     '¿Usas Antigravity en T3 Code? Instala Node.js una vez en la máquina (sudo apt-get update && sudo apt-get install -y nodejs) e inicia sesión en {host} → Providers. T3 Code guarda su propia sesión antigravity-acp dentro de la máquina y el enlace de inicio de sesión se abre en el navegador de este perfil.',
   'Install your agent CLIs and add API keys or sign in under anclav → AI Agents. Orca runs them inside this machine.':
     'Instala tus CLI de agente y añade claves API o inicia sesión en anclav → Agentes de IA. Orca los ejecuta dentro de esta máquina.',
-  'Click Open above, open Settings → SSH, click Add Target, enter {host} (user, key, and proxy come from ~/.ssh/config), click Test, then Save.':
-    'Haz clic arriba en Abrir, ve a Settings → SSH, pulsa Add Target, introduce {host} (usuario, clave y proxy vienen de ~/.ssh/config), pulsa Test y luego Save.',
+  'Click Open above, open Settings → SSH, click Add Target, enter {host} (user, key, and proxy come from {sshConfig}), click Test, then Save.':
+    'Haz clic arriba en Abrir, ve a Settings → SSH, pulsa Add Target, introduce {host} (usuario, clave y proxy vienen de {sshConfig}), pulsa Test y luego Save.',
   'Create or open a remote workspace on {host} and select folder {path}. Orca installs its remote daemon on first connect.':
     'Crea o abre un espacio de trabajo remoto en {host} y selecciona la carpeta {path}. Orca instala su demonio remoto en la primera conexión.',
   'Pick your agent in Orca. Claude Code, Codex, and OpenCode reuse /usr/local/bin and credentials from anclav. Antigravity (agy) uses Orca\'s own antigravity-acp session inside the machine and signs in once through this profile\'s browser.':
     'Elige tu agente en Orca. Claude Code, Codex y OpenCode reutilizan /usr/local/bin y las credenciales de anclav. Antigravity (agy) usa la sesión antigravity-acp de Orca dentro de la máquina e inicia sesión una vez con el navegador de este perfil.',
   'Install your agent CLIs and add API keys or sign in under anclav → AI Agents. API keys stay on this computer and never touch the machine disk.':
     'Instala tus CLI de agente y añade claves API o inicia sesión en anclav → Agentes de IA. Las claves API se quedan en este ordenador y nunca tocan el disco de la máquina.',
-  'Click Open above, open Settings → Machines (or Add machine in the sidebar), and pick {host} from ~/.ssh/config, or run the CLI command above.':
-    'Haz clic arriba en Abrir, ve a Settings → Machines (o Add machine en la barra lateral) y elige {host} desde ~/.ssh/config, o ejecuta el comando CLI de arriba.',
+  'Click Open above, open Settings → Machines (or Add machine in the sidebar), and pick {host} from {sshConfig}, or run the CLI command above.':
+    'Haz clic arriba en Abrir, ve a Settings → Machines (o Add machine en la barra lateral) y elige {host} desde {sshConfig}, o ejecuta el comando CLI de arriba.',
   'In herdr, choose SSH host {host} and open folder {path}. Agent sessions stay running in the background over SSH.':
     'En herdr, elige el host SSH {host} y abre la carpeta {path}. Las sesiones de agentes siguen activas en segundo plano por SSH.',
   'Run claude, codex, or opencode in the workspace. They use /usr/local/bin and your anclav credentials, and sign-in links open in this profile\'s browser.':
     'Ejecuta claude, codex u opencode en el espacio de trabajo. Usan /usr/local/bin y tus credenciales de anclav, y los enlaces de inicio de sesión se abren en el navegador de este perfil.',
   'Install OpenCode and add API keys or custom endpoints (or import them from this computer) under anclav → AI Agents.':
     'Instala OpenCode y añade claves API o endpoints personalizados (o impórtalos desde este equipo) en anclav → Agentes de IA.',
-  'Click Open above, press ⌘⇧P (or open Server Settings) → Add SSH Server, and select {host} from ~/.ssh/config.':
-    'Haz clic arriba en Abrir, pulsa ⌘⇧P (o abre Server Settings) → Add SSH Server y selecciona {host} desde ~/.ssh/config.',
+  'Click Open above, press {shortcut} (or open Server Settings) → Add SSH Server, and select {host} from {sshConfig}.':
+    'Haz clic arriba en Abrir, pulsa {shortcut} (o abre Server Settings) → Add SSH Server y selecciona {host} desde {sshConfig}.',
   'In OpenCode, choose SSH host {host} and open folder {path}.':
     'En OpenCode, elige el host SSH {host} y abre la carpeta {path}.',
   'OpenCode uses the models and config inside this machine while provider keys stay on this computer. Any sign-in link opens in this profile\'s browser.':
@@ -229,8 +229,8 @@ export const esOverview: Record<string, string> = {
     'Ejecuta cd {path} dentro del espacio de trabajo e inicia claude, codex u opencode desde /usr/local/bin.',
   'Credentials, forwarded ports, file drag-and-drop, and notifications work over SSH, and sign-in links open in this profile\'s browser.':
     'Las credenciales, los puertos reenviados, arrastrar y soltar archivos y las notificaciones funcionan por SSH, y los enlaces de inicio de sesión se abren en el navegador de este perfil.',
-  'Click Open above, open Settings → Remote Hosts, and add {host} from ~/.ssh/config.':
-    'Haz clic arriba en Abrir, abre Settings → Remote Hosts y añade {host} desde ~/.ssh/config.',
+  'Click Open above, open Settings → Remote Hosts, and add {host} from {sshConfig}.':
+    'Haz clic arriba en Abrir, abre Settings → Remote Hosts y añade {host} desde {sshConfig}.',
   'Create a remote task or workspace on {host} and open folder {path}.':
     'Crea una tarea o espacio de trabajo remoto en {host} y abre la carpeta {path}.',
   'Superset runs agents inside this machine using /usr/local/bin and your anclav credentials. Sign-in links open in this profile\'s browser.':
@@ -319,4 +319,20 @@ export const esOverview: Record<string, string> = {
   'Could not check whether {name} CLI is installed in this profile.':
     'No se pudo comprobar si el CLI de {name} está instalado en este perfil.',
   'Synced folders and the bridge to this computer': 'Carpetas sincronizadas y el puente a este ordenador',
+  'Port pages': 'Páginas de puertos',
+  "What's new in {version}": 'Novedades en {version}',
+  'Your profiles and settings are preserved. Here is what changed in this update:':
+    'Tus perfiles y ajustes se conservan. Esto es lo nuevo en esta actualización:',
+  'Windows 11 & quick setup': 'Windows 11 y configuración rápida',
+  'Native WSL2 engine, dark one-click installer, frameless window, and a 3-step setup flow.':
+    'Motor nativo en WSL2, instalador oscuro en un clic, ventana sin bordes y asistente en 3 pasos.',
+  'Live OpenCode & Near AI': 'OpenCode en vivo y Near AI',
+  'Instant Connect modal updates for OpenCode, full Near AI model list, and automatic SSH config setup.':
+    'Actualización instantánea de OpenCode al conectar, lista completa de modelos Near AI y configuración SSH automática.',
+  'Smoother browser & workspace': 'Navegador y espacio de trabajo mejorados',
+  'Closing the last browser tab keeps the window open, responsive topbar icons on narrow windows, and calmer banners.':
+    'Cerrar la última pestaña mantiene la ventana abierta, iconos adaptables en ventanas estrechas y avisos más limpios.',
+  'Fluid launch & 3-OS polish': 'Inicio fluido y adaptación a 3 SO',
+  'Smooth startup animation and native shortcuts & instructions for macOS, Linux, and Windows.':
+    'Animación de inicio fluida y atajos e instrucciones nativas para macOS, Linux y Windows.',
 }

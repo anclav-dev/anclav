@@ -6,10 +6,8 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
-use tauri::{
-    AppHandle, Emitter, LogicalPosition, Manager, Rect, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
-    Window, WindowEvent,
-};
+use tauri::{Emitter, LogicalPosition, Manager, Rect, WebviewUrl, WindowEvent};
+use crate::{AppHandle, WebviewWindow, WebviewWindowBuilder, Window};
 
 use crate::error::CommandResult;
 use crate::off_main;

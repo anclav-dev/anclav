@@ -9,6 +9,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { api, errorMessage, type OwnKeyView, type ServerKeyWay, type ServerView } from '~/shared/api'
 import { t } from '~/shared/i18n'
+import { desktopPlatform } from '~/shared/lib/platform'
 import { Button } from '~/shared/ui/button'
 import {
   Dialog, DialogClose, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle,
@@ -25,6 +26,10 @@ import { pinnedHostKey } from './server-key'
 
 type Way = 'password' | 'key'
 type Busy = 'confirm' | 'add' | null
+
+function localSshDir(): string {
+  return desktopPlatform() === 'windows' ? '%USERPROFILE%\\.ssh' : '~/.ssh'
+}
 
 export function ServerKeyDialog({ server, onOpenChange, onAdded, onChange }: {
   /** The server to add the key to; null: closed. */
@@ -162,7 +167,7 @@ function WayPicker({ way, keysOnly, confirmed, disabled, onPick }: {
               <Toggle value="password">{t('Password')}</Toggle>
             </Hint>
           )}
-          <Hint text={t('A key pair of yours in ~/.ssh that the server already accepts')}>
+          <Hint text={t('A key pair of yours in {sshDir} that the server already accepts', { sshDir: localSshDir() })}>
             <Toggle value="key">{t('My SSH key')}</Toggle>
           </Hint>
         </ToggleGroup>
@@ -232,13 +237,13 @@ function WayField({ server, way, busy, confirmed, error, password, onPassword, k
           onChange={e => onPassword(e.currentTarget.value)}
           onKeyDown={e => { if (e.key === 'Enter') onSubmit() }} />
       ) : (
-        <OptionSelect label={t('Key pair in ~/.ssh')} value={keyName} disabled={!confirmed || !keys?.length}
+        <OptionSelect label={t('Key pair in {sshDir}', { sshDir: localSshDir() })} value={keyName} disabled={!confirmed || !keys?.length}
           onChange={onKey}
           options={keys?.length
             ? keys.map(k => k.passphrase
               ? { value: k.name, label: k.name, detail: t('has a passphrase: not usable here'), hint: k.fingerprint, disabled: true }
               : { value: k.name, label: k.name, detail: k.comment || k.kind, hint: k.fingerprint })
-            : [{ value: '', label: keys ? t('No key pairs in ~/.ssh') : t('Loading…') }]} />
+            : [{ value: '', label: keys ? t('No key pairs in {sshDir}', { sshDir: localSshDir() }) : t('Loading…') }]} />
       )}
       <span className="min-h-4 text-xs text-muted-foreground">
         {error

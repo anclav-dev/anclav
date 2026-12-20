@@ -11,7 +11,7 @@ import { visibleText } from '~/shared/lib/hidden-chars'
 import { SshHostKeyStatus } from '~/shared/ssh-host-key-box'
 import {
   applyProbedHostKey, applyServerPrefill, isSshHostKeyVerified, parseSshPort, sshEndpointKey, trustProbedHostKey,
-  updateSshHost, updateSshPort, updateSshPrivateKey, withSshKeyFile, routedServerOf, type RoutedServer, type SshExitFormState,
+  updateSshHost, updateSshPort, updateSshPrivateKey, updateSshUser, withSshKeyFile, routedServerOf, type RoutedServer, type SshExitFormState,
 } from '~/shared/ssh-exit-form'
 import { Badge } from '~/shared/ui/badge'
 import { Button } from '~/shared/ui/button'
@@ -139,8 +139,7 @@ export function NewProfileSshBox({
   const pickServer = async (serverId: string) => {
     if (!serverId || prefilling) return
     setPrefilling(true)
-    onError('')
-    setMatchNote(false)
+    onError(''); setRouted(null); setMatchNote(false)
     try {
       const prefill = await api.serverSshExitPrefill(serverId)
       const serverName = servers.find(s => s.id === serverId)?.name ?? prefill.host
@@ -171,8 +170,7 @@ export function NewProfileSshBox({
     if (!form.host.trim() || port === null || probing) return
     const probedFor = sshEndpointKey(form.host, port)
     setProbing(true)
-    onError('')
-    setMatchNote(false)
+    onError(''); setRouted(null); setMatchNote(false)
     try {
       const probed = await api.probeSshExitHostKey(form.host.trim(), port, { serverId: placedOn })
       onChange(curr => {
@@ -189,24 +187,24 @@ export function NewProfileSshBox({
   }
 
   return (
-    <div className="flex flex-col gap-2.5 rounded-md border border-border/60 bg-card p-2.5">
+    <div className="flex flex-col gap-2.5 rounded-md border border-border/60 bg-background p-2.5">
       <ServerPrefillBar servers={servers} prefilling={prefilling} selectedId={form.fromServerId ?? ''}
         onPick={id => { void pickServer(id) }} />
       <div className="flex flex-wrap gap-2 sm:flex-nowrap">
         <div className="min-w-0 flex-1">
           <Input size="compact" font="mono" aria-label={t('Host')} placeholder="203.0.113.10"
             value={form.host} disabled={probing}
-            onChange={e => { const v = e.currentTarget.value; onError(''); setMatchNote(false); onChange(c => updateSshHost(c, v)) }} />
+            onChange={e => { const v = e.currentTarget.value; onError(''); setRouted(null); setMatchNote(false); onChange(c => updateSshHost(c, v)) }} />
         </div>
         <div className="w-20 shrink-0">
           <Input size="compact" font="mono" inputMode="numeric" aria-label={t('Port')} placeholder="22"
             value={form.port} disabled={probing}
-            onChange={e => { const v = e.currentTarget.value; onError(''); setMatchNote(false); onChange(c => updateSshPort(c, v)) }} />
+            onChange={e => { const v = e.currentTarget.value; onError(''); setRouted(null); setMatchNote(false); onChange(c => updateSshPort(c, v)) }} />
         </div>
         <div className="w-full sm:w-36">
           <Input size="compact" font="mono" aria-label={t('User')} placeholder="ubuntu"
             value={form.user}
-            onChange={e => { const user = e.currentTarget.value; onChange(c => ({ ...c, user })) }} />
+            onChange={e => { const user = e.currentTarget.value; onChange(c => updateSshUser(c, user)) }} />
         </div>
       </div>
       <SshKeyFields form={form} pickingFile={pickingFile}

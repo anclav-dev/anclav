@@ -22,7 +22,7 @@ export function Confirmations({ removing, pending, onRemoveClose, onRemove, onRe
         {removing?.kind === 'folder' && !removing.link ? ` — ${t('the folder with everything in it.')}` : ''}
       </ConfirmDialog>
       <ConfirmDialog open={pending !== null} title={t('Replace what is there?')} action={t('Replace')}
-        onClose={() => onReplace(false)} onConfirm={() => onReplace(true)}>
+        onClose={() => {}} onCancel={() => onReplace(false)} onConfirm={() => onReplace(true)}>
         {tn(pending?.length ?? 0, {
           one: '{n} name is in this folder already:',
           other: '{n} names are in this folder already:',

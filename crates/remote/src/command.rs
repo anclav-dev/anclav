@@ -7,12 +7,14 @@ use std::ffi::OsString;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::Output;
+use std::sync::Arc;
 
 use anclav_app::Ran;
 
 use anclav_domain::Server;
 
 use crate::command_login::Login;
+use crate::own_key_stage::StagedOwnKey;
 
 /// How long reaching the server may take.
 const CONNECT_TIMEOUT_S: u32 = 15;
@@ -44,7 +46,7 @@ pub struct Paths {
 }
 
 /// An ssh invocation as data: what runs, with exactly this environment.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct Call {
     /// The `ssh` that runs: the system's, from absolute folders only
     /// ([`host_program`]).
@@ -52,13 +54,28 @@ pub struct Call {
     pub args: Vec<OsString>,
     /// The whole environment (the app's own is cleared).
     pub env: Vec<(OsString, OsString)>,
+    /// Optional ephemeral `0o600` copy of an overly permissive `own_key` file
+    /// (e.g., WSL2 `DrvFs` `0777`), zeroized and unlinked when the last handle drops.
+    pub(crate) staged_key: Option<Arc<StagedOwnKey>>,
 }
+
+impl PartialEq for Call {
+    fn eq(&self, other: &Self) -> bool {
+        self.program == other.program && self.args == other.args && self.env == other.env
+    }
+}
+
+impl Eq for Call {}
 
 impl Call {
     pub fn command(&self) -> std::process::Command {
         let mut cmd = std::process::Command::new(&self.program);
         cmd.env_clear().envs(self.env.iter().cloned()).args(&self.args);
         cmd
+    }
+
+    pub(crate) fn keep_staged_key(&self) -> Option<Arc<StagedOwnKey>> {
+        self.staged_key.clone()
     }
 }
 
@@ -163,6 +180,7 @@ pub fn call_as(server: &Server, paths: &Paths, pipe: &Path, login: &Login<'_>, e
         program: host_program("ssh"),
         args,
         env,
+        staged_key: None,
     }
 }
 
@@ -347,6 +365,7 @@ mod tests {
             program: host_program("ssh"),
             args: vec![],
             env: vec![],
+            staged_key: None,
         };
         for program in [
             call.command().get_program().to_owned(),

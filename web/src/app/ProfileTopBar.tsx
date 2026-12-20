@@ -1,16 +1,15 @@
-/* Unified 40 px draggable top bar for an active profile (`h-(--workspace-topbar-height)`),
-   the person's layout «N»:
-   ● name ⋯ · US · 2.8 GB · ⎓ 4 ports … [Explorer | Terminal | Browser] … [Connect app] ⚙
+/* Unified 44 px draggable top bar for an active profile (`h-(--workspace-topbar-height)`):
+   ● name ⋯ · US · 2.8 GB · ⎓ 4 ports … [⚙ | Explorer | Terminal | Browser] … [Connect app]
    - Left: the live status dot and the profile name as one target, like a
      site's logo: a click goes to the profile's main page whatever pane is
      open (double-click to rename); the `⋯` menu right after it,
      then the exit as its short country code, live RAM when running and
      the forwarded ports — none of them outlined, a background only on hover,
      each opening a popover with a button to its settings section.
-   - The group Explorer | Terminal ⌃~ | Browser sits a third into the free
-     space (spacers 1 : 2, both draggable), not glued to the facts.
-   - Right: the brand-orange primary action, then ⚙ (the full profile
-     settings) last at the far right. */
+   - Center group: ⚙ (full profile settings) separated by a hair divider from
+     Explorer | Terminal ⌃~ | Browser, sitting a third into the free space
+     (spacers 1 : 2, both draggable), keeping ⚙ clear of Windows caption buttons.
+   - Right: the brand-orange primary action. */
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { ServerIcon } from 'lucide-react'
 
@@ -21,6 +20,7 @@ import { api, type ExitAddress, type Use } from '~/shared/api'
 import { requestProgramPage, showInProfileBrowser } from '~/shared/browser-pages'
 import { t } from '~/shared/i18n'
 import { actionFor, isMacPlatform } from '~/shared/lib/keybindings'
+import { hasOpenModal } from '~/shared/lib/modal'
 import { useKeybindings } from '~/shared/lib/use-keybindings'
 import { useUsage } from '~/shared/lib/use-usage'
 import { stateHint, stateTone, stateWord } from '~/shared/profile-words'
@@ -34,7 +34,7 @@ import { Skeleton } from '~/shared/ui/skeleton'
 import { VisibleText } from '~/shared/ui/visible-text'
 
 import {
-  TopBarMenu, TopBarModes, TopBarPrimary, TopBarSettingsButton, type TopBarProfile,
+  TopBarMenu, TopBarModes, TopBarPrimary, type TopBarProfile,
 } from './ProfileTopBarActions'
 import { ConnectDialogHost } from './ProfileTopBarEditor'
 import { ExitFact } from './TopBarExitFact'
@@ -68,7 +68,7 @@ function useMachineToggleShortcut(toggle: () => void, busy: boolean) {
   useEffect(() => {
     const mac = isMacPlatform()
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.isComposing) return
+      if (e.defaultPrevented || e.isComposing || hasOpenModal()) return
       const action = actionFor(e, bindings, 'profile', mac)
       if (action === 'machine.toggle' && !busy) { e.preventDefault(); toggle() }
     }
@@ -282,6 +282,7 @@ export function ProfileTopBar({
             <TopBarModes
               view={view} hasBrowser={hasBrowser} browserOnly={browserOnly} browserPrimary={browserPrimary}
               pageWaits={pageWaits} surface={surface} terminalOpen={terminalOpen}
+              configuring={configuring} onConfigure={onConfigure}
               onFiles={onFiles} onBrowser={handleBrowser} onTerminal={onTerminal}
             />
             <span aria-hidden data-tauri-drag-region className="min-w-0 flex-[2]" />
@@ -289,20 +290,19 @@ export function ProfileTopBar({
               view={view} browserOnly={browserOnly} browserActive={surface === 'browser'} pageWaits={pageWaits}
               onStart={act} onBrowser={handleBrowser} onOpenConnectDialog={openConnect}
             />
-            {onConfigure ? <TopBarSettingsButton configuring={configuring} onConfigure={onConfigure} /> : null}
             <ProfileAppearancePopover profile={liveProfile} open={appearanceOpen} anchor={nameEl} onOpenChange={setAppearanceOpen} />
           </>
         ) : (
           <>
             <span aria-hidden data-tauri-drag-region className="min-w-0 flex-1" />
             <div aria-hidden className="flex shrink-0 items-center gap-1">
-              <Skeleton shape="control" className="h-6 w-16 @max-[720px]/topbar:w-6" />
-              <Skeleton shape="control" className="h-6 w-16 @max-[720px]/topbar:w-6" />
-              <Skeleton shape="control" className="h-6 w-16 @max-[720px]/topbar:w-6" />
+              {onConfigure ? <Skeleton shape="control" className="size-6 shrink-0" /> : null}
+              <Skeleton shape="control" className="h-6 w-16 @max-[960px]/topbar:w-6" />
+              <Skeleton shape="control" className="h-6 w-16 @max-[960px]/topbar:w-6" />
+              <Skeleton shape="control" className="h-6 w-16 @max-[960px]/topbar:w-6" />
             </div>
             <span aria-hidden data-tauri-drag-region className="min-w-0 flex-[2]" />
             <Skeleton shape="control" className="h-6 w-20 shrink-0" />
-            {onConfigure ? <Skeleton shape="control" className="size-6 shrink-0" /> : null}
           </>
         )}
       </div>

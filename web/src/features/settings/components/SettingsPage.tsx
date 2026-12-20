@@ -236,12 +236,17 @@ function MachinesSettingsSection({ value, onChange }: {
   value: AppSettings
   onChange: (next: AppSettings) => void
 }) {
+  const needsImage = !value.image || value.image.outdated
+  const imageBlock = (
+    <Spotlight target="settings:guest-image">
+      <ImageSettings value={value.image} currentBrowserVersion={value.currentBrowserVersion} old={value.oldImages} onChange={onChange} />
+    </Spotlight>
+  )
   return (
     <>
+      {needsImage ? imageBlock : null}
       <MachineSettings value={value.idle} updates={value.updateHarnesses} onChange={onChange} />
-      <Spotlight target="settings:guest-image">
-        <ImageSettings value={value.image} currentBrowserVersion={value.currentBrowserVersion} old={value.oldImages} onChange={onChange} />
-      </Spotlight>
+      {needsImage ? null : imageBlock}
       <StorageSection value={value.harnessCache} onChange={onChange} />
     </>
   )

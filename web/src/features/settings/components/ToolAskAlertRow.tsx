@@ -5,6 +5,7 @@ import { BellIcon } from 'lucide-react'
 
 import { api, type AppSettings, type ToolAskAlert } from '~/shared/api'
 import { t } from '~/shared/i18n'
+import { desktopPlatform } from '~/shared/lib/platform'
 import { showError } from '~/shared/ui/error-toast'
 import { Hint } from '~/shared/ui/hint'
 import { SettingsRow } from '~/shared/ui/settings/settings-layout'
@@ -23,7 +24,9 @@ function alertLabel(mode: ToolAskAlert): string {
 
 function alertHint(mode: ToolAskAlert): string {
   switch (mode) {
-    case 'notify': return t('Shows a system notification and a badge on the menu bar icon.')
+    case 'notify': return desktopPlatform() === 'mac'
+      ? t('Shows a system notification and a badge on the menu bar icon.')
+      : t('Shows a system notification and a badge on the system tray icon.')
     case 'focus': return t('Brings the anclav window to the front right away.')
     case 'both': return t('Shows a system notification and brings the anclav window to the front.')
   }

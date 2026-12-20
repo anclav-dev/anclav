@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use anclav_app::MachineRuntime;
 use anclav_store_fs::{FsImages, LocalImageInspect};
 use serde::Serialize;
-use tauri::AppHandle;
+use crate::AppHandle;
 
 use crate::core::Core;
 use crate::error::{Code, CommandError, CommandResult};

@@ -26,7 +26,7 @@ import { accountsCheck, runningWayOut } from './account-words'
 import { EndpointsSection } from './EndpointsSection'
 import { HarnessCard } from './HarnessCard'
 import { JournalSection } from './JournalSection'
-import { subscribeHarnesses, usePendingHarness } from './machine-work'
+import { publishHarnessesView, subscribeHarnesses, usePendingHarness } from './machine-work'
 import type { Work } from './providers-work'
 import { failingFor } from './reach-words'
 import { toolRows } from './tool-rows'
@@ -128,7 +128,7 @@ function networkFailureHint(exitKind: ExitKind): string {
 }
 
 function useProvidersWork({
-  profileId, exitKind, onChange, onNetwork, onSessions, onView,
+  profileId, exitKind, onChange, onNetwork, onSessions, onView, onQueuedView,
 }: {
   profileId: string
   exitKind: ExitKind
@@ -136,6 +136,7 @@ function useProvidersWork({
   onNetwork: () => void
   onSessions?: () => void
   onView: (next: HarnessesView) => void
+  onQueuedView: (next: HarnessesView) => void
 }): Work {
   const [busy, setBusy] = useState<string | null>(null)
   const [failures, setFailures] = useState<Record<string, unknown>>({})
@@ -153,7 +154,7 @@ function useProvidersWork({
   }, [])
   const queue = useHarnessQueue({
     profileId,
-    onView,
+    onView: onQueuedView,
     onFailure: setPartFailure,
     onClearFailure: clearPartFailure,
   })
@@ -299,13 +300,18 @@ function ProvidersToolsPanel({ profile, onChange, onNetwork, onSessions, onSignI
   const accounts = useHarnessAccounts(profile.id, profile.state === 'running')
   const discoveredHostConfigs = useDiscoveredHostConfigs()
   const shown = view?.id === profile.id ? view.value : (state.status === 'ready' ? state.value : null)
-  const setProfileView = useCallback((next: HarnessesView) => setView({ id: profile.id, value: next }), [profile.id])
+  const applyProfileView = useCallback((next: HarnessesView) => setView({ id: profile.id, value: next }), [profile.id])
+  const publishProfileView = useCallback((next: HarnessesView) => {
+    setView({ id: profile.id, value: next })
+    publishHarnessesView(profile.id, next)
+  }, [profile.id])
   const work = useProvidersWork({
-    profileId: profile.id, exitKind: profile.exit, onChange, onNetwork, onSessions, onView: setProfileView,
+    profileId: profile.id, exitKind: profile.exit, onChange, onNetwork, onSessions,
+    onView: publishProfileView, onQueuedView: applyProfileView,
   })
   const { reach } = useExitReach(profile.id)
-  useAutoUpdates(profile.id, setProfileView)
-  useEffect(() => subscribeHarnesses(profile.id, setProfileView), [profile.id, setProfileView])
+  useAutoUpdates(profile.id, applyProfileView)
+  useEffect(() => subscribeHarnesses(profile.id, applyProfileView), [profile.id, applyProfileView])
 
   const installedCount = shown ? shown.harnesses.filter(h => h.installed !== null).length : 0
 
@@ -346,7 +352,7 @@ function ProvidersToolsPanel({ profile, onChange, onNetwork, onSessions, onSignI
         </SettingsSection>
       </Spotlight>
       {shown ? (
-        <EndpointsSection profileId={profile.id} view={shown} work={work} onAdded={setProfileView}
+        <EndpointsSection profileId={profile.id} view={shown} work={work} onAdded={publishProfileView}
           blocked={profile.privacy.blocked.map(b => b.name)} />
       ) : null}
       {shown ? <VariablesSection profileId={profile.id} view={shown} work={work} /> : null}

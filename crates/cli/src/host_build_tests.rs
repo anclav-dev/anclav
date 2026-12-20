@@ -159,6 +159,7 @@ fn cli_run_selects_runner_by_mode_and_refuses_off() {
         home: fake_home.canonicalize().unwrap(),
         data_dir: dir.path().join("data").canonicalize().unwrap(),
         personal: Vec::new(),
+        extra_forbidden: Vec::new(),
     };
     ctx.profile_service()
         .add_project(

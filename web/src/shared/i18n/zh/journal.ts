@@ -59,4 +59,5 @@ export const zhJournal: Record<string, string> = {
   'Cut: the journal keeps the first megabyte of a body.': '已截断：请求日志仅保留正文前 1 MB。',
   'This request is no longer in the journal.': '此请求已不在日志中。',
   '{n} characters more': '还有 {n} 个字符',
+  'Journal pages': '日志分页',
 }

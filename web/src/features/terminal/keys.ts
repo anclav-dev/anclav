@@ -1,5 +1,6 @@
 /* The terminal's own keys, beside the ones xterm turns into bytes. Loads no
    xterm. */
+import { isMacPlatform } from '~/shared/lib/keybindings'
 
 export type TerminalCommandAction = { send: string } | 'clear' | 'copy' | 'paste'
 
@@ -16,13 +17,22 @@ export type TerminalClipboard = {
   write(text: string): Promise<void>
 }
 
-/** What a ⌘ key does in a terminal, as in iTerm2: ⌘← and ⌘→ go to the line's
- *  start and end, ⌘⌫ deletes to its start (the keys readline knows for them),
- *  ⌘K clears the screen and the scrollback, and ⌘C / ⌘V copy and paste by
+/** Terminal keyboard shortcuts: on macOS (as in iTerm2), ⌘← and ⌘→ go to the
+ *  line's start and end, ⌘⌫ deletes to its start (the keys readline knows for
+ *  them), ⌘K clears the screen and scrollback, and ⌘C / ⌘V copy and paste; on
+ *  Linux/non-Mac, Ctrl+Shift+C / Ctrl+Shift+V copy and paste (leaving bare
+ *  Ctrl+C / Ctrl+V to the shell and Ctrl+Shift+W to tab close). Matched by
  *  physical key (`e.code`) so they work on non-Latin keyboard layouts too. */
 export function commandKey(
   e: Pick<KeyboardEvent, 'key' | 'code' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey'>,
+  isMac = isMacPlatform(),
 ): TerminalCommandAction | null {
+  if (!isMac) {
+    if (!e.ctrlKey || !e.shiftKey || e.metaKey || e.altKey) return null
+    if (e.code === 'KeyC' || (!e.code && e.key.toLowerCase() === 'c')) return 'copy'
+    if (e.code === 'KeyV' || (!e.code && e.key.toLowerCase() === 'v')) return 'paste'
+    return null
+  }
   if (!e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return null
   if (e.key === 'ArrowLeft' || e.code === 'ArrowLeft') return { send: '\u0001' }
   if (e.key === 'ArrowRight' || e.code === 'ArrowRight') return { send: '\u0005' }
@@ -54,7 +64,7 @@ export function createPasteGuard(now: () => number = () => Date.now()) {
   }
 }
 
-/** Runs a terminal ⌘ shortcut on `keydown`. */
+/** Runs a terminal shortcut on `keydown`. */
 export function runCommandKey(
   term: TerminalCommandTarget,
   act: TerminalCommandAction,

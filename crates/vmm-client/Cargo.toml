@@ -18,6 +18,7 @@ jpeg-encoder = "=0.6.1"
 png = "=0.18.1"
 serde.workspace = true
 serde_json.workspace = true
+zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
 
 [features]
 # Entry points for the fuzz targets in `fuzz/`; never in a release build.

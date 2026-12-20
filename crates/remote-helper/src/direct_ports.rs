@@ -8,8 +8,6 @@ use std::path::Path;
 use anclav_domain::{GUEST_PORTS_MAX, GuestPort, PortStatus, is_reserved_port, sanitize_process_name};
 
 const TCP_LISTEN: &str = "0A";
-const FIRST_UID: u32 = 1000;
-const NOBODY: u32 = 65534;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ListeningSocket {
@@ -18,19 +16,15 @@ pub(crate) struct ListeningSocket {
     pub inode: u64,
 }
 
-const fn is_user_uid(uid: u32) -> bool {
-    uid >= FIRST_UID && uid != NOBODY
+pub(crate) fn parse_proc_tcp(text: &str, own_uid: u32) -> Vec<ListeningSocket> {
+    parse_table(text, own_uid, is_loopback_or_any_v4)
 }
 
-pub(crate) fn parse_proc_tcp(text: &str) -> Vec<ListeningSocket> {
-    parse_table(text, is_loopback_or_any_v4)
+pub(crate) fn parse_proc_tcp6(text: &str, own_uid: u32) -> Vec<ListeningSocket> {
+    parse_table(text, own_uid, is_loopback_or_any_v6)
 }
 
-pub(crate) fn parse_proc_tcp6(text: &str) -> Vec<ListeningSocket> {
-    parse_table(text, is_loopback_or_any_v6)
-}
-
-fn parse_table(text: &str, addr_ok: fn(&str) -> bool) -> Vec<ListeningSocket> {
+fn parse_table(text: &str, own_uid: u32, addr_ok: fn(&str) -> bool) -> Vec<ListeningSocket> {
     let mut out = Vec::new();
     for line in text.lines().skip(1) {
         let mut fields = line.split_whitespace();
@@ -45,7 +39,7 @@ fn parse_table(text: &str, addr_ok: fn(&str) -> bool) -> Vec<ListeningSocket> {
         let Some(_timeout) = fields.next() else { continue };
         let Some(inode_str) = fields.next() else { continue };
         let Ok(uid) = uid_str.parse::<u32>() else { continue };
-        if !is_user_uid(uid) {
+        if uid != own_uid {
             continue;
         }
         let Some((ip_hex, port_hex)) = local.split_once(':') else {
@@ -99,15 +93,15 @@ fn is_loopback_or_any_v6(hex: &str) -> bool {
         .is_some_and(|v4| v4 == Ipv4Addr::LOCALHOST || v4 == Ipv4Addr::UNSPECIFIED)
 }
 
-/// Scans `proc_root` (`/proc`) for listening user TCP sockets, skipping `ignore_port`
-/// (the internal loopback bridge port for host `vault_proxy`).
-pub(crate) fn scan_proc(proc_root: &Path, ignore_port: u16) -> Vec<GuestPort> {
+/// Scans `proc_root` (`/proc`) for listening TCP sockets owned by `own_uid`,
+/// skipping `ignore_port` (the internal loopback bridge port for host `vault_proxy`).
+pub(crate) fn scan_proc(proc_root: &Path, ignore_port: u16, own_uid: u32) -> Vec<GuestPort> {
     let mut sockets = Vec::new();
     if let Ok(v4) = std::fs::read_to_string(proc_root.join("net/tcp")) {
-        sockets.extend(parse_proc_tcp(&v4));
+        sockets.extend(parse_proc_tcp(&v4, own_uid));
     }
     if let Ok(v6) = std::fs::read_to_string(proc_root.join("net/tcp6")) {
-        sockets.extend(parse_proc_tcp6(&v6));
+        sockets.extend(parse_proc_tcp6(&v6, own_uid));
     }
     sockets.retain(|s| s.port != ignore_port);
     if sockets.is_empty() {
@@ -214,4 +208,85 @@ fn read_comm(pid_dir: &Path) -> String {
     std::fs::read_to_string(pid_dir.join("comm"))
         .map(|s| sanitize_process_name(&s))
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TCP_FIXTURE: &str = "\
+  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode
+   0: 0100007F:0016 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 10001 1
+   1: 0100007F:0BB8 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 10002 1
+   2: 00000000:1435 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 10003 1
+   3: 0100007F:1F40 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1001        0 10004 1
+   4: 0100007F:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000 65534        0 10005 1
+   5: 0100007F:170C 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 10006 1
+   6: 0100007F:2328 00000000:0000 01 00000000:00000000 00:00000000 00000000     0        0 10007 1
+";
+
+    const TCP6_FIXTURE: &str = "\
+  sl  local_address                         remote_address                        st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode
+   0: 00000000000000000000000001000000:1F41 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 20001 1
+   1: 0000000000000000FFFF00000100007F:1F42 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 20002 1
+   2: 00000000000000000000000000000000:1F43 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000  1001        0 20003 1
+";
+
+    #[test]
+    fn filters_strictly_by_own_uid_including_root_and_excluding_other_users() {
+        // Root (uid 0) sees its own non-reserved ports (3000, 8001), skips reserved
+        // ports (22, 5900), non-listen sockets (9000), and all other UIDs.
+        let v4_root: Vec<(u16, u32)> = parse_proc_tcp(TCP_FIXTURE, 0)
+            .into_iter()
+            .map(|s| (s.port, s.uid))
+            .collect();
+        assert_eq!(v4_root, vec![(3000, 0)]);
+
+        let v6_root: Vec<(u16, u32)> = parse_proc_tcp6(TCP6_FIXTURE, 0)
+            .into_iter()
+            .map(|s| (s.port, s.uid))
+            .collect();
+        assert_eq!(v6_root, vec![(8001, 0)]);
+
+        // Regular user (uid 1000) sees only uid 1000's ports (5173, 8002), never uid 0 or uid 1001.
+        let v4_user: Vec<(u16, u32)> = parse_proc_tcp(TCP_FIXTURE, 1000)
+            .into_iter()
+            .map(|s| (s.port, s.uid))
+            .collect();
+        assert_eq!(v4_user, vec![(5173, 1000)]);
+
+        let v6_user: Vec<(u16, u32)> = parse_proc_tcp6(TCP6_FIXTURE, 1000)
+            .into_iter()
+            .map(|s| (s.port, s.uid))
+            .collect();
+        assert_eq!(v6_user, vec![(8002, 1000)]);
+    }
+
+    #[test]
+    fn scan_proc_scopes_discovered_ports_to_own_uid_and_skips_ignore_port() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir_all(root.join("net")).unwrap();
+        std::fs::write(root.join("net/tcp"), TCP_FIXTURE).unwrap();
+        std::fs::write(root.join("net/tcp6"), TCP6_FIXTURE).unwrap();
+
+        let root_pid = root.join("111");
+        std::fs::create_dir_all(root_pid.join("fd")).unwrap();
+        std::fs::write(root_pid.join("comm"), "root-app\n").unwrap();
+        std::os::unix::fs::symlink("socket:[10002]", root_pid.join("fd/3")).unwrap();
+
+        let user_pid = root.join("222");
+        std::fs::create_dir_all(user_pid.join("fd")).unwrap();
+        std::fs::write(user_pid.join("comm"), "vite\n").unwrap();
+        std::os::unix::fs::symlink("socket:[10003]", user_pid.join("fd/4")).unwrap();
+
+        assert_eq!(
+            scan_proc(root, 8001, 0),
+            vec![GuestPort::new(3000, "root-app").unwrap()]
+        );
+        assert_eq!(
+            scan_proc(root, 8002, 1000),
+            vec![GuestPort::new(5173, "vite").unwrap()]
+        );
+    }
 }

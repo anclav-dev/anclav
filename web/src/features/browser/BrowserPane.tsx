@@ -25,7 +25,7 @@ export function BrowserPane({
   url?: string
   requestSeq?: number
   controls: PaneControls
-  onPopOut: () => void
+  onPopOut?: () => void
 }) {
   const surfaceRef = useRef<BrowserSurfaceHandle | null>(null)
   return (
@@ -44,9 +44,11 @@ export function BrowserPane({
             onClick={() => surfaceRef.current?.switchWindow()}>
             <LayersIcon aria-hidden />
           </IconButton>
-          <IconButton label={t('Open in a separate window')} hint={t('Move this browser into its own window; it keeps running')} onClick={onPopOut}>
-            <ExternalLinkIcon aria-hidden />
-          </IconButton>
+          {onPopOut ? (
+            <IconButton label={t('Open in a separate window')} hint={t('Move this browser into its own window; it keeps running')} onClick={onPopOut}>
+              <ExternalLinkIcon aria-hidden />
+            </IconButton>
+          ) : null}
         </>
       )}
     >

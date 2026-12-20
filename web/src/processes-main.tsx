@@ -31,10 +31,10 @@ void loadUiSettings()
     import('./shared/ui/tooltip'),
   ]))
   .then(([{ ProcessWindow }, { Boundary }, { ProcessMonitorSkeleton }, { ToastProvider }, { TooltipProvider }]) => {
-    const linux = isTauri() && desktopPlatform() === 'linux'
+    const nativeFrame = isTauri() && desktopPlatform() !== 'mac'
     const fallback = (
       <div className="flex h-dvh w-full flex-col overflow-hidden bg-background">
-        {linux ? null : (
+        {nativeFrame ? null : (
           <div data-tauri-drag-region data-process-window-titlebar aria-hidden
             className="flex h-(--detached-topbar-height) shrink-0 items-center border-b border-border/60 pe-3" />
         )}

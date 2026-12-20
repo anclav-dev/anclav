@@ -165,6 +165,7 @@ fn plain_host(host: &str) -> io::Result<&str> {
 fn connect_from_server(call: &Call) -> io::Result<UpstreamIo> {
     let (local, relay) = UnixStream::pair()?;
     let output = OwnedFd::from(relay.try_clone()?);
+    let keep_key = call.keep_staged_key();
     let mut child = call
         .command()
         .stdin(Stdio::from(OwnedFd::from(relay)))
@@ -173,7 +174,10 @@ fn connect_from_server(call: &Call) -> io::Result<UpstreamIo> {
         .spawn()?;
     thread::Builder::new()
         .name("vault-proxy-upstream".into())
-        .spawn(move || child.wait())?;
+        .spawn(move || {
+            let _keep = keep_key;
+            child.wait()
+        })?;
     local.set_read_timeout(Some(STREAM_IO_TIMEOUT))?;
     local.set_write_timeout(Some(STREAM_IO_TIMEOUT))?;
     Ok(UpstreamIo::Server(local))

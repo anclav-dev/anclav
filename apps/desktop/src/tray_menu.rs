@@ -5,7 +5,8 @@
 
 use anclav_store_fs::Language;
 use tauri::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
-use tauri::{AppHandle, Manager, Wry};
+use tauri::Manager;
+use crate::{AppHandle, AppRuntime as Wry};
 
 use crate::Shared;
 

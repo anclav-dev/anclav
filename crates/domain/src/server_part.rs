@@ -49,13 +49,14 @@ pub struct RemoteFolder(String);
 impl TryFrom<&str> for RemoteFolder {
     type Error = PartError;
     fn try_from(s: &str) -> Result<Self, PartError> {
-        let ok = s.starts_with('/')
-            && s.len() > 1
-            && s.len() <= FOLDER_MAX
-            && !s.split('/').any(|part| part == "." || part == "..")
-            && plain(s, b"/.-_");
-        ok.then(|| Self(s.trim_end_matches('/').to_owned()))
-            .ok_or(PartError::Folder)
+        let trimmed = s.trim_end_matches('/');
+        let ok = trimmed.starts_with('/')
+            && trimmed.len() > 1
+            && trimmed.len() <= FOLDER_MAX
+            && !trimmed.contains("//")
+            && !trimmed.split('/').any(|p| p == "." || p == "..")
+            && plain(trimmed, b"/.-_");
+        ok.then(|| Self(trimmed.to_owned())).ok_or(PartError::Folder)
     }
 }
 

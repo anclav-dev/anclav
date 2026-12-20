@@ -327,7 +327,7 @@ export const koHints: Record<string, string> = {
   'Only if it matches what your hosting provider shows': '호스팅 업체에 표시된 것과 같을 때만',
   'Confirm that this is your server first': '먼저 내 서버가 맞는지 확인하세요',
   'The account’s password, typed here once': '계정 비밀번호, 여기서 한 번만 입력합니다',
-  'A key pair of yours in ~/.ssh that the server already accepts': '서버가 이미 받아들이는 ~/.ssh의 내 키 쌍',
+  'A key pair of yours in {sshDir} that the server already accepts': '서버가 이미 받아들이는 {sshDir}의 내 키 쌍',
   'Type the password first': '먼저 비밀번호를 입력하세요',
   'Pick a key pair first': '먼저 키 쌍을 고르세요',
   'Log in once and leave the app’s key on the server': '한 번 로그인해 앱의 키를 서버에 남깁니다',

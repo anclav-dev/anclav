@@ -39,6 +39,7 @@ import { RestartIcon } from '~/shared/ui/restart-icon'
 import { Spinner } from '~/shared/ui/spinner'
 import { StartButton } from '~/shared/ui/start-button'
 import { BrowserCanvasSkeleton } from '~/shared/ui/surface-skeletons'
+import { isWindowsDesktop } from '~/shared/win-bridge'
 
 import { profileHash } from './tabs'
 import type { BrowserNavState } from './workspace-mode-model'
@@ -302,7 +303,7 @@ export function BrowserWorkspace({ profile, browser, onRestart }: {
     >
       <div
         data-browser-workspace-bar
-        className="flex h-8.5 shrink-0 items-center justify-between gap-2 border-b border-border/60 bg-sidebar px-3"
+        className="flex h-8.5 shrink-0 items-center justify-between gap-2 border-b border-border/60 bg-background px-3"
       >
         <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
           <CompassIcon aria-hidden className="size-3.5 shrink-0" />
@@ -346,7 +347,7 @@ export function BrowserWorkspace({ profile, browser, onRestart }: {
             url={browser.url}
             requestSeq={browser.requestSeq}
             controls={{ focused: true, onFocus: noop, toolbar }}
-            onPopOut={() => showInBrowserWindow(profile)}
+            onPopOut={isWindowsDesktop() ? undefined : () => showInBrowserWindow(profile)}
           />
         </Suspense>
       )}

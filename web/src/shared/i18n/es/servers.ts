@@ -8,7 +8,7 @@ export const esServers: Record<string, string> = {
   'Loading the servers': 'Cargando servidores',
   'State': 'Estado',
   'Login': 'Acceso',
-  'Key «{name}» from ~/.ssh': 'Clave «{name}» de ~/.ssh',
+  'Key «{name}» from {sshDir}': 'Clave «{name}» de {sshDir}',
   'Start machines again after a reboot': 'Iniciar máquinas tras un reinicio',
   'When the app reaches the server after it restarted, the machines that ran start again.':
     'Cuando la app vuelva a contactar con el servidor tras reiniciarse, las máquinas activas arrancarán de nuevo.',
@@ -60,7 +60,7 @@ export const esServers: Record<string, string> = {
   'Host': 'Host',
   'Port': 'Puerto',
   'Key': 'Clave',
-  'New key in the Keychain': 'Nueva clave en el Llavero',
+  'New key in {store}': 'Nueva clave en {store}',
   'Location': 'Ubicación',
   'Encrypt environment': 'Cifrar entorno',
   'Environment encryption': 'Cifrado del entorno',
@@ -206,10 +206,10 @@ export const esServers: Record<string, string> = {
     'Añadir clave',
   'The server accepts keys only. Add this key to ~/.ssh/authorized_keys of {user} on the server, then check it:':
     'El servidor solo acepta claves. Añade esta clave a ~/.ssh/authorized_keys de {user} en el servidor y compruébalo:',
-  'The server accepts keys only. Add ~/.ssh/{name}.pub to ~/.ssh/authorized_keys of {user} on the server, then check it.':
-    'El servidor solo acepta claves. Añade ~/.ssh/{name}.pub a ~/.ssh/authorized_keys de {user} en el servidor y compruébalo.',
-  'A key kept in the Keychain; the app adds it to the server itself. Its public half:':
-    'Una clave guardada en el Llavero; la app la añade al servidor por sí misma. Su parte pública:',
+  'The server accepts keys only. Add {path} to ~/.ssh/authorized_keys of {user} on the server, then check it.':
+    'El servidor solo acepta claves. Añade {path} a ~/.ssh/authorized_keys de {user} en el servidor y compruébalo.',
+  'A key kept in {store}; the app adds it to the server itself. Its public half:':
+    'Una clave guardada en {store}; la app la añade al servidor por sí misma. Su parte pública:',
   'Copy the fingerprint':
     'Copiar la huella',
   'Compare it with your hosting provider’s console, or run on the server:':
@@ -232,10 +232,10 @@ export const esServers: Record<string, string> = {
     'Mi clave SSH',
   'Logging in to {host} and adding the key…':
     'Iniciando sesión en {host} y añadiendo la clave…',
-  'Key pair in ~/.ssh':
-    'Par de claves en ~/.ssh',
-  'No key pairs in ~/.ssh':
-    'No hay pares de claves en ~/.ssh',
+  'Key pair in {sshDir}':
+    'Par de claves en {sshDir}',
+  'No key pairs in {sshDir}':
+    'No hay pares de claves en {sshDir}',
   'Loading…':
     'Cargando…',
   'Only this key is offered; your SSH agent is not used.':
@@ -328,4 +328,5 @@ export const esServers: Record<string, string> = {
   'Checked reachable servers: all up to date ({n} unreachable).': 'Servidores accesibles comprobados: todos actualizados ({n} inaccesibles).',
   'All servers are up to date.': 'Todos los servidores están actualizados.',
   '{n} server update available.|{n} server updates available.': '{n} actualización de servidor disponible.|{n} actualizaciones de servidor disponibles.',
+  'Server pages': 'Páginas de servidores',
 }

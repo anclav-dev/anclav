@@ -24,7 +24,7 @@ use crate::browser_limits::{self, Laid, MANIFEST_MAX, X11_SOCKET};
 use crate::browser_outcome::{ended_how, last_lines};
 use crate::browser_override;
 use crate::browser_plan::{
-    CHECK_FILE, CHECK_URL, PROFILE_SUBDIR, READY_LINE, SCRIPT, VIEW_DIR, VIEW_SOCKET, http3_pref, script_args,
+    CHECK_FILE, CHECK_URL, READY_LINE, SCRIPT, VIEW_DIR, VIEW_SOCKET, http3_pref, script_args,
 };
 use crate::system::cmd;
 use crate::work::{Deadline, TimedOut, kill_group};
@@ -381,7 +381,7 @@ impl Browser {
         browser_wm::write_config(self.uid, self.gid)?;
         browser_profile::prepare(&self.home, self.uid, self.gid, prefs)?;
         browser_profile::prepare_tab_sleeper(&self.home, self.uid, self.gid, tab_discard_minutes)?;
-        browser_cache::forget_post_answers(&self.home.join(PROFILE_SUBDIR));
+        browser_cache::forget_post_answers(&self.home);
         Ok(())
     }
 }

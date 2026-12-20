@@ -327,7 +327,7 @@ export const jaHints: Record<string, string> = {
   'Only if it matches what your hosting provider shows': 'ホスティング事業者の表示と一致する場合のみ',
   'Confirm that this is your server first': '先にこれがあなたのサーバーであることを確認してください',
   'The account’s password, typed here once': 'アカウントのパスワード。ここで一度だけ入力します',
-  'A key pair of yours in ~/.ssh that the server already accepts': 'サーバーがすでに受け入れている ~/.ssh の鍵ペア',
+  'A key pair of yours in {sshDir} that the server already accepts': 'サーバーがすでに受け入れている {sshDir} の鍵ペア',
   'Type the password first': '先にパスワードを入力してください',
   'Pick a key pair first': '先に鍵ペアを選んでください',
   'Log in once and leave the app’s key on the server': '一度ログインして、アプリの鍵をサーバーに残します',

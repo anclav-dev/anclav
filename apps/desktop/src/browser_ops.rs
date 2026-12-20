@@ -7,7 +7,8 @@ use anclav_app::MachineRuntime;
 use anclav_domain::BrowserChange;
 use anclav_vmm_client::agent_browser::{AgentBrowserStatus, pause_agent, read_state, resume_agent};
 use tauri::ipc::Channel;
-use tauri::{AppHandle, Manager};
+use tauri::Manager;
+use crate::AppHandle;
 
 use super::ViewEvent;
 use crate::Shared;

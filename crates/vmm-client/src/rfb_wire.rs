@@ -1,13 +1,14 @@
-//! Low-level RFB 3.8 wire framing helpers (framebuffer updates, `TigerVNC`
-//! Extended Clipboard UTF-8, pixel format, and encoding negotiation).
+//! Low-level RFB 3.8 wire framing helpers (framebuffer updates, pixel format,
+//! encoding negotiation, and server message polling).
 
-use std::io::{Read, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::os::unix::net::UnixStream;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
-use flate2::Compression;
-use flate2::write::ZlibEncoder;
+use zeroize::Zeroizing;
+
+use crate::rfb_clipboard::{CutEvent, read_server_cut_text};
 
 pub(crate) const IO_TIMEOUT: Duration = Duration::from_secs(8);
 pub(crate) const MAX_FB_DIMENSION: u16 = 8192;
@@ -15,11 +16,21 @@ pub(crate) const ENCODING_RAW: i32 = 0;
 pub(crate) const ENCODING_DESKTOP_SIZE: i32 = -223;
 pub(crate) const ENCODING_EXTENDED_CLIPBOARD: i32 = -1_063_131_698; // 0xC0A1E5CE
 
-const EXT_CLIP_FORMAT_TEXT: u32 = 1 << 0;
-const EXT_CLIP_ACTION_CAPS: u32 = 1 << 24;
-const EXT_CLIP_ACTION_PROVIDE: u32 = 1 << 27;
-pub(crate) const EXT_CLIP_MAX_TEXT_BYTES: usize = 256 * 1024;
-const EXT_CLIP_MAX_TEXT_U32: u32 = 256 * 1024;
+/// RFB wire-protocol failure indicating a broken or desynchronized stream.
+#[derive(Debug)]
+pub(crate) struct WireError(String);
+
+impl std::fmt::Display for WireError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for WireError {}
+
+pub(crate) fn wire_err(msg: impl Into<String>) -> anyhow::Error {
+    anyhow::Error::new(WireError(msg.into()))
+}
 
 pub(crate) fn handshake(stream: &mut UnixStream) -> Result<(u16, u16)> {
     stream.set_read_timeout(Some(IO_TIMEOUT))?;
@@ -105,45 +116,6 @@ pub(crate) fn request_full_frame(stream: &mut impl Write, width: u16, height: u1
     Ok(())
 }
 
-pub(crate) fn write_clipboard(stream: &mut UnixStream, ext_clipboard: bool, text: &str) -> Result<()> {
-    if text.len() > EXT_CLIP_MAX_TEXT_BYTES {
-        bail!("clipboard text exceeds {EXT_CLIP_MAX_TEXT_BYTES} byte limit");
-    }
-    if ext_clipboard {
-        let mut payload = Vec::with_capacity(text.len() + 5);
-        let len_with_nul = u32::try_from(text.len() + 1).context("clipboard too large")?;
-        payload.extend_from_slice(&len_with_nul.to_be_bytes());
-        payload.extend_from_slice(text.as_bytes());
-        payload.push(0);
-        let mut encoder = ZlibEncoder::new(Vec::new(), Compression::fast());
-        encoder.write_all(&payload)?;
-        let compressed = encoder.finish()?;
-
-        let flags = EXT_CLIP_ACTION_PROVIDE | EXT_CLIP_FORMAT_TEXT;
-        let total_len = i32::try_from(4 + compressed.len()).context("clipboard packet too large")?;
-        let mut msg = Vec::with_capacity(8 + 4 + compressed.len());
-        msg.extend_from_slice(&[6, 0, 0, 0]);
-        msg.extend_from_slice(&(-total_len).to_be_bytes());
-        msg.extend_from_slice(&flags.to_be_bytes());
-        msg.extend_from_slice(&compressed);
-        stream.write_all(&msg).context("send Extended Clipboard UTF-8")?;
-        stream.flush()?;
-        return Ok(());
-    }
-    let latin1: Vec<u8> = text
-        .chars()
-        .map(|c| u8::try_from(u32::from(c)).unwrap_or(b'?'))
-        .collect();
-    let len = u32::try_from(latin1.len()).context("clipboard too large")?;
-    let mut msg = Vec::with_capacity(8 + latin1.len());
-    msg.extend_from_slice(&[6, 0, 0, 0]);
-    msg.extend_from_slice(&len.to_be_bytes());
-    msg.extend_from_slice(&latin1);
-    stream.write_all(&msg).context("send ClientCutText")?;
-    stream.flush()?;
-    Ok(())
-}
-
 pub(crate) fn read_framebuffer_update(
     stream: &mut impl Read,
     width: &mut u16,
@@ -172,7 +144,7 @@ pub(crate) fn read_framebuffer_update(
             }
             ENCODING_RAW => {
                 if rw > MAX_FB_DIMENSION || rh > MAX_FB_DIMENSION {
-                    bail!("RFB raw rectangle dimensions out of bounds ({rw}x{rh})");
+                    return Err(wire_err(format!("RFB raw rectangle dimensions out of bounds ({rw}x{rh})")));
                 }
                 let row_bytes = usize::from(rw) * 4;
                 let mut row_buf = vec![0u8; row_bytes];
@@ -192,15 +164,13 @@ pub(crate) fn read_framebuffer_update(
                         let src = dx * 4;
                         let dst = (y * fb_w + x) * 3;
                         if dst + 2 < rgb.len() {
-                            rgb[dst] = row_buf[src];
-                            rgb[dst + 1] = row_buf[src + 1];
-                            rgb[dst + 2] = row_buf[src + 2];
+                            rgb[dst..dst + 3].copy_from_slice(&row_buf[src..src + 3]);
                         }
                     }
                 }
                 *got_pixels = true;
             }
-            other => bail!("unexpected RFB rectangle encoding {other}"),
+            other => return Err(wire_err(format!("unexpected RFB rectangle encoding {other}"))),
         }
     }
     Ok(resized)
@@ -215,60 +185,121 @@ pub(crate) fn drain_colour_map(stream: &mut impl Read) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn read_server_cut_text(stream: &mut (impl Read + Write), ext_clipboard: &mut bool) -> Result<()> {
-    let mut hdr = [0u8; 7];
-    stream.read_exact(&mut hdr)?;
-    let signed_len = i32::from_be_bytes([hdr[3], hdr[4], hdr[5], hdr[6]]);
-    if signed_len < 0 {
-        let ext_len = usize::try_from(signed_len.unsigned_abs()).unwrap_or(0);
-        if ext_len > 2 * 1024 * 1024 {
-            bail!("extended clipboard message too large");
-        }
-        let mut body = vec![0u8; ext_len];
-        stream.read_exact(&mut body)?;
-        if body.len() >= 4 {
-            let flags = u32::from_be_bytes([body[0], body[1], body[2], body[3]]);
-            if (flags & EXT_CLIP_ACTION_CAPS) != 0 && (flags & EXT_CLIP_FORMAT_TEXT) != 0 {
-                *ext_clipboard = true;
-                let client_flags = EXT_CLIP_ACTION_CAPS | EXT_CLIP_ACTION_PROVIDE | EXT_CLIP_FORMAT_TEXT;
-                let mut reply = Vec::with_capacity(16);
-                reply.extend_from_slice(&[6, 0, 0, 0]);
-                reply.extend_from_slice(&(-8i32).to_be_bytes());
-                reply.extend_from_slice(&client_flags.to_be_bytes());
-                reply.extend_from_slice(&EXT_CLIP_MAX_TEXT_U32.to_be_bytes());
-                let _ = stream.write_all(&reply);
-                let _ = stream.flush();
+/// Polls for one incoming RFB server message with `timeout` on the leading
+/// message-type byte (using non-blocking mode when `timeout.is_zero()`),
+/// restoring blocking `IO_TIMEOUT` before reading the message body.
+pub(crate) fn poll_server_message(
+    stream: &mut UnixStream,
+    timeout: Duration,
+    width: &mut u16,
+    height: &mut u16,
+    ext_clipboard: &mut bool,
+    clipboard_text: Option<&str>,
+) -> Result<Option<CutEvent>> {
+    let mut msg = [0u8; 1];
+    let res = if timeout.is_zero() {
+        stream.set_nonblocking(true)?;
+        let r = stream.read_exact(&mut msg);
+        stream.set_nonblocking(false)?;
+        r
+    } else {
+        stream.set_read_timeout(Some(timeout))?;
+        let r = stream.read_exact(&mut msg);
+        let _ = stream.set_read_timeout(Some(IO_TIMEOUT));
+        r
+    };
+    match res {
+        Ok(()) => match msg[0] {
+            0 => {
+                let mut got = false;
+                let _ = read_framebuffer_update(stream, width, height, &mut [], &mut got)?;
+                Ok(Some(CutEvent::default()))
             }
+            1 => {
+                drain_colour_map(stream)?;
+                Ok(Some(CutEvent::default()))
+            }
+            2 => Ok(Some(CutEvent::default())),
+            3 => Ok(Some(read_server_cut_text(stream, ext_clipboard, clipboard_text)?)),
+            other => Err(wire_err(format!("unsupported RFB server message type {other}"))),
+        },
+        Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// Waits up to `max_wait` in short slices for `ExtendedClipboard` `CAPS` after
+/// `SetEncodings`, returning immediately once received.
+pub(crate) fn wait_for_ext_clipboard_caps(
+    stream: &mut UnixStream,
+    max_wait: Duration,
+    width: &mut u16,
+    height: &mut u16,
+    ext_clipboard: &mut bool,
+) -> Result<()> {
+    let deadline = Instant::now() + max_wait;
+    let was_ext = *ext_clipboard;
+    while !*ext_clipboard {
+        let Some(remaining) = deadline.checked_duration_since(Instant::now()).filter(|d| !d.is_zero()) else {
+            break;
+        };
+        let slice = remaining.min(Duration::from_millis(25));
+        let _ = poll_server_message(stream, slice, width, height, ext_clipboard, None)?;
+    }
+    // `TigerVNC` immediately sends an initial `NOTIFY` after receiving client `CAPS`
+    // if X11 already has a selection; drain it before announcing our own clipboard.
+    if !was_ext && *ext_clipboard {
+        drain_server_messages(stream, Duration::from_millis(20), 8, width, height, ext_clipboard)?;
+    }
+    Ok(())
+}
+
+/// Drains up to `max_msgs` queued server messages with `clipboard_text = None`
+/// (each read uses `timeout` only on the 1-byte message type header).
+pub(crate) fn drain_server_messages(
+    stream: &mut UnixStream,
+    timeout: Duration,
+    max_msgs: usize,
+    width: &mut u16,
+    height: &mut u16,
+    ext_clipboard: &mut bool,
+) -> Result<()> {
+    for _ in 0..max_msgs {
+        if poll_server_message(stream, timeout, width, height, ext_clipboard, None)?.is_none() {
+            break;
         }
-        return Ok(());
     }
-    let len = usize::try_from(signed_len).unwrap_or(0);
-    if len > 2 * 1024 * 1024 {
-        bail!("ServerCutText too large");
-    }
-    let mut discard = vec![0u8; len];
-    stream.read_exact(&mut discard)?;
     Ok(())
 }
 
 pub(crate) fn poll_nonblocking(
     stream: &mut UnixStream,
+    timeout: Duration,
     width: &mut u16,
     height: &mut u16,
     ext_clipboard: &mut bool,
+    clipboard_text: &mut Option<Zeroizing<String>>,
 ) -> Result<()> {
-    stream.set_read_timeout(Some(Duration::from_millis(5)))?;
-    let res = read_pending(stream, width, height, ext_clipboard);
-    let _ = stream.set_read_timeout(Some(IO_TIMEOUT));
-    res
+    for _ in 0..8 {
+        let clip = clipboard_text.as_deref().map(String::as_str);
+        let Some(ev) = poll_server_message(stream, timeout, width, height, ext_clipboard, clip)? else {
+            break;
+        };
+        if ev.lost_ownership {
+            *clipboard_text = None;
+        }
+    }
+    Ok(())
 }
 
 /// Up to 8 server messages already sent, until none is waiting.
+#[cfg(feature = "fuzzing")]
 pub(crate) fn read_pending(
     stream: &mut (impl Read + Write),
     width: &mut u16,
     height: &mut u16,
     ext_clipboard: &mut bool,
+    clipboard_text: &mut Option<Zeroizing<String>>,
 ) -> Result<()> {
     for _ in 0..8 {
         let mut msg = [0u8; 1];
@@ -276,21 +307,19 @@ pub(crate) fn read_pending(
             Ok(()) => match msg[0] {
                 1 => drain_colour_map(stream)?,
                 2 => {}
-                3 => read_server_cut_text(stream, ext_clipboard)?,
+                3 => {
+                    let clip = clipboard_text.as_deref().map(String::as_str);
+                    if read_server_cut_text(stream, ext_clipboard, clip)?.lost_ownership {
+                        *clipboard_text = None;
+                    }
+                }
                 0 => {
                     let mut got = false;
                     let _ = read_framebuffer_update(stream, width, height, &mut [], &mut got)?;
                 }
                 _ => break,
             },
-            Err(e)
-                if matches!(
-                    e.kind(),
-                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
-                ) =>
-            {
-                break;
-            }
+            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => break,
             Err(e) => return Err(e.into()),
         }
     }
@@ -304,6 +333,7 @@ pub(crate) fn read_frame(
     width: &mut u16,
     height: &mut u16,
     ext_clipboard: &mut bool,
+    clipboard_text: &mut Option<Zeroizing<String>>,
 ) -> Result<Vec<u8>> {
     let frame_len = |w: u16, h: u16| usize::from(w) * usize::from(h) * 3;
     let mut rgb = vec![0u8; frame_len(*width, *height)];
@@ -311,9 +341,7 @@ pub(crate) fn read_frame(
     let mut got_pixels = false;
     for _ in 0..32 {
         let mut msg_type = [0u8; 1];
-        stream
-            .read_exact(&mut msg_type)
-            .context("read RFB server message")?;
+        stream.read_exact(&mut msg_type).context("read RFB server message")?;
         match msg_type[0] {
             0 => {
                 if read_framebuffer_update(stream, width, height, &mut rgb, &mut got_pixels)? {
@@ -328,16 +356,23 @@ pub(crate) fn read_frame(
             }
             1 => drain_colour_map(stream)?,
             2 => {}
-            3 => read_server_cut_text(stream, ext_clipboard)?,
-            other => bail!("unsupported RFB server message type {other}"),
+            3 => {
+                let clip = clipboard_text.as_deref().map(String::as_str);
+                if read_server_cut_text(stream, ext_clipboard, clip)?.lost_ownership {
+                    *clipboard_text = None;
+                }
+            }
+            other => return Err(wire_err(format!("unsupported RFB server message type {other}"))),
         }
     }
-    bail!("browser screen did not return framebuffer pixels")
+    Err(wire_err("browser screen did not return framebuffer pixels"))
 }
 
 fn validate_dimensions(width: u16, height: u16) -> Result<()> {
     if width == 0 || height == 0 || width > MAX_FB_DIMENSION || height > MAX_FB_DIMENSION {
-        bail!("invalid RFB framebuffer dimensions {width}x{height} (max {MAX_FB_DIMENSION})");
+        return Err(wire_err(format!(
+            "invalid RFB framebuffer dimensions {width}x{height} (max {MAX_FB_DIMENSION})"
+        )));
     }
     Ok(())
 }

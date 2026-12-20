@@ -7,7 +7,8 @@
 use anclav_app::{AppError, PersonDid, ReachResult, RuntimeStatus};
 use anclav_domain::{EventKind, MachineEvent, Profile, ProfileId};
 use serde::Serialize;
-use tauri::{AppHandle, Emitter};
+use tauri::Emitter;
+use crate::AppHandle;
 
 use crate::core::Core;
 use crate::error::CommandResult;

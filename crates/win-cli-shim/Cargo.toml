@@ -1,0 +1,29 @@
+[package]
+name = "anclav-win-cli-shim"
+description = "Thin Windows CLI shim (`anclav.exe`) that forwards arguments and stdio directly into the WSL2 anclav-engine."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "anclav-win-shim"
+path = "src/main.rs"
+
+[dependencies]
+anclav-win-host.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.60", features = [
+    "Win32_Foundation",
+    "Win32_Security_Cryptography",
+    "Win32_System_Console",
+    "Win32_System_Registry",
+    "Win32_System_Threading",
+    "Win32_UI_WindowsAndMessaging",
+] }
+zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
+
+[lints]
+workspace = true

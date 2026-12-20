@@ -194,3 +194,35 @@ fn server_view_and_picked_view_expose_wireguard_public_fields_only() {
     let sv_json = serde_json::to_string(&sv).unwrap();
     assert!(!sv_json.contains(PRIVATE), "{sv_json}");
 }
+
+#[test]
+fn pending_server_wg_clear_all_invalidates_pending_tokens() {
+    let pending = PendingServerWg::default();
+    let t1 = pending.store(sample_wg(51820));
+    let t2 = pending.store(sample_wg(51821));
+    pending.clear_all();
+    assert!(pending.take(&t1).is_none());
+    assert!(pending.take(&t2).is_none());
+    assert!(format!("{pending:?}").contains("count: 0"));
+}
+
+#[test]
+fn read_wireguard_conf_file_validates_regular_bounded_utf8_files() {
+    let tmp = tempfile::tempdir().unwrap();
+    let valid_path = tmp.path().join("wg0.conf");
+    std::fs::write(&valid_path, sample_conf(51820)).unwrap();
+    let wg = read_wireguard_conf_file(&valid_path).unwrap();
+    assert_eq!(wg.endpoint.to_string(), "vpn.example.com:51820");
+
+    let bad_utf8 = tmp.path().join("bin.conf");
+    std::fs::write(&bad_utf8, [0xff, 0xfe, 0xfd]).unwrap();
+    assert_eq!(read_wireguard_conf_file(&bad_utf8).unwrap_err().code, Code::WireGuard);
+
+    let huge_path = tmp.path().join("huge.conf");
+    std::fs::write(&huge_path, vec![b'a'; MAX_WG_CONF_BYTES + 1]).unwrap();
+    assert_eq!(
+        read_wireguard_conf_file(&huge_path).unwrap_err().code,
+        Code::WireGuard
+    );
+    assert_eq!(read_wireguard_conf_file(tmp.path()).unwrap_err().code, Code::WireGuard);
+}

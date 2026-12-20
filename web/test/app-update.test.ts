@@ -6,8 +6,13 @@ import { h, renderUi, screen, userClick, waitFor } from './render.ts'
 import { SidebarUpdateButton } from '../src/app/SidebarUpdateButton.tsx'
 import { AboutSettings, VersionRow } from '../src/features/settings/components/AppSections.tsx'
 import { isSafeAppReleaseUrl } from '../src/features/settings/components/app-update.ts'
-import { CoreError, type AppUpdateCheck } from '../src/shared/api.ts'
-import { resetAppUpdateStoreForTest } from '../src/shared/app-update-store.ts'
+import { api, CoreError, type AppUpdateCheck } from '../src/shared/api.ts'
+import {
+  checkAppUpdate,
+  resetAppUpdateStoreForTest,
+  startAppUpdateMonitor,
+} from '../src/shared/app-update-store.ts'
+import { publishWinEngineReadiness, resetWinEngineStoreForTests } from '../src/shared/win-engine-store.ts'
 
 const UP_TO_DATE: AppUpdateCheck = {
   currentVersion: '0.1.0',
@@ -199,6 +204,69 @@ describe('SidebarUpdateButton states', () => {
     assert.equal(toggle.getAttribute('aria-checked'), 'false')
     await userClick(toggle)
     assert.equal(toggle.getAttribute('aria-checked'), 'true')
+  })
+
+  it('re-triggers silent startup check when Windows engine becomes runnable mid-flight', async () => {
+    const saved = {
+      onAppUpdate: api.onAppUpdate,
+      appUpdateStatus: api.appUpdateStatus,
+      telemetryState: api.telemetryState,
+      checkAppUpdate: api.checkAppUpdate,
+    }
+    const w = window as { __TAURI_INTERNALS__?: unknown }
+    const hadTauri = '__TAURI_INTERNALS__' in w
+    const prevTauri = w.__TAURI_INTERNALS__
+    w.__TAURI_INTERNALS__ = {}
+
+    let checkCalls = 0
+    let rejectFirst!: (err: Error) => void
+    api.onAppUpdate = () => () => {}
+    api.appUpdateStatus = async () => ({ state: 'idle' })
+    api.telemetryState = async () => ({
+      enabled: false,
+      asked: true,
+      envDisabled: false,
+      installId: null,
+      endpoint: '',
+      previewJson: '{}',
+    })
+    api.checkAppUpdate = () => {
+      checkCalls += 1
+      if (checkCalls === 1) {
+        return new Promise<AppUpdateCheck>((_, reject) => { rejectFirst = reject })
+      }
+      return Promise.resolve(UP_TO_DATE)
+    }
+
+    try {
+      startAppUpdateMonitor()
+      const first = checkAppUpdate({ silent: true, background: true })
+      await waitFor(() => assert.equal(checkCalls, 1))
+      publishWinEngineReadiness({
+        state: 'ready',
+        probe: {
+          arch: 'x86_64',
+          kernel: '6.6.87-microsoft-standard-WSL2',
+          cpu_virt: 'intel_vmx',
+          kvm: 'read_write',
+          fuse_rw: true,
+          interop_blocked: true,
+          engine_version: '0.3.9',
+        },
+      })
+      rejectFirst(new Error('WSL2 engine is not running'))
+      await first
+      await waitFor(() => assert.equal(checkCalls, 2))
+    } finally {
+      resetAppUpdateStoreForTest()
+      api.onAppUpdate = saved.onAppUpdate
+      api.appUpdateStatus = saved.appUpdateStatus
+      api.telemetryState = saved.telemetryState
+      api.checkAppUpdate = saved.checkAppUpdate
+      if (hadTauri) w.__TAURI_INTERNALS__ = prevTauri
+      else delete w.__TAURI_INTERNALS__
+      resetWinEngineStoreForTests()
+    }
   })
 })
 

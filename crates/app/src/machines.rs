@@ -321,7 +321,7 @@ where
         }
         bootable_image(self.images, self.runtime)?;
         resolve_exit(&profile, self.vault, self.proxies)?;
-        check_entry_ready(&profile, default_entry, self.vault)?;
+        check_entry_ready(&profile, default_entry, self.vault, self.proxies)?;
         if profile.location.is_local() && profile.encrypted {
             let _ = local_disk_key(self.vault, &profile)?;
         }

@@ -107,7 +107,7 @@ fn set_for_profile(ctx: &Ctx, profile: &str, args: &EntryTargetArgs) -> Result<(
     let pid = ProfileId::try_from(profile)?;
     let choice = parse_profile_choice(ctx, &args.target, args.password_file.as_ref())?;
     ctx.prepare_secrets();
-    let updated = set_profile_entry(&ctx.profiles, &ctx.vault, &pid, choice)?;
+    let updated = set_profile_entry(&ctx.profiles, &ctx.vault, &ctx.proxies, &pid, choice)?;
     let default_entry = load_default_entry(ctx)?;
     let effective = effective_entry_route(&updated, &default_entry);
     println!(
@@ -121,7 +121,13 @@ fn set_for_profile(ctx: &Ctx, profile: &str, args: &EntryTargetArgs) -> Result<(
 fn clear_for_profile(ctx: &Ctx, profile: &str) -> Result<()> {
     let pid = ProfileId::try_from(profile)?;
     ctx.prepare_secrets();
-    let updated = set_profile_entry(&ctx.profiles, &ctx.vault, &pid, ProfileEntryChoice::Inherit)?;
+    let updated = set_profile_entry(
+        &ctx.profiles,
+        &ctx.vault,
+        &ctx.proxies,
+        &pid,
+        ProfileEntryChoice::Inherit,
+    )?;
     let default_entry = load_default_entry(ctx)?;
     let effective = effective_entry_route(&updated, &default_entry);
     println!(

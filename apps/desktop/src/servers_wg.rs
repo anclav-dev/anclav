@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use anclav_domain::{Exit, WireGuard, check_route};
 use rand::Rng;
 use serde::{Deserialize, Serialize};
-use tauri::AppHandle;
+use crate::AppHandle;
 use zeroize::Zeroizing;
 
 use crate::dialogs;
@@ -119,6 +119,14 @@ impl PendingServerWg {
         Some((wg, restore))
     }
 
+    /// Drops and zeroizes every pending WireGuard configuration (e.g. on Panic Lock).
+    pub(crate) fn clear_all(&self) {
+        self.entries
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
+    }
+
     fn take_at(&self, token: &str, now: Instant) -> Option<(WireGuard, Instant)> {
         let mut queue = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
         Self::prune(&mut queue, now);
@@ -213,9 +221,8 @@ pub(crate) fn resolve_route(
 }
 
 /// Opens a regular `.conf` file non-blockingly, reads up to `MAX_WG_CONF_BYTES`
-/// into zeroized buffers, parses it strictly, and verifies it is acceptable as
-/// a server route.
-pub(crate) fn read_wireguard_conf(path: &Path) -> CommandResult<WireGuard> {
+/// into zeroized buffers, and parses it strictly as a [`WireGuard`] config.
+pub(crate) fn read_wireguard_conf_file(path: &Path) -> CommandResult<WireGuard> {
     let mut options = std::fs::OpenOptions::new();
     options.read(true);
     #[cfg(unix)]
@@ -239,7 +246,13 @@ pub(crate) fn read_wireguard_conf(path: &Path) -> CommandResult<WireGuard> {
             return Err(CommandError::new(Code::WireGuard).with("problem", "configuration file is not UTF-8"));
         }
     };
-    let wg = WireGuard::from_conf(&text)?;
+    Ok(WireGuard::from_conf(&text)?)
+}
+
+/// Opens a regular `.conf` file via [`read_wireguard_conf_file`] and verifies
+/// it is acceptable as a server route.
+pub(crate) fn read_wireguard_conf(path: &Path) -> CommandResult<WireGuard> {
+    let wg = read_wireguard_conf_file(path)?;
     let public = Exit::WireGuard(Box::new(wg.clone())).public();
     check_route(&public).map_err(|e| command_error(&anclav_app::AppError::Server(e)))?;
     Ok(wg)

@@ -10,6 +10,7 @@
 :root {
   --desktop-traffic-lights-inset: 0px;
   --desktop-rescue-inset: 3rem;
+  --desktop-win-controls-inset: 0px;
 }
 
 html[data-desktop="mac"] {
@@ -20,6 +21,22 @@ html[data-desktop="mac"] {
 html[data-desktop="mac"][data-fullscreen] {
   --desktop-traffic-lights-inset: 0px;
   --desktop-rescue-inset: 3rem;
+}
+
+html[data-desktop="windows"] {
+  --desktop-win-controls-inset: 138px;
+}
+
+/* Keep Windows Fluent caption buttons (3×46 px = 138 px) and 10×10 glyphs
+   px-fixed so user `uiSize` scaling (14..20 px) never overflows the inset. */
+[data-win-window-controls] [data-slot="button"] {
+  width: 46px;
+  height: 100%;
+}
+
+[data-win-window-controls] [data-slot="button"] svg {
+  width: 10px;
+  height: 10px;
 }
 
 /* Desktop sidebar & icon rail macOS traffic-light clearance (`min-width: 901px`
@@ -70,7 +87,7 @@ html[data-desktop="mac"][data-fullscreen] {
   /* Icon rail in Settings on mid-size macOS windows: widen the rail column to
      84 px (16 + 52 + 16 symmetric clearance around the traffic lights) and
      start icons below the 44 px header row so all three window buttons sit
-     cleanly inside the `#111111` rail with no vertical seam slicing them. */
+     cleanly inside the `#080808` rail with no vertical seam slicing them. */
   html[data-desktop="mac"]:not([data-fullscreen]) [data-app-frame]:has([data-sidebar-look="rail"]) {
     grid-template-columns: 84px minmax(0, 1fr);
   }
@@ -85,6 +102,12 @@ html[data-desktop="mac"][data-fullscreen] {
      y = 0 above the scrollable section list. */
   [data-app-frame][data-sidebar-collapsed] [data-settings-nav-drag] {
     display: block;
+  }
+
+  /* When the Windows engine status banner already occupies y = 0 with rescue
+     inset padding, suppress the empty Settings drag strip below it. */
+  [data-app-frame][data-sidebar-collapsed]:has([data-win-engine-banner]) [data-settings-nav-drag] {
+    display: none;
   }
 }
 
@@ -127,4 +150,29 @@ html[data-desktop="mac"]:not([data-fullscreen]) [data-desktop-collapsed-toggle] 
 html[data-desktop="mac"]:not([data-fullscreen]) [data-browser-window-titlebar],
 html[data-desktop="mac"]:not([data-fullscreen]) [data-process-window-titlebar] {
   padding-inline-start: var(--desktop-traffic-lights-inset);
+}
+
+/* Windows frameless caption controls (`app/WinWindowControls.tsx`, 3×46 px
+   pinned top-right in the 44 px header row): clear them on every top bar
+   that sits at `y = 0` and reaches the right edge. Scoped strictly to
+   `html[data-desktop="windows"]` for zero impact on macOS and Linux. */
+@media (min-width: 901px) {
+  html[data-desktop="windows"] [data-profile-topbar],
+  html[data-desktop="windows"] [data-workspace-bar],
+  html[data-desktop="windows"] #panel-settings header[data-tauri-drag-region],
+  html[data-desktop="windows"] [data-win-engine-banner]:first-child[role="status"],
+  html[data-desktop="windows"] [data-win-engine-banner]:first-child > [role="status"],
+  html[data-desktop="windows"] [data-win-engine-banner]:first-child > [role="alert"] {
+    padding-inline-end: calc(var(--desktop-win-controls-inset) + 12px);
+  }
+
+  html[data-desktop="windows"] [data-win-engine-banner]:first-child[role="status"],
+  html[data-desktop="windows"] [data-win-engine-banner]:first-child > [role="status"],
+  html[data-desktop="windows"] [data-win-engine-banner]:first-child > [role="alert"] {
+    min-height: var(--workspace-topbar-height);
+  }
+}
+
+html[data-desktop="windows"] [data-desktop-narrow-bar] {
+  padding-inline-end: calc(var(--desktop-win-controls-inset) + 12px);
 }

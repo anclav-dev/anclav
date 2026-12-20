@@ -145,4 +145,6 @@ export const esProviders: Record<string, string> = {
   'Copy the saved API key; the clipboard clears itself in 30 seconds': 'Copia la clave de API guardada; el portapapeles se vaciará en 30 segundos',
   'Found on this computer:': 'Encontrado en este equipo:',
   'Added {name}': 'Añadido: {name}',
+  'Variable pages': 'Páginas de variables',
+  'Model endpoint pages': 'Páginas de modelos propios',
 }

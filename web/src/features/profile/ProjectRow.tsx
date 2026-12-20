@@ -9,6 +9,7 @@ import {
 
 import { CoreError, type ProjectFiles, type ProjectView } from '~/shared/api'
 import { num, t, tn } from '~/shared/i18n'
+import { desktopPlatform } from '~/shared/lib/platform'
 import { Button, IconButton, InlineButton } from '~/shared/ui/button'
 import { clipboard } from '~/shared/ui/context-menu'
 import { showError } from '~/shared/ui/error-toast'
@@ -41,6 +42,12 @@ export type ProjectActions = {
 const CHUNK = 50
 /** A file row's height (`h-7`), for the space a chunk keeps while away. */
 const ROW_PX = 28
+
+function revealLabel(): string {
+  const platform = desktopPlatform()
+  if (platform === 'windows') return t('Show in File Explorer')
+  return platform === 'linux' ? t('Show in file manager') : t('Show in Finder')
+}
 
 export function ProjectRow({ project: p, running, actions, firstCopy = false }: {
   project: ProjectView
@@ -95,7 +102,7 @@ export function ProjectRow({ project: p, running, actions, firstCopy = false }: 
             <MenuPopup align="end">
               <MenuItem onClick={() => actions.onReveal(p)} hint={t('Show its copy on this computer')}>
                 <FolderOpenIcon aria-hidden />
-                {t('Show in Finder')}
+                {revealLabel()}
               </MenuItem>
               <MenuSeparator />
               <MenuItem variant="destructive" onClick={() => actions.onRemove(p)} hint={t('Stop syncing; both copies stay as they are')}>
@@ -152,7 +159,7 @@ function ProjectDetails({ project: p, actions }: { project: ProjectView; actions
         <Files title={conflictsWord(p.conflictCount)}
           note={t('Both sides were edited: the newer version stays, the other is kept beside it.')}
           files={files?.conflicts ?? p.conflicts} count={p.conflictCount} more={more}
-          action={{ label: t('Show in Finder'), onClick: file => actions.onReveal(p, file) }} />
+          action={{ label: revealLabel(), onClick: file => actions.onReveal(p, file) }} />
       ) : null}
       {p.heldBackCount > 0 ? (
         <Files title={tn(p.heldBackCount, { one: '{n} file held back', other: '{n} files held back' })}
@@ -161,7 +168,7 @@ function ProjectDetails({ project: p, actions }: { project: ProjectView; actions
             other: "They name this computer's home folder, so they stay on this computer.",
           })}
           files={files?.heldBack ?? p.heldBack} count={p.heldBackCount} more={more}
-          action={{ label: t('Show in Finder'), onClick: file => actions.onReveal(p, file) }} />
+          action={{ label: revealLabel(), onClick: file => actions.onReveal(p, file) }} />
       ) : null}
       {p.guestKeptCount > 0 ? (
         <Files title={tn(p.guestKeptCount, { one: '{n} file kept in the machine', other: '{n} files kept in the machine' })}

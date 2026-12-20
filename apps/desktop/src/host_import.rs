@@ -10,7 +10,7 @@ use anclav_app::{DiscoveredHostConfig, import_host_configs, preview_host_configs
 use anclav_domain::EndpointKind;
 use anclav_store_fs::FsHostProviderDiscoverer;
 use serde::Serialize;
-use tauri::AppHandle;
+use crate::AppHandle;
 
 use crate::error::CommandResult;
 use crate::harnesses::{HarnessesView, view};
@@ -67,6 +67,26 @@ fn filter_host_config_rows(
         .collect()
 }
 
+fn host_provider_discoverer_for(
+    win_home: Option<std::path::PathBuf>,
+    win_appdata: Option<std::path::PathBuf>,
+) -> FsHostProviderDiscoverer {
+    match win_home {
+        Some(home) => {
+            let discoverer = FsHostProviderDiscoverer::new(home);
+            match win_appdata {
+                Some(appdata) => discoverer.with_config_dir(appdata),
+                None => discoverer,
+            }
+        }
+        None => FsHostProviderDiscoverer::for_current_user(),
+    }
+}
+
+fn host_provider_discoverer() -> FsHostProviderDiscoverer {
+    host_provider_discoverer_for(crate::core::win_home_dir(), crate::core::win_appdata_dir())
+}
+
 /// Scans this computer read-only when the user explicitly clicks
 /// «Import from this computer…», returning strictly redacted previews.
 /// When `harness` is `Some(id)`, restricts results to that canonical harness id.
@@ -76,7 +96,7 @@ pub async fn discover_host_provider_configs(
     harness: Option<String>,
 ) -> CommandResult<Vec<DiscoveredHostConfigRow>> {
     off_main::run(app, move |_, _| {
-        let discoverer = FsHostProviderDiscoverer::for_current_user();
+        let discoverer = host_provider_discoverer();
         let found = preview_host_configs(&discoverer)?;
         Ok(filter_host_config_rows(found, harness.as_deref()))
     })
@@ -94,7 +114,7 @@ pub async fn import_host_provider_configs(
     off_main::run(app, move |_, shared| {
         shared.core.prepare_secrets();
         let profile = shared.core.profile(&id)?;
-        let discoverer = FsHostProviderDiscoverer::for_current_user();
+        let discoverer = host_provider_discoverer();
         let outcome = import_host_configs(
             &shared.core.endpoints(),
             &shared.core.providers(),
@@ -165,5 +185,26 @@ mod tests {
         assert_eq!(obj.len(), 10);
         assert_eq!(obj["harness"], "cursor");
         assert_eq!(obj["hasApiKey"], true);
+    }
+
+    #[test]
+    fn windows_appdata_dir_is_scanned_alongside_win_home() {
+        let tmp = tempfile::tempdir().unwrap();
+        let win_home = tmp.path().join("home");
+        let appdata = tmp.path().join("appdata");
+        std::fs::create_dir_all(&win_home).unwrap();
+        std::fs::create_dir_all(appdata.join("cursor")).unwrap();
+        std::fs::write(
+            appdata.join("cursor/cli-config.json"),
+            r#"{"apiKey":"sk-win-appdata-test-key-12345"}"#,
+        )
+        .unwrap();
+
+        let discoverer = host_provider_discoverer_for(Some(win_home), Some(appdata));
+        let found = preview_host_configs(&discoverer).unwrap();
+        assert!(
+            found.iter().any(|c| c.id == "cursor:api-key" && c.has_api_key),
+            "expected cursor config from APPDATA, got {found:?}"
+        );
     }
 }

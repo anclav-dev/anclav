@@ -346,4 +346,5 @@ export const esNetwork: Record<string, string> = {
 
   // Proxy library pagination.
   'Proxy pages': 'Páginas de proxies',
+  'Blocked host pages': 'Páginas de hosts bloqueados',
 }

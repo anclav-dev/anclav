@@ -10,7 +10,7 @@ use anclav_domain::{
 };
 
 #[path = "harnesses_arch.rs"]
-mod arch;
+pub(crate) mod arch;
 
 use crate::boot::{direct_host_environment, environment};
 use crate::entry::effective_entry_route;

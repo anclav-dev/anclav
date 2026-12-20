@@ -1,17 +1,14 @@
 /* The one way the UI reaches the core: typed wrappers over the desktop app's
-   Tauri commands (apps/desktop/src) and its events. The types mirror the Rust
-   structs the commands return (serde, `rename_all = "camelCase"`).
-
-   Outside the desktop app (`npm run dev` in a browser), and in a review build of
-   the app (`VITE_PREVIEW=1`), there is no core: the calls answer with sample data
-   (`api-preview.ts`) after a short delay, so the screens and their loading
-   states can be reviewed. A release build has no sample data at all. */
+   Tauri commands (`apps/desktop/src`) and events. Outside Tauri (`VITE_PREVIEW=1`)
+   sample data (`api-preview.ts`) answers instead; release builds omit samples. */
 import { Channel, invoke, isTauri } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import type { CoreApi, CoreErrorData, CoreErrorKind, ProcessEvent, TerminalEvent, TransferEvent, ViewEvent } from './api-types'
 import { coreHostApi } from './api-core-host'
 import { coreToolsApi } from './api-core-tools'
 import { CoreError, errorDetail } from './core-errors'
+import { isWindowsDesktop, routeWindowsCommand } from './win-bridge'
+import { winTransferCall, winWatchProcesses } from './win-stream-bridge'
 
 export type * from './api-types'
 export { CoreError, errorDetail, errorField } from './core-errors'
@@ -29,8 +26,11 @@ const LOG_COMMAND = 'log_error'
 
 /** A command; bytes (a `Uint8Array`) go as its raw request body, with what
  *  else it needs in `headers`. */
-function call<T>(command: string, args?: Record<string, unknown> | Uint8Array, headers?: Record<string, string>): Promise<T> {
-  return invoke<T>(command, args, headers && { headers }).catch((e: unknown) => {
+async function call<T>(command: string, args?: Record<string, unknown> | Uint8Array, headers?: Record<string, string>): Promise<T> {
+  try {
+    const routed = isWindowsDesktop() ? routeWindowsCommand(command, args, headers) : { command, args, headers }
+    return await invoke<T>(routed.command, routed.args, routed.headers && { headers: routed.headers })
+  } catch (e: unknown) {
     const raw = e as Partial<CoreErrorData> | string
     const error = typeof raw === 'object' && raw && raw.kind && raw.code
       ? new CoreError(raw as CoreErrorData)
@@ -40,7 +40,7 @@ function call<T>(command: string, args?: Record<string, unknown> | Uint8Array, h
       invoke(LOG_COMMAND, { command, detail }).catch(() => { console.error(`anclav: ${command}:`, detail) })
     }
     throw error
-  })
+  }
 }
 
 function subscribe<T>(event: string, listener: (payload: T) => void): () => void {
@@ -329,15 +329,18 @@ const coreApi: CoreApi = {
   filesMakeFolder: (id, folder, name, root) => call('files_make_folder', root ? { id, folder, name, root } : { id, folder, name }),
   filesRename: (id, path, name, root) => call('files_rename', root ? { id, path, name, root } : { id, path, name }),
   filesDelete: (id, path, root) => call('files_delete', root ? { id, path, root } : { id, path }),
-  filesDownload: (id, path, folder, title, transfer, onProgress) =>
-    call('files_download', { id, path, folder, title, transfer, events: progress(onProgress) }),
+  filesDownload: (id, path, folder, title, transfer, onProgress) => isWindowsDesktop()
+    ? winTransferCall(call, subscribe, 'files_download', { id, path, folder, title }, transfer, onProgress)
+    : call('files_download', { id, path, folder, title, transfer, events: progress(onProgress) }),
   filesPickUploads: title => call('files_pick_uploads', { title }),
   filesPasteClipboard: () => call('files_paste_clipboard'),
   filesDiscardUploads: tokens => call('files_discard_uploads', { tokens }),
-  filesUpload: (id, folder, token, overwrite, transfer, onProgress) =>
-    call('files_upload', { id, folder, token, overwrite, transfer, events: progress(onProgress) }),
+  filesUpload: (id, folder, token, overwrite, transfer, onProgress) => isWindowsDesktop()
+    ? winTransferCall(call, subscribe, 'files_upload', { id, folder, token, overwrite }, transfer, onProgress)
+    : call('files_upload', { id, folder, token, overwrite, transfer, events: progress(onProgress) }),
   filesCancel: transfer => call('files_cancel', { transfer }),
   async watchProcesses(id, details, onEvent) {
+    if (isWindowsDesktop()) return winWatchProcesses(call, subscribe, id, details, onEvent)
     const events = new Channel<ProcessEvent>()
     events.onmessage = onEvent
     const watch = await call<number>('processes_watch', { id, details, events })
@@ -380,7 +383,7 @@ const coreApi: CoreApi = {
   terminalType: (id, text) => call('terminal_type', { id, text }),
   terminalGreeting: (id, text, slot) => call('terminal_greeting', { id, slot, text }),
   terminalWindowShow: id => call('terminal_window_show', { id }),
-  terminalWindowClose: id => call('terminal_window_close', { id }),
+  terminalWindowClose: (id, end) => call('terminal_window_close', end === undefined ? { id } : { id, end }),
   terminalProfile: () => call('terminal_profile'),
   terminalSettings: () => call('terminal_settings'),
   setTerminalSettings: settings => call('set_terminal_settings', { settings }),

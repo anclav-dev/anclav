@@ -243,6 +243,67 @@ fn ask_session_grant_revocation_and_timeout_denial() {
 }
 
 #[test]
+fn set_grant_session_allows_when_disk_persists_ask_and_revokes_on_delete_or_disable() {
+    let tmp = TempDir::new().unwrap();
+    let project_dir = tmp.path().join("demo");
+    fs::create_dir_all(&project_dir).unwrap();
+
+    let spec = make_test_spec(tmp.path(), &project_dir);
+    write_tool_grant(&spec.permissions_path, "mac-dev", CARGO_TOOL_ID, Grant::Ask);
+    let sock = tmp.path().join("host-build-set-session.sock");
+    let runner = Arc::new(PolicyAndRedactRunner {
+        spec: spec.clone(),
+        barrier: None,
+    });
+    let live = spawn_listener_with(
+        &sock,
+        spec.clone(),
+        runner,
+        None,
+        None,
+        Isolation::Caged,
+        Duration::from_millis(200),
+    );
+
+    // Desktop Settings persists Grant::Ask on disk and sends Live::set_grant(Session).
+    live.set_grant(CARGO_TOOL_ID, Grant::Session);
+    assert!(matches!(
+        send_check(&sock, "demo"),
+        HostBuildWireResponse::Completed { exit_code: 0, .. }
+    ));
+    assert_eq!(live.drain_runs().last().unwrap().allowed_by, Some(AllowedBy::Session));
+
+    // Subsequent external deletion of permissions.json revokes the latched session grant.
+    fs::remove_file(&spec.permissions_path).unwrap();
+    assert!(matches!(
+        send_check(&sock, "demo"),
+        HostBuildWireResponse::Denied { .. }
+    ));
+
+    // Re-enabling on disk + set_grant(Session) works, then disabling on disk refuses.
+    write_tool_grant(&spec.permissions_path, "mac-dev", CARGO_TOOL_ID, Grant::Ask);
+    live.set_grant(CARGO_TOOL_ID, Grant::Session);
+    assert!(matches!(
+        send_check(&sock, "demo"),
+        HostBuildWireResponse::Completed { exit_code: 0, .. }
+    ));
+    let mut disabled = anclav_domain::PermissionsState::default();
+    disabled.set(
+        &anclav_domain::profile_subject(&spec.profile_id),
+        &anclav_domain::tool_capability(CARGO_TOOL_ID),
+        anclav_domain::Permission {
+            enabled: false,
+            grant: Grant::Ask,
+        },
+    );
+    fs::write(&spec.permissions_path, serde_json::to_vec(&disabled).unwrap()).unwrap();
+    assert!(matches!(
+        send_check(&sock, "demo"),
+        HostBuildWireResponse::Refused { .. }
+    ));
+}
+
+#[test]
 fn concurrent_turns_mode_changes_project_updates_and_older_image() {
     use std::os::unix::net::UnixStream;
 

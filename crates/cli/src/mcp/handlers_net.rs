@@ -74,17 +74,29 @@ fn network_set_exit(ctx: &Ctx, args: &Map<String, Value>) -> Result<Value> {
     // The rule is the app's, checked under the profile's lock
     // (`ExitAsker::Agent`); a pinned profile is refused here as well before an
     // SSH exit makes a key on the person's server.
-    let mut retired: Option<Exit> = None;
     let updated = if let Some(raw_proxy) = exit_spec.strip_prefix("saved:") {
         let proxy_id = ProxyId::try_from(raw_proxy)?;
         ctx.prepare_secrets_noninteractive()?;
-        ctx.profile_service()
-            .set_saved_exit_as(&pid, &proxy_id, &ctx.proxies, ExitAsker::Agent)?
+        let old = ctx.snapshot_ssh_exit(&pid);
+        let updated =
+            ctx.profile_service()
+                .set_saved_exit_as(&pid, &proxy_id, &ctx.proxies, ExitAsker::Agent)?;
+        if let Some(old) = old {
+            // One out of reach keeps its line until the person removes it.
+            let _ = ctx.servers_service().retire_exit_key(&old, &Exit::None);
+        }
+        updated
     } else {
-        let exit = match exit_spec {
-            "none" => Exit::None,
-            "system" => Exit::System,
-            "tor" => Exit::Tor(TorConfig::default()),
+        let (exit, retired) = match exit_spec {
+            "none" | "system" | "tor" => {
+                let exit = match exit_spec {
+                    "none" => Exit::None,
+                    "system" => Exit::System,
+                    _ => Exit::Tor(TorConfig::default()),
+                };
+                ctx.prepare_secrets_noninteractive()?;
+                (exit, ctx.snapshot_ssh_exit(&pid))
+            }
             spec if spec.eq_ignore_ascii_case("ssh") || is_ssh_exit_url(spec) => {
                 let current = ctx.profile_service().get(&pid)?;
                 if current.exit_pin != ExitPin::Off {
@@ -93,10 +105,7 @@ fn network_set_exit(ctx: &Ctx, args: &Map<String, Value>) -> Result<Value> {
                 // Secrets first: the exit now (its key may serve again) and the server's key.
                 ctx.prepare_secrets_noninteractive()?;
                 // A broken saved proxy never keeps the profile from another exit.
-                let saved = ctx
-                    .profile_service()
-                    .exit_with(&current, &ctx.proxies)
-                    .unwrap_or(Exit::None);
+                let saved = ctx.snapshot_ssh_exit(&pid).unwrap_or(Exit::None);
                 let exit_for = if current.location.is_local() {
                     ExitFor::ThisComputer
                 } else {
@@ -107,15 +116,13 @@ fn network_set_exit(ctx: &Ctx, args: &Map<String, Value>) -> Result<Value> {
                     current: &saved,
                 };
                 let exit = build_mcp_ssh_exit(ctx, spec, args, for_profile)?;
-                retired = Some(saved);
-                exit
+                (exit, Some(saved))
             }
             _ => bail!(
                 "exit must be 'none', 'system', 'tor', 'saved:<proxy_id>', or 'ssh' with 'ssh_server' \
                  (raw proxy credentials are not accepted via MCP)"
             ),
         };
-        ctx.prepare_secrets_noninteractive()?;
         let updated = ctx.profile_service().set_exit_as(&pid, &exit, ExitAsker::Agent)?;
         if let Some(old) = retired {
             // One out of reach keeps its line until the person removes it.

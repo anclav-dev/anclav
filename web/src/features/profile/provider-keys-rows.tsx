@@ -353,6 +353,9 @@ export function DetectedHostConfigsStrip({
                 <span className="truncate font-medium text-foreground">
                   <VisibleText text={item.label} />
                 </span>
+                {item.destination === 'own-model' ? (
+                  <Badge variant="quiet">{t('Own model')}</Badge>
+                ) : null}
               </div>
               <Button size="xs" variant="outline" disabled={work.busy !== null} onClick={add}>
                 {adding ? <Spinner /> : <PlusIcon aria-hidden />}

@@ -331,6 +331,7 @@ fn upstream_requests_leave_from_the_server_never_from_here() {
             ("PATH".into(), "/usr/bin:/bin".into()),
             ("ARGS_OUT".into(), out.clone().into()),
         ],
+        staged_key: None,
     });
 
     let sock = dir.path().join("vault-proxy.sock");
@@ -383,6 +384,7 @@ fn only_a_plain_upstream_host_reaches_the_ssh_command_line() {
         program: crate::command::host_program("ssh"),
         args: Vec::new(),
         env: Vec::new(),
+        staged_key: None,
     });
     let dialer = UpstreamDialer::Server(from_server);
     for host in ["-oProxyCommand=x", "a b", "", ".x", "a;b"] {

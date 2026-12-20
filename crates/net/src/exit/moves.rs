@@ -142,20 +142,40 @@ fn arp_mac_macos(text: &str) -> Option<String> {
     mac.contains(':').then(|| mac.to_ascii_lowercase())
 }
 
-/// The default route's gateway in `/proc/net/route` (little-endian hex).
+/// `RTF_UP | RTF_GATEWAY` in `<linux/route.h>`: an active gateway route.
+#[cfg(any(not(target_os = "macos"), test))]
+const RTF_UP_GATEWAY: u32 = 0x3;
+/// `ATF_COM` in `<linux/if_arp.h>`: a completed ARP entry with a valid hardware address.
+#[cfg(any(not(target_os = "macos"), test))]
+const ATF_COM: u32 = 0x2;
+
+/// The active default route's gateway with the lowest metric in `/proc/net/route`
+/// (little-endian hex).
 #[cfg(any(not(target_os = "macos"), test))]
 fn proc_route_gateway(text: &str) -> Option<Ipv4Addr> {
-    text.lines().skip(1).find_map(|l| {
-        let f: Vec<&str> = l.split_whitespace().collect();
-        if f.get(1) != Some(&"00000000") {
-            return None;
-        }
-        let raw = u32::from_str_radix(f.get(2)?, 16).ok()?;
-        (raw != 0).then(|| Ipv4Addr::from(raw.to_le_bytes()))
-    })
+    text.lines()
+        .skip(1)
+        .filter_map(|l| {
+            let f: Vec<&str> = l.split_whitespace().collect();
+            if f.get(1) != Some(&"00000000") || f.get(7) != Some(&"00000000") {
+                return None;
+            }
+            let raw = u32::from_str_radix(f.get(2)?, 16).ok()?;
+            if raw == 0 {
+                return None;
+            }
+            let flags = u32::from_str_radix(f.get(3)?, 16).ok()?;
+            if (flags & RTF_UP_GATEWAY) != RTF_UP_GATEWAY {
+                return None;
+            }
+            let metric: u32 = f.get(6)?.parse().ok()?;
+            Some((metric, Ipv4Addr::from(raw.to_le_bytes())))
+        })
+        .min_by_key(|&(metric, _)| metric)
+        .map(|(_, ip)| ip)
 }
 
-/// `ip`'s hardware address in `/proc/net/arp`.
+/// `ip`'s completed hardware address in `/proc/net/arp`.
 #[cfg(any(not(target_os = "macos"), test))]
 fn proc_arp_mac(text: &str, ip: Ipv4Addr) -> Option<String> {
     let want = ip.to_string();
@@ -164,7 +184,18 @@ fn proc_arp_mac(text: &str, ip: Ipv4Addr) -> Option<String> {
         if f.next() != Some(want.as_str()) {
             return None;
         }
-        f.nth(2).map(str::to_ascii_lowercase)
+        let _hw_type = f.next()?;
+        let flags_raw = f.next()?;
+        let flags_hex = flags_raw
+            .strip_prefix("0x")
+            .or_else(|| flags_raw.strip_prefix("0X"))
+            .unwrap_or(flags_raw);
+        let flags = u32::from_str_radix(flags_hex, 16).ok()?;
+        if (flags & ATF_COM) == 0 {
+            return None;
+        }
+        let mac = f.next()?.to_ascii_lowercase();
+        (mac.contains(':') && mac != "00:00:00:00:00:00").then_some(mac)
     })
 }
 
@@ -211,8 +242,9 @@ mod tests {
             Some("aa:bb:cc:0:0:1")
         );
         assert_eq!(arp_mac_macos("192.168.1.1 (192.168.1.1) -- no entry\n"), None);
-        let proc_route = "Iface\tDestination\tGateway \tFlags\nenp0s1\t0000A8C0\t00000000\t0001\n\
-                          enp0s1\t00000000\t0101A8C0\t0003\n";
+        let proc_route = "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\n\
+                          enp0s1\t0000A8C0\t00000000\t0001\t0\t0\t100\t00FFFFFF\n\
+                          enp0s1\t00000000\t0101A8C0\t0003\t0\t0\t100\t00000000\n";
         assert_eq!(
             proc_route_gateway(proc_route),
             Some(Ipv4Addr::new(192, 168, 1, 1))
@@ -223,5 +255,51 @@ mod tests {
             proc_arp_mac(arp, Ipv4Addr::new(192, 168, 1, 1)).as_deref(),
             Some("aa:bb:cc:00:00:01")
         );
+    }
+
+    #[test]
+    fn proc_arp_requires_completed_flag_and_non_zero_mac() {
+        let ip = Ipv4Addr::new(192, 168, 1, 1);
+        let incomplete = "IP address       HW type     Flags       HW address            Mask     Device\n\
+                          192.168.1.1      0x1         0x0         00:00:00:00:00:00     *        enp0s1\n";
+        assert_eq!(proc_arp_mac(incomplete, ip), None);
+
+        let incomplete_with_mac = "IP address       HW type     Flags       HW address            Mask     Device\n\
+                                   192.168.1.1      0x1         0x0         aa:bb:cc:00:00:01     *        enp0s1\n";
+        assert_eq!(proc_arp_mac(incomplete_with_mac, ip), None);
+
+        let complete_zero_mac = "IP address       HW type     Flags       HW address            Mask     Device\n\
+                                 192.168.1.1      0x1         0x2         00:00:00:00:00:00     *        enp0s1\n";
+        assert_eq!(proc_arp_mac(complete_zero_mac, ip), None);
+
+        // Incomplete entry on one interface followed by a completed entry on another.
+        let mixed = "IP address       HW type     Flags       HW address            Mask     Device\n\
+                     192.168.1.1      0x1         0x0         00:00:00:00:00:00     *        eth0\n\
+                     192.168.1.1      0x1         0x2         AA:BB:CC:00:00:02     *        wlan0\n";
+        assert_eq!(proc_arp_mac(mixed, ip).as_deref(), Some("aa:bb:cc:00:00:02"));
+    }
+
+    #[test]
+    fn proc_route_selects_lowest_metric_up_gateway_default_route() {
+        let header = "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\n";
+        let routes = format!(
+            "{header}\
+             eth0\t0000A8C0\t0103A8C0\t0003\t0\t0\t0\t00FFFFFF\n\
+             tun1\t00000000\t0109000A\t0003\t0\t0\t0\t00000080\n\
+             tun0\t00000000\t0100000A\t0001\t0\t0\t10\t00000000\n\
+             eth2\t00000000\t0101000A\t0002\t0\t0\t5\t00000000\n\
+             eth3\t00000000\t00000000\t0003\t0\t0\t1\t00000000\n\
+             wlan0\t00000000\t0101A8C0\t0003\t0\t0\t600\t00000000\n\
+             eth1\t00000000\t0102A8C0\t0003\t0\t0\t100\t00000000\n"
+        );
+        assert_eq!(proc_route_gateway(&routes), Some(Ipv4Addr::new(192, 168, 2, 1)));
+
+        // Only non-gateway or down default routes yields None.
+        let no_valid = format!(
+            "{header}\
+             tun0\t00000000\t0100000A\t0001\t0\t0\t10\t00000000\n\
+             eth2\t00000000\t0101000A\t0002\t0\t0\t5\t00000000\n"
+        );
+        assert_eq!(proc_route_gateway(&no_valid), None);
     }
 }

@@ -230,7 +230,10 @@ impl HostBackend for LazyBackend {
     }
 
     fn extension_version(&self) -> Option<String> {
-        extension_copy_version(self.layout.home())
+        resolve_extension_version(
+            std::env::var_os("ANCLAV_WIN_LOCALAPPDATA_WSL").as_deref(),
+            self.layout.home(),
+        )
     }
 
     fn record_contact(&self, named: Option<&str>, version: &str) {
@@ -362,6 +365,29 @@ pub(crate) fn dispatch<B: HostBackend>(msg: &Value, backend: &B) -> Value {
         },
         _ => error_json("unknown op"),
     }
+}
+
+/// Reads the browser extension's copy version, preferring Windows
+/// `%LOCALAPPDATA%\anclav\browser-extension\manifest.json` (via
+/// `ANCLAV_WIN_LOCALAPPDATA_WSL`) before falling back to `layout_home`.
+pub(crate) fn resolve_extension_version(
+    win_localappdata: Option<&std::ffi::OsStr>,
+    layout_home: &Path,
+) -> Option<String> {
+    if let Some(val) = win_localappdata.filter(|v| !v.is_empty())
+        && !val.to_string_lossy().contains('\0')
+    {
+        let base = PathBuf::from(val);
+        if base.is_absolute()
+            && !base
+                .components()
+                .any(|c| matches!(c, std::path::Component::ParentDir))
+            && let Some(ver) = extension_copy_version(&base.join("anclav"))
+        {
+            return Some(ver);
+        }
+    }
+    extension_copy_version(layout_home)
 }
 
 fn error_json(message: &str) -> Value {

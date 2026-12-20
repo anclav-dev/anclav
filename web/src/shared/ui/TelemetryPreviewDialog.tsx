@@ -1,13 +1,15 @@
 /* Live JSON preview dialog for privacy-first opt-in telemetry. Shared by both
    the first-run `TelemetryPrompt` (app shell) and `TelemetryRow` (Settings). */
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { BarChart3Icon, CheckIcon, CopyIcon, RotateCwIcon } from 'lucide-react'
 
 import type { TelemetryView } from '~/shared/api'
 import { t } from '~/shared/i18n'
+import { useHighlight } from '~/shared/lib/use-highlight'
 
 import { Badge } from './badge'
 import { Button } from './button'
+import { CodeLines } from './code-lines'
 import { clipboard } from './context-menu'
 import {
   Dialog, DialogClose, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle,
@@ -15,6 +17,14 @@ import {
 import { showError } from './error-toast'
 import { Spinner } from './spinner'
 import { VisibleText } from './visible-text'
+
+function formatPreviewJson(raw: string): string {
+  try {
+    return JSON.stringify(JSON.parse(raw), null, 2)
+  } catch {
+    return raw
+  }
+}
 
 export function TelemetryPreviewDialog({
   open,
@@ -41,9 +51,14 @@ export function TelemetryPreviewDialog({
     }
   }, [])
 
+  const rawJson = view?.previewJson ?? '{}'
+  const formatted = useMemo(() => formatPreviewJson(rawJson), [rawJson])
+  const lines = useMemo(() => formatted.split('\n'), [formatted])
+  const painted = useHighlight(formatted, open ? 'json' : null)
+
   const copyJson = () => {
     if (!view) return
-    clipboard.write(view.previewJson).then(
+    clipboard.write(formatted).then(
       () => {
         if (!mountedRef.current) return
         setCopied(true)
@@ -79,12 +94,12 @@ export function TelemetryPreviewDialog({
               </Badge>
             </div>
           ) : null}
-          <pre
+          <div
             data-slot="telemetry-json-preview"
-            className="max-h-72 overflow-auto rounded-md border border-border/60 bg-field p-3 font-mono text-xs whitespace-pre-wrap [overflow-wrap:anywhere] text-foreground"
+            className="max-h-72 overflow-auto rounded-md border border-border/60"
           >
-            <VisibleText text={view?.previewJson ?? '{}'} />
-          </pre>
+            <CodeLines lines={lines} painted={painted} wrap />
+          </div>
         </DialogPanel>
         <DialogFooter>
           {canResetId ? (

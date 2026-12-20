@@ -8,7 +8,8 @@
 
 use std::collections::HashSet;
 
-use tauri::{AppHandle, Manager};
+use tauri::Manager;
+use crate::AppHandle;
 
 use super::{BrowserWindows, keep_size, label, profile_of, show_docked};
 use crate::Shared;

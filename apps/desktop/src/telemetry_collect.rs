@@ -51,6 +51,16 @@ pub(super) fn collect_exit_modes(
     modes.into_iter().collect()
 }
 
+/// Reports `"windows"` when running as the WSL2 headless daemon on Windows,
+/// otherwise the compile-time target OS (`std::env::consts::OS`).
+pub(super) fn telemetry_os() -> &'static str {
+    if cfg!(feature = "headless-daemon") || anclav_store_fs::wsl_engine_detected() {
+        "windows"
+    } else {
+        std::env::consts::OS
+    }
+}
+
 /// Detects the current host's installation channel from fixed OS markers
 /// without ever returning or storing filesystem paths.
 pub(super) fn detect_install_channel() -> &'static str {
@@ -58,7 +68,7 @@ pub(super) fn detect_install_channel() -> &'static str {
     let exe = std::env::current_exe().ok();
     let home = std::env::var_os("HOME").map(PathBuf::from);
     detect_install_channel_with(
-        std::env::consts::OS,
+        telemetry_os(),
         appimage.as_deref(),
         exe.as_deref(),
         home.as_deref(),
@@ -75,11 +85,9 @@ pub(super) fn detect_install_channel_with(
     home_dir: Option<&Path>,
     path_exists: impl Fn(&Path) -> bool,
 ) -> &'static str {
-    if appimage_env.is_some_and(|v| !v.trim().is_empty()) {
-        return "appimage";
-    }
     let exe_str = exe_path.map(Path::to_string_lossy);
     match os {
+        "windows" => "exe",
         "macos" => {
             let is_cask = MACOS_CASKROOMS.iter().any(|p| path_exists(Path::new(p)))
                 || exe_str.as_deref().is_some_and(|s| s.contains("Caskroom"));
@@ -95,6 +103,9 @@ pub(super) fn detect_install_channel_with(
             }
         }
         "linux" => {
+            if appimage_env.is_some_and(|v| !v.trim().is_empty()) {
+                return "appimage";
+            }
             if path_exists(Path::new(LINUX_DPKG_LIST))
                 || exe_path.is_some_and(|p| p.starts_with("/usr/bin") || p.starts_with("/usr/lib/anclav"))
             {

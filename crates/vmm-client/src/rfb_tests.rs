@@ -59,6 +59,7 @@ fn spawn_mock_xvnc(
 
             let mut sent_resize = false;
             let mut sent_caps = false;
+            let mut client_notified = false;
 
             loop {
                 let mut kind = [0u8; 1];
@@ -84,11 +85,11 @@ fn spawn_mock_xvnc(
                         }
                         if advertise_ext_clip && !sent_caps {
                             sent_caps = true;
-                            let flags: u32 = (1 << 24) | 1; // CAPS | TEXT
+                            let flags: u32 = 0x1f00_0001; // CAPS|REQUEST|PEEK|NOTIFY|PROVIDE|TEXT
                             let mut cap_msg = vec![3, 0, 0, 0];
                             cap_msg.extend_from_slice(&(-8i32).to_be_bytes());
                             cap_msg.extend_from_slice(&flags.to_be_bytes());
-                            cap_msg.extend_from_slice(&(1024u32 * 1024).to_be_bytes());
+                            cap_msg.extend_from_slice(&0u32.to_be_bytes());
                             let _ = s.write_all(&cap_msg);
                         }
                     }
@@ -130,6 +131,13 @@ fn spawn_mock_xvnc(
                         let down = k[0] != 0;
                         let sym = u32::from_be_bytes([k[3], k[4], k[5], k[6]]);
                         captured.lock().unwrap().keys.push((down, sym));
+                        if advertise_ext_clip && client_notified && down && sym == u32::from(b'v') {
+                            let req_flags: u32 = (1 << 25) | 1; // REQUEST | TEXT
+                            let mut req_msg = vec![3, 0, 0, 0];
+                            req_msg.extend_from_slice(&(-4i32).to_be_bytes());
+                            req_msg.extend_from_slice(&req_flags.to_be_bytes());
+                            let _ = s.write_all(&req_msg);
+                        }
                     }
                     5 => {
                         let mut p = [0u8; 5];
@@ -151,6 +159,12 @@ fn spawn_mock_xvnc(
                             let mut buf = vec![0u8; len];
                             if s.read_exact(&mut buf).is_err() {
                                 break;
+                            }
+                            if buf.len() >= 4 {
+                                let flags = u32::from_be_bytes([buf[0], buf[1], buf[2], buf[3]]);
+                                if (flags & (1 << 27)) != 0 && (flags & (1 << 24)) == 0 {
+                                    client_notified = true;
+                                }
                             }
                             captured.lock().unwrap().ext_clip_payloads.push(buf);
                         } else {
@@ -212,7 +226,10 @@ fn screenshot_handles_dynamic_desktop_size_and_coordinate_scaling() {
     .unwrap();
     let ev = events.lock().unwrap();
     assert!(!ev.pointers.is_empty());
-    assert!(ev.ext_clip_payloads.len() >= 2, "caps reply + UTF-8 Provide");
+    assert!(
+        ev.ext_clip_payloads.len() >= 3,
+        "caps reply + NOTIFY + UTF-8 PROVIDE"
+    );
     assert!(ev.keys.iter().any(|&(down, sym)| down && sym == u32::from(b'v')));
 }
 

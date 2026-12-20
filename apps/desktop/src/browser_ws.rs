@@ -16,7 +16,8 @@ use std::time::{Duration, Instant};
 
 use anclav_app::MachineRuntime;
 use rand::RngCore;
-use tauri::{AppHandle, Manager};
+use tauri::Manager;
+use crate::AppHandle;
 
 #[path = "browser_ws_frame.rs"]
 mod frame;

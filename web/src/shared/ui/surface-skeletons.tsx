@@ -104,7 +104,7 @@ export function BrowserCanvasSkeleton({
       data-slot="browser-skeleton"
       className={cn('flex min-h-0 flex-1 flex-col bg-background', className)}
     >
-      <div className="flex h-9 shrink-0 items-center gap-2 border-b border-border/60 bg-sidebar px-3">
+      <div className="flex h-9 shrink-0 items-center gap-2 border-b border-border/60 bg-background px-3">
         <div className="flex items-center gap-1.5">
           <Skeleton shape="control" className="size-5" />
           <Skeleton shape="control" className="size-5" />

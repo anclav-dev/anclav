@@ -13,7 +13,7 @@ use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use anclav_domain::sha256_hex;
-use tauri::AppHandle;
+use crate::AppHandle;
 use zeroize::Zeroizing;
 
 use crate::error::{Code, CommandError, CommandResult};
@@ -147,6 +147,10 @@ fn read_zeroizing() -> CommandResult<Zeroizing<String>> {
 /// Puts `text` on the computer's clipboard (another program: off the window's
 /// thread). Supersedes any pending ephemeral secret auto-clear timer.
 pub fn write(text: &str) -> CommandResult<()> {
+    #[cfg(feature = "headless-daemon")]
+    if let Some(res) = crate::headless_daemon::host_actions::try_clipboard_write(text, None) {
+        return res;
+    }
     write_raw_cmd(text)?;
     let mut state = CLIPBOARD_STATE.lock().unwrap_or_else(PoisonError::into_inner);
     state.generation = state.generation.wrapping_add(1);
@@ -161,6 +165,11 @@ pub fn write(text: &str) -> CommandResult<()> {
 /// in memory.
 pub fn write_ephemeral(app: &AppHandle, text: impl AsRef<str>, ttl: Duration) -> CommandResult<()> {
     let text = text.as_ref();
+    #[cfg(feature = "headless-daemon")]
+    if let Some(res) = crate::headless_daemon::host_actions::try_clipboard_write(text, Some(ttl)) {
+        let _ = app;
+        return res;
+    }
     let expected_hash = sha256_hex(text.as_bytes());
     write_ephemeral_raw(app, text)?;
     let generation = {
@@ -189,6 +198,11 @@ pub fn write_ephemeral(app: &AppHandle, text: impl AsRef<str>, ttl: Duration) ->
 /// Immediately clears the clipboard if it still holds the last ephemeral secret
 /// written by this app (used by `panic_lock_all`).
 pub fn clear_ephemeral_now(app: &AppHandle) {
+    #[cfg(feature = "headless-daemon")]
+    if crate::headless_daemon::host_actions::try_clipboard_clear_ephemeral() {
+        let _ = app;
+        return;
+    }
     clear_last_ephemeral(
         &CLIPBOARD_STATE,
         || read_zeroizing().ok(),

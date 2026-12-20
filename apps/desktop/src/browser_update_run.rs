@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use anclav_app::{AppError, BrowserUpdateError, CamoufoxRelease};
 use anclav_release::{CamoufoxDownloader, CamoufoxReleaseCheck};
-use tauri::AppHandle;
+use crate::AppHandle;
 
 use super::BrowserUpdateProgress;
 use crate::Shared;

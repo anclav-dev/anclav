@@ -157,9 +157,32 @@ fn display_path_shortens_only_a_whole_home_prefix() {
     );
 }
 
+fn close_all(dir: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(dir, fs::Permissions::from_mode(0o755)).unwrap();
+    for e in fs::read_dir(dir).unwrap().flatten() {
+        if e.file_type().unwrap().is_dir() {
+            close_all(&e.path());
+        } else {
+            fs::set_permissions(e.path(), fs::Permissions::from_mode(0o644)).unwrap();
+        }
+    }
+}
+
+fn private_tempdir() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    if fs::canonicalize(dir.path()).is_ok_and(|p| anclav_store_fs::only_ours_from_root(&p)) {
+        return dir;
+    }
+    let dir = tempfile::tempdir_in(env!("OUT_DIR")).unwrap();
+    close_all(dir.path());
+    dir
+}
+
 #[test]
 fn extension_dir_finds_bundled_and_repo_checkouts_only() {
-    let tmp = tempfile::tempdir().unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = private_tempdir();
 
     // Non-repo ancestor without Cargo.toml is ignored.
     let downloads = tmp.path().join("Downloads");
@@ -171,7 +194,7 @@ fn extension_dir_finds_bundled_and_repo_checkouts_only() {
     fs::write(stray_ext.join(EXTENSION_MANIFEST), "{}").unwrap();
     assert!(extension_dir_from(&app_exe).is_none());
 
-    // Bundled Contents/Resources/extensions/session-transfer is found when manifest.json exists.
+    // macOS .app layout: Contents/MacOS/... -> Contents/Resources/extensions/session-transfer.
     let bundled = downloads
         .join("anclav.app/Contents/Resources")
         .join(EXTENSION_SUBPATH);
@@ -183,19 +206,57 @@ fn extension_dir_finds_bundled_and_repo_checkouts_only() {
         Some(bundled.canonicalize().unwrap())
     );
 
-    // Dev checkout ancestor with Cargo.toml and manifest.json is found.
+    // Linux AppImage layout: .../usr/bin/anclav-desktop -> .../usr/share/anclav/extensions/session-transfer.
+    let appimage_exe = tmp.path().join("appdir/usr/bin/anclav-desktop");
+    let appimage_addon = tmp
+        .path()
+        .join("appdir/usr/share/anclav")
+        .join(EXTENSION_SUBPATH);
+    fs::create_dir_all(appimage_exe.parent().unwrap()).unwrap();
+    fs::write(&appimage_exe, "bin").unwrap();
+    fs::create_dir_all(&appimage_addon).unwrap();
+    assert!(extension_dir_from(&appimage_exe).is_none());
+    fs::write(appimage_addon.join(EXTENSION_MANIFEST), "{}").unwrap();
+    assert_eq!(
+        extension_dir_from(&appimage_exe),
+        Some(appimage_addon.canonicalize().unwrap())
+    );
+
+    // Linux .deb layout: .../usr/lib/anclav/anclav-desktop -> .../usr/share/anclav/...
+    let deb_exe = tmp.path().join("deb/usr/lib/anclav/anclav-desktop");
+    let deb_addon = tmp.path().join("deb/usr/share/anclav").join(EXTENSION_SUBPATH);
+    fs::create_dir_all(deb_exe.parent().unwrap()).unwrap();
+    fs::write(&deb_exe, "bin").unwrap();
+    fs::create_dir_all(&deb_addon).unwrap();
+    assert!(extension_dir_from(&deb_exe).is_none());
+    fs::write(deb_addon.join(EXTENSION_MANIFEST), "{}").unwrap();
+    assert_eq!(
+        extension_dir_from(&deb_exe),
+        Some(deb_addon.canonicalize().unwrap())
+    );
+
+    // Dev checkout ancestor with owned Cargo.toml and non-world-writable tree is found.
     let repo = tmp.path().join("repo");
-    let dev_exe = repo.join("target/debug/anclav-desktop");
-    fs::create_dir_all(dev_exe.parent().unwrap()).unwrap();
-    fs::write(&dev_exe, "bin").unwrap();
+    let checkout_bin = repo.join("target/debug/anclav-desktop");
+    fs::create_dir_all(checkout_bin.parent().unwrap()).unwrap();
+    fs::write(&checkout_bin, "bin").unwrap();
     fs::write(repo.join(REPO_MARKER), "[workspace]\n").unwrap();
     let repo_ext = repo.join(EXTENSION_SUBPATH);
     fs::create_dir_all(&repo_ext).unwrap();
     fs::write(repo_ext.join(EXTENSION_MANIFEST), "{}").unwrap();
+    close_all(&repo);
     assert_eq!(
-        extension_dir_from(&dev_exe),
+        extension_dir_from(&checkout_bin),
         Some(repo_ext.canonicalize().unwrap())
     );
+
+    // A world-writable/sticky ancestor (like /tmp) must never hijack dev checkout discovery.
+    fs::set_permissions(&repo, fs::Permissions::from_mode(0o1777)).unwrap();
+    assert!(extension_dir_from(&checkout_bin).is_none());
+    fs::set_permissions(&repo, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::set_permissions(repo.join(REPO_MARKER), fs::Permissions::from_mode(0o666)).unwrap();
+    assert!(extension_dir_from(&checkout_bin).is_none());
+    fs::set_permissions(repo.join(REPO_MARKER), fs::Permissions::from_mode(0o644)).unwrap();
 }
 
 #[test]

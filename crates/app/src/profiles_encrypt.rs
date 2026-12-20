@@ -16,7 +16,7 @@ use crate::stored::Locked;
 pub struct EncryptProfileOutcome {
     /// Persisted profile (`encrypted == true`).
     pub profile: Profile,
-    /// Non-fatal post-commit cleanup warnings (failed `disk.raw` or plaintext snapshot removal).
+    /// Non-fatal post-commit cleanup warnings (failed `disk.raw`, plaintext record, or snapshot removal).
     pub warnings: Vec<String>,
 }
 
@@ -27,12 +27,12 @@ impl<S: ProfileStore, H: HostInfo, V: SecretVault> ProfileService<'_, S, H, V> {
     /// - Serialized under the profile's lock against concurrent edits, starts, and deletes.
     /// - Preserves every existing secret in `ProfileSecrets` (API keys, proxy credentials, vault
     ///   entries, TOTP) when storing the new `DiskKey` and restores them cleanly on rollback.
-    /// - Copies `disk.raw` sparsely into `<mnt>/data.img` (`0o600`), syncs, moves the machine's
-    ///   records (logs, journal, sync state) into `<mnt>/run`, and detaches BEFORE
-    ///   saving `profile.encrypted = true`.
-    /// - Never touches `disk.raw` or plaintext snapshots on rollback; removes `disk.raw`,
-    ///   pre-encryption plaintext snapshots, and stale snapshot temp dirs ONLY AFTER
-    ///   `profile.encrypted = true` has been persisted.
+    /// - Copies `disk.raw` sparsely into `<mnt>/data.img` (`0o600`), syncs, copies the machine's
+    ///   records (logs, journal, sync state) into `<mnt>/run` without deleting originals, and
+    ///   detaches BEFORE saving `profile.encrypted = true`.
+    /// - Never touches `disk.raw`, plaintext records, or plaintext snapshots on rollback; removes
+    ///   `disk.raw`, plaintext records, pre-encryption plaintext snapshots, and stale snapshot
+    ///   temp dirs ONLY AFTER `profile.encrypted = true` has been persisted.
     /// - Idempotent: returns `Ok` with no warnings and no side effects if already encrypted.
     pub fn encrypt_local_profile(
         &self,
@@ -96,11 +96,11 @@ impl<S: ProfileStore, H: HostInfo, V: SecretVault> ProfileService<'_, S, H, V> {
                 .copy_to_encrypted_dir(id, &mnt)
                 .step("copy disk into encrypted container")
                 .and_then(|copied| {
-                    // What earlier runs recorded stays readable with the key only (W21-04).
+                    // Copy records pre-commit without deleting plaintext originals (W21-04).
                     let records = mnt.join(crate::ports::RECORDS_IN_CONTAINER);
                     runtime
-                        .seal_records(id, &records)
-                        .step("move the machine's records into the container")?;
+                        .copy_records(id, &records)
+                        .step("copy the machine's records into the container")?;
                     Ok(copied)
                 });
             let detach_res = crypt.detach(id);
@@ -115,37 +115,10 @@ impl<S: ProfileStore, H: HostInfo, V: SecretVault> ProfileService<'_, S, H, V> {
         })();
 
         match migrated {
-            Ok((saved, copied)) => {
-                // Only remove plaintext disk & snapshots after `profile.encrypted = true` is persisted.
-                let mut warnings = Vec::new();
-                if copied && let Err(err) = disks.remove_unencrypted_disk(id) {
-                    warnings.push(format!("could not remove unencrypted disk for {id}: {err}"));
-                }
-                match snapshots.list(id) {
-                    Ok(items) => {
-                        for meta in items.into_iter().filter(|m| !m.encrypted) {
-                            if let Err(err) = snapshots.delete(id, &meta.id) {
-                                warnings.push(format!(
-                                    "could not remove unencrypted snapshot {} for {id}: {err}",
-                                    meta.id
-                                ));
-                            }
-                        }
-                    }
-                    Err(err) => {
-                        warnings.push(format!("could not list unencrypted snapshots for {id}: {err}"));
-                    }
-                }
-                if let Err(err) = snapshots.purge_stale_temp_dirs(id) {
-                    warnings.push(format!(
-                        "could not clean up stale snapshot directories for {id}: {err}"
-                    ));
-                }
-                Ok(EncryptProfileOutcome {
-                    profile: saved,
-                    warnings,
-                })
-            }
+            Ok((saved, copied)) => Ok(EncryptProfileOutcome {
+                profile: saved,
+                warnings: cleanup_plaintext_after_encrypt(id, copied, runtime, disks, snapshots),
+            }),
             Err(err) => {
                 if created && crypt.detach(id).is_ok() {
                     let _ = crypt.remove_container(id);
@@ -157,6 +130,47 @@ impl<S: ProfileStore, H: HostInfo, V: SecretVault> ProfileService<'_, S, H, V> {
     }
 }
 
+fn cleanup_plaintext_after_encrypt(
+    id: &ProfileId,
+    copied: bool,
+    runtime: &impl MachineRuntime,
+    disks: &impl MachineDisks,
+    snapshots: &impl SnapshotStore,
+) -> Vec<String> {
+    // Only remove plaintext disk, records, and snapshots after `encrypted = true` is persisted.
+    let mut warnings = Vec::new();
+    if copied && let Err(err) = disks.remove_unencrypted_disk(id) {
+        warnings.push(format!("could not remove unencrypted disk for {id}: {err}"));
+    }
+    if let Err(err) = runtime.remove_unencrypted_records(id) {
+        warnings.push(format!("could not remove unencrypted records for {id}: {err}"));
+    }
+    match snapshots.list(id) {
+        Ok(items) => {
+            for meta in items.into_iter().filter(|m| !m.encrypted) {
+                if let Err(err) = snapshots.delete(id, &meta.id) {
+                    warnings.push(format!(
+                        "could not remove unencrypted snapshot {} for {id}: {err}",
+                        meta.id
+                    ));
+                }
+            }
+        }
+        Err(err) => {
+            warnings.push(format!("could not list unencrypted snapshots for {id}: {err}"));
+        }
+    }
+    if let Err(err) = snapshots.purge_stale_temp_dirs(id) {
+        warnings.push(format!(
+            "could not clean up stale snapshot directories for {id}: {err}"
+        ));
+    }
+    warnings
+}
+
+#[cfg(test)]
+#[path = "profiles_encrypt_records_tests.rs"]
+mod records_tests;
 #[cfg(test)]
 #[path = "profiles_encrypt_snapshot_tests.rs"]
 mod snapshot_tests;

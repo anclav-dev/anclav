@@ -212,3 +212,111 @@ fn mcp_ssh_server_cannot_be_pointed_at_another_host_or_host_key() {
         assert!(err.as_str().unwrap().contains("saved server only"), "{err}");
     }
 }
+
+#[test]
+fn mcp_set_exit_replaces_ssh_exit_for_none_tor_and_saved_proxy_and_respects_pin() {
+    use anclav_app::{SaveProxyInput, SecretVault};
+    use anclav_domain::{ExitPin, ProxyKind, ProxyNames, PublicExit, SshExit, TUNNEL_USER};
+
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = Ctx::for_tests(dir.path());
+    enable_mcp(&ctx);
+    let mut rng = StdRng::seed_from_u64(84);
+
+    let (saved_proxy, _) = ctx
+        .proxy_library()
+        .save_or_find(
+            SaveProxyInput {
+                name: Some("Exit Pool".into()),
+                kind: ProxyKind::Socks5,
+                host: "10.0.0.12".into(),
+                port: 1080,
+                user: None,
+                password: None,
+                names: ProxyNames::Proxy,
+                last_check: None,
+            },
+            &mut rng,
+        )
+        .unwrap();
+    let sid = ServerId::generate(&mut rng);
+    let srv = Server::new(
+        sid,
+        ServerName::try_from("mcp-retire").unwrap(),
+        ServerHost::try_from("198.51.100.66").unwrap(),
+        NonZeroU16::new(22).unwrap(),
+        ServerUser::try_from("anclav").unwrap(),
+        ServerKey::Keychain(PublicKey::try_from(SAMPLE_HOST_KEY).unwrap()),
+    );
+    ctx.servers.save(&srv).unwrap();
+
+    let make_ssh_exit = || {
+        Exit::Ssh(Box::new(
+            SshExit::new(
+                "198.51.100.66",
+                22,
+                TUNNEL_USER,
+                SAMPLE_HOST_KEY,
+                ProxyNames::Proxy,
+                EXIT_KEY.to_owned(),
+                None,
+            )
+            .unwrap(),
+        ))
+    };
+
+    let saved_spec = format!("saved:{}", saved_proxy.id);
+    for (idx, target) in ["none", "tor", saved_spec.as_str()].into_iter().enumerate() {
+        let p = ctx
+            .profile_service()
+            .create(&format!("McpRetire{idx}"), &mut rng)
+            .unwrap();
+        ctx.profile_service().set_exit(&p.id, &make_ssh_exit()).unwrap();
+        assert!(matches!(
+            ctx.snapshot_ssh_exit(&p.id),
+            Some(Exit::Ssh(ref s)) if s.private_key == EXIT_KEY
+        ));
+
+        let (res, is_err) = call_tool(
+            &ctx,
+            20 + u64::try_from(idx).unwrap(),
+            "network",
+            &json!({ "action": "set_exit", "id": p.id.as_str(), "exit": target }),
+        );
+        assert!(!is_err, "{target} -> {res}");
+        assert_no_nulls(&res);
+        assert!(res.get("exit_detail").is_none(), "{res}");
+        assert_no_ssh_secrets(&res);
+        assert_eq!(ctx.snapshot_ssh_exit(&p.id), None);
+        let updated = ctx.profile_service().get(&p.id).unwrap();
+        if let Some(vid) = &updated.vault_id {
+            assert!(SecretVault::get(&*ctx.vault, vid).unwrap().exit.is_empty());
+        }
+    }
+
+    // Pinned SSH exit must refuse MCP changes without clearing its vault secrets.
+    let pinned = ctx.profile_service().create("McpPinnedSsh", &mut rng).unwrap();
+    ctx.profile_service()
+        .set_exit(&pinned.id, &make_ssh_exit())
+        .unwrap();
+    ctx.profile_service()
+        .set_exit_pin(&pinned.id, ExitPin::Country { expected: None })
+        .unwrap();
+    for (idx, target) in ["none", saved_spec.as_str()].into_iter().enumerate() {
+        let (err, is_err) = call_tool(
+            &ctx,
+            30 + u64::try_from(idx).unwrap(),
+            "network",
+            &json!({ "action": "set_exit", "id": pinned.id.as_str(), "exit": target }),
+        );
+        assert!(is_err, "{target} -> {err}");
+    }
+    assert!(matches!(
+        ctx.profile_service().get(&pinned.id).unwrap().exit,
+        PublicExit::Ssh(_)
+    ));
+    assert!(matches!(
+        ctx.snapshot_ssh_exit(&pinned.id),
+        Some(Exit::Ssh(ref s)) if s.private_key == EXIT_KEY
+    ));
+}

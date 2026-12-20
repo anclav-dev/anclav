@@ -164,6 +164,24 @@ pub fn record_action(view_socket: &Path, action: &str) -> Result<()> {
     write_state_unlocked(view_socket, &state)
 }
 
+/// Ensures agent browser control is enabled and not paused, and records `action`.
+pub fn ensure_allowed_and_record(
+    id: &ProfileId,
+    view_socket: &Path,
+    enabled: bool,
+    action: &str,
+) -> Result<()> {
+    if !enabled {
+        bail!(
+            "Agent browser control is disabled for profile '{id}'. Enable it in Profile → Browser → Allow AI agent control."
+        );
+    }
+    if read_state(view_socket).paused {
+        bail!("Agent browser control is paused by the user. Resume it in the browser window first.");
+    }
+    record_action(view_socket, action)
+}
+
 /// Persistent per-profile RFB session cache for long-lived `anclav mcp` servers.
 /// Reuses one RFB connection + cursor position + last screenshot dimensions per
 /// profile, auto-reconnecting on broken sockets and dropping immediately on pause
@@ -171,6 +189,7 @@ pub fn record_action(view_socket: &Path, action: &str) -> Result<()> {
 #[derive(Debug, Default)]
 pub struct RfbSessionPool {
     sessions: HashMap<ProfileId, CachedSession>,
+    last_screenshots: HashMap<ProfileId, (PathBuf, ScreenshotMeta)>,
 }
 
 #[derive(Debug)]
@@ -184,13 +203,16 @@ impl RfbSessionPool {
         Self::default()
     }
 
-    /// Drops any open RFB session for `id` immediately.
+    /// Drops any open RFB session and remembered screenshot metadata for `id` immediately.
     pub fn drop_profile(&mut self, id: &ProfileId) {
         self.sessions.remove(id);
+        self.last_screenshots.remove(id);
     }
 
     /// Ensures the profile is enabled & not paused, records the action, and runs
-    /// `f` against a persistent RFB session (reconnecting once if the cached socket died).
+    /// `f` against a persistent RFB session (reconnecting transparently if an
+    /// idle socket died, and retrying once on mid-action transport errors only
+    /// for idempotent read-only actions).
     pub fn with_session<T>(
         &mut self,
         id: &ProfileId,
@@ -199,60 +221,91 @@ impl RfbSessionPool {
         action: &str,
         mut f: impl FnMut(&mut RfbSession) -> Result<T>,
     ) -> Result<T> {
-        if !enabled {
+        if !enabled || read_state(view_socket).paused {
             self.drop_profile(id);
-            bail!(
-                "Agent browser control is disabled for profile '{id}'. Enable it in Profile → Browser → Allow AI agent control."
-            );
         }
-        let state = read_state(view_socket);
-        if state.paused {
-            self.drop_profile(id);
-            bail!("Agent browser control is paused by the user. Resume it in the browser window first.");
-        }
-        record_action(view_socket, action)?;
+        ensure_allowed_and_record(id, view_socket, enabled, action)?;
 
-        let needs_connect = self
-            .sessions
-            .get(id)
-            .is_none_or(|cached| cached.socket != view_socket);
-        if needs_connect {
-            let rfb = RfbSession::connect(view_socket)?;
-            self.sessions.insert(
-                id.clone(),
-                CachedSession {
-                    socket: view_socket.to_path_buf(),
-                    rfb,
-                },
-            );
-        }
-
-        let attempt = if let Some(cached) = self.sessions.get_mut(id) {
-            f(&mut cached.rfb)
-        } else {
-            bail!("failed to initialize RFB session");
-        };
-        match attempt {
-            Ok(val) => Ok(val),
-            Err(_) if !needs_connect => {
-                // Reconnect once if the browser restarted or Xvnc recycled the socket.
-                self.sessions.remove(id);
-                let mut rfb = RfbSession::connect(view_socket)?;
-                let val = f(&mut rfb)?;
-                self.sessions.insert(
-                    id.clone(),
-                    CachedSession {
-                        socket: view_socket.to_path_buf(),
-                        rfb,
-                    },
-                );
-                Ok(val)
+        let mut reused_cached = false;
+        let mut drop_cached = false;
+        if let Some(cached) = self.sessions.get_mut(id) {
+            if cached.socket == view_socket && cached.rfb.is_alive() {
+                reused_cached = true;
+            } else {
+                if cached.socket == view_socket
+                    && let Some(meta) = cached.rfb.last_screenshot()
+                {
+                    self.last_screenshots
+                        .insert(id.clone(), (view_socket.to_path_buf(), meta));
+                }
+                drop_cached = true;
             }
+        }
+        if drop_cached {
+            self.sessions.remove(id);
+        }
+        if !reused_cached {
+            self.connect_session(id, view_socket)?;
+        }
+
+        match self.run_on_cached(id, view_socket, &mut f) {
+            Ok(val) => Ok(val),
+            Err(err) if !is_transport_error(&err) => Err(err),
             Err(err) => {
                 self.sessions.remove(id);
-                Err(err)
+                if !reused_cached || !is_idempotent_action(action) {
+                    return Err(err);
+                }
+                self.connect_session(id, view_socket)?;
+                match self.run_on_cached(id, view_socket, &mut f) {
+                    Ok(val) => Ok(val),
+                    Err(retry_err) => {
+                        if is_transport_error(&retry_err) {
+                            self.sessions.remove(id);
+                        }
+                        Err(retry_err)
+                    }
+                }
             }
         }
+    }
+
+    fn connect_session(&mut self, id: &ProfileId, view_socket: &Path) -> Result<()> {
+        let mut rfb = RfbSession::connect(view_socket)?;
+        let matching_meta = self.last_screenshots.get(id).and_then(|(sock, meta)| {
+            (sock == view_socket && rfb.screen_size() == (meta.screen_width, meta.screen_height))
+                .then_some(*meta)
+        });
+        if let Some(meta) = matching_meta {
+            rfb.restore_last_screenshot(meta);
+        } else {
+            self.last_screenshots.remove(id);
+        }
+        self.sessions.insert(
+            id.clone(),
+            CachedSession {
+                socket: view_socket.to_path_buf(),
+                rfb,
+            },
+        );
+        Ok(())
+    }
+
+    fn run_on_cached<T>(
+        &mut self,
+        id: &ProfileId,
+        view_socket: &Path,
+        f: &mut impl FnMut(&mut RfbSession) -> Result<T>,
+    ) -> Result<T> {
+        let Some(cached) = self.sessions.get_mut(id) else {
+            bail!("failed to initialize RFB session");
+        };
+        let res = f(&mut cached.rfb);
+        if let Some(meta) = cached.rfb.last_screenshot() {
+            self.last_screenshots
+                .insert(id.clone(), (view_socket.to_path_buf(), meta));
+        }
+        res
     }
 
     /// Resolves `(x, y)` in either `"image"` (default when a screenshot was taken
@@ -313,6 +366,18 @@ impl RfbSessionPool {
             Ok((sx, sy))
         })
     }
+}
+
+fn is_transport_error(err: &anyhow::Error) -> bool {
+    err.chain()
+        .any(|e| e.is::<std::io::Error>() || e.is::<crate::rfb_wire::WireError>())
+}
+
+fn is_idempotent_action(action: &str) -> bool {
+    matches!(
+        action,
+        "screenshot" | "clipboard-get" | "clipboard_get" | "state" | "status"
+    )
 }
 
 fn now_ms() -> u64 {

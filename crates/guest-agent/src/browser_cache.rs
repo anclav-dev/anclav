@@ -15,9 +15,15 @@
     allow(dead_code, reason = "used by the Linux-only modules")
 )]
 
-use std::fs::{self, File};
+use std::ffi::CString;
+use std::fs::File;
+use std::os::fd::OwnedFd;
 use std::os::unix::fs::FileExt;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path};
+
+use rustix::fs::{AtFlags, CWD, Dir, FileType, Mode, OFlags, openat, unlinkat};
+
+use crate::browser_plan::PROFILE_SUBDIR;
 
 /// Where the entries are, in the browser's profile folder.
 const ENTRIES: [&str; 2] = ["cache2", "entries"];
@@ -38,46 +44,74 @@ const WORKERS: usize = 4;
 /// No key is longer: beyond this a file is taken for something else.
 const KEY_MAX: u64 = 64 * 1024;
 
-/// Removes the cached answers to POST requests from the profile at `profile`;
-/// how many. A profile with no cache, or one whose folders are not plain
-/// folders, is left as it is.
-pub fn forget_post_answers(profile: &Path) -> usize {
-    let mut dir = profile.to_owned();
-    for part in ENTRIES {
-        dir.push(part);
-        if !fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir()) {
-            return 0;
-        }
-    }
-    let Ok(files) = fs::read_dir(&dir) else { return 0 };
-    // Plain files only: no link is followed out of the folder.
-    let files: Vec<PathBuf> = files
+/// Removes the cached answers to POST requests from the browser profile under
+/// `home`; how many. A profile with no cache, or one whose folders are not
+/// plain folders, is left as it is.
+pub fn forget_post_answers(home: &Path) -> usize {
+    let Some(entries_fd) = open_entries_dir(home) else {
+        return 0;
+    };
+    let Ok(dir) = Dir::read_from(&entries_fd) else {
+        return 0;
+    };
+    // Plain files only (plus unknown d_type, re-verified on the open fd):
+    // no link is followed out of the folder.
+    let files: Vec<CString> = dir
         .flatten()
-        .filter(|f| f.file_type().is_ok_and(|t| t.is_file()))
-        .map(|f| f.path())
+        .filter(|e| matches!(e.file_type(), FileType::RegularFile | FileType::Unknown))
+        .map(|e| e.file_name().to_owned())
+        .filter(|name| name.as_c_str() != c"." && name.as_c_str() != c"..")
         .collect();
+    if files.is_empty() {
+        return 0;
+    }
     // Each file costs a few small reads; the machine's cores share them.
     let workers = std::thread::available_parallelism()
         .map_or(1, usize::from)
         .min(WORKERS);
     let share = files.len().div_ceil(workers).max(1);
+    let entries_ref = &entries_fd;
     std::thread::scope(|s| {
-        let done: Vec<_> = files.chunks(share).map(|part| s.spawn(|| forget(part))).collect();
+        let done: Vec<_> = files
+            .chunks(share)
+            .map(|part| s.spawn(move || forget(entries_ref, part)))
+            .collect();
         done.into_iter().map(|w| w.join().unwrap_or(0)).sum()
     })
 }
 
-/// Removes those of `files` that hold an answer to a POST; how many.
-fn forget(files: &[PathBuf]) -> usize {
+/// Pins `home/<PROFILE_SUBDIR>/cache2/entries` with `O_NOFOLLOW` on every
+/// directory component so no user-controlled intermediate symlink (`.local`,
+/// `.local/share`, `browser`, `cache2`, `entries`) is ever followed.
+fn open_entries_dir(home: &Path) -> Option<OwnedFd> {
+    let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+    let mut dir = openat(CWD, home, flags, Mode::empty()).ok()?;
+    for part in Path::new(PROFILE_SUBDIR).components() {
+        let Component::Normal(seg) = part else {
+            return None;
+        };
+        dir = openat(&dir, seg, flags, Mode::empty()).ok()?;
+    }
+    for part in ENTRIES {
+        dir = openat(&dir, part, flags, Mode::empty()).ok()?;
+    }
+    Some(dir)
+}
+
+/// Removes those of `files` in `dir` that hold an answer to a POST; how many.
+fn forget(dir: &OwnedFd, files: &[CString]) -> usize {
+    let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
     files
         .iter()
-        .filter(|path| {
-            File::open(path)
+        .filter(|name| {
+            openat(dir, name.as_c_str(), flags, Mode::empty())
                 .ok()
+                .map(File::from)
+                .filter(|f| f.metadata().is_ok_and(|m| m.is_file()))
                 .and_then(|f| key(&f))
                 .is_some_and(|k| is_post(&k))
         })
-        .filter(|path| fs::remove_file(path).is_ok())
+        .filter(|name| unlinkat(dir, name.as_c_str(), AtFlags::empty()).is_ok())
         .count()
 }
 
@@ -184,6 +218,10 @@ fn is_post(key: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+    use std::os::unix::fs::symlink;
+    use std::process::Command;
+
     use super::*;
 
     /// An entry as Firefox writes it: `data`, then the metadata (hashes, the
@@ -231,8 +269,8 @@ mod tests {
 
     #[test]
     fn only_answers_to_posts_are_removed_and_anything_else_stays() {
-        let profile = tempfile::tempdir().unwrap();
-        let dir = profile.path().join("cache2/entries");
+        let home = tempfile::tempdir().unwrap();
+        let dir = home.path().join(PROFILE_SUBDIR).join("cache2/entries");
         fs::create_dir_all(&dir).unwrap();
         let put = |name: &str, bytes: &[u8]| fs::write(dir.join(name), bytes).unwrap();
         put("post-new", &entry(1000, POST, true));
@@ -254,7 +292,7 @@ mod tests {
         put("huge-offset", &huge);
         fs::create_dir(dir.join("a-folder")).unwrap();
 
-        assert_eq!(forget_post_answers(profile.path()), 4);
+        assert_eq!(forget_post_answers(home.path()), 4);
         let mut left: Vec<_> = fs::read_dir(&dir)
             .unwrap()
             .map(|e| e.unwrap().file_name().into_string().unwrap())
@@ -272,25 +310,65 @@ mod tests {
                 "short"
             ]
         );
-        assert_eq!(forget_post_answers(profile.path()), 0);
+        assert_eq!(forget_post_answers(home.path()), 0);
     }
 
     #[test]
     fn nothing_is_followed_out_of_the_profile() {
-        let profile = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir().unwrap();
         let elsewhere = tempfile::tempdir().unwrap();
         let outside = elsewhere.path().join("entries");
         fs::create_dir(&outside).unwrap();
-        fs::write(outside.join("post"), entry(10, POST, true)).unwrap();
-        fs::create_dir(profile.path().join("cache2")).unwrap();
-        std::os::unix::fs::symlink(&outside, profile.path().join("cache2/entries")).unwrap();
-        assert_eq!(forget_post_answers(profile.path()), 0);
+        let outside_post = outside.join("post");
+        let post_bytes = entry(10, POST, true);
+        fs::write(&outside_post, &post_bytes).unwrap();
+        let profile = home.path().join(PROFILE_SUBDIR);
+        fs::create_dir_all(profile.join("cache2")).unwrap();
+        symlink(&outside, profile.join("cache2/entries")).unwrap();
+        assert_eq!(forget_post_answers(home.path()), 0);
 
-        fs::remove_file(profile.path().join("cache2/entries")).unwrap();
-        fs::create_dir(profile.path().join("cache2/entries")).unwrap();
-        std::os::unix::fs::symlink(outside.join("post"), profile.path().join("cache2/entries/link")).unwrap();
-        assert_eq!(forget_post_answers(profile.path()), 0);
-        assert!(outside.join("post").exists());
+        fs::remove_file(profile.join("cache2/entries")).unwrap();
+        let entries_dir = profile.join("cache2/entries");
+        fs::create_dir(&entries_dir).unwrap();
+        let link = entries_dir.join("link");
+        symlink(&outside_post, &link).unwrap();
+        let real_post = entries_dir.join("real-post");
+        fs::write(&real_post, &post_bytes).unwrap();
+        let fifo = entries_dir.join("fifo");
+        let has_fifo = Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .is_ok_and(|s| s.success());
+
+        assert_eq!(forget_post_answers(home.path()), 1);
+        assert!(!real_post.exists(), "real POST entry is removed");
+        assert!(fs::symlink_metadata(&link).is_ok(), "symlink is skipped");
+        assert_eq!(fs::read(&outside_post).unwrap(), post_bytes);
+        if has_fifo {
+            assert!(fs::symlink_metadata(&fifo).is_ok(), "FIFO is skipped");
+        }
+
+        // Simulate a TOCTOU swap where a candidate name became a symlink before openat.
+        let entries_fd = open_entries_dir(home.path()).unwrap();
+        assert_eq!(forget(&entries_fd, &[CString::new("link").unwrap()]), 0);
+        assert!(fs::symlink_metadata(&link).is_ok());
+        assert_eq!(fs::read(&outside_post).unwrap(), post_bytes);
+
+        // Symlinked intermediate `.local/share` component is refused.
+        let home2 = tempfile::tempdir().unwrap();
+        let outside_share = elsewhere.path().join("share");
+        let outside_share_post = outside_share.join("browser/cache2/entries/post");
+        fs::create_dir_all(outside_share_post.parent().unwrap()).unwrap();
+        fs::write(&outside_share_post, &post_bytes).unwrap();
+        fs::create_dir(home2.path().join(".local")).unwrap();
+        symlink(&outside_share, home2.path().join(".local/share")).unwrap();
+        assert_eq!(forget_post_answers(home2.path()), 0);
+        assert_eq!(fs::read(&outside_share_post).unwrap(), post_bytes);
+
+        // Symlinked home dir and missing home dir are also refused.
+        let linked_home = elsewhere.path().join("linked-home");
+        symlink(home.path(), &linked_home).unwrap();
+        assert_eq!(forget_post_answers(&linked_home), 0);
         assert_eq!(forget_post_answers(Path::new("/nonexistent")), 0);
     }
 }

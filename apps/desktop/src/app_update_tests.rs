@@ -93,3 +93,31 @@ fn update_check_rejects_bad_signature_and_malformed_without_github_fallback() {
     assert_eq!(view.latest_version, "0.3.0");
     assert!(view.update_available);
 }
+
+#[cfg(feature = "headless-daemon")]
+#[test]
+fn headless_daemon_update_check_omits_linux_download_bytes() {
+    let asset = anclav_release::AppUpdateAsset {
+        file: "anclav.AppImage".into(),
+        url: "https://github.com/anclav-dev/anclav/releases/download/v0.4.0/anclav.AppImage".into(),
+        bytes: 85_000_000,
+        sha256: "0".repeat(64),
+    };
+    let manifest = AppUpdateManifest {
+        format: 1,
+        version: "0.4.0".into(),
+        published_at: None,
+        notes: None,
+        release_url: "https://github.com/anclav-dev/anclav/releases/tag/v0.4.0".into(),
+        macos_arm64: asset.clone(),
+        linux_x86_64: Some(asset.clone()),
+        linux_arm64: Some(asset),
+    };
+    let view = resolve_update_check("0.3.9", Ok(Some(manifest)), |_| {
+        Err(AppUpdateError::NotPublished)
+    })
+    .unwrap();
+    assert!(view.update_available);
+    assert_eq!(view.download_bytes, None);
+    assert!(!view.can_install);
+}

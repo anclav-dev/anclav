@@ -305,7 +305,7 @@ describe('in-app directory picker & AddProjectDialog', () => {
         renderUi(h(AddProjectDialog, { profileId: 'p1', open: true, onClose: () => { closed = true }, onAdded: () => {} }))
         await waitFor(() => assert.ok(screen.getByRole('option', { name: /enclave/ })))
 
-        await userClick(screen.getByRole('button', { name: 'Choose in Finder…' }))
+        await userClick(screen.getByRole('button', { name: 'Choose in file manager…' }))
         await waitFor(() => assert.ok(screen.getByRole('option', { name: /sync-engine/ })))
 
         // First submit uses Finder token and fails.

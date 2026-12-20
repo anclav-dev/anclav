@@ -44,12 +44,10 @@ impl Caller {
     /// The ssh call for `server` with `extra` options before it.
     pub(crate) fn call(&self, server: &Server, extra: &[&str]) -> Call {
         let own_agent: Option<OsString> = std::env::var_os("SSH_AUTH_SOCK");
-        call(
-            server,
-            &self.paths(server, server.routed()),
-            &self.pipe,
-            own_agent.as_ref(),
-            extra,
-        )
+        let mut paths = self.paths(server, server.routed());
+        let staged_key = crate::own_key_stage::stage_paths_own_key(&mut paths, &self.run);
+        let mut ssh_call = call(server, &paths, &self.pipe, own_agent.as_ref(), extra);
+        ssh_call.staged_key = staged_key;
+        ssh_call
     }
 }

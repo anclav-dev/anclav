@@ -32,10 +32,51 @@ pub(crate) fn prepare(run_dir: &Path, records: Option<&Path>) -> io::Result<()> 
     seal(run_dir, records)
 }
 
+/// Copies every record file of `run_dir` into `into` (with `sync_all`), leaving
+/// the plaintext originals untouched. A copy already in `into` is newer and kept.
+pub(crate) fn copy_to(run_dir: &Path, into: &Path) -> io::Result<()> {
+    for_each_record(run_dir, |entry| {
+        let target = into.join(entry.file_name());
+        if fs::symlink_metadata(&target).is_err() {
+            fs::DirBuilder::new()
+                .recursive(true)
+                .mode(PRIVATE_DIR)
+                .create(into)?;
+            fs::copy(entry.path(), &target)?;
+            fs::File::open(&target)?.sync_all()?;
+        }
+        Ok(())
+    })
+}
+
+/// Deletes every plaintext record file in `run_dir` matching [`is_record`],
+/// ignoring missing directories or already-removed files.
+pub(crate) fn remove_unencrypted(run_dir: &Path) -> io::Result<()> {
+    let mut first_err: Option<io::Error> = None;
+    for_each_record(run_dir, |entry| {
+        if let Err(err) = fs::remove_file(entry.path())
+            && err.kind() != io::ErrorKind::NotFound
+            && first_err.is_none()
+        {
+            first_err = Some(err);
+        }
+        Ok(())
+    })?;
+    match first_err {
+        Some(err) => Err(err),
+        None => Ok(()),
+    }
+}
+
 /// Moves every record file of `run_dir` into `into`; one `into` has already is
 /// newer (written there by a run since) and the plain copy is removed. Never
 /// leaves a plain copy behind on success.
 pub(crate) fn seal(run_dir: &Path, into: &Path) -> io::Result<()> {
+    copy_to(run_dir, into)?;
+    remove_unencrypted(run_dir)
+}
+
+fn for_each_record(run_dir: &Path, mut visit: impl FnMut(&fs::DirEntry) -> io::Result<()>) -> io::Result<()> {
     let entries = match fs::read_dir(run_dir) {
         Ok(e) => e,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
@@ -47,16 +88,7 @@ pub(crate) fn seal(run_dir: &Path, into: &Path) -> io::Result<()> {
         if !is_record(&name.to_string_lossy()) || !entry.file_type()?.is_file() {
             continue;
         }
-        let target = into.join(&name);
-        if fs::symlink_metadata(&target).is_err() {
-            fs::DirBuilder::new()
-                .recursive(true)
-                .mode(PRIVATE_DIR)
-                .create(into)?;
-            fs::copy(entry.path(), &target)?;
-            fs::File::open(&target)?.sync_all()?;
-        }
-        fs::remove_file(entry.path())?;
+        visit(&entry)?;
     }
     Ok(())
 }
@@ -149,5 +181,64 @@ mod tests {
             6,
             "a plain profile keeps its run directory"
         );
+    }
+
+    #[test]
+    fn copy_to_keeps_plaintext_originals_until_remove_unencrypted_deletes_them() {
+        let root = tempfile::tempdir().unwrap();
+        let run = root.path().join("run");
+        let into = root.path().join("mnt/run");
+        fs::create_dir_all(&run).unwrap();
+        let records = [
+            NET_LOG,
+            "net.log.1",
+            NET_REFUSED_LOG,
+            JOURNAL_FILE,
+            CONSOLE_LOG,
+            ACTIVITY_FILE,
+            "sync-app.json",
+        ];
+        for name in records {
+            fs::write(run.join(name), format!("plain-{name}")).unwrap();
+        }
+        let older = older_journal(&run.join(JOURNAL_FILE));
+        fs::write(&older, "plain-older").unwrap();
+        let kept = ["spec.json", "status.json", "vmm.lock", "vmm.log", "vmm.pid"];
+        for name in kept {
+            fs::write(run.join(name), name).unwrap();
+        }
+
+        copy_to(&run, &into).unwrap();
+
+        for name in records {
+            assert_eq!(
+                fs::read_to_string(into.join(name)).unwrap(),
+                format!("plain-{name}"),
+                "record copied to container"
+            );
+            assert_eq!(
+                fs::read_to_string(run.join(name)).unwrap(),
+                format!("plain-{name}"),
+                "plaintext original must remain intact pre-commit"
+            );
+        }
+        assert!(older.exists(), "older journal original remains intact");
+        assert!(into.join(older.file_name().unwrap()).exists());
+        for name in kept {
+            assert!(!into.join(name).exists(), "non-record file must not be copied");
+        }
+
+        remove_unencrypted(&run).unwrap();
+
+        let mut remaining: Vec<String> = fs::read_dir(&run)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        remaining.sort();
+        assert_eq!(remaining, kept);
+
+        // Idempotent when called again or on a missing run dir.
+        remove_unencrypted(&run).unwrap();
+        remove_unencrypted(&root.path().join("missing")).unwrap();
     }
 }

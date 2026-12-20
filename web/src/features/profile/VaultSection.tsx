@@ -13,7 +13,7 @@ import {
   api, type ProfileDetail, type StoreKind, type VaultCopyField, type VaultEntryRevealed, type VaultEntrySummary,
 } from '~/shared/api'
 import { t } from '~/shared/i18n'
-import { slicePage } from '~/shared/lib/pagination'
+import { INLINE_PAGE_SIZE, clampPage, pageCount, slicePage } from '~/shared/lib/pagination'
 import { storeName } from '~/shared/secret-store-words'
 import { Button, InlineButton } from '~/shared/ui/button'
 import { ConfirmDialog } from '~/shared/ui/confirm-dialog'
@@ -31,8 +31,6 @@ import { BrowserLoginsCard } from './BrowserLoginsCard'
 import { notifyVaultChanged } from './vault-events'
 import { VaultEntryDialog } from './VaultEntryDialog'
 import { VaultEntryRow } from './VaultEntryRow'
-
-const VAULT_PAGE_SIZE = 6
 
 function VaultStorageFooter({ onOpenSecretsSettings }: { onOpenSecretsSettings?: () => void }) {
   const [storeKind, setStoreKind] = useState<StoreKind | null>(null)
@@ -239,7 +237,7 @@ function VaultEntriesBody({
   }
   const totpEntries = filtered.filter(e => e.hasTotp)
   const otherEntries = filtered.filter(e => !e.hasTotp)
-  const paged = slicePage(otherEntries, page, VAULT_PAGE_SIZE)
+  const paged = slicePage(otherEntries, page, INLINE_PAGE_SIZE)
   const renderRow = (entry: VaultEntrySummary) => (
     <VaultEntryRow key={entry.id} profileId={profileId} entry={entry}
       revealed={revealed[entry.id] ?? null} revealing={revealingId === entry.id}
@@ -262,7 +260,7 @@ function VaultEntriesBody({
               {t('Logins')}
             </div>
           ) : null}
-          <PaginatedBody active={paged.totalPages > 1} isFullPage={paged.items.length === VAULT_PAGE_SIZE} suspendLock={Object.keys(revealed).length > 0} page={paged.page} resetKey={resetKey}>
+          <PaginatedBody active={paged.totalPages > 1} isFullPage={paged.items.length === INLINE_PAGE_SIZE} suspendLock={Object.keys(revealed).length > 0} page={paged.page} resetKey={resetKey}>
             {paged.items.map(renderRow)}
           </PaginatedBody>
           <PaginationBar
@@ -272,7 +270,7 @@ function VaultEntriesBody({
             to={paged.to}
             total={otherEntries.length}
             label={t('Vault entries pages')}
-            onPage={onPage}
+            onPage={next => onPage(clampPage(next, paged.totalPages))}
           />
         </div>
       ) : null}
@@ -317,6 +315,11 @@ export function VaultSection({ profile, onOpenSecretsSettings, hideTitle = false
         || e.username.toLowerCase().includes(q)
         || (e.url?.toLowerCase().includes(q) ?? false))
     : vault.entries
+  const otherCount = filtered.filter(e => !e.hasTotp).length
+  const maxPage = pageCount(otherCount, INLINE_PAGE_SIZE)
+  if (!vault.loading && page > maxPage) {
+    setPage(maxPage)
+  }
 
   const hasBrowser = profile.components.includes('browser')
   const openAdd = () => { vault.setEditing(null); vault.setDialogOpen(true) }

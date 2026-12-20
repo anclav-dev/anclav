@@ -16,7 +16,7 @@ import { SshHostKeyStatus } from '~/shared/ssh-host-key-box'
 import {
   applyProbedHostKey, applyServerPrefill, buildSshExitInput, isSshExitFormDirty, isSshExitFormValid,
   isSshHostKeyVerified, keepsSavedSshKey, keepsSavedSshPassphrase, parseSshPort, sshEndpointKey, sshExitFormOf,
-  trustProbedHostKey, updateSshHost, updateSshPort, updateSshPrivateKey, withSshKeyFile, isExpiredKeyPick, withoutKeyPick, routedServerOf, type RoutedServer, type SshExitFormState,
+  trustProbedHostKey, updateSshHost, updateSshPort, updateSshPrivateKey, updateSshUser, withSshKeyFile, isExpiredKeyPick, withoutKeyPick, routedServerOf, type RoutedServer, type SshExitFormState,
 } from '~/shared/ssh-exit-form'
 import { Badge } from '~/shared/ui/badge'
 import { Button } from '~/shared/ui/button'
@@ -186,6 +186,7 @@ function useSshExitRowsState(profile: ProfileDetail, failure: unknown) {
     setSyncedFor(syncKey)
     setForm(sshExitFormOf(profile.exitView))
     setProbeError('')
+    setRouted(null)
     setMatchNote(false)
   }
   // A save refused because the picked key file expired: ask for the file again.
@@ -205,6 +206,7 @@ function useSshExitRowsState(profile: ProfileDetail, failure: unknown) {
     if (!serverId || prefilling) return
     setPrefilling(true)
     setProbeError('')
+    setRouted(null)
     setMatchNote(false)
     try {
       const prefill = await api.serverSshExitPrefill(serverId)
@@ -237,6 +239,7 @@ function useSshExitRowsState(profile: ProfileDetail, failure: unknown) {
     const probedFor = sshEndpointKey(form.host, port)
     setProbing(true)
     setProbeError('')
+    setRouted(null)
     setMatchNote(false)
     try {
       const probed = await api.probeSshExitHostKey(form.host.trim(), port, { profileId: profile.id })
@@ -254,7 +257,7 @@ function useSshExitRowsState(profile: ProfileDetail, failure: unknown) {
   }
 
   return {
-    form, setForm, servers, probing, prefilling, pickingFile, probeError, setProbeError, routed,
+    form, setForm, servers, probing, prefilling, pickingFile, probeError, setProbeError, routed, setRouted,
     matchNote, setMatchNote, askLocalDns, setAskLocalDns, pickServer, pickKeyFile, probeHostKey,
   }
 }
@@ -278,9 +281,9 @@ export function SshExitRows({ profile, busy, failure, onSave }: {
       <SavedServerPrefillRow servers={st.servers} busy={busy} prefilling={st.prefilling}
         selectedId={st.form.fromServerId ?? ''} onPick={id => { void st.pickServer(id) }} />
       <SshEndpointRows form={st.form} busy={busy} probing={st.probing}
-        onHost={host => { st.setProbeError(''); st.setMatchNote(false); st.setForm(c => updateSshHost(c, host)) }}
-        onPort={port => { st.setProbeError(''); st.setMatchNote(false); st.setForm(c => updateSshPort(c, port)) }}
-        onUser={user => st.setForm(c => ({ ...c, user }))} />
+        onHost={host => { st.setProbeError(''); st.setRouted(null); st.setMatchNote(false); st.setForm(c => updateSshHost(c, host)) }}
+        onPort={port => { st.setProbeError(''); st.setRouted(null); st.setMatchNote(false); st.setForm(c => updateSshPort(c, port)) }}
+        onUser={user => st.setForm(c => updateSshUser(c, user))} />
       <SshPrivateKeyRow form={st.form} keepsSaved={keepsSavedSshKey(st.form, saved)} busy={busy}
         pickingFile={st.pickingFile}
         onPrivateKey={text => st.setForm(c => updateSshPrivateKey(c, text))}

@@ -13,6 +13,8 @@ import {
   api, errorMessage, type DiscoveredSshHostView, type PickedWireGuardView, type RouteInput, type ServerView,
 } from '~/shared/api'
 import { t } from '~/shared/i18n'
+import { desktopPlatform } from '~/shared/lib/platform'
+import { storeName } from '~/shared/secret-store-words'
 import { AnimatedHeight } from '~/shared/ui/animated-height'
 import { Button } from '~/shared/ui/button'
 import { CommandBlock } from '~/shared/ui/code'
@@ -184,9 +186,10 @@ export function AddServerDialog({ open, initial = null, onOpenChange, onAdded }:
     form, setForm, keys, added, setAdded, editForm, setEditForm, busy, error, run, check, asking, setAsking, keyAdded,
     pickWireguard, pasteWireguard, add, beginEdit, cancelEdit, saveEdit,
   } = useAddServerState(open, initial, onAdded)
+  const isWin = desktopPlatform() === 'windows'
   const keyOptions: SelectOption<string>[] = [
-    ...keys.map(k => ({ value: k, label: `~/.ssh/${k}` })),
-    { value: NEW_KEY, label: t('New key in the Keychain') },
+    ...keys.map(k => ({ value: k, label: isWin ? `%USERPROFILE%\\.ssh\\${k}` : `~/.ssh/${k}` })),
+    { value: NEW_KEY, label: t('New key in {store}', { store: storeName('keychain') }) },
   ]
   const needsServerPart = Boolean(
     added && added.health.state === 'checked' && added.installable && !added.health.facts?.part,
@@ -278,6 +281,9 @@ export function AddServerDialog({ open, initial = null, onOpenChange, onAdded }:
 }
 
 function AddedServerBody({ added, error }: { added: ServerView; error: string }) {
+  const pubKeyPath = desktopPlatform() === 'windows'
+    ? `%USERPROFILE%\\.ssh\\${added.ownKey ?? ''}.pub`
+    : `~/.ssh/${added.ownKey ?? ''}.pub`
   return (
     <div className="flex flex-col gap-3 text-sm">
       {added.health.refusal === 'keysOnly' ? (
@@ -285,7 +291,7 @@ function AddedServerBody({ added, error }: { added: ServerView; error: string })
           <span>
             <VisibleText text={added.publicKey
               ? t('The server accepts keys only. Add this key to ~/.ssh/authorized_keys of {user} on the server, then check it:', { user: added.user })
-              : t('The server accepts keys only. Add ~/.ssh/{name}.pub to ~/.ssh/authorized_keys of {user} on the server, then check it.', { name: added.ownKey ?? '', user: added.user })} />
+              : t('The server accepts keys only. Add {path} to ~/.ssh/authorized_keys of {user} on the server, then check it.', { path: pubKeyPath, user: added.user })} />
           </span>
           {added.publicKey ? <CommandBlock command={added.publicKey} /> : null}
         </>

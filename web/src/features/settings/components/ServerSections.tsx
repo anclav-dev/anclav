@@ -11,6 +11,7 @@ import {
 
 import { api, type DiscoveredSshHostView, type ServerView } from '~/shared/api'
 import { t, tn } from '~/shared/i18n'
+import { INLINE_PAGE_SIZE, clampPage, pageCount, slicePage } from '~/shared/lib/pagination'
 import { useLoad } from '~/shared/lib/use-load'
 import { ServerRestartBanner } from '~/shared/server-restart-banner'
 import { useServerRestartForServer } from '~/shared/server-restarts-store'
@@ -23,6 +24,7 @@ import { showError } from '~/shared/ui/error-toast'
 import { FoldRow } from '~/shared/ui/fold-row'
 import { Hint } from '~/shared/ui/hint'
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from '~/shared/ui/menu'
+import { PaginatedBody, PaginationBar } from '~/shared/ui/pagination'
 import { SettingsGroup } from '~/shared/ui/settings/settings-group'
 import { SettingsFooter, SettingsNote, SettingsRow, SettingsSection } from '~/shared/ui/settings/settings-layout'
 import { SettingsGroupSkeleton } from '~/shared/ui/skeleton'
@@ -91,14 +93,21 @@ export function ServerSettings({ layoutReady = true }: { layoutReady?: boolean }
   const { discovered, refreshing: refreshingDiscovered, refresh: refreshDiscovered } = useDiscoveredServers()
   const [openId, setOpenId] = useState<string | null | undefined>(undefined)
   const [focusTarget] = useState<string | null>(() => consumeServerFocus())
+  const [page, setPage] = useState<number | null>(null)
   const [adding, setAdding] = useState(false)
   const [prefill, setPrefill] = useState<DiscoveredSshHostView | null>(null)
 
   const list = changed ?? (state.status === 'ready' ? state.value : null)
-  const autoOpenId = openId === undefined && focusTarget && list
-    ? (list.find(s => s.id === focusTarget || s.name === focusTarget)?.id ?? null)
-    : null
+  const focusIdx = focusTarget && list
+    ? list.findIndex(s => s.id === focusTarget || s.name === focusTarget)
+    : -1
+  const autoOpenId = openId === undefined && focusIdx >= 0 && list ? (list[focusIdx]?.id ?? null) : null
   const activeOpenId = openId === undefined ? autoOpenId : openId
+  const autoPage = page === null && focusIdx >= 0 ? Math.floor(focusIdx / INLINE_PAGE_SIZE) + 1 : 1
+  const sliced = list ? slicePage(list, page ?? autoPage, INLINE_PAGE_SIZE) : null
+  if (list && sliced && page !== null && page !== sliced.page) {
+    setPage(sliced.page)
+  }
 
   const put = (s: ServerView) => setChanged(prev => {
     const base = prev ?? (state.status === 'ready' ? state.value : [])
@@ -108,10 +117,18 @@ export function ServerSettings({ layoutReady = true }: { layoutReady?: boolean }
     setChanged(prev => (prev ?? list ?? []).map(s => updatedById.get(s.id) ?? s))
   }, [list])
   const { checkingAll, checkAll: checkAllUpdates } = useCheckAllServers(list, mergeChecked)
-  const onAdded = (s: ServerView) => { put(s); setOpenId(s.id); refreshDiscovered(false) }
+  const onAdded = (s: ServerView) => {
+    const base = list ?? []
+    const existingIdx = base.findIndex(x => x.id === s.id)
+    const targetIdx = existingIdx >= 0 ? existingIdx : base.length
+    put(s)
+    setOpenId(s.id)
+    setPage(Math.floor(targetIdx / INLINE_PAGE_SIZE) + 1)
+    refreshDiscovered(false)
+  }
   const openAdd = (host: DiscoveredSshHostView | null) => { setPrefill(host); setAdding(true) }
 
-  if (!list) {
+  if (!list || !sliced) {
     return state.status === 'error' ? (
       <div className="flex flex-col items-start gap-2 text-sm">
         <span className="text-foreground">{t("Couldn't load the servers")}</span>
@@ -152,39 +169,51 @@ export function ServerSettings({ layoutReady = true }: { layoutReady?: boolean }
               {t('No servers yet. Add a Linux server you rent: with virtualization it runs several profiles, each in its own virtual machine; without it, one profile.')}
             </SettingsNote>
           ) : (
-            list.map(s => (
-              <ServerFoldRow
-                key={s.id}
-                server={s}
-                open={activeOpenId === s.id}
-                onOpenChange={open => setOpenId(open ? s.id : null)}
-                onChange={put}
-                onEdited={updated => {
-                  put(updated)
-                  refreshDiscovered(false)
-                }}
-                onRemoved={() => {
-                  setChanged(prev => (prev ?? list).filter(x => x.id !== s.id))
-                  if (activeOpenId === s.id) setOpenId(null)
-                  refreshDiscovered(false)
-                }}
-              />
-            ))
+            <ServerListBody list={list} sliced={sliced} activeOpenId={activeOpenId} onOpenId={setOpenId}
+              onPage={next => { setOpenId(null); setPage(clampPage(next, sliced.totalPages)) }}
+              onChange={put} onEdited={updated => { put(updated); refreshDiscovered(false) }}
+              onRemoved={id => {
+                setChanged(prev => (prev ?? list).filter(x => x.id !== id))
+                if (activeOpenId === id) setOpenId(null)
+                if (page === null && sliced.page > 1) {
+                  setPage(clampPage(sliced.page, pageCount(Math.max(0, list.length - 1), INLINE_PAGE_SIZE)))
+                }
+                refreshDiscovered(false)
+              }} />
           )}
         </SettingsSection>
       </Spotlight>
-      <DiscoveredServersSection
-        hosts={discovered}
-        refreshing={refreshingDiscovered}
-        onRefresh={() => refreshDiscovered(true)}
-        onAdd={host => openAdd(host)}
-      />
-      <AddServerDialog
-        open={adding}
-        initial={prefill}
-        onOpenChange={open => { setAdding(open); if (!open) setPrefill(null) }}
-        onAdded={onAdded}
-      />
+      <DiscoveredServersSection hosts={discovered} refreshing={refreshingDiscovered}
+        onRefresh={() => refreshDiscovered(true)} onAdd={host => openAdd(host)} />
+      <AddServerDialog open={adding} initial={prefill}
+        onOpenChange={open => { setAdding(open); if (!open) setPrefill(null) }} onAdded={onAdded} />
+    </>
+  )
+}
+
+function ServerListBody({ list, sliced, activeOpenId, onOpenId, onPage, onChange, onEdited, onRemoved }: {
+  list: ServerView[]
+  sliced: ReturnType<typeof slicePage<ServerView>>
+  activeOpenId: string | null
+  onOpenId: (id: string | null) => void
+  onPage: (page: number) => void
+  onChange: (s: ServerView) => void
+  onEdited: (s: ServerView) => void
+  onRemoved: (id: string) => void
+}) {
+  const hasFooter = sliced.totalPages > 1
+  return (
+    <>
+      <PaginatedBody divided active={hasFooter} isFullPage={sliced.items.length === INLINE_PAGE_SIZE}
+        suspendLock={activeOpenId !== null} page={sliced.page} resetKey="servers">
+        {sliced.items.map(s => (
+          <ServerFoldRow key={s.id} server={s} open={activeOpenId === s.id} flushTop flushBottom={hasFooter}
+            onOpenChange={open => onOpenId(open ? s.id : null)} onChange={onChange} onEdited={onEdited}
+            onRemoved={() => onRemoved(s.id)} />
+        ))}
+      </PaginatedBody>
+      <PaginationBar page={sliced.page} totalPages={sliced.totalPages} from={sliced.from} to={sliced.to}
+        total={list.length} label={t('Server pages')} onPage={onPage} />
     </>
   )
 }
@@ -263,9 +292,11 @@ function ServerFoldBody({ server, install, restart, hasProfiles, onChange, onAdd
   )
 }
 
-function ServerFoldRow({ server, open, onOpenChange, onChange, onEdited, onRemoved }: {
+function ServerFoldRow({ server, open, flushTop, flushBottom, onOpenChange, onChange, onEdited, onRemoved }: {
   server: ServerView
   open: boolean
+  flushTop: boolean
+  flushBottom: boolean
   onOpenChange: (open: boolean) => void
   onChange: (s: ServerView) => void
   onEdited: (s: ServerView) => void
@@ -301,6 +332,8 @@ function ServerFoldRow({ server, open, onOpenChange, onChange, onEdited, onRemov
         label={server.name}
         summary={<VisibleText text={install.progress ?? serverSummary(server)} />}
         open={open}
+        flushTop={flushTop}
+        flushBottom={flushBottom}
         onOpenChange={onOpenChange}
         actions={(
           <div className="flex items-center gap-1">
@@ -319,36 +352,25 @@ function ServerFoldRow({ server, open, onOpenChange, onChange, onEdited, onRemov
               </Button>
             </Hint>
             <Menu>
-              <MenuTrigger
-                render={<IconButton label={t('More actions')} />}
-              >
+              <MenuTrigger render={<IconButton label={t('More actions')} />}>
                 <EllipsisIcon aria-hidden />
               </MenuTrigger>
               <MenuPopup align="end">
                 <MenuItem hint={t('Change its name, address, login or key')} onClick={() => setEditing(true)}>
-                  <PencilIcon aria-hidden />
-                  {t('Edit server')}
+                  <PencilIcon aria-hidden />{t('Edit server')}
                 </MenuItem>
                 <MenuItem variant="destructive" disabled={hasProfiles} onClick={() => setRemoving(true)}
                   hint={hasProfiles ? t('Delete the profiles on this server first') : t('The app forgets it; nothing on the server changes')}>
-                  <Trash2Icon aria-hidden />
-                  {t('Remove server')}
+                  <Trash2Icon aria-hidden />{t('Remove server')}
                 </MenuItem>
               </MenuPopup>
             </Menu>
           </div>
         )}
       >
-        <ServerFoldBody
-          server={server}
-          install={install}
-          restart={restart}
-          hasProfiles={hasProfiles}
-          onChange={onChange}
-          onAddKey={() => setAsking(true)}
-          onEdit={() => setEditing(true)}
-          onRemove={() => setRemoving(true)}
-        />
+        <ServerFoldBody server={server} install={install} restart={restart} hasProfiles={hasProfiles}
+          onChange={onChange} onAddKey={() => setAsking(true)} onEdit={() => setEditing(true)}
+          onRemove={() => setRemoving(true)} />
       </FoldRow>
       <EditServerDialog server={server} open={editing} onOpenChange={setEditing}
         onSaved={saved => { onEdited(saved); if (saved.health.state === 'unchecked') check() }} />

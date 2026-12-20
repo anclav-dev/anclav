@@ -1,0 +1,457 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>anclav</title>
+<style>
+:root {
+  color-scheme:dark;
+  --bg:#141414; --card:#080808; --popup:#1b1b1b; --field:#1e1e1e; --accent:#262626;
+  --border:#262626; --input:rgba(186,186,186,.1); --fg:#ededed; --fg-2:#a1a1a1; --fg-3:#8c8c8c;
+  --primary:#bf4e00; --primary:oklch(0.57 0.175 45);
+  --primary-hover:color-mix(in oklab,var(--primary) 90%,transparent);
+  --primary-active:color-mix(in oklab,var(--primary) 82%,transparent);
+  --destructive:#cf4a44; --destructive-fg:color-mix(in srgb,var(--destructive) 80%,var(--fg)); --destructive-bg:color-mix(in oklab,var(--destructive) 16%,transparent);
+  --ok:#3ca370; --ok-fg:#6dbf8b; --warn:#f59e0b; --warn-fg:#fbbf24; --warn-bg:color-mix(in oklab,var(--warn) 16%,transparent);
+  --ring-tab:rgba(237,237,237,.32); --sel:rgba(255,255,255,.2);
+  --font-sans:'Geist',-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;
+  --font-mono:'Geist Mono',ui-monospace,'Cascadia Code',Consolas,monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+::selection{background:var(--sel)}
+::-webkit-scrollbar{width:4px;height:4px}
+::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent}
+::-webkit-scrollbar-thumb{background:rgba(255,255,255,.16);border-radius:9999px}
+::-webkit-scrollbar-thumb:hover{background:rgba(255,255,255,.34)}
+html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);color:var(--fg);font-family:var(--font-sans);font-size:13px;font-weight:400;line-height:1.45;-webkit-font-smoothing:antialiased;user-select:none}
+#shell{display:flex;flex-direction:column;width:100%}
+.topbar{height:44px;padding:0 0 0 18px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--border);cursor:default}
+.brand{display:flex;align-items:center;gap:8px;color:var(--fg)}
+.brand-name{font-size:16px;font-weight:600;letter-spacing:-.04em;color:var(--fg);line-height:1}
+.ver-pill{font-size:11px;line-height:1.35;font-family:var(--font-sans);font-variant-numeric:tabular-nums;color:var(--fg-2);background:var(--field);border:1px solid var(--input);padding:1px 6px;border-radius:4px}
+.top-actions{height:100%;display:flex;align-items:stretch;gap:0}
+.lang-sel{appearance:none;background:transparent;color:var(--fg-2);border:1px solid transparent;border-radius:4px;height:26px;padding:0 8px;margin-right:6px;align-self:center;font-size:12px;font-family:var(--font-sans);font-weight:500;cursor:pointer;outline:none;transition:background-color 90ms ease-out,color 90ms ease-out,border-color 90ms ease-out}
+.lang-sel:hover{background:var(--accent);color:var(--fg);border-color:var(--input)}
+.lang-sel option{background:var(--popup);color:var(--fg)}
+.win-btn{width:46px;height:44px;border:0;border-radius:0;background:transparent;color:var(--fg-2);display:grid;place-items:center;cursor:pointer;outline:none;transition:background-color 90ms ease-out,color 90ms ease-out}
+.win-btn:hover{background:rgba(237,237,237,.08);color:var(--fg)}
+.win-btn.close:hover{background:var(--destructive);color:var(--fg)}
+.win-btn:disabled,.lang-sel:disabled{opacity:.36;pointer-events:none}
+.win-btn:focus-visible,.btn:focus-visible,.toggle-link:focus-visible,.lang-sel:focus-visible{outline:2px solid var(--ring-tab);outline-offset:-2px}
+.body{padding:20px 24px 22px;display:flex;flex-direction:column;gap:14px}
+h1{font-size:18px;font-weight:500;letter-spacing:-.02em;line-height:1.3}
+.sub{color:var(--fg-2);font-size:13px;margin-top:4px}
+.sub-ok{display:flex;align-items:center;gap:7px;color:var(--fg-2);font-size:12.5px;margin-top:6px}
+.dot-ok{width:7px;height:7px;border-radius:50%;background:var(--ok);flex-shrink:0}
+.card{background:transparent;border:1px solid var(--input);border-radius:8px;padding:12px 14px;display:flex;flex-direction:column;gap:8px}
+.card.warn{border-color:color-mix(in oklab,var(--warn) 32%,transparent);background:var(--warn-bg)}
+.row-between{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.label{font-size:12px;color:var(--fg-2);font-weight:500}
+.badge-free{font-size:12px;color:var(--fg-2);font-family:var(--font-sans);font-variant-numeric:tabular-nums;white-space:nowrap}
+.path-display{font-family:var(--font-mono);font-size:12px;color:var(--fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;user-select:text}
+.path-row{display:flex;gap:8px;align-items:center}
+input.path-input{flex:1;min-width:0;height:28px;padding:0 8px;border-radius:6px;border:1px solid var(--input);background:var(--field);color:var(--fg);font-family:var(--font-mono);font-size:12px;outline:none;user-select:text;transition:border-color 140ms ease-out}
+input.path-input:hover:not(:focus):not(.err){border-color:var(--ring-tab)}
+input.path-input:focus{border-color:rgba(237,237,237,.5)}
+input.path-input.err{border-color:color-mix(in oklab,var(--destructive) 50%,transparent)}
+input.path-input.err:focus{border-color:color-mix(in oklab,var(--destructive) 70%,transparent)}
+.hint{font-size:11.5px;color:var(--fg-2);font-family:var(--font-sans);font-variant-numeric:tabular-nums;word-break:break-word}
+.hint.err{color:var(--destructive-fg)} .hint.warn{color:var(--warn-fg)}
+.grid-opts{display:grid;grid-template-columns:1fr 1fr;gap:9px 14px;padding-top:2px}
+.chk{position:relative;display:flex;align-items:flex-start;gap:8px;cursor:pointer;font-size:12.5px;color:var(--fg);line-height:1.35}
+.chk input{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}
+.chk-box{width:16px;height:16px;margin-top:1px;border-radius:4px;flex-shrink:0;border:1px solid var(--input);background:var(--field);display:grid;place-items:center;transition:background-color 90ms ease-out,border-color 90ms ease-out}
+.chk input:checked+.chk-box{background:var(--primary);border-color:var(--primary)}
+.chk input:checked+.chk-box::after{content:'';width:8px;height:4.5px;margin-top:-1px;border-left:1.8px solid #fff;border-bottom:1.8px solid #fff;transform:rotate(-45deg)}
+.chk input:focus-visible+.chk-box{outline:2px solid var(--ring-tab);outline-offset:1px}
+.chk:hover .chk-box{border-color:var(--ring-tab)} .chk:hover input:checked+.chk-box{border-color:var(--primary)}
+.drawer{display:flex;flex-direction:column;gap:12px}
+.toggle-link{align-self:flex-start;border:0;background:transparent;color:var(--fg-2);font-size:12.5px;font-family:var(--font-sans);font-weight:400;cursor:pointer;display:inline-flex;align-items:center;gap:5px;padding:2px 4px;margin-left:-4px;border-radius:4px;transition:color 90ms ease-out}
+.toggle-link:hover{color:var(--fg)}
+.actions{display:flex;gap:8px;align-items:center;margin-top:2px}
+.btn{height:32px;padding:0 14px;border-radius:6px;font-family:var(--font-sans);font-size:13px;font-weight:500;cursor:pointer;border:1px solid transparent;display:inline-flex;align-items:center;justify-content:center;gap:6px;outline:none;transition:background-color 90ms ease-out,border-color 90ms ease-out,color 90ms ease-out,transform 90ms ease-out}
+.btn:active:not(:disabled){transform:scale(.98)} .btn-sm{height:26px;padding:0 10px;font-size:12px;border-radius:4px} .btn-full{flex:1}
+.btn-primary{background:var(--primary);color:#fff} .btn-primary:hover{background:var(--primary-hover)} .btn-primary:active{background:var(--primary-active)}
+.btn-primary:disabled,.btn-danger:disabled{background:var(--field);border-color:rgba(38,38,38,.6);color:var(--fg-2);opacity:1;pointer-events:none}
+.btn-ghost{background:transparent;color:var(--fg);border-color:var(--input)} .btn-ghost:hover{background:var(--accent);border-color:var(--ring-tab)}
+.btn-danger{background:var(--destructive);color:var(--fg)} .btn-danger:hover{background:color-mix(in oklab,var(--destructive) 90%,transparent)}
+.btn-danger-ghost{background:transparent;color:var(--destructive-fg);border-color:var(--input)}
+.btn-danger-ghost:hover{background:color-mix(in oklab,var(--destructive) 8%,transparent);border-color:color-mix(in oklab,var(--destructive) 64%,transparent)}
+.center-box{min-height:144px;padding:14px 0 6px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:12px}
+.icon-box{width:36px;height:36px;border-radius:8px;border:1px solid var(--input);background:var(--field);display:grid;place-items:center}
+.icon-box.ok{color:var(--ok-fg)} .icon-box.err{color:var(--destructive-fg)}
+.prog-wrap{width:100%;min-height:144px;display:flex;flex-direction:column;justify-content:center;gap:10px;padding:6px 0}
+.prog-head{display:flex;justify-content:space-between;align-items:baseline}
+.prog-stage{font-size:14px;font-weight:500;transition:opacity 140ms ease-out} .prog-pct{font-family:var(--font-sans);font-size:12px;color:var(--fg-2);font-variant-numeric:tabular-nums}
+.prog-track{width:100%;height:4px;border-radius:9999px;background:var(--accent);overflow:hidden}
+.prog-bar{height:100%;width:0%;border-radius:9999px;background:var(--primary);will-change:width}
+.prog-detail{font-family:var(--font-mono);font-size:11.5px;color:var(--fg-3);min-height:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@keyframes setup-in{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
+.view-in{animation:setup-in 220ms cubic-bezier(.23,1,.32,1) both}
+.err-box{width:100%;background:var(--destructive-bg);border:1px solid color-mix(in oklab,var(--destructive) 32%,transparent);border-radius:6px;padding:10px 12px;font-family:var(--font-sans);font-size:12px;color:var(--destructive-fg);text-align:left;max-height:96px;overflow-y:auto;word-break:break-word;user-select:text}
+.hidden{display:none!important}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<div id="shell">
+  <div class="topbar" id="topbar">
+    <div class="brand">
+      <svg width="18" height="18" viewBox="0 0 32 32" fill="none" shape-rendering="geometricPrecision" aria-hidden="true">
+        <path d="M4 3H28V29H4ZM10 9V23H22V9Z" fill="currentColor" fill-rule="evenodd"/>
+        <rect x="22" y="13" width="6" height="6" fill="var(--primary)"/>
+      </svg>
+      <span class="brand-name">anclav</span>
+      <span class="ver-pill" id="verPill"></span>
+    </div>
+    <div class="top-actions">
+      <select class="lang-sel" id="langSel" aria-label="Language"></select>
+      <button class="win-btn" id="minBtn" type="button" aria-label="Minimize">
+        <svg width="10" height="10" viewBox="0 0 10 10" fill="none" aria-hidden="true"><path d="M0.5 5H9.5" stroke="currentColor" stroke-width="1"/></svg>
+      </button>
+      <button class="win-btn close" id="closeBtn" type="button" aria-label="Close">
+        <svg width="10" height="10" viewBox="0 0 10 10" fill="none" aria-hidden="true"><path d="M0.5 0.5L9.5 9.5M9.5 0.5L0.5 9.5" stroke="currentColor" stroke-width="1"/></svg>
+      </button>
+    </div>
+  </div>
+  <main class="body" id="main"></main>
+</div>
+<script>
+(() => {
+  const INIT = /*__INITIAL_STATE__*/{};
+  const LANG_LABELS = { en: 'EN', ru: 'RU', es: 'ES', zh: '中文', ja: '日本語', ko: '한국어' };
+  const KNOWN_ERRS = new Set(['empty_path','invalid_path','system_path','reparse_blocked','insufficient_space','not_writable','no_payload','not_installed']);
+  const ctx = INIT.ctx || {};
+  let initView = ctx.mode === 'uninstall' ? 'uninstall' : (ctx.mode === 'fresh' ? 'fresh' : 'installed');
+  let initErr = '';
+  if (!ctx.hasPayload && ctx.mode !== 'uninstall') {
+    if (ctx.installedDir && String(ctx.installedDir).trim()) initView = 'uninstall';
+    else { initView = 'error'; initErr = 'no_payload'; }
+  }
+  const state = {
+    t: INIT.strings || {}, lang: ctx.lang || 'en', view: initView, prevView: initView,
+    expanded: false, busy: false, checking: false, pathInput: ctx.defaultDir || '',
+    pathCheck: ctx.pathCheck || { normalized: ctx.defaultDir || '', valid: true },
+    opts: {
+      startMenu: true, desktopShortcut: false, addToPath: true,
+      autostart: !!ctx.autostartEnabled, launchAfter: true, removeData: false,
+    },
+    progress: { stage: 'verifying', percent: 0, detail: '' },
+    doneKind: 'install', donePath: '', errorRaw: initErr,
+  };
+  let checkTimer = null, checkSeq = 0, lastView = null, autoLaunchTimer = null, progAnim = null;
+  const REDUCED_MOTION = window.matchMedia && window.matchMedia('(prefers-reduced-motion:reduce)').matches;
+  const MIN_PROG_MS = 950, HOLD_100_MS = 260, AUTO_LAUNCH_MS = 650;
+  const clearAutoLaunch = () => { if (autoLaunchTimer) { clearTimeout(autoLaunchTimer); autoLaunchTimer = null; } };
+  const stopProgAnim = () => { if (progAnim) { cancelAnimationFrame(progAnim.raf); clearTimeout(progAnim.doneTimer); clearTimeout(progAnim.fallbackTimer); progAnim = null; } };
+  const applyProgDom = (pct) => {
+    const bar = document.getElementById('progBar'), pc = document.getElementById('progPct');
+    if (bar) bar.style.width = `${pct.toFixed(1)}%`;
+    if (pc) pc.textContent = `${Math.round(pct)}%`;
+  };
+  function completeProgNow() {
+    if (!progAnim || !progAnim.doneCb) return;
+    const cb = progAnim.doneCb; progAnim.doneCb = null;
+    cancelAnimationFrame(progAnim.raf); clearTimeout(progAnim.fallbackTimer); progAnim.display = 100; applyProgDom(100);
+    progAnim.doneTimer = setTimeout(() => { stopProgAnim(); cb(); }, (REDUCED_MOTION || document.hidden) ? 0 : HOLD_100_MS);
+  }
+  function startProgAnim(initialPct) {
+    stopProgAnim(); clearAutoLaunch();
+    if (REDUCED_MOTION) { applyProgDom(initialPct); return; }
+    const now0 = performance.now();
+    progAnim = { display: initialPct, target: Math.max(initialPct, 12), startedAt: now0, lastFrame: now0, doneCb: null, doneTimer: null, fallbackTimer: null, raf: 0 };
+    const tick = (now) => {
+      if (!progAnim) return;
+      const dt = Math.min(Math.max(now - progAnim.lastFrame, 1), 64);
+      progAnim.lastFrame = now;
+      const elapsed = now - progAnim.startedAt, done = !!progAnim.doneCb;
+      const cap = done ? 100 : Math.min(progAnim.target, Math.min(94, 10 + (elapsed / MIN_PROG_MS) * 84));
+      const base = done ? (elapsed >= MIN_PROG_MS ? 0.24 : 0.1) : 0.08;
+      progAnim.display += (cap - progAnim.display) * (1 - Math.pow(1 - base, dt / 16.67));
+      if (done && elapsed >= MIN_PROG_MS && progAnim.display >= 99.4) { completeProgNow(); return; }
+      applyProgDom(progAnim.display);
+      progAnim.raf = requestAnimationFrame(tick);
+    };
+    progAnim.raf = requestAnimationFrame(tick);
+  }
+
+  const ipc = (msg) => window.ipc && window.ipc.postMessage(JSON.stringify(msg));
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const tr = (k, vars) => {
+    let s = state.t[k] || k;
+    if (vars) for (const [vk, vv] of Object.entries(vars)) s = s.replaceAll(`{${vk}}`, String(vv ?? ''));
+    return s;
+  };
+  const fmtError = (raw) => {
+    const s = String(raw || 'Unknown error').trim();
+    return KNOWN_ERRS.has(s) ? tr(`err_${s}`) : s;
+  };
+  const fmtBytes = (b) => b == null ? '' : (b >= 1073741824 ? `${(b / 1073741824).toFixed(b >= 10737418240 ? 0 : 1)} GB` : `${Math.max(1, Math.round(b / 1048576))} MB`);
+  const freeLabel = () => {
+    const pc = state.pathCheck;
+    return pc && pc.drive && pc.freeBytes != null ? tr('drive_free', { drive: pc.drive, free: fmtBytes(pc.freeBytes) }) : '';
+  };
+  const pathErrText = () => (state.pathCheck && state.pathCheck.errorCode) ? tr(`err_${state.pathCheck.errorCode}`) : '';
+  const hasInstalledDir = () => !!(ctx.installedDir && String(ctx.installedDir).trim());
+  const syncSize = () => requestAnimationFrame(() => {
+    const root = document.getElementById('shell');
+    const h = Math.max(240, Math.min(620, Math.ceil(root.getBoundingClientRect().height)));
+    ipc({ cmd: 'resize', height: h });
+  });
+  const chkHtml = (id, checked, label) => `<label class="chk"><input type="checkbox" id="${id}" ${checked ? 'checked' : ''}><span class="chk-box" aria-hidden="true"></span><span>${esc(label)}</span></label>`;
+
+  function customizeHtml(showLaunch) {
+    const pc = state.pathCheck || {}, err = !pc.valid ? pathErrText() : '';
+    const note = pc.valid && pc.autoAppended ? tr('auto_append_note', { path: pc.normalized }) : '';
+    const hintCls = err ? 'hint err' : (note ? 'hint' : 'hint hidden');
+    return `<div class="drawer">
+      <div class="card">
+        <div class="row-between"><span class="label">${esc(tr('location_label'))}</span><span class="badge-free" id="freeBadge">${esc(freeLabel())}</span></div>
+        <div class="path-row">
+          <input class="path-input ${err ? 'err' : ''}" id="pathInput" value="${esc(state.pathInput)}" spellcheck="false" autocomplete="off">
+          <button class="btn btn-ghost btn-sm" id="browseBtn" type="button">${esc(tr('browse_btn'))}</button>
+        </div>
+        <div class="${hintCls}" id="pathHint">${esc(err || note)}</div>
+      </div>
+      <div class="grid-opts">
+        ${chkHtml('optStartMenu', state.opts.startMenu, tr('opt_start_menu'))}
+        ${chkHtml('optDesktop', state.opts.desktopShortcut, tr('opt_desktop'))}
+        ${chkHtml('optCliPath', state.opts.addToPath, tr('opt_cli_path'))}
+        ${chkHtml('optAutostart', state.opts.autostart, tr('opt_autostart'))}
+      </div>
+      ${showLaunch ? chkHtml('optLaunchAfter', state.opts.launchAfter, tr('opt_launch_after')) : ''}
+    </div>`;
+  }
+
+  function render() {
+    document.documentElement.lang = state.lang;
+    document.getElementById('verPill').textContent = `v${ctx.appVersion || ''}`;
+    document.getElementById('closeBtn').disabled = state.busy;
+    document.getElementById('langSel').disabled = state.busy;
+    const main = document.getElementById('main'), pc = state.pathCheck || {}, valid = !!pc.valid;
+    const canInstall = valid && !state.checking;
+
+    if (state.view === 'fresh') {
+      const compactCard = `<div class="card">
+        <div class="row-between"><span class="label">${esc(tr('location_label'))}</span><span class="badge-free">${esc(freeLabel())}</span></div>
+        <div class="row-between">
+          <span class="path-display" title="${esc(pc.normalized || state.pathInput)}">${esc(pc.normalized || state.pathInput)}</span>
+          <button class="btn btn-ghost btn-sm" id="changeBtn" type="button">${esc(tr('change_btn'))}</button>
+        </div>
+        ${!valid ? `<div class="hint err">${esc(pathErrText())}</div>` : ''}
+      </div>`;
+      main.innerHTML = `
+        <div><h1>${esc(tr('fresh_title'))}</h1><p class="sub">${esc(tr('fresh_sub'))}</p></div>
+        ${state.expanded ? customizeHtml(true) : compactCard}
+        <button class="toggle-link" id="toggleCust" type="button">${esc(state.expanded ? tr('customize_hide') : tr('customize_show'))} ${state.expanded ? '▴' : '▾'}</button>
+        <div class="actions"><button class="btn btn-primary btn-full" id="installBtn" type="button" ${canInstall ? '' : 'disabled'}>${esc(tr('btn_install'))}</button></div>`;
+    } else if (state.view === 'installed') {
+      const titleKey = ctx.mode === 'upgrade' ? 'upgrade_title' : (ctx.mode === 'downgrade' ? 'downgrade_title' : 'installed_title');
+      const titleVer = ctx.mode === 'reinstall' ? (ctx.installedVersion || ctx.appVersion) : ctx.appVersion;
+      const ctaKey = ctx.mode === 'upgrade' ? 'btn_update' : (ctx.mode === 'downgrade' ? 'btn_install' : 'btn_reinstall');
+      const summaryCard = `<div class="card">
+        <div class="row-between"><span class="label">${esc(tr('installed_badge', { ver: ctx.installedVersion || ctx.appVersion }))}</span><span class="badge-free">${esc(freeLabel())}</span></div>
+        <div class="path-display" title="${esc(pc.normalized || state.pathInput)}">${esc(pc.normalized || state.pathInput)}</div>
+        ${!valid ? `<div class="hint err">${esc(pathErrText())}</div>` : ''}
+      </div>`;
+      main.innerHTML = `
+        <div><h1>${esc(tr(titleKey, { ver: titleVer }))}</h1><div class="sub-ok"><span class="dot-ok"></span><span>${esc(tr('data_preserved'))}</span></div></div>
+        ${state.expanded ? customizeHtml(true) : summaryCard}
+        <button class="toggle-link" id="toggleCust" type="button">${esc(state.expanded ? tr('customize_hide') : tr('customize_installed'))} ${state.expanded ? '▴' : '▾'}</button>
+        <div class="actions">
+          <button class="btn btn-primary btn-full" id="installBtn" type="button" ${canInstall ? '' : 'disabled'}>${esc(tr(ctaKey))}</button>
+          <button class="btn btn-ghost" id="openBtn" type="button">${esc(tr('btn_open'))}</button>
+          <button class="btn btn-danger-ghost" id="toUninstallBtn" type="button">${esc(tr('btn_uninstall'))}</button>
+        </div>`;
+    } else if (state.view === 'uninstall') {
+      const canUninst = hasInstalledDir(), loc = ctx.installedDir || '';
+      main.innerHTML = `
+        <div><h1>${esc(tr('uninstall_title'))}</h1><p class="sub">${esc(tr('uninstall_sub'))}</p></div>
+        ${canUninst
+          ? `<div class="card"><span class="label">${esc(tr('location_label'))}</span><div class="path-display">${esc(loc)}</div></div>
+             <div class="card ${state.opts.removeData ? 'warn' : ''}">
+               ${chkHtml('optRemoveData', state.opts.removeData, tr('uninstall_purge'))}
+               ${state.opts.removeData ? `<div class="hint warn">${esc(tr('uninstall_purge_warn'))}</div>` : ''}
+             </div>`
+          : `<div class="card"><div class="hint err">${esc(tr('err_not_installed'))}</div></div>`}
+        <div class="actions">
+          <button class="btn btn-danger btn-full" id="uninstallBtn" type="button" ${canUninst ? '' : 'disabled'}>${esc(tr('btn_uninstall'))}</button>
+          <button class="btn btn-ghost" id="cancelUninstBtn" type="button">${esc(tr('btn_cancel'))}</button>
+        </div>`;
+    } else if (state.view === 'progress') {
+      const stageTxt = tr(`stage_${state.progress.stage}`) || state.progress.stage;
+      const pct = progAnim ? Math.round(progAnim.display) : state.progress.percent;
+      main.innerHTML = `<div class="prog-wrap">
+        <div class="prog-head"><span class="prog-stage" id="progStage">${esc(stageTxt)}</span><span class="prog-pct" id="progPct">${pct}%</span></div>
+        <div class="prog-track"><div class="prog-bar" id="progBar" style="width:${pct}%"></div></div>
+        <div class="prog-detail" id="progDetail">${esc(state.progress.detail || '')}</div>
+      </div>`;
+    } else if (state.view === 'done') {
+      const isInst = state.doneKind === 'install', showOpen = isInst && !state.opts.launchAfter;
+      main.innerHTML = `<div class="center-box">
+          <div class="icon-box ok"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 13l4.5 4.5L19 7" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+          <div><h1>${esc(tr(isInst ? 'done_install_title' : 'done_uninstall_title'))}</h1>
+          <p class="sub">${esc(isInst ? tr('done_install_sub', { path: state.donePath }) : tr('done_uninstall_sub'))}</p></div>
+        </div>
+        <div class="actions">
+          ${showOpen ? `<button class="btn btn-primary btn-full" id="openBtn" type="button">${esc(tr('btn_open'))}</button>` : ''}
+          <button class="btn ${showOpen ? 'btn-ghost' : 'btn-primary btn-full'}" id="doneCloseBtn" type="button">${esc(tr('btn_close'))}</button>
+        </div>`;
+    } else if (state.view === 'error') {
+      const canBack = state.prevView !== 'error';
+      main.innerHTML = `<div class="center-box">
+          <div class="icon-box err"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 8v5m0 3.5h.01" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/></svg></div>
+          <h1>${esc(tr('error_title'))}</h1><div class="err-box">${esc(fmtError(state.errorRaw))}</div>
+        </div>
+        <div class="actions">${canBack
+          ? `<button class="btn btn-ghost btn-full" id="backBtn" type="button">${esc(tr('btn_back'))}</button>`
+          : `<button class="btn btn-primary btn-full" id="doneCloseBtn" type="button">${esc(tr('btn_close'))}</button>`}</div>`;
+    }
+    if (lastView !== state.view) {
+      lastView = state.view;
+      main.classList.remove('view-in');
+      void main.offsetWidth;
+      main.classList.add('view-in');
+    }
+    bindEvents();
+    syncSize();
+  }
+
+  function bindEvents() {
+    const on = (id, ev, fn) => { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); };
+    const startBrowse = () => ipc({ cmd: 'browse', current: state.pathInput });
+    on('toggleCust', 'click', () => { state.expanded = !state.expanded; render(); });
+    on('changeBtn', 'click', () => { state.expanded = true; render(); startBrowse(); });
+    on('browseBtn', 'click', startBrowse);
+    on('pathInput', 'input', (e) => {
+      state.pathInput = e.target.value;
+      state.checking = true;
+      const btn = document.getElementById('installBtn');
+      if (btn) btn.disabled = true;
+      clearTimeout(checkTimer);
+      const seq = ++checkSeq;
+      checkTimer = setTimeout(() => ipc({ cmd: 'checkPath', path: state.pathInput, seq }), 160);
+    });
+    const bindChk = (id, key, rerender) => on(id, 'change', (e) => { state.opts[key] = e.target.checked; if (rerender) render(); });
+    bindChk('optStartMenu', 'startMenu'); bindChk('optDesktop', 'desktopShortcut');
+    bindChk('optCliPath', 'addToPath'); bindChk('optAutostart', 'autostart');
+    bindChk('optLaunchAfter', 'launchAfter'); bindChk('optRemoveData', 'removeData', true);
+    on('installBtn', 'click', () => {
+      if (!state.pathCheck.valid || state.checking || state.busy) return;
+      state.prevView = state.view; state.busy = true; state.view = 'progress';
+      state.progress = { stage: 'verifying', percent: 0, detail: '' };
+      startProgAnim(0);
+      render();
+      ipc({ cmd: 'install', options: {
+        targetDir: state.pathInput, startMenu: state.opts.startMenu, desktopShortcut: state.opts.desktopShortcut,
+        addToPath: state.opts.addToPath, autostart: state.opts.autostart, launchAfter: false,
+      }});
+    });
+    on('toUninstallBtn', 'click', () => { state.prevView = state.view; state.view = 'uninstall'; render(); });
+    on('cancelUninstBtn', 'click', () => { if (ctx.mode === 'uninstall' || !ctx.hasPayload) ipc({ cmd: 'close' }); else { state.view = 'installed'; render(); } });
+    on('uninstallBtn', 'click', () => {
+      if (state.busy || !hasInstalledDir()) return;
+      state.prevView = 'uninstall'; state.busy = true; state.view = 'progress';
+      state.progress = { stage: 'stopping', percent: 0, detail: '' };
+      startProgAnim(0);
+      render();
+      ipc({ cmd: 'uninstall', options: { removeData: state.opts.removeData } });
+    });
+    on('openBtn', 'click', () => { clearAutoLaunch(); state.prevView = state.view; ipc({ cmd: 'launch' }); });
+    on('doneCloseBtn', 'click', () => { clearAutoLaunch(); ipc({ cmd: 'close' }); });
+    on('backBtn', 'click', () => { state.view = state.prevView; render(); });
+  }
+
+  window.__onPathCheck = (check, pickedRaw, seq) => {
+    if (pickedRaw) {
+      clearTimeout(checkTimer); checkSeq += 1; state.checking = false;
+      state.pathCheck = check; state.pathInput = check.normalized || pickedRaw;
+      render(); return;
+    }
+    if (seq != null && seq !== checkSeq) return;
+    state.checking = false;
+    state.pathCheck = check;
+    const input = document.getElementById('pathInput');
+    if (input) {
+      input.classList.toggle('err', !check.valid);
+      const badge = document.getElementById('freeBadge');
+      if (badge) badge.textContent = freeLabel();
+      const hint = document.getElementById('pathHint');
+      if (hint) {
+        const err = !check.valid ? pathErrText() : '';
+        const note = check.valid && check.autoAppended ? tr('auto_append_note', { path: check.normalized }) : '';
+        hint.textContent = err || note;
+        hint.className = err ? 'hint err' : (note ? 'hint' : 'hint hidden');
+      }
+      const btn = document.getElementById('installBtn');
+      if (btn) btn.disabled = !check.valid || state.checking;
+      syncSize();
+    } else render();
+  };
+  window.__onStrings = (lang, strings) => { state.lang = lang; state.t = strings; document.documentElement.lang = lang; render(); };
+  window.__onProgress = (ev) => {
+    state.progress = ev;
+    const st = document.getElementById('progStage'), dt = document.getElementById('progDetail');
+    if (st) st.textContent = tr(`stage_${ev.stage}`) || ev.stage;
+    if (dt) dt.textContent = ev.detail || '';
+    if (progAnim) progAnim.target = Math.max(progAnim.target, Number(ev.percent) || 0);
+    else applyProgDom(Number(ev.percent) || 0);
+  };
+  const finishProgress = (onReady) => {
+    if (!progAnim || REDUCED_MOTION || document.hidden) { stopProgAnim(); onReady(); return; }
+    progAnim.target = 100;
+    progAnim.doneCb = onReady;
+    const rem = Math.max(0, MIN_PROG_MS - (performance.now() - progAnim.startedAt));
+    progAnim.fallbackTimer = setTimeout(completeProgNow, rem + 450);
+  };
+  window.__onInstallDone = (res) => {
+    if (!res.ok) {
+      stopProgAnim(); clearAutoLaunch(); state.busy = false;
+      state.errorRaw = res.error || 'Unknown error'; state.view = 'error'; render(); return;
+    }
+    finishProgress(() => {
+      state.busy = false; state.doneKind = 'install';
+      state.donePath = res.installDir || state.pathCheck.normalized;
+      ctx.installedDir = state.donePath; state.view = 'done'; render();
+      if (state.opts.launchAfter) {
+        autoLaunchTimer = setTimeout(() => {
+          autoLaunchTimer = null; state.prevView = 'done'; state.opts.launchAfter = false;
+          ipc({ cmd: 'launch' });
+        }, (REDUCED_MOTION || document.hidden) ? 0 : AUTO_LAUNCH_MS);
+      }
+    });
+  };
+  window.__onUninstallDone = (res) => {
+    if (!res.ok) {
+      stopProgAnim(); clearAutoLaunch(); state.busy = false;
+      state.errorRaw = res.error || 'Unknown error'; state.view = 'error'; render(); return;
+    }
+    finishProgress(() => {
+      state.busy = false; state.doneKind = 'uninstall'; ctx.installedDir = null; state.view = 'done'; render();
+    });
+  };
+
+  const langSel = document.getElementById('langSel');
+  for (const code of (INIT.langs || ['en','ru','es','zh','ja','ko'])) {
+    const o = document.createElement('option');
+    o.value = code; o.textContent = LANG_LABELS[code] || code.toUpperCase();
+    if (code === state.lang) o.selected = true;
+    langSel.appendChild(o);
+  }
+  langSel.addEventListener('change', (e) => ipc({ cmd: 'setLang', lang: e.target.value }));
+  document.getElementById('minBtn').addEventListener('click', () => ipc({ cmd: 'minimize' }));
+  document.getElementById('closeBtn').addEventListener('click', () => { if (!state.busy) { clearAutoLaunch(); ipc({ cmd: 'close' }); } });
+  document.getElementById('topbar').addEventListener('mousedown', (e) => {
+    if (e.button === 0 && !e.target.closest('button,select,input,a')) ipc({ cmd: 'drag' });
+  });
+  document.addEventListener('contextmenu', (e) => { if (!e.target.closest('input')) e.preventDefault(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !state.busy) { clearAutoLaunch(); ipc({ cmd: 'close' }); } });
+
+  document.documentElement.lang = state.lang;
+  render();
+  requestAnimationFrame(() => ipc({ cmd: 'ready' }));
+})();
+</script>
+</body>
+</html>

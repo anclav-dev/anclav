@@ -4,6 +4,7 @@ import type { Lang } from './i18n'
 import type { ImageInfo } from './api-types-image'
 import type { Overview } from './api-types-overview'
 import type { CoreErrorData } from './core-error-types'
+import type { WslReadiness } from './win-bridge'
 
 export type Use = { memory: number; cpu?: number; up?: number }
 
@@ -286,6 +287,8 @@ export type AppSettingsApi = {
   setAutoUpdateComponents(opts: { images?: boolean; serverParts?: boolean }): Promise<AppSettings>
   /** Confirms quitting the desktop app (`stopMachines`: stop running local VMs first). */
   confirmAppQuit(stopMachines: boolean): Promise<void>
+  /** Cancels a pending quit confirmation so the host clears its unacknowledged-quit timer. */
+  cancelAppQuit(): Promise<void>
   /** Fires when the user presses ⌘Q, picks Quit, or closes the main window. */
   onQuitRequested(listener: (info: QuitRequestInfo) => void): () => void
   /** Generates a sanitized diagnostic report, copies it to the clipboard, and returns it. */
@@ -322,4 +325,7 @@ export type AppSettingsApi = {
   sendErrorReport(json: string): Promise<void>
   clipboardText(): Promise<string>
   clipboardWrite(text: string): Promise<void>
+  winEngineStatus(): Promise<WslReadiness>
+  winEngineSetup(): Promise<WslReadiness>
+  onWinEngineStatus(listener: (readiness: WslReadiness) => void): () => void
 }

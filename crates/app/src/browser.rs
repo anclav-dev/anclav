@@ -18,6 +18,8 @@ use crate::ports::{
 };
 use crate::stored::{Locked, load, update};
 
+const KEEP_WINDOW_ON_LAST_TAB_PREF: &str = "user_pref(\"browser.tabs.closeWindowWithLastTab\", false);\n";
+
 /// What the machine is asked to do with its browser.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BrowserRequest {
@@ -261,6 +263,7 @@ impl<'a, S: ProfileStore, R: MachineRuntime, I: ImageCatalog> BrowserService<'a,
         let exit = self.exit_address_for(id, &profile.exit);
         let mut resolved = persona.resolve(&profile.device, &profile.resources, exit.as_ref());
         let mut prefs = resolved.user_js();
+        prefs.push_str(KEEP_WINDOW_ON_LAST_TAB_PREF);
         if self.tab_discard_minutes > 0 {
             let home = self.guest_home(id, &profile);
             resolved.push_addon_dir(format!("{home}/{TAB_SLEEPER_REL_DIR}"));

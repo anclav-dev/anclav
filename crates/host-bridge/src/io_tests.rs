@@ -285,12 +285,12 @@ fn full_mode_skips_script_approval_while_enforcing_project_allowlist() {
 }
 
 #[test]
-fn load_permissions_reads_grants_and_fails_closed_on_corrupt_or_symlink() {
+fn load_permissions_reads_grants_and_distinguishes_absent_from_unreadable() {
     let tmp = TempDir::new().unwrap();
     let spec = make_test_spec(tmp.path(), tmp.path());
     let live = Live::new(&spec);
     let perms_path = tmp.path().join("permissions.json");
-    assert!(load_permissions(&perms_path, &live).is_none());
+    assert_eq!(load_permissions(&perms_path, &live), PermissionsLoad::Absent);
 
     let mut state = PermissionsState::default();
     state.set(
@@ -302,22 +302,25 @@ fn load_permissions_reads_grants_and_fails_closed_on_corrupt_or_symlink() {
         },
     );
     fs::write(&perms_path, serde_json::to_vec(&state).unwrap()).unwrap();
-    assert_eq!(
-        load_permissions(&perms_path, &live)
-            .unwrap()
-            .get("profile:p1", "tool:rust/cargo")
-            .grant,
-        Grant::Always
-    );
+    let PermissionsLoad::Loaded(loaded) = load_permissions(&perms_path, &live) else {
+        panic!("expected Loaded permissions state");
+    };
+    assert_eq!(loaded.get("profile:p1", "tool:rust/cargo").grant, Grant::Always);
 
     fs::write(&perms_path, b"{corrupt").unwrap();
-    assert!(load_permissions(&perms_path, &live).is_none());
+    assert_eq!(
+        load_permissions(&perms_path, &live),
+        PermissionsLoad::Unreadable
+    );
 
     let real = tmp.path().join("real.json");
     fs::write(&real, serde_json::to_vec(&state).unwrap()).unwrap();
     fs::remove_file(&perms_path).unwrap();
     std::os::unix::fs::symlink(&real, &perms_path).unwrap();
-    assert!(load_permissions(&perms_path, &live).is_none());
+    assert_eq!(
+        load_permissions(&perms_path, &live),
+        PermissionsLoad::Unreadable
+    );
 }
 
 #[test]

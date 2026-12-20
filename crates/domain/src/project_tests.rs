@@ -37,6 +37,7 @@ fn the_home_its_parents_the_data_and_key_folders_are_refused() {
         home: "/Users/me".into(),
         data_dir: "/Users/me/Library/Application Support/Anclav".into(),
         personal: Vec::new(),
+        extra_forbidden: Vec::new(),
     };
     for bad in [
         "/",
@@ -95,6 +96,7 @@ fn mcp_guard_restricts_to_home_and_blocks_personal_folders() {
         home: "/Users/me".into(),
         data_dir: "/Users/me/Library/Application Support/Anclav".into(),
         personal: Vec::new(),
+        extra_forbidden: Vec::new(),
     };
     for outside in [
         "/Volumes/Work/app",
@@ -147,6 +149,7 @@ fn mcp_guard_refuses_hidden_folders_at_any_depth_and_app_data_outside_dot_folder
         home: "/home/u".into(),
         data_dir: "/home/u/.local/share/anclav".into(),
         personal: Vec::new(),
+        extra_forbidden: Vec::new(),
     };
     for secret in [
         "/home/u/snap/firefox/common/.mozilla/firefox",
@@ -214,6 +217,7 @@ fn mcp_guard_refuses_a_localized_systems_personal_folders_and_sync_roots() {
             "/home/u/stuff/Загрузки".into(),
             "/home/u".into(),
         ],
+        extra_forbidden: Vec::new(),
     };
     for personal in [
         "/home/u/Документы",

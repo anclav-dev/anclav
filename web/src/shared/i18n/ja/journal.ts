@@ -59,4 +59,5 @@ export const jaJournal: Record<string, string> = {
   'Cut: the journal keeps the first megabyte of a body.': '省略されました：ジャーナルはボディの先頭 1 MB のみを保持します。',
   'This request is no longer in the journal.': 'このリクエストはジャーナルにもうありません。',
   '{n} characters more': 'ほか {n} 文字',
+  'Journal pages': 'ジャーナルのページ',
 }

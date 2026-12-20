@@ -5,6 +5,10 @@
 #
 # Usage:
 #   scripts/package-linux.sh <version> <bin-dir> <out-dir>
+#
+# Environment:
+#   PARTS_DIR             Directory with remote server parts (default: <repo>/build/remote)
+#   REQUIRE_SERVER_PARTS  Set to 1 to fail if <PARTS_DIR>/parts.json is missing or invalid
 set -euo pipefail
 
 if [ "$#" -ne 3 ]; then
@@ -43,6 +47,117 @@ done
 mkdir -p "$OUT_DIR"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/anclav-pkg-linux.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
+
+# Stage shared resources once (browser extension without tests, plus optional remote server parts).
+EXT_SRC="$ROOT/extensions/session-transfer"
+if [ -L "$EXT_SRC" ] || [ ! -d "$EXT_SRC" ] || [ -L "$EXT_SRC/manifest.json" ] || [ ! -f "$EXT_SRC/manifest.json" ]; then
+  echo "package-linux.sh: missing $EXT_SRC/manifest.json" >&2
+  exit 1
+fi
+EXT_STAGE="$WORK/resources/extensions/session-transfer"
+mkdir -p "$EXT_STAGE"
+cp -RP --preserve=mode,timestamps "$EXT_SRC/." "$EXT_STAGE/"
+rm -rf "$EXT_STAGE/test"
+find "$EXT_STAGE" -name '.DS_Store' -delete
+if [ -n "$(find "$EXT_STAGE" -type l -print -quit)" ]; then
+  echo "package-linux.sh: refusing symlink inside $EXT_SRC" >&2
+  exit 1
+fi
+chmod -R a+rX "$EXT_STAGE"
+
+PARTS_SRC="${PARTS_DIR:-$ROOT/build/remote}"
+PARTS_STAGE=""
+if [ -L "$PARTS_SRC" ] || [ -L "$PARTS_SRC/parts.json" ]; then
+  echo "package-linux.sh: refusing symlink in $PARTS_SRC" >&2
+  exit 1
+fi
+if [ -f "$PARTS_SRC/parts.json" ]; then
+  PARTS_STAGE="$WORK/resources/server-parts"
+  mkdir -p "$PARTS_STAGE"
+  install -m 644 "$PARTS_SRC/parts.json" "$PARTS_STAGE/parts.json"
+  if command -v python3 >/dev/null 2>&1; then
+    PART_FILES="$(python3 -B - "$PARTS_SRC" "$VERSION" "${REQUIRE_SERVER_PARTS:-0}" <<'PY'
+import hashlib, json, re, sys
+from pathlib import Path
+
+src = Path(sys.argv[1])
+version = sys.argv[2]
+strict = sys.argv[3] == "1"
+manifest_path = src / "parts.json"
+data = json.loads(manifest_path.read_text(encoding="utf-8"))
+parts = data.get("parts")
+if not isinstance(parts, list) or not parts:
+    sys.exit(f"package-linux.sh: {manifest_path} has no parts entries")
+name_re = re.compile(r"^anclav-remote-[A-Za-z0-9._+-]+\.tar\.gz$")
+seen = set()
+for entry in parts:
+    if not isinstance(entry, dict):
+        sys.exit(f"package-linux.sh: invalid entry in {manifest_path}")
+    name = entry.get("file", "")
+    arch = entry.get("arch", "")
+    part_ver = entry.get("version", "")
+    want_sha = entry.get("sha256", "")
+    if not isinstance(name, str) or ".." in name or not name_re.match(name):
+        sys.exit(f"package-linux.sh: disallowed part filename in {manifest_path}: {name!r}")
+    p = src / name
+    if p.is_symlink() or not p.is_file():
+        sys.exit(f"package-linux.sh: missing or symlinked remote part {p}")
+    if strict:
+        if not isinstance(part_ver, str) or not part_ver.startswith(f"{version}+"):
+            sys.exit(f"package-linux.sh: remote part {name} has version {part_ver!r}, expected {version}+*")
+        if not isinstance(arch, str) or name != f"anclav-remote-{part_ver}-{arch}.tar.gz":
+            sys.exit(f"package-linux.sh: remote part {name} does not match arch={arch!r} version={part_ver!r}")
+        h = hashlib.sha256()
+        with open(p, "rb") as fh:
+            for chunk in iter(lambda: fh.read(1 << 20), b""):
+                h.update(chunk)
+        if h.hexdigest() != want_sha:
+            sys.exit(f"package-linux.sh: sha256 mismatch for {p}")
+    if name not in seen:
+        seen.add(name)
+        print(name)
+PY
+)"
+    while IFS= read -r part_name; do
+      [ -n "$part_name" ] || continue
+      install -m 644 "$PARTS_SRC/$part_name" "$PARTS_STAGE/$part_name"
+    done <<< "$PART_FILES"
+  elif [ "${REQUIRE_SERVER_PARTS:-0}" = "1" ]; then
+    echo "package-linux.sh: python3 is required to verify server-parts when REQUIRE_SERVER_PARTS=1" >&2
+    exit 1
+  else
+    part_count=0
+    for part_file in "$PARTS_SRC"/anclav-remote-*.tar.gz; do
+      [ -e "$part_file" ] || continue
+      if [ -L "$part_file" ] || [ ! -f "$part_file" ]; then
+        echo "package-linux.sh: refusing non-regular remote part $part_file" >&2
+        exit 1
+      fi
+      install -m 644 "$part_file" "$PARTS_STAGE/$(basename "$part_file")"
+      part_count=$((part_count + 1))
+    done
+    if [ "$part_count" -eq 0 ]; then
+      echo "package-linux.sh: $PARTS_SRC/parts.json exists but no anclav-remote-*.tar.gz found" >&2
+      exit 1
+    fi
+  fi
+elif [ "${REQUIRE_SERVER_PARTS:-0}" = "1" ]; then
+  echo "package-linux.sh: missing $PARTS_SRC/parts.json (REQUIRE_SERVER_PARTS=1)" >&2
+  exit 1
+else
+  echo "package-linux.sh: warning: $PARTS_SRC/parts.json not found; skipping server-parts" >&2
+fi
+
+install_shared_resources() {
+  local share_dir="$1"
+  mkdir -p "$share_dir/extensions/session-transfer"
+  cp -RP --preserve=mode,timestamps "$EXT_STAGE/." "$share_dir/extensions/session-transfer/"
+  if [ -n "$PARTS_STAGE" ]; then
+    mkdir -p "$share_dir/server-parts"
+    cp -RP --preserve=mode,timestamps "$PARTS_STAGE/." "$share_dir/server-parts/"
+  fi
+  find "$share_dir" -type d -exec chmod 755 {} +
+}
 
 # 1. CLI + VMM tarball (`anclav-cli-<ver>-linux-<arch>.tar.gz`)
 CLI_STAGE="$WORK/anclav-cli-${VERSION}-linux-${ASSET_ARCH}"
@@ -84,6 +199,7 @@ if command -v dpkg-deb >/dev/null 2>&1; then
   ln -sf ../lib/anclav/anclav-desktop "$DEB_ROOT/usr/bin/anclav-desktop"
   install -m 644 "$ROOT/apps/desktop/icons/128x128@2x.png" \
     "$DEB_ROOT/usr/share/icons/hicolor/256x256/apps/anclav.png"
+  install_shared_resources "$DEB_ROOT/usr/share/anclav"
 
   cat > "$DEB_ROOT/usr/share/applications/anclav.desktop" <<'EOF'
 [Desktop Entry]
@@ -134,6 +250,7 @@ ln -sf libkrun.so.1 "$APPDIR/usr/bin/libkrun.so"
 install -m 644 "$ROOT/apps/desktop/icons/128x128@2x.png" "$APPDIR/anclav.png"
 install -m 644 "$ROOT/apps/desktop/icons/128x128@2x.png" \
   "$APPDIR/usr/share/icons/hicolor/256x256/apps/anclav.png"
+install_shared_resources "$APPDIR/usr/share/anclav"
 
 cat > "$APPDIR/anclav.desktop" <<'EOF'
 [Desktop Entry]

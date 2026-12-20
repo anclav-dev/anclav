@@ -1,9 +1,12 @@
-/* Hold-Meta keyboard shortcut hints: pressing and holding Meta alone for
+/* Hold-modifier keyboard shortcut hints: pressing and holding the platform
+   primary modifier alone (`Meta` on macOS, `Control` on Windows/Linux) for
    `SHORTCUT_HINT_DELAY_MS` sets `data-shortcut-hints="on"` on `<html>`, so
    every `<ShortcutHint>` fades and scales in through pure CSS with zero React
-   re-renders. Fast chords (`⌘C`, `⌘K`, `⌘B`) or Meta combined with Ctrl/Alt/
-   Shift cancel the timer before it fires and never flash. */
+   re-renders. Fast chords (`⌘C`, `⌘K`, `Ctrl+K`) or combining with other
+   modifiers cancel the timer before it fires and never flash. */
 import { useEffect } from 'react'
+
+import { isMacPlatform } from './keybindings'
 
 /** Hold duration before floating shortcut hints appear (fast chords never flash). */
 export const SHORTCUT_HINT_DELAY_MS = 260
@@ -18,14 +21,22 @@ export type ShortcutHintsOptions = {
   target?: Window
   /** Document whose root element receives `data-shortcut-hints="on"`. */
   doc?: Document
+  /** Whether the host uses Meta (macOS) rather than Control (Windows/Linux). */
+  isMac?: boolean
 }
 
-/** Installs global hold-Meta listeners and returns a cleanup callback. */
+/** Installs global hold-modifier listeners and returns a cleanup callback. */
 export function installShortcutHints({
   delayMs = SHORTCUT_HINT_DELAY_MS,
   target = window,
   doc = document,
+  isMac = isMacPlatform(),
 }: ShortcutHintsOptions = {}): () => void {
+  const holdKey = isMac ? 'Meta' : 'Control'
+  const isHoldDown = (e: { metaKey: boolean; ctrlKey: boolean }) => (isMac ? e.metaKey : e.ctrlKey)
+  const hasOtherMod = (e: { metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean }) =>
+    (isMac ? e.ctrlKey : e.metaKey) || e.altKey || e.shiftKey
+
   let timer: ReturnType<typeof setTimeout> | null = null
   let shown = false
 
@@ -49,9 +60,9 @@ export function installShortcutHints({
   }
 
   const onKeyDown = (e: KeyboardEvent) => {
-    if (e.key === 'Meta') {
+    if (e.key === holdKey) {
       if (e.repeat) return
-      if (e.ctrlKey || e.altKey || e.shiftKey) {
+      if (hasOtherMod(e)) {
         cancelTimer()
         return
       }
@@ -59,28 +70,28 @@ export function installShortcutHints({
       timer = setTimeout(show, delayMs)
       return
     }
-    // Self-heal if WKWebView dropped the Meta keyup (e.g. OS gesture / focus handoff).
-    if (shown && !e.metaKey) {
+    // Self-heal if the webview dropped the modifier keyup (e.g. OS gesture / focus handoff).
+    if (shown && !isHoldDown(e)) {
       hide()
       return
     }
     // Pressing a non-modifier chord key while hints are visible executes a shortcut
-    // (e.g. ⌘K, ⌘N, ⌘B); dismiss immediately so hints never linger over a new dialog.
+    // (e.g. ⌘K / Ctrl+K); dismiss immediately so hints never linger over a new dialog.
     if (shown) {
       if (!MODIFIER_KEYS.has(e.key)) hide()
       return
     }
     // Any other key pressed before the hold threshold cancels the pending reveal
-    // so normal fast chords (⌘K, ⌘B, ⌘C, …) never flash.
+    // so normal fast chords (⌘K, Ctrl+B, Ctrl+C, …) never flash.
     cancelTimer()
   }
 
   const onKeyUp = (e: KeyboardEvent) => {
-    if (e.key === 'Meta' || (shown && !e.metaKey)) hide()
+    if (e.key === holdKey || (shown && !isHoldDown(e))) hide()
   }
 
   const onPointerDown = (e: PointerEvent) => {
-    if (shown && !e.metaKey) hide()
+    if (shown && !isHoldDown(e)) hide()
   }
 
   const onBlur = () => hide()
@@ -102,7 +113,7 @@ export function installShortcutHints({
   }
 }
 
-/** Mounts the global hold-Meta listener once at the app root. */
+/** Mounts the global hold-modifier listener once at the app root. */
 export function useShortcutHints(): void {
   useEffect(() => installShortcutHints(), [])
 }

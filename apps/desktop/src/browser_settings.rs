@@ -13,7 +13,7 @@ use anclav_domain::{
 };
 use serde::Serialize;
 use serde_json::Value;
-use tauri::AppHandle;
+use crate::AppHandle;
 
 use crate::Shared;
 use crate::dialogs;

@@ -101,7 +101,18 @@ impl<P: ProfileStore, S: ServerStore, R: RemoteHost, K: ServerVault> ServersServ
         if matches!(new, Exit::Ssh(n) if n.private_key == old.private_key) {
             return Ok(());
         }
-        let Some(server) = self.list()?.into_iter().find(|s| same_endpoint(s, old)) else {
+        let servers = self.list()?;
+        let server = match &old.server {
+            Some(sid) => servers.iter().find(|s| &s.id == sid),
+            None => crate::ssh_exit_link::kept_for(
+                &servers,
+                &old.host,
+                old.port,
+                Some(&old.fingerprint()),
+                |sid| self.remote.host_key(sid).ok().flatten().map(|k| k.fingerprint),
+            ),
+        };
+        let Some(server) = server else {
             return Ok(());
         };
         let Some(public) = exit_key_public(&old.private_key) else {
@@ -113,12 +124,12 @@ impl<P: ProfileStore, S: ServerStore, R: RemoteHost, K: ServerVault> ServersServ
         }
         let secrets = self.vault.get(&server.id).step("read the server's secrets")?;
         self.remote
-            .connect(&server, &secrets)
+            .connect(server, &secrets)
             .step("connect to the server")?;
         let (command, stdin) = if tunnel {
             let probed = self
                 .remote
-                .exec(&server, EXIT_KEY_PROBE, &[], PROBE_LIMIT)
+                .exec(server, EXIT_KEY_PROBE, &[], PROBE_LIMIT)
                 .step("ask the server how to remove the exit's key")?;
             let Some(root) = ExitKeyProbe::parse(&String::from_utf8_lossy(&probed.stdout)).root else {
                 return Ok(());
@@ -132,9 +143,9 @@ impl<P: ProfileStore, S: ServerStore, R: RemoteHost, K: ServerVault> ServersServ
         };
         let ran = self
             .remote
-            .exec(&server, &command, stdin.as_bytes(), EXIT_KEY_LIMIT)
+            .exec(server, &command, stdin.as_bytes(), EXIT_KEY_LIMIT)
             .step("remove the exit's old key on the server")?;
-        refused(&server, "removing the exit's old key", &ran)
+        refused(server, "removing the exit's old key", &ran)
     }
 }
 

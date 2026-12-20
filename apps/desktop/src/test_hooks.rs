@@ -28,7 +28,8 @@ use std::path::Path;
 
 use tauri::ipc::CapabilityBuilder;
 use tauri::utils::config::BackgroundThrottlingPolicy;
-use tauri::{AppHandle, Listener, LogicalPosition, Manager, WebviewWindow, WebviewWindowBuilder, Wry};
+use tauri::{Listener, LogicalPosition, Manager};
+use crate::{AppHandle, WebviewWindow, WebviewWindowBuilder};
 
 const TEST_WINDOW_ENV: &str = "ANCLAV_TEST_WINDOW";
 const TEST_TITLE: &str = "anclav — test copy (agent data)";
@@ -65,9 +66,9 @@ pub fn test_copy() -> bool {
 /// a sliver off the screen and never throttled; the person's in the middle.
 pub fn place<'a>(
     app: &AppHandle,
-    builder: WebviewWindowBuilder<'a, Wry, AppHandle>,
+    builder: WebviewWindowBuilder<'a, AppHandle>,
     height: f64,
-) -> WebviewWindowBuilder<'a, Wry, AppHandle> {
+) -> WebviewWindowBuilder<'a, AppHandle> {
     if test_copy() {
         sliver(app, builder.title(TEST_TITLE), height)
     } else {
@@ -80,11 +81,11 @@ pub fn place<'a>(
 /// person's in the middle, taking the keys, named by its page.
 pub fn place_browser<'a>(
     app: &AppHandle,
-    builder: WebviewWindowBuilder<'a, Wry, AppHandle>,
+    builder: WebviewWindowBuilder<'a, AppHandle>,
     id: &str,
     name: &str,
     height: f64,
-) -> WebviewWindowBuilder<'a, Wry, AppHandle> {
+) -> WebviewWindowBuilder<'a, AppHandle> {
     if test_copy() {
         sliver(app, builder.title(browser_title(id)), height)
     } else {
@@ -103,11 +104,11 @@ fn terminal_title(id: &str) -> String {
 /// Where a profile's terminal window opens: as a browser window does.
 pub fn place_terminal<'a>(
     app: &AppHandle,
-    builder: WebviewWindowBuilder<'a, Wry, AppHandle>,
+    builder: WebviewWindowBuilder<'a, AppHandle>,
     id: &str,
     name: &str,
     height: f64,
-) -> WebviewWindowBuilder<'a, Wry, AppHandle> {
+) -> WebviewWindowBuilder<'a, AppHandle> {
     if test_copy() {
         sliver(app, builder.title(terminal_title(id)), height)
     } else {
@@ -148,9 +149,9 @@ fn record(app: &AppHandle, title: String, file: String) {
 /// Never focused, all but a sliver off the screen, never throttled.
 fn sliver<'a>(
     app: &AppHandle,
-    builder: WebviewWindowBuilder<'a, Wry, AppHandle>,
+    builder: WebviewWindowBuilder<'a, AppHandle>,
     height: f64,
-) -> WebviewWindowBuilder<'a, Wry, AppHandle> {
+) -> WebviewWindowBuilder<'a, AppHandle> {
     let builder = builder
         .focused(false)
         .background_throttling(BackgroundThrottlingPolicy::Disabled);

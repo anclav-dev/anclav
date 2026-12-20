@@ -14,8 +14,8 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::{Map, Value, json};
 
+use crate::browser_guard::{check_key, check_limited, check_text};
 use crate::ctx::Ctx;
-use crate::mcp::browser_guard::{check_key, check_limited, check_text};
 use crate::mcp::browser_lease::renew_browser_viewer;
 use crate::mcp::browser_target::{
     Target, inspect_profile, inspect_target, load_profile, require_input, require_ready,

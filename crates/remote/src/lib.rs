@@ -28,6 +28,7 @@ mod machines_status;
 mod master;
 mod once;
 mod own_key_lock;
+mod own_key_stage;
 mod owner;
 mod part_check;
 mod parts;
@@ -271,8 +272,8 @@ impl RemoteHost for SshRemote {
     fn exec(&self, server: &Server, command: &str, stdin: &[u8], limit: Duration) -> Result<Ran> {
         self.master(server)?;
         let wrapped = bounded::on_server(&remote(command), limit)?;
-        let child = self
-            .call(server, &[])
+        let call = self.call(server, &[]);
+        let child = call
             .command()
             .arg(wrapped)
             .stdin(Stdio::piped())
@@ -280,7 +281,9 @@ impl RemoteHost for SshRemote {
             .stderr(Stdio::piped())
             .spawn()?;
         let input = zeroize::Zeroizing::new(stdin.to_vec());
-        Ok(ran(bounded::finish_on_server(child, limit, input)?))
+        let out = bounded::finish_on_server(child, limit, input)?;
+        drop(call);
+        Ok(ran(out))
     }
 
     fn upload(

@@ -174,7 +174,7 @@ pub fn resolve_profile_ip_quality_route(
         ));
     }
     let exit = resolve_exit(&profile, vault, proxies)?;
-    let entry = match resolve_entry_config_here(&profile, default_entry, vault)? {
+    let entry = match resolve_entry_config_here(&profile, default_entry, vault, proxies)? {
         EntryConfig::Off => BootEntry::Direct,
         EntryConfig::Http(p) => BootEntry::Http(p),
         EntryConfig::Socks5(p) => BootEntry::Socks5(p),

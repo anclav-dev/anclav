@@ -75,7 +75,7 @@ where
             return self.start_direct_host(id, locked, &profile);
         }
         let image = bootable_image(self.images, self.runtime)?;
-        check_entry_ready(&profile, default_entry, self.vault)?;
+        check_entry_ready(&profile, default_entry, self.vault, self.proxies)?;
         let mut state = self.store.state(id).step("load machine state")?;
         if state.image.as_deref() != Some(image.id.as_str()) {
             state.image = Some(image.id.clone());
@@ -316,7 +316,7 @@ where
         state.persona_enabled = Some(now.persona_enabled);
         state.agents_enabled = Some(now.agents_enabled);
         state.journal = Some(now.journal);
-        plan.network.entry = resolve_boot_entry(now, default_entry, self.vault, tunnel)?;
+        plan.network.entry = resolve_boot_entry(now, default_entry, self.vault, self.proxies, tunnel)?;
         Ok(plan)
     }
 

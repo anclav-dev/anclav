@@ -11,6 +11,7 @@ import {
 import { api, errorMessage, type AppSettings, type AppUpdateCheck, type AppUpdateProgress } from '~/shared/api'
 import { appUpdateProgressError, useAppUpdate } from '~/shared/app-update-store'
 import { LANGS, lang, setLang, t, type Lang } from '~/shared/i18n'
+import { desktopPlatform } from '~/shared/lib/platform'
 import type { SpotlightTarget } from '~/shared/lib/spotlight'
 import { useUsage } from '~/shared/lib/use-usage'
 import { usageWords } from '~/shared/profile-words'
@@ -46,7 +47,7 @@ export function GeneralSettings({ value, error = null, onRetry, onChange }: {
           onChange={next => {
             if (next !== lang()) api.setLanguage(next).then(() => setLang(next), (e: unknown) => showError(e))
           }} />} />
-      <MenuBarRow value={value?.menuBarIcon ?? null} error={error} onRetry={onRetry} onChange={onChange} />
+      {desktopPlatform() !== 'windows' ? <MenuBarRow value={value?.menuBarIcon ?? null} error={error} onRetry={onRetry} onChange={onChange} /> : null}
       <ToolAskAlertRow value={value?.toolAskAlert ?? null} failed={value === null && error !== null} onChange={onChange} />
       <LaunchAtLoginRow
         value={value === null ? null : Boolean(value.launchAtLogin)}
@@ -97,8 +98,9 @@ function MenuBarRow({ value, error, onRetry, onChange }: {
     api.setMenuBarIcon(next).then(s => { setOn(null); onChange(s) }, (e: unknown) => { setOn(null); showError(e) })
   }
   const failed = shown === null && error !== null
+  const label = desktopPlatform() === 'linux' ? t('Show the icon in the system tray') : t('Show the icon in the menu bar')
   return (
-    <SettingsRow title={t('Show the icon in the menu bar')} icon={<PanelTopIcon />}
+    <SettingsRow title={label} icon={<PanelTopIcon />}
       description={t('A click on it shows the running machines with their load, and starts or stops them.')}
       status={failed ? (
         <span role="alert" className="text-xs text-destructive-foreground">
@@ -109,7 +111,7 @@ function MenuBarRow({ value, error, onRetry, onChange }: {
         ? <Button size="xs" variant="outline" onClick={onRetry}>{t('Retry')}</Button>
         : shown === null
           ? <Skeleton className="h-4 w-6" />
-          : <Switch aria-label={t('Show the icon in the menu bar')} checked={shown} onCheckedChange={v => toggle(Boolean(v))} />} />
+          : <Switch aria-label={label} checked={shown} onCheckedChange={v => toggle(Boolean(v))} />} />
   )
 }
 
@@ -204,10 +206,11 @@ function versionUpdateStatus({
     )
   }
   if (progress.state === 'ready') {
+    const restartNote = desktopPlatform() === 'windows' ? t('Local machines stop when anclav restarts.') : t('Running machines stay running.')
     return (
       <span className="inline-flex flex-wrap items-center gap-2">
         <span>{t('Update ready (v{version})', { version: progress.version })}</span>
-        <span className="text-muted-foreground">· {t('Running machines stay running.')}</span>
+        <span className="text-muted-foreground">· {restartNote}</span>
       </span>
     )
   }
@@ -274,6 +277,7 @@ export function VersionRow({
 
   const busy = checking || progress.state === 'downloading' || progress.state === 'verifying'
   const canDownload = Boolean(result?.updateAvailable && result.canInstall && progress.state !== 'ready')
+  const restartNote = desktopPlatform() === 'windows' ? t('Local machines stop when anclav restarts.') : t('Running machines stay running.')
 
   return (
     <SettingsRow
@@ -284,7 +288,7 @@ export function VersionRow({
         <div className="flex flex-wrap items-center gap-2">
           <Hint wrap text={t('The anclav version installed now')}><Mono>{version}</Mono></Hint>
           {progress.state === 'ready' ? (
-            <Hint wrap text={t('Running machines stay running.')}>
+            <Hint wrap text={restartNote}>
               <Button size="xs" disabled={store.installing} onClick={() => { void store.install() }}>
                 {store.installing ? <Spinner size="xs" /> : <RotateCwIcon aria-hidden />}
                 {t('Restart to update')}

@@ -13,9 +13,10 @@ use anclav_app::Progress;
 use anclav_domain::{GuestPath, UPLOAD_FILES_MAX, suggested_name};
 use rand::{Rng, rng};
 use serde::Serialize;
-use tauri::AppHandle;
+use crate::AppHandle;
 use tauri::ipc::Channel;
 
+#[cfg(not(feature = "headless-daemon"))]
 use crate::clipboard_files::{self, ClipboardPayload};
 use crate::dialogs;
 use crate::error::{Code, CommandError, CommandResult};
@@ -46,18 +47,21 @@ pub struct PickedFile {
     pub size: u64,
 }
 
-/// A staged host file waiting for upload; drops its private temp dir (if any)
-/// once uploaded, evicted, or when the app exits.
+/// A staged host file waiting for upload; drops its private temp dir or
+/// ephemeral pasted file (if any) once uploaded, evicted, discarded, or on exit.
 #[derive(Debug)]
 struct PickedEntry {
     path: PathBuf,
     temp_dir: Option<PathBuf>,
+    ephemeral_file: bool,
 }
 
 impl Drop for PickedEntry {
     fn drop(&mut self) {
         if let Some(dir) = &self.temp_dir {
             let _ = std::fs::remove_dir_all(dir);
+        } else if self.ephemeral_file {
+            let _ = std::fs::remove_file(&self.path);
         }
     }
 }
@@ -115,14 +119,15 @@ impl Transfers {
     }
 
     fn pick(&self, path: PathBuf) -> String {
-        self.pick_entry(PickedEntry { path, temp_dir: None })
+        self.pick_entry(PickedEntry { path, temp_dir: None, ephemeral_file: false })
     }
 
     fn pick_temp(&self, path: PathBuf, temp_dir: PathBuf) -> String {
-        self.pick_entry(PickedEntry {
-            path,
-            temp_dir: Some(temp_dir),
-        })
+        self.pick_entry(PickedEntry { path, temp_dir: Some(temp_dir), ephemeral_file: false })
+    }
+
+    fn pick_ephemeral_file(&self, path: PathBuf) -> String {
+        self.pick_entry(PickedEntry { path, temp_dir: None, ephemeral_file: true })
     }
 
     fn pick_entry(&self, entry: PickedEntry) -> String {
@@ -189,11 +194,25 @@ impl Running<'_> {
     }
 
     /// Tells the page and says whether to go on.
-    fn report(&self, events: &Channel<TransferEvent>, p: Progress) -> bool {
-        let _ = events.send(TransferEvent {
+    fn report(&self, app: &AppHandle, events: &Channel<TransferEvent>, p: Progress) -> bool {
+        let ev = TransferEvent {
             done: p.done,
             total: p.total,
-        });
+        };
+        #[cfg(not(feature = "headless-daemon"))]
+        {
+            let _ = app;
+            let _ = events.send(ev);
+        }
+        #[cfg(feature = "headless-daemon")]
+        {
+            let _ = events;
+            use tauri::Emitter;
+            let _ = app.emit(
+                "win-transfer-event",
+                serde_json::json!({ "transfer": &self.id, "event": &ev }),
+            );
+        }
         !self.is_cancelled()
     }
 }
@@ -226,7 +245,7 @@ pub async fn files_download(
     let Some(to) = dialogs::save_file(&app, &title, &name, &extensions).await else {
         return Ok(false);
     };
-    off_main::run(app, move |_, shared| {
+    off_main::run(app, move |app, shared| {
         let running = shared.transfers.start(&transfer);
         if running.is_cancelled() {
             return Ok(false);
@@ -234,27 +253,33 @@ pub async fn files_download(
         let done = shared
             .core
             .files()
-            .download(&profile_id(&id)?, from, &to, &|p| running.report(&events, p))?;
+            .download(&profile_id(&id)?, from, &to, &|p| {
+                running.report(app, &events, p)
+            })?;
         Ok(done.is_some())
     })
     .await
 }
 
-fn pick_validated_paths(transfers: &Transfers, paths: Vec<PathBuf>) -> Vec<PickedFile> {
+fn pick_validated_paths(transfers: &Transfers, paths: Vec<PathBuf>, ephemeral: bool) -> Vec<PickedFile> {
     let mut out = Vec::new();
-    for path in paths.into_iter().take(UPLOAD_FILES_MAX) {
+    for path in paths {
+        if out.len() >= UPLOAD_FILES_MAX {
+            if ephemeral {
+                let _ = std::fs::remove_file(&path);
+            }
+            continue;
+        }
         let Ok(meta) = std::fs::metadata(&path) else {
             continue;
         };
-        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default();
-        if !meta.is_file() || entry_name(name).is_err() {
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_owned();
+        if !meta.is_file() || entry_name(&name).is_err() {
+            if ephemeral && meta.is_file() { let _ = std::fs::remove_file(&path); }
             continue;
         }
-        out.push(PickedFile {
-            name: name.to_owned(),
-            size: meta.len(),
-            token: transfers.pick(path),
-        });
+        let token = if ephemeral { transfers.pick_ephemeral_file(path) } else { transfers.pick(path) };
+        out.push(PickedFile { name, size: meta.len(), token });
     }
     out
 }
@@ -263,20 +288,25 @@ fn pick_validated_paths(transfers: &Transfers, paths: Vec<PathBuf>) -> Vec<Picke
 #[tauri::command]
 pub async fn files_pick_uploads(app: AppHandle, title: String) -> CommandResult<Vec<PickedFile>> {
     let paths = dialogs::pick_files(&app, &title).await;
-    off_main::run(app, move |_, shared| {
-        Ok(pick_validated_paths(&shared.transfers, paths))
-    })
-    .await
+    off_main::run(app, move |_, shared| Ok(pick_validated_paths(&shared.transfers, paths, false)))
+        .await
 }
 
-/// Reads copied host files (Finder `Cmd+C`) or a raw clipboard image
+/// Reads copied host files (Finder `Cmd+C`, Explorer `Ctrl+C`) or a raw clipboard image
 /// (screenshot / copied image) and stages them as upload tokens.
 #[tauri::command]
 pub async fn files_paste_clipboard(app: AppHandle) -> CommandResult<Vec<PickedFile>> {
-    off_main::run(
-        app,
-        move |app, shared| match clipboard_files::read_files_or_image(app) {
-            ClipboardPayload::Files(paths) => Ok(pick_validated_paths(&shared.transfers, paths)),
+    off_main::run(app, move |app, shared| {
+        #[cfg(feature = "headless-daemon")]
+        {
+            let _ = app;
+            let (paths, ephemeral) = crate::headless_daemon::host_actions::read_clipboard_files()
+                .unwrap_or_default();
+            Ok(pick_validated_paths(&shared.transfers, paths, ephemeral))
+        }
+        #[cfg(not(feature = "headless-daemon"))]
+        match clipboard_files::read_files_or_image(app) {
+            ClipboardPayload::Files(paths) => Ok(pick_validated_paths(&shared.transfers, paths, false)),
             ClipboardPayload::Image { bytes, format } => {
                 let Some((path, temp_dir)) = clipboard_files::stage_image(&bytes, format) else {
                     return Ok(Vec::new());
@@ -285,25 +315,17 @@ pub async fn files_paste_clipboard(app: AppHandle) -> CommandResult<Vec<PickedFi
                     let _ = std::fs::remove_dir_all(&temp_dir);
                     return Ok(Vec::new());
                 };
-                let name = path
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .unwrap_or_default()
-                    .to_owned();
+                let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_owned();
                 if entry_name(&name).is_err() {
                     let _ = std::fs::remove_dir_all(&temp_dir);
                     return Ok(Vec::new());
                 }
                 let token = shared.transfers.pick_temp(path, temp_dir);
-                Ok(vec![PickedFile {
-                    token,
-                    name,
-                    size: meta.len(),
-                }])
+                Ok(vec![PickedFile { token, name, size: meta.len() }])
             }
             ClipboardPayload::Empty => Ok(Vec::new()),
-        },
-    )
+        }
+    })
     .await
 }
 
@@ -322,7 +344,7 @@ pub async fn files_upload(
     transfer: String,
     events: Channel<TransferEvent>,
 ) -> CommandResult<bool> {
-    off_main::run(app, move |_, shared| {
+    off_main::run(app, move |app, shared| {
         let folder: GuestPath = guest_path(&folder)?;
         // Unreadable settings never mean "keep the metadata" (W24-01); read
         // before the chosen files are taken, so a retry still has them.
@@ -343,7 +365,7 @@ pub async fn files_upload(
             name,
             overwrite,
             strip,
-            &|p| running.report(&events, p),
+            &|p| running.report(app, &events, p),
         )?;
         Ok(done.is_some())
     })

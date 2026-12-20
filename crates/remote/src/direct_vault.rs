@@ -261,7 +261,7 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> RemoteMachin
             let old_sock = old.socket_path().to_path_buf();
             old.stop();
             if old_sock != new_sock {
-                self.remote.unforward_dir(Some(server), &old_sock);
+                self.remote.forget_stale_reverse_under(server, &old_sock);
             }
         }
     }
@@ -297,7 +297,7 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> RemoteMachin
             if let Some(old) = old {
                 let old_sock = old.socket_path().to_path_buf();
                 old.stop();
-                self.remote.unforward_dir(Some(server), &old_sock);
+                self.remote.forget_stale_reverse_under(server, &old_sock);
             }
         }
         let existing_sock = self

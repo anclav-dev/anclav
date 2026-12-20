@@ -39,6 +39,7 @@ export const esProcesses: Record<string, string> = {
   'Open {name}': 'Abrir {name}',
   // Settings → General.
   'Show the icon in the menu bar': 'Mostrar icono en la barra de menú',
+  'Show the icon in the system tray': 'Mostrar icono en la bandeja del sistema',
   'A click on it shows the running machines with their load, and starts or stops them.': 'Un clic muestra las máquinas en ejecución con su carga y permite iniciarlas o detenerlas.',
   // The charts' scale.
   // The process monitor's views, columns and window.

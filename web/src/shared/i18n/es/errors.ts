@@ -72,6 +72,8 @@ export const esErrors: Record<string, string> = {
   'Choose the folder again.': 'Vuelve a elegir la carpeta.',
   '«{path}» is not a file of the project.': '«{path}» no es un archivo del proyecto.',
   'Finder could not show it.': 'Finder no pudo mostrarlo.',
+  'File Explorer could not show it.': 'El Explorador de archivos no pudo mostrarlo.',
+  'The file manager could not show it.': 'El gestor de archivos no pudo mostrarlo.',
   'No «*.» needed: {host} blocks every name under it already.': 'No hace falta «*.»: {host} ya bloquea todos los nombres bajo él.',
   'Type a host name of two parts or more, such as telemetry.example.com.':
     'Escribe un nombre de host de dos o más partes, como telemetry.example.com.',

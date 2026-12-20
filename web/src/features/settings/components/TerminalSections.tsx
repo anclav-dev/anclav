@@ -13,6 +13,7 @@ import { DEFAULT_TERMINAL_SETTINGS, isMonospaced, TerminalPreview, THEME_IDS, TH
 import { api, type TerminalSettings } from '~/shared/api'
 import { num, t, tn } from '~/shared/i18n'
 import { cn } from '~/shared/lib/cn'
+import { isMacPlatform } from '~/shared/lib/keybindings'
 import { useLoad } from '~/shared/lib/use-load'
 import { Button, InlineButton } from '~/shared/ui/button'
 import { Collapsible, CollapsiblePanel } from '~/shared/ui/collapsible'
@@ -130,8 +131,10 @@ function Rows({ value: s, fonts: listed, change, reset }: {
           control={number(t('Font size'), s.fontSize, SIZES, n => change({ fontSize: n }))} />
         <Row icon={<CopyIcon />} title={t('Copy on select')} hint={t('Selected text goes to the clipboard at once.')}
           control={toggle(t('Copy on select'), s.copyOnSelect, on => change({ copyOnSelect: on }))} />
-        <Row icon={<OptionIcon />} title={t('⌥ as Meta')} hint={t('For shortcuts like ⌥B and ⌥F in the shell; off, ⌥ types special characters.')}
-          control={toggle(t('⌥ as Meta'), s.optionAsMeta, on => change({ optionAsMeta: on }))} />
+        {isMacPlatform() ? (
+          <Row icon={<OptionIcon />} title={t('⌥ as Meta')} hint={t('For shortcuts like ⌥B and ⌥F in the shell; off, ⌥ types special characters.')}
+            control={toggle(t('⌥ as Meta'), s.optionAsMeta, on => change({ optionAsMeta: on }))} />
+        ) : null}
         <Row icon={<MousePointerClickIcon />} title={t('Right click')}
           hint={s.rightClick === 'copy-or-paste' ? t('Copies the selection; with nothing selected, pastes.') : undefined}
           control={list(t('Right click'), s.rightClick, RIGHT_CLICK, v => change({ rightClick: v }))} />

@@ -181,3 +181,102 @@ fn offline_ephemeral_prunes_cleanly_even_when_vault_is_locked() {
     assert_eq!(report.pruned, vec![disp.id.clone()]);
     assert!(svc.get(&disp.id).is_err());
 }
+
+#[test]
+fn prune_skips_unleased_ephemeral_kept_between_listing_and_lock() {
+    let (store, host, vault) = (FakeStore::default(), FakeHost, FakeVault::default());
+    let svc = ProfileService::new(&store, &host, &vault);
+    let runtime = MultiRuntime::new(&store, &vault);
+    let (disks, keys) = (FakeDisks::default(), FakeKeys);
+    let mut rng = StdRng::seed_from_u64(55);
+    let now = 1_700_002_000;
+
+    // Running expired unleased ephemeral kept concurrently after `self.list()`.
+    let (disp, _) = svc.create_ephemeral(Some(now - 60), &mut rng).unwrap();
+    runtime.running.borrow_mut().insert(disp.id.clone());
+    let mut kept = disp.clone();
+    kept.ephemeral = false;
+    kept.ephemeral_expires_at = None;
+    *store.saved_meanwhile.borrow_mut() = Some(kept);
+
+    let report = svc
+        .prune_expired_ephemeral(now, &runtime, &disks, &keys, &NoopLocalCrypt)
+        .unwrap();
+    assert!(report.pruned.is_empty(), "{:?}", report.pruned);
+    assert!(report.stopped.is_empty(), "{:?}", report.stopped);
+    assert!(report.failed.is_empty(), "{:?}", report.failed);
+    assert!(
+        runtime.running.borrow().contains(&disp.id),
+        "kept machine must not be stopped"
+    );
+    let stored = svc.get(&disp.id).expect("kept profile must not be deleted");
+    assert!(!stored.ephemeral);
+    assert_eq!(stored.ephemeral_expires_at, None);
+
+    // Stopped orphan kept concurrently after `self.list()` is also preserved.
+    let (orphan, _) = svc.create_ephemeral(None, &mut rng).unwrap();
+    let mut kept_orphan = orphan.clone();
+    kept_orphan.ephemeral = false;
+    kept_orphan.ephemeral_expires_at = None;
+    *store.saved_meanwhile.borrow_mut() = Some(kept_orphan);
+
+    let report = svc
+        .prune_expired_ephemeral(now, &runtime, &disks, &keys, &NoopLocalCrypt)
+        .unwrap();
+    assert!(report.pruned.is_empty(), "{:?}", report.pruned);
+    assert!(report.failed.is_empty(), "{:?}", report.failed);
+    assert!(!svc.get(&orphan.id).unwrap().ephemeral);
+}
+
+#[test]
+fn prune_skips_leased_ephemeral_kept_between_listing_and_stop() {
+    let (store, host, vault) = (FakeStore::default(), FakeHost, FakeVault::default());
+    let svc = ProfileService::new(&store, &host, &vault);
+    let runtime = MultiRuntime::new(&store, &vault);
+    let (disks, keys) = (FakeDisks::default(), FakeKeys);
+    let mut rng = StdRng::seed_from_u64(56);
+    let now = 1_700_002_000;
+
+    // Session holds the lease while expired, and `--keep` converts the profile after `self.list()`.
+    let (disp, _lease) = svc.create_ephemeral(Some(now - 60), &mut rng).unwrap();
+    runtime.running.borrow_mut().insert(disp.id.clone());
+    let mut kept = disp.clone();
+    kept.ephemeral = false;
+    kept.ephemeral_expires_at = None;
+    *store.saved_meanwhile.borrow_mut() = Some(kept);
+
+    let report = svc
+        .prune_expired_ephemeral(now, &runtime, &disks, &keys, &NoopLocalCrypt)
+        .unwrap();
+    assert!(report.pruned.is_empty(), "{:?}", report.pruned);
+    assert!(report.stopped.is_empty(), "{:?}", report.stopped);
+    assert!(report.failed.is_empty(), "{:?}", report.failed);
+    assert!(
+        runtime.running.borrow().contains(&disp.id),
+        "kept leased machine must not be stopped"
+    );
+    assert!(!svc.get(&disp.id).unwrap().ephemeral);
+}
+
+#[test]
+fn prune_skips_ephemeral_when_profile_lock_is_busy() {
+    let (store, host, vault) = (FakeStore::default(), FakeHost, FakeVault::default());
+    let svc = ProfileService::new(&store, &host, &vault);
+    let runtime = MultiRuntime::new(&store, &vault);
+    let (disks, keys) = (FakeDisks::default(), FakeKeys);
+    let mut rng = StdRng::seed_from_u64(57);
+    let now = 1_700_002_000;
+
+    let (disp, _) = svc.create_ephemeral(Some(now - 60), &mut rng).unwrap();
+    runtime.running.borrow_mut().insert(disp.id.clone());
+    store.busy.borrow_mut().insert(disp.id.clone());
+
+    let report = svc
+        .prune_expired_ephemeral(now, &runtime, &disks, &keys, &NoopLocalCrypt)
+        .unwrap();
+    assert!(report.pruned.is_empty());
+    assert!(report.stopped.is_empty());
+    assert!(report.failed.is_empty());
+    assert!(runtime.running.borrow().contains(&disp.id));
+    assert!(svc.get(&disp.id).is_ok());
+}

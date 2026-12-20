@@ -2,11 +2,12 @@
    graceful provider degradation, encrypted BYOK keys fold, and isolated browser links. */
 import { strict as assert } from 'node:assert'
 import { afterEach, beforeEach, describe, it } from 'node:test'
+import { useEffect, useState } from 'react'
 
 import { act, fireEvent, h, renderUi, screen, userClick, waitFor } from './render.ts'
 import { api, type IpQualityFlags, type IpQualityReport } from '../src/shared/api.ts'
 import { onProfileBrowserPage } from '../src/shared/browser-pages.ts'
-import { IpQualityModal } from '../src/shared/ip-quality/IpQualityModal.tsx'
+import { IpQualityModal, type IpQualityTarget } from '../src/shared/ip-quality/IpQualityModal.tsx'
 import { ipqsLookupUrl, isValidIpLiteral, scamalyticsLookupUrl } from '../src/shared/ip-quality/ip-quality-words.ts'
 import { STORAGE_KEYS } from '../src/shared/storage.ts'
 
@@ -163,4 +164,153 @@ describe('IP quality modal & helpers', () => {
     await waitFor(() => assert.equal(screen.queryByText('Saved in vault'), null))
     assert.deepEqual(calls, [['ipqs', 'secret-ipqs-token'], ['ipqs', null]])
   })
+
+  it('does not cancel or re-fire IP quality checks when parent re-renders with fresh inline target literals', async () => {
+    window.localStorage.setItem(STORAGE_KEYS.ipQualityConsent.name, '1')
+    const first = deferred<IpQualityReport>()
+    const profileCalls: string[] = []
+    api.checkProfileIpQuality = (id: string) => {
+      profileCalls.push(id)
+      return first.promise
+    }
+
+    const listeners = new Set<() => void>()
+    const state = { tick: 0 }
+    const rerenderParent = async () => {
+      state.tick += 1
+      await act(async () => { for (const fn of listeners) fn() })
+    }
+
+    function Harness() {
+      const [, setRev] = useState(0)
+      useEffect(() => {
+        const bump = () => setRev(n => n + 1)
+        listeners.add(bump)
+        return () => { listeners.delete(bump) }
+      }, [])
+      return h(IpQualityModal, {
+        open: true,
+        target: {
+          kind: 'profile',
+          profileId: 'p1',
+          label: `Work #${state.tick}`,
+          exitKind: 'socks5',
+          browserReady: state.tick % 2 === 1,
+        },
+        onClose: () => {},
+      })
+    }
+
+    renderUi(h(Harness))
+
+    await waitFor(() => assert.deepEqual(profileCalls, ['p1']))
+    assert.ok(screen.getByRole('status', { name: 'Checking IP reputation through exit…' }))
+
+    // Multiple parent re-renders while the request is in flight must not cancel or re-fire it.
+    await rerenderParent()
+    await rerenderParent()
+    assert.ok(screen.getByText('Work #2'))
+    assert.deepEqual(profileCalls, ['p1'])
+    assert.ok(screen.getByRole('status', { name: 'Checking IP reputation through exit…' }))
+
+    // Original in-flight request resolves cleanly into the report view.
+    await act(async () => { first.resolve(CLEAN_REPORT) })
+    await waitFor(() => assert.ok(screen.getByText('Clean ISP')))
+    assert.deepEqual(profileCalls, ['p1'])
+
+    // Subsequent parent re-renders after settling must not re-fire the check.
+    await rerenderParent()
+    await rerenderParent()
+    assert.ok(screen.getByText('Work #4'))
+    assert.deepEqual(profileCalls, ['p1'])
+    assert.ok(screen.getByText('Clean ISP'))
+  })
+
+  it('re-checks and resets loading state cleanly on target switch and Re-check click', async () => {
+    window.localStorage.setItem(STORAGE_KEYS.ipQualityConsent.name, '1')
+    const profileQueue = [deferred<IpQualityReport>(), deferred<IpQualityReport>()]
+    const proxyQueue = [deferred<IpQualityReport>(), deferred<IpQualityReport>()]
+    const profileCalls: string[] = []
+    const proxyCalls: string[] = []
+
+    api.checkProfileIpQuality = (id: string) => {
+      profileCalls.push(id)
+      return profileQueue[profileCalls.length - 1].promise
+    }
+    api.checkSavedProxyIpQuality = (id: string) => {
+      proxyCalls.push(id)
+      return proxyQueue[proxyCalls.length - 1].promise
+    }
+
+    const listeners = new Set<() => void>()
+    let currentTarget: IpQualityTarget = {
+      kind: 'profile', profileId: 'p1', label: 'Work', exitKind: 'socks5', browserReady: false,
+    }
+    const switchTarget = async (next: IpQualityTarget) => {
+      currentTarget = next
+      await act(async () => { for (const fn of listeners) fn() })
+    }
+
+    function Harness() {
+      const [, setRev] = useState(0)
+      useEffect(() => {
+        const bump = () => setRev(n => n + 1)
+        listeners.add(bump)
+        return () => { listeners.delete(bump) }
+      }, [])
+      return h(IpQualityModal, {
+        open: true,
+        target: currentTarget.kind === 'profile'
+          ? {
+            kind: 'profile',
+            profileId: currentTarget.profileId,
+            label: currentTarget.label,
+            exitKind: currentTarget.exitKind,
+            browserReady: currentTarget.browserReady,
+          }
+          : { kind: 'savedProxy', proxyId: currentTarget.proxyId, label: currentTarget.label },
+        onClose: () => {},
+      })
+    }
+
+    renderUi(h(Harness))
+    await waitFor(() => assert.deepEqual(profileCalls, ['p1']))
+    await act(async () => { profileQueue[0].resolve(CLEAN_REPORT) })
+    await waitFor(() => assert.ok(screen.getByText('Clean ISP')))
+
+    // Switching profileId resets to loading state (no stale report) and triggers a new check.
+    await switchTarget({
+      kind: 'profile', profileId: 'p2', label: 'Research', exitKind: 'socks5', browserReady: true,
+    })
+    await waitFor(() => assert.deepEqual(profileCalls, ['p1', 'p2']))
+    assert.ok(screen.getByRole('status', { name: 'Checking IP reputation through exit…' }))
+    assert.equal(screen.queryByText('Clean ISP'), null, 'must not show stale report from previous profile')
+
+    await act(async () => { profileQueue[1].resolve(DATACENTER_MISMATCH) })
+    await waitFor(() => assert.ok(screen.getByText('Datacenter / Hosting IP')))
+
+    // Switching from profile to savedProxy resets to loading state and calls saved-proxy API.
+    await switchTarget({ kind: 'savedProxy', proxyId: 'px-9', label: 'DE Socks' })
+    await waitFor(() => assert.deepEqual(proxyCalls, ['px-9']))
+    assert.ok(screen.getByRole('status', { name: 'Checking IP reputation through exit…' }))
+    assert.equal(screen.queryByText('Datacenter / Hosting IP'), null, 'must not show stale report after target kind switch')
+
+    await act(async () => { proxyQueue[0].resolve(CLEAN_REPORT) })
+    await waitFor(() => assert.ok(screen.getByText('Clean ISP')))
+
+    // Clicking Re-check triggers a fresh request and returns to loading until settled.
+    await userClick(screen.getByRole('button', { name: 'Re-check' }))
+    await waitFor(() => assert.deepEqual(proxyCalls, ['px-9', 'px-9']))
+    assert.ok(screen.getByRole('status', { name: 'Checking IP reputation through exit…' }))
+    assert.equal(screen.queryByText('Clean ISP'), null)
+
+    await act(async () => { proxyQueue[1].resolve(DATACENTER_MISMATCH) })
+    await waitFor(() => assert.ok(screen.getByText('Datacenter / Hosting IP')))
+  })
 })
+
+function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>(res => { resolve = res })
+  return { promise, resolve }
+}

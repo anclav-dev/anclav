@@ -2,6 +2,7 @@
    keyboard focus isolation, and responsive aspect-fit scaling. */
 import { strict as assert } from 'node:assert'
 import { afterEach, beforeEach, describe, it } from 'node:test'
+import { useEffect } from 'react'
 
 import { act, h, renderUi, screen, userClick, waitFor } from './render.ts'
 import { BrowserWorkspace } from '../src/app/BrowserWorkspace.tsx'
@@ -18,7 +19,8 @@ import { keysFor } from '../src/features/browser/view-keys.ts'
 import { BrowserRuntimeNotice } from '../src/features/profile/BrowserRuntimeNotice.tsx'
 import { api, CoreError, type CoreApi, type ProfileSummary } from '../src/shared/api.ts'
 import { showInBrowserWindow, showInProfileBrowser } from '../src/shared/browser-pages.ts'
-import { isMacPlatform } from '../src/shared/lib/keybindings.ts'
+import { isMacPlatform, type Overrides } from '../src/shared/lib/keybindings.ts'
+import { useKeybindings } from '../src/shared/lib/use-keybindings.ts'
 import { profileSummary, refreshProfiles } from '../src/shared/profiles-store.ts'
 import { STORAGE_KEYS, readStored } from '../src/shared/storage.ts'
 
@@ -304,7 +306,15 @@ describe('BrowserWorkspace and pop-out/dock handoffs', () => {
   })
 })
 
-function AppKeysHarness({ profile, events }: { profile: string; events: string[] }) {
+function AppKeysHarness({
+  profile, events, onSaveReady,
+}: {
+  profile: string
+  events: string[]
+  onSaveReady?: (save: (next: Overrides) => void) => void
+}) {
+  const { save } = useKeybindings()
+  useEffect(() => { onSaveReady?.(save) }, [onSaveReady, save])
   useAppKeys({
     profile,
     onToggleSidebar: () => events.push('sidebar.toggle'),
@@ -317,14 +327,17 @@ function AppKeysHarness({ profile, events }: { profile: string; events: string[]
 }
 
 describe('embedded browser focus isolation and aspect-fit scaling', () => {
-  it('intercepts app navigation chords before noVNC canvas and stops pass-through keys from reaching canvas', async () => {
+  it('intercepts active app navigation chords before noVNC canvas while forwarding ⌘⇧K and unbound chords to Firefox', async () => {
+    const wasSetKeybindings = api.setKeybindings
+    api.setKeybindings = async () => {}
     dropProfile('client-a')
     await act(async () => {
       workspaces.newTerminal('client-a')
       workspaces.openBrowser('client-a')
     })
     const appEvents: string[] = []
-    renderUi(h(AppKeysHarness, { profile: 'client-a', events: appEvents }))
+    const keyCtl: { save?: (next: Overrides) => void } = {}
+    renderUi(h(AppKeysHarness, { profile: 'client-a', events: appEvents, onSaveReady: fn => { keyCtl.save = fn } }))
 
     const vncSent: Array<{ keysym: number; down: boolean }> = []
     const canvasReceived: string[] = []
@@ -360,7 +373,27 @@ describe('embedded browser focus isolation and aspect-fit scaling', () => {
       canvas.dispatchEvent(new KeyboardEvent('keydown', { key: 'h', code: 'KeyH', metaKey: true, bubbles: true, cancelable: true }))
       assert.deepEqual(canvasReceived, [], 'noVNC canvas never receives pass-through window chord')
       assert.deepEqual(vncSent.at(-1), { keysym: XK.ControlL, down: false }, 'held Ctrl released on pass-through')
+
+      // ⌘⇧K / Ctrl+Shift+K (Firefox Web Console) is not bound in useAppKeys and must reach Firefox.
+      vncSent.length = 0
+      await act(async () => {
+        canvas.dispatchEvent(new KeyboardEvent('keydown', { key: 'K', code: 'KeyK', ...mod, shiftKey: true, bubbles: true, cancelable: true }))
+      })
+      assert.equal(appEvents.length, 3, 'shifted K does not trigger switcher.open')
+      assert.equal(vncSent.some(ev => ev.keysym === 0x6b && ev.down), true, '⌘⇧K / Ctrl+Shift+K reaches Firefox')
+
+      // Unbinding switcher.open lets ⌘K / Ctrl+K reach Firefox too.
+      assert.ok(keyCtl.save, 'useKeybindings save callback ready')
+      await act(async () => { keyCtl.save?.({ 'switcher.open': '' }) })
+      vncSent.length = 0
+      await act(async () => {
+        canvas.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', code: 'KeyK', ...mod, bubbles: true, cancelable: true }))
+      })
+      assert.equal(appEvents.length, 3, 'unbound mod+k does not trigger switcher.open')
+      assert.equal(vncSent.some(ev => ev.keysym === 0x6b && ev.down), true, 'unbound mod+k reaches Firefox')
     } finally {
+      await act(async () => { keyCtl.save?.({}) })
+      api.setKeybindings = wasSetKeybindings
       stop()
       surface.remove()
       dropProfile('client-a')
@@ -438,14 +471,17 @@ describe('embedded browser focus isolation and aspect-fit scaling', () => {
     }
   })
 
-  it('passes main-window shortcuts through in embedded mode while keeping browser shortcuts', () => {
-    const embedded = new KeyTranslator(true)
-    const standalone = new KeyTranslator(false)
-    const key = (code: string, k: string, meta = true) =>
-      ({ key: k, code, meta, alt: false, ctrl: false, shift: false })
+  it('keeps ⌘W and unintercepted chords in the embedded browser while standalone ⌘W stays a window shortcut', () => {
+    const embedded = new KeyTranslator(true, false)
+    const standalone = new KeyTranslator(false, false)
+    const key = (code: string, k: string, extra: Partial<Parameters<KeyTranslator['down']>[0]> = {}) =>
+      ({ key: k, code, meta: true, alt: false, ctrl: false, shift: false, ...extra })
     for (const [code, k] of [['KeyK', 'k'], ['KeyB', 'b'], ['Backslash', '\\'], ['Comma', ',']]) {
-      assert.equal(embedded.down(key(code, k)).pass, true, `embedded passes ⌘${k} to main window`)
+      assert.equal(embedded.down(key(code, k)).pass, false, `embedded forwards unintercepted ⌘${k} to Firefox`)
     }
+    assert.equal(embedded.down(key('KeyK', 'K', { shift: true })).pass, false, '⌘⇧K reaches Firefox Web Console')
+    assert.equal(embedded.down(key('KeyK', 'k', { alt: true })).pass, false, '⌘⌥K reaches Firefox')
+    assert.equal(embedded.down(key('KeyB', 'b', { alt: true })).pass, false, '⌘⌥B reaches Firefox')
     assert.equal(embedded.down(key('KeyW', 'w')).pass, false, '⌘W closes guest browser tab when embedded')
     assert.equal(standalone.down(key('KeyW', 'w')).pass, true, '⌘W stays a window shortcut when standalone')
     assert.equal(embedded.down(key('KeyC', 'c')).copy, true, '⌘C still copies in embedded browser')

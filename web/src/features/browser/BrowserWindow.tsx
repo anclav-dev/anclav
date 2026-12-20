@@ -56,7 +56,7 @@ export function BrowserWindow({ screenWithin = SCREEN_WITHIN_MS }: { screenWithi
   )
   return (
     <div className="flex h-dvh w-full flex-col overflow-hidden bg-background">
-      {isTauri() && desktopPlatform() === 'linux' ? (
+      {isTauri() && desktopPlatform() !== 'mac' ? (
         // The system's frame is the header there (its name, –, ✕): only the tools.
         <div data-browser-window-tools className="flex h-9 shrink-0 items-center justify-end gap-1 border-b border-border/60 px-2.5">
           {tools}

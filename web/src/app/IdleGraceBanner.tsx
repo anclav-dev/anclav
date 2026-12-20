@@ -100,7 +100,7 @@ function GraceBannerStack({ graceProfiles }: { graceProfiles: readonly ProfileSu
       aria-label={t('Auto-stop warning')}
       className={cn(
         'pointer-events-none fixed inset-x-4 ms-auto z-sheet flex max-w-90 flex-col gap-2',
-        starOpen ? 'bottom-44' : 'bottom-4',
+        starOpen ? 'bottom-56' : 'bottom-4',
       )}
     >
       {graceProfiles.map(profile => (

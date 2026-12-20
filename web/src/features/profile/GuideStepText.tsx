@@ -19,7 +19,7 @@ const UI_MENU_TRAILS = [
   'Settings → MCP',
 ]
 
-const CODE_LITERALS = ['/usr/local/bin', '~/.ssh/config', 'antigravity-acp', 'Ctrl+`', '⌘⇧P']
+const CODE_LITERALS = ['/usr/local/bin', '~/.ssh/config', '%USERPROFILE%\\.ssh\\config', 'antigravity-acp', 'Ctrl+`', 'Ctrl+Shift+P', '⌘⇧P', '⇧⌘P']
 const CLI_WORD_PATTERN = '(?<![A-Za-z0-9_/-])(?:claude|codex|opencode|agy)(?![A-Za-z0-9_/-])'
 
 type TokenKind = 'copy' | 'accent-host' | 'accent-anclav' | 'ui' | 'ui-host' | 'code-untrusted' | 'code'

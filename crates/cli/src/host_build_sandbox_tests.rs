@@ -69,6 +69,7 @@ fn setup_sandbox_fixture() -> SandboxFixture {
         home: canonical_home.clone(),
         data_dir: canonical_data.clone(),
         personal: Vec::new(),
+        extra_forbidden: Vec::new(),
     };
     psvc.add_project(
         &profile.id,

@@ -16,7 +16,8 @@ use std::time::{Duration, Instant};
 
 use anclav_app::ProfileStore;
 use anclav_domain::ProfileId;
-use tauri::{AppHandle, Manager};
+use tauri::Manager;
+use crate::AppHandle;
 
 use crate::Shared;
 

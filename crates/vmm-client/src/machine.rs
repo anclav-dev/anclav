@@ -231,6 +231,11 @@ impl Machine<'_> {
         control::report(&self.dir, name)
     }
 
+    pub fn rescan_project(&self, name: &str) -> Result<()> {
+        let _ = control::rescan_project(&self.dir, name)?;
+        Ok(())
+    }
+
     pub fn exit_address(&self, again: bool) -> Result<Option<ExitAddress>> {
         control::exit_address(&self.dir, again)
     }

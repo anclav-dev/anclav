@@ -10,7 +10,8 @@ use anclav_domain::BrowserPage;
 use anclav_vmm_client::agent_browser::AgentBrowserStatus;
 use serde::Serialize;
 use tauri::ipc::{Channel, InvokeBody, Request};
-use tauri::{AppHandle, Manager, WebviewWindow};
+use tauri::Manager;
+use crate::{AppHandle, WebviewWindow};
 
 #[path = "browser_ops.rs"]
 mod ops;

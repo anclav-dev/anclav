@@ -72,6 +72,8 @@ export const ruErrors: Record<string, string> = {
   'Choose the folder again.': 'Выберите папку ещё раз.',
   '«{path}» is not a file of the project.': '«{path}» — не файл проекта.',
   'Finder could not show it.': 'Finder не смог это показать.',
+  'File Explorer could not show it.': 'Проводник не смог это показать.',
+  'The file manager could not show it.': 'Файловый менеджер не смог это показать.',
   'No «*.» needed: {host} blocks every name under it already.': '«*.» не нужно: {host} блокирует и все имена под ним.',
   'Type a host name of two parts or more, such as telemetry.example.com.':
     'Введите имя хоста из двух частей и больше — например, telemetry.example.com.',

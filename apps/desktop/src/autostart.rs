@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use anclav_store_fs::Layout;
-use tauri::AppHandle;
+use crate::AppHandle;
 
 use crate::error::{CommandError, CommandResult};
 use crate::off_main;

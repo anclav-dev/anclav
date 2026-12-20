@@ -36,8 +36,8 @@
   --dialog-shadow:
     0 0 0 1px var(--hairline-strong),
     0 24px 64px -16px rgb(0 0 0 / 80%);
-  /* Structural 1 px Carbon hairline border (#1e1e1e) and quiet translucent ring. */
-  --hairline: #1e1e1e;
+  /* Structural 1 px Carbon hairline border (#262626) and quiet translucent ring. */
+  --hairline: #262626;
   --hairline-strong: rgba(186, 186, 186, 0.1);
 
   /* Categorical tags: a fill used at low opacity and a foreground for letters
@@ -121,36 +121,36 @@
 }
 
 /* The height cap (or fixed height, with `fixedHeight`) of a dialog, from the scale above. */
-/* Calm `.stage-panel` surface: pure transparent canvas with a quiet 1 px outline
-   (`rgba(186, 186, 186, 0.1)`) and softer inner dividers (`rgba(186, 186, 186, 0.07)`). */
+/* Calm `.stage-panel` surface: pure transparent canvas with token-driven hairline
+   outline and softer inner dividers that adapt to dark, light, and high-contrast themes. */
 @utility stage-panel {
-  border: 1px solid rgba(186, 186, 186, 0.1);
+  border: 1px solid var(--hairline-strong);
 }
 
 @utility stage-panel-divided {
   & > :not(:first-child) {
-    border-top: 1px solid rgba(186, 186, 186, 0.07);
+    border-top: 1px solid var(--hairline);
   }
 }
 
 @utility stage-panel-split {
   & > :not(:first-child) {
-    border-top: 1px solid rgba(186, 186, 186, 0.07);
+    border-top: 1px solid var(--hairline);
   }
   @media (width >= 40rem) {
     & > :not(:first-child) {
       border-top: 0;
-      border-inline-start: 1px solid rgba(186, 186, 186, 0.07);
+      border-inline-start: 1px solid var(--hairline);
     }
   }
 }
 
 @utility stage-panel-border-b {
-  border-bottom: 1px solid rgba(186, 186, 186, 0.07);
+  border-bottom: 1px solid var(--hairline);
 }
 
 @utility stage-panel-border-t {
-  border-top: 1px solid rgba(186, 186, 186, 0.07);
+  border-top: 1px solid var(--hairline);
 }
 
 /* Inline guide pills (`ConnectHandoffBox` / `GuideStepText`): translucent neutral
@@ -160,7 +160,7 @@
   --inline-button-white-space: normal;
   --inline-button-text-align: left;
   border: 1px solid var(--hairline-strong);
-  background-color: rgba(186, 186, 186, 0.07);
+  background-color: color-mix(in oklab, var(--foreground) 8%, transparent);
   color: var(--foreground);
   font-family: var(--font-mono);
   font-size: var(--text-xs);

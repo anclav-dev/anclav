@@ -131,7 +131,7 @@ function BulkImportFooter({ allCount, workingCount, saving, onAddAll, onAddWorki
 }) {
   return (
     <DialogFooter>
-      <DialogClose render={<Button size="sm" variant="ghost">{t('Cancel')}</Button>} />
+      <DialogClose disabled={saving} render={<Button size="sm" variant="ghost" />}>{t('Cancel')}</DialogClose>
       {allCount > 0 && allCount !== workingCount ? (
         <Button size="sm" variant="outline" disabled={saving || allCount === 0} onClick={onAddAll}>
           {saving ? <Spinner /> : null}
@@ -230,12 +230,15 @@ function useBulkImport(open: boolean, initialText: string, defaultKind: ProxyKin
   const [wasOpen, setWasOpen] = useState(open)
   if (open !== wasOpen) {
     setWasOpen(open)
-    if (open) { setText(initialText); setKind(defaultKind); setParsed(null); setChecks({}); setFailure(null) }
-    else setChecking(false)
+    if (open) {
+      setText(initialText); setKind(defaultKind); setParsed(null); setChecks({}); setFailure(null); setChecking(false)
+    } else {
+      setText(''); setParsed(null); setChecks({}); setFailure(null); setChecking(false)
+    }
   }
 
   useEffect(() => {
-    if (!open) { clearDebounce(); activeKeys.current = new Set(); return }
+    if (!open) { runId.current += 1; clearDebounce(); activeKeys.current = new Set(); return }
     let cancelled = false
     const stop = api.onProxyCheck(ev => {
       if (!cancelled && activeKeys.current.has(ev.id)) setChecks(prev => ({ ...prev, [ev.id]: ev.check }))
@@ -250,7 +253,7 @@ function useBulkImport(open: boolean, initialText: string, defaultKind: ProxyKin
         onError: setFailure,
       })
     }
-    return () => { cancelled = true; clearDebounce(); activeKeys.current = new Set(); stop() }
+    return () => { cancelled = true; runId.current += 1; clearDebounce(); activeKeys.current = new Set(); stop() }
   }, [open, initialText, defaultKind])
 
   return { text, setText, kind, setKind, parsed, checks, checking, failure, setFailure, analyzeAndCheck, scheduleParse }
@@ -266,23 +269,28 @@ export function BulkImportDialog({ open, onOpenChange, initialText = '', default
   const { text, setText, kind, setKind, parsed, checks, checking, failure, setFailure, analyzeAndCheck, scheduleParse } =
     useBulkImport(open, initialText, defaultKind)
   const [saving, setSaving] = useState(false)
+  const savingRef = useRef(false)
 
   const freshEntries = parsed?.entries.filter(e => !e.alreadySaved) ?? []
   const workingKeys = freshEntries.filter(e => checks[e.key]?.ok).map(e => e.key)
   const allKeys = freshEntries.map(e => e.key)
 
   const submit = (onlyKeys: string[]) => {
-    if (onlyKeys.length === 0) return
+    if (saving || savingRef.current || onlyKeys.length === 0) return
+    savingRef.current = true
     setSaving(true)
     setFailure(null)
     api.importProxyList(text, kind, onlyKeys, checks).then(res => {
       onImported(res.added)
       onOpenChange(false)
-    }, (e: unknown) => setFailure(e)).finally(() => setSaving(false))
+    }, (e: unknown) => setFailure(e)).finally(() => {
+      savingRef.current = false
+      setSaving(false)
+    })
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={next => { if (!next && (saving || savingRef.current)) return; onOpenChange(next) }}>
       <DialogPopup className="max-w-dialog-lg dialog-h-lg">
         <DialogHeader>
           <DialogTitle>{t('Import proxies')}</DialogTitle>

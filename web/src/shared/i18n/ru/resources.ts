@@ -219,4 +219,5 @@ export const ruResources: Record<string, string> = {
   'Memory this machine takes from this computer over the last 5 minutes': 'Память, которую эта машина занимает на компьютере за последние 5 минут',
   'Space this profile takes on disk out of its limit': 'Место, которое этот профиль занимает на диске из заданного предела',
   'This profile runs directly on your server': 'Этот профиль работает напрямую на вашем сервере',
+  'Snapshot pages': 'Страницы снимков',
 }

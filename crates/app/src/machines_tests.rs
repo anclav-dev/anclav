@@ -336,5 +336,55 @@ fn a_start_the_runtime_refuses_never_stops_a_machine_it_did_not_launch() {
     assert_eq!(tunnel.0.get(), 1, "with its own SSH entry tunnel");
 }
 
+#[test]
+fn restart_leaves_running_machine_untouched_when_saved_proxy_has_host_dns_and_entry() {
+    use anclav_domain::{EntryError, ProxyId, ProxyKind, ProxyNames, PublicProxy, SavedProxy};
+
+    let w = World::new();
+    let proxies = crate::fakes::FakeProxies::default();
+    let mut rng = StdRng::seed_from_u64(19);
+    let mut saved = SavedProxy {
+        id: ProxyId::generate(&mut rng),
+        name: Some("Lib".into()),
+        kind: ProxyKind::Socks5,
+        proxy: PublicProxy {
+            host: "exit.example".into(),
+            port: 1080,
+            user: None,
+            names: ProxyNames::Proxy,
+        },
+        last_check: None,
+    };
+    proxies.save(&saved).unwrap();
+    let p = w.work(19);
+    w.profiles().set_saved_exit(&p.id, &saved.id, &proxies).unwrap();
+    let svc = MachineService {
+        store: &w.store,
+        images: &FakeImages,
+        disks: &w.disks,
+        keys: &FakeKeys,
+        runtime: &w.runtime,
+        vault: &w.vault,
+        proxies: &proxies,
+        crypt: &crate::NoopLocalCrypt,
+        idle: IdlePolicy::default(),
+    };
+    let tor = EntryRoute::Tor { port: 9050 };
+    svc.start_with_entry(&p.id, &tor, &NoEntryTunnel).unwrap();
+
+    saved.proxy.names = ProxyNames::Host;
+    proxies.save(&saved).unwrap();
+    let err = svc.restart_with_entry(&p.id, &tor, &NoEntryTunnel).unwrap_err();
+    assert!(matches!(
+        err,
+        AppError::Entry {
+            source: EntryError::IncompatibleWithHostDns,
+            ..
+        }
+    ));
+    assert_eq!(w.runtime.stops(), 0, "refused before stopping running machine");
+    assert!(matches!(w.runtime.status(&p.id), Ok(RuntimeStatus::Running { .. })));
+}
+
 #[path = "machines_project_tests.rs"]
 mod project_tests;

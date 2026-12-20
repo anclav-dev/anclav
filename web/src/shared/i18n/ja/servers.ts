@@ -8,7 +8,7 @@ export const jaServers: Record<string, string> = {
   'Loading the servers': 'サーバーを読み込み中',
   'State': '状態',
   'Login': 'ログイン',
-  'Key «{name}» from ~/.ssh': '~/.ssh の鍵「{name}」',
+  'Key «{name}» from {sshDir}': '{sshDir} の鍵「{name}」',
   'Start machines again after a reboot': '再起動後にマシンを自動起動',
   'When the app reaches the server after it restarted, the machines that ran start again.':
     'サーバー再起動後にアプリが接続すると、稼働していたマシンを再び起動します。',
@@ -61,7 +61,7 @@ export const jaServers: Record<string, string> = {
   'Host': 'ホスト',
   'Port': 'ポート',
   'Key': '鍵',
-  'New key in the Keychain': 'キーチェーンに新しい鍵を作成',
+  'New key in {store}': '{store} に新しい鍵を作成',
   'Location': '実行場所',
   'Encrypt environment': '環境を暗号化',
   'Environment encryption': '環境の暗号化',
@@ -207,10 +207,10 @@ export const jaServers: Record<string, string> = {
     '鍵を追加',
   'The server accepts keys only. Add this key to ~/.ssh/authorized_keys of {user} on the server, then check it:':
     'サーバーは鍵のみを受け付けます。この鍵をサーバー上の {user} の ~/.ssh/authorized_keys に追加してから確認してください：',
-  'The server accepts keys only. Add ~/.ssh/{name}.pub to ~/.ssh/authorized_keys of {user} on the server, then check it.':
-    'サーバーは鍵のみを受け付けます。~/.ssh/{name}.pub をサーバー上の {user} の ~/.ssh/authorized_keys に追加してから確認してください。',
-  'A key kept in the Keychain; the app adds it to the server itself. Its public half:':
-    'キーチェーンに保管された鍵です。アプリが自分でサーバーに追加します。公開部分：',
+  'The server accepts keys only. Add {path} to ~/.ssh/authorized_keys of {user} on the server, then check it.':
+    'サーバーは鍵のみを受け付けます。{path} をサーバー上の {user} の ~/.ssh/authorized_keys に追加してから確認してください。',
+  'A key kept in {store}; the app adds it to the server itself. Its public half:':
+    '{store} に保管された鍵です。アプリが自分でサーバーに追加します。公開部分：',
   'Copy the fingerprint':
     'フィンガープリントをコピー',
   'Compare it with your hosting provider’s console, or run on the server:':
@@ -233,10 +233,10 @@ export const jaServers: Record<string, string> = {
     '自分の SSH 鍵',
   'Logging in to {host} and adding the key…':
     '{host} にログインして鍵を追加しています…',
-  'Key pair in ~/.ssh':
-    '~/.ssh の鍵ペア',
-  'No key pairs in ~/.ssh':
-    '~/.ssh に鍵ペアがありません',
+  'Key pair in {sshDir}':
+    '{sshDir} の鍵ペア',
+  'No key pairs in {sshDir}':
+    '{sshDir} に鍵ペアがありません',
   'Loading…':
     '読み込み中…',
   'Only this key is offered; your SSH agent is not used.':
@@ -329,4 +329,5 @@ export const jaServers: Record<string, string> = {
   'Checked reachable servers: all up to date ({n} unreachable).': '接続可能なサーバーを確認しました：すべて最新です（{n} 台に接続不可）。',
   'All servers are up to date.': 'すべてのサーバーが最新です。',
   '{n} server update available.|{n} server updates available.': '{n} 件のサーバーアップデートがあります。',
+  'Server pages': 'サーバーのページ',
 }

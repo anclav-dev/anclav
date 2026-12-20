@@ -94,6 +94,45 @@ fn a_command_without_input_answers_with_its_output() {
     assert_eq!(out.stdout, b"hi\n");
 }
 
+#[test]
+fn broken_pipe_does_not_mask_nonzero_exit_and_stderr() {
+    let payload = Zeroizing::new(vec![b'x'; 512 * 1024]);
+    let out = finish(
+        piped("echo 'remote write failed' >&2; exit 4"),
+        Limits::within(SURELY),
+        bytes(payload),
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(out.status.code(), Some(4));
+    assert_eq!(out.stderr, b"remote write failed\n");
+}
+
+#[test]
+fn broken_pipe_still_fails_on_zero_exit_and_local_feed_errors_still_propagate() {
+    let payload = Zeroizing::new(vec![b'x'; 512 * 1024]);
+    let err = finish(
+        piped("exit 0"),
+        Limits::within(SURELY),
+        bytes(payload),
+        &mut |_| {},
+    )
+    .unwrap_err();
+    let io_err = err.downcast_ref::<io::Error>().unwrap();
+    assert_eq!(io_err.kind(), io::ErrorKind::BrokenPipe);
+
+    let feed: Feed =
+        Box::new(|_, _| Err(io::Error::new(io::ErrorKind::PermissionDenied, "local read failed")));
+    let err = finish(
+        piped("echo 'remote err' >&2; exit 4"),
+        Limits::within(SURELY),
+        feed,
+        &mut |_| {},
+    )
+    .unwrap_err();
+    assert!(err.to_string().contains("local read failed"), "{err}");
+}
+
 /// Whether this computer has a `timeout` that takes `-k`, as most servers do.
 fn has_timeout() -> bool {
     Command::new("sh")

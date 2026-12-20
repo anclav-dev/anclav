@@ -11,7 +11,8 @@ use std::time::{Duration, Instant};
 
 use anclav_app::{BrowserStatus, MachineReach, RuntimeStatus};
 use anclav_domain::ProfileId;
-use tauri::{AppHandle, Manager};
+use tauri::Manager;
+use crate::AppHandle;
 
 use crate::{Shared, browser_window};
 

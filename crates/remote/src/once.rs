@@ -16,6 +16,7 @@ use anclav_domain::{Exit, Server, ServerHop, ServerSecrets};
 use crate::askpass::OneAnswer;
 use crate::command::{call_as, ran, remote};
 use crate::command_login::Login;
+use crate::own_key_stage::StagedOwnKey;
 use crate::route::Relay;
 use crate::{Result, SshRemote, bounded, host_key, run_dir};
 
@@ -48,14 +49,15 @@ impl SshRemote {
         // Its own connection, shared with nothing.
         paths.control = PathBuf::new();
         let socket = self.run.join(format!("s-{}.ask", server.id));
-        let file;
+        let staged_key;
         let (way, _answer) = match login {
             OnceLogin::OwnKey(name) => {
-                file = self.home.join(".ssh").join(name.as_str());
-                if !file.is_file() {
+                let raw = self.home.join(".ssh").join(name.as_str());
+                if !raw.is_file() {
                     return Err(format!("no key pair {name} in ~/.ssh").into());
                 }
-                (Login::OwnKey { file: &file }, None)
+                staged_key = StagedOwnKey::stage(&raw, &self.run)?;
+                (Login::OwnKey { file: staged_key.path() }, None)
             }
             OnceLogin::Password { password, method } => {
                 run_dir::check_socket_path(&socket)?;

@@ -217,4 +217,5 @@ export const zhResources: Record<string, string> = {
   'Memory this machine takes from this computer over the last 5 minutes': '此虚拟机过去 5 分钟占用的本机内存',
   'Space this profile takes on disk out of its limit': '此配置在磁盘上已占用的空间及其上限',
   'This profile runs directly on your server': '此配置直接在你的服务器上运行',
+  'Snapshot pages': '快照分页',
 }

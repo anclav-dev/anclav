@@ -1,10 +1,11 @@
 /* The computer's keys as the browser in the machine takes them (ADR 0009). It
    is Firefox on Linux: ⌘ is held as Ctrl, and the ⌘ shortcuts that Ctrl does
    not make there are sent as the keys that do (⌘← is Home, ⌘[ is Alt+←, ⌘1 is
-   Alt+1). Option types the character it makes here, its own key never sent;
-   Option+←/→/⌫ move or delete by word. Characters go as themselves (keysyms),
-   so the computer's keyboard layout is the one that counts. The window's own
-   shortcuts (⌘W, ⌘Q, ⌘H, ⌘M, ⌘`, ⌃⌘F) stay the window's. */
+   Alt+1). On macOS Option types the character it makes here, its own key never
+   sent, and Option+←/→/⌫ move or delete by word; on Linux/Windows Alt passes
+   through as Alt (Alt+←/→ Back/Forward, Alt+D, Alt+1..9). Characters go as
+   themselves (keysyms), so the computer's keyboard layout is the one that counts.
+   window's own shortcuts (⌘W, ⌘Q, ⌘H, ⌘M, ⌘`, ⌃⌘F) stay the window's. */
 
 /** A key sent to the machine: an X keysym, pressed or released, with its XKB physical code. */
 export type Key = { keysym: number; down: boolean; code?: string }
@@ -29,7 +30,7 @@ export const XK = {
   BackSpace: 0xff08, Tab: 0xff09, Return: 0xff0d, Escape: 0xff1b, Delete: 0xffff,
   Home: 0xff50, Left: 0xff51, Up: 0xff52, Right: 0xff53, Down: 0xff54,
   PageUp: 0xff55, PageDown: 0xff56, End: 0xff57, Insert: 0xff63,
-  ShiftL: 0xffe1, ShiftR: 0xffe2, ControlL: 0xffe3, ControlR: 0xffe4, CapsLock: 0xffe5, AltL: 0xffe9,
+  ShiftL: 0xffe1, ShiftR: 0xffe2, ControlL: 0xffe3, ControlR: 0xffe4, CapsLock: 0xffe5, AltL: 0xffe9, AltR: 0xffea,
 } as const
 
 const NAMED: Record<string, number> = {
@@ -48,8 +49,6 @@ const PLACES: Record<string, string> = {
 
 /** The window's own: ⌘ with these, and ⌃⌘F (`KeyW` only in standalone windows). */
 const WINDOW = new Set(['KeyQ', 'KeyH', 'KeyM', 'Backquote'])
-/** Main-window shell shortcuts that stay with the app when embedded in a pane. */
-const EMBEDDED_APP = new Set(['KeyK', 'KeyB', 'Backslash', 'Comma'])
 
 /** The X keysym of a character: Latin-1 as itself, the rest by code point. */
 export function keysymOf(char: string): number | null {
@@ -88,11 +87,11 @@ export class KeyTranslator {
   /** ⌘ is down: the machine holds Control for it. */
   private command = false
   private readonly embedded: boolean
-  private readonly isLinux: boolean
+  private readonly useCtrlShortcuts: boolean
 
-  constructor(embedded = false, isLinux = desktopPlatform() === 'linux') {
+  constructor(embedded = false, useCtrlShortcuts = desktopPlatform() !== 'mac') {
     this.embedded = embedded
-    this.isLinux = isLinux
+    this.useCtrlShortcuts = useCtrlShortcuts
   }
 
   down(e: KeyIn): KeyOut {
@@ -100,22 +99,26 @@ export class KeyTranslator {
       case 'Meta': return sent(this.holdCommand())
       case 'Control': return this.press(e.code, e.code === 'ControlRight' ? XK.ControlR : XK.ControlL)
       case 'Shift': return this.press(e.code, e.code === 'ShiftRight' ? XK.ShiftR : XK.ShiftL)
-      // Option itself: only what it types.
-      case 'Alt': return none()
+      // On Linux/Windows Alt is a real modifier (Back/Forward, Alt+D, Alt+1..9);
+      // on macOS Option only produces what it types.
+      case 'Alt': return this.useCtrlShortcuts ? this.press(e.code, e.code === 'AltRight' ? XK.AltR : XK.AltL) : none()
       // The computer sends its state, not its presses.
       case 'CapsLock': return sent(tap(XK.CapsLock, 'CapsLock'))
       // A character still being composed: the system finishes it.
       case 'Dead': return { ...none(), pass: true }
     }
     if (e.meta) return this.commanded(e)
-    if (this.isLinux && e.ctrl && !e.alt) return this.controlledLinux(e)
+    if (this.useCtrlShortcuts && e.ctrl && !e.alt) return this.controlledNonMac(e)
     if (e.alt && e.code === 'Tab') {
+      const altHeld = this.held.has('AltLeft') || this.held.has('AltRight')
       const shiftHeld = this.held.has('ShiftLeft') || this.held.has('ShiftRight')
       const tab = e.shift && !shiftHeld ? holding(XK.ShiftL, 'ShiftLeft', tap(XK.Tab, 'Tab')) : tap(XK.Tab, 'Tab')
-      return sent(holding(XK.AltL, 'AltLeft', tab))
+      return sent(altHeld ? tab : holding(XK.AltL, 'AltLeft', tab))
     }
     const byWord = BY_WORD[e.key]
-    if (e.alt && byWord !== undefined) return sent(holding(XK.ControlL, 'ControlLeft', tap(byWord, e.code)))
+    if (!this.useCtrlShortcuts && e.alt && byWord !== undefined) {
+      return sent(holding(XK.ControlL, 'ControlLeft', tap(byWord, e.code)))
+    }
     const keysym = NAMED[e.key] ?? keysymOf(e.key)
     return keysym === null ? none() : this.press(e.code, keysym)
   }
@@ -145,12 +148,9 @@ export class KeyTranslator {
     return ctrlDown ? v : holding(XK.ControlL, 'ControlLeft', v)
   }
 
-  /** Linux Ctrl+<key>: intercepts clipboard sync (Ctrl+C/X/V), preserves embedded
-   *  app shell shortcuts, and uses physical `code` so non-Latin layouts work. */
-  private controlledLinux(e: KeyIn): KeyOut {
-    if (this.embedded && !e.shift && EMBEDDED_APP.has(e.code)) {
-      return { ...none(), pass: true }
-    }
+  /** Non-macOS (Linux/Windows) Ctrl+<key>: intercepts clipboard sync (Ctrl+C/X/V)
+   *  and uses physical `code` so non-Latin layouts work. */
+  private controlledNonMac(e: KeyIn): KeyOut {
     if (!e.shift) {
       if (e.code === 'KeyV') return sent([], { paste: true })
       if (e.code === 'KeyC' || e.code === 'KeyX') {
@@ -183,7 +183,7 @@ export class KeyTranslator {
    *  for a key pressed with ⌘, so each is a press and a release at once. */
   private commanded(e: KeyIn): KeyOut {
     const isWindowKey = WINDOW.has(e.code) || (!this.embedded && e.code === 'KeyW') || (e.ctrl && e.code === 'KeyF')
-    if (isWindowKey || (this.embedded && EMBEDDED_APP.has(e.code))) {
+    if (isWindowKey) {
       return { ...none(), pass: true }
     }
     // ⌘ held before the window had the keys: Control goes down now.

@@ -156,6 +156,9 @@ impl<L: MachineRuntime, R: MachineRuntime, S: ProfileStore> MachineRuntime for B
     fn set_projects(&self, id: &ProfileId, projects: &[ProjectPlan]) -> PortResult<()> {
         route!(self, id, set_projects(id, projects))
     }
+    fn rescan_project(&self, id: &ProfileId, name: &str) -> PortResult<()> {
+        route!(self, id, rescan_project(id, name))
+    }
     fn set_host_build_mode(&self, id: &ProfileId, mode: anclav_domain::HostBuildMode) -> PortResult<()> {
         route!(self, id, set_host_build_mode(id, mode))
     }
@@ -260,8 +263,11 @@ impl<L: MachineRuntime, R: MachineRuntime, S: ProfileStore> MachineRuntime for B
     fn remove(&self, id: &ProfileId) -> PortResult<()> {
         route!(self, id, remove(id))
     }
-    fn seal_records(&self, id: &ProfileId, into: &std::path::Path) -> PortResult<()> {
-        route!(self, id, seal_records(id, into))
+    fn copy_records(&self, id: &ProfileId, into: &std::path::Path) -> PortResult<()> {
+        route!(self, id, copy_records(id, into))
+    }
+    fn remove_unencrypted_records(&self, id: &ProfileId) -> PortResult<()> {
+        route!(self, id, remove_unencrypted_records(id))
     }
 }
 

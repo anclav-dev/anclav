@@ -11,6 +11,7 @@ import { api, type FilePreview as Preview } from '~/shared/api'
 import { t } from '~/shared/i18n'
 import { codeLanguage, type CodeLanguage } from '~/shared/lib/code-language'
 import { visibleText } from '~/shared/lib/hidden-chars'
+import { isMacPlatform } from '~/shared/lib/keybindings'
 import { useHighlight } from '~/shared/lib/use-highlight'
 import { useLoad } from '~/shared/lib/use-load'
 
@@ -56,8 +57,9 @@ export function PreviewPane({ profileId, path, onUp, onDownload }: {
     <div role="region" aria-label={t('File')} tabIndex={0}
       className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-sm @container focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
       onKeyDown={e => {
+        const mod = isMacPlatform() ? e.metaKey : e.ctrlKey
         if (e.key === 'Backspace') onUp()
-        else if (e.key === 'ArrowDown' && e.metaKey) onDownload()
+        else if (e.key === 'ArrowDown' && mod) onDownload()
         else return
         e.preventDefault()
       }}>

@@ -346,4 +346,5 @@ export const koNetwork: Record<string, string> = {
 
   // Proxy library pagination.
   'Proxy pages': '프록시 페이지',
+  'Blocked host pages': '차단된 호스트 페이지',
 }

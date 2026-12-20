@@ -145,4 +145,6 @@ export const zhProviders: Record<string, string> = {
   'Copy the saved API key; the clipboard clears itself in 30 seconds': '复制已保存的 API 密钥；剪贴板将在 30 秒后自动清除',
   'Found on this computer:': '在此电脑上发现：',
   'Added {name}': '已添加 {name}',
+  'Variable pages': '变量分页',
+  'Model endpoint pages': '自定义模型分页',
 }

@@ -8,7 +8,8 @@ use std::collections::BTreeMap;
 
 use anclav_store_fs::{Language, UI_SIZE_MAX, UI_SIZE_MIN};
 use serde::Serialize;
-use tauri::{AppHandle, Emitter};
+use tauri::Emitter;
+use crate::AppHandle;
 
 use crate::error::{CommandError, CommandResult};
 use crate::off_main;
@@ -52,7 +53,7 @@ pub async fn ui_settings(app: AppHandle) -> CommandResult<UiSettingsView> {
 pub async fn set_language(app: AppHandle, language: Language) -> CommandResult<()> {
     off_main::run(app, move |app, shared| {
         shared.core.settings.update(|s| s.language = Some(language))?;
-        #[cfg(target_os = "linux")]
+        #[cfg(all(target_os = "linux", feature = "desktop-ui"))]
         crate::tray_menu::relabel(app);
         let _ = app.emit(LANGUAGE_CHANGED_EVENT, ());
         Ok(())

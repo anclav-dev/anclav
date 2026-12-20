@@ -7,7 +7,8 @@
 use anclav_app::AppError;
 use anclav_domain::Profile;
 use serde::Serialize;
-use tauri::{AppHandle, Emitter};
+use tauri::Emitter;
+use crate::AppHandle;
 
 use crate::core::Core;
 use crate::error::CommandResult;

@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use rand::{Rng, rng};
-use tauri::AppHandle;
+use crate::AppHandle;
 
 #[cfg(target_os = "macos")]
 const FILE_URL_TYPE: &str = "public.file-url";

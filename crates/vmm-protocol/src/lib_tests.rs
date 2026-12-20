@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn control_messages_use_tagged_json() {
-    assert_eq!(CONTROL_VERSION, 21);
+    assert_eq!(CONTROL_VERSION, 22);
     let json = serde_json::to_string(&ControlRequest::WaitSettled { timeout_ms: 5 }).unwrap();
     assert_eq!(json, r#"{"type":"wait_settled","timeout_ms":5}"#);
     let addon_req = ControlRequest::BrowserAddon {
@@ -36,6 +36,7 @@ fn control_messages_use_tagged_json() {
         ControlRequest::Snooze { duration_ms: 900_000 },
         ControlRequest::BrowserViewer { active: true },
         ControlRequest::BrowserTabs,
+        ControlRequest::RescanProject { name: "web".into() },
         ControlRequest::Idle {
             policy: IdlePolicy {
                 reclaim_after_ms: Some(180_000),

@@ -206,6 +206,23 @@ fn install_channel_detection_matrix_emits_no_paths() {
 }
 
 #[test]
+fn windows_install_channel_is_exe_never_deb_under_wsl_daemon_path() {
+    assert_eq!(
+        detect_install_channel_with(
+            "windows",
+            None,
+            Some(Path::new("/usr/lib/anclav/anclav-daemon")),
+            Some(Path::new("/home/anclav")),
+            |_| true,
+        ),
+        "exe"
+    );
+    if cfg!(feature = "headless-daemon") {
+        assert_eq!(telemetry_os(), "windows");
+    }
+}
+
+#[test]
 fn feature_flags_editors_milestones_and_first_run_error() {
     let dir = tempfile::tempdir().unwrap();
     let core = test_core(dir.path());

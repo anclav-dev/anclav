@@ -1,9 +1,9 @@
-/* The parts of `ProfileTopBar` that act (the person's layout «N»): the `⋯`
-   ProfileMenu (right after the profile's name), the group Explorer |
-   Terminal ⌃~ | Browser, the brand-orange primary action (Start | Browser |
-   Connect app) and, last at the far right, the ⚙ that opens the profile's
-   full settings. Active workspace modes show a clear `aria-pressed` +
-   `bg-accent text-foreground` state. */
+/* The parts of `ProfileTopBar` that act: the `⋯` ProfileMenu (right after the
+   profile's name), the center workspace group ⚙ | Explorer | Terminal ⌃~ |
+   Browser (uniform across macOS, Linux, and Windows, well clear of Windows
+   window controls), and the brand-orange primary action (Start | Browser |
+   Connect app) on the right. Active workspace modes show a clear `aria-pressed`
+   + `bg-accent text-foreground` state. */
 import { CompassIcon, FolderOpenIcon, SettingsIcon, SquareTerminalIcon } from 'lucide-react'
 
 import { ProfileMenu, type useMachine } from '~/features/profile'
@@ -79,7 +79,7 @@ export function TopBarPrimary({
 
 export function TopBarModes({
   view, hasBrowser, browserOnly, browserPrimary, pageWaits, surface, terminalOpen,
-  onFiles, onBrowser, onTerminal,
+  configuring = false, onConfigure, onFiles, onBrowser, onTerminal,
 }: {
   view: ReturnType<typeof useMachine>['view']
   hasBrowser: boolean
@@ -88,6 +88,8 @@ export function TopBarModes({
   pageWaits: boolean
   surface: WorkspaceSurface
   terminalOpen: boolean
+  configuring?: boolean
+  onConfigure?: () => void
   onFiles?: () => void
   onBrowser: () => void
   onTerminal?: () => void
@@ -99,8 +101,15 @@ export function TopBarModes({
   const browserDisabled = !machineReady && !browserActive
   const terminalDisabled = !machineReady && !terminalOpen
   const startFirstHint = t('Start the machine first')
+  const hasModeButtons = Boolean(onFiles || (!browserOnly && onTerminal) || (hasBrowser && !browserPrimary))
   return (
     <div data-topbar-modes className="flex shrink-0 items-center gap-1.5">
+      {onConfigure ? (
+        <>
+          <TopBarSettingsButton configuring={configuring} onConfigure={onConfigure} />
+          {hasModeButtons ? <span aria-hidden className="mx-0.5 h-3.5 w-px bg-border/60" /> : null}
+        </>
+      ) : null}
       {onFiles ? (
         <Tooltip>
           <TooltipTrigger
@@ -116,7 +125,7 @@ export function TopBarModes({
             )}
           >
             <FolderOpenIcon aria-hidden />
-            <span className="@max-[720px]/topbar:hidden">{t('Explorer')}</span>
+            <span className="@max-[960px]/topbar:hidden">{t('Explorer')}</span>
           </TooltipTrigger>
           <TooltipPopup side="bottom" hint={t('Browse and edit the files inside this machine')} shortcut={<ActionKeys action="files.show" />}>{t('Explorer')}</TooltipPopup>
         </Tooltip>
@@ -135,8 +144,8 @@ export function TopBarModes({
               onClick={onTerminal}
             >
               <SquareTerminalIcon aria-hidden />
-              <span className="@max-[720px]/topbar:hidden">{t('Terminal')}</span>
-              <span aria-hidden className="font-mono text-2xs text-muted-foreground @max-[820px]/topbar:hidden">{terminalHint}</span>
+              <span className="@max-[960px]/topbar:hidden">{t('Terminal')}</span>
+              <span aria-hidden className="font-mono text-2xs text-muted-foreground @max-[1080px]/topbar:hidden">{terminalHint}</span>
             </Button>
           </TooltipTrigger>
           <TooltipPopup side="bottom" hint={terminalDisabled ? startFirstHint : t('The machine\'s command line, at the bottom')}
@@ -159,7 +168,7 @@ export function TopBarModes({
               aria-label={pageWaits ? t('Browser: a page waits in it') : t('Browser')}
             >
               <CompassIcon aria-hidden />
-              <span className="@max-[720px]/topbar:hidden">{t('Browser')}</span>
+              <span className="@max-[960px]/topbar:hidden">{t('Browser')}</span>
               {pageWaits ? <Dot tone="attention" aria-hidden /> : null}
             </Button>
           </TooltipTrigger>
@@ -173,7 +182,7 @@ export function TopBarModes({
   )
 }
 
-/** ⚙, last at the far right: the profile's full settings (again: back to its page). */
+/** ⚙, at the leading edge of the workspace mode group: the profile's full settings (again: back to its page). */
 export function TopBarSettingsButton({ configuring, onConfigure }: { configuring: boolean; onConfigure: () => void }) {
   return (
     <IconButton

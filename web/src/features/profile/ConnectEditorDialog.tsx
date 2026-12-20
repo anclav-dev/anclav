@@ -2,7 +2,7 @@
    attach one inline), pick any installed AI manager, AI IDE, or code editor
    to view step-by-step SSH instructions, then launch it on demand with SSH
    hosts auto-enabled. */
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { CopyIcon, SquareTerminalIcon } from 'lucide-react'
 
 import { api, type ExternalAppView, type ProfileDetail, type ProjectView } from '~/shared/api'
@@ -81,6 +81,13 @@ function useConnectLaunch(
   const [resolvedAlias, setResolvedAlias] = useState<string | null>(null)
   const [enabledLocally, setEnabledLocally] = useState(false)
   const reqRef = useRef(0)
+  const sshSyncRef = useRef(false)
+  const activeProfileIdRef = useRef<string | null>(profile.id)
+
+  useEffect(() => {
+    activeProfileIdRef.current = profile.id
+    return () => { activeProfileIdRef.current = null }
+  }, [profile.id])
 
   useEffect(() => {
     reqRef.current += 1
@@ -124,12 +131,28 @@ function useConnectLaunch(
     }
   }
 
-  const markSshEnabled = () => {
+  const markSshEnabled = useCallback(() => {
     if (!profile.sshConfigEnabled) {
       setEnabledLocally(true)
       onProfileChange?.({ ...profile, sshConfigEnabled: true })
     }
-  }
+  }, [profile, onProfileChange])
+
+  const ensureSshConfig = useCallback(() => {
+    if (profile.sshConfigEnabled || enabledLocally || sshSyncRef.current) return
+    const targetId = profile.id
+    sshSyncRef.current = true
+    void api.setSshConfig(true).then(
+      () => {
+        sshSyncRef.current = false
+        if (activeProfileIdRef.current === targetId) markSshEnabled()
+      },
+      (e: unknown) => {
+        sshSyncRef.current = false
+        if (activeProfileIdRef.current === targetId) showError(e)
+      },
+    )
+  }, [profile.id, profile.sshConfigEnabled, enabledLocally, markSshEnabled])
 
   return {
     connectingId,
@@ -138,6 +161,7 @@ function useConnectLaunch(
     resolvedAlias,
     enabledLocally,
     markSshEnabled,
+    ensureSshConfig,
     reset,
     back,
     launch,
@@ -259,8 +283,8 @@ function ConnectEditorDialogInner({
   const sshEnabled = profile.sshConfigEnabled || flow.enabledLocally
   const handleBack = () => { setDismissedInitial(true); flow.back(); cli.cancelCli() }
   const handleCopyHandoff = (value: string, toast: string) => {
-    if (!sshEnabled && value.startsWith('ssh ')) {
-      void api.setSshConfig(true).then(() => flow.markSshEnabled(), () => {})
+    if (value === alias || value.startsWith('ssh ') || value === `cmux ssh ${alias}` || value === `hc machine add ${alias}`) {
+      flow.ensureSshConfig()
     }
     copyValue(value, toast)
   }
@@ -306,6 +330,7 @@ function ConnectEditorDialogInner({
                 onInstallAndLaunchCli={agent => void cli.installAndLaunchCli(agent)}
                 onRetryHarnesses={retryHarnesses}
                 onCopy={handleCopyHandoff}
+                onEnsureSshConfig={flow.ensureSshConfig}
                 onOpenProviders={providersAction}
               />
             ) : (
@@ -321,7 +346,7 @@ function ConnectEditorDialogInner({
           </DialogPanel>
           <ConnectDialogFooter
             showQuickCopy={!activeApp && apps !== null} sshEnabled={sshEnabled} isLocal={profile.location === 'local'}
-            onCopyHost={() => copyValue(alias, t('Copied {host}', { host: alias }))}
+            onCopyHost={() => { flow.ensureSshConfig(); copyValue(alias, t('Copied {host}', { host: alias })) }}
             onCopySshCommand={() => copyProfileSshCommand(profile.id, alias, sshEnabled)}
           />
         </DialogPopup>

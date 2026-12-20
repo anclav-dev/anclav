@@ -11,9 +11,9 @@ use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use anclav_domain::{Failure, Fault, GuestVersion, SyncReport, ToReview};
+use anclav_domain::{Failure, Fault, GuestVersion};
 use anclav_sync::{Limits, Project, Status, Wake};
-use anclav_vmm_protocol::{Phase, ProjectSpec, ProjectStatus, SYNC_SOCKET};
+use anclav_vmm_protocol::{Phase, ProjectSpec, SYNC_SOCKET};
 
 use crate::idle::Idle;
 use crate::status::StatusBoard;
@@ -96,6 +96,8 @@ pub struct Projects {
     running: Mutex<HashMap<String, RunningProject>>,
     /// Serializes `finish()` so concurrent stops wait for in-flight final sync.
     finish_gate: Mutex<()>,
+    /// Set to `true` once a live `set()` has superseded boot-time `start_when_ready`.
+    overridden: AtomicBool,
     stopped: AtomicBool,
 }
 
@@ -121,6 +123,7 @@ impl Projects {
             idle,
             running: Mutex::new(HashMap::new()),
             finish_gate: Mutex::new(()),
+            overridden: AtomicBool::new(false),
             stopped: AtomicBool::new(false),
         })
     }
@@ -137,7 +140,7 @@ impl Projects {
                 let t = Instant::now();
                 while t.elapsed() < READY_WAIT {
                     match me.board.wait_settled(READY_WAIT).phase {
-                        Phase::Ready => return me.set(specs),
+                        Phase::Ready => return me.set_initial(specs),
                         Phase::Booting => {}
                         _ => return,
                     }
@@ -146,10 +149,24 @@ impl Projects {
         Ok(())
     }
 
+    /// Applies boot-time `specs` unless a live `set()` already superseded them.
+    pub(crate) fn set_initial(&self, specs: Vec<ProjectSpec>) {
+        self.apply(specs, false);
+    }
+
     /// Makes the running projects `specs`: removed or changed ones stop, new ones start.
     pub fn set(&self, specs: Vec<ProjectSpec>) {
+        self.apply(specs, true);
+    }
+
+    fn apply(&self, specs: Vec<ProjectSpec>, is_override: bool) {
         let mut running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
         if self.stopped.load(Ordering::Acquire) {
+            return;
+        }
+        if is_override {
+            self.overridden.store(true, Ordering::Release);
+        } else if self.overridden.load(Ordering::Acquire) {
             return;
         }
         running.retain(|name, entry| {
@@ -253,6 +270,12 @@ impl Projects {
         Ok((tx, cycle))
     }
 
+    /// Wakes a project's sync loop to immediately rescan its host directory.
+    pub fn wake_host(&self, name: &str) {
+        if let Some(entry) = self.running.lock().unwrap_or_else(PoisonError::into_inner).get(name) {
+            let _ = entry.wake.send(Wake::Host(None));
+        }
+    }
     /// Triggers a full guest sync cycle for `project` and waits up to `timeout` for it to settle.
     pub fn flush(&self, project: &str, timeout: Duration) -> bool {
         let Some((wake, cycle)) = ({
@@ -332,62 +355,9 @@ impl Projects {
     }
 }
 
-/// What the status shows of a project: the line `anclav project list` prints, and
-/// its parts for the app.
-fn reported(name: &str, s: &Status) -> ProjectStatus {
-    ProjectStatus {
-        name: name.to_owned(),
-        state: s.to_string(),
-        report: Some(SyncReport {
-            pending: s.pending,
-            files: s.files,
-            conflicts: s.conflicts.clone(),
-            conflict_count: s.conflicts.len(),
-            held_back: s.held.clone(),
-            held_back_count: s.held.len(),
-            guest_kept: s.guest_kept.clone(),
-            guest_kept_count: s.guest_kept.len(),
-            not_synced: s.skipped,
-            put_back: s.put_back,
-            review_count: s.review.len(),
-            to_review: s
-                .review
-                .iter()
-                .map(|r| ToReview {
-                    path: r.path.clone(),
-                    hash: r.hash.to_string(),
-                })
-                .collect(),
-            mac_hooks: s.mac_hooks.clone(),
-            error: s.error.as_ref().map(ToString::to_string),
-            fault: s.error.as_ref().map(fault),
-        }),
-    }
-}
-
-/// A project whose sync does not run at all; `detail`: the log's English.
-fn failed(name: &str, fault: Fault, detail: &str) -> ProjectStatus {
-    let mut status = reported(name, &Status::default());
-    status.state = format!("error: {detail}");
-    if let Some(r) = status.report.as_mut() {
-        r.error = Some(detail.to_owned());
-        r.fault = Some(fault);
-    }
-    status
-}
-
-/// Before the first cycle: no parts to show yet.
-fn starting(name: &str) -> ProjectStatus {
-    ProjectStatus {
-        name: name.to_owned(),
-        state: "starting".into(),
-        report: None,
-    }
-}
-
 #[path = "projects_fault.rs"]
 mod fault;
-use fault::fault;
+use fault::{failed, reported, starting};
 
 #[cfg(test)]
 #[path = "projects_tests.rs"]

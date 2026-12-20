@@ -58,23 +58,31 @@ impl LocalVault {
         }
     }
 
+    /// Verifies that the scope written on disk (`vault-scope`), if present,
+    /// still matches `self.scope`; returns [`ScopeChanged`] when another process
+    /// committed a new scope meanwhile.
+    pub(crate) fn ensure_scope_current(&self) -> PortResult<()> {
+        if crate::scope::read_id(&self.home)?.is_some_and(|on_disk| on_disk != self.scope) {
+            return Err(Box::new(ScopeChanged));
+        }
+        Ok(())
+    }
+
     /// Settles a `vault.enc.next` left by a rekey that stopped part-way (the
     /// exclusive `vault.lock` is held), under the scope written on disk, never
     /// one this process remembers: a process that waited for the lock while
-    /// another committed a new scope gets [`ScopeChanged`] and follows it. The
-    /// pending file is removed only once this scope's key is shown to open
+    /// another committed a new scope gets [`ScopeChanged`] and follows it,
+    /// whether `vault.enc.next` is still present or already renamed to `vault.enc`.
+    /// The pending file is removed only once this scope's key is shown to open
     /// `vault.enc` (then it cannot be this scope's live data); when that cannot
     /// be shown, both files stay and this is an error, never a new key.
     pub(crate) fn settle_pending_locked(&self) -> PortResult<()> {
+        self.ensure_scope_current()?;
         let bytes = match fs::read(&self.pending_path) {
             Ok(bytes) => bytes,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
             Err(e) => return Err(e.into()),
         };
-        match crate::scope::read_id(&self.home)? {
-            Some(on_disk) if on_disk != self.scope => return Err(Box::new(ScopeChanged)),
-            _ => {}
-        }
         let Some(key) = self.stored_key()? else {
             return Err(Box::new(PendingUndecided(KEY_ELSEWHERE)));
         };

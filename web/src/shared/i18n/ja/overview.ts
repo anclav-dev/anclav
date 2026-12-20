@@ -185,24 +185,24 @@ export const jaOverview: Record<string, string> = {
     'T3 Code で Antigravity を使う場合は、マシン内に一度 Node.js をインストールし（sudo apt-get update && sudo apt-get install -y nodejs）、{host} → Providers でログインします。T3 Code はマシン内に独自の antigravity-acp セッションを保持し、ログインリンクはこのプロファイルのブラウザで開きます。',
   'Install your agent CLIs and add API keys or sign in under anclav → AI Agents. Orca runs them inside this machine.':
     'anclav → AI エージェントでエージェント CLI をインストールし、API キーを追加またはログインします。Orca はこのマシン内で実行します。',
-  'Click Open above, open Settings → SSH, click Add Target, enter {host} (user, key, and proxy come from ~/.ssh/config), click Test, then Save.':
-    '上の「開く」をクリックし、Settings → SSH を開いて Add Target を押し、{host} を入力して（ユーザー・鍵・プロキシは ~/.ssh/config から読み込みます）、Test を押してから Save します。',
+  'Click Open above, open Settings → SSH, click Add Target, enter {host} (user, key, and proxy come from {sshConfig}), click Test, then Save.':
+    '上の「開く」をクリックし、Settings → SSH を開いて Add Target を押し、{host} を入力して（ユーザー・鍵・プロキシは {sshConfig} から読み込みます）、Test を押してから Save します。',
   'Create or open a remote workspace on {host} and select folder {path}. Orca installs its remote daemon on first connect.':
     '{host} でリモートワークスペースを作成または開き、フォルダー {path} を選択します。初回接続時に Orca のリモートデーモンがインストールされます。',
   'Pick your agent in Orca. Claude Code, Codex, and OpenCode reuse /usr/local/bin and credentials from anclav. Antigravity (agy) uses Orca\'s own antigravity-acp session inside the machine and signs in once through this profile\'s browser.':
     'Orca でエージェントを選びます。Claude Code、Codex、OpenCode は /usr/local/bin と anclav の認証情報をそのまま使います。Antigravity (agy) はマシン内で Orca 独自の antigravity-acp セッションを使い、このプロファイルのブラウザから一度ログインします。',
   'Install your agent CLIs and add API keys or sign in under anclav → AI Agents. API keys stay on this computer and never touch the machine disk.':
     'anclav → AI エージェントでエージェント CLI をインストールし、API キーを追加またはログインします。API キーはこのコンピューターに留まり、マシンのディスクには書き込まれません。',
-  'Click Open above, open Settings → Machines (or Add machine in the sidebar), and pick {host} from ~/.ssh/config, or run the CLI command above.':
-    '上の「開く」をクリックし、Settings → Machines（またはサイドバーの Add machine）を開いて ~/.ssh/config から {host} を選ぶか、上の CLI コマンドを実行します。',
+  'Click Open above, open Settings → Machines (or Add machine in the sidebar), and pick {host} from {sshConfig}, or run the CLI command above.':
+    '上の「開く」をクリックし、Settings → Machines（またはサイドバーの Add machine）を開いて {sshConfig} から {host} を選ぶか、上の CLI コマンドを実行します。',
   'In herdr, choose SSH host {host} and open folder {path}. Agent sessions stay running in the background over SSH.':
     'herdr で SSH ホスト {host} を選び、フォルダー {path} を開きます。エージェントセッションは SSH 経由でバックグラウンド動作を続けます。',
   'Run claude, codex, or opencode in the workspace. They use /usr/local/bin and your anclav credentials, and sign-in links open in this profile\'s browser.':
     'ワークスペースで claude、codex、または opencode を実行します。/usr/local/bin と anclav の認証情報を使い、ログインリンクはこのプロファイルのブラウザで開きます。',
   'Install OpenCode and add API keys or custom endpoints (or import them from this computer) under anclav → AI Agents.':
     'anclav → AI エージェントで OpenCode をインストールし、API キーやカスタムエンドポイントを追加（またはこのコンピュータから読み込み）します。',
-  'Click Open above, press ⌘⇧P (or open Server Settings) → Add SSH Server, and select {host} from ~/.ssh/config.':
-    '上の「開く」をクリックし、⌘⇧P（または Server Settings）→ Add SSH Server を開いて ~/.ssh/config から {host} を選びます。',
+  'Click Open above, press {shortcut} (or open Server Settings) → Add SSH Server, and select {host} from {sshConfig}.':
+    '上の「開く」をクリックし、{shortcut}（または Server Settings）→ Add SSH Server を開いて {sshConfig} から {host} を選びます。',
   'In OpenCode, choose SSH host {host} and open folder {path}.':
     'OpenCode で SSH ホスト {host} を選び、フォルダー {path} を開きます。',
   'OpenCode uses the models and config inside this machine while provider keys stay on this computer. Any sign-in link opens in this profile\'s browser.':
@@ -229,8 +229,8 @@ export const jaOverview: Record<string, string> = {
     'ワークスペース内で cd {path} を実行し、/usr/local/bin から claude、codex、または opencode を起動します。',
   'Credentials, forwarded ports, file drag-and-drop, and notifications work over SSH, and sign-in links open in this profile\'s browser.':
     '認証情報、ポート転送、ファイルのドラッグ＆ドロップ、通知は SSH 経由で動作し、ログインリンクはこのプロファイルのブラウザで開きます。',
-  'Click Open above, open Settings → Remote Hosts, and add {host} from ~/.ssh/config.':
-    '上の「開く」をクリックし、Settings → Remote Hosts を開いて ~/.ssh/config から {host} を追加します。',
+  'Click Open above, open Settings → Remote Hosts, and add {host} from {sshConfig}.':
+    '上の「開く」をクリックし、Settings → Remote Hosts を開いて {sshConfig} から {host} を追加します。',
   'Create a remote task or workspace on {host} and open folder {path}.':
     '{host} でリモートタスクまたはワークスペースを作成し、フォルダー {path} を開きます。',
   'Superset runs agents inside this machine using /usr/local/bin and your anclav credentials. Sign-in links open in this profile\'s browser.':
@@ -319,4 +319,20 @@ export const jaOverview: Record<string, string> = {
   'Could not check whether {name} CLI is installed in this profile.':
     'このプロファイルに {name} CLI がインストールされているか確認できませんでした。',
   'Synced folders and the bridge to this computer': '同期フォルダーとこのコンピューターへのブリッジ',
+  'Port pages': 'ポートのページ',
+  "What's new in {version}": '{version} の新機能',
+  'Your profiles and settings are preserved. Here is what changed in this update:':
+    'プロファイルと設定はすべて保持されています。今回の主なアップデート：',
+  'Windows 11 & quick setup': 'Windows 11 とクイックセットアップ',
+  'Native WSL2 engine, dark one-click installer, frameless window, and a 3-step setup flow.':
+    'ネイティブ WSL2 エンジン、ダークなワンクリックインストーラー、フレームレスウィンドウ、3ステップ初期設定。',
+  'Live OpenCode & Near AI': 'OpenCode 即時同期と Near AI',
+  'Instant Connect modal updates for OpenCode, full Near AI model list, and automatic SSH config setup.':
+    'OpenCode の接続モーダル即時反映、Near AI 全モデル一覧表示、SSH 設定の自動構成。',
+  'Smoother browser & workspace': 'ブラウザーとワークスペースの改善',
+  'Closing the last browser tab keeps the window open, responsive topbar icons on narrow windows, and calmer banners.':
+    '最後のタブを閉じてもウィンドウを維持、狭い画面でのアイコン自動折りたたみ、落ち着いたバナー表示。',
+  'Fluid launch & 3-OS polish': '滑らかな起動と 3 OS 最適化',
+  'Smooth startup animation and native shortcuts & instructions for macOS, Linux, and Windows.':
+    '滑らかな起動アニメーションと、macOS・Linux・Windows それぞれに最適化されたショートカットと案内。',
 }

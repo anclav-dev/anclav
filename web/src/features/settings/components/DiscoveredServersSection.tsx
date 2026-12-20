@@ -6,6 +6,7 @@ import { RefreshCwIcon, ServerIcon } from 'lucide-react'
 import { type DiscoveredSshHostView } from '~/shared/api'
 import { t } from '~/shared/i18n'
 import { INLINE_PAGE_SIZE, clampPage, slicePage } from '~/shared/lib/pagination'
+import { desktopPlatform } from '~/shared/lib/platform'
 import { Button, IconButton } from '~/shared/ui/button'
 import { PaginatedBody, PaginationBar } from '~/shared/ui/pagination'
 import { SettingsRow, SettingsSection } from '~/shared/ui/settings/settings-layout'
@@ -34,7 +35,7 @@ export function DiscoveredServersSection({ hosts, refreshing, onRefresh, onAdd }
     <SettingsSection
       title={t('Found on this computer')}
       icon={<ServerIcon aria-hidden />}
-      titleAction={<span className="ms-1.5 font-mono text-xs text-muted-foreground">~/.ssh/config</span>}
+      titleAction={<span className="ms-1.5 font-mono text-xs text-muted-foreground">{desktopPlatform() === 'windows' ? '%USERPROFILE%\\.ssh\\config' : '~/.ssh/config'}</span>}
       headerAction={
         <IconButton label={t('Refresh discovered servers')} disabled={refreshing} onClick={onRefresh}>
           {refreshing ? <Spinner /> : <RefreshCwIcon aria-hidden />}

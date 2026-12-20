@@ -7,9 +7,9 @@ use anclav_app::{
     ProfileEntryChoice, default_entry_config, effective_entry_route, profile_entry_config,
     save_default_entry, set_profile_entry as apply_profile_entry,
 };
-use anclav_domain::{EntryConfig, EntryError, EntryOverride, EntryRoute, Profile, ProxyKind, WireGuard};
+use anclav_domain::{EntryConfig, EntryError, EntryOverride, EntryRoute, Profile, ProxyKind};
 use serde::{Deserialize, Serialize};
-use tauri::AppHandle;
+use crate::AppHandle;
 
 use crate::core::Core;
 use crate::dialogs;
@@ -230,8 +230,7 @@ pub async fn choose_default_entry_wireguard(app: AppHandle) -> CommandResult<Opt
         return Ok(None);
     };
     off_main::run(app, move |_, shared| {
-        let text = std::fs::read_to_string(&path)?;
-        let wg = WireGuard::from_conf(&text)?;
+        let wg = crate::servers_wg::read_wireguard_conf_file(&path)?;
         shared.core.prepare_secrets();
         let route = save_default_entry(&EntryConfig::WireGuard(Box::new(wg)), &*shared.core.vault)?;
         shared
@@ -280,7 +279,13 @@ pub async fn set_profile_entry(
             }
             other => return Err(CommandError::internal(format!("unknown entry mode {other}"))),
         };
-        let saved = apply_profile_entry(&shared.core.profiles, &*shared.core.vault, &pid, choice)?;
+        let saved = apply_profile_entry(
+            &shared.core.profiles,
+            &*shared.core.vault,
+            &shared.core.proxies,
+            &pid,
+            choice,
+        )?;
         crate::profiles::changed(app, shared, &saved.id);
         let default_entry = shared.core.settings()?.default_entry;
         Ok(override_view(&saved, &default_entry))
@@ -297,13 +302,13 @@ pub async fn choose_profile_entry_wireguard(
         return Ok(None);
     };
     off_main::run(app, move |app, shared| {
-        let text = std::fs::read_to_string(&path)?;
-        let wg = WireGuard::from_conf(&text)?;
+        let wg = crate::servers_wg::read_wireguard_conf_file(&path)?;
         shared.core.prepare_secrets();
         let pid = views::profile_id(&id)?;
         let saved = apply_profile_entry(
             &shared.core.profiles,
             &*shared.core.vault,
+            &shared.core.proxies,
             &pid,
             ProfileEntryChoice::Custom(EntryConfig::WireGuard(Box::new(wg))),
         )?;

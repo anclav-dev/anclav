@@ -73,4 +73,5 @@ export const ruTools: Record<string, string> = {
   'Allow permanently for this profile (re-asks if build files change)':
     'Разрешить постоянно для этого профиля (спросит снова при изменении файлов сборки)',
   'Tool request: {tool}': 'Запрос инструмента: {tool}',
+  'Tool run pages': 'Страницы запусков',
 }

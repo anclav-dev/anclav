@@ -18,7 +18,8 @@ use objc2_app_kit::{
     NSWindowStyleMask,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize};
-use tauri::{LogicalSize, Manager, Webview, WebviewWindow};
+use tauri::{LogicalSize, Manager};
+use crate::{Webview, WebviewWindow};
 use tauri_nspanel::{ManagerExt, WebviewWindowExt};
 
 mod class {
@@ -151,6 +152,6 @@ pub fn free(window: WebviewWindow) {
 
 /// Drops the panel's handle once its window is gone by another way (the app
 /// quitting), so the window is not kept alive.
-pub fn forget(app: &tauri::AppHandle, label: &str) {
+pub fn forget(app: &crate::AppHandle, label: &str) {
     drop(app.remove_webview_panel(label));
 }

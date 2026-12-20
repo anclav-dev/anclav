@@ -205,7 +205,14 @@ export async function terminalFor(profileId: string, slot = 1): Promise<Terminal
   if (again) return again
   if (slot === 1 && settings.openIn === 'window') {
     const s = create(profileId, slot, 'away')
-    keepGreeting(profileId, WINDOW_COLUMNS).then(() => api.terminalWindowShow(profileId)).catch((e: unknown) => { s.state = 'failed'; s.error = errorMessage(e); notify(s) })
+    keepGreeting(profileId, WINDOW_COLUMNS)
+      .then(() => (current(s) ? api.terminalWindowShow(profileId) : undefined))
+      .catch((e: unknown) => {
+        if (!current(s)) return
+        s.state = 'failed'
+        s.error = errorMessage(e)
+        notify(s)
+      })
     return s
   }
   const s = create(profileId, slot, 'opening')
@@ -273,7 +280,7 @@ export function closeTerminal(profileId: string, slot = 1) {
   const away = s.state === 'away'
   dispose(s)
   void s.handle?.close().catch(() => { /* it ends with the machine anyway */ })
-  if (away) bringBack(profileId)
+  if (away && slot === 1) api.terminalWindowClose(profileId, true).catch(showError)
 }
 setTerminalEnder(closeTerminal)
 

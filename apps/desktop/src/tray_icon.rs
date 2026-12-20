@@ -7,7 +7,8 @@
 use std::sync::atomic::Ordering;
 
 use tauri::image::Image;
-use tauri::{AppHandle, Manager};
+use tauri::Manager;
+use crate::AppHandle;
 
 /// The menu bar's icons are 18 points high; drawn at 2x for Retina screens.
 pub const SIZE: u32 = 36;

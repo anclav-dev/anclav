@@ -210,6 +210,14 @@ impl Screens {
         self.drawn.notify_all();
     }
 
+    /// Removes `profile`'s screen entry (if any) and wakes waiters, returning
+    /// its terminal key so the caller can close the underlying PTY session.
+    pub fn take(&self, profile: &str) -> Option<u64> {
+        let key = locked(&self.all).remove(profile).map(|s| s.key);
+        self.drawn.notify_all();
+        key
+    }
+
     /// `window` went away: the shells it showed run on, shown nowhere.
     pub fn leave(&self, window: &str) {
         for screen in locked(&self.all).values_mut() {

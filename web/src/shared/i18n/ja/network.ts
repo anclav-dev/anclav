@@ -348,4 +348,5 @@ export const jaNetwork: Record<string, string> = {
 
   // Proxy library pagination.
   'Proxy pages': 'プロキシのページ',
+  'Blocked host pages': 'ブロック済みホストのページ',
 }

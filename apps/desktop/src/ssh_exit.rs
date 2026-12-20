@@ -9,7 +9,7 @@ use anclav_domain::{
 };
 use anclav_net::SshTunnelError;
 use serde::Serialize;
-use tauri::AppHandle;
+use crate::AppHandle;
 
 use crate::core::Core;
 use crate::dialogs;
@@ -134,6 +134,18 @@ fn non_empty(s: Option<&String>) -> Option<&str> {
     s.map(String::as_str).map(str::trim).filter(|v| !v.is_empty())
 }
 
+/// Snapshots a profile's full SSH exit (including its private key) before an
+/// exit change or deletion so a saved-server tunnel key can be retired after.
+pub(crate) fn snapshot_ssh_exit(core: &Core, profile: &anclav_domain::Profile) -> Exit {
+    if matches!(profile.exit, anclav_domain::PublicExit::Ssh(_)) {
+        core.profile_service()
+            .exit_with(profile, &core.proxies)
+            .unwrap_or(Exit::None)
+    } else {
+        Exit::None
+    }
+}
+
 /// Resolves an [`ExitInput`] with `kind == "ssh"` into a validated [`Exit::Ssh`].
 /// An exit through a saved server gets a key made for it and allowed there for
 /// tunnels only ([`anclav_app::ServersService::exit_key`]): never the server's
@@ -237,15 +249,17 @@ fn resolve_ssh_exit_with(
     // is then used to reach it, never this computer's address.
     let ssh = SshExit::new(host, port, &user, &host_key, names, private_key, passphrase)?;
     let kept = match (&server, core) {
-        (Some(srv), _) => Some(srv.id.clone()),
-        (None, Some(core)) => {
+        (Some(srv), _) if srv.host.as_str().eq_ignore_ascii_case(host) && srv.port.get() == port => {
+            Some(srv.id.clone())
+        }
+        (_, Some(core)) => {
             let svc = core.servers();
             let pinned =
                 |id: &anclav_domain::ServerId| svc.host_key(id).ok().flatten().map(|k| k.fingerprint);
             let all = svc.list()?;
             anclav_app::kept_for(&all, host, port, Some(&ssh.fingerprint()), pinned).map(|s| s.id.clone())
         }
-        (None, None) => None,
+        (_, None) => None,
     };
     let ssh = ssh.at_server(kept);
     Ok(Exit::Ssh(Box::new(ssh)))

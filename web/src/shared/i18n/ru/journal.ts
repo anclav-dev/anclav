@@ -59,4 +59,5 @@ export const ruJournal: Record<string, string> = {
   'Cut: the journal keeps the first megabyte of a body.': 'Обрезано: журнал хранит первый мегабайт тела.',
   'This request is no longer in the journal.': 'Этого запроса уже нет в журнале.',
   '{n} characters more': 'ещё {n} символов',
+  'Journal pages': 'Страницы журнала',
 }

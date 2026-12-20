@@ -1,7 +1,7 @@
 /* Adding one of the person's own model endpoints (ADR 0016): where it is and
    what API it speaks, its name, URL, key and models. The model list is fetched
    by the profile's machine, through its own network, with the key typed here. */
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { api, type EndpointDraft, type EndpointKind, type HarnessesView } from '~/shared/api'
 import { t } from '~/shared/i18n'
@@ -23,10 +23,8 @@ import {
 } from './endpoint-words'
 import { ModelPicker } from './ModelPicker'
 
-export function AddModelDialog({ profileId, blocked, open, onClose, onAdded }: {
+function useAddModelForm({ profileId, open, onClose, onAdded }: {
   profileId: string
-  /** The person's own refused hosts: a URL on one of them is told at once. */
-  blocked: readonly string[]
   open: boolean
   onClose: () => void
   onAdded: (view: HarnessesView) => void
@@ -38,8 +36,40 @@ export function AddModelDialog({ profileId, blocked, open, onClose, onAdded }: {
   const [headersRaw, setHeadersRaw] = useState('')
   const [models, setModels] = useState<string[]>([])
   const [pickerKey, setPickerKey] = useState(0)
+  const [formKey, setFormKey] = useState(0)
   const [adding, setAdding] = useState(false)
   const [failure, setFailure] = useState<unknown>(null)
+  const mountedRef = useRef(true)
+  const sessionSeqRef = useRef(0)
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      sessionSeqRef.current += 1
+    }
+  }, [])
+
+  useEffect(() => { sessionSeqRef.current += 1 }, [open, profileId])
+
+  const reset = () => {
+    setKind('openai-compatible')
+    setName('')
+    setUrl('')
+    setKey('')
+    setHeadersRaw('')
+    setModels([])
+    setFailure(null)
+    setAdding(false)
+    setPickerKey(k => k + 1)
+    setFormKey(k => k + 1)
+  }
+
+  const [wasOpen, setWasOpen] = useState(open)
+  if (open !== wasOpen) {
+    setWasOpen(open)
+    if (!open) reset()
+  }
 
   const draft = (): EndpointDraft => {
     const headers = parseHeadersInput(headersRaw)
@@ -67,37 +97,56 @@ export function AddModelDialog({ profileId, blocked, open, onClose, onAdded }: {
   }
   const add = () => {
     if (adding) return
+    const seq = sessionSeqRef.current
+    const isCurrent = () => mountedRef.current && sessionSeqRef.current === seq
     setAdding(true)
     setFailure(null)
     api.addEndpoint(profileId, draft()).then(view => {
+      if (!isCurrent()) return
       onAdded(view)
-      setName('')
-      setUrl('')
-      setKey('')
-      setHeadersRaw('')
-      setModels([])
-      setPickerKey(k => k + 1)
+      reset()
       onClose()
-    }, setFailure).finally(() => setAdding(false))
+    }, err => {
+      if (isCurrent()) setFailure(err)
+    }).finally(() => {
+      if (isCurrent()) setAdding(false)
+    })
   }
+
+  return {
+    kind, name, setName, url, setUrl, key, setKey, headersRaw, setHeadersRaw,
+    models, setModels, pickerKey, formKey, adding, failure,
+    draft, activePreset, choose, applyPreset, add,
+  }
+}
+
+export function AddModelDialog({ profileId, blocked, open, onClose, onAdded }: {
+  profileId: string
+  /** The person's own refused hosts: a URL on one of them is told at once. */
+  blocked: readonly string[]
+  open: boolean
+  onClose: () => void
+  onAdded: (view: HarnessesView) => void
+}) {
+  const f = useAddModelForm({ profileId, open, onClose, onAdded })
   const options = KINDS.map(k => ({ value: k, label: kindTitle(k) }))
-  const refused = blockedHost(url, blocked)
+  const refused = blockedHost(f.url, blocked)
 
   return (
-    <Dialog open={open} onOpenChange={o => { if (!o) onClose() }}>
+    <Dialog open={open} onOpenChange={o => { if (!o && !f.adding) onClose() }}>
       <DialogPopup className="max-w-dialog-md dialog-h-lg">
         <DialogHeader>
           <DialogTitle>{t('Add model')}</DialogTitle>
         </DialogHeader>
         <DialogPanel>
-          <PresetBar active={activePreset} onPick={applyPreset} />
+          <PresetBar active={f.activePreset} onPick={f.applyPreset} />
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <SettingsField label={t('Where')}>
-              <OptionSelect value={kind} options={options} onChange={choose} label={t('Where the model is')} />
+              <OptionSelect value={f.kind} options={options} onChange={f.choose} label={t('Where the model is')} />
             </SettingsField>
             <SettingsField label={t('Name')}>
-              <Input font="mono" autoFocus spellCheck={false} placeholder="deepseek" value={name}
-                onChange={e => setName(e.currentTarget.value)} />
+              <Input font="mono" autoFocus spellCheck={false} placeholder="deepseek" value={f.name}
+                onChange={e => f.setName(e.currentTarget.value)} />
             </SettingsField>
           </div>
           <SettingsField label={t('URL')}
@@ -105,33 +154,33 @@ export function AddModelDialog({ profileId, blocked, open, onClose, onAdded }: {
               <span className="text-warning-foreground">
                 {t('{host} is blocked for this profile: nothing will reach it.', { host: refused })}
               </span>
-            ) : isLocal(kind) ? t('Only this address and port open for the profile.') : undefined}>
-            <Input font="mono" spellCheck={false} placeholder={urlPlaceholder(kind)} value={url}
-              onChange={e => setUrl(e.currentTarget.value)} />
+            ) : isLocal(f.kind) ? t('Only this address and port open for the profile.') : undefined}>
+            <Input font="mono" spellCheck={false} placeholder={urlPlaceholder(f.kind)} value={f.url}
+              onChange={e => f.setUrl(e.currentTarget.value)} />
           </SettingsField>
           <SettingsField label={t('API key')}>
-            <PasswordInput font="mono" autoComplete="off" spellCheck={false} value={key}
-              placeholder={isLocal(kind) ? t('Not needed') : undefined}
+            <PasswordInput key={f.formKey} font="mono" autoComplete="off" spellCheck={false} value={f.key}
+              placeholder={isLocal(f.kind) ? t('Not needed') : undefined}
               showLabel={t('Show the API key')} hideLabel={t('Hide the API key')}
-              onChange={e => setKey(e.currentTarget.value)} />
+              onChange={e => f.setKey(e.currentTarget.value)} />
           </SettingsField>
           <SettingsField label={t('Custom headers')} hint={t('Optional, one Header-Name: value per line.')}>
-            <Textarea size="sm" spellCheck={false} rows={2} value={headersRaw}
+            <Textarea size="sm" spellCheck={false} rows={2} value={f.headersRaw}
               placeholder="X-Gateway-Tenant: team-alpha" className="font-mono"
-              onChange={e => setHeadersRaw(e.currentTarget.value)} />
+              onChange={e => f.setHeadersRaw(e.currentTarget.value)} />
           </SettingsField>
           <div className="flex flex-col gap-1.5">
             <span className="text-xs font-medium text-foreground">{t('Models')}</span>
-            <ModelPicker key={pickerKey} models={models} onChange={setModels}
-              disabled={!name.trim() || !url.trim()}
-              fetch={() => api.fetchModels(profileId, draft())} />
+            <ModelPicker key={f.pickerKey} models={f.models} onChange={f.setModels}
+              disabled={f.adding || !f.name.trim() || !f.url.trim()}
+              fetch={() => api.fetchModels(profileId, f.draft())} />
           </div>
-          {failure ? <FailureNote error={failure} /> : null}
+          {f.failure ? <FailureNote error={f.failure} /> : null}
         </DialogPanel>
         <DialogFooter>
-          <DialogClose render={<Button variant="ghost" />}>{t('Cancel')}</DialogClose>
-          <Button disabled={adding || !name.trim() || !url.trim()} onClick={add}>
-            {adding ? <Spinner /> : null}
+          <DialogClose disabled={f.adding} render={<Button variant="ghost" />}>{t('Cancel')}</DialogClose>
+          <Button disabled={f.adding || !f.name.trim() || !f.url.trim()} onClick={f.add}>
+            {f.adding ? <Spinner /> : null}
             {t('Add')}
           </Button>
         </DialogFooter>

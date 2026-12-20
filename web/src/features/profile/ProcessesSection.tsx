@@ -14,6 +14,7 @@ import { t } from '~/shared/i18n'
 import { showError } from '~/shared/ui/error-toast'
 import { Panel } from '~/shared/ui/panel'
 import { StartButton } from '~/shared/ui/start-button'
+import { isWindowsDesktop } from '~/shared/win-bridge'
 
 import { ProcessCharts } from './ProcessCharts'
 import { EndingDialogs } from './ProcessEnding'
@@ -52,7 +53,7 @@ export function ProcessesView({ profileId, hardware, running, place }: {
       <ProcessMonitor tab={tab} onTab={pick} layouts={layouts} change={change}
         sample={processes.sample} error={processes.error} direct={hardware === null}
         charts={{ shown: charts, onToggle: toggleCharts }}
-        onOpenWindow={place === 'panel' ? () => { api.processWindowShow(profileId).catch(showError) } : undefined}
+        onOpenWindow={place === 'panel' && !isWindowsDesktop() ? () => { api.processWindowShow(profileId).catch(showError) } : undefined}
         onEnd={endings.ask} onKill={row => endings.kill(row)} />
       <EndingDialogs endings={endings} />
     </div>

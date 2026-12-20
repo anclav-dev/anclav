@@ -44,7 +44,7 @@ describe('shortcut hints state machine', () => {
 
   it('sets data-shortcut-hints="on" after holding Meta for >= 260ms', t => {
     t.mock.timers.enable({ apis: ['setTimeout'] })
-    dispose = installShortcutHints()
+    dispose = installShortcutHints({ isMac: true })
 
     keyDown({ key: 'Meta', metaKey: true })
     t.mock.timers.tick(SHORTCUT_HINT_DELAY_MS - 1)
@@ -56,7 +56,7 @@ describe('shortcut hints state machine', () => {
 
   it('never flashes on a quick Meta + k chord released before 260ms', t => {
     t.mock.timers.enable({ apis: ['setTimeout'] })
-    dispose = installShortcutHints()
+    dispose = installShortcutHints({ isMac: true })
 
     keyDown({ key: 'Meta', metaKey: true })
     t.mock.timers.tick(60)
@@ -71,7 +71,7 @@ describe('shortcut hints state machine', () => {
 
   it('never flashes when Meta alone is tapped and released before 260ms', t => {
     t.mock.timers.enable({ apis: ['setTimeout'] })
-    dispose = installShortcutHints()
+    dispose = installShortcutHints({ isMac: true })
 
     keyDown({ key: 'Meta', metaKey: true })
     t.mock.timers.tick(SHORTCUT_HINT_DELAY_MS - 20)
@@ -82,7 +82,7 @@ describe('shortcut hints state machine', () => {
 
   it('hides immediately on Meta keyup, window blur, or visibilitychange', t => {
     t.mock.timers.enable({ apis: ['setTimeout'] })
-    dispose = installShortcutHints()
+    dispose = installShortcutHints({ isMac: true })
 
     // 1. Hide on Meta keyup, and dismiss immediately when a chord key is pressed while shown.
     keyDown({ key: 'Meta', metaKey: true })
@@ -116,7 +116,7 @@ describe('shortcut hints state machine', () => {
 
   it('does not trigger when Meta is combined with Ctrl, Alt, or Shift', t => {
     t.mock.timers.enable({ apis: ['setTimeout'] })
-    dispose = installShortcutHints()
+    dispose = installShortcutHints({ isMac: true })
 
     keyDown({ key: 'Meta', metaKey: true, ctrlKey: true })
     t.mock.timers.tick(SHORTCUT_HINT_DELAY_MS * 2)
@@ -143,7 +143,7 @@ describe('shortcut hints state machine', () => {
 
   it('keeps hints visible when Shift is pressed after reveal and dismisses on chord key', t => {
     t.mock.timers.enable({ apis: ['setTimeout'] })
-    dispose = installShortcutHints()
+    dispose = installShortcutHints({ isMac: true })
 
     keyDown({ key: 'Meta', metaKey: true })
     t.mock.timers.tick(SHORTCUT_HINT_DELAY_MS)
@@ -162,7 +162,7 @@ describe('shortcut hints state machine', () => {
 
   it('self-heals a missed Meta keyup on a subsequent key or pointer event without metaKey', t => {
     t.mock.timers.enable({ apis: ['setTimeout'] })
-    dispose = installShortcutHints()
+    dispose = installShortcutHints({ isMac: true })
 
     // 1. Keydown with metaKey: false hides stuck hints.
     keyDown({ key: 'Meta', metaKey: true })
@@ -188,19 +188,58 @@ describe('shortcut hints state machine', () => {
     assert.equal(document.documentElement.dataset.shortcutHints, undefined)
   })
 
-  it('ignores repeated Meta keydown events and cleans up on hook unmount', t => {
+  it('uses Control (not Meta) on Windows and Linux so hints never conflict with the Start Menu', t => {
     t.mock.timers.enable({ apis: ['setTimeout'] })
+    dispose = installShortcutHints({ isMac: false })
+
+    // Holding Meta on Windows/Linux must never show shortcut hints.
+    keyDown({ key: 'Meta', metaKey: true })
+    t.mock.timers.tick(SHORTCUT_HINT_DELAY_MS * 2)
+    assert.equal(document.documentElement.dataset.shortcutHints, undefined)
+    keyUp({ key: 'Meta', metaKey: false })
+
+    // Holding Control alone past threshold lights up hints; keyup hides them.
+    keyDown({ key: 'Control', ctrlKey: true })
+    t.mock.timers.tick(SHORTCUT_HINT_DELAY_MS - 1)
+    assert.equal(document.documentElement.dataset.shortcutHints, undefined)
+    t.mock.timers.tick(1)
+    assert.equal(document.documentElement.dataset.shortcutHints, 'on')
+    keyUp({ key: 'Control', ctrlKey: false })
+    assert.equal(document.documentElement.dataset.shortcutHints, undefined)
+
+    // Fast Ctrl+K chord cancels pending reveal.
+    keyDown({ key: 'Control', ctrlKey: true })
+    t.mock.timers.tick(60)
+    keyDown({ key: 'k', code: 'KeyK', ctrlKey: true })
+    t.mock.timers.tick(SHORTCUT_HINT_DELAY_MS * 2)
+    assert.equal(document.documentElement.dataset.shortcutHints, undefined)
+    keyUp({ key: 'Control', ctrlKey: false })
+
+    // Self-heals missed Control keyup via pointerdown without ctrlKey.
+    keyDown({ key: 'Control', ctrlKey: true })
+    t.mock.timers.tick(SHORTCUT_HINT_DELAY_MS)
+    assert.equal(document.documentElement.dataset.shortcutHints, 'on')
+    window.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, ctrlKey: true }))
+    assert.equal(document.documentElement.dataset.shortcutHints, 'on')
+    window.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, ctrlKey: false }))
+    assert.equal(document.documentElement.dataset.shortcutHints, undefined)
+  })
+
+  it('ignores repeated hold-key keydown events and cleans up on hook unmount', t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    const mac = isMacPlatform()
+    const hold = mac ? { key: 'Meta', metaKey: true } : { key: 'Control', ctrlKey: true }
     function Root() {
       useShortcutHints()
       return null
     }
     const view = renderUi(h(Root))
 
-    keyDown({ key: 'Meta', metaKey: true, repeat: true })
+    keyDown({ ...hold, repeat: true })
     t.mock.timers.tick(SHORTCUT_HINT_DELAY_MS * 2)
     assert.equal(document.documentElement.dataset.shortcutHints, undefined)
 
-    keyDown({ key: 'Meta', metaKey: true })
+    keyDown(hold)
     t.mock.timers.tick(SHORTCUT_HINT_DELAY_MS)
     assert.equal(document.documentElement.dataset.shortcutHints, 'on')
 

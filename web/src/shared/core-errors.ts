@@ -1,10 +1,7 @@
-/* The core's failures in the person's words. A command fails with a code, its
-   values and the field it is about (`apps/desktop/src/error.rs`); the words are
-   the page's, in the interface language. The core's own sentences are never
-   shown: a failure nobody can act on carries its detail for «Copy details»
-   and the app's log only. */
+/* Core failures in plain user language (`apps/desktop/src/error.rs`). */
 import type { CoreErrorCode, CoreErrorData, CoreErrorField, CoreErrorKind } from './api-types'
 import { t } from './i18n'
+import { desktopPlatform } from './lib/platform'
 import { accountsErrorWords } from './account-error-words'
 import { browserAddonWords, browserValueWords, cookieFileWords } from './browser-words'
 import { bundleErrorWords } from './bundle-words'
@@ -29,7 +26,7 @@ export class CoreError extends Error {
   readonly field: CoreErrorField | null
   constructor(data: CoreErrorData) {
     const params = data.params ?? {}
-    super(describe(data.code, params))
+    super(describe(data.code, params) || t('Something went wrong.'))
     this.kind = data.kind
     this.code = data.code
     this.params = params
@@ -98,7 +95,7 @@ export function describe(code: CoreErrorCode, p: Record<string, string>): string
     case 'projectHome': case 'projectOwnData': case 'projectKeys': case 'projectFolderUsed': return projectPlaceWords(code, p)
     case 'chooseFolderAgain': return t('Choose the folder again.')
     case 'notInProject': return t('«{path}» is not a file of the project.', p)
-    case 'finderFailed': return t('Finder could not show it.')
+    case 'finderFailed': return desktopPlatform() === 'windows' ? t('File Explorer could not show it.') : desktopPlatform() === 'linux' ? t('The file manager could not show it.') : t('Finder could not show it.')
     case 'blockedHost': return t('Type a host name of two parts or more, such as telemetry.example.com.')
     case 'blockedWildcard': return t('No «*.» needed: {host} blocks every name under it already.', p)
     case 'tooBroad': return t('{host} is too broad to block: it is a public suffix or holds a coding tool’s own service. Name the telemetry host itself.', p)
@@ -188,7 +185,9 @@ function collectionErrorWords(code: CoreErrorCode, p: Record<string, string>): s
 /** Why no published guest image could be had (`image_download.rs` `why`). */
 function imageReleaseWords(why: string, p: Record<string, string>): string {
   switch (why) {
-    case 'notPublished': return t('No VM runtime is published yet: build it yourself and import it.')
+    case 'notPublished': return desktopPlatform() === 'windows'
+      ? t('No VM runtime is published yet. Import an existing runtime folder.')
+      : t('No VM runtime is published yet: build it yourself and import it.')
     case 'otherVersion': return t('The published VM runtime is for another version of anclav: update the app.')
     case 'untrusted': return t('The downloaded VM runtime failed its check and was not used. Try again later.')
     case 'noSpace': return t('Not enough free disk space for the VM runtime: {need} needed, {free} free.', { need: sizeText(Number(p.need)), free: sizeText(Number(p.free)) })
@@ -252,7 +251,7 @@ function browserUpdateWords(why: string): string {
     case 'rateLimited': return t('GitHub Releases rate limit reached. Try again in a few minutes.')
     case 'blockedByNetwork': return t('A proxy or filter on this network blocked the request to GitHub Releases.')
     case 'untrustedCertificate': return t('A proxy or security software on this network intercepts secure connections, so GitHub Releases could not be verified.')
-    case 'automaticProxy': return t('This computer finds its proxy through an automatic configuration, which anclav does not use. In Terminal, run: launchctl setenv ANCLAV_HOST_PROXY http://<proxy>:<port> with the address of your proxy, then quit and reopen anclav.')
+    case 'automaticProxy': return desktopPlatform() === 'windows' ? t('This computer finds its proxy through an automatic configuration, which anclav does not use. In PowerShell or Command Prompt, run: setx ANCLAV_HOST_PROXY http://<proxy>:<port> with the address of your proxy, then quit and reopen anclav.') : desktopPlatform() === 'linux' ? t('This computer finds its proxy through an automatic configuration, which anclav does not use. Run export ANCLAV_HOST_PROXY=http://<proxy>:<port> with the address of your proxy before starting anclav.') : t('This computer finds its proxy through an automatic configuration, which anclav does not use. In Terminal, run: launchctl setenv ANCLAV_HOST_PROXY http://<proxy>:<port> with the address of your proxy, then quit and reopen anclav.')
     case 'notFound': return t('Browser releases could not be found on GitHub.')
     case 'timedOut': return t('Checking GitHub Releases timed out. Try again later.')
     case 'unreachable': return t('Could not reach GitHub Releases from this computer. Check your internet connection.')

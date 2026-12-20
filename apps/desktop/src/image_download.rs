@@ -11,7 +11,8 @@ use std::time::{Duration, Instant};
 use anclav_app::{AppError, ImageCatalog, ImageStep, ImageUpdate, MachineRuntime, ReleaseRefusal};
 use anclav_release::{BuiltIn, ReleaseSource};
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{Emitter, Manager};
+use crate::AppHandle;
 
 use crate::Shared;
 use crate::core::Core;

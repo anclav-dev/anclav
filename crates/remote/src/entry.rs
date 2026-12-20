@@ -160,10 +160,11 @@ impl<S: ServerStore, V: ServerVault> Launch<S, V> {
         let lapsed = || -> Result<Child> { Err("the SSH entry tunnel was started again".into()) };
         let server = self.server()?;
         let secrets = self.vault.get(&self.server_id)?;
-        let paths = self.remote.prepare_link_login(&server, &secrets, &self.link)?;
+        let mut paths = self.remote.prepare_link_login(&server, &secrets, &self.link)?;
         if !ticket.live() {
             return lapsed();
         }
+        let _staged_key = crate::own_key_stage::stage_paths_own_key(&mut paths, &self.dir);
         // A socket the last `ssh` left would make the new one fail to listen.
         let _ = fs::remove_file(&self.socket);
         let own_agent = std::env::var_os("SSH_AUTH_SOCK");
@@ -280,16 +281,20 @@ fn wait_answering(socket: &Path, dir: &Path) -> Result<()> {
         if socket.exists() && UnixStream::connect(socket).is_ok() {
             return Ok(());
         }
-        if !dir.join(LinkRole::Entry.pid_file()).exists() {
+        if anclav_vmm_protocol::server_link::link_pid(dir, LinkRole::Entry).is_none() {
             break;
         }
         std::thread::sleep(POLL);
     }
-    let said = fs::read_to_string(dir.join(ENTRY_SSH_LOG))
-        .ok()
-        .or_else(|| fs::read_to_string(dir.join(LinkRole::Entry.log_file())).ok())
+    let read_nonempty = |name: &str| {
+        fs::read_to_string(dir.join(name))
+            .ok()
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty())
+    };
+    let said = read_nonempty(ENTRY_SSH_LOG)
+        .or_else(|| read_nonempty(LinkRole::Entry.log_file()))
         .unwrap_or_default();
-    let said = said.trim();
     Err(if said.is_empty() {
         "SSH entry tunnel timed out waiting for SOCKS5 socket".to_owned()
     } else {

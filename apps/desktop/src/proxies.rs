@@ -9,7 +9,8 @@ use anclav_domain::{
 };
 use anclav_reach::ThroughExit;
 use rand::rng;
-use tauri::{AppHandle, Emitter};
+use tauri::Emitter;
+use crate::AppHandle;
 
 use crate::error::{CommandError, CommandResult};
 use crate::off_main;
@@ -107,11 +108,11 @@ pub async fn bind_saved_proxy(
         shared.core.prepare_secrets();
         let profile_id = views::profile_id(&profile_id)?;
         let proxy_id = parse_proxy_id(&proxy_id)?;
-        let profile =
-            shared
-                .core
-                .profile_service()
-                .set_saved_exit(&profile_id, &proxy_id, &shared.core.proxies)?;
+        let svc = shared.core.profile_service();
+        let prev = svc.get(&profile_id)?;
+        let saved = crate::ssh_exit::snapshot_ssh_exit(&shared.core, &prev);
+        let profile = svc.set_saved_exit(&profile_id, &proxy_id, &shared.core.proxies)?;
+        let _ = shared.core.servers().retire_exit_key(&saved, &Exit::None);
         changed(app, shared, &profile.id);
         crate::events::exit_changed(app, &shared.core, &profile);
         crate::reach::refresh(app, &profile.id);

@@ -122,9 +122,10 @@ impl<P: ProfileStore, R: MachineRuntime, C: LocalCrypt, S: SnapshotStore> Snapsh
             .step("restore snapshot")?;
         let mut state = self.profiles.state(id).step("read machine state")?;
         state.applied_revision = None;
+        state.harness_permissions = None;
         self.profiles
             .set_state(id, &state)
-            .step("reset applied device revision")?;
+            .step("reset applied machine state")?;
         Ok(meta)
     }
 

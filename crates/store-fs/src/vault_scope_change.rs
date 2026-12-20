@@ -1,12 +1,17 @@
 //! A data directory's scope changing under a running vault: `anclav doctor
 //! --new-scope` here, or in another process while this one runs.
 
+use std::fs::File;
+use std::io;
 use std::sync::{Arc, PoisonError};
+#[cfg(test)]
+use std::time::Duration;
 
 use anclav_app::{AdapterError, ProxyVault, SecretVault, ServerVault};
 use anclav_domain::{ProfileSecrets, ProxyId, ProxySecrets, ServerId, ServerSecrets, VaultId};
 
-use super::Vault;
+use super::{PortResult, SecretsBusy, Vault, no_scope_error};
+use crate::json;
 use crate::layout::Layout;
 use crate::opened_store::Store;
 use crate::scope::{Scope, random_scope, read_id, scope_of, set_scope};
@@ -57,7 +62,7 @@ impl Vault {
         if let Store::Keychain(local) = &*old {
             local.clear_cache();
         }
-        *self.scope.write().unwrap_or_else(PoisonError::into_inner) = Scope::own(&id);
+        *self.scope.write().unwrap_or_else(PoisonError::into_inner) = Some(Scope::own(&id));
         let mut in_use = self.in_use.write().unwrap_or_else(PoisonError::into_inner);
         in_use.store = Some(Arc::new(fresh));
         *self.staged_key.write().unwrap_or_else(PoisonError::into_inner) = None;
@@ -74,13 +79,19 @@ impl Vault {
         let Ok(Some(id)) = read_id(&self.opener.home) else {
             return;
         };
-        if id == self.scope.read().unwrap_or_else(PoisonError::into_inner).id {
+        if self
+            .scope
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .is_some_and(|s| s.id == id)
+        {
             return;
         }
         let Ok(now) = scope_of(&self.opener.home) else {
             return;
         };
-        *self.scope.write().unwrap_or_else(PoisonError::into_inner) = now;
+        *self.scope.write().unwrap_or_else(PoisonError::into_inner) = Some(now);
         let mut in_use = self.in_use.write().unwrap_or_else(PoisonError::into_inner);
         if let Some(prev) = in_use.store.take() {
             prev.clear_cache();
@@ -91,6 +102,55 @@ impl Vault {
 }
 
 impl Vault {
+    /// Keeps every secret write out, in every process, until dropped: a move
+    /// holds it.
+    /// Refused when a newer anclav changed the data (a move or a re-keying
+    /// would rewrite every secret in this version's types).
+    pub fn hold_writes(&self) -> io::Result<File> {
+        if self.scope_id().is_none() {
+            return Err(io::Error::other(no_scope_error()));
+        }
+        let held = json::hold(&self.lock, false)?;
+        crate::data_format::admit(&self.opener.home).map_err(io::Error::other)?;
+        Ok(held)
+    }
+
+    /// Wipes all in-process cached master keys, Bitwarden session tokens, and
+    /// staged-transfer keys without touching Keychain or disk (e.g. during Panic Lock All).
+    pub fn clear_memory_caches(&self) {
+        if let Some(store) = self
+            .in_use
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .store
+            .as_ref()
+        {
+            store.clear_cache();
+        }
+        self.opener.session.clear();
+        *self.staged_key.write().unwrap_or_else(PoisonError::into_inner) = None;
+    }
+
+    /// A write, while no move runs (in any process), to the store in use after
+    /// it; [`SecretsBusy`] when a move outlasts [`super::WRITE_WAIT`].
+    fn writing<T>(&self, write: impl Fn(&Store) -> PortResult<T>) -> PortResult<T> {
+        if self.scope_id().is_none() {
+            return Err(no_scope_error());
+        }
+        let Some(_held) = json::hold_within(&self.lock, true, self.write_wait)? else {
+            return Err(Box::new(SecretsBusy));
+        };
+        crate::data_format::admit(&self.opener.home)?;
+        self.on_store(write)
+    }
+
+    /// The same vault with writes waiting at most `wait` for a move: for tests.
+    #[cfg(test)]
+    pub(crate) fn waiting_at_most(mut self, wait: Duration) -> Self {
+        self.write_wait = wait;
+        self
+    }
+
     /// `use_store` on the store in use, once more after following the scope
     /// when the store found it changed by another process meanwhile (it waited
     /// for the vault's lock while a new scope was committed): it never acts on

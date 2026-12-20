@@ -260,9 +260,9 @@ describe('ProxyLibrarySection pagination', () => {
     })
 
     const view = renderUi(h(ProxyLibrarySection))
-    assert.ok(await screen.findByText('1–10 / 23'))
+    assert.ok(await screen.findByText('1–8 / 23'))
     assert.ok(screen.getByText('Proxy 01'))
-    assert.equal(screen.queryByText('Proxy 11'), null)
+    assert.equal(screen.queryByText('Proxy 09'), null)
     const body = view.container.querySelector('[data-slot="paginated-body"]') as HTMLElement
     assert.ok(body)
     // FoldRows sitting between the filter bar and pagination bar must not round mid-card corners.
@@ -271,25 +271,29 @@ describe('ProxyLibrarySection pagination', () => {
     assert.ok(!firstRow.className.includes('first:rounded-t-2xl'), 'no top corner rounding below filter bar')
     assert.ok(!lastRow.className.includes('last:rounded-b-2xl'), 'no bottom corner rounding above pagination bar')
 
-    // Jump to last page (3 rows: 21..23).
+    // Jump to last page (7 rows: 17..23).
     await userClick(screen.getByRole('button', { name: 'Page 3' }))
-    assert.ok(screen.getByText('21–23 / 23'))
+    assert.ok(screen.getByText('17–23 / 23'))
     assert.ok(screen.getByText('Proxy 23'))
     assert.equal(screen.queryByText('Proxy 01'), null)
 
-    // Filtering resets back to page 1.
+    // Filtering resets back to page 1 (9 matches still paginate at 8 per page; narrow filter hides pagination).
     fireEvent.change(screen.getByLabelText('Filter proxies'), { target: { value: 'Proxy 0' } })
+    assert.ok(screen.getByText('1–8 / 9'))
     assert.ok(screen.getByText('Proxy 01'))
+    assert.equal(screen.queryByText('Proxy 09'), null)
+    fireEvent.change(screen.getByLabelText('Filter proxies'), { target: { value: 'Proxy 2' } })
+    assert.ok(screen.getByText('Proxy 20'))
     assert.equal(screen.queryByRole('navigation', { name: 'Proxy pages' }), null)
 
     // Clearing filter returns to page 1; adding a 24th proxy jumps to page 3 where it lives.
     fireEvent.change(screen.getByLabelText('Filter proxies'), { target: { value: '' } })
-    assert.ok(screen.getByText('1–10 / 23'))
+    assert.ok(screen.getByText('1–8 / 23'))
     await userClick(screen.getByRole('button', { name: 'Add proxy' }))
     fireEvent.change(screen.getByLabelText('Paste a proxy line'), { target: { value: '198.51.100.99:8080' } })
     await userClick(screen.getByRole('button', { name: 'Add' }))
     assert.ok(await screen.findByText('Proxy 24'))
-    assert.ok(screen.getByText('21–24 / 24'))
+    assert.ok(screen.getByText('17–24 / 24'))
   })
 })
 

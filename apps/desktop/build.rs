@@ -250,6 +250,7 @@ const COMMANDS: &[&str] = &[
     "set_launch_at_login",
     "set_auto_update_components",
     "confirm_app_quit",
+    "cancel_app_quit",
     "set_claude_code_endpoint",
     "set_variable",
     "discover_host_provider_configs",
@@ -336,6 +337,9 @@ const COMMANDS: &[&str] = &[
     "reset_telemetry_id",
     "build_error_report",
     "send_error_report",
+    "daemon_call",
+    "win_engine_status",
+    "win_engine_setup",
 ];
 
 use std::fs;

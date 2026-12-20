@@ -7,7 +7,7 @@ use crate::tree::Entry;
 
 impl Engine {
     /// Fills the status after a cycle; `refused` changes wait for another one.
-    pub(super) fn report(&mut self, refused: usize, too_big: bool) {
+    pub(crate) fn report(&mut self, refused: usize, too_big: bool) {
         let s = &mut self.status;
         s.pending = refused;
         // Files waiting for review are listed apart (`review`), with their reason.

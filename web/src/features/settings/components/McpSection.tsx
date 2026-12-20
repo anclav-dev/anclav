@@ -8,6 +8,7 @@ import { CheckIcon, ChevronRightIcon, CopyIcon, FileCodeIcon, PlugIcon, WrenchIc
 
 import { api, type AppSettings, type McpClientView } from '~/shared/api'
 import { t } from '~/shared/i18n'
+import { desktopPlatform } from '~/shared/lib/platform'
 import { Badge } from '~/shared/ui/badge'
 import { Button } from '~/shared/ui/button'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '~/shared/ui/collapsible'
@@ -27,15 +28,36 @@ const MCP_TOOLS = ['profiles', 'network', 'modules', 'folders', 'servers', 'syst
 const COPIED_RESET_MS = 1800
 
 function clientHint(client: McpClient): string {
+  const platform = desktopPlatform()
+  const isWin = platform === 'windows'
   switch (client) {
     case 'claude-code':
-      return t('Run in your terminal on this computer to add anclav to Claude Code.')
+      return isWin
+        ? t('Run in your terminal on this computer to add anclav to Claude Code ({path}).', {
+            path: '%USERPROFILE%\\.claude.json',
+          })
+        : t('Run in your terminal on this computer to add anclav to Claude Code.')
     case 'opencode':
-      return t('Merge into ~/.config/opencode/opencode.json on this computer and restart OpenCode.')
+      return isWin
+        ? t('Merge into {path} on this computer and restart OpenCode.', {
+            path: '%USERPROFILE%\\.config\\opencode\\opencode.json',
+          })
+        : t('Merge into ~/.config/opencode/opencode.json on this computer and restart OpenCode.')
     case 'claude-desktop':
-      return t('Paste into ~/Library/Application Support/Claude/claude_desktop_config.json and restart Claude Desktop.')
+      return t('Paste into {path} and restart Claude Desktop.', {
+        path: isWin
+          ? '%APPDATA%\\Claude\\claude_desktop_config.json'
+          : platform === 'linux'
+            ? '~/.config/Claude/claude_desktop_config.json'
+            : '~/Library/Application Support/Claude/claude_desktop_config.json',
+      })
     case 'json':
-      return t('Paste into Cursor or another local MCP client on this computer.')
+      return isWin
+        ? t('Paste into Cursor ({cursor}), Windsurf ({windsurf}), or another local MCP client on this computer.', {
+            cursor: '%USERPROFILE%\\.cursor\\mcp.json',
+            windsurf: '%USERPROFILE%\\.codeium\\windsurf\\mcp_config.json',
+          })
+        : t('Paste into Cursor or another local MCP client on this computer.')
   }
 }
 

@@ -7,29 +7,24 @@
 //! under the data directory stand in for the Keychain when `ANCLAV_VAULT=file`,
 //! so tests never touch the person's Keychain. A release build ignores it.
 
-use std::fs::File;
 use std::io;
 use std::path::PathBuf;
 use std::sync::{Arc, PoisonError, RwLock};
 use std::time::{Duration, SystemTime};
 
 use anclav_app::AdapterError;
-use anclav_domain::ProfileSecrets;
 
 use crate::bitwarden::BwSession;
-use crate::json;
 use crate::layout::Layout;
 use crate::manager_program::ProgramDirs;
 use crate::opened_store::{Opener, Store};
-use crate::scope::{Scope, scope_of};
+use crate::scope::{Scope, read_readonly, scope_of};
 use crate::settings::FsSettings;
 use crate::staged_transfers_crypto::StagedTransferKey;
-#[cfg(target_os = "macos")]
-use crate::store_settings::MasterKeyBackend;
 use crate::store_settings::SecretStoreSettings;
-#[cfg(target_os = "macos")]
-use crate::vault::KeychainVault;
 
+#[path = "vault_ram_key.rs"]
+mod ram_key;
 #[path = "vault_scope_change.rs"]
 mod scope_change;
 #[path = "vault_staged_key.rs"]
@@ -53,6 +48,10 @@ pub struct SecretsBusy;
 /// The scope of a test build's items (its data directory is its own).
 const TEST_SCOPE: &str = "0000000000000000";
 
+pub(crate) fn no_scope_error() -> AdapterError {
+    "this data directory has no vault-scope yet".into()
+}
+
 /// The store in use and the choice it was opened for; none while the settings
 /// cannot be read (no secret is read or written then: the store is not known).
 #[derive(Debug)]
@@ -67,8 +66,9 @@ struct InUse {
 #[derive(Debug)]
 pub struct Vault {
     /// The data directory's part of its items' names, and where it was copied
-    /// from (its items are shared then).
-    scope: RwLock<Scope>,
+    /// from (its items are shared then); `None` on a read-only vault opened
+    /// before `vault-scope` exists.
+    scope: RwLock<Option<Scope>>,
     /// Whether `scope` is the data directory's own (`vault-scope`), followed when
     /// another process changes it; not for tests' fixed scopes.
     follows_scope: bool,
@@ -121,7 +121,7 @@ impl Vault {
                 id: TEST_SCOPE.into(),
                 copied_from: scope.copied_from,
             };
-            let vault = Self::with(layout, scope, false, Some(dir), ProgramDirs::from_env());
+            let vault = Self::with(layout, Some(scope), false, Some(dir), ProgramDirs::from_env());
             return Ok((vault, Some(warning)));
         }
         let warning = scope.copied_from.as_ref().map(|from| {
@@ -132,8 +132,34 @@ impl Vault {
                 from.display()
             )
         });
-        let vault = Self::with(layout, scope, true, None, ProgramDirs::from_env());
+        let vault = Self::from_env_vault(layout, scope, ProgramDirs::from_env());
         Ok((vault, warning))
+    }
+
+    /// Like [`Self::from_env`], without creating `home`, `vault-scope`, or
+    /// `vault-scope.origin` and without rewriting `vault-scope.origin`.
+    /// When `vault-scope` is absent, scoped lookups are skipped while legacy
+    /// unscoped items and `ANCLAV_VAULT=file` still work.
+    pub fn from_env_readonly(layout: &Layout) -> io::Result<Self> {
+        let scope = read_readonly(layout.home())?;
+        if let Some((dir, _warning)) = test_files(layout) {
+            let scope = Scope {
+                id: TEST_SCOPE.into(),
+                copied_from: scope.and_then(|s| s.copied_from),
+            };
+            return Ok(Self::with(
+                layout,
+                Some(scope),
+                false,
+                Some(dir),
+                ProgramDirs::from_env(),
+            ));
+        }
+        let vault = Self::with(layout, scope, false, None, ProgramDirs::from_env());
+        if crate::wsl_key_client::wsl_engine_detected() {
+            vault.install_wsl_socket_master_key(crate::wsl_key_client::vault_key_socket_path(layout.home()));
+        }
+        Ok(vault)
     }
 
     /// Where this data directory was copied (or restored) from: then its
@@ -142,8 +168,8 @@ impl Vault {
         self.scope
             .read()
             .unwrap_or_else(PoisonError::into_inner)
-            .copied_from
-            .clone()
+            .as_ref()
+            .and_then(|s| s.copied_from.clone())
     }
 
     /// Files under `layout` for the Keychain, managers' programs looked for in
@@ -151,7 +177,7 @@ impl Vault {
     pub fn for_tests(layout: &Layout, dirs: ProgramDirs) -> Self {
         Self::with(
             layout,
-            Scope::own(TEST_SCOPE),
+            Some(Scope::own(TEST_SCOPE)),
             false,
             Some(files_of(layout)),
             dirs,
@@ -160,14 +186,20 @@ impl Vault {
 
     #[cfg(test)]
     pub(crate) fn for_external_tests(layout: &Layout, scope: &str, dirs: ProgramDirs) -> Self {
-        Self::with(layout, Scope::own(scope), false, None, dirs)
+        Self::with(layout, Some(Scope::own(scope)), false, None, dirs)
     }
 
     /// As the app opens it (its scope from the data directory, followed), with
     /// managers' programs looked for in `dirs` only: for tests.
     #[cfg(test)]
     pub(crate) fn following_for_tests(layout: &Layout, dirs: ProgramDirs) -> io::Result<Self> {
-        Ok(Self::with(layout, scope_of(layout.home())?, true, None, dirs))
+        Ok(Self::with(
+            layout,
+            Some(scope_of(layout.home())?),
+            true,
+            None,
+            dirs,
+        ))
     }
 
     /// As the app opens it, its local vault's master keys kept by `keys`: for tests.
@@ -176,39 +208,53 @@ impl Vault {
         layout: &Layout,
         keys: Arc<dyn crate::vault_crypto::MasterKeyProvider>,
     ) -> io::Result<Self> {
-        let mut vault = Self::with(
+        let vault = Self::with(
             layout,
-            scope_of(layout.home())?,
+            Some(scope_of(layout.home())?),
             true,
             None,
             ProgramDirs::only(vec![]),
         );
-        vault.opener.keys = Some(keys);
-        {
-            let mut in_use = vault.in_use.write().unwrap_or_else(PoisonError::into_inner);
-            in_use.store = None;
-            in_use.chosen = None;
-        }
+        *vault.opener.keys.write().unwrap_or_else(PoisonError::into_inner) =
+            Some(crate::opened_store::OverrideKey { provider: keys, is_ram_key: false });
+        vault.invalidate_active_store();
         Ok(vault)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_ram_key_for_tests(layout: &Layout, dirs: ProgramDirs, key: [u8; 32]) -> Self {
+        let vault = Self::with(layout, Some(Scope::own(TEST_SCOPE)), false, None, dirs);
+        vault.set_ram_master_key(key);
+        vault
+    }
+
+    pub(crate) fn invalidate_active_store(&self) {
+        let mut in_use = self.in_use.write().unwrap_or_else(PoisonError::into_inner);
+        if let Some(prev) = in_use.store.as_ref() {
+            prev.clear_cache();
+        }
+        in_use.store = None;
+        in_use.chosen = None;
+        in_use.seen = None;
+        *self.staged_key.write().unwrap_or_else(PoisonError::into_inner) = None;
     }
 
     fn with(
         layout: &Layout,
-        scope: Scope,
+        scope: impl Into<Option<Scope>>,
         follows_scope: bool,
         files: Option<PathBuf>,
         dirs: ProgramDirs,
     ) -> Self {
         let vault = Self {
-            scope: RwLock::new(scope),
+            scope: RwLock::new(scope.into()),
             follows_scope,
             opener: Opener {
                 home: layout.home().to_owned(),
                 files,
                 dirs,
                 session: BwSession::default(),
-                #[cfg(test)]
-                keys: None,
+                keys: RwLock::new(None),
             },
             settings: FsSettings::new(layout.clone()),
             lock: layout.home().join(LOCK_FILE),
@@ -236,7 +282,7 @@ impl Vault {
                 prev.clear_cache();
             }
             *self.staged_key.write().unwrap_or_else(PoisonError::into_inner) = None;
-            in_use.store = chosen.as_ref().map(|c| Arc::new(self.open(c)));
+            in_use.store = chosen.as_ref().and_then(|c| self.try_open(c).map(Arc::new));
         } else if in_use.seen != seen {
             if let Some(prev) = in_use.store.as_ref()
                 && let Store::Keychain(local) = &**prev
@@ -249,13 +295,19 @@ impl Vault {
         in_use.seen = seen;
     }
 
-    /// The data directory's part of its items' names.
-    pub(crate) fn scope(&self) -> String {
+    /// The data directory's part of its items' names; `None` on a read-only
+    /// vault opened before `vault-scope` exists.
+    pub(crate) fn scope_id(&self) -> Option<String> {
         self.scope
             .read()
             .unwrap_or_else(PoisonError::into_inner)
-            .id
-            .clone()
+            .as_ref()
+            .map(|s| s.id.clone())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn scope(&self) -> String {
+        self.scope_id().unwrap_or_default()
     }
 
     /// The folder of files that stand in for the Keychain (a test build).
@@ -263,16 +315,30 @@ impl Vault {
         self.opener.files.as_deref()
     }
 
+    /// Opens `chosen` when this vault has a scope; `None` on a read-only vault
+    /// opened before `vault-scope` exists.
+    pub(crate) fn try_open(&self, chosen: &SecretStoreSettings) -> Option<Store> {
+        let scope = self.scope.read().unwrap_or_else(PoisonError::into_inner);
+        let scope = scope.as_ref()?;
+        Some(self.opener.open(&scope.id, scope.copied_from.is_some(), chosen))
+    }
+
     /// The store `chosen` names, opened (not yet in use).
     pub fn open(&self, chosen: &SecretStoreSettings) -> Store {
         let scope = self.scope.read().unwrap_or_else(PoisonError::into_inner);
-        self.opener.open(&scope.id, scope.copied_from.is_some(), chosen)
+        let (id, shared) = scope
+            .as_ref()
+            .map_or(("", true), |s| (s.id.as_str(), s.copied_from.is_some()));
+        self.opener.open(id, shared, chosen)
     }
 
     /// The store in use now, as the settings say (another process may have
     /// moved the secrets meanwhile).
     pub fn current(&self) -> PortResult<Arc<Store>> {
         self.follow_scope();
+        if self.scope_id().is_none() {
+            return Err(no_scope_error());
+        }
         let seen = modified(&self.settings);
         let changed = {
             let in_use = self.in_use.read().unwrap_or_else(PoisonError::into_inner);
@@ -289,20 +355,11 @@ impl Vault {
             .ok_or_else(|| "settings.json cannot be read, so the secret store is not known".into())
     }
 
-    /// Keeps every secret write out, in every process, until dropped: a move
-    /// holds it.
-    /// Refused when a newer anclav changed the data (a move or a re-keying
-    /// would rewrite every secret in this version's types).
-    pub fn hold_writes(&self) -> io::Result<File> {
-        let held = json::hold(&self.lock, false)?;
-        crate::data_format::admit(&self.opener.home).map_err(io::Error::other)?;
-        Ok(held)
-    }
-
     /// `chosen` with what must be learnt before the secrets go there: the
     /// 1Password account signed in now, pinned.
     pub fn pinned(&self, mut chosen: SecretStoreSettings) -> PortResult<SecretStoreSettings> {
-        if let (None, Store::OnePassword(op)) = (&chosen.onepassword_account, &self.open(&chosen)) {
+        let store = self.try_open(&chosen).ok_or_else(no_scope_error)?;
+        if let (None, Store::OnePassword(op)) = (&chosen.onepassword_account, &store) {
             chosen.onepassword_account = Some(op.account_now()?);
         }
         Ok(chosen)
@@ -310,6 +367,9 @@ impl Vault {
 
     /// Makes `store` the one in use, `chosen` saved as the setting first.
     pub fn switch(&self, chosen: &SecretStoreSettings, store: Arc<Store>) -> PortResult<()> {
+        if self.scope_id().is_none() {
+            return Err(no_scope_error());
+        }
         self.settings.update(|s| s.secrets = chosen.clone())?;
         let mut in_use = self.in_use.write().unwrap_or_else(PoisonError::into_inner);
         in_use.store = Some(store);
@@ -317,69 +377,5 @@ impl Vault {
         in_use.seen = modified(&self.settings);
         *self.staged_key.write().unwrap_or_else(PoisonError::into_inner) = None;
         Ok(())
-    }
-
-    /// Secrets an earlier version kept in the Keychain under the profile's id alone.
-    pub fn unscoped(&self, profile_id: &str) -> Result<ProfileSecrets, AdapterError> {
-        #[cfg(target_os = "macos")]
-        {
-            if self.opener.files.is_some() || self.active_master_key_backend() == MasterKeyBackend::Keyfile {
-                return Ok(ProfileSecrets::default());
-            }
-            KeychainVault::new(self.scope()).unscoped(profile_id)
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            let _ = profile_id;
-            Ok(ProfileSecrets::default())
-        }
-    }
-
-    pub fn forget_unscoped(&self, profile_id: &str) -> Result<(), AdapterError> {
-        #[cfg(target_os = "macos")]
-        {
-            if self.opener.files.is_some() || self.active_master_key_backend() == MasterKeyBackend::Keyfile {
-                return Ok(());
-            }
-            KeychainVault::new(self.scope()).forget_unscoped(profile_id)
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            let _ = profile_id;
-            Ok(())
-        }
-    }
-
-    /// Wipes all in-process cached master keys, Bitwarden session tokens, and
-    /// staged-transfer keys without touching Keychain or disk (e.g. during Panic Lock All).
-    pub fn clear_memory_caches(&self) {
-        if let Some(store) = self
-            .in_use
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .store
-            .as_ref()
-        {
-            store.clear_cache();
-        }
-        self.opener.session.clear();
-        *self.staged_key.write().unwrap_or_else(PoisonError::into_inner) = None;
-    }
-
-    /// A write, while no move runs (in any process), to the store in use after
-    /// it; [`SecretsBusy`] when a move outlasts [`WRITE_WAIT`].
-    fn writing<T>(&self, write: impl Fn(&Store) -> PortResult<T>) -> PortResult<T> {
-        let Some(_held) = json::hold_within(&self.lock, true, self.write_wait)? else {
-            return Err(Box::new(SecretsBusy));
-        };
-        crate::data_format::admit(&self.opener.home)?;
-        self.on_store(write)
-    }
-
-    /// The same vault with writes waiting at most `wait` for a move: for tests.
-    #[cfg(test)]
-    pub(crate) fn waiting_at_most(mut self, wait: Duration) -> Self {
-        self.write_wait = wait;
-        self
     }
 }

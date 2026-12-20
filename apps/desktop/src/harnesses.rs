@@ -9,7 +9,7 @@ use anclav_domain::{
     ApiKey, Credential, EventKind, Harness, PermissionMode, ProfileId, Provider, UpdateCheck,
 };
 use serde::Serialize;
-use tauri::AppHandle;
+use crate::AppHandle;
 
 use crate::Shared;
 use crate::endpoints::EndpointRow;
@@ -207,7 +207,9 @@ pub async fn change_harness(
             // A new tool needs hosts of its own.
             crate::reach::refresh(app, &profile.id);
         }
-        view(shared, &profile.id)
+        let next = view(shared, &profile.id)?;
+        crate::harness_updates::emit_harnesses_updated(app, &profile.id, &next);
+        Ok(next)
     })
     .await
 }

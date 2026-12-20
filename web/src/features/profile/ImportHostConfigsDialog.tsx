@@ -6,6 +6,7 @@ import { DownloadIcon, KeyRoundIcon, ShieldCheckIcon } from 'lucide-react'
 
 import { api, type DiscoveredHostConfig, type HarnessesView } from '~/shared/api'
 import { t, tn } from '~/shared/i18n'
+import { desktopPlatform } from '~/shared/lib/platform'
 import { Badge } from '~/shared/ui/badge'
 import { Button, InlineButton } from '~/shared/ui/button'
 import { Checkbox } from '~/shared/ui/checkbox'
@@ -25,8 +26,9 @@ function sourceLabel(source: string): string {
     case 'opencode.db': return 'opencode.db'
     case 'OpenCode (opencode.db)': return 'opencode.db'
     case 'OpenCode (auth.json)': return 'auth.json'
-    case 'claude': return '~/.claude.json'
-    case '~/.claude.json': return '~/.claude.json'
+    case 'claude':
+    case '~/.claude.json':
+      return desktopPlatform() === 'windows' ? '%USERPROFILE%\\.claude.json' : '~/.claude.json'
     case 'cli-config.json': return 'cli-config.json'
     case 'codex': return 'Codex'
     case 'kimi': return 'Kimi'

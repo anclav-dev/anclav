@@ -3,7 +3,8 @@
 //! the app's start while the setting is on.
 
 use serde::Serialize;
-use tauri::{AppHandle, Manager};
+use tauri::Manager;
+use crate::AppHandle;
 
 use crate::Shared;
 use crate::app_log;

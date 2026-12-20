@@ -7,6 +7,7 @@
 import { useEffect, useState } from 'react'
 
 import { api, type Overview } from '~/shared/api'
+import { onWinEngineBecameRunnable } from '~/shared/win-engine-store'
 
 import { WEEK, dayNumber } from './overview-stats'
 
@@ -70,6 +71,15 @@ export function useOverview(): { state: OverviewState; today: number; now: numbe
     read()
     startTick()
     const stopProfiles = api.onProfiles(soon)
+    const stopWinEngine = onWinEngineBecameRunnable(() => {
+      last = 0
+      if (timer !== null) {
+        clearTimeout(timer)
+        timer = null
+      }
+      setState(s => (s.status === 'error' ? { status: 'loading' } : s))
+      read()
+    })
     const onVisibility = () => {
       if (document.hidden) {
         stopTick()
@@ -87,6 +97,7 @@ export function useOverview(): { state: OverviewState; today: number; now: numbe
     return () => {
       live = false
       stopProfiles()
+      stopWinEngine()
       stopTick()
       if (timer !== null) clearTimeout(timer)
       document.removeEventListener('visibilitychange', onVisibility)

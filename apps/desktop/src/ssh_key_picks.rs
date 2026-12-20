@@ -41,6 +41,15 @@ pub(crate) fn forget(token: &str) {
     forget_in(&PICKS, token);
 }
 
+/// Drops and zeroizes every pending picked SSH private key (e.g. on Panic Lock).
+pub(crate) fn clear_all() {
+    clear_in(&PICKS);
+}
+
+fn clear_in(picks: &Mutex<Picks>) {
+    picks.lock().unwrap_or_else(PoisonError::into_inner).clear();
+}
+
 fn forget_in(picks: &Mutex<Picks>, token: &str) {
     picks
         .lock()
@@ -105,5 +114,16 @@ mod tests {
         assert!(format!("{err:?}").contains("keyFileExpired"), "{err:?}");
         assert!(picked_key(None).unwrap().is_none());
         assert!(picked_key(Some(&"  ".to_owned())).unwrap().is_none());
+    }
+
+    #[test]
+    fn clear_all_invalidates_pending_tokens() {
+        let picks = Mutex::new(Vec::new());
+        let start = Instant::now();
+        let t1 = remember_in(&picks, Zeroizing::new("key-1".into()), start);
+        let t2 = remember_in(&picks, Zeroizing::new("key-2".into()), start);
+        clear_in(&picks);
+        assert!(key_in(&picks, &t1, start).is_none());
+        assert!(key_in(&picks, &t2, start).is_none());
     }
 }

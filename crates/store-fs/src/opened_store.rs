@@ -2,6 +2,7 @@
 //! or Bitwarden, as one type the vault keeps in use.
 
 use std::path::PathBuf;
+use std::sync::{Arc, PoisonError, RwLock};
 
 use anclav_app::{
     AdapterError, ProxyVault, SecretStore, SecretVault, ServerVault, StoreKind, StoreState, StoreStatus,
@@ -122,6 +123,15 @@ impl SecretStore for Store {
     }
 }
 
+/// Explicit master-key provider override installed on [`Opener`], explicitly
+/// tagging whether it is a mutable host-supplied [`crate::vault_crypto::RamMasterKey`]
+/// (as opposed to a read-only `WslSocketMasterKey` or test mock).
+#[derive(Debug, Clone)]
+pub(crate) struct OverrideKey {
+    pub(crate) provider: Arc<dyn crate::vault_crypto::MasterKeyProvider>,
+    pub(crate) is_ram_key: bool,
+}
+
 /// What opens a store: the data directory (`vault.enc`), where files stand in
 /// for the Keychain (test builds), where the managers' programs are, and this
 /// run's Bitwarden session.
@@ -131,10 +141,9 @@ pub struct Opener {
     pub files: Option<PathBuf>,
     pub dirs: ProgramDirs,
     pub session: BwSession,
-    /// Where the local vault's master keys are kept, in place of the system's
-    /// storages: for tests.
-    #[cfg(test)]
-    pub keys: Option<std::sync::Arc<dyn crate::vault_crypto::MasterKeyProvider>>,
+    /// Optional explicit master-key provider overriding the OS keyring/keyfile
+    /// (used for Windows DPAPI RAM-only keys in WSL2 and in unit tests).
+    pub(crate) keys: RwLock<Option<OverrideKey>>,
 }
 
 impl Opener {
@@ -144,14 +153,18 @@ impl Opener {
         let scope = scope.to_owned();
         match chosen.kind {
             StoreKind::Keychain => {
-                #[cfg(test)]
-                if let Some(keys) = &self.keys {
+                if let Some(ov) = self
+                    .keys
+                    .read()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .clone()
+                {
                     return Store::Keychain(LocalVault::with_backends(
                         self.home.clone(),
                         scope,
                         shared_scope,
-                        keys.clone(),
-                        std::sync::Arc::new(crate::local_vault::tests::NoLegacy),
+                        ov.provider,
+                        Arc::new(crate::vault_crypto::NoopLegacySource),
                     ));
                 }
                 if let Some(dir) = &self.files {

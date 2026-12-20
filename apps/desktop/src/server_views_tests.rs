@@ -187,3 +187,40 @@ fn an_update_of_the_server_part_is_offered_only_for_an_older_one() {
     s.health = with_part("0.3.7+def");
     assert_eq!(part_update(&s, |_| None), None, "a build that carries none");
 }
+
+#[test]
+fn parts_dir_from_finds_macos_appimage_and_deb_layouts() {
+    let tmp = tempfile::tempdir().unwrap();
+    let cases = [
+        (
+            "macos/anclav.app/Contents/MacOS/anclav-desktop",
+            "macos/anclav.app/Contents/Resources/server-parts",
+        ),
+        (
+            "appimage/usr/bin/anclav-desktop",
+            "appimage/usr/share/anclav/server-parts",
+        ),
+        (
+            "deb/usr/lib/anclav/anclav-desktop",
+            "deb/usr/share/anclav/server-parts",
+        ),
+    ];
+    for (exe_rel, parts_rel) in cases {
+        let exe = tmp.path().join(exe_rel);
+        let parts = tmp.path().join(parts_rel);
+        std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        std::fs::write(&exe, "bin").unwrap();
+        std::fs::create_dir_all(&parts).unwrap();
+        assert_eq!(
+            crate::servers::parts_dir_from(&exe),
+            None,
+            "missing manifest for {exe_rel}"
+        );
+        std::fs::write(parts.join(anclav_remote::MANIFEST), "{}").unwrap();
+        assert_eq!(
+            crate::servers::parts_dir_from(&exe),
+            Some(parts),
+            "expected packaged server-parts for {exe_rel}"
+        );
+    }
+}

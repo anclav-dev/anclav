@@ -12,7 +12,8 @@ use anclav_domain::{Location, primary_locale_for_country};
 use anclav_store_fs::{FsStagedTransferStore, StagedTransferStoreError};
 use rand::rng;
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{Emitter, Manager};
+use crate::AppHandle;
 
 use crate::core::Core;
 use crate::error::{Code, CommandError, CommandResult};

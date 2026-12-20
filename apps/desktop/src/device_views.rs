@@ -40,9 +40,21 @@ pub struct Hardware {
     pub memory_mib: u32,
 }
 
-/// Reports the effective VM CPU (`Neoverse-N1` when custom device identity is off,
-/// matching `boot.rs` and `check.rs`), plus cores and memory.
+/// Reports the effective VM CPU (`Neoverse-N1` on ARM64 when custom device
+/// identity is off, matching `boot.rs` and `check.rs`; `"x86_64 KVM"` on
+/// `x86_64` hosts where ARM64 `MIDR_EL1` models do not apply), plus cores and memory.
 pub fn hardware(d: &Device, r: &Resources, persona_enabled: bool) -> Hardware {
+    hardware_for_arch(d, r, persona_enabled, cfg!(all(target_arch = "x86_64", not(test))))
+}
+
+fn hardware_for_arch(d: &Device, r: &Resources, persona_enabled: bool, is_x86_64: bool) -> Hardware {
+    if is_x86_64 {
+        return Hardware {
+            cpu: "x86_64 KVM",
+            cores: r.cores,
+            memory_mib: r.memory_mib,
+        };
+    }
     let effective_cpu = if persona_enabled {
         d.cpu
     } else {
@@ -131,15 +143,22 @@ pub struct DeviceView {
     pub disk_serial: String,
 }
 
+fn device_midr_for_arch(cpu: CpuChoice, is_x86_64: bool) -> Option<String> {
+    if is_x86_64 {
+        return None;
+    }
+    match cpu {
+        CpuChoice::Custom(c) => Some(format!("{:#010x}", c.midr())),
+        CpuChoice::Model(_) => None,
+    }
+}
+
 pub fn device(d: &Device) -> DeviceView {
     DeviceView {
         hostname: d.hostname.as_str().to_owned(),
         user: d.user.as_str().to_owned(),
         cpu: cpu_key(d.cpu.features_model().id),
-        midr: match d.cpu {
-            CpuChoice::Custom(c) => Some(format!("{:#010x}", c.midr())),
-            CpuChoice::Model(_) => None,
-        },
+        midr: device_midr_for_arch(d.cpu, cfg!(target_arch = "x86_64")),
         timezone: d.timezone.as_str().to_owned(),
         locale: d.locale.as_str().to_owned(),
         mac: d.mac.to_string(),
@@ -159,6 +178,9 @@ pub struct CpuModelOption {
 }
 
 pub fn cpu_models() -> Vec<CpuModelOption> {
+    if cfg!(target_arch = "x86_64") {
+        return Vec::new();
+    }
     CpuModel::all()
         .iter()
         .map(|m| CpuModelOption {
@@ -229,4 +251,30 @@ pub fn apply(change: DeviceChange, mut d: Device) -> CommandResult<Device> {
         d.locale = Locale::try_from(v)?;
     }
     Ok(d)
+}
+
+#[cfg(test)]
+mod tests {
+    use rand::SeedableRng;
+    use rand::rngs::StdRng;
+
+    use super::*;
+
+    #[test]
+    fn x86_64_hardware_and_device_omit_arm64_midr() {
+        let mut rng = StdRng::seed_from_u64(42);
+        let mut d = Device::generate(&mut rng, "");
+        d.cpu = CpuChoice::Custom(
+            CustomCpu::new(0x413f_d0c1, CpuModelId::NeoverseN1).expect("custom cpu"),
+        );
+        let r = Resources::default();
+
+        let x86_hw = hardware_for_arch(&d, &r, false, true);
+        assert_eq!(x86_hw.cpu, "x86_64 KVM");
+        assert_eq!(device_midr_for_arch(d.cpu, true), None);
+
+        let arm_hw = hardware_for_arch(&d, &r, false, false);
+        assert_eq!(arm_hw.cpu, "Neoverse-N1");
+        assert_eq!(device_midr_for_arch(d.cpu, false).as_deref(), Some("0x413fd0c1"));
+    }
 }

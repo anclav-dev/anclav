@@ -18,17 +18,23 @@ pub enum ProbeFrom {
 }
 
 /// Where the SSH exit of `profile` (or of a new profile at `location`, which takes
-/// the default entry hop) is probed from. An SSH exit never runs behind an entry
-/// hop, so when the effective one is not off the probe is refused with the error
-/// a start would give: asking from this computer would show the exit's server the
-/// address the hop is there to hide.
+/// the default entry hop when local) is probed from. An SSH exit never runs behind
+/// an entry hop, so when the effective one is not off the probe is refused with the
+/// error a start would give: asking from this computer would show the exit's server
+/// the address the hop is there to hide.
 pub fn ssh_exit_probe_from(
     profile: Option<&Profile>,
     location: &Location,
     default_entry: &EntryRoute,
 ) -> Result<ProbeFrom, AppError> {
     let route = profile.map_or_else(
-        || default_entry.clone(),
+        || {
+            if location.is_local() {
+                default_entry.clone()
+            } else {
+                EntryRoute::Off
+            }
+        },
         |p| effective_entry_route(p, default_entry),
     );
     if !route.is_off() {
@@ -130,6 +136,27 @@ mod tests {
         assert_eq!(
             ssh_exit_probe_from(None, &Location::Local, &EntryRoute::Off).unwrap(),
             ProbeFrom::ThisComputer
+        );
+    }
+
+    #[test]
+    fn a_new_profile_on_a_server_ignores_local_default_entry_when_probing() {
+        let server = ServerId::try_from("0123456789abcdef").unwrap();
+        let at = Location::Server(server.clone());
+        assert_eq!(
+            ssh_exit_probe_from(None, &at, &hop()).unwrap(),
+            ProbeFrom::Server(server)
+        );
+        let refused = ssh_exit_probe_from(None, &Location::Local, &hop()).unwrap_err();
+        assert!(
+            matches!(
+                refused,
+                AppError::Entry {
+                    id: None,
+                    source: EntryError::IncompatibleWithSshExit,
+                }
+            ),
+            "{refused:?}"
         );
     }
 }

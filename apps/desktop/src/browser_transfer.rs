@@ -17,7 +17,7 @@ use anclav_store_fs::native_host::{
     firefox_addon_id, install_for, status_in, sync_extension_copy, uninstall_in,
 };
 use serde::Serialize;
-use tauri::AppHandle;
+use crate::AppHandle;
 
 use crate::browser_apps::Places;
 use crate::browser_running::{Found, silent_while_open};
@@ -27,7 +27,10 @@ use crate::off_main;
 const EXTENSION_SUBPATH: &str = "extensions/session-transfer";
 const EXTENSION_MANIFEST: &str = "manifest.json";
 const BUNDLED_RESOURCES: &str = "Resources";
+const LINUX_SHARE_DIR: &str = "share/anclav";
+#[cfg(any(debug_assertions, test))]
 const REPO_MARKER: &str = "Cargo.toml";
+#[cfg(any(debug_assertions, test))]
 const MAX_EXE_ANCESTORS: usize = 6;
 /// The Firefox manifest inside the copy, the file Firefox's page asks for.
 const FIREFOX_MANIFEST: &str = "firefox/manifest.json";
@@ -102,25 +105,32 @@ fn is_valid_extension_dir(dir: &Path) -> bool {
     dir.is_dir() && dir.join(EXTENSION_MANIFEST).is_file()
 }
 
-/// Locates `extensions/session-transfer` relative to `exe`: first inside a
-/// macOS app bundle (`Contents/Resources/extensions/session-transfer`), then
-/// in a dev checkout ancestor containing `Cargo.toml`. Never accepts arbitrary
-/// user paths.
+/// Locates `extensions/session-transfer` relative to `exe`: packaged layouts
+/// (macOS `Contents/Resources`, `AppImage` `../share/anclav`, `.deb`
+/// `../../share/anclav`), then a trusted dev checkout ancestor with `Cargo.toml`
+/// (debug/test builds only). Never accepts arbitrary user paths.
 pub(crate) fn extension_dir_from(exe: &Path) -> Option<PathBuf> {
-    if let Some(bundled) = exe
-        .parent()
-        .and_then(Path::parent)
-        .map(|contents| contents.join(BUNDLED_RESOURCES).join(EXTENSION_SUBPATH))
-        && is_valid_extension_dir(&bundled)
-    {
-        return Some(bundled.canonicalize().unwrap_or(bundled));
+    let grand = exe.parent().and_then(Path::parent);
+    let great = grand.and_then(Path::parent);
+    let bundled = [
+        grand.map(|d| d.join(BUNDLED_RESOURCES).join(EXTENSION_SUBPATH)),
+        grand.map(|d| d.join(LINUX_SHARE_DIR).join(EXTENSION_SUBPATH)),
+        great.map(|d| d.join(LINUX_SHARE_DIR).join(EXTENSION_SUBPATH)),
+    ];
+    if let Some(found) = bundled.into_iter().flatten().find(|d| is_valid_extension_dir(d)) {
+        return Some(found.canonicalize().unwrap_or(found));
     }
+    #[cfg(any(debug_assertions, test))]
     for ancestor in exe.ancestors().skip(1).take(MAX_EXE_ANCESTORS) {
-        if ancestor.join(REPO_MARKER).is_file() {
-            let candidate = ancestor.join(EXTENSION_SUBPATH);
-            if is_valid_extension_dir(&candidate) {
-                return Some(candidate.canonicalize().unwrap_or(candidate));
-            }
+        let marker = ancestor.join(REPO_MARKER);
+        let candidate = ancestor.join(EXTENSION_SUBPATH);
+        if marker.is_file()
+            && anclav_store_fs::only_ours(&marker)
+            && is_valid_extension_dir(&candidate)
+            && let Ok(canonical) = candidate.canonicalize()
+            && anclav_store_fs::only_ours_from_root(&canonical)
+        {
+            return Some(canonical);
         }
     }
     None

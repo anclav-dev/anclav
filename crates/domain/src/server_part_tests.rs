@@ -8,8 +8,12 @@ fn only_plain_absolute_folders_reach_a_script() {
         RemoteFolder::try_from("/srv/vault/anclav/").unwrap().as_str(),
         "/srv/vault/anclav"
     );
+    assert_eq!(
+        RemoteFolder::try_from("/opt/anclav/").unwrap().as_str(),
+        "/opt/anclav"
+    );
     for bad in [
-        "relative", "/", "/a/../b", "/a b", "/a;rm", "/$HOME", "/a/./b", "/a'b",
+        "relative", "/", "//", "///", "/a//b", "/a/../b", "/a b", "/a;rm", "/$HOME", "/a/./b", "/a'b",
     ] {
         assert_eq!(RemoteFolder::try_from(bad), Err(PartError::Folder), "{bad}");
     }

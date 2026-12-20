@@ -10,7 +10,8 @@ use std::time::{Duration, Instant};
 
 use anclav_app::{MachineRuntime, RuntimeStatus};
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{Emitter, Manager};
+use crate::AppHandle;
 
 use crate::Shared;
 
@@ -182,6 +183,14 @@ pub(crate) const fn exit_disposition(
 #[tauri::command]
 pub fn confirm_app_quit(app: AppHandle, stop_machines: bool) {
     crate::tray::quit_now(app, stop_machines);
+}
+
+/// Cancels a pending quit modal so subsequent quit attempts never trigger the
+/// rapid-repeat unresponsive-frontend fallback.
+#[tauri::command]
+pub fn cancel_app_quit() {
+    let mut last = LAST_UNACKED_QUIT.lock().unwrap_or_else(PoisonError::into_inner);
+    *last = None;
 }
 
 /// Closes open browser windows, stops all running/starting local virtual machines

@@ -8,7 +8,7 @@ export const zhServers: Record<string, string> = {
   'Loading the servers': '正在加载服务器',
   'State': '状态',
   'Login': '登录方式',
-  'Key «{name}» from ~/.ssh': '来自 ~/.ssh 的密钥“{name}”',
+  'Key «{name}» from {sshDir}': '来自 {sshDir} 的密钥“{name}”',
   'Start machines again after a reboot': '服务器重启后自动恢复虚拟机',
   'When the app reaches the server after it restarted, the machines that ran start again.':
     '服务器重启后，应用重新连上时将自动启动此前运行的虚拟机。',
@@ -60,7 +60,7 @@ export const zhServers: Record<string, string> = {
   'Host': '主机地址',
   'Port': '端口',
   'Key': '密钥',
-  'New key in the Keychain': '在钥匙串中生成新密钥',
+  'New key in {store}': '在 {store} 中生成新密钥',
   'Location': '运行位置',
   'Encrypt environment': '加密环境',
   'Environment encryption': '环境加密',
@@ -206,10 +206,10 @@ export const zhServers: Record<string, string> = {
     '添加密钥',
   'The server accepts keys only. Add this key to ~/.ssh/authorized_keys of {user} on the server, then check it:':
     '服务器只接受密钥。请把此密钥添加到服务器上 {user} 的 ~/.ssh/authorized_keys，然后检查：',
-  'The server accepts keys only. Add ~/.ssh/{name}.pub to ~/.ssh/authorized_keys of {user} on the server, then check it.':
-    '服务器只接受密钥。请把 ~/.ssh/{name}.pub 添加到服务器上 {user} 的 ~/.ssh/authorized_keys，然后检查。',
-  'A key kept in the Keychain; the app adds it to the server itself. Its public half:':
-    '密钥保存在钥匙串中；应用会自行将其添加到服务器。其公钥部分：',
+  'The server accepts keys only. Add {path} to ~/.ssh/authorized_keys of {user} on the server, then check it.':
+    '服务器只接受密钥。请把 {path} 添加到服务器上 {user} 的 ~/.ssh/authorized_keys，然后检查。',
+  'A key kept in {store}; the app adds it to the server itself. Its public half:':
+    '密钥保存在 {store} 中；应用会自行将其添加到服务器。其公钥部分：',
   'Copy the fingerprint':
     '复制指纹',
   'Compare it with your hosting provider’s console, or run on the server:':
@@ -232,10 +232,10 @@ export const zhServers: Record<string, string> = {
     '我的 SSH 密钥',
   'Logging in to {host} and adding the key…':
     '正在登录 {host} 并添加密钥…',
-  'Key pair in ~/.ssh':
-    '~/.ssh 中的密钥对',
-  'No key pairs in ~/.ssh':
-    '~/.ssh 中没有密钥对',
+  'Key pair in {sshDir}':
+    '{sshDir} 中的密钥对',
+  'No key pairs in {sshDir}':
+    '{sshDir} 中没有密钥对',
   'Loading…':
     '正在加载…',
   'Only this key is offered; your SSH agent is not used.':
@@ -328,4 +328,5 @@ export const zhServers: Record<string, string> = {
   'Checked reachable servers: all up to date ({n} unreachable).': '已检查可连接的服务器：全部为最新（{n} 台无法连接）。',
   'All servers are up to date.': '所有服务器均已是最新版本。',
   '{n} server update available.|{n} server updates available.': '有 {n} 个服务器更新可用。',
+  'Server pages': '服务器分页',
 }

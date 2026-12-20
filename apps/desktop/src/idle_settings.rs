@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use anclav_store_fs::IdleSettings;
 use serde::{Deserialize, Serialize};
-use tauri::AppHandle;
+use crate::AppHandle;
 
 use crate::app_log;
 use crate::error::CommandResult;

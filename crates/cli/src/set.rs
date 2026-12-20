@@ -153,23 +153,24 @@ pub(crate) fn list_cpus() {
 /// Sets the exit `args` name, if any, on `profile`; an SSH exit's host key is
 /// probed from where its tunnel will connect.
 fn set_exit(ctx: &Ctx, args: &ExitArgs, profile: &anclav_domain::Profile) -> Result<()> {
-    // A proxy of the list: the profile uses it (not a copy).
-    if let Some(id) = args.saved_proxy()? {
-        ctx.profile_service()
-            .set_saved_exit(&profile.id, &id, &ctx.proxies)?;
-        return Ok(());
-    }
+    let saved_proxy = args.saved_proxy()?;
     // The exit now, with its secrets: an exit through a saved server may keep
     // its key, and an SSH exit's key line goes from its server once replaced.
     let old_ssh = matches!(profile.exit, PublicExit::Ssh(_));
     let saved = if args.names_an_exit() && (old_ssh || args.wants_saved_server()) {
         ctx.prepare_secrets();
-        ctx.profile_service()
-            .exit_with(profile, &ctx.proxies)
-            .unwrap_or(Exit::None)
+        ctx.snapshot_ssh_exit(&profile.id).unwrap_or(Exit::None)
     } else {
         Exit::None
     };
+    // A proxy of the list: the profile uses it (not a copy).
+    if let Some(id) = saved_proxy {
+        ctx.profile_service()
+            .set_saved_exit(&profile.id, &id, &ctx.proxies)?;
+        // One out of reach keeps its line until the person removes it.
+        let _ = ctx.servers_service().retire_exit_key(&saved, &Exit::None);
+        return Ok(());
+    }
     let for_profile = crate::exit_arg::ssh::ForProfile {
         exit_for: if profile.location.is_local() {
             anclav_app::ExitFor::ThisComputer
@@ -240,6 +241,7 @@ pub(crate) fn run(ctx: &Ctx, a: SetArgs) -> Result<()> {
     set_exit(ctx, &a.exit, &profile)?;
     if let Some(mode) = a.exit_pin {
         let updated = svc.set_exit_pin(&pid, mode.into_exit_pin())?;
+        ctx.prepare_secrets_for_profile(&profile);
         ctx.runtime
             .set_exit_pin(&pid, &updated.exit_pin)
             .map_err(anyhow::Error::from_boxed)?;
@@ -289,3 +291,7 @@ pub(crate) fn run(ctx: &Ctx, a: SetArgs) -> Result<()> {
 #[cfg(test)]
 #[path = "set_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "set_remote_tests.rs"]
+mod remote_tests;

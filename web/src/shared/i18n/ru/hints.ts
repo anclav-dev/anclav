@@ -327,7 +327,7 @@ export const ruHints: Record<string, string> = {
   'Only if it matches what your hosting provider shows': 'Только если совпадает с тем, что показывает ваш хостинг',
   'Confirm that this is your server first': 'Сначала подтвердите, что это ваш сервер',
   'The account’s password, typed here once': 'Пароль учётной записи, вводится здесь один раз',
-  'A key pair of yours in ~/.ssh that the server already accepts': 'Ваша пара ключей из ~/.ssh, которую сервер уже принимает',
+  'A key pair of yours in {sshDir} that the server already accepts': 'Ваша пара ключей из {sshDir}, которую сервер уже принимает',
   'Type the password first': 'Сначала введите пароль',
   'Pick a key pair first': 'Сначала выберите пару ключей',
   'Log in once and leave the app’s key on the server': 'Один раз войти и оставить на сервере ключ приложения',

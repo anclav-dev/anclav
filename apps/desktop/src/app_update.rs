@@ -14,7 +14,8 @@ use anclav_release::{
     fetch_signed_app_manifest_with_fallback, is_newer_version, validate_release_url,
 };
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{Emitter, Manager};
+use crate::AppHandle;
 
 use crate::Shared;
 use crate::app_update_install::{
@@ -120,6 +121,9 @@ fn resolve_update_check(
     match manifest {
         Ok(Some(manifest)) => {
             let update_available = is_newer_version(current, &manifest.version).unwrap_or(false);
+            #[cfg(feature = "headless-daemon")]
+            let download_bytes: Option<u64> = None;
+            #[cfg(not(feature = "headless-daemon"))]
             let download_bytes = manifest.current_platform_asset().map(|a| a.bytes);
             let can_install =
                 update_available && download_bytes.is_some() && current_installable_app_bundle().is_some();

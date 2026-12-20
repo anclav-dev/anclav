@@ -11,7 +11,7 @@ use serde::Serialize;
 
 use super::collect::{
     collect_connected_editors, collect_exit_modes, collect_feature_flags, collect_onboarding_milestones,
-    resolve_first_run_error,
+    resolve_first_run_error, telemetry_os,
 };
 use crate::error::{CommandError, CommandResult};
 
@@ -186,7 +186,7 @@ pub(super) fn build_payload(input: PayloadInput<'_>) -> TelemetryPayload {
         event: "heartbeat",
         install_id,
         app_version: env!("CARGO_PKG_VERSION"),
-        os: std::env::consts::OS,
+        os: telemetry_os(),
         arch: std::env::consts::ARCH,
         locale: input.settings.language.map_or("en", Language::as_str).to_owned(),
         profile_count: input.profiles.len(),

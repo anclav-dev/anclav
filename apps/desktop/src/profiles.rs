@@ -3,10 +3,10 @@
 //! same use cases the command line runs.
 
 use anclav_app::{ActivityLog, AppError, ExitFor, HostBuildTrustStore, RuntimeStatus, ServerAutoStartStore};
-use anclav_domain::{Exit, Location, Profile, ProfileColor, ProfileIcon, ProfileId, ProxyKind, WireGuard};
+use anclav_domain::{Exit, Location, Profile, ProfileColor, ProfileIcon, ProfileId, ProxyKind};
 use anclav_runtime_krun::HostMarkers;
 use rand::rng;
-use tauri::AppHandle;
+use crate::AppHandle;
 
 use crate::core::Core;
 pub use crate::device_views::{DeviceChange, apply};
@@ -312,12 +312,13 @@ pub async fn choose_wireguard(app: AppHandle, id: String) -> CommandResult<Optio
         return Ok(None);
     };
     off_main::run(app, move |app, shared| {
-        let text = std::fs::read_to_string(&path)?;
-        let wg = WireGuard::from_conf(&text)?;
+        let wg = crate::servers_wg::read_wireguard_conf_file(&path)?;
         shared.core.prepare_secrets();
         let profile = shared.core.profile(&id)?;
+        let saved = crate::ssh_exit::snapshot_ssh_exit(&shared.core, &profile);
         let svc = shared.core.profile_service();
         let profile = svc.set_exit(&profile.id, &Exit::WireGuard(Box::new(wg)))?;
+        let _ = shared.core.servers().retire_exit_key(&saved, &Exit::None);
         changed(app, shared, &profile.id);
         crate::events::exit_changed(app, &shared.core, &profile);
         crate::reach::refresh(app, &profile.id);
@@ -330,6 +331,7 @@ pub async fn choose_wireguard(app: AppHandle, id: String) -> CommandResult<Optio
 fn delete_profile_in_core(core: &Core, id: &str) -> CommandResult<(ProfileId, CommandResult<()>)> {
     core.prepare_secrets();
     let profile = core.profile(id)?;
+    let saved = crate::ssh_exit::snapshot_ssh_exit(core, &profile);
     core.profile_service()
         .delete_with_crypt(
             &profile.id,
@@ -340,6 +342,7 @@ fn delete_profile_in_core(core: &Core, id: &str) -> CommandResult<(ProfileId, Co
             false,
         )
         .map_err(|e| not_deleted(&profile, e))?;
+    let _ = core.servers().retire_exit_key(&saved, &Exit::None);
     core.events.forget(&profile.id);
     let _ = core.server_autostart.forget_profile(&profile.id);
     crate::computer_tools::forget_profile_permissions(core, &profile.id);

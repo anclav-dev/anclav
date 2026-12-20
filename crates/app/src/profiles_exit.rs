@@ -108,14 +108,25 @@ impl<S: ProfileStore, H: HostInfo, V: SecretVault> ProfileService<'_, S, H, V> {
     ) -> Result<Profile, AppError> {
         self.can_take_saved_exit(id)?;
         let _proxy_lock = proxies.lock().step("lock saved proxies")?;
-        if proxies.load(proxy_id).step("load saved proxy")?.is_none() {
+        let Some(saved) = proxies.load(proxy_id).step("load saved proxy")? else {
             return Err(AppError::ProxyNotFound(proxy_id.clone()));
-        }
+        };
+        let resolved_public = saved.public_exit();
         changed(update_with_vault(self.store, self.vault, id, |profile, vault| {
             if profile.is_direct_host() {
                 return Err(AppError::DirectHostUnsupported {
                     feature: "saved proxy exits",
                 });
+            }
+            let next = PublicExit::Saved { id: proxy_id.clone() };
+            if asker == ExitAsker::Agent {
+                agent_may_set_exit(profile, &next)?;
+            }
+            if let EntryOverride::Custom(route) = &profile.entry {
+                validate_entry_for_exit(route, &resolved_public).map_err(|source| AppError::Entry {
+                    id: Some(id.clone()),
+                    source,
+                })?;
             }
             if let Some(key) = &profile.vault_id {
                 let before = vault.get(key)?;
@@ -126,10 +137,6 @@ impl<S: ProfileStore, H: HostInfo, V: SecretVault> ProfileService<'_, S, H, V> {
                     };
                     vault.set(key, before, &kept, "clear the inline exit's secrets")?;
                 }
-            }
-            let next = PublicExit::Saved { id: proxy_id.clone() };
-            if asker == ExitAsker::Agent {
-                agent_may_set_exit(profile, &next)?;
             }
             if profile.exit != next {
                 reset_exit_pin_for_new_exit(&mut profile.exit_pin, &next);

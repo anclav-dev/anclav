@@ -5,7 +5,8 @@ use anclav_app::AppError;
 use anclav_domain::{FolderError, FolderId, ProfileFolder};
 use rand::rng;
 use serde::Serialize;
-use tauri::{AppHandle, Emitter};
+use tauri::Emitter;
+use crate::AppHandle;
 
 use crate::Shared;
 use crate::error::{Code, CommandError, CommandResult, Field};

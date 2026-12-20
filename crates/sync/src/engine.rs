@@ -291,6 +291,7 @@ impl Engine {
                     }
                     None => remove_under(&mut self.state.base, path),
                 }
+                self.retries.succeeded(path);
                 self.dirty = true;
             }
         }

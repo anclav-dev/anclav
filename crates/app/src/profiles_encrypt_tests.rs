@@ -195,10 +195,13 @@ fn encrypt_existing_profile_migrates_disk_preserves_all_secrets_and_removes_raw_
 
     // Persisted profile reflects encrypted = true.
     assert!(store.load(&p.id).unwrap().unwrap().encrypted);
-    // What earlier runs recorded moved into the container with the disk (W21-04).
+    // What earlier runs recorded was copied pre-commit and cleaned up post-commit (W21-04).
     assert_eq!(
         *runtime.calls.borrow(),
-        [format!("seal records of {} into /crypt/{}/mnt/run", p.id, p.id)]
+        [
+            format!("copy records of {} into /crypt/{}/mnt/run", p.id, p.id),
+            format!("remove unencrypted records of {}", p.id),
+        ]
     );
 }
 

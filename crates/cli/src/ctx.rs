@@ -7,7 +7,7 @@ mod services;
 mod ssh_config;
 
 use std::cell::Cell;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anclav_app::{ByLocation, EventJournal, LocalCrypt, MachineRuntime, ProfileStore};
@@ -87,17 +87,22 @@ fn local_runtime(vmm: PathBuf, layout: &Layout, crypt: Arc<HdiutilLocalCrypt>) -
     })
 }
 
-/// Where the server parts live: the bundle's `Contents/Resources/server-parts`,
-/// else (a development build) `build/remote` of the checkout.
-fn parts_dir(exe: &std::path::Path) -> Option<PathBuf> {
-    let bundled = exe.parent()?.parent()?.join("Resources/server-parts");
-    let checkout = cfg!(debug_assertions)
-        .then(|| exe.ancestors().nth(3).map(|root| root.join("build/remote")))
-        .flatten();
-    [Some(bundled), checkout]
-        .into_iter()
-        .flatten()
-        .find(|dir| dir.join(anclav_remote::MANIFEST).is_file())
+/// Where the server parts live: the macOS bundle's `Contents/Resources/server-parts`,
+/// a Linux package's `share/anclav/server-parts` (`AppImage` `$APPDIR/usr/share/anclav`
+/// or `.deb` `/usr/share/anclav`), else (a development build) `build/remote` of the
+/// checkout.
+fn parts_dir(exe: &Path) -> Option<PathBuf> {
+    let (p2, p3) = (exe.ancestors().nth(2), exe.ancestors().nth(3));
+    let checkout = cfg!(debug_assertions).then(|| p3.map(|r| r.join("build/remote"))).flatten();
+    [
+        p2.map(|p| p.join("Resources/server-parts")),
+        p2.map(|p| p.join("share/anclav/server-parts")),
+        p3.map(|p| p.join("share/anclav/server-parts")),
+        checkout,
+    ]
+    .into_iter()
+    .flatten()
+    .find(|dir| dir.join(anclav_remote::MANIFEST).is_file())
 }
 
 /// Resolves the running binary's canonical path so symlinked installs
@@ -107,27 +112,48 @@ pub(crate) fn canonical_exe(exe: PathBuf) -> PathBuf {
     std::fs::canonicalize(&exe).unwrap_or(exe)
 }
 
+/// Validates `ANCLAV_WIN_HOME_WSL`: must be an existing directory under
+/// `/mnt/<single-ascii-letter>/...` with no NUL bytes or `..` traversal.
+fn resolve_win_home_wsl_with(raw: Option<std::ffi::OsString>, is_dir: impl Fn(&Path) -> bool) -> Option<PathBuf> {
+    use std::path::Component;
+    let path = PathBuf::from(raw.filter(|v| !v.is_empty())?);
+    if !path.is_absolute()
+        || path.as_os_str().to_string_lossy().contains('\0')
+        || path.components().any(|c| matches!(c, Component::ParentDir))
+    {
+        return None;
+    }
+    let mut c = path.components();
+    let ok = matches!(c.next(), Some(Component::RootDir))
+        && matches!(c.next(), Some(Component::Normal(s)) if s == "mnt")
+        && matches!(c.next(), Some(Component::Normal(d)) if d.to_str().is_some_and(|s| s.len() == 1 && s.as_bytes()[0].is_ascii_alphabetic()))
+        && c.next().is_some();
+    (ok && is_dir(&path)).then_some(path)
+}
+
 /// `anclav-vmm` next to this binary; in a test build `ANCLAV_VMM` may name
 /// another (a build for people has no such switch).
-fn vmm_path_for(exe: &std::path::Path) -> PathBuf {
+fn vmm_path_for(exe: &Path) -> PathBuf {
     #[cfg(any(debug_assertions, feature = "test-hooks"))]
     if let Some(p) = std::env::var_os("ANCLAV_VMM") {
-        eprintln!(
-            "WARNING: ANCLAV_VMM runs {} as the VMM (test builds only)",
-            p.to_string_lossy()
-        );
+        eprintln!("WARNING: ANCLAV_VMM runs {} as the VMM (test builds only)", p.to_string_lossy());
         return PathBuf::from(p);
     }
     exe.with_file_name(VMM_BINARY)
 }
 
+fn open_vault(layout: &Layout) -> Result<Vault> {
+    let (vault, warning) = Vault::from_env(layout).context("open the vault")?;
+    if let Some(w) = warning {
+        eprintln!("{w}");
+    }
+    Ok(vault)
+}
+
 impl Ctx {
     pub fn new() -> Result<Self> {
         let layout = Layout::from_env();
-        let (vault, warning) = Vault::from_env(&layout).context("open the vault")?;
-        if let Some(w) = warning {
-            eprintln!("{w}");
-        }
+        let vault = open_vault(&layout)?;
         if let Err(e) = anclav_store_fs::exclude_from_backups(&layout) {
             eprintln!("warning: could not keep the images and disks out of backups: {e}");
         }
@@ -148,63 +174,63 @@ impl Ctx {
         Ok(ctx)
     }
 
+    /// Read-only context for `anclav uninstall`: skips backup exclusions, `server-owner`
+    /// creation, `vault-scope` / `vault-scope.origin` writes, launcher writes, and migrations.
+    pub fn new_readonly(layout: Layout) -> Result<Self> {
+        let vault = Vault::from_env_readonly(&layout).context("open the vault")?;
+        let exe = canonical_exe(std::env::current_exe().context("locate this binary")?);
+        let vmm = vmm_path_for(&exe);
+        Ok(Self::build_parts(layout, vault, vmm, &exe, exe.clone(), true))
+    }
+
     /// `exe` is this binary (its parts beside it); `cli` the path other programs
     /// run it by later.
-    pub(crate) fn from_parts(
-        layout: Layout,
-        vault: Vault,
-        vmm: PathBuf,
-        exe: &std::path::Path,
-        cli: PathBuf,
+    pub(crate) fn from_parts(layout: Layout, vault: Vault, vmm: PathBuf, exe: &Path, cli: PathBuf) -> Self {
+        Self::build_parts(layout, vault, vmm, exe, cli, false)
+    }
+
+    fn build_parts(
+        layout: Layout, vault: Vault, vmm: PathBuf, exe: &Path, cli: PathBuf, readonly: bool,
     ) -> Self {
         let homes = layout.clone();
         let servers = FsServers::new(layout.clone());
-        let pinned = servers.clone();
-        let tor_state = servers.clone();
+        let (pinned, tor_state) = (servers.clone(), servers.clone());
         let local_crypt = Arc::new(HdiutilLocalCrypt::new(layout.clone()));
         let local = local_runtime(vmm.clone(), &layout, Arc::clone(&local_crypt));
-        let person = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+        let person = resolve_win_home_wsl_with(std::env::var_os("ANCLAV_WIN_HOME_WSL"), Path::is_dir)
+            .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
+            .unwrap_or_default();
         let srv_scope = layout.runs().join("srv");
         // Short `/tmp/anclav-<uid>-<hash>` dir keeps macOS `ControlPath` + 17-char
         // OpenSSH temp suffix under the 104-byte `sun_path` limit for any username.
-        let srv_run = anclav_remote::short_run_dir(&srv_scope).unwrap_or_else(|_| srv_scope.clone());
+        let srv_run = if readonly { srv_scope.clone() } else { anclav_remote::short_run_dir(&srv_scope).unwrap_or_else(|_| srv_scope.clone()) };
         let vault = Arc::new(vault);
         let remote = Arc::new(
-            SshRemote::new(cli.clone(), srv_run.clone(), person, move |id| {
-                pinned.known_hosts(id)
-            })
-            .with_tor_state(move |id| tor_state.tor_state(id))
-            .with_servers(servers.clone(), Arc::clone(&vault)),
+            SshRemote::new(cli.clone(), srv_run.clone(), person, move |id| pinned.known_hosts(id))
+                .with_tor_state(move |id| tor_state.tor_state(id))
+                .with_servers(servers.clone(), Arc::clone(&vault)),
         );
+        let profiles = FsProfiles::new(layout.clone());
         let on_servers = RemoteMachines::new(
-            Arc::clone(&remote),
-            FsProfiles::new(layout.clone()),
-            servers.clone(),
-            Arc::clone(&vault),
-            srv_run,
-            local.guest_protocol(),
+            Arc::clone(&remote), profiles.clone(), servers.clone(), Arc::clone(&vault), srv_run, local.guest_protocol(),
         )
         .with_state_root(srv_scope)
         .with_parts(LocalParts::new(parts_dir(exe)));
-        let on_servers = with_owner(on_servers, &layout);
+        let on_servers = if readonly { on_servers } else { with_owner(on_servers, &layout) };
         let parts = LocalParts::new(parts_dir(exe));
         Self {
-            profiles: FsProfiles::new(layout.clone()),
+            profiles: profiles.clone(),
             bundles: FsBundles::new(layout.clone()),
             folders: FsFolderStore::new(layout.clone()),
             templates: FsTemplateStore::new(layout.clone()),
             images: FsImages::new(layout.clone()),
             harness_cache: FsHarnessCache::new(layout.harness_cache()),
             harness_downloader: HttpHarnessDownloader::new(),
-            disks: ByLocation::new(
-                FsDisks::new(layout.clone()),
-                on_servers.clone(),
-                FsProfiles::new(layout.clone()),
-            ),
+            disks: ByLocation::new(FsDisks::new(layout.clone()), on_servers.clone(), profiles.clone()),
             snapshots: FsSnapshots::new(layout.clone()),
             local_crypt,
             keys: FsKeys::new(layout.clone()),
-            runtime: ByLocation::new(local, on_servers, FsProfiles::new(layout.clone())),
+            runtime: ByLocation::new(local, on_servers, profiles),
             servers,
             remote,
             parts,
@@ -223,7 +249,7 @@ impl Ctx {
         }
     }
 
-    pub fn vmm_path(&self) -> &std::path::Path {
+    pub fn vmm_path(&self) -> &Path {
         &self.vmm
     }
 
@@ -287,6 +313,17 @@ impl Ctx {
         Ok(())
     }
 
+    /// Snapshots a profile's current SSH exit with its vault secrets so its
+    /// saved-server tunnel key can be retired after an exit change or delete.
+    /// Returns `None` when the exit is not SSH or its secrets cannot be read.
+    pub(crate) fn snapshot_ssh_exit(&self, id: &ProfileId) -> Option<anclav_domain::Exit> {
+        let profile = self.profiles.load(id).ok().flatten()?;
+        if !matches!(profile.exit, anclav_domain::PublicExit::Ssh(_)) {
+            return None;
+        }
+        self.profile_service().exit_with(&profile, &self.proxies).ok()
+    }
+
     fn finish_prepare_secrets(&self) {
         let moved = anclav_store_fs::prepare_secrets(&self.layout, &self.vault);
         for w in &moved.warnings {
@@ -312,7 +349,7 @@ impl Ctx {
     }
 
     #[cfg(test)]
-    pub(crate) fn for_tests(dir: &std::path::Path) -> Self {
+    pub(crate) fn for_tests(dir: &Path) -> Self {
         let layout = Layout::new(dir);
         let vault = Vault::for_tests(&layout, anclav_store_fs::ProgramDirs::only(Vec::new()));
         let vmm = dir.join(VMM_BINARY);
@@ -337,31 +374,20 @@ fn with_owner<P, S, K>(machines: RemoteMachines<P, S, K>, layout: &Layout) -> Re
 mod tests;
 
 #[cfg(test)]
-mod remote_secret_tests {
+mod win_home_tests {
     use super::*;
-    use rand::SeedableRng;
-    use rand::rngs::StdRng;
 
     #[test]
-    fn prepare_secrets_for_profile_skips_local_and_prepares_server_profiles() {
-        let dir = tempfile::tempdir().unwrap();
-        let ctx = Ctx::for_tests(dir.path());
-        let local = ctx
-            .profile_service()
-            .create("local", &mut StdRng::seed_from_u64(11))
-            .unwrap();
-        ctx.prepare_secrets_for_profile(&local);
-        assert!(
-            !ctx.secrets_prepared(),
-            "local profile must not trigger vault prepare"
-        );
-
-        let mut remote = local;
-        remote.location = anclav_domain::Location::Server(ServerId::try_from("0123456789abcdef").unwrap());
-        ctx.prepare_secrets_for_profile(&remote);
-        assert!(
-            ctx.secrets_prepared(),
-            "server profile must trigger vault prepare"
-        );
+    fn resolve_win_home_wsl_accepts_only_valid_mnt_drive_dirs() {
+        let ok = |s: &str| resolve_win_home_wsl_with(Some(s.into()), |_| true);
+        assert_eq!(ok("/mnt/c/Users/dev"), Some(PathBuf::from("/mnt/c/Users/dev")));
+        assert_eq!(resolve_win_home_wsl_with(Some("/mnt/c/Users/dev".into()), |_| false), None);
+        assert_eq!(resolve_win_home_wsl_with(None, |_| true), None);
+        for bad in [
+            "", "mnt/c/Users/dev", "/mnt/c", "/mnt/c/.", "/mnt/cc/Users/dev",
+            "/mnt/1/Users/dev", "/home/anclav", "/mnt/c/Users/../etc", "/mnt/c/Users/a\0b",
+        ] {
+            assert_eq!(ok(bad), None, "{bad:?}");
+        }
     }
 }

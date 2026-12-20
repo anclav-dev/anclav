@@ -1,0 +1,32 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "build": {
+    "beforeBuildCommand": "",
+    "beforeBundleCommand": ""
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "icon": [
+      "icons/icon.ico",
+      "icons/win-icon.png"
+    ],
+    "resources": {
+      "../../build/app/anclav-engine-linux-x86_64.tar.gz": "anclav-engine-linux-x86_64.tar.gz",
+      "../../build/app/anclav.exe": "anclav.exe",
+      "../../build/app/extensions/session-transfer": "extensions/session-transfer",
+      "../../build/app/server-parts": "server-parts"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "displayLanguageSelector": false,
+        "languages": ["English", "Russian", "Spanish", "SimpChinese", "Japanese", "Korean"],
+        "installerIcon": "icons/icon.ico",
+        "sidebarImage": "nsis/sidebar.bmp",
+        "headerImage": "nsis/header.bmp",
+        "installerHooks": "nsis/hooks.nsh"
+      }
+    }
+  }
+}

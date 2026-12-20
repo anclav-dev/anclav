@@ -4,7 +4,7 @@
 
 use anclav_app::{ProfileEntryChoice, save_default_entry, set_profile_entry as apply_profile_entry};
 use anclav_domain::{EntryConfig, Exit, WireGuard, check_route};
-use tauri::AppHandle;
+use crate::AppHandle;
 use zeroize::Zeroizing;
 
 use crate::entry::{EntryOverrideView, EntryRouteView, override_view, route_view};
@@ -58,10 +58,12 @@ pub async fn set_wireguard_exit_text(
         let wg = parse_wg_text(text)?;
         shared.core.prepare_secrets();
         let profile = shared.core.profile(&id)?;
+        let saved = crate::ssh_exit::snapshot_ssh_exit(&shared.core, &profile);
         let profile = shared
             .core
             .profile_service()
             .set_exit(&profile.id, &Exit::WireGuard(Box::new(wg)))?;
+        let _ = shared.core.servers().retire_exit_key(&saved, &Exit::None);
         changed(app, shared, &profile.id);
         crate::events::exit_changed(app, &shared.core, &profile);
         crate::reach::refresh(app, &profile.id);
@@ -84,6 +86,7 @@ pub async fn set_profile_entry_wireguard_text(
         let saved = apply_profile_entry(
             &shared.core.profiles,
             &*shared.core.vault,
+            &shared.core.proxies,
             &pid,
             ProfileEntryChoice::Custom(EntryConfig::WireGuard(Box::new(wg))),
         )?;

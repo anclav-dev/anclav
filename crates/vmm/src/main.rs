@@ -339,7 +339,7 @@ fn configure(
         projects,
         net,
         idle,
-        routes,
+        routes: control::RouteTable::new(routes),
         book,
         journal,
         host_build: host_build_live.clone(),

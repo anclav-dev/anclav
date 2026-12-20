@@ -41,11 +41,11 @@ export function ProcessWindow() {
     if (name) document.title = t('{name} — Processes', { name })
   }, [name])
   const close = () => { void api.processWindowClose() }
-  const linux = isTauri() && desktopPlatform() === 'linux'
+  const nativeFrame = isTauri() && desktopPlatform() !== 'mac'
   return (
     <div className="flex h-dvh w-full flex-col overflow-hidden bg-background">
       <ContextMenuHost />
-      {linux ? null : (
+      {nativeFrame ? null : (
         <div data-tauri-drag-region data-process-window-titlebar
           className="flex h-(--detached-topbar-height) shrink-0 items-center justify-between gap-2 border-b border-border/60 pe-3">
           <div data-tauri-drag-region className="flex min-w-0 items-center gap-1.5 text-xs leading-none text-muted-foreground">

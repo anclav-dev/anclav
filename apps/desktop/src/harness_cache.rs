@@ -1,7 +1,7 @@
 //! Host-side SHA-256-verified harness binary cache commands for Settings → Storage.
 
 use serde::Serialize;
-use tauri::AppHandle;
+use crate::AppHandle;
 
 use crate::core::Core;
 use crate::error::CommandResult;

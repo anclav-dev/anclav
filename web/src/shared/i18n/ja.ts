@@ -26,6 +26,7 @@ import { jaTransfer } from './ja/transfer'
 import { jaVault } from './ja/vault'
 import { jaBrowserBlock } from './ja/browser-block'
 import { jaHints } from './ja/hints'
+import { jaWinEngine } from './ja/win-engine'
 
 export const ja: Record<string, string> = {
   ...jaProjects,
@@ -75,6 +76,9 @@ export const ja: Record<string, string> = {
   'Loading profiles…': 'プロファイルを読み込み中…',
   "Couldn't load profiles": 'プロファイルを読み込めませんでした',
   'No profiles yet': 'プロファイルはまだありません',
+  'Create your first profile': '最初のプロファイルを作成',
+  'Each profile runs in its own isolated machine with dedicated browser, files, and secrets.': '各プロファイルは専用のブラウザ・ファイル・シークレットを備えた独立したマシンで動作します。',
+  'Isolated VM · Browser · Vault': '隔離 VM · ブラウザ · ボールト',
   '{n} profile|{n} profiles': '{n} 件のプロファイル',
   'Name': '名前',
   'Draw again': '別の候補',
@@ -388,4 +392,5 @@ export const ja: Record<string, string> = {
   'Checks': 'チェック',
   'Copied password · clears in 30s': 'パスワードをコピーしました · 30秒後に消去',
   '{n} files left': '残り {n} 件のファイル',
+  ...jaWinEngine,
 }

@@ -15,7 +15,7 @@
      back is fitted and fully redrawn at once, not when it happens to notice;
    - characters are as wide as the machine's programs count them (Unicode 11:
      an emoji takes two cells), or the line being edited drifts off the cursor;
-   - ⌘ keys act as in the usual terminal apps (`commandKey`).
+   - platform shortcuts act as in the usual terminal apps (`commandKey`).
    The connection to the shell is the caller's. */
 import { FitAddon } from '@xterm/addon-fit'
 import { Unicode11Addon } from '@xterm/addon-unicode11'
@@ -27,7 +27,6 @@ import '@xterm/xterm/css/xterm.css'
 import type { TerminalSettings } from '~/shared/api'
 import { APPEARANCE_EVENT, APPEARANCE_KEY } from '~/shared/appearance'
 import { t } from '~/shared/i18n'
-import { isMacPlatform } from '~/shared/lib/keybindings'
 import { clipboard } from '~/shared/ui/context-menu'
 
 import { commandKey, createPasteGuard, runCommandKey } from './keys'
@@ -172,22 +171,21 @@ export function createView({ onData, onResize, onLink, onBell }: {
     e.preventDefault()
     e.stopImmediatePropagation()
   }
-  if (isMacPlatform()) {
-    // Capture phase suppresses any native `paste` dispatched by the macOS Edit
-    // menu right after a handled `⌘V` keydown so `term.paste()` runs once.
-    box.addEventListener('paste', onPaste, true)
-    term.attachCustomKeyEventHandler(e => {
-      const act = commandKey(e)
-      if (!act) return true
-      // Every phase of the press is ours; it acts once, as it goes down.
-      e.preventDefault()
-      if (e.type === 'keydown') {
-        if (act === 'paste') pasteGuard.arm()
-        runCommandKey(term, act, clipboard, () => disposed)
-      }
-      return false
-    })
-  }
+  // Capture phase suppresses any native `paste` dispatched right after a
+  // handled paste shortcut (`⌘V` on macOS, `Ctrl+Shift+V` on Linux) so
+  // `term.paste()` runs once.
+  box.addEventListener('paste', onPaste, true)
+  term.attachCustomKeyEventHandler(e => {
+    const act = commandKey(e)
+    if (!act) return true
+    // Every phase of the press is ours; it acts once, as it goes down.
+    e.preventDefault()
+    if (e.type === 'keydown') {
+      if (act === 'paste') pasteGuard.arm()
+      runCommandKey(term, act, clipboard, () => disposed)
+    }
+    return false
+  })
   term.loadAddon(new WebLinksAddon((_e, uri) => onLink(uri)))
   term.onData(onData)
   term.onResize(({ cols, rows }) => onResize(cols, rows))

@@ -86,6 +86,14 @@ export const STORAGE_KEYS = {
   starPromptStarts: local('anclav.starPrompt.starts'),
   /** Permanent one-time dismissal flag for the GitHub star prompt (`1`). */
   starPromptDismissed: local('anclav.starPrompt.dismissed'),
+  /** Total app launch sessions counted toward calm, earned non-intrusive prompts. */
+  appLaunches: local('anclav.app.launches'),
+  /** Timestamp (ms since epoch) when the user was first seen for the GitHub star prompt. */
+  starPromptFirstSeen: local('anclav.starPrompt.firstSeen'),
+  /** Timestamp (ms since epoch) until which the GitHub star prompt is snoozed. */
+  starPromptSnoozedUntil: local('anclav.starPrompt.snoozedUntil'),
+  /** Number of times the user snoozed the GitHub star prompt (`Later` / `×` / `Escape`). */
+  starPromptSnoozeCount: local('anclav.starPrompt.snoozeCount'),
   /** Dismissed host resource pressure notices (`shared/host-pressure.ts`). */
   hostPressureDismissed: local('anclav.hostPressure.dismissed'),
   /** «Processes»: each view's columns, their order, widths and sort
@@ -106,12 +114,22 @@ export const STORAGE_KEYS = {
   profileModulesCollapsed: local('anclav.profile.modules.collapsed'),
   /** Profile ids whose current automatic-stop notice was dismissed (`shared/stop-notice-store.ts`). */
   dismissedStopNotices: local('anclav.profile.stopNotice.dismissed'),
+  /** Transient cross-window toast action signal (`shared/failure-toast.ts`), immediately removed after dispatch. */
+  crossWindowToastAction: local('anclav.toast.action'),
+  /** First-run 3-step onboarding completed or skipped (`1`). */
+  onboardingDone: local('anclav.onboarding.done'),
+  /** Last release version shown in the one-time «What's new» dialog (`0.4.0`). */
+  seenReleaseHighlights: local('anclav.releaseHighlights.seen'),
 
   // The preview's stand-in for the core's settings (`api-preview.ts`): it
   // outlives the reload a language change makes.
   previewUi: session('anclav.preview.ui'),
   /** First-run guest-image setup screen dismissed for this app session (`1`). */
   imageGateDismissed: session('anclav.image-gate-dismissed'),
+  /** Active step and mode preserved across onboarding language-switch reloads. */
+  onboardingDraft: session('anclav.onboarding.draft'),
+  /** Marker (`1`) ensuring page reloads within the same app session do not double-count `appLaunches`. */
+  appLaunchRecorded: session('anclav.app.launchRecorded'),
 } as const
 
 /** The real storage of an area, or `null` when it is closed or there is no

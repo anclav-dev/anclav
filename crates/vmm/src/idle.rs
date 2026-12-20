@@ -105,28 +105,39 @@ impl Idle {
     /// in-flight final sync and never reset `Idle` back to `Running`.
     pub(crate) fn serialize_stop(
         &self,
+        idle: bool,
         teardown: impl FnOnce(),
         power_off: impl FnOnce() -> std::io::Result<()>,
-        on_powered_off: impl FnOnce(),
+        on_powered_off: impl FnOnce(bool),
     ) -> std::io::Result<()> {
         let mut phase = self.stop_gate.lock().unwrap_or_else(PoisonError::into_inner);
-        if *phase == StopPhase::PoweredOff {
-            return Ok(());
-        }
+        let origin_idle = match *phase {
+            StopPhase::PoweredOff => return Ok(()),
+            StopPhase::None => {
+                self.mark_lifecycle(Lifecycle::Stopping);
+                *phase = StopPhase::TornDown { idle };
+                teardown();
+                idle
+            }
+            StopPhase::TornDown { idle: origin_idle } => {
+                self.mark_lifecycle(Lifecycle::Stopping);
+                origin_idle
+            }
+        };
+        power_off()?;
+        *phase = StopPhase::PoweredOff;
+        self.mark_lifecycle(Lifecycle::Stopped);
+        on_powered_off(origin_idle);
+        Ok(())
+    }
+
+    fn mark_lifecycle(&self, lifecycle: Lifecycle) {
         {
             let mut s = self.lock();
-            s.lifecycle = Lifecycle::Stopped;
+            s.lifecycle = lifecycle;
             s.rev = s.rev.wrapping_add(1);
         }
         self.woken.notify_all();
-        if *phase == StopPhase::None {
-            *phase = StopPhase::TornDown;
-            teardown();
-        }
-        power_off()?;
-        *phase = StopPhase::PoweredOff;
-        on_powered_off();
-        Ok(())
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
@@ -146,7 +157,7 @@ impl Idle {
     /// The machine is ready: idle monitoring and probes start from now.
     pub fn ready(&self) {
         self.change(|s| {
-            if s.lifecycle != Lifecycle::Stopped {
+            if !matches!(s.lifecycle, Lifecycle::Stopping | Lifecycle::Stopped) {
                 s.lifecycle = Lifecycle::Running;
                 (s.idle_elapsed, s.grace_end, s.gave_back) = (Duration::ZERO, None, false);
             }
@@ -241,6 +252,16 @@ impl Idle {
         let mut s = self.lock();
         s.advance_time(mono, wall, self.grace_duration);
         s.evaluate(mono, wall, self.grace_duration).1
+    }
+
+    #[cfg(test)]
+    pub(crate) fn stop_phase(&self) -> StopPhase {
+        *self.stop_gate.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn lifecycle(&self) -> Lifecycle {
+        self.lock().lifecycle
     }
 }
 

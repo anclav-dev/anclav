@@ -167,8 +167,9 @@ describe('Wave 2A — Create & Start, NoImageScreen, and Browser automation', ()
       calls.push(`takeFonts:${sys}`)
       return { noneFound: false, view: { ...macosView, fonts: { ...macosView.fonts!, taken: true, missing: [] } } }
     }
-    const origBrowserRestart = api.browserRestart
     api.browserRestart = async () => { calls.push('browserRestart') }
+    const origUa = Object.getOwnPropertyDescriptor(navigator, 'userAgent')
+    Object.defineProperty(navigator, 'userAgent', { value: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', configurable: true })
 
     try {
       renderUi(h(BrowserSection, { profile: sampleProfile(), onChange: () => {} }))
@@ -180,7 +181,8 @@ describe('Wave 2A — Create & Start, NoImageScreen, and Browser automation', ()
       await pickOption('System', 'macOS')
       await waitFor(() => assert.ok(calls.includes('takeFonts:macos')))
     } finally {
-      api.browserRestart = origBrowserRestart
+      if (origUa) Object.defineProperty(navigator, 'userAgent', origUa)
+      else delete (navigator as { userAgent?: string }).userAgent
     }
   })
 })

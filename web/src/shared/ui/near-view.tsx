@@ -7,10 +7,12 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 /** How far beyond the viewport content is already mounted. */
 const MARGIN = '1200px 0px'
 
-export function NearView({ children, estimate }: {
+export function NearView({ children, estimate, root = null }: {
   children: ReactNode
   /** Height in px before the content was ever shown. */
   estimate: number
+  /** Scroll container for `IntersectionObserver` (`null` = browser viewport). */
+  root?: Element | null
 }) {
   const box = useRef<HTMLDivElement>(null)
   // The height the box keeps while its content is away: the last one seen.
@@ -26,12 +28,12 @@ export function NearView({ children, estimate }: {
         const seen = !entry.isIntersecting && el.offsetHeight ? el.offsetHeight : null
         setView(v => ({ near: entry.isIntersecting, height: seen ?? v.height }))
       }
-    }, { rootMargin: MARGIN })
+    }, { root, rootMargin: MARGIN })
     observer.observe(el)
     return () => observer.disconnect()
-  }, [])
+  }, [root])
   return (
-    <div ref={box} style={view.near ? undefined : { height: view.height }}>
+    <div ref={box} className="shrink-0" style={view.near ? undefined : { height: view.height }}>
       {view.near ? children : null}
     </div>
   )

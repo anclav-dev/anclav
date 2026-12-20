@@ -12,34 +12,11 @@ use anclav_vmm_protocol::{EnabledToolSpec, HostBuildSpec};
 
 use crate::asks::AskOutcome;
 use crate::io::{
-    STOPPED, diff_changed_scripts, load_approved_baseline, load_permissions, lookup_project,
+    PermissionsLoad, STOPPED, diff_changed_scripts, load_approved_baseline, load_permissions, lookup_project,
     map_error_to_response,
 };
-use crate::live::ProjectAllowlist;
+use crate::live::unknown_project_reason;
 use crate::{Bridge, PER_STREAM_OUTPUT_CAP, SYNC_FLUSH_TIMEOUT, TOOL_NOT_ENABLED, refused};
-
-/// Maximum project names listed in an unknown-project refusal.
-const MAX_LISTED_PROJECTS: usize = 16;
-
-/// Neutral, actionable refusal when a requested project is not in the live allowlist.
-fn unknown_project_reason(allowlist: &ProjectAllowlist) -> String {
-    let guard = allowlist
-        .read()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if guard.is_empty() {
-        return "unknown project: no synced project folders are connected; ask the user to attach a project folder in Projects first".to_owned();
-    }
-    let total = guard.len();
-    let mut names: Vec<String> = guard
-        .keys()
-        .take(MAX_LISTED_PROJECTS)
-        .map(|k| k.chars().filter(|c| !c.is_control()).collect())
-        .collect();
-    if total > MAX_LISTED_PROJECTS {
-        names.push("...".to_owned());
-    }
-    format!("unknown project: available synced projects: {}", names.join(", "))
-}
 
 /// Asks the person to enable a computer tool that is not yet enabled for this profile (ADR 0038).
 pub fn request_enable(bridge: &Bridge, name: &str) -> HostBuildWireResponse {
@@ -256,6 +233,29 @@ fn evaluate_scripts(
     Ok((changed, Some(snapshot.into_baseline())))
 }
 
+/// Refusal returned when `<ANCLAV_HOME>/permissions.json` cannot be read safely.
+const PERMISSIONS_UNREADABLE: &str = "host build permissions store is unreadable";
+
+/// Reads the persisted permission for `(profile_id, tool_id)`, failing closed on unreadable stores
+/// or disabled tools and revoking any stale in-memory session grants.
+fn check_disk_permission(bridge: &Bridge, tool_id: &str) -> Result<Option<Grant>, HostBuildWireResponse> {
+    match load_permissions(&bridge.spec.permissions_path, &bridge.live) {
+        PermissionsLoad::Loaded(perms) => {
+            let perm = perms.get(&profile_subject(&bridge.spec.profile_id), &tool_capability(tool_id));
+            if !perm.enabled {
+                bridge.live.clear_session_grant(tool_id);
+                return Err(refused(TOOL_NOT_ENABLED));
+            }
+            Ok(Some(perm.grant))
+        }
+        PermissionsLoad::Absent => Ok(None),
+        PermissionsLoad::Unreadable => {
+            bridge.live.clear_all_session_grants();
+            Err(refused(PERMISSIONS_UNREADABLE))
+        }
+    }
+}
+
 /// Applies the single ADR 0038 permission gate, queuing a 2-minute ask when needed.
 fn authorize_run(
     bridge: &Bridge,
@@ -264,20 +264,9 @@ fn authorize_run(
     changed_scripts: Vec<String>,
     snapshot_baseline: Option<&TrustBaseline>,
 ) -> Result<AllowedBy, HostBuildWireResponse> {
-    let stored_grant = match load_permissions(&bridge.spec.permissions_path, &bridge.live) {
-        Some(perms) => {
-            let perm = perms.get(
-                &profile_subject(&bridge.spec.profile_id),
-                &tool_capability(&tool.id),
-            );
-            if !perm.enabled {
-                return Err(refused(TOOL_NOT_ENABLED));
-            }
-            perm.grant
-        }
-        None => Grant::Ask,
-    };
-    let in_session = bridge.live.is_in_session(&tool.id);
+    let disk_grant = check_disk_permission(bridge, &tool.id)?;
+    let stored_grant = disk_grant.unwrap_or(Grant::Ask);
+    let in_session = bridge.live.session_active(&tool.id, disk_grant);
     let effective_grant = if in_session {
         stored_grant.max(Grant::Session)
     } else {
@@ -361,8 +350,15 @@ fn ask_run_permission(
             reason: "denied by the person".into(),
         });
     };
+    let post_disk_grant = match check_disk_permission(bridge, &tool.id) {
+        Ok(grant) => grant,
+        Err(resp) => {
+            bridge.live.record_run(req, None, ToolRunResult::Denied, None);
+            return Err(resp);
+        }
+    };
     if applied.session {
-        bridge.live.grant_session(&tool.id);
+        bridge.live.grant_session(&tool.id, post_disk_grant);
         if let Some(sb) = snapshot_baseline {
             bridge.live.remember_baseline(&req.project, sb.clone());
         }

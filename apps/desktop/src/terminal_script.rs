@@ -9,7 +9,7 @@ use std::io;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
-use tauri::AppHandle;
+use crate::AppHandle;
 
 use crate::Shared;
 use crate::error::{Code, CommandError, CommandResult};

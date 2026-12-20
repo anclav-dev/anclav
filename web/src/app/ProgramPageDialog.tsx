@@ -291,7 +291,7 @@ function HeadlessHints({ commands, onCopy }: { commands: readonly string[]; onCo
 
 function WarningBox({ children }: { children: string }) {
   return (
-    <div role="note" className="flex items-start gap-2 rounded-md border border-warning/32 bg-warning-surface px-3 py-2 text-xs text-warning-foreground">
+    <div role="note" className="flex items-start gap-2 py-1 text-xs text-warning-foreground">
       <TriangleAlertIcon aria-hidden className="mt-0.5 size-3.5 shrink-0 text-warning-foreground" />
       <span>{children}</span>
     </div>

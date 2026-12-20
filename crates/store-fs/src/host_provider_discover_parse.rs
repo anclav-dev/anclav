@@ -285,6 +285,19 @@ pub(crate) fn parse_opencode(raw: &str) -> Vec<ResolvedHostConfig> {
                 }
                 continue;
             };
+            let is_known = opencode_db::map_builtin_provider(key).is_some()
+                || opencode_db::known_provider_env(key).is_some();
+            let is_canonical = is_known
+                && headers.is_empty()
+                && matches!(parsed_url.port(), None | Some(443))
+                && opencode_db::canonical_provider_host(key)
+                    .is_some_and(|h| parsed_url.host().eq_ignore_ascii_case(h));
+            if is_canonical {
+                if let Some(item) = api_key.and_then(|k| opencode_key_only(key, &slug, label, models, k)) {
+                    out.push(item);
+                }
+                continue;
+            }
             let pkg = obj
                 .get("package")
                 .or_else(|| obj.get("npm"))

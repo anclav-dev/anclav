@@ -190,11 +190,13 @@ function previewNewSettingsApi(later: <T>(value: T) => Promise<T>) {
       return later({ ...settings })
     },
     confirmAppQuit: () => later(undefined),
+    cancelAppQuit: () => later(undefined),
     onQuitRequested: () => () => {},
   }
 }
 
 type SettingsPreviewKeys =
+  | 'winEngineStatus' | 'winEngineSetup' | 'onWinEngineStatus'
   | 'sshCommand' | 'openInTerminal' | 'openTerminal' | 'terminalType' | 'terminalGreeting'
   | 'terminalWindowShow' | 'terminalWindowClose' | 'terminalProfile' | 'terminalSettings'
   | 'setTerminalSettings' | 'terminalFonts' | 'onTerminalSettings' | 'onTerminalMoved'
@@ -202,7 +204,7 @@ type SettingsPreviewKeys =
   | 'appSettings' | 'usage' | 'usageHistory' | 'setShownProfile' | 'diskUse' | 'overview' | 'uiSettings' | 'setLanguage' | 'setKeybindings'
   | 'setUiSize' | 'onUiSize' | 'onLanguage'
   | 'setLogDays' | 'setLogFileMib' | 'clearLogs' | 'setStripUploadMetadata' | 'setSshConfig' | 'setMcpEnabled'
-  | 'setLaunchAtLogin' | 'setToolAskAlert' | 'setAutoUpdateComponents' | 'confirmAppQuit' | 'onQuitRequested'
+  | 'setLaunchAtLogin' | 'setToolAskAlert' | 'setAutoUpdateComponents' | 'confirmAppQuit' | 'cancelAppQuit' | 'onQuitRequested'
   | 'listMcpClients' | 'installMcpClient' | 'uninstallMcpClient' | 'runDoctor'
   | 'importImage'
   | 'importImageFrom' | 'removeOldImages' | 'setIdle' | 'setUpdateHarnesses' | 'setMenuBarIcon'
@@ -345,5 +347,8 @@ export function previewSettingsApi(
     ...previewNewSettingsApi(later),
     ...previewTelemetryApi(later, settings.about.version),
     clipboardWrite: text => navigator.clipboard.writeText(text),
+    winEngineStatus: () => later({ state: 'not_applicable' as const }),
+    winEngineSetup: () => later({ state: 'not_applicable' as const }),
+    onWinEngineStatus: () => () => {},
   }
 }

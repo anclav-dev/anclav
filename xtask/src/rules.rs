@@ -125,6 +125,14 @@ const ALLOWED: &[(&str, &[&str])] = &[
             "anclav-accounts",
         ],
     ),
+    // Framed stdio multiplexer between the Windows shell and WSL2 anclav-daemon.
+    ("anclav-win-bridge", &[]),
+    // Windows host adapter for the WSL2 engine (distro lifecycle, 9p watcher, DPAPI key, loopback bridges).
+    ("anclav-win-host", &["anclav-win-bridge"]),
+    // Thin Windows CLI shim (`anclav.exe`) forwarding into the WSL2 anclav-engine.
+    ("anclav-win-cli-shim", &["anclav-win-host"]),
+    // Custom dark Windows installer and uninstaller (`anclav-setup.exe`).
+    ("anclav-win-setup", &["anclav-win-host"]),
 ];
 const COMPOSITION_ROOTS: &[&str] = &["anclav-cli", "anclav-desktop", "xtask"];
 /// The only files allowed to contain `unsafe` (ADR 0014).
@@ -132,6 +140,10 @@ const UNSAFE_ALLOWED: &[&str] = &[
     "crates/vmm/src/krun.rs",
     "crates/runtime-krun/src/proc_usage.rs",
     "apps/desktop/src/macos_swipe.rs",
+    "apps/desktop/src/win_app/win32_ffi.rs",
+    "apps/desktop/src/win_app/win32_fs.rs",
+    "crates/win-cli-shim/src/dpapi.rs",
+    "crates/win-setup/src/win32.rs",
 ];
 const MAX_LINES: usize = 400;
 const SOURCE_DIRS: &[&str] = &["crates", "xtask", "apps"];

@@ -2,80 +2,62 @@
    `TelemetryPreviewDialog`) and 1-click redacted error reporting
    (`FailureNote` + `ErrorReportDialog`). */
 import { strict as assert } from 'node:assert'
-import { afterEach, describe, it } from 'node:test'
+import { after, afterEach, before, describe, it } from 'node:test'
 
 import { act, fireEvent, h, renderUi, screen, userClick, waitFor } from './render.ts'
+import { StarPrompt } from '../src/app/StarPrompt.tsx'
+import { resetSessionPromptsForTest } from '../src/app/star-prompt-model.ts'
 import { TelemetryPrompt } from '../src/app/TelemetryPrompt.tsx'
 import { TelemetryRow } from '../src/features/settings/components/TelemetryRow.tsx'
-import { api, CoreError, type AppUpdateCheck, type ErrorReportPreview, type TelemetryView } from '../src/shared/api.ts'
+import {
+  api, CoreError, type AppUpdateCheck, type ErrorReportPreview, type TelemetryView,
+} from '../src/shared/api.ts'
 import { checkAppUpdate, resetAppUpdateStoreForTest } from '../src/shared/app-update-store.ts'
-import { publishTelemetryState, subscribeTelemetryState } from '../src/shared/telemetry-store.ts'
+import { STORAGE_KEYS, readStored, removeStored, writeStored } from '../src/shared/storage.ts'
+import { publishTelemetryState } from '../src/shared/telemetry-store.ts'
 import { FailureNote } from '../src/shared/ui/failure-note.tsx'
+import { TelemetryPreviewDialog } from '../src/shared/ui/TelemetryPreviewDialog.tsx'
+import { publishWinEngineReadiness, resetWinEngineStoreForTests } from '../src/shared/win-engine-store.ts'
 
-const SAMPLE_PREVIEW_OFF = JSON.stringify({
-  schema: 1,
-  installId: null,
-  appVersion: '0.3.9',
-  os: 'macos',
-  arch: 'aarch64',
-  profileCount: 2,
-}, null, 2)
+// Without IntersectionObserver, `NearView` mounts every code block in happy-dom.
+const observer = Object.getOwnPropertyDescriptor(globalThis, 'IntersectionObserver')
+before(() => { Reflect.deleteProperty(globalThis, 'IntersectionObserver') })
+after(() => { if (observer) Object.defineProperty(globalThis, 'IntersectionObserver', observer) })
 
-const SAMPLE_PREVIEW_ON = JSON.stringify({
-  schema: 1,
-  installId: '11111111-1111-4111-8111-111111111111',
-  appVersion: '0.3.9',
-  os: 'macos',
-  arch: 'aarch64',
-  profileCount: 2,
+const samplePreview = (installId: string | null) => JSON.stringify({
+  schema: 1, installId, appVersion: '0.3.9', os: 'macos', arch: 'aarch64', profileCount: 2,
 }, null, 2)
-
-const SAMPLE_PREVIEW_ROTATED = JSON.stringify({
-  schema: 1,
-  installId: '22222222-2222-4222-8222-222222222222',
-  appVersion: '0.3.9',
-  os: 'macos',
-  arch: 'aarch64',
-  profileCount: 2,
-}, null, 2)
+const SAMPLE_PREVIEW_OFF = samplePreview(null)
+const SAMPLE_PREVIEW_ON = samplePreview('11111111-1111-4111-8111-111111111111')
+const SAMPLE_PREVIEW_ROTATED = samplePreview('22222222-2222-4222-8222-222222222222')
 
 function makeTelemetryView(overrides: Partial<TelemetryView> = {}): TelemetryView {
   return {
-    enabled: false,
-    asked: false,
-    envDisabled: false,
-    installId: null,
-    endpoint: 'https://telemetry.anclav.sh/v1/ping',
-    previewJson: SAMPLE_PREVIEW_OFF,
+    enabled: false, asked: false, envDisabled: false, installId: null,
+    endpoint: 'https://telemetry.anclav.sh/v1/ping', previewJson: SAMPLE_PREVIEW_OFF,
     ...overrides,
   }
 }
 
-const saved = {
-  telemetryState: api.telemetryState,
-  setTelemetry: api.setTelemetry,
-  resetTelemetryId: api.resetTelemetryId,
-  buildErrorReport: api.buildErrorReport,
-  sendErrorReport: api.sendErrorReport,
-  clipboardWrite: api.clipboardWrite,
-  hasFocus: document.hasFocus,
+const savedApi = {
+  telemetryState: api.telemetryState, setTelemetry: api.setTelemetry, resetTelemetryId: api.resetTelemetryId,
+  buildErrorReport: api.buildErrorReport, sendErrorReport: api.sendErrorReport, clipboardWrite: api.clipboardWrite,
 }
+const savedHasFocus = document.hasFocus
 
 afterEach(() => {
-  Object.assign(api, {
-    telemetryState: saved.telemetryState,
-    setTelemetry: saved.setTelemetry,
-    resetTelemetryId: saved.resetTelemetryId,
-    buildErrorReport: saved.buildErrorReport,
-    sendErrorReport: saved.sendErrorReport,
-    clipboardWrite: saved.clipboardWrite,
-  })
-  document.hasFocus = saved.hasFocus
+  Object.assign(api, savedApi)
+  document.hasFocus = savedHasFocus
+  removeStored(STORAGE_KEYS.appLaunches)
+  removeStored(STORAGE_KEYS.appLaunchRecorded)
+  removeStored(STORAGE_KEYS.starPromptDismissed)
+  resetSessionPromptsForTest()
   resetAppUpdateStoreForTest()
+  resetWinEngineStoreForTests()
 })
 
-describe('TelemetryPrompt first-run opt-in flow', () => {
-  it('renders 1-click actions, opens verbatim JSON preview, and calls setTelemetry(false, true) on No thanks', async () => {
+describe('TelemetryPrompt opt-in flow', () => {
+  it('opens JSON preview, ignores Escape over dialog, and permanently disables on Don\'t show again', async () => {
     document.hasFocus = () => true
     const calls: [boolean, boolean][] = []
     api.telemetryState = async () => makeTelemetryView()
@@ -84,11 +66,10 @@ describe('TelemetryPrompt first-run opt-in flow', () => {
       return makeTelemetryView({ enabled, asked })
     }
 
-    renderUi(h(TelemetryPrompt, { delayMs: 15, pollMs: 10 }))
+    renderUi(h(TelemetryPrompt, { delayMs: 15, pollMs: 10, minLaunches: 1 }))
     assert.ok(await screen.findByText('Help improve anclav?'))
     assert.ok(screen.getByText('Optional anonymous statistics. Off by default — never collects code, paths, keys, or IP.'))
-    assert.equal(screen.queryByRole('checkbox'), null, 'prompt must use 1-click actions without a checkbox')
-    assert.equal(screen.queryByRole('button', { name: 'Save' }), null)
+    assert.equal(screen.queryByRole('checkbox'), null)
 
     await userClick(screen.getByRole('button', { name: 'Show JSON' }))
     const dialog = await screen.findByRole('dialog')
@@ -96,19 +77,17 @@ describe('TelemetryPrompt first-run opt-in flow', () => {
     assert.ok(dialog.textContent?.includes('"appVersion": "0.3.9"'))
     assert.equal(screen.queryByRole('button', { name: 'Reset anonymous ID' }), null)
 
-    // Escape while preview dialog is open must not submit/dismiss TelemetryPrompt underneath.
     await act(async () => { fireEvent.keyDown(window, { key: 'Escape' }) })
     assert.equal(calls.length, 0)
-
     await userClick(screen.getAllByRole('button', { name: 'Close' }).at(-1)!)
     await waitFor(() => assert.equal(screen.queryByRole('dialog'), null))
 
-    await userClick(screen.getByRole('button', { name: 'No thanks' }))
+    await userClick(screen.getByRole('button', { name: "Don't show again" }))
     await waitFor(() => assert.deepEqual(calls, [[false, true]]))
     assert.equal(screen.queryByText('Help improve anclav?'), null)
   })
 
-  it('calls setTelemetry(true, true) on Enable and hides prompt', async () => {
+  it('calls setTelemetry(true, true) on Enable and snoozes via Later, ×, and Escape without calling setTelemetry', async () => {
     document.hasFocus = () => true
     const calls: [boolean, boolean][] = []
     api.telemetryState = async () => makeTelemetryView()
@@ -117,63 +96,183 @@ describe('TelemetryPrompt first-run opt-in flow', () => {
       return makeTelemetryView({ enabled, asked, installId: '11111111-1111-4111-8111-111111111111', previewJson: SAMPLE_PREVIEW_ON })
     }
 
-    renderUi(h(TelemetryPrompt, { delayMs: 15, pollMs: 10 }))
+    // Later, ×, and Escape snooze for the current session only (no setTelemetry call) and reappear on next session.
+    const v1 = renderUi(h(TelemetryPrompt, { delayMs: 15, pollMs: 10, minLaunches: 1 }))
+    assert.ok(await screen.findByText('Help improve anclav?'))
+    await userClick(screen.getByRole('button', { name: 'Later' }))
+    assert.equal(screen.queryByText('Help improve anclav?'), null)
+    assert.equal(calls.length, 0)
+    v1.unmount()
+
+    resetSessionPromptsForTest()
+    const v2 = renderUi(h(TelemetryPrompt, { delayMs: 15, pollMs: 10, minLaunches: 1 }))
+    assert.ok(await screen.findByText('Help improve anclav?'))
+    await userClick(screen.getByRole('button', { name: 'Close' }))
+    assert.equal(screen.queryByText('Help improve anclav?'), null)
+    assert.equal(calls.length, 0)
+    v2.unmount()
+
+    resetSessionPromptsForTest()
+    const v3 = renderUi(h(TelemetryPrompt, { delayMs: 15, pollMs: 10, minLaunches: 1 }))
+    assert.ok(await screen.findByText('Help improve anclav?'))
+    await act(async () => { fireEvent.keyDown(window, { key: 'Escape' }) })
+    assert.equal(screen.queryByText('Help improve anclav?'), null)
+    assert.equal(calls.length, 0)
+    v3.unmount()
+
+    resetSessionPromptsForTest()
+    const v4 = renderUi(h(TelemetryPrompt, { delayMs: 15, pollMs: 10, minLaunches: 1 }))
     assert.ok(await screen.findByText('Help improve anclav?'))
     await userClick(screen.getByRole('button', { name: 'Enable' }))
     await waitFor(() => assert.deepEqual(calls, [[true, true]]))
     assert.equal(screen.queryByText('Help improve anclav?'), null)
-  })
+    v4.unmount()
 
-  it('dismisses with setTelemetry(false, true) on Escape and stays hidden when asked or envDisabled', async () => {
-    document.hasFocus = () => true
-    const calls: [boolean, boolean][] = []
-    api.telemetryState = async () => makeTelemetryView()
-    api.setTelemetry = async (enabled, asked) => {
-      calls.push([enabled, asked])
-      return makeTelemetryView({ enabled, asked })
-    }
-
-    const v1 = renderUi(h(TelemetryPrompt, { delayMs: 15, pollMs: 10 }))
-    assert.ok(await screen.findByText('Help improve anclav?'))
-    await act(async () => { fireEvent.keyDown(window, { key: 'Escape' }) })
-    await waitFor(() => assert.deepEqual(calls, [[false, true]]))
-    assert.equal(screen.queryByText('Help improve anclav?'), null)
-    v1.unmount()
-
+    resetSessionPromptsForTest()
     api.telemetryState = async () => makeTelemetryView({ envDisabled: true })
-    const v2 = renderUi(h(TelemetryPrompt, { delayMs: 15, pollMs: 10 }))
-    await new Promise(r => setTimeout(r, 45))
+    const v5 = renderUi(h(TelemetryPrompt, { delayMs: 15, pollMs: 10, minLaunches: 1 }))
+    await new Promise(r => setTimeout(r, 40))
     assert.equal(screen.queryByText('Help improve anclav?'), null)
-    v2.unmount()
+    v5.unmount()
   })
 
-  it('aborts showing when re-fetched telemetryState is already asked and syncs via telemetry-store', async () => {
+  it('enforces session pacing: launch 1 none, launch 2 telemetry only, launch 3 max 1 prompt per session', async () => {
+    document.hasFocus = () => true
+    api.telemetryState = async () => makeTelemetryView()
+
+    // Session 1: neither TelemetryPrompt nor StarPrompt shows; both share launch count 1.
+    const s1 = renderUi(h('div', null, h(StarPrompt, { idleMs: 25, pollMs: 10 }), h(TelemetryPrompt, { delayMs: 25, pollMs: 10 })))
+    await new Promise(r => setTimeout(r, 50))
+    assert.equal(readStored(STORAGE_KEYS.appLaunches), '1')
+    assert.equal(screen.queryByText('Help improve anclav?'), null, 'launch 1 shows no telemetry prompt')
+    assert.equal(screen.queryByText('Enjoying anclav?'), null, 'launch 1 shows no star prompt')
+    s1.unmount()
+
+    // Session 2: TelemetryPrompt appears after calm idle (activity resets timer); StarPrompt stays hidden.
+    removeStored(STORAGE_KEYS.appLaunchRecorded)
+    resetSessionPromptsForTest()
+    const s2 = renderUi(h('div', null, h(StarPrompt, { idleMs: 35, pollMs: 15 }), h(TelemetryPrompt, { delayMs: 35, pollMs: 15 })))
+    assert.equal(readStored(STORAGE_KEYS.appLaunches), '2')
+    await new Promise(r => setTimeout(r, 15))
+    window.dispatchEvent(new Event('pointerdown'))
+    await new Promise(r => setTimeout(r, 15))
+    assert.equal(screen.queryByText('Help improve anclav?'), null, 'activity must reset idle timer')
+    assert.ok(await screen.findByText('Help improve anclav?'))
+    assert.equal(screen.queryByText('Enjoying anclav?'), null, 'StarPrompt waits for launch 3')
+    s2.unmount()
+
+    // Session 3 (telemetry still unanswered): TelemetryPrompt claims the single session slot; StarPrompt waits.
+    removeStored(STORAGE_KEYS.appLaunchRecorded)
+    writeStored(STORAGE_KEYS.starPromptStarts, '4')
+    resetSessionPromptsForTest()
+    const s3a = renderUi(h('div', null, h(TelemetryPrompt, { delayMs: 15, pollMs: 10 }), h(StarPrompt, { idleMs: 35, pollMs: 10, minAgeMs: 0 })))
+    assert.equal(readStored(STORAGE_KEYS.appLaunches), '3')
+    assert.ok(await screen.findByText('Help improve anclav?'))
+    await new Promise(r => setTimeout(r, 55))
+    assert.equal(screen.queryByText('Enjoying anclav?'), null, 'max 1 prompt per session while telemetry claimed slot')
+    s3a.unmount()
+
+    // Next session after telemetry is answered: StarPrompt claims the slot cleanly.
+    writeStored(STORAGE_KEYS.appLaunches, '3')
+    writeStored(STORAGE_KEYS.appLaunchRecorded, '1')
+    writeStored(STORAGE_KEYS.starPromptStarts, '4')
+    resetSessionPromptsForTest()
+    api.telemetryState = async () => makeTelemetryView({ asked: true })
+    const s3b = renderUi(h('div', null, h(TelemetryPrompt, { delayMs: 15, pollMs: 10 }), h(StarPrompt, { idleMs: 20, pollMs: 10, minAgeMs: 0 })))
+    assert.ok(await screen.findByText('Enjoying anclav?'))
+    assert.equal(screen.queryByText('Help improve anclav?'), null)
+    s3b.unmount()
+  })
+
+  it('suppresses during [data-onboarding], aborts on re-fetched asked: true, and ignores stale initial fetch', async () => {
     document.hasFocus = () => true
     let reads = 0
-    api.telemetryState = async () => {
-      reads += 1
-      return makeTelemetryView({ asked: reads >= 2 })
-    }
-    const v1 = renderUi(h(TelemetryPrompt, { delayMs: 15, pollMs: 10 }))
-    await new Promise(r => setTimeout(r, 55))
-    assert.ok(reads >= 2, 're-fetches telemetryState immediately before showing')
+    api.telemetryState = async () => { reads += 1; return makeTelemetryView({ asked: reads >= 2 }) }
+    const v1 = renderUi(h(TelemetryPrompt, { delayMs: 15, pollMs: 10, minLaunches: 1 }))
+    await new Promise(r => setTimeout(r, 50))
+    assert.ok(reads >= 2)
     assert.equal(screen.queryByText('Help improve anclav?'), null)
     v1.unmount()
 
-    const published: TelemetryView[] = []
-    const unsub = subscribeTelemetryState(v => published.push(v))
+    const onboarding = document.createElement('div')
+    onboarding.setAttribute('data-onboarding', '')
+    document.body.appendChild(onboarding)
     try {
+      resetSessionPromptsForTest()
       api.telemetryState = async () => makeTelemetryView()
-      api.setTelemetry = async (enabled, asked) => makeTelemetryView({ enabled, asked })
-      const v2 = renderUi(h(TelemetryPrompt, { delayMs: 15, pollMs: 10 }))
+      const v2 = renderUi(h(TelemetryPrompt, { delayMs: 15, pollMs: 10, minLaunches: 1 }))
+      await new Promise(r => setTimeout(r, 45))
+      assert.equal(screen.queryByText('Help improve anclav?'), null, 'must stay hidden during onboarding')
+      onboarding.remove()
       assert.ok(await screen.findByText('Help improve anclav?'))
       await act(async () => { publishTelemetryState(makeTelemetryView({ enabled: true, asked: true })) })
       await waitFor(() => assert.equal(screen.queryByText('Help improve anclav?'), null))
-      assert.equal(published.length, 1)
       v2.unmount()
     } finally {
-      unsub()
+      onboarding.remove()
     }
+
+    resetSessionPromptsForTest()
+    let resolveInitial!: (v: TelemetryView) => void
+    api.telemetryState = () => new Promise<TelemetryView>(r => { resolveInitial = r })
+    const v3 = renderUi(h(TelemetryPrompt, { delayMs: 15, pollMs: 10, minLaunches: 1 }))
+    await act(async () => { publishTelemetryState(makeTelemetryView({ enabled: false, asked: true })) })
+    await act(async () => { resolveInitial(makeTelemetryView({ enabled: false, asked: false })) })
+    await new Promise(r => setTimeout(r, 45))
+    assert.equal(screen.queryByText('Help improve anclav?'), null)
+    v3.unmount()
+  })
+
+  it('retries telemetryState after cold-start failure when Windows engine transitions from checking to ready', async () => {
+    document.hasFocus = () => true
+    let calls = 0
+    api.telemetryState = async () => {
+      calls += 1
+      if (calls === 1) throw new Error('WSL2 engine is not running')
+      return makeTelemetryView()
+    }
+    publishWinEngineReadiness({ state: 'checking' })
+    const v = renderUi(h(TelemetryPrompt, { delayMs: 15, pollMs: 10, minLaunches: 1 }))
+    await waitFor(() => assert.equal(calls, 1))
+    assert.equal(screen.queryByText('Help improve anclav?'), null)
+    await act(async () => {
+      publishWinEngineReadiness({
+        state: 'ready',
+        probe: {
+          arch: 'x86_64', kernel: '6.6.87-microsoft-standard-WSL2', cpu_virt: 'intel_vmx',
+          kvm: 'read_write', fuse_rw: true, interop_blocked: true, engine_version: '0.3.9',
+        },
+      })
+    })
+    assert.ok(await screen.findByText('Help improve anclav?'))
+    assert.ok(calls >= 2)
+    v.unmount()
+  })
+})
+
+describe('TelemetryPreviewDialog pretty-printed CodeLines and Copy JSON', () => {
+  it('pretty-prints minified JSON via CodeLines, highlights tokens, copies formatted JSON, and falls back on invalid JSON', async () => {
+    const minified = '{"schema":1,"appVersion":"0.3.9","os":"macos"}'
+    const expected = JSON.stringify(JSON.parse(minified), null, 2)
+    const copied: string[] = []
+    api.clipboardWrite = async text => { copied.push(text) }
+
+    const view = renderUi(h(TelemetryPreviewDialog, { open: true, view: makeTelemetryView({ previewJson: minified }), onClose: () => {} }))
+    const preview = await waitFor(() => {
+      const el = document.querySelector('[data-slot="telemetry-json-preview"]')
+      assert.ok(el)
+      return el
+    })
+    assert.deepEqual([...preview.querySelectorAll('span[aria-hidden]')].map(el => el.textContent), ['1', '2', '3', '4', '5'])
+    assert.deepEqual([...preview.querySelectorAll('span.whitespace-pre-wrap')].map(el => el.textContent), expected.split('\n'))
+    await waitFor(() => assert.ok(preview.querySelector('span[style*="color"]')))
+
+    await userClick(screen.getByRole('button', { name: 'Copy JSON' }))
+    await waitFor(() => assert.deepEqual(copied, [expected]))
+    view.unmount()
+
+    renderUi(h(TelemetryPreviewDialog, { open: true, view: makeTelemetryView({ previewJson: 'not valid json' }), onClose: () => {} }))
+    await waitFor(() => assert.ok(document.querySelector('[data-slot="telemetry-json-preview"]')?.textContent?.includes('not valid json')))
   })
 })
 
@@ -198,19 +297,14 @@ describe('TelemetryRow in Settings', () => {
     api.setTelemetry = async (enabled, asked) => {
       toggleCalls.push([enabled, asked])
       return makeTelemetryView({
-        enabled,
-        asked,
-        installId: enabled ? '11111111-1111-4111-8111-111111111111' : null,
+        enabled, asked, installId: enabled ? '11111111-1111-4111-8111-111111111111' : null,
         previewJson: enabled ? SAMPLE_PREVIEW_ON : SAMPLE_PREVIEW_OFF,
       })
     }
     api.resetTelemetryId = async () => {
       resetCalls += 1
       return makeTelemetryView({
-        enabled: true,
-        asked: true,
-        installId: '22222222-2222-4222-8222-222222222222',
-        previewJson: SAMPLE_PREVIEW_ROTATED,
+        enabled: true, asked: true, installId: '22222222-2222-4222-8222-222222222222', previewJson: SAMPLE_PREVIEW_ROTATED,
       })
     }
 
@@ -238,27 +332,12 @@ describe('FailureNote 1-click redacted ErrorReportDialog', () => {
     const sentPayloads: string[] = []
     const redacted: ErrorReportPreview = {
       endpoint: 'https://telemetry.anclav.sh/v1/error',
-      json: JSON.stringify({
-        code: 'machineFailed',
-        message: 'The machine did not start.',
-        detail: 'failed reading /<user>/secret.key from <ip>',
-      }, null, 2),
+      json: JSON.stringify({ code: 'machineFailed', message: 'The machine did not start.', detail: 'failed reading /<user>/secret.key from <ip>' }, null, 2),
     }
+    api.buildErrorReport = async (code, message, detail) => { builtArgs.push([code, message, detail]); return redacted }
+    api.sendErrorReport = async json => { sentPayloads.push(json) }
 
-    api.buildErrorReport = async (code, message, detail) => {
-      builtArgs.push([code, message, detail])
-      return redacted
-    }
-    api.sendErrorReport = async json => {
-      sentPayloads.push(json)
-    }
-
-    const err = new CoreError({
-      kind: 'failed',
-      code: 'machineFailed',
-      params: { detail: 'failed reading /Users/alice/secret.key from 10.0.0.42' },
-    })
-
+    const err = new CoreError({ kind: 'failed', code: 'machineFailed', params: { detail: 'failed reading /Users/alice/secret.key from 10.0.0.42' } })
     renderUi(h(FailureNote, { error: err }))
     assert.equal(builtArgs.length, 0, 'buildErrorReport must not run before user clicks Report…')
     assert.ok(screen.getByRole('button', { name: 'Copy details' }))
@@ -283,13 +362,8 @@ describe('FailureNote 1-click redacted ErrorReportDialog', () => {
     assert.equal(screen.queryByRole('button', { name: 'Report…' }), null)
     v1.unmount()
 
-    api.buildErrorReport = async () => ({
-      endpoint: 'https://telemetry.anclav.sh/v1/error',
-      json: '{"code":"internal"}',
-    })
-    api.sendErrorReport = async () => {
-      throw new Error('offline: network unreachable')
-    }
+    api.buildErrorReport = async () => ({ endpoint: 'https://telemetry.anclav.sh/v1/error', json: '{"code":"internal"}' })
+    api.sendErrorReport = async () => { throw new Error('offline: network unreachable') }
 
     const withDetail = new CoreError({ kind: 'failed', code: 'internal', params: { detail: 'panic at line 1' } })
     renderUi(h(FailureNote, { error: withDetail }))
@@ -303,30 +377,18 @@ describe('FailureNote 1-click redacted ErrorReportDialog', () => {
 })
 
 describe('app-update-store DO_NOT_TRACK / ANCLAV_NO_TELEMETRY suppression', () => {
-  const origTelemetryState = api.telemetryState
-
-  afterEach(() => {
-    api.telemetryState = origTelemetryState
-    resetAppUpdateStoreForTest()
-  })
-
   it('suppresses silent background update checks when envDisabled is true while manual checks still run', async () => {
     const sample: AppUpdateCheck = {
-      currentVersion: '0.3.9',
-      latestVersion: '0.4.0',
-      updateAvailable: true,
+      currentVersion: '0.3.9', latestVersion: '0.4.0', updateAvailable: true,
       releaseUrl: 'https://github.com/anclav-dev/anclav/releases/tag/v0.4.0',
     }
     let checks = 0
     api.telemetryState = async () => makeTelemetryView({ envDisabled: true })
     const checkFn = async () => { checks += 1; return sample }
 
-    const bgResult = await checkAppUpdate({ silent: true, background: true, checkFn })
-    assert.equal(bgResult, null)
+    assert.equal(await checkAppUpdate({ silent: true, background: true, checkFn }), null)
     assert.equal(checks, 0, 'background check must be suppressed under envDisabled')
-
-    const manualResult = await checkAppUpdate({ checkFn })
-    assert.deepEqual(manualResult, sample)
+    assert.deepEqual(await checkAppUpdate({ checkFn }), sample)
     assert.equal(checks, 1, 'explicit manual check must still run')
   })
 })

@@ -6,7 +6,8 @@ use std::time::Duration;
 
 use anclav_app::ServerParts;
 use anclav_domain::{Arch, PartVersion, Server, ServerHealth};
-use tauri::{AppHandle, Manager};
+use tauri::Manager;
+use crate::AppHandle;
 
 use crate::Shared;
 use crate::error::CommandResult;

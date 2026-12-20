@@ -30,6 +30,7 @@ export const zhBrowser: Record<string, string> = {
   'Take from this computer': '从此电脑提取字体',
   'Choose a folder…': '选择文件夹…',
   'Folder of Windows fonts': 'Windows 字体文件夹',
+  'Folder of macOS fonts': 'macOS 字体文件夹',
   'No fonts of this system there': '其中未找到该系统的字体',
   'Not taken yet: sites see too few of its fonts': '尚未提取：网站看到的该系统字体过少',
   '{n} families, every base one': '{n} 种字体族，基础字体齐全',
@@ -293,4 +294,5 @@ export const zhBrowser: Record<string, string> = {
   'Installs the isolated browser and its components on this VPS.': '将在此 VPS 上安装隔离浏览器及其组件。',
   'Installing browser…': '正在安装浏览器…',
   'Enter your sudo password in Terminal to finish installing the browser.': '请在终端中输入 sudo 密码以完成浏览器安装。',
+  'Extension pages': '扩展分页',
 }

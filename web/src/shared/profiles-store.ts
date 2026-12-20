@@ -10,6 +10,7 @@ import { t } from './i18n'
 import { showFailure } from './failure-toast'
 import { clearStopNoticesForActive } from './stop-notice-store'
 import { showError } from './ui/error-toast'
+import { onWinEngineBecameRunnable } from './win-engine-store'
 
 export type ProfilesState =
   | { status: 'loading' }
@@ -20,6 +21,7 @@ let state: ProfilesState = { status: 'loading' }
 let byId = new Map<string, ProfileSummary>()
 const subscribers = new Set<() => void>()
 let following = false
+let loadSeq = 0
 
 /** Deep structural equality for plain JSON profile summary values so unchanged
  *  profiles keep their object reference across `PROFILES_EVENT` refreshes. */
@@ -62,9 +64,10 @@ function set(next: ProfilesState) {
 }
 
 function load() {
+  const seq = ++loadSeq
   api.listProfiles().then(
-    profiles => set({ status: 'ready', profiles }),
-    (error: unknown) => set({ status: 'error', message: errorMessage(error) }),
+    profiles => { if (seq === loadSeq) set({ status: 'ready', profiles }) },
+    (error: unknown) => { if (seq === loadSeq) set({ status: 'error', message: errorMessage(error) }) },
   )
 }
 
@@ -82,8 +85,15 @@ function tellFailure(e: MachineError) {
 function follow() {
   if (following) return
   following = true
-  api.onProfiles(profiles => set({ status: 'ready', profiles }))
+  api.onProfiles(profiles => {
+    loadSeq += 1
+    set({ status: 'ready', profiles })
+  })
   api.onMachineError(tellFailure)
+  onWinEngineBecameRunnable(() => {
+    if (state.status === 'error') set({ status: 'loading' })
+    load()
+  })
   load()
 }
 

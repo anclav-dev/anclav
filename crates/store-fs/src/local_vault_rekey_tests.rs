@@ -161,3 +161,69 @@ fn a_damaged_leftover_is_named_and_kept_never_vault_enc() {
         "{said}"
     );
 }
+
+#[test]
+fn a_stale_local_vault_gets_scope_changed_after_a_completed_rekey() {
+    let (d, keys) = (tempfile::tempdir().unwrap(), Arc::new(MockKeys::default()));
+    let home = d.path();
+    crate::scope::set_scope(home, OLD).unwrap();
+    let old = vault(home, OLD, &keys);
+    let stale = vault(home, OLD, &keys);
+    SecretVault::set(&old, &vault_id(1), &profile_secret("kept")).unwrap();
+    // Warm `stale`'s in-process master-key cache before the rekey runs.
+    assert_eq!(
+        SecretVault::get(&stale, &vault_id(1)).unwrap(),
+        profile_secret("kept")
+    );
+
+    // Another process completes `rekey()`: `vault-scope` is `NEW` and `vault.enc.next` is gone.
+    let fresh = old
+        .rekey(NEW, || crate::scope::set_scope(home, NEW))
+        .unwrap();
+    assert!(!home.join(VAULT_PENDING_FILE).exists());
+
+    // Both reads (`read_settled`) and writes (`settle_pending_locked`) must report `ScopeChanged`,
+    // never `VaultError::Decrypt`.
+    let read_err = SecretVault::get(&stale, &vault_id(1)).unwrap_err();
+    assert!(read_err.is::<ScopeChanged>(), "{read_err}");
+    let write_err = SecretVault::set(&stale, &vault_id(2), &profile_secret("stale")).unwrap_err();
+    assert!(write_err.is::<ScopeChanged>(), "{write_err}");
+
+    assert_eq!(
+        SecretVault::get(&fresh, &vault_id(1)).unwrap(),
+        profile_secret("kept")
+    );
+    assert!(SecretVault::get(&fresh, &vault_id(2)).unwrap().is_empty());
+}
+
+#[test]
+fn a_vault_reloads_new_scope_after_a_completed_rekey() {
+    let (d, keys) = (tempfile::tempdir().unwrap(), Arc::new(MockKeys::default()));
+    let layout = crate::layout::Layout::new(d.path());
+    let app = crate::vault_choice::Vault::local_for_tests(&layout, keys.clone()).unwrap();
+    let cli = crate::vault_choice::Vault::local_for_tests(&layout, keys).unwrap();
+    SecretVault::set(&app, &vault_id(1), &profile_secret("kept")).unwrap();
+    // Hold onto the pre-rekey `Store` (as if `current()` returned right before `cli` rekeyed).
+    let stale_store = app.current().unwrap();
+
+    cli.new_scope(&layout, &[vault_id(1)], &[], &[]).unwrap();
+    assert!(!d.path().join(VAULT_PENDING_FILE).exists());
+
+    // The pre-rekey store signals `ScopeChanged` on both read and write...
+    let read_err = SecretVault::get(&*stale_store, &vault_id(1)).unwrap_err();
+    assert!(read_err.is::<ScopeChanged>(), "{read_err}");
+    let write_err = SecretVault::set(&*stale_store, &vault_id(2), &profile_secret("stale")).unwrap_err();
+    assert!(write_err.is::<ScopeChanged>(), "{write_err}");
+
+    // ...and `Vault` seamlessly follows the new scope on subsequent reads and writes.
+    assert_eq!(
+        SecretVault::get(&app, &vault_id(1)).unwrap(),
+        profile_secret("kept")
+    );
+    assert_eq!(app.scope(), cli.scope());
+    SecretVault::set(&app, &vault_id(2), &profile_secret("after-rekey")).unwrap();
+    assert_eq!(
+        SecretVault::get(&cli, &vault_id(2)).unwrap(),
+        profile_secret("after-rekey")
+    );
+}

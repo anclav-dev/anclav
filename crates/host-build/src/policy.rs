@@ -17,8 +17,8 @@ use serde::{Deserialize, Serialize};
 mod scan;
 
 use crate::error::HostBuildError;
-use crate::policy_cargo::extract_cargo_custom_build;
-use crate::policy_classify::{extract_cargo_proc_macro_src_dir, is_under_dir};
+use crate::policy_cargo::{extract_cargo_custom_build, extract_cargo_proc_macro};
+use crate::policy_classify::is_under_dir;
 pub use crate::policy_classify::{is_build_script, normalize_relative_path};
 use crate::policy_hash::{finalize_snapshot, hash_regular_bytes};
 
@@ -142,15 +142,42 @@ where
 
     let mut custom_builds = BTreeSet::new();
     let mut proc_macro_dirs = BTreeSet::new();
+    let mut proc_macro_files = BTreeSet::new();
+    let mut invalid_manifests = Vec::new();
     for (path, bytes) in &all_entries {
-        if is_cargo_toml(path)
-            && let Ok(text) = std::str::from_utf8(bytes)
-        {
-            if let Ok(Some(custom)) = extract_cargo_custom_build(path, text) {
-                custom_builds.insert(custom.to_ascii_lowercase());
+        if is_cargo_toml(path) {
+            let Ok(text) = std::str::from_utf8(bytes) else {
+                invalid_manifests.push(path.clone());
+                continue;
+            };
+            match extract_cargo_custom_build(path, text) {
+                Ok(Some(custom)) => {
+                    if path_enters_skipped_dir(&custom) {
+                        invalid_manifests.push(path.clone());
+                    } else {
+                        custom_builds.insert(custom.to_ascii_lowercase());
+                    }
+                }
+                Ok(None) => {}
+                Err(_) => invalid_manifests.push(path.clone()),
             }
-            if let Ok(Some(src_dir)) = extract_cargo_proc_macro_src_dir(path, text) {
-                proc_macro_dirs.insert(src_dir.to_ascii_lowercase());
+            match extract_cargo_proc_macro(path, text) {
+                Ok(Some(pm)) => {
+                    if let Some(lib_path) = pm.lib_path {
+                        if path_enters_skipped_dir(&lib_path) {
+                            invalid_manifests.push(path.clone());
+                        } else {
+                            let lib_parent = lib_path
+                                .rsplit_once('/')
+                                .map_or_else(String::new, |(parent, _)| parent.to_ascii_lowercase());
+                            proc_macro_dirs.insert(lib_parent);
+                            proc_macro_files.insert(lib_path.to_ascii_lowercase());
+                        }
+                    }
+                    proc_macro_dirs.insert(pm.crate_dir.to_ascii_lowercase());
+                }
+                Ok(None) => {}
+                Err(_) => invalid_manifests.push(path.clone()),
             }
         }
     }
@@ -158,13 +185,27 @@ where
     let mut scripts: BTreeMap<String, String> = BTreeMap::new();
     for (path, bytes) in &all_entries {
         let path_lc = path.to_ascii_lowercase();
-        let is_proc_macro_src = proc_macro_dirs.iter().any(|d| is_under_dir(&path_lc, d));
+        let is_proc_macro_src = !path_enters_skipped_dir(path)
+            && (proc_macro_files.contains(&path_lc)
+                || proc_macro_dirs.iter().any(|d| is_under_dir(&path_lc, d)));
         if is_build_script(path) || custom_builds.contains(&path_lc) || is_proc_macro_src {
             scripts.insert(path.clone(), hash_regular_bytes(bytes));
         }
     }
 
     let snapshot = finalize_snapshot(scripts);
+    if !invalid_manifests.is_empty() {
+        invalid_manifests.sort();
+        invalid_manifests.dedup();
+        let digest = snapshot.digest.clone();
+        return (
+            snapshot,
+            TrustDecision::NeedsApproval {
+                changed_scripts: invalid_manifests,
+                digest,
+            },
+        );
+    }
     let decision = decide(&snapshot, approved);
     (snapshot, decision)
 }

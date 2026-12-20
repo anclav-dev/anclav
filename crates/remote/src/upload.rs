@@ -124,8 +124,8 @@ impl SshRemote {
         self.master(server)?;
         let mut file = std::fs::File::open(local)?;
         let size = file.metadata()?.len();
-        let child = self
-            .call(server, &[])
+        let call = self.call(server, &[]);
+        let child = call
             .command()
             .arg(remote(script))
             .stdin(Stdio::piped())
@@ -134,6 +134,7 @@ impl SshRemote {
             .spawn()?;
         let feed: bounded::Feed = Box::new(move |input, told| send(&mut file, input, told));
         let out = bounded::finish(child, upload_limits(size), feed, sent)?;
+        drop(call);
         Ok(classify_output(remote_path, &out))
     }
 }
