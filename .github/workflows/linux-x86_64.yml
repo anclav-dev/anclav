@@ -18,7 +18,7 @@ permissions:
 
 jobs:
   linux-x86_64:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-22.04
     timeout-minutes: 55
     steps:
       - name: Checkout
@@ -52,7 +52,7 @@ jobs:
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@v2
         with:
-          key: linux-x86_64
+          key: linux-x86_64-ubuntu2204
           cache-on-failure: true
 
       - name: Restore amd64 microVM kernel cache
