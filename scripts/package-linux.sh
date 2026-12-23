@@ -261,16 +261,43 @@ Icon=anclav
 Terminal=false
 Type=Application
 Categories=Development;System;Utility;
+StartupWMClass=anclav-desktop
 EOF
+
+if ! command -v python3 >/dev/null 2>&1; then
+  echo "package-linux.sh: python3 is required to bundle AppImage runtime libraries" >&2
+  exit 1
+fi
+python3 -B "$ROOT/scripts/bundle-appimage-deps.py" "$APPDIR"
 
 cat > "$APPDIR/AppRun" <<'EOF'
 #!/bin/sh
-HERE="$(dirname "$(readlink -f "$0")")"
-export PATH="${HERE}/usr/bin:${PATH}"
+set -eu
+if [ -n "${APPDIR:-}" ] && [ -d "${APPDIR}" ]; then
+  HERE="${APPDIR}"
+else
+  HERE="$(dirname "$(readlink -f "$0")")"
+fi
+export PATH="${HERE}/usr/bin${PATH:+:${PATH}}"
 if [ "${1:-}" = "--cli" ]; then
   shift
   exec "${HERE}/usr/bin/anclav" "$@"
 fi
+export LD_LIBRARY_PATH="${HERE}/usr/lib:${HERE}/usr/lib/gdk-pixbuf-2.0/2.10.0/loaders${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
+export XDG_DATA_DIRS="${HERE}/usr/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+if [ -f "${HERE}/usr/share/glib-2.0/schemas/gschemas.compiled" ]; then
+  export GSETTINGS_SCHEMA_DIR="${HERE}/usr/share/glib-2.0/schemas"
+fi
+export WEBKIT_EXEC_PATH="${HERE}/usr/lib/webkit2gtk-4.1"
+export WEBKIT_INJECTED_BUNDLE_PATH="${HERE}/usr/lib/webkit2gtk-4.1/injected-bundle"
+if [ -d "${HERE}/usr/lib/gio/modules" ]; then
+  export GIO_MODULE_DIR="${HERE}/usr/lib/gio/modules"
+fi
+if [ -f "${HERE}/usr/lib/gdk-pixbuf-2.0/2.10.0/loaders.cache" ]; then
+  export GDK_PIXBUF_MODULE_FILE="${HERE}/usr/lib/gdk-pixbuf-2.0/2.10.0/loaders.cache"
+  export GDK_PIXBUF_MODULEDIR="${HERE}/usr/lib/gdk-pixbuf-2.0/2.10.0/loaders"
+fi
+cd "${HERE}"
 exec "${HERE}/usr/bin/anclav-desktop" "$@"
 EOF
 chmod 755 "$APPDIR/AppRun"

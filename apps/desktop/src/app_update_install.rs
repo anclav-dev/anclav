@@ -7,7 +7,9 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+#[cfg(any(target_os = "macos", test))]
+use std::process::Command;
+use std::process::Stdio;
 
 #[path = "app_update_state.rs"]
 mod state;
@@ -120,7 +122,8 @@ pub(crate) const LINUX_RELAUNCH_SCRIPT: &str = concat!(
     "if mv \"$target\" \"$prev\" && mv \"$next\" \"$target\"; then ",
     "  rm -f \"$prev\"; ",
     "  [ -n \"$staged_dir\" ] && rm -rf \"$staged_dir\"; ",
-    "  unset APPDIR APPIMAGE ARGV0 OWD LD_LIBRARY_PATH XDG_DATA_DIRS GSETTINGS_SCHEMA_DIR WEBKIT_EXEC_PATH GIO_MODULE_DIR GST_PLUGIN_SYSTEM_PATH; ",
+    "  cd \"${OWD:-${HOME:-/}}\" 2>/dev/null || cd /; ",
+    "  unset APPDIR APPIMAGE ARGV0 OWD LD_LIBRARY_PATH XDG_DATA_DIRS GSETTINGS_SCHEMA_DIR WEBKIT_EXEC_PATH WEBKIT_INJECTED_BUNDLE_PATH GIO_MODULE_DIR GDK_PIXBUF_MODULE_FILE GDK_PIXBUF_MODULEDIR GST_PLUGIN_SYSTEM_PATH; ",
     "  \"$target\" </dev/null >/dev/null 2>&1 & ",
     "else [ -e \"$prev\" ] && mv \"$prev\" \"$target\" 2>/dev/null || true; rm -f \"$next\"; fi"
 );
@@ -294,7 +297,8 @@ pub fn spawn_replace_and_relaunch(current_app: &Path, staged_app: &Path) -> Comm
     fs::copy(staged_app, &sibling)?;
     fs::set_permissions(&sibling, fs::Permissions::from_mode(0o755))?;
     let staged_dir = staged_app.parent().unwrap_or_else(|| Path::new(""));
-    Command::new("/bin/sh")
+    anclav_host_program::for_the_person("/bin/sh")
+        .current_dir(parent)
         .args(["-c", LINUX_RELAUNCH_SCRIPT, "--"])
         .arg(std::process::id().to_string())
         .arg(current_app)

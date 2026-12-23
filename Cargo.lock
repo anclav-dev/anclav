@@ -127,7 +127,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-accounts"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "anclav-domain",
  "anyhow",
@@ -140,7 +140,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-app"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "anclav-domain",
  "rand 0.9.5",
@@ -150,7 +150,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-cli"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "anclav-app",
  "anclav-domain",
@@ -181,7 +181,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-desktop"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "anclav-app",
  "anclav-domain",
@@ -225,7 +225,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-domain"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "aes",
  "aes-gcm",
@@ -255,7 +255,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-guest-agent"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "anclav-accounts",
  "anclav-domain",
@@ -280,7 +280,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-guest-protocol"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "anclav-domain",
  "serde",
@@ -290,7 +290,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-host-bridge"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "anclav-domain",
  "anclav-guest-protocol",
@@ -306,7 +306,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-host-build"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "hex",
  "landlock",
@@ -322,7 +322,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-host-program"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "rustix",
  "tempfile",
@@ -331,7 +331,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-net"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "anclav-domain",
  "anclav-host-program",
@@ -364,7 +364,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-proc-detail"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "anclav-domain",
  "netlink-packet-core",
@@ -376,7 +376,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-reach"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "anclav-app",
  "anclav-domain",
@@ -388,7 +388,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-release"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "anclav-app",
  "anclav-domain",
@@ -408,7 +408,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-remote"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "anclav-app",
  "anclav-domain",
@@ -434,7 +434,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-remote-helper"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "anclav-accounts",
  "anclav-domain",
@@ -456,7 +456,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-runtime-krun"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "anclav-app",
  "anclav-domain",
@@ -473,7 +473,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-ssh"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "anclav-app",
  "anclav-domain",
@@ -484,7 +484,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-store-fs"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "anclav-app",
  "anclav-domain",
@@ -511,7 +511,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-sync"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "anclav-domain",
  "anclav-host-program",
@@ -532,7 +532,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-vmm"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "anclav-domain",
  "anclav-guest-protocol",
@@ -555,7 +555,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-vmm-client"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "anclav-app",
  "anclav-domain",
@@ -573,7 +573,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-vmm-protocol"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "anclav-domain",
  "anclav-guest-protocol",
@@ -586,7 +586,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-win-bridge"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -597,7 +597,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-win-cli-shim"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "anclav-win-host",
  "windows-sys 0.60.2",
@@ -606,7 +606,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-win-host"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "anclav-win-bridge",
  "base64 0.22.1",
@@ -625,7 +625,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-win-setup"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "anclav-win-host",
  "rfd",
@@ -9697,7 +9697,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "anclav-domain",
  "anclav-release",

@@ -46,7 +46,10 @@ fn relaunch_scripts_unset_appimage_env_and_cleanup_staged_dir() {
         "XDG_DATA_DIRS",
         "GSETTINGS_SCHEMA_DIR",
         "WEBKIT_EXEC_PATH",
+        "WEBKIT_INJECTED_BUNDLE_PATH",
         "GIO_MODULE_DIR",
+        "GDK_PIXBUF_MODULE_FILE",
+        "GDK_PIXBUF_MODULEDIR",
         "GST_PLUGIN_SYSTEM_PATH",
     ] {
         assert!(
