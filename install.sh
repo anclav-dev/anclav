@@ -48,7 +48,11 @@ OS="$(uname -s)"
 ARCH="$(uname -m)"
 
 TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/anclav-install.XXXXXX")"
-cleanup() { rm -rf "$TMP_DIR"; }
+CLI_TMP=""
+cleanup() {
+  if [ -n "$CLI_TMP" ]; then rm -f "$CLI_TMP"; fi
+  rm -rf "$TMP_DIR"
+}
 trap cleanup EXIT INT TERM
 
 REQ_VERSION="${ANCLAV_VERSION:-}"
@@ -225,11 +229,15 @@ install_linux() {
       chmod 755 "${DEST_APP}.new"
       mv -f "${DEST_APP}.new" "$DEST_APP"
       if [ "${ANCLAV_NO_CLI:-0}" != "1" ]; then
-        cat > "${BIN_DIR}/anclav" <<EOF
+        # Replace a previous CLI symlink without writing through it.
+        CLI_TMP="$(mktemp "${BIN_DIR}/.anclav.XXXXXX")"
+        cat > "$CLI_TMP" <<EOF
 #!/bin/sh
 exec "${DEST_APP}" --cli "\$@"
 EOF
-        chmod 755 "${BIN_DIR}/anclav"
+        chmod 755 "$CLI_TMP"
+        mv -fT "$CLI_TMP" "${BIN_DIR}/anclav"
+        CLI_TMP=""
       fi
       APP_DIR="${HOME}/.local/share/applications"
       mkdir -p "$APP_DIR"
