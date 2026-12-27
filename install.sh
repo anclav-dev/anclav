@@ -196,6 +196,11 @@ install_linux() {
   esac
 
   INSTALL_DIR="${ANCLAV_INSTALL_DIR:-${HOME}/.local/share/anclav-app}"
+  # Launchers and symlinks must work outside the installer's working directory.
+  case "$INSTALL_DIR" in
+    /*) ;;
+    *) INSTALL_DIR="$(pwd -P)/$INSTALL_DIR" ;;
+  esac
   BIN_DIR="${ANCLAV_BIN_DIR:-${HOME}/.local/bin}"
   mkdir -p "$INSTALL_DIR" "$BIN_DIR"
 
