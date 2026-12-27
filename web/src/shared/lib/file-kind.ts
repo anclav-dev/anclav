@@ -4,8 +4,8 @@
 
 export type FileKind = 'code' | 'data' | 'text' | 'style' | 'image' | 'shell' | 'config' | 'lock' | 'archive' | 'other'
 
-const BY_EXT: Record<string, FileKind> = {}
-const put = (kind: FileKind, exts: string) => { for (const e of exts.split(' ')) BY_EXT[e] = kind }
+const BY_EXT = new Map<string, FileKind>()
+const put = (kind: FileKind, exts: string) => { for (const e of exts.split(' ')) BY_EXT.set(e, kind) }
 put('code', 'py pyi ts tsx mts cts js jsx mjs cjs go rs rb java kt kts swift c h cc cpp hpp cs php lua scala dart vue svelte sql zig ex exs erl hs ml clj html htm')
 put('data', 'json jsonl ndjson csv tsv xml yaml yml toml plist')
 put('text', 'md mdx txt rst adoc org log')
@@ -26,7 +26,7 @@ export function fileKindOf(name: string): FileKind {
   if (low.endsWith('-lock.json') || low.endsWith('.lock')) return 'lock'
   const dot = low.lastIndexOf('.')
   if (dot <= 0) return 'other'
-  return BY_EXT[low.slice(dot + 1)] ?? 'other'
+  return BY_EXT.get(low.slice(dot + 1)) ?? 'other'
 }
 
 /** A dot name: hidden by the machine's own convention. */
