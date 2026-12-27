@@ -57,10 +57,13 @@ const FREE_PAGE_REPORTING_REPLACE: u32 = 1;
 const NO_TSI: u32 = 0;
 const LOG_LEVEL_WARN: u32 = 2;
 /// Present only in our patched build (`third_party/libkrun`).
+#[cfg(target_arch = "aarch64")]
 const SET_CPU_MIDR: &std::ffi::CStr = c"krun_set_cpu_midr";
+#[cfg(target_arch = "aarch64")]
 const SET_CPU_ID_CAPS: &std::ffi::CStr = c"krun_set_cpu_id_caps";
 
 /// Looks up a function only our patched libkrun exports.
+#[cfg(target_arch = "aarch64")]
 fn patched_symbol(name: &std::ffi::CStr) -> Result<*mut std::ffi::c_void> {
     // SAFETY: dlsym with a valid NUL-terminated name on the default handle.
     let sym = unsafe { libc::dlsym(libc::RTLD_DEFAULT, name.as_ptr()) };
@@ -229,6 +232,7 @@ impl Krun {
 
     /// Sets the CPU model the guest sees. Fails when libkrun is not our patched build,
     /// so a stock library can never show the host's CPU by accident.
+    #[cfg(target_arch = "aarch64")]
     pub fn cpu_midr(&self, midr: u64) -> Result<()> {
         let sym = patched_symbol(SET_CPU_MIDR)?;
         // SAFETY: the symbol has the signature declared in our patched libkrun.h.
@@ -237,6 +241,7 @@ impl Krun {
     }
 
     /// Caps the feature ID registers so the guest lists the model's features.
+    #[cfg(target_arch = "aarch64")]
     pub fn cpu_id_caps(&self, caps: &[u64; 6]) -> Result<()> {
         let sym = patched_symbol(SET_CPU_ID_CAPS)?;
         // SAFETY: the symbol has the signature declared in our patched libkrun.h.

@@ -13,6 +13,7 @@ mod activity_probe;
 mod bounded_log;
 mod console;
 mod control;
+#[cfg(any(target_arch = "aarch64", test))]
 mod cpu;
 #[cfg(debug_assertions)]
 mod debug_console;
@@ -179,6 +180,7 @@ fn boot(run_dir: &Path, spec: &VmSpec, secrets: VmSecrets, board: &Arc<StatusBoa
 fn setup_krun_machine(spec: &VmSpec) -> Result<Krun> {
     let krun = Krun::new()?;
     krun.vm_config(spec.cpus, spec.memory_mib)?;
+    #[cfg(target_arch = "aarch64")]
     cpu::apply_overrides(&krun, spec)?;
     let format = match spec.kernel.format {
         KernelFormat::Raw => krun::KernelFormat::Raw,
