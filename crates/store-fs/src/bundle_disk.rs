@@ -41,18 +41,24 @@ impl FsBundles {
         if !meta.is_file() {
             return Err(boxed(BundleError::InvalidFormat));
         }
-        let expected_len = meta.len();
-        if expected_len > MAX_DISK_BYTES {
+        let expected_len = manifest.disk_logical_bytes;
+        if expected_len > MAX_DISK_BYTES || meta.len() > MAX_DISK_BYTES {
             return Err(boxed(BundleError::TooLarge));
         }
-        if manifest.format_version == BUNDLE_SPARSE_VERSION {
-            if expected_len != manifest.disk_logical_bytes {
-                return Err(boxed(BundleError::InvalidFormat));
+        let check_size = |len| {
+            if len != expected_len {
+                return Err(io::Error::other("disk size changed during export"));
             }
+            Ok(())
+        };
+        check_size(meta.len())?;
+        if manifest.format_version == BUNDLE_SPARSE_VERSION {
             sparse::write_disk(writer, &disk_file, expected_len)?;
         } else {
             write_file_entry(writer, EntryKind::Disk, &mut disk_file, expected_len)?;
         }
+        // A bounded read misses growth. SEEK_DATA can mistake truncation for a trailing hole.
+        check_size(disk_file.metadata()?.len())?;
         Ok(())
     }
 

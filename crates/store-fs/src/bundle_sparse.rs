@@ -62,10 +62,6 @@ fn write_blocks(
         }
         cursor = start + size;
     }
-    // SEEK_DATA also reports ENXIO for a file truncated while we were reading.
-    if file.metadata()?.len() != len {
-        return Err(io::Error::other("disk size changed during export"));
-    }
     w.write_all(&len.to_le_bytes())
 }
 
@@ -143,14 +139,13 @@ mod tests {
     }
 
     #[test]
-    fn holes_cost_no_records_and_truncation_is_an_error() {
+    fn holes_cost_no_records() {
         let src = tempfile().unwrap();
         src.set_len(MIB).unwrap();
         let mut wire = Vec::new();
         write_disk(&mut wire, &src, MIB).unwrap();
         assert_eq!(&wire[1..], &MIB.to_le_bytes());
         assert_eq!(restore(&wire[1..], MIB).unwrap().metadata().unwrap().len(), MIB);
-        assert!(write_disk(&mut Vec::new(), &src, MIB + 1).is_err());
     }
 
     #[test]

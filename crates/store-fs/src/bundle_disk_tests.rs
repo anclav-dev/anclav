@@ -169,14 +169,32 @@ fn sparse_holes_do_not_consume_the_write_budget() {
     assert_eq!(fs::read(staged.path.as_ref().unwrap()).unwrap(), data);
 }
 
+// Build the stream directly because the exporter rejects inconsistent disk lengths.
+fn disk_limit_fixture(path: &Path, declared: u64) {
+    let header = BundleHeader::generate(FAST_KDF);
+    let key = derive_key("test-disk-limit", &header).unwrap();
+    let mut writer = AeadChunkWriter::new(File::create(path).unwrap(), &header, &key).unwrap();
+    let manifest = serde_json::to_vec(&sample_manifest(false, true, declared)).unwrap();
+    let profile = serde_json::to_vec(&sample_portable()).unwrap();
+    write_bytes_entry(
+        &mut writer,
+        EntryKind::Manifest,
+        EntryCompression::None,
+        &manifest,
+    )
+    .unwrap();
+    write_bytes_entry(&mut writer, EntryKind::Profile, EntryCompression::Gzip, &profile).unwrap();
+    write_bytes_entry(&mut writer, EntryKind::Disk, EntryCompression::Gzip, &[1; 1024]).unwrap();
+    write_end_marker(&mut writer).unwrap();
+    writer.finish().unwrap();
+}
+
 #[test]
 fn disk_decompression_is_bounded_by_approval_manifest_and_hard_limit() {
     use anclav_domain::BundleImportOptions;
     let tmp = tempfile::tempdir().unwrap();
     let layout = Layout::new(tmp.path().join("home"));
-    let id = ProfileId::try_from("source").unwrap();
-    fs::create_dir_all(layout.profile(&id)).unwrap();
-    fs::write(layout.profile(&id).join(DISK_FILE), [1; 1024]).unwrap();
+    fs::create_dir_all(layout.profiles()).unwrap();
     let bundles = FsBundles::with_kdf(layout.clone(), FAST_KDF);
     let path = tmp.path().join("disk.anclav");
     let default = BundleImportOptions::default().disk_limit();
@@ -194,17 +212,7 @@ fn disk_decompression_is_bounded_by_approval_manifest_and_hard_limit() {
         (1023, default, BundleError::TooLarge),
         (1025, default, BundleError::InvalidFormat),
     ] {
-        bundles
-            .write_bundle(WriteBundleRequest {
-                profile_id: &id,
-                out_path: &path,
-                passphrase: "test-disk-limit",
-                manifest: &sample_manifest(false, true, declared),
-                profile: &sample_portable(),
-                secrets: None,
-                include_disk: true,
-            })
-            .unwrap();
+        disk_limit_fixture(&path, declared);
         if declared > MAX_DISK_BYTES {
             let err = bundles.inspect_bundle(&path, "test-disk-limit").unwrap_err();
             assert_eq!(err.downcast_ref::<BundleError>(), Some(&BundleError::TooLarge));
@@ -213,7 +221,7 @@ fn disk_decompression_is_bounded_by_approval_manifest_and_hard_limit() {
             .unpack_bundle(&path, "test-disk-limit", limit)
             .unwrap_err();
         assert_eq!(err.downcast_ref::<BundleError>(), Some(&expected));
-        assert_eq!(fs::read_dir(layout.profiles()).unwrap().count(), 1);
+        assert_eq!(fs::read_dir(layout.profiles()).unwrap().count(), 0);
     }
 }
 
