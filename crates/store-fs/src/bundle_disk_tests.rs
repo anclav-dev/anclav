@@ -32,15 +32,30 @@ fn oversized_sparse_disk_is_refused_in_both_directions_without_replacing_the_des
     let mut header = vec![EntryCompression::Gzip as u8];
     header.extend_from_slice(&len.to_le_bytes());
     let err = bundles
-        .unpack_disk_entry(&mut header.as_slice(), MAX_DISK_BYTES, available_bytes)
+        .unpack_disk_entry(
+            &mut header.as_slice(),
+            MAX_DISK_BYTES,
+            BUNDLE_FORMAT_VERSION,
+            available_bytes,
+        )
         .map(|(_, bytes)| bytes)
         .unwrap_err();
     assert_eq!(err.downcast_ref::<BundleError>(), Some(&BundleError::TooLarge));
 }
 
 #[test]
-#[ignore = "streams more than 64 GiB in each direction"]
+#[ignore = "requires a filesystem that supports large sparse files"]
 fn large_sparse_disk_round_trip() {
+    large_disk_round_trip(BUNDLE_SPARSE_VERSION);
+}
+
+#[test]
+#[ignore = "streams more than 64 GiB in each direction"]
+fn large_legacy_disk_round_trip() {
+    large_disk_round_trip(BUNDLE_FORMAT_VERSION);
+}
+
+fn large_disk_round_trip(version: u16) {
     use std::os::unix::fs::FileExt;
     let tmp = tempfile::tempdir().unwrap();
     let layout = Layout::new(tmp.path().join("home"));
@@ -58,12 +73,26 @@ fn large_sparse_disk_round_trip() {
             profile_id: &id,
             out_path: &path,
             passphrase: "test-large-disk",
-            manifest: &sample_manifest(false, true, offset + 4),
+            manifest: &BundleManifest {
+                format_version: version,
+                ..sample_manifest(false, true, offset + 4)
+            },
             profile: &sample_portable(),
             secrets: None,
             include_disk: true,
         })
         .unwrap();
+    let bytes = fs::metadata(&path).unwrap().len();
+    if version == BUNDLE_SPARSE_VERSION {
+        assert!(bytes < 128 * 1024);
+    }
+    assert_eq!(
+        bundles
+            .inspect_bundle(&path, "test-large-disk")
+            .unwrap()
+            .format_version,
+        version
+    );
     let limit = anclav_domain::BundleImportOptions::default().disk_limit();
     let err = bundles
         .unpack_bundle(&path, "test-large-disk", limit)
@@ -100,7 +129,7 @@ fn low_space_before_or_during_import_removes_the_staged_disk() {
         let mut reader = &wire[1..];
         let mut observed = Vec::new();
         let err = bundles
-            .unpack_disk_entry(&mut reader, MAX_DISK_BYTES, |file| {
+            .unpack_disk_entry(&mut reader, MAX_DISK_BYTES, BUNDLE_FORMAT_VERSION, |file| {
                 observed.push(file.metadata()?.len());
                 Ok(if observed.len() == 1 { initial } else { RESERVE })
             })
@@ -132,7 +161,7 @@ fn sparse_holes_do_not_consume_the_write_budget() {
     data[200 * 1024] = 2;
     let wire = disk_entry(&data);
     let (staged, len) = bundles
-        .unpack_disk_entry(&mut &wire[1..], MAX_DISK_BYTES, |file| {
+        .unpack_disk_entry(&mut &wire[1..], MAX_DISK_BYTES, BUNDLE_FORMAT_VERSION, |file| {
             Ok(RESERVE + 128 * 1024 - file.metadata()?.len())
         })
         .unwrap();
@@ -203,9 +232,128 @@ fn gzip_output_over_the_declared_disk_size_aborts_even_for_sparse_zeros() {
     .unwrap();
     wire[2..10].copy_from_slice(&1024_u64.to_le_bytes());
     let err = bundles
-        .unpack_disk_entry(&mut &wire[1..], 1024, available_bytes)
+        .unpack_disk_entry(&mut &wire[1..], 1024, BUNDLE_FORMAT_VERSION, available_bytes)
         .map(|(_, len)| len)
         .unwrap_err();
     assert_eq!(err.downcast_ref::<BundleError>(), Some(&BundleError::TooLarge));
     assert_eq!(fs::read_dir(layout.profiles()).unwrap().count(), 0);
+}
+
+#[test]
+#[ignore = "compares disk encodings on the same partially populated image"]
+fn compare_sparse_disk_encodings() {
+    use rand::RngCore;
+    use std::os::unix::fs::FileExt;
+    use std::time::Instant;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let layout = Layout::new(tmp.path().join("home"));
+    let id = ProfileId::try_from("source").unwrap();
+    fs::create_dir_all(layout.profile(&id)).unwrap();
+    let source = layout.profile(&id).join(DISK_FILE);
+    let disk = File::create(&source).unwrap();
+    let len = 256_u64 << 20;
+    disk.set_len(len).unwrap();
+    let mut rng = rand::rngs::StdRng::seed_from_u64(42);
+    let mut data = vec![0; 1 << 20];
+    for i in 0..32 {
+        rng.fill_bytes(&mut data);
+        disk.write_all_at(&data, i * (8 << 20)).unwrap();
+    }
+    drop(disk);
+    let bundles = FsBundles::with_kdf(layout.clone(), FAST_KDF);
+    for version in [BUNDLE_FORMAT_VERSION, BUNDLE_SPARSE_VERSION] {
+        let path = tmp.path().join("benchmark.anclav");
+        let start = Instant::now();
+        let bytes = bundles
+            .write_bundle(WriteBundleRequest {
+                profile_id: &id,
+                out_path: &path,
+                passphrase: "test-disk-benchmark",
+                manifest: &BundleManifest {
+                    format_version: version,
+                    ..sample_manifest(false, true, len)
+                },
+                profile: &sample_portable(),
+                secrets: None,
+                include_disk: true,
+            })
+            .unwrap();
+        let export = start.elapsed();
+        let start = Instant::now();
+        let unpacked = bundles.unpack_bundle(&path, "test-disk-benchmark", len).unwrap();
+        let copy = ProfileId::try_from(format!("copy-{version}")).unwrap();
+        bundles.commit_disk(&copy, unpacked.disk.unwrap()).unwrap();
+        let import = start.elapsed();
+        eprintln!("v{version}: {bytes} bytes, export {export:?}, import {import:?}");
+        let mut original = File::open(&source).unwrap();
+        let mut restored = File::open(layout.profile(&copy).join(DISK_FILE)).unwrap();
+        assert_eq!(restored.metadata().unwrap().len(), len);
+        let mut check = vec![0; data.len()];
+        for _ in 0..256 {
+            io::Read::read_exact(&mut original, &mut data).unwrap();
+            io::Read::read_exact(&mut restored, &mut check).unwrap();
+            assert_eq!(data, check);
+        }
+    }
+}
+
+#[test]
+fn sparse_bundle_preserves_holes_and_enforces_space_on_resume() {
+    use crate::disks::{FREE_SPACE_HEADROOM_BYTES, MIB};
+    use std::os::unix::fs::FileExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let layout = Layout::new(tmp.path().join("home"));
+    let id = ProfileId::try_from("source").unwrap();
+    fs::create_dir_all(layout.profile(&id)).unwrap();
+    let source = layout.profile(&id).join(DISK_FILE);
+    let disk = File::create(&source).unwrap();
+    let len = 4 * MIB + 7;
+    disk.write_all_at(b"head", 0).unwrap();
+    disk.write_all_at(b"tail", len - 4).unwrap();
+    drop(disk);
+    let bundles = FsBundles::with_kdf(layout.clone(), FAST_KDF);
+    let path = tmp.path().join("sparse.anclav");
+    let manifest = BundleManifest {
+        format_version: BUNDLE_SPARSE_VERSION,
+        ..sample_manifest(false, true, len)
+    };
+    bundles
+        .write_bundle(WriteBundleRequest {
+            profile_id: &id,
+            out_path: &path,
+            passphrase: "sparse-test",
+            manifest: &manifest,
+            profile: &sample_portable(),
+            secrets: None,
+            include_disk: true,
+        })
+        .unwrap();
+    assert_eq!(bundles.inspect_bundle(&path, "sparse-test").unwrap(), manifest);
+    let copy = ProfileId::try_from("copy").unwrap();
+    let unpacked = bundles.unpack_bundle(&path, "sparse-test", len).unwrap();
+    bundles.commit_disk(&copy, unpacked.disk.unwrap()).unwrap();
+    assert_eq!(
+        fs::read(layout.profile(&copy).join(DISK_FILE)).unwrap(),
+        fs::read(&source).unwrap()
+    );
+
+    let mut wire = Vec::new();
+    sparse::write_disk(&mut wire, &File::open(source).unwrap(), len).unwrap();
+    let err = bundles
+        .unpack_disk_entry(&mut &wire[1..], len, BUNDLE_SPARSE_VERSION, |file| {
+            Ok(if file.metadata()?.len() == 0 {
+                FREE_SPACE_HEADROOM_BYTES + MIB
+            } else {
+                0
+            })
+        })
+        .map_err(import_error)
+        .map(|(_, len)| len)
+        .unwrap_err();
+    assert_eq!(
+        err.downcast_ref::<BundleError>(),
+        Some(&BundleError::InsufficientDiskSpace)
+    );
+    assert_eq!(fs::read_dir(layout.profiles()).unwrap().count(), 2);
 }

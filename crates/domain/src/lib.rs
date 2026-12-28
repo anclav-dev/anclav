@@ -123,9 +123,9 @@ pub use browser_logins::{
 pub use browser_logins_db::decode_browser_logins_db;
 pub use bundle::{
     BUNDLE_FORMAT_VERSION, BUNDLE_MAX_DISK_BYTES, BUNDLE_MAX_PASSPHRASE_BYTES, BUNDLE_MIN_PASSPHRASE_LEN,
-    BundleError, BundleExportInfo, BundleExportOptions, BundleExportReport, BundleImportOptions,
-    BundleManifest, PortableProfile, count_portable_secrets, exit_preview, module_labels,
-    validate_bundle_passphrase, validate_unlock_passphrase,
+    BUNDLE_SPARSE_VERSION, BundleError, BundleExportInfo, BundleExportOptions, BundleExportReport,
+    BundleImportOptions, BundleManifest, PortableProfile, count_portable_secrets, exit_preview,
+    module_labels, validate_bundle_passphrase, validate_unlock_passphrase,
 };
 pub use civil_time::UtcDateTime;
 pub use component::{Component, Components};

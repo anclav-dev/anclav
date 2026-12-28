@@ -121,7 +121,7 @@ where
         let (exit_kind, exit_endpoint) = exit_preview(&portable.exit);
         let secret_count = secrets.as_ref().map_or(0, count_portable_secrets);
         let manifest = BundleManifest {
-            format_version: BUNDLE_FORMAT_VERSION,
+            format_version: export_version(disk),
             exported_at_unix: self.bundles.now_unix(),
             app_version: app_version.to_owned(),
             profile_name: portable.name.clone(),
@@ -309,6 +309,31 @@ where
         };
         let id = ProfileId::from_name(&name, taken, &mut rand::rng());
         Ok((name, id))
+    }
+}
+
+fn export_version(disk: Option<DiskFileInfo>) -> u16 {
+    if disk.is_some_and(|d| d.allocated_bytes < d.logical_bytes) {
+        anclav_domain::BUNDLE_SPARSE_VERSION
+    } else {
+        BUNDLE_FORMAT_VERSION
+    }
+}
+
+#[test]
+fn sparse_disks_of_any_capacity_use_v2_and_other_exports_keep_v1() {
+    let version = |logical_bytes, allocated_bytes| {
+        export_version(Some(DiskFileInfo {
+            logical_bytes,
+            allocated_bytes,
+        }))
+    };
+    assert_eq!(export_version(None), 1);
+    for gib in [16_u64, 32, 64, 128, 256] {
+        let bytes = gib << 30;
+        assert_eq!(version(bytes, 4096), 2);
+        assert_eq!(version(bytes, 0), 2);
+        assert_eq!(version(bytes, bytes), 1);
     }
 }
 

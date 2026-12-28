@@ -26,8 +26,9 @@ use crate::variables::SecretName;
 #[path = "bundle_import.rs"]
 mod import;
 
-/// Current `.anclav` bundle manifest format version.
+/// Original bundle format with a contiguous disk stream.
 pub const BUNDLE_FORMAT_VERSION: u16 = 1;
+pub const BUNDLE_SPARSE_VERSION: u16 = 2;
 /// Minimum user passphrase length in Unicode scalar values.
 pub const BUNDLE_MIN_PASSPHRASE_LEN: usize = 8;
 /// Maximum user passphrase length in bytes to bound KDF input work.
