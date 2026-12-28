@@ -58,9 +58,10 @@ Her profil kendi Debian 13 microVM'ini \~0.5 sn içinde başlatır. Tek bir ciha
 
 ### Her VM'e kendi ağı. Sıfır sızıntı.
 
-WireGuard, SOCKS5, SSH, HTTP, Tor veya çevrimdışı. Bağlantı koptuğunda ana makineye geçiş olmadan trafik durur.
+WireGuard, SOCKS5, SSH, HTTP, Tor, System veya çevrimdışı — artı tek tıkla yerel VPN algılama. Bağlantı koptuğunda ana makineye geçiş olmadan trafik durur.
 
-- **Her VM için özel çıkış.** Özel DNS ile bağımsız WireGuard, SOCKS5, SSH, HTTP, Tor veya çevrimdışı rota.
+- **Her VM için özel çıkış.** Özel DoH DNS ile bağımsız WireGuard, SOCKS5, SSH, HTTP, Tor, `System` veya çevrimdışı rota.
+- **Tek tıkla yerel VPN (`Detect local VPN`).** Çalışan **AmneziaWG, VLESS, V2Ray, Hysteria2, Clash, Sing-box, Hiddify, Nekoray veya Tor** istemcilerini ana makine genelinde sistem VPN'i açmadan VM başına bağlayın — **fail-closed**, özel **DoH DNS** ve **`PinGate`** korunur (sistem TUN VPN'leri `System` çıkışı üzerinden çalışır).
 - **Kesin fail-closed.** Bir çıkış düşerse, giden trafik ana makineye sıfır geri dönüşle durdurulur.
 
 [Daha fazla bilgi →](https://docs.anclav.sh/network-exits/)
@@ -152,6 +153,7 @@ Konteynerler tek bir Linux çekirdeğini paylaşır, ana makine ağına geri dö
 - **[Şifreli `.anclav` Paketleri](https://docs.anclav.sh/cli-reference/)**: tam profilleri akan Argon2id + XChaCha20-Poly1305 arşivleri olarak dışa aktarın ve geri yükleyin.
 - **[İzolasyon Denetimi ve Hazırlık Kontrolü (`anclav probe`, `anclav ready`)](https://docs.anclav.sh/security-model/)**: `anclav probe` misafir sistem içindeki 27 çevrimdışı izolasyon bilgisini denetler, `anclav probe <id> --reputation` profilin çıkışı üzerinden çıkış IP'sini, ülkesini ve IP itibarını kontrol eder, `anclav ready <id>` ise uçtan uca hazırlık kontrolü çalıştırır.
 - **[Ed25519 İmzalı Otomatik Güncelleyici](https://anclav.sh/download/)**: çalışan VM'ler kesintiye uğramadan macOS, Linux ve Windows için yerleşik doğrulanmış güncellemeler.
+- **[SSH Uyandırma Kontrolü (`Don't start the VM on SSH connection`)](https://docs.anclav.sh/ssh-and-workspaces/)**: arka plandaki SSH yeniden bağlantılarında editörlerin durdurulmuş yerel microVM'leri otomatik başlatmasını engelleyin ve olay günlüğünde net uyandırma kaynaklarını görün.
 - **[Çift Yönlü MCP (`anclav mcp` ve `computer-tools` MCP Bridge)](https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)** ve **[Ajan Kurulum Rehberi (`/agent.md`)](https://anclav.sh/agent.md)**: 7 ana makine stdio aracı (gizli anahtarlara erişim yok, silme aracı yok, `Stop agent` ile isteğe bağlı tarayıcı kontrolü), izin listesindeki ana makine araçlarını işletim sistemi sanal alanında (`seatbelt`/`bubblewrap`) kompakt onay kartıyla çalıştıran `computer-tools` MCP Bridge (`rmcp v3`) ve tek istemli makine tarafından okunabilir kurulum ve doğrulama kılavuzu.
 - **[İsteğe Bağlı Telemetri ve Sıfır Root](https://anclav.sh/privacy-policy/)**: tamamen isteğe bağlı (varsayılan olarak kapalı) anonim telemetri, açmadan önce canlı JSON önizlemesi, sıfır IP/PII/kod/dosya yolu/anahtar, `DO_NOT_TRACK` ve `ANCLAV_NO_TELEMETRY` desteği, önizleme ve düzenleme ile yalnızca manuel tıklamayla gönderilen hata raporları; hesap veya `sudo` gerekmez.
 
@@ -200,9 +202,9 @@ Tek tıkla SSH klasörü açan 7 IDE, rehberli SSH kurulumuna sahip 8 AI yöneti
 
 ## Kurulum
 
-**macOS 15+ (Apple Silicon)**, **Linux (`x86_64` ve `arm64`, KVM üzerinden)** ve **Windows (`x64` ve `ARM64`)** için kullanılabilir.
+**macOS 15+ (Apple Silicon)**, **Linux (KVM üzerinden `x86_64` ve `arm64`)** ve **Windows 11 (WSL2 + nested KVM üzerinden `x64`; Windows 10 / ARM64 / KVM olmayan sistemlerde `RemoteOnly` modu)** için kullanılabilir.
 
-- **[anclav.sh/download adresinden indirin](https://anclav.sh/download/)** (macOS için `.dmg`, Linux için `.AppImage` / `.deb` / CLI tarball, Windows için `.exe` / `.msi`; yerleşik Ed25519 imzalı otomatik güncelleyici çalışan VM'leri kesintiye uğratmaz) veya dosyaları doğrudan **[GitHub Releases](https://github.com/anclav-dev/anclav/releases/latest)** üzerinden alın:
+- **[anclav.sh/download adresinden indirin](https://anclav.sh/download/)** (macOS için `.dmg`, Linux için bağımsız çevrimdışı `.AppImage` / `.deb` / CLI tarball, Windows 11 `x64` için `.exe` yükleyici; yerleşik Ed25519 imzalı otomatik güncelleyici çalışan VM'leri kesintiye uğratmaz) veya dosyaları doğrudan **[GitHub Releases](https://github.com/anclav-dev/anclav/releases/latest)** üzerinden alın:
 
 ```bash
 # Evrensel tek satırlık yükleyici (macOS ve Linux, Masaüstü uygulaması + CLI, SHA-256 doğrular)
@@ -219,6 +221,8 @@ brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install anclav-dev/
 ```
 
 > **macOS:** mevcut sürümler şu an imzasızdır. `.dmg` veya Homebrew ile kurulumdan sonra `xattr -dr com.apple.quarantine /Applications/anclav.app` komutunu bir kez çalıştırın (veya karantinayı otomatik kaldıran yukarıdaki `curl` kurucusunu kullanın).
+>
+> **Windows:** **Windows 11 (`x64`)** için `.exe` yükleyici; WSL2 + nested KVM ile yerel microVM desteği, Windows DPAPI gizli anahtar koruması ve `anclav.exe` CLI sunar. Windows 10, ARM64 veya KVM olmayan sistemlerde uygulama, Uzak KVM ve Direct VPS için `RemoteOnly` modunda çalışır.
 
 ```bash
 # Hızlı başlangıç
@@ -254,20 +258,6 @@ Yalnızca ana makine stdio üzerinden 7 araç (`profiles`, `network`, `modules`,
 
 ---
 
-## Yol Haritası
-
-- [x] **macOS 15+ (Apple Silicon)**: Masaüstü uygulaması + Rust CLI, ~0.5 sn Debian 13 microVM'leri, smoltcp fail-closed ağ, Camoufox + Vault, BLAKE3 senkronizasyonu, `host-build`, `anclav mcp`
-- [x] **Linux Masaüstü ve CLI (`x86_64` ve `arm64`)**: Yerel KVM desteği (`.AppImage`, `.deb`, CLI tarball, `curl -fsSL https://anclav.sh/install.sh | sh`)
-- [x] **7 MCP aracı ve `anclav browser` CLI**: `view.sock` üzerinden yerel RFB/X11 tarayıcı kontrolü (`isTrusted: true`, sıfır WebDriver/CDP, profil bazında isteğe bağlı izin, tek tıkla `Stop agent`)
-- [x] **Uzak Linux Sunucuları + İnce İstemci**: Yerel VM imajı indirmeden KVM microVM'leri (`--mode vm`) veya Direct VPS (`--mode direct`, `1 VPS = 1 profil`, Terminal, Gezgin, `.git/hooks` karantinası, Tarayıcı, Portlar, İşlemler, İstek Günlüğü ve `anclav mcp`) ile herhangi bir `x86_64` veya `arm64` Linux VPS
-- [x] **`v0.3.9` — `computer-tools` MCP Bridge, Direct VPS eşitliği ve yenilenen arayüz**: `computer-tools` MCP Bridge (kompakt UI onaylı OS sanal alanında `rmcp v3` + `PATH` shim'leri), Direct VPS `x86_64`/`arm64` eşitliği + tek tıkla tarayıcı kurulumu, yeniden tasarlanan UI ve akıcı grafikler, tamamen isteğe bağlı anonim telemetri (varsayılan olarak kapalı)
-- [x] **Windows Masaüstü ve CLI (`x64` ve `ARM64`)**: macOS ve Linux'un yanında yerel Windows yükleyicileri (`.exe` / `.msi`) ve CLI
-- [ ] **Donanım tabanlı gizli VM'ler (AMD SEV-SNP / Intel TDX)** (Planlandı)
-- [ ] **Uzak KVM `127.0.0.1` port köprüsü** (yerelde ve Direct VPS'te zaten çalışır) (Planlandı)
-- [ ] **Linux `.rpm` / AUR paketleri** (Planlandı)
-
----
-
 ## Topluluk ve Bağlantılar
 
 - **Tartışmalar:** [GitHub Discussions](https://github.com/anclav-dev/anclav/discussions) içinde soru sorun ve kurulumlarınızı paylaşın.
@@ -281,4 +271,4 @@ Yalnızca ana makine stdio üzerinden 7 araç (`profiles`, `network`, `modules`,
 
 ## Lisans
 
-anclav, [AGPL-3.0-only](../../LICENSE) lisansı altında açık kaynaklıdır. AGPL-3.0 kapsamı dışında gereksinimleri olan kurumlar için ticari lisanslama [LICENSE-COMMERCIAL.md](../../LICENSE-COMMERCIAL.md) dosyasında ve [anclav.sh/pricing](https://anclav.sh/enterprise/) adresinde mevcuttur.
+anclav, [AGPL-3.0-only](../../LICENSE) lisansı altında açık kaynaklıdır. AGPL-3.0 kapsamı dışında gereksinimleri olan kurumlar için ticari lisanslama [LICENSE-COMMERCIAL.md](../../LICENSE-COMMERCIAL.md) dosyasında ve [anclav.sh/enterprise](https://anclav.sh/enterprise/) adresinde mevcuttur.

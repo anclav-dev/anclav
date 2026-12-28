@@ -58,9 +58,10 @@
 
 ### 環境ごとに独立ネットワーク。漏洩ゼロ。
 
-WireGuard、SOCKS5、SSH、HTTP、Tor、オフライン。切断時は即停止。
+内蔵の WireGuard、SOCKS5、SSH、HTTP、Tor、System、オフラインに加え、ワンクリックでローカル VPN を検出。切断時は即停止します。
 
-- **VM ごとに専用出口。** WireGuard、SOCKS5、SSH、HTTP、Tor、オフラインと専用 DNS を独立設定。
+- **VM ごとに専用出口。** WireGuard、SOCKS5、SSH、HTTP、Tor、System、オフラインと専用 DoH DNS を独立設定。
+- **ワンクリックローカル VPN（`Detect local VPN`）。** ホスト全体のシステム VPN を有効にせず、稼働中の AmneziaWG、VLESS、V2Ray、Hysteria2、Clash、Sing-box、Hiddify、Nekoray、Tor を VM ごとに接続。fail-closed・DoH DNS・`PinGate` を維持したまま利用できます（システム TUN VPN も `System` 出口で利用可能）。
 - **厳格なフェイルクローズ。** 出口が落ちるとホスト回線へフォールバックせず通信を停止。
 
 [詳しく見る →](https://docs.anclav.sh/ja/network-exits/)
@@ -153,6 +154,7 @@ WireGuard、SOCKS5、SSH、HTTP、Tor、オフライン。切断時は即停止�
 - **[隔離チェック & 準備確認 (`anclav probe`, `anclav ready`)](https://docs.anclav.sh/ja/security-model/)**: `anclav probe` はゲスト内の 27 項目のオフライン隔離ファクトを検証し、`anclav probe <id> --reputation` はプロファイル出口経由で出口 IP・国・IP レピュテーションを確認、`anclav ready <id>` はエンドツーエンドの準備チェックを実行します。
 - **[Ed25519 署名付き自動アップデータ](https://anclav.sh/ja/download/)**: macOS、Linux、Windows 向けの組み込み署名検証済みアップデート。稼働中の VM を止めずに更新できます。
 - **[双方向 MCP（`anclav mcp` & `computer-tools`）](https://docs.anclav.sh/ja/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)** & **[エージェント向け手順 (`/agent.md`)](https://anclav.sh/agent.md)**: 7 つのホスト stdio ツール（`anclav mcp`、シークレット非公開、削除操作なし、オプトイン + `Stop agent` ブラウザ制御）、ライブ `computer-tools` MCP Bridge（`rmcp v3`、OS サンドボックス、ツール別承認ルール）、および 1 プロンプトで導入・検証できる機械可読ガイド。
+- **[SSH 起動制御（`Don't start the VM on SSH connection`）](https://docs.anclav.sh/ja/ssh-and-workspaces/)**: エディタのバックグラウンド SSH 再接続による停止中ローカル microVM の自動起動を防ぎ、イベントジャーナルに起動元を明確に記録します。
 - **[オプトイン・テレメトリ & root 不要](https://anclav.sh/ja/privacy-policy/)**: 厳格なオプトイン（デフォルトでオフ）、有効化前のライブ JSON プレビュー、IP・PII・コード・パス・キー送信ゼロ、`DO_NOT_TRACK` と `ANCLAV_NO_TELEMETRY` を尊重、プレビュー・編集可能な手動クリック限定のエラーレポート。アカウントも `sudo` も不要。
 
 ---
@@ -200,9 +202,9 @@ WireGuard、SOCKS5、SSH、HTTP、Tor、オフライン。切断時は即停止�
 
 ## インストール
 
-**macOS 15+ (Apple Silicon)**、**Linux（`x86_64`・`arm64`、KVM）**、**Windows（`x64`・`ARM64`）** に対応しています。
+**macOS 15+ (Apple Silicon)**、**Linux（`x86_64`・`arm64`、KVM）**、**Windows 11（`x64`）**（WSL2 + ネスト KVM によるローカル microVM、Windows DPAPI シークレット、`anclav.exe` CLI。Windows 10 / ARM64 / 非 KVM 環境では Remote KVM・Direct VPS 向けの `RemoteOnly` モードで動作）に対応しています。
 
-- **[anclav.sh/ja/download からダウンロード](https://anclav.sh/ja/download/)**（macOS `.dmg`、Linux `.AppImage` / `.deb` / CLI tarball、Windows `.exe` / `.msi`。稼働中 VM を止めない Ed25519 署名付き自動アップデータ内蔵）または **[GitHub Releases](https://github.com/anclav-dev/anclav/releases/latest)** から直接取得:
+- **[anclav.sh/ja/download からダウンロード](https://anclav.sh/ja/download/)**（macOS `.dmg`、Linux 自己完結オフライン `.AppImage` / `.deb` / CLI tarball、Windows 11 `x64` `.exe` インストーラー。稼働中 VM を止めない Ed25519 署名付き自動アップデータ内蔵）または **[GitHub Releases](https://github.com/anclav-dev/anclav/releases/latest)** から直接取得:
 
 ```bash
 # 共通ワンラインインストーラー（macOS・Linux、デスクトップ + CLI、SHA-256 検証付き）
@@ -250,20 +252,6 @@ anclav ssh work
 
 ---
 
-## ロードマップ
-
-- [x] **macOS 15+ (Apple Silicon)**: デスクトップアプリ + Rust CLI、約 0.5 秒 Debian 13 microVM、smoltcp fail-closed、Camoufox + Vault、BLAKE3 同期、`host-build`、`anclav mcp`
-- [x] **Linux デスクトップ & CLI（`x86_64`・`arm64`）**: ネイティブ KVM 対応（`.AppImage`、`.deb`、CLI tarball、`curl -fsSL https://anclav.sh/install.sh | sh`）
-- [x] **7 つの MCP ツール & `anclav browser` CLI**: `view.sock` 経由のネイティブ RFB/X11 ブラウザ制御（`isTrusted: true`、WebDriver/CDP ゼロ、オプトイン、1 クリック `Stop agent`）
-- [x] **リモート Linux サーバー+ Thin Client**: `x86_64`・`arm64` のあらゆる Linux VPS で KVM microVM（`--mode vm`）または Direct VPS（`--mode direct`、`1 VPS = 1 プロファイル`、ターミナル、エクスプローラー、`.git/hooks` 隔離、ブラウザ、ポート、プロセス、リクエストログ、`anclav mcp`）をローカルイメージ不要で利用可能
-- [x] **v0.3.9 — Computer Tools MCP Bridge & Direct VPS パリティ**: ライブ `computer-tools` MCP（`rmcp v3`）+ `PATH` シム（macOS Seatbelt / Linux bubblewrap サンドボックス内で Xcode/`swift`、Blender、`cargo`、`node`、`python3` を実行するコンパクト UI 承認カード付き）、Direct VPS `x86_64`/`arm64` パリティ + 1 クリックブラウザ導入、刷新 UI と滑らかなライブチャート、デフォルトオフ・厳格オプトインの匿名テレメトリ
-- [x] **Windows デスクトップ & CLI（`x64`・`ARM64`）**: macOS・Linux と並んでネイティブ Windows インストーラー（`.exe` / `.msi`）および CLI を提供
-- [ ] **ハードウェア機密 VM（AMD SEV-SNP / Intel TDX）**（計画中）
-- [ ] **リモート KVM `127.0.0.1` ポートブリッジ**（ローカルおよび Direct VPS では対応済み）（計画中）
-- [ ] **Linux `.rpm` / AUR パッケージ**（計画中）
-
----
-
 ## コミュニティとリンク
 
 - **ディスカッション:** 質問や構成共有は [GitHub Discussions](https://github.com/anclav-dev/anclav/discussions) へ。
@@ -277,4 +265,4 @@ anclav ssh work
 
 ## ライセンス
 
-anclav は [AGPL-3.0-only](../../LICENSE) のオープンソースです。AGPL-3.0 外の要件がある企業向け商用ライセンスは [LICENSE-COMMERCIAL.md](../../LICENSE-COMMERCIAL.md) および [anclav.sh/ja/pricing](https://anclav.sh/ja/enterprise/) をご覧ください。
+anclav は [AGPL-3.0-only](../../LICENSE) のオープンソースです。AGPL-3.0 外の要件がある企業向け商用ライセンスは [LICENSE-COMMERCIAL.md](../../LICENSE-COMMERCIAL.md) および [anclav.sh/ja/enterprise](https://anclav.sh/ja/enterprise/) をご覧ください。

@@ -58,9 +58,10 @@
 
 ### Своя сеть для каждой среды. Ноль утечек.
 
-WireGuard, SOCKS5, SSH, HTTP, Tor или офлайн. При обрыве трафик сразу стоп.
+Встроенные WireGuard, SOCKS5, SSH, HTTP, Tor, System или офлайн — плюс обнаружение локального VPN в 1 клик. При обрыве трафик сразу стоп.
 
-- **Свой выход на каждую VM.** Независимый WireGuard, SOCKS5, SSH, HTTP, Tor или офлайн с приватным DNS.
+- **Свой выход на каждую VM.** Независимый WireGuard, SOCKS5, SSH, HTTP, Tor, System или офлайн с приватным DoH DNS.
+- **Локальный VPN в 1 клик (`Detect local VPN`).** Подключайте запущенные AmneziaWG, VLESS, V2Ray, Hysteria2, Clash, Sing-box, Hiddify, Nekoray или Tor к нужной VM без системного VPN на весь хост — с сохранением fail-closed, DoH DNS и `PinGate` (системные TUN VPN также работают через выход `System`).
 - **Строгий fail-closed.** При обрыве выхода трафик останавливается без отката на сеть хоста.
 
 [Подробнее →](https://docs.anclav.sh/ru/network-exits/)
@@ -153,6 +154,7 @@ WireGuard, SOCKS5, SSH, HTTP, Tor или офлайн. При обрыве тр�
 - **[Проверка изоляции и готовности (`anclav probe`, `anclav ready`)](https://docs.anclav.sh/ru/security-model/)**: `anclav probe` проверяет 27 офлайн-фактов изоляции внутри гостя, `anclav probe <id> --reputation` оценивает IP выхода, страну и репутацию IP через выход профиля, а `anclav ready <id>` выполняет сквозную проверку готовности.
 - **[Автообновление с подписью Ed25519](https://anclav.sh/ru/download/)**: встроенные проверенные обновления для macOS, Linux и Windows без остановки запущенных ВМ.
 - **[Двусторонний MCP (`anclav mcp` и `computer-tools`)](https://docs.anclav.sh/ru/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)** и **[Гайд для агентов (`/agent.md`)](https://anclav.sh/agent.md)**: 7 host stdio инструментов (`anclav mcp`, без доступа к секретам, без удаления, opt-in управление браузером с `Stop agent`), живой `computer-tools` MCP Bridge (`rmcp v3`, песочница ОС, правила подтверждения по каждому инструменту) плюс машиночитаемая инструкция установки и проверки за 1 промпт.
+- **[Контроль пробуждения по SSH (`Don't start the VM on SSH connection`)](https://docs.anclav.sh/ru/ssh-and-workspaces/)**: не даёт редакторам самовольно будить остановленные локальные microVM фоновыми переподключениями по SSH и фиксирует источник пробуждения в журнале событий.
 - **[Opt-in телеметрия и без root](https://anclav.sh/ru/privacy-policy/)**: строго opt-in (выключена по умолчанию) с живым JSON-предпросмотром до включения, без IP, PII, кода, путей и ключей, с поддержкой `DO_NOT_TRACK` и `ANCLAV_NO_TELEMETRY`, а также ручными отчётами об ошибках по клику с предпросмотром и редактированием; без аккаунта и `sudo`.
 
 ---
@@ -200,9 +202,9 @@ WireGuard, SOCKS5, SSH, HTTP, Tor или офлайн. При обрыве тр�
 
 ## Установка
 
-Доступно для **macOS 15+ (Apple Silicon)**, **Linux (`x86_64` и `arm64` через KVM)** и **Windows (`x64` и `ARM64`)**.
+Доступно для **macOS 15+ (Apple Silicon)**, **Linux (`x86_64` и `arm64` через KVM)** и **Windows 11 (`x64`)** (локальные microVM через WSL2 + nested KVM, секреты в Windows DPAPI, CLI `anclav.exe`; на Windows 10 / ARM64 / без KVM работает режим `RemoteOnly` для Remote KVM и Direct VPS).
 
-- **[Скачать на anclav.sh/ru/download](https://anclav.sh/ru/download/)** (`.dmg` для macOS, `.AppImage` / `.deb` / CLI-архив для Linux, `.exe` / `.msi` для Windows; встроенное автообновление с подписью Ed25519 не останавливает запущенные ВМ) или напрямую в **[GitHub Releases](https://github.com/anclav-dev/anclav/releases/latest)**:
+- **[Скачать на anclav.sh/ru/download](https://anclav.sh/ru/download/)** (`.dmg` для macOS, автономный офлайн-`.AppImage` / `.deb` / CLI-архив для Linux, установщик `.exe` для Windows 11 `x64`; встроенное автообновление с подписью Ed25519 не останавливает запущенные ВМ) или напрямую в **[GitHub Releases](https://github.com/anclav-dev/anclav/releases/latest)**:
 
 ```bash
 # Универсальный установщик в одну строку (macOS и Linux, десктоп + CLI, проверка SHA-256)
@@ -250,20 +252,6 @@ anclav ssh work
 
 ---
 
-## Дорожная карта
-
-- [x] **macOS 15+ (Apple Silicon)**: приложение + Rust CLI, Debian 13 microVM за ~0.5 с, fail-closed сеть smoltcp, Camoufox + Vault, BLAKE3 sync, `host-build`, `anclav mcp`
-- [x] **Linux Desktop и CLI (`x86_64` и `arm64`)**: нативный KVM (`.AppImage`, `.deb`, CLI-архив, `curl -fsSL https://anclav.sh/install.sh | sh`)
-- [x] **7 инструментов MCP и CLI `anclav browser`**: нативный RFB/X11 контроль браузера через `view.sock` (`isTrusted: true`, 0 WebDriver/CDP, opt-in на профиль, `Stop agent` в 1 клик)
-- [x] **Удалённые Linux-серверы + Thin Client**: любой Linux VPS (`x86_64` или `arm64`) в режиме KVM microVM (`--mode vm`) или Direct VPS (`--mode direct`, `1 VPS = 1 профиль`, Терминал, Проводник, карантин `.git/hooks`, Браузер, Порты, Процессы, Журнал запросов и `anclav mcp`) без скачивания локального образа
-- [x] **v0.3.9 — Computer Tools MCP Bridge и паритет Direct VPS**: живой `computer-tools` MCP (`rmcp v3`) + `PATH`-шимы (Xcode/`swift`, Blender, `cargo`, `node`, `python3` в песочнице macOS Seatbelt / Linux bubblewrap с компактной карточкой подтверждения в UI), паритет Direct VPS `x86_64`/`arm64` + установка браузера в 1 клик, обновлённый интерфейс и плавные графики в реальном времени, а также строго opt-in анонимная телеметрия (выключена по умолчанию)
-- [x] **Windows Desktop и CLI (`x64` и `ARM64`)**: нативные установщики Windows (`.exe` / `.msi`) и CLI наравне с macOS и Linux
-- [ ] **Аппаратные конфиденциальные ВМ (AMD SEV-SNP / Intel TDX)** (Запланировано)
-- [ ] **Проброс портов `127.0.0.1` для удалённых KVM microVM** (уже работает локально и на Direct VPS) (Запланировано)
-- [ ] **Пакеты Linux `.rpm` и AUR** (Запланировано)
-
----
-
 ## Сообщество и ссылки
 
 - **Обсуждения:** задавайте вопросы и делитесь конфигами в [GitHub Discussions](https://github.com/anclav-dev/anclav/discussions).
@@ -277,4 +265,4 @@ anclav ssh work
 
 ## Лицензия
 
-anclav распространяется под лицензией [AGPL-3.0-only](../../LICENSE). Коммерческая лицензия для компаний доступна в [LICENSE-COMMERCIAL.md](../../LICENSE-COMMERCIAL.md) и на [anclav.sh/ru/pricing](https://anclav.sh/ru/enterprise/).
+anclav распространяется под лицензией [AGPL-3.0-only](../../LICENSE). Коммерческая лицензия для компаний доступна в [LICENSE-COMMERCIAL.md](../../LICENSE-COMMERCIAL.md) и на [anclav.sh/ru/enterprise](https://anclav.sh/ru/enterprise/).

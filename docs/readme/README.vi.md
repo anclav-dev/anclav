@@ -58,9 +58,10 @@ Mỗi hồ sơ khởi động một microVM Debian 13 riêng trong \~0.5 s. Ch�
 
 ### Mạng riêng cho từng VM. Không rò rỉ.
 
-Hỗ trợ WireGuard, SOCKS5, SSH, HTTP, Tor hoặc ngoại tuyến. Khi kết nối bị ngắt, toàn bộ lưu lượng dừng hẳn và không quay về mạng máy host.
+Hỗ trợ sẵn WireGuard, SOCKS5, SSH, HTTP, Tor, System hoặc ngoại tuyến — kèm phát hiện VPN cục bộ chỉ với 1 cú nhấp. Khi kết nối bị ngắt, toàn bộ lưu lượng dừng hẳn mà không quay về mạng máy host.
 
-- **Lối ra chuyên biệt cho từng VM.** Tuyến WireGuard, SOCKS5, SSH, HTTP, Tor hoặc ngoại tuyến độc lập kèm DNS riêng tư.
+- **Lối ra chuyên biệt cho từng VM.** Tuyến WireGuard, SOCKS5, SSH, HTTP, Tor, `System` hoặc ngoại tuyến độc lập kèm DNS DoH riêng tư.
+- **VPN cục bộ 1 cú nhấp (`Detect local VPN`).** Kết nối trực tiếp **AmneziaWG, VLESS, V2Ray, Hysteria2, Clash, Sing-box, Hiddify, Nekoray hoặc Tor** đang chạy theo từng VM mà không cần bật VPN hệ thống cho toàn bộ máy host — giữ nguyên **fail-closed**, **DNS DoH** riêng tư và **`PinGate`** (các VPN TUN toàn hệ thống hoạt động qua lối ra `System`).
 - **Fail-closed nghiêm ngặt.** Nếu lối ra bị gián đoạn, lưu lượng đi ra lập tức bị chặn mà không rơi về mạng máy host.
 
 [Tìm hiểu thêm →](https://docs.anclav.sh/network-exits/)
@@ -152,6 +153,7 @@ Container dùng chung một nhân Linux, có thể quay về mạng máy host v�
 - **[Gói `.anclav` được mã hóa](https://docs.anclav.sh/cli-reference/)**: xuất và khôi phục toàn bộ hồ sơ dưới dạng tệp nén luồng Argon2id + XChaCha20-Poly1305.
 - **[Kiểm tra cô lập & mức sẵn sàng (`anclav probe`, `anclav ready`)](https://docs.anclav.sh/security-model/)**: `anclav probe` kiểm tra 27 yếu tố cô lập ngoại tuyến bên trong máy khách, `anclav probe <id> --reputation` kiểm tra IP lối ra, quốc gia và độ uy tín IP qua lối ra của hồ sơ, còn `anclav ready <id>` chạy kiểm tra sẵn sàng đầu-cuối.
 - **[Trình tự động cập nhật ký số Ed25519](https://anclav.sh/download/)**: cơ chế cập nhật đã xác thực tích hợp sẵn cho macOS, Linux và Windows mà vẫn giữ nguyên các VM đang chạy.
+- **[Kiểm soát đánh thức qua SSH (`Don't start the VM on SSH connection`)](https://docs.anclav.sh/ssh-and-workspaces/)**: ngăn trình soạn thảo tự động khởi động lại các microVM cục bộ đã dừng khi kết nối lại SSH ngầm, kèm nguồn đánh thức rõ ràng trong nhật ký sự kiện.
 - **[MCP hai chiều (`anclav mcp` & `computer-tools` MCP Bridge)](https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)** & **[Hướng dẫn thiết lập cho agent (`/agent.md`)](https://anclav.sh/agent.md)**: 7 công cụ stdio phía máy host (không truy cập bí mật, không có lệnh xóa, quyền điều khiển trình duyệt chỉ bật khi cho phép kèm nút `Stop agent`), `computer-tools` MCP Bridge (`rmcp v3`) chạy các công cụ máy host được phép trong hộp cát HĐH (`seatbelt`/`bubblewrap`) với thẻ phê duyệt gọn nhẹ, cùng cẩm nang cài đặt và xác minh 1 câu lệnh dành cho máy đọc.
 - **[Telemetry tự chọn & không cần Root](https://anclav.sh/privacy-policy/)**: telemetry ẩn danh hoàn toàn theo cơ chế tự chọn (tắt mặc định) có bản xem trước JSON trực tiếp trước khi bật, không thu thập IP/PII/mã nguồn/đường dẫn/khóa, tôn trọng `DO_NOT_TRACK` và `ANCLAV_NO_TELEMETRY`, báo cáo lỗi chỉ gửi khi bấm thủ công có xem trước và chỉnh sửa; không cần tài khoản hay `sudo`.
 
@@ -200,9 +202,9 @@ Container dùng chung một nhân Linux, có thể quay về mạng máy host v�
 
 ## Cài đặt
 
-Hỗ trợ **macOS 15+ (Apple Silicon)**, **Linux (`x86_64` & `arm64` qua KVM)** và **Windows (`x64` & `ARM64`)**.
+Hỗ trợ **macOS 15+ (Apple Silicon)**, **Linux (`x86_64` & `arm64` qua KVM)** và **Windows 11 (`x64` qua WSL2 + nested KVM; Windows 10 / ARM64 / không có KVM chạy ở chế độ `RemoteOnly`)**.
 
-- **[Tải về từ anclav.sh/download](https://anclav.sh/download/)** (`.dmg` cho macOS, `.AppImage` / `.deb` / gói nén CLI cho Linux, `.exe` / `.msi` cho Windows; trình tự động cập nhật ký số Ed25519 tích hợp giữ các VM đang chạy hoạt động liên tục) hoặc tải trực tiếp từ **[GitHub Releases](https://github.com/anclav-dev/anclav/releases/latest)**:
+- **[Tải về từ anclav.sh/download](https://anclav.sh/download/)** (`.dmg` cho macOS, `.AppImage` ngoại tuyến tự chứa / `.deb` / gói nén CLI cho Linux, trình cài đặt `.exe` cho Windows 11 `x64`; trình tự động cập nhật ký số Ed25519 tích hợp giữ các VM đang chạy hoạt động liên tục) hoặc tải trực tiếp từ **[GitHub Releases](https://github.com/anclav-dev/anclav/releases/latest)**:
 
 ```bash
 # Trình cài đặt một dòng đa nền tảng (macOS & Linux, ứng dụng Desktop + CLI, xác minh SHA-256)
@@ -219,6 +221,8 @@ brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install anclav-dev/
 ```
 
 > **macOS:** các bản phát hành hiện chưa được ký. Sau khi cài qua `.dmg` hoặc Homebrew, hãy chạy một lần `xattr -dr com.apple.quarantine /Applications/anclav.app` (hoặc dùng trình cài `curl` ở trên để tự động gỡ thuộc tính cách ly).
+>
+> **Windows:** trình cài đặt `.exe` cho **Windows 11 (`x64`)** hỗ trợ microVM cục bộ qua WSL2 + nested KVM, lưu bí mật bằng Windows DPAPI và CLI máy host `anclav.exe`. Trên Windows 10, ARM64 hoặc máy không có KVM, ứng dụng chạy ở chế độ `RemoteOnly` cho Remote KVM và Direct VPS.
 
 ```bash
 # Bắt đầu nhanh
@@ -254,20 +258,6 @@ Chỉ cung cấp 7 công cụ máy host (`profiles`, `network`, `modules`, `brow
 
 ---
 
-## Lộ trình phát triển
-
-- [x] **macOS 15+ (Apple Silicon)**: Ứng dụng desktop + Rust CLI, microVM Debian 13 ~0.5 s, mạng fail-closed bằng smoltcp, Camoufox + Vault, đồng bộ BLAKE3, `host-build`, `anclav mcp`
-- [x] **Linux Desktop & CLI (`x86_64` & `arm64`)**: Hỗ trợ KVM gốc (`.AppImage`, `.deb`, gói nén CLI, `curl -fsSL https://anclav.sh/install.sh | sh`)
-- [x] **7 công cụ MCP & `anclav browser` CLI**: Điều khiển trình duyệt RFB/X11 gốc qua `view.sock` (`isTrusted: true`, không WebDriver/CDP, bật theo từng hồ sơ, nút `Stop agent` 1 cú nhấp)
-- [x] **Máy chủ Linux từ xa + Thin Client**: Chạy trên bất kỳ Linux VPS `x86_64` hoặc `arm64` nào qua KVM microVM (`--mode vm`) hoặc Direct VPS (`--mode direct`, `1 VPS = 1 hồ sơ`, hỗ trợ Terminal, Explorer, cách ly `.git/hooks`, Trình duyệt, Cổng mạng, Tiến trình, Nhật ký yêu cầu và `anclav mcp`) mà không cần tải VM image cục bộ
-- [x] **`v0.3.9` — `computer-tools` MCP Bridge, ngang bằng Direct VPS & giao diện mới**: `computer-tools` MCP Bridge (`rmcp v3` + shim `PATH` trong hộp cát HĐH với thẻ phê duyệt gọn nhẹ), ngang bằng Direct VPS `x86_64`/`arm64` + cài trình duyệt 1 cú nhấp, giao diện thiết kế lại với biểu đồ mượt mà và telemetry ẩn danh hoàn toàn tự chọn (tắt mặc định)
-- [x] **Windows Desktop & CLI (`x64` & `ARM64`)**: Trình cài đặt gốc cho Windows (`.exe` / `.msi`) và CLI song song với macOS & Linux
-- [ ] **VM bảo mật phần cứng (AMD SEV-SNP / Intel TDX)** (Đang lên kế hoạch)
-- [ ] **Cầu nối cổng `127.0.0.1` cho KVM từ xa** (đã hoạt động ở chế độ cục bộ và trên Direct VPS) (Đang lên kế hoạch)
-- [ ] **Gói `.rpm` / AUR cho Linux** (Đang lên kế hoạch)
-
----
-
 ## Cộng đồng & Liên kết
 
 - **Thảo luận:** Đặt câu hỏi và chia sẻ cấu hình của bạn tại [GitHub Discussions](https://github.com/anclav-dev/anclav/discussions).
@@ -281,4 +271,4 @@ Chỉ cung cấp 7 công cụ máy host (`profiles`, `network`, `modules`, `brow
 
 ## Giấy phép
 
-anclav là phần mềm mã nguồn mở theo giấy phép [AGPL-3.0-only](../../LICENSE). Giấy phép thương mại dành cho các tổ chức có yêu cầu ngoài phạm vi AGPL-3.0 được cung cấp tại [LICENSE-COMMERCIAL.md](../../LICENSE-COMMERCIAL.md) và [anclav.sh/pricing](https://anclav.sh/enterprise/).
+anclav là phần mềm mã nguồn mở theo giấy phép [AGPL-3.0-only](../../LICENSE). Giấy phép thương mại dành cho các tổ chức có yêu cầu ngoài phạm vi AGPL-3.0 được cung cấp tại [LICENSE-COMMERCIAL.md](../../LICENSE-COMMERCIAL.md) và [anclav.sh/enterprise](https://anclav.sh/enterprise/).

@@ -58,9 +58,10 @@ Elk profiel start zijn eigen Debian 13 microVM in \~0,5 s. Draai er meerdere naa
 
 ### Eigen netwerk per VM. Nul lekken.
 
-WireGuard, SOCKS5, SSH, HTTP, Tor of offline. Bij wegvallen stopt al het verkeer zonder fallback.
+WireGuard, SOCKS5, SSH, HTTP, Tor, System of offline — plus 1-klik lokale VPN-detectie. Bij wegvallen stopt al het verkeer zonder fallback.
 
-- **Toegewijde exit per VM.** Onafhankelijke WireGuard-, SOCKS5-, SSH-, HTTP-, Tor- of offlineroute met privé-DNS.
+- **Toegewijde exit per VM.** Onafhankelijke WireGuard-, SOCKS5-, SSH-, HTTP-, Tor-, `System`- of offlineroute met privé-DoH-DNS.
+- **1-klik lokale VPN (`Detect local VPN`).** Koppel actieve **AmneziaWG, VLESS, V2Ray, Hysteria2, Clash, Sing-box, Hiddify, Nekoray of Tor** per VM zonder een hostbrede systeem-VPN in te schakelen — met behoud van **fail-closed**, privé-**DoH-DNS** en **`PinGate`** (systeem-TUN-VPN's werken via de `System`-exit).
 - **Strikt fail-closed.** Valt een exit weg, dan stopt het uitgaande verkeer direct met nul fallback naar de host.
 
 [Meer informatie →](https://docs.anclav.sh/network-exits/)
@@ -152,6 +153,7 @@ Containers delen één Linux-kernel, vallen terug op host-egress en bind-mounten
 - **[Versleutelde `.anclav`-bundels](https://docs.anclav.sh/cli-reference/)**: exporteer en herstel volledige profielen als gestreamde Argon2id + XChaCha20-Poly1305-archieven.
 - **[Isolatieprobe & gereedheidscontrole (`anclav probe`, `anclav ready`)](https://docs.anclav.sh/security-model/)**: `anclav probe` controleert 27 offline isolatiefeiten in de guest, `anclav probe <id> --reputation` controleert exit-IP, land en IP-reputatie via de exit van het profiel, en `anclav ready <id>` voert een end-to-end gereedheidscontrole uit.
 - **[Ed25519-ondertekende auto-updater](https://anclav.sh/download/)**: ingebouwde geverifieerde updates voor macOS, Linux en Windows terwijl actieve VM's blijven draaien.
+- **[SSH-wake-regeling (`Don't start the VM on SSH connection`)](https://docs.anclav.sh/ssh-and-workspaces/)**: voorkom dat editors gestopte lokale microVM's automatisch wakker maken bij achtergrond-SSH-herverbindingen, met duidelijke wake-bronnen in het gebeurtenislogboek.
 - **[Tweerichtings-MCP (`anclav mcp` & `computer-tools` MCP Bridge)](https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)** & **[Agent-installatiegids (`/agent.md`)](https://anclav.sh/agent.md)**: 7 host-stdio-tools (geen toegang tot secrets, geen verwijdertools, opt-in browserbesturing met `Stop agent`), `computer-tools` MCP Bridge (`rmcp v3`) om toegestane hosttools in de OS-sandbox (`seatbelt`/`bubblewrap`) met compacte UI-goedkeuring te draaien, plus een machineleesbaar 1-prompt installatie- en verificatieplaybook.
 - **[Opt-in telemetrie & geen root](https://anclav.sh/privacy-policy/)**: strikt opt-in anonieme telemetrie (standaard uit) met live JSON-voorbeeld voordat je het inschakelt, nul IP/PII/code/paden/sleutels, respecteert `DO_NOT_TRACK` en `ANCLAV_NO_TELEMETRY`, en handmatige foutmeldingen uitsluitend na klikken met voorbeeld en bewerking; geen account en geen `sudo` nodig.
 
@@ -200,9 +202,9 @@ Containers delen één Linux-kernel, vallen terug op host-egress en bind-mounten
 
 ## Installatie
 
-Beschikbaar voor **macOS 15+ (Apple Silicon)**, **Linux (`x86_64` & `arm64` via KVM)** en **Windows (`x64` & `ARM64`)**.
+Beschikbaar voor **macOS 15+ (Apple Silicon)**, **Linux (`x86_64` & `arm64` via KVM)** en **Windows 11 (`x64` via WSL2 + nested KVM; Windows 10 / ARM64 / zonder KVM in `RemoteOnly`-modus)**.
 
-- **[Download via anclav.sh/download](https://anclav.sh/download/)** (`.dmg` voor macOS, `.AppImage` / `.deb` / CLI-tarball voor Linux, `.exe` / `.msi` voor Windows; ingebouwde Ed25519-ondertekende auto-updater houdt draaiende VM's actief) of haal bestanden rechtstreeks op via **[GitHub Releases](https://github.com/anclav-dev/anclav/releases/latest)**:
+- **[Download via anclav.sh/download](https://anclav.sh/download/)** (`.dmg` voor macOS, zelfstandige offline `.AppImage` / `.deb` / CLI-tarball voor Linux, `.exe`-installer voor Windows 11 `x64`; ingebouwde Ed25519-ondertekende auto-updater houdt draaiende VM's actief) of haal bestanden rechtstreeks op via **[GitHub Releases](https://github.com/anclav-dev/anclav/releases/latest)**:
 
 ```bash
 # Universeel installatiescript op één regel (macOS & Linux, desktop-app + CLI, verifieert SHA-256)
@@ -219,6 +221,8 @@ brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install anclav-dev/
 ```
 
 > **macOS:** releases zijn momenteel niet ondertekend. Voer na installatie via `.dmg` of Homebrew eenmalig `xattr -dr com.apple.quarantine /Applications/anclav.app` uit (of gebruik de `curl`-installer hierboven, die quarantaine automatisch verwijdert).
+>
+> **Windows:** de `.exe`-installer voor **Windows 11 (`x64`)** biedt lokale microVM's via WSL2 + nested KVM, Windows DPAPI-geheimopslag en de host-CLI `anclav.exe`. Op Windows 10, ARM64 of systemen zonder KVM draait de app in `RemoteOnly`-modus voor Remote KVM en Direct VPS.
 
 ```bash
 # Snelstart
@@ -254,20 +258,6 @@ Biedt 7 host-tools (`profiles`, `network`, `modules`, `browser`, `folders`, `ser
 
 ---
 
-## Roadmap
-
-- [x] **macOS 15+ (Apple Silicon)**: desktop-app + Rust-CLI, ~0,5 s Debian 13 microVM's, smoltcp fail-closed netwerk, Camoufox + Vault, BLAKE3-sync, `host-build`, `anclav mcp`
-- [x] **Linux Desktop & CLI (`x86_64` & `arm64`)**: native KVM-ondersteuning (`.AppImage`, `.deb`, CLI-tarball, `curl -fsSL https://anclav.sh/install.sh | sh`)
-- [x] **7 MCP-tools & `anclav browser` CLI**: native RFB/X11-browserbesturing over `view.sock` (`isTrusted: true`, geen WebDriver/CDP, opt-in per profiel, 1-klik `Stop agent`)
-- [x] **Remote Linux-servers + Thin Client**: elke `x86_64` of `arm64` Linux-VPS via KVM-microVM's (`--mode vm`) of Direct VPS (`--mode direct`, `1 VPS = 1 profiel`, Terminal, Verkenner, `.git/hooks`-quarantaine, Browser, Poorten, Processen, Request Journal en `anclav mcp`) zonder een lokaal VM-image te downloaden
-- [x] **`v0.3.9` — `computer-tools` MCP Bridge, Direct VPS-pariteit & vernieuwde UI**: `computer-tools` MCP Bridge (`rmcp v3` + `PATH`-shims in OS-sandbox met compacte UI-goedkeuring), Direct VPS `x86_64`/`arm64`-pariteit + 1-klik browserinstallatie, herontworpen UI & vloeiende grafieken, en strikt opt-in anonieme telemetrie (standaard uit)
-- [x] **Windows Desktop & CLI (`x64` & `ARM64`)**: native Windows-installatieprogramma's (`.exe` / `.msi`) en CLI naast macOS & Linux
-- [ ] **Hardware confidential VM's (AMD SEV-SNP / Intel TDX)** (Gepland)
-- [ ] **Remote KVM `127.0.0.1` poortbridge** (werkt al lokaal en op Direct VPS) (Gepland)
-- [ ] **Linux `.rpm` / AUR-pakketten** (Gepland)
-
----
-
 ## Community & links
 
 - **Discussies:** stel vragen en deel opstellingen in [GitHub Discussions](https://github.com/anclav-dev/anclav/discussions).
@@ -281,4 +271,4 @@ Biedt 7 host-tools (`profiles`, `network`, `modules`, `browser`, `folders`, `ser
 
 ## Licentie
 
-anclav is open source onder [AGPL-3.0-only](../../LICENSE). Commerciële licenties voor organisaties met vereisten buiten AGPL-3.0 zijn beschikbaar in [LICENSE-COMMERCIAL.md](../../LICENSE-COMMERCIAL.md) en op [anclav.sh/pricing](https://anclav.sh/enterprise/).
+anclav is open source onder [AGPL-3.0-only](../../LICENSE). Commerciële licenties voor organisaties met vereisten buiten AGPL-3.0 zijn beschikbaar in [LICENSE-COMMERCIAL.md](../../LICENSE-COMMERCIAL.md) en op [anclav.sh/enterprise](https://anclav.sh/enterprise/).

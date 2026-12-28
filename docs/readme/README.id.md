@@ -58,9 +58,10 @@ Setiap profil menjalankan microVM Debian 13 miliknya sendiri dalam \~0.5 s. Jala
 
 ### Jaringan sendiri per VM. Nol kebocoran.
 
-WireGuard, SOCKS5, SSH, HTTP, Tor, atau luring. Ketika koneksi terputus, trafik langsung dihentikan tanpa fallback ke host.
+WireGuard, SOCKS5, SSH, HTTP, Tor, System, atau luring bawaan — ditambah deteksi VPN lokal 1-klik. Ketika koneksi terputus, trafik langsung dihentikan tanpa fallback ke host.
 
-- **Exit khusus per VM.** Rute WireGuard, SOCKS5, SSH, HTTP, Tor, atau luring yang independen dengan DNS privat.
+- **Exit khusus per VM.** Rute WireGuard, SOCKS5, SSH, HTTP, Tor, `System`, atau luring yang independen dengan DNS DoH privat.
+- **VPN lokal 1-klik (`Detect local VPN`).** Hubungkan **AmneziaWG, VLESS, V2Ray, Hysteria2, Clash, Sing-box, Hiddify, Nekoray, atau Tor** yang sedang berjalan untuk masing-masing VM tanpa mengaktifkan VPN sistem di seluruh host — tetap mempertahankan **fail-closed**, **DNS DoH** privat, dan **`PinGate`** (VPN TUN sistem bekerja melalui exit `System`).
 - **Fail-closed ketat.** Jika exit terputus, seluruh trafik keluar berhenti seketika tanpa kembali ke jaringan host.
 
 [Pelajari lebih lanjut →](https://docs.anclav.sh/network-exits/)
@@ -152,6 +153,7 @@ Kontainer berbagi satu kernel Linux, kembali ke jaringan host, dan melakukan bin
 - **[Bundel `.anclav` Terenkripsi](https://docs.anclav.sh/cli-reference/)**: ekspor dan pulihkan profil lengkap sebagai arsip streaming Argon2id + XChaCha20-Poly1305.
 - **[Pemeriksaan Isolasi & Kesiapan (`anclav probe`, `anclav ready`)](https://docs.anclav.sh/security-model/)**: `anclav probe` memeriksa 27 fakta isolasi luring di dalam guest, `anclav probe <id> --reputation` memeriksa IP exit, negara, dan reputasi IP melalui exit profil, sementara `anclav ready <id>` menjalankan pemeriksaan kesiapan menyeluruh.
 - **[Pembaruan Otomatis Bertanda Tangan Ed25519](https://anclav.sh/download/)**: pembaruan terverifikasi bawaan untuk macOS, Linux, dan Windows sambil menjaga VM yang aktif tetap berjalan.
+- **[Kontrol Bangun SSH (`Don't start the VM on SSH connection`)](https://docs.anclav.sh/ssh-and-workspaces/)**: cegah editor menyalakan ulang microVM lokal yang sudah dihentikan saat koneksi ulang SSH berjalan di latar belakang, lengkap dengan sumber bangun yang jelas di jurnal kejadian.
 - **[MCP Dua Arah (`anclav mcp` & `computer-tools` MCP Bridge)](https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)** & **[Panduan Penyiapan Agen (`/agent.md`)](https://anclav.sh/agent.md)**: 7 alat stdio host (tanpa akses rahasia, tanpa perintah hapus, kontrol browser opt-in dengan tombol `Stop agent`), `computer-tools` MCP Bridge (`rmcp v3`) untuk menjalankan alat host yang diizinkan di sandbox OS (`seatbelt`/`bubblewrap`) dengan kartu persetujuan ringkas, ditambah panduan instalasi dan verifikasi 1-prompt yang dapat dibaca mesin.
 - **[Telemetri Opt-in & Tanpa Root](https://anclav.sh/privacy-policy/)**: telemetri anonim yang sepenuhnya opt-in (nonaktif secara default) dengan pratinjau JSON langsung sebelum diaktifkan, nol IP/PII/kode/path/kunci, menghormati `DO_NOT_TRACK` dan `ANCLAV_NO_TELEMETRY`, serta laporan kesalahan manual hanya dengan klik disertai pratinjau dan penyuntingan; tanpa akun dan tanpa `sudo`.
 
@@ -200,9 +202,9 @@ Kontainer berbagi satu kernel Linux, kembali ke jaringan host, dan melakukan bin
 
 ## Instalasi
 
-Tersedia untuk **macOS 15+ (Apple Silicon)**, **Linux (`x86_64` & `arm64` melalui KVM)**, dan **Windows (`x64` & `ARM64`)**.
+Tersedia untuk **macOS 15+ (Apple Silicon)**, **Linux (`x86_64` & `arm64` melalui KVM)**, dan **Windows 11 (`x64` melalui WSL2 + nested KVM; Windows 10 / ARM64 / non-KVM berjalan dalam mode `RemoteOnly`)**.
 
-- **[Unduh dari anclav.sh/download](https://anclav.sh/download/)** (`.dmg` untuk macOS, `.AppImage` / `.deb` / tarball CLI untuk Linux, `.exe` / `.msi` untuk Windows; pembaruan otomatis bertanda tangan Ed25519 bawaan menjaga VM yang berjalan tetap aktif) atau ambil aset langsung dari **[GitHub Releases](https://github.com/anclav-dev/anclav/releases/latest)**:
+- **[Unduh dari anclav.sh/download](https://anclav.sh/download/)** (`.dmg` untuk macOS, `.AppImage` luring mandiri / `.deb` / tarball CLI untuk Linux, pemasang `.exe` untuk Windows 11 `x64`; pembaruan otomatis bertanda tangan Ed25519 bawaan menjaga VM yang berjalan tetap aktif) atau ambil aset langsung dari **[GitHub Releases](https://github.com/anclav-dev/anclav/releases/latest)**:
 
 ```bash
 # Pemasang satu baris universal (macOS & Linux, aplikasi Desktop + CLI, memverifikasi SHA-256)
@@ -219,6 +221,8 @@ brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install anclav-dev/
 ```
 
 > **macOS:** rilis saat ini belum ditandatangani. Setelah memasang lewat `.dmg` atau Homebrew, jalankan sekali `xattr -dr com.apple.quarantine /Applications/anclav.app` (atau gunakan skrip `curl` di atas yang otomatis menghapus karantina).
+>
+> **Windows:** pemasang `.exe` untuk **Windows 11 (`x64`)** menyediakan microVM lokal lewat WSL2 + nested KVM, penyimpanan rahasia Windows DPAPI, dan CLI host `anclav.exe`. Pada Windows 10, ARM64, atau perangkat non-KVM, aplikasi berjalan dalam mode `RemoteOnly` untuk Remote KVM dan Direct VPS.
 
 ```bash
 # Mulai cepat
@@ -254,20 +258,6 @@ Menyediakan 7 alat host (`profiles`, `network`, `modules`, `browser`, `folders`,
 
 ---
 
-## Peta Jalan
-
-- [x] **macOS 15+ (Apple Silicon)**: Aplikasi desktop + Rust CLI, microVM Debian 13 ~0.5 s, jaringan fail-closed smoltcp, Camoufox + Vault, sinkronisasi BLAKE3, `host-build`, `anclav mcp`
-- [x] **Linux Desktop & CLI (`x86_64` & `arm64`)**: Dukungan KVM asli (`.AppImage`, `.deb`, tarball CLI, `curl -fsSL https://anclav.sh/install.sh | sh`)
-- [x] **7 alat MCP & `anclav browser` CLI**: Kontrol browser RFB/X11 asli melalui `view.sock` (`isTrusted: true`, nol WebDriver/CDP, opt-in per profil, `Stop agent` 1-klik)
-- [x] **Server Linux Jarak Jauh + Thin Client**: Linux VPS `x86_64` atau `arm64` mana saja melalui microVM KVM (`--mode vm`) atau Direct VPS (`--mode direct`, `1 VPS = 1 profil`, Terminal, Explorer, karantina `.git/hooks`, Browser, Port, Proses, Jurnal Permintaan, dan `anclav mcp`) tanpa mengunduh image VM lokal
-- [x] **`v0.3.9` — `computer-tools` MCP Bridge, paritas Direct VPS & UI baru**: `computer-tools` MCP Bridge (`rmcp v3` + shim `PATH` di sandbox OS dengan persetujuan UI ringkas), paritas Direct VPS `x86_64`/`arm64` + instalasi browser 1-klik, UI baru dengan grafik mulus, dan telemetri anonim yang sepenuhnya opt-in (nonaktif secara default)
-- [x] **Windows Desktop & CLI (`x64` & `ARM64`)**: Pemasang Windows asli (`.exe` / `.msi`) dan CLI berdampingan dengan macOS & Linux
-- [ ] **VM rahasia berbasis perangkat keras (AMD SEV-SNP / Intel TDX)** (Direncanakan)
-- [ ] **Bridge port `127.0.0.1` KVM jarak jauh** (sudah berfungsi secara lokal dan di Direct VPS) (Direncanakan)
-- [ ] **Paket Linux `.rpm` / AUR** (Direncanakan)
-
----
-
 ## Komunitas & Tautan
 
 - **Diskusi:** Ajukan pertanyaan dan bagikan konfigurasi Anda di [GitHub Discussions](https://github.com/anclav-dev/anclav/discussions).
@@ -281,4 +271,4 @@ Menyediakan 7 alat host (`profiles`, `network`, `modules`, `browser`, `folders`,
 
 ## Lisensi
 
-anclav bersifat sumber terbuka di bawah lisensi [AGPL-3.0-only](../../LICENSE). Lisensi komersial bagi organisasi dengan kebutuhan di luar AGPL-3.0 tersedia di [LICENSE-COMMERCIAL.md](../../LICENSE-COMMERCIAL.md) dan di [anclav.sh/pricing](https://anclav.sh/enterprise/).
+anclav bersifat sumber terbuka di bawah lisensi [AGPL-3.0-only](../../LICENSE). Lisensi komersial bagi organisasi dengan kebutuhan di luar AGPL-3.0 tersedia di [LICENSE-COMMERCIAL.md](../../LICENSE-COMMERCIAL.md) dan di [anclav.sh/enterprise](https://anclav.sh/enterprise/).

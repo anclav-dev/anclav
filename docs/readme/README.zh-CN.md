@@ -58,9 +58,10 @@
 
 ### 每个环境独立网络，零泄漏。
 
-WireGuard、SOCKS5、SSH、HTTP、Tor 或离线。断线即停流，绝不回落。
+内置 WireGuard、SOCKS5、SSH、HTTP、Tor、System 或离线模式，外加一键检测本地 VPN。断线即停流，绝不回落。
 
-- **每台 VM 独立出口。** 独立配置 WireGuard、SOCKS5、SSH、HTTP、Tor 或离线与私有 DNS。
+- **每台 VM 独立出口。** 独立配置 WireGuard、SOCKS5、SSH、HTTP、Tor、System 或离线路由与私有 DoH DNS。
+- **一键本地 VPN（`Detect local VPN`）。** 无需开启全局系统 VPN，即可按 VM 接入正在运行的 AmneziaWG、VLESS、V2Ray、Hysteria2、Clash、Sing-box、Hiddify、Nekoray 或 Tor——完整保留 fail-closed、DoH DNS 与 `PinGate`（系统 TUN VPN 也可通过 `System` 出口使用）。
 - **严格断线阻断。** 出口断开即刻停止出站流量，绝不回落至宿主机网络。
 
 [了解更多 →](https://docs.anclav.sh/zh/network-exits/)
@@ -153,6 +154,7 @@ WireGuard、SOCKS5、SSH、HTTP、Tor 或离线。断线即停流，绝不回落
 - **[隔离自检与就绪检查 (`anclav probe`, `anclav ready`)](https://docs.anclav.sh/zh/security-model/)**：`anclav probe` 在访客内验证 27 项离线隔离事实，`anclav probe <id> --reputation` 通过配置出口检测出口 IP、国家与 IP 信誉，`anclav ready <id>` 执行端到端就绪检查。
 - **[Ed25519 签名自动更新器](https://anclav.sh/zh/download/)**：内置经签名校验的 macOS、Linux 与 Windows 自动更新，更新期间运行中的虚拟机保持运行。
 - **[双向 MCP（`anclav mcp` 与 `computer-tools`）](https://docs.anclav.sh/zh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)** 与 **[智能体安装指南 (`/agent.md`)](https://anclav.sh/agent.md)**：7 个宿主机 stdio 工具（`anclav mcp`，无密钥读取、无删除工具、按配置开启且带 `Stop agent` 的浏览器控制）、实时 `computer-tools` MCP Bridge（`rmcp v3`、系统沙箱、按工具审批规则），以及面向智能体的单提示词安装与校验文档。
+- **[SSH 唤醒控制（`Don't start the VM on SSH connection`）](https://docs.anclav.sh/zh/ssh-and-workspaces/)**：防止编辑器在后台 SSH 重连时自动唤醒已停止的本地 microVM，并在事件日志中清晰记录唤醒来源。
 - **[自愿遥测、免 Root](https://anclav.sh/zh/privacy-policy/)**：严格 opt-in（默认关闭），开启前可实时预览 JSON 载荷，零 IP / 个人身份信息 / 代码 / 路径 / 密钥，遵循 `DO_NOT_TRACK` 与 `ANCLAV_NO_TELEMETRY`，错误报告仅在手动点击后发送并支持预览与编辑；无需账号，无需 `sudo`。
 
 ---
@@ -200,9 +202,9 @@ WireGuard、SOCKS5、SSH、HTTP、Tor 或离线。断线即停流，绝不回落
 
 ## 安装
 
-现已支持 **macOS 15+ (Apple Silicon)**、**Linux（`x86_64` 与 `arm64`，基于 KVM）** 与 **Windows（`x64` 与 `ARM64`）**。
+现已支持 **macOS 15+ (Apple Silicon)**、**Linux（`x86_64` 与 `arm64`，基于 KVM）** 与 **Windows 11（`x64`）**（通过 WSL2 + 嵌套 KVM 运行本地 microVM，Windows DPAPI 保护密钥，`anclav.exe` CLI；Windows 10 / ARM64 / 无 KVM 环境以 `RemoteOnly` 模式连接 Remote KVM 与 Direct VPS）。
 
-- **[前往 anclav.sh/zh/download 下载](https://anclav.sh/zh/download/)**（macOS `.dmg`，Linux `.AppImage` / `.deb` / CLI 压缩包，Windows `.exe` / `.msi`；内置 Ed25519 签名自动更新器且不中断运行中的虚拟机），或直接从 **[GitHub Releases](https://github.com/anclav-dev/anclav/releases/latest)** 获取构建产物：
+- **[前往 anclav.sh/zh/download 下载](https://anclav.sh/zh/download/)**（macOS `.dmg`，Linux 独立离线 `.AppImage` / `.deb` / CLI 压缩包，Windows 11 `x64` `.exe` 安装程序；内置 Ed25519 签名自动更新器且不中断运行中的虚拟机），或直接从 **[GitHub Releases](https://github.com/anclav-dev/anclav/releases/latest)** 获取构建产物：
 
 ```bash
 # 通用一键安装脚本（macOS 与 Linux，桌面应用 + CLI，自动校验 SHA-256）
@@ -250,20 +252,6 @@ anclav ssh work
 
 ---
 
-## 路线图
-
-- [x] **macOS 15+ (Apple Silicon)**：桌面应用 + Rust CLI、~0.5 秒 Debian 13 microVM、smoltcp fail-closed 网络、Camoufox + Vault、BLAKE3 同步、`host-build`、`anclav mcp`
-- [x] **Linux 桌面端与 CLI（`x86_64` 与 `arm64`）**：原生 KVM 支持（`.AppImage`、`.deb`、CLI 压缩包、`curl -fsSL https://anclav.sh/install.sh | sh`）
-- [x] **7 个 MCP 工具与 `anclav browser` CLI**：基于 `view.sock` 的原生 RFB/X11 浏览器控制（`isTrusted: true`、零 WebDriver/CDP、按配置开启、一键 `Stop agent`）
-- [x] **远程 Linux 服务器+ Thin Client**：支持任意 `x86_64` 或 `arm64` Linux VPS，提供 KVM microVM（`--mode vm`）与 Direct VPS（`--mode direct`，`1 VPS = 1 配置`，含终端、资源管理器、`.git/hooks` 隔离审查、浏览器、端口、进程、请求日志与 `anclav mcp`），无需下载本地镜像
-- [x] **v0.3.9 — Computer Tools MCP Bridge 与 Direct VPS 功能对齐**：实时 `computer-tools` MCP（`rmcp v3`）+ `PATH` 垫片（macOS Seatbelt / Linux bubblewrap 沙箱内运行 Xcode/`swift`、Blender、`cargo`、`node`、`python3`，配紧凑 UI 审批卡片），Direct VPS `x86_64`/`arm64` 全功能对齐 + 一键安装浏览器，重设计的界面与平滑实时图表，以及默认关闭、严格自愿开启的匿名遥测
-- [x] **Windows 桌面应用与 CLI（`x64` 与 `ARM64`）**：原生 Windows 安装包（`.exe` / `.msi`）与 CLI，与 macOS 及 Linux 并行提供
-- [ ] **硬件机密虚拟机（AMD SEV-SNP / Intel TDX）**（规划中）
-- [ ] **远程 KVM `127.0.0.1` 端口桥接**（本地与 Direct VPS 已支持）（规划中）
-- [ ] **Linux `.rpm` / AUR 安装包**（规划中）
-
----
-
 ## 社区与链接
 
 - **讨论区：** 在 [GitHub Discussions](https://github.com/anclav-dev/anclav/discussions) 交流配置与经验。
@@ -277,4 +265,4 @@ anclav ssh work
 
 ## 许可证
 
-anclav 基于 [AGPL-3.0-only](../../LICENSE) 开源。如需 AGPL-3.0 之外的商业授权，请参阅 [LICENSE-COMMERCIAL.md](../../LICENSE-COMMERCIAL.md) 或访问 [anclav.sh/zh/pricing](https://anclav.sh/zh/enterprise/)。
+anclav 基于 [AGPL-3.0-only](../../LICENSE) 开源。如需 AGPL-3.0 之外的商业授权，请参阅 [LICENSE-COMMERCIAL.md](../../LICENSE-COMMERCIAL.md) 或访问 [anclav.sh/zh/enterprise](https://anclav.sh/zh/enterprise/)。

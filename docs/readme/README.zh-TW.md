@@ -58,9 +58,10 @@
 
 ### 每台 VM 獨立網路，零外洩。
 
-支援 WireGuard、SOCKS5、SSH、HTTP、Tor 或離線模式。連線中斷時立即停止所有流量，絕不回退至主機網路。
+內建 WireGuard、SOCKS5、SSH、HTTP、Tor、System 或離線模式，外加一鍵偵測本機 VPN。連線中斷時立即停止所有流量，絕不回退。
 
-- **每台 VM 專屬出口。** 獨立配置 WireGuard、SOCKS5、SSH、HTTP、Tor 或離線路由，並搭配私密 DNS。
+- **每台 VM 專屬出口。** 獨立配置 WireGuard、SOCKS5、SSH、HTTP、Tor、System 或離線路由，並搭配私密 DoH DNS。
+- **一鍵本機 VPN（`Detect local VPN`）。** 無需啟用全域系統 VPN，即可按 VM 連線執行中的 AmneziaWG、VLESS、V2Ray、Hysteria2、Clash、Sing-box、Hiddify、Nekoray 或 Tor——完整保留 fail-closed、DoH DNS 與 `PinGate`（系統 TUN VPN 亦可透過 `System` 出口運作）。
 - **嚴格 fail-closed 機制。** 只要出口斷線，對外流量立即中止，零主機回退。
 
 [深入瞭解 →](https://docs.anclav.sh/network-exits/)
@@ -153,6 +154,7 @@
 - **[隔離檢測與就緒驗證（`anclav probe`、`anclav ready`）](https://docs.anclav.sh/security-model/)**：`anclav probe` 可在客體環境內離線檢查 27 項隔離事實，`anclav probe <id> --reputation` 透過設定檔出口檢查出口 IP、國別與 IP 信譽，`anclav ready <id>` 則執行端對端就緒檢查。
 - **[Ed25519 簽章自動更新](https://anclav.sh/download/)**：內建經簽章驗證的 macOS、Linux 與 Windows 自動更新機制，更新期間執行中的 VM 不會中斷。
 - **[雙向 MCP（`anclav mcp` 與 `computer-tools`）](https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)** 與 **[代理設定指南（`/agent.md`）](https://anclav.sh/agent.md)**：提供 7 個主機 stdio 工具（`anclav mcp`，無敏感資訊存取權、無刪除工具、搭配 `Stop agent` 的選擇性瀏覽器控制）、即時 `computer-tools` MCP Bridge（`rmcp v3`、系統沙盒、逐工具核准規則），以及可供機器讀取的單一提示安裝與驗證手冊。
+- **[SSH 喚醒控制（`Don't start the VM on SSH connection`）](https://docs.anclav.sh/ssh-and-workspaces/)**：防止編輯器在背景 SSH 重連時自動喚醒已停止的本機 microVM，並在事件日誌中清楚記錄喚醒來源。
 - **[選擇性遙測與免 Root 權限](https://anclav.sh/privacy-policy/)**：嚴格採用 opt-in（預設關閉），開啟前提供即時 JSON 預覽，零 IP / 個人識別資訊 / 程式碼 / 路徑 / 金鑰，遵循 `DO_NOT_TRACK` 與 `ANCLAV_NO_TELEMETRY`，錯誤回報僅於手動點擊時送出並可先預覽與編輯；無需註冊帳號，免 `sudo`。
 
 ---
@@ -200,9 +202,9 @@
 
 ## 安裝方式
 
-支援 **macOS 15+（Apple Silicon）**、**Linux（透過 KVM 支援 `x86_64` 與 `arm64`）** 與 **Windows（`x64` 與 `ARM64`）**。
+支援 **macOS 15+（Apple Silicon）**、**Linux（透過 KVM 支援 `x86_64` 與 `arm64`）** 與 **Windows 11（`x64`）**（透過 WSL2 + 巢狀 KVM 執行本機 microVM，以 Windows DPAPI 保護密鑰，並提供 `anclav.exe` CLI；Windows 10 / ARM64 / 無 KVM 環境以 `RemoteOnly` 模式連接 Remote KVM 與 Direct VPS）。
 
-- **[前往 anclav.sh/download 下載](https://anclav.sh/download/)**（提供 macOS `.dmg`、Linux `.AppImage` / `.deb` / CLI 壓縮包、Windows `.exe` / `.msi`；內建 Ed25519 簽章自動更新，更新時執行中的 VM 不會停止），或直接從 **[GitHub Releases](https://github.com/anclav-dev/anclav/releases/latest)** 取得安裝檔案：
+- **[前往 anclav.sh/download 下載](https://anclav.sh/download/)**（提供 macOS `.dmg`、Linux 獨立離線 `.AppImage` / `.deb` / CLI 壓縮包、Windows 11 `x64` `.exe` 安裝程式；內建 Ed25519 簽章自動更新，更新時執行中的 VM 不會停止），或直接從 **[GitHub Releases](https://github.com/anclav-dev/anclav/releases/latest)** 取得安裝檔案：
 
 ```bash
 # 通用單行安裝指令（macOS 與 Linux，桌面應用程式 + CLI，含 SHA-256 驗證）
@@ -250,20 +252,6 @@ anclav ssh work
 
 ---
 
-## 開發藍圖
-
-- [x] **macOS 15+（Apple Silicon）**：桌面應用程式 + Rust CLI、約 0.5 秒 Debian 13 microVM、smoltcp fail-closed 網路、Camoufox + Vault、BLAKE3 同步、`host-build`、`anclav mcp`
-- [x] **Linux 桌面版與 CLI（`x86_64` 與 `arm64`）**：原生 KVM 支援（`.AppImage`、`.deb`、CLI 壓縮包、`curl -fsSL https://anclav.sh/install.sh | sh`）
-- [x] **7 個 MCP 工具與 `anclav browser` CLI**：透過 `view.sock` 提供原生 RFB/X11 瀏覽器控制（`isTrusted: true`、零 WebDriver/CDP、逐設定檔選擇性啟用、一鍵 `Stop agent`）
-- [x] **遠端 Linux 伺服器 + 精簡用戶端**：透過 KVM microVM（`--mode vm`）或 Direct VPS（`--mode direct`，`1 台 VPS = 1 個設定檔`，支援終端機、檔案總管、`.git/hooks` 隔離審查、瀏覽器、連接埠、處理程序、請求日誌與 `anclav mcp`）在任意 `x86_64` 或 `arm64` Linux VPS 上執行，無需下載本機 VM 映像檔
-- [x] **v0.3.9 — Computer Tools MCP Bridge 與 Direct VPS 功能對齊**：即時 `computer-tools` MCP（`rmcp v3`）+ `PATH` 墊片（於 macOS Seatbelt / Linux bubblewrap 沙盒執行 Xcode/`swift`、Blender、`cargo`、`node`、`python3`，搭配精簡 UI 確認卡片）、Direct VPS `x86_64`/`arm64` 對齊 + 一鍵安裝瀏覽器、重新設計的 UI 與流暢即時圖表，以及預設關閉、嚴格採 opt-in 的匿名遙測
-- [x] **Windows 桌面版與 CLI（`x64` 與 `ARM64`）**：提供原生 Windows 安裝程式（`.exe` / `.msi`）與 CLI，與 macOS 及 Linux 同步支援
-- [ ] **硬體機密 VM（AMD SEV-SNP / Intel TDX）**（規劃中）
-- [ ] **遠端 KVM `127.0.0.1` 連接埠橋接**（本機與 Direct VPS 已支援）（規劃中）
-- [ ] **Linux `.rpm` / AUR 套件**（規劃中）
-
----
-
 ## 社群與連結
 
 - **討論區：** 歡迎在 [GitHub Discussions](https://github.com/anclav-dev/anclav/discussions) 提問並分享您的設定配置。
@@ -277,4 +265,4 @@ anclav ssh work
 
 ## 授權條款
 
-anclav 以 [AGPL-3.0-only](../../LICENSE) 授權條款開源釋出。若貴組織有 AGPL-3.0 以外的商業授權需求，請參閱 [LICENSE-COMMERCIAL.md](../../LICENSE-COMMERCIAL.md) 與 [anclav.sh/pricing](https://anclav.sh/enterprise/)。
+anclav 以 [AGPL-3.0-only](../../LICENSE) 授權條款開源釋出。若貴組織有 AGPL-3.0 以外的商業授權需求，請參閱 [LICENSE-COMMERCIAL.md](../../LICENSE-COMMERCIAL.md) 與 [anclav.sh/enterprise](https://anclav.sh/enterprise/)。

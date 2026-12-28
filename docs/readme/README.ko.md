@@ -58,9 +58,10 @@
 
 ### 환경마다 독립 네트워크. 유출 제로.
 
-WireGuard, SOCKS5, SSH, HTTP, Tor 또는 오프라인. 끊기면 즉시 차단.
+기본 내장 WireGuard, SOCKS5, SSH, HTTP, Tor, System, 오프라인에 원클릭 로컬 VPN 감지까지 지원합니다. 끊기면 폴백 없이 즉시 차단합니다.
 
-- **VM별 전용 출구.** WireGuard, SOCKS5, SSH, HTTP, Tor, 오프라인과 전용 DNS를 독립 설정.
+- **VM별 전용 출구.** WireGuard, SOCKS5, SSH, HTTP, Tor, System, 오프라인과 전용 DoH DNS를 독립 설정.
+- **원클릭 로컬 VPN (`Detect local VPN`).** 호스트 전체 시스템 VPN을 켜지 않고도 실행 중인 AmneziaWG, VLESS, V2Ray, Hysteria2, Clash, Sing-box, Hiddify, Nekoray, Tor를 VM별로 연결하며 fail-closed, DoH DNS, `PinGate`를 그대로 유지합니다(시스템 TUN VPN도 `System` 출구로 동작).
 - **엄격한 페일클로즈.** 출구가 내려가면 호스트 폴백 없이 트래픽이 즉시 멈춥니다.
 
 [자세히 보기 →](https://docs.anclav.sh/ko/network-exits/)
@@ -153,6 +154,7 @@ WireGuard, SOCKS5, SSH, HTTP, Tor 또는 오프라인. 끊기면 즉시 차단.
 - **[격리 진단 및 준비 점검 (`anclav probe`, `anclav ready`)](https://docs.anclav.sh/ko/security-model/)**: `anclav probe`가 게스트 내부의 27개 오프라인 격리 항목을 검증하고, `anclav probe <id> --reputation`이 프로필 출구를 통해 출구 IP·국가·IP 평판을 확인하며, `anclav ready <id>`가 엔드투엔드 준비 상태를 점검합니다.
 - **[Ed25519 서명 자동 업데이터](https://anclav.sh/ko/download/)**: macOS, Linux, Windows용 내장 서명 검증 업데이트로, 실행 중인 VM을 중단하지 않고 갱신합니다.
 - **[양방향 MCP (`anclav mcp` 및 `computer-tools`)](https://docs.anclav.sh/ko/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)** 및 **[에이전트 설정 가이드 (`/agent.md`)](https://anclav.sh/agent.md)**: 7개 호스트 stdio 도구(`anclav mcp`, 시크릿 접근 없음, 삭제 도구 없음, 옵트인 및 `Stop agent` 브라우저 제어), 실시간 `computer-tools` MCP Bridge(`rmcp v3`, OS 샌드박스, 도구별 승인 규칙)와 1프롬프트 설치·검증용 머신 리더블 가이드.
+- **[SSH 깨우기 제어 (`Don't start the VM on SSH connection`)](https://docs.anclav.sh/ko/ssh-and-workspaces/)**: 에디터의 백그라운드 SSH 재연결로 중지된 로컬 microVM이 자동 기동되는 것을 막고, 이벤트 저널에 깨우기 출처를 명확히 기록합니다.
 - **[옵트인 텔레메트리 & root 불필요](https://anclav.sh/ko/privacy-policy/)**: 엄격한 옵트인(기본값 꺼짐)으로 켜기 전 실시간 JSON 미리보기를 제공하며 IP·PII·코드·경로·키는 수집하지 않고 `DO_NOT_TRACK`과 `ANCLAV_NO_TELEMETRY`를 준수합니다. 오류 리포트도 미리보기·편집 후 수동 클릭 시에만 전송되며 계정과 `sudo`가 불필요합니다.
 
 ---
@@ -200,9 +202,9 @@ WireGuard, SOCKS5, SSH, HTTP, Tor 또는 오프라인. 끊기면 즉시 차단.
 
 ## 설치
 
-**macOS 15+ (Apple Silicon)**, **Linux(`x86_64` 및 `arm64`, KVM)**, **Windows(`x64` 및 `ARM64`)**에서 바로 사용할 수 있습니다.
+**macOS 15+ (Apple Silicon)**, **Linux(`x86_64` 및 `arm64`, KVM)**, **Windows 11(`x64`)**(WSL2 + 중첩 KVM 로컬 microVM, Windows DPAPI 시크릿, `anclav.exe` CLI; Windows 10 / ARM64 / 비 KVM 환경은 Remote KVM 및 Direct VPS용 `RemoteOnly` 모드로 실행)에서 바로 사용할 수 있습니다.
 
-- **[anclav.sh/ko/download에서 다운로드](https://anclav.sh/ko/download/)**(macOS `.dmg`, Linux `.AppImage` / `.deb` / CLI tarball, Windows `.exe` / `.msi`; 실행 중인 VM을 유지하는 Ed25519 서명 자동 업데이터 내장)하거나 **[GitHub Releases](https://github.com/anclav-dev/anclav/releases/latest)**에서 직접 받으세요:
+- **[anclav.sh/ko/download에서 다운로드](https://anclav.sh/ko/download/)**(macOS `.dmg`, Linux 독립 오프라인 `.AppImage` / `.deb` / CLI tarball, Windows 11 `x64` `.exe` 설치 프로그램; 실행 중인 VM을 유지하는 Ed25519 서명 자동 업데이터 내장)하거나 **[GitHub Releases](https://github.com/anclav-dev/anclav/releases/latest)**에서 직접 받으세요:
 
 ```bash
 # 통합 한 줄 설치 스크립트 (macOS 및 Linux, 데스크톱 앱 + CLI, SHA-256 검증)
@@ -250,20 +252,6 @@ anclav ssh work
 
 ---
 
-## 로드맵
-
-- [x] **macOS 15+ (Apple Silicon)**: 데스크톱 앱 + Rust CLI, ~0.5초 Debian 13 microVM, smoltcp fail-closed, Camoufox + Vault, BLAKE3 동기화, `host-build`, `anclav mcp`
-- [x] **Linux 데스크톱 및 CLI (`x86_64` 및 `arm64`)**: 네이티브 KVM 지원 (`.AppImage`, `.deb`, CLI tarball, `curl -fsSL https://anclav.sh/install.sh | sh`)
-- [x] **7개 MCP 도구 및 `anclav browser` CLI**: `view.sock` 기반 네이티브 RFB/X11 브라우저 제어 (`isTrusted: true`, WebDriver/CDP 제로, 프로필별 옵트인, 원클릭 `Stop agent`)
-- [x] **원격 Linux 서버 + Thin Client**: 모든 `x86_64`·`arm64` Linux VPS에서 KVM microVM(`--mode vm`) 또는 Direct VPS(`--mode direct`, `1 VPS = 1 프로필`, 터미널, 탐색기, `.git/hooks` 격리, 브라우저, 포트, 프로세스, 요청 저널, `anclav mcp`)를 로컬 이미지 다운로드 없이 실행
-- [x] **v0.3.9 — Computer Tools MCP Bridge 및 Direct VPS 패리티**: 실시간 `computer-tools` MCP(`rmcp v3`) + `PATH` 심(macOS Seatbelt / Linux bubblewrap 샌드박스 내 Xcode/`swift`, Blender, `cargo`, `node`, `python3` 실행 및 간결한 UI 승인 카드), Direct VPS `x86_64`/`arm64` 패리티 + 원클릭 브라우저 설치, 개편된 UI 및 부드러운 실시간 차트, 기본값 꺼짐의 엄격한 옵트인 익명 텔레메트리
-- [x] **Windows 데스크톱 및 CLI (`x64` 및 `ARM64`)**: macOS 및 Linux와 함께 네이티브 Windows 설치 프로그램(`.exe` / `.msi`) 및 CLI 제공
-- [ ] **하드웨어 기밀 VM (AMD SEV-SNP / Intel TDX)** (예정)
-- [ ] **원격 KVM `127.0.0.1` 포트 브리지** (로컬 및 Direct VPS는 이미 지원) (예정)
-- [ ] **Linux `.rpm` / AUR 패키지** (예정)
-
----
-
 ## 커뮤니티 및 링크
 
 - **토론:** [GitHub Discussions](https://github.com/anclav-dev/anclav/discussions)에서 질문하고 설정을 공유하세요.
@@ -277,4 +265,4 @@ anclav ssh work
 
 ## 라이선스
 
-anclav는 [AGPL-3.0-only](../../LICENSE) 오픈 소스입니다. AGPL-3.0 외 상용 라이선스가 필요한 조직은 [LICENSE-COMMERCIAL.md](../../LICENSE-COMMERCIAL.md) 및 [anclav.sh/ko/pricing](https://anclav.sh/ko/enterprise/)을 참고하세요.
+anclav는 [AGPL-3.0-only](../../LICENSE) 오픈 소스입니다. AGPL-3.0 외 상용 라이선스가 필요한 조직은 [LICENSE-COMMERCIAL.md](../../LICENSE-COMMERCIAL.md) 및 [anclav.sh/ko/enterprise](https://anclav.sh/ko/enterprise/)을 참고하세요.

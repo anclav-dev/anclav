@@ -58,9 +58,10 @@
 
 ### हर VM का अपना नेटवर्क। शून्य लीक।
 
-WireGuard, SOCKS5, SSH, HTTP, Tor, या ऑफ़लाइन। कनेक्शन टूटने पर बिना किसी फ़ॉलबैक के ट्रैफ़िक रुक जाता है।
+बिल्ट-इन WireGuard, SOCKS5, SSH, HTTP, Tor, System, या ऑफ़लाइन — साथ ही 1-क्लिक लोकल VPN डिटेक्शन। कनेक्शन टूटने पर बिना किसी फ़ॉलबैक के ट्रैफ़िक रुक जाता है।
 
-- **हर VM के लिए समर्पित एग्ज़िट।** निजी DNS के साथ स्वतंत्र WireGuard, SOCKS5, SSH, HTTP, Tor, या ऑफ़लाइन रूट।
+- **हर VM के लिए समर्पित एग्ज़िट।** निजी DoH DNS के साथ स्वतंत्र WireGuard, SOCKS5, SSH, HTTP, Tor, `System`, या ऑफ़लाइन रूट।
+- **1-क्लिक लोकल VPN (`Detect local VPN`)।** पूरे होस्ट पर सिस्टम VPN चालू किए बिना हर VM के लिए चल रहे **AmneziaWG, VLESS, V2Ray, Hysteria2, Clash, Sing-box, Hiddify, Nekoray, या Tor** से जुड़ें — **fail-closed**, निजी **DoH DNS**, और **`PinGate`** सुरक्षित रहते हैं (सिस्टम TUN VPN `System` एग्ज़िट के ज़रिए काम करते हैं)।
 - **सख्त fail-closed।** यदि कोई एग्ज़िट ड्रॉप होता है, तो होस्ट नेटवर्क पर शून्य फ़ॉलबैक के साथ आउटबाउंड ट्रैफ़िक बंद हो जाता है।
 
 [और जानें →](https://docs.anclav.sh/network-exits/)
@@ -152,6 +153,7 @@ WireGuard, SOCKS5, SSH, HTTP, Tor, या ऑफ़लाइन। कनेक�
 - **[एन्क्रिप्टेड `.anclav` बंडल](https://docs.anclav.sh/cli-reference/)**: पूर्ण प्रोफ़ाइल को स्ट्रीमिंग Argon2id + XChaCha20-Poly1305 आर्काइव के रूप में एक्सपोर्ट और रीस्टोर करें।
 - **[आइसोलेशन प्रोब और रेडीनेस (`anclav probe`, `anclav ready`)](https://docs.anclav.sh/security-model/)**: `anclav probe` गेस्ट के भीतर 27 ऑफ़लाइन आइसोलेशन तथ्यों की जाँच करता है, `anclav probe <id> --reputation` प्रोफ़ाइल के एग्ज़िट के माध्यम से एग्ज़िट IP, देश और IP प्रतिष्ठा जाँचता है, और `anclav ready <id>` एंड-टू-एंड रेडीनेस जाँच चलाता है।
 - **[Ed25519-हस्ताक्षरित ऑटो-अपडेटर](https://anclav.sh/download/)**: macOS, Linux और Windows के लिए बिल्ट-इन सत्यापित अपडेट, जबकि चल रहे VM निरंतर चलते रहते हैं।
+- **[SSH वेक नियंत्रण (`Don't start the VM on SSH connection`)](https://docs.anclav.sh/ssh-and-workspaces/)**: बैकग्राउंड SSH रीकनेक्ट पर एडिटर्स को बंद पड़े स्थानीय microVM अपने आप चालू करने से रोकें, और इवेंट जर्नल में स्पष्ट वेक स्रोत देखें।
 - **[दो-तरफ़ा MCP (`anclav mcp` और `computer-tools` MCP Bridge)](https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)** और **[एजेंट सेटअप गाइड (`/agent.md`)](https://anclav.sh/agent.md)**: 7 होस्ट stdio टूल (कोई सीक्रेट पहुँच नहीं, कोई डिलीट टूल नहीं, `Stop agent` के साथ ऑप्ट-इन ब्राउज़र नियंत्रण), कॉम्पैक्ट UI स्वीकृति के साथ होस्ट OS सैंडबॉक्स (`seatbelt`/`bubblewrap`) में अनुमति-सूची वाले होस्ट टूल चलाने वाला `computer-tools` MCP Bridge (`rmcp v3`), तथा मशीन द्वारा पठनीय 1-प्रॉम्प्ट इंस्टॉल और सत्यापन प्लेबुक।
 - **[ऑप्ट-इन टेलीमेट्री और शून्य रूट](https://anclav.sh/privacy-policy/)**: पूर्णतः ऑप्ट-इन गुमनाम टेलीमेट्री (डिफ़ॉल्ट रूप से बंद), चालू करने से पहले लाइव JSON प्रीव्यू, शून्य IP/PII/कोड/पाथ/कुंजियाँ, `DO_NOT_TRACK` और `ANCLAV_NO_TELEMETRY` का सम्मान, तथा प्रीव्यू और संपादन के साथ केवल मैनुअल क्लिक से भेजी जाने वाली एरर रिपोर्ट; किसी खाते या `sudo` की आवश्यकता नहीं।
 
@@ -200,9 +202,9 @@ WireGuard, SOCKS5, SSH, HTTP, Tor, या ऑफ़लाइन। कनेक�
 
 ## इंस्टॉल करें
 
-**macOS 15+ (Apple Silicon)**, **Linux (KVM के ज़रिए `x86_64` और `arm64`)**, और **Windows (`x64` और `ARM64`)** के लिए उपलब्ध है।
+**macOS 15+ (Apple Silicon)**, **Linux (KVM के ज़रिए `x86_64` और `arm64`)**, और **Windows 11 (WSL2 + nested KVM के ज़रिए `x64`; Windows 10 / ARM64 / बिना KVM वाले सिस्टम `RemoteOnly` मोड में)** के लिए उपलब्ध है।
 
-- **[anclav.sh/download से डाउनलोड करें](https://anclav.sh/download/)** (macOS के लिए `.dmg`, Linux के लिए `.AppImage` / `.deb` / CLI tarball, Windows के लिए `.exe` / `.msi`; बिल्ट-इन Ed25519-हस्ताक्षरित ऑटो-अपडेटर चल रहे VM को चालू रखता है) या सीधे **[GitHub Releases](https://github.com/anclav-dev/anclav/releases/latest)** से एसेट प्राप्त करें:
+- **[anclav.sh/download से डाउनलोड करें](https://anclav.sh/download/)** (macOS के लिए `.dmg`, Linux के लिए स्व-निहित ऑफ़लाइन `.AppImage` / `.deb` / CLI tarball, Windows 11 `x64` के लिए `.exe` इंस्टॉलर; बिल्ट-इन Ed25519-हस्ताक्षरित ऑटो-अपडेटर चल रहे VM को चालू रखता है) या सीधे **[GitHub Releases](https://github.com/anclav-dev/anclav/releases/latest)** से एसेट प्राप्त करें:
 
 ```bash
 # यूनिवर्सल वन-लाइन इंस्टॉलर (macOS और Linux, डेस्कटॉप ऐप + CLI, SHA-256 सत्यापित करता है)
@@ -219,6 +221,8 @@ brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install anclav-dev/
 ```
 
 > **macOS:** वर्तमान रिलीज़ अभी अनसाइन्ड हैं। `.dmg` या Homebrew से इंस्टॉल करने के बाद एक बार `xattr -dr com.apple.quarantine /Applications/anclav.app` चलाएं (या ऊपर दिए `curl` इंस्टॉलर का उपयोग करें, जो क्वारंटाइन अपने आप हटा देता है)।
+>
+> **Windows:** **Windows 11 (`x64`)** का `.exe` इंस्टॉलर WSL2 + nested KVM पर स्थानीय microVM, Windows DPAPI सीक्रेट स्टोरेज और `anclav.exe` होस्ट CLI प्रदान करता है। Windows 10, ARM64 या बिना KVM वाले सिस्टम पर ऐप Remote KVM और Direct VPS के लिए `RemoteOnly` मोड में चलता है।
 
 ```bash
 # त्वरित शुरुआत
@@ -254,20 +258,6 @@ anclav ssh work
 
 ---
 
-## रोडमैप
-
-- [x] **macOS 15+ (Apple Silicon)**: डेस्कटॉप ऐप + Rust CLI, ~0.5 सेकंड Debian 13 microVM, smoltcp fail-closed नेटवर्किंग, Camoufox + Vault, BLAKE3 सिंक, `host-build`, `anclav mcp`
-- [x] **Linux डेस्कटॉप और CLI (`x86_64` और `arm64`)**: नेटिव KVM समर्थन (`.AppImage`, `.deb`, CLI tarball, `curl -fsSL https://anclav.sh/install.sh | sh`)
-- [x] **7 MCP टूल और `anclav browser` CLI**: `view.sock` पर नेटिव RFB/X11 ब्राउज़र नियंत्रण (`isTrusted: true`, शून्य WebDriver/CDP, प्रति-प्रोफ़ाइल ऑप्ट-इन, 1-क्लिक `Stop agent`)
-- [x] **रिमोट Linux सर्वर + थिन क्लाइंट**: स्थानीय VM इमेज डाउनलोड किए बिना KVM microVM (`--mode vm`) या Direct VPS (`--mode direct`, `1 VPS = 1 प्रोफ़ाइल`, टर्मिनल, एक्सप्लोरर, `.git/hooks` क्वारंटाइन, ब्राउज़र, पोर्ट्स, प्रोसेस, रिक्वेस्ट जर्नल और `anclav mcp`) के माध्यम से कोई भी `x86_64` या `arm64` Linux VPS
-- [x] **`v0.3.9` — `computer-tools` MCP Bridge, Direct VPS समतुल्यता और नया UI**: `computer-tools` MCP Bridge (कॉम्पैक्ट UI स्वीकृति के साथ OS सैंडबॉक्स में `rmcp v3` + `PATH` शिम), Direct VPS `x86_64`/`arm64` समतुल्यता + 1-क्लिक ब्राउज़र इंस्टॉल, पुनर्डिज़ाइन किया गया UI व स्मूद चार्ट, और पूर्णतः ऑप्ट-इन गुमनाम टेलीमेट्री (डिफ़ॉल्ट रूप से बंद)
-- [x] **Windows डेस्कटॉप और CLI (`x64` और `ARM64`)**: macOS और Linux के साथ नेटिव Windows इंस्टॉलर (`.exe` / `.msi`) और CLI
-- [ ] **हार्डवेयर गोपनीय VM (AMD SEV-SNP / Intel TDX)** (योजनाबद्ध)
-- [ ] **रिमोट KVM `127.0.0.1` पोर्ट ब्रिज** (स्थानीय रूप से और Direct VPS पर पहले से काम करता है) (योजनाबद्ध)
-- [ ] **Linux `.rpm` / AUR पैकेज** (योजनाबद्ध)
-
----
-
 ## समुदाय और लिंक
 
 - **चर्चाएँ:** [GitHub Discussions](https://github.com/anclav-dev/anclav/discussions) में प्रश्न पूछें और अपने सेटअप साझा करें।
@@ -281,4 +271,4 @@ anclav ssh work
 
 ## लाइसेंस
 
-anclav [AGPL-3.0-only](../../LICENSE) के अंतर्गत ओपन सोर्स है। AGPL-3.0 के बाहर की आवश्यकताओं वाले संगठनों के लिए वाणिज्यिक लाइसेंसिंग [LICENSE-COMMERCIAL.md](../../LICENSE-COMMERCIAL.md) और [anclav.sh/pricing](https://anclav.sh/enterprise/) पर उपलब्ध है।
+anclav [AGPL-3.0-only](../../LICENSE) के अंतर्गत ओपन सोर्स है। AGPL-3.0 के बाहर की आवश्यकताओं वाले संगठनों के लिए वाणिज्यिक लाइसेंसिंग [LICENSE-COMMERCIAL.md](../../LICENSE-COMMERCIAL.md) और [anclav.sh/enterprise](https://anclav.sh/enterprise/) पर उपलब्ध है।

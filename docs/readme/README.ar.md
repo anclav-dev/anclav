@@ -58,9 +58,10 @@
 
 ### شبكة مستقلة لكل آلة. صفر تسريب.
 
-WireGuard أو SOCKS5 أو SSH أو HTTP أو Tor أو وضع غير متصل. عند انقطاع المخرج تتوقف حركة البيانات فوراً دون رجوع إلى المضيف.
+مخارج مدمجة عبر WireGuard أو SOCKS5 أو SSH أو HTTP أو Tor أو System أو وضع غير متصل — مع اكتشاف VPN محلي بنقرة واحدة. عند انقطاع المخرج تتوقف حركة البيانات فوراً دون رجوع إلى المضيف.
 
-- **مخرج مخصص لكل آلة افتراضية.** مسار مستقل عبر WireGuard أو SOCKS5 أو SSH أو HTTP أو Tor أو وضع غير متصل مع DNS خاص.
+- **مخرج مخصص لكل آلة افتراضية.** مسار مستقل عبر WireGuard أو SOCKS5 أو SSH أو HTTP أو Tor أو `System` أو وضع غير متصل مع DoH DNS خاص.
+- **VPN محلي بنقرة واحدة (`Detect local VPN`).** اربط تطبيقات **AmneziaWG أو VLESS أو V2Ray أو Hysteria2 أو Clash أو Sing-box أو Hiddify أو Nekoray أو Tor** العاملة لكل آلة افتراضية على حدة دون تفعيل VPN على مستوى النظام للمضيف بالكامل — مع الحفاظ على **fail-closed** و **DoH DNS** الخاص و **`PinGate`** (وتعمل شبكات TUN VPN على مستوى النظام عبر مخرج `System`).
 - **حماية fail-closed صارمة.** إذا انقطع المخرج تتوقف حركة البيانات الصادرة مع صفر رجوع إلى شبكة المضيف.
 
 [اعرف المزيد ←](https://docs.anclav.sh/network-exits/)
@@ -152,6 +153,7 @@ WireGuard أو SOCKS5 أو SSH أو HTTP أو Tor أو وضع غير متصل. �
 - **[حزم `.anclav` المشفّرة](https://docs.anclav.sh/cli-reference/)**: صدّر واستعد ملفات شخصية كاملة كأرشيفات متدفقة بتشفير Argon2id + XChaCha20-Poly1305.
 - **[فحص العزل والجاهزية (`anclav probe`, `anclav ready`)](https://docs.anclav.sh/security-model/)**: يفحص `anclav probe` عدد 27 حقيقة عزل غير متصلة داخل الضيف، ويتحقق `anclav probe <id> --reputation` من عنوان IP المخرج والبلد وسمعة IP عبر مخرج الملف الشخصي، بينما يجري `anclav ready <id>` فحص جاهزية شامل.
 - **[محدّث تلقائي موقّع بـ Ed25519](https://anclav.sh/download/)**: تحديثات مدمجة ومتحقّق منها لأنظمة macOS و Linux و Windows مع استمرار عمل الآلات الافتراضية المشغّلة.
+- **[التحكم في إيقاظ SSH (`Don't start the VM on SSH connection`)](https://docs.anclav.sh/ssh-and-workspaces/)**: امنع المحررات من إعادة تشغيل آلات microVM المحلية المتوقفة تلقائياً عند إعادة اتصال SSH في الخلفية، مع مصادر إيقاظ واضحة في سجل الأحداث.
 - **[جسر MCP ثنائي الاتجاه (`anclav mcp` و `computer-tools` MCP Bridge)](https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)** و **[دليل إعداد الوكيل (`/agent.md`)](https://anclav.sh/agent.md)**: 7 أدوات stdio على المضيف (دون وصول للأسرار، دون أدوات حذف، وتحكم اختياري بالمتصفح مع زر `Stop agent`)، وجسر `computer-tools` MCP (`rmcp v3`) لتشغيل أدوات المضيف المصرّح بها داخل عزل نظام التشغيل (`seatbelt`/`bubblewrap`) مع بطاقة موافقة مدمجة، بالإضافة إلى دليل تثبيت وتحقق مقروء آلياً بأمر واحد.
 - **[قياسات اختيارية وصفر صلاحيات root](https://anclav.sh/privacy-policy/)**: قياسات مجهولة اختيارية بالكامل (معطّلة افتراضياً) مع معاينة JSON فورية قبل التفعيل، وصفر عناوين IP أو بيانات شخصية أو شيفرة أو مسارات أو مفاتيح، مع احترام `DO_NOT_TRACK` و `ANCLAV_NO_TELEMETRY`، وتقارير أخطاء يدوية بالنقر فقط مع معاينة وتعديل؛ دون حساب أو `sudo`.
 
@@ -200,9 +202,9 @@ WireGuard أو SOCKS5 أو SSH أو HTTP أو Tor أو وضع غير متصل. �
 
 ## التثبيت
 
-متاح لأنظمة **macOS 15+ (Apple Silicon)** و **Linux (`x86_64` و `arm64` عبر KVM)** و **Windows (`x64` و `ARM64`)**.
+متاح لأنظمة **macOS 15+ (Apple Silicon)** و **Linux (`x86_64` و `arm64` عبر KVM)** و **Windows 11 (`x64` عبر WSL2 + nested KVM؛ بينما يعمل Windows 10 و ARM64 والأنظمة دون KVM بوضع `RemoteOnly`)**.
 
-- **[نزّل من anclav.sh/download](https://anclav.sh/download/)** (حزمة `.dmg` لنظام macOS، و `.AppImage` / `.deb` / أرشيف CLI لنظام Linux، و `.exe` / `.msi` لنظام Windows؛ مع محدّث تلقائي مدمج موقّع بـ Ed25519 يبقي الآلات الافتراضية المشغّلة قيد العمل) أو احصل على الملفات مباشرة من **[GitHub Releases](https://github.com/anclav-dev/anclav/releases/latest)**:
+- **[نزّل من anclav.sh/download](https://anclav.sh/download/)** (حزمة `.dmg` لنظام macOS، وحزمة `.AppImage` مستقلة دون اتصال / `.deb` / أرشيف CLI لنظام Linux، ومثبّت `.exe` لنظام Windows 11 `x64`؛ مع محدّث تلقائي مدمج موقّع بـ Ed25519 يبقي الآلات الافتراضية المشغّلة قيد العمل) أو احصل على الملفات مباشرة من **[GitHub Releases](https://github.com/anclav-dev/anclav/releases/latest)**:
 
 ```bash
 # المثبّت الشامل بسطر واحد (macOS و Linux، تطبيق سطح المكتب + CLI، يتحقق من SHA-256)
@@ -219,6 +221,8 @@ brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install anclav-dev/
 ```
 
 > **macOS:** الإصدارات الحالية غير موقعة. بعد التثبيت عبر `.dmg` أو Homebrew، نفّذ الأمر `xattr -dr com.apple.quarantine /Applications/anclav.app` مرة واحدة (أو استخدم مثبّت `curl` أعلاه الذي يزيل الحجر تلقائياً).
+>
+> **Windows:** يوفّر مثبّت `.exe` لنظام **Windows 11 (`x64`)** تشغيل آلات microVM محلية عبر WSL2 + nested KVM وتخزين الأسرار عبر Windows DPAPI وأداة CLI للمضيف `anclav.exe`. أما على Windows 10 أو ARM64 أو الأنظمة دون KVM فيعمل التطبيق بوضع `RemoteOnly` لإدارة Remote KVM و Direct VPS.
 
 ```bash
 # بداية سريعة
@@ -254,20 +258,6 @@ anclav ssh work
 
 ---
 
-## خارطة الطريق
-
-- [x] **macOS 15+ (Apple Silicon)**: تطبيق سطح المكتب + أداة Rust CLI، آلات Debian 13 microVM خلال ~0.5 ثانية، شبكة smoltcp بنمط fail-closed، Camoufox + Vault، مزامنة BLAKE3، `host-build`، `anclav mcp`
-- [x] **Linux سطح المكتب و CLI (`x86_64` و `arm64`)**: دعم KVM أصلي (`.AppImage`، `.deb`، أرشيف CLI، `curl -fsSL https://anclav.sh/install.sh | sh`)
-- [x] **7 أدوات MCP وأداة `anclav browser` CLI**: تحكم أصلي بالمتصفح عبر RFB/X11 من خلال `view.sock` (`isTrusted: true`، صفر WebDriver/CDP، تفعيل اختياري لكل ملف شخصي، زر `Stop agent` بنقرة واحدة)
-- [x] **خوادم Linux البعيدة + العميل الخفيف**: أي Linux VPS بمعمارية `x86_64` أو `arm64` عبر آلات KVM microVM (`--mode vm`) أو وضع Direct VPS (`--mode direct`، `1 VPS = 1 ملف شخصي`، الطرفية، المستكشف، عزل `.git/hooks`، المتصفح، المنافذ، العمليات، سجل الطلبات، و `anclav mcp`) دون تنزيل صورة VM محلية
-- [x] **`v0.3.9` — جسر `computer-tools` MCP وتكافؤ Direct VPS وواجهة محدثة**: جسر `computer-tools` MCP (`rmcp v3` + وصلات `PATH` داخل عزل نظام التشغيل مع بطاقة موافقة مدمجة)، وتكافؤ Direct VPS لمعماريتي `x86_64`/`arm64` مع تثبيت المتصفح بنقرة واحدة، وواجهة معاد تصميمها مع رسوم بيانية سلسة، وقياسات مجهولة اختيارية بالكامل (معطّلة افتراضياً)
-- [x] **تطبيق Windows لسطح المكتب و CLI (`x64` و `ARM64`)**: مثبّتات Windows أصلية (`.exe` / `.msi`) وأداة CLI إلى جانب macOS و Linux
-- [ ] **آلات افتراضية سرية مدعومة بالعتاد (AMD SEV-SNP / Intel TDX)** (مخطط له)
-- [ ] **جسر منفذ `127.0.0.1` لـ KVM البعيد** (يعمل بالفعل محلياً وعلى Direct VPS) (مخطط له)
-- [ ] **حزم `.rpm` / AUR لنظام Linux** (مخطط له)
-
----
-
 ## المجتمع والروابط
 
 - **النقاشات:** اطرح الأسئلة وشارك إعداداتك في [GitHub Discussions](https://github.com/anclav-dev/anclav/discussions).
@@ -281,4 +271,4 @@ anclav ssh work
 
 ## الترخيص
 
-anclav برنامج مفتوح المصدر بموجب ترخيص [AGPL-3.0-only](../../LICENSE). يتوفر الترخيص التجاري للمؤسسات ذات المتطلبات خارج نطاق AGPL-3.0 في [LICENSE-COMMERCIAL.md](../../LICENSE-COMMERCIAL.md) وعلى [anclav.sh/pricing](https://anclav.sh/enterprise/).
+anclav برنامج مفتوح المصدر بموجب ترخيص [AGPL-3.0-only](../../LICENSE). يتوفر الترخيص التجاري للمؤسسات ذات المتطلبات خارج نطاق AGPL-3.0 في [LICENSE-COMMERCIAL.md](../../LICENSE-COMMERCIAL.md) وعلى [anclav.sh/enterprise](https://anclav.sh/enterprise/).

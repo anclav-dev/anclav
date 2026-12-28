@@ -58,9 +58,10 @@
 
 ### Власна мережа для кожної VM. Нуль витоків.
 
-WireGuard, SOCKS5, SSH, HTTP, Tor або офлайн. Обрив зупиняє трафік без жодного відкату на хост.
+WireGuard, SOCKS5, SSH, HTTP, Tor, System або офлайн — плюс визначення локального VPN в 1 клік. Обрив зупиняє трафік без жодного відкату на хост.
 
-- **Виділений вихід для кожної VM.** Незалежний маршрут WireGuard, SOCKS5, SSH, HTTP, Tor або офлайн-режим із приватним DNS.
+- **Виділений вихід для кожної VM.** Незалежний маршрут WireGuard, SOCKS5, SSH, HTTP, Tor, `System` або офлайн-режим із приватним DoH DNS.
+- **Локальний VPN в 1 клік (`Detect local VPN`).** Підключайте запущені **AmneziaWG, VLESS, V2Ray, Hysteria2, Clash, Sing-box, Hiddify, Nekoray або Tor** окремо для кожної VM без увімкнення системного VPN на всьому хості — зі збереженням **fail-closed**, приватного **DoH DNS** і **`PinGate`** (системні TUN VPN працюють через вихід `System`).
 - **Жорсткий fail-closed.** Якщо вихід падає, вихідний трафік миттєво зупиняється без жодного fallback через хост.
 
 [Докладніше →](https://docs.anclav.sh/network-exits/)
@@ -152,6 +153,7 @@ WireGuard, SOCKS5, SSH, HTTP, Tor або офлайн. Обрив зупиняє
 - **[Зашифровані архіви `.anclav`](https://docs.anclav.sh/cli-reference/)**: експортуйте та відновлюйте повні профілі як потокові архіви Argon2id + XChaCha20-Poly1305.
 - **[Перевірка ізоляції та готовності (`anclav probe`, `anclav ready`)](https://docs.anclav.sh/security-model/)**: `anclav probe` перевіряє 27 офлайн-показників ізоляції всередині гостя, `anclav probe <id> --reputation` перевіряє вихідну IP-адресу, країну та репутацію IP через вихід профілю, а `anclav ready <id>` запускає наскрізну перевірку готовності.
 - **[Автооновлення з підписом Ed25519](https://anclav.sh/download/)**: вбудовані перевірені оновлення для macOS, Linux і Windows, поки запущені VM продовжують роботу.
+- **[Контроль пробудження SSH (`Don't start the VM on SSH connection`)](https://docs.anclav.sh/ssh-and-workspaces/)**: забороняйте редакторам автоматично запускати зупинені локальні мікроVM під час фонових перепідключень SSH, із прозорими джерелами пробудження в журналі подій.
 - **[Двосторонній MCP (`anclav mcp` та `computer-tools` MCP Bridge)](https://docs.anclav.sh/ssh-and-workspaces/#host-side-mcp-server-anclav-mcp)** і **[Інструкція налаштування для агентів (`/agent.md`)](https://anclav.sh/agent.md)**: 7 локальних stdio-інструментів (без доступу до секретів, без дій видалення, опційне керування браузером із кнопкою `Stop agent`), `computer-tools` MCP Bridge (`rmcp v3`) для запуску дозволених інструментів хоста в пісочниці ОС (`seatbelt`/`bubblewrap`) із компактною карткою підтвердження, плюс машиночитний гайд для встановлення й перевірки одним промптом.
 - **[Опційна телеметрія та нуль root](https://anclav.sh/privacy-policy/)**: виключно opt-in анонімна телеметрія (вимкнена за замовчуванням) із живим попереднім переглядом JSON до увімкнення, нуль IP/PII/коду/шляхів/ключів, підтримка `DO_NOT_TRACK` і `ANCLAV_NO_TELEMETRY`, ручні звіти про помилки лише по кліку з переглядом і редагуванням; без облікового запису та без `sudo`.
 
@@ -200,9 +202,9 @@ WireGuard, SOCKS5, SSH, HTTP, Tor або офлайн. Обрив зупиняє
 
 ## Встановлення
 
-Доступно для **macOS 15+ (Apple Silicon)**, **Linux (`x86_64` і `arm64` через KVM)** та **Windows (`x64` і `ARM64`)**.
+Доступно для **macOS 15+ (Apple Silicon)**, **Linux (`x86_64` і `arm64` через KVM)** та **Windows 11 (`x64` через WSL2 + nested KVM; Windows 10 / ARM64 / без KVM у режимі `RemoteOnly`)**.
 
-- **[Завантажити з anclav.sh/download](https://anclav.sh/download/)** (`.dmg` для macOS, `.AppImage` / `.deb` / tarball CLI для Linux, `.exe` / `.msi` для Windows; вбудоване автооновлення з підписом Ed25519 не зупиняє запущені VM) або завантажте файли напряму з **[GitHub Releases](https://github.com/anclav-dev/anclav/releases/latest)**:
+- **[Завантажити з anclav.sh/download](https://anclav.sh/download/)** (`.dmg` для macOS, автономний офлайн `.AppImage` / `.deb` / tarball CLI для Linux, інсталятор `.exe` для Windows 11 `x64`; вбудоване автооновлення з підписом Ed25519 не зупиняє запущені VM) або завантажте файли напряму з **[GitHub Releases](https://github.com/anclav-dev/anclav/releases/latest)**:
 
 ```bash
 # Універсальний однорядковий інсталятор (macOS і Linux, десктопний застосунок + CLI, перевіряє SHA-256)
@@ -219,6 +221,8 @@ brew tap anclav-dev/tap && brew trust anclav-dev/tap && brew install anclav-dev/
 ```
 
 > **macOS:** збірки наразі не підписані. Після встановлення через `.dmg` або Homebrew виконайте один раз `xattr -dr com.apple.quarantine /Applications/anclav.app` (або скористайтеся інсталятором `curl` вище, який знімає карантин автоматично).
+>
+> **Windows:** інсталятор `.exe` для **Windows 11 (`x64`)** надає локальні мікроVM через WSL2 + nested KVM, зберігання секретів у Windows DPAPI та хостовий CLI `anclav.exe`. На Windows 10, ARM64 або системах без KVM застосунок працює в режимі `RemoteOnly` для Remote KVM та Direct VPS.
 
 ```bash
 # Швидкий старт
@@ -254,20 +258,6 @@ anclav ssh work
 
 ---
 
-## Дорожня карта
-
-- [x] **macOS 15+ (Apple Silicon)**: десктопний застосунок + Rust CLI, мікроVM Debian 13 за ~0,5 с, fail-closed мережа на smoltcp, Camoufox + Vault, синхронізація BLAKE3, `host-build`, `anclav mcp`
-- [x] **Linux Desktop і CLI (`x86_64` і `arm64`)**: нативна підтримка KVM (`.AppImage`, `.deb`, tarball CLI, `curl -fsSL https://anclav.sh/install.sh | sh`)
-- [x] **7 MCP-інструментів і `anclav browser` CLI**: нативне керування браузером RFB/X11 через `view.sock` (`isTrusted: true`, нуль WebDriver/CDP, окреме увімкнення на профіль, 1 клік `Stop agent`)
-- [x] **Віддалені Linux-сервери + тонкий клієнт**: будь-який Linux VPS `x86_64` або `arm64` через KVM-мікроVM (`--mode vm`) чи Direct VPS (`--mode direct`, `1 VPS = 1 профіль`, Термінал, Провідник, карантин `.git/hooks`, Браузер, Порти, Процеси, Журнал запитів і `anclav mcp`) без завантаження локального образу VM
-- [x] **`v0.3.9` — `computer-tools` MCP Bridge, паритет Direct VPS і оновлений UI**: `computer-tools` MCP Bridge (`rmcp v3` + шими `PATH` у пісочниці ОС із компактним підтвердженням у UI), паритет Direct VPS `x86_64`/`arm64` + встановлення браузера в 1 клік, оновлений інтерфейс із плавними графіками та виключно opt-in анонімна телеметрія (вимкнена за замовчуванням)
-- [x] **Windows Desktop і CLI (`x64` і `ARM64`)**: нативні інсталятори Windows (`.exe` / `.msi`) та CLI поряд із macOS і Linux
-- [ ] **Апаратні конфіденційні VM (AMD SEV-SNP / Intel TDX)** (Заплановано)
-- [ ] **Міст портів `127.0.0.1` для віддаленого KVM** (вже працює локально та на Direct VPS) (Заплановано)
-- [ ] **Linux-пакунки `.rpm` / AUR** (Заплановано)
-
----
-
 ## Спільнота та посилання
 
 - **Обговорення:** ставте запитання й діліться конфігураціями в [GitHub Discussions](https://github.com/anclav-dev/anclav/discussions).
@@ -281,4 +271,4 @@ anclav ssh work
 
 ## Ліцензія
 
-anclav розповсюджується з відкритим кодом під ліцензією [AGPL-3.0-only](../../LICENSE). Комерційне ліцензування для організацій із вимогами поза межами AGPL-3.0 доступне у [LICENSE-COMMERCIAL.md](../../LICENSE-COMMERCIAL.md) та на [anclav.sh/pricing](https://anclav.sh/enterprise/).
+anclav розповсюджується з відкритим кодом під ліцензією [AGPL-3.0-only](../../LICENSE). Комерційне ліцензування для організацій із вимогами поза межами AGPL-3.0 доступне у [LICENSE-COMMERCIAL.md](../../LICENSE-COMMERCIAL.md) та на [anclav.sh/enterprise](https://anclav.sh/enterprise/).
