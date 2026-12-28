@@ -177,20 +177,19 @@ impl Scanner {
     /// Reads again only `paths` (and everything under those that are folders), as a
     /// watcher reported them; a path that is gone is removed with what was under it.
     pub fn rescan(&mut self, paths: &[String]) -> Changed {
+        self.replace(&self.rescan_roots(paths))
+    }
+
+    fn rescan_roots(&self, paths: &[String]) -> Vec<String> {
         let mut tops: Vec<&String> = paths
             .iter()
             .filter(|p| !p.split('/').any(|n| self.ignore.skips(n)))
             .collect();
-        tops.sort();
-        tops.dedup();
-        // A path under another one listed is read with it.
-        let mut minimal: Vec<String> = Vec::new();
-        for t in tops {
-            if !minimal.last().is_some_and(|m| under(t, m)) {
-                minimal.push(t.clone());
-            }
-        }
-        self.replace(&minimal)
+        // Compare components so src and src/lib.rs stay together even when
+        // the watcher also reports src.rs. Each subtree then forms one run.
+        tops.sort_unstable_by(|a, b| a.split('/').cmp(b.split('/')));
+        tops.dedup_by(|path, root| under(path, root));
+        tops.into_iter().cloned().collect()
     }
 
     fn replace(&mut self, tops: &[String]) -> Changed {

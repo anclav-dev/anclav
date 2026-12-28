@@ -124,3 +124,21 @@ fn rescan_does_not_traverse_through_symlink_ancestors() {
     assert!(!s.tree().contains_key("escape/secret.txt"));
     assert!(!matches!(s.tree().get("escape"), Some(Entry::Dir)));
 }
+
+#[test]
+fn rescan_skips_descendants_even_when_a_sibling_sorts_between_them() {
+    let s = Scanner::new(PathBuf::new(), Ignore::with(&[]), Rules::default());
+    let mut paths = [
+        "src/api/mod.rs",
+        "src.rs",
+        "src",
+        "src",
+        "src2/lib.rs",
+        "target/x",
+    ]
+    .map(String::from)
+    .to_vec();
+    assert_eq!(s.rescan_roots(&paths), ["src", "src.rs", "src2/lib.rs"]);
+    paths.push(String::new());
+    assert_eq!(s.rescan_roots(&paths), [""]);
+}
