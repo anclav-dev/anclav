@@ -15,12 +15,14 @@ use zeroize::Zeroizing;
 use crate::bundle_crypto::{AeadChunkReader, AeadChunkWriter, BundleHeader, KdfParams, derive_key};
 use crate::bundle_stream::{
     EntryCompression, EntryKind, MAX_DISK_BYTES, MAX_MANIFEST_BYTES, MAX_PROFILE_BYTES, MAX_SECRETS_BYTES,
-    StreamError, read_entry_kind, read_entry_to_sparse_file, read_entry_to_vec, write_bytes_entry,
-    write_end_marker, write_file_entry,
+    read_entry_kind, read_entry_to_vec, write_bytes_entry, write_end_marker, write_file_entry,
 };
 use crate::disks::{DISK_FILE, allocated_bytes};
 use crate::json;
 use crate::layout::Layout;
+
+#[path = "bundle_disk.rs"]
+mod disk;
 
 const TEMP_NONCE_LEN: usize = 8;
 /// The name an import's staged disk starts with, in `profiles/`.
@@ -170,10 +172,18 @@ impl ProfileBundlePort for FsBundles {
         let manifest_bytes = read_entry_to_vec(&mut reader, MAX_MANIFEST_BYTES).map_err(boxed)?;
         let manifest: BundleManifest = serde_json::from_slice(&manifest_bytes)
             .map_err(|_| boxed(BundleError::InvalidPassphraseOrCorrupt))?;
+        if manifest.includes_disk && manifest.disk_logical_bytes > MAX_DISK_BYTES {
+            return Err(boxed(BundleError::TooLarge));
+        }
         Ok(manifest)
     }
 
-    fn unpack_bundle(&self, in_path: &Path, passphrase: &str) -> PortResult<UnpackedBundle> {
+    fn unpack_bundle(
+        &self,
+        in_path: &Path,
+        passphrase: &str,
+        max_disk_bytes: u64,
+    ) -> PortResult<UnpackedBundle> {
         let mut reader = open_bundle_reader(in_path, passphrase)?;
 
         let k0 = read_entry_kind(&mut reader).map_err(boxed)?;
@@ -208,10 +218,22 @@ impl ProfileBundlePort for FsBundles {
                     secrets = Some(parsed);
                 }
                 EntryKind::Disk => {
-                    if disk.is_some() {
+                    if disk.is_some() || !manifest.includes_disk {
                         return Err(boxed(BundleError::InvalidPassphraseOrCorrupt));
                     }
-                    let staged = self.unpack_disk_entry(&mut reader)?;
+                    let size = manifest.disk_logical_bytes;
+                    if size > MAX_DISK_BYTES {
+                        return Err(boxed(BundleError::TooLarge));
+                    }
+                    if size > max_disk_bytes {
+                        return Err(boxed(BundleError::LargeDiskConfirmationRequired));
+                    }
+                    let staged = self
+                        .unpack_disk_entry(&mut reader, size, disk::available_bytes)
+                        .map_err(disk::import_error)?;
+                    if staged.1 != size {
+                        return Err(boxed(BundleError::InvalidFormat));
+                    }
                     disk = Some(staged);
                 }
                 EntryKind::Manifest | EntryKind::Profile => {
@@ -316,35 +338,6 @@ impl FsBundles {
         drop(inner);
         fs::set_permissions(tmp_path, fs::Permissions::from_mode(json::PRIVATE_FILE))?;
         Ok(len)
-    }
-
-    fn unpack_disk_entry(&self, reader: &mut impl io::Read) -> PortResult<(StagedDiskFile, u64)> {
-        let profiles_dir = self.layout.profiles();
-        json::private_dir(&profiles_dir)?;
-        let staging_path = unique_temp_path(&profiles_dir.join(STAGED_DISK_PREFIX), "raw");
-        // Made under a name the sweep of abandoned imports passes over, and
-        // given the staged name only once locked: a sweep in between would
-        // take an unlocked staged file for a dead import's.
-        let making = staging_path.with_extension("new");
-        let mut out_file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(json::PRIVATE_FILE)
-            .custom_flags(libc::O_NOFOLLOW)
-            .open(&making)?;
-        if let Err(e) = out_file
-            .try_lock()
-            .map_err(io::Error::from)
-            .and_then(|()| fs::rename(&making, &staging_path))
-        {
-            let _ = fs::remove_file(&making);
-            return Err(e.into());
-        }
-        let staged = StagedDiskFile::new(staging_path, out_file.try_clone()?);
-        let logical_bytes = read_entry_to_sparse_file(reader, MAX_DISK_BYTES, &mut out_file)
-            .map_err(StreamError::into_adapter_error)?;
-        out_file.sync_all()?;
-        Ok((staged, logical_bytes))
     }
 }
 

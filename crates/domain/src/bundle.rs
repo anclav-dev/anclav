@@ -1,7 +1,5 @@
 //! Portable encrypted profile bundle (`.anclav`) domain types and validation.
-//!
-//! Pure types only: no I/O, no clocks, no global randomness. Encryption and
-//! streaming container framing live in `anclav-store-fs`.
+//! Encryption and streaming container framing live in `anclav-store-fs`.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -52,6 +50,12 @@ pub enum BundleError {
     InvalidPassphraseOrCorrupt,
     #[error("profile bundle entry exceeds the allowed size limit")]
     TooLarge,
+    #[error("not enough free space to import the machine disk")]
+    InsufficientDiskSpace,
+    #[error(
+        "disk exceeds 64 GiB; inspect the bundle and use --allow-large-disk only if you trust its source"
+    )]
+    LargeDiskConfirmationRequired,
     #[error("symbolic links are not allowed for profile bundles")]
     SymlinkRefused,
     #[error("machine disk export is only available for local profiles")]
@@ -106,12 +110,7 @@ impl Default for BundleExportOptions {
     }
 }
 
-/// Options controlling how a `.anclav` bundle is imported.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct BundleImportOptions {
-    /// Optional explicit display name; if `None`, picks a non-colliding name from the bundle.
-    pub name_override: Option<String>,
-}
+pub use import::BundleImportOptions;
 
 /// Pre-export summary for a profile shown in the export dialog.
 #[expect(

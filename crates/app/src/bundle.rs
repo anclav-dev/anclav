@@ -172,7 +172,7 @@ where
         validate_unlock_passphrase(passphrase)?;
         let unpacked = self
             .bundles
-            .unpack_bundle(in_path, passphrase)
+            .unpack_bundle(in_path, passphrase, options.disk_limit())
             .step("unpack the profile bundle")?;
         unpacked.profile.device.validate()?;
         // An imported profile is a machine of its own, never a Direct VPS one.

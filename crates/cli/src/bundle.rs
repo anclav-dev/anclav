@@ -43,6 +43,9 @@ pub struct ImportArgs {
     /// Optional display name for the newly imported profile.
     #[arg(long)]
     pub name: Option<String>,
+    /// Allow a trusted bundle to decompress a disk larger than 64 GiB (up to 256 GiB).
+    #[arg(long)]
+    pub allow_large_disk: bool,
     /// Read the decryption passphrase from the first line of this file instead of prompting.
     #[arg(long)]
     pub passphrase_file: Option<PathBuf>,
@@ -101,6 +104,9 @@ pub fn import(ctx: &Ctx, args: &ImportArgs) -> Result<()> {
     let passphrase = read_passphrase(args.passphrase_file.as_deref(), false)?;
     let options = BundleImportOptions {
         name_override: args.name.clone(),
+        approved_disk_bytes: args
+            .allow_large_disk
+            .then_some(anclav_domain::BUNDLE_MAX_DISK_BYTES),
     };
     let (profile, manifest) = ctx.bundles().import(&args.path, passphrase.as_str(), &options)?;
     let event = MachineEvent::new(EventKind::ProfileImported)
@@ -216,6 +222,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn large_disk_import_requires_an_explicit_flag() {
+        use clap::Parser;
+        let cli =
+            crate::Cli::try_parse_from(["anclav", "import", "test.anclav", "--allow-large-disk"]).unwrap();
+        assert!(matches!(cli.cmd, crate::Cmd::Import(args) if args.allow_large_disk));
+    }
+
+    #[test]
     fn cli_export_inspect_and_import_round_trip_with_passphrase_file() {
         let dir = tempfile::tempdir().unwrap();
         let ctx = Ctx::for_tests(dir.path());
@@ -247,6 +261,7 @@ mod tests {
             &ImportArgs {
                 path: out_file,
                 name: Some("Imported CLI".into()),
+                allow_large_disk: false,
                 passphrase_file: Some(pw_file),
             },
         )

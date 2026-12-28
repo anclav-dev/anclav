@@ -16,6 +16,26 @@ use crate::server::Location;
 
 const MIB: u64 = 1 << 20;
 
+/// Options controlling how a `.anclav` bundle is imported.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BundleImportOptions {
+    /// Optional explicit display name; if `None`, picks a non-colliding name from the bundle.
+    pub name_override: Option<String>,
+    /// Explicit approval to unpack up to this many logical bytes.
+    pub approved_disk_bytes: Option<u64>,
+}
+
+impl BundleImportOptions {
+    /// Keep the original decompression limit unless the user approves a larger disk.
+    pub const DEFAULT_DISK_LIMIT: u64 = 64 << 30;
+
+    pub fn disk_limit(&self) -> u64 {
+        self.approved_disk_bytes
+            .unwrap_or(Self::DEFAULT_DISK_LIMIT)
+            .min(BUNDLE_MAX_DISK_BYTES)
+    }
+}
+
 /// Validates an untrusted [`PortableProfile`] and optional [`ProfileSecrets`] on import,
 /// clamping resources against `limits` + `actual_disk_bytes`, validating `exit`/`entry`,
 /// and reconciling every secret reference with the secrets actually present.

@@ -29,7 +29,7 @@ impl ProfileBundlePort for MinimalBundlePort {
     fn inspect_bundle(&self, _: &Path, _: &str) -> PortResult<BundleManifest> {
         Err(Box::new(BundleError::InvalidFormat))
     }
-    fn unpack_bundle(&self, _: &Path, _: &str) -> PortResult<UnpackedBundle> {
+    fn unpack_bundle(&self, _: &Path, _: &str, _: u64) -> PortResult<UnpackedBundle> {
         Err(Box::new(BundleError::InvalidFormat))
     }
     fn commit_disk(&self, _: &ProfileId, _: StagedDisk) -> PortResult<()> {

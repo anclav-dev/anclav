@@ -142,7 +142,9 @@ fn bundle_round_trips_profile_secrets_and_sparse_disk_with_0600_mode() {
     assert_eq!(inspected, manifest);
 
     // Full unpack and disk commit.
-    let unpacked = bundles.unpack_bundle(&out_path, "correct-horse-battery").unwrap();
+    let unpacked = bundles
+        .unpack_bundle(&out_path, "correct-horse-battery", MAX_DISK_BYTES)
+        .unwrap();
     assert_eq!(unpacked.manifest, manifest);
     assert_eq!(unpacked.profile, portable);
     assert_eq!(unpacked.secrets, Some(secrets));
@@ -198,7 +200,7 @@ fn wrong_passphrase_tampering_and_symlinks_are_rejected_without_leftovers() {
     bytes[last] ^= 0xff;
     fs::write(&tampered, &bytes).unwrap();
     let unpack_err = bundles
-        .unpack_bundle(&tampered, "valid-passphrase-1")
+        .unpack_bundle(&tampered, "valid-passphrase-1", MAX_DISK_BYTES)
         .unwrap_err();
     assert_eq!(
         unpack_err.downcast_ref::<BundleError>(),
@@ -287,7 +289,7 @@ fn gzip_bomb_over_declared_or_cap_is_blocked() {
 fn compressed_frame_cap_blocks_gzip_header_bombs_and_sink_io_errors_stay_io() {
     use std::io::Cursor;
 
-    use crate::bundle_stream::{compressed_cap, stream_decode_entry};
+    use crate::bundle_stream::{StreamError, compressed_cap, stream_decode_entry};
 
     // Craft a valid gzip stream of empty non-final deflate stored blocks (0 uncompressed bytes)
     // whose compressed size exceeds `compressed_cap(64)` — only FrameReader's compressed cap stops it.

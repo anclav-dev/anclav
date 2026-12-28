@@ -48,6 +48,42 @@ describe('profile bundle dialogs', () => {
     })
   }
 
+  it('requires approval for the previewed disk capacity even when Enter submits the form', async () => {
+    const inspect = api.inspectProfileBundle
+    const importBundle = api.importProfileBundle
+    const bytes = 128 * 1024 ** 3
+    const approvals: (number | undefined)[] = []
+    api.inspectProfileBundle = async (...args) => ({
+      ...await inspect(...args), includesDisk: true, requiresDiskConfirmation: true,
+      diskLogicalBytes: bytes, diskAllocatedBytes: 1_000_000,
+    })
+    api.importProfileBundle = async (...args) => {
+      approvals.push(args[3])
+      return api.getProfile('client-a')
+    }
+    try {
+      renderUi(h(ImportProfileDialog, { open: true, onOpenChange: () => {}, onImported: () => {} }))
+      await userClick(screen.getByRole('button', { name: 'Choose file…' }))
+      await waitFor(() => assert.ok(screen.getByText('client-a.anclav')))
+      const pass = document.querySelector<HTMLInputElement>('input[type="password"]')
+      assert.ok(pass)
+      fireEvent.change(pass, { target: { value: 'strong-passphrase' } })
+      await userClick(screen.getByRole('button', { name: 'Unlock package' }))
+      await waitFor(() => assert.ok(screen.getByText('128 GB capacity · 1 MB on the source disk')))
+      const submit = screen.getByRole('button', { name: 'Import profile' }) as HTMLButtonElement
+      assert.equal(submit.disabled, true)
+      fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' })
+      assert.deepEqual(approvals, [])
+      await userClick(screen.getByRole('checkbox', { name: /I trust this package/ }))
+      assert.equal(submit.disabled, false)
+      await userClick(submit)
+      await waitFor(() => assert.deepEqual(approvals, [bytes]))
+    } finally {
+      api.inspectProfileBundle = inspect
+      api.importProfileBundle = importBundle
+    }
+  })
+
   it('unlocks a bundle, previews its manifest, and imports a new profile', async () => {
     let importedId: string | null = null
     renderUi(h(ImportProfileDialog, {
@@ -108,6 +144,8 @@ describe('profile bundle dialogs', () => {
   })
 
   it('words every structured bundle error reason', () => {
+    assert.match(bundleErrorWords('insufficientDiskSpace', {}), /Not enough free space/)
+    assert.match(bundleErrorWords('largeDiskConfirmationRequired', {}), /Reopen the package/)
     assert.equal(
       bundleErrorWords('passphraseTooShort', { min: '8' }),
       'Passphrase must be at least 8 characters.',

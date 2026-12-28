@@ -31,15 +31,6 @@ pub(crate) enum StreamError {
     Io(io::Error),
 }
 
-impl StreamError {
-    pub(crate) fn into_adapter_error(self) -> anclav_app::AdapterError {
-        match self {
-            Self::Bundle(b) => Box::new(b),
-            Self::Io(e) => Box::new(e),
-        }
-    }
-}
-
 impl From<BundleError> for StreamError {
     fn from(err: BundleError) -> Self {
         Self::Bundle(err)
@@ -181,6 +172,7 @@ pub(crate) fn read_entry_to_sparse_file(
     r: &mut impl Read,
     max_bytes: u64,
     out_file: &mut File,
+    mut before_write: impl FnMut(&File, u64, bool) -> io::Result<()>,
 ) -> Result<u64, StreamError> {
     let (compression, declared) = read_entry_meta(r, max_bytes)?;
     let mut pending_zeros: u64 = 0;
@@ -190,6 +182,7 @@ pub(crate) fn read_entry_to_sparse_file(
                 .checked_add(chunk.len() as u64)
                 .ok_or_else(|| io::Error::other("sparse offset overflow"))?;
         } else {
+            before_write(out_file, chunk.len() as u64, pending_zeros > 0)?;
             if pending_zeros > 0 {
                 let skip =
                     i64::try_from(pending_zeros).map_err(|_| io::Error::other("sparse seek overflow"))?;

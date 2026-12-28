@@ -230,6 +230,7 @@ fn bundle_commands_parse_without_passphrase_flag() {
         Cmd::Import(bundle::ImportArgs {
             path,
             name: Some(name),
+            allow_large_disk: false,
             passphrase_file: Some(pw),
         }) if path == Path::new("/tmp/work.anclav") && name == "Work Copy" && pw == Path::new("/tmp/pw")
     ));

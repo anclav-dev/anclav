@@ -119,6 +119,7 @@ pub struct BundleManifestView {
     pub includes_secrets: bool,
     pub secret_count: usize,
     pub includes_disk: bool,
+    pub requires_disk_confirmation: bool,
     pub disk_logical_bytes: u64,
     pub disk_allocated_bytes: u64,
 }
@@ -137,6 +138,8 @@ impl From<BundleManifest> for BundleManifestView {
             includes_secrets: m.includes_secrets,
             secret_count: m.secret_count,
             includes_disk: m.includes_disk,
+            requires_disk_confirmation: m.includes_disk
+                && m.disk_logical_bytes > BundleImportOptions::DEFAULT_DISK_LIMIT,
             disk_logical_bytes: m.disk_logical_bytes,
             disk_allocated_bytes: m.disk_allocated_bytes,
         }
@@ -167,6 +170,12 @@ pub(crate) fn command_error(err: &BundleError) -> CommandError {
             .with("version", v),
         BundleError::InvalidPassphraseOrCorrupt => {
             CommandError::new(Code::Bundle).with("why", "invalidPassphraseOrCorrupt")
+        }
+        BundleError::InsufficientDiskSpace => {
+            CommandError::new(Code::Bundle).with("why", "insufficientDiskSpace")
+        }
+        BundleError::LargeDiskConfirmationRequired => {
+            CommandError::new(Code::Bundle).with("why", "largeDiskConfirmationRequired")
         }
         BundleError::TooLarge => CommandError::new(Code::Bundle).with("why", "tooLarge"),
         BundleError::SymlinkRefused => CommandError::new(Code::Bundle).with("why", "symlinkRefused"),
@@ -338,6 +347,7 @@ pub async fn import_profile_bundle(
     path_token: String,
     passphrase: String,
     name: Option<String>,
+    approved_disk_bytes: Option<u64>,
 ) -> CommandResult<ProfileSummary> {
     let passphrase = Zeroizing::new(passphrase);
     off_main::run(app, move |app, shared| {
@@ -350,6 +360,7 @@ pub async fn import_profile_bundle(
             passphrase.as_str(),
             &BundleImportOptions {
                 name_override: clean_name,
+                approved_disk_bytes,
             },
         )?;
         let _ = BundlePaths::take(&shared.bundle_paths.import_sources, &path_token);

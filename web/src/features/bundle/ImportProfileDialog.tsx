@@ -2,7 +2,7 @@
    Step 1 picks a `.anclav` package and unlocks its manifest with a passphrase.
    Step 2 previews the decrypted contents, lets the person adjust the name, and
    imports the profile as a fresh local profile before navigating to it. */
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { FolderOpenIcon, LockOpenIcon, UploadIcon } from 'lucide-react'
 
 import { api, errorMessage, type BundleManifest, type BundlePathChoice, type ExitKind } from '~/shared/api'
@@ -10,6 +10,7 @@ import { t, tn } from '~/shared/i18n'
 import { EXIT_KINDS, exitLabel } from '~/shared/profile-words'
 import { refreshProfiles } from '~/shared/profiles-store'
 import { sizeWords } from '~/shared/size-words'
+import { Checkbox } from '~/shared/ui/checkbox'
 import { Button } from '~/shared/ui/button'
 import {
   Dialog,
@@ -49,6 +50,7 @@ export function ImportProfileDialog({ open, onOpenChange, onImported }: {
   const [picked, setPicked] = useState<BundlePathChoice | null>(null)
   const [passphrase, setPassphrase] = useState('')
   const [manifest, setManifest] = useState<BundleManifest | null>(null)
+  const [diskConfirmed, setDiskConfirmed] = useState(false)
   const [name, setName] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -95,6 +97,7 @@ export function ImportProfileDialog({ open, onOpenChange, onImported }: {
     try {
       const info = await api.inspectProfileBundle(picked.token, passphrase)
       if (!mountedRef.current) return
+      setDiskConfirmed(false)
       setManifest(info)
       setName(info.profileName)
     } catch (e: unknown) {
@@ -104,14 +107,17 @@ export function ImportProfileDialog({ open, onOpenChange, onImported }: {
     }
   }
 
+  const canImport = Boolean(name.trim()) && (!manifest?.requiresDiskConfirmation || diskConfirmed)
   const runImport = async () => {
-    if (!picked || !manifest || busy) return
+    if (!picked || !manifest || busy || !canImport) return
     setError('')
     setBusy(true)
     try {
       const trimmed = name.trim()
       const overrideName = trimmed === manifest.profileName.trim() ? null : trimmed || null
-      const created = await api.importProfileBundle(picked.token, passphrase, overrideName)
+      const created = await api.importProfileBundle(
+        picked.token, passphrase, overrideName, manifest.includesDisk ? manifest.diskLogicalBytes : 0,
+      )
       if (!mountedRef.current) return
       refreshProfiles()
       reset()
@@ -143,12 +149,29 @@ export function ImportProfileDialog({ open, onOpenChange, onImported }: {
               onChoose={() => { void chooseFile() }} onPassphrase={v => { setPassphrase(v); if (error) setError('') }}
               onSubmit={() => { void unlock() }} />
           )}
+          {manifest?.requiresDiskConfirmation && (
+            <LargeDiskConfirmation checked={diskConfirmed} disabled={busy} onChange={setDiskConfirmed} />
+          )}
         </DialogPanel>
         <ImportDialogFooter hasManifest={manifest !== null} busy={busy} canUnlock={Boolean(picked && passphrase)}
-          canImport={Boolean(name.trim())} onBack={() => { setManifest(null); setError('') }}
+          canImport={canImport} onBack={() => { setManifest(null); setError('') }}
           onUnlock={() => { void unlock() }} onImport={() => { void runImport() }} />
       </DialogPopup>
     </Dialog>
+  )
+}
+
+function LargeDiskConfirmation({ checked, disabled, onChange }: {
+  checked: boolean
+  disabled: boolean
+  onChange: (value: boolean) => void
+}) {
+  const id = useId()
+  return (
+    <div className="mt-4 flex items-start gap-2 text-sm">
+      <Checkbox id={id} checked={checked} disabled={disabled} onCheckedChange={v => onChange(v === true)} />
+      <label htmlFor={id}>{t('I trust this package and want to unpack the large disk. This may take a long time.')}</label>
+    </div>
   )
 }
 
@@ -256,7 +279,10 @@ function PreviewStep({ manifest, name, error, disabled, onName, onSubmit }: {
     ? tn(manifest.secretCount, { one: 'Included ({n} item)', other: 'Included ({n} items)' })
     : t('Not included')
   const diskText = manifest.includesDisk
-    ? t('Included ({size})', { size: sizeText(manifest.diskAllocatedBytes || manifest.diskLogicalBytes) })
+    ? t('{capacity} capacity · {allocated} on the source disk', {
+      capacity: sizeWords(manifest.diskLogicalBytes / 1024 ** 2),
+      allocated: sizeText(manifest.diskAllocatedBytes),
+    })
     : t('Not included')
 
   return (

@@ -30,6 +30,7 @@ export type BundleManifest = {
   includesSecrets: boolean
   secretCount: number
   includesDisk: boolean
+  requiresDiskConfirmation: boolean
   diskLogicalBytes: number
   diskAllocatedBytes: number
 }
@@ -54,5 +55,5 @@ export type BundleApi<Summary> = {
   ): Promise<BundleExportResult>
   revealBundleFile(token: string): Promise<void>
   inspectProfileBundle(pathToken: string, passphrase: string): Promise<BundleManifest>
-  importProfileBundle(pathToken: string, passphrase: string, name?: string | null): Promise<Summary>
+  importProfileBundle(pathToken: string, passphrase: string, name?: string | null, approvedDiskBytes?: number): Promise<Summary>
 }

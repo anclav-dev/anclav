@@ -88,7 +88,12 @@ pub trait ProfileBundlePort {
     /// Decrypts only Entry 0 (`manifest.json`) for fast preview without unpacking disk data.
     fn inspect_bundle(&self, in_path: &Path, passphrase: &str) -> PortResult<BundleManifest>;
     /// Fully decrypts and verifies every entry in `in_path`, staging any disk image safely.
-    fn unpack_bundle(&self, in_path: &Path, passphrase: &str) -> PortResult<UnpackedBundle>;
+    fn unpack_bundle(
+        &self,
+        in_path: &Path,
+        passphrase: &str,
+        max_disk_bytes: u64,
+    ) -> PortResult<UnpackedBundle>;
     /// Atomically installs a staged disk into `profiles/<id>/disk.raw` (`0o600`, no backups).
     fn commit_disk(&self, id: &ProfileId, staged: StagedDisk) -> PortResult<()>;
 }

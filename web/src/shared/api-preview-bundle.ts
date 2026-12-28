@@ -21,6 +21,7 @@ export function previewBundleApi(
     includesSecrets: true,
     secretCount: 2,
     includesDisk: false,
+    requiresDiskConfirmation: false,
     diskLogicalBytes: 0,
     diskAllocatedBytes: 0,
   }

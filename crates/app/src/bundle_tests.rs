@@ -68,7 +68,7 @@ impl ProfileBundlePort for FakeBundlePort {
         Ok(stored.manifest.clone())
     }
 
-    fn unpack_bundle(&self, _in_path: &Path, passphrase: &str) -> PortResult<UnpackedBundle> {
+    fn unpack_bundle(&self, _in_path: &Path, passphrase: &str, _: u64) -> PortResult<UnpackedBundle> {
         let guard = self.stored.borrow();
         let stored = guard
             .as_ref()

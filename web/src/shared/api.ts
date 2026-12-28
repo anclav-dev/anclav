@@ -180,8 +180,8 @@ const coreApi: CoreApi = {
     call('export_profile_bundle', { id, pathToken, passphrase, includeSecrets, includeDisk }),
   revealBundleFile: token => call('reveal_bundle_file', { token }),
   inspectProfileBundle: (pathToken, passphrase) => call('inspect_profile_bundle', { pathToken, passphrase }),
-  importProfileBundle: (pathToken, passphrase, name = null) =>
-    call('import_profile_bundle', { pathToken, passphrase, name }),
+  importProfileBundle: (pathToken, passphrase, name = null, approvedDiskBytes) =>
+    call('import_profile_bundle', { pathToken, passphrase, name, approvedDiskBytes }),
   changePresets: (id, changes) => call('change_presets', { id, changes }),
   browserShow: (id, url) => call('browser_show', { id, url: url ?? null }),
   browserOpen: (profileId, url) => call('browser_open', { profileId: profileId ?? null, url: url ?? null }),
