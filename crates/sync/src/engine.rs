@@ -2,7 +2,7 @@
 //! the watchers named, or everything at the start), merges those against the base
 //! and carries the plan out ([`crate::exec`]).
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -12,7 +12,7 @@ use crate::exec::{CycleTrack, by_hash, remove_under};
 use crate::fsops::Root;
 use crate::gitpolicy::{EntryKind, GitKind};
 use crate::ignore::Ignore;
-use crate::merge::{self, Action};
+use crate::merge::{self, Action, Side};
 use crate::recovery::Recovery;
 use crate::retry::Retries;
 use crate::scan::{Rules, Scanner};
@@ -256,18 +256,9 @@ impl Engine {
             .is_some_and(|free| free < self.project.limits.min_free);
         let mut track = CycleTrack::default();
         if !too_big {
-            // Content about to be sent that a side may already have.
-            let wanted: HashSet<Hash> = phases
-                .iter()
-                .flatten()
-                .filter_map(|a| match a {
-                    Action::Send { entry, .. } => entry.hash(),
-                    _ => None,
-                })
-                .collect();
             let copies = (
-                by_hash(self.scanner.tree(), &wanted),
-                by_hash(&self.guest, &wanted),
+                by_hash(self.scanner.tree(), Side::Host, &phases),
+                by_hash(&self.guest, Side::Guest, &phases),
             );
             for phase in &phases {
                 if !phase.is_empty() {

@@ -28,13 +28,25 @@ pub(crate) fn remove_under(tree: &mut Tree, path: &str) {
 
 /// Where a tree already has the content of the files about to be sent (`wanted`),
 /// so they are copied locally (a rename) instead of sent.
-pub(crate) fn by_hash(tree: &Tree, wanted: &HashSet<Hash>) -> HashMap<Hash, String> {
+/// A side receiving no files skips the tree walk entirely.
+pub(crate) fn by_hash(tree: &Tree, side: Side, phases: &[Vec<Action>]) -> HashMap<Hash, String> {
+    let wanted: HashSet<Hash> = phases
+        .iter()
+        .flatten()
+        .filter_map(|a| match a {
+            Action::Send { to, entry, .. } if *to == side => entry.hash(),
+            _ => None,
+        })
+        .collect();
     if wanted.is_empty() {
         return HashMap::new();
     }
     tree.iter()
-        .filter(|(p, _)| !is_git_path_file(p))
-        .filter_map(|(p, e)| e.hash().filter(|h| wanted.contains(h)).map(|h| (h, p.clone())))
+        .filter_map(|(path, entry)| {
+            let hash = entry.hash()?;
+            // Folding every component for Git rules is expensive on large trees.
+            (wanted.contains(&hash) && !is_git_path_file(path)).then(|| (hash, path.clone()))
+        })
         .collect()
 }
 

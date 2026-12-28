@@ -104,3 +104,39 @@ fn record_delete_clears_descendant_retries_and_kept_folder_clears_stale_retry() 
     assert_eq!(engine.next_try(), None);
     assert_eq!(engine.status().error, None);
 }
+
+#[test]
+fn local_copies_only_use_matching_files_on_the_receiving_side() {
+    let file = |n| Entry::File {
+        size: 1,
+        mtime_ns: 0,
+        hash: Hash([n; 32]),
+        exec: false,
+    };
+    let tree = Tree::from([
+        ("src/a".into(), file(1)),
+        ("src/b".into(), file(2)),
+        ("src/c".into(), file(3)),
+        ("sub/.GIT/config".into(), file(1)),
+        ("sub/.git/gitdir".into(), file(4)),
+    ]);
+    let send = |to, n| Action::Send {
+        to,
+        path: format!("new/{n}"),
+        entry: file(n),
+        expect: None,
+    };
+    let phases = [
+        vec![send(Side::Host, 1), send(Side::Guest, 2)],
+        vec![send(Side::Host, 4)],
+    ];
+    assert_eq!(
+        by_hash(&tree, Side::Host, &phases),
+        HashMap::from([(Hash([1; 32]), "src/a".to_owned())])
+    );
+    assert_eq!(
+        by_hash(&tree, Side::Guest, &phases),
+        HashMap::from([(Hash([2; 32]), "src/b".to_owned())])
+    );
+    assert!(by_hash(&tree, Side::Guest, &phases[1..]).is_empty());
+}
