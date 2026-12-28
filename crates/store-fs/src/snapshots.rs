@@ -168,12 +168,13 @@ impl SnapshotStore for FsSnapshots {
 
         let result: Result<SnapshotMeta> = (|| {
             let dst_payload = staging.join(Self::payload_name(encrypted));
-            let size_bytes = if encrypted {
+            let (size_bytes, logical_bytes) = if encrypted {
                 cow_clone_bundle(&live, &dst_payload)?;
-                bundle_allocated_bytes(&dst_payload)?
+                (bundle_allocated_bytes(&dst_payload)?, None)
             } else {
-                cow_clone_file(&live, &dst_payload)?;
-                allocated_bytes(&fs::symlink_metadata(&dst_payload)?)
+                let len = fs::symlink_metadata(&live)?.len();
+                let copied = clone::clone_raw_disk(&live, &dst_payload, len)?;
+                (allocated_bytes(&copied), Some(len))
             };
             let meta = SnapshotMeta {
                 id: snapshot_id.clone(),
@@ -181,6 +182,7 @@ impl SnapshotStore for FsSnapshots {
                 created_at_secs,
                 encrypted,
                 size_bytes,
+                logical_bytes,
             };
             let meta_path = staging.join(META_FILE);
             json::write(&meta_path, &meta)?;
@@ -214,7 +216,14 @@ impl SnapshotStore for FsSnapshots {
         let clone_res = if encrypted {
             cow_clone_bundle(&snap_payload, &staged)
         } else {
-            cow_clone_file(&snap_payload, &staged)
+            let meta = read_snapshot_meta(&snap_dir, snapshot_id)?
+                .filter(|m| !m.encrypted)
+                .ok_or("missing or invalid disk snapshot metadata")?;
+            let len = match meta.logical_bytes {
+                Some(len) => len,
+                None => clone::legacy_disk_len(&snap_payload, &live)?,
+            };
+            clone::clone_raw_disk(&snap_payload, &staged, len).map(|_| ())
         };
         if let Err(err) = clone_res {
             remove_path_best_effort(&staged);

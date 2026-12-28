@@ -125,6 +125,7 @@ fn snap_meta(id: &str, encrypted: bool) -> SnapshotMeta {
         created_at_secs: 1_000,
         encrypted,
         size_bytes: 4096,
+        logical_bytes: None,
     }
 }
 

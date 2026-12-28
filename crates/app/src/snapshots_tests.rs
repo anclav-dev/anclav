@@ -123,6 +123,7 @@ impl SnapshotStore for FakeSnapshots {
             created_at_secs,
             encrypted,
             size_bytes: payload.len() as u64,
+            logical_bytes: (!encrypted).then_some(payload.len() as u64),
         };
         self.items
             .borrow_mut()

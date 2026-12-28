@@ -166,6 +166,33 @@ pub(crate) fn sync_path(path: &Path) -> io::Result<()> {
     f.sync_all()
 }
 
+/// Old snapshots recorded only allocated space. A shorter image could be
+/// truncated or predate a disk expansion. Do not overwrite a larger live disk.
+pub(super) fn legacy_disk_len(snapshot: &Path, live: &Path) -> Result<u64> {
+    let len = fs::symlink_metadata(snapshot)?.len();
+    match fs::symlink_metadata(live) {
+        Ok(meta) if len < meta.len() => {
+            Err("cannot verify an older snapshot smaller than the current disk".into())
+        }
+        Ok(_) => Ok(len),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(len),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// Validate the copy before publishing a snapshot or replacing the live disk.
+pub(super) fn clone_raw_disk(src: &Path, dst: &Path, expected: u64) -> Result<fs::Metadata> {
+    if expected == 0 || fs::symlink_metadata(src)?.len() != expected {
+        return Err("snapshot disk is empty or differs from its recorded size".into());
+    }
+    cow_clone_file(src, dst)?;
+    let copied = fs::symlink_metadata(dst)?;
+    if !copied.is_file() || copied.len() != expected || fs::symlink_metadata(src)?.len() != expected {
+        return Err("disk size changed while copying the snapshot".into());
+    }
+    Ok(copied)
+}
+
 /// Clones a regular disk file with copy-on-write reflinks / sparse preservation
 /// (`/bin/cp -cP` on macOS APFS, `cp --reflink=auto --sparse=always` on Linux
 /// so Btrfs/XFS gets instant reflinks and ext4 preserves sparse holes), falling
