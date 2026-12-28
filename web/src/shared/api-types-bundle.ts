@@ -13,6 +13,7 @@ export type BundleExportInfo = {
   diskExists: boolean
   diskAllocatedBytes: number
   diskLogicalBytes: number
+  maxDiskBytes: number
   hasSecrets: boolean
   suggestedFileName: string
 }

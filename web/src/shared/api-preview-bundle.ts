@@ -29,6 +29,7 @@ export function previewBundleApi(
     profileBundleInfo: id => later({
       isLocal: true,
       encrypted: false,
+      maxDiskBytes: 256 * 1024 ** 3,
       diskExists: id !== 'scratch',
       diskAllocatedBytes: id === 'scratch' ? 0 : PREVIEW_DISK_ALLOCATED,
       diskLogicalBytes: id === 'scratch' ? 0 : PREVIEW_DISK_LOGICAL,

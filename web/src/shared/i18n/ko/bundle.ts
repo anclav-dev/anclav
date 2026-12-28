@@ -29,6 +29,7 @@ export const koBundle: Record<string, string> = {
   'Only available for profiles on this computer.': '이 컴퓨터의 프로필에서만 사용할 수 있습니다.',
   'Stop the machine first to include its disk safely.': '디스크를 안전하게 포함하려면 먼저 머신을 중지하세요.',
   'No disk image has been created for this profile yet.': '이 프로필에 대한 디스크 이미지가 아직 생성되지 않았습니다.',
+  'Disk capacity exceeds {limit} GiB. You can export the profile without the disk.': '디스크 용량이 {limit} GiB를 초과합니다. 디스크를 제외하고 프로필을 내보낼 수 있습니다.',
   '{size} on disk (compressed inside the package).': '디스크 사용량 {size} (패키지 내부에서 압축됨).',
   'Include saved credentials and proxy auth': '저장된 자격 증명 및 프록시 인증 포함',
   'Proxy passwords, WireGuard keys, provider API keys, secret variables, and Profile Vault logins & 2FA codes.':

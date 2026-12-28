@@ -29,6 +29,7 @@ export const esBundle: Record<string, string> = {
   'Only available for profiles on this computer.': 'Solo disponible para perfiles en este ordenador.',
   'Stop the machine first to include its disk safely.': 'Detén la máquina primero para incluir su disco de forma segura.',
   'No disk image has been created for this profile yet.': 'Aún no se ha creado ninguna imagen de disco para este perfil.',
+  'Disk capacity exceeds {limit} GiB. You can export the profile without the disk.': 'La capacidad del disco supera los {limit} GiB. Puedes exportar el perfil sin el disco.',
   '{size} on disk (compressed inside the package).': '{size} en disco (comprimido dentro del paquete).',
   'Include saved credentials and proxy auth': 'Incluir credenciales guardadas y autenticación del proxy',
   'Proxy passwords, WireGuard keys, provider API keys, secret variables, and Profile Vault logins & 2FA codes.':

@@ -34,8 +34,8 @@ pub const BUNDLE_FORMAT_VERSION: u16 = 1;
 pub const BUNDLE_MIN_PASSPHRASE_LEN: usize = 8;
 /// Maximum user passphrase length in bytes to bound KDF input work.
 pub const BUNDLE_MAX_PASSPHRASE_BYTES: usize = 1024;
-/// Maximum uncompressed logical disk size accepted in a `.anclav` bundle (64 GiB).
-pub const BUNDLE_MAX_DISK_BYTES: u64 = 64 * 1024 * 1024 * 1024;
+/// Bound decompression while allowing the largest recommended machine disk (256 GiB).
+pub const BUNDLE_MAX_DISK_BYTES: u64 = 256 * 1024 * 1024 * 1024;
 
 /// Typed failures when exporting, inspecting, or importing a `.anclav` bundle.
 #[derive(Debug, Error, Clone, PartialEq, Eq)]

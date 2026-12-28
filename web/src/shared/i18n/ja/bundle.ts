@@ -29,6 +29,7 @@ export const jaBundle: Record<string, string> = {
   'Only available for profiles on this computer.': 'このコンピューター上のプロファイルでのみ利用できます。',
   'Stop the machine first to include its disk safely.': 'ディスクを安全に含めるには、まずマシンを停止してください。',
   'No disk image has been created for this profile yet.': 'このプロファイルのディスクイメージはまだ作成されていません。',
+  'Disk capacity exceeds {limit} GiB. You can export the profile without the disk.': 'ディスク容量が {limit} GiB を超えています。ディスクを含めずにプロファイルをエクスポートできます。',
   '{size} on disk (compressed inside the package).': 'ディスク上で {size}（パッケージ内で圧縮されます）。',
   'Include saved credentials and proxy auth': '保存済みの認証情報とプロキシ認証を含める',
   'Proxy passwords, WireGuard keys, provider API keys, secret variables, and Profile Vault logins & 2FA codes.':

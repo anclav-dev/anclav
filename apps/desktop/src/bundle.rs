@@ -10,12 +10,12 @@ use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use crate::AppHandle;
 use anclav_domain::{
     BundleError, BundleExportOptions, BundleImportOptions, BundleManifest, EventKind, MachineEvent,
 };
 use rand::{Rng, rng};
 use serde::Serialize;
-use crate::AppHandle;
 use zeroize::Zeroizing;
 
 use crate::dialogs;
@@ -99,6 +99,7 @@ pub struct BundleExportInfoView {
     pub disk_exists: bool,
     pub disk_allocated_bytes: u64,
     pub disk_logical_bytes: u64,
+    pub max_disk_bytes: u64,
     pub has_secrets: bool,
     pub suggested_file_name: String,
 }
@@ -220,6 +221,7 @@ pub async fn profile_bundle_info(app: AppHandle, id: String) -> CommandResult<Bu
             disk_exists: info.disk_exists,
             disk_allocated_bytes: info.disk_allocated_bytes,
             disk_logical_bytes: info.disk_logical_bytes,
+            max_disk_bytes: anclav_domain::BUNDLE_MAX_DISK_BYTES,
             has_secrets: info.has_secrets,
             suggested_file_name: format!("{}.{BUNDLE_EXTENSION}", pid.as_str()),
         })

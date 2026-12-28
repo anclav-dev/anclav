@@ -348,7 +348,7 @@ fn a_disk_an_import_staged_and_never_finished_is_removed_but_not_a_running_ones(
     fs::write(&abandoned, b"a decrypted disk").unwrap();
     let running = profiles.join(".bundle-disk.raw.4243.0.00000000cafef00d.tmp");
     fs::write(&running, b"a disk being unpacked").unwrap();
-    let held = fs::File::open(&running).unwrap();
+    let held = File::open(&running).unwrap();
     held.try_lock().unwrap();
     // An import's file the instant before it is locked: not yet staged.
     let making = profiles.join(".bundle-disk.raw.4244.0.00000000feedface.new");
@@ -360,3 +360,6 @@ fn a_disk_an_import_staged_and_never_finished_is_removed_but_not_a_running_ones(
     assert!(making.exists(), "an import's file was taken before it was locked");
     drop(held);
 }
+
+#[path = "bundle_disk_tests.rs"]
+mod disk;

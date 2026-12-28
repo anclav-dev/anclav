@@ -156,7 +156,7 @@ describe('Wave 1 Track 5 UI regressions', () => {
     api.profileBundleInfo = async () => {
       infoCalls += 1
       if (infoCalls === 1) throw new Error('disk probe failed')
-      return { isLocal: true, encrypted: false, diskExists: true, diskAllocatedBytes: 1024 }
+      return { isLocal: true, encrypted: false, diskExists: true, diskAllocatedBytes: 1024, diskLogicalBytes: 2048, maxDiskBytes: 4096 }
     }
     let resolvePick!: (v: null) => void
     api.chooseExportBundlePath = () => new Promise(resolve => { resolvePick = resolve })

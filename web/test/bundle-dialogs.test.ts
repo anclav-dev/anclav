@@ -31,6 +31,23 @@ describe('profile bundle dialogs', () => {
     assert.equal(exportBtn.disabled, false)
   })
 
+  for (const extra of [0, 1]) {
+    it(extra ? 'rejects a sparse disk one byte over the limit' : 'allows a disk exactly at the limit', async () => {
+      const was = api.profileBundleInfo
+      const profile = await api.getProfile('client-a')
+      const info = await was(profile.id)
+      api.profileBundleInfo = async () => ({ ...info, diskLogicalBytes: info.maxDiskBytes + extra })
+      try {
+        renderUi(h(ExportProfileDialog, { open: true, profile: { ...profile, state: 'stopped' }, onOpenChange: () => {} }))
+        await waitFor(() => assert.ok(screen.getByText(extra ? /Disk capacity exceeds 256 GiB/ : /on disk .*compressed/)))
+        const disk = screen.getByRole('checkbox', { name: /Include machine disk/ })
+        assert.equal(disk.matches(':disabled, [aria-disabled="true"], [data-disabled]'), extra > 0)
+      } finally {
+        api.profileBundleInfo = was
+      }
+    })
+  }
+
   it('unlocks a bundle, previews its manifest, and imports a new profile', async () => {
     let importedId: string | null = null
     renderUi(h(ImportProfileDialog, {

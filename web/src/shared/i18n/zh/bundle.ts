@@ -29,6 +29,7 @@ export const zhBundle: Record<string, string> = {
   'Only available for profiles on this computer.': '仅适用于此电脑上的配置文件。',
   'Stop the machine first to include its disk safely.': '请先停止机器以安全包含其磁盘。',
   'No disk image has been created for this profile yet.': '尚未为此配置文件创建磁盘映像。',
+  'Disk capacity exceeds {limit} GiB. You can export the profile without the disk.': '磁盘容量超过 {limit} GiB。可以导出不含磁盘的配置文件。',
   '{size} on disk (compressed inside the package).': '磁盘占用 {size}（在包内压缩）。',
   'Include saved credentials and proxy auth': '包含已保存的凭据和代理认证',
   'Proxy passwords, WireGuard keys, provider API keys, secret variables, and Profile Vault logins & 2FA codes.':

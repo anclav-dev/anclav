@@ -308,3 +308,31 @@ fn validate_imported_vault(entries: &[crate::profile_vault::VaultEntry]) -> Resu
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Resources;
+
+    #[test]
+    fn bundle_accepts_recommended_disks_and_rejects_one_byte_over_the_limit() {
+        let limits = ResourceLimits {
+            max_cores: 4,
+            max_memory_mib: 4096,
+            comfortable_memory_mib: 2048,
+            max_disk_mib: 1024 * 1024,
+            comfortable_disk_mib: 1024 * 1024,
+        };
+        let largest = Resources::recommended(limits).disk_mib;
+        assert_eq!(u64::from(largest) * MIB, BUNDLE_MAX_DISK_BYTES);
+        for size in [128 * 1024, 256 * 1024] {
+            let bytes = u64::from(size) * MIB;
+            let imported = clamp_resources(Resources::default(), limits, Some(bytes)).unwrap();
+            assert_eq!(imported.disk_mib, size);
+        }
+        assert_eq!(
+            clamp_resources(Resources::default(), limits, Some(BUNDLE_MAX_DISK_BYTES + 1)),
+            Err(BundleError::TooLarge)
+        );
+    }
+}

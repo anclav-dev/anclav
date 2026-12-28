@@ -128,7 +128,8 @@ export function ExportProfileDialog({ open, profile, onOpenChange }: {
 
   const stopped = profile.state === 'stopped' || profile.state === 'failed'
   const encrypted = info?.encrypted ?? Boolean(profile.encrypted)
-  const diskAllowed = stopped && !encrypted && (info?.isLocal ?? profile.location === 'local') && (info?.diskExists ?? false)
+  const diskAllowed = stopped && !encrypted && info !== null && info.isLocal && info.diskExists
+    && info.diskLogicalBytes <= info.maxDiskBytes
   const effectiveIncludeDisk = includeDisk && diskAllowed
   const tooShort = passphrase.length > 0 && Array.from(passphrase).length < MIN_PASSPHRASE_LEN
   const mismatch = confirm.length > 0 && passphrase !== confirm
@@ -259,7 +260,9 @@ function ExportOptions({
           ? null
           : !info.diskExists
             ? t('No disk image has been created for this profile yet.')
-            : t('{size} on disk (compressed inside the package).', { size: sizeText(info.diskAllocatedBytes) })
+            : !diskAllowed
+              ? t('Disk capacity exceeds {limit} GiB. You can export the profile without the disk.', { limit: info.maxDiskBytes / 1024 ** 3 })
+              : t('{size} on disk (compressed inside the package).', { size: sizeText(info.diskAllocatedBytes) })
 
   return (
     <div className="flex flex-col gap-3">

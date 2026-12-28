@@ -29,6 +29,7 @@ export const ruBundle: Record<string, string> = {
   'Only available for profiles on this computer.': 'Доступно только для профилей на этом компьютере.',
   'Stop the machine first to include its disk safely.': 'Сначала остановите машину, чтобы безопасно включить её диск.',
   'No disk image has been created for this profile yet.': 'Для этого профиля образ диска ещё не создан.',
+  'Disk capacity exceeds {limit} GiB. You can export the profile without the disk.': 'Ёмкость диска превышает {limit} ГиБ. Можно экспортировать профиль без диска.',
   '{size} on disk (compressed inside the package).': '{size} на диске (сжимается внутри пакета).',
   'Include saved credentials and proxy auth': 'Включить сохранённые учётные данные и доступ к прокси',
   'Proxy passwords, WireGuard keys, provider API keys, secret variables, and Profile Vault logins & 2FA codes.':
