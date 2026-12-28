@@ -230,6 +230,8 @@ install_linux() {
   case "$ASSET_FILE" in
     *.AppImage)
       DEST_APP="${INSTALL_DIR}/anclav.AppImage"
+      # Both launchers quote the executable as one double-quoted argument.
+      QUOTED_APP=$(printf '%s\n' "$DEST_APP" | LC_ALL=C sed 's/["$`\\]/\\&/g')
       cp -f "$DOWNLOAD" "${DEST_APP}.new"
       chmod 755 "${DEST_APP}.new"
       mv -f "${DEST_APP}.new" "$DEST_APP"
@@ -238,7 +240,7 @@ install_linux() {
         CLI_TMP="$(mktemp "${BIN_DIR}/.anclav.XXXXXX")"
         cat > "$CLI_TMP" <<EOF
 #!/bin/sh
-exec "${DEST_APP}" --cli "\$@"
+exec "${QUOTED_APP}" --cli "\$@"
 EOF
         chmod 755 "$CLI_TMP"
         mv -fT "$CLI_TMP" "${BIN_DIR}/anclav"
@@ -246,11 +248,21 @@ EOF
       fi
       APP_DIR="${HOME}/.local/share/applications"
       mkdir -p "$APP_DIR"
+      # Desktop entries decode backslashes before parsing Exec and use %% for a literal %.
+      DESKTOP_APP=$(printf '%s\n' "$QUOTED_APP" | LC_ALL=C awk '
+        NR > 1 { printf "\\n" }
+        { gsub(/[\\%]/, "&&"); gsub(/\r/, "\\\\r"); printf "%s", $0 }
+      ')
+      DESKTOP_EXEC="\"$DESKTOP_APP\""
+      # GIO checks the executable before it expands %% to %. Pass such paths as arguments.
+      case "$DEST_APP" in
+        *%*) DESKTOP_EXEC="env $DESKTOP_EXEC" ;;
+      esac
       cat > "${APP_DIR}/anclav.desktop" <<EOF
 [Desktop Entry]
 Name=anclav
 Comment=Isolated Linux microVMs with private networking and built-in browser
-Exec="${DEST_APP}"
+Exec=${DESKTOP_EXEC}
 Terminal=false
 Type=Application
 Categories=Development;System;Utility;

@@ -38,7 +38,20 @@ test "$("$tmp/bin/anclav" new 'my profile')" = "$(printf '%s\n' --cli new 'my pr
 # Launch from outside the directory where the installer ran.
 (cd "$tmp" && ANCLAV_INSTALL_DIR="local app" sh) < "$installer"
 test "$(cd "$tmp/bin" && ./anclav doctor)" = "$(printf '%s\n' --cli doctor)"
-grep -Fxq "Exec=\"$tmp/local app/anclav.AppImage\"" "$HOME/.local/share/applications/anclav.desktop"
+desktop="$HOME/.local/share/applications/anclav.desktop"
+grep -Fxq "Exec=\"$tmp/local app/anclav.AppImage\"" "$desktop"
+
+# A dollar sign in the working directory must survive both launcher formats.
+work="$tmp/\$sample"
+mkdir "$work"
+(cd "$work" && ANCLAV_INSTALL_DIR="local app" sh) < "$installer"
+test "$(cd "$tmp/bin" && sample=wrong ./anclav new 'my profile')" = "$(printf '%s\n' --cli new 'my profile')"
+grep -Fxq "Exec=\"$tmp/\\\\\$sample/local app/anclav.AppImage\"" "$desktop"
+
+# A literal percent must not turn into a desktop field code.
+ANCLAV_INSTALL_DIR="$tmp/100%f" sh "$installer"
+test "$("$tmp/bin/anclav" doctor)" = "$(printf '%s\n' --cli doctor)"
+grep -Fxq "Exec=env \"$tmp/100%%f/anclav.AppImage\"" "$desktop"
 
 # A relative symlink target would resolve against the bin directory.
 (
