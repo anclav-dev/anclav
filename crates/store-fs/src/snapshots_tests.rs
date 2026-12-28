@@ -93,7 +93,7 @@ fn unencrypted_create_list_restore_permissions_and_delete() {
 
     // Overwrite live disk again, then restore s1 and verify exact bytes and snapshot retention.
     fs::write(&live_disk, b"broken-disk-state").unwrap();
-    snapshots.restore(&id, &s1, false).unwrap();
+    snapshots.restore(&id, &s1, false, None).unwrap();
     assert_eq!(fs::read(&live_disk).unwrap(), v1);
     assert_eq!(
         fs::symlink_metadata(&live_disk).unwrap().permissions().mode() & 0o777,
@@ -155,7 +155,7 @@ fn encrypted_sparsebundle_create_restore_and_permissions() {
     fs::write(bundle.join("bands/0"), b"corrupted-band").unwrap();
     fs::write(bundle.join("bands/1"), b"extra-band").unwrap();
 
-    snapshots.restore(&id, &s1, true).unwrap();
+    snapshots.restore(&id, &s1, true, None).unwrap();
     assert_eq!(fs::read(bundle.join("bands/0")).unwrap(), b"encrypted-band-v1");
     assert!(!bundle.join("bands/1").exists());
 }

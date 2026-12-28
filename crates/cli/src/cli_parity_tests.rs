@@ -323,7 +323,7 @@ fn harness_cache_commands_parse() {
         Cli::try_parse_from(["anclav", "snapshot", "restore", "work", "s-1000-abcd1234"])
             .unwrap()
             .cmd,
-        Cmd::Snapshot(snapshot::SnapshotCmd::Restore { profile, snapshot_id })
+        Cmd::Snapshot(snapshot::SnapshotCmd::Restore { profile, snapshot_id, with_backup: false })
             if profile == "work" && snapshot_id == "s-1000-abcd1234"
     ));
     assert!(matches!(

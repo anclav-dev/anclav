@@ -69,13 +69,23 @@ impl<P: ProfileStore, R: MachineRuntime, C: LocalCrypt, S: SnapshotStore> Snapsh
         if self.crypt.is_mounted(id) {
             return Err(AppError::Snapshot(SnapshotError::ContainerMounted));
         }
+        self.create_locked(id, profile.encrypted, name, created_at_secs)
+    }
+
+    fn create_locked(
+        &self,
+        id: &ProfileId,
+        encrypted: bool,
+        name: Option<&str>,
+        created_at_secs: u64,
+    ) -> Result<SnapshotMeta, AppError> {
         let label = match name {
             Some(raw) => validate_snapshot_name(raw)?,
             None => default_snapshot_name(created_at_secs),
         };
         if !self
             .snapshots
-            .has_disk(id, profile.encrypted)
+            .has_disk(id, encrypted)
             .step("check profile disk")?
         {
             return Err(AppError::Snapshot(SnapshotError::NoDisk));
@@ -92,12 +102,24 @@ impl<P: ProfileStore, R: MachineRuntime, C: LocalCrypt, S: SnapshotStore> Snapsh
             snapshot_id = SnapshotId::generate(created_at_secs, &mut rng);
         }
         self.snapshots
-            .create(id, &snapshot_id, &label, created_at_secs, profile.encrypted)
+            .create(id, &snapshot_id, &label, created_at_secs, encrypted)
             .step("create snapshot")
     }
 
     /// Crash-safely restores a stopped local profile's disk to `snapshot_id`.
     pub fn restore(&self, id: &ProfileId, snapshot_id: &SnapshotId) -> Result<SnapshotMeta, AppError> {
+        self.restore_with_options(id, snapshot_id, false)
+            .map(|(restored, _)| restored)
+    }
+
+    /// Keep a normal, restorable snapshot of the current disk when requested.
+    /// Both operations share the profile lock, including the snapshot limit check.
+    pub fn restore_with_options(
+        &self,
+        id: &ProfileId,
+        snapshot_id: &SnapshotId,
+        with_backup: bool,
+    ) -> Result<(SnapshotMeta, Option<SnapshotMeta>), AppError> {
         let locked = Locked::take(self.profiles, id)?;
         let profile = locked.load()?;
         if !profile.location.is_local() {
@@ -117,8 +139,17 @@ impl<P: ProfileStore, R: MachineRuntime, C: LocalCrypt, S: SnapshotStore> Snapsh
         if meta.encrypted != profile.encrypted {
             return Err(AppError::Snapshot(SnapshotError::EncryptionMismatch));
         }
+        let backup = if with_backup {
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs());
+            let name = format!("Before restore {snapshot_id}");
+            Some(self.create_locked(id, profile.encrypted, Some(&name), now)?)
+        } else {
+            None
+        };
         self.snapshots
-            .restore(id, snapshot_id, profile.encrypted)
+            .restore(id, snapshot_id, profile.encrypted, backup.as_ref())
             .step("restore snapshot")?;
         let mut state = self.profiles.state(id).step("read machine state")?;
         state.applied_revision = None;
@@ -126,7 +157,7 @@ impl<P: ProfileStore, R: MachineRuntime, C: LocalCrypt, S: SnapshotStore> Snapsh
         self.profiles
             .set_state(id, &state)
             .step("reset applied machine state")?;
-        Ok(meta)
+        Ok((meta, backup))
     }
 
     /// Deletes `snapshot_id` for a local profile under the profile lock.

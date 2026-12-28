@@ -62,7 +62,7 @@ export function previewSnapshotsApi(
       store[id] = [created, ...list]
       return later({ ...created })
     },
-    async restoreSnapshot(id, snapshotId) {
+    async restoreSnapshot(id, snapshotId, withBackup = false) {
       if (stateOf(id) !== 'stopped') {
         throw new CoreError({ kind: 'running', code: 'running' })
       }
@@ -71,6 +71,7 @@ export function previewSnapshotsApi(
       if (found.encrypted !== isEncrypted(id)) {
         throw new CoreError({ kind: 'invalid', code: 'snapshot', params: { why: 'encryptionMismatch' } })
       }
+      if (withBackup) await this.createSnapshot(id, 'Before restore ' + snapshotId)
       return later({ ...found })
     },
     async deleteSnapshot(id, snapshotId) {

@@ -92,7 +92,7 @@ impl SnapshotStore for TrackingSnapshots {
         Err("unused".into())
     }
 
-    fn restore(&self, _: &ProfileId, _: &SnapshotId, _: bool) -> PortResult<()> {
+    fn restore(&self, _: &ProfileId, _: &SnapshotId, _: bool, _: Option<&SnapshotMeta>) -> PortResult<()> {
         Ok(())
     }
 

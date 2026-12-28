@@ -33,7 +33,7 @@ fn resized_snapshot_never_replaces_the_live_disk() {
     for size in [len - (1 << 20), len + 1, 0] {
         resize(&saved, size);
         assert!(
-            snapshots.restore(&id, &sid, false).is_err(),
+            snapshots.restore(&id, &sid, false, None).is_err(),
             "accepted {size} bytes"
         );
         assert_eq!(fs::read(&live).unwrap(), b"current data");
@@ -63,14 +63,29 @@ fn legacy_snapshot_cannot_shrink_a_live_disk() {
     fs::write(&live, b"live").unwrap();
     for data in [b"".as_slice(), b"cut"] {
         fs::write(&saved, data).unwrap();
-        assert!(snapshots.restore(&id, &sid, false).is_err());
+        assert!(snapshots.restore(&id, &sid, false, None).is_err());
         assert_eq!(fs::read(&live).unwrap(), b"live");
     }
+    let bid = snap_id("s-2000-bbbbbbbb");
+    let backup = snapshots.create(&id, &bid, "Backup", 2000, false).unwrap();
+    let backup_path = layout.snapshots(&id).join(bid.as_str()).join(DISK_FILE);
+    fs::write(&saved, b"").unwrap();
+    assert!(snapshots.restore(&id, &sid, false, Some(&backup)).is_err());
+    fs::write(&saved, b"old").unwrap();
+    resize(&backup_path, 1);
+    assert!(snapshots.restore(&id, &sid, false, Some(&backup)).is_err());
+    assert_eq!(fs::read(&live).unwrap(), b"live");
+    fs::write(&backup_path, b"live").unwrap();
+    snapshots.restore(&id, &sid, false, Some(&backup)).unwrap();
+    assert_eq!(fs::read(&live).unwrap(), b"old");
+    snapshots.restore(&id, &bid, false, None).unwrap();
+    assert_eq!(fs::read(&live).unwrap(), b"live");
+
     fs::write(&saved, b"good").unwrap();
-    snapshots.restore(&id, &sid, false).unwrap();
+    snapshots.restore(&id, &sid, false, None).unwrap();
     assert_eq!(fs::read(&live).unwrap(), b"good");
     fs::remove_file(&live).unwrap();
-    snapshots.restore(&id, &sid, false).unwrap();
+    snapshots.restore(&id, &sid, false, None).unwrap();
     assert_eq!(fs::read(&live).unwrap(), b"good");
 }
 
@@ -91,6 +106,6 @@ fn recorded_length_allows_restore_after_the_live_disk_grows() {
     fs::write(&live, b"original").unwrap();
     snapshots.create(&id, &sid, "Before growth", 1000, false).unwrap();
     fs::write(&live, b"a larger disk").unwrap();
-    snapshots.restore(&id, &sid, false).unwrap();
+    snapshots.restore(&id, &sid, false, None).unwrap();
     assert_eq!(fs::read(&live).unwrap(), b"original");
 }

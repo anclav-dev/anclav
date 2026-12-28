@@ -215,3 +215,39 @@ describe('disk snapshots UI', () => {
     assert.equal(notFound.message, 'This snapshot is not there any more.')
   })
 })
+
+it('requires a separate confirmation before backing up and restoring an older, smaller disk', async () => {
+  const base = await api.getProfile('scratch')
+  const profile: ProfileDetail = { ...base, state: 'stopped', location: 'local', encrypted: false }
+  const old = { id: 'legacy', name: 'Before growth', createdAtSecs: 1000, encrypted: false, sizeBytes: 512 }
+  const list = api.listSnapshots
+  const restore = api.restoreSnapshot
+  const calls: boolean[] = []
+  api.listSnapshots = async () => calls.includes(true) ? [{ ...old, id: 'backup', name: 'Saved disk' }, old] : [old]
+  api.restoreSnapshot = async (_id, sid, withBackup = false) => {
+    assert.equal(sid, old.id)
+    calls.push(withBackup)
+    if (!withBackup) throw new CoreError({ kind: 'invalid', code: 'snapshot', params: { why: 'backupRequired' } })
+    return old
+  }
+  try {
+    renderUi(h(ResourcesSection, { profile, onChange: () => {} }))
+    await waitFor(() => assert.ok(screen.getByText('Before growth')))
+    const requestRestore = async () => {
+      await userClick(screen.getByRole('button', { name: 'Restore' }))
+      await waitFor(() => assert.ok(screen.getByText('Restore snapshot?')))
+      await userClick(screen.getAllByRole('button', { name: 'Restore' }).at(-1)!)
+      await waitFor(() => assert.ok(screen.getByText(/may be incomplete/)))
+    }
+    await requestRestore()
+    await userClick(screen.getByRole('button', { name: 'Cancel' }))
+    assert.deepEqual(calls, [false])
+    await requestRestore()
+    await userClick(screen.getByRole('button', { name: 'Back up and restore' }))
+    await waitFor(() => assert.ok(screen.getByText('Saved disk')))
+    assert.deepEqual(calls, [false, false, true])
+  } finally {
+    api.listSnapshots = list
+    api.restoreSnapshot = restore
+  }
+})

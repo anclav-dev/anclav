@@ -77,7 +77,7 @@ impl SnapshotStore for NoSnapshots {
     fn create(&self, _: &ProfileId, _: &SnapshotId, _: &str, _: u64, _: bool) -> PortResult<SnapshotMeta> {
         Err("unused".into())
     }
-    fn restore(&self, _: &ProfileId, _: &SnapshotId, _: bool) -> PortResult<()> {
+    fn restore(&self, _: &ProfileId, _: &SnapshotId, _: bool, _: Option<&SnapshotMeta>) -> PortResult<()> {
         Ok(())
     }
     fn delete(&self, _: &ProfileId, _: &SnapshotId) -> PortResult<bool> {

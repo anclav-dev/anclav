@@ -137,7 +137,7 @@ const coreApi: CoreApi = {
   encryptProfile: id => call('encrypt_profile', { id }),
   listSnapshots: id => call('list_snapshots', { id }),
   createSnapshot: (id, name = null) => call('create_snapshot', { id, name }),
-  restoreSnapshot: (id, snapshotId) => call('restore_snapshot', { id, snapshotId }),
+  restoreSnapshot: (id, snapshotId, withBackup = false) => call('restore_snapshot', { id, snapshotId, withBackup }),
   deleteSnapshot: (id, snapshotId) => call('delete_snapshot', { id, snapshotId }),
   newDevice: id => call('new_device', { id }),
   setExit: (id, exit) => call('set_exit', { id, exit }),

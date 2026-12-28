@@ -199,7 +199,13 @@ impl SnapshotStore for FsSnapshots {
         result
     }
 
-    fn restore(&self, id: &ProfileId, snapshot_id: &SnapshotId, encrypted: bool) -> Result<()> {
+    fn restore(
+        &self,
+        id: &ProfileId,
+        snapshot_id: &SnapshotId,
+        encrypted: bool,
+        backup: Option<&SnapshotMeta>,
+    ) -> Result<()> {
         let profile_dir = self.layout.profile(id);
         reject_symlink(&profile_dir)?;
         let snapshots_root = self.layout.snapshots(id);
@@ -221,11 +227,17 @@ impl SnapshotStore for FsSnapshots {
                 .ok_or("missing or invalid disk snapshot metadata")?;
             let len = match meta.logical_bytes {
                 Some(len) => len,
-                None => clone::legacy_disk_len(&snap_payload, &live)?,
+                None => clone::legacy_disk_len(&snap_payload, &live, backup)?,
             };
             clone::clone_raw_disk(&snap_payload, &staged, len).map(|_| ())
         };
         if let Err(err) = clone_res {
+            remove_path_best_effort(&staged);
+            return Err(err);
+        }
+        if let Some(saved) = backup
+            && let Err(err) = clone::verify_backup(&snapshots_root, &live, saved)
+        {
             remove_path_best_effort(&staged);
             return Err(err);
         }

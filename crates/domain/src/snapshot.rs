@@ -36,6 +36,10 @@ pub enum SnapshotError {
     NotFound(SnapshotId),
     #[error("start the machine once to initialize its disk before creating a snapshot")]
     NoDisk,
+    #[error(
+        "this older snapshot is smaller than the current disk and may be truncated. Retry with --with-backup to save the current disk before restoring"
+    )]
+    BackupRequired,
     #[error("snapshot encryption state does not match the profile")]
     EncryptionMismatch,
     #[error("encrypted container is currently mounted; detach it first")]

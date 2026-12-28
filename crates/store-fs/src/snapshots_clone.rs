@@ -9,6 +9,7 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 
 use anclav_app::AdapterError;
+use anclav_domain::{SnapshotError, SnapshotMeta};
 
 use crate::backup;
 use crate::json::{self, PRIVATE_DIR, PRIVATE_FILE};
@@ -166,13 +167,34 @@ pub(crate) fn sync_path(path: &Path) -> io::Result<()> {
     f.sync_all()
 }
 
+/// The backup must survive the swap and remain accessible as a normal snapshot.
+pub(super) fn verify_backup(root: &Path, live: &Path, saved: &SnapshotMeta) -> Result<()> {
+    let dir = root.join(saved.id.as_str());
+    if super::read_snapshot_meta(&dir, &saved.id)?.as_ref() != Some(saved) {
+        return Err("cannot verify the backup snapshot".into());
+    }
+    if !saved.encrypted {
+        let len = fs::symlink_metadata(dir.join(super::DISK_FILE))?.len();
+        if saved.logical_bytes != Some(len) || fs::symlink_metadata(live)?.len() != len {
+            return Err("disk size changed since the backup".into());
+        }
+    }
+    sync_path(&dir)?;
+    sync_path(root)?;
+    Ok(())
+}
+
 /// Old snapshots recorded only allocated space. A shorter image could be
-/// truncated or predate a disk expansion. Do not overwrite a larger live disk.
-pub(super) fn legacy_disk_len(snapshot: &Path, live: &Path) -> Result<u64> {
+/// truncated or predate a disk expansion. Require a backup before replacing a larger disk.
+pub(super) fn legacy_disk_len(snapshot: &Path, live: &Path, backup: Option<&SnapshotMeta>) -> Result<u64> {
     let len = fs::symlink_metadata(snapshot)?.len();
+    if len == 0 {
+        return Err("snapshot disk is empty".into());
+    }
     match fs::symlink_metadata(live) {
         Ok(meta) if len < meta.len() => {
-            Err("cannot verify an older snapshot smaller than the current disk".into())
+            backup.ok_or(SnapshotError::BackupRequired)?;
+            Ok(len)
         }
         Ok(_) => Ok(len),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(len),

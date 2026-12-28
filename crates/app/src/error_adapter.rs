@@ -81,6 +81,10 @@ impl AppError {
     /// An adapter's error at `step`, typed: a machine late, a machine on a
     /// server, a secret store's failure, or the adapter's own words.
     pub fn at(step: &'static str, source: AdapterError) -> Self {
+        let source = match source.downcast::<anclav_domain::SnapshotError>() {
+            Ok(error) => return Self::Snapshot(*error),
+            Err(source) => source,
+        };
         let source = match source.downcast::<VmmTooOld>() {
             Ok(old) => return Self::MachineOutdated(old.0),
             Err(source) => source,

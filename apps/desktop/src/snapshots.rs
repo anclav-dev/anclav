@@ -1,8 +1,8 @@
 //! Desktop IPC commands for local APFS copy-on-write disk snapshots and 1-click rollback.
 
+use crate::AppHandle;
 use anclav_domain::{SnapshotError, SnapshotId, SnapshotMeta};
 use serde::Serialize;
-use crate::AppHandle;
 
 use crate::error::{Code, CommandError, CommandResult};
 use crate::off_main;
@@ -50,6 +50,7 @@ pub(crate) fn command_error(err: &SnapshotError) -> CommandError {
         SnapshotError::TooMany { max } => CommandError::new(Code::Snapshot)
             .with("why", "tooMany")
             .with("max", max),
+        SnapshotError::BackupRequired => CommandError::new(Code::Snapshot).with("why", "backupRequired"),
         SnapshotError::NoDisk => CommandError::new(Code::Snapshot).with("why", "noDisk"),
         SnapshotError::EncryptionMismatch => {
             CommandError::new(Code::Snapshot).with("why", "encryptionMismatch")
@@ -91,6 +92,7 @@ pub async fn restore_snapshot(
     app: AppHandle,
     id: String,
     snapshot_id: String,
+    with_backup: Option<bool>,
 ) -> CommandResult<SnapshotView> {
     off_main::run(app, move |_, shared| {
         let pid = views::profile_id(&id)?;
@@ -98,7 +100,11 @@ pub async fn restore_snapshot(
             return Err(CommandError::new(Code::Busy));
         }
         let sid = self::snapshot_id(&snapshot_id)?;
-        let meta = shared.core.snapshots().restore(&pid, &sid)?;
+        let (meta, _) =
+            shared
+                .core
+                .snapshots()
+                .restore_with_options(&pid, &sid, with_backup.unwrap_or_default())?;
         Ok(SnapshotView::from(meta))
     })
     .await

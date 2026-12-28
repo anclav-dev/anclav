@@ -133,7 +133,13 @@ impl SnapshotStore for FakeSnapshots {
         Ok(meta)
     }
 
-    fn restore(&self, id: &ProfileId, snapshot_id: &SnapshotId, encrypted: bool) -> PortResult<()> {
+    fn restore(
+        &self,
+        id: &ProfileId,
+        snapshot_id: &SnapshotId,
+        encrypted: bool,
+        _: Option<&SnapshotMeta>,
+    ) -> PortResult<()> {
         if *self.fail_restore.borrow() {
             return Err("simulated swap failure".into());
         }
