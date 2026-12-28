@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use crate::classify::Folds;
 use crate::client::{Conn, GuestScan};
 use crate::engine::{Changes, Engine};
-use crate::tree::apply_changes;
+use crate::tree::{Entry, apply_changes};
 use crate::wire::WireError;
 
 impl Engine {
@@ -16,6 +16,25 @@ impl Engine {
     pub(crate) fn guest_files_pending(&self) -> bool {
         self.guest_unreadable.unwrap_or(!self.guest_errors.is_empty())
             || self.marks.clash.iter().any(|p| self.guest.contains_key(p))
+            || self
+                .scanner
+                .errors()
+                .iter()
+                .any(|path| self.blocks_guest_change(path))
+    }
+
+    /// The merge skips a host scan error and all its descendants. Check only
+    /// that part of the guest tree against the last agreed versions.
+    fn blocks_guest_change(&self, path: &str) -> bool {
+        let changed = |p: &str, e: &Entry| !Entry::same(self.state.base.get(p), Some(e));
+        if self.guest.get(path).is_some_and(|e| changed(path, e)) {
+            return true;
+        }
+        let prefix = format!("{path}/");
+        self.guest
+            .range(prefix.clone()..)
+            .take_while(|(p, _)| p.starts_with(&prefix))
+            .any(|(p, e)| changed(p, e))
     }
 
     /// Reads what changed; returns the paths to merge (`None`: all).

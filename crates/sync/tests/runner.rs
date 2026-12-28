@@ -351,3 +351,40 @@ fn intentionally_excluded_files_and_external_links_do_not_block_a_stop() {
     finish_project(root, true);
     assert_eq!(fs::read_dir(root.join("host")).unwrap().count(), 0);
 }
+
+#[test]
+fn an_unreadable_host_path_keeps_the_guard_for_new_guest_work() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let _one = one_runner();
+    for blocked in ["src/draft.txt", "src"] {
+        let dirs = tempfile::tempdir().unwrap();
+        let root = dirs.path();
+        let host = root.join("host");
+        let guest = root.join("guest").join(WORK_DIR).join("proj");
+        fs::create_dir_all(host.join("src")).unwrap();
+        fs::write(host.join("src/draft.txt"), "original").unwrap();
+        finish_project(root, true);
+        let path = host.join(blocked);
+        let permissions = fs::metadata(&path).unwrap().permissions();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
+        if fs::File::open(host.join("src/draft.txt")).is_ok() {
+            continue; // Privileged processes can still read the host file.
+        }
+
+        // An unchanged copy is already in the last agreed tree.
+        finish_project(root, true);
+        fs::write(guest.join("src/draft.txt"), "new guest work").unwrap();
+        finish_project(root, false);
+        fs::set_permissions(&path, permissions).unwrap();
+        assert_eq!(
+            fs::read_to_string(host.join("src/draft.txt")).unwrap(),
+            "original"
+        );
+        finish_project(root, true);
+        assert_eq!(
+            fs::read_to_string(host.join("src/draft.txt")).unwrap(),
+            "new guest work"
+        );
+    }
+}
