@@ -43,6 +43,7 @@ fn lying_guest_with(path: &'static str, honest: usize, swapped: &'static str) ->
                 Request::Scan { .. } => send(
                     &mut w,
                     &Reply::Tree {
+                        unreadable: None,
                         tree: tree.clone(),
                         errors: vec![],
                     },
@@ -172,6 +173,7 @@ fn lying_size_guest(path: &'static str, listed_size: u64, payload: Vec<u8>) -> C
                 Request::Scan { .. } => send(
                     &mut w,
                     &Reply::Tree {
+                        unreadable: None,
                         tree: tree.clone(),
                         errors: vec![],
                     },
@@ -250,6 +252,7 @@ fn rogue_guest_cannot_sneak_ignored_paths_past_host_filter() {
                 Request::Scan { .. } => send(
                     &mut w,
                     &Reply::Tree {
+                        unreadable: None,
                         tree: tree.clone(),
                         errors: vec![".idea/broken".into()],
                     },

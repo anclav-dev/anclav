@@ -100,6 +100,9 @@ pub enum Reply {
     Tree {
         tree: Tree,
         errors: Vec<String>,
+        /// Whether the scan failed to read anything beyond intentionally excluded links.
+        #[serde(default)]
+        unreadable: Option<bool>,
     },
     /// What changed since the previous scan on this stream: entries new or different,
     /// and paths gone.
@@ -107,6 +110,9 @@ pub enum Reply {
         changed: Tree,
         removed: Vec<String>,
         errors: Vec<String>,
+        /// Whether the scan failed to read anything beyond intentionally excluded links.
+        #[serde(default)]
+        unreadable: Option<bool>,
     },
     /// Followed by the content.
     Data {

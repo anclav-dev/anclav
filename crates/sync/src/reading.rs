@@ -10,6 +10,14 @@ use crate::tree::apply_changes;
 use crate::wire::WireError;
 
 impl Engine {
+    /// Skipped guest files never become actions that can be refused. Older
+    /// guests list external links and read failures together, so keep the
+    /// deletion guard if any non-ignored path could be unreadable.
+    pub(crate) fn guest_files_pending(&self) -> bool {
+        self.guest_unreadable.unwrap_or(!self.guest_errors.is_empty())
+            || self.marks.clash.iter().any(|p| self.guest.contains_key(p))
+    }
+
     /// Reads what changed; returns the paths to merge (`None`: all).
     pub(crate) fn read(
         &mut self,
@@ -45,10 +53,15 @@ impl Engine {
         }
         let guest_changed = match asked.then(|| conn.scanned()).transpose()? {
             None => Some(BTreeSet::new()),
-            Some(GuestScan::Full { mut tree, mut errors }) => {
+            Some(GuestScan::Full {
+                mut tree,
+                mut errors,
+                unreadable,
+            }) => {
                 let ignore = self.scanner.ignore();
                 tree.retain(|p, _| !ignore.skips_path(p));
                 errors.retain(|p| !ignore.skips_path(p));
+                self.guest_unreadable = unreadable;
                 self.guest = tree;
                 self.guest_errors = errors.into_iter().collect();
                 self.guest_folds = Folds::of(&self.guest);
@@ -58,11 +71,13 @@ impl Engine {
                 mut changed,
                 mut removed,
                 mut errors,
+                unreadable,
             }) => {
                 let ignore = self.scanner.ignore();
                 changed.retain(|p, _| !ignore.skips_path(p));
                 removed.retain(|p| !ignore.skips_path(p));
                 errors.retain(|p| !ignore.skips_path(p));
+                self.guest_unreadable = unreadable;
                 let mut paths: BTreeSet<String> = changed.keys().cloned().collect();
                 paths.extend(removed.iter().cloned());
                 apply_changes(&mut self.guest, changed, removed);

@@ -78,12 +78,17 @@ pub struct Conn {
 #[derive(Debug)]
 pub enum GuestScan {
     /// The whole tree (the stream's first scan).
-    Full { tree: Tree, errors: Vec<String> },
+    Full {
+        tree: Tree,
+        errors: Vec<String>,
+        unreadable: Option<bool>,
+    },
     /// What changed since the previous scan.
     Changes {
         changed: Tree,
         removed: Vec<String>,
         errors: Vec<String>,
+        unreadable: Option<bool>,
     },
 }
 
@@ -133,15 +138,25 @@ impl Conn {
     /// The answer to [`Conn::ask_scan`].
     pub fn scanned(&mut self) -> Result<GuestScan, WireError> {
         match recv(&mut self.r)? {
-            Reply::Tree { tree, errors } => Ok(GuestScan::Full { tree, errors }),
+            Reply::Tree {
+                tree,
+                errors,
+                unreadable,
+            } => Ok(GuestScan::Full {
+                tree,
+                errors,
+                unreadable,
+            }),
             Reply::TreeChanges {
                 changed,
                 removed,
                 errors,
+                unreadable,
             } => Ok(GuestScan::Changes {
                 changed,
                 removed,
                 errors,
+                unreadable,
             }),
             _ => Err(WireError::Unexpected),
         }

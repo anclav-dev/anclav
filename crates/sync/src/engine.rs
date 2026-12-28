@@ -84,6 +84,7 @@ pub struct Engine {
     /// The guest's tree as its scans and our changes left it.
     pub(crate) guest: Tree,
     pub(crate) guest_errors: BTreeSet<String>,
+    pub(crate) guest_unreadable: Option<bool>,
     pub(crate) host_folds: Folds,
     pub(crate) guest_folds: Folds,
     pub(crate) marks: Marks,
@@ -142,6 +143,7 @@ impl Engine {
             scanner,
             guest: Tree::new(),
             guest_errors: BTreeSet::new(),
+            guest_unreadable: None,
             host_folds: Folds::default(),
             guest_folds: Folds::default(),
             marks: Marks::default(),

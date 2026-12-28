@@ -315,6 +315,7 @@ pub fn run(
         }
         report(engine.status());
         if let Some(done) = pending.finish.take() {
+            let complete = complete && !engine.guest_files_pending();
             engine.finished(complete);
             let _ = done.send(complete);
             break;

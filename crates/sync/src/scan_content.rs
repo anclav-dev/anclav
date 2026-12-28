@@ -9,9 +9,21 @@ use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use super::{CHUNK, Cached, Scanner, ctime_ns, mtime_ns};
+use super::{CHUNK, Cached, Scanner};
 use crate::rules::{MAX_REWRITE, is_git_path_file};
 use crate::tree::Hash;
+
+pub fn mtime_ns(m: &fs::Metadata) -> i64 {
+    m.mtime()
+        .saturating_mul(1_000_000_000)
+        .saturating_add(m.mtime_nsec())
+}
+
+pub(super) fn ctime_ns(m: &fs::Metadata) -> i64 {
+    m.ctime()
+        .saturating_mul(1_000_000_000)
+        .saturating_add(m.ctime_nsec())
+}
 
 /// Files read at once: the disk serves many reads in parallel, and the threads
 /// mostly wait. A full scan of 50 000 small files on a busy Mac, time and CPU:
