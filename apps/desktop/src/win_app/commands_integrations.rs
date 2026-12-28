@@ -24,17 +24,14 @@ pub(crate) async fn app_settings(state: State<'_, WinAppState>) -> Result<Value,
         .shell
         .daemon_call("app_settings".into(), json!({}), vec![])
         .await?;
-    let daemon_ssh_write = res
-        .get("ssh")
-        .and_then(|s| s.get("writeConfig"))
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
+    let ssh_flag = |k| res.get("ssh").and_then(|s| s.get(k)).and_then(Value::as_bool).unwrap_or(false);
+    let (daemon_ssh_write, daemon_ssh_no_autostart) = (ssh_flag("writeConfig"), ssh_flag("noAutostart"));
     let (launch_at_login, mcp_cli_path, ssh_patch) = tokio::task::spawn_blocking(move || {
         let ssh_enabled = daemon_ssh_write && ssh_config::is_windows_ssh_include_installed();
         (
             query_autostart_registry(),
             mcp_clients::resolve_cli_exe().ok(),
-            ssh_config::ssh_settings_patch(ssh_enabled),
+            ssh_config::ssh_settings_patch(ssh_enabled, daemon_ssh_no_autostart),
         )
     })
     .await

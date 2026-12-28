@@ -323,16 +323,16 @@ export const ruOverview: Record<string, string> = {
   "What's new in {version}": 'Что нового в {version}',
   'Your profiles and settings are preserved. Here is what changed in this update:':
     'Все профили и настройки сохранены. Главное в этом обновлении:',
-  'Windows 11 & quick setup': 'Windows 11 и быстрый старт',
-  'Native WSL2 engine, dark one-click installer, frameless window, and a 3-step setup flow.':
-    'Нативный движок на WSL2, тёмный установщик в один клик, безрамочное окно и 3-шаговая настройка.',
-  'Live OpenCode & Near AI': 'OpenCode и Near AI без задержек',
-  'Instant Connect modal updates for OpenCode, full Near AI model list, and automatic SSH config setup.':
-    'Мгновенное обновление OpenCode в окне подключения, полный список моделей Near AI и автонастройка SSH-конфига.',
-  'Smoother browser & workspace': 'Браузер и рабочая область',
-  'Closing the last browser tab keeps the window open, responsive topbar icons on narrow windows, and calmer banners.':
-    'Закрытие последней вкладки браузера оставляет окно открытым, адаптивные иконки в шапке и более спокойные уведомления.',
-  'Fluid launch & 3-OS polish': 'Плавный запуск и адаптация под 3 ОС',
-  'Smooth startup animation and native shortcuts & instructions for macOS, Linux, and Windows.':
-    'Плавная анимация старта, нативные хоткеи и инструкции под macOS, Linux и Windows.',
+  '1-click local VPN & proxy detection': 'Поиск локального VPN и прокси в 1 клик',
+  'Detect running local SOCKS5 and HTTP VPN bridges right inside profile network setup and Settings.':
+    'Находите запущенные локальные SOCKS5- и HTTP-мосты VPN прямо в сетевых настройках профиля и в Настройках.',
+  'Control SSH auto-start': 'Контроль автозапуска VM по SSH',
+  'Stop editors from waking turned-off local VMs on reconnect, with clearer wake sources in the journal.':
+    'Редакторы больше не будят выключенные локальные VM при переподключении, а журнал точно показывает источник запуска.',
+  'Faster, safer project sync': 'Быстрая и безопасная синхронизация проектов',
+  'Scans only changed folders per batch and protects local files after guest read errors or name clashes.':
+    'Сканирует только изменённые папки и защищает локальные файлы от удаления при ошибках чтения или конфликтах имён.',
+  'Linux AppImage & 3-OS polish': 'Автономный Linux AppImage и улучшения 3 ОС',
+  'Self-contained offline Linux AppImage, cleaner proxy and server pagination, and smoother Windows WSL2 SSH sync.':
+    'Самодостаточный офлайн Linux AppImage, удобная пагинация прокси и серверов, а также синхронный SSH-конфиг в Windows WSL2.',
 }

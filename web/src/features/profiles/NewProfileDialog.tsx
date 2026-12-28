@@ -157,6 +157,7 @@ function CoreFieldsZone({
       onChange={onExitChange}
       onProxyAdded={proxy => src.setProxies(prev => prev.some(p => p.id === proxy.id) ? prev : [...prev, proxy])}
       placedOn={form.place === 'server' ? src.server || undefined : undefined}
+      allowLocalDetect={!remoteOnly && !locationDisabled && form.place !== 'server'}
     />
   )
   const locationField = remoteOnly

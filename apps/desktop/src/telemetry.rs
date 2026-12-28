@@ -5,8 +5,8 @@
 //! `ANCLAV_NO_TELEMETRY` is truthy, and never includes PII, IPs, paths,
 //! profile/server names, keys, or prompts.
 
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Condvar, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use anclav_app::{ImageCatalog, ProfileStore, ProxyStore};
@@ -24,17 +24,18 @@ mod collect;
 #[path = "telemetry_model.rs"]
 mod model;
 
-pub(crate) use self::collect::classify_boot_error;
-use self::collect::{detect_install_channel, telemetry_os};
+pub(crate) use self::collect::{classify_boot_error, telemetry_os};
+use self::collect::detect_install_channel;
 #[cfg(test)]
 use self::collect::detect_install_channel_with;
 use self::model::{
-    ErrorReportPayload, PayloadInput, build_payload, env_disabled_with, is_heartbeat_due, new_uuid_v4,
-    now_unix, resolve_endpoint_with, validate_error_report_json,
+    ErrorReportPayload, HEARTBEAT_CHECK_INTERVAL, PayloadInput, build_payload, env_disabled_with,
+    is_heartbeat_due, new_uuid_v4, next_heartbeat_sleep, now_unix, resolve_endpoint_with,
+    should_defer_empty_initial_ping, validate_error_report_json,
 };
 pub use self::model::{ErrorReportPreview, TelemetryView};
 #[cfg(test)]
-use self::model::{PREVIEW_INSTALL_ID_PLACEHOLDER, session_minutes_bucket};
+use self::model::{INITIAL_EMPTY_DEFER, PREVIEW_INSTALL_ID_PLACEHOLDER, session_minutes_bucket};
 use crate::Shared;
 use crate::core::Core;
 use crate::error::{CommandError, CommandResult};
@@ -47,11 +48,65 @@ pub const TELEMETRY_PING_URL: &str = "https://telemetry.anclav.sh/v1/ping";
 pub const ERROR_REPORT_URL: &str = "https://telemetry.anclav.sh/v1/error-report";
 
 const INITIAL_HEARTBEAT_DELAY: Duration = Duration::from_secs(15);
-const HEARTBEAT_CHECK_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
 const HEARTBEAT_TIMEOUT: Duration = Duration::from_secs(10);
 const ERROR_REPORT_TIMEOUT: Duration = Duration::from_secs(8);
 static PROCESS_START: OnceLock<Instant> = OnceLock::new();
 static PING_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
+static OPT_IN_DEFER_START: Mutex<Option<Instant>> = Mutex::new(None);
+static HEARTBEAT_WAKE: OnceLock<(Mutex<u64>, Condvar)> = OnceLock::new();
+
+fn heartbeat_wake() -> &'static (Mutex<u64>, Condvar) {
+    HEARTBEAT_WAKE.get_or_init(|| (Mutex::new(0), Condvar::new()))
+}
+
+fn wake_heartbeat_loop() {
+    let (lock, cvar) = heartbeat_wake();
+    let mut epoch = lock.lock().unwrap_or_else(PoisonError::into_inner);
+    *epoch = epoch.wrapping_add(1);
+    drop(epoch);
+    cvar.notify_all();
+}
+
+fn defer_elapsed() -> Duration {
+    let start = *OPT_IN_DEFER_START
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    start.map_or_else(
+        || PROCESS_START.get_or_init(Instant::now).elapsed(),
+        |t| t.elapsed(),
+    )
+}
+
+fn set_empty_opt_in_defer(start: Option<Instant>) {
+    *OPT_IN_DEFER_START
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner) = start;
+}
+
+fn spawn_ping_thread(app: &AppHandle) {
+    let handle = app.clone();
+    let _ = std::thread::Builder::new()
+        .name("telemetry-ping".into())
+        .spawn(move || send_heartbeat_if_due(&handle));
+}
+
+/// Sends the initial opt-in heartbeat once the user reaches an activation
+/// milestone (e.g. first VM boot) after deferring an empty onboarding ping.
+pub(crate) fn trigger_initial_heartbeat_if_needed(app: &AppHandle, core: &Core) {
+    if env_disabled() {
+        return;
+    }
+    let Ok(settings) = core.settings() else {
+        return;
+    };
+    if !settings.telemetry.enabled
+        || settings.telemetry.install_id.is_none()
+        || settings.telemetry.last_sent_unix.is_some()
+    {
+        return;
+    }
+    spawn_ping_thread(app);
+}
 
 struct PingGuard;
 impl Drop for PingGuard {
@@ -166,14 +221,17 @@ pub async fn set_telemetry(app: AppHandle, enabled: bool, asked: bool) -> Comman
     off_main::run(app, move |app, shared| {
         let env_off = env_disabled();
         let updated = apply_telemetry_choice(&shared.core, enabled, asked, env_off)?;
-        if updated.telemetry.enabled
-            && !env_off
-            && is_heartbeat_due(updated.telemetry.last_sent_unix, now_unix())
-        {
-            let handle = app.clone();
-            let _ = std::thread::Builder::new()
-                .name("telemetry-ping".into())
-                .spawn(move || send_heartbeat_if_due(&handle));
+        if !updated.telemetry.enabled || env_off {
+            set_empty_opt_in_defer(None);
+        } else if is_heartbeat_due(updated.telemetry.last_sent_unix, now_unix()) {
+            let profile_count = shared.core.profiles.list().map_or(0, |v| v.len());
+            if updated.telemetry.last_sent_unix.is_none() && profile_count == 0 {
+                set_empty_opt_in_defer(Some(Instant::now()));
+                wake_heartbeat_loop();
+            } else {
+                set_empty_opt_in_defer(None);
+                spawn_ping_thread(app);
+            }
         }
         build_view(&shared.core)
     })
@@ -230,6 +288,18 @@ pub async fn send_error_report(app: AppHandle, json: String) -> CommandResult<()
     .await
 }
 
+fn next_sleep_for_app(app: &AppHandle) -> Duration {
+    if env_disabled() {
+        return HEARTBEAT_CHECK_INTERVAL;
+    }
+    let shared = app.state::<Shared>();
+    let Ok(settings) = shared.core.settings() else {
+        return HEARTBEAT_CHECK_INTERVAL;
+    };
+    let profile_count = shared.core.profiles.list().map_or(0, |v| v.len());
+    next_heartbeat_sleep(&settings.telemetry, profile_count, defer_elapsed())
+}
+
 /// Starts the non-blocking background thread that sends at most one opt-in heartbeat per 24h.
 pub fn spawn_heartbeat_loop(app: AppHandle) {
     let _ = PROCESS_START.get_or_init(Instant::now);
@@ -238,8 +308,14 @@ pub fn spawn_heartbeat_loop(app: AppHandle) {
         .spawn(move || {
             std::thread::sleep(INITIAL_HEARTBEAT_DELAY);
             loop {
+                let (lock, cvar) = heartbeat_wake();
+                let epoch_before = *lock.lock().unwrap_or_else(PoisonError::into_inner);
                 send_heartbeat_if_due(&app);
-                std::thread::sleep(HEARTBEAT_CHECK_INTERVAL);
+                let sleep_for = next_sleep_for_app(&app);
+                let guard = lock.lock().unwrap_or_else(PoisonError::into_inner);
+                if *guard == epoch_before {
+                    let _ = cvar.wait_timeout(guard, sleep_for);
+                }
             }
         });
 }
@@ -265,6 +341,9 @@ fn send_heartbeat_if_due(app: &AppHandle) {
         return;
     }
     let profiles = shared.core.profiles.list().unwrap_or_default();
+    if should_defer_empty_initial_ping(&settings.telemetry, profiles.len(), defer_elapsed()) {
+        return;
+    }
     let proxies = shared.core.proxies.list().unwrap_or_default();
     let has_image = shared.core.images.current().ok().flatten().is_some();
     let payload = build_payload(PayloadInput {
@@ -288,6 +367,7 @@ fn send_heartbeat_if_due(app: &AppHandle) {
     )
     .is_ok()
     {
+        set_empty_opt_in_defer(None);
         let _ = shared.core.settings.update(|s| {
             if s.telemetry.enabled {
                 s.telemetry.last_sent_unix = Some(now);

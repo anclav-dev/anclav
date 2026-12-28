@@ -121,6 +121,18 @@ pub fn parent(path: &str) -> Option<&str> {
     path.rsplit_once('/').map(|(p, _)| p)
 }
 
+/// Remove the exact path and its descendants without visiting unrelated entries.
+pub(crate) fn remove_under<V>(map: &mut BTreeMap<String, V>, path: &str) {
+    if path.is_empty() {
+        map.clear();
+        return;
+    }
+    map.remove(path);
+    // '0' follows '/' in byte order, so this range covers exactly the "path/" prefix.
+    let descendants = format!("{path}/")..format!("{path}0");
+    map.extract_if(descendants, |_, _| true).for_each(drop);
+}
+
 /// Removes and returns the entries at `top` and under it (all when empty).
 pub(crate) fn take_under(tree: &mut Tree, top: &str) -> Tree {
     if top.is_empty() {

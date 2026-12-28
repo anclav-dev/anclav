@@ -54,4 +54,5 @@ export const koEvents: Record<string, string> = {
     '프라이버시 점검: 이 컴퓨터 정보 {n}개 노출됨',
   '{tool} in {project}: {result}': '{project}에서 {tool} 실행: {result}',
   '{tool}: {result}': '{tool}: {result}',
+  'SSH connection started the machine': 'SSH 연결이 머신을 시작했습니다',
 }

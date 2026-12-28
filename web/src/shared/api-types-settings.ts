@@ -132,6 +132,8 @@ export type AppSettings = {
   ssh: {
     /** A `Host` entry per profile, included from the ssh config. */
     writeConfig: boolean
+    /** Keep stopped local VMs off when an SSH client reconnects. */
+    noAutostart?: boolean
     configPath: string
     /** The line the ssh config includes our file with. */
     includeLine: string
@@ -256,6 +258,7 @@ export type AppSettingsApi = {
   clearLogs(): Promise<AppSettings>
   setStripUploadMetadata(on: boolean): Promise<AppSettings>
   setSshConfig(on: boolean): Promise<AppSettings>
+  setSshNoAutostart(on: boolean): Promise<AppSettings>
   setMcpEnabled(on: boolean): Promise<AppSettings>
   /** Lists allowlisted host MCP clients and whether anclav is installed in each. */
   listMcpClients(): Promise<McpClientView[]>

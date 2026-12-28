@@ -106,36 +106,63 @@ fn remove_stale_socket_removes_unix_socket_only_and_keeps_symlinks() {
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "keep");
 }
 
+fn test_vm_status(pid: u32, phase: Phase) -> VmStatus {
+    VmStatus {
+        version: anclav_vmm_protocol::CONTROL_VERSION,
+        pid,
+        phase,
+        phase_at_ms: 0,
+        applied_revision: None,
+        error: None,
+        fault: None,
+        stopped_idle: false,
+        memory_given_back: 0,
+        network: None,
+        exit_why: None,
+        exit_hop: None,
+        pin_mismatch: None,
+        projects: vec![],
+        browser: None,
+        install: None,
+        ports: vec![],
+        idle: None,
+        browser_tabs: 0,
+        browser_unused_ms: None,
+        tool_asks_seq: 0,
+        tool_runs_seq: 0,
+    }
+}
+
+fn mock_vmm_status(run_dir: &Path, phase: Phase) -> std::thread::JoinHandle<()> {
+    use std::io::{BufRead, BufReader, Write};
+    use std::os::unix::net::UnixListener;
+    use anclav_vmm_protocol::{CONTROL_SOCKET, ControlRequest, ControlResponse};
+
+    std::fs::create_dir_all(run_dir).unwrap();
+    let listener = UnixListener::bind(run_dir.join(CONTROL_SOCKET)).unwrap();
+    let status = test_vm_status(std::process::id(), phase);
+    std::thread::spawn(move || {
+        if let Some(Ok(mut conn)) = listener.incoming().next() {
+            let mut line = String::new();
+            let mut reader = BufReader::new(conn.try_clone().unwrap());
+            let _ = reader.read_line(&mut line);
+            if matches!(serde_json::from_str::<ControlRequest>(&line), Ok(ControlRequest::Status)) {
+                let mut payload = serde_json::to_vec(&ControlResponse::Status { status }).unwrap();
+                payload.push(b'\n');
+                let _ = conn.write_all(&payload);
+                let _ = conn.flush();
+            }
+        }
+    })
+}
+
 #[test]
 fn local_dir_is_ready_rejects_booting_applied_and_unlocked_states() {
     let dir = tempfile::tempdir().unwrap();
     let pid = std::process::id();
     std::fs::write(dir.path().join(PID_FILE), pid.to_string()).unwrap();
     let write_phase = |phase: Phase| {
-        let status = VmStatus {
-            version: anclav_vmm_protocol::CONTROL_VERSION,
-            pid,
-            phase,
-            phase_at_ms: 0,
-            applied_revision: None,
-            error: None,
-            fault: None,
-            stopped_idle: false,
-            memory_given_back: 0,
-            network: None,
-            exit_why: None,
-            exit_hop: None,
-            pin_mismatch: None,
-            projects: vec![],
-            browser: None,
-            install: None,
-            ports: vec![],
-            idle: None,
-            browser_tabs: 0,
-            browser_unused_ms: None,
-            tool_asks_seq: 0,
-            tool_runs_seq: 0,
-        };
+        let status = test_vm_status(pid, phase);
         anclav_vmm_protocol::write_json_atomic(&dir.path().join(STATUS_FILE), &status).unwrap();
     };
 
@@ -259,6 +286,10 @@ fn wake_local_profile_skips_secrets_for_offline_unencrypted_profile_when_store_u
         "offline unencrypted local wake must not fail on locked/unavailable external secret store: {err}"
     );
     assert!(!ctx.secrets_prepared());
+    assert!(
+        !ctx.layout.start_source(&offline.id).exists(),
+        "failed wake must clear start-source marker"
+    );
 
     // A local profile requiring vault secrets still checks the secret store via `start_noninteractive`.
     let authed_sock = ctx.runtime.ssh_socket_for(&authed_prof);
@@ -291,4 +322,63 @@ fn resolve_profile_socket_returns_local_and_server_canonical_sockets() {
     assert_ne!(server_sock, ctx.layout.run(&server.id).join("ssh.sock"));
     assert!(server_sock.ends_with("ssh.sock"));
     assert!(resolve_profile_socket(&ctx, "missing-profile").is_err());
+}
+
+#[test]
+fn ssh_no_autostart_blocks_stopped_and_stopping_and_allows_ready() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::Builder::new().tempdir_in("/tmp").unwrap();
+    let ctx = test_ctx(dir.path());
+    let mut rng = StdRng::seed_from_u64(35);
+    let prof = ctx.profile_service().create("no-wake", &mut rng).unwrap();
+    let sock = ctx.runtime.ssh_socket_for(&prof);
+
+    // Put a sentinel executable at `anclav-vmm` so any attempted VMM launch is caught.
+    let sentinel = dir.path().join("vmm-launched");
+    let vmm = dir.path().join("anclav-vmm");
+    std::fs::write(&vmm, format!("#!/bin/sh\ntouch '{}'\n", sentinel.display())).unwrap();
+    std::fs::set_permissions(&vmm, std::fs::Permissions::from_mode(0o700)).unwrap();
+
+    // Default (switch OFF): wake still attempts boot (reaches image check).
+    assert!(!ctx.settings.load().unwrap().ssh_no_autostart);
+    let default_err = recover_proxy(&ctx, &sock, prof.id.as_str(), io::ErrorKind::NotFound)
+        .unwrap_err()
+        .to_string();
+    assert!(default_err.contains("no guest image imported"), "{default_err}");
+
+    // Switch ON + Stopped: fails fast with "is off", never launches VMM or writes start-source.
+    ctx.settings.update(|s| s.ssh_no_autostart = true).unwrap();
+    let stopped_err = recover_proxy(&ctx, &sock, prof.id.as_str(), io::ErrorKind::NotFound)
+        .unwrap_err()
+        .to_string();
+    assert!(stopped_err.contains("is off"), "{stopped_err}");
+    assert!(
+        stopped_err.contains(&format!("anclav start {}", prof.id)),
+        "{stopped_err}"
+    );
+    assert!(!sentinel.exists(), "VMM must never launch when ssh_no_autostart is on");
+    assert!(!ctx.layout.start_source(&prof.id).exists());
+    assert!(matches!(
+        ctx.runtime.status_for(&prof).unwrap(),
+        RuntimeStatus::Stopped { .. }
+    ));
+
+    // Switch ON + Stopping: fails fast without waiting to restart, never launches VMM.
+    let run_dir = ctx.layout.run(&prof.id);
+    let stopping_vmm = mock_vmm_status(&run_dir, Phase::Stopping);
+    let stopping_err = recover_proxy(&ctx, &sock, prof.id.as_str(), io::ErrorKind::ConnectionRefused)
+        .unwrap_err()
+        .to_string();
+    stopping_vmm.join().unwrap();
+    let _ = std::fs::remove_file(run_dir.join(anclav_vmm_protocol::CONTROL_SOCKET));
+    assert!(stopping_err.contains("is off"), "{stopping_err}");
+    assert!(!sentinel.exists(), "retry during shutdown must never launch VMM");
+    assert!(!ctx.layout.start_source(&prof.id).exists());
+
+    // Switch ON + Ready: succeeds normally.
+    let ready_vmm = mock_vmm_status(&run_dir, Phase::Ready);
+    recover_proxy(&ctx, &sock, prof.id.as_str(), io::ErrorKind::ConnectionRefused).unwrap();
+    ready_vmm.join().unwrap();
+    assert!(!sentinel.exists());
 }

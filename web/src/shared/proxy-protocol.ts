@@ -11,12 +11,19 @@ import { t } from './i18n'
 import { whyWords } from './network-words'
 
 const EXPLICIT_SCHEME_RE = /^(socks5h?|socks|http):\/\//i
+const VPN_CLIENT_URI_RE = /^(vless|vmess|trojan|hysteria2|hy2|ss|tuic|vpn):\/\//i
 
 /** Returns the explicit scheme in `text`, if any (`socks5`, `socks5h`, `socks`, or `http`). */
 export function explicitProxyScheme(text: string): ProxyKind | null {
   const m = EXPLICIT_SCHEME_RE.exec(text.trim())
   if (!m) return null
   return m[1].toLowerCase() === 'http' ? 'http' : 'socks5'
+}
+
+/** Returns the VPN client URI scheme if `text` is a VPN share link rather than an HTTP/SOCKS5 proxy. */
+export function vpnClientUriScheme(text: string): string | null {
+  const m = VPN_CLIENT_URI_RE.exec(text.trim())
+  return m ? m[1].toLowerCase() : null
 }
 
 /** True when `endpoint` (`host:port` or `[ipv6]:port`) points at loopback on this computer. */
@@ -49,6 +56,10 @@ export async function resolveProxyLine(
   opts: ResolveProxyOptions = {},
 ): Promise<ResolvedProxyLine> {
   const trimmed = line.trim()
+  const vpnScheme = vpnClientUriScheme(trimmed)
+  if (vpnScheme) {
+    throw new Error(t('This looks like a {scheme}:// VPN link. Run your VPN app locally and click "Detect local VPN" to connect through its local port.', { scheme: vpnScheme }))
+  }
   const parts = await api.parseProxyLine(trimmed)
   const creds = { user: parts.user ?? undefined, password: parts.password ?? undefined }
   if (parts.kind) {

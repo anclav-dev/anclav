@@ -133,7 +133,7 @@ const settings: AppSettings = {
     batteryStopMinutes: 10,
     lowBatteryStopPercent: 0,
   },
-  ssh: { writeConfig: false, configPath: '~/.ssh/config', includeLine: 'Include "~/Library/Application Support/Anclav/ssh_config"' },
+  ssh: { writeConfig: false, noAutostart: false, configPath: '~/.ssh/config', includeLine: 'Include "~/Library/Application Support/Anclav/ssh_config"' },
   launchAtLogin: false,
   autoUpdateImages: false,
   autoUpdateServerParts: false,
@@ -182,6 +182,10 @@ function previewNewSettingsApi(later: <T>(value: T) => Promise<T>) {
       settings.privacy.fileMib = Math.max(1, Math.min(250, Math.round(fileMib)))
       return later({ ...settings, privacy: { ...settings.privacy } })
     },
+    setSshNoAutostart: (on: boolean) => {
+      settings.ssh.noAutostart = on
+      return later({ ...settings, ssh: { ...settings.ssh, noAutostart: on } })
+    },
     setLaunchAtLogin: (on: boolean) => { settings.launchAtLogin = on; return later({ ...settings }) },
     setToolAskAlert: (alert: ToolAskAlert) => { settings.toolAskAlert = alert; return later({ ...settings }) },
     setAutoUpdateComponents: (opts: { images?: boolean; serverParts?: boolean }) => {
@@ -203,7 +207,7 @@ type SettingsPreviewKeys =
   | 'onTerminalEnded' | 'onClosePane' | 'onMenuAction' | 'onSwipePhase'
   | 'appSettings' | 'usage' | 'usageHistory' | 'setShownProfile' | 'diskUse' | 'overview' | 'uiSettings' | 'setLanguage' | 'setKeybindings'
   | 'setUiSize' | 'onUiSize' | 'onLanguage'
-  | 'setLogDays' | 'setLogFileMib' | 'clearLogs' | 'setStripUploadMetadata' | 'setSshConfig' | 'setMcpEnabled'
+  | 'setLogDays' | 'setLogFileMib' | 'clearLogs' | 'setStripUploadMetadata' | 'setSshConfig' | 'setSshNoAutostart' | 'setMcpEnabled'
   | 'setLaunchAtLogin' | 'setToolAskAlert' | 'setAutoUpdateComponents' | 'confirmAppQuit' | 'cancelAppQuit' | 'onQuitRequested'
   | 'listMcpClients' | 'installMcpClient' | 'uninstallMcpClient' | 'runDoctor'
   | 'importImage'

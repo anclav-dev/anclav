@@ -54,4 +54,5 @@ export const ruEvents: Record<string, string> = {
     'Проверка приватности: видна {n} деталь этого компьютера|Проверка приватности: видны {n} детали этого компьютера|Проверка приватности: видно {n} деталей этого компьютера',
   '{tool} in {project}: {result}': '{tool} в {project}: {result}',
   '{tool}: {result}': '{tool}: {result}',
+  'SSH connection started the machine': 'SSH-подключение запустило машину',
 }

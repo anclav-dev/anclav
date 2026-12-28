@@ -13,7 +13,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use anclav_domain::{EventKind, MachineEvent, ProfileId, keep_event};
 
 use crate::error::{AppError, StepExt};
-use crate::events_watch::{Glance, Seen};
+use crate::events_watch::{Glance, Seen, latest_life, normalize_outside_source};
 use crate::ports::RuntimeStatus;
 use crate::ports_events::EventLog;
 
@@ -39,6 +39,16 @@ pub enum ReachResult {
         blocked: usize,
     },
     None,
+}
+
+/// Result of inspecting a machine's status against the journal.
+#[derive(Debug, Clone, Default)]
+pub struct LookOutcome {
+    /// Newly recorded events written by this look.
+    pub events: Vec<MachineEvent>,
+    /// Whether the on-disk event list changed (either written by this look or
+    /// already written by another process such as `anclav proxy` or `anclav start`).
+    pub changed: bool,
 }
 
 #[derive(Debug, Default)]
@@ -108,9 +118,32 @@ impl<L: EventLog> EventJournal<L> {
         self.keep(id, vec![event])
     }
 
+    /// Records an external start (`ssh` or `cli`) unless the latest lifecycle
+    /// event on disk is already `Started` or `Restarted`. Returns `true` when
+    /// a new event was appended.
+    pub fn record_outside_start(&self, id: &ProfileId, by: &str) -> Result<bool, AppError> {
+        let mut known = self.lock();
+        let source = normalize_outside_source(Some(by));
+        let now = self.log.now();
+        let mut recorded = false;
+        self.log
+            .update(id, &mut |all| {
+                if latest_life(all) == Some(true) {
+                    return;
+                }
+                keep_event(all, MachineEvent::new(EventKind::Started).fact("by", source), now);
+                recorded = true;
+            })
+            .step("keep the machine's events")?;
+        if let Some(entry) = known.get_mut(id) {
+            entry.seen.up = Some(true);
+        }
+        Ok(recorded)
+    }
+
     /// Records what the machine's status shows happened since the last look.
     /// `doing`: the app is starting or stopping it now. Returns whether
-    /// anything was recorded.
+    /// anything was recorded or observed from disk.
     pub fn look(
         &self,
         id: &ProfileId,
@@ -118,8 +151,8 @@ impl<L: EventLog> EventJournal<L> {
         image_older: bool,
         doing: bool,
     ) -> Result<bool, AppError> {
-        self.look_events(id, status, image_older, doing)
-            .map(|events| !events.is_empty())
+        self.look_events_with_source(id, status, image_older, doing, || None)
+            .map(|outcome| outcome.changed)
     }
 
     /// Records what the machine's status shows happened since the last look
@@ -131,13 +164,50 @@ impl<L: EventLog> EventJournal<L> {
         image_older: bool,
         doing: bool,
     ) -> Result<Vec<MachineEvent>, AppError> {
+        self.look_events_with_source(id, status, image_older, doing, || None)
+            .map(|outcome| outcome.events)
+    }
+
+    /// Like [`Self::look_events`], resolving an outside start's origin (`ssh`,
+    /// `cli`, or `None` -> `outside`) via `outside_by` only when an outside
+    /// transition to `Ready` is observed, and deduplicating against any
+    /// `Started` event already written on disk by the CLI.
+    pub fn look_events_with_source(
+        &self,
+        id: &ProfileId,
+        status: &RuntimeStatus,
+        image_older: bool,
+        doing: bool,
+        mut outside_by: impl FnMut() -> Option<&'static str>,
+    ) -> Result<LookOutcome, AppError> {
         let mut known = self.lock();
-        let events = self
-            .known(&mut known, id)?
-            .seen
-            .look(Glance::of(status, image_older), doing);
-        self.keep(id, events.clone())?;
-        Ok(events)
+        let glance = Glance::of(status, image_older);
+        let entry = self.known(&mut known, id)?;
+        let outside_start = entry.seen.is_outside_start(&glance, doing);
+        let mut synced_outside_start = false;
+        let mut chosen_by = None;
+
+        if outside_start {
+            let on_disk = self.log.read(id).step("read the machine's events")?;
+            if latest_life(&on_disk) == Some(true) {
+                entry.seen.up = Some(true);
+                synced_outside_start = true;
+                // Consume any stale marker so it cannot leak to a later boot.
+                let _ = outside_by();
+            } else {
+                chosen_by = outside_by();
+            }
+        }
+
+        let mut events = entry.seen.look_with_source(glance, doing, chosen_by);
+        if !events.is_empty() {
+            let dedup_started = outside_start && !synced_outside_start;
+            let (written, skipped_started) = self.keep_checked(id, events, dedup_started)?;
+            events = written;
+            synced_outside_start |= skipped_started;
+        }
+        let changed = synced_outside_start || !events.is_empty();
+        Ok(LookOutcome { events, changed })
     }
 
     /// Who is signed in now, by harness: records the sign-ins and sign-outs
@@ -211,24 +281,47 @@ impl<L: EventLog> EventJournal<L> {
     /// Adds `events` to the profile's file, as it is kept now (see
     /// [`EventLog::update`]).
     fn keep(&self, id: &ProfileId, events: Vec<MachineEvent>) -> Result<(), AppError> {
+        let _ = self.keep_checked(id, events, false)?;
+        Ok(())
+    }
+
+    fn keep_checked(
+        &self,
+        id: &ProfileId,
+        events: Vec<MachineEvent>,
+        dedup_started: bool,
+    ) -> Result<(Vec<MachineEvent>, bool), AppError> {
         if events.is_empty() {
-            return Ok(());
+            return Ok((events, false));
         }
         let now = self.log.now();
-        let mut events = Some(events);
+        let mut pending = Some(events);
+        let mut kept = Vec::new();
+        let mut skipped_started = false;
         self.log
             .update(id, &mut |all| {
-                for event in events.take().into_iter().flatten() {
+                let already_up = dedup_started && latest_life(all) == Some(true);
+                for event in pending.take().into_iter().flatten() {
+                    if already_up && event.kind == EventKind::Started {
+                        skipped_started = true;
+                        continue;
+                    }
+                    kept.push(event.clone());
                     keep_event(all, event, now);
                 }
             })
-            .step("keep the machine's events")
+            .step("keep the machine's events")?;
+        Ok((kept, skipped_started))
     }
 }
 
 #[cfg(test)]
 #[path = "events_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "events_start_source_tests.rs"]
+mod start_source_tests;
 
 #[cfg(test)]
 mod auto_stop_tests {

@@ -2,8 +2,9 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use anclav_domain::{
-    Component, EntryOverride, EntryRoute, Exit, HostBuildMode, Project, ProjectName, ProxyId, ProxyKind,
-    ProxyNames, PublicExit, PublicProxy, PublicSshExit, SavedProxy, TorConfig, WireGuard,
+    Component, EntryOverride, EntryRoute, Exit, Harness, HostBuildMode, Profile, Project, ProjectName,
+    ProxyId, ProxyKind, ProxyNames, PublicExit, PublicProxy, PublicSshExit, SavedProxy, TorConfig,
+    WireGuard,
 };
 use rand::SeedableRng;
 
@@ -82,27 +83,9 @@ fn exit_modes_cover_all_protocols_saved_proxies_and_chain_without_leaks() {
         env_off: false,
         uptime: Duration::from_secs(10),
     });
-    assert_eq!(
-        payload.exit_modes,
-        vec![
-            "chain",
-            "http",
-            "none",
-            "socks5",
-            "ssh",
-            "system",
-            "tor",
-            "wireguard"
-        ]
-    );
+    assert_eq!(payload.exit_modes, vec!["chain", "http", "none", "socks5", "ssh", "system", "tor", "wireguard"]);
     let json = serde_json::to_string(&payload).unwrap();
-    for secret in [
-        "203.0.113.55",
-        "8080",
-        "Berlin",
-        "bastion.secret.internal",
-        "secret-wg",
-    ] {
+    for secret in ["203.0.113.55", "8080", "Berlin", "bastion.secret.internal", "secret-wg"] {
         assert!(!json.contains(secret), "leaked {secret} in {json}");
     }
 
@@ -264,29 +247,33 @@ fn feature_flags_editors_milestones_and_first_run_error() {
         env_off: false,
         uptime: Duration::from_secs(60),
     });
-    assert_eq!(
-        before_boot.feature_flags,
-        vec![
-            "anclav_mcp",
-            "encrypted_profile",
-            "has_synced_project",
-            "host_tools_mcp"
-        ]
-    );
+    assert_eq!(before_boot.feature_flags, vec!["anclav_mcp", "encrypted_profile", "has_synced_project", "host_tools_mcp"]);
     assert!(!before_boot.feature_flags.contains(&"blake3_sync"));
     assert!(!before_boot.feature_flags.contains(&"thin_client"));
+    assert!(!before_boot.feature_flags.contains(&"local_vpn_bridge"));
+    let loopback_proxy = SavedProxy {
+        id: ProxyId::try_from("111122223333").unwrap(),
+        name: Some("sing-box local".into()),
+        kind: ProxyKind::Socks5,
+        proxy: PublicProxy { host: "127.0.0.1".into(), port: 10808, user: None, names: ProxyNames::Host },
+        last_check: None,
+    };
+    let with_bridge = build_payload(PayloadInput {
+        settings: &settings, profiles: std::slice::from_ref(&p), proxies: &[loopback_proxy],
+        has_image: true, install_channel: "dmg", env_off: false, uptime: Duration::from_secs(60),
+    });
+    assert!(with_bridge.feature_flags.contains(&"local_vpn_bridge"));
+    let bridge_json = serde_json::to_string(&with_bridge).unwrap();
+    for secret in ["127.0.0.1", "10808", "sing-box"] {
+        assert!(!bridge_json.contains(secret), "leaked {secret} in {bridge_json}");
+    }
     assert_eq!(
         before_boot.connected_editors,
         vec!["claude_desktop", "cursor", "other", "vscode"]
     );
     assert_eq!(
         before_boot.onboarding_milestones,
-        vec![
-            "exit_connected",
-            "first_browser_or_agent",
-            "image_ready",
-            "profile_created"
-        ]
+        vec!["exit_connected", "image_ready", "profile_created"]
     );
     assert_eq!(before_boot.first_run_error, Some("kvm_unavailable"));
 
@@ -358,4 +345,47 @@ fn note_helpers_boot_error_classifier_and_preview_json_match() {
     assert!(parsed.get("exit_modes").is_some());
     assert!(parsed.get("install_channel").is_some());
     assert!(parsed.get("first_run_error").is_none());
+}
+
+#[test]
+fn first_browser_or_agent_requires_harness_or_recorded_milestone_not_default_browser_component() {
+    fn input<'a>(settings: &'a Settings, profiles: &'a [Profile]) -> PayloadInput<'a> {
+        PayloadInput {
+            settings,
+            profiles,
+            proxies: &[],
+            has_image: false,
+            install_channel: "dmg",
+            env_off: false,
+            uptime: Duration::from_secs(30),
+        }
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let core = test_core(dir.path());
+    let mut rng = rand::rngs::StdRng::seed_from_u64(11);
+    let mut fresh = core.profile_service().create("fresh", &mut rng).unwrap();
+    fresh.components.set(Component::Browser, true);
+    assert!(fresh.has_browser());
+    assert!(fresh.harnesses.is_empty());
+
+    let settings = core.settings().unwrap();
+    let fresh_payload = build_payload(input(&settings, std::slice::from_ref(&fresh)));
+    assert_eq!(fresh_payload.onboarding_milestones, vec!["profile_created"]);
+
+    let mut with_harness = fresh.clone();
+    with_harness.harnesses.insert(Harness::ClaudeCode, "1.0.0".into());
+    let harness_payload = build_payload(input(&settings, &[with_harness]));
+    assert_eq!(
+        harness_payload.onboarding_milestones,
+        vec!["first_browser_or_agent", "profile_created"]
+    );
+
+    note_milestone(&core, "first_browser_or_agent");
+    let after_open = core.settings().unwrap();
+    let opened_payload = build_payload(input(&after_open, &[fresh]));
+    assert_eq!(
+        opened_payload.onboarding_milestones,
+        vec!["first_browser_or_agent", "profile_created"]
+    );
 }

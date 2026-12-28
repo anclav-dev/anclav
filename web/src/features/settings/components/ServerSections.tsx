@@ -11,7 +11,9 @@ import {
 
 import { api, type DiscoveredSshHostView, type ServerView } from '~/shared/api'
 import { t, tn } from '~/shared/i18n'
-import { INLINE_PAGE_SIZE, clampPage, pageCount, slicePage } from '~/shared/lib/pagination'
+import { clampPage, pageCount, slicePage } from '~/shared/lib/pagination'
+
+const SERVER_PAGE_SIZE = 5
 import { useLoad } from '~/shared/lib/use-load'
 import { ServerRestartBanner } from '~/shared/server-restart-banner'
 import { useServerRestartForServer } from '~/shared/server-restarts-store'
@@ -103,8 +105,8 @@ export function ServerSettings({ layoutReady = true }: { layoutReady?: boolean }
     : -1
   const autoOpenId = openId === undefined && focusIdx >= 0 && list ? (list[focusIdx]?.id ?? null) : null
   const activeOpenId = openId === undefined ? autoOpenId : openId
-  const autoPage = page === null && focusIdx >= 0 ? Math.floor(focusIdx / INLINE_PAGE_SIZE) + 1 : 1
-  const sliced = list ? slicePage(list, page ?? autoPage, INLINE_PAGE_SIZE) : null
+  const autoPage = page === null && focusIdx >= 0 ? Math.floor(focusIdx / SERVER_PAGE_SIZE) + 1 : 1
+  const sliced = list ? slicePage(list, page ?? autoPage, SERVER_PAGE_SIZE) : null
   if (list && sliced && page !== null && page !== sliced.page) {
     setPage(sliced.page)
   }
@@ -123,7 +125,7 @@ export function ServerSettings({ layoutReady = true }: { layoutReady?: boolean }
     const targetIdx = existingIdx >= 0 ? existingIdx : base.length
     put(s)
     setOpenId(s.id)
-    setPage(Math.floor(targetIdx / INLINE_PAGE_SIZE) + 1)
+    setPage(Math.floor(targetIdx / SERVER_PAGE_SIZE) + 1)
     refreshDiscovered(false)
   }
   const openAdd = (host: DiscoveredSshHostView | null) => { setPrefill(host); setAdding(true) }
@@ -176,7 +178,7 @@ export function ServerSettings({ layoutReady = true }: { layoutReady?: boolean }
                 setChanged(prev => (prev ?? list).filter(x => x.id !== id))
                 if (activeOpenId === id) setOpenId(null)
                 if (page === null && sliced.page > 1) {
-                  setPage(clampPage(sliced.page, pageCount(Math.max(0, list.length - 1), INLINE_PAGE_SIZE)))
+                  setPage(clampPage(sliced.page, pageCount(Math.max(0, list.length - 1), SERVER_PAGE_SIZE)))
                 }
                 refreshDiscovered(false)
               }} />
@@ -204,7 +206,7 @@ function ServerListBody({ list, sliced, activeOpenId, onOpenId, onPage, onChange
   const hasFooter = sliced.totalPages > 1
   return (
     <>
-      <PaginatedBody divided active={hasFooter} isFullPage={sliced.items.length === INLINE_PAGE_SIZE}
+      <PaginatedBody divided active={hasFooter} isFullPage={sliced.items.length === SERVER_PAGE_SIZE}
         suspendLock={activeOpenId !== null} page={sliced.page} resetKey="servers">
         {sliced.items.map(s => (
           <ServerFoldRow key={s.id} server={s} open={activeOpenId === s.id} flushTop flushBottom={hasFooter}

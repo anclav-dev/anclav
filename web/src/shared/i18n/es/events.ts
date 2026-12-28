@@ -54,4 +54,5 @@ export const esEvents: Record<string, string> = {
     'Comprobación de privacidad: se expone {n} dato de este equipo|Comprobación de privacidad: se exponen {n} datos de este equipo',
   '{tool} in {project}: {result}': '{tool} en {project}: {result}',
   '{tool}: {result}': '{tool}: {result}',
+  'SSH connection started the machine': 'Una conexión SSH inició la máquina',
 }

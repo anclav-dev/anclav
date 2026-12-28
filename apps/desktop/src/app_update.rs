@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use anclav_release::{
     APP_UPDATE_LATEST_BASE, AppUpdateError, AppUpdateInfo, AppUpdateManifest, BuiltIn, ReleaseError,
-    app_update_proxy_base, check_app_update as fetch_app_update, download_verified_app_archive,
+    app_update_proxy_base_for, check_app_update_for_os, download_verified_app_archive,
     fetch_signed_app_manifest_with_fallback, is_newer_version, validate_release_url,
 };
 use serde::Serialize;
@@ -97,13 +97,17 @@ fn map_release_error(err: &ReleaseError) -> CommandError {
     CommandError::new(Code::AppUpdate).with("why", why).detail(err)
 }
 
+fn update_proxy_base() -> String {
+    app_update_proxy_base_for(crate::telemetry::telemetry_os(), std::env::consts::ARCH)
+}
+
 fn fetch_manifest_with_builtin_key() -> Result<Option<AppUpdateManifest>, ReleaseError> {
     let built_in = BuiltIn::this_build();
     let Some(trust) = built_in.trust()? else {
         return Ok(None);
     };
     match fetch_signed_app_manifest_with_fallback(
-        &app_update_proxy_base(),
+        &update_proxy_base(),
         APP_UPDATE_LATEST_BASE,
         &trust.key,
     ) {
@@ -147,7 +151,9 @@ fn resolve_update_check(
 }
 
 fn check_for_current(current: &str) -> CommandResult<AppUpdateView> {
-    resolve_update_check(current, fetch_manifest_with_builtin_key(), fetch_app_update)
+    resolve_update_check(current, fetch_manifest_with_builtin_key(), |cur| {
+        check_app_update_for_os(cur, crate::telemetry::telemetry_os())
+    })
 }
 
 fn open_system_url(url: &str) -> CommandResult<()> {

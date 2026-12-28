@@ -48,9 +48,9 @@ impl WinSshPaths {
 struct ProfileSshMeta { id: String, user: String, hostname: String, machine_id: Option<String>, private_key_pem: Option<Zeroizing<String>> }
 
 /// Builds the Windows `AppSettingsView::ssh` JSON object matching the UI schema.
-pub fn ssh_settings_patch(enabled: bool) -> Value {
+pub fn ssh_settings_patch(enabled: bool, no_autostart: bool) -> Value {
     let include_line = WinSshPaths::host().ok().and_then(|p| include_line_for(&p.entries_file).ok()).unwrap_or_else(|| FALLBACK_INCLUDE_LINE.to_owned());
-    json!({ "writeConfig": enabled, "configPath": CONFIG_DISPLAY_PATH, "includeLine": include_line, "temporaryPlace": Value::Null, "integrationsOff": false, "integrationsByHand": [] })
+    json!({ "writeConfig": enabled, "noAutostart": no_autostart, "configPath": CONFIG_DISPLAY_PATH, "includeLine": include_line, "temporaryPlace": Value::Null, "integrationsOff": false, "integrationsByHand": [] })
 }
 
 /// Returns `true` when `%USERPROFILE%\.ssh\config` contains our managed `Include` line.
@@ -109,7 +109,8 @@ pub async fn set_ssh_config(state: &WinAppState, enabled: bool) -> Result<Value,
     if !enabled { state.bump_ssh_sync_epoch(); }
     let mut settings = state.shell.daemon_call("set_ssh_config".into(), json!({ "on": enabled }), vec![]).await?;
     sync_windows_ssh_config(state, enabled).await?;
-    if let Some(obj) = settings.as_object_mut() { obj.insert("ssh".into(), ssh_settings_patch(enabled)); }
+    let no_autostart = settings.get("ssh").and_then(|s| s.get("noAutostart")).and_then(Value::as_bool).unwrap_or(false);
+    if let Some(obj) = settings.as_object_mut() { obj.insert("ssh".into(), ssh_settings_patch(enabled, no_autostart)); }
     Ok(settings)
 }
 

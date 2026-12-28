@@ -166,6 +166,7 @@ function useOnboardingTelemetry() {
   const [optIn, setOptIn] = useState(false)
   const [previewOpen, setPreviewOpen] = useState(false)
   const mountedRef = useRef(true)
+  const submittedRef = useRef(false)
 
   useEffect(() => {
     mountedRef.current = true
@@ -202,16 +203,17 @@ function useOnboardingTelemetry() {
   }
 
   const enableIfOptedIn = () => {
-    if (!optIn) return
+    if (!optIn || submittedRef.current) return
+    submittedRef.current = true
     if (view) {
       if (view.envDisabled) return
-      api.setTelemetry(true, true).then(publishTelemetryState, () => {})
+      api.setTelemetry(true, true).then(publishTelemetryState, () => { submittedRef.current = false })
       return
     }
     api.telemetryState().then(fresh => {
       if (fresh.envDisabled) return
       return api.setTelemetry(true, true).then(publishTelemetryState)
-    }).catch(() => {})
+    }).catch(() => { submittedRef.current = false })
   }
 
   return { view, optIn, setOptIn, previewOpen, setPreviewOpen, openPreview, enableIfOptedIn }

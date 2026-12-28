@@ -40,6 +40,7 @@ pub struct ImageView {
 #[serde(rename_all = "camelCase")]
 pub struct SshView {
     pub write_config: bool,
+    pub no_autostart: bool,
     pub config_path: String,
     pub include_line: String,
     /// Why the app's path is gone when it quits (`TemporaryPlace::why`), if it is.
@@ -146,6 +147,7 @@ pub fn view(core: &Core) -> CommandResult<AppSettingsView> {
         tool_ask_alert: s.tool_ask_alert,
         ssh: SshView {
             write_config: s.ssh_config && ssh_include.installed().unwrap_or(false),
+            no_autostart: s.ssh_no_autostart,
             config_path: shown,
             include_line: ssh_include.line().to_owned(),
             temporary_place: core.temporary.map(crate::core::TemporaryPlace::why),
@@ -268,6 +270,16 @@ pub async fn set_ssh_config(app: AppHandle, on: bool) -> CommandResult<AppSettin
     off_main::run(app, move |_, shared| {
         agent_ssh::set(&shared.core, on)?;
         view(&shared.core)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn set_ssh_no_autostart(app: AppHandle, on: bool) -> CommandResult<AppSettingsView> {
+    off_main::run(app, move |_, shared| {
+        let core = &shared.core;
+        core.settings.update(|s| s.ssh_no_autostart = on)?;
+        view(core)
     })
     .await
 }

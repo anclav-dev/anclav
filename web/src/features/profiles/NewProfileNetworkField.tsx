@@ -29,6 +29,7 @@ function ProxyInlineBox({
   proxies,
   selectedId,
   disabled,
+  allowLocalDetect,
   line,
   onLine,
   protocol,
@@ -41,6 +42,7 @@ function ProxyInlineBox({
   proxies: readonly SavedProxyView[]
   selectedId: string | null
   disabled?: boolean
+  allowLocalDetect?: boolean
   line: string
   onLine: (next: string) => void
   protocol: ProxyProtocolChoice
@@ -51,7 +53,7 @@ function ProxyInlineBox({
   onAdded: (proxy: SavedProxyView) => void
 }) {
   return (
-    <ProxyPicker proxies={proxies} value={selectedId} disabled={disabled} error={error}
+    <ProxyPicker proxies={proxies} value={selectedId} disabled={disabled} allowLocalDetect={allowLocalDetect} error={error}
       line={line} onLine={next => { onLine(next); if (error) onError('') }}
       protocol={protocol} onProtocol={onProtocol ? next => { onProtocol(next); if (error) onError('') } : undefined}
       onStartAdd={() => { onSelect('new-proxy'); if (error) onError('') }}
@@ -196,6 +198,7 @@ export function ExitInlineDetails({
   onChange,
   onProxyAdded,
   placedOn,
+  allowLocalDetect,
 }: {
   value: ExitChoice
   disabled?: boolean
@@ -215,6 +218,8 @@ export function ExitInlineDetails({
   onProxyAdded: (proxy: SavedProxyView) => void
   /** The server the new profile goes on, if any. */
   placedOn?: string
+  /** Explicit local-profile flag (preferred over `placedOn` when servers are loading/empty). */
+  allowLocalDetect?: boolean
 }) {
   if (value === 'new-proxy' || value.startsWith('proxy:')) {
     return (
@@ -222,6 +227,7 @@ export function ExitInlineDetails({
         proxies={proxies}
         selectedId={value.startsWith('proxy:') ? value.slice(6) : null}
         disabled={disabled}
+        allowLocalDetect={allowLocalDetect ?? !placedOn}
         line={proxyLine}
         onLine={onProxyLine}
         protocol={proxyProtocol}

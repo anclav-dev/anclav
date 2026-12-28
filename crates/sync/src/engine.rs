@@ -2,23 +2,23 @@
 //! the watchers named, or everything at the start), merges those against the base
 //! and carries the plan out ([`crate::exec`]).
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use crate::classify::{Folds, Limits, Marks, Sides, classify, total};
 use crate::client::Conn;
-use crate::exec::{CycleTrack, by_hash, remove_under};
+use crate::exec::{CycleTrack, by_hash};
 use crate::fsops::Root;
 use crate::gitpolicy::{EntryKind, GitKind};
 use crate::ignore::Ignore;
-use crate::merge::{self, Action};
+use crate::merge::{self, Action, Side};
 use crate::recovery::Recovery;
 use crate::retry::Retries;
 use crate::scan::{Rules, Scanner};
 use crate::state::State;
 pub use crate::status::{Changes, Status, Stop, ToReview};
-use crate::tree::{Entry, Hash, Tree};
+use crate::tree::{Entry, Hash, Tree, remove_under};
 use crate::wire::WireError;
 
 /// How often a cycle looks for a project folder that went.
@@ -84,6 +84,7 @@ pub struct Engine {
     /// The guest's tree as its scans and our changes left it.
     pub(crate) guest: Tree,
     pub(crate) guest_errors: BTreeSet<String>,
+    pub(crate) guest_unreadable: Option<bool>,
     pub(crate) host_folds: Folds,
     pub(crate) guest_folds: Folds,
     pub(crate) marks: Marks,
@@ -142,6 +143,7 @@ impl Engine {
             scanner,
             guest: Tree::new(),
             guest_errors: BTreeSet::new(),
+            guest_unreadable: None,
             host_folds: Folds::default(),
             guest_folds: Folds::default(),
             marks: Marks::default(),
@@ -256,18 +258,9 @@ impl Engine {
             .is_some_and(|free| free < self.project.limits.min_free);
         let mut track = CycleTrack::default();
         if !too_big {
-            // Content about to be sent that a side may already have.
-            let wanted: HashSet<Hash> = phases
-                .iter()
-                .flatten()
-                .filter_map(|a| match a {
-                    Action::Send { entry, .. } => entry.hash(),
-                    _ => None,
-                })
-                .collect();
             let copies = (
-                by_hash(self.scanner.tree(), &wanted),
-                by_hash(&self.guest, &wanted),
+                by_hash(self.scanner.tree(), Side::Host, &phases),
+                by_hash(&self.guest, Side::Guest, &phases),
             );
             for phase in &phases {
                 if !phase.is_empty() {

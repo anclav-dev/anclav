@@ -16,6 +16,7 @@ import { removeStored, STORAGE_KEYS } from '../src/shared/storage.ts'
 const saved = {
   appSettings: api.appSettings,
   setToolAskAlert: api.setToolAskAlert,
+  setSshNoAutostart: api.setSshNoAutostart,
   listServers: api.listServers,
   discoverSshServers: api.discoverSshServers,
   nativeHostStatus: api.nativeHostStatus,
@@ -113,6 +114,7 @@ describe('Integrations search & SshSettings', () => {
     renderUi(h(SshSettings, {
       value: {
         writeConfig: false,
+        noAutostart: false,
         configPath: '~/.ssh/config',
         includeLine: 'Include ~/.anclav/ssh_config',
         temporaryPlace: 'appTranslocated',
@@ -121,6 +123,32 @@ describe('Integrations search & SshSettings', () => {
     }))
     assert.ok(screen.getByText(/anclav-<id> SSH hosts/))
     assert.ok(screen.getByText(/App Translocation/))
+  })
+
+  it('persists the SSH no-autostart switch in SshSettings', async () => {
+    const calls: boolean[] = []
+    const updates: AppSettings[] = []
+    api.setSshNoAutostart = async on => {
+      calls.push(on)
+      return {
+        ...sampleSettings(),
+        ssh: { writeConfig: true, noAutostart: on, configPath: '~/.ssh/config', includeLine: 'Include ~/.anclav/ssh_config' },
+      }
+    }
+    renderUi(h(SshSettings, {
+      value: {
+        writeConfig: true,
+        noAutostart: false,
+        configPath: '~/.ssh/config',
+        includeLine: 'Include ~/.anclav/ssh_config',
+      },
+      onChange: next => { updates.push(next) },
+    }))
+    const sw = screen.getByRole('switch', { name: "Don't start the VM on SSH connection" })
+    assert.equal(sw.getAttribute('aria-checked'), 'false')
+    await userClick(sw)
+    await waitFor(() => assert.deepEqual(calls, [true]))
+    assert.equal(updates[0]?.ssh.noAutostart, true)
   })
 
   it('offers no path to copy for MCP while the app runs from a temporary place, and says why', async () => {

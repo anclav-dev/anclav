@@ -1,4 +1,4 @@
-/* Post-upgrade one-time «What's new in 0.4.0» dialog: shows once for existing
+/* Post-upgrade one-time «What's new in 0.4.2» dialog: shows once for existing
    users over the live workspace, never after fresh 3-step onboarding, and
    navigates straight to Appearance or Integrations when requested. */
 import { strict as assert } from 'node:assert'

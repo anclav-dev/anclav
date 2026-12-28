@@ -120,7 +120,7 @@ pub use error::{
     AdapterError, AppError, CpuIdentityUnsupported, ExitOnLoginUser, NoAnswer, NotYetOnServer,
     ServerPartSkew, SyncStateSealed, VmmTooOld,
 };
-pub use events::{EventJournal, PersonDid, ReachResult};
+pub use events::{EventJournal, LookOutcome, PersonDid, ReachResult};
 pub use files::{FileService, Progress};
 pub use folders::{FolderLock, FolderService, FolderStore};
 pub use harness_cache::{HarnessCacheService, PrefetchOutcome};

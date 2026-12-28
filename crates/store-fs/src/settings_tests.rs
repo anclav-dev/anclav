@@ -289,3 +289,20 @@ fn tool_ask_alert_defaults_to_notify_and_round_trips_all_modes() {
 
     assert!(serde_json::from_str::<ToolAskAlert>(r#""silent""#).is_err());
 }
+
+#[test]
+fn ssh_no_autostart_defaults_false_for_legacy_json_and_round_trips_true() {
+    let home = tempfile::tempdir().unwrap();
+    let store = FsSettings::new(Layout::new(home.path()));
+    assert!(!store.load().unwrap().ssh_no_autostart);
+
+    let legacy: Settings = serde_json::from_str(r#"{"ssh_config":true}"#).unwrap();
+    assert!(!legacy.ssh_no_autostart);
+
+    store.update(|s| s.ssh_no_autostart = true).unwrap();
+    assert!(store.load().unwrap().ssh_no_autostart);
+
+    let json = serde_json::to_string(&store.load().unwrap()).unwrap();
+    let decoded: Settings = serde_json::from_str(&json).unwrap();
+    assert!(decoded.ssh_no_autostart);
+}

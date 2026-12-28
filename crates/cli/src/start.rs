@@ -7,6 +7,25 @@ use anyhow::Result;
 
 use crate::ctx::Ctx;
 
+/// Writes the transient `<run_dir>/start-source` marker before a CLI-initiated boot.
+pub(crate) fn begin_start_source(ctx: &Ctx, id: &ProfileId, source: Option<&'static str>) {
+    if let Some(src) = source {
+        let _ = anclav_store_fs::write_start_source(&ctx.layout, id, src);
+    }
+}
+
+/// Records the CLI start event (deduplicated against the desktop watcher) when a
+/// stopped machine actually started, and removes `<run_dir>/start-source`.
+pub(crate) fn finish_start_source(ctx: &Ctx, id: &ProfileId, source: Option<&'static str>, started: bool) {
+    let Some(src) = source else {
+        return;
+    };
+    if started {
+        let _ = ctx.events.record_outside_start(id, src);
+    }
+    anclav_store_fs::clear_start_source(&ctx.layout, id);
+}
+
 pub fn run(ctx: &Ctx, id: &ProfileId) -> Result<()> {
     match ctx.start(id)? {
         StartOutcome::AlreadyRunning { changed } => {

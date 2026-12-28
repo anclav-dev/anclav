@@ -347,4 +347,16 @@ export const ruNetwork: Record<string, string> = {
   // Proxy library pagination.
   'Proxy pages': 'Страницы прокси',
   'Blocked host pages': 'Страницы заблокированных адресов',
+
+  // Local VPN / proxy auto-detect.
+  'Detect local VPN': 'Найти локальный VPN',
+  'Scanning…': 'Поиск…',
+  'Auth required': 'Нужен пароль',
+  'Enter credentials': 'Ввести логин и пароль',
+  'No local VPN proxy found on 127.0.0.1. Enable the local SOCKS5/HTTP port in your VPN app (Clash, v2rayN, Hiddify, Amnezia, Nekoray) and scan again.':
+    'Локальный VPN-прокси на 127.0.0.1 не найден. Включите локальный порт SOCKS5/HTTP в вашем VPN-клиенте (Clash, v2rayN, Hiddify, Amnezia, Nekoray) и повторите поиск.',
+  'This local proxy requires authentication. Add user:pass@ before the address.':
+    'Этому локальному прокси требуется авторизация. Добавьте user:pass@ перед адресом.',
+  'This looks like a {scheme}:// VPN link. Run your VPN app locally and click "Detect local VPN" to connect through its local port.':
+    'Похоже на VPN-ссылку {scheme}://. Запустите ваш VPN-клиент локально и нажмите «Найти локальный VPN», чтобы подключиться через его локальный порт.',
 }

@@ -268,4 +268,36 @@ mod tests {
         let mtu = conf("").replace("MTU = 1380", "MTU = 9000");
         assert_eq!(WireGuard::from_conf(&mtu), Err(WireGuardError::Number("MTU")));
     }
+
+    #[test]
+    fn amneziawg_extension_keys_report_field_name_without_leaking_values() {
+        let secret = "amnezia-header-protection-secret-value-9911";
+        let with_jc = conf("").replace(
+            "MTU = 1380\n",
+            &format!(
+                "MTU = 1380\nJc = 4\nJmin = 40\nJmax = 70\nS1 = 12\nS2 = 24\nS3 = 36\nS4 = 48\n\
+                 H1 = 100\nH2 = 200\nH3 = 300\nH4 = 400\nI1 = <b 0xdeadbeef>\n\
+                 HeaderProtectionKey = {secret}\n"
+            ),
+        );
+        let err = WireGuard::from_conf(&with_jc).unwrap_err();
+        assert!(matches!(err, WireGuardError::UnknownKey(_, ref k) if k == "jc"), "{err:?}");
+        let msg = err.to_string();
+        assert!(msg.contains("jc"), "{msg}");
+        assert!(!msg.contains(secret), "{msg}");
+
+        let with_hpk_first = conf("").replace(
+            "MTU = 1380\n",
+            &format!("MTU = 1380\nHeaderProtectionKey = {secret}\nS3 = 36\n"),
+        );
+        let err_hpk = WireGuard::from_conf(&with_hpk_first).unwrap_err();
+        assert!(
+            matches!(err_hpk, WireGuardError::UnknownKey(_, ref k) if k == "headerprotectionkey"),
+            "{err_hpk:?}"
+        );
+        for text in [err_hpk.to_string(), format!("{err_hpk:?}")] {
+            assert!(text.contains("headerprotectionkey"), "{text}");
+            assert!(!text.contains(secret), "secret value leaked into error: {text}");
+        }
+    }
 }

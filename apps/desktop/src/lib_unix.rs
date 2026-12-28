@@ -76,6 +76,7 @@ mod integrations;
 mod ip_quality;
 mod journal;
 mod local_image;
+pub mod local_proxies;
 mod machine_busy;
 mod machine_projects;
 mod machines;

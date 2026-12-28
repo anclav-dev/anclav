@@ -24,7 +24,11 @@ function fact(e: MachineEventRow, name: string): string {
 }
 
 function started(by: string): string {
-  return by === 'outside' ? t('Machine started from the command line') : t('Machine started')
+  switch (by) {
+    case 'ssh': return t('SSH connection started the machine')
+    case 'cli': return t('Machine started from the command line')
+    default: return t('Machine started')
+  }
 }
 
 function stopped(e: MachineEventRow): string {

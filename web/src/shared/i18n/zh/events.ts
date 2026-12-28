@@ -54,4 +54,5 @@ export const zhEvents: Record<string, string> = {
     '隐私检测：暴露了 {n} 项此电脑信息',
   '{tool} in {project}: {result}': '在 {project} 中运行 {tool}：{result}',
   '{tool}: {result}': '{tool}：{result}',
+  'SSH connection started the machine': 'SSH 连接启动了机器',
 }

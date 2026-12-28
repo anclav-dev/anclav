@@ -7,7 +7,7 @@ import {
   DownloadIcon, EllipsisIcon, GlobeIcon, NetworkIcon, PencilIcon, RadarIcon, RefreshCwIcon, Trash2Icon,
 } from 'lucide-react'
 
-import { api, CoreError, type SavedProxyView } from '~/shared/api'
+import { api, CoreError, type ProxyProtocolChoice, type SavedProxyView } from '~/shared/api'
 import { hasFlag } from '~/shared/flag-svgs'
 import { t, tn } from '~/shared/i18n'
 import { clampPage, pageCount, slicePage } from '~/shared/lib/pagination'
@@ -31,7 +31,7 @@ import { VisibleText } from '~/shared/ui/visible-text'
 import { ProxyEditForm } from './ProxyEditForm'
 import {
   ProxyLibraryAddRow, ProxyLibraryDialogs, ProxyLibraryFilterBar, ProxyLibraryHeaderActions,
-  type ProxyStatusFilter,
+  ProxyLibraryLocalRow, type ProxyStatusFilter,
 } from './ProxyLibraryParts'
 
 function proxyTone(p: SavedProxyView): DotTone {
@@ -64,7 +64,7 @@ function proxySummary(p: SavedProxyView): string {
 }
 
 const FILTER_THRESHOLD = 5
-const PROXY_PAGE_SIZE = 8
+const PROXY_PAGE_SIZE = 5
 
 function matchesLibraryFilter(p: SavedProxyView, needle: string, status: ProxyStatusFilter): boolean {
   if (status === 'working' && !p.lastCheck?.ok) return false
@@ -274,6 +274,9 @@ export function ProxyLibrarySection() {
   } = useProxyLibraryState()
   const [openId, setOpenId] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
+  const [addLine, setAddLine] = useState('')
+  const [addProtocol, setAddProtocol] = useState<ProxyProtocolChoice>('auto')
+  const [addError, setAddError] = useState('')
   const [importing, setImporting] = useState(false)
   const [qualityProxy, setQualityProxy] = useState<SavedProxyView | null>(null)
   const [exportProxy, setExportProxy] = useState<SavedProxyView | null>(null)
@@ -300,6 +303,16 @@ export function ProxyLibrarySection() {
     setPage(sliced.page)
   }
 
+  const onAddedProxy = (saved: SavedProxyView) => {
+    setAdding(false); setAddLine(''); setAddProtocol('auto'); setAddError('')
+    const exists = list.some(p => p.id === saved.id)
+    setChanged(prev => {
+      const base = prev ?? list
+      return base.some(p => p.id === saved.id) ? base : [...base, saved]
+    })
+    if (!exists && !needle && statusFilter === 'all') setPage(pageCount(list.length + 1, PROXY_PAGE_SIZE))
+  }
+
   return (
     <SettingsSection title={t('Proxies')} icon={<NetworkIcon aria-hidden />}
       headerAction={(
@@ -310,24 +323,26 @@ export function ProxyLibrarySection() {
           removingFailed={removingFailed}
           onRemoveFailed={() => { void removeFailed(failedProxies) }}
           onCheckAll={() => checkIds(list.map(p => p.id))}
-          onAdd={() => setAdding(v => !v)}
+          onAdd={() => { setAdding(v => { if (v) { setAddLine(''); setAddProtocol('auto') } return !v }); setAddError('') }}
           onImport={() => setImporting(true)}
         />
       )}>
+      <ProxyLibraryLocalRow
+        proxies={list}
+        onSaved={onAddedProxy}
+        onRequireAuth={item => {
+          setAdding(true)
+          setAddLine(`${item.kind}://${item.endpoint}`)
+          setAddProtocol(item.kind)
+          setAddError(t('This local proxy requires authentication. Add user:pass@ before the address.'))
+        }}
+      />
       {adding ? (
         <ProxyLibraryAddRow
-          onClose={() => setAdding(false)}
-          onSaved={saved => {
-            setAdding(false)
-            const exists = list.some(p => p.id === saved.id)
-            setChanged(prev => {
-              const base = prev ?? list
-              return base.some(p => p.id === saved.id) ? base : [...base, saved]
-            })
-            if (!exists && !needle && statusFilter === 'all') {
-              setPage(pageCount(list.length + 1, PROXY_PAGE_SIZE))
-            }
-          }}
+          line={addLine} onLine={next => { setAddLine(next); setAddError('') }}
+          protocol={addProtocol} onProtocol={setAddProtocol} error={addError || undefined}
+          onClose={() => { setAdding(false); setAddLine(''); setAddProtocol('auto'); setAddError('') }}
+          onSaved={onAddedProxy}
         />
       ) : null}
       {showFilter ? (
@@ -337,7 +352,7 @@ export function ProxyLibrarySection() {
       ) : null}
       <ProxyLibraryBody
         list={list} filtered={filtered} sliced={sliced} resetKey={`${needle}:${statusFilter}`}
-        flushTop={adding || showFilter} checkingIds={checkingIds} openId={openId} onOpenId={setOpenId}
+        flushTop checkingIds={checkingIds} openId={openId} onOpenId={setOpenId}
         onPage={next => { setOpenId(null); setPage(clampPage(next, sliced.totalPages)) }}
         onCheck={id => checkIds([id])} onQuality={setQualityProxy} onExport={setExportProxy}
         onSaved={next => setChanged(prev => (prev ?? list).map(p => (p.id === next.id ? next : p)))} onDelete={setDeleting}

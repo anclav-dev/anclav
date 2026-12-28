@@ -39,7 +39,7 @@ mod unpack;
 pub use amo::AmoFetcher;
 pub use app_update::{
     APP_RELEASES_API_URL, APP_RELEASES_HTML_PREFIX, AppUpdateError, AppUpdateInfo, app_update_proxy_url,
-    check_app_update, validate_release_url,
+    app_update_proxy_url_for, check_app_update, check_app_update_for_os, validate_release_url,
 };
 pub use app_update_bundle::{
     APP_UPDATE_DOWNLOAD_PREFIX, APP_UPDATE_LATEST_BASE, APP_UPDATE_MANIFEST_FILE, APP_UPDATE_PROXY_HOST,

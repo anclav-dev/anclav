@@ -323,16 +323,16 @@ export const zhOverview: Record<string, string> = {
   "What's new in {version}": '{version} 更新亮点',
   'Your profiles and settings are preserved. Here is what changed in this update:':
     '你的所有配置与环境均已保留，以下是本次更新的主要变化：',
-  'Windows 11 & quick setup': 'Windows 11 与快速引导',
-  'Native WSL2 engine, dark one-click installer, frameless window, and a 3-step setup flow.':
-    '原生 WSL2 引擎、深色一键安装器、无边框窗口及三步引导设置。',
-  'Live OpenCode & Near AI': 'OpenCode 实时同步与 Near AI',
-  'Instant Connect modal updates for OpenCode, full Near AI model list, and automatic SSH config setup.':
-    '连接弹窗实时刷新 OpenCode、显示完整 Near AI 模型列表，并自动配置 SSH。',
-  'Smoother browser & workspace': '更顺畅的浏览器与工作区',
-  'Closing the last browser tab keeps the window open, responsive topbar icons on narrow windows, and calmer banners.':
-    '关闭最后一个标签页时保留浏览器窗口，窄窗口自动折叠顶栏图标，提示条更克制清晰。',
-  'Fluid launch & 3-OS polish': '流畅启动与三端细节打磨',
-  'Smooth startup animation and native shortcuts & instructions for macOS, Linux, and Windows.':
-    '更平滑的启动动画，以及适配 macOS、Linux 和 Windows 的原生快捷键与指引。',
+  '1-click local VPN & proxy detection': '一键检测本地 VPN 与代理',
+  'Detect running local SOCKS5 and HTTP VPN bridges right inside profile network setup and Settings.':
+    '在配置网络设置与全局设置中直接扫描正在运行的本地 SOCKS5 与 HTTP VPN 端口。',
+  'Control SSH auto-start': '控制 SSH 自动唤醒虚拟机',
+  'Stop editors from waking turned-off local VMs on reconnect, with clearer wake sources in the journal.':
+    '防止编辑器重连时自动唤醒已关闭的本地虚拟机，并在日志中清晰区分唤醒来源。',
+  'Faster, safer project sync': '更快更安全的项目同步',
+  'Scans only changed folders per batch and protects local files after guest read errors or name clashes.':
+    '每批仅扫描发生变更的子目录，并在访客读取失败或重名冲突时保护本地文件不被误删。',
+  'Linux AppImage & 3-OS polish': '自包含 Linux AppImage 与三端打磨',
+  'Self-contained offline Linux AppImage, cleaner proxy and server pagination, and smoother Windows WSL2 SSH sync.':
+    '开箱即用的离线 Linux AppImage、更清晰的代理与服务器分页，以及更顺畅的 Windows WSL2 SSH 同步。',
 }

@@ -323,16 +323,16 @@ export const jaOverview: Record<string, string> = {
   "What's new in {version}": '{version} の新機能',
   'Your profiles and settings are preserved. Here is what changed in this update:':
     'プロファイルと設定はすべて保持されています。今回の主なアップデート：',
-  'Windows 11 & quick setup': 'Windows 11 とクイックセットアップ',
-  'Native WSL2 engine, dark one-click installer, frameless window, and a 3-step setup flow.':
-    'ネイティブ WSL2 エンジン、ダークなワンクリックインストーラー、フレームレスウィンドウ、3ステップ初期設定。',
-  'Live OpenCode & Near AI': 'OpenCode 即時同期と Near AI',
-  'Instant Connect modal updates for OpenCode, full Near AI model list, and automatic SSH config setup.':
-    'OpenCode の接続モーダル即時反映、Near AI 全モデル一覧表示、SSH 設定の自動構成。',
-  'Smoother browser & workspace': 'ブラウザーとワークスペースの改善',
-  'Closing the last browser tab keeps the window open, responsive topbar icons on narrow windows, and calmer banners.':
-    '最後のタブを閉じてもウィンドウを維持、狭い画面でのアイコン自動折りたたみ、落ち着いたバナー表示。',
-  'Fluid launch & 3-OS polish': '滑らかな起動と 3 OS 最適化',
-  'Smooth startup animation and native shortcuts & instructions for macOS, Linux, and Windows.':
-    '滑らかな起動アニメーションと、macOS・Linux・Windows それぞれに最適化されたショートカットと案内。',
+  '1-click local VPN & proxy detection': 'ローカル VPN・プロキシをワンクリック検出',
+  'Detect running local SOCKS5 and HTTP VPN bridges right inside profile network setup and Settings.':
+    'プロファイルのネットワーク設定や設定画面から、稼働中のローカル SOCKS5 / HTTP VPN ブリッジを即座に検出できます。',
+  'Control SSH auto-start': 'SSH 再接続時の自動起動を制御',
+  'Stop editors from waking turned-off local VMs on reconnect, with clearer wake sources in the journal.':
+    'エディターの再接続で停止中のローカル VM が意図せず起動するのを防ぎ、起動元をジャーナルに明確に表示します。',
+  'Faster, safer project sync': 'より高速で安全なプロジェクト同期',
+  'Scans only changed folders per batch and protects local files after guest read errors or name clashes.':
+    '変更されたフォルダーのみをバッチ走査し、ゲスト側の読み取りエラーや名前衝突時にローカルファイルを保護します。',
+  'Linux AppImage & 3-OS polish': 'Linux AppImage 対応と 3 OS 最適化',
+  'Self-contained offline Linux AppImage, cleaner proxy and server pagination, and smoother Windows WSL2 SSH sync.':
+    'オフライン起動対応の独立型 Linux AppImage、プロキシ・サーバー一覧のページング改善、Windows WSL2 の SSH 同期強化。',
 }

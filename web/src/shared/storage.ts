@@ -118,7 +118,7 @@ export const STORAGE_KEYS = {
   crossWindowToastAction: local('anclav.toast.action'),
   /** First-run 3-step onboarding completed or skipped (`1`). */
   onboardingDone: local('anclav.onboarding.done'),
-  /** Last release version shown in the one-time «What's new» dialog (`0.4.0`). */
+  /** Last release version shown in the one-time «What's new» dialog (`0.4.2`). */
   seenReleaseHighlights: local('anclav.releaseHighlights.seen'),
 
   // The preview's stand-in for the core's settings (`api-preview.ts`): it

@@ -226,15 +226,15 @@ impl Ctx {
 
     /// Starts a machine; its exit's secrets are made ready first when needed.
     pub fn start(&self, id: &ProfileId) -> Result<StartOutcome> {
-        self.boot(id, false, true)
+        self.boot(id, false, true, Some(anclav_store_fs::START_SOURCE_CLI))
     }
 
     /// Stops a running machine (its projects synced first) and starts it again.
     pub fn restart(&self, id: &ProfileId) -> Result<StartOutcome> {
-        self.boot(id, true, true)
+        self.boot(id, true, true, Some(anclav_store_fs::START_SOURCE_CLI))
     }
 
-    fn boot(&self, id: &ProfileId, restart: bool, interactive: bool) -> Result<StartOutcome> {
+    fn boot(&self, id: &ProfileId, restart: bool, interactive: bool, start_source: Option<&'static str>) -> Result<StartOutcome> {
         // Never the defaults: they have no entry hop (W24-01).
         let settings = self.settings.load().map_err(anyhow::Error::from_boxed)?;
         let default_entry = settings.default_entry;
@@ -268,11 +268,14 @@ impl Ctx {
         let provider = move |profile: &Profile| crate::host_build::plan_for_profile(&layout, profile);
         let tunnel = self.entry_tunnel();
         let machines = self.machines();
+        crate::start::begin_start_source(self, id, start_source);
         let outcome = if restart {
-            machines.restart_with_log(id, &default_entry, &tunnel, Some(&provider), log)?
+            machines.restart_with_log(id, &default_entry, &tunnel, Some(&provider), log)
         } else {
-            machines.start_with_log(id, &default_entry, &tunnel, Some(&provider), log)?
+            machines.start_with_log(id, &default_entry, &tunnel, Some(&provider), log)
         };
+        crate::start::finish_start_source(self, id, start_source, matches!(outcome, Ok(StartOutcome::Started { .. })));
+        let outcome = outcome?;
         self.sync_server_autostart(id, true);
         Ok(outcome)
     }
@@ -281,13 +284,14 @@ impl Ctx {
     /// fails cleanly instead of prompting on `stdin` when secrets are locked,
     /// while still allowing unencrypted offline local profiles to start.
     pub fn start_noninteractive(&self, id: &ProfileId) -> Result<StartOutcome> {
-        self.boot(id, false, false)
+        self.boot(id, false, false, None)
     }
 
     /// Stops a machine; prepares secrets first only when the profile runs on a server
     /// so local stops never trigger a password-manager prompt.
     pub fn stop(&self, id: &ProfileId) -> Result<()> {
         self.prepare_secrets_for_profile_id(id);
+        anclav_store_fs::clear_start_source(&self.layout, id);
         self.machines().stop(id)?;
         self.sync_server_autostart(id, false);
         Ok(())

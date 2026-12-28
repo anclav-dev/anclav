@@ -5,10 +5,11 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
   ArchiveIcon, CalendarClockIcon, FileCogIcon, FolderCogIcon, HardDriveDownloadIcon, MicrochipIcon, PackageIcon,
-  TerminalIcon, Trash2Icon,
+  PowerOffIcon, TerminalIcon, Trash2Icon,
 } from 'lucide-react'
 
 import { api, type AppSettings, type LocalImage } from '~/shared/api'
+import { isWindowsDesktop } from '~/shared/win-bridge'
 import { num, t } from '~/shared/i18n'
 import { Button } from '~/shared/ui/button'
 import { CommandBlock } from '~/shared/ui/code'
@@ -141,6 +142,13 @@ export function SshSettings({ value, onChange }: { value: AppSettings['ssh']; on
     setBusy(true)
     api.setSshConfig(on).then(onChange, failed).finally(() => setBusy(false))
   }
+  const toggleNoAutostart = (on: boolean) => {
+    setBusy(true)
+    const work = isWindowsDesktop()
+      ? api.setSshNoAutostart(on).then(() => api.appSettings())
+      : api.setSshNoAutostart(on)
+    work.then(onChange, failed).finally(() => setBusy(false))
+  }
   return (
     <SettingsSection title={t('SSH for agent apps')} icon={<TerminalIcon aria-hidden />}>
       <SettingsRow title={t('Add Host entries')} icon={<FileCogIcon />}
@@ -154,6 +162,10 @@ export function SshSettings({ value, onChange }: { value: AppSettings['ssh']; on
           </div>
         ) : null}
       </SettingsRow>
+      <SettingsRow title={t("Don't start the VM on SSH connection")} icon={<PowerOffIcon />}
+        description={t('Keep stopped local machines off when an editor or SSH client reconnects.')}
+        control={<Switch aria-label={t("Don't start the VM on SSH connection")} checked={Boolean(value.noAutostart)} disabled={busy}
+          onCheckedChange={v => toggleNoAutostart(Boolean(v))} />} />
       <SettingsRow title={t('ssh config')} icon={<FolderCogIcon />} control={<Mono>{value.configPath}</Mono>} />
     </SettingsSection>
   )

@@ -347,4 +347,16 @@ export const koNetwork: Record<string, string> = {
   // Proxy library pagination.
   'Proxy pages': '프록시 페이지',
   'Blocked host pages': '차단된 호스트 페이지',
+
+  // Local VPN / proxy auto-detect.
+  'Detect local VPN': '로컬 VPN 감지',
+  'Scanning…': '스캔 중…',
+  'Auth required': '인증 필요',
+  'Enter credentials': '인증 정보 입력',
+  'No local VPN proxy found on 127.0.0.1. Enable the local SOCKS5/HTTP port in your VPN app (Clash, v2rayN, Hiddify, Amnezia, Nekoray) and scan again.':
+    '127.0.0.1에서 로컬 VPN 프록시를 찾지 못했습니다. VPN 앱(Clash, v2rayN, Hiddify, Amnezia, Nekoray)에서 로컬 SOCKS5/HTTP 포트를 켠 뒤 다시 스캔하세요.',
+  'This local proxy requires authentication. Add user:pass@ before the address.':
+    '이 로컬 프록시는 인증이 필요합니다. 주소 앞에 user:pass@를 추가하세요.',
+  'This looks like a {scheme}:// VPN link. Run your VPN app locally and click "Detect local VPN" to connect through its local port.':
+    '{scheme}:// VPN 링크로 보입니다. 로컬에서 VPN 앱을 실행한 뒤 "로컬 VPN 감지"를 클릭해 로컬 포트로 연결하세요.',
 }

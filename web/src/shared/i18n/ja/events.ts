@@ -54,4 +54,5 @@ export const jaEvents: Record<string, string> = {
     'プライバシーチェック：このコンピュータの情報が {n} 件露出しています',
   '{tool} in {project}: {result}': '{project} で {tool} を実行：{result}',
   '{tool}: {result}': '{tool}：{result}',
+  'SSH connection started the machine': 'SSH 接続がマシンを起動しました',
 }

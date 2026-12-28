@@ -98,29 +98,64 @@ pub struct Seen {
     projects: BTreeMap<String, (usize, usize)>,
 }
 
+/// Whether the last lifecycle event in `events` left the machine up (`Some(true)`),
+/// down (`Some(false)`), or unknown (`None`).
+#[must_use]
+pub fn latest_life(events: &[MachineEvent]) -> Option<bool> {
+    events.iter().rev().find_map(|e| match e.kind {
+        EventKind::Started | EventKind::Restarted => Some(true),
+        EventKind::Stopped | EventKind::StartFailed => Some(false),
+        _ => None,
+    })
+}
+
+/// Normalizes an external start source to `"ssh"`, `"cli"`, or `"outside"`.
+#[must_use]
+pub fn normalize_outside_source(raw: Option<&str>) -> &'static str {
+    match raw {
+        Some("ssh") => "ssh",
+        Some("cli") => "cli",
+        _ => "outside",
+    }
+}
+
 impl Seen {
     /// What the journal knows before its first look: whether the last event of
     /// the machine's life left it up.
     pub fn from_log(events: &[MachineEvent]) -> Self {
-        let up = events.iter().rev().find_map(|e| match e.kind {
-            EventKind::Started | EventKind::Restarted => Some(true),
-            EventKind::Stopped | EventKind::StartFailed => Some(false),
-            _ => None,
-        });
         Self {
-            up,
+            up: latest_life(events),
             ..Self::default()
         }
     }
 
+    /// Whether `now` represents an outside start transition (`Some(false)` -> `Life::Up`)
+    /// while the app itself is not starting or stopping the machine.
+    #[must_use]
+    pub fn is_outside_start(&self, now: &Glance, doing: bool) -> bool {
+        !doing && now.life == Some(Life::Up) && self.up == Some(false)
+    }
+
     /// The events between the last look and `now`. `doing`: the app itself is
     /// starting or stopping the machine, and records that as the person's.
+    #[allow(dead_code, reason = "convenience wrapper kept for callers without a wake source")]
     pub fn look(&mut self, now: Glance, doing: bool) -> Vec<MachineEvent> {
+        self.look_with_source(now, doing, None)
+    }
+
+    /// Like [`Self::look`], attributing any detected outside start to `outside_by`
+    /// (`"ssh"`, `"cli"`, or `"outside"` when `None`/unknown).
+    pub fn look_with_source(
+        &mut self,
+        now: Glance,
+        doing: bool,
+        outside_by: Option<&str>,
+    ) -> Vec<MachineEvent> {
         let mut events = Vec::new();
         let first = self.glance.is_none();
         let before = self.glance.take().unwrap_or_default();
         if !doing {
-            self.life(&now, &mut events);
+            self.life(&now, outside_by, &mut events);
         }
         if !first {
             Self::changes(&before, &now, doing, &mut events);
@@ -131,10 +166,11 @@ impl Seen {
         events
     }
 
-    fn life(&mut self, now: &Glance, events: &mut Vec<MachineEvent>) {
+    fn life(&mut self, now: &Glance, outside_by: Option<&str>, events: &mut Vec<MachineEvent>) {
         match (now.life, self.up) {
             (Some(Life::Up), Some(false)) => {
-                events.push(MachineEvent::new(EventKind::Started).fact("by", "outside"));
+                let by = normalize_outside_source(outside_by);
+                events.push(MachineEvent::new(EventKind::Started).fact("by", by));
                 self.up = Some(true);
             }
             (Some(Life::Off), Some(true)) => {

@@ -141,14 +141,29 @@ pub fn validate_release_url(raw: &str) -> Result<String, AppUpdateError> {
     Ok(url.to_owned())
 }
 
+/// Passive metadata proxy URL for a given OS and architecture
+/// (`https://anclav.sh/updates/<os>/<arch>/app-update.json`).
+#[must_use]
+pub fn app_update_proxy_url_for(os: &str, arch: &str) -> String {
+    format!(
+        "{}/app-update.json",
+        crate::app_update_bundle::app_update_proxy_base_for(os, arch)
+    )
+}
+
 /// Passive metadata proxy URL for the current OS and architecture
 /// (`https://anclav.sh/updates/<os>/<arch>/app-update.json`).
 #[must_use]
 pub fn app_update_proxy_url() -> String {
-    format!(
-        "{}/app-update.json",
-        crate::app_update_bundle::app_update_proxy_base()
-    )
+    app_update_proxy_url_for(std::env::consts::OS, std::env::consts::ARCH)
+}
+
+/// Checks for a newer `anclav` desktop release via the `anclav.sh` metadata
+/// proxy for `os` first, falling back to GitHub Releases (`api.github.com`)
+/// if the proxy fails.
+pub fn check_app_update_for_os(current_version: &str, os: &str) -> Result<AppUpdateInfo, AppUpdateError> {
+    let proxy_url = app_update_proxy_url_for(os, std::env::consts::ARCH);
+    check_app_update_with_fallback(&proxy_url, APP_RELEASES_API_URL, current_version, false)
 }
 
 /// Checks for a newer `anclav` desktop release via the `anclav.sh` metadata
@@ -156,8 +171,7 @@ pub fn app_update_proxy_url() -> String {
 /// proxy fails. Uses HTTPS with a shared 5s deadline per attempt, host proxy
 /// resolution, and per-hop redirect host allowlisting.
 pub fn check_app_update(current_version: &str) -> Result<AppUpdateInfo, AppUpdateError> {
-    let proxy_url = app_update_proxy_url();
-    check_app_update_with_fallback(&proxy_url, APP_RELEASES_API_URL, current_version, false)
+    check_app_update_for_os(current_version, std::env::consts::OS)
 }
 
 fn check_app_update_with_fallback(

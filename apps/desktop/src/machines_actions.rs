@@ -128,6 +128,7 @@ fn carry_out(
             emit_step("starting");
         }
     }
+    anclav_store_fs::clear_start_source(&shared.core.layout, pid);
     let result = match action {
         Action::Start => shared.core.start_machine(pid, on_battery).map(started),
         Action::Stop | Action::StopLowBattery(_) => machines.stop(pid).map(|()| true),
@@ -162,6 +163,7 @@ fn carry_out(
         }
         (Err(_), Action::Stop | Action::StopLowBattery(_)) => {}
     }
+    anclav_store_fs::clear_start_source(&shared.core.layout, pid);
     drop(busy);
     if (result.is_ok() && action.is_stop()) || action == Action::Restart {
         shared.computer_tools.clear_profile_session_grants(pid.as_str());
@@ -174,7 +176,7 @@ fn carry_out(
     }
     let result = result.map(|_| ()).map_err(CommandError::from);
     if !action.is_stop() {
-        note_start_telemetry(&shared.core, pid, &result);
+        note_start_telemetry(app, &shared.core, pid, &result);
     }
     if let Err(error) = &result {
         let _ = crate::app_log::append(
@@ -196,7 +198,7 @@ fn carry_out(
     result
 }
 
-fn note_start_telemetry(core: &Core, pid: &ProfileId, result: &CommandResult<()>) {
+fn note_start_telemetry(app: &AppHandle, core: &Core, pid: &ProfileId, result: &CommandResult<()>) {
     match result {
         Ok(()) => {
             crate::telemetry::note_milestone(core, "vm_booted_ok");
@@ -209,6 +211,7 @@ fn note_start_telemetry(core: &Core, pid: &ProfileId, result: &CommandResult<()>
             {
                 crate::telemetry::note_milestone(core, "exit_connected");
             }
+            crate::telemetry::trigger_initial_heartbeat_if_needed(app, core);
         }
         Err(error) => {
             crate::telemetry::note_first_run_error(core, crate::telemetry::classify_boot_error(error));

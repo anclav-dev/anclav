@@ -15,10 +15,11 @@ import { SettingsRow } from './ui/settings/settings-layout'
 import { Spinner } from './ui/spinner'
 import { PasteWireGuardButton } from './wireguard-paste'
 
-export function EntryRouteFields({ draft, saved, busy, onChange, onPickWireguard, onPasteWireguard }: {
+export function EntryRouteFields({ draft, saved, busy, allowLocalDetect = true, onChange, onPickWireguard, onPasteWireguard }: {
   draft: EntryDraft
   saved?: EntryRouteView
   busy: boolean
+  allowLocalDetect?: boolean
   onChange: Dispatch<SetStateAction<EntryDraft>>
   onPickWireguard: () => void
   onPasteWireguard?: (text: string) => Promise<void>
@@ -91,15 +92,16 @@ export function EntryRouteFields({ draft, saved, busy, onChange, onPickWireguard
     )
   }
 
-  return <EntryProxyRow draft={draft} saved={saved} busy={busy} onChange={onChange} />
+  return <EntryProxyRow draft={draft} saved={saved} busy={busy} allowLocalDetect={allowLocalDetect} onChange={onChange} />
 }
 
 /** The entry hop's proxy, with the app's one proxy picker; a hop typed in by
  *  hand before shows as «typed in» until another is picked. */
-function EntryProxyRow({ draft, saved, busy, onChange }: {
+function EntryProxyRow({ draft, saved, busy, allowLocalDetect, onChange }: {
   draft: EntryDraft
   saved?: EntryRouteView
   busy: boolean
+  allowLocalDetect: boolean
   onChange: Dispatch<SetStateAction<EntryDraft>>
 }) {
   const library = useProxyLibrary(true)
@@ -109,7 +111,7 @@ function EntryProxyRow({ draft, saved, busy, onChange }: {
   return (
     <SettingsRow title={t('Proxy')} icon={<GlobeIcon />}>
       <ProxyPicker proxies={library.proxies} value={draft.proxyId || matched} typed={draft.proxyId ? null : typed}
-        forEntryHop disabled={busy} onAdded={library.add} onPick={p => onChange(d => ({ ...d, proxyId: p.id }))} />
+        forEntryHop allowLocalDetect={allowLocalDetect} disabled={busy} onAdded={library.add} onPick={p => onChange(d => ({ ...d, proxyId: p.id }))} />
     </SettingsRow>
   )
 }

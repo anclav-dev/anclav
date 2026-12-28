@@ -94,6 +94,26 @@ fn update_check_rejects_bad_signature_and_malformed_without_github_fallback() {
     assert!(view.update_available);
 }
 
+#[test]
+fn update_proxy_base_reports_windows_for_wsl_headless_daemon() {
+    let base = update_proxy_base();
+    if cfg!(feature = "headless-daemon") {
+        assert_eq!(
+            base,
+            format!("https://anclav.sh/updates/windows/{}", std::env::consts::ARCH)
+        );
+    } else {
+        assert_eq!(
+            base,
+            format!(
+                "https://anclav.sh/updates/{}/{}",
+                crate::telemetry::telemetry_os(),
+                std::env::consts::ARCH
+            )
+        );
+    }
+}
+
 #[cfg(feature = "headless-daemon")]
 #[test]
 fn headless_daemon_update_check_omits_linux_download_bytes() {

@@ -1,8 +1,8 @@
-/* Non-intrusive one-time «What's new in 0.4.0» dialog shown over the live
+/* Non-intrusive one-time «What's new in 0.4.2» dialog shown over the live
    workspace for existing users who just upgraded (profiles stay visible behind
    the backdrop; brand-new users completing 3-step onboarding never see it). */
 import { useCallback, useEffect, useState } from 'react'
-import { CompassIcon, MonitorIcon, PlugIcon, SparklesIcon } from 'lucide-react'
+import { FolderSyncIcon, PlugIcon, RadarIcon, SparklesIcon } from 'lucide-react'
 
 import { api } from '~/shared/api'
 import { t } from '~/shared/i18n'
@@ -29,7 +29,7 @@ const MAX_POLL_ATTEMPTS = 80
 type HighlightSettingsSection = 'appearance' | 'integrations'
 
 type HighlightItem = {
-  icon: typeof MonitorIcon
+  icon: typeof RadarIcon
   title: string
   body: string
 }
@@ -37,24 +37,24 @@ type HighlightItem = {
 function getHighlights(): HighlightItem[] {
   return [
     {
-      icon: MonitorIcon,
-      title: t('Windows 11 & quick setup'),
-      body: t('Native WSL2 engine, dark one-click installer, frameless window, and a 3-step setup flow.'),
+      icon: RadarIcon,
+      title: t('1-click local VPN & proxy detection'),
+      body: t('Detect running local SOCKS5 and HTTP VPN bridges right inside profile network setup and Settings.'),
     },
     {
       icon: PlugIcon,
-      title: t('Live OpenCode & Near AI'),
-      body: t('Instant Connect modal updates for OpenCode, full Near AI model list, and automatic SSH config setup.'),
+      title: t('Control SSH auto-start'),
+      body: t('Stop editors from waking turned-off local VMs on reconnect, with clearer wake sources in the journal.'),
     },
     {
-      icon: CompassIcon,
-      title: t('Smoother browser & workspace'),
-      body: t('Closing the last browser tab keeps the window open, responsive topbar icons on narrow windows, and calmer banners.'),
+      icon: FolderSyncIcon,
+      title: t('Faster, safer project sync'),
+      body: t('Scans only changed folders per batch and protects local files after guest read errors or name clashes.'),
     },
     {
       icon: SparklesIcon,
-      title: t('Fluid launch & 3-OS polish'),
-      body: t('Smooth startup animation and native shortcuts & instructions for macOS, Linux, and Windows.'),
+      title: t('Linux AppImage & 3-OS polish'),
+      body: t('Self-contained offline Linux AppImage, cleaner proxy and server pagination, and smoother Windows WSL2 SSH sync.'),
     },
   ]
 }

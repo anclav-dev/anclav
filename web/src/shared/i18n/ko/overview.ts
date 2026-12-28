@@ -323,16 +323,16 @@ export const koOverview: Record<string, string> = {
   "What's new in {version}": '{version}의 새로운 기능',
   'Your profiles and settings are preserved. Here is what changed in this update:':
     '프로필과 설정은 그대로 유지됩니다. 이번 업데이트의 주요 변경 사항:',
-  'Windows 11 & quick setup': 'Windows 11 및 빠른 설정',
-  'Native WSL2 engine, dark one-click installer, frameless window, and a 3-step setup flow.':
-    '네이티브 WSL2 엔진, 다크 원클릭 설치 프로그램, 프레임리스 창, 3단계 초기 설정을 지원합니다.',
-  'Live OpenCode & Near AI': '실시간 OpenCode 및 Near AI',
-  'Instant Connect modal updates for OpenCode, full Near AI model list, and automatic SSH config setup.':
-    'OpenCode 연결 창 즉시 반영, 전체 Near AI 모델 목록 표시, 자동 SSH 설정을 제공합니다.',
-  'Smoother browser & workspace': '더 매끄러운 브라우저와 작업 공간',
-  'Closing the last browser tab keeps the window open, responsive topbar icons on narrow windows, and calmer banners.':
-    '마지막 탭을 닫아도 창이 유지되며, 좁은 창에서 상단 바 아이콘 자동 축소와 차분한 배너를 적용했습니다.',
-  'Fluid launch & 3-OS polish': '부드러운 시작과 3개 OS 최적화',
-  'Smooth startup animation and native shortcuts & instructions for macOS, Linux, and Windows.':
-    '부드러운 시작 애니메이션과 macOS, Linux, Windows별 기본 단축키 및 가이드를 반영했습니다.',
+  '1-click local VPN & proxy detection': '원클릭 로컬 VPN 및 프록시 감지',
+  'Detect running local SOCKS5 and HTTP VPN bridges right inside profile network setup and Settings.':
+    '프로필 네트워크 설정과 앱 설정에서 실행 중인 로컬 SOCKS5 및 HTTP VPN 브리지를 바로 찾아 연결합니다.',
+  'Control SSH auto-start': 'SSH 자동 시작 제어',
+  'Stop editors from waking turned-off local VMs on reconnect, with clearer wake sources in the journal.':
+    '에디터 재연결 시 꺼진 로컬 VM이 자동으로 깨어나는 것을 막고 저널에 시작 출처를 명확히 기록합니다.',
+  'Faster, safer project sync': '더 빠르고 안전한 프로젝트 동기화',
+  'Scans only changed folders per batch and protects local files after guest read errors or name clashes.':
+    '변경된 폴더만 배치로 스캔하며 게스트 읽기 오류나 이름 충돌 시 로컬 파일 삭제를 방지합니다.',
+  'Linux AppImage & 3-OS polish': 'Linux AppImage 및 3개 OS 개선',
+  'Self-contained offline Linux AppImage, cleaner proxy and server pagination, and smoother Windows WSL2 SSH sync.':
+    '오프라인 독립 실행 Linux AppImage, 깔끔한 프록시·서버 페이지네이션, 매끄러운 Windows WSL2 SSH 동기화를 적용했습니다.',
 }

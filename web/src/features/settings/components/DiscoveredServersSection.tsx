@@ -5,7 +5,9 @@ import { RefreshCwIcon, ServerIcon } from 'lucide-react'
 
 import { type DiscoveredSshHostView } from '~/shared/api'
 import { t } from '~/shared/i18n'
-import { INLINE_PAGE_SIZE, clampPage, slicePage } from '~/shared/lib/pagination'
+import { clampPage, slicePage } from '~/shared/lib/pagination'
+
+const DISCOVERED_SERVER_PAGE_SIZE = 5
 import { desktopPlatform } from '~/shared/lib/platform'
 import { Button, IconButton } from '~/shared/ui/button'
 import { PaginatedBody, PaginationBar } from '~/shared/ui/pagination'
@@ -26,7 +28,7 @@ export function DiscoveredServersSection({ hosts, refreshing, onRefresh, onAdd }
   const [page, setPage] = useState(1)
   if (hosts.length === 0) return null
 
-  const sliced = slicePage(hosts, page, INLINE_PAGE_SIZE)
+  const sliced = slicePage(hosts, page, DISCOVERED_SERVER_PAGE_SIZE)
   if (page !== sliced.page) {
     setPage(sliced.page)
   }
@@ -45,7 +47,7 @@ export function DiscoveredServersSection({ hosts, refreshing, onRefresh, onAdd }
       <PaginatedBody
         divided
         active={sliced.totalPages > 1}
-        isFullPage={sliced.items.length === INLINE_PAGE_SIZE}
+        isFullPage={sliced.items.length === DISCOVERED_SERVER_PAGE_SIZE}
         page={sliced.page}
       >
         {sliced.items.map(host => (

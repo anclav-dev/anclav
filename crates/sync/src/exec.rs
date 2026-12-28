@@ -10,31 +10,30 @@ use crate::landing::Landing;
 use crate::merge::{Action, Side};
 use crate::scan::is_git_path_file;
 use crate::transfer::HashingWriter;
-use crate::tree::{Entry, Hash, Tree};
+use crate::tree::{Entry, Hash, Tree, remove_under};
 use crate::wire::{Request, WireError};
-
-pub(crate) fn remove_under(tree: &mut Tree, path: &str) {
-    let prefix = format!("{path}/");
-    let keys: Vec<String> = tree
-        .range(path.to_owned()..)
-        .take_while(|(p, _)| p.starts_with(path))
-        .filter(|(p, _)| *p == path || p.starts_with(&prefix))
-        .map(|(p, _)| p.clone())
-        .collect();
-    for k in keys {
-        tree.remove(&k);
-    }
-}
 
 /// Where a tree already has the content of the files about to be sent (`wanted`),
 /// so they are copied locally (a rename) instead of sent.
-pub(crate) fn by_hash(tree: &Tree, wanted: &HashSet<Hash>) -> HashMap<Hash, String> {
+/// A side receiving no files skips the tree walk entirely.
+pub(crate) fn by_hash(tree: &Tree, side: Side, phases: &[Vec<Action>]) -> HashMap<Hash, String> {
+    let wanted: HashSet<Hash> = phases
+        .iter()
+        .flatten()
+        .filter_map(|a| match a {
+            Action::Send { to, entry, .. } if *to == side => entry.hash(),
+            _ => None,
+        })
+        .collect();
     if wanted.is_empty() {
         return HashMap::new();
     }
     tree.iter()
-        .filter(|(p, _)| !is_git_path_file(p))
-        .filter_map(|(p, e)| e.hash().filter(|h| wanted.contains(h)).map(|h| (h, p.clone())))
+        .filter_map(|(path, entry)| {
+            let hash = entry.hash()?;
+            // Folding every component for Git rules is expensive on large trees.
+            (wanted.contains(&hash) && !is_git_path_file(path)).then(|| (hash, path.clone()))
+        })
         .collect()
 }
 

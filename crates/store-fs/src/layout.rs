@@ -218,6 +218,11 @@ impl Layout {
         self.runs().join(short_name(id.as_str()))
     }
 
+    /// Transient start-source marker (`ssh` or `cli`) inside a profile's run directory.
+    pub fn start_source(&self, id: &ProfileId) -> PathBuf {
+        self.run(id).join(crate::start_source::START_SOURCE_FILE)
+    }
+
     /// A folder to bind as a project, as its real path (links resolved, each name
     /// as the disk spells it, so one folder reads alike however it was typed): it must
     /// exist, be a folder, neither lie inside the data directory nor hold it, and pass

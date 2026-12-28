@@ -347,4 +347,16 @@ export const esNetwork: Record<string, string> = {
   // Proxy library pagination.
   'Proxy pages': 'Páginas de proxies',
   'Blocked host pages': 'Páginas de hosts bloqueados',
+
+  // Local VPN / proxy auto-detect.
+  'Detect local VPN': 'Detectar VPN local',
+  'Scanning…': 'Buscando…',
+  'Auth required': 'Requiere autenticación',
+  'Enter credentials': 'Introducir credenciales',
+  'No local VPN proxy found on 127.0.0.1. Enable the local SOCKS5/HTTP port in your VPN app (Clash, v2rayN, Hiddify, Amnezia, Nekoray) and scan again.':
+    'No se encontró ningún proxy VPN local en 127.0.0.1. Activa el puerto local SOCKS5/HTTP en tu app de VPN (Clash, v2rayN, Hiddify, Amnezia, Nekoray) y vuelve a buscar.',
+  'This local proxy requires authentication. Add user:pass@ before the address.':
+    'Este proxy local requiere autenticación. Añade user:pass@ antes de la dirección.',
+  'This looks like a {scheme}:// VPN link. Run your VPN app locally and click "Detect local VPN" to connect through its local port.':
+    'Parece un enlace VPN {scheme}://. Ejecuta tu app de VPN localmente y haz clic en «Detectar VPN local» para conectar por su puerto local.',
 }

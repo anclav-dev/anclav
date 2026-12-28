@@ -174,3 +174,20 @@ fn tool_ask_alert_defaults_to_notify_and_surfaces_in_settings_view() {
         assert_eq!(serde_json::to_value(&after).unwrap()["toolAskAlert"], expected);
     }
 }
+
+#[test]
+fn ssh_no_autostart_defaults_false_and_surfaces_in_settings_view() {
+    let dir = tempfile::tempdir().unwrap();
+    let layout = Layout::new(dir.path());
+    let vault = Vault::for_tests(&layout, ProgramDirs::only(Vec::new()));
+    let core = Core::new(layout, vault, PathBuf::new(), PathBuf::new());
+
+    let before = view(&core).unwrap();
+    assert!(!before.ssh.no_autostart);
+    assert_eq!(serde_json::to_value(&before).unwrap()["ssh"]["noAutostart"], false);
+
+    core.settings.update(|s| s.ssh_no_autostart = true).unwrap();
+    let after = view(&core).unwrap();
+    assert!(after.ssh.no_autostart);
+    assert_eq!(serde_json::to_value(&after).unwrap()["ssh"]["noAutostart"], true);
+}

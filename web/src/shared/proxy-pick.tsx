@@ -13,6 +13,7 @@ import {
 import { hasFlag } from './flag-svgs'
 import { t } from './i18n'
 import { cn } from './lib/cn'
+import { LocalVpnDetect } from './local-vpn-detect'
 import { explicitProxyScheme, resolveProxyLine } from './proxy-protocol'
 import { Button } from './ui/button'
 import { Flag } from './ui/flag'
@@ -34,7 +35,7 @@ function isProtocolChoice(v: string | undefined): v is ProxyProtocolChoice {
 }
 
 export function ProxyPicker({
-  proxies, value, typed, disabled, profileId, forEntryHop, protocol, onProtocol, onPick, onAdded, onStartAdd, line, onLine, error,
+  proxies, value, typed, disabled, profileId, forEntryHop, allowLocalDetect = true, protocol, onProtocol, onPick, onAdded, onStartAdd, line, onLine, error,
 }: {
   /** The saved proxies; null while they load. */
   proxies: readonly SavedProxyView[] | null
@@ -47,6 +48,8 @@ export function ProxyPicker({
   profileId?: string
   /** True when picking an entry hop or server route (skips remote probing of local hosts). */
   forEntryHop?: boolean
+  /** Show 1-click local VPN/proxy discovery on 127.0.0.1 (false for remote server profiles). */
+  allowLocalDetect?: boolean
   /** Selected protocol for schemeless lines (`auto` by default). */
   protocol?: ProxyProtocolChoice
   onProtocol?: (next: ProxyProtocolChoice) => void
@@ -62,6 +65,20 @@ export function ProxyPicker({
   error?: string
 }) {
   const [addingAsked, setAdding] = useState(false)
+  const [ownLine, setOwnLine] = useState('')
+  const [ownProtocol, setOwnProtocol] = useState<ProxyProtocolChoice>('auto')
+  const [authNotice, setAuthNotice] = useState('')
+  const activeLine = line ?? ownLine
+  const setActiveLine = (next: string) => {
+    setAuthNotice('')
+    if (onLine) onLine(next)
+    else setOwnLine(next)
+  }
+  const activeProtocol = protocol ?? ownProtocol
+  const setActiveProtocol = (next: ProxyProtocolChoice) => {
+    if (onProtocol) onProtocol(next)
+    else setOwnProtocol(next)
+  }
   // With nothing saved yet, adding one is the only way: its line shows at once.
   const adding = addingAsked || (proxies !== null && proxies.length === 0 && !value && !typed)
   const current = adding ? ADD_NEW : value ?? (typed ? TYPED : '')
@@ -83,19 +100,36 @@ export function ProxyPicker({
       onStartAdd?.()
     } else {
       const picked = proxies?.find(p => p.id === next)
-      if (picked) { setAdding(false); onPick(picked) }
+      if (picked) { setAdding(false); setAuthNotice(''); setOwnLine(''); setOwnProtocol('auto'); onPick(picked) }
     }
   }
+  const lineError = error || authNotice || undefined
   return (
     <div className="flex w-full min-w-0 flex-col gap-1.5">
       <OptionSelect label={t('Proxy')} className="w-full max-w-sm" value={current} options={options}
         disabled={disabled || proxies === null} onChange={choose} />
       {adding ? (
         <NewProxyLine disabled={disabled} profileId={profileId} forEntryHop={forEntryHop}
-          protocol={protocol} onProtocol={onProtocol} line={line} onLine={onLine} error={error}
-          onSaved={saved => { setAdding(false); onAdded?.(saved); onPick(saved) }} />
+          protocol={activeProtocol} onProtocol={setActiveProtocol} line={activeLine} onLine={setActiveLine} error={lineError}
+          onSaved={saved => { setAdding(false); setAuthNotice(''); onAdded?.(saved); onPick(saved) }} />
       ) : error ? (
         <span className="text-2xs text-destructive-foreground"><VisibleText text={error} /></span>
+      ) : null}
+      {allowLocalDetect ? (
+        <LocalVpnDetect
+          mode="pick"
+          className="max-w-sm"
+          savedProxies={proxies}
+          disabled={disabled || proxies === null}
+          onPick={saved => { setAdding(false); setAuthNotice(''); onAdded?.(saved); onPick(saved) }}
+          onRequireAuth={item => {
+            setAdding(true)
+            onStartAdd?.()
+            setActiveLine(`${item.kind}://${item.endpoint}`)
+            setActiveProtocol(item.kind)
+            setAuthNotice(t('This local proxy requires authentication. Add user:pass@ before the address.'))
+          }}
+        />
       ) : null}
     </div>
   )

@@ -323,4 +323,7 @@ export const ruSettings: Record<string, string> = {
   'Shows a system notification and a badge on the system tray icon.': 'Показывает системное уведомление и значок в области уведомлений.',
   'Brings the anclav window to the front right away.': 'Сразу выводит окно anclav на передний план.',
   'Shows a system notification and brings the anclav window to the front.': 'Показывает системное уведомление и выводит окно anclav на передний план.',
+  "Don't start the VM on SSH connection": 'Не запускать VM при подключении по SSH',
+  'Keep stopped local machines off when an editor or SSH client reconnects.':
+    'Оставлять остановленные локальные машины выключенными при переподключении редактора или SSH-клиента.',
 }

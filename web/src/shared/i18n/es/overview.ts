@@ -323,16 +323,16 @@ export const esOverview: Record<string, string> = {
   "What's new in {version}": 'Novedades en {version}',
   'Your profiles and settings are preserved. Here is what changed in this update:':
     'Tus perfiles y ajustes se conservan. Esto es lo nuevo en esta actualización:',
-  'Windows 11 & quick setup': 'Windows 11 y configuración rápida',
-  'Native WSL2 engine, dark one-click installer, frameless window, and a 3-step setup flow.':
-    'Motor nativo en WSL2, instalador oscuro en un clic, ventana sin bordes y asistente en 3 pasos.',
-  'Live OpenCode & Near AI': 'OpenCode en vivo y Near AI',
-  'Instant Connect modal updates for OpenCode, full Near AI model list, and automatic SSH config setup.':
-    'Actualización instantánea de OpenCode al conectar, lista completa de modelos Near AI y configuración SSH automática.',
-  'Smoother browser & workspace': 'Navegador y espacio de trabajo mejorados',
-  'Closing the last browser tab keeps the window open, responsive topbar icons on narrow windows, and calmer banners.':
-    'Cerrar la última pestaña mantiene la ventana abierta, iconos adaptables en ventanas estrechas y avisos más limpios.',
-  'Fluid launch & 3-OS polish': 'Inicio fluido y adaptación a 3 SO',
-  'Smooth startup animation and native shortcuts & instructions for macOS, Linux, and Windows.':
-    'Animación de inicio fluida y atajos e instrucciones nativas para macOS, Linux y Windows.',
+  '1-click local VPN & proxy detection': 'Detección de VPN y proxy local en 1 clic',
+  'Detect running local SOCKS5 and HTTP VPN bridges right inside profile network setup and Settings.':
+    'Detecta puentes VPN locales SOCKS5 y HTTP activos directamente desde la red del perfil y Ajustes.',
+  'Control SSH auto-start': 'Control del inicio automático por SSH',
+  'Stop editors from waking turned-off local VMs on reconnect, with clearer wake sources in the journal.':
+    'Evita que los editores enciendan VMs locales apagadas al reconectar, con el origen de arranque claro en el registro.',
+  'Faster, safer project sync': 'Sincronización de proyectos más rápida y segura',
+  'Scans only changed folders per batch and protects local files after guest read errors or name clashes.':
+    'Escanea solo las carpetas modificadas y protege los archivos locales ante errores de lectura o conflictos de nombres.',
+  'Linux AppImage & 3-OS polish': 'AppImage de Linux y mejoras en 3 SO',
+  'Self-contained offline Linux AppImage, cleaner proxy and server pagination, and smoother Windows WSL2 SSH sync.':
+    'AppImage de Linux autónomo sin conexión, paginación más clara de proxies y servidores, y sincronización SSH fluida en Windows WSL2.',
 }

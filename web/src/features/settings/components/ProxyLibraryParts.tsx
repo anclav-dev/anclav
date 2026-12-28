@@ -2,9 +2,10 @@
    filter bar, header actions, inline add row (reusing `NewProxyLine`), and dialogs. */
 import { ListPlusIcon, PlusIcon, RefreshCwIcon, Trash2Icon, XIcon } from 'lucide-react'
 
-import type { SavedProxyView } from '~/shared/api'
+import type { DetectedLocalProxyView, ProxyProtocolChoice, SavedProxyView } from '~/shared/api'
 import { t } from '~/shared/i18n'
 import { IpQualityModal } from '~/shared/ip-quality/IpQualityModal'
+import { LocalVpnDetect } from '~/shared/local-vpn-detect'
 import { BulkImportDialog } from '~/shared/proxy-bulk-import'
 import { NewProxyLine } from '~/shared/proxy-pick'
 import { Button, IconButton } from '~/shared/ui/button'
@@ -45,16 +46,36 @@ export function ProxyLibraryFilterBar({ query, statusFilter, onQuery, onStatus }
   )
 }
 
-export function ProxyLibraryAddRow({ onSaved, onClose }: {
+export function ProxyLibraryAddRow({
+  line, onLine, protocol, onProtocol, error, onSaved, onClose,
+}: {
+  line?: string
+  onLine?: (next: string) => void
+  protocol?: ProxyProtocolChoice
+  onProtocol?: (next: ProxyProtocolChoice) => void
+  error?: string
   onSaved: (proxy: SavedProxyView) => void
   onClose: () => void
 }) {
   return (
     <div className="flex items-start justify-between gap-3 px-3 py-3 sm:px-4">
-      <NewProxyLine className="w-full max-w-md" onSaved={onSaved} />
+      <NewProxyLine className="w-full max-w-md" line={line} onLine={onLine}
+        protocol={protocol} onProtocol={onProtocol} error={error} onSaved={onSaved} />
       <IconButton label={t('Close')} onClick={onClose}>
         <XIcon aria-hidden />
       </IconButton>
+    </div>
+  )
+}
+
+export function ProxyLibraryLocalRow({ proxies, onSaved, onRequireAuth }: {
+  proxies: readonly SavedProxyView[]
+  onSaved: (proxy: SavedProxyView) => void
+  onRequireAuth: (item: DetectedLocalProxyView) => void
+}) {
+  return (
+    <div className="px-3 py-2.5 sm:px-4">
+      <LocalVpnDetect mode="library" savedProxies={proxies} onPick={onSaved} onRequireAuth={onRequireAuth} />
     </div>
   )
 }

@@ -92,20 +92,20 @@ async function baseProfile(overrides: Partial<ProfileDetail> = {}): Promise<Prof
 }
 
 describe('Settings lists pagination', () => {
-  it('paginates 9 saved proxies at 8 per page', async () => {
-    api.listProxies = async () => Array.from({ length: 9 }, (_, i) => makeProxy(i + 1))
+  it('paginates 6 saved proxies at 5 per page', async () => {
+    api.listProxies = async () => Array.from({ length: 6 }, (_, i) => makeProxy(i + 1))
     api.onProxyCheck = () => () => {}
 
     renderUi(h(ProxyLibrarySection))
-    assert.ok(await screen.findByText('1–8 / 9'))
+    assert.ok(await screen.findByText('1–5 / 6'))
     assert.ok(screen.getByText('Proxy 01'))
-    assert.ok(screen.getByText('Proxy 08'))
-    assert.equal(screen.queryByText('Proxy 09'), null)
+    assert.ok(screen.getByText('Proxy 05'))
+    assert.equal(screen.queryByText('Proxy 06'), null)
 
     const nav = screen.getByRole('navigation', { name: 'Proxy pages' })
     await userClick(within(nav).getByRole('button', { name: 'Page 2' }))
-    assert.ok(screen.getByText('9–9 / 9'))
-    assert.ok(screen.getByText('Proxy 09'))
+    assert.ok(screen.getByText('6–6 / 6'))
+    assert.ok(screen.getByText('Proxy 06'))
     assert.equal(screen.queryByText('Proxy 01'), null)
   })
 
@@ -155,9 +155,9 @@ describe('Settings lists pagination', () => {
 })
 
 describe('Profile lists pagination', () => {
-  it('paginates Snapshots and Tool runs at 5 per page', async () => {
+  it('paginates Snapshots and Tool runs at 10 per page', async () => {
     const nowSecs = Math.floor(Date.now() / 1000)
-    const snaps: SnapshotView[] = Array.from({ length: 7 }, (_, i) => ({
+    const snaps: SnapshotView[] = Array.from({ length: 12 }, (_, i) => ({
       id: `snap-${i + 1}`,
       name: `Snap ${i + 1}`,
       createdAtSecs: nowSecs - i * 60,
@@ -168,15 +168,15 @@ describe('Profile lists pagination', () => {
     const profile = await baseProfile()
 
     const snapView = renderUi(h(SnapshotsSection, { profile, onChange: () => {} }))
-    assert.ok(await screen.findByText('1–5 / 7'))
+    assert.ok(await screen.findByText('1–10 / 12'))
     assert.ok(screen.getByText('Snap 1'))
-    assert.equal(screen.queryByText('Snap 6'), null)
+    assert.equal(screen.queryByText('Snap 11'), null)
     await userClick(within(screen.getByRole('navigation', { name: 'Snapshot pages' })).getByRole('button', { name: 'Page 2' }))
-    assert.ok(screen.getByText('6–7 / 7'))
-    assert.ok(screen.getByText('Snap 6'))
+    assert.ok(screen.getByText('11–12 / 12'))
+    assert.ok(screen.getByText('Snap 11'))
     snapView.unmount()
 
-    const runs: ToolRun[] = Array.from({ length: 7 }, (_, i) => ({
+    const runs: ToolRun[] = Array.from({ length: 12 }, (_, i) => ({
       id: `run-${i + 1}`,
       toolName: `cmd-${i + 1}`,
       project: 'proj',
@@ -190,15 +190,15 @@ describe('Profile lists pagination', () => {
     api.onToolAsks = () => () => {}
 
     renderUi(h(ToolRunsSection, { profileId: 'work' }))
-    assert.ok(await screen.findByText('1–5 / 7'))
+    assert.ok(await screen.findByText('1–10 / 12'))
     assert.ok(screen.getByText('cmd-1'))
-    assert.equal(screen.queryByText('cmd-6'), null)
+    assert.equal(screen.queryByText('cmd-11'), null)
     await userClick(within(screen.getByRole('navigation', { name: 'Tool run pages' })).getByRole('button', { name: 'Page 2' }))
-    assert.ok(screen.getByText('6–7 / 7'))
-    assert.ok(screen.getByText('cmd-6'))
+    assert.ok(screen.getByText('11–12 / 12'))
+    assert.ok(screen.getByText('cmd-11'))
   })
 
-  it('paginates Browser extensions, Ports, Variables, Own models, and Blocked hosts at 5 per page', async () => {
+  it('paginates Browser extensions, Ports, Variables, Own models, and Blocked hosts at 10 per page', async () => {
     api.onBrowserState = () => () => {}
     api.onPorts = () => () => {}
 
@@ -208,7 +208,7 @@ describe('Profile lists pagination', () => {
         auto_geo: true, webrtc: 'auto', noise: { canvas: true, audio: true, text: true },
         webgl: 'auto', fonts: 'auto', cores: 'auto', media: 'auto', voices: 'auto',
         dnt: false, start_pages: [], restore_session: true, theme: 'dark', ublock_enabled: false,
-        addons: Array.from({ length: 6 }, (_, i) => ({
+        addons: Array.from({ length: 11 }, (_, i) => ({
           id: `ext-${i + 1}`, name: `Addon ${i + 1}`, version: '1.0', sha256: 'abc', enabled: true,
         })),
       },
@@ -224,61 +224,61 @@ describe('Profile lists pagination', () => {
       fonts: null,
     }
     const extView = renderUi(h(BrowserAddonsSection, { id: 'p1', view: addonsView, save: () => {}, onView: () => {} }))
-    assert.ok(screen.getByText('1–5 / 6'))
-    assert.equal(screen.queryByText('Addon 6'), null)
+    assert.ok(screen.getByText('1–10 / 11'))
+    assert.equal(screen.queryByText('Addon 11'), null)
     await userClick(within(screen.getByRole('navigation', { name: 'Extension pages' })).getByRole('button', { name: 'Page 2' }))
-    assert.ok(screen.getByText('Addon 6'))
+    assert.ok(screen.getByText('Addon 11'))
     extView.unmount()
 
     const profileWithPortsAndBlocked = await baseProfile({
-      ports: Array.from({ length: 6 }, (_, i) => ({
+      ports: Array.from({ length: 11 }, (_, i) => ({
         guestPort: 3001 + i, process: `srv-${i + 1}`, hostPort: 3001 + i, pinned: false, listening: true,
       })),
       privacy: {
         presets: [],
-        blocked: Array.from({ length: 6 }, (_, i) => ({ name: `h${i + 1}.example`, shown: `h${i + 1}.example` })),
+        blocked: Array.from({ length: 11 }, (_, i) => ({ name: `h${i + 1}.example`, shown: `h${i + 1}.example` })),
       },
     })
     const portsView = renderUi(h(PortsSection, { profile: profileWithPortsAndBlocked, running: true }))
-    assert.ok(screen.getByText('1–5 / 6'))
-    assert.equal(screen.queryByText(':3006'), null)
+    assert.ok(screen.getByText('1–10 / 11'))
+    assert.equal(screen.queryByText(':3011'), null)
     await userClick(within(screen.getByRole('navigation', { name: 'Port pages' })).getByRole('button', { name: 'Page 2' }))
-    assert.ok(screen.getByText(':3006'))
+    assert.ok(screen.getByText(':3011'))
     portsView.unmount()
 
     const blockedView = renderUi(h(BlockedHostsSection, { profile: profileWithPortsAndBlocked, onChange: () => {} }))
-    assert.ok(screen.getByText('1–5 / 6'))
-    assert.equal(screen.queryByText('h6.example'), null)
+    assert.ok(screen.getByText('1–10 / 11'))
+    assert.equal(screen.queryByText('h11.example'), null)
     await userClick(within(screen.getByRole('navigation', { name: 'Blocked host pages' })).getByRole('button', { name: 'Page 2' }))
-    assert.ok(screen.getByText('h6.example'))
+    assert.ok(screen.getByText('h11.example'))
     blockedView.unmount()
 
     const harnessesView: HarnessesView = {
       harnesses: [],
       providers: [],
       claudeCode: null,
-      variables: Array.from({ length: 6 }, (_, i) => `SECRET_VAR_${i + 1}`),
-      endpoints: Array.from({ length: 6 }, (_, i) => ({
+      variables: Array.from({ length: 11 }, (_, i) => `SECRET_VAR_${i + 1}`),
+      endpoints: Array.from({ length: 11 }, (_, i) => ({
         name: `Endpoint ${i + 1}`, kind: 'openai-compatible', url: `https://ep${i + 1}.example/v1`,
         models: ['m1'], hasKey: false, opens: null, blocked: null,
       })),
     }
     const varsView = renderUi(h(VariablesSection, { profileId: 'p1', view: harnessesView, work: IDLE_WORK }))
-    assert.ok(screen.getByText('1–5 / 6'))
-    assert.equal(screen.queryByText('SECRET_VAR_6'), null)
+    assert.ok(screen.getByText('1–10 / 11'))
+    assert.equal(screen.queryByText('SECRET_VAR_11'), null)
     await userClick(within(screen.getByRole('navigation', { name: 'Variable pages' })).getByRole('button', { name: 'Page 2' }))
-    assert.ok(screen.getByText('SECRET_VAR_6'))
+    assert.ok(screen.getByText('SECRET_VAR_11'))
     varsView.unmount()
 
     renderUi(h(EndpointsSection, { profileId: 'p1', view: harnessesView, blocked: [], work: IDLE_WORK, onAdded: () => {} }))
-    assert.ok(screen.getByText('1–5 / 6'))
-    assert.equal(screen.queryByText('Endpoint 6'), null)
+    assert.ok(screen.getByText('1–10 / 11'))
+    assert.equal(screen.queryByText('Endpoint 11'), null)
     await userClick(within(screen.getByRole('navigation', { name: 'Model endpoint pages' })).getByRole('button', { name: 'Page 2' }))
-    assert.ok(screen.getByText('Endpoint 6'))
+    assert.ok(screen.getByText('Endpoint 11'))
   })
 
-  it('paginates Journal requests at 20 per page and resets to page 1 on search', async () => {
-    const rows: JournalRow[] = Array.from({ length: 25 }, (_, i) => ({
+  it('paginates Journal requests at 10 per page and resets to page 1 on search', async () => {
+    const rows: JournalRow[] = Array.from({ length: 15 }, (_, i) => ({
       id: i + 1,
       atMs: 1_750_000_000_000 + i * 1000,
       durationMs: 120,
@@ -309,18 +309,18 @@ describe('Profile lists pagination', () => {
     })
 
     renderUi(h(JournalSection, { profileId: 'p1', running: false }))
-    assert.ok(await screen.findByText('1–20 / 25'))
-    // Reversed (newest first): model-25..model-06 on page 1, model-05..model-01 on page 2.
-    assert.ok(screen.getByText('model-25'))
+    assert.ok(await screen.findByText('1–10 / 15'))
+    // Reversed (newest first): model-15..model-06 on page 1, model-05..model-01 on page 2.
+    assert.ok(screen.getByText('model-15'))
     assert.equal(screen.queryByText('model-05'), null)
 
     const nav = screen.getByRole('navigation', { name: 'Journal pages' })
     await userClick(within(nav).getByRole('button', { name: 'Page 2' }))
-    assert.ok(screen.getByText('21–25 / 25'))
+    assert.ok(screen.getByText('11–15 / 15'))
     assert.ok(screen.getByText('model-01'))
 
-    fireEvent.change(screen.getByLabelText('Search the journal'), { target: { value: 'model-25' } })
-    await waitFor(() => assert.ok(screen.getByText('model-25')))
+    fireEvent.change(screen.getByLabelText('Search the journal'), { target: { value: 'model-15' } })
+    await waitFor(() => assert.ok(screen.getByText('model-15')))
     assert.equal(screen.queryByRole('navigation', { name: 'Journal pages' }), null)
   })
 })

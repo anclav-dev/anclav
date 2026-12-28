@@ -297,8 +297,8 @@ describe('Profile Vault 4th official module', () => {
       hasNotes: false,
       updatedAtUnix: 1_750_000_000 + i,
     })
-    const initialEntries = Array.from({ length: 8 }, (_, idx) => makeEntry(idx + 1))
-    const browserLogins = Array.from({ length: 7 }, (_, idx) => ({
+    const initialEntries = Array.from({ length: 13 }, (_, idx) => makeEntry(idx + 1))
+    const browserLogins = Array.from({ length: 12 }, (_, idx) => ({
       id: `bl-${idx + 1}`,
       hostname: `https://site-${idx + 1}.example`,
       username: `u${idx + 1}`,
@@ -313,8 +313,8 @@ describe('Profile Vault 4th official module', () => {
     })
     api.importAllBrowserLoginsToVault = () => Promise.resolve({
       imported: 1,
-      skipped: 6,
-      entries: [...initialEntries, makeEntry(9)],
+      skipped: 11,
+      entries: [...initialEntries, makeEntry(14)],
     })
 
     renderUi(h(VaultSection, {
@@ -327,23 +327,23 @@ describe('Profile Vault 4th official module', () => {
     await userClick(screen.getByRole('button', { name: 'Change storage…' }))
     assert.equal(openedSecrets, true)
 
-    // Vault entries paginated at 5 per page (Entry 01..05 visible, Entry 06 on page 2).
+    // Vault entries paginated at 10 per page (Entry 01..10 visible, Entry 11 on page 2).
     await waitFor(() => assert.ok(screen.getByText('Entry 01')))
-    assert.equal(screen.queryByText('Entry 06'), null)
+    assert.equal(screen.queryByText('Entry 11'), null)
     const vaultNav = screen.getByRole('navigation', { name: 'Vault entries pages' })
     await userClick(within(vaultNav).getByRole('button', { name: 'Page 2' }))
-    await waitFor(() => assert.ok(screen.getByText('Entry 06')))
+    await waitFor(() => assert.ok(screen.getByText('Entry 11')))
     assert.equal(screen.queryByText('Entry 01'), null)
 
-    // Browser logins paginated at 5 per page (site-1..site-5 visible, site-6 on page 2).
+    // Browser logins paginated at 10 per page (site-1..site-10 visible, site-11 on page 2).
     await waitFor(() => assert.ok(screen.getByText('site-1.example')))
-    assert.equal(screen.queryByText('site-6.example'), null)
+    assert.equal(screen.queryByText('site-11.example'), null)
     const loginsNav = screen.getByRole('navigation', { name: 'Browser logins pages' })
     await userClick(within(loginsNav).getByRole('button', { name: 'Page 2' }))
-    await waitFor(() => assert.ok(screen.getByText('site-6.example')))
+    await waitFor(() => assert.ok(screen.getByText('site-11.example')))
 
-    // Import all updates Vault entries live (Entry 09 appears on page 2).
+    // Import all updates Vault entries live (Entry 14 appears on page 2).
     await userClick(screen.getByRole('button', { name: 'Import all' }))
-    await waitFor(() => assert.ok(screen.getByText('Entry 09')))
+    await waitFor(() => assert.ok(screen.getByText('Entry 14')))
   })
 })

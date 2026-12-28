@@ -348,4 +348,16 @@ export const zhNetwork: Record<string, string> = {
   // Proxy library pagination.
   'Proxy pages': '代理分页',
   'Blocked host pages': '已屏蔽主机分页',
+
+  // Local VPN / proxy auto-detect.
+  'Detect local VPN': '检测本地 VPN',
+  'Scanning…': '正在扫描…',
+  'Auth required': '需要认证',
+  'Enter credentials': '输入凭据',
+  'No local VPN proxy found on 127.0.0.1. Enable the local SOCKS5/HTTP port in your VPN app (Clash, v2rayN, Hiddify, Amnezia, Nekoray) and scan again.':
+    '在 127.0.0.1 上未检测到本地 VPN 代理。请在你的 VPN 应用（Clash、v2rayN、Hiddify、Amnezia、Nekoray）中启用本地 SOCKS5/HTTP 端口后重新扫描。',
+  'This local proxy requires authentication. Add user:pass@ before the address.':
+    '此本地代理需要认证。请在地址前添加 user:pass@。',
+  'This looks like a {scheme}:// VPN link. Run your VPN app locally and click "Detect local VPN" to connect through its local port.':
+    '这看起来是一个 {scheme}:// VPN 链接。请在本地运行你的 VPN 应用，然后点击“检测本地 VPN”通过其本地端口连接。',
 }

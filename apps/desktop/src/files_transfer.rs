@@ -206,8 +206,8 @@ impl Running<'_> {
         }
         #[cfg(feature = "headless-daemon")]
         {
-            let _ = events;
             use tauri::Emitter;
+            let _ = events;
             let _ = app.emit(
                 "win-transfer-event",
                 serde_json::json!({ "transfer": &self.id, "event": &ev }),

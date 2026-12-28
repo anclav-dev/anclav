@@ -323,4 +323,7 @@ export const koSettings: Record<string, string> = {
   'Shows a system notification and a badge on the system tray icon.': '시스템 알림과 시스템 트레이 아이콘 배지를 표시합니다.',
   'Brings the anclav window to the front right away.': 'anclav 창을 즉시 맨 앞으로 가져옵니다.',
   'Shows a system notification and brings the anclav window to the front.': '시스템 알림을 표시하고 anclav 창을 맨 앞으로 가져옵니다.',
+  "Don't start the VM on SSH connection": 'SSH 연결 시 VM 자동 시작 안 함',
+  'Keep stopped local machines off when an editor or SSH client reconnects.':
+    '편집기나 SSH 클라이언트가 다시 연결되어도 중지된 로컬 머신을 켜지 않습니다.',
 }

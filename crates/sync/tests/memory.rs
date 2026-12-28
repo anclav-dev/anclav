@@ -60,18 +60,36 @@ fn the_state_of_fifty_thousand_files() {
     let first = t.elapsed();
     engine.save();
     let after = rss_mib();
-    let t = std::time::Instant::now();
-    fs::write(host.join("src/d000/f0.txt"), "changed").unwrap();
-    engine
-        .cycle(
-            &mut conn,
-            0,
-            Changes::Paths(["src/d000/f0.txt".to_owned()].into()),
-            Changes::Nothing,
-        )
-        .unwrap();
-    eprintln!(
-        "first sync {first:?}; one edit {:?}; RSS {before:.0} -> {after:.0} MiB (both sides' state and caches)",
-        t.elapsed()
-    );
+    eprintln!("first sync {first:?}, RSS {before:.0} -> {after:.0} MiB (both sides' state and caches)");
+    let path = "src/d000/f0.txt";
+    let guest = home.join(WORK_DIR).join("proj");
+    for from_host in [true, false] {
+        let (src, dst) = if from_host {
+            (&host, &guest)
+        } else {
+            (&guest, &host)
+        };
+        let mut times = Vec::new();
+        for i in 0..21 {
+            let text = format!("edit {i} from host {from_host}");
+            let changed = Changes::Paths([path.to_owned()].into());
+            let (host_changes, guest_changes) = if from_host {
+                (changed, Changes::Nothing)
+            } else {
+                (Changes::Nothing, changed)
+            };
+            let t = std::time::Instant::now();
+            fs::write(src.join(path), &text).unwrap();
+            let cycle = engine.cycle(&mut conn, 0, host_changes, guest_changes).unwrap();
+            times.push(t.elapsed());
+            assert_eq!((cycle.changes, cycle.refused), (1, 0));
+            assert_eq!(fs::read_to_string(dst.join(path)).unwrap(), text);
+        }
+        times.sort_unstable();
+        let source = if from_host { "host" } else { "guest" };
+        eprintln!(
+            "one edit on {source}, median {:?}, p95 {:?}",
+            times[10], times[19]
+        );
+    }
 }

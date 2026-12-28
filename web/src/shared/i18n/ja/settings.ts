@@ -323,4 +323,7 @@ export const jaSettings: Record<string, string> = {
   'Shows a system notification and a badge on the system tray icon.': 'システム通知を表示し、システムトレイアイコンにバッジを付けます。',
   'Brings the anclav window to the front right away.': 'anclav ウィンドウをすぐに最前面に表示します。',
   'Shows a system notification and brings the anclav window to the front.': 'システム通知を表示し、anclav ウィンドウを最前面に表示します。',
+  "Don't start the VM on SSH connection": 'SSH 接続時に VM を自動起動しない',
+  'Keep stopped local machines off when an editor or SSH client reconnects.':
+    'エディタや SSH クライアントが再接続しても、停止中のローカルマシンを起動しません。',
 }

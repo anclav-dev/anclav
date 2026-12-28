@@ -177,6 +177,10 @@ pub struct Settings {
     /// Agent apps reach the machines by name: a `Host` entry per profile in a file
     /// the person's ssh config includes.
     pub ssh_config: bool,
+    /// Keep stopped local machines off when an SSH client connects via `anclav proxy`;
+    /// OFF by default (existing wake-on-SSH behavior).
+    #[serde(default)]
+    pub ssh_no_autostart: bool,
     /// The app's language as the person picked it; none: English.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub language: Option<Language>,
@@ -240,6 +244,7 @@ impl Default for Settings {
             connection_log_days: DEFAULT_LOG_DAYS,
             connection_log_file_mib: DEFAULT_LOG_FILE_MIB,
             ssh_config: false,
+            ssh_no_autostart: false,
             language: None,
             keybindings: BTreeMap::new(),
             ui_size: DEFAULT_UI_SIZE,

@@ -5,7 +5,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anclav_domain::{Profile, SavedProxy};
 use anclav_release::MAX_TELEMETRY_BODY_BYTES;
-use anclav_store_fs::{Language, Settings};
+use anclav_store_fs::{Language, Settings, TelemetrySettings};
 use rand::RngCore;
 use serde::Serialize;
 
@@ -16,6 +16,8 @@ use super::collect::{
 use crate::error::{CommandError, CommandResult};
 
 const HEARTBEAT_INTERVAL_SECS: u64 = 86_400;
+pub(super) const INITIAL_EMPTY_DEFER: Duration = Duration::from_secs(5 * 60);
+pub(super) const HEARTBEAT_CHECK_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
 pub(super) const PREVIEW_INSTALL_ID_PLACEHOLDER: &str = "<generated-on-opt-in>";
 
 /// Exact JSON payload sent on daily heartbeats and previewed verbatim in Settings.
@@ -147,6 +149,35 @@ pub(super) const fn is_heartbeat_due(last_sent_unix: Option<u64>, now: u64) -> b
     }
 }
 
+/// Defers the very first heartbeat when the user has opted in before creating
+/// any profile so onboarding does not burn the 24h cooldown on an empty ping.
+pub(super) fn should_defer_empty_initial_ping(
+    settings: &TelemetrySettings,
+    profile_count: usize,
+    uptime: Duration,
+) -> bool {
+    settings.last_sent_unix.is_none() && profile_count == 0 && uptime < INITIAL_EMPTY_DEFER
+}
+
+/// Returns the background heartbeat loop's next sleep interval.
+/// While an opted-in user has not yet sent an initial heartbeat, checks again
+/// after the remaining `INITIAL_EMPTY_DEFER` window instead of waiting 6 hours.
+pub(super) fn next_heartbeat_sleep(
+    settings: &TelemetrySettings,
+    profile_count: usize,
+    uptime: Duration,
+) -> Duration {
+    if settings.enabled && settings.last_sent_unix.is_none() {
+        if should_defer_empty_initial_ping(settings, profile_count, uptime) {
+            return INITIAL_EMPTY_DEFER
+                .saturating_sub(uptime)
+                .max(Duration::from_secs(1));
+        }
+        return INITIAL_EMPTY_DEFER;
+    }
+    HEARTBEAT_CHECK_INTERVAL
+}
+
 pub(super) const fn session_minutes_bucket(elapsed: Duration) -> &'static str {
     match elapsed.as_secs() / 60 {
         0..5 => "<5m",
@@ -176,7 +207,7 @@ pub(super) fn build_payload(input: PayloadInput<'_>) -> TelemetryPayload {
         .flatten()
         .unwrap_or_else(|| PREVIEW_INSTALL_ID_PLACEHOLDER.to_owned());
     let exit_modes = collect_exit_modes(input.settings, input.profiles, input.proxies);
-    let feature_flags = collect_feature_flags(input.settings, input.profiles);
+    let feature_flags = collect_feature_flags(input.settings, input.profiles, input.proxies);
     let connected_editors = collect_connected_editors(input.settings);
     let onboarding_milestones =
         collect_onboarding_milestones(input.settings, input.profiles, input.has_image);

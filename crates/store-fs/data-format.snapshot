@@ -1,6 +1,6 @@
 # The stored types' shape (ADR 0021): `cargo xtask data-format --accept` writes it.
 format 2
-Settings crates/store-fs/src/settings.rs f65511072ba524d1
+Settings crates/store-fs/src/settings.rs 917fbbbc2aa5fc40
 Language crates/store-fs/src/settings.rs 591b54e959e8d7eb
 ImageSource crates/store-fs/src/settings.rs 998cfc0409e0384c
 WindowSize crates/store-fs/src/settings.rs bf308dca027b779b

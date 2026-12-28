@@ -87,6 +87,7 @@ mod snapshots;
 mod ssh_discover;
 mod staged_transfers;
 mod staged_transfers_crypto;
+mod start_source;
 mod store_settings;
 mod telemetry_settings;
 mod templates;
@@ -155,6 +156,10 @@ pub use snapshots::FsSnapshots;
 pub use ssh_discover::{FsSshConfigDiscoverer, MAX_CONFIG_FILE_BYTES, MAX_CONFIG_FILES, discover_ssh_hosts};
 pub use staged_transfers::{FsStagedTransferStore, MAX_STAGED_FILE_BYTES, StagedTransferStoreError};
 pub use staged_transfers_crypto::{STAGED_TRANSFER_MAGIC, StagedTransferKey, StagedTransferKeyProvider};
+pub use start_source::{
+    START_SOURCE_CLI, START_SOURCE_FILE, START_SOURCE_SSH, clear_start_source, normalize_start_source,
+    take_start_source, write_start_source,
+};
 pub use store_settings::{
     DEFAULT_PLACE, MasterKeyBackend, ParseMasterKeyBackendError, PlaceError, SecretStoreSettings,
 };

@@ -214,7 +214,8 @@ export function ExitSection({ profile, onChange, onRestart }: {
       {kind === 'proxy' ? (
         <SettingsRow title={t('Proxy')} icon={<WaypointsIcon />} status={busy ? <Spinner /> : undefined}>
           <ProxyPicker key={profile.id} proxies={library.proxies} value={savedHere ? (exit.savedProxyId ?? null) : null}
-            typed={typed} profileId={profile.id} disabled={busy} onAdded={library.add} onPick={p => bindProxy(p.id)} />
+            typed={typed} profileId={profile.id} allowLocalDetect={profile.location === 'local'}
+            disabled={busy} onAdded={library.add} onPick={p => bindProxy(p.id)} />
         </SettingsRow>
       ) : null}
       {kind === 'wireguard' ? (

@@ -211,9 +211,11 @@ impl Machines {
             {
                 self.reconcile_local_crypt(app, &profile.id);
             }
-            let recorded = core.events.look_events(&profile.id, s, pure_image_older, doing);
-            if let Ok(events) = &recorded {
-                app.state::<Shared>().notifier.on_events(profile, s, events);
+            let recorded = core.events.look_events_with_source(&profile.id, s, pure_image_older, doing, || {
+                anclav_store_fs::take_start_source(&core.layout, &profile.id)
+            });
+            if let Ok(outcome) = &recorded {
+                app.state::<Shared>().notifier.on_events(profile, s, &outcome.events);
             }
             let in_grace = !doing
                 && matches!(
@@ -229,7 +231,7 @@ impl Machines {
             if self.track_grace(profile.id.as_str(), in_grace) && !main_window_focused(app) {
                 app.state::<Shared>().notifier.on_idle_grace(profile);
             }
-            crate::events::told(app, core, &profile.id, recorded.map(|e| !e.is_empty()));
+            crate::events::told(app, core, &profile.id, recorded.map(|o| o.changed));
         } else {
             self.track_grace(profile.id.as_str(), false);
         }

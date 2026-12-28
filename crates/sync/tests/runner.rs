@@ -254,3 +254,137 @@ fn unreachable_guest_backs_off_across_wakes_and_stops_promptly() {
         stopping.elapsed()
     );
 }
+
+/// Stop through the real sync server, then check both forms of the deletion guard.
+fn finish_project(root: &Path, complete: bool) {
+    let host = root.join("host");
+    let home = root.join("guest");
+    let guest = home.join(WORK_DIR).join("proj");
+    let mut project = project(root, &host, &guest);
+    let marker = root.join("proj.unsynced");
+    project.unsynced_marker = Some(marker.clone());
+    let dial = move || {
+        let (a, b) = UnixStream::pair()?;
+        let home = home.clone();
+        std::thread::spawn(move || {
+            let _ = serve(b.try_clone().unwrap(), b, &home);
+        });
+        Ok(a)
+    };
+    let (tx, rx) = mpsc::channel();
+    let (done, result) = mpsc::channel();
+    // Finish on an established connection. Even a full rescan then returns
+    // TreeChanges, with no changed entries for a file that is still unreadable.
+    let finish = std::cell::Cell::new(Some(done));
+    run(project, dial, &tx, &rx, |_| {
+        if let Some(done) = finish.take() {
+            tx.send(Wake::Finish(done)).unwrap();
+        }
+    });
+    assert_eq!(result.recv().unwrap(), complete);
+    let state = anclav_sync::state::State::load(&root.join("state.json"), "b");
+    assert_eq!(state.last_sync_complete, Some(complete));
+    assert_eq!(marker.exists(), !complete);
+}
+
+#[test]
+fn an_unreadable_guest_file_keeps_the_delete_guard_until_it_lands() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let _one = one_runner();
+    let dirs = tempfile::tempdir().unwrap();
+    let root = dirs.path();
+    let guest = root.join("guest").join(WORK_DIR).join("proj");
+    fs::create_dir_all(&guest).unwrap();
+    fs::create_dir(root.join("host")).unwrap();
+    let file = guest.join("draft.txt");
+    fs::write(&file, "only in guest").unwrap();
+    std::os::unix::fs::symlink("/outside", guest.join("link")).unwrap();
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o000)).unwrap();
+    if fs::File::open(&file).is_ok() {
+        return; // A privileged test process can still read it.
+    }
+    finish_project(root, false);
+    assert!(!root.join("host/draft.txt").exists());
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+    finish_project(root, true);
+    assert_eq!(
+        fs::read_to_string(root.join("host/draft.txt")).unwrap(),
+        "only in guest"
+    );
+}
+
+#[test]
+fn a_guest_name_clash_keeps_the_delete_guard_until_renamed() {
+    let _one = one_runner();
+    let dirs = tempfile::tempdir().unwrap();
+    let root = dirs.path();
+    let guest = root.join("guest").join(WORK_DIR).join("proj");
+    fs::create_dir_all(&guest).unwrap();
+    fs::create_dir(root.join("host")).unwrap();
+    fs::write(guest.join("Report.txt"), "first").unwrap();
+    if guest.join("report.txt").exists() {
+        return; // The test volume itself is case insensitive.
+    }
+    fs::write(guest.join("report.txt"), "second").unwrap();
+    finish_project(root, false);
+    assert!(!root.join("host/Report.txt").exists());
+    fs::rename(guest.join("report.txt"), guest.join("second.txt")).unwrap();
+    finish_project(root, true);
+    assert_eq!(fs::read_to_string(root.join("host/Report.txt")).unwrap(), "first");
+    assert_eq!(
+        fs::read_to_string(root.join("host/second.txt")).unwrap(),
+        "second"
+    );
+}
+
+#[test]
+fn intentionally_excluded_files_and_external_links_do_not_block_a_stop() {
+    let _one = one_runner();
+    let dirs = tempfile::tempdir().unwrap();
+    let root = dirs.path();
+    let guest = root.join("guest").join(WORK_DIR).join("proj");
+    fs::create_dir_all(guest.join("target")).unwrap();
+    fs::create_dir(root.join("host")).unwrap();
+    fs::write(guest.join("target/output"), "ignored").unwrap();
+    std::os::unix::fs::symlink("/outside", guest.join("link")).unwrap();
+    finish_project(root, true);
+    assert_eq!(fs::read_dir(root.join("host")).unwrap().count(), 0);
+}
+
+#[test]
+fn an_unreadable_host_path_keeps_the_guard_for_new_guest_work() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let _one = one_runner();
+    for blocked in ["src/draft.txt", "src"] {
+        let dirs = tempfile::tempdir().unwrap();
+        let root = dirs.path();
+        let host = root.join("host");
+        let guest = root.join("guest").join(WORK_DIR).join("proj");
+        fs::create_dir_all(host.join("src")).unwrap();
+        fs::write(host.join("src/draft.txt"), "original").unwrap();
+        finish_project(root, true);
+        let path = host.join(blocked);
+        let permissions = fs::metadata(&path).unwrap().permissions();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
+        if fs::File::open(host.join("src/draft.txt")).is_ok() {
+            continue; // Privileged processes can still read the host file.
+        }
+
+        // An unchanged copy is already in the last agreed tree.
+        finish_project(root, true);
+        fs::write(guest.join("src/draft.txt"), "new guest work").unwrap();
+        finish_project(root, false);
+        fs::set_permissions(&path, permissions).unwrap();
+        assert_eq!(
+            fs::read_to_string(host.join("src/draft.txt")).unwrap(),
+            "original"
+        );
+        finish_project(root, true);
+        assert_eq!(
+            fs::read_to_string(host.join("src/draft.txt")).unwrap(),
+            "new guest work"
+        );
+    }
+}

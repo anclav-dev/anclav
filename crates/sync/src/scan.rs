@@ -4,7 +4,7 @@
 //! size, mtime, ctime or inode changed (the cache survives restarts); the walk
 //! lists the files first, then many are read at once (`scan_content`).
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -14,11 +14,12 @@ use serde::{Deserialize, Serialize};
 use crate::fsops::link_stays_inside;
 use crate::ignore::Ignore;
 pub use crate::rules::{Rules, is_git_path_file};
-use crate::tree::{Entry, Hash, Tree, parent, take_under, take_under_set};
+use crate::tree::{Entry, Hash, Tree, parent, remove_under, take_under, take_under_set};
 
 #[path = "scan_content.rs"]
 mod content;
-use content::ToRead;
+pub use content::mtime_ns;
+use content::{ToRead, ctime_ns};
 
 const CHUNK: usize = 256 * 1024;
 const EXEC_BITS: u32 = 0o111;
@@ -42,31 +43,18 @@ pub struct Scanner {
     root: PathBuf,
     ignore: Ignore,
     rules: Rules,
-    cache: HashMap<String, Cached>,
+    cache: BTreeMap<String, Cached>,
     tree: Tree,
     /// Files kept from the guest because their content names the host.
     held: BTreeSet<String>,
     /// Paths that could not be read (or are not UTF-8, or links out of the
     /// project), left out.
     errors: BTreeSet<String>,
-    /// The project folder the tree was read from (device, inode): a folder of
-    /// another identity at the same path (an empty mount point, a share mounted
-    /// again, a new folder after a rename) is not taken for it unasked.
+    external_links: BTreeSet<String>,
+    /// Device and inode of the project folder, to detect a replacement at the same path.
     folder: Option<(u64, u64)>,
     /// What the last read found at the project's path.
     seen: Folder,
-}
-
-pub fn mtime_ns(m: &fs::Metadata) -> i64 {
-    m.mtime()
-        .saturating_mul(1_000_000_000)
-        .saturating_add(m.mtime_nsec())
-}
-
-fn ctime_ns(m: &fs::Metadata) -> i64 {
-    m.ctime()
-        .saturating_mul(1_000_000_000)
-        .saturating_add(m.ctime_nsec())
 }
 
 pub(crate) fn under(path: &str, top: &str) -> bool {
@@ -88,12 +76,13 @@ pub enum Folder {
 /// What one walk found, to be merged into the scanner's state.
 #[derive(Default)]
 struct Found {
-    /// The walk could not read the project folder itself.
+    /// The walk could not enumerate the tree reliably.
     root_unreadable: bool,
     tree: Tree,
     held: BTreeSet<String>,
+    external_links: BTreeSet<String>,
     errors: BTreeSet<String>,
-    cache: HashMap<String, Cached>,
+    cache: BTreeMap<String, Cached>,
     /// Files to read once the walk is done.
     files: Vec<ToRead>,
 }
@@ -104,10 +93,11 @@ impl Scanner {
             root,
             ignore,
             rules,
-            cache: HashMap::new(),
+            cache: BTreeMap::new(),
             tree: Tree::new(),
             held: BTreeSet::new(),
             errors: BTreeSet::new(),
+            external_links: BTreeSet::new(),
             folder: None,
             seen: Folder::Same,
         }
@@ -128,8 +118,7 @@ impl Scanner {
         }
     }
 
-    /// What the last read found; anything but [`Folder::Same`] left the tree as
-    /// it was (a folder that went is not a folder whose files were all deleted).
+    /// Only [`Folder::Same`] updates the tree. A missing folder is not a mass deletion.
     pub fn seen(&self) -> Folder {
         self.seen
     }
@@ -159,13 +148,17 @@ impl Scanner {
     pub fn held(&self) -> &BTreeSet<String> {
         &self.held
     }
+    /// External links are deliberately skipped. Other errors can hide guest work.
+    pub(crate) fn unreadable(&self) -> bool {
+        self.seen != Folder::Same || self.errors.len() != self.external_links.len()
+    }
     pub fn errors(&self) -> &BTreeSet<String> {
         &self.errors
     }
-    pub fn cache(&self) -> &HashMap<String, Cached> {
+    pub fn cache(&self) -> &BTreeMap<String, Cached> {
         &self.cache
     }
-    pub fn set_cache(&mut self, cache: HashMap<String, Cached>) {
+    pub fn set_cache(&mut self, cache: BTreeMap<String, Cached>) {
         self.cache = cache;
     }
 
@@ -177,20 +170,19 @@ impl Scanner {
     /// Reads again only `paths` (and everything under those that are folders), as a
     /// watcher reported them; a path that is gone is removed with what was under it.
     pub fn rescan(&mut self, paths: &[String]) -> Changed {
+        self.replace(&self.rescan_roots(paths))
+    }
+
+    fn rescan_roots(&self, paths: &[String]) -> Vec<String> {
         let mut tops: Vec<&String> = paths
             .iter()
             .filter(|p| !p.split('/').any(|n| self.ignore.skips(n)))
             .collect();
-        tops.sort();
-        tops.dedup();
-        // A path under another one listed is read with it.
-        let mut minimal: Vec<String> = Vec::new();
-        for t in tops {
-            if !minimal.last().is_some_and(|m| under(t, m)) {
-                minimal.push(t.clone());
-            }
-        }
-        self.replace(&minimal)
+        // Compare components so src and src/lib.rs stay together even when
+        // the watcher also reports src.rs. Each subtree then forms one run.
+        tops.sort_unstable_by(|a, b| a.split('/').cmp(b.split('/')));
+        tops.dedup_by(|path, root| under(path, root));
+        tops.into_iter().cloned().collect()
     }
 
     fn replace(&mut self, tops: &[String]) -> Changed {
@@ -233,7 +225,7 @@ impl Scanner {
                     changed.insert(p.clone());
                 }
             }
-            for set in [&mut self.held, &mut self.errors] {
+            for set in [&mut self.held, &mut self.errors, &mut self.external_links] {
                 for p in take_under_set(set, top) {
                     self.cache.remove(&p);
                     changed.insert(p);
@@ -243,6 +235,7 @@ impl Scanner {
             self.tree.extend(found.tree);
             self.held.extend(found.held);
             self.errors.extend(found.errors);
+            self.external_links.extend(found.external_links);
             self.cache.extend(found.cache);
         }
         changed
@@ -316,7 +309,11 @@ impl Scanner {
                 }
                 continue;
             };
-            for e in entries.flatten() {
+            for entry in entries {
+                let Ok(e) = entry else {
+                    out.root_unreadable = true;
+                    return;
+                };
                 let Some(name) = e.file_name().to_str().map(str::to_owned) else {
                     out.errors.insert(format!("{rel}/<not UTF-8>"));
                     continue;
@@ -350,12 +347,13 @@ impl Scanner {
             self.walk(full, path, out);
         } else if kind.is_symlink() {
             match fs::read_link(full).map(|t| t.to_str().map(str::to_owned)) {
-                // A link out of the project would point at the other side's own files
-                // there: not synced, and counted.
                 Ok(Some(target)) if link_stays_inside(path, &target) => {
                     out.tree.insert(path.to_owned(), Entry::Symlink { target });
                 }
-                _ => {
+                target => {
+                    if matches!(target, Ok(Some(_))) {
+                        out.external_links.insert(path.to_owned());
+                    }
                     out.errors.insert(path.to_owned());
                 }
             }
@@ -374,8 +372,8 @@ impl Scanner {
     pub fn record(&mut self, path: &str, entry: Option<&Entry>) {
         match entry {
             None => {
-                self.tree.retain(|p, _| !under(p, path));
-                self.cache.retain(|p, _| !under(p, path));
+                remove_under(&mut self.tree, path);
+                remove_under(&mut self.cache, path);
             }
             Some(e) => {
                 self.tree.insert(path.to_owned(), e.clone());

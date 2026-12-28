@@ -2,11 +2,11 @@
    page count, clamping, slicing without empty out-of-range pages, and compact
    Geist page number tokens with smart ellipses. */
 
-/** Rows shown per page inside inline profile cards (Events, Agent access, Connections). */
-export const INLINE_PAGE_SIZE = 5
+/** Rows shown per page inside inline profile and settings cards. */
+export const INLINE_PAGE_SIZE = 10
 
 /** Rows shown per page inside full-workspace filtered views. */
-export const FULL_PAGE_SIZE = 20
+export const FULL_PAGE_SIZE = 10
 
 /** Maximum page count shown in full without ellipsis (matches fixed 7-slot bar). */
 const FULL_PAGE_LIST_LIMIT = 7

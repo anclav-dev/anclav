@@ -194,7 +194,7 @@ function CustomEntryRows({ draft, saved, isRemote, busy, onPickKind, onChange, o
           <OptionSelect label={t('Entry type')} className="w-48" value={draft.kind}
             options={entryKindOptions(false, !isRemote)} onChange={onPickKind} />
         } />
-      <EntryRouteFields draft={draft} saved={saved} busy={busy} onChange={onChange}
+      <EntryRouteFields draft={draft} saved={saved} busy={busy} allowLocalDetect={!isRemote} onChange={onChange}
         onPickWireguard={onPickWireguard} onPasteWireguard={onPasteWireguard} />
       {needsSave ? (
         <SettingsFooter>

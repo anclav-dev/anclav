@@ -14,6 +14,16 @@ export type ProbeProxyProtocolResult = {
   fromScheme: boolean
 }
 
+export type DetectedLocalProxyView = {
+  kind: ProxyKind
+  endpoint: string
+  port: number
+  appHint: string
+  requiresAuth: boolean
+  rttMs: number
+  savedProxyId?: string
+}
+
 export type ProxyCheckView = {
   ip?: string
   country?: string
@@ -105,6 +115,8 @@ export type ProxiesApi = {
   checkProxies(ids: string[], profileId?: string): Promise<SavedProxyView[]>
   /** Probes SOCKS5 vs HTTP CONNECT through the effective entry hop (fail-closed, zero credentials). */
   probeProxyProtocol(line: string, profileId?: string): Promise<ProbeProxyProtocolResult>
+  /** Scans curated local VPN/proxy loopback ports on 127.0.0.1 without sending credentials. */
+  detectLocalProxies(): Promise<DetectedLocalProxyView[]>
   parseProxyList(text: string, defaultKind: ProxyKind): Promise<BulkParseView>
   checkProxyList(text: string, defaultKind: ProxyKind): Promise<ProxyCheckEvent[]>
   importProxyList(

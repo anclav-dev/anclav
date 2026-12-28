@@ -260,9 +260,11 @@ describe('3-step first-run onboarding', () => {
       assert.equal(checkbox.getAttribute('aria-checked'), 'true')
       assert.ok(screen.getByText('Thanks — helps prioritize fixes for your OS.'))
 
-      await userClick(screen.getByRole('button', { name: 'Open anclav' }))
+      const finishBtn = screen.getByRole('button', { name: 'Open anclav' })
+      await userClick(finishBtn)
+      await userClick(finishBtn)
       await waitFor(() => assert.deepEqual(stub.telemetryCalls, [[true, true]]))
-      assert.equal(doneCount, 1)
+      assert.equal(doneCount, 2)
       assert.equal(isOnboardingDone(), true)
       assert.equal(published.at(-1)?.enabled, true)
       v1.unmount()

@@ -9,7 +9,7 @@ import { after, before, describe, it } from 'node:test'
 
 import { act, fireEvent, h, hintText, renderUi, screen, userClick, waitFor } from './render.ts'
 import { FilesWorkspace } from '../src/app/FilesWorkspace.tsx'
-import { api } from '../src/shared/api.ts'
+import { api, type FileRoot } from '../src/shared/api.ts'
 import { dropProfile, useWorkspace, workspaces } from '../src/app/workspace-mode-store.ts'
 import { ContextMenuHost } from '../src/shared/ui/context-menu.tsx'
 
@@ -68,6 +68,18 @@ describe('FilesWorkspace explorer and multi-tab file preview', () => {
     await pick('work')
     await waitFor(() => assert.ok(row('work/file-000.txt')), { timeout: 5000 })
     assert.equal(row('work')?.getAttribute('aria-expanded'), 'true')
+  })
+
+  it('renders the folder when a file extension matches an Object prototype property', async t => {
+    const list = api.filesList
+    t.mock.method(api, 'filesList', async (id: string, path: string, root?: FileRoot) => {
+      const listing = await list(id, path, root)
+      if (path !== HOME) return listing
+      const file = { name: 'file.constructor', kind: 'file', link: false, size: 0, modified: null }
+      return { ...listing, entries: [...listing.entries, file] }
+    })
+    await opened()
+    assert.ok(row('file.constructor'))
   })
 
   it('opens a file as preview on single click, pins on double click, and keeps multi-tabs', async () => {

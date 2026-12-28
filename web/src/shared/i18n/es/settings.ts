@@ -323,4 +323,7 @@ export const esSettings: Record<string, string> = {
   'Shows a system notification and a badge on the system tray icon.': 'Muestra una notificación del sistema y un indicador en el icono de la bandeja del sistema.',
   'Brings the anclav window to the front right away.': 'Trae la ventana de anclav al frente de inmediato.',
   'Shows a system notification and brings the anclav window to the front.': 'Muestra una notificación del sistema y trae la ventana de anclav al frente.',
+  "Don't start the VM on SSH connection": 'No iniciar la VM al conectar por SSH',
+  'Keep stopped local machines off when an editor or SSH client reconnects.':
+    'Mantiene apagadas las máquinas locales detenidas cuando un editor o cliente SSH se reconecta.',
 }

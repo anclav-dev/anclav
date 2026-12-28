@@ -7,9 +7,12 @@ use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use anclav_app::{MachinePhase, MachineRuntime, ProfileStore, RuntimeStatus};
+use anclav_app::{MachinePhase, MachineRuntime, ProfileStore, RuntimeStatus, StartOutcome};
 use anclav_domain::{Location, Profile, ProfileId};
-use anclav_store_fs::{FsProfiles, KeychainInteractionNotAllowed, Layout};
+use anclav_store_fs::{
+    FsProfiles, KeychainInteractionNotAllowed, Layout, START_SOURCE_SSH, clear_start_source,
+    write_start_source,
+};
 use anclav_vmm_protocol::{LOCK_FILE, PID_FILE, Phase, STATUS_FILE, VmStatus, lock, read_json};
 use anyhow::Result;
 
@@ -31,6 +34,13 @@ pub(crate) fn remove_stale_socket(socket: &Path) {
 
 fn wake_err(id: &ProfileId, reason: impl std::fmt::Display) -> anclav_app::AdapterError {
     format!("anclav: machine '{id}' could not start: {reason}").into()
+}
+
+fn wake_off_err(id: &ProfileId) -> anclav_app::AdapterError {
+    format!(
+        "anclav: machine '{id}' is off (SSH auto-start is disabled) — start it in anclav or run 'anclav start {id}'"
+    )
+    .into()
 }
 
 fn is_keychain_interaction_error(err: &(dyn std::error::Error + 'static)) -> bool {
@@ -104,6 +114,7 @@ fn wake_local_profile(ctx: &Ctx, prof: &Profile) -> std::result::Result<(), ancl
     anclav_store_fs::disable_keychain_interaction();
     let _wake_lock =
         acquire_wake_lock(ctx, &prof.id).map_err(|e| wake_err(&prof.id, format!("lock profile: {e}")))?;
+    let no_autostart = ctx.settings.load().is_ok_and(|s| s.ssh_no_autostart);
 
     match ctx.runtime.status_for(prof).map_err(|e| wake_err(&prof.id, e))? {
         RuntimeStatus::Running {
@@ -118,6 +129,9 @@ fn wake_local_profile(ctx: &Ctx, prof: &Profile) -> std::result::Result<(), ancl
             phase: MachinePhase::Stopping,
             ..
         } => {
+            if no_autostart {
+                return Err(wake_off_err(&prof.id));
+            }
             let stopped = ctx
                 .runtime
                 .wait_stopped(&prof.id, WAKE_STOP_TIMEOUT)
@@ -134,24 +148,49 @@ fn wake_local_profile(ctx: &Ctx, prof: &Profile) -> std::result::Result<(), ancl
             let detail = error.map_or_else(|| "machine failed".to_owned(), |e| e.detail);
             return Err(wake_err(&prof.id, detail));
         }
-        RuntimeStatus::Stopped { .. } => {}
+        RuntimeStatus::Stopped { .. } => {
+            if no_autostart {
+                return Err(wake_off_err(&prof.id));
+            }
+        }
     }
 
     ensure_bootable_image(ctx, &prof.id)?;
 
     eprintln!("anclav: starting machine '{}'...", prof.id);
+    let _ = write_start_source(&ctx.layout, &prof.id, START_SOURCE_SSH);
     match ctx.start_noninteractive(&prof.id) {
-        Ok(_) => Ok(()),
+        Ok(outcome) => {
+            if matches!(outcome, StartOutcome::Started { .. }) {
+                let _ = ctx.events.record_outside_start(&prof.id, START_SOURCE_SSH);
+            }
+            clear_start_source(&ctx.layout, &prof.id);
+            Ok(())
+        }
         Err(start_err) => match ctx.runtime.status_for(prof) {
             Ok(RuntimeStatus::Running {
                 phase: MachinePhase::Ready,
                 ..
-            }) => Ok(()),
+            }) => {
+                let _ = ctx.events.record_outside_start(&prof.id, START_SOURCE_SSH);
+                clear_start_source(&ctx.layout, &prof.id);
+                Ok(())
+            }
             Ok(RuntimeStatus::Running {
                 phase: MachinePhase::Booting | MachinePhase::Applied,
                 ..
-            }) => wait_local_ready(ctx, &prof.id),
-            _ => Err(wake_err_from_anyhow(&prof.id, &start_err)),
+            }) => {
+                let ready = wait_local_ready(ctx, &prof.id);
+                if ready.is_ok() {
+                    let _ = ctx.events.record_outside_start(&prof.id, START_SOURCE_SSH);
+                }
+                clear_start_source(&ctx.layout, &prof.id);
+                ready
+            }
+            _ => {
+                clear_start_source(&ctx.layout, &prof.id);
+                Err(wake_err_from_anyhow(&prof.id, &start_err))
+            }
         },
     }
 }

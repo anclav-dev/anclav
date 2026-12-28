@@ -8,7 +8,7 @@ type SubscribeFn = <T>(event: string, listener: (payload: T) => void) => () => v
 
 type HostApiKeys =
   | 'appSettings' | 'usage' | 'usageHistory' | 'setShownProfile' | 'diskUse' | 'overview' | 'uiSettings' | 'setLanguage' | 'setKeybindings'
-  | 'setUiSize' | 'onUiSize' | 'onLanguage' | 'setLogDays' | 'setLogFileMib' | 'clearLogs' | 'setStripUploadMetadata' | 'setSshConfig'
+  | 'setUiSize' | 'onUiSize' | 'onLanguage' | 'setLogDays' | 'setLogFileMib' | 'clearLogs' | 'setStripUploadMetadata' | 'setSshConfig' | 'setSshNoAutostart' | 'detectLocalProxies'
   | 'setLaunchAtLogin' | 'setToolAskAlert' | 'setAutoUpdateComponents' | 'confirmAppQuit' | 'cancelAppQuit' | 'onQuitRequested' | 'onProfileConnectStep'
   | 'setMcpEnabled' | 'listMcpClients' | 'installMcpClient' | 'uninstallMcpClient' | 'runDoctor'
   | 'importImage' | 'importImageFrom' | 'removeOldImages' | 'setRemoveOldImages'
@@ -51,6 +51,8 @@ export function coreHostApi(call: CallFn, subscribe: SubscribeFn): Pick<CoreApi,
     onProfileConnectStep: listener => subscribe('profile-connect-step', listener),
     setStripUploadMetadata: on => call('set_strip_upload_metadata', { on }),
     setSshConfig: on => call('set_ssh_config', { on }),
+    setSshNoAutostart: on => call('set_ssh_no_autostart', { on }),
+    detectLocalProxies: () => call('detect_local_proxies'),
     setMcpEnabled: on => call('set_mcp_enabled', { on }),
     listMcpClients: () => call('list_mcp_clients'),
     installMcpClient: clientId => call('install_mcp_client', { clientId }),

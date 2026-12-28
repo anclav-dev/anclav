@@ -147,6 +147,7 @@ pub async fn browser_restart(app: AppHandle, id: String) -> CommandResult<()> {
         crate::machines::ensure_running(app, shared, &id)?;
         core.browser().close_settled(&pid)?;
         let _ = core.browser().open(&pid, None, &mut rand::rng())?;
+        crate::telemetry::note_milestone(core, "first_browser_or_agent");
         if core.profile(&id).is_ok_and(|p| !p.location.is_local())
             && (app.get_webview_window(&browser_window::label(&id)).is_some()
                 || shared.browsers.is_embedded(&id))

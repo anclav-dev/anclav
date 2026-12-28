@@ -349,4 +349,16 @@ export const jaNetwork: Record<string, string> = {
   // Proxy library pagination.
   'Proxy pages': 'プロキシのページ',
   'Blocked host pages': 'ブロック済みホストのページ',
+
+  // Local VPN / proxy auto-detect.
+  'Detect local VPN': 'ローカル VPN を検出',
+  'Scanning…': 'スキャン中…',
+  'Auth required': '認証が必要',
+  'Enter credentials': '認証情報を入力',
+  'No local VPN proxy found on 127.0.0.1. Enable the local SOCKS5/HTTP port in your VPN app (Clash, v2rayN, Hiddify, Amnezia, Nekoray) and scan again.':
+    '127.0.0.1 にローカル VPN プロキシが見つかりませんでした。VPN アプリ（Clash、v2rayN、Hiddify、Amnezia、Nekoray）でローカル SOCKS5/HTTP ポートを有効にして再スキャンしてください。',
+  'This local proxy requires authentication. Add user:pass@ before the address.':
+    'このローカルプロキシには認証が必要です。アドレスの前に user:pass@ を追加してください。',
+  'This looks like a {scheme}:// VPN link. Run your VPN app locally and click "Detect local VPN" to connect through its local port.':
+    '{scheme}:// VPN リンクのようです。VPN アプリをローカルで起動し、「ローカル VPN を検出」をクリックしてローカルポート経由で接続してください。',
 }

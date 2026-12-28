@@ -187,3 +187,87 @@ fn error_report_builder_redacts_and_validator_enforces_limits() {
     let oversized = format!(r#"{{"m":"{}"}}"#, "x".repeat(MAX_TELEMETRY_BODY_BYTES));
     assert!(validate_error_report_json(&oversized).is_err());
 }
+
+#[test]
+fn empty_initial_ping_deferral_and_next_heartbeat_sleep() {
+    let never_sent_on = TelemetrySettings {
+        enabled: true,
+        asked: true,
+        install_id: Some("00000000-0000-4000-8000-000000000001".into()),
+        last_sent_unix: None,
+        ..TelemetrySettings::default()
+    };
+    let already_sent = TelemetrySettings {
+        last_sent_unix: Some(100_000),
+        ..never_sent_on.clone()
+    };
+    let disabled = TelemetrySettings::default();
+
+    // Defer only when never sent, 0 profiles, and uptime < INITIAL_EMPTY_DEFER (5m).
+    assert!(should_defer_empty_initial_ping(
+        &never_sent_on,
+        0,
+        Duration::from_secs(0)
+    ));
+    assert!(should_defer_empty_initial_ping(
+        &never_sent_on,
+        0,
+        INITIAL_EMPTY_DEFER - Duration::from_secs(1)
+    ));
+    assert!(!should_defer_empty_initial_ping(
+        &never_sent_on,
+        0,
+        INITIAL_EMPTY_DEFER
+    ));
+    assert!(!should_defer_empty_initial_ping(
+        &never_sent_on,
+        0,
+        INITIAL_EMPTY_DEFER + Duration::from_secs(60)
+    ));
+    assert!(!should_defer_empty_initial_ping(
+        &never_sent_on,
+        1,
+        Duration::from_secs(0)
+    ));
+    assert!(!should_defer_empty_initial_ping(
+        &already_sent,
+        0,
+        Duration::from_secs(0)
+    ));
+    assert!(!should_defer_empty_initial_ping(
+        &already_sent,
+        2,
+        Duration::from_secs(10)
+    ));
+
+    // Loop sleep uses remaining defer window (or INITIAL_EMPTY_DEFER retry) while
+    // opted in with last_sent_unix == None, and 6h steady-state otherwise.
+    assert_eq!(
+        next_heartbeat_sleep(&never_sent_on, 0, Duration::from_secs(0)),
+        INITIAL_EMPTY_DEFER
+    );
+    assert_eq!(
+        next_heartbeat_sleep(&never_sent_on, 0, Duration::from_secs(15)),
+        INITIAL_EMPTY_DEFER - Duration::from_secs(15)
+    );
+    assert_eq!(
+        next_heartbeat_sleep(&never_sent_on, 0, INITIAL_EMPTY_DEFER - Duration::from_millis(50)),
+        Duration::from_secs(1)
+    );
+    assert_eq!(
+        next_heartbeat_sleep(&never_sent_on, 0, INITIAL_EMPTY_DEFER),
+        INITIAL_EMPTY_DEFER
+    );
+    assert_eq!(
+        next_heartbeat_sleep(&never_sent_on, 1, Duration::from_secs(15)),
+        INITIAL_EMPTY_DEFER
+    );
+    assert_eq!(
+        next_heartbeat_sleep(&already_sent, 0, Duration::from_secs(15)),
+        HEARTBEAT_CHECK_INTERVAL
+    );
+    assert_eq!(
+        next_heartbeat_sleep(&disabled, 0, Duration::from_secs(15)),
+        HEARTBEAT_CHECK_INTERVAL
+    );
+}

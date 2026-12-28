@@ -169,12 +169,14 @@ impl Side {
             Some(p) if self.scanned => self.scanner.rescan(p),
             _ => self.scanner.scan(),
         };
+        let unreadable = Some(self.scanner.unreadable());
         let errors: Vec<String> = self.scanner.errors().iter().cloned().collect();
         if !self.scanned {
             self.scanned = true;
             return Reply::Tree {
                 tree: self.scanner.tree().clone(),
                 errors,
+                unreadable,
             };
         }
         let tree = self.scanner.tree();
@@ -192,6 +194,7 @@ impl Side {
             changed: entries,
             removed,
             errors,
+            unreadable,
         }
     }
 

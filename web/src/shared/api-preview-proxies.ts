@@ -205,6 +205,7 @@ export function previewProxiesApi(
       return updated
     },
     probeProxyProtocol: line => later(probePreviewProxyProtocol(line)),
+    detectLocalProxies: () => later([]),
     parseProxyList: (text, defaultKind) => later(parsePreviewLines(text, defaultKind)),
     async checkProxyList(text, defaultKind) {
       const parsed = parsePreviewLines(text, defaultKind)

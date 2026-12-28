@@ -15,6 +15,9 @@ export type CodeLanguage = { id: LanguageId; label: string }
 
 const lang = (id: LanguageId, label: string): CodeLanguage => ({ id, label })
 
+const own = <V>(map: Record<string, V>, key: string): V | undefined =>
+  Object.hasOwn(map, key) ? map[key] : undefined
+
 const BY_EXT: Record<string, CodeLanguage> = {}
 const put = (language: CodeLanguage, exts: string) => { for (const e of exts.split(' ')) BY_EXT[e] = language }
 put(lang('json', 'JSON'), 'json jsonc json5 jsonl ndjson geojson webmanifest')
@@ -90,7 +93,7 @@ function interpreter(line: string): string {
 }
 
 function byFirstLine(line: string): CodeLanguage | null {
-  if (line.startsWith('#!')) return INTERPRETERS[interpreter(line)] ?? null
+  if (line.startsWith('#!')) return own(INTERPRETERS, interpreter(line)) ?? null
   const head = line.trimStart().slice(0, 64).toLowerCase()
   if (head.startsWith('<?xml')) return lang('xml', 'XML')
   if (head.startsWith('<?php')) return lang('php', 'PHP')
@@ -109,18 +112,18 @@ const ALIASES: Record<string, string> = {
 export function fenceLanguage(label: string): CodeLanguage | null {
   const low = label.trim().toLowerCase()
   if (!low) return null
-  return BY_EXT[ALIASES[low] ?? low] ?? BY_NAME[low] ?? null
+  return own(BY_EXT, own(ALIASES, low) ?? low) ?? own(BY_NAME, low) ?? null
 }
 
 /** The language of a file called `name` whose text starts with `firstLine`;
  *  `null` — plain text. */
 export function codeLanguage(name: string, firstLine: string): CodeLanguage | null {
   const low = name.toLowerCase()
-  const named = BY_NAME[low]
+  const named = own(BY_NAME, low)
     ?? (low.startsWith('dockerfile.') ? BY_NAME.dockerfile : undefined)
     ?? (low.startsWith('.env.') ? BY_NAME['.env'] : undefined)
   if (named) return named
   const dot = low.lastIndexOf('.')
-  const ext = dot > 0 ? BY_EXT[low.slice(dot + 1)] : undefined
+  const ext = dot > 0 ? own(BY_EXT, low.slice(dot + 1)) : undefined
   return ext ?? byFirstLine(firstLine)
 }

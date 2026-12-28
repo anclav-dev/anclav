@@ -323,4 +323,7 @@ export const zhSettings: Record<string, string> = {
   'Shows a system notification and a badge on the system tray icon.': '显示系统通知并在系统托盘图标上显示标记。',
   'Brings the anclav window to the front right away.': '立即将 anclav 窗口置于最前。',
   'Shows a system notification and brings the anclav window to the front.': '显示系统通知并将 anclav 窗口置于最前。',
+  "Don't start the VM on SSH connection": 'SSH 连接时不自动启动虚拟机',
+  'Keep stopped local machines off when an editor or SSH client reconnects.':
+    '当编辑器或 SSH 客户端重新连接时，保持已停止的本地机器处于关闭状态。',
 }

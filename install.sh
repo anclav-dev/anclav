@@ -3,10 +3,10 @@
 #
 # Usage:
 #   curl -fsSL https://anclav.sh/install.sh | sh
-#   curl -fsSL https://anclav.sh/install.sh | ANCLAV_VERSION=0.2.0 sh
+#   curl -fsSL https://anclav.sh/install.sh | ANCLAV_VERSION=0.3.8 sh
 #
 # Environment overrides:
-#   ANCLAV_VERSION      Install a specific version (e.g. 0.2.0); default: latest
+#   ANCLAV_VERSION      Install a specific version (e.g. 0.3.8); default: latest
 #   ANCLAV_INSTALL_DIR  Destination folder (macOS: /Applications; Linux: ~/.local/share/anclav-app)
 #   ANCLAV_BIN_DIR      Destination folder for the `anclav` CLI symlink
 #   ANCLAV_NO_CLI=1     Skip installing the `anclav` CLI symlink
@@ -19,6 +19,25 @@ RELEASES_BASE="https://github.com/${REPO}/releases"
 info() { printf '%s\n' "$*"; }
 fail() { printf 'anclav installer: %s\n' "$*" >&2; exit 1; }
 need_cmd() { command -v "$1" >/dev/null 2>&1 || fail "required tool not found: $1"; }
+
+NL='
+'
+
+validate_dir_path() {
+  case "$2" in
+    *"$NL"*|*'"'*|*'\'*|*'`'*|*'$'*)
+      fail "unsupported characters in $1"
+      ;;
+  esac
+  if printf '%s' "$2" | LC_ALL=C grep -q '[[:cntrl:]]'; then
+    fail "invalid control characters in $1"
+  fi
+}
+
+sh_single_quote() {
+  _sq="$(printf '%s.\n' "$1" | LC_ALL=C sed -e "s/'/'\"'\"'/g")"
+  printf "'%s'" "${_sq%.}"
+}
 
 sha256_file() {
   if command -v sha256sum >/dev/null 2>&1; then
@@ -36,18 +55,24 @@ json_field() {
 
 download_file() {
   if [ -t 2 ]; then
-    curl --proto '=https' --tlsv1.2 --fail --location --progress-bar "$1" -o "$2" \
+    curl --proto '=https' --proto-redir '=https' --tlsv1.2 --fail --location --progress-bar "$1" -o "$2" \
       || fail "download failed: $1"
   else
-    curl --proto '=https' --tlsv1.2 -fsSL "$1" -o "$2" \
+    curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL "$1" -o "$2" \
       || fail "download failed: $1"
   fi
 }
 
+for cmd in curl tar mktemp sed awk grep; do
+  need_cmd "$cmd"
+done
+
 OS="$(uname -s)"
 ARCH="$(uname -m)"
 
-TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/anclav-install.XXXXXX")"
+TMP_BASE="${TMPDIR:-/tmp}"
+TMP_BASE="${TMP_BASE%/}"
+TMP_DIR="$(mktemp -d "${TMP_BASE:-/tmp}/anclav-install.XXXXXX")"
 CLI_TMP=""
 cleanup() {
   if [ -n "$CLI_TMP" ]; then rm -f "$CLI_TMP"; fi
@@ -65,22 +90,25 @@ else
   META_BASE="${RELEASES_BASE}/latest/download"
 fi
 
+if [ -n "${ANCLAV_INSTALL_DIR:-}" ]; then
+  validate_dir_path ANCLAV_INSTALL_DIR "$ANCLAV_INSTALL_DIR"
+fi
+
 MANIFEST="${TMP_DIR}/app-update.json"
 SUMS="${TMP_DIR}/SHA256SUMS.txt"
 
-for cmd in curl tar mktemp sed awk grep; do
-  need_cmd "$cmd"
-done
-
 info "==> Checking latest anclav release..."
-curl --proto '=https' --tlsv1.2 -fsSL "${META_BASE}/app-update.json" -o "$MANIFEST" \
+curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL "${META_BASE}/app-update.json" -o "$MANIFEST" \
   || fail "failed to fetch release metadata from ${META_BASE}/app-update.json"
-curl --proto '=https' --tlsv1.2 -fsSL "${META_BASE}/SHA256SUMS.txt" -o "$SUMS" \
+curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL "${META_BASE}/SHA256SUMS.txt" -o "$SUMS" \
   || fail "failed to fetch checksums from ${META_BASE}/SHA256SUMS.txt"
 
 VERSION="$(json_field version "$MANIFEST")"
 printf '%s\n' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.-]+)?$' \
   || fail "unexpected version in release manifest"
+if [ -n "$REQ_VERSION" ] && [ "$VERSION" != "$REQ_VERSION" ]; then
+  fail "release manifest version mismatch (requested ${REQ_VERSION}, got ${VERSION})"
+fi
 
 install_macos() {
   if [ "$ARCH" != "arm64" ]; then
@@ -130,6 +158,13 @@ install_macos() {
 
   if [ -n "${ANCLAV_INSTALL_DIR:-}" ]; then
     INSTALL_DIR="$ANCLAV_INSTALL_DIR"
+    case "$INSTALL_DIR" in
+      /*) ;;
+      *)
+        INSTALL_BASE=$(pwd -P && printf .) || fail "cannot resolve the working directory"
+        INSTALL_DIR="${INSTALL_BASE%??}/$INSTALL_DIR"
+        ;;
+    esac
     mkdir -p "$INSTALL_DIR" || fail "cannot create ${INSTALL_DIR}"
     [ -w "$INSTALL_DIR" ] || fail "destination directory is not writable: ${INSTALL_DIR}"
   elif [ -d "/Applications" ] && [ -w "/Applications" ]; then
@@ -196,6 +231,16 @@ install_linux() {
   esac
 
   INSTALL_DIR="${ANCLAV_INSTALL_DIR:-${HOME}/.local/share/anclav-app}"
+  # Launchers and symlinks must work outside the installer's working directory.
+  case "$INSTALL_DIR" in
+    /*) ;;
+    *)
+      # Keep trailing newlines in the directory name through command substitution.
+      # Strip only the newline printed by pwd and the final dot.
+      INSTALL_BASE=$(pwd -P && printf .) || fail "cannot resolve the working directory"
+      INSTALL_DIR="${INSTALL_BASE%??}/$INSTALL_DIR"
+      ;;
+  esac
   BIN_DIR="${ANCLAV_BIN_DIR:-${HOME}/.local/bin}"
   mkdir -p "$INSTALL_DIR" "$BIN_DIR"
 
@@ -229,11 +274,12 @@ install_linux() {
       chmod 755 "${DEST_APP}.new"
       mv -f "${DEST_APP}.new" "$DEST_APP"
       if [ "${ANCLAV_NO_CLI:-0}" != "1" ]; then
+        QUOTED_DEST_APP="$(sh_single_quote "$DEST_APP")"
         # Replace a previous CLI symlink without writing through it.
         CLI_TMP="$(mktemp "${BIN_DIR}/.anclav.XXXXXX")"
         cat > "$CLI_TMP" <<EOF
 #!/bin/sh
-exec "${DEST_APP}" --cli "\$@"
+exec ${QUOTED_DEST_APP} --cli "\$@"
 EOF
         chmod 755 "$CLI_TMP"
         mv -fT "$CLI_TMP" "${BIN_DIR}/anclav"
@@ -241,11 +287,22 @@ EOF
       fi
       APP_DIR="${HOME}/.local/share/applications"
       mkdir -p "$APP_DIR"
+      # Desktop entries decode backslashes before parsing Exec and use %% for a literal %.
+      QUOTED_APP=$(printf '%s\n' "$DEST_APP" | LC_ALL=C sed 's/["$`\\]/\\&/g')
+      DESKTOP_APP=$(printf '%s\n' "$QUOTED_APP" | LC_ALL=C awk '
+        NR > 1 { printf "\\n" }
+        { gsub(/[\\%]/, "&&"); gsub(/\r/, "\\\\r"); printf "%s", $0 }
+      ')
+      DESKTOP_EXEC="\"$DESKTOP_APP\""
+      # GIO checks the executable before it expands %% to %. Pass such paths as arguments.
+      case "$DEST_APP" in
+        *%*) DESKTOP_EXEC="env $DESKTOP_EXEC" ;;
+      esac
       cat > "${APP_DIR}/anclav.desktop" <<EOF
 [Desktop Entry]
 Name=anclav
 Comment=Isolated Linux microVMs with private networking and built-in browser
-Exec="${DEST_APP}"
+Exec=${DESKTOP_EXEC}
 Terminal=false
 Type=Application
 Categories=Development;System;Utility;
@@ -256,6 +313,7 @@ EOF
       [ "${ANCLAV_NO_CLI:-0}" != "1" ] && info "  CLI: ${BIN_DIR}/anclav"
       ;;
     *.tar.gz)
+      need_cmd install
       STAGE_DIR="${TMP_DIR}/stage"
       mkdir -p "$STAGE_DIR"
       tar -xzf "$DOWNLOAD" -C "$STAGE_DIR" || fail "failed to extract ${ASSET_FILE}"
@@ -281,7 +339,8 @@ EOF
 
   if [ ! -e /dev/kvm ]; then
     info ""
-    info "WARNING: /dev/kvm not found. Enable virtualization (KVM) in BIOS/UEFI."
+    info "WARNING: /dev/kvm not found. Enable virtualization (KVM) in BIOS/UEFI for local microVMs."
+    info "Note: Remote Servers and Direct VPS mode work without local /dev/kvm."
   elif [ ! -r /dev/kvm ] || [ ! -w /dev/kvm ]; then
     info ""
     info "Grant KVM access to your user (then log out and back in):"

@@ -5,10 +5,14 @@
 //! exit's secrets come in memory from the caller and go nowhere else.
 
 mod batch;
+mod local_detect;
 mod probe;
 pub mod reputation;
 
 pub use batch::{MAX_PARALLEL, PROXY_CHECK_TIMEOUT, check_proxies};
+pub use local_detect::{
+    DetectedLocalProxy, LOCAL_PROXY_TARGETS, detect_local_proxies, detect_local_proxies_on,
+};
 pub use probe::probe_proxy_protocol;
 pub use reputation::{
     GeoConsistency, IpQualityError, IpQualityFlags, IpQualityReport, IpQualityVerdict, NetworkType,

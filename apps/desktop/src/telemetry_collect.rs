@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use anclav_app::effective_entry_route;
-use anclav_domain::{Profile, ProxyKind, PublicExit, SavedProxy};
+use anclav_domain::{EntryRoute, Profile, ProxyKind, PublicExit, SavedProxy};
 use anclav_store_fs::{
     Settings, normalize_connected_editor, normalize_first_run_error, normalize_onboarding_milestone,
 };
@@ -53,7 +53,7 @@ pub(super) fn collect_exit_modes(
 
 /// Reports `"windows"` when running as the WSL2 headless daemon on Windows,
 /// otherwise the compile-time target OS (`std::env::consts::OS`).
-pub(super) fn telemetry_os() -> &'static str {
+pub(crate) fn telemetry_os() -> &'static str {
     if cfg!(feature = "headless-daemon") || anclav_store_fs::wsl_engine_detected() {
         "windows"
     } else {
@@ -136,8 +136,34 @@ pub(super) fn detect_install_channel_with(
     }
 }
 
-/// Sorted unique enabled feature flags from the strict 4-flag allowlist.
-pub(super) fn collect_feature_flags(settings: &Settings, profiles: &[Profile]) -> Vec<&'static str> {
+fn is_loopback_proxy_host(raw: &str) -> bool {
+    let host = raw.trim().trim_matches(['[', ']']);
+    host.eq_ignore_ascii_case("localhost")
+        || host
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback())
+}
+
+fn entry_uses_loopback_proxy(route: &EntryRoute) -> bool {
+    matches!(route, EntryRoute::Proxy { proxy, .. } if is_loopback_proxy_host(&proxy.host))
+}
+
+fn uses_local_vpn_bridge(settings: &Settings, profiles: &[Profile], proxies: &[SavedProxy]) -> bool {
+    let profile_loopback = profiles.iter().any(|p| {
+        matches!(&p.exit, PublicExit::Socks5(px) | PublicExit::Http(px) if is_loopback_proxy_host(&px.host))
+            || entry_uses_loopback_proxy(&effective_entry_route(p, &settings.default_entry))
+    });
+    profile_loopback
+        || entry_uses_loopback_proxy(&settings.default_entry)
+        || proxies.iter().any(|sp| is_loopback_proxy_host(&sp.proxy.host))
+}
+
+/// Sorted unique enabled feature flags from the strict 5-flag allowlist.
+pub(super) fn collect_feature_flags(
+    settings: &Settings,
+    profiles: &[Profile],
+    proxies: &[SavedProxy],
+) -> Vec<&'static str> {
     let mut flags = BTreeSet::new();
     if settings.telemetry.host_tools_mcp_used || profiles.iter().any(|p| p.host_build_mode.is_enabled()) {
         flags.insert("host_tools_mcp");
@@ -150,6 +176,9 @@ pub(super) fn collect_feature_flags(settings: &Settings, profiles: &[Profile]) -
     }
     if profiles.iter().any(|p| p.encrypted) {
         flags.insert("encrypted_profile");
+    }
+    if uses_local_vpn_bridge(settings, profiles, proxies) {
+        flags.insert("local_vpn_bridge");
     }
     flags.into_iter().collect()
 }
@@ -186,10 +215,7 @@ pub(super) fn collect_onboarding_milestones(
     if !profiles.is_empty() {
         milestones.insert("profile_created");
     }
-    if profiles
-        .iter()
-        .any(|p| p.has_browser() || !p.harnesses.is_empty())
-    {
+    if profiles.iter().any(|p| !p.harnesses.is_empty()) {
         milestones.insert("first_browser_or_agent");
     }
     milestones.into_iter().collect()

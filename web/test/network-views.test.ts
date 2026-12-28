@@ -103,9 +103,9 @@ describe('network views pure filtering helpers', () => {
 })
 
 describe('AgentAccessSection inline pagination and expansion', () => {
-  it('paginates inline hosts at 5 rows per page and opens full view via View all and summary row', async () => {
-    const hosts = Array.from({ length: 8 }, (_, i) =>
-      reachHost(`host-${i + 1}.example.com`, i % 2 === 0 ? 'open' : 'refused', i < 4 ? 'claude-code' : 'codex'),
+  it('paginates inline hosts at 10 rows per page and opens full view via View all and summary row', async () => {
+    const hosts = Array.from({ length: 13 }, (_, i) =>
+      reachHost(`host-${i + 1}.example.com`, i % 2 === 0 ? 'open' : 'refused', i < 6 ? 'claude-code' : 'codex'),
     )
     const reach: ExitReach = { state: 'checked', at: NOW, hosts }
     api.exitReach = () => Promise.resolve(reach)
@@ -118,15 +118,15 @@ describe('AgentAccessSection inline pagination and expansion', () => {
       onOpenAll: () => { opened += 1 },
     }))
 
-    await waitFor(() => assert.ok(screen.getByText('1–5 / 8')))
+    await waitFor(() => assert.ok(screen.getByText('1–10 / 13')))
     assert.ok(screen.getByText('host-1.example.com'))
-    assert.ok(screen.getByText('host-5.example.com'))
-    assert.equal(screen.queryByText('host-6.example.com'), null)
+    assert.ok(screen.getByText('host-10.example.com'))
+    assert.equal(screen.queryByText('host-11.example.com'), null)
 
     await userClick(screen.getByRole('button', { name: 'Page 2' }))
-    assert.ok(screen.getByText('6–8 / 8'))
-    assert.ok(screen.getByText('host-6.example.com'))
-    assert.ok(screen.getByText('host-8.example.com'))
+    assert.ok(screen.getByText('11–13 / 13'))
+    assert.ok(screen.getByText('host-11.example.com'))
+    assert.ok(screen.getByText('host-13.example.com'))
     assert.equal(screen.queryByText('host-1.example.com'), null)
 
     await userClick(screen.getByRole('button', { name: 'View all' }))
@@ -136,26 +136,26 @@ describe('AgentAccessSection inline pagination and expansion', () => {
     assert.equal(opened, 2)
   })
 
-  it('hides pagination when 5 or fewer hosts are checked', async () => {
-    const hosts = Array.from({ length: 5 }, (_, i) => reachHost(`small-${i + 1}.example.com`, 'open'))
+  it('hides pagination when 10 or fewer hosts are checked', async () => {
+    const hosts = Array.from({ length: 10 }, (_, i) => reachHost(`small-${i + 1}.example.com`, 'open'))
     api.exitReach = () => Promise.resolve({ state: 'checked', at: NOW, hosts })
     api.onExitReach = () => () => {}
 
     const profile = await api.getProfile('personal')
     renderUi(h(AgentAccessSection, { profile }))
 
-    await waitFor(() => assert.ok(screen.getByText('small-5.example.com')))
+    await waitFor(() => assert.ok(screen.getByText('small-10.example.com')))
     assert.equal(screen.queryByRole('navigation', { name: 'Agent access pages' }), null)
   })
 })
 
 describe('AgentAccessFullView filtering, pagination, and empty states', () => {
-  it('filters by search, status, and provider, resets empty filter state, and paginates past 20 rows', async () => {
-    const hosts: ReachHost[] = Array.from({ length: 24 }, (_, i) => reachHost(
+  it('filters by search, status, and provider, resets empty filter state, and paginates past 10 rows', async () => {
+    const hosts: ReachHost[] = Array.from({ length: 14 }, (_, i) => reachHost(
       `svc-${String(i + 1).padStart(2, '0')}.example.com`,
-      i < 18 ? 'open' : 'refused',
-      i < 12 ? 'claude-code' : 'codex',
-      i === 23 ? 'blocked by upstream policy' : undefined,
+      i < 8 ? 'open' : 'refused',
+      i < 7 ? 'claude-code' : 'codex',
+      i === 13 ? 'blocked by upstream policy' : undefined,
     ))
     api.exitReach = () => Promise.resolve({ state: 'checked', at: NOW, hosts })
     api.onExitReach = () => () => {}
@@ -167,14 +167,14 @@ describe('AgentAccessFullView filtering, pagination, and empty states', () => {
       onClose: () => { backCalls += 1 },
     }))
 
-    await waitFor(() => assert.ok(screen.getByText('1–20 / 24')))
+    await waitFor(() => assert.ok(screen.getByText('1–10 / 14')))
     assert.ok(screen.getByText('svc-01.example.com'))
-    assert.equal(screen.queryByText('svc-24.example.com'), null)
+    assert.equal(screen.queryByText('svc-14.example.com'), null)
 
-    // Page 2 shows rows 21..24.
+    // Page 2 shows rows 11..14.
     await userClick(screen.getByRole('button', { name: 'Page 2' }))
-    assert.ok(screen.getByText('21–24 / 24'))
-    assert.ok(screen.getByText('svc-24.example.com'))
+    assert.ok(screen.getByText('11–14 / 14'))
+    assert.ok(screen.getByText('svc-14.example.com'))
     assert.ok(screen.getByText('blocked by upstream policy'))
 
     // Status filter pills show live counts and narrow rows cleanly.
@@ -182,7 +182,7 @@ describe('AgentAccessFullView filtering, pagination, and empty states', () => {
     const unreachableBtn = within(statusGroup).getByRole('button', { name: /Unreachable/ })
     assert.match(unreachableBtn.textContent ?? '', /6/)
     await userClick(unreachableBtn)
-    assert.ok(screen.getByText('svc-19.example.com'))
+    assert.ok(screen.getByText('svc-09.example.com'))
     assert.equal(screen.queryByText('svc-01.example.com'), null)
 
     // Search filter with no match shows empty filter state and Reset filters recovers.
@@ -191,11 +191,11 @@ describe('AgentAccessFullView filtering, pagination, and empty states', () => {
     assert.ok(screen.getByText('No hosts match the current filters.'))
 
     await userClick(screen.getByRole('button', { name: 'Reset filters' }))
-    assert.ok(screen.getByText('1–20 / 24'))
+    assert.ok(screen.getByText('1–10 / 14'))
 
-    // Search by detail text finds svc-24.
+    // Search by detail text finds svc-14.
     fireEvent.change(search, { target: { value: 'upstream policy' } })
-    assert.ok(screen.getByText('svc-24.example.com'))
+    assert.ok(screen.getByText('svc-14.example.com'))
     assert.equal(screen.queryByText('svc-01.example.com'), null)
 
     await userClick(screen.getByRole('button', { name: 'Close' }))
@@ -207,8 +207,8 @@ describe('AgentAccessFullView filtering, pagination, and empty states', () => {
 })
 
 describe('ConnectionLogSection and ConnectionsFullView', () => {
-  it('paginates inline connections at 5 rows per page and opens full view', async () => {
-    const rows = Array.from({ length: 7 }, (_, i) => connRow(i, `conn-${i + 1}.example.com`, i === 0 ? 'refused' : 'allowed', {
+  it('paginates inline connections at 10 rows per page and opens full view', async () => {
+    const rows = Array.from({ length: 12 }, (_, i) => connRow(i, `conn-${i + 1}.example.com`, i === 0 ? 'refused' : 'allowed', {
       why: i === 0 ? 'blockedByUser' : undefined,
     }))
     api.listConnections = () => Promise.resolve(rows)
@@ -217,40 +217,40 @@ describe('ConnectionLogSection and ConnectionsFullView', () => {
     let opened = 0
     renderUi(h(ConnectionLogSection, { profileId: 'personal', onOpenAll: () => { opened += 1 } }))
 
-    await waitFor(() => assert.ok(screen.getByText('1–5 / 7')))
+    await waitFor(() => assert.ok(screen.getByText('1–10 / 12')))
     assert.ok(screen.getByText('conn-1.example.com:443'))
-    assert.equal(screen.queryByText('conn-6.example.com:443'), null)
+    assert.equal(screen.queryByText('conn-11.example.com:443'), null)
 
     await userClick(screen.getByRole('button', { name: 'Next page' }))
-    assert.ok(screen.getByText('6–7 / 7'))
-    assert.ok(screen.getByText('conn-6.example.com:443'))
+    assert.ok(screen.getByText('11–12 / 12'))
+    assert.ok(screen.getByText('conn-11.example.com:443'))
 
     await userClick(screen.getByRole('button', { name: 'View all' }))
     assert.equal(opened, 1)
   })
 
-  it('filters full-workspace connections by status and search, handles empty state, and paginates past 20 rows', async () => {
-    const rows: ConnectionRow[] = Array.from({ length: 23 }, (_, i) => connRow(
+  it('filters full-workspace connections by status and search, handles empty state, and paginates past 10 rows', async () => {
+    const rows: ConnectionRow[] = Array.from({ length: 13 }, (_, i) => connRow(
       i,
       `net-${String(i + 1).padStart(2, '0')}.example.com`,
-      i < 20 ? 'allowed' : i === 20 ? 'refused' : 'failed',
-      i === 20 ? { why: 'blockedByPreset', preset: 'Claude Code' } : i > 20 ? { why: 'proxyUnreachable' } : {},
+      i < 10 ? 'allowed' : i === 10 ? 'refused' : 'failed',
+      i === 10 ? { why: 'blockedByPreset', preset: 'Claude Code' } : i > 10 ? { why: 'proxyUnreachable' } : {},
     ))
     api.listConnections = () => Promise.resolve(rows)
     api.onConnections = () => () => {}
 
     renderUi(h(ConnectionsFullView, { profileId: 'personal', onClose: () => {} }))
 
-    await waitFor(() => assert.ok(screen.getByText('1–20 / 23')))
+    await waitFor(() => assert.ok(screen.getByText('1–10 / 13')))
     assert.ok(screen.getByText('net-01.example.com:443'))
-    assert.equal(screen.queryByText('net-21.example.com:443'), null)
+    assert.equal(screen.queryByText('net-11.example.com:443'), null)
 
     const statusGroup = screen.getByRole('group', { name: 'Filter by status' })
     const blockedBtn = within(statusGroup).getByRole('button', { name: /Blocked/ })
     assert.match(blockedBtn.textContent ?? '', /3/)
     await userClick(blockedBtn)
-    assert.ok(screen.getByText('net-21.example.com:443'))
-    assert.ok(screen.getByText('net-22.example.com:443'))
+    assert.ok(screen.getByText('net-11.example.com:443'))
+    assert.ok(screen.getByText('net-12.example.com:443'))
     assert.equal(screen.queryByText('net-01.example.com:443'), null)
 
     const search = screen.getByLabelText('Filter connections')
@@ -258,7 +258,7 @@ describe('ConnectionLogSection and ConnectionsFullView', () => {
     assert.ok(screen.getByText('No connections match the current filters.'))
 
     await userClick(screen.getByRole('button', { name: 'Reset filters' }))
-    assert.ok(screen.getByText('1–20 / 23'))
+    assert.ok(screen.getByText('1–10 / 13'))
   })
 
   it('renders empty state when there are no connections yet', async () => {
