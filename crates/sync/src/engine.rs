@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use crate::classify::{Folds, Limits, Marks, Sides, classify, total};
 use crate::client::Conn;
-use crate::exec::{CycleTrack, by_hash, remove_under};
+use crate::exec::{CycleTrack, by_hash};
 use crate::fsops::Root;
 use crate::gitpolicy::{EntryKind, GitKind};
 use crate::ignore::Ignore;
@@ -18,7 +18,7 @@ use crate::retry::Retries;
 use crate::scan::{Rules, Scanner};
 use crate::state::State;
 pub use crate::status::{Changes, Status, Stop, ToReview};
-use crate::tree::{Entry, Hash, Tree};
+use crate::tree::{Entry, Hash, Tree, remove_under};
 use crate::wire::WireError;
 
 /// How often a cycle looks for a project folder that went.

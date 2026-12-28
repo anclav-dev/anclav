@@ -113,6 +113,40 @@ fn host_paths_are_rewritten_in_git_files_and_held_back_elsewhere() {
 }
 
 #[test]
+fn recording_a_removal_preserves_prefix_siblings_and_clears_cached_descendants() {
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path();
+    fs::create_dir_all(root.join("src/sub")).unwrap();
+    for path in ["src.rs", "src0", "src/sub/file", "src/sub/file.rs"] {
+        fs::write(root.join(path), "data").unwrap();
+    }
+    let rules = Rules {
+        markers: vec!["private".into()],
+        ..Rules::default()
+    };
+    fs::write(root.join("src/held"), "private").unwrap();
+    let mut s = Scanner::new(root.to_owned(), Ignore::default(), rules);
+    s.scan();
+    assert!(s.cache()["src/held"].held);
+    assert!(!s.tree().contains_key("src/held"));
+
+    s.record("src/sub/file", None);
+    assert!(!s.cache().contains_key("src/sub/file"));
+    assert!(!s.tree().contains_key("src/sub/file"));
+    assert!(s.cache().contains_key("src/sub/file.rs"));
+    assert!(s.tree().contains_key("src/sub/file.rs"));
+
+    s.record("src", None);
+    assert_eq!(keys(&s), ["src.rs", "src0"]);
+    assert_eq!(s.cache().len(), 2);
+    assert!(s.cache().contains_key("src.rs"));
+    assert!(s.cache().contains_key("src0"));
+    s.record("", None);
+    assert!(s.tree().is_empty());
+    assert!(s.cache().is_empty());
+}
+
+#[test]
 fn rescan_does_not_traverse_through_symlink_ancestors() {
     let d = tempfile::tempdir().unwrap();
     let outside = tempfile::tempdir().unwrap();

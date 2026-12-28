@@ -10,21 +10,8 @@ use crate::landing::Landing;
 use crate::merge::{Action, Side};
 use crate::scan::is_git_path_file;
 use crate::transfer::HashingWriter;
-use crate::tree::{Entry, Hash, Tree};
+use crate::tree::{Entry, Hash, Tree, remove_under};
 use crate::wire::{Request, WireError};
-
-pub(crate) fn remove_under(tree: &mut Tree, path: &str) {
-    let prefix = format!("{path}/");
-    let keys: Vec<String> = tree
-        .range(path.to_owned()..)
-        .take_while(|(p, _)| p.starts_with(path))
-        .filter(|(p, _)| *p == path || p.starts_with(&prefix))
-        .map(|(p, _)| p.clone())
-        .collect();
-    for k in keys {
-        tree.remove(&k);
-    }
-}
 
 /// Where a tree already has the content of the files about to be sent (`wanted`),
 /// so they are copied locally (a rename) instead of sent.

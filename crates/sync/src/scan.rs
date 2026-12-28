@@ -4,7 +4,7 @@
 //! size, mtime, ctime or inode changed (the cache survives restarts); the walk
 //! lists the files first, then many are read at once (`scan_content`).
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use crate::fsops::link_stays_inside;
 use crate::ignore::Ignore;
 pub use crate::rules::{Rules, is_git_path_file};
-use crate::tree::{Entry, Hash, Tree, parent, take_under, take_under_set};
+use crate::tree::{Entry, Hash, Tree, parent, remove_under, take_under, take_under_set};
 
 #[path = "scan_content.rs"]
 mod content;
@@ -42,7 +42,7 @@ pub struct Scanner {
     root: PathBuf,
     ignore: Ignore,
     rules: Rules,
-    cache: HashMap<String, Cached>,
+    cache: BTreeMap<String, Cached>,
     tree: Tree,
     /// Files kept from the guest because their content names the host.
     held: BTreeSet<String>,
@@ -93,7 +93,7 @@ struct Found {
     tree: Tree,
     held: BTreeSet<String>,
     errors: BTreeSet<String>,
-    cache: HashMap<String, Cached>,
+    cache: BTreeMap<String, Cached>,
     /// Files to read once the walk is done.
     files: Vec<ToRead>,
 }
@@ -104,7 +104,7 @@ impl Scanner {
             root,
             ignore,
             rules,
-            cache: HashMap::new(),
+            cache: BTreeMap::new(),
             tree: Tree::new(),
             held: BTreeSet::new(),
             errors: BTreeSet::new(),
@@ -162,10 +162,10 @@ impl Scanner {
     pub fn errors(&self) -> &BTreeSet<String> {
         &self.errors
     }
-    pub fn cache(&self) -> &HashMap<String, Cached> {
+    pub fn cache(&self) -> &BTreeMap<String, Cached> {
         &self.cache
     }
-    pub fn set_cache(&mut self, cache: HashMap<String, Cached>) {
+    pub fn set_cache(&mut self, cache: BTreeMap<String, Cached>) {
         self.cache = cache;
     }
 
@@ -374,8 +374,8 @@ impl Scanner {
     pub fn record(&mut self, path: &str, entry: Option<&Entry>) {
         match entry {
             None => {
-                self.tree.retain(|p, _| !under(p, path));
-                self.cache.retain(|p, _| !under(p, path));
+                remove_under(&mut self.tree, path);
+                remove_under(&mut self.cache, path);
             }
             Some(e) => {
                 self.tree.insert(path.to_owned(), e.clone());

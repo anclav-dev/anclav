@@ -2,7 +2,7 @@
 //! sides had after the last cycle) and the host's hash cache. A restart reconciles
 //! against the base, so nothing is copied again that both sides already have.
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
 use std::io::{self, BufWriter, Write};
 use std::os::unix::fs::OpenOptionsExt;
@@ -21,7 +21,7 @@ pub struct State {
     /// from nothing, not from an old base.
     pub binding: String,
     pub base: Tree,
-    pub host_cache: HashMap<String, Cached>,
+    pub host_cache: BTreeMap<String, Cached>,
     /// Whether the last sync before the machine stopped finished (`None`: still
     /// running, or never stopped through a stop that syncs).
     #[serde(default)]
@@ -48,12 +48,12 @@ impl State {
 
     /// Writes the state with `cache` as the host's cache (the scanner's own, not a
     /// copy), streamed to the file: a large project's state is megabytes.
-    pub fn save_with(&self, cache: &HashMap<String, Cached>, path: &Path) -> io::Result<()> {
+    pub fn save_with(&self, cache: &BTreeMap<String, Cached>, path: &Path) -> io::Result<()> {
         #[derive(Serialize)]
         struct Saved<'a> {
             binding: &'a str,
             base: &'a Tree,
-            host_cache: &'a HashMap<String, Cached>,
+            host_cache: &'a BTreeMap<String, Cached>,
             last_sync_complete: Option<bool>,
             folder: Option<(u64, u64)>,
         }
