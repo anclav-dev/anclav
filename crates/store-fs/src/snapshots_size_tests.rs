@@ -45,7 +45,7 @@ fn resized_snapshot_never_replaces_the_live_disk() {
 }
 
 #[test]
-fn legacy_snapshot_cannot_shrink_a_live_disk() {
+fn legacy_snapshot_requires_a_backup_for_any_live_disk() {
     let dir = tempfile::tempdir().unwrap();
     let layout = Layout::new(dir.path());
     let id = profile_id("work");
@@ -61,7 +61,7 @@ fn legacy_snapshot_cannot_shrink_a_live_disk() {
     )
     .unwrap();
     fs::write(&live, b"live").unwrap();
-    for data in [b"".as_slice(), b"cut"] {
+    for data in [b"".as_slice(), b"cut", b"same", b"larger"] {
         fs::write(&saved, data).unwrap();
         assert!(snapshots.restore(&id, &sid, false, None).is_err());
         assert_eq!(fs::read(&live).unwrap(), b"live");
@@ -82,8 +82,6 @@ fn legacy_snapshot_cannot_shrink_a_live_disk() {
     assert_eq!(fs::read(&live).unwrap(), b"live");
 
     fs::write(&saved, b"good").unwrap();
-    snapshots.restore(&id, &sid, false, None).unwrap();
-    assert_eq!(fs::read(&live).unwrap(), b"good");
     fs::remove_file(&live).unwrap();
     snapshots.restore(&id, &sid, false, None).unwrap();
     assert_eq!(fs::read(&live).unwrap(), b"good");

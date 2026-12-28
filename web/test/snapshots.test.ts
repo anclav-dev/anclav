@@ -205,6 +205,10 @@ describe('disk snapshots UI', () => {
   })
 
   it('words snapshot CoreError codes cleanly without technical leaks', () => {
+    const failed = new CoreError({ kind: 'invalid', code: 'snapshot', params: { why: 'restoreAfterBackup', id: 's-123' } })
+    assert.match(failed.message, /backup s-123/)
+    const invalid = new CoreError({ kind: 'invalid', code: 'snapshot', params: { why: 'invalidDiskSize' } })
+    assert.match(invalid.message, /disk image is empty/)
     const noDisk = new CoreError({ kind: 'invalid', code: 'snapshot', params: { why: 'noDisk' } })
     assert.equal(noDisk.message, 'Start the machine once to initialize its disk before creating a snapshot.')
 
@@ -216,7 +220,7 @@ describe('disk snapshots UI', () => {
   })
 })
 
-it('requires a separate confirmation before backing up and restoring an older, smaller disk', async () => {
+it('requires a separate confirmation before backing up and restoring a snapshot without a recorded size', async () => {
   const base = await api.getProfile('scratch')
   const profile: ProfileDetail = { ...base, state: 'stopped', location: 'local', encrypted: false }
   const old = { id: 'legacy', name: 'Before growth', createdAtSecs: 1000, encrypted: false, sizeBytes: 512 }
@@ -237,7 +241,7 @@ it('requires a separate confirmation before backing up and restoring an older, s
       await userClick(screen.getByRole('button', { name: 'Restore' }))
       await waitFor(() => assert.ok(screen.getByText('Restore snapshot?')))
       await userClick(screen.getAllByRole('button', { name: 'Restore' }).at(-1)!)
-      await waitFor(() => assert.ok(screen.getByText(/may be incomplete/)))
+      await waitFor(() => assert.ok(screen.getByText(/has no recorded disk size and may be incomplete/)))
     }
     await requestRestore()
     await userClick(screen.getByRole('button', { name: 'Cancel' }))

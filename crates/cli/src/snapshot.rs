@@ -27,7 +27,7 @@ pub enum SnapshotCmd {
     Restore {
         profile: String,
         snapshot_id: String,
-        /// Save the current disk first. Allows an older, smaller snapshot that may be truncated.
+        /// Save the current disk first. Allows an older snapshot that may be truncated.
         #[arg(long)]
         with_backup: bool,
     },
@@ -128,9 +128,27 @@ fn older_snapshot_requires_a_restorable_backup_after_disk_growth() {
     fs::write(&live, [1; 512]).unwrap();
     let svc = ctx.snapshots();
     let mut old = svc.create(id, None).unwrap();
+    let saved = ctx.layout.snapshots(id).join(old.id.as_str()).join("disk.raw");
+    for length in [0, 256, 1024] {
+        fs::write(&saved, vec![1; length]).unwrap();
+        assert!(matches!(
+            svc.restore_with_options(id, &old.id, true),
+            Err(AppError::Snapshot(SnapshotError::InvalidDiskSize))
+        ));
+        assert_eq!(svc.list(id).unwrap().len(), 1);
+    }
+    fs::write(&saved, [1; 512]).unwrap();
     old.logical_bytes = None;
     let meta = ctx.layout.snapshots(id).join(old.id.as_str()).join("meta.json");
     fs::write(meta, serde_json::to_vec(&old).unwrap()).unwrap();
+    for len in [256, 512] {
+        fs::write(&live, vec![2; len]).unwrap();
+        assert!(matches!(
+            svc.restore(id, &old.id),
+            Err(AppError::Snapshot(SnapshotError::BackupRequired))
+        ));
+        assert_eq!(fs::read(&live).unwrap(), vec![2; len]);
+    }
     fs::write(&live, [2; 1024]).unwrap();
 
     assert!(matches!(

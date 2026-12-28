@@ -8,7 +8,7 @@ use crate::ports::PortResult;
 pub trait SnapshotStore {
     /// Lists valid snapshots for `id`, sorted newest-first.
     fn list(&self, id: &ProfileId) -> PortResult<Vec<SnapshotMeta>>;
-    /// Reads metadata for one snapshot (`None` when absent).
+    /// Checks the restore source and reads its metadata (`None` when absent).
     fn get(&self, id: &ProfileId, snapshot_id: &SnapshotId) -> PortResult<Option<SnapshotMeta>>;
     /// Returns whether `id` currently has an initialized disk (`disk.raw` or `vault.sparsebundle`).
     fn has_disk(&self, id: &ProfileId, encrypted: bool) -> PortResult<bool>;

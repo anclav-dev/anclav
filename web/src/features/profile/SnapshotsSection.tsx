@@ -90,7 +90,7 @@ function SnapshotRow({ snap, running, transitioning, mismatch, busy, restoringTh
         <div className="truncate text-sm font-medium text-foreground">
           <VisibleText text={snap.name} />
         </div>
-        <Hint align="start" text={t('When it was taken, and the space it takes')}>
+        <Hint align="start" text={t('When it was taken, and the space it takes') + ' · ' + snap.id}>
           <div className="text-xs text-muted-foreground tabular-nums">{facts}</div>
         </Hint>
         {mismatch ? (
@@ -379,7 +379,7 @@ export function SnapshotsSection({ profile, onChange }: {
         onConfirm={() => { if (recovery) void restore(recovery, true) }}
       >
         {recovery && (
-          <VisibleText text={t('The older snapshot {name} is smaller than the current disk and may be incomplete. anclav will save the current disk as a new snapshot before restoring it.', {
+          <VisibleText text={t('The older snapshot {name} has no recorded disk size and may be incomplete. anclav will back up the current disk before restoring this snapshot.', {
             name: recovery.name,
           })} />
         )}

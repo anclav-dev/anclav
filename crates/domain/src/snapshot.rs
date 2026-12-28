@@ -37,9 +37,13 @@ pub enum SnapshotError {
     #[error("start the machine once to initialize its disk before creating a snapshot")]
     NoDisk,
     #[error(
-        "this older snapshot is smaller than the current disk and may be truncated. Retry with --with-backup to save the current disk before restoring"
+        "this older snapshot has no recorded disk length and may be incomplete. Retry with --with-backup to save the current disk before restoring"
     )]
     BackupRequired,
+    #[error("snapshot disk is empty or differs from its recorded size")]
+    InvalidDiskSize,
+    #[error("restore did not finish. Backup snapshot ID: {id}. {reason}")]
+    RestoreAfterBackup { id: SnapshotId, reason: String },
     #[error("snapshot encryption state does not match the profile")]
     EncryptionMismatch,
     #[error("encrypted container is currently mounted; detach it first")]

@@ -124,7 +124,12 @@ impl SnapshotStore for FsSnapshots {
         let root = self.layout.snapshots(id);
         reject_symlink(&root)?;
         let snap_dir = root.join(snapshot_id.as_str());
-        read_snapshot_meta(&snap_dir, snapshot_id)
+        let meta = read_snapshot_meta(&snap_dir, snapshot_id)?;
+        if let Some(raw) = meta.as_ref().filter(|m| !m.encrypted) {
+            // Reject known damage before creating a backup. Recheck when copying.
+            clone::check_disk_len(&snap_dir.join(DISK_FILE), raw.logical_bytes)?;
+        }
+        Ok(meta)
     }
 
     fn has_disk(&self, id: &ProfileId, encrypted: bool) -> Result<bool> {

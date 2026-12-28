@@ -184,29 +184,26 @@ pub(super) fn verify_backup(root: &Path, live: &Path, saved: &SnapshotMeta) -> R
     Ok(())
 }
 
-/// Old snapshots recorded only allocated space. A shorter image could be
-/// truncated or predate a disk expansion. Require a backup before replacing a larger disk.
+pub(super) fn check_disk_len(path: &Path, expected: Option<u64>) -> Result<u64> {
+    let meta = fs::symlink_metadata(path)?;
+    if !meta.is_file() || meta.len() == 0 || expected.is_some_and(|len| len != meta.len()) {
+        return Err(SnapshotError::InvalidDiskSize.into());
+    }
+    Ok(meta.len())
+}
+
+/// The current disk length tells us nothing about the original snapshot length.
 pub(super) fn legacy_disk_len(snapshot: &Path, live: &Path, backup: Option<&SnapshotMeta>) -> Result<u64> {
-    let len = fs::symlink_metadata(snapshot)?.len();
-    if len == 0 {
-        return Err("snapshot disk is empty".into());
+    let len = check_disk_len(snapshot, None)?;
+    if backup.is_none() && live.try_exists()? {
+        return Err(SnapshotError::BackupRequired.into());
     }
-    match fs::symlink_metadata(live) {
-        Ok(meta) if len < meta.len() => {
-            backup.ok_or(SnapshotError::BackupRequired)?;
-            Ok(len)
-        }
-        Ok(_) => Ok(len),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(len),
-        Err(e) => Err(e.into()),
-    }
+    Ok(len)
 }
 
 /// Validate the copy before publishing a snapshot or replacing the live disk.
 pub(super) fn clone_raw_disk(src: &Path, dst: &Path, expected: u64) -> Result<fs::Metadata> {
-    if expected == 0 || fs::symlink_metadata(src)?.len() != expected {
-        return Err("snapshot disk is empty or differs from its recorded size".into());
-    }
+    check_disk_len(src, Some(expected))?;
     cow_clone_file(src, dst)?;
     let copied = fs::symlink_metadata(dst)?;
     if !copied.is_file() || copied.len() != expected || fs::symlink_metadata(src)?.len() != expected {

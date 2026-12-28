@@ -51,6 +51,10 @@ pub(crate) fn command_error(err: &SnapshotError) -> CommandError {
             .with("why", "tooMany")
             .with("max", max),
         SnapshotError::BackupRequired => CommandError::new(Code::Snapshot).with("why", "backupRequired"),
+        SnapshotError::InvalidDiskSize => CommandError::new(Code::Snapshot).with("why", "invalidDiskSize"),
+        SnapshotError::RestoreAfterBackup { id, .. } => CommandError::new(Code::Snapshot)
+            .with("why", "restoreAfterBackup")
+            .with("id", id),
         SnapshotError::NoDisk => CommandError::new(Code::Snapshot).with("why", "noDisk"),
         SnapshotError::EncryptionMismatch => {
             CommandError::new(Code::Snapshot).with("why", "encryptionMismatch")

@@ -148,16 +148,33 @@ impl<P: ProfileStore, R: MachineRuntime, C: LocalCrypt, S: SnapshotStore> Snapsh
         } else {
             None
         };
+        self.apply_restore(id, snapshot_id, profile.encrypted, backup.as_ref())
+            .map_err(|error| match &backup {
+                Some(saved) => AppError::Snapshot(SnapshotError::RestoreAfterBackup {
+                    id: saved.id.clone(),
+                    reason: error.to_string(),
+                }),
+                None => error,
+            })?;
+        Ok((meta, backup))
+    }
+
+    fn apply_restore(
+        &self,
+        id: &ProfileId,
+        snapshot_id: &SnapshotId,
+        encrypted: bool,
+        backup: Option<&SnapshotMeta>,
+    ) -> Result<(), AppError> {
         self.snapshots
-            .restore(id, snapshot_id, profile.encrypted, backup.as_ref())
+            .restore(id, snapshot_id, encrypted, backup)
             .step("restore snapshot")?;
         let mut state = self.profiles.state(id).step("read machine state")?;
         state.applied_revision = None;
         state.harness_permissions = None;
         self.profiles
             .set_state(id, &state)
-            .step("reset applied machine state")?;
-        Ok((meta, backup))
+            .step("reset applied machine state")
     }
 
     /// Deletes `snapshot_id` for a local profile under the profile lock.
