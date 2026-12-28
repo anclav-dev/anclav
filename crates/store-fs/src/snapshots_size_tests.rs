@@ -45,7 +45,7 @@ fn resized_snapshot_never_replaces_the_live_disk() {
 }
 
 #[test]
-fn legacy_snapshot_requires_a_backup_for_any_live_disk() {
+fn legacy_snapshot_requires_a_backup_for_nonempty_live_disks() {
     let dir = tempfile::tempdir().unwrap();
     let layout = Layout::new(dir.path());
     let id = profile_id("work");
@@ -82,6 +82,24 @@ fn legacy_snapshot_requires_a_backup_for_any_live_disk() {
     assert_eq!(fs::read(&live).unwrap(), b"live");
 
     fs::write(&saved, b"good").unwrap();
+    fs::remove_file(&live).unwrap();
+    let empty = dir.path().join("empty");
+    File::create(&empty).unwrap();
+    std::os::unix::fs::symlink(&empty, &live).unwrap();
+    assert!(snapshots.restore(&id, &sid, false, None).is_err());
+    assert!(live.is_symlink());
+    fs::remove_file(&live).unwrap();
+    fs::create_dir(&live).unwrap();
+    assert!(snapshots.restore(&id, &sid, false, None).is_err());
+    assert!(live.is_dir());
+    fs::remove_dir(&live).unwrap();
+    fs::write(&live, b"live").unwrap();
+    resize(&live, 1);
+    assert!(snapshots.restore(&id, &sid, false, None).is_err());
+    assert_eq!(fs::read(&live).unwrap(), b"l");
+    resize(&live, 0);
+    snapshots.restore(&id, &sid, false, None).unwrap();
+    assert_eq!(fs::read(&live).unwrap(), b"good");
     fs::remove_file(&live).unwrap();
     snapshots.restore(&id, &sid, false, None).unwrap();
     assert_eq!(fs::read(&live).unwrap(), b"good");

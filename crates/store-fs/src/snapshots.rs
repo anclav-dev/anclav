@@ -230,11 +230,10 @@ impl SnapshotStore for FsSnapshots {
             let meta = read_snapshot_meta(&snap_dir, snapshot_id)?
                 .filter(|m| !m.encrypted)
                 .ok_or("missing or invalid disk snapshot metadata")?;
-            let len = match meta.logical_bytes {
-                Some(len) => len,
-                None => clone::legacy_disk_len(&snap_payload, &live, backup)?,
-            };
-            clone::clone_raw_disk(&snap_payload, &staged, len).map(|_| ())
+            match meta.logical_bytes {
+                Some(len) => clone::clone_raw_disk(&snap_payload, &staged, len).map(|_| ()),
+                None => clone::clone_legacy_disk(&snap_payload, &staged, &live, backup),
+            }
         };
         if let Err(err) = clone_res {
             remove_path_best_effort(&staged);

@@ -192,13 +192,28 @@ pub(super) fn check_disk_len(path: &Path, expected: Option<u64>) -> Result<u64> 
     Ok(meta.len())
 }
 
-/// The current disk length tells us nothing about the original snapshot length.
-pub(super) fn legacy_disk_len(snapshot: &Path, live: &Path, backup: Option<&SnapshotMeta>) -> Result<u64> {
-    let len = check_disk_len(snapshot, None)?;
-    if backup.is_none() && live.try_exists()? {
-        return Err(SnapshotError::BackupRequired.into());
+/// A missing disk or an empty regular file has no data to back up.
+fn check_legacy_destination(live: &Path, backup: Option<&SnapshotMeta>) -> Result<()> {
+    match fs::symlink_metadata(live) {
+        Ok(meta) if !meta.is_file() => Err("expected a regular file for the live disk".into()),
+        Ok(meta) if meta.len() != 0 && backup.is_none() => Err(SnapshotError::BackupRequired.into()),
+        Ok(_) => Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e.into()),
     }
-    Ok(len)
+}
+
+pub(super) fn clone_legacy_disk(
+    src: &Path,
+    staged: &Path,
+    live: &Path,
+    backup: Option<&SnapshotMeta>,
+) -> Result<()> {
+    let len = check_disk_len(src, None)?;
+    check_legacy_destination(live, backup)?;
+    clone_raw_disk(src, staged, len)?;
+    // The disk may have gained data while we copied the snapshot.
+    check_legacy_destination(live, backup)
 }
 
 /// Validate the copy before publishing a snapshot or replacing the live disk.
