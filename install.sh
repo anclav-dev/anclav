@@ -199,7 +199,12 @@ install_linux() {
   # Launchers and symlinks must work outside the installer's working directory.
   case "$INSTALL_DIR" in
     /*) ;;
-    *) INSTALL_DIR="$(pwd -P)/$INSTALL_DIR" ;;
+    *)
+      # Keep trailing newlines in the directory name through command substitution.
+      # Strip only the newline printed by pwd and the final dot.
+      INSTALL_BASE=$(pwd -P && printf .) || fail "cannot resolve the working directory"
+      INSTALL_DIR="${INSTALL_BASE%??}/$INSTALL_DIR"
+      ;;
   esac
   BIN_DIR="${ANCLAV_BIN_DIR:-${HOME}/.local/bin}"
   mkdir -p "$INSTALL_DIR" "$BIN_DIR"

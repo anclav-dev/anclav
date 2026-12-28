@@ -48,6 +48,18 @@ mkdir "$work"
 test "$(cd "$tmp/bin" && sample=wrong ./anclav new 'my profile')" = "$(printf '%s\n' --cli new 'my profile')"
 grep -Fxq "Exec=\"$tmp/\\\\\$sample/local app/anclav.AppImage\"" "$desktop"
 
+# Command substitution must not redirect an install into a sibling directory.
+newline='
+'
+work="$tmp/project$newline$newline"
+mkdir "$work" "$tmp/project" "$tmp/project/app"
+printf 'keep me\n' > "$tmp/project/app/anclav.AppImage"
+(cd "$work" && ANCLAV_INSTALL_DIR=app sh) < "$installer"
+test "$(cat "$tmp/project/app/anclav.AppImage")" = 'keep me'
+test -x "$work/app/anclav.AppImage"
+test "$(cd "$tmp/bin" && ./anclav doctor)" = "$(printf '%s\n' --cli doctor)"
+grep -Fxq "Exec=\"$tmp/project\\n\\n/app/anclav.AppImage\"" "$desktop"
+
 # A literal percent must not turn into a desktop field code.
 ANCLAV_INSTALL_DIR="$tmp/100%f" sh "$installer"
 test "$("$tmp/bin/anclav" doctor)" = "$(printf '%s\n' --cli doctor)"
@@ -64,4 +76,9 @@ grep -Fxq "Exec=env \"$tmp/100%%f/anclav.AppImage\"" "$desktop"
   sha256sum "$stage.tar.gz" >> SHA256SUMS.txt
   ANCLAV_CLI_ONLY=1 ANCLAV_INSTALL_DIR=local-cli sh
 ) < "$installer"
+test "$("$tmp/bin/anclav" doctor)" = standalone
+
+(cd "$work" && ANCLAV_CLI_ONLY=1 ANCLAV_INSTALL_DIR=local-cli sh) < "$installer"
+test ! -e "$tmp/project/local-cli"
+test "$(readlink "$tmp/bin/anclav")" = "$work/local-cli/anclav"
 test "$("$tmp/bin/anclav" doctor)" = standalone
