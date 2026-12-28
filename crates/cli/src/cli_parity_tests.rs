@@ -216,6 +216,7 @@ fn bundle_commands_parse_without_passphrase_flag() {
             profile,
             out,
             with_disk: true,
+            legacy_format: false,
             no_secrets: true,
             passphrase_file: Some(pw),
         }) if profile == "work" && out == Path::new("/tmp/work.anclav") && pw == Path::new("/tmp/pw")

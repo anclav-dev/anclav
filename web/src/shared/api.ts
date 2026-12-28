@@ -176,8 +176,8 @@ const coreApi: CoreApi = {
   profileBundleInfo: id => call('profile_bundle_info', { id }),
   chooseExportBundlePath: id => call('choose_export_bundle_path', { id }),
   chooseImportBundlePath: () => call('choose_import_bundle_path'),
-  exportProfileBundle: (id, pathToken, passphrase, includeSecrets, includeDisk) =>
-    call('export_profile_bundle', { id, pathToken, passphrase, includeSecrets, includeDisk }),
+  exportProfileBundle: (id, pathToken, passphrase, includeSecrets, includeDisk, legacyFormat = false) =>
+    call('export_profile_bundle', { id, pathToken, passphrase, includeSecrets, includeDisk, legacyFormat }),
   revealBundleFile: token => call('reveal_bundle_file', { token }),
   inspectProfileBundle: (pathToken, passphrase) => call('inspect_profile_bundle', { pathToken, passphrase }),
   importProfileBundle: (pathToken, passphrase, name = null, approvedDiskBytes) =>

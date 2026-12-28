@@ -157,8 +157,8 @@ fn export_refuses_running_machine_only_when_disk_is_included() {
             Path::new("/tmp/out.anclav"),
             "correct-horse-battery",
             BundleExportOptions {
-                include_secrets: true,
                 include_disk: true,
+                ..BundleExportOptions::default()
             },
             "0.1.0",
         )
@@ -171,10 +171,7 @@ fn export_refuses_running_machine_only_when_disk_is_included() {
             &p.id,
             Path::new("/tmp/out.anclav"),
             "correct-horse-battery",
-            BundleExportOptions {
-                include_secrets: true,
-                include_disk: false,
-            },
+            BundleExportOptions::default(),
             "0.1.0",
         )
         .unwrap();
@@ -230,8 +227,8 @@ fn export_resolves_saved_proxy_and_import_creates_fresh_profile_and_deduplicates
             Path::new("/tmp/client.anclav"),
             "strong-passphrase",
             BundleExportOptions {
-                include_secrets: true,
                 include_disk: true,
+                ..BundleExportOptions::default()
             },
             "0.1.0",
         )
@@ -307,8 +304,8 @@ fn failed_disk_commit_rolls_back_profile_and_vault_secrets() {
             Path::new("/tmp/rb.anclav"),
             "strong-passphrase",
             BundleExportOptions {
-                include_secrets: true,
                 include_disk: true,
+                ..BundleExportOptions::default()
             },
             "0.1.0",
         )
@@ -383,10 +380,7 @@ fn export_prunes_stale_exit_and_entry_secrets_from_vault() {
             &p.id,
             Path::new("/tmp/clean.anclav"),
             "strong-passphrase",
-            BundleExportOptions {
-                include_secrets: true,
-                include_disk: false,
-            },
+            BundleExportOptions::default(),
             "0.1.0",
         )
         .unwrap();

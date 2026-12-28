@@ -279,6 +279,7 @@ pub async fn export_profile_bundle(
     passphrase: String,
     include_secrets: bool,
     include_disk: bool,
+    legacy_format: Option<bool>,
 ) -> CommandResult<BundleExportResultView> {
     let passphrase = Zeroizing::new(passphrase);
     off_main::run(app, move |app, shared| {
@@ -295,6 +296,7 @@ pub async fn export_profile_bundle(
             BundleExportOptions {
                 include_secrets,
                 include_disk,
+                legacy_format: legacy_format.unwrap_or_default(),
             },
             env!("CARGO_PKG_VERSION"),
         )?;

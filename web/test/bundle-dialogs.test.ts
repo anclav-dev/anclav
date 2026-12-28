@@ -48,6 +48,59 @@ describe('profile bundle dialogs', () => {
     })
   }
 
+  for (const legacy of [false, true]) {
+    it(legacy ? 'exports v1 on request and explains the old disk limit' : 'defaults to v2 and warns about older readers', async () => {
+      const getInfo = api.profileBundleInfo
+      const exportBundle = api.exportProfileBundle
+      const requests: boolean[] = []
+      const profile = await api.getProfile('client-a')
+      api.profileBundleInfo = async id => ({ ...await getInfo(id), diskLogicalBytes: 128 * 1024 ** 3 })
+      api.exportProfileBundle = async (...args) => {
+        const report = await exportBundle(...args)
+        requests.push(report.manifest.formatVersion === 1)
+        return report
+      }
+      try {
+        renderUi(h(ExportProfileDialog, { open: true, profile: { ...profile, state: 'stopped' }, onOpenChange: () => {} }))
+        await waitFor(() => assert.ok(screen.getByText(/on disk .*compressed/)))
+        assert.equal(screen.queryByText(/Use v1/), null)
+        await userClick(screen.getByRole('checkbox', { name: /Include machine disk/ }))
+        const choice = screen.getByRole('checkbox', { name: /Use v1/ })
+        assert.equal(choice.getAttribute('aria-checked'), 'false')
+        assert.ok(screen.getByText(/cannot open v2/))
+        if (legacy) {
+          await userClick(choice)
+          assert.ok(screen.getByText(/still reject disks over 64 GiB/))
+        }
+        for (const input of document.querySelectorAll('input[type="password"]')) {
+          fireEvent.change(input, { target: { value: 'strong-passphrase' } })
+        }
+        await userClick(screen.getByRole('button', { name: 'Choose location & export' }))
+        await waitFor(() => assert.deepEqual(requests, [legacy]), { timeout: 4000 })
+      } finally {
+        api.profileBundleInfo = getInfo
+        api.exportProfileBundle = exportBundle
+      }
+    })
+  }
+
+  it('keeps dense disks on v1 without a format prompt', async () => {
+    const getInfo = api.profileBundleInfo
+    const profile = await api.getProfile('client-a')
+    const info = await getInfo(profile.id)
+    api.profileBundleInfo = async () => ({ ...info, diskAllocatedBytes: info.diskLogicalBytes })
+    try {
+      renderUi(h(ExportProfileDialog, { open: true, profile: { ...profile, state: 'stopped' }, onOpenChange: () => {} }))
+      await waitFor(() => assert.ok(screen.getByText(/on disk .*compressed/)))
+      const disk = screen.getByRole('checkbox', { name: /Include machine disk/ })
+      await userClick(disk)
+      assert.equal(disk.getAttribute('aria-checked'), 'true')
+      assert.equal(screen.queryByText(/Use v1/), null)
+    } finally {
+      api.profileBundleInfo = getInfo
+    }
+  })
+
   it('requires approval for the previewed disk capacity even when Enter submits the form', async () => {
     const inspect = api.inspectProfileBundle
     const importBundle = api.importProfileBundle

@@ -100,6 +100,8 @@ pub struct BundleExportOptions {
     pub include_secrets: bool,
     /// Include the profile's local persistent disk image (`disk.raw`).
     pub include_disk: bool,
+    /// Force a v1 disk stream for readers without sparse bundle support.
+    pub legacy_format: bool,
 }
 
 impl Default for BundleExportOptions {
@@ -107,6 +109,7 @@ impl Default for BundleExportOptions {
         Self {
             include_secrets: true,
             include_disk: false,
+            legacy_format: false,
         }
     }
 }
@@ -114,10 +117,7 @@ impl Default for BundleExportOptions {
 pub use import::BundleImportOptions;
 
 /// Pre-export summary for a profile shown in the export dialog.
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "pre-export profile capability flags"
-)]
+#[expect(clippy::struct_excessive_bools, reason = "export flags")]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BundleExportInfo {
     pub is_local: bool,

@@ -45,13 +45,14 @@ export function previewBundleApi(
       token: 'preview-import-1',
       fileName: 'client-a.anclav',
     }),
-    exportProfileBundle: (_id, _token, passphrase, includeSecrets, includeDisk) => {
+    exportProfileBundle: (_id, _token, passphrase, includeSecrets, includeDisk, legacyFormat = false) => {
       if (passphrase.length < 8) {
         return Promise.reject(new CoreError({ kind: 'invalid', code: 'bundle', params: { why: 'passphraseTooShort', min: '8' } }))
       }
       return later({
         manifest: {
           ...sampleManifest,
+          formatVersion: includeDisk && !legacyFormat ? 2 : 1,
           includesSecrets: includeSecrets,
           includesDisk: includeDisk,
           diskAllocatedBytes: includeDisk ? PREVIEW_DISK_ALLOCATED : 0,

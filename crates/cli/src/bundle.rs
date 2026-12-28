@@ -25,9 +25,12 @@ pub struct ExportArgs {
     pub profile: String,
     /// Destination `.anclav` bundle file path.
     pub out: PathBuf,
-    /// Include the profile's local persistent disk image (machine must be stopped).
+    /// Include the stopped machine’s disk. Sparse images use v2 unless --legacy-format is set.
     #[arg(long)]
     pub with_disk: bool,
+    /// Write v1 for older readers. They may still reject disks over 64 GiB.
+    #[arg(long, requires = "with_disk")]
+    pub legacy_format: bool,
     /// Exclude saved credentials (proxy passwords, WireGuard keys, API keys, secret variables, and Profile Vault logins & 2FA codes).
     #[arg(long)]
     pub no_secrets: bool,
@@ -71,6 +74,7 @@ pub fn export(ctx: &Ctx, args: &ExportArgs) -> Result<()> {
     let options = BundleExportOptions {
         include_secrets: !args.no_secrets,
         include_disk: args.with_disk,
+        legacy_format: args.legacy_format,
     };
     let report = ctx.bundles().export(
         &pid,
@@ -222,11 +226,61 @@ mod tests {
     use super::*;
 
     #[test]
+    fn legacy_export_requires_a_disk() {
+        use clap::Parser;
+        let args = ["anclav", "export", "work", "work.anclav", "--legacy-format"];
+        assert!(crate::Cli::try_parse_from(args).is_err());
+        let cli = crate::Cli::try_parse_from(args.into_iter().chain(["--with-disk"])).unwrap();
+        assert!(matches!(cli.cmd, crate::Cmd::Export(args) if args.legacy_format));
+    }
+
+    #[test]
     fn large_disk_import_requires_an_explicit_flag() {
         use clap::Parser;
         let cli =
             crate::Cli::try_parse_from(["anclav", "import", "test.anclav", "--allow-large-disk"]).unwrap();
         assert!(matches!(cli.cmd, crate::Cmd::Import(args) if args.allow_large_disk));
+    }
+
+    #[test]
+    fn cli_exports_the_same_sparse_disk_in_both_formats() {
+        use std::os::unix::fs::FileExt;
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = Ctx::for_tests(dir.path());
+        let profile = ctx
+            .profile_service()
+            .create("Sparse", &mut StdRng::seed_from_u64(7))
+            .unwrap();
+        let source = ctx.layout.profile(&profile.id).join("disk.raw");
+        let file = std::fs::File::create(&source).unwrap();
+        file.write_all_at(b"tail", 2 << 20).unwrap();
+        drop(file);
+        let pw = dir.path().join("pw");
+        std::fs::write(&pw, "compatibility-test").unwrap();
+        for (legacy_format, version) in [(false, 2), (true, 1)] {
+            let out = dir.path().join(format!("v{version}.anclav"));
+            export(
+                &ctx,
+                &ExportArgs {
+                    profile: profile.id.to_string(),
+                    out: out.clone(),
+                    with_disk: true,
+                    legacy_format,
+                    no_secrets: true,
+                    passphrase_file: Some(pw.clone()),
+                },
+            )
+            .unwrap();
+            let header = std::fs::read(&out).unwrap();
+            assert_eq!(u16::from_le_bytes([header[8], header[9]]), version);
+            let (copy, manifest) = ctx
+                .bundles()
+                .import(&out, "compatibility-test", &BundleImportOptions::default())
+                .unwrap();
+            assert_eq!(manifest.format_version, version);
+            let restored = std::fs::read(ctx.layout.profile(&copy.id).join("disk.raw")).unwrap();
+            assert!(restored == std::fs::read(&source).unwrap());
+        }
     }
 
     #[test]
@@ -247,6 +301,7 @@ mod tests {
                 profile: p.id.to_string(),
                 out: out_file.clone(),
                 with_disk: false,
+                legacy_format: false,
                 no_secrets: false,
                 passphrase_file: Some(pw_file.clone()),
             },

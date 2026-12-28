@@ -52,6 +52,7 @@ export type BundleApi<Summary> = {
     passphrase: string,
     includeSecrets: boolean,
     includeDisk: boolean,
+    legacyFormat?: boolean,
   ): Promise<BundleExportResult>
   revealBundleFile(token: string): Promise<void>
   inspectProfileBundle(pathToken: string, passphrase: string): Promise<BundleManifest>

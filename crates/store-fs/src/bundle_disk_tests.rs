@@ -242,6 +242,13 @@ fn gzip_output_over_the_declared_disk_size_aborts_even_for_sparse_zeros() {
 #[test]
 #[ignore = "compares disk encodings on the same partially populated image"]
 fn compare_sparse_disk_encodings() {
+    for used in [30, 120, 216] {
+        compare_disk_at_fill(used);
+    }
+}
+
+fn compare_disk_at_fill(used: u64) {
+    const BLOCKS: u64 = 240;
     use rand::RngCore;
     use std::os::unix::fs::FileExt;
     use std::time::Instant;
@@ -252,13 +259,13 @@ fn compare_sparse_disk_encodings() {
     fs::create_dir_all(layout.profile(&id)).unwrap();
     let source = layout.profile(&id).join(DISK_FILE);
     let disk = File::create(&source).unwrap();
-    let len = 256_u64 << 20;
+    let len = BLOCKS << 20;
     disk.set_len(len).unwrap();
     let mut rng = rand::rngs::StdRng::seed_from_u64(42);
     let mut data = vec![0; 1 << 20];
-    for i in 0..32 {
+    for i in 0..used {
         rng.fill_bytes(&mut data);
-        disk.write_all_at(&data, i * (8 << 20)).unwrap();
+        disk.write_all_at(&data, (i * BLOCKS / used) << 20).unwrap();
     }
     drop(disk);
     let bundles = FsBundles::with_kdf(layout.clone(), FAST_KDF);
@@ -285,15 +292,15 @@ fn compare_sparse_disk_encodings() {
         let copy = ProfileId::try_from(format!("copy-{version}")).unwrap();
         bundles.commit_disk(&copy, unpacked.disk.unwrap()).unwrap();
         let import = start.elapsed();
-        eprintln!("v{version}: {bytes} bytes, export {export:?}, import {import:?}");
+        eprintln!("{used}/{BLOCKS} MiB v{version}: {bytes} bytes, export {export:?}, import {import:?}");
         let mut original = File::open(&source).unwrap();
         let mut restored = File::open(layout.profile(&copy).join(DISK_FILE)).unwrap();
         assert_eq!(restored.metadata().unwrap().len(), len);
         let mut check = vec![0; data.len()];
-        for _ in 0..256 {
+        for _ in 0..BLOCKS {
             io::Read::read_exact(&mut original, &mut data).unwrap();
             io::Read::read_exact(&mut restored, &mut check).unwrap();
-            assert_eq!(data, check);
+            assert!(data == check, "disk content changed in v{version}");
         }
     }
 }

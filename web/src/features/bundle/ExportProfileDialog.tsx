@@ -98,6 +98,7 @@ export function ExportProfileDialog({ open, profile, onOpenChange }: {
   const mountedRef = useMountedRef()
   const { info, error: infoError, retry: retryInfo } = useBundleExportInfo(open, profile.id)
   const [includeSecrets, setIncludeSecrets] = useState(true)
+  const [legacyFormat, setLegacyFormat] = useState(false)
   const [includeDisk, setIncludeDisk] = useState(false)
   const [passphrase, setPassphrase] = useState('')
   const [confirm, setConfirm] = useState('')
@@ -107,6 +108,7 @@ export function ExportProfileDialog({ open, profile, onOpenChange }: {
   const resetFields = () => {
     setIncludeSecrets(true)
     setIncludeDisk(false)
+    setLegacyFormat(false)
     setPassphrase('')
     setConfirm('')
     setError('')
@@ -131,6 +133,7 @@ export function ExportProfileDialog({ open, profile, onOpenChange }: {
   const diskAllowed = stopped && !encrypted && info !== null && info.isLocal && info.diskExists
     && info.diskLogicalBytes <= info.maxDiskBytes
   const effectiveIncludeDisk = includeDisk && diskAllowed
+  const sparse = effectiveIncludeDisk && info.diskAllocatedBytes < info.diskLogicalBytes
   const tooShort = passphrase.length > 0 && Array.from(passphrase).length < MIN_PASSPHRASE_LEN
   const mismatch = confirm.length > 0 && passphrase !== confirm
   const canExport = !busy && Array.from(passphrase).length >= MIN_PASSPHRASE_LEN && passphrase === confirm
@@ -152,6 +155,7 @@ export function ExportProfileDialog({ open, profile, onOpenChange }: {
         passphrase,
         includeSecrets,
         effectiveIncludeDisk,
+        sparse && legacyFormat,
       )
       if (!mountedRef.current) return
       resetFields()
@@ -182,6 +186,9 @@ export function ExportProfileDialog({ open, profile, onOpenChange }: {
               includeSecrets={includeSecrets} includeDisk={effectiveIncludeDisk}
               onSecretsChange={setIncludeSecrets} onDiskChange={setIncludeDisk} onRetryInfo={retryInfo}
             />
+            {sparse && (
+              <DiskFormatChoice legacy={legacyFormat} disabled={busy} bytes={info.diskLogicalBytes} onChange={setLegacyFormat} />
+            )}
             {effectiveIncludeDisk ? (
               <AccountsCopyCheckbox checked disabled note={t('The machine\'s disk holds every account, also those a copy does not take: those go at its first start.')} onChange={() => {}} />
             ) : null}
@@ -227,6 +234,27 @@ function ExportSummary() {
         {t('Exports an encrypted .anclav package with this profile’s settings, network exit, modules and device identity. Project paths on this computer are excluded.')}
       </p>
     </Panel>
+  )
+}
+
+function DiskFormatChoice({ legacy, disabled, bytes, onChange }: {
+  legacy: boolean
+  disabled: boolean
+  bytes: number
+  onChange: (value: boolean) => void
+}) {
+  const id = useId()
+  return (
+    <div className="flex items-start gap-2.5">
+      <Checkbox id={id} checked={legacy} disabled={disabled} onCheckedChange={v => onChange(v === true)} className="mt-0.5" />
+      <div className="flex flex-col gap-0.5">
+        <label className="cursor-pointer text-sm font-medium" htmlFor={id}>{t('Use v1 for older versions of anclav')}</label>
+        <span className="text-2xs text-muted-foreground">
+          {legacy ? t('Exporting in v1 can take longer and produce a larger file.') : t('Older versions of anclav cannot open v2 packages.')}
+          {legacy && bytes > 64 * 1024 ** 3 ? <>{' '}{t('Older versions may still reject disks over 64 GiB.')}</> : null}
+        </span>
+      </div>
+    </div>
   )
 }
 
@@ -280,9 +308,9 @@ function ExportOptions({
         </span>
       </label>
       <div className="flex flex-col gap-1">
-        <label htmlFor={diskId} className="flex cursor-pointer items-start gap-2.5 aria-disabled:cursor-not-allowed aria-disabled:opacity-64" aria-disabled={diskDisabled || undefined}>
+        <div className="flex items-start gap-2.5 aria-disabled:cursor-not-allowed aria-disabled:opacity-64" aria-disabled={diskDisabled || undefined}>
           <Checkbox id={diskId} checked={includeDisk} disabled={diskDisabled} onCheckedChange={v => onDiskChange(v === true)} className="mt-0.5" />
-          <span className="flex min-w-0 flex-col gap-0.5">
+          <label htmlFor={diskId} className="flex min-w-0 cursor-pointer flex-col gap-0.5">
             <span className="text-sm font-medium text-foreground">{t('Include machine disk and browser data')}</span>
             {!infoError ? (
               diskNote === null ? (
@@ -291,8 +319,8 @@ function ExportOptions({
                 <span className="text-2xs text-muted-foreground">{diskNote}</span>
               )
             ) : null}
-          </span>
-        </label>
+          </label>
+        </div>
         {infoError ? (
           <span role="alert" className="flex flex-wrap items-center gap-x-2 ps-6.5 text-2xs text-destructive-foreground">
             <VisibleText text={infoError} />

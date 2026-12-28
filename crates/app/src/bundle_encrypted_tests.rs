@@ -72,8 +72,8 @@ fn encrypted_local_profile_fails_closed_on_with_disk_and_reports_encrypted_in_ex
             Path::new("/tmp/vaulted.anclav"),
             "strong-passphrase",
             BundleExportOptions {
-                include_secrets: true,
                 include_disk: true,
+                ..BundleExportOptions::default()
             },
             "0.1.0",
         )
@@ -89,10 +89,7 @@ fn encrypted_local_profile_fails_closed_on_with_disk_and_reports_encrypted_in_ex
             &p.id,
             Path::new("/tmp/vaulted-nodisk.anclav"),
             "strong-passphrase",
-            BundleExportOptions {
-                include_secrets: true,
-                include_disk: false,
-            },
+            BundleExportOptions::default(),
             "0.1.0",
         )
         .unwrap();
