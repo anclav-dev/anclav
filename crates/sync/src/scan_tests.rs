@@ -176,3 +176,25 @@ fn rescan_skips_descendants_even_when_a_sibling_sorts_between_them() {
     paths.push(String::new());
     assert_eq!(s.rescan_roots(&paths), [""]);
 }
+
+#[test]
+fn binary_files_are_held_for_exact_markers_across_reads() {
+    let dir = tempfile::tempdir().unwrap();
+    let marker = crate::PRIVATE_KEY_MARKER;
+    let rules = Rules {
+        markers: vec![String::new(), "/home/devuser".into(), marker.into()],
+        ..Rules::default()
+    };
+    // Put two bytes of the marker at the end of the first read.
+    let first_read = CHUNK + rules.longest_marker() - 1;
+    let mut bytes = vec![0xff; first_read - 2];
+    bytes.extend_from_slice(marker.as_bytes());
+    fs::write(dir.path().join("key"), &bytes).unwrap();
+    bytes.pop();
+    fs::write(dir.path().join("partial"), &bytes).unwrap();
+    fs::write(dir.path().join("path"), b"/home/devuser\0\xff").unwrap();
+    let mut scanner = Scanner::new(dir.path().to_owned(), Ignore::default(), rules);
+    scanner.scan();
+    assert_eq!(scanner.held(), &BTreeSet::from(["key".into(), "path".into()]));
+    assert_eq!(keys(&scanner), ["partial"]);
+}

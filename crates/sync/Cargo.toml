@@ -15,6 +15,7 @@ blake3 = { version = "=1.8.7", default-features = false, features = ["std"] }
 # FSEvents on the host, inotify in the guest.
 notify = { version = "=8.2.0", default-features = false, features = ["macos_fsevent"] }
 libc.workspace = true
+memchr = "=2.8.4"
 # statvfs (free space) and the quarantine attribute, without our own `unsafe`.
 rustix = { workspace = true, features = ["fs"] }
 serde.workspace = true

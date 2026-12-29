@@ -519,6 +519,7 @@ dependencies = [
  "caseless",
  "flate2",
  "libc",
+ "memchr",
  "notify",
  "rustix",
  "serde",

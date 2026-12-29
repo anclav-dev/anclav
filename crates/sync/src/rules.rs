@@ -96,7 +96,7 @@ impl Rules {
     pub fn holds(&self, data: &[u8]) -> bool {
         self.markers
             .iter()
-            .any(|m| !m.is_empty() && data.windows(m.len()).any(|w| w == m.as_bytes()))
+            .any(|m| !m.is_empty() && memchr::memmem::find(data, m.as_bytes()).is_some())
     }
 
     pub fn longest_marker(&self) -> usize {
