@@ -77,6 +77,7 @@ impl Engine {
             // As at a first sync: only what both sides hold alike is agreed, so
             // nothing is deleted in the machine and what differs is a conflict.
             let (host, guest) = (self.scanner.tree(), &self.guest);
+            self.base_status = super::report::BaseStatus::Recount;
             self.state.base = host
                 .iter()
                 .filter(|(p, e)| Entry::same(Some(e), guest.get(*p)))

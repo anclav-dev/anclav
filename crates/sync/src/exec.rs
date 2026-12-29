@@ -301,14 +301,14 @@ impl Engine {
                         self.marks.given_to_guest(path, &entry);
                     }
                 }
-                self.state.base.insert(path.clone(), entry);
+                self.record_base(path, Some(entry));
             }
             Action::Delete { on, path, .. } => {
                 match on {
                     Side::Host => self.scanner.record(path, None),
                     Side::Guest => remove_under(&mut self.guest, path),
                 }
-                remove_under(&mut self.state.base, path);
+                self.record_base(path, None);
                 self.retries.removed_under(path);
                 track.deleted.push(path.clone());
             }

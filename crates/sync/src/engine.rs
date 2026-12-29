@@ -18,7 +18,7 @@ use crate::retry::Retries;
 use crate::scan::{Rules, Scanner};
 use crate::state::State;
 pub use crate::status::{Changes, Status, Stop, ToReview};
-use crate::tree::{Entry, Hash, Tree, remove_under};
+use crate::tree::{Entry, Hash, Tree};
 use crate::wire::WireError;
 
 /// How often a cycle looks for a project folder that went.
@@ -90,6 +90,7 @@ pub struct Engine {
     pub(crate) marks: Marks,
     pub(crate) state: State,
     status: Status,
+    base_status: report::BaseStatus,
     /// Changes that were refused, and when to try them again.
     pub(crate) retries: Retries,
     /// What the Mac's own git config names inside the project, and its hooks.
@@ -149,6 +150,7 @@ impl Engine {
             marks: Marks::default(),
             state,
             status: Status::default(),
+            base_status: report::BaseStatus::Recount,
             retries: Retries::default(),
             host_git: crate::hostgit::Watched::default(),
             accepted: HashMap::new(),
@@ -278,12 +280,7 @@ impl Engine {
         let refused = track.refused;
         for a in &agree {
             if let Action::Agree { path, entry } = a {
-                match entry {
-                    Some(e) => {
-                        self.state.base.insert(path.clone(), e.clone());
-                    }
-                    None => remove_under(&mut self.state.base, path),
-                }
+                self.record_base(path, entry.clone());
                 self.retries.succeeded(path);
                 self.dirty = true;
             }
@@ -376,7 +373,9 @@ impl Engine {
         let dirs: Vec<Action> = plan.dirs.drain(..).chain(to_guest_dirs).collect();
         // What only the host gives is never in the base.
         for path in host_only {
-            self.state.base.remove(&path);
+            if self.state.base.remove(&path).is_some() {
+                self.base_status = report::BaseStatus::Recount;
+            }
         }
         let settled = plan.conflicts();
         let phases = vec![plan.renames, dirs, files, refs, plan.deletes, plan.copies];
