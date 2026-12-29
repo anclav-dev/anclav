@@ -176,3 +176,64 @@ fn rescan_skips_descendants_even_when_a_sibling_sorts_between_them() {
     paths.push(String::new());
     assert_eq!(s.rescan_roots(&paths), [""]);
 }
+
+#[test]
+fn permission_changes_in_the_same_clock_tick_invalidate_the_hash_cache() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("draft");
+    fs::write(&file, "original").unwrap();
+    let mut scanner = Scanner::new(dir.path().to_owned(), Ignore::default(), Rules::default());
+    scanner.scan();
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o000)).unwrap();
+    // Simulate chmod and the initial write sharing a filesystem timestamp.
+    let cached = scanner.cache.get_mut("draft").unwrap();
+    cached.ctime_ns = content::ctime_ns(&file.metadata().unwrap());
+    cached.hash = Hash([9; 32]);
+    scanner.scan();
+    if fs::File::open(&file).is_ok() {
+        // Privileged readers must still discard the stale hash.
+        assert_eq!(
+            scanner.tree()["draft"].hash(),
+            Some(Hash(*blake3::hash(b"original").as_bytes()))
+        );
+    } else {
+        assert!(scanner.errors().contains("draft"));
+        assert!(!scanner.tree().contains_key("draft"));
+    }
+}
+
+#[test]
+fn old_cache_entries_without_a_mode_load_but_are_rehashed() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("draft"), "original").unwrap();
+    let mut scanner = Scanner::new(dir.path().to_owned(), Ignore::default(), Rules::default());
+    scanner.scan();
+    let expected = scanner.tree()["draft"].clone();
+    scanner.cache.get_mut("draft").unwrap().hash = Hash([9; 32]);
+    let mut old = serde_json::to_value(scanner.cache()).unwrap();
+    old["draft"].as_object_mut().unwrap().remove("mode").unwrap();
+    scanner.set_cache(serde_json::from_value(old).unwrap());
+    scanner.scan();
+    assert_eq!(scanner.tree()["draft"], expected);
+}
+
+#[test]
+fn a_watcher_notice_overrides_matching_metadata_even_under_a_reported_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir(dir.path().join("src")).unwrap();
+    let file = dir.path().join("src/draft");
+    fs::write(&file, "old").unwrap();
+    let mut scanner = Scanner::new(dir.path().to_owned(), Ignore::default(), Rules::default());
+    scanner.scan();
+    fs::write(&file, "new").unwrap();
+    let meta = file.metadata().unwrap();
+    let cached = scanner.cache.get_mut("src/draft").unwrap();
+    cached.mtime_ns = mtime_ns(&meta);
+    cached.ctime_ns = content::ctime_ns(&meta);
+    let changed = scanner.rescan(&["src".into(), "src/draft".into()]);
+    assert!(changed.contains("src/draft"));
+    assert_eq!(
+        scanner.tree()["src/draft"].hash(),
+        Some(Hash(*blake3::hash(b"new").as_bytes()))
+    );
+}

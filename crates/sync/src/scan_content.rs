@@ -54,6 +54,30 @@ fn open_regular(full: &Path) -> io::Result<File> {
     Ok(f)
 }
 
+impl Cached {
+    fn matches(&self, meta: &fs::Metadata) -> bool {
+        // chmod can share a timestamp with the original write. Old cache entries
+        // have mode zero, which never matches a regular file's full mode.
+        self.mode == meta.mode()
+            && self.size == meta.len()
+            && self.mtime_ns == mtime_ns(meta)
+            && self.ctime_ns == ctime_ns(meta)
+            && self.ino == meta.ino()
+    }
+
+    pub(super) fn new(meta: &fs::Metadata, hash: Hash, held: bool) -> Self {
+        Self {
+            size: meta.len(),
+            mtime_ns: mtime_ns(meta),
+            ctime_ns: ctime_ns(meta),
+            ino: meta.ino(),
+            mode: meta.mode(),
+            hash,
+            held,
+        }
+    }
+}
+
 impl Scanner {
     /// Each file's content as the cache or a read gives it, in the order given.
     pub(super) fn read_all(&self, files: &[ToRead]) -> Vec<io::Result<Cached>> {
@@ -89,21 +113,13 @@ impl Scanner {
     }
 
     fn file(&self, path: &str, full: &Path, meta: &fs::Metadata) -> io::Result<Cached> {
-        let stat = (meta.len(), mtime_ns(meta), ctime_ns(meta), meta.ino());
         if let Some(c) = self.cache.get(path)
-            && (c.size, c.mtime_ns, c.ctime_ns, c.ino) == stat
+            && c.matches(meta)
         {
             return Ok(c.clone());
         }
         let (hash, held) = self.hash_file(path, full, meta.len())?;
-        Ok(Cached {
-            size: stat.0,
-            mtime_ns: stat.1,
-            ctime_ns: stat.2,
-            ino: stat.3,
-            hash,
-            held,
-        })
+        Ok(Cached::new(meta, hash, held))
     }
 
     /// The hash of the content as the guest gets it, and whether it is held back.
